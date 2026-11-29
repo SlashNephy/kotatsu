@@ -387,14 +387,18 @@
   }
 }
 
-/* 設定のメニュー (#2291)。空いている高さに収めて、中をスクロールさせる。
-   全画面でないときは、画面の上に固定したヘッダーの分も引く。別のウィンドウに移したときは、ヘッダーの変数がないので 0 になる。 */
+/* 設定のメニュー (#2291)。空いている高さに収めて、中をスクロールさせる。 */
 .settingsDropdown {
-  max-height: calc(var(--settings-available-height, 100vh) - var(--app-shell-header-height, 0px));
+  max-height: var(--settings-available-height, 100vh);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
-:fullscreen .settingsDropdown {
+/* 上に開くときは画面の上に固定したヘッダーの分も差し引く。全画面と、別のウィンドウに移したとき (ヘッダーの変数がない) は差し引かない。 */
+.settingsDropdown[data-position^='top'] {
+  max-height: calc(var(--settings-available-height, 100vh) - var(--app-shell-header-height, 0px));
+}
+
+:fullscreen .settingsDropdown[data-position^='top'] {
   max-height: var(--settings-available-height, 100vh);
 }

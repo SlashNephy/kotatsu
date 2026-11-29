@@ -361,7 +361,8 @@ export function SettingsButton({ children }: { children: ReactNode }) {
       width={240}
       // 高さの小さい画面では、メニューが画面の外へはみ出さないよう、空いている高さに収めて中をスクロールさせる (#2291)。
       middlewares={{
-        flip: true,
+        // 上にも下にも収まらないときは、空いている高さの大きい側に開く。
+        flip: { fallbackStrategy: 'bestFit' },
         shift: true,
         size: {
           apply: ({ availableHeight, elements }) => {
