@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import classes from './AutoCaptionOverlay.module.css';
 import { recordingPosition, type Gap } from './position';
+import { settingsComboboxProps } from './settingsMenu';
 
 // CaptionTrack は、出す字幕の種類。放送の字幕 (ARIB) か、録画の音声から自動生成した字幕 (#1682)。
 export type CaptionTrack = 'broadcast' | 'auto';
@@ -140,8 +141,7 @@ export function CaptionTrackSelect({
     <Select
       label={t('player.autoCaptions.track')}
       size="xs"
-      // 操作バーの設定の中に置く。別のウィンドウに移っても開けるよう、メニューをプレイヤーの中に描く。
-      comboboxProps={{ withinPortal: false }}
+      comboboxProps={settingsComboboxProps}
       allowDeselect={false}
       data={[
         { value: 'broadcast', label: t('player.autoCaptions.broadcast') },

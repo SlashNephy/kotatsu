@@ -12,6 +12,7 @@ import { useVirtualSurroundSetting } from './useVirtualSurround';
 import { decoded, forked, original, type KyusuAudio, type PlaybackRoute } from './route';
 import { autoQuality } from './autoQuality';
 import { audioStep } from './networkQuality';
+import { settingsComboboxProps } from './settingsMenu';
 
 // passthrough は、BS4K の映像を変換せずに送る kyusu の画質の名前 (#806)。
 const passthrough = 'source';
@@ -91,8 +92,7 @@ export function QualitySelect({
     <Select
       label={t('player.quality')}
       size="xs"
-      // 操作バーの設定の中に置く。別のウィンドウに移っても開けるよう、メニューをプレイヤーの中に描く。
-      comboboxProps={{ withinPortal: false }}
+      comboboxProps={settingsComboboxProps}
       allowDeselect={false}
       data={choices.map((choice) => ({ value: choice, label: qualityLabel(choice) }))}
       value={quality}
@@ -236,7 +236,7 @@ export function AudioLanguageSelect({
       size="xs"
       label={t('player.audioLanguage.label')}
       description={t('player.audioLanguage.description')}
-      comboboxProps={{ withinPortal: false }}
+      comboboxProps={settingsComboboxProps}
       allowDeselect={false}
       value={language ?? 'none'}
       data={[
@@ -274,8 +274,7 @@ export function AudioSelect({
     <Select
       label={t('player.audio')}
       size="xs"
-      // 操作バーの設定の中に置く。別のウィンドウに移っても開けるよう、メニューをプレイヤーの中に描く。
-      comboboxProps={{ withinPortal: false }}
+      comboboxProps={settingsComboboxProps}
       allowDeselect={false}
       data={choices.map((choice) => ({ value: choice.value, label: label(choice) }))}
       value={value}
@@ -309,8 +308,7 @@ export function KyusuAudioSelect({
     <Select
       label={t('player.audio')}
       size="xs"
-      // 操作バーの設定の中に置く。別のウィンドウに移っても開けるよう、メニューをプレイヤーの中に描く。
-      comboboxProps={{ withinPortal: false }}
+      comboboxProps={settingsComboboxProps}
       allowDeselect={false}
       data={choices.map((choice) => ({ value: String(choice.slot), label: label(choice) }))}
       value={String(value)}
@@ -340,8 +338,7 @@ export function RateSelect({
     <Select
       label={t('player.rate')}
       size="xs"
-      // 操作バーの設定の中に置く。別のウィンドウに移っても開けるよう、メニューをプレイヤーの中に描く。
-      comboboxProps={{ withinPortal: false }}
+      comboboxProps={settingsComboboxProps}
       allowDeselect={false}
       data={rates.map((rate) => ({ value: rate, label: `${rate}x` }))}
       value={String(value)}
@@ -365,7 +362,7 @@ export function CropSelect({ value, onChange }: { value: Crop; onChange: (crop: 
       <Select
         label={t('player.crop.mode')}
         size="xs"
-        comboboxProps={{ withinPortal: false }}
+        comboboxProps={settingsComboboxProps}
         allowDeselect={false}
         data={cropModes.map((candidate) => ({
           value: candidate,
@@ -384,7 +381,7 @@ export function CropSelect({ value, onChange }: { value: Crop; onChange: (crop: 
           <Select
             label={t('player.crop.scale')}
             size="xs"
-            comboboxProps={{ withinPortal: false }}
+            comboboxProps={settingsComboboxProps}
             allowDeselect={false}
             data={cropScales
               .filter((scale) => scale !== 1)
@@ -399,7 +396,7 @@ export function CropSelect({ value, onChange }: { value: Crop; onChange: (crop: 
           <Select
             label={t('player.crop.origin')}
             size="xs"
-            comboboxProps={{ withinPortal: false }}
+            comboboxProps={settingsComboboxProps}
             allowDeselect={false}
             data={cropOrigins.map((origin) => ({
               value: origin,
@@ -443,7 +440,7 @@ export function SleepTimerSelect({
       }
       value={timer.choice}
       allowDeselect={false}
-      comboboxProps={{ withinPortal: false }}
+      comboboxProps={settingsComboboxProps}
       data={[
         { value: 'off', label: t('player.sleepTimer.off') },
         ...sleepMinuteChoices.map((minutes) => ({

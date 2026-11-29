@@ -354,7 +354,25 @@ export function SettingsButton({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
 
   return (
-    <Popover position="top-end" withinPortal={false} shadow="md" width={240}>
+    <Popover
+      position="top-end"
+      withinPortal={false}
+      shadow="md"
+      width={240}
+      // 高さの小さい画面では、メニューが画面の外へはみ出さないよう、空いている高さに収めて中をスクロールさせる (#2291)。
+      middlewares={{
+        flip: true,
+        shift: true,
+        size: {
+          apply: ({ availableHeight, elements }) => {
+            elements.floating.style.setProperty(
+              '--settings-available-height',
+              `${Math.max(0, availableHeight)}px`,
+            );
+          },
+        },
+      }}
+    >
       <Popover.Target>
         <Tooltip label={t('player.settings')} withinPortal={false}>
           <ActionIcon
@@ -367,7 +385,7 @@ export function SettingsButton({ children }: { children: ReactNode }) {
           </ActionIcon>
         </Tooltip>
       </Popover.Target>
-      <Popover.Dropdown>
+      <Popover.Dropdown className={classes.settingsDropdown}>
         <Stack gap="xs">{children}</Stack>
       </Popover.Dropdown>
     </Popover>
