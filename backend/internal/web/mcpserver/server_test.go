@@ -328,6 +328,31 @@ func TestAuthorization(t *testing.T) {
 }
 
 // TestDisabled は、管理者が MCP を有効にしていなければ、/mcp がないものとして 404 を返すことを確認する。
+// TestTooLargeBody は、上限を超える本文を、スコープの確認の前に 413 で拒むことを確認する。
+// 上限までを読んで破棄した残りを SDK に渡すと、残りに置いた要求が、スコープの確認を通らずに処理される。
+func TestTooLargeBody(t *testing.T) {
+	t.Parallel()
+
+	const createReservation = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_reservation","arguments":{"input":{"program":"x"}}}}`
+	tests := []struct {
+		name string
+		body string
+	}{
+		{name: "padding before a request", body: strings.Repeat(" ", 1<<20+1) + createReservation},
+		{name: "large request", body: `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"pad":"` + strings.Repeat("a", 1<<20) + `"}}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			status, _ := f.post(t, readAccess, tt.body, nil)
+			assert.Equal(t, http.StatusRequestEntityTooLarge, status)
+			assert.Empty(t, f.graphql.queries)
+		})
+	}
+}
+
 func TestDisabled(t *testing.T) {
 	t.Parallel()
 
