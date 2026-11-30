@@ -247,6 +247,7 @@ func TestAccessPolicyAllowedHosts(t *testing.T) {
 		remoteAddr   string
 		headers      map[string]string
 		wantStatus   int
+		wantOrigin   string
 	}{
 		{name: "no list allows any host", allowedHosts: []string{}, host: reboundHost, remoteAddr: lanAddr, wantStatus: http.StatusOK},
 		{name: "listed host with a port", allowedHosts: []string{allowedHost}, host: hostName, remoteAddr: lanAddr, wantStatus: http.StatusOK},
@@ -272,6 +273,16 @@ func TestAccessPolicyAllowedHosts(t *testing.T) {
 			name: "allowed hosts appended by two proxies are accepted", allowedHosts: []string{proxiedHost, allowedHost}, host: proxiedHost,
 			remoteAddr: trustedProxy, headers: map[string]string{headerXFF: lanAddr, headerXFH: proxiedHost + ", " + hostName}, wantStatus: http.StatusOK,
 		},
+		{
+			// 最左の値が空でも、オリジンに使うホストは確認から外さない。外すと、Host の値がそのままオリジンになる。
+			name: "an empty first forwarded host does not leave the rebound Host unchecked", allowedHosts: []string{proxiedHost}, host: reboundHost,
+			remoteAddr: trustedProxy, headers: map[string]string{headerXFF: lanAddr, headerXFH: ", " + proxiedHost}, wantStatus: http.StatusOK,
+			wantOrigin: "http://" + proxiedHost,
+		},
+		{
+			name: "only empty forwarded hosts fall back to checking the Host", allowedHosts: []string{proxiedHost}, host: reboundHost,
+			remoteAddr: trustedProxy, headers: map[string]string{headerXFF: lanAddr, headerXFH: ", "}, wantStatus: http.StatusForbidden,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -294,6 +305,9 @@ func TestAccessPolicyAllowedHosts(t *testing.T) {
 			assert.Equal(t, tt.wantStatus, rec.Code, rec.Body.String())
 			if tt.wantStatus == http.StatusForbidden {
 				assert.Contains(t, rec.Body.String(), "To allow it, add it to server.allowed_hosts (KOTATSU_SERVER_ALLOWED_HOSTS).")
+			}
+			if tt.wantOrigin != "" {
+				assert.Equal(t, tt.wantOrigin, rec.Header().Get("X-Client-Origin"))
 			}
 		})
 	}
