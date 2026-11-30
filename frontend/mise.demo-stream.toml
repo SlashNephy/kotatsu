@@ -4,4 +4,4 @@
 #   MISE_ENV=demo-stream mise run //frontend:demo-stream
 [tools]
 # 字幕のフォントで文字を描くため、libass と libfreetype を有効にしてビルドされた conda-forge の FFmpeg を使う。
-"conda:ffmpeg" = "9.0.2"
+"conda:ffmpeg" = "9.1.0"
