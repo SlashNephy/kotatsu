@@ -331,7 +331,7 @@ func revalidateSubscriptions(next http.Handler, sessions *auth.Sessions, db *pgx
 					return
 				case <-ticker.C:
 				}
-				usable, err := sessions.Usable(ctx, db, principal.SessionID)
+				usable, err := sessions.UsableAs(ctx, db, principal.SessionID, principal.Role)
 				if err != nil {
 					// 一時的に確認できなくても、切らない。
 					if ctx.Err() == nil {

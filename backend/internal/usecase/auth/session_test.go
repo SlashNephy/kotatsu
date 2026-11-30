@@ -566,3 +566,42 @@ func TestRevokeDeletesWebPushSubscriptions(t *testing.T) {
 		})
 	}
 }
+
+// TestUsableAs は、接続中の subscription を確認し直すとき、ユーザーのロールが変わったセッションも使えないとみなすことを確認する。
+// subscription は始めたときのロールで届けるデータを決めるので、ロールが変わったら切って、つなぎ直させる。
+func TestUsableAs(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		role    domain.Role
+		setRole domain.Role
+		revoke  bool
+		want    bool
+	}{
+		{name: "same role", role: domain.RoleMember, setRole: "", revoke: false, want: true},
+		{name: "role changed", role: domain.RoleMember, setRole: domain.RoleViewer, revoke: false, want: false},
+		{name: "asked as another role", role: domain.RoleAdmin, setRole: "", revoke: false, want: false},
+		{name: "revoked", role: domain.RoleMember, setRole: "", revoke: true, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			db := newDB(t)
+			f := newSessionFixture(t, db)
+			_, session := f.login(t)
+			if tt.setRole != "" {
+				_, err := db.Exec(t.Context(), "UPDATE users SET role = $1 WHERE id = $2", string(tt.setRole), f.userID)
+				require.NoError(t, err)
+			}
+			if tt.revoke {
+				require.NoError(t, f.sessions.Revoke(t.Context(), db, f.userID, session.ID))
+			}
+
+			usable, err := f.sessions.UsableAs(t.Context(), db, session.ID, tt.role)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, usable)
+		})
+	}
+}
