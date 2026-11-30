@@ -5,6 +5,7 @@ import {
   endedEarly,
   playableStart,
   playableTailSeconds,
+  brokenMediaMaxAttempts,
   skipBrokenMedia,
   reconnectDelay,
   recordingsThatTookTuner,
@@ -69,25 +70,31 @@ describe('endedEarly', () => {
 describe('skipBrokenMedia', () => {
   test.each([
     {
-      name: '初めて止まったら、壊れた所の先から読み直す',
+      name: '初めて止まったら、I フレーム 1 つ分先から読み直す',
       position: 22.7,
-      lastSkipped: null,
-      want: 23.7,
+      last: null,
+      want: { to: 23.2, attempts: 1 },
     },
     {
-      name: '前に飛び越えた先より進んで止まったら、また飛び越える',
+      name: '前に飛び越えた先より進んで止まったら、別の壊れた所なので、止まった位置から飛び越える',
       position: 40,
-      lastSkipped: 23.7,
-      want: 41,
+      last: { to: 23.2, attempts: 3 },
+      want: { to: 40.5, attempts: 1 },
     },
     {
-      name: '前に飛び越えた先から進んでいなければ、飛び越えない',
-      position: 23.7,
-      lastSkipped: 23.7,
+      name: '前に飛び越えた先から進んでいなければ、飛び越えた先からさらに進める',
+      position: 23.2,
+      last: { to: 23.2, attempts: 1 },
+      want: { to: 23.7, attempts: 2 },
+    },
+    {
+      name: '同じ壊れた所を上限の回数まで飛び越えても止まるなら、飛び越えない',
+      position: 25.7,
+      last: { to: 25.7, attempts: brokenMediaMaxAttempts },
       want: null,
     },
-  ])('$name', ({ position, lastSkipped, want }) => {
-    expect(skipBrokenMedia(position, lastSkipped)).toBe(want);
+  ])('$name', ({ position, last, want }) => {
+    expect(skipBrokenMedia(position, last)).toEqual(want);
   });
 });
 

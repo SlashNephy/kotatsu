@@ -57,14 +57,33 @@ export function playableStart(seconds: number, duration: number): number {
   return Math.max(Math.min(seconds, duration - playableTailSeconds), 0);
 }
 
-// brokenMediaSkipSeconds は、映像の要素が復号に失敗して止まったとき、読み直す位置を進める秒。
-// 位置の手前の I フレームから流すので、同じ位置から読み直すと、同じ壊れたフレームでまた止まる。I フレームの間隔 (約 0.5 秒) より長く進めて、
-// 壊れた所の後の I フレームから流させる。
-export const brokenMediaSkipSeconds = 1;
+// brokenMediaSkipSeconds は、映像の要素が復号に失敗して止まったとき、読み直す位置を進める秒。放送の I フレームの間隔 (約 0.5 秒) にし、
+// 位置の手前の I フレームから流す配信で、次の I フレームから流させる。飛ばす映像と音声をなるべく短くするため、1 回では I フレーム 1 つ分だけ進める。
+export const brokenMediaSkipSeconds = 0.5;
+
+// brokenMediaMaxAttempts は、飛び越えた先でまた止まったときに、さらに進めて読み直す回数の上限。
+// ブラウザは再生している位置より先 (1 秒ほどまで) の音声を復号に渡したときに失敗するので、止まった位置から I フレーム 1 つ分進めても、
+// まだ壊れた所の手前から流すことがある。そのときは飛び越えた先から、さらに I フレーム 1 つ分ずつ進める。上限は合わせて 3 秒分にする。
+export const brokenMediaMaxAttempts = 6;
+
+// BrokenMediaSkip は、壊れた所を飛び越えた先の位置 (to) と、同じ壊れた所を続けて飛び越えた回数 (attempts)。
+export type BrokenMediaSkip = { to: number; attempts: number };
 
 // skipBrokenMedia は、映像の要素が復号に失敗して止まったときに、壊れた所を飛び越えて読み直す位置を返す。
-// lastSkipped は、前に飛び越えた先の位置。そこより先へ進んでいなければ、飛び越えても止まり続けているので、null を返す。
+// last は、前に飛び越えたもの。そこより先へ進んで止まったなら、別の壊れた所なので、止まった位置から進める。
+// 進んでいなければ、同じ壊れた所の手前から流しているので、前に飛び越えた先から進める。続けて brokenMediaMaxAttempts 回飛び越えても
+// 止まり続けるなら、null を返す。
 // 飛び越えるたびに位置は進むので、30 秒に 1 回の制限 (canRetryImmediately) は掛けない。録り直しの切れ目が続いても止めないためである。
-export function skipBrokenMedia(position: number, lastSkipped: number | null): number | null {
-  return lastSkipped !== null && position <= lastSkipped ? null : position + brokenMediaSkipSeconds;
+export function skipBrokenMedia(
+  position: number,
+  last: BrokenMediaSkip | null,
+): BrokenMediaSkip | null {
+  if (last === null || position > last.to) {
+    return { to: position + brokenMediaSkipSeconds, attempts: 1 };
+  }
+  if (last.attempts >= brokenMediaMaxAttempts) {
+    return null;
+  }
+
+  return { to: last.to + brokenMediaSkipSeconds, attempts: last.attempts + 1 };
 }

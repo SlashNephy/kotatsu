@@ -50,6 +50,7 @@ import {
 } from './QualitySelect';
 import { useStreamsDrains } from '../changes/DataChanges';
 import {
+  type BrokenMediaSkip,
   canRetryImmediately,
   reconnectDelay,
   recordingsThatTookTuner,
@@ -341,8 +342,8 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   // retryingImmediately は、通知を出さずにすぐつなぎ直している最中かどうか。lastImmediateRetry は、その時刻 (#1083)。
   const retryingImmediately = useRef(false);
   const lastImmediateRetry = useRef<number | null>(null);
-  // lastBrokenSkip は、バッファの再生で、壊れた所を最後に飛び越えた先の位置。
-  const lastBrokenSkip = useRef<number | null>(null);
+  // lastBrokenSkip は、バッファの再生で、壊れた所を最後に飛び越えたもの。
+  const lastBrokenSkip = useRef<BrokenMediaSkip | null>(null);
 
   // 視聴が切れたら、まず通知を出さずにすぐつなぎ直す。tenban の入れ替えや回線の瞬断なら、これで戻る (#1083)。
   // ブラウザ内での変換では、切れる前に受け取った映像を流したまま、裏でつなぎ直して切り替える。
@@ -695,7 +696,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       const next = skipBrokenMedia(position, lastBrokenSkip.current);
       if (next !== null) {
         lastBrokenSkip.current = next;
-        timeshift.restart(next);
+        timeshift.restart(next.to);
 
         return;
       }

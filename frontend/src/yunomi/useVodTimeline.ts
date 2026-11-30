@@ -4,7 +4,12 @@ import { useTranslation } from 'react-i18next';
 
 import { useStreamsDrains } from '../changes/DataChanges';
 import type { PlayerMedia } from './playerMedia';
-import { canRetryImmediately, endedEarly, skipBrokenMedia } from './reconnect';
+import {
+  type BrokenMediaSkip,
+  canRetryImmediately,
+  endedEarly,
+  skipBrokenMedia,
+} from './reconnect';
 import type { HandoverLoaded } from './TsPlayer';
 import { type HlsStream, useHlsStream } from './useHlsStream';
 import { type ResolvedStream, type SeekableStream, useSeekableStream } from './useSeekableStream';
@@ -98,8 +103,8 @@ export function useVodTimeline({
   const [error, setError] = useState<string | null>(null);
   // lastAutoRetry は、切れたときに、通知を出さずに今の位置から読み直した時刻 (#1083)。
   const lastAutoRetry = useRef<number | null>(null);
-  // lastBrokenSkip は、壊れた所を最後に飛び越えた先の位置。
-  const lastBrokenSkip = useRef<number | null>(null);
+  // lastBrokenSkip は、壊れた所を最後に飛び越えたもの。
+  const lastBrokenSkip = useRef<BrokenMediaSkip | null>(null);
   // handover は、tenban が止まる前の通知で読み直すときだけ使い、シークなどでは、すぐ読み直す。
   const [handover, setHandover] = useState(false);
 
@@ -156,7 +161,7 @@ export function useVodTimeline({
       const next = skipBrokenMedia(positionRef.current, lastBrokenSkip.current);
       if (next !== null) {
         lastBrokenSkip.current = next;
-        restartAt(clampSeek(next));
+        restartAt(clampSeek(next.to));
 
         return;
       }
