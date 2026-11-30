@@ -125,7 +125,21 @@ jobs:
         with:
           name: ${{ github.job }}-${{ matrix.db }}
       - run: mise run build
-      - run: mise run //backend:test
+      - if: matrix.db == 'oldest'
+        run: mise run //backend:test
+      # latest ではカバレッジを計測して流す。合計はジョブの要約に、プロファイルと HTML の報告は成果物に残す。
+      - if: matrix.db == 'latest'
+        run: mise run //backend:test:coverage
+      - if: always() && matrix.db == 'latest' && hashFiles('backend/coverage.md') != ''
+        run: cat backend/coverage.md >> "$GITHUB_STEP_SUMMARY"
+      - if: always() && matrix.db == 'latest' && hashFiles('backend/coverage.html') != ''
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: backend-coverage
+          path: |
+            backend/coverage.out
+            backend/coverage.html
+          retention-days: 7
 
   # Linux 以外の配布先 (Windows、macOS) でも、DB を使わないテストを動かす (#1099)。
   # DB のサービスコンテナーは Linux のランナーでしか動かないので、DB を使うテストは飛ばす。FFmpeg と tsreadex を使うテストも、ないので飛ばす。

@@ -10,6 +10,15 @@ sqlc = "1.31.1"
 # CPU の多いマシンでも CI (4 コア) と同じ並行度になるよう、同時に動かすパッケージの数を絞る。
 run = "go test -race -p 4 ./..."
 
+# test と同じテストを、カバレッジを計測して流す (設計書 11.6)。CI の test (latest) で使う。
+# プロファイル (coverage.out)、HTML の報告 (coverage.html)、合計のテーブル (coverage.md) を backend/ に書く。
+[tasks."test:coverage"]
+run = [
+  "go test -race -p 4 -covermode=atomic -coverprofile=coverage.out ./...",
+  "go tool cover -html=coverage.out -o coverage.html",
+  "../scripts/go-coverage-summary.sh coverage.out | tee coverage.md",
+]
+
 # 開発用の Compose の postgres-test を起動し、DB を使うテストも含めて流す (docs/development.md)。
 # 開発用のスタックの postgres には向けない。接続の上限を使い切ると、スタックの接続まで拒否されるためである。
 # CI は、ジョブごとに立てた PostgreSQL に向けて test を流すので、これは使わない。
