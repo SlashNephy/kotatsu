@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
@@ -231,18 +232,23 @@ func (s *Sessions) FallbackUsed() int64 {
 // Usable は、セッションが今も使えるかを返す。失効させた、期限を過ぎた、ユーザーを無効にした、消したなら false を返す。
 // 接続中の subscription (SSE) を、一定の間隔で再確認するのに使う (設計書 9.5)。
 func (s *Sessions) Usable(ctx context.Context, db sqlc.DBTX, sessionID uuid.UUID) (bool, error) {
-	now := s.clock.Now()
-	usable, err := sqlc.New(db).GetSessionUsable(ctx, sqlc.GetSessionUsableParams{
-		Now: now, IdleSince: now.Add(-s.idleTimeout), ID: sessionID,
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
-	}
+	row, err := s.usable(ctx, db, sessionID)
 	if err != nil {
-		return false, fmt.Errorf("failed to check the session: %w", err)
+		return false, err
 	}
 
-	return usable, nil
+	return row.Usable, nil
+}
+
+// UsableAs は、セッションが今も使え、ユーザーのロールが role のままかを返す。
+// subscription は始めたときのロールで届けるデータを決めるので、ロールが変わったら切り、つなぎ直させる (設計書 9.5)。
+func (s *Sessions) UsableAs(ctx context.Context, db sqlc.DBTX, sessionID uuid.UUID, role domain.Role) (bool, error) {
+	row, err := s.usable(ctx, db, sessionID)
+	if err != nil {
+		return false, err
+	}
+
+	return row.Usable && row.Role == role, nil
 }
 
 // List は、ユーザーの使えるセッションを、最後に使われた順に返す。
@@ -437,6 +443,22 @@ func (s *Sessions) LogoutHandler(db Database) http.Handler {
 		s.ClearCookie(w, r)
 		w.WriteHeader(http.StatusNoContent)
 	})
+}
+
+// usable は、セッションが今も使えるかと、ユーザーの今のロールを返す。セッションがなければ、使えないとして返す。
+func (s *Sessions) usable(ctx context.Context, db sqlc.DBTX, sessionID uuid.UUID) (*sqlc.GetSessionUsableRow, error) {
+	now := s.clock.Now()
+	row, err := sqlc.New(db).GetSessionUsable(ctx, sqlc.GetSessionUsableParams{
+		Now: now, IdleSince: now.Add(-s.idleTimeout), ID: sessionID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return &sqlc.GetSessionUsableRow{Usable: false, Role: ""}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to check the session: %w", err)
+	}
+
+	return &row, nil
 }
 
 // lookup は、トークンのセッションを DB から引き、使えるかを確認する。使えなければ ErrSessionInvalid を返す。
