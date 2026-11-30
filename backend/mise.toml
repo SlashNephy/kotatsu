@@ -16,7 +16,9 @@ run = "go test -race -p 4 ./..."
 run = [
   "go test -race -p 4 -covermode=atomic -coverprofile=coverage.out ./...",
   "go tool cover -html=coverage.out -o coverage.html",
-  "../scripts/go-coverage-summary.sh coverage.out | tee coverage.md",
+  # tee につなぐと、sh では集計の失敗が終了コードに出ないので、書いてから出す。
+  "../scripts/go-coverage-summary.sh coverage.out > coverage.md",
+  "cat coverage.md",
 ]
 
 # 開発用の Compose の postgres-test を起動し、DB を使うテストも含めて流す (docs/development.md)。

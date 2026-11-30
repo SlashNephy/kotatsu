@@ -26,9 +26,13 @@ total() {
   go tool cover -func="$1" | awk '/^total:/ { print $NF }'
 }
 
+# echo の引数のコマンド置換では、失敗しても set -e で止まらないので、先に変数に入れる。
+all="$(total "$profile")"
+hand_total="$(total "$hand")"
+
 echo "### Backend coverage"
 echo
 echo "| Scope | Coverage |"
 echo "|---|---:|"
-echo "| All statements | $(total "$profile") |"
-echo "| Hand-written code (excluding generated code, internal/cmd, internal/testutil) | $(total "$hand") |"
+echo "| All statements | ${all} |"
+echo "| Hand-written code (excluding generated code, internal/cmd, internal/testutil) | ${hand_total} |"
