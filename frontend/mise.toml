@@ -82,6 +82,11 @@ run = "pnpm exec vp check"
 depends = ["relay"]
 run = "pnpm exec vp test run"
 
+# Vitest を、カバレッジを計測して流す。結果は coverage/ に出す (index.html と coverage-summary.json)。
+[tasks."test:coverage"]
+depends = ["relay"]
+run = "pnpm exec vp test run --coverage --testTimeout=20000"
+
 [tasks.storybook]
 depends = ["relay"]
 run = "pnpm exec storybook build --quiet"

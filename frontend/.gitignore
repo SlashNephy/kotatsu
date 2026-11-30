@@ -16,3 +16,4 @@
 
 # tsc -b の増分ビルドの記録
 *.tsbuildinfo
+/coverage/

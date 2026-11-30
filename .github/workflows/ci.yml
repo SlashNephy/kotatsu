@@ -275,7 +275,18 @@ jobs:
       - uses: jdx/mise-action@v5.3.0
       - uses: $/.github/actions/pnpm-cache
       - run: mise run //frontend:check
-      - run: mise run //frontend:test
+      # Vitest はカバレッジを計測して流す。合計はジョブの要約に、HTML の報告は成果物に残す。
+      - run: mise run //frontend:test:coverage
+      - if: always() && hashFiles('frontend/coverage/coverage-summary.json') != ''
+        run: |
+          jq -r '.total | "### Frontend coverage\n\n| Metric | Coverage | Covered / Total |\n|---|---:|---:|\n" + ([["Statements", .statements], ["Branches", .branches], ["Functions", .functions], ["Lines", .lines]] | map("| \(.[0]) | \(.[1].pct)% | \(.[1].covered) / \(.[1].total) |") | join("\n"))' \
+            frontend/coverage/coverage-summary.json >> "$GITHUB_STEP_SUMMARY"
+      - if: always() && hashFiles('frontend/coverage/index.html') != ''
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: frontend-coverage
+          path: frontend/coverage/
+          retention-days: 7
       - run: mise run //frontend:storybook
       - run: mise run //frontend:build
       # デモ (#832) も、スキーマや画面の変更でビルドが通らなくなっていないかを確認する。
