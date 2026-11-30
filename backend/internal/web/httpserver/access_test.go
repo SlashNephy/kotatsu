@@ -279,6 +279,10 @@ func TestAccessPolicyAllowedHosts(t *testing.T) {
 			remoteAddr: trustedProxy, headers: map[string]string{headerXFF: lanAddr, headerXFH: ", " + proxiedHost}, wantStatus: http.StatusOK,
 			wantOrigin: "http://" + proxiedHost,
 		},
+		{
+			name: "only empty forwarded hosts fall back to checking the Host", allowedHosts: []string{proxiedHost}, host: reboundHost,
+			remoteAddr: trustedProxy, headers: map[string]string{headerXFF: lanAddr, headerXFH: ", "}, wantStatus: http.StatusForbidden,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
