@@ -5,4 +5,4 @@
 #   MISE_ENV=wasm-decode-bench mise run //frontend:wasm-decode:build
 [tools]
 # 合成の映像を作り、mpeg2toh264 の出力の画質を計測する。demo-stream と同じ conda-forge の FFmpeg を使う。
-"conda:ffmpeg" = "9.0.2"
+"conda:ffmpeg" = "9.1.0"
