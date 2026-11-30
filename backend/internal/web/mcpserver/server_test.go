@@ -327,6 +327,34 @@ func TestAuthorization(t *testing.T) {
 	}
 }
 
+// TestTooLargeBody は、上限を超える本文を、スコープの確認の前に 413 で拒むことを確認する。
+// 上限までを読んで破棄した残りを SDK に渡すと、残りに置いた要求が、スコープの確認を通らずに処理される。
+func TestTooLargeBody(t *testing.T) {
+	t.Parallel()
+
+	const createReservation = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_reservation","arguments":{"input":{"program":"x"}}}}`
+	tests := []struct {
+		name       string
+		body       string
+		wantStatus int
+	}{
+		{name: "padding before a request", body: strings.Repeat(" ", 1<<20+1) + createReservation, wantStatus: http.StatusRequestEntityTooLarge},
+		{name: "large request", body: `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"pad":"` + strings.Repeat("a", 1<<20) + `"}}`, wantStatus: http.StatusRequestEntityTooLarge},
+		// 上限ちょうどの本文は読み切れるので、スコープを確認して 403 にする。
+		{name: "request at the limit", body: strings.Repeat(" ", 1<<20-len(createReservation)) + createReservation, wantStatus: http.StatusForbidden},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			status, _ := f.post(t, readAccess, tt.body, nil)
+			assert.Equal(t, tt.wantStatus, status)
+			assert.Empty(t, f.graphql.queries)
+		})
+	}
+}
+
 // TestDisabled は、管理者が MCP を有効にしていなければ、/mcp がないものとして 404 を返すことを確認する。
 func TestDisabled(t *testing.T) {
 	t.Parallel()

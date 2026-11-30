@@ -140,9 +140,22 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
+	// 本文はスコープの確認の前に上限まで読み切る。上限を超えたら 413 で拒む。上限までを読んだ残りを SDK に渡すと、
+	// 残りに置いた要求が、スコープの確認を通らずに処理されるからである。
+	body, err := readBody(w, r)
+	if err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+
+			return
+		}
+		http.Error(w, "failed to read the request body", http.StatusBadRequest)
+
+		return
+	}
 	// ツールに要るスコープが足りなければ、SDK に渡す前に 403 で通知し、クライアントに足りないスコープで認可し直してもらう。
 	// ツールを実行するときにも、もう一度確かめる。こちらの読み方と SDK の読み方が食い違っても、すり抜けられないようにする。
-	if missing := h.missingScope(w, r, grant); missing != "" {
+	if missing := missingScope(h.byName, body, grant); missing != "" {
 		w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer error="insufficient_scope", scope=%q, resource_metadata=%q`, missing, resourceMetadata))
 		http.Error(w, "insufficient scope", http.StatusForbidden)
 
@@ -153,12 +166,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // missingScope は、ツールを呼ぶリクエストで、連携に足りないスコープを返す。足りていれば空を返す。
-// 本文は、SDK と同じ jsonrpc.DecodeMessage で読み、SDK のために元に戻す。読めなければ、SDK に拒否させる。
-func (h *Handler) missingScope(w http.ResponseWriter, r *http.Request, grant *oauth.Grant) string {
-	body, err := readBody(w, r)
-	if err != nil {
-		return ""
-	}
+// 本文は SDK と同じ jsonrpc.DecodeMessage で読む。読めなければ、SDK に拒否させる。
+func missingScope(tools map[string]*registeredTool, body []byte, grant *oauth.Grant) string {
 	msg, err := jsonrpc.DecodeMessage(body)
 	if err != nil {
 		return ""
@@ -171,7 +180,7 @@ func (h *Handler) missingScope(w http.ResponseWriter, r *http.Request, grant *oa
 	if err := json.Unmarshal(req.Params, &params); err != nil {
 		return ""
 	}
-	t, ok := h.byName[params.Name]
+	t, ok := tools[params.Name]
 	if !ok || oauth.HasScope(grant.Scopes, t.scope) {
 		return ""
 	}
