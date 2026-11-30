@@ -221,11 +221,13 @@ func applyRealIP(client *clientinfo.Client, header http.Header) error {
 func applyForwardedOrigin(client *clientinfo.Client, header http.Header) {
 	// 複数のプロキシを経由すると、プロキシごとの値がカンマで並ぶ。最初の値が、送信元に最も近いプロキシの見たものである。
 	// リバースプロキシには WebSocket の接続を始める要求に、https と http ではなく wss と ws を付けるものがある。
-	if proto := firstValue(header.Get("X-Forwarded-Proto")); proto != "" {
-		client.Secure = strings.EqualFold(proto, "https") || strings.EqualFold(proto, "wss")
+	// 空の値は飛ばす。最左が空のときに Host のままにすると、Middleware が確認するホスト (空を除いた値) とずれ、
+	// 確認していない Host がオリジンになる。
+	if protos := allValues(header.Values("X-Forwarded-Proto")); len(protos) > 0 {
+		client.Secure = strings.EqualFold(protos[0], "https") || strings.EqualFold(protos[0], "wss")
 	}
-	if host := firstValue(header.Get("X-Forwarded-Host")); host != "" {
-		client.Host = host
+	if hosts := allValues(header.Values("X-Forwarded-Host")); len(hosts) > 0 {
+		client.Host = hosts[0]
 	}
 }
 
@@ -254,12 +256,6 @@ func allValues(lines []string) []string {
 	}
 
 	return values
-}
-
-func firstValue(value string) string {
-	first, _, _ := strings.Cut(value, ",")
-
-	return strings.TrimSpace(first)
 }
 
 func forwardedHeader(header http.Header) string {
