@@ -144,7 +144,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// 残りに置いた要求が、スコープの確認を通らずに処理されるからである。
 	body, err := readBody(w, r)
 	if err != nil {
-		if maxBytesError := new(http.MaxBytesError); errors.As(err, &maxBytesError) {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
 
 			return
