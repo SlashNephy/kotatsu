@@ -66,24 +66,25 @@ export const brokenMediaSkipSeconds = 0.5;
 // まだ壊れた所の手前から流すことがある。そのときは飛び越えた先から、さらに I フレーム 1 つ分ずつ進める。上限は合わせて 3 秒分にする。
 export const brokenMediaMaxAttempts = 6;
 
-// BrokenMediaSkip は、壊れた所を飛び越えた先の位置 (to) と、同じ壊れた所を続けて飛び越えた回数 (attempts)。
-export type BrokenMediaSkip = { to: number; attempts: number };
+// BrokenMediaSkip は、同じ壊れた所を続けて飛び越えたもの。from は最初に止まった位置、to は最後に飛び越えた先の位置、
+// attempts は飛び越えた回数。
+export type BrokenMediaSkip = { from: number; to: number; attempts: number };
 
 // skipBrokenMedia は、映像の要素が復号に失敗して止まったときに、壊れた所を飛び越えて読み直す位置を返す。
-// last は、前に飛び越えたもの。そこより先へ進んで止まったなら、別の壊れた所なので、止まった位置から進める。
-// 進んでいなければ、同じ壊れた所の手前から流しているので、前に飛び越えた先から進める。続けて brokenMediaMaxAttempts 回飛び越えても
-// 止まり続けるなら、null を返す。
+// last は、前に飛び越えたもの。止まった位置が last の最初に止まった位置から飛び越えた先までの間なら、同じ壊れた所の手前から
+// 流しているので、前に飛び越えた先から進める。続けて brokenMediaMaxAttempts 回飛び越えても止まり続けるなら、null を返す。
+// 間の外 (先へ進んだ所や、戻るシークをした先) で止まったなら、別の壊れた所なので、止まった位置から進める。
 // 飛び越えるたびに位置は進むので、30 秒に 1 回の制限 (canRetryImmediately) は掛けない。録り直しの切れ目が続いても止めないためである。
 export function skipBrokenMedia(
   position: number,
   last: BrokenMediaSkip | null,
 ): BrokenMediaSkip | null {
-  if (last === null || position > last.to) {
-    return { to: position + brokenMediaSkipSeconds, attempts: 1 };
+  if (last === null || position < last.from || position > last.to) {
+    return { from: position, to: position + brokenMediaSkipSeconds, attempts: 1 };
   }
   if (last.attempts >= brokenMediaMaxAttempts) {
     return null;
   }
 
-  return { to: last.to + brokenMediaSkipSeconds, attempts: last.attempts + 1 };
+  return { from: last.from, to: last.to + brokenMediaSkipSeconds, attempts: last.attempts + 1 };
 }

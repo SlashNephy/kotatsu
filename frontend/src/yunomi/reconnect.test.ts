@@ -73,25 +73,37 @@ describe('skipBrokenMedia', () => {
       name: '初めて止まったら、I フレーム 1 つ分先から読み直す',
       position: 22.7,
       last: null,
-      want: { to: 23.2, attempts: 1 },
+      want: { from: 22.7, to: 23.2, attempts: 1 },
     },
     {
       name: '前に飛び越えた先より進んで止まったら、別の壊れた所なので、止まった位置から飛び越える',
       position: 40,
-      last: { to: 23.2, attempts: 3 },
-      want: { to: 40.5, attempts: 1 },
+      last: { from: 22.7, to: 23.2, attempts: 3 },
+      want: { from: 40, to: 40.5, attempts: 1 },
     },
     {
       name: '前に飛び越えた先から進んでいなければ、飛び越えた先からさらに進める',
       position: 23.2,
-      last: { to: 23.2, attempts: 1 },
-      want: { to: 23.7, attempts: 2 },
+      last: { from: 22.7, to: 23.2, attempts: 1 },
+      want: { from: 22.7, to: 23.7, attempts: 2 },
+    },
+    {
+      name: '上限の 1 回前までは、さらに進める',
+      position: 25.2,
+      last: { from: 22.7, to: 25.2, attempts: brokenMediaMaxAttempts - 1 },
+      want: { from: 22.7, to: 25.7, attempts: brokenMediaMaxAttempts },
     },
     {
       name: '同じ壊れた所を上限の回数まで飛び越えても止まるなら、飛び越えない',
       position: 25.7,
-      last: { to: 25.7, attempts: brokenMediaMaxAttempts },
+      last: { from: 22.7, to: 25.7, attempts: brokenMediaMaxAttempts },
       want: null,
+    },
+    {
+      name: '最初に止まった位置より前で止まったら (戻るシークの後など)、止まった位置から飛び越える',
+      position: 10,
+      last: { from: 22.7, to: 23.2, attempts: 1 },
+      want: { from: 10, to: 10.5, attempts: 1 },
     },
   ])('$name', ({ position, last, want }) => {
     expect(skipBrokenMedia(position, last)).toEqual(want);
