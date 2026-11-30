@@ -125,7 +125,21 @@ jobs:
         with:
           name: ${{ github.job }}-${{ matrix.db }}
       - run: mise run build
-      - run: mise run //backend:test
+      - if: matrix.db == 'oldest'
+        run: mise run //backend:test
+      # latest ではカバレッジを計測して流す。合計はジョブの要約に、プロファイルと HTML の報告は成果物に残す。
+      - if: matrix.db == 'latest'
+        run: mise run //backend:test:coverage
+      - if: always() && matrix.db == 'latest' && hashFiles('backend/coverage.md') != ''
+        run: cat backend/coverage.md >> "$GITHUB_STEP_SUMMARY"
+      - if: always() && matrix.db == 'latest' && hashFiles('backend/coverage.html') != ''
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: backend-coverage
+          path: |
+            backend/coverage.out
+            backend/coverage.html
+          retention-days: 7
 
   # Linux 以外の配布先 (Windows、macOS) でも、DB を使わないテストを動かす (#1099)。
   # DB のサービスコンテナーは Linux のランナーでしか動かないので、DB を使うテストは飛ばす。FFmpeg と tsreadex を使うテストも、ないので飛ばす。
@@ -275,7 +289,18 @@ jobs:
       - uses: jdx/mise-action@v5.3.0
       - uses: $/.github/actions/pnpm-cache
       - run: mise run //frontend:check
-      - run: mise run //frontend:test
+      # Vitest はカバレッジを計測して流す。合計はジョブの要約に、HTML の報告は成果物に残す。
+      - run: mise run //frontend:test:coverage
+      - if: always() && hashFiles('frontend/coverage/coverage-summary.json') != ''
+        run: |
+          jq -r '.total | "### Frontend coverage\n\n| Metric | Coverage | Covered / Total |\n|---|---:|---:|\n" + ([["Statements", .statements], ["Branches", .branches], ["Functions", .functions], ["Lines", .lines]] | map("| \(.[0]) | \(.[1].pct)% | \(.[1].covered) / \(.[1].total) |") | join("\n"))' \
+            frontend/coverage/coverage-summary.json >> "$GITHUB_STEP_SUMMARY"
+      - if: always() && hashFiles('frontend/coverage/index.html') != ''
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: frontend-coverage
+          path: frontend/coverage/
+          retention-days: 7
       - run: mise run //frontend:storybook
       - run: mise run //frontend:build
       # デモ (#832) も、スキーマや画面の変更でビルドが通らなくなっていないかを確認する。

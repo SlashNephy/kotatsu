@@ -50,6 +50,15 @@
       separateMajorMinor: false,
     },
     {
+      // @vitest/coverage-v8 は、Vite+ が同梱する vitest と同じバージョンでないと、vite-plus がテストを始めずに止まる。
+      // 同梱の vitest は vitest のパッケージより遅れて上がるので、Renovate では上げない。vite-plus を上げる PR で
+      // //frontend:test:coverage がバージョンの違いで落ちたら、そのメッセージのバージョンに手で合わせる。
+      matchPackageNames: [
+        '@vitest/coverage-v8',
+      ],
+      enabled: false,
+    },
+    {
       // nv-codec-headers のバージョンで、NVENC と NVDEC が動く NVIDIA のドライバの下限が決まる (Dockerfile の NV_CODEC_HEADERS_VERSION)。
       // 下限を上げると、古いドライバの利用者の NVENC が動かなくなるので、12.1 の中でだけ上げ、それより上は手で上げる。
       matchDepNames: [

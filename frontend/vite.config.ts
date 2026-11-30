@@ -320,5 +320,22 @@ export default defineConfig(({ mode }) => ({
     include: ['src/**/*.test.{ts,tsx}'],
     environment: 'jsdom',
     setupFiles: ['src/test/setup.ts'],
+    // カバレッジは --coverage を付けたとき (mise run //frontend:test:coverage) だけ計測する。
+    // 生成物、テスト、Storybook、デモ、テスト用の補助は数えない。
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: [
+        'src/**/*.test.{ts,tsx}',
+        'src/**/*.stories.tsx',
+        'src/**/__generated__/**',
+        'src/**/*.gen.ts',
+        'src/demo/**',
+        'src/storybook/**',
+        'src/test/**',
+      ],
+      reporter: ['text-summary', 'json-summary', 'html'],
+      reportsDirectory: 'coverage',
+    },
   },
 }));
