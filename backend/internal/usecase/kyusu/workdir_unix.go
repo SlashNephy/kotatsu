@@ -18,7 +18,7 @@ func checkOwner(info fs.FileInfo, uid int) error {
 		return fmt.Errorf("%w: owned by uid %d", errNotPrivate, stat.Uid)
 	}
 	if info.Mode().Perm()&0o022 != 0 {
-		return fmt.Errorf("%w: writable by other users (%v)", errNotPrivate, info.Mode().Perm())
+		return fmt.Errorf("%w: writable by other users (%#o)", errNotPrivate, info.Mode().Perm())
 	}
 
 	return nil

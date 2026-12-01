@@ -53,6 +53,19 @@ func TestPrepareWorkDir(t *testing.T) {
 			wantDefault: false,
 		},
 		{
+			name: "the default location is writable by the group",
+			setup: func(t *testing.T, tmp string) string {
+				t.Helper()
+				dir := filepath.Join(tmp, "kotatsu-kyusu")
+				require.NoError(t, os.Mkdir(dir, 0o700))
+				require.NoError(t, os.Chmod(dir, 0o770))
+
+				return ""
+			},
+			uid:         -1,
+			wantDefault: false,
+		},
+		{
 			name: "the default location is owned by another user",
 			setup: func(t *testing.T, tmp string) string {
 				t.Helper()
