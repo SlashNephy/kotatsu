@@ -2,6 +2,7 @@
 
 import { toHalfWidth } from '../futon/halfWidth';
 import { splitProgramMarks } from '../futon/programMarks';
+import { drawAutoCaption } from './autoCaptionCapture';
 import { cropSource, isCropped, noCrop, type Crop } from './crop';
 import { withPNGText, type PNGText } from './pngText';
 import type { PlayerMedia } from './playerMedia';
@@ -98,12 +99,22 @@ export async function captureFrame(
   });
 }
 
-// overlayCanvases は、映像の枠の中にある、字幕とコメントの canvas のうち、出しているものを返す。
+// overlayCanvases は、映像の枠の中にある、字幕とコメントの canvas のうち、出しているものを、画面で重ねている順に返す。
 // どちらも data-overlay のマークを付けている。yadif が映像の上に重ねる canvas は、映像そのものなので、マークがない。
+// 自動生成した字幕は画面の要素で描いているので、キャプチャの大きさの canvas に描き直して返す (#2396)。
+// 画面では切り抜き (#496) の外に重ねているので、マークを captions にせず、コメントと同じく切り抜かずに重ねる。
 export function overlayCanvases(frame: HTMLElement): HTMLCanvasElement[] {
-  return [...frame.querySelectorAll<HTMLCanvasElement>('canvas[data-overlay]')].filter(
-    (canvas) => canvas.style.visibility !== 'hidden',
-  );
+  return [
+    ...frame.querySelectorAll<HTMLElement>('canvas[data-overlay], [data-overlay="auto-captions"]'),
+  ].flatMap((overlay) => {
+    if (!(overlay instanceof HTMLCanvasElement)) {
+      const drawn = drawAutoCaption(overlay, captureSize.width, captureSize.height);
+
+      return drawn === null ? [] : [drawn];
+    }
+
+    return overlay.style.visibility === 'hidden' ? [] : [overlay];
+  });
 }
 
 // unsafeFileNameChars は、Windows や macOS でファイル名に使えない文字と、制御文字。
