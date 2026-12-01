@@ -32,6 +32,8 @@ export function startFrameLoop(
     handle = view.requestAnimationFrame(tick);
   };
   function tick(now: DOMHighResTimeStamp) {
+    // callback が例外を投げたら、予約し直さず、ループを終える。
+    view = null;
     handle = null;
     callback(now);
     if (!stopped) {
