@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
@@ -81,19 +82,15 @@ func (w *PruneWorker) RunOnce(ctx context.Context) (int, error) {
 	}
 	pruned := 0
 	for i := range expired {
-		chunk := &expired[i]
-		// ファイルがもうなくても、行は消す。ファイルを消せなければ、行を残して次の周期でやり直す。
-		if err := w.store.Remove(kago.TimeshiftPoolID, chunk.Path, chunk.ID); err != nil {
-			errs = append(errs, fmt.Errorf("chunk %s: %w", chunk.ID, err))
+		removed, err := w.prune(ctx, &expired[i])
+		if err != nil {
+			errs = append(errs, fmt.Errorf("chunk %s: %w", expired[i].ID, err))
 
 			continue
 		}
-		if _, err := q.DeleteTimeshiftChunk(ctx, chunk.ID); err != nil {
-			errs = append(errs, fmt.Errorf("chunk %s: failed to delete the row: %w", chunk.ID, err))
-
-			continue
+		if removed {
+			pruned++
 		}
-		pruned++
 	}
 	// 番組の行は、チャンクを破棄した後に、全サービスでまとめて整理する。外したチャンネルの行も残さない。
 	if _, err := q.DeleteStaleTimeshiftPrograms(ctx, now); err != nil {
@@ -104,6 +101,37 @@ func (w *PruneWorker) RunOnce(ctx context.Context) (int, error) {
 	}
 
 	return pruned, errors.Join(errs...)
+}
+
+// prune は、チャンク chunk のファイルとインデックスと行を消し、消したら true を返す。
+// 一覧を読んだ後に、チャンクを含む番組の昇格がコミットされていることがあるので、昇格と待ち合わせてから、重ならないかを確認し直す (#2309)。
+// 重なれば、消さずに false を返す。ファイルがもうなくても、行は消す。ファイルを消せなければ、行を残して次の周期でやり直す。
+func (w *PruneWorker) prune(ctx context.Context, chunk *sqlc.ListExpiredTimeshiftChunksRow) (bool, error) {
+	removed := false
+	err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+		q := sqlc.New(tx)
+		if err := q.LockTimeshiftPromotions(ctx, chunk.ServiceID); err != nil {
+			return fmt.Errorf("failed to lock the timeshift promotions: %w", err)
+		}
+		promoting, err := q.IsTimeshiftChunkPromoting(ctx, chunk.ID)
+		if err != nil {
+			return fmt.Errorf("failed to check the timeshift promotions: %w", err)
+		}
+		if promoting {
+			return nil
+		}
+		if err := w.store.Remove(kago.TimeshiftPoolID, chunk.Path, chunk.ID); err != nil {
+			return err
+		}
+		if _, err := q.DeleteTimeshiftChunk(ctx, chunk.ID); err != nil {
+			return fmt.Errorf("failed to delete the row: %w", err)
+		}
+		removed = true
+
+		return nil
+	})
+
+	return removed, err
 }
 
 // PrunePeriodicJob は、保持時間を過ぎたチャンクを PruneInterval ごとに破棄する定期ジョブを返す。

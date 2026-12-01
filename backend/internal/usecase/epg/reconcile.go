@@ -100,11 +100,12 @@ func (r *Reconciler) SyncAll(ctx context.Context) (*Result, error) {
 	}
 
 	services := diffServices(upstreamServices, currentServices)
-	// 番組は、映像か音声を流すサービスの分だけ照合する。
+	// 番組は、映像か音声を流すサービスのうち、DB にあるか、この同期で取り込むサービスの分だけ照合する。
 	// それ以外のサービスの番組は、上流が返しても足さず、DB に残っているものも消さない。
+	// 取り込まないサービスの番組を足すと、外部キーで挿入が失敗し、同期の全体が戻る (#2306)。
 	known := map[int64]bool{}
 	for _, service := range upstreamServices {
-		if domain.IsMediaService(int64(service.Type)) {
+		if importable(service) {
 			known[service.ID] = true
 		}
 	}
@@ -114,6 +115,7 @@ func (r *Reconciler) SyncAll(ctx context.Context) (*Result, error) {
 		}
 	}
 	currentPrograms = slices.DeleteFunc(currentPrograms, func(p sqlc.ListProgramsRow) bool { return !known[p.ServiceID] })
+	scheduled := upstreamPrograms
 	upstreamPrograms, err = r.withOnAir(ctx, upstreamPrograms, known)
 	if err != nil {
 		return nil, err
@@ -127,7 +129,7 @@ func (r *Reconciler) SyncAll(ctx context.Context) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	programs.deletes = keepSilentServices(programs.deletes, upstreamPrograms)
+	programs.deletes = keepSilentServices(programs.deletes, scheduled)
 	// 全量の照合では、シリーズ名と話数のカラムを埋めていない番組も埋める (#1564)。
 	programs.fillSeries = true
 
@@ -164,6 +166,8 @@ func (r *Reconciler) SyncServiceList(ctx context.Context) (*Result, []int64, err
 
 // keepSilentServices は、上流が番組を 1 つも返さなかったサービスの番組を、消すものから除く (#518)。
 // チューナーサーバーが一時的に空の一覧を返すと、未来の番組と、そこから作ったルール予約が全部消えてしまう。
+// upstream には、放送中と次の番組 (withOnAir) を足す前の番組表を渡す。mirakc は番組表が空でも放送中と次の番組を返すので、
+// 足した後の一覧で決めると、その後の番組が消えてしまう (#2305)。
 func keepSilentServices(deletes []*program, upstream []*tunerserver.Program) []*program {
 	returned := map[int64]bool{}
 	for _, p := range upstream {
@@ -220,6 +224,7 @@ func (r *Reconciler) SyncServices(ctx context.Context, serviceIDs []int64) (*Res
 		}
 	}
 
+	scheduled := upstreamPrograms
 	upstreamPrograms, err = r.withOnAir(ctx, upstreamPrograms, synced)
 	if err != nil {
 		return nil, err
@@ -229,7 +234,7 @@ func (r *Reconciler) SyncServices(ctx context.Context, serviceIDs []int64) (*Res
 	if err != nil {
 		return nil, err
 	}
-	programs.deletes = keepSilentServices(programs.deletes, upstreamPrograms)
+	programs.deletes = keepSilentServices(programs.deletes, scheduled)
 
 	return r.apply(ctx, &serviceDiff{upserts: []*tunerserver.Service{}, present: nil}, programs)
 }
@@ -387,8 +392,7 @@ func diffServices(upstream []*tunerserver.Service, current []sqlc.ListServicesRo
 	diff := &serviceDiff{upserts: []*tunerserver.Service{}, present: nil}
 	present := []int64{}
 	for _, service := range upstream {
-		// 映像も音声も流さないサービスは、取り込まない。
-		if service.Channel == nil || !domain.IsMediaService(int64(service.Type)) {
+		if !importable(service) {
 			continue
 		}
 		present = append(present, service.ID)
@@ -405,6 +409,12 @@ func diffServices(upstream []*tunerserver.Service, current []sqlc.ListServicesRo
 	}
 
 	return diff
+}
+
+// importable は、上流のサービスを取り込むかどうかを返す。
+// 映像も音声も流さないサービスと、行のチャンネルを埋められない、チャンネルのないサービスは取り込まない。
+func importable(service *tunerserver.Service) bool {
+	return service.Channel != nil && domain.IsMediaService(int64(service.Type))
 }
 
 // serviceRow は、上流のサービスを DB の行と比較できる形にする。

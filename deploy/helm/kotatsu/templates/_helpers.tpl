@@ -130,10 +130,7 @@ env は、すべてのコンテナに渡す環境変数。
 {{- if and .Values.storage.pools (not .Values.storage.data.volume) }}
 {{- fail "storage.data.volume is required when storage.pools is set" }}
 {{- end }}
-{{- if .Values.storage.data.volume }}
-- name: KOTATSU_STORAGE_DATA_DIR
-  value: /var/lib/kotatsu/data
-{{- end }}
+{{- include "kotatsu.dataDirEnv" . }}
 {{- if and .Values.storage.timeshift.volume (not .Values.storage.data.volume) }}
 {{- fail "storage.data.volume is required when storage.timeshift is set" }}
 {{- end }}
@@ -147,6 +144,17 @@ env は、すべてのコンテナに渡す環境変数。
 {{- include "kotatsu.configEnv" . }}
 {{- with .Values.extraEnv }}
 {{ toYaml . }}
+{{- end }}
+{{- end -}}
+
+{{/*
+dataDirEnv は、storage.data.volume があれば、データディレクトリを渡す環境変数。
+マイグレーションの Job にも渡す。ライブラリを設定すると、kotatsu migrate も設定の検査でデータディレクトリを求めるため (#2324)。
+*/}}
+{{- define "kotatsu.dataDirEnv" -}}
+{{- if .Values.storage.data.volume }}
+- name: KOTATSU_STORAGE_DATA_DIR
+  value: /var/lib/kotatsu/data
 {{- end }}
 {{- end -}}
 

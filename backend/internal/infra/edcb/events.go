@@ -3,10 +3,17 @@ package edcb
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"time"
 
 	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
 )
+
+// minResponseTimeout は、EpgTimerSrv が保留した問い合わせを、応答せずに閉じるまでの時間の下限。
+// 応答の上限の時間は EpgTimerSrv.ini の TCPResponseTimeoutSec (既定 120) で秒単位に決まり、0 なら閉じない
+// (EDCB の EpgTimerSrv/EpgTimerSrvMain.cpp)。EpgTimerSrv はこの時間を過ぎた問い合わせだけを閉じる (Common/TCPServer.cpp)。
+const minResponseTimeout = time.Second
 
 // OpenEvents は、EpgTimerSrv の通知 (GET_STATUS_NOTIFY2) を、チューナーサーバーのイベントに読み替えるストリームを開く (#1531)。
 // EPG のデータを読み込み直した通知 (NotifyUpdateEPGData) は、どのサービスが変わったかを持たないので、
@@ -63,11 +70,17 @@ func (e *eventStream) Close() error {
 func (e *eventStream) wait(ctx context.Context, client *Client, count uint32) {
 	defer close(e.done)
 	for {
+		started := time.Now()
 		notification, err := client.WaitNotification(ctx, count)
-		// EpgTimerSrv は、保留した問い合わせを、応答の上限の時間 (ResponseTimeout) が過ぎると、応答せずに閉じる
-		// (EDCB の Common/TCPServer.cpp)。通知がなかっただけなので、同じ巡回カウンタで待ち直す。
 		if errors.Is(err, io.EOF) && ctx.Err() == nil {
-			continue
+			// EpgTimerSrv は、保留した問い合わせを、応答の上限の時間 (ResponseTimeout) が過ぎると、応答せずに閉じる
+			// (EDCB の Common/TCPServer.cpp)。通知がなかっただけなので、同じ巡回カウンタで待ち直す。
+			if time.Since(started) >= minResponseTimeout {
+				continue
+			}
+			// それより早く閉じたなら、応答の上限の時間ではない。待ち直すと、すぐに閉じる相手に、
+			// 間を置かずにつなぎ直し続けるので、エラーにして、呼び出し元のバックオフに任せる (#2316)。
+			err = fmt.Errorf("EpgTimerSrv closed the connection before the response timeout: %w", err)
 		}
 		if err != nil {
 			e.err <- err

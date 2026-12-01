@@ -110,3 +110,65 @@ func TestTenbanStreamsLive(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, ts[:len(packet)], packet)
 }
+
+// TestTenbanRejectsCrossSiteStreams は、映像の配信 (/internal/streams/*) が、ほかのサイトから遷移した要求 (Sec-Fetch-Site: cross-site) を
+// 拒否することを確認する (#2372、設計書 9.5)。セッションの Cookie は SameSite=Lax なので、ほかのサイトのリンクを踏ませると、Cookie が付いて届く。
+// 画面からの要求 (same-origin)、URL を直に開いた要求 (none)、ヘッダーを送らない外部のプレイヤーは、今までどおり受け付ける。
+func TestTenbanRejectsCrossSiteStreams(t *testing.T) {
+	t.Parallel()
+
+	base, pool := startTenban(t)
+	clk := new(clock.Real)
+	user, err := auth.NewUsers(clk).Create(t.Context(), pool, &auth.NewUser{
+		Username: "crosssite", DisplayName: "Cross Site", Role: domain.RoleViewer, PasswordHash: nil,
+	})
+	require.NoError(t, err)
+	session, _, err := auth.NewSessions(nil).Create(t.Context(), pool, user.ID, nil)
+	require.NoError(t, err)
+	const (
+		live       = "/internal/streams/services/3273601024"
+		recording  = "/internal/streams/recordings/0199d000-0000-7000-8000-000000000999"
+		probe      = "/internal/streams/probe?bytes=65536"
+		crossSite  = "cross-site"
+		sameOrigin = "same-origin"
+	)
+
+	// 受け付けたときの応答は、TestTenbanServesStreams と同じく、チューナーサーバーも kyusu もない tenban のもの。
+	tests := []struct {
+		name       string
+		path       string
+		site       string
+		wantStatus int
+	}{
+		{name: "ライブにほかのサイトから", path: live, site: crossSite, wantStatus: http.StatusForbidden},
+		{name: "データ放送にほかのサイトから", path: live + "/data-broadcast", site: crossSite, wantStatus: http.StatusForbidden},
+		{name: "ライブの HLS にほかのサイトから", path: live + "/hls/720p/0/index.m3u8", site: crossSite, wantStatus: http.StatusForbidden},
+		{name: "録画にほかのサイトから", path: recording, site: crossSite, wantStatus: http.StatusForbidden},
+		{name: "プローブにほかのサイトから", path: probe, site: crossSite, wantStatus: http.StatusForbidden},
+		{name: "ライブを画面から", path: live, site: sameOrigin, wantStatus: http.StatusServiceUnavailable},
+		{name: "ライブを同じサイトから", path: live, site: "same-site", wantStatus: http.StatusServiceUnavailable},
+		{name: "ライブの URL を直に開いた", path: live, site: "none", wantStatus: http.StatusServiceUnavailable},
+		{name: "ライブにヘッダーなし", path: live, site: "", wantStatus: http.StatusServiceUnavailable},
+		{name: "録画を画面から", path: recording, site: sameOrigin, wantStatus: http.StatusNotFound},
+		{name: "プローブを画面から", path: probe, site: sameOrigin, wantStatus: http.StatusOK},
+	}
+	client := httpclienttest.New(t)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+tt.path, http.NoBody)
+			require.NoError(t, err)
+			req.Header.Set("Cookie", auth.CookieName+"="+session)
+			if tt.site != "" {
+				req.Header.Set("Sec-Fetch-Site", tt.site)
+			}
+			resp, err := client.Do(req)
+			require.NoError(t, err)
+			defer func() {
+				_ = resp.Body.Close()
+			}()
+			assert.Equal(t, tt.wantStatus, resp.StatusCode)
+		})
+	}
+}

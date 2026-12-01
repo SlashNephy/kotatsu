@@ -1,6 +1,7 @@
 package streamapi_test
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"net/http"
@@ -158,7 +159,7 @@ func TestAuthorizer(t *testing.T) {
 
 	signer := newSigner(t, keyMaterial)
 	authorizer := streamapi.NewAuthorizer(signer, auth.NewURLUsers(pool, clk, slog.New(slog.DiscardHandler)),
-		settings.NewURLGate(pool, clk, slog.New(slog.DiscardHandler)), clk)
+		settings.NewURLGate(pool, clk, slog.New(slog.DiscardHandler)), nil, clk)
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
@@ -233,7 +234,7 @@ func TestAuthorizerWhileDatabaseIsUnreachable(t *testing.T) {
 
 	signer := newSigner(t, keyMaterial)
 	authorizer := streamapi.NewAuthorizer(signer, auth.NewURLUsers(conn.Pool, clk, slog.New(slog.DiscardHandler)),
-		settings.NewURLGate(conn.Pool, clk, slog.New(slog.DiscardHandler)), clk)
+		settings.NewURLGate(conn.Pool, clk, slog.New(slog.DiscardHandler)), nil, clk)
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
@@ -304,7 +305,7 @@ func TestAuthorizerFollowsExternalPlayerURLsSetting(t *testing.T) {
 
 	signer := newSigner(t, keyMaterial)
 	authorizer := streamapi.NewAuthorizer(signer, auth.NewURLUsers(pool, clk, slog.New(slog.DiscardHandler)),
-		settings.NewURLGate(pool, clk, slog.New(slog.DiscardHandler)), clk)
+		settings.NewURLGate(pool, clk, slog.New(slog.DiscardHandler)), nil, clk)
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
@@ -385,30 +386,9 @@ func TestAuthorizerStopsOpenStreams(t *testing.T) {
 
 			signer := newSigner(t, keyMaterial)
 			authorizer := streamapi.NewAuthorizer(signer, auth.NewURLUsers(pool, clk, slog.New(slog.DiscardHandler)),
-				settings.NewURLGate(pool, clk, slog.New(slog.DiscardHandler)), clk)
+				settings.NewURLGate(pool, clk, slog.New(slog.DiscardHandler)), nil, clk)
 			authorizer.SetRecheckInterval(10 * time.Millisecond)
-			streaming := make(chan struct{})
-			stopped := make(chan struct{})
-			flow := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				defer close(stopped)
-				flusher, _ := w.(http.Flusher)
-				once := false
-				for {
-					select {
-					case <-r.Context().Done():
-						return
-					case <-time.After(5 * time.Millisecond):
-					}
-					if _, err := io.WriteString(w, "ts"); err != nil {
-						return
-					}
-					flusher.Flush()
-					if !once {
-						once = true
-						close(streaming)
-					}
-				}
-			})
+			flow, streaming, stopped := newEndlessStream()
 			mux := http.NewServeMux()
 			mux.Handle(signedPattern, authorizer.Signed(flow))
 			server := httptest.NewServer(mux)
@@ -417,16 +397,7 @@ func TestAuthorizerStopsOpenStreams(t *testing.T) {
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
 				server.URL+issue(t, pool, clk, signer, viewer.ID, clk.Now().Add(stream.LiveURLLifetime)), nil)
 			require.NoError(t, err)
-			// 流し続けるので、要求して読み飛ばすのは別の goroutine にする。
-			client := httpclienttest.New(t)
-			go func() {
-				res, err := client.Do(req)
-				if err != nil {
-					return
-				}
-				defer res.Body.Close()
-				_, _ = io.Copy(io.Discard, res.Body)
-			}()
+			readInBackground(t, req)
 
 			<-streaming
 			tt.revoke(t, pool, clk, viewer.ID)
@@ -437,6 +408,141 @@ func TestAuthorizerStopsOpenStreams(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestAuthorizerStopsSessionStreams は、セッションの Cookie で開いた配信も、流している間にセッションを失効させるか、
+// ユーザーを無効にしたら止めることを確認する (#2375、設計書 9.5)。ほかのセッションを失効させても、止めない。
+func TestAuthorizerStopsSessionStreams(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		revoke   func(t *testing.T, pool *pgxpool.Pool, sessions *auth.Sessions, clk *clocktest.Fake, userID, sessionID, otherID uuid.UUID)
+		wantStop bool
+	}{
+		{
+			name: "セッションを失効させた",
+			revoke: func(t *testing.T, pool *pgxpool.Pool, sessions *auth.Sessions, _ *clocktest.Fake, userID, sessionID, _ uuid.UUID) {
+				t.Helper()
+				require.NoError(t, sessions.Revoke(t.Context(), pool, userID, sessionID))
+			},
+			wantStop: true,
+		},
+		{
+			name: "ユーザーを無効にした",
+			revoke: func(t *testing.T, pool *pgxpool.Pool, _ *auth.Sessions, clk *clocktest.Fake, userID, _, _ uuid.UUID) {
+				t.Helper()
+				require.NoError(t, auth.NewUsers(clk).Disable(t.Context(), pool, userID))
+			},
+			wantStop: true,
+		},
+		{
+			name: "ほかのセッションを失効させた",
+			revoke: func(t *testing.T, pool *pgxpool.Pool, sessions *auth.Sessions, _ *clocktest.Fake, userID, _, otherID uuid.UUID) {
+				t.Helper()
+				require.NoError(t, sessions.Revoke(t.Context(), pool, userID, otherID))
+			},
+			wantStop: false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			clk := clocktest.NewFake(time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC))
+			pool, err := database.Open(t.Context(), databasetest.New(t))
+			require.NoError(t, err)
+			t.Cleanup(pool.Close)
+			require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+			viewer, err := auth.NewUsers(clk).Create(t.Context(), pool, &auth.NewUser{Username: "sudachi", DisplayName: "すだち", Role: domain.RoleViewer, PasswordHash: nil})
+			require.NoError(t, err)
+			sessions := auth.NewSessions(&auth.SessionsOptions{IdleTimeout: 0, AbsoluteTimeout: 0, IsSecure: nil, Clock: clk, Logger: nil})
+			token, session, err := sessions.Create(t.Context(), pool, viewer.ID, nil)
+			require.NoError(t, err)
+			_, other, err := sessions.Create(t.Context(), pool, viewer.ID, nil)
+			require.NoError(t, err)
+
+			authorizer := streamapi.NewAuthorizer(newSigner(t, keyMaterial), auth.NewURLUsers(pool, clk, slog.New(slog.DiscardHandler)),
+				settings.NewURLGate(pool, clk, slog.New(slog.DiscardHandler)),
+				func(ctx context.Context, sessionID uuid.UUID) (domain.Role, error) {
+					return sessions.CurrentRole(ctx, pool, sessionID)
+				}, clk)
+			authorizer.SetRecheckInterval(10 * time.Millisecond)
+			flow, streaming, stopped := newEndlessStream()
+			mux := http.NewServeMux()
+			mux.Handle(livePattern, authorizer.SessionStream(flow))
+			server := httptest.NewServer(sessions.Middleware(pool)(mux))
+			t.Cleanup(server.Close)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			t.Cleanup(cancel)
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+sessionPath, nil)
+			require.NoError(t, err)
+			req.Header.Set("Cookie", auth.CookieName+"="+token)
+			readInBackground(t, req)
+
+			<-streaming
+			tt.revoke(t, pool, sessions, clk, viewer.ID, session.ID, other.ID)
+			if tt.wantStop {
+				select {
+				case <-stopped:
+				case <-time.After(5 * time.Second):
+					t.Fatal("the stream kept flowing after the session became unusable")
+				}
+
+				return
+			}
+			// 確認し直す間隔の何倍か待っても、流れ続けている。
+			select {
+			case <-stopped:
+				t.Fatal("the stream stopped although its session is still usable")
+			case <-time.After(200 * time.Millisecond):
+			}
+		})
+	}
+}
+
+// newEndlessStream は、止められるまで流し続けるハンドラーと、2 つのチャンネルを返す。1 つ目は流し始めたら、2 つ目はハンドラーが返ったら閉じる。
+func newEndlessStream() (http.Handler, <-chan struct{}, <-chan struct{}) {
+	started := make(chan struct{})
+	returned := make(chan struct{})
+	flow := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(returned)
+		flusher, _ := w.(http.Flusher)
+		once := false
+		for {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(5 * time.Millisecond):
+			}
+			if _, err := io.WriteString(w, "ts"); err != nil {
+				return
+			}
+			flusher.Flush()
+			if !once {
+				once = true
+				close(started)
+			}
+		}
+	})
+
+	return flow, started, returned
+}
+
+// readInBackground は、req を送り、応答を読み飛ばす。流し続ける配信を読むので、別の goroutine で読む。
+func readInBackground(t *testing.T, req *http.Request) {
+	t.Helper()
+
+	client := httpclienttest.New(t)
+	go func() {
+		res, err := client.Do(req)
+		if err != nil {
+			return
+		}
+		defer res.Body.Close()
+		_, _ = io.Copy(io.Discard, res.Body)
+	}()
 }
 
 // issue は、userID が resource を expiresAt まで見られる URL の記録を作り、その記録で署名した URL を返す (#1757)。

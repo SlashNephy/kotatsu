@@ -31,12 +31,8 @@ const (
 	LogoRoute     = PathPrefix + ":token/services/:id/logo"
 )
 
-const (
-	// guidePast は、番組表に載せる、始まった番組を探す長さ。放送中の番組を載せる。
-	guidePast = time.Hour
-	// guideFuture は、番組表に載せる、これからの番組の長さ。番組表の画面と同じく、一度に引ける長さに収める。
-	guideFuture = 7 * 24 * time.Hour
-)
+// guideFuture は、番組表に載せる、これからの番組の長さ。番組表の画面と同じく、一度に引ける長さに収める。
+const guideFuture = 7 * 24 * time.Hour
 
 // Authenticator は、配信の URL の秘密の値から、発行したユーザーを取得する。*auth.Feeds が満たす。
 type Authenticator interface {
@@ -55,7 +51,7 @@ var _ URLGate = new(settings.URLGate)
 // Queries は、サービスと番組を読む。*query.Queries が満たす。
 type Queries interface {
 	ListGuideServices(ctx context.Context, arg query.ListGuideServicesParams) ([]domain.Service, error)
-	ListProgramsInRange(ctx context.Context, arg query.ListProgramsInRangeParams) ([]domain.Program, error)
+	ListCurrentAndUpcomingPrograms(ctx context.Context, arg query.ListCurrentAndUpcomingProgramsParams) ([]domain.Program, error)
 }
 
 var _ Queries = new(query.Queries)

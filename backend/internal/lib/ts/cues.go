@@ -23,6 +23,9 @@ type Cues struct {
 	// FirstVideoPTS と LastVideoPTS は、サービスの映像の、最初と最後の PES の PTS。映像がなければ nil。
 	FirstVideoPTS *int64
 	LastVideoPTS  *int64
+	// VideoTicks は、FirstVideoPTS から LastVideoPTS までのティックの数。PES ごとに前の PES の PTS との差を足して数えるので、
+	// 録画が PTS の半周 (約 13 時間 15 分) より長くても、負の側に回り込まない (#2318)。
+	VideoTicks int64
 	// FirstKeyframePTS は、サービスの映像の、最初の I フレームの PES の PTS。見つからなければ nil。
 	// 録画のインデックス (Splitter) と同じ探し方なので、再生の時間の 0 (インデックスの最初の I フレーム) と同じ所になる (#1811)。
 	// 録画の先頭の、最初の I フレームより前の PES は、デコードできず、再生にも入らない。
@@ -72,7 +75,7 @@ func NewCueScanner(serviceID uint16) *CueScanner {
 		channels: adtsChannelUnknown, pendingPTS: noPTS, pendingChannels: adtsChannelUnknown, pendingCount: 0,
 		layoutKnown: false, layoutChanged: false,
 		carry: [PacketSize]byte{}, carryLen: 0,
-		cues: Cues{FirstVideoPTS: nil, LastVideoPTS: nil, FirstKeyframePTS: nil, FirstAudioPTS: nil, AudioChanges: []int64{}},
+		cues: Cues{FirstVideoPTS: nil, LastVideoPTS: nil, VideoTicks: 0, FirstKeyframePTS: nil, FirstAudioPTS: nil, AudioChanges: []int64{}},
 	}
 }
 
@@ -138,6 +141,8 @@ func (s *CueScanner) handle(b []byte) {
 		if _, pts, ok := parsePESHeader(pkt.payload); ok && pts != noPTS {
 			if s.cues.FirstVideoPTS == nil {
 				s.cues.FirstVideoPTS = new(pts)
+			} else {
+				s.cues.VideoTicks += PTSDiff(*s.cues.LastVideoPTS, pts)
 			}
 			s.cues.LastVideoPTS = new(pts)
 		}

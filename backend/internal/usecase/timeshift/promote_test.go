@@ -2,11 +2,13 @@ package timeshift_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/assert"
@@ -194,4 +196,117 @@ func TestPromoteUnknownProgram(t *testing.T) {
 	e := newPromoteEnv(t)
 	_, err := e.promoter.Promote(t.Context(), e.pool, audit.User(e.userID), grService(0), time.Date(2026, 10, 10, 11, 31, 0, 0, time.UTC))
 	require.ErrorIs(t, err, timeshift.ErrProgramNotFound)
+}
+
+// gatedInserter は、ジョブを入れる手前で、release を閉じるまで待つ Inserter。待ち始めたら entered に送る。
+// 昇格のトランザクションを、コミットする前で止めておくのに使う。
+type gatedInserter struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func newGatedInserter() *gatedInserter {
+	return &gatedInserter{entered: make(chan struct{}, 2), release: make(chan struct{})}
+}
+
+func (g *gatedInserter) InsertManyTx(ctx context.Context, _ pgx.Tx, params []river.InsertManyParams) ([]*rivertype.JobInsertResult, error) {
+	g.entered <- struct{}{}
+	select {
+	case <-g.release:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	results := make([]*rivertype.JobInsertResult, 0, len(params))
+	for range params {
+		results = append(results, &rivertype.JobInsertResult{Job: new(rivertype.JobRow), UniqueSkippedAsDuplicate: false})
+	}
+
+	return results, nil
+}
+
+// lockWaiters は、テストの DB で、ロックを待っているセッションの数を返す。
+func lockWaiters(ctx context.Context, pool *pgxpool.Pool) (int, error) {
+	var n int
+	err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&n)
+
+	return n, err
+}
+
+// waitUntil は、ready が true を返すまで待つ。10 秒たっても true にならなければ、テストを失敗にする。
+func waitUntil(t *testing.T, ready func() bool) {
+	t.Helper()
+
+	deadline := time.Now().Add(10 * time.Second)
+	for !ready() {
+		if time.Now().After(deadline) {
+			require.FailNow(t, "timed out")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TestPromoteConcurrently は、同じ番組を、開始マージンの違う 2 つの要求で同時に昇格しても、昇格は 1 件だけになることを確認する (#2384、設計書 5.7)。
+// 片方の昇格をコミットする前で止め、もう片方を、ジョブを入れる手前に来るか、ロックを待つまで進めてから、両方を進める。
+func TestPromoteConcurrently(t *testing.T) {
+	t.Parallel()
+
+	e := newPromoteEnv(t)
+	ctx := t.Context()
+	gate := newGatedInserter()
+	startAt := time.Date(2026, 10, 10, 11, 30, 0, 0, time.UTC).Add(noticeDelay)
+	results := make(chan error, 2)
+	for _, margin := range []int{15, 30} {
+		settings := domain.DefaultRecordingSettings()
+		settings.StartMarginSeconds = margin
+		promoter := timeshift.NewPromoter(e.clk, audit.NewRecorder(e.clk), e.reservations, assign.FixedDefaults(settings), gate)
+		go func() {
+			_, err := promoter.Promote(ctx, e.pool, audit.User(e.userID), grService(0), startAt)
+			results <- err
+		}()
+	}
+
+	entered := 0
+	var waitErr error
+	waitUntil(t, func() bool {
+	drain:
+		for {
+			select {
+			case <-gate.entered:
+				entered++
+			default:
+				break drain
+			}
+		}
+		if entered == 2 {
+			return true
+		}
+		waiting, err := lockWaiters(ctx, e.pool)
+		if err != nil {
+			waitErr = err
+
+			return true
+		}
+
+		return entered == 1 && waiting >= 1
+	})
+	close(gate.release)
+	require.NoError(t, waitErr)
+
+	errs := []error{<-results, <-results}
+	succeeded, rejected := 0, 0
+	for _, err := range errs {
+		switch {
+		case err == nil:
+			succeeded++
+		case errors.Is(err, timeshift.ErrAlreadyPromoting):
+			rejected++
+		default:
+			require.NoError(t, err)
+		}
+	}
+	assert.Equal(t, 1, succeeded)
+	assert.Equal(t, 1, rejected)
+	var persisted int
+	require.NoError(t, e.pool.QueryRow(ctx, `SELECT count(*) FROM timeshift_promotions`).Scan(&persisted))
+	assert.Equal(t, 1, persisted)
 }

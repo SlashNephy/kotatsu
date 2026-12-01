@@ -355,3 +355,100 @@ func TestFindForUserMergesSubtitledSeries(t *testing.T) {
 		assert.Empty(t, got)
 	})
 }
+
+// TestFindForUserIgnoresReusedEvent は、ホームの続きの放送でも、見た回の番組の eventId が別の番組に使い回されたら、
+// その番組のシリーズの記述子の話数を、見た回の話数に使わないことを確認する (#2381)。
+func TestFindForUserIgnoresReusedEvent(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		program string
+		eventID int
+		start   time.Time
+	}{
+		{
+			name: "アーカイブがなく、eventId が使い回されたら、番組名の話数を使う", program: harbor + " #3",
+			eventID: 900, start: findNow().Add(-72 * time.Hour),
+		},
+		{
+			name: "開始の時刻が同じ番組表の番組なら、記述子の話数を使う", program: harbor,
+			eventID: 950, start: findNow().Add(-10 * time.Minute),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFindFixture(t, reusedEventPrograms())
+			user := f.addUser(t, "user")
+			watched := f.addWatched(t, user, tt.program, 1, time.Hour)
+			f.setEvent(t, watched, tt.eventID, tt.start)
+
+			got, err := nextepisode.FindForUser(t.Context(), f.pool, user, findNow())
+			require.NoError(t, err)
+			assert.Equal(t, []suggestion{{recording: watched, eventID: 901}}, suggestionsOf(got))
+		})
+	}
+}
+
+// TestFindForUserMergesMultiWordSubtitles は、ホームの続きの放送でも、候補と録画履歴の番組名のサブタイトルに空白が入った回を、
+// サブタイトルを除いた作品名のシリーズの回とみなすことを確認する (#2323)。
+func TestFindForUserMergesMultiWordSubtitles(t *testing.T) {
+	t.Parallel()
+
+	watch := func(t *testing.T, f *findFixture, user uuid.UUID) uuid.UUID {
+		t.Helper()
+
+		f.addWatched(t, user, "港町の灯　＃０１", 1, 2*time.Hour)
+
+		return f.addWatched(t, user, "港町の灯　五つ目の約束　＃０５", 1, time.Hour)
+	}
+
+	t.Run("候補のサブタイトルに空白が入っても出す", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFindFixture(t, []*faketuner.Program{
+			fakeProgram(fakeGRNetwork, fakeGRService, 640, 5*time.Hour, "港町の灯　嵐の夜　その三　＃０６"),
+		})
+		user := f.addUser(t, "user")
+		ep5 := watch(t, f, user)
+
+		got, err := nextepisode.FindForUser(t.Context(), f.pool, user, findNow())
+		require.NoError(t, err)
+		assert.Equal(t, []suggestion{{recording: ep5, eventID: 640}}, suggestionsOf(got))
+	})
+	t.Run("サブタイトルに空白が入った回を録画済みなら、同じ話数の放送を出さない", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFindFixture(t, []*faketuner.Program{
+			fakeProgram(fakeGRNetwork, fakeGRService, 641, 5*time.Hour, "港町の灯　六つ目の嵐　＃０６"),
+		})
+		f.addHistory(t, "港町の灯　嵐の夜　その三　＃０６", "港町の灯嵐の夜その三", nil, nil)
+		user := f.addUser(t, "user")
+		watch(t, f, user)
+
+		got, err := nextepisode.FindForUser(t.Context(), f.pool, user, findNow())
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+	t.Run("まとめた作品名の両方から読める回は、長い作品名のシリーズだけの回とする", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFindFixture(t, []*faketuner.Program{
+			// 「港町の灯　嵐の夜」は、サブタイトルのない回を持つ、別の作品。
+			fakeProgram(fakeGRNetwork, fakeGRService, 643, 6*time.Hour, "港町の灯　嵐の夜　＃０３"),
+			// 「港町の灯　嵐の夜」と「港町の灯」の両方を作品名に読めるので、長い方の回とする。
+			fakeProgram(fakeGRNetwork, fakeGRService, 644, 5*time.Hour, "港町の灯　嵐の夜　その三　＃０５"),
+			fakeProgram(fakeGRNetwork, fakeGRService, 645, 7*time.Hour, "港町の灯　七つ目の朝　＃０７"),
+		})
+		user := f.addUser(t, "user")
+		f.addWatched(t, user, "港町の灯　＃０１", 1, 3*time.Hour)
+		ep4 := f.addWatched(t, user, "港町の灯　四つの影　＃０４", 1, 2*time.Hour)
+		storm2 := f.addWatched(t, user, "港町の灯　嵐の夜　その二　＃０２", 1, time.Hour)
+
+		got, err := nextepisode.FindForUser(t.Context(), f.pool, user, findNow())
+		require.NoError(t, err)
+		assert.Equal(t, []suggestion{{recording: storm2, eventID: 644}, {recording: ep4, eventID: 645}}, suggestionsOf(got))
+	})
+}

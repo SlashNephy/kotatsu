@@ -2002,6 +2002,85 @@ func TestRecorderUsesPoolSettings(t *testing.T) {
 	}
 }
 
+// TestRecorderSkipsUnwritablePool は、空き容量を取得できても書けないプールを選んだら、そのプールを外して選び直すことを確認する (#2380)。
+func TestRecorderSkipsUnwritablePool(t *testing.T) {
+	t.Parallel()
+
+	data, err := os.ReadFile("../../../testdata/ts/test.ts")
+	require.NoError(t, err)
+	tests := []struct {
+		name string
+		// freeA は、書けるプール a の空き容量。書けないプール b は、優先順位を高くし、十分に空いているとする。
+		freeA uint64
+		want  recorded
+		// wantPool は、セグメントを書いたプール。作れなければ空。
+		wantPool string
+	}{
+		{
+			name: "書けないプールを外して、ほかのプールに書く", freeA: 1 << 40,
+			want: recorded{state: string(domain.RecordingStateCompleted), failureReason: nil, drops: 0}, wantPool: "a",
+		},
+		{
+			// 容量が足りないのではなく、書けないプールしか選べないので、理由は保存先に書けないこととする。
+			name: "ほかのプールに入らなければ、保存先に書けないことで失敗にする", freeA: 0,
+			want: recorded{
+				state: string(domain.RecordingStateFailed), failureReason: new(string(domain.RecordingFailureReasonStorageUnavailable)), drops: 0,
+			},
+			wantPool: "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			reservationID := f.reserve(t, 0)
+			_, err := f.pool.Exec(t.Context(), "INSERT INTO storage_pools (id, priority, min_free_bytes, updated_at) VALUES ('b', 10, 0, $1)",
+				f.clock.Now())
+			require.NoError(t, err)
+			// b のマウント先をディレクトリでなく普通のファイルにして、空き容量は取得できるが、ファイルを作れないようにする。
+			// 権限を外すのと違い、root で動かしても書けない。
+			unwritable := filepath.Join(t.TempDir(), "unwritable")
+			require.NoError(t, os.WriteFile(unwritable, nil, 0o600))
+			dirA := t.TempDir()
+			store := kago.New(map[string]string{"a": dirA, "b": unwritable}, func(mount string) (uint64, error) {
+				if mount == dirA {
+					return tt.freeA, nil
+				}
+
+				return 1 << 40, nil
+			})
+			tokyo, err := time.LoadLocation("Asia/Tokyo")
+			require.NoError(t, err)
+			logs := newMessageRecorder()
+			recorder := recording.NewRecorder(f.pool, f.clock, onceStream{data: data}, store, nil, tokyo, slog.New(logs),
+				&recording.RecorderOptions{TuningTime: 0, Tick: 10 * time.Millisecond, RetryInterval: 20 * time.Millisecond})
+			_, done := f.session(t, recorder, reservationID)
+			f.clock.Advance(plannedStart().Sub(f.clock.Now()))
+			if tt.wantPool != "" {
+				require.Eventually(t, func() bool {
+					return len(f.files(t, reservationID)) == 1
+				}, waitTimeout, 10*time.Millisecond)
+			} else {
+				logs.waitForMessage(t, "failed to create a recording file"+retrying)
+			}
+			f.clock.Advance(time.Hour)
+			require.NoError(t, wait(t, done))
+
+			got, _ := f.recording(t, reservationID)
+			assert.Equal(t, tt.want, got)
+			var pools []string
+			require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT coalesce(array_agg(pool_id), '{}') FROM recording_files
+				WHERE kind = 'segment' AND recording_id = (SELECT id FROM recordings WHERE reservation_id = $1)`, reservationID).Scan(&pools))
+			if tt.wantPool == "" {
+				assert.Empty(t, pools)
+			} else {
+				assert.Equal(t, []string{tt.wantPool}, pools)
+			}
+		})
+	}
+}
+
 // TestRecorderContinuesAfterHandover は、止まる mikan から引き継いだときは、古い mikan と重なって録るので、
 // 途切れた区間を記録しないことを確認する (設計書 5.4)。
 func TestRecorderContinuesAfterHandover(t *testing.T) {

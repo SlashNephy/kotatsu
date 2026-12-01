@@ -195,7 +195,12 @@ func (s *Scheduler) failStuck(ctx context.Context, tx pgx.Tx, now time.Time) (in
 		s.logger.WarnContext(ctx, "failed a recording left recording without a mikan", slog.String("recording_id", row.ID.String()))
 		payload := recordingPayload(row.ID, row.Name, row.ServiceName, row.StartAt, row.EndAt)
 		payload["state"] = string(domain.RecordingStateFailed)
-		payload["reason"] = string(domain.RecordingFailureReasonStreamInterrupted)
+		// 通知の理由は失敗にした理由と同じにする。手放した mikan が残した理由があれば、その理由になる (#524、#2312)。
+		reason := domain.RecordingFailureReasonStreamInterrupted
+		if row.FailureReason != nil {
+			reason = domain.RecordingFailureReason(*row.FailureReason)
+		}
+		payload["reason"] = string(reason)
 		var audience *notification.Audience
 		if row.ReservationID != nil {
 			target, err := notification.LoadReservationContext(ctx, tx, *row.ReservationID)

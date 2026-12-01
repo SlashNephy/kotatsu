@@ -270,14 +270,16 @@ func (r *Resolver) oldestArchivedProgramAt(ctx context.Context) (time.Time, bool
 	return startAt, true, nil
 }
 
-// programRecordings は、番組の放送時間に重なる、番組の録画を返す (#1121)。
+// programRecordings は、番組の放送時間に重なる、番組の録画を返す (#1121)。番組表で番組ごとに引くので、ローダーでまとめて引く (#2368)。
 func (r *Resolver) programRecordings(ctx context.Context, program *model.Program) ([]*model.Recording, error) {
-	rows, err := r.queries.ListProgramRecordings(ctx, program.ServiceKey, int64(program.EventID), program.StartAt, program.EndAt)
+	recordings, err := loadersFrom(ctx).ProgramRecordings.Load(ctx, query.ProgramSpan{
+		ServiceID: program.ServiceKey, EventID: int64(program.EventID), StartAt: program.StartAt.UTC(), EndAt: program.EndAt.UTC(),
+	})()
 	if err != nil {
 		return nil, fmt.Errorf("failed to list the recordings of the program: %w", err)
 	}
 
-	return r.recordingModels(ctx, rows)
+	return recordings, nil
 }
 
 // programRecorded は、番組 program の録画があるかを返す (#1278)。番組表で番組ごとに引くので、ローダーでまとめて引く。

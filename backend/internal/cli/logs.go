@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/SlashNephy/kotatsu/internal/lib/logring"
+	"github.com/SlashNephy/kotatsu/internal/usecase/google"
 	"github.com/SlashNephy/kotatsu/internal/usecase/logreport"
 )
 
@@ -20,8 +21,8 @@ func roleNames(roles []*Role) []string {
 
 // newLogReport は、管理の画面で直近のログを読む部品を作る (#1521、設計書 11.3)。
 // ログは、このプロセスのメモリのバッファと、チューナーサーバーの /api/log から集め、設定と DB の秘密をマスクしてから返す。
-// tuner は、チューナーサーバーを設定していなければ nil。
-func newLogReport(deps *Deps, sealed *sealedStores, location *time.Location, tuner logreport.TunerServer) *logreport.Service {
+// googleService は、アプリの秘密キーがなく Google の連携を使えなければ nil。tuner は、チューナーサーバーを設定していなければ nil。
+func newLogReport(deps *Deps, sealed *sealedStores, googleService *google.Service, location *time.Location, tuner logreport.TunerServer) *logreport.Service {
 	lookupEnv := deps.LookupEnv
 	if lookupEnv == nil {
 		lookupEnv = os.LookupEnv
@@ -37,6 +38,10 @@ func newLogReport(deps *Deps, sealed *sealedStores, location *time.Location, tun
 	// nil の *animerecord.Service を interface に入れると nil と比較できなくなるので、あるときだけ足す。
 	if sealed.animeRecords != nil {
 		stored = append(stored, sealed.animeRecords)
+	}
+	// Google の OAuth クライアントのシークレットと Google Drive のリフレッシュトークン (#2328)。同じく、あるときだけ足す。
+	if googleService != nil {
+		stored = append(stored, googleService)
 	}
 
 	return logreport.New(&logreport.Options{

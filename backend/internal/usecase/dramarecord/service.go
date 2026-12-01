@@ -45,6 +45,11 @@ const (
 	maxClientSecretLength = 1024
 	// refreshMargin は、アクセストークンの期限のどれだけ前から更新するか。Simkl は、期限の 1 日ほど前に更新するよう勧めている。
 	refreshMargin = 24 * time.Hour
+	// refreshClaimTTL は、アクセストークンの更新を引き受けてから、いつまでほかのプロセスに更新させないか。Simkl への問い合わせの
+	// 上限 (requestTimeout) より長くする。引き受けたプロセスが止まっても、この時間がたてば、ほかのプロセスが更新できる。
+	refreshClaimTTL = time.Minute
+	// refreshPollInterval は、ほかのプロセスがアクセストークンを更新し終えるのを待つとき、連携を読み直す間隔。
+	refreshPollInterval = 500 * time.Millisecond
 	// auditTargetApp と auditTargetConnection は、監査ログの対象の種類。
 	auditTargetApp        = "drama_record_app"
 	auditTargetConnection = "drama_record_connection"
