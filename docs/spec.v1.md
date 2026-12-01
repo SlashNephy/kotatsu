@@ -3010,13 +3010,13 @@ Helm Chartは次の方針で作ります。
 - `/metrics`を、Prometheus OperatorのPodMonitorで読めるようにします（`metrics.podMonitor.enabled`、[11.3](#113-監視)）。CRDのないクラスターで失敗しないよう、既定では作りません。
 - メトリクスをOTLPで送る設定（`metrics.otlp`）を、全ロールに渡せるようにします。ヘッダーはSecretから渡します。
 - IngressのほかにGateway APIのHTTPRoute（`httpRoute.enabled`）でも公開できるようにします（#1526）。IngressのAPIは機能が凍結されているからです。付けるGateway（`parentRefs`）がなければ、描画を止めます。APIサーバーが既定値を入れる項目（parentRefsとbackendRefsの`group`と`kind`、backendRefsの`weight`）は、省略されても出力します。書かないと、マニフェストとクラスターにあるものが食い違い、GitOpsのServerSideApplyでOutOfSyncが続くからです。X-Forwarded-Forを信頼させるため、Ingressと同じく`ingress.trustedProxies`を必須にします。
-- Podへ届く相手を絞るNetworkPolicy（`networkPolicy.enabled`）を作れるようにします（#1526）。CNIが対応していないと効かないので、既定では作りません。Ingressだけを絞り、`all`とtenbanのhttpは`httpFrom`から、kyusuのhttpはtenbanのPodから、nabeのhttpはtenban、mikan、kyusuのPodから、どのロールのmetricsも`metricsFrom`から受けます。ロールの間でHTTPを使うのは、tenbanからkyusuへの中継（[1.4](#14-協調の仕組み)）と、tenban、mikan、kyusuがnabeからTSを受け取るところ（[3.1](#31-接続先)）だけなので、neko、mikan、nekonoteのhttpは誰からも受けません。
+- Podへ届く相手を絞るNetworkPolicy（`networkPolicy.enabled`）を作れるようにします（#1526）。CNIが対応していないと効かないので、既定では作りません。Ingressだけを絞り、`all`とtenbanのhttpは`httpFrom`から、kyusuのhttpはtenbanのPodから、nabeのhttpはtenban、mikan、kyusuのPodから、どのロールのmetricsも`metricsFrom`から受けます。名前は`<fullname>-<ロール>`で、63文字に切りません（#2325）。NetworkPolicyの名前の上限は253文字で、切ると、長いリリース名でロールの名前が重なるからです。ロールの間でHTTPを使うのは、tenbanからkyusuへの中継（[1.4](#14-協調の仕組み)）と、tenban、mikan、kyusuがnabeからTSを受け取るところ（[3.1](#31-接続先)）だけなので、neko、mikan、nekonoteのhttpは誰からも受けません。
 - nabe（[3.1](#31-接続先)、#1851）は、ロールを分けた構成の`roles.nabe`で動かします。EDCBを使うときだけ意味があるので、既定では0台にし、使うときは`replicas`を2にします（#1850）。1台が止まっても、受け手はもう1台から同じチューナーのTSを受け取り続けます。1台でも動きますが、止まると受け手が自分でNetworkTVを開き直します。ほかのロールはインスタンスの登録簿でnabeのPodのIPを取得するので、Serviceは作りません。アプリの秘密キーとチューナーの設定は、ほかのロールと同じものを渡します。録画のファイルもFFmpegも使わないので、保存先プールをマウントせず、FFmpegを含まないイメージを使います。
 - タイムシフト用のディレクトリ（[5.7](#57-タイムシフト)）は、`storage.timeshift`のvolumeで渡します。保存先プールとデータディレクトリと同じロール（mikan、nekonote、tenban、kyusu）にマウントします。設定しなければ、タイムシフトは動きません。
 
 Kubernetesのマニフェストは、全ロールを1つのPodで動かす構成例と、ロールを分けた構成例の2つを生成します。
 Chartから生成した結果とリポジトリ上のマニフェストの差分は、CIの検査対象です。
-CIでは、Chartの`fail`の検査が描画を止めること（知らない`mode`、信頼するプロキシのないIngressやHTTPRoute、GatewayのないHTTPRoute、Chartが付けるラベルの上書き、二重の指定など）と、HTTPRoute、NetworkPolicy、Podのannotationとラベルが期待どおりに描かれることも確認します（`mise run deploy:test`、#1526）。
+CIでは、Chartの`fail`の検査が描画を止めること（知らない`mode`、信頼するプロキシのないIngressやHTTPRoute、GatewayのないHTTPRoute、Chartが付けるラベルの上書き、二重の指定など）と、HTTPRoute、NetworkPolicy（長いリリース名を含む）、マイグレーションのJobの環境変数、Podのannotationとラベルが期待どおりに描かれることも確認します（`mise run deploy:test`、#1526）。
 
 
 ### 11.2 設定の場所
@@ -3185,6 +3185,7 @@ CloudNativePGを使うなら、そのバックアップ（Barman Cloud Pluginや
 
 マイグレーションは、Helmのpre-upgradeフックのJobで`kotatsu migrate`を実行して適用します。
 Jobには、ほかのロールと同じく、valuesの`config`の環境変数も渡します（`DATABASE_POOLER`などがないと、マイグレーションが失敗することがあるからです）。
+`storage.data.volume`があれば、データディレクトリの環境変数（`KOTATSU_STORAGE_DATA_DIR`）も渡します（#2324）。`kotatsu migrate`も設定の全体を検査し、ライブラリ（[5.8](#58-ライブラリのファイルの再生)）を設定するとデータディレクトリを求めるからです。Jobはデータディレクトリを読み書きしないので、volumeはマウントしません。
 `kotatsu migrate`は、同時に実行しても安全です。KotatsuとRiverのマイグレーションを、テーブル（`goose_lock`）の行で取るロックの中で、1つずつ順に適用します。advisory lockを使わないのは、トランザクションプーリングを経由すると、取った接続と手放す接続が違って、手放せずに残ることがあるからです。行のロックには期限があり、取ったプロセスが落ちても、期限が過ぎれば取得し直せます。
 ローリング更新の間は新旧のバイナリが同時に動くので、マイグレーションは、カラムを追加し、新しいカラムを使うように切り替え、古いカラムを削除する、という段階を踏んで互換性を保ちます。
 各ロールは起動時にスキーマのバージョンを確認し、対応していないバージョンなら起動しません。
