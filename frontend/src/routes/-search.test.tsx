@@ -206,4 +206,56 @@ describe('SearchPage', () => {
     await waitFor(() => expect(router.state.location.search).toEqual(opened));
     await waitFor(async () => expect(await keyword()).toBe('ニュース'));
   }, 20_000);
+
+  test('打った条件で探す前に戻った先が、同じ条件の結果を残していたら、探さずにその結果を出す (#2342)', async () => {
+    // searches は、番組の検索を問い合わせた回数。
+    let searches = 0;
+    const { router } = await renderRoute(
+      Route,
+      '/search',
+      '/search',
+      createDemoEnvironment(
+        {},
+        {
+          hold: (request) => {
+            if (request.name === 'searchProgramsQuery') {
+              searches++;
+            }
+
+            return false;
+          },
+        },
+      ),
+    );
+    const input = () => screen.getByRole<HTMLInputElement>('textbox', { name: '含めるキーワード' });
+    fireEvent.change(await screen.findByRole('textbox', { name: '含めるキーワード' }), {
+      target: { value: 'ニュース' },
+    });
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ conditions: keywordConditions('ニュース') }),
+    );
+    const [program] = await screen.findAllByRole('button', { name: /こたつニュース/ });
+    fireEvent.click(program!);
+    await waitFor(() => expect(router.state.location.search.program).toBeDefined());
+    const opened = router.state.location.search;
+    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(router.state.location.search.program).toBeUndefined());
+    fireEvent.change(input(), { target: { value: 'アニメ' } });
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ conditions: keywordConditions('アニメ') }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /こたつニュース/ })).toBeNull(),
+    );
+
+    // 戻った先と同じ語を打ち、探し始める前に戻る。
+    fireEvent.change(input(), { target: { value: 'ニュース' } });
+    const searchesBeforeBack = searches;
+    act(() => router.history.back());
+    await waitFor(() => expect(router.state.location.search).toEqual(opened));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+
+    expect(input().value).toBe('ニュース');
+    expect(searches).toBe(searchesBeforeBack);
+  }, 20_000);
 });

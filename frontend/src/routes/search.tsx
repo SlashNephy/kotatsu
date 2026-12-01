@@ -211,7 +211,7 @@ function Search() {
     [router],
   );
   const restart = useEffectEvent(() => {
-    const traversal = traversed.current === entry;
+    const traversal = traversed.current !== undefined && traversed.current === entry;
     if (!ownEntry || traversal) {
       const next = parseProgramSearch(entrySearch);
       const nextConditions = formFromSearch(next.conditions);
@@ -220,13 +220,18 @@ function Search() {
         next.archive !== undefined,
         next.archive ?? defaultArchiveDays,
       );
-      // 戻った項目に、同じ条件の結果が残っていれば、検索し直さず、読んだ続きまでそのまま出す (#2146)。
-      // 戻る前に始めた検索の応答は破棄する。
-      if (traversal && page !== null && page.key === nextKey) {
-        restoredKey.current = nextKey;
+      if (traversal) {
+        // 戻る前に始めた読み込みの応答は、戻った項目に出さず破棄する。
         request.current++;
         setLoading(null);
         setError(false);
+        if (page !== null && page.key === nextKey) {
+          // 戻った項目に、同じ条件の結果が残っていれば、検索し直さず、読んだ続きまでそのまま出す (#2146)。
+          restoredKey.current = nextKey;
+        } else if (nextKey === key && hasConditions(nextConditions)) {
+          // 条件が変わらないと、条件を見て検索する effect は走らないので、ここで検索し直す。
+          search();
+        }
       }
       setConditions(nextConditions);
       setIncludeArchive(next.archive !== undefined);
@@ -283,6 +288,10 @@ function Search() {
 
   // search は、いまの条件で、新しく検索する。過去の放送の期間は、検索するときの時刻から決める。
   const search = useEffectEvent(() => {
+    // 入力が止まるのを待つ間に、同じ条件の結果を残した項目へ戻ったら、残した結果をそのまま出す。
+    if (restoredKey.current === key) {
+      return;
+    }
     const now = Date.now();
     void load(
       key,
