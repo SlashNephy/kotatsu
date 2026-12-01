@@ -40,7 +40,7 @@ type watchedSeries struct {
 	recordingID uuid.UUID
 	// stem は、シリーズ名で探すシリーズの見た回の番組名が「作品名 サブタイトル #N」の形のときの、サブタイトルを除いた作品名 (episode.Stem)。
 	stem string
-	// family なら、シリーズ名が key.Series で始まり、番組名の作品名 (episode.Stem) が key.Series の番組も、同じシリーズの回とする (#2023)。
+	// family なら、シリーズ名が key.Series で始まり、番組名から作品名 key.Series を読める (familyOf) 番組も、同じシリーズの回とする (#2023)。
 	family bool
 }
 
@@ -410,7 +410,7 @@ func listSeriesCandidatesOf(
 
 // listFamilyCandidatesOf は、まとめたシリーズ (mergeFamilies) の作品名 stems[i] ごとに、番組名にサブタイトルが入った回の、話数が numbers[i] より
 // 大きい続きの放送の候補と、録画履歴にある録った回の話数を、candidates と recorded に足す (#2023)。
-// シリーズ名が作品名で始まるだけの別の番組を拾わないよう、番組名から読み直した作品名 (episode.Stem) が同じものだけを使う。
+// シリーズ名が作品名で始まるだけの別の番組を拾わないよう、番組名から読み直した作品名 (familyOf) が同じものだけを使う。
 func listFamilyCandidatesOf(
 	ctx context.Context, q *sqlc.Queries, stems []string, numbers []int64, now time.Time,
 	candidates map[string][]*Candidate, recorded map[string]map[float64]bool,
@@ -422,7 +422,7 @@ func listFamilyCandidatesOf(
 		return fmt.Errorf("failed to list the next programs of the series with subtitles: %w", err)
 	}
 	for i := range rows {
-		if episode.Stem(rows[i].Name) != rows[i].KeyStem {
+		if familyOf(rows[i].Name, stems) != rows[i].KeyStem {
 			continue
 		}
 		id := seriesID(rows[i].KeyStem)
@@ -445,7 +445,7 @@ func listFamilyCandidatesOf(
 		return fmt.Errorf("failed to list the recorded episodes of the series with subtitles: %w", err)
 	}
 	for i := range history {
-		if episode.Stem(history[i].Name) != history[i].KeyStem {
+		if familyOf(history[i].Name, stems) != history[i].KeyStem {
 			continue
 		}
 		ep := episode.Parse(&episode.Source{
@@ -457,6 +457,19 @@ func listFamilyCandidatesOf(
 	}
 
 	return nil
+}
+
+// familyOf は、作品名 stems のうち、番組名 name の回をまとめるシリーズの作品名を返す。どれにも当たらなければ空を返す (#2323)。
+// サブタイトルに空白が入る番組名 (「作品名 サブタイトル その三 #6」) もあるので、話数の前の語を後ろから 1 つずつ除いた作品名 (episode.Stems) と照合する。
+// 複数の作品名に当たれば、最も長いものを返す。短い作品名は長い作品名の一部まで除いたものなので、長い方の作品の回とみなす。
+func familyOf(name string, stems []string) string {
+	for _, stem := range episode.Stems(name) {
+		if slices.Contains(stems, stem) {
+			return stem
+		}
+	}
+
+	return ""
 }
 
 // listDramaCandidatesOf は、TMDB の作品のシーズン dramas ごとの続きの放送の候補と、録画履歴にある録った話の番号を、
