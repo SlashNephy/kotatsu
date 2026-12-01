@@ -113,10 +113,15 @@ export function PositionedAutoCaptionOverlay({
   }
 
   return (
+    // data-overlay と data-auto-caption は、キャプチャに字幕を描き直すためのマーク (#2396)。
     <div className={classes.root} data-overlay="auto-captions">
       <div className={classes.box} role="status" aria-live="off">
-        <span className={classes.badge}>{t('player.autoCaptions.badge')}</span>
-        <span className={classes.text}>{current.text}</span>
+        <span className={classes.badge} data-auto-caption="badge">
+          {t('player.autoCaptions.badge')}
+        </span>
+        <span className={classes.text} data-auto-caption="text">
+          {current.text}
+        </span>
       </div>
     </div>
   );
