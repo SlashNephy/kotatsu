@@ -91,6 +91,15 @@ func TestParseFileNameTemplateRejects(t *testing.T) {
 		{name: "組み込みの関数", text: `{{printf "%01000000000d" 1}}`},
 		{name: "変数", text: `{{$x := .Name}}{{$x}}`},
 		{name: "知らない関数の呼び出し", text: `{{len .Name}}`},
+		// 見本の番組では長さがほとんど増えないが、11 月 22 日のような日付では入れ子を 1 つ深くするごとに 2 倍になる (#2364)。
+		{name: "Format の入れ子", text: "{{" + nestedFormat(22) + "}}"},
+		{name: "メソッドへのパイプライン", text: `{{.StartAt.Format "2" | .StartAt.Format}}`},
+		{name: "文字列からメソッドへのパイプライン", text: `{{"2" | .StartAt.Format}}`},
+		{name: "メソッドの引数に項目", text: `{{.StartAt.Format .Name}}`},
+		{name: "メソッドの引数に関数の結果", text: `{{.StartAt.Format (half "2")}}`},
+		{name: "括弧で包んだ値のメソッドの入れ子", text: `{{(.StartAt).Format (.StartAt.Format "2")}}`},
+		{name: "条件の中の Format の入れ子", text: `{{if .Name}}{{.StartAt.Format (.StartAt.Format "2")}}{{end}}`},
+		{name: "メソッドの引数に数", text: `{{(.StartAt.AddDate 0 0 1).Format "02"}}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -104,10 +113,28 @@ func TestParseFileNameTemplateRejects(t *testing.T) {
 		`{{if .Name}}{{half .Name}}{{else}}untitled{{end}}`,
 		`{{with .ServiceName}}{{half .}}{{end}}`,
 		`{{.StartAt.Format "2006-01-02"}} {{weekdayJa .StartAt}}`,
+		`{{.StartAt.Format "2006" | half}}`,
+		`{{half (.StartAt.Format "2006")}}`,
+		`{{if .StartAt.Format "2006"}}x{{end}}`,
+		`{{.StartAt.UTC.Format "15"}}`,
+		`{{(.StartAt).Format "15"}}`,
+		`{{with .StartAt}}{{.Format "15"}}{{end}}`,
+		"{{.StartAt.Format `Jan Mon`}}",
+		`{{.ChannelType}}/{{.StartAt.Format "2006-01"}}/{{.Name}}`,
 	} {
 		_, err := reserve.ParseFileNameTemplate(text)
 		assert.NoError(t, err, text)
 	}
+}
+
+// nestedFormat は、.StartAt.Format の引数に .StartAt.Format の結果を渡す入れ子を depth 回重ねた式を返す。
+func nestedFormat(depth int) string {
+	expr := `.StartAt.Format "2"`
+	for range depth {
+		expr = ".StartAt.Format (" + expr + ")"
+	}
+
+	return expr
 }
 
 // TestRenderFileName は、テンプレートに書いた / だけをディレクトリの区切りにし、値に入っている / は、
