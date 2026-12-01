@@ -150,7 +150,7 @@ func (f *fixture) worker() *analysis.AnalyzeWorker {
 	return analysis.NewAnalyzeWorker(f.pool, f.store, f.clock, f.inserter, func(context.Context) (bool, error) { return f.preview, nil }, f.finalizing)
 }
 
-// finalizing は、録画 recordingID の、つないだファイルへの置き換えが終わっていないかを返す。本体の配線 (cli の newAnalyzeWorker) と同じく、segjoin.FinalizePending で確かめる。
+// finalizing は、録画 recordingID の、つないだファイルへの置き換えが終わっていないかを返す。本体の配線 (cli の newAnalyzeWorker) と同じく、segjoin.FinalizePending で確認する。
 func (f *fixture) finalizing(ctx context.Context, recordingID uuid.UUID) (bool, error) {
 	return segjoin.FinalizePending(ctx, f.pool, recordingID)
 }

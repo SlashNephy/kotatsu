@@ -113,7 +113,7 @@ type AnalyzeWorker struct {
 	// preview は、プレビュー画像を作るかどうかを返す。作らないなら、プレビュー画像がなくても画像を作り直さない。
 	preview func(ctx context.Context) (bool, error)
 	// finalizing は、録画のセグメントをつないだ後、つないだファイルへの置き換えが終わっていないかを返す (segjoin.FinalizePending)。
-	// segjoin は解析のジョブを投入するためにこのパッケージを読み込むので、segjoin を直接呼ばずに、確かめる関数を受け取る。
+	// segjoin は解析のジョブを投入するためにこのパッケージを読み込むので、segjoin を直接呼ばずに、確認する関数を受け取る。
 	finalizing func(ctx context.Context, recordingID uuid.UUID) (bool, error)
 }
 
