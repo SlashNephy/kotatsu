@@ -20,7 +20,7 @@ const (
 		programId, channelId, channelType, startAt, endAt, name, tags, parentDirectoryName, directory, recordedFormat
 		FROM reserve WHERE ruleId IS NULL ORDER BY id`
 	selectRecordings = `SELECT r.id, r.ruleId, r.programId, r.channelId, r.isProtected, r.isRecording, r.startAt, r.endAt,
-		r.name, r.description, r.extended, r.genre1, r.subGenre1, r.genre2, r.subGenre2, r.genre3, r.subGenre3,
+		r.name, r.description, r.extended, r.rawExtended, r.genre1, r.subGenre1, r.genre2, r.subGenre2, r.genre3, r.subGenre3,
 		d.errorCnt, d.dropCnt, d.scramblingCnt
 		FROM recorded r LEFT JOIN drop_log_file d ON d.id = r.dropLogFileId ORDER BY r.id`
 	selectVideoFiles = `SELECT id, recordedId, parentDirectoryName, filePath, type, name, size
@@ -181,13 +181,13 @@ func readRecordings(ctx context.Context, tx *sql.Tx) ([]*Recording, error) {
 		var (
 			ruleID, programID                                       sql.NullInt64
 			startAt, endAt                                          int64
-			description, extended                                   sql.NullString
+			description, extended, rawExtended                      sql.NullString
 			genre1, subGenre1, genre2, subGenre2, genre3, subGenre3 sql.NullInt64
 			errorCount, dropCount, scramblingCount                  sql.NullInt64
 		)
 		err := rows.Scan(
 			&recording.ID, &ruleID, &programID, &recording.ChannelID, &recording.IsProtected, &recording.IsRecording,
-			&startAt, &endAt, &recording.Name, &description, &extended,
+			&startAt, &endAt, &recording.Name, &description, &extended, &rawExtended,
 			&genre1, &subGenre1, &genre2, &subGenre2, &genre3, &subGenre3,
 			&errorCount, &dropCount, &scramblingCount,
 		)
@@ -202,7 +202,9 @@ func readRecordings(ctx context.Context, tx *sql.Tx) ([]*Recording, error) {
 		recording.StartAt = fromMillis(startAt)
 		recording.EndAt = fromMillis(endAt)
 		recording.Description = description.String
-		recording.Extended = extended.String
+		if recording.Extended, err = extendedOf(rawExtended, extended); err != nil {
+			return nil, fmt.Errorf("recording %d: %w", recording.ID, err)
+		}
 		recording.Genres = genresOf([][2]sql.NullInt64{{genre1, subGenre1}, {genre2, subGenre2}, {genre3, subGenre3}})
 		// drop_log_file の 3 つのカラムは NOT NULL なので、どれかが NULL なら LEFT JOIN で行が無かったことになる。
 		if errorCount.Valid {
@@ -334,6 +336,53 @@ func genresOf(pairs [][2]sql.NullInt64) []*Genre {
 	}
 
 	return genres
+}
+
+// extendedOf は、録画の詳細を、見出しから本文への対応にする。
+// EPGStation は Mirakurun の詳細をそのまま JSON にした rawExtended を持つので、それを使う。
+// rawExtended のカラムを足す前に録った録画は rawExtended が NULL なので、見出しと本文を結合した extended から戻す。
+func extendedOf(raw, text sql.NullString) (map[string]string, error) {
+	if !raw.Valid || raw.String == "" {
+		return parseExtendedText(text.String), nil
+	}
+	extended := map[string]string{}
+	if err := json.Unmarshal([]byte(raw.String), &extended); err != nil {
+		return nil, fmt.Errorf("failed to decode rawExtended: %w", err)
+	}
+	// JSON の null は nil の対応になる。
+	if extended == nil {
+		extended = map[string]string{}
+	}
+
+	return extended, nil
+}
+
+// parseExtendedText は、EPGStation が結合した詳細を、見出しから本文への対応に戻す。
+// EPGStation は見出しごとに「◇見出し」の行と本文の行を並べる。見出しが ◇ で始まっていれば、◇ を足さない。
+// どちらの見出しも ◇ を 1 つ外して戻す。本文の中の ◇ で始まる行は見出しと見分けられないので、見出しとして読む。
+// 最初の見出しより前の行は読み飛ばす。
+func parseExtendedText(text string) map[string]string {
+	result := map[string]string{}
+	var heading string
+	var body []string
+	started := false
+	flush := func() {
+		if started {
+			result[heading] = strings.Join(body, "\n")
+		}
+	}
+	for line := range strings.SplitSeq(text, "\n") {
+		if rest, ok := strings.CutPrefix(line, "◇"); ok {
+			flush()
+			heading, body, started = rest, nil, true
+
+			continue
+		}
+		body = append(body, line)
+	}
+	flush()
+
+	return result
 }
 
 // decodeJSON は、JSON の配列を入れたカラムを読む。NULL なら空のスライスを返す。

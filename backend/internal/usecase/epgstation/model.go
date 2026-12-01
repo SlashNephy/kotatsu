@@ -108,9 +108,10 @@ type Recording struct {
 	EndAt       time.Time
 	Name        string
 	Description string
-	Extended    string
-	Genres      []*Genre
-	Files       []*VideoFile
+	// Extended は、番組の詳細の、見出しから本文への対応。
+	Extended map[string]string
+	Genres   []*Genre
+	Files    []*VideoFile
 	// Drop はドロップの集計。集計していなければ nil。
 	Drop   *DropLog
 	TagIDs []int64
