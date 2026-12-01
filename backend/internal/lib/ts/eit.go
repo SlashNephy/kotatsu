@@ -3,11 +3,18 @@ package ts
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"slices"
 	"time"
 )
 
 const (
+	// maxEITEvents は、EIT[p/f] から集める番組 (サービスと eventId の組) の数の上限 (#2373)。
+	// 超えたら、最も前に読んだ番組から破棄する。細工したファイルで、別の番組のセクションを並べてメモリを使わせないためである。
+	maxEITEvents = 4096
+	// maxAudioComponents は、1 つの番組から読む音声コンポーネント記述子の数の上限 (#2373)。超えた分は読まない。
+	// 記述子を詰めたセクションで、番組ごとのメモリを増やさせないためである。
+	maxAudioComponents = 16
 	// tableIDEITPresentFollowingActual は、自 TS の EIT[p/f] の table_id。
 	tableIDEITPresentFollowingActual = 0x4E
 	// descriptorTagAudioComponent は、音声コンポーネント記述子 (ARIB STD-B10) のタグ。
@@ -57,14 +64,20 @@ type PresentFollowing struct {
 }
 
 // eitTable は、EIT[p/f] の放送中の番組から、音声の構成を集め、サービスごとの放送中と次の番組と、その番組の情報を追う。
+// どちらの番組の表も、キーはサービス ID と eventId で、maxEITEvents までに抑える。
 type eitTable struct {
-	events map[[2]uint16]*EventAudio
+	events *fifoMap[[2]uint16, *EventAudio]
 	pf     map[uint16]*PresentFollowing
-	// descriptors は、EIT[p/f] の放送中か次の番組として最後に読んだ、番組の記述子の並び (#1500)。キーはサービス ID と eventId。
-	// 文字列を読むのは重いので、EventInfo で引かれたときに読む。
-	descriptors map[[2]uint16][]byte
-	// times は、EIT[p/f] の放送中か次の番組として最後に読んだ、番組の開始と長さ (#1734)。キーはサービス ID と eventId。
-	times map[[2]uint16]*EventTime
+	// details は、EIT[p/f] の放送中か次の番組として最後に読んだ、番組の記述子の並びと時刻。
+	details *fifoMap[[2]uint16, *eventDetail]
+}
+
+// eventDetail は、EIT[p/f] の放送中か次の番組として最後に読んだ、番組の記述子の並びと時刻。
+type eventDetail struct {
+	// descriptors は、番組の記述子の並び (#1500)。文字列を読むのは重いので、EventInfo で引かれたときに読む。
+	descriptors []byte
+	// time は、番組の開始と長さ (#1734)。
+	time *EventTime
 }
 
 // EventTime は、EIT のイベントの start_time と duration (#1734)。
@@ -77,8 +90,9 @@ type EventTime struct {
 
 func newEITTable() *eitTable {
 	return &eitTable{
-		events: map[[2]uint16]*EventAudio{}, pf: map[uint16]*PresentFollowing{}, descriptors: map[[2]uint16][]byte{},
-		times: map[[2]uint16]*EventTime{},
+		events:  newFIFOMap[[2]uint16, *EventAudio](maxEITEvents),
+		pf:      map[uint16]*PresentFollowing{},
+		details: newFIFOMap[[2]uint16, *eventDetail](maxEITEvents),
 	}
 }
 
@@ -159,16 +173,19 @@ func (t *eitTable) handle(section []byte) {
 	}
 	descriptors := event[eitEventHeaderLength : eitEventHeaderLength+loopLength]
 	key := [2]uint16{header.tableIDExtension, eventID}
-	t.times[key] = parseEventTime(event[2:10])
 	// 番組名や概要は、放送の直前の EIT[p/f] にだけ載ることがあるので、放送中と次の番組の両方で読む (#1500)。
-	if current, ok := t.descriptors[key]; !ok || !bytes.Equal(current, descriptors) {
-		t.descriptors[key] = bytes.Clone(descriptors)
+	var stored []byte
+	if current, ok := t.details.get(key); ok && bytes.Equal(current.descriptors, descriptors) {
+		stored = current.descriptors
+	} else {
+		stored = bytes.Clone(descriptors)
 	}
+	t.details.set(key, &eventDetail{descriptors: stored, time: parseEventTime(event[2:10])})
 	if sectionNumber == 1 {
 		return
 	}
 	audios := audioComponents(descriptors)
-	if current := t.events[key]; current != nil {
+	if current, ok := t.events.get(key); ok {
 		current.Seen++
 		// 構成は、番組の途中で変わることがあるので、最後に読んだものにする。音声コンポーネント記述子のないセクションでは、前のものを残す。
 		if len(audios) > 0 {
@@ -177,7 +194,7 @@ func (t *eitTable) handle(section []byte) {
 
 		return
 	}
-	t.events[key] = &EventAudio{ServiceID: header.tableIDExtension, EventID: eventID, Audios: audios, Seen: 1}
+	t.events.set(key, &EventAudio{ServiceID: header.tableIDExtension, EventID: eventID, Audios: audios, Seen: 1})
 }
 
 // set は、section_number の番組を eventID にする。
@@ -202,8 +219,23 @@ func (t *eitTable) presentFollowing(serviceID uint16) *PresentFollowing {
 
 // snapshot は、集めた番組を、サービス ID、eventId の順に返す。
 func (t *eitTable) snapshot() []*EventAudio {
-	events := make([]*EventAudio, 0, len(t.events))
-	for _, event := range t.events {
+	return sortedEvents(t.events.items)
+}
+
+// detail は、サービス serviceID の番組 eventID の記述子の並びと時刻を返す。まだ読んでいなければ nil を返す。
+func (t *eitTable) detail(serviceID, eventID uint16) *eventDetail {
+	detail, ok := t.details.get([2]uint16{serviceID, eventID})
+	if !ok {
+		return nil
+	}
+
+	return detail
+}
+
+// sortedEvents は、番組を複製して、サービス ID、eventId の順に並べる。
+func sortedEvents(table map[[2]uint16]*EventAudio) []*EventAudio {
+	events := make([]*EventAudio, 0, len(table))
+	for event := range maps.Values(table) {
 		copied := *event
 		copied.Audios = slices.Clone(event.Audios)
 		events = append(events, &copied)
@@ -222,7 +254,7 @@ func (t *eitTable) snapshot() []*EventAudio {
 // audioComponents は、記述子の並びから、音声コンポーネント記述子を読む。
 func audioComponents(descriptors []byte) []*AudioComponent {
 	audios := []*AudioComponent{}
-	for len(descriptors) >= 2 {
+	for len(descriptors) >= 2 && len(audios) < maxAudioComponents {
 		tag, length := descriptors[0], int(descriptors[1])
 		if 2+length > len(descriptors) {
 			break
@@ -269,15 +301,16 @@ func SamplingRate(code uint8) int {
 
 // MergeEvents は、複数のセグメントで集めた番組をまとめる。放送中として読んだ回数は足し、音声の構成は後のセグメントのものにする。
 // 後のセグメントで構成が読めなかった番組は、前のセグメントの構成を残す。
+// セグメントごとの番組は既に maxEITEvents までなので、まとめるときは破棄しない。
 func MergeEvents(lists ...[]*EventAudio) []*EventAudio {
-	table := newEITTable()
+	table := map[[2]uint16]*EventAudio{}
 	for _, events := range lists {
 		for _, event := range events {
 			key := [2]uint16{event.ServiceID, event.EventID}
-			current := table.events[key]
+			current := table[key]
 			if current == nil {
 				copied := *event
-				table.events[key] = &copied
+				table[key] = &copied
 
 				continue
 			}
@@ -288,7 +321,7 @@ func MergeEvents(lists ...[]*EventAudio) []*EventAudio {
 		}
 	}
 
-	return table.snapshot()
+	return sortedEvents(table)
 }
 
 // PresentAudios は、録画したサービス serviceID の、放送中だった番組の音声の構成を返す。
