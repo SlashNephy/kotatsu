@@ -941,7 +941,7 @@ func newAPI(ctx context.Context, logger *slog.Logger, deps *Deps, watch func(con
 		MaxComplexity:     0,
 		HeartbeatInterval: 0,
 		Updates:           graphUpdates,
-		Logs:              newLogReport(deps, sealed, location, tuner.logs),
+		Logs:              newLogReport(deps, sealed, libraries.google, location, tuner.logs),
 	})
 	// 変更の購読 (SSE) は終わらないので、停止を始めたら打ち切る。
 	graphQLHandler := httpserver.StopEventStreamsOnShutdown(graphQL)
