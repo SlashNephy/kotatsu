@@ -164,6 +164,16 @@ func (f *fixture) lockConnectionNoWait(t *testing.T, principal *auth.Principal) 
 	})
 }
 
+// refreshTokenEncrypted は、principal の連携の、暗号化した更新のトークンを返す。暗号化するたびに値が変わるので、保存し直したかを見分けられる。
+func (f *fixture) refreshTokenEncrypted(t *testing.T, principal *auth.Principal) []byte {
+	t.Helper()
+	var encrypted []byte
+	require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT refresh_token_encrypted FROM drama_record_connections WHERE user_id = $1`,
+		principal.UserID).Scan(&encrypted))
+
+	return encrypted
+}
+
 func (f *fixture) exec(t *testing.T, sql string, args ...any) {
 	t.Helper()
 

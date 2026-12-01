@@ -96,7 +96,8 @@ func (c *session) refresh(ctx context.Context, force bool) error {
 }
 
 // refreshInTurn は、問い合わせの順番を待ってから、更新を引き受けて、Simkl に問い合わせる。
-// ほかのプロセスが先に引き受けていたら、更新せずに false を返す。
+// ほかのプロセスが先に引き受けていたら、false を返す。引き受けた後に連携し直されたか、ほかのプロセスに引き受け直されて、
+// トークンを保存しなかったときも false を返す。
 func (c *session) refreshInTurn(ctx context.Context, force bool) (bool, error) {
 	s := c.service
 	done, err := s.wait(ctx)
@@ -143,8 +144,9 @@ func (c *session) refreshInTurn(ctx context.Context, force bool) (bool, error) {
 		return false, fmt.Errorf("failed to save the drama record tokens: %w", err)
 	}
 	if saved == 0 {
-		// 引き受けた後に、連携し直されたか、引き受けた期限が切れてほかのプロセスが引き受け直した。行のトークンを使う。
-		return true, c.reload(ctx)
+		// 引き受けた後に、連携し直されたか、引き受けた期限が切れてほかのプロセスが引き受け直した。読み直して、
+		// 連携し直されていればそのトークンを使い、ほかのプロセスが更新している最中なら、終わるのを待つ。
+		return false, nil
 	}
 	c.access = token.AccessToken
 
@@ -167,15 +169,31 @@ const (
 	claimDone claimState = iota
 	// claimBusy は、ほかのプロセスが更新している最中であること。
 	claimBusy
-	// claimReady は、更新が要ること。take でないときに返す。
+	// claimReady は、更新が要ること。inspect と、take でない claim が返す。
 	claimReady
 	// claimTaken は、更新を引き受けたこと。take のときに返す。
 	claimTaken
 )
 
-// claim は、連携の行をロックして読み直し、更新が要るかを返す。ほかのプロセスがもう更新していれば、そのトークンに替える。
-// take なら、更新が要るときに期限を決めて更新を引き受け、更新のトークンを返す。
+// claim は、連携の行を読み直し、更新が要るかを返す。ほかのプロセスがもう更新していれば、そのトークンに替える。
+// take なら、行をロックして読み直し、更新が要るときに期限を決めて更新を引き受け、更新のトークンを返す。
+// take でなければ、ほかのプロセスの更新を待つ間に行をロックしないよう、ロックせずに読む。
 func (c *session) claim(ctx context.Context, force, take bool) (*claimResult, error) {
+	if !take {
+		row, err := sqlc.New(c.db).GetDramaRecordConnection(ctx, sqlc.GetDramaRecordConnectionParams{UserID: c.userID, Destination: c.name})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("%w: %w", ErrPermanent, ErrNotConnected)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("failed to get the drama record connection: %w", err)
+		}
+		state, err := c.inspect(&row, force)
+		if err != nil {
+			return nil, err
+		}
+
+		return &claimResult{state: state, until: time.Time{}, refreshToken: ""}, nil
+	}
 	s := c.service
 	result := &claimResult{state: claimDone, until: time.Time{}, refreshToken: ""}
 	err := pgx.BeginFunc(ctx, c.db, func(tx pgx.Tx) error {
@@ -187,39 +205,15 @@ func (c *session) claim(ctx context.Context, force, take bool) (*claimResult, er
 		if err != nil {
 			return fmt.Errorf("failed to lock the drama record connection: %w", err)
 		}
-		if row.ReauthorizationRequired {
-			return ErrReauthorizationRequired
-		}
-		current, err := s.tokenBox.Open(row.AccessTokenEncrypted)
-		if err != nil {
+		if result.state, err = c.inspect(&row, force); err != nil || result.state != claimReady {
 			return err
-		}
-		// ほかのプロセスが先に更新していた。
-		if string(current) != c.access {
-			c.access = string(current)
-
-			return nil
-		}
-		now := s.clock.Now()
-		if !force && row.AccessTokenExpiresAt.Sub(now) > refreshMargin {
-			return nil
-		}
-		if row.TokenRefreshClaimedUntil != nil && row.TokenRefreshClaimedUntil.After(now) {
-			result.state = claimBusy
-
-			return nil
-		}
-		if !take {
-			result.state = claimReady
-
-			return nil
 		}
 		refresh, err := s.tokenBox.Open(row.RefreshTokenEncrypted)
 		if err != nil {
 			return err
 		}
 		// DB は、時刻をマイクロ秒までしか持たない。保存するときに同じ値と比較できるよう、そろえておく。
-		claimedUntil := now.Add(refreshClaimTTL).Truncate(time.Microsecond)
+		claimedUntil := s.clock.Now().Add(refreshClaimTTL).Truncate(time.Microsecond)
 		if err := q.ClaimDramaRecordTokenRefresh(ctx, sqlc.ClaimDramaRecordTokenRefreshParams{
 			ClaimedUntil: &claimedUntil, UserID: c.userID, Destination: c.name,
 		}); err != nil {
@@ -236,25 +230,31 @@ func (c *session) claim(ctx context.Context, force, take bool) (*claimResult, er
 	return result, nil
 }
 
-// reload は、連携の行のアクセストークンに替える。
-func (c *session) reload(ctx context.Context) error {
-	row, err := sqlc.New(c.db).GetDramaRecordConnection(ctx, sqlc.GetDramaRecordConnectionParams{UserID: c.userID, Destination: c.name})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return fmt.Errorf("%w: %w", ErrPermanent, ErrNotConnected)
-	}
-	if err != nil {
-		return fmt.Errorf("failed to get the drama record connection: %w", err)
-	}
+// inspect は、読み直した連携の行 row から、更新が要るかを返す。ほかのプロセスがもう更新していれば、そのトークンに替える。
+func (c *session) inspect(row *sqlc.DramaRecordConnection, force bool) (claimState, error) {
+	s := c.service
 	if row.ReauthorizationRequired {
-		return ErrReauthorizationRequired
+		return claimDone, ErrReauthorizationRequired
 	}
-	access, err := c.service.tokenBox.Open(row.AccessTokenEncrypted)
+	current, err := s.tokenBox.Open(row.AccessTokenEncrypted)
 	if err != nil {
-		return err
+		return claimDone, err
 	}
-	c.access = string(access)
+	// ほかのプロセスが先に更新していた。
+	if string(current) != c.access {
+		c.access = string(current)
 
-	return nil
+		return claimDone, nil
+	}
+	now := s.clock.Now()
+	if !force && row.AccessTokenExpiresAt.Sub(now) > refreshMargin {
+		return claimDone, nil
+	}
+	if row.TokenRefreshClaimedUntil != nil && row.TokenRefreshClaimedUntil.After(now) {
+		return claimBusy, nil
+	}
+
+	return claimReady, nil
 }
 
 // do は、アクセストークンで fn を呼ぶ。問い合わせは、このプロセスの中で 1 つずつ、間を空けて送る。
