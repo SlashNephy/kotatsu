@@ -163,6 +163,7 @@ func TestLogoDetectorTooSmallVideo(t *testing.T) {
 			case r := <-done:
 				require.NoError(t, r.err)
 				assert.Equal(t, want, r.sections)
+				require.NotNil(t, r.report)
 				assert.Contains(t, r.report.Note, "too small")
 			case <-time.After(40 * time.Second):
 				require.FailNow(t, "DetectWithReport did not return")
