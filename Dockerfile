@@ -15,7 +15,7 @@ ARG TSREADEX_VERSION="master-260428"
 ARG TSREADEX_REPOSITORY="https://github.com/xtne6f/tsreadex.git"
 
 # renovate: datasource=github-releases depName=ggml-org/whisper.cpp
-ARG WHISPER_CPP_VERSION="v1.9.5"
+ARG WHISPER_CPP_VERSION="v1.9.6"
 ARG WHISPER_CPP_REPOSITORY="https://github.com/ggml-org/whisper.cpp.git"
 
 # FFmpeg は、リリースの tarball からビルドする (#2001)。
