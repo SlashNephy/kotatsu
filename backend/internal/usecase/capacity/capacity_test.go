@@ -488,6 +488,7 @@ func TestRunOnceSkipsRecordingsWithoutFilesAndDeletesNext(t *testing.T) {
 
 // TestRunOnceKeepsRecordingsWithoutFilesInPool は、セグメントがほかのプールにもまたがる録画を、閾値を下回ったプールにファイルが見つかるときだけ消すことを確認する (#2307)。
 // ほかのプールのファイルだけが見つかる録画を消しても、閾値を下回ったプールの空きは増えず、ほかのプールのファイルと録画の記録を失う。
+// 録画を消しても残す取り込んだファイル (external) も、見つかったファイルとして数えない。
 func TestRunOnceKeepsRecordingsWithoutFilesInPool(t *testing.T) {
 	t.Parallel()
 
@@ -495,9 +496,11 @@ func TestRunOnceKeepsRecordingsWithoutFilesInPool(t *testing.T) {
 		name string
 		// removeFile は、閾値を下回ったプールの録画ファイルを外から消すかどうか。
 		removeFile bool
-		threshold  int64
-		want       *capacity.PoolResult
-		wantNames  []string
+		// externalFile は、閾値を下回ったプールに取り込んだファイル (external) を足すかどうか。
+		externalFile bool
+		threshold    int64
+		want         *capacity.PoolResult
+		wantNames    []string
 	}{
 		{
 			name:       "閾値を下回ったプールのファイルが見つからない",
@@ -505,6 +508,15 @@ func TestRunOnceKeepsRecordingsWithoutFilesInPool(t *testing.T) {
 			// ファイルが見つからないので、空き容量はディスクの大きさのまま。録画を消そうとするよう、それより大きくする。
 			threshold: diskSize + 1,
 			want:      &capacity.PoolResult{PoolID: poolID, FreeBytes: diskSize, Deleted: 0, Low: true},
+			wantNames: []string{"またがる録画"},
+		},
+		{
+			name:         "閾値を下回ったプールに取り込んだファイルだけが見つかる",
+			removeFile:   true,
+			externalFile: true,
+			// 取り込んだファイルが 1 つあるので、空き容量はディスクの大きさより 1 MiB 小さい。
+			threshold: diskSize,
+			want:      &capacity.PoolResult{PoolID: poolID, FreeBytes: diskSize - fileSize, Deleted: 0, Low: true},
 			wantNames: []string{"またがる録画"},
 		},
 		{
@@ -525,6 +537,12 @@ func TestRunOnceKeepsRecordingsWithoutFilesInPool(t *testing.T) {
 			subSegmentID := f.subPoolSegment(t, recordingID, "またがる録画の続き")
 			if tt.removeFile {
 				require.NoError(t, os.Remove(filepath.Join(f.dir, "またがる録画.m2ts")))
+			}
+			if tt.externalFile {
+				require.NoError(t, os.WriteFile(filepath.Join(f.dir, "取り込んだファイル.m2ts"), make([]byte, fileSize), 0o600))
+				_, err := f.pool.Exec(t.Context(), `INSERT INTO recording_files (id, recording_id, kind, pool_id, path, size, started_at, ended_at, created_at, external)
+					VALUES ($1, $2, 'segment', $3, '取り込んだファイル.m2ts', $4, $5, $5, $5, true)`, id.New(), recordingID, poolID, fileSize, f.clock.Now())
+				require.NoError(t, err)
 			}
 			f.setThreshold(t, tt.threshold)
 

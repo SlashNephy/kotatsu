@@ -151,6 +151,7 @@ func (m *Manager) check(ctx context.Context, row *sqlc.StoragePool, mounted []st
 		// このプールに録画ファイルが 1 つも見つからない録画は、消してもこのプールの空きが増えない。プールの実体がマウントされず、
 		// 空のディレクトリを計測しているときに、録画の記録を消し続けないよう、消さない (#513)。
 		// ほかのプールのファイルは数えない。数えると、セグメントがプールにまたがる録画を、ほかのプールのファイルごと消してしまう (#2307)。
+		// 取り込んだファイル (external) も、録画を消しても残すので数えない。
 		// 続けて上限まで見つからなければ、マウントされていないとみなして、この回はやめる。
 		found, err := m.hasFiles(ctx, candidates[0].ID, row.ID)
 		if err != nil {
@@ -276,13 +277,14 @@ func CheckPeriodicJob() *river.PeriodicJob {
 }
 
 // hasFiles は、録画の録画ファイル (セグメントと、TS 以外のファイル) のうち、プール poolID に見つかるものがあるかを返す。
+// 録画を消しても残す取り込んだファイル (external) は数えない。
 func (m *Manager) hasFiles(ctx context.Context, recordingID uuid.UUID, poolID string) (bool, error) {
 	files, err := sqlc.New(m.pool).ListRecordingFiles(ctx, recordingID)
 	if err != nil {
 		return false, fmt.Errorf("failed to list the recording files: %w", err)
 	}
 	for i := range files {
-		if files[i].PoolID != poolID || (files[i].Kind != segmentKind && files[i].Kind != otherKind) {
+		if files[i].PoolID != poolID || files[i].External || (files[i].Kind != segmentKind && files[i].Kind != otherKind) {
 			continue
 		}
 		path, err := m.store.Path(files[i].PoolID, files[i].Path)
