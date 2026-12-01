@@ -322,6 +322,13 @@ func TestAnalyzerEventLimit(t *testing.T) {
 			dropped:  []uint16{},
 			wantSeen: map[uint16]int{0: 2},
 		},
+		{
+			name:     "既にある番組を数えても、読んだ順は変えない",
+			sections: append(append(sequence(0, limit), eitSection(0, 0)), eitSection(0, limit)),
+			kept:     []uint16{1, limit},
+			dropped:  []uint16{0},
+			wantSeen: map[uint16]int{1: 1, limit: 1},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
