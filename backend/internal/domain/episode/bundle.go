@@ -75,6 +75,7 @@ type bundle struct {
 }
 
 // bundleKnown は、回の分かる放送をまとめ、グループと、回の分からない放送の添字を返す。
+// 同じ回と判定されうる組 (forEachCandidatePair) だけを比較し、候補の数の 2 乗の大きさのものを作らない (#2397)。
 func bundleKnown(broadcasts []*Broadcast) ([]*bundle, []int) {
 	known, unknown := []int{}, []int{}
 	for i, b := range broadcasts {
@@ -87,29 +88,42 @@ func bundleKnown(broadcasts []*Broadcast) ([]*bundle, []int) {
 
 	// 確かに同じ組を推移的につなぐ。
 	uf := newUnionFind(len(broadcasts))
-	for x, i := range known {
-		for _, j := range known[x+1:] {
-			if certainlySame(broadcasts[i].Episode, broadcasts[j].Episode) {
-				uf.union(i, j)
-			}
+	forEachCandidatePair(broadcasts, known, func(i, j int) {
+		if certainlySame(broadcasts[i].Episode, broadcasts[j].Episode) {
+			uf.union(i, j)
+		}
+	})
+	clusters := uf.groups(known)
+	clusterOf := make([]int, len(broadcasts))
+	for x, cluster := range clusters {
+		for _, i := range cluster {
+			clusterOf[i] = x
 		}
 	}
-	clusters := uf.groups(known)
 
 	// どれか 1 組でも同じ回と判定される束どうしを相手とし、互いにつながる束の集まりが、どの 2 つも互いに相手のときだけまとめる。
 	// 1 組でも相手でなければ、取り違えて録り逃すより 1 本多く録るほうを選び、どれもまとめない。
-	adjacent := make([][]bool, len(clusters))
-	for x := range clusters {
-		adjacent[x] = make([]bool, len(clusters))
-	}
+	// 相手の組は見つかった組だけを持つ。
+	adjacent := map[[2]int]struct{}{}
 	cuf := newUnionFind(len(clusters))
-	for x := range clusters {
-		for y := x + 1; y < len(clusters); y++ {
-			if anySame(broadcasts, clusters[x], clusters[y]) {
-				adjacent[x][y], adjacent[y][x] = true, true
-				cuf.union(x, y)
-			}
+	forEachCandidatePair(broadcasts, known, func(i, j int) {
+		x, y := clusterOf[i], clusterOf[j]
+		if x == y {
+			return
 		}
+		pair := [2]int{min(x, y), max(x, y)}
+		if _, ok := adjacent[pair]; ok {
+			return
+		}
+		if Same(broadcasts[i].Episode, broadcasts[j].Episode) {
+			adjacent[pair] = struct{}{}
+			cuf.union(x, y)
+		}
+	})
+	// 集まりの中の相手の組の数が、集まりから 2 つの束を選ぶ選び方の数に等しければ、どの 2 つも互いに相手である。
+	pairs := map[int]int{}
+	for pair := range adjacent {
+		pairs[cuf.find(pair[0])]++
 	}
 	indices := make([]int, len(clusters))
 	for x := range indices {
@@ -117,7 +131,7 @@ func bundleKnown(broadcasts []*Broadcast) ([]*bundle, []int) {
 	}
 	bundles := []*bundle{}
 	for _, component := range cuf.groups(indices) {
-		if isClique(component, adjacent) {
+		if pairs[cuf.find(component[0])] == len(component)*(len(component)-1)/2 {
 			members := []int{}
 			for _, x := range component {
 				members = append(members, clusters[x]...)
@@ -134,43 +148,106 @@ func bundleKnown(broadcasts []*Broadcast) ([]*bundle, []int) {
 	return bundles, unknown
 }
 
-func anySame(broadcasts []*Broadcast, a, b []int) bool {
-	for _, i := range a {
-		for _, j := range b {
-			if Same(broadcasts[i].Episode, broadcasts[j].Episode) {
-				return true
+// forEachCandidatePair は、回の分かる放送 known のうち、Same か certainlySame で同じ回と判定されうる組を、1 組につき 1 回ずつ f に渡す。
+// どちらの判定も、両方にしょぼいカレンダーの話があれば、その話が等しい組だけを同じ回とする。
+// そうでなければ、両方が番組名で回が分かり、話数が等しく、概要の指紋 (空でない)、シリーズ名、作品名 (空でない)、
+// サブタイトル (空でない) のどれかが等しい組だけを同じ回とする。それぞれの値で放送を分け、同じ分け先の組だけを渡す。
+func forEachCandidatePair(broadcasts []*Broadcast, known []int, f func(i, j int)) {
+	byAnime := map[Anime][]int{}
+	type titleKey struct {
+		field  int
+		number int
+		value  string
+	}
+	byTitle := map[titleKey][]int{}
+	for _, i := range known {
+		ep := broadcasts[i].Episode
+		if ep.Anime != nil {
+			byAnime[*ep.Anime] = append(byAnime[*ep.Anime], i)
+		}
+		if !ep.knownByTitle() {
+			continue
+		}
+		for field, value := range titleFields(ep) {
+			if value != nil {
+				key := titleKey{field: field, number: ep.Number, value: *value}
+				byTitle[key] = append(byTitle[key], i)
 			}
 		}
 	}
 
-	return false
+	for _, members := range byAnime {
+		forEachPair(members, f)
+	}
+	for key, members := range byTitle {
+		forEachPair(members, func(i, j int) {
+			a, b := broadcasts[i].Episode, broadcasts[j].Episode
+			if a.Anime != nil && b.Anime != nil {
+				// しょぼいカレンダーの話で決まる組は、上で渡した。
+				return
+			}
+			// 前の値でも同じ分け先に入る組は、そちらで渡したので、1 組を 2 回渡さない。
+			fa, fb := titleFields(a), titleFields(b)
+			for field := range key.field {
+				if fa[field] != nil && fb[field] != nil && *fa[field] == *fb[field] {
+					return
+				}
+			}
+			f(i, j)
+		})
+	}
 }
 
-func isClique(component []int, adjacent [][]bool) bool {
-	for x, i := range component {
-		for _, j := range component[x+1:] {
-			if !adjacent[i][j] {
-				return false
-			}
+// titleFields は、番組名で回の分かる放送を分ける値 (概要の指紋、シリーズ名、作品名、サブタイトル) を返す。空なら分けない値は nil にする。
+func titleFields(ep *Episode) [4]*string {
+	nonEmpty := func(s *string) *string {
+		if *s == "" {
+			return nil
 		}
+
+		return s
 	}
 
-	return true
+	return [4]*string{nonEmpty(&ep.Fingerprint), &ep.Series, nonEmpty(&ep.Work), nonEmpty(&ep.Subtitle)}
+}
+
+// forEachPair は、members の組を、添字の小さいほうを先にして f に渡す。
+func forEachPair(members []int, f func(i, j int)) {
+	for x, i := range members {
+		for _, j := range members[x+1:] {
+			f(min(i, j), max(i, j))
+		}
+	}
 }
 
 // attachUnknown は、回の分からない放送を、時間が重なり、作品名が完全に一致する放送を持つ束が 1 つだけなら、その束に入れる。
 // 番組名にも概要にも話数を載せずに、別の局が話数を付けて流す回と同じ時刻に流す局があるからである。
 // どの束にも入れなかった放送の添字を返す。
 func attachUnknown(broadcasts []*Broadcast, bundles []*bundle, unknown []int) []int {
+	// 入れる先になりうる放送を、作品名で分けておく。束に入れる放送は回が分からないので、入れる先にはならない。
+	type member struct {
+		bundle *bundle
+		index  int
+	}
+	byWork := map[string][]member{}
+	for _, bu := range bundles {
+		for _, i := range bu.members {
+			if ep := broadcasts[i].Episode; ep.Work != "" {
+				byWork[ep.Work] = append(byWork[ep.Work], member{bundle: bu, index: i})
+			}
+		}
+	}
+
 	rest := []int{}
 	for _, u := range unknown {
 		ub := broadcasts[u]
 		var target *bundle
 		count := 0
 		if ub.Episode.Work != "" && !ub.Episode.Special {
-			for _, bu := range bundles {
-				if slices.ContainsFunc(bu.members, func(i int) bool { return attachable(ub, broadcasts[i]) }) {
-					target = bu
+			// 同じ束の放送は続けて並ぶので、直前に数えた束と違うときだけ数える。
+			for _, m := range byWork[ub.Episode.Work] {
+				if m.bundle != target && attachable(ub, broadcasts[m.index]) {
+					target = m.bundle
 					count++
 				}
 			}
@@ -194,28 +271,49 @@ func attachable(u, b *Broadcast) bool {
 // 時刻をまたいではまとめない。まとめると、毎日の「ニュース」が初回しか録れなくなる。2 本以上のグループだけを返す。
 // 間の放送を介してつながるだけで、どれかの組が重ならないグループは、まとめない。回が分からないので、どれも録る。
 func bundleUnknown(broadcasts []*Broadcast, unknown []int) [][]int {
-	uf := newUnionFind(len(broadcasts))
-	adjacent := make([][]bool, len(broadcasts))
-	for i := range adjacent {
-		adjacent[i] = make([]bool, len(broadcasts))
+	byKey := map[string][]int{}
+	for _, i := range unknown {
+		if key := broadcasts[i].Episode.Key; key != "" {
+			byKey[key] = append(byKey[key], i)
+		}
 	}
-	for x, i := range unknown {
-		for _, j := range unknown[x+1:] {
-			a, b := broadcasts[i], broadcasts[j]
-			if a.Episode.Key != "" && a.Episode.Key == b.Episode.Key && overlaps(a, b) {
-				uf.union(i, j)
-				adjacent[i][j], adjacent[j][i] = true, true
+	uf := newUnionFind(len(broadcasts))
+	for _, members := range byKey {
+		// 始まりの順に並べ、終わるまでに始まる放送とだけ比較する。
+		sorted := slices.Clone(members)
+		slices.SortStableFunc(sorted, func(i, j int) int { return broadcasts[i].StartAt.Compare(broadcasts[j].StartAt) })
+		for x, i := range sorted {
+			for _, j := range sorted[x+1:] {
+				if !broadcasts[j].StartAt.Before(broadcasts[i].EndAt) {
+					break
+				}
+				if overlaps(broadcasts[i], broadcasts[j]) {
+					uf.union(i, j)
+				}
 			}
 		}
 	}
 	result := [][]int{}
 	for _, members := range uf.groups(unknown) {
-		if len(members) >= 2 && isClique(members, adjacent) {
+		if len(members) >= 2 && allOverlap(broadcasts, members) {
 			result = append(result, members)
 		}
 	}
 
 	return result
+}
+
+// allOverlap は、members のどの 2 本も時間が重なるかどうかを返す。
+func allOverlap(broadcasts []*Broadcast, members []int) bool {
+	for x, i := range members {
+		for _, j := range members[x+1:] {
+			if !overlaps(broadcasts[i], broadcasts[j]) {
+				return false
+			}
+		}
+	}
+
+	return true
 }
 
 func overlaps(a, b *Broadcast) bool {
