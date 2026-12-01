@@ -60,6 +60,14 @@ func TestIsPublic(t *testing.T) {
 		{addr: "64:ff9b::a00:1", want: false},
 		{addr: "64:ff9b:1::1", want: false},
 		{addr: "2002:a00:1::1", want: false},
+		// ゾーン ID の付いた IPv6 (#2371)
+		{addr: "::%x", want: false},
+		{addr: "::1%x", want: false},
+		{addr: "fe80::1%eth0", want: false},
+		{addr: "2001:db8::1%x", want: false},
+		{addr: "64:ff9b::a00:1%x", want: false},
+		{addr: "::ffff:8.8.8.8%x", want: false},
+		{addr: "2606:4700:4700::1111%x", want: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.addr, func(t *testing.T) {
