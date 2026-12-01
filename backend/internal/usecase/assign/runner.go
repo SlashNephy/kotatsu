@@ -234,6 +234,7 @@ func (r *Runner) emitConflicts(ctx context.Context, tx pgx.Tx, conflicts []uuid.
 
 // inputs は、DB の予約を割り当ての入力にする。録画設定は、全体の既定値に、ルール予約ならルールの上書き、
 // さらに予約自体の上書きを重ねて求める。予定の始まりが過ぎた予約は、録画が始まったものとして、割り当てたチューナーから動かさない。
+// 録画が始まった予約には、前の計算の予定の終わりも渡す。一部のみの予定なら、その後ろを優先度の高い予約に譲ったままにするためである (#2300)。
 func (r *Runner) inputs(
 	ctx context.Context,
 	q *sqlc.Queries,
@@ -277,8 +278,12 @@ func (r *Runner) inputs(
 		recording := row.PlannedStartAt != nil && !row.PlannedStartAt.After(now) &&
 			row.AssignedTuner != nil && row.AssignmentState != domain.AssignmentStateConflict
 		tuner := 0
+		var plannedEnd time.Time
 		if recording {
 			tuner = int(*row.AssignedTuner)
+			if row.PlannedEndAt != nil {
+				plannedEnd = row.PlannedEndAt.UTC()
+			}
 		}
 		reservations = append(reservations, &Reservation{
 			ID:          row.ID,
@@ -292,6 +297,7 @@ func (r *Runner) inputs(
 			Priority:    settings.Priority,
 			Recording:   recording,
 			Tuner:       tuner,
+			PlannedEnd:  plannedEnd,
 		})
 	}
 

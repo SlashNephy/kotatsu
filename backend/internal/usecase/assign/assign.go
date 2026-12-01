@@ -35,6 +35,9 @@ type Reservation struct {
 	Recording bool
 	// Tuner は、録画が始まっている予約が使っているチューナー。始まっていなければ無視する。
 	Tuner int
+	// PlannedEnd は、録画が始まっている予約の、前の計算で録画する予定だった終わり。始まっていないか、ゼロ値なら無視する。
+	// 本編の終わりより前 (一部のみ) なら、それより後ろは、自身の優先度の順番が来るまで譲れない区間にしない (#2300)。
+	PlannedEnd time.Time
 }
 
 func (r *Reservation) channel() channelKey {
@@ -43,6 +46,11 @@ func (r *Reservation) channel() channelKey {
 
 func (r *Reservation) fullStart() time.Time { return r.StartAt.Add(-r.StartMargin) }
 func (r *Reservation) fullEnd() time.Time   { return r.EndAt.Add(r.EndMargin) }
+
+// partiallyRecording は、録画が始まった予約が、前の計算で本編の途中までを録る予定だったか (一部のみ) を返す (#2300)。
+func (r *Reservation) partiallyRecording() bool {
+	return r.Recording && r.PlannedEnd.After(r.StartAt) && r.PlannedEnd.Before(r.EndAt)
+}
 
 // Tuner は、割り当てに使えるチューナー。
 type Tuner struct {
@@ -93,11 +101,36 @@ type demand struct {
 	// recording は、録画が始まった予約を含むかどうか。含むなら、その予約のチューナーから動かさない。
 	recording bool
 	tuner     int
+	// extension は、一部のみの予定で録り始めた予約を、チューナーに置いたもの。nil でなければ、この需要は、
+	// その予約の優先度の順番で、前の予定の終わりから録画を延ばす手番で、新たにチューナーには置かない (#2300)。
+	extension *placed
 }
 
 // key は、並べ替えのキーにする予約 (優先度が最も高く、開始が最も早く、ID が最も小さいもの)。
 func (d *demand) key() *Reservation {
 	return slices.MinFunc(d.reservations, compareReservations)
+}
+
+// compareDemands は、需要を置く順に並べる。録画が始まった需要を先に置き、ほかは並べ替えのキーにする予約の順にする。
+func compareDemands(a, b *demand) int {
+	if a.recording != b.recording {
+		if a.recording {
+			return -1
+		}
+
+		return 1
+	}
+
+	return compareReservations(a.key(), b.key())
+}
+
+// enqueue は、置く順に並べた需要の並び queue に、需要 d を順番どおりに差し込む。順番の同じ需要があれば、その後ろに差し込む。
+func enqueue(queue []*demand, d *demand) []*demand {
+	i, _ := slices.BinarySearchFunc(queue, d, func(e, target *demand) int {
+		return cmp.Or(compareDemands(e, target), -1)
+	})
+
+	return slices.Insert(queue, i, d)
 }
 
 func compareReservations(a, b *Reservation) int {
@@ -122,13 +155,18 @@ type placed struct {
 // newPlaced は、予約 r をチューナーに置いた placed を返す。
 // 譲れない区間は、本編にする。録画が始まった予約は、すでに録った開始マージンを含めて、録画の始まりから本編の終わりまでにする。
 // 終了マージンは、録画の前と同じく、後の録画に譲る。録画が始まったときに戻すと、後の録画の冒頭が欠ける (#520)。
+// 一部のみの予定で録り始めた予約は、前の予定の終わりまでにする。その後ろは、優先度の高い予約に譲ったままにし、
+// 自身の優先度の順番が来たら、空いているところまで延ばす (extend、#2300)。
 func newPlaced(r *Reservation, rank int) *placed {
-	coreStart := r.StartAt
+	p := &placed{reservation: r, start: r.fullStart(), end: r.fullEnd(), coreStart: r.StartAt, coreEnd: r.EndAt, rank: rank}
 	if r.Recording {
-		coreStart = r.fullStart()
+		p.coreStart = r.fullStart()
+	}
+	if r.partiallyRecording() {
+		p.coreEnd, p.end = r.PlannedEnd, r.PlannedEnd
 	}
 
-	return &placed{reservation: r, start: r.fullStart(), end: r.fullEnd(), coreStart: coreStart, coreEnd: r.EndAt, rank: rank}
+	return p
 }
 
 // hardStart と hardEnd は、他の予約に譲れない区間。本編を削った予約は、残した区間になり、破棄した側は他の予約が使える。
@@ -139,47 +177,80 @@ func (p *placed) hardEnd() time.Time   { return p.coreEnd }
 //
 //  1. 各予約を、マージンを含めた時間区間に展開し、同じチャンネルで重なる区間を、1 本のチューナーを共有する需要にまとめる。
 //  2. 需要を「優先度、開始時刻、予約 ID」の順に並べる。ただし、録画が始まった需要は、そのチューナーに先に置いて動かさない。
+//     一部のみの予定で録り始めた予約は、前の予定の終わりまでを先に置き、その後ろは、自身の優先度の順番で、空いているところまで延ばす (#2300)。
 //  3. 先頭から順に、その種別を受信できるチューナーへ割り当てる。候補が複数あるときは、削られる録画時間が最も少ないチューナーを選ぶ。
 //     本編を削らずに済むチューナーがあればそれを選び、なければ本編の削られる時間が最も少ないものを選ぶ (一部のみ)。
-//     本編をすべて削られるチューナーしかなければ、競合とする。
+//     どのチューナーでも、需要のすべての予約の本編をすべて削られるなら、競合とする。
+//     需要の一部の予約だけが本編をすべて削られるなら、その予約だけを競合とし、残りの予約は、まとめ直して自身の順番で置く (#2299)。
 //     削られる本編は、録画がひと続きの区間なので、本編の残る区間のうち最も長いものを除いた時間で見積もる (#1718)。
 //  4. 同じチューナーで別のチャンネルの予約が隣り合い、マージンどうしが重なるときは、前の録画の終了マージンを先に削り、
 //     次に後の録画の開始マージンを削る。マージンだけで重なるなら、本編は削らない。
 //
 // 戻り値は、予約と同じ順に並べる。
 func Assign(reservations []*Reservation, tuners []*Tuner) []*Assignment {
-	demands := group(reservations)
-	slices.SortStableFunc(demands, func(a, b *demand) int {
-		// 録画が始まった需要を先に置く。
-		if a.recording != b.recording {
-			if a.recording {
-				return -1
-			}
-
-			return 1
-		}
-
-		return compareReservations(a.key(), b.key())
-	})
+	queue := group(reservations)
+	slices.SortStableFunc(queue, compareDemands)
 
 	byTuner := seedBlocks(tuners)
 	results := map[uuid.UUID]*Assignment{}
-	for rank, d := range demands {
-		tuner, ok := choose(d, tuners, byTuner)
+	for rank := 0; len(queue) > 0; rank++ {
+		d := queue[0]
+		queue = queue[1:]
+		if d.extension != nil {
+			extend(d.extension, byTuner[d.tuner])
+
+			continue
+		}
+		tuner, lost, ok := choose(d, tuners, byTuner)
 		if !ok {
 			for _, r := range d.reservations {
-				results[r.ID] = &Assignment{ReservationID: r.ID, State: domain.AssignmentStateConflict, Tuner: NoTuner, PlannedStart: r.fullStart(), PlannedEnd: r.fullEnd()}
+				results[r.ID] = conflictOf(r)
+			}
+
+			continue
+		}
+		if len(lost) > 0 {
+			// 本編をすべて削られる予約だけを競合にする。残りの予約は、競合にした予約の優先度を引き継がないよう、
+			// 需要にまとめ直して、自身の順番で置く (#2299)。
+			for _, r := range lost {
+				results[r.ID] = conflictOf(r)
+			}
+			rest := slices.DeleteFunc(slices.Clone(d.reservations), func(r *Reservation) bool { return slices.Contains(lost, r) })
+			for _, next := range group(rest) {
+				queue = enqueue(queue, next)
 			}
 
 			continue
 		}
 		for _, r := range d.reservations {
-			byTuner[tuner] = append(byTuner[tuner], newPlaced(r, rank))
+			p := newPlaced(r, rank)
+			byTuner[tuner] = append(byTuner[tuner], p)
+			if r.partiallyRecording() {
+				queue = enqueue(queue, &demand{
+					channel: d.channel, reservations: []*Reservation{r}, end: r.fullEnd(), recording: false, tuner: tuner, extension: p,
+				})
+			}
 		}
 		// 置いたらすぐに本編を削り、次の需要を置くときに、破棄した側を空いているとみなせるようにする (#1718)。
 		resolveCores(byTuner[tuner])
 	}
+	settle(byTuner, results)
 
+	assignments := make([]*Assignment, 0, len(reservations))
+	for _, r := range reservations {
+		assignments = append(assignments, results[r.ID])
+	}
+
+	return assignments
+}
+
+// conflictOf は、予約 r を競合にした割り当ての結果を返す。予定の時刻は、マージンを含めた元の時刻にする。
+func conflictOf(r *Reservation) *Assignment {
+	return &Assignment{ReservationID: r.ID, State: domain.AssignmentStateConflict, Tuner: NoTuner, PlannedStart: r.fullStart(), PlannedEnd: r.fullEnd()}
+}
+
+// settle は、チューナーに置いた予約の区間を削り、割り当ての結果を results に書く。
+func settle(byTuner map[int][]*placed, results map[uuid.UUID]*Assignment) {
 	for tuner, list := range byTuner {
 		trim(list)
 		for _, p := range list {
@@ -191,7 +262,7 @@ func Assign(reservations []*Reservation, tuners []*Tuner) []*Assignment {
 			switch {
 			case !p.start.Before(p.end):
 				// 先に置いた予約に、録画する時間をすべて取られた。
-				results[r.ID] = &Assignment{ReservationID: r.ID, State: domain.AssignmentStateConflict, Tuner: NoTuner, PlannedStart: r.fullStart(), PlannedEnd: r.fullEnd()}
+				results[r.ID] = conflictOf(r)
 
 				continue
 			case p.start.After(r.StartAt) || p.end.Before(r.EndAt):
@@ -200,13 +271,6 @@ func Assign(reservations []*Reservation, tuners []*Tuner) []*Assignment {
 			results[r.ID] = &Assignment{ReservationID: r.ID, State: state, Tuner: tuner, PlannedStart: p.start, PlannedEnd: p.end}
 		}
 	}
-
-	assignments := make([]*Assignment, 0, len(reservations))
-	for _, r := range reservations {
-		assignments = append(assignments, results[r.ID])
-	}
-
-	return assignments
 }
 
 // seedBlocks は、Kotatsu の外の予約がチューナーをふさぐ時間帯を、どの需要よりも先に置いた予約として、チューナーに置く (#1536)。
@@ -221,7 +285,7 @@ func seedBlocks(tuners []*Tuner) map[int][]*placed {
 			}
 			r := &Reservation{
 				ID: uuid.Nil(), ChannelType: blockChannelType, Channel: "", Service: 0,
-				StartAt: b.Start, EndAt: b.End, StartMargin: 0, EndMargin: 0, Priority: 0, Recording: false, Tuner: tuner.Index,
+				StartAt: b.Start, EndAt: b.End, StartMargin: 0, EndMargin: 0, Priority: 0, Recording: false, Tuner: tuner.Index, PlannedEnd: time.Time{},
 			}
 			// 録画が始まった需要 (rank 0 から) よりも先に置いたとみなす。
 			byTuner[tuner.Index] = append(byTuner[tuner.Index], newPlaced(r, -1-i))
@@ -251,7 +315,7 @@ func group(reservations []*Reservation) []*demand {
 			current.reservations = append(current.reservations, r)
 			current.end = later(current.end, r.fullEnd())
 		} else {
-			current = &demand{channel: r.channel(), reservations: []*Reservation{r}, end: r.fullEnd(), recording: false, tuner: NoTuner}
+			current = &demand{channel: r.channel(), reservations: []*Reservation{r}, end: r.fullEnd(), recording: false, tuner: NoTuner, extension: nil}
 			demands = append(demands, current)
 		}
 		if r.Recording {
@@ -263,35 +327,36 @@ func group(reservations []*Reservation) []*demand {
 	return demands
 }
 
-// choose は、需要を置くチューナーを選ぶ。置けるチューナーがなければ false を返す。
-func choose(d *demand, tuners []*Tuner, byTuner map[int][]*placed) (int, bool) {
+// choose は、需要を置くチューナーと、そこで本編をすべて削られる予約を返す。置けるチューナーがなければ false を返す。
+func choose(d *demand, tuners []*Tuner, byTuner map[int][]*placed) (int, []*Reservation, bool) {
 	if d.recording {
-		return keepRecording(d, tuners, byTuner), true
+		return keepRecording(d, tuners, byTuner), []*Reservation{}, true
 	}
 
 	type candidate struct {
 		tuner            int
 		coreCut, padding time.Duration
+		lost             []*Reservation
 	}
 	var best *candidate
 	for _, tuner := range tuners {
 		if !slices.Contains(tuner.Types, d.channel.channelType) {
 			continue
 		}
-		coreCut, padding, ok := lossOn(d, byTuner[tuner.Index])
+		coreCut, padding, lost, ok := lossOn(d, byTuner[tuner.Index])
 		if !ok {
 			continue
 		}
-		c := &candidate{tuner: tuner.Index, coreCut: coreCut, padding: padding}
+		c := &candidate{tuner: tuner.Index, coreCut: coreCut, padding: padding, lost: lost}
 		if best == nil || cmp.Or(cmp.Compare(c.coreCut, best.coreCut), cmp.Compare(c.padding, best.padding), cmp.Compare(c.tuner, best.tuner)) < 0 {
 			best = c
 		}
 	}
 	if best == nil {
-		return NoTuner, false
+		return NoTuner, []*Reservation{}, false
 	}
 
-	return best.tuner, true
+	return best.tuner, best.lost, true
 }
 
 // keepRecording は、録画が始まった需要を置くチューナーを返す。ふつうは、録画しているチューナーから動かさない。
@@ -303,14 +368,14 @@ func keepRecording(d *demand, tuners []*Tuner, byTuner map[int][]*placed) int {
 	if current < 0 || !blocks(tuners[current], d) {
 		return d.tuner
 	}
-	if coreCut, _, ok := lossOn(d, byTuner[d.tuner]); ok && coreCut == 0 {
+	if coreCut, _, _, ok := lossOn(d, byTuner[d.tuner]); ok && coreCut == 0 {
 		return d.tuner
 	}
 	for _, tuner := range tuners {
 		if tuner.Index == d.tuner || !slices.Contains(tuner.Types, d.channel.channelType) {
 			continue
 		}
-		if coreCut, _, ok := lossOn(d, byTuner[tuner.Index]); ok && coreCut == 0 {
+		if coreCut, _, _, ok := lossOn(d, byTuner[tuner.Index]); ok && coreCut == 0 {
 			return tuner.Index
 		}
 	}
@@ -331,10 +396,10 @@ func blocks(tuner *Tuner, d *demand) bool {
 	return false
 }
 
-// lossOn は、需要をチューナーに置いたときに削られる本編の時間とマージンの時間を返す。
+// lossOn は、需要をチューナーに置いたときに削られる本編の時間とマージンの時間と、本編をすべて削られる予約を返す。
 // 先に置いた予約は優先度が同じか高いので、本編が重なれば、この需要の本編を削る。
-// どれかの予約の本編がすべて削られるなら、置けないので false を返す。
-func lossOn(d *demand, existing []*placed) (time.Duration, time.Duration, bool) {
+// 本編をすべて削られる予約は、その本編のすべてを削られる時間に数える。すべての予約の本編がすべて削られるなら、置けないので false を返す。
+func lossOn(d *demand, existing []*placed) (time.Duration, time.Duration, []*Reservation, bool) {
 	// 別のチャンネルの予約が譲れない区間の和。同じ時間に同じチャンネルの予約がいくつあっても、二重には数えない。
 	others := []*placed{}
 	for _, p := range existing {
@@ -346,11 +411,15 @@ func lossOn(d *demand, existing []*placed) (time.Duration, time.Duration, bool) 
 	hard := union(others)
 
 	var coreCut, padding time.Duration
+	lost := []*Reservation{}
 	for _, r := range d.reservations {
 		// 録画は 1 本のひと続きの区間なので、本編の残る区間のうち最も長いものだけを録る (resolveCores と同じ)。
 		kept, ok := longestGap(r.StartAt, r.EndAt, hard)
 		if !ok {
-			return 0, 0, false
+			lost = append(lost, r)
+			coreCut += r.EndAt.Sub(r.StartAt)
+
+			continue
 		}
 		coreCut += r.EndAt.Sub(r.StartAt) - kept.end.Sub(kept.start)
 		for _, p := range others {
@@ -358,7 +427,31 @@ func lossOn(d *demand, existing []*placed) (time.Duration, time.Duration, bool) 
 		}
 	}
 
-	return coreCut, padding, true
+	return coreCut, padding, lost, len(lost) < len(d.reservations)
+}
+
+// extend は、一部のみの予定で録り始めた予約 p の録画を、前の予定の終わりから、別のチャンネルの予約が譲れない区間に当たるまで延ばす (#2300)。
+// 自身の優先度の順番で延ばすので、先に置いた優先度の高い予約の区間は奪わず、延ばした区間は、後から置く優先度の低い予約に譲らない。
+// 本編の終わりまで延ばせたら、終了マージンも戻す。
+func extend(p *placed, list []*placed) {
+	if !p.start.Before(p.end) {
+		return
+	}
+	others := []*placed{}
+	for _, o := range list {
+		if o.reservation.channel() != p.reservation.channel() {
+			others = append(others, o)
+		}
+	}
+	r := p.reservation
+	kept, ok := gapFrom(p.coreEnd, r.EndAt, union(others))
+	if !ok || !kept.end.After(p.coreEnd) {
+		return
+	}
+	p.coreEnd, p.end = kept.end, kept.end
+	if kept.end.Equal(r.EndAt) {
+		p.end = r.fullEnd()
+	}
 }
 
 type span struct {
