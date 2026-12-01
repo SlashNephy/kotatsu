@@ -64,7 +64,7 @@ type PresentFollowing struct {
 }
 
 // eitTable は、EIT[p/f] の放送中の番組から、音声の構成を集め、サービスごとの放送中と次の番組と、その番組の情報を追う。
-// どちらの番組の表も、キーはサービス ID と eventId で、maxEITEvents までに抑える。
+// events と details のキーはサービス ID と eventId で、どちらも maxEITEvents までに抑える。
 type eitTable struct {
 	events *fifoMap[[2]uint16, *EventAudio]
 	pf     map[uint16]*PresentFollowing
