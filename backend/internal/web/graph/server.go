@@ -58,7 +58,7 @@ const (
 	// DefaultHeartbeatInterval は、heartbeat の subscription で時刻を送る間隔。
 	// リバースプロキシの無通信のタイムアウト (60 秒が多い) より短くする。
 	DefaultHeartbeatInterval = 30 * time.Second
-	// heavyFieldComplexity は、番組の検索のような重いフィールドの複雑度。DefaultMaxComplexity の中に 3 つまでしか並べられない。
+	// heavyFieldComplexity は、番組の検索や番組表のような重いフィールドの複雑度。DefaultMaxComplexity の中に 3 つまでしか並べられない。
 	heavyFieldComplexity = 300
 	// maxBodyBytes は、リクエストの本文の大きさの上限。
 	maxBodyBytes = 1 << 20
@@ -282,31 +282,56 @@ func NewHandler(opts *Options) http.Handler {
 		resolver.settings = settings.NewStore(o.Clock, o.Recorder)
 	}
 	config.Resolvers = resolver
-	// 番組の検索とルールのプレビューは、候補を照合し終えるまで最長 15 秒動くので、重く数える。
-	// どのフィールドも 1 と数えると、エイリアスで並べて、1 回のリクエストで多数実行させられる (#541)。
-	config.Complexity.Query.SearchPrograms = func(childComplexity int, _ model.ProgramConditionsInput, _ *model.ArchiveRangeInput, _ int, _ *string) int {
-		return heavyFieldComplexity + childComplexity
-	}
-	config.Complexity.Query.PreviewRule = func(childComplexity int, _ model.RuleInput, _ int, _ *string) int {
-		return heavyFieldComplexity + childComplexity
-	}
+	setComplexity(&config.Complexity)
 	server := handler.New(generated.NewExecutableSchema(config))
 	// SSE は Accept で POST と見分けるので、POST より先に置く。
 	server.AddTransport(transport.SSE{})
 	server.AddTransport(transport.POST{})
 	server.Use(extension.Introspection{})
 	server.Use(introspectionForViewer{})
-	server.Use(depthLimit{max: o.MaxDepth})
+	server.Use(queryLimits{maxDepth: o.MaxDepth, maxComplexity: o.MaxComplexity})
 	server.Use(extension.FixedComplexityLimit(o.MaxComplexity))
 	server.SetErrorPresenter(errorPresenter(o.Logger))
 	server.SetRecoverFunc(recoverFunc(o.Logger))
 
-	handler := withLoaders(o.DB, resolver.queries, resolver.clock, resolver.rules)(server)
+	handler := withLoaders(o.DB, resolver.queries, resolver.clock, resolver.rules, resolver.recordingModels)(server)
 	if o.Sessions != nil {
 		handler = revalidateSubscriptions(handler, o.Sessions, o.DB, o.HeartbeatInterval, o.Logger)
 	}
 
 	return guard(handler)
+}
+
+// setComplexity は、重いフィールドの複雑度を決める (設計書 9.1)。
+// どのフィールドも 1 と数えると、エイリアスで並べて、1 回のリクエストで多数実行させられる (#541)。
+func setComplexity(c *generated.ComplexityRoot) {
+	// 番組の検索とルールのプレビューは、候補を照合し終えるまで最長 15 秒動くので、重く数える。
+	c.Query.SearchPrograms = func(childComplexity int, _ model.ProgramConditionsInput, _ *model.ArchiveRangeInput, _ int, _ *string) int {
+		return heavyFieldComplexity + childComplexity
+	}
+	c.Query.PreviewRule = func(childComplexity int, _ model.RuleInput, _ int, _ *string) int {
+		return heavyFieldComplexity + childComplexity
+	}
+	// 録画をキーワードや字幕の文で探すときは、番組の検索と同じ枠で、候補を照合し終えるまで動く (#2368)。
+	c.Query.Recordings = func(childComplexity int, _ int, _ *string, filter *model.RecordingFilter, _ model.RecordingOrder) int {
+		if searchesRecordingText(filter) {
+			return heavyFieldComplexity + childComplexity
+		}
+
+		return 1 + childComplexity
+	}
+	// 重複で見送った番組は、照合と同じ計算を、これから放送する番組の全体に走らせる (#2368)。
+	c.Query.SkippedDuplicates = func(childComplexity int) int {
+		return heavyFieldComplexity + childComplexity
+	}
+	// ライブラリの名前の検索は、ライブラリを最大 5 万件たどるか、Google Drive の API を呼ぶ (#2368)。
+	c.Query.LibrarySearch = func(childComplexity int, _, _, _ string) int {
+		return heavyFieldComplexity + childComplexity
+	}
+	// 番組表は、最長 8 日分の番組を読み、番組ごとに子のフィールドを解決する (#2368)。
+	c.Query.Guide = func(childComplexity int, _, _ time.Time, _ []string, _ *string) int {
+		return heavyFieldComplexity + childComplexity
+	}
 }
 
 // revalidateSubscriptions は、接続中の subscription (SSE) のセッションを、interval ごとに確認し直し、

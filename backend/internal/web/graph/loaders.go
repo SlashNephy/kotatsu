@@ -17,6 +17,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/query"
 	"github.com/SlashNephy/kotatsu/internal/usecase/cmdetect"
 	"github.com/SlashNephy/kotatsu/internal/usecase/rule"
+	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
 
 // loaderWait は、同じリクエストの中で、まとめて引くまで待つ時間。
@@ -45,6 +46,8 @@ type Loaders struct {
 	WatchReserved *dataloader.Loader[watchReservedKey, bool]
 	// ProgramRecorded は、番組の録画があるかどうか (#1278)。番組表の番組ごとに引かず、まとめて引く。
 	ProgramRecorded *dataloader.Loader[query.ProgramSpan, bool]
+	// ProgramRecordings は、番組の放送時間に重なる録画 (#1121)。番組表の番組ごとに引かず、まとめて引く (#2368)。
+	ProgramRecordings *dataloader.Loader[query.ProgramSpan, []*model.Recording]
 	// JikkyoAccess は、ユーザーが実況を使えるかどうか (設計書 7.4)。一覧のサービスごとに引かず、リクエストにつき 1 度だけ読む。
 	JikkyoAccess *dataloader.Loader[uuid.UUID, domain.JikkyoAccess]
 	// CMReports は、録画ごとの、最後に見分け終えた CM の見分けの添え書き (#1508)。録画の一覧のマークに使う。見分けていなければ空。
@@ -59,8 +62,11 @@ type watchReservedKey struct {
 
 type loadersKey struct{}
 
-// newLoaders は、db から引く Loaders を作る。
-func newLoaders(db *pgxpool.Pool, q *query.Queries, clk clock.Clock, rules *rule.Rules) *Loaders {
+// recordingModelsFunc は、録画の行を、GraphQL の録画にする。タグやファイルを、行ごとに引かず、まとめて引く (Resolver.recordingModels)。
+type recordingModelsFunc func(ctx context.Context, rows []domain.Recording) ([]*model.Recording, error)
+
+// newLoaders は、db から引く Loaders を作る。録画の行は recordingModels で GraphQL の録画にする。
+func newLoaders(db *pgxpool.Pool, q *query.Queries, clk clock.Clock, rules *rule.Rules, recordingModels recordingModelsFunc) *Loaders {
 	return &Loaders{
 		Users: newLoader(func(ctx context.Context, ids []uuid.UUID) ([]*domain.User, []error) {
 			rows, err := q.ListUsersByIDs(ctx, ids)
@@ -163,6 +169,9 @@ func newLoaders(db *pgxpool.Pool, q *query.Queries, clk clock.Clock, rules *rule
 		ProgramRecorded: newLoader(func(ctx context.Context, keys []query.ProgramSpan) ([]bool, []error) {
 			return loadProgramRecorded(ctx, q, keys)
 		}),
+		ProgramRecordings: newLoader(func(ctx context.Context, keys []query.ProgramSpan) ([][]*model.Recording, []error) {
+			return loadProgramRecordings(ctx, q, recordingModels, keys)
+		}),
 		JikkyoAccess: newLoader(func(ctx context.Context, userIDs []uuid.UUID) ([]domain.JikkyoAccess, []error) {
 			return loadJikkyoAccess(ctx, q, userIDs)
 		}),
@@ -210,6 +219,49 @@ func loadProgramRecorded(ctx context.Context, q *query.Queries, keys []query.Pro
 	found := make([]bool, 0, len(keys))
 	for _, program := range programs {
 		found = append(found, recorded[program.Key()])
+	}
+
+	return found, make([]error, len(keys))
+}
+
+// loadProgramRecordings は、keys の番組ごとに、放送時間に重なる録画を返す (#1121、#2368)。
+// 録画の行は、番組ごとにではなく、まとめて GraphQL の録画にする。2 つの番組に重なる録画は、1 回だけ変換する。
+func loadProgramRecordings(
+	ctx context.Context, q *query.Queries, recordingModels recordingModelsFunc, keys []query.ProgramSpan,
+) ([][]*model.Recording, []error) {
+	programs := make([]*query.ProgramSpan, 0, len(keys))
+	for i := range keys {
+		programs = append(programs, &keys[i])
+	}
+	byProgram, err := q.ListProgramRecordings(ctx, programs)
+	if err != nil {
+		return failAll[[]*model.Recording](len(keys), err)
+	}
+	rows := []domain.Recording{}
+	seen := map[uuid.UUID]bool{}
+	for _, program := range programs {
+		for _, row := range byProgram[program.Key()] {
+			if !seen[row.ID] {
+				seen[row.ID] = true
+				rows = append(rows, row)
+			}
+		}
+	}
+	recordings, err := recordingModels(ctx, rows)
+	if err != nil {
+		return failAll[[]*model.Recording](len(keys), err)
+	}
+	byID := make(map[uuid.UUID]*model.Recording, len(rows))
+	for i := range rows {
+		byID[rows[i].ID] = recordings[i]
+	}
+	found := make([][]*model.Recording, 0, len(keys))
+	for _, program := range programs {
+		list := []*model.Recording{}
+		for _, row := range byProgram[program.Key()] {
+			list = append(list, byID[row.ID])
+		}
+		found = append(found, list)
 	}
 
 	return found, make([]error, len(keys))
@@ -287,10 +339,10 @@ func orderBy[K comparable, V any](keys []K, byKey map[K]V, name string) ([]V, []
 }
 
 // withLoaders は、リクエストごとに Loaders を作って context に入れるミドルウェアを返す。
-func withLoaders(db *pgxpool.Pool, q *query.Queries, clk clock.Clock, rules *rule.Rules) func(http.Handler) http.Handler {
+func withLoaders(db *pgxpool.Pool, q *query.Queries, clk clock.Clock, rules *rule.Rules, recordingModels recordingModelsFunc) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), loadersKey{}, newLoaders(db, q, clk, rules))))
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), loadersKey{}, newLoaders(db, q, clk, rules, recordingModels))))
 		})
 	}
 }

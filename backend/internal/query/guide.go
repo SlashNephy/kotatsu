@@ -191,22 +191,6 @@ func (q *Queries) GetOldestArchivedProgramStartAt(ctx context.Context) (time.Tim
 	return sqlc.New(q.pool).GetOldestArchivedProgramStartAt(ctx)
 }
 
-// ListProgramRecordings は、番組 (サービス, eventId) の、放送時間に重なる録画を返す (#1121)。
-func (q *Queries) ListProgramRecordings(ctx context.Context, serviceID, eventID int64, startAt, endAt time.Time) ([]domain.Recording, error) {
-	result, err := sqlc.New(q.pool).ListProgramRecordings(ctx, sqlc.ListProgramRecordingsParams{
-		ServiceID: serviceID, EventID: &eventID, StartAt: startAt, EndAt: endAt,
-	})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]domain.Recording, len(result))
-	for i := range result {
-		out[i] = domain.Recording(result[i])
-	}
-
-	return out, nil
-}
-
 // GetArchivedProgram は、アーカイブの番組を 1 つ返す。なければ pgx.ErrNoRows を返す。
 func (q *Queries) GetArchivedProgram(ctx context.Context, arg GetArchivedProgramParams) (domain.Program, error) {
 	result, err := sqlc.New(q.pool).GetArchivedProgram(ctx, sqlc.GetArchivedProgramParams(arg))
@@ -402,6 +386,37 @@ func (q *Queries) RecordedPrograms(ctx context.Context, programs []*ProgramSpan)
 	}
 
 	return recorded, nil
+}
+
+// ListProgramRecordings は、programs の番組ごとに、放送時間に重なる録画を、開始の順に返す (#1121)。
+// 番組表の番組ごとに引かず、まとめて引く (#2368)。録画のない番組は、結果に含めない。
+func (q *Queries) ListProgramRecordings(ctx context.Context, programs []*ProgramSpan) (map[RecordedProgramKey][]domain.Recording, error) {
+	recordings := make(map[RecordedProgramKey][]domain.Recording, len(programs))
+	if len(programs) == 0 {
+		return recordings, nil
+	}
+	params := sqlc.ListProgramRecordingsParams{
+		ServiceIds: make([]int64, 0, len(programs)),
+		EventIds:   make([]int64, 0, len(programs)),
+		StartAts:   make([]time.Time, 0, len(programs)),
+		EndAts:     make([]time.Time, 0, len(programs)),
+	}
+	for _, program := range programs {
+		params.ServiceIds = append(params.ServiceIds, program.ServiceID)
+		params.EventIds = append(params.EventIds, program.EventID)
+		params.StartAts = append(params.StartAts, program.StartAt)
+		params.EndAts = append(params.EndAts, program.EndAt)
+	}
+	rows, err := sqlc.New(q.pool).ListProgramRecordings(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the recordings of programs: %w", err)
+	}
+	for _, row := range rows {
+		key := RecordedProgramKey{ServiceID: row.ProgramServiceID, EventID: row.ProgramEventID, StartUnixMs: row.ProgramStartAt.UnixMilli()}
+		recordings[key] = append(recordings[key], domain.Recording(row.Recording))
+	}
+
+	return recordings, nil
 }
 
 // ListServiceProgramNamesLike は、サービス serviceID の番組表の番組のうち、正規化した番組名が LIKE のパターン pattern に当たるものの、

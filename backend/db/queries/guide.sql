@@ -44,10 +44,17 @@ ORDER BY service_id, start_at, event_id;
 SELECT start_at FROM program_archives ORDER BY start_at LIMIT 1;
 
 -- name: ListProgramRecordings :many
--- 番組 (サービス, eventId) の録画のうち、番組の放送時間に重なるもの (#1121)。eventId は使い回されるので、時間でも絞る。
-SELECT * FROM recordings
-WHERE service_id = @service_id AND event_id = @event_id AND start_at < @end_at AND end_at > @start_at
-ORDER BY start_at, id;
+-- 番組 (サービス, eventId, 放送時間) ごとに、番組の放送時間に重なる録画を返す (#1121)。eventId は使い回されるので、時間でも絞る。
+-- 番組表の番組ごとに引かず、まとめて引く (#2368)。番組はサービス、eventId、開始時刻で見分ける。
+WITH k AS (
+  SELECT unnest(@service_ids::bigint[]) AS service_id, unnest(@event_ids::bigint[]) AS event_id,
+    unnest(@start_ats::timestamptz[]) AS start_at, unnest(@end_ats::timestamptz[]) AS end_at
+)
+SELECT k.service_id::bigint AS program_service_id, k.event_id::bigint AS program_event_id,
+  k.start_at::timestamptz AS program_start_at, sqlc.embed(r)
+FROM k
+JOIN recordings r ON r.service_id = k.service_id AND r.event_id = k.event_id AND r.start_at < k.end_at AND r.end_at > k.start_at
+ORDER BY r.start_at, r.id;
 
 -- name: ListRecordedPrograms :many
 -- 番組 (サービス, eventId, 放送時間) のうち、録画のあるものを返す (#1278)。失敗した録画は数えない。
