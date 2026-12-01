@@ -46,7 +46,7 @@ else
     # Go のテストと lint。画面 (frontend/) は関わらない。
     # ただし、画面が送る GraphQL の操作 (Relay の生成物) は、Go のテストで深さと複雑度の上限に収まるかを確認する (#2368)。
     case "$file" in
-      frontend/src/*/__generated__/*) go=true ;;
+      frontend/src/__generated__/* | frontend/src/*/__generated__/*) go=true ;;
       frontend/* | deploy/* | .github/*) ;;
       *) go=true ;;
     esac
