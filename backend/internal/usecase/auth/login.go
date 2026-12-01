@@ -37,7 +37,11 @@ const (
 	// IP 単位は、家族が同じ回線から入力を間違えることもあるので、組より多く許す。
 	pairFreeFailures = 5
 	ipFreeFailures   = 20
-	throttleBase     = time.Second
+	// secondFactorFreeFailures は、第二要素の失敗を、IP を問わずアカウント単位で数えたときに、待たせずに許す回数。
+	// 第二要素の確認はパスワードを通った後にしか届かないので、アカウント単位で数えても、
+	// ユーザー名を知っているだけの人は本人を締め出せない。パスワードを知った人に、多くの IP からコードを総当たりさせない。
+	secondFactorFreeFailures = 5
+	throttleBase             = time.Second
 	// concurrentAttemptWait は、同じアカウントと IP の組か、同じ IP の試行を確認している間に来た試行を、待たせる時間。
 	concurrentAttemptWait = time.Second
 	throttleMax           = 15 * time.Minute
@@ -176,7 +180,7 @@ type throttleKey struct {
 func pairThrottleKey(username string, sourceIP netip.Addr) string {
 	ip := ""
 	if sourceIP.IsValid() {
-		ip = sourceIP.String()
+		ip = sourceIP.Unmap().String()
 	}
 
 	return "account-ip:" + ip + "/" + strings.ToLower(username)
@@ -184,13 +188,19 @@ func pairThrottleKey(username string, sourceIP netip.Addr) string {
 
 // throttleKeys は、試行回数を数える単位を返す。アカウントと IP の組と、IP の 2 つで数える。
 // 存在しないユーザー名も名前と IP の組ごとに数える。
+// IPv4 射影の IPv6 アドレスは IPv4 アドレスに直す。1 台のホストが、アドレスの書き方を変えて別の回数を得ないようにする。
 func throttleKeys(username string, sourceIP netip.Addr) []throttleKey {
 	keys := []throttleKey{{key: pairThrottleKey(username, sourceIP), freeFailures: pairFreeFailures}}
 	if sourceIP.IsValid() {
-		keys = append(keys, throttleKey{key: "ip:" + sourceIP.String(), freeFailures: ipFreeFailures})
+		keys = append(keys, throttleKey{key: "ip:" + sourceIP.Unmap().String(), freeFailures: ipFreeFailures})
 	}
 
 	return keys
+}
+
+// secondFactorThrottleKey は、ユーザー userID の第二要素の失敗を、IP を問わずに数えるキーを返す。
+func secondFactorThrottleKey(userID uuid.UUID) throttleKey {
+	return throttleKey{key: "2fa:" + userID.String(), freeFailures: secondFactorFreeFailures}
 }
 
 // Password は、ユーザー名とパスワードを確認する。
