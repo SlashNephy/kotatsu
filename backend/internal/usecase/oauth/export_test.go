@@ -12,6 +12,11 @@ func NewFetcherWithTransport(clk clock.Clock, transport http.RoundTripper) *Fetc
 	return newFetcher(clk, transport, nil)
 }
 
+// NewMetadataTransport は、NewFetcher と同じ設定で、ループバックのアドレスにも接続できる Transport を返す。
+func NewMetadataTransport() *http.Transport {
+	return newTransport(nil)
+}
+
 // Freshness は freshness をテストから呼ぶ。
 func Freshness(cacheControl string) time.Duration {
 	return freshness(cacheControl)

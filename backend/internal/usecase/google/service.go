@@ -29,6 +29,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/oauth2"
 
+	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/googledrive"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
@@ -77,6 +78,8 @@ var (
 	ErrAuthorizationExpired = errors.New("the authorization has expired")
 	// ErrAuthorizationMismatch は、認可を始めたセッションと、戻ってきたリクエストが違うことを表す。
 	ErrAuthorizationMismatch = errors.New("the authorization does not match the session")
+	// ErrNotAdministrator は、認可を始めたユーザーが、戻ってきたときには管理者でないことを表す。
+	ErrNotAdministrator = errors.New("the user is no longer an administrator")
 	// ErrAccessDenied は、管理者が Google で認可を拒否したか、求めたスコープを許さなかったことを表す。
 	ErrAccessDenied = errors.New("the authorization was denied")
 	// ErrNoRefreshToken は、Google がリフレッシュトークンを返さなかったことを表す。
@@ -325,6 +328,11 @@ func (s *Service) Complete(ctx context.Context, db Database, principal *auth.Pri
 	}
 	switch row.Purpose {
 	case PurposeDrive:
+		// 始めてから戻ってくるまで (最長 10 分) の間に降格されていたら、接続しない (#2378)。
+		if principal.Role != domain.RoleAdmin {
+			return row.Purpose, ErrNotAdministrator
+		}
+
 		return row.Purpose, s.completeDrive(ctx, db, principal, &row, callback, client)
 	default:
 		return row.Purpose, fmt.Errorf("%w: unknown purpose %q", ErrAuthorizationMismatch, row.Purpose)
