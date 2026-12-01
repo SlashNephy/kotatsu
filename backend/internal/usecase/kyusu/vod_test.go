@@ -351,14 +351,14 @@ func TestVODPassthroughSegments(t *testing.T) {
 
 // fakeVODEncoder は、入力を読んで破棄しながら、StartNumber 番目から 20 ミリ秒ごとにセグメントを書き、止められるまで続ける。
 // 起動した番号と、動いている数を数える。startup を与えると、起動してから最初のセグメントを書くまで、その時間だけ待つ。
-// startupFrom を与えると、その番号から起動したときだけ、startup の代わりにその時間だけ待つ。
+// gates を与えると、その番号から起動したときは、チャネルが閉じるまで最初のセグメントを書かない。
 // interval を与えると、20 ミリ秒の代わりに、その間隔で書く。
 // paced なら、時間でなく入力に合わせて、longRecording の 1 セグメントぶん (I フレーム 4 つ) を読むごとに書く。
 type fakeVODEncoder struct {
-	startup     time.Duration
-	startupFrom map[int]time.Duration
-	interval    time.Duration
-	paced       bool
+	startup  time.Duration
+	gates    map[int]chan struct{}
+	interval time.Duration
+	paced    bool
 	// startsMu は、starts に足すのを 1 つずつ行わせる。2 つのエンコーダーが同時に起動すると、片方の記録が消えるため (#1203)。
 	startsMu sync.Mutex
 	starts   atomic.Value
@@ -391,14 +391,17 @@ func (e *fakeVODEncoder) RunVOD(ctx context.Context, src io.Reader, _ *kyusu.Pre
 	go func() {
 		_, _ = io.Copy(io.Discard, src)
 	}()
-	startup := e.startup
-	if d, ok := e.startupFrom[opts.StartNumber]; ok {
-		startup = d
-	}
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
-	case <-time.After(startup):
+	case <-time.After(e.startup):
+	}
+	if gate, ok := e.gates[opts.StartNumber]; ok {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-gate:
+		}
 	}
 	interval := e.interval
 	if interval == 0 {
@@ -655,7 +658,8 @@ func TestVODSessionsForMissingSource(t *testing.T) {
 func TestVODKeepsSessionWhileWaitingForSegment(t *testing.T) {
 	t.Parallel()
 
-	encoder := &fakeVODEncoder{startup: 500 * time.Millisecond}
+	gate := make(chan struct{})
+	encoder := &fakeVODEncoder{gates: map[int]chan struct{}{0: gate}}
 	f := newVODFixture(t, encoder)
 	recordingID := f.longRecording(t, time.Minute)
 	statuses := f.getAsync(t, recordingID, "segment00000.ts")
@@ -664,6 +668,7 @@ func TestVODKeepsSessionWhileWaitingForSegment(t *testing.T) {
 	// エンコーダーが最初のセグメントを書く前に、要求の途絶えた時間が上限 (10 秒) を超える。
 	f.clock.Advance(11 * time.Second)
 	f.vod.Reap(f.clock.Now())
+	close(gate)
 	assert.Equal(t, http.StatusOK, <-statuses)
 	assert.Equal(t, []int{0}, encoder.starts.Load())
 	assert.Equal(t, 1, f.vod.Sessions())
@@ -679,8 +684,9 @@ func TestVODKeepsSessionWhileWaitingForSegment(t *testing.T) {
 func TestVODKeepsWaitedEncoderWhileSessionIsUsed(t *testing.T) {
 	t.Parallel()
 
-	// 20 番目から書くエンコーダーは最初のセグメントを書くまでに時間がかかる。後ろのエンコーダーが追いつかないよう、ゆっくり書く。
-	encoder := &fakeVODEncoder{startupFrom: map[int]time.Duration{20: time.Second}, interval: time.Second}
+	// 20 番目から書くエンコーダーは片付けを走らせるまで最初のセグメントを書かない。後ろのエンコーダーが追いつかないよう、ゆっくり書く。
+	gate := make(chan struct{})
+	encoder := &fakeVODEncoder{gates: map[int]chan struct{}{20: gate}, interval: time.Second}
 	f := newVODFixture(t, encoder)
 	recordingID := f.longRecording(t, time.Minute)
 	// ほかの視聴者が 0 番目から見ている。
@@ -691,9 +697,10 @@ func TestVODKeepsWaitedEncoderWhileSessionIsUsed(t *testing.T) {
 	require.Eventually(t, func() bool { return encoder.running.Load() == 2 }, 5*time.Second, 10*time.Millisecond)
 	f.clock.Advance(11 * time.Second)
 	// ほかの視聴者は見続けているので、セッションは使われている。
-	status, _ = f.get(t, recordingID, "segment00001.ts")
+	status, _ = f.get(t, recordingID, "segment00000.ts")
 	require.Equal(t, http.StatusOK, status)
 	f.vod.Reap(f.clock.Now())
+	close(gate)
 	assert.Equal(t, http.StatusOK, <-statuses)
 	assert.Equal(t, []int{0, 20}, encoder.starts.Load())
 }
