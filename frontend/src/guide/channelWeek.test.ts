@@ -1,4 +1,6 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
+
+import { defaultTimeZone, setTimeZone } from '../futon/timeZone';
 
 import { channelWeekColumns } from './channelWeek';
 import type { GuideProgram } from './GuideGrid';
@@ -86,6 +88,133 @@ describe('channelWeekColumns', () => {
       dayStart + 8 * hour,
       // 明後日は 1 つも届いていないので、日の始まりから届いていないとする。
       dayStart,
+    ]);
+  });
+});
+
+// 夏時間の切り替えの日は、放送日が 23 時間か 25 時間になる。番組は元の時刻と同じ壁時計の時刻の位置に置く (#2337)。
+describe('channelWeekColumns on the days the clocks change', () => {
+  afterEach(() => {
+    setTimeZone(defaultTimeZone);
+  });
+
+  const at = (iso: string) => Date.parse(iso);
+  // place は、カラムの番組の、今日の放送日での位置と、枠に書く時刻を返す。
+  const place = (column: { programs: GuideProgram[] } | undefined) =>
+    column?.programs.map((p) => ({
+      id: p.id,
+      startAt: new Date(p.startAt).toISOString(),
+      endAt: new Date(p.endAt).toISOString(),
+      labelAt: p.labelAt === undefined ? undefined : new Date(p.labelAt).toISOString(),
+    }));
+
+  test('夏時間が始まる日の番組は、進めた後も同じ時刻の位置に置く', () => {
+    setTimeZone('Europe/London');
+    // 今日は 2026-03-27 (金)。3/28 の放送日は 3/29 の 4 時 (BST) までの 23 時間になる。
+    const programs = [
+      program('0 時半から 2 時半まで', at('2026-03-29T00:30:00+00:00'), 60),
+      program('2 時半', at('2026-03-29T02:30:00+01:00'), 60),
+      program('3 時半', at('2026-03-29T03:30:00+01:00'), 30),
+    ];
+
+    const columns = channelWeekColumns(at('2026-03-27T12:00:00+00:00'), 'S', String, programs, 2);
+
+    expect(place(columns[1])).toEqual([
+      {
+        // 飛ばした 1 時台をまたぐので、今日の放送日では 0 時半から 2 時半までの枠にする。
+        id: '0 時半から 2 時半まで',
+        startAt: '2026-03-28T00:30:00.000Z',
+        endAt: '2026-03-28T02:30:00.000Z',
+        labelAt: '2026-03-29T00:30:00.000Z',
+      },
+      {
+        id: '2 時半',
+        startAt: '2026-03-28T02:30:00.000Z',
+        endAt: '2026-03-28T03:30:00.000Z',
+        labelAt: '2026-03-29T01:30:00.000Z',
+      },
+      {
+        id: '3 時半',
+        startAt: '2026-03-28T03:30:00.000Z',
+        endAt: '2026-03-28T04:00:00.000Z',
+        labelAt: '2026-03-29T02:30:00.000Z',
+      },
+    ]);
+  });
+
+  test('夏時間が終わる日は、2 回ある時間帯の番組を同じ位置に並べ、3 時台の番組も今日の放送日に収める', () => {
+    setTimeZone('Europe/London');
+    // 今日は 2026-10-23 (金)。10/24 の放送日は 10/25 の 4 時 (GMT) までの 25 時間になる。
+    const programs = [
+      program('1 回目の 1 時', at('2026-10-25T01:00:00+01:00'), 60),
+      program('2 回目の 1 時', at('2026-10-25T01:00:00+00:00'), 60),
+      program('3 時半', at('2026-10-25T03:30:00+00:00'), 30),
+    ];
+
+    const columns = channelWeekColumns(at('2026-10-23T12:00:00+01:00'), 'S', String, programs, 2);
+
+    // 今日の放送日の 4 時は、10/24 の 3 時 (UTC)。
+    expect(place(columns[1])).toEqual([
+      {
+        id: '1 回目の 1 時',
+        startAt: '2026-10-24T00:00:00.000Z',
+        endAt: '2026-10-24T01:00:00.000Z',
+        labelAt: '2026-10-25T00:00:00.000Z',
+      },
+      {
+        id: '2 回目の 1 時',
+        startAt: '2026-10-24T00:00:00.000Z',
+        endAt: '2026-10-24T01:00:00.000Z',
+        labelAt: '2026-10-25T01:00:00.000Z',
+      },
+      {
+        id: '3 時半',
+        startAt: '2026-10-24T02:30:00.000Z',
+        endAt: '2026-10-24T03:00:00.000Z',
+        labelAt: '2026-10-25T03:30:00.000Z',
+      },
+    ]);
+  });
+
+  test('2 回ある時間帯の番組は、開始の位置の順に並べ直す', () => {
+    setTimeZone('Europe/London');
+    const programs = [
+      // 1 時 45 分 (BST) から 30 分の番組は、戻した後の 1 時 15 分 (GMT) に終わる。
+      program('1 回目の 1 時 45 分', at('2026-10-25T01:45:00+01:00'), 30),
+      program('2 回目の 1 時 15 分', at('2026-10-25T01:15:00+00:00'), 30),
+    ];
+
+    const columns = channelWeekColumns(at('2026-10-23T12:00:00+01:00'), 'S', String, programs, 2);
+
+    // 壁時計では終わりが始まりより前になる番組は、元の長さで描く。
+    expect(place(columns[1])?.map(({ id, startAt, endAt }) => ({ id, startAt, endAt }))).toEqual([
+      {
+        id: '2 回目の 1 時 15 分',
+        startAt: '2026-10-24T00:15:00.000Z',
+        endAt: '2026-10-24T00:45:00.000Z',
+      },
+      {
+        id: '1 回目の 1 時 45 分',
+        startAt: '2026-10-24T00:45:00.000Z',
+        endAt: '2026-10-24T01:15:00.000Z',
+      },
+    ]);
+  });
+
+  test('今日が夏時間の始まる日なら、ほかの日の飛ばされた時刻の番組は、進めた後の時刻の位置に置く', () => {
+    setTimeZone('Europe/London');
+    // 今日は 2026-03-28 (土)。今日の放送日には、1 時台 (GMT) がない。
+    const programs = [
+      program('翌日の 1 時半', at('2026-03-30T01:30:00+01:00'), 30),
+      program('翌日の 2 時半', at('2026-03-30T02:30:00+01:00'), 30),
+    ];
+
+    const columns = channelWeekColumns(at('2026-03-28T12:00:00+00:00'), 'S', String, programs, 2);
+
+    expect(place(columns[1])?.map(({ id, startAt }) => ({ id, startAt }))).toEqual([
+      // 今日の 1 時半はないので、2 時半 (BST) の位置に置く。枠の時刻は元の 1 時半のまま。
+      { id: '翌日の 1 時半', startAt: '2026-03-29T01:30:00.000Z' },
+      { id: '翌日の 2 時半', startAt: '2026-03-29T01:30:00.000Z' },
     ]);
   });
 });

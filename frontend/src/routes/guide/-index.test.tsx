@@ -1,12 +1,14 @@
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
+import { defaultTimeZone, setTimeZone } from '../../futon/timeZone';
 import { createDemoEnvironment, renderRoute } from '../../test/route';
 import { Route } from './index';
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  setTimeZone(defaultTimeZone);
 });
 
 describe('GuidePage', () => {
@@ -37,5 +39,42 @@ describe('GuidePage', () => {
     );
 
     expect(router.state.matches.at(-1)?.search).toHaveProperty('date', '2024-02-29');
+  });
+
+  // 夏時間の切り替えの日は、放送日が 23 時間か 25 時間になるので、翌日の 4 時まで読む (#2337)。
+  test.each([
+    {
+      name: '夏時間が始まる日は、23 時間の番組表を読む',
+      date: '2026-03-28',
+      want: { from: '2026-03-28T04:00:00.000Z', to: '2026-03-29T03:00:00.000Z' },
+    },
+    {
+      name: '夏時間が終わる日は、25 時間の番組表を読む',
+      date: '2026-10-24',
+      want: { from: '2026-10-24T03:00:00.000Z', to: '2026-10-25T04:00:00.000Z' },
+    },
+  ])('$name', async ({ date, want }) => {
+    setTimeZone('Europe/London');
+    const windows: { from: unknown; to: unknown }[] = [];
+
+    await renderRoute(
+      Route,
+      '/guide/',
+      `/guide?date=${date}`,
+      createDemoEnvironment(
+        {},
+        {
+          hold: (request, variables) => {
+            if (request.name === 'guideQuery') {
+              windows.push({ from: variables.from, to: variables.to });
+            }
+
+            return false;
+          },
+        },
+      ),
+    );
+
+    expect(windows[0]).toEqual(want);
   });
 });

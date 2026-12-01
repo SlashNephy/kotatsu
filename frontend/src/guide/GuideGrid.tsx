@@ -7,7 +7,6 @@ import { BellRing, CalendarRange, CircleDot } from 'lucide-react';
 import classes from './GuideGrid.module.css';
 import { densities, genreBackground, useGuideAppearance, type GuideAppearance } from './appearance';
 import {
-  broadcastDay,
   gridHeight,
   layoutColumn,
   stackedBoxes,
@@ -32,6 +31,9 @@ export type GuideProgram = {
   id: string;
   startAt: number;
   endAt: number;
+  // labelAt は、枠に書く開始の時刻。省くと startAt を書く。
+  // 1 つのチャンネルの番組表は、番組を今日の放送日へずらして置くので、元の開始時刻を渡す (#2337)。
+  labelAt?: number;
   endUndecided: boolean;
   name: string;
   // genre は、番組の最初のジャンル。枠の色を決める。
@@ -309,7 +311,7 @@ export function GuideGrid({
                 borderTop: '1px solid var(--mantine-color-default-border)',
               }}
             >
-              {String(guideHour(hour, day.from, extendedHours)).padStart(2, '0')}
+              {String(guideHour(hour, extendedHours)).padStart(2, '0')}
             </Text>
           ))}
         </Box>
@@ -528,7 +530,7 @@ function GuideColumnView({
                   />
                 )}
                 <Text span size="xs" fw={700} mr={4}>
-                  {guideTime(program.startAt, broadcastDay(program.startAt).from, extendedHours)}
+                  {guideTime(program.labelAt ?? program.startAt, extendedHours)}
                 </Text>
                 <ProgramTitle name={program.name} />
               </span>
