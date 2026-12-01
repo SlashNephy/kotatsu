@@ -82,11 +82,14 @@ WHERE r.enabled AND r.assignment_state <> 'conflict' AND r.end_at > @now
 -- ルールに一致しなくなったとはみなさない (#518)。
 -- 番組が EPG にあるか (listed) も返す。EPG から消えた番組の予約は、同じ枠にルールに一致する別の番組が出ていれば、差し替えられたとみなして消す (#1875)。
 -- そうでなければ、予約に残した番組の情報 (番組名、概要、詳細、ジャンル) とサービスのチャンネル種別で、ルールに照合し直す。
+-- 番組の放送が始まったか (started) も返す。番組の開始が今より前に繰り上がると、予約の追従が予約の開始を書き換えるまで、
+-- 照合の対象の番組からは外れるのに、予約はここに残る。一致しなくなったとはみなさない (#2301)。
 SELECT r.id, r.kind, r.service_id, r.event_id, r.start_at, r.end_at, r.enabled, r.follow_event_relay,
   r.name, r.description, r.extended, r.genres, s.channel_type,
   EXISTS (SELECT 1 FROM recordings rec WHERE rec.reservation_id = r.id AND rec.state = 'recording') AS recording,
   EXISTS (SELECT 1 FROM programs p WHERE p.service_id = r.service_id AND p.event_id = r.event_id) AS listed,
-  EXISTS (SELECT 1 FROM programs p WHERE p.service_id = r.service_id AND p.event_id = r.event_id AND NOT p.end_undecided) AS decided
+  EXISTS (SELECT 1 FROM programs p WHERE p.service_id = r.service_id AND p.event_id = r.event_id AND NOT p.end_undecided) AS decided,
+  EXISTS (SELECT 1 FROM programs p WHERE p.service_id = r.service_id AND p.event_id = r.event_id AND p.start_at <= @now) AS started
 FROM reservations r
 JOIN services s ON s.id = r.service_id
 WHERE r.event_id IS NOT NULL AND r.start_at > @now

@@ -580,6 +580,46 @@ func TestEngineKeepsReservationsWhileProgramIsUncertain(t *testing.T) {
 	}
 }
 
+// TestEngineKeepsReservationsOfStartedPrograms は、番組の開始が今より前に繰り上がり、予約の追従より先に照合が走っても、
+// ルール予約を消さないことを確認する (#2301)。放送が始まった番組は照合の対象にしないので、消すと作り直されずに録り逃す。
+func TestEngineKeepsReservationsOfStartedPrograms(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		deleteRule  bool
+		wantDeleted int
+	}{
+		{name: "ルールがある間は残す", deleteRule: false, wantDeleted: 0},
+		{name: "ルールとの関係がなくなったら消す", deleteRule: true, wantDeleted: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newEngineFixture(t)
+			created := f.createRule(t, `テスト番組 6$`, nil)
+			f.run(t)
+			reservation := f.reservationOf(t, 6)
+
+			// 番組の開始を今 (12:10) より前に繰り上げる。予約の追従はまだ走らず、予約の開始は元のまま。
+			require.NoError(t, f.fake.RescheduleProgram(faketuner.ProgramID(grNetworkID, grServiceID, 6), testNow().Add(-5*time.Minute), 30*time.Minute))
+			_, err := f.reconciler.SyncAll(t.Context())
+			require.NoError(t, err)
+			require.True(t, f.reservationOf(t, 6).StartAt.After(testNow()))
+			if tt.deleteRule {
+				_, err := f.pool.Exec(t.Context(), "DELETE FROM reservation_rules WHERE rule_id = $1", created.ID)
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tt.wantDeleted, f.run(t).Deleted)
+			if tt.wantDeleted == 0 {
+				assert.Equal(t, reservation.ID, f.reservationOf(t, 6).ID)
+			}
+		})
+	}
+}
+
 // TestEngineRechecksReservationsOfVanishedPrograms は、番組が EPG から消えたルール予約を、予約に残した番組の情報で
 // ルールに照合し直し、外れていれば消すことを確認する。番組が消えても予約は残すが (#518)、人がルールを書き換えて外した予約まで
 // 残すと、外したはずの番組を録るからである。
