@@ -75,6 +75,30 @@ describe('useAutoSaveField', () => {
     expect(result.current.draft).toBe('10');
   });
 
+  test('同じ値を間を置いて 2 回送ったとき、1 回目の保存を読み直した値の後に届いた値も、入力を上書きしない (#2336)', async () => {
+    const first = deferred();
+    const second = deferred();
+    const third = deferred();
+    const { result, rerender, enter, settle } = renderField(10, [
+      first.promise,
+      second.promise,
+      third.promise,
+    ]);
+
+    enter('20');
+    enter('10');
+    enter('20');
+    await settle(first, true);
+    rerender({ value: 20 });
+    await settle(second, true);
+    rerender({ value: 10 });
+    expect(result.current.draft).toBe('20');
+
+    // 3 つ目の保存ができなくても、打った値を残す。
+    await settle(third, false);
+    expect(result.current.draft).toBe('20');
+  });
+
   test('保存した値を読み直す前に元の値へ戻しても、戻した値を保存する (#2336)', async () => {
     const first = deferred();
     const { onSave, enter, settle } = renderField(10, [first.promise]);
