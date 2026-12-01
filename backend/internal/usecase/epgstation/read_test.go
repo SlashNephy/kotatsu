@@ -311,6 +311,11 @@ func TestParseExtendedText(t *testing.T) {
 			want: map[string]string{contentHeading: "", castHeading: kotatsu},
 		},
 		{
+			name: "本文の中の ◇ で始まる行は、見出しとして読む",
+			text: "◇番組内容\n詳細\n◇特集",
+			want: map[string]string{contentHeading: content, "特集": ""},
+		},
+		{
 			name: "最初の見出しより前の行は読み飛ばす",
 			text: "前置き\n◇番組内容\n詳細",
 			want: map[string]string{contentHeading: content},
