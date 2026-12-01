@@ -1361,6 +1361,7 @@
     "filters": "Filters",
     "filtersActive": "Filters ({{count}} conditions)",
     "error": "Could not load recordings. Please try again later",
+    "badFilter": "The search conditions were not accepted. Check the conditions, such as regular expressions, and filter again",
     "empty": "No programs have been recorded yet",
     "emptyHint": "You can record programs by reserving them from the guide or by adding a rule.",
     "noMatch": "No programs match the conditions",
