@@ -93,9 +93,11 @@ describe('TsPlayer', () => {
   test('プレイヤーの中のエラーは、onError だけで 1 回通知する', async () => {
     const { player, onState, onError } = await renderPlayer();
 
-    act(() => player.fail(new Error('the worker failed')));
+    const error = new Error('the worker failed');
+    act(() => player.fail(error));
 
     expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledWith(error);
     expect(onState).not.toHaveBeenCalledWith('error');
   });
 
