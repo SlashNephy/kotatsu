@@ -102,7 +102,7 @@ type Options struct {
 	// DialTimeout は、接続するまでの上限。0 なら 10 秒。
 	DialTimeout time.Duration
 	// RequestTimeout は、コマンドを送ってから応答を読み終えるまでの上限。0 なら 60 秒。
-	// 通知を待つ WaitNotification と、TS を受け取る RelayStream には掛けない。
+	// 通知を待つ WaitNotification には掛けない。TS を受け取る RelayStream には応答の先頭を読むまでに掛ける (#2315)。
 	RequestTimeout time.Duration
 	// Dial は、接続を張る。nil なら net.Dialer を使う。テストで差し替える。
 	Dial func(ctx context.Context, network, address string) (net.Conn, error)
@@ -340,6 +340,8 @@ func (c *Client) CloseNetworkTV(ctx context.Context, id int32) error {
 // 3 つ目は失敗する。EDCB の予約にチューナーを取られると、接続は切れないまま、予約の局の TS に変わる。
 // データが StreamIdleTimeout の間届かなければ、Read は tunerserver.ErrStreamStalled を返す。接続を保ったまま、
 // 送らなくなったことに気づくため (#1723)。
+// 応答の先頭が RequestTimeout までに届かなければ、os.ErrDeadlineExceeded を返す。EpgTimerSrv が応答せずに止まっても、
+// 開く処理が返らないまま、同じサービスの視聴を待たせ続けないため (#2315)。
 func (c *Client) RelayStream(ctx context.Context, processID int32) (io.ReadCloser, error) {
 	conn, err := c.dial(ctx, "tcp", c.address)
 	if err != nil {
@@ -352,6 +354,9 @@ func (c *Client) RelayStream(ctx context.Context, processID int32) (io.ReadClose
 
 		return nil, contextError(ctx, err)
 	}
+	if err := conn.SetDeadline(time.Now().Add(c.requestTimeout)); err != nil {
+		return fail(fmt.Errorf("failed to set the deadline: %w", err))
+	}
 	var e encoder
 	e.i32(processID)
 	if err := writeRequest(conn, cmdRelayViewStream, e.buf); err != nil {
@@ -363,6 +368,10 @@ func (c *Client) RelayStream(ctx context.Context, processID int32) (io.ReadClose
 	}
 	if status != statusSuccess {
 		return fail(&StatusError{Command: cmdRelayViewStream, Status: status})
+	}
+	// TS を読む間は、Read がデータの途切れを見張るので、応答を待つ期限は外す。
+	if err := conn.SetDeadline(time.Time{}); err != nil {
+		return fail(fmt.Errorf("failed to clear the deadline: %w", err))
 	}
 
 	return &relayStream{Conn: conn, stop: stop, idleTimeout: c.idleTimeout}, nil

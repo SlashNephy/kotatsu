@@ -36,6 +36,8 @@ type reply struct {
 	hold bool
 	// drop は、応答を返さずに、接続を閉じるかどうか (応答の上限の時間が過ぎた GET_STATUS_NOTIFY2)。
 	drop bool
+	// delay は、drop で閉じるまでに待つ時間。
+	delay time.Duration
 	// feed は、応答の後に、届いた順に送るバイト列 (少しずつ届く TS)。閉じたら、接続を閉じる。
 	feed <-chan []byte
 }
@@ -128,6 +130,8 @@ func (s *fakeServer) handle(conn net.Conn) {
 		return
 	}
 	if r.drop {
+		time.Sleep(r.delay)
+
 		return
 	}
 	res := binary.LittleEndian.AppendUint32(nil, r.status)
