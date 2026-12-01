@@ -1,7 +1,10 @@
 package oauth_test
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -333,6 +336,66 @@ func TestFetcherFetchesOnceConcurrently(t *testing.T) {
 		require.NoError(t, err)
 	}
 	assert.Equal(t, int32(1), requests.Load())
+}
+
+// TestFetcherClosesConnections は、メタデータを取り終えたら、接続をアイドルのまま残さずに閉じることを確認する。
+// client_id のホスト名を変えて取らせ続けても、アイドルの接続が溜まらないようにするため (#2378)。
+func TestFetcherClosesConnections(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		http2 bool
+		// wantProto は、サーバーが受けたリクエストの HTTP のメジャーバージョン。
+		wantProto int64
+	}{
+		{name: "HTTP/1.1", http2: false, wantProto: 1},
+		{name: "HTTP/2", http2: true, wantProto: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var srvURL string
+			var proto atomic.Int64
+			var mu sync.Mutex
+			states := map[net.Conn]http.ConnState{}
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				proto.Store(int64(r.ProtoMajor))
+				_ = json.NewEncoder(w).Encode(claudeCodeDocument(srvURL + metadataPath))
+			}))
+			srv.Config.ConnState = func(conn net.Conn, state http.ConnState) {
+				mu.Lock()
+				defer mu.Unlock()
+				states[conn] = state
+			}
+			srv.EnableHTTP2 = tt.http2
+			srv.StartTLS()
+			t.Cleanup(srv.Close)
+			srvURL = srv.URL
+			transport := oauth.NewMetadataTransport()
+			roots := x509.NewCertPool()
+			roots.AddCert(srv.Certificate())
+			transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+			fetcher := oauth.NewFetcherWithTransport(clocktest.NewFake(time.Now()), transport)
+
+			metadata, err := fetcher.Fetch(t.Context(), srv.URL+metadataPath)
+			require.NoError(t, err)
+			assert.Equal(t, claudeCodeName, metadata.ClientName)
+			assert.Equal(t, tt.wantProto, proto.Load())
+			assert.Eventually(t, func() bool {
+				mu.Lock()
+				defer mu.Unlock()
+				for _, state := range states {
+					if state != http.StateClosed && state != http.StateHijacked {
+						return false
+					}
+				}
+
+				return len(states) > 0
+			}, 2*time.Second, 10*time.Millisecond)
+		})
+	}
 }
 
 // TestFetcherRejectsNonPublicAddress は、LAN の中のサーバー (ここではループバック) には接続しないことを確認する。

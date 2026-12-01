@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"golang.org/x/sync/singleflight"
@@ -67,13 +68,19 @@ type cachedMetadata struct {
 
 // NewFetcher は、グローバルなアドレスにだけ接続する Fetcher を返す。
 func NewFetcher(clk clock.Clock, recorder *netactivity.Recorder) *Fetcher {
-	dialer := &net.Dialer{Timeout: fetchTimeout, Control: publicnet.Control}
-	transport := &http.Transport{
-		Proxy: nil, DialContext: dialer.DialContext, ForceAttemptHTTP2: true, TLSHandshakeTimeout: fetchTimeout,
-		ResponseHeaderTimeout: fetchTimeout,
-	}
+	return newFetcher(clk, newTransport(publicnet.Control), recorder)
+}
 
-	return newFetcher(clk, transport, recorder)
+// newTransport は、メタデータを取るための Transport を返す。control は接続する前にアドレスを確認する。
+// 取り終えた接続はアイドルのまま残さずに閉じる。client_id のホストは誰でも選べるので、ホスト名を変えて取らせ続けると、
+// アイドルの接続が溜まるからだ (#2378)。取ってきたメタデータは 5 分以上使い回すので、接続を使い回さなくても遅くならない。
+func newTransport(control func(network, address string, conn syscall.RawConn) error) *http.Transport {
+	dialer := &net.Dialer{Timeout: fetchTimeout, Control: control}
+
+	return &http.Transport{
+		Proxy: nil, DialContext: dialer.DialContext, ForceAttemptHTTP2: true, TLSHandshakeTimeout: fetchTimeout,
+		ResponseHeaderTimeout: fetchTimeout, DisableKeepAlives: true,
+	}
 }
 
 func newFetcher(clk clock.Clock, transport http.RoundTripper, recorder *netactivity.Recorder) *Fetcher {
