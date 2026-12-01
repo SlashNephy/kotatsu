@@ -1086,14 +1086,6 @@ func (r *Recorder) newSegment(
 	ctx context.Context, settings *domain.RecordingSettings, pools []*kago.Pool, reservation *sqlc.GetReservationForRecordingRow,
 	startedAt time.Time, estimated uint64,
 ) (*segment, domain.RecordingFailureReason, error) {
-	pool, err := r.store.Select(pools, estimated)
-	if errors.Is(err, kago.ErrNoPoolFits) {
-		return nil, domain.RecordingFailureReasonStorageFull, err
-	}
-	if err != nil {
-		return nil, domain.RecordingFailureReasonStorageUnavailable, err
-	}
-
 	tmpl, err := reserve.ParseFileNameTemplate(settings.FileNameTemplate)
 	if err != nil {
 		return nil, domain.RecordingFailureReasonStorageUnavailable, err
@@ -1107,9 +1099,9 @@ func (r *Recorder) newSegment(
 	}
 	// ファイル名のテンプレートは、/ でディレクトリに分けられる。
 	dir, base := path.Split(name)
-	file, rel, err := r.store.Create(pool.ID, strings.TrimSuffix(dir, "/"), base)
+	poolID, file, rel, reason, err := r.createFile(ctx, pools, estimated, strings.TrimSuffix(dir, "/"), base)
 	if err != nil {
-		return nil, domain.RecordingFailureReasonStorageUnavailable, err
+		return nil, reason, err
 	}
 	// インデックスは、データディレクトリの、セグメントのファイルの ID のディレクトリに置く。作れなくても、録画は続ける。
 	fileID := id.New()
@@ -1120,12 +1112,51 @@ func (r *Recorder) newSegment(
 		r.logger.WarnContext(ctx, "failed to create the index; recording without it", slog.String("path", rel), slog.Any("error", indexErr))
 	}
 	seg := &segment{
-		poolID: pool.ID, path: rel, fileID: fileID, tuner: nil, file: file, indexFile: indexFile,
+		poolID: poolID, path: rel, fileID: fileID, tuner: nil, file: file, indexFile: indexFile,
 		buffer: asyncwrite.New(file, writeBufferSize, writeBacklog), analyzer: analyzer, startedAt: startedAt,
 		samples: qualitySamples{mu: sync.Mutex{}, samples: []qualitySample{}}, excluded: qualityCounts{Drops: 0, JudgedDrops: 0, Errors: 0, Scrambled: 0},
 	}
 
 	return seg, "", nil
+}
+
+// createFile は、推定サイズ estimated の入るプールを選んで、ディレクトリ dir に録画ファイル base を作り、プールの ID と、
+// 作ったファイルと、プール内のパスを返す。選んだプールに作れなければ、そのプールを外して選び直す (#2380)。空き容量を取得できても
+// 権限がないなどで書けないプールを選び続けると、録画を失うためである。外すのはこの 1 回の作成の間だけである。
+// 次のセグメントを作るときは、また優先順位の順に選ぶので、書けるようになったプールをそのまま使い始める。
+// 失敗したら、録画の失敗の理由も返す。作れなかったプールがあれば、ほかのプールに入らなくても、容量が足りないのではなく、
+// 書けないことを理由にする。
+func (r *Recorder) createFile(
+	ctx context.Context, pools []*kago.Pool, estimated uint64, dir, base string,
+) (string, *os.File, string, domain.RecordingFailureReason, error) {
+	candidates := slices.Clone(pools)
+	createErrs := []error{}
+	for {
+		pool, err := r.store.Select(candidates, estimated)
+		switch {
+		case err != nil && len(createErrs) > 0:
+			return "", nil, "", domain.RecordingFailureReasonStorageUnavailable, errors.Join(append(createErrs, err)...)
+		case errors.Is(err, kago.ErrNoPoolFits):
+			return "", nil, "", domain.RecordingFailureReasonStorageFull, err
+		case err != nil:
+			return "", nil, "", domain.RecordingFailureReasonStorageUnavailable, err
+		}
+		file, rel, err := r.store.Create(pool.ID, dir, base)
+		if err == nil {
+			return pool.ID, file, rel, "", nil
+		}
+		createErrs = append(createErrs, err)
+		// ファイル名が正しくなければ、どのプールでも作れない。
+		if errors.Is(err, kago.ErrInvalidPath) {
+			return "", nil, "", domain.RecordingFailureReasonStorageUnavailable, errors.Join(createErrs...)
+		}
+		candidates = slices.DeleteFunc(candidates, func(p *kago.Pool) bool { return p.ID == pool.ID })
+		if len(candidates) == 0 {
+			return "", nil, "", domain.RecordingFailureReasonStorageUnavailable, errors.Join(createErrs...)
+		}
+		r.logger.WarnContext(ctx, "failed to create a recording file in the pool; selecting another pool",
+			slog.String("pool_id", pool.ID), slog.Any("error", err))
+	}
 }
 
 // closeFiles は、録画ファイルとインデックスを、書き込まずに閉じる。記録できなかったセグメントを破棄するときに使う。
