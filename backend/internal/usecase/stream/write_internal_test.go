@@ -3,6 +3,7 @@ package stream
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -127,9 +128,15 @@ func TestStreamerWriteFollowsUnindexedSegment(t *testing.T) {
 	tests := []struct {
 		name      string
 		recording bool
+		// secondOpen は、2 つ目のセグメントを書いている途中かどうか。
+		secondOpen bool
+		// waits は、2 つ目のセグメントのインデックスができるのを待ち、1 つ目だけを流すかどうか。
+		waits bool
 	}{
-		{name: "録画中", recording: true},
-		{name: "録画を終えた後", recording: false},
+		{name: "録画中", recording: true, secondOpen: false, waits: false},
+		{name: "録画を終えた後", recording: false, secondOpen: false, waits: false},
+		{name: "録画中に書いている途中なら、インデックスができるのを待つ", recording: true, secondOpen: true, waits: true},
+		{name: "録画を終えた後は、閉じていなくても始まりから流す", recording: false, secondOpen: true, waits: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -139,17 +146,28 @@ func TestStreamerWriteFollowsUnindexedSegment(t *testing.T) {
 			first, firstData := testSegment(t, 0, origin, true)
 			second, secondData := testSegment(t, 10, origin.Add(10*time.Second), false)
 			third, thirdData := testSegment(t, 20, origin.Add(20*time.Second), true)
+			second.open = tt.secondOpen
 			want := append(append(append([]byte{}, firstData...), secondData...), thirdData...)
+			timeout := 5 * time.Second
+			if tt.waits {
+				want, timeout = firstData, 200*time.Millisecond
+			}
 			tl := &fakeTimeline{segments: []*segment{first, second, third}, recording: tt.recording}
 
 			// 録画中は流し終えても次のセグメントを待ち続けるので、全部を流したら止める。
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), timeout)
 			defer cancel()
-			out := &cancelingWriter{want: len(want), cancel: cancel}
+			out := &cancelingWriter{want: len(want) + 1, cancel: cancel}
+			if !tt.waits {
+				out.want = len(want)
+			}
 			err := newStreamer(nil, time.Millisecond).write(ctx, out, tl, []*piece{{segment: first, from: 0, to: -1}})
-			if tt.recording {
+			switch {
+			case tt.waits:
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+			case tt.recording:
 				require.ErrorIs(t, err, context.Canceled)
-			} else {
+			default:
 				require.NoError(t, err)
 			}
 			assert.Equal(t, tagsOf(want), tagsOf(out.buf.Bytes()))
@@ -174,6 +192,8 @@ type cancelingWriter struct {
 	want   int
 	cancel context.CancelFunc
 }
+
+var _ io.Writer = new(cancelingWriter)
 
 func (w *cancelingWriter) Write(p []byte) (int, error) {
 	n, err := w.buf.Write(p)
