@@ -329,6 +329,21 @@ func RequireSameOriginUpgrade(next http.Handler) http.Handler {
 	})
 }
 
+// RejectCrossSite は、ほかのサイトから届いた要求 (Sec-Fetch-Site: cross-site) を拒否するミドルウェアを返す (設計書 9.5、#2372)。
+// セッションの Cookie は SameSite=Lax なので、ほかのサイトのリンクを踏ませると、GET の要求に Cookie が付いて届く。
+// 映像の配信 (/internal/streams/*) は GET だけでチューナーを開くので、ほかのサイトからの遷移で開かれないようにする。
+// ヘッダーのない要求 (外部のプレイヤー、Fetch Metadata を送らないブラウザ) と、URL を直に開いた要求 (none) は受け付ける。
+func RejectCrossSite(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			http.Error(w, "cross-site request is not allowed", http.StatusForbidden)
+
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // sameOrigin は、2 つのオリジンが、scheme とホスト (ポートを含む) で一致するかを返す。
 func sameOrigin(a, b string) bool {
 	ua, err := url.Parse(a)
