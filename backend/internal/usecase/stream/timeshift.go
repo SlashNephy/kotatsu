@@ -257,7 +257,7 @@ func (s *TimeshiftSource) openRun(segments []*segment, from time.Time) (*Timeshi
 }
 
 // Write は、並びを From の手前の I フレームから w にコピーする。書いている途中のチャンクは、開いた時点の大きさまでコピーして終える。
-// コピーし終える時刻があれば、その位置か、その後の最初の I フレームの手前で終える。
+// コピーし終える時刻があれば、その位置か、その後の最初の I フレームの手前で終え、その後のチャンクはコピーしない (#2390)。
 func (r *TimeshiftRun) Write(ctx context.Context, w io.Writer) error {
 	pos := r.recording.Seek(0)
 	for _, p := range pos.pieces {
@@ -270,7 +270,10 @@ func (r *TimeshiftRun) Write(ctx context.Context, w io.Writer) error {
 		pos.pieces = cutAt(pos.pieces, r.until.Sub(r.From)+pos.Before)
 	}
 
-	return r.recording.Write(ctx, w, pos)
+	// 開いた時点の範囲だけをコピーする。後に並ぶチャンクを探して流すと、切った位置より後と、開いた時点の大きさより後もコピーしてしまう。
+	_, err := r.recording.streamer.serve(ctx, w, r.recording.timeline, pos.pieces, nil)
+
+	return err
 }
 
 // cutAt は、範囲の並び pieces を、最初の I フレームからの再生の時間 (walk) が length 以上になる最初の I フレームの手前で切る。
@@ -294,6 +297,7 @@ func cutAt(pieces []*piece, length time.Duration) []*piece {
 }
 
 // snapshotTimeline は、開いた時点のチャンクの並び。並びは増えず、書いている途中のチャンクも、書き終えたものとして扱い、伸びるのを待たない。
+// TimeshiftRun.Write は、後に並ぶチャンクを探さないので、load と inProgress は使わない。
 type snapshotTimeline struct {
 	segments []*segment
 }

@@ -759,6 +759,43 @@ func TestRecordingHandlerAcrossHandovers(t *testing.T) {
 	}
 }
 
+// TestRecordingHandlerFollowsUnindexedSegment は、追っかけ再生の途中で、インデックスを作れなかったセグメントを書き終えたら、
+// そのセグメントを始まりから流し、その後のセグメントも流し続けることを確認する (設計書 7.2、#2399)。
+func TestRecordingHandlerFollowsUnindexedSegment(t *testing.T) {
+	t.Parallel()
+
+	// 再接続で分かれた 3 つのセグメントは重ならず、どれも I フレームの位置で分かれる。
+	data := loadTestTS(t)
+	var index bytes.Buffer
+	writer, err := ts.NewIndexWriter(&index)
+	require.NoError(t, err)
+	_, err = ts.NewAnalyzer(&ts.AnalyzerOptions{Index: writer}).Write(data)
+	require.NoError(t, err)
+	entries, err := ts.ReadIndex(&index)
+	require.NoError(t, err)
+	second, third := entries[4].Offset, entries[8].Offset
+	f := newRecordingFixture(t, nil)
+	recordingID := f.recording(t, "recording")
+	f.segment(t, recordingID, "a.m2ts", data[:second], 0, false)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, f.server.URL+"/internal/streams/recordings/"+recordingID.String(), nil)
+	require.NoError(t, err)
+	resp, err := httpclienttest.New(t).Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	// 流している間に、インデックスを作れなかったセグメントと、その後のセグメントを書き終え、録画が終わる。
+	unindexed := f.segment(t, recordingID, "b.m2ts", data[second:third], 2*time.Minute, false)
+	require.NoError(t, os.RemoveAll(filepath.Join(f.dir, unindexed.String())))
+	f.segment(t, recordingID, "c.m2ts", data[third:], 4*time.Minute, false)
+	_, err = f.pool.Exec(t.Context(), "UPDATE recordings SET state = 'completed' WHERE id = $1", recordingID)
+	require.NoError(t, err)
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+
+	assert.Equal(t, wantIFramePTS(), iframes(t, body))
+}
+
 // TestRecordingHandlerTrimsOpenPredecessor は、引き継ぎの最中で、前後のセグメントをどちらも書いている途中でも、
 // 前のセグメントを切り詰める位置で止めることを確認する。
 func TestRecordingHandlerTrimsOpenPredecessor(t *testing.T) {
