@@ -26,7 +26,9 @@ import (
 )
 
 const (
-	poolID    = "main"
+	poolID = "main"
+	// subPoolID は、newFixtureWithSubPool で足す、もう 1 つのプール。閾値は設定しない。
+	subPoolID = "sub"
 	serviceID = 3273601024
 	// diskSize は、プールのファイルシステムの大きさ。空き容量は、これから録画ファイルの大きさを引いたもの。
 	diskSize = 10 << 20
@@ -40,7 +42,9 @@ type fixture struct {
 	dir   string
 	// dataRoot は、データディレクトリ。
 	dataRoot string
-	manager  *capacity.Manager
+	// subDir は、subPoolID のプールのディレクトリ。newFixtureWithSubPool で作ったときだけ設定する。
+	subDir  string
+	manager *capacity.Manager
 	// segmentIDs は、recording で作ったセグメントのファイルの ID を、録画の名前で検索する。
 	segmentIDs map[string]uuid.UUID
 }
@@ -51,8 +55,22 @@ func newFixture(t *testing.T) *fixture {
 	return newFixtureWithFreeSpace(t, nil)
 }
 
+// newFixtureWithSubPool は、プール poolID に加えて、閾値を設定しないプール subPoolID をマウントしたフィクスチャを作る。
+func newFixtureWithSubPool(t *testing.T) *fixture {
+	t.Helper()
+
+	return newFixtureWithPools(t, nil, true)
+}
+
 // newFixtureWithFreeSpace は、空き容量を freeSpace で計測するフィクスチャを作る。nil なら、ディスクの大きさから録画ファイルの大きさを差し引く。
 func newFixtureWithFreeSpace(t *testing.T, freeSpace kago.FreeSpaceFunc) *fixture {
+	t.Helper()
+
+	return newFixtureWithPools(t, freeSpace, false)
+}
+
+// newFixtureWithPools は、空き容量を freeSpace で計測するフィクスチャを作る。withSubPool なら、プール subPoolID もマウントする。
+func newFixtureWithPools(t *testing.T, freeSpace kago.FreeSpaceFunc, withSubPool bool) *fixture {
 	t.Helper()
 
 	pool, err := database.Open(t.Context(), databasetest.New(t))
@@ -89,12 +107,18 @@ func newFixtureWithFreeSpace(t *testing.T, freeSpace kago.FreeSpaceFunc) *fixtur
 		freeSpace = usedSpace
 	}
 	dataRoot := t.TempDir()
-	store := kago.New(map[string]string{poolID: dir}, freeSpace).
+	pools := map[string]string{poolID: dir}
+	subDir := ""
+	if withSubPool {
+		subDir = t.TempDir()
+		pools[subPoolID] = subDir
+	}
+	store := kago.New(pools, freeSpace).
 		WithTotalSpace(func(string) (uint64, error) { return diskSize, nil }).
 		WithDataDir(dataRoot)
 
 	return &fixture{
-		pool: pool, clock: clk, dir: dir, dataRoot: dataRoot,
+		pool: pool, clock: clk, dir: dir, dataRoot: dataRoot, subDir: subDir,
 		manager:    capacity.NewManager(pool, clk, store, audit.NewRecorder(clk), slog.New(slog.DiscardHandler)),
 		segmentIDs: map[string]uuid.UUID{},
 	}
@@ -124,6 +148,21 @@ func (f *fixture) recording(t *testing.T, name, state string, protected bool) uu
 	require.NoError(t, err)
 
 	return recordingID
+}
+
+// subPoolSegment は、録画 recordingID に、プール subPoolID のセグメントのファイルを足す。セグメントの ID を返す。
+func (f *fixture) subPoolSegment(t *testing.T, recordingID uuid.UUID, name string) uuid.UUID {
+	t.Helper()
+
+	path := name + ".m2ts"
+	require.NoError(t, os.WriteFile(filepath.Join(f.subDir, path), make([]byte, fileSize), 0o600))
+	segmentID := id.New()
+	now := f.clock.Now()
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO recording_files (id, recording_id, kind, pool_id, path, size, started_at, ended_at, created_at)
+		VALUES ($1, $2, 'segment', $3, $4, $5, $6, $6, $6)`, segmentID, recordingID, subPoolID, path, fileSize, now)
+	require.NoError(t, err)
+
+	return segmentID
 }
 
 func (f *fixture) setThreshold(t *testing.T, minFreeBytes int64) {
@@ -445,4 +484,65 @@ func TestRunOnceSkipsRecordingsWithoutFilesAndDeletesNext(t *testing.T) {
 	require.Len(t, results, 1)
 	assert.Equal(t, &capacity.PoolResult{PoolID: poolID, FreeBytes: 9 << 20, Deleted: 2, Low: false}, results[0])
 	assert.Equal(t, []string{"見つからない録画", "最後の録画"}, f.names(t))
+}
+
+// TestRunOnceKeepsRecordingsWithoutFilesInPool は、セグメントがほかのプールにもまたがる録画を、閾値を下回ったプールにファイルが見つかるときだけ消すことを確認する (#2307)。
+// ほかのプールのファイルだけが見つかる録画を消しても、閾値を下回ったプールの空きは増えず、ほかのプールのファイルと録画の記録を失う。
+func TestRunOnceKeepsRecordingsWithoutFilesInPool(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// removeFile は、閾値を下回ったプールの録画ファイルを外から消すかどうか。
+		removeFile bool
+		threshold  int64
+		want       *capacity.PoolResult
+		wantNames  []string
+	}{
+		{
+			name:       "閾値を下回ったプールのファイルが見つからない",
+			removeFile: true,
+			// ファイルが見つからないので、空き容量はディスクの大きさのまま。録画を消そうとするよう、それより大きくする。
+			threshold: diskSize + 1,
+			want:      &capacity.PoolResult{PoolID: poolID, FreeBytes: diskSize, Deleted: 0, Low: true},
+			wantNames: []string{"またがる録画"},
+		},
+		{
+			name:       "閾値を下回ったプールのファイルが見つかる",
+			removeFile: false,
+			// 録画ファイルが 1 つあるので、空き容量はディスクの大きさより 1 MiB 小さい。録画を消せば足りる。
+			threshold: diskSize,
+			want:      &capacity.PoolResult{PoolID: poolID, FreeBytes: diskSize, Deleted: 1, Low: false},
+			wantNames: []string{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixtureWithSubPool(t)
+			recordingID := f.recording(t, "またがる録画", "completed", false)
+			subSegmentID := f.subPoolSegment(t, recordingID, "またがる録画の続き")
+			if tt.removeFile {
+				require.NoError(t, os.Remove(filepath.Join(f.dir, "またがる録画.m2ts")))
+			}
+			f.setThreshold(t, tt.threshold)
+
+			results := f.runOnce(t)
+			require.Len(t, results, 1)
+			assert.Equal(t, tt.want, results[0])
+			assert.Equal(t, tt.wantNames, f.names(t))
+			_, err := os.Stat(filepath.Join(f.subDir, "またがる録画の続き.m2ts"))
+			var count int
+			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT count(*) FROM recording_files WHERE id = $1", subSegmentID).Scan(&count))
+			if tt.removeFile {
+				// ほかのプールのファイルと、その記録は残す。
+				require.NoError(t, err)
+				assert.Equal(t, 1, count)
+			} else {
+				require.ErrorIs(t, err, fs.ErrNotExist)
+				assert.Equal(t, 0, count)
+			}
+		})
+	}
 }
