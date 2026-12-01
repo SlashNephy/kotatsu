@@ -1,7 +1,8 @@
 import { act, render, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import type { JikkyoComment } from './comments';
+import type { CmSection } from './alignNicolog';
+import { defaultCommentSettings, type JikkyoComment } from './comments';
 import { insertByTime, useRecordedJikkyo } from './useRecordedJikkyo';
 
 // added は、モックの CommentCanvas に渡った過去ログ。canvas を作るたびに、別の配列にする。
@@ -21,12 +22,13 @@ vi.mock('./CommentCanvas', async () => {
       clock: () => number;
     }) => {
       canvasClock.current = clock;
+      // 本物と同じく、ハンドルは作ったときの 1 度だけ渡す。
       useImperativeHandle(ref, () => {
         const mine: JikkyoComment[] = [];
         added.push(mine);
 
         return { add: (comments: JikkyoComment[]) => mine.push(...comments) };
-      });
+      }, []);
 
       return null;
     },
@@ -294,6 +296,135 @@ describe('useRecordedJikkyo', () => {
     await waitFor(() => expect(result.current.state).toEqual({ kind: 'loaded', count: 2 }));
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(result.current.comments).toEqual([...comments, tail]);
+  });
+});
+
+// part は、番組の区切りの書き込み。区切りとみなすには、同じ記号が 2 件要る。
+const part = (symbol: string, time: number): JikkyoComment[] => [
+  { time, content: symbol, mail: '' },
+  { time: time + 1, content: symbol, mail: '' },
+];
+
+describe('useRecordedJikkyo の混ぜるコメント (#2335)', () => {
+  const url = '/internal/media/recordings/r/jikkyo.json';
+  const othersUrl = '/internal/media/recordings/r/jikkyo-others.json';
+  const nicologUrl = '/internal/media/recordings/r/nicolog.json';
+  // 録画自身の過去ログ。OP と A の区切りで、別の放送と上映会のコメントを合わせる。
+  const own: JikkyoComment[] = [...part('OP', 100), ...part('A', 400)];
+  // 別の放送は、録画より 10 秒遅れて放送した。210 秒のコメントは、録画の 200 秒の位置に流す。
+  const other: JikkyoComment[] = [
+    ...part('OP', 110),
+    { time: 210, content: 'ほかの局', mail: '' },
+    ...part('A', 410),
+  ];
+  // 上映会は、OP が 50 秒の位置にある。60 秒のコメントは、録画の 110 秒の位置に流す。
+  const nicologComments: JikkyoComment[] = [
+    ...part('OP', 50),
+    { time: 60, content: '上映会', mail: '' },
+  ];
+  const cmSections: CmSection[] = [{ from: 300, to: 360 }];
+  const settings = { ...defaultCommentSettings, mixOtherBroadcasts: true };
+
+  // Player は、プレイヤーと同じく、フックが返す overlay をそのまま描く。混ぜるコメントが変わると、overlay の key も変わる。
+  function Player({
+    others,
+    nicolog,
+    live = null,
+  }: {
+    others: string | null;
+    nicolog: { url: string; cmSections: readonly CmSection[] } | null;
+    live?: { channelId: string; recordedFrom: string; gaps: [] } | null;
+  }) {
+    const { overlay } = useRecordedJikkyo(url, () => 0, true, live, settings, others, nicolog);
+
+    return <>{overlay}</>;
+  }
+
+  // stubFetch は、URL ごとに応答を返す。resolve を呼ぶまで、その URL の応答を止めておける。
+  function stubFetch() {
+    const pending = new Map<string, () => void>();
+    const bodies: Record<string, unknown> = {
+      [url]: { channel: { id: 'jk1' }, origin: null, comments: own },
+      [othersUrl]: { broadcasts: [{ comments: other }] },
+      [nicologUrl]: { comments: nicologComments },
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (input: string) =>
+          new Promise<Response>((resolve) => {
+            const respond = () => resolve(new Response(JSON.stringify(bodies[input])));
+            if (input === url) {
+              respond();
+            } else {
+              pending.set(input, respond);
+            }
+          }),
+      ),
+    );
+
+    return async (target: string) => {
+      await waitFor(() => expect(pending.has(target)).toBe(true));
+      await act(async () => pending.get(target)!());
+    };
+  }
+
+  const drawn = () => added.at(-1)?.map((comment) => comment.content) ?? [];
+
+  test.each([
+    { name: '別の放送が先に届く', first: othersUrl, second: nicologUrl },
+    { name: '上映会が先に届く', first: nicologUrl, second: othersUrl },
+  ])('両方を使うと、$nameときも、後から届いた方も流す', async ({ first, second }) => {
+    const resolve = stubFetch();
+    render(<Player others={othersUrl} nicolog={{ url: nicologUrl, cmSections }} />);
+
+    await resolve(first);
+    await resolve(second);
+
+    await waitFor(() => expect(drawn()).toContain('ほかの局'));
+    expect(drawn()).toContain('上映会');
+    expect(added.at(-1)).toContainEqual({ time: 200, content: 'ほかの局', mail: '' });
+    expect(added.at(-1)).toContainEqual({ time: 110, content: '上映会', mail: '' });
+  });
+
+  test.each([
+    {
+      name: '上映会を外す',
+      after: { others: othersUrl, nicolog: null },
+      kept: 'ほかの局',
+      removed: '上映会',
+    },
+    {
+      name: '別の放送を外す',
+      after: { others: null, nicolog: { url: nicologUrl, cmSections } },
+      kept: '上映会',
+      removed: 'ほかの局',
+    },
+  ])('両方を使った後に$nameと、外した方は流さない', async ({ after, kept, removed }) => {
+    const resolve = stubFetch();
+    const nicolog = { url: nicologUrl, cmSections };
+    const { rerender } = render(<Player others={othersUrl} nicolog={nicolog} />);
+    await resolve(othersUrl);
+    await resolve(nicologUrl);
+    await waitFor(() => expect(drawn()).toEqual(expect.arrayContaining(['ほかの局', '上映会'])));
+
+    rerender(<Player {...after} />);
+
+    expect(drawn()).toContain(kept);
+    expect(drawn()).not.toContain(removed);
+  });
+
+  test('混ぜるコメントがなければ、リアルタイムのコメントが届いても canvas を作り直さない', async () => {
+    stubFetch();
+    const live = { channelId: 'jk1', recordedFrom: '2026-10-16T10:00:00Z', gaps: [] as [] };
+    render(<Player others={othersUrl} nicolog={{ url: nicologUrl, cmSections }} live={live} />);
+    await waitFor(() => expect(drawn()).toEqual(own.map((comment) => comment.content)));
+
+    act(() => sessions[0]!.onComment({ content: 'きたー', mail: '', at: performance.now() }));
+    act(() => sessions[0]!.onComment({ content: 'わこつ', mail: '', at: performance.now() }));
+
+    expect(added).toHaveLength(1);
+    expect(drawn()).toEqual([...own.map((comment) => comment.content), 'きたー', 'わこつ']);
   });
 });
 
