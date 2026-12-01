@@ -12,7 +12,7 @@ import {
 declare module '@tanstack/react-router' {
   interface HistoryState {
     // searchSync は、番組検索の画面が、自分の入力から URL を書き換えた履歴の項目かどうか。
-    // 画面の外から移ってきた項目では、入力を URL の条件で始め直す。
+    // 画面の外から移ってきた項目と、「戻る」と「進む」で移った項目では、入力を URL の条件で始め直す (#2342)。
     searchSync?: true;
     // searchStart は、画面の外から番組検索を始めた時刻。同じ URL で探し直したときも、ルーターは同じ URL と状態の遷移を
     // 履歴に積まないので、時刻を変えて履歴の項目を分け、入力を始め直す。
