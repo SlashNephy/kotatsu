@@ -36,8 +36,9 @@ func prepareWorkDir(workDir, name string, uid int, logger *slog.Logger) (string,
 	if err := os.RemoveAll(dir); err != nil {
 		return "", fmt.Errorf("failed to clean the work directory: %w", err)
 	}
-	// 消した後にほかのプロセスが作り直していたら、それを使わずに失敗する。
-	if err := os.Mkdir(dir, 0o700); err != nil {
+	// 同じ作業ディレクトリを使う kyusu (all のライブ視聴と録画の再生や、同じホストの複数の kyusu) が並んで作り直すので、既にあっても使う。
+	// 既定の場所は Kotatsu のユーザーだけが書けることを確認したので、ほかのユーザーはここに作れない。
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("failed to create the work directory: %w", err)
 	}
 
