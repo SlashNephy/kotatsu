@@ -13,6 +13,7 @@ import { RuleRecordingList } from '../../../recordings/RuleRecordingList';
 import { broadcastTime, recordingPosition, formatDuration } from '../../../yunomi/position';
 import { toVideoFormat } from '../../../yunomi/route';
 import { useWatchPositionSaver } from '../../../yunomi/useWatchPositionSaver';
+import { useStartSeek } from '../../../yunomi/useStartSeek';
 import { usePlaybackReporter } from '../../../animeRecords/usePlaybackReporter';
 import { averageBitrate } from '../../../yunomi/streamMeter';
 import { kindBitrates } from '../../../recordings/streamQuality';
@@ -367,16 +368,33 @@ function Player({ recordingId, start }: { recordingId: string; start: number | u
       }}
     >
       {(api) => (
-        <RecordingPlaybackTracker
-          recordingId={recordingId}
-          media={api.media}
-          currentPosition={api.currentPosition}
-          playing={!api.paused}
-          clockAt={(seconds) => broadcastTime(recordedFrom, gaps, seconds)}
-        />
+        <>
+          <RecordingPlaybackTracker
+            recordingId={recordingId}
+            media={api.media}
+            currentPosition={api.currentPosition}
+            playing={!api.paused}
+            clockAt={(seconds) => broadcastTime(recordedFrom, gaps, seconds)}
+          />
+          {/* 小さなプレイヤーのまま同じ録画の別の場面を開いたら、その場面へ移る (#2393、設計書 7.5)。 */}
+          <StartSeek start={start} seek={(seconds) => api.seek(playableStart(seconds, duration))} />
+        </>
       )}
     </VodPlayer>
   );
+}
+
+// StartSeek は、開いたままのプレイヤーに URL で別の位置 start (秒) を渡されたら、その位置へシークする (#2393)。
+function StartSeek({
+  start,
+  seek,
+}: {
+  start: number | undefined;
+  seek: (seconds: number) => void;
+}) {
+  useStartSeek(start, seek);
+
+  return null;
 }
 
 // RecordingPlaybackTracker は、録画の再生位置を保存し (設計書 7.5)、実際に再生した区間を送って、見たアニメを記録させる (#927)。
