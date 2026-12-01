@@ -356,7 +356,7 @@ func (v *VOD) close(s *vodSession) {
 
 // session は、(録画, 画質, 音声) のセッションを返す。なければ、録画を開いて、あることを確認してから作る。
 // 存在しない録画への要求で、セッションの数の上限の枠を埋めないためである (#2366)。セッションを作っても、エンコーダーは起動しない。
-// 返したセッションは release を呼ぶまで片付けで止めない。
+// 返したセッションは release を呼ぶまで片付けで止めない。release はセグメントを待ち終えて開いたら、返し終える前に呼ぶ。
 func (v *VOD) session(ctx context.Context, key vodKey) (*vodSession, error) {
 	v.mu.Lock()
 	s, ok := v.sessions[key]
@@ -646,14 +646,17 @@ func (v *VOD) serveSegment(w http.ResponseWriter, r *http.Request, key vodKey, p
 
 		return
 	}
-	defer v.release(s)
 	path, err := v.awaitSegment(r.Context(), s, preset, number)
 	if err != nil {
+		v.release(s)
 		v.writeError(w, r, err)
 
 		return
 	}
 	file, err := sharedfile.Open(path)
+	// 開いてから返し終えるまでは、片付けから守らない。読まないクライアントがセッションを止めさせずに枠を埋め続けないためである。
+	// 開いたファイルは片付けでディレクトリを消しても読める。
+	v.release(s)
 	if err != nil {
 		http.NotFound(w, r)
 

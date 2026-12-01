@@ -351,11 +351,13 @@ func TestVODPassthroughSegments(t *testing.T) {
 
 // fakeVODEncoder は、入力を読んで破棄しながら、StartNumber 番目から 20 ミリ秒ごとにセグメントを書き、止められるまで続ける。
 // 起動した番号と、動いている数を数える。startup を与えると、起動してから最初のセグメントを書くまで、その時間だけ待つ。
+// size を与えると、番号の代わりに、その大きさのセグメントを書く。
 // gates を与えると、その番号から起動したときは、チャネルが閉じるまで最初のセグメントを書かない。
 // interval を与えると、20 ミリ秒の代わりに、その間隔で書く。
 // paced なら、時間でなく入力に合わせて、longRecording の 1 セグメントぶん (I フレーム 4 つ) を読むごとに書く。
 type fakeVODEncoder struct {
 	startup  time.Duration
+	size     int
 	gates    map[int]chan struct{}
 	interval time.Duration
 	paced    bool
@@ -410,7 +412,11 @@ func (e *fakeVODEncoder) RunVOD(ctx context.Context, src io.Reader, _ *kyusu.Pre
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for k := opts.StartNumber; ; k++ {
-		if err := writeFileAtomically(filepath.Join(dir, fmt.Sprintf("segment%05d.ts", k)), []byte(strconv.Itoa(k))); err != nil {
+		data := []byte(strconv.Itoa(k))
+		if e.size > 0 {
+			data = make([]byte, e.size)
+		}
+		if err := writeFileAtomically(filepath.Join(dir, fmt.Sprintf("segment%05d.ts", k)), data); err != nil {
 			return err
 		}
 		select {
@@ -703,6 +709,33 @@ func TestVODKeepsWaitedEncoderWhileSessionIsUsed(t *testing.T) {
 	close(gate)
 	assert.Equal(t, http.StatusOK, <-statuses)
 	assert.Equal(t, []int{0, 20}, encoder.starts.Load())
+}
+
+// TestVODReapsSessionWhileClientReadsSlowly は、書き終えたセグメントを返している間は、セッションを片付けから守らないことを確認する。
+// 守ると、セグメントを読まないクライアントが、セッションとエンコーダーを止めさせず、上限の枠を埋め続けられる。
+func TestVODReapsSessionWhileClientReadsSlowly(t *testing.T) {
+	t.Parallel()
+
+	// 送信のバッファに収まらない大きさのセグメントを 1 つだけ書く。
+	encoder := &fakeVODEncoder{size: 64 << 20, interval: time.Minute}
+	f := newVODFixture(t, encoder)
+	recordingID := f.longRecording(t, time.Minute)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
+		f.server.URL+kyusu.RecordingPathPrefix+recordingID.String()+"/"+vodTestPreset+"/1/segment00000.ts", nil)
+	require.NoError(t, err)
+	f.token.Authorize(req)
+	// 応答のヘッダーだけを受け取り、本文を読まない。
+	resp, err := httpclienttest.New(t).Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	f.clock.Advance(11 * time.Second)
+	assert.Eventually(t, func() bool {
+		f.vod.Reap(f.clock.Now())
+
+		return f.vod.Sessions() == 0 && encoder.running.Load() == 0
+	}, 5*time.Second, 10*time.Millisecond)
 }
 
 // TestVODRemovesSegmentsFarBehind は、視聴者の位置から 150 セグメント (5 分) より前のセグメントを消し、
