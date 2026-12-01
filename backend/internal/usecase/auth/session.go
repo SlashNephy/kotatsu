@@ -251,6 +251,21 @@ func (s *Sessions) UsableAs(ctx context.Context, db sqlc.DBTX, sessionID uuid.UU
 	return row.Usable && row.Role == role, nil
 }
 
+// CurrentRole は、セッションが今も使えれば、ユーザーの今のロールを返す。使えなければ ErrSessionInvalid を返す。
+// セッションの Cookie で開いたままの映像の配信を、一定の間隔で確認し直すのに使う (設計書 9.5、#2375)。
+// UsableAs と違い、ロールが変わっても、視聴を許すロールなら配信を続けられるよう、ロールを返す。
+func (s *Sessions) CurrentRole(ctx context.Context, db sqlc.DBTX, sessionID uuid.UUID) (domain.Role, error) {
+	row, err := s.usable(ctx, db, sessionID)
+	if err != nil {
+		return "", err
+	}
+	if !row.Usable {
+		return "", ErrSessionInvalid
+	}
+
+	return row.Role, nil
+}
+
 // List は、ユーザーの使えるセッションを、最後に使われた順に返す。
 func (s *Sessions) List(ctx context.Context, db sqlc.DBTX, userID uuid.UUID) ([]*Session, error) {
 	now := s.clock.Now()

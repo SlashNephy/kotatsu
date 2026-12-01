@@ -1001,7 +1001,10 @@ func newAPI(ctx context.Context, logger *slog.Logger, deps *Deps, watch func(con
 	streamLogger := logger.With(slog.String("component", "stream"))
 	// 外部プレイヤーと IPTV のクライアントに渡す URL は、管理者が有効にしている間だけ受け付ける (#1755)。
 	urlGate := settings.NewURLGate(deps.DB, deps.Clock, logger.With(slog.String("component", "url_gate")))
-	authorizer := streamapi.NewAuthorizer(signer, urlUsers, urlGate, deps.Clock)
+	// セッションの Cookie で開いた配信も、流している間にセッションを確認し直す (設計書 9.5、#2375)。
+	authorizer := streamapi.NewAuthorizer(signer, urlUsers, urlGate, func(ctx context.Context, sessionID uuid.UUID) (domain.Role, error) {
+		return sessions.CurrentRole(ctx, deps.DB, sessionID)
+	}, deps.Clock)
 	streamRoutes, instances, err := newStreamRoutes(deps, authorizer, urlGate, opener, streams, libraries.source, streamLogger)
 	if err != nil {
 		return nil, err
@@ -1028,7 +1031,11 @@ func newAPI(ctx context.Context, logger *slog.Logger, deps *Deps, watch func(con
 	handleOAuth(router, authorizationServer, graphQL, logger)
 	handleAuth(router, sessions.Middleware(deps.DB), authRoutes)
 	handleSessionRoutes(router, sessions.Middleware(deps.DB), mediaRoutes, "media")
-	handleSessionRoutes(router, sessions.Middleware(deps.DB), streamRoutes, "stream")
+	// 映像の配信は GET だけでチューナーを開くので、ほかのサイトからの遷移は、セッションを確認する前に拒否する (設計書 9.5、#2372)。
+	streamSession := sessions.Middleware(deps.DB)
+	handleSessionRoutes(router, func(next http.Handler) http.Handler {
+		return httpserver.RejectCrossSite(streamSession(next))
+	}, streamRoutes, "stream")
 	handleGraphQL(router, sessions.Middleware(deps.DB), graphQLHandler)
 
 	return &apiHandler{
@@ -1120,7 +1127,8 @@ func notFoundOrApp(app http.Handler) http.Handler {
 	})
 }
 
-// newStreamRoutes は、映像の配信 (/internal/streams/*) のハンドラーを返す。echo のルーターで受ける (#1606)。どれも、セッションで認可する。
+// newStreamRoutes は、映像の配信 (/internal/streams/*) のハンドラーを返す。echo のルーターで受ける (#1606)。どれも、セッションで認可し、
+// 流している間も、セッションを確認し直す (設計書 9.5、#2375)。
 // 変換せずに流す配信を、streams に数える。EPGStation 互換の配信も、同じものに数える。
 // kyusu への中継に使うインスタンスの登録簿も返す。
 func newStreamRoutes(
@@ -1142,11 +1150,11 @@ func newStreamRoutes(
 
 		return serviceID, ok
 	}
-	routes.add(http.MethodGet, "/internal/streams/services/:id", httpserver.StopOnShutdown(authorizer.Session(
+	routes.add(http.MethodGet, "/internal/streams/services/:id", httpserver.StopOnShutdown(authorizer.SessionStream(
 		watches.Track(liveWatch, streams.Count(streamapi.StreamKindLive,
 			// 画面のプレイヤーに流す中継では、スクランブルされたまま届いていないかを確認する (設計書 7.1、#1517)。
 			streamapi.NewLiveHandler(opener, streamLogger).WithScramble(scramble.NewReporter(deps.DB, deps.Clock, streamLogger)))))))
-	routes.add(http.MethodGet, "/internal/streams/services/:id/data-broadcast", httpserver.StopOnShutdown(authorizer.Session(
+	routes.add(http.MethodGet, "/internal/streams/services/:id/data-broadcast", httpserver.StopOnShutdown(authorizer.SessionStream(
 		streams.Count(streamapi.StreamKindDataBroadcast, streamapi.NewDataBroadcastHandler(opener, streamLogger)))))
 	// サーバー側でのトランスコードは、インスタンスの登録簿で検索した kyusu にプロキシする (設計書 7.3)。
 	kyusuToken, err := kyusu.NewToken(deps.Config.Auth.SecretKey.Value())
@@ -1156,33 +1164,33 @@ func newStreamRoutes(
 	// DB に届かない間は、最後に引けた登録簿で中継を続ける (#1084)。
 	instances := kyusu.NewLastKnownInstances(registry.New(deps.DB, deps.Clock, deps.InstanceID), deps.Clock, streamLogger)
 	routes.add(http.MethodGet, "/internal/streams/services/:id/hls/:preset/:audio/:file",
-		authorizer.Session(watches.Track(liveWatch, kyusu.NewRelay(instances, kyusuToken, streamLogger))))
+		authorizer.SessionStream(watches.Track(liveWatch, kyusu.NewRelay(instances, kyusuToken, streamLogger))))
 	routes.add(http.MethodGet, "/internal/streams/recordings/:id/hls/:preset/:audio/:file",
-		authorizer.Session(kyusu.NewRecordingRelay(instances, kyusuToken, streamLogger)))
+		authorizer.SessionStream(kyusu.NewRecordingRelay(instances, kyusuToken, streamLogger)))
 	routes.add(http.MethodGet, "/internal/streams/timeshift/:id/hls/:preset/:audio/:file",
-		authorizer.Session(watches.Track(bufferWatch, kyusu.NewTimeshiftRelay(instances, kyusuToken, streamLogger))))
+		authorizer.SessionStream(watches.Track(bufferWatch, kyusu.NewTimeshiftRelay(instances, kyusuToken, streamLogger))))
 	routes.add(http.MethodGet, "/internal/streams/library/:id/hls/:preset/:audio/:file",
-		authorizer.Session(kyusu.NewLibraryRelay(instances, kyusuToken, streamLogger)))
+		authorizer.SessionStream(kyusu.NewLibraryRelay(instances, kyusuToken, streamLogger)))
 	// ライブラリのファイルは、このインスタンスに設定したライブラリのものだけ流せる (設計書 5.8)。
-	routes.add(http.MethodGet, "/internal/streams/library/:id", httpserver.StopOnShutdown(authorizer.Session(
+	routes.add(http.MethodGet, "/internal/streams/library/:id", httpserver.StopOnShutdown(authorizer.SessionStream(
 		streams.Count(streamapi.StreamKindLibrary, streamapi.NewLibraryHandler(librarySource, streamLogger)))))
 	// 録画型の再生元のデータ放送は、映像の配信から、データ放送の描画に要るパケットだけを流す (設計書 7.4、#2270)。
-	routes.add(http.MethodGet, "/internal/streams/library/:id/data-broadcast", httpserver.StopOnShutdown(authorizer.Session(
+	routes.add(http.MethodGet, "/internal/streams/library/:id/data-broadcast", httpserver.StopOnShutdown(authorizer.SessionStream(
 		streams.Count(streamapi.StreamKindDataBroadcast, streamapi.NewVODDataBroadcastHandler(streamapi.NewLibraryHandler(librarySource, streamLogger))))))
 	// 録画は、このインスタンスにマウントしたプールのものだけ流せる。
-	routes.add(http.MethodGet, "/internal/streams/recordings/:id", httpserver.StopOnShutdown(authorizer.Session(
+	routes.add(http.MethodGet, "/internal/streams/recordings/:id", httpserver.StopOnShutdown(authorizer.SessionStream(
 		streams.Count(streamapi.StreamKindRecording, streamapi.NewRecordingHandler(deps.DB, storeOf(deps.Config), urlGate, streamLogger, 0)))))
-	routes.add(http.MethodGet, "/internal/streams/recordings/:id/data-broadcast", httpserver.StopOnShutdown(authorizer.Session(
+	routes.add(http.MethodGet, "/internal/streams/recordings/:id/data-broadcast", httpserver.StopOnShutdown(authorizer.SessionStream(
 		streams.Count(streamapi.StreamKindDataBroadcast, streamapi.NewVODDataBroadcastHandler(streamapi.NewRecordingHandler(deps.DB, storeOf(deps.Config), urlGate, streamLogger, 0))))))
 	// タイムシフトのバッファは、このインスタンスにタイムシフトのディレクトリを設定したときだけ流せる (設計書 7.2)。
-	routes.add(http.MethodGet, "/internal/streams/timeshift/:id", httpserver.StopOnShutdown(authorizer.Session(
+	routes.add(http.MethodGet, "/internal/streams/timeshift/:id", httpserver.StopOnShutdown(authorizer.SessionStream(
 		watches.Track(liveWatch, streams.Count(streamapi.StreamKindTimeshift, streamapi.NewTimeshiftHandler(deps.DB, storeOf(deps.Config), streamLogger, 0))))))
-	routes.add(http.MethodGet, "/internal/streams/timeshift/:id/data-broadcast", httpserver.StopOnShutdown(authorizer.Session(
+	routes.add(http.MethodGet, "/internal/streams/timeshift/:id/data-broadcast", httpserver.StopOnShutdown(authorizer.SessionStream(
 		streams.Count(streamapi.StreamKindDataBroadcast, streamapi.NewVODDataBroadcastHandler(streamapi.NewTimeshiftHandler(deps.DB, storeOf(deps.Config), streamLogger, 0))))))
 	// 画質を上げる前に回線の余裕を確認する、プローブのデータ (設計書 7.3、#1513)。配信ではないので、streams に数えない。
-	routes.add(http.MethodGet, streamapi.ProbePath, authorizer.Session(streamapi.NewProbeHandler(deps.Clock)))
+	routes.add(http.MethodGet, streamapi.ProbePath, authorizer.SessionStream(streamapi.NewProbeHandler(deps.Clock)))
 	// 取り込んだ録画の、TS 以外のファイルも、このインスタンスにマウントしたプールのものだけ流せる (設計書 6.3)。
-	routes.add(http.MethodGet, "/internal/streams/recordings/:id/files/:file", httpserver.StopOnShutdown(authorizer.Session(
+	routes.add(http.MethodGet, "/internal/streams/recordings/:id/files/:file", httpserver.StopOnShutdown(authorizer.SessionStream(
 		streams.Count(streamapi.StreamKindRecording, streamapi.NewOtherFileHandler(deps.DB, storeOf(deps.Config), streamLogger)))))
 
 	return routes, instances, nil
@@ -1441,8 +1449,9 @@ func handleEPGStationAPI(
 		"recorded":     http.HandlerFunc(h.Recorded),
 		"recorded/:id": http.HandlerFunc(h.RecordedItem),
 		// 動画とサムネイルは、録画の ID を読み替えて、録画の配信と代表画像の配信につなぐ。動画は Range に答える。
-		"videos/:id": streams.Count(streamapi.StreamKindRecording, httpserver.StopOnShutdown(
-			h.WithRecording(streamapi.NewRecordingHandler(deps.DB, storeOf(deps.Config), urlGate, streamLogger, 0), ""))),
+		// 開いたままの動画も、ライブの TS と同じく、管理者が無効にしたか、トークンを取り消したら止める (#2375)。
+		"videos/:id": streams.Count(streamapi.StreamKindRecording, httpserver.StopOnShutdown(epgstationapi.StopWhenRevoked(urlGate, tokens,
+			h.WithRecording(streamapi.NewRecordingHandler(deps.DB, storeOf(deps.Config), urlGate, streamLogger, 0), "")))),
 		"thumbnails/:id": h.WithRecording(thumbnail.NewImageHandler(deps.DB, storeOf(deps.Config), streamLogger), thumbnail.ThumbnailFileName),
 	}
 	for path, handler := range routes {
