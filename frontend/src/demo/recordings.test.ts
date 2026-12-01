@@ -168,7 +168,10 @@ describe('demo executor answers the queries of the recording and player screens'
     {
       name: 'register player',
       request: useRemotePlayerRegisterMutation,
-      variables: ({ recording }) => ({ state: { ...playerState, target: recording } }),
+      variables: ({ recording }) => ({
+        state: { ...playerState, target: recording },
+        key: 'demo-key',
+      }),
     },
     {
       name: 'update player',

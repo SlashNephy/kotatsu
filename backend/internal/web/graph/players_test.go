@@ -1,6 +1,7 @@
 package graph_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -30,6 +31,8 @@ const (
 	keyServiceID     = "serviceId"
 	keyRecordingID   = "recordingId"
 	commandSetVolume = "SET_VOLUME"
+	varKey           = "key"
+	retryKey         = "retry-key"
 )
 
 type playerItem struct {
@@ -118,6 +121,76 @@ func TestPlayers(t *testing.T) {
 	assert.Equal(t, []string{codeNotFound}, device.query(t, unregisterPlayer, map[string]any{varID: again}, nil))
 	require.Empty(t, f.query(t, unregisterPlayer, map[string]any{varID: again}, nil))
 	assert.Empty(t, device.players(t))
+}
+
+// TestPlayerRegisterRetry は、同じセッションが同じ key で登録をやり直したら、先に登録したプレイヤーを返し、
+// 一覧に重ねて出さないことを確認する (#2332)。最初の応答だけが失われたときに、画面は同じ key でやり直す。
+func TestPlayerRegisterRetry(t *testing.T) {
+	t.Parallel()
+
+	const registerWithKey = `mutation($state: PlayerStateInput!, $key: String) { registerPlayer(state: $state, key: $key) { id state { paused } } }`
+	type register struct {
+		session int
+		key     any
+		paused  bool
+	}
+	tests := []struct {
+		name      string
+		registers []register
+		// same は、2 回目の登録が 1 回目と同じプレイヤーを返すかどうか。
+		same bool
+	}{
+		{
+			name:      "同じセッションと同じ key なら、同じプレイヤーの状態を書き直す",
+			registers: []register{{session: 0, key: retryKey}, {session: 0, key: retryKey, paused: true}},
+			same:      true,
+		},
+		{
+			name:      "key がなければ、別のプレイヤーとして登録する",
+			registers: []register{{session: 0, key: nil}, {session: 0, key: nil, paused: true}},
+		},
+		{
+			name:      "同じセッションでも、key が違えば、別のプレイヤーとして登録する",
+			registers: []register{{session: 0, key: "tab-1"}, {session: 0, key: "tab-2", paused: true}},
+		},
+		{
+			name:      "同じ key でも、セッションが違えば、別のプレイヤーとして登録する",
+			registers: []register{{session: 0, key: retryKey}, {session: 1, key: retryKey, paused: true}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t, nil)
+			sessions := []*fixture{f, f.withNewSession(t)}
+			ids := make([]string, 0, len(tt.registers))
+			for _, r := range tt.registers {
+				var got struct {
+					RegisterPlayer playerItem `json:"registerPlayer"`
+				}
+				vars := map[string]any{varState: liveState(r.paused), varKey: r.key}
+				require.Empty(t, sessions[r.session].query(t, registerWithKey, vars, &got))
+				assert.Equal(t, r.paused, got.RegisterPlayer.State.Paused)
+				ids = append(ids, got.RegisterPlayer.ID)
+			}
+
+			listed := f.withNewSession(t).players(t)
+			if tt.same {
+				assert.Equal(t, ids[0], ids[1])
+				require.Len(t, listed, 1)
+				assert.True(t, listed[0].State.Paused)
+			} else {
+				assert.NotEqual(t, ids[0], ids[1])
+				assert.Len(t, listed, 2)
+			}
+		})
+	}
+
+	// key が長すぎれば拒否する。
+	f := newFixture(t, nil)
+	vars := map[string]any{varState: liveState(false), varKey: strings.Repeat("a", 257)}
+	assert.Equal(t, []string{codeBadUserInput}, f.query(t, registerWithKey, vars, nil))
 }
 
 // TestPlayerRejectsInvalidInput は、大きすぎる状態と、要る値のない操作を拒否することを確認する。
@@ -221,7 +294,7 @@ func TestPlayerCommandsReplay(t *testing.T) {
 
 	// 1 つめの操作を受け取った後に切れ、その間に操作が届いた。
 	send(map[string]any{keyCommandType: "SELECT_AUDIO", "audio": "sub"})
-	send(map[string]any{keyCommandType: "PRESS_KEY", "key": "d"})
+	send(map[string]any{keyCommandType: "PRESS_KEY", varKey: "d"})
 	send(map[string]any{keyCommandType: "STOP"})
 	commands := f.subscribe(t, `subscription { playerCommands(id: "`+playerID+`", after: "1") { id type audio key } }`)
 	assert.JSONEq(t, `{"playerCommands":{"id":"2","type":"SELECT_AUDIO","audio":"sub","key":null}}`, string(next(t, commands)))

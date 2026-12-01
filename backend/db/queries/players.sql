@@ -1,6 +1,10 @@
--- name: CreatePlayer :exec
-INSERT INTO players (id, user_id, session_id, state, started_at, last_seen_at)
-VALUES (@id, @user_id, @session_id, @state, @now, @now);
+-- name: CreatePlayer :one
+-- 同じセッションが同じ register_key で登録し直したら、先に登録したプレイヤーの状態を書き直し、その ID を返す。
+-- register_key が NULL なら重ならないので、いつも新しく登録する。
+INSERT INTO players (id, user_id, session_id, state, started_at, last_seen_at, register_key)
+VALUES (@id, @user_id, @session_id, @state, @now, @now, sqlc.narg('register_key'))
+ON CONFLICT (session_id, register_key) DO UPDATE SET state = excluded.state, last_seen_at = excluded.last_seen_at
+RETURNING id;
 
 -- name: UpdatePlayer :execrows
 -- セッションのプレイヤーの状態を書き直す。ほかのセッションのプレイヤーは書き直さない。

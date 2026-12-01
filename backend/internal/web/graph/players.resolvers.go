@@ -7,7 +7,7 @@ import (
 )
 
 // RegisterPlayer is the resolver for the registerPlayer field.
-func (r *mutationResolver) RegisterPlayer(ctx context.Context, state model.PlayerStateInput) (*model.Player, error) {
+func (r *mutationResolver) RegisterPlayer(ctx context.Context, state model.PlayerStateInput, key *string) (*model.Player, error) {
 	if r.players == nil {
 		return nil, errPlayersUnavailable
 	}
@@ -19,7 +19,10 @@ func (r *mutationResolver) RegisterPlayer(ctx context.Context, state model.Playe
 	if err != nil {
 		return nil, err
 	}
-	playerID, err := r.players.Register(ctx, principal.UserID, principal.SessionID, data)
+	if err := checkPlayerKey(key); err != nil {
+		return nil, err
+	}
+	playerID, err := r.players.Register(ctx, principal.UserID, principal.SessionID, data, key)
 	if err != nil {
 		return nil, err
 	}

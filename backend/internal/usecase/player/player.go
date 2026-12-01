@@ -62,20 +62,24 @@ func NewService(pool *pgxpool.Pool, clk clock.Clock) *Service {
 }
 
 // Register は、セッションのプレイヤーを登録し、その ID を返す。state は、再生の状態の JSON。
+// key は、画面が登録ごとに作る値。同じセッションの同じ key のプレイヤーがあれば、新しく登録せず、その状態を書き直して ID を返す。
+// 最初の応答だけが失われて登録をやり直したときに、同じ画面を二重に登録しないためである (#2332)。key が nil なら、いつも新しく登録する。
 // あわせて、閉じたとみなすプレイヤーを消す。
-func (s *Service) Register(ctx context.Context, userID, sessionID uuid.UUID, state []byte) (uuid.UUID, error) {
-	playerID := id.New()
+func (s *Service) Register(ctx context.Context, userID, sessionID uuid.UUID, state []byte, key *string) (uuid.UUID, error) {
+	var playerID uuid.UUID
 	now := s.clock.Now()
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		if _, err := q.DeleteStalePlayers(ctx, now.Add(-ExpireAfter)); err != nil {
 			return fmt.Errorf("failed to delete the closed players: %w", err)
 		}
-		if err := q.CreatePlayer(ctx, sqlc.CreatePlayerParams{
-			ID: playerID, UserID: userID, SessionID: sessionID, State: state, Now: now,
-		}); err != nil {
+		registered, err := q.CreatePlayer(ctx, sqlc.CreatePlayerParams{
+			ID: id.New(), UserID: userID, SessionID: sessionID, State: state, Now: now, RegisterKey: key,
+		})
+		if err != nil {
 			return fmt.Errorf("failed to register the player: %w", err)
 		}
+		playerID = registered
 
 		return s.changed(ctx, tx, userID)
 	})

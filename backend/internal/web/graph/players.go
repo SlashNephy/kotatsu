@@ -39,6 +39,15 @@ func parsePlayerID(globalID string) (uuid.UUID, error) {
 	return playerID, nil
 }
 
+// checkPlayerKey は、登録をやり直すための key (#2332) が長すぎないかを確認する。DB に書くので、際限なく受け取らない。
+func checkPlayerKey(key *string) error {
+	if key != nil && utf8.RuneCountInString(*key) > maxPlayerText {
+		return NewError(CodeBadUserInput, "the player key is too long")
+	}
+
+	return nil
+}
+
 // playerState は、プレイヤーが送った状態を確認し、DB に書く JSON にする。
 func playerState(state *model.PlayerStateInput) ([]byte, error) {
 	tooLong := func(s *string) bool { return s != nil && utf8.RuneCountInString(*s) > maxPlayerText }
