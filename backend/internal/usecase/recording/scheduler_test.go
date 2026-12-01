@@ -426,6 +426,9 @@ func TestSchedulerFailsStuckRecordings(t *testing.T) {
 			require.NotNil(t, reason)
 			assert.Equal(t, "stream_interrupted", *reason)
 			assert.Equal(t, 1, events)
+			var notified string
+			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT payload->>'reason' FROM notification_events WHERE kind = 'recording_failed'").Scan(&notified))
+			assert.Equal(t, "stream_interrupted", notified)
 			assert.EqualValues(t, 1, f.recordingsVersion(t))
 
 			failedAt := f.clock.Now()
@@ -539,6 +542,10 @@ func TestSchedulerFailsReleasedRecordingsWithTheirReason(t *testing.T) {
 	assert.Equal(t, "failed", state)
 	assert.Equal(t, "storage_unavailable", reason)
 	assert.Equal(t, "the pool is not mounted", detail)
+	// 失敗の通知も、手放した mikan が残した理由にする (#2312)。
+	var notified string
+	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT payload->>'reason' FROM notification_events WHERE kind = 'recording_failed'").Scan(&notified))
+	assert.Equal(t, "storage_unavailable", notified)
 	// 失敗の累計は、手放した mikan が残した理由で足す (#960)。
 	count, _ := f.failures(t, domain.RecordingFailureReasonStorageUnavailable)
 	assert.Equal(t, 1, count)
