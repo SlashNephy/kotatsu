@@ -4,6 +4,8 @@ import { RelayEnvironmentProvider } from 'react-relay';
 import { Environment, Network, RecordSource, Store } from 'relay-runtime';
 import { afterEach, beforeEach, describe, expect, test, vi, type Mock } from 'vitest';
 
+import { maxRetryDelayMs, retryDelayMs } from '../relay/connection';
+import { GraphQLRequestError } from '../relay/requestError';
 import type { PlayerCommandArgs, PlayerCommands } from './commands';
 import { usePlayerEvents } from './playerState';
 import { RemoteKey } from './useDataBroadcast';
@@ -290,6 +292,87 @@ describe('useRemotePlayer', () => {
       vi.advanceTimersByTime(heartbeatMs);
     });
     expect(fake.updates).toEqual([]);
+  });
+
+  test('一時的な障害で登録に失敗したら、同じ key で登録をやり直し、通ったら操作を受け取る (#2332)', async () => {
+    const fake = fakeApi();
+    const keys: string[] = [];
+    fake.api.register = (_state, key) => {
+      keys.push(key);
+
+      return keys.length === 1
+        ? Promise.reject(new GraphQLRequestError('Service Unavailable', 503, undefined))
+        : Promise.resolve('player-1');
+    };
+    const remote = handlers();
+    renderHook(() => useRemote(state, true, remote, fake.api), { wrapper });
+    await act(async () => {});
+    expect(keys).toHaveLength(1);
+
+    await act(async () => {
+      vi.advanceTimersByTime(retryDelayMs(0, 1));
+    });
+    expect(keys).toHaveLength(2);
+    // 最初の応答だけが失われていても、サーバーが同じプレイヤーを返せるよう、同じ key を渡す。
+    expect(keys[1]).toBe(keys[0]);
+    act(() => {
+      fake.send(command(1, { type: 'PAUSE' }));
+      vi.advanceTimersByTime(heartbeatMs);
+    });
+    expect(remote.pause).toHaveBeenCalledTimes(1);
+    expect(fake.updates).toEqual([{ state: remoteState(state), announce: false }]);
+  });
+
+  test('画面を開き直したら、別の key で登録する', async () => {
+    const fake = fakeApi();
+    const register = vi.spyOn(fake.api, 'register');
+    const { rerender } = renderHook(
+      ({ active }) => useRemote(state, active, handlers(), fake.api),
+      {
+        wrapper,
+        initialProps: { active: true },
+      },
+    );
+    await act(async () => {});
+    rerender({ active: false });
+    rerender({ active: true });
+    await act(async () => {});
+
+    expect(register).toHaveBeenCalledTimes(2);
+    expect(register.mock.calls[1]?.[1]).not.toBe(register.mock.calls[0]?.[1]);
+  });
+
+  test('一時的でない失敗では、登録をやり直さない', async () => {
+    const fake = fakeApi();
+    const register = vi
+      .spyOn(fake.api, 'register')
+      .mockRejectedValue(new GraphQLRequestError('Unauthorized', 401, 'UNAUTHENTICATED'));
+    renderHook(() => useRemote(state, true, handlers(), fake.api), { wrapper });
+    await act(async () => {});
+
+    await act(async () => {
+      vi.advanceTimersByTime(maxRetryDelayMs * 4);
+    });
+    expect(register).toHaveBeenCalledTimes(1);
+  });
+
+  test('登録をやり直すのを待つ間に画面を離れたら、もうやり直さない', async () => {
+    const fake = fakeApi();
+    const register = vi
+      .spyOn(fake.api, 'register')
+      .mockRejectedValue(new TypeError('Failed to fetch'));
+    const { unmount } = renderHook(() => useRemote(state, true, handlers(), fake.api), {
+      wrapper,
+    });
+    await act(async () => {});
+    expect(register).toHaveBeenCalledTimes(1);
+
+    unmount();
+    await act(async () => {
+      vi.advanceTimersByTime(maxRetryDelayMs * 4);
+    });
+    expect(register).toHaveBeenCalledTimes(1);
+    expect(fake.unregistered).toEqual([]);
   });
 
   test('状態がない間は、登録しない', async () => {

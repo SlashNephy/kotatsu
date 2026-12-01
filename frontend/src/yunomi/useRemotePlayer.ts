@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { graphql, useRelayEnvironment } from 'react-relay';
 import { requestSubscription, type Environment } from 'relay-runtime';
 
+import { retryDelayMs } from '../relay/connection';
+import { isTransientError } from '../relay/transient';
 import { mutate } from '../settings/mutate';
 import type { useRemotePlayerCommandsSubscription } from './__generated__/useRemotePlayerCommandsSubscription.graphql';
 import type { useRemotePlayerRegisterMutation } from './__generated__/useRemotePlayerRegisterMutation.graphql';
@@ -67,7 +69,8 @@ export type RemoteTarget =
 
 // RemoteApi は、サーバーとのやり取り。テストでは差し替える。
 export type RemoteApi = {
-  register: (state: RemoteState) => Promise<string>;
+  // register の key は、画面が登録ごとに作る値。登録をやり直すときに同じ key を渡すと、サーバーは先に登録したプレイヤーを返す (#2332)。
+  register: (state: RemoteState, key: string) => Promise<string>;
   update: (id: string, state: RemoteState, announce: boolean) => Promise<void>;
   unregister: (id: string) => void;
   // subscribe は、操作を購読し、やめる関数を返す。
@@ -165,6 +168,14 @@ export function dispatch(
   }
 }
 
+// registerKey は、登録をやり直したときに同じプレイヤーを返してもらうための値を、登録ごとに作る。
+// crypto.randomUUID は安全なコンテキスト (HTTPS など) でしか使えないので、HTTP で開いた画面でも使える getRandomValues で作る。
+function registerKey(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
+}
+
 // useRemotePlayer は、このプレイヤーを「再生中のプレイヤー」として登録し、同じアカウントのほかの端末から操作できるようにする
 // (#459、設計書 7.7)。state が null の間は登録しない。登録したら、状態を 10 秒ごとに送る。events で再生位置のほかが
 // 変わったと知ったら、少し待ってから、ほかの端末に通知する。届いた操作は、commands の操作にして呼ぶ。画面を離れたら、登録を取り消す。
@@ -224,6 +235,7 @@ export function useRemotePlayer(
     let closed = false;
     let unsubscribe: (() => void) | null = null;
     let timer: ReturnType<typeof setInterval> | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
     // handled は、渡し終えた操作の ID。つなぎ直したときに、同じ操作をもう一度渡さないようにする。
     let handled = 0;
     const initial = stateRef.current;
@@ -231,37 +243,60 @@ export function useRemotePlayer(
       return;
     }
     changed.current = false;
-    void remote
-      .register(remoteState(initial))
-      .then((id) => {
-        if (closed) {
-          remote.unregister(id);
+    // key は、この画面の登録で使い続ける。一時的な障害でやり直すときも同じ値を渡し、最初の応答だけが失われていても、
+    // サーバーに同じプレイヤーを返してもらう (#2332)。
+    const key = registerKey();
+    const register = (retries: number) => {
+      // やり直すときは、そのときの状態で登録する。
+      remote.register(remoteState(stateRef.current ?? initial), key).then(
+        (id) => {
+          if (closed) {
+            remote.unregister(id);
 
-          return;
-        }
-        idRef.current = id;
-        if (changed.current) {
-          announceSoon();
-        }
-        unsubscribe = remote.subscribe(id, (command) => {
-          const commandId = Number(command.id);
-          if (commandId <= handled) {
             return;
           }
-          handled = commandId;
-          dispatch(command, commandsRef.current, openRef.current);
-        });
-        timer = setInterval(() => {
-          const current = stateRef.current;
-          if (current !== null) {
-            void remote.update(id, remoteState(current), false).catch(() => {});
+          idRef.current = id;
+          if (changed.current) {
+            announceSoon();
           }
-        }, heartbeatMs);
-      })
-      .catch(() => {});
+          unsubscribe = remote.subscribe(id, (command) => {
+            const commandId = Number(command.id);
+            if (commandId <= handled) {
+              return;
+            }
+            handled = commandId;
+            dispatch(command, commandsRef.current, openRef.current);
+          });
+          timer = setInterval(() => {
+            const latest = stateRef.current;
+            if (latest !== null) {
+              void remote.update(id, remoteState(latest), false).catch(() => {});
+            }
+          }, heartbeatMs);
+        },
+        (error: unknown) => {
+          // tenban の入れ替えのような一時的な障害なら、プレイヤーを開いている間は、間をおいてやり直す。
+          // 一時的でない失敗 (ログインが切れたなど) は、やり直しても通らないので、やめる。
+          if (closed || !isTransientError(error)) {
+            return;
+          }
+          retryTimer = setTimeout(
+            () => {
+              retryTimer = null;
+              register(retries + 1);
+            },
+            retryDelayMs(retries, Math.random()),
+          );
+        },
+      );
+    };
+    register(0);
 
     return () => {
       closed = true;
+      if (retryTimer !== null) {
+        clearTimeout(retryTimer);
+      }
       unsubscribe?.();
       if (timer !== null) {
         clearInterval(timer);
@@ -281,17 +316,17 @@ export function useRemotePlayer(
 // relayRemoteApi は、GraphQL でサーバーとやり取りする RemoteApi を返す。
 function relayRemoteApi(environment: Environment): RemoteApi {
   return {
-    register: async (state) => {
+    register: async (state, key) => {
       const response = await mutate<useRemotePlayerRegisterMutation>(
         environment,
         graphql`
-          mutation useRemotePlayerRegisterMutation($state: PlayerStateInput!) {
-            registerPlayer(state: $state) {
+          mutation useRemotePlayerRegisterMutation($state: PlayerStateInput!, $key: String!) {
+            registerPlayer(state: $state, key: $key) {
               id
             }
           }
         `,
-        { state: toInput(state) },
+        { state: toInput(state), key },
       );
 
       return response.registerPlayer.id;

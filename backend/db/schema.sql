@@ -502,10 +502,13 @@ CREATE TABLE players (
   -- 再生の状態 (何を見ているか、再生位置、音量など)。GraphQL の PlayerStateInput をそのまま入れる。
   state jsonb NOT NULL,
   started_at timestamptz NOT NULL,
-  last_seen_at timestamptz NOT NULL
+  last_seen_at timestamptz NOT NULL,
+  -- 画面が登録ごとに作る値 (#2332)。登録をやり直したときに、同じセッションの同じ値なら、先に登録したプレイヤーを返す。
+  register_key text
 );
 
 CREATE INDEX players_user_id_idx ON players (user_id, last_seen_at);
+CREATE UNIQUE INDEX players_session_id_register_key_idx ON players (session_id, register_key);
 
 -- プレイヤーへの操作 (#459)。操作される端末は、届いた順に、前に読んだものより新しい操作を読む。古い操作は、送るときに消す。
 CREATE TABLE player_commands (

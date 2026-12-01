@@ -27,28 +27,36 @@ func (q *Queries) BumpPlayerVersion(ctx context.Context, arg BumpPlayerVersionPa
 	return err
 }
 
-const createPlayer = `-- name: CreatePlayer :exec
-INSERT INTO players (id, user_id, session_id, state, started_at, last_seen_at)
-VALUES ($1, $2, $3, $4, $5, $5)
+const createPlayer = `-- name: CreatePlayer :one
+INSERT INTO players (id, user_id, session_id, state, started_at, last_seen_at, register_key)
+VALUES ($1, $2, $3, $4, $5, $5, $6)
+ON CONFLICT (session_id, register_key) DO UPDATE SET state = excluded.state, last_seen_at = excluded.last_seen_at
+RETURNING id
 `
 
 type CreatePlayerParams struct {
-	ID        uuid.UUID
-	UserID    uuid.UUID
-	SessionID uuid.UUID
-	State     []byte
-	Now       time.Time
+	ID          uuid.UUID
+	UserID      uuid.UUID
+	SessionID   uuid.UUID
+	State       []byte
+	Now         time.Time
+	RegisterKey *string
 }
 
-func (q *Queries) CreatePlayer(ctx context.Context, arg CreatePlayerParams) error {
-	_, err := q.db.Exec(ctx, createPlayer,
+// 同じセッションが同じ register_key で登録し直したら、先に登録したプレイヤーの状態を書き直し、その ID を返す。
+// register_key が NULL なら重ならないので、いつも新しく登録する。
+func (q *Queries) CreatePlayer(ctx context.Context, arg CreatePlayerParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, createPlayer,
 		arg.ID,
 		arg.UserID,
 		arg.SessionID,
 		arg.State,
 		arg.Now,
+		arg.RegisterKey,
 	)
-	return err
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const createPlayerCommand = `-- name: CreatePlayerCommand :one

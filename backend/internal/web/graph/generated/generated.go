@@ -1032,7 +1032,7 @@ type ComplexityRoot struct {
 		RefreshAnimeWishlist             func(childComplexity int) int
 		RegenerateRecordingImages        func(childComplexity int, id string) int
 		RegenerateRecoveryCodes          func(childComplexity int) int
-		RegisterPlayer                   func(childComplexity int, state model.PlayerStateInput) int
+		RegisterPlayer                   func(childComplexity int, state model.PlayerStateInput, key *string) int
 		RemoveGoogleDriveFolder          func(childComplexity int, id string) int
 		RemoveTimeshiftChannel           func(childComplexity int, serviceID string) int
 		RenameGoogleDriveFolder          func(childComplexity int, id string, libraryName string) int
@@ -2067,7 +2067,7 @@ type MutationResolver interface {
 	DeletePasskey(ctx context.Context, id string) (string, error)
 	SetServicePinned(ctx context.Context, id string, pinned bool) ([]*model.Service, error)
 	UpdatePlayerSettings(ctx context.Context, input model.PlayerSettingsInput) (*model.PlayerSettings, error)
-	RegisterPlayer(ctx context.Context, state model.PlayerStateInput) (*model.Player, error)
+	RegisterPlayer(ctx context.Context, state model.PlayerStateInput, key *string) (*model.Player, error)
 	UpdatePlayer(ctx context.Context, id string, state model.PlayerStateInput, announce bool) (*model.Player, error)
 	UnregisterPlayer(ctx context.Context, id string) (string, error)
 	SendPlayerCommand(ctx context.Context, id string, command model.PlayerCommandInput) (bool, error)
@@ -6371,7 +6371,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.RegisterPlayer(childComplexity, args["state"].(model.PlayerStateInput)), true
+		return e.ComplexityRoot.Mutation.RegisterPlayer(childComplexity, args["state"].(model.PlayerStateInput), args["key"].(*string)), true
 	case "Mutation.removeGoogleDriveFolder":
 		if e.ComplexityRoot.Mutation.RemoveGoogleDriveFolder == nil {
 			break
@@ -14479,8 +14479,12 @@ extend type Query {
 }
 
 extend type Mutation {
-  "このセッションのプレイヤーを登録する。"
-  registerPlayer(state: PlayerStateInput!): Player!
+  """
+  このセッションのプレイヤーを登録する。
+  key は、画面が登録ごとに作る値 (256 文字まで)。一時的な障害で登録をやり直すときは、同じ key を渡す。
+  同じセッションが同じ key で登録し直したら、新しく登録せず、先に登録したプレイヤーの状態を書き直してそれを返す (#2332)。
+  """
+  registerPlayer(state: PlayerStateInput!, key: String): Player!
   """
   このセッションのプレイヤーの状態を送る。10 秒ごとと、状態が変わったときに送る。
   announce なら、ほかの端末に一覧を読み直させる。再生位置が進んだだけのときは false にする。
@@ -21052,6 +21056,14 @@ func (ec *executionContext) field_Mutation_registerPlayer_args(ctx context.Conte
 		return nil, err
 	}
 	args["state"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "key",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["key"] = arg1
 	return args, nil
 }
 
@@ -38476,7 +38488,7 @@ func (ec *executionContext) _Mutation_registerPlayer(ctx context.Context, field 
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().RegisterPlayer(ctx, fc.Args["state"].(model.PlayerStateInput))
+			return ec.Resolvers.Mutation().RegisterPlayer(ctx, fc.Args["state"].(model.PlayerStateInput), fc.Args["key"].(*string))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *model.Player) graphql.Marshaler {
