@@ -1,7 +1,6 @@
 package recording
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,6 +25,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/infra/notify"
+	"github.com/SlashNephy/kotatsu/internal/lib/asyncwrite"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/lib/ts"
@@ -71,6 +71,9 @@ const (
 	MaxPreroll = 30 * time.Second
 	// writeBufferSize は、録画ファイルへの書き込みをまとめる大きさ (設計書 5.2)。
 	writeBufferSize = 4 << 20
+	// writeBacklog は、録画ファイルにまだ書き込めていない分を、メモリにバッファしてよい量 (設計書 5.2)。地上波の HD で約 15 秒分。
+	// ディスクが詰まっても、この量までは、チューナーサーバーから読み続けられる。
+	writeBacklog = 32 << 20
 	// estimatedBytesPerSecond は、保存先を選ぶときに見込む、録画の 1 秒あたりの大きさ。地上波の HD の TS (約 17 Mbps) に余裕を持たせる。
 	estimatedBytesPerSecond = 3_000_000
 	// minEstimatedDuration は、セグメントの推定サイズに見込む、録る残りの時間の下限 (#2195)。
@@ -1029,7 +1032,7 @@ type segment struct {
 	tuner     *usedTuner
 	file      *os.File
 	indexFile *os.File
-	buffer    *bufio.Writer
+	buffer    *asyncwrite.Writer
 	analyzer  *ts.Analyzer
 	startedAt time.Time
 	// samples は、書いている間に控えた品質の集計。excluded は、集計から差し引く、引き継がれた後の区間の分 (#525)。
@@ -1117,7 +1120,7 @@ func (r *Recorder) newSegment(
 	}
 	seg := &segment{
 		poolID: pool.ID, path: rel, fileID: fileID, tuner: nil, file: file, indexFile: indexFile,
-		buffer: bufio.NewWriterSize(file, writeBufferSize), analyzer: analyzer, startedAt: startedAt,
+		buffer: asyncwrite.New(file, writeBufferSize, writeBacklog), analyzer: analyzer, startedAt: startedAt,
 		samples: qualitySamples{mu: sync.Mutex{}, samples: []qualitySample{}}, excluded: qualityCounts{Drops: 0, JudgedDrops: 0, Errors: 0, Scrambled: 0},
 	}
 
@@ -1126,6 +1129,7 @@ func (r *Recorder) newSegment(
 
 // closeFiles は、録画ファイルとインデックスを、書き込まずに閉じる。記録できなかったセグメントを破棄するときに使う。
 func (seg *segment) closeFiles() {
+	seg.buffer.Abort()
 	_ = seg.file.Close()
 	if seg.indexFile != nil {
 		_ = seg.indexFile.Close()
@@ -1775,7 +1779,7 @@ func (r *Recorder) closeSegment(
 // インデックスは、なくても再生できるので、書けなくてもエラーにしない。
 func (seg *segment) syncAndClose(ctx context.Context, logger *slog.Logger) []error {
 	errs := []error{}
-	if err := seg.buffer.Flush(); err != nil {
+	if err := seg.buffer.Close(); err != nil {
 		errs = append(errs, fmt.Errorf("failed to flush the recording file: %w", err))
 	}
 	if err := seg.file.Sync(); err != nil {
