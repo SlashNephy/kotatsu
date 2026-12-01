@@ -1,11 +1,13 @@
 import type { RequestParameters } from 'relay-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
+import { serverConnections } from './connection';
 import {
   fetchQuery,
   graphQLErrorDetails,
   GraphQLRequestError,
   isUnauthenticated,
+  subscribe,
 } from './environment';
 
 const operation = {
@@ -25,6 +27,7 @@ function respond(status: number, contentType: string, body: string) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('fetchQuery', () => {
@@ -128,5 +131,86 @@ describe('graphQLErrorDetails', () => {
     },
   ])('$name', ({ error, want }) => {
     expect(graphQLErrorDetails(error)).toEqual(want);
+  });
+});
+
+describe('subscribe', () => {
+  const subscription = {
+    text: 'subscription viewerEvents { viewerEvents { unreadNotificationCount } }',
+    name: 'viewerEvents',
+    operationKind: 'subscription',
+  } as RequestParameters;
+
+  const unauthenticated = () =>
+    new Response(
+      '{"errors":[{"message":"login required","extensions":{"code":"UNAUTHENTICATED"}}]}',
+      { status: 401, headers: { 'Content-Type': 'application/json' } },
+    );
+  const unavailable = () =>
+    new Response('<html>Service Unavailable</html>', {
+      status: 503,
+      headers: { 'Content-Type': 'text/html' },
+    });
+
+  const notFound = () =>
+    new Response('404 page not found', { status: 404, headers: { 'Content-Type': 'text/plain' } });
+
+  // start は、subscription を始め、届いたエラーと、fetch を呼んだ回数を返す。
+  function start(responses: (() => Response)[]) {
+    const fetchMock = vi.fn(async () => (responses.shift() ?? unauthenticated)());
+    vi.stubGlobal('fetch', fetchMock);
+    const result: { error: unknown } = { error: undefined };
+    const subscriptionHandle = subscribe(subscription, {}).subscribe({
+      error: (error: unknown) => {
+        result.error = error;
+      },
+    });
+
+    return { fetchMock, result, unsubscribe: () => subscriptionHandle.unsubscribe() };
+  }
+
+  test.each([
+    {
+      name: '最初の接続が 401 なら、つなぎ直さずに、ログインしていないエラーで終える',
+      responses: [unauthenticated],
+      wantFetches: 1,
+      wantUnauthenticated: true,
+    },
+    {
+      name: '一時的な障害でつなぎ直している間に 401 が返ったら、そこで打ち切る',
+      responses: [unavailable, unauthenticated],
+      wantFetches: 2,
+      wantUnauthenticated: true,
+    },
+    {
+      name: 'JSON でない 404 も、つなぎ直しても変わらないので打ち切る',
+      responses: [notFound],
+      wantFetches: 1,
+      wantUnauthenticated: false,
+    },
+  ])('$name', async ({ responses, wantFetches, wantUnauthenticated }) => {
+    vi.useFakeTimers();
+    const { fetchMock, result, unsubscribe } = start(responses);
+
+    // つなぎ直しの間隔の上限より長く待っても、打ち切った後は fetch を呼ばない。
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+
+    expect(fetchMock).toHaveBeenCalledTimes(wantFetches);
+    expect(result.error).toBeInstanceOf(GraphQLRequestError);
+    expect(isUnauthenticated(result.error)).toBe(wantUnauthenticated);
+    expect(serverConnections.isReconnecting()).toBe(false);
+    unsubscribe();
+  });
+
+  test('一時的な障害 (503) なら、つなぎ直し続ける', async () => {
+    vi.useFakeTimers();
+    const { fetchMock, result, unsubscribe } = start([unavailable, unavailable, unavailable]);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    // 3 回の 503 の後の 4 回目は 401 で、そこで打ち切る。
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(isUnauthenticated(result.error)).toBe(true);
+    unsubscribe();
   });
 });
