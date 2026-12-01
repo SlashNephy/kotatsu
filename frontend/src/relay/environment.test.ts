@@ -152,6 +152,9 @@ describe('subscribe', () => {
       headers: { 'Content-Type': 'text/html' },
     });
 
+  const notFound = () =>
+    new Response('404 page not found', { status: 404, headers: { 'Content-Type': 'text/plain' } });
+
   // start は、subscription を始め、届いたエラーと、fetch を呼んだ回数を返す。
   function start(responses: (() => Response)[]) {
     const fetchMock = vi.fn(async () => (responses.shift() ?? unauthenticated)());
@@ -171,13 +174,21 @@ describe('subscribe', () => {
       name: '最初の接続が 401 なら、つなぎ直さずに、ログインしていないエラーで終える',
       responses: [unauthenticated],
       wantFetches: 1,
+      wantUnauthenticated: true,
     },
     {
       name: '一時的な障害でつなぎ直している間に 401 が返ったら、そこで打ち切る',
       responses: [unavailable, unauthenticated],
       wantFetches: 2,
+      wantUnauthenticated: true,
     },
-  ])('$name', async ({ responses, wantFetches }) => {
+    {
+      name: 'JSON でない 404 も、つなぎ直しても変わらないので打ち切る',
+      responses: [notFound],
+      wantFetches: 1,
+      wantUnauthenticated: false,
+    },
+  ])('$name', async ({ responses, wantFetches, wantUnauthenticated }) => {
     vi.useFakeTimers();
     const { fetchMock, result, unsubscribe } = start(responses);
 
@@ -185,7 +196,8 @@ describe('subscribe', () => {
     await vi.advanceTimersByTimeAsync(5 * 60_000);
 
     expect(fetchMock).toHaveBeenCalledTimes(wantFetches);
-    expect(isUnauthenticated(result.error)).toBe(true);
+    expect(result.error).toBeInstanceOf(GraphQLRequestError);
+    expect(isUnauthenticated(result.error)).toBe(wantUnauthenticated);
     expect(serverConnections.isReconnecting()).toBe(false);
     unsubscribe();
   });
