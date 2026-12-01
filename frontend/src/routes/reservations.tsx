@@ -647,7 +647,12 @@ function Reservations({ range }: { range: { now: number; from: string; to: strin
             <Button variant="default" onClick={() => setConfirmingDelete(false)}>
               {t('reservations.settings.cancel')}
             </Button>
-            <Button color="red" loading={deletingMany} onClick={removeMany}>
+            <Button
+              color="red"
+              loading={deletingMany}
+              disabled={targets.length === 0}
+              onClick={removeMany}
+            >
               {t('reservations.deleteSelected', { count: targets.length })}
             </Button>
           </Group>
