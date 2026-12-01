@@ -185,3 +185,66 @@ func TestSaveSettings(t *testing.T) {
 		})
 	}
 }
+
+// TestPrune は、接頭辞と拡張子の間が作成した時刻 (UTC) の形の名前のファイルだけを世代に数え、
+// ほかの名前のファイルは世代に数えず、消しもしないことを確認する (#2308)。
+func TestPrune(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		files       []string
+		generations int
+		want        []string
+	}{
+		{
+			name:        "removes the oldest backups beyond the generations",
+			files:       []string{firstBackup, manualBackup, nextBackup},
+			generations: 2,
+			want:        []string{manualBackup, nextBackup},
+		},
+		{
+			name:        "a name sorted after the times does not take a generation",
+			files:       []string{firstBackup, nextBackup, "kotatsu-backup-manual.age"},
+			generations: 1,
+			want:        []string{"kotatsu-backup-manual.age", nextBackup},
+		},
+		{
+			name:        "a name sorted before the times is not removed",
+			files:       []string{"kotatsu-backup-(copy).age", firstBackup, nextBackup},
+			generations: 1,
+			want:        []string{"kotatsu-backup-(copy).age", nextBackup},
+		},
+		{
+			name: "names that are not in the time format are not removed",
+			files: []string{
+				"kotatsu-backup-20261399T030000Z.age",
+				"kotatsu-backup-20261117T030000.age",
+				"kotatsu-backup-20261117T030000Z.age.age",
+				"kotatsu-backup-.age",
+				firstBackup,
+				nextBackup,
+			},
+			generations: 1,
+			want: []string{
+				"kotatsu-backup-.age",
+				"kotatsu-backup-20261117T030000.age",
+				"kotatsu-backup-20261117T030000Z.age.age",
+				"kotatsu-backup-20261399T030000Z.age",
+				nextBackup,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			for _, name := range tt.files {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte("backup"), 0o600))
+			}
+			require.NoError(t, backup.Prune(dir, tt.generations))
+			assert.ElementsMatch(t, tt.want, listBackups(t, dir))
+		})
+	}
+}
