@@ -356,7 +356,8 @@ func keyframesOf(segments []Segment) []keyframe {
 			if j > 0 {
 				ticks += ts.PTSDiff(segments[i].Index[j-1].PTS, entry.PTS)
 			}
-			at := segments[i].Start + time.Duration(ticks)*time.Second/ts.PTSClock
+			// ティックの数に time.Second をそのまま掛けると、約 28 時間 28 分で int64 の範囲を超えるので、秒と秒未満に分けて掛ける。
+			at := segments[i].Start + time.Duration(ticks/ts.PTSClock)*time.Second + time.Duration(ticks%ts.PTSClock)*time.Second/ts.PTSClock
 			keyframes = append(keyframes, keyframe{segment: i, offset: entry.Offset, at: at, wall: at})
 		}
 	}

@@ -209,6 +209,19 @@ func TestGenerate(t *testing.T) {
 			wantMarkers:   []int{1, 2, 3, 4, 5, 6, 7, 8},
 		},
 		{
+			// ティックの数に time.Second を掛けると、約 28 時間 28 分で int64 の範囲を超える。
+			name: "28 時間 28 分を超えるセグメントでも、I フレームを録画の順に並べる",
+			segments: func(t *testing.T) []thumbnail.Segment {
+				t.Helper()
+
+				return []thumbnail.Segment{segment(t, 0, 8, 5*time.Hour, 0)}
+			},
+			interval:      500 * time.Millisecond,
+			wantThumbnail: 3,
+			wantTimes:     []float64{0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5},
+			wantMarkers:   []int{1, 2, 3, 4, 5, 6, 7, 8},
+		},
+		{
 			name: "取り出せない I フレームは、代表画像では後ろで試し直し、プレビュー画像では飛ばす",
 			segments: func(t *testing.T) []thumbnail.Segment {
 				t.Helper()
