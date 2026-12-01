@@ -55,9 +55,9 @@ func seed() []string {
 		VALUES (3, 1, 1, 3, 327360102412346, 3273601024, '27', 'GR', 1791633600000, 1791635400000, 'ゆるキャン△')`,
 		`INSERT INTO drop_log_file (id, errorCnt, dropCnt, scramblingCnt, filePath) VALUES (1, 4, 5, 6, '1.m2ts.log')`,
 		`INSERT INTO recorded (id, reserveId, ruleId, programId, channelId, isProtected, startAt, endAt, duration, name, halfWidthName,
-		description, halfWidthDescription, extended, halfWidthExtended, genre1, subGenre1, genre2, subGenre2, isRecording, dropLogFileId)
+		description, halfWidthDescription, extended, halfWidthExtended, rawExtended, genre1, subGenre1, genre2, subGenre2, isRecording, dropLogFileId)
 		VALUES (10, 3, 1, 327360102412346, 3273601024, 1, 1791633600000, 1791635400000, 1800000, 'ゆるキャン△', 'ゆるキャン△',
-		'概要', '概要', '詳細', '詳細', 7, 0, 6, NULL, 0, 1)`,
+		'概要', '概要', '詳細', '詳細', '{"番組内容":"詳細","出演者":"こたつ、みかん"}', 7, 0, 6, NULL, 0, 1)`,
 		// 録画中で、番組もルールもドロップの集計もない録画。
 		`INSERT INTO recorded (id, channelId, startAt, endAt, duration, name, halfWidthName, isRecording)
 		VALUES (11, 3273601024, 1791633600000, 1791635400000, 1800000, '時刻指定', '時刻指定', 1)`,
@@ -170,7 +170,7 @@ func expectedSnapshot() *epgstation.Snapshot {
 				EndAt:       time.UnixMilli(endAt).UTC(),
 				Name:        "ゆるキャン△",
 				Description: "概要",
-				Extended:    "詳細",
+				Extended:    map[string]string{contentHeading: content, castHeading: "こたつ、みかん"},
 				Genres:      []*epgstation.Genre{{Genre: 7, SubGenre: new(0)}, {Genre: 6, SubGenre: nil}},
 				Files: []*epgstation.VideoFile{
 					{ID: 100, ParentDirectoryName: recordedDirectory, FilePath: "anime/ゆるキャン△.m2ts", Type: epgstation.VideoFileTypeTS, Name: "TS", Size: 1234567890123},
@@ -190,7 +190,7 @@ func expectedSnapshot() *epgstation.Snapshot {
 				EndAt:       time.UnixMilli(endAt).UTC(),
 				Name:        "時刻指定",
 				Description: "",
-				Extended:    "",
+				Extended:    map[string]string{},
 				Genres:      []*epgstation.Genre{},
 				Files:       []*epgstation.VideoFile{},
 				Drop:        nil,
@@ -287,5 +287,45 @@ func TestRead(t *testing.T) {
 				assert.Equal(t, tt.want, got)
 			})
 		}
+	}
+}
+
+// TestParseExtendedText は、rawExtended のない録画で、EPGStation が「◇見出し」の行と本文の行を並べた詳細を、
+// 見出しから本文への対応に戻すことを確認する (#2394)。
+func TestParseExtendedText(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		text string
+		want map[string]string
+	}{
+		{
+			name: "見出しごとに本文を分け、複数の行の本文は改行でつなぐ",
+			text: "◇番組内容\n詳細\n◇出演者\nこたつ\nみかん",
+			want: map[string]string{contentHeading: content, castHeading: cast},
+		},
+		{
+			name: "本文のない見出しは、空の本文にする",
+			text: "◇番組内容\n◇出演者\nこたつ",
+			want: map[string]string{contentHeading: "", castHeading: kotatsu},
+		},
+		{
+			name: "最初の見出しより前の行は読み飛ばす",
+			text: "前置き\n◇番組内容\n詳細",
+			want: map[string]string{contentHeading: content},
+		},
+		{
+			name: "空の詳細は、空の対応にする",
+			text: "",
+			want: map[string]string{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, epgstation.ParseExtendedText(tt.text))
+		})
 	}
 }

@@ -18,3 +18,8 @@ func (s *Source) ExecInReadOnlyTx(ctx context.Context, query string) error {
 func ParseSourceURL(rawURL string) (string, string, error) {
 	return parseSourceURL(rawURL)
 }
+
+// ParseExtendedText は parseExtendedText をテストから呼ぶ。
+func ParseExtendedText(text string) map[string]string {
+	return parseExtendedText(text)
+}

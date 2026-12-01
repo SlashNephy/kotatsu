@@ -2,6 +2,7 @@ package epgstation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -549,18 +550,15 @@ func (a *applier) recording(ctx context.Context, tx pgx.Tx, r *Recording) (uuid.
 	if r.ProgramID != nil {
 		eventID = new(*r.ProgramID % mirakurunIDBase)
 	}
-	drop := r.Drop
-	if drop == nil {
-		drop = &DropLog{ErrorCount: 0, DropCount: 0, ScramblingCount: 0}
-	}
-	// Kotatsu の録画と同じく、ドロップがあればエラーありの完了にする。
-	state := domain.RecordingStateCompleted
-	if drop.DropCount > 0 {
-		state = domain.RecordingStateCompletedWithErrors
+	drop, state := dropAndState(r.Drop)
+	extended, genres, err := encodeProgramInfo(r)
+	if err != nil {
+		return uuid.Nil(), err
 	}
 	recordingID := id.New()
-	err := q.InsertImportedRecording(ctx, sqlc.InsertImportedRecordingParams{
+	err = q.InsertImportedRecording(ctx, sqlc.InsertImportedRecordingParams{
 		ID: recordingID, ServiceID: r.ChannelID, EventID: eventID, Name: r.Name, Description: r.Description,
+		Extended: extended, Genres: genres,
 		NameNormalized: new(domain.Normalize(r.Name)), DescriptionNormalized: new(domain.Normalize(r.Description)),
 		StartAt: startAt, EndAt: endAt, State: state, Protected: r.IsProtected,
 		Drops: drop.DropCount, Errors: drop.ErrorCount, Scrambled: drop.ScramblingCount, Now: now,
@@ -605,6 +603,47 @@ func (a *applier) recording(ctx context.Context, tx pgx.Tx, r *Recording) (uuid.
 	}
 
 	return recordingID, nil
+}
+
+// dropAndState は、ドロップの集計と、録画の状態を返す。集計がなければ、どれも 0 にする。
+// Kotatsu の録画と同じく、ドロップがあればエラーありの完了にする。
+func dropAndState(drop *DropLog) (*DropLog, domain.RecordingState) {
+	if drop == nil {
+		drop = &DropLog{ErrorCount: 0, DropCount: 0, ScramblingCount: 0}
+	}
+	if drop.DropCount > 0 {
+		return drop, domain.RecordingStateCompletedWithErrors
+	}
+
+	return drop, domain.RecordingStateCompleted
+}
+
+// encodeProgramInfo は、録画の詳細とジャンルを、Kotatsu の録画の extended と genres の JSON にする。
+// ジャンルは番組表と同じ形 (lv1、lv2、un1、un2) にする。EPGStation は拡張のジャンル (大分類が 0xE 以上) を残さないので、
+// un1 と un2 は 0 にする。小分類がなければ、Mirakurun が lv2 を返さなかった番組と同じく 0 にする。
+func encodeProgramInfo(r *Recording) ([]byte, []byte, error) {
+	extended := r.Extended
+	if extended == nil {
+		extended = map[string]string{}
+	}
+	encodedExtended, err := json.Marshal(extended)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to encode the extended description: %w", err)
+	}
+	genres := make([]*domain.Genre, 0, len(r.Genres))
+	for _, g := range r.Genres {
+		genre := &domain.Genre{Lv1: g.Genre, Lv2: 0, Un1: 0, Un2: 0}
+		if g.SubGenre != nil {
+			genre.Lv2 = *g.SubGenre
+		}
+		genres = append(genres, genre)
+	}
+	encodedGenres, err := json.Marshal(genres)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to encode the genres: %w", err)
+	}
+
+	return encodedExtended, encodedGenres, nil
 }
 
 // history は、EPGStation の録画履歴を、Kotatsu の重複の回避に使う録画履歴として記録する。

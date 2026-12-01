@@ -130,11 +130,11 @@ func (q *Queries) InsertImportSource(ctx context.Context, arg InsertImportSource
 }
 
 const insertImportedRecording = `-- name: InsertImportedRecording :exec
-INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, name_normalized, description_normalized,
+INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, extended, genres, name_normalized, description_normalized,
   start_at, end_at, state, failure_reason, protected, drops, judged_drops, errors, scrambled, recorded_from, recorded_until, created_at, updated_at)
-VALUES ($1, NULL, $2, $3, $4, $5, $6, $7,
-  $8, $9, $10, NULL,
-  $11, $12, $12, $13, $14, $8, $9, $15, $15)
+VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8, $9,
+  $10, $11, $12, NULL,
+  $13, $14, $14, $15, $16, $10, $11, $17, $17)
 `
 
 type InsertImportedRecordingParams struct {
@@ -143,6 +143,8 @@ type InsertImportedRecordingParams struct {
 	EventID               *int64
 	Name                  string
 	Description           string
+	Extended              []byte
+	Genres                []byte
 	NameNormalized        *string
 	DescriptionNormalized *string
 	StartAt               time.Time
@@ -164,6 +166,8 @@ func (q *Queries) InsertImportedRecording(ctx context.Context, arg InsertImporte
 		arg.EventID,
 		arg.Name,
 		arg.Description,
+		arg.Extended,
+		arg.Genres,
 		arg.NameNormalized,
 		arg.DescriptionNormalized,
 		arg.StartAt,

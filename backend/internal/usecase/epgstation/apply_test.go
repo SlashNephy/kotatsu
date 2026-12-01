@@ -35,12 +35,17 @@ const (
 	// encodedPool は、エンコード済みのファイルのディレクトリに対応付けるプール ID。
 	encodedPool = "encoded"
 
-	programName   = "こたつ特集"
-	kotatsu       = "こたつ"
-	mikan         = "みかん"
-	regexpKeyword = "^こたつ (特集|入門)"
-	encodedFile   = "こたつ特集.mp4"
-	cleanFile     = "clean.m2ts"
+	programName = "こたつ特集"
+	kotatsu     = "こたつ"
+	mikan       = "みかん"
+	// contentHeading と content、castHeading と cast は、番組の詳細の見出しと本文。
+	contentHeading = "番組内容"
+	content        = "詳細"
+	castHeading    = "出演者"
+	cast           = kotatsu + "\n" + mikan
+	regexpKeyword  = "^こたつ (特集|入門)"
+	encodedFile    = "こたつ特集.mp4"
+	cleanFile      = "clean.m2ts"
 	// segmentKind は、TS のセグメントを表す録画のファイルの種類。
 	segmentKind = "segment"
 )
@@ -583,6 +588,9 @@ func TestApplyRecordings(t *testing.T) {
 	full := recording(1)
 	full.ProgramID = new(int64(programID))
 	full.IsProtected = true
+	full.Extended = map[string]string{contentHeading: content, castHeading: cast}
+	// 小分類のないジャンルは、Mirakurun が lv2 を返さなかった番組と同じく、小分類を 0 にする。
+	full.Genres = []*epgstation.Genre{{Genre: 7, SubGenre: new(1)}, {Genre: 5, SubGenre: nil}}
 	full.Drop = &epgstation.DropLog{ErrorCount: 1, DropCount: 2, ScramblingCount: 3}
 	// 同じタグを 2 度付けても、Kotatsu では 1 つのタグにまとめ、取り込みを止めない。存在しないタグ 4 は付けない。
 	full.TagIDs = []int64{1, 1, 2, 3, 4}
@@ -657,6 +665,8 @@ func TestApplyRecordings(t *testing.T) {
 		Scrambled     int64
 		RecordedFrom  time.Time
 		RecordedUntil *time.Time
+		Extended      map[string]string
+		Genres        []*domain.Genre
 	}
 	tests := []struct {
 		name     string
@@ -671,6 +681,8 @@ func TestApplyRecordings(t *testing.T) {
 				ServiceID: channelID, EventID: new(int64(eventID)), Name: programName, Description: mikan,
 				StartAt: recordedAt, EndAt: recordedAt.Add(30 * time.Minute), State: "completed_with_errors", Protected: true,
 				Drops: 2, Errors: 1, Scrambled: 3, RecordedFrom: recordedAt, RecordedUntil: new(recordedAt.Add(30 * time.Minute)),
+				Extended: map[string]string{contentHeading: content, castHeading: cast},
+				Genres:   []*domain.Genre{{Lv1: 7, Lv2: 1, Un1: 0, Un2: 0}, {Lv1: 5, Lv2: 0, Un1: 0, Un2: 0}},
 			},
 			files: []*importedFile{
 				{Kind: "other", PoolID: encodedPool, Path: encodedFile, Size: 50},
@@ -684,6 +696,7 @@ func TestApplyRecordings(t *testing.T) {
 				ServiceID: channelID, EventID: nil, Name: programName, Description: mikan,
 				StartAt: recordedAt, EndAt: recordedAt.Add(30 * time.Minute), State: "completed", Protected: false,
 				Drops: 0, Errors: 0, Scrambled: 0, RecordedFrom: recordedAt, RecordedUntil: new(recordedAt.Add(30 * time.Minute)),
+				Extended: map[string]string{}, Genres: []*domain.Genre{},
 			},
 			files: []*importedFile{{Kind: segmentKind, PoolID: mainPool, Path: cleanFile, Size: 1}},
 			tags:  []string{},
@@ -694,6 +707,7 @@ func TestApplyRecordings(t *testing.T) {
 				ServiceID: channelID, EventID: nil, Name: programName, Description: mikan,
 				StartAt: recordedAt, EndAt: recordedAt.Add(30 * time.Minute), State: "completed", Protected: false,
 				Drops: 0, Errors: 1, Scrambled: 1, RecordedFrom: recordedAt, RecordedUntil: new(recordedAt.Add(30 * time.Minute)),
+				Extended: map[string]string{}, Genres: []*domain.Genre{},
 			},
 			files: []*importedFile{{Kind: segmentKind, PoolID: mainPool, Path: "no-drops.m2ts", Size: 1}},
 			tags:  []string{},
@@ -705,7 +719,7 @@ func TestApplyRecordings(t *testing.T) {
 
 			recordingID := f.targetOf(t, epgstation.KindRecorded, tt.sourceID)
 			rows, err := f.pool.Query(t.Context(), `SELECT service_id, event_id, name, description, start_at, end_at, state, protected,
-				drops, errors, scrambled, recorded_from, recorded_until FROM recordings WHERE id = $1`, recordingID)
+				drops, errors, scrambled, recorded_from, recorded_until, extended, genres FROM recordings WHERE id = $1`, recordingID)
 			require.NoError(t, err)
 			got, err := pgx.CollectExactlyOneRow(rows, pgx.RowToAddrOfStructByPos[importedRecording])
 			require.NoError(t, err)
