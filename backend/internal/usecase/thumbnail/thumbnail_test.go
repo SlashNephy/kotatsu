@@ -194,6 +194,34 @@ func TestGenerate(t *testing.T) {
 			wantMarkers:   []int{1, 6},
 		},
 		{
+			// PTS の差は半周 (約 13 時間 15 分) を超えると負の側に回り込む。最初の I フレームからの差を直に求めると、後の I フレームが先頭に並ぶ。
+			// モックの画像で見分けられる通し番号は 12 までなので、2 時間おきに 8 個置く。2 時間の間は途切れとみなし、0.5 秒に詰める。
+			name: "13 時間 15 分を超えるセグメントでも、I フレームを録画の順に並べる",
+			segments: func(t *testing.T) []thumbnail.Segment {
+				t.Helper()
+
+				return []thumbnail.Segment{segment(t, 0, 8, 2*time.Hour, 0)}
+			},
+			interval: 500 * time.Millisecond,
+			// 詰めた後の 3.5 秒の 1/4 の 0.875 秒に最も近いのは、1 秒 (3 番目) の I フレーム。
+			wantThumbnail: 3,
+			wantTimes:     []float64{0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5},
+			wantMarkers:   []int{1, 2, 3, 4, 5, 6, 7, 8},
+		},
+		{
+			// ティックの数に time.Second を掛けると、約 28 時間 28 分で int64 の範囲を超える。
+			name: "28 時間 28 分を超えるセグメントでも、I フレームを録画の順に並べる",
+			segments: func(t *testing.T) []thumbnail.Segment {
+				t.Helper()
+
+				return []thumbnail.Segment{segment(t, 0, 8, 5*time.Hour, 0)}
+			},
+			interval:      500 * time.Millisecond,
+			wantThumbnail: 3,
+			wantTimes:     []float64{0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5},
+			wantMarkers:   []int{1, 2, 3, 4, 5, 6, 7, 8},
+		},
+		{
 			name: "取り出せない I フレームは、代表画像では後ろで試し直し、プレビュー画像では飛ばす",
 			segments: func(t *testing.T) []thumbnail.Segment {
 				t.Helper()
