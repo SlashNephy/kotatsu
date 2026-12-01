@@ -418,72 +418,89 @@ func (q *Queries) ListGuideServices(ctx context.Context, arg ListGuideServicesPa
 }
 
 const listProgramRecordings = `-- name: ListProgramRecordings :many
-SELECT id, api_id, reservation_id, service_id, event_id, name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at FROM recordings
-WHERE service_id = $1 AND event_id = $2 AND start_at < $3 AND end_at > $4
-ORDER BY start_at, id
+WITH k AS (
+  SELECT unnest($1::bigint[]) AS service_id, unnest($2::bigint[]) AS event_id,
+    unnest($3::timestamptz[]) AS start_at, unnest($4::timestamptz[]) AS end_at
+)
+SELECT k.service_id::bigint AS program_service_id, k.event_id::bigint AS program_event_id,
+  k.start_at::timestamptz AS program_start_at, r.id, r.api_id, r.reservation_id, r.service_id, r.event_id, r.name, r.description, r.extended, r.name_normalized, r.description_normalized, r.start_at, r.end_at, r.state, r.failure_reason, r.failure_detail, r.protected, r.drops, r.errors, r.scrambled, r.judged_drops, r.scrambled_ratio, r.scramble_warning, r.gaps, r.audios, r.video_resolution, r.genres, r.rule_id, r.rule_name, r.program_lost, r.broadcast_started_at, r.broadcast_ended_at, r.waited_for_broadcast, r.not_broadcast, r.aired_event_id, r.recorded_from, r.recorded_until, r.created_at, r.updated_at
+FROM k
+JOIN recordings r ON r.service_id = k.service_id AND r.event_id = k.event_id AND r.start_at < k.end_at AND r.end_at > k.start_at
+ORDER BY r.start_at, r.id
 `
 
 type ListProgramRecordingsParams struct {
-	ServiceID int64
-	EventID   *int64
-	EndAt     time.Time
-	StartAt   time.Time
+	ServiceIds []int64
+	EventIds   []int64
+	StartAts   []time.Time
+	EndAts     []time.Time
 }
 
-// 番組 (サービス, eventId) の録画のうち、番組の放送時間に重なるもの (#1121)。eventId は使い回されるので、時間でも絞る。
-func (q *Queries) ListProgramRecordings(ctx context.Context, arg ListProgramRecordingsParams) ([]Recording, error) {
+type ListProgramRecordingsRow struct {
+	ProgramServiceID int64
+	ProgramEventID   int64
+	ProgramStartAt   time.Time
+	Recording        Recording
+}
+
+// 番組 (サービス, eventId, 放送時間) ごとに、番組の放送時間に重なる録画を返す (#1121)。eventId は使い回されるので、時間でも絞る。
+// 番組表の番組ごとに引かず、まとめて引く (#2368)。番組はサービス、eventId、開始時刻で見分ける。
+func (q *Queries) ListProgramRecordings(ctx context.Context, arg ListProgramRecordingsParams) ([]ListProgramRecordingsRow, error) {
 	rows, err := q.db.Query(ctx, listProgramRecordings,
-		arg.ServiceID,
-		arg.EventID,
-		arg.EndAt,
-		arg.StartAt,
+		arg.ServiceIds,
+		arg.EventIds,
+		arg.StartAts,
+		arg.EndAts,
 	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Recording{}
+	items := []ListProgramRecordingsRow{}
 	for rows.Next() {
-		var i Recording
+		var i ListProgramRecordingsRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.APIID,
-			&i.ReservationID,
-			&i.ServiceID,
-			&i.EventID,
-			&i.Name,
-			&i.Description,
-			&i.Extended,
-			&i.NameNormalized,
-			&i.DescriptionNormalized,
-			&i.StartAt,
-			&i.EndAt,
-			&i.State,
-			&i.FailureReason,
-			&i.FailureDetail,
-			&i.Protected,
-			&i.Drops,
-			&i.Errors,
-			&i.Scrambled,
-			&i.JudgedDrops,
-			&i.ScrambledRatio,
-			&i.ScrambleWarning,
-			&i.Gaps,
-			&i.Audios,
-			&i.VideoResolution,
-			&i.Genres,
-			&i.RuleID,
-			&i.RuleName,
-			&i.ProgramLost,
-			&i.BroadcastStartedAt,
-			&i.BroadcastEndedAt,
-			&i.WaitedForBroadcast,
-			&i.NotBroadcast,
-			&i.AiredEventID,
-			&i.RecordedFrom,
-			&i.RecordedUntil,
-			&i.CreatedAt,
-			&i.UpdatedAt,
+			&i.ProgramServiceID,
+			&i.ProgramEventID,
+			&i.ProgramStartAt,
+			&i.Recording.ID,
+			&i.Recording.APIID,
+			&i.Recording.ReservationID,
+			&i.Recording.ServiceID,
+			&i.Recording.EventID,
+			&i.Recording.Name,
+			&i.Recording.Description,
+			&i.Recording.Extended,
+			&i.Recording.NameNormalized,
+			&i.Recording.DescriptionNormalized,
+			&i.Recording.StartAt,
+			&i.Recording.EndAt,
+			&i.Recording.State,
+			&i.Recording.FailureReason,
+			&i.Recording.FailureDetail,
+			&i.Recording.Protected,
+			&i.Recording.Drops,
+			&i.Recording.Errors,
+			&i.Recording.Scrambled,
+			&i.Recording.JudgedDrops,
+			&i.Recording.ScrambledRatio,
+			&i.Recording.ScrambleWarning,
+			&i.Recording.Gaps,
+			&i.Recording.Audios,
+			&i.Recording.VideoResolution,
+			&i.Recording.Genres,
+			&i.Recording.RuleID,
+			&i.Recording.RuleName,
+			&i.Recording.ProgramLost,
+			&i.Recording.BroadcastStartedAt,
+			&i.Recording.BroadcastEndedAt,
+			&i.Recording.WaitedForBroadcast,
+			&i.Recording.NotBroadcast,
+			&i.Recording.AiredEventID,
+			&i.Recording.RecordedFrom,
+			&i.Recording.RecordedUntil,
+			&i.Recording.CreatedAt,
+			&i.Recording.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}

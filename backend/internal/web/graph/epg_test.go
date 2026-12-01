@@ -816,6 +816,95 @@ func TestGuideArchivedPrograms(t *testing.T) {
 // inProgressState は、録画中の録画の状態。
 const inProgressState = "recording"
 
+// TestProgramRecordings は、番組表の番組ごとに、放送時間に重なる録画を、開始の順に返すことを確認する (#1121)。
+// 番組表の番組の録画は、まとめて引く (#2368)。まとめても、ほかの番組の録画や、eventId が同じで放送時間の重ならない録画を混ぜない。
+func TestProgramRecordings(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, nil)
+	f.syncEPG(t)
+	serviceID := f.serviceIDs(t)["こたつテスト1"]
+	span := func(eventID int) (time.Time, time.Time) {
+		t.Helper()
+
+		var start, end time.Time
+		require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT start_at, end_at FROM programs WHERE event_id = $1
+			AND service_id = (SELECT id FROM services WHERE name = 'こたつテスト1')`, eventID).Scan(&start, &end))
+
+		return start, end
+	}
+	record := func(eventID int, name string, start, end time.Time) {
+		t.Helper()
+
+		_, err := f.pool.Exec(t.Context(), `INSERT INTO recordings (id, service_id, event_id, name, description, start_at, end_at,
+			state, recorded_from, created_at, updated_at)
+			SELECT $1, id, $2, $3, '', $4, $5, 'completed', $4, $4, $4 FROM services WHERE name = 'こたつテスト1'`,
+			id.New(), eventID, name, start, end)
+		require.NoError(t, err)
+	}
+
+	tests := []struct {
+		name    string
+		eventID int
+		setup   func(start, end time.Time)
+		want    []string
+	}{
+		{
+			name: "two recordings in start order", eventID: 2,
+			setup: func(start, end time.Time) {
+				// 後から始めた録画を先に入れても、開始の順に返す。
+				record(2, "後半", start.Add(10*time.Minute), end)
+				record(2, "前半", start, start.Add(10*time.Minute))
+			},
+			want: []string{"前半", "後半"},
+		},
+		{name: "one recording", eventID: 3, setup: func(start, end time.Time) { record(3, "1 つ", start, end) }, want: []string{"1 つ"}},
+		{
+			name: "reused event ID", eventID: 4,
+			setup: func(start, end time.Time) { record(4, "先週", start.Add(-7*24*time.Hour), end.Add(-7*24*time.Hour)) },
+			want:  []string{},
+		},
+		{name: "no recording", eventID: 5, setup: func(time.Time, time.Time) {}, want: []string{}},
+	}
+	from, _ := span(tests[0].eventID)
+	_, to := span(tests[len(tests)-1].eventID)
+	for _, tt := range tests {
+		tt.setup(span(tt.eventID))
+	}
+
+	var got struct {
+		Guide []struct {
+			Programs []struct {
+				Name       string `json:"name"`
+				Recordings []struct {
+					Name string `json:"name"`
+				} `json:"recordings"`
+			} `json:"programs"`
+		} `json:"guide"`
+	}
+	require.Empty(t, f.query(t, `query($from: Time!, $to: Time!, $services: [ID!]) {
+		guide(from: $from, to: $to, services: $services) { programs { name recordings { name } } } }`,
+		guideVariables(from.Format(time.RFC3339), to.Format(time.RFC3339), []string{serviceID}), &got))
+	require.Len(t, got.Guide, 1)
+	recordings := map[string][]string{}
+	for _, program := range got.Guide[0].Programs {
+		names := []string{}
+		for _, recording := range program.Recordings {
+			names = append(names, recording.Name)
+		}
+		recordings[program.Name] = names
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, ok := recordings[programName(tt.eventID)]
+			require.True(t, ok, "the program is in the guide")
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 // TestProgramRecorded は、番組表の番組に、録画があるかを返すことを確認する (#1278)。
 // 失敗した録画は数えず、eventId が同じでも放送時間の重ならない録画は数えない。
 func TestProgramRecorded(t *testing.T) {

@@ -79,6 +79,12 @@ type recordingSearch struct {
 	captions *match.TextMatcher
 }
 
+// searchesRecordingText は、録画の絞り込み filter が、番組名と概要のキーワードか字幕の文のキーワードで照合するかを返す (#966、#2214)。
+// 照合するときは、候補を 1 件ずつ照らすので、番組の検索と同じ枠 (searchSlots) を使い、複雑度も重く数える (#2368)。
+func searchesRecordingText(filter *model.RecordingFilter) bool {
+	return filter != nil && (len(filter.Keywords) > 0 || len(filter.ExcludeKeywords) > 0 || len(filter.CaptionKeywords) > 0)
+}
+
 // newRecordingSearch は、録画の絞り込みのキーワード (#966) と字幕の文のキーワード (#2214) を、録画を 1 件ずつ照らす条件にする。
 // SQL で粗く絞る条件は params に入れる。どちらのキーワードもなければ、ok に false を返す。
 func (r *Resolver) newRecordingSearch(filter *model.RecordingFilter, params *query.SearchRecordingsParams) (*recordingSearch, bool, error) {
