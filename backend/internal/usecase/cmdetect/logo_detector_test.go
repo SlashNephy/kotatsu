@@ -1,6 +1,7 @@
 package cmdetect_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -110,6 +111,65 @@ func TestLogoDetectorFallsBack(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
 	assert.Equal(t, cmdetect.LogoDetectorName, detector.Name())
+}
+
+// TestLogoDetectorTooSmallVideo は、縦が小さく学習の帯の高さが 0 ラインになる映像では、ロゴを使えないとして
+// 今の見分け方の区間を返し、止まらずに戻ることを確認する (#2369)。FFmpeg か ffprobe がなければ飛ばす。
+func TestLogoDetectorTooSmallVideo(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// size は、合成の映像の大きさ (横×縦)。
+		size string
+	}{
+		// 縦 6 ラインの 2 割は 1.2 ラインで、偶数に切り下げると 0 ラインになる。
+		{name: "縦 6 ライン", size: "64x6"},
+		{name: "縦 2 ライン", size: "64x2"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fallback := NewMockDetector(gomock.NewController(t))
+			want := []cmdetect.Section{{Start: 0, End: 100 * time.Millisecond}}
+			detector, err := cmdetect.NewLogoDetectorWith(fallback)
+			if errors.Is(err, cmdetect.ErrFFmpegNotFound) {
+				t.Skip("FFmpeg is not installed")
+			}
+			require.NoError(t, err)
+			fallback.EXPECT().Detect(gomock.Any(), gomock.Any()).Return(want, nil)
+
+			path := filepath.Join(t.TempDir(), "small.ts")
+			source := fmt.Sprintf("color=c=gray:s=%s:r=30000/1001", tt.size)
+			out, err := exec.CommandContext(t.Context(), "ffmpeg", "-v", "error", "-f", "lavfi", "-i", source,
+				"-t", "1", "-c:v", "mpeg2video", "-f", "mpegts", path).CombinedOutput()
+			require.NoError(t, err, string(out))
+
+			// 直す前は大きさ 0 のフレームを読み続け、ctx の期限を過ぎても戻らなかった。テストが止まらないよう、待つ時間を区切る。
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			type result struct {
+				sections []cmdetect.Section
+				report   *cmdetect.Report
+				err      error
+			}
+			done := make(chan result, 1)
+			go func() {
+				sections, report, err := detector.DetectWithReport(ctx, &cmdetect.Input{Path: path, ServiceID: 0, Progress: nil, Program: nil})
+				done <- result{sections: sections, report: report, err: err}
+			}()
+			select {
+			case r := <-done:
+				require.NoError(t, r.err)
+				assert.Equal(t, want, r.sections)
+				require.NotNil(t, r.report)
+				assert.Contains(t, r.report.Note, "too small")
+			case <-time.After(40 * time.Second):
+				require.FailNow(t, "DetectWithReport did not return")
+			}
+		})
+	}
 }
 
 // TestLogoDetector は、局ロゴを、出ている所、消えた所 (CM)、また出た所の順に描いた合成の TS で、
