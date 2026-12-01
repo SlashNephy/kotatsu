@@ -463,6 +463,16 @@ func TestLoadStorage(t *testing.T) {
 			},
 		},
 		{
+			// 別名で書いたプール ID はアンカーの名前ではなく、別名の指す ID で並べる。
+			name: "storage pool id given by an alias",
+			yaml: "storage:\n  <<: {pools: {&first zz: /mnt/other}}\n  pools:\n    *first : /mnt/zz\n    aa: /mnt/aa\n" +
+				"  data_dir: /var/lib/kotatsu\n",
+			env: map[string]string{envKeyURL: envURL},
+			want: config.Storage{
+				Pools: zzAndAA(), PoolOrder: []string{"zz", "aa"}, DataDir: varLibKotatsu, Libraries: map[string]string{},
+			},
+		},
+		{
 			name: "env replaces storage pools in yaml",
 			yaml: "storage:\n  pools:\n    main: /mnt/main\n",
 			env: map[string]string{

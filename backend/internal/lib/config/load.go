@@ -128,13 +128,11 @@ func yamlPoolOrder(data []byte) ([]string, error) {
 }
 
 // mappingKeys は、対応のノード node のキーを、書いた順に返す。node が対応でなければ、空の一覧を返す。
-// 別名は、指す先のノードを読む。マージキー (<<) で入れたキーは << の位置に並べ、YAML のマージと同じく、
+// 別名は対応とキーのどちらでも、指す先のノードを読む。マージキー (<<) で入れたキーは << の位置に並べ、YAML のマージと同じく、
 // 直に書いたキーと、並びで先に渡した対応のキーを優先する。
 // visiting は読んでいる途中のノードで、別名が自分を指していても止まるよう、たどり直さない。
 func mappingKeys(node *yaml.Node, visiting map[*yaml.Node]bool) []string {
-	for node.Kind == yaml.AliasNode && node.Alias != nil {
-		node = node.Alias
-	}
+	node = resolveAlias(node)
 	keys := []string{}
 	if node.Kind != yaml.MappingNode || visiting[node] {
 		return keys
@@ -146,7 +144,7 @@ func mappingKeys(node *yaml.Node, visiting map[*yaml.Node]bool) []string {
 	direct := map[string]bool{}
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		if !isMergeKey(node.Content[i]) {
-			direct[node.Content[i].Value] = true
+			direct[resolveAlias(node.Content[i]).Value] = true
 		}
 	}
 	seen := map[string]bool{}
@@ -159,7 +157,7 @@ func mappingKeys(node *yaml.Node, visiting map[*yaml.Node]bool) []string {
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		key, value := node.Content[i], node.Content[i+1]
 		if !isMergeKey(key) {
-			add(key.Value)
+			add(resolveAlias(key).Value)
 
 			continue
 		}
@@ -177,6 +175,15 @@ func mappingKeys(node *yaml.Node, visiting map[*yaml.Node]bool) []string {
 	}
 
 	return keys
+}
+
+// resolveAlias は、別名のノードなら指す先のノードを、そうでなければ node をそのまま返す。
+func resolveAlias(node *yaml.Node) *yaml.Node {
+	for node.Kind == yaml.AliasNode && node.Alias != nil {
+		node = node.Alias
+	}
+
+	return node
 }
 
 // isMergeKey は、キーのノードがマージキー (<<) かどうかを返す。引用符で囲んだ "<<" は、ただの文字列のキーである。
