@@ -11,9 +11,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
+	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
+	"github.com/SlashNephy/kotatsu/internal/usecase/assign"
+	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/timeshift"
 )
 
@@ -307,4 +311,80 @@ func TestPruneKeepsPromotedChunks(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 2, pruned)
 	assert.Empty(t, chunks(t, e))
+}
+
+// TestPruneKeepsChunksPromotedAfterListing は、破棄のジョブが期限切れのチャンクの一覧を読んだ後に、そのチャンクを含む番組の
+// 昇格がコミットされても、チャンクを消さないことを確認する (#2309、設計書 5.7)。
+// 昇格をコミットする前で止めてから破棄のジョブを走らせ、破棄のジョブが終わるか、ロックを待つまで進めてから、昇格をコミットする。
+func TestPruneKeepsChunksPromotedAfterListing(t *testing.T) {
+	t.Parallel()
+
+	e := newPromoteEnv(t)
+	ctx := t.Context()
+	root := t.TempDir()
+	dir, dataDir := filepath.Join(root, "timeshift"), filepath.Join(root, "data")
+	store := kago.New(map[string]string{}, nil).WithDataDir(dataDir).WithTimeshiftDir(dir)
+	rows, err := e.pool.Query(ctx, `SELECT id, path FROM timeshift_chunks WHERE ended_at IS NOT NULL`)
+	require.NoError(t, err)
+	type chunkFile struct {
+		id   uuid.UUID
+		path string
+	}
+	closed := []chunkFile{}
+	for rows.Next() {
+		var c chunkFile
+		require.NoError(t, rows.Scan(&c.id, &c.path))
+		closed = append(closed, c)
+	}
+	require.NoError(t, rows.Err())
+	require.Len(t, closed, 1)
+	writeUnder(t, dir, closed[0].path)
+	writeUnder(t, dataDir, closed[0].id.String()+"/index")
+
+	gate := newGatedInserter()
+	promoter := timeshift.NewPromoter(e.clk, audit.NewRecorder(e.clk), e.reservations, assign.FixedDefaults(domain.DefaultRecordingSettings()), gate)
+	promoted := make(chan error, 1)
+	go func() {
+		_, err := promoter.Promote(ctx, e.pool, audit.User(e.userID), grService(0), time.Date(2026, 10, 10, 11, 30, 0, 0, time.UTC).Add(noticeDelay))
+		promoted <- err
+	}()
+	waitUntil(t, func() bool { return len(gate.entered) == 1 })
+
+	// 破棄のジョブは保持時間 (2 時間) を過ぎた後に走らせる。
+	type pruneResult struct {
+		pruned int
+		err    error
+	}
+	pruned := make(chan pruneResult, 1)
+	worker := timeshift.NewPruneWorker(e.pool, clocktest.NewFake(e.clk.Now().Add(3*time.Hour)), store, slog.New(slog.DiscardHandler))
+	go func() {
+		n, err := worker.RunOnce(ctx)
+		pruned <- pruneResult{pruned: n, err: err}
+	}()
+	var waitErr error
+	waitUntil(t, func() bool {
+		if len(pruned) == 1 {
+			return true
+		}
+		waiting, err := lockWaiters(ctx, e.pool)
+		if err != nil {
+			waitErr = err
+
+			return true
+		}
+
+		return waiting >= 1
+	})
+	close(gate.release)
+	require.NoError(t, waitErr)
+	require.NoError(t, <-promoted)
+	result := <-pruned
+	require.NoError(t, result.err)
+	assert.Equal(t, 0, result.pruned)
+
+	var kept bool
+	require.NoError(t, e.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM timeshift_chunks WHERE id = $1)`, closed[0].id).Scan(&kept))
+	assert.True(t, kept, "the row")
+	_, err = os.Stat(filepath.Join(dir, closed[0].path))
+	assert.NoError(t, err, "the chunk file")
 }

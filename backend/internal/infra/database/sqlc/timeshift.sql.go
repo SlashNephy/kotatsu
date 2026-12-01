@@ -539,6 +539,22 @@ func (q *Queries) InsertTimeshiftPromotion(ctx context.Context, arg InsertTimesh
 	return result.RowsAffected(), nil
 }
 
+const isTimeshiftChunkPromoting = `-- name: IsTimeshiftChunkPromoting :one
+SELECT EXISTS (
+  SELECT 1 FROM timeshift_chunks c
+  JOIN timeshift_promotions p ON p.service_id = c.service_id AND c.started_at < p.to_at AND c.ended_at > p.from_at
+  WHERE c.id = $1
+)::boolean AS promoting
+`
+
+// チャンクが録画に昇格している番組の範囲と重なるか。破棄のジョブが消す直前に確認し直すのに使う。
+func (q *Queries) IsTimeshiftChunkPromoting(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, isTimeshiftChunkPromoting, id)
+	var promoting bool
+	err := row.Scan(&promoting)
+	return promoting, err
+}
+
 const listAbandonedTimeshiftServices = `-- name: ListAbandonedTimeshiftServices :many
 SELECT s.service_id FROM (
   SELECT c.service_id FROM timeshift_chunks c WHERE c.ended_at IS NULL
@@ -1100,6 +1116,19 @@ func (q *Queries) LockTimeshiftChannel(ctx context.Context, serviceID int64) (in
 	var retention_seconds int32
 	err := row.Scan(&retention_seconds)
 	return retention_seconds, err
+}
+
+const lockTimeshiftPromotions = `-- name: LockTimeshiftPromotions :exec
+SELECT pg_advisory_xact_lock(hashtext('kotatsu.timeshift_promotion'), hashtext(($1::bigint)::text))
+`
+
+// サービスの昇格を作るのと、破棄のジョブがチャンクを消すのを、インスタンスをまたいで 1 つずつにする (#2309、#2384)。トランザクションの終わりまで持つ。
+// 書き込む範囲はマージンで変わり、一意キーでは同じ番組の昇格の重なりを防げないので、確認してから作るまでを待ち合わせる。
+// 破棄のジョブは、一覧を読んだ後に昇格がコミットされても気づけるよう、チャンクを消す前にこのロックを取り、重なる昇格がないかを確認し直す。
+// 待った後に読む行が待つ間にコミットされた昇格を含むよう、確認とは別の文でロックを取る。
+func (q *Queries) LockTimeshiftPromotions(ctx context.Context, serviceID int64) error {
+	_, err := q.db.Exec(ctx, lockTimeshiftPromotions, serviceID)
+	return err
 }
 
 const markTimeshiftHandover = `-- name: MarkTimeshiftHandover :execrows
