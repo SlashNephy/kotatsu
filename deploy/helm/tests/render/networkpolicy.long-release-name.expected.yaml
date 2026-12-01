@@ -1,0 +1,172 @@
+---
+# Source: kotatsu/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: long-release-name-for-the-networkpolicy-test-xxxxxxxx-kotatsu-kyusu
+  namespace: default
+  labels:
+    app.kubernetes.io/name: kotatsu
+    app.kubernetes.io/instance: long-release-name-for-the-networkpolicy-test-xxxxxxxx
+    app.kubernetes.io/version: "edge"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: kotatsu-0.0.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kotatsu
+      app.kubernetes.io/instance: long-release-name-for-the-networkpolicy-test-xxxxxxxx
+      app.kubernetes.io/component: kyusu
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: http
+      from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: kotatsu
+              app.kubernetes.io/instance: long-release-name-for-the-networkpolicy-test-xxxxxxxx
+              app.kubernetes.io/component: tenban
+
+
+---
+# Source: kotatsu/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: long-release-name-for-the-networkpolicy-test-xxxxxxxx-kotatsu-mikan
+  namespace: default
+  labels:
+    app.kubernetes.io/name: kotatsu
+    app.kubernetes.io/instance: long-release-name-for-the-networkpolicy-test-xxxxxxxx
+    app.kubernetes.io/version: "edge"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: kotatsu-0.0.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kotatsu
+      app.kubernetes.io/instance: long-release-name-for-the-networkpolicy-test-xxxxxxxx
+      app.kubernetes.io/component: mikan
+  policyTypes:
+    - Ingress
+
+
+---
+# Source: kotatsu/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: long-release-name-for-the-networkpolicy-test-xxxxxxxx-kotatsu-nabe
+  namespace: default
+  labels:
+    app.kubernetes.io/name: kotatsu
+    app.kubernetes.io/instance: long-release-name-for-the-networkpolicy-test-xxxxxxxx
+    app.kubernetes.io/version: "edge"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: kotatsu-0.0.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kotatsu
+      app.kubernetes.io/instance: long-release-name-for-the-networkpolicy-test-xxxxxxxx
+      app.kubernetes.io/component: nabe
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: http
+      from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: kotatsu
+              app.kubernetes.io/instance: long-release-name-for-the-networkpolicy-test-xxxxxxxx
+              app.kubernetes.io/component: tenban
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: kotatsu
+              app.kubernetes.io/instance: long-release-name-for-the-networkpolicy-test-xxxxxxxx
+              app.kubernetes.io/component: mikan
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: kotatsu
+              app.kubernetes.io/instance: long-release-name-for-the-networkpolicy-test-xxxxxxxx
+              app.kubernetes.io/component: kyusu
+
+
+---
+# Source: kotatsu/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: long-release-name-for-the-networkpolicy-test-xxxxxxxx-kotatsu-neko
+  namespace: default
+  labels:
+    app.kubernetes.io/name: kotatsu
+    app.kubernetes.io/instance: long-release-name-for-the-networkpolicy-test-xxxxxxxx
+    app.kubernetes.io/version: "edge"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: kotatsu-0.0.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kotatsu
+      app.kubernetes.io/instance: long-release-name-for-the-networkpolicy-test-xxxxxxxx
+      app.kubernetes.io/component: neko
+  policyTypes:
+    - Ingress
+
+
+---
+# Source: kotatsu/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: long-release-name-for-the-networkpolicy-test-xxxxxxxx-kotatsu-nekonote
+  namespace: default
+  labels:
+    app.kubernetes.io/name: kotatsu
+    app.kubernetes.io/instance: long-release-name-for-the-networkpolicy-test-xxxxxxxx
+    app.kubernetes.io/version: "edge"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: kotatsu-0.0.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kotatsu
+      app.kubernetes.io/instance: long-release-name-for-the-networkpolicy-test-xxxxxxxx
+      app.kubernetes.io/component: nekonote
+  policyTypes:
+    - Ingress
+
+
+---
+# Source: kotatsu/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: long-release-name-for-the-networkpolicy-test-xxxxxxxx-kotatsu-tenban
+  namespace: default
+  labels:
+    app.kubernetes.io/name: kotatsu
+    app.kubernetes.io/instance: long-release-name-for-the-networkpolicy-test-xxxxxxxx
+    app.kubernetes.io/version: "edge"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: kotatsu-0.0.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kotatsu
+      app.kubernetes.io/instance: long-release-name-for-the-networkpolicy-test-xxxxxxxx
+      app.kubernetes.io/component: tenban
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: http
+
+

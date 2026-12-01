@@ -6,7 +6,7 @@
 //   - video.m2ts: 録画の TS。配信 (設計書 7.6) が返す 1 本のファイルを、そのまま書く。
 //   - jikkyo.json: 実況の過去ログ (設計書 7.4)。取れたときだけ置く。
 //   - meta.json: 一覧と再生の画面に出す情報 (OfflineMeta)。ほかを書き終えてから最後に書く。
-// meta.json のないディレクトリは、書きかけで止まった保存なので、一覧を読むときに消す。
+// meta.json のないディレクトリは、書きかけで止まった保存なので、一覧を読むときに、その録画のロックを取ってから消す。
 
 import { useSyncExternalStore } from 'react';
 
@@ -61,22 +61,9 @@ const listeners = new Set<() => void>();
 // controllers は、このタブで保存している録画の中止に使う AbortController。
 const controllers = new Map<string, AbortController>();
 
-// lockName は、録画を保存している間に持つ Web Lock の名前。ほかのタブが、保存している途中のディレクトリを
-// 書きかけの残りとして消したり、同じ録画を重ねて保存したりしないよう、タブをまたいで通知する。
+// lockName は、録画を保存している間と、書きかけの残りを消す間に持つ Web Lock の名前。ほかのタブが保存している途中の
+// ディレクトリを書きかけの残りとして消したり、同じ録画を重ねて保存したりしないよう、タブをまたいで通知する。
 const lockName = (id: string) => `kotatsu-offline-recording:${id}`;
-
-// savingElsewhere は、ほかのタブかこのタブが、録画 id を保存している途中かどうかを返す。
-// Web Locks のないブラウザでは、このタブの保存だけを見る。
-async function savingElsewhere(id: string): Promise<boolean> {
-  if (controllers.has(id)) {
-    return true;
-  }
-  if (navigator.locks === undefined) {
-    return false;
-  }
-
-  return navigator.locks.request(lockName(id), { ifAvailable: true }, (lock) => lock === null);
-}
 
 function publish(next: Partial<Snapshot>) {
   snapshot = { ...snapshot, ...next };
@@ -125,6 +112,46 @@ async function removeDirectory(root: FileSystemDirectoryHandle, id: string) {
   }
 }
 
+// removeLeftover は、書きかけで止まった録画 id のディレクトリを消す。一覧を回る間に、ほかのタブかこのタブが
+// 保存し始めたり、保存し終えたりしていることがあるので、録画のロックを取り、その中で、保存していないことと、
+// meta.json がまだないことを確認してから消す。Web Locks のないブラウザでは、このタブの保存だけを見る。
+async function removeLeftover(root: FileSystemDirectoryHandle, id: string) {
+  const remove = async () => {
+    if (controllers.has(id)) {
+      return;
+    }
+    let directory: FileSystemDirectoryHandle;
+    try {
+      directory = await root.getDirectoryHandle(id);
+    } catch {
+      return;
+    }
+    try {
+      if (parseMeta(await readText(directory, metaName)) !== null) {
+        return;
+      }
+    } catch {
+      // meta.json がないか読めないので、書きかけの残りとして消す。
+    }
+    // 読む間に、このタブで保存し始めていれば消さない。
+    if (controllers.has(id)) {
+      return;
+    }
+    await removeDirectory(root, id);
+  };
+  if (navigator.locks === undefined) {
+    await remove();
+
+    return;
+  }
+  await navigator.locks.request(lockName(id), { ifAvailable: true }, async (lock) => {
+    // ほかのタブが保存している途中なので、消さない。
+    if (lock !== null) {
+      await remove();
+    }
+  });
+}
+
 // refreshOfflineRecordings は、保存した録画の一覧を読み直す。書きかけで止まった保存は、ここで消す。
 export async function refreshOfflineRecordings(): Promise<void> {
   const root = await rootDirectory();
@@ -141,17 +168,14 @@ export async function refreshOfflineRecordings(): Promise<void> {
       meta = null;
     }
     if (meta === null) {
-      // 今保存している録画は、まだ meta.json がないだけなので、消さない。
-      if (!(await savingElsewhere(name))) {
-        leftovers.push(name);
-      }
+      leftovers.push(name);
       continue;
     }
     saved.push(meta);
   }
   // 消せなくても (ほかのタブが開いているなど)、一覧は出す。次に読み直すときに、また消してみる。
   for (const id of leftovers) {
-    await removeDirectory(root, id).catch(() => {});
+    await removeLeftover(root, id).catch(() => {});
   }
   // 新しく放送したものから並べる。
   saved.sort((a, b) => Date.parse(b.startAt) - Date.parse(a.startAt));
@@ -261,13 +285,16 @@ async function writeRecording(source: SaveSource, controller: AbortController): 
     // キャッシュに残すので (src/sw.ts)、オフラインでも字幕を描けるよう、ここで一度読んでおく。
     // JIS X 0213 で足された漢字のファイル (#1520) は、ふだんはその字が出たときに読むが、オフラインでは取りに行けないので、両方とも読む。
     // 保存し終えたと通知してすぐにタブを閉じても残るよう、読み終えるまで待つ。読めなくても、映像の保存は続ける。
+    // 読む間に中止されたら、待たずに抜ける。
     await Promise.all(
       [broadcastFontUrl, broadcastExtendedFontUrl].map((url) =>
-        fetch(url)
+        fetch(url, { signal: controller.signal })
           .then((response) => response.blob())
           .catch(() => {}),
       ),
     );
+    // フォントの読み込みは失敗しても続けるので、中止されたかをここで確認し、中止されていたら meta.json を書かずに消す。
+    controller.signal.throwIfAborted();
 
     const meta: OfflineMeta = {
       version: 1,
@@ -285,6 +312,8 @@ async function writeRecording(source: SaveSource, controller: AbortController): 
       savedAt: new Date().toISOString(),
     };
     await writeText(directory, metaName, JSON.stringify(meta));
+    // meta.json を書く間に中止されたときも、中止を優先して消す。
+    controller.signal.throwIfAborted();
     controllers.delete(source.id);
     setState(source.id, null);
   } catch (error) {

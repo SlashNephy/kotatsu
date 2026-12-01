@@ -74,15 +74,15 @@ func (fakeAuth) Authenticate(_ context.Context, token string) (*auth.Principal, 
 }
 
 type fakeQueries struct {
-	from, to time.Time
+	now, to time.Time
 }
 
 func (f *fakeQueries) ListGuideServices(context.Context, query.ListGuideServicesParams) ([]domain.Service, error) {
 	return services(), nil
 }
 
-func (f *fakeQueries) ListProgramsInRange(_ context.Context, arg query.ListProgramsInRangeParams) ([]domain.Program, error) {
-	f.from, f.to = arg.FromAt, arg.ToAt
+func (f *fakeQueries) ListCurrentAndUpcomingPrograms(_ context.Context, arg query.ListCurrentAndUpcomingProgramsParams) ([]domain.Program, error) {
+	f.now, f.to = arg.Now, arg.ToAt
 
 	return []domain.Program{program()}, nil
 }
@@ -212,7 +212,7 @@ func TestHandler(t *testing.T) {
 			assert.Contains(t, string(body), tt.contains)
 			if tt.name == "guide" {
 				// 放送中の番組と、これから 7 日の番組を取得する。
-				assert.Equal(t, testNow().Add(-time.Hour), queries.from)
+				assert.Equal(t, testNow(), queries.now)
 				assert.Equal(t, testNow().Add(7*24*time.Hour), queries.to)
 			}
 		})

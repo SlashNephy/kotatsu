@@ -31,6 +31,15 @@ FROM programs
 WHERE service_id = ANY(@service_ids::bigint[]) AND end_at > @from_at AND start_at < @to_at
 ORDER BY service_id, start_at, event_id;
 
+-- name: ListCurrentAndUpcomingPrograms :many
+-- now に放送中の番組と、now から to までに始まる番組 (IPTV の XMLTV、#2322)。ListProgramsInRange と同じカラムを返す。
+-- 終了時刻が未定の番組は、終わりを始まりとほぼ同じ時刻で保存するので、始まっていれば、アーカイブへ移すまで放送中とする。
+SELECT service_id, event_id, start_at, end_at, end_undecided, is_free, name, description, extended, genres, audios,
+  related_items
+FROM programs
+WHERE service_id = ANY(@service_ids::bigint[]) AND start_at < @to_at AND (end_undecided OR end_at > @now)
+ORDER BY service_id, start_at, event_id;
+
 -- name: ListArchivedProgramsInRange :many
 -- 時間帯 [from, to) に重なる、放送が終わった番組 (過去の番組表、#1121)。ListProgramsInRange と同じカラムを返す。
 SELECT service_id, event_id, start_at, end_at, end_undecided, is_free, name, description, extended, genres, audios,
@@ -44,10 +53,17 @@ ORDER BY service_id, start_at, event_id;
 SELECT start_at FROM program_archives ORDER BY start_at LIMIT 1;
 
 -- name: ListProgramRecordings :many
--- 番組 (サービス, eventId) の録画のうち、番組の放送時間に重なるもの (#1121)。eventId は使い回されるので、時間でも絞る。
-SELECT * FROM recordings
-WHERE service_id = @service_id AND event_id = @event_id AND start_at < @end_at AND end_at > @start_at
-ORDER BY start_at, id;
+-- 番組 (サービス, eventId, 放送時間) ごとに、番組の放送時間に重なる録画を返す (#1121)。eventId は使い回されるので、時間でも絞る。
+-- 番組表の番組ごとに引かず、まとめて引く (#2368)。番組はサービス、eventId、開始時刻で見分ける。
+WITH k AS (
+  SELECT unnest(@service_ids::bigint[]) AS service_id, unnest(@event_ids::bigint[]) AS event_id,
+    unnest(@start_ats::timestamptz[]) AS start_at, unnest(@end_ats::timestamptz[]) AS end_at
+)
+SELECT k.service_id::bigint AS program_service_id, k.event_id::bigint AS program_event_id,
+  k.start_at::timestamptz AS program_start_at, sqlc.embed(r)
+FROM k
+JOIN recordings r ON r.service_id = k.service_id AND r.event_id = k.event_id AND r.start_at < k.end_at AND r.end_at > k.start_at
+ORDER BY r.start_at, r.id;
 
 -- name: ListRecordedPrograms :many
 -- 番組 (サービス, eventId, 放送時間) のうち、録画のあるものを返す (#1278)。失敗した録画は数えない。

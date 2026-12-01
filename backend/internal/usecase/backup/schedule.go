@@ -46,7 +46,7 @@ const (
 	jobTimeout = time.Hour
 	// recordTimeout は、時間の上限を過ぎて取りやめたバックアップの結果を残すのに使う時間。
 	recordTimeout = 30 * time.Second
-	// FileNamePrefix と FileNameSuffix は、定期のバックアップのファイル名の前と後ろ。この形のファイルだけを、古い世代として消す。
+	// FileNamePrefix と FileNameSuffix は、定期のバックアップのファイル名の前と後ろ。間が作成した時刻 (UTC) の形のファイルだけを、古い世代として消す。
 	FileNamePrefix = "kotatsu-backup-"
 	FileNameSuffix = ".age"
 	// fileNameTimeLayout は、ファイル名に入れる、作成した時刻 (UTC) の形。名前の順が時刻の順になる。
@@ -352,8 +352,8 @@ func (w *Worker) record(ctx context.Context, manual bool, started time.Time, fil
 	})
 }
 
-// Prune は、dir の中の定期のバックアップ (FileNamePrefix と FileNameSuffix の名前のファイル) を、新しいものから generations 個だけ残して消す。
-// ほかの名前のファイルと、書きかけの一時ファイルは消さない。
+// Prune は、dir の中の定期のバックアップ (FileNamePrefix と FileNameSuffix の間が作成した時刻の形の名前のファイル) を、新しいものから generations 個だけ残して消す。
+// ほかの名前のファイルと書きかけの一時ファイルは、世代に数えず、消しもしない。
 func Prune(dir string, generations int) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -362,7 +362,7 @@ func Prune(dir string, generations int) error {
 	names := []string{}
 	for _, entry := range entries {
 		name := entry.Name()
-		if !strings.HasPrefix(name, FileNamePrefix) || !strings.HasSuffix(name, FileNameSuffix) {
+		if !isBackupFileName(name) {
 			continue
 		}
 		// ファイルシステムによっては、一覧で種類が分からないので (DT_UNKNOWN)、ファイルの情報で確認する。
@@ -380,4 +380,20 @@ func Prune(dir string, generations int) error {
 	}
 
 	return errors.Join(errs...)
+}
+
+// isBackupFileName は、name が write の書く形の名前かを返す。接頭辞と拡張子の間を時刻として読み、同じ形に書き戻して元の名前と一致するものだけを認める。
+// この形の名前どうしでは、名前の順が時刻の順になる。
+func isBackupFileName(name string) bool {
+	stamp, ok := strings.CutPrefix(name, FileNamePrefix)
+	if !ok {
+		return false
+	}
+	stamp, ok = strings.CutSuffix(stamp, FileNameSuffix)
+	if !ok {
+		return false
+	}
+	t, err := time.Parse(fileNameTimeLayout, stamp)
+
+	return err == nil && t.Format(fileNameTimeLayout) == stamp
 }

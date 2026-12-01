@@ -85,6 +85,8 @@ func (e *Elector) lead(ctx context.Context, generation int64, lead Lead, ticker 
 	gracePeriod := e.ttl - e.renewInterval
 	deadline := time.NewTimer(gracePeriod)
 	defer deadline.Stop()
+	// deadline が切れる時刻。延長の上限に使う。clock.Real の Now は単調時計の読みを落とすので、time.Now で数える。
+	deadlineAt := time.Now().Add(gracePeriod)
 
 	stop := func(reason string) error {
 		cancel()
@@ -109,9 +111,14 @@ func (e *Elector) lead(ctx context.Context, generation int64, lead Lead, ticker 
 		case <-deadline.C:
 			return stop("could not renew the lease in time")
 		case <-ticker.C:
-			renewedAt, err := e.manager.Renew(ctx, generation)
+			renewedAt, err := e.renew(ctx, generation, deadlineAt)
 			if errors.Is(err, ErrLost) {
 				return stop("lease lost")
+			}
+			if err != nil && ctx.Err() == nil && !time.Now().Before(deadlineAt) {
+				// 延長が DB で詰まったまま、deadline を過ぎた。ticker.C も溜まっているので、continue すると、
+				// deadline.C より先に延長を選び直すことがある。
+				return stop("could not renew the lease in time")
 			}
 			if err != nil {
 				// 一時的な DB の障害かもしれないので、deadline までは延長を試み続ける。
@@ -120,9 +127,20 @@ func (e *Elector) lead(ctx context.Context, generation int64, lead Lead, ticker 
 				continue
 			}
 			// 延長の要求を出した時刻から数え直す。DB の期限も同じ時刻から数えている。
-			deadline.Reset(gracePeriod - e.clock.Now().Sub(renewedAt))
+			remaining := gracePeriod - e.clock.Now().Sub(renewedAt)
+			deadline.Reset(remaining)
+			deadlineAt = time.Now().Add(remaining)
 		}
 	}
+}
+
+// renew は generation の世代のリースを延長する。延長が DB で詰まっても deadlineAt で止まるよう、ctx に期限を付ける (#2313)。
+// 期限がないと、延長が返らない間は deadline を受け取れず、リースを失ってもリーダーを降りない。
+func (e *Elector) renew(ctx context.Context, generation int64, deadlineAt time.Time) (time.Time, error) {
+	renewCtx, cancel := context.WithDeadline(ctx, deadlineAt)
+	defer cancel()
+
+	return e.manager.Renew(renewCtx, generation)
 }
 
 // release はリースを手放す。終了のシグナルで ctx が終わっていても手放せるよう、別の context を使う。

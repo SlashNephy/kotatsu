@@ -28,6 +28,7 @@ ORDER BY p.start_at, p.service_id, p.event_id;
 
 -- name: TakeDueWatchReservations :many
 -- 通知を送る時刻 (放送の開始からユーザーの設定の分だけ前) を過ぎ、放送が終わっていない視聴予約を消して返す。
+-- 終了時刻が未定の番組は、終わりを始まりとほぼ同じ時刻で保存するので、アーカイブへ移すまで放送が終わっていないとする (#2321)。
 -- 消した行を返すので、nekonote が何台あっても、同じ視聴予約を二度は通知しない。
 -- 通知した番組は、手で外した番組と同じく保存し、視聴ルールが付け直さないようにする。放送が遅れたり、通知を何分前に送るかを
 -- 縮めたりして、通知の時刻がまた先になっても、二度は通知しない (#1093)。
@@ -38,7 +39,7 @@ WITH due AS (
   WHERE p.service_id = w.service_id AND p.event_id = w.event_id
     AND u.id = w.user_id
     AND p.start_at - make_interval(mins => coalesce(us.watch_reminder_minutes, 5)) <= @now
-    AND p.end_at > @now
+    AND (p.end_undecided OR p.end_at > @now)
   RETURNING w.user_id, w.service_id, w.event_id
 ), notified AS (
   INSERT INTO watch_rule_dismissals (user_id, service_id, event_id, created_at)
@@ -52,10 +53,12 @@ JOIN services s ON s.id = due.service_id
 ORDER BY p.start_at, due.service_id, due.event_id, due.user_id;
 
 -- name: PruneWatchReservations :execrows
--- 放送が終わった番組と、EPG から消えた番組の視聴予約を消す。
+-- 放送が終わった番組と、EPG から消えた番組の視聴予約を消す。終了時刻が未定の番組は、TakeDueWatchReservations と同じく、
+-- 放送が終わっていないとする (#2321)。
 DELETE FROM watch_reservations w
 WHERE NOT EXISTS (
-  SELECT 1 FROM programs p WHERE p.service_id = w.service_id AND p.event_id = w.event_id AND p.end_at > @now
+  SELECT 1 FROM programs p
+  WHERE p.service_id = w.service_id AND p.event_id = w.event_id AND (p.end_undecided OR p.end_at > @now)
 );
 
 -- name: GetWatchReminderMinutes :one

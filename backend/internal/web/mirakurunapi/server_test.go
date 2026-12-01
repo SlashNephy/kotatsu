@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -314,6 +315,42 @@ func TestServerStream(t *testing.T) {
 				return
 			}
 			require.ErrorIs(t, err, tt.wantErr)
+		})
+	}
+}
+
+// TestServerStreamHead は、ストリームのパスへの HEAD に、チューナーを開かずに答えることを確認する (#2327)。
+func TestServerStreamHead(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		path string
+	}{
+		{name: "サービス", path: "/api/services/3273601024/stream"},
+		{name: "チャンネル", path: "/api/channels/GR/32736/stream"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			source := testSource()
+			var opened atomic.Int32
+			source.streams[3273601024] = func() (io.ReadCloser, error) {
+				opened.Add(1)
+
+				return io.NopCloser(bytes.NewReader([]byte{0x47})), nil
+			}
+			server := httptest.NewServer(mirakurunapi.NewServer(source, "2026.11.0", slog.New(slog.DiscardHandler)))
+			t.Cleanup(server.Close)
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodHead, server.URL+tt.path, nil)
+			require.NoError(t, err)
+			res, err := server.Client().Do(req)
+			require.NoError(t, err)
+			defer res.Body.Close()
+			assert.Equal(t, http.StatusOK, res.StatusCode)
+			assert.Equal(t, "video/MP2T", res.Header.Get("Content-Type"))
+			assert.Zero(t, opened.Load())
 		})
 	}
 }

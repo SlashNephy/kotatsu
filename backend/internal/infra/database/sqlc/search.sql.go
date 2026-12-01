@@ -52,15 +52,13 @@ WHERE s.service_type = ANY($1::bigint[])
     SELECT 1
     FROM generate_subscripts($12::text[], 1) AS k (i)
     WHERE NOT (
-      (($13::boolean[])[k.i] AND CASE WHEN ($14::boolean[])[k.i]
-        THEN c.name_normalized LIKE ($12::text[])[k.i] ELSE c.name_normalized ILIKE ($12::text[])[k.i] END)
-      OR (($15::boolean[])[k.i] AND CASE WHEN ($14::boolean[])[k.i]
-        THEN c.description_normalized LIKE ($12::text[])[k.i] ELSE c.description_normalized ILIKE ($12::text[])[k.i] END)
+      (($13::boolean[])[k.i] AND c.name_normalized LIKE ($12::text[])[k.i])
+      OR (($14::boolean[])[k.i] AND c.description_normalized LIKE ($12::text[])[k.i])
     )
   )
-  AND (c.start_at, c.service_id, c.event_id) > ($16::timestamptz, $17::bigint, $18::bigint)
+  AND (c.start_at, c.service_id, c.event_id) > ($15::timestamptz, $16::bigint, $17::bigint)
 ORDER BY c.start_at, c.service_id, c.event_id
-LIMIT $19::integer
+LIMIT $18::integer
 `
 
 type SearchProgramCandidatesParams struct {
@@ -77,7 +75,6 @@ type SearchProgramCandidatesParams struct {
 	FreeOnly             bool
 	KeywordPatterns      []string
 	KeywordInName        []bool
-	KeywordCaseSensitive []bool
 	KeywordInDescription []bool
 	AfterStartAt         time.Time
 	AfterServiceID       int64
@@ -109,6 +106,8 @@ type SearchProgramCandidatesRow struct {
 // ジャンルの中分類とキーワードは、ルールの照合と同じ照合関数で、Go で判定する (設計書 3.5)。
 // include_archive なら、開始時刻が [archive_from, archive_to) の放送の終わった番組 (アーカイブと、まだ移していない番組) も含める。
 // キーワードのうち、正規表現でなく、番組名と概要だけを見るものは、正規化したカラムの LIKE で粗く絞る (keyword_*)。
+// 大文字と小文字を区別しないキーワードも ILIKE を使わない。ILIKE は照合関数と畳み方が違うので、パターンの側で、
+// 大文字と小文字で形の変わる文字を任意の 1 文字にして渡す (#2382)。
 // 最終的な判定は Go の照合関数で行うので、ここでは一致しうる番組を落とさないことだけを守る。
 // 照合には、ルールの照合と同じく正規化したカラムを使い、候補ごとに正規化し直さない (#852)。
 // UNION ALL の各サブクエリは、絞り込みも結合も持たない 1 つのテーブルにする。サブクエリに WHERE や JOIN があると、PostgreSQL はサブクエリを親に引き上げず、
@@ -129,7 +128,6 @@ func (q *Queries) SearchProgramCandidates(ctx context.Context, arg SearchProgram
 		arg.FreeOnly,
 		arg.KeywordPatterns,
 		arg.KeywordInName,
-		arg.KeywordCaseSensitive,
 		arg.KeywordInDescription,
 		arg.AfterStartAt,
 		arg.AfterServiceID,
@@ -214,17 +212,15 @@ WHERE s.service_type = ANY($1::bigint[])
     SELECT 1
     FROM generate_subscripts($12::text[], 1) AS k (i)
     WHERE NOT (
-      (($13::boolean[])[k.i] AND CASE WHEN ($14::boolean[])[k.i]
-        THEN c.name_normalized LIKE ($12::text[])[k.i] ELSE c.name_normalized ILIKE ($12::text[])[k.i] END)
-      OR (($15::boolean[])[k.i] AND CASE WHEN ($14::boolean[])[k.i]
-        THEN c.description_normalized LIKE ($12::text[])[k.i] ELSE c.description_normalized ILIKE ($12::text[])[k.i] END)
+      (($13::boolean[])[k.i] AND c.name_normalized LIKE ($12::text[])[k.i])
+      OR (($14::boolean[])[k.i] AND c.description_normalized LIKE ($12::text[])[k.i])
     )
   )
   -- キーワードが必ず含む gram をすべて持つ番組に絞る。gram を埋めていない番組は、落とさずに候補に残す。
-  AND (c.search_grams @> $16::text[] OR c.search_grams IS NULL)
-  AND (c.start_at, c.service_id, c.event_id) > ($17::timestamptz, $18::bigint, $19::bigint)
+  AND (c.search_grams @> $15::text[] OR c.search_grams IS NULL)
+  AND (c.start_at, c.service_id, c.event_id) > ($16::timestamptz, $17::bigint, $18::bigint)
 ORDER BY c.start_at, c.service_id, c.event_id
-LIMIT $20::integer
+LIMIT $19::integer
 `
 
 type SearchProgramCandidatesByGramsParams struct {
@@ -241,7 +237,6 @@ type SearchProgramCandidatesByGramsParams struct {
 	FreeOnly             bool
 	KeywordPatterns      []string
 	KeywordInName        []bool
-	KeywordCaseSensitive []bool
 	KeywordInDescription []bool
 	RequiredGrams        []string
 	AfterStartAt         time.Time
@@ -289,7 +284,6 @@ func (q *Queries) SearchProgramCandidatesByGrams(ctx context.Context, arg Search
 		arg.FreeOnly,
 		arg.KeywordPatterns,
 		arg.KeywordInName,
-		arg.KeywordCaseSensitive,
 		arg.KeywordInDescription,
 		arg.RequiredGrams,
 		arg.AfterStartAt,
