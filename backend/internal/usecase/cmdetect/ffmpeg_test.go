@@ -56,9 +56,9 @@ func TestNewSignals(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// first と last は、最初と最後の映像の PTS。keyframe は、最初の I フレームの PTS (分からなければ nil)。
-		first, last int64
-		keyframe    *int64
+		// first は、最初の映像の PTS。ticks は、最初から最後の映像までのティックの数。keyframe は、最初の I フレームの PTS (分からなければ nil)。
+		first, ticks int64
+		keyframe     *int64
 		// scenes と silences は、FFmpeg が出す PTS のままの時刻 (秒)。
 		scenes   []float64
 		silences [][2]float64
@@ -67,30 +67,56 @@ func TestNewSignals(t *testing.T) {
 	}{
 		{
 			name:  "時刻を、最初の映像からの秒にそろえる",
-			first: 90_000 * 100, last: 90_000 * 1900,
+			first: 90_000 * 100, ticks: 90_000 * 1800,
 			scenes: []float64{160.5}, silences: [][2]float64{{110, 111}}, audio: []int64{90_000 * 120},
 			want: &cmdetect.Signals{Silences: [][2]float64{{10, 11}}, Scenes: []float64{60.5}, AudioChanges: []float64{20}, Duration: 1800},
 		},
 		{
 			// 録画の先頭の、最初の I フレームより前の PES (0.5 秒) は、再生に入らないので、時刻の 0 にしない (#1811)。
 			name:  "時刻を、最初の I フレームからの秒にそろえる",
-			first: 90_000 * 100, last: 90_000 * 1900, keyframe: new(int64(90_000*100 + 45_000)),
+			first: 90_000 * 100, ticks: 90_000 * 1800, keyframe: new(int64(90_000*100 + 45_000)),
 			scenes: []float64{160.5}, silences: [][2]float64{{100.2, 100.8}, {110, 111}}, audio: []int64{90_000 * 120},
 			want: &cmdetect.Signals{Silences: [][2]float64{{-0.3, 0.3}, {9.5, 10.5}}, Scenes: []float64{60}, AudioChanges: []float64{19.5}, Duration: 1799.5},
 		},
 		{
 			name: "PTS が一周しても、続けて数える",
 			// 33 ビットの PTS が一周する 10 秒前から始まる録画。FFmpeg は一周した後の時刻を、一周の分を足して出す。
-			first: 1<<33 - 90_000*10, last: 90_000 * 50,
+			first: 1<<33 - 90_000*10, ticks: 90_000 * 60,
 			scenes: []float64{float64(1<<33+90_000*20) / 90_000}, silences: [][2]float64{}, audio: []int64{90_000 * 5},
 			want: &cmdetect.Signals{Silences: [][2]float64{}, Scenes: []float64{30}, AudioChanges: []float64{15}, Duration: 60},
+		},
+		{
+			name: "FFmpeg が一周する前の時刻を負にして出しても、続けて数える",
+			// 一周する直前から始まる録画では、FFmpeg は一周する前の時刻から一周の分を引いて出す。
+			first: 1<<33 - 90_000*10, ticks: 90_000 * 60,
+			scenes: []float64{-5}, silences: [][2]float64{{-1, 20}}, audio: []int64{},
+			want: &cmdetect.Signals{Silences: [][2]float64{{9, 30}}, Scenes: []float64{5}, AudioChanges: []float64{}, Duration: 60},
+		},
+		{
+			// PTS の差は半周 (約 13 時間 15 分) を超えると負の側に回り込む (#2318)。
+			name:  "13 時間 15 分を超える録画でも、時刻と長さを負の側に回り込ませない",
+			first: 90_000 * 100, ticks: 90_000 * 20 * 3600,
+			scenes: []float64{100 + 14*3600}, silences: [][2]float64{{100 + 15*3600, 101 + 15*3600}}, audio: []int64{90_000 * (100 + 16*3600)},
+			want: &cmdetect.Signals{
+				Silences: [][2]float64{{15 * 3600, 15*3600 + 1}}, Scenes: []float64{14 * 3600}, AudioChanges: []float64{16 * 3600}, Duration: 20 * 3600,
+			},
+		},
+		{
+			name: "一周する直前から始まる 13 時間 15 分を超える録画でも、時刻と長さを負の側に回り込ませない",
+			// 録画の PTS は 33 ビットで一周したままの値になり、FFmpeg は一周した後の時刻を、一周の分を足して出す。
+			first: 1<<33 - 90_000*10, ticks: 90_000 * 20 * 3600,
+			scenes: []float64{float64(1<<33+90_000*14*3600) / 90_000}, silences: [][2]float64{}, audio: []int64{90_000 * 15 * 3600},
+			want: &cmdetect.Signals{Silences: [][2]float64{}, Scenes: []float64{14*3600 + 10}, AudioChanges: []float64{15*3600 + 10}, Duration: 20 * 3600},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := cmdetect.NewSignals(&ts.Cues{FirstVideoPTS: &tt.first, LastVideoPTS: &tt.last, FirstKeyframePTS: tt.keyframe, FirstAudioPTS: nil, AudioChanges: tt.audio}, tt.scenes, tt.silences)
+			last := (tt.first + tt.ticks) % (1 << 33)
+			got, err := cmdetect.NewSignals(&ts.Cues{
+				FirstVideoPTS: &tt.first, LastVideoPTS: &last, VideoTicks: tt.ticks, FirstKeyframePTS: tt.keyframe, FirstAudioPTS: nil, AudioChanges: tt.audio,
+			}, tt.scenes, tt.silences)
 			require.NoError(t, err)
 			assert.InDelta(t, tt.want.Duration, got.Duration, 0.001)
 			assert.InDeltaSlice(t, tt.want.Scenes, got.Scenes, 0.001)
@@ -107,6 +133,6 @@ func TestNewSignals(t *testing.T) {
 func TestNewSignalsWithoutVideo(t *testing.T) {
 	t.Parallel()
 
-	_, err := cmdetect.NewSignals(&ts.Cues{FirstVideoPTS: nil, LastVideoPTS: nil, FirstKeyframePTS: nil, FirstAudioPTS: nil, AudioChanges: []int64{}}, []float64{}, [][2]float64{})
+	_, err := cmdetect.NewSignals(&ts.Cues{FirstVideoPTS: nil, LastVideoPTS: nil, VideoTicks: 0, FirstKeyframePTS: nil, FirstAudioPTS: nil, AudioChanges: []int64{}}, []float64{}, [][2]float64{})
 	assert.ErrorIs(t, err, cmdetect.ErrNoVideo)
 }

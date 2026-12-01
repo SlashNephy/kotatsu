@@ -329,6 +329,49 @@ func TestRunOnceKeepsRecordingReservations(t *testing.T) {
 	assert.Contains(t, others, result.NewConflicts[0])
 }
 
+// TestRunOnceKeepsPartialRecordingPartial は、一部のみの予定で録り始めた予約が、優先度の高い予約から
+// チューナーを取り返さないことを確認する (#2300)。地上波のチューナーは 2 本ある。
+func TestRunOnceKeepsPartialRecordingPartial(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	// 低い予約は 13:30〜14:30 に延ばす。優先度の高い 2 件の 14:00 の番組 (eventId 7) が、14:00 からチューナーを 2 本とも使う。
+	low := f.reserve(t, 0, nil)
+	_, err := f.pool.Exec(t.Context(), "UPDATE reservations SET end_at = end_at + interval '30 minutes' WHERE id = $1", low)
+	require.NoError(t, err)
+	high := make([]uuid.UUID, 0, 2)
+	for _, service := range []int{1, 2} {
+		reservation, _, err := f.reservations.CreateProgram(t.Context(), f.pool, audit.System("test"), &reserve.ProgramInput{
+			ServiceID: grService(service), EventID: 7, FollowEventRelay: true, Overrides: &domain.RecordingOverrides{Priority: new(10)},
+		})
+		require.NoError(t, err)
+		high = append(high, reservation.ID)
+	}
+	f.runOnce(t)
+	planned := func(id uuid.UUID) [4]any {
+		var state string
+		var tuner *int64
+		var start, end time.Time
+		require.NoError(t, f.pool.QueryRow(t.Context(),
+			"SELECT assignment_state, assigned_tuner, planned_start_at, planned_end_at FROM reservations WHERE id = $1", id).
+			Scan(&state, &tuner, &start, &end))
+
+		return [4]any{state, tuner, start.UTC(), end.UTC()}
+	}
+	before := planned(low)
+	require.Equal(t, string(domain.AssignmentStatePartial), before[0])
+
+	// 低い予約が録り始めた後も、14:00 までの一部のみのままで、優先度の高い予約は競合にならない。
+	// 優先度の高い予約は、まだ録り始めていないので、チューナーを入れ替えることはある。
+	f.clock.Advance(80 * time.Minute)
+	result := f.runOnce(t)
+	assert.Equal(t, before, planned(low))
+	for _, id := range high {
+		assert.Equal(t, string(domain.AssignmentStateOK), f.stored(t, id).state)
+	}
+	assert.Empty(t, result.NewConflicts)
+}
+
 // TestRunRecomputesOnReservationChanges は、予約が変わると、その通知を受けて計算し直すことを確認する。
 func TestRunRecomputesOnReservationChanges(t *testing.T) {
 	t.Parallel()

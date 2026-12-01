@@ -91,6 +91,14 @@ func noPools() config.Storage {
 	return config.Storage{Pools: map[string]string{}, PoolOrder: []string{}, Libraries: map[string]string{}}
 }
 
+// mntMain は、プール main のマウント先。
+const mntMain = "/mnt/main"
+
+// zzAndAA は、マージキーと別名の確認で使う 2 つのプール。書いた順 (zz、aa) が ID の昇順と逆になるように選んでいる。
+func zzAndAA() map[string]string {
+	return map[string]string{"zz": "/mnt/zz", "aa": "/mnt/aa"}
+}
+
 func TestLoadPrecedence(t *testing.T) {
 	t.Parallel()
 
@@ -402,7 +410,66 @@ func TestLoadStorage(t *testing.T) {
 			yaml: "storage:\n  pools:\n    sub-2: /mnt/sub\n    main: /mnt/main\n  data_dir: /var/lib/kotatsu\n",
 			env:  map[string]string{envKeyURL: envURL},
 			want: config.Storage{
-				Pools: map[string]string{poolMain: "/mnt/main", "sub-2": "/mnt/sub"}, PoolOrder: []string{"sub-2", poolMain}, DataDir: varLibKotatsu, Libraries: map[string]string{},
+				Pools: map[string]string{poolMain: mntMain, "sub-2": "/mnt/sub"}, PoolOrder: []string{"sub-2", poolMain}, DataDir: varLibKotatsu, Libraries: map[string]string{},
+			},
+		},
+		{
+			// マージキーで入れたプールも、ID の昇順ではなく、書いた順に並べる (#2310)。
+			name: "storage pools merged with a merge key",
+			yaml: "storage:\n  pools:\n    <<: {zz: /mnt/zz, aa: /mnt/aa}\n  data_dir: /var/lib/kotatsu\n",
+			env:  map[string]string{envKeyURL: envURL},
+			want: config.Storage{
+				Pools: zzAndAA(), PoolOrder: []string{"zz", "aa"}, DataDir: varLibKotatsu, Libraries: map[string]string{},
+			},
+		},
+		{
+			// マージキーで入れたプールは << の位置に並べる。同じ ID は、直に書いたほうの値と位置を使う。
+			// 並びで渡した対応は前のものを優先する。
+			name: "merged storage pools at the position of the merge key",
+			yaml: "storage:\n  pools:\n    first: /mnt/first\n    <<: [{zz: /mnt/zz, main: /mnt/other}, {aa: /mnt/aa, zz: /mnt/zz2}]\n" +
+				"    main: /mnt/main\n  data_dir: /var/lib/kotatsu\n",
+			env: map[string]string{envKeyURL: envURL},
+			want: config.Storage{
+				Pools:     map[string]string{"first": "/mnt/first", "zz": "/mnt/zz", "aa": "/mnt/aa", poolMain: mntMain},
+				PoolOrder: []string{"first", "zz", "aa", poolMain}, DataDir: varLibKotatsu, Libraries: map[string]string{},
+			},
+		},
+		{
+			// マージした対応の中のマージキーも解決する。
+			name: "storage pools merged with a nested merge key",
+			yaml: "storage:\n  pools:\n    <<: {<<: {zz: /mnt/zz}, aa: /mnt/aa}\n  data_dir: /var/lib/kotatsu\n",
+			env:  map[string]string{envKeyURL: envURL},
+			want: config.Storage{
+				Pools: zzAndAA(), PoolOrder: []string{"zz", "aa"}, DataDir: varLibKotatsu, Libraries: map[string]string{},
+			},
+		},
+		{
+			// 別名で書いたプールも別名の指す対応に書いた順に並べる。
+			name: "storage pools given by an alias",
+			yaml: "storage:\n  <<: {pools: &pools {zz: /mnt/zz, aa: /mnt/aa}}\n  pools: *pools\n  data_dir: /var/lib/kotatsu\n",
+			env:  map[string]string{envKeyURL: envURL},
+			want: config.Storage{
+				Pools: zzAndAA(), PoolOrder: []string{"zz", "aa"}, DataDir: varLibKotatsu, Libraries: map[string]string{},
+			},
+		},
+		{
+			// マージキーに別名の並びを渡しても、別名の指す対応を並びの順に読む。
+			name: "storage pools merged from aliases",
+			yaml: "storage:\n  <<: [{pools: &zz {zz: /mnt/zz}}, {pools: &aa {aa: /mnt/aa}}]\n  pools:\n    <<: [*zz, *aa]\n" +
+				"  data_dir: /var/lib/kotatsu\n",
+			env: map[string]string{envKeyURL: envURL},
+			want: config.Storage{
+				Pools: zzAndAA(), PoolOrder: []string{"zz", "aa"}, DataDir: varLibKotatsu, Libraries: map[string]string{},
+			},
+		},
+		{
+			// 別名で書いたプール ID はアンカーの名前ではなく、別名の指す ID で並べる。
+			name: "storage pool id given by an alias",
+			yaml: "storage:\n  <<: {pools: {&first zz: /mnt/other}}\n  pools:\n    *first : /mnt/zz\n    aa: /mnt/aa\n" +
+				"  data_dir: /var/lib/kotatsu\n",
+			env: map[string]string{envKeyURL: envURL},
+			want: config.Storage{
+				Pools: zzAndAA(), PoolOrder: []string{"zz", "aa"}, DataDir: varLibKotatsu, Libraries: map[string]string{},
 			},
 		},
 		{
@@ -435,7 +502,7 @@ func TestLoadStorage(t *testing.T) {
 			yaml: "storage:\n  pools:\n    main: /mnt/main\n  data_dir: /mnt/main-data\n  timeshift_dir: /mnt/main2\n",
 			env:  map[string]string{envKeyURL: envURL},
 			want: config.Storage{
-				Pools: map[string]string{poolMain: "/mnt/main"}, PoolOrder: []string{poolMain}, DataDir: "/mnt/main-data", TimeshiftDir: "/mnt/main2", Libraries: map[string]string{},
+				Pools: map[string]string{poolMain: mntMain}, PoolOrder: []string{poolMain}, DataDir: "/mnt/main-data", TimeshiftDir: "/mnt/main2", Libraries: map[string]string{},
 			},
 		},
 		{

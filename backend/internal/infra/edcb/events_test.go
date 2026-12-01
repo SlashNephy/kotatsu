@@ -2,7 +2,9 @@ package edcb_test
 
 import (
 	"encoding/binary"
+	"io"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -77,29 +79,71 @@ func TestTunerServerEventsWhenBusy(t *testing.T) {
 	require.ErrorIs(t, err, edcb.ErrBusy)
 }
 
-func TestTunerServerEventsAfterResponseTimeout(t *testing.T) {
+func TestTunerServerEventsClosedWithoutNotification(t *testing.T) {
 	t.Parallel()
 
-	// EpgTimerSrv は、保留した問い合わせを、応答の上限の時間が過ぎると、応答せずに閉じる。
-	// ストリームは終わらせず、同じ巡回カウンタで待ち直し、その後の通知を返す。
-	s := newFakeServer(t, map[uint32]reply{2200: {status: 0, payload: nil, stream: nil, hold: true, drop: false}})
-	s.queued[2200] = []reply{
-		notification(edcb.NotifyUpdateSrvStatus, 5),
-		{status: 0, payload: nil, stream: nil, hold: false, drop: true},
-		{status: 0, payload: nil, stream: nil, hold: false, drop: true},
-		notification(edcb.NotifyUpdateEPGData, 6),
+	tests := []struct {
+		name string
+		// delay は、保留した問い合わせを、応答せずに閉じるまでの時間。
+		delay time.Duration
+		// wantEvent が nil なら、Next はエラーを返す。
+		wantEvent  *tunerserver.Event
+		wantCounts []uint32
+	}{
+		// EpgTimerSrv は保留した問い合わせを、応答の上限の時間 (1 秒以上) が過ぎると応答せずに閉じる。
+		// ストリームは終わらせず、同じ巡回カウンタで待ち直し、その後の通知を返す。
+		{
+			name: "after the response timeout", delay: 1100 * time.Millisecond,
+			wantEvent: &tunerserver.Event{Type: tunerserver.EventTypeEPGChanged, ServiceID: 0}, wantCounts: []uint32{0, 5, 5},
+		},
+		// 応答の上限の時間より早く閉じるなら、待ち直さずにエラーを返し、呼び出し元のバックオフに任せる (#2316)。
+		{name: "immediately", delay: 0, wantEvent: nil, wantCounts: []uint32{0, 5}},
 	}
-	stream, err := edcb.NewTunerServer(s.client(t), nil).OpenEvents(t.Context())
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = stream.Close() })
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	event, err := stream.Next()
-	require.NoError(t, err)
-	assert.Equal(t, &tunerserver.Event{Type: tunerserver.EventTypeEPGChanged, ServiceID: 0}, event)
-	received := s.received()
-	counts := make([]uint32, 0, len(received))
-	for _, r := range received[:4] {
-		counts = append(counts, binary.LittleEndian.Uint32(r.body[2:]))
+			s := newFakeServer(t, map[uint32]reply{2200: {status: 0, payload: nil, stream: nil, hold: true, drop: false}})
+			s.queued[2200] = []reply{
+				notification(edcb.NotifyUpdateSrvStatus, 5),
+				{status: 0, payload: nil, stream: nil, hold: false, drop: true, delay: tt.delay},
+				notification(edcb.NotifyUpdateEPGData, 6),
+			}
+			stream, err := edcb.NewTunerServer(s.client(t), nil).OpenEvents(t.Context())
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = stream.Close() })
+
+			type result struct {
+				event *tunerserver.Event
+				err   error
+			}
+			done := make(chan result, 1)
+			go func() {
+				event, err := stream.Next()
+				done <- result{event: event, err: err}
+			}()
+			var got result
+			select {
+			case got = <-done:
+			case <-time.After(testWait):
+				require.FailNow(t, "Next did not return", "received %d requests", len(s.received()))
+			}
+			if tt.wantEvent != nil {
+				require.NoError(t, got.err)
+				assert.Equal(t, tt.wantEvent, got.event)
+			} else {
+				require.ErrorIs(t, got.err, io.EOF)
+			}
+			received := s.received()
+			counts := make([]uint32, 0, len(received))
+			for _, r := range received[:min(len(received), len(tt.wantCounts))] {
+				counts = append(counts, binary.LittleEndian.Uint32(r.body[2:]))
+			}
+			assert.Equal(t, tt.wantCounts, counts)
+			if tt.wantEvent == nil {
+				// エラーを返した後は、つなぎ直さない。
+				assert.Len(t, received, len(tt.wantCounts))
+			}
+		})
 	}
-	assert.Equal(t, []uint32{0, 5, 5, 5}, counts)
 }

@@ -97,6 +97,40 @@ func TestCueScanner(t *testing.T) {
 	assert.Equal(t, []int64{10000, 30000}, cues.AudioChanges)
 }
 
+// TestCueScannerVideoTicks は、最初の映像の PES から最後の映像の PES までのティックの数を、PTS の半周を超えても数えることを確認する (#2318)。
+func TestCueScannerVideoTicks(t *testing.T) {
+	t.Parallel()
+
+	const hour = 3600 * ts.PTSClock
+	tests := []struct {
+		name string
+		// first は、最初の映像の PES の PTS。PES は 1 時間おきに hours 個続ける。
+		first uint64
+		hours int64
+	}{
+		{name: "PTS の差が半周 (約 13 時間 15 分) を超えても、負の側に回り込まない", first: 1000, hours: 20},
+		{name: "33 ビットの PTS が一周する直前から始まっても、続けて数える", first: 1<<33 - 1000, hours: 20},
+		{name: "映像の PES が 1 つなら、0 になる", first: 1000, hours: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var patCC, pmtCC, videoCC byte
+			pkts := psiPackets(0x0000, &patCC, patSection(0, map[uint16]uint16{programNum: pmtPID}))
+			pkts = append(pkts, psiPackets(pmtPID, &pmtCC, pmtSection(0, esEntry{streamType: 0x02, pid: videoPID}))...)
+			for i := range tt.hours + 1 {
+				pkts = append(pkts, pesPacket(videoPID, &videoCC, 0xE0, (tt.first+uint64(i*hour))%(1<<33), nil))
+			}
+
+			scanner := ts.NewCueScanner(programNum)
+			_, err := scanner.Write(join(pkts))
+			require.NoError(t, err)
+			assert.Equal(t, tt.hours*hour, scanner.Cues().VideoTicks)
+		})
+	}
+}
+
 func TestCueScannerServiceFallback(t *testing.T) {
 	t.Parallel()
 

@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -173,20 +174,39 @@ func TestTunerServerOpenServiceStream(t *testing.T) {
 func TestTunerServerOpenServiceStreamFails(t *testing.T) {
 	t.Parallel()
 
+	// held は、中継の要求を受けたまま、応答を返さない EpgTimerSrv (#2315)。
+	held := reply{status: 0, payload: nil, stream: nil, hold: true, drop: false}
 	tests := []struct {
 		name      string
 		serviceID int64
 		// busy なら、ID をほかの人が使っている。
-		busy        bool
-		openStatus  uint32
-		want        error
-		wantRelease []int32
+		busy       bool
+		openStatus uint32
+		// relay は、中継の要求に、既定の応答より先に返す応答。
+		relay        []reply
+		want         error
+		wantRelease  []int32
+		wantCommands []uint32
 	}{
-		{name: "unknown service", serviceID: 3273601999, busy: false, openStatus: 1, want: tunerserver.ErrNotFound, wantRelease: []int32{}},
-		{name: "no free ID", serviceID: 3273601024, busy: true, openStatus: 1, want: tunerserver.ErrTunerUnavailable, wantRelease: []int32{}},
+		{
+			name: "unknown service", serviceID: 3273601999, busy: false, openStatus: 1, relay: nil,
+			want: tunerserver.ErrNotFound, wantRelease: []int32{}, wantCommands: []uint32{1060},
+		},
+		{
+			name: "no free ID", serviceID: 3273601024, busy: true, openStatus: 1, relay: nil,
+			want: tunerserver.ErrTunerUnavailable, wantRelease: []int32{}, wantCommands: []uint32{1060, 2060},
+		},
 		// EDCB がチューナーを開けなければ、ID を返す。EDCB は、空きがないときと受信できないときを分けずに返すので、
 		// 選局の失敗 (ErrTuningFailed) にはせず、空きがないものとする (#1519)。
-		{name: "no tuner", serviceID: 3273601024, busy: false, openStatus: 0, want: tunerserver.ErrTunerUnavailable, wantRelease: []int32{1000}},
+		{
+			name: "no tuner", serviceID: 3273601024, busy: false, openStatus: 0, relay: nil,
+			want: tunerserver.ErrTunerUnavailable, wantRelease: []int32{1000}, wantCommands: []uint32{1060, 2060, 1073, 1074},
+		},
+		// 中継の応答が来なければ、期限で諦め、NetworkTV を閉じて ID を返す (#2315)。
+		{
+			name: "no relay response", serviceID: 3273601024, busy: false, openStatus: 1, relay: []reply{held},
+			want: os.ErrDeadlineExceeded, wantRelease: []int32{1000}, wantCommands: []uint32{1060, 2060, 1073, 301, 1074},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -194,9 +214,26 @@ func TestTunerServerOpenServiceStreamFails(t *testing.T) {
 
 			s := streamServer(t, nil, 0)
 			s.queued[1073] = []reply{{status: tt.openStatus, payload: payload{}.u32(27), stream: nil, hold: false, drop: false}}
+			s.queued[301] = tt.relay
+			client, err := edcb.New(&edcb.Options{
+				Address: s.listener.Addr().String(), DialTimeout: 0, RequestTimeout: 500 * time.Millisecond, Dial: nil, StreamIdleTimeout: 0,
+			})
+			require.NoError(t, err)
 			ids := &fakeIDs{mu: sync.Mutex{}, used: tt.busy, acquired: []edcb.ServiceKey{}, released: []int32{}}
-			server := edcb.NewTunerServer(s.client(t), &edcb.TunerServerOptions{BonDrivers: nil, NetworkTVIDs: ids, PreemptionCheckInterval: 0})
-			_, err := server.OpenServiceStream(t.Context(), tt.serviceID, nil)
+			server := edcb.NewTunerServer(client, &edcb.TunerServerOptions{BonDrivers: nil, NetworkTVIDs: ids, PreemptionCheckInterval: 0})
+			done := make(chan error, 1)
+			go func() {
+				stream, err := server.OpenServiceStream(t.Context(), tt.serviceID, nil)
+				if err == nil {
+					_ = stream.Close()
+				}
+				done <- err
+			}()
+			select {
+			case err = <-done:
+			case <-time.After(testWait):
+				require.FailNow(t, "OpenServiceStream did not return")
+			}
 			require.ErrorIs(t, err, tt.want)
 			for _, sentinel := range []error{tunerserver.ErrNotFound, tunerserver.ErrTunerUnavailable, tunerserver.ErrTuningFailed} {
 				if !errors.Is(tt.want, sentinel) {
@@ -205,6 +242,7 @@ func TestTunerServerOpenServiceStreamFails(t *testing.T) {
 			}
 			_, released := ids.state()
 			assert.Equal(t, tt.wantRelease, released)
+			assert.Equal(t, tt.wantCommands, commands(s.received()))
 		})
 	}
 }

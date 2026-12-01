@@ -1,0 +1,8 @@
+# データのボリュームとライブラリを一緒に使うと、kotatsu migrate もデータディレクトリを求めるので、Job にも渡す (#2324)。
+storage:
+  data:
+    volume:
+      persistentVolumeClaim:
+        claimName: kotatsu-data
+config:
+  STORAGE_LIBRARIES: anime=/mnt/anime

@@ -263,6 +263,65 @@ func TestFindReadsArchivedSeriesEpisode(t *testing.T) {
 	assert.Equal(t, []int64{901, 902}, eventIDs(got))
 }
 
+// reusedEventPrograms は、eventId 900 を別の番組に使い回した番組表。900 は別の作品のシリーズの記述子の第 99 話を持つ。
+func reusedEventPrograms() []*faketuner.Program {
+	reused := fakeProgram(fakeGRNetwork, fakeGRService, 900, time.Hour, "別の番組")
+	reused.Series = &faketuner.Series{ID: 1, Repeat: 0, Pattern: 0, ExpiresAt: 0, Episode: 99, LastEpisode: 0, Name: ""}
+	// 950 は、放送中の番組。録画と開始の時刻が同じなので、その録画の番組である。
+	airing := fakeProgram(fakeGRNetwork, fakeGRService, 950, -10*time.Minute, harbor)
+	airing.Series = &faketuner.Series{ID: 2, Repeat: 0, Pattern: 0, ExpiresAt: 0, Episode: 3, LastEpisode: 0, Name: ""}
+
+	return []*faketuner.Program{
+		reused, airing,
+		fakeProgram(fakeGRNetwork, fakeGRService, 901, 2*time.Hour, "霧笛の港 #4"),
+		fakeProgram(fakeGRNetwork, fakeGRService, 902, 3*time.Hour, "霧笛の港 #10"),
+	}
+}
+
+// setEvent は、録画 recordingID の番組を、eventId eventID と開始の時刻 start の番組にする。
+func (f *findFixture) setEvent(t *testing.T, recordingID uuid.UUID, eventID int, start time.Time) {
+	t.Helper()
+
+	f.exec(t, `UPDATE recordings SET event_id = $2, start_at = $3, end_at = $4 WHERE id = $1`,
+		recordingID, eventID, start, start.Add(30*time.Minute))
+}
+
+// TestFindIgnoresReusedEvent は、録画の番組の eventId が別の番組に使い回されても、その番組のシリーズの記述子の話数を、
+// 録画の話数に使わないことを確認する (#2381)。番組表の番組は、録画と開始の時刻が同じときだけ、録画の番組とみなす。
+func TestFindIgnoresReusedEvent(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		program string
+		eventID int
+		start   time.Time
+		want    []int64
+	}{
+		{
+			name: "アーカイブがなく、eventId が使い回されたら、番組名の話数を使う", program: harbor + " #3",
+			eventID: 900, start: findNow().Add(-48 * time.Hour), want: []int64{901, 902},
+		},
+		{
+			name: "開始の時刻が同じ番組表の番組なら、記述子の話数を使う", program: harbor,
+			eventID: 950, start: findNow().Add(-10 * time.Minute), want: []int64{901, 902},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFindFixture(t, reusedEventPrograms())
+			recording := f.addRecording(t, tt.program)
+			f.setEvent(t, recording, tt.eventID, tt.start)
+
+			got, err := nextepisode.Find(t.Context(), f.pool, recording, findNow())
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, eventIDs(got))
+		})
+	}
+}
+
 // dramaSeries と otherDramaSeries は、TMDB の作品のテストの ID。
 const (
 	dramaSeries      = 9001
@@ -490,4 +549,50 @@ func TestFindMergesSubtitledSeries(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
+}
+
+// TestFindMergesMultiWordSubtitles は、続きの放送の候補と録画履歴の番組名のサブタイトルに空白が入っても、
+// サブタイトルを除いた作品名のシリーズの回とみなすことを確認する (#2323)。
+func TestFindMergesMultiWordSubtitles(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		programs []*faketuner.Program
+		// history は、録画履歴に足す番組名とシリーズ名。空なら足さない。
+		history [2]string
+		want    []int64
+	}{
+		{
+			name: "候補のサブタイトルに空白が入っても出す",
+			programs: []*faketuner.Program{
+				fakeProgram(fakeGRNetwork, fakeGRService, 640, 5*time.Hour, "港町の灯　嵐の夜　その三　＃０６"),
+			},
+			want: []int64{640},
+		},
+		{
+			name: "サブタイトルに空白が入った回を録画済みなら、同じ話数の放送を出さない",
+			programs: []*faketuner.Program{
+				fakeProgram(fakeGRNetwork, fakeGRService, 641, 5*time.Hour, "港町の灯　六つ目の嵐　＃０６"),
+			},
+			history: [2]string{"港町の灯　嵐の夜　その三　＃０６", "港町の灯嵐の夜その三"},
+			want:    []int64{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFindFixture(t, tt.programs)
+			if tt.history[0] != "" {
+				f.addHistory(t, tt.history[0], tt.history[1], nil, nil)
+			}
+			// サブタイトルのない回の録画なので、作品名のシリーズにまとめる。
+			recording := f.addRecording(t, "港町の灯　＃０５")
+
+			got, err := nextepisode.Find(t.Context(), f.pool, recording, findNow())
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, eventIDs(got))
+		})
+	}
 }

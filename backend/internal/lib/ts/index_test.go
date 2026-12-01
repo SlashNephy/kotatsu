@@ -273,6 +273,35 @@ func TestPTSDiff(t *testing.T) {
 	}
 }
 
+func TestPTSDiffWithin(t *testing.T) {
+	t.Parallel()
+
+	const (
+		wrap = int64(1) << 33
+		hour = 3600 * ts.PTSClock
+	)
+
+	tests := []struct {
+		name           string
+		from, to, span int64
+		want           int64
+	}{
+		{name: "more than half the wrap forward", from: 1000, to: 1000 + 20*hour, span: 24 * hour, want: 20 * hour},
+		{name: "more than half the wrap forward across the wrap", from: wrap - 1000, to: 20*hour - 1000, span: 24 * hour, want: 20 * hour},
+		{name: "slightly before from", from: 1000, to: 1000 - hour, span: 24 * hour, want: -hour},
+		{name: "slightly after the span", from: 1000, to: 1000 + 25*hour, span: 24 * hour, want: 25 * hour},
+		{name: "same as PTSDiff without a span", from: 100, to: wrap - 100, span: 0, want: -200},
+		{name: "a negative span is taken as zero", from: 1000, to: 1000 + 14*hour, span: -hour, want: 14*hour - wrap},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, ts.PTSDiffWithin(tt.from, tt.to, tt.span))
+		})
+	}
+}
+
 // pesHeader は、PTS を持つ映像の PES のヘッダー。pts は PTS の 5 バイトの符号化。
 func pesHeader(pts [5]byte) []byte {
 	return append([]byte{0x00, 0x00, 0x01, 0xE0, 0x00, 0x00, 0x80, 0x80, 0x05}, pts[:]...)

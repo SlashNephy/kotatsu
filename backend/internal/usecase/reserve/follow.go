@@ -237,7 +237,7 @@ func (f *Follower) update(ctx context.Context, tx pgx.Tx, row *sqlc.ListReservat
 
 // relay は、番組のイベントリレーの引き継ぎ先に、番組予約を作る。引き継ぎ先の番組が EPG にまだ無ければ、次の追従を待つ。
 // 引き継ぎ先の予約は、元の予約の録画設定を引き継ぎ、元の予約と関連付ける。
-// ルール予約の録画設定はルールにあるので、一致したルールの上書きを引き継ぐ。
+// ルール予約からは、一致したルールの上書きに予約ごとの上書きを重ねた録画設定を、割り当てと同じく引き継ぐ (#2303)。
 func (f *Follower) relay(ctx context.Context, tx pgx.Tx, row *sqlc.ListReservationsToRelayRow, now time.Time) (int, error) {
 	var related []*domain.RelatedItem
 	if err := json.Unmarshal(row.ProgramRelatedItems, &related); err != nil {
@@ -246,7 +246,14 @@ func (f *Follower) relay(ctx context.Context, tx pgx.Tx, row *sqlc.ListReservati
 
 	settings := row.Settings
 	if row.Kind == domain.ReservationKindRule && row.RuleSettings != nil {
-		settings = row.RuleSettings
+		merged, err := domain.MergeOverrides(row.RuleSettings, row.Settings)
+		if err != nil {
+			// 引き継ぎ先を作れなくても、ほかの予約の追従は止めない (#521)。
+			f.logger.WarnContext(ctx, "failed to merge the recording settings to relay", slog.String("reservation_id", row.ID.String()), slog.Any("error", err))
+
+			return 0, nil
+		}
+		settings = merged
 	}
 
 	relayed := 0

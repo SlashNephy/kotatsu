@@ -249,7 +249,7 @@ WITH failed AS (
   FROM (SELECT failure_reason, count(*) AS n FROM failed GROUP BY failure_reason) AS f
   WHERE c.reason = f.failure_reason
 )
-SELECT id, reservation_id, name, start_at, end_at, service_name FROM failed
+SELECT id, reservation_id, name, start_at, end_at, service_name, failure_reason FROM failed
 `
 
 type FailStuckRecordingsParams struct {
@@ -264,11 +264,13 @@ type FailStuckRecordingsRow struct {
 	StartAt       time.Time
 	EndAt         time.Time
 	ServiceName   string
+	FailureReason *string
 }
 
 // 番組の終わりが before より前に過ぎても「録画中」のままで、録画している割り振り (終わっていないもの) もない録画を、失敗にする。
 // 録画していた mikan がいなくなったか、予約を消して割り振りが消えたもので、ほかに録画を終える人がいない (#516)。
 // 録画した時間の終わりは、書いたセグメントの終わりにする。失敗にした録画は、同じ文で失敗の累計に足す (#960)。
+// 失敗にした理由も返し、失敗の通知に使う (#2312)。
 func (q *Queries) FailStuckRecordings(ctx context.Context, arg FailStuckRecordingsParams) ([]FailStuckRecordingsRow, error) {
 	rows, err := q.db.Query(ctx, failStuckRecordings, arg.Now, arg.Before)
 	if err != nil {
@@ -285,6 +287,7 @@ func (q *Queries) FailStuckRecordings(ctx context.Context, arg FailStuckRecordin
 			&i.StartAt,
 			&i.EndAt,
 			&i.ServiceName,
+			&i.FailureReason,
 		); err != nil {
 			return nil, err
 		}

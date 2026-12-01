@@ -31,6 +31,8 @@ const (
 	// keyAddedServices と keyRemovedServices は、新しい局と終わった局の並びの項目 (#2034)。
 	keyAddedServices   = "addedServices"
 	keyRemovedServices = "removedServices"
+	// keyUnreachable は続けて選局できないチャンネルの並びの項目 (#1519)。
+	keyUnreachable = "unreachable"
 )
 
 // keyDestination と keyEpisodes は、見たアニメの記録の通知の項目 (#927)。
@@ -124,12 +126,12 @@ func TestMessage(t *testing.T) {
 		},
 		{
 			name: "地上波の続けて選局できないチャンネルは、チャンネルを並べる", kind: domain.NotificationKindLineupChanged, location: tokyo,
-			payload: map[string]any{keyLineupKind: "GR", "unreachable": []string{"22", "25"}},
+			payload: map[string]any{keyLineupKind: "GR", keyUnreachable: []string{"22", "25"}},
 			want:    "地上波の 22ch・25ch の選局が続けて失敗しています。周波数が変わったのなら、チューナーサーバーで地上波を再スキャンすれば選局できるようになります",
 		},
 		{
 			name: "DB から読み直した衛星の続けて選局できないチャンネルは、配列が []any で届く", kind: domain.NotificationKindLineupChanged, location: tokyo,
-			payload: map[string]any{keyLineupKind: "BS", "unreachable": []any{"BS15_0"}},
+			payload: map[string]any{keyLineupKind: "BS", keyUnreachable: []any{"BS15_0"}},
 			want:    "BS の BS15_0 の選局が続けて失敗しています。放送で変わったのなら、チューナーサーバーのチャンネルをスキャンし直せば選局できるようになります",
 		},
 		{
@@ -296,6 +298,18 @@ func TestMessageEscaped(t *testing.T) {
 			},
 			want: "<BS> のチャンネルが放送で変わりました（新しい局: <BS15 のサービス 103>／終わった局: <*こたつ*（サービス 191）>）。" +
 				"チューナーサーバーのチャンネルをスキャンし直してください",
+		},
+		{
+			name: "衛星の続けて選局できないチャンネルの識別子 (#2376)", kind: domain.NotificationKindLineupChanged,
+			payload: map[string]any{keyLineupKind: "BS", keyUnreachable: []any{"BS15_0", "[BS](https://example.com)"}},
+			want: "<BS> の <BS15_0>・<[BS](https://example.com)> の選局が続けて失敗しています。" +
+				"放送で変わったのなら、チューナーサーバーのチャンネルをスキャンし直せば選局できるようになります",
+		},
+		{
+			name: "地上波の続けて選局できないチャンネルの識別子 (#2376)", kind: domain.NotificationKindLineupChanged,
+			payload: map[string]any{keyLineupKind: "GR", keyUnreachable: []string{"22", "<https://example.com|27>"}},
+			want: "地上波の <22>ch・<<https://example.com|27>>ch の選局が続けて失敗しています。" +
+				"周波数が変わったのなら、チューナーサーバーで地上波を再スキャンすれば選局できるようになります",
 		},
 		{name: "名前がなければ書き換えない", kind: domain.NotificationKindRecordingFailed, payload: map[string]any{}, want: "録画に失敗しました"},
 	}
