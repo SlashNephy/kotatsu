@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
@@ -61,12 +62,122 @@ func (s *Service) open(ctx context.Context, db Database, userID uuid.UUID, name 
 	return c, nil
 }
 
-// refresh は、アクセストークンを更新する。Simkl は、更新すると前のアクセストークンをすぐに無効にするので、連携の行をロックして
-// 読み直し、ほかのプロセスがもう更新していれば、そのトークンを使う。force でなければ、期限が近いときだけ更新する。
+// refresh は、アクセストークンを更新する。Simkl は、更新すると前のアクセストークンをすぐに無効にするので、ほかのプロセスと同時に
+// 更新しない。連携の行をロックして読み直し、更新を引き受けてからロックを放し、Simkl に問い合わせる (#2320)。ほかのプロセスが
+// もう更新していれば、そのトークンを使い、更新している最中なら、終わるのを待つ。force でなければ、期限が近いときだけ更新する。
 // 更新のトークンが拒否されたら、連携し直すまで問い合わせないよう、連携にマークを付けて ErrReauthorizationRequired を返す。
 func (c *session) refresh(ctx context.Context, force bool) error {
+	for {
+		// 問い合わせの順番を待つ間は、更新を引き受けない。順番を待つ間に、引き受けた期限が切れないようにするため。
+		claimed, err := c.claim(ctx, force, false)
+		if err != nil {
+			return err
+		}
+		switch claimed.state {
+		case claimDone:
+			return nil
+		case claimReady:
+			refreshed, err := c.refreshInTurn(ctx, force)
+			if err != nil || refreshed {
+				return err
+			}
+		case claimBusy, claimTaken:
+		}
+		// ほかのプロセスが更新している。
+		timer := time.NewTimer(refreshPollInterval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+
+			return fmt.Errorf("failed to wait for the drama record token refresh: %w", ctx.Err())
+		case <-timer.C:
+		}
+	}
+}
+
+// refreshInTurn は、問い合わせの順番を待ってから、更新を引き受けて、Simkl に問い合わせる。
+// ほかのプロセスが先に引き受けていたら、更新せずに false を返す。
+func (c *session) refreshInTurn(ctx context.Context, force bool) (bool, error) {
 	s := c.service
-	used := c.access
+	done, err := s.wait(ctx)
+	if err != nil {
+		return false, err
+	}
+	claimed, err := c.claim(ctx, force, true)
+	if err != nil {
+		done()
+
+		return false, err
+	}
+	if claimed.state != claimTaken {
+		done()
+
+		return claimed.state == claimDone, nil
+	}
+	claimedUntil := claimed.until
+	token, err := c.destination.Refresh(ctx, c.app, claimed.refreshToken)
+	done()
+	// Simkl は、前のアクセストークンをもう無効にしたかもしれないので、打ち切られても、保存するか手放すまでは続ける。
+	ctx = context.WithoutCancel(ctx)
+	var access, refresh []byte
+	if err == nil {
+		access, err = s.tokenBox.Seal([]byte(token.AccessToken))
+	}
+	if err == nil {
+		refresh, err = s.tokenBox.Seal([]byte(token.RefreshToken))
+	}
+	if err != nil {
+		if releaseErr := sqlc.New(c.db).ReleaseDramaRecordTokenRefresh(ctx, sqlc.ReleaseDramaRecordTokenRefreshParams{
+			ReauthorizationRequired: errors.Is(err, ErrReauthorizationRequired), UserID: c.userID, Destination: c.name, ClaimedUntil: &claimedUntil,
+		}); releaseErr != nil {
+			return false, errors.Join(err, fmt.Errorf("failed to release the drama record token refresh: %w", releaseErr))
+		}
+
+		return false, err
+	}
+	saved, err := sqlc.New(c.db).UpdateDramaRecordTokens(ctx, sqlc.UpdateDramaRecordTokensParams{
+		AccessTokenEncrypted: access, RefreshTokenEncrypted: refresh, AccessTokenExpiresAt: s.clock.Now().Add(token.ExpiresIn),
+		UserID: c.userID, Destination: c.name, ClaimedUntil: &claimedUntil,
+	})
+	if err != nil {
+		return false, fmt.Errorf("failed to save the drama record tokens: %w", err)
+	}
+	if saved == 0 {
+		// 引き受けた後に、連携し直されたか、引き受けた期限が切れてほかのプロセスが引き受け直した。行のトークンを使う。
+		return true, c.reload(ctx)
+	}
+	c.access = token.AccessToken
+
+	return true, nil
+}
+
+// claimResult は、claim の結果。
+type claimResult struct {
+	state claimState
+	// until と refreshToken は、claimTaken のときだけ持つ。引き受けた期限と、更新のトークン。
+	until        time.Time
+	refreshToken string
+}
+
+// claimState は、claim が読み直した連携の様子。
+type claimState int
+
+const (
+	// claimDone は、更新が要らないこと。期限が遠いか、ほかのプロセスがもう更新していた。
+	claimDone claimState = iota
+	// claimBusy は、ほかのプロセスが更新している最中であること。
+	claimBusy
+	// claimReady は、更新が要ること。take でないときに返す。
+	claimReady
+	// claimTaken は、更新を引き受けたこと。take のときに返す。
+	claimTaken
+)
+
+// claim は、連携の行をロックして読み直し、更新が要るかを返す。ほかのプロセスがもう更新していれば、そのトークンに替える。
+// take なら、更新が要るときに期限を決めて更新を引き受け、更新のトークンを返す。
+func (c *session) claim(ctx context.Context, force, take bool) (*claimResult, error) {
+	s := c.service
+	result := &claimResult{state: claimDone, until: time.Time{}, refreshToken: ""}
 	err := pgx.BeginFunc(ctx, c.db, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		row, err := q.LockDramaRecordConnection(ctx, sqlc.LockDramaRecordConnectionParams{UserID: c.userID, Destination: c.name})
@@ -83,56 +194,67 @@ func (c *session) refresh(ctx context.Context, force bool) error {
 		if err != nil {
 			return err
 		}
-		// ほかのプロセスが、ロックを取る前に更新していた。
-		if string(current) != used {
+		// ほかのプロセスが先に更新していた。
+		if string(current) != c.access {
 			c.access = string(current)
 
 			return nil
 		}
-		if !force && row.AccessTokenExpiresAt.Sub(s.clock.Now()) > refreshMargin {
+		now := s.clock.Now()
+		if !force && row.AccessTokenExpiresAt.Sub(now) > refreshMargin {
 			return nil
 		}
-		refreshToken, err := s.tokenBox.Open(row.RefreshTokenEncrypted)
+		if row.TokenRefreshClaimedUntil != nil && row.TokenRefreshClaimedUntil.After(now) {
+			result.state = claimBusy
+
+			return nil
+		}
+		if !take {
+			result.state = claimReady
+
+			return nil
+		}
+		refresh, err := s.tokenBox.Open(row.RefreshTokenEncrypted)
 		if err != nil {
 			return err
 		}
-		done, err := s.wait(ctx)
-		if err != nil {
-			return err
-		}
-		token, err := c.destination.Refresh(ctx, c.app, string(refreshToken))
-		done()
-		if err != nil {
-			return err
-		}
-		access, err := s.tokenBox.Seal([]byte(token.AccessToken))
-		if err != nil {
-			return err
-		}
-		refresh, err := s.tokenBox.Seal([]byte(token.RefreshToken))
-		if err != nil {
-			return err
-		}
-		if err := q.UpdateDramaRecordTokens(ctx, sqlc.UpdateDramaRecordTokensParams{
-			AccessTokenEncrypted: access, RefreshTokenEncrypted: refresh, AccessTokenExpiresAt: s.clock.Now().Add(token.ExpiresIn),
-			UserID: c.userID, Destination: c.name,
+		// DB は、時刻をマイクロ秒までしか持たない。保存するときに同じ値と比較できるよう、そろえておく。
+		claimedUntil := now.Add(refreshClaimTTL).Truncate(time.Microsecond)
+		if err := q.ClaimDramaRecordTokenRefresh(ctx, sqlc.ClaimDramaRecordTokenRefreshParams{
+			ClaimedUntil: &claimedUntil, UserID: c.userID, Destination: c.name,
 		}); err != nil {
-			return fmt.Errorf("failed to save the drama record tokens: %w", err)
+			return fmt.Errorf("failed to claim the drama record token refresh: %w", err)
 		}
-		c.access = token.AccessToken
+		result.state, result.until, result.refreshToken = claimTaken, claimedUntil, string(refresh)
 
 		return nil
 	})
-	if errors.Is(err, ErrReauthorizationRequired) {
-		// マークは、ロールバックしたトランザクションの外で付ける。
-		if markErr := sqlc.New(c.db).RequireDramaRecordReauthorization(context.WithoutCancel(ctx), sqlc.RequireDramaRecordReauthorizationParams{
-			UserID: c.userID, Destination: c.name,
-		}); markErr != nil {
-			return fmt.Errorf("failed to mark the drama record connection: %w", markErr)
-		}
+	if err != nil {
+		return nil, err
 	}
 
-	return err
+	return result, nil
+}
+
+// reload は、連携の行のアクセストークンに替える。
+func (c *session) reload(ctx context.Context) error {
+	row, err := sqlc.New(c.db).GetDramaRecordConnection(ctx, sqlc.GetDramaRecordConnectionParams{UserID: c.userID, Destination: c.name})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("%w: %w", ErrPermanent, ErrNotConnected)
+	}
+	if err != nil {
+		return fmt.Errorf("failed to get the drama record connection: %w", err)
+	}
+	if row.ReauthorizationRequired {
+		return ErrReauthorizationRequired
+	}
+	access, err := c.service.tokenBox.Open(row.AccessTokenEncrypted)
+	if err != nil {
+		return err
+	}
+	c.access = string(access)
+
+	return nil
 }
 
 // do は、アクセストークンで fn を呼ぶ。問い合わせは、このプロセスの中で 1 つずつ、間を空けて送る。
