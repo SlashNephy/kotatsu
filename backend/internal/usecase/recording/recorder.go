@@ -429,8 +429,9 @@ func (r *Recorder) openForWriting(
 		return waitOutcome{stream: nil, tuner: nil, startedAt: time.Time{}, reopen: !done, done: done, err: err}
 	}
 	*unreachableSince = time.Time{}
-	// 読み飛ばさずに書き始めるときは、ここで最初のデータが届いたとみなし、EIT[p/f] を待つ上限を数え始める (#1500)。
-	tracker.recheck.observeData(r.clock.Now())
+	// 読み飛ばさずに書き始めるときは、最初のデータを読んだときに、EIT[p/f] を待つ上限を数え始める (#1500)。
+	// 開いただけでは数えない。データが遅れて届くと、同じ回かを確認する前に確認し終えてしまう (#2383)。
+	stream = tracker.recheck.observe(stream)
 	outcome := r.waitBeforeWriting(ctx, logger, assignment, recording, tracker, result, stream, created)
 	outcome.tuner = tuner
 
