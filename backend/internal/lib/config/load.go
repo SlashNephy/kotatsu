@@ -113,6 +113,7 @@ func hasRenamedAllowedNetworks(data []byte) (bool, error) {
 }
 
 // yamlPoolOrder は、設定ファイルの storage.pools に書いたプール ID を、書いた順に返す。
+// 別名とマージキーは、解決してから並べる (#2310)。
 func yamlPoolOrder(data []byte) ([]string, error) {
 	var doc struct {
 		Storage struct {
@@ -122,17 +123,72 @@ func yamlPoolOrder(data []byte) ([]string, error) {
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return nil, err
 	}
-	pools := doc.Storage.Pools
-	order := []string{}
-	if pools.Kind != yaml.MappingNode {
-		return order, nil
+
+	return mappingKeys(&doc.Storage.Pools, map[*yaml.Node]bool{}), nil
+}
+
+// mappingKeys は、対応のノード node のキーを、書いた順に返す。node が対応でなければ、空の一覧を返す。
+// 別名は対応とキーのどちらでも、指す先のノードを読む。マージキー (<<) で入れたキーは << の位置に並べ、YAML のマージと同じく、
+// 直に書いたキーと、並びで先に渡した対応のキーを優先する。
+// visiting は読んでいる途中のノードで、別名が自分を指していても止まるよう、たどり直さない。
+func mappingKeys(node *yaml.Node, visiting map[*yaml.Node]bool) []string {
+	node = resolveAlias(node)
+	keys := []string{}
+	if node.Kind != yaml.MappingNode || visiting[node] {
+		return keys
 	}
+	visiting[node] = true
+	defer delete(visiting, node)
+
 	// 対応のノードは、キーと値を交互に持つ。
-	for i := 0; i+1 < len(pools.Content); i += 2 {
-		order = append(order, pools.Content[i].Value)
+	direct := map[string]bool{}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if !isMergeKey(node.Content[i]) {
+			direct[resolveAlias(node.Content[i]).Value] = true
+		}
+	}
+	seen := map[string]bool{}
+	add := func(key string) {
+		if !seen[key] {
+			seen[key] = true
+			keys = append(keys, key)
+		}
+	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		key, value := node.Content[i], node.Content[i+1]
+		if !isMergeKey(key) {
+			add(resolveAlias(key).Value)
+
+			continue
+		}
+		sources := []*yaml.Node{value}
+		if value.Kind == yaml.SequenceNode {
+			sources = value.Content
+		}
+		for _, source := range sources {
+			for _, merged := range mappingKeys(source, visiting) {
+				if !direct[merged] {
+					add(merged)
+				}
+			}
+		}
 	}
 
-	return order, nil
+	return keys
+}
+
+// resolveAlias は、別名のノードなら指す先のノードを、そうでなければ node をそのまま返す。
+func resolveAlias(node *yaml.Node) *yaml.Node {
+	for node.Kind == yaml.AliasNode && node.Alias != nil {
+		node = node.Alias
+	}
+
+	return node
+}
+
+// isMergeKey は、キーのノードがマージキー (<<) かどうかを返す。引用符で囲んだ "<<" は、ただの文字列のキーである。
+func isMergeKey(node *yaml.Node) bool {
+	return node.Kind == yaml.ScalarNode && node.ShortTag() == "!!merge"
 }
 
 // applyEnv は構造体の各項目を、対応する環境変数で上書きし、必須の項目が埋まっているかを確認する。
