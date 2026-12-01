@@ -299,12 +299,9 @@ func (s *streamer) readIndex(index *kago.Location) ([]ts.IndexEntry, error) {
 func (s *streamer) write(ctx context.Context, w io.Writer, tl timeline, pieces []*piece) error {
 	var last *segment
 	for {
-		for _, p := range pieces {
-			// joined は、前のセグメントに続けて流すかどうか。最初の範囲は、プレイヤーが読み始めるところなので、つなぎ目にならない。
-			if err := s.servePiece(ctx, w, tl, p, last != nil); err != nil {
-				return err
-			}
-			last = p.segment
+		var err error
+		if last, err = s.serve(ctx, w, tl, pieces, last); err != nil {
+			return err
 		}
 		pieces = []*piece{}
 		inProgress, err := tl.inProgress(ctx)
@@ -331,6 +328,20 @@ func (s *streamer) write(ctx context.Context, w io.Writer, tl timeline, pieces [
 		}
 		pieces = next
 	}
+}
+
+// serve は、pieces を順に流し、最後に流したセグメントを返す。last は、その前に流したセグメントで、なければ nil。
+// 後に並ぶセグメントは探さない。
+func (s *streamer) serve(ctx context.Context, w io.Writer, tl timeline, pieces []*piece, last *segment) (*segment, error) {
+	for _, p := range pieces {
+		// joined は、前のセグメントに続けて流すかどうか。最初の範囲は、プレイヤーが読み始めるところなので、つなぎ目にならない。
+		if err := s.servePiece(ctx, w, tl, p, last != nil); err != nil {
+			return last, err
+		}
+		last = p.segment
+	}
+
+	return last, nil
 }
 
 // following は、流し終えた last より後に並ぶセグメントを、互いの重なりを切り詰めて返す。セグメントは始まりの順に並ぶ。
