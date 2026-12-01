@@ -540,6 +540,10 @@ func (d *LogoDetector) learnBands(ctx context.Context, input *Input, video *vide
 	p := d.params
 	width, height := video.width/scale, video.height/scale
 	bandHeight := logo.Band(height, p)
+	// 縦の小さな映像では、帯の高さが 0 ラインになり、1 フレームの大きさも 0 バイトになるので、ロゴを使えない (#2369)。
+	if width <= 0 || bandHeight <= 0 {
+		return nil, nil, fmt.Errorf("%w: the video is too small to learn the logo (%dx%d)", errLogoUnusable, video.width, video.height)
+	}
 	interval := max(p.LearnMinInterval.Seconds(), video.duration.Seconds()/float64(p.LearnFrames))
 	bands := fmt.Sprintf("split[a][b];[a]crop=%d:%d:0:0:exact=1[t];[b]crop=%d:%d:0:%d:exact=1[u];[t][u]vstack",
 		width, bandHeight, width, bandHeight, height-bandHeight)
@@ -834,6 +838,10 @@ func complementSections(intervals []logo.Interval, times []float64, fps float64)
 func (d *LogoDetector) frames(
 	ctx context.Context, input *Input, pre []string, filter string, size int, progress func(*ffprogress.Block, int64), fn func([]byte),
 ) ([]float64, error) {
+	// 大きさ 0 のフレームは読んでも先へ進まず読み終わらないので、読まない (#2369)。
+	if size <= 0 {
+		return nil, fmt.Errorf("invalid frame size: %d", size)
+	}
 	file, err := input.open()
 	if err != nil {
 		return nil, err
@@ -868,7 +876,8 @@ func (d *LogoDetector) frames(
 	wg.Go(func() { log = parseFrameLog(stderr, onBlock) })
 	r := bufio.NewReaderSize(stdout, rawReadBuffer)
 	buf := make([]byte, size)
-	for {
+	// 止められたら、読むのをやめる。FFmpeg は exec.CommandContext が止める (#2369)。
+	for ctx.Err() == nil {
 		if _, err := io.ReadFull(r, buf); err != nil {
 			break
 		}
@@ -877,6 +886,10 @@ func (d *LogoDetector) frames(
 	wg.Wait()
 	if err := cmd.Wait(); err != nil {
 		return nil, fmt.Errorf("failed to read the frames with FFmpeg: %w: %s", err, strings.Join(log.tail, "; "))
+	}
+	// FFmpeg が読み終えた後に止められたときも、途中までのフレームを返さない。
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
 	return log.times, nil
