@@ -1,4 +1,4 @@
-//go:build linux || darwin
+//go:build darwin
 
 package procprio
 
@@ -9,13 +9,13 @@ import (
 	"syscall"
 )
 
-// lowestNice は、Linux と macOS の最も低い優先度の nice 値。
+// lowestNice は、macOS の最も低い優先度の nice 値。
 const lowestNice = 19
 
 // errProcessGone は、優先度を下げる前に、プロセスがもう終わっていたこと。
 var errProcessGone = errors.New("the process has already exited")
 
-// prepare は、起動する前の準備をする。Linux と macOS では、起動した後に下げるので、何もしない。
+// prepare は、起動する前の準備をする。macOS では、起動した後に下げるので、何もしない。
 func prepare(*exec.Cmd) {}
 
 // lower は、プロセス pid の nice 値を 19 にする。その後にプロセスが作るスレッドは、この値を引き継ぐ。

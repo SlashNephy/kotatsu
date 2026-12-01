@@ -845,7 +845,8 @@ func (d *LogoDetector) frames(
 	args = append(args, "-f", "mpegts", "-i", "pipe:0", "-map", "0:"+video, "-vf", filter+",showinfo",
 		"-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1")
 	cmd := exec.CommandContext(ctx, ffmpegCommand, args...)
-	src := &countingReader{r: file, n: atomic.Int64{}}
+	// 録画をディスクから読むのはこのプロセスなので、読む I/O も最低の優先度にする (設計書 6.1)。
+	src := &countingReader{r: d.lowerer.Reader(file), n: atomic.Int64{}}
 	cmd.Stdin = src
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

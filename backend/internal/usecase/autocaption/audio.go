@@ -79,7 +79,8 @@ func extractAudio(ctx context.Context, lowerer *procprio.Lowerer, r io.Reader, s
 	cmd := exec.CommandContext(ctx, ffmpegCommand, "-nostdin", "-hide_banner", "-nostats", "-loglevel", "error",
 		"-threads", "1", "-copyts", "-f", "mpegts", "-i", "pipe:0",
 		"-map", stream, "-vn", "-sn", "-dn", "-af", audioFilter, "-ac", "1", "-c:a", "pcm_s16le", "-f", "wav", "-y", wav)
-	cmd.Stdin = io.TeeReader(r, scanner)
+	// 録画をディスクから読むのはこのプロセスなので、読む I/O も最低の優先度にする (設計書 6.1)。
+	cmd.Stdin = io.TeeReader(lowerer.Reader(r), scanner)
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		return 0, fmt.Errorf("failed to open the FFmpeg stderr: %w", err)

@@ -104,7 +104,8 @@ func (d *FFmpegDetector) signals(ctx context.Context, input *Input) (*signals, e
 	cmd := exec.CommandContext(ctx, ffmpegCommand, "-nostdin", "-hide_banner", "-nostats", "-progress", "pipe:2", "-loglevel", "info",
 		"-threads", "1", "-filter_complex_threads", "1", "-skip_frame", "nokey", "-copyts", "-f", "mpegts", "-i", "pipe:0",
 		"-filter_complex", graph, "-map", "[v]", "-map", "[a]", "-f", "null", "-")
-	src := &countingReader{r: file, n: atomic.Int64{}}
+	// 録画をディスクから読むのはこのプロセスなので、読む I/O も最低の優先度にする (設計書 6.1)。
+	src := &countingReader{r: d.lowerer.Reader(file), n: atomic.Int64{}}
 	cmd.Stdin = io.TeeReader(src, scanner)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
