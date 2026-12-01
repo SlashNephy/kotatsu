@@ -361,14 +361,35 @@ func TestFindForUserMergesSubtitledSeries(t *testing.T) {
 func TestFindForUserIgnoresReusedEvent(t *testing.T) {
 	t.Parallel()
 
-	f := newFindFixture(t, reusedEventPrograms())
-	user := f.addUser(t, "user")
-	watched := f.addWatched(t, user, harbor+" #3", 1, time.Hour)
-	f.setEvent(t, watched, 900, findNow().Add(-72*time.Hour))
+	tests := []struct {
+		name    string
+		program string
+		eventID int
+		start   time.Time
+	}{
+		{
+			name: "アーカイブがなく、eventId が使い回されたら、番組名の話数を使う", program: harbor + " #3",
+			eventID: 900, start: findNow().Add(-72 * time.Hour),
+		},
+		{
+			name: "開始の時刻が同じ番組表の番組なら、記述子の話数を使う", program: harbor,
+			eventID: 950, start: findNow().Add(-10 * time.Minute),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	got, err := nextepisode.FindForUser(t.Context(), f.pool, user, findNow())
-	require.NoError(t, err)
-	assert.Equal(t, []suggestion{{recording: watched, eventID: 901}}, suggestionsOf(got))
+			f := newFindFixture(t, reusedEventPrograms())
+			user := f.addUser(t, "user")
+			watched := f.addWatched(t, user, tt.program, 1, time.Hour)
+			f.setEvent(t, watched, tt.eventID, tt.start)
+
+			got, err := nextepisode.FindForUser(t.Context(), f.pool, user, findNow())
+			require.NoError(t, err)
+			assert.Equal(t, []suggestion{{recording: watched, eventID: 901}}, suggestionsOf(got))
+		})
+	}
 }
 
 // TestFindForUserMergesMultiWordSubtitles は、ホームの続きの放送でも、候補と録画履歴の番組名のサブタイトルに空白が入った回を、
