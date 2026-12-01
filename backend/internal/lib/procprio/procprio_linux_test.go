@@ -9,9 +9,11 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sys/unix"
 
 	"github.com/SlashNephy/kotatsu/internal/lib/procprio"
 )
@@ -20,7 +22,21 @@ import (
 func niceOf(t *testing.T, pid int) int {
 	t.Helper()
 
-	stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	return niceIn(t, "/proc/"+strconv.Itoa(pid)+"/stat")
+}
+
+// threadNiceOf は、/proc/<pid>/task/<tid>/stat から、スレッドの nice 値を読む。
+func threadNiceOf(t *testing.T, pid, tid int) int {
+	t.Helper()
+
+	return niceIn(t, "/proc/"+strconv.Itoa(pid)+"/task/"+strconv.Itoa(tid)+"/stat")
+}
+
+// niceIn は、stat のファイルから nice 値を読む。
+func niceIn(t *testing.T, path string) int {
+	t.Helper()
+
+	stat, err := os.ReadFile(path)
 	require.NoError(t, err)
 	// 2 番目の項目 (コマンド名) は括弧で囲まれ、空白を含み得るので、閉じ括弧の後から数える。nice は 19 番目の項目。
 	fields := strings.Fields(string(stat[bytes.LastIndexByte(stat, ')')+1:]))
@@ -30,16 +46,53 @@ func niceOf(t *testing.T, pid int) int {
 	return nice
 }
 
+// ioprioClassOf は、スレッド tid の I/O の優先度のクラスを返す (IOPRIO_CLASS_*)。
+func ioprioClassOf(t *testing.T, tid int) int {
+	t.Helper()
+
+	const ioprioWhoProcess, ioprioClassShift = 1, 13
+	prio, _, errno := unix.Syscall(unix.SYS_IOPRIO_GET, ioprioWhoProcess, uintptr(tid), 0)
+	require.Zero(t, errno)
+
+	return int(prio) >> ioprioClassShift
+}
+
+// threadsOf は、/proc/<pid>/task から、プロセス pid のスレッドの ID を返す。
+func threadsOf(t *testing.T, pid int) []int {
+	t.Helper()
+
+	entries, err := os.ReadDir("/proc/" + strconv.Itoa(pid) + "/task")
+	require.NoError(t, err)
+	tids := make([]int, 0, len(entries))
+	for _, entry := range entries {
+		tid, err := strconv.Atoi(entry.Name())
+		require.NoError(t, err)
+		tids = append(tids, tid)
+	}
+
+	return tids
+}
+
+// ioprioClassIdle は、I/O の優先度の idle のクラス (IOPRIO_CLASS_IDLE)。
+const ioprioClassIdle = 3
+
 func TestLowererStart(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
-		lowerer  *procprio.Lowerer
-		wantNice func(parent int) int
+		name        string
+		lowerer     *procprio.Lowerer
+		wantNice    func(parent int) int
+		wantIOClass func(parent int) int
 	}{
-		{name: "最低の優先度に下げる", lowerer: procprio.New(slog.New(slog.DiscardHandler)), wantNice: func(int) int { return procprio.LowestNice }},
-		{name: "nil なら、優先度を変えない", lowerer: nil, wantNice: func(parent int) int { return parent }},
+		{
+			name: "最低の優先度に下げる", lowerer: procprio.New(slog.New(slog.DiscardHandler)),
+			wantNice: func(int) int { return procprio.LowestNice }, wantIOClass: func(int) int { return ioprioClassIdle },
+		},
+		{
+			name: "nil なら、優先度を変えない", lowerer: nil,
+			wantNice: func(parent int) int { return parent }, wantIOClass: func(parent int) int { return parent },
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -52,8 +105,46 @@ func TestLowererStart(t *testing.T) {
 				_ = cmd.Wait()
 			})
 			assert.Equal(t, tt.wantNice(niceOf(t, os.Getpid())), niceOf(t, cmd.Process.Pid))
+			assert.Equal(t, tt.wantIOClass(ioprioClassOf(t, os.Getpid())), ioprioClassOf(t, cmd.Process.Pid))
 		})
 	}
+}
+
+// TestLowerLowersAllThreads は、起動の後に子プロセスが作っていたスレッドも、すべて下げることを確認する。
+// 子プロセスには、このテストのバイナリを使う。Go のランタイムは、起動するとすぐ複数のスレッドを作る。
+func TestLowerLowersAllThreads(t *testing.T) {
+	t.Parallel()
+
+	// /proc/self/exe は、起動する側のこのテストのバイナリを指す。
+	cmd := exec.CommandContext(t.Context(), "/proc/self/exe", "-test.run=^TestHelperSleep$")
+	cmd.Env = append(os.Environ(), helperSleepEnv+"=1")
+	require.NoError(t, cmd.Start())
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	require.Eventually(t, func() bool {
+		return len(threadsOf(t, cmd.Process.Pid)) > 1
+	}, 5*time.Second, 10*time.Millisecond)
+
+	require.NoError(t, procprio.Lower(cmd.Process.Pid))
+	for _, tid := range threadsOf(t, cmd.Process.Pid) {
+		assert.Equal(t, procprio.LowestNice, threadNiceOf(t, cmd.Process.Pid, tid), "thread %d", tid)
+		assert.Equal(t, ioprioClassIdle, ioprioClassOf(t, tid), "thread %d", tid)
+	}
+}
+
+// helperSleepEnv は、TestHelperSleep を子プロセスとして動かすときに付ける環境変数。
+const helperSleepEnv = "PROCPRIO_HELPER_SLEEP"
+
+// TestHelperSleep は、TestLowerLowersAllThreads の子プロセスとして、眠り続ける。環境変数がなければ何もしない。
+func TestHelperSleep(t *testing.T) {
+	t.Parallel()
+
+	if os.Getenv(helperSleepEnv) == "" {
+		return
+	}
+	time.Sleep(time.Minute)
 }
 
 // TestLowerReportsExitedProcess は、優先度を下げる前にプロセスが終わっていたら、警告しない理由 (errProcessGone) を返すことを確認する。
