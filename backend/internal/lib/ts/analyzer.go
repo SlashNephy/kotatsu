@@ -227,12 +227,12 @@ func (a *Analyzer) EventInfo(serviceID, eventID uint16) *EventInfo {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	descriptors, ok := a.eit.descriptors[[2]uint16{serviceID, eventID}]
-	if !ok {
+	detail := a.eit.detail(serviceID, eventID)
+	if detail == nil {
 		return nil
 	}
 
-	return parseEventInfo(descriptors)
+	return parseEventInfo(detail.descriptors)
 }
 
 // EventTime は、これまでに読んだ EIT[p/f] (自 TS) で、サービス serviceID の放送中か次の番組として最後に読んだ、
@@ -241,11 +241,11 @@ func (a *Analyzer) EventTime(serviceID, eventID uint16) *EventTime {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	et, ok := a.eit.times[[2]uint16{serviceID, eventID}]
-	if !ok {
+	detail := a.eit.detail(serviceID, eventID)
+	if detail == nil {
 		return nil
 	}
-	copied := *et
+	copied := *detail.time
 
 	return &copied
 }

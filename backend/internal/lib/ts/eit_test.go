@@ -277,3 +277,124 @@ func TestAnalyzerOnPresentFollowing(t *testing.T) {
 		{OriginalNetworkID: 0x7FE0, TransportStreamID: 0x7FE0, ServiceID: testServiceID, Following: true, HasEvent: false},
 	}, got)
 }
+
+// TestAnalyzerEventLimit は、EIT[p/f] から集める番組の数を上限までに抑え、超えたら最も前に読んだ番組から破棄することを確認する (#2373)。
+// 細工したファイルで、別の番組のセクションを並べてメモリを使わせないためである。
+func TestAnalyzerEventLimit(t *testing.T) {
+	t.Parallel()
+
+	const limit = ts.MaxEITEventsForTest
+	// sequence は、eventId が from から to の手前までの、放送中の番組のセクションを作る。
+	sequence := func(from, to uint16) [][]byte {
+		sections := make([][]byte, 0, to-from)
+		for id := from; id < to; id++ {
+			sections = append(sections, eitSection(0, id))
+		}
+
+		return sections
+	}
+	tests := []struct {
+		name     string
+		sections [][]byte
+		// kept と dropped は、残る番組と破棄する番組の eventId。
+		kept     []uint16
+		dropped  []uint16
+		wantSeen map[uint16]int
+	}{
+		{
+			name:     "上限までは破棄しない",
+			sections: sequence(0, limit),
+			kept:     []uint16{0, limit - 1},
+			dropped:  []uint16{},
+			wantSeen: map[uint16]int{0: 1},
+		},
+		{
+			name:     "上限を超えたら、最も前に読んだ番組から破棄する",
+			sections: sequence(0, limit+2),
+			kept:     []uint16{2, limit + 1},
+			dropped:  []uint16{0, 1},
+			wantSeen: map[uint16]int{2: 1},
+		},
+		{
+			name:     "上限に達した後も、既にある番組は破棄せずに数える",
+			sections: append(sequence(0, limit), eitSection(0, 0)),
+			kept:     []uint16{0, limit - 1},
+			dropped:  []uint16{},
+			wantSeen: map[uint16]int{0: 2},
+		},
+		{
+			name:     "既にある番組を数えても、読んだ順は変えない",
+			sections: append(append(sequence(0, limit), eitSection(0, 0)), eitSection(0, limit)),
+			kept:     []uint16{1, limit},
+			dropped:  []uint16{0},
+			wantSeen: map[uint16]int{1: 1, limit: 1},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			analyzer := ts.NewAnalyzer(nil)
+			cc := byte(0)
+			for _, p := range psiPackets(0x12, &cc, tt.sections...) {
+				_, err := analyzer.Write(p)
+				require.NoError(t, err)
+			}
+			events := analyzer.Stats().Events
+			assert.Len(t, events, limit)
+			seen := map[uint16]int{}
+			for _, event := range events {
+				seen[event.EventID] = event.Seen
+			}
+			for _, id := range tt.kept {
+				assert.Contains(t, seen, id)
+				assert.NotNil(t, analyzer.EventInfo(testServiceID, id))
+				assert.NotNil(t, analyzer.EventTime(testServiceID, id))
+			}
+			for _, id := range tt.dropped {
+				assert.NotContains(t, seen, id)
+				assert.Nil(t, analyzer.EventInfo(testServiceID, id))
+				assert.Nil(t, analyzer.EventTime(testServiceID, id))
+			}
+			for id, want := range tt.wantSeen {
+				assert.Equal(t, want, seen[id])
+			}
+		})
+	}
+}
+
+// TestAnalyzerAudioComponentLimit は、1 つの番組から読む音声の数を上限までに抑えることを確認する (#2373)。
+// 音声コンポーネント記述子を詰めたセクションで、番組ごとのメモリを増やさせないためである。
+func TestAnalyzerAudioComponentLimit(t *testing.T) {
+	t.Parallel()
+
+	limit := ts.MaxAudioComponentsForTest
+	tests := []struct {
+		name  string
+		count int
+		want  int
+	}{
+		{name: "上限までは読む", count: limit, want: limit},
+		{name: "上限を超えた分は読まない", count: limit + 1, want: limit},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			descriptors := [][]byte{}
+			for i := range tt.count {
+				descriptors = append(descriptors, audioDescriptor(3, byte(0x10+i), i == 0, langJapanese))
+			}
+			analyzer := ts.NewAnalyzer(nil)
+			cc := byte(0)
+			for _, p := range psiPackets(0x12, &cc, eitSection(0, 100, descriptors...)) {
+				_, err := analyzer.Write(p)
+				require.NoError(t, err)
+			}
+			events := analyzer.Stats().Events
+			require.Len(t, events, 1)
+			assert.Len(t, events[0].Audios, tt.want)
+			assert.Equal(t, uint8(0x10), events[0].Audios[0].ComponentTag)
+		})
+	}
+}
