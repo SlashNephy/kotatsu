@@ -326,6 +326,7 @@ func TestPruneKeepsChunksPromotedAfterListing(t *testing.T) {
 	store := kago.New(map[string]string{}, nil).WithDataDir(dataDir).WithTimeshiftDir(dir)
 	rows, err := e.pool.Query(ctx, `SELECT id, path FROM timeshift_chunks WHERE ended_at IS NOT NULL`)
 	require.NoError(t, err)
+	defer rows.Close()
 	type chunkFile struct {
 		id   uuid.UUID
 		path string
