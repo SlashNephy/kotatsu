@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"log/slog"
+	"uuid"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -76,7 +77,9 @@ func newLiveThumbnailWorker(pool *pgxpool.Pool, inserter *jobs.Client, clk clock
 // newAnalyzeWorker は、取り込んだ録画のファイルを読み直してインデックスと集計を作り、画像を作るジョブに渡す Worker を作る (設計書 6.3)。
 // インデックスが変わらず画像もあれば、画像を作り直さない (#2012)。プレビュー画像があるかは、作る設定のときだけ確認する。
 func newAnalyzeWorker(pool *pgxpool.Pool, store *kago.Store, clk clock.Clock, inserter *jobs.Client) *analysis.AnalyzeWorker {
-	return analysis.NewAnalyzeWorker(pool, store, clk, inserter, previewsEnabled(pool))
+	return analysis.NewAnalyzeWorker(pool, store, clk, inserter, previewsEnabled(pool), func(ctx context.Context, recordingID uuid.UUID) (bool, error) {
+		return segjoin.FinalizePending(ctx, pool, recordingID)
+	})
 }
 
 // newJoinWorker は、引き継ぎや再起動で分かれた録画のファイルを、録画が終わったら 1 つにつなぐ Worker を作る (設計書 5.4)。

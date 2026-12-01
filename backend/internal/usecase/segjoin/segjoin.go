@@ -51,7 +51,7 @@ const (
 	// lockedSnooze は、同じ録画をほかでつないでいるときに、やり直すまで待つ時間。
 	lockedSnooze = 10 * time.Minute
 	// finalizeLockedSnooze は、ほかのジョブが録画のファイルを読んでいるときに、置き換えをやり直すまで待つ時間。
-	// 置き換えを待つ間は、変換と CM の見分けも進まないので、短くする (#1719)。
+	// 置き換えを待つ間は、変換、CM の見分け、解析も進まないので、短くする (#1719)。
 	finalizeLockedSnooze = time.Minute
 	// foreignKeyViolation は、外部キーの制約に反したときの PostgreSQL のエラーコード。
 	foreignKeyViolation = "23503"
