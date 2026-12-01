@@ -199,6 +199,8 @@ spec:
                 secretKeyRef:
                   name: kotatsu
                   key: database-url
+            - name: KOTATSU_STORAGE_DATA_DIR
+              value: /var/lib/kotatsu/data
             - name: KOTATSU_TUNER_URL
               value: "http://mirakurun:40772/"
           securityContext:
