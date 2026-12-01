@@ -3,6 +3,7 @@ package auth_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -162,11 +163,82 @@ func TestReauthenticateIsThrottled(t *testing.T) {
 	_, err := f.logins.Reauthenticate(t.Context(), f.db, f.principal, loginPhrase, auth.SecondFactorTOTP, f.totpCode(t, f.secret), f.client)
 	require.ErrorIs(t, err, auth.ErrThrottled)
 
-	// 待ち時間を過ぎれば、再認証できる。成功すると、アカウント単位の失敗の回数を消す。
+	// 待ち時間を過ぎれば、再認証できる。成功すると、アカウントと IP の組の失敗の回数を消す。
 	f.clock.Advance(time.Minute)
 	_, err = f.logins.Reauthenticate(t.Context(), f.db, f.principal, loginPhrase, auth.SecondFactorTOTP, f.totpCode(t, f.secret), f.client)
 	require.NoError(t, err)
-	assert.Zero(t, f.count(t, "SELECT count(*) FROM login_throttles WHERE key LIKE 'account:%'"))
+	assert.Zero(t, f.count(t, "SELECT count(*) FROM login_throttles WHERE key LIKE 'account-ip:%'"))
+}
+
+// TestThrottlesCountAccountAndIPPairs は、ほかの IP からの失敗では、本人のログインを待たせないことを確認する (#2365)。
+// 失敗はアカウントと IP の組で数えるので、ユーザー名を知っているだけでは、本人を締め出せない。
+// 本人がログインしても、失敗を重ねた組の回数は数え直さない。
+func TestThrottlesCountAccountAndIPPairs(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// fail は、攻撃者の IP から 1 回失敗させる。
+		fail func(t *testing.T, f *reauthFixture, attacker *auth.ClientInfo) error
+	}{
+		{
+			name: "password failures",
+			fail: func(t *testing.T, f *reauthFixture, attacker *auth.ClientInfo) error {
+				t.Helper()
+				_, _, err := f.logins.Password(t.Context(), f.db, loginName, "wrong-password", attacker)
+
+				return err
+			},
+		},
+		{
+			name: "second factor failures",
+			fail: func(t *testing.T, f *reauthFixture, attacker *auth.ClientInfo) error {
+				t.Helper()
+				token, _, err := f.logins.Password(t.Context(), f.db, loginName, loginPhrase, attacker)
+				if err != nil {
+					return err
+				}
+				_, err = f.logins.CompleteWithTOTP(t.Context(), f.db, token, "000000", attacker)
+
+				return err
+			},
+		},
+		{
+			name: "reauthentication failures",
+			fail: func(t *testing.T, f *reauthFixture, attacker *auth.ClientInfo) error {
+				t.Helper()
+				_, err := f.logins.Reauthenticate(t.Context(), f.db, f.principal, loginPhrase, auth.SecondFactorTOTP, "000000", attacker)
+
+				return err
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newReauthFixture(t)
+			attacker := f.client
+			for range 6 {
+				err := tt.fail(t, f, attacker)
+				require.Error(t, err)
+				require.NotErrorIs(t, err, auth.ErrThrottled)
+			}
+			_, _, err := f.logins.Password(t.Context(), f.db, loginName, loginPhrase, attacker)
+			require.ErrorIs(t, err, auth.ErrThrottled, "the attacker's pair should be throttled")
+
+			// 本人は、ほかの IP から、待たずにパスワードと第二要素でログインできる。
+			owner := &auth.ClientInfo{UserAgent: browserUA, SourceIP: netip.MustParseAddr("192.168.1.11"), Host: testHost, Secure: true}
+			token, _, err := f.logins.Password(t.Context(), f.db, loginName, loginPhrase, owner)
+			require.NoError(t, err)
+			_, err = f.logins.CompleteWithTOTP(t.Context(), f.db, token, f.totpCode(t, f.secret), owner)
+			require.NoError(t, err)
+
+			// 本人のログインでは、攻撃者の IP との組の回数を数え直さない。
+			_, _, err = f.logins.Password(t.Context(), f.db, loginName, loginPhrase, attacker)
+			require.ErrorIs(t, err, auth.ErrThrottled, "the owner's login should not reset the attacker's pair")
+		})
+	}
 }
 
 // TestPasskeyReauthentication は、パスキーだけで再認証できることを確認する。

@@ -28,7 +28,7 @@ var ErrUnsupportedSecondFactor = errors.New("unsupported second factor; use totp
 // Reauthenticate は、ログイン中のセッションのまま、パスワードと第二要素 (TOTP かリカバリーコード) を確認し、
 // セッションの認証の日時を更新する (設計書 9.5)。更新した日時を返す。
 //
-// 失敗は、パスワードでのログインと同じく、アカウント単位と IP 単位で数えて待たせる。
+// 失敗は、パスワードでのログインと同じく、アカウントと IP の組と、IP 単位で数えて待たせる。
 // パスワードが合っていても、第二要素を総当たりで当てさせないためである。
 func (l *Logins) Reauthenticate(
 	ctx context.Context,
@@ -83,7 +83,7 @@ func (l *Logins) Reauthenticate(
 		if verifyErr != nil {
 			return verifyErr
 		}
-		if err := sqlc.New(tx).ResetLoginThrottle(ctx, keys[0]); err != nil {
+		if err := sqlc.New(tx).ResetLoginThrottle(ctx, pairThrottleKey(user.Username, client.SourceIP)); err != nil {
 			return fmt.Errorf("failed to reset the login throttle: %w", err)
 		}
 

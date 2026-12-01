@@ -32,11 +32,13 @@ const (
 
 	// ログインの試行回数の制限 (設計書 9.5、付録 A)。
 	// 失敗が free 回を超えると、throttleBase から倍々に待たせ、throttleMax で頭打ちにする。永久にはロックしない。
-	// IP 単位は、家族が同じ回線から入力を間違えることもあるので、アカウント単位より多く許す。
-	accountFreeFailures = 5
-	ipFreeFailures      = 20
-	throttleBase        = time.Second
-	// concurrentAttemptWait は、同じアカウントか IP の試行を確認している間に来た試行を、待たせる時間。
+	// アカウント単位ではなく、アカウントと IP の組で数える。アカウント単位で数えると、ユーザー名を知っているだけで、
+	// ほかの IP から失敗を重ねて、本人のログインを待たせ続けられるからである (#2365)。
+	// IP 単位は、家族が同じ回線から入力を間違えることもあるので、組より多く許す。
+	pairFreeFailures = 5
+	ipFreeFailures   = 20
+	throttleBase     = time.Second
+	// concurrentAttemptWait は、同じアカウントと IP の組か、同じ IP の試行を確認している間に来た試行を、待たせる時間。
 	concurrentAttemptWait = time.Second
 	throttleMax           = 15 * time.Minute
 	// throttleReset は、最後の失敗からこれだけ経つと、失敗の回数を数え直す時間。
@@ -161,11 +163,31 @@ type Beginner interface {
 	Begin(ctx context.Context) (pgx.Tx, error)
 }
 
-// throttleKeys は、試行回数を数える単位を返す。存在しないユーザー名も、名前ごとに数える。
-func throttleKeys(username string, sourceIP netip.Addr) []string {
-	keys := []string{"account:" + strings.ToLower(username)}
+// throttleKey は、試行回数を数える単位と、待たせずに許す失敗の回数。
+type throttleKey struct {
+	key          string
+	freeFailures int
+}
+
+// pairThrottleKey は、アカウントと IP の組の、試行回数を数えるキーを返す。
+// ユーザー名は試行する人が自由に決められるので、文字の決まった IP を先に置き、IP に現れない / で区切る。
+// 名前をどう付けても、ほかの IP の組のキーと同じにはならない。
+// 送信元の IP が分からない試行は、IP を空にして、まとめて 1 つの組として数える。
+func pairThrottleKey(username string, sourceIP netip.Addr) string {
+	ip := ""
 	if sourceIP.IsValid() {
-		keys = append(keys, "ip:"+sourceIP.String())
+		ip = sourceIP.String()
+	}
+
+	return "account-ip:" + ip + "/" + strings.ToLower(username)
+}
+
+// throttleKeys は、試行回数を数える単位を返す。アカウントと IP の組と、IP の 2 つで数える。
+// 存在しないユーザー名も名前と IP の組ごとに数える。
+func throttleKeys(username string, sourceIP netip.Addr) []throttleKey {
+	keys := []throttleKey{{key: pairThrottleKey(username, sourceIP), freeFailures: pairFreeFailures}}
+	if sourceIP.IsValid() {
+		keys = append(keys, throttleKey{key: "ip:" + sourceIP.String(), freeFailures: ipFreeFailures})
 	}
 
 	return keys
@@ -176,7 +198,7 @@ func throttleKeys(username string, sourceIP netip.Addr) []string {
 // 確認できても、セッションは作らない。パスワードでのログインには第二要素が必須なので (設計書 9.3)、
 // 第二要素の確認を待つ Challenge を作り、そのトークンを返す。第二要素を確認するとセッションになる。
 //
-// 失敗は、アカウント単位と IP 単位で数え、続くと待ち時間を指数的に延ばす。
+// 失敗は、アカウントと IP の組と、IP 単位で数え、続くと待ち時間を指数的に延ばす。
 // ユーザーがいなくても、パスワードの検証と同じだけ時間をかけ、ユーザー名が存在するかを推測させない。
 func (l *Logins) Password(ctx context.Context, db Database, username, secret string, client *ClientInfo) (string, *Challenge, error) {
 	now := l.clock.Now()
@@ -187,7 +209,7 @@ func (l *Logins) Password(ctx context.Context, db Database, username, secret str
 		invalid   bool
 	)
 	// 制限のキーのロック、待ち時間の確認、パスワードの検証、失敗の記録を、1 つのトランザクションで行う (#542)。
-	// 検証の間はロックを持つので、同じアカウントか IP の次の試行は、この試行の失敗を見てから判定される。
+	// 検証の間はロックを持つので、同じ組か IP の次の試行は、この試行の失敗を見てから判定される。
 	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		if err := lockThrottleKeys(ctx, tx, keys); err != nil {
 			return err
@@ -274,9 +296,9 @@ func (l *Logins) verifyPassword(ctx context.Context, secret string, encoded *str
 
 // lockThrottleKeys は、試行回数の制限のキーを、トランザクションの終わりまでロックする。
 // ほかの試行がロックしていれば、待たずに ThrottledError を返す。待たせると、同時の試行が DB の接続を抱えたまま並ぶからである。
-func lockThrottleKeys(ctx context.Context, tx pgx.Tx, keys []string) error {
+func lockThrottleKeys(ctx context.Context, tx pgx.Tx, keys []throttleKey) error {
 	for _, key := range keys {
-		locked, err := sqlc.New(tx).TryLockLoginKey(ctx, key)
+		locked, err := sqlc.New(tx).TryLockLoginKey(ctx, key.key)
 		if err != nil {
 			return fmt.Errorf("failed to lock the login throttle: %w", err)
 		}
@@ -289,8 +311,12 @@ func lockThrottleKeys(ctx context.Context, tx pgx.Tx, keys []string) error {
 }
 
 // checkThrottleIn は、トランザクション tx の中で、待ち時間の中なら ThrottledError を返す。
-func checkThrottleIn(ctx context.Context, tx pgx.Tx, keys []string, now time.Time) error {
-	throttles, err := sqlc.New(tx).GetLoginThrottles(ctx, keys)
+func checkThrottleIn(ctx context.Context, tx pgx.Tx, keys []throttleKey, now time.Time) error {
+	names := make([]string, 0, len(keys))
+	for _, key := range keys {
+		names = append(names, key.key)
+	}
+	throttles, err := sqlc.New(tx).GetLoginThrottles(ctx, names)
 	if err != nil {
 		return fmt.Errorf("failed to get the login throttles: %w", err)
 	}
@@ -309,7 +335,7 @@ func checkThrottleIn(ctx context.Context, tx pgx.Tx, keys []string, now time.Tim
 func (l *Logins) recordFailure(
 	ctx context.Context,
 	tx pgx.Tx,
-	keys []string,
+	keys []throttleKey,
 	userID *uuid.UUID,
 	username string,
 	client *ClientInfo,
@@ -321,16 +347,12 @@ func (l *Logins) recordFailure(
 		return fmt.Errorf("failed to delete stale login throttles: %w", err)
 	}
 	for _, key := range keys {
-		failures, err := q.RecordLoginFailure(ctx, sqlc.RecordLoginFailureParams{Key: key, Now: now, ResetBefore: now.Add(-throttleReset)})
+		failures, err := q.RecordLoginFailure(ctx, sqlc.RecordLoginFailureParams{Key: key.key, Now: now, ResetBefore: now.Add(-throttleReset)})
 		if err != nil {
 			return fmt.Errorf("failed to record the login failure: %w", err)
 		}
-		free := accountFreeFailures
-		if strings.HasPrefix(key, "ip:") {
-			free = ipFreeFailures
-		}
-		delay := throttleDelay(int(failures), free)
-		if err := q.SetLoginLockedUntil(ctx, sqlc.SetLoginLockedUntilParams{Key: key, LockedUntil: now.Add(delay)}); err != nil {
+		delay := throttleDelay(int(failures), key.freeFailures)
+		if err := q.SetLoginLockedUntil(ctx, sqlc.SetLoginLockedUntilParams{Key: key.key, LockedUntil: now.Add(delay)}); err != nil {
 			return fmt.Errorf("failed to throttle logins: %w", err)
 		}
 	}
@@ -353,7 +375,7 @@ func (l *Logins) recordFailure(
 }
 
 // succeed は、第二要素の確認を待つ Challenge を作る。
-// アカウント単位の失敗の回数は、第二要素まで確認し終えてから消す (finish)。ここで消すと、パスワードの確認から
+// アカウントと IP の組の失敗の回数は、第二要素まで確認し終えてから消す (finish)。ここで消すと、パスワードの確認から
 // やり直すたびに、第二要素を試せる回数が戻り、第二要素のコードを総当たりできてしまう。
 // rehashed が nil でなければ、今のパラメーターで作り直したハッシュに置き換える。
 func (l *Logins) succeed(
