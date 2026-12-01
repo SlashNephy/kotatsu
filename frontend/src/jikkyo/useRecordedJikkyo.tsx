@@ -53,6 +53,20 @@ function commentKey(comment: JikkyoComment): string {
   return JSON.stringify([comment.time, comment.content, comment.mail, comment.userId ?? null]);
 }
 
+// commentsDigest は、混ぜるコメントの内容の識別。canvas の key に使う (#2335)。
+// 配列は、録画自身の過去ログが変わるたびに作り直すので、同じ配列かどうかでは見分けられない。件数と、内容のハッシュ (FNV-1a) で見分ける。
+function commentsDigest(comments: readonly JikkyoComment[]): string {
+  let hash = 0x811c9dc5;
+  for (const comment of comments) {
+    const key = commentKey(comment);
+    for (let i = 0; i < key.length; i++) {
+      hash = Math.imul(hash ^ key.charCodeAt(i), 0x01000193);
+    }
+  }
+
+  return `${comments.length}:${(hash >>> 0).toString(36)}`;
+}
+
 // useRecordedJikkyo は、録画の再生で、録画の時間帯の実況の過去ログを流す (設計書 7.4)。
 // 過去ログは、tenban が過去ログ API から取得してプロキシする。url が null なら、何もしない。
 // clock は、録画の始まりからの再生位置 (秒) を返す。過去ログの時刻も、録画の始まりからの秒。
@@ -184,14 +198,19 @@ export function useRecordedJikkyo(
           ),
     [comments, nicologLog, nicologUrl, nicologSections],
   );
-  const extra = useMemo(() => [...mixed, ...aligned], [mixed, aligned]);
-  const mixedRef = useRef(extra);
-  mixedRef.current = extra;
+  // extra は、混ぜるコメントと、その内容の識別。
+  const extra = useMemo(() => {
+    const list = [...mixed, ...aligned];
+
+    return { list, digest: commentsDigest(list) };
+  }, [mixed, aligned]);
+  const mixedRef = useRef(extra.list);
+  mixedRef.current = extra.list;
   const merged = useMemo(
     () =>
-      comments === null || extra.length === 0
+      comments === null || extra.list.length === 0
         ? comments
-        : [...comments, ...extra].sort((a, b) => a.time - b.time),
+        : [...comments, ...extra.list].sort((a, b) => a.time - b.time),
     [comments, extra],
   );
   const offset = offsetMs / 1_000;
@@ -337,8 +356,9 @@ export function useRecordedJikkyo(
     overlay:
       url === null ? undefined : (
         <CommentCanvas
-          // 混ぜ始めたら描き直す。canvas を作り直すと、attach が混ぜたコメントも渡す。
-          key={`${url}:${String(extra.length > 0)}`}
+          // 混ぜるコメントが変わったら描き直す。canvas を作り直すと、attach が混ぜたコメントも渡す。
+          // canvas からはコメントを消せないので、混ぜるのをやめたコメントも、作り直して消す (#2335)。
+          key={`${url}:${extra.digest}`}
           ref={attach}
           clock={() => clock() - offset}
           drawing={drawing}
