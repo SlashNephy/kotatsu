@@ -15,7 +15,8 @@ import (
 
 // maxSecondFactorAttempts は、1 回のパスワードの確認で、第二要素の確認に失敗してよい回数 (付録 A)。
 // 超えたら、パスワードの確認からやり直させる。第二要素の失敗も、パスワードの失敗と同じく、
-// アカウント単位と IP 単位の試行回数の制限に数えるので、やり直しても第二要素のコードを総当たりで当てられない。
+// アカウントと IP の組と、IP 単位の試行回数の制限に数える。さらに IP を問わずアカウント単位でも数えるので、
+// やり直しても、IP を変えても、第二要素のコードを総当たりで当てられない。
 const maxSecondFactorAttempts = 5
 
 var (
@@ -46,7 +47,12 @@ func (l *Logins) throttledChallenge(ctx context.Context, tx pgx.Tx, token string
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to lock the user: %w", err)
 	}
-	attempt := &loginAttempt{username: user.Username, keys: throttleKeys(user.Username, client.SourceIP), now: l.clock.Now()}
+	attempt := &loginAttempt{
+		pairKey: pairThrottleKey(user.Username, client.SourceIP), secondFactorKey: secondFactorThrottleKey(row.UserID).key,
+		username: user.Username,
+		keys:     append(throttleKeys(user.Username, client.SourceIP), secondFactorThrottleKey(row.UserID)),
+		now:      l.clock.Now(),
+	}
 	if err := checkThrottleIn(ctx, tx, attempt.keys, attempt.now); err != nil {
 		return nil, nil, err
 	}
@@ -56,9 +62,14 @@ func (l *Logins) throttledChallenge(ctx context.Context, tx pgx.Tx, token string
 
 // loginAttempt は、第二要素の確認の試行。失敗を数えるキーを持つ。
 type loginAttempt struct {
-	username string
-	keys     []string
-	now      time.Time
+	// pairKey は、アカウントと IP の組のキー。第二要素まで確認し終えたら、この組の回数を数え直す。
+	pairKey string
+	// secondFactorKey は、第二要素の失敗をアカウント単位で数えるキー。第二要素まで確認し終えたら、数え直す。
+	secondFactorKey string
+	username        string
+	// keys は、失敗を数えるキー。アカウントと IP の組、IP、アカウント単位の第二要素の 3 つ。
+	keys []throttleKey
+	now  time.Time
 }
 
 // challenge は、トークンの指す、第二要素の確認を待つログインを引き、ロックする。
@@ -133,7 +144,8 @@ func (l *Logins) complete(
 	return result, nil
 }
 
-// recordSecondFactorFailure は、第二要素の失敗を、待っているログインと、アカウント単位と IP 単位の試行回数の制限に数える。
+// recordSecondFactorFailure は、第二要素の失敗を、待っているログインと、アカウントと IP の組、IP 単位、
+// アカウント単位の第二要素の試行回数の制限に数える。
 func (l *Logins) recordSecondFactorFailure(
 	ctx context.Context,
 	tx pgx.Tx,
@@ -156,7 +168,8 @@ func (l *Logins) recordSecondFactorFailure(
 	return l.recordFailure(ctx, tx, attempt.keys, &row.UserID, attempt.username, client, attempt.now, actionLoginFailed, string(method))
 }
 
-// finish は、待っているログインを消し、アカウント単位の失敗の回数を消して、セッションを作る。
+// finish は、待っているログインを消し、アカウントと IP の組と、アカウント単位の第二要素の失敗の回数を消して、セッションを作る。
+// ほかの IP との組の回数は消さない。本人がログインした後も、ほかの IP から失敗を重ねた人は待たせ続けるためである。
 func (l *Logins) finish(
 	ctx context.Context,
 	tx pgx.Tx,
@@ -169,8 +182,10 @@ func (l *Logins) finish(
 	if err := q.DeleteLoginChallenge(ctx, row.ID); err != nil {
 		return nil, fmt.Errorf("failed to delete the login challenge: %w", err)
 	}
-	if err := q.ResetLoginThrottle(ctx, attempt.keys[0]); err != nil {
-		return nil, fmt.Errorf("failed to reset the login throttle: %w", err)
+	for _, key := range []string{attempt.pairKey, attempt.secondFactorKey} {
+		if err := q.ResetLoginThrottle(ctx, key); err != nil {
+			return nil, fmt.Errorf("failed to reset the login throttle: %w", err)
+		}
 	}
 
 	return l.startSession(ctx, tx, row.UserID, method, client)
