@@ -89,6 +89,8 @@ ORDER BY user_id;
 -- ユーザーの見たいリストの作品の、これからの本放送のうち、話ごとに最も早い放送を返す (#1234)。
 -- 見終えた話数までの話、再放送、話数のない放送 (特番など)、終了時刻の決まっていない番組は除く。
 -- 同じ話を複数の局で放送するときは、最も早い放送 (同じ時刻ならサービス ID の小さい局) だけにし、二度通知しない。
+-- 最も早い放送が始まったら、その話の後の放送は返さない。始まっていない放送の中で選び直すと、最も早い放送が始まった後の照合で、
+-- 後の局の放送でもう一度通知するため (#2385)。始まった放送は過去の番組 (program_archives) へ移した後も探す。
 SELECT DISTINCT ON (e.syobocal_tid, e.count_start) p.service_id, p.event_id
 FROM anime_wishlist_entries w
 JOIN anime_works aw ON ((w.destination = 'annict' AND aw.annict_work_id = w.work_id) OR (w.destination = 'anilist' AND aw.anilist_id = w.work_id))
@@ -99,6 +101,24 @@ JOIN program_anime_matches m ON m.service_id = e.service_id AND m.start_at = e.s
 JOIN programs p ON p.service_id = m.service_id AND p.event_id = m.event_id AND p.start_at = m.start_at
 WHERE w.user_id = @user_id AND p.start_at > @now AND NOT p.end_undecided
   AND (w.progress IS NULL OR e.count_end > w.progress)
+  AND NOT EXISTS (
+    SELECT 1
+    FROM program_anime_episodes se
+    JOIN program_anime_matches sm ON sm.service_id = se.service_id AND sm.start_at = se.start_at
+    WHERE se.syobocal_tid = e.syobocal_tid AND se.count_start = e.count_start AND NOT se.is_rerun
+      AND (w.progress IS NULL OR se.count_end > w.progress)
+      AND sm.start_at <= @now
+      AND (
+        EXISTS (
+          SELECT 1 FROM programs sp
+          WHERE sp.service_id = sm.service_id AND sp.event_id = sm.event_id AND sp.start_at = sm.start_at AND NOT sp.end_undecided
+        )
+        OR EXISTS (
+          SELECT 1 FROM program_archives sa
+          WHERE sa.service_id = sm.service_id AND sa.event_id = sm.event_id AND sa.start_at = sm.start_at AND NOT sa.end_undecided
+        )
+      )
+  )
 ORDER BY e.syobocal_tid, e.count_start, p.start_at, p.service_id;
 
 -- name: InsertWishlistWatchReservations :execrows
