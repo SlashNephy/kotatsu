@@ -357,6 +357,7 @@ func TestAssignConflictsOnlyLostReservations(t *testing.T) {
 	tests := []struct {
 		name         string
 		reservations []*assign.Reservation
+		tuners       []*assign.Tuner
 		want         []*assign.Assignment
 	}{
 		{
@@ -367,6 +368,7 @@ func TestAssignConflictsOnlyLostReservations(t *testing.T) {
 				program(2, "27", 30, 30),
 				withPriority(program(3, "26", -10, 40), 10),
 			},
+			tuners: grTuners(1),
 			want: []*assign.Assignment{
 				{ReservationID: reservationID(1), State: domain.AssignmentStateConflict, Tuner: assign.NoTuner, PlannedStart: at(0).Add(-margin), PlannedEnd: at(30).Add(margin)},
 				{ReservationID: reservationID(2), State: domain.AssignmentStateOK, Tuner: 0, PlannedStart: at(30), PlannedEnd: at(60).Add(margin)},
@@ -382,6 +384,7 @@ func TestAssignConflictsOnlyLostReservations(t *testing.T) {
 				withPriority(program(3, "26", -10, 40), 10),
 				withPriority(program(4, "25", 30, 30), 3),
 			},
+			tuners: grTuners(1),
 			want: []*assign.Assignment{
 				{ReservationID: reservationID(1), State: domain.AssignmentStateConflict, Tuner: assign.NoTuner, PlannedStart: at(0).Add(-margin), PlannedEnd: at(30).Add(margin)},
 				{ReservationID: reservationID(2), State: domain.AssignmentStateConflict, Tuner: assign.NoTuner, PlannedStart: at(30).Add(-margin), PlannedEnd: at(60).Add(margin)},
@@ -389,12 +392,29 @@ func TestAssignConflictsOnlyLostReservations(t *testing.T) {
 				{ReservationID: reservationID(4), State: domain.AssignmentStateOK, Tuner: 0, PlannedStart: at(30), PlannedEnd: at(60).Add(margin)},
 			},
 		},
+		{
+			// 1 はチューナー 0 で、2 はチューナー 1 で本編をすべて削られる。どちらも、もう一方のチューナーなら全編を録れる。
+			name: "the lost program is placed on another tuner",
+			reservations: []*assign.Reservation{
+				program(1, "27", 0, 10),
+				program(2, "27", 10, 60),
+				withPriority(program(3, "26", 0, 10), 10),
+				withPriority(program(4, "25", 10, 60), 10),
+			},
+			tuners: grTuners(2),
+			want: []*assign.Assignment{
+				{ReservationID: reservationID(1), State: domain.AssignmentStateOK, Tuner: 1, PlannedStart: at(0).Add(-margin), PlannedEnd: at(10)},
+				{ReservationID: reservationID(2), State: domain.AssignmentStateOK, Tuner: 0, PlannedStart: at(10), PlannedEnd: at(70).Add(margin)},
+				{ReservationID: reservationID(3), State: domain.AssignmentStateOK, Tuner: 0, PlannedStart: at(0).Add(-margin), PlannedEnd: at(10)},
+				{ReservationID: reservationID(4), State: domain.AssignmentStateOK, Tuner: 1, PlannedStart: at(10), PlannedEnd: at(70).Add(margin)},
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.want, assign.Assign(tt.reservations, grTuners(1)))
+			assert.Equal(t, tt.want, assign.Assign(tt.reservations, tt.tuners))
 		})
 	}
 }
@@ -442,6 +462,22 @@ func TestAssignPartialRecording(t *testing.T) {
 			want: []*assign.Assignment{
 				{ReservationID: reservationID(1), State: domain.AssignmentStateOK, Tuner: 0, PlannedStart: at(0).Add(-margin), PlannedEnd: at(60)},
 				{ReservationID: reservationID(2), State: domain.AssignmentStatePartial, Tuner: 0, PlannedStart: at(60), PlannedEnd: at(90).Add(margin)},
+			},
+		},
+		{
+			// 同じチャンネルで続く 2 は、1 の譲った区間の後ろにあるので、1 と 1 つの需要にまとめず、録り始めた 1 の手番で置かない。
+			name: "the following program on the same channel does not join the recording one",
+			reservations: []*assign.Reservation{
+				recordingHalf(program(1, "27", 0, 60)),
+				program(2, "27", 60, 30),
+				withPriority(program(3, "26", 30, 30), 10),
+				withPriority(program(4, "26", 60, 30), 10),
+			},
+			want: []*assign.Assignment{
+				{ReservationID: reservationID(1), State: domain.AssignmentStatePartial, Tuner: 0, PlannedStart: at(0).Add(-margin), PlannedEnd: at(30)},
+				{ReservationID: reservationID(2), State: domain.AssignmentStateConflict, Tuner: assign.NoTuner, PlannedStart: at(60).Add(-margin), PlannedEnd: at(90).Add(margin)},
+				{ReservationID: reservationID(3), State: domain.AssignmentStateOK, Tuner: 0, PlannedStart: at(30), PlannedEnd: at(60).Add(margin)},
+				{ReservationID: reservationID(4), State: domain.AssignmentStateOK, Tuner: 0, PlannedStart: at(60).Add(-margin), PlannedEnd: at(90).Add(margin)},
 			},
 		},
 		{

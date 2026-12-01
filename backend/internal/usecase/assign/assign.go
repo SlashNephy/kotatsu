@@ -47,6 +47,16 @@ func (r *Reservation) channel() channelKey {
 func (r *Reservation) fullStart() time.Time { return r.StartAt.Add(-r.StartMargin) }
 func (r *Reservation) fullEnd() time.Time   { return r.EndAt.Add(r.EndMargin) }
 
+// heldEnd は、需要にまとめるときの、予約の区間の終わり。一部のみの予定で録り始めた予約は、前の予定の終わりにする。
+// その後ろは優先度の高い予約に譲ったままなので、後ろに続く同じチャンネルの予約を、録画が始まった需要に入れない (#2300)。
+func (r *Reservation) heldEnd() time.Time {
+	if r.partiallyRecording() {
+		return r.PlannedEnd
+	}
+
+	return r.fullEnd()
+}
+
 // partiallyRecording は、録画が始まった予約が、前の計算で本編の途中までを録る予定だったか (一部のみ) を返す (#2300)。
 func (r *Reservation) partiallyRecording() bool {
 	return r.Recording && r.PlannedEnd.After(r.StartAt) && r.PlannedEnd.Before(r.EndAt)
@@ -181,7 +191,7 @@ func (p *placed) hardEnd() time.Time   { return p.coreEnd }
 //  3. 先頭から順に、その種別を受信できるチューナーへ割り当てる。候補が複数あるときは、削られる録画時間が最も少ないチューナーを選ぶ。
 //     本編を削らずに済むチューナーがあればそれを選び、なければ本編の削られる時間が最も少ないものを選ぶ (一部のみ)。
 //     どのチューナーでも、需要のすべての予約の本編をすべて削られるなら、競合とする。
-//     需要の一部の予約だけが本編をすべて削られるなら、その予約だけを競合とし、残りの予約は、まとめ直して自身の順番で置く (#2299)。
+//     需要の一部の予約だけが本編をすべて削られるなら、削られる予約と残りの予約をそれぞれまとめ直して、自身の順番で置き直す (#2299)。
 //     削られる本編は、録画がひと続きの区間なので、本編の残る区間のうち最も長いものを除いた時間で見積もる (#1718)。
 //  4. 同じチューナーで別のチャンネルの予約が隣り合い、マージンどうしが重なるときは、前の録画の終了マージンを先に削り、
 //     次に後の録画の開始マージンを削る。マージンだけで重なるなら、本編は削らない。
@@ -210,13 +220,11 @@ func Assign(reservations []*Reservation, tuners []*Tuner) []*Assignment {
 			continue
 		}
 		if len(lost) > 0 {
-			// 本編をすべて削られる予約だけを競合にする。残りの予約は、競合にした予約の優先度を引き継がないよう、
-			// 需要にまとめ直して、自身の順番で置く (#2299)。
-			for _, r := range lost {
-				results[r.ID] = conflictOf(r)
-			}
+			// 本編をすべて削られる予約と、残りの予約を分けて、それぞれ需要にまとめ直し、自身の順番で置き直す (#2299)。
+			// 削られる予約は、ほかのチューナーで録れるかもしれず、残りの予約は、削られる予約の優先度を引き継がないようにする。
+			// どちらも元の需要より小さいので、いずれ置けるか、すべての予約の本編を削られて競合になる。
 			rest := slices.DeleteFunc(slices.Clone(d.reservations), func(r *Reservation) bool { return slices.Contains(lost, r) })
-			for _, next := range group(rest) {
+			for _, next := range append(group(lost), group(rest)...) {
 				queue = enqueue(queue, next)
 			}
 
@@ -313,9 +321,9 @@ func group(reservations []*Reservation) []*demand {
 	for _, r := range sorted {
 		if current != nil && current.channel == r.channel() && r.fullStart().Before(current.end) {
 			current.reservations = append(current.reservations, r)
-			current.end = later(current.end, r.fullEnd())
+			current.end = later(current.end, r.heldEnd())
 		} else {
-			current = &demand{channel: r.channel(), reservations: []*Reservation{r}, end: r.fullEnd(), recording: false, tuner: NoTuner, extension: nil}
+			current = &demand{channel: r.channel(), reservations: []*Reservation{r}, end: r.heldEnd(), recording: false, tuner: NoTuner, extension: nil}
 			demands = append(demands, current)
 		}
 		if r.Recording {
