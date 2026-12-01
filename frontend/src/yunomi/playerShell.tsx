@@ -305,7 +305,7 @@ export function usePlayerInputs(
 ): PlayerInputs {
   const { t } = useTranslation();
   const sleep = useSleepTimer(() => commands.stop?.());
-  usePlayerShortcuts(commands);
+  usePlayerShortcuts(commands, shell.pip.window);
   // contextMenu は、映像を右クリックしたときのメニュー (#1140)。
   const contextMenu = usePlayerContextMenu(commands);
   // ゲームパッドでも、同じ操作を呼べるようにする (#810)。

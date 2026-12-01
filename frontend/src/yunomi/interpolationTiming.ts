@@ -95,8 +95,9 @@ export function createDrawPacer(): DrawPacer {
         return true;
       }
       const interval = 1_000 / maxRate;
-      // 初めてか、長く描かずに遅れたら、今から数える。
-      if (due === null || now - due > interval) {
+      // 初めてか、長く描かずに遅れたら、今から数える。別のウィンドウ (Document Picture-in-Picture) へ移って
+      // 時刻の数え始めが変わり、時刻が戻ったときも、今から数える (#2334)。
+      if (due === null || now - due > interval || due - now > interval) {
         due = now;
       }
       if (now < due - refreshMs / 2) {

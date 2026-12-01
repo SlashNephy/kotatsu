@@ -44,4 +44,42 @@ describe('usePlayerShortcuts', () => {
     press('ArrowLeft');
     expect(seekBackward).toHaveBeenCalledOnce();
   });
+
+  // #2395: Document Picture-in-Picture では、プレイヤーを別のウィンドウへ移すので、そのウィンドウに来たキーも受ける。
+  test('別のウィンドウに来たキーも受け、そのウィンドウの文字の欄のキーは受けない', () => {
+    const iframe = document.createElement('iframe');
+    document.body.append(iframe);
+    const pip = iframe.contentWindow as Window & typeof globalThis;
+    const input = pip.document.createElement('input');
+    pip.document.body.append(input);
+    const toggleMute = vi.fn();
+    renderHook(() => usePlayerShortcuts({ toggleMute }, pip));
+
+    const event = new pip.KeyboardEvent('keydown', { key: 'm', cancelable: true });
+    pip.dispatchEvent(event);
+    input.dispatchEvent(
+      new pip.KeyboardEvent('keydown', { key: 'm', cancelable: true, bubbles: true }),
+    );
+
+    expect(toggleMute).toHaveBeenCalledOnce();
+    expect(event.defaultPrevented).toBe(true);
+    iframe.remove();
+  });
+
+  test('別のウィンドウを閉じた後は、元のウィンドウのキーだけを受ける', () => {
+    const iframe = document.createElement('iframe');
+    document.body.append(iframe);
+    const pip = iframe.contentWindow as Window & typeof globalThis;
+    const toggleMute = vi.fn();
+    const { rerender } = renderHook(({ view }) => usePlayerShortcuts({ toggleMute }, view), {
+      initialProps: { view: pip as Window | null },
+    });
+    rerender({ view: null });
+
+    pip.dispatchEvent(new pip.KeyboardEvent('keydown', { key: 'm', cancelable: true }));
+    press('m');
+
+    expect(toggleMute).toHaveBeenCalledOnce();
+    iframe.remove();
+  });
 });

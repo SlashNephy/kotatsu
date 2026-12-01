@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 
+import { isTextEntry, listenKeyDown } from './shortcuts';
 import { keyGroup, RemoteKey, type KeyGroup } from './useDataBroadcast';
 
 type KeyLike = Pick<
@@ -59,11 +60,7 @@ export function dataBroadcastKeyFor(event: KeyLike): RemoteKey | null {
   if (event.defaultPrevented || event.ctrlKey || event.metaKey) {
     return null;
   }
-  const target = event.target;
-  if (
-    target instanceof HTMLElement &&
-    (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
-  ) {
+  if (isTextEntry(event.target)) {
     return null;
   }
   if (event.altKey) {
@@ -82,10 +79,12 @@ export function dataBroadcastKeyFor(event: KeyLike): RemoteKey | null {
 
 // useDataBroadcastKeys は、データ放送を操作できる間 (enabled)、キーボードでリモコンのボタンを押せるようにする。
 // 文書が使わないキーのグループ (keyGroups にないもの) は押さない。
+// pipWindow は、プレイヤーを移した別のウィンドウ (Document Picture-in-Picture)。そのウィンドウに来たキーも受ける (#2395)。
 export function useDataBroadcastKeys(
   enabled: boolean,
   keyGroups: ReadonlySet<KeyGroup>,
   press: (key: RemoteKey) => void,
+  pipWindow: Window | null = null,
 ): void {
   const latest = useRef({ keyGroups, press });
   latest.current = { keyGroups, press };
@@ -102,8 +101,7 @@ export function useDataBroadcastKeys(
       event.preventDefault();
       latest.current.press(key);
     };
-    window.addEventListener('keydown', onKeyDown);
 
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [enabled]);
+    return listenKeyDown(pipWindow, onKeyDown);
+  }, [enabled, pipWindow]);
 }

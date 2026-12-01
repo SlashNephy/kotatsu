@@ -22,6 +22,8 @@ export type DataBroadcastFeatureOptions = {
   ipEnabled: boolean;
   handlers: DataBroadcastHandlers;
   showFlash: (text: string) => void;
+  // pipWindow は、プレイヤーを移した別のウィンドウ (Document Picture-in-Picture)。そのウィンドウに来たキーも受ける (#2395)。
+  pipWindow: Window | null;
 };
 
 // DataBroadcastFeature は、useDataBroadcastFeature が返す、データ放送の状態と操作。
@@ -41,6 +43,7 @@ export function useDataBroadcastFeature({
   ipEnabled,
   handlers,
   showFlash,
+  pipWindow,
 }: DataBroadcastFeatureOptions): DataBroadcastFeature {
   const { t } = useTranslation();
   const [enabled, setEnabled] = useState(false);
@@ -77,6 +80,7 @@ export function useDataBroadcastFeature({
     enabled && dataBroadcast.state === 'shown' && !dataBroadcast.receiving,
     dataBroadcast.keyGroups,
     press,
+    pipWindow,
   );
 
   return {

@@ -33,6 +33,7 @@ function renderFeature(options: Partial<DataBroadcastFeatureOptions> = {}) {
       ipEnabled: false,
       handlers: {},
       showFlash: vi.fn(),
+      pipWindow: null,
       ...options,
     }),
   );

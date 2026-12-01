@@ -577,6 +577,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       onSelectAudio: audio.selectComponent,
     },
     showFlash,
+    pipWindow: shell.pip.window,
   });
   // dataBroadcastEnabled は、データ放送を出しているかどうか。映像を覆うので、既定では出さない。
   const dataBroadcastEnabled = dataBroadcast.enabled;

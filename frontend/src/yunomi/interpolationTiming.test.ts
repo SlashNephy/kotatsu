@@ -122,4 +122,14 @@ describe('createDrawPacer', () => {
     // 境目の丸めで、1 回ずれることは許す。
     expect(Math.abs(count(refreshHz, maxRate) - want)).toBeLessThanOrEqual(1);
   });
+
+  // 別のウィンドウ (Document Picture-in-Picture) へ移ると、requestAnimationFrame の時刻は、後から開いたそのウィンドウの
+  // timeOrigin から数え直すので、小さくなる (#2334)。
+  test('時刻が戻ったら、今から数え直して描く', () => {
+    const pacer = createDrawPacer();
+    const refreshMs = 1_000 / 60;
+    expect(pacer.shouldDraw(60_000, 60, refreshMs)).toBe(true);
+
+    expect(pacer.shouldDraw(16, 60, refreshMs)).toBe(true);
+  });
 });

@@ -19,6 +19,8 @@ function api(): DocumentPictureInPicture | null {
 export function useDocumentPictureInPicture(): {
   supported: boolean;
   container: HTMLElement | null;
+  // window は、container のある別のウィンドウ。出していなければ null。キーなど、ウィンドウに来るものを受けるのに使う (#2395)。
+  window: Window | null;
   // className は、別のウィンドウの中で描く要素に付けるクラス。
   open: (width: number, height: number, className: string) => Promise<void>;
   close: () => void;
@@ -69,5 +71,11 @@ export function useDocumentPictureInPicture(): {
   // 画面を離れるときは、別のウィンドウも閉じる。
   useEffect(() => () => pipWindow.current?.close(), []);
 
-  return { supported: api() !== null, container, open, close };
+  return {
+    supported: api() !== null,
+    container,
+    window: container?.ownerDocument.defaultView ?? null,
+    open,
+    close,
+  };
 }
