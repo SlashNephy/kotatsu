@@ -131,16 +131,9 @@ type LiveOptions struct {
 
 // NewLive は Live を返す。前に動いていたときの HLS が作業ディレクトリに残っていれば消す。
 func NewLive(opts *LiveOptions) (*Live, error) {
-	workDir := opts.WorkDir
-	if workDir == "" {
-		workDir = filepath.Join(os.TempDir(), "kotatsu-kyusu")
-	}
-	dir := filepath.Join(workDir, liveDir)
-	if err := os.RemoveAll(dir); err != nil {
-		return nil, fmt.Errorf("failed to clean the work directory: %w", err)
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("failed to create the work directory: %w", err)
+	dir, err := prepareWorkDir(opts.WorkDir, liveDir, os.Geteuid(), opts.Logger)
+	if err != nil {
+		return nil, err
 	}
 	idle := opts.IdleTimeout
 	if idle == 0 {
