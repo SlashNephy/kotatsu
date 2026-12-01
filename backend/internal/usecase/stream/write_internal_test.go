@@ -46,6 +46,27 @@ func testSegment(t *testing.T, first byte, startedAt time.Time, indexed bool) (*
 	return seg, data
 }
 
+// fakeTimeline は、決まったセグメントの並びを返す timeline。セグメントはどれも書き終えたものとする。
+type fakeTimeline struct {
+	segments []*segment
+	// recording は、セグメントがまだ増えるか (録画中か) どうか。
+	recording bool
+}
+
+var _ timeline = new(fakeTimeline)
+
+func (t *fakeTimeline) load(context.Context) ([]*segment, error) {
+	return t.segments, nil
+}
+
+func (t *fakeTimeline) inProgress(context.Context) (bool, error) {
+	return t.recording, nil
+}
+
+func (t *fakeTimeline) segmentClosed(context.Context, uuid.UUID) (bool, error) {
+	return true, nil
+}
+
 // TestTimeshiftRunWriteStopsAtCut は、昇格の並びを番組の終わりで切ったら、切った位置より後のチャンクを流さず、
 // 書いている途中のチャンクも開いた時点の大きさまでしか流さないことを確認する (#2390)。
 func TestTimeshiftRunWriteStopsAtCut(t *testing.T) {
@@ -97,6 +118,46 @@ func TestTimeshiftRunWriteStopsAtCut(t *testing.T) {
 	}
 }
 
+// TestStreamerWriteFollowsUnindexedSegment は、追っかけ再生で、書き終えたインデックスのないセグメントを始まりから流し、
+// その後のセグメントも流し続けることを確認する (#2399)。
+func TestStreamerWriteFollowsUnindexedSegment(t *testing.T) {
+	t.Parallel()
+
+	origin := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name      string
+		recording bool
+	}{
+		{name: "録画中", recording: true},
+		{name: "録画を終えた後", recording: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// 再接続で分かれた 3 つのセグメントのうち、2 つ目はインデックスを作れなかった。時間は重ならない。
+			first, firstData := testSegment(t, 0, origin, true)
+			second, secondData := testSegment(t, 10, origin.Add(10*time.Second), false)
+			third, thirdData := testSegment(t, 20, origin.Add(20*time.Second), true)
+			want := append(append(append([]byte{}, firstData...), secondData...), thirdData...)
+			tl := &fakeTimeline{segments: []*segment{first, second, third}, recording: tt.recording}
+
+			// 録画中は流し終えても次のセグメントを待ち続けるので、全部を流したら止める。
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			out := &cancelingWriter{want: len(want), cancel: cancel}
+			err := newStreamer(nil, time.Millisecond).write(ctx, out, tl, []*piece{{segment: first, from: 0, to: -1}})
+			if tt.recording {
+				require.ErrorIs(t, err, context.Canceled)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tagsOf(want), tagsOf(out.buf.Bytes()))
+			assert.True(t, bytes.Equal(want, out.buf.Bytes()))
+		})
+	}
+}
+
 // tagsOf は、流したパケットのペイロードの末尾に書いた番号を、順に返す。
 func tagsOf(data []byte) []int {
 	tags := []int{}
@@ -105,4 +166,20 @@ func tagsOf(data []byte) []int {
 	}
 
 	return tags
+}
+
+// cancelingWriter は、want バイトを受け取ったら cancel を呼ぶ。
+type cancelingWriter struct {
+	buf    bytes.Buffer
+	want   int
+	cancel context.CancelFunc
+}
+
+func (w *cancelingWriter) Write(p []byte) (int, error) {
+	n, err := w.buf.Write(p)
+	if w.buf.Len() >= w.want {
+		w.cancel()
+	}
+
+	return n, err
 }
