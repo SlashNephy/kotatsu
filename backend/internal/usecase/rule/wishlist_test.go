@@ -197,6 +197,15 @@ func TestEngineWishlistWatchLaterBroadcast(t *testing.T) {
 			},
 			want: []int64{5, 6},
 		},
+		{
+			name: "前の放送の終了時刻が決まっていなければ、後の放送に付ける",
+			setup: func(t *testing.T, f *watchFixture) {
+				t.Helper()
+				_, err := f.pool.Exec(t.Context(), `UPDATE programs SET end_undecided = true WHERE service_id = $1 AND event_id = 4`, serviceID())
+				require.NoError(t, err)
+			},
+			want: []int64{5, 6},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
