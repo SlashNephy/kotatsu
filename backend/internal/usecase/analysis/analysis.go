@@ -49,6 +49,8 @@ const (
 	analyzeTimeout = 30 * time.Minute
 	// lockedSnooze は、同じ録画のファイルをほかでつないでいるときに、やり直すまで待つ時間。
 	lockedSnooze = 10 * time.Minute
+	// finalizingSnooze は、つないだファイルへの置き換えが終わっていないときに、やり直すまで待つ時間。置き換えはすぐ終わるので、短くする (#2319)。
+	finalizingSnooze = time.Minute
 	// foreignKeyViolation は、PostgreSQL の外部キーの違反のエラーコード。解析している間に録画が消されたときに返る。
 	foreignKeyViolation = "23503"
 )
@@ -110,17 +112,23 @@ type AnalyzeWorker struct {
 	inserter Inserter
 	// preview は、プレビュー画像を作るかどうかを返す。作らないなら、プレビュー画像がなくても画像を作り直さない。
 	preview func(ctx context.Context) (bool, error)
+	// finalizing は、録画のセグメントをつないだ後、つないだファイルへの置き換えが終わっていないかを返す (segjoin.FinalizePending)。
+	// segjoin は解析のジョブを投入するためにこのパッケージを読み込むので、segjoin を直接呼ばずに、確かめる関数を受け取る。
+	finalizing func(ctx context.Context, recordingID uuid.UUID) (bool, error)
 }
 
 var _ river.Worker[AnalyzeArgs] = new(AnalyzeWorker)
 
 // NewAnalyzeWorker は AnalyzeWorker を返す。store は、このインスタンスにマウントされたプール。
 // preview は、ジョブごとに、プレビュー画像を作るかどうかを返す。画像を作るジョブ (thumbnail.GenerateWorker) と同じ設定を読む。
+// finalizing は、録画のセグメントをつないだ後、つないだファイルへの置き換えが終わっていないかを返す (segjoin.FinalizePending)。
 func NewAnalyzeWorker(
 	db Database, store *kago.Store, clk clock.Clock, inserter Inserter, preview func(ctx context.Context) (bool, error),
+	finalizing func(ctx context.Context, recordingID uuid.UUID) (bool, error),
 ) *AnalyzeWorker {
 	return &AnalyzeWorker{
 		WorkerDefaults: river.WorkerDefaults[AnalyzeArgs]{}, db: db, store: store, clock: clk, inserter: inserter, preview: preview,
+		finalizing: finalizing,
 	}
 }
 
@@ -139,6 +147,7 @@ type analyzed struct {
 
 // Work は、録画ごとの advisory lock を取ってから、録画を解析する。
 // セグメントをつなぐジョブと同じロックを使い、ほかの nekonote がファイルをつないだり消したりしている間は読まず、後でやり直す (#476)。
+// つないだ後、つないだファイルに置き換え終えるまでも読まず、後でやり直す (#2319)。
 func (w *AnalyzeWorker) Work(ctx context.Context, job *river.Job[AnalyzeArgs]) error {
 	conn, err := w.db.Acquire(ctx)
 	if err != nil {
@@ -159,6 +168,14 @@ func (w *AnalyzeWorker) Work(ctx context.Context, job *river.Job[AnalyzeArgs]) e
 			_ = conn.Conn().Close(context.WithoutCancel(ctx))
 		}
 	}()
+
+	// つないだ後、つないだファイルに置き換えるまでは、DB の記録はつないだ 1 本でも、ディスクの最初のセグメントはまだつなぐ前のままなので、読まない。
+	// 読むと、つなぐ前の最初のセグメントだけで、インデックスと集計を上書きする (#2319)。
+	if pending, err := w.finalizing(ctx, job.Args.RecordingID); err != nil {
+		return err
+	} else if pending {
+		return river.JobSnooze(finalizingSnooze)
+	}
 
 	return w.work(ctx, job)
 }
