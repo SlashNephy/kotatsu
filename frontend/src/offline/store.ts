@@ -133,6 +133,10 @@ async function removeLeftover(root: FileSystemDirectoryHandle, id: string) {
     } catch {
       // meta.json がないか読めないので、書きかけの残りとして消す。
     }
+    // 読む間に、このタブで保存し始めていれば消さない。
+    if (controllers.has(id)) {
+      return;
+    }
     await removeDirectory(root, id);
   };
   if (navigator.locks === undefined) {

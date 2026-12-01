@@ -61,7 +61,8 @@ class FakeDirectory {
   readonly children = new Map<string, FakeDirectory | FakeFile>();
   removed = false;
   // onOpen は、このディレクトリのファイルを開くときに 1 度だけ呼ぶ。ほかのタブの動きを差し込むのに使う。
-  onOpen: ((name: string) => void) | null = null;
+  // Promise を返すと、それが終わるまで開くのを待たせる。
+  onOpen: ((name: string) => Promise<void> | void) | null = null;
 
   async getDirectoryHandle(name: string, options?: { create?: boolean }) {
     if (this.removed) {
@@ -83,7 +84,7 @@ class FakeDirectory {
   async getFileHandle(name: string, options?: { create?: boolean }) {
     const hook = this.onOpen;
     this.onOpen = null;
-    hook?.(name);
+    await hook?.(name);
     if (this.removed) {
       throw notFound();
     }
@@ -202,11 +203,8 @@ let locks: FakeLocks;
 let fetchFont: (init: RequestInit | undefined) => Promise<Response>;
 let store: Store;
 
-beforeEach(async () => {
-  opfs = new FakeDirectory();
-  recordings = await opfs.getDirectoryHandle('offline-recordings', { create: true });
-  locks = new FakeLocks();
-  fetchFont = () => Promise.resolve(new Response('font'));
+// stubNavigator は、メモリの上の OPFS と、渡した Web Locks を持つ navigator にする。locks が undefined なら、Web Locks のないブラウザになる。
+function stubNavigator(locks: FakeLocks | undefined) {
   vi.stubGlobal('navigator', {
     storage: {
       getDirectory: () => Promise.resolve(opfs),
@@ -216,6 +214,14 @@ beforeEach(async () => {
     },
     locks,
   });
+}
+
+beforeEach(async () => {
+  opfs = new FakeDirectory();
+  recordings = await opfs.getDirectoryHandle('offline-recordings', { create: true });
+  locks = new FakeLocks();
+  fetchFont = () => Promise.resolve(new Response('font'));
+  stubNavigator(locks);
   vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
     if (input === streamUrl) {
       return Promise.resolve(
@@ -308,11 +314,46 @@ describe('refreshOfflineRecordings', () => {
 
   test('一覧を回る間に、ほかのタブが保存し始めた録画は消さない (#2330)', async () => {
     const { next } = await prepare();
-    next.onOpen = () => locks.held.add('kotatsu-offline-recording:a');
+    next.onOpen = () => {
+      locks.held.add('kotatsu-offline-recording:a');
+    };
 
     await store.refreshOfflineRecordings();
 
     expect(recordings.children.has('a')).toBe(true);
+  });
+
+  test('Web Locks がなくても、消す前にこのタブで保存し始めた録画は消さない (#2330)', async () => {
+    stubNavigator(undefined);
+    const { leftover } = await prepare();
+    // 保存は字幕のフォントを読むところで止めておく。
+    let fontRequested = false;
+    const pendingFonts: (() => void)[] = [];
+    fetchFont = () => {
+      fontRequested = true;
+
+      return new Promise((resolve) => {
+        pendingFonts.push(() => resolve(new Response('font')));
+      });
+    };
+    const saves: Promise<void>[] = [];
+    // 1 度目は一覧を回るときに、2 度目は消す前に確認するときに開く。2 度目に、このタブで保存し始め、
+    // 保存が映像を書き終えるまで確認を待たせる。
+    leftover.onOpen = () => {
+      leftover.onOpen = async () => {
+        saves.push(store.saveRecording({ ...source, id: 'a' }));
+        await vi.waitFor(() => expect(fontRequested).toBe(true));
+      };
+    };
+
+    await store.refreshOfflineRecordings();
+    for (const release of pendingFonts) {
+      release();
+    }
+    await Promise.all(saves);
+
+    expect(saves).toHaveLength(1);
+    expect(store.savedOfflineRecordings().map((meta) => meta.id)).toContain('a');
   });
 
   test('一覧を回る間に、ほかのタブが保存し終えた録画は消さない (#2330)', async () => {
