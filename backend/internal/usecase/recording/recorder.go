@@ -1149,9 +1149,12 @@ func (r *Recorder) createFile(
 		if errors.Is(err, kago.ErrInvalidPath) {
 			return "", nil, "", domain.RecordingFailureReasonStorageUnavailable, errors.Join(createErrs...)
 		}
+		candidates = slices.DeleteFunc(candidates, func(p *kago.Pool) bool { return p.ID == pool.ID })
+		if len(candidates) == 0 {
+			return "", nil, "", domain.RecordingFailureReasonStorageUnavailable, errors.Join(createErrs...)
+		}
 		r.logger.WarnContext(ctx, "failed to create a recording file in the pool; selecting another pool",
 			slog.String("pool_id", pool.ID), slog.Any("error", err))
-		candidates = slices.DeleteFunc(candidates, func(p *kago.Pool) bool { return p.ID == pool.ID })
 	}
 }
 
