@@ -92,6 +92,9 @@ func FileNameTemplatePresets() []FileNameTemplatePreset {
 // errDisallowedSyntax は、ファイル名のテンプレートで使えない書き方を使ったことを表す。
 var errDisallowedSyntax = errors.New("only fields, if, with and the functions half and weekdayJa are allowed")
 
+// errNonLiteralMethodArg は、メソッドの引数に、文字列のリテラルでないもの (別の呼び出しやパイプラインの結果など) を渡したことを表す。
+var errNonLiteralMethodArg = errors.New("only string literals are allowed as method arguments")
+
 // maxFileNameOutputB は、テンプレートを当てはめた結果の長さの上限。ファイル名は 255 バイトまでで、ディレクトリも数段しか掘らない。
 const maxFileNameOutputB = 4096
 
@@ -99,7 +102,12 @@ const maxFileNameOutputB = 4096
 // 使えるのは、文字列、項目 (.Name や .StartAt.Format "..." のようなメソッドの呼び出し)、if と with、
 // 関数 half と weekdayJa だけにする。printf などの組み込みの関数や、繰り返し、変数、テンプレートの呼び出しは、
 // 当てはめる時間や確保するメモリを際限なく延ばせるので受け付けない。
+// メソッドの引数には文字列のリテラルだけを書ける。.StartAt.Format の結果を別の .StartAt.Format に渡すと、
+// 日付によっては入れ子を 1 つ深くするごとに結果の長さが 2 倍になるため (#2364)。
 func checkFileNameNodes(node parse.Node) error {
+	if err := checkMethodArgs(node); err != nil {
+		return err
+	}
 	children, ok := allowedChildren(node)
 	if !ok {
 		return errDisallowedSyntax
@@ -139,6 +147,40 @@ func allowedChildren(node parse.Node) ([]parse.Node, bool) {
 	default:
 		return nil, false
 	}
+}
+
+// checkMethodArgs は、メソッドの呼び出しの引数が文字列のリテラルだけかを確認する。
+// パイプラインでは前のコマンドの結果が次のコマンドの最後の引数になるので、2 つめ以降のコマンドには関数だけを書ける。
+func checkMethodArgs(node parse.Node) error {
+	switch n := node.(type) {
+	case *parse.CommandNode:
+		if len(n.Args) == 0 || isFunction(n.Args[0]) {
+			return nil
+		}
+		for _, arg := range n.Args[1:] {
+			if _, ok := arg.(*parse.StringNode); !ok {
+				return errNonLiteralMethodArg
+			}
+		}
+	case *parse.PipeNode:
+		if n == nil {
+			return nil
+		}
+		for i, cmd := range n.Cmds {
+			if i > 0 && (len(cmd.Args) == 0 || !isFunction(cmd.Args[0])) {
+				return errNonLiteralMethodArg
+			}
+		}
+	}
+
+	return nil
+}
+
+// isFunction は、コマンドの先頭の node が関数 (half や weekdayJa) かを返す。
+func isFunction(node parse.Node) bool {
+	_, ok := node.(*parse.IdentifierNode)
+
+	return ok
 }
 
 func listNodes(n *parse.ListNode) []parse.Node {

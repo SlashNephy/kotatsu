@@ -108,6 +108,9 @@ func templateError(err error) string {
 	if m := unknownFuncPattern.FindStringSubmatch(message); m != nil {
 		return "知らない関数 " + m[1] + " があります"
 	}
+	if strings.Contains(message, "method arguments") {
+		return `メソッドの引数には、文字列 ("2006" など) だけを書けます`
+	}
 	if strings.Contains(message, "are allowed") || strings.Contains(message, "are not allowed") {
 		return "使えない書き方があります。使えるのは、項目、if と with、関数 half と weekdayJa です"
 	}
