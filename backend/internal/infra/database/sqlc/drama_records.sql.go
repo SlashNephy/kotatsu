@@ -12,10 +12,27 @@ import (
 	"uuid"
 )
 
+const claimDramaRecordTokenRefresh = `-- name: ClaimDramaRecordTokenRefresh :exec
+UPDATE drama_record_connections SET token_refresh_claimed_until = $1
+WHERE user_id = $2 AND destination = $3
+`
+
+type ClaimDramaRecordTokenRefreshParams struct {
+	ClaimedUntil *time.Time
+	UserID       uuid.UUID
+	Destination  string
+}
+
+// アクセストークンの更新を、claimed_until まで引き受ける。LockDramaRecordConnection でロックしたトランザクションで呼ぶ。
+func (q *Queries) ClaimDramaRecordTokenRefresh(ctx context.Context, arg ClaimDramaRecordTokenRefreshParams) error {
+	_, err := q.db.Exec(ctx, claimDramaRecordTokenRefresh, arg.ClaimedUntil, arg.UserID, arg.Destination)
+	return err
+}
+
 const claimDramaWatchlistImport = `-- name: ClaimDramaWatchlistImport :one
 UPDATE drama_record_connections SET watchlist_checked_at = $1
 WHERE user_id = $2 AND destination = $3
-RETURNING user_id, destination, access_token_encrypted, refresh_token_encrypted, access_token_expires_at, account_name, connected_at, reauthorization_required, watchlist_activity, watchlist_removed_activity, watchlist_checked_at, watchlist_imported_at, watchlist_error, watchlist_retry_at
+RETURNING user_id, destination, access_token_encrypted, refresh_token_encrypted, access_token_expires_at, account_name, connected_at, reauthorization_required, watchlist_activity, watchlist_removed_activity, watchlist_checked_at, watchlist_imported_at, watchlist_error, watchlist_retry_at, token_refresh_claimed_until
 `
 
 type ClaimDramaWatchlistImportParams struct {
@@ -43,6 +60,7 @@ func (q *Queries) ClaimDramaWatchlistImport(ctx context.Context, arg ClaimDramaW
 		&i.WatchlistImportedAt,
 		&i.WatchlistError,
 		&i.WatchlistRetryAt,
+		&i.TokenRefreshClaimedUntil,
 	)
 	return i, err
 }
@@ -61,7 +79,7 @@ func (q *Queries) DeleteDramaRecordApp(ctx context.Context, destination string) 
 
 const deleteDramaRecordConnection = `-- name: DeleteDramaRecordConnection :one
 DELETE FROM drama_record_connections WHERE user_id = $1 AND destination = $2
-RETURNING user_id, destination, access_token_encrypted, refresh_token_encrypted, access_token_expires_at, account_name, connected_at, reauthorization_required, watchlist_activity, watchlist_removed_activity, watchlist_checked_at, watchlist_imported_at, watchlist_error, watchlist_retry_at
+RETURNING user_id, destination, access_token_encrypted, refresh_token_encrypted, access_token_expires_at, account_name, connected_at, reauthorization_required, watchlist_activity, watchlist_removed_activity, watchlist_checked_at, watchlist_imported_at, watchlist_error, watchlist_retry_at, token_refresh_claimed_until
 `
 
 type DeleteDramaRecordConnectionParams struct {
@@ -87,6 +105,7 @@ func (q *Queries) DeleteDramaRecordConnection(ctx context.Context, arg DeleteDra
 		&i.WatchlistImportedAt,
 		&i.WatchlistError,
 		&i.WatchlistRetryAt,
+		&i.TokenRefreshClaimedUntil,
 	)
 	return i, err
 }
@@ -226,7 +245,7 @@ func (q *Queries) GetDramaRecordApp(ctx context.Context, destination string) (Dr
 }
 
 const getDramaRecordConnection = `-- name: GetDramaRecordConnection :one
-SELECT user_id, destination, access_token_encrypted, refresh_token_encrypted, access_token_expires_at, account_name, connected_at, reauthorization_required, watchlist_activity, watchlist_removed_activity, watchlist_checked_at, watchlist_imported_at, watchlist_error, watchlist_retry_at FROM drama_record_connections WHERE user_id = $1 AND destination = $2
+SELECT user_id, destination, access_token_encrypted, refresh_token_encrypted, access_token_expires_at, account_name, connected_at, reauthorization_required, watchlist_activity, watchlist_removed_activity, watchlist_checked_at, watchlist_imported_at, watchlist_error, watchlist_retry_at, token_refresh_claimed_until FROM drama_record_connections WHERE user_id = $1 AND destination = $2
 `
 
 type GetDramaRecordConnectionParams struct {
@@ -252,6 +271,7 @@ func (q *Queries) GetDramaRecordConnection(ctx context.Context, arg GetDramaReco
 		&i.WatchlistImportedAt,
 		&i.WatchlistError,
 		&i.WatchlistRetryAt,
+		&i.TokenRefreshClaimedUntil,
 	)
 	return i, err
 }
@@ -415,7 +435,7 @@ func (q *Queries) ListDramaRecordApps(ctx context.Context) ([]DramaRecordApp, er
 }
 
 const listDramaRecordConnections = `-- name: ListDramaRecordConnections :many
-SELECT user_id, destination, access_token_encrypted, refresh_token_encrypted, access_token_expires_at, account_name, connected_at, reauthorization_required, watchlist_activity, watchlist_removed_activity, watchlist_checked_at, watchlist_imported_at, watchlist_error, watchlist_retry_at FROM drama_record_connections WHERE user_id = $1 ORDER BY destination
+SELECT user_id, destination, access_token_encrypted, refresh_token_encrypted, access_token_expires_at, account_name, connected_at, reauthorization_required, watchlist_activity, watchlist_removed_activity, watchlist_checked_at, watchlist_imported_at, watchlist_error, watchlist_retry_at, token_refresh_claimed_until FROM drama_record_connections WHERE user_id = $1 ORDER BY destination
 `
 
 func (q *Queries) ListDramaRecordConnections(ctx context.Context, userID uuid.UUID) ([]DramaRecordConnection, error) {
@@ -442,6 +462,7 @@ func (q *Queries) ListDramaRecordConnections(ctx context.Context, userID uuid.UU
 			&i.WatchlistImportedAt,
 			&i.WatchlistError,
 			&i.WatchlistRetryAt,
+			&i.TokenRefreshClaimedUntil,
 		); err != nil {
 			return nil, err
 		}
@@ -627,7 +648,7 @@ func (q *Queries) ListPendingDramaWatchlistImports(ctx context.Context, arg List
 }
 
 const lockDramaRecordConnection = `-- name: LockDramaRecordConnection :one
-SELECT user_id, destination, access_token_encrypted, refresh_token_encrypted, access_token_expires_at, account_name, connected_at, reauthorization_required, watchlist_activity, watchlist_removed_activity, watchlist_checked_at, watchlist_imported_at, watchlist_error, watchlist_retry_at FROM drama_record_connections WHERE user_id = $1 AND destination = $2 FOR UPDATE
+SELECT user_id, destination, access_token_encrypted, refresh_token_encrypted, access_token_expires_at, account_name, connected_at, reauthorization_required, watchlist_activity, watchlist_removed_activity, watchlist_checked_at, watchlist_imported_at, watchlist_error, watchlist_retry_at, token_refresh_claimed_until FROM drama_record_connections WHERE user_id = $1 AND destination = $2 FOR UPDATE
 `
 
 type LockDramaRecordConnectionParams struct {
@@ -635,7 +656,7 @@ type LockDramaRecordConnectionParams struct {
 	Destination string
 }
 
-// トークンを更新するときは、ほかのプロセスが同じ連携を同時に更新しないよう、行をロックしてから読み直す。
+// トークンを更新するときは、ほかのプロセスが同じ連携を同時に更新しないよう、行をロックしてから読み直し、更新を引き受ける。
 // Simkl は、更新すると前のアクセストークンをすぐに無効にするので、2 か所で更新すると、互いのトークンを無効にし合う。
 func (q *Queries) LockDramaRecordConnection(ctx context.Context, arg LockDramaRecordConnectionParams) (DramaRecordConnection, error) {
 	row := q.db.QueryRow(ctx, lockDramaRecordConnection, arg.UserID, arg.Destination)
@@ -655,6 +676,7 @@ func (q *Queries) LockDramaRecordConnection(ctx context.Context, arg LockDramaRe
 		&i.WatchlistImportedAt,
 		&i.WatchlistError,
 		&i.WatchlistRetryAt,
+		&i.TokenRefreshClaimedUntil,
 	)
 	return i, err
 }
@@ -675,19 +697,28 @@ func (q *Queries) MarkDramaWatchlistImportApplied(ctx context.Context, arg MarkD
 	return err
 }
 
-const requireDramaRecordReauthorization = `-- name: RequireDramaRecordReauthorization :exec
-UPDATE drama_record_connections SET reauthorization_required = true
-WHERE user_id = $1 AND destination = $2
+const releaseDramaRecordTokenRefresh = `-- name: ReleaseDramaRecordTokenRefresh :exec
+UPDATE drama_record_connections SET
+  token_refresh_claimed_until = NULL, reauthorization_required = reauthorization_required OR $1
+WHERE user_id = $2 AND destination = $3 AND token_refresh_claimed_until = $4
 `
 
-type RequireDramaRecordReauthorizationParams struct {
-	UserID      uuid.UUID
-	Destination string
+type ReleaseDramaRecordTokenRefreshParams struct {
+	ReauthorizationRequired bool
+	UserID                  uuid.UUID
+	Destination             string
+	ClaimedUntil            *time.Time
 }
 
-// 更新のトークンが拒否されたら、連携し直すまで、記録も取り込みもしない。
-func (q *Queries) RequireDramaRecordReauthorization(ctx context.Context, arg RequireDramaRecordReauthorizationParams) error {
-	_, err := q.db.Exec(ctx, requireDramaRecordReauthorization, arg.UserID, arg.Destination)
+// 更新できなかったときに、引き受けた更新を手放す。reauthorization_required なら (更新のトークンが拒否されたら)、
+// 連携し直すまで、記録も取り込みもしない。引き受けた後に連携し直されたか、ほかのプロセスが引き受け直していれば、何もしない。
+func (q *Queries) ReleaseDramaRecordTokenRefresh(ctx context.Context, arg ReleaseDramaRecordTokenRefreshParams) error {
+	_, err := q.db.Exec(ctx, releaseDramaRecordTokenRefresh,
+		arg.ReauthorizationRequired,
+		arg.UserID,
+		arg.Destination,
+		arg.ClaimedUntil,
+	)
 	return err
 }
 
@@ -719,11 +750,11 @@ func (q *Queries) TakeDramaRecordAuthorization(ctx context.Context, arg TakeDram
 	return i, err
 }
 
-const updateDramaRecordTokens = `-- name: UpdateDramaRecordTokens :exec
+const updateDramaRecordTokens = `-- name: UpdateDramaRecordTokens :execrows
 UPDATE drama_record_connections SET
   access_token_encrypted = $1, refresh_token_encrypted = $2,
-  access_token_expires_at = $3
-WHERE user_id = $4 AND destination = $5
+  access_token_expires_at = $3, token_refresh_claimed_until = NULL
+WHERE user_id = $4 AND destination = $5 AND token_refresh_claimed_until = $6
 `
 
 type UpdateDramaRecordTokensParams struct {
@@ -732,17 +763,24 @@ type UpdateDramaRecordTokensParams struct {
 	AccessTokenExpiresAt  time.Time
 	UserID                uuid.UUID
 	Destination           string
+	ClaimedUntil          *time.Time
 }
 
-func (q *Queries) UpdateDramaRecordTokens(ctx context.Context, arg UpdateDramaRecordTokensParams) error {
-	_, err := q.db.Exec(ctx, updateDramaRecordTokens,
+// 更新したトークンを保存し、引き受けた更新を手放す。
+// 引き受けた後に連携し直されたか、ほかのプロセスが引き受け直していれば、保存しない (行を返さない)。
+func (q *Queries) UpdateDramaRecordTokens(ctx context.Context, arg UpdateDramaRecordTokensParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateDramaRecordTokens,
 		arg.AccessTokenEncrypted,
 		arg.RefreshTokenEncrypted,
 		arg.AccessTokenExpiresAt,
 		arg.UserID,
 		arg.Destination,
+		arg.ClaimedUntil,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const upsertDramaRecordApp = `-- name: UpsertDramaRecordApp :exec
@@ -779,7 +817,7 @@ ON CONFLICT (user_id, destination) DO UPDATE SET
   access_token_expires_at = EXCLUDED.access_token_expires_at, account_name = EXCLUDED.account_name,
   connected_at = EXCLUDED.connected_at, reauthorization_required = false,
   watchlist_activity = NULL, watchlist_removed_activity = NULL, watchlist_checked_at = NULL, watchlist_imported_at = NULL,
-  watchlist_error = NULL, watchlist_retry_at = NULL
+  watchlist_error = NULL, watchlist_retry_at = NULL, token_refresh_claimed_until = NULL
 `
 
 type UpsertDramaRecordConnectionParams struct {

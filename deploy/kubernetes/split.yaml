@@ -850,6 +850,8 @@ spec:
                 secretKeyRef:
                   name: kotatsu-db-app
                   key: uri
+            - name: KOTATSU_STORAGE_DATA_DIR
+              value: /var/lib/kotatsu/data
             - name: KOTATSU_KYUSU_ENCODER
               value: "vaapi"
             - name: KOTATSU_TUNER_URL

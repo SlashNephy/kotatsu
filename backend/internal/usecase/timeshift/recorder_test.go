@@ -619,6 +619,62 @@ func TestTimeshiftRecorderRemovesChunksWhoseRecordsAreDiscarded(t *testing.T) {
 	assert.Equal(t, []string{got[0].path}, chunkFiles(t, e), "the recorded chunk is kept")
 }
 
+// TestTimeshiftRecorderRemovesChunkWhenRecordFails は、チャンクの記録が一時的でない DB のエラーで失敗したら、
+// チャンクのファイルとインデックスのディレクトリを消し、何も残さないことを確認する (#2311)。
+func TestTimeshiftRecorderRemovesChunkWhenRecordFails(t *testing.T) {
+	t.Parallel()
+
+	e := newRecorderEnv(t)
+	// 制約の違反のような、一時的でないエラーで、チャンクの記録を拒む。
+	_, err := e.pool.Exec(t.Context(), `
+CREATE FUNCTION reject_timeshift_chunk() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+	RAISE EXCEPTION 'rejected by the test' USING ERRCODE = 'check_violation';
+END
+$$;
+CREATE TRIGGER reject_timeshift_chunk BEFORE INSERT ON timeshift_chunks FOR EACH ROW EXECUTE FUNCTION reject_timeshift_chunk();
+`)
+	require.NoError(t, err)
+	tuner := newFakeTuner(e.clk, false)
+	_, done := session(t, e.newRecorder(tuner), e.assign(t, false))
+	// チャンクを記録できずにストリームを閉じるので、次の読み込みは待たない。
+	select {
+	case tuner.chunks <- &streamChunk{data: nullPackets(10), taken: make(chan int64, 1)}:
+	case <-time.After(waitTimeout):
+		require.FailNow(t, "the recorder did not read the stream")
+	}
+	// 開き直すまで待てば、記録に失敗したチャンクの後始末は済んでいる。開き直したストリームには何も流さない。
+	e.clk.Advance(5 * time.Second)
+	require.Eventually(t, func() bool { return len(tuner.openTimes()) == 2 }, waitTimeout, time.Millisecond)
+	select {
+	case err := <-done:
+		require.FailNow(t, "the session returned", "%v", err)
+	default:
+	}
+
+	assert.Empty(t, chunks(t, e))
+	assert.Empty(t, dirEntries(t, e.dir), "no chunk file or service directory is left")
+	assert.Empty(t, dirEntries(t, e.dataDir), "no index directory is left")
+}
+
+// dirEntries は、dir の下にあるファイルとディレクトリの相対パスを返す。
+func dirEntries(t *testing.T, dir string) []string {
+	t.Helper()
+
+	entries := []string{}
+	require.NoError(t, filepath.WalkDir(dir, func(p string, _ fs.DirEntry, err error) error {
+		if err != nil || p == dir {
+			return err
+		}
+		rel, err := filepath.Rel(dir, p)
+		entries = append(entries, filepath.ToSlash(rel))
+
+		return err
+	}))
+
+	return entries
+}
+
 // chunkFiles は、タイムシフトのディレクトリにあるチャンクのファイルの相対パスを返す。
 func chunkFiles(t *testing.T, e *recorderEnv) []string {
 	t.Helper()

@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -31,12 +32,19 @@ const (
 	WakeTaskName = `\Kotatsu\Wake`
 	// wakeFileName は、macOS で置いた予約の時刻を書く、データディレクトリの下のファイルの名前。
 	wakeFileName = "sleep-wake"
+	// wakeTempFileSuffix は、wakeFileName を書くときの一時ファイルの名前に足す末尾。
+	wakeTempFileSuffix = ".tmp"
 )
+
+// errInvalidWakeFile は、置いた予約の時刻を書いたファイルの内容を、時刻として読めないことを表す。
+var errInvalidWakeFile = errors.New("invalid wake file")
 
 // Options は New の設定。
 type Options struct {
 	// DataDir は、macOS で置いた予約の時刻を書くデータディレクトリ。空なら書かない。
 	DataDir string
+	// Logger は、続けられる失敗を警告する先。nil なら出さない。
+	Logger *slog.Logger
 	// TaskTimeLimit は、Windows の起こすタスクの実行の上限。0 なら DefaultTaskTimeLimit にする。
 	TaskTimeLimit time.Duration
 }
@@ -64,7 +72,7 @@ func newWakeFile(dataDir string) *wakeFile {
 	return &wakeFile{path: filepath.Join(dataDir, wakeFileName)}
 }
 
-// read は、書いた時刻を返す。ファイルがなければ、ゼロと nil を返す。
+// read は、書いた時刻を返す。ファイルがなければ、ゼロと nil を返す。内容を時刻として読めなければ、errInvalidWakeFile を包んで返す。
 func (f *wakeFile) read() (time.Time, error) {
 	if f.path == "" {
 		return time.Time{}, nil
@@ -78,19 +86,43 @@ func (f *wakeFile) read() (time.Time, error) {
 	}
 	sec, err := strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("failed to parse %s: %w", f.path, err)
+		return time.Time{}, fmt.Errorf("%w: failed to parse %s: %w", errInvalidWakeFile, f.path, err)
 	}
 
 	return time.Unix(sec, 0).UTC(), nil
 }
 
 // write は、at を Unix 時刻の秒で書く。
-func (f *wakeFile) write(at time.Time) error {
+// 同じディレクトリの一時ファイルに書き、Sync でディスクに書き込んでから、名前を変えて置き換える。
+// 書いている途中でプロセスが落ちたり電源が切れたりしても、空や書きかけのファイルを残さないためである (#2317)。
+// 一時ファイルの名前は決めておき、落ちて残った一時ファイルも次に書くときに上書きする。
+func (f *wakeFile) write(at time.Time) (err error) {
 	if f.path == "" {
 		return nil
 	}
+	tmpPath := f.path + wakeTempFileSuffix
+	tmp, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = tmp.Close()
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.WriteString(strconv.FormatInt(at.Unix(), 10) + "\n"); err != nil {
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		return err
+	}
+	// Windows では、開いたままのファイルの名前を変えられないので、先に閉じる。
+	if err := tmp.Close(); err != nil {
+		return err
+	}
 
-	return os.WriteFile(f.path, []byte(strconv.FormatInt(at.Unix(), 10)+"\n"), 0o600)
+	return os.Rename(tmpPath, f.path)
 }
 
 // remove は、ファイルを消す。なければ何もしない。
@@ -151,4 +183,62 @@ func wakeTaskXML(at time.Time, timeLimit time.Duration) []byte {
 	}
 
 	return buf.Bytes()
+}
+
+// scheduledWakes は、OS に置いた起こす予約を扱う。
+type scheduledWakes interface {
+	// cancel は、at に置いた予約を取り消す。
+	cancel(at time.Time) error
+	// exists は、at に置いた予約が OS に残っているかを返す。
+	exists(at time.Time) (bool, error)
+}
+
+// cancelWake は、置いた予約を取り消し、時刻を書いたファイルを消す。
+// scheduled は、このプロセスが置いた予約の時刻である。ゼロなら、前のプロセスが置いたまま残した予約の時刻をファイルから読む。
+//
+// 時刻を読めないファイルは警告して消し、続ける。書いている途中で落ちて壊れたファイルが残ると、消すまで次の予約を置けなくなるからである (#2317)。
+// 取り消しに失敗しても、その予約が OS に残っていなければ、警告してファイルを消し、続ける。OS が予約を既に失っている場合である。
+// 時刻を過ぎた予約は、OS が使い終えて消しているので、取り消さない。
+func cancelWake(f *wakeFile, wakes scheduledWakes, scheduled, now time.Time, logger *slog.Logger) error {
+	at := scheduled
+	if at.IsZero() {
+		var err error
+		at, err = f.read()
+		if errors.Is(err, errInvalidWakeFile) {
+			logger.Warn("removing the unreadable file of the scheduled wake", slog.Any("error", err))
+
+			return f.remove()
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if at.IsZero() {
+		return nil
+	}
+	if at.After(now) {
+		if err := wakes.cancel(at); err != nil {
+			if err := lostWake(wakes, at, err, logger); err != nil {
+				return err
+			}
+		}
+	}
+
+	return f.remove()
+}
+
+// lostWake は、at の予約の取り消しが cancelErr で失敗したときに、その予約が OS に残っていなければ、警告して nil を返す。
+// 残っているか、有無を確認できなければ、エラーを返す。
+func lostWake(wakes scheduledWakes, at time.Time, cancelErr error, logger *slog.Logger) error {
+	cancelErr = fmt.Errorf("failed to cancel the wake at %s: %w", at.Format(time.RFC3339), cancelErr)
+	found, err := wakes.exists(at)
+	if err != nil {
+		return errors.Join(cancelErr, fmt.Errorf("failed to list the scheduled wakes: %w", err))
+	}
+	if found {
+		return cancelErr
+	}
+	logger.Warn("the scheduled wake is no longer in the OS; forgetting it", slog.Any("error", cancelErr))
+
+	return nil
 }

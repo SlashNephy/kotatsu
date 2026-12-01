@@ -386,6 +386,7 @@ type DramaRecordConnection struct {
 	WatchlistImportedAt      *time.Time
 	WatchlistError           *string
 	WatchlistRetryAt         *time.Time
+	TokenRefreshClaimedUntil *time.Time
 }
 
 type DramaRecordSetting struct {

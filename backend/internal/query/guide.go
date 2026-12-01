@@ -36,6 +36,13 @@ type ListProgramsInRangeParams struct {
 	ToAt       time.Time
 }
 
+// ListCurrentAndUpcomingProgramsParams は、ListCurrentAndUpcomingPrograms の条件。
+type ListCurrentAndUpcomingProgramsParams struct {
+	ServiceIDs []int64
+	Now        time.Time
+	ToAt       time.Time
+}
+
 // GetArchivedProgramParams は、GetArchivedProgram の条件。
 type GetArchivedProgramParams struct {
 	ServiceID int64
@@ -64,7 +71,6 @@ type SearchProgramCandidatesParams struct {
 	FreeOnly             bool
 	KeywordPatterns      []string
 	KeywordInName        []bool
-	KeywordCaseSensitive []bool
 	KeywordInDescription []bool
 	// RequiredGrams は、キーワードが必ず含む gram (#966、match.RequiredGrams)。空でなければ、gram のインデックスで候補を絞る。
 	RequiredGrams  []string
@@ -172,6 +178,21 @@ func (q *Queries) ListProgramsInRange(ctx context.Context, arg ListProgramsInRan
 	return out, nil
 }
 
+// ListCurrentAndUpcomingPrograms は、サービスで放送中の番組と、to までに始まる番組を返す (#2322)。
+// 終了時刻が未定の番組は、始まっていれば放送中とする。
+func (q *Queries) ListCurrentAndUpcomingPrograms(ctx context.Context, arg ListCurrentAndUpcomingProgramsParams) ([]domain.Program, error) {
+	result, err := sqlc.New(q.pool).ListCurrentAndUpcomingPrograms(ctx, sqlc.ListCurrentAndUpcomingProgramsParams{ServiceIds: arg.ServiceIDs, Now: arg.Now, ToAt: arg.ToAt})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.Program, len(result))
+	for i := range result {
+		out[i] = domain.Program(result[i])
+	}
+
+	return out, nil
+}
+
 // ListArchivedProgramsInRange は、サービスの、期間に重なる、放送が終わった番組を返す (過去の番組表、#1121)。
 func (q *Queries) ListArchivedProgramsInRange(ctx context.Context, arg ListProgramsInRangeParams) ([]domain.Program, error) {
 	result, err := sqlc.New(q.pool).ListArchivedProgramsInRange(ctx, sqlc.ListArchivedProgramsInRangeParams{ServiceIds: arg.ServiceIDs, FromAt: arg.FromAt, ToAt: arg.ToAt})
@@ -189,22 +210,6 @@ func (q *Queries) ListArchivedProgramsInRange(ctx context.Context, arg ListProgr
 // GetOldestArchivedProgramStartAt は、最も古い、放送が終わった番組の開始時刻を返す。なければ pgx.ErrNoRows を返す。
 func (q *Queries) GetOldestArchivedProgramStartAt(ctx context.Context) (time.Time, error) {
 	return sqlc.New(q.pool).GetOldestArchivedProgramStartAt(ctx)
-}
-
-// ListProgramRecordings は、番組 (サービス, eventId) の、放送時間に重なる録画を返す (#1121)。
-func (q *Queries) ListProgramRecordings(ctx context.Context, serviceID, eventID int64, startAt, endAt time.Time) ([]domain.Recording, error) {
-	result, err := sqlc.New(q.pool).ListProgramRecordings(ctx, sqlc.ListProgramRecordingsParams{
-		ServiceID: serviceID, EventID: &eventID, StartAt: startAt, EndAt: endAt,
-	})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]domain.Recording, len(result))
-	for i := range result {
-		out[i] = domain.Recording(result[i])
-	}
-
-	return out, nil
 }
 
 // GetArchivedProgram は、アーカイブの番組を 1 つ返す。なければ pgx.ErrNoRows を返す。
@@ -237,7 +242,7 @@ func (q *Queries) SearchProgramCandidates(ctx context.Context, arg SearchProgram
 	if len(arg.RequiredGrams) > 0 {
 		return q.searchProgramCandidatesByGrams(ctx, arg)
 	}
-	result, err := sqlc.New(q.pool).SearchProgramCandidates(ctx, sqlc.SearchProgramCandidatesParams{MediaServiceTypes: arg.MediaServiceTypes, IncludeArchive: arg.IncludeArchive, ArchiveFrom: arg.ArchiveFrom, ArchiveTo: arg.ArchiveTo, Now: arg.Now, ChannelTypes: arg.ChannelTypes, ServiceIds: arg.ServiceIDs, ExcludedServiceIds: arg.ExcludedServiceIDs, GenreLv1s: arg.GenreLv1s, ExcludedGenreLv1s: arg.ExcludedGenreLv1s, FreeOnly: arg.FreeOnly, KeywordPatterns: arg.KeywordPatterns, KeywordInName: arg.KeywordInName, KeywordCaseSensitive: arg.KeywordCaseSensitive, KeywordInDescription: arg.KeywordInDescription, AfterStartAt: arg.AfterStartAt, AfterServiceID: arg.AfterServiceID, AfterEventID: arg.AfterEventID, BatchSize: arg.BatchSize})
+	result, err := sqlc.New(q.pool).SearchProgramCandidates(ctx, sqlc.SearchProgramCandidatesParams{MediaServiceTypes: arg.MediaServiceTypes, IncludeArchive: arg.IncludeArchive, ArchiveFrom: arg.ArchiveFrom, ArchiveTo: arg.ArchiveTo, Now: arg.Now, ChannelTypes: arg.ChannelTypes, ServiceIds: arg.ServiceIDs, ExcludedServiceIds: arg.ExcludedServiceIDs, GenreLv1s: arg.GenreLv1s, ExcludedGenreLv1s: arg.ExcludedGenreLv1s, FreeOnly: arg.FreeOnly, KeywordPatterns: arg.KeywordPatterns, KeywordInName: arg.KeywordInName, KeywordInDescription: arg.KeywordInDescription, AfterStartAt: arg.AfterStartAt, AfterServiceID: arg.AfterServiceID, AfterEventID: arg.AfterEventID, BatchSize: arg.BatchSize})
 	if err != nil {
 		return nil, err
 	}
@@ -259,7 +264,7 @@ func (q *Queries) searchProgramCandidatesByGrams(ctx context.Context, arg Search
 		if _, err := tx.Exec(ctx, "SET LOCAL plan_cache_mode = force_custom_plan"); err != nil {
 			return fmt.Errorf("failed to set the plan cache mode: %w", err)
 		}
-		result, err := sqlc.New(tx).SearchProgramCandidatesByGrams(ctx, sqlc.SearchProgramCandidatesByGramsParams{MediaServiceTypes: arg.MediaServiceTypes, IncludeArchive: arg.IncludeArchive, ArchiveFrom: arg.ArchiveFrom, ArchiveTo: arg.ArchiveTo, Now: arg.Now, ChannelTypes: arg.ChannelTypes, ServiceIds: arg.ServiceIDs, ExcludedServiceIds: arg.ExcludedServiceIDs, GenreLv1s: arg.GenreLv1s, ExcludedGenreLv1s: arg.ExcludedGenreLv1s, FreeOnly: arg.FreeOnly, KeywordPatterns: arg.KeywordPatterns, KeywordInName: arg.KeywordInName, KeywordCaseSensitive: arg.KeywordCaseSensitive, KeywordInDescription: arg.KeywordInDescription, RequiredGrams: arg.RequiredGrams, AfterStartAt: arg.AfterStartAt, AfterServiceID: arg.AfterServiceID, AfterEventID: arg.AfterEventID, BatchSize: arg.BatchSize})
+		result, err := sqlc.New(tx).SearchProgramCandidatesByGrams(ctx, sqlc.SearchProgramCandidatesByGramsParams{MediaServiceTypes: arg.MediaServiceTypes, IncludeArchive: arg.IncludeArchive, ArchiveFrom: arg.ArchiveFrom, ArchiveTo: arg.ArchiveTo, Now: arg.Now, ChannelTypes: arg.ChannelTypes, ServiceIds: arg.ServiceIDs, ExcludedServiceIds: arg.ExcludedServiceIDs, GenreLv1s: arg.GenreLv1s, ExcludedGenreLv1s: arg.ExcludedGenreLv1s, FreeOnly: arg.FreeOnly, KeywordPatterns: arg.KeywordPatterns, KeywordInName: arg.KeywordInName, KeywordInDescription: arg.KeywordInDescription, RequiredGrams: arg.RequiredGrams, AfterStartAt: arg.AfterStartAt, AfterServiceID: arg.AfterServiceID, AfterEventID: arg.AfterEventID, BatchSize: arg.BatchSize})
 		if err != nil {
 			return err
 		}
@@ -402,6 +407,37 @@ func (q *Queries) RecordedPrograms(ctx context.Context, programs []*ProgramSpan)
 	}
 
 	return recorded, nil
+}
+
+// ListProgramRecordings は、programs の番組ごとに、放送時間に重なる録画を、開始の順に返す (#1121)。
+// 番組表の番組ごとに引かず、まとめて引く (#2368)。録画のない番組は、結果に含めない。
+func (q *Queries) ListProgramRecordings(ctx context.Context, programs []*ProgramSpan) (map[RecordedProgramKey][]domain.Recording, error) {
+	recordings := make(map[RecordedProgramKey][]domain.Recording, len(programs))
+	if len(programs) == 0 {
+		return recordings, nil
+	}
+	params := sqlc.ListProgramRecordingsParams{
+		ServiceIds: make([]int64, 0, len(programs)),
+		EventIds:   make([]int64, 0, len(programs)),
+		StartAts:   make([]time.Time, 0, len(programs)),
+		EndAts:     make([]time.Time, 0, len(programs)),
+	}
+	for _, program := range programs {
+		params.ServiceIds = append(params.ServiceIds, program.ServiceID)
+		params.EventIds = append(params.EventIds, program.EventID)
+		params.StartAts = append(params.StartAts, program.StartAt)
+		params.EndAts = append(params.EndAts, program.EndAt)
+	}
+	rows, err := sqlc.New(q.pool).ListProgramRecordings(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the recordings of programs: %w", err)
+	}
+	for _, row := range rows {
+		key := RecordedProgramKey{ServiceID: row.ProgramServiceID, EventID: row.ProgramEventID, StartUnixMs: row.ProgramStartAt.UnixMilli()}
+		recordings[key] = append(recordings[key], domain.Recording(row.Recording))
+	}
+
+	return recordings, nil
 }
 
 // ListServiceProgramNamesLike は、サービス serviceID の番組表の番組のうち、正規化した番組名が LIKE のパターン pattern に当たるものの、

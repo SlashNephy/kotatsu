@@ -356,6 +356,70 @@ func TestRecorderKeepsRecordingWithoutPresentFollowing(t *testing.T) {
 	assert.Equal(t, recheckSynopsis, description, "the EPG information is kept")
 }
 
+// TestRecorderCountsRecheckTimeoutFromFirstData は、ストリームを開いても TS が届かない間は、待つ上限を数えず、
+// 最初の TS が届いてから数えることを確認する (#2383)。開いただけで数え始めると、TS が遅れて届く録画で、
+// 同じ回かを確認する前に確認し終え、録画の開始を通知してしまう。
+func TestRecorderCountsRecheckTimeoutFromFirstData(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// history は、別の局で 1 日前に録った回の概要。空なら録画履歴に入れない。
+		history string
+		// wantStopped は、録画をやめるかどうか。
+		wantStopped bool
+	}{
+		{name: "先に録った同じ回があれば、TS が遅れて届いてもやめる", history: recheckDescription, wantStopped: true},
+		{name: "先に録った回が無ければ、TS が届いてから待つ上限が来たら通知する", history: "", wantStopped: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			reservationID := f.reserveBundled(t, 0, true)
+			if tt.history != "" {
+				f.recordHistory(t, tt.history)
+			}
+			stream := newSteppedStream()
+			recorder, _ := f.newRecorder(t, stream, nil)
+			cancel, done := f.session(t, recorder, reservationID)
+			f.clock.Advance(plannedStart().Sub(f.clock.Now()))
+			require.Eventually(t, func() bool { return len(f.files(t, reservationID)) == 1 }, waitTimeout, 10*time.Millisecond)
+
+			// TS が届かないまま、待つ上限より長く進めても、確認し終えず、録画の開始を通知しない。
+			f.clock.Advance(recording.EpisodeRecheckTimeout + time.Second)
+			time.Sleep(100 * time.Millisecond)
+			assert.Zero(t, f.startedEvents(t))
+
+			stream.next(t, recheckPF(t, 0x0400))
+			if tt.wantStopped {
+				require.NoError(t, wait(t, done))
+				_, found := f.recording(t, reservationID)
+				assert.False(t, found, "the recording is deleted")
+				assert.Equal(t, disabledState{enabled: false, reason: new("recorded_episode"), service: new(grService(1))}, f.disabledState(t, reservationID))
+				assert.Zero(t, f.startedEvents(t))
+
+				return
+			}
+			// 最初の TS が届いてから待つ上限の手前までは、まだ通知しない。
+			require.Eventually(t, func() bool {
+				var description string
+				require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT description FROM recordings WHERE reservation_id = $1", reservationID).Scan(&description))
+
+				return description == recheckDescription
+			}, waitTimeout, 10*time.Millisecond)
+			f.clock.Advance(recording.EpisodeRecheckTimeout - time.Second)
+			time.Sleep(100 * time.Millisecond)
+			assert.Zero(t, f.startedEvents(t))
+			f.clock.Advance(time.Second)
+			require.Eventually(t, func() bool { return f.startedEvents(t) == 1 }, waitTimeout, 10*time.Millisecond)
+			cancel(errStopForTest)
+			require.ErrorIs(t, wait(t, done), errStopForTest)
+		})
+	}
+}
+
 // TestRecorderStopsOnlyLaterOfSimultaneousEpisodes は、同時刻に始まる 2 局の同じ回の録画が、両方は止まらず、
 // 後に録り始めた方だけが止まることを確認する (#1500)。EIT[p/f] が届く順は、どちらが先でもよい。
 // 後の録画に先に届いたときは、先の録画がまだ書き直していないので、待つ上限まで確認し直して止まる。

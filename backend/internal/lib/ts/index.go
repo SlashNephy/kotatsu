@@ -125,3 +125,18 @@ func PTSDiff(from, to int64) int64 {
 
 	return d
 }
+
+// PTSDiffWithin は、PTS の from から to までのティックの数を、to が from から span ティック後までの範囲の近くにあるとして返す。
+// 一周のうち範囲に入らない長さを前後に半分ずつ分け、範囲の後ろの側を正、前の側を負とする。span が 0 なら PTSDiff と同じになる。
+// 録画の始まりから終わりまでの時刻のように、差が半周より大きくなるものに使う。span が一周より長いと、一周の分は区別できない。
+func PTSDiffWithin(from, to, span int64) int64 {
+	d := (to - from) % ptsWrap
+	if d < 0 {
+		d += ptsWrap
+	}
+	if span = max(span, 0); d >= span+(ptsWrap-span)/2 {
+		d -= ptsWrap
+	}
+
+	return d
+}

@@ -403,3 +403,72 @@ func TestRenewDuringGuardedWrite(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, genA+1, genB)
 }
+
+// TestElectorStepsDownWhenRenewalStalls は、リースを延長できないとき、延長が返らなくても、期限でリーダーを降りることを確認する (#2313)。
+// 降りないと、ほかのインスタンスが新しいリーダーになった後も、古いリーダーの処理が動き続ける。
+func TestElectorStepsDownWhenRenewalStalls(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		block func(sw *databasetest.Switch)
+	}{
+		{
+			// 接続のプールが尽きたときや、DB との通信が応答なしに途絶えたときに当たる。
+			name:  "renewal hangs",
+			block: (*databasetest.Switch).Hang,
+		},
+		{
+			name:  "renewal fails",
+			block: (*databasetest.Switch).Down,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			sw := databasetest.NewSwitch(t, migratedPool(t))
+			elector, err := lease.NewElector(
+				lease.NewManager(sw.Pool, new(clock.Real), leaseName, id.New(), 2*time.Second),
+				slog.New(slog.DiscardHandler),
+				300*time.Millisecond,
+			)
+			require.NoError(t, err)
+
+			elected := make(chan struct{})
+			stopped := make(chan struct{})
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan error, 1)
+			var leads atomic.Int32
+			go func() {
+				done <- elector.Run(ctx, func(ctx context.Context, _ int64) error {
+					if leads.Add(1) > 1 {
+						return nil
+					}
+					close(elected)
+					<-ctx.Done()
+					close(stopped)
+
+					return nil
+				})
+			}()
+			t.Cleanup(func() {
+				cancel()
+				assert.NoError(t, <-done)
+			})
+
+			select {
+			case <-elected:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the elector did not become the leader")
+			}
+			tt.block(sw)
+
+			select {
+			case <-stopped:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the leader kept leading after it could not renew the lease")
+			}
+		})
+	}
+}

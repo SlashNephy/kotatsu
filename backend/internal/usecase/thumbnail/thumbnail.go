@@ -346,12 +346,18 @@ func (g *Generator) extract(ctx context.Context, segments []Segment, k keyframe,
 // 放送の PTS が途中で飛んだり、セグメントの時間が重なったりしても、時間の順に並べ直す。
 // 時間は、再生と同じく、途切れた区間を含めない (設計書 7.2)。プレビュー画像のフレームを、シークバーの位置に合わせるためである。
 // 並べた I フレームの間が ts.MaxKeyframeInterval より空いていたら、間で途切れたので、直前の I フレームの間隔だけ進める。
+// セグメントの始まりからの時間は前の I フレームからの PTS の差を足して求める。最初の I フレームからの差を直に求めると、
+// 差が半周 (約 13 時間 15 分) を超えたところで負の側に回り込み、後の I フレームが先頭に並ぶ (#2318)。
 func keyframesOf(segments []Segment) []keyframe {
 	keyframes := []keyframe{}
 	for i := range segments {
-		index := segments[i].Index
-		for _, entry := range index {
-			at := segments[i].Start + time.Duration(ts.PTSDiff(index[0].PTS, entry.PTS))*time.Second/ts.PTSClock
+		var ticks int64
+		for j, entry := range segments[i].Index {
+			if j > 0 {
+				ticks += ts.PTSDiff(segments[i].Index[j-1].PTS, entry.PTS)
+			}
+			// ティックの数に time.Second をそのまま掛けると、約 28 時間 28 分で int64 の範囲を超えるので、秒と秒未満に分けて掛ける。
+			at := segments[i].Start + time.Duration(ticks/ts.PTSClock)*time.Second + time.Duration(ticks%ts.PTSClock)*time.Second/ts.PTSClock
 			keyframes = append(keyframes, keyframe{segment: i, offset: entry.Offset, at: at, wall: at})
 		}
 	}

@@ -217,8 +217,7 @@ func findSeries(ctx context.Context, q *sqlc.Queries, key *Key, name string, now
 }
 
 // sourceOf は、録画の回を読む元を作る。記述子の話数は、アーカイブの番組を先に、なければ番組表の番組を使う。
-// 番組表の番組は (サービス, eventId) だけで検索するので、eventId が使い回されると、後の別の番組に当たる。
-// アーカイブは開始の時刻でも絞るので、録画の番組に確かに当たる。
+// どちらも開始の時刻でも絞るので、eventId が別の番組に使い回されても、録画の番組だけに当たる (#2381)。
 func sourceOf(row *sqlc.GetRecordingNextEpisodeSourceRow) *episode.Source {
 	extended := map[string]string{}
 	// 詳細を読めなくても、番組名と概要から回を読む。

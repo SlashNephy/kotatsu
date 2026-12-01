@@ -2263,6 +2263,9 @@ CREATE TABLE drama_record_connections (
   watchlist_imported_at timestamptz,
   watchlist_error text,
   watchlist_retry_at timestamptz,
+  -- アクセストークンを更新しているプロセスが、いつまで更新を任されているか。更新していなければ NULL。
+  -- Simkl への問い合わせを待つ間に行をロックし続けないよう、ロックの代わりに使う (#2320)。
+  token_refresh_claimed_until timestamptz,
   PRIMARY KEY (user_id, destination)
 );
 

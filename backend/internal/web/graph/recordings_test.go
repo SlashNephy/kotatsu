@@ -1374,3 +1374,37 @@ func TestRecordingsByKeywordConditions(t *testing.T) {
 		assert.Equal(t, []string{codeBadUserInput}, f.query(t, listRecordings, map[string]any{varFirst: 10, varFilter: filter}, nil))
 	})
 }
+
+// TestRecordingsByKeywordConditionsFoldCase は、大文字と小文字を区別しないキーワードを、SQL で粗く絞っても、
+// 照合関数 (unicode.SimpleFold でたどれる文字を同じとみなす) が一致とみなす録画を落とさないことを確認する (#2382)。
+// ς と σ と Σ は照合関数では同じ文字だが、PostgreSQL の ILIKE は ς と σ を別の文字とみなす。
+func TestRecordingsByKeywordConditionsFoldCase(t *testing.T) {
+	t.Parallel()
+
+	const sigma, latin = "テストς", "ABC特集"
+	f, dir := newRecordingFixture(t)
+	f.addRecording(t, dir, sigma, "completed", 2*time.Hour)
+	f.addRecording(t, dir, latin, "completed", time.Hour)
+	// 録画を記録するときと同じく、正規化した番組名と概要を持たせる (設計書 3.5)。
+	_, err := f.pool.Exec(t.Context(), "UPDATE recordings SET name_normalized = name, description_normalized = description")
+	require.NoError(t, err)
+
+	tests := []struct {
+		name    string
+		keyword keywordVar
+		want    []string
+	}{
+		{name: "a lowercase sigma", keyword: keywordVar{Text: "σ", Regexp: false, CaseSensitive: false, Fields: []string{fieldName}}, want: []string{sigma}},
+		{name: "mixed with caseless letters", keyword: keywordVar{Text: "テストΣ", Regexp: false, CaseSensitive: false, Fields: []string{fieldName}}, want: []string{sigma}},
+		{name: "a case-sensitive keyword", keyword: keywordVar{Text: "σ", Regexp: false, CaseSensitive: true, Fields: []string{fieldName}}, want: []string{}},
+		{name: "ASCII letters", keyword: keywordVar{Text: "abc", Regexp: false, CaseSensitive: false, Fields: []string{fieldName}}, want: []string{latin}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			filter := map[string]any{varKeywords: []keywordVar{tt.keyword}}
+			assert.Equal(t, tt.want, f.recordings(t, 10, nil, filter).names())
+		})
+	}
+}
