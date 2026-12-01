@@ -34,3 +34,12 @@ func ParseNITForTest(section []byte) (*NIT, bool) {
 func ParseSDTForTest(section []byte) (*SDT, bool) {
 	return parseSDT(section)
 }
+
+// MaxEITEventsForTest は、テストから maxEITEvents を参照するためのもの。
+const MaxEITEventsForTest = maxEITEvents
+
+// MaxProgramsForTest は、テストから maxPrograms を参照するためのもの。
+const MaxProgramsForTest = maxPrograms
+
+// MaxAudioComponentsForTest は、テストから maxAudioComponents を参照するためのもの。
+const MaxAudioComponentsForTest = maxAudioComponents
