@@ -64,6 +64,39 @@ type KeyLike = Pick<
   target: EventTarget | null;
 };
 
+// isTextEntry は、キーを受けた要素が文字を入力する欄かを返す。
+// 別のウィンドウ (Document Picture-in-Picture) の文書で作った要素は、そのウィンドウの HTMLElement なので、
+// このウィンドウの HTMLElement の instanceof では見分けられない。ウィンドウによらず、要素の持つ値で見分ける (#2395)。
+export function isTextEntry(target: EventTarget | null): boolean {
+  if (target === null || !('tagName' in target) || typeof target.tagName !== 'string') {
+    return false;
+  }
+
+  return (
+    ('isContentEditable' in target && target.isContentEditable === true) ||
+    ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
+  );
+}
+
+// listenKeyDown は、このウィンドウと、プレイヤーを移した別のウィンドウ (pipWindow) の keydown を受ける。返した関数で外す。
+// Document Picture-in-Picture では、プレイヤーを別のウィンドウへ移すので、そのウィンドウにフォーカスがある間のキーは、
+// このウィンドウには来ない (#2395)。
+export function listenKeyDown(
+  pipWindow: Window | null,
+  listener: (event: KeyboardEvent) => void,
+): () => void {
+  const views = pipWindow === null || pipWindow === window ? [window] : [window, pipWindow];
+  for (const view of views) {
+    view.addEventListener('keydown', listener);
+  }
+
+  return () => {
+    for (const view of views) {
+      view.removeEventListener('keydown', listener);
+    }
+  };
+}
+
 // shortcutFor は、押したキーに割り当てた操作を返す。文字を入力している欄では、ショートカットにしない。
 export function shortcutFor(
   event: KeyLike,
@@ -81,11 +114,7 @@ function actionFor(
   if (event.ctrlKey || event.metaKey || event.altKey) {
     return null;
   }
-  const target = event.target;
-  if (
-    target instanceof HTMLElement &&
-    (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
-  ) {
+  if (isTextEntry(event.target)) {
     return null;
   }
   // 文字でないキーは、Shift の割り当てがあればそれを、なければ Shift のないキーの割り当てを使う。

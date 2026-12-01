@@ -1,3 +1,4 @@
+import { startFrameLoop } from './frameLoop';
 import { createInterpolator, type Interpolator } from './interpolator';
 import {
   continues,
@@ -124,7 +125,8 @@ export function attachVideoOverlay(
   let lastLoopAt = 0;
   const pacer = createDrawPacer();
   let frameHandle: number | null = null;
-  let loopHandle: number | null = null;
+  // stopLoop は、画面の書き換えごとに描くループを止める。回していなければ null。
+  let stopLoop: (() => void) | null = null;
 
   const active = () => interpolate || upscale;
 
@@ -521,8 +523,10 @@ export function attachVideoOverlay(
   };
 
   const loop = (now: DOMHighResTimeStamp) => {
-    loopHandle = null;
     if (!active() || destroyed) {
+      stopLoop?.();
+      stopLoop = null;
+
       return;
     }
     const step = now - lastLoopAt;
@@ -548,10 +552,7 @@ export function attachVideoOverlay(
       }
     } catch (error) {
       fail(error);
-
-      return;
     }
-    loopHandle = requestAnimationFrame(loop);
   };
 
   // copyPaused は、止めている間に入れたとき、映っているフレームをすぐコピーする。
@@ -597,7 +598,9 @@ export function attachVideoOverlay(
     }
     fit();
     frameHandle ??= video.requestVideoFrameCallback(onFrame);
-    loopHandle ??= requestAnimationFrame(loop);
+    // video を映しているウィンドウの画面の書き換えに合わせる。別のウィンドウ (Document Picture-in-Picture) へ移したら、
+    // 移った先で回す (#2334)。元のタブを隠すと、元のウィンドウの requestAnimationFrame は止まる。
+    stopLoop ??= startFrameLoop(video, loop);
   };
 
   function stop() {
@@ -605,10 +608,8 @@ export function attachVideoOverlay(
       video.cancelVideoFrameCallback(frameHandle);
       frameHandle = null;
     }
-    if (loopHandle !== null) {
-      cancelAnimationFrame(loopHandle);
-      loopHandle = null;
-    }
+    stopLoop?.();
+    stopLoop = null;
     frames = [];
     estimated = null;
     times = [];

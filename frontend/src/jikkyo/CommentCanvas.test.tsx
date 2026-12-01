@@ -1,6 +1,6 @@
 import { render, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { CommentCanvas, type CommentCanvasHandle } from './CommentCanvas';
 import { defaultCommentSettings } from './comments';
@@ -11,6 +11,7 @@ const renderers = vi.hoisted(
     [] as {
       options: { config?: Record<string, unknown> };
       contents: string[];
+      draws: number[];
       destroyed: boolean;
     }[],
 );
@@ -24,13 +25,15 @@ vi.mock('@xpadev-net/niconicomments', () => ({
       _comments: unknown,
       options: (typeof renderers)[number]['options'],
     ) {
-      this.state = { options, contents: [], destroyed: false };
+      this.state = { options, contents: [], draws: [], destroyed: false };
       renderers.push(this.state);
     }
     addComments(...comments: { content: string }[]) {
       this.state.contents.push(...comments.map((comment) => comment.content));
     }
-    drawCanvas() {}
+    drawCanvas(vpos: number) {
+      this.state.draws.push(vpos);
+    }
     clear() {}
     destroy() {
       this.state.destroyed = true;
@@ -78,6 +81,40 @@ describe('CommentCanvas', () => {
     expect(renderers[1]?.options.config).toEqual({
       commentScale: { html5: (1920 / 683) * 1.5, flash: (1920 / 683) * 1.5 },
       commentLimit: 40,
+    });
+  });
+
+  describe('別のウィンドウ', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    // #2334: Document Picture-in-Picture の間に元のタブを隠すと、元のウィンドウの requestAnimationFrame は止まる。
+    test('canvas を別のウィンドウへ移したら、元のウィンドウが止まっていても、移った先の画面の書き換えで描く', async () => {
+      renderers.length = 0;
+      // 元のウィンドウは、隠れたタブのように、予約しても呼ばない。
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1);
+      vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+      const iframe = document.createElement('iframe');
+      document.body.append(iframe);
+      const pip = iframe.contentWindow!;
+      // 移った先は、最初の 1 回だけ呼ぶ。
+      let requested = 0;
+      vi.spyOn(pip, 'requestAnimationFrame').mockImplementation((callback) => {
+        requested += 1;
+        if (requested === 1) {
+          setTimeout(() => callback(16), 0);
+        }
+
+        return requested;
+      });
+      const { container } = render(<CommentCanvas clock={() => 1.5} drawing />);
+      await waitFor(() => expect(renderers).toHaveLength(1));
+
+      pip.document.body.append(container);
+
+      await waitFor(() => expect(renderers[0]?.draws).toEqual([150]), { timeout: 2000 });
+      iframe.remove();
     });
   });
 });

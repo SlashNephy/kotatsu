@@ -134,4 +134,27 @@ describe('useDataBroadcastKeys', () => {
 
     expect(press).toHaveBeenCalledExactlyOnceWith(RemoteKey.enter);
   });
+
+  // #2395: Document Picture-in-Picture では、プレイヤーを別のウィンドウへ移すので、そのウィンドウに来たキーも受ける。
+  test('別のウィンドウに来たキーでもリモコンのボタンを押し、そのウィンドウの文字の欄のキーでは押さない', () => {
+    const iframe = document.createElement('iframe');
+    document.body.append(iframe);
+    const pip = iframe.contentWindow as Window & typeof globalThis;
+    const input = pip.document.createElement('input');
+    pip.document.body.append(input);
+    const press = vi.fn();
+    ({ unmount } = renderHook(() =>
+      useDataBroadcastKeys(true, new Set<KeyGroup>(['basic']), press, pip),
+    ));
+
+    const event = new pip.KeyboardEvent('keydown', { key: 'Enter', cancelable: true });
+    pip.dispatchEvent(event);
+    input.dispatchEvent(
+      new pip.KeyboardEvent('keydown', { key: 'Enter', cancelable: true, bubbles: true }),
+    );
+
+    expect(press).toHaveBeenCalledExactlyOnceWith(RemoteKey.enter);
+    expect(event.defaultPrevented).toBe(true);
+    iframe.remove();
+  });
 });

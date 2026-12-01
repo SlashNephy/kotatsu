@@ -11,6 +11,7 @@ import {
   type CommentSettings,
   type JikkyoComment,
 } from './comments';
+import { startFrameLoop } from '../yunomi/frameLoop';
 import { useWatchMini } from '../yunomi/WatchHost';
 
 // baseCommentScale は、niconicomments の既定の commentScale (1920 / 683)。文字の大きさの倍率は、これに掛ける。
@@ -148,20 +149,18 @@ export function CommentCanvas({
   }, [view]);
 
   // 画面の更新に合わせて描く。video の timeupdate は間隔が粗く、コメントがかくつく。
+  // 別のウィンドウ (Document Picture-in-Picture) へ移したら、移った先のウィンドウの画面の更新に合わせる (#2334)。
   useEffect(() => {
-    if (!drawing) {
+    const canvas = canvasRef.current;
+    if (!drawing || canvas === null) {
       rendererRef.current?.clear();
 
       return;
     }
-    let frame = 0;
-    const draw = () => {
-      rendererRef.current?.drawCanvas(Math.round(clockRef.current() * 100));
-      frame = requestAnimationFrame(draw);
-    };
-    frame = requestAnimationFrame(draw);
 
-    return () => cancelAnimationFrame(frame);
+    return startFrameLoop(canvas, () => {
+      rendererRef.current?.drawCanvas(Math.round(clockRef.current() * 100));
+    });
   }, [drawing]);
 
   // data-overlay は、キャプチャに含める canvas のマーク。

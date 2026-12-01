@@ -454,6 +454,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     ipEnabled: false,
     handlers: { onTune: () => false, onSelectAudio: audio.selectComponent },
     showFlash,
+    pipWindow: shell.pip.window,
   });
   // 再生速度は、video の要素を作り直したときにも当て直す。早回し (#1572) の間は、選んだ速さより速く再生する。
   const [chosenRate, setRate] = useState(1);
