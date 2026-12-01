@@ -1,11 +1,11 @@
 package recording
 
 import (
-	"bufio"
 	"io"
 	"sync"
 	"time"
 
+	"github.com/SlashNephy/kotatsu/internal/lib/asyncwrite"
 	"github.com/SlashNephy/kotatsu/internal/lib/ts"
 )
 
@@ -87,9 +87,10 @@ func (s *qualitySamples) list() []qualitySample {
 var _ io.Writer = new(flushingWriter)
 
 // flushingWriter は、書き込みのバッファを、flushInterval ごとにフラッシュする。書き込みが途絶えても、flushIfStale でフラッシュする。
+// フラッシュはバッファした分を書き込むキューに入れるだけで、ディスクへの書き込みが終わるのは待たない (設計書 5.2)。
 type flushingWriter struct {
 	mu     sync.Mutex
-	buffer *bufio.Writer
+	buffer *asyncwrite.Writer
 	last   time.Time
 }
 
