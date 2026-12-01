@@ -37,6 +37,8 @@ const (
 	// listenAddr は、server.listen。
 	listenAddr  = ":8080"
 	reboundHost = "attacker.example"
+	// ipv6Host は、IPv6 のループバックのアドレスを、URL のホストの形 (角括弧付き) で書いたもの。
+	ipv6Host = "[::1]"
 )
 
 // clientEcho は、判定した送信元を応答のヘッダーに書く。
@@ -320,6 +322,8 @@ func TestRequireSameOrigin(t *testing.T) {
 		name       string
 		method     string
 		remoteAddr string
+		// host は、リクエストの Host。空なら hostName。
+		host       string
 		headers    map[string]string
 		wantStatus int
 	}{
@@ -343,6 +347,16 @@ func TestRequireSameOrigin(t *testing.T) {
 			headers:    map[string]string{headerXFF: lanAddr, headerXFP: schemeHTTPS, headerXFH: proxiedHost, headerOrigin: "http://" + proxiedHost},
 			wantStatus: http.StatusForbidden,
 		},
+		// IPv6 のアドレスは、既定のポートを除いても角括弧を付けたまま比較する (#2326)。
+		{name: "IPv6 host with the default port", method: http.MethodPost, remoteAddr: lanAddr, host: ipv6Host + ":80", headers: map[string]string{headerOrigin: "http://" + ipv6Host}, wantStatus: http.StatusOK},
+		{name: "IPv6 origin with the default port", method: http.MethodPost, remoteAddr: lanAddr, host: ipv6Host, headers: map[string]string{headerOrigin: "http://" + ipv6Host + ":80"}, wantStatus: http.StatusOK},
+		{name: "IPv6 host without a port", method: http.MethodPost, remoteAddr: lanAddr, host: ipv6Host, headers: map[string]string{headerOrigin: "http://" + ipv6Host}, wantStatus: http.StatusOK},
+		{name: "IPv6 host with another port", method: http.MethodPost, remoteAddr: lanAddr, host: ipv6Host + ":8080", headers: map[string]string{headerOrigin: "http://" + ipv6Host}, wantStatus: http.StatusForbidden},
+		{
+			name: "IPv6 forwarded host with the default port", method: http.MethodPost, remoteAddr: trustedProxy,
+			headers:    map[string]string{headerXFF: lanAddr, headerXFP: schemeHTTPS, headerXFH: ipv6Host + ":443", headerOrigin: "https://" + ipv6Host},
+			wantStatus: http.StatusOK,
+		},
 	}
 	policy, err := httpserver.NewAccessPolicy(&config.Server{
 		Listen: listenAddr, AllowedPrivateNetworks: config.DefaultPrivateNetworks(), AllowedExternalNetworks: []string{}, TrustedProxies: []string{trustedProxy},
@@ -354,6 +368,9 @@ func TestRequireSameOrigin(t *testing.T) {
 			t.Parallel()
 
 			req := httptest.NewRequestWithContext(t.Context(), tt.method, "http://"+hostName+"/internal/auth/logout", nil)
+			if tt.host != "" {
+				req.Host = tt.host
+			}
 			req.RemoteAddr = tt.remoteAddr + ":51234"
 			for key, value := range tt.headers {
 				req.Header.Set(key, value)
