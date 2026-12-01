@@ -198,7 +198,7 @@ function Search() {
   // 履歴の項目の key と同じ時に変わるよう、条件も location から読む (Route.useSearch は、key より後に変わる)。
   const entrySearch = useLocation({ select: (location) => location.search });
   // traversed は、「戻る」や「進む」で最後に移った先の、履歴の項目の key。
-  // 履歴が移動を知らせるのは、画面が新しい項目を描くより前なので、restart はこの値で移り方を見分けられる。
+  // 履歴が移動を通知するのは、画面が新しい項目を描くより前なので、restart はこの値で移り方を見分けられる。
   const router = useRouter();
   const traversed = useRef<string | undefined>(undefined);
   useEffect(
