@@ -71,7 +71,8 @@ func NewFFmpegEncoder(cfg *config.Kyusu, lowerer *procprio.Lowerer) (*FFmpegEnco
 func (e *FFmpegEncoder) Encode(ctx context.Context, src io.Reader, preset *kyusu.Preset, fields bool, out string, progress io.Writer) error {
 	// コマンドは定数で、引数は設定のエンコーダーと固定のテーブルの画質、録画のセグメントから作った出力のパスから組み立てる。
 	cmd := exec.CommandContext(ctx, ffmpegCommand, FFmpegArgs(e.cfg, preset, fields, out)...) //nolint:gosec // G204 の誤検知。理由は上のとおり。
-	cmd.Stdin = src
+	// 録画をディスクから読むのはこのプロセスなので、読む I/O も最低の優先度にする (設計書 6.1)。
+	cmd.Stdin = e.lowerer.Reader(src)
 	cmd.Stdout = progress
 	cmd.WaitDelay = waitDelay
 	var stderr bytes.Buffer

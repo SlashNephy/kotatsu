@@ -5,6 +5,7 @@ package procprio
 
 import (
 	"errors"
+	"io"
 	"log/slog"
 	"os/exec"
 	"sync/atomic"
@@ -38,6 +39,16 @@ func (l *Lowerer) Start(cmd *exec.Cmd) error {
 	}
 
 	return nil
+}
+
+// Reader は、r の Read を、I/O の優先度を最低にして行う io.Reader を返す。Linux のほかと、l が nil のときは r をそのまま返す。
+// 録画をパイプで子プロセスに渡すとき、録画をディスクから読むのはこのプロセスなので、子プロセスの優先度を下げても読む I/O は下がらない。
+func (l *Lowerer) Reader(r io.Reader) io.Reader {
+	if l == nil {
+		return r
+	}
+
+	return lowerReader(r)
 }
 
 // Run は、Start で起動し、終わるまで待つ。

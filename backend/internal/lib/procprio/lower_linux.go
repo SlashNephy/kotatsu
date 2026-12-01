@@ -95,9 +95,18 @@ func lowerThread(tid int) error {
 	if err := syscall.Setpriority(syscall.PRIO_PROCESS, tid, lowestNice); err != nil {
 		errs = append(errs, fmt.Errorf("failed to set the nice value of thread %d: %w", tid, err))
 	}
-	if _, _, errno := unix.Syscall(unix.SYS_IOPRIO_SET, ioprioWhoProcess, uintptr(tid), ioprioClassIdle<<ioprioClassShift); errno != 0 {
-		errs = append(errs, fmt.Errorf("failed to set the I/O priority of thread %d: %w", tid, errno))
+	if err := setIdleIOPriority(tid); err != nil {
+		errs = append(errs, fmt.Errorf("failed to set the I/O priority of thread %d: %w", tid, err))
 	}
 
 	return errors.Join(errs...)
+}
+
+// setIdleIOPriority は、スレッド tid の I/O の優先度を idle のクラスにする。
+func setIdleIOPriority(tid int) error {
+	if _, _, errno := unix.Syscall(unix.SYS_IOPRIO_SET, ioprioWhoProcess, uintptr(tid), ioprioClassIdle<<ioprioClassShift); errno != 0 {
+		return errno
+	}
+
+	return nil
 }
