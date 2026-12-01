@@ -323,6 +323,27 @@ describe('useRemotePlayer', () => {
     expect(fake.updates).toEqual([{ state: remoteState(state), announce: false }]);
   });
 
+  test('登録をやり直すのを待つ間に状態が変わったら、やり直すときは今の状態で登録する', async () => {
+    const fake = fakeApi();
+    const register = vi
+      .spyOn(fake.api, 'register')
+      .mockRejectedValueOnce(new GraphQLRequestError('Service Unavailable', 503, undefined))
+      .mockResolvedValue('player-1');
+    const { rerender } = renderHook(
+      ({ current }) => useRemote(current, true, handlers(), fake.api),
+      { wrapper, initialProps: { current: state } },
+    );
+    await act(async () => {});
+    const paused = { ...state, paused: true };
+    rerender({ current: paused });
+
+    await act(async () => {
+      vi.advanceTimersByTime(retryDelayMs(0, 1));
+    });
+    expect(register).toHaveBeenCalledTimes(2);
+    expect(register.mock.calls[1]?.[0]).toEqual(remoteState(paused));
+  });
+
   test('画面を開き直したら、別の key で登録する', async () => {
     const fake = fakeApi();
     const register = vi.spyOn(fake.api, 'register');
