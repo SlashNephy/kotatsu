@@ -260,13 +260,13 @@ func (s *RecordingSettings) Resolve(o *RecordingOverrides) *RecordingSettings {
 // top の null の項目は上書きしないものとみなし、base の値を残す。
 // ローリング更新の間に新しいバイナリが足した項目を消さないよう、型を通さずに JSON のオブジェクトのまま重ね、知らない項目も残す。
 func MergeOverrides(base, top []byte) ([]byte, error) {
-	merged := map[string]json.RawMessage{}
-	if err := json.Unmarshal(base, &merged); err != nil {
-		return nil, fmt.Errorf("failed to decode recording settings: %w", err)
+	merged, err := decodeOverridesObject(base)
+	if err != nil {
+		return nil, err
 	}
-	overlay := map[string]json.RawMessage{}
-	if err := json.Unmarshal(top, &overlay); err != nil {
-		return nil, fmt.Errorf("failed to decode recording settings: %w", err)
+	overlay, err := decodeOverridesObject(top)
+	if err != nil {
+		return nil, err
 	}
 	for key, value := range overlay {
 		if string(value) == "null" {
@@ -280,6 +280,19 @@ func MergeOverrides(base, top []byte) ([]byte, error) {
 	}
 
 	return b, nil
+}
+
+// decodeOverridesObject は、上書きを JSON のオブジェクトとして読む。JSON の null は nil の map になるので、オブジェクトでないものとして誤りにする。
+func decodeOverridesObject(b []byte) (map[string]json.RawMessage, error) {
+	var o map[string]json.RawMessage
+	if err := json.Unmarshal(b, &o); err != nil {
+		return nil, fmt.Errorf("failed to decode recording settings: %w", err)
+	}
+	if o == nil {
+		return nil, errors.New("failed to decode recording settings: not a JSON object")
+	}
+
+	return o, nil
 }
 
 // DecodeOverrides は、JSONB に保存した上書きを読む。

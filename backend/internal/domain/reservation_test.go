@@ -31,7 +31,10 @@ func TestMergeOverrides(t *testing.T) {
 		{name: "空の文字列は上書きとして重ねる", base: `{"transcodePreset":"720p"}`, top: `{"transcodePreset":""}`, want: `{"transcodePreset":""}`},
 		{name: "top の null は base の値を残す", base: priority4, top: `{"priority":null}`, want: priority4},
 		{name: "知らない項目も残す", base: `{"future":1}`, top: `{"other":true}`, want: `{"future":1,"other":true}`},
-		{name: "オブジェクトでなければ誤り", base: `[]`, top: `{}`, wantErr: true},
+		{name: "base がオブジェクトでなければ誤り", base: `[]`, top: `{}`, wantErr: true},
+		{name: "top がオブジェクトでなければ誤り", base: `{}`, top: `[]`, wantErr: true},
+		{name: "base が null なら誤り", base: `null`, top: priority2, wantErr: true},
+		{name: "top が null なら誤り", base: priority4, top: `null`, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
