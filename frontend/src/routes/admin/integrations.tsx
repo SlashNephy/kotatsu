@@ -263,7 +263,7 @@ function Integrations() {
   };
   // saveSettings は、全体の設定のうち、変えた項目だけを、変えたらすぐ保存する (#1740)。どれも再認証を求める (設計書 9.5)。
   // 再認証をやめたら、保存できなかった通知は出さず、切り替えを元に戻す。
-  // input に関数を渡すと、送る直前に入力を作る。前の保存を待っている間に変えた分も含めて送るため。
+  // input に関数を渡すと、送る直前に入力を作る。前の保存が終わってから、その結果 (保存できなかった切り替えを外すなど、#2340) を入力に反映するため。
   const saveSettings = (input: SystemSettingsInput | (() => SystemSettingsInput)) =>
     save(() =>
       gate.save(async () => {
@@ -281,29 +281,50 @@ function Integrations() {
         refresh();
       }),
     );
-  // enabledSources は、実況のコメントのソースの、送っている途中の一覧。ソースの一覧はまるごと置き換えるので、
-  // 続けて切り替えたときに、前の切り替えを読み直す前の一覧で上書きしないよう、送る一覧をここに積む。
-  const enabledSources = useRef<{ sources: readonly CommentSource[]; pending: number } | null>(
-    null,
-  );
+  // sourceToggles は、実況のコメントのソースの、送っている途中の切り替え。ソースの一覧はまるごと置き換えるので、
+  // 続けて切り替えたときに、前の切り替えを読み直す前の一覧で上書きしないよう、切り替えを順に積む。
+  // base は、最初の切り替えを受け取ったときの一覧。保存できなかった切り替えは外し、後の保存に混ぜない (#2340)。
+  // pending は、まだ結果の出ていない保存の数。
+  const sourceToggles = useRef<{
+    base: readonly CommentSource[];
+    toggles: { source: CommentSource; enabled: boolean }[];
+    pending: number;
+  } | null>(null);
   const toggleSource = (source: CommentSource, enabled: boolean) => {
-    const queued = enabledSources.current ?? {
-      sources: data.systemSettings.commentSources,
+    const queue = sourceToggles.current ?? {
+      base: data.systemSettings.commentSources,
+      toggles: [],
       pending: 0,
     };
-    const others = queued.sources.filter((value) => value !== source);
-    const sources = enabled ? [...others, source] : others;
-    enabledSources.current = { sources, pending: queued.pending + 1 };
+    const toggle = { source, enabled };
+    queue.toggles.push(toggle);
+    queue.pending += 1;
+    sourceToggles.current = queue;
 
-    return saveSettings(() => ({
-      commentSources: [...(enabledSources.current?.sources ?? sources)],
-    })).then((ok) => {
+    // 送る一覧は、この切り替えまでを base に重ねて作る。後の切り替えを含めると、後の保存が失敗したときに、
+    // 戻したはずのその切り替えがこの保存で残るため。
+    const sources = () => {
+      const upTo = queue.toggles.slice(0, queue.toggles.indexOf(toggle) + 1);
+
+      return upTo.reduce<CommentSource[]>(
+        (list, { source: value, enabled: on }) => {
+          const others = list.filter((item) => item !== value);
+
+          return on ? [...others, value] : others;
+        },
+        [...queue.base],
+      );
+    };
+
+    return saveSettings(() => ({ commentSources: sources() })).then((ok) => {
+      if (!ok) {
+        queue.toggles.splice(queue.toggles.indexOf(toggle), 1);
+      }
       // すべて送り終えたら、読み直した一覧から数え直す。
-      const current = enabledSources.current;
-      enabledSources.current =
-        current === null || current.pending <= 1
-          ? null
-          : { sources: current.sources, pending: current.pending - 1 };
+      queue.pending -= 1;
+      if (queue.pending === 0) {
+        sourceToggles.current = null;
+      }
 
       return ok;
     });
