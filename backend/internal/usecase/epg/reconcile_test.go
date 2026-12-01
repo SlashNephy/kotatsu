@@ -537,22 +537,22 @@ func TestSyncReflectsOnAirPrograms(t *testing.T) {
 	}
 }
 
-// dataServiceUpstream は、faketuner のサービスに、data のサービスを 1 つ足した上流。
-type dataServiceUpstream struct {
+// extraServiceUpstream は、faketuner のサービスに、サービスを 1 つ足した上流。
+type extraServiceUpstream struct {
 	*mirakurun.Client
 
-	data *tunerserver.Service
+	extra *tunerserver.Service
 }
 
-var _ epg.Upstream = new(dataServiceUpstream)
+var _ epg.Upstream = new(extraServiceUpstream)
 
-func (u *dataServiceUpstream) Services(ctx context.Context) ([]*tunerserver.Service, error) {
+func (u *extraServiceUpstream) Services(ctx context.Context) ([]*tunerserver.Service, error) {
 	services, err := u.Client.Services(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	return append(services, u.data), nil
+	return append(services, u.extra), nil
 }
 
 // TestSyncSkipsNonMediaServices は、映像も音声も流さないサービスとその番組を取り込まず、
@@ -573,7 +573,7 @@ func TestSyncSkipsNonMediaServices(t *testing.T) {
 		StartAt: testNow().Add(time.Hour).UnixMilli(), Duration: int64(time.Hour / time.Millisecond),
 		IsFree: true, Name: "データ放送の番組", Description: "",
 	})
-	reconciler := epg.NewReconciler(f.pool, &dataServiceUpstream{Client: f.client, data: data}, clocktest.NewFake(testNow()),
+	reconciler := epg.NewReconciler(f.pool, &extraServiceUpstream{Client: f.client, extra: data}, clocktest.NewFake(testNow()),
 		func(context.Context, pgx.Tx) error { return nil })
 	_, err = reconciler.SyncAll(t.Context())
 	require.NoError(t, err)
@@ -597,6 +597,35 @@ func TestSyncSkipsNonMediaServices(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM programs WHERE service_id = $1 AND event_id = 501", data.ID))
 	assert.Equal(t, 0, f.count(t, "SELECT count(*) FROM programs WHERE service_id = $1 AND event_id = 500", data.ID))
+}
+
+// TestSyncAllSkipsProgramsOfServicesWithoutChannel は、上流がチャンネルのない新しいサービスとその番組を返しても、
+// その番組を取り込まず、ほかのサービスと番組を同期することを確認する (#2306)。
+// サービスは取り込まないのに番組を通すと、外部キーで番組の挿入が失敗し、全量の同期が毎回戻っていた。
+func TestSyncAllSkipsProgramsOfServicesWithoutChannel(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, nil)
+	// DefaultOptions のどのサービスとも重ならない ID にする。
+	networkID := grNetworkID + 3
+	sid := 0x0410
+	service := &tunerserver.Service{
+		ID: faketuner.ServiceItemID(networkID, sid), ServiceID: sid, NetworkID: networkID,
+		Name: "チャンネルのないサービス", Type: 0x01, LogoID: nil, RemoteControlKeyID: nil, Channel: nil,
+	}
+	f.fake.AddProgram(&faketuner.Program{
+		ID: faketuner.ProgramID(networkID, sid, 600), EventID: 600, ServiceID: sid, NetworkID: networkID,
+		StartAt: testNow().Add(time.Hour).UnixMilli(), Duration: int64(time.Hour / time.Millisecond),
+		IsFree: true, Name: "チャンネルのないサービスの番組", Description: "",
+	})
+	reconciler := epg.NewReconciler(f.pool, &extraServiceUpstream{Client: f.client, extra: service}, clocktest.NewFake(testNow()),
+		func(context.Context, pgx.Tx) error { return nil })
+
+	_, err := reconciler.SyncAll(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, fixtureServices, f.count(t, "SELECT count(*) FROM services"))
+	assert.Equal(t, fixturePrograms, f.count(t, "SELECT count(*) FROM programs"))
+	assert.Equal(t, 0, f.count(t, "SELECT count(*) FROM programs WHERE service_id = $1", service.ID))
 }
 
 // TestSyncAllKeepsProgramsWhenUpstreamReturnsNone は、上流がサービスの番組を 1 つも返さなかったときは、
@@ -656,6 +685,62 @@ func TestSyncServicesKeepsProgramsWhenUpstreamReturnsNone(t *testing.T) {
 	_, err = f.reconciler.SyncServices(t.Context(), []int64{serviceID()})
 	require.NoError(t, err)
 	assert.Equal(t, before, f.count(t, "SELECT count(*) FROM programs WHERE service_id = $1", serviceID()))
+}
+
+// TestSyncKeepsProgramsWhenOnlyOnAirProgramsRemain は、番組表がサービスの番組を 1 つも返さず、
+// 放送中と次の番組 (EIT[p/f]) だけがあるときも、そのサービスの番組を消さないことを確認する (#2305)。
+// mirakc の /api/programs が一時的に空になっても /api/onair は返るので、放送中と次の番組を足した一覧で決めると、その後の番組が消えていた。
+func TestSyncKeepsProgramsWhenOnlyOnAirProgramsRemain(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		sync func(t *testing.T, r *epg.Reconciler)
+	}{
+		{
+			name: "SyncAll",
+			sync: func(t *testing.T, r *epg.Reconciler) {
+				t.Helper()
+				_, err := r.SyncAll(t.Context())
+				require.NoError(t, err)
+			},
+		},
+		{
+			name: "SyncServices",
+			sync: func(t *testing.T, r *epg.Reconciler) {
+				t.Helper()
+				_, err := r.SyncServices(t.Context(), []int64{serviceID()})
+				require.NoError(t, err)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t, nil)
+			_, err := f.reconciler.SyncAll(t.Context())
+			require.NoError(t, err)
+			before := f.count(t, "SELECT count(*) FROM programs WHERE service_id = $1", serviceID())
+			require.Positive(t, before)
+
+			programs, err := f.client.Programs(t.Context(), nil)
+			require.NoError(t, err)
+			byEvent := map[int]*tunerserver.Program{}
+			for _, program := range programs {
+				if program.ServiceID == grServiceID && program.NetworkID == grNetworkID {
+					byEvent[program.EventID] = program
+					require.NoError(t, f.fake.ForgetProgram(program.ID))
+				}
+			}
+			upstream := &onAirUpstream{Client: f.client, onair: []*tunerserver.OnAirProgram{
+				{ServiceID: serviceID(), Current: byEvent[3], Next: byEvent[4]},
+			}}
+			tt.sync(t, epg.NewReconciler(f.pool, upstream, clocktest.NewFake(testNow()), func(context.Context, pgx.Tx) error { return nil }))
+
+			assert.Equal(t, before, f.count(t, "SELECT count(*) FROM programs WHERE service_id = $1", serviceID()))
+		})
+	}
 }
 
 // TestSyncInfersSharedEventsWithoutDescriptor は、同じ TS のサブチャンネルで、イベント共有の記述子がなくても、
@@ -798,7 +883,7 @@ func TestSyncDoesNotInferSharedEventsAcrossChannels(t *testing.T) {
 			StartAt: start.UnixMilli(), Duration: (3 * time.Minute).Milliseconds(), IsFree: true, Name: "同じ番組名",
 		})
 	}
-	reconciler := epg.NewReconciler(f.pool, &dataServiceUpstream{Client: f.client, data: relay}, clocktest.NewFake(testNow()),
+	reconciler := epg.NewReconciler(f.pool, &extraServiceUpstream{Client: f.client, extra: relay}, clocktest.NewFake(testNow()),
 		func(context.Context, pgx.Tx) error { return nil })
 	_, err = reconciler.SyncAll(t.Context())
 	require.NoError(t, err)
@@ -833,7 +918,7 @@ func TestSyncDoesNotInferSharedEventsOnSatellite(t *testing.T) {
 			StartAt: start.UnixMilli(), Duration: (30 * time.Minute).Milliseconds(), IsFree: true, Name: "インフォメーション",
 		})
 	}
-	reconciler := epg.NewReconciler(f.pool, &dataServiceUpstream{Client: f.client, data: other}, clocktest.NewFake(testNow()),
+	reconciler := epg.NewReconciler(f.pool, &extraServiceUpstream{Client: f.client, extra: other}, clocktest.NewFake(testNow()),
 		func(context.Context, pgx.Tx) error { return nil })
 	_, err = reconciler.SyncAll(t.Context())
 	require.NoError(t, err)
