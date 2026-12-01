@@ -18,8 +18,8 @@ func Message(kind domain.NotificationKind, payload map[string]any, location *tim
 	return MessageEscaped(kind, payload, location, func(text string) string { return text })
 }
 
-// MessageEscaped は、Message と同じ文を、番組名とサービス名を escape で書き換えてから作る。
-// 名前はユーザーや放送局が決めるので、記法のある通知先 (Discord、Slack) では、名前の中の記法が効かないようにする。
+// MessageEscaped は、Message と同じ文を、番組名とサービス名、局のラインナップの通知の局の名前とチャンネルの種別と識別子を escape で書き換えてから作る。
+// これらはユーザーや放送局、チューナーサーバーが決めるので、記法のある通知先 (Discord、Slack) では、その中の記法が効かないようにする。
 func MessageEscaped(kind domain.NotificationKind, payload map[string]any, location *time.Location, escape func(string) string) string {
 	if location == nil {
 		location = time.UTC
@@ -85,7 +85,7 @@ func MessageEscaped(kind domain.NotificationKind, payload map[string]any, locati
 	case domain.NotificationKindScrambledRecordings:
 		return "スクランブルされたまま録れた録画が続いています。チューナーサーバーの B-CAS カードが読めていない可能性があります"
 	case domain.NotificationKindLineupChanged:
-		return lineupChangedMessage(field("kind"), field("channel"), payload, escape)
+		return lineupChangedMessage(payloadText(payload, "kind"), field("channel"), payload, escape)
 
 	default:
 		return string(kind)
@@ -260,10 +260,11 @@ const lineupServicesShown = 5
 // 新しい局と終わった局の並び (addedServices、removedServices) があれば局を書き、なければ数を書く (#2034)。
 // 並びを載せる前に届いた通知も、数で読めるようにするためである。
 // 局の名前は放送局とチューナーサーバーが決めるので、escape で書き換える。
+// kind は地上波かを見分けるため、書き換える前の値を受け取り、文に書くときに escape で書き換える。channel は書き換えた値を受け取る。
 // 続けて選局できないチャンネル (unreachable) があれば、それを通知する文にする。
 func lineupChangedMessage(kind, channel string, payload map[string]any, escape func(string) string) string {
 	if channels := texts(payload["unreachable"]); len(channels) > 0 {
-		return unreachableMessage(kind, channels)
+		return unreachableMessage(kind, channels, escape)
 	}
 	counts := make([]string, 0, 2)
 	// 局を並べたら、項目の中の「、」と見分けられるよう、項目を「／」でつなぐ。
@@ -290,11 +291,12 @@ func lineupChangedMessage(kind, channel string, payload map[string]any, escape f
 
 		return where + " で受かる局が、チューナーサーバーの登録と食い違っています" + detail + "。再スキャンすれば、新しい局を選べるようになります"
 	}
-	if kind == "" {
-		kind = "衛星"
+	where := "衛星"
+	if kind != "" {
+		where = escape(kind)
 	}
 
-	return kind + " のチャンネルが放送で変わりました" + detail + "。チューナーサーバーのチャンネルをスキャンし直してください"
+	return where + " のチャンネルが放送で変わりました" + detail + "。チューナーサーバーのチャンネルをスキャンし直してください"
 }
 
 // lineupServices は、局の並びを「、」でつなぐ。lineupServicesShown を超えた分は「ほか N 局」とまとめる。
@@ -312,18 +314,22 @@ func lineupServices(services []string, escape func(string) string) string {
 }
 
 // unreachableMessage は、チャンネル種別 kind のチャンネル channels の選局が続けて失敗していることを通知する文を作る (#1519)。
-func unreachableMessage(kind string, channels []string) string {
+// チャンネル種別とチャンネルの識別子はチューナーサーバーが決めるので、局の名前と同じく escape で書き換える (#2376)。
+func unreachableMessage(kind string, channels []string, escape func(string) string) string {
+	names := make([]string, 0, len(channels))
+	for _, channel := range channels {
+		names = append(names, escape(channel))
+	}
 	if kind == "GR" {
-		names := make([]string, 0, len(channels))
-		for _, channel := range channels {
-			names = append(names, channel+"ch")
+		for i, name := range names {
+			names[i] = name + "ch"
 		}
 
 		return "地上波の " + strings.Join(names, "・") + " の選局が続けて失敗しています。" +
 			"周波数が変わったのなら、チューナーサーバーで地上波を再スキャンすれば選局できるようになります"
 	}
 
-	return kind + " の " + strings.Join(channels, "・") + " の選局が続けて失敗しています。" +
+	return escape(kind) + " の " + strings.Join(names, "・") + " の選局が続けて失敗しています。" +
 		"放送で変わったのなら、チューナーサーバーのチャンネルをスキャンし直せば選局できるようになります"
 }
 

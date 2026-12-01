@@ -129,12 +129,7 @@ func newFixture(t *testing.T) *fixture {
 		pool: pool, clock: clk, simkl: fake, inserter: new(fakeInserter),
 		client: &auth.ClientInfo{UserAgent: "kotatsu-test/1.0", SourceIP: netip.MustParseAddr("192.168.1.10"), Host: "kotatsu.test", Secure: false},
 	}
-	f.service, err = dramarecord.NewService(&dramarecord.Options{
-		Clock: clk, Recorder: audit.NewRecorder(clk), AppSecret: strings.Repeat("k", 32),
-		Destinations: []dramarecord.Destination{dramarecord.NewSimkl(dramarecord.NewHTTPClient(nil, netactivity.PurposeDramaRecord), fake.URL())},
-		Logger:       slog.New(slog.DiscardHandler), Inserter: f.inserter, RequestInterval: 0,
-	})
-	require.NoError(t, err)
+	f.service = f.newService(t)
 	f.alice = f.login(t, "alice", domain.RoleViewer)
 	f.bob = f.login(t, "bob", domain.RoleMember)
 	_, err = settings.NewStore(clk, audit.NewRecorder(clk)).Update(t.Context(), pool, audit.User(f.bob.UserID), &settings.Changes{DramaLinkingEnabled: new(true)})
@@ -143,6 +138,40 @@ func newFixture(t *testing.T) *fixture {
 		&dramarecord.AppChanges{ClientID: clientID, ClientSecret: new(clientSecret)}))
 
 	return f
+}
+
+// newService は、同じ DB とモックの Simkl を使う Service を作る。別々に作った Service は、別のプロセスに見立てられる。
+func (f *fixture) newService(t *testing.T) *dramarecord.Service {
+	t.Helper()
+	service, err := dramarecord.NewService(&dramarecord.Options{
+		Clock: f.clock, Recorder: audit.NewRecorder(f.clock), AppSecret: strings.Repeat("k", 32),
+		Destinations: []dramarecord.Destination{dramarecord.NewSimkl(dramarecord.NewHTTPClient(nil, netactivity.PurposeDramaRecord), f.simkl.URL())},
+		Logger:       slog.New(slog.DiscardHandler), Inserter: f.inserter, RequestInterval: 0,
+	})
+	require.NoError(t, err)
+
+	return service
+}
+
+// lockConnectionNoWait は、principal の連携の行を、待たずにロックできるかを試す。ほかのトランザクションがロックしていれば、エラーを返す。
+func (f *fixture) lockConnectionNoWait(t *testing.T, principal *auth.Principal) error {
+	t.Helper()
+
+	return pgx.BeginFunc(t.Context(), f.pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(t.Context(), `SELECT 1 FROM drama_record_connections WHERE user_id = $1 FOR UPDATE NOWAIT`, principal.UserID)
+
+		return err
+	})
+}
+
+// refreshTokenEncrypted は、principal の連携の、暗号化した更新のトークンを返す。暗号化するたびに値が変わるので、保存し直したかを見分けられる。
+func (f *fixture) refreshTokenEncrypted(t *testing.T, principal *auth.Principal) []byte {
+	t.Helper()
+	var encrypted []byte
+	require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT refresh_token_encrypted FROM drama_record_connections WHERE user_id = $1`,
+		principal.UserID).Scan(&encrypted))
+
+	return encrypted
 }
 
 func (f *fixture) exec(t *testing.T, sql string, args ...any) {

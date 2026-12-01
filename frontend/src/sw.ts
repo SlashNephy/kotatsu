@@ -8,7 +8,8 @@ import { openNotificationTarget } from './notifications/openTarget';
 
 declare const self: ServiceWorkerGlobalScope;
 
-// Service Worker は、アプリの外枠 (HTML、JS、CSS、アイコン、ブラウザの中での変換の WebAssembly) をキャッシュする (設計書 10.1)。
+// Service Worker は、アプリの外枠 (HTML、JS、CSS、アイコン、ブラウザの中で変換する経路とデコードする経路の WebAssembly) を
+// キャッシュする (設計書 10.1)。
 // 番組データと映像はキャッシュしない。API は Service Worker を通さずに、そのままサーバーに届く。
 // 端末に保存した録画 (#480) は、画面が OPFS に書いて読むので、Service Worker は関わらない。
 

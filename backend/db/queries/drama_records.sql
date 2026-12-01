@@ -32,9 +32,21 @@ SELECT * FROM drama_record_connections WHERE user_id = @user_id ORDER BY destina
 SELECT * FROM drama_record_connections WHERE user_id = @user_id AND destination = @destination;
 
 -- name: LockDramaRecordConnection :one
--- トークンを更新するときは、ほかのプロセスが同じ連携を同時に更新しないよう、行をロックしてから読み直す。
+-- トークンを更新するときは、ほかのプロセスが同じ連携を同時に更新しないよう、行をロックしてから読み直し、更新を引き受ける。
 -- Simkl は、更新すると前のアクセストークンをすぐに無効にするので、2 か所で更新すると、互いのトークンを無効にし合う。
 SELECT * FROM drama_record_connections WHERE user_id = @user_id AND destination = @destination FOR UPDATE;
+
+-- name: ClaimDramaRecordTokenRefresh :exec
+-- アクセストークンの更新を、claimed_until まで引き受ける。LockDramaRecordConnection でロックしたトランザクションで呼ぶ。
+UPDATE drama_record_connections SET token_refresh_claimed_until = @claimed_until
+WHERE user_id = @user_id AND destination = @destination;
+
+-- name: ReleaseDramaRecordTokenRefresh :exec
+-- 更新できなかったときに、引き受けた更新を手放す。reauthorization_required なら (更新のトークンが拒否されたら)、
+-- 連携し直すまで、記録も取り込みもしない。引き受けた後に連携し直されたか、ほかのプロセスが引き受け直していれば、何もしない。
+UPDATE drama_record_connections SET
+  token_refresh_claimed_until = NULL, reauthorization_required = reauthorization_required OR @reauthorization_required
+WHERE user_id = @user_id AND destination = @destination AND token_refresh_claimed_until = @claimed_until;
 
 -- name: UpsertDramaRecordConnection :exec
 -- 連携し直したら、トークンを入れ替え、取り込みの様子を初めからにする (別のアカウントと連携し直したかもしれないため)。
@@ -47,18 +59,15 @@ ON CONFLICT (user_id, destination) DO UPDATE SET
   access_token_expires_at = EXCLUDED.access_token_expires_at, account_name = EXCLUDED.account_name,
   connected_at = EXCLUDED.connected_at, reauthorization_required = false,
   watchlist_activity = NULL, watchlist_removed_activity = NULL, watchlist_checked_at = NULL, watchlist_imported_at = NULL,
-  watchlist_error = NULL, watchlist_retry_at = NULL;
+  watchlist_error = NULL, watchlist_retry_at = NULL, token_refresh_claimed_until = NULL;
 
--- name: UpdateDramaRecordTokens :exec
+-- name: UpdateDramaRecordTokens :execrows
+-- 更新したトークンを保存し、引き受けた更新を手放す。
+-- 引き受けた後に連携し直されたか、ほかのプロセスが引き受け直していれば、保存しない (行を返さない)。
 UPDATE drama_record_connections SET
   access_token_encrypted = @access_token_encrypted, refresh_token_encrypted = @refresh_token_encrypted,
-  access_token_expires_at = @access_token_expires_at
-WHERE user_id = @user_id AND destination = @destination;
-
--- name: RequireDramaRecordReauthorization :exec
--- 更新のトークンが拒否されたら、連携し直すまで、記録も取り込みもしない。
-UPDATE drama_record_connections SET reauthorization_required = true
-WHERE user_id = @user_id AND destination = @destination;
+  access_token_expires_at = @access_token_expires_at, token_refresh_claimed_until = NULL
+WHERE user_id = @user_id AND destination = @destination AND token_refresh_claimed_until = @claimed_until;
 
 -- name: DeleteDramaRecordConnection :one
 DELETE FROM drama_record_connections WHERE user_id = @user_id AND destination = @destination

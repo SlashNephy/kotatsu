@@ -46,7 +46,13 @@ func nonPublicPrefixes() []netip.Prefix {
 
 // IsPublic は、addr が、インターネットのグローバルなユニキャストのアドレスかどうかを返す。
 // IPv4 射影アドレス (::ffff:0:0/96) は、IPv4 アドレスとして確認する。
+// ゾーン ID の付いたアドレス (fe80::1%eth0 など) は、グローバルなアドレスとして扱わない (#2371)。
+// ゾーン ID は手元のどのインターフェースから送るかを決めるもので、インターネットのアドレスには付かない。
+// また、netip.Prefix の Contains はゾーン ID の付いたアドレスを含まないと答えるので、下の範囲でも除けない。
 func IsPublic(addr netip.Addr) bool {
+	if addr.Zone() != "" {
+		return false
+	}
 	addr = addr.Unmap()
 	if !addr.IsGlobalUnicast() || addr.IsPrivate() {
 		return false

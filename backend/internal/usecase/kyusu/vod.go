@@ -146,6 +146,9 @@ type vodRun struct {
 	// どちらもセッションの runMu で守る。
 	lastUsed time.Time
 	replaced bool
+	// waiters は、このエンコーダーがセグメントを書くのを待っている要求の数。待っている間は、lastUsed が古くても止めない (#2314)。
+	// runMu で守る。
+	waiters int
 	// wanted は、このエンコーダーに書かせるセグメントのうち、視聴者が要求した最も先の番号。
 	// 録画を流す goroutine が読むので、runMu でなく atomic で持つ。
 	wanted atomic.Int64
@@ -166,8 +169,10 @@ type vodSession struct {
 	runMu sync.Mutex
 	// runs は、動いているエンコーダー。離れた位置を見る視聴者ごとに、maxVODRuns まで持つ。
 	runs []*vodRun
-	// lastAccess は、VOD の mu で守る。
+	// lastAccess は、最後に要求を受けたか、返し終えた時刻。waiters は、返している途中の要求の数。
+	// 返している途中の要求があれば、lastAccess が古くても止めない (#2314)。どちらも VOD の mu で守る。
 	lastAccess time.Time
+	waiters    int
 }
 
 // VOD は、録画の仮想 HLS を配信する (設計書 7.3)。
@@ -178,8 +183,9 @@ type vodSession struct {
 // エンコーダーを maxVODRuns まで動かす。後ろのエンコーダーが前のエンコーダーの書いた位置に追いついたら、後ろを止める。
 // エンコーダーは、視聴者の要求した最も先のセグメントから lookaheadSegments 先まで書いたら、見進められるまで待つ。
 // 書いたセグメントは、視聴者の位置から keepBehindSegments より前になるまで消さないので、少しの巻き戻しなら書き直さない。
-// エンコーダーは、書かせるセグメントへの要求が 10 秒途絶えたら止める。同時に開くセッションの数には上限を設ける。
-// セッションへの要求が 10 秒途絶えたら、セッションを止めて消す。
+// エンコーダーは、書かせるセグメントへの要求が 10 秒途絶えたら止める。同時に開くセッションの数には上限を設け、
+// 録画があることを確認してから作る。セッションへの要求が 10 秒途絶えたら、セッションを止めて消す。
+// セグメントを書くのを待っている要求があるセッションとエンコーダーは、要求が途絶えたとみなさない。
 type VOD struct {
 	opener      RecordingOpener
 	timeshift   TimeshiftOpener
@@ -285,12 +291,13 @@ func (v *VOD) ServeLibrary(w http.ResponseWriter, r *http.Request) {
 }
 
 // reap は、now の時点で、セグメントを idleTimeout より長く要求されていないセッションを止めて、セグメントを消す。
+// セグメントを返している途中の要求があるセッションと、セグメントを書くのを待っている要求があるエンコーダーは止めない (#2314)。
 func (v *VOD) reap(now time.Time) {
 	v.mu.Lock()
 	idle := []*vodSession{}
 	active := []*vodSession{}
 	for key, s := range v.sessions {
-		if now.Sub(s.lastAccess) > v.idleTimeout {
+		if s.waiters == 0 && now.Sub(s.lastAccess) > v.idleTimeout {
 			delete(v.sessions, key)
 			idle = append(idle, s)
 		} else {
@@ -303,7 +310,7 @@ func (v *VOD) reap(now time.Time) {
 		s.runMu.Lock()
 		s.pruneLocked()
 		for _, run := range slices.Clone(s.runs) {
-			if now.Sub(run.lastUsed) > v.idleTimeout {
+			if run.waiters == 0 && now.Sub(run.lastUsed) > v.idleTimeout {
 				s.stopLocked(run)
 			}
 		}
@@ -347,14 +354,37 @@ func (v *VOD) close(s *vodSession) {
 	}
 }
 
-// session は、(録画, 画質, 音声) のセッションを返す。なければ作る。セッションを作っても、エンコーダーは起動しない。
-func (v *VOD) session(key vodKey) (*vodSession, error) {
+// session は、(録画, 画質, 音声) のセッションを返す。なければ、録画を開いて、あることを確認してから作る。
+// 存在しない録画への要求で、セッションの数の上限の枠を埋めないためである (#2366)。セッションを作っても、エンコーダーは起動しない。
+// 返したセッションは release を呼ぶまで片付けで止めない。release はセグメントを待ち終えて開いたら、返し終える前に呼ぶ。
+func (v *VOD) session(ctx context.Context, key vodKey) (*vodSession, error) {
+	v.mu.Lock()
+	s, ok := v.sessions[key]
+	if ok {
+		s.waiters++
+		s.lastAccess = v.clock.Now()
+	}
+	stopped := v.stopped
+	v.mu.Unlock()
+	if stopped {
+		return nil, errEnded
+	}
+	if ok {
+		return s, nil
+	}
+	if _, err := v.open(ctx, key.source); err != nil {
+		return nil, err
+	}
+
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.stopped {
 		return nil, errEnded
 	}
 	if s, ok := v.sessions[key]; ok {
+		s.waiters++
+		s.lastAccess = v.clock.Now()
+
 		return s, nil
 	}
 	if len(v.sessions) >= v.maxSessions {
@@ -364,10 +394,18 @@ func (v *VOD) session(key vodKey) (*vodSession, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to create the session directory: %w", err)
 	}
-	s := &vodSession{key: key, dir: dir, runMu: sync.Mutex{}, runs: []*vodRun{}, lastAccess: v.clock.Now()}
+	s = &vodSession{key: key, dir: dir, runMu: sync.Mutex{}, runs: []*vodRun{}, lastAccess: v.clock.Now(), waiters: 1}
 	v.sessions[key] = s
 
 	return s, nil
+}
+
+// release は、session で返したセッションへの要求を返し終えたことを記録する。要求が途絶えた時間は、ここから数える。
+func (v *VOD) release(s *vodSession) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	s.waiters--
+	s.lastAccess = v.clock.Now()
 }
 
 func (v *VOD) serveHTTP(w http.ResponseWriter, r *http.Request, kind string) {
@@ -602,7 +640,7 @@ func (v *VOD) serveSegment(w http.ResponseWriter, r *http.Request, key vodKey, p
 
 		return
 	}
-	s, err := v.session(key)
+	s, err := v.session(r.Context(), key)
 	if err != nil {
 		v.writeError(w, r, err)
 
@@ -610,11 +648,15 @@ func (v *VOD) serveSegment(w http.ResponseWriter, r *http.Request, key vodKey, p
 	}
 	path, err := v.awaitSegment(r.Context(), s, preset, number)
 	if err != nil {
+		v.release(s)
 		v.writeError(w, r, err)
 
 		return
 	}
 	file, err := sharedfile.Open(path)
+	// 開いてから返し終えるまでは、片付けから守らない。読まないクライアントがセッションを止めさせずに枠を埋め続けないためである。
+	// 開いたファイルは片付けでディレクトリを消しても読める。
+	v.release(s)
 	if err != nil {
 		http.NotFound(w, r)
 
@@ -631,9 +673,6 @@ func (v *VOD) serveSegment(w http.ResponseWriter, r *http.Request, key vodKey, p
 // 待っている間に、ほかの視聴者のシークでエンコーダーが起動し直されたら、改めて書かせる。
 func (v *VOD) awaitSegment(ctx context.Context, s *vodSession, preset *Preset, number int) (string, error) {
 	path := filepath.Join(s.dir, fmt.Sprintf(segmentPattern, number))
-	v.mu.Lock()
-	s.lastAccess = v.clock.Now()
-	v.mu.Unlock()
 	if _, err := os.Stat(path); err == nil {
 		// エンコーダーが先に書いたセグメントを見ている間は、そのエンコーダーを使っているとみなす。
 		s.runMu.Lock()
@@ -664,6 +703,10 @@ func (v *VOD) awaitSegment(ctx context.Context, s *vodSession, preset *Preset, n
 			return "", err
 		}
 		path, err := v.waitFor(ctx, s, run, path, deadline.C, ticker.C)
+		s.runMu.Lock()
+		run.waiters--
+		run.lastUsed = v.clock.Now()
+		s.runMu.Unlock()
 		if !errors.Is(err, errReplaced) {
 			return path, err
 		}
@@ -708,6 +751,7 @@ func (v *VOD) waitFor(ctx context.Context, s *vodSession, run *vodRun, path stri
 // ensureRun は、number 番目のセグメントを書くエンコーダーを返す。動いているエンコーダーのどれかが、次に書くセグメントから
 // aheadSegments 先までに number を書くなら、それを返す。そうでなければ、number 番目から起動する。
 // エンコーダーが maxVODRuns だけ動いていたら、最も長く使われていないものを止めてから起動する。
+// 返したエンコーダーは待っている要求として数える。待ち終えたら、runMu を持って waiters を減らす。
 func (v *VOD) ensureRun(ctx context.Context, s *vodSession, preset *Preset, number int) (*vodRun, error) {
 	s.runMu.Lock()
 	defer s.runMu.Unlock()
@@ -727,6 +771,7 @@ func (v *VOD) ensureRun(ctx context.Context, s *vodSession, preset *Preset, numb
 	if run != nil {
 		run.lastUsed = now
 		run.want(number)
+		run.waiters++
 
 		return run, nil
 	}
@@ -738,6 +783,7 @@ func (v *VOD) ensureRun(ctx context.Context, s *vodSession, preset *Preset, numb
 		return nil, err
 	}
 	run.lastUsed = now
+	run.waiters++
 	s.runs = append(s.runs, run)
 
 	return run, nil
@@ -897,7 +943,7 @@ func (v *VOD) start(ctx context.Context, s *vodSession, preset *Preset, number i
 	pos := recording.Seek(max(at-seekMargin, 0))
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	run := &vodRun{
-		start: number, startedAt: fileClock(s.dir), lastUsed: time.Time{}, replaced: false, wanted: atomic.Int64{},
+		start: number, startedAt: fileClock(s.dir), lastUsed: time.Time{}, replaced: false, waiters: 0, wanted: atomic.Int64{},
 		nextMu: sync.Mutex{}, next: number, cancel: cancel, done: make(chan struct{}), err: nil,
 	}
 	run.wanted.Store(int64(number))

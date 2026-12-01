@@ -191,6 +191,7 @@ func TestSleepControl(t *testing.T) {
 			}
 			require.NotNil(t, created)
 			assert.Equal(t, dataDir, created.DataDir)
+			assert.NotNil(t, created.Logger)
 			assert.Equal(t, tt.want, system.Calls())
 		})
 	}

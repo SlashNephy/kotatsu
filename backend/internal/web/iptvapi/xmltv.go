@@ -64,7 +64,7 @@ func (h *Handler) Guide(c *echo.Context) error {
 		ids = append(ids, services[i].ID)
 	}
 	now := h.clock.Now()
-	programs, err := h.queries.ListProgramsInRange(ctx, query.ListProgramsInRangeParams{ServiceIDs: ids, FromAt: now.Add(-guidePast), ToAt: now.Add(guideFuture)})
+	programs, err := h.queries.ListCurrentAndUpcomingPrograms(ctx, query.ListCurrentAndUpcomingProgramsParams{ServiceIDs: ids, Now: now, ToAt: now.Add(guideFuture)})
 	if err != nil {
 		fail(ctx, logger, w, "failed to list the programs for the IPTV guide", err)
 

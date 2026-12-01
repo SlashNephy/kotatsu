@@ -1,0 +1,5 @@
+# release: long-release-name-for-the-networkpolicy-test-xxxxxxxx
+# Helm のリリース名の上限 (53 文字) でも、ロールごとの名前が重ならない (#2325)。
+mode: split
+networkPolicy:
+  enabled: true
