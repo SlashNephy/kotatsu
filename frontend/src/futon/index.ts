@@ -28,6 +28,8 @@ export {
   defaultTimeZone,
   setTimeZone,
   timeZone,
+  TimeZoneContext,
+  useTimeZone,
   zonedFormat,
   zoneOffset,
   fromWallClock,

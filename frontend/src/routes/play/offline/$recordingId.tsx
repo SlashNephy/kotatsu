@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { PageLoader, ProgramTitle } from '../../../futon';
 import { readableParams } from '../../../futon/readableId';
-import { setTimeZone } from '../../../futon/timeZone';
+import { TimeZoneContext } from '../../../futon/timeZone';
 import { openOfflineRecording, type OfflineFiles } from '../../../offline/store';
 import { streamFrom } from '../../../offline/streamFrom';
 import type { PlayerMedia } from '../../../yunomi/playerMedia';
@@ -99,8 +99,6 @@ function useObjectURL(file: Blob | null): string | null {
 function OfflinePlayer({ files }: { files: OfflineFiles }) {
   const navigate = useNavigate();
   const { meta } = files;
-  // オフラインではサーバーのタイムゾーンを読めないので、保存したときのタイムゾーンで日時を書く。
-  setTimeZone(meta.timeZone);
   const videoURL = useObjectURL(files.video);
   const jikkyoURL = useObjectURL(files.jikkyo);
   // 保存した TS は、配信が切り詰めた 1 本のファイルなので、映像の時刻が、そのまま録画の始まりからの位置になる。
@@ -113,70 +111,75 @@ function OfflinePlayer({ files }: { files: OfflineFiles }) {
     return <PageLoader />;
   }
 
+  // オフラインではサーバーのタイムゾーンを読めないので、保存したときのタイムゾーンで日時を書く。
+  // 今のタイムゾーンは書き換えず、プレイヤーの中にだけ渡す。小さなプレイヤーで再生を続けたまま移ったオンラインの画面は、
+  // サーバーのタイムゾーンで書く (#2331)。
   return (
-    <VodPlayer
-      source={{
-        kind: 'RECORDING',
-        target: meta.id,
-        program: { id: meta.id, name: meta.name },
-        title: <ProgramTitle name={meta.name} />,
-        serviceName: meta.serviceName,
-        serviceLogoUrl: null,
-        time: meta,
-        description: null,
-        artwork: null,
-        previewUrl: null,
-        // サーバーの変換は使えないので、ブラウザの中で変換する経路だけにする (設計書 7.2)。
-        transcoding: { available: false, presets: [] },
-        videoFormat: 'HD',
-        inheritCap: false,
-        streamUrl: videoURL,
-        hlsUrl: null,
-        audios: null,
-        duration,
-        seekLimit: duration,
-        opening,
-        initialSeek: null,
-        initial: 0,
-        growing: false,
-        clockAt: (seconds) => broadcastTime(meta.recordedFrom, meta.gaps, seconds),
-        bands: [],
-        cmSections: null,
-        jikkyo:
-          files.jikkyo === null
-            ? null
-            : {
-                url: jikkyoURL,
-                live: null,
-                others: null,
-                nicolog: null,
-                growing: false,
-                recordedFrom: meta.recordedFrom,
-                gaps: meta.gaps,
-              },
-        autoCaptions: [],
-        remote: false,
-        topBitrate: null,
-        streamInfo: {},
-        recordingId: null,
-        stop: () => void navigate({ to: '/offline' }),
-        local: true,
-        // この端末でデコードする経路も選べる。シークしたときと再開するときは、保存したファイルを切り出して読み直す (#2166)。
-        decode: true,
-        streamFrom: async (seconds) => {
-          // 切り出す位置を読めなければ、先頭から読む。ファイルを読めなければ、プレイヤーがエラーを出す。
-          const { blob, at } = await streamFrom(
-            { video: files.video, recordedFrom: meta.recordedFrom, gaps: meta.gaps },
-            seconds,
-          ).catch(() => ({ blob: files.video, at: 0 }));
-          const url = URL.createObjectURL(blob);
+    <TimeZoneContext value={meta.timeZone}>
+      <VodPlayer
+        source={{
+          kind: 'RECORDING',
+          target: meta.id,
+          program: { id: meta.id, name: meta.name },
+          title: <ProgramTitle name={meta.name} />,
+          serviceName: meta.serviceName,
+          serviceLogoUrl: null,
+          time: meta,
+          description: null,
+          artwork: null,
+          previewUrl: null,
+          // サーバーの変換は使えないので、ブラウザの中で変換する経路だけにする (設計書 7.2)。
+          transcoding: { available: false, presets: [] },
+          videoFormat: 'HD',
+          inheritCap: false,
+          streamUrl: videoURL,
+          hlsUrl: null,
+          audios: null,
+          duration,
+          seekLimit: duration,
+          opening,
+          initialSeek: null,
+          initial: 0,
+          growing: false,
+          clockAt: (seconds) => broadcastTime(meta.recordedFrom, meta.gaps, seconds),
+          bands: [],
+          cmSections: null,
+          jikkyo:
+            files.jikkyo === null
+              ? null
+              : {
+                  url: jikkyoURL,
+                  live: null,
+                  others: null,
+                  nicolog: null,
+                  growing: false,
+                  recordedFrom: meta.recordedFrom,
+                  gaps: meta.gaps,
+                },
+          autoCaptions: [],
+          remote: false,
+          topBitrate: null,
+          streamInfo: {},
+          recordingId: null,
+          stop: () => void navigate({ to: '/offline' }),
+          local: true,
+          // この端末でデコードする経路も選べる。シークしたときと再開するときは、保存したファイルを切り出して読み直す (#2166)。
+          decode: true,
+          streamFrom: async (seconds) => {
+            // 切り出す位置を読めなければ、先頭から読む。ファイルを読めなければ、プレイヤーがエラーを出す。
+            const { blob, at } = await streamFrom(
+              { video: files.video, recordedFrom: meta.recordedFrom, gaps: meta.gaps },
+              seconds,
+            ).catch(() => ({ blob: files.video, at: 0 }));
+            const url = URL.createObjectURL(blob);
 
-          return { url, at, release: () => URL.revokeObjectURL(url) };
-        },
-      }}
-    >
-      {({ media }) => <OfflineDuration media={media} onDuration={setDuration} />}
-    </VodPlayer>
+            return { url, at, release: () => URL.revokeObjectURL(url) };
+          },
+        }}
+      >
+        {({ media }) => <OfflineDuration media={media} onDuration={setDuration} />}
+      </VodPlayer>
+    </TimeZoneContext>
   );
 }
 

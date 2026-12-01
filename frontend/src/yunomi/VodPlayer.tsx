@@ -3,6 +3,7 @@ import { Captions, MessageSquareText, Share2, Tv } from 'lucide-react';
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useTimeZone } from '../futon/timeZone';
 import { CommentOffsetSetting } from '../jikkyo/CommentOffsetSetting';
 import { formatCommentOffset, useCommentOffsetCommands } from '../jikkyo/commentOffset';
 import {
@@ -253,6 +254,7 @@ function LocalVodPlayer(props: VodPlayerProps) {
 // VodPlayerBody は、受け取った設定で、録画型の再生元を再生する。
 function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settings: VodSettings }) {
   const { t } = useTranslation();
+  const zone = useTimeZone();
   const local = source.local === true;
   // shell は、再生元によらないプレイヤーの外側。別のウィンドウに出している間は、このページが隠れても、実況のコメントなどを描き続ける (設計書 7.5)。
   const shell = usePlayerShell();
@@ -517,7 +519,9 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
   const seekLabel = (value: number) => {
     const at = source.clockAt(value);
 
-    return at === null ? formatDuration(value) : `${formatDuration(value)} (${formatClock(at)})`;
+    return at === null
+      ? formatDuration(value)
+      : `${formatDuration(value)} (${formatClock(at, zone)})`;
   };
   const inputs = usePlayerInputs(shell, commands, {
     // タッチで映像の左右の 3 分の 1 をダブルタップすると、10 秒戻るか進む (#452)。CM を飛んだら、シークの結果は出さない。
@@ -611,7 +615,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
         <PositionStatus
           position={formatDuration(shown)}
           rest={`${duration > 0 ? ` / ${formatDuration(duration)}` : ''}${
-            shownClock === null ? '' : ` · ${formatClock(shownClock)}`
+            shownClock === null ? '' : ` · ${formatClock(shownClock, zone)}`
           }`}
         />
       }
@@ -890,7 +894,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
                   (entry) => {
                     const at = source.clockAt(entry.at);
 
-                    return at === null ? formatDuration(entry.at) : formatClock(at);
+                    return at === null ? formatDuration(entry.at) : formatClock(at, zone);
                   },
                   (entry) => seek(entry.at),
                 ),

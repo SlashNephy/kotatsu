@@ -2,6 +2,7 @@
 // 起動するときに読み込み (loadTimeZone)、それまでと、読めなかったときは、既定の Asia/Tokyo を使う。
 
 import i18next from 'i18next';
+import { createContext, useContext } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { dateLocale } from '../i18n/language';
@@ -27,31 +28,54 @@ export function setTimeZone(name: string): boolean {
   return true;
 }
 
-// ZonedFormat は、今のタイムゾーンで日時を書く書式。
-export type ZonedFormat = { format: (date?: Date | number) => string };
+// TimeZoneContext は、画面の一部だけを、今のタイムゾーンと違うタイムゾーンで書くときに、そのタイムゾーンを渡す (#2331)。
+// 端末に保存した録画の画面は、保存したときのタイムゾーンを渡す。今のタイムゾーンを書き換えると、
+// その画面を出ていった後のオンラインの画面や、隣の小さなプレイヤーの外まで変わるからである。null なら、今のタイムゾーンを使う。
+export const TimeZoneContext = createContext<string | null>(null);
 
-// zonedFormat は、options の書式で、今のタイムゾーンの日時を書く ZonedFormat を返す。
+// useTimeZone は、この部品で日時を書くタイムゾーンを返す。TimeZoneContext で渡されていなければ、今のタイムゾーンを返す。
+export function useTimeZone(): string {
+  return useContext(TimeZoneContext) ?? zone;
+}
+
+// ZonedFormat は、タイムゾーンを選んで日時を書く書式。name を渡さなければ、今のタイムゾーンで書く。
+// name をブラウザが知らなければ、今のタイムゾーンで書く。
+export type ZonedFormat = { format: (date?: Date | number, name?: string) => string };
+
+// zonedFormat は、options の書式で日時を書く ZonedFormat を返す。
 // 書式は、モジュールを読み込んだとき (タイムゾーンを読み込む前) に作られるので、書くときにタイムゾーンを選ぶ。
 // locale を渡さなければ、画面の言語の書式で書く (#831)。
 export function zonedFormat(
   options: Omit<Intl.DateTimeFormatOptions, 'timeZone'>,
   locale?: string,
 ): ZonedFormat {
-  let cached: { zone: string; locale: string; format: Intl.DateTimeFormat } | null = null;
-  const current = () => {
-    const resolved = locale ?? dateLocale(i18next.language);
-    if (cached?.zone !== zone || cached.locale !== resolved) {
-      cached = {
-        zone,
-        locale: resolved,
-        format: new Intl.DateTimeFormat(resolved, { ...options, timeZone: zone }),
-      };
+  // formats は、タイムゾーンと言語ごとに作った書式。録画ごとにタイムゾーンが違う一覧でも、行ごとに作り直さない。
+  const formats = new Map<string, Intl.DateTimeFormat>();
+  // formatFor は、タイムゾーン name と言語 resolved の書式を返す。ブラウザが知らない名前なら、作れずに例外を投げる。
+  const formatFor = (name: string, resolved: string) => {
+    const key = `${name}\n${resolved}`;
+    let format = formats.get(key);
+    if (format === undefined) {
+      format = new Intl.DateTimeFormat(resolved, { ...options, timeZone: name });
+      formats.set(key, format);
     }
 
-    return cached.format;
+    return format;
+  };
+  const current = (name: string | undefined) => {
+    const resolved = locale ?? dateLocale(i18next.language);
+    if (name !== undefined) {
+      try {
+        return formatFor(name, resolved);
+      } catch {
+        // ブラウザが知らない名前なら、今のタイムゾーンで書く。
+      }
+    }
+
+    return formatFor(zone, resolved);
   };
 
-  return { format: (date) => current().format(date) };
+  return { format: (date, name) => current(name).format(date) };
 }
 
 // partsFormat は、時差を求めるのに使う、今のタイムゾーンの日付と時刻の書式。タイムゾーンが変わったら作り直す。
