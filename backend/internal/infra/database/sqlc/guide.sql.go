@@ -279,6 +279,70 @@ func (q *Queries) ListChannelTypesWithServices(ctx context.Context, arg ListChan
 	return items, nil
 }
 
+const listCurrentAndUpcomingPrograms = `-- name: ListCurrentAndUpcomingPrograms :many
+SELECT service_id, event_id, start_at, end_at, end_undecided, is_free, name, description, extended, genres, audios,
+  related_items
+FROM programs
+WHERE service_id = ANY($1::bigint[]) AND start_at < $2 AND (end_undecided OR end_at > $3)
+ORDER BY service_id, start_at, event_id
+`
+
+type ListCurrentAndUpcomingProgramsParams struct {
+	ServiceIds []int64
+	ToAt       time.Time
+	Now        time.Time
+}
+
+type ListCurrentAndUpcomingProgramsRow struct {
+	ServiceID    int64
+	EventID      int64
+	StartAt      time.Time
+	EndAt        time.Time
+	EndUndecided bool
+	IsFree       bool
+	Name         string
+	Description  string
+	Extended     []byte
+	Genres       []byte
+	Audios       []byte
+	RelatedItems []byte
+}
+
+// now に放送中の番組と、now から to までに始まる番組 (IPTV の XMLTV、#2322)。ListProgramsInRange と同じカラムを返す。
+// 終了時刻が未定の番組は、終わりを始まりとほぼ同じ時刻で保存するので、始まっていれば、アーカイブへ移すまで放送中とする。
+func (q *Queries) ListCurrentAndUpcomingPrograms(ctx context.Context, arg ListCurrentAndUpcomingProgramsParams) ([]ListCurrentAndUpcomingProgramsRow, error) {
+	rows, err := q.db.Query(ctx, listCurrentAndUpcomingPrograms, arg.ServiceIds, arg.ToAt, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCurrentAndUpcomingProgramsRow{}
+	for rows.Next() {
+		var i ListCurrentAndUpcomingProgramsRow
+		if err := rows.Scan(
+			&i.ServiceID,
+			&i.EventID,
+			&i.StartAt,
+			&i.EndAt,
+			&i.EndUndecided,
+			&i.IsFree,
+			&i.Name,
+			&i.Description,
+			&i.Extended,
+			&i.Genres,
+			&i.Audios,
+			&i.RelatedItems,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGuideProgramsByKeys = `-- name: ListGuideProgramsByKeys :many
 SELECT service_id, event_id, start_at, end_at, end_undecided, is_free, name, description, extended, genres, audios,
   related_items

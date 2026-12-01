@@ -31,6 +31,15 @@ FROM programs
 WHERE service_id = ANY(@service_ids::bigint[]) AND end_at > @from_at AND start_at < @to_at
 ORDER BY service_id, start_at, event_id;
 
+-- name: ListCurrentAndUpcomingPrograms :many
+-- now に放送中の番組と、now から to までに始まる番組 (IPTV の XMLTV、#2322)。ListProgramsInRange と同じカラムを返す。
+-- 終了時刻が未定の番組は、終わりを始まりとほぼ同じ時刻で保存するので、始まっていれば、アーカイブへ移すまで放送中とする。
+SELECT service_id, event_id, start_at, end_at, end_undecided, is_free, name, description, extended, genres, audios,
+  related_items
+FROM programs
+WHERE service_id = ANY(@service_ids::bigint[]) AND start_at < @to_at AND (end_undecided OR end_at > @now)
+ORDER BY service_id, start_at, event_id;
+
 -- name: ListArchivedProgramsInRange :many
 -- 時間帯 [from, to) に重なる、放送が終わった番組 (過去の番組表、#1121)。ListProgramsInRange と同じカラムを返す。
 SELECT service_id, event_id, start_at, end_at, end_undecided, is_free, name, description, extended, genres, audios,
