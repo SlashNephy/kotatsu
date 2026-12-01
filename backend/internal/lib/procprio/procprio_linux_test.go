@@ -1,7 +1,9 @@
 package procprio_test
 
 import (
+	"bufio"
 	"bytes"
+	"fmt"
 	"log/slog"
 	"math"
 	"os"
@@ -118,14 +120,17 @@ func TestLowerLowersAllThreads(t *testing.T) {
 	// /proc/self/exe は、起動する側のこのテストのバイナリを指す。
 	cmd := exec.CommandContext(t.Context(), "/proc/self/exe", "-test.run=^TestHelperSleep$")
 	cmd.Env = append(os.Environ(), helperSleepEnv+"=1")
+	stdout, err := cmd.StdoutPipe()
+	require.NoError(t, err)
 	require.NoError(t, cmd.Start())
 	t.Cleanup(func() {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 	})
-	require.Eventually(t, func() bool {
-		return len(threadsOf(t, cmd.Process.Pid)) > 1
-	}, 5*time.Second, 10*time.Millisecond)
+	// 子プロセスがランタイムの起動を終えてテストを始め、標準出力に 1 行書くのを待ってから下げる。
+	_, err = bufio.NewReader(stdout).ReadString('\n')
+	require.NoError(t, err)
+	require.Greater(t, len(threadsOf(t, cmd.Process.Pid)), 1)
 
 	require.NoError(t, procprio.Lower(cmd.Process.Pid))
 	for _, tid := range threadsOf(t, cmd.Process.Pid) {
@@ -144,6 +149,7 @@ func TestHelperSleep(t *testing.T) {
 	if os.Getenv(helperSleepEnv) == "" {
 		return
 	}
+	_, _ = fmt.Fprintln(os.Stdout, "ready")
 	time.Sleep(time.Minute)
 }
 

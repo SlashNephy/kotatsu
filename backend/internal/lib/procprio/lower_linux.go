@@ -21,6 +21,8 @@ const (
 	ioprioClassIdle = 3
 	// ioprioClassShift は、ioprio の値の中で、クラスを置く位置 (IOPRIO_CLASS_SHIFT)。
 	ioprioClassShift = 13
+	// maxPasses は、スレッドの一覧を読み直す回数の上限。スレッドを作り続けるプロセスで、いつまでも読み直さないようにする。
+	maxPasses = 10
 )
 
 // errProcessGone は、優先度を下げる前に、プロセスがもう終わっていたこと。
@@ -33,15 +35,31 @@ func prepare(*exec.Cmd) {}
 // どちらもスレッドごとの値で、その後にプロセスが作るスレッドは、作ったスレッドの値を引き継ぐ。
 // I/O の idle のクラスにすると、録画の書き込みとディスクを取り合っても、録画の書き込みが先にディスクを使える (設計書 6.1)。
 // I/O の優先度を見ない I/O スケジューラー (none など) では、下げても順番は変わらない。
+// スレッドの一覧を読んでから下げるまでに、下げる前のスレッドが新しいスレッドを作り得るので、新しいスレッドが見つからなくなるまで読み直す。
 func lower(pid int) error {
-	tids, err := threadsOf(pid)
-	if err != nil {
-		return err
-	}
+	lowered := map[int]struct{}{}
 	errs := []error{}
-	for _, tid := range tids {
-		if err := lowerThread(tid); err != nil && !errors.Is(err, syscall.ESRCH) {
-			errs = append(errs, err)
+	for range maxPasses {
+		tids, err := threadsOf(pid)
+		if errors.Is(err, errProcessGone) && len(lowered) > 0 {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		found := false
+		for _, tid := range tids {
+			if _, ok := lowered[tid]; ok {
+				continue
+			}
+			found = true
+			lowered[tid] = struct{}{}
+			if err := lowerThread(tid); err != nil && !errors.Is(err, syscall.ESRCH) {
+				errs = append(errs, err)
+			}
+		}
+		if !found {
+			break
 		}
 	}
 
@@ -70,14 +88,16 @@ func threadsOf(pid int) ([]int, error) {
 	return tids, nil
 }
 
-// lowerThread は、スレッド tid の nice 値と I/O の優先度を下げる。スレッドがもう終わっていれば、ESRCH を返す。
+// lowerThread は、スレッド tid の nice 値と I/O の優先度を下げる。片方が失敗しても、もう片方は試す。
+// スレッドがもう終わっていれば、ESRCH を含むエラーを返す。
 func lowerThread(tid int) error {
+	errs := []error{}
 	if err := syscall.Setpriority(syscall.PRIO_PROCESS, tid, lowestNice); err != nil {
-		return fmt.Errorf("failed to set the nice value of thread %d: %w", tid, err)
+		errs = append(errs, fmt.Errorf("failed to set the nice value of thread %d: %w", tid, err))
 	}
 	if _, _, errno := unix.Syscall(unix.SYS_IOPRIO_SET, ioprioWhoProcess, uintptr(tid), ioprioClassIdle<<ioprioClassShift); errno != 0 {
-		return fmt.Errorf("failed to set the I/O priority of thread %d: %w", tid, errno)
+		errs = append(errs, fmt.Errorf("failed to set the I/O priority of thread %d: %w", tid, errno))
 	}
 
-	return nil
+	return errors.Join(errs...)
 }
