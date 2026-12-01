@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -80,7 +82,7 @@ func (r *Resolver) searchPrograms(
 // collect は、候補を順に照合し、一致した番組を first 件まで集める。accept が nil でなければ、accept も満たす番組だけを集める。
 // first 件そろうか、候補を照合し終えるまで読む。続きがあるかは、first + 1 件目が一致するかで決めるので、
 // 続きがあると返すのは、本当に続きがあるときだけになる。searchTimeout を過ぎたら、条件を絞ってもらうエラーにする。
-// サブチャンネルが元のサービスと同じ番組を流している (イベント共有) ときは、元の番組も一致していれば、サブチャンネルの番組を省く。
+// 同じ番組を複数のサービスで流している (イベント共有) ときは、ルールの照合と同じく、一致した番組の関連をたどって 1 つだけを残す。
 // resumed は、params がカーソルの続きから読むかどうか。続きから読むときは、カーソルと同じ開始時刻の、前のページの番組も見て省く。
 func (r *Resolver) collect(
 	ctx context.Context,
@@ -103,7 +105,7 @@ func (r *Resolver) collect(
 
 		return nil, false, ctx.Err()
 	}
-	shared := &sharedEvents{startAt: time.Time{}, services: map[int64]bool{}}
+	shared := &sharedEvents{startAt: time.Time{}, omitted: map[domain.SharedProgram]bool{}}
 	if resumed {
 		if err := r.primeSharedEvents(ctx, matcher, accept, *params, shared); err != nil {
 			return nil, false, err
@@ -121,8 +123,14 @@ func (r *Resolver) collect(
 			if err != nil {
 				return nil, false, err
 			}
-			// 省くサブチャンネルの番組は、件数にも続きの有無にも数えない。
-			matched = matched && !shared.duplicate(edge.Node)
+			// 省く番組は件数にも続きの有無にも数えない。
+			if matched {
+				duplicate, err := shared.duplicate(row)
+				if err != nil {
+					return nil, false, err
+				}
+				matched = !duplicate
+			}
 			if matched && len(edges) == first {
 				return edges, true, nil
 			}
@@ -151,7 +159,7 @@ func (r *Resolver) searchCandidates(ctx context.Context, params *query.SearchPro
 }
 
 // primeSharedEvents は、カーソルと同じ開始時刻で、カーソルまで (前のページ) に一致した番組を、shared に記録させる。
-// 前のページで元の番組を返していれば、このページの同じ番組のサブチャンネルを省ける。
+// 前のページで返した番組が挙げる番組を、このページでも省ける。
 func (r *Resolver) primeSharedEvents(
 	ctx context.Context,
 	matcher *match.Matcher,
@@ -173,12 +181,14 @@ func (r *Resolver) primeSharedEvents(
 				(row.ServiceID > cursor.ServiceID || (row.ServiceID == cursor.ServiceID && row.EventID > cursor.EventID))) {
 				return nil
 			}
-			edge, matched, err := r.matchCandidate(matcher, accept, row)
+			_, matched, err := r.matchCandidate(matcher, accept, row)
 			if err != nil {
 				return err
 			}
 			if matched {
-				shared.duplicate(edge.Node)
+				if _, err := shared.duplicate(row); err != nil {
+					return err
+				}
 			}
 			params.AfterStartAt, params.AfterServiceID, params.AfterEventID = row.StartAt, row.ServiceID, row.EventID
 		}
@@ -188,26 +198,35 @@ func (r *Resolver) primeSharedEvents(
 	}
 }
 
-// sharedEvents は、同じ開始時刻に一致した番組のサービスを記録し、イベント共有でサブチャンネルが元のサービスと同じ番組を流しているのを見分ける。
-// 候補は開始時刻、サービスの順に並び、元のサービスは共有するサービスのうちサービス ID が最も小さいので、同じ開始時刻の中で先に来る。
-// 残すのは、ルールの照合 (rule.pickSharedEvents) と同じく、サービス ID の最も小さい番組になる。
+// sharedEvents は、同じ開始時刻に一致した番組のうち、イベント共有で同じ番組を流していて省く番組を記録する。
+// ルールの照合 (rule.pickSharedEvents) と同じく、残した番組が関連に挙げる、サービス ID の大きい番組を省く (#2304)。
+// 候補は開始時刻、サービス、eventId の順に並ぶので、同じ開始時刻の中ではルールの照合と同じく小さい番組から順に見る。
+// 元の番組が条件で外れても、残りの番組の中で最も小さい番組だけが残る。
 type sharedEvents struct {
-	startAt  time.Time
-	services map[int64]bool
+	startAt time.Time
+	omitted map[domain.SharedProgram]bool
 }
 
-// duplicate は、program が、すでに一致した元のサービスの番組と同じ番組かどうかを返す。そうでなければ、program を記録する。
-// 元の番組が一致していない (条件で外れたなど) ときは、省くと見られなくなるので、false を返す。
-func (s *sharedEvents) duplicate(program *model.Program) bool {
-	if !program.StartAt.Equal(s.startAt) {
-		s.startAt, s.services = program.StartAt, map[int64]bool{}
+// duplicate は、一致した番組 row を省くかどうかを返す。省かないなら、row が関連に挙げる、サービス ID の大きい番組を省くと記録する。
+// 省く番組が挙げる番組は、ルールの照合と同じく、記録しない。
+func (s *sharedEvents) duplicate(row *domain.ProgramCandidate) (bool, error) {
+	if !row.StartAt.Equal(s.startAt) {
+		s.startAt, s.omitted = row.StartAt, map[domain.SharedProgram]bool{}
 	}
-	if program.SharedFromKey != 0 && s.services[program.SharedFromKey] {
-		return true
+	if s.omitted[domain.SharedProgram{ServiceID: row.ServiceID, EventID: row.EventID}] {
+		return true, nil
 	}
-	s.services[program.ServiceKey] = true
+	others, err := domain.SharedPrograms(row.ServiceID, row.RelatedItems)
+	if err != nil {
+		return false, fmt.Errorf("failed to decode the related items of program %d/%d: %w", row.ServiceID, row.EventID, err)
+	}
+	for _, other := range others {
+		if other.ServiceID > row.ServiceID || (other.ServiceID == row.ServiceID && other.EventID > row.EventID) {
+			s.omitted[*other] = true
+		}
+	}
 
-	return false
+	return false, nil
 }
 
 // archivedProgram は、ProgramArchive の ID の内容 (サービス ID.eventId.開始時刻の UNIX 時間) から、アーカイブの番組を取得する。
@@ -259,7 +278,6 @@ func (r *Resolver) searchParams(conditions *match.Conditions, archive *model.Arc
 		KeywordPatterns:      []string{},
 		KeywordInName:        []bool{},
 		KeywordInDescription: []bool{},
-		KeywordCaseSensitive: []bool{},
 		// キーワードが必ず含む gram で、インデックスから候補を絞る (#966)。
 		RequiredGrams: match.RequiredGrams(conditions),
 		// カーソルが無ければ、最も古い位置から読む。
@@ -297,23 +315,68 @@ func (r *Resolver) searchParams(conditions *match.Conditions, archive *model.Arc
 // SQL はすべてのパターンに一致する番組に絞るので、いずれかのキーワードに一致すればよいとき (KeywordMatchAny) は絞らない。
 // 正規表現のキーワードと、詳細も見るキーワードは、正規化したカラムがないので、Go の照合に任せる。
 // 照合関数と同じく NFKC で正規化した語を、正規化したカラム (name_normalized、description_normalized) の部分一致で探す。
-// 大文字と小文字を区別しないときの ILIKE は、Go の (?i) とほぼ同じ範囲を一致とみなす。
+// 大文字と小文字を区別しないキーワードは、ILIKE を使わず、大文字と小文字で別の形を持つ文字を任意の 1 文字にして、残りの文字で絞る (#2382)。
 func setKeywordPatterns(params *query.SearchProgramCandidatesParams, conditions *match.Conditions) {
 	if conditions.KeywordMatch == match.KeywordMatchAny {
 		return
 	}
-	keywords := conditions.Keywords
-	// LIKE のパターンで特別な意味を持つ文字は、文字どおりに一致させる。
-	likeEscaper := strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`)
-	for _, keyword := range keywords {
+	for _, keyword := range conditions.Keywords {
 		if keyword.Regexp || slices.Contains(keyword.Fields, match.FieldExtended) {
 			continue
 		}
-		params.KeywordPatterns = append(params.KeywordPatterns, "%"+likeEscaper.Replace(domain.Normalize(keyword.Text))+"%")
+		mask := func(rune) bool { return false }
+		if !keyword.CaseSensitive {
+			mask = hasCaseVariant
+		}
+		content, ok := likeContent(domain.Normalize(keyword.Text), mask)
+		if !ok {
+			continue
+		}
+		params.KeywordPatterns = append(params.KeywordPatterns, "%"+content+"%")
 		params.KeywordInName = append(params.KeywordInName, slices.Contains(keyword.Fields, match.FieldName))
 		params.KeywordInDescription = append(params.KeywordInDescription, slices.Contains(keyword.Fields, match.FieldDescription))
-		params.KeywordCaseSensitive = append(params.KeywordCaseSensitive, keyword.CaseSensitive)
 	}
+}
+
+// likeContent は、正規化した語を含む文字列に当たる LIKE のパターンから、前後の % を除いた部分を返す。
+// LIKE で特別な意味を持つ文字は、文字どおりに一致させる。mask が true を返す文字は任意の 1 文字 (_) にし、SQL では照らさない。
+// 文字どおりに一致させる文字が 1 つも残らなければ、絞れないので ok に false を返す。
+func likeContent(normalized string, mask func(r rune) bool) (string, bool) {
+	var b strings.Builder
+	literal := false
+	for _, r := range normalized {
+		switch {
+		case mask(r):
+			b.WriteByte('_')
+		case r == '\\' || r == '%' || r == '_':
+			b.WriteByte('\\')
+			b.WriteRune(r)
+			literal = true
+		default:
+			b.WriteRune(r)
+			literal = true
+		}
+	}
+
+	return b.String(), literal
+}
+
+// hasCaseVariant は、r が大文字と小文字で別の形を持つ文字 (unicode.SimpleFold でたどれる文字) かどうか。
+// 照合関数は大文字と小文字を区別しないとき、こうした文字を unicode.SimpleFold で畳んでから照らす。
+// PostgreSQL の ILIKE は DB のロケールで小文字にしてから照らすので、一致とみなす範囲が違う (ς と σ など。#2382)。
+func hasCaseVariant(r rune) bool {
+	return unicode.SimpleFold(r) != r
+}
+
+// ilikeMayMiss は、ILIKE で照らすと、照合関数が一致とみなす番組を落としうる文字かどうか。
+// ASCII でない、大文字と小文字で別の形を持つ文字は、ロケールで畳み方が変わり、照合関数とも違う (#2382)。
+// ASCII の英字は多くのロケールで ASCII の大文字と小文字の組で畳むが、トルコ語などのロケールは I を ı にするので、I と i も除く。
+func ilikeMayMiss(r rune) bool {
+	if r < utf8.RuneSelf {
+		return r == 'I' || r == 'i'
+	}
+
+	return hasCaseVariant(r)
 }
 
 // matchCandidate は、候補が条件に一致するかを照合し、一致すれば一覧の要素にする。accept が nil でなければ、accept も満たす必要がある。

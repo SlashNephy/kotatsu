@@ -49,13 +49,17 @@ func recordingKeywordConditions(filter *model.RecordingFilter) (*match.Condition
 // coarseRecordingKeyword は、SQL で粗く絞るのに使うキーワードを、LIKE のパターンの内容にして返す。使えるものがなければ nil を返す。
 // 録画の検索の SQL は、番組名か概要の正規化したカラムの部分一致で絞る (大文字と小文字を区別しない)。照合関数がすべてに一致を求めるとき、
 // 正規表現でないキーワードは、そのどちらかに必ず含まれるので、これで絞っても結果は変わらない。
+// SQL の ILIKE は照合関数と大文字と小文字の畳み方が違うので、ILIKE で落としうる文字は、区別するキーワードでも任意の 1 文字にする (#2382)。
 func coarseRecordingKeyword(conditions *match.Conditions) *string {
 	if conditions.KeywordMatch == match.KeywordMatchAny {
 		return nil
 	}
 	for _, keyword := range conditions.Keywords {
-		if !keyword.Regexp {
-			return new(escapeLike(domain.Normalize(keyword.Text)))
+		if keyword.Regexp {
+			continue
+		}
+		if content, ok := likeContent(domain.Normalize(keyword.Text), ilikeMayMiss); ok {
+			return &content
 		}
 	}
 

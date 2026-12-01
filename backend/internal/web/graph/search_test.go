@@ -418,6 +418,55 @@ func TestSearchProgramsNarrowsKeywordsInSQL(t *testing.T) {
 	}
 }
 
+// TestSearchProgramsFoldsCaseLikeMatcher は、大文字と小文字を区別しないキーワードを、SQL で粗く絞っても、
+// 照合関数 (unicode.SimpleFold でたどれる文字を同じとみなす) が一致とみなす番組を落とさないことを確認する (#2382)。
+// ς と σ と Σ は照合関数では同じ文字だが、PostgreSQL の ILIKE は ς と σ を別の文字とみなす。
+func TestSearchProgramsFoldsCaseLikeMatcher(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, nil)
+	f.syncEPG(t)
+	// まだ終わっていない番組のうち、遅く始まる 2 つの名前にする。片方は gram を埋め、もう片方は gram を埋める前の番組 (NULL) にする。
+	const filled, unfilled = "テストς 1", "テストς 2"
+	for i, name := range []string{filled, unfilled} {
+		var grams []string
+		if name == filled {
+			grams = match.SearchGrams(name, "", "")
+		}
+		_, err := f.pool.Exec(t.Context(), `UPDATE programs SET name = $1, name_normalized = $1, search_grams = $2
+			WHERE (service_id, event_id) = (SELECT service_id, event_id FROM programs ORDER BY start_at DESC, service_id, event_id OFFSET $3 LIMIT 1)`,
+			name, grams, i)
+		require.NoError(t, err)
+	}
+
+	tests := []struct {
+		name    string
+		keyword keywordInput
+		want    []string
+	}{
+		{name: "小文字の σ", keyword: keywordInput{Text: "σ", Regexp: false, CaseSensitive: false, Fields: []string{fieldName}}, want: []string{filled, unfilled}},
+		{name: "大文字の Σ", keyword: keywordInput{Text: "Σ", Regexp: false, CaseSensitive: false, Fields: []string{fieldName}}, want: []string{filled, unfilled}},
+		{
+			name:    "大文字と小文字のない文字と混ぜる",
+			keyword: keywordInput{Text: "テストΣ", Regexp: false, CaseSensitive: false, Fields: []string{fieldName}},
+			want:    []string{filled, unfilled},
+		},
+		{name: "正規表現と同じ範囲", keyword: keywordInput{Text: "σ", Regexp: true, CaseSensitive: false, Fields: []string{fieldName}}, want: []string{filled, unfilled}},
+		{name: "区別するなら σ に一致しない", keyword: keywordInput{Text: "σ", Regexp: false, CaseSensitive: true, Fields: []string{fieldName}}, want: []string{}},
+		{name: "区別するなら ς に一致する", keyword: keywordInput{Text: "ς", Regexp: false, CaseSensitive: true, Fields: []string{fieldName}}, want: []string{filled, unfilled}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			conditions := conditionsInput{Keywords: []keywordInput{tt.keyword}}
+			var got searchResult
+			require.Empty(t, f.query(t, searchQuery, searchVariables(conditions, nil, 50, nil), &got))
+			assert.ElementsMatch(t, tt.want, got.names())
+		})
+	}
+}
+
 // TestSearchProgramsExcludesEndedPrograms は、アーカイブへ移す前の、放送の終わった番組を、
 // 過去の放送を含めないときは返さず、含めるときは期間で絞って返すことを確認する。
 func TestSearchProgramsExcludesEndedPrograms(t *testing.T) {
@@ -546,6 +595,98 @@ func TestSearchProgramsOmitsSharedEvents(t *testing.T) {
 			if tt.excludeMain {
 				conditions.ExcludeServices = []string{f.serviceIDs(t)["こたつテスト1"]}
 			}
+			found := []string{}
+			var after *string
+			for {
+				var got searchResult
+				require.Empty(t, f.query(t, searchQuery, searchVariables(conditions, nil, tt.first, after), &got))
+				found = append(found, got.names()...)
+				if !got.SearchPrograms.PageInfo.HasNextPage {
+					break
+				}
+				after = got.SearchPrograms.PageInfo.EndCursor
+			}
+			assert.Equal(t, tt.want, found)
+		})
+	}
+}
+
+// TestSearchProgramsOmitsSharedEventsAmongThreeServices は、3 つのサービスで流す同じ番組を、ルールの照合 (rule.pickSharedEvents) と
+// 同じく、関連をたどって 1 つに絞ることを確認する (#2304)。元のサービスの番組が条件で外れても、残りの 2 つから 1 つだけを返す。
+func TestSearchProgramsOmitsSharedEventsAmongThreeServices(t *testing.T) {
+	t.Parallel()
+
+	const (
+		// こたつテスト1 (0x0400)、そのサブチャンネル (0x0401)、テストで足す 2 つめのサブチャンネル (0x0402) の、Mirakurun のサービス ID。
+		mainKey = 0x7FE0*100000 + 0x0400
+		subKey  = 0x7FE0*100000 + 0x0401
+		sub2Key = 0x7FE0*100000 + 0x0402
+		// mutual は、3 つの番組が互いにほかの 2 つを挙げる関連。地上波の記述子のない同じ番組に、同期で足す関連と同じ形にする。
+		mainMutual = `[{"type":"shared","serviceId":1025,"eventId":5},{"type":"shared","serviceId":1026,"eventId":5}]`
+		subMutual  = `[{"type":"shared","serviceId":1024,"eventId":5},{"type":"shared","serviceId":1026,"eventId":5}]`
+		sub2Mutual = `[{"type":"shared","serviceId":1024,"eventId":5},{"type":"shared","serviceId":1025,"eventId":5}]`
+	)
+	main5, sub5, sub25 := programName(5), "こたつテスト1 サブ テスト番組 5", "こたつテスト1 サブ2 テスト番組 5"
+
+	tests := []struct {
+		name    string
+		related map[int64]string
+		keyword string
+		first   int
+		want    []string
+	}{
+		{
+			name:    "3 つとも一致すれば、サービス ID の最も小さい番組だけを返す",
+			related: map[int64]string{mainKey: mainMutual, subKey: subMutual, sub2Key: sub2Mutual},
+			keyword: "^こたつテスト1 (サブ2? )?テスト番組 5$", first: 50,
+			want: []string{main5},
+		},
+		{
+			name:    "元の番組が外れれば、残りの 2 つのうち、サービス ID の小さい番組だけを返す",
+			related: map[int64]string{mainKey: mainMutual, subKey: subMutual, sub2Key: sub2Mutual},
+			keyword: "^こたつテスト1 サブ2? テスト番組 5$", first: 50,
+			want: []string{sub5},
+		},
+		{
+			// 2 ページめは、1 ページめで返したサブチャンネルの番組を見て、2 つめのサブチャンネルの番組を省く。
+			name:    "元の番組が外れても、ページをまたいで省く",
+			related: map[int64]string{mainKey: mainMutual, subKey: subMutual, sub2Key: sub2Mutual},
+			keyword: "^こたつテスト1 (サブ2? テスト番組 5|テスト番組 6)$", first: 1,
+			want: []string{sub5, programName(6)},
+		},
+		{
+			// ルールの照合と同じく、残した番組が挙げる番組だけを省く。省いた番組が挙げる番組は省かない。
+			name: "関連が鎖になっていれば、省いた番組が挙げる番組は残す",
+			related: map[int64]string{
+				mainKey: `[{"type":"shared","serviceId":1025,"eventId":5}]`,
+				subKey:  `[{"type":"shared","serviceId":1024,"eventId":5},{"type":"shared","serviceId":1026,"eventId":5}]`,
+				sub2Key: `[{"type":"shared","serviceId":1025,"eventId":5}]`,
+			},
+			keyword: "^こたつテスト1 (サブ2? )?テスト番組 5$", first: 50,
+			want: []string{main5, sub25},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t, nil)
+			f.syncEPG(t)
+			// こたつテスト1 と同じ TS に、サブチャンネルをもう 1 つ足し、eventId 5 の番組を流させる。
+			_, err := f.pool.Exec(t.Context(), `INSERT INTO services SELECT (jsonb_populate_record(s, jsonb_build_object(
+				'id', $1::bigint, 'sid', $1::bigint % 100000, 'name', 'こたつテスト1 サブ2', 'name_normalized', 'こたつテスト1 サブ2'))).*
+				FROM services s WHERE s.id = $2`, sub2Key, subKey)
+			require.NoError(t, err)
+			_, err = f.pool.Exec(t.Context(), `INSERT INTO programs SELECT (jsonb_populate_record(p, jsonb_build_object(
+				'service_id', $1::bigint, 'name', $3::text, 'name_normalized', $3::text, 'search_grams', NULL::text))).*
+				FROM programs p WHERE p.service_id = $2 AND p.event_id = 5`, sub2Key, subKey, sub25)
+			require.NoError(t, err)
+			for key, items := range tt.related {
+				_, err := f.pool.Exec(t.Context(), `UPDATE programs SET related_items = $1 WHERE service_id = $2 AND event_id = 5`, items, key)
+				require.NoError(t, err)
+			}
+
+			conditions := conditionsInput{Keywords: []keywordInput{keyword(tt.keyword, true)}}
 			found := []string{}
 			var after *string
 			for {
