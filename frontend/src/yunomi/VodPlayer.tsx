@@ -187,6 +187,8 @@ export type VodPlayerApi = {
   media: PlayerMedia | null;
   currentPosition: () => number;
   paused: boolean;
+  // seek は、利用者の操作と同じく、指定の位置に移る。移った先が CM の中でも、自動では飛ばさない。
+  seek: (target: number) => void;
 };
 
 // VodSettings は、VodPlayer が使うプレイヤーの設定 (字幕と実況の出し入れ、実況のコメントの見た目、字幕の見た目)。
@@ -810,7 +812,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
 
   return (
     <>
-      {children?.({ media, currentPosition, paused: videoState.paused })}
+      {children?.({ media, currentPosition, paused: videoState.paused, seek })}
       <WatchLayout
         player={
           <PlayerFrame shell={shell} route={route}>
