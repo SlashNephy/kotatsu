@@ -4,6 +4,7 @@ package power
 
 import (
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -21,6 +22,10 @@ const (
 	assertionTypePreventUserIdleSystemSleep = "PreventUserIdleSystemSleep"
 	// kIOPMAutoWake。
 	powerEventAutoWake = "wake"
+	// kIOPMPowerEventTimeKey、kIOPMPowerEventAppNameKey、kIOPMPowerEventTypeKey。IOPMCopyScheduledPowerEvents が返す辞書のキー。
+	powerEventTimeKey    = "time"
+	powerEventAppNameKey = "scheduledby"
+	powerEventTypeKey    = "eventtype"
 	// kIOReturnSuccess。IOReturn は符号付きだが、エラーの値を 16 進で読めるよう、符号なしで受け取る。
 	ioReturnSuccess = 0
 )
@@ -34,7 +39,14 @@ type iokit struct {
 	assertionRelease          func(id uint32) uint32
 	schedulePowerEvent        func(at, id, eventType uintptr) uint32
 	cancelScheduledPowerEvent func(at, id, eventType uintptr) uint32
+	copyScheduledPowerEvents  func() uintptr
+	cfArrayGetCount           func(array uintptr) int
+	cfArrayGetValueAtIndex    func(array uintptr, index int) uintptr
+	cfDictionaryGetValue      func(dict, key uintptr) uintptr
+	cfEqual                   func(a, b uintptr) uint8
 }
+
+var _ scheduledWakes = new(iokit)
 
 // loadIOKit は、IOKit と CoreFoundation を開き、使う関数を読む。
 func loadIOKit() (*iokit, error) {
@@ -59,6 +71,11 @@ func loadIOKit() (*iokit, error) {
 		{iokitLib, "IOPMAssertionRelease", &k.assertionRelease},
 		{iokitLib, "IOPMSchedulePowerEvent", &k.schedulePowerEvent},
 		{iokitLib, "IOPMCancelScheduledPowerEvent", &k.cancelScheduledPowerEvent},
+		{iokitLib, "IOPMCopyScheduledPowerEvents", &k.copyScheduledPowerEvents},
+		{cfLib, "CFArrayGetCount", &k.cfArrayGetCount},
+		{cfLib, "CFArrayGetValueAtIndex", &k.cfArrayGetValueAtIndex},
+		{cfLib, "CFDictionaryGetValue", &k.cfDictionaryGetValue},
+		{cfLib, "CFEqual", &k.cfEqual},
 	} {
 		// RegisterLibFunc は、関数がないと panic するので、先に Dlsym で確認する。
 		sym, err := purego.Dlsym(f.lib, f.name)
@@ -81,8 +98,8 @@ func (k *iokit) cfString(s string) (uintptr, error) {
 	return ref, nil
 }
 
-// powerEvent は、at と名前の起こす予約を、schedule か cancel で伝える。
-func (k *iokit) powerEvent(call func(at, id, eventType uintptr) uint32, at time.Time) error {
+// powerEventArgs は、起こす予約を指す日時 (CFDate)、名前、種類を作り、f に渡す。作ったものは f の後で放す。
+func (k *iokit) powerEventArgs(at time.Time, f func(date, id, eventType uintptr) error) error {
 	date := k.cfDateCreate(0, cfAbsoluteTime(at))
 	if date == 0 {
 		return fmt.Errorf("failed to create a CFDate for %s", at)
@@ -98,11 +115,77 @@ func (k *iokit) powerEvent(call func(at, id, eventType uintptr) uint32, at time.
 		return err
 	}
 	defer k.cfRelease(eventType)
-	if ret := call(date, id, eventType); ret != ioReturnSuccess {
-		return fmt.Errorf("IOKit returned %#x", ret)
+
+	return f(date, id, eventType)
+}
+
+// powerEvent は、at と名前の起こす予約を、schedule か cancel で伝える。
+func (k *iokit) powerEvent(call func(at, id, eventType uintptr) uint32, at time.Time) error {
+	return k.powerEventArgs(at, func(date, id, eventType uintptr) error {
+		if ret := call(date, id, eventType); ret != ioReturnSuccess {
+			return fmt.Errorf("IOKit returned %#x", ret)
+		}
+
+		return nil
+	})
+}
+
+// cancel は、at に置いた予約を取り消す。
+func (k *iokit) cancel(at time.Time) error {
+	return k.powerEvent(k.cancelScheduledPowerEvent, at)
+}
+
+// exists は、at と名前の起こす予約が OS に残っているかを、IOPMCopyScheduledPowerEvents の一覧で確認する。
+// 一覧は CFDictionary の CFArray で、予約がなければ NULL が返る。取り出した値は一覧が持つので、放すのは一覧だけにする。
+func (k *iokit) exists(at time.Time) (bool, error) {
+	found := false
+	err := k.powerEventArgs(at, func(date, id, eventType uintptr) error {
+		events := k.copyScheduledPowerEvents()
+		if events == 0 {
+			return nil
+		}
+		defer k.cfRelease(events)
+		keys := make([]uintptr, 0, 3)
+		defer func() {
+			for _, key := range keys {
+				k.cfRelease(key)
+			}
+		}()
+		for _, name := range []string{powerEventTimeKey, powerEventAppNameKey, powerEventTypeKey} {
+			key, err := k.cfString(name)
+			if err != nil {
+				return err
+			}
+			keys = append(keys, key)
+		}
+		want := []uintptr{date, id, eventType}
+		for i := range k.cfArrayGetCount(events) {
+			if k.matches(k.cfArrayGetValueAtIndex(events, i), keys, want) {
+				found = true
+
+				return nil
+			}
+		}
+
+		return nil
+	})
+
+	return found, err
+}
+
+// matches は、辞書 event の keys の値がそれぞれ want と等しいかを返す。CFEqual は NULL を渡すと落ちるので、値がなければ等しくないとする。
+func (k *iokit) matches(event uintptr, keys, want []uintptr) bool {
+	if event == 0 {
+		return false
+	}
+	for i, key := range keys {
+		v := k.cfDictionaryGetValue(event, key)
+		if v == 0 || k.cfEqual(v, want[i]) == 0 {
+			return false
+		}
 	}
 
-	return nil
+	return true
 }
 
 // System は、macOS のスリープの抑止と起こす予約を扱う。
@@ -111,8 +194,9 @@ func (k *iokit) powerEvent(call func(at, id, eventType uintptr) uint32, at time.
 // 起こす予約は IOPMSchedulePowerEvent で置き、root が要る。
 // 予約は OS が保持していて、プロセスを起動し直しても残るので、置いた時刻をデータディレクトリのファイルに書く。
 type System struct {
-	k    *iokit
-	file *wakeFile
+	k      *iokit
+	file   *wakeFile
+	logger *slog.Logger
 
 	mu sync.Mutex
 	// assertion は、取った抑止の ID。取っていなければ 0。
@@ -128,7 +212,12 @@ func New(opts *Options) (*System, error) {
 		return nil, err
 	}
 
-	return &System{k: k, file: newWakeFile(opts.DataDir), mu: sync.Mutex{}, assertion: 0, scheduled: time.Time{}}, nil
+	logger := opts.Logger
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+
+	return &System{k: k, file: newWakeFile(opts.DataDir), logger: logger, mu: sync.Mutex{}, assertion: 0, scheduled: time.Time{}}, nil
 }
 
 // SetInhibit は、操作の無いことで眠るのを止めるか、止めるのをやめる。
@@ -199,24 +288,10 @@ func (s *System) Close() error {
 }
 
 func (s *System) cancelLocked() error {
-	at := s.scheduled
-	if at.IsZero() {
-		// 前のプロセスが置いたまま残した予約は、ファイルから読む。
-		var err error
-		if at, err = s.file.read(); err != nil {
-			return err
-		}
-	}
-	if at.IsZero() {
-		return nil
-	}
-	// 時刻を過ぎた予約は、OS が使い終えて消しているので、取り消さない。
-	if at.After(time.Now()) {
-		if err := s.k.powerEvent(s.k.cancelScheduledPowerEvent, at); err != nil {
-			return fmt.Errorf("failed to cancel the wake at %s: %w", at.Format(time.RFC3339), err)
-		}
+	if err := cancelWake(s.file, s.k, s.scheduled, time.Now(), s.logger); err != nil {
+		return err
 	}
 	s.scheduled = time.Time{}
 
-	return s.file.remove()
+	return nil
 }

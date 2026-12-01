@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/xml"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -140,4 +142,114 @@ func TestWakeFileBroken(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, power.WakeFileName), []byte("not a time"), 0o600))
 	_, err := power.NewWakeFile(dir).Read()
 	require.Error(t, err)
+}
+
+// TestCancelWake は、置いた予約を取り消してファイルを消すことと、読めないファイルや OS が失った予約で止まらないことを確認する (#2317)。
+func TestCancelWake(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	future := now.Add(time.Hour)
+	errCancel := errors.New("IOKit returned 0xe00002f0")
+	tests := []struct {
+		name string
+		// file は、データディレクトリに置いておくファイルの内容。nil なら置かない。
+		file []byte
+		// scheduled は、このプロセスが置いた予約の時刻。
+		scheduled time.Time
+		wakes     power.FakeWakes
+		wantErr   bool
+		// wantCanceled は、取り消そうとする時刻。
+		wantCanceled []time.Time
+		// wantFile は、終えた後にファイルが残るかどうか。
+		wantFile bool
+	}{
+		{
+			name: "cancels the wake in the file and removes the file", file: []byte(strconv.FormatInt(future.Unix(), 10) + "\n"),
+			wantCanceled: []time.Time{future},
+		},
+		{
+			name: "cancels the wake this process scheduled", scheduled: future,
+			wantCanceled: []time.Time{future},
+		},
+		{name: "does nothing without the file"},
+		{
+			name: "removes the file without canceling a past wake", file: []byte(strconv.FormatInt(now.Add(-time.Hour).Unix(), 10) + "\n"),
+		},
+		{name: "removes an empty file and continues", file: []byte{}},
+		{name: "removes a broken file and continues", file: []byte("not a time")},
+		{
+			name: "continues when the cancel fails and the OS has lost the wake", file: []byte(strconv.FormatInt(future.Unix(), 10) + "\n"),
+			wakes:        power.FakeWakes{CancelErr: errCancel, Exists: false, ExistsErr: nil, Canceled: nil},
+			wantCanceled: []time.Time{future},
+		},
+		{
+			name: "fails and keeps the file when the cancel fails and the wake remains", file: []byte(strconv.FormatInt(future.Unix(), 10) + "\n"),
+			wakes:        power.FakeWakes{CancelErr: errCancel, Exists: true, ExistsErr: nil, Canceled: nil},
+			wantErr:      true,
+			wantCanceled: []time.Time{future},
+			wantFile:     true,
+		},
+		{
+			name: "fails and keeps the file when the cancel fails and the wakes cannot be listed", file: []byte(strconv.FormatInt(future.Unix(), 10) + "\n"),
+			wakes:        power.FakeWakes{CancelErr: errCancel, Exists: false, ExistsErr: errors.New("list failed"), Canceled: nil},
+			wantErr:      true,
+			wantCanceled: []time.Time{future},
+			wantFile:     true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			path := filepath.Join(dir, power.WakeFileName)
+			if tt.file != nil {
+				require.NoError(t, os.WriteFile(path, tt.file, 0o600))
+			}
+			f := power.NewWakeFile(dir)
+			wakes := tt.wakes
+			err := power.CancelWake(f, &wakes, tt.scheduled, now)
+			if tt.wantErr {
+				require.ErrorIs(t, err, errCancel)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tt.wantCanceled, wakes.Canceled)
+			_, statErr := os.Stat(path)
+			if tt.wantFile {
+				require.NoError(t, statErr)
+
+				return
+			}
+			require.ErrorIs(t, statErr, os.ErrNotExist)
+			// 消した後は次の予約を書いて読み戻せる。
+			require.NoError(t, f.Write(future))
+			at, err := f.Read()
+			require.NoError(t, err)
+			assert.True(t, future.Equal(at), "read %s, want %s", at, future)
+		})
+	}
+}
+
+// TestWakeFileWriteReplaces は、書き直しが前の時刻を置き換え、一時ファイルを残さないことを確認する (#2317)。
+func TestWakeFileWriteReplaces(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	f := power.NewWakeFile(dir)
+	first := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	second := first.Add(time.Hour)
+	require.NoError(t, f.Write(first))
+	require.NoError(t, f.Write(second))
+	at, err := f.Read()
+	require.NoError(t, err)
+	assert.True(t, second.Equal(at), "read %s, want %s", at, second)
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	assert.Equal(t, []string{power.WakeFileName}, names)
 }
