@@ -19,7 +19,8 @@ kubelet のプローブは、Pod のあるノードからの通信として通�
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ printf "%s-%s" (include "kotatsu.fullname" $) $component | trunc 63 | trimSuffix "-" }}
+  {{- /* NetworkPolicy の名前の上限は 253 文字なので、63 文字に切らない。切ると、長いリリース名でロールの名前が重なる (#2325)。 */}}
+  name: {{ printf "%s-%s" (include "kotatsu.fullname" $) $component }}
   namespace: {{ $.Release.Namespace }}
   labels:
     {{- include "kotatsu.labels" $ | nindent 4 }}
