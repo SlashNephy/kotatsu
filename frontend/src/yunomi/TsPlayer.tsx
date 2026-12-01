@@ -74,6 +74,8 @@ type Props = {
   brightness?: number;
   // onCaptionText は、字幕が出るたびに、その文を受け取る (#450)。字幕を出さない設定でも受け取る。
   onCaptionText?: (text: string) => void;
+  // onState は、映っている組のプレイヤーの状態が変わったときに呼ぶ。続けられなくなったことは、onError で通知する。
+  // ただし、裏で読み込んだ組を、失敗した後に切り替えたときは、その状態 (error) を onState で渡す。
   onState?: (state: PlayerState) => void;
   onError?: (error: Error) => void;
   // onLoaded は、最初のデータが入り、再生を始められるようになったときに呼ぶ。
@@ -569,7 +571,9 @@ export function TsPlayer({
     };
     player.addEventListener('statechange', (event) => {
       syncPictures();
-      if (isActive()) {
+      // プレイヤーはエラーのとき、状態を error にした直後に error のイベントも出す。画面が 1 回のエラーで
+      // 2 回つなぎ直しに進まないよう、エラーは error のイベントだけで通知する (#2333)。
+      if (isActive() && event.detail.state !== 'error') {
         handlers.current.onState?.(event.detail.state);
       }
     });
