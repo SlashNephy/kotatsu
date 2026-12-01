@@ -137,4 +137,125 @@ describe('SearchPage', () => {
         .map((input) => input.value),
     ).toEqual(['ドラマ ', '']);
   });
+
+  test('詳細を開いて閉じ、条件を変えた後に戻ったら、戻った先の URL の条件で始め直す (#2342)', async () => {
+    // searches は、番組の検索を問い合わせた回数。
+    let searches = 0;
+    const { router } = await renderRoute(
+      Route,
+      '/search',
+      '/search',
+      createDemoEnvironment(
+        {},
+        {
+          hold: (request) => {
+            if (request.name === 'searchProgramsQuery') {
+              searches++;
+            }
+
+            return false;
+          },
+        },
+      ),
+    );
+    const keyword = async () =>
+      (await screen.findByRole<HTMLInputElement>('textbox', { name: '含めるキーワード' })).value;
+    fireEvent.change(await screen.findByRole('textbox', { name: '含めるキーワード' }), {
+      target: { value: 'ニュース' },
+    });
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ conditions: keywordConditions('ニュース') }),
+    );
+
+    // 番組を開き、詳細を閉じる。どちらも履歴に項目を足す。
+    const [program] = await screen.findAllByRole('button', { name: /こたつニュース/ });
+    fireEvent.click(program!);
+    await waitFor(() => expect(router.state.location.search.program).toBeDefined());
+    const opened = router.state.location.search;
+    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(router.state.location.search.program).toBeUndefined());
+
+    // 別の語を打つと、今の項目の URL を置き換える。
+    fireEvent.change(await screen.findByRole('textbox', { name: '含めるキーワード' }), {
+      target: { value: 'アニメ' },
+    });
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ conditions: keywordConditions('アニメ') }),
+    );
+
+    // 戻ると、番組を開いた項目の条件で、入力を始め直す。
+    const searchesBeforeBack = searches;
+    act(() => router.history.back());
+    await waitFor(() => expect(router.state.location.search).toEqual(opened));
+    await waitFor(async () => expect(await keyword()).toBe('ニュース'));
+    // 入力が止まった後も、戻った先の URL を、置き換える前の語で書き換えない。
+    await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+    expect(router.state.location.search).toEqual(opened);
+    // 戻った項目に残した、同じ条件の結果を出し、検索し直さない (#2146)。
+    expect(searches).toBe(searchesBeforeBack);
+    expect(screen.getAllByRole('button', { name: /こたつニュース/ }).length).toBeGreaterThan(0);
+
+    // 進むと、置き換えた条件に戻す。
+    act(() => router.history.forward());
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ conditions: keywordConditions('アニメ') }),
+    );
+    await waitFor(async () => expect(await keyword()).toBe('アニメ'));
+    // 番組を開いた項目の URL は置き換えない。
+    act(() => router.history.back());
+    await waitFor(() => expect(router.state.location.search).toEqual(opened));
+    await waitFor(async () => expect(await keyword()).toBe('ニュース'));
+  }, 20_000);
+
+  test('打った条件で探す前に戻った先が、同じ条件の結果を残していたら、探さずにその結果を出す (#2342)', async () => {
+    // searches は、番組の検索を問い合わせた回数。
+    let searches = 0;
+    const { router } = await renderRoute(
+      Route,
+      '/search',
+      '/search',
+      createDemoEnvironment(
+        {},
+        {
+          hold: (request) => {
+            if (request.name === 'searchProgramsQuery') {
+              searches++;
+            }
+
+            return false;
+          },
+        },
+      ),
+    );
+    const input = () => screen.getByRole<HTMLInputElement>('textbox', { name: '含めるキーワード' });
+    fireEvent.change(await screen.findByRole('textbox', { name: '含めるキーワード' }), {
+      target: { value: 'ニュース' },
+    });
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ conditions: keywordConditions('ニュース') }),
+    );
+    const [program] = await screen.findAllByRole('button', { name: /こたつニュース/ });
+    fireEvent.click(program!);
+    await waitFor(() => expect(router.state.location.search.program).toBeDefined());
+    const opened = router.state.location.search;
+    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(router.state.location.search.program).toBeUndefined());
+    fireEvent.change(input(), { target: { value: 'アニメ' } });
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ conditions: keywordConditions('アニメ') }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /こたつニュース/ })).toBeNull(),
+    );
+
+    // 戻った先と同じ語を打ち、探し始める前に戻る。
+    fireEvent.change(input(), { target: { value: 'ニュース' } });
+    const searchesBeforeBack = searches;
+    act(() => router.history.back());
+    await waitFor(() => expect(router.state.location.search).toEqual(opened));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+
+    expect(input().value).toBe('ニュース');
+    expect(searches).toBe(searchesBeforeBack);
+  }, 20_000);
 });

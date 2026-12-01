@@ -11,7 +11,7 @@ import {
   Text,
   Title,
 } from '@mantine/core';
-import { createFileRoute, Link, useLocation } from '@tanstack/react-router';
+import { createFileRoute, Link, useLocation, useRouter } from '@tanstack/react-router';
 import { History, ListPlus, SearchX } from 'lucide-react';
 import { Suspense, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -95,6 +95,14 @@ type Page = {
   next: string | null;
 };
 
+// searchKey は、検索の条件と過去の放送の日数を、検索し直すかを決める文字列にする。条件の内容が変わったときだけ変わる。
+function searchKey(conditions: ConditionsForm, includeArchive: boolean, archiveDays: number) {
+  return JSON.stringify({
+    conditions: toConditionsInput(conditions),
+    archiveDays: includeArchive ? archiveParam(archiveDays) : null,
+  });
+}
+
 // SearchPage は、番組を検索する画面 (設計書 10.3)。過去の放送も検索でき、検索の条件からルールを作れる。
 // 条件の入力欄は、ルールの画面と同じものを使い、左に条件、右に結果を並べる。
 function SearchPage() {
@@ -168,17 +176,64 @@ function Search() {
   };
   const formKey = JSON.stringify(formSearch);
   const urlKey = JSON.stringify({ conditions: urlSearch.conditions, archive: urlSearch.archive });
+  // page は、ほかの画面から戻ったときも、読んだ続きまで同じ結果を出すよう、履歴の項目に残す (#2146)。
+  const [page, setPage] = useEntryState<Page | null>('page', null);
+  // loading は、読み込み中の操作。新しい検索と、続きの読み込みで、表示を分ける。
+  const [loading, setLoading] = useState<'search' | 'more' | null>(null);
+  const [error, setError] = useState(false);
+  // request は、最後に始めた読み込みの番号。古い読み込みの応答は破棄する。
+  const request = useRef(0);
+  const enabled = hasConditions(conditions);
+  // 条件の内容が変わったときだけ検索し直す。
+  const key = searchKey(conditions, includeArchive, archiveDays);
+  // restoredKey は、開いたときや戻ったときに、履歴の項目に残した結果の条件。今の条件と同じなら、検索を飛ばし、
+  // 残した結果とスクロールの位置をそのまま出す。条件を変えたら、もう使わない。
+  const restoredKey = useRef(page !== null && page.key === key ? key : null);
   // ヘッダーの検索 (#1627) や番組の詳細から探し直したときなど、この画面の外から移ってきたら、入力を URL の条件で始め直す。
   // 同じ条件で探し直したときも始め直すよう、条件ではなく履歴の項目が変わったかで決める。
   // この画面が入力から書き換えた項目では、入力を残す。URL を書き換える間に打った語を、書き換える前の条件に戻さない。
+  // ただし、「戻る」と「進む」で移った項目では、この画面が書き換えた項目でも、その項目の URL の条件で始め直す (#2342)。
   const entry = useLocation({ select: (location) => location.state.__TSR_key });
   const ownEntry = useLocation({ select: (location) => location.state.searchSync === true });
   // 履歴の項目の key と同じ時に変わるよう、条件も location から読む (Route.useSearch は、key より後に変わる)。
   const entrySearch = useLocation({ select: (location) => location.search });
+  // traversed は、「戻る」や「進む」で最後に移った先の、履歴の項目の key。
+  // 履歴が移動を通知するのは、画面が新しい項目を描くより前なので、restart はこの値で移り方を見分けられる。
+  const router = useRouter();
+  const traversed = useRef<string | undefined>(undefined);
+  useEffect(
+    () =>
+      router.history.subscribe(({ location, action }) => {
+        if (action.type !== 'PUSH' && action.type !== 'REPLACE') {
+          traversed.current = location.state.__TSR_key;
+        }
+      }),
+    [router],
+  );
   const restart = useEffectEvent(() => {
-    if (!ownEntry) {
+    const traversal = traversed.current !== undefined && traversed.current === entry;
+    if (!ownEntry || traversal) {
       const next = parseProgramSearch(entrySearch);
-      setConditions(formFromSearch(next.conditions));
+      const nextConditions = formFromSearch(next.conditions);
+      const nextKey = searchKey(
+        nextConditions,
+        next.archive !== undefined,
+        next.archive ?? defaultArchiveDays,
+      );
+      if (traversal) {
+        // 戻る前に始めた読み込みの応答は、戻った項目に出さず破棄する。
+        request.current++;
+        setLoading(null);
+        setError(false);
+        if (page !== null && page.key === nextKey) {
+          // 戻った項目に、同じ条件の結果が残っていれば、検索し直さず、読んだ続きまでそのまま出す (#2146)。
+          restoredKey.current = nextKey;
+        } else if (nextKey === key && hasConditions(nextConditions)) {
+          // 条件が変わらないと、条件を見て検索する effect は走らないので、ここで検索し直す。
+          search();
+        }
+      }
+      setConditions(nextConditions);
       setIncludeArchive(next.archive !== undefined);
       setArchiveDays(next.archive ?? defaultArchiveDays);
     }
@@ -191,22 +246,6 @@ function Search() {
       restart();
     }
   }, [entry]);
-  // page は、ほかの画面から戻ったときも、読んだ続きまで同じ結果を出すよう、履歴の項目に残す (#2146)。
-  const [page, setPage] = useEntryState<Page | null>('page', null);
-  // loading は、読み込み中の操作。新しい検索と、続きの読み込みで、表示を分ける。
-  const [loading, setLoading] = useState<'search' | 'more' | null>(null);
-  const [error, setError] = useState(false);
-  // request は、最後に始めた読み込みの番号。古い読み込みの応答は破棄する。
-  const request = useRef(0);
-  const enabled = hasConditions(conditions);
-  // 条件の内容が変わったときだけ検索し直す。
-  const key = JSON.stringify({
-    conditions: toConditionsInput(conditions),
-    archiveDays: includeArchive ? archiveParam(archiveDays) : null,
-  });
-  // restoredKey は、開いたときに履歴の項目に残した結果の条件。今の条件と同じなら、検索を飛ばし、
-  // 残した結果とスクロールの位置をそのまま出す。条件を変えたら、もう使わない。
-  const restoredKey = useRef(page !== null && page.key === key ? key : null);
 
   // load は、variables で検索し、previous の後ろに足す。新しい検索では、previous を空にする。
   // 失敗したときは、表示している結果とカーソルの組を変えないので、続きを別の条件で読むことはない。
@@ -249,6 +288,10 @@ function Search() {
 
   // search は、いまの条件で、新しく検索する。過去の放送の期間は、検索するときの時刻から決める。
   const search = useEffectEvent(() => {
+    // 入力が止まるのを待つ間に、同じ条件の結果を残した項目へ戻ったら、残した結果をそのまま出す。
+    if (restoredKey.current === key) {
+      return;
+    }
     const now = Date.now();
     void load(
       key,
