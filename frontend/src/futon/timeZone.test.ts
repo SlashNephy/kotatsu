@@ -56,6 +56,22 @@ describe('zonedFormat', () => {
 
     expect(format.format(at)).toBe('13:00');
   });
+
+  test('タイムゾーンを渡せば、今のタイムゾーンを変えずに、そのタイムゾーンで書く (#2331)', () => {
+    const format = zonedFormat({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    const at = Date.parse('2026-10-16T12:00:00Z');
+
+    expect(format.format(at, 'Europe/London')).toBe('13:00');
+    expect(format.format(at, 'America/New_York')).toBe('08:00');
+    expect(format.format(at)).toBe('21:00');
+    expect(timeZone()).toBe(defaultTimeZone);
+  });
+
+  test('渡したタイムゾーンをブラウザが知らなければ、今のタイムゾーンで書く', () => {
+    const format = zonedFormat({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+    expect(format.format(Date.parse('2026-10-16T12:00:00Z'), 'Asia/Edo')).toBe('21:00');
+  });
 });
 
 describe('setTimeZone', () => {

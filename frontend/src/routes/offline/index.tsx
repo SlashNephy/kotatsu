@@ -12,7 +12,6 @@ import {
   useDocumentTitle,
   zonedFormat,
 } from '../../futon';
-import { setTimeZone } from '../../futon/timeZone';
 import { progressRatio } from '../../offline/offline';
 import { cancelSave, removeOfflineRecording, useOfflineRecordings } from '../../offline/store';
 
@@ -37,11 +36,6 @@ function OfflinePage() {
   useDocumentTitle([t('offline.title')]);
   const { saved, states, persisted } = useOfflineRecordings();
   const estimate = useStorageEstimate(saved);
-  // オフラインではサーバーのタイムゾーンを読めないので、保存したときのタイムゾーンで日時を書く。
-  const zone = saved?.[0]?.timeZone;
-  if (zone !== undefined) {
-    setTimeZone(zone);
-  }
   const saving = [...states].filter(([, state]) => state.kind === 'saving');
 
   return (
@@ -97,7 +91,8 @@ function OfflinePage() {
                     <ProgramTitle name={meta.name} />
                   </Text>
                   <Text size="sm" c="dimmed">
-                    {meta.serviceName} · {dateTimeFormat.format(Date.parse(meta.startAt))} ·{' '}
+                    {meta.serviceName} ·{' '}
+                    {dateTimeFormat.format(Date.parse(meta.startAt), meta.timeZone)} ·{' '}
                     {formatBytes(meta.size)}
                   </Text>
                 </Stack>

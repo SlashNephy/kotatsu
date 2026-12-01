@@ -3,7 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import '../i18n';
-import { setTimeZone } from '../futon/timeZone';
+import { setTimeZone, TimeZoneContext } from '../futon/timeZone';
 import { RecordedJikkyoList } from './RecordedJikkyoList';
 
 afterEach(() => {
@@ -50,5 +50,34 @@ describe('RecordedJikkyoList', () => {
       expect(screen.getByText(label)).toBeTruthy();
     }
     expect(screen.queryByText('まだ流れていない')).toBeNull();
+  });
+
+  test('画面がタイムゾーンを渡したら、そのタイムゾーンの放送時刻で出す (#2331)', () => {
+    setTimeZone('Asia/Tokyo');
+    const props = {
+      comments,
+      count: 1,
+      offset: 0,
+      recordedFrom: '2026-11-28T12:00:00Z',
+      gaps: [],
+      frozen: false,
+    };
+    const { rerender } = render(
+      <MantineProvider env="test">
+        <RecordedJikkyoList {...props} />
+      </MantineProvider>,
+    );
+    expect(screen.getByText('21:00:10')).toBeTruthy();
+
+    // 同じコメントでも、タイムゾーンが変われば時刻を書き直す。
+    rerender(
+      <MantineProvider env="test">
+        <TimeZoneContext value="Europe/London">
+          <RecordedJikkyoList {...props} />
+        </TimeZoneContext>
+      </MantineProvider>,
+    );
+
+    expect(screen.getByText('12:00:10')).toBeTruthy();
   });
 });
