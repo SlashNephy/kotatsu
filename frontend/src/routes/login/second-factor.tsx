@@ -40,6 +40,8 @@ function SecondFactor() {
   const { methods = ['totp', 'recovery_code'] } = Route.useSearch();
   const hasPasskey = methods.includes('passkey');
   const hasCode = methods.includes('totp') || methods.includes('recovery_code');
+  // 使っていないリカバリーコードがなければ、サーバーは methods に recovery_code を入れない (#2341)。
+  const hasRecoveryCode = methods.includes('recovery_code');
   const [useRecovery, setUseRecovery] = useState(false);
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -154,20 +156,22 @@ function SecondFactor() {
             <Button type="submit" loading={submitting} disabled={code === ''}>
               {t('auth.secondFactor.submit')}
             </Button>
-            <Anchor
-              component="button"
-              type="button"
-              size="sm"
-              onClick={() => {
-                setUseRecovery(!useRecovery);
-                setCode('');
-                setError(null);
-              }}
-            >
-              {useRecovery
-                ? t('auth.secondFactor.useTOTP')
-                : t('auth.secondFactor.useRecoveryCode')}
-            </Anchor>
+            {hasRecoveryCode && (
+              <Anchor
+                component="button"
+                type="button"
+                size="sm"
+                onClick={() => {
+                  setUseRecovery(!useRecovery);
+                  setCode('');
+                  setError(null);
+                }}
+              >
+                {useRecovery
+                  ? t('auth.secondFactor.useTOTP')
+                  : t('auth.secondFactor.useRecoveryCode')}
+              </Anchor>
+            )}
           </Stack>
         </form>
       )}
