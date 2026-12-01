@@ -365,6 +365,39 @@ func (s *Service) DisconnectDrive(ctx context.Context, db Database, actor *audit
 	return nil
 }
 
+// LogSecrets は、ログの報告からマスクする値として、登録したクライアントシークレットと、Google Drive のリフレッシュトークンを返す
+// (#2328)。リフレッシュトークンを Google に拒まれた後も、DB に残る値は返す。
+func (s *Service) LogSecrets(ctx context.Context, db sqlc.DBTX) ([]string, error) {
+	q := sqlc.New(db)
+	secrets := []string{}
+	app, err := q.GetGoogleApp(ctx)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return nil, fmt.Errorf("failed to get the Google OAuth client: %w", err)
+	default:
+		secret, err := s.appBox.Open(app.ClientSecretEncrypted)
+		if err != nil {
+			return nil, fmt.Errorf("failed to decrypt the Google OAuth client secret: %w", err)
+		}
+		secrets = append(secrets, string(secret))
+	}
+	connection, err := q.GetGoogleDriveConnection(ctx)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return nil, fmt.Errorf("failed to get the Google Drive connection: %w", err)
+	default:
+		token, err := s.driveBox.Open(connection.RefreshTokenEncrypted)
+		if err != nil {
+			return nil, fmt.Errorf("failed to decrypt the Google Drive refresh token: %w", err)
+		}
+		secrets = append(secrets, string(token))
+	}
+
+	return secrets, nil
+}
+
 // completeDrive は、認可コードをトークンと引き換え、Google Drive の接続を保存する。
 func (s *Service) completeDrive(
 	ctx context.Context, db Database, principal *auth.Principal, row *sqlc.GoogleAuthorization, callback *Callback, client *auth.ClientInfo,
