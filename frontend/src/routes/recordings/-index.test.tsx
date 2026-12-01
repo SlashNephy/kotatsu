@@ -39,7 +39,7 @@ function recordingsRejectingBadRegexp(args: { filter?: { keywords?: KeywordFilte
 }
 
 describe('RecordingsPage', () => {
-  test('読めない正規表現で探しても、絞り込みのフォームを残し、直して探し直せる (#2391)', async () => {
+  test('読めない正規表現で探しても、絞り込みのフォームを残し、修正して探し直せる (#2391)', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const environment = createDemoEnvironment({ recordings: recordingsRejectingBadRegexp });
     const { router } = await renderRoute(Route, '/recordings/', '/recordings', environment);
