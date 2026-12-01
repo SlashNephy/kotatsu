@@ -411,6 +411,21 @@ function Reservations({ range }: { range: { now: number; from: string; to: strin
   // selecting は、まとめて操作する予約を選んでいるかどうか。selected は、選んだ予約の ID (#471)。
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const reservations: Reservation[] = [
+    ...data.reservations.edges.map((edge) => edge.node),
+    ...(extra?.nodes ?? []),
+  ]
+    .filter((node) => !removed.has(node.id))
+    .map((node) => ({
+      ...node,
+      startMs: Date.parse(node.startAt),
+      endMs: Date.parse(node.endAt),
+    }));
+  // targets は、まとめて操作する予約の ID。選んだ予約のうち、いま一覧に出しているものだけにする。
+  // 選んだ後に絞り込みを変えたり、行を個別に消したりしても、見えていない予約を操作しないためである。
+  const targets = reservations
+    .filter((reservation) => selected.has(reservation.id))
+    .map((reservation) => reservation.id);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [bulkResult, setBulkResult] = useState<{
     action: 'enabled' | 'disabled' | 'deleted';
@@ -461,7 +476,7 @@ function Reservations({ range }: { range: { now: number; from: string; to: strin
   const setEnabledMany = (enabled: boolean) => {
     setBulkError(false);
     setManyEnabled({
-      variables: { ids: [...selected], enabled },
+      variables: { ids: targets, enabled },
       onCompleted: (response, errors) =>
         errors != null && errors.length > 0
           ? bulkFailed()
@@ -472,7 +487,7 @@ function Reservations({ range }: { range: { now: number; from: string; to: strin
   const removeMany = () => {
     setBulkError(false);
     deleteMany({
-      variables: { ids: [...selected] },
+      variables: { ids: targets },
       onCompleted: (response, errors) =>
         errors != null && errors.length > 0
           ? bulkFailed()
@@ -480,16 +495,6 @@ function Reservations({ range }: { range: { now: number; from: string; to: strin
       onError: bulkFailed,
     });
   };
-  const reservations: Reservation[] = [
-    ...data.reservations.edges.map((edge) => edge.node),
-    ...(extra?.nodes ?? []),
-  ]
-    .filter((node) => !removed.has(node.id))
-    .map((node) => ({
-      ...node,
-      startMs: Date.parse(node.startAt),
-      endMs: Date.parse(node.endAt),
-    }));
   // 放送中の予約は、日付の見出しの前にまとめる。始まった日が前の日でも、いま録っていると分かるようにする。
   const onAir = reservations.filter((reservation) => reservation.startMs <= range.now);
   const groups = groupByDay(reservations.filter((reservation) => reservation.startMs > range.now));
@@ -591,30 +596,30 @@ function Reservations({ range }: { range: { now: number; from: string; to: strin
           <Button
             size="xs"
             variant="default"
-            disabled={selected.size === 0}
+            disabled={targets.length === 0}
             loading={settingMany}
             onClick={() => setEnabledMany(true)}
           >
-            {t('reservations.enableSelected', { count: selected.size })}
+            {t('reservations.enableSelected', { count: targets.length })}
           </Button>
           <Button
             size="xs"
             variant="default"
-            disabled={selected.size === 0}
+            disabled={targets.length === 0}
             loading={settingMany}
             onClick={() => setEnabledMany(false)}
           >
-            {t('reservations.disableSelected', { count: selected.size })}
+            {t('reservations.disableSelected', { count: targets.length })}
           </Button>
           <Button
             size="xs"
             color="red"
             variant="light"
             leftSection={<Trash2 size={14} aria-hidden />}
-            disabled={selected.size === 0}
+            disabled={targets.length === 0}
             onClick={() => setConfirmingDelete(true)}
           >
-            {t('reservations.deleteSelected', { count: selected.size })}
+            {t('reservations.deleteSelected', { count: targets.length })}
           </Button>
         </Group>
       )}
@@ -635,13 +640,20 @@ function Reservations({ range }: { range: { now: number; from: string; to: strin
         title={t('reservations.deleteSelectedTitle')}
       >
         <Stack>
-          <Text size="sm">{t('reservations.deleteSelectedConfirm', { count: selected.size })}</Text>
+          <Text size="sm">
+            {t('reservations.deleteSelectedConfirm', { count: targets.length })}
+          </Text>
           <Group justify="flex-end">
             <Button variant="default" onClick={() => setConfirmingDelete(false)}>
               {t('reservations.settings.cancel')}
             </Button>
-            <Button color="red" loading={deletingMany} onClick={removeMany}>
-              {t('reservations.deleteSelected', { count: selected.size })}
+            <Button
+              color="red"
+              loading={deletingMany}
+              disabled={targets.length === 0}
+              onClick={removeMany}
+            >
+              {t('reservations.deleteSelected', { count: targets.length })}
             </Button>
           </Group>
         </Stack>

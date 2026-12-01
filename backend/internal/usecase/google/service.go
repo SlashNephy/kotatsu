@@ -29,6 +29,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/oauth2"
 
+	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/googledrive"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
@@ -77,6 +78,8 @@ var (
 	ErrAuthorizationExpired = errors.New("the authorization has expired")
 	// ErrAuthorizationMismatch は、認可を始めたセッションと、戻ってきたリクエストが違うことを表す。
 	ErrAuthorizationMismatch = errors.New("the authorization does not match the session")
+	// ErrNotAdministrator は、認可を始めたユーザーが、戻ってきたときには管理者でないことを表す。
+	ErrNotAdministrator = errors.New("the user is no longer an administrator")
 	// ErrAccessDenied は、管理者が Google で認可を拒否したか、求めたスコープを許さなかったことを表す。
 	ErrAccessDenied = errors.New("the authorization was denied")
 	// ErrNoRefreshToken は、Google がリフレッシュトークンを返さなかったことを表す。
@@ -325,6 +328,11 @@ func (s *Service) Complete(ctx context.Context, db Database, principal *auth.Pri
 	}
 	switch row.Purpose {
 	case PurposeDrive:
+		// 始めてから戻ってくるまで (最長 10 分) の間に降格されていたら、接続しない (#2378)。
+		if principal.Role != domain.RoleAdmin {
+			return row.Purpose, ErrNotAdministrator
+		}
+
 		return row.Purpose, s.completeDrive(ctx, db, principal, &row, callback, client)
 	default:
 		return row.Purpose, fmt.Errorf("%w: unknown purpose %q", ErrAuthorizationMismatch, row.Purpose)
@@ -363,6 +371,39 @@ func (s *Service) DisconnectDrive(ctx context.Context, db Database, actor *audit
 	s.revoke(ctx, token)
 
 	return nil
+}
+
+// LogSecrets は、ログの報告からマスクする値として、登録したクライアントシークレットと、Google Drive のリフレッシュトークンを返す
+// (#2328)。リフレッシュトークンを Google に拒まれた後も、DB に残る値は返す。
+func (s *Service) LogSecrets(ctx context.Context, db sqlc.DBTX) ([]string, error) {
+	q := sqlc.New(db)
+	secrets := []string{}
+	app, err := q.GetGoogleApp(ctx)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return nil, fmt.Errorf("failed to get the Google OAuth client: %w", err)
+	default:
+		secret, err := s.appBox.Open(app.ClientSecretEncrypted)
+		if err != nil {
+			return nil, fmt.Errorf("failed to decrypt the Google OAuth client secret: %w", err)
+		}
+		secrets = append(secrets, string(secret))
+	}
+	connection, err := q.GetGoogleDriveConnection(ctx)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return nil, fmt.Errorf("failed to get the Google Drive connection: %w", err)
+	default:
+		token, err := s.driveBox.Open(connection.RefreshTokenEncrypted)
+		if err != nil {
+			return nil, fmt.Errorf("failed to decrypt the Google Drive refresh token: %w", err)
+		}
+		secrets = append(secrets, string(token))
+	}
+
+	return secrets, nil
 }
 
 // completeDrive は、認可コードをトークンと引き換え、Google Drive の接続を保存する。

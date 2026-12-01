@@ -11,7 +11,11 @@ import { PreferencesSync } from '../settings/PreferencesSync';
 
 import { UserMenu } from '../auth/UserMenu';
 import UserMenuQueryNode from '../auth/__generated__/UserMenuQuery.graphql';
-import { DataChangesProvider, DataChangesSubscriber } from '../changes/DataChanges';
+import {
+  DataChangesProvider,
+  DataChangesSubscriber,
+  useSessionChecks,
+} from '../changes/DataChanges';
 import { ColorSchemeToggle, ErrorBoundary, useDocumentTitle, useThemeColor } from '../futon';
 import { NotificationBell } from '../notifications/NotificationBell';
 import { HeaderSearch } from '../search/HeaderSearch';
@@ -213,10 +217,19 @@ const rootViewerQuery = graphql`
 // ViewerGate は、自分のユーザーを読めたときだけ children を出す。読めなければ、読み込みが例外を投げる。
 // 失敗した読み込みは Relay が保持しているので、ErrorBoundary が描き直すときに読み直す。読めた後は、ストアの値を使う。
 // ヘッダーが読むクエリは、自分のユーザーを読み終えてから送ると、その分だけ仮のヘッダーが長く出るので、同時に送り始める。
+// データの変更の購読がログインしていないために拒否されたら、ストアの値を使わずに読み直す (#2338)。
+// セッションが切れていれば、読み込みが 401 で失敗し、ログインしていないときの fallback になる。
 function ViewerGate({ children }: { children: ReactNode }) {
   const environment = useRelayEnvironment();
+  const sessionChecks = useSessionChecks();
   useState(() => prefetchHeaderQueries(environment));
-  useLazyLoadQuery<RootViewerQuery>(rootViewerQuery, {}, { fetchPolicy: 'store-or-network' });
+  useLazyLoadQuery<RootViewerQuery>(
+    rootViewerQuery,
+    {},
+    sessionChecks === 0
+      ? { fetchPolicy: 'store-or-network' }
+      : { fetchPolicy: 'network-only', fetchKey: `session${sessionChecks}` },
+  );
 
   return children;
 }

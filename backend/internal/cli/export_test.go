@@ -4,6 +4,10 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"time"
+
+	"github.com/SlashNephy/kotatsu/internal/usecase/google"
+	"github.com/SlashNephy/kotatsu/internal/usecase/logreport"
 )
 
 // RunAlongside は、テストから runAlongside を呼ぶために公開する。
@@ -31,4 +35,14 @@ var ErrSourcePassword = errSourcePassword
 // Traceable は、テストから traceable を呼ぶために公開する。
 func Traceable(r *http.Request) bool {
 	return traceable(r)
+}
+
+// NewLogReport は、テストから newLogReport を呼ぶために公開する。DB に暗号化して持つ秘密を扱う部品は、deps から作る。
+func NewLogReport(deps *Deps, googleService *google.Service) (*logreport.Service, error) {
+	sealed, err := newSealedStores(deps, slog.New(slog.DiscardHandler))
+	if err != nil {
+		return nil, err
+	}
+
+	return newLogReport(deps, sealed, googleService, time.UTC, nil), nil
 }

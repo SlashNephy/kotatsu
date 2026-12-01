@@ -35,19 +35,31 @@ export function useAutoSaveField<V, D>({
   const [base, setBase] = useState(value);
   // showError は、保存しようとして読めなかったかどうか。打っている途中に理由を出さないよう、保存しようとするまでは出さない。
   const [showError, setShowError] = useState(false);
-  // committed は、保存に渡し、まだ保存してある値に届いていない値。Enter の後に欄を離れたとき (再認証の画面に
-  // フォーカスを取られたときを含む) に、同じ値を重ねて送らないために持つ。保存できなかったら消し、送り直せるようにする。
+  // committed は、最後に保存に渡し、まだ保存してある値に届いていない値。
+  // 保存して読み直すまでは、value はその前の値のままなので、保存するかどうかは value でなくこの値と比較する (#2336)。
+  // Enter の後に欄を離れたとき (再認証の画面にフォーカスを取られたときを含む) に、同じ値を重ねて送らないためにも使う。
+  // 保存できなかったら消し、送り直せるようにする。
   const [committed, setCommitted] = useState<{ value: V } | null>(null);
+  // inFlight は、保存に渡し、まだ終わっていない保存の数。
+  const [inFlight, setInFlight] = useState(0);
   // 描画の中で、前に受け取った値と比較して入れ直す。effect で入れ直すと、古い入力で一度描いてしまう。
   if (!equals(value, base)) {
     setBase(value);
-    setDraft(toDraft(value));
-    setShowError(false);
-    setCommitted(null);
+    // 保存が終わっていない間に届いた値は、前の保存を読み直したものなので、後から送った値の入力を上書きしない (#2336)。
+    if (inFlight === 0) {
+      if (committed !== null && equals(value, committed.value)) {
+        // 送った値が届いた。入力は送った値か、その後に打った値なので、そのままにする。
+        setCommitted(null);
+      } else {
+        setDraft(toDraft(value));
+        setShowError(false);
+        setCommitted(null);
+      }
+    }
   }
   const parsed = parse(draft);
 
-  // commit は、入力 (next を渡したらそれ) を読み、保存してある値と違えば保存する。
+  // commit は、入力 (next を渡したらそれ) を読み、保存してある値 (送った値があればそれ) と違えば保存する。
   const commit = (next: D = draft) => {
     if (next !== draft) {
       setDraft(next);
@@ -64,16 +76,16 @@ export function useAutoSaveField<V, D>({
     if (normalized !== next) {
       setDraft(normalized);
     }
-    if (
-      equals(result.value, value) ||
-      (committed !== null && equals(result.value, committed.value))
-    ) {
+    if (equals(result.value, committed !== null ? committed.value : value)) {
       return;
     }
     const sent = { value: result.value };
     setCommitted(sent);
+    setInFlight((count) => count + 1);
     void onSave(result.value).then((ok) => {
+      setInFlight((count) => count - 1);
       if (!ok) {
+        // 後から別の値を送っていれば、そちらを残す。
         setCommitted((current) => (current === sent ? null : current));
       }
     });

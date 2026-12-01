@@ -107,8 +107,10 @@ func streamKind(streamType uint8) StreamKind {
 type programTable struct {
 	// patVersion は、最後に読んだ PAT の version_number。まだ読んでいなければ -1。
 	patVersion int
-	// pmtPIDs は、program_number から PMT の PID への対応。program_number 0 (NIT) は含めない。
+	// pmtPIDs は、program_number から PMT の PID への対応。program_number 0 (NIT) は含めない。maxPrograms までに抑える。
 	pmtPIDs map[uint16]uint16
+	// isPMT は、pmtPIDs にある PMT の PID の集合。パケットごとに見分けるので、PID (13 ビット) を添字にしたビットの並びにする。
+	isPMT [pidCount / 64]uint64
 	// programs は、program_number ごとの、最後に読んだ PMT の内容。
 	programs map[uint16]*Program
 	// generation は、PAT か PMT を読んで構成が変わるたびに増える。
@@ -117,19 +119,31 @@ type programTable struct {
 	transportStreamID *uint16
 }
 
+// maxPrograms は、PAT から集める番組の数の上限 (#2373)。上限に達した後は、新しい番組を足さない。
+// 細工したファイルで番組を増やし、メモリと時間を使わせないためである。
+const maxPrograms = 256
+
+// pidCount は、PID (13 ビット) の取りうる値の数。
+const pidCount = 1 << 13
+
 func newProgramTable() *programTable {
-	return &programTable{patVersion: -1, pmtPIDs: map[uint16]uint16{}, programs: map[uint16]*Program{}, generation: 0, transportStreamID: nil}
+	return &programTable{
+		patVersion: -1, pmtPIDs: map[uint16]uint16{}, isPMT: [pidCount / 64]uint64{}, programs: map[uint16]*Program{}, generation: 0,
+		transportStreamID: nil,
+	}
 }
 
 // isPMTPID は、pid が PAT に書かれた PMT の PID かどうかを返す。
 func (t *programTable) isPMTPID(pid uint16) bool {
-	for _, pmtPID := range t.pmtPIDs {
-		if pmtPID == pid {
-			return true
-		}
-	}
+	return pid < pidCount && t.isPMT[pid/64]&(1<<(pid%64)) != 0
+}
 
-	return false
+// rebuildPMTPIDs は、pmtPIDs から PMT の PID の集合を作り直す。
+func (t *programTable) rebuildPMTPIDs() {
+	clear(t.isPMT[:])
+	for _, pid := range t.pmtPIDs {
+		t.isPMT[pid/64] |= 1 << (pid % 64)
+	}
 }
 
 // handlePAT は PAT のセクションを読む。バージョンが変わったら、PAT から消えた番組の構成も破棄する。
@@ -153,7 +167,11 @@ func (t *programTable) handlePAT(section []byte) {
 		if number == 0 {
 			continue
 		}
-		if current, ok := t.pmtPIDs[number]; !ok || current != pid {
+		current, ok := t.pmtPIDs[number]
+		if !ok && len(t.pmtPIDs) >= maxPrograms {
+			continue
+		}
+		if !ok || current != pid {
 			t.pmtPIDs[number] = pid
 			changed = true
 		}
@@ -164,6 +182,7 @@ func (t *programTable) handlePAT(section []byte) {
 		return !ok
 	})
 	if changed {
+		t.rebuildPMTPIDs()
 		t.generation++
 	}
 }

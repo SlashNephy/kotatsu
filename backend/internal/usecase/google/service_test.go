@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -41,9 +42,12 @@ type fixture struct {
 	clock   *clocktest.Fake
 	fake    *googletest.Server
 	service *google.Service
-	admin   *auth.Principal
-	other   *auth.Principal
-	client  *auth.ClientInfo
+	// transport は、モックの Google の HTTP の接続。ほかのテストのサーバーを閉じると http.DefaultTransport の接続も閉じられるので、
+	// 認可の画面を開くときも、このサーバーのものを使う。
+	transport http.RoundTripper
+	admin     *auth.Principal
+	other     *auth.Principal
+	client    *auth.ClientInfo
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -65,7 +69,7 @@ func newFixture(t *testing.T) *fixture {
 	})
 	require.NoError(t, err)
 	f := &fixture{
-		pool: pool, clock: clk, fake: fake, service: service, admin: nil, other: nil,
+		pool: pool, clock: clk, fake: fake, service: service, transport: server.Client().Transport, admin: nil, other: nil,
 		client: &auth.ClientInfo{UserAgent: "test", SourceIP: netip.MustParseAddr("127.0.0.1"), Host: "kotatsu.test", Secure: false},
 	}
 	f.admin = f.login(t, "admin", domain.RoleAdmin)
@@ -103,7 +107,7 @@ func (f *fixture) authorize(t *testing.T) url.Values {
 	assert.Equal(t, "consent", query.Get("prompt"))
 	assert.Equal(t, "S256", query.Get("code_challenge_method"))
 	assert.Equal(t, origin+"/internal/auth/google/callback", query.Get("redirect_uri"))
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Transport: f.transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, authURL, http.NoBody)
 	require.NoError(t, err)
 	res, err := client.Do(req)
@@ -243,6 +247,17 @@ func TestCompleteRejects(t *testing.T) {
 			wantErr: google.ErrAccessDenied,
 		},
 		{name: "no refresh token", change: func(f *fixture, _ url.Values) *auth.Principal { return f.admin }, omitRefreshToken: true, wantErr: google.ErrNoRefreshToken},
+		{
+			// 始めた後に、管理者でなくなった。セッションの Principal のロールはリクエストのたびに DB から読み直している。
+			name: "demoted after beginning",
+			change: func(f *fixture, _ url.Values) *auth.Principal {
+				demoted := *f.admin
+				demoted.Role = domain.RoleMember
+
+				return &demoted
+			},
+			wantErr: google.ErrNotAdministrator,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -328,4 +343,55 @@ func TestUpdateApp(t *testing.T) {
 	_, err = f.service.Drive(t.Context(), f.pool)
 	require.ErrorIs(t, err, google.ErrNotConnected)
 	assert.Len(t, f.fake.Revoked(), 1)
+}
+
+// TestLogSecrets は、ログの報告からマスクする値として、登録したクライアントシークレットと、接続した Google Drive の
+// リフレッシュトークンを返すことを確認する (#2328)。リフレッシュトークンを Google に拒まれた後も、DB に残る値は返す。
+func TestLogSecrets(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// register はクライアントを登録するか、connect は Google Drive を接続するか、revoke は接続にマークを付けるか。
+		register, connect, revoke bool
+		// want は、リフレッシュトークンのほかに返す値。wantRefresh は、リフレッシュトークンも返すか。
+		want        []string
+		wantRefresh bool
+	}{
+		{name: "nothing registered", register: false, connect: false, revoke: false, want: []string{}, wantRefresh: false},
+		{name: "client only", register: true, connect: false, revoke: false, want: []string{clientSecret}, wantRefresh: false},
+		{name: "drive connected", register: true, connect: true, revoke: false, want: []string{clientSecret}, wantRefresh: true},
+		{name: "refresh token rejected", register: true, connect: true, revoke: true, want: []string{clientSecret}, wantRefresh: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			if tt.register {
+				f.registerApp(t)
+			}
+			if tt.connect {
+				_, err := f.complete(t, f.admin, f.authorize(t))
+				require.NoError(t, err)
+			}
+			if tt.revoke {
+				f.fake.RevokeAll()
+				_, err := f.service.DriveClient(f.service.DriveTokens(f.pool)).Get(t.Context(), "a")
+				require.ErrorIs(t, err, google.ErrNotConnected)
+			}
+
+			secrets, err := f.service.LogSecrets(t.Context(), f.pool)
+			require.NoError(t, err)
+			want := tt.want
+			if tt.wantRefresh {
+				// 外すと、保存していたリフレッシュトークンを Google で取り消すので、取り消したトークンから平文を知る。
+				require.NoError(t, f.service.DisconnectDrive(t.Context(), f.pool, audit.User(f.admin.UserID)))
+				revoked := f.fake.Revoked()
+				require.NotEmpty(t, revoked)
+				want = append(slices.Clone(want), revoked[len(revoked)-1])
+			}
+			assert.NotNil(t, secrets)
+			assert.ElementsMatch(t, want, secrets)
+		})
+	}
 }

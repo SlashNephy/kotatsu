@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next';
 
+import { useTimeZone } from '../futon/timeZone';
 import { broadcastTime, formatClock, formatDuration, type Gap } from '../yunomi/position';
 import { watchCommentsHeight } from '../yunomi/WatchLayout';
 import { CommentList } from './CommentList';
@@ -58,10 +59,10 @@ export function jikkyoListedCount(
 }
 
 // labelCache は、コメントごとに作った時刻の文字。一覧は、コメントが流れるたびに作り直すので、作り直すたびに全部の時刻を
-// 書き直さないよう、コメントごとに一度だけ作る。録り始めや途切れた区間や位置のずれが変わったら、作り直す。
+// 書き直さないよう、コメントごとに一度だけ作る。録り始めや途切れた区間や位置のずれやタイムゾーンが変わったら、作り直す。
 const labelCache = new WeakMap<
   JikkyoComment,
-  { recordedFrom: string | null; gaps: readonly Gap[]; offset: number; label: string }
+  { recordedFrom: string | null; gaps: readonly Gap[]; offset: number; zone: string; label: string }
 >();
 
 function commentLabel(
@@ -69,13 +70,15 @@ function commentLabel(
   offset: number,
   recordedFrom: string | null,
   gaps: readonly Gap[],
+  zone: string,
 ): string {
   const cached = labelCache.get(comment);
   if (
     cached !== undefined &&
     cached.recordedFrom === recordedFrom &&
     cached.gaps === gaps &&
-    cached.offset === offset
+    cached.offset === offset &&
+    cached.zone === zone
   ) {
     return cached.label;
   }
@@ -83,8 +86,8 @@ function commentLabel(
   const label =
     recordedFrom === null
       ? formatDuration(seconds)
-      : formatClock(broadcastTime(recordedFrom, gaps, seconds));
-  labelCache.set(comment, { recordedFrom, gaps, offset, label });
+      : formatClock(broadcastTime(recordedFrom, gaps, seconds), zone);
+  labelCache.set(comment, { recordedFrom, gaps, offset, zone, label });
 
   return label;
 }
@@ -111,12 +114,13 @@ export function RecordedJikkyoList({
   // onMuteUser は、行から、そのコメントを書いたユーザーをミュートする (#767)。渡さなければ、メニューに出さない。
   onMuteUser?: (userId: string) => void;
 }) {
+  const zone = useTimeZone();
   // 全画面の間は、一覧が描き直さないので、作らない。
   const rows = frozen
     ? []
     : listedUntil(comments, count).map(({ index, comment }) => ({
         key: index,
-        label: commentLabel(comment, offset, recordedFrom, gaps),
+        label: commentLabel(comment, offset, recordedFrom, gaps, zone),
         content: comment.content,
         ...(comment.userId === undefined ? {} : { userId: comment.userId }),
       }));

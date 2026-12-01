@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/go-webauthn/webauthn/protocol"
@@ -28,7 +29,8 @@ var ErrUnsupportedSecondFactor = errors.New("unsupported second factor; use totp
 // Reauthenticate は、ログイン中のセッションのまま、パスワードと第二要素 (TOTP かリカバリーコード) を確認し、
 // セッションの認証の日時を更新する (設計書 9.5)。更新した日時を返す。
 //
-// 失敗は、パスワードでのログインと同じく、アカウント単位と IP 単位で数えて待たせる。
+// 失敗は、パスワードでのログインと同じく、アカウントと IP の組と、IP 単位で数えて待たせる。
+// 第二要素の失敗は、ログインと同じく、IP を問わずアカウント単位でも数える。
 // パスワードが合っていても、第二要素を総当たりで当てさせないためである。
 func (l *Logins) Reauthenticate(
 	ctx context.Context,
@@ -48,14 +50,17 @@ func (l *Logins) Reauthenticate(
 	}
 	now := l.clock.Now()
 	keys := throttleKeys(user.Username, client.SourceIP)
+	secondFactorKey := secondFactorThrottleKey(user.ID)
+	// 第二要素の待ち時間の中なら、パスワードも確認せずに待たせる。
+	checked := append(slices.Clone(keys), secondFactorKey)
 
 	var verifyErr error
 	// パスワードでのログインと同じく、制限のキーをロックしてから、待ち時間を確認して検証する (#542)。
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		if err := lockThrottleKeys(ctx, tx, keys); err != nil {
+		if err := lockThrottleKeys(ctx, tx, checked); err != nil {
 			return err
 		}
-		if err := checkThrottleIn(ctx, tx, keys, now); err != nil {
+		if err := checkThrottleIn(ctx, tx, checked, now); err != nil {
 			return err
 		}
 		var hash *string
@@ -76,15 +81,20 @@ func (l *Logins) Reauthenticate(
 		default:
 			verifyErr, failed = l.factors.UseRecoveryCode(ctx, tx, user.ID, code), string(method)
 		}
-		if errors.Is(verifyErr, ErrInvalidCredentials) || errors.Is(verifyErr, ErrInvalidSecondFactor) {
+		if errors.Is(verifyErr, ErrInvalidCredentials) {
 			// 失敗は、ロールバックせずに数えて残す。
 			return l.recordFailure(ctx, tx, keys, &user.ID, user.Username, client, now, actionReauthenticationFailed, failed)
+		}
+		if errors.Is(verifyErr, ErrInvalidSecondFactor) {
+			return l.recordFailure(ctx, tx, checked, &user.ID, user.Username, client, now, actionReauthenticationFailed, failed)
 		}
 		if verifyErr != nil {
 			return verifyErr
 		}
-		if err := sqlc.New(tx).ResetLoginThrottle(ctx, keys[0]); err != nil {
-			return fmt.Errorf("failed to reset the login throttle: %w", err)
+		for _, key := range []string{pairThrottleKey(user.Username, client.SourceIP), secondFactorKey.key} {
+			if err := sqlc.New(tx).ResetLoginThrottle(ctx, key); err != nil {
+				return fmt.Errorf("failed to reset the login throttle: %w", err)
+			}
 		}
 
 		return l.markReauthenticated(ctx, tx, principal, method, client, now)

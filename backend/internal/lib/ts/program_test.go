@@ -476,3 +476,128 @@ func TestAnalyzerContinuityAcrossECMChanges(t *testing.T) {
 		})
 	}
 }
+
+// patEntry は、PAT の 1 つの番組。
+type patEntry struct {
+	number uint16
+	pid    uint16
+}
+
+// orderedPATSection は、entries の順に番組を載せた PAT を作る。
+func orderedPATSection(version byte, entries ...patEntry) []byte {
+	body := make([]byte, 0, 4*len(entries))
+	for _, e := range entries {
+		body = binary.BigEndian.AppendUint16(body, e.number)
+		body = binary.BigEndian.AppendUint16(body, 0xE000|e.pid)
+	}
+
+	return section(0x00, 0x7FE0, version, body)
+}
+
+// numberedPMTSection は、program_number が number で、映像のストリームを 1 つ持つ PMT を作る。
+func numberedPMTSection(number uint16) []byte {
+	body := []byte{0xE1, 0x11, 0xF0, 0x00, 0x02}
+	body = binary.BigEndian.AppendUint16(body, 0xE111)
+	body = binary.BigEndian.AppendUint16(body, 0xF000)
+
+	return section(0x02, number, 0, body)
+}
+
+// TestAnalyzerProgramLimit は、PAT から集める番組の数を上限までに抑え、上限の後の番組の PMT を読まないことを確認する (#2373)。
+// PMT の PID かどうかは、すべてのパケットで見分けるので、細工したファイルで番組を増やして時間を使わせないためである。
+// 同じ PMT の PID を複数の番組で分け合うときと、バージョンを変えずに PID を移したときも、PMT の PID を正しく見分けることを確認する。
+func TestAnalyzerProgramLimit(t *testing.T) {
+	t.Parallel()
+
+	const limit = ts.MaxProgramsForTest
+	// many は、番組 1 から count までを、PMT の PID 0x0100 からに 1 つずつ割り当てる。
+	many := func(count int) []patEntry {
+		entries := make([]patEntry, 0, count)
+		for i := range count {
+			entries = append(entries, patEntry{number: uint16(i + 1), pid: uint16(0x0100 + i)})
+		}
+
+		return entries
+	}
+	tests := []struct {
+		name string
+		pats [][]byte
+		// pmts は、PMT を送る PID と program_number の組。
+		pmts []patEntry
+		want []uint16
+	}{
+		{
+			name: "上限までの番組の PMT は読む",
+			pats: [][]byte{orderedPATSection(0, many(limit)...)},
+			pmts: []patEntry{{number: 1, pid: 0x0100}, {number: limit, pid: 0x0100 + limit - 1}},
+			want: []uint16{1, limit},
+		},
+		{
+			name: "上限の後の番組の PMT は読まない",
+			pats: [][]byte{orderedPATSection(0, many(limit+1)...)},
+			pmts: []patEntry{{number: 1, pid: 0x0100}, {number: limit + 1, pid: 0x0100 + limit}},
+			want: []uint16{1},
+		},
+		{
+			name: "同じバージョンのセクションを重ねても、上限の後の番組は足さない",
+			pats: [][]byte{orderedPATSection(0, many(limit)...), orderedPATSection(0, patEntry{number: 0xFFFF, pid: 0x1FF0})},
+			pmts: []patEntry{{number: 0xFFFF, pid: 0x1FF0}},
+			want: []uint16{},
+		},
+		{
+			name: "上限に達した後も、既にある番組の PID は移す",
+			pats: [][]byte{orderedPATSection(0, many(limit)...), orderedPATSection(0, patEntry{number: 1, pid: 0x1FF0})},
+			pmts: []patEntry{{number: 1, pid: 0x1FF0}},
+			want: []uint16{1},
+		},
+		{
+			name: "PMT の PID を分け合う番組の一方を移しても、もう一方の PMT を読む",
+			pats: [][]byte{
+				orderedPATSection(0, patEntry{number: 1, pid: 0x0100}, patEntry{number: 2, pid: 0x0100}),
+				orderedPATSection(0, patEntry{number: 1, pid: 0x0101}),
+			},
+			pmts: []patEntry{{number: 1, pid: 0x0101}, {number: 2, pid: 0x0100}},
+			want: []uint16{1, 2},
+		},
+		{
+			name: "バージョンが変わって PAT から消えた PID の PMT は読まない",
+			pats: [][]byte{
+				orderedPATSection(0, patEntry{number: 1, pid: 0x0100}, patEntry{number: 2, pid: 0x0101}),
+				orderedPATSection(1, patEntry{number: 1, pid: 0x0100}),
+			},
+			pmts: []patEntry{{number: 1, pid: 0x0100}, {number: 2, pid: 0x0101}},
+			want: []uint16{1},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			analyzer := ts.NewAnalyzer(nil)
+			cc := map[uint16]*byte{}
+			counter := func(pid uint16) *byte {
+				if cc[pid] == nil {
+					cc[pid] = new(byte(0))
+				}
+
+				return cc[pid]
+			}
+			for _, p := range psiPackets(0, counter(0), tt.pats...) {
+				_, err := analyzer.Write(p)
+				require.NoError(t, err)
+			}
+			for _, pmt := range tt.pmts {
+				for _, p := range psiPackets(pmt.pid, counter(pmt.pid), numberedPMTSection(pmt.number)) {
+					_, err := analyzer.Write(p)
+					require.NoError(t, err)
+				}
+			}
+			programs := analyzer.Stats().Programs
+			got := make([]uint16, 0, len(programs))
+			for _, program := range programs {
+				got = append(got, program.Number)
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

@@ -125,11 +125,11 @@ func TestSecondFactorFailuresThrottle(t *testing.T) {
 	_, _, err = f.logins.Password(t.Context(), f.db, loginName, loginPhrase, f.client)
 	require.ErrorIs(t, err, auth.ErrThrottled)
 
-	// 待ち時間が過ぎれば、第二要素まで確認してログインでき、アカウントの失敗の回数は消える。
+	// 待ち時間が過ぎれば、第二要素まで確認してログインでき、アカウントと IP の組の失敗の回数は消える。
 	f.clock.Advance(throttled.RetryAfter)
 	_, err = f.logins.CompleteWithTOTP(t.Context(), f.db, token, f.totpCode(t, secret), f.client)
 	require.NoError(t, err)
-	assert.Zero(t, f.count(t, "SELECT count(*) FROM login_throttles WHERE key LIKE 'account:%' AND failures > 0"))
+	assert.Zero(t, f.count(t, "SELECT count(*) FROM login_throttles WHERE key LIKE 'account-ip:%' AND failures > 0"))
 }
 
 func TestLoginWithRecoveryCode(t *testing.T) {

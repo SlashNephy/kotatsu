@@ -1,4 +1,4 @@
-import { createClient, type Client } from 'graphql-sse';
+import { createClient } from 'graphql-sse';
 import {
   Environment,
   Network,
@@ -12,6 +12,7 @@ import {
 
 import { retryDelayMs, serverConnections } from './connection';
 import { GraphQLRequestError } from './requestError';
+import { isTransientStatus } from './transient';
 import { withTransientRetry } from './withTransientRetry';
 
 export { GraphQLRequestError } from './requestError';
@@ -52,6 +53,30 @@ type ErrorBody = {
   errors?: { message?: string; extensions?: { code?: string } }[];
 };
 
+// isJSONResponse は、応答が JSON かどうかを返す。
+function isJSONResponse(response: Response): boolean {
+  return (response.headers.get('Content-Type') ?? '').startsWith('application/json');
+}
+
+// requestErrorOf は、GraphQL の処理に入る前に拒否された応答 (401 など) や、JSON でない応答を、エラーコードを持つ GraphQLRequestError にする。
+async function requestErrorOf(response: Response): Promise<GraphQLRequestError> {
+  if (!isJSONResponse(response)) {
+    return new GraphQLRequestError(
+      `unexpected response (HTTP ${response.status})`,
+      response.status,
+      undefined,
+    );
+  }
+  const body = (await response.json()) as ErrorBody;
+  const first = body.errors?.[0];
+
+  return new GraphQLRequestError(
+    first?.message ?? `HTTP ${response.status}`,
+    response.status,
+    first?.extensions?.code,
+  );
+}
+
 // fetchQuery は、query と mutation を POST の JSON で送る。
 // tenban は、CSRF を防ぐため、GET と JSON でない POST を受け付けない (設計書 9.5)。
 // GraphQL の処理の中で起きたエラーは 200 で返り、Relay がエラーとして扱う。
@@ -68,44 +93,47 @@ export const fetchQuery: FetchFunction = async (
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ query: operation.text, variables }),
   });
-  if (!(response.headers.get('Content-Type') ?? '').startsWith('application/json')) {
-    throw new GraphQLRequestError(
-      `unexpected response (HTTP ${response.status})`,
-      response.status,
-      undefined,
-    );
-  }
-  const body: unknown = await response.json();
-  if (!response.ok) {
-    const first = (body as ErrorBody).errors?.[0];
-    throw new GraphQLRequestError(
-      first?.message ?? `HTTP ${response.status}`,
-      response.status,
-      first?.extensions?.code,
-    );
+  if (!response.ok || !isJSONResponse(response)) {
+    throw await requestErrorOf(response);
   }
 
-  return body as GraphQLResponse;
+  return (await response.json()) as GraphQLResponse;
 };
-
-let sseClient: Client | undefined;
 
 // subscribe は、subscription を graphql-sse で受け取る。tenban は、同じエンドポイントで SSE を返す。
 // 接続が切れたら、上限なしにつなぎ直す。graphql-sse の既定 (5 回、約 30 秒) で諦めると、
 // サーバーの再起動などの後、ページを読み込み直すまで変更が届かなくなるため (#503)。
 // つなぎ直している間は、serverConnections に通知し、ヘッダーにマークを出す。
-const subscribe: SubscribeFunction = (operation, variables) => {
-  sseClient ??= createClient({
-    url: endpoint,
-    credentials: 'same-origin',
-    retryAttempts: Infinity,
-    retry: (retries) =>
-      new Promise((resolve) => setTimeout(resolve, retryDelayMs(retries, Math.random()))),
-  });
-  const client = sseClient;
-
-  return Observable.create<GraphQLResponse>((sink) => {
+// ただし、401 のように、つなぎ直しても変わらない応答が返ったら打ち切り、GraphQLRequestError で終える (#2338)。
+// graphql-sse は、失敗した応答をすべてつなぎ直すので、fetchFn で応答を見て、次のつなぎ直しの前に retry で止める。
+// 応答から作ったエラーを入れておく変数を subscription ごとに分けるため、クライアントも subscription ごとに作る。
+export const subscribe = ((operation, variables) =>
+  Observable.create<GraphQLResponse>((sink) => {
     const connection = serverConnections.track();
+    // fatal は、つなぎ直しても変わらない応答から作ったエラー。
+    let fatal: GraphQLRequestError | undefined;
+    const client = createClient({
+      url: endpoint,
+      credentials: 'same-origin',
+      retryAttempts: Infinity,
+      fetchFn: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const response = await fetch(input, init);
+        if (!response.ok && !isTransientStatus(response.status)) {
+          fatal = await requestErrorOf(response.clone()).catch(
+            () => new GraphQLRequestError(`HTTP ${response.status}`, response.status, undefined),
+          );
+        }
+
+        return response;
+      },
+      // graphql-sse は、retry が投げたエラーを、つなぎ直さずに subscription のエラーにする。
+      retry: async (retries) => {
+        if (fatal !== undefined) {
+          throw fatal;
+        }
+        await new Promise((resolve) => setTimeout(resolve, retryDelayMs(retries, Math.random())));
+      },
+    });
     const dispose = client.subscribe(
       { query: operation.text ?? '', variables },
       {
@@ -133,8 +161,7 @@ const subscribe: SubscribeFunction = (operation, variables) => {
       connection.release();
       dispose();
     };
-  });
-};
+  })) satisfies SubscribeFunction;
 
 export function createEnvironment(): Environment {
   return new Environment({

@@ -299,12 +299,9 @@ func (s *streamer) readIndex(index *kago.Location) ([]ts.IndexEntry, error) {
 func (s *streamer) write(ctx context.Context, w io.Writer, tl timeline, pieces []*piece) error {
 	var last *segment
 	for {
-		for _, p := range pieces {
-			// joined は、前のセグメントに続けて流すかどうか。最初の範囲は、プレイヤーが読み始めるところなので、つなぎ目にならない。
-			if err := s.servePiece(ctx, w, tl, p, last != nil); err != nil {
-				return err
-			}
-			last = p.segment
+		var err error
+		if last, err = s.serve(ctx, w, tl, pieces, last); err != nil {
+			return err
 		}
 		pieces = []*piece{}
 		inProgress, err := tl.inProgress(ctx)
@@ -333,10 +330,25 @@ func (s *streamer) write(ctx context.Context, w io.Writer, tl timeline, pieces [
 	}
 }
 
+// serve は、pieces を順に流し、最後に流したセグメントを返す。last は、その前に流したセグメントで、なければ nil。
+// 後に並ぶセグメントは探さない。
+func (s *streamer) serve(ctx context.Context, w io.Writer, tl timeline, pieces []*piece, last *segment) (*segment, error) {
+	for _, p := range pieces {
+		// joined は、前のセグメントに続けて流すかどうか。最初の範囲は、プレイヤーが読み始めるところなので、つなぎ目にならない。
+		if err := s.servePiece(ctx, w, tl, p, last != nil); err != nil {
+			return last, err
+		}
+		last = p.segment
+	}
+
+	return last, nil
+}
+
 // following は、流し終えた last より後に並ぶセグメントを、互いの重なりを切り詰めて返す。セグメントは始まりの順に並ぶ。
 // last は最後まで流したので、last と次のセグメントの重なりは、次のセグメントの側で、last の最後の I フレームより後から流して切り詰める。
 // 次のセグメントが last の続き (continues) なら、バイトをそのままつなぐので、始まりから流す。
 // 次のセグメントのインデックスがまだ追いついていなければ、wait を true にして、何も返さない。
+// 書き終えたのにインデックスのない次のセグメントは、始まりから流す。
 func (s *streamer) following(ctx context.Context, tl timeline, last *segment, inProgress bool) ([]*piece, bool, error) {
 	loadCtx, cancel := context.WithTimeout(ctx, database.FallbackQueryTimeout)
 	defer cancel()
@@ -363,9 +375,13 @@ func (s *streamer) following(ctx context.Context, tl timeline, last *segment, in
 	// 録画が終わっていれば、書いている途中のセグメントも、もう伸びない。
 	growing := next.segment.open && inProgress
 	if len(next.segment.index) == 0 {
-		// 書き始めたばかりのセグメントには、まだインデックスがない。インデックスができるまで待たないと、重なりを切り詰められない。
-		// インデックスを作れなかったセグメントは、書き終えてから、始まりから流す。
-		return []*piece{}, growing, nil
+		if growing {
+			// 書き始めたばかりのセグメントには、まだインデックスがない。インデックスができるまで待たないと、重なりを切り詰められない。
+			return []*piece{}, true, nil
+		}
+
+		// インデックスを作れなかったセグメントは、書き終えたら、重なりを切り詰めずに始まりから流す (設計書 7.2)。
+		return pieces, false, nil
 	}
 	tail := lastIndex[len(lastIndex)-1].PTS
 	for _, entry := range next.segment.index {

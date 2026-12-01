@@ -13,9 +13,9 @@ SELECT id FROM services ORDER BY id;
 -- name: InsertImportedRecording :exec
 -- 取り込んだ、録画を終えた録画を記録する。予約とは結び付けない。
 -- PID ごとの内訳がないので、ドロップはすべて判定に数える (設計書 5.3)。
-INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, name_normalized, description_normalized,
+INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, extended, genres, name_normalized, description_normalized,
   start_at, end_at, state, failure_reason, protected, drops, judged_drops, errors, scrambled, recorded_from, recorded_until, created_at, updated_at)
-VALUES (@id, NULL, @service_id, sqlc.narg(event_id), @name, @description, @name_normalized, @description_normalized,
+VALUES (@id, NULL, @service_id, sqlc.narg(event_id), @name, @description, @extended, @genres, @name_normalized, @description_normalized,
   @start_at, @end_at, @state, NULL,
   @protected, @drops, @drops, @errors, @scrambled, @start_at, @end_at, @now, @now);
 

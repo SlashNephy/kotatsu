@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"time"
+	"uuid"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
@@ -21,10 +22,16 @@ type Authorizer struct {
 	signer *stream.Signer
 	users  *auth.URLUsers
 	gate   URLGate
-	clock  clock.Clock
-	// recheck は、署名付き URL で配信している間に、続けてよいかを確認し直す間隔。
+	// sessionRole は、セッションの Cookie で配信している間に、セッションが今も使えるかを確認し、ユーザーの今のロールを返す。
+	sessionRole SessionRoleFunc
+	clock       clock.Clock
+	// recheck は、署名付き URL かセッションの Cookie で配信している間に、続けてよいかを確認し直す間隔。
 	recheck time.Duration
 }
+
+// SessionRoleFunc は、セッションが今も使えれば、ユーザーの今のロールを返す。使えなければ auth.ErrSessionInvalid を返す。
+// *auth.Sessions の CurrentRole に DB を渡して作る。
+type SessionRoleFunc func(ctx context.Context, sessionID uuid.UUID) (domain.Role, error)
 
 // URLGate は、管理者が外部プレイヤー用の署名付き URL を有効にしているかを返す (#1755)。*settings.URLGate が満たす。
 type URLGate interface {
@@ -34,8 +41,9 @@ type URLGate interface {
 var _ URLGate = new(settings.URLGate)
 
 // NewAuthorizer は Authorizer を返す。
-func NewAuthorizer(signer *stream.Signer, users *auth.URLUsers, gate URLGate, clk clock.Clock) *Authorizer {
-	return &Authorizer{signer: signer, users: users, gate: gate, clock: clk, recheck: httpserver.RevocationInterval}
+// sessionRole は、SessionStream で配信している間に、セッションを確認し直すのに使う。
+func NewAuthorizer(signer *stream.Signer, users *auth.URLUsers, gate URLGate, sessionRole SessionRoleFunc, clk clock.Clock) *Authorizer {
+	return &Authorizer{signer: signer, users: users, gate: gate, sessionRole: sessionRole, clock: clk, recheck: httpserver.RevocationInterval}
 }
 
 // Session は、ログイン中のセッション (Sessions.Middleware が context に持たせる) のユーザーが視聴を許されていれば、
@@ -55,6 +63,23 @@ func (a *Authorizer) Session(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// SessionStream は、Session と同じく認可し、配信している間も、セッションを確認し直すミドルウェアを返す (設計書 9.5、#2375)。
+// 映像の配信 (/internal/streams/*) に使う。開いた後に、セッションを失効させたり、ユーザーを無効にしたり、
+// 視聴を許さないロールにしたりしたら、開いたままの配信も止める。確認できないとき (DB に届かないなど) は、流し続ける。
+func (a *Authorizer) SessionStream(next http.Handler) http.Handler {
+	return a.Session(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sessionID := auth.PrincipalFrom(r.Context()).SessionID
+		httpserver.StopWhenRevoked(w, r, next, a.recheck, func(ctx context.Context) bool {
+			role, err := a.sessionRole(ctx, sessionID)
+			if errors.Is(err, auth.ErrSessionInvalid) {
+				return false
+			}
+
+			return err != nil || role.Can(domain.PermissionWatch)
+		})
+	}))
 }
 
 // Signed は、リクエストのパスに対する署名を確認し、URL を発行したユーザーが視聴を許されていれば、

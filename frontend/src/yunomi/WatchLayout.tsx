@@ -2,7 +2,7 @@ import { Group, Spoiler, Stack, Text, Title } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { LinkifiedText, toHalfWidth, zonedFormat } from '../futon';
+import { LinkifiedText, toHalfWidth, useTimeZone, zonedFormat } from '../futon';
 import { ServiceLabel } from '../guide/ServiceLabel';
 import { useWatchMini } from './WatchHost';
 import classes from './WatchLayout.module.css';
@@ -84,15 +84,16 @@ type HeadingProps = {
 // WatchHeading は、映像のすぐ下に置く、番組名とサービスの行。
 export function WatchHeading({ title, serviceName, serviceLogoUrl, time, actions }: HeadingProps) {
   const { t } = useTranslation();
+  const zone = useTimeZone();
   const range = (time: BroadcastTime) => {
     const startAt = Date.parse(time.startAt);
-    const sameYear = yearFormat.format(startAt) === yearFormat.format(Date.now());
+    const sameYear = yearFormat.format(startAt, zone) === yearFormat.format(Date.now(), zone);
 
     return t('range', {
-      from: (sameYear ? dateTimeFormat : yearDateTimeFormat).format(startAt),
+      from: (sameYear ? dateTimeFormat : yearDateTimeFormat).format(startAt, zone),
       to: time.endUndecided
         ? t('live.overlay.endUndecided')
-        : timeFormat.format(Date.parse(time.endAt)),
+        : timeFormat.format(Date.parse(time.endAt), zone),
     });
   };
 

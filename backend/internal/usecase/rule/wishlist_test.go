@@ -2,6 +2,7 @@ package rule_test
 
 import (
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/stretchr/testify/assert"
@@ -163,4 +164,92 @@ func TestEngineWishlistWatchManual(t *testing.T) {
 	assert.Equal(t, 1, result.WishlistDeleted)
 	assert.Empty(t, f.wishlistReserved(t, f.alice))
 	assert.Equal(t, map[int64]bool{4: false}, f.watchReserved(t, f.alice), "the reservation added again by hand is kept")
+}
+
+// TestEngineWishlistWatchLaterBroadcast は、同じ話を後でも放送するとき、最も早い放送が始まった後の照合でも、
+// 後の放送に視聴予約を付けないことを確認する (#2385)。12:10 に照合し、12:25 に通知を送り、12:31 にまた照合する。
+// eventId 6 (13:30〜) を、第 4 話の再放送から第 3 話の後の放送に変える。
+func TestEngineWishlistWatchLaterBroadcast(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// setup は、1 回目の照合の前に行う。
+		setup func(t *testing.T, f *watchFixture)
+		// change は、通知の後、2 回目の照合の前に行う。
+		change func(t *testing.T, f *watchFixture)
+		want   []int64
+	}{
+		{name: "最も早い放送が始まった後も、後の放送に付けない", want: []int64{5}},
+		{
+			name: "最も早い放送を過去の番組へ移した後も、後の放送に付けない",
+			change: func(t *testing.T, f *watchFixture) {
+				t.Helper()
+				f.archiveProgram(t, 4)
+			},
+			want: []int64{5},
+		},
+		{
+			name: "前の放送が再放送なら、後の本放送に付ける",
+			setup: func(t *testing.T, f *watchFixture) {
+				t.Helper()
+				f.linkEpisode(t, 4, 3, true)
+			},
+			want: []int64{5, 6},
+		},
+		{
+			name: "前の放送の終了時刻が決まっていなければ、後の放送に付ける",
+			setup: func(t *testing.T, f *watchFixture) {
+				t.Helper()
+				_, err := f.pool.Exec(t.Context(), `UPDATE programs SET end_undecided = true WHERE service_id = $1 AND event_id = 4`, serviceID())
+				require.NoError(t, err)
+			},
+			want: []int64{5, 6},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newWatchFixture(t)
+			f.enableWishlistWatch(t, f.alice, nil)
+			f.linkEpisode(t, 6, 3, false)
+			if tt.setup != nil {
+				tt.setup(t, f)
+			}
+			f.setNotifyWishlist(t, f.alice, true)
+			f.run(t)
+
+			f.clock.Set(time.Date(2026, 10, 10, 12, 25, 0, 0, time.UTC))
+			_, _, err := watch.NewNotifier(f.pool, f.clock, func(int64) string { return "" }).Notify(t.Context())
+			require.NoError(t, err)
+			f.clock.Set(time.Date(2026, 10, 10, 12, 31, 0, 0, time.UTC))
+			if tt.change != nil {
+				tt.change(t, f)
+			}
+			f.run(t)
+
+			assert.Equal(t, tt.want, f.wishlistReserved(t, f.alice))
+		})
+	}
+}
+
+// linkEpisode は、eventId の番組に結びついた話を、第 episode 話 (rerun なら再放送) に変える。
+func (f *watchFixture) linkEpisode(t *testing.T, eventID int64, episode float64, rerun bool) {
+	t.Helper()
+	_, err := f.pool.Exec(t.Context(), `UPDATE program_anime_episodes e SET count_start = $3, count_end = $3, is_rerun = $4
+		FROM programs p WHERE p.service_id = $1 AND p.event_id = $2 AND e.service_id = p.service_id AND e.start_at = p.start_at`,
+		serviceID(), eventID, episode, rerun)
+	require.NoError(t, err)
+}
+
+// archiveProgram は、eventId の番組を、放送が終わったものとして過去の番組 (program_archives) へ移す。
+func (f *watchFixture) archiveProgram(t *testing.T, eventID int64) {
+	t.Helper()
+	_, err := f.pool.Exec(t.Context(), `WITH moved AS (DELETE FROM programs WHERE service_id = $1 AND event_id = $2 RETURNING *)
+		INSERT INTO program_archives (service_id, event_id, mirakurun_id, start_at, end_at, end_undecided, is_free, name, description,
+			name_normalized, description_normalized, extended, genres, related_items, audios, created_at, updated_at, archived_at)
+		SELECT service_id, event_id, mirakurun_id, start_at, end_at, end_undecided, is_free, name, description,
+			name_normalized, description_normalized, extended, genres, related_items, audios, created_at, updated_at, now()
+		FROM moved`, serviceID(), eventID)
+	require.NoError(t, err)
 }

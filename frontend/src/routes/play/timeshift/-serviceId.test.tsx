@@ -6,10 +6,11 @@ import { createDemoEnvironment, createFailingEnvironment, renderRoute } from '..
 import { Route } from './$serviceId';
 
 // TsPlayer は jsdom で動かないので、映像と操作バーだけを描く部品に置き換える。
+// 読み込む URL は、読み直したかを見るため、video の data-url に出す。
 vi.mock('../../../yunomi/TsPlayer', () => ({
-  TsPlayer: ({ controls }: { controls: ReactNode }) => (
+  TsPlayer: ({ controls, url }: { controls: ReactNode; url: string | null }) => (
     <>
-      <video />
+      <video data-testid="video" data-url={url ?? ''} />
       {controls}
     </>
   ),
@@ -59,6 +60,59 @@ describe('timeshift PlayPage', { timeout: 15_000 }, () => {
     await act(() => vi.advanceTimersByTimeAsync(15 * 60_000 + 1_000));
 
     expect(router.state.location.pathname).toBe('/play/live/Service%3A1');
+  });
+
+  test('放送中の読み直しで再生できる範囲の始まりが後ろへ動いても、起点を変えずに読み続ける (#2392)', async () => {
+    const now = Date.parse('2026-11-11T00:40:00+09:00');
+    // 2 回目からは、番組の先頭のチャンクを破棄した後の応答を返す。
+    let loads = 0;
+    const environment = createDemoEnvironment(
+      {
+        timeshiftProgram: () => {
+          loads += 1;
+          const from = loads === 1 ? startAt : '2026-11-11T00:05:00+09:00';
+
+          return {
+            name: '番組',
+            startAt,
+            endAt: null,
+            playableFrom: from,
+            gaps: [],
+            streamUrl: `/stream?from=${encodeURIComponent(from)}`,
+            hlsUrl: '/stream.m3u8',
+            service: { id: 'Service:1', name: 'サービス', logoUrl: null, videoFormat: 'HD' },
+          };
+        },
+      },
+      { now },
+    );
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now });
+    await renderRoute(
+      Route,
+      '/play/timeshift/$serviceId',
+      // 番組の始まりから 20 分の位置から見る。
+      `/play/timeshift/Service:1?program=${encodeURIComponent(startAt)}&t=1200`,
+      environment,
+    );
+    const video = await screen.findByTestId('video');
+    const before = video.dataset.url;
+    expect(before).toContain(`from=${encodeURIComponent(startAt)}`);
+    expect(before).toContain('start=1200.0');
+    // Mantine の Slider は、aria-label を外側の要素に付け、つまみに role=slider を付ける。
+    const seekMax = () =>
+      Number(
+        screen
+          .getByLabelText('再生位置')
+          .querySelector('[role="slider"]')
+          ?.getAttribute('aria-valuemax'),
+      );
+
+    await act(() => vi.advanceTimersByTimeAsync(30_000 + 1_000));
+
+    expect(loads).toBeGreaterThan(1);
+    expect(screen.getByTestId('video').dataset.url).toBe(before);
+    // シークバーは、開いたときの起点 (00:00) から今 (00:40 より後) まで。起点を動かすと、破棄した 5 分だけ縮む。
+    expect(seekMax()).toBeGreaterThanOrEqual(40 * 60);
   });
 
   test('エラーの後に同じサービスの別の番組へ移ると、エラーの表示を消して読み直す (#1453)', async () => {

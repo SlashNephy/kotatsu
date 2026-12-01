@@ -182,19 +182,30 @@ function Player({
   }, [environment, onAir, serviceId, startAt]);
   // now は、今の時刻。放送中の番組の長さを、再生している間も 1 秒ごとに伸ばす。
   const now = useNow(1000);
+  // origin は、位置を数える起点にする、画面を開いたときの再生できる範囲の始まりと、そこを起点に流す URL。
+  // 古いチャンクを破棄すると、読み直した番組の始まりと URL は後ろへ動くが、起点は動かさない (#2392)。
+  // 動かすと、URL が変わってプレイヤーが読み直し、前の起点で数えた位置を新しい起点から読むので、見ていた位置からずれる。
+  // 配信は、起点がバッファの始まりより前なら、残ったチャンクから流し、位置は起点からの時間で表す (設計書 5.7)。
+  const [origin] = useState(() => ({
+    playableFrom: program.playableFrom,
+    streamUrl: program.streamUrl,
+    hlsUrl: program.hlsUrl,
+  }));
+  // range は、起点と、読み直して伸びた途切れた区間。破棄した範囲は、配信と同じく、途切れていない時間として数える。
+  const range = { startAt: program.startAt, playableFrom: origin.playableFrom, gaps: program.gaps };
   // duration は、再生できる長さ (秒)。途切れた区間の分は、バッファに映像がないので差し引く。放送中は今まで伸ばす。
   const duration = recordingPosition(
-    program.playableFrom,
-    program.gaps,
+    range.playableFrom,
+    range.gaps,
     program.endAt == null ? now : Date.parse(program.endAt),
   );
   // initialPosition は、再生を始める位置 (秒)。URL で位置を渡されたらそこから、なければ再生できる範囲の始まりから。
   const [initialPosition] = useState(() =>
-    start === undefined ? 0 : Math.min(timeshiftStartPosition(program, start), duration),
+    start === undefined ? 0 : Math.min(timeshiftStartPosition(range, start), duration),
   );
   // gapMarks は、バッファが途切れた位置のマーク。途切れた区間はシークバーの長さに含めないので、長さのないマークにする。
-  const gapMarks = program.gaps.map((gap) => {
-    const at = recordingPosition(program.playableFrom, program.gaps, Date.parse(gap.from));
+  const gapMarks = range.gaps.map((gap) => {
+    const at = recordingPosition(range.playableFrom, range.gaps, Date.parse(gap.from));
     const length = Math.max((Date.parse(gap.to) - Date.parse(gap.from)) / 1000, 0);
 
     return { from: at, to: at, label: t('player.gapMark', { duration: formatDuration(length) }) };
@@ -222,8 +233,8 @@ function Player({
         videoFormat: toVideoFormat(program.service.videoFormat),
         // デコードが追いつかずにほかの画面で下げた段階の上限は、段階を下げる放送中の番組でだけ引き継ぐ (#1513)。
         inheritCap: onAir,
-        streamUrl: program.streamUrl,
-        hlsUrl: program.hlsUrl,
+        streamUrl: origin.streamUrl,
+        hlsUrl: origin.hlsUrl,
         // バッファの番組の音声の構成は分からないので、プレイヤーに任せる。
         audios: null,
         duration,
@@ -233,9 +244,9 @@ function Player({
         initial: initialPosition,
         growing: onAir,
         pauseAtEnd: true,
-        clockAt: (seconds) => broadcastTime(program.playableFrom, program.gaps, seconds),
+        clockAt: (seconds) => broadcastTime(range.playableFrom, range.gaps, seconds),
         // 共有する位置は、番組の始まりからの放送の秒にする。
-        shareSeconds: (seconds) => timeshiftShareSeconds(program, seconds),
+        shareSeconds: (seconds) => timeshiftShareSeconds(range, seconds),
         bands: gapMarks,
         cmSections: null,
         jikkyo: null,

@@ -190,16 +190,16 @@ func TestPasswordLoginThrottles(t *testing.T) {
 	}, waits)
 
 	// 待ち時間が過ぎれば、正しいパスワードで第二要素の確認に進める。
-	// アカウントの失敗の回数は、第二要素まで確認し終えるまで消さないので、次の失敗でまた待たせる。
+	// アカウントと IP の組の失敗の回数は、第二要素まで確認し終えるまで消さないので、次の失敗でまた待たせる。
 	_, _, err := f.logins.Password(t.Context(), f.db, loginName, loginPhrase, f.client)
 	require.NoError(t, err)
 	require.ErrorIs(t, wrong(), auth.ErrInvalidCredentials)
 	_, throttled := errors.AsType[*auth.ThrottledError](wrong())
-	assert.True(t, throttled, "the account failures should not be reset by the password alone")
+	assert.True(t, throttled, "the pair failures should not be reset by the password alone")
 }
 
 // TestConcurrentPasswordLoginsAreThrottled は、同時に送った試行も、試行回数の制限を素通りしないことを確認する (#542)。
-// 同じアカウントか IP の試行は 1 つずつ確認するので、パスワードを確認するのは、待たせない回数と、待たせ始める 1 回までになる。
+// 同じ組か IP の試行は 1 つずつ確認するので、パスワードを確認するのは、待たせない回数と、待たせ始める 1 回までになる。
 func TestConcurrentPasswordLoginsAreThrottled(t *testing.T) {
 	t.Parallel()
 
@@ -230,7 +230,7 @@ func TestConcurrentPasswordLoginsAreThrottled(t *testing.T) {
 	}
 	// 待たせない 5 回と、待たせ始める 6 回目まで。
 	assert.LessOrEqual(t, verified, 6)
-	assert.Equal(t, verified, f.count(t, `SELECT failures FROM login_throttles WHERE key = $1`, "account:kotatsu"))
+	assert.Equal(t, verified, f.count(t, `SELECT failures FROM login_throttles WHERE key = $1`, "account-ip:192.168.1.10/kotatsu"))
 }
 
 // TestPasswordVerificationsAreLimited は、パスワードを同時に確認する数に上限があり、順番を待ちきれない試行は、
@@ -283,12 +283,12 @@ func TestStaleLoginThrottlesAreDeleted(t *testing.T) {
 	f := newLoginFixture(t)
 	_, _, err := f.logins.Password(t.Context(), f.db, "nobody", "x", f.client)
 	require.ErrorIs(t, err, auth.ErrInvalidCredentials)
-	assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM login_throttles WHERE key = 'account:nobody'"))
+	assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM login_throttles WHERE key = 'account-ip:192.168.1.10/nobody'"))
 
 	f.clock.Advance(25 * time.Hour)
 	_, _, err = f.logins.Password(t.Context(), f.db, "someone", "x", f.client)
 	require.ErrorIs(t, err, auth.ErrInvalidCredentials)
-	assert.Zero(t, f.count(t, "SELECT count(*) FROM login_throttles WHERE key = 'account:nobody'"))
+	assert.Zero(t, f.count(t, "SELECT count(*) FROM login_throttles WHERE key = 'account-ip:192.168.1.10/nobody'"))
 	assert.Equal(t, 1, f.count(t, "SELECT failures FROM login_throttles WHERE key = 'ip:192.168.1.10'"))
 }
 

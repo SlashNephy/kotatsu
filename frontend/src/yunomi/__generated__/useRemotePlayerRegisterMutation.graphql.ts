@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<6b5bd617c17c7fe407d0e5742d502f78>>
+ * @generated SignedSource<<7ce1cb82567bdc6c56f94bef328d6de2>>
  * @lightSyntaxTransform
  */
 
@@ -28,6 +28,7 @@ export type PlayerAudioInput = {
   label: string;
 };
 export type useRemotePlayerRegisterMutation$variables = {
+  key: string;
   state: PlayerStateInput;
 };
 export type useRemotePlayerRegisterMutation$data = {
@@ -41,17 +42,25 @@ export type useRemotePlayerRegisterMutation = {
 };
 
 const node: ConcreteRequest = (function(){
-var v0 = [
-  {
-    "defaultValue": null,
-    "kind": "LocalArgument",
-    "name": "state"
-  }
-],
-v1 = [
+var v0 = {
+  "defaultValue": null,
+  "kind": "LocalArgument",
+  "name": "key"
+},
+v1 = {
+  "defaultValue": null,
+  "kind": "LocalArgument",
+  "name": "state"
+},
+v2 = [
   {
     "alias": null,
     "args": [
+      {
+        "kind": "Variable",
+        "name": "key",
+        "variableName": "key"
+      },
       {
         "kind": "Variable",
         "name": "state",
@@ -76,32 +85,38 @@ v1 = [
 ];
 return {
   "fragment": {
-    "argumentDefinitions": (v0/*:: as any*/),
+    "argumentDefinitions": [
+      (v0/*:: as any*/),
+      (v1/*:: as any*/)
+    ],
     "kind": "Fragment",
     "metadata": null,
     "name": "useRemotePlayerRegisterMutation",
-    "selections": (v1/*:: as any*/),
+    "selections": (v2/*:: as any*/),
     "type": "Mutation",
     "abstractKey": null
   },
   "kind": "Request",
   "operation": {
-    "argumentDefinitions": (v0/*:: as any*/),
+    "argumentDefinitions": [
+      (v1/*:: as any*/),
+      (v0/*:: as any*/)
+    ],
     "kind": "Operation",
     "name": "useRemotePlayerRegisterMutation",
-    "selections": (v1/*:: as any*/)
+    "selections": (v2/*:: as any*/)
   },
   "params": {
-    "cacheID": "39b081ee9eb0c830ac20195770308705",
+    "cacheID": "8e937e86900b0d4f0be42a6948acdd89",
     "id": null,
     "metadata": {},
     "name": "useRemotePlayerRegisterMutation",
     "operationKind": "mutation",
-    "text": "mutation useRemotePlayerRegisterMutation(\n  $state: PlayerStateInput!\n) {\n  registerPlayer(state: $state) {\n    id\n  }\n}\n"
+    "text": "mutation useRemotePlayerRegisterMutation(\n  $state: PlayerStateInput!\n  $key: String!\n) {\n  registerPlayer(state: $state, key: $key) {\n    id\n  }\n}\n"
   }
 };
 })();
 
-(node as any).hash = "b49c96eada0f4fa831a874dc05acfa0d";
+(node as any).hash = "7d2307189cfd758a558a245ea30c62c1";
 
 export default node;

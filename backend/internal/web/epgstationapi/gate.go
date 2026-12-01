@@ -46,8 +46,8 @@ func RequireEnabled(gate Gate, next http.Handler) http.Handler {
 	})
 }
 
-// StopWhenRevoked は、ライブの TS を流している間、管理者が EPGStation 互換の API を無効にしたか、API トークンを取り消したか、
-// 発行したユーザーがライブ視聴を見られなくなったら、流しているストリームも止める (#1769)。
+// StopWhenRevoked は、ライブの TS や録画の動画を流している間、管理者が EPGStation 互換の API を無効にしたか、API トークンを取り消したか、
+// 発行したユーザーが視聴を許されなくなったら、流しているストリームも止める (#1769、#2375)。
 // 確認できないとき (DB に届かないなど) は、流し続ける。
 func StopWhenRevoked(gate Gate, tokens TokenAuthenticator, next http.Handler) http.Handler {
 	return StopWhenRevokedEvery(gate, tokens, next, httpserver.RevocationInterval)

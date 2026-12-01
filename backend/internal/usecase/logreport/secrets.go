@@ -27,7 +27,7 @@ func ConfigSecrets(cfg *config.Config, lookupEnv config.LookupEnv) []string {
 	return secrets
 }
 
-// StoredSecrets は、DB に保存した秘密 (Webhook の URL、Web Push の送り先、Annict と AniList の連携の秘密) を返すもの。
+// StoredSecrets は、DB に保存した秘密 (Webhook の URL、Web Push の送り先、Annict、AniList、Simkl、Google の連携の秘密、TMDB のトークン) を返すもの。
 type StoredSecrets interface {
 	LogSecrets(ctx context.Context, db sqlc.DBTX) ([]string, error)
 }

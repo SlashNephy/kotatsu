@@ -3,10 +3,12 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import '../i18n';
-import { WatchDescription } from './WatchLayout';
+import { defaultTimeZone, setTimeZone, timeZone, TimeZoneContext } from '../futon/timeZone';
+import { WatchDescription, WatchHeading } from './WatchLayout';
 
 afterEach(() => {
   cleanup();
+  setTimeZone(defaultTimeZone);
 });
 
 describe('WatchDescription', () => {
@@ -46,5 +48,25 @@ describe('WatchDescription', () => {
     );
 
     expect(container.querySelector('.mantine-Spoiler-root')).toBeNull();
+  });
+});
+
+describe('WatchHeading', () => {
+  test('画面がタイムゾーンを渡したら、今のタイムゾーンを変えずに、そのタイムゾーンで放送の時間を書く (#2331)', () => {
+    render(
+      <MantineProvider env="test">
+        <TimeZoneContext value="Europe/London">
+          <WatchHeading
+            title="みかんの時間"
+            serviceName="こたつテレビ"
+            serviceLogoUrl={null}
+            time={{ startAt: '2020-11-28T12:00:00Z', endAt: '2020-11-28T12:30:00Z' }}
+          />
+        </TimeZoneContext>
+      </MantineProvider>,
+    );
+
+    expect(screen.getByText(/2020\/11\/28\(土\) 12:00.*12:30/)).toBeTruthy();
+    expect(timeZone()).toBe(defaultTimeZone);
   });
 });

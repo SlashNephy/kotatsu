@@ -29,6 +29,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/faketuner"
 	"github.com/SlashNephy/kotatsu/internal/usecase/analysis"
+	"github.com/SlashNephy/kotatsu/internal/usecase/segjoin"
 	"github.com/SlashNephy/kotatsu/internal/usecase/thumbnail"
 )
 
@@ -146,7 +147,12 @@ func (f *fixture) analyzeWithPriority(t *testing.T, recordingID uuid.UUID, prior
 
 // worker は、テストの設定で AnalyzeWorker を作る。
 func (f *fixture) worker() *analysis.AnalyzeWorker {
-	return analysis.NewAnalyzeWorker(f.pool, f.store, f.clock, f.inserter, func(context.Context) (bool, error) { return f.preview, nil })
+	return analysis.NewAnalyzeWorker(f.pool, f.store, f.clock, f.inserter, func(context.Context) (bool, error) { return f.preview, nil }, f.finalizing)
+}
+
+// finalizing は、録画 recordingID の、つないだファイルへの置き換えが終わっていないかを返す。本体の配線 (cli の newAnalyzeWorker) と同じく、segjoin.FinalizePending で確認する。
+func (f *fixture) finalizing(ctx context.Context, recordingID uuid.UUID) (bool, error) {
+	return segjoin.FinalizePending(ctx, f.pool, recordingID)
 }
 
 func loadTestTS(t *testing.T) []byte {
@@ -485,6 +491,42 @@ func TestAnalyzeWorkerWaitsForJoin(t *testing.T) {
 	assert.Zero(t, drops)
 }
 
+// TestAnalyzeWorkerWaitsForFinalize は、セグメントをつないだ後、つないだファイルに置き換え終えるまでは、
+// つなぐ前の最初のセグメントを読まずに後でやり直すことを確認する (#2319)。
+func TestAnalyzeWorkerWaitsForFinalize(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recordingID := f.recording(t, completedWithErrors, singleTestTS(t)...)
+	// つないだファイルに置き換えるジョブが、まだ残っている。
+	var inserted []*rivertype.JobInsertResult
+	require.NoError(t, pgx.BeginFunc(t.Context(), f.pool, func(tx pgx.Tx) error {
+		var err error
+		inserted, err = f.inserter.InsertManyTx(t.Context(), tx, []river.InsertManyParams{{
+			Args:       segjoin.FinalizeArgs{RecordingID: recordingID, FileID: f.segmentID(t, recordingID, segmentName), PoolID: poolID, Path: segmentName, Removed: []segjoin.File{}},
+			InsertOpts: nil,
+		}})
+
+		return err
+	}))
+	require.Len(t, inserted, 1)
+
+	var snooze *river.JobSnoozeError
+	require.ErrorAs(t, f.analyze(t, recordingID), &snooze)
+	assert.Equal(t, time.Minute, snooze.Duration, "the replacement finishes soon, so it retries shortly")
+	var drops int64
+	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT drops FROM recordings WHERE id = $1", recordingID).Scan(&drops))
+	assert.Equal(t, int64(2), drops, "the stats stay as imported")
+	assert.NoFileExists(t, filepath.Join(f.dataRoot, kago.IndexLocation(f.segmentID(t, recordingID, segmentName)).Path), "the index is not written from the segment before the join")
+
+	// 置き換え終えたら、解析できる。
+	_, err := f.pool.Exec(t.Context(), "UPDATE river_job SET state = 'completed', finalized_at = now() WHERE id = $1", inserted[0].Job.ID)
+	require.NoError(t, err)
+	require.NoError(t, f.analyze(t, recordingID))
+	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT drops FROM recordings WHERE id = $1", recordingID).Scan(&drops))
+	assert.Zero(t, drops)
+}
+
 // TestAnalyzeWorkerCancels は、録画が消されたか、録画中か、読めるセグメントがなければ、送り直さずに取りやめることを確認する。
 func TestAnalyzeWorkerCancels(t *testing.T) {
 	t.Parallel()
@@ -773,7 +815,7 @@ func TestAnalyzeWorkerRegeneratesImagesAfterRetry(t *testing.T) {
 	f.writeStaleIndex(t, segmentID)
 	f.writeImages(t, segmentID, thumbnail.ThumbnailFileName, thumbnail.PreviewFileName, thumbnail.ManifestFileName)
 
-	failing := analysis.NewAnalyzeWorker(f.pool, f.store, f.clock, failingInserter{}, func(context.Context) (bool, error) { return true, nil })
+	failing := analysis.NewAnalyzeWorker(f.pool, f.store, f.clock, failingInserter{}, func(context.Context) (bool, error) { return true, nil }, f.finalizing)
 	job := &river.Job[analysis.AnalyzeArgs]{JobRow: &rivertype.JobRow{Priority: jobs.PriorityImported}, Args: analysis.AnalyzeArgs{RecordingID: recordingID}}
 	require.ErrorIs(t, failing.Work(t.Context(), job), errInsert)
 	require.Zero(t, f.thumbnailJobs(t))

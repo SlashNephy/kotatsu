@@ -59,6 +59,8 @@ func callbackErrorReason(err error) string {
 		return "google_expired"
 	case errors.Is(err, google.ErrAuthorizationMismatch):
 		return "google_mismatch"
+	case errors.Is(err, google.ErrNotAdministrator):
+		return "google_forbidden"
 	case errors.Is(err, google.ErrAccessDenied):
 		return "google_denied"
 	case errors.Is(err, google.ErrNoRefreshToken):

@@ -654,12 +654,13 @@ type PinnedService struct {
 }
 
 type Player struct {
-	ID         uuid.UUID
-	UserID     uuid.UUID
-	SessionID  uuid.UUID
-	State      []byte
-	StartedAt  time.Time
-	LastSeenAt time.Time
+	ID          uuid.UUID
+	UserID      uuid.UUID
+	SessionID   uuid.UUID
+	State       []byte
+	StartedAt   time.Time
+	LastSeenAt  time.Time
+	RegisterKey *string
 }
 
 type PlayerCommand struct {

@@ -1,11 +1,23 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
+import { RelayEnvironmentProvider } from 'react-relay';
+import {
+  Environment,
+  Network,
+  Observable,
+  RecordSource,
+  Store,
+  type GraphQLResponse,
+} from 'relay-runtime';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { GraphQLRequestError } from '../relay/environment';
 import {
   DataChangesProvider,
+  DataChangesSubscriber,
   settleMs,
   useDataChangeDispatch,
   useDataChanges,
+  useSessionChecks,
 } from './DataChanges';
 import type { ChangeChannel } from './dataChanges';
 
@@ -88,5 +100,60 @@ describe('useDataChanges', () => {
     send('RULES', 2);
     wait(settleMs);
     expect(screen.getByTestId('key').textContent).toBe('1');
+  });
+});
+
+describe('DataChangesSubscriber', () => {
+  // mount は、購読を Relay の環境に渡し、購読をエラーで終える関数を、始めた順に返す。
+  function mount() {
+    const fails: ((error: Error) => void)[] = [];
+    const environment = new Environment({
+      network: Network.create(
+        () => Observable.create<GraphQLResponse>(() => {}),
+        () =>
+          Observable.create<GraphQLResponse>((sink) => {
+            fails.push((error) => sink.error(error));
+          }),
+      ),
+      store: new Store(new RecordSource()),
+    });
+    function Checks() {
+      return <span data-testid="checks">{useSessionChecks()}</span>;
+    }
+    render(
+      <RelayEnvironmentProvider environment={environment}>
+        <DataChangesProvider>
+          <DataChangesSubscriber />
+          <Checks />
+        </DataChangesProvider>
+      </RelayEnvironmentProvider>,
+    );
+
+    return fails;
+  }
+
+  test.each([
+    {
+      name: 'ログインしていないために拒否されたら、ログインの状態を確認し直し、購読し直す',
+      error: new GraphQLRequestError('login required', 401, 'UNAUTHENTICATED'),
+      wantChecks: '1',
+      wantSubscriptions: 2,
+    },
+    {
+      name: 'ほかの理由で終わったときは、ログインの状態を確認し直さない',
+      error: new GraphQLRequestError('HTTP 404', 404, undefined),
+      wantChecks: '0',
+      wantSubscriptions: 1,
+    },
+  ])('$name', ({ error, wantChecks, wantSubscriptions }) => {
+    const fails = mount();
+    expect(fails).toHaveLength(1);
+
+    act(() => {
+      fails[0]?.(error);
+    });
+
+    expect(screen.getByTestId('checks').textContent).toBe(wantChecks);
+    expect(fails).toHaveLength(wantSubscriptions);
   });
 });

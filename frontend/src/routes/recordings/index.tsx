@@ -68,7 +68,7 @@ import {
 } from '../../recordings/listSearch';
 import { RecordingCard } from '../../recordings/RecordingCard';
 import { recordingStates, stateKey } from '../../recordings/states';
-import { isUnauthenticated } from '../../relay/environment';
+import { graphQLErrorDetails, isUnauthenticated } from '../../relay/environment';
 import type {
   recordingsListQuery,
   recordingsListQuery$data,
@@ -295,6 +295,9 @@ function Recordings({
   const { tags: tagIds, states, services, genres } = form;
   const { from, to } = form;
 
+  // gridKey は、一覧を読み直す条件。条件を変えたら、一覧のエラーの表示を消して読み直す。
+  const gridKey = `${order}:${JSON.stringify(filter)}:${version}`;
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
     onUpdate(searchFromForm(form, search));
@@ -484,20 +487,45 @@ function Recordings({
               })}
         </Alert>
       )}
-      <Suspense fallback={<PageLoader />}>
-        <RecordingGrid
-          key={`${order}:${JSON.stringify(filter)}:${version}`}
-          filter={filter}
-          order={order}
-          listSearch={search}
-          canEdit={tags.viewer.role !== 'VIEWER'}
-          onDeleted={(result) => {
-            setDeleted(result);
-            setVersion((n) => n + 1);
-          }}
-        />
-      </Suspense>
+      {/* 読めない正規表現などで一覧を読めなくても、フォームを残して条件を直せるよう、一覧だけを ErrorBoundary で包む (#2391)。 */}
+      <ErrorBoundary resetKey={gridKey} fallback={(error) => <RecordingGridError error={error} />}>
+        <Suspense fallback={<PageLoader />}>
+          <RecordingGrid
+            key={gridKey}
+            filter={filter}
+            order={order}
+            listSearch={search}
+            canEdit={tags.viewer.role !== 'VIEWER'}
+            onDeleted={(result) => {
+              setDeleted(result);
+              setVersion((n) => n + 1);
+            }}
+          />
+        </Suspense>
+      </ErrorBoundary>
     </Stack>
+  );
+}
+
+// RecordingGridError は、一覧を読めなかったときの表示。サーバーが検索の条件を拒んだときは、条件を直すよう促す (#2391)。
+function RecordingGridError({ error }: { error: Error }) {
+  const { t } = useTranslation();
+  if (isUnauthenticated(error)) {
+    return (
+      <Alert color="amber">
+        <Anchor component={Link} to="/login">
+          {t('guide.signedOut')}
+        </Anchor>
+      </Alert>
+    );
+  }
+
+  return (
+    <Alert color="amber" role="alert">
+      {graphQLErrorDetails(error).code === 'BAD_USER_INPUT'
+        ? t('recordings.badFilter')
+        : t('recordings.error')}
+    </Alert>
   );
 }
 

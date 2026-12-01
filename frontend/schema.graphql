@@ -3280,8 +3280,10 @@ type Mutation {
   updatePlayerSettings(input: PlayerSettingsInput!): PlayerSettings!
   """
   このセッションのプレイヤーを登録する。
+  key は、画面が登録ごとに作る値 (256 文字まで)。一時的な障害で登録をやり直すときは、同じ key を渡す。
+  同じセッションが同じ key で登録し直したら、新しく登録せず、先に登録したプレイヤーの状態を書き直してそれを返す (#2332)。
   """
-  registerPlayer(state: PlayerStateInput!): Player!
+  registerPlayer(state: PlayerStateInput!, key: String): Player!
   """
   このセッションのプレイヤーの状態を送る。10 秒ごとと、状態が変わったときに送る。
   announce なら、ほかの端末に一覧を読み直させる。再生位置が進んだだけのときは false にする。

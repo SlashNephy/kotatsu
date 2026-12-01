@@ -106,7 +106,7 @@ const clockFormat = zonedFormat({
   hourCycle: 'h23',
 });
 
-// formatClock は、日時を、表示のタイムゾーンの HH:MM:SS で表す。
-export function formatClock(ms: number): string {
-  return clockFormat.format(ms);
+// formatClock は、日時を、タイムゾーン zone (渡さなければ表示のタイムゾーン) の HH:MM:SS で表す。
+export function formatClock(ms: number, zone?: string): string {
+  return clockFormat.format(ms, zone);
 }
