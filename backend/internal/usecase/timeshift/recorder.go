@@ -482,11 +482,11 @@ func (c *chunk) markDiscarded() bool {
 	return c.closed
 }
 
-// removeDiscarded は、記録を破棄したチャンクのファイルとインデックスを消す。DB に記録のないチャンクは、破棄のジョブも、
-// DB にないファイルの探索も見ないので、残すと誰にも消されない (#1722)。
-func (r *Recorder) removeDiscarded(ctx context.Context, logger *slog.Logger, c *chunk) {
+// removeUnrecorded は、DB に記録のないチャンクのファイルとインデックスを消す。記録を破棄したチャンク (#1722) と、記録に失敗したチャンク (#2311) が当たる。
+// DB に記録のないチャンクは破棄のジョブも、DB にないファイルの探索も見ないので、残すと誰にも消されない。
+func (r *Recorder) removeUnrecorded(ctx context.Context, logger *slog.Logger, c *chunk) {
 	if err := r.store.Remove(kago.TimeshiftPoolID, c.rel, c.id); err != nil {
-		logger.WarnContext(ctx, "failed to remove the timeshift chunk whose record was discarded", slog.String("path", c.rel), slog.Any("error", err))
+		logger.WarnContext(ctx, "failed to remove the timeshift chunk that has no record", slog.String("path", c.rel), slog.Any("error", err))
 	}
 }
 
@@ -516,7 +516,7 @@ func (r *Recorder) createChunk(ctx context.Context, logger *slog.Logger, pending
 	}, func() {
 		// 記録を書かずに破棄したら、チャンクを閉じてから消す。もう閉じていれば、ここで消す (#1722)。
 		if c.markDiscarded() {
-			r.removeDiscarded(ctx, logger, c)
+			r.removeUnrecorded(ctx, logger, c)
 		}
 	})
 	if err != nil {
@@ -524,10 +524,8 @@ func (r *Recorder) createChunk(ctx context.Context, logger *slog.Logger, pending
 		if c.indexFile != nil {
 			_ = c.indexFile.Close()
 		}
-		// DB に記録のないファイルは、破棄の対象にならないので、消しておく。
-		if path, pathErr := r.store.Path(kago.TimeshiftPoolID, rel); pathErr == nil {
-			_ = os.Remove(path)
-		}
+		// DB に記録のないチャンクは破棄の対象にならないので、ファイルとインデックスを消しておく (#2311)。
+		r.removeUnrecorded(ctx, logger, c)
 
 		return nil, fmt.Errorf("failed to save the timeshift chunk: %w", err)
 	}
@@ -568,7 +566,7 @@ func (r *Recorder) closeChunk(ctx context.Context, logger *slog.Logger, pending 
 		}
 	}
 	if c.markClosed() {
-		r.removeDiscarded(ctx, logger, c)
+		r.removeUnrecorded(ctx, logger, c)
 
 		return false
 	}
