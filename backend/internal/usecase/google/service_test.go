@@ -243,6 +243,17 @@ func TestCompleteRejects(t *testing.T) {
 			wantErr: google.ErrAccessDenied,
 		},
 		{name: "no refresh token", change: func(f *fixture, _ url.Values) *auth.Principal { return f.admin }, omitRefreshToken: true, wantErr: google.ErrNoRefreshToken},
+		{
+			// 始めた後に、管理者でなくなった。セッションの Principal のロールはリクエストのたびに DB から読み直している。
+			name: "demoted after beginning",
+			change: func(f *fixture, _ url.Values) *auth.Principal {
+				demoted := *f.admin
+				demoted.Role = domain.RoleMember
+
+				return &demoted
+			},
+			wantErr: google.ErrNotAdministrator,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

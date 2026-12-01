@@ -48,6 +48,8 @@ func TestCallbackHandler(t *testing.T) {
 	_, session, err := auth.NewSessions(&auth.SessionsOptions{Clock: clk}).Create(t.Context(), pool, user.ID, info)
 	require.NoError(t, err)
 	principal := &auth.Principal{UserID: user.ID, Role: domain.RoleAdmin, SessionID: session.ID, AuthenticatedAt: session.CreatedAt, OAuthClientID: ""}
+	member := *principal
+	member.Role = domain.RoleMember
 	require.NoError(t, service.UpdateApp(t.Context(), pool, audit.User(user.ID), &google.AppChanges{ClientID: "client", ClientSecret: new("secret")}))
 	handler := googleapi.CallbackHandler(service, pool, func(*http.Request) *auth.ClientInfo { return info }, slog.New(slog.DiscardHandler))
 
@@ -79,6 +81,7 @@ func TestCallbackHandler(t *testing.T) {
 		{name: "no state", query: func(*testing.T) string { return "code=abc" }, principal: principal, want: "/admin/integrations?error=google_expired"},
 		{name: "an unknown state", query: func(*testing.T) string { return "state=forged&code=abc" }, principal: principal, want: "/admin/integrations?error=google_expired"},
 		{name: "not logged in", query: authorize, principal: nil, want: "/admin/integrations?error=google_mismatch"},
+		{name: "no longer an administrator", query: authorize, principal: &member, want: "/admin/integrations?error=google_forbidden"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
