@@ -29,7 +29,7 @@ func TestResolveWithoutAllPairs(t *testing.T) {
 
 	tests := []struct {
 		name  string
-		seed  int
+		seed  int64
 		cases int
 	}{
 		{name: "seed 1", seed: 1, cases: 3000},
@@ -146,14 +146,14 @@ func outcomes(c *candidates, resolve func([]*Broadcast, []*Recorded, *allPairsCo
 
 // numbers は、シードから決まった並びの数を返す線形合同法。比較した入力を、同じシードで作り直せる。
 type numbers struct {
-	state int
+	state int64
 }
 
 // IntN は、0 以上 n 未満の数を返す。下の位は周期が短いので、上の位を使う。
 func (r *numbers) IntN(n int) int {
 	r.state = r.state*6364136223846793005 + 1442695040888963407
 
-	return ((r.state >> 33) & (1<<30 - 1)) % n
+	return int(((r.state >> 33) & (1<<30 - 1)) % int64(n))
 }
 
 // randomCandidates は、同じ回の判定の分かれ道に当たるよう、少ない種類の値を組み合わせた候補を作る。
