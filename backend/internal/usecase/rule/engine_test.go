@@ -581,41 +581,46 @@ func TestEngineKeepsReservationsWhileProgramIsUncertain(t *testing.T) {
 }
 
 // TestEngineKeepsReservationsOfStartedPrograms は、番組の開始が今より前に繰り上がり、予約の追従より先に照合が走っても、
-// ルール予約を消さないことを確認する (#2301)。放送が始まった番組は照合の対象にしないので、消すと作り直されずに録り逃す。
+// 予約を消さず、ルールとの関係も外さないことを確認する (#2301)。放送が始まった番組は照合の対象にしないので、
+// 消すと作り直されずに録り逃す。
 func TestEngineKeepsReservationsOfStartedPrograms(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name        string
-		deleteRule  bool
-		wantDeleted int
+		name   string
+		manual bool
 	}{
-		{name: "ルールがある間は残す", deleteRule: false, wantDeleted: 0},
-		{name: "ルールとの関係がなくなったら消す", deleteRule: true, wantDeleted: 1},
+		{name: "ルール予約", manual: false},
+		{name: "ルールにも一致した手動の予約", manual: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			f := newEngineFixture(t)
-			created := f.createRule(t, `テスト番組 6$`, nil)
+			if tt.manual {
+				_, _, err := f.reservations.CreateProgram(t.Context(), f.pool, f.user, &reserve.ProgramInput{
+					ServiceID: serviceID(), EventID: 6, FollowEventRelay: false, Overrides: nil,
+				})
+				require.NoError(t, err)
+			}
+			f.createRule(t, `テスト番組 6$`, nil)
 			f.run(t)
 			reservation := f.reservationOf(t, 6)
+			links := f.linkedRules(t, 6)
+			require.Len(t, links, 1)
 
 			// 番組の開始を今 (12:10) より前に繰り上げる。予約の追従はまだ走らず、予約の開始は元のまま。
 			require.NoError(t, f.fake.RescheduleProgram(faketuner.ProgramID(grNetworkID, grServiceID, 6), testNow().Add(-5*time.Minute), 30*time.Minute))
 			_, err := f.reconciler.SyncAll(t.Context())
 			require.NoError(t, err)
 			require.True(t, f.reservationOf(t, 6).StartAt.After(testNow()))
-			if tt.deleteRule {
-				_, err := f.pool.Exec(t.Context(), "DELETE FROM reservation_rules WHERE rule_id = $1", created.ID)
-				require.NoError(t, err)
-			}
 
-			assert.Equal(t, tt.wantDeleted, f.run(t).Deleted)
-			if tt.wantDeleted == 0 {
-				assert.Equal(t, reservation.ID, f.reservationOf(t, 6).ID)
-			}
+			result := f.run(t)
+			assert.Zero(t, result.Deleted)
+			assert.Zero(t, result.Unlinked)
+			assert.Equal(t, reservation.ID, f.reservationOf(t, 6).ID)
+			assert.Equal(t, links, f.linkedRules(t, 6))
 		})
 	}
 }

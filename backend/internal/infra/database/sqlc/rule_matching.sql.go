@@ -126,11 +126,11 @@ SELECT r.id, r.kind, r.service_id, r.event_id, r.start_at, r.end_at, r.enabled, 
   r.name, r.description, r.extended, r.genres, s.channel_type,
   EXISTS (SELECT 1 FROM recordings rec WHERE rec.reservation_id = r.id AND rec.state = 'recording') AS recording,
   EXISTS (SELECT 1 FROM programs p WHERE p.service_id = r.service_id AND p.event_id = r.event_id) AS listed,
-  EXISTS (SELECT 1 FROM programs p WHERE p.service_id = r.service_id AND p.event_id = r.event_id AND NOT p.end_undecided) AS decided,
-  EXISTS (SELECT 1 FROM programs p WHERE p.service_id = r.service_id AND p.event_id = r.event_id AND p.start_at <= $1) AS started
+  EXISTS (SELECT 1 FROM programs p WHERE p.service_id = r.service_id AND p.event_id = r.event_id AND NOT p.end_undecided) AS decided
 FROM reservations r
 JOIN services s ON s.id = r.service_id
 WHERE r.event_id IS NOT NULL AND r.start_at > $1
+  AND NOT EXISTS (SELECT 1 FROM programs p WHERE p.service_id = r.service_id AND p.event_id = r.event_id AND p.start_at <= $1)
 ORDER BY r.id
 `
 
@@ -151,7 +151,6 @@ type ListFutureProgramReservationsRow struct {
 	Recording        bool
 	Listed           bool
 	Decided          bool
-	Started          bool
 }
 
 // 放送が始まっていない、番組を指定した予約 (番組予約とルール予約)。照合の対象の番組 (rule パッケージの listMatchableProgramsSQL) とそろえる。
@@ -160,8 +159,8 @@ type ListFutureProgramReservationsRow struct {
 // ルールに一致しなくなったとはみなさない (#518)。
 // 番組が EPG にあるか (listed) も返す。EPG から消えた番組の予約は、同じ枠にルールに一致する別の番組が出ていれば、差し替えられたとみなして消す (#1875)。
 // そうでなければ、予約に残した番組の情報 (番組名、概要、詳細、ジャンル) とサービスのチャンネル種別で、ルールに照合し直す。
-// 番組の放送が始まったか (started) も返す。番組の開始が今より前に繰り上がると、予約の追従が予約の開始を書き換えるまで、
-// 照合の対象の番組からは外れるのに、予約はここに残る。一致しなくなったとはみなさない (#2301)。
+// 番組の放送が始まった予約は、予約の開始が今より後でも返さない。番組の開始が今より前に繰り上がると、予約の追従が予約の開始を
+// 書き換えるまで、照合の対象の番組からは外れるのに予約は残り、一致しなくなったとして消したり、ルールとの関係を外したりする (#2301)。
 func (q *Queries) ListFutureProgramReservations(ctx context.Context, now time.Time) ([]ListFutureProgramReservationsRow, error) {
 	rows, err := q.db.Query(ctx, listFutureProgramReservations, now)
 	if err != nil {
@@ -188,7 +187,6 @@ func (q *Queries) ListFutureProgramReservations(ctx context.Context, now time.Ti
 			&i.Recording,
 			&i.Listed,
 			&i.Decided,
-			&i.Started,
 		); err != nil {
 			return nil, err
 		}
@@ -205,8 +203,10 @@ SELECT rr.reservation_id, rr.rule_id
 FROM reservation_rules rr
 JOIN reservations r ON r.id = rr.reservation_id
 WHERE r.event_id IS NOT NULL AND r.start_at > $1
+  AND NOT EXISTS (SELECT 1 FROM programs p WHERE p.service_id = r.service_id AND p.event_id = r.event_id AND p.start_at <= $1)
 `
 
+// ListFutureProgramReservations の予約と、結び付いたルール。同じ予約を返すよう、条件をそろえる。
 func (q *Queries) ListFutureReservationRules(ctx context.Context, now time.Time) ([]ReservationRule, error) {
 	rows, err := q.db.Query(ctx, listFutureReservationRules, now)
 	if err != nil {
