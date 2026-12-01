@@ -214,6 +214,32 @@ func (f *vodFixture) getPreset(t *testing.T, recordingID uuid.UUID, preset, file
 	return resp.StatusCode, body
 }
 
+// getAsync は、get と同じ要求を別の goroutine で送り、状態を返すチャネルを返す。送れなければ 0 を返す。
+// テストの goroutine の外ではアサーションを使えないので、失敗は状態で返す。
+func (f *vodFixture) getAsync(t *testing.T, recordingID uuid.UUID, file string) <-chan int {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
+		f.server.URL+kyusu.RecordingPathPrefix+recordingID.String()+"/"+vodTestPreset+"/1/"+file, nil)
+	require.NoError(t, err)
+	f.token.Authorize(req)
+	client := httpclienttest.New(t)
+	statuses := make(chan int, 1)
+	go func() {
+		resp, err := client.Do(req)
+		if err != nil {
+			statuses <- 0
+
+			return
+		}
+		defer resp.Body.Close()
+		_, _ = io.Copy(io.Discard, resp.Body)
+		statuses <- resp.StatusCode
+	}()
+
+	return statuses
+}
+
 // TestVODPlaylist は、インデックスから、2 秒ずつのセグメントの一覧を作ることを確認する。
 // 録画を終えていれば、最後のセグメントを残りの長さにして終わりのマークを付け、録画中なら、書き終えた区間だけを載せる。
 func TestVODPlaylist(t *testing.T) {
@@ -325,12 +351,14 @@ func TestVODPassthroughSegments(t *testing.T) {
 
 // fakeVODEncoder は、入力を読んで破棄しながら、StartNumber 番目から 20 ミリ秒ごとにセグメントを書き、止められるまで続ける。
 // 起動した番号と、動いている数を数える。startup を与えると、起動してから最初のセグメントを書くまで、その時間だけ待つ。
+// startupFrom を与えると、その番号から起動したときだけ、startup の代わりにその時間だけ待つ。
 // interval を与えると、20 ミリ秒の代わりに、その間隔で書く。
 // paced なら、時間でなく入力に合わせて、longRecording の 1 セグメントぶん (I フレーム 4 つ) を読むごとに書く。
 type fakeVODEncoder struct {
-	startup  time.Duration
-	interval time.Duration
-	paced    bool
+	startup     time.Duration
+	startupFrom map[int]time.Duration
+	interval    time.Duration
+	paced       bool
 	// startsMu は、starts に足すのを 1 つずつ行わせる。2 つのエンコーダーが同時に起動すると、片方の記録が消えるため (#1203)。
 	startsMu sync.Mutex
 	starts   atomic.Value
@@ -363,10 +391,14 @@ func (e *fakeVODEncoder) RunVOD(ctx context.Context, src io.Reader, _ *kyusu.Pre
 	go func() {
 		_, _ = io.Copy(io.Discard, src)
 	}()
+	startup := e.startup
+	if d, ok := e.startupFrom[opts.StartNumber]; ok {
+		startup = d
+	}
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
-	case <-time.After(e.startup):
+	case <-time.After(startup):
 	}
 	interval := e.interval
 	if interval == 0 {
@@ -582,6 +614,88 @@ func TestVODLimitsSessions(t *testing.T) {
 	f.vod.Reap(f.clock.Now().Add(time.Minute))
 	status, _ = f.get(t, second, "segment00000.ts")
 	assert.Equal(t, http.StatusOK, status)
+}
+
+// TestVODSessionsForMissingSource は、存在しない録画やタイムシフトのバッファへの要求では、セッションを作らないことを確認する (#2366)。
+// 作ると、404 を返しても上限の枠が埋まり、ほかの録画の再生が 503 になる。
+func TestVODSessionsForMissingSource(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		path string
+	}{
+		{name: "存在しない録画", path: kyusu.RecordingPathPrefix + uuid.New().String()},
+		{name: "タイムシフトで録っていないサービス", path: kyusu.TimeshiftPathPrefix + kyusu.FormatTimeshiftID(serviceID, time.Now())},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newVODFixture(t, new(fakeVODEncoder), func(opts *kyusu.VODOptions) { opts.MaxSessions = 1 })
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, f.server.URL+tt.path+"/"+vodTestPreset+"/1/segment00000.ts", nil)
+			require.NoError(t, err)
+			f.token.Authorize(req)
+			resp, err := httpclienttest.New(t).Do(req)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+			assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+			assert.Equal(t, 0, f.vod.Sessions())
+
+			// 枠は空いたままなので、ある録画は再生できる。
+			status, _ := f.get(t, f.longRecording(t, time.Minute), "segment00000.ts")
+			assert.Equal(t, http.StatusOK, status)
+		})
+	}
+}
+
+// TestVODKeepsSessionWhileWaitingForSegment は、エンコーダーがセグメントを書くのを待っている要求があれば、要求の途絶えた時間が
+// 上限を超えても、セッションとそのエンコーダーを止めないことを確認する (#2314)。止めると、最初のセグメントを書くのに
+// 上限より長くかかる環境では、再生を始められない。
+func TestVODKeepsSessionWhileWaitingForSegment(t *testing.T) {
+	t.Parallel()
+
+	encoder := &fakeVODEncoder{startup: 500 * time.Millisecond}
+	f := newVODFixture(t, encoder)
+	recordingID := f.longRecording(t, time.Minute)
+	statuses := f.getAsync(t, recordingID, "segment00000.ts")
+	require.Eventually(t, func() bool { return encoder.running.Load() == 1 }, 5*time.Second, 10*time.Millisecond)
+
+	// エンコーダーが最初のセグメントを書く前に、要求の途絶えた時間が上限 (10 秒) を超える。
+	f.clock.Advance(11 * time.Second)
+	f.vod.Reap(f.clock.Now())
+	assert.Equal(t, http.StatusOK, <-statuses)
+	assert.Equal(t, []int{0}, encoder.starts.Load())
+	assert.Equal(t, 1, f.vod.Sessions())
+
+	// 待ち終えた時刻から数えるので、すぐには止めない。
+	f.vod.Reap(f.clock.Now().Add(time.Second))
+	assert.Equal(t, 1, f.vod.Sessions())
+	assert.Equal(t, int32(1), encoder.running.Load())
+}
+
+// TestVODKeepsWaitedEncoderWhileSessionIsUsed は、ほかの視聴者がセッションを使い続けているときも、セグメントを待っている
+// 要求のあるエンコーダーは止めないことを確認する (#2314)。止めると、起動し直しを繰り返して、待っている要求が 503 になる。
+func TestVODKeepsWaitedEncoderWhileSessionIsUsed(t *testing.T) {
+	t.Parallel()
+
+	// 20 番目から書くエンコーダーは最初のセグメントを書くまでに時間がかかる。後ろのエンコーダーが追いつかないよう、ゆっくり書く。
+	encoder := &fakeVODEncoder{startupFrom: map[int]time.Duration{20: time.Second}, interval: time.Second}
+	f := newVODFixture(t, encoder)
+	recordingID := f.longRecording(t, time.Minute)
+	// ほかの視聴者が 0 番目から見ている。
+	status, _ := f.get(t, recordingID, "segment00000.ts")
+	require.Equal(t, http.StatusOK, status)
+
+	statuses := f.getAsync(t, recordingID, "segment00020.ts")
+	require.Eventually(t, func() bool { return encoder.running.Load() == 2 }, 5*time.Second, 10*time.Millisecond)
+	f.clock.Advance(11 * time.Second)
+	// ほかの視聴者は見続けているので、セッションは使われている。
+	status, _ = f.get(t, recordingID, "segment00001.ts")
+	require.Equal(t, http.StatusOK, status)
+	f.vod.Reap(f.clock.Now())
+	assert.Equal(t, http.StatusOK, <-statuses)
+	assert.Equal(t, []int{0, 20}, encoder.starts.Load())
 }
 
 // TestVODRemovesSegmentsFarBehind は、視聴者の位置から 150 セグメント (5 分) より前のセグメントを消し、
