@@ -36,6 +36,13 @@ type ListProgramsInRangeParams struct {
 	ToAt       time.Time
 }
 
+// ListCurrentAndUpcomingProgramsParams は、ListCurrentAndUpcomingPrograms の条件。
+type ListCurrentAndUpcomingProgramsParams struct {
+	ServiceIDs []int64
+	Now        time.Time
+	ToAt       time.Time
+}
+
 // GetArchivedProgramParams は、GetArchivedProgram の条件。
 type GetArchivedProgramParams struct {
 	ServiceID int64
@@ -160,6 +167,21 @@ func (q *Queries) GetGuideProgram(ctx context.Context, arg GetGuideProgramParams
 // ListProgramsInRange は、サービスの、期間に重なる番組を返す。
 func (q *Queries) ListProgramsInRange(ctx context.Context, arg ListProgramsInRangeParams) ([]domain.Program, error) {
 	result, err := sqlc.New(q.pool).ListProgramsInRange(ctx, sqlc.ListProgramsInRangeParams{ServiceIds: arg.ServiceIDs, FromAt: arg.FromAt, ToAt: arg.ToAt})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.Program, len(result))
+	for i := range result {
+		out[i] = domain.Program(result[i])
+	}
+
+	return out, nil
+}
+
+// ListCurrentAndUpcomingPrograms は、サービスで放送中の番組と、to までに始まる番組を返す (#2322)。
+// 終了時刻が未定の番組は、始まっていれば放送中とする。
+func (q *Queries) ListCurrentAndUpcomingPrograms(ctx context.Context, arg ListCurrentAndUpcomingProgramsParams) ([]domain.Program, error) {
+	result, err := sqlc.New(q.pool).ListCurrentAndUpcomingPrograms(ctx, sqlc.ListCurrentAndUpcomingProgramsParams{ServiceIds: arg.ServiceIDs, Now: arg.Now, ToAt: arg.ToAt})
 	if err != nil {
 		return nil, err
 	}

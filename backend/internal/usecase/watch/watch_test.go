@@ -90,6 +90,15 @@ func (f *fixture) reserve(t *testing.T, user string, eventID int64) {
 	require.NoError(t, watch.Reserve(t.Context(), f.pool, f.clock, f.users[user], domain.ProgramKey{ServiceID: serviceID(), EventID: eventID}))
 }
 
+// makeEndUndecided は、番組 eventID の終了時刻を未定にする。EPG の取り込みと同じく、終わりを始まりと同じ時刻で保存する。
+func (f *fixture) makeEndUndecided(t *testing.T, eventID int64) {
+	t.Helper()
+
+	_, err := f.pool.Exec(t.Context(), `UPDATE programs SET end_undecided = true, end_at = start_at WHERE service_id = $1 AND event_id = $2`,
+		serviceID(), eventID)
+	require.NoError(t, err)
+}
+
 // sent は、記録した視聴予約の通知の、受け取るユーザーの名前と payload を、記録した順に返す。
 func (f *fixture) sent(t *testing.T) []sentEvent {
 	t.Helper()
@@ -204,6 +213,26 @@ func TestNotify(t *testing.T) {
 				f.reserve(t, "alice", 4)
 			},
 			steps: []step{{now: at(13, 0), wantSent: []sentEvent{}, wantPruned: 1}},
+		},
+		{
+			name: "終了時刻が未定の番組は、ジョブが放送の開始より遅れても送る",
+			setup: func(t *testing.T, f *fixture) {
+				t.Helper()
+				f.reserve(t, "alice", 4)
+				f.makeEndUndecided(t, 4)
+			},
+			steps: []step{{now: at(12, 40), wantSent: []sentEvent{reminder("alice", 4)}}},
+		},
+		{
+			name: "放送の 0 分前に通知するユーザーにも、終了時刻が未定の番組を送る",
+			setup: func(t *testing.T, f *fixture) {
+				t.Helper()
+				_, err := watch.SetReminderMinutes(t.Context(), f.pool, f.clock, f.users["alice"], 0)
+				require.NoError(t, err)
+				f.reserve(t, "alice", 4)
+				f.makeEndUndecided(t, 4)
+			},
+			steps: []step{{now: at(12, 30).Add(30 * time.Second), wantSent: []sentEvent{reminder("alice", 4)}}},
 		},
 		{
 			name: "EPG から消えた番組は、送らずに片付ける",
