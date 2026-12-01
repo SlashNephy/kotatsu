@@ -14,6 +14,7 @@ import (
 const (
 	yurucamp        = "ゆるキャン△"
 	yurucampSeason3 = "ゆるキャン△ SEASON3"
+	titanicFirst    = "映画「タイタニック」[前]"
 )
 
 func TestTitleKey(t *testing.T) {
@@ -35,7 +36,9 @@ func TestTitleKey(t *testing.T) {
 		{name: "enclosed marks between words separate them like bracketed marks", in: "ゆるキャン△🈟SEASON3", want: yurucampSeason3},
 		{name: "bracketed marks between words", in: "ゆるキャン△[新]SEASON3", want: yurucampSeason3},
 		{name: "theatrical version is a different program", in: "[劇場版]ゆるキャン△", want: "[劇場版]ゆるキャン△"},
-		{name: "first and second halves are different programs", in: "映画「タイタニック」[前]", want: "映画「タイタニック」[前]"},
+		{name: "first and second halves are different programs", in: titanicFirst, want: titanicFirst},
+		{name: "the enclosed first half is kept like the bracketed one", in: "映画「タイタニック」🈜", want: titanicFirst},
+		{name: "the enclosed second half is kept like the bracketed one", in: "映画「タイタニック」🈝", want: "映画「タイタニック」[後]"},
 		{name: "the key mark outside the enclosed blocks", in: "⚿ゆるキャン△", want: yurucamp},
 		{name: "bracketed video marks", in: "[4K][HDR]ゆるキャン△", want: yurucamp},
 		{name: "bracketed marks of several letters", in: "[120P][Hi-Res][22.2]ゆるキャン△", want: yurucamp},
@@ -50,21 +53,22 @@ func TestTitleKey(t *testing.T) {
 	}
 }
 
-// TestTitleKeyEveryEnclosedCharacter は、テーブルのどの囲み文字も、囲み文字で書いても括弧で書いても、マークのない番組名と同じキーになることを確認する。
+// TestTitleKeyEveryEnclosedCharacter は、テーブルのどの囲み文字も、囲み文字で書いても括弧で書いても、同じキーになることを確認する。
 // テーブルに囲み文字を足したときに、TitleKey が取り除くマークの一覧から漏れないようにする。
-// [前] と [後] は、括弧で書くと番組名の一部とみなすので除く。
+// [前] と [後] は前編と後編を見分けるので、マークのない番組名とは別の、[前] や [後] の付いたキーになる。
 func TestTitleKeyEveryEnclosedCharacter(t *testing.T) {
 	t.Parallel()
 
 	for _, c := range domain.EnclosedCharacters() {
-		if c.Label == "前" || c.Label == "後" {
-			continue
-		}
 		t.Run(c.Label, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, yurucamp, rule.TitleKey(string(c.Character)+yurucamp), "enclosed")
-			assert.Equal(t, yurucamp, rule.TitleKey(fmt.Sprintf("[%s]%s", c.Label, yurucamp)), "bracketed")
+			want := yurucamp
+			if c.Label == "前" || c.Label == "後" {
+				want = fmt.Sprintf("[%s]%s", c.Label, yurucamp)
+			}
+			assert.Equal(t, want, rule.TitleKey(string(c.Character)+yurucamp), "enclosed")
+			assert.Equal(t, want, rule.TitleKey(fmt.Sprintf("[%s]%s", c.Label, yurucamp)), "bracketed")
 		})
 	}
 }
