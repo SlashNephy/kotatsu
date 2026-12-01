@@ -33,13 +33,20 @@ export function channelWeekColumns(
     // offset は、その日の始まりと今日の始まりの、壁時計での差 (1 日の倍数)。
     const offset = window.from + zoneOffset(window.from) - startWall;
     // toToday は、時刻を、今日の放送日の、壁時計で同じ時刻へ移す。今日にない時刻 (時計を進めて飛ばした時刻) は、進めた後の時刻にし、
-    // 2 回ある時刻は、早いほうにする (fromWallClock)。
-    const toToday = (time: number) => fromWallClock(time + zoneOffset(time) - offset);
+    // 2 回ある時刻は、早いほうにする (fromWallClock)。今日のカラムは移さない。今日が時計を戻す日なら、軸に 2 回ある時間帯の
+    // 番組を、それぞれの位置に置くためである。
+    const toToday =
+      offset === 0
+        ? (time: number) => time
+        : (time: number) => fromWallClock(time + zoneOffset(time) - offset);
     const moved = (program: GuideProgram) => {
       const startAt = toToday(program.startAt);
       // 終わりも壁時計の時刻で移し、飛ばした時間帯をまたぐ番組は、またいだ分だけ長く描く。
+      // 終わりの時刻は番組に含まないので、その 1 ミリ秒前を移す。時計を進めた時刻にちょうど終わる番組を、飛ばした時間帯へ伸ばさないためである。
       // 2 回ある時間帯にかかる番組は、壁時計では終わりが始まりより前になりうるので、元の長さより短くしない。
-      const endAt = Math.max(toToday(program.endAt), startAt + (program.endAt - program.startAt));
+      const duration = program.endAt - program.startAt;
+      const end = duration > 0 ? toToday(program.endAt - 1) + 1 : startAt;
+      const endAt = Math.max(end, startAt + duration);
 
       return { startAt, endAt };
     };

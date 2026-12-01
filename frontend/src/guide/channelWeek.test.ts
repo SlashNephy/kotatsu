@@ -217,4 +217,57 @@ describe('channelWeekColumns on the days the clocks change', () => {
       { id: '翌日の 2 時半', startAt: '2026-03-29T01:30:00.000Z' },
     ]);
   });
+
+  test('飛ばした時刻にちょうど終わる番組は、飛ばした時間帯へ伸ばさない', () => {
+    setTimeZone('Europe/London');
+    const programs = [
+      program('0 時から 1 時まで', at('2026-03-29T00:00:00+00:00'), 60),
+      program('進めた後の 2 時', at('2026-03-29T02:00:00+01:00'), 60),
+    ];
+
+    const columns = channelWeekColumns(at('2026-03-27T12:00:00+00:00'), 'S', String, programs, 2);
+
+    expect(place(columns[1])?.map(({ id, startAt, endAt }) => ({ id, startAt, endAt }))).toEqual([
+      {
+        id: '0 時から 1 時まで',
+        startAt: '2026-03-28T00:00:00.000Z',
+        endAt: '2026-03-28T01:00:00.000Z',
+      },
+      {
+        id: '進めた後の 2 時',
+        startAt: '2026-03-28T02:00:00.000Z',
+        endAt: '2026-03-28T03:00:00.000Z',
+      },
+    ]);
+  });
+
+  test('今日が夏時間の終わる日なら、今日のカラムの番組は 2 回ある時間帯のそれぞれの位置に置く', () => {
+    setTimeZone('Europe/London');
+    // 今日の放送日の軸には、1 時台が 2 回ある。
+    const programs = [
+      program('1 回目の 1 時', at('2026-10-25T01:00:00+01:00'), 60),
+      program('2 回目の 1 時', at('2026-10-25T01:00:00+00:00'), 30),
+      program('2 回目の 1 時半', at('2026-10-25T01:30:00+00:00'), 30),
+    ];
+
+    const columns = channelWeekColumns(at('2026-10-24T12:00:00+01:00'), 'S', String, programs, 1);
+
+    expect(place(columns[0])?.map(({ id, startAt, endAt }) => ({ id, startAt, endAt }))).toEqual([
+      {
+        id: '1 回目の 1 時',
+        startAt: '2026-10-25T00:00:00.000Z',
+        endAt: '2026-10-25T01:00:00.000Z',
+      },
+      {
+        id: '2 回目の 1 時',
+        startAt: '2026-10-25T01:00:00.000Z',
+        endAt: '2026-10-25T01:30:00.000Z',
+      },
+      {
+        id: '2 回目の 1 時半',
+        startAt: '2026-10-25T01:30:00.000Z',
+        endAt: '2026-10-25T02:00:00.000Z',
+      },
+    ]);
+  });
 });
