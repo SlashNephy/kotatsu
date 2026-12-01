@@ -47,16 +47,6 @@ func (r *Reservation) channel() channelKey {
 func (r *Reservation) fullStart() time.Time { return r.StartAt.Add(-r.StartMargin) }
 func (r *Reservation) fullEnd() time.Time   { return r.EndAt.Add(r.EndMargin) }
 
-// heldEnd は、需要にまとめるときの、予約の区間の終わり。一部のみの予定で録り始めた予約は、前の予定の終わりにする。
-// その後ろは優先度の高い予約に譲ったままなので、後ろに続く同じチャンネルの予約を、録画が始まった需要に入れない (#2300)。
-func (r *Reservation) heldEnd() time.Time {
-	if r.partiallyRecording() {
-		return r.PlannedEnd
-	}
-
-	return r.fullEnd()
-}
-
 // partiallyRecording は、録画が始まった予約が、前の計算で本編の途中までを録る予定だったか (一部のみ) を返す (#2300)。
 func (r *Reservation) partiallyRecording() bool {
 	return r.Recording && r.PlannedEnd.After(r.StartAt) && r.PlannedEnd.Before(r.EndAt)
@@ -188,7 +178,9 @@ func (p *placed) hardEnd() time.Time   { return p.coreEnd }
 //  1. 各予約を、マージンを含めた時間区間に展開し、同じチャンネルで重なる区間を、1 本のチューナーを共有する需要にまとめる。
 //  2. 需要を「優先度、開始時刻、予約 ID」の順に並べる。ただし、録画が始まった需要は、そのチューナーに先に置いて動かさない。
 //     一部のみの予定で録り始めた予約は、前の予定の終わりまでを先に置き、その後ろは、自身の優先度の順番で、空いているところまで延ばす (#2300)。
+//     録画が始まった需要に入った、録画が始まっていない予約は、自身の順番で置く (#2300)。
 //  3. 先頭から順に、その種別を受信できるチューナーへ割り当てる。候補が複数あるときは、削られる録画時間が最も少ないチューナーを選ぶ。
+//     削られる時間が同じなら、同じチャンネルで区間の重なる予約を置いたチューナーを選び、1 本のチューナーを共有する。
 //     本編を削らずに済むチューナーがあればそれを選び、なければ本編の削られる時間が最も少ないものを選ぶ (一部のみ)。
 //     どのチューナーでも、需要のすべての予約の本編をすべて削られるなら、競合とする。
 //     需要の一部の予約だけが本編をすべて削られるなら、削られる予約と残りの予約をそれぞれまとめ直して、自身の順番で置き直す (#2299)。
@@ -210,6 +202,17 @@ func Assign(reservations []*Reservation, tuners []*Tuner) []*Assignment {
 			extend(d.extension, byTuner[d.tuner])
 
 			continue
+		}
+		if d.recording {
+			// 録画が始まっていない予約は、録画が始まった予約と同じ需要にまとまっていても、自身の順番で置く。
+			// 録画が始まった予約の手番で置くと、録り始める前の予約が、優先度の高い予約からチューナーを取り返す (#2300)。
+			waiting := slices.DeleteFunc(slices.Clone(d.reservations), func(r *Reservation) bool { return r.Recording })
+			if len(waiting) > 0 {
+				d.reservations = slices.DeleteFunc(d.reservations, func(r *Reservation) bool { return !r.Recording })
+				for _, next := range group(waiting) {
+					queue = enqueue(queue, next)
+				}
+			}
 		}
 		tuner, lost, ok := choose(d, tuners, byTuner)
 		if !ok {
@@ -321,9 +324,9 @@ func group(reservations []*Reservation) []*demand {
 	for _, r := range sorted {
 		if current != nil && current.channel == r.channel() && r.fullStart().Before(current.end) {
 			current.reservations = append(current.reservations, r)
-			current.end = later(current.end, r.heldEnd())
+			current.end = later(current.end, r.fullEnd())
 		} else {
-			current = &demand{channel: r.channel(), reservations: []*Reservation{r}, end: r.heldEnd(), recording: false, tuner: NoTuner, extension: nil}
+			current = &demand{channel: r.channel(), reservations: []*Reservation{r}, end: r.fullEnd(), recording: false, tuner: NoTuner, extension: nil}
 			demands = append(demands, current)
 		}
 		if r.Recording {
@@ -345,6 +348,9 @@ func choose(d *demand, tuners []*Tuner, byTuner map[int][]*placed) (int, []*Rese
 		tuner            int
 		coreCut, padding time.Duration
 		lost             []*Reservation
+		// apart は、同じチャンネルで区間の重なる予約を、そのチューナーに置いていないかどうか。
+		// 削られる時間が同じなら、置いてあるチューナーを選び、1 本のチューナーを共有する。
+		apart bool
 	}
 	var best *candidate
 	for _, tuner := range tuners {
@@ -355,8 +361,10 @@ func choose(d *demand, tuners []*Tuner, byTuner map[int][]*placed) (int, []*Rese
 		if !ok {
 			continue
 		}
-		c := &candidate{tuner: tuner.Index, coreCut: coreCut, padding: padding, lost: lost}
-		if best == nil || cmp.Or(cmp.Compare(c.coreCut, best.coreCut), cmp.Compare(c.padding, best.padding), cmp.Compare(c.tuner, best.tuner)) < 0 {
+		c := &candidate{tuner: tuner.Index, coreCut: coreCut, padding: padding, lost: lost, apart: !sharing(d, byTuner[tuner.Index])}
+		if best == nil || cmp.Or(
+			cmp.Compare(c.coreCut, best.coreCut), cmp.Compare(c.padding, best.padding), compareBool(c.apart, best.apart), cmp.Compare(c.tuner, best.tuner),
+		) < 0 {
 			best = c
 		}
 	}
@@ -365,6 +373,34 @@ func choose(d *demand, tuners []*Tuner, byTuner map[int][]*placed) (int, []*Rese
 	}
 
 	return best.tuner, best.lost, true
+}
+
+// sharing は、需要と同じチャンネルで区間の重なる予約を、チューナーに置いてあるかを返す。
+func sharing(d *demand, existing []*placed) bool {
+	for _, p := range existing {
+		if p.reservation.channel() != d.channel || !p.start.Before(p.end) {
+			continue
+		}
+		for _, r := range d.reservations {
+			if overlap(r.fullStart(), r.fullEnd(), p.start, p.end) > 0 {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// compareBool は、false を true より前に並べる。
+func compareBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case b:
+		return -1
+	default:
+		return 1
+	}
 }
 
 // keepRecording は、録画が始まった需要を置くチューナーを返す。ふつうは、録画しているチューナーから動かさない。

@@ -254,6 +254,19 @@ func TestAssign(t *testing.T) {
 			},
 		},
 		{
+			// 録画中の予約と同じチャンネルで重なる予約は、録り始める前も、空いたチューナーより、録画中のチューナーを共有する。
+			name: "a program on the same channel shares the tuner of the recording one",
+			reservations: []*assign.Reservation{
+				recordingOn(program(1, "27", 0, 60), 1),
+				program(2, "27", 30, 60),
+			},
+			tuners: grTuners(2),
+			want: []*assign.Assignment{
+				{ReservationID: reservationID(1), State: domain.AssignmentStateOK, Tuner: 1, PlannedStart: at(0).Add(-margin), PlannedEnd: at(60).Add(margin)},
+				{ReservationID: reservationID(2), State: domain.AssignmentStateOK, Tuner: 1, PlannedStart: at(30).Add(-margin), PlannedEnd: at(90).Add(margin)},
+			},
+		},
+		{
 			// 本編は、録画中の予約のものを優先する。後の録画の本編を削る。
 			name: "recording reservation keeps its core against a later higher priority one",
 			reservations: []*assign.Reservation{
@@ -478,6 +491,20 @@ func TestAssignPartialRecording(t *testing.T) {
 				{ReservationID: reservationID(2), State: domain.AssignmentStateConflict, Tuner: assign.NoTuner, PlannedStart: at(60).Add(-margin), PlannedEnd: at(90).Add(margin)},
 				{ReservationID: reservationID(3), State: domain.AssignmentStateOK, Tuner: 0, PlannedStart: at(30), PlannedEnd: at(60).Add(margin)},
 				{ReservationID: reservationID(4), State: domain.AssignmentStateOK, Tuner: 0, PlannedStart: at(60).Add(-margin), PlannedEnd: at(90).Add(margin)},
+			},
+		},
+		{
+			// 全編を録る予定で録り始めた 1 に、マージンで重なる同じチャンネルの 2 も、録り始めるまでは自身の優先度で置く。
+			name: "the following program on the same channel waits for its own turn",
+			reservations: []*assign.Reservation{
+				recordingOn(program(1, "27", 0, 30), 0),
+				program(2, "27", 30, 30),
+				withPriority(program(3, "26", 30, 30), 10),
+			},
+			want: []*assign.Assignment{
+				{ReservationID: reservationID(1), State: domain.AssignmentStateOK, Tuner: 0, PlannedStart: at(0).Add(-margin), PlannedEnd: at(30)},
+				{ReservationID: reservationID(2), State: domain.AssignmentStateConflict, Tuner: assign.NoTuner, PlannedStart: at(30).Add(-margin), PlannedEnd: at(60).Add(margin)},
+				{ReservationID: reservationID(3), State: domain.AssignmentStateOK, Tuner: 0, PlannedStart: at(30), PlannedEnd: at(60).Add(margin)},
 			},
 		},
 		{
