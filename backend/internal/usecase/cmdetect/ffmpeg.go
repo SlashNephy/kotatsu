@@ -213,7 +213,10 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// newSignals は、PTS のままの時刻を、ファイルの最初の I フレームからの秒にそろえる。PTS が一周していても、差が半周より短ければ正しく求まる。
+// newSignals は、PTS のままの時刻を、ファイルの最初の I フレームからの秒にそろえる。
+// 録画の長さは、ts.CueScanner が映像の PES ごとに前の PTS との差を足して数えたものから求める。ほかの時刻は、録画の長さの範囲の近くにあるとして、
+// 最初の I フレームとの差を求める。差が半周 (約 13 時間 15 分) を超えても負の側に回り込まず、録画が PTS の一周 (約 26 時間 30 分) より短ければ正しく求まる (#2318)。
+// FFmpeg が出す時刻は、一周した後の時刻に一周の分を足したり、一周する前の時刻から一周の分を引いたりしているが、一周の分の違いは差に残らない。
 // 再生の時間は、録画のインデックスの最初の I フレームを 0 にするので、それとそろえる (#1811)。録画の先頭の、最初の I フレームより前の PES は、
 // デコードできず、再生にも入らない。本番の録画では 0.3〜0.5 秒あり、最初の映像の PES を 0 にすると、CM の区間がその分遅れた。
 // I フレームの探し方を知らない映像で、最初の I フレームが分からなければ、最初の映像の PES を 0 にする。
@@ -225,7 +228,8 @@ func newSignals(cues *ts.Cues, scenes []float64, silences []span) (*signals, err
 	if cues.FirstKeyframePTS != nil {
 		base = *cues.FirstKeyframePTS
 	}
-	fromPTS := func(pts int64) float64 { return float64(ts.PTSDiff(base, pts)) / ts.PTSClock }
+	length := cues.VideoTicks - ts.PTSDiff(*cues.FirstVideoPTS, base)
+	fromPTS := func(pts int64) float64 { return float64(ts.PTSDiffWithin(base, pts, length)) / ts.PTSClock }
 	fromSeconds := func(t float64) float64 { return fromPTS(int64(math.Round(t * ts.PTSClock))) }
 
 	sig := &signals{
@@ -233,7 +237,7 @@ func newSignals(cues *ts.Cues, scenes []float64, silences []span) (*signals, err
 		silences:     make([]span, 0, len(silences)),
 		scenes:       make([]float64, 0, len(scenes)),
 		audioChanges: make([]float64, 0, len(cues.AudioChanges)),
-		duration:     fromPTS(*cues.LastVideoPTS),
+		duration:     float64(length) / ts.PTSClock,
 	}
 	for _, s := range silences {
 		sig.silences = append(sig.silences, span{start: fromSeconds(s.start), end: fromSeconds(s.end)})
