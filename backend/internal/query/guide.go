@@ -64,7 +64,6 @@ type SearchProgramCandidatesParams struct {
 	FreeOnly             bool
 	KeywordPatterns      []string
 	KeywordInName        []bool
-	KeywordCaseSensitive []bool
 	KeywordInDescription []bool
 	// RequiredGrams は、キーワードが必ず含む gram (#966、match.RequiredGrams)。空でなければ、gram のインデックスで候補を絞る。
 	RequiredGrams  []string
@@ -237,7 +236,7 @@ func (q *Queries) SearchProgramCandidates(ctx context.Context, arg SearchProgram
 	if len(arg.RequiredGrams) > 0 {
 		return q.searchProgramCandidatesByGrams(ctx, arg)
 	}
-	result, err := sqlc.New(q.pool).SearchProgramCandidates(ctx, sqlc.SearchProgramCandidatesParams{MediaServiceTypes: arg.MediaServiceTypes, IncludeArchive: arg.IncludeArchive, ArchiveFrom: arg.ArchiveFrom, ArchiveTo: arg.ArchiveTo, Now: arg.Now, ChannelTypes: arg.ChannelTypes, ServiceIds: arg.ServiceIDs, ExcludedServiceIds: arg.ExcludedServiceIDs, GenreLv1s: arg.GenreLv1s, ExcludedGenreLv1s: arg.ExcludedGenreLv1s, FreeOnly: arg.FreeOnly, KeywordPatterns: arg.KeywordPatterns, KeywordInName: arg.KeywordInName, KeywordCaseSensitive: arg.KeywordCaseSensitive, KeywordInDescription: arg.KeywordInDescription, AfterStartAt: arg.AfterStartAt, AfterServiceID: arg.AfterServiceID, AfterEventID: arg.AfterEventID, BatchSize: arg.BatchSize})
+	result, err := sqlc.New(q.pool).SearchProgramCandidates(ctx, sqlc.SearchProgramCandidatesParams{MediaServiceTypes: arg.MediaServiceTypes, IncludeArchive: arg.IncludeArchive, ArchiveFrom: arg.ArchiveFrom, ArchiveTo: arg.ArchiveTo, Now: arg.Now, ChannelTypes: arg.ChannelTypes, ServiceIds: arg.ServiceIDs, ExcludedServiceIds: arg.ExcludedServiceIDs, GenreLv1s: arg.GenreLv1s, ExcludedGenreLv1s: arg.ExcludedGenreLv1s, FreeOnly: arg.FreeOnly, KeywordPatterns: arg.KeywordPatterns, KeywordInName: arg.KeywordInName, KeywordInDescription: arg.KeywordInDescription, AfterStartAt: arg.AfterStartAt, AfterServiceID: arg.AfterServiceID, AfterEventID: arg.AfterEventID, BatchSize: arg.BatchSize})
 	if err != nil {
 		return nil, err
 	}
@@ -259,7 +258,7 @@ func (q *Queries) searchProgramCandidatesByGrams(ctx context.Context, arg Search
 		if _, err := tx.Exec(ctx, "SET LOCAL plan_cache_mode = force_custom_plan"); err != nil {
 			return fmt.Errorf("failed to set the plan cache mode: %w", err)
 		}
-		result, err := sqlc.New(tx).SearchProgramCandidatesByGrams(ctx, sqlc.SearchProgramCandidatesByGramsParams{MediaServiceTypes: arg.MediaServiceTypes, IncludeArchive: arg.IncludeArchive, ArchiveFrom: arg.ArchiveFrom, ArchiveTo: arg.ArchiveTo, Now: arg.Now, ChannelTypes: arg.ChannelTypes, ServiceIds: arg.ServiceIDs, ExcludedServiceIds: arg.ExcludedServiceIDs, GenreLv1s: arg.GenreLv1s, ExcludedGenreLv1s: arg.ExcludedGenreLv1s, FreeOnly: arg.FreeOnly, KeywordPatterns: arg.KeywordPatterns, KeywordInName: arg.KeywordInName, KeywordCaseSensitive: arg.KeywordCaseSensitive, KeywordInDescription: arg.KeywordInDescription, RequiredGrams: arg.RequiredGrams, AfterStartAt: arg.AfterStartAt, AfterServiceID: arg.AfterServiceID, AfterEventID: arg.AfterEventID, BatchSize: arg.BatchSize})
+		result, err := sqlc.New(tx).SearchProgramCandidatesByGrams(ctx, sqlc.SearchProgramCandidatesByGramsParams{MediaServiceTypes: arg.MediaServiceTypes, IncludeArchive: arg.IncludeArchive, ArchiveFrom: arg.ArchiveFrom, ArchiveTo: arg.ArchiveTo, Now: arg.Now, ChannelTypes: arg.ChannelTypes, ServiceIds: arg.ServiceIDs, ExcludedServiceIds: arg.ExcludedServiceIDs, GenreLv1s: arg.GenreLv1s, ExcludedGenreLv1s: arg.ExcludedGenreLv1s, FreeOnly: arg.FreeOnly, KeywordPatterns: arg.KeywordPatterns, KeywordInName: arg.KeywordInName, KeywordInDescription: arg.KeywordInDescription, RequiredGrams: arg.RequiredGrams, AfterStartAt: arg.AfterStartAt, AfterServiceID: arg.AfterServiceID, AfterEventID: arg.AfterEventID, BatchSize: arg.BatchSize})
 		if err != nil {
 			return err
 		}
