@@ -49,13 +49,17 @@ func recordingKeywordConditions(filter *model.RecordingFilter) (*match.Condition
 // coarseRecordingKeyword は、SQL で粗く絞るのに使うキーワードを、LIKE のパターンの内容にして返す。使えるものがなければ nil を返す。
 // 録画の検索の SQL は、番組名か概要の正規化したカラムの部分一致で絞る (大文字と小文字を区別しない)。照合関数がすべてに一致を求めるとき、
 // 正規表現でないキーワードは、そのどちらかに必ず含まれるので、これで絞っても結果は変わらない。
+// SQL の ILIKE は照合関数と大文字と小文字の畳み方が違うので、ILIKE で落としうる文字は、区別するキーワードでも任意の 1 文字にする (#2382)。
 func coarseRecordingKeyword(conditions *match.Conditions) *string {
 	if conditions.KeywordMatch == match.KeywordMatchAny {
 		return nil
 	}
 	for _, keyword := range conditions.Keywords {
-		if !keyword.Regexp {
-			return new(escapeLike(domain.Normalize(keyword.Text)))
+		if keyword.Regexp {
+			continue
+		}
+		if content, ok := likeContent(domain.Normalize(keyword.Text), ilikeMayMiss); ok {
+			return &content
 		}
 	}
 
@@ -73,6 +77,12 @@ const recordingCaptionMatchLimit = 20
 type recordingSearch struct {
 	programs *match.Matcher
 	captions *match.TextMatcher
+}
+
+// searchesRecordingText は、録画の絞り込み filter が、番組名と概要のキーワードか字幕の文のキーワードで照合するかを返す (#966、#2214)。
+// 照合するときは、候補を 1 件ずつ照らすので、番組の検索と同じ枠 (searchSlots) を使い、複雑度も重く数える (#2368)。
+func searchesRecordingText(filter *model.RecordingFilter) bool {
+	return filter != nil && (len(filter.Keywords) > 0 || len(filter.ExcludeKeywords) > 0 || len(filter.CaptionKeywords) > 0)
 }
 
 // newRecordingSearch は、録画の絞り込みのキーワード (#966) と字幕の文のキーワード (#2214) を、録画を 1 件ずつ照らす条件にする。

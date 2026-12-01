@@ -1,12 +1,13 @@
 -- name: GetRecordingNextEpisodeSource :one
 -- 録画の続きの放送 (#1564) を探すため、録画の回を読む元を返す。番組名、概要、詳細と、番組 (番組表かアーカイブ) の
 -- シリーズの記述子の話数と、録画が 1 つの話 (1 話分) に結びついたときの TID と話数と、録画が結びついた TMDB の作品とシーズンと話の番号。
--- 録画履歴にコピーするもの (設計書 4.4) と揃える。
+-- 録画履歴にコピーするもの (設計書 4.4) と揃える。番組表の番組は、eventId が別の番組に使い回されることがあるので、
+-- アーカイブと同じく開始の時刻でも絞る (#2381)。
 SELECT rec.name, rec.description, rec.extended,
   p.series_episode AS program_series_episode, pa.series_episode AS archived_series_episode,
   e.syobocal_tid, e.count_start, d.tmdb_series_id, d.season_number AS tmdb_season_number, d.episode_number AS tmdb_episode_number
 FROM recordings rec
-LEFT JOIN programs p ON p.service_id = rec.service_id AND p.event_id = rec.event_id
+LEFT JOIN programs p ON p.service_id = rec.service_id AND p.event_id = rec.event_id AND p.start_at = rec.start_at
 LEFT JOIN program_archives pa ON pa.service_id = rec.service_id AND pa.event_id = rec.event_id AND pa.start_at = rec.start_at
 LEFT JOIN recording_anime_episodes e ON e.recording_id = rec.id AND e.count_start = e.count_end
   AND NOT EXISTS (SELECT 1 FROM recording_anime_episodes o WHERE o.recording_id = rec.id AND o.position <> e.position)
@@ -60,7 +61,7 @@ SELECT rec.id, rec.name, rec.description, rec.extended,
   w.updated_at
 FROM watch_progress w
 JOIN recordings rec ON rec.id = w.recording_id
-LEFT JOIN programs p ON p.service_id = rec.service_id AND p.event_id = rec.event_id
+LEFT JOIN programs p ON p.service_id = rec.service_id AND p.event_id = rec.event_id AND p.start_at = rec.start_at
 LEFT JOIN program_archives pa ON pa.service_id = rec.service_id AND pa.event_id = rec.event_id AND pa.start_at = rec.start_at
 LEFT JOIN recording_anime_episodes e ON e.recording_id = rec.id AND e.count_start = e.count_end
   AND NOT EXISTS (SELECT 1 FROM recording_anime_episodes o WHERE o.recording_id = rec.id AND o.position <> e.position)

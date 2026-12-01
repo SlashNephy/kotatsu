@@ -25,10 +25,11 @@ import (
 
 // 応答の項目の名前。
 const (
-	keyCode  = "code"
-	keyError = "error"
-	keyIDs   = "ids"
-	keyShow  = "show"
+	keyCode         = "code"
+	keyError        = "error"
+	keyIDs          = "ids"
+	keyShow         = "show"
+	keyRefreshToken = "refresh_token"
 )
 
 // AccessTokenTTL は、発行するアクセストークンの期限の長さ。本物と同じ 7 日。
@@ -83,6 +84,8 @@ type Server struct {
 	Revoked []string
 	// Refreshes は、更新した回数。
 	Refreshes int
+	// OnRefresh は、トークンの更新の問い合わせを受けたとき、更新する前に呼ぶ。nil なら呼ばない。
+	OnRefresh func()
 
 	// redirectURIs は、アプリに登録したリダイレクト URI。本物と同じく、登録したものにだけ戻す。
 	redirectURIs []string
@@ -128,7 +131,7 @@ func newServer(clientID, clientSecret string, redirectURIs []string) *Server {
 	return &Server{
 		ClientID: clientID, ClientSecret: clientSecret, Account: "simkl-user", mu: sync.Mutex{}, Scope: "", Items: []*Item{},
 		Activity: "2026-01-01T00:00:00Z", RemovedActivity: "2026-01-01T00:00:00Z", UnknownSeries: []string{}, UnknownEpisodes: []string{},
-		FailNext: 0, RejectRefresh: false, History: []*Watched{}, Requests: []string{}, Revoked: []string{}, Refreshes: 0,
+		FailNext: 0, RejectRefresh: false, History: []*Watched{}, Requests: []string{}, Revoked: []string{}, Refreshes: 0, OnRefresh: nil,
 		redirectURIs: redirectURIs, now: time.Now, server: nil, codes: map[string]*grant{}, access: map[string]*token{}, refresh: map[string]string{}, sequence: 0,
 	}
 }
@@ -222,6 +225,12 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
+	onRefresh := s.OnRefresh
+	s.mu.Unlock()
+	if onRefresh != nil && r.PostForm.Get("grant_type") == keyRefreshToken {
+		onRefresh()
+	}
+	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch r.PostForm.Get("grant_type") {
 	case "authorization_code":
@@ -237,8 +246,8 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		}
 		refresh := "simkl_rt_" + random()
 		s.issue(w, refresh, "")
-	case "refresh_token":
-		refresh := r.PostForm.Get("refresh_token")
+	case keyRefreshToken:
+		refresh := r.PostForm.Get(keyRefreshToken)
 		previous, ok := s.refresh[refresh]
 		if !ok || s.RejectRefresh {
 			oauthError(w, http.StatusBadRequest, "invalid_grant")
@@ -264,7 +273,7 @@ func (s *Server) issue(w http.ResponseWriter, refresh, previous string) {
 		scope = "media:read media:write"
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"access_token": access, "token_type": "Bearer", "expires_in": int(AccessTokenTTL.Seconds()), "refresh_token": refresh, "scope": scope,
+		"access_token": access, "token_type": "Bearer", "expires_in": int(AccessTokenTTL.Seconds()), keyRefreshToken: refresh, "scope": scope,
 	})
 }
 

@@ -3,6 +3,8 @@ package graph_test
 import (
 	"bufio"
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -43,6 +45,8 @@ const (
 	contentTypeJSON = "application/json"
 	viewerQuery     = `{"query":"{ viewer { id username displayName role } }"}`
 	badUserInput    = `"code":"BAD_USER_INPUT"`
+	// complexityLimitExceeded は、複雑度が上限を超えたクエリを拒んだ応答の本文に含まれる文字列。
+	complexityLimitExceeded = `"code":"COMPLEXITY_LIMIT_EXCEEDED"`
 )
 
 func testNow() time.Time {
@@ -371,14 +375,58 @@ func TestHandler(t *testing.T) {
 				body: `{"query":"{ a: searchPrograms(conditions: {}) { pageInfo { hasNextPage } } b: searchPrograms(conditions: {}) { pageInfo { hasNextPage } } c: searchPrograms(conditions: {}) { pageInfo { hasNextPage } } d: searchPrograms(conditions: {}) { pageInfo { hasNextPage } } }"}`,
 			},
 			wantStatus: http.StatusOK,
-			wantBody:   []string{`"code":"COMPLEXITY_LIMIT_EXCEEDED"`},
+			wantBody:   []string{complexityLimitExceeded},
+		},
+		{
+			// 番組の検索と同じ枠で照合する、録画のキーワードと字幕の検索も、重く数える (#2368)。
+			name:       "many recording keyword searches with aliases are rejected before running",
+			req:        request{method: http.MethodPost, contentType: contentTypeJSON, loggedIn: true, body: aliased(`recordings(filter: {keywords: [{text: "a", fields: [NAME]}]}) { pageInfo { hasNextPage } }`)},
+			wantStatus: http.StatusOK,
+			wantBody:   []string{complexityLimitExceeded},
+		},
+		{
+			name:       "many recording exclude keyword searches with aliases are rejected before running",
+			req:        request{method: http.MethodPost, contentType: contentTypeJSON, loggedIn: true, body: aliased(`recordings(filter: {excludeKeywords: [{text: "a", fields: [NAME]}]}) { pageInfo { hasNextPage } }`)},
+			wantStatus: http.StatusOK,
+			wantBody:   []string{complexityLimitExceeded},
+		},
+		{
+			name:       "many recording caption searches with aliases are rejected before running",
+			req:        request{method: http.MethodPost, contentType: contentTypeJSON, loggedIn: true, body: aliased(`recordings(filter: {captionKeywords: [{text: "a"}]}) { pageInfo { hasNextPage } }`)},
+			wantStatus: http.StatusOK,
+			wantBody:   []string{complexityLimitExceeded},
+		},
+		{
+			// キーワードで照合しない録画の一覧は、重く数えない。
+			name:       "many recording lists with aliases are allowed",
+			req:        request{method: http.MethodPost, contentType: contentTypeJSON, loggedIn: true, body: aliased(`recordings(filter: {keyword: "a"}) { pageInfo { hasNextPage } }`)},
+			wantStatus: http.StatusOK,
+			wantBody:   []string{`"a3":{"pageInfo":{"hasNextPage":false}}`},
+		},
+		{
+			name:       "many skipped duplicate lists with aliases are rejected before running",
+			req:        request{method: http.MethodPost, contentType: contentTypeJSON, loggedIn: true, body: aliased(`skippedDuplicates { reason }`)},
+			wantStatus: http.StatusOK,
+			wantBody:   []string{complexityLimitExceeded},
+		},
+		{
+			name:       "many library searches with aliases are rejected before running",
+			req:        request{method: http.MethodPost, contentType: contentTypeJSON, loggedIn: true, body: aliased(`librarySearch(library: "a", path: "", query: "a") { truncated }`)},
+			wantStatus: http.StatusOK,
+			wantBody:   []string{complexityLimitExceeded},
+		},
+		{
+			name:       "many guides with aliases are rejected before running",
+			req:        request{method: http.MethodPost, contentType: contentTypeJSON, loggedIn: true, body: aliased(`guide(from: "2026-10-10T00:00:00Z", to: "2026-10-18T00:00:00Z") { service { id } }`)},
+			wantStatus: http.StatusOK,
+			wantBody:   []string{complexityLimitExceeded},
 		},
 		{
 			name:       "too complex query is rejected",
 			opts:       &graph.Options{MaxComplexity: 2},
 			req:        request{method: http.MethodPost, contentType: contentTypeJSON, body: viewerQuery, loggedIn: true},
 			wantStatus: http.StatusOK,
-			wantBody:   []string{`"code":"COMPLEXITY_LIMIT_EXCEEDED"`, `"data":null`},
+			wantBody:   []string{complexityLimitExceeded, `"data":null`},
 		},
 	}
 	for _, tt := range tests {
@@ -390,6 +438,65 @@ func TestHandler(t *testing.T) {
 			for _, want := range tt.wantBody {
 				assert.Contains(t, body, want)
 			}
+		})
+	}
+}
+
+// aliased は、field をエイリアスで 4 つ並べたクエリの、リクエストの本文を返す。
+func aliased(field string) string {
+	var query strings.Builder
+	query.WriteString("{")
+	for i := range 4 {
+		fmt.Fprintf(&query, " a%d: %s", i, field)
+	}
+	query.WriteString(" }")
+	body, err := json.Marshal(map[string]string{varQuery: query.String()})
+	if err != nil {
+		panic(err)
+	}
+
+	return string(body)
+}
+
+// TestFragmentExpansionIsBounded は、フラグメントを展開すると大きくなるクエリを、深さと複雑度の確認で長く待たずに拒むことを確認する (#2367)。
+// 各フラグメントが次のフラグメントを 2 回ずつ展開すると、展開した後の大きさはフラグメントの数に対して指数的に増える。
+func TestFragmentExpansionIsBounded(t *testing.T) {
+	t.Parallel()
+
+	const fragments = 26
+	tests := []struct {
+		name string
+		// spread は、i 番目のフラグメントが、次のフラグメント next を展開する選択。
+		spread func(next string) string
+	}{
+		{
+			name:   "fragment spreads the next twice",
+			spread: func(next string) string { return "..." + next + " ..." + next },
+		},
+		{
+			name:   "fragment spreads the next in two inline fragments",
+			spread: func(next string) string { return "... on Query { ..." + next + " } ... on Query { ..." + next + " }" },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var query strings.Builder
+			query.WriteString("{ ...f0 }")
+			for i := range fragments {
+				fmt.Fprintf(&query, " fragment f%d on Query { %s }", i, tt.spread(fmt.Sprintf("f%d", i+1)))
+			}
+			fmt.Fprintf(&query, " fragment f%d on Query { viewer { id } }", fragments)
+			body, err := json.Marshal(map[string]string{varQuery: query.String()})
+			require.NoError(t, err)
+
+			f := newFixture(t, nil)
+			started := time.Now()
+			status, got := f.do(t, request{method: http.MethodPost, contentType: contentTypeJSON, body: string(body), loggedIn: true})
+			assert.Less(t, time.Since(started), 5*time.Second)
+			assert.Equal(t, http.StatusOK, status, got)
+			assert.Contains(t, got, complexityLimitExceeded)
 		})
 	}
 }

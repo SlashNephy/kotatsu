@@ -269,30 +269,74 @@ func TestFollowerRelaysAfterTheEnd(t *testing.T) {
 	}
 }
 
-// TestFollowerRelaysRuleSettings は、ルール予約を引き継ぐとき、一致したルールの録画設定を引き継ぐことを確認する。
+// TestFollowerRelaysRuleSettings は、ルール予約を引き継ぐとき、一致したルールの録画設定に予約ごとの上書きを重ねて引き継ぐことを確認する (#2303)。
 func TestFollowerRelaysRuleSettings(t *testing.T) {
 	t.Parallel()
 
-	f := newFixture(t)
-	original, _, err := f.reservations.CreateRule(t.Context(), f.pool, f.user, serviceID(), futureEvent, true)
-	require.NoError(t, err)
-	ruleID := id.New()
-	_, err = f.pool.Exec(t.Context(),
-		`INSERT INTO rules (id, name, memo, enabled, conditions, settings, avoid_duplicates, follow_event_relay, created_at, updated_at)
-		VALUES ($1, 'ルール', '', true, '{"version":1,"conditions":{}}', '{"priority":4}', false, true, $2, $2)`, ruleID, testNow())
-	require.NoError(t, err)
-	_, err = f.pool.Exec(t.Context(), "INSERT INTO reservation_rules (reservation_id, rule_id) VALUES ($1, $2)", original.ID, ruleID)
-	require.NoError(t, err)
+	tests := []struct {
+		name         string
+		ruleSettings string
+		// overrides は、ルール予約に予約の編集で書いた上書き。nil なら書かない。
+		overrides *domain.RecordingOverrides
+		want      *domain.RecordingOverrides
+	}{
+		{
+			name:         "予約の上書きがなければ、ルールの設定を引き継ぐ",
+			ruleSettings: `{"priority":4}`,
+			overrides:    nil,
+			want:         &domain.RecordingOverrides{Priority: new(4)},
+		},
+		{
+			name:         "ルールの設定と予約の上書きの両方を引き継ぐ",
+			ruleSettings: `{"priority":4}`,
+			overrides:    &domain.RecordingOverrides{StartMarginSeconds: new(30), TranscodePreset: new("")},
+			want:         &domain.RecordingOverrides{Priority: new(4), StartMarginSeconds: new(30), TranscodePreset: new("")},
+		},
+		{
+			name:         "同じ項目は予約の上書きを引き継ぐ",
+			ruleSettings: `{"priority":4,"poolId":"rule"}`,
+			overrides:    &domain.RecordingOverrides{Priority: new(2)},
+			want:         &domain.RecordingOverrides{Priority: new(2), PoolID: new("rule")},
+		},
+		{
+			name:         "ルールの設定が空でも、予約の上書きを引き継ぐ",
+			ruleSettings: `{}`,
+			overrides:    &domain.RecordingOverrides{Priority: new(2)},
+			want:         &domain.RecordingOverrides{Priority: new(2)},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	start := time.Date(2026, 10, 10, 13, 30, 0, 0, time.UTC)
-	f.addRelayingProgram(start)
-	f.syncEPG(t)
+			f := newFixture(t)
+			original, _, err := f.reservations.CreateRule(t.Context(), f.pool, f.user, serviceID(), futureEvent, true)
+			require.NoError(t, err)
+			ruleID := id.New()
+			_, err = f.pool.Exec(t.Context(),
+				`INSERT INTO rules (id, name, memo, enabled, conditions, settings, avoid_duplicates, follow_event_relay, created_at, updated_at)
+				VALUES ($1, 'ルール', '', true, '{"version":1,"conditions":{}}', $3, false, true, $2, $2)`, ruleID, testNow(), tt.ruleSettings)
+			require.NoError(t, err)
+			_, err = f.pool.Exec(t.Context(), "INSERT INTO reservation_rules (reservation_id, rule_id) VALUES ($1, $2)", original.ID, ruleID)
+			require.NoError(t, err)
+			if tt.overrides != nil {
+				_, err := f.reservations.Update(t.Context(), f.pool, f.user, original.ID, &reserve.Update{Overrides: tt.overrides})
+				require.NoError(t, err)
+			}
 
-	assert.Equal(t, 1, f.follow(t).Relayed)
-	var priority int
-	require.NoError(t, f.pool.QueryRow(t.Context(),
-		"SELECT (settings ->> 'priority')::int FROM reservations WHERE relayed_from = $1", original.ID).Scan(&priority))
-	assert.Equal(t, 4, priority)
+			start := time.Date(2026, 10, 10, 13, 30, 0, 0, time.UTC)
+			f.addRelayingProgram(start)
+			f.syncEPG(t)
+
+			assert.Equal(t, 1, f.follow(t).Relayed)
+			var settings []byte
+			require.NoError(t, f.pool.QueryRow(t.Context(),
+				"SELECT settings FROM reservations WHERE relayed_from = $1", original.ID).Scan(&settings))
+			got, err := domain.DecodeOverrides(settings)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }
 
 // TestFollowerRemovesFinishedReservations は、放送が終わって猶予が過ぎ、録画も終わった予約を消すことを確認する。

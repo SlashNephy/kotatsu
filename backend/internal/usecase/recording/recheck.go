@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"slices"
 	"strings"
@@ -93,6 +94,37 @@ func (c *episodeRecheck) Write(p []byte) (int, error) {
 	c.observeData(c.recorder.clock.Now())
 
 	return c.early.Write(p)
+}
+
+// observe は、stream から最初にデータを読んだときに、データが届いたことを保存するストリームを返す (#2383)。
+// c が nil なら、stream をそのまま返す。
+func (c *episodeRecheck) observe(stream io.ReadCloser) io.ReadCloser {
+	if c == nil {
+		return stream
+	}
+
+	return &observedStream{ReadCloser: stream, recheck: c, observed: false}
+}
+
+// observedStream は、最初にデータを読んだときに、episodeRecheck にデータが届いたことを保存するストリーム。
+type observedStream struct {
+	io.ReadCloser
+
+	recheck *episodeRecheck
+	// observed は、データを読んで保存したかどうか。同時に読むことはないので、ロックしない。
+	observed bool
+}
+
+var _ io.ReadCloser = new(observedStream)
+
+func (s *observedStream) Read(p []byte) (int, error) {
+	n, err := s.ReadCloser.Read(p)
+	if n > 0 && !s.observed {
+		s.observed = true
+		s.recheck.observeData(s.recheck.recorder.clock.Now())
+	}
+
+	return n, err
 }
 
 // observeData は、録画のデータが at に届いたことを保存する。最初に届いた時刻だけを残す。c が nil なら何もしない。

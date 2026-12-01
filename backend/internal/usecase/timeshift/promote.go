@@ -154,6 +154,10 @@ func (p *Promoter) enqueue(
 
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
+		// 同じサービスの昇格と破棄のジョブを待ち合わせる。確認してから作るまでの間に、ほかの要求が同じ番組の昇格を作らないようにする (#2384)。
+		if err := q.LockTimeshiftPromotions(ctx, serviceID); err != nil {
+			return fmt.Errorf("failed to lock the timeshift promotions: %w", err)
+		}
 		// 同じ番組を書き込んでいる途中なら、重ねない。書き込む範囲はマージンで変わるので、イベント ID と番組の始まりでも確認する。
 		promotions, err := q.ListTimeshiftPromotions(ctx, serviceID)
 		if err != nil {

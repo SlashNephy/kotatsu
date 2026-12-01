@@ -58,7 +58,7 @@ func runSleepControl(ctx context.Context, logger *slog.Logger, opts *Options, de
 		return
 	}
 	logger = logger.With(slog.String("component", "sleep"))
-	system, err := opts.SleepSystem(&power.Options{DataDir: deps.Config.Storage.DataDir, TaskTimeLimit: 0})
+	system, err := opts.SleepSystem(&power.Options{DataDir: deps.Config.Storage.DataDir, Logger: logger, TaskTimeLimit: 0})
 	if errors.Is(err, power.ErrUnsupported) {
 		return
 	}
