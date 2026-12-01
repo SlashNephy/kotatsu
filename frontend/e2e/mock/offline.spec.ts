@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test';
 // 端末に保存した録画 (#480) は、サーバーにつながらなくても、一覧と再生の画面を開ける。
 // 保存の操作は tenban の録画を要るので、ここでは保存し終えた状態を OPFS に直に書き、
 // Service Worker がプリキャッシュした外枠と変換のプレイヤーだけで、オフラインで再生できることを確認する。
+// ブラウザ内でデコードする経路の WebAssembly も、オフラインで読めることを確認する (#2401)。
 
 // stream は、静的なデモの合成の映像 (64.064 秒)。
 const stream = readFileSync(new URL('../../demo/stream.m2ts', import.meta.url));
@@ -64,4 +65,18 @@ test('端末に保存した録画を、オフラインで一覧して再生で�
   await expect
     .poll(() => video.evaluate((element: HTMLVideoElement) => element.duration))
     .toBeCloseTo(64, 0);
+
+  // ブラウザ内でデコードする経路 (#1516) の WebAssembly も、オフラインで読める (#2401)。
+  // 端末に保存した録画の再生ではこの経路も選べ、選んだ画質は端末に残るので、オフラインの再生がこの経路で始まることがある。
+  // 経路そのものは GPU のない端末で選べないので、プレイヤーが読むのと同じ URL を、Service Worker から読めるかで確かめる。
+  const compiled = await page.evaluate(async () => {
+    const response = await fetch('/ffmpeg/decoder.wasm');
+    if (!response.ok) {
+      return `HTTP ${response.status}`;
+    }
+    await WebAssembly.compileStreaming(response);
+
+    return 'ok';
+  });
+  expect(compiled).toBe('ok');
 });
