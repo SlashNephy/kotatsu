@@ -126,6 +126,28 @@ func TestWriterDoesNotWaitForSlowDestination(t *testing.T) {
 	assert.Len(t, dst.written(), 16)
 }
 
+// TestWriterFlushesDoNotTakeUpBacklog は、書き込み先が止まっている間に何度フラッシュしても、
+// バッファできる量がフラッシュした回数ではなく、バイト数で決まることを確認する。
+// 録画は 1 秒ごとにフラッシュするので、回数で数えると、ディスクが詰まったときに早く待たされる。
+func TestWriterFlushesDoNotTakeUpBacklog(t *testing.T) {
+	t.Parallel()
+
+	dst := newGatedWriter(false, nil)
+	w := asyncwrite.New(dst, 4, 16)
+
+	_, returned := returnsWithin(func() {
+		for range 12 {
+			_, _ = w.Write([]byte{1})
+			_ = w.Flush()
+		}
+	}, time.Second)
+	require.True(t, returned, "Write or Flush waited although the backlog had room")
+
+	close(dst.open)
+	require.NoError(t, w.Close())
+	assert.Len(t, dst.written(), 12)
+}
+
 // TestWriterFlushDoesNotWait は、Flush が、まとめている途中の分を書き込むキューに入れ、書き込み終わるのを待たないことを確認する。
 func TestWriterFlushDoesNotWait(t *testing.T) {
 	t.Parallel()
@@ -195,4 +217,57 @@ func TestWriterAbortDiscards(t *testing.T) {
 	assert.Equal(t, []byte{1, 2, 3, 4}, dst.written())
 	_, err = w.Write([]byte{1})
 	require.ErrorIs(t, err, asyncwrite.ErrClosed)
+}
+
+// TestWriterAbortWhileWriteWaits は、Write がバッファの空きを待っている間に Abort したら、Write が ErrClosed を返して戻ることを確認する。
+func TestWriterAbortWhileWriteWaits(t *testing.T) {
+	t.Parallel()
+
+	dst := newGatedWriter(false, nil)
+	w := asyncwrite.New(dst, 4, 16)
+	_, err := w.Write(make([]byte, 15))
+	require.NoError(t, err)
+
+	var writeErr error
+	blocked, returned := returnsWithin(func() { _, writeErr = w.Write(make([]byte, 5)) }, 50*time.Millisecond)
+	require.False(t, returned, "Write returned although the backlog was full")
+
+	aborted, _ := returnsWithin(w.Abort, 0)
+	<-blocked
+	require.ErrorIs(t, writeErr, asyncwrite.ErrClosed)
+	close(dst.open)
+	<-aborted
+	assert.Equal(t, make([]byte, 4), dst.written())
+}
+
+// TestWriterCloseAndAbortTwice は、Close と Abort を、どの順でも何度呼んでも、止まらずに戻ることを確認する。
+func TestWriterCloseAndAbortTwice(t *testing.T) {
+	t.Parallel()
+
+	closeWriter := func(w *asyncwrite.Writer) { _ = w.Close() }
+	abortWriter := func(w *asyncwrite.Writer) { w.Abort() }
+	tests := []struct {
+		name  string
+		calls []func(*asyncwrite.Writer)
+	}{
+		{name: "Close を 2 回", calls: []func(*asyncwrite.Writer){closeWriter, closeWriter}},
+		{name: "Abort を 2 回", calls: []func(*asyncwrite.Writer){abortWriter, abortWriter}},
+		{name: "Close の後に Abort", calls: []func(*asyncwrite.Writer){closeWriter, abortWriter}},
+		{name: "Abort の後に Close", calls: []func(*asyncwrite.Writer){abortWriter, closeWriter}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := asyncwrite.New(newGatedWriter(true, nil), 4, 16)
+			_, err := w.Write([]byte{1})
+			require.NoError(t, err)
+			_, returned := returnsWithin(func() {
+				for _, call := range tt.calls {
+					call(w)
+				}
+			}, time.Second)
+			assert.True(t, returned)
+		})
+	}
 }
