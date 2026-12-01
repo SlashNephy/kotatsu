@@ -236,6 +236,43 @@ func TestBodyEscapesNames(t *testing.T) {
 	}
 }
 
+// TestBodyEscapesUnreachableChannels は、続けて選局できないチャンネルの識別子を、Discord と Slack の記法として効かない形にすることを確認する (#2376)。
+func TestBodyEscapesUnreachableChannels(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		format  domain.WebhookFormat
+		kind    string
+		channel string
+		want    string
+	}{
+		{
+			name: "Discord の偽装リンク", format: domain.WebhookFormatDiscord, kind: "BS", channel: "[確認](https://example.com/login)",
+			want: `{"content": "BS の \\[確認\\](https://example.com/login) の選局が続けて失敗しています。` +
+				`放送で変わったのなら、チューナーサーバーのチャンネルをスキャンし直せば選局できるようになります", "allowed_mentions": {"parse": []}}`,
+		},
+		{
+			name: "Slack のリンク", format: domain.WebhookFormatSlack, kind: "GR", channel: "<https://example.com/login|27>",
+			want: `{"text": "地上波の &lt;https://example.com/login|27&gt;ch の選局が続けて失敗しています。` +
+				`周波数が変わったのなら、チューナーサーバーで地上波を再スキャンすれば選局できるようになります"}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			payload, err := json.Marshal(map[string]any{"kind": tt.kind, "unreachable": []string{tt.channel}})
+			require.NoError(t, err)
+			event := &sqlc.NotificationEvent{ID: uuid.New(), Kind: domain.NotificationKindLineupChanged, Payload: payload}
+
+			body, err := webhook.Body(tt.format, event, time.UTC)
+			require.NoError(t, err)
+			assert.JSONEq(t, tt.want, string(body))
+		})
+	}
+}
+
 // TestDeliverWorkerRedactsURL は、送れなかったときのエラーに、URL のパスのトークンを残さないことを確認する (#1016)。
 // エラーは、River がログとジョブの記録に残す。
 func TestDeliverWorkerRedactsURL(t *testing.T) {
