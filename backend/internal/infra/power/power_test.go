@@ -161,6 +161,8 @@ func TestCancelWake(t *testing.T) {
 		wantErr   bool
 		// wantCanceled は、取り消そうとする時刻。
 		wantCanceled []time.Time
+		// wantChecked は、取り消しに失敗して、残っているかを確認する時刻。
+		wantChecked []time.Time
 		// wantFile は、終えた後にファイルが残るかどうか。
 		wantFile bool
 	}{
@@ -180,21 +182,24 @@ func TestCancelWake(t *testing.T) {
 		{name: "removes a broken file and continues", file: []byte("not a time")},
 		{
 			name: "continues when the cancel fails and the OS has lost the wake", file: []byte(strconv.FormatInt(future.Unix(), 10) + "\n"),
-			wakes:        power.FakeWakes{CancelErr: errCancel, Exists: false, ExistsErr: nil, Canceled: nil},
+			wakes:        power.FakeWakes{CancelErr: errCancel, Exists: false, ExistsErr: nil, Canceled: nil, Checked: nil},
 			wantCanceled: []time.Time{future},
+			wantChecked:  []time.Time{future},
 		},
 		{
 			name: "fails and keeps the file when the cancel fails and the wake remains", file: []byte(strconv.FormatInt(future.Unix(), 10) + "\n"),
-			wakes:        power.FakeWakes{CancelErr: errCancel, Exists: true, ExistsErr: nil, Canceled: nil},
+			wakes:        power.FakeWakes{CancelErr: errCancel, Exists: true, ExistsErr: nil, Canceled: nil, Checked: nil},
 			wantErr:      true,
 			wantCanceled: []time.Time{future},
+			wantChecked:  []time.Time{future},
 			wantFile:     true,
 		},
 		{
 			name: "fails and keeps the file when the cancel fails and the wakes cannot be listed", file: []byte(strconv.FormatInt(future.Unix(), 10) + "\n"),
-			wakes:        power.FakeWakes{CancelErr: errCancel, Exists: false, ExistsErr: errors.New("list failed"), Canceled: nil},
+			wakes:        power.FakeWakes{CancelErr: errCancel, Exists: false, ExistsErr: errors.New("list failed"), Canceled: nil, Checked: nil},
 			wantErr:      true,
 			wantCanceled: []time.Time{future},
+			wantChecked:  []time.Time{future},
 			wantFile:     true,
 		},
 	}
@@ -216,6 +221,7 @@ func TestCancelWake(t *testing.T) {
 				require.NoError(t, err)
 			}
 			assert.Equal(t, tt.wantCanceled, wakes.Canceled)
+			assert.Equal(t, tt.wantChecked, wakes.Checked)
 			_, statErr := os.Stat(path)
 			if tt.wantFile {
 				require.NoError(t, statErr)

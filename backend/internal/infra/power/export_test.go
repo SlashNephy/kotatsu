@@ -39,7 +39,11 @@ type FakeWakes struct {
 	ExistsErr error
 	// Canceled は、取り消そうとした時刻。
 	Canceled []time.Time
+	// Checked は、残っているかを確認した時刻。
+	Checked []time.Time
 }
+
+var _ scheduledWakes = new(FakeWakes)
 
 func (w *FakeWakes) cancel(at time.Time) error {
 	w.Canceled = append(w.Canceled, at)
@@ -47,7 +51,11 @@ func (w *FakeWakes) cancel(at time.Time) error {
 	return w.CancelErr
 }
 
-func (w *FakeWakes) exists(time.Time) (bool, error) { return w.Exists, w.ExistsErr }
+func (w *FakeWakes) exists(at time.Time) (bool, error) {
+	w.Checked = append(w.Checked, at)
+
+	return w.Exists, w.ExistsErr
+}
 
 // CancelWake は cancelWake を呼ぶ。
 func CancelWake(f *WakeFile, wakes *FakeWakes, scheduled, now time.Time) error {
