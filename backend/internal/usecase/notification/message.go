@@ -18,8 +18,8 @@ func Message(kind domain.NotificationKind, payload map[string]any, location *tim
 	return MessageEscaped(kind, payload, location, func(text string) string { return text })
 }
 
-// MessageEscaped は、Message と同じ文を、番組名とサービス名を escape で書き換えてから作る。
-// 名前はユーザーや放送局が決めるので、記法のある通知先 (Discord、Slack) では、名前の中の記法が効かないようにする。
+// MessageEscaped は、Message と同じ文を、番組名とサービス名、局のラインナップの通知の局の名前とチャンネルの種別と識別子を escape で書き換えてから作る。
+// これらはユーザーや放送局、チューナーサーバーが決めるので、記法のある通知先 (Discord、Slack) では、その中の記法が効かないようにする。
 func MessageEscaped(kind domain.NotificationKind, payload map[string]any, location *time.Location, escape func(string) string) string {
 	if location == nil {
 		location = time.UTC
