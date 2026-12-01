@@ -5,25 +5,22 @@ import { useSyncExternalStore } from 'react';
 
 import { preferenceChanged } from '../settings/syncedPreferences';
 
-const hour = 3_600_000;
 // dayStartHour は、放送日が始まる時。
 const dayStartHour = 4;
 
-// guideHour は、時刻 time の「時」を返す。extended なら、放送日の 0 時 (その日の 4 時の 4 時間前) から数え、4〜27 にする。
-// day は、time を含む放送日の始まり (layout.ts の broadcastDay の from)。
-export function guideHour(time: number, day: number, extended: boolean): number {
-  if (extended) {
-    return Math.floor((time - (day - dayStartHour * hour)) / hour);
-  }
+// guideHour は、時刻 time の「時」を返す。extended なら、放送日の深夜 (0 時〜3 時) に 24 を足し、4〜27 にする。
+// 放送日の始まりから経った時間では決めない。夏時間の切り替えの日は、放送日が 23 時間か 25 時間になり、ずれるからである (#2337)。
+export function guideHour(time: number, extended: boolean): number {
+  const hour = new Date(time + zoneOffset(time)).getUTCHours();
 
-  return new Date(time + zoneOffset(time)).getUTCHours();
+  return extended && hour < dayStartHour ? hour + 24 : hour;
 }
 
 // guideTime は、時刻 time を「HH:MM」で表す。extended なら、28 時間表記にする。
-export function guideTime(time: number, day: number, extended: boolean): string {
+export function guideTime(time: number, extended: boolean): string {
   const minutes = new Date(time + zoneOffset(time)).getUTCMinutes();
 
-  return `${String(guideHour(time, day, extended)).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+  return `${String(guideHour(time, extended)).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
 }
 
 const storageKey = 'kotatsu.guide.extendedHours';

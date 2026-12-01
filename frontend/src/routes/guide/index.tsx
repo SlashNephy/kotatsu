@@ -171,8 +171,8 @@ function Guide() {
   const view = useDeferredValue(search.view);
   const loading = date !== search.date || view !== search.view;
   // window は、出している番組表の日。selectedFrom は、選んだ日 (読み込み中なら、これから出す日)。
-  const windowFrom = dayFrom(date, today.from);
-  const window = { from: windowFrom, to: windowFrom + day };
+  // 夏時間の切り替えの日は、放送日が 23 時間か 25 時間になるので、終わりは放送日から求める (#2337)。
+  const window = broadcastDay(dayFrom(date, today.from));
   const selectedFrom = dayFrom(search.date, today.from);
   // fetchKey は、番組表ビューを保存したときに、番組表とビューの一覧を再取得するための合図。
   const [fetchKey, setFetchKey] = useState(0);
