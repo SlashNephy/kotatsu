@@ -344,9 +344,10 @@ func sameOrigin(a, b string) bool {
 }
 
 // hostWithoutDefaultPort は、ホストから scheme の既定のポートを取り除く (https://example.com:443 → example.com)。
+// IPv6 のアドレスは角括弧を残す (http://[::1]:80 → [::1])。ポートのない Host の [::1] と一致させるためである (#2326)。
 func hostWithoutDefaultPort(u *url.URL) string {
 	if port := u.Port(); port != "" && port == defaultPort(u.Scheme) {
-		return u.Hostname()
+		return strings.TrimSuffix(u.Host, ":"+port)
 	}
 
 	return u.Host

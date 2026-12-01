@@ -154,13 +154,31 @@ func (s *Server) serveServiceStream(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if r.Method == http.MethodHead {
+		writeStreamHead(w)
+
+		return
+	}
 	stream, err := s.source.OpenServiceStream(r.Context(), id, streamOptions(r))
 	s.serveStream(w, r, stream, err)
 }
 
 func (s *Server) serveChannelStream(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodHead {
+		writeStreamHead(w)
+
+		return
+	}
 	stream, err := s.source.OpenChannelStream(r.Context(), r.PathValue("type"), r.PathValue("channel"), streamOptions(r))
 	s.serveStream(w, r, stream, err)
+}
+
+// writeStreamHead は、ストリームへの HEAD に、チューナーを開かずに、ストリームと同じ Content-Type で答える (#2327)。
+// net/http は HEAD への書き込みを破棄して成功を返すので、開くと、送った側が切るまでチューナーを持ち続けてしまう。
+// サービスやチャンネルがあるかは確認しない。確認するには EDCB に問い合わせる必要があるからである。
+func writeStreamHead(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "video/MP2T")
+	w.WriteHeader(http.StatusOK)
 }
 
 // serveStream は、開いたストリームを書く。チューナーを取られて終わったら、その理由をトレーラーで返す。
