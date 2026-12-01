@@ -103,7 +103,7 @@ func TestTunerServerEventsClosedWithoutNotification(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			s := newFakeServer(t, map[uint32]reply{2200: {status: 0, payload: nil, stream: nil, hold: false, drop: true, delay: tt.delay}})
+			s := newFakeServer(t, map[uint32]reply{2200: {status: 0, payload: nil, stream: nil, hold: true, drop: false}})
 			s.queued[2200] = []reply{
 				notification(edcb.NotifyUpdateSrvStatus, 5),
 				{status: 0, payload: nil, stream: nil, hold: false, drop: true, delay: tt.delay},
