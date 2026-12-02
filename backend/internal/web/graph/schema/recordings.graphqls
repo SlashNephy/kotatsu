@@ -445,14 +445,17 @@ type SeriesNextEpisode {
   program: Program!
 }
 
+"続きから見るの 1 件。録画か、ライブラリのファイル (#2297)。"
+union ContinueWatchingItem = Recording | ContinueWatchingLibraryFile
+
 extend type Query {
   "録画を、録画を始めた日時の順 (既定は新しい順) に first 件まで返す。"
   recordings(first: Int! = 50, after: String, filter: RecordingFilter, order: RecordingOrder! = NEWEST_FIRST): RecordingConnection!
   """
-  ログイン中のユーザーが途中まで見た録画を、最後に見た新しい順に first 件まで返す (続きから見る)。
-  少しだけ見た録画 (10 秒より前) と、終わりの 10 秒以内まで見た録画は、見終えたものとして含めない。
+  ログイン中のユーザーが途中まで見た録画とライブラリのファイル (#2297) を、混ぜて、最後に見た新しい順に first 件まで返す (続きから見る)。
+  少しだけ見たもの (10 秒より前) と、終わりの 10 秒以内か長さの 90% 以上まで見たものは、見終えたものとして含めない。
   """
-  continueWatching(first: Int! = 12): [Recording!]!
+  continueWatching(first: Int! = 12): [ContinueWatchingItem!]!
   """
   ログイン中のユーザーが見たシリーズの続きの放送 (#1564、設計書 4.4)。ホームの「続きの放送」に出す。
   直近 30 日に、録画の長さの半分以上まで再生した録画を見た回とし、シリーズごとに、見た回の最大の話数より後の放送のうち

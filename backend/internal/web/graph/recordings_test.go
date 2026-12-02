@@ -1173,7 +1173,7 @@ func TestContinueWatching(t *testing.T) {
 			Name string `json:"name"`
 		} `json:"continueWatching"`
 	}
-	require.Empty(t, f.query(t, `{ continueWatching { name } }`, nil, &got))
+	require.Empty(t, f.query(t, `{ continueWatching { ... on Recording { name } } }`, nil, &got))
 	names := make([]string, 0, len(got.ContinueWatching))
 	for _, recording := range got.ContinueWatching {
 		names = append(names, recording.Name)
@@ -1187,7 +1187,7 @@ func TestContinueWatching(t *testing.T) {
 		} `json:"continueWatching"`
 	}
 	otherFixture := f.as(t, "other", domain.RoleMember)
-	require.Empty(t, otherFixture.query(t, `{ continueWatching { name } }`, nil, &other))
+	require.Empty(t, otherFixture.query(t, `{ continueWatching { ... on Recording { name } } }`, nil, &other))
 	assert.Empty(t, other.ContinueWatching)
 
 	// 再生位置を消すと、一覧から外れる (#1074)。ほかのユーザーが消しても、自分の再生位置は消えない。
@@ -1198,7 +1198,7 @@ func TestContinueWatching(t *testing.T) {
 	}
 	require.Empty(t, f.query(t, clearWatchPosition, map[string]any{varID: ids["後半"]}, &cleared))
 	assert.Nil(t, cleared.ClearWatchPosition.WatchPositionMs)
-	require.Empty(t, f.query(t, `{ continueWatching { name } }`, nil, &got))
+	require.Empty(t, f.query(t, `{ continueWatching { ... on Recording { name } } }`, nil, &got))
 	names = names[:0]
 	for _, recording := range got.ContinueWatching {
 		names = append(names, recording.Name)

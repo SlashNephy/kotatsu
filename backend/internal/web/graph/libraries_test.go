@@ -36,6 +36,7 @@ const (
 	animeLibrary = "anime"
 	discM2TS     = "disc.m2ts"
 	episodePath  = "show/ep1.ts"
+	episodeName  = "ep1.ts"
 	showDir      = "show"
 	// varLibrary と varPath は、ライブラリとパスを渡す変数の名前。
 	varLibrary = "library"
@@ -125,7 +126,7 @@ func newLibraryFixture(t *testing.T) (*fixture, *libraryParts) {
 	poolDir, libraryDir, dataDir := t.TempDir(), t.TempDir(), t.TempDir()
 	data := loadLibraryTS(t)
 	require.NoError(t, os.MkdirAll(filepath.Join(libraryDir, showDir), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(libraryDir, showDir, "ep1.ts"), data, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(libraryDir, showDir, episodeName), data, 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(libraryDir, "notes.txt"), []byte("notes"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(libraryDir, ".hidden.ts"), data, 0o600))
 	bdav := make([]byte, 192*64)
@@ -199,7 +200,7 @@ func TestLibraries(t *testing.T) {
 			// ディレクトリを先に、再生できるファイルを後に並べる。再生できないファイルと隠しファイルは返さない。
 			want: []entry{{Name: showDir, Path: showDir, Directory: true}, {Name: discM2TS, Path: discM2TS, Size: 192 * 64, Playable: true}},
 		},
-		{name: "subdirectory", library: animeLibrary, path: showDir, want: []entry{{Name: "ep1.ts", Path: episodePath, Size: 1125744, Playable: true}}},
+		{name: "subdirectory", library: animeLibrary, path: showDir, want: []entry{{Name: episodeName, Path: episodePath, Size: 1125744, Playable: true}}},
 		{name: "outside", library: animeLibrary, path: "..", wantCodes: []string{codeBadUserInput}},
 		{name: "missing directory", library: animeLibrary, path: "missing", wantCodes: []string{codeNotFound}},
 		{name: "missing library", library: "missing", path: "", wantCodes: []string{codeNotFound}},
@@ -317,7 +318,7 @@ func TestLibraryFile(t *testing.T) {
 	fileID := filelib.FileID(filelib.Ref{Library: animeLibrary, Path: episodePath}, info.Size(), info.ModTime())
 	assert.Equal(t, graph.GlobalID("LibraryFile", fileID+"."+encoded), file.LibraryFile.ID)
 	assert.Equal(t, fileID, file.LibraryFile.FileID, "端末に保存するときの名前に使う、パスを含まない ID")
-	assert.Equal(t, "ep1.ts", file.LibraryFile.Name)
+	assert.Equal(t, episodeName, file.LibraryFile.Name)
 	assert.Equal(t, "HD", file.LibraryFile.VideoFormat)
 	assert.Equal(t, "/internal/streams/library/"+encoded, file.LibraryFile.StreamURL)
 	assert.Positive(t, file.LibraryFile.Index.SeekableSeconds)
@@ -456,4 +457,123 @@ func (f *fakeImages) kinds() []string {
 	}
 
 	return kinds
+}
+
+// TestContinueWatchingLibraryFiles は、続きから見るに、途中まで見たライブラリのファイルを録画と混ぜて、最後に見た新しい順に返すことを確認する (#2297)。
+// 録画と同じく、少しだけ見たものと見終えたものは外し、長さが分からないものは外さない。開けないファイル (今はないライブラリのもの、
+// ライブラリとパスを持つ前に保存したもの) も返さない。一覧から外すと、自分の再生位置だけを消す。
+func TestContinueWatchingLibraryFiles(t *testing.T) {
+	t.Parallel()
+
+	const (
+		continueQuery = `{ continueWatching { __typename ... on Recording { name } ... on ContinueWatchingLibraryFile { id fileId library path name watchPositionMs durationMs thumbnailUrl } } }`
+		clearLibrary  = `mutation($fileId: String!) { clearLibraryWatchPosition(fileId: $fileId) }`
+		halfHourMs    = 30 * 60_000
+		libraryItem   = "ContinueWatchingLibraryFile"
+		varFileID     = "fileId"
+	)
+	type item struct {
+		Typename        string `json:"__typename"`
+		ID              string `json:"id"`
+		FileID          string `json:"fileId"`
+		Library         string `json:"library"`
+		Path            string `json:"path"`
+		Name            string `json:"name"`
+		WatchPositionMs int64  `json:"watchPositionMs"`
+		DurationMs      *int64 `json:"durationMs"`
+		ThumbnailURL    string `json:"thumbnailUrl"`
+	}
+	list := func(t *testing.T, f *fixture) []item {
+		t.Helper()
+
+		var got struct {
+			ContinueWatching []item `json:"continueWatching"`
+		}
+		require.Empty(t, f.query(t, continueQuery, nil, &got))
+
+		return got.ContinueWatching
+	}
+
+	f, _ := newLibraryFixture(t)
+	f.syncEPG(t)
+
+	// プレイヤーが保存すると、開き直すためのライブラリ、パス、名前と、長さを一緒に保存する。
+	var file libraryFileResult
+	variables := map[string]any{varLibrary: animeLibrary, varPath: episodePath}
+	require.Eventually(t, func() bool {
+		require.Empty(t, f.query(t, libraryFileQuery, variables, &file))
+
+		return file.LibraryFile.Index.Complete
+	}, 10*time.Second, 20*time.Millisecond)
+	require.Empty(t, f.query(t, saveLibraryPosition, map[string]any{"id": file.LibraryFile.ID, varPositionMs: 1000}, nil))
+	var savedLibrary, savedPath, savedName string
+	var savedDuration *int64
+	require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT library, path, name, duration_ms FROM library_watch_progress WHERE file_id = $1`,
+		file.LibraryFile.FileID).Scan(&savedLibrary, &savedPath, &savedName, &savedDuration))
+	assert.Equal(t, []string{animeLibrary, episodePath, episodeName}, []string{savedLibrary, savedPath, savedName})
+	require.NotNil(t, savedDuration)
+	require.NotNil(t, file.LibraryFile.Index.DurationSeconds)
+	assert.InDelta(t, *file.LibraryFile.Index.DurationSeconds*1000, float64(*savedDuration), 1)
+	// テストの TS は短いので、少しだけ見たものとして外れる。
+	assert.Empty(t, list(t, f))
+
+	now := f.clock.Now()
+	_, err := f.pool.Exec(t.Context(), `UPDATE library_watch_progress SET position_ms = 60000, duration_ms = $1, updated_at = $2`, halfHourMs, now.Add(-time.Minute))
+	require.NoError(t, err)
+	insert := func(fileID string, library *string, positionMs int64, durationMs *int64, ago time.Duration) {
+		t.Helper()
+
+		var name *string
+		if library != nil {
+			name = new(fileID[:4] + ".ts")
+		}
+		_, err := f.pool.Exec(t.Context(), `INSERT INTO library_watch_progress (user_id, file_id, position_ms, updated_at, library, path, name, duration_ms)
+			VALUES ($1, $2, $3, $4, $5, $6, $6, $7)`, f.userID, fileID, positionMs, now.Add(-ago), library, name, durationMs)
+		require.NoError(t, err)
+	}
+	insert("11111111111111111111111111111111", new(animeLibrary), 120_000, nil, 3*time.Minute)
+	// 見終えたもの (長さの 90% 以上) と、今はないライブラリのものと、ライブラリとパスを持つ前に保存したものは返さない。
+	insert("22222222222222222222222222222222", new(animeLibrary), 28*60_000, new(int64(halfHourMs)), 0)
+	insert("33333333333333333333333333333333", new("removed"), 120_000, nil, 0)
+	insert("44444444444444444444444444444444", nil, 120_000, nil, 0)
+	// 録画は、2 つのファイルの間に見たものにする。
+	recordingID := f.addRecording(t, t.TempDir(), "録画", "completed", time.Hour)
+	_, raw, err := graph.ParseGlobalID(recordingID)
+	require.NoError(t, err)
+	_, err = f.pool.Exec(t.Context(), `INSERT INTO watch_progress (user_id, recording_id, position_ms, updated_at) VALUES ($1, $2, 60000, $3)`,
+		f.userID, raw, now.Add(-2*time.Minute))
+	require.NoError(t, err)
+
+	got := list(t, f)
+	require.Len(t, got, 3)
+	assert.Equal(t, []string{libraryItem, "Recording", libraryItem},
+		[]string{got[0].Typename, got[1].Typename, got[2].Typename})
+	encoded := filelib.Ref{Library: animeLibrary, Path: episodePath}.Encode()
+	assert.Equal(t, item{
+		Typename: libraryItem, ID: graph.GlobalID(libraryItem, file.LibraryFile.FileID), FileID: file.LibraryFile.FileID,
+		Library: animeLibrary, Path: episodePath, Name: episodeName, WatchPositionMs: 60_000, DurationMs: new(int64(halfHourMs)),
+		ThumbnailURL: "/internal/media/library/" + encoded + "/thumbnail.jpg?v=" + file.LibraryFile.FileID,
+	}, got[0])
+	assert.Equal(t, "録画", got[1].Name)
+	assert.Equal(t, "11111111111111111111111111111111", got[2].FileID)
+	assert.Nil(t, got[2].DurationMs, "長さが分からないものは外さない")
+	// first 件までにする。
+	var first struct {
+		ContinueWatching []item `json:"continueWatching"`
+	}
+	require.Empty(t, f.query(t, `{ continueWatching(first: 2) { __typename } }`, nil, &first))
+	assert.Len(t, first.ContinueWatching, 2)
+
+	// ほかのユーザーには返さず、ほかのユーザーが外しても、自分の再生位置は消えない。
+	other := f.as(t, "other", domain.RoleViewer)
+	assert.Empty(t, list(t, other))
+	require.Empty(t, other.query(t, clearLibrary, map[string]any{varFileID: file.LibraryFile.FileID}, nil))
+	assert.Len(t, list(t, f), 3)
+	// 外すと、一覧から外れる。ファイルを開かないので、ファイルがなくても外せる。
+	require.Empty(t, f.query(t, clearLibrary, map[string]any{varFileID: file.LibraryFile.FileID}, nil))
+	require.Empty(t, f.query(t, clearLibrary, map[string]any{varFileID: "11111111111111111111111111111111"}, nil))
+	got = list(t, f)
+	require.Len(t, got, 1)
+	assert.Equal(t, "Recording", got[0].Typename)
+	assert.Equal(t, []string{codeBadUserInput}, f.query(t, clearLibrary, map[string]any{varFileID: "../etc"}, nil))
 }

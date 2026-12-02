@@ -45,7 +45,7 @@ DELETE FROM watch_progress WHERE user_id = @user_id AND recording_id = @recordin
 -- 少しだけ見た録画 (min_position_ms より前) は外す。終わりの end_margin_ms 以内まで見た録画と、
 -- 録画の長さの finished_ratio 以上を見た録画は、見終えたものとして外す (#1301)。
 -- 録画中の録画は、終わりが決まっていないので外さない。
-SELECT sqlc.embed(r) FROM watch_progress w
+SELECT sqlc.embed(r), w.updated_at AS watched_at FROM watch_progress w
 JOIN recordings r ON r.id = w.recording_id
 WHERE w.user_id = @user_id AND w.position_ms >= @min_position_ms::bigint
   AND (r.recorded_until IS NULL
@@ -57,9 +57,35 @@ ORDER BY w.updated_at DESC, r.id DESC
 LIMIT @max_count;
 
 -- name: UpsertLibraryWatchProgress :exec
--- ユーザーの、ライブラリのファイルの再生位置を保存する (#1734)。
-INSERT INTO library_watch_progress (user_id, file_id, position_ms, updated_at) VALUES (@user_id, @file_id, @position_ms, @now)
-ON CONFLICT (user_id, file_id) DO UPDATE SET position_ms = EXCLUDED.position_ms, updated_at = EXCLUDED.updated_at;
+-- ユーザーの、ライブラリのファイルの再生位置を、ファイルのライブラリ、パス、名前、長さと一緒に保存する (#1734、#2297)。
+-- Google Drive では、ファイルの ID が同じでもパスが変わりうるので、パスも書き直す。
+INSERT INTO library_watch_progress (user_id, file_id, position_ms, updated_at, library, path, name, duration_ms)
+VALUES (@user_id, @file_id, @position_ms, @now, @library::text, @path::text, @name::text, sqlc.narg(duration_ms)::bigint)
+ON CONFLICT (user_id, file_id) DO UPDATE SET position_ms = EXCLUDED.position_ms, updated_at = EXCLUDED.updated_at,
+  library = EXCLUDED.library, path = EXCLUDED.path, name = EXCLUDED.name, duration_ms = EXCLUDED.duration_ms;
+
+-- name: DeleteOtherLibraryWatchProgress :exec
+-- 同じライブラリとパスの、ファイル file_id 以外の再生位置を消す (#2297)。ファイルを書き換えると ID が変わり、前のファイルの位置は使わないので、
+-- 続きから見るに同じファイルを 2 つ並べない。
+DELETE FROM library_watch_progress
+WHERE user_id = @user_id AND library = @library::text AND path = @path::text AND file_id <> @file_id;
+
+-- name: DeleteLibraryWatchProgress :exec
+-- ユーザーの、ライブラリのファイル file_id の再生位置を消す。続きから見るの一覧から外すのに使う (#2297)。
+DELETE FROM library_watch_progress WHERE user_id = @user_id AND file_id = @file_id;
+
+-- name: ListContinueWatchingLibraryFiles :many
+-- ユーザーが途中まで見たライブラリのファイルを、最後に見た新しい順に返す (続きから見る、#2297)。
+-- 外し方は録画 (ListContinueWatching) と同じ。長さが分からないファイルは外さない。
+-- 設定から外したライブラリのファイルは開けないので、libraries にあるライブラリのものだけを返す。
+-- ライブラリとパスを持つ前に保存した行 (library が NULL) も、開き直せないので返さない。
+SELECT w.file_id, w.library::text AS library, w.path::text AS path, w.name::text AS name, w.position_ms, w.duration_ms, w.updated_at
+FROM library_watch_progress w
+WHERE w.user_id = @user_id AND w.library = ANY(@libraries::text[]) AND w.position_ms >= @min_position_ms::bigint
+  AND (w.duration_ms IS NULL
+    OR w.position_ms < least(w.duration_ms - @end_margin_ms::bigint, w.duration_ms * @finished_ratio::double precision))
+ORDER BY w.updated_at DESC, w.file_id DESC
+LIMIT @max_count;
 
 -- name: GetLibraryWatchProgress :one
 SELECT position_ms FROM library_watch_progress WHERE user_id = @user_id AND file_id = @file_id;

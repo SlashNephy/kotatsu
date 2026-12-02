@@ -1367,6 +1367,50 @@ enum CommentSource {
   NICOLOG
 }
 """
+続きから見るの 1 件。録画か、ライブラリのファイル (#2297)。
+"""
+union ContinueWatchingItem = Recording | ContinueWatchingLibraryFile
+"""
+続きから見るの、ライブラリのファイル (#2297)。ファイルを開かずに、保存した再生位置の記録から作るので、ファイルを消した後も残る。
+開くと、ファイルがなければ libraryFile が NOT_FOUND を返す。ファイルを書き換えていたら、保存した位置は使わない。
+"""
+type ContinueWatchingLibraryFile {
+  id: ID!
+  """
+  ファイルの ID (LibraryFile.fileId)。clearLibraryWatchPosition に渡す。
+  """
+  fileId: String!
+  """
+  ライブラリの名前。libraryFile に渡す。
+  """
+  library: String!
+  """
+  ライブラリの中のパス。libraryFile に渡す。Google Drive では、Drive のファイルの ID。
+  """
+  path: String!
+  """
+  ファイルの名前。
+  """
+  name: String!
+  """
+  保存した再生位置 (ミリ秒)。
+  """
+  watchPositionMs: Int64!
+  """
+  保存したときのファイルの再生の長さ (ミリ秒)。インデックスを作っている途中なら見込み。分からなければ null。
+  """
+  durationMs: Int64
+  """
+  代表画像の URL のパス。ホームを開くたびにファイルを読まないよう、画像があるかを確認せずに返す。
+  まだ作っていないか、ファイルを書き換えたかなくしたら、画像の取得が 404 になる。作るジョブは、ファイルを開いたときに入れる。
+  """
+  thumbnailUrl: String!
+  """
+  再生位置を最後に保存した時刻。
+  """
+  watchedAt: Time!
+}
+"""
 管理者が作るユーザー。
 """
 input CreateUserInput {
@@ -3209,6 +3253,11 @@ type Mutation {
   """
   cancelJob(id: ID!): Job!
   """
+  ログイン中のユーザーの、ライブラリのファイル fileId (LibraryFile.fileId) の再生位置を消し、続きから見るの一覧から外す (#2297)。誰でも使える。
+  ファイルは開かないので、ファイルを消した後でも外せる。再生位置がなくても失敗しない。
+  """
+  clearLibraryWatchPosition(fileId: String!): Boolean!
+  """
   ログイン中のユーザーの、ライブラリのファイル id (LibraryFile.id) の再生位置 (ミリ秒) を保存する。誰でも使える。
   id を引いた後にファイルを書き換えていたら、前のファイルの位置なので保存せず、今のファイルを返す。
   """
@@ -4673,10 +4722,10 @@ type Query {
   """
   recordings(first: Int! = 50, after: String, filter: RecordingFilter, order: RecordingOrder! = NEWEST_FIRST): RecordingConnection!
   """
-  ログイン中のユーザーが途中まで見た録画を、最後に見た新しい順に first 件まで返す (続きから見る)。
-  少しだけ見た録画 (10 秒より前) と、終わりの 10 秒以内まで見た録画は、見終えたものとして含めない。
+  ログイン中のユーザーが途中まで見た録画とライブラリのファイル (#2297) を、混ぜて、最後に見た新しい順に first 件まで返す (続きから見る)。
+  少しだけ見たもの (10 秒より前) と、終わりの 10 秒以内か長さの 90% 以上まで見たものは、見終えたものとして含めない。
   """
-  continueWatching(first: Int! = 12): [Recording!]!
+  continueWatching(first: Int! = 12): [ContinueWatchingItem!]!
   """
   ログイン中のユーザーが見たシリーズの続きの放送 (#1564、設計書 4.4)。ホームの「続きの放送」に出す。
   直近 30 日に、録画の長さの半分以上まで再生した録画を見た回とし、シリーズごとに、見た回の最大の話数より後の放送のうち

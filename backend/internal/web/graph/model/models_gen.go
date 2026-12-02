@@ -22,6 +22,11 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/rule"
 )
 
+// 続きから見るの 1 件。録画か、ライブラリのファイル (#2297)。
+type ContinueWatchingItem interface {
+	IsContinueWatchingItem()
+}
+
 // ID で引けるもの (Relay の Global Object Identification)。
 type Node interface {
 	IsNode()
@@ -753,6 +758,31 @@ type CommentSettingsInput struct {
 	MutedCommands      []string `json:"mutedCommands"`
 	MixOtherBroadcasts bool     `json:"mixOtherBroadcasts"`
 }
+
+// 続きから見るの、ライブラリのファイル (#2297)。ファイルを開かずに、保存した再生位置の記録から作るので、ファイルを消した後も残る。
+// 開くと、ファイルがなければ libraryFile が NOT_FOUND を返す。ファイルを書き換えていたら、保存した位置は使わない。
+type ContinueWatchingLibraryFile struct {
+	ID string `json:"id"`
+	// ファイルの ID (LibraryFile.fileId)。clearLibraryWatchPosition に渡す。
+	FileID string `json:"fileId"`
+	// ライブラリの名前。libraryFile に渡す。
+	Library string `json:"library"`
+	// ライブラリの中のパス。libraryFile に渡す。Google Drive では、Drive のファイルの ID。
+	Path string `json:"path"`
+	// ファイルの名前。
+	Name string `json:"name"`
+	// 保存した再生位置 (ミリ秒)。
+	WatchPositionMs int64 `json:"watchPositionMs"`
+	// 保存したときのファイルの再生の長さ (ミリ秒)。インデックスを作っている途中なら見込み。分からなければ null。
+	DurationMs *int64 `json:"durationMs,omitempty"`
+	// 代表画像の URL のパス。ホームを開くたびにファイルを読まないよう、画像があるかを確認せずに返す。
+	// まだ作っていないか、ファイルを書き換えたかなくしたら、画像の取得が 404 になる。作るジョブは、ファイルを開いたときに入れる。
+	ThumbnailURL string `json:"thumbnailUrl"`
+	// 再生位置を最後に保存した時刻。
+	WatchedAt time.Time `json:"watchedAt"`
+}
+
+func (ContinueWatchingLibraryFile) IsContinueWatchingItem() {}
 
 // 管理者が作るユーザー。
 type CreateUserInput struct {

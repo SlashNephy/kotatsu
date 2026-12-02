@@ -137,6 +137,24 @@ type PlayerSettings struct {
 // ContinueWatching は、続きから見る録画。
 type ContinueWatching struct {
 	Recording Recording
+	// WatchedAt は、再生位置を最後に保存した時刻。ライブラリのファイルと混ぜて並べるのに使う (#2297)。
+	WatchedAt time.Time
+}
+
+// ContinueWatchingFile は、続きから見るライブラリのファイル (#2297)。ファイルは DB に行を持たないので、保存した再生位置の記録から作る。
+type ContinueWatchingFile struct {
+	// FileID は、ファイルの ID (ライブラリの名前、パス、大きさ、更新日時から作ったもの)。
+	FileID string
+	// Library と Path は、ファイルのあるライブラリの名前と、ライブラリの中のパス。
+	Library string
+	Path    string
+	Name    string
+	// PositionMs は、保存した再生位置 (ミリ秒)。
+	PositionMs int64
+	// DurationMs は、保存したときのファイルの再生の長さ (ミリ秒)。分からなければ nil。
+	DurationMs *int64
+	// WatchedAt は、再生位置を最後に保存した時刻。
+	WatchedAt time.Time
 }
 
 // WatchProgress は、ユーザーが録画を見た位置。

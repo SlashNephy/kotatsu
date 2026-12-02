@@ -141,8 +141,8 @@ const (
 	continueFinishedRatio = 0.9
 )
 
-// continueWatching は、ログイン中のユーザーが途中まで見た録画を、最後に見た新しい順に first 件まで返す。
-func (r *Resolver) continueWatching(ctx context.Context, first int) ([]*model.Recording, error) {
+// continueWatching は、ログイン中のユーザーが途中まで見た録画とライブラリのファイル (#2297) を、混ぜて、最後に見た新しい順に first 件まで返す。
+func (r *Resolver) continueWatching(ctx context.Context, first int) ([]model.ContinueWatchingItem, error) {
 	principal, err := viewer(ctx)
 	if err != nil {
 		return nil, err
@@ -150,9 +150,10 @@ func (r *Resolver) continueWatching(ctx context.Context, first int) ([]*model.Re
 	if first < 1 || first > maxRecordings {
 		return nil, NewError(CodeBadUserInput, fmt.Sprintf("first must be between 1 and %d", maxRecordings))
 	}
+	maxCount := int32(first)
 	found, err := r.queries.ListContinueWatching(ctx, query.ListContinueWatchingParams{
 		UserID: principal.UserID, MinPositionMs: continueMinPositionMs, EndMarginMs: continueEndMarginMs,
-		FinishedRatio: continueFinishedRatio, MaxCount: int32(first),
+		FinishedRatio: continueFinishedRatio, MaxCount: maxCount,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to list the recordings to continue: %w", err)
@@ -161,8 +162,28 @@ func (r *Resolver) continueWatching(ctx context.Context, first int) ([]*model.Re
 	for _, row := range found {
 		rows = append(rows, row.Recording)
 	}
+	recordings, err := r.recordingModels(ctx, rows)
+	if err != nil {
+		return nil, err
+	}
+	files, err := r.continueWatchingLibraryFiles(ctx, principal.UserID, maxCount)
+	if err != nil {
+		return nil, err
+	}
+	// どちらも見た時刻の新しい順なので、先頭を比較して混ぜる。
+	items := make([]model.ContinueWatchingItem, 0, first)
+	for len(items) < first && (len(recordings) > 0 || len(files) > 0) {
+		if len(files) == 0 || (len(recordings) > 0 && !found[0].WatchedAt.Before(files[0].WatchedAt)) {
+			items = append(items, recordings[0])
+			recordings, found = recordings[1:], found[1:]
 
-	return r.recordingModels(ctx, rows)
+			continue
+		}
+		items = append(items, files[0])
+		files = files[1:]
+	}
+
+	return items, nil
 }
 
 // maxGenreLv1 は、ジャンルの大分類の最大値。

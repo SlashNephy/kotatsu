@@ -247,7 +247,35 @@ func (q *Queries) ListContinueWatching(ctx context.Context, arg ListContinueWatc
 	}
 	out := make([]domain.ContinueWatching, len(result))
 	for i := range result {
-		out[i] = domain.ContinueWatching{Recording: domain.Recording(result[i].Recording)}
+		out[i] = domain.ContinueWatching{Recording: domain.Recording(result[i].Recording), WatchedAt: result[i].WatchedAt}
+	}
+
+	return out, nil
+}
+
+// ListContinueWatchingFilesParams は、ListContinueWatchingFiles の条件。
+type ListContinueWatchingFilesParams struct {
+	UserID uuid.UUID
+	// Libraries は、返すファイルのライブラリの名前。今使えるライブラリを渡す。
+	Libraries     []string
+	MinPositionMs int64
+	EndMarginMs   int64
+	FinishedRatio float64
+	MaxCount      int32
+}
+
+// ListContinueWatchingFiles は、ユーザーが途中まで見たライブラリのファイルを、見た時刻の新しい順に返す (#2297)。
+func (q *Queries) ListContinueWatchingFiles(ctx context.Context, arg ListContinueWatchingFilesParams) ([]domain.ContinueWatchingFile, error) {
+	result, err := sqlc.New(q.pool).ListContinueWatchingLibraryFiles(ctx, sqlc.ListContinueWatchingLibraryFilesParams(arg))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.ContinueWatchingFile, len(result))
+	for i, row := range result {
+		out[i] = domain.ContinueWatchingFile{
+			FileID: row.FileID, Library: row.Library, Path: row.Path, Name: row.Name,
+			PositionMs: row.PositionMs, DurationMs: row.DurationMs, WatchedAt: row.UpdatedAt,
+		}
 	}
 
 	return out, nil

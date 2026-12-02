@@ -68,7 +68,7 @@ func (r *queryResolver) Recordings(ctx context.Context, first int, after *string
 }
 
 // ContinueWatching is the resolver for the continueWatching field.
-func (r *queryResolver) ContinueWatching(ctx context.Context, first int) ([]*model.Recording, error) {
+func (r *queryResolver) ContinueWatching(ctx context.Context, first int) ([]model.ContinueWatchingItem, error) {
 	return r.continueWatching(ctx, first)
 }
 
