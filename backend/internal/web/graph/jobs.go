@@ -98,22 +98,13 @@ func (r *Resolver) jobCounts(ctx context.Context) ([]*model.JobStateCount, error
 	if _, _, err := r.administratorActor(ctx, "only administrators can list jobs"); err != nil {
 		return nil, err
 	}
-	rows, err := r.db.Query(ctx, "SELECT state::text, count(*) FROM river_job GROUP BY state")
+	byState, err := r.queries.CountJobsByState(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("failed to count jobs: %w", err)
+		return nil, err
 	}
-	defer rows.Close()
 	counts := map[model.JobState]int{}
-	for rows.Next() {
-		var state string
-		var count int
-		if err := rows.Scan(&state, &count); err != nil {
-			return nil, fmt.Errorf("failed to read the job counts: %w", err)
-		}
+	for state, count := range byState {
 		counts[model.JobState(strings.ToUpper(state))] = count
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("failed to read the job counts: %w", err)
 	}
 	result := make([]*model.JobStateCount, 0, len(model.AllJobState))
 	for _, state := range model.AllJobState {

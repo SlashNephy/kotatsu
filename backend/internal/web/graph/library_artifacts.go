@@ -4,20 +4,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net/netip"
 
-	"github.com/jackc/pgx/v5"
-
-	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/filelib"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
-)
-
-const (
-	// targetLibraryArtifacts は、ライブラリのファイルの生成物を片付けたときの、監査ログの対象の種類。対象の ID は持たない。
-	targetLibraryArtifacts = "library_artifacts"
-	// actionLibraryArtifactsClear は、ライブラリのファイルの生成物を片付けたときの、監査ログの種類 (#1896)。
-	actionLibraryArtifactsClear = "library_artifacts.clear"
 )
 
 // libraryArtifacts は、データディレクトリの、ライブラリのファイルの生成物の量を返す。
@@ -46,25 +35,7 @@ func (r *Resolver) clearLibraryArtifacts(ctx context.Context) (*model.LibraryArt
 		return nil, err
 	}
 	indexer := r.librarySource.Indexer()
-	var usage *filelib.Usage
-	// 監査ログを書けなければ消さない。
-	err = pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
-		var err error
-		usage, err = indexer.ClearArtifacts(ctx, func(u *filelib.Usage) error {
-			jobs, err := filelib.DeleteWaitingJobs(ctx, tx)
-			if err != nil {
-				return err
-			}
-
-			return r.recorder.Record(ctx, tx, &audit.Event{
-				Actor: actor, Action: actionLibraryArtifactsClear, TargetType: targetLibraryArtifacts, TargetID: "",
-				Summary:  map[string]any{"size": u.Size, "files": u.Files, "jobs": jobs},
-				SourceIP: netip.Addr{}, UserAgent: "",
-			})
-		})
-
-		return err
-	})
+	usage, err := indexer.ClearArtifactsWithAudit(ctx, r.db, r.recorder, actor)
 	switch {
 	case errors.Is(err, filelib.ErrNoDataDir):
 		return nil, NewError(CodeConflict, "the data directory is not configured")
