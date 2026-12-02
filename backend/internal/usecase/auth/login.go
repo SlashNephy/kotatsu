@@ -47,6 +47,8 @@ const (
 	throttleMax           = 15 * time.Minute
 	// throttleReset は、最後の失敗からこれだけ経つと、失敗の回数を数え直す時間。
 	throttleReset = 24 * time.Hour
+	// ipv6ThrottlePrefix は、IPv6 アドレスをまとめて数えるプレフィックスの長さ (#2377)。
+	ipv6ThrottlePrefix = 64
 
 	// loginAuditTarget は、ログインの監査ログの対象の種類。
 	loginAuditTarget = "user"
@@ -120,9 +122,17 @@ type LoginsOptions struct {
 	// ChallengeTTL は、パスワードの確認から第二要素の確認までに許す時間。0 なら DefaultChallengeTTL にする。
 	ChallengeTTL time.Duration
 	// MaxConcurrentVerifications は、パスワードを同時に確認する数の上限。0 なら CPU の数にする。
+	// 本番では DefaultVerificationLimit で、DB の接続の上限から決める。
 	MaxConcurrentVerifications int
 	// VerificationWait は、確認する順番を待つ時間の上限。過ぎたら試行を待たせる。0 なら DefaultVerificationWait にする。
 	VerificationWait time.Duration
+}
+
+// DefaultVerificationLimit は、パスワードを同時に確認する数の上限の既定値を、CPU の数 cpus と、DB の接続の上限 maxConns から返す。
+// CPU の数と、DB の接続の上限の半分の小さいほうにし、少なくとも 1 にする (#2377)。
+// 確認している間はトランザクションの接続を持つので、同時の試行で DB の接続を使い切らず、ほかの処理に半分を残す。
+func DefaultVerificationLimit(cpus int, maxConns int32) int {
+	return max(1, min(cpus, int(maxConns)/2))
 }
 
 // DefaultVerificationWait は、パスワードを確認する順番を待つ時間の上限の既定値。
@@ -180,19 +190,35 @@ type throttleKey struct {
 func pairThrottleKey(username string, sourceIP netip.Addr) string {
 	ip := ""
 	if sourceIP.IsValid() {
-		ip = sourceIP.Unmap().String()
+		ip = throttleSource(sourceIP)
 	}
 
 	return "account-ip:" + ip + "/" + strings.ToLower(username)
 }
 
-// throttleKeys は、試行回数を数える単位を返す。アカウントと IP の組と、IP の 2 つで数える。
-// 存在しないユーザー名も名前と IP の組ごとに数える。
+// throttleSource は、試行回数を数えるときの送信元の IP の書き方を返す。sourceIP は有効なアドレスに限る。
 // IPv4 射影の IPv6 アドレスは IPv4 アドレスに直す。1 台のホストが、アドレスの書き方を変えて別の回数を得ないようにする。
+// IPv6 アドレスは、/64 のネットワークアドレスにまとめる (#2377)。1 つの /64 を持つホストは、その中でアドレスを変えられるので、
+// アドレスごとに数えると、変えるたびに別の回数を得られる。ゾーン ID は外し、ネットワークアドレスは / を含まない書き方にする。
+func throttleSource(sourceIP netip.Addr) string {
+	ip := sourceIP.Unmap()
+	if ip.Is4() {
+		return ip.String()
+	}
+	prefix, err := ip.WithZone("").Prefix(ipv6ThrottlePrefix)
+	if err != nil {
+		return ip.String()
+	}
+
+	return prefix.Addr().String()
+}
+
+// throttleKeys は、試行回数を数える単位を返す。アカウントと IP の組と、IP の 2 つで数える。
+// 存在しないユーザー名も名前と IP の組ごとに数える。IP の書き方は throttleSource で決める。
 func throttleKeys(username string, sourceIP netip.Addr) []throttleKey {
 	keys := []throttleKey{{key: pairThrottleKey(username, sourceIP), freeFailures: pairFreeFailures}}
 	if sourceIP.IsValid() {
-		keys = append(keys, throttleKey{key: "ip:" + sourceIP.Unmap().String(), freeFailures: ipFreeFailures})
+		keys = append(keys, throttleKey{key: "ip:" + throttleSource(sourceIP), freeFailures: ipFreeFailures})
 	}
 
 	return keys
@@ -218,9 +244,15 @@ func (l *Logins) Password(ctx context.Context, db Database, username, secret str
 		challenge *Challenge
 		invalid   bool
 	)
+	// 確認する順番は、トランザクションを始める前に取る (#2377)。順番を待つ間に DB の接続を持つと、同時の試行で DB のプールが埋まる。
+	release, err := l.acquireVerification(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	defer release()
 	// 制限のキーのロック、待ち時間の確認、パスワードの検証、失敗の記録を、1 つのトランザクションで行う (#542)。
 	// 検証の間はロックを持つので、同じ組か IP の次の試行は、この試行の失敗を見てから判定される。
-	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		if err := lockThrottleKeys(ctx, tx, keys); err != nil {
 			return err
 		}
@@ -237,7 +269,7 @@ func (l *Logins) Password(ctx context.Context, db Database, username, secret str
 		if usable {
 			hash = user.PasswordHash
 		}
-		verification, err := l.verifyPassword(ctx, secret, hash)
+		verification, err := verifyPassword(secret, hash)
 		if err != nil {
 			return err
 		}
@@ -275,9 +307,9 @@ func (l *Logins) Password(ctx context.Context, db Database, username, secret str
 	return token, challenge, nil
 }
 
-// verifyPassword は、パスワードがハッシュに一致するかを確認する。encoded が nil なら、同じだけ時間をかけて一致しないとする。
+// acquireVerification は、パスワードを確認する順番を取り、空ける関数を返す。
 // 同時に確認する数を抑え、順番を待ちきれなければ ThrottledError を返す (#542)。
-func (l *Logins) verifyPassword(ctx context.Context, secret string, encoded *string) (*password.Verification, error) {
+func (l *Logins) acquireVerification(ctx context.Context) (func(), error) {
 	// 空きがあると、select は取り消した要求でも順番を取りうるので、先に確認する。
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("failed to wait for a password verification: %w", err)
@@ -286,13 +318,17 @@ func (l *Logins) verifyPassword(ctx context.Context, secret string, encoded *str
 	defer timer.Stop()
 	select {
 	case l.verifications <- struct{}{}:
+		return func() { <-l.verifications }, nil
 	case <-timer.C:
 		return nil, &ThrottledError{RetryAfter: concurrentAttemptWait}
 	case <-ctx.Done():
 		return nil, fmt.Errorf("failed to wait for a password verification: %w", ctx.Err())
 	}
-	defer func() { <-l.verifications }()
+}
 
+// verifyPassword は、パスワードがハッシュに一致するかを確認する。encoded が nil なら、同じだけ時間をかけて一致しないとする。
+// 呼ぶ前に、acquireVerification で順番を取る。
+func verifyPassword(secret string, encoded *string) (*password.Verification, error) {
 	if encoded == nil {
 		if err := password.VerifyDummy(secret); err != nil {
 			return nil, err

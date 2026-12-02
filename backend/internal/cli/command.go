@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -958,8 +959,8 @@ func newAPI(ctx context.Context, logger *slog.Logger, deps *Deps, watch func(con
 		Sessions:      sessions,
 		SecondFactors: factors,
 		ChallengeTTL:  0,
-		// パスワードを同時に確認する数は、CPU の数までにする (#542)。
-		MaxConcurrentVerifications: 0,
+		// パスワードを同時に確認する数は、CPU の数と、DB の接続の上限の半分の小さいほうにする (#542、#2377)。
+		MaxConcurrentVerifications: auth.DefaultVerificationLimit(runtime.NumCPU(), deps.DB.Config().MaxConns),
 		VerificationWait:           0,
 	})
 	setup := auth.NewSetup(deps.Clock, audit.NewRecorder(deps.Clock), passwordPolicy, logger.With(slog.String("component", "setup")))
