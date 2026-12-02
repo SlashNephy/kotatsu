@@ -16,7 +16,7 @@ import (
 func OpenFile(name string, open func(ctx context.Context) (File, error), index []ts.IndexEntry, indexing bool) *Recording {
 	seg := &segment{
 		id: uuid.Nil(), poolID: "", path: name, startedAt: time.Time{}, endedAt: nil, open: false,
-		continues: false, continued: false, index: index, opener: open,
+		continues: false, continued: false, index: index, opener: open, size: -1,
 	}
 
 	return &Recording{

@@ -82,7 +82,7 @@ func (t *timeshiftTimeline) load(ctx context.Context) ([]*segment, error) {
 		chunk := &chunks[i]
 		seg := &segment{
 			id: chunk.ID, poolID: kago.TimeshiftPoolID, path: chunk.Path, startedAt: chunk.StartedAt, endedAt: chunk.EndedAt,
-			open: chunk.EndedAt == nil, continues: false, continued: false, index: []ts.IndexEntry{}, opener: nil,
+			open: chunk.EndedAt == nil, continues: false, continued: false, index: []ts.IndexEntry{}, opener: nil, size: -1,
 		}
 		if i > 0 {
 			prev := segments[i-1]
@@ -271,7 +271,7 @@ func (r *TimeshiftRun) Write(ctx context.Context, w io.Writer) error {
 	}
 
 	// 開いた時点の範囲だけをコピーする。後に並ぶチャンクを探して流すと、切った位置より後と、開いた時点の大きさより後もコピーしてしまう。
-	_, err := r.recording.streamer.serve(ctx, w, r.recording.timeline, pos.pieces, nil)
+	_, _, err := r.recording.streamer.serve(ctx, w, r.recording.timeline, pos.pieces, nil, 0)
 
 	return err
 }

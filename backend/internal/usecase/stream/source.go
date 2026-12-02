@@ -230,7 +230,10 @@ func (t *recordingTimeline) load(ctx context.Context) ([]*segment, error) {
 		}
 		seg := &segment{
 			id: file.ID, poolID: file.PoolID, path: file.Path, startedAt: file.StartedAt, endedAt: file.EndedAt, open: file.EndedAt == nil,
-			continues: false, continued: false, index: []ts.IndexEntry{}, opener: nil,
+			continues: false, continued: false, index: []ts.IndexEntry{}, opener: nil, size: -1,
+		}
+		if !seg.open {
+			seg.size = file.Size
 		}
 		if seg.index, err = t.source.streamer.readIndex(kago.IndexLocation(file.ID)); err != nil {
 			return nil, err
@@ -239,6 +242,24 @@ func (t *recordingTimeline) load(ctx context.Context) ([]*segment, error) {
 	}
 
 	return segments, nil
+}
+
+// joined は、セグメント segmentID をつないだファイルのセグメントと、元のセグメントの位置に足すと、つないだファイルの位置になる
+// バイト数を返す (#2398)。つないでいなければ false を返す。
+func (t *recordingTimeline) joined(ctx context.Context, segmentID uuid.UUID) (*segment, int64, bool, error) {
+	row, err := sqlc.New(t.source.db).GetRecordingJoinShift(ctx, segmentID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, 0, false, nil
+	}
+	if err != nil {
+		return nil, 0, false, fmt.Errorf("failed to get the joined segment: %w", err)
+	}
+	seg := &segment{
+		id: row.ID, poolID: row.PoolID, path: row.Path, startedAt: row.StartedAt, endedAt: row.EndedAt, open: false,
+		continues: false, continued: false, index: []ts.IndexEntry{}, opener: nil, size: row.Size,
+	}
+
+	return seg, row.Shift, true, nil
 }
 
 // inProgress は、録画がまだ録画中かどうかを返す。
@@ -299,9 +320,10 @@ func (s *streamer) readIndex(index *kago.Location) ([]ts.IndexEntry, error) {
 // 追っかけ再生が録画に遅れていても、録画が終わる前にできたセグメントは、すべて流す。
 func (s *streamer) write(ctx context.Context, w io.Writer, tl timeline, pieces []*piece) error {
 	var last *segment
+	var end int64
 	for {
 		var err error
-		if last, err = s.serve(ctx, w, tl, pieces, last); err != nil {
+		if last, end, err = s.serve(ctx, w, tl, pieces, last, end); err != nil {
 			return err
 		}
 		pieces = []*piece{}
@@ -309,7 +331,7 @@ func (s *streamer) write(ctx context.Context, w io.Writer, tl timeline, pieces [
 		var next []*piece
 		var wait bool
 		if err == nil {
-			next, wait, err = s.following(ctx, tl, last, inProgress)
+			next, wait, err = s.following(ctx, tl, last, end, inProgress)
 		}
 		if err != nil {
 			// DB に届かない間は、流し終えたところで、届くようになるのを待つ (#1084)。録画が終わったかも、次のセグメントも分からないためである。
@@ -331,18 +353,54 @@ func (s *streamer) write(ctx context.Context, w io.Writer, tl timeline, pieces [
 	}
 }
 
-// serve は、pieces を順に流し、最後に流したセグメントを返す。last は、その前に流したセグメントで、なければ nil。
-// 後に並ぶセグメントは探さない。
-func (s *streamer) serve(ctx context.Context, w io.Writer, tl timeline, pieces []*piece, last *segment) (*segment, error) {
+// serve は、pieces を順に流し、最後に流したセグメントと、そのセグメントの流し終えた位置を返す。
+// last と end は、その前に流したセグメントと流し終えた位置で、なければ nil と 0。後に並ぶセグメントは探さない。
+//
+// セグメントのファイルがなく、そのセグメントをつないだファイルがあれば、つないだファイルの同じ位置から終わりまで流し、残りの範囲は流さない (#2398)。
+// つないだファイルは、残りのセグメントの続きも入っているからである。
+func (s *streamer) serve(ctx context.Context, w io.Writer, tl timeline, pieces []*piece, last *segment, end int64) (*segment, int64, error) {
 	for _, p := range pieces {
 		// joined は、前のセグメントに続けて流すかどうか。最初の範囲は、プレイヤーが読み始めるところなので、つなぎ目にならない。
-		if err := s.servePiece(ctx, w, tl, p, last != nil); err != nil {
-			return last, err
+		served, err := s.servePiece(ctx, w, tl, p, last != nil)
+		if errors.Is(err, os.ErrNotExist) {
+			// ファイルを開けないときは、まだ何も書いていない。
+			joined, shift, ok, joinedErr := joinedOf(ctx, tl, p.segment.id)
+			if joinedErr != nil {
+				return last, end, errors.Join(err, joinedErr)
+			}
+			if ok {
+				served, err = s.servePiece(ctx, w, tl, &piece{segment: joined, from: p.from + shift, to: -1}, last != nil)
+				if err != nil {
+					return last, end, err
+				}
+
+				return joined, served, nil
+			}
 		}
-		last = p.segment
+		if err != nil {
+			return last, end, err
+		}
+		last, end = p.segment, served
 	}
 
-	return last, nil
+	return last, end, nil
+}
+
+// joinedTimeline は、セグメントをつないだファイルを引ける timeline。録画のセグメントだけがつながる (#2398)。
+type joinedTimeline interface {
+	joined(ctx context.Context, segmentID uuid.UUID) (*segment, int64, bool, error)
+}
+
+var _ joinedTimeline = new(recordingTimeline)
+
+// joinedOf は、tl がセグメントをつなぐなら、セグメント segmentID をつないだファイルのセグメントと、位置の差を返す。
+func joinedOf(ctx context.Context, tl timeline, segmentID uuid.UUID) (*segment, int64, bool, error) {
+	jt, ok := tl.(joinedTimeline)
+	if !ok {
+		return nil, 0, false, nil
+	}
+
+	return jt.joined(ctx, segmentID)
 }
 
 // following は、流し終えた last より後に並ぶセグメントを、互いの重なりを切り詰めて返す。セグメントは始まりの順に並ぶ。
@@ -350,17 +408,21 @@ func (s *streamer) serve(ctx context.Context, w io.Writer, tl timeline, pieces [
 // 次のセグメントが last の続き (continues) なら、バイトをそのままつなぐので、始まりから流す。
 // 次のセグメントのインデックスがまだ追いついていなければ、wait を true にして、何も返さない。
 // 書き終えたのにインデックスのない次のセグメントは、始まりから流す。
-func (s *streamer) following(ctx context.Context, tl timeline, last *segment, inProgress bool) ([]*piece, bool, error) {
+//
+// 流している間にセグメントをつないだら、つないだファイルの、流し終えた位置 end に当たるところから続けて流す (#2398)。
+// 流し終えたセグメントの行が消えたときと、最初のセグメントの、つなぐ前の小さいファイルを流し終えたときである。
+func (s *streamer) following(ctx context.Context, tl timeline, last *segment, end int64, inProgress bool) ([]*piece, bool, error) {
 	loadCtx, cancel := context.WithTimeout(ctx, database.FallbackQueryTimeout)
 	defer cancel()
 	segments, err := tl.load(loadCtx)
 	if err != nil {
 		return nil, false, err
 	}
-	position := -1
-	for i, seg := range segments {
-		if seg.id == last.id {
-			position = i
+	position := slices.IndexFunc(segments, func(seg *segment) bool { return seg.id == last.id })
+	if replacedByJoin(segments, position, last) {
+		pieces, wait, ok, err := s.continueJoined(loadCtx, tl, last, end)
+		if err != nil || ok {
+			return pieces, wait, err
 		}
 	}
 	if position < 0 {
@@ -401,6 +463,61 @@ func (s *streamer) following(ctx context.Context, tl timeline, last *segment, in
 	return pieces[1:], false, nil
 }
 
+// replacedByJoin は、流し終えたセグメント last が、セグメントをつないで置き換わったかもしれないかを返す (#2398)。
+// position は、今の並び segments での last の添え字で、なければ -1。行が消えたか、同じ行が大きくなったか、
+// 開いた時点では書いている途中だった (大きさが分からない) なら、置き換わったかもしれない。
+func replacedByJoin(segments []*segment, position int, last *segment) bool {
+	if position < 0 || last.open {
+		return true
+	}
+
+	return last.size > 0 && last.size < segments[position].size
+}
+
+// continueJoined は、流し終えたセグメント last をつないだファイルがあれば、流し終えた位置 end の続きを、つないだファイルから流す
+// 範囲を返す (#2398)。つないでいなければ、ok を false にする。
+// つなぐジョブが DB の記録を書き換えてから、後片付けのジョブがファイルを置き換えるまでは、ファイルがまだ小さいので、
+// 何も返さずに wait を true にし、置き換わるのを待つ。
+func (s *streamer) continueJoined(ctx context.Context, tl timeline, last *segment, end int64) ([]*piece, bool, bool, error) {
+	joined, shift, ok, err := joinedOf(ctx, tl, last.id)
+	if err != nil || !ok {
+		return nil, false, false, err
+	}
+	replaced, err := s.replacedOnDisk(ctx, joined)
+	if err != nil {
+		return nil, false, true, err
+	}
+	if !replaced {
+		return []*piece{}, true, true, nil
+	}
+	// つないだファイルは、流し終えた位置の続きを、バイトをそのままつないだものなので、続き (continues) として流す。
+	joined.continues = true
+	from := end + shift
+	if joined.size > 0 && from >= joined.size {
+		return []*piece{}, false, true, nil
+	}
+
+	return []*piece{{segment: joined, from: from, to: -1}}, false, true, nil
+}
+
+// replacedOnDisk は、つないだファイル joined が、DB に記録した大きさまで置き換わったかを返す。開けなければ、まだ置き換わっていない。
+func (s *streamer) replacedOnDisk(ctx context.Context, joined *segment) (bool, error) {
+	file, err := s.open(ctx, joined)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("failed to open the joined segment: %w", err)
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return false, fmt.Errorf("failed to inspect the joined segment: %w", err)
+	}
+
+	return joined.size <= 0 || info.Size() >= joined.size, nil
+}
+
 // waitForDatabase は、err が DB に届かないことによるものなら、pollInterval だけ待って nil を返す。そうでなければ err を返す。
 func (s *streamer) waitForDatabase(ctx context.Context, err error) error {
 	if ctx.Err() != nil || !database.IsUnavailable(err) {
@@ -436,45 +553,45 @@ func (s *streamer) open(ctx context.Context, seg *segment) (File, error) {
 	return file, err
 }
 
-// servePiece は、セグメントの範囲を流す。書いている途中のセグメントは、書き終えるまで、伸びるのを待ちながら流す。
-func (s *streamer) servePiece(ctx context.Context, w io.Writer, tl timeline, p *piece, joined bool) error {
+// servePiece は、セグメントの範囲を流し、流し終えた位置を返す。書いている途中のセグメントは、書き終えるまで、伸びるのを待ちながら流す。
+func (s *streamer) servePiece(ctx context.Context, w io.Writer, tl timeline, p *piece, joined bool) (int64, error) {
 	file, err := s.open(ctx, p.segment)
 	if err != nil {
-		return fmt.Errorf("failed to open the segment: %w", err)
+		return 0, fmt.Errorf("failed to open the segment: %w", err)
 	}
 	defer file.Close()
 	if !p.segment.open {
 		to, err := servedEnd(file, p)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if err := writePrelude(w, file, p.from); err != nil {
-			return err
+			return 0, err
 		}
 		from, err := writeHead(w, file, p, joined, p.from, to)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if _, err := file.Seek(from, io.SeekStart); err != nil {
-			return fmt.Errorf("failed to seek the segment: %w", err)
+			return 0, fmt.Errorf("failed to seek the segment: %w", err)
 		}
 
-		return CopyFlushing(w, io.LimitReader(file, max(to-from, 0)))
+		return max(to, from), CopyFlushing(w, io.LimitReader(file, max(to-from, 0)))
 	}
 
 	return s.serveGrowing(ctx, w, tl, p, joined, file)
 }
 
 // serveGrowing は、書いている途中のセグメントを、書き終えるまで、伸びるのを待ちながら流す。
-func (s *streamer) serveGrowing(ctx context.Context, w io.Writer, tl timeline, p *piece, joined bool, file File) error {
+func (s *streamer) serveGrowing(ctx context.Context, w io.Writer, tl timeline, p *piece, joined bool, file File) (int64, error) {
 	// 録画は TS をまとめて書くので、インデックスが指す位置を、まだファイルに書いていないことがある。書くまで待つ。
 	// 書き込みのエラーなどで、その位置まで書かないままセグメントを閉じたら、流すものがないので終える。
 	offset := p.from
 	if size, err := s.waitSize(ctx, tl, p, file, offset); err != nil || size < offset {
-		return err
+		return offset, err
 	}
 	if err := writePrelude(w, file, offset); err != nil {
-		return err
+		return 0, err
 	}
 	if joined && !p.segment.continues {
 		// 頭の前から続く PES の残りを落とすには、頭の範囲が書かれるのを待つ。書き終えたら、そこまでで落とす。
@@ -484,19 +601,19 @@ func (s *streamer) serveGrowing(ctx context.Context, w io.Writer, tl timeline, p
 		}
 		size, err := s.waitSize(ctx, tl, p, file, want)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if offset, err = writeHead(w, file, p, joined, offset, min(size, want)); err != nil {
-			return err
+			return 0, err
 		}
 	}
 	if _, err := file.Seek(offset, io.SeekStart); err != nil {
-		return fmt.Errorf("failed to seek the segment: %w", err)
+		return 0, fmt.Errorf("failed to seek the segment: %w", err)
 	}
 	for {
 		closed, err := segmentClosedOrUnknown(ctx, tl, p.segment.id)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		// 書き終えたかを確認してから末尾まで読むので、確認した後に書かれた分も読み残さない。
 		// 引き継ぎで切り詰める位置 (to) があれば、そこで止める。
@@ -505,16 +622,16 @@ func (s *streamer) serveGrowing(ctx context.Context, w io.Writer, tl timeline, p
 			src = io.LimitReader(file, p.to-offset)
 		}
 		if err := CopyFlushing(w, src); err != nil {
-			return err
+			return 0, err
 		}
 		if offset, err = file.Seek(0, io.SeekCurrent); err != nil {
-			return fmt.Errorf("failed to seek the segment: %w", err)
+			return 0, fmt.Errorf("failed to seek the segment: %w", err)
 		}
 		if closed || (p.to >= 0 && offset >= p.to) {
-			return nil
+			return offset, nil
 		}
 		if err := sleep(ctx, s.pollInterval); err != nil {
-			return err
+			return 0, err
 		}
 	}
 }
@@ -527,6 +644,10 @@ func servedEnd(file File, p *piece) (int64, error) {
 		return 0, fmt.Errorf("failed to inspect the segment: %w", err)
 	}
 	to := info.Size()
+	if p.segment.size > 0 && to > p.segment.size {
+		// 書き終えたセグメントは伸びない。開いた後に、つないだ大きなファイルに置き換わったら、元のセグメントの範囲だけを流す (#2398)。
+		to = p.segment.size
+	}
 	if p.to >= 0 {
 		to = min(p.to, to)
 	}

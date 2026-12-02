@@ -25,6 +25,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
+	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
@@ -265,6 +266,13 @@ func TestJoin(t *testing.T) {
 			want := tt.want(f.original)
 			// 記録は、最初のセグメントの 1 行だけになる。インデックスは作り直すので消える。
 			assert.Equal(t, []string{"segment " + paths[0] + " " + strconv.Itoa(len(want))}, f.files(t, recordingID))
+			// セグメントごとの位置の差を残す (#2398)。どちらの場合も、2 つ目のセグメントの始まりは、つないだファイルの at(o, 1/3) に入る。
+			for i, shift := range []int64{0, int64(at(f.original, 1.0/3))} {
+				row, err := sqlc.New(f.pool).GetRecordingJoinShift(t.Context(), f.segmentIDs[paths[i]])
+				require.NoError(t, err)
+				assert.Equal(t, f.segmentIDs[paths[0]], row.ID)
+				assert.Equal(t, shift, row.Shift, "the shift of segment %d", i)
+			}
 			queued := f.jobs(t)
 			require.Contains(t, queued, kindFinalize)
 

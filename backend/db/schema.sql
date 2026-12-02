@@ -1144,6 +1144,21 @@ CREATE TABLE recording_files (
 
 CREATE INDEX recording_files_recording_id_idx ON recording_files (recording_id, started_at);
 
+-- セグメントをつないだときの、元のセグメントのバイトの位置と、つないだファイルのバイトの位置の差 (#2398、設計書 5.4)。
+-- つないだファイルは、前のセグメントに、次のセグメントの重なりより後をそのまま続けたものなので、差はセグメントごとに一定になる。
+-- つなぐ前に開いた録画を流している間に、元のセグメントのファイルが消えたら、つないだファイルの同じ位置から流し続けるのに使う。
+CREATE TABLE recording_join_shifts (
+  -- 元のセグメントのファイルの ID。最初のセグメントは、つないだファイルと同じ ID で、差は 0。
+  file_id uuid PRIMARY KEY,
+  -- つないだファイルの ID。録画を消すと、ファイルの行と一緒に消える。
+  joined_file_id uuid NOT NULL REFERENCES recording_files (id) ON DELETE CASCADE,
+  -- 元のセグメントの位置に足すと、つないだファイルの位置になるバイト数。
+  shift bigint NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE INDEX recording_join_shifts_joined_file_id_idx ON recording_join_shifts (joined_file_id);
+
 -- 録画中の録画の、書いているセグメントの様子 (#829、設計書 5.3)。mikan が 10 秒ごとに書き、システムの状態の画面と
 -- /metrics が読む。セグメントを閉じたら 0 に戻す (閉じたセグメントの数は、recordings と recording_files に足すため)。
 -- 引き継ぎで 2 つの mikan が同じ録画を書く間は、後から書いた方が残る。

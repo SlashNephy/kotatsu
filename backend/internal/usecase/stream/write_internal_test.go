@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -52,6 +53,27 @@ type fakeTimeline struct {
 	segments []*segment
 	// recording は、セグメントがまだ増えるか (録画中か) どうか。
 	recording bool
+	// joins は、セグメントの ID ごとの、つないだファイルと位置の差 (#2398)。nil なら、つないでいない。
+	joins map[uuid.UUID]fakeJoin
+}
+
+// fakeJoin は、セグメントをつないだファイルと、位置の差。
+type fakeJoin struct {
+	segment *segment
+	shift   int64
+}
+
+var _ joinedTimeline = new(fakeTimeline)
+
+func (t *fakeTimeline) joined(_ context.Context, segmentID uuid.UUID) (*segment, int64, bool, error) {
+	join, ok := t.joins[segmentID]
+	if !ok {
+		return nil, 0, false, nil
+	}
+	// streamer が書き換えても、ほかの呼び出しに残らないよう、複製を返す。
+	seg := *join.segment
+
+	return &seg, join.shift, true, nil
 }
 
 var _ timeline = new(fakeTimeline)
@@ -202,4 +224,85 @@ func (w *cancelingWriter) Write(p []byte) (int, error) {
 	}
 
 	return n, err
+}
+
+// TestStreamerWriteContinuesAfterJoin は、録画を流している間にセグメントをつないで、元のセグメントのファイルが消えたり、
+// 最初のセグメントの名前のファイルが、つないだファイルに置き換わったりしても、欠けも重なりもなく流し続けることを確認する (#2398)。
+func TestStreamerWriteContinuesAfterJoin(t *testing.T) {
+	t.Parallel()
+
+	origin := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name string
+		// replaced は、最初のセグメントを開くときに、もう、つないだファイルに置き換わっているかどうか。
+		replaced bool
+		// pieces は、流し始めるときに分かっているセグメントの数。録画を開いた時点の並び。
+		pieces int
+		// removed は、流し始めた後に消えるセグメントの数 (最初のセグメントは消えずに置き換わる)。消えた後は開けない。
+		removed int
+		// growing は、録画を開いた時点で、最初のセグメントを書いている途中だった (大きさが分からない) かどうか。
+		growing bool
+		// pending は、つないだファイルを開いても、まだ置き換わる前の小さいファイルが開く回数。DB の記録を書き換えてから、
+		// 後片付けのジョブがファイルを置き換えるまでの間に当たる。
+		pending int
+	}{
+		{name: "2 つ目を開く前に消えた", replaced: true, pieces: 3, removed: 2, growing: false, pending: 0},
+		{name: "最初のセグメントを流し終えた後につないだ", replaced: false, pieces: 1, removed: 0, growing: false, pending: 0},
+		{name: "2 つ目を流し終えた後に消えた", replaced: false, pieces: 2, removed: 0, growing: false, pending: 0},
+		{name: "書いている途中だった最初のセグメントを流し終えた後につないだ", replaced: false, pieces: 1, removed: 0, growing: true, pending: 0},
+		{name: "つないだファイルに置き換わるのを待つ", replaced: false, pieces: 1, removed: 0, growing: false, pending: 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			first, firstData := testSegment(t, 0, origin, true)
+			second, secondData := testSegment(t, 10, origin.Add(10*time.Second), true)
+			third, thirdData := testSegment(t, 20, origin.Add(20*time.Second), true)
+			all := append(append(append([]byte{}, firstData...), secondData...), thirdData...)
+			for _, seg := range []*segment{first, second, third} {
+				seg.size = framesPerSegment * ts.PacketSize
+			}
+			// つないだファイルは、最初のセグメントと同じ ID で、3 つを続けたもの。
+			joinedName := filepath.Join(t.TempDir(), "joined.ts")
+			require.NoError(t, os.WriteFile(joinedName, all, 0o600))
+			firstOpener := first.opener
+			opens := 0
+			joined := &segment{
+				id: first.id, startedAt: origin, endedAt: third.endedAt, index: []ts.IndexEntry{}, size: int64(len(all)),
+				opener: func(ctx context.Context) (File, error) {
+					if opens++; opens <= tt.pending {
+						return firstOpener(ctx)
+					}
+
+					return os.Open(joinedName)
+				},
+			}
+			if tt.replaced {
+				first.opener = joined.opener
+			}
+			if tt.growing {
+				first.open, first.size = true, -1
+			}
+			missing := func(context.Context) (File, error) {
+				return nil, &fs.PathError{Op: "open", Path: "segment.ts", Err: os.ErrNotExist}
+			}
+			for _, seg := range []*segment{second, third}[:tt.removed] {
+				seg.opener = missing
+			}
+			size := int64(framesPerSegment * ts.PacketSize)
+			tl := &fakeTimeline{segments: []*segment{joined}, recording: false, joins: map[uuid.UUID]fakeJoin{
+				first.id: {segment: joined, shift: 0}, second.id: {segment: joined, shift: size}, third.id: {segment: joined, shift: 2 * size},
+			}}
+			pieces := []*piece{}
+			for _, seg := range []*segment{first, second, third}[:tt.pieces] {
+				pieces = append(pieces, &piece{segment: seg, from: 0, to: -1})
+			}
+
+			var out bytes.Buffer
+			require.NoError(t, newStreamer(nil, time.Millisecond).write(t.Context(), &out, tl, pieces))
+			assert.Equal(t, tagsOf(all), tagsOf(out.Bytes()))
+			assert.GreaterOrEqual(t, opens, tt.pending, "the stream waits until the joined file replaces the first segment")
+		})
+	}
 }
