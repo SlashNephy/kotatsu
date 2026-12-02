@@ -936,6 +936,13 @@ type RecordingHistory struct {
 	RecordingID       *uuid.UUID
 }
 
+type RecordingJoinShift struct {
+	FileID       uuid.UUID
+	JoinedFileID uuid.UUID
+	Shift        int64
+	CreatedAt    time.Time
+}
+
 type RecordingLiveStat struct {
 	RecordingID uuid.UUID
 	Bytes       int64

@@ -298,7 +298,7 @@ func (w *JoinWorker) work(ctx context.Context, job *river.Job[JoinArgs]) error {
 	if err != nil {
 		return river.JobCancel(fmt.Errorf("failed to locate the joined file: %w", err))
 	}
-	size, err := w.join(segments, outPath)
+	size, shifts, err := w.join(segments, outPath)
 	if errors.Is(err, ts.ErrNoOverlap) {
 		// 重なりのパケットが違えば、つなぐと録画が壊れるので、分けたまま残す (設計書 5.4)。
 		logger.WarnContext(ctx, "kept the recording split; the segments do not overlap packet by packet", slog.Any("error", err))
@@ -312,7 +312,7 @@ func (w *JoinWorker) work(ctx context.Context, job *river.Job[JoinArgs]) error {
 		return err
 	}
 
-	if err := w.commit(ctx, logger, recording.ID, segments, size, outPath); err != nil {
+	if err := w.commit(ctx, logger, recording.ID, segments, size, shifts, outPath); err != nil {
 		return err
 	}
 	logger.InfoContext(ctx, "joined the recording segments", slog.Int("segments", len(segments)), slog.Int64("size", size))
@@ -322,7 +322,7 @@ func (w *JoinWorker) work(ctx context.Context, job *river.Job[JoinArgs]) error {
 
 // commit は、DB のファイルの記録を、つないだ後の内容に置き換え、同じトランザクションで置き換えのジョブを投入する。
 func (w *JoinWorker) commit(
-	ctx context.Context, logger *slog.Logger, recordingID uuid.UUID, segments []*sqlc.RecordingFile, size int64, outPath string,
+	ctx context.Context, logger *slog.Logger, recordingID uuid.UUID, segments []*sqlc.RecordingFile, size int64, shifts []int64, outPath string,
 ) error {
 	first := segments[0]
 	removed := make([]File, 0, len(segments)-1)
@@ -344,6 +344,14 @@ func (w *JoinWorker) commit(
 		}
 		if err := q.DeleteRecordingFiles(ctx, sqlc.DeleteRecordingFilesParams{RecordingID: recordingID, Ids: ids}); err != nil {
 			return fmt.Errorf("failed to delete the joined segments: %w", err)
+		}
+		// つなぐ前に開いた録画を流している間に、元のセグメントが消えても、つないだファイルの同じ位置から流し続けられるよう、
+		// セグメントごとの位置の差を残す (#2398)。
+		for i, segment := range segments {
+			err := q.InsertRecordingJoinShift(ctx, sqlc.InsertRecordingJoinShiftParams{FileID: segment.ID, JoinedFileID: first.ID, Shift: shifts[i]})
+			if err != nil {
+				return fmt.Errorf("failed to save the shift of the joined segment: %w", err)
+			}
 		}
 		args := FinalizeArgs{RecordingID: recordingID, FileID: first.ID, PoolID: first.PoolID, Path: first.Path, Removed: removed}
 		if _, err := w.inserter.InsertManyTx(ctx, tx, []river.InsertManyParams{{Args: args, InsertOpts: nil}}); err != nil {
@@ -412,36 +420,39 @@ func (w *JoinWorker) hasRoom(ctx context.Context, poolID string, segments []*sql
 	return free >= total && free-total >= uint64(max(threshold, 0)), nil
 }
 
-// join は、segments を順につないで outPath に書き、書いた大きさを返す。
+// join は、segments を順につないで outPath に書き、書いた大きさと、セグメントごとの位置の差 (#2398) を返す。
 // 前のセグメントと時間が重なるセグメントは、重なりを除いてつなぎ、重ならないものはそのまま後ろにつなぐ。
-func (w *JoinWorker) join(segments []*sqlc.RecordingFile, outPath string) (int64, error) {
+func (w *JoinWorker) join(segments []*sqlc.RecordingFile, outPath string) (int64, []int64, error) {
 	out, err := os.OpenFile(outPath, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {
-		return 0, fmt.Errorf("failed to create the joined file: %w", err)
+		return 0, nil, fmt.Errorf("failed to create the joined file: %w", err)
 	}
 	defer func() {
 		_ = out.Close()
 	}()
 
 	joiner := ts.NewJoiner(out, w.window)
+	shifts := make([]int64, 0, len(segments))
 	for i, segment := range segments {
-		if err := w.appendSegment(joiner, segments, i); err != nil {
-			return 0, fmt.Errorf("failed to join segment %s: %w", segment.Path, err)
+		shift, err := w.appendSegment(joiner, segments, i)
+		if err != nil {
+			return 0, nil, fmt.Errorf("failed to join segment %s: %w", segment.Path, err)
 		}
+		shifts = append(shifts, shift)
 	}
 	if err := out.Sync(); err != nil {
-		return 0, fmt.Errorf("failed to sync the joined file: %w", err)
+		return 0, nil, fmt.Errorf("failed to sync the joined file: %w", err)
 	}
 
-	return joiner.Written(), nil
+	return joiner.Written(), shifts, nil
 }
 
-// appendSegment は、segments[i] を joiner の後ろにつなぐ。
-func (w *JoinWorker) appendSegment(joiner *ts.Joiner, segments []*sqlc.RecordingFile, i int) error {
+// appendSegment は、segments[i] を joiner の後ろにつなぎ、位置の差を返す。
+func (w *JoinWorker) appendSegment(joiner *ts.Joiner, segments []*sqlc.RecordingFile, i int) (int64, error) {
 	segment := segments[i]
 	in, err := w.store.Open(segment.PoolID, segment.Path)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer func() {
 		_ = in.Close()

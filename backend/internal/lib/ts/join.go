@@ -55,26 +55,31 @@ func (j *Joiner) Written() int64 {
 
 // Append は、r のパケットを、そのまま後ろにつなぐ。最初のセグメントと、前のセグメントと時間が重ならないセグメントに使う。
 // 末尾の、パケットの大きさに満たない端は破棄する。
-func (j *Joiner) Append(r io.Reader) error {
-	return j.copyPackets(r, nil)
+// r の位置に足すと、つないだファイルの位置になるバイト数 (shift) を返す (#2398)。
+func (j *Joiner) Append(r io.Reader) (int64, error) {
+	shift := j.written
+
+	return shift, j.copyPackets(r, nil)
 }
 
 // AppendOverlapping は、前のセグメントと時間が重なるセグメント r を、重なりを除いてつなぐ。
 // 重なりが見つからないか、重なりのパケットが違えば ErrNoOverlap を返す。そのときは何も書かない。
-func (j *Joiner) AppendOverlapping(r io.Reader) error {
+// r の位置に足すと、つないだファイルの位置になるバイト数 (shift) を返す (#2398)。重なりは前のセグメントの末尾と同じなので、
+// 重なりの中の位置も、同じ shift で、つないだファイルの同じパケットを指す。
+func (j *Joiner) AppendOverlapping(r io.Reader) (int64, error) {
 	tail, err := j.tail()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	head := make([]byte, j.window)
 	n, err := io.ReadFull(r, head)
 	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
-		return fmt.Errorf("failed to read the next segment: %w", err)
+		return 0, fmt.Errorf("failed to read the next segment: %w", err)
 	}
 	head = head[:n]
 	start := syncOffset(head)
 	if start < 0 {
-		return fmt.Errorf("%w: the next segment has no TS packets", ErrNoOverlap)
+		return 0, fmt.Errorf("%w: the next segment has no TS packets", ErrNoOverlap)
 	}
 	head = head[start:]
 
@@ -82,10 +87,12 @@ func (j *Joiner) AppendOverlapping(r io.Reader) error {
 	// 端の、パケットに満たない分は破棄せずに、続きの読み込みにつなぐ。破棄すると、それより後ろのパケットの位置がずれる。
 	overlap, ok := findOverlap(tail, head[:len(head)/PacketSize*PacketSize])
 	if !ok {
-		return ErrNoOverlap
+		return 0, ErrNoOverlap
 	}
+	// r の start + overlap の位置のパケットを、つないだファイルの written の位置に書く。
+	shift := j.written - int64(start+overlap)
 
-	return j.copyPackets(io.MultiReader(bytes.NewReader(head[overlap:]), r), new(patShift))
+	return shift, j.copyPackets(io.MultiReader(bytes.NewReader(head[overlap:]), r), new(patShift))
 }
 
 // tail は、out に書いた末尾の、重なりを探す範囲を読む。

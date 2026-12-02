@@ -56,19 +56,34 @@ func joinSegments(t *testing.T, segments [][]byte, overlapping []bool, window in
 		window = joinWindow
 	}
 	joiner := ts.NewJoiner(out, window)
+	shifts := make([]int64, len(segments))
 	for i, segment := range segments {
 		if overlapping[i] {
-			if err := joiner.AppendOverlapping(bytes.NewReader(segment)); err != nil {
+			shift, err := joiner.AppendOverlapping(bytes.NewReader(segment))
+			if err != nil {
 				return nil, err
 			}
+			shifts[i] = shift
 
 			continue
 		}
-		require.NoError(t, joiner.Append(bytes.NewReader(segment)))
+		shift, err := joiner.Append(bytes.NewReader(segment))
+		require.NoError(t, err)
+		shifts[i] = shift
 	}
 	joined, err := os.ReadFile(out.Name())
 	require.NoError(t, err)
 	assert.Equal(t, int64(len(joined)), joiner.Written())
+	// 各セグメントの最後のパケット (PAT でないもの) は、shift を足した位置の、つないだファイルのパケットと同じ (#2398)。
+	for i, segment := range segments {
+		last := len(segment)/ts.PacketSize*ts.PacketSize - ts.PacketSize
+		for last >= 0 && segment[last+1]&0x1F == 0 && segment[last+2] == 0 {
+			last -= ts.PacketSize
+		}
+		require.GreaterOrEqual(t, last, 0)
+		at := int64(last) + shifts[i]
+		assert.Equal(t, segment[last:last+ts.PacketSize], joined[at:at+ts.PacketSize], "the shift of segment %d", i)
+	}
 
 	return joined, nil
 }

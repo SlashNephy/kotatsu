@@ -162,6 +162,19 @@ UPDATE recordings SET audios = @audios, updated_at = @now WHERE id = @id AND aud
 -- 録画が消されて行がなければ 0 を返す。
 UPDATE recording_files SET size = @size, ended_at = @ended_at WHERE id = @id;
 
+-- name: InsertRecordingJoinShift :exec
+-- セグメントをつないだときの、元のセグメントとつないだファイルのバイトの位置の差を残す (#2398)。つなぐジョブをやり直したら、書き直す。
+INSERT INTO recording_join_shifts (file_id, joined_file_id, shift, created_at)
+VALUES (@file_id, @joined_file_id, @shift, now())
+ON CONFLICT (file_id) DO UPDATE SET joined_file_id = EXCLUDED.joined_file_id, shift = EXCLUDED.shift, created_at = EXCLUDED.created_at;
+
+-- name: GetRecordingJoinShift :one
+-- 元のセグメント file_id をつないだファイルと、バイトの位置の差を返す (#2398)。
+SELECT f.id, f.pool_id, f.path, f.size, f.started_at, f.ended_at, s.shift
+FROM recording_join_shifts s
+JOIN recording_files f ON f.id = s.joined_file_id
+WHERE s.file_id = @file_id;
+
 -- name: CountRecordingSegments :one
 -- 録画のセグメントの記録の数と、そのうち最初のもの first_id の大きさ。つないだ結果が確定したかを確認するのに使う。
 SELECT count(*) AS segments, coalesce(max(size) FILTER (WHERE id = @first_id), 0)::bigint AS first_size

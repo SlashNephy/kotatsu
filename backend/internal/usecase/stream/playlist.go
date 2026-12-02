@@ -29,6 +29,9 @@ type segment struct {
 	index []ts.IndexEntry
 	// opener は、プールの外のファイル (ライブラリのファイル。#1734) を開く。nil なら、poolID と path でプールから開く。
 	opener func(ctx context.Context) (File, error)
+	// size は、書き終えたセグメントの、DB に記録した大きさ。0 以下なら分からない。セグメントをつないで、最初のセグメントの名前の
+	// ファイルが、つないだ大きなファイルに置き換わっても、元のセグメントの範囲だけを流すのに使う (#2398)。
+	size int64
 }
 
 // piece は、セグメントのうち、配信するバイトの範囲。

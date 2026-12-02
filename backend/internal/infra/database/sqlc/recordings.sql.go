@@ -587,6 +587,39 @@ func (q *Queries) GetRecordingJikkyoSource(ctx context.Context, id uuid.UUID) (G
 	return i, err
 }
 
+const getRecordingJoinShift = `-- name: GetRecordingJoinShift :one
+SELECT f.id, f.pool_id, f.path, f.size, f.started_at, f.ended_at, s.shift
+FROM recording_join_shifts s
+JOIN recording_files f ON f.id = s.joined_file_id
+WHERE s.file_id = $1
+`
+
+type GetRecordingJoinShiftRow struct {
+	ID        uuid.UUID
+	PoolID    string
+	Path      string
+	Size      int64
+	StartedAt time.Time
+	EndedAt   *time.Time
+	Shift     int64
+}
+
+// 元のセグメント file_id をつないだファイルと、バイトの位置の差を返す (#2398)。
+func (q *Queries) GetRecordingJoinShift(ctx context.Context, fileID uuid.UUID) (GetRecordingJoinShiftRow, error) {
+	row := q.db.QueryRow(ctx, getRecordingJoinShift, fileID)
+	var i GetRecordingJoinShiftRow
+	err := row.Scan(
+		&i.ID,
+		&i.PoolID,
+		&i.Path,
+		&i.Size,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.Shift,
+	)
+	return i, err
+}
+
 const getRecordingLiveStats = `-- name: GetRecordingLiveStats :one
 SELECT l.recording_id, l.bytes, l.drops, l.errors, l.scrambled, l.bitrate, l.updated_at FROM recording_live_stats l JOIN recordings r ON r.id = l.recording_id
 WHERE l.recording_id = $1 AND r.state = 'recording' AND l.updated_at > $2
@@ -983,6 +1016,24 @@ func (q *Queries) InsertRecordingHistoryFromRecording(ctx context.Context, arg I
 		arg.Now,
 		arg.RecordingID,
 	)
+	return err
+}
+
+const insertRecordingJoinShift = `-- name: InsertRecordingJoinShift :exec
+INSERT INTO recording_join_shifts (file_id, joined_file_id, shift, created_at)
+VALUES ($1, $2, $3, now())
+ON CONFLICT (file_id) DO UPDATE SET joined_file_id = EXCLUDED.joined_file_id, shift = EXCLUDED.shift, created_at = EXCLUDED.created_at
+`
+
+type InsertRecordingJoinShiftParams struct {
+	FileID       uuid.UUID
+	JoinedFileID uuid.UUID
+	Shift        int64
+}
+
+// セグメントをつないだときの、元のセグメントとつないだファイルのバイトの位置の差を残す (#2398)。つなぐジョブをやり直したら、書き直す。
+func (q *Queries) InsertRecordingJoinShift(ctx context.Context, arg InsertRecordingJoinShiftParams) error {
+	_, err := q.db.Exec(ctx, insertRecordingJoinShift, arg.FileID, arg.JoinedFileID, arg.Shift)
 	return err
 }
 

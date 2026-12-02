@@ -159,9 +159,11 @@ func excludedTables() map[string]string {
 		"drama_record_authorizations": refersToSessions,
 		"google_authorizations":       refersToSessions,
 		// River のジョブの ID を持つので、River のテーブルと組で外す。残すと、戻した後のジョブが同じ ID の古い進み具合を読む。
-		"job_progress":     "holds IDs of River jobs, which are not backed up",
-		"goose_db_version": "the schema version is applied by kotatsu migrate",
-		"goose_lock":       "the lock of kotatsu migrate",
+		"job_progress": "holds IDs of River jobs, which are not backed up",
+		// つないだ時点で流していた配信が、元のセグメントの続きを探すのにだけ使う (#2398)。戻した後に、その配信は残っていない。
+		"recording_join_shifts": "only the streams open when the segments were joined use it",
+		"goose_db_version":      "the schema version is applied by kotatsu migrate",
+		"goose_lock":            "the lock of kotatsu migrate",
 	}
 }
 
