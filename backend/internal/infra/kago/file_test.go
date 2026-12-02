@@ -201,7 +201,7 @@ func TestStatAndExists(t *testing.T) {
 		wantExists bool
 		// wantSize は、Stat が返すファイルの大きさ。-1 なら Stat はエラーを返す。
 		wantSize int64
-		// wantErr は、Exists が返すエラーが包む kago のエラー。nil ならエラーの種類は確認しない。
+		// wantErr は、Exists と Stat が返すエラーが包む kago のエラー。nil ならエラーの種類は確認しない。
 		wantErr error
 		// wantExistErr は、Exists がエラーを返すかどうか。
 		wantExistErr bool
@@ -231,6 +231,9 @@ func TestStatAndExists(t *testing.T) {
 			info, err := store.Stat(tt.poolID, tt.rel)
 			if tt.wantSize < 0 {
 				require.Error(t, err)
+				if tt.wantErr != nil {
+					require.ErrorIs(t, err, tt.wantErr)
+				}
 
 				return
 			}
