@@ -192,3 +192,26 @@ func TestImagesWorkerWithoutPreview(t *testing.T) {
 		assert.NoFileExists(t, f.reader.Indexer().ImagePath(f.ref, name), name)
 	}
 }
+
+// TestImageHandlerDoesNotIndex は、画像の配信が、インデックスを作れる tenban でも、ファイルを開かずに大きさと更新日時だけを見て、
+// インデックスを作り始めないことを確認する (#2297)。ホームの「続きから見る」は、開いていないファイルの画像も取得するので、
+// 開くたびにファイルを読み通させないためである。
+func TestImageHandlerDoesNotIndex(t *testing.T) {
+	t.Parallel()
+
+	f := newImagesFixture(t)
+	const other = "other.ts"
+	require.NoError(t, os.WriteFile(filepath.Join(f.dir, other), readTestTS(t), 0o600))
+	ref := Ref{Library: internalLibrary, Path: other}
+	mux := http.NewServeMux()
+	mux.Handle("GET /internal/media/library/{id}/{file}", NewImageHandler(f.tenban, f.tenban.Indexer(), slog.New(slog.DiscardHandler)))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/internal/media/library/"+ref.Encode()+"/"+ThumbnailFileName, nil))
+
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+	assert.Never(t, func() bool {
+		_, err := os.Stat(f.tenban.Indexer().dir(ref))
+
+		return err == nil
+	}, 500*time.Millisecond, 20*time.Millisecond, "インデックスを作り始めない")
+}

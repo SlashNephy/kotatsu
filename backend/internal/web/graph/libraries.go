@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"uuid"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/googledrive"
@@ -27,6 +29,8 @@ import (
 const (
 	// libraryFileType は、ライブラリのファイルのグローバル ID の型名。
 	libraryFileType = "LibraryFile"
+	// continueWatchingLibraryFileType は、続きから見るのライブラリのファイルのグローバル ID の型名 (#2297)。
+	continueWatchingLibraryFileType = "ContinueWatchingLibraryFile"
 	// libraryFileIDSeparator は、ライブラリのファイルのグローバル ID で、ファイルの ID (filelib.FileID) と、ライブラリの名前とパスを
 	// 符号化したもの (filelib.Ref.Encode) を区切る文字。どちらにも現れない。
 	libraryFileIDSeparator = "."
@@ -397,11 +401,77 @@ func (r *Resolver) saveLibraryWatchPosition(ctx context.Context, globalID string
 	}
 	// 見ている間にファイルを書き換えたら、前のファイルの再生位置を、書き換えた後のファイルのものとして残さない。
 	if file.ID() == fileID {
-		err := r.library.SaveFileProgress(ctx, r.db, principal.UserID, file.ID(), time.Duration(positionMs)*time.Millisecond)
+		target := &library.FileProgressTarget{FileID: file.ID(), Library: ref.Library, Path: ref.Path, Name: file.Entry.Name, Duration: nil}
+		if _, duration, ok := file.Timeline(); ok {
+			target.Duration = &duration
+		}
+		err := r.library.SaveFileProgress(ctx, r.db, principal.UserID, target, time.Duration(positionMs)*time.Millisecond)
 		if err != nil {
 			return nil, libraryError(err)
 		}
 	}
 
 	return r.openLibraryFile(ctx, ref)
+}
+
+// fileIDPattern は、ライブラリのファイルの ID (filelib.FileID) の形。
+var fileIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// clearLibraryWatchPosition は、ログイン中のユーザーの、ライブラリのファイル fileID の再生位置を消し、続きから見るの一覧から外す (#2297)。
+// ファイルを消した後でも外せるよう、ファイルは開かない。
+func (r *Resolver) clearLibraryWatchPosition(ctx context.Context, fileID string) (bool, error) {
+	principal, err := viewer(ctx)
+	if err != nil {
+		return false, err
+	}
+	if !principal.Role.Can(domain.PermissionWatch) {
+		return false, NewError(CodeForbidden, "watching is not allowed")
+	}
+	if !fileIDPattern.MatchString(fileID) {
+		return false, NewError(CodeBadUserInput, "invalid library file ID")
+	}
+	if err := r.library.ClearFileProgress(ctx, r.db, principal.UserID, fileID); err != nil {
+		return false, err
+	}
+
+	return true, nil
+}
+
+// continueWatchingLibraryFiles は、ユーザーが途中まで見たライブラリのファイルを、最後に見た新しい順に maxCount 件まで返す (#2297)。
+// ホームを開くたびにファイルを読まないよう、ファイルは開かずに、保存した再生位置の記録から作る。
+// 今使えないライブラリ (設定から外したものや、接続を外した Google Drive) のファイルは、開けないので返さない。
+func (r *Resolver) continueWatchingLibraryFiles(ctx context.Context, userID uuid.UUID, maxCount int32) ([]*model.ContinueWatchingLibraryFile, error) {
+	files := []*model.ContinueWatchingLibraryFile{}
+	if r.libraries == nil {
+		return files, nil
+	}
+	available, err := r.libraries.Available(ctx)
+	if err != nil {
+		// ライブラリを引けなくても、録画の続きから見るは出す。ホームの全体を失敗させない。
+		r.logger.WarnContext(ctx, "failed to list the libraries for continue watching", slog.Any("error", err))
+
+		return files, nil
+	}
+	names := make([]string, 0, len(available))
+	for _, l := range available {
+		names = append(names, l.Name())
+	}
+	rows, err := r.queries.ListContinueWatchingFiles(ctx, query.ListContinueWatchingFilesParams{
+		UserID: userID, Libraries: names, MinPositionMs: continueMinPositionMs, EndMarginMs: continueEndMarginMs,
+		FinishedRatio: continueFinishedRatio, MaxCount: maxCount,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the library files to continue: %w", err)
+	}
+	for i := range rows {
+		row := &rows[i]
+		encoded := filelib.Ref{Library: row.Library, Path: row.Path}.Encode()
+		files = append(files, &model.ContinueWatchingLibraryFile{
+			ID: GlobalID(continueWatchingLibraryFileType, row.FileID), FileID: row.FileID, Library: row.Library, Path: row.Path, Name: row.Name,
+			WatchPositionMs: row.PositionMs, DurationMs: row.DurationMs,
+			ThumbnailURL: libraryMediaPrefix + encoded + "/" + filelib.ThumbnailFileName + "?v=" + row.FileID, WatchedAt: row.WatchedAt,
+		})
+	}
+
+	return files, nil
 }

@@ -123,3 +123,36 @@ export const Empty: Story = {
 
 // 続きから見る録画がないとき。
 export const NoContinueWatching: Story = { args: { overrides: { continueWatching: () => [] } } };
+
+// withLibraryFiles は、続きから見るに、ライブラリのファイル (録画として登録していない TS、#2297) を、録画の前後に混ぜる。
+// 1 つは長さが分かっていて、どこまで見たかのバーを出す。もう 1 つは長さが分からず、画像もまだない。
+function withLibraryFiles(root: DemoRoot) {
+  const recordings = call<Record<string, unknown>[]>(root, 'continueWatching', { first: 12 });
+  const file = (fileId: string, path: string, positionMs: number, durationMs: number | null) => ({
+    __typename: 'ContinueWatchingLibraryFile',
+    id: `library-${fileId}`,
+    fileId,
+    library: 'archive',
+    path,
+    name: path.split('/').at(-1),
+    watchPositionMs: positionMs,
+    durationMs,
+    thumbnailUrl: `/internal/media/library/${fileId}/thumbnail.jpg`,
+  });
+
+  return {
+    continueWatching: () => [
+      file(
+        '0123456789abcdef0123456789abcdef',
+        '2024/アニメ/第12話 とても長いファイルの名前.ts',
+        600_000,
+        1_440_000,
+      ),
+      ...recordings,
+      file('fedcba9876543210fedcba9876543210', 'backup/特番.m2ts', 300_000, null),
+    ],
+  };
+}
+
+// 続きから見るに、ライブラリのファイルが混ざるとき (#2297)。
+export const ContinueWatchingLibraryFiles: Story = { args: { overrides: withLibraryFiles } };

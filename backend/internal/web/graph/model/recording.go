@@ -58,9 +58,15 @@ type Recording struct {
 	FailureDetailText *string `json:"-"`
 }
 
-var _ Node = new(Recording)
+var (
+	_ Node                 = new(Recording)
+	_ ContinueWatchingItem = new(Recording)
+)
 
 func (Recording) IsNode() {}
+
+// IsContinueWatchingItem は、録画を、続きから見るの 1 件 (ContinueWatchingItem) にする (#2297)。
+func (Recording) IsContinueWatchingItem() {}
 
 // WorkTitle は、外部のサービスで作品を探すのに使う作品名 (#1650)。gqlgen が Recording.workTitle に使う。
 // IsNode と同じく値のレシーバーにする (ポインタと混ぜると recvcheck に当たる)。

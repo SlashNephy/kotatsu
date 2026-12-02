@@ -51,7 +51,8 @@ func (h *ImageHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
-	file, err := h.source.Open(r.Context(), ref)
+	// 開かずに ID だけを求め、インデックスを作り始めない。ホームの「続きから見る」が、開いていないファイルの画像も取得するためである (#2297)。
+	fileID, err := h.source.Identify(r.Context(), ref)
 	if errors.Is(err, medialib.ErrNotFound) || errors.Is(err, ErrNotAFile) || errors.Is(err, medialib.ErrInvalidPath) {
 		http.Error(w, "file not found", http.StatusNotFound)
 
@@ -62,7 +63,7 @@ func (h *ImageHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
-	if !h.indexer.HasImages(ref, file.ID()) {
+	if !h.indexer.HasImages(ref, fileID) {
 		http.Error(w, "the file has no such image yet", http.StatusNotFound)
 
 		return

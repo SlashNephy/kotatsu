@@ -44,23 +44,26 @@ type File struct {
 	Recording *stream.Recording
 }
 
+// Identify は、ファイル ref の ID (File.ID) を、ファイルの情報 (大きさと更新日時) だけを読んで返す。Open と違って、ファイルの内容を読まず、
+// インデックスも作り始めない。画像の配信が、今のファイルから作った画像かを確認するのに使う。ホームの「続きから見る」は、
+// 開いていないファイルの画像も取得するので、画像の取得でインデックスの作成 (ファイルの読み通し) を始めないためである (#2297)。
+// ライブラリかファイルがなければ medialib.ErrNotFound を、再生できるファイルでなければ ErrNotAFile を返す。
+func (s *Source) Identify(ctx context.Context, ref Ref) (string, error) {
+	library, entry, err := s.stat(ctx, ref)
+	if err != nil {
+		return "", err
+	}
+	file := &File{Ref: ref, Entry: entry, Library: library, Index: nil, Writing: false, Recording: nil}
+
+	return file.ID(), nil
+}
+
 // Open は、ファイル ref を開く。ライブラリかファイルがなければ medialib.ErrNotFound を、再生できるファイルでなければ ErrNotAFile を返す。
 // インデックスがまだできていなければ、作り始める (tenban のとき)。
 func (s *Source) Open(ctx context.Context, ref Ref) (*File, error) {
-	library, ok := s.libraries.Get(ref.Library)
-	if !ok {
-		return nil, fmt.Errorf("%w: library %s", medialib.ErrNotFound, ref.Library)
-	}
-	// Google Drive では、パスはファイルの ID なので、拡張子は情報の名前で見る。
-	if _, ok := library.(medialib.Identifier); !ok && !medialib.Playable(ref.Path) {
-		return nil, ErrNotAFile
-	}
-	entry, err := library.Stat(ctx, ref.Path)
+	library, entry, err := s.stat(ctx, ref)
 	if err != nil {
 		return nil, err
-	}
-	if entry.Dir || !medialib.Playable(entry.Name) {
-		return nil, ErrNotAFile
 	}
 	s.indexer.Ensure(ctx, ref, entry)
 	index, err := s.indexer.Read(ref, entry)
@@ -90,6 +93,27 @@ func (s *Source) OpenEncoded(ctx context.Context, id string) (*stream.Recording,
 	}
 
 	return file.Recording, nil
+}
+
+// stat は、ファイル ref のライブラリと情報を返す。再生できるファイルでなければ ErrNotAFile を返す。
+func (s *Source) stat(ctx context.Context, ref Ref) (medialib.Library, *medialib.Entry, error) {
+	library, ok := s.libraries.Get(ref.Library)
+	if !ok {
+		return nil, nil, fmt.Errorf("%w: library %s", medialib.ErrNotFound, ref.Library)
+	}
+	// Google Drive では、パスはファイルの ID なので、拡張子は情報の名前で見る。
+	if _, ok := library.(medialib.Identifier); !ok && !medialib.Playable(ref.Path) {
+		return nil, nil, ErrNotAFile
+	}
+	entry, err := library.Stat(ctx, ref.Path)
+	if err != nil {
+		return nil, nil, err
+	}
+	if entry.Dir || !medialib.Playable(entry.Name) {
+		return nil, nil, ErrNotAFile
+	}
+
+	return library, entry, nil
 }
 
 // Timeline は、再生できる長さを返す。seekable は、インデックスのできた所 (最後の I フレームの位置) で、ここまでシークできる。

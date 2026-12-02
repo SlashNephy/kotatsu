@@ -536,6 +536,10 @@ type LibraryWatchProgress struct {
 	FileID     string
 	PositionMs int64
 	UpdatedAt  time.Time
+	Library    *string
+	Path       *string
+	Name       *string
+	DurationMs *int64
 }
 
 type LiveScrambleVerdict struct {

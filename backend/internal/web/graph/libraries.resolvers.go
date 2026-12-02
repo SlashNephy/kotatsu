@@ -6,6 +6,11 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
 
+// ClearLibraryWatchPosition is the resolver for the clearLibraryWatchPosition field.
+func (r *mutationResolver) ClearLibraryWatchPosition(ctx context.Context, fileID string) (bool, error) {
+	return r.clearLibraryWatchPosition(ctx, fileID)
+}
+
 // SaveLibraryWatchPosition is the resolver for the saveLibraryWatchPosition field.
 func (r *mutationResolver) SaveLibraryWatchPosition(ctx context.Context, id string, positionMs int64) (*model.LibraryFile, error) {
 	return r.saveLibraryWatchPosition(ctx, id, positionMs)

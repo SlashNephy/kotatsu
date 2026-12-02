@@ -1312,7 +1312,17 @@ CREATE TABLE library_watch_progress (
   -- ファイルの始まりからの再生位置 (ミリ秒)。
   position_ms bigint NOT NULL CHECK (position_ms >= 0),
   updated_at timestamptz NOT NULL,
-  PRIMARY KEY (user_id, file_id)
+  -- ファイルのあるライブラリの名前と、ライブラリの中のパス (filelib.Ref)。ホームの「続きから見る」で、ファイルを開き直すのに使う (#2297)。
+  -- file_id はハッシュで、ファイルに戻せないので持つ。これらを持つ前に保存した行は NULL で、次に保存したときに埋まる。
+  library text,
+  path text,
+  -- ファイルの名前。続きから見るのカードに出す。
+  name text,
+  -- 保存したときのファイルの再生の長さ (ミリ秒)。インデックスを作っている途中なら見込み。分からなければ NULL。
+  -- 見終えたファイルを、続きから見るの一覧から外すのに使う。
+  duration_ms bigint CHECK (duration_ms >= 0),
+  PRIMARY KEY (user_id, file_id),
+  CHECK ((library IS NULL) = (path IS NULL) AND (path IS NULL) = (name IS NULL))
 );
 
 -- 保持期間を過ぎた再生位置を消すのに使う (#1366)。

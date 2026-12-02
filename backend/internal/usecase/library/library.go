@@ -215,17 +215,57 @@ func (l *Library) SaveProgress(ctx context.Context, db sqlc.DBTX, userID, record
 	return nil
 }
 
-// SaveFileProgress は、ユーザーの、ライブラリのファイル fileID (filelib.FileID) の再生位置を保存する (#1734)。
+// FileProgressTarget は、再生位置を保存するライブラリのファイル (#1734、#2297)。
+type FileProgressTarget struct {
+	// FileID は、ファイルの ID (filelib.File.ID)。
+	FileID string
+	// Library と Path は、ファイルのあるライブラリの名前と、ライブラリの中のパス (filelib.Ref)。続きから見るで開き直すのに使う。
+	Library string
+	Path    string
+	// Name は、ファイルの名前。続きから見るのカードに出す。
+	Name string
+	// Duration は、ファイルの再生の長さ。分からなければ nil。見終えたファイルを、続きから見るの一覧から外すのに使う。
+	Duration *time.Duration
+}
+
+// SaveFileProgress は、ユーザーの、ライブラリのファイル target の再生位置を保存する (#1734)。
+// 同じライブラリとパスの、前のファイル (書き換える前のもの) の再生位置は消す。続きから見るに同じファイルを 2 つ並べないためである (#2297)。
 // ファイルは DB に行を持たないので、ファイルがあるかは呼ぶ側が確認する。再生位置は個人のものなので、監査ログには残さない。
-func (l *Library) SaveFileProgress(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, fileID string, position time.Duration) error {
+func (l *Library) SaveFileProgress(ctx context.Context, db Database, userID uuid.UUID, target *FileProgressTarget, position time.Duration) error {
 	if position < 0 {
 		return fmt.Errorf("%w: the position must not be negative", ErrInvalidPosition)
 	}
-	err := sqlc.New(db).UpsertLibraryWatchProgress(ctx, sqlc.UpsertLibraryWatchProgressParams{
-		UserID: userID, FileID: fileID, PositionMs: position.Milliseconds(), Now: l.clock.Now(),
+	var durationMs *int64
+	if target.Duration != nil {
+		durationMs = new(target.Duration.Milliseconds())
+	}
+
+	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		q := sqlc.New(tx)
+		err := q.UpsertLibraryWatchProgress(ctx, sqlc.UpsertLibraryWatchProgressParams{
+			UserID: userID, FileID: target.FileID, PositionMs: position.Milliseconds(), Now: l.clock.Now(),
+			Library: target.Library, Path: target.Path, Name: target.Name, DurationMs: durationMs,
+		})
+		if err != nil {
+			return fmt.Errorf("failed to save the watch progress of the library file: %w", err)
+		}
+		err = q.DeleteOtherLibraryWatchProgress(ctx, sqlc.DeleteOtherLibraryWatchProgressParams{
+			UserID: userID, Library: target.Library, Path: target.Path, FileID: target.FileID,
+		})
+		if err != nil {
+			return fmt.Errorf("failed to clear the watch progress of the previous library file: %w", err)
+		}
+
+		return nil
 	})
+}
+
+// ClearFileProgress は、ユーザーの、ライブラリのファイル fileID の再生位置を消す。続きから見るの一覧から外れ、次は始まりから再生する (#2297)。
+// ファイルを消した後でも外せるよう、ファイルは開かない。再生位置がなくても失敗しない。
+func (l *Library) ClearFileProgress(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, fileID string) error {
+	err := sqlc.New(db).DeleteLibraryWatchProgress(ctx, sqlc.DeleteLibraryWatchProgressParams{UserID: userID, FileID: fileID})
 	if err != nil {
-		return fmt.Errorf("failed to save the watch progress of the library file: %w", err)
+		return fmt.Errorf("failed to clear the watch progress of the library file: %w", err)
 	}
 
 	return nil

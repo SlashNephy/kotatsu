@@ -8,6 +8,7 @@ import { useDataChanges } from '../changes/DataChanges';
 import type { ChangeChannel } from '../changes/dataChanges';
 import { RecordingCard } from '../recordings/RecordingCard';
 import { ContinueWatchingCard } from './ContinueWatchingCard';
+import { ContinueWatchingLibraryCard } from './ContinueWatchingLibraryCard';
 import { NextEpisodesPanel } from './NextEpisodesPanel';
 import type { DashboardQuery } from './__generated__/DashboardQuery.graphql';
 import classes from './Dashboard.module.css';
@@ -125,36 +126,51 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
             }
           }
         }
+        # 録画とライブラリのファイル (#2297) を、最後に見た新しい順に混ぜて返す。
         continueWatching(first: $recordings) {
-          id
-          name
-          startAt
-          endAt
-          state
-          drops
-          errors
-          scrambled
-          recordedFrom
-          recordedUntil
-          gaps {
-            from
-            to
-          }
-          watchPositionMs
-          thumbnailUrl
-          previewUrl
-          watchFrame {
-            url
-            x
-            y
-            width
-            height
-            sheetWidth
-            sheetHeight
-          }
-          service {
+          __typename
+          ... on Recording {
+            id
             name
-            logoUrl
+            startAt
+            endAt
+            state
+            drops
+            errors
+            scrambled
+            recordedFrom
+            recordedUntil
+            gaps {
+              from
+              to
+            }
+            watchPositionMs
+            thumbnailUrl
+            previewUrl
+            watchFrame {
+              url
+              x
+              y
+              width
+              height
+              sheetWidth
+              sheetHeight
+            }
+            service {
+              name
+              logoUrl
+            }
+          }
+          ... on ContinueWatchingLibraryFile {
+            id
+            fileId
+            library
+            path
+            name
+            # 録画と型 (null になるか) が違うフィールドは、同じ名前で並べられないので、別の名前で受け取る。
+            positionMs: watchPositionMs
+            durationMs
+            imageUrl: thumbnailUrl
           }
         }
         recordings(first: $recordings) {
@@ -392,20 +408,20 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
         )}
       </Stack>
 
-      {/* 途中まで見た録画があるときだけ、最近の録画の前に出す。 */}
+      {/* 途中まで見た録画かライブラリのファイルがあるときだけ、最近の録画の前に出す。 */}
       {data.continueWatching.length > 0 && (
         <Stack gap="xs">
           <Title order={3} size="h5">
             {t('home.continueWatching')}
           </Title>
           <SimpleGrid cols={{ base: 2, sm: 3, md: 4 }} spacing="xs" className={classes.recentGrid}>
-            {data.continueWatching.map((recording) => (
-              <ContinueWatchingCard
-                key={recording.id}
-                recording={recording}
-                first={recentRecordings}
-              />
-            ))}
+            {data.continueWatching.map((item) =>
+              item.__typename === 'Recording' ? (
+                <ContinueWatchingCard key={item.id} recording={item} first={recentRecordings} />
+              ) : item.__typename === 'ContinueWatchingLibraryFile' ? (
+                <ContinueWatchingLibraryCard key={item.id} file={item} first={recentRecordings} />
+              ) : null,
+            )}
           </SimpleGrid>
         </Stack>
       )}

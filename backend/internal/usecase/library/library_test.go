@@ -76,6 +76,18 @@ func newFixture(t *testing.T) *fixture {
 	}
 }
 
+// otherUser は、fixture のユーザーとは別のユーザーを作り、その ID を返す。
+func (f *fixture) otherUser(t *testing.T) uuid.UUID {
+	t.Helper()
+
+	otherID := id.New()
+	require.NoError(t, sqlc.New(f.pool).InsertUser(t.Context(), sqlc.InsertUserParams{
+		ID: otherID, Username: "guest", DisplayName: "guest", Role: "member", PasswordHash: nil, CreatedAt: f.clock.Now(),
+	}))
+
+	return otherID
+}
+
 // recording は、録画と、その録画ファイルとインデックスを作る。
 func (f *fixture) recording(t *testing.T, state string, protected bool) uuid.UUID {
 	t.Helper()
@@ -318,16 +330,13 @@ func TestClearAllProgress(t *testing.T) {
 		state, protected, recorded_from, created_at, updated_at)
 		VALUES ($1, NULL, $2, NULL, 'second', '', $3, $3, $4, false, $3, $3, $3)`, second, serviceID, f.clock.Now(), completed)
 	require.NoError(t, err)
-	otherID := id.New()
-	require.NoError(t, sqlc.New(f.pool).InsertUser(t.Context(), sqlc.InsertUserParams{
-		ID: otherID, Username: "guest", DisplayName: "guest", Role: "member", PasswordHash: nil, CreatedAt: f.clock.Now(),
-	}))
+	otherID := f.otherUser(t)
 	require.NoError(t, f.library.SaveProgress(t.Context(), f.pool, f.userID, first, time.Minute))
 	require.NoError(t, f.library.SaveProgress(t.Context(), f.pool, f.userID, second, time.Minute))
 	require.NoError(t, f.library.SaveProgress(t.Context(), f.pool, otherID, first, time.Minute))
 	// ライブラリのファイルの再生位置 (#1734) も消す。
-	require.NoError(t, f.library.SaveFileProgress(t.Context(), f.pool, f.userID, libraryFileID, time.Minute))
-	require.NoError(t, f.library.SaveFileProgress(t.Context(), f.pool, otherID, libraryFileID, time.Minute))
+	require.NoError(t, f.library.SaveFileProgress(t.Context(), f.pool, f.userID, fileTarget(libraryFileID, "a.ts"), time.Minute))
+	require.NoError(t, f.library.SaveFileProgress(t.Context(), f.pool, otherID, fileTarget(libraryFileID, "a.ts"), time.Minute))
 
 	deleted, err := f.library.ClearAllProgress(t.Context(), f.pool, f.userID)
 	require.NoError(t, err)
@@ -361,7 +370,7 @@ func TestPruneProgress(t *testing.T) {
 			f := newFixture(t)
 			recordingID := f.recording(t, completed, false)
 			require.NoError(t, f.library.SaveProgress(t.Context(), f.pool, f.userID, recordingID, time.Minute))
-			require.NoError(t, f.library.SaveFileProgress(t.Context(), f.pool, f.userID, libraryFileID, time.Minute))
+			require.NoError(t, f.library.SaveFileProgress(t.Context(), f.pool, f.userID, fileTarget(libraryFileID, "a.ts"), time.Minute))
 			_, err := f.pool.Exec(t.Context(), "UPDATE watch_progress SET updated_at = $1", f.clock.Now().Add(-tt.age))
 			require.NoError(t, err)
 			_, err = f.pool.Exec(t.Context(), "UPDATE library_watch_progress SET updated_at = $1", f.clock.Now().Add(-tt.age))
@@ -388,13 +397,65 @@ func TestSaveFileProgress(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, ok, "保存する前は、再生位置がない")
 	for _, position := range []time.Duration{90 * time.Second, 15*time.Minute + 500*time.Millisecond} {
-		require.NoError(t, f.library.SaveFileProgress(t.Context(), f.pool, f.userID, libraryFileID, position))
+		require.NoError(t, f.library.SaveFileProgress(t.Context(), f.pool, f.userID, fileTarget(libraryFileID, "a.ts"), position))
 		got, ok, err := library.FileProgress(t.Context(), f.pool, f.userID, libraryFileID)
 		require.NoError(t, err)
 		assert.True(t, ok)
 		assert.Equal(t, position, got)
 	}
-	require.ErrorIs(t, f.library.SaveFileProgress(t.Context(), f.pool, f.userID, libraryFileID, -time.Second), library.ErrInvalidPosition)
+	require.ErrorIs(t, f.library.SaveFileProgress(t.Context(), f.pool, f.userID, fileTarget(libraryFileID, "a.ts"), -time.Second), library.ErrInvalidPosition)
+}
+
+// fileTarget は、テストのライブラリ archive の、パス p のファイル fileID を返す。
+func fileTarget(fileID, p string) *library.FileProgressTarget {
+	return &library.FileProgressTarget{FileID: fileID, Library: "archive", Path: p, Name: p, Duration: new(30 * time.Minute)}
+}
+
+// TestSaveFileProgressReplacesPreviousFile は、同じパスのファイルを書き換えて ID が変わったら、前のファイルの再生位置を消し、
+// 続きから見るに同じファイルを 2 つ並べないことを確認する (#2297)。ほかのパスと、ほかのユーザーの再生位置は残す。
+func TestSaveFileProgressReplacesPreviousFile(t *testing.T) {
+	t.Parallel()
+
+	const rewrittenID, otherFileID = "fedcba9876543210fedcba9876543210", "00112233445566778899aabbccddeeff"
+	f := newFixture(t)
+	otherID := f.otherUser(t)
+	require.NoError(t, f.library.SaveFileProgress(t.Context(), f.pool, f.userID, fileTarget(libraryFileID, "a.ts"), time.Minute))
+	require.NoError(t, f.library.SaveFileProgress(t.Context(), f.pool, f.userID, fileTarget(otherFileID, "b.ts"), time.Minute))
+	require.NoError(t, f.library.SaveFileProgress(t.Context(), f.pool, otherID, fileTarget(libraryFileID, "a.ts"), time.Minute))
+
+	require.NoError(t, f.library.SaveFileProgress(t.Context(), f.pool, f.userID, fileTarget(rewrittenID, "a.ts"), 2*time.Minute))
+
+	_, ok, err := library.FileProgress(t.Context(), f.pool, f.userID, libraryFileID)
+	require.NoError(t, err)
+	assert.False(t, ok, "書き換える前のファイルの再生位置は消す")
+	for _, tt := range []struct {
+		userID uuid.UUID
+		fileID string
+	}{{f.userID, rewrittenID}, {f.userID, otherFileID}, {otherID, libraryFileID}} {
+		_, ok, err := library.FileProgress(t.Context(), f.pool, tt.userID, tt.fileID)
+		require.NoError(t, err)
+		assert.True(t, ok, tt.fileID)
+	}
+}
+
+// TestClearFileProgress は、自分の、ライブラリのファイルの再生位置だけを消し、なくても失敗しないことを確認する (#2297)。
+func TestClearFileProgress(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	otherID := f.otherUser(t)
+	require.NoError(t, f.library.SaveFileProgress(t.Context(), f.pool, f.userID, fileTarget(libraryFileID, "a.ts"), time.Minute))
+	require.NoError(t, f.library.SaveFileProgress(t.Context(), f.pool, otherID, fileTarget(libraryFileID, "a.ts"), time.Minute))
+
+	for range 2 {
+		require.NoError(t, f.library.ClearFileProgress(t.Context(), f.pool, f.userID, libraryFileID))
+	}
+	_, ok, err := library.FileProgress(t.Context(), f.pool, f.userID, libraryFileID)
+	require.NoError(t, err)
+	assert.False(t, ok)
+	_, ok, err = library.FileProgress(t.Context(), f.pool, otherID, libraryFileID)
+	require.NoError(t, err)
+	assert.True(t, ok, "ほかのユーザーの再生位置は残す")
 }
 
 // TestSaveProgress は、ユーザーごとに再生位置を保存し、上書きすることを確認する。

@@ -451,6 +451,18 @@ type ComplexityRoot struct {
 		Speed              func(childComplexity int) int
 	}
 
+	ContinueWatchingLibraryFile struct {
+		DurationMs      func(childComplexity int) int
+		FileID          func(childComplexity int) int
+		ID              func(childComplexity int) int
+		Library         func(childComplexity int) int
+		Name            func(childComplexity int) int
+		Path            func(childComplexity int) int
+		ThumbnailURL    func(childComplexity int) int
+		WatchPositionMs func(childComplexity int) int
+		WatchedAt       func(childComplexity int) int
+	}
+
 	CreateWebhookPayload struct {
 		Secret  func(childComplexity int) int
 		Webhook func(childComplexity int) int
@@ -973,6 +985,7 @@ type ComplexityRoot struct {
 		CleanUpMissingRecordings         func(childComplexity int, ids []string) int
 		ClearAllWatchPositions           func(childComplexity int) int
 		ClearLibraryArtifacts            func(childComplexity int) int
+		ClearLibraryWatchPosition        func(childComplexity int, fileID string) int
 		ClearWatchPosition               func(childComplexity int, id string) int
 		ConfirmTotpEnrollment            func(childComplexity int, code string) int
 		CreateAPIToken                   func(childComplexity int, name string) int
@@ -2052,6 +2065,7 @@ type MutationResolver interface {
 	RemoveGoogleDriveFolder(ctx context.Context, id string) (*model.GoogleIntegration, error)
 	RetryJob(ctx context.Context, id string) (*model.Job, error)
 	CancelJob(ctx context.Context, id string) (*model.Job, error)
+	ClearLibraryWatchPosition(ctx context.Context, fileID string) (bool, error)
 	SaveLibraryWatchPosition(ctx context.Context, id string, positionMs int64) (*model.LibraryFile, error)
 	GenerateLibraryCaptions(ctx context.Context, id string) (*model.LibraryFile, error)
 	ClearLibraryArtifacts(ctx context.Context) (*model.LibraryArtifacts, error)
@@ -2217,7 +2231,7 @@ type QueryResolver interface {
 	Players(ctx context.Context) ([]*model.Player, error)
 	RecordingRenames(ctx context.Context) ([]*model.RecordingRename, error)
 	Recordings(ctx context.Context, first int, after *string, filter *model.RecordingFilter, order model.RecordingOrder) (*model.RecordingConnection, error)
-	ContinueWatching(ctx context.Context, first int) ([]*model.Recording, error)
+	ContinueWatching(ctx context.Context, first int) ([]model.ContinueWatchingItem, error)
 	NextEpisodes(ctx context.Context) ([]*model.SeriesNextEpisode, error)
 	Tags(ctx context.Context) ([]*model.Tag, error)
 	Reservations(ctx context.Context, from time.Time, to time.Time, states []domain.AssignmentState, enabled *bool, rule *string, first int, after *string) (*model.ReservationConnection, error)
@@ -3807,6 +3821,61 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.CommentSettings.Speed(childComplexity), true
+
+	case "ContinueWatchingLibraryFile.durationMs":
+		if e.ComplexityRoot.ContinueWatchingLibraryFile.DurationMs == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ContinueWatchingLibraryFile.DurationMs(childComplexity), true
+	case "ContinueWatchingLibraryFile.fileId":
+		if e.ComplexityRoot.ContinueWatchingLibraryFile.FileID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ContinueWatchingLibraryFile.FileID(childComplexity), true
+	case "ContinueWatchingLibraryFile.id":
+		if e.ComplexityRoot.ContinueWatchingLibraryFile.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ContinueWatchingLibraryFile.ID(childComplexity), true
+	case "ContinueWatchingLibraryFile.library":
+		if e.ComplexityRoot.ContinueWatchingLibraryFile.Library == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ContinueWatchingLibraryFile.Library(childComplexity), true
+	case "ContinueWatchingLibraryFile.name":
+		if e.ComplexityRoot.ContinueWatchingLibraryFile.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ContinueWatchingLibraryFile.Name(childComplexity), true
+	case "ContinueWatchingLibraryFile.path":
+		if e.ComplexityRoot.ContinueWatchingLibraryFile.Path == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ContinueWatchingLibraryFile.Path(childComplexity), true
+	case "ContinueWatchingLibraryFile.thumbnailUrl":
+		if e.ComplexityRoot.ContinueWatchingLibraryFile.ThumbnailURL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ContinueWatchingLibraryFile.ThumbnailURL(childComplexity), true
+	case "ContinueWatchingLibraryFile.watchPositionMs":
+		if e.ComplexityRoot.ContinueWatchingLibraryFile.WatchPositionMs == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ContinueWatchingLibraryFile.WatchPositionMs(childComplexity), true
+	case "ContinueWatchingLibraryFile.watchedAt":
+		if e.ComplexityRoot.ContinueWatchingLibraryFile.WatchedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ContinueWatchingLibraryFile.WatchedAt(childComplexity), true
 
 	case "CreateWebhookPayload.secret":
 		if e.ComplexityRoot.CreateWebhookPayload.Secret == nil {
@@ -5767,6 +5836,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.ClearLibraryArtifacts(childComplexity), true
+	case "Mutation.clearLibraryWatchPosition":
+		if e.ComplexityRoot.Mutation.ClearLibraryWatchPosition == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_clearLibraryWatchPosition_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ClearLibraryWatchPosition(childComplexity, args["fileId"].(string)), true
 	case "Mutation.clearWatchPosition":
 		if e.ComplexityRoot.Mutation.ClearWatchPosition == nil {
 			break
@@ -13677,7 +13757,39 @@ type LibrarySearchHit {
   folderNames: [String!]!
 }
 
+"""
+続きから見るの、ライブラリのファイル (#2297)。ファイルを開かずに、保存した再生位置の記録から作るので、ファイルを消した後も残る。
+開くと、ファイルがなければ libraryFile が NOT_FOUND を返す。ファイルを書き換えていたら、保存した位置は使わない。
+"""
+type ContinueWatchingLibraryFile {
+  id: ID!
+  "ファイルの ID (LibraryFile.fileId)。clearLibraryWatchPosition に渡す。"
+  fileId: String!
+  "ライブラリの名前。libraryFile に渡す。"
+  library: String!
+  "ライブラリの中のパス。libraryFile に渡す。"
+  path: String!
+  "ファイルの名前。"
+  name: String!
+  "保存した再生位置 (ミリ秒)。"
+  watchPositionMs: Int64!
+  "保存したときのファイルの再生の長さ (ミリ秒)。インデックスを作っている途中なら見込み。分からなければ null。"
+  durationMs: Int64
+  """
+  代表画像の URL のパス。一覧を作るたびにファイルの情報を取得しないよう、画像があるかを確認せずに返す。
+  まだ作っていないか、ファイルを書き換えたかなくしたら、画像の取得が 404 になる。作るジョブは、ファイルを開いたときに入れる。
+  """
+  thumbnailUrl: String!
+  "再生位置を最後に保存した時刻。"
+  watchedAt: Time!
+}
+
 extend type Mutation {
+  """
+  ログイン中のユーザーの、ライブラリのファイル fileId (LibraryFile.fileId) の再生位置を消し、続きから見るの一覧から外す (#2297)。誰でも使える。
+  ファイルは開かないので、ファイルを消した後でも外せる。再生位置がなくても失敗しない。
+  """
+  clearLibraryWatchPosition(fileId: String!): Boolean!
   """
   ログイン中のユーザーの、ライブラリのファイル id (LibraryFile.id) の再生位置 (ミリ秒) を保存する。誰でも使える。
   id を引いた後にファイルを書き換えていたら、前のファイルの位置なので保存せず、今のファイルを返す。
@@ -14999,14 +15111,17 @@ type SeriesNextEpisode {
   program: Program!
 }
 
+"続きから見るの 1 件。録画か、ライブラリのファイル (#2297)。"
+union ContinueWatchingItem = Recording | ContinueWatchingLibraryFile
+
 extend type Query {
   "録画を、録画を始めた日時の順 (既定は新しい順) に first 件まで返す。"
   recordings(first: Int! = 50, after: String, filter: RecordingFilter, order: RecordingOrder! = NEWEST_FIRST): RecordingConnection!
   """
-  ログイン中のユーザーが途中まで見た録画を、最後に見た新しい順に first 件まで返す (続きから見る)。
-  少しだけ見た録画 (10 秒より前) と、終わりの 10 秒以内まで見た録画は、見終えたものとして含めない。
+  ログイン中のユーザーが途中まで見た録画とライブラリのファイル (#2297) を、混ぜて、最後に見た新しい順に first 件まで返す (続きから見る)。
+  少しだけ見たもの (10 秒より前) と、終わりの 10 秒以内か長さの 90% 以上まで見たものは、見終えたものとして含めない。
   """
-  continueWatching(first: Int! = 12): [Recording!]!
+  continueWatching(first: Int! = 12): [ContinueWatchingItem!]!
   """
   ログイン中のユーザーが見たシリーズの続きの放送 (#1564、設計書 4.4)。ホームの「続きの放送」に出す。
   直近 30 日に、録画の長さの半分以上まで再生した録画を見た回とし、シリーズごとに、見た回の最大の話数より後の放送のうち
@@ -20354,6 +20469,20 @@ func (ec *executionContext) field_Mutation_cleanUpMissingRecordings_args(ctx con
 		return nil, err
 	}
 	args["ids"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_clearLibraryWatchPosition_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "fileId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["fileId"] = arg0
 	return args, nil
 }
 
@@ -28649,6 +28778,213 @@ func (ec *executionContext) _CommentSettings_mixOtherBroadcasts(ctx context.Cont
 }
 func (ec *executionContext) fieldContext_CommentSettings_mixOtherBroadcasts(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("CommentSettings", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _ContinueWatchingLibraryFile_id(ctx context.Context, field graphql.CollectedField, obj *model.ContinueWatchingLibraryFile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ContinueWatchingLibraryFile_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ContinueWatchingLibraryFile_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ContinueWatchingLibraryFile", field, false, false, "ID")
+}
+
+func (ec *executionContext) _ContinueWatchingLibraryFile_fileId(ctx context.Context, field graphql.CollectedField, obj *model.ContinueWatchingLibraryFile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ContinueWatchingLibraryFile_fileId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FileID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ContinueWatchingLibraryFile_fileId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ContinueWatchingLibraryFile", field, false, false, "String")
+}
+
+func (ec *executionContext) _ContinueWatchingLibraryFile_library(ctx context.Context, field graphql.CollectedField, obj *model.ContinueWatchingLibraryFile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ContinueWatchingLibraryFile_library(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Library, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ContinueWatchingLibraryFile_library(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ContinueWatchingLibraryFile", field, false, false, "String")
+}
+
+func (ec *executionContext) _ContinueWatchingLibraryFile_path(ctx context.Context, field graphql.CollectedField, obj *model.ContinueWatchingLibraryFile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ContinueWatchingLibraryFile_path(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Path, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ContinueWatchingLibraryFile_path(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ContinueWatchingLibraryFile", field, false, false, "String")
+}
+
+func (ec *executionContext) _ContinueWatchingLibraryFile_name(ctx context.Context, field graphql.CollectedField, obj *model.ContinueWatchingLibraryFile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ContinueWatchingLibraryFile_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ContinueWatchingLibraryFile_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ContinueWatchingLibraryFile", field, false, false, "String")
+}
+
+func (ec *executionContext) _ContinueWatchingLibraryFile_watchPositionMs(ctx context.Context, field graphql.CollectedField, obj *model.ContinueWatchingLibraryFile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ContinueWatchingLibraryFile_watchPositionMs(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.WatchPositionMs, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int64) graphql.Marshaler {
+			return ec.marshalNInt642int64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ContinueWatchingLibraryFile_watchPositionMs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ContinueWatchingLibraryFile", field, false, false, "Int64")
+}
+
+func (ec *executionContext) _ContinueWatchingLibraryFile_durationMs(ctx context.Context, field graphql.CollectedField, obj *model.ContinueWatchingLibraryFile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ContinueWatchingLibraryFile_durationMs(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.DurationMs, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *int64) graphql.Marshaler {
+			return ec.marshalOInt642ᚖint64(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ContinueWatchingLibraryFile_durationMs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ContinueWatchingLibraryFile", field, false, false, "Int64")
+}
+
+func (ec *executionContext) _ContinueWatchingLibraryFile_thumbnailUrl(ctx context.Context, field graphql.CollectedField, obj *model.ContinueWatchingLibraryFile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ContinueWatchingLibraryFile_thumbnailUrl(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ThumbnailURL, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ContinueWatchingLibraryFile_thumbnailUrl(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ContinueWatchingLibraryFile", field, false, false, "String")
+}
+
+func (ec *executionContext) _ContinueWatchingLibraryFile_watchedAt(ctx context.Context, field graphql.CollectedField, obj *model.ContinueWatchingLibraryFile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ContinueWatchingLibraryFile_watchedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.WatchedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ContinueWatchingLibraryFile_watchedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ContinueWatchingLibraryFile", field, false, false, "Time")
 }
 
 func (ec *executionContext) _CreateWebhookPayload_webhook(ctx context.Context, field graphql.CollectedField, obj *model.CreateWebhookPayload) (ret graphql.Marshaler) {
@@ -37845,6 +38181,50 @@ func (ec *executionContext) fieldContext_Mutation_cancelJob(ctx context.Context,
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_cancelJob_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_clearLibraryWatchPosition(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_clearLibraryWatchPosition(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().ClearLibraryWatchPosition(ctx, fc.Args["fileId"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_clearLibraryWatchPosition(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_clearLibraryWatchPosition_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -47170,8 +47550,8 @@ func (ec *executionContext) _Query_continueWatching(ctx context.Context, field g
 			return ec.Resolvers.Query().ContinueWatching(ctx, fc.Args["first"].(int))
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v []*model.Recording) graphql.Marshaler {
-			return ec.marshalNRecording2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRecordingᚄ(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v []model.ContinueWatchingItem) graphql.Marshaler {
+			return ec.marshalNContinueWatchingItem2ᚕgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐContinueWatchingItemᚄ(ctx, selections, v)
 		},
 		true,
 		true,
@@ -47184,7 +47564,7 @@ func (ec *executionContext) fieldContext_Query_continueWatching(ctx context.Cont
 		IsMethod:   true,
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_Recording(ctx, field)
+			return nil, errors.New("field of type ContinueWatchingItem does not have child fields")
 		},
 	}
 	defer func() {
@@ -62485,6 +62865,33 @@ func UnmarshalWebPushSubscriptionInput(ctx context.Context, raw any) (model.WebP
 
 // region    ************************** interface.gotpl ***************************
 
+func (ec *executionContext) _ContinueWatchingItem(ctx context.Context, sel ast.SelectionSet, obj model.ContinueWatchingItem) graphql.Marshaler {
+	switch obj := (obj).(type) {
+	case nil:
+		return graphql.Null
+	case model.Recording:
+		return ec._Recording(ctx, sel, &obj)
+	case *model.Recording:
+		if obj == nil {
+			return graphql.Null
+		}
+		return ec._Recording(ctx, sel, obj)
+	case model.ContinueWatchingLibraryFile:
+		return ec._ContinueWatchingLibraryFile(ctx, sel, &obj)
+	case *model.ContinueWatchingLibraryFile:
+		if obj == nil {
+			return graphql.Null
+		}
+		return ec._ContinueWatchingLibraryFile(ctx, sel, obj)
+	default:
+		if typedObj, ok := obj.(graphql.Marshaler); ok {
+			return typedObj
+		} else {
+			panic(fmt.Errorf("unexpected type %T; non-generated variants of ContinueWatchingItem must implement graphql.Marshaler", obj))
+		}
+	}
+}
+
 func (ec *executionContext) _Node(ctx context.Context, sel ast.SelectionSet, obj model.Node) graphql.Marshaler {
 	switch obj := (obj).(type) {
 	case nil:
@@ -65131,6 +65538,79 @@ func (ec *executionContext) _CommentSettings(ctx context.Context, sel ast.Select
 			}
 		case "mixOtherBroadcasts":
 			out.Values[i] = ec._CommentSettings_mixOtherBroadcasts(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var continueWatchingLibraryFileImplementors = []string{"ContinueWatchingLibraryFile", "ContinueWatchingItem"}
+
+func (ec *executionContext) _ContinueWatchingLibraryFile(ctx context.Context, sel ast.SelectionSet, obj *model.ContinueWatchingLibraryFile) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, continueWatchingLibraryFileImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ContinueWatchingLibraryFile")
+		case "id":
+			out.Values[i] = ec._ContinueWatchingLibraryFile_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "fileId":
+			out.Values[i] = ec._ContinueWatchingLibraryFile_fileId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "library":
+			out.Values[i] = ec._ContinueWatchingLibraryFile_library(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "path":
+			out.Values[i] = ec._ContinueWatchingLibraryFile_path(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._ContinueWatchingLibraryFile_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "watchPositionMs":
+			out.Values[i] = ec._ContinueWatchingLibraryFile_watchPositionMs(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "durationMs":
+			out.Values[i] = ec._ContinueWatchingLibraryFile_durationMs(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "thumbnailUrl":
+			out.Values[i] = ec._ContinueWatchingLibraryFile_thumbnailUrl(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "watchedAt":
+			out.Values[i] = ec._ContinueWatchingLibraryFile_watchedAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -68970,6 +69450,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "clearLibraryWatchPosition":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_clearLibraryWatchPosition(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "saveLibraryWatchPosition":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_saveLibraryWatchPosition(ctx, field)
@@ -71606,7 +72093,7 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 	return out
 }
 
-var recordingImplementors = []string{"Recording", "Node"}
+var recordingImplementors = []string{"Recording", "Node", "ContinueWatchingItem"}
 
 func (ec *executionContext) _Recording(ctx context.Context, sel ast.SelectionSet, obj *model.Recording) graphql.Marshaler {
 	fields := graphql.CollectFields(ec.OperationContext, sel, recordingImplementors)
@@ -76622,6 +77109,30 @@ func (ec *executionContext) marshalNCommentSource2ᚕgithubᚗcomᚋSlashNephy�
 		fc := graphql.GetFieldContext(ctx)
 		fc.Result = &v[i]
 		return ec.marshalNCommentSource2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCommentSource(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNContinueWatchingItem2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐContinueWatchingItem(ctx context.Context, sel ast.SelectionSet, v model.ContinueWatchingItem) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "ContinueWatchingItem!")
+		return graphql.Null
+	}
+	return ec._ContinueWatchingItem(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNContinueWatchingItem2ᚕgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐContinueWatchingItemᚄ(ctx context.Context, sel ast.SelectionSet, v []model.ContinueWatchingItem) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNContinueWatchingItem2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐContinueWatchingItem(ctx, sel, v[i])
 	})
 
 	for _, e := range ret {

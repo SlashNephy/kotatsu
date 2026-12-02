@@ -38,6 +38,21 @@ func (q *Queries) DeleteAllWatchProgress(ctx context.Context, userID uuid.UUID) 
 	return result.RowsAffected(), nil
 }
 
+const deleteLibraryWatchProgress = `-- name: DeleteLibraryWatchProgress :exec
+DELETE FROM library_watch_progress WHERE user_id = $1 AND file_id = $2
+`
+
+type DeleteLibraryWatchProgressParams struct {
+	UserID uuid.UUID
+	FileID string
+}
+
+// ユーザーの、ライブラリのファイル file_id の再生位置を消す。続きから見るの一覧から外すのに使う (#2297)。
+func (q *Queries) DeleteLibraryWatchProgress(ctx context.Context, arg DeleteLibraryWatchProgressParams) error {
+	_, err := q.db.Exec(ctx, deleteLibraryWatchProgress, arg.UserID, arg.FileID)
+	return err
+}
+
 const deleteLibraryWatchProgressBefore = `-- name: DeleteLibraryWatchProgressBefore :execrows
 DELETE FROM library_watch_progress WHERE (user_id, file_id) IN (
   SELECT w.user_id, w.file_id FROM library_watch_progress w WHERE w.updated_at < $1 ORDER BY w.updated_at LIMIT $2
@@ -56,6 +71,30 @@ func (q *Queries) DeleteLibraryWatchProgressBefore(ctx context.Context, arg Dele
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteOtherLibraryWatchProgress = `-- name: DeleteOtherLibraryWatchProgress :exec
+DELETE FROM library_watch_progress
+WHERE user_id = $1 AND library = $2::text AND path = $3::text AND file_id <> $4
+`
+
+type DeleteOtherLibraryWatchProgressParams struct {
+	UserID  uuid.UUID
+	Library string
+	Path    string
+	FileID  string
+}
+
+// 同じライブラリとパスの、ファイル file_id 以外の再生位置を消す (#2297)。ファイルを書き換えると ID が変わり、前のファイルの位置は使わないので、
+// 続きから見るに同じファイルを 2 つ並べない。
+func (q *Queries) DeleteOtherLibraryWatchProgress(ctx context.Context, arg DeleteOtherLibraryWatchProgressParams) error {
+	_, err := q.db.Exec(ctx, deleteOtherLibraryWatchProgress,
+		arg.UserID,
+		arg.Library,
+		arg.Path,
+		arg.FileID,
+	)
+	return err
 }
 
 const deleteRecordingTags = `-- name: DeleteRecordingTags :exec
@@ -133,7 +172,7 @@ func (q *Queries) InsertRecordingTag(ctx context.Context, arg InsertRecordingTag
 }
 
 const listContinueWatching = `-- name: ListContinueWatching :many
-SELECT r.id, r.api_id, r.reservation_id, r.service_id, r.event_id, r.name, r.description, r.extended, r.name_normalized, r.description_normalized, r.start_at, r.end_at, r.state, r.failure_reason, r.failure_detail, r.protected, r.drops, r.errors, r.scrambled, r.judged_drops, r.scrambled_ratio, r.scramble_warning, r.gaps, r.audios, r.video_resolution, r.genres, r.rule_id, r.rule_name, r.program_lost, r.broadcast_started_at, r.broadcast_ended_at, r.waited_for_broadcast, r.not_broadcast, r.aired_event_id, r.recorded_from, r.recorded_until, r.created_at, r.updated_at FROM watch_progress w
+SELECT r.id, r.api_id, r.reservation_id, r.service_id, r.event_id, r.name, r.description, r.extended, r.name_normalized, r.description_normalized, r.start_at, r.end_at, r.state, r.failure_reason, r.failure_detail, r.protected, r.drops, r.errors, r.scrambled, r.judged_drops, r.scrambled_ratio, r.scramble_warning, r.gaps, r.audios, r.video_resolution, r.genres, r.rule_id, r.rule_name, r.program_lost, r.broadcast_started_at, r.broadcast_ended_at, r.waited_for_broadcast, r.not_broadcast, r.aired_event_id, r.recorded_from, r.recorded_until, r.created_at, r.updated_at, w.updated_at AS watched_at FROM watch_progress w
 JOIN recordings r ON r.id = w.recording_id
 WHERE w.user_id = $1 AND w.position_ms >= $2::bigint
   AND (r.recorded_until IS NULL
@@ -155,6 +194,7 @@ type ListContinueWatchingParams struct {
 
 type ListContinueWatchingRow struct {
 	Recording Recording
+	WatchedAt time.Time
 }
 
 // ユーザーが途中まで見た録画を、最後に見た新しい順に返す (続きから見る)。
@@ -215,6 +255,75 @@ func (q *Queries) ListContinueWatching(ctx context.Context, arg ListContinueWatc
 			&i.Recording.RecordedUntil,
 			&i.Recording.CreatedAt,
 			&i.Recording.UpdatedAt,
+			&i.WatchedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listContinueWatchingLibraryFiles = `-- name: ListContinueWatchingLibraryFiles :many
+SELECT w.file_id, w.library::text AS library, w.path::text AS path, w.name::text AS name, w.position_ms, w.duration_ms, w.updated_at
+FROM library_watch_progress w
+WHERE w.user_id = $1 AND w.library = ANY($2::text[]) AND w.position_ms >= $3::bigint
+  AND (w.duration_ms IS NULL
+    OR w.position_ms < least(w.duration_ms - $4::bigint, w.duration_ms * $5::double precision))
+ORDER BY w.updated_at DESC, w.file_id DESC
+LIMIT $6
+`
+
+type ListContinueWatchingLibraryFilesParams struct {
+	UserID        uuid.UUID
+	Libraries     []string
+	MinPositionMs int64
+	EndMarginMs   int64
+	FinishedRatio float64
+	MaxCount      int32
+}
+
+type ListContinueWatchingLibraryFilesRow struct {
+	FileID     string
+	Library    string
+	Path       string
+	Name       string
+	PositionMs int64
+	DurationMs *int64
+	UpdatedAt  time.Time
+}
+
+// ユーザーが途中まで見たライブラリのファイルを、最後に見た新しい順に返す (続きから見る、#2297)。
+// 外し方は録画 (ListContinueWatching) と同じ。長さが分からないファイルは外さない。
+// 設定から外したライブラリのファイルは開けないので、libraries にあるライブラリのものだけを返す。
+// ライブラリとパスを持つ前に保存した行 (library が NULL) も、開き直せないので返さない。
+func (q *Queries) ListContinueWatchingLibraryFiles(ctx context.Context, arg ListContinueWatchingLibraryFilesParams) ([]ListContinueWatchingLibraryFilesRow, error) {
+	rows, err := q.db.Query(ctx, listContinueWatchingLibraryFiles,
+		arg.UserID,
+		arg.Libraries,
+		arg.MinPositionMs,
+		arg.EndMarginMs,
+		arg.FinishedRatio,
+		arg.MaxCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListContinueWatchingLibraryFilesRow{}
+	for rows.Next() {
+		var i ListContinueWatchingLibraryFilesRow
+		if err := rows.Scan(
+			&i.FileID,
+			&i.Library,
+			&i.Path,
+			&i.Name,
+			&i.PositionMs,
+			&i.DurationMs,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -743,8 +852,10 @@ func (q *Queries) SetRecordingProtected(ctx context.Context, arg SetRecordingPro
 }
 
 const upsertLibraryWatchProgress = `-- name: UpsertLibraryWatchProgress :exec
-INSERT INTO library_watch_progress (user_id, file_id, position_ms, updated_at) VALUES ($1, $2, $3, $4)
-ON CONFLICT (user_id, file_id) DO UPDATE SET position_ms = EXCLUDED.position_ms, updated_at = EXCLUDED.updated_at
+INSERT INTO library_watch_progress (user_id, file_id, position_ms, updated_at, library, path, name, duration_ms)
+VALUES ($1, $2, $3, $4, $5::text, $6::text, $7::text, $8::bigint)
+ON CONFLICT (user_id, file_id) DO UPDATE SET position_ms = EXCLUDED.position_ms, updated_at = EXCLUDED.updated_at,
+  library = EXCLUDED.library, path = EXCLUDED.path, name = EXCLUDED.name, duration_ms = EXCLUDED.duration_ms
 `
 
 type UpsertLibraryWatchProgressParams struct {
@@ -752,15 +863,24 @@ type UpsertLibraryWatchProgressParams struct {
 	FileID     string
 	PositionMs int64
 	Now        time.Time
+	Library    string
+	Path       string
+	Name       string
+	DurationMs *int64
 }
 
-// ユーザーの、ライブラリのファイルの再生位置を保存する (#1734)。
+// ユーザーの、ライブラリのファイルの再生位置を、ファイルのライブラリ、パス、名前、長さと一緒に保存する (#1734、#2297)。
+// Google Drive では、ファイルの ID が同じでもパスが変わりうるので、パスも書き直す。
 func (q *Queries) UpsertLibraryWatchProgress(ctx context.Context, arg UpsertLibraryWatchProgressParams) error {
 	_, err := q.db.Exec(ctx, upsertLibraryWatchProgress,
 		arg.UserID,
 		arg.FileID,
 		arg.PositionMs,
 		arg.Now,
+		arg.Library,
+		arg.Path,
+		arg.Name,
+		arg.DurationMs,
 	)
 	return err
 }
