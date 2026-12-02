@@ -305,6 +305,74 @@ func TestVODPassthroughPlaylist(t *testing.T) {
 		"#EXTINF:2.100,\nsegment00000.ts\n#EXTINF:2.300,\nsegment00001.ts\n", string(body))
 }
 
+// TestVODPassthroughPlaylistAfterDroppingChunks は、映像を変換しないプリセットで、タイムシフトの古いチャンクを破棄して前の I フレームを
+// 失っても、同じ番号のセグメントが同じ位置から始まり、EXT-X-MEDIA-SEQUENCE が残った最初の番号になることを確認する (#2400)。
+// タイムシフトの I フレームの時間は、起点からの時間なので、破棄した後も 0 から始まらない。
+func TestVODPassthroughPlaylistAfterDroppingChunks(t *testing.T) {
+	t.Parallel()
+
+	ms := func(n int) time.Duration { return time.Duration(n) * time.Millisecond }
+	// I フレームは 0.6 秒ごと。2 秒ずつの枠の最初の I フレームは、0、2.4、4.2 秒。
+	keyframes := []time.Duration{0, ms(600), ms(1200), ms(1800), ms(2400), ms(3000), ms(3600), ms(4200), ms(4800), ms(5400)}
+	header := func(target, sequence int) string {
+		return fmt.Sprintf("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:%d\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-INDEPENDENT-SEGMENTS\n", target, sequence)
+	}
+	tests := []struct {
+		name    string
+		dropped int
+		want    string
+	}{
+		{
+			name: "all keyframes", dropped: 0,
+			want: header(3, 0) + "#EXTINF:2.400,\nsegment00000.ts\n#EXTINF:1.800,\nsegment00001.ts\n",
+		},
+		{
+			// 1.8 秒から残ると、0 番は 1.8 秒から始まる。1 番から後は、破棄する前と同じ。
+			name: "dropped within the first window", dropped: 3,
+			want: header(2, 0) + "#EXTINF:0.600,\nsegment00000.ts\n#EXTINF:1.800,\nsegment00001.ts\n",
+		},
+		{
+			name: "dropped the first window", dropped: 4,
+			want: header(2, 1) + "#EXTINF:1.800,\nsegment00001.ts\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, kyusu.VODPlaylist(keyframes[tt.dropped:], true, true))
+		})
+	}
+}
+
+// TestVODPassthroughOptionsSkipsEmptyWindows は、映像を変換しないプリセットで、I フレームのない 2 秒の枠 (途切れた区間など) の番号を飛ばし、
+// その番号には、次の始まりの区切りを入れることを確認する (#2400)。Splitter は、同じ I フレームで届いた区切りのうち、後の番号で始める。
+func TestVODPassthroughOptionsSkipsEmptyWindows(t *testing.T) {
+	t.Parallel()
+
+	ms := func(n int) time.Duration { return time.Duration(n) * time.Millisecond }
+	// 2 秒から 4 秒の枠に I フレームがない。始まりは、0 番が 0 秒、2 番が 4.2 秒。
+	points := []stream.Keyframe{{At: 0, PTS: 900000}, {At: ms(500), PTS: 945000}, {At: ms(4200), PTS: 1278000}, {At: ms(4700), PTS: 1323000}}
+	assert.Equal(t, "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:5\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-INDEPENDENT-SEGMENTS\n"+
+		"#EXTINF:4.200,\nsegment00000.ts\n", kyusu.VODPlaylist([]time.Duration{0, ms(500), ms(4200), ms(4700)}, true, true))
+
+	opts, at, err := kyusu.PassthroughOptions(points, 0)
+	require.NoError(t, err)
+	assert.Equal(t, time.Duration(0), at)
+	// 出力の PTS は、録画の始まりからの時間に 10 秒を足したもの。1 番 (I フレームがない) には 2 番の区切りを入れる。
+	assert.Equal(t, []int64{900000, 900000 + 378000, 900000 + 378000}, opts.Cuts)
+	// インデックスにない先の区切りは、0 番の枠の始まり (10 秒) から 2 秒ごとにする。
+	assert.Equal(t, int64(900000-8), opts.Origin)
+
+	_, _, err = kyusu.PassthroughOptions(points, 1)
+	require.Error(t, err, "no segment starts in the empty window")
+	opts, at, err = kyusu.PassthroughOptions(points, 2)
+	require.NoError(t, err)
+	assert.Equal(t, ms(4200), at)
+	assert.Equal(t, 2, opts.StartNumber)
+	assert.Equal(t, int64(900000+2*180000-8), opts.Origin)
+}
+
 // TestVODPassthroughSegments は、映像を変換しないプリセットのセグメントが、プレイリストの区切りの I フレームから始まり、
 // その PTS が、録画の始まりからの時間に 10 秒 (出力の PTS の起点) を足したものになることを確認する (#806)。
 // 後のセグメントから先に要求し、途中から起動したエンコーダーでも、区切りと時刻がずれないことを確認する。

@@ -50,7 +50,8 @@ func TestSplitterCutsAtKeyframes(t *testing.T) {
 	tests := []struct {
 		name string
 		cuts []int64
-		// interval は、cuts を使い切った後に切る間隔。
+		// origin と interval は、cuts を使い切った後の区切りの起点と間隔。
+		origin   int64
 		interval time.Duration
 		// chunk は、Splitter に一度に書く大きさ。パケットの境界をまたいで書いても切れることを確認する。
 		chunk int
@@ -86,13 +87,25 @@ func TestSplitterCutsAtKeyframes(t *testing.T) {
 			wantPTS:  []int64{129003, 174048, 309183},
 		},
 		{
-			// 区切りを使い切った後は、セグメントを始めた I フレームから interval 以上進んだ最初の I フレームで切る。
+			// 区切りを使い切った後は、origin から interval ごとの区切りに届いた最初の I フレームで切る。
 			name:     "interval after cuts",
 			cuts:     []int64{174048},
+			origin:   174048,
 			interval: 900 * time.Millisecond,
 			chunk:    ts.PacketSize,
 			wantCuts: []int{0, 1, 2, 3},
 			wantPTS:  []int64{174048, 264138, 354228, 444318},
+		},
+		{
+			// 区切りは、セグメントを始めた I フレームからでなく、origin から数える (#2400)。
+			// 始めた I フレームから数えると、2 つ目は 174048 + 90000 以上の 264138 になる。
+			name:     "interval from the origin",
+			cuts:     []int64{174048},
+			origin:   129003,
+			interval: time.Second,
+			chunk:    ts.PacketSize,
+			wantCuts: []int{0, 1, 2, 3},
+			wantPTS:  []int64{174048, 219093, 309183, 399273},
 		},
 	}
 	for _, tt := range tests {
@@ -100,7 +113,7 @@ func TestSplitterCutsAtKeyframes(t *testing.T) {
 			t.Parallel()
 
 			segments := []*segmentBuffer{}
-			splitter, err := ts.NewSplitter(tt.cuts, tt.interval, func(i int) (ts.Segment, error) {
+			splitter, err := ts.NewSplitter(tt.cuts, tt.origin, tt.interval, func(i int) (ts.Segment, error) {
 				segment := &segmentBuffer{Buffer: bytes.Buffer{}, cut: i, closed: false, aborted: false, closeErr: nil}
 				segments = append(segments, segment)
 
@@ -150,7 +163,7 @@ func TestSplitterReportsCreateFailure(t *testing.T) {
 
 	input := loadTestTSFile(t, "test-hevc-main10.ts")
 	errFull := errors.New("disk full")
-	splitter, err := ts.NewSplitter([]int64{129003, 219093}, time.Hour, func(i int) (ts.Segment, error) {
+	splitter, err := ts.NewSplitter([]int64{129003, 219093}, 0, time.Hour, func(i int) (ts.Segment, error) {
 		if i == 1 {
 			return nil, errFull
 		}
@@ -176,7 +189,7 @@ func TestSplitterAbortDiscardsTheCurrentSegment(t *testing.T) {
 
 	input := loadTestTSFile(t, "test-hevc-main10.ts")
 	segments := []*segmentBuffer{}
-	splitter, err := ts.NewSplitter([]int64{129003, 219093}, time.Hour, func(i int) (ts.Segment, error) {
+	splitter, err := ts.NewSplitter([]int64{129003, 219093}, 0, time.Hour, func(i int) (ts.Segment, error) {
 		segment := &segmentBuffer{Buffer: bytes.Buffer{}, cut: i, closed: false, aborted: false, closeErr: nil}
 		segments = append(segments, segment)
 
@@ -206,7 +219,7 @@ func TestSplitterAbortDiscardsTheSegmentThatFailedToClose(t *testing.T) {
 	input := loadTestTSFile(t, "test-hevc-main10.ts")
 	errRename := errors.New("rename failed")
 	segments := []*segmentBuffer{}
-	splitter, err := ts.NewSplitter([]int64{129003, 219093}, time.Hour, func(i int) (ts.Segment, error) {
+	splitter, err := ts.NewSplitter([]int64{129003, 219093}, 0, time.Hour, func(i int) (ts.Segment, error) {
 		segment := &segmentBuffer{Buffer: bytes.Buffer{}, cut: i, closed: false, aborted: false, closeErr: errRename}
 		segments = append(segments, segment)
 
