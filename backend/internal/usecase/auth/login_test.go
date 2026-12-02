@@ -290,6 +290,8 @@ func TestPasswordLoginThrottlesByIPv6Prefix(t *testing.T) {
 		require.ErrorIs(t, err, auth.ErrInvalidCredentials)
 	}
 	assert.Equal(t, 20, f.count(t, `SELECT failures FROM login_throttles WHERE key = $1`, "ip:fd00:1:2:3::"))
+	// アカウントと IP の組も、/64 で数える。
+	assert.Equal(t, 1, f.count(t, `SELECT failures FROM login_throttles WHERE key = $1`, "account-ip:fd00:1:2:3::/user0"))
 
 	// 21 回目の失敗で、その /64 を待たせ始める。
 	_, _, err := f.logins.Password(t.Context(), f.db, "user20", loginPhrase, clientAt("fd00:1:2:3::21"))

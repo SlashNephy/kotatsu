@@ -237,7 +237,6 @@ func secondFactorThrottleKey(userID uuid.UUID) throttleKey {
 // 失敗は、アカウントと IP の組と、IP 単位で数え、続くと待ち時間を指数的に延ばす。
 // ユーザーがいなくても、パスワードの検証と同じだけ時間をかけ、ユーザー名が存在するかを推測させない。
 func (l *Logins) Password(ctx context.Context, db Database, username, secret string, client *ClientInfo) (string, *Challenge, error) {
-	now := l.clock.Now()
 	keys := throttleKeys(username, client.SourceIP)
 	var (
 		token     string
@@ -250,6 +249,8 @@ func (l *Logins) Password(ctx context.Context, db Database, username, secret str
 		return "", nil, err
 	}
 	defer release()
+	// 時刻は、順番を待った後に取る。待つ前の時刻で判定すると、明けた待ち時間で待たせ、記録する待ち時間も短くなる。
+	now := l.clock.Now()
 	// 制限のキーのロック、待ち時間の確認、パスワードの検証、失敗の記録を、1 つのトランザクションで行う (#542)。
 	// 検証の間はロックを持つので、同じ組か IP の次の試行は、この試行の失敗を見てから判定される。
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {

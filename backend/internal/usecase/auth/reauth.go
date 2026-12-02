@@ -48,7 +48,6 @@ func (l *Logins) Reauthenticate(
 	if err != nil {
 		return time.Time{}, fmt.Errorf("failed to get the user: %w", err)
 	}
-	now := l.clock.Now()
 	keys := throttleKeys(user.Username, client.SourceIP)
 	secondFactorKey := secondFactorThrottleKey(user.ID)
 	// 第二要素の待ち時間の中なら、パスワードも確認せずに待たせる。
@@ -62,6 +61,8 @@ func (l *Logins) Reauthenticate(
 		return time.Time{}, err
 	}
 	defer release()
+	// 時刻は、ログインと同じく、順番を待った後に取る。
+	now := l.clock.Now()
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		if err := lockThrottleKeys(ctx, tx, checked); err != nil {
 			return err
