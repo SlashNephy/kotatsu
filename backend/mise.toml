@@ -52,9 +52,9 @@ run = [
   # gqlgen が書き換えたリゾルバの import を、リポジトリの形式にそろえる。
   "golangci-lint fmt",
   # フロントエンドの Relay のコンパイラが読む、1 つにまとめたスキーマを出力する。
-  "go run ./internal/web/graph/printschema > ../frontend/schema.graphql",
+  "go run ./internal/cmd/printschema > ../frontend/schema.graphql",
   # 囲み文字のテーブル (internal/domain/enclosed.go) を、画面で使う TypeScript に出力する。
-  "go run ./internal/domain/printenclosed > ../frontend/src/futon/enclosedCharacters.gen.ts",
+  "go run ./internal/cmd/printenclosed > ../frontend/src/futon/enclosedCharacters.gen.ts",
   # MCP サーバーが SPA なしで返すアイコンを、画面の原本からコピーする。
   "cp ../frontend/public/icons/icon.svg ../frontend/public/icons/icon-192.png internal/web/webui/icons/",
   # schema.sql とマイグレーションが食い違っていれば、ここで新しいマイグレーションが生成される。

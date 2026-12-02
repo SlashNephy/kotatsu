@@ -1,7 +1,7 @@
 // printlicenses は、本体 (cmd/kotatsu) に組み込む Go のモジュールと、そのライセンスの文書の一覧を JSON で出力する (#1604)。
 // 本体をビルドする前に、backend/ で次のように動かし、licenses パッケージに埋め込ませる。
 //
-//	go run ./internal/web/licenses/printlicenses -o internal/web/licenses/dist/go.json
+//	go run ./internal/cmd/printlicenses -o internal/web/licenses/dist/go.json
 //
 // 組み込むモジュールは OS で変わる (macOS だけの purego など) ので、配布する OS ごとに go list で集めて合わせる。
 // 動いているバイナリでは、licenses.Load が、そのバイナリに組み込まれたものに絞る。
