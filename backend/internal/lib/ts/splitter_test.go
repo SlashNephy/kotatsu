@@ -107,6 +107,16 @@ func TestSplitterCutsAtKeyframes(t *testing.T) {
 			wantCuts: []int{0, 1, 2, 3},
 			wantPTS:  []int64{174048, 219093, 309183, 399273},
 		},
+		{
+			// 1 つの I フレームで、使い切った後の区切りを 2 つ以上越えたら、届いた区切りの番号で始める。
+			name:     "skipped intervals after cuts",
+			cuts:     []int64{129003},
+			origin:   129003,
+			interval: 200 * time.Millisecond,
+			chunk:    ts.PacketSize,
+			wantCuts: []int{0, 2, 5, 7, 10, 12, 15, 17},
+			wantPTS:  []int64{129003, 174048, 219093, 264138, 309183, 354228, 399273, 444318},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -232,4 +242,15 @@ func TestSplitterAbortDiscardsTheSegmentThatFailedToClose(t *testing.T) {
 	require.NoError(t, splitter.Abort())
 	require.Len(t, segments, 1, "no segment is started after the failure")
 	assert.True(t, segments[0].aborted)
+}
+
+// TestNewSplitterRejectsShortInterval は、使い切った後の区切りの間隔が PTS の 1 ティックに満たなければ、Splitter を作らないことを確認する。
+// 区切りが進まず、I フレームを受け取るたびに止まらなくなるからである。
+func TestNewSplitterRejectsShortInterval(t *testing.T) {
+	t.Parallel()
+
+	for _, interval := range []time.Duration{0, -time.Second, time.Microsecond} {
+		_, err := ts.NewSplitter([]int64{0}, 0, interval, func(int) (ts.Segment, error) { return new(segmentBuffer), nil })
+		assert.Error(t, err, interval)
+	}
 }

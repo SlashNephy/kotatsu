@@ -155,7 +155,10 @@ type vodRun struct {
 	// nextMu は next を守る。next は、次に書くセグメントの番号。毎回 start から数え直さないよう、前に数えたところから進める。
 	nextMu sync.Mutex
 	next   int
-	cancel context.CancelFunc
+	// writing は、映像を変換しないプリセットで、エンコーダーが書き始めた最も新しいセグメントの番号。
+	// それより前の番号のファイルがなければ、I フレームのない枠で飛ばした番号とみなす (#2400)。
+	writing atomic.Int64
+	cancel  context.CancelFunc
 	// done は、エンコーダーが止まったら閉じる。err は、閉じる前に書く。
 	done chan struct{}
 	err  error
@@ -454,7 +457,10 @@ func (v *VOD) servePlaylist(w http.ResponseWriter, r *http.Request, source vodSo
 	}
 	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = io.WriteString(w, vodPlaylist(recording.Keyframes(), recording.InProgress, preset.Passthrough))
+	// 映像を変換しないプリセットのタイムシフトは、古いチャンクを破棄すると前のセグメントが消える。EVENT のプレイリストは
+	// 前のセグメントを消せないので、種類を付けない (#2400)。
+	sliding := source.kind == timeshiftKind && preset.Passthrough
+	_, _ = io.WriteString(w, vodPlaylist(recording.Keyframes(), recording.InProgress, preset.Passthrough, sliding))
 }
 
 // open は、録画かタイムシフトのバッファを開く。インデックスがまだなければ errNotIndexed を返す。
@@ -618,7 +624,8 @@ func passthroughStarts(keyframes []time.Duration) []passthroughStart {
 }
 
 // vodPlaylist は、I フレームの時間の並びから、録画の仮想 HLS のプレイリストを作る。keyframes は空でない。
-func vodPlaylist(keyframes []time.Duration, inProgress, passthrough bool) string {
+// sliding なら、前のセグメントが消えうるので、EXT-X-PLAYLIST-TYPE を付けない。
+func vodPlaylist(keyframes []time.Duration, inProgress, passthrough, sliding bool) string {
 	segments := vodSegments(keyframes, inProgress, passthrough)
 	playlistType := "VOD"
 	if inProgress {
@@ -637,8 +644,11 @@ func vodPlaylist(keyframes []time.Duration, inProgress, passthrough bool) string
 		sequence = segments[0].number
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:%d\n#EXT-X-PLAYLIST-TYPE:%s\n#EXT-X-INDEPENDENT-SEGMENTS\n",
-		int(math.Ceil(target.Seconds())), sequence, playlistType)
+	fmt.Fprintf(&b, "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:%d\n", int(math.Ceil(target.Seconds())), sequence)
+	if !sliding {
+		fmt.Fprintf(&b, "#EXT-X-PLAYLIST-TYPE:%s\n", playlistType)
+	}
+	b.WriteString("#EXT-X-INDEPENDENT-SEGMENTS\n")
 	for _, segment := range segments {
 		fmt.Fprintf(&b, "#EXTINF:%.3f,\nsegment%05d.ts\n", segment.length.Seconds(), segment.number)
 	}
@@ -886,6 +896,12 @@ func (run *vodRun) nextSegment(dir string) int {
 	defer run.nextMu.Unlock()
 	for {
 		info, err := os.Stat(filepath.Join(dir, fmt.Sprintf(segmentPattern, run.next)))
+		if err != nil && int64(run.next) < run.writing.Load() {
+			// 書き始めたセグメントより前でファイルがないのは、飛ばした番号。
+			run.next++
+
+			continue
+		}
 		if err != nil || info.ModTime().Before(run.startedAt) {
 			return run.next
 		}
@@ -961,9 +977,13 @@ func (v *VOD) start(ctx context.Context, s *vodSession, preset *Preset, number i
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	run := &vodRun{
 		start: number, startedAt: fileClock(s.dir), lastUsed: time.Time{}, replaced: false, waiters: 0, wanted: atomic.Int64{},
-		nextMu: sync.Mutex{}, next: number, cancel: cancel, done: make(chan struct{}), err: nil,
+		nextMu: sync.Mutex{}, next: number, writing: atomic.Int64{}, cancel: cancel, done: make(chan struct{}), err: nil,
 	}
 	run.wanted.Store(int64(number))
+	run.writing.Store(int64(number))
+	if passthrough != nil {
+		passthrough.Started = func(n int) { run.writing.Store(int64(n)) }
+	}
 	reader, writer := io.Pipe()
 	go func() {
 		writer.CloseWithError(recording.Write(runCtx, &lookaheadWriter{w: writer, run: run, dir: s.dir, stopped: runCtx.Done()}, pos))
@@ -972,7 +992,7 @@ func (v *VOD) start(ctx context.Context, s *vodSession, preset *Preset, number i
 		opts := passthrough
 		if opts == nil {
 			// タイムシフトのバッファの起点より前から流すときは、起点より前の映像も切り落とす。
-			opts = &RunOptions{StartNumber: number, Trim: max(at-pos.At+pos.Before, 0), Cuts: nil, Offset: 0, Origin: 0}
+			opts = &RunOptions{StartNumber: number, Trim: max(at-pos.At+pos.Before, 0), Cuts: nil, Offset: 0, Origin: 0, Started: nil}
 		}
 		err := v.encoder.RunVOD(runCtx, reader, preset, s.key.audio, s.dir, opts)
 		reader.CloseWithError(err)
@@ -1023,15 +1043,16 @@ func passthroughOptions(points []stream.Keyframe, number int) (*RunOptions, time
 	at := starts[first].at
 	offset := ticksOf(passthroughBase+at) - cuts[0]
 	// FFmpeg はマイクロ秒で受け取るので、9 の倍数 (100 マイクロ秒) に切り捨てて、ティックの数を保つ。
-	offset -= ((offset % 9) + 9) % 9
+	truncated := ((offset % 9) + 9) % 9
+	offset -= truncated
 	for i := range cuts {
 		cuts[i] = ((cuts[i]+offset)%ptsWrap + ptsWrap) % ptsWrap
 	}
 	// インデックスにない先の区切りは、number 番目の枠の始まりから 2 秒ごとにする (#2400)。I フレームの出力の PTS は、
-	// offset を切り捨てた分 (8 ティックまで) だけ録画の始まりからの時間より小さくなるので、区切りも同じだけ手前にする。
-	origin := ticksOf(passthroughBase+time.Duration(number)*VODSegmentDuration) - 8
+	// offset を切り捨てた分だけ録画の始まりからの時間より小さくなるので、区切りも同じだけ手前にする。
+	origin := ticksOf(passthroughBase+time.Duration(number)*VODSegmentDuration) - truncated
 
-	return &RunOptions{StartNumber: number, Trim: 0, Cuts: cuts, Offset: offset, Origin: origin}, at, nil
+	return &RunOptions{StartNumber: number, Trim: 0, Cuts: cuts, Offset: offset, Origin: origin, Started: nil}, at, nil
 }
 
 // ticksOf は、時間 d を、PTS の 90 kHz のティックの数にする。ナノ秒に PTSClock を掛けると、長い時間で int64 を超えるので、マイクロ秒から求める。

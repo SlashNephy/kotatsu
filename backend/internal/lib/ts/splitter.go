@@ -61,7 +61,7 @@ type Segment interface {
 var (
 	// errNoCut は、区切りがないことを表す。
 	errNoCut = errors.New("no cut is given")
-	// errNoInterval は、cuts を使い切った後の区切りの間隔が正でないことを表す。
+	// errNoInterval は、cuts を使い切った後の区切りの間隔が、PTS の 1 ティックに満たないことを表す。
 	errNoInterval = errors.New("the interval of cuts must be positive")
 	// ErrAborted は、Abort した後に書こうとしたことを表す。
 	ErrAborted = errors.New("the splitter is aborted")
@@ -75,12 +75,14 @@ func NewSplitter(cuts []int64, origin int64, interval time.Duration, create func
 	if len(cuts) == 0 {
 		return nil, errNoCut
 	}
-	if interval <= 0 {
+	// 間隔は、PTS のティックにしてから確認する。1 ティックに満たない間隔は 0 になり、区切りが進まない。
+	ticks := int64(interval * PTSClock / time.Second)
+	if ticks <= 0 {
 		return nil, errNoInterval
 	}
 
 	return &Splitter{
-		cuts: cuts, origin: origin, interval: int64(interval * PTSClock / time.Second), create: create, next: 0, current: nil, pending: nil, holding: false,
+		cuts: cuts, origin: origin, interval: ticks, create: create, next: 0, current: nil, pending: nil, holding: false,
 		pat: nil, pmt: nil, programs: newProgramTable(), sections: map[uint16]*sectionAssembler{}, generation: 0, video: nil,
 		carry: [PacketSize]byte{}, carryLen: 0, err: nil,
 	}, nil
