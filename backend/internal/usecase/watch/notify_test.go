@@ -1,6 +1,7 @@
 package watch_test
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"slices"
@@ -117,12 +118,15 @@ func TestNotifyConcurrently(t *testing.T) {
 	f.advanceTo(at(12, 25))
 	lock, err := f.pool.Begin(t.Context())
 	require.NoError(t, err)
+	// 途中で失敗しても、ロックを外し、通知の処理が終わってからテストを終える。
+	defer func() { _ = lock.Rollback(context.Background()) }()
 	_, err = lock.Exec(t.Context(), `SELECT 1 FROM watch_reservations FOR UPDATE`)
 	require.NoError(t, err)
 
 	const workers = 2
 	notified := make([]int, workers)
 	var wg sync.WaitGroup
+	defer wg.Wait()
 	for i := range workers {
 		wg.Go(func() {
 			n, _, err := f.notifier.Notify(t.Context())

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
@@ -41,6 +42,7 @@ func auditEvents(t *testing.T, db *pgxpool.Pool) []auditEvent {
 
 	rows, err := db.Query(t.Context(), `SELECT action, target_id, summary FROM audit_events ORDER BY id`)
 	require.NoError(t, err)
+	defer rows.Close()
 	events := []auditEvent{}
 	for rows.Next() {
 		var event auditEvent
@@ -251,23 +253,44 @@ func TestUpdateConcurrentlyKeepsBothChanges(t *testing.T) {
 
 			db := newDB(t)
 			insertChannelType(t, db)
+			_, err := db.Exec(t.Context(), `INSERT INTO storage_pools (id, priority, min_free_bytes, updated_at) VALUES ($1, 0, 0, $2)`, testPool, testNow())
+			require.NoError(t, err)
 			store := newStore()
+			// 行をロックしておき、2 つの更新がどちらもロックを待ってから、ロックを外す。
+			lock, err := db.Begin(t.Context())
+			require.NoError(t, err)
+			defer func() { _ = lock.Rollback(context.Background()) }()
+			_, err = lock.Exec(t.Context(), `SELECT 1 FROM storage_pools, channel_types FOR UPDATE`)
+			require.NoError(t, err)
 			var wg sync.WaitGroup
+			defer wg.Wait()
 			for i := range 2 {
 				wg.Go(func() { assert.NoError(t, tt.update(t, db, store, i)) })
 			}
+			require.Eventually(t, func() bool {
+				var waiting int
+				err := db.QueryRow(t.Context(),
+					`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting)
+
+				return err == nil && waiting == 2
+			}, 10*time.Second, 10*time.Millisecond, "both updates wait for the lock")
+			require.NoError(t, lock.Commit(t.Context()))
 			wg.Wait()
 
 			assert.Equal(t, [2]any{tt.want[0][1], tt.want[1][1]}, tt.get(t, db))
 			events := auditEvents(t, db)
 			require.Len(t, events, 2)
+			// どちらの監査ログも 1 つの項目だけを変え、2 つのログは違う項目を変えている。
 			// 先に変えた方の監査ログでは、もう一方の項目はまだ変わっていない。後に変えた方では、もう一方の項目は変わった後の値になっている。
+			changedFields := map[string]bool{}
 			for k, event := range events {
+				changedInEvent := 0
 				for i, field := range tt.fields {
 					got, ok := event.Summary[field].(map[string]any)
 					require.True(t, ok, field)
-					changed := got["from"] != got["to"]
-					if changed {
+					if got["from"] != got["to"] {
+						changedInEvent++
+						changedFields[field] = true
 						assert.Equal(t, fromTo(tt.want[i][0], tt.want[i][1]), got, field)
 
 						continue
@@ -278,7 +301,9 @@ func TestUpdateConcurrentlyKeepsBothChanges(t *testing.T) {
 					}
 					assert.Equal(t, fromTo(wantValue, wantValue), got, field)
 				}
+				assert.Equal(t, 1, changedInEvent)
 			}
+			assert.Len(t, changedFields, 2)
 		})
 	}
 }
@@ -342,6 +367,7 @@ WHERE c.reason = v.reason`)
 	rows, err := db.Query(t.Context(), `SELECT reason, count, last_failed_at IS NULL, reset_at IS NOT NULL FROM recording_failure_counts
 WHERE reason IN ('cancelled', 'storage_full', 'tuner_unavailable') ORDER BY reason`)
 	require.NoError(t, err)
+	defer rows.Close()
 	type row struct {
 		Reason  string
 		Count   int64
@@ -361,8 +387,10 @@ WHERE reason IN ('cancelled', 'storage_full', 'tuner_unavailable') ORDER BY reas
 		{Reason: "tuner_unavailable", Count: 1, Cleared: false, Reset: false},
 	}, got)
 
+	recorded := auditEvents(t, db)
+	require.Len(t, recorded, 2, "each reason is reset once")
 	events := map[string]map[string]any{}
-	for _, event := range auditEvents(t, db) {
+	for _, event := range recorded {
 		assert.Equal(t, "recording_failure_count.reset", event.Action)
 		events[event.TargetID] = event.Summary
 	}
