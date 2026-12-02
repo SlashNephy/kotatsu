@@ -1,3 +1,3 @@
 # CI の words のジョブ (scripts/check-words.py) が使う yomiyasu の lint。タグとコミットを合わせて上げる (#2131)。
-# renovate: datasource=github-tags depName=nanaism/yomiyasu currentValue=v3.4.0
-commit=fbd4e420fb71a6ba90f475898cf611ccb6a08cb2
+# renovate: datasource=github-tags depName=nanaism/yomiyasu currentValue=v3.4.1
+commit=3979c750b5e1fe9892bd47bb354f0fb51d534ff2
