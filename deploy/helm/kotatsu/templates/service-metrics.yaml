@@ -1,0 +1,23 @@
+{{- /*
+クラスターの中から /metrics を読むための Service (#2296、設計書 11.3)。既定では作らない。
+DB から読む値はどのロールの Pod でも同じなので、画面の Service と同じく tenban (all では all) の Pod に向ける。
+画面の Service とは分け、type を ClusterIP に固定する。service.type を LoadBalancer や NodePort にしても、metrics のポートがクラスターの外に出ないようにするため。
+名前の上限は 63 文字なので、前置きを切って -metrics を残す。全体を 63 文字で切ると、長いリリース名で -metrics が欠ける。
+*/}}
+{{- if .Values.metrics.service.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ printf "%s-metrics" (include "kotatsu.fullname" . | trunc 55 | trimSuffix "-") }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "kotatsu.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "kotatsu.selectorLabels" (dict "root" $ "component" (ternary "all" "tenban" (eq .Values.mode "all"))) | nindent 4 }}
+  ports:
+    - name: metrics
+      port: {{ .Values.metrics.service.port }}
+      targetPort: metrics
+{{- end }}

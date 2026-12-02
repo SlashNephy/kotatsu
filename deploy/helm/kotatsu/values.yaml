@@ -205,6 +205,12 @@ metrics:
   # pprof を true にすると、metrics のポートで /debug/pprof/ も返す (#1959)。プロセスの中を調査するときだけ有効にする。
   # 認証をかけないので、metrics のポートを NetworkPolicy で絞っていない構成では有効にしない。
   pprof: false
+  # service は、クラスターの中のほかの Pod (Job など) から /metrics を読むための Service (#2296)。名前は <fullname>-metrics。
+  # DB から読む値はどのロールでも同じなので、tenban (mode が all なら all) の Pod だけに向ける。ロールごとの値は podMonitor で読む。
+  # type は ClusterIP に固定する。NetworkPolicy を使うなら、読む Pod を networkPolicy.metricsFrom に入れる。
+  service:
+    enabled: false
+    port: 9090
   # podMonitor は、Prometheus Operator の PodMonitor。CRD (monitoring.coreos.com/v1) のないクラスターでは作れないので、既定では作らない。
   # 全ロールの Pod を読み、Pod の component (all か、ロールの名前) を role のラベルにする。
   podMonitor:

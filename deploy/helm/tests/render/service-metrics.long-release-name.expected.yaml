@@ -1,0 +1,25 @@
+---
+# Source: kotatsu/templates/service-metrics.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: long-release-name-for-the-service-metrics-test-xxxxxx-k-metrics
+  namespace: default
+  labels:
+    app.kubernetes.io/name: kotatsu
+    app.kubernetes.io/instance: long-release-name-for-the-service-metrics-test-xxxxxx
+    app.kubernetes.io/version: "edge"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: kotatsu-0.0.0
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: kotatsu
+    app.kubernetes.io/instance: long-release-name-for-the-service-metrics-test-xxxxxx
+    app.kubernetes.io/component: tenban
+  ports:
+    - name: metrics
+      port: 9090
+      targetPort: metrics
+
+

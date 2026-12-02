@@ -1,0 +1,6 @@
+# mode が all なら、all の Pod に向ける (#2296)。
+mode: all
+metrics:
+  service:
+    enabled: true
+    port: 19090

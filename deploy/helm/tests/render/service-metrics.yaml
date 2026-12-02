@@ -1,0 +1,7 @@
+# ロールを分けた構成では tenban の Pod の metrics のポートに向ける (#2296)。service.type を変えても ClusterIP のまま。
+mode: split
+service:
+  type: LoadBalancer
+metrics:
+  service:
+    enabled: true

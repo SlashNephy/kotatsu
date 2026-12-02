@@ -3038,6 +3038,7 @@ Helm Chartは次の方針で作ります。
 - すべてのリソースに、入れる先のnamespaceを書きます。kustomizeの`helmCharts`で描画しても、namespaceが付くようにするためです。
 - PostgreSQLはChartに含めず、外部のもの（CloudNativePGなど）を使う前提にします。
 - `/metrics`を、Prometheus OperatorのPodMonitorで読めるようにします（`metrics.podMonitor.enabled`、[11.3](#113-監視)）。CRDのないクラスターで失敗しないよう、既定では作りません。
+- クラスターの中のほかのPodから`/metrics`を読めるよう、`metrics`のポートを出すServiceを作れるようにします（`metrics.service.enabled`、[11.3](#113-監視)、#2296）。既定では作りません。
 - メトリクスをOTLPで送る設定（`metrics.otlp`）を、全ロールに渡せるようにします。ヘッダーはSecretから渡します。
 - IngressのほかにGateway APIのHTTPRoute（`httpRoute.enabled`）でも公開できるようにします（#1526）。IngressのAPIは機能が凍結されているからです。付けるGateway（`parentRefs`）がなければ、描画を止めます。APIサーバーが既定値を入れる項目（parentRefsとbackendRefsの`group`と`kind`、backendRefsの`weight`）は、省略されても出力します。書かないと、マニフェストとクラスターにあるものが食い違い、GitOpsのServerSideApplyでOutOfSyncが続くからです。X-Forwarded-Forを信頼させるため、Ingressと同じく`ingress.trustedProxies`を必須にします。
 - Podへ届く相手を絞るNetworkPolicy（`networkPolicy.enabled`）を作れるようにします（#1526）。CNIが対応していないと効かないので、既定では作りません。Ingressだけを絞り、`all`とtenbanのhttpは`httpFrom`から、kyusuのhttpはtenbanのPodから、nabeのhttpはtenban、mikan、kyusuのPodから、どのロールのmetricsも`metricsFrom`から受けます。名前は`<fullname>-<ロール>`で、63文字に切りません（#2325）。NetworkPolicyの名前の上限は253文字で、切ると、長いリリース名でロールの名前が重なるからです。ロールの間でHTTPを使うのは、tenbanからkyusuへの中継（[1.4](#14-協調の仕組み)）と、tenban、mikan、kyusuがnabeからTSを受け取るところ（[3.1](#31-接続先)）だけなので、neko、mikan、nekonoteのhttpは誰からも受けません。
@@ -3046,7 +3047,7 @@ Helm Chartは次の方針で作ります。
 
 Kubernetesのマニフェストは、全ロールを1つのPodで動かす構成例と、ロールを分けた構成例の2つを生成します。
 Chartから生成した結果とリポジトリ上のマニフェストの差分は、CIの検査対象です。
-CIでは、Chartの`fail`の検査が描画を止めること（知らない`mode`、信頼するプロキシのないIngressやHTTPRoute、GatewayのないHTTPRoute、Chartが付けるラベルの上書き、二重の指定など）と、HTTPRoute、NetworkPolicy（長いリリース名を含む）、マイグレーションのJobの環境変数、Podのannotationとラベルが期待どおりに描かれることも確認します（`mise run deploy:test`、#1526）。
+CIでは、Chartの`fail`の検査が描画を止めること（知らない`mode`、信頼するプロキシのないIngressやHTTPRoute、GatewayのないHTTPRoute、Chartが付けるラベルの上書き、二重の指定など）と、HTTPRoute、NetworkPolicy（長いリリース名を含む）、`/metrics`のService（長いリリース名を含む）、マイグレーションのJobの環境変数、Podのannotationとラベルが期待どおりに描かれることも確認します（`mise run deploy:test`、#1526）。
 
 
 ### 11.2 設定の場所
@@ -3071,6 +3072,7 @@ EPGStationのように、秘密情報を平文の設定ファイルに書く必�
 - `/metrics`は、別の待ち受けアドレス（既定は`:9090`）で公開します。メトリクスのラベルには、番組名のように視聴の傾向が分かる情報を入れません。
 - プロセスの中を調査するときのために、`metrics.pprof`（`KOTATSU_METRICS_PPROF`、Helm Chartでは`metrics.pprof`）を`true`にすると、同じ待ち受けで、Goのpprofのプロファイル（`/debug/pprof/`）も返します（#1959）。既定では返しません。認証をかけず、ゴルーチンのスタックやコマンドラインの引数が読めるので、APIの待ち受けには載せず、`/metrics`の待ち受けにだけ置きます。
 - Helm Chartで入れたときは、`metrics.podMonitor.enabled`で、Prometheus OperatorのPodMonitorを作れます。どのロールのPodも`metrics`のポートで待ち受けるので、PodMonitorで全ロールのPodを直接読みます。ロールを分けた構成では、ServiceがtenbanのPodしか選ばないので、ServiceMonitorではnekoやkyusuの値を読めないためです。Podの`app.kubernetes.io/component`（`all`かロールの名前）は、`role`のラベルにします。DBから読まない値（`kotatsu_neko_leader`、`kotatsu_kyusu_sessions`、`kotatsu_tenban_streams`、`kotatsu_tenban_database_fallbacks_total`、`kotatsu_mikan_database_unreachable_seconds`）が、どのロールのものかを見分けるためです。間隔、ラベル、relabelingはvaluesで変えられます。
+- Helm Chartで入れたときは、`metrics.service.enabled`で、`metrics`のポートを出すService（`<fullname>-metrics`）も作れます（#2296）。Prometheus OperatorのCRDがないクラスターで、ほかのPod（Jobなど）から`/metrics`を読むためです。DBから読む値はどのロールでも同じなので、ロールを分けた構成ではtenban、`all`ではallのPodに向けます。ロールごとの値を読むなら、PodMonitorを使います。画面のServiceとは分け、`type`を`ClusterIP`に固定します。`service.type`を`LoadBalancer`や`NodePort`にしても、`metrics`のポートがクラスターの外に出ないようにするためです。既定では作りません。
 - 主なメトリクスは、録画中の件数、失敗の件数、ドロップの数、予約の割り当ての状態、チューナーの使用状況、保存先プールの空き容量、EPGの同期の遅れ、nekoのリースを持っているインスタンス、Riverのキューの長さ、kyusuのセッション数、tenbanの配信の本数です。名前は次のとおりです。
 
   | メトリクス | 内容 |
