@@ -3,25 +3,13 @@ package graph
 import (
 	"context"
 	"errors"
-	"net/netip"
-	"strconv"
 
-	"github.com/jackc/pgx/v5"
-
-	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/backup"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
 
-const (
-	// targetBackup は、バックアップの操作の、監査ログの対象の種類 (#1926)。
-	targetBackup = "backup"
-	// 監査ログの種類。設定を変えたことと、今すぐバックアップするよう頼んだこと。
-	actionBackupSettingsUpdate = "backup.settings.update"
-	actionBackupRun            = "backup.run"
-	// onlyAdminsBackup は、管理者でないときの誤りの文。
-	onlyAdminsBackup = "only administrators can manage backups"
-)
+// onlyAdminsBackup は、管理者でないときの誤りの文。
+const onlyAdminsBackup = "only administrators can manage backups"
 
 // backupStatus は、定期のバックアップの設定と、最後のバックアップの結果を返す (#1926)。管理者だけが使える。
 func (r *Resolver) backupStatus(ctx context.Context) (*model.BackupStatus, error) {
@@ -63,43 +51,11 @@ func (r *Resolver) updateBackupSettings(ctx context.Context, input model.BackupS
 	if err != nil {
 		return nil, err
 	}
-	err = pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
-		settings, err := backup.LoadSettings(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if input.Recipients != nil {
-			settings.Recipients = input.Recipients
-		}
-		if input.IntervalHours != nil {
-			settings.IntervalHours = *input.IntervalHours
-		}
-		if input.Generations != nil {
-			settings.Generations = *input.Generations
-		}
-		if err := backup.SaveSettings(ctx, tx, r.clock.Now(), settings); err != nil {
-			if errors.Is(err, backup.ErrInvalidSettings) {
-				return NewError(CodeBadUserInput, err.Error())
-			}
-
-			return err
-		}
-		saved, err := backup.LoadSettings(ctx, tx)
-		if err != nil {
-			return err
-		}
-
-		// 公開鍵は秘密ではないが、監査ログには数だけを残す。
-		return r.recorder.Record(ctx, tx, &audit.Event{
-			Actor: actor, Action: actionBackupSettingsUpdate, TargetType: targetBackup, TargetID: "settings",
-			Summary: map[string]string{
-				"recipients":    strconv.Itoa(len(saved.Recipients)),
-				"intervalHours": strconv.Itoa(saved.IntervalHours),
-				"generations":   strconv.Itoa(saved.Generations),
-			},
-			SourceIP: netip.Addr{}, UserAgent: "",
-		})
-	})
+	update := &backup.SettingsUpdate{Recipients: input.Recipients, IntervalHours: input.IntervalHours, Generations: input.Generations}
+	err = backup.UpdateSettings(ctx, r.db, r.recorder, actor, r.clock.Now(), update)
+	if errors.Is(err, backup.ErrInvalidSettings) {
+		return nil, NewError(CodeBadUserInput, err.Error())
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -116,28 +72,13 @@ func (r *Resolver) runBackup(ctx context.Context) (*model.BackupStatus, error) {
 	if r.jobs == nil {
 		return nil, errJobsUnavailable
 	}
-	err = pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
-		settings, err := backup.LoadSettings(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if len(settings.Recipients) == 0 {
-			return NewError(CodeBadUserInput, "register an age public key before making a backup")
-		}
-		inserted, err := backup.EnqueueManualTx(ctx, tx, r.jobs)
-		if err != nil {
-			return err
-		}
-		if !inserted {
-			return NewError(CodeConflict, "a backup is already requested")
-		}
-
-		return r.recorder.Record(ctx, tx, &audit.Event{
-			Actor: actor, Action: actionBackupRun, TargetType: targetBackup, TargetID: "run",
-			Summary: map[string]string{}, SourceIP: netip.Addr{}, UserAgent: "",
-		})
-	})
-	if err != nil {
+	err = backup.RequestManual(ctx, r.db, r.jobs, r.recorder, actor)
+	switch {
+	case errors.Is(err, backup.ErrNoPublicKey):
+		return nil, NewError(CodeBadUserInput, err.Error())
+	case errors.Is(err, backup.ErrAlreadyRequested):
+		return nil, NewError(CodeConflict, err.Error())
+	case err != nil:
 		return nil, err
 	}
 

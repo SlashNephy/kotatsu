@@ -8,7 +8,6 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 
 	"github.com/SlashNephy/kotatsu/internal/lib/config"
@@ -17,16 +16,8 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
 
-const (
-	// targetCaptionModel は、字幕の自動生成のモデルの操作の、監査ログの対象の種類。対象の ID は、モデルの種類 (WHISPER か VAD)。
-	targetCaptionModel = "caption_model"
-	// 字幕の自動生成のモデルの操作の、監査ログの種類 (#1682)。
-	actionCaptionModelDownload = "caption_model.download"
-	actionCaptionModelCancel   = "caption_model.cancel"
-	actionCaptionModelDelete   = "caption_model.delete"
-	// summaryModel は、監査ログの要約の、モデルの ID のキー。
-	summaryModel = "model"
-)
+// actionCaptionModelCancel は、字幕の自動生成のモデルのダウンロードを取り消した操作の、監査ログの種類 (#1682)。
+const actionCaptionModelCancel = "caption_model.cancel"
 
 // captionsConfig は、字幕の自動生成の設定を返す。渡されていなければ、場所を書いていない設定とみなす。
 func (r *Resolver) captionsConfig() *config.Captions {
@@ -87,20 +78,10 @@ func (r *Resolver) downloadCaptionModel(ctx context.Context, id string) (*model.
 	if r.jobs == nil {
 		return nil, errors.New("the job client is not configured")
 	}
-	err = pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
-		inserted, err := captionmodel.EnqueueTx(ctx, tx, r.jobs, m)
-		if err != nil {
-			return err
-		}
-		if !inserted {
-			return NewError(CodeConflict, "a caption model of this kind is already being downloaded")
-		}
-
-		return r.recorder.Record(ctx, tx, &audit.Event{
-			Actor: actor, Action: actionCaptionModelDownload, TargetType: targetCaptionModel, TargetID: string(m.Kind),
-			Summary: map[string]string{summaryModel: m.ID}, SourceIP: netip.Addr{}, UserAgent: "",
-		})
-	})
+	err = captionmodel.RequestDownload(ctx, r.db, r.jobs, r.recorder, actor, m)
+	if errors.Is(err, captionmodel.ErrAlreadyDownloading) {
+		return nil, NewError(CodeConflict, err.Error())
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -135,8 +116,8 @@ func (r *Resolver) cancelCaptionModelDownload(ctx context.Context, kind captionm
 	var args captionmodel.DownloadArgs
 	_ = json.Unmarshal(job.EncodedArgs, &args)
 	if err := r.recorder.Record(ctx, r.db, &audit.Event{
-		Actor: actor, Action: actionCaptionModelCancel, TargetType: targetCaptionModel, TargetID: string(kind),
-		Summary: map[string]string{summaryModel: args.ModelID}, SourceIP: netip.Addr{}, UserAgent: "",
+		Actor: actor, Action: actionCaptionModelCancel, TargetType: captionmodel.AuditTargetType, TargetID: string(kind),
+		Summary: map[string]string{captionmodel.AuditSummaryModel: args.ModelID}, SourceIP: netip.Addr{}, UserAgent: "",
 	}); err != nil {
 		return nil, err
 	}
@@ -151,29 +132,15 @@ func (r *Resolver) deleteCaptionModel(ctx context.Context, kind captionmodel.Kin
 	if err != nil {
 		return nil, err
 	}
-	err = pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
-		removed, err := captionmodel.Remove(ctx, tx, r.dataDir, kind)
-		switch {
-		case errors.Is(err, captionmodel.ErrNoDataDir):
-			return NewError(CodeConflict, "the data directory is not configured")
-		case errors.Is(err, captionmodel.ErrDownloading):
-			return NewError(CodeConflict, "the caption model is being downloaded")
-		case errors.Is(err, captionmodel.ErrNotFound):
-			return NewError(CodeNotFound, "no caption model is placed")
-		case err != nil:
-			return err
-		}
-		summary := map[string]string{summaryModel: ""}
-		if removed != nil {
-			summary[summaryModel] = removed.ModelID
-		}
-
-		return r.recorder.Record(ctx, tx, &audit.Event{
-			Actor: actor, Action: actionCaptionModelDelete, TargetType: targetCaptionModel, TargetID: string(kind),
-			Summary: summary, SourceIP: netip.Addr{}, UserAgent: "",
-		})
-	})
-	if err != nil {
+	err = captionmodel.Delete(ctx, r.db, r.recorder, actor, r.dataDir, kind)
+	switch {
+	case errors.Is(err, captionmodel.ErrNoDataDir):
+		return nil, NewError(CodeConflict, "the data directory is not configured")
+	case errors.Is(err, captionmodel.ErrDownloading):
+		return nil, NewError(CodeConflict, "the caption model is being downloaded")
+	case errors.Is(err, captionmodel.ErrNotFound):
+		return nil, NewError(CodeNotFound, "no caption model is placed")
+	case err != nil:
 		return nil, err
 	}
 
