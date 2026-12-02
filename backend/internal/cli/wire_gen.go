@@ -248,7 +248,9 @@ func newMediaJobParts(deps *Deps, logger *slog.Logger, inserter *jobs.Client) *m
 	liveWorker := newLiveThumbnailWorker(pool, inserter, clock)
 	analyzeWorker := newAnalyzeWorker(pool, store, clock, inserter)
 	joinWorker := newJoinWorker(pool, store, inserter, logger)
-	finalizeWorker := newFinalizeWorker(pool, store, inserter)
+	finalizeWorker := newFinalizeWorker(pool, store, inserter, logger)
+	settleWorker := newSettleWorker(pool, store, logger)
+	sweepWorker := newSettleSweepWorker(pool, inserter, clock)
 	lowerer := newLowerer(logger)
 	detectWorker := newCMDetectWorker(pool, store, clock, lowerer, inserter, logger)
 	worker := newCaptionsWorker(deps, pool, store, clock, lowerer, logger)
@@ -263,6 +265,8 @@ func newMediaJobParts(deps *Deps, logger *slog.Logger, inserter *jobs.Client) *m
 		analyze:        analyzeWorker,
 		join:           joinWorker,
 		finalize:       finalizeWorker,
+		settle:         settleWorker,
+		settleSweep:    sweepWorker,
 		cmDetect:       detectWorker,
 		captions:       worker,
 		aribCaptions:   aribcaptionWorker,

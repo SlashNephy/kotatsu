@@ -18,8 +18,9 @@ import (
 const (
 	// maxNameBytes は、多くのファイルシステムでの、名前 1 つあたりの長さの上限。
 	maxNameBytes = 255
-	// maxFileNameBytes は、録画ファイルの名前の長さの上限。
-	maxFileNameBytes = maxNameBytes
+	// maxFileNameBytes は、録画ファイルの名前の長さの上限。録画ファイルは、書いている間は PartSuffix を付けた名前で置くので (設計書 5.2、#2449)、
+	// その分を差し引く。
+	maxFileNameBytes = maxNameBytes - len(PartSuffix)
 	// maxSequence は、同じ名前のファイルがあるときに付ける連番の上限。
 	maxSequence = 10_000
 	// fallbackName は、整えた結果が空になったときの名前。
@@ -32,7 +33,20 @@ const (
 	windowsUnsafeChars = `:*?"<>|`
 	// maxDirDepth は、ファイル名のテンプレートで掘れるディレクトリの深さの上限。これより深い分は破棄する。
 	maxDirDepth = 8
+	// PartSuffix は、名前が確定する前の録画ファイルの名前に付ける接尾辞 (設計書 5.2、#2449)。
+	// 録画のファイルを別の場所へコピーする側が、書いている途中や、つなぐ前のセグメントを除けるようにする。
+	PartSuffix = ".part"
 )
+
+// IsPart は、プール内のパス rel が、名前が確定する前の録画ファイル (PartSuffix の付いた名前) かを返す。
+func IsPart(rel string) bool {
+	return strings.HasSuffix(rel, PartSuffix)
+}
+
+// TrimPart は、プール内のパス rel から PartSuffix を外した、確定した後の名前を返す。付いていなければ、そのまま返す。
+func TrimPart(rel string) string {
+	return strings.TrimSuffix(rel, PartSuffix)
+}
 
 // RenderName は、ファイル名のテンプレートに data を当てはめ、ファイル名として使えるように整えて ext を付け、
 // プール内の相対パスを返す。ext はドットを含めて渡す (例: ".m2ts")。
@@ -163,6 +177,18 @@ func fitName(base, ext, suffix string) string {
 // ファイルは O_EXCL で作るので、複数のプロセスが同時に同じ名前で作っても、別々のファイルになる。
 // 開いたファイルと、そのプール内の相対パス (/ 区切り) を返す。
 func (s *Store) Create(poolID, dir, name string) (*os.File, string, error) {
+	return s.create(poolID, dir, name, false)
+}
+
+// CreatePart は、Create と同じく name のファイルを作るが、名前に PartSuffix を付けて作る (設計書 5.2、#2449)。
+// 連番は PartSuffix の前 (拡張子の前) に付け、PartSuffix の付いた名前と付かない名前のどちらかがあれば、次の連番を試す。
+// PartSuffix を外すときに (Settle)、確定した名前がふさがっていないようにするためである。
+// 開いたファイルと、PartSuffix の付いたプール内の相対パスを返す。
+func (s *Store) CreatePart(poolID, dir, name string) (*os.File, string, error) {
+	return s.create(poolID, dir, name, true)
+}
+
+func (s *Store) create(poolID, dir, name string, part bool) (*os.File, string, error) {
 	if name != SanitizeName(name) || len(name) > maxFileNameBytes {
 		return nil, "", fmt.Errorf("%w: file name %q must be sanitized and fitted", ErrInvalidPath, name)
 	}
@@ -172,15 +198,13 @@ func (s *Store) Create(poolID, dir, name string) (*os.File, string, error) {
 			return nil, "", err
 		}
 	}
-	ext := filepath.Ext(name)
-	base := strings.TrimSuffix(name, ext)
 	for n := 1; n <= maxSequence; n++ {
-		candidate := name
-		if n > 1 {
-			candidate = fitName(base, ext, " ("+strconv.Itoa(n)+")")
+		rel := path.Join(dir, SequencedName(name, n))
+		created := rel
+		if part {
+			created += PartSuffix
 		}
-		rel := path.Join(dir, candidate)
-		abs, err := s.Path(poolID, rel)
+		abs, err := s.Path(poolID, created)
 		if err != nil {
 			return nil, "", err
 		}
@@ -192,11 +216,64 @@ func (s *Store) Create(poolID, dir, name string) (*os.File, string, error) {
 		if err != nil {
 			return nil, "", fmt.Errorf("failed to create a file in pool %s: %w", poolID, err)
 		}
+		// 確定した名前が空いているかは、PartSuffix の付いた名前を作った後で確認する。先に確認すると、確認してから作るまでに、
+		// ほかの録画がその名前に確定したときに気づけない。
+		if part {
+			if taken, err := s.Exists(poolID, rel); err != nil || taken {
+				_ = f.Close()
+				_ = os.Remove(abs)
+				if err != nil {
+					return nil, "", err
+				}
 
-		return f, rel, nil
+				continue
+			}
+		}
+
+		return f, created, nil
 	}
 
 	return nil, "", fmt.Errorf("too many files named %q in pool %s", name, poolID)
+}
+
+// Settle は、PartSuffix の付いた録画ファイル rel (プール内の相対パス) の PartSuffix を外し、確定した名前に移す (設計書 5.2、#2449)。
+// 確定した名前に別のファイルがあれば、上書きせずに、次の連番を試す。rel に PartSuffix が付いていなければ、何もせずに rel を返す。
+// rel がなければ os.ErrNotExist を返す。PartSuffix を外した名前にファイルがあっても、ほかの録画のファイルかもしれないので、
+// その名前を返さない。移した先のプール内の相対パスを返す。
+func (s *Store) Settle(poolID, rel string) (string, error) {
+	if !IsPart(rel) {
+		return rel, nil
+	}
+	if !filepath.IsLocal(rel) {
+		return "", fmt.Errorf("%w: %q", ErrInvalidPath, rel)
+	}
+	mount, ok := s.mounts[poolID]
+	if !ok {
+		return "", fmt.Errorf("%w: %s", ErrPoolNotMounted, poolID)
+	}
+	root, err := os.OpenRoot(mount)
+	if err != nil {
+		return "", fmt.Errorf("failed to open pool %s: %w", poolID, err)
+	}
+	defer root.Close()
+	if !exists(root, rel) {
+		return "", fmt.Errorf("failed to settle %q in pool %s: %w", rel, poolID, os.ErrNotExist)
+	}
+	dir, name := path.Split(TrimPart(rel))
+	for n := 1; n <= maxSequence; n++ {
+		to := path.Join(dir, SequencedName(name, n))
+		// ほかの録画が書いている途中の名前も、ふさがっているとみなす。
+		if exists(root, to) || (to+PartSuffix != rel && exists(root, to+PartSuffix)) {
+			continue
+		}
+		if err := root.Rename(rel, to); err != nil {
+			return "", fmt.Errorf("failed to settle a file in pool %s: %w", poolID, err)
+		}
+
+		return to, nil
+	}
+
+	return "", fmt.Errorf("too many files named %q in pool %s", name, poolID)
 }
 
 // maxRenderedBytes は、テンプレートを当てはめた結果の長さの上限。ファイル名は maxNameBytes までなので、これで足りる。
@@ -280,6 +357,10 @@ func (s *Store) Rename(poolID, from, dir, name string, start int) (string, error
 		}
 		// 大文字と小文字や正規化だけを変えるときは、移す先が自分自身として見つかる。ふさがっているとはみなさない。
 		if exists(root, rel) && !sameFile(root, from, rel) {
+			continue
+		}
+		// ほかの録画が書いている途中の名前も、確定したときにぶつからないよう、ふさがっているとみなす (#2449)。
+		if exists(root, rel+PartSuffix) {
 			continue
 		}
 		if err := root.Rename(from, rel); err != nil {

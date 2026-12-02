@@ -23,7 +23,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/tvtplay"
 )
 
-// mediaJobParts は、録画の後処理のジョブの Worker (#1607)。代表画像、解析、セグメントのつなぎ、CM の区間の見分け、字幕の自動生成とそのモデルのダウンロード、
+// mediaJobParts は、録画の後処理のジョブの Worker (#1607)。代表画像、解析、セグメントのつなぎと名前の確定、CM の区間の見分け、字幕の自動生成とそのモデルのダウンロード、
 // ARIB 字幕の文の取り出し、変換、チャプター。
 type mediaJobParts struct {
 	thumbnails     *thumbnail.GenerateWorker
@@ -31,6 +31,8 @@ type mediaJobParts struct {
 	analyze        *analysis.AnalyzeWorker
 	join           *segjoin.JoinWorker
 	finalize       *segjoin.FinalizeWorker
+	settle         *segjoin.SettleWorker
+	settleSweep    *segjoin.SweepWorker
 	cmDetect       *cmdetect.DetectWorker
 	captions       *autocaption.Worker
 	aribCaptions   *aribcaption.Worker
@@ -90,8 +92,18 @@ func newJoinWorker(pool *pgxpool.Pool, store *kago.Store, inserter *jobs.Client,
 }
 
 // newFinalizeWorker は、つないだファイルを、元のセグメントと置き換える Worker を作る (#1719)。
-func newFinalizeWorker(pool *pgxpool.Pool, store *kago.Store, inserter *jobs.Client) *segjoin.FinalizeWorker {
-	return segjoin.NewFinalizeWorker(pool, store, inserter)
+func newFinalizeWorker(pool *pgxpool.Pool, store *kago.Store, inserter *jobs.Client, logger *slog.Logger) *segjoin.FinalizeWorker {
+	return segjoin.NewFinalizeWorker(pool, store, inserter, logger.With(slog.String("component", "segjoin")))
+}
+
+// newSettleSweepWorker は、名前が確定しないまま残った録画を探して、確定させるジョブを投入する Worker を作る (#2449)。
+func newSettleSweepWorker(pool *pgxpool.Pool, inserter *jobs.Client, clk clock.Clock) *segjoin.SweepWorker {
+	return segjoin.NewSweepWorker(pool, inserter, clk.Now)
+}
+
+// newSettleWorker は、録画のセグメントの名前を確定させる Worker を作る (#2449)。
+func newSettleWorker(pool *pgxpool.Pool, store *kago.Store, logger *slog.Logger) *segjoin.SettleWorker {
+	return segjoin.NewSettleWorker(pool, store, logger.With(slog.String("component", "segjoin")))
 }
 
 // newCMDetectWorker は、録画を終えたら、CM の区間を見分ける Worker を作る (設計書 6.1)。FFmpeg がなければ、ジョブが理由を残して取りやめる。

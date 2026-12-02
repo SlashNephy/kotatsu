@@ -27,6 +27,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/history"
 	"github.com/SlashNephy/kotatsu/internal/usecase/notification"
 	"github.com/SlashNephy/kotatsu/internal/usecase/scramble"
+	"github.com/SlashNephy/kotatsu/internal/usecase/segjoin"
 	"github.com/SlashNephy/kotatsu/internal/usecase/stream"
 )
 
@@ -322,7 +323,8 @@ func (r *Recorder) finishPromotion(
 	ctx context.Context, logger *slog.Logger, recording *sqlc.Recording, promotion *sqlc.TimeshiftPromotion,
 	settings *domain.RecordingSettings, written []*promotedSegment,
 ) error {
-	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+	var settlement *segjoin.Settlement
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		deleted, err := q.DeleteTimeshiftPromotion(ctx, recording.ID)
 		if err != nil {
@@ -342,6 +344,11 @@ func (r *Recorder) finishPromotion(
 			return err
 		}
 		state, err := r.completePromoted(ctx, q, recording.ID, promotion, recordedUntil, now)
+		if err != nil {
+			return err
+		}
+		// 完了の通知に、確定させた名前を載せるため、通知より先に確定させる (#2449)。
+		settlement, err = r.settleFiles(ctx, tx, recording.ID, settings.JoinSegments)
 		if err != nil {
 			return err
 		}
@@ -374,6 +381,11 @@ func (r *Recorder) finishPromotion(
 			return notification.EmitTo(ctx, tx, r.clock, domain.NotificationKindRecordingCompleted, payload, audienceOf(promotion.CreatedBy))
 		})
 	})
+	if err != nil {
+		settlement.Undo(ctx, logger)
+	}
+
+	return err
 }
 
 // savePromotedSegments は、書き込んだセグメントを記録し、録画の集計に足す。録画した時間の終わり (最後のセグメントの終わり) を返す。

@@ -102,9 +102,10 @@ type Recording struct {
 	skip time.Duration
 }
 
-// FileName は、保存させるときのファイル名。最初のセグメントのファイルの名前にする。
+// FileName は、保存させるときのファイル名。最初のセグメントのファイルの名前にする。名前が確定する前の録画でも、
+// 確定した後の名前にする (#2449)。
 func (r *Recording) FileName() string {
-	return path.Base(r.segments[0].path)
+	return kago.TrimPart(path.Base(r.segments[0].path))
 }
 
 // Position は、録画を流し始める位置。
@@ -426,7 +427,13 @@ func (s *streamer) open(ctx context.Context, seg *segment) (File, error) {
 		return seg.opener(ctx)
 	}
 
-	return s.store.Open(seg.poolID, seg.path)
+	file, err := s.store.Open(seg.poolID, seg.path)
+	// 流している間に録画を終えると、セグメントの名前が確定して変わる (#2449)。確定した後の名前で開き直す。
+	if errors.Is(err, os.ErrNotExist) && kago.IsPart(seg.path) {
+		return s.store.Open(seg.poolID, kago.TrimPart(seg.path))
+	}
+
+	return file, err
 }
 
 // servePiece は、セグメントの範囲を流す。書いている途中のセグメントは、書き終えるまで、伸びるのを待ちながら流す。
