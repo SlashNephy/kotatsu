@@ -314,6 +314,11 @@ func TestRecordingHandlerServesRanges(t *testing.T) {
 			assert.Equal(t, whole.body[tt.from:tt.to], got.body)
 		})
 	}
+
+	// 終わりより先から始まる範囲は、満たせない範囲として拒否し、全体の長さを返す (#2350)。
+	got, header := f.getRange(t, recordingID, fmt.Sprintf("bytes=%d-", len(whole.body)))
+	assert.Equal(t, http.StatusRequestedRangeNotSatisfiable, got.status)
+	assert.Equal(t, fmt.Sprintf("bytes */%d", len(whole.body)), header.Get("Content-Range"))
 }
 
 // TestRecordingHandlerDownloads は、download を付けたら、録画を終えた録画を、録画ファイルの名前で保存させることを確認する (#474)。

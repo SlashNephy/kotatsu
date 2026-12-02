@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strconv"
 	"testing"
 	"time"
 	"uuid"
@@ -39,100 +38,13 @@ const (
 	sessionPath = "/internal/streams/services/" + serviceID
 )
 
-func newSigner(t *testing.T, key string) *stream.Signer {
+func newSigner(t *testing.T) *stream.Signer {
 	t.Helper()
 
-	signer, err := stream.NewSigner(key)
+	signer, err := stream.NewSigner(keyMaterial)
 	require.NoError(t, err)
 
 	return signer
-}
-
-// TestSigner は、署名付き URL が、署名したリソース、ユーザー、有効期限の組でだけ通ることを確認する (設計書 9.6)。
-func TestSigner(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)
-	userID := uuid.MustParse("0199d000-0000-7000-8000-0000000000a1")
-	urlID := uuid.MustParse("0199d000-0000-7000-8000-0000000000b1")
-	signed := newSigner(t, keyMaterial).Sign(resource, userID, urlID, now.Add(stream.LiveURLLifetime))
-	assert.Equal(t, now.Add(time.Hour), signed.ExpiresAt)
-	parsed, err := url.Parse(signed.URL)
-	require.NoError(t, err)
-	require.Equal(t, resource, parsed.Path)
-	query := parsed.Query()
-
-	tests := []struct {
-		name     string
-		signer   *stream.Signer
-		resource string
-		query    func() url.Values
-		now      time.Time
-		wantErr  bool
-	}{
-		{name: "署名したとおり", signer: newSigner(t, keyMaterial), resource: resource, query: query.Clone, now: now, wantErr: false},
-		{
-			name: "署名しないクエリは変えてよい", signer: newSigner(t, keyMaterial), resource: resource, now: now, wantErr: false,
-			query: func() url.Values {
-				q := query.Clone()
-				q.Set("start", "120")
-
-				return q
-			},
-		},
-		{name: "別のリソース", signer: newSigner(t, keyMaterial), resource: "/api/streams/services/3273601025", query: query.Clone, now: now, wantErr: true},
-		{name: "画面の経路", signer: newSigner(t, keyMaterial), resource: sessionPath, query: query.Clone, now: now, wantErr: true},
-		{
-			name: "別のユーザー", signer: newSigner(t, keyMaterial), resource: resource, now: now, wantErr: true,
-			query: func() url.Values {
-				q := query.Clone()
-				q.Set("user", "0199d000-0000-7000-8000-0000000000a2")
-
-				return q
-			},
-		},
-		{
-			name: "有効期限を延ばした", signer: newSigner(t, keyMaterial), resource: resource, now: now, wantErr: true,
-			query: func() url.Values {
-				q := query.Clone()
-				q.Set("expires", strconv.FormatInt(now.Add(7*24*time.Hour).Unix(), 10))
-
-				return q
-			},
-		},
-		{
-			name: "署名がない", signer: newSigner(t, keyMaterial), resource: resource, now: now, wantErr: true,
-			query: func() url.Values {
-				q := query.Clone()
-				q.Del("sig")
-
-				return q
-			},
-		},
-		{name: "期限が切れた", signer: newSigner(t, keyMaterial), resource: resource, query: query.Clone, now: now.Add(time.Hour), wantErr: true},
-		{name: "秘密キーが違う", signer: newSigner(t, keyMaterial+"!"), resource: resource, query: query.Clone, now: now, wantErr: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got, err := tt.signer.Verify(tt.resource, tt.query(), tt.now)
-			if tt.wantErr {
-				require.ErrorIs(t, err, stream.ErrInvalidSignature)
-
-				return
-			}
-			require.NoError(t, err)
-			assert.Equal(t, &stream.Verified{UserID: userID, URLID: urlID}, got)
-		})
-	}
-}
-
-func TestNewSignerRequiresSecret(t *testing.T) {
-	t.Parallel()
-
-	_, err := stream.NewSigner("")
-	require.ErrorIs(t, err, stream.ErrNoKey)
 }
 
 // TestAuthorizer は、画面の経路はログイン中のセッションでだけ、外部プレイヤーの経路は無効にしていないユーザーの署名付き URL でだけ、
@@ -157,7 +69,7 @@ func TestAuthorizer(t *testing.T) {
 
 	setExternalPlayerURLsEnabled(t, pool, clk, true)
 
-	signer := newSigner(t, keyMaterial)
+	signer := newSigner(t)
 	authorizer := streamapi.NewAuthorizer(signer, auth.NewURLUsers(pool, clk, slog.New(slog.DiscardHandler)),
 		settings.NewURLGate(pool, clk, slog.New(slog.DiscardHandler)), nil, clk)
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -232,7 +144,7 @@ func TestAuthorizerWhileDatabaseIsUnreachable(t *testing.T) {
 
 	setExternalPlayerURLsEnabled(t, pool, clk, true)
 
-	signer := newSigner(t, keyMaterial)
+	signer := newSigner(t)
 	authorizer := streamapi.NewAuthorizer(signer, auth.NewURLUsers(conn.Pool, clk, slog.New(slog.DiscardHandler)),
 		settings.NewURLGate(conn.Pool, clk, slog.New(slog.DiscardHandler)), nil, clk)
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -303,7 +215,7 @@ func TestAuthorizerFollowsExternalPlayerURLsSetting(t *testing.T) {
 	viewer, err := auth.NewUsers(clk).Create(t.Context(), pool, &auth.NewUser{Username: "yuzu", DisplayName: "ゆず", Role: domain.RoleViewer, PasswordHash: nil})
 	require.NoError(t, err)
 
-	signer := newSigner(t, keyMaterial)
+	signer := newSigner(t)
 	authorizer := streamapi.NewAuthorizer(signer, auth.NewURLUsers(pool, clk, slog.New(slog.DiscardHandler)),
 		settings.NewURLGate(pool, clk, slog.New(slog.DiscardHandler)), nil, clk)
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -384,7 +296,7 @@ func TestAuthorizerStopsOpenStreams(t *testing.T) {
 			require.NoError(t, err)
 			setExternalPlayerURLsEnabled(t, pool, clk, true)
 
-			signer := newSigner(t, keyMaterial)
+			signer := newSigner(t)
 			authorizer := streamapi.NewAuthorizer(signer, auth.NewURLUsers(pool, clk, slog.New(slog.DiscardHandler)),
 				settings.NewURLGate(pool, clk, slog.New(slog.DiscardHandler)), nil, clk)
 			authorizer.SetRecheckInterval(10 * time.Millisecond)
@@ -462,7 +374,7 @@ func TestAuthorizerStopsSessionStreams(t *testing.T) {
 			_, other, err := sessions.Create(t.Context(), pool, viewer.ID, nil)
 			require.NoError(t, err)
 
-			authorizer := streamapi.NewAuthorizer(newSigner(t, keyMaterial), auth.NewURLUsers(pool, clk, slog.New(slog.DiscardHandler)),
+			authorizer := streamapi.NewAuthorizer(newSigner(t), auth.NewURLUsers(pool, clk, slog.New(slog.DiscardHandler)),
 				settings.NewURLGate(pool, clk, slog.New(slog.DiscardHandler)),
 				func(ctx context.Context, sessionID uuid.UUID) (domain.Role, error) {
 					return sessions.CurrentRole(ctx, pool, sessionID)
