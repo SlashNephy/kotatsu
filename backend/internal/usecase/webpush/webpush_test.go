@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"math/big"
 	"strings"
@@ -270,6 +271,62 @@ func TestSubscribe(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, deleted)
 	})
+}
+
+// TestSubscribeLimit は、ユーザーの購読が上限を超えたら、最後に購読し直した時刻の古い購読から消すことを確認する (設計書 6.2、#2374)。
+func TestSubscribeLimit(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	mikan, yuzu := f.user(t, "mikan"), f.user(t, "yuzu")
+	b := newBrowser(t)
+	endpointOf := func(i int) string { return fmt.Sprintf("https://push.example/send/%02d", i) }
+	subscribe := func(user uuid.UUID, i int) {
+		t.Helper()
+		f.clock.Advance(time.Second)
+		require.NoError(t, f.service.Subscribe(t.Context(), f.pool, user, b.subscription(endpointOf(i))))
+	}
+	endpoints := func(user uuid.UUID) []string {
+		t.Helper()
+		got, err := f.service.List(t.Context(), f.pool, user)
+		require.NoError(t, err)
+		names := make([]string, 0, len(got))
+		for _, s := range got {
+			names = append(names, s.Endpoint)
+		}
+
+		return names
+	}
+	for i := range webpush.MaxSubscriptions {
+		subscribe(mikan, i)
+	}
+	subscribe(yuzu, 99)
+	require.Len(t, endpoints(mikan), webpush.MaxSubscriptions)
+
+	tests := []struct {
+		name    string
+		index   int
+		removed string
+	}{
+		// 上限のときに購読し直しても、数は増えないので消さない。00 は最も新しくなる。
+		{name: "購読し直す", index: 0, removed: ""},
+		// 上限を超えたら、最後に購読し直した時刻の最も古い 01 を消す。
+		{name: "新しく購読する", index: 20, removed: endpointOf(1)},
+		{name: "続けて購読する", index: 21, removed: endpointOf(2)},
+	}
+	for _, tt := range tests {
+		before := endpoints(mikan)
+		subscribe(mikan, tt.index)
+		after := endpoints(mikan)
+		assert.Len(t, after, webpush.MaxSubscriptions, tt.name)
+		assert.Contains(t, after, endpointOf(tt.index), tt.name)
+		if tt.removed != "" {
+			assert.Contains(t, before, tt.removed, tt.name)
+			assert.NotContains(t, after, tt.removed, tt.name)
+		}
+	}
+	assert.Contains(t, endpoints(mikan), endpointOf(0), "the resubscribed device is kept")
+	assert.Equal(t, []string{endpointOf(99)}, endpoints(yuzu), "other users' subscriptions are kept")
 }
 
 // TestLogSecrets は、ログの報告からマスクする値として、全ユーザーの購読の送り先と認証用の秘密を返すことを確認する (#1521)。

@@ -31,6 +31,9 @@ const (
 	maxEndpointLength = 2048
 	// maxUserAgentLength は、購読した端末の User-Agent を保存する文字数の上限。
 	maxUserAgentLength = 512
+	// MaxSubscriptions は、ユーザーごとの購読の数の上限 (設計書 6.2、#2374)。
+	// 通知のたびに購読の数だけ配信のジョブを作るので、1 人のユーザーが購読を増やしても、ジョブが増えすぎないようにする。
+	MaxSubscriptions = 20
 )
 
 // ErrInvalidSubscription は、購読の送り先、公開鍵、認証用の秘密のいずれかが正しくないことを表す。
@@ -104,6 +107,7 @@ func (s *Service) Keys(ctx context.Context, db sqlc.DBTX) (*Keys, error) {
 
 // Subscribe は、ユーザーの購読を保存する。同じ端末を別のユーザーが購読していたら、このユーザーの購読に移す。
 // 送り先は、プッシュサービスの https の URL に限る。
+// ユーザーの購読が MaxSubscriptions を超えたら、最後に購読し直した時刻 (updated_at) の古いものから消す (#2374)。
 func (s *Service) Subscribe(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, subscription *Subscription) error {
 	if err := validate(subscription); err != nil {
 		return err
@@ -115,7 +119,7 @@ func (s *Service) Subscribe(ctx context.Context, db sqlc.DBTX, userID uuid.UUID,
 	}
 	err := sqlc.New(db).UpsertWebPushSubscription(ctx, sqlc.UpsertWebPushSubscriptionParams{
 		ID: id.New(), UserID: userID, Endpoint: subscription.Endpoint, P256DH: subscription.P256DH, Auth: subscription.Auth,
-		UserAgent: userAgent, SessionID: subscription.SessionID, Now: s.clock.Now(),
+		UserAgent: userAgent, SessionID: subscription.SessionID, Now: s.clock.Now(), KeepOthers: MaxSubscriptions - 1,
 	})
 	if err != nil {
 		return fmt.Errorf("failed to save the web push subscription: %w", err)
