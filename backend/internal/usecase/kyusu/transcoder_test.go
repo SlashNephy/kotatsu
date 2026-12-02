@@ -437,7 +437,7 @@ func TestTranscoderRunVODDiscardsThePartialSegment(t *testing.T) {
 	src := &loopReader{data: loadTestTS(t), pos: 0}
 	done := make(chan error, 1)
 	go func() {
-		done <- transcoder.RunVOD(ctx, src, preset, kyusu.AudioFirst, dir, &kyusu.RunOptions{StartNumber: 0, Trim: 0, Cuts: []int64{0}})
+		done <- transcoder.RunVOD(ctx, src, preset, kyusu.AudioFirst, dir, &kyusu.RunOptions{StartNumber: 0, Trim: 0, Cuts: []int64{0}, Offset: 0, Origin: 0})
 	}()
 	require.Eventually(t, func() bool {
 		partial, err := filepath.Glob(filepath.Join(dir, "*.tmp"))

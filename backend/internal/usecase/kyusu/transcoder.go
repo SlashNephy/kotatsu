@@ -72,6 +72,12 @@ type RunOptions struct {
 	// Offset は、映像を変換しないプリセットで、入力の PTS に足して出力の PTS にする量 (90 kHz)。9 の倍数にする。
 	// FFmpeg はマイクロ秒で受け取るので、9 の倍数なら、ティックの数がそのまま保たれる。
 	Offset int64
+	// Origin は、映像を変換しないプリセットで、Cuts を使い切った後の区切りの起点 (出力の PTS)。
+	// k 番目のセグメントの枠の始まりにし、そこから VODSegmentDuration ごとに区切る (#2400)。
+	Origin int64
+	// Started は、映像を変換しないプリセットで、セグメントを書き始めるたびに、その番号を受け取る。nil なら呼ばない。
+	// I フレームのない枠の番号は飛ばすので、書いたセグメントの数を、ファイルが続いているかで数えられない (#2400)。
+	Started func(number int)
 }
 
 // VODSegmentDuration は、録画の仮想 HLS のセグメントの長さ。ライブ視聴と同じ 2 秒にして、シークの位置を細かく合わせる。
@@ -97,7 +103,11 @@ func (t *Transcoder) RunVOD(ctx context.Context, src io.Reader, preset *Preset, 
 	if !preset.Passthrough {
 		return t.run(ctx, src, ffmpegArgs(t.cfg, preset, audio, dir, opts), io.Discard)
 	}
-	splitter, err := ts.NewSplitter(opts.Cuts, VODSegmentDuration, func(i int) (ts.Segment, error) {
+	splitter, err := ts.NewSplitter(opts.Cuts, opts.Origin, VODSegmentDuration, func(i int) (ts.Segment, error) {
+		if opts.Started != nil {
+			opts.Started(opts.StartNumber + i)
+		}
+
 		return newSegmentFile(filepath.Join(dir, fmt.Sprintf(segmentPattern, opts.StartNumber+i)))
 	})
 	if err != nil {

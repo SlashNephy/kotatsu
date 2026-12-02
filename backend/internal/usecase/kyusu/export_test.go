@@ -3,6 +3,8 @@ package kyusu
 import (
 	"log/slog"
 	"time"
+
+	"github.com/SlashNephy/kotatsu/internal/usecase/stream"
 )
 
 // Reap は reap をテストから呼ぶ。
@@ -18,4 +20,22 @@ func (v *VOD) Reap(now time.Time) {
 // PrepareWorkDirAs は prepareWorkDir を、uid のユーザーが Kotatsu を動かしているものとしてテストから呼ぶ。
 func PrepareWorkDirAs(workDir, name string, uid int, logger *slog.Logger) (string, error) {
 	return prepareWorkDir(workDir, name, uid, logger)
+}
+
+// VODPlaylist は vodPlaylist をテストから呼ぶ。タイムシフトのように、I フレームの時間が 0 から始まらない場合を確認するのに使う。
+func VODPlaylist(keyframes []time.Duration, inProgress, passthrough, sliding bool) string {
+	return vodPlaylist(keyframes, inProgress, passthrough, sliding)
+}
+
+// NextSegment は、start 番目から書き始め、writing 番目を書き始めたエンコーダーが、dir に次に書くセグメントの番号を返す。
+func NextSegment(dir string, start, writing int) int {
+	run := &vodRun{next: start}
+	run.writing.Store(int64(writing))
+
+	return run.nextSegment(dir)
+}
+
+// PassthroughOptions は passthroughOptions をテストから呼ぶ。
+func PassthroughOptions(points []stream.Keyframe, number int) (*RunOptions, time.Duration, error) {
+	return passthroughOptions(points, number)
 }

@@ -14,20 +14,20 @@ import (
 // 区切りは、PTS の昇順の並び (cuts) で決める。PTS が cuts[0] 以上の最初の I フレームから最初のセグメントを始め、
 // I フレームの PTS が次の区切り以上になったら、その PES の先頭から次のセグメントにする。最初のセグメントより前のパケットは破棄する。
 // 区切りを飛び越えた (間の I フレームが欠けた) ときは、飛び越えた区切りの分のセグメントを作らず、届いた区切りの番号にする。
-// cuts を使い切った後は、今のセグメントを始めた I フレームから interval 以上進んだ最初の I フレームで切る。
-// 録画中の録画では、まだインデックスにない先の区切りを、この規則で決める。
+// cuts を使い切った後は、i 番目の区切りを origin + i × interval とし、その PTS に届いた最初の I フレームで切る (#2400)。
+// 録画中の録画では、まだインデックスにない先の区切りを、この規則で決める。区切りを、セグメントを始めた I フレームからでなく、
+// 決まった起点から数えるので、録画の前のほうを失っても (タイムシフトの古いチャンクを破棄しても)、同じ番号のセグメントは同じ位置で切る。
 // 各セグメントの先頭には、直前の PAT と PMT のパケットをコピーし、そのセグメントだけで再生を始められるようにする。
 type Splitter struct {
 	cuts []int64
-	// interval は、cuts を使い切った後に切る間隔 (90 kHz)。
+	// origin と interval は、cuts を使い切った後の区切りの起点と間隔 (90 kHz)。i 番目の区切りを origin + i × interval にする。
+	origin   int64
 	interval int64
 	// create は、i 番目の区切り (Cuts の添え字) から始まるセグメントの書き込み先を開く。
 	create func(i int) (Segment, error)
 
 	// next は、次のセグメントを始める区切りの添え字。
 	next int
-	// started は、今のセグメントを始めた I フレームの PTS。
-	started int64
 	// current は、書いているセグメント。置くのに失敗したセグメントも、Abort で破棄するまで持つ。
 	current Segment
 	// pending は、映像の PES の始まりから、I フレームかどうかが分かるまでのパケット。ほかの PID のパケットも、順を保ってバッファする。
@@ -61,20 +61,28 @@ type Segment interface {
 var (
 	// errNoCut は、区切りがないことを表す。
 	errNoCut = errors.New("no cut is given")
+	// errNoInterval は、cuts を使い切った後の区切りの間隔が、PTS の 1 ティックに満たないことを表す。
+	errNoInterval = errors.New("the interval of cuts must be positive")
 	// ErrAborted は、Abort した後に書こうとしたことを表す。
 	ErrAborted = errors.New("the splitter is aborted")
 )
 
-// NewSplitter は Splitter を返す。cuts は PTS (90 kHz) の昇順の並びで、空でない。interval は、cuts を使い切った後に切る間隔。
+// NewSplitter は Splitter を返す。cuts は PTS (90 kHz) の昇順の並びで、空でない。
+// origin と interval は、cuts を使い切った後の区切りの起点 (PTS) と間隔。i 番目の区切りを origin + i × interval にする。
 // create は、i 番目の区切りから始まるセグメントの書き込み先を開く。セグメントを書き終えたら、その Close を呼ぶ。
 // 書きかけで止めるときは、Abort で、そのセグメントの Abort を呼ぶ。
-func NewSplitter(cuts []int64, interval time.Duration, create func(i int) (Segment, error)) (*Splitter, error) {
+func NewSplitter(cuts []int64, origin int64, interval time.Duration, create func(i int) (Segment, error)) (*Splitter, error) {
 	if len(cuts) == 0 {
 		return nil, errNoCut
 	}
+	// 間隔は、PTS のティックにしてから確認する。1 ティックに満たない間隔は 0 になり、区切りが進まない。
+	ticks := int64(interval * PTSClock / time.Second)
+	if ticks <= 0 {
+		return nil, errNoInterval
+	}
 
 	return &Splitter{
-		cuts: cuts, interval: int64(interval * PTSClock / time.Second), create: create, next: 0, started: 0, current: nil, pending: nil, holding: false,
+		cuts: cuts, origin: origin, interval: ticks, create: create, next: 0, current: nil, pending: nil, holding: false,
 		pat: nil, pmt: nil, programs: newProgramTable(), sections: map[uint16]*sectionAssembler{}, generation: 0, video: nil,
 		carry: [PacketSize]byte{}, carryLen: 0, err: nil,
 	}, nil
@@ -244,20 +252,26 @@ func (s *Splitter) updateVideo() {
 // keyframe は、バッファしている PES が、PTS が pts の I フレームだと分かったときに呼ぶ。区切りに届いていれば、新しいセグメントを始める。
 func (s *Splitter) keyframe(pts int64) {
 	reached := -1
-	for i := s.next; i < len(s.cuts) && PTSDiff(s.cuts[i], pts) >= 0; i++ {
+	for i := s.next; PTSDiff(s.cut(i), pts) >= 0; i++ {
 		reached = i
 	}
-	if reached < 0 && s.next >= len(s.cuts) && PTSDiff(s.started, pts) >= s.interval {
-		reached = s.next
-	}
 	if reached >= 0 {
-		s.start(reached, pts)
+		s.start(reached)
 	}
 	s.flushPending()
 }
 
-// start は、今のセグメントを閉じ、i 番目の区切りから、PTS が pts の I フレームで新しいセグメントを始める。先頭に PAT と PMT をコピーする。
-func (s *Splitter) start(i int, pts int64) {
+// cut は、i 番目の区切りの PTS を返す。cuts を使い切った後は、origin から interval ごとに並べる。
+func (s *Splitter) cut(i int) int64 {
+	if i < len(s.cuts) {
+		return s.cuts[i]
+	}
+
+	return ((s.origin+int64(i)*s.interval)%ptsWrap + ptsWrap) % ptsWrap
+}
+
+// start は、今のセグメントを閉じ、i 番目の区切りから、今の I フレームで新しいセグメントを始める。先頭に PAT と PMT をコピーする。
+func (s *Splitter) start(i int) {
 	if s.current != nil {
 		if err := s.current.Close(); err != nil {
 			s.err = err
@@ -274,7 +288,6 @@ func (s *Splitter) start(i int, pts int64) {
 	}
 	s.current = w
 	s.next = i + 1
-	s.started = pts
 	s.write(s.pat)
 	s.write(s.pmt)
 }
