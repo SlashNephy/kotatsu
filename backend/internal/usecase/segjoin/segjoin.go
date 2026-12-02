@@ -126,7 +126,7 @@ func NewEnqueuer(inserter Inserter) *Enqueuer {
 }
 
 func (e *Enqueuer) OnEvent(ctx context.Context, tx pgx.Tx, event *notification.Event) error {
-	if event.Kind != domain.NotificationKindRecordingCompleted {
+	if event.Kind != domain.NotificationKindRecordingCompleted && event.Kind != domain.NotificationKindRecordingFailed {
 		return nil
 	}
 	recordingID, ok := recordingIDOf(event.Payload)
@@ -134,11 +134,19 @@ func (e *Enqueuer) OnEvent(ctx context.Context, tx pgx.Tx, event *notification.E
 		// 録画の ID のないイベントでは、何もできない。ほかの通知は配信したいので、失敗にはしない。
 		return nil
 	}
-	var args river.JobArgs = thumbnail.GenerateArgs{RecordingID: recordingID, Live: false, ThumbnailOnly: false, At: nil}
-	if join, _ := event.Payload["joinSegments"].(bool); join && segmentCount(event.Payload) > 1 {
-		args = JoinArgs{RecordingID: recordingID}
+	// 失敗した録画はつながないので、セグメントの名前を確定させる (#2449)。録画を失敗にした neko は、プールをマウントしていないことがある。
+	params := []river.InsertManyParams{{Args: SettleArgs{RecordingID: recordingID}, InsertOpts: nil}}
+	if event.Kind == domain.NotificationKindRecordingCompleted {
+		// つなぐときは、つないだファイルへの置き換えのジョブが名前を確定させる。つながないときは、録画を終えた mikan が確定させているが、
+		// 確定できなかったときのために、確定させるジョブも投入する。
+		params = append(params, river.InsertManyParams{
+			Args: thumbnail.GenerateArgs{RecordingID: recordingID, Live: false, ThumbnailOnly: false, At: nil}, InsertOpts: nil,
+		})
+		if join, _ := event.Payload["joinSegments"].(bool); join && segmentCount(event.Payload) > 1 {
+			params = []river.InsertManyParams{{Args: JoinArgs{RecordingID: recordingID}, InsertOpts: nil}}
+		}
 	}
-	if _, err := e.inserter.InsertManyTx(ctx, tx, []river.InsertManyParams{{Args: args, InsertOpts: nil}}); err != nil {
+	if _, err := e.inserter.InsertManyTx(ctx, tx, params); err != nil {
 		return fmt.Errorf("failed to enqueue the job after the recording: %w", err)
 	}
 
@@ -270,8 +278,8 @@ func (w *JoinWorker) work(ctx context.Context, job *river.Job[JoinArgs]) error {
 	segments := split(files)
 	logger := w.logger.With(slog.String("recording_id", recording.ID.String()))
 	if len(segments) < 2 {
-		// つなぐものがなければ、画像だけを作る。
-		return w.enqueue(ctx, thumbnail.GenerateArgs{RecordingID: recording.ID, Live: false, ThumbnailOnly: false, At: nil})
+		// つなぐものがなければ、名前を確定させて (#2449)、画像だけを作る。
+		return w.keepSplit(ctx, logger, recording.ID)
 	}
 
 	first := segments[0]
@@ -284,7 +292,7 @@ func (w *JoinWorker) work(ctx context.Context, job *river.Job[JoinArgs]) error {
 		// 書いても閾値を下回らない空きがなければ、分けたまま残す (#515)。
 		logger.WarnContext(ctx, "kept the recording split; the storage pool does not have room for the joined file", slog.String("pool_id", first.PoolID))
 
-		return w.enqueue(ctx, thumbnail.GenerateArgs{RecordingID: recording.ID, Live: false, ThumbnailOnly: false, At: nil})
+		return w.keepSplit(ctx, logger, recording.ID)
 	}
 	outPath, err := w.store.Path(first.PoolID, first.Path+tempSuffix)
 	if err != nil {
@@ -296,7 +304,7 @@ func (w *JoinWorker) work(ctx context.Context, job *river.Job[JoinArgs]) error {
 		logger.WarnContext(ctx, "kept the recording split; the segments do not overlap packet by packet", slog.Any("error", err))
 		_ = os.Remove(outPath)
 
-		return w.enqueue(ctx, thumbnail.GenerateArgs{RecordingID: recording.ID, Live: false, ThumbnailOnly: false, At: nil})
+		return w.keepSplit(ctx, logger, recording.ID)
 	}
 	if err != nil {
 		_ = os.Remove(outPath)
@@ -463,6 +471,16 @@ func split(files []sqlc.RecordingFile) []*sqlc.RecordingFile {
 	return segments
 }
 
+// keepSplit は、つながずに分けたまま残す録画の、セグメントの名前を確定させ (#2449)、画像を作るジョブを投入する。
+// 録画ごとのロックは、呼ぶ側が持つ。
+func (w *JoinWorker) keepSplit(ctx context.Context, logger *slog.Logger, recordingID uuid.UUID) error {
+	if err := settle(ctx, w.pool, w.store, logger, recordingID); err != nil {
+		return fmt.Errorf("failed to settle the recording files: %w", err)
+	}
+
+	return w.enqueue(ctx, thumbnail.GenerateArgs{RecordingID: recordingID, Live: false, ThumbnailOnly: false, At: nil})
+}
+
 // enqueue は、ジョブを投入する。
 func (w *JoinWorker) enqueue(ctx context.Context, args river.JobArgs) error {
 	return pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
@@ -496,7 +514,8 @@ func FinalizePending(ctx context.Context, db rowQuerier, recordingID uuid.UUID) 
 	return pending, nil
 }
 
-// FinalizeWorker は、つないだファイルを最初のセグメントの名前に置き換え、つないだ元のファイルを消して、インデックスを作り直させる。
+// FinalizeWorker は、つないだファイルを最初のセグメントの名前に置き換え、つないだ元のファイルを消して、名前を確定させ (#2449)、
+// インデックスを作り直させる。
 type FinalizeWorker struct {
 	river.WorkerDefaults[FinalizeArgs]
 
@@ -504,6 +523,7 @@ type FinalizeWorker struct {
 	conns    connAcquirer
 	store    *kago.Store
 	inserter Inserter
+	logger   *slog.Logger
 }
 
 var _ river.Worker[FinalizeArgs] = new(FinalizeWorker)
@@ -512,9 +532,11 @@ var _ river.Worker[FinalizeArgs] = new(FinalizeWorker)
 func NewFinalizeWorker(db interface {
 	txBeginner
 	connAcquirer
-}, store *kago.Store, inserter Inserter,
+}, store *kago.Store, inserter Inserter, logger *slog.Logger,
 ) *FinalizeWorker {
-	return &FinalizeWorker{WorkerDefaults: river.WorkerDefaults[FinalizeArgs]{}, pool: db, conns: db, store: store, inserter: inserter}
+	return &FinalizeWorker{
+		WorkerDefaults: river.WorkerDefaults[FinalizeArgs]{}, pool: db, conns: db, store: store, inserter: inserter, logger: logger,
+	}
 }
 
 // Work は、録画ごとの advisory lock を取ってから、つないだファイルに置き換える。
@@ -577,6 +599,11 @@ func (w *FinalizeWorker) work(ctx context.Context, job *river.Job[FinalizeArgs])
 		if err := w.store.Remove(file.PoolID, file.Path, file.ID); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("failed to remove the joined segment %s: %w", file.Path, err)
 		}
+	}
+
+	// つないだファイルの名前を確定させる (#2449)。やり直したときは、もう確定させてある。
+	if err := settle(ctx, w.pool, w.store, w.logger.With(slog.String("recording_id", job.Args.RecordingID.String())), job.Args.RecordingID); err != nil {
+		return fmt.Errorf("failed to settle the joined file: %w", err)
 	}
 
 	// つないだファイルのインデックスと集計、画像を作り直す。解析のジョブが、終わったら画像のジョブを投入する。

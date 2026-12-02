@@ -153,7 +153,8 @@ func (l *Library) plan(
 	n := 0
 	for i := range files {
 		// プールにあった TS を取り込んだファイルは、Kotatsu が名前を付けたものではないので、付け直さない (#1734)。
-		if files[i].Kind != segmentKind || files[i].External {
+		// 名前が確定していないファイル (#2449) も、確定させる処理が名前を決めるので、付け直さない。
+		if files[i].Kind != segmentKind || files[i].External || kago.IsPart(files[i].Path) {
 			continue
 		}
 		n++
@@ -231,6 +232,13 @@ func destination(checker *kago.Checker, taken map[string]bool, poolID, from, dir
 		exists, err := checker.Exists(poolID, to)
 		if err != nil {
 			return path.Join(dir, kago.SequencedName(name, start)), true
+		}
+		// ほかの録画が書いている途中の名前は、kago.Store.Rename と同じく、ふさがっているとみなす (#2449)。
+		if !exists {
+			exists, err = checker.Exists(poolID, to+kago.PartSuffix)
+			if err != nil {
+				return path.Join(dir, kago.SequencedName(name, start)), true
+			}
 		}
 		if !exists {
 			return to, true

@@ -254,7 +254,6 @@ func TestReapPromotionsWorker(t *testing.T) {
 
 	f := newFixture(t)
 	ctx := t.Context()
-	require.NoError(t, jobs.Migrate(ctx, slog.New(slog.DiscardHandler), f.pool))
 	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	promote := func(start time.Time) uuid.UUID {

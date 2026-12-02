@@ -3,6 +3,7 @@ package kago_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -116,9 +117,10 @@ func TestRenderName(t *testing.T) {
 		},
 		{
 			// 3 バイトの文字を 200 文字並べ、600 バイトにする。
-			name:   "a long title is cut at a character boundary",
-			data:   data{Date: date, Channel: channel, Title: strings.Repeat("あ", 200)},
-			maxLen: 255,
+			name: "a long title is cut at a character boundary",
+			data: data{Date: date, Channel: channel, Title: strings.Repeat("あ", 200)},
+			// 名前が確定する前は .part を付けるので (#2449)、その 5 バイトを空ける。
+			maxLen: 250,
 		},
 	}
 	for _, tt := range tests {
@@ -152,9 +154,9 @@ func TestRenderName(t *testing.T) {
 		t.Parallel()
 
 		// 切る位置の直前に全角空白が来るようにする。名前の先頭 (日付とチャンネルと空白) は 34 バイトで、
-		// 上限の 255 バイトから ".m2ts" を引いた 250 バイトまでに入れる。
-		// 34 + 3×71 + 3 (全角空白) = 250 バイトで、次の文字を足すと 253 バイトになるので、全角空白の直後で切れる。
-		long := strings.Repeat("あ", 71) + "\u3000" + strings.Repeat("い", 20)
+		// 上限の 255 バイトから ".part" と ".m2ts" を引いた 245 バイトまでに入れる。
+		// 34 + 3×69 + 3 (全角空白) = 244 バイトで、次の文字を足すと 247 バイトになるので、全角空白の直後で切れる。
+		long := strings.Repeat("あ", 69) + "\u3000" + strings.Repeat("い", 20)
 		name, err := kago.RenderName(tmpl, data{Date: date, Channel: channel, Title: long}, ".m2ts")
 		require.NoError(t, err)
 		assert.NotContains(t, name, "\u3000.m2ts", "the trailing ideographic space must be trimmed")
@@ -176,8 +178,9 @@ func TestRenderName(t *testing.T) {
 func TestCreate(t *testing.T) {
 	t.Parallel()
 
-	longName := strings.Repeat("あ", 83) + ".m2ts"
-	require.LessOrEqual(t, len(longName), 255)
+	// 名前の上限は、.part の 5 バイトを空けた 250 バイト (#2449)。
+	longName := strings.Repeat("あ", 81) + ".m2ts"
+	require.LessOrEqual(t, len(longName), 250)
 
 	tests := []struct {
 		name  string
@@ -215,8 +218,8 @@ func TestCreate(t *testing.T) {
 			count: 2,
 			wantRel: []string{
 				longName,
-				// 255 バイトから " (2)" と ".m2ts" の 9 バイトを引いた 246 バイトに、3 バイトの文字が 82 文字入る。
-				strings.Repeat("あ", 82) + " (2).m2ts",
+				// 250 バイトから " (2)" と ".m2ts" の 9 バイトを引いた 241 バイトに、3 バイトの文字が 80 文字入る。
+				strings.Repeat("あ", 80) + " (2).m2ts",
 			},
 		},
 	}
@@ -510,4 +513,162 @@ func linkIfDistinct(t *testing.T, target, name string) {
 		return
 	}
 	require.NoError(t, os.Link(target, name))
+}
+
+// partName と sequencedPartName は、名前が確定する前の録画ファイルの名前 (#2449)。
+const (
+	partName          = fileName + kago.PartSuffix
+	sequencedPartName = "番組 (2).m2ts" + kago.PartSuffix
+)
+
+// TestCreatePart は、名前が確定する前の録画ファイルを .part を付けて作り、.part の付いた名前と付かない名前の
+// どちらかがあれば、次の連番にすることを確認する (#2449)。
+func TestCreatePart(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// existing は、先に置いておくファイル。
+		existing []string
+		want     string
+	}{
+		{
+			name:     "no file with the name",
+			existing: []string{},
+			want:     partName,
+		},
+		{
+			name:     "a settled file takes the name",
+			existing: []string{fileName},
+			want:     sequencedPartName,
+		},
+		{
+			name:     "a file being written takes the name",
+			existing: []string{partName},
+			want:     sequencedPartName,
+		},
+		{
+			name:     "both forms take their names",
+			existing: []string{fileName, sequencedPartName},
+			want:     "番組 (3).m2ts.part",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mount := t.TempDir()
+			for _, name := range tt.existing {
+				require.NoError(t, os.WriteFile(filepath.Join(mount, name), nil, 0o600))
+			}
+			store := kago.New(map[string]string{poolMain: mount}, nil)
+
+			f, rel, err := store.CreatePart(poolMain, "", fileName)
+			require.NoError(t, err)
+			require.NoError(t, f.Close())
+			assert.Equal(t, tt.want, rel)
+			assert.Equal(t, filepath.Join(mount, rel), f.Name())
+			entries, err := os.ReadDir(mount)
+			require.NoError(t, err)
+			assert.Len(t, entries, len(tt.existing)+1, "no other file is left behind")
+		})
+	}
+}
+
+// TestSettle は、.part を外して確定した名前に移し、確定した名前がふさがっていれば次の連番に移すことを確認する (#2449)。
+func TestSettle(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		existing []string
+		rel      string
+		want     string
+		wantErr  error
+	}{
+		{
+			name:     "removes the suffix",
+			existing: []string{"GR/番組.m2ts.part"},
+			rel:      "GR/番組.m2ts.part",
+			want:     "GR/番組.m2ts",
+		},
+		{
+			name:     "a settled file is not overwritten",
+			existing: []string{partName, fileName},
+			rel:      partName,
+			want:     "番組 (2).m2ts",
+		},
+		{
+			name:     "a name another recording is writing is skipped",
+			existing: []string{partName, fileName, sequencedPartName},
+			rel:      partName,
+			want:     "番組 (3).m2ts",
+		},
+		{
+			name:     "a path without the suffix is kept",
+			existing: []string{fileName},
+			rel:      fileName,
+			want:     fileName,
+		},
+		{
+			name:     "a file already settled is found",
+			existing: []string{fileName},
+			rel:      partName,
+			want:     fileName,
+		},
+		{
+			name:     "a missing file",
+			existing: []string{},
+			rel:      partName,
+			wantErr:  os.ErrNotExist,
+		},
+		{
+			name:     "a path outside the pool",
+			existing: []string{},
+			rel:      "../番組.m2ts.part",
+			wantErr:  kago.ErrInvalidPath,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mount := t.TempDir()
+			for _, name := range tt.existing {
+				require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(mount, name)), 0o755))
+				require.NoError(t, os.WriteFile(filepath.Join(mount, name), []byte(name), 0o600))
+			}
+			store := kago.New(map[string]string{poolMain: mount}, nil)
+
+			got, err := store.Settle(poolMain, tt.rel)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+			body, err := os.ReadFile(filepath.Join(mount, got))
+			require.NoError(t, err)
+			if kago.IsPart(tt.rel) && slices.Contains(tt.existing, tt.rel) {
+				assert.Equal(t, tt.rel, string(body), "the file being written is the one moved")
+				_, err = os.Stat(filepath.Join(mount, tt.rel))
+				require.ErrorIs(t, err, os.ErrNotExist)
+			}
+		})
+	}
+}
+
+// TestRenameSkipsANameBeingWritten は、移す先の名前で、ほかの録画が .part を付けて書いている途中なら、次の連番に移すことを確認する (#2449)。
+func TestRenameSkipsANameBeingWritten(t *testing.T) {
+	t.Parallel()
+
+	mount := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(mount, "古い名前.m2ts"), nil, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(mount, "新しい名前.m2ts.part"), nil, 0o600))
+	store := kago.New(map[string]string{poolMain: mount}, nil)
+
+	got, err := store.Rename(poolMain, "古い名前.m2ts", "", "新しい名前.m2ts", 1)
+	require.NoError(t, err)
+	assert.Equal(t, "新しい名前 (2).m2ts", got)
 }

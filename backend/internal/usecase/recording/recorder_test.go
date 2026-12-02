@@ -298,7 +298,9 @@ func TestRecorderRecordsUntilPlannedEnd(t *testing.T) {
 	got, _ := f.recording(t, reservationID)
 	assert.Equal(t, string(domain.RecordingStateRecording), got.state)
 	// 書いている間も、最終的な保存先のファイルが伸びていく (追っかけ再生のため)。
+	// 名前が確定するまでは、コピーする側が除けるよう、.part を付けておく (#2449)。
 	segment := f.files(t, reservationID)[0]
+	assert.True(t, strings.HasSuffix(segment.path, ".m2ts"+kago.PartSuffix), segment.path)
 	require.Eventually(t, func() bool {
 		info, err := os.Stat(filepath.Join(dir, segment.path))
 
@@ -324,7 +326,9 @@ func TestRecorderRecordsUntilPlannedEnd(t *testing.T) {
 	var serviceName, programName string
 	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT s.name, r.name FROM reservations r JOIN services s ON s.id = r.service_id WHERE r.id = $1",
 		reservationID).Scan(&serviceName, &programName))
+	// 録画を終えたら、.part を外して名前を確定させる (#2449)。
 	assert.Equal(t, "2026-10-10 2230 "+serviceName+" "+programName+".m2ts", segment.path)
+	assert.NoFileExists(t, filepath.Join(dir, segment.path+kago.PartSuffix))
 	// セグメントには、ストリームを受信していたチューナー (空いていた最初の GR のチューナー) を残す (#1467)。
 	var tunerIndex *int64
 	var tunerName *string
@@ -1501,31 +1505,54 @@ func (r *tickingReader) Close() error {
 
 // TestRecorderReconnects は、予定の終わりの前にストリームが切れたら、開き直して新しいセグメントに書き、
 // 途切れた区間を記録して、録画を一部のみにすることを確認する (設計書 5.2、5.5)。
+// 分かれたセグメントの名前は、つなぐなら、つないだファイルへの置き換えのジョブが確定させるので、.part を付けたまま残し、
+// つながないなら、録画を終えるときに確定させる (#2449)。
 func TestRecorderReconnects(t *testing.T) {
 	t.Parallel()
 
 	data, err := os.ReadFile("../../../testdata/ts/test.ts")
 	require.NoError(t, err)
-	f := newFixture(t)
-	reservationID := f.reserve(t, 0)
-	opened := new(atomic.Int32)
-	recorder, _ := f.newRecorder(t, flakyStream{head: data[:188*1000], data: data, opened: opened, reopen: func() { f.clock.Advance(time.Second) }}, nil)
-	_, done := f.session(t, recorder, reservationID)
-	f.clock.Advance(plannedStart().Sub(f.clock.Now()))
-	require.Eventually(t, func() bool {
-		return f.segments(t, reservationID) == 2
-	}, waitTimeout, 10*time.Millisecond)
-	f.clock.Advance(time.Hour)
+	tests := []struct {
+		name     string
+		join     bool
+		wantPart bool
+	}{
+		{name: "つなぐなら、名前を確定させずに残す", join: true, wantPart: true},
+		{name: "つながないなら、名前を確定させる", join: false, wantPart: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	require.NoError(t, wait(t, done))
-	assert.Equal(t, int32(2), opened.Load())
-	got, _ := f.recording(t, reservationID)
-	assert.Equal(t, string(domain.RecordingStatePartial), got.state)
-	// 途中で切れたエラーは、録画が失敗しなかったので残さない (#1467)。
-	assert.Nil(t, f.failureDetail(t, reservationID))
-	assert.Equal(t, gapsAndLost{gaps: 1, programLost: false}, f.gapsAndLost(t, reservationID))
-	for _, file := range f.files(t, reservationID) {
-		assert.True(t, file.closed, file.path)
+			f := newFixture(t)
+			reservationID := f.reserve(t, 0)
+			_, err := f.pool.Exec(t.Context(), "UPDATE reservations SET settings = jsonb_build_object('joinSegments', $1::boolean) WHERE id = $2",
+				tt.join, reservationID)
+			require.NoError(t, err)
+			opened := new(atomic.Int32)
+			recorder, dir := f.newRecorder(t, flakyStream{head: data[:188*1000], data: data, opened: opened, reopen: func() { f.clock.Advance(time.Second) }}, nil)
+			_, done := f.session(t, recorder, reservationID)
+			f.clock.Advance(plannedStart().Sub(f.clock.Now()))
+			require.Eventually(t, func() bool {
+				return f.segments(t, reservationID) == 2
+			}, waitTimeout, 10*time.Millisecond)
+			f.clock.Advance(time.Hour)
+
+			require.NoError(t, wait(t, done))
+			assert.Equal(t, int32(2), opened.Load())
+			got, _ := f.recording(t, reservationID)
+			assert.Equal(t, string(domain.RecordingStatePartial), got.state)
+			// 途中で切れたエラーは、録画が失敗しなかったので残さない (#1467)。
+			assert.Nil(t, f.failureDetail(t, reservationID))
+			assert.Equal(t, gapsAndLost{gaps: 1, programLost: false}, f.gapsAndLost(t, reservationID))
+			files := f.files(t, reservationID)
+			require.Len(t, files, 2)
+			for _, file := range files {
+				assert.True(t, file.closed, file.path)
+				assert.Equal(t, tt.wantPart, kago.IsPart(file.path), file.path)
+				assert.FileExists(t, filepath.Join(dir, file.path))
+			}
+		})
 	}
 }
 

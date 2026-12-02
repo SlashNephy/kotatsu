@@ -37,6 +37,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/notification"
 	"github.com/SlashNephy/kotatsu/internal/usecase/reserve"
 	"github.com/SlashNephy/kotatsu/internal/usecase/scramble"
+	"github.com/SlashNephy/kotatsu/internal/usecase/segjoin"
 	"github.com/SlashNephy/kotatsu/internal/usecase/servicelogo"
 	"github.com/SlashNephy/kotatsu/internal/usecase/tunerstate"
 	"github.com/SlashNephy/kotatsu/internal/usecase/videoformat"
@@ -790,29 +791,7 @@ func (r *Recorder) finishBare(
 				state, reason = domain.RecordingStateCompleted, ""
 			}
 		}
-		err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-			q := sqlc.New(tx)
-			generation, err := q.LockRecordingAssignmentGeneration(ctx, assignment.ID)
-			switch {
-			case errors.Is(err, pgx.ErrNoRows):
-			case err != nil:
-				return fmt.Errorf("failed to lock the recording assignment: %w", err)
-			case generation != assignment.Generation:
-				return errSuperseded
-			}
-			var failure *domain.RecordingFailureReason
-			if reason != "" {
-				failure = new(reason)
-			}
-			if err := q.FinishRecording(ctx, sqlc.FinishRecordingParams{
-				State: state, FailureReason: failure, FailureDetail: nonEmpty(detail), Now: &now, ID: recording.ID,
-			}); err != nil {
-				return fmt.Errorf("failed to finish the recording: %w", err)
-			}
-			_, err = notify.Publish(ctx, tx, r.clock, notify.RecordingsChannel)
-
-			return err
-		})
+		err := r.finishBareOnce(ctx, assignment, recording.ID, state, reason, detail, now)
 		if errors.Is(err, errSuperseded) {
 			return nil
 		}
@@ -822,6 +801,48 @@ func (r *Recorder) finishBare(
 
 		return err
 	})
+}
+
+// finishBareOnce は、今の世代の mikan なら、録画のセグメントの名前を確定させ (#2449)、録画を state で終える。
+// 今の世代でなければ errSuperseded を返す。終えられなければ、確定させて移したファイルを元に戻す。
+func (r *Recorder) finishBareOnce(
+	ctx context.Context, assignment *Assignment, recordingID uuid.UUID, state domain.RecordingState, reason domain.RecordingFailureReason,
+	detail string, now time.Time,
+) error {
+	var settlement *segjoin.Settlement
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		q := sqlc.New(tx)
+		generation, err := q.LockRecordingAssignmentGeneration(ctx, assignment.ID)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+		case err != nil:
+			return fmt.Errorf("failed to lock the recording assignment: %w", err)
+		case generation != assignment.Generation:
+			return errSuperseded
+		}
+		// 通知しないので、つなぐジョブも、名前を確定させるジョブも投入されない。ここで確定させる。
+		settlement, err = r.settleFiles(ctx, tx, recordingID, false)
+		if err != nil {
+			return err
+		}
+		var failure *domain.RecordingFailureReason
+		if reason != "" {
+			failure = new(reason)
+		}
+		if err := q.FinishRecording(ctx, sqlc.FinishRecordingParams{
+			State: state, FailureReason: failure, FailureDetail: nonEmpty(detail), Now: &now, ID: recordingID,
+		}); err != nil {
+			return fmt.Errorf("failed to finish the recording: %w", err)
+		}
+		_, err = notify.Publish(ctx, tx, r.clock, notify.RecordingsChannel)
+
+		return err
+	})
+	if err != nil {
+		settlement.Undo(ctx, r.logger)
+	}
+
+	return err
 }
 
 // finishOnce は、finish を 1 度だけ試す。
@@ -1141,7 +1162,8 @@ func (r *Recorder) createFile(
 		case err != nil:
 			return "", nil, "", domain.RecordingFailureReasonStorageUnavailable, err
 		}
-		file, rel, err := r.store.Create(pool.ID, dir, base)
+		// 名前は、録画を終えるか、つないだときに確定させる (設計書 5.2、#2449)。
+		file, rel, err := r.store.CreatePart(pool.ID, dir, base)
 		if err == nil {
 			return pool.ID, file, rel, "", nil
 		}
@@ -2088,6 +2110,7 @@ func (r *Recorder) complete(
 ) error {
 	// 録画設定は、トランザクションの外で先に読む。トランザクションの中でプールから別の接続を借りると、接続が足りないときに詰まる。
 	settings := r.completionSettings(ctx, assignment)
+	var settlement *segjoin.Settlement
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		// 引き継ぎの最中に予定の終わりが来ると、古い mikan と新しい mikan の両方が録画を終えようとする。
@@ -2099,6 +2122,12 @@ func (r *Recorder) complete(
 			return fmt.Errorf("failed to lock the recording assignment: %w", err)
 		case generation != assignment.Generation:
 			return errSuperseded
+		}
+		// 名前は、今の世代と確認してから確定させる。引き継いだ mikan が書いている途中のセグメントの名前を、確定させないためである。
+		// 完了の通知に、確定させた名前を載せるため、通知より先に確定させる。
+		settlement, err = r.settleFiles(ctx, tx, recordingID, state != domain.RecordingStateFailed && settings.JoinSegments)
+		if err != nil {
+			return err
 		}
 		now := at
 		var failure *domain.RecordingFailureReason
@@ -2157,6 +2186,9 @@ func (r *Recorder) complete(
 
 		return notification.EmitTo(ctx, tx, r.clock, domain.NotificationKindRecordingCompleted, payload, target.Audience)
 	})
+	if err != nil {
+		settlement.Undo(ctx, r.logger)
+	}
 	if errors.Is(err, errSuperseded) {
 		r.logger.InfoContext(ctx, "another mikan took over the recording; leaving it to finish", slog.String("recording_id", recordingID.String()))
 
@@ -2167,6 +2199,33 @@ func (r *Recorder) complete(
 	}
 
 	return nil
+}
+
+// settleFiles は、録画を終えるトランザクション tx の中で、録画のセグメントの名前を確定させる (設計書 5.2、#2449)。
+// join (完了した録画で、録画設定がつなぐ) で、書いたもののあるセグメントが 2 つ以上あれば、つないだファイルへの置き換えのジョブが
+// 確定させるので、何もしない。ほかのジョブがファイルを読んでいるなどで確定できなくても、録画は終える。録画の完了と失敗のイベントで
+// 投入する、名前を確定させるジョブ (segjoin.SettleArgs) が確定させる。DB のエラーで tx を続けられなければ、エラーを返す。
+// tx を終えられなかったら、返した Settlement の Undo で、移したファイルを元に戻す。
+func (r *Recorder) settleFiles(ctx context.Context, tx pgx.Tx, recordingID uuid.UUID, join bool) (*segjoin.Settlement, error) {
+	if join {
+		segments, err := sqlc.New(tx).ListRecordingSegments(ctx, recordingID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to list the recording files: %w", err)
+		}
+		if len(segments) > 1 {
+			return new(segjoin.Settlement), nil
+		}
+	}
+	logger := r.logger.With(slog.String("recording_id", recordingID.String()))
+	settlement, err := segjoin.SettleInTx(ctx, tx, r.store, logger, recordingID)
+	if err != nil && (isDatabaseError(err) || database.IsUnavailable(err)) {
+		return settlement, err
+	}
+	if err != nil {
+		logger.WarnContext(ctx, "failed to settle the recording file names; leaving them to a job", slog.Any("error", err))
+	}
+
+	return settlement, nil
 }
 
 // judgeScramble は、スクランブルされたまま録れたかを判定して録画 (recording の警告のフラグも) に記録し、警告なら完了の通知の payload に添え、

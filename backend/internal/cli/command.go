@@ -199,6 +199,7 @@ func jobWorkers(deps *Deps, logger *slog.Logger) (*river.Workers, []*river.Perio
 	river.AddWorker(workers, media.analyze)
 	river.AddWorker(workers, media.join)
 	river.AddWorker(workers, media.finalize)
+	river.AddWorker(workers, media.settle)
 	river.AddWorker(workers, media.cmDetect)
 	river.AddWorker(workers, media.captions)
 	river.AddWorker(workers, media.aribCaptions)
