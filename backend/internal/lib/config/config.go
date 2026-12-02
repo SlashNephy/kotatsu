@@ -120,7 +120,7 @@ func DefaultPrivateNetworks() []string {
 
 // Metrics は /metrics の設定。
 type Metrics struct {
-	// Listen は /metrics の待ち受けアドレス。API とは別のアドレスで公開する。
+	// Listen は /metrics の待ち受けアドレス。API とは別のアドレスで公開する。既定はループバック (127.0.0.1:9090)。
 	Listen string `yaml:"listen"`
 	// Pprof なら、同じ待ち受けで /debug/pprof/ を返す (#1959)。プロセスの中を調査するときだけ有効にする。
 	// 認証をかけないので、待ち受けを外に出している構成では有効にしない。
@@ -479,7 +479,8 @@ func Default() *Config {
 			AllowedHosts:            []string{},
 		},
 		Metrics: Metrics{
-			Listen: ":9090",
+			// 認証も送信元の制限もないので、既定ではループバックで待ち受ける (#2379)。
+			Listen: "127.0.0.1:9090",
 			Pprof:  false,
 		},
 		Database: Database{
