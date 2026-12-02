@@ -225,7 +225,7 @@ type ContinueWatchingLibraryFile {
   fileId: String!
   "ライブラリの名前。libraryFile に渡す。"
   library: String!
-  "ライブラリの中のパス。libraryFile に渡す。Google Drive では、Drive のファイルの ID。"
+  "ライブラリの中のパス。libraryFile に渡す。"
   path: String!
   "ファイルの名前。"
   name: String!

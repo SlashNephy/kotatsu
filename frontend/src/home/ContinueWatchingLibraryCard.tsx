@@ -16,9 +16,9 @@ export type ContinueWatchingLibraryFileData = {
   library: string;
   path: string;
   name: string;
-  // positionMs は、保存した再生位置 (watchPositionMs)。Int64 は Relay の型では any になるので、受け取ってから数に直す。
-  positionMs: unknown;
-  durationMs?: unknown;
+  // positionMs は、保存した再生位置 (watchPositionMs、ミリ秒)。
+  positionMs: number;
+  durationMs?: number | null;
   // imageUrl は、代表画像の URL のパス (thumbnailUrl)。まだ作っていなければ、読み込めずにアイコンを出す。
   imageUrl: string;
 };
@@ -41,9 +41,7 @@ export function ContinueWatchingLibraryCard({ file, first }: Props) {
   `);
   const label = t('home.removeContinueWatching', { name: file.name });
   const progress =
-    file.durationMs == null
-      ? null
-      : watchProgress(Number(file.positionMs), Number(file.durationMs) / 1000);
+    file.durationMs == null ? null : watchProgress(file.positionMs, file.durationMs / 1000);
 
   return (
     <div className={classes.root}>

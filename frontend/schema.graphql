@@ -1385,7 +1385,7 @@ type ContinueWatchingLibraryFile {
   """
   library: String!
   """
-  ライブラリの中のパス。libraryFile に渡す。Google Drive では、Drive のファイルの ID。
+  ライブラリの中のパス。libraryFile に渡す。
   """
   path: String!
   """

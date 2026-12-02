@@ -767,7 +767,7 @@ type ContinueWatchingLibraryFile struct {
 	FileID string `json:"fileId"`
 	// ライブラリの名前。libraryFile に渡す。
 	Library string `json:"library"`
-	// ライブラリの中のパス。libraryFile に渡す。Google Drive では、Drive のファイルの ID。
+	// ライブラリの中のパス。libraryFile に渡す。
 	Path string `json:"path"`
 	// ファイルの名前。
 	Name string `json:"name"`
