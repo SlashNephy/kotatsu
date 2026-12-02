@@ -30,6 +30,7 @@ import {
   useUrlText,
   zonedFormat,
 } from '../futon';
+import { playFromStart } from '../captures/playFrom';
 import { isUnauthenticated } from '../relay/environment';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { useCaptureFileNameTemplate } from '../yunomi/captureFileNameTemplate';
@@ -331,7 +332,7 @@ function CaptureCard({ capture, onDeleted }: { capture: Capture; onDeleted: () =
   );
 }
 
-// RecordingLink は、キャプチャを撮った録画へのリンク。撮った位置が分かれば、その場面から再生する。分からなければ、録画の詳細を開く。
+// RecordingLink は、キャプチャを撮った録画へのリンク。撮った位置が分かれば、その少し前から再生する。分からなければ、録画の詳細を開く。
 function RecordingLink({
   recordingId,
   position,
@@ -352,7 +353,7 @@ function RecordingLink({
             {...props}
             to="/play/recording/$recordingId"
             params={{ recordingId }}
-            search={{ t: Math.floor(position) }}
+            search={{ t: playFromStart(position) }}
           />
         )
       }
