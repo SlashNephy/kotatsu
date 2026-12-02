@@ -240,10 +240,17 @@ func TestStreamerWriteContinuesAfterJoin(t *testing.T) {
 		pieces int
 		// removed は、流し始めた後に消えるセグメントの数 (最初のセグメントは消えずに置き換わる)。消えた後は開けない。
 		removed int
+		// growing は、録画を開いた時点で、最初のセグメントを書いている途中だった (大きさが分からない) かどうか。
+		growing bool
+		// pending は、つないだファイルを開いても、まだ置き換わる前の小さいファイルが開く回数。DB の記録を書き換えてから、
+		// 後片付けのジョブがファイルを置き換えるまでの間に当たる。
+		pending int
 	}{
-		{name: "2 つ目を開く前に消えた", replaced: true, pieces: 3, removed: 2},
-		{name: "最初のセグメントを流し終えた後につないだ", replaced: false, pieces: 1, removed: 0},
-		{name: "2 つ目を流し終えた後に消えた", replaced: false, pieces: 2, removed: 0},
+		{name: "2 つ目を開く前に消えた", replaced: true, pieces: 3, removed: 2, growing: false, pending: 0},
+		{name: "最初のセグメントを流し終えた後につないだ", replaced: false, pieces: 1, removed: 0, growing: false, pending: 0},
+		{name: "2 つ目を流し終えた後に消えた", replaced: false, pieces: 2, removed: 0, growing: false, pending: 0},
+		{name: "書いている途中だった最初のセグメントを流し終えた後につないだ", replaced: false, pieces: 1, removed: 0, growing: true, pending: 0},
+		{name: "つないだファイルに置き換わるのを待つ", replaced: false, pieces: 1, removed: 0, growing: false, pending: 3},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -259,12 +266,23 @@ func TestStreamerWriteContinuesAfterJoin(t *testing.T) {
 			// つないだファイルは、最初のセグメントと同じ ID で、3 つを続けたもの。
 			joinedName := filepath.Join(t.TempDir(), "joined.ts")
 			require.NoError(t, os.WriteFile(joinedName, all, 0o600))
+			firstOpener := first.opener
+			opens := 0
 			joined := &segment{
 				id: first.id, startedAt: origin, endedAt: third.endedAt, index: []ts.IndexEntry{}, size: int64(len(all)),
-				opener: func(context.Context) (File, error) { return os.Open(joinedName) },
+				opener: func(ctx context.Context) (File, error) {
+					if opens++; opens <= tt.pending {
+						return firstOpener(ctx)
+					}
+
+					return os.Open(joinedName)
+				},
 			}
 			if tt.replaced {
 				first.opener = joined.opener
+			}
+			if tt.growing {
+				first.open, first.size = true, -1
 			}
 			missing := func(context.Context) (File, error) {
 				return nil, &fs.PathError{Op: "open", Path: "segment.ts", Err: os.ErrNotExist}
@@ -284,6 +302,7 @@ func TestStreamerWriteContinuesAfterJoin(t *testing.T) {
 			var out bytes.Buffer
 			require.NoError(t, newStreamer(nil, time.Millisecond).write(t.Context(), &out, tl, pieces))
 			assert.Equal(t, tagsOf(all), tagsOf(out.Bytes()))
+			assert.GreaterOrEqual(t, opens, tt.pending, "the stream waits until the joined file replaces the first segment")
 		})
 	}
 }

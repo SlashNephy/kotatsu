@@ -420,9 +420,9 @@ func (s *streamer) following(ctx context.Context, tl timeline, last *segment, en
 	}
 	position := slices.IndexFunc(segments, func(seg *segment) bool { return seg.id == last.id })
 	if replacedByJoin(segments, position, last) {
-		pieces, ok, err := continueJoined(loadCtx, tl, last, end)
+		pieces, wait, ok, err := s.continueJoined(loadCtx, tl, last, end)
 		if err != nil || ok {
-			return pieces, false, err
+			return pieces, wait, err
 		}
 	}
 	if position < 0 {
@@ -464,9 +464,10 @@ func (s *streamer) following(ctx context.Context, tl timeline, last *segment, en
 }
 
 // replacedByJoin は、流し終えたセグメント last が、セグメントをつないで置き換わったかもしれないかを返す (#2398)。
-// position は、今の並び segments での last の添え字で、なければ -1。行が消えたか、同じ行が大きくなったら、置き換わったかもしれない。
+// position は、今の並び segments での last の添え字で、なければ -1。行が消えたか、同じ行が大きくなったか、
+// 開いた時点では書いている途中だった (大きさが分からない) なら、置き換わったかもしれない。
 func replacedByJoin(segments []*segment, position int, last *segment) bool {
-	if position < 0 {
+	if position < 0 || last.open {
 		return true
 	}
 
@@ -474,20 +475,47 @@ func replacedByJoin(segments []*segment, position int, last *segment) bool {
 }
 
 // continueJoined は、流し終えたセグメント last をつないだファイルがあれば、流し終えた位置 end の続きを、つないだファイルから流す
-// 範囲を返す (#2398)。つないでいなければ false を返す。
-func continueJoined(ctx context.Context, tl timeline, last *segment, end int64) ([]*piece, bool, error) {
+// 範囲を返す (#2398)。つないでいなければ、ok を false にする。
+// つなぐジョブが DB の記録を書き換えてから、後片付けのジョブがファイルを置き換えるまでは、ファイルがまだ小さいので、
+// 何も返さずに wait を true にし、置き換わるのを待つ。
+func (s *streamer) continueJoined(ctx context.Context, tl timeline, last *segment, end int64) ([]*piece, bool, bool, error) {
 	joined, shift, ok, err := joinedOf(ctx, tl, last.id)
 	if err != nil || !ok {
-		return nil, false, err
+		return nil, false, false, err
+	}
+	replaced, err := s.replacedOnDisk(ctx, joined)
+	if err != nil {
+		return nil, false, true, err
+	}
+	if !replaced {
+		return []*piece{}, true, true, nil
 	}
 	// つないだファイルは、流し終えた位置の続きを、バイトをそのままつないだものなので、続き (continues) として流す。
 	joined.continues = true
 	from := end + shift
 	if joined.size > 0 && from >= joined.size {
-		return []*piece{}, true, nil
+		return []*piece{}, false, true, nil
 	}
 
-	return []*piece{{segment: joined, from: from, to: -1}}, true, nil
+	return []*piece{{segment: joined, from: from, to: -1}}, false, true, nil
+}
+
+// replacedOnDisk は、つないだファイル joined が、DB に記録した大きさまで置き換わったかを返す。開けなければ、まだ置き換わっていない。
+func (s *streamer) replacedOnDisk(ctx context.Context, joined *segment) (bool, error) {
+	file, err := s.open(ctx, joined)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("failed to open the joined segment: %w", err)
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return false, fmt.Errorf("failed to inspect the joined segment: %w", err)
+	}
+
+	return joined.size <= 0 || info.Size() >= joined.size, nil
 }
 
 // waitForDatabase は、err が DB に届かないことによるものなら、pollInterval だけ待って nil を返す。そうでなければ err を返す。
