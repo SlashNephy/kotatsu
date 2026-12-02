@@ -26,6 +26,9 @@ const (
 	LivePathPrefix = "/internal/kyusu/live/"
 	// DefaultIdleTimeout は、セグメントへのリクエストが途絶えてから、エンコーダーを止めるまでの時間 (設計書 7.3、付録 A)。
 	DefaultIdleTimeout = 10 * time.Second
+	// DefaultMaxLiveSessions は、同時に動かすライブ視聴のセッションの数の上限の既定値 (設計書 7.3、#2370)。
+	// 画質と音声の組を変えれば 1 つのサービスでもいくつも FFmpeg を起動できるので、録画の再生と同じく上限を設ける。
+	DefaultMaxLiveSessions = 4
 	// playlistTimeout は、エンコーダーを起動してから、最初のセグメントがプレイリストに載るのを待つ時間の上限。
 	playlistTimeout = 20 * time.Second
 	// pollInterval は、プレイリストができたかを確認する間隔。
@@ -46,6 +49,8 @@ var (
 	errNoEncoder  = errors.New("FFmpeg or tsreadex is not installed")
 	errNoPlaylist = errors.New("the encoder did not write a playlist in time")
 	errEnded      = errors.New("the encoder stopped")
+	// errTooManyLiveSessions は、ライブ視聴のセッションの数が上限に達していることを表す (#2370)。
+	errTooManyLiveSessions = errors.New("too many live sessions")
 )
 
 // ServiceOpener は、サービスのストリームを開く。tunerserver.Client が満たす。
@@ -95,6 +100,7 @@ type session struct {
 }
 
 // Live は、ライブ視聴のセッションを、(サービス, 画質, 音声) の組ごとに作って共有し、使われなくなったら止める (設計書 7.3)。
+// 同時に動かすセッションの数には上限を設け、超えたら新しいセッションを作らずに 503 を返す (#2370)。
 type Live struct {
 	// opener は、チューナーサーバーのクライアント。設定していなければ nil。
 	opener ServiceOpener
@@ -104,6 +110,7 @@ type Live struct {
 	clock       clock.Clock
 	logger      *slog.Logger
 	idleTimeout time.Duration
+	maxSessions int
 	// scramble は、スクランブルされたまま届くかを判定する。nil なら判定しない。
 	scramble ScrambleWatcher
 
@@ -125,6 +132,8 @@ type LiveOptions struct {
 	Logger  *slog.Logger
 	// IdleTimeout は、セグメントへのリクエストが途絶えてから、エンコーダーを止めるまでの時間。0 なら 10 秒。
 	IdleTimeout time.Duration
+	// MaxSessions は、同時に動かすセッションの数の上限。0 なら DefaultMaxLiveSessions。
+	MaxSessions int
 	// Scramble は、エンコーダーに流す TS が、スクランブルされたまま届いているかを判定する (#1517)。nil なら判定しない。
 	Scramble ScrambleWatcher
 }
@@ -139,10 +148,14 @@ func NewLive(opts *LiveOptions) (*Live, error) {
 	if idle == 0 {
 		idle = DefaultIdleTimeout
 	}
+	maxSessions := opts.MaxSessions
+	if maxSessions == 0 {
+		maxSessions = DefaultMaxLiveSessions
+	}
 
 	return &Live{
-		opener: opts.Opener, encoder: opts.Encoder, dir: dir, clock: opts.Clock, logger: opts.Logger, idleTimeout: idle, scramble: opts.Scramble,
-		mu: sync.Mutex{}, sessions: map[sessionKey]*session{}, stopped: false,
+		opener: opts.Opener, encoder: opts.Encoder, dir: dir, clock: opts.Clock, logger: opts.Logger, idleTimeout: idle, maxSessions: maxSessions,
+		scramble: opts.Scramble, mu: sync.Mutex{}, sessions: map[sessionKey]*session{}, stopped: false,
 	}, nil
 }
 
@@ -261,6 +274,10 @@ func (l *Live) start(ctx context.Context, serviceID int64, preset *Preset, audio
 	}
 	if s, ok := l.sessions[key]; ok {
 		return s, nil
+	}
+	// 動いているセッションに相乗りする視聴者は、上限に関わらず通す。新しく FFmpeg を起動するときだけ数える。
+	if len(l.sessions) >= l.maxSessions {
+		return nil, errTooManyLiveSessions
 	}
 	dir, err := os.MkdirTemp(l.dir, strconv.FormatInt(serviceID, 10)+"-"+preset.Name+"-a"+audio.String()+"-")
 	if err != nil {
@@ -405,7 +422,8 @@ func (l *Live) servePlaylist(w http.ResponseWriter, r *http.Request, serviceID i
 		http.Error(w, "service not found", http.StatusNotFound)
 	case errors.Is(err, tunerserver.ErrTunerUnavailable):
 		http.Error(w, "no tuner is available", http.StatusServiceUnavailable)
-	case errors.Is(err, errNoTuner), errors.Is(err, errNoEncoder), errors.Is(err, errNoPlaylist), errors.Is(err, errEnded):
+	case errors.Is(err, errNoTuner), errors.Is(err, errNoEncoder), errors.Is(err, errNoPlaylist), errors.Is(err, errEnded),
+		errors.Is(err, errTooManyLiveSessions):
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 	case errors.Is(err, ts.ErrScrambled):
 		// 理由は、subscription でプレイヤーに届ける (#1517)。

@@ -85,7 +85,7 @@ func newKyusuLive(deps *Deps, logger kyusuLogger, opener kyusu.ServiceOpener, tr
 	}
 
 	return kyusu.NewLive(&kyusu.LiveOptions{
-		Opener: opener, Encoder: encoder, WorkDir: deps.Config.Kyusu.WorkDir, Clock: deps.Clock, Logger: (*slog.Logger)(logger), IdleTimeout: 0,
+		Opener: opener, Encoder: encoder, WorkDir: deps.Config.Kyusu.WorkDir, Clock: deps.Clock, Logger: (*slog.Logger)(logger), IdleTimeout: 0, MaxSessions: 0,
 		Scramble: scramble.NewReporter(deps.DB, deps.Clock, (*slog.Logger)(logger)),
 	})
 }

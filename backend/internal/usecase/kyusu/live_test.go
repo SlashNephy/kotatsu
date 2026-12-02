@@ -123,7 +123,7 @@ func newLiveFixtureWithScramble(t *testing.T, opener kyusu.ServiceOpener, encode
 	clk := clocktest.NewFake(time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC))
 	workDir := t.TempDir()
 	live, err := kyusu.NewLive(&kyusu.LiveOptions{
-		Opener: opener, Encoder: encoder, WorkDir: workDir, Clock: clk, Logger: slog.New(slog.DiscardHandler), IdleTimeout: 0,
+		Opener: opener, Encoder: encoder, WorkDir: workDir, Clock: clk, Logger: slog.New(slog.DiscardHandler), IdleTimeout: 0, MaxSessions: 0,
 		Scramble: watcher,
 	})
 	require.NoError(t, err)
@@ -199,6 +199,44 @@ func TestLiveSharesSession(t *testing.T) {
 	f.encoder.mu.Lock()
 	defer f.encoder.mu.Unlock()
 	assert.Equal(t, []kyusu.Audio{kyusu.AudioFirst, kyusu.AudioFirst, kyusu.AudioSecond}, f.encoder.audios)
+}
+
+// TestLiveLimitsSessions は、同時に動かすセッションの数が上限に達したら、新しいセッションを作らずに 503 を返し、
+// 動いているセッションへの相乗りは通すことを確認する (設計書 7.3、#2370)。
+func TestLiveLimitsSessions(t *testing.T) {
+	t.Parallel()
+
+	f := newLiveFixture(t, &fakeOpener{err: nil}, new(fakeEncoder))
+	prefix := kyusu.LivePathPrefix + "3273601024/"
+	start := f.clock.Now()
+	for _, path := range []string{"360p/1/", "360p/2/", "720p/1/", "720p/2/"} {
+		status, _ := f.get(t, prefix+path+kyusu.PlaylistName)
+		require.Equal(t, http.StatusOK, status, path)
+	}
+	require.Equal(t, kyusu.DefaultMaxLiveSessions, f.live.Sessions())
+
+	tests := []struct {
+		name   string
+		path   string
+		status int
+	}{
+		{name: "a new session over the limit", path: "1080p/1/", status: http.StatusServiceUnavailable},
+		{name: "joining a running session", path: "360p/1/", status: http.StatusOK},
+	}
+	for _, tt := range tests {
+		status, _ := f.get(t, prefix+tt.path+kyusu.PlaylistName)
+		assert.Equal(t, tt.status, status, tt.name)
+	}
+	assert.Equal(t, int32(kyusu.DefaultMaxLiveSessions), f.encoder.runs.Load(), "no encoder starts over the limit")
+
+	// 360p/1 のセグメントだけを要求し続け、ほかのセッションを止めると、空いた枠で新しいセッションを作れる。
+	f.clock.Advance(9 * time.Second)
+	status, _ := f.get(t, prefix+"360p/1/segment00000.ts")
+	require.Equal(t, http.StatusOK, status)
+	f.live.Reap(start.Add(15 * time.Second))
+	require.Equal(t, 1, f.live.Sessions())
+	status, _ = f.get(t, prefix+"1080p/1/"+kyusu.PlaylistName)
+	assert.Equal(t, http.StatusOK, status)
 }
 
 // TestLiveStopsIdleSession は、セグメントへのリクエストが 10 秒途絶えたら、エンコーダーを止め、HLS を消すことを確認する。
