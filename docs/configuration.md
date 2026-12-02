@@ -167,10 +167,12 @@ Helm Chartは、この値に自動でPodのIPを入れます。
 
 | YAML | 環境変数 | 既定値 | 内容 |
 | --- | --- | --- | --- |
-| `metrics.listen` | `KOTATSU_METRICS_LISTEN` | `:9090` | `/metrics`の待ち受けアドレス |
+| `metrics.listen` | `KOTATSU_METRICS_LISTEN` | `127.0.0.1:9090` | `/metrics`の待ち受けアドレス |
 | `metrics.pprof` | `KOTATSU_METRICS_PPROF` | `false` | `true`なら、`metrics.listen`のアドレスで`/debug/pprof/`も返す。認証をかけないので、待ち受けを外に出している構成では有効にしない |
 
 `/metrics`は、APIとは別のアドレスで公開します。
+既定では同じホストからしか読めません。認証も送信元の制限もかけないので、ほかのホストから読むときだけ、`:9090`のように全アドレスで待ち受けるよう設定し、ファイアウォールなどで読める相手を絞ってください。
+コンテナで動かすときは、ループバックではコンテナの外から届かないので、`:9090`を設定してください。Helm Chartは`:9090`を設定します。
 
 ### database
 
