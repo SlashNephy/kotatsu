@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"math/big"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"uuid"
@@ -327,6 +328,16 @@ func TestSubscribeLimit(t *testing.T) {
 	}
 	assert.Contains(t, endpoints(mikan), endpointOf(0), "the resubscribed device is kept")
 	assert.Equal(t, []string{endpointOf(99)}, endpoints(yuzu), "other users' subscriptions are kept")
+
+	// 同時に購読しても、上限を超えたまま残さない。
+	var wg sync.WaitGroup
+	for i := range 5 {
+		wg.Go(func() {
+			assert.NoError(t, f.service.Subscribe(t.Context(), f.pool, mikan, b.subscription(endpointOf(30+i))))
+		})
+	}
+	wg.Wait()
+	assert.Len(t, endpoints(mikan), webpush.MaxSubscriptions, "concurrent subscriptions")
 }
 
 // TestLogSecrets は、ログの報告からマスクする値として、全ユーザーの購読の送り先と認証用の秘密を返すことを確認する (#1521)。
