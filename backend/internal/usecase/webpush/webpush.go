@@ -31,6 +31,9 @@ const (
 	maxEndpointLength = 2048
 	// maxUserAgentLength は、購読した端末の User-Agent を保存する文字数の上限。
 	maxUserAgentLength = 512
+	// MaxSubscriptions は、ユーザーごとの購読の数の上限 (設計書 6.2、#2374)。
+	// 通知のたびに購読の数だけ配信のジョブを作るので、1 人のユーザーが購読を増やしても、ジョブが増えすぎないようにする。
+	MaxSubscriptions = 20
 )
 
 // ErrInvalidSubscription は、購読の送り先、公開鍵、認証用の秘密のいずれかが正しくないことを表す。
@@ -102,9 +105,16 @@ func (s *Service) Keys(ctx context.Context, db sqlc.DBTX) (*Keys, error) {
 	return keys, nil
 }
 
+// Database は、購読を保存するのに使う DB。*pgxpool.Pool が満たす。
+type Database interface {
+	sqlc.DBTX
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
 // Subscribe は、ユーザーの購読を保存する。同じ端末を別のユーザーが購読していたら、このユーザーの購読に移す。
 // 送り先は、プッシュサービスの https の URL に限る。
-func (s *Service) Subscribe(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, subscription *Subscription) error {
+// ユーザーの購読が MaxSubscriptions を超えたら、最後に購読し直した時刻 (updated_at) の古いものから消す (#2374)。
+func (s *Service) Subscribe(ctx context.Context, db Database, userID uuid.UUID, subscription *Subscription) error {
 	if err := validate(subscription); err != nil {
 		return err
 	}
@@ -113,15 +123,23 @@ func (s *Service) Subscribe(ctx context.Context, db sqlc.DBTX, userID uuid.UUID,
 	if runes := []rune(userAgent); len(runes) > maxUserAgentLength {
 		userAgent = string(runes[:maxUserAgentLength])
 	}
-	err := sqlc.New(db).UpsertWebPushSubscription(ctx, sqlc.UpsertWebPushSubscriptionParams{
-		ID: id.New(), UserID: userID, Endpoint: subscription.Endpoint, P256DH: subscription.P256DH, Auth: subscription.Auth,
-		UserAgent: userAgent, SessionID: subscription.SessionID, Now: s.clock.Now(),
-	})
-	if err != nil {
-		return fmt.Errorf("failed to save the web push subscription: %w", err)
-	}
+	// 同じユーザーの購読は、ユーザーの行をロックして 1 つずつ保存する。同時に保存すると、互いの保存した購読を見ずに古い購読を選ぶので、
+	// 上限を超えたまま残る。ロックを取った後の文は、先に保存した購読を見てから選ぶ。
+	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		q := sqlc.New(tx)
+		if _, err := q.GetUserForUpdate(ctx, userID); err != nil {
+			return fmt.Errorf("failed to lock the user: %w", err)
+		}
+		err := q.UpsertWebPushSubscription(ctx, sqlc.UpsertWebPushSubscriptionParams{
+			ID: id.New(), UserID: userID, Endpoint: subscription.Endpoint, P256DH: subscription.P256DH, Auth: subscription.Auth,
+			UserAgent: userAgent, SessionID: subscription.SessionID, Now: s.clock.Now(), KeepOthers: MaxSubscriptions - 1,
+		})
+		if err != nil {
+			return fmt.Errorf("failed to save the web push subscription: %w", err)
+		}
 
-	return nil
+		return nil
+	})
 }
 
 // Unsubscribe は、ユーザーの購読を消し、消したかどうかを返す。

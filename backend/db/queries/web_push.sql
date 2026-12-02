@@ -1,10 +1,22 @@
 -- name: UpsertWebPushSubscription :exec
 -- 購読を保存する。同じ端末 (endpoint) を別のユーザーが購読し直したら、そのユーザーの購読に移す。
-INSERT INTO web_push_subscriptions (id, user_id, endpoint, p256dh, auth, user_agent, session_id, created_at, updated_at)
-VALUES (@id, @user_id, @endpoint, @p256dh, @auth, @user_agent, sqlc.narg(session_id), @now, @now)
-ON CONFLICT (endpoint) DO UPDATE SET
-  user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth,
-  user_agent = EXCLUDED.user_agent, session_id = EXCLUDED.session_id, updated_at = EXCLUDED.updated_at;
+-- 保存した購読のほかに、ユーザーの購読が keep_others より多ければ、updated_at の古いものから消す (#2374)。
+-- 消す購読は、保存する前の状態から選ぶので、保存した購読は消さない。
+WITH saved AS (
+  INSERT INTO web_push_subscriptions (id, user_id, endpoint, p256dh, auth, user_agent, session_id, created_at, updated_at)
+  VALUES (@id, @user_id, @endpoint, @p256dh, @auth, @user_agent, sqlc.narg(session_id), @now, @now)
+  ON CONFLICT (endpoint) DO UPDATE SET
+    user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth,
+    user_agent = EXCLUDED.user_agent, session_id = EXCLUDED.session_id, updated_at = EXCLUDED.updated_at
+  RETURNING id
+)
+DELETE FROM web_push_subscriptions
+WHERE id IN (
+  SELECT old.id FROM web_push_subscriptions old
+  WHERE old.user_id = @user_id AND old.endpoint <> @endpoint
+  ORDER BY old.updated_at DESC, old.id DESC
+  OFFSET @keep_others::integer
+);
 
 -- name: DeleteWebPushSubscription :execrows
 DELETE FROM web_push_subscriptions WHERE user_id = @user_id AND endpoint = @endpoint;

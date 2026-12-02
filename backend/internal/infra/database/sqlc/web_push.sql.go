@@ -236,30 +236,44 @@ func (q *Queries) ListWebPushSubscriptionsForKind(ctx context.Context, arg ListW
 }
 
 const upsertWebPushSubscription = `-- name: UpsertWebPushSubscription :exec
-INSERT INTO web_push_subscriptions (id, user_id, endpoint, p256dh, auth, user_agent, session_id, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
-ON CONFLICT (endpoint) DO UPDATE SET
-  user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth,
-  user_agent = EXCLUDED.user_agent, session_id = EXCLUDED.session_id, updated_at = EXCLUDED.updated_at
+WITH saved AS (
+  INSERT INTO web_push_subscriptions (id, user_id, endpoint, p256dh, auth, user_agent, session_id, created_at, updated_at)
+  VALUES ($4, $1, $2, $5, $6, $7, $8, $9, $9)
+  ON CONFLICT (endpoint) DO UPDATE SET
+    user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth,
+    user_agent = EXCLUDED.user_agent, session_id = EXCLUDED.session_id, updated_at = EXCLUDED.updated_at
+  RETURNING id
+)
+DELETE FROM web_push_subscriptions
+WHERE id IN (
+  SELECT old.id FROM web_push_subscriptions old
+  WHERE old.user_id = $1 AND old.endpoint <> $2
+  ORDER BY old.updated_at DESC, old.id DESC
+  OFFSET $3::integer
+)
 `
 
 type UpsertWebPushSubscriptionParams struct {
-	ID        uuid.UUID
-	UserID    uuid.UUID
-	Endpoint  string
-	P256DH    []byte
-	Auth      []byte
-	UserAgent string
-	SessionID *uuid.UUID
-	Now       time.Time
+	UserID     uuid.UUID
+	Endpoint   string
+	KeepOthers int32
+	ID         uuid.UUID
+	P256DH     []byte
+	Auth       []byte
+	UserAgent  string
+	SessionID  *uuid.UUID
+	Now        time.Time
 }
 
 // 購読を保存する。同じ端末 (endpoint) を別のユーザーが購読し直したら、そのユーザーの購読に移す。
+// 保存した購読のほかに、ユーザーの購読が keep_others より多ければ、updated_at の古いものから消す (#2374)。
+// 消す購読は、保存する前の状態から選ぶので、保存した購読は消さない。
 func (q *Queries) UpsertWebPushSubscription(ctx context.Context, arg UpsertWebPushSubscriptionParams) error {
 	_, err := q.db.Exec(ctx, upsertWebPushSubscription,
-		arg.ID,
 		arg.UserID,
 		arg.Endpoint,
+		arg.KeepOthers,
+		arg.ID,
 		arg.P256DH,
 		arg.Auth,
 		arg.UserAgent,
