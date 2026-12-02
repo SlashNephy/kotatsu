@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -958,8 +959,8 @@ func newAPI(ctx context.Context, logger *slog.Logger, deps *Deps, watch func(con
 		Sessions:      sessions,
 		SecondFactors: factors,
 		ChallengeTTL:  0,
-		// パスワードを同時に確認する数は、CPU の数までにする (#542)。
-		MaxConcurrentVerifications: 0,
+		// パスワードを同時に確認する数は、CPU の数と、DB の接続の上限の半分の小さいほうにする (#542、#2377)。
+		MaxConcurrentVerifications: verificationLimit(deps.DB),
 		VerificationWait:           0,
 	})
 	setup := auth.NewSetup(deps.Clock, audit.NewRecorder(deps.Clock), passwordPolicy, logger.With(slog.String("component", "setup")))
@@ -1510,4 +1511,14 @@ func animeDataClient(cfg *config.Config, recorder *netactivity.Recorder) *animed
 // storeOf は、設定のプールと、データディレクトリを使う kago.Store を返す。
 func storeOf(cfg *config.Config) *kago.Store {
 	return kago.NewOrdered(cfg.Storage.Pools, cfg.Storage.PoolOrder, nil).WithDataDir(cfg.Storage.DataDir).WithTimeshiftDir(cfg.Storage.TimeshiftDir)
+}
+
+// verificationLimit は、パスワードを同時に確認する数の上限を、CPU の数と DB の接続の上限から返す (#2377)。
+// DB がなければ (テストなど)、0 を返し、Logins の既定 (CPU の数) に任せる。
+func verificationLimit(db *pgxpool.Pool) int {
+	if db == nil {
+		return 0
+	}
+
+	return auth.DefaultVerificationLimit(runtime.NumCPU(), db.Config().MaxConns)
 }

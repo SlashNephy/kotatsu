@@ -1,6 +1,7 @@
 package auth_test
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -273,6 +274,105 @@ func TestPasswordLoginThrottlesByIP(t *testing.T) {
 	other := &auth.ClientInfo{UserAgent: browserUA, SourceIP: netip.MustParseAddr("192.168.1.11"), Host: testHost, Secure: true}
 	_, _, err = f.logins.Password(t.Context(), f.db, loginName, loginPhrase, other)
 	require.NoError(t, err)
+}
+
+// TestPasswordLoginThrottlesByIPv6Prefix は、IPv6 の試行を /64 にまとめて数え、同じ /64 の中でアドレスを変えても、
+// IP 単位の制限を抜けられないことを確認する (設計書 9.5、#2377)。
+func TestPasswordLoginThrottlesByIPv6Prefix(t *testing.T) {
+	t.Parallel()
+
+	f := newLoginFixture(t)
+	clientAt := func(addr string) *auth.ClientInfo {
+		return &auth.ClientInfo{UserAgent: browserUA, SourceIP: netip.MustParseAddr(addr), Host: testHost, Secure: true}
+	}
+	for i := range 20 {
+		_, _, err := f.logins.Password(t.Context(), f.db, fmt.Sprintf("user%d", i), loginPhrase, clientAt(fmt.Sprintf("fd00:1:2:3::%x", i+1)))
+		require.ErrorIs(t, err, auth.ErrInvalidCredentials)
+	}
+	assert.Equal(t, 20, f.count(t, `SELECT failures FROM login_throttles WHERE key = $1`, "ip:fd00:1:2:3::"))
+	// アカウントと IP の組も、/64 で数える。
+	assert.Equal(t, 1, f.count(t, `SELECT failures FROM login_throttles WHERE key = $1`, "account-ip:fd00:1:2:3::/user0"))
+
+	// 21 回目の失敗で、その /64 を待たせ始める。
+	_, _, err := f.logins.Password(t.Context(), f.db, "user20", loginPhrase, clientAt("fd00:1:2:3::21"))
+	require.ErrorIs(t, err, auth.ErrInvalidCredentials)
+
+	tests := []struct {
+		name string
+		addr string
+		want error
+	}{
+		{name: "the same /64 with another address", addr: "fd00:1:2:3:ffff::1", want: auth.ErrThrottled},
+		{name: "the same /64 with a zone", addr: "fd00:1:2:3::99%eth0", want: auth.ErrThrottled},
+		{name: "another /64", addr: "fd00:1:2:4::1", want: nil},
+	}
+	for _, tt := range tests {
+		_, _, err := f.logins.Password(t.Context(), f.db, loginName, loginPhrase, clientAt(tt.addr))
+		if tt.want == nil {
+			assert.NoError(t, err, tt.name)
+		} else {
+			assert.ErrorIs(t, err, tt.want, tt.name)
+		}
+	}
+}
+
+// TestPasswordLoginWaitsWithoutConnection は、パスワードを確認する順番を待つ間、DB の接続を持たないことを確認する (#2377)。
+// 接続を 1 本しか持たないプールでも、順番を待つ試行がほかの処理を待たせない。
+func TestPasswordLoginWaitsWithoutConnection(t *testing.T) {
+	t.Parallel()
+
+	f := newLoginFixture(t)
+	config := f.db.Config().Copy()
+	config.MaxConns = 1
+	single, err := pgxpool.NewWithConfig(t.Context(), config)
+	require.NoError(t, err)
+	t.Cleanup(single.Close)
+	limited := auth.NewLogins(&auth.LoginsOptions{
+		Clock: f.clock, Recorder: audit.NewRecorder(f.clock), Logger: slog.New(slog.DiscardHandler),
+		Sessions: nil, SecondFactors: nil, ChallengeTTL: 0,
+		MaxConcurrentVerifications: 1, VerificationWait: 10 * time.Second,
+	})
+	release := limited.OccupyVerifications(1)
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := limited.Password(t.Context(), single, loginName, "wrong-password", f.client)
+		done <- err
+	}()
+	// 試行が順番を待ち始めるまで待つ。
+	time.Sleep(200 * time.Millisecond)
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	_, err = single.Exec(ctx, "SELECT 1")
+	require.NoError(t, err, "the waiting attempt must not hold the only connection")
+
+	release()
+	require.ErrorIs(t, <-done, auth.ErrInvalidCredentials)
+}
+
+// TestDefaultVerificationLimit は、パスワードを同時に確認する数の既定値が、CPU の数と、DB の接続の上限の半分の小さいほうで、
+// 少なくとも 1 になることを確認する (#2377)。
+func TestDefaultVerificationLimit(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		cpus     int
+		maxConns int32
+		want     int
+	}{
+		{name: "pgx の既定の接続の数 (CPU の数)", cpus: 8, maxConns: 8, want: 4},
+		{name: "CPU が少ない", cpus: 2, maxConns: 16, want: 2},
+		{name: "接続が少ない", cpus: 16, maxConns: 4, want: 2},
+		{name: "接続が 1 本", cpus: 4, maxConns: 1, want: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, auth.DefaultVerificationLimit(tt.cpus, tt.maxConns))
+		})
+	}
 }
 
 // TestStaleLoginThrottlesAreDeleted は、数え直す時間を過ぎた制限の行が、次の失敗のときに消えることを確認する。
