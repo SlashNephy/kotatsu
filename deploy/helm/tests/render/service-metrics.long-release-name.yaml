@@ -1,0 +1,6 @@
+# release: long-release-name-for-the-service-metrics-test-xxxxxx
+# Helm のリリース名の上限 (53 文字) でも、名前が 63 文字に収まり、-metrics が残る (#2296)。
+mode: split
+metrics:
+  service:
+    enabled: true
