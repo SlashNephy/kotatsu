@@ -238,8 +238,8 @@ func (s *Store) create(poolID, dir, name string, part bool) (*os.File, string, e
 
 // Settle は、PartSuffix の付いた録画ファイル rel (プール内の相対パス) の PartSuffix を外し、確定した名前に移す (設計書 5.2、#2449)。
 // 確定した名前に別のファイルがあれば、上書きせずに、次の連番を試す。rel に PartSuffix が付いていなければ、何もせずに rel を返す。
-// rel がなく、PartSuffix を外した名前があれば、移した後に記録を書き換えられなかったものとして、その名前を返す。
-// どちらもなければ os.ErrNotExist を返す。移した先のプール内の相対パスを返す。
+// rel がなければ os.ErrNotExist を返す。PartSuffix を外した名前にファイルがあっても、ほかの録画のファイルかもしれないので、
+// その名前を返さない。移した先のプール内の相対パスを返す。
 func (s *Store) Settle(poolID, rel string) (string, error) {
 	if !IsPart(rel) {
 		return rel, nil
@@ -256,15 +256,10 @@ func (s *Store) Settle(poolID, rel string) (string, error) {
 		return "", fmt.Errorf("failed to open pool %s: %w", poolID, err)
 	}
 	defer root.Close()
-	final := TrimPart(rel)
 	if !exists(root, rel) {
-		if exists(root, final) {
-			return final, nil
-		}
-
 		return "", fmt.Errorf("failed to settle %q in pool %s: %w", rel, poolID, os.ErrNotExist)
 	}
-	dir, name := path.Split(final)
+	dir, name := path.Split(TrimPart(rel))
 	for n := 1; n <= maxSequence; n++ {
 		to := path.Join(dir, SequencedName(name, n))
 		// ほかの録画が書いている途中の名前も、ふさがっているとみなす。

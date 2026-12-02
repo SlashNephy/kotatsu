@@ -474,7 +474,12 @@ func split(files []sqlc.RecordingFile) []*sqlc.RecordingFile {
 // keepSplit は、つながずに分けたまま残す録画の、セグメントの名前を確定させ (#2449)、画像を作るジョブを投入する。
 // 録画ごとのロックは、呼ぶ側が持つ。
 func (w *JoinWorker) keepSplit(ctx context.Context, logger *slog.Logger, recordingID uuid.UUID) error {
-	if err := settle(ctx, w.pool, w.store, logger, recordingID); err != nil {
+	err := settle(ctx, w.pool, w.store, logger, recordingID)
+	if errors.Is(err, kago.ErrPoolNotMounted) {
+		// 名前を確定させるまで、取りやめずに、マウントされるのを待つ。
+		return river.JobSnooze(unmountedSnooze)
+	}
+	if err != nil {
 		return fmt.Errorf("failed to settle the recording files: %w", err)
 	}
 

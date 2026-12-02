@@ -661,3 +661,92 @@ func TestSettleWorker(t *testing.T) {
 		})
 	}
 }
+
+// TestSweepWorker は、録画を終えてから時間が過ぎても名前が確定していない録画に、確定させるジョブを投入することを確認する (#2449)。
+// つなぐジョブなどが終わっていない録画と、終えたばかりの録画と、確定した録画には投入しない。
+func TestSweepWorker(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// prepare は、ジョブを動かす前の状態を作る。
+		prepare func(t *testing.T, f *fixture, recordingID uuid.UUID)
+		// after は、録画を終えてから定期ジョブが動くまでの時間。
+		after time.Duration
+		want  bool
+	}{
+		{
+			name:    "a recording left with .part is settled",
+			prepare: func(*testing.T, *fixture, uuid.UUID) {},
+			after:   2 * time.Hour,
+			want:    true,
+		},
+		{
+			name:    "a recording just finished is left to the jobs of its event",
+			prepare: func(*testing.T, *fixture, uuid.UUID) {},
+			after:   time.Minute,
+			want:    false,
+		},
+		{
+			name: "a recording waiting to be joined is left to the join",
+			prepare: func(t *testing.T, f *fixture, recordingID uuid.UUID) {
+				t.Helper()
+				_, err := f.inserter.Insert(t.Context(), segjoin.JoinArgs{RecordingID: recordingID}, nil)
+				require.NoError(t, err)
+			},
+			after: 2 * time.Hour,
+			want:  false,
+		},
+		{
+			name: "a settled recording is skipped",
+			prepare: func(t *testing.T, f *fixture, recordingID uuid.UUID) {
+				t.Helper()
+				_, err := f.pool.Exec(t.Context(), "UPDATE recording_files SET path = replace(path, '.part', '') WHERE recording_id = $1", recordingID)
+				require.NoError(t, err)
+			},
+			after: 2 * time.Hour,
+			want:  false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordingID, _ := f.recording(t, overlapping(f.original))
+			tt.prepare(t, f, recordingID)
+			worker := segjoin.NewSweepWorker(f.pool, f.inserter, func() time.Time { return f.clock.Now().Add(tt.after) })
+
+			n, err := worker.RunOnce(t.Context())
+			require.NoError(t, err)
+			queued := f.jobs(t)
+			if !tt.want {
+				assert.Zero(t, n)
+				assert.NotContains(t, queued, kindSettle)
+
+				return
+			}
+			assert.Equal(t, 1, n)
+			require.Contains(t, queued, kindSettle)
+			var args segjoin.SettleArgs
+			require.NoError(t, json.Unmarshal(queued[kindSettle], &args))
+			assert.Equal(t, recordingID, args.RecordingID)
+		})
+	}
+}
+
+// TestJoinWaitsForUnmountedPoolToSettle は、つながずに残す録画の名前を確定させるときに、プールがマウントされていなければ、
+// 取りやめずに後でやり直すことを確認する (#2449)。
+func TestJoinWaitsForUnmountedPoolToSettle(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recordingID, paths := f.recording(t, overlapping(f.original)[:1])
+	worker := segjoin.NewJoinWorker(f.pool, kago.New(map[string]string{}, nil), f.inserter, slog.New(slog.DiscardHandler), window)
+
+	err := worker.Work(t.Context(), &river.Job[segjoin.JoinArgs]{JobRow: new(rivertype.JobRow), Args: segjoin.JoinArgs{RecordingID: recordingID}})
+	var snooze *river.JobSnoozeError
+	require.ErrorAs(t, err, &snooze)
+	assert.FileExists(t, filepath.Join(f.dir, paths[0]))
+	assert.NotContains(t, f.jobs(t), kindThumbnail)
+}

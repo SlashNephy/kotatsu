@@ -820,7 +820,8 @@ func (r *Recorder) finishBareOnce(
 		case generation != assignment.Generation:
 			return errSuperseded
 		}
-		// 通知しないので、つなぐジョブも、名前を確定させるジョブも投入されない。ここで確定させる。
+		// 通知しないので、つなぐジョブも、名前を確定させるジョブも投入されない。ここで確定させる。確定できなければ、
+		// 名前が確定しないまま残った録画を探す定期ジョブ (segjoin.SweepArgs) が確定させる。
 		settlement, err = r.settleFiles(ctx, tx, recordingID, false)
 		if err != nil {
 			return err

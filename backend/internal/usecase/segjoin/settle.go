@@ -150,7 +150,6 @@ func settle(ctx context.Context, pool txBeginner, store *kago.Store, logger *slo
 }
 
 // Undo は、記録を書き換えられなかったファイルを、元の名前に戻す。戻せなければ、ログに残す。
-// 戻せなくても、記録は元の名前のままなので、次に確定させるときに、確定した名前のファイルを見つけて記録を書き換える (kago.Store.Settle)。
 func (s *Settlement) Undo(ctx context.Context, logger *slog.Logger) {
 	if s == nil {
 		return
@@ -195,4 +194,105 @@ func (s *Settlement) settle(ctx context.Context, tx pgx.Tx, logger *slog.Logger,
 	}
 
 	return nil
+}
+
+const (
+	// SweepInterval は、名前が確定しないまま残った録画を探す間隔。
+	SweepInterval = time.Hour
+	// sweepAfter は、録画を終えてから、名前が確定しないまま残ったとみなすまでの時間。録画の完了のイベントを配信して、
+	// つなぐジョブか確定させるジョブを投入するまでの間に、先に確定させないようにする。
+	sweepAfter = time.Hour
+	// sweepLimit は、1 回に確定させるジョブを投入する録画の数の上限。
+	sweepLimit = 100
+)
+
+// SweepArgs は、名前が確定しないまま残った録画を探して、確定させるジョブを投入する定期ジョブの引数 (#2449)。
+// 録画を終える記録が DB のエラーで状態だけになったとき (通知しないので、ジョブを投入しない) や、つなぐジョブがやり直しを
+// 使い切ったときにも、名前が .part のまま残らないようにする。
+type SweepArgs struct{}
+
+var _ river.JobArgs = new(SweepArgs)
+
+func (SweepArgs) Kind() string { return "recording_settle_sweep" }
+
+// SweepWorker は、名前が確定しないまま残った録画を探して、確定させるジョブを投入する。
+type SweepWorker struct {
+	river.WorkerDefaults[SweepArgs]
+
+	pool     txBeginner
+	inserter Inserter
+	clock    func() time.Time
+}
+
+var _ river.Worker[SweepArgs] = new(SweepWorker)
+
+// NewSweepWorker は SweepWorker を返す。now は、今の時刻を返す。
+func NewSweepWorker(pool txBeginner, inserter Inserter, now func() time.Time) *SweepWorker {
+	return &SweepWorker{WorkerDefaults: river.WorkerDefaults[SweepArgs]{}, pool: pool, inserter: inserter, clock: now}
+}
+
+func (w *SweepWorker) Work(ctx context.Context, _ *river.Job[SweepArgs]) error {
+	enqueued, err := w.RunOnce(ctx)
+	if recordErr := river.RecordOutput(ctx, map[string]int{"enqueued": enqueued}); recordErr != nil {
+		return errors.Join(err, fmt.Errorf("failed to record the job output: %w", recordErr))
+	}
+
+	return err
+}
+
+// RunOnce は、録画を終えてから sweepAfter が過ぎても、名前が確定していないセグメントのある録画に、確定させるジョブを投入し、
+// 投入した数を返す。つなぐジョブ、つないだファイルへの置き換えのジョブ、確定させるジョブのどれかが終わっていない録画は、
+// そのジョブが確定させるので、除く。
+func (w *SweepWorker) RunOnce(ctx context.Context) (int, error) {
+	enqueued := 0
+	err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+		// River のテーブルは sqlc のスキーマにないので、直接引く。
+		rows, err := tx.Query(ctx, `SELECT r.id FROM recordings r
+			WHERE r.state <> 'recording'
+				AND coalesce(r.recorded_until, r.updated_at) < $1
+				AND EXISTS (
+					SELECT 1 FROM recording_files f WHERE f.recording_id = r.id AND f.kind = 'segment' AND f.path LIKE '%.part'
+				)
+				AND NOT EXISTS (
+					SELECT 1 FROM river_job j
+					WHERE j.kind = ANY($2::text[]) AND j.args->>'recordingId' = r.id::text
+						AND j.state NOT IN ('completed', 'cancelled', 'discarded')
+				)
+			ORDER BY r.recorded_from DESC
+			LIMIT $3`,
+			w.clock().Add(-sweepAfter), []string{new(JoinArgs).Kind(), new(FinalizeArgs).Kind(), new(SettleArgs).Kind()}, sweepLimit)
+		if err != nil {
+			return fmt.Errorf("failed to list the recordings left unsettled: %w", err)
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		if err != nil {
+			return fmt.Errorf("failed to read the recordings left unsettled: %w", err)
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		params := make([]river.InsertManyParams, 0, len(ids))
+		for _, recordingID := range ids {
+			params = append(params, river.InsertManyParams{Args: SettleArgs{RecordingID: recordingID}, InsertOpts: nil})
+		}
+		if _, err := w.inserter.InsertManyTx(ctx, tx, params); err != nil {
+			return fmt.Errorf("failed to enqueue the settlement: %w", err)
+		}
+		enqueued = len(ids)
+
+		return nil
+	})
+
+	return enqueued, err
+}
+
+// SweepPeriodicJob は、名前が確定しないまま残った録画を SweepInterval ごとに探す定期ジョブを返す。
+func SweepPeriodicJob() *river.PeriodicJob {
+	return river.NewPeriodicJob(
+		river.PeriodicInterval(SweepInterval),
+		func() (river.JobArgs, *river.InsertOpts) {
+			return SweepArgs{}, nil
+		},
+		&river.PeriodicJobOpts{ID: "recording_settle_sweep", RunOnStart: true},
+	)
 }

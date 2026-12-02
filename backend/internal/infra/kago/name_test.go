@@ -611,10 +611,11 @@ func TestSettle(t *testing.T) {
 			want:     fileName,
 		},
 		{
-			name:     "a file already settled is found",
+			// 確定した名前のファイルは、ほかの録画のものかもしれないので、自分のものとみなさない。
+			name:     "a settled file of the same name is not taken as the missing file",
 			existing: []string{fileName},
 			rel:      partName,
-			want:     fileName,
+			wantErr:  os.ErrNotExist,
 		},
 		{
 			name:     "a missing file",

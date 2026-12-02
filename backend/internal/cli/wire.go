@@ -171,6 +171,7 @@ func newMediaJobParts(deps *Deps, logger *slog.Logger, inserter *jobs.Client) *m
 		newJoinWorker,
 		newFinalizeWorker,
 		newSettleWorker,
+		newSettleSweepWorker,
 		newCMDetectWorker,
 		newCaptionsWorker,
 		newARIBCaptionsWorker,

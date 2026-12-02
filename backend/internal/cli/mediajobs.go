@@ -32,6 +32,7 @@ type mediaJobParts struct {
 	join           *segjoin.JoinWorker
 	finalize       *segjoin.FinalizeWorker
 	settle         *segjoin.SettleWorker
+	settleSweep    *segjoin.SweepWorker
 	cmDetect       *cmdetect.DetectWorker
 	captions       *autocaption.Worker
 	aribCaptions   *aribcaption.Worker
@@ -93,6 +94,11 @@ func newJoinWorker(pool *pgxpool.Pool, store *kago.Store, inserter *jobs.Client,
 // newFinalizeWorker は、つないだファイルを、元のセグメントと置き換える Worker を作る (#1719)。
 func newFinalizeWorker(pool *pgxpool.Pool, store *kago.Store, inserter *jobs.Client, logger *slog.Logger) *segjoin.FinalizeWorker {
 	return segjoin.NewFinalizeWorker(pool, store, inserter, logger.With(slog.String("component", "segjoin")))
+}
+
+// newSettleSweepWorker は、名前が確定しないまま残った録画を探して、確定させるジョブを投入する Worker を作る (#2449)。
+func newSettleSweepWorker(pool *pgxpool.Pool, inserter *jobs.Client, clk clock.Clock) *segjoin.SweepWorker {
+	return segjoin.NewSweepWorker(pool, inserter, clk.Now)
 }
 
 // newSettleWorker は、録画のセグメントの名前を確定させる Worker を作る (#2449)。
