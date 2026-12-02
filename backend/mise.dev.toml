@@ -12,4 +12,4 @@ run = "watchexec --shell=none --exts go --watch cmd --watch internal --restart -
 # 作り直した Go のソースは dev:server が、../frontend/schema.graphql は //frontend:dev:relay が拾う。
 # マイグレーションは、変えるたびに作られると困るので、ここでは作らない (mise run //backend:db:diff で作る)。
 [tasks."dev:generate"]
-run = "watchexec --shell=none --watch db/schema.sql --watch db/queries --watch internal/web/graph/schema --watch sqlc.yaml --watch gqlgen.yml --postpone --debounce 1s -- sh -c 'sqlc generate && go tool gqlgen generate && golangci-lint fmt && go run ./internal/web/graph/printschema > ../frontend/schema.graphql.tmp && mv ../frontend/schema.graphql.tmp ../frontend/schema.graphql'"
+run = "watchexec --shell=none --watch db/schema.sql --watch db/queries --watch internal/web/graph/schema --watch sqlc.yaml --watch gqlgen.yml --postpone --debounce 1s -- sh -c 'sqlc generate && go tool gqlgen generate && golangci-lint fmt && go run ./internal/cmd/printschema > ../frontend/schema.graphql.tmp && mv ../frontend/schema.graphql.tmp ../frontend/schema.graphql'"

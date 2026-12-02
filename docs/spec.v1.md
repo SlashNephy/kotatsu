@@ -3225,7 +3225,7 @@ Docker Composeの例は、停止の猶予（`stop_grace_period`）を、Helm Cha
 | `go.work` | Goのワークスペース。Goのモジュールを並べます |
 | `backend/` | Goのモジュール（`github.com/SlashNephy/kotatsu`） |
 | `backend/cmd/kotatsu/` | エントリポイント（配布するのはこれだけです） |
-| `backend/internal/cmd/` | 配布しない開発用・検証用のエントリーポイント（モックのチューナーサーバーの`faketuner/`、モックのOIDCのIdPの`fakeidp/`など） |
+| `backend/internal/cmd/` | 配布しない開発用・検証用のエントリーポイント（モックのチューナーサーバーの`faketuner/`、モックのOIDCのIdPの`fakeidp/`、生成物を出力する`printschema/`、`printenclosed/`、`printlicenses/`など） |
 | `backend/internal/cli/` | ロールの組み立てとサブコマンド |
 | `backend/internal/usecase/` | ビジネスロジック（`reserve/`、`rule/`、`assign/`、`epg/`、`auth/`など）と、各ロールの中心の処理（`neko/`のリーダー選出、`kyusu/`のトランスコード、`recording/`のmikanの録画、`stream/`のtenbanの配信の元、`nabe/`のEDCBのストリームの配信） |
 | `backend/internal/query/` | トランザクションの外の読み取り。DBのプールだけを持ち、`domain`の型を返します |
