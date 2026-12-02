@@ -19,6 +19,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
+	"github.com/SlashNephy/kotatsu/internal/usecase/webpush"
 )
 
 const day = 24 * time.Hour
@@ -548,6 +549,7 @@ func TestRevokeDeletesWebPushSubscriptions(t *testing.T) {
 			insert := func(endpoint string, sessionID *uuid.UUID) {
 				require.NoError(t, sqlc.New(f.db).UpsertWebPushSubscription(t.Context(), sqlc.UpsertWebPushSubscriptionParams{
 					ID: id.New(), UserID: f.userID, Endpoint: endpoint, P256DH: []byte("key"), Auth: []byte("auth"), UserAgent: "ua", SessionID: sessionID, Now: f.clock.Now(),
+					KeepOthers: webpush.MaxSubscriptions - 1,
 				}))
 			}
 			insert("https://push.example/target", &target.ID)
