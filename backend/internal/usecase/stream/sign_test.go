@@ -36,6 +36,15 @@ func signedQuery(t *testing.T, signed *stream.SignedURL, resource string) url.Va
 	return parsed.Query()
 }
 
+// flipFirstHex は、16 進の文字列 sig の 1 文字目を別の文字に替える。
+func flipFirstHex(sig string) string {
+	if sig[0] == '0' {
+		return "1" + sig[1:]
+	}
+
+	return "0" + sig[1:]
+}
+
 // TestSigner は、署名付き URL が、署名したリソース、ユーザー、URL の記録、有効期限の組でだけ通ることを確認する (設計書 9.6、#1757)。
 func TestSigner(t *testing.T) {
 	t.Parallel()
@@ -88,7 +97,7 @@ func TestSigner(t *testing.T) {
 			name: "有効期限を延ばした", signer: signer, resource: service, now: now, wantErr: true,
 			query: with(serviceQuery, "expires", strconv.FormatInt(now.Add(7*24*time.Hour).Unix(), 10)),
 		},
-		{name: "署名を変えた", signer: signer, resource: service, query: with(serviceQuery, "sig", "00"+serviceQuery.Get("sig")[2:]), now: now, wantErr: true},
+		{name: "署名を変えた", signer: signer, resource: service, query: with(serviceQuery, "sig", flipFirstHex(serviceQuery.Get("sig"))), now: now, wantErr: true},
 		{name: "署名がない", signer: signer, resource: service, query: without(serviceQuery, "sig"), now: now, wantErr: true},
 		{name: "ユーザーがない", signer: signer, resource: service, query: without(serviceQuery, "user"), now: now, wantErr: true},
 		{name: "ユーザーが UUID でない", signer: signer, resource: service, query: with(serviceQuery, "user", "admin"), now: now, wantErr: true},
