@@ -775,7 +775,7 @@ type ContinueWatchingLibraryFile struct {
 	WatchPositionMs int64 `json:"watchPositionMs"`
 	// 保存したときのファイルの再生の長さ (ミリ秒)。インデックスを作っている途中なら見込み。分からなければ null。
 	DurationMs *int64 `json:"durationMs,omitempty"`
-	// 代表画像の URL のパス。ホームを開くたびにファイルを読まないよう、画像があるかを確認せずに返す。
+	// 代表画像の URL のパス。一覧を作るたびにファイルの情報を取得しないよう、画像があるかを確認せずに返す。
 	// まだ作っていないか、ファイルを書き換えたかなくしたら、画像の取得が 404 になる。作るジョブは、ファイルを開いたときに入れる。
 	ThumbnailURL string `json:"thumbnailUrl"`
 	// 再生位置を最後に保存した時刻。

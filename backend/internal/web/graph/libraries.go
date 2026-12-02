@@ -447,7 +447,10 @@ func (r *Resolver) continueWatchingLibraryFiles(ctx context.Context, userID uuid
 	}
 	available, err := r.libraries.Available(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list the libraries: %w", err)
+		// ライブラリを引けなくても、録画の続きから見るは出す。ホームの全体を失敗させない。
+		r.logger.WarnContext(ctx, "failed to list the libraries for continue watching", slog.Any("error", err))
+
+		return files, nil
 	}
 	names := make([]string, 0, len(available))
 	for _, l := range available {
