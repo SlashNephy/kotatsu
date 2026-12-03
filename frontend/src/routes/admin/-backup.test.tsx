@@ -109,6 +109,8 @@ describe('バックアップの設定 (#1926)', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: '足す' })));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]!.variables).toEqual({ input: { recipients: [keyA, pqKey] } });
+    // 2000 字ほどの公開鍵は、一覧では先頭と末尾だけを出す。
+    expect(await screen.findByText(`${pqKey.slice(0, 32)}…${pqKey.slice(-16)}`)).toBeDefined();
   });
 
   test('今すぐバックアップすると、頼んだことを出す', async () => {
