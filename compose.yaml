@@ -25,7 +25,7 @@ x-dev: &dev
 services:
   # 開発用のスタックの DB。DB を使う Go のテストは、ここではなく postgres-test に向ける。
   postgres:
-    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -46,7 +46,7 @@ services:
   # 開発用のスタックの接続の上限を使い切ったり、残った DB を積もらせたりしないよう、postgres と分ける。
   # profile の test に入れるので、mise run dev では起動しない。docker compose up -d --wait postgres-test で、これだけを起動する。
   postgres-test:
-    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     profiles: [test]
     # テストの DB は残す必要がないので、壊れてもよい代わりに、ディスクへの書き込みを待たないで速くする。
     # 接続の上限は、DB を使うテストをすべて流したときの最大に余裕を持たせる。計測すると、-p 4 で 121、-p 20 で 580 だった。
@@ -117,7 +117,7 @@ services:
 
   # 録画と生成物、タイムシフトのバッファを置くボリュームは root の持ち物になるので、Kotatsu が書けるよう、持ち主を開発用のイメージのユーザーにする。
   recordings-owner:
-    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     command:
       [
         "chown",
