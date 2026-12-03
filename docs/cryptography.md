@@ -17,6 +17,7 @@
 | Kotatsuから外部へのHTTPS | Goの`crypto/tls`の既定。TLS 1.3では、ML-KEMとの組み合わせ（`X25519MLKEM768`など）を先に提示します | Goのバージョン（1.27）、接続先のサーバー | 接続先が対応していればあり |
 | DBへの接続 | pgx（Goの`crypto/tls`）。TLSを使うかは、接続先のURLの`sslmode`で決まります | 利用者の設定、PostgreSQLの`ssl_groups` | PostgreSQL 18の既定の`ssl_groups`（`X25519:prime256v1`）ではなし。OpenSSL 3.5以上なら、`ssl_groups`に`X25519MLKEM768`を足せばあり |
 | ブラウザからKotatsuへのHTTPS | Kotatsuは平文のHTTPで待ち受け、TLSはリバースプロキシで終えます（[セットアップ](setup.md#httpsについて)） | リバースプロキシの設定 | リバースプロキシしだい |
+| バックアップの暗号化（`kotatsu admin backup`。[運用](operations.md)） | age（`filippo.io/age`）。受け手の公開鍵でファイルの暗号鍵を包み、内容はChaCha20-Poly1305で暗号化します。受け手の公開鍵は、X25519（`age1`で始まる）と、ML-KEMとX25519の組み合わせ（`age1pq1`で始まる）を受け付けます | 利用者が渡す公開鍵 | `age1pq1`の公開鍵ならあり。`age1`の公開鍵ではなし |
 | Web Pushの本文の暗号化 | ECDH（P-256）、HKDF-SHA256、AES-128-GCM（RFC 8291） | 規格 | なし（規格に耐量子の方式がない） |
 | チューナーサーバーとの通信 | 暗号なし（Mirakurun互換のHTTP、EDCBのCtrlCmd） | チューナーサーバー | 対象外 |
 
