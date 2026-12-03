@@ -103,6 +103,9 @@ export const fetchQuery: FetchFunction = async (
 // subscribe は、subscription を graphql-sse で受け取る。tenban は、同じエンドポイントで SSE を返す。
 // 接続が切れたら、上限なしにつなぎ直す。graphql-sse の既定 (5 回、約 30 秒) で諦めると、
 // サーバーの再起動などの後、ページを読み込み直すまで変更が届かなくなるため (#503)。
+// サーバーが購読を終えたとき (complete) も、切れたものとしてつなぎ直す (#2488)。
+// tenban は、止まるときや、セッションを確認し直して切るときに、購読を complete で終える。
+// graphql-sse は、complete で終えた購読をつなぎ直さないので、ここで購読し直す。
 // つなぎ直している間は、serverConnections に通知し、ヘッダーにマークを出す。
 // ただし、401 のように、つなぎ直しても変わらない応答が返ったら打ち切り、GraphQLRequestError で終える (#2338)。
 // graphql-sse は、失敗した応答をすべてつなぎ直すので、fetchFn で応答を見て、次のつなぎ直しの前に retry で止める。
@@ -112,6 +115,12 @@ export const subscribe = ((operation, variables) =>
     const connection = serverConnections.track();
     // fatal は、つなぎ直しても変わらない応答から作ったエラー。
     let fatal: GraphQLRequestError | undefined;
+    // disposed は、画面が購読をやめたかどうか。やめた後に届いた complete では、購読し直さない。
+    let disposed = false;
+    // restarts は、complete で終わってから続けて購読し直した回数。値が届いたら 0 に戻す。
+    let restarts = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let dispose: (() => void) | undefined;
     const client = createClient({
       url: endpoint,
       credentials: 'same-origin',
@@ -134,32 +143,43 @@ export const subscribe = ((operation, variables) =>
         await new Promise((resolve) => setTimeout(resolve, retryDelayMs(retries, Math.random())));
       },
     });
-    const dispose = client.subscribe(
-      { query: operation.text ?? '', variables },
-      {
-        next: (value) => {
-          sink.next(value as GraphQLResponse);
-        },
-        error: (error) => {
-          sink.error(error instanceof Error ? error : new Error(String(error)));
-        },
-        complete: () => {
-          sink.complete();
-        },
-      },
-      {
-        connecting: (reconnecting) => {
-          if (reconnecting) {
+    const start = () => {
+      dispose = client.subscribe(
+        { query: operation.text ?? '', variables },
+        {
+          next: (value) => {
+            restarts = 0;
+            sink.next(value as GraphQLResponse);
+          },
+          error: (error) => {
+            sink.error(error instanceof Error ? error : new Error(String(error)));
+          },
+          complete: () => {
+            if (disposed) {
+              return;
+            }
             connection.reconnecting();
-          }
+            timer = setTimeout(start, retryDelayMs(restarts, Math.random()));
+            restarts++;
+          },
         },
-        connected: () => connection.connected(),
-      },
-    );
+        {
+          connecting: (reconnecting) => {
+            if (reconnecting) {
+              connection.reconnecting();
+            }
+          },
+          connected: () => connection.connected(),
+        },
+      );
+    };
+    start();
 
     return () => {
+      disposed = true;
+      clearTimeout(timer);
       connection.release();
-      dispose();
+      dispose?.();
     };
   })) satisfies SubscribeFunction;
 

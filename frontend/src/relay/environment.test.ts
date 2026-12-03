@@ -213,4 +213,52 @@ describe('subscribe', () => {
     expect(isUnauthenticated(result.error)).toBe(true);
     unsubscribe();
   });
+
+  // completed は、値を 1 つ送ってから、購読を complete で終える SSE の応答 (tenban が止まるときなど)。
+  const completed = (count: number) => () =>
+    new Response(
+      `event: next\ndata: {"data":{"viewerEvents":{"unreadNotificationCount":${count}}}}\n\nevent: complete\n\n`,
+      { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+    );
+
+  test('サーバーが購読を complete で終えたら、購読し直し、サーバーが戻ったことを通知する (#2488)', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi
+      .fn<() => Promise<Response>>()
+      .mockImplementationOnce(async () => completed(1)())
+      .mockImplementationOnce(async () => unavailable())
+      .mockImplementation(async () => completed(2)());
+    vi.stubGlobal('fetch', fetchMock);
+    const values: unknown[] = [];
+    const recoveriesBefore = serverConnections.recoveries();
+    const handle = subscribe(subscription, {}).subscribe({
+      next: (value) => {
+        values.push(value);
+      },
+    });
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    // 1 回目は complete で終わり、2 回目は 503 で、3 回目でつながる。
+    expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(values).toContainEqual({ data: { viewerEvents: { unreadNotificationCount: 1 } } });
+    expect(values).toContainEqual({ data: { viewerEvents: { unreadNotificationCount: 2 } } });
+    expect(serverConnections.recoveries()).toBeGreaterThan(recoveriesBefore);
+    handle.unsubscribe();
+    expect(serverConnections.isReconnecting()).toBe(false);
+  });
+
+  test('購読をやめた後は complete で終わっていても購読し直さない', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(async () => completed(1)());
+    vi.stubGlobal('fetch', fetchMock);
+    const handle = subscribe(subscription, {}).subscribe({});
+    await vi.advanceTimersByTimeAsync(0);
+    handle.unsubscribe();
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(serverConnections.isReconnecting()).toBe(false);
+  });
 });
