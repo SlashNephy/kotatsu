@@ -248,6 +248,18 @@ describe('subscribe', () => {
     expect(serverConnections.isReconnecting()).toBe(false);
   });
 
+  test('complete で終わった後の購読し直しで 401 が返ったら、そこで打ち切る', async () => {
+    vi.useFakeTimers();
+    const { fetchMock, result, unsubscribe } = start([completed(1), unauthenticated]);
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(isUnauthenticated(result.error)).toBe(true);
+    expect(serverConnections.isReconnecting()).toBe(false);
+    unsubscribe();
+  });
+
   test('購読をやめた後は complete で終わっていても購読し直さない', async () => {
     vi.useFakeTimers();
     const fetchMock = vi.fn(async () => completed(1)());
