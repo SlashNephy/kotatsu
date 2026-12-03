@@ -48,7 +48,7 @@ const (
 	coseMLDSA44    = -48
 )
 
-// ErrNoSupportedAlgorithm は、RP が求める署名の方式に、オーセンティケーターの鍵の方式がないことを表す。
+// ErrNoSupportedAlgorithm は、RP が求める署名の方式に、オーセンティケーターの署名鍵の方式がないことを表す。
 // ブラウザーはこのとき NotSupportedError で登録を拒む。
 var ErrNoSupportedAlgorithm = errors.New("the authenticator does not support any of the requested algorithms")
 
@@ -81,7 +81,7 @@ type credentialKey interface {
 	sign(data []byte) ([]byte, error)
 }
 
-// New は、origin のブラウザーで使う、P-256 の ECDSA の鍵を持つオーセンティケーターを返す。本人の確認をし、署名の回数を増やす。
+// New は、origin のブラウザーで使う、P-256 の ECDSA の署名鍵を持つオーセンティケーターを返す。本人の確認をし、署名の回数を増やす。
 func New(origin string) (*Authenticator, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -91,7 +91,7 @@ func New(origin string) (*Authenticator, error) {
 	return newAuthenticator(origin, &es256Key{key: key})
 }
 
-// NewMLDSA44 は、origin のブラウザーで使う、ML-DSA-44 の鍵だけを持つオーセンティケーターを返す。
+// NewMLDSA44 は、origin のブラウザーで使う、ML-DSA-44 の署名鍵だけを持つオーセンティケーターを返す。
 // RP が求める署名の方式に ML-DSA-44 がなければ、Create は ErrNoSupportedAlgorithm を返す。
 func NewMLDSA44(origin string) (*Authenticator, error) {
 	key, err := mldsa.GenerateKey(mldsa.MLDSA44())
