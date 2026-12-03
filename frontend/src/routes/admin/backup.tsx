@@ -7,7 +7,7 @@ import {
   Group,
   Stack,
   Text,
-  TextInput,
+  Textarea,
   Title,
 } from '@mantine/core';
 import { createFileRoute } from '@tanstack/react-router';
@@ -75,7 +75,13 @@ const dateTimeFormat = zonedFormat({
 });
 
 // agePublicKey は、age の公開鍵の形 (Bech32 の age1...)。最後の確認はサーバーが行う。
-const agePublicKey = /^age1[02-9ac-hj-np-z]+$/;
+// 耐量子の公開鍵 (ML-KEM-768 と X25519 の組み合わせ) は age1pq1... になる。age-keygen 1.4 は既定でこちらを作る。
+const agePublicKey = /^age1(pq1)?[02-9ac-hj-np-z]+$/;
+
+// shortKey は、一覧に出す公開鍵を、先頭と末尾だけに縮める。耐量子の公開鍵は 2000 字ほどあり、そのままでは一覧が埋まる。
+function shortKey(key: string): string {
+  return key.length > 80 ? `${key.slice(0, 32)}…${key.slice(-16)}` : key;
+}
 
 function BackupSettings() {
   const { t } = useTranslation();
@@ -240,8 +246,8 @@ function BackupSettings() {
           ) : (
             settings.recipients.map((recipient) => (
               <Group key={recipient} gap="xs" wrap="nowrap">
-                <Code fz="xs" style={{ overflowWrap: 'anywhere' }}>
-                  {recipient}
+                <Code fz="xs" title={recipient} style={{ overflowWrap: 'anywhere' }}>
+                  {shortKey(recipient)}
                 </Code>
                 <ActionIcon
                   variant="subtle"
@@ -258,19 +264,23 @@ function BackupSettings() {
             ))
           )}
           <Group gap="xs" align="flex-end">
-            <TextInput
+            {/* 耐量子の公開鍵は 2000 字ほどあるので、複数の行で見せる。公開鍵に空白はないので、折り返しをコピーした改行は除く。 */}
+            <Textarea
               size="xs"
-              w={480}
+              w={640}
               maw="100%"
+              rows={3}
+              ff="monospace"
               label={t('admin.backup.recipientLabel')}
               placeholder="age1..."
               value={key}
               error={
                 key !== '' && !agePublicKey.test(key) ? t('admin.backup.recipientInvalid') : null
               }
-              onChange={(event) => setKey(event.currentTarget.value.trim())}
+              onChange={(event) => setKey(event.currentTarget.value.replace(/\s+/g, ''))}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') {
+                  event.preventDefault();
                   add();
                 }
               }}

@@ -31,12 +31,18 @@ Kotatsuは、DBとキャプチャの画像を、1つの暗号化したファイ�
 サーバーには公開鍵だけを置くので、サーバーが漏れても、バックアップは読めません。
 
 ageは、多くのパッケージマネージャーで入れられます（`brew install age`、`apt install age`など）。
-`age-keygen`で暗号鍵を作ると、秘密鍵をファイルに書き、公開鍵（`age1`で始まる文字列）を表示します。
+`age-keygen`で暗号鍵を作ると、秘密鍵をファイルに書き、公開鍵（`age1pq1`で始まる、2000字ほどの文字列）を表示します。
 
 ```bash
 age-keygen -o kotatsu-backup-key.txt
-# Public key: age1...
+# Public key: age1pq1...
 ```
+
+`age1pq1`で始まる公開鍵は、量子計算機に耐える方式（ML-KEMとX25519の組み合わせ）で暗号化します。
+age 1.4以降の`age-keygen`は、既定でこの公開鍵を作ります。
+age 1.3.2では、`age-keygen -pq`で作ります。
+`age1`の後に`pq1`が続かない公開鍵（X25519だけの方式）も使えますが、今のうちに複製して保存されたバックアップは、量子計算機ができると読めるようになります。
+バックアップを別のマシンやクラウドストレージにコピーするなら（[外へコピーする](#外へコピーする)）、`age1pq1`の公開鍵を使ってください。
 
 秘密鍵をなくすと、バックアップを戻せません。
 秘密鍵のファイルは、なくさないよう2か所以上に残してください。
@@ -47,20 +53,20 @@ age-keygen -o kotatsu-backup-key.txt
 `--recipient`は、何回でも渡せます。どれか1つの秘密鍵があれば読めます。
 
 ```bash
-kotatsu admin backup --output /backups/kotatsu-20261117.age --recipient age1...
+kotatsu admin backup --output /backups/kotatsu-20261117.age --recipient age1pq1...
 ```
 
 Docker Composeの例では、`kotatsu`のコンテナで実行します。
 出力先は、コンテナにマウントしたディレクトリ（例では`/data`）にしてください。
 
 ```bash
-docker compose exec kotatsu kotatsu admin backup --output /data/kotatsu-20261117.age --recipient age1...
+docker compose exec kotatsu kotatsu admin backup --output /data/kotatsu-20261117.age --recipient age1pq1...
 ```
 
 Kubernetesでは、データディレクトリをマウントしたPod（`deploy/kotatsu-all`、ロールを分けているときは`deploy/kotatsu-nekonote`）で実行します。
 
 ```bash
-kubectl exec deploy/kotatsu-all -- kotatsu admin backup --output /data/kotatsu-20261117.age --recipient age1...
+kubectl exec deploy/kotatsu-all -- kotatsu admin backup --output /data/kotatsu-20261117.age --recipient age1pq1...
 ```
 
 出力するファイルは、持ち主だけが読める許可（0600）で作ります。
