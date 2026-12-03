@@ -102,8 +102,9 @@ describe('バックアップの設定 (#1926)', () => {
     await renderRoute(Route, '/admin/backup', '/admin/backup', environment);
     await screen.findByText(keyA);
 
+    // 端末の折り返しのまま貼り付けても、改行と空白を除いた公開鍵を足す。
     fireEvent.change(screen.getByRole('textbox', { name: '公開鍵を足す' }), {
-      target: { value: pqKey },
+      target: { value: `${pqKey.slice(0, 1000)}\n  ${pqKey.slice(1000)}\n` },
     });
     expect(screen.queryByText('age1で始まる公開鍵を入れてください')).toBeNull();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: '足す' })));
