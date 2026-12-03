@@ -11,12 +11,14 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 	"uuid"
 
 	"github.com/go-webauthn/webauthn/protocol"
+	"github.com/go-webauthn/webauthn/protocol/webauthncose"
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/jackc/pgx/v5"
 
@@ -136,7 +138,8 @@ func (p *Passkeys) BeginRegistration(ctx context.Context, db Database, userID uu
 		for i := range user.credentials {
 			exclusions = append(exclusions, user.credentials[i].Descriptor())
 		}
-		options, session, err := rp.BeginRegistration(user, webauthn.WithExclusions(exclusions))
+		options, session, err := rp.BeginRegistration(user,
+			webauthn.WithExclusions(exclusions), webauthn.WithCredentialParameters(credentialParameters()))
 		if err != nil {
 			return fmt.Errorf("failed to begin the passkey registration: %w", err)
 		}
@@ -316,6 +319,18 @@ func normalizePasskeyName(name string) (string, error) {
 	}
 
 	return name, nil
+}
+
+// credentialParameters は、パスキーの登録で受け付ける署名の方式を、望ましい順に返す。
+//
+// 量子計算機で破られない ML-DSA を先に置き、オーセンティケーターが対応していれば ML-DSA で作らせる。
+// ML-DSA に対応したオーセンティケーターはまだ少ないので、後ろに go-webauthn の既定の方式 (ECDSA、RSA、EdDSA) を残す。
+func credentialParameters() []protocol.CredentialParameter {
+	return slices.Concat([]protocol.CredentialParameter{
+		{Type: protocol.PublicKeyCredentialType, Algorithm: webauthncose.AlgMLDSA44},
+		{Type: protocol.PublicKeyCredentialType, Algorithm: webauthncose.AlgMLDSA65},
+		{Type: protocol.PublicKeyCredentialType, Algorithm: webauthncose.AlgMLDSA87},
+	}, webauthn.CredentialParametersDefault())
 }
 
 // relyingParty は、送信元が接続したホスト名を RP ID とする WebAuthn の設定を返す。
