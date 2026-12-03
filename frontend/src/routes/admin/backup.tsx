@@ -75,7 +75,8 @@ const dateTimeFormat = zonedFormat({
 });
 
 // agePublicKey は、age の公開鍵の形 (Bech32 の age1...)。最後の確認はサーバーが行う。
-const agePublicKey = /^age1[02-9ac-hj-np-z]+$/;
+// 耐量子の公開鍵 (ML-KEM-768 と X25519 の組み合わせ) は age1pq1... になる。age-keygen 1.4 は既定でこちらを作る。
+const agePublicKey = /^age1(pq1)?[02-9ac-hj-np-z]+$/;
 
 function BackupSettings() {
   const { t } = useTranslation();

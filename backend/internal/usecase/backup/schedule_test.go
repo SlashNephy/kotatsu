@@ -153,6 +153,10 @@ func TestSaveSettings(t *testing.T) {
 	pool := newDB(t)
 	identity := newIdentity(t)
 	key := identity.Recipient().String()
+	// age-keygen 1.4 が既定で作る、耐量子の公開鍵 (age1pq1...)。
+	hybrid, err := age.GenerateHybridIdentity()
+	require.NoError(t, err)
+	pqKey := hybrid.Recipient().String()
 	many := make([]string, 0, 17)
 	for range 17 {
 		many = append(many, newIdentity(t).Recipient().String())
@@ -163,6 +167,7 @@ func TestSaveSettings(t *testing.T) {
 		wantErr  bool
 	}{
 		{name: "a public key", settings: backup.Settings{Recipients: []string{key}, IntervalHours: 1, Generations: 1, UpdatedAt: nil}, wantErr: false},
+		{name: "a post-quantum public key", settings: backup.Settings{Recipients: []string{pqKey}, IntervalHours: 24, Generations: 7, UpdatedAt: nil}, wantErr: false},
 		{name: "no public keys", settings: backup.Settings{Recipients: []string{}, IntervalHours: 720, Generations: 365, UpdatedAt: nil}, wantErr: false},
 		{name: "a private key", settings: backup.Settings{Recipients: []string{identity.String()}, IntervalHours: 24, Generations: 7, UpdatedAt: nil}, wantErr: true},
 		{name: "two keys in one line", settings: backup.Settings{Recipients: []string{key + "\n" + key}, IntervalHours: 24, Generations: 7, UpdatedAt: nil}, wantErr: true},

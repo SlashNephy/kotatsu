@@ -12,6 +12,8 @@ afterEach(() => {
 
 const keyA = 'age1000aznq0kvdaya52s5v2fe55y3sy2m4m908tuvj24h99mdvc952s699zfj';
 const keyB = 'age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p';
+// 耐量子の公開鍵 (ML-KEM-768 と X25519 の組み合わせ) の形。age-keygen 1.4 は既定でこの形の公開鍵を作る。画面は形だけを確認する。
+const pqKey = `age1pq1${'qpzry9x8gf2tvdw0s3jn54khce6mua7l'.repeat(61)}`;
 
 type Run = {
   manual: boolean;
@@ -93,6 +95,20 @@ describe('バックアップの設定 (#1926)', () => {
     await act(async () => fireEvent.click(screen.getAllByRole('button', { name: '消す' })[0]!));
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]!.variables).toEqual({ input: { recipients: [keyB] } });
+  });
+
+  test('耐量子の公開鍵 (age1pq1...) も足せる', async () => {
+    const { environment, sent } = serve([keyA], null);
+    await renderRoute(Route, '/admin/backup', '/admin/backup', environment);
+    await screen.findByText(keyA);
+
+    fireEvent.change(screen.getByRole('textbox', { name: '公開鍵を足す' }), {
+      target: { value: pqKey },
+    });
+    expect(screen.queryByText('age1で始まる公開鍵を入れてください')).toBeNull();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '足す' })));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]!.variables).toEqual({ input: { recipients: [keyA, pqKey] } });
   });
 
   test('今すぐバックアップすると、頼んだことを出す', async () => {
