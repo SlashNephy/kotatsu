@@ -126,7 +126,7 @@ func (a *Authenticator) Create(options *protocol.PublicKeyCredentialCreationOpti
 		return nil, err
 	}
 	if !slices.ContainsFunc(options.Parameters, func(p protocol.CredentialParameter) bool {
-		return int(p.Algorithm) == a.key.algorithm()
+		return p.Type == protocol.PublicKeyCredentialType && int(p.Algorithm) == a.key.algorithm()
 	}) {
 		return nil, ErrNoSupportedAlgorithm
 	}
@@ -207,6 +207,8 @@ type es256Key struct {
 	key *ecdsa.PrivateKey
 }
 
+var _ credentialKey = new(es256Key)
+
 func (k *es256Key) algorithm() int {
 	return coseES256
 }
@@ -242,6 +244,8 @@ func (k *es256Key) coseKey() ([]byte, error) {
 type mldsa44Key struct {
 	key *mldsa.PrivateKey
 }
+
+var _ credentialKey = new(mldsa44Key)
 
 func (k *mldsa44Key) algorithm() int {
 	return coseMLDSA44
