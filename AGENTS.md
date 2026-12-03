@@ -25,6 +25,10 @@
 
 - 外部との通信を増やす変更や、保存する個人情報を増やす変更では、同じ PR で [docs/privacy.md](docs/privacy.md) の一覧も修正します。
 
+## 暗号
+
+- 暗号の方式を足す変更や変える変更では、同じ PR で [docs/cryptography.md](docs/cryptography.md) の一覧も修正します。
+
 ## タスク
 
 ツールとタスクは、mise の monorepo の構成で、ルートと `backend/`、`frontend/` の `mise.toml` に分けています。
