@@ -315,6 +315,33 @@ func TestPasskeyLogin(t *testing.T) {
 	}
 }
 
+// TestPasskeyAlgorithms は、従来の ECDSA のパスキーに加えて、耐量子の ML-DSA のパスキーも登録でき、それでログインできることを確認する。
+func TestPasskeyAlgorithms(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		authenticator func(origin string) (*webauthntest.Authenticator, error)
+	}{
+		{name: "ES256", authenticator: webauthntest.New},
+		{name: "ML-DSA-44", authenticator: webauthntest.NewMLDSA44},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newPasskeyFixture(t)
+			a, err := tt.authenticator(testOrigin)
+			require.NoError(t, err)
+			f.register(t, a)
+
+			result, err := f.loginWithPasskey(t, a)
+			require.NoError(t, err)
+			assert.Equal(t, f.user.ID, result.Session.UserID)
+		})
+	}
+}
+
 // TestPasskeyLoginRejectsUnknownPasskey は、登録していないパスキーや、使用済みの手続きでは、ログインさせないことを確認する。
 func TestPasskeyLoginRejectsUnknownPasskey(t *testing.T) {
 	t.Parallel()

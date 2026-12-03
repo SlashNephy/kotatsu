@@ -136,7 +136,10 @@ func (p *Passkeys) BeginRegistration(ctx context.Context, db Database, userID uu
 		for i := range user.credentials {
 			exclusions = append(exclusions, user.credentials[i].Descriptor())
 		}
-		options, session, err := rp.BeginRegistration(user, webauthn.WithExclusions(exclusions))
+		// 署名の方式は量子計算機で破られない ML-DSA を先に求め、オーセンティケーターが対応していれば ML-DSA で作らせる。
+		// ML-DSA に対応したオーセンティケーターはまだ少ないので、後ろに EdDSA、ES256、RS256 を残す。
+		options, session, err := rp.BeginRegistration(user,
+			webauthn.WithExclusions(exclusions), webauthn.WithCredentialParameters(webauthn.CredentialParametersPQCRecommendedL3()))
 		if err != nil {
 			return fmt.Errorf("failed to begin the passkey registration: %w", err)
 		}
