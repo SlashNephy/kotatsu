@@ -25,7 +25,7 @@ overrides:
   # 脆弱性 (GHSA-3g3m-2fjr-6pw4) が直ったバージョンは 14.0.2 からで、それより前の glob が使う minimatch の脆弱性
   # (GHSA-g3hv-75wg-m249) も、14.x が使う 11.x で直る。workbox-build の最新は ^11 を、Storybook (10.6.7) が使う
   # @joshwooding/vite-plugin-react-docgen-typescript の 0.7.x は ^13 を指したままなので、上書きする。
-  workbox-build>glob: ^14.0.2
+  workbox-build>glob: ^15.0.0
   '@joshwooding/vite-plugin-react-docgen-typescript>glob': ^14.0.2
 
 patchedDependencies:
