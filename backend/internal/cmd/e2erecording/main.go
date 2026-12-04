@@ -400,9 +400,10 @@ func handoverBeforeStart(ctx context.Context, s *stack) error {
 	}
 	var holderAddress string
 	err = s.eventually(ctx, "a mikan takes the assignment", stepTimeout, func(ctx context.Context) (bool, error) {
-		holderAddress, err = s.assignmentHolder(ctx, rec)
+		address, err := s.assignmentHolder(ctx, rec)
+		holderAddress = address
 
-		return holderAddress != "", err
+		return address != "", err
 	})
 	if err != nil {
 		return err
@@ -434,6 +435,10 @@ func handoverBeforeStart(ctx context.Context, s *stack) error {
 	}
 	if strings.Contains(string(log), "no mikan took over the recording in time") {
 		return fmt.Errorf("%s waited for the successor to open the stream", holder.name)
+	}
+	// 引き継ぐ mikan がいないとみなして手放しても、すぐに止まるので、引き継いだことをログで確かめる。
+	if !strings.Contains(string(log), "another mikan took over the recording") {
+		return fmt.Errorf("%s stopped without handing over the assignment", holder.name)
 	}
 	// ほかの mikan が割り振りを持ち、予定の開始に録り始めるまで待つ。
 	err = s.eventually(ctx, other.name+" starts recording", pendingLeadTime+stepTimeout, func(ctx context.Context) (bool, error) {
