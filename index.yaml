@@ -2,6 +2,19 @@ apiVersion: v1
 entries:
   kotatsu:
   - apiVersion: v2
+    appVersion: 2026.12.3
+    created: "2026-12-04T16:18:43.88892468Z"
+    description: Kotatsu reserves, records, and serves Japanese TV broadcasts
+    digest: 44a2002e03e5c2d5971db012906266db78281073e552138cafaf3ac1af30aa7b
+    home: https://github.com/SlashNephy/kotatsu
+    name: kotatsu
+    sources:
+    - https://github.com/SlashNephy/kotatsu
+    type: application
+    urls:
+    - https://github.com/SlashNephy/kotatsu/releases/download/v2026.12.3/kotatsu-2026.12.3.tgz
+    version: 2026.12.3
+  - apiVersion: v2
     appVersion: 2026.12.2
     created: "2026-12-03T15:25:30.416813574Z"
     description: Kotatsu reserves, records, and serves Japanese TV broadcasts
@@ -300,4 +313,4 @@ entries:
     urls:
     - https://github.com/SlashNephy/kotatsu/releases/download/v2026.10.1/kotatsu-2026.10.1.tgz
     version: 2026.10.1
-generated: "2026-12-03T15:25:30.414630517Z"
+generated: "2026-12-04T16:18:43.887670452Z"
