@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 録画中に mikan を入れ替える場面を、neko と複数の mikan を別のプロセスで立てて確認する (#2195、設計書 11.6)。
 # 引き継ぎの瞬間に録画設定を読めない場面、古いバイナリの mikan と新しいスキーマの DB が重なる場面、録っている mikan が落ちる場面、
-# 予定の終わりをまたいで DB のエラーが続く場面を流す。
+# 予定の終わりをまたいで DB のエラーが続く場面、予定の開始の前で待っている mikan を止める場面を流す。
 #
 # 使い方: KOTATSU_DATABASE_URL=postgres://.../postgres scripts/e2e-recording.sh [e2erecording の引数...]
 # KOTATSU_DATABASE_URL には、DB を作り直せるユーザーで接続する。場面ごとに kotatsu_e2e_* の DB を作り直す。

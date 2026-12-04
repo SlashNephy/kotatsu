@@ -10,6 +10,8 @@
 //   - crashed-mikan: 録っている mikan が、引き継がずに落ちる (SIGKILL)。ほかの mikan が、リースが切れてから取り、続きを録る。
 //     落ちてから取るまでの間は、途切れた区間になる。
 //   - database-error-at-end: 予定の終わりをまたいで、録画を終える記録が DB のエラーで書けない。録画を失敗にせず、書けるようになってから終える。
+//   - handover-before-start: 予定の開始の前で待っている (ストリームをまだ開いていない) 割り振りを持つ mikan を止める。止めた mikan は、
+//     ほかの mikan が割り振りを取った時点で、引き継ぎを待つ時間の上限を待たずに止まり、ほかの mikan が録る。
 //
 // 開発と検証にだけ使うエントリーポイントなので、配布するものには入れない (設計書 11.5)。
 package main
@@ -50,8 +52,18 @@ const (
 	recordFor = 2 * time.Minute
 	// pollInterval は、DB の状態を読み直す間隔。
 	pollInterval = 200 * time.Millisecond
+	// stateCompleted と stateCompletedWithErrors は、録画を終えたと見なす状態。
+	stateCompleted           = "completed"
+	stateCompletedWithErrors = "completed_with_errors"
 	// stepTimeout は、1 つの段階が済むのを待つ時間の上限。
 	stepTimeout = time.Minute
+	// pendingLeadTime は、handover-before-start で、予約を作ってから予定の開始までの時間。割り振りを書くのは予定の開始の 2 分前からなので、
+	// mikan はすぐに割り振りを取り、ストリームを開くまで (予定の開始の前のマージンとチューニングの時間の分だけ前) 待つ。
+	pendingLeadTime = time.Minute
+	// pendingRecordFor は、handover-before-start の予約の長さ。引き継いだ mikan が録画を終えることを見るだけなので、短くする。
+	pendingRecordFor = 30 * time.Second
+	// pendingStopTimeout は、handover-before-start で、止めた mikan が止まるまでの時間の上限。引き継ぎを待つ時間の上限 (20 秒) より短くする。
+	pendingStopTimeout = 10 * time.Second
 )
 
 func main() {
@@ -74,7 +86,8 @@ func run() int {
 	flag.StringVar(&opts.oldKotatsu, "old-kotatsu", "", "kotatsu binary that does not know the latest migration (for outdated-mikan)")
 	flag.StringVar(&opts.databaseURL, "database-url", os.Getenv("KOTATSU_DATABASE_URL"), "PostgreSQL URL where the test may create databases")
 	flag.StringVar(&opts.tsPath, "ts", "backend/testdata/ts/test.ts", "TS file the fake tuner server streams")
-	flag.StringVar(&scenarios, "scenario", "unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end", "comma-separated scenarios to run")
+	flag.StringVar(&scenarios, "scenario", "unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start",
+		"comma-separated scenarios to run")
 	flag.StringVar(&opts.work, "work", "", "directory for the logs and the recordings (a temporary directory when empty)")
 	flag.Parse()
 	opts.scenarios = strings.Split(scenarios, ",")
@@ -140,6 +153,8 @@ func scenarioOf(name string) (func(ctx context.Context, s *stack) error, bool) {
 		return crashedMikan, true
 	case "database-error-at-end":
 		return databaseErrorAtEnd, true
+	case "handover-before-start":
+		return handoverBeforeStart, true
 	default:
 		return nil, false
 	}
@@ -354,7 +369,91 @@ func databaseErrorAtEnd(ctx context.Context, s *stack) error {
 	}
 	s.logger.InfoContext(ctx, "made the recordings writable again")
 
-	return s.waitForEnd(ctx, rec, []string{"completed", "completed_with_errors"}, 1)
+	return s.waitForEnd(ctx, rec, []string{stateCompleted, stateCompletedWithErrors}, 1)
+}
+
+// handoverBeforeStart は、予定の開始の前で待っている (ストリームをまだ開いていない) 割り振りを持つ mikan を止めたとき、
+// ほかの mikan が割り振りを取った時点で、止めた mikan が引き継ぎを待つ時間の上限を待たずに止まり、ほかの mikan が録ることを確認する。
+func handoverBeforeStart(ctx context.Context, s *stack) error {
+	if err := s.migrate(ctx, s.opts.kotatsu); err != nil {
+		return err
+	}
+	if _, err := s.start(ctx, s.opts.kotatsu, "neko"); err != nil {
+		return err
+	}
+	first, err := s.start(ctx, s.opts.kotatsu, "mikan")
+	if err != nil {
+		return err
+	}
+	second, err := s.start(ctx, s.opts.kotatsu, "mikan")
+	if err != nil {
+		return err
+	}
+	for _, p := range []*process{first, second} {
+		if err := s.waitForAlive(ctx, p); err != nil {
+			return err
+		}
+	}
+	rec, err := s.reserve(ctx, pendingLeadTime, pendingRecordFor)
+	if err != nil {
+		return err
+	}
+	var holderAddress string
+	err = s.eventually(ctx, "a mikan takes the assignment", stepTimeout, func(ctx context.Context) (bool, error) {
+		address, err := s.assignmentHolder(ctx, rec)
+		holderAddress = address
+
+		return address != "", err
+	})
+	if err != nil {
+		return err
+	}
+	holder, other := first, second
+	if holderAddress == second.address {
+		holder, other = second, first
+	}
+	// 割り振りを取った mikan が、まだ録り始めていない (ストリームを開いていない) ことを確認してから止める。
+	state, err := s.state(ctx, rec)
+	if err != nil {
+		return err
+	}
+	if state.segments > 0 {
+		return errors.New("the mikan started recording before it was stopped; the scenario needs a longer lead time")
+	}
+	s.logger.InfoContext(ctx, "stopping the mikan that waits for the planned start", slog.String("mikan", holder.name))
+	stoppedAt := time.Now()
+	if err := holder.terminate(); err != nil {
+		return err
+	}
+	if err := holder.wait(pendingStopTimeout); err != nil {
+		return err
+	}
+	s.logger.InfoContext(ctx, "the mikan stopped", slog.String("mikan", holder.name), slog.Duration("took", time.Since(stoppedAt)))
+	log, err := s.root.ReadFile(holder.name + ".log")
+	if err != nil {
+		return fmt.Errorf("failed to read the log: %w", err)
+	}
+	if strings.Contains(string(log), "no mikan took over the recording in time") {
+		return fmt.Errorf("%s waited for the successor to open the stream", holder.name)
+	}
+	// 引き継ぐ mikan がいないとみなして手放しても、すぐに止まるので、引き継いだことをログで確認する。
+	if !strings.Contains(string(log), "another mikan took over the recording") {
+		return fmt.Errorf("%s stopped without handing over the assignment", holder.name)
+	}
+	// ほかの mikan が割り振りを持ち、予定の開始に録り始めるまで待つ。
+	err = s.eventually(ctx, other.name+" starts recording", pendingLeadTime+stepTimeout, func(ctx context.Context) (bool, error) {
+		state, err := s.state(ctx, rec)
+		if err != nil {
+			return false, err
+		}
+
+		return state.holder == other.address && state.segments > 0, nil
+	})
+	if err != nil {
+		return err
+	}
+
+	return s.waitForEnd(ctx, rec, []string{stateCompleted, stateCompletedWithErrors}, 1)
 }
 
 // stack は、1 つの場面の、DB、モックのチューナーサーバー、kotatsu のプロセス。
@@ -596,27 +695,10 @@ type recording struct {
 
 // reserveAndRecord は、番組表を取り込み、mikan がそろうのを待ってから、すぐに始まる時刻予約を作り、録画が始まるまで待つ。
 func (s *stack) reserveAndRecord(ctx context.Context) (*recording, error) {
-	var serviceID int64
-	err := s.eventually(ctx, "the services are imported", stepTimeout, func(ctx context.Context) (bool, error) {
-		err := s.pool.QueryRow(ctx, "SELECT id FROM services ORDER BY id LIMIT 1").Scan(&serviceID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return false, nil
-		}
-
-		return err == nil, err
-	})
+	rec, err := s.reserve(ctx, leadTime, recordFor)
 	if err != nil {
 		return nil, err
 	}
-	clk := clock.Real{}
-	startAt := time.Now().Add(leadTime).Truncate(time.Second)
-	reservation, err := reserve.NewReservations(clk, audit.NewRecorder(clk)).CreateTime(ctx, s.pool, audit.System("e2e"), &reserve.TimeInput{
-		ServiceID: serviceID, StartAt: startAt, EndAt: startAt.Add(recordFor), Name: "E2E の録画", Overrides: nil,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("failed to reserve: %w", err)
-	}
-	rec := &recording{reservationID: reservation.ID, endAt: startAt.Add(recordFor), holder: ""}
 	err = s.eventually(ctx, "a mikan starts recording", leadTime+stepTimeout, func(ctx context.Context) (bool, error) {
 		state, err := s.state(ctx, rec)
 		if err != nil {
@@ -637,6 +719,44 @@ func (s *stack) reserveAndRecord(ctx context.Context) (*recording, error) {
 	time.Sleep(10 * time.Second)
 
 	return rec, nil
+}
+
+// reserve は、番組表を取り込むのを待ってから、lead 後に始まり、length の長さの時刻予約を作る。
+func (s *stack) reserve(ctx context.Context, lead, length time.Duration) (*recording, error) {
+	var serviceID int64
+	err := s.eventually(ctx, "the services are imported", stepTimeout, func(ctx context.Context) (bool, error) {
+		err := s.pool.QueryRow(ctx, "SELECT id FROM services ORDER BY id LIMIT 1").Scan(&serviceID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+
+		return err == nil, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	clk := clock.Real{}
+	startAt := time.Now().Add(lead).Truncate(time.Second)
+	reservation, err := reserve.NewReservations(clk, audit.NewRecorder(clk)).CreateTime(ctx, s.pool, audit.System("e2e"), &reserve.TimeInput{
+		ServiceID: serviceID, StartAt: startAt, EndAt: startAt.Add(length), Name: "E2E の録画", Overrides: nil,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to reserve: %w", err)
+	}
+
+	return &recording{reservationID: reservation.ID, endAt: startAt.Add(length), holder: ""}, nil
+}
+
+// assignmentHolder は、予約の割り振りを持つ mikan の、登録簿のアドレスを返す。割り振りがないか、誰も持っていなければ空。
+func (s *stack) assignmentHolder(ctx context.Context, rec *recording) (string, error) {
+	var address string
+	err := s.pool.QueryRow(ctx, `SELECT coalesce((SELECT i.address FROM recording_assignments a JOIN instances i ON i.id = a.holder AND i.role = 'mikan'
+		WHERE a.reservation_id = $1), '')`, rec.reservationID).Scan(&address)
+	if err != nil {
+		return "", fmt.Errorf("failed to read the assignment: %w", err)
+	}
+
+	return address, nil
 }
 
 // recordingState は、録画と割り振りの状態。
@@ -744,7 +864,7 @@ func (s *stack) ensureNotHeldBy(ctx context.Context, rec *recording, p *process,
 // waitForCompletion は、予定の終わりの後に録画が終わるまで待ち、完了 (completed か completed_with_errors) になったこと、
 // 引き継いで分かれたセグメントがあることを確認する。
 func (s *stack) waitForCompletion(ctx context.Context, rec *recording) error {
-	return s.waitForEnd(ctx, rec, []string{"completed", "completed_with_errors"}, 2)
+	return s.waitForEnd(ctx, rec, []string{stateCompleted, stateCompletedWithErrors}, 2)
 }
 
 // waitForEnd は、予定の終わりの後に録画が終わるまで待ち、状態が states のどれかで、セグメントが minSegments 以上あることを確認する。
