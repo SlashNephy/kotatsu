@@ -518,10 +518,11 @@ func (f *fixture) register(t *testing.T, holder uuid.UUID) {
 	require.NoError(t, err)
 }
 
-// streamOpened は、Recorder がストリームを開いたときと同じく、ストリームを開いたことを記録する。
+// streamOpened は、Recorder がストリームを開いたときと同じく、開き始めた印を立て、ストリームを開いたことを記録する。
 func (f *fixture) streamOpened(ctx context.Context, t *testing.T, assignment *recording.Assignment) {
 	t.Helper()
 
+	assignment.MarkOpening()
 	_, err := f.pool.Exec(ctx, "UPDATE recording_assignments SET stream_generation = $1 WHERE id = $2", assignment.Generation, assignment.ID)
 	require.NoError(t, err)
 }
@@ -531,67 +532,94 @@ func (f *fixture) streamOpened(ctx context.Context, t *testing.T, assignment *re
 func TestWorkerHandsOver(t *testing.T) {
 	t.Parallel()
 
-	f := newFixture(t)
-	reservationID := f.assignOne(t)
-	old, successor := id.New(), id.New()
-	f.register(t, old)
-	f.register(t, successor)
+	tests := []struct {
+		name string
+		// open は、止まる mikan の Session がストリームを開く。
+		open func(ctx context.Context, t *testing.T, f *fixture, assignment *recording.Assignment)
+	}{
+		{
+			name: "開いたことを記録した",
+			open: func(ctx context.Context, t *testing.T, f *fixture, assignment *recording.Assignment) {
+				t.Helper()
 
-	oldCauses := make(chan error, 1)
-	oldStarted := make(chan struct{})
-	// 新しい mikan がストリームを開くまでの時間より十分に長く待たせる。CI の遅い環境でも、待ちきれずに止まらないようにする。
-	stopOld := f.startWorkerWithHandoverTimeout(t, old, waitTimeout, func(ctx context.Context, assignment *recording.Assignment) error {
-		f.streamOpened(ctx, t, assignment)
-		close(oldStarted)
-		<-ctx.Done()
-		oldCauses <- context.Cause(ctx)
-
-		return nil
-	})
-	select {
-	case <-oldStarted:
-	case <-time.After(waitTimeout):
-		t.Fatal("the old mikan did not acquire the assignment")
+				f.streamOpened(ctx, t, assignment)
+			},
+		},
+		{
+			// 開いたことを DB に記録できなくても、開いたストリームがあるので、ほかの mikan が開くまで録り続ける。
+			name: "開いたことを記録できなかった",
+			open: func(_ context.Context, _ *testing.T, _ *fixture, assignment *recording.Assignment) {
+				assignment.MarkOpening()
+			},
+		},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	// 新しい mikan は、ストリームを開くまで 300 ミリ秒かかるものとする。
-	taken := make(chan *recording.Assignment, 1)
-	f.startWorker(t, successor, func(ctx context.Context, assignment *recording.Assignment) error {
-		taken <- assignment
-		time.Sleep(300 * time.Millisecond)
-		f.streamOpened(ctx, t, assignment)
-		<-ctx.Done()
+			f := newFixture(t)
+			reservationID := f.assignOne(t)
+			old, successor := id.New(), id.New()
+			f.register(t, old)
+			f.register(t, successor)
 
-		return nil
-	})
-	stopped := make(chan struct{})
-	go func() {
-		defer close(stopped)
-		stopOld()
-	}()
+			oldCauses := make(chan error, 1)
+			oldStarted := make(chan struct{})
+			// 新しい mikan がストリームを開くまでの時間より十分に長く待たせる。CI の遅い環境でも、待ちきれずに止まらないようにする。
+			stopOld := f.startWorkerWithHandoverTimeout(t, old, waitTimeout, func(ctx context.Context, assignment *recording.Assignment) error {
+				tt.open(ctx, t, f, assignment)
+				close(oldStarted)
+				<-ctx.Done()
+				oldCauses <- context.Cause(ctx)
 
-	var got *recording.Assignment
-	select {
-	case got = <-taken:
-	case <-time.After(waitTimeout):
-		t.Fatal("no mikan took over the assignment")
+				return nil
+			})
+			select {
+			case <-oldStarted:
+			case <-time.After(waitTimeout):
+				t.Fatal("the old mikan did not acquire the assignment")
+			}
+
+			// 新しい mikan は、ストリームを開くまで 300 ミリ秒かかるものとする。
+			taken := make(chan *recording.Assignment, 1)
+			f.startWorker(t, successor, func(ctx context.Context, assignment *recording.Assignment) error {
+				taken <- assignment
+				time.Sleep(300 * time.Millisecond)
+				f.streamOpened(ctx, t, assignment)
+				<-ctx.Done()
+
+				return nil
+			})
+			stopped := make(chan struct{})
+			go func() {
+				defer close(stopped)
+				stopOld()
+			}()
+
+			var got *recording.Assignment
+			select {
+			case got = <-taken:
+			case <-time.After(waitTimeout):
+				t.Fatal("no mikan took over the assignment")
+			}
+			assert.Equal(t, int64(2), got.Generation)
+			assert.True(t, got.HandedOver)
+			// 新しい mikan がストリームを開くまでは、古い mikan も録り続ける。
+			select {
+			case cause := <-oldCauses:
+				t.Fatalf("the old mikan stopped before the successor opened the stream: %v", cause)
+			case <-time.After(150 * time.Millisecond):
+			}
+			select {
+			case cause := <-oldCauses:
+				require.ErrorIs(t, cause, recording.ErrHandedOver)
+			case <-time.After(waitTimeout):
+				t.Fatal("the old mikan did not stop after the handover")
+			}
+			<-stopped
+			assert.Equal(t, assignmentRow{state: string(domain.RecordingAssignmentStateRecording), generation: 2, holder: &successor}, f.assignment(t, reservationID))
+		})
 	}
-	assert.Equal(t, int64(2), got.Generation)
-	assert.True(t, got.HandedOver)
-	// 新しい mikan がストリームを開くまでは、古い mikan も録り続ける。
-	select {
-	case cause := <-oldCauses:
-		t.Fatalf("the old mikan stopped before the successor opened the stream: %v", cause)
-	case <-time.After(150 * time.Millisecond):
-	}
-	select {
-	case cause := <-oldCauses:
-		require.ErrorIs(t, cause, recording.ErrHandedOver)
-	case <-time.After(waitTimeout):
-		t.Fatal("the old mikan did not stop after the handover")
-	}
-	<-stopped
-	assert.Equal(t, assignmentRow{state: string(domain.RecordingAssignmentStateRecording), generation: 2, holder: &successor}, f.assignment(t, reservationID))
 }
 
 // TestWorkerStopsWithoutWaitingBeforeStreamOpened は、止まる mikan がストリームをまだ開いていない (予定の開始の前で待っている) 割り振りを

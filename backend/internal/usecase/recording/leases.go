@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 	"uuid"
 
@@ -83,7 +84,7 @@ func (l *recordingLeases) Acquire(ctx context.Context, holder uuid.UUID, now, ex
 
 	return &Assignment{
 		ID: row.ID, ReservationID: row.ReservationID, ServiceID: 0, Priority: int(row.Priority), Generation: row.Generation,
-		HandedOver: handedOver, PreviousLeaseExpiresAt: row.PreviousLeaseExpiresAt,
+		HandedOver: handedOver, PreviousLeaseExpiresAt: row.PreviousLeaseExpiresAt, opening: atomic.Bool{},
 	}, true, nil
 }
 
