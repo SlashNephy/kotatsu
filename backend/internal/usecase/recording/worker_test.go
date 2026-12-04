@@ -518,7 +518,7 @@ func (f *fixture) register(t *testing.T, holder uuid.UUID) {
 	require.NoError(t, err)
 }
 
-// streamOpened は、Recorder がストリームを開いたときと同じく、開き始めた印を立て、ストリームを開いたことを記録する。
+// streamOpened は、Recorder がストリームを開いたときと同じく、MarkOpening を呼び、ストリームを開いたことを DB に記録する。
 func (f *fixture) streamOpened(ctx context.Context, t *testing.T, assignment *recording.Assignment) {
 	t.Helper()
 
@@ -679,7 +679,7 @@ func TestWorkerStopsWithoutWaitingBeforeStreamOpened(t *testing.T) {
 			f.register(t, old)
 			leases := &flakyLeases{LeaseStore: recording.NewRecordingLeases(f.pool)}
 			causes := make(chan error, 1)
-			// 引き継ぎを待つ時間の上限は長くし、上限まで待たずに止まることを確かめる。
+			// 引き継ぎを待つ時間の上限は長くし、上限まで待たずに止まることを確認する。
 			_, stopOld := f.startWorkerWith(t, old, leases, 100*time.Millisecond, waitTimeout, func(ctx context.Context, _ *recording.Assignment) error {
 				<-ctx.Done()
 				select {

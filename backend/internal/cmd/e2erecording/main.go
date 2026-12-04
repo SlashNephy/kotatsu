@@ -412,7 +412,7 @@ func handoverBeforeStart(ctx context.Context, s *stack) error {
 	if holderAddress == second.address {
 		holder, other = second, first
 	}
-	// 割り振りを取った mikan が、まだ録り始めていない (ストリームを開いていない) ことを確かめてから止める。
+	// 割り振りを取った mikan が、まだ録り始めていない (ストリームを開いていない) ことを確認してから止める。
 	state, err := s.state(ctx, rec)
 	if err != nil {
 		return err
@@ -436,7 +436,7 @@ func handoverBeforeStart(ctx context.Context, s *stack) error {
 	if strings.Contains(string(log), "no mikan took over the recording in time") {
 		return fmt.Errorf("%s waited for the successor to open the stream", holder.name)
 	}
-	// 引き継ぐ mikan がいないとみなして手放しても、すぐに止まるので、引き継いだことをログで確かめる。
+	// 引き継ぐ mikan がいないとみなして手放しても、すぐに止まるので、引き継いだことをログで確認する。
 	if !strings.Contains(string(log), "another mikan took over the recording") {
 		return fmt.Errorf("%s stopped without handing over the assignment", holder.name)
 	}
