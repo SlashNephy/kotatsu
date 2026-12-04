@@ -380,7 +380,8 @@ func TestWorkerWaitsForSuccessorAfterOutage(t *testing.T) {
 	reservationID := f.assignOne(t)
 	leases := &flakyLeases{LeaseStore: recording.NewRecordingLeases(f.pool)}
 	causes := make(chan error, 1)
-	_, _ = f.startWorkerWith(t, id.New(), leases, 100*time.Millisecond, waitTimeout, func(ctx context.Context, _ *recording.Assignment) error {
+	_, _ = f.startWorkerWith(t, id.New(), leases, 100*time.Millisecond, waitTimeout, func(ctx context.Context, assignment *recording.Assignment) error {
+		f.streamOpened(ctx, t, assignment)
 		<-ctx.Done()
 		select {
 		case causes <- context.Cause(ctx):
@@ -539,7 +540,8 @@ func TestWorkerHandsOver(t *testing.T) {
 	oldCauses := make(chan error, 1)
 	oldStarted := make(chan struct{})
 	// 新しい mikan がストリームを開くまでの時間より十分に長く待たせる。CI の遅い環境でも、待ちきれずに止まらないようにする。
-	stopOld := f.startWorkerWithHandoverTimeout(t, old, waitTimeout, func(ctx context.Context, _ *recording.Assignment) error {
+	stopOld := f.startWorkerWithHandoverTimeout(t, old, waitTimeout, func(ctx context.Context, assignment *recording.Assignment) error {
+		f.streamOpened(ctx, t, assignment)
 		close(oldStarted)
 		<-ctx.Done()
 		oldCauses <- context.Cause(ctx)
@@ -590,6 +592,89 @@ func TestWorkerHandsOver(t *testing.T) {
 	}
 	<-stopped
 	assert.Equal(t, assignmentRow{state: string(domain.RecordingAssignmentStateRecording), generation: 2, holder: &successor}, f.assignment(t, reservationID))
+}
+
+// TestWorkerStopsWithoutWaitingBeforeStreamOpened は、止まる mikan がストリームをまだ開いていない (予定の開始の前で待っている) 割り振りを
+// ほかの mikan に取られたら、ほかの mikan がストリームを開くのを待たずに止まることを確認する。引き継ぐストリームがないので、待っても欠けを防げない。
+// ほかの mikan も予定の開始まで開かないので、待つと、引き継ぎを待つ時間の上限まで止まれない。
+func TestWorkerStopsWithoutWaitingBeforeStreamOpened(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// takeOver は、古い mikan が録っている割り振りを、ほかの mikan に取らせる。
+		takeOver func(t *testing.T, f *fixture, leases *flakyLeases, stopOld func(), reservationID uuid.UUID)
+		want     error
+	}{
+		{
+			name: "止まる mikan の引き継ぎ",
+			takeOver: func(t *testing.T, f *fixture, _ *flakyLeases, stopOld func(), _ uuid.UUID) {
+				t.Helper()
+
+				successor := id.New()
+				f.register(t, successor)
+				f.startWorker(t, successor, func(ctx context.Context, _ *recording.Assignment) error {
+					<-ctx.Done()
+
+					return nil
+				})
+				stopped := make(chan struct{})
+				go func() {
+					defer close(stopped)
+					stopOld()
+				}()
+				t.Cleanup(func() { <-stopped })
+			},
+			want: recording.ErrHandedOver,
+		},
+		{
+			name: "DB に届かない間に、ほかの mikan が取った",
+			takeOver: func(t *testing.T, f *fixture, leases *flakyLeases, _ func(), reservationID uuid.UUID) {
+				t.Helper()
+
+				leases.down.Store(true)
+				time.Sleep(100 * time.Millisecond)
+				_, err := f.pool.Exec(t.Context(), "UPDATE recording_assignments SET generation = 2, holder = $1 WHERE reservation_id = $2", id.New(), reservationID)
+				require.NoError(t, err)
+				leases.down.Store(false)
+			},
+			want: recording.ErrLeaseLost,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			reservationID := f.assignOne(t)
+			old := id.New()
+			f.register(t, old)
+			leases := &flakyLeases{LeaseStore: recording.NewRecordingLeases(f.pool)}
+			causes := make(chan error, 1)
+			// 引き継ぎを待つ時間の上限は長くし、上限まで待たずに止まることを確かめる。
+			_, stopOld := f.startWorkerWith(t, old, leases, 100*time.Millisecond, waitTimeout, func(ctx context.Context, _ *recording.Assignment) error {
+				<-ctx.Done()
+				select {
+				case causes <- context.Cause(ctx):
+				default:
+				}
+
+				return nil
+			})
+			require.Eventually(t, func() bool {
+				return leases.renewed.Load() > 0
+			}, waitTimeout, 20*time.Millisecond)
+
+			tt.takeOver(t, f, leases, stopOld, reservationID)
+			select {
+			case cause := <-causes:
+				require.ErrorIs(t, cause, tt.want)
+			case <-time.After(waitTimeout / 2):
+				t.Fatal("the old mikan waited for the successor to open the stream although it had not opened its own")
+			}
+			assert.Equal(t, int64(2), f.assignment(t, reservationID).generation)
+		})
+	}
 }
 
 // TestWorkerReleasesWithoutSuccessor は、引き継ぐ mikan がいないか、引き継ぎを待ちきれなければ、割り振りを手放して止まり、

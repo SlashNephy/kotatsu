@@ -41,8 +41,14 @@ type LeaseStore interface {
 	Finish(ctx context.Context, now time.Time, a *Assignment, holder uuid.UUID) (int64, error)
 	// Exists は、割り振りが DB に残っているかどうかを返す。
 	Exists(ctx context.Context, id uuid.UUID) (bool, error)
-	// StreamGeneration は、ストリームを開いた世代番号を返す。引き継ぐ mikan がストリームを開いたかを確認するのに使う。
-	StreamGeneration(ctx context.Context, id uuid.UUID) (int64, error)
+	// Stream は、割り振りの今の世代番号と、ストリームを開いた世代番号を返す。引き継ぐ mikan がストリームを開いたかを確認するのに使う。
+	Stream(ctx context.Context, id uuid.UUID) (*AssignmentStream, error)
+}
+
+// AssignmentStream は、割り振りの今の世代番号と、ストリームを開いた世代番号。
+type AssignmentStream struct {
+	Generation       int64
+	StreamGeneration int64
 }
 
 // recordingLeases は、録画の割り振り (recording_assignments) の LeaseStore。
@@ -140,11 +146,11 @@ func (l *recordingLeases) Exists(ctx context.Context, id uuid.UUID) (bool, error
 	return sqlc.New(l.pool).RecordingAssignmentExists(ctx, id)
 }
 
-func (l *recordingLeases) StreamGeneration(ctx context.Context, id uuid.UUID) (int64, error) {
+func (l *recordingLeases) Stream(ctx context.Context, id uuid.UUID) (*AssignmentStream, error) {
 	stream, err := sqlc.New(l.pool).GetRecordingAssignmentStream(ctx, id)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 
-	return stream.StreamGeneration, nil
+	return &AssignmentStream{Generation: stream.Generation, StreamGeneration: stream.StreamGeneration}, nil
 }

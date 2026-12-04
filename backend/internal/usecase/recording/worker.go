@@ -378,6 +378,8 @@ func (w *Worker) markHandover(ctx context.Context, a *Assignment) (bool, error) 
 
 // waitForSuccessor は、ほかの mikan が割り振りを取ってストリームを開くまで、HandoverTimeout の間待つ。開いたら true を返す。
 // 待つ間に録画を終えたら、引き継ぐものがないので true を返す。
+// この mikan がストリームをまだ開いていなければ (予定の開始の前で待っている)、ほかの mikan が割り振りを取った時点で true を返す。
+// 引き継ぐストリームがないので、待っても欠けは防げない。ほかの mikan も予定の開始まで開かないので、待つと上限まで止まれない。
 func (w *Worker) waitForSuccessor(ctx context.Context, active *activeSession) bool {
 	a := active.assignment
 	timeout := time.NewTimer(w.opts.HandoverTimeout)
@@ -394,13 +396,16 @@ func (w *Worker) waitForSuccessor(ctx context.Context, active *activeSession) bo
 			return true
 		case <-ticker.C:
 		}
-		streamGeneration, err := w.leases.StreamGeneration(ctx, a.ID)
+		stream, err := w.leases.Stream(ctx, a.ID)
 		if err != nil {
 			w.logger.WarnContext(ctx, "failed to check the handover", slog.Any("error", err))
 
 			continue
 		}
-		if streamGeneration > a.Generation {
+		if stream.StreamGeneration > a.Generation {
+			return true
+		}
+		if stream.Generation > a.Generation && stream.StreamGeneration < a.Generation {
 			return true
 		}
 	}
