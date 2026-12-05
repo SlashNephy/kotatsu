@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { appIconIds, appIconUrl, useAppIcon, type AppIconId } from './appIcon';
 import { useDeviceSave } from './useAutoSave';
 
-// AppIconSettings は、ヘッダーのロゴに出すアイコンを、この端末で選ぶ設定 (#1665)。
+// AppIconSettings は、ヘッダーのロゴに出すアイコンを選ぶ設定 (#1665)。端末をまたいで同期する (#1862)。
 // 選んだらすぐ、ヘッダーのロゴを替える。タブの favicon とインストールしたアイコンは変えない。
 export function AppIconSettings() {
   const { t } = useTranslation();

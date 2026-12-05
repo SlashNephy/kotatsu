@@ -355,7 +355,7 @@
       },
       "icon": {
         "title": "Icon",
-        "summary": "Choose the icon shown in the browser tab and the header on this device"
+        "summary": "Choose the cat shown in the header logo"
       },
       "security": {
         "title": "Security",
