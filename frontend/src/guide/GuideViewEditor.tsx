@@ -254,13 +254,25 @@ export function GuideViewEditor({ view, services, onClose, onSaved }: Props) {
       </form>
       <Modal
         opened={confirmingDelete}
-        onClose={() => setConfirmingDelete(false)}
+        // 削除している間は閉じさせない。閉じると、消えていないように見えたまま編集を続けられる。
+        onClose={() => {
+          if (!removing) {
+            setConfirmingDelete(false);
+          }
+        }}
+        closeOnEscape={!removing}
+        closeOnClickOutside={!removing}
+        withCloseButton={!removing}
         title={t('guide.view.deleteTitle')}
       >
         <Stack>
           <Text size="sm">{t('guide.view.deleteConfirm', { name: view.name })}</Text>
           <Group justify="flex-end">
-            <Button variant="default" onClick={() => setConfirmingDelete(false)}>
+            <Button
+              variant="default"
+              disabled={removing}
+              onClick={() => setConfirmingDelete(false)}
+            >
               {t('guide.view.deleteCancel')}
             </Button>
             <Button color="red" loading={removing} onClick={deleteView}>
