@@ -1,4 +1,4 @@
-const Fe = "" + new URL("assets/worker-5Doli9dh.js", import.meta.url).href, S = `#version 300 es
+const Fe = "" + new URL("assets/worker-CkJ-U1j-.js", import.meta.url).href, S = `#version 300 es
 void main() {
   // From the vertex index alone. There is no geometry here worth a buffer.
   vec2 corner = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);

@@ -194,7 +194,7 @@ class V {
   }
   /** Tell the sink where playback has got to, so it can evict what is behind. */
   setCurrentTime(t) {
-    this.#b = t, this.#x(), this.#w(), this.#N();
+    this.#b = t, this.#C(), this.#w(), this.#N();
   }
   #I(t) {
     this.#n.push(t), this.#p += t.data.byteLength, this.#w(), this.#N();
@@ -233,7 +233,7 @@ class V {
       try {
         t.appendBuffer(e.data);
       } catch (s) {
-        this.#u = null, s instanceof DOMException && s.name === "QuotaExceededError" ? (this.#d = !0, this.#w(), this.#F(), this.#x()) : this.#U(s);
+        this.#u = null, s instanceof DOMException && s.name === "QuotaExceededError" ? (this.#d = !0, this.#w(), this.#F(), this.#C()) : this.#U(s);
       }
     }
   }
@@ -245,7 +245,7 @@ class V {
         this.#p -= e.data.byteLength, e.init || this.#y(e.start);
       }
     } else t?.type === "remove" ? (this.#d = !1, this.#F()) : t?.type === "clear" && (this.#m = !1);
-    this.#u = null, this.#O(), this.#x(), this.#w(), this.#N();
+    this.#u = null, this.#O(), this.#C(), this.#w(), this.#N();
   };
   /**
    * The managed source asking for data again, which is the only thing that
@@ -317,7 +317,7 @@ class V {
    * from its own bookkeeping, and does not need help. Removing anyway would
    * only be another chance to remove the wrong thing.
    */
-  #x() {
+  #C() {
     const t = this.#t;
     if (!this.#d || !t || t.updating || this.#u || this.#m || t.buffered.length === 0) return;
     const e = this.#b - this.#s.keepBehindSeconds;
@@ -1009,7 +1009,7 @@ class bt extends EventTarget {
    * than whole picture steps a refresh, which would run the buffer dry or
    * let it pile up a fraction of a percent at a time.
    */
-  #x = !1;
+  #C = !1;
   /**
    * The output device's drift the last load's lock learnt (see
    * `DisplayLock`), which the next starts from: the device is the context's,
@@ -1229,7 +1229,7 @@ class bt extends EventTarget {
    */
   #it(t, e) {
     const s = this.#t;
-    this.#M = t, this.#a = null, this.#N = null, this.#m = 0, this.#i?.decodedVideo?.rendererStatus().state === "failed" && (this.#i.destroy(), this.#i = null, this.#D = !1), this.#X(), this.#Q();
+    this.#M = t, this.#a = null, this.#C = !1, this.#N = null, this.#m = 0, this.#i?.decodedVideo?.rendererStatus().state === "failed" && (this.#i.destroy(), this.#i = null, this.#D = !1), this.#X(), this.#Q();
     const i = this.#i?.decodedVideo ?? null;
     if (this.#f = e && this.#e.softwareDecode !== !1 && i !== null, !this.#f && !this.#e.passthrough) {
       const n = new Error(
@@ -1245,7 +1245,7 @@ class bt extends EventTarget {
     const r = this.#Mt(), a = new Promise((n, o) => {
       this.#c = { resolve: n, reject: o };
     });
-    if (this.#C("loading"), r.postMessage({
+    if (this.#x("loading"), r.postMessage({
       type: "load",
       id: s,
       url: t,
@@ -1327,13 +1327,13 @@ class bt extends EventTarget {
   /** Hold the media clock to the display, for the refresh at `now`. */
   #St(t) {
     const e = this.#y, s = this.#i.decodedVideo;
-    s.setDisplaySync?.(!this.#x), this.#O.frame({
+    s.setDisplaySync?.(!this.#C), this.#O.frame({
       now: t,
       step: this.#U,
       rate: e.rate,
       active: e.playing,
       avDifference: s.avDifference(),
-      displaySync: !this.#x
+      displaySync: !this.#C
     }), this.#Y();
   }
   /**
@@ -1518,7 +1518,7 @@ class bt extends EventTarget {
   /** Abandon the current load. The player stays usable. */
   stop() {
     const t = this.#t;
-    this.#t++, this.#N = null, this.#I = null, this.#r?.postMessage({ type: "stop", id: t }), this.#pt(), this.#Z(new Error("the load was stopped")), this.#C("idle");
+    this.#t++, this.#N = null, this.#I = null, this.#r?.postMessage({ type: "stop", id: t }), this.#pt(), this.#Z(new Error("the load was stopped")), this.#x("idle");
   }
   /** Stop, and give up the worker. The player cannot be loaded again. */
   destroy() {
@@ -1574,7 +1574,7 @@ class bt extends EventTarget {
           );
           break;
         case "opened":
-          this.#C("converting"), this.#Z(null);
+          this.#x("converting"), this.#Z(null);
           break;
         case "seekable":
           this.#a = e.duration, this.#o?.setDuration(e.duration), this.#y?.setDuration(e.duration), this.#_("seekable", { duration: e.duration });
@@ -1620,7 +1620,7 @@ class bt extends EventTarget {
           this.#m = e.seconds, this.#o?.holdStart(e.seconds);
           break;
         case "progress":
-          this.#x = e.totalBytes === null, e.totalBytes === null && this.#y?.setDuration(Number.POSITIVE_INFINITY), this.#_("progress", {
+          this.#C = e.totalBytes === null, e.totalBytes === null && this.#y?.setDuration(Number.POSITIVE_INFINITY), this.#_("progress", {
             bytesRead: e.bytesRead,
             totalBytes: e.totalBytes
           });
@@ -1629,13 +1629,13 @@ class bt extends EventTarget {
           this.#_("stats", e.stats);
           break;
         case "blocked":
-          this.#C(e.blocked ? "buffer-full" : "converting");
+          this.#x(e.blocked ? "buffer-full" : "converting");
           break;
         case "finish":
           this.#Rt();
           break;
         case "completed":
-          this.#C("completed"), this.#s === "worker" && this.#J();
+          this.#x("completed"), this.#s === "worker" && this.#J();
           break;
         case "error":
           this.#R(new Error(e.message));
@@ -1672,7 +1672,7 @@ class bt extends EventTarget {
       onMark: (s) => this.#j(s, m()),
       onReadyChange: (s) => this.#ct(t, { type: "flow", id: t, ready: s }),
       onBlocked: (s) => {
-        t === this.#t && this.#C(s ? "buffer-full" : "converting");
+        t === this.#t && this.#x(s ? "buffer-full" : "converting");
       },
       onError: (s) => {
         t === this.#t && this.#R(s);
@@ -1741,7 +1741,7 @@ class bt extends EventTarget {
     const t = this.#N === this.video.currentTime;
     if (this.#N = null, t || this.#l === "idle" || this.#l === "error" || (this.#f && this.#$(), this.#a === null)) return;
     const e = this.video.currentTime;
-    this.#Dt(e) || (this.#C("seeking"), this.#X(), this.#ft(), this.#r?.postMessage({
+    this.#Dt(e) || (this.#x("seeking"), this.#X(), this.#ft(), this.#r?.postMessage({
       type: "seek",
       id: this.#t,
       time: e,
@@ -1855,13 +1855,13 @@ class bt extends EventTarget {
     this.#f = !1, t && this.#i?.decodedVideo?.reset(), this.#X(), this.#o?.close(), this.#o = null, this.#h?.close(), this.#h = null, this.#O && (this.#K = this.#O.drift), this.#O = null, this.#y?.uninstall(), document.removeEventListener("visibilitychange", this.#et), this.#y = null, this.#n && URL.revokeObjectURL(this.#n), this.#n = null, this.#p?.remove(), this.#p = null, this.#u && (this.video.disableRemotePlayback = !1, this.#u = !1), this.video.removeAttribute("src"), this.video.srcObject = null, this.video.load();
   }
   #R(t) {
-    this.#pt(), this.#C("error"), this.#Z(t), this.#_("error", { error: t });
+    this.#pt(), this.#x("error"), this.#Z(t), this.#_("error", { error: t });
   }
   #Z(t) {
     const e = this.#c;
     e && (this.#c = null, t ? e.reject(t) : e.resolve());
   }
-  #C(t) {
+  #x(t) {
     this.#l !== t && (this.#l = t, this.#_("statechange", { state: t }));
   }
   #_(t, e) {

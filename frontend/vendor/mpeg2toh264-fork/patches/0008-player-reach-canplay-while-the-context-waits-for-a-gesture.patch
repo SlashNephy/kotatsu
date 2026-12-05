@@ -1,8 +1,8 @@
 diff --git a/packages/player/src/player.ts b/packages/player/src/player.ts
-index 062213d..e294c69 100644
+index 3ff808e..958c95b 100644
 --- a/packages/player/src/player.ts
 +++ b/packages/player/src/player.ts
-@@ -961,11 +961,24 @@ export class Mpeg2TsPlayer extends EventTarget {
+@@ -962,11 +962,24 @@ export class Mpeg2TsPlayer extends EventTarget {
      const takeover = this.#takeover;
      if (
        !takeover ||
