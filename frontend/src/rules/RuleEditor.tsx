@@ -186,8 +186,8 @@ export function RuleEditor({
   const navigate = useNavigate();
   const listSearch = useLocation({ select: (location) => location.state.rulesSearch });
   const { form, outdated, dirty, set: setFields, reload } = useSyncedForm(initial, sameRule);
-  // 保存していない入力があれば、ほかの画面へ移る前と、タブを閉じる前に確かめる (#2531)。
-  // 保存や削除を終えて自分で移るときは、確かめない。
+  // 保存していない入力があれば、ほかの画面へ移る前と、タブを閉じる前に確認を出す (#2531)。
+  // 保存や削除を終えて自分で移るときは、確認を出さない。
   const leaving = useRef(false);
   const blocker = useBlocker({
     shouldBlockFn: () => dirty && !leaving.current,

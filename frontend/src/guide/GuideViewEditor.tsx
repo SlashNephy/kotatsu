@@ -60,7 +60,7 @@ export function GuideViewEditor({ view, services, onClose, onSaved }: Props) {
   const [hideEmpty, setHideEmpty] = useState(view.hideEmptyServices);
   const [freeOnly, setFreeOnly] = useState(view.freeOnly);
   const [error, setError] = useState<string | null>(null);
-  // 入力を変えたまま閉じようとしたら、破棄してよいかを確かめる (#2531)。変えていなければ、すぐ閉じる。
+  // 入力を変えたまま閉じようとしたら、破棄してよいかの確認を出す (#2531)。変えていなければ、すぐ閉じる。
   const dirty =
     name !== view.name ||
     JSON.stringify(genres) !== JSON.stringify(view.genres.map(encodeGenre)) ||
@@ -177,7 +177,7 @@ export function GuideViewEditor({ view, services, onClose, onSaved }: Props) {
     <Modal
       opened
       onClose={close}
-      // 閉じてよいかを確かめている間は、Escape で確認だけを閉じ、編集は開いたままにする。
+      // 閉じてよいかの確認を出している間は、Escape で確認だけを閉じ、編集は開いたままにする。
       closeOnEscape={!confirmingClose}
       title={view.id === undefined ? t('guide.view.createTitle') : t('guide.view.editTitle')}
     >
