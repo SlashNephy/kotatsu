@@ -1,4 +1,4 @@
-import { Alert, Anchor, Card, Group, Stack, Text, VisuallyHidden } from '@mantine/core';
+import { Alert, Anchor, Button, Card, Group, Stack, Text, VisuallyHidden } from '@mantine/core';
 import { BellOff } from 'lucide-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
@@ -11,6 +11,7 @@ import { EmptyState, ProgramTitle, splitProgramMarks, zonedFormat } from '../fut
 import { notificationPath } from './link';
 import { splitMessage } from './message';
 import type { NotificationListQuery } from './__generated__/NotificationListQuery.graphql';
+import type { NotificationListMarkAllMutation } from './__generated__/NotificationListMarkAllMutation.graphql';
 import type { NotificationListMarkReadMutation } from './__generated__/NotificationListMarkReadMutation.graphql';
 
 const dateTimeFormat = zonedFormat({
@@ -27,12 +28,15 @@ type Props = {
   first: number;
   // onNavigate は、通知が示す画面へ移るときに呼ぶ。ポップオーバーを閉じるのに使う。
   onNavigate?: () => void;
+  // markRestAction は、一覧に出なかった未読の通知が残っていたら、まとめて既読にするボタンを出すかどうか (#2566)。
+  // 通知のページで出す。ページより古い未読の通知は、一覧からは既読にできないからである。
+  markRestAction?: boolean;
 };
 
 // NotificationList は、通知の一覧 (設計書 6.2)。通知のページと、ヘッダーのベルのポップオーバー (#1086) で使う。
-// 1 件ずつ既読にする手間を省くため、読み込んだら、未読の通知をすべて既読にする。
+// 1 件ずつ既読にする手間を省くため、読み込んだら、一覧に出した未読の通知を既読にする (#2566)。
 // 開いたときに未読だった通知は、既読にした後に一覧を読み直しても、開いている間は新着として示す。
-export function NotificationList({ first, onNavigate }: Props) {
+export function NotificationList({ first, onNavigate, markRestAction = false }: Props) {
   const { t } = useTranslation();
   // 未読の数が変わったら、一覧を読み直す (#867)。開いている間に届いた通知を出し、既読にした結果も反映する。
   const unreadChanges = useUnreadChanges();
@@ -70,6 +74,11 @@ export function NotificationList({ first, onNavigate }: Props) {
       markNotificationsRead(ids: $ids)
     }
   `);
+  const [markAll, markingAll] = useMutation<NotificationListMarkAllMutation>(graphql`
+    mutation NotificationListMarkAllMutation {
+      markAllNotificationsRead
+    }
+  `);
   const [error, setError] = useState(false);
   // marked は、開いたときの既読の処理を済ませたか。開発中の StrictMode で効果が二度走っても、一度だけ送る。
   const marked = useRef(false);
@@ -99,12 +108,37 @@ export function NotificationList({ first, onNavigate }: Props) {
     }
   }, [markRead, newIds]);
 
+  // rest は、一覧に出なかった未読の通知の数。既読にした後に読み直すまでは、一覧に出した未読も数に入るので除く。
+  const shownUnread = data.notifications.edges.filter(({ node }) => node.readAt == null).length;
+  const rest = Math.max(data.unreadNotificationCount - shownUnread, 0);
+
   return (
     <Stack gap="xs">
       {error && (
         <Alert color="red" role="alert">
           {t('notifications.markError')}
         </Alert>
+      )}
+      {markRestAction && rest > 0 && (
+        <Group justify="space-between" wrap="nowrap">
+          <Text size="sm" c="dimmed">
+            {t('notifications.restUnread', { count: rest })}
+          </Text>
+          <Button
+            size="xs"
+            variant="default"
+            loading={markingAll}
+            onClick={() =>
+              markAll({
+                variables: {},
+                onCompleted: () => setMarkedCount((n) => n + 1),
+                onError: () => setError(true),
+              })
+            }
+          >
+            {t('notifications.markRest')}
+          </Button>
+        </Group>
       )}
       {data.notifications.edges.length === 0 ? (
         <EmptyState
