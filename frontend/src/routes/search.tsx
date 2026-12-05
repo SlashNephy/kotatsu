@@ -193,6 +193,9 @@ function Search() {
   const enabled = hasConditions(conditions);
   // 日本語入力で変換している途中の文字では、検索も URL の置き換えもしない。確定してから、入力が止まるのを待って検索する (#2564)。
   const composing = useComposing();
+  // scheduledKey は、入力が止まるのを待って検索した条件。変換を終えても条件が変わっていなければ、検索し直さない。
+  // 検索し直すと、読み込んだ続きを捨ててしまう。
+  const scheduledKey = useRef<string | null>(null);
   // 条件の内容が変わったときだけ検索し直す。
   const key = searchKey(conditions, includeArchive, archiveDays);
   // restoredKey は、開いたときや戻ったときに、履歴の項目に残した結果の条件。今の条件と同じなら、検索を飛ばし、
@@ -330,16 +333,20 @@ function Search() {
     }
     if (!enabled) {
       request.current++;
+      scheduledKey.current = null;
       setPage(null);
       setLoading(null);
       setError(false);
 
       return;
     }
-    if (composing) {
+    if (composing || scheduledKey.current === key) {
       return;
     }
-    const timer = setTimeout(search, debounceMs);
+    const timer = setTimeout(() => {
+      scheduledKey.current = key;
+      search();
+    }, debounceMs);
 
     return () => clearTimeout(timer);
   }, [key, enabled, composing]);
