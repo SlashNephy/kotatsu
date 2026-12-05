@@ -331,6 +331,9 @@ export declare class Deinterlacer extends EventTarget {
     set doubleRate(doubleRate: boolean);
     get spatialCheck(): boolean;
     set spatialCheck(spatialCheck: boolean);
+    /** Whether decoded pictures are counted in whole steps a refresh; see `DecodedVideoInput.setDisplaySync`. */
+    get displaySync(): boolean;
+    set displaySync(displaySync: boolean);
     get film(): boolean;
     set film(film: boolean);
     get debug(): boolean;

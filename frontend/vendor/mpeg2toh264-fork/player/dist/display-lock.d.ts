@@ -42,6 +42,12 @@ export interface DisplayLockInput {
     active: boolean;
     /** The deinterlacer's `avDifference` in seconds, or NaN while not known. */
     avDifference: number;
+    /**
+     * Whether the pictures are counted in whole steps a refresh where the
+     * screen allows; false for a live stream, whose pictures go by the
+     * refresh, so there is no rate to match. Defaults to true.
+     */
+    displaySync?: boolean;
 }
 export declare class DisplayLock {
     #private;

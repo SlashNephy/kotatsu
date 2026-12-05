@@ -66,6 +66,14 @@ export interface DecodedVideoInput {
      */
     avDifference(): number;
     /**
+     * Whether decoded pictures are counted in whole picture steps a refresh
+     * where the screen allows (the default), or always by the refresh. A live
+     * stream turns it off: whole steps play the pictures, and the sound that
+     * follows them, a fraction of a percent off the broadcast, which the
+     * stream cannot keep up with or hold back for.
+     */
+    setDisplaySync(enabled: boolean): void;
+    /**
      * Playback is about to start: media time `media` will be heard at `wall`,
      * a `performance.now()` time of this realm, and from then on at the
      * element's playback rate. Pictures then go up from the first refresh at or
