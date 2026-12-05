@@ -143,7 +143,7 @@ func (r *Resolver) setWatchRuleEnabled(ctx context.Context, globalID string, ena
 	return toWatchRule(updated), nil
 }
 
-// deleteWatchRule は、ログイン中のユーザーの視聴ルールを消す。視聴ルールが付けた視聴予約は残す。
+// deleteWatchRule は、ログイン中のユーザーの視聴ルールを消す。視聴ルールが付けた視聴予約のうち、放送の前のものも消す。
 func (r *Resolver) deleteWatchRule(ctx context.Context, globalID string) (string, error) {
 	principal, err := viewer(ctx)
 	if err != nil {
