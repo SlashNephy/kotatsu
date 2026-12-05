@@ -34,7 +34,14 @@ import {
   type ProgramSearchSearch,
 } from '../search/searchParams';
 import { ProgramList } from '../conditions/ProgramList';
-import { EmptyState, ErrorBoundary, PageLoader, useDocumentTitle, useEntryState } from '../futon';
+import {
+  EmptyState,
+  ErrorBoundary,
+  PageLoader,
+  useComposing,
+  useDocumentTitle,
+  useEntryState,
+} from '../futon';
 import { ProgramDetail } from '../guide/ProgramDetail';
 import { isUnauthenticated } from '../relay/environment';
 import type {
@@ -184,6 +191,8 @@ function Search() {
   // request は、最後に始めた読み込みの番号。古い読み込みの応答は破棄する。
   const request = useRef(0);
   const enabled = hasConditions(conditions);
+  // 日本語入力で変換している途中の文字では、検索も URL の置き換えもしない。確定してから、入力が止まるのを待って検索する (#2564)。
+  const composing = useComposing();
   // 条件の内容が変わったときだけ検索し直す。
   const key = searchKey(conditions, includeArchive, archiveDays);
   // restoredKey は、開いたときや戻ったときに、履歴の項目に残した結果の条件。今の条件と同じなら、検索を飛ばし、
@@ -327,10 +336,13 @@ function Search() {
 
       return;
     }
+    if (composing) {
+      return;
+    }
     const timer = setTimeout(search, debounceMs);
 
     return () => clearTimeout(timer);
-  }, [key, enabled]);
+  }, [key, enabled, composing]);
 
   // syncUrl は、いまの入力で URL のクエリを置き換える。履歴は積まない。開いている番組の詳細は残す。
   const syncUrl = useEffectEvent(() => {
@@ -347,10 +359,13 @@ function Search() {
   });
   // 打つたびに URL を置き換えないよう、入力が止まるのを待つ。
   useEffect(() => {
+    if (composing) {
+      return;
+    }
     const timer = setTimeout(syncUrl, debounceMs);
 
     return () => clearTimeout(timer);
-  }, [formKey]);
+  }, [formKey, composing]);
 
   // createRule は、いまの条件を引き継いで、ルールの作成画面を開く。ルールの名前は、最初のキーワードにしておく。
   const createRule = () =>
