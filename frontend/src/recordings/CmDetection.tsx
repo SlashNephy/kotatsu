@@ -116,12 +116,12 @@ export function CmDetectionStatus({
       )}
       {/* いつもの見分け方で決められなかったときは、その理由を出す (#1508)。何か書いてあること自体が、精度が出ていない合図になる。 */}
       {detection.note != null && detection.note !== '' && (
-        <Text size="xs" c="amber.8" style={{ whiteSpace: 'pre-line' }}>
+        <Text size="xs" c="amber" style={{ whiteSpace: 'pre-line' }}>
           {t('recordings.cm.note', { note: detection.note })}
         </Text>
       )}
       {(detection.videoMissingSeconds ?? 0) >= 1 && (
-        <Text size="xs" c="amber.8">
+        <Text size="xs" c="amber">
           {t('recordings.cm.videoMissing', {
             count: Math.round(detection.videoMissingSeconds ?? 0),
           })}

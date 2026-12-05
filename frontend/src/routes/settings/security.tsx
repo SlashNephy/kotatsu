@@ -177,7 +177,7 @@ function Security() {
           </Alert>
         )}
         {linked && (
-          <Alert color="green" role="status" withCloseButton onClose={() => setLinked(false)}>
+          <Alert color="teal" role="status" withCloseButton onClose={() => setLinked(false)}>
             {t('settings.account.oidcLinked', { name: oidc.displayName })}
           </Alert>
         )}

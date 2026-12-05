@@ -99,7 +99,7 @@ export function AutoCaptionsStatus({
       )}
       {status.state === 'NOT_CONFIGURED' && (
         <>
-          <Text size="sm" c="amber.8">
+          <Text size="sm" c="amber">
             {t('recordings.autoCaptions.notConfigured')}
           </Text>
           {settingsLink}

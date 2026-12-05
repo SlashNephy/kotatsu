@@ -69,7 +69,7 @@ export function FeedCard({
           {description}
         </Text>
         {issued !== null && (
-          <Alert color="green" role="status" withCloseButton onClose={onCloseIssued}>
+          <Alert color="teal" role="status" withCloseButton onClose={onCloseIssued}>
             <Stack gap={4}>
               <Text size="sm">{issuedMessage}</Text>
               {issued.map(({ label, url }) => (

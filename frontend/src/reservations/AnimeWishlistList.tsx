@@ -243,7 +243,7 @@ export function AnimeWishlistList() {
         </Button>
       </Group>
       {refreshed && (
-        <Alert color="blue" role="status" withCloseButton onClose={() => setRefreshed(false)}>
+        <Alert color="gray" role="status" withCloseButton onClose={() => setRefreshed(false)}>
           {t('reservations.wishlist.refreshStarted')}
         </Alert>
       )}

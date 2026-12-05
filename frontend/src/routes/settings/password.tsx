@@ -214,7 +214,7 @@ function ChangePassword() {
           </Alert>
         )}
         {done && (
-          <Alert color="green" role="status">
+          <Alert color="teal" role="status">
             {t('settings.password.done')}
           </Alert>
         )}
