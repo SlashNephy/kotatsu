@@ -43,6 +43,8 @@ const maxAttempts = 5;
 // unsentInMemory は、送れなかった設定。localStorage に書けなくても、開いている間は送り直す。
 const unsentInMemory = new Map<string, number>();
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
+// gaveUpListener は、送り直しても送れずにあきらめた設定のキーを受け取る (#2529)。利用者に通知するのに使う。
+let gaveUpListener: ((keys: string[]) => void) | null = null;
 
 let uploader: Uploader | null = null;
 // pending は、まだ送っていない変更のキー。inFlight は、送って返事を待っているキー。
@@ -145,15 +147,22 @@ function flush(): void {
       // 送れなかった設定は、保存しておき、少し待ってから送り直す (#2529)。送れたら、保存から外す。
       // 送り直しても通らないまま上限に達したら、あきらめて外す。
       const unsent = readUnsent(storage);
+      const gaveUp: string[] = [];
       for (const key of keys) {
         const attempts = (unsent.get(key) ?? 0) + 1;
-        if (ok || attempts >= maxAttempts) {
+        if (ok) {
           unsent.delete(key);
+        } else if (attempts >= maxAttempts) {
+          unsent.delete(key);
+          gaveUp.push(key);
         } else {
           unsent.set(key, attempts);
         }
       }
       writeUnsent(storage, unsent);
+      if (gaveUp.length > 0) {
+        gaveUpListener?.(gaveUp);
+      }
       if (!ok && unsent.size > 0 && retryTimer === null) {
         retryTimer = setTimeout(() => {
           retryTimer = null;
@@ -176,6 +185,17 @@ export function preferenceChanged(key: string): void {
   }
   pending.add(key);
   schedule();
+}
+
+// registerPreferenceGaveUpListener は、送り直しても送れずにあきらめた設定を受け取る関数を置き、外すための関数を返す (#2529)。
+export function registerPreferenceGaveUpListener(next: (keys: string[]) => void): () => void {
+  gaveUpListener = next;
+
+  return () => {
+    if (gaveUpListener === next) {
+      gaveUpListener = null;
+    }
+  };
 }
 
 // registerPreferenceUploader は、サーバーへ送る関数を置く。ログインしている間だけ置き、外すための関数を返す。
@@ -252,4 +272,5 @@ export function resetSyncedPreferencesForTest(): void {
     retryTimer = null;
   }
   unsentInMemory.clear();
+  gaveUpListener = null;
 }
