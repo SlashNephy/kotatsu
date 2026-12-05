@@ -1,7 +1,9 @@
+import i18next from 'i18next';
 import {
   Autocomplete,
   createTheme,
   defaultVariantColorsResolver,
+  Modal,
   MultiSelect,
   NumberInput,
   Popover,
@@ -119,6 +121,17 @@ export const theme = createTheme({
     // 開き直すと、閉じたときの位置で一度描き、画面の右へはみ出す。スマートフォンのブラウザはレイアウトの幅を広げるので、
     // ヘッダーの部品が画面の外に出たと判定して隠す。隠すと幅 0 で位置を計り直して、またはみ出す。これを繰り返し、2 回目からは開かない。
     Popover: Popover.extend({ defaultProps: { hideDetached: false } }),
+    // ダイアログの × のボタンに名前を付ける (#2562)。Mantine の既定では名前がなく、支援技術では何のボタンか分からない。
+    // 言語は起動したときに決まるが、テーマはそれより前に作ることがあるので、描くときに文言を読む。
+    Modal: Modal.extend({
+      defaultProps: {
+        closeButtonProps: {
+          get 'aria-label'() {
+            return i18next.t('app.close');
+          },
+        },
+      },
+    }),
     Autocomplete: Autocomplete.extend({ defaultProps: { ...passwordManagerIgnoreProps } }),
     MultiSelect: MultiSelect.extend({ defaultProps: { ...passwordManagerIgnoreProps } }),
     NumberInput: NumberInput.extend({ defaultProps: { ...passwordManagerIgnoreProps } }),

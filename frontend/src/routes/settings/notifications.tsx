@@ -8,7 +8,12 @@ import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import type { PayloadError, RecordSourceSelectorProxy } from 'relay-runtime';
 
 import { ErrorBoundary, PageLoader, useDocumentTitle } from '../../futon';
-import { currentSubscription, pushSupported, subscribe } from '../../notifications/push';
+import {
+  currentSubscription,
+  PushPermissionError,
+  pushSupported,
+  subscribe,
+} from '../../notifications/push';
 import { adminKinds, notificationKinds } from '../../notifications/kinds';
 import { isUnauthenticated } from '../../relay/environment';
 import { useDataChanges } from '../../changes/DataChanges';
@@ -112,7 +117,41 @@ function Settings() {
   // 変えたら、ほかの設定と同じ通知で伝える (#1740)。
   const notice = useSaveNotice();
   const supported = pushSupported();
+  // permission は、このサイトの通知の許可。拒否していれば、購読できないので、スイッチの近くに許可し直す方法を出す (#2563)。
+  const [permission, setPermission] = useState<NotificationPermission | null>(() =>
+    supported ? Notification.permission : null,
+  );
   const refresh = () => setFetchKey((key) => key + 1);
+
+  // 許可は、Permissions API で読み、ブラウザのサイトの設定で変えたときも追う。読めないブラウザでは、上の値を使う。
+  useEffect(() => {
+    if (!supported || navigator.permissions === undefined) {
+      return;
+    }
+    let status: PermissionStatus | null = null;
+    let cancelled = false;
+    const update = () => {
+      if (status !== null) {
+        setPermission(status.state === 'prompt' ? 'default' : status.state);
+      }
+    };
+    void navigator.permissions.query({ name: 'notifications' }).then(
+      (result) => {
+        if (cancelled) {
+          return;
+        }
+        status = result;
+        update();
+        status.addEventListener('change', update);
+      },
+      () => {},
+    );
+
+    return () => {
+      cancelled = true;
+      status?.removeEventListener('change', update);
+    };
+  }, [supported]);
 
   useEffect(() => {
     if (!supported) {
@@ -133,6 +172,8 @@ function Settings() {
     try {
       if (next) {
         const keys = await subscribe(data.webPushPublicKey);
+        // 購読できたなら、許可されている。拒否の案内を消す。
+        setPermission('granted');
         await new Promise<void>((resolve, reject) =>
           subscribePush({
             variables: { input: keys },
@@ -157,10 +198,25 @@ function Settings() {
       }
       refresh();
       notice.saved();
-    } catch {
+    } catch (error) {
+      // 許可されなかったのか、サーバーなどで失敗したのかで、案内を分ける (#2563)。
+      if (error instanceof PushPermissionError) {
+        setPermission(error.permission);
+      } else if (next && Notification.permission === 'granted') {
+        // 許可した後に、ブラウザの購読やサーバーで失敗した。許可の状態は、許可されたものにする。
+        setPermission('granted');
+      }
       notifySaveFailed(
         t('settings.autosave.failed'),
-        next ? t('notifications.subscribeError') : t('notifications.unsubscribeError'),
+        !next
+          ? t('notifications.unsubscribeError')
+          : error instanceof PushPermissionError
+            ? t(
+                error.permission === 'denied'
+                  ? 'notifications.permissionDenied'
+                  : 'notifications.permissionDismissed',
+              )
+            : t('notifications.subscribeError'),
       );
     } finally {
       setBusy(false);
@@ -175,6 +231,11 @@ function Settings() {
           {supported ? (
             <Switch
               label={t('notifications.thisDevice')}
+              description={
+                permission === 'denied' && !subscribed
+                  ? t('notifications.permissionDenied')
+                  : undefined
+              }
               checked={subscribed}
               disabled={busy || endpoint === undefined}
               onChange={(event) => void toggle(event.currentTarget.checked)}

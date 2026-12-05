@@ -60,6 +60,25 @@ export function GuideViewEditor({ view, services, onClose, onSaved }: Props) {
   const [hideEmpty, setHideEmpty] = useState(view.hideEmptyServices);
   const [freeOnly, setFreeOnly] = useState(view.freeOnly);
   const [error, setError] = useState<string | null>(null);
+  // 入力を変えたまま閉じようとしたら、破棄してよいかの確認を出す (#2531)。変えていなければ、すぐ閉じる。
+  const dirty =
+    name !== view.name ||
+    JSON.stringify(genres) !== JSON.stringify(view.genres.map(encodeGenre)) ||
+    JSON.stringify(excludeGenres) !== JSON.stringify(view.excludeGenres.map(encodeGenre)) ||
+    minSeconds !== (view.minDurationSeconds ?? null) ||
+    JSON.stringify(serviceOrder) !== JSON.stringify(view.services) ||
+    hideEmpty !== view.hideEmptyServices ||
+    freeOnly !== view.freeOnly;
+  const [confirmingClose, setConfirmingClose] = useState(false);
+  const close = () => {
+    if (!dirty) {
+      onClose();
+
+      return;
+    }
+    // Escape で閉じようとしたときは、同じキーの押下が開いた確認にも届き、すぐ閉じてしまう。押下の処理を終えてから開く。
+    setTimeout(() => setConfirmingClose(true), 0);
+  };
   // 作成と更新の応答で、ビューの全項目を返し、Relay のストアを新しくする。番組表を再取得する前に編集を開いても、保存した値で開く (#614)。
   const [create, creating] = useMutation<GuideViewEditorCreateMutation>(graphql`
     mutation GuideViewEditorCreateMutation($input: GuideViewInput!) {
@@ -162,9 +181,9 @@ export function GuideViewEditor({ view, services, onClose, onSaved }: Props) {
   return (
     <Modal
       opened
-      onClose={onClose}
-      // 削除の確認を開いている間は、Escape で確認だけを閉じ、編集は開いたままにする。
-      closeOnEscape={!confirmingDelete}
+      onClose={close}
+      // 削除の確認や、閉じてよいかの確認を開いている間は、Escape で確認だけを閉じ、編集は開いたままにする。
+      closeOnEscape={!confirmingDelete && !confirmingClose}
       title={view.id === undefined ? t('guide.view.createTitle') : t('guide.view.editTitle')}
     >
       <form onSubmit={submit}>
@@ -277,6 +296,23 @@ export function GuideViewEditor({ view, services, onClose, onSaved }: Props) {
             </Button>
             <Button color="red" loading={removing} onClick={deleteView}>
               {t('guide.view.delete')}
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+      <Modal
+        opened={confirmingClose}
+        onClose={() => setConfirmingClose(false)}
+        title={t('guide.view.discardTitle')}
+      >
+        <Stack>
+          <Text size="sm">{t('guide.view.discardDescription')}</Text>
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => setConfirmingClose(false)}>
+              {t('guide.view.discardStay')}
+            </Button>
+            <Button color="red" onClick={onClose}>
+              {t('guide.view.discard')}
             </Button>
           </Group>
         </Stack>

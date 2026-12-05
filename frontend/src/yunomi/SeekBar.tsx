@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import { frameBefore, previewFrame, type PreviewManifest } from '../recordings/previewFrame';
 import { loadManifest } from '../recordings/usePreviewSlideshow';
+import { formatDuration } from './position';
 import classes from './SeekBar.module.css';
 import { bandAt, bubbleLeft, hoverSeconds, partAt, type SeekBand } from './seekHover';
 
@@ -174,6 +175,14 @@ export function SeekBar({
       </div>
       <Slider
         aria-label={t('player.seek')}
+        // 名前と値は、キーで動かすつまみに付ける。付けないと、つまみの名前が空になり、値も秒の小数で読まれる (#2535)。
+        thumbLabel={t('player.seek')}
+        thumbValueText={(seconds) =>
+          t('player.seekValue', {
+            position: formatDuration(seconds),
+            duration: formatDuration(duration),
+          })
+        }
         size={4}
         color="mikan"
         min={0}

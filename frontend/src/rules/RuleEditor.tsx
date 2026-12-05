@@ -18,8 +18,8 @@ import {
 } from '@mantine/core';
 import { useTimeZoneLabel } from '../futon/timeZone';
 import { Save, Trash2 } from 'lucide-react';
-import { useLocation, useNavigate } from '@tanstack/react-router';
-import { useState, type ComponentProps, type FormEvent } from 'react';
+import { useBlocker, useLocation, useNavigate } from '@tanstack/react-router';
+import { useRef, useState, type ComponentProps, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
 
@@ -185,7 +185,15 @@ export function RuleEditor({
   const zoneLabel = useTimeZoneLabel();
   const navigate = useNavigate();
   const listSearch = useLocation({ select: (location) => location.state.rulesSearch });
-  const { form, outdated, set: setFields, reload } = useSyncedForm(initial, sameRule);
+  const { form, outdated, dirty, set: setFields, reload } = useSyncedForm(initial, sameRule);
+  // 保存していない入力があれば、ほかの画面へ移る前と、タブを閉じる前に確認を出す (#2531)。
+  // 保存や削除を終えて自分で移るときは、確認を出さない。
+  const leaving = useRef(false);
+  const blocker = useBlocker({
+    shouldBlockFn: () => dirty && !leaving.current,
+    enableBeforeUnload: () => dirty && !leaving.current,
+    withResolver: true,
+  });
   const [result, setResult] = useState<'saved' | 'error' | null>(null);
   const [deleting, setDeleting] = useState(false);
   // previewPrograms は、プレビューに出ている番組。ファイル名のテンプレートを当てはめる番組の候補にする。
@@ -249,6 +257,7 @@ export function RuleEditor({
             return;
           }
           // 作ったルールの編集から戻っても、開いた一覧に戻れるよう、一覧のクエリを引き継ぐ (#2146)。
+          leaving.current = true;
           void navigate({
             to: '/rules/$ruleId',
             params: { ruleId: response.createRule.id },
@@ -657,6 +666,7 @@ export function RuleEditor({
 
                         return;
                       }
+                      leaving.current = true;
                       void navigate({ to: '/rules', search: listSearch ?? {} });
                     },
                     onError: () => {
@@ -667,6 +677,21 @@ export function RuleEditor({
                 }
               >
                 {t('rules.delete')}
+              </Button>
+            </Group>
+          </Stack>
+        </Modal>
+      )}
+      {blocker.status === 'blocked' && (
+        <Modal opened onClose={blocker.reset} title={t('rules.leaveTitle')}>
+          <Stack>
+            <Text size="sm">{t('rules.leaveDescription')}</Text>
+            <Group justify="flex-end">
+              <Button variant="default" onClick={blocker.reset}>
+                {t('rules.leaveStay')}
+              </Button>
+              <Button color="red" onClick={blocker.proceed}>
+                {t('rules.leaveDiscard')}
               </Button>
             </Group>
           </Stack>

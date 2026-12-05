@@ -49,3 +49,75 @@ body {
 .mantine-focus-always:focus {
   outline-color: var(--kotatsu-focus-ring, var(--mantine-primary-color-filled));
 }
+
+/* 強制配色 (Windows のハイコントラストなど) では、背景色がシステムの色に置き換わる。 */
+/* スイッチは背景色だけで描くので、本体もオン・オフも見えなくなる。枠とシステムの色で描き直す (#2536)。 */
+@media (forced-colors: active) {
+  .mantine-Switch-track,
+  .mantine-Switch-thumb {
+    forced-color-adjust: none;
+    border: 1px solid CanvasText;
+  }
+
+  .mantine-Switch-track {
+    background-color: Canvas;
+  }
+
+  .mantine-Switch-thumb {
+    background-color: CanvasText;
+  }
+
+  .mantine-Switch-input:checked + .mantine-Switch-track {
+    border-color: Highlight;
+    background-color: Highlight;
+  }
+
+  .mantine-Switch-input:checked + .mantine-Switch-track .mantine-Switch-thumb {
+    border-color: HighlightText;
+    background-color: HighlightText;
+  }
+
+  /* 押せないスイッチは、オンでもオフでも GrayText で描き、押せるものと見分ける。オンは塗りつぶして、オフと見分ける。 */
+  .mantine-Switch-input:disabled + .mantine-Switch-track,
+  .mantine-Switch-input:disabled + .mantine-Switch-track .mantine-Switch-thumb {
+    border-color: GrayText;
+  }
+
+  .mantine-Switch-input:disabled + .mantine-Switch-track {
+    background-color: Canvas;
+  }
+
+  .mantine-Switch-input:disabled + .mantine-Switch-track .mantine-Switch-thumb {
+    background-color: GrayText;
+  }
+
+  .mantine-Switch-input:checked:disabled + .mantine-Switch-track {
+    background-color: GrayText;
+  }
+
+  .mantine-Switch-input:checked:disabled + .mantine-Switch-track .mantine-Switch-thumb {
+    border-color: Canvas;
+    background-color: Canvas;
+  }
+
+  .mantine-Switch-input:focus-visible + .mantine-Switch-track {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  /* 選んだタブも、下線の色だけで示すので見えなくなる。タブの一覧はスクロールの枠で下の端を切るので、内側に下線を描く。 */
+  /* タブそのものは強制配色のままにし (背景や中のバッジの色を残さない)、下線の擬似要素だけをシステムの色で描く。 */
+  .mantine-Tabs-tab[data-active] {
+    position: relative;
+    color: Highlight;
+  }
+
+  .mantine-Tabs-tab[data-active]::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    height: 3px;
+    forced-color-adjust: none;
+    background-color: Highlight;
+  }
+}
