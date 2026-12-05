@@ -52,6 +52,8 @@ export type NetworkQuality = {
   // onReading と onSegment は、プレイヤーから届いた量を受け取る。StreamMeter と同じものを渡す。
   onReading: (reading: TsPlayerReading) => void;
   onSegment: (segment: HlsSegment) => void;
+  // onCaughtUp は、kyusu のライブで、送り手がプレイリストに載せたセグメントをプレイヤーがすべて読み終えているかを受け取る (#2524)。
+  onCaughtUp: (caughtUp: boolean) => void;
 };
 
 // haveFutureData は、HTMLMediaElement.HAVE_FUTURE_DATA。
@@ -131,6 +133,8 @@ export function useNetworkQuality(
   // 読み込みに時間がかかっても、始まるまでの詰まりを「足りない」と取り違えないよう、切り替え直後の無視時間は始まってから数える。
   // 段階の切り替えは video を作り直さないこと (kyusu の段階どうし) も、作り直すこと (変換と kyusu の間) もあるので、video の外で持つ。
   const started = useRef(false);
+  // caughtUp は、送り手がプレイリストに載せたセグメントを、プレイヤーがすべて読み終えているか。kyusu のライブだけが渡す。
+  const caughtUp = useRef(false);
 
   // 経路の種類 (ライブと追っかけ) や段階が変わったら、届いた量を数え直し、新しい段階が始まるのを待つ。
   // 取っているプローブのデータは打ち切る。前の段階の受け取りと比較した結果を、新しい段階に持ち込まないため。
@@ -140,6 +144,7 @@ export function useNetworkQuality(
     meter.reset();
     lastReading.current = null;
     started.current = false;
+    caughtUp.current = false;
   }, [meter, options.mode, playback.current]);
 
   useEffect(() => {
@@ -149,6 +154,7 @@ export function useNetworkQuality(
     let waiting = false;
     let lastFrameAt = performance.now();
     started.current = false;
+    caughtUp.current = false;
     // start は、最初のフレームが映るか再生が始まったら呼ぶ。上げた段階なら、映り出したことを通知する。
     const start = (now: number) => {
       lastFrameAt = now;
@@ -274,6 +280,7 @@ export function useNetworkQuality(
           active,
           started: started.current,
           loadedToEnd: state.ends && loadedToEnd(media),
+          caughtUp: caughtUp.current,
           waiting: waiting && !excused(),
           lowReadyState: media.readyState < haveFutureData,
           // 音声だけの段階と、フレームごとのコールバックが無い端末では、フレームの途絶を計測しない。
@@ -356,5 +363,8 @@ export function useNetworkQuality(
       lastReading.current = { load: reading.load, bytes: reading.bytesRead };
     },
     onSegment: (segment) => meter.add(performance.now(), segment.bytes, segment.transferMs),
+    onCaughtUp: (value) => {
+      caughtUp.current = value;
+    },
   };
 }

@@ -266,6 +266,51 @@ func TestLiveStopsIdleSession(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, status, "segments of a stopped session are gone")
 }
 
+// TestLiveHold は、一時停止している視聴者の残す要求で、セッションを止めずに残し、セッションがなければ起動しないことを確認する (#2524)。
+func TestLiveHold(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// start は、先にプレイリストを要求して、セッションを起動しておくか。
+		start bool
+		// holdAfter は、起動してから残す要求を送るまでの時間。reapAt は、起動してから使われていないセッションを探す時刻。
+		holdAfter   time.Duration
+		reapAt      time.Duration
+		wantStatus  int
+		wantRunning int32
+		wantRuns    int32
+	}{
+		{name: "残す要求から 10 秒の間は止めない", start: true, holdAfter: 9 * time.Second, reapAt: 15 * time.Second, wantStatus: http.StatusNoContent, wantRunning: 1, wantRuns: 1},
+		{name: "残す要求から 10 秒を過ぎたら止める", start: true, holdAfter: 9 * time.Second, reapAt: 20 * time.Second, wantStatus: http.StatusNoContent, wantRunning: 0, wantRuns: 1},
+		{name: "セッションがなければ起動しない", start: false, holdAfter: 0, reapAt: 0, wantStatus: http.StatusNotFound, wantRunning: 0, wantRuns: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newLiveFixture(t, &fakeOpener{err: nil}, new(fakeEncoder))
+			start := f.clock.Now()
+			if tt.start {
+				status, _ := f.get(t, livePath+kyusu.PlaylistName)
+				require.Equal(t, http.StatusOK, status)
+			}
+			f.clock.Advance(tt.holdAfter)
+			status, _ := f.get(t, livePath+kyusu.HoldName)
+			assert.Equal(t, tt.wantStatus, status)
+			if tt.start {
+				f.live.Reap(start.Add(tt.reapAt))
+			}
+			if tt.wantRunning == 0 {
+				assert.Eventually(t, func() bool { return f.encoder.running.Load() == 0 }, 5*time.Second, 10*time.Millisecond)
+			} else {
+				assert.Never(t, func() bool { return f.encoder.running.Load() != tt.wantRunning }, 200*time.Millisecond, 10*time.Millisecond)
+			}
+			assert.Equal(t, tt.wantRuns, f.encoder.runs.Load())
+		})
+	}
+}
+
 // TestLiveWaitsForSlowStart は、最初のセグメントができるまでに 10 秒以上かかっても、セッションを止めないことを確認する。
 func TestLiveWaitsForSlowStart(t *testing.T) {
 	t.Parallel()
