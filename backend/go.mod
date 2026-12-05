@@ -10,7 +10,7 @@ require (
 	github.com/dop251/goja v0.0.0-20261009133625-a4bedf5f6000
 	github.com/ebitengine/purego v0.11.3
 	github.com/fxamacker/cbor/v2 v2.10.0
-	github.com/go-jose/go-jose/v4 v4.1.8
+	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/goforj/wire v1.3.1
