@@ -16,6 +16,7 @@ import type { systemQuery, TunerServerKind } from './__generated__/systemQuery.g
 import { zonedFormat } from '../../futon';
 
 export const Route = createFileRoute('/admin/system')({
+  staticData: { settingsNav: true },
   component: SystemPage,
 });
 

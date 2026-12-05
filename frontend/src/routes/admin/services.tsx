@@ -32,7 +32,7 @@ import type {
 import { ServiceLabel } from '../../guide/ServiceLabel';
 
 export const Route = createFileRoute('/admin/services')({
-  staticData: { narrow: true },
+  staticData: { narrow: true, settingsNav: true },
   component: ServicesPage,
 });
 
