@@ -57,6 +57,9 @@ type Props = {
   engine?: TsEngine;
   // handover は、URL が変わったときに、今の映像を流したまま裏で読み込み、映像が出てから切り替えるかどうか (#1083)。
   handover?: boolean;
+  // keepPaused は、読み直す前に利用者が一時停止していたら、読み直しても止まったまま待つかどうか (#2565)。
+  // 録画の再生で、止めたままシークしたときに、勝手に再生を始めない。ライブは、読み直したら再生する。
+  keepPaused?: boolean;
   // handoverScope は、裏で読み込んで切り替えてよい範囲。前の読み込みと範囲が違えば、handover でもすぐ読み直す (#1729)。
   // ライブ視聴で、タイムシフトのバッファとライブを行き来するのは、つなぎ直しではなくシークなので、範囲を分ける。
   handoverScope?: string;
@@ -272,6 +275,7 @@ export function TsPlayer({
   url,
   engine = 'otya128',
   handover = false,
+  keepPaused = false,
   handoverScope = '',
   mediaRef,
   captions,
@@ -372,6 +376,11 @@ export function TsPlayer({
   // handover は、URL が変わったときにだけ読む。変えただけで読み直さないよう、ref で持つ。
   const handoverRef = useRef(handover);
   handoverRef.current = handover;
+  const keepPausedRef = useRef(keepPaused);
+  keepPausedRef.current = keepPaused;
+  // pausedBeforeReload は、前の読み込みを止める直前に、利用者が一時停止していたか (#2565)。
+  // 止めると、映像の要素は空になり、再生したことも一時停止していたことも読めなくなるので、止める前に見ておく。
+  const pausedBeforeReload = useRef(false);
   const scopeRef = useRef(handoverScope);
   scopeRef.current = handoverScope;
   // loadedScope は、今の読み込みを始めたときの handoverScope。
@@ -864,6 +873,9 @@ export function TsPlayer({
     }
     active.captions.reset();
     selectAudio(player, audioRef.current);
+    // 前の読み込みで利用者が一時停止していたら、読み直しても止めたままにする (#2565)。
+    active.video.autoplay = !(keepPausedRef.current && pausedBeforeReload.current);
+    pausedBeforeReload.current = false;
     active.load = ++loads;
     active.stats = null;
     active.bytesRead = 0;
@@ -885,6 +897,11 @@ export function TsPlayer({
       // 次の実行が裏で読み込まないとき (映像が出ていない、URL がない) は、そこで止めるか読み直すので、ここでは止めない。
       // そうでなければ、前の読み込みを止めて、サーバーに無駄な読み込みをさせない。
       if (!handoverRef.current || scopeRef.current !== loadedScope.current) {
+        // 再生したことがあり、止めているなら、利用者が一時停止したとみなす。読み込んで最初のフレームを出す前は、まだ再生していない。
+        // 止めたまま読み直した読み込み (autoplay を切った) は、再生していなくても、止めたままの続きとみなす。
+        const video = active.video;
+        pausedBeforeReload.current =
+          video.paused && !video.ended && (video.played.length > 0 || !video.autoplay);
         player.stop();
       }
     };

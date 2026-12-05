@@ -730,6 +730,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
           // 端末に保存した録画は、ファイルをそのまま読む。読み直すたびに fragment を変え、TsPlayer に読み直させる。
           url={local ? `${source.streamUrl}#${hlsStream.loads}` : stream.url}
           handover={!local && timeline.handover}
+          keepPaused
           mediaRef={mediaRef}
           onMedia={setMedia}
           controls={controlBar}
@@ -757,6 +758,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
       {decoding && (
         <DecodePlayer
           url={stream.url}
+          keepPaused
           mediaRef={mediaRef}
           onMedia={setMedia}
           controls={controlBar}

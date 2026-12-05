@@ -49,6 +49,9 @@ type Props = {
   onResume?: () => void;
   // onAudio は、番組の音声と、聞いているものが変わったら呼ぶ (#2165)。
   onAudio?: (tracks: PlayerAudioTracks | null) => void;
+  // keepPaused は、読み直す前に利用者が一時停止していたら、読み直しても止まったまま待つかどうか (#2565)。
+  // 録画の再生で、止めたままシークしたときに、勝手に再生を始めない。ライブは、読み直したら再生する。
+  keepPaused?: boolean;
   // audio は、聞く音声 (audioChoices の値)。null なら、選び直さない。
   audio?: string | null;
   overlay?: ReactNode;
@@ -75,9 +78,14 @@ export function DecodePlayer({
   onResume,
   onAudio,
   audio = null,
+  keepPaused = false,
   overlay,
   controls,
 }: Props) {
+  const keepPausedRef = useRef(keepPaused);
+  keepPausedRef.current = keepPaused;
+  // played は、今の経路で再生を始めたことがあるか。止めているのが利用者の一時停止か、始める前かを見分ける。
+  const played = useRef(false);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const handlers = useRef({
     onMedia,
@@ -278,6 +286,10 @@ export function DecodePlayer({
     const onLoadedData = () => handlers.current.onLoaded?.();
     // 字幕のない局へ移ったときも、前の局の字幕を消す。
     const onLoadStart = () => follow(media.currentLoad);
+    const onPlay = () => {
+      played.current = true;
+    };
+    media.addEventListener('play', onPlay);
     media.addEventListener('error', onMediaError);
     media.addEventListener('ended', onEnded);
     media.addEventListener('loadeddata', onLoadedData);
@@ -289,6 +301,7 @@ export function DecodePlayer({
     handlers.current.onMedia?.(media);
 
     return () => {
+      media.removeEventListener('play', onPlay);
       media.removeEventListener('error', onMediaError);
       media.removeEventListener('ended', onEnded);
       media.removeEventListener('loadeddata', onLoadedData);
@@ -317,7 +330,13 @@ export function DecodePlayer({
 
       return;
     }
+    // 再生したことがあり、止めているなら、利用者が一時停止したとみなして、読み直しても止めたままにする (#2565)。
+    const stayPaused =
+      keepPausedRef.current && played.current && engine.media.paused && !engine.media.ended;
     engine.media.open(url, programNumber);
+    if (stayPaused) {
+      return;
+    }
     // 自動再生を拒否されたら、止まったままにし、ユーザーの操作を待つ (useAutoplayBlocked が再生ボタンを出す)。
     void engine.media.play().catch(() => {});
   }, [url, programNumber]);
