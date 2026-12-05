@@ -680,7 +680,8 @@ function RecordingGrid({
           <EmptyState
             icon={Clapperboard}
             title={t('recordings.empty')}
-            hint={t('recordings.emptyHint')}
+            // 視聴者は予約もルールも作れないので、作成を勧めない (#2546)。
+            hint={t(canEdit ? 'recordings.emptyHint' : 'recordings.emptyHintViewer')}
           />
         ) : (
           <EmptyState
