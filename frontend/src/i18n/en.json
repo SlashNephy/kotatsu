@@ -61,6 +61,8 @@
     "bellLabel": "Notifications ({{count}} unread)",
     "new": "New",
     "markError": "Could not mark as read. Please try again later.",
+    "restUnread": "Unread notifications not in this list: {{count}}",
+    "markRest": "Mark all as read",
     "empty": "No notifications yet",
     "emptyHint": "Notifications appear here when a recording starts or ends, reservations conflict, and so on.",
     "open": "Open",
