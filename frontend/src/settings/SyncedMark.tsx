@@ -10,12 +10,15 @@ export function SyncedMark() {
 
   return (
     <Tooltip label={label} withArrow>
-      <RefreshCw
-        role="img"
-        aria-label={label}
-        size={14}
-        style={{ color: 'var(--mantine-color-dimmed)', flexShrink: 0 }}
-      />
+      {/* 切り替えの入力はラベルの上に重なるので、前に出し、ポインターを重ねたら説明が出るようにする。 */}
+      <span style={{ display: 'inline-flex', position: 'relative', zIndex: 1, flexShrink: 0 }}>
+        <RefreshCw
+          role="img"
+          aria-label={label}
+          size={14}
+          style={{ color: 'var(--mantine-color-dimmed)' }}
+        />
+      </span>
     </Tooltip>
   );
 }
