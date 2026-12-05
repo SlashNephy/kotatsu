@@ -170,6 +170,8 @@ describe('送れなかった設定 (#2529)', () => {
 
   test('開き直さなくても、少し待ってから送り直す', () => {
     const sent = failOnce();
+    const gaveUp = vi.fn();
+    registerPreferenceGaveUpListener(gaveUp);
     localStorage.setItem(keymap, '{"a":1}');
     preferenceChanged(keymap);
     vi.advanceTimersByTime(1_000);
@@ -181,6 +183,8 @@ describe('送れなかった設定 (#2529)', () => {
       [{ key: keymap, value: '{"a":1}' }],
       [{ key: keymap, value: '{"a":1}' }],
     ]);
+    // 送り直して通れば、あきらめた通知は出さない。
+    expect(gaveUp).not.toHaveBeenCalled();
   });
 
   test('送り直しても通らなければ、上限の回数であきらめ、サーバーの値を使う', () => {
