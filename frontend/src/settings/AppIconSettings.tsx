@@ -19,7 +19,6 @@ export function AppIconSettings() {
           <Title order={3} size="h5">
             {t('settings.appIcon.title')}
           </Title>
-          {/* アカウントの設定と並ぶので、この端末だけの設定であることを示す。 */}
         </Group>
         <Text size="sm" c="dimmed">
           {t('settings.appIcon.help')}
