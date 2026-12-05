@@ -43,7 +43,7 @@ const maxAttempts = 5;
 // unsentInMemory は、送れなかった設定。localStorage に書けなくても、開いている間は送り直す。
 const unsentInMemory = new Map<string, number>();
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
-// gaveUpListener は、送り直しても送れずにあきらめた設定のキーを受け取る (#2529)。利用者に知らせるのに使う。
+// gaveUpListener は、送り直しても送れずにあきらめた設定のキーを受け取る (#2529)。利用者に通知するのに使う。
 let gaveUpListener: ((keys: string[]) => void) | null = null;
 
 let uploader: Uploader | null = null;

@@ -196,7 +196,7 @@ describe('送れなかった設定 (#2529)', () => {
     vi.advanceTimersByTime(10 * 60_000);
 
     expect(sent).toHaveLength(5);
-    // あきらめたときだけ、1 回知らせる。
+    // あきらめたときだけ、1 回通知する。
     expect(gaveUp).toHaveBeenCalledOnce();
     expect(gaveUp).toHaveBeenCalledWith([keymap]);
     applyServerPreferences([{ key: keymap, value: 'server' }], localStorage);

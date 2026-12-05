@@ -13,7 +13,7 @@ import {
   registerPreferenceUploader,
 } from './syncedPreferences';
 
-// syncGaveUpNoticeId は、同期をあきらめたことを知らせる通知の ID。続けてあきらめても、通知を積まない。
+// syncGaveUpNoticeId は、同期をあきらめたことを伝える通知の ID。続けてあきらめても、通知を積まない。
 const syncGaveUpNoticeId = 'settings-sync-gave-up';
 
 // PreferencesSync は、端末をまたいで同期する設定を、サーバーと揃える (#1862)。ログインしている間に 1 つだけ置く。何も描かない。
@@ -46,7 +46,7 @@ export function PreferencesSync() {
     }
   `);
 
-  // 送り直しても送れずにあきらめたときだけ、ほかの端末に反映できなかったと知らせる (#2529)。途中の失敗は出さない。
+  // 送り直しても送れずにあきらめたときだけ、ほかの端末に反映できなかったと通知する (#2529)。途中の失敗は出さない。
   // この端末では変えた値を使い続けているので、閉じるまで残すだけにし、操作は求めない。
   useEffect(
     () =>
