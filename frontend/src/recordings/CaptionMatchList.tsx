@@ -17,6 +17,9 @@ export type CaptionMatch = {
 
 // collapsedMatches は、たたんでいる間に出す、当たった字幕の数。
 const collapsedMatches = 3;
+// matchLimit は、サーバーが録画ごとに返す当たった字幕の数の上限 (backend の recordingCaptionMatchLimit)。
+// 上限まで返ってきたら、もっと当たっているかもしれないので、先頭の分だけを出していることを示す (#2547)。
+const matchLimit = 20;
 
 // CaptionMatchList は、録画の検索で当たった字幕の文と位置を並べる (#2215)。押すと、その場面から再生する。
 // 録画のカードは全体が詳細へのリンクなので、リンクが入れ子にならないよう、カードの外に置く。
@@ -100,6 +103,11 @@ export function CaptionMatchList({
               : t('recordings.captionMatchesMore', { count: hidden })}
           </Button>
         </Group>
+      )}
+      {expanded && matches.length >= matchLimit && (
+        <Text size="xs" c="dimmed">
+          {t('recordings.captionMatchesLimit', { count: matchLimit })}
+        </Text>
       )}
     </Stack>
   );

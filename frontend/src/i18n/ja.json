@@ -1292,14 +1292,15 @@
     "excludeKeywords": "除外するキーワード",
     "excludeKeywordsDescription": "いずれかのキーワードに一致する録画を除きます（OR検索）。",
     "captionKeywords": "字幕の文",
-    "captionKeywordsDescription": "放送の字幕と自動生成の字幕から探し、すべてのキーワードに一致する録画を出します（AND検索）。キーワードは別々の字幕にあってもかまいません。",
-    "captionKeywordsAnyDescription": "放送の字幕と自動生成の字幕から探し、いずれかのキーワードに一致する録画を出します（OR検索）。",
+    "captionKeywordsDescription": "放送の字幕か自動生成の字幕のどちらかに、すべてのキーワードがある録画を出します（AND検索）。同じ種類の字幕なら、キーワードは別々の字幕にあってもかまいません。当たった字幕は、録画ごとに先頭の20件まで出します。",
+    "captionKeywordsAnyDescription": "放送の字幕と自動生成の字幕から探し、いずれかのキーワードに一致する録画を出します（OR検索）。当たった字幕は、録画ごとに先頭の20件まで出します。",
     "captionSource": {
       "ARIB": "字幕",
       "AUTO": "自動生成"
     },
     "captionMatchPlay": "{{position}} から再生：{{text}}",
-    "captionMatchesMore": "ほかに {{count}} 件",
+    "captionMatchesMore": "ほかに {{count}} 件を出す",
+    "captionMatchesLimit": "当たった字幕は、先頭の{{count}}件まで出しています",
     "captionMatchesLess": "たたむ",
     "tags": "タグ",
     "states": "状態",
