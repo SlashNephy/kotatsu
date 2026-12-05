@@ -24,9 +24,9 @@ function SettingsPage() {
   useDocumentTitle([t('settings.title')]);
   const links = useSettingsLinks();
 
-  // 広い画面では各画面の左に出す一覧をこの画面には出さず、メニューを中央に置く。
+  // 各画面の左に出す設定の一覧は、この画面には出さない。メニューは中央に置く (__root.module.css)。
   return (
-    <Stack gap="sm" mx="auto">
+    <Stack gap="sm">
       <Title order={2}>{t('settings.title')}</Title>
       <Links links={links} />
       {/* 管理者かどうかを確認できなければ、管理者向けのリンクは出さない。画面を使えるかは、サーバーが確認する。 */}
