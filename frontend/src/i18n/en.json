@@ -1042,6 +1042,7 @@
     "attention": "{{count}} reservations are expected to be incomplete",
     "empty": "No upcoming reservations",
     "emptyHint": "Reserve a program from the guide or create a rule, and reservations will appear here.",
+    "emptyHintViewer": "Recording reservations are made by admins and members. To get notified about a program, add a watch reminder from the program guide.",
     "noProblems": "No reservations are expected to be incomplete",
     "untitled": "(Untitled)",
     "kind": {
@@ -1096,6 +1097,7 @@
     "create": "Create rule",
     "empty": "No rules yet",
     "emptyHint": "Create one from \"Create rule\" or from program search conditions. Programs that match the conditions are reserved automatically.",
+    "emptyHintViewer": "Recording rules are created by admins and members. To get notified about programs, set watch rules in the Watch rules tab.",
     "validFrom": "Valid from",
     "validUntil": "Valid until",
     "validityDescription": "Only programs whose start time falls between the start date and the end date (inclusive) are reserved. Enter dates in {{zone}}. If empty, there is no limit.",
@@ -1384,6 +1386,7 @@
     "badFilter": "The search conditions were not accepted. Check the conditions, such as regular expressions, and filter again",
     "empty": "No programs have been recorded yet",
     "emptyHint": "You can record programs by reserving them from the guide or by adding a rule.",
+    "emptyHintViewer": "Programs are recorded by reservations and rules that admins and members create. To get notified about programs, use watch reminders and watch rules.",
     "noMatch": "No programs match the conditions",
     "noMatchHint": "Try changing the search conditions and filtering again.",
     "more": "Load more",

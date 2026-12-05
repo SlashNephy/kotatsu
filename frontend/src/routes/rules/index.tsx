@@ -675,7 +675,11 @@ function Rules() {
         </Alert>
       )}
       {data.rules.length === 0 && (
-        <EmptyState icon={ListChecks} title={t('rules.empty')} hint={t('rules.emptyHint')} />
+        <EmptyState
+          icon={ListChecks}
+          title={t('rules.empty')} // 視聴者はルールを作れないので、作成を勧めず、作るのは管理者かメンバーであることを伝える (#2546)。
+          hint={t(canEdit ? 'rules.emptyHint' : 'rules.emptyHintViewer')}
+        />
       )}
       {data.rules.length > 0 && visible.length === 0 && (
         <Stack gap="xs">
