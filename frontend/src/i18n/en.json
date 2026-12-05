@@ -3,6 +3,7 @@
   "app": {
     "newRelease": "A new version {{version}} is available",
     "name": "Kotatsu",
+    "close": "Close",
     "version": "Kotatsu {{version}}"
   },
   "colorScheme": {
