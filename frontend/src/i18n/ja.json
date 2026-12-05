@@ -585,7 +585,15 @@
       "number": "数で入れてください",
       "numberRange": "{{min}}〜{{max}} の数で入れてください",
       "numberMin": "{{min}} 以上の数で入れてください",
-      "numberMax": "{{max}} 以下の数で入れてください"
+      "numberMax": "{{max}} 以下の数で入れてください",
+      "conflictTitle": "ほかで値が変わりました",
+      "conflictMessage": "入力している間に、この項目の値がほかの端末か管理者によって変わりました。どちらの値にするかを選んでください。",
+      "conflictTheirs": "ほかで変わった値",
+      "conflictMine": "入力した値",
+      "conflictEmpty": "（空）",
+      "conflictMineButton": "入力した値で保存",
+      "conflictTheirsButton": "ほかの値にする",
+      "conflictContinue": "編集を続ける"
     }
   },
   "connection": {

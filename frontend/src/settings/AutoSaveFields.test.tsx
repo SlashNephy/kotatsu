@@ -33,6 +33,10 @@ function renderField(initial: number, saves: Promise<boolean>[]) {
   const enter = (draft: string) => {
     act(() => hook.result.current.commit(draft));
   };
+  // type は、draft を打つ。まだ保存しない。
+  const type = (draft: string) => {
+    act(() => hook.result.current.setDraft(draft));
+  };
   // settle は、保存の Promise を決め、結果を受け取らせる。
   const settle = async (save: ReturnType<typeof deferred>, ok: boolean) => {
     await act(async () => {
@@ -41,7 +45,7 @@ function renderField(initial: number, saves: Promise<boolean>[]) {
     });
   };
 
-  return { ...hook, onSave, enter, settle };
+  return { ...hook, onSave, enter, type, settle };
 }
 
 // i18n を読み込まないので、文はキーのまま返る。
@@ -231,5 +235,107 @@ describe('useAutoSaveField', () => {
     enter('20');
 
     expect(onSave.mock.calls).toEqual([[20], [20]]);
+  });
+});
+
+describe('useAutoSaveField の打っている途中の食い違い (#2553)', () => {
+  // open は、ダイアログが開いているかを返す。
+  const open = (modal: { props: { opened: boolean } }) => modal.props.opened;
+  // resolve は、ダイアログで選ぶ。
+  const resolve = (
+    modal: { props: { onResolve: (choice: 'mine' | 'theirs' | 'continue') => void } },
+    choice: 'mine' | 'theirs' | 'continue',
+  ) => {
+    modal.props.onResolve(choice);
+  };
+
+  test('打っている途中にほかで値が変わっても、打った値を残す', () => {
+    const { result, rerender, type } = renderField(30, []);
+
+    type('345');
+    rerender({ value: 60 });
+
+    expect(result.current.draft).toBe('345');
+  });
+
+  test('打っていない欄は、ほかで変わった値をすぐ入れる', () => {
+    const { result, rerender } = renderField(30, []);
+
+    rerender({ value: 60 });
+
+    expect(result.current.draft).toBe('60');
+  });
+
+  test('保存しようとしたときに、ほかで変わっていれば、保存せずにダイアログを出す', () => {
+    const { result, rerender, type, onSave } = renderField(30, []);
+
+    type('345');
+    rerender({ value: 60 });
+    act(() => result.current.commit());
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(open(result.current.conflictModal)).toBe(true);
+    expect(result.current.conflictModal.props).toMatchObject({ theirs: '60', mine: '345' });
+  });
+
+  test.each([
+    { name: '入力した値で保存', choice: 'mine', draft: '345', saves: [[345]] },
+    { name: 'ほかの値にする', choice: 'theirs', draft: '60', saves: [] },
+    { name: '編集を続ける', choice: 'continue', draft: '345', saves: [] },
+  ] as const)('「$name」を選ぶ', ({ choice, draft, saves }) => {
+    const { result, rerender, type, onSave } = renderField(30, []);
+
+    type('345');
+    rerender({ value: 60 });
+    act(() => result.current.commit());
+    act(() => {
+      resolve(result.current.conflictModal, choice);
+    });
+
+    expect(open(result.current.conflictModal)).toBe(false);
+    expect(result.current.draft).toBe(draft);
+    expect(onSave.mock.calls).toEqual(saves);
+  });
+
+  test('編集を続けた後は、もう一度保存しようとしたら、ダイアログを出さずに保存する', () => {
+    const { result, rerender, type, onSave } = renderField(30, []);
+
+    type('345');
+    rerender({ value: 60 });
+    act(() => result.current.commit());
+    act(() => {
+      resolve(result.current.conflictModal, 'continue');
+    });
+    act(() => result.current.commit());
+
+    expect(onSave.mock.calls).toEqual([[345]]);
+  });
+
+  test('打った値を打ち始めたときの値に戻していれば、ほかで変わった値に合わせる', () => {
+    const { result, rerender, type, onSave } = renderField(30, []);
+
+    type('3');
+    type('30');
+    rerender({ value: 60 });
+    act(() => result.current.commit());
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(open(result.current.conflictModal)).toBe(false);
+    expect(result.current.draft).toBe('60');
+  });
+
+  test('自分の保存を読み直した値では、ダイアログを出さない', async () => {
+    const first = deferred();
+    const { result, rerender, type, settle, onSave } = renderField(30, [first.promise]);
+
+    type('40');
+    act(() => result.current.commit());
+    type('50');
+    await settle(first, true);
+    rerender({ value: 40 });
+    act(() => result.current.commit());
+
+    expect(open(result.current.conflictModal)).toBe(false);
+    expect(onSave.mock.calls).toEqual([[40], [50]]);
   });
 });

@@ -170,6 +170,7 @@ function RecordingSettings() {
             onCommit={template.commit}
             error={template.error}
           />
+          {template.conflictModal}
           <Group gap="xs" align="flex-start">
             <AutoSaveNumberInput
               size="xs"
