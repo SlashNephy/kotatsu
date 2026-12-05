@@ -8,7 +8,7 @@ import {
   type SwitchProps,
   type TextInputProps,
 } from '@mantine/core';
-import { useState, type KeyboardEvent } from 'react';
+import { useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 // Parsed は、欄の入力を読んだ結果。読めなければ、欄の下に出す理由 error を持つ。
@@ -16,7 +16,8 @@ type Parsed<V> = { value: V; error?: undefined } | { error: string };
 
 // useAutoSaveField は、数と文字の欄を、欄を離れたときか Enter で保存するための入力を持つ (#1740)。
 // 打っている途中の値 (100 を打つ途中の 1 や 10) は保存しない。読めない値は、欄の下に理由を出して保存しない。
-// 保存できなかったときは、打った値を残す。もう一度欄を離れるか Enter を押せば、保存し直す。
+// 保存できなかったときは、打った値を残し、欄の下に保存できなかったことを出す (#2530)。もう一度欄を離れるか Enter を押せば、
+// 保存し直す。保存の通知は、ほかの項目の保存で差し替わるので、欄の下の表示は、保存し直すか保存してある値に戻すまで残す。
 // value は、保存してある値。保存してある値が変わったら (保存した、ほかの端末や管理者が変えた)、入力をそれに合わせる。
 export function useAutoSaveField<V, D>({
   value,
@@ -31,6 +32,7 @@ export function useAutoSaveField<V, D>({
   onSave: (value: V) => Promise<boolean>;
   equals?: (a: V, b: V) => boolean;
 }) {
+  const { t } = useTranslation();
   const [draft, setDraft] = useState(() => toDraft(value));
   const [base, setBase] = useState(value);
   // showError は、保存しようとして読めなかったかどうか。打っている途中に理由を出さないよう、保存しようとするまでは出さない。
@@ -42,6 +44,10 @@ export function useAutoSaveField<V, D>({
   const [committed, setCommitted] = useState<{ value: V } | null>(null);
   // inFlight は、保存に渡し、まだ終わっていない保存の数。
   const [inFlight, setInFlight] = useState(0);
+  // failed は、最後に送った保存ができなかったかどうか。保存し直すか、保存してある値に戻すまで残す (#2530)。
+  const [failed, setFailed] = useState(false);
+  // latest は、最後に保存に渡した値。保存の結果が、後から送った値のものかを見分ける。
+  const latest = useRef<{ value: V } | null>(null);
   // 描画の中で、前に受け取った値と比較して入れ直す。effect で入れ直すと、古い入力で一度描いてしまう。
   if (!equals(value, base)) {
     setBase(value);
@@ -54,6 +60,7 @@ export function useAutoSaveField<V, D>({
         setDraft(toDraft(value));
         setShowError(false);
         setCommitted(null);
+        setFailed(false);
       }
     }
   }
@@ -77,16 +84,26 @@ export function useAutoSaveField<V, D>({
       setDraft(normalized);
     }
     if (equals(result.value, committed !== null ? committed.value : value)) {
+      // 保存してある値に戻したら、保存できなかった値は残っていない。
+      if (committed === null) {
+        setFailed(false);
+      }
+
       return;
     }
     const sent = { value: result.value };
+    latest.current = sent;
     setCommitted(sent);
+    setFailed(false);
     setInFlight((count) => count + 1);
     void onSave(result.value).then((ok) => {
       setInFlight((count) => count - 1);
       if (!ok) {
-        // 後から別の値を送っていれば、そちらを残す。
-        setCommitted((current) => (current === sent ? null : current));
+        // 後から別の値を送っていれば、そちらを残し、その結果を待つ。
+        if (latest.current === sent) {
+          setCommitted(null);
+          setFailed(true);
+        }
       }
     });
   };
@@ -95,7 +112,13 @@ export function useAutoSaveField<V, D>({
     draft,
     setDraft,
     commit,
-    error: showError ? parsed.error : undefined,
+    // 読めない理由を先に出す。読める値なら、保存できなかったことを出す。
+    error:
+      showError && parsed.error !== undefined
+        ? parsed.error
+        : failed
+          ? t('settings.autosave.failed')
+          : undefined,
     // onKeyDown は、Enter で保存する。かな漢字変換の確定の Enter では保存しない。
     onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
       if (event.key === 'Enter' && !event.nativeEvent.isComposing) {

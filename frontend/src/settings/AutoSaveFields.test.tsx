@@ -44,7 +44,76 @@ function renderField(initial: number, saves: Promise<boolean>[]) {
   return { ...hook, onSave, enter, settle };
 }
 
+// i18n を読み込まないので、文はキーのまま返る。
 describe('useAutoSaveField', () => {
+  test('保存できなかったら、欄の下に出し、ほかの値が届くまで残す (#2530)', async () => {
+    const first = deferred();
+    const { result, enter, settle } = renderField(10, [first.promise]);
+
+    enter('20');
+    expect(result.current.error).toBeUndefined();
+    await settle(first, false);
+
+    expect(result.current.draft).toBe('20');
+    expect(result.current.error).toBe('settings.autosave.failed');
+  });
+
+  test.each([
+    { name: '保存し直せたら', draft: '30', ok: true, want: undefined },
+    { name: '保存し直せなければ', draft: '30', ok: false, want: 'settings.autosave.failed' },
+  ])('$name、欄の下の表示を変える (#2530)', async ({ draft, ok, want }) => {
+    const first = deferred();
+    const second = deferred();
+    const { result, enter, settle } = renderField(10, [first.promise, second.promise]);
+
+    enter('20');
+    await settle(first, false);
+    enter(draft);
+    // 保存し直している途中は出さない。
+    expect(result.current.error).toBeUndefined();
+    await settle(second, ok);
+
+    expect(result.current.error).toBe(want);
+  });
+
+  test('保存してある値に戻したら、欄の下の表示を消す (#2530)', async () => {
+    const first = deferred();
+    const { result, onSave, enter, settle } = renderField(10, [first.promise]);
+
+    enter('20');
+    await settle(first, false);
+    enter('10');
+
+    expect(onSave.mock.calls).toEqual([[20]]);
+    expect(result.current.error).toBeUndefined();
+  });
+
+  test('先に送った保存ができなくても、後から送った保存の結果を待つ (#2530)', async () => {
+    const first = deferred();
+    const second = deferred();
+    const { result, enter, settle } = renderField(10, [first.promise, second.promise]);
+
+    enter('20');
+    enter('30');
+    await settle(first, false);
+    expect(result.current.error).toBeUndefined();
+
+    await settle(second, true);
+    expect(result.current.error).toBeUndefined();
+  });
+
+  test('保存してある値がほかから変わったら、欄の下の表示を消す (#2530)', async () => {
+    const first = deferred();
+    const { result, rerender, enter, settle } = renderField(10, [first.promise]);
+
+    enter('20');
+    await settle(first, false);
+    rerender({ value: 40 });
+
+    expect(result.current.draft).toBe('40');
+    expect(result.current.error).toBeUndefined();
+  });
+
   test('保存の途中に元の値へ戻したら、戻した値も保存する (#2336)', async () => {
     const first = deferred();
     const second = deferred();
