@@ -11,7 +11,7 @@ import { EmptyState, ProgramTitle, splitProgramMarks, zonedFormat } from '../fut
 import { notificationPath } from './link';
 import { splitMessage } from './message';
 import type { NotificationListQuery } from './__generated__/NotificationListQuery.graphql';
-import type { NotificationListMarkAllMutation } from './__generated__/NotificationListMarkAllMutation.graphql';
+import type { NotificationListMarkReadMutation } from './__generated__/NotificationListMarkReadMutation.graphql';
 
 const dateTimeFormat = zonedFormat({
   month: 'numeric',
@@ -65,16 +65,14 @@ export function NotificationList({ first, onNavigate }: Props) {
     // 開いた後に読み直すときは、読み直す間も一覧を出したままにする。
     { fetchKey, fetchPolicy: fetchKey === 0 ? 'network-only' : 'store-and-network' },
   );
-  const [markAll] = useMutation<NotificationListMarkAllMutation>(graphql`
-    mutation NotificationListMarkAllMutation {
-      markAllNotificationsRead
+  const [markRead] = useMutation<NotificationListMarkReadMutation>(graphql`
+    mutation NotificationListMarkReadMutation($ids: [ID!]!) {
+      markNotificationsRead(ids: $ids)
     }
   `);
   const [error, setError] = useState(false);
   // marked は、開いたときの既読の処理を済ませたか。開発中の StrictMode で効果が二度走っても、一度だけ送る。
   const marked = useRef(false);
-  // 未読の数は、読み込んだ分だけでなく、すべての通知について数えたものを使う。
-  const unread = data.unreadNotificationCount;
   // newIds は、開いたときに未読だった通知。既読にすると、変更の通知で一覧が読み直され、readAt が埋まるので、最初の分を保持しておく。
   const [newIds] = useState(
     () =>
@@ -86,19 +84,20 @@ export function NotificationList({ first, onNavigate }: Props) {
   );
 
   // 既読にするのは、開いたときの 1 回だけにする。開いている間に届いた通知は、次に開くまで未読のまま残す。
+  // 既読にするのは、一覧に出した未読の通知だけにする (#2566)。一覧に出なかった通知は、未読のまま残し、後から探せるようにする。
   useEffect(() => {
     if (marked.current) {
       return;
     }
     marked.current = true;
-    if (unread > 0) {
-      markAll({
-        variables: {},
+    if (newIds.size > 0) {
+      markRead({
+        variables: { ids: [...newIds] },
         onCompleted: () => setMarkedCount((n) => n + 1),
         onError: () => setError(true),
       });
     }
-  }, [markAll, unread]);
+  }, [markRead, newIds]);
 
   return (
     <Stack gap="xs">

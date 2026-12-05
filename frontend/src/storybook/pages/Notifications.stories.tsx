@@ -86,7 +86,7 @@ export const Notifications: Story = {
     overrides: {
       notifications: list,
       unreadNotificationCount: () => 2,
-      markAllNotificationsRead: () => 2,
+      markNotificationsRead: () => 2,
     },
   },
 };
@@ -97,7 +97,7 @@ export const MarkFailed: Story = {
     overrides: {
       notifications: list,
       unreadNotificationCount: () => 2,
-      markAllNotificationsRead: failing(),
+      markNotificationsRead: failing(),
     },
   },
 };
