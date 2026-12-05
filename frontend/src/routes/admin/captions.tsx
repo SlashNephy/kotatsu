@@ -31,7 +31,7 @@ import type { captionsMutation } from './__generated__/captionsMutation.graphql'
 import type { captionsQuery } from './__generated__/captionsQuery.graphql';
 
 export const Route = createFileRoute('/admin/captions')({
-  staticData: { narrow: true },
+  staticData: { narrow: true, settingsNav: true },
   component: CaptionsPage,
 });
 

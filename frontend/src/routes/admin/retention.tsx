@@ -15,7 +15,7 @@ import type { retentionMutation } from './__generated__/retentionMutation.graphq
 import type { retentionQuery } from './__generated__/retentionQuery.graphql';
 
 export const Route = createFileRoute('/admin/retention')({
-  staticData: { narrow: true },
+  staticData: { narrow: true, settingsNav: true },
   component: RetentionPage,
 });
 

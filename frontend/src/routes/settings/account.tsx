@@ -46,7 +46,7 @@ type AccountSearch = {
 };
 
 export const Route = createFileRoute('/settings/account')({
-  staticData: { narrow: true },
+  staticData: { narrow: true, settingsNav: true },
   validateSearch: (search: Record<string, unknown>): AccountSearch => {
     const result: AccountSearch = {};
     if (
@@ -82,7 +82,8 @@ function AccountPage() {
 
   return (
     <Stack gap="md">
-      <Anchor component={Link} to="/settings" size="sm">
+      {/* 広い画面では左の設定の一覧で移れるので、メニューに戻るリンクは隠す。 */}
+      <Anchor component={Link} to="/settings" size="sm" hiddenFrom="md">
         {t('settings.back')}
       </Anchor>
       <Title order={2}>{t('settings.pages.account.title')}</Title>

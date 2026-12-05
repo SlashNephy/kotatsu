@@ -35,7 +35,7 @@ const bufferFormat = zonedFormat({
 const formatBufferTime = (time: string) => bufferFormat.format(Date.parse(time));
 
 export const Route = createFileRoute('/admin/timeshift')({
-  staticData: { narrow: true },
+  staticData: { narrow: true, settingsNav: true },
   component: TimeshiftPage,
 });
 

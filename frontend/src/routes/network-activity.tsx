@@ -27,6 +27,7 @@ import type {
 import type { networkActivityMutation } from './__generated__/networkActivityMutation.graphql';
 
 export const Route = createFileRoute('/network-activity')({
+  staticData: { settingsNav: true },
   component: NetworkActivityPage,
 });
 

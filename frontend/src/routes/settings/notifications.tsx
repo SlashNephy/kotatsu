@@ -19,7 +19,7 @@ import type { notificationsSubscribeMutation } from './__generated__/notificatio
 import type { notificationsUnsubscribeMutation } from './__generated__/notificationsUnsubscribeMutation.graphql';
 
 export const Route = createFileRoute('/settings/notifications')({
-  staticData: { narrow: true },
+  staticData: { narrow: true, settingsNav: true },
   component: NotificationSettingsPage,
 });
 

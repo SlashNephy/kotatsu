@@ -93,7 +93,7 @@ type IntegrationsSearch = {
 };
 
 export const Route = createFileRoute('/admin/integrations')({
-  staticData: { narrow: true },
+  staticData: { narrow: true, settingsNav: true },
   validateSearch: (search: Record<string, unknown>): IntegrationsSearch => {
     const result: IntegrationsSearch = {};
     if (search['connected'] === 'google-drive') {
