@@ -70,6 +70,7 @@ func coarseRecordingKeyword(conditions *match.Conditions) *string {
 const recordingCaptionChunkSize = 20
 
 // recordingCaptionMatchLimit は、録画 1 つについて返す、字幕の文で探したときに当たった字幕の数の上限 (#2214)。
+// 画面の CaptionMatchList の matchLimit と同じ値にする (#2547)。
 const recordingCaptionMatchLimit = 20
 
 // recordingSearch は、録画を候補から 1 件ずつ照らす条件。programs は番組名と概要のキーワード (#966)、

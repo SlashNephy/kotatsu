@@ -1356,14 +1356,15 @@
     "excludeKeywords": "Keywords to exclude",
     "excludeKeywordsDescription": "Hides recordings that match any of the keywords (OR search).",
     "captionKeywords": "Caption text",
-    "captionKeywordsDescription": "Searches broadcast captions and generated captions, and shows recordings that match all keywords (AND search). The keywords may be in different captions.",
-    "captionKeywordsAnyDescription": "Searches broadcast captions and generated captions, and shows recordings that match any of the keywords (OR search).",
+    "captionKeywordsDescription": "Shows recordings whose broadcast captions or generated captions contain all keywords (AND search). Within the same kind of captions, the keywords may be in different captions. Up to the first 20 matching captions are shown for each recording.",
+    "captionKeywordsAnyDescription": "Searches broadcast captions and generated captions, and shows recordings that match any of the keywords (OR search). Up to the first 20 matching captions are shown for each recording.",
     "captionSource": {
       "ARIB": "Captions",
       "AUTO": "Generated"
     },
     "captionMatchPlay": "Play from {{position}}: {{text}}",
-    "captionMatchesMore": "{{count}} more",
+    "captionMatchesMore": "Show {{count}} more",
+    "captionMatchesLimit": "Showing up to the first {{count}} matching captions",
     "captionMatchesLess": "Show less",
     "tags": "Tags",
     "states": "States",
