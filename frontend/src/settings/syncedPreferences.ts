@@ -28,11 +28,16 @@ export const syncedPreferenceKeys: ReadonlySet<string> = new Set([
 // PreferenceChange は、サーバーへ送る変更。value が null なら、サーバーの値を消す。
 export type PreferenceChange = { key: string; value: string | null };
 
-// Uploader は、変更をサーバーへ送り、終わったら (失敗しても) done を呼ぶ。
-export type Uploader = (changes: PreferenceChange[], done: () => void) => void;
+// Uploader は、変更をサーバーへ送り、終わったら (失敗しても) done を呼ぶ。送れなかったら done(false) を呼ぶ。
+export type Uploader = (changes: PreferenceChange[], done: (ok?: boolean) => void) => void;
 
 // uploadDelayMs は、変えてから送るまで待つ時間。続けて変えたものを 1 回で送る。
 const uploadDelayMs = 300;
+// retryDelayMs は、送れなかった設定を送り直すまで待つ時間 (#2529)。続けて失敗しても、問い合わせを重ねすぎない。
+const retryDelayMs = 30_000;
+// unsentKey は、送れなかった設定のキーを保存するキー (#2529)。開き直したときに、サーバーの古い値でこの端末の値を戻さず、送り直す。
+const unsentKey = 'kotatsu.preferences.unsent';
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
 let uploader: Uploader | null = null;
 // pending は、まだ送っていない変更のキー。inFlight は、送って返事を待っているキー。
@@ -64,6 +69,31 @@ function localStorageOrNull(): Storage | null {
   }
 }
 
+function readUnsent(storage: Pick<Storage, 'getItem'> | null): Set<string> {
+  try {
+    const value: unknown = JSON.parse(read(storage, unsentKey) ?? '[]');
+
+    return new Set(Array.isArray(value) ? value.filter((key) => typeof key === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function writeUnsent(
+  storage: Pick<Storage, 'setItem' | 'removeItem'> | null,
+  keys: Set<string>,
+): void {
+  try {
+    if (keys.size === 0) {
+      storage?.removeItem(unsentKey);
+    } else {
+      storage?.setItem(unsentKey, JSON.stringify([...keys]));
+    }
+  } catch {
+    // 書けなければ、開き直したときにサーバーの値で戻る。この端末で開いている間は、送り直す。
+  }
+}
+
 function schedule(): void {
   if (uploader === null || timer !== null || sending || pending.size === 0) {
     return;
@@ -86,11 +116,29 @@ function flush(): void {
   sending = true;
   send(
     keys.map((key) => ({ key, value: read(storage, key) })),
-    () => {
+    (ok = true) => {
       for (const key of keys) {
         inFlight.delete(key);
       }
       sending = false;
+      // 送れなかった設定は、保存しておき、少し待ってから送り直す (#2529)。送れたら、保存から外す。
+      const unsent = readUnsent(storage);
+      for (const key of keys) {
+        if (ok) {
+          unsent.delete(key);
+        } else {
+          unsent.add(key);
+        }
+      }
+      writeUnsent(storage, unsent);
+      if (!ok && retryTimer === null) {
+        retryTimer = setTimeout(() => {
+          retryTimer = null;
+          for (const key of readUnsent(localStorageOrNull())) {
+            preferenceChanged(key);
+          }
+        }, retryDelayMs);
+      }
       // 待っている間に変えた設定を送る。
       schedule();
     },
@@ -128,6 +176,8 @@ export function applyServerPreferences(
 ): void {
   const server = new Map(preferences.map(({ key, value }) => [key, value]));
   const first = read(storage, takenOverKey) === null;
+  // 前に送れなかった設定は、サーバーの古い値で戻さず、この端末の値を送り直す (#2529)。
+  const unsent = readUnsent(storage);
   try {
     storage?.setItem(takenOverKey, 'true');
   } catch {
@@ -135,6 +185,10 @@ export function applyServerPreferences(
   }
   for (const key of syncedPreferenceKeys) {
     if (pending.has(key) || inFlight.has(key)) {
+      continue;
+    }
+    if (unsent.has(key)) {
+      preferenceChanged(key);
       continue;
     }
     const local = read(storage, key);
@@ -169,5 +223,9 @@ export function resetSyncedPreferencesForTest(): void {
   if (timer !== null) {
     clearTimeout(timer);
     timer = null;
+  }
+  if (retryTimer !== null) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
   }
 }

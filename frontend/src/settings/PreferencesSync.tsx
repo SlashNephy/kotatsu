@@ -41,9 +41,9 @@ export function PreferencesSync() {
       registerPreferenceUploader((preferences, done) => {
         commit({
           variables: { input: { preferences } },
-          // 送れなくても、この端末の値はそのまま使う。次に変えたときか、次に開いたときに、もう一度揃える。
-          onCompleted: done,
-          onError: done,
+          // 送れなくても、この端末の値はそのまま使う。送れなかったことを伝え、少し待ってからか、次に開いたときに送り直す (#2529)。
+          onCompleted: (_response, errors) => done(errors == null || errors.length === 0),
+          onError: () => done(false),
         });
       }),
     [commit],

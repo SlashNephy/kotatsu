@@ -136,3 +136,61 @@ describe('端末をまたいで同期する設定 (#1862)', () => {
     expect(sent).toEqual([[{ key: keymap, value: 'first' }], [{ key: keymap, value: 'second' }]]);
   });
 });
+
+describe('送れなかった設定 (#2529)', () => {
+  // failOnce は、最初に送ったものを失敗にし、それより後は成功にして、送ったものを集める。
+  function failOnce() {
+    const sent: PreferenceChange[][] = [];
+    registerPreferenceUploader((changes, finish) => {
+      sent.push(changes);
+      finish(sent.length > 1);
+    });
+
+    return sent;
+  }
+
+  test('開き直しても、サーバーの古い値で戻さず、この端末の値を送り直す', () => {
+    const sent = failOnce();
+    applyServerPreferences([{ key: cmAutoSkip, value: 'true' }], localStorage);
+    localStorage.setItem(cmAutoSkip, 'false');
+    preferenceChanged(cmAutoSkip);
+    vi.advanceTimersByTime(1_000);
+
+    // 開き直して、サーバーの古い値を読んだ。
+    applyServerPreferences([{ key: cmAutoSkip, value: 'true' }], localStorage);
+    vi.advanceTimersByTime(1_000);
+
+    expect(localStorage.getItem(cmAutoSkip)).toBe('false');
+    expect(sent).toEqual([
+      [{ key: cmAutoSkip, value: 'false' }],
+      [{ key: cmAutoSkip, value: 'false' }],
+    ]);
+  });
+
+  test('開き直さなくても、少し待ってから送り直す', () => {
+    const sent = failOnce();
+    localStorage.setItem(keymap, '{"a":1}');
+    preferenceChanged(keymap);
+    vi.advanceTimersByTime(1_000);
+    expect(sent).toHaveLength(1);
+
+    vi.advanceTimersByTime(60_000);
+
+    expect(sent).toEqual([
+      [{ key: keymap, value: '{"a":1}' }],
+      [{ key: keymap, value: '{"a":1}' }],
+    ]);
+  });
+
+  test('送り直せたら、開き直したときはサーバーの値を使う', () => {
+    failOnce();
+    localStorage.setItem(keymap, 'local');
+    preferenceChanged(keymap);
+    vi.advanceTimersByTime(61_000);
+
+    // ほかの端末で変えた値が届いた。
+    applyServerPreferences([{ key: keymap, value: 'other' }], localStorage);
+
+    expect(localStorage.getItem(keymap)).toBe('other');
+  });
+});
