@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   applyServerPreferences,
   preferenceChanged,
+  registerPreferenceGaveUpListener,
   registerPreferenceUploader,
   resetSyncedPreferencesForTest,
   type PreferenceChange,
@@ -188,11 +189,16 @@ describe('送れなかった設定 (#2529)', () => {
       sent.push(changes);
       finish(false);
     });
+    const gaveUp = vi.fn();
+    registerPreferenceGaveUpListener(gaveUp);
     localStorage.setItem(keymap, 'too-long');
     preferenceChanged(keymap);
     vi.advanceTimersByTime(10 * 60_000);
 
     expect(sent).toHaveLength(5);
+    // あきらめたときだけ、1 回知らせる。
+    expect(gaveUp).toHaveBeenCalledOnce();
+    expect(gaveUp).toHaveBeenCalledWith([keymap]);
     applyServerPreferences([{ key: keymap, value: 'server' }], localStorage);
     expect(localStorage.getItem(keymap)).toBe('server');
   });

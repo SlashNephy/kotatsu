@@ -584,6 +584,10 @@
       "people": "Users and integrations",
       "status": "Status"
     },
+    "sync": {
+      "gaveUpTitle": "Couldn't sync to your other devices",
+      "gaveUpMessage": "This device uses the setting you changed. To apply it on your other devices, change it again later."
+    },
     "autosave": {
       "saved": "Saved",
       "failed": "Couldn't save",
