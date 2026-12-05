@@ -150,6 +150,10 @@ export const cssVariablesResolver = () => ({
     // 赤い filled の部品は、白い文字が 4.5:1 を満たすよう、地を濃くする。
     '--mantine-color-red-filled': 'var(--mantine-color-red-9)',
     '--mantine-color-red-filled-hover': 'var(--mantine-color-red-8)',
+    // gray の filled の地 (無効のバッジなど) は白い文字が 4.5:1 を満たすよう、outline の文字と灰色の文字は生成りの上で 4.5:1 を満たすよう、gray[7] にする。
+    '--mantine-color-gray-filled': hai[7],
+    '--mantine-color-gray-filled-hover': hai[8],
+    '--mantine-color-gray-outline': hai[7],
     '--kotatsu-control-border': hai[6],
     // フォーカスの輪。みかん色は生成りの上で 3:1 に届かないので、濃いみかん色にする。
     '--kotatsu-focus-ring': mikan[9],
@@ -162,6 +166,9 @@ export const cssVariablesResolver = () => ({
     '--mantine-color-success': 'var(--mantine-color-teal-4)',
     '--mantine-color-red-filled': 'var(--mantine-color-red-9)',
     '--mantine-color-red-filled-hover': 'var(--mantine-color-red-8)',
+    // gray の filled の地は、白い文字が 4.5:1 を満たすよう gray[7] にする。Mantine の既定の gray[5] では 2.4:1 になる。
+    '--mantine-color-gray-filled': hai[7],
+    '--mantine-color-gray-filled-hover': hai[8],
     // gray の薄い塗り (空の状態の Alert など)。Mantine の既定は gray[9] を暗くした黒に近い色で、焦げ茶の背景に沈むので、カードの面と同じ色にする。
     '--mantine-color-gray-light': kogecha[6],
     '--mantine-color-gray-light-hover': kogecha[5],
