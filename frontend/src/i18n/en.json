@@ -1706,6 +1706,7 @@
     "play": "Play",
     "pause": "Pause",
     "seek": "Playback position",
+    "seekValue": "{{position}} of {{duration}}",
     "live": "Live",
     "catchUp": "Back to live",
     "mute": "Mute",

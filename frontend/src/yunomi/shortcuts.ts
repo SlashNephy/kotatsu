@@ -62,6 +62,8 @@ type KeyLike = Pick<
   'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat'
 > & {
   target: EventTarget | null;
+  // defaultPrevented は、キーを受けた部品がすでに処理したか。スライダーのつまみの矢印キーなど (#2535)。
+  defaultPrevented?: boolean;
 };
 
 // isTextEntry は、キーを受けた要素が文字を入力する欄かを返す。
@@ -112,6 +114,10 @@ function actionFor(
   actions: ReadonlyMap<string, SimpleCommandId>,
 ): SimpleCommandId | null {
   if (event.ctrlKey || event.metaKey || event.altKey) {
+    return null;
+  }
+  // 部品が処理したキーは、ショートカットにしない。つまみの右の矢印で、つまみと 10 秒の両方が進まないようにする (#2535)。
+  if (event.defaultPrevented === true) {
     return null;
   }
   if (isTextEntry(event.target)) {

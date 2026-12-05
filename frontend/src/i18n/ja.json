@@ -1636,6 +1636,7 @@
     "play": "再生",
     "pause": "一時停止",
     "seek": "再生位置",
+    "seekValue": "{{position}} / {{duration}}",
     "live": "ライブ",
     "catchUp": "ライブに戻る",
     "mute": "ミュート",
