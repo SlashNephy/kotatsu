@@ -569,9 +569,9 @@ function RecordingGrid({
 
       return next;
     });
-  const remove = () =>
+  const remove = (ids: string[]) =>
     deleteMany({
-      variables: { ids: [...selected] },
+      variables: { ids },
       onCompleted: (response, errors) => {
         setConfirming(false);
         if (errors != null && errors.length > 0) {
@@ -611,6 +611,10 @@ function RecordingGrid({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const recordings = [...data.recordings.edges, ...(more?.recordings ?? [])];
+  // まとめて消すのは、選んだ録画のうち、いま一覧に出しているものだけにする。
+  // 録画が変わって読み直すと、続きの録画は一覧から消えるが、選んだまま残る。それを件数に数えたり、消したりしない (#2527)。
+  // 予約の一覧 (#2339) と同じく、選んだものは覚えておき、一覧に戻ればまた選んだ状態で出す。
+  const targets = recordings.map(({ node }) => node.id).filter((id) => selected.has(id));
   // 当たった字幕の文に、探したキーワードのマークを付ける。
   const captionHighlights = (filter.captionKeywords ?? []).map((keyword) => ({
     text: keyword.text,
@@ -688,10 +692,10 @@ function RecordingGrid({
               color="red"
               variant="light"
               leftSection={<Trash2 size={14} aria-hidden />}
-              disabled={selected.size === 0}
+              disabled={targets.length === 0}
               onClick={() => setConfirming(true)}
             >
-              {t('recordings.deleteSelected', { count: selected.size })}
+              {t('recordings.deleteSelected', { count: targets.length })}
             </Button>
           )}
         </Group>
@@ -746,13 +750,18 @@ function RecordingGrid({
         title={t('recordings.deleteSelectedTitle')}
       >
         <Stack>
-          <Text size="sm">{t('recordings.deleteSelectedConfirm', { count: selected.size })}</Text>
+          <Text size="sm">{t('recordings.deleteSelectedConfirm', { count: targets.length })}</Text>
           <Group justify="flex-end">
             <Button variant="default" onClick={() => setConfirming(false)}>
               {t('recordings.cancel')}
             </Button>
-            <Button color="red" loading={deleting} onClick={remove}>
-              {t('recordings.deleteSelected', { count: selected.size })}
+            <Button
+              color="red"
+              loading={deleting}
+              disabled={targets.length === 0}
+              onClick={() => remove(targets)}
+            >
+              {t('recordings.deleteSelected', { count: targets.length })}
             </Button>
           </Group>
         </Stack>
