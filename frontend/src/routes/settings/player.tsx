@@ -49,6 +49,7 @@ const captionBackgrounds = ['broadcast', '0', '0.25', '0.5', '0.75', '1'];
 const captureExampleTime = new Date(2026, 9, 16, 21, 0, 5).getTime();
 
 export const Route = createFileRoute('/settings/player')({
+  staticData: { narrow: true },
   component: PlayerSettingsPage,
 });
 
@@ -209,7 +210,7 @@ function PlayerSettings() {
                   saveCallbacks,
                 )
               }
-              maw={240}
+              styles={{ wrapper: { maxWidth: 240 } }}
             />
           </Stack>
           <Switch
@@ -294,7 +295,7 @@ function PlayerSettings() {
                 deviceSave(setSuperResolutionMethod)(method);
               }
             }}
-            maw={240}
+            styles={{ wrapper: { maxWidth: 240 } }}
           />
           {/* 鮮鋭化の強さ。映像の質と画面によって好みが分かれるので、RTX Video Super Resolution の品質の段階のように選ばせる (#1654)。 */}
           <Select
@@ -313,7 +314,7 @@ function PlayerSettings() {
                 deviceSave(setSuperResolutionStrength)(strength);
               }
             }}
-            maw={240}
+            styles={{ wrapper: { maxWidth: 240 } }}
           />
           {/* 画面が HDR を出せるかは端末によるので、端末ごとに保存する (#1656)。 */}
           <Switch
@@ -372,7 +373,7 @@ function PlayerSettings() {
                   interpolationRates.find((rate) => String(rate) === value) ?? null,
                 )
               }
-              maw={240}
+              styles={{ wrapper: { maxWidth: 240 } }}
             />
           </Stack>
           <AutoSaveTextInput
@@ -399,7 +400,7 @@ function PlayerSettings() {
 
               return Promise.resolve(true);
             }}
-            maw={480}
+            styles={{ wrapper: { maxWidth: 480 } }}
           />
           <DataBroadcastZipcodeInput />
           <DataBroadcastStorageReset />

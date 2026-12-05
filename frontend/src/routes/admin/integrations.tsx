@@ -93,6 +93,7 @@ type IntegrationsSearch = {
 };
 
 export const Route = createFileRoute('/admin/integrations')({
+  staticData: { narrow: true },
   validateSearch: (search: Record<string, unknown>): IntegrationsSearch => {
     const result: IntegrationsSearch = {};
     if (search['connected'] === 'google-drive') {
@@ -878,7 +879,6 @@ function SwitchSetting({
         description={help}
         checked={enabled}
         onSave={onSave}
-        maw={560}
       />
     </Section>
   );
@@ -903,7 +903,7 @@ function WebPushSubjectSetting({
       <AutoSaveTextInput
         size="xs"
         w="100%"
-        maw={560}
+        styles={{ wrapper: { maxWidth: 560 } }}
         label={t('admin.settings.webPushSubject')}
         description={t('admin.settings.webPushSubjectHelp')}
         placeholder="mailto:admin@example.com"
@@ -968,7 +968,6 @@ function AnimeLinkingSettings({
           description={t('admin.settings.animeHelp')}
           checked={enabled}
           onSave={onSave}
-          maw={560}
         />
         {imports.length === 0 ? (
           <Text size="sm" c="dimmed">
@@ -1067,7 +1066,6 @@ function DramaLinkingSettings({
           description={t('admin.settings.dramaHelp')}
           checked={enabled}
           onSave={onSave}
-          maw={560}
         />
         {enabled && !tokenConfigured && (
           <Alert color="amber" data-testid="drama-token-missing">
@@ -1196,7 +1194,7 @@ function DramaTokenForm({
                 : t('admin.settings.dramaTokenConfiguredHint', { hint })}
           </Badge>
         </Group>
-        <Text size="xs" c="dimmed" maw={560}>
+        <Text size="xs" c="dimmed">
           {t('admin.settings.dramaTokenHelp')}
         </Text>
         <Group align="flex-end" wrap="wrap">
@@ -1261,7 +1259,7 @@ function AnimeImportTokenForm({
               : t('admin.settings.animeTokenNotConfigured')}
           </Badge>
         </Group>
-        <Text size="xs" c="dimmed" maw={560}>
+        <Text size="xs" c="dimmed">
           {t('admin.settings.animeTokenHelp')}
         </Text>
         <Group align="flex-end" wrap="wrap">

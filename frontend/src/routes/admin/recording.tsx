@@ -30,6 +30,7 @@ import type { recordingMutation } from './__generated__/recordingMutation.graphq
 import type { CMDetector, recordingQuery } from './__generated__/recordingQuery.graphql';
 
 export const Route = createFileRoute('/admin/recording')({
+  staticData: { narrow: true },
   component: RecordingPage,
 });
 
@@ -151,7 +152,7 @@ function RecordingSettings() {
           </Text>
           <AutoSaveSelect
             size="xs"
-            maw={480}
+            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.settings.pool')}
             description={t('admin.settings.poolHelp')}
             data={[
@@ -193,7 +194,7 @@ function RecordingSettings() {
           </Group>
           <AutoSaveNumberInput
             size="xs"
-            maw={480}
+            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.settings.priority')}
             description={t('admin.settings.priorityHelp')}
             min={-10}
@@ -220,7 +221,7 @@ function RecordingSettings() {
             size="sm"
             label={t('admin.settings.cmDetector')}
             description={t('admin.settings.cmDetectorHelp')}
-            maw={360}
+            styles={{ wrapper: { maxWidth: 360 } }}
             data={[
               { value: 'FFMPEG', label: t('admin.settings.cmDetectorFfmpeg') },
               { value: 'LOGO', label: t('admin.settings.cmDetectorLogo') },
@@ -248,7 +249,7 @@ function RecordingSettings() {
             size="sm"
             label={t('rules.transcode')}
             description={t('admin.settings.transcodeHelp')}
-            maw={360}
+            styles={{ wrapper: { maxWidth: 360 } }}
             data={transcodeOptions(t, transcodePresets)}
             value={optionOfPreset(defaults.transcodePreset ?? noTranscode)}
             onSave={(value) => saveDefaults({ transcodePreset: presetOfOption(value) })}
@@ -257,7 +258,7 @@ function RecordingSettings() {
             size="sm"
             label={t('rules.transcodeFrameRate')}
             description={t('admin.settings.transcodeFrameRateHelp')}
-            maw={360}
+            styles={{ wrapper: { maxWidth: 360 } }}
             data={frameRateOptions(t)}
             value={defaults.transcodeFrameRate}
             onSave={(transcodeFrameRate) => saveDefaults({ transcodeFrameRate })}
@@ -325,7 +326,7 @@ function RecordingSettings() {
           </Title>
           <AutoSaveNumberInput
             size="xs"
-            maw={480}
+            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.settings.historyMaxDrops')}
             description={t('admin.settings.historyMaxDropsHelp')}
             min={0}
@@ -354,7 +355,7 @@ function RecordingSettings() {
           {/* 0 なら、CPU の数から決める。 */}
           <AutoSaveNumberInput
             size="xs"
-            maw={480}
+            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.settings.captionThreads')}
             description={t('admin.settings.captionThreadsHelp')}
             min={0}

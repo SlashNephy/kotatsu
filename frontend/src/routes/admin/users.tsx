@@ -42,6 +42,7 @@ const oidcDisabled: OIDCStatus = { enabled: false, displayName: '', linked: fals
 const path = '/admin/users';
 
 export const Route = createFileRoute('/admin/users')({
+  staticData: { narrow: true },
   // IdP での再認証を出すかを確認する。確認できなくても、ほかの方法で再認証できる。
   loader: () => authApi.oidcStatus().catch(() => oidcDisabled),
   component: UsersPage,
@@ -503,7 +504,7 @@ function CreateUser({
           </Text>
           <PasswordInput
             size="xs"
-            maw={320}
+            styles={{ wrapper: { maxWidth: 320 } }}
             label={t('admin.users.password')}
             description={t('admin.users.passwordHelp')}
             autoComplete="new-password"
