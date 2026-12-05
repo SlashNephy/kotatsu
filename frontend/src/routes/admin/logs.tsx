@@ -248,7 +248,7 @@ function LogsView({ refresh }: { refresh: () => void }) {
       </Group>
 
       {others.length > 0 && (
-        <Alert color="blue" title={t('admin.logs.splitTitle', { instance: report.instanceId })}>
+        <Alert color="gray" title={t('admin.logs.splitTitle', { instance: report.instanceId })}>
           <Stack gap={4}>
             <Text size="sm">
               {t('admin.logs.splitBody', {

@@ -820,7 +820,7 @@ function ReservationRow({
           })}
         </Text>
         {planned !== null && (
-          <Text size="xs" c="amber.8">
+          <Text size="xs" c="amber">
             {t('reservations.planned', {
               start: timeFormat.format(planned.start),
               end: timeFormat.format(planned.end),

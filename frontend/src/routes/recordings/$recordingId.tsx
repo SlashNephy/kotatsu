@@ -807,7 +807,7 @@ function Recording({ recordingId }: { recordingId: string }) {
                 </Text>
               )}
               {recording.gaps.map((gap, index) => (
-                <Text key={index} size="sm" c="amber.8">
+                <Text key={index} size="sm" c="amber">
                   {t('recordings.gap', {
                     from: timeFormat.format(Date.parse(gap.from)),
                     to: timeFormat.format(Date.parse(gap.to)),
@@ -815,7 +815,7 @@ function Recording({ recordingId }: { recordingId: string }) {
                 </Text>
               ))}
               {recording.programLost && (
-                <Text size="sm" c="amber.8">
+                <Text size="sm" c="amber">
                   {t('recordings.programLost')}
                 </Text>
               )}
@@ -832,7 +832,7 @@ function Recording({ recordingId }: { recordingId: string }) {
                 </Text>
               )}
               {recording.notBroadcast && (
-                <Text size="sm" c="amber.8">
+                <Text size="sm" c="amber">
                   {t('recordings.notBroadcast')}
                 </Text>
               )}

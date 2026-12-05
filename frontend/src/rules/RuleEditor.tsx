@@ -587,7 +587,7 @@ export function RuleEditor({
                 </Alert>
               )}
               {result === 'saved' && (
-                <Alert color="green" role="status">
+                <Alert color="teal" role="status">
                   {t('rules.saved')}
                 </Alert>
               )}

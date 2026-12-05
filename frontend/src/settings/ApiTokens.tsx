@@ -87,7 +87,7 @@ export function ApiTokens({ tokens, enabled, onChanged, run, fail, environment }
           {t('settings.account.apiTokensDescription')}
         </Text>
         {issued !== null && (
-          <Alert color="green" role="status" withCloseButton onClose={() => setIssued(null)}>
+          <Alert color="teal" role="status" withCloseButton onClose={() => setIssued(null)}>
             <Stack gap={4}>
               <Text size="sm">{t('settings.account.apiTokenIssued')}</Text>
               <Group gap="xs" wrap="nowrap">

@@ -259,7 +259,7 @@ function AnimeRecords() {
         </Alert>
       )}
       {search.connected !== undefined && search.connected !== 'simkl' && (
-        <Alert color="green" role="status" withCloseButton onClose={clearSearch}>
+        <Alert color="teal" role="status" withCloseButton onClose={clearSearch}>
           {t('animeRecords.connected', { name: destinationNames[search.connected] })}
         </Alert>
       )}

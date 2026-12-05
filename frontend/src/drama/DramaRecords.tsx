@@ -167,7 +167,7 @@ export function DramaRecords({
         </Alert>
       )}
       {connected && (
-        <Alert color="green" role="status" withCloseButton onClose={onDismiss}>
+        <Alert color="teal" role="status" withCloseButton onClose={onDismiss}>
           {t('dramaRecords.connected', { name: destinationName })}
         </Alert>
       )}
