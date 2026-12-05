@@ -351,14 +351,16 @@ Next.jsの利点はSSRとRSCですが、そのためには本番でNode.jsのプ
 | イメージ | ベース | 用途 |
 |---|---|---|
 | `ghcr.io/slashnephy/kotatsu:<バージョン>` | `gcr.io/distroless/static-debian13:nonroot` | tenban、neko、mikan |
-| `ghcr.io/slashnephy/kotatsu:<バージョン>-ffmpeg` | Debian 13のslimにVAAPI・QSVのドライバを入れ、FFmpegと、tsreadexと、whisper.cppの`whisper-cli`と`whisper-vad-speech-segments`をソースからビルドして同梱します | kyusu、nekonote、`all` |
+| `ghcr.io/slashnephy/kotatsu:<バージョン>-ffmpeg` | `gcr.io/distroless/base-nossl-debian13:nonroot`に、ソースからビルドしたFFmpegと、tsreadexと、whisper.cppの`whisper-cli`と`whisper-vad-speech-segments`を載せ、それらとVAAPI・QSVのドライバが使うDebianのパッケージを足します | kyusu、nekonote、`all` |
 
 FFmpeg（VAAPIやQSVのドライバを含む）とtsreadexは共有ライブラリを必要とするので、staticのイメージには入りません。
+`-ffmpeg`イメージも、シェルやapt、dpkg、coreutilsを含まないdistrolessにします（#2508）。Debianのslimでは、実行に使わないこれらのパッケージの脆弱性がCode scanningのアラートになっていたからです。Kotatsuは外部コマンドをシェルを通さずに起動し、`kotatsu`と`whisper-cli`は静的にリンクしているので、シェルがなくても動きます。ベースにはOpenSSLを含まない`base-nossl`を使います。FFmpegはOpenSSLをリンクせず、組み込むプロトコルも`file`と`pipe`だけで、Kotatsuは証明書の束（`ca-certificates`のファイル）しか使わないからです。
 FFmpegは、リリースのtarballを署名で確認してからビルドし、使う部品（`docker/ffmpeg/components`）だけを組み込みます（#2001）。DebianのFFmpegはバージョンが古く（Debian 13は7.1）、新しいバージョンはDebian testingにしかないためです。ベースイメージはDebian 13のままにし、x264、x265、libva、libvpl、libdrmはDebianのパッケージを動的にリンクします。NVENCとNVDECは、nv-codec-headersで、実行時にドライバのライブラリを読み込みます。nv-codec-headersのバージョンで、動くNVIDIAのドライバの下限が決まるので、12.1（Linuxで530.41.03以降。DebianのFFmpegと同じ）に留めます。依存が足りない部品は、configureが黙って外すので、イメージのビルドの最後に、`ffmpeg -decoders`などの一覧で、部品がそろっているかを確認します。開発用のイメージ（`dev`）は同じFFmpegを使うので、Goのテストが使う部品（`lavfi`の入力、`testsrc2`、`mpeg2video`のエンコーダーなど）も入れます。
 サムネイルの生成にFFmpegが要るので、全ロールを1プロセスで動かす`all`も`-ffmpeg`イメージを使います。
 FFmpeg、tsreadex、whisper.cpp（字幕の自動生成、[6.1](#61-後処理のジョブ)、#1682）は、CとC++のビルドがQEMUでは遅いので、ビルドするマシンのアーキテクチャで対象のアーキテクチャへクロスコンパイルします。FFmpegは、対象のアーキテクチャのライブラリをDebianのmultiarchで入れてリンクします。whisper.cppは、共有ライブラリを持ち込まないよう静的にリンクします。命令セットはビルドするマシンに合わせず（`GGML_NATIVE=OFF`）、amd64はAVX2とFMA（x86-64-v3）、arm64はARMv8.0を前提にします。AVX2のないCPUでは、自分でビルドした`whisper-cli`を設定（`captions.whisper_command`）で渡します。モデルは大きく、使う人も選ぶので、イメージに入れず、管理者が画面からダウンロードします。
-`-ffmpeg`イメージの実行ユーザーは、distrolessの`nonroot`と同じUID 65532にそろえます。
-VAAPIとQSVのドライバには、Debianのパッケージ（`mesa-va-drivers`、amd64では加えて`intel-media-va-driver-non-free`、`libvpl2`、`libmfx-gen1.2`）を使います。IntelのVAAPIのドライバだけは、non-freeコンポーネントの`intel-media-va-driver-non-free`を入れます。mainの`intel-media-va-driver`は、Gen11以前のGPUで、縮小（VPP）とHEVCのエンコードができないからです（#509）。ライセンスの扱いは[付録B](#付録-b-ライセンスの境界)で定めます。DebianのslimのイメージはDebianのセキュリティの更新をすぐには取り込まないので、ビルドのときに、ベースイメージに入っているパッケージも上げます。ビルドのキャッシュがパッケージを上げる層を使い回すと、ベースイメージが変わるまで上げ直さないので、CIは日付をビルドの引数（`APT_UPGRADE_DATE`）で渡し、1日に1回は上げ直します。NVENCのライブラリは、NVIDIA Container Toolkitがホストから渡します。
+`-ffmpeg`イメージの実行ユーザーは、distrolessの`nonroot`（UID 65532）です。
+足すDebianのパッケージは、Debian 13のslimのステージにFFmpegとドライバを入れてから選びます。`ffmpeg`、`ffprobe`、`tsreadex`と、ドライバのパッケージ（下の`mesa-va-drivers`など）が持つELFを起点に`ldd`で依存をたどり、そのファイルだけでなく、ファイルを持つパッケージごとコピーします。ドライバのパッケージも起点にするのは、VAAPIのドライバとQSVの`libmfx-gen`をlibvaとlibvplが実行中に読み込むので、`ldd ffmpeg`には出ないからです。ELFを持たないデータだけのパッケージ（`amdgpu.ids`の`libdrm-common`、`libstdc++6`の`copyright`がある`gcc-14-base`など）は`ldd`に出ないので、コピーするパッケージのDependsをたどって足します。distrolessが持つパッケージ（`libc6`など）はコピーせず、文書は`copyright`だけを残します。コピーしたパッケージの記録はdistrolessと同じく`/var/lib/dpkg/status.d/`に書き、Trivyが脆弱性を検査できるようにします。distrolessには`ld.so.cache`がないので、ビルドのときにdistrolessと合わせたツリーを作り、どのELFもローダーの既定の検索パスで依存を解決できるかと、`ffmpeg`などが起動できるかを確認します。
+VAAPIとQSVのドライバには、Debianのパッケージ（`mesa-va-drivers`、amd64では加えて`intel-media-va-driver-non-free`、`libvpl2`、`libmfx-gen1.2`）を使います。IntelのVAAPIのドライバだけは、non-freeコンポーネントの`intel-media-va-driver-non-free`を入れます。mainの`intel-media-va-driver`は、Gen11以前のGPUで、縮小（VPP）とHEVCのエンコードができないからです（#509）。ライセンスの扱いは[付録B](#付録-b-ライセンスの境界)で定めます。パッケージを選ぶDebianのslimのイメージはDebianのセキュリティの更新をすぐには取り込まないので、ビルドのときに、ベースイメージに入っているパッケージも上げます。ビルドのキャッシュがパッケージを上げる層を使い回すと、ベースイメージが変わるまで上げ直さないので、CIは日付をビルドの引数（`APT_UPGRADE_DATE`）で渡し、1日に1回は上げ直します。NVENCのライブラリは、NVIDIA Container Toolkitがホストから渡します。distrolessの`-ffmpeg`イメージでも、Toolkitのランタイム（`--gpus`）とCDI（`--device nvidia.com/gpu=all`）のどちらで渡しても、NVENCでエンコードできることを確認しました（#2508）。
 どちらもamd64とarm64に対応します。
 
 ## 3. チューナーサーバーと EPG の連携
@@ -3817,7 +3819,7 @@ Kotatsu本体はApache License 2.0で公開します。
 
 - Debianのパッケージは、各パッケージの`/usr/share/doc/<パッケージ>/copyright`と`/usr/share/common-licenses/`を削らずに残します。
 - FFmpeg、nv-codec-headers、tsreadex、whisper.cppは、ライセンス文書を`/usr/share/doc/kotatsu/third-party/`に置きます。
-- イメージのビルド時に、入れたDebianのパッケージとソースパッケージの名前とバージョンの一覧を`/usr/share/doc/kotatsu/third-party/`に出力します。ソースの入手先には、そのバージョンを固定して取得できるsnapshot.debian.orgを示します。FFmpegは、ビルドに使ったtarballのURLとSHA-256を、nv-codec-headers、tsreadex、whisper.cppは、ビルドに使ったリポジトリとコミットを示します。
+- イメージのビルド時に、イメージに載るDebianのパッケージ（distrolessのものを含みます）とソースパッケージの名前とバージョンの一覧を`/usr/share/doc/kotatsu/third-party/`に出力します。ソースの入手先には、そのバージョンを固定して取得できるsnapshot.debian.orgを示します。FFmpegは、ビルドに使ったtarballのURLとSHA-256を、nv-codec-headers、tsreadex、whisper.cppは、ビルドに使ったリポジトリとコミットを示します。
 - 音声のエンコードにはFFmpeg標準の`aac`エンコーダーを使います。libfdk-aacは使いません。
 
 ## 付録 C. 参考にしたプロジェクト

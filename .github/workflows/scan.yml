@@ -56,7 +56,7 @@ jobs:
           # Code scanning の category は、バージョンを含めず、イメージの種類ごとに固定する。
           # バージョンを含めると、次のリリースで別の category になり、前のバージョンのアラートが閉じずに残る。
           while read -r category tag; do
-            # 修正バージョンのない脆弱性は、対処のしようがないので除く。-ffmpeg のイメージでは、Debian のパッケージの 900 件近くがそうである。
+            # 修正バージョンのない脆弱性は、対処のしようがないので除く。-ffmpeg のイメージでは Debian のパッケージの 96 件 (2026 年 12 月、#2508) がそうである。
             # アーキテクチャで入るパッケージは変わらないので、amd64 だけを見る。
             trivy image --quiet --platform linux/amd64 --scanners vuln --ignore-unfixed \
               --format sarif --output "sarif/$category.sarif" "ghcr.io/slashnephy/kotatsu:$tag"
