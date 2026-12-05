@@ -77,9 +77,27 @@ body {
     background-color: HighlightText;
   }
 
+  /* 押せないスイッチは、オンでもオフでも GrayText で描き、押せるものと見分ける。オンは塗りつぶして、オフと見分ける。 */
   .mantine-Switch-input:disabled + .mantine-Switch-track,
   .mantine-Switch-input:disabled + .mantine-Switch-track .mantine-Switch-thumb {
     border-color: GrayText;
+  }
+
+  .mantine-Switch-input:disabled + .mantine-Switch-track {
+    background-color: Canvas;
+  }
+
+  .mantine-Switch-input:disabled + .mantine-Switch-track .mantine-Switch-thumb {
+    background-color: GrayText;
+  }
+
+  .mantine-Switch-input:checked:disabled + .mantine-Switch-track {
+    background-color: GrayText;
+  }
+
+  .mantine-Switch-input:checked:disabled + .mantine-Switch-track .mantine-Switch-thumb {
+    border-color: Canvas;
+    background-color: Canvas;
   }
 
   .mantine-Switch-input:focus-visible + .mantine-Switch-track {
@@ -88,9 +106,18 @@ body {
   }
 
   /* 選んだタブも、下線の色だけで示すので見えなくなる。タブの一覧はスクロールの枠で下の端を切るので、内側に下線を描く。 */
+  /* タブそのものは強制配色のままにし (背景や中のバッジの色を残さない)、下線の擬似要素だけをシステムの色で描く。 */
   .mantine-Tabs-tab[data-active] {
-    forced-color-adjust: none;
-    box-shadow: inset 0 -3px 0 Highlight;
+    position: relative;
     color: Highlight;
+  }
+
+  .mantine-Tabs-tab[data-active]::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    height: 3px;
+    forced-color-adjust: none;
+    background-color: Highlight;
   }
 }
