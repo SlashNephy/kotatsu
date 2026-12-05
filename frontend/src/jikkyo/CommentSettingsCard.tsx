@@ -159,7 +159,7 @@ export function CommentSettingsCard() {
   return (
     <Card withBorder>
       <Stack gap="sm">
-        {/* コメントの設定はアカウントに保存する。この端末だけの設定と同じ画面に並ぶので、印を付ける (#2571)。 */}
+        {/* コメントの設定はアカウントに保存する。この端末だけの設定と同じ画面に並ぶので、同期のアイコンを付ける (#2571)。 */}
         <Group gap={6}>
           <Title order={3} size="h5">
             {t('settings.comments.title')}

@@ -133,7 +133,7 @@ export function ShortcutKeysCard() {
           <Title order={3} size="h5">
             {t('settings.shortcutKeys.title')}
           </Title>
-          {/* 割り当ては端末をまたいで同期する (#1862)。この端末だけの設定と同じ画面に並ぶので、印を付ける (#2571)。 */}
+          {/* 割り当ては端末をまたいで同期する (#1862)。この端末だけの設定と同じ画面に並ぶので、同期のアイコンを付ける (#2571)。 */}
           <SyncedMark />
         </Group>
         <Text size="sm" c="dimmed">
