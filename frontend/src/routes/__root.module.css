@@ -77,6 +77,29 @@
   padding-inline-end: calc(var(--mantine-spacing-md) + env(safe-area-inset-right));
 }
 
+/* 本文へ移るリンク (#2550)。フォーカスが当たるまでは画面の外に置き、当たったらヘッダーの上の左端に出す。 */
+.skipLink {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + var(--mantine-spacing-xs));
+  left: calc(env(safe-area-inset-left) + var(--mantine-spacing-xs));
+  z-index: calc(var(--mantine-z-index-app) + 1);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-body);
+  color: var(--mantine-color-anchor);
+  font-weight: 700;
+  transform: translateY(-200%);
+}
+
+.skipLink:focus-visible {
+  transform: none;
+}
+
+/* 本文へ移るリンクで main へ移したときは、本文全体に輪を出さない。次の Tab で本文の操作へ進む。 */
+.shellMain:focus {
+  outline: none;
+}
+
 .shellMain {
   padding-inline-start: calc(
     var(--app-shell-navbar-offset, 0rem) + var(--app-shell-padding) + env(safe-area-inset-left)

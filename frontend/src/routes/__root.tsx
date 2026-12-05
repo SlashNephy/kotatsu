@@ -125,6 +125,17 @@ function RootLayout() {
           navbar={{ width: 240, breakpoint: 'sm', collapsed: { mobile: !opened, desktop: true } }}
           padding="md"
         >
+          {/* 最初の Tab で出る、本文へ移るリンク (#2550)。ヘッダーのリンクを通らずに本文の操作へ進める。 */}
+          <a
+            href="#main"
+            className={classes.skipLink}
+            onClick={(event) => {
+              event.preventDefault();
+              document.getElementById('main')?.focus();
+            }}
+          >
+            {t('nav.skipToMain')}
+          </a>
           <AppShell.Header className={classes.shellHeader}>
             <SignedIn
               fallback={
@@ -196,7 +207,7 @@ function RootLayout() {
               </Stack>
             </SignedIn>
           </AppShell.Navbar>
-          <AppShell.Main className={classes.shellMain}>
+          <AppShell.Main id="main" tabIndex={-1} className={classes.shellMain}>
             <div
               className={classes.content}
               data-fluid={fluid || undefined}
