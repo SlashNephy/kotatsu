@@ -1,8 +1,18 @@
-import { ActionIcon, Anchor, AppShell, Burger, Group, Stack, Title, Tooltip } from '@mantine/core';
-import { useDisclosure } from '@mantine/hooks';
+import {
+  ActionIcon,
+  Anchor,
+  AppShell,
+  Burger,
+  Group,
+  Stack,
+  Title,
+  Tooltip,
+  useMantineTheme,
+} from '@mantine/core';
+import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import { createRootRoute, Link, Outlet, useMatches, useRouterState } from '@tanstack/react-router';
 import { HardDrive } from 'lucide-react';
-import { Suspense, useState, type ReactNode } from 'react';
+import { Suspense, useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 import type { Environment } from 'relay-runtime';
@@ -67,6 +77,11 @@ type NavItem = (typeof navItems)[number] | typeof animeNavItem | typeof dramaNav
 function RootLayout() {
   const { t } = useTranslation();
   const [opened, { toggle, close }] = useDisclosure(false);
+  // 広い画面では引き出しを開かない (ヘッダーにリンクを並べる)。閉じた引き出しは画面の外に残るので、
+  // Tab の順と支援技術から外す。外さないと、見えないリンクにフォーカスが移る (#2532)。
+  const theme = useMantineTheme();
+  const wide = useMediaQuery(`(min-width: ${theme.breakpoints.sm})`) ?? false;
+  const navbarId = useId();
   const fluid = useMatches({
     select: (matches) => matches.some((match) => match.staticData.fluid),
   });
@@ -144,6 +159,8 @@ function RootLayout() {
                     hiddenFrom="sm"
                     size="sm"
                     aria-label={t('nav.menu')}
+                    aria-expanded={opened}
+                    aria-controls={navbarId}
                   />
                   {brand}
                   <Group gap="md" component="nav" visibleFrom="sm">
@@ -167,9 +184,11 @@ function RootLayout() {
             </SignedIn>
           </AppShell.Header>
           <AppShell.Navbar
+            id={navbarId}
             className={classes.shellNavbar}
             component="nav"
             aria-label={t('nav.menu')}
+            inert={!opened || wide}
           >
             <SignedIn fallback={null}>
               <Stack gap="sm">
