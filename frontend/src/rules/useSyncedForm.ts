@@ -26,6 +26,8 @@ export function useSyncedForm<T>(initial: T, same: (a: T, b: T) => boolean) {
     form,
     // outdated は、入力を触った後に、サーバーの値が変わったかどうか。
     outdated,
+    // dirty は、入力を触り、サーバーの値と違う内容にしたかどうか。保存していない入力があるかを見るのに使う (#2531)。
+    dirty: touched && !same(form, base),
     set: (patch: Partial<T>) => {
       setTouched(true);
       setForm((prev) => ({ ...prev, ...patch }));
