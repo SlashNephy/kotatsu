@@ -595,7 +595,15 @@
       "number": "Enter a number",
       "numberRange": "Enter a number from {{min}} to {{max}}",
       "numberMin": "Enter a number of {{min}} or more",
-      "numberMax": "Enter a number of {{max}} or less"
+      "numberMax": "Enter a number of {{max}} or less",
+      "conflictTitle": "The value was changed elsewhere",
+      "conflictMessage": "While you were editing, this value was changed on another device or by an administrator. Choose which value to keep.",
+      "conflictTheirs": "Changed elsewhere",
+      "conflictMine": "Your input",
+      "conflictEmpty": "(empty)",
+      "conflictMineButton": "Save your input",
+      "conflictTheirsButton": "Use the other value",
+      "conflictContinue": "Keep editing"
     }
   },
   "connection": {
