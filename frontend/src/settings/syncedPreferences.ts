@@ -36,7 +36,12 @@ const uploadDelayMs = 300;
 // retryDelayMs は、送れなかった設定を送り直すまで待つ時間 (#2529)。続けて失敗しても、問い合わせを重ねすぎない。
 const retryDelayMs = 30_000;
 // unsentKey は、送れなかった設定のキーを保存するキー (#2529)。開き直したときに、サーバーの古い値でこの端末の値を戻さず、送り直す。
+// 値は、キーと、送れなかった回数の組。
 const unsentKey = 'kotatsu.preferences.unsent';
+// maxAttempts は、送り直す回数の上限。サーバーが受け付けない値 (長すぎるなど) を、いつまでも送り続けないようにする。
+const maxAttempts = 5;
+// unsentInMemory は、送れなかった設定。localStorage に書けなくても、開いている間は送り直す。
+const unsentInMemory = new Map<string, number>();
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
 let uploader: Uploader | null = null;
@@ -69,25 +74,41 @@ function localStorageOrNull(): Storage | null {
   }
 }
 
-function readUnsent(storage: Pick<Storage, 'getItem'> | null): Set<string> {
+// readUnsent は、送れなかった設定と、送れなかった回数を返す。保存したものと、開いている間に持っているものを合わせる。
+function readUnsent(storage: Pick<Storage, 'getItem'> | null): Map<string, number> {
+  const unsent = new Map<string, number>();
   try {
-    const value: unknown = JSON.parse(read(storage, unsentKey) ?? '[]');
-
-    return new Set(Array.isArray(value) ? value.filter((key) => typeof key === 'string') : []);
+    const value: unknown = JSON.parse(read(storage, unsentKey) ?? '{}');
+    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+      for (const [key, attempts] of Object.entries(value)) {
+        if (typeof attempts === 'number') {
+          unsent.set(key, attempts);
+        }
+      }
+    }
   } catch {
-    return new Set();
+    // 読めなければ、開いている間に持っているものだけを使う。
   }
+  for (const [key, attempts] of unsentInMemory) {
+    unsent.set(key, Math.max(attempts, unsent.get(key) ?? 0));
+  }
+
+  return unsent;
 }
 
 function writeUnsent(
   storage: Pick<Storage, 'setItem' | 'removeItem'> | null,
-  keys: Set<string>,
+  unsent: Map<string, number>,
 ): void {
+  unsentInMemory.clear();
+  for (const [key, attempts] of unsent) {
+    unsentInMemory.set(key, attempts);
+  }
   try {
-    if (keys.size === 0) {
+    if (unsent.size === 0) {
       storage?.removeItem(unsentKey);
     } else {
-      storage?.setItem(unsentKey, JSON.stringify([...keys]));
+      storage?.setItem(unsentKey, JSON.stringify(Object.fromEntries(unsent)));
     }
   } catch {
     // 書けなければ、開き直したときにサーバーの値で戻る。この端末で開いている間は、送り直す。
@@ -122,19 +143,21 @@ function flush(): void {
       }
       sending = false;
       // 送れなかった設定は、保存しておき、少し待ってから送り直す (#2529)。送れたら、保存から外す。
+      // 送り直しても通らないまま上限に達したら、あきらめて外す。
       const unsent = readUnsent(storage);
       for (const key of keys) {
-        if (ok) {
+        const attempts = (unsent.get(key) ?? 0) + 1;
+        if (ok || attempts >= maxAttempts) {
           unsent.delete(key);
         } else {
-          unsent.add(key);
+          unsent.set(key, attempts);
         }
       }
       writeUnsent(storage, unsent);
-      if (!ok && retryTimer === null) {
+      if (!ok && unsent.size > 0 && retryTimer === null) {
         retryTimer = setTimeout(() => {
           retryTimer = null;
-          for (const key of readUnsent(localStorageOrNull())) {
+          for (const key of readUnsent(localStorageOrNull()).keys()) {
             preferenceChanged(key);
           }
         }, retryDelayMs);
@@ -228,4 +251,5 @@ export function resetSyncedPreferencesForTest(): void {
     clearTimeout(retryTimer);
     retryTimer = null;
   }
+  unsentInMemory.clear();
 }

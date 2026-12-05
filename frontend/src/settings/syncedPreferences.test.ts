@@ -182,6 +182,46 @@ describe('送れなかった設定 (#2529)', () => {
     ]);
   });
 
+  test('送り直しても通らなければ、上限の回数であきらめ、サーバーの値を使う', () => {
+    const sent: PreferenceChange[][] = [];
+    registerPreferenceUploader((changes, finish) => {
+      sent.push(changes);
+      finish(false);
+    });
+    localStorage.setItem(keymap, 'too-long');
+    preferenceChanged(keymap);
+    vi.advanceTimersByTime(10 * 60_000);
+
+    expect(sent).toHaveLength(5);
+    applyServerPreferences([{ key: keymap, value: 'server' }], localStorage);
+    expect(localStorage.getItem(keymap)).toBe('server');
+  });
+
+  test('localStorage に書けなくても、開いている間は送り直す', () => {
+    const sent = failOnce();
+    const setItem = Object.getOwnPropertyDescriptor(Storage.prototype, 'setItem')?.value as (
+      this: Storage,
+      key: string,
+      value: string,
+    ) => void;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (key === 'kotatsu.preferences.unsent') {
+        throw new DOMException('quota', 'QuotaExceededError');
+      }
+      setItem.call(this, key, value);
+    });
+    localStorage.setItem(keymap, 'local');
+    preferenceChanged(keymap);
+    vi.advanceTimersByTime(61_000);
+
+    expect(sent).toHaveLength(2);
+    vi.restoreAllMocks();
+  });
+
   test('送り直せたら、開き直したときはサーバーの値を使う', () => {
     failOnce();
     localStorage.setItem(keymap, 'local');
