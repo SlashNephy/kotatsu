@@ -41,7 +41,7 @@
   --narrow-width: 48rem;
 }
 
-/* 設定のメニュー (/settings) は、本文の幅を狭くして中央に置く。メニューの上に出す知らせも、メニューと揃える。 */
+/* 設定のメニュー (/settings) は、本文の幅を狭くして中央に置く。メニューの上に出す通知の帯も、メニューと揃える。 */
 /* メニューから開く各画面は、左に設定の一覧を出し、右の幅を SettingsLayout で狭くする。 */
 .content[data-narrow] > * {
   max-width: var(--narrow-width);
