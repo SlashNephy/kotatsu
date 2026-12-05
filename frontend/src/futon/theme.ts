@@ -1,6 +1,7 @@
 import {
   Autocomplete,
   createTheme,
+  defaultVariantColorsResolver,
   MultiSelect,
   NumberInput,
   Popover,
@@ -8,7 +9,9 @@ import {
   TagsInput,
   Textarea,
   TextInput,
+  rem,
   type MantineColorsTuple,
+  type VariantColorsResolver,
 } from '@mantine/core';
 
 import { passwordManagerIgnoreProps } from './passwordManager';
@@ -57,10 +60,40 @@ export const kogecha: MantineColorsTuple = [
   '#18130f',
 ];
 
+// 灰色。Mantine の既定の gray は青みがあり、生成りと焦げ茶から浮くので、焦げ茶に寄せた暖かい灰色にする。
+// gray[6] は白と生成りの上で 3:1 を満たし、入力欄やチェックボックスの枠に使う。
+const hai: MantineColorsTuple = [
+  '#faf8f4',
+  '#f3efe8',
+  '#e9e3d9',
+  '#ddd5c8',
+  '#cbc1b3',
+  '#ada294',
+  '#8a7f74',
+  '#5a5049',
+  '#3d3631',
+  '#26211d',
+];
+
+// 濃い琥珀色。amber の 10 色には生成りや薄い琥珀色の上で文字に使える濃さがないので、ライトテーマの警告の文字に足す。
+const kohaku = '#8a5a00';
+
+// default の部品 (ボタンなど) の枠は、背景との境が見えるよう 3:1 を満たす色にする (設計書 10.2)。
+const variantColorResolver: VariantColorsResolver = (input) => {
+  const colors = defaultVariantColorsResolver(input);
+  if (input.variant === 'default') {
+    return { ...colors, border: `${rem(1)} solid var(--kotatsu-control-border)` };
+  }
+  return colors;
+};
+
 export const theme = createTheme({
   primaryColor: 'mikan',
   primaryShade: { light: 6, dark: 5 },
-  colors: { mikan, amber, dark: kogecha },
+  colors: { mikan, amber, gray: hai, dark: kogecha },
+  // filled の部品の文字は地の明るさで黒か白にする。みかん色と琥珀色の地には黒い文字を載せる (設計書 10.2)。
+  autoContrast: true,
+  variantColorResolver,
   // 角丸は大きめにする。
   defaultRadius: 'lg',
   // OS で動きを減らす設定にしていれば、Mantine の部品の動きを止める (設計書 10.2)。
@@ -72,6 +105,8 @@ export const theme = createTheme({
   fontFamily:
     '"M PLUS Rounded 1c", system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif',
   headings: { fontWeight: '700' },
+  // ボタンなどの文字の太さ。同梱するフォントは 400、500、700 だけで、Mantine の既定の 600 はブラウザが 700 で描くので、描く太さと同じ 700 にする。
+  fontWeights: { medium: '700' },
   other: {
     // 生成り色。ライトテーマの背景に使う。
     kinari: '#fbf7ef',
@@ -102,10 +137,34 @@ export const cssVariablesResolver = () => ({
     '--mantine-color-disabled': '#efe8dd',
     '--mantine-color-disabled-color': '#a89c8f',
     '--mantine-color-disabled-border': '#ddd3c5',
+    // 文字の色は生成りとカードの白の上で 4.5:1 を満たす濃さにする (設計書 10.2)。
+    '--mantine-color-dimmed': kogecha[3],
+    '--mantine-color-anchor': mikan[9],
+    '--mantine-color-error': 'var(--mantine-color-red-9)',
+    '--mantine-color-success': 'var(--mantine-color-teal-9)',
+    '--mantine-color-red-text': 'var(--mantine-color-red-9)',
+    '--mantine-color-teal-text': 'var(--mantine-color-teal-9)',
+    '--mantine-color-teal-light-color': '#067052',
+    '--mantine-color-amber-text': kohaku,
+    '--mantine-color-amber-light-color': kohaku,
+    // 赤い filled の部品は、白い文字が 4.5:1 を満たすよう、地を濃くする。
+    '--mantine-color-red-filled': 'var(--mantine-color-red-9)',
+    '--mantine-color-red-filled-hover': 'var(--mantine-color-red-8)',
+    '--kotatsu-control-border': hai[6],
+    // フォーカスの輪。みかん色は生成りの上で 3:1 に届かないので、濃いみかん色にする。
+    '--kotatsu-focus-ring': mikan[9],
   },
   dark: {
     '--mantine-color-body': kogecha[7],
     // Mantine の既定では、押せないボタンの背景が dark[6] で、カードの面と同じ色になり、ボタンに見えない。一段明るくする。
     '--mantine-color-disabled': kogecha[5],
+    '--mantine-color-error': 'var(--mantine-color-red-5)',
+    '--mantine-color-success': 'var(--mantine-color-teal-4)',
+    '--mantine-color-red-filled': 'var(--mantine-color-red-9)',
+    '--mantine-color-red-filled-hover': 'var(--mantine-color-red-8)',
+    // gray の薄い塗り (空の状態の Alert など)。Mantine の既定は gray[9] を暗くした黒に近い色で、焦げ茶の背景に沈むので、カードの面と同じ色にする。
+    '--mantine-color-gray-light': kogecha[6],
+    '--mantine-color-gray-light-hover': kogecha[5],
+    '--kotatsu-control-border': '#8a7b70',
   },
 });
