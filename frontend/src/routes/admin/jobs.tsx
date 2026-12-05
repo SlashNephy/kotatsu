@@ -12,6 +12,7 @@ import {
   Table,
   Tabs,
   Text,
+  UnstyledButton,
 } from '@mantine/core';
 import { ListChecks } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
@@ -222,10 +223,21 @@ function Jobs() {
                       <Table.Tr
                         style={{ cursor: 'pointer' }}
                         onClick={() => setOpened(opened === job.id ? null : job.id)}
-                        aria-expanded={opened === job.id}
                       >
                         <Table.Td>
-                          <Code>{job.id}</Code>
+                          {/* 行は押して開けるが、フォーカスを受けない。キーボードで開けるよう、ID をボタンにする (#2533)。 */}
+                          <UnstyledButton
+                            aria-expanded={opened === job.id}
+                            aria-controls={opened === job.id ? `job-detail-${job.id}` : undefined}
+                            aria-label={t('admin.jobs.toggleDetail', { id: job.id })}
+                            onClick={(event) => {
+                              // 行の onClick でもう一度切り替えないようにする。
+                              event.stopPropagation();
+                              setOpened(opened === job.id ? null : job.id);
+                            }}
+                          >
+                            <Code>{job.id}</Code>
+                          </UnstyledButton>
                         </Table.Td>
                         <Table.Td>
                           <Stack gap={0}>
@@ -295,7 +307,7 @@ function Jobs() {
                         </Table.Td>
                       </Table.Tr>
                       {opened === job.id && (
-                        <Table.Tr>
+                        <Table.Tr id={`job-detail-${job.id}`}>
                           <Table.Td colSpan={6}>
                             <Stack gap="xs">
                               <Text size="xs" c="dimmed">
