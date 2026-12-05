@@ -613,7 +613,7 @@ function RecordingGrid({
   const recordings = [...data.recordings.edges, ...(more?.recordings ?? [])];
   // まとめて消すのは、選んだ録画のうち、いま一覧に出しているものだけにする。
   // 録画が変わって読み直すと、続きの録画は一覧から消えるが、選んだまま残る。それを件数に数えたり、消したりしない (#2527)。
-  // 予約の一覧 (#2339) と同じく、選んだものは覚えておき、一覧に戻ればまた選んだ状態で出す。
+  // 予約の一覧 (#2339) と同じく、一覧から消えても選んだことは残し、一覧に戻ればまた選んだ状態で出す。
   const targets = recordings.map(({ node }) => node.id).filter((id) => selected.has(id));
   // 当たった字幕の文に、探したキーワードのマークを付ける。
   const captionHighlights = (filter.captionKeywords ?? []).map((keyword) => ({
