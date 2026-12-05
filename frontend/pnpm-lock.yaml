@@ -363,8 +363,8 @@ importers:
         specifier: 10.6.10
         version: 10.6.10(@types/react@19.3.3)(prettier@3.10.1)(react@19.3.1)(vite-plus@1.8.0(@types/node@26.6.11)(@vitest/coverage-v8@5.1.1)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.0.1)(playwright@1.65.2)(terser@5.51.4)(typescript@7.0.2)(yaml@2.9.1))
       subset-font:
-        specifier: 2.9.0
-        version: 2.9.0
+        specifier: 2.10.0
+        version: 2.10.0
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -4295,8 +4295,8 @@ packages:
   strnum@2.5.1:
     resolution: {integrity: sha512-UM4nTLWzQiDBseVxUGxN0wJzIk0UU89Qi7pKXz9qISo+lhviJikTuikBsK/oFRlpvYHvSdz0TVoLyQ+sEpYwxA==}
 
-  subset-font@2.9.0:
-    resolution: {integrity: sha512-WJulQeFwbewrXIGcLJbSZFWI44fHW8gNRuPzLywfDL8w38IPRbN1JFxwG76aoohw9kcFdvjVIn2QmID1iy119A==}
+  subset-font@2.10.0:
+    resolution: {integrity: sha512-aXgsM9K4JxDzZtCE7YaYsFGDaMwok6mwDi0yyAFelpA5UwX7DAAk/UgDVxIIHBf1mt3aGLf4EWtcetEHMl82Ww==}
 
   supports-preserve-symlinks-flag@1.0.0:
     resolution: {integrity: sha512-ot0WnXS9fgdkgIcePe6RHNk1WA8+muPa6cSjeR3V8K27q9BB1rTE3R1p7Hv0z1ZyAc8s6Vvv8DIyWf681MAt0w==}
@@ -8457,7 +8457,7 @@ snapshots:
     dependencies:
       anynum: 1.0.1
 
-  subset-font@2.9.0:
+  subset-font@2.10.0:
     dependencies:
       fontverter: 2.1.0
       harfbuzzjs: 1.6.4
