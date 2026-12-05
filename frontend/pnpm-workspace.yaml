@@ -26,7 +26,7 @@ overrides:
   # (GHSA-g3hv-75wg-m249) も、14.x が使う 11.x で直る。workbox-build の最新は ^11 を、Storybook (10.6.7) が使う
   # @joshwooding/vite-plugin-react-docgen-typescript の 0.7.x は ^13 を指したままなので、上書きする。
   workbox-build>glob: ^14.0.2
-  '@joshwooding/vite-plugin-react-docgen-typescript>glob': ^14.0.2
+  '@joshwooding/vite-plugin-react-docgen-typescript>glob': ^15.0.0
 
 patchedDependencies:
   '@adobe/css-tools@5.0.0': patches/@adobe__css-tools@5.0.0.patch
