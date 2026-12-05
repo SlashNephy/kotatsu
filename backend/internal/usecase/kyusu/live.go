@@ -194,7 +194,7 @@ func (l *Live) CanTranscode() bool {
 
 var _ http.Handler = new(Live)
 
-// ServeHTTP は、ライブ視聴の HLS のプレイリストかセグメントを返す。パスの service、preset、audio、file を r.PathValue で読む。
+// ServeHTTP は、ライブ視聴の HLS のプレイリストかセグメントを返し、残す要求 (HoldName) に答える。パスの service、preset、audio、file を r.PathValue で読む。
 // ルートは web の層 (web/kyusuapi) で登録する (#2016)。
 func (l *Live) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	serviceID, err := strconv.ParseInt(r.PathValue("service"), 10, 64)

@@ -361,6 +361,7 @@ export function createNetworkController(options: NetworkOptions): NetworkControl
     backlogs = [];
     rateShortSince = null;
     rateHeadroomSince = null;
+    caughtUpUntil = -Infinity;
   };
 
   // need は、段階を流すのに要る速さ。最高画質は、足りていた間に計測した受け取りの速さ、無ければその段階のビットレート、

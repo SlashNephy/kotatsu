@@ -16,6 +16,7 @@ const fake = vi.hoisted(() => {
       FRAG_LOADING: 'fragLoading',
       FRAG_LOADED: 'fragLoaded',
     };
+    static ErrorTypes = { NETWORK_ERROR: 'networkError', MEDIA_ERROR: 'mediaError' };
     static instances: FakeHls[] = [];
     levels: unknown[] = [];
     bandwidthEstimate = Number.NaN;
@@ -308,6 +309,28 @@ describe('HlsPlayer', () => {
     }
   });
 
+  test('kyusu にセッションがもう無ければ (404)、残すよう求めるのをやめる', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const fetchMock = vi.fn(() => Promise.resolve({ ok: false, status: 404 } as Response));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const { video } = await renderLive();
+      act(() => {
+        video.dispatchEvent(new Event('pause'));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4_000);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test('録画は、一時停止してもセッションを残すよう求めない', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     const fetchMock = vi.fn(() => Promise.resolve({ ok: true } as Response));
@@ -364,6 +387,27 @@ describe('HlsPlayer', () => {
         ['levelLoaded', level(0)],
       ],
       want: [true, false],
+    },
+    {
+      name: 'プレイリストを読めなくなったら、読み終えていないとみなす',
+      events: [
+        ['levelLoaded', level(5)],
+        ['fragLoaded', frag(5)],
+        ['error', { type: 'networkError', details: 'levelLoadError', fatal: false }],
+      ],
+      want: [true, false],
+    },
+    {
+      name: 'セグメントを読めなかっただけなら、プレイリストに載った番号は残す',
+      events: [
+        ['levelLoaded', level(5)],
+        ['fragLoaded', frag(5)],
+        ['levelLoaded', level(6)],
+        ['fragLoading', frag(6)],
+        ['error', { type: 'networkError', details: 'fragLoadError', fatal: false, ...frag(6) }],
+        ['fragLoaded', frag(6)],
+      ],
+      want: [true, false, true],
     },
     {
       name: 'ライブでないプレイリストでは、読み終えたとみなさない',

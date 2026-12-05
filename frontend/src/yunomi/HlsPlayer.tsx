@@ -359,6 +359,12 @@ export function HlsPlayer({
           loadingFrag = false;
           reportCaughtUp();
         }
+        // プレイリストを読めなかったら、次のセグメントが載ったかが分からないので、読み終えたとはみなさない。
+        // 回線が切れて読み直しが続く間に、送り手を待っているとみなして詰まりを数えなくなるのを避けるため。
+        if (data.type === HlsClass.ErrorTypes.NETWORK_ERROR && data.frag === undefined) {
+          endSN = null;
+          reportCaughtUp();
+        }
         // 致命的でないエラーは、hls.js が読み直して回復する。
         if (data.fatal) {
           handlers.current.onError?.(new Error(`${data.type}: ${data.details}`));
@@ -393,7 +399,7 @@ export function HlsPlayer({
       hlsRef.current?.stopLoad();
       stopHolding();
       const target = liveHoldUrl(url);
-      holdTimer = window.setInterval(() => {
+      const timer = window.setInterval(() => {
         if (pausedAt === null || Date.now() - pausedAt >= liveHoldMs) {
           stopHolding();
 
@@ -401,13 +407,15 @@ export function HlsPlayer({
         }
         void fetch(target, { cache: 'no-store' }).then(
           (response) => {
-            if (!response.ok) {
+            // 前の一時停止の応答が遅れて届いても、次の一時停止の要求は止めない。
+            if (!response.ok && holdTimer === timer) {
               stopHolding();
             }
           },
           () => {},
         );
       }, liveHoldIntervalMs);
+      holdTimer = timer;
     };
     const play = () => {
       stopHolding();
