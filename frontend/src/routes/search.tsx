@@ -10,6 +10,7 @@ import {
   Switch,
   Text,
   Title,
+  VisuallyHidden,
 } from '@mantine/core';
 import { createFileRoute, Link, useLocation, useRouter } from '@tanstack/react-router';
 import { History, ListPlus, SearchX } from 'lucide-react';
@@ -410,6 +411,19 @@ function Search() {
               </Title>
               {loading === 'search' && <Loader size="xs" />}
             </Group>
+            {/* 検索しているか、何件見つかったかを、スクリーンリーダーに短く伝える (#2570)。
+                一覧そのものは読み上げない。入力の途中で何度も読まないよう、検索を終えたときの件数だけを出す。 */}
+            <VisuallyHidden role="status">
+              {!enabled
+                ? ''
+                : loading === 'search'
+                  ? t('search.statusSearching')
+                  : page === null
+                    ? ''
+                    : page.next === null
+                      ? t('search.statusCount', { count: page.results.length })
+                      : t('search.statusCountMore', { count: page.results.length })}
+            </VisuallyHidden>
             {canCreateRule && (
               <Button
                 size="xs"

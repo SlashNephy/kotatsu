@@ -849,6 +849,10 @@
   "search": {
     "title": "Program search",
     "results": "Search results",
+    "statusSearching": "Searching",
+    "statusCount_one": "{{count}} program found",
+    "statusCount_other": "{{count}} programs found",
+    "statusCountMore": "Showing {{count}} programs. There are more",
     "headerLabel": "Search by program name",
     "headerPlaceholder": "Program name, then Enter",
     "noConditions": "Enter conditions to show matching programs here",

@@ -839,6 +839,9 @@
   "search": {
     "title": "番組検索",
     "results": "検索結果",
+    "statusSearching": "検索しています",
+    "statusCount": "{{count}}件見つかりました",
+    "statusCountMore": "{{count}}件を表示しています。続きがあります",
     "headerLabel": "番組名で探す",
     "headerPlaceholder": "番組名を入れて Enter",
     "noConditions": "条件を入れると、一致する番組をここに表示します",
