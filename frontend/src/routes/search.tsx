@@ -414,7 +414,8 @@ function Search() {
             {/* 検索しているか、何件見つかったかを、スクリーンリーダーに短く伝える (#2570)。
                 一覧そのものは読み上げない。入力の途中で何度も読まないよう、検索を終えたときの件数だけを出す。
                 失敗したときは、前の検索の件数を出さない (失敗は role="alert" で伝える)。 */}
-            <VisuallyHidden role="status">
+            {/* role="status" は読み込み中の表示に使っているので、ここは aria-live で伝える。 */}
+            <VisuallyHidden aria-live="polite" aria-atomic="true">
               {!enabled || (error && loading === null)
                 ? ''
                 : loading === 'search'
