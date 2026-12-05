@@ -143,6 +143,8 @@ export function GuideViewEditor({ view, services, onClose, onSaved }: Props) {
     }
   };
 
+  // 削除は、確認してから消す。ビューは局の順番や条件を組み合わせた設定で、消すと組み直す手間がかかる (#2567)。
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const deleteView = () => {
     if (view.id === undefined) {
       return;
@@ -150,7 +152,10 @@ export function GuideViewEditor({ view, services, onClose, onSaved }: Props) {
     remove({
       variables: { id: view.id },
       onCompleted: () => onSaved(undefined),
-      onError: () => setError(t('guide.view.deleteError')),
+      onError: () => {
+        setConfirmingDelete(false);
+        setError(t('guide.view.deleteError'));
+      },
     });
   };
 
@@ -158,6 +163,8 @@ export function GuideViewEditor({ view, services, onClose, onSaved }: Props) {
     <Modal
       opened
       onClose={onClose}
+      // 削除の確認を開いている間は、Escape で確認だけを閉じ、編集は開いたままにする。
+      closeOnEscape={!confirmingDelete}
       title={view.id === undefined ? t('guide.view.createTitle') : t('guide.view.editTitle')}
     >
       <form onSubmit={submit}>
@@ -232,8 +239,7 @@ export function GuideViewEditor({ view, services, onClose, onSaved }: Props) {
                 type="button"
                 color="red"
                 variant="subtle"
-                onClick={deleteView}
-                loading={removing}
+                onClick={() => setConfirmingDelete(true)}
               >
                 {t('guide.view.delete')}
               </Button>
@@ -246,6 +252,23 @@ export function GuideViewEditor({ view, services, onClose, onSaved }: Props) {
           </Group>
         </Stack>
       </form>
+      <Modal
+        opened={confirmingDelete}
+        onClose={() => setConfirmingDelete(false)}
+        title={t('guide.view.deleteTitle')}
+      >
+        <Stack>
+          <Text size="sm">{t('guide.view.deleteConfirm', { name: view.name })}</Text>
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => setConfirmingDelete(false)}>
+              {t('guide.view.deleteCancel')}
+            </Button>
+            <Button color="red" loading={removing} onClick={deleteView}>
+              {t('guide.view.delete')}
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
     </Modal>
   );
 }
