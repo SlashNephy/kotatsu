@@ -43,13 +43,15 @@ done
 # 依存するファイルを、ldd でたどる。ldd は推移的な依存まで出す。
 declare -A libs
 for elf in "${elfs[@]}"; do
-  if ldd "$elf" | grep -F 'not found'; then
+  # ldd が失敗したときに止まるよう、出力を変数に受けてから見る。パイプや if の中では set -e が効かない。
+  deps="$(ldd "$elf")"
+  if grep -F 'not found' <<< "$deps"; then
     echo "$elf has unresolved shared libraries" >&2
     exit 1
   fi
   while read -r lib; do
     libs["$lib"]=1
-  done < <(ldd "$elf" | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^\//) print $i }')
+  done < <(awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^\//) print $i }' <<< "$deps")
 done
 
 # ファイルを持つパッケージ。/lib は /usr/lib へのリンクなので、dpkg の記録にはどちらのパスもありうる。
@@ -73,6 +75,42 @@ for file in "${!libs[@]}" "${elfs[@]}"; do
     exit 1
   fi
   packages["${owner%%:*}"]=1
+done
+
+# データだけのパッケージは ldd に出ないので、Depends をたどって足す。libdrm-amdgpu1 が使う amdgpu.ids は libdrm-common に、
+# libstdc++6 などの copyright は gcc-14-base にある。ELF を持つパッケージ (libx11-xcb1 が依存する libx11-6 など) は、
+# どの ELF も読み込まないので足さない。コマンドを持つパッケージ (debconf など) も、実行に使わないので足さない。
+is_data_only() {
+  local file
+  while read -r file; do
+    case "$file" in
+      */bin/?* | */sbin/?*) return 1 ;;
+    esac
+    if is_elf "$file"; then
+      return 1
+    fi
+  done < <(dpkg-query -L "$1")
+  return 0
+}
+added=1
+while [ "$added" = 1 ]; do
+  added=0
+  for pkg in "${!packages[@]}"; do
+    for dep in $(dpkg-query -W -f '${Depends},${Pre-Depends}' "$pkg" | tr ',' '\n' | sed -E 's/\|.*//; s/\(.*\)//; s/:any//; s/[[:space:]]//g'); do
+      if [ -n "${packages["$dep"]:-}" ] || [ -e "$base_status/$dep" ]; then
+        continue
+      fi
+      # 仮想パッケージ (libva-driver-abi-1.22 など) は入っていない。
+      if [ "$(dpkg-query -W -f '${db:Status-Status}' "$dep" 2>/dev/null)" != installed ]; then
+        continue
+      fi
+      if ! is_data_only "$dep"; then
+        continue
+      fi
+      packages["$dep"]=1
+      added=1
+    done
+  done
 done
 
 mkdir -p "$out/var/lib/dpkg/status.d"
@@ -105,6 +143,16 @@ for pkg in $(printf '%s\n' "${!packages[@]}" | sort); do
     mkdir -p "$dir"
     cp -a "$file" "$dir/"
   done < <(dpkg-query -L "$pkg")
+  # libstdc++6 などは /usr/share/doc/<パッケージ> を別のパッケージ (gcc-14-base) の文書へのリンクにしている。
+  # リンクの先を実体のファイルにして、どのパッケージの copyright もそのパッケージの名前で置く (付録 B)。
+  copyright="$out/usr/share/doc/$pkg/copyright"
+  if [ ! -f "$copyright" ] && [ -f "/usr/share/doc/$pkg/copyright" ]; then
+    install -D -m 644 "/usr/share/doc/$pkg/copyright" "$copyright"
+  fi
+  if [ ! -f "$copyright" ]; then
+    echo "$pkg has no copyright file" >&2
+    exit 1
+  fi
   # distroless と同じく、control の項目を Status を除いて書き、md5sums を並べる。
   dpkg-query -s "$pkg" | grep -v '^Status:' > "$out/var/lib/dpkg/status.d/$pkg"
   arch="$(dpkg-query -W -f '${Architecture}' "$pkg")"

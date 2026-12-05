@@ -12,6 +12,7 @@ admindir=/var/lib/dpkg
 if [ $# -ge 2 ]; then
   # dpkg-query が読めるよう、記録をつないで status のファイルを作る。distroless の記録には Status がないので足す。
   admindir="$(mktemp -d)"
+  trap 'rm -rf "$admindir"' EXIT
   for file in "$2"/*; do
     case "$file" in *.md5sums) continue ;; esac
     sed '/^Package:/a Status: install ok installed' "$file"

@@ -375,8 +375,10 @@ RUN --mount=source=docker,target=/tmp/docker <<EOF
     arm64) loader=/lib/ld-linux-aarch64.so.1 ;;
   esac
   # distroless には ld.so.cache がないので、ローダーの既定の検索パスだけで依存を解決できるかを見る。
+  # ローダーが失敗したときに止まるよう、出力を変数に受けてから見る。パイプや if の中では set -e が効かない。
   while read -r elf; do
-    if chroot /verify "$loader" --list "$elf" | grep -F 'not found'; then
+    deps="$(chroot /verify "$loader" --list "$elf")"
+    if grep -F 'not found' <<< "$deps"; then
       echo "$elf has unresolved shared libraries in the distroless image" >&2
       exit 1
     fi
