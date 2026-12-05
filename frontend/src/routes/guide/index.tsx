@@ -80,6 +80,9 @@ const guideChannels: readonly ChangeChannel[] = ['EPG', 'RESERVATIONS', 'VIEWER_
 // jumpHours は、番組表で移れる時間帯の始まり (時)。放送日は 4 時に始まるので、24 時以降は翌日の深夜を表す。
 const jumpHours = [5, 12, 17, 20, 24] as const;
 
+// dateInputKeys は、過去の日の欄で、メニューに渡さないキー (#2561)。
+const dateInputKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']);
+
 export const Route = createFileRoute('/guide/')({
   validateSearch: (search: Record<string, unknown>): GuideSearch => {
     const text = (key: string) =>
@@ -431,6 +434,13 @@ function Guide() {
                     aria-label={t('guide.pastDate')}
                     min={dateOf(today.from + minOffset * day)}
                     max={dateOf(today.from - day)}
+                    // 矢印などのキーは、日付の欄の中の移動と値の上げ下げに使う。メニューに渡すと、メニューの項目へ移ってしまう (#2561)。
+                    // Tab と Escape は渡し、メニューの移動と閉じる操作は残す。
+                    onKeyDown={(event) => {
+                      if (dateInputKeys.has(event.key)) {
+                        event.stopPropagation();
+                      }
+                    }}
                     onChange={(event) => {
                       const value = event.currentTarget.value;
                       if (value !== '') {
