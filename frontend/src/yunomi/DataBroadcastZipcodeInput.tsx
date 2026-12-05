@@ -1,4 +1,4 @@
-import { Badge, Group } from '@mantine/core';
+import { Group } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
 
 import { AutoSaveTextInput } from '../settings/AutoSaveFields';
@@ -17,9 +17,6 @@ export function DataBroadcastZipcodeInput() {
       label={
         <Group gap={6} component="span">
           {t('settings.account.dataBroadcastZipcode')}
-          <Badge size="sm" variant="light" color="gray" tt="none" component="span">
-            {t('settings.account.deviceOnly')}
-          </Badge>
         </Group>
       }
       description={t('settings.account.dataBroadcastZipcodeHelp')}

@@ -254,6 +254,7 @@
     }
   },
   "settings": {
+    "synced": "端末間で同期します",
     "comments": {
       "title": "実況のコメント",
       "opacity": "不透明度",
@@ -460,7 +461,6 @@
           "filmInterpolated": "組み直した 24p を補間"
         }
       },
-      "deviceOnly": "端末間同期なし",
       "dataBroadcastZipcode": "データ放送の郵便番号",
       "dataBroadcastZipcodeHelp": "天気やニュースなど、郵便番号で地域を選ぶデータ放送に渡します。7桁の数字で入れてください。空にすると渡しません",
       "dataBroadcastZipcodeInvalid": "郵便番号は7桁の数字で入れてください",
