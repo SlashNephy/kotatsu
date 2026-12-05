@@ -338,4 +338,52 @@ describe('useAutoSaveField の打っている途中の食い違い (#2553)', () 
     expect(open(result.current.conflictModal)).toBe(false);
     expect(onSave.mock.calls).toEqual([[40], [50]]);
   });
+
+  test.each([
+    { name: '別の値', draft: '50' },
+    { name: '保存できなかった値', draft: '40' },
+  ])(
+    '送った保存ができなかった後に打った$nameは、ダイアログを出さずに保存する',
+    async ({ draft }) => {
+      const first = deferred();
+      const { result, type, settle, onSave } = renderField(30, [first.promise]);
+
+      type('40');
+      act(() => result.current.commit());
+      type(draft);
+      await settle(first, false);
+      act(() => result.current.commit());
+
+      expect(open(result.current.conflictModal)).toBe(false);
+      expect(onSave.mock.calls).toEqual([[40], [Number(draft)]]);
+    },
+  );
+
+  test('編集を続けた後に、またほかで変わったら、もう一度ダイアログを出す', () => {
+    const { result, rerender, type, onSave } = renderField(30, []);
+
+    type('345');
+    rerender({ value: 60 });
+    act(() => result.current.commit());
+    act(() => {
+      resolve(result.current.conflictModal, 'continue');
+    });
+    rerender({ value: 90 });
+    act(() => result.current.commit());
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(result.current.conflictModal.props).toMatchObject({ opened: true, theirs: '90' });
+  });
+
+  test('ダイアログを出している間は、欄を離れても保存しない', () => {
+    const { result, rerender, type, onSave } = renderField(30, []);
+
+    type('345');
+    rerender({ value: 60 });
+    act(() => result.current.commit());
+    act(() => result.current.commit());
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(result.current.conflictModal.props).toMatchObject({ opened: true, mine: '345' });
+  });
 });

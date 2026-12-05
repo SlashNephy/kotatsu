@@ -57,7 +57,13 @@ export function useAutoSaveField<V, D>({
   // latest は、最後に保存に渡した値。保存の結果が、後から送った値のものかを見分ける。
   const latest = useRef<{ value: V } | null>(null);
   // editBase は、打ち始めたときの保存してある値 (送った値があればそれ)。打っていなければ null (#2553)。
-  const [editBase, setEditBase] = useState<{ value: V } | null>(null);
+  // 送った値を元に打ち始めたときは、その保存 sent と、送る前の保存してある値 fallback も控える。
+  // 送った値を保存できなかったら、fallback を元に打ち始めたことにし、ほかで変わったと取り違えないようにする。
+  const [editBase, setEditBase] = useState<{
+    value: V;
+    sent?: { value: V };
+    fallback?: V;
+  } | null>(null);
   // conflict は、保存しようとした値。打ち始めたときから保存してある値が変わっていて、どうするか選ぶ間だけ持つ (#2553)。
   const [conflict, setConflict] = useState<{ value: V } | null>(null);
   // 描画の中で、前に受け取った値と比較して入れ直す。effect で入れ直すと、古い入力で一度描いてしまう。
@@ -96,6 +102,11 @@ export function useAutoSaveField<V, D>({
         if (latest.current === sent) {
           setCommitted(null);
           setFailed(true);
+          setEditBase((base) =>
+            base !== null && base.sent === sent && base.fallback !== undefined
+              ? { value: base.fallback }
+              : base,
+          );
         }
       }
     });
@@ -104,7 +115,11 @@ export function useAutoSaveField<V, D>({
   // edit は、打った値を入力に入れる。打ち始めたときは、そのときの保存してある値を控える (#2553)。
   const edit = (next: D) => {
     if (editBase === null) {
-      setEditBase({ value: committed !== null ? committed.value : value });
+      setEditBase(
+        committed !== null
+          ? { value: committed.value, sent: committed, fallback: value }
+          : { value },
+      );
     }
     setDraft(next);
   };
