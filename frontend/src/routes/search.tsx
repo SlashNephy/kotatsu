@@ -194,7 +194,7 @@ function Search() {
   // 日本語入力で変換している途中の文字では、検索も URL の置き換えもしない。確定してから、入力が止まるのを待って検索する (#2564)。
   const composing = useComposing();
   // scheduledKey は、入力が止まるのを待って検索した条件。変換を終えても条件が変わっていなければ、検索し直さない。
-  // 検索し直すと、読み込んだ続きを捨ててしまう。
+  // 検索し直すと、読み込んだ続きが消えてしまう。
   const scheduledKey = useRef<string | null>(null);
   // 条件の内容が変わったときだけ検索し直す。
   const key = searchKey(conditions, includeArchive, archiveDays);
