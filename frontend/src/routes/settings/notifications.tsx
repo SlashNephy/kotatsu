@@ -172,6 +172,8 @@ function Settings() {
     try {
       if (next) {
         const keys = await subscribe(data.webPushPublicKey);
+        // 購読できたなら、許可されている。拒否の案内を消す。
+        setPermission('granted');
         await new Promise<void>((resolve, reject) =>
           subscribePush({
             variables: { input: keys },
@@ -200,6 +202,9 @@ function Settings() {
       // 許可されなかったのか、サーバーなどで失敗したのかで、案内を分ける (#2563)。
       if (error instanceof PushPermissionError) {
         setPermission(error.permission);
+      } else if (next && Notification.permission === 'granted') {
+        // 許可した後に、ブラウザの購読やサーバーで失敗した。許可の状態は、許可されたものにする。
+        setPermission('granted');
       }
       notifySaveFailed(
         t('settings.autosave.failed'),
