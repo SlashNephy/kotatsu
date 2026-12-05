@@ -128,7 +128,7 @@
     "outdated": "This watch rule was changed after you started editing. Saving will overwrite those changes",
     "saved": "Saved. Matching programs will get a watch reminder in the next matching run",
     "deleteTitle": "Delete watch rule",
-    "deleteDescription": "This watch rule will be deleted. The watch reminders it set are kept."
+    "deleteDescription": "This watch rule will be deleted. The watch reminders it set for programs that have not started are removed too. Reminders for programs already on air, and the ones you set yourself, are kept."
   },
   "viewer": {
     "loading": "Loading",
