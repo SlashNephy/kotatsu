@@ -16,7 +16,7 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { Minus, MonitorX, Plus, RadioTower, Search, SearchX, Shapes, Tv, X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { markDescription, markOptions } from '../futon/programMarks';
@@ -397,9 +397,24 @@ export function KeywordRows({
   const { t } = useTranslation();
   const change = (index: number, patch: Partial<KeywordRow>) =>
     onChange(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  // 行を消したら、その位置に来た行 (末尾なら前の行) の語の欄へフォーカスを移す。行が残らなければ追加のボタンへ移す (#2548)。
+  // 消したボタンは描き直しで無くなり、移さないとフォーカスが body に落ちる。
+  const container = useRef<HTMLDivElement | null>(null);
+  const addButton = useRef<HTMLButtonElement | null>(null);
+  const removedAt = useRef<number | null>(null);
+  useEffect(() => {
+    const index = removedAt.current;
+    if (index === null) {
+      return;
+    }
+    removedAt.current = null;
+    const inputs = container.current?.querySelectorAll<HTMLInputElement>('[data-keyword-text]');
+    const next = inputs?.[Math.min(index, inputs.length - 1)];
+    (next ?? addButton.current)?.focus();
+  }, [rows]);
 
   return (
-    <Stack gap={12}>
+    <Stack gap={12} ref={container}>
       <div>
         <Group justify="space-between" gap="xs" wrap="wrap">
           <Text size="sm" fw={500}>
@@ -429,6 +444,7 @@ export function KeywordRows({
           <Group gap="xs" wrap="nowrap">
             <TextInput
               aria-label={label}
+              data-keyword-text
               leftSection={icon}
               value={row.text}
               onChange={(e) => change(index, { text: e.currentTarget.value })}
@@ -439,7 +455,10 @@ export function KeywordRows({
               variant="subtle"
               color="gray"
               aria-label={t('rules.removeRow')}
-              onClick={() => onChange(rows.filter((_, i) => i !== index))}
+              onClick={() => {
+                removedAt.current = index;
+                onChange(rows.filter((_, i) => i !== index));
+              }}
             >
               <X size={16} aria-hidden />
             </ActionIcon>
@@ -480,6 +499,7 @@ export function KeywordRows({
       ))}
       <Group>
         <Button
+          ref={addButton}
           type="button"
           variant="default"
           size="xs"
