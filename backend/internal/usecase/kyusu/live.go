@@ -24,7 +24,10 @@ import (
 const (
 	// LivePathPrefix は、kyusu のライブ視聴の HLS のパスの前置き。/internal/kyusu/live/{サービス ID}/{画質}/{音声}/{ファイル} で受け付ける。
 	LivePathPrefix = "/internal/kyusu/live/"
-	// DefaultIdleTimeout は、セグメントへのリクエストが途絶えてから、エンコーダーを止めるまでの時間 (設計書 7.3、付録 A)。
+	// HoldName は、一時停止している視聴者が、セッションを残すために要求するファイルの名前 (#2524)。プレイリストと同じディレクトリに置く。
+	// tenban の中継はクエリーを渡さないので、ファイルの名前で見分ける。
+	HoldName = "hold"
+	// DefaultIdleTimeout は、セグメントへのリクエストと残す要求 (HoldName) が途絶えてから、エンコーダーを止めるまでの時間 (設計書 7.3、付録 A)。
 	DefaultIdleTimeout = 10 * time.Second
 	// DefaultMaxLiveSessions は、同時に動かすライブ視聴のセッションの数の上限の既定値 (設計書 7.3、#2370)。
 	// 画質と音声の組を変えれば 1 つのサービスでもいくつも FFmpeg を起動できるので、録画の再生と同じく上限を設ける。
@@ -93,7 +96,7 @@ type session struct {
 	err  error
 	// startedAt は、エンコーダーを起動した時刻。
 	startedAt time.Time
-	// ready は、最初のセグメントがプレイリストに載ったかどうか。lastAccess は、最後にセグメントを要求された時刻。
+	// ready は、最初のセグメントがプレイリストに載ったかどうか。lastAccess は、最後にセグメントか、残す要求 (HoldName) を受けた時刻。
 	// どちらも Live の mu で守る。
 	ready      bool
 	lastAccess time.Time
@@ -130,7 +133,7 @@ type LiveOptions struct {
 	WorkDir string
 	Clock   clock.Clock
 	Logger  *slog.Logger
-	// IdleTimeout は、セグメントへのリクエストが途絶えてから、エンコーダーを止めるまでの時間。0 なら 10 秒。
+	// IdleTimeout は、セグメントへのリクエストと残す要求 (HoldName) が途絶えてから、エンコーダーを止めるまでの時間。0 なら 10 秒。
 	IdleTimeout time.Duration
 	// MaxSessions は、同時に動かすセッションの数の上限。0 なら DefaultMaxLiveSessions。
 	MaxSessions int
@@ -191,7 +194,7 @@ func (l *Live) CanTranscode() bool {
 
 var _ http.Handler = new(Live)
 
-// ServeHTTP は、ライブ視聴の HLS のプレイリストかセグメントを返す。パスの service、preset、audio、file を r.PathValue で読む。
+// ServeHTTP は、ライブ視聴の HLS のプレイリストかセグメントを返し、残す要求 (HoldName) に答える。パスの service、preset、audio、file を r.PathValue で読む。
 // ルートは web の層 (web/kyusuapi) で登録する (#2016)。
 func (l *Live) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	serviceID, err := strconv.ParseInt(r.PathValue("service"), 10, 64)
@@ -218,12 +221,14 @@ func (l *Live) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		l.servePlaylist(w, r, serviceID, preset, audio)
 	case segmentName.MatchString(file):
 		l.serveSegment(w, r, serviceID, preset, audio, file)
+	case file == HoldName:
+		l.serveHold(w, serviceID, preset, audio)
 	default:
 		http.NotFound(w, r)
 	}
 }
 
-// reap は、now の時点で、セグメントを idleTimeout より長く要求されていないセッションを止める。
+// reap は、now の時点で、セグメントも残す要求 (HoldName) も idleTimeout より長く受けていないセッションを止める。
 // 最初のセグメントができるまでの間は、プレイリストを待つ時間の上限まで止めない。
 // 止めたセッションは、すぐに一覧から外すので、止まり終わる前に来た視聴者には、新しいセッションを作る。
 func (l *Live) reap(now time.Time) {
@@ -404,6 +409,31 @@ func (l *Live) segment(serviceID int64, preset *Preset, audio Audio, name string
 	s.lastAccess = l.clock.Now()
 
 	return filepath.Join(s.dir, name), true
+}
+
+// hold は、セッションを使われているものとして残す。セッションがないか、最初のセグメントがまだできていなければ false を返す。
+// 起動はしない。一時停止している視聴者のためのもので、止まったセッションを起こし直すと、チューナーと FFmpeg を無駄に動かすため。
+func (l *Live) hold(serviceID int64, preset *Preset, audio Audio) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	s, ok := l.sessions[sessionKey{serviceID: serviceID, preset: preset.Name, audio: audio}]
+	if !ok || !s.ready {
+		return false
+	}
+	s.lastAccess = l.clock.Now()
+
+	return true
+}
+
+// serveHold は、一時停止している視聴者のために、セッションを残す (設計書 7.3、#2524)。残したら 204、セッションがなければ 404 を返す。
+func (l *Live) serveHold(w http.ResponseWriter, serviceID int64, preset *Preset, audio Audio) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !l.hold(serviceID, preset, audio) {
+		http.Error(w, "the live session is not running", http.StatusNotFound)
+
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (l *Live) servePlaylist(w http.ResponseWriter, r *http.Request, serviceID int64, preset *Preset, audio Audio) {

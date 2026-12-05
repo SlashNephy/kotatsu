@@ -8,18 +8,28 @@ import type { PlayerMedia } from './playerMedia';
 // FakeHls は、hls.js の代わり。作られたものを instances に残し、読み込みを止めたか、読み直したかを数える。
 const fake = vi.hoisted(() => {
   class FakeHls {
-    static Events = { FRAG_PARSING_METADATA: 'meta', MANIFEST_PARSED: 'parsed', ERROR: 'error' };
+    static Events = {
+      FRAG_PARSING_METADATA: 'meta',
+      MANIFEST_PARSED: 'parsed',
+      ERROR: 'error',
+      LEVEL_LOADED: 'levelLoaded',
+      FRAG_LOADING: 'fragLoading',
+      FRAG_LOADED: 'fragLoaded',
+    };
+    static ErrorTypes = { NETWORK_ERROR: 'networkError', MEDIA_ERROR: 'mediaError' };
     static instances: FakeHls[] = [];
+    levels: unknown[] = [];
+    bandwidthEstimate = Number.NaN;
     stopLoad = vi.fn();
     startLoad = vi.fn();
     destroy = vi.fn();
-    handlers = new Map<string, () => void>();
-    on = vi.fn((event: string, handler: () => void) => {
+    handlers = new Map<string, (event: string, data?: unknown) => void>();
+    on = vi.fn((event: string, handler: (event: string, data?: unknown) => void) => {
       this.handlers.set(event, handler);
     });
     // emit は、hls.js がイベントを出したことにする。
-    emit(event: string) {
-      this.handlers.get(event)?.();
+    emit(event: string, data?: unknown) {
+      this.handlers.get(event)?.(event, data);
     }
     loadSource = vi.fn();
     attachMedia = vi.fn();
@@ -237,5 +247,194 @@ describe('HlsPlayer', () => {
 
     expect(play).toHaveBeenCalledTimes(1);
     expect(video.autoplay).toBe(true);
+  });
+
+  test('ライブを一時停止している間は、kyusu にセッションを残すよう求め、一定の時間で求めるのをやめる (#2524)', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const fetchMock = vi.fn(() => Promise.resolve({ ok: true } as Response));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const { video } = await renderLive();
+      act(() => {
+        video.dispatchEvent(new Event('pause'));
+      });
+      act(() => {
+        vi.advanceTimersByTime(4_000);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        new URL('/hold', window.location.href).toString(),
+        {
+          cache: 'no-store',
+        },
+      );
+
+      // 残すよう求め続けるのは、止めてから 60 秒まで。
+      act(() => {
+        vi.advanceTimersByTime(60_000);
+      });
+      const calls = fetchMock.mock.calls.length;
+      expect(calls).toBe(14);
+      act(() => {
+        vi.advanceTimersByTime(20_000);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(calls);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test('ライブを再開したら、セッションを残すよう求めるのをやめる (#2524)', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const fetchMock = vi.fn(() => Promise.resolve({ ok: true } as Response));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const { video } = await renderLive();
+      act(() => {
+        video.dispatchEvent(new Event('pause'));
+      });
+      act(() => {
+        vi.advanceTimersByTime(9_000);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      act(() => {
+        video.dispatchEvent(new Event('play'));
+      });
+      act(() => {
+        vi.advanceTimersByTime(20_000);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test('kyusu にセッションがもう無ければ (404)、残すよう求めるのをやめる', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const fetchMock = vi.fn(() => Promise.resolve({ ok: false, status: 404 } as Response));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const { video } = await renderLive();
+      act(() => {
+        video.dispatchEvent(new Event('pause'));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4_000);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test('録画は、一時停止してもセッションを残すよう求めない', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const fetchMock = vi.fn(() => Promise.resolve({ ok: true } as Response));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const { video } = await renderPlayer(false);
+      act(() => {
+        video.dispatchEvent(new Event('pause'));
+      });
+      act(() => {
+        vi.advanceTimersByTime(20_000);
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // 読み終えたかは、kyusu がプレイリストに載せた最後のセグメントと、読み終えたセグメントの番号の比較で決める (#2524)。
+  const level = (endSN: number, live = true) => ({ details: { live, endSN } });
+  const frag = (sn: number) => ({ frag: { type: 'main', sn, level: 0, duration: 2 } });
+  test.each([
+    {
+      name: '載っている最後のセグメントを読み終えたら、読み終えたとみなす',
+      events: [
+        ['levelLoaded', level(5)],
+        ['fragLoading', frag(5)],
+        ['fragLoaded', frag(5)],
+      ],
+      want: [true],
+    },
+    {
+      name: '次のセグメントが載ったら、読み終えていないとみなす',
+      events: [
+        ['levelLoaded', level(5)],
+        ['fragLoaded', frag(5)],
+        ['levelLoaded', level(6)],
+      ],
+      want: [true, false],
+    },
+    {
+      name: '最後のセグメントを読んでいる最中は、読み終えていない',
+      events: [
+        ['levelLoaded', level(5)],
+        ['fragLoading', frag(5)],
+      ],
+      want: [],
+    },
+    {
+      name: 'セッションを起こし直して番号が戻ったら、読み終えていないとみなす',
+      events: [
+        ['levelLoaded', level(30)],
+        ['fragLoaded', frag(30)],
+        ['levelLoaded', level(0)],
+      ],
+      want: [true, false],
+    },
+    {
+      name: 'プレイリストを読めなくなったら、読み終えていないとみなす',
+      events: [
+        ['levelLoaded', level(5)],
+        ['fragLoaded', frag(5)],
+        ['error', { type: 'networkError', details: 'levelLoadError', fatal: false }],
+      ],
+      want: [true, false],
+    },
+    {
+      name: 'セグメントを読めなかっただけなら、プレイリストに載った番号は残す',
+      events: [
+        ['levelLoaded', level(5)],
+        ['fragLoaded', frag(5)],
+        ['levelLoaded', level(6)],
+        ['fragLoading', frag(6)],
+        ['error', { type: 'networkError', details: 'fragLoadError', fatal: false, ...frag(6) }],
+        ['fragLoaded', frag(6)],
+      ],
+      want: [true, false, true],
+    },
+    {
+      name: 'ライブでないプレイリストでは、読み終えたとみなさない',
+      events: [
+        ['levelLoaded', level(5, false)],
+        ['fragLoaded', frag(5)],
+      ],
+      want: [],
+    },
+  ] as const)('$name', async ({ events, want }) => {
+    const mediaRef = createRef<PlayerMedia | null>() as { current: PlayerMedia | null };
+    const onCaughtUp = vi.fn();
+    render(
+      <HlsPlayer
+        url="/playlist.m3u8"
+        mediaRef={mediaRef}
+        live
+        captions={false}
+        onCaughtUp={onCaughtUp}
+      />,
+    );
+    await vi.waitFor(() => expect(fake.FakeHls.instances).toHaveLength(1));
+    const hls = fake.FakeHls.instances[0];
+    onCaughtUp.mockClear();
+    for (const [event, data] of events) {
+      act(() => hls?.emit(event, data));
+    }
+    expect(onCaughtUp.mock.calls.map(([value]) => value)).toEqual(want);
   });
 });

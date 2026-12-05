@@ -53,6 +53,9 @@ type Props = {
   onMedia?: (media: PlayerMedia | null) => void;
   // onSegment は、映像のセグメントを読み終えるたびに、その大きさと長さと画質を受け取る (#828)。
   onSegment?: (segment: HlsSegment) => void;
+  // onCaughtUp は、ライブで、kyusu がプレイリストに載せたセグメントをすべて読み終えているかを、変わるたびに受け取る (#2524)。
+  // 読み終えた後の詰まりは、kyusu が次のセグメントを書くのを待っているもので、回線のせいではない。
+  onCaughtUp?: (caughtUp: boolean) => void;
   // coverRef は、映像の上に重ねる蓋 (#1512) を出し入れする口を受け取る。
   coverRef?: RefObject<PlayerCover | null>;
 };
@@ -60,6 +63,20 @@ type Props = {
 // liveResumeLimitMs は、ライブを一時停止してから、続きから読めるとみなす時間。
 // kyusu は、セグメントの要求が 10 秒途絶えたらセッションを止める (設計書 7.3) ので、それより短くする。
 const liveResumeLimitMs = 8_000;
+// liveHoldIntervalMs と liveHoldMs は、ライブを一時停止している間に、kyusu にセッションを残すよう求める間隔と、求め続ける時間 (#2524、付録 A)。
+// 間隔は、kyusu がセッションを止めるまでの 10 秒より短くする。残している間に再開すれば、セッションを起動し直さずに最新の位置から読める。
+const liveHoldIntervalMs = 4_000;
+const liveHoldMs = 60_000;
+
+// liveHoldUrl は、ライブのプレイリストの URL から、セッションを残す要求の URL を作る。プレイリストと同じディレクトリの hold。
+export function liveHoldUrl(playlist: string): string {
+  const url = new URL(playlist, window.location.href);
+  url.pathname = url.pathname.replace(/[^/]*$/, 'hold');
+  url.search = '';
+  url.hash = '';
+
+  return url.toString();
+}
 
 // liveSyncConfig は、低遅延モードの hls.js の設定を返す (#495)。ライブの端から 2 セグメント (4 秒) 後ろを保ち、
 // 遅れが広がったら 1.1 倍の速さで追いつく。切ったときは、hls.js の既定 (3 セグメント後ろで、追いつかない) に戻す。
@@ -97,6 +114,7 @@ export function HlsPlayer({
   controls,
   onMedia,
   onSegment,
+  onCaughtUp,
   coverRef,
 }: Props) {
   const hlsRef = useRef<Hls | null>(null);
@@ -109,8 +127,8 @@ export function HlsPlayer({
       Object.assign(instance.config, liveSyncConfig(live && lowLatency));
     }
   }, [live, lowLatency]);
-  const handlers = useRef({ onError, onLoaded, onMedia, onSegment });
-  handlers.current = { onError, onLoaded, onMedia, onSegment };
+  const handlers = useRef({ onError, onLoaded, onMedia, onSegment, onCaughtUp });
+  handlers.current = { onError, onLoaded, onMedia, onSegment, onCaughtUp };
   // 読み始める位置は、読み直すときにだけ使う。位置が変わるたびに読み直さないよう、ref で渡す。
   const start = useRef(startPosition);
   start.current = startPosition;
@@ -278,7 +296,35 @@ export function HlsPlayer({
           origin = Math.round((data.initPTS * 90_000) / data.timescale);
         }
       });
+      // ライブで、kyusu がプレイリストに載せた最後のセグメント (endSN) を読み終えているか (#2524)。
+      // 番号が等しいかで見るので、kyusu がセッションを起こし直して番号が 0 に戻っても、読み終えたことにはならない。
+      let endSN: number | null = null;
+      let loadedSN: number | null = null;
+      let loadingFrag = false;
+      let caughtUp = false;
+      const reportCaughtUp = () => {
+        const next = live && endSN !== null && loadedSN === endSN && !loadingFrag;
+        if (next !== caughtUp) {
+          caughtUp = next;
+          handlers.current.onCaughtUp?.(next);
+        }
+      };
+      instance.on(HlsClass.Events.LEVEL_LOADED, (_event, data) => {
+        endSN = data.details.live ? data.details.endSN : null;
+        reportCaughtUp();
+      });
+      instance.on(HlsClass.Events.FRAG_LOADING, (_event, data) => {
+        if (data.frag.type === 'main') {
+          loadingFrag = true;
+          reportCaughtUp();
+        }
+      });
       instance.on(HlsClass.Events.FRAG_LOADED, (_event, data) => {
+        if (data.frag.type === 'main') {
+          loadingFrag = false;
+          loadedSN = typeof data.frag.sn === 'number' ? data.frag.sn : loadedSN;
+          reportCaughtUp();
+        }
         const level = instance.levels[data.frag.level];
         if (data.frag.type !== 'main' || level === undefined) {
           return;
@@ -308,11 +354,24 @@ export function HlsPlayer({
         }
       });
       instance.on(HlsClass.Events.ERROR, (_event, data) => {
+        // 読めなかったセグメントは、hls.js が読み直すまで、読んでいる最中とはみなさない。
+        if (data.frag?.type === 'main') {
+          loadingFrag = false;
+          reportCaughtUp();
+        }
+        // プレイリストを読めなかったら、次のセグメントが載ったかが分からないので、読み終えたとはみなさない。
+        // 回線が切れて読み直しが続く間に、送り手を待っているとみなして詰まりを数えなくなるのを避けるため。
+        if (data.type === HlsClass.ErrorTypes.NETWORK_ERROR && data.frag === undefined) {
+          endSN = null;
+          reportCaughtUp();
+        }
         // 致命的でないエラーは、hls.js が読み直して回復する。
         if (data.fatal) {
           handlers.current.onError?.(new Error(`${data.type}: ${data.details}`));
         }
       });
+      // 読み直したら、前の hls.js が読み終えていたことを引き継がない。
+      handlers.current.onCaughtUp?.(false);
       // ライブを読み直すと、video の時刻の基準が変わるので、前の字幕を破棄する。
       captionsRef.current?.reset();
       instance.loadSource(url);
@@ -322,16 +381,44 @@ export function HlsPlayer({
 
     // ライブを一時停止したら、プレイリストもセグメントも読まない (#534)。読み続けると、kyusu はセグメントを要求されないので
     // セッションを止め、プレイリストの要求でまたチューナーと FFmpeg を起動する、を繰り返す。
-    // すぐに再開したら続きから読み、長く止めていたら、kyusu がセッションを止めているので、最新の位置から読み直す。
+    // すぐに再開したら続きから読み、長く止めていたら、最新の位置から読み直す。
+    // 止めている間は一定の時間まで、kyusu にセッションを残すよう求め続ける (#2524)。セッションがもう無ければ (404)、求めるのをやめる。
     let pausedAt: number | null = null;
+    let holdTimer: number | null = null;
+    const stopHolding = () => {
+      if (holdTimer !== null) {
+        window.clearInterval(holdTimer);
+        holdTimer = null;
+      }
+    };
     const pause = () => {
       if (!live || !parsed) {
         return;
       }
       pausedAt = Date.now();
       hlsRef.current?.stopLoad();
+      stopHolding();
+      const target = liveHoldUrl(url);
+      const timer = window.setInterval(() => {
+        if (pausedAt === null || Date.now() - pausedAt >= liveHoldMs) {
+          stopHolding();
+
+          return;
+        }
+        void fetch(target, { cache: 'no-store' }).then(
+          (response) => {
+            // 前の一時停止の応答が遅れて届いても、次の一時停止の要求は止めない。
+            if (!response.ok && holdTimer === timer) {
+              stopHolding();
+            }
+          },
+          () => {},
+        );
+      }, liveHoldIntervalMs);
+      holdTimer = timer;
     };
     const play = () => {
+      stopHolding();
       if (pausedAt === null) {
         return;
       }
@@ -348,6 +435,7 @@ export function HlsPlayer({
 
     return () => {
       destroyed = true;
+      stopHolding();
       video.removeEventListener('pause', pause);
       video.removeEventListener('play', play);
       // hls.js を外すと、ブラウザは video を止めるので、外す前に見る。終わりまで再生して止まったのは、一時停止とみなさない。
