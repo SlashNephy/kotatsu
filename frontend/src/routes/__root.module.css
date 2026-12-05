@@ -77,22 +77,30 @@
   padding-inline-end: calc(var(--mantine-spacing-md) + env(safe-area-inset-right));
 }
 
-/* 本文へ移るリンク (#2550)。フォーカスが当たるまでは画面の外に置き、当たったらヘッダーの上の左端に出す。 */
+/* 本文へ移るリンク (#2550)。フォーカスが当たるまでは切り抜いて見えなくし、当たったらヘッダーの上の左端に出す。 */
+/* 画面の外へずらすと、ステータスバーの分だけ上の余白が大きい端末では、一部が画面に残るので、切り抜く。 */
 .skipLink {
   position: fixed;
   top: calc(env(safe-area-inset-top) + var(--mantine-spacing-xs));
   left: calc(env(safe-area-inset-left) + var(--mantine-spacing-xs));
   z-index: calc(var(--mantine-z-index-app) + 1);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skipLink:focus-visible {
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
   padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
   border-radius: var(--mantine-radius-sm);
   background: var(--mantine-color-body);
   color: var(--mantine-color-anchor);
   font-weight: 700;
-  transform: translateY(-200%);
-}
-
-.skipLink:focus-visible {
-  transform: none;
 }
 
 /* 本文へ移るリンクで main へ移したときは、本文全体に輪を出さない。次の Tab で本文の操作へ進む。 */
