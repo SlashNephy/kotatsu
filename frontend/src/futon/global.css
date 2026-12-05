@@ -32,8 +32,9 @@ body {
 }
 
 /* 入力欄、チェックボックス、ラジオの枠は、背景との境が見えるよう 3:1 を満たす色にする (設計書 10.2)。 */
-/* 入力欄の変数は、Mantine がテーマごとの属性を付けたセレクターで決めるので、同じ詳細度で後から上書きする。 */
-:root .mantine-Input-input[data-variant='default'] {
+/* 入力欄の変数は、Mantine が外側の要素 (wrapper) にテーマごとの属性を付けたセレクターで決めるので、同じ要素に同じ詳細度で後から上書きする。 */
+/* 内側の input に書くと、エラーのときに wrapper で決める赤い枠を隠してしまう。 */
+:root .mantine-Input-wrapper[data-variant='default'] {
   --input-bd: var(--kotatsu-control-border);
   --input-bd-focus: var(--kotatsu-focus-ring, var(--mantine-primary-color-filled));
 }
