@@ -50,6 +50,13 @@ const wasmURL = (engine: TsEngine) =>
 // 変換のプレイヤーは、読むのを止めている間に接続が切れると、エラーも終わりも通知せずに待ち続けるので、映像の進みで見張る。
 const stallTimeoutMs = 5_000;
 
+// userPaused は、利用者が一時停止しているか (#2565)。再生したことがあり、止めているなら、一時停止とみなす。
+// 読み込んで最初のフレームを出す前は、まだ再生していない。止めたまま読み直した読み込み (autoplay を切った) は、
+// 再生していなくても、止めたままの続きとみなす。
+function userPaused(video: HTMLVideoElement): boolean {
+  return video.paused && !video.ended && (video.played.length > 0 || !video.autoplay);
+}
+
 type Props = {
   // url は、流す TS の URL。null なら、何も読まない。
   url: string | null;
@@ -817,7 +824,11 @@ export function TsPlayer({
     // 範囲が変わったら (シークしたら)、裏で読み込まずに、すぐ読み直す (#1729)。
     const sameScope = loadedScope.current === scopeRef.current;
     loadedScope.current = scopeRef.current;
-    if (handoverRef.current && sameScope && hasPicture(active.video)) {
+    // 利用者が一時停止しているなら、裏で読み込んで切り替えると再生を始めるので、すぐ読み直して止めたままにする (#2565)。
+    const stayPaused =
+      keepPausedRef.current && (pausedBeforeReload.current || userPaused(active.video));
+    pausedBeforeReload.current = false;
+    if (handoverRef.current && sameScope && hasPicture(active.video) && !stayPaused) {
       const slot = createSlot(box, true);
       pendingRef.current = slot;
       void attachPlayer(slot)
@@ -874,8 +885,7 @@ export function TsPlayer({
     active.captions.reset();
     selectAudio(player, audioRef.current);
     // 前の読み込みで利用者が一時停止していたら、読み直しても止めたままにする (#2565)。
-    active.video.autoplay = !(keepPausedRef.current && pausedBeforeReload.current);
-    pausedBeforeReload.current = false;
+    active.video.autoplay = !stayPaused;
     active.load = ++loads;
     active.stats = null;
     active.bytesRead = 0;
@@ -897,11 +907,7 @@ export function TsPlayer({
       // 次の実行が裏で読み込まないとき (映像が出ていない、URL がない) は、そこで止めるか読み直すので、ここでは止めない。
       // そうでなければ、前の読み込みを止めて、サーバーに無駄な読み込みをさせない。
       if (!handoverRef.current || scopeRef.current !== loadedScope.current) {
-        // 再生したことがあり、止めているなら、利用者が一時停止したとみなす。読み込んで最初のフレームを出す前は、まだ再生していない。
-        // 止めたまま読み直した読み込み (autoplay を切った) は、再生していなくても、止めたままの続きとみなす。
-        const video = active.video;
-        pausedBeforeReload.current =
-          video.paused && !video.ended && (video.played.length > 0 || !video.autoplay);
+        pausedBeforeReload.current = userPaused(active.video);
         player.stop();
       }
     };

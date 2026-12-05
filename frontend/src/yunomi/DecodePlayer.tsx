@@ -86,6 +86,9 @@ export function DecodePlayer({
   keepPausedRef.current = keepPaused;
   // played は、今の経路で再生を始めたことがあるか。止めているのが利用者の一時停止か、始める前かを見分ける。
   const played = useRef(false);
+  // pausedByPlayer は、url が無くなったので、この部品が止めたか。利用者の一時停止と取り違えない。
+  // 端末に保存した録画は、シークや再開のたびに、読み始める位置を決めるまで url が無くなる。
+  const pausedByPlayer = useRef(false);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const handlers = useRef({
     onMedia,
@@ -326,13 +329,19 @@ export function DecodePlayer({
       return;
     }
     if (url === null) {
+      pausedByPlayer.current ||= !engine.media.paused;
       engine.media.pause();
 
       return;
     }
-    // 再生したことがあり、止めているなら、利用者が一時停止したとみなして、読み直しても止めたままにする (#2565)。
+    // 再生したことがあり、利用者が止めているなら、読み直しても止めたままにする (#2565)。
     const stayPaused =
-      keepPausedRef.current && played.current && engine.media.paused && !engine.media.ended;
+      keepPausedRef.current &&
+      played.current &&
+      engine.media.paused &&
+      !engine.media.ended &&
+      !pausedByPlayer.current;
+    pausedByPlayer.current = false;
     engine.media.open(url, programNumber);
     if (stayPaused) {
       return;
