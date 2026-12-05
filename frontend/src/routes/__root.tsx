@@ -32,6 +32,8 @@ declare module '@tanstack/react-router' {
   interface StaticDataRouteOption {
     // fluid は、本文の幅の上限を外す画面に付ける。
     fluid?: boolean;
+    // narrow は、入力欄とスイッチが並ぶ設定の画面に付け、本文の幅を狭くする。
+    narrow?: boolean;
   }
 }
 
@@ -67,6 +69,9 @@ function RootLayout() {
   const [opened, { toggle, close }] = useDisclosure(false);
   const fluid = useMatches({
     select: (matches) => matches.some((match) => match.staticData.fluid),
+  });
+  const narrow = useMatches({
+    select: (matches) => matches.some((match) => match.staticData.narrow),
   });
   useThemeColor();
   // ヘッダーのロゴは、この端末で選んだアイコンにする (#1665)。
@@ -173,7 +178,11 @@ function RootLayout() {
             </SignedIn>
           </AppShell.Navbar>
           <AppShell.Main className={classes.shellMain}>
-            <div className={classes.content} data-fluid={fluid || undefined}>
+            <div
+              className={classes.content}
+              data-fluid={fluid || undefined}
+              data-narrow={narrow || undefined}
+            >
               {/* 衛星の局のラインナップの変化を、管理者に通知する (#1519)。読めなくても、本文は出す。 */}
               <SignedIn fallback={null}>
                 <LineupBanner />

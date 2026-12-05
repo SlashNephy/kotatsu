@@ -24,6 +24,7 @@ import type {
 import type { storageQuery } from './__generated__/storageQuery.graphql';
 
 export const Route = createFileRoute('/admin/storage')({
+  staticData: { narrow: true },
   component: StoragePage,
 });
 
@@ -133,7 +134,7 @@ function PoolUsage({ free, total, minFree }: { free: number; total: number; minF
   const color = free < minFree ? 'red' : percent >= 90 ? 'orange' : 'blue';
 
   return (
-    <Stack gap={2} maw={560}>
+    <Stack gap={2}>
       <Box pos="relative">
         <Progress
           value={percent}

@@ -6,6 +6,7 @@ import { useDocumentTitle } from '../../futon';
 import { AppIconSettings } from '../../settings/AppIconSettings';
 
 export const Route = createFileRoute('/settings/icon')({
+  staticData: { narrow: true },
   component: IconSettingsPage,
 });
 

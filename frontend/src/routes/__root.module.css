@@ -38,6 +38,13 @@
 
 :root {
   --layout-width: 80rem;
+  --narrow-width: 48rem;
+}
+
+/* 入力欄とスイッチが並ぶ設定の画面は、本文の幅を狭くし、説明の文はカードの幅で折り返す。 */
+/* 本文の外枠はほかの画面と同じ幅のままにして、ヘッダーと左端を揃える。 */
+.content[data-narrow] > * {
+  max-width: var(--narrow-width);
 }
 
 /* アプリのアイコンと名前を、1 行に並べる。 */

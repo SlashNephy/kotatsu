@@ -32,6 +32,7 @@ import { ErrorBoundary, useDocumentTitle } from '../../futon';
 import type { settingsViewerQuery } from './__generated__/settingsViewerQuery.graphql';
 
 export const Route = createFileRoute('/settings/')({
+  staticData: { narrow: true },
   component: SettingsPage,
 });
 

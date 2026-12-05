@@ -224,7 +224,7 @@ export function ShortcutKeysCard() {
                 saved();
               }
             }}
-            maw={240}
+            styles={{ wrapper: { maxWidth: 240 } }}
           />
           <Select
             size="xs"
@@ -245,7 +245,7 @@ export function ShortcutKeysCard() {
                 saved();
               }
             }}
-            maw={240}
+            styles={{ wrapper: { maxWidth: 240 } }}
           />
         </Group>
         <Group>
