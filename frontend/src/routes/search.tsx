@@ -21,6 +21,7 @@ import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { ConditionsFields } from '../conditions/ConditionsFields';
 import {
   hasConditions,
+  keywordErrorsOf,
   toConditionsInput,
   type ConditionsForm,
   nameHighlights,
@@ -43,7 +44,7 @@ import {
   useEntryState,
 } from '../futon';
 import { ProgramDetail } from '../guide/ProgramDetail';
-import { graphQLErrorDetails } from '../relay/environment';
+import { graphQLErrorDetails, type InvalidKeyword } from '../relay/environment';
 import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 import type {
   searchProgramsQuery,
@@ -183,6 +184,8 @@ function Search() {
     key: string;
     kind: 'search' | 'more';
     badInput: boolean;
+    // invalidKeywords は、tenban が返した、誤っているキーワードの行 (#2545)。
+    invalidKeywords: InvalidKeyword[];
     cause: Error;
   } | null>(null);
   // request は、最後に始めた読み込みの番号。古い読み込みの応答は破棄する。
@@ -286,10 +289,12 @@ function Search() {
       });
     } catch (caught) {
       if (id === request.current) {
+        const details = graphQLErrorDetails(caught);
         setError({
           key: pageKey,
           kind,
-          badInput: graphQLErrorDetails(caught).code === 'BAD_USER_INPUT',
+          badInput: details.code === 'BAD_USER_INPUT',
+          invalidKeywords: details.invalidKeywords,
           cause: caught instanceof Error ? caught : new Error(String(caught)),
         });
       }
@@ -394,6 +399,10 @@ function Search() {
   const stale = page !== null && page.key !== key;
   // currentError は、今の条件の読み込みが失敗したかどうか。
   const currentError = error !== null && error.key === key;
+  // keywordErrors は、今の条件の失敗が誤った行を示すときの、行ごとの誤り。
+  // 条件を修正して key が変われば、古い誤りは出さない (#2545)。
+  const keywordErrors =
+    currentError && error.badInput ? keywordErrorsOf(conditions, error.invalidKeywords) : undefined;
   return (
     // 広い画面では、画面の高さに収め、条件と結果をそれぞれのカラムの中でスクロールする。
     <div className={classes.layout}>
@@ -404,6 +413,7 @@ function Search() {
             onChange={(patch) => setConditions((prev) => ({ ...prev, ...patch }))}
             channelTypes={viewer.channelTypes}
             services={viewer.services}
+            keywordErrors={keywordErrors}
           />
           <Card withBorder>
             <Group gap="sm" wrap="wrap">

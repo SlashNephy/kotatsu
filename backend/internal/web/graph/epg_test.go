@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -66,12 +67,19 @@ type gqlResponse struct {
 			Code string `json:"code"`
 			// Reason は、パスワードの規定に当たった理由。
 			Reason string `json:"reason"`
+			// InvalidKeywords は、条件のキーワードの行の誤り (#2545)。
+			InvalidKeywords []struct {
+				List   string `json:"list"`
+				Index  int    `json:"index"`
+				Reason string `json:"reason"`
+			} `json:"invalidKeywords"`
 		} `json:"extensions"`
 	} `json:"errors"`
 }
 
 // query は、ログイン済みのユーザーとして GraphQL を叩き、data を v に読む。エラーがあれば、そのエラーコードを返す。
-// extensions.reason があれば、エラーコードに「:理由」を付ける。
+// extensions.reason があれば、エラーコードに「:理由」を付ける。extensions.invalidKeywords があれば、行ごとに「:一覧[位置]」を付ける
+// (行の理由は空でないことだけを確認し、コードには含めない)。
 func (f *fixture) query(tb testing.TB, query string, variables any, v any) []string {
 	tb.Helper()
 
@@ -92,11 +100,17 @@ func (f *fixture) query(tb testing.TB, query string, variables any, v any) []str
 	require.NoError(tb, json.NewDecoder(resp.Body).Decode(&decoded))
 	codes := make([]string, 0, len(decoded.Errors))
 	for _, e := range decoded.Errors {
-		code := e.Extensions.Code
+		var code strings.Builder
+		code.WriteString(e.Extensions.Code)
 		if e.Extensions.Reason != "" {
-			code += ":" + e.Extensions.Reason
+			code.WriteString(":" + e.Extensions.Reason)
 		}
-		codes = append(codes, code)
+		for _, keyword := range e.Extensions.InvalidKeywords {
+			// 理由は画面がその行の下に出すので、どの行にも入っていることを確認する。
+			require.NotEmpty(tb, keyword.Reason, "invalidKeywords %s[%d] has no reason", keyword.List, keyword.Index)
+			fmt.Fprintf(&code, ":%s[%d]", keyword.List, keyword.Index)
+		}
+		codes = append(codes, code.String())
 	}
 	if len(codes) == 0 && v != nil {
 		require.NoError(tb, json.Unmarshal(decoded.Data, v))

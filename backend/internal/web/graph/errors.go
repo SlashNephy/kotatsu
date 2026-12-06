@@ -21,6 +21,9 @@ const (
 	extensionCode = "code"
 	// extensionReason は、パスワードの規定に当たった理由を入れる extensions のキー。
 	extensionReason = "reason"
+	// extensionInvalidKeywords は、条件のキーワードの行の誤り (一覧の名前、位置、理由) を入れる extensions のキー (#2545)。
+	// 画面が、誤っている行の下に理由を出すのに使う。
+	extensionInvalidKeywords = "invalidKeywords"
 )
 
 //go:generate go tool go-enum --values --nocomments
@@ -87,6 +90,9 @@ func errorPresenter(logger *slog.Logger) graphql.ErrorPresenterFunc {
 		if e, ok := errors.AsType[*Error](err); ok || domainError(err, &e) {
 			gqlErr.Message = e.Message
 			gqlErr.Extensions = map[string]any{extensionCode: e.Code}
+			if keywords := invalidKeywords(err); len(keywords) > 0 {
+				gqlErr.Extensions[extensionInvalidKeywords] = keywords
+			}
 
 			return gqlErr
 		}
@@ -132,4 +138,24 @@ func domainError(err error, target **Error) bool {
 	*target = NewError(code, message)
 
 	return true
+}
+
+// invalidKeywords は、err に含まれる、キーワードの行の誤りを、extensions に入れる形で返す (#2545)。
+// 条件の検証は、誤りをすべてまとめて (errors.Join で) 返すので、まとめたエラーの 1 つずつから集める。
+func invalidKeywords(err error) []map[string]any {
+	keywords := []map[string]any{}
+	errs := []error{err}
+	if joined, ok := errors.AsType[interface {
+		error
+		Unwrap() []error
+	}](err); ok {
+		errs = joined.Unwrap()
+	}
+	for _, e := range errs {
+		if keyword, ok := errors.AsType[*match.KeywordError](e); ok {
+			keywords = append(keywords, map[string]any{"list": keyword.List, "index": keyword.Index, "reason": keyword.Reason})
+		}
+	}
+
+	return keywords
 }

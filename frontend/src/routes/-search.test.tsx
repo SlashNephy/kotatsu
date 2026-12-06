@@ -24,6 +24,14 @@ function archiveSwitch(): HTMLInputElement {
   return screen.getByRole('switch', { name: '過去の放送を含める' });
 }
 
+// describedText は、欄の aria-describedby が指す要素の文字を、つないで返す。
+function describedText(element: HTMLElement): string {
+  return (element.getAttribute('aria-describedby') ?? '')
+    .split(' ')
+    .map((id) => document.getElementById(id)?.textContent ?? '')
+    .join(' ');
+}
+
 describe('SearchPage', () => {
   test('ヘッダーの検索から開いたら、渡した言葉で、過去の放送を含めずに探す (#1627)', async () => {
     const { router } = await renderRoute(Route, '/search', '/', createDemoEnvironment());
@@ -72,7 +80,7 @@ describe('SearchPage', () => {
     const { router } = await renderRoute(Route, '/search', '/search', createDemoEnvironment());
     const historyLength = router.history.length;
 
-    fireEvent.change(await screen.findByRole('textbox', { name: '含めるキーワード' }), {
+    fireEvent.change(await screen.findByRole('textbox', { name: '含めるキーワード（1行目）' }), {
       target: { value: 'ドラマ' },
     });
 
@@ -124,7 +132,7 @@ describe('SearchPage', () => {
 
   test('URL を書き換えた後も、打ちかけの行を残す (#2146)', async () => {
     const { router } = await renderRoute(Route, '/search', '/search', createDemoEnvironment());
-    fireEvent.change(await screen.findByRole('textbox', { name: '含めるキーワード' }), {
+    fireEvent.change(await screen.findByRole('textbox', { name: '含めるキーワード（1行目）' }), {
       target: { value: 'ドラマ ' },
     });
     const [addKeyword] = screen.getAllByRole('button', { name: 'キーワードを追加' });
@@ -137,7 +145,7 @@ describe('SearchPage', () => {
     // 末尾の空白と、足した空の行は、URL には載せないが、入力には残す。
     expect(
       screen
-        .getAllByRole<HTMLInputElement>('textbox', { name: '含めるキーワード' })
+        .getAllByRole<HTMLInputElement>('textbox', { name: /^含めるキーワード（/ })
         .map((input) => input.value),
     ).toEqual(['ドラマ ', '']);
   });
@@ -163,8 +171,9 @@ describe('SearchPage', () => {
       ),
     );
     const keyword = async () =>
-      (await screen.findByRole<HTMLInputElement>('textbox', { name: '含めるキーワード' })).value;
-    fireEvent.change(await screen.findByRole('textbox', { name: '含めるキーワード' }), {
+      (await screen.findByRole<HTMLInputElement>('textbox', { name: '含めるキーワード（1行目）' }))
+        .value;
+    fireEvent.change(await screen.findByRole('textbox', { name: '含めるキーワード（1行目）' }), {
       target: { value: 'ニュース' },
     });
     await waitFor(() =>
@@ -180,7 +189,7 @@ describe('SearchPage', () => {
     await waitFor(() => expect(router.state.location.search.program).toBeUndefined());
 
     // 別の語を打つと、今の項目の URL を置き換える。
-    fireEvent.change(await screen.findByRole('textbox', { name: '含めるキーワード' }), {
+    fireEvent.change(await screen.findByRole('textbox', { name: '含めるキーワード（1行目）' }), {
       target: { value: 'アニメ' },
     });
     await waitFor(() =>
@@ -231,8 +240,9 @@ describe('SearchPage', () => {
         },
       ),
     );
-    const input = () => screen.getByRole<HTMLInputElement>('textbox', { name: '含めるキーワード' });
-    fireEvent.change(await screen.findByRole('textbox', { name: '含めるキーワード' }), {
+    const input = () =>
+      screen.getByRole<HTMLInputElement>('textbox', { name: '含めるキーワード（1行目）' });
+    fireEvent.change(await screen.findByRole('textbox', { name: '含めるキーワード（1行目）' }), {
       target: { value: 'ニュース' },
     });
     await waitFor(() =>
@@ -279,7 +289,7 @@ describe('条件を変えた後の検索の失敗 (#2554)', () => {
       store: new Store(new RecordSource()),
     });
     await renderRoute(Route, '/search', '/search', environment);
-    const input = await screen.findByRole('textbox', { name: '含めるキーワード' });
+    const input = await screen.findByRole('textbox', { name: '含めるキーワード（1行目）' });
 
     return (text: string) => fireEvent.change(input, { target: { value: text } });
   };
@@ -347,7 +357,7 @@ describe('検索の失敗の後に同じ条件で読み直す (#2555)', () => {
       store: new Store(new RecordSource()),
     });
     await renderRoute(Route, '/search', '/search', environment);
-    const input = await screen.findByRole('textbox', { name: '含めるキーワード' });
+    const input = await screen.findByRole('textbox', { name: '含めるキーワード（1行目）' });
 
     return {
       type: (text: string) => fireEvent.change(input, { target: { value: text } }),
@@ -385,6 +395,57 @@ describe('検索の失敗の後に同じ条件で読み直す (#2555)', () => {
       await screen.findByText('検索できませんでした。条件を確認してから、やり直してください'),
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: '再試行' })).toBeNull();
+  });
+
+  test('誤った行を示す条件の誤りは、空の行を飛ばして数え、画面のその行の欄に出す。修正したら消す (#2545)', async () => {
+    let failing = false;
+    const { type } = await renderSearch(() =>
+      failing
+        ? ({
+            data: null,
+            errors: [
+              {
+                message: 'invalid conditions: keywords[1]: missing closing ]',
+                extensions: {
+                  code: 'BAD_USER_INPUT',
+                  invalidKeywords: [{ list: 'keywords', index: 1, reason: 'missing closing ]' }],
+                },
+              },
+            ],
+          } as unknown as GraphQLResponse)
+        : null,
+    );
+    type('こたつ');
+    await screen.findByRole('button', { name: 'さらに読み込む' });
+    // 2 行目は空のまま送らないので、tenban の 2 番目 (index 1) は画面の 3 行目にあたる。
+    fireEvent.click(screen.getAllByRole('button', { name: 'キーワードを追加' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: 'キーワードを追加' })[0]!);
+    failing = true;
+    fireEvent.change(screen.getByRole('textbox', { name: '含めるキーワード（3行目）' }), {
+      target: { value: '[' },
+    });
+
+    const third = screen.getByRole('textbox', { name: '含めるキーワード（3行目）' });
+    await waitFor(() => expect(third.getAttribute('aria-invalid')).toBe('true'));
+    expect(describedText(third)).toContain(
+      'この行のキーワードが正しくありません: missing closing ]',
+    );
+    expect(
+      screen
+        .getByRole('textbox', { name: '含めるキーワード（1行目）' })
+        .getAttribute('aria-invalid'),
+    ).not.toBe('true');
+    expect(
+      screen
+        .getByRole('textbox', { name: '含めるキーワード（2行目）' })
+        .getAttribute('aria-invalid'),
+    ).not.toBe('true');
+
+    failing = false;
+    fireEvent.change(third, { target: { value: 'アニメ' } });
+
+    await waitFor(() => expect(third.getAttribute('aria-invalid')).not.toBe('true'));
+    expect(screen.queryByText(/この行のキーワードが正しくありません/)).toBeNull();
   });
 
   test('続きの読み込みの失敗は、サーバーの失敗として示し、再試行は置かない', async () => {

@@ -203,13 +203,47 @@ export function nameHighlights(
     }));
 }
 
+// sentKeywordRow は、キーワードの行を送るかどうか。内容のない行は、編集の途中とみなして送らない。
+function sentKeywordRow(row: KeywordRow): boolean {
+  return row.text.trim() !== '' && row.fields.length > 0;
+}
+
+// KeywordErrors は、キーワードの行ごとの誤りの理由。画面の行と同じ並びで、誤りのない行は undefined。
+export type KeywordErrors = {
+  keywords: (string | undefined)[];
+  excludeKeywords: (string | undefined)[];
+};
+
+// keywordErrorsOf は、tenban が返したキーワードの行の誤り (送った行の中の位置) を、画面の行の並びに戻す (#2545)。
+// 内容のない行は送らないので、送った行の位置は、画面の行の位置と合わないことがある。
+export function keywordErrorsOf(
+  form: ConditionsForm,
+  invalid: readonly { list: 'keywords' | 'excludeKeywords'; index: number; reason: string }[],
+): KeywordErrors {
+  const errorsOf = (rows: KeywordRow[], list: 'keywords' | 'excludeKeywords') => {
+    const sent = rows.flatMap((row, index) => (sentKeywordRow(row) ? [index] : []));
+    const errors: (string | undefined)[] = rows.map(() => undefined);
+    for (const item of invalid) {
+      const row = item.list === list ? sent[item.index] : undefined;
+      if (row !== undefined) {
+        errors[row] = item.reason;
+      }
+    }
+
+    return errors;
+  };
+
+  return {
+    keywords: errorsOf(form.keywords, 'keywords'),
+    excludeKeywords: errorsOf(form.excludeKeywords, 'excludeKeywords'),
+  };
+}
+
 // toConditionsInput は、入力を、tenban の ProgramConditionsInput にする。
 // 内容のないキーワードの行と、曜日のない時間帯の行は、編集の途中とみなして送らない。
 export function toConditionsInput(form: ConditionsForm) {
   const keywords = (rows: KeywordRow[]) =>
-    rows
-      .filter((row) => row.text.trim() !== '' && row.fields.length > 0)
-      .map((row) => ({ ...row, text: row.text.trim() }));
+    rows.filter(sentKeywordRow).map((row) => ({ ...row, text: row.text.trim() }));
 
   return {
     keywords: keywords(form.keywords),

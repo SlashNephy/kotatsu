@@ -4,9 +4,11 @@ import {
   conditionsFromProgram,
   type ConditionsData,
   emptyConditions,
+  emptyKeyword,
   fromConditions,
   hasConditions,
   hasRuleTargets,
+  keywordErrorsOf,
   toConditionsInput,
 } from './form';
 
@@ -227,6 +229,38 @@ describe('conditionsFromProgram', () => {
     },
   ])('$name', ({ program, keyword, want }) => {
     expect(conditionsFromProgram(program, 'U2VydmljZToxMjM', keyword).excludeKeywords).toEqual(
+      want,
+    );
+  });
+});
+
+describe('keywordErrorsOf (#2545)', () => {
+  const row = (text: string) => ({ ...emptyKeyword(), text });
+
+  test.each([
+    {
+      name: '除外するキーワードも、送らない空の行を飛ばして画面の行に戻す',
+      keywords: [row('ニュース')],
+      excludeKeywords: [row(''), row('再放送'), row('(')],
+      invalid: [{ list: 'excludeKeywords' as const, index: 1, reason: 'missing closing )' }],
+      want: { keywords: [undefined], excludeKeywords: [undefined, undefined, 'missing closing )'] },
+    },
+    {
+      name: '項目を選んでいない行も送らないので飛ばす',
+      keywords: [{ ...row('アニメ'), fields: [] }, row('[')],
+      excludeKeywords: [],
+      invalid: [{ list: 'keywords' as const, index: 0, reason: 'missing closing ]' }],
+      want: { keywords: [undefined, 'missing closing ]'], excludeKeywords: [] },
+    },
+    {
+      name: '送った行の数を超える位置は出さない',
+      keywords: [row('ニュース')],
+      excludeKeywords: [],
+      invalid: [{ list: 'keywords' as const, index: 1, reason: 'x' }],
+      want: { keywords: [undefined], excludeKeywords: [] },
+    },
+  ])('$name', ({ keywords, excludeKeywords, invalid, want }) => {
+    expect(keywordErrorsOf({ ...emptyConditions(), keywords, excludeKeywords }, invalid)).toEqual(
       want,
     );
   });

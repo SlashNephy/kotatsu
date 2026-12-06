@@ -156,7 +156,7 @@ func TestCreateWatchRuleRejects(t *testing.T) {
 	assert.Equal(t, []string{codeBadUserInput}, codes, "blank name")
 	var got map[string]any
 	codes = f.query(t, createWatchRule, map[string]any{varInput: watchRuleInput("誤った正規表現", "(", true)}, &got)
-	assert.Equal(t, []string{codeBadUserInput}, codes, "invalid pattern")
+	assert.Equal(t, []string{codeBadUserInput + ":keywords[0]"}, codes, "invalid pattern")
 
 	// 上限まで作っておく。
 	for range watch.MaxRulesPerUser {

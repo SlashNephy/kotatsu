@@ -252,7 +252,7 @@ func TestRuleErrors(t *testing.T) {
 		{name: "blank name", f: f, query: createRule, variables: invalid(func(in *ruleInput) { in.Name = " " }), want: codeBadUserInput},
 		{name: "invalid regular expression", f: f, query: createRule, variables: invalid(func(in *ruleInput) {
 			in.Conditions.Keywords = []keywordInput{{Text: "(", Regexp: true, Fields: []string{fieldName}}}
-		}), want: codeBadUserInput},
+		}), want: codeBadUserInput + ":keywords[0]"},
 		{name: "invalid duplicate window", f: f, query: createRule, variables: invalid(func(in *ruleInput) { in.DuplicateWindowDays = new(0) }), want: codeBadUserInput},
 		{name: "invalid priority", f: f, query: createRule, variables: invalid(func(in *ruleInput) { in.Settings = &settingsInput{Priority: new(11)} }), want: codeBadUserInput},
 		{name: "empty valid period", f: f, query: createRule, variables: invalid(func(in *ruleInput) { in.ValidFrom, in.ValidUntil = noon, noon }), want: codeBadUserInput},
