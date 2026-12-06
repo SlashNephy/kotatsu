@@ -143,6 +143,8 @@ type Slot = {
   player: Mpeg2TsPlayer | null;
   // load は、読み込みを見分ける番号。読み直すたびに変わる。
   load: number;
+  // pictured は、この読み込みで映像を出したか。止まったときの見張りは、映像を出した後から始める。
+  pictured: boolean;
   // stats は、この読み込みでプレイヤーが最後に通知した統計。
   stats: Stats | null;
   // film は、yadif が 2:3 プルダウンを見つけ、24p で出していること (#1284)。
@@ -446,6 +448,7 @@ export function TsPlayer({
       captions: renderer,
       player: null,
       load: 0,
+      pictured: false,
       stats: null,
       film: false,
       shownFps: null,
@@ -481,6 +484,11 @@ export function TsPlayer({
       origin: null,
       destroyed: false,
     };
+    // 映像を出したことは、出た時点で控える。見張りは 1 秒ごとにしか見ないので、その間に映像が出て、映せる映像がなくなる
+    // ことがある。
+    video.addEventListener('loadeddata', () => {
+      slot.pictured = true;
+    });
     // 壊れた音声のフレームなどで、映像の要素が復号に失敗すると、ブラウザは再生を止める。止まると読み込みの止まりも
     // 見張れないので、通知して読み直させる。
     video.addEventListener('error', () => {
@@ -838,6 +846,7 @@ export function TsPlayer({
           }
           selectAudio(next, audioRef.current);
           slot.load = ++loads;
+          slot.pictured = false;
           slot.stats = null;
           slot.bytesRead = 0;
           slot.origin = null;
@@ -887,6 +896,7 @@ export function TsPlayer({
     // 前の読み込みで利用者が一時停止していたら、読み直しても止めたままにする (#2565)。
     active.video.autoplay = !stayPaused;
     active.load = ++loads;
+    active.pictured = false;
     active.stats = null;
     active.bytesRead = 0;
     // 新しい読み込みの起点が届くまで、前の読み込みの起点で放送からの遅れを計測しない (#1733)。
@@ -915,16 +925,15 @@ export function TsPlayer({
 
   // 再生しているのに映像が進まなければ、配信が切れたとみなして、エラーとして通知する。利用者が止めたとき、シークしているとき、
   // 終わりまで再生したときは見張らない。読み込んで映像が出るまでも見張らない。
-  // 映像が出たかは、今映せる映像があるかではなく、この読み込みで一度でも出したかで見る。フォーク (#2287) は、データが
-  // 尽きると readyState を HAVE_METADATA に下げるので、今映せる映像があるかで見ると、止まったまま見張りから外れる。
+  // 映像が出たかは、今映せる映像があるかではなく、この読み込みで一度でも出したかで見る。フォーク (#2287) は、再生位置が
+  // 戻ったときに中でシークし、seeking を立てずに readyState を HAVE_METADATA に下げる。その位置のデータが届かなければ
+  // そのまま止まるので、今映せる映像があるかで見ると、見張りから外れる。
   useEffect(() => {
     if (!ready || url === null) {
       return;
     }
     let last: { slot: Slot; time: number; since: number } | null = null;
     let reported = false;
-    // pictured は、映像を出した読み込み。組と読み込みの番号で見分ける。
-    let pictured: { slot: Slot; load: number } | null = null;
     const timer = setInterval(() => {
       const slot = activeRef.current;
       const video = slot?.video;
@@ -933,7 +942,7 @@ export function TsPlayer({
         return;
       }
       if (hasPicture(video)) {
-        pictured = { slot, load: slot.load };
+        slot.pictured = true;
       }
       const now = Date.now();
       const watching =
@@ -942,8 +951,7 @@ export function TsPlayer({
         !video.ended &&
         player.state !== 'loading' &&
         player.state !== 'seeking' &&
-        pictured?.slot === slot &&
-        pictured.load === slot.load;
+        slot.pictured;
       if (!watching || last?.slot !== slot || last.time !== video.currentTime) {
         last = { slot, time: video.currentTime, since: now };
         reported = false;

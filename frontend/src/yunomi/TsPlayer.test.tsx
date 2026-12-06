@@ -122,7 +122,8 @@ describe('TsPlayer', () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
-  // フォーク (#2287) は、データが尽きると readyState を HAVE_METADATA に下げる。映像を出した後なら、止まったと通知する。
+  // フォーク (#2287) は、再生位置が戻ったときに中でシークし、readyState を HAVE_METADATA に下げる。映像を出した後なら、
+  // 止まったと通知する。
   test('映像を出した後に、映せる映像がないまま進まなければ、止まったと通知する', async () => {
     // 見張りは、読み込みを始めたときに setInterval を置くので、描く前に時計を差し替える。
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
@@ -162,5 +163,27 @@ describe('TsPlayer', () => {
     });
 
     expect(onError).not.toHaveBeenCalled();
+  });
+
+  // 見張りは 1 秒ごとにしか見ないので、その間に映像が出て、映せる映像がなくなることがある。
+  test('見張りが見る前に映像が出て、映せる映像がなくなっても、進まなければ止まったと通知する', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    const { player, onError } = await renderPlayer();
+    const video = document.querySelector('video');
+    if (video === null) {
+      throw new Error('no video');
+    }
+    act(() => player.setState('converting'));
+
+    act(() => {
+      video.dispatchEvent(new Event('loadeddata'));
+    });
+    playing(video, 11, HTMLMediaElement.HAVE_METADATA);
+    act(() => {
+      vi.advanceTimersByTime(7_000);
+    });
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledWith(new Error('the stream stalled'));
   });
 });
