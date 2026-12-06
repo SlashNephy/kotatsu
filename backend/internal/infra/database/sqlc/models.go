@@ -1173,6 +1173,7 @@ type SystemSetting struct {
 	SleepControlEnabled                    bool
 	CaptionThreads                         int32
 	JikkyoChannels                         []byte
+	PostProcessingWindows                  []byte
 	UpdatedAt                              time.Time
 }
 

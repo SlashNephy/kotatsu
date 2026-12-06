@@ -1256,6 +1256,12 @@ type ComplexityRoot struct {
 		Volume        func(childComplexity int) int
 	}
 
+	PostProcessingWindow struct {
+		End   func(childComplexity int) int
+		Kind  func(childComplexity int) int
+		Start func(childComplexity int) int
+	}
+
 	Preference struct {
 		Key   func(childComplexity int) int
 		Value func(childComplexity int) int
@@ -1836,6 +1842,7 @@ type ComplexityRoot struct {
 		NetworkActivityEnabled                 func(childComplexity int) int
 		NetworkActivityRetentionDays           func(childComplexity int) int
 		NotificationRetentionDays              func(childComplexity int) int
+		PostProcessingWindows                  func(childComplexity int) int
 		RecordingDefaults                      func(childComplexity int) int
 		RecordingDownloadsEnabled              func(childComplexity int) int
 		RuleDefaults                           func(childComplexity int) int
@@ -7674,6 +7681,25 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.PlayerState.Volume(childComplexity), true
 
+	case "PostProcessingWindow.end":
+		if e.ComplexityRoot.PostProcessingWindow.End == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PostProcessingWindow.End(childComplexity), true
+	case "PostProcessingWindow.kind":
+		if e.ComplexityRoot.PostProcessingWindow.Kind == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PostProcessingWindow.Kind(childComplexity), true
+	case "PostProcessingWindow.start":
+		if e.ComplexityRoot.PostProcessingWindow.Start == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PostProcessingWindow.Start(childComplexity), true
+
 	case "Preference.key":
 		if e.ComplexityRoot.Preference.Key == nil {
 			break
@@ -10436,6 +10462,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.SystemSettings.NotificationRetentionDays(childComplexity), true
+	case "SystemSettings.postProcessingWindows":
+		if e.ComplexityRoot.SystemSettings.PostProcessingWindows == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SystemSettings.PostProcessingWindows(childComplexity), true
 	case "SystemSettings.recordingDefaults":
 		if e.ComplexityRoot.SystemSettings.RecordingDefaults == nil {
 			break
@@ -11142,6 +11174,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 			graphql.NewInputUnmarshaler("PlayerCommandInput", ec.unmarshalInputPlayerCommandInput),
 			graphql.NewInputUnmarshaler("PlayerSettingsInput", ec.unmarshalInputPlayerSettingsInput),
 			graphql.NewInputUnmarshaler("PlayerStateInput", ec.unmarshalInputPlayerStateInput),
+			graphql.NewInputUnmarshaler("PostProcessingWindowInput", ec.unmarshalInputPostProcessingWindowInput),
 			graphql.NewInputUnmarshaler("PreferenceInput", ec.unmarshalInputPreferenceInput),
 			graphql.NewInputUnmarshaler("ProgramConditionsInput", ec.unmarshalInputProgramConditionsInput),
 			graphql.NewInputUnmarshaler("ProgramReservationInput", ec.unmarshalInputProgramReservationInput),
@@ -16028,6 +16061,8 @@ type SystemSettings {
   captionThreads: Int!
   "同梱した対応表に重ねる、サービスとニコニコ実況のチャンネルの対応 (設計書 7.4、#1869)。ネットワーク ID とサービス ID の順に並べる。"
   jikkyoChannels: [JikkyoChannelOverride!]!
+  "後処理のジョブを始めてよい時間帯 (設計書 6.1、#2613)。決めた種類だけを、TRANSCODE、CM_DETECT、AUTO_CAPTIONS の順に並べる。決めていない種類は、いつでも始める。"
+  postProcessingWindows: [PostProcessingWindow!]!
   "最後に変えた日時。一度も変えていなければ null。"
   updatedAt: Time
 }
@@ -16108,6 +16143,35 @@ input SystemSettingsInput {
   実況のチャンネルの対応の変更。書いたサービスだけを変え (channelId が null なら消し)、ほかは変えない。対応は 1000 件まで。
   """
   jikkyoChannels: [JikkyoChannelOverrideInput!]
+  "後処理の時間帯の変更 (#2613)。書いた種類だけを変え (start と end が null なら外していつでも始め)、ほかは変えない。"
+  postProcessingWindows: [PostProcessingWindowInput!]
+}
+
+"時間帯を決められる後処理の種類 (#2613)。"
+enum PostProcessingKind {
+  "録画の変換。"
+  TRANSCODE
+  "CM の区間の見分け (録画とライブラリ)。"
+  CM_DETECT
+  "字幕の自動生成 (録画とライブラリ)。"
+  AUTO_CAPTIONS
+}
+
+"""
+後処理のジョブを始めてよい時間帯 (設計書 6.1、#2613)。時刻は表示のタイムゾーンの HH:MM。end が start より前なら、日付をまたぐ。
+始まりは含み、終わりは含まない。時間帯の外では、待っているジョブを始めず、時間帯の次の始まりまで延ばす。動いているジョブは止めない。
+"""
+type PostProcessingWindow {
+  kind: PostProcessingKind!
+  start: String!
+  end: String!
+}
+
+"後処理の時間帯の変更の 1 行 (#2613)。start と end は HH:MM で、同じにはできない。どちらも null なら、時間帯を外す。"
+input PostProcessingWindowInput {
+  kind: PostProcessingKind!
+  start: String
+  end: String
 }
 
 """
@@ -18989,6 +19053,18 @@ func (ec *executionContext) childFields_PlayerState(ctx context.Context, field g
 	return nil, fmt.Errorf("no field named %q was found under type PlayerState", field.Name)
 }
 
+func (ec *executionContext) childFields_PostProcessingWindow(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "kind":
+		return ec.fieldContext_PostProcessingWindow_kind(ctx, field)
+	case "start":
+		return ec.fieldContext_PostProcessingWindow_start(ctx, field)
+	case "end":
+		return ec.fieldContext_PostProcessingWindow_end(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type PostProcessingWindow", field.Name)
+}
+
 func (ec *executionContext) childFields_Preference(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "key":
@@ -19961,6 +20037,8 @@ func (ec *executionContext) childFields_SystemSettings(ctx context.Context, fiel
 		return ec.fieldContext_SystemSettings_captionThreads(ctx, field)
 	case "jikkyoChannels":
 		return ec.fieldContext_SystemSettings_jikkyoChannels(ctx, field)
+	case "postProcessingWindows":
+		return ec.fieldContext_SystemSettings_postProcessingWindows(ctx, field)
 	case "updatedAt":
 		return ec.fieldContext_SystemSettings_updatedAt(ctx, field)
 	}
@@ -44097,6 +44175,75 @@ func (ec *executionContext) fieldContext_PlayerState_keyGroups(_ context.Context
 	return graphql.NewScalarFieldContext("PlayerState", field, false, false, "String")
 }
 
+func (ec *executionContext) _PostProcessingWindow_kind(ctx context.Context, field graphql.CollectedField, obj *model.PostProcessingWindow) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PostProcessingWindow_kind(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Kind, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.PostProcessingKind) graphql.Marshaler {
+			return ec.marshalNPostProcessingKind2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐPostProcessingKind(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PostProcessingWindow_kind(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PostProcessingWindow", field, false, false, "PostProcessingKind")
+}
+
+func (ec *executionContext) _PostProcessingWindow_start(ctx context.Context, field graphql.CollectedField, obj *model.PostProcessingWindow) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PostProcessingWindow_start(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Start, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PostProcessingWindow_start(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PostProcessingWindow", field, false, false, "String")
+}
+
+func (ec *executionContext) _PostProcessingWindow_end(ctx context.Context, field graphql.CollectedField, obj *model.PostProcessingWindow) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PostProcessingWindow_end(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.End, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PostProcessingWindow_end(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PostProcessingWindow", field, false, false, "String")
+}
+
 func (ec *executionContext) _Preference_key(ctx context.Context, field graphql.CollectedField, obj *model.Preference) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -56121,6 +56268,38 @@ func (ec *executionContext) fieldContext_SystemSettings_jikkyoChannels(_ context
 	return fc, nil
 }
 
+func (ec *executionContext) _SystemSettings_postProcessingWindows(ctx context.Context, field graphql.CollectedField, obj *model.SystemSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SystemSettings_postProcessingWindows(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PostProcessingWindows, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.PostProcessingWindow) graphql.Marshaler {
+			return ec.marshalNPostProcessingWindow2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐPostProcessingWindowᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SystemSettings_postProcessingWindows(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SystemSettings",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PostProcessingWindow(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _SystemSettings_updatedAt(ctx context.Context, field graphql.CollectedField, obj *model.SystemSettings) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -61460,6 +61639,62 @@ func UnmarshalPlayerStateInput(ctx context.Context, raw any) (model.PlayerStateI
 	return out, err
 }
 
+func (ec *executionContext) unmarshalInputPostProcessingWindowInput(ctx context.Context, obj any) (model.PostProcessingWindowInput, error) {
+	var it model.PostProcessingWindowInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"kind", "start", "end"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "kind":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("kind"))
+			data, err := ec.unmarshalNPostProcessingKind2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐPostProcessingKind(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Kind = data
+		case "start":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("start"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Start = data
+		case "end":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("end"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.End = data
+		}
+	}
+	return it, nil
+}
+
+// UnmarshalPostProcessingWindowInput unmarshals raw into the PostProcessingWindowInput input type, using the
+// unmarshaler bound to ctx's request. Call it from a resolver to decode an input
+// object that was not passed as a field argument.
+//
+// ctx must come from a gqlgen request; outside one there is no unmarshaler to use
+// and the returned error says so.
+func UnmarshalPostProcessingWindowInput(ctx context.Context, raw any) (model.PostProcessingWindowInput, error) {
+	var out model.PostProcessingWindowInput
+	err := graphql.UnmarshalNamedInputFromContext(ctx, "PostProcessingWindowInput", raw, &out)
+	return out, err
+}
+
 func (ec *executionContext) unmarshalInputPreferenceInput(ctx context.Context, obj any) (model.PreferenceInput, error) {
 	var it model.PreferenceInput
 	if obj == nil {
@@ -62430,7 +62665,7 @@ func (ec *executionContext) unmarshalInputSystemSettingsInput(ctx context.Contex
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"recordingDefaults", "archiveRetentionDays", "notificationRetentionDays", "watchProgressRetentionDays", "networkActivityEnabled", "networkActivityRetentionDays", "ruleDefaults", "mcpEnabled", "dataBroadcastIpEnabled", "externalPlayerUrlsEnabled", "iptvFeedsEnabled", "recordingDownloadsEnabled", "tvtplayChaptersEnabled", "cmDetector", "epgstationApiEnabled", "animeLinkingEnabled", "dramaLinkingEnabled", "commentSources", "drcsReplacements", "timeshiftWhileWatching", "timeshiftWhileWatchingRetentionSeconds", "historyMaxDrops", "auditRetentionDays", "auditClientInfoRetentionDays", "hibpEnabled", "webPushSubject", "thumbnailPreviewsEnabled", "sleepControlEnabled", "captionThreads", "jikkyoChannels"}
+	fieldsInOrder := [...]string{"recordingDefaults", "archiveRetentionDays", "notificationRetentionDays", "watchProgressRetentionDays", "networkActivityEnabled", "networkActivityRetentionDays", "ruleDefaults", "mcpEnabled", "dataBroadcastIpEnabled", "externalPlayerUrlsEnabled", "iptvFeedsEnabled", "recordingDownloadsEnabled", "tvtplayChaptersEnabled", "cmDetector", "epgstationApiEnabled", "animeLinkingEnabled", "dramaLinkingEnabled", "commentSources", "drcsReplacements", "timeshiftWhileWatching", "timeshiftWhileWatchingRetentionSeconds", "historyMaxDrops", "auditRetentionDays", "auditClientInfoRetentionDays", "hibpEnabled", "webPushSubject", "thumbnailPreviewsEnabled", "sleepControlEnabled", "captionThreads", "jikkyoChannels", "postProcessingWindows"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -62647,6 +62882,13 @@ func (ec *executionContext) unmarshalInputSystemSettingsInput(ctx context.Contex
 				return it, err
 			}
 			it.JikkyoChannels = data
+		case "postProcessingWindows":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("postProcessingWindows"))
+			data, err := ec.unmarshalOPostProcessingWindowInput2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐPostProcessingWindowInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.PostProcessingWindows = data
 		}
 	}
 	return it, nil
@@ -71205,6 +71447,49 @@ func (ec *executionContext) _PlayerState(ctx context.Context, sel ast.SelectionS
 	return out
 }
 
+var postProcessingWindowImplementors = []string{"PostProcessingWindow"}
+
+func (ec *executionContext) _PostProcessingWindow(ctx context.Context, sel ast.SelectionSet, obj *model.PostProcessingWindow) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, postProcessingWindowImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PostProcessingWindow")
+		case "kind":
+			out.Values[i] = ec._PostProcessingWindow_kind(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "start":
+			out.Values[i] = ec._PostProcessingWindow_start(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "end":
+			out.Values[i] = ec._PostProcessingWindow_end(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var preferenceImplementors = []string{"Preference"}
 
 func (ec *executionContext) _Preference(ctx context.Context, sel ast.SelectionSet, obj *model.Preference) graphql.Marshaler {
@@ -74913,6 +75198,11 @@ func (ec *executionContext) _SystemSettings(ctx context.Context, sel ast.Selecti
 			}
 		case "jikkyoChannels":
 			out.Values[i] = ec._SystemSettings_jikkyoChannels(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "postProcessingWindows":
+			out.Values[i] = ec._SystemSettings_postProcessingWindows(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
@@ -79277,6 +79567,45 @@ func (ec *executionContext) unmarshalNPlayerStateInput2githubᚗcomᚋSlashNephy
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) unmarshalNPostProcessingKind2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐPostProcessingKind(ctx context.Context, v any) (model.PostProcessingKind, error) {
+	var res model.PostProcessingKind
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNPostProcessingKind2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐPostProcessingKind(ctx context.Context, sel ast.SelectionSet, v model.PostProcessingKind) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) marshalNPostProcessingWindow2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐPostProcessingWindowᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.PostProcessingWindow) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNPostProcessingWindow2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐPostProcessingWindow(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNPostProcessingWindow2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐPostProcessingWindow(ctx context.Context, sel ast.SelectionSet, v *model.PostProcessingWindow) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "PostProcessingWindow!")
+		return graphql.Null
+	}
+	return ec._PostProcessingWindow(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNPostProcessingWindowInput2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐPostProcessingWindowInput(ctx context.Context, v any) (*model.PostProcessingWindowInput, error) {
+	res, err := ec.unmarshalInputPostProcessingWindowInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) marshalNPreference2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐPreferenceᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.Preference) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -81733,6 +82062,23 @@ func (ec *executionContext) marshalOOAuthAuthorization2ᚖgithubᚗcomᚋSlashNe
 		return graphql.Null
 	}
 	return ec._OAuthAuthorization(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOPostProcessingWindowInput2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐPostProcessingWindowInputᚄ(ctx context.Context, v any) ([]*model.PostProcessingWindowInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	vSlice := graphql.CoerceList(v)
+	var err error
+	res := make([]*model.PostProcessingWindowInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNPostProcessingWindowInput2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐPostProcessingWindowInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
 }
 
 func (ec *executionContext) unmarshalOPreferenceInput2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐPreferenceInputᚄ(ctx context.Context, v any) ([]*model.PreferenceInput, error) {

@@ -19,7 +19,7 @@ UPDATE system_settings SET recording_defaults = @recording_defaults, archive_ret
   history_max_drops = @history_max_drops, audit_retention_days = @audit_retention_days,
   audit_client_info_retention_days = @audit_client_info_retention_days, hibp_enabled = @hibp_enabled, web_push_subject = @web_push_subject,
   thumbnail_previews_enabled = @thumbnail_previews_enabled, sleep_control_enabled = @sleep_control_enabled, caption_threads = @caption_threads,
-  jikkyo_channels = @jikkyo_channels,
+  jikkyo_channels = @jikkyo_channels, post_processing_windows = @post_processing_windows,
   updated_at = @now
 WHERE id = 1
 RETURNING *;
@@ -39,3 +39,7 @@ SELECT id, hidden, sort_order FROM services WHERE id = @id FOR UPDATE;
 -- name: UpdateServiceDisplay :exec
 -- 番組表に出さないマークと、並び順の上書きを変える。EPG の同期は、この 2 つを上書きしない (設計書 8.2)。
 UPDATE services SET hidden = @hidden, sort_order = sqlc.narg(sort_order), updated_at = @now WHERE id = @id;
+
+-- name: GetPostProcessingWindows :one
+-- 後処理のジョブを始めてよい時間帯 (#2613)。ジョブを始めるたびに読むので、この列だけを読む。行がなければ、いつでも始める。
+SELECT post_processing_windows FROM system_settings WHERE id = 1;

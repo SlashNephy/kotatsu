@@ -10,8 +10,20 @@ import (
 	"time"
 )
 
+const getPostProcessingWindows = `-- name: GetPostProcessingWindows :one
+SELECT post_processing_windows FROM system_settings WHERE id = 1
+`
+
+// 後処理のジョブを始めてよい時間帯 (#2613)。ジョブを始めるたびに読むので、この列だけを読む。行がなければ、いつでも始める。
+func (q *Queries) GetPostProcessingWindows(ctx context.Context) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getPostProcessingWindows)
+	var post_processing_windows []byte
+	err := row.Scan(&post_processing_windows)
+	return post_processing_windows, err
+}
+
 const getSystemSettings = `-- name: GetSystemSettings :one
-SELECT id, recording_defaults, archive_retention_days, notification_retention_days, watch_progress_retention_days, network_activity_enabled, network_activity_enabled_at, network_activity_retention_days, mcp_enabled, data_broadcast_ip_enabled, external_player_urls_enabled, iptv_feeds_enabled, recording_downloads_enabled, cm_detector, tvtplay_chapters_enabled, epgstation_api_enabled, anime_linking_enabled, drama_linking_enabled, comment_sources, rule_defaults, drcs_replacements, timeshift_while_watching, timeshift_while_watching_retention_seconds, history_max_drops, audit_retention_days, audit_client_info_retention_days, hibp_enabled, web_push_subject, thumbnail_previews_enabled, sleep_control_enabled, caption_threads, jikkyo_channels, updated_at FROM system_settings WHERE id = 1
+SELECT id, recording_defaults, archive_retention_days, notification_retention_days, watch_progress_retention_days, network_activity_enabled, network_activity_enabled_at, network_activity_retention_days, mcp_enabled, data_broadcast_ip_enabled, external_player_urls_enabled, iptv_feeds_enabled, recording_downloads_enabled, cm_detector, tvtplay_chapters_enabled, epgstation_api_enabled, anime_linking_enabled, drama_linking_enabled, comment_sources, rule_defaults, drcs_replacements, timeshift_while_watching, timeshift_while_watching_retention_seconds, history_max_drops, audit_retention_days, audit_client_info_retention_days, hibp_enabled, web_push_subject, thumbnail_previews_enabled, sleep_control_enabled, caption_threads, jikkyo_channels, post_processing_windows, updated_at FROM system_settings WHERE id = 1
 `
 
 func (q *Queries) GetSystemSettings(ctx context.Context) (SystemSetting, error) {
@@ -50,6 +62,7 @@ func (q *Queries) GetSystemSettings(ctx context.Context) (SystemSetting, error) 
 		&i.SleepControlEnabled,
 		&i.CaptionThreads,
 		&i.JikkyoChannels,
+		&i.PostProcessingWindows,
 		&i.UpdatedAt,
 	)
 	return i, err
@@ -89,7 +102,7 @@ const lockSystemSettings = `-- name: LockSystemSettings :one
 INSERT INTO system_settings (id, recording_defaults, archive_retention_days, updated_at)
 VALUES (1, '{}', $1, $2)
 ON CONFLICT (id) DO UPDATE SET id = system_settings.id
-RETURNING id, recording_defaults, archive_retention_days, notification_retention_days, watch_progress_retention_days, network_activity_enabled, network_activity_enabled_at, network_activity_retention_days, mcp_enabled, data_broadcast_ip_enabled, external_player_urls_enabled, iptv_feeds_enabled, recording_downloads_enabled, cm_detector, tvtplay_chapters_enabled, epgstation_api_enabled, anime_linking_enabled, drama_linking_enabled, comment_sources, rule_defaults, drcs_replacements, timeshift_while_watching, timeshift_while_watching_retention_seconds, history_max_drops, audit_retention_days, audit_client_info_retention_days, hibp_enabled, web_push_subject, thumbnail_previews_enabled, sleep_control_enabled, caption_threads, jikkyo_channels, updated_at
+RETURNING id, recording_defaults, archive_retention_days, notification_retention_days, watch_progress_retention_days, network_activity_enabled, network_activity_enabled_at, network_activity_retention_days, mcp_enabled, data_broadcast_ip_enabled, external_player_urls_enabled, iptv_feeds_enabled, recording_downloads_enabled, cm_detector, tvtplay_chapters_enabled, epgstation_api_enabled, anime_linking_enabled, drama_linking_enabled, comment_sources, rule_defaults, drcs_replacements, timeshift_while_watching, timeshift_while_watching_retention_seconds, history_max_drops, audit_retention_days, audit_client_info_retention_days, hibp_enabled, web_push_subject, thumbnail_previews_enabled, sleep_control_enabled, caption_threads, jikkyo_channels, post_processing_windows, updated_at
 `
 
 type LockSystemSettingsParams struct {
@@ -134,6 +147,7 @@ func (q *Queries) LockSystemSettings(ctx context.Context, arg LockSystemSettings
 		&i.SleepControlEnabled,
 		&i.CaptionThreads,
 		&i.JikkyoChannels,
+		&i.PostProcessingWindows,
 		&i.UpdatedAt,
 	)
 	return i, err
@@ -190,10 +204,10 @@ UPDATE system_settings SET recording_defaults = $1, archive_retention_days = $2,
   history_max_drops = $23, audit_retention_days = $24,
   audit_client_info_retention_days = $25, hibp_enabled = $26, web_push_subject = $27,
   thumbnail_previews_enabled = $28, sleep_control_enabled = $29, caption_threads = $30,
-  jikkyo_channels = $31,
-  updated_at = $32
+  jikkyo_channels = $31, post_processing_windows = $32,
+  updated_at = $33
 WHERE id = 1
-RETURNING id, recording_defaults, archive_retention_days, notification_retention_days, watch_progress_retention_days, network_activity_enabled, network_activity_enabled_at, network_activity_retention_days, mcp_enabled, data_broadcast_ip_enabled, external_player_urls_enabled, iptv_feeds_enabled, recording_downloads_enabled, cm_detector, tvtplay_chapters_enabled, epgstation_api_enabled, anime_linking_enabled, drama_linking_enabled, comment_sources, rule_defaults, drcs_replacements, timeshift_while_watching, timeshift_while_watching_retention_seconds, history_max_drops, audit_retention_days, audit_client_info_retention_days, hibp_enabled, web_push_subject, thumbnail_previews_enabled, sleep_control_enabled, caption_threads, jikkyo_channels, updated_at
+RETURNING id, recording_defaults, archive_retention_days, notification_retention_days, watch_progress_retention_days, network_activity_enabled, network_activity_enabled_at, network_activity_retention_days, mcp_enabled, data_broadcast_ip_enabled, external_player_urls_enabled, iptv_feeds_enabled, recording_downloads_enabled, cm_detector, tvtplay_chapters_enabled, epgstation_api_enabled, anime_linking_enabled, drama_linking_enabled, comment_sources, rule_defaults, drcs_replacements, timeshift_while_watching, timeshift_while_watching_retention_seconds, history_max_drops, audit_retention_days, audit_client_info_retention_days, hibp_enabled, web_push_subject, thumbnail_previews_enabled, sleep_control_enabled, caption_threads, jikkyo_channels, post_processing_windows, updated_at
 `
 
 type UpdateSystemSettingsParams struct {
@@ -228,6 +242,7 @@ type UpdateSystemSettingsParams struct {
 	SleepControlEnabled                    bool
 	CaptionThreads                         int32
 	JikkyoChannels                         []byte
+	PostProcessingWindows                  []byte
 	Now                                    time.Time
 }
 
@@ -264,6 +279,7 @@ func (q *Queries) UpdateSystemSettings(ctx context.Context, arg UpdateSystemSett
 		arg.SleepControlEnabled,
 		arg.CaptionThreads,
 		arg.JikkyoChannels,
+		arg.PostProcessingWindows,
 		arg.Now,
 	)
 	var i SystemSetting
@@ -300,6 +316,7 @@ func (q *Queries) UpdateSystemSettings(ctx context.Context, arg UpdateSystemSett
 		&i.SleepControlEnabled,
 		&i.CaptionThreads,
 		&i.JikkyoChannels,
+		&i.PostProcessingWindows,
 		&i.UpdatedAt,
 	)
 	return i, err

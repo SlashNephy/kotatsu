@@ -41,7 +41,7 @@ func newExtractARIBCaptionsCommand(opts *Options, connect func(ctx context.Conte
 			if dryRun {
 				return printPendingARIBCaptions(out, recordings)
 			}
-			inserter, err := jobs.NewClient(pool, opts.Logger, &jobs.Options{PollOnly: cfg.Database.Pooler, Workers: nil, PeriodicJobs: nil})
+			inserter, err := jobs.NewClient(pool, opts.Logger, &jobs.Options{PollOnly: cfg.Database.Pooler, Workers: nil, PeriodicJobs: nil, Middleware: nil})
 			if err != nil {
 				return err
 			}

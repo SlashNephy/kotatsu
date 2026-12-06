@@ -48,7 +48,7 @@ func newRedetectCMCommand(opts *Options, connect func(ctx context.Context) (*con
 			if dryRun {
 				return printOutdatedCM(out, detector, version, recordings, fromMaterials)
 			}
-			inserter, err := jobs.NewClient(pool, opts.Logger, &jobs.Options{PollOnly: cfg.Database.Pooler, Workers: nil, PeriodicJobs: nil})
+			inserter, err := jobs.NewClient(pool, opts.Logger, &jobs.Options{PollOnly: cfg.Database.Pooler, Workers: nil, PeriodicJobs: nil, Middleware: nil})
 			if err != nil {
 				return err
 			}

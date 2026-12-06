@@ -228,7 +228,7 @@ func newImportFilesCommand(opts *Options, connect func(ctx context.Context) (*co
 					return err
 				}
 			}
-			inserter, err := jobs.NewClient(pool, opts.Logger, &jobs.Options{PollOnly: cfg.Database.Pooler, Workers: nil, PeriodicJobs: nil})
+			inserter, err := jobs.NewClient(pool, opts.Logger, &jobs.Options{PollOnly: cfg.Database.Pooler, Workers: nil, PeriodicJobs: nil, Middleware: nil})
 			if err != nil {
 				return err
 			}
@@ -393,7 +393,7 @@ func importEPGStation(
 		return nil, err
 	}
 
-	inserter, err := jobs.NewClient(pool, opts.Logger, &jobs.Options{PollOnly: db.Pooler, Workers: nil, PeriodicJobs: nil})
+	inserter, err := jobs.NewClient(pool, opts.Logger, &jobs.Options{PollOnly: db.Pooler, Workers: nil, PeriodicJobs: nil, Middleware: nil})
 	if err != nil {
 		return nil, err
 	}

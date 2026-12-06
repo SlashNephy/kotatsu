@@ -16,6 +16,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivermigrate"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 )
@@ -62,6 +63,8 @@ type Options struct {
 	Workers *river.Workers
 	// PeriodicJobs は定期ジョブ。River のリーダーになったクライアントだけが投入する。Workers が nil なら使わない。
 	PeriodicJobs []*river.PeriodicJob
+	// Middleware は、ジョブを実行するときに通すミドルウェア (後処理の時間帯、#2613 など)。Workers が nil なら使わない。
+	Middleware []rivertype.Middleware
 }
 
 // NewClient は River のクライアントを作る。ジョブを実行するには、Workers を与えて Start を呼ぶ。
@@ -83,6 +86,7 @@ func NewClient(pool *pgxpool.Pool, logger *slog.Logger, opts *Options) (*Client,
 			QueueBackup:         {MaxWorkers: 1},
 		}
 		config.PeriodicJobs = opts.PeriodicJobs
+		config.Middleware = opts.Middleware
 	}
 
 	client, err := river.NewClient(riverpgxv5.New(pool), config)
