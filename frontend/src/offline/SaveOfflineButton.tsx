@@ -21,7 +21,7 @@ type Props = {
   videoFormat: string;
 };
 
-// SaveOfflineButton は、録画の詳細に置く「端末に保存」の操作 (#480)。保存している間は進み具合と中止のボタンを、
+// SaveOfflineButton は、録画の詳細に置く「オフライン保存」の操作 (#480)。保存している間は進み具合と中止のボタンを、
 // 保存した後は端末での再生と、端末から消すボタンを出す。保存しても見られない端末と録画では、何も出さない。
 export function SaveOfflineButton({ source, videoFormat }: Props) {
   const support = offlineSupport(globalThis, detectCapabilities().convert, videoFormat);
@@ -32,7 +32,7 @@ export function SaveOfflineButton({ source, videoFormat }: Props) {
   return <SaveOffline source={source} />;
 }
 
-// useSaveOffline は、「端末に保存」をメニューの項目などから始められるよう、保存できるかと、保存を始める関数を返す。
+// useSaveOffline は、「オフライン保存」をメニューの項目などから始められるよう、保存できるかと、保存を始める関数を返す。
 // source が null の録画 (録画中など) と、保存しても見られない端末と録画では、保存できないとする。
 export function useSaveOffline(source: SaveSource | null, videoFormat: string) {
   const support = offlineSupport(globalThis, detectCapabilities().convert, videoFormat);
@@ -53,7 +53,7 @@ export function useSaveOffline(source: SaveSource | null, videoFormat: string) {
   };
 }
 
-// SaveOfflineStatus は、「端末に保存」を始めた後の様子 (進み具合と中止、保存した録画の再生と消す操作、失敗) を出す。
+// SaveOfflineStatus は、「オフライン保存」を始めた後の様子 (進み具合と中止、保存した録画の再生と消す操作、失敗) を出す。
 // 保存を始める操作は出さない。保存しても見られない端末と録画では、何も出さない。
 export function SaveOfflineStatus({ source, videoFormat }: Props) {
   const support = offlineSupport(globalThis, detectCapabilities().convert, videoFormat);

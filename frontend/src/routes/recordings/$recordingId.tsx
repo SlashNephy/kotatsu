@@ -541,7 +541,7 @@ function Recording({ recordingId }: { recordingId: string }) {
                   </Menu>
                 )}
               </Button.Group>
-              {/* 「端末に保存」と、その ▾ のメニューの「ダウンロード」。ダウンロードはセグメントをつないだ 1 つのファイルとして保存させる。
+              {/* 「オフライン保存」と、その ▾ のメニューの「ダウンロード」。ダウンロードはセグメントをつないだ 1 つのファイルとして保存させる。
                   録画中は長さが決まらないので出さない。管理者が録画のダウンロードを有効にしていなければ出さない (#1762)。 */}
               <SaveButtons
                 downloadHref={
@@ -695,7 +695,7 @@ function Recording({ recordingId }: { recordingId: string }) {
                 {t('recordings.downloadTvtplayChapter')}
               </Button>
             )}
-          {/* 端末に保存している間の進み具合と、保存した録画の再生と消す操作 (#480)。保存は「再生」の右の「端末に保存」から始める。 */}
+          {/* 端末に保存している間の進み具合と、保存した録画の再生と消す操作 (#480)。保存は「再生」の右の「オフライン保存」から始める。 */}
           {saveSource !== null && (
             <SaveOfflineStatus source={saveSource} videoFormat={recording.videoFormat} />
           )}
@@ -1134,7 +1134,7 @@ type SaveButtonsProps = {
   videoFormat: string;
 };
 
-// SaveButtons は、「再生」の右に置く「端末に保存」(#480) と、その ▾ のメニューの「ダウンロード」。
+// SaveButtons は、「再生」の右に置く「オフライン保存」(#480) と、その ▾ のメニューの「ダウンロード」。
 // 端末に保存できない (保存した後、保存しても見られない端末や録画) ときは、「ダウンロード」をボタンで出す。
 // どちらもできなければ、何も出さない。
 // スマートフォンの幅 (576px 未満) では「再生」と三点のメニューと 1 行に収めるため、ボタンを絵だけにする。
