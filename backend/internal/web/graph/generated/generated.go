@@ -201,6 +201,7 @@ type ComplexityRoot struct {
 		NextEpisode      func(childComplexity int) int
 		Progress         func(childComplexity int) int
 		RecentBroadcasts func(childComplexity int) int
+		RecentMaxEpisode func(childComplexity int) int
 		RecordedEpisodes func(childComplexity int) int
 		Season           func(childComplexity int) int
 		SeasonYear       func(childComplexity int) int
@@ -2894,6 +2895,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.AnimeLibraryWork.RecentBroadcasts(childComplexity), true
+	case "AnimeLibraryWork.recentMaxEpisode":
+		if e.ComplexityRoot.AnimeLibraryWork.RecentMaxEpisode == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnimeLibraryWork.RecentMaxEpisode(childComplexity), true
 	case "AnimeLibraryWork.recordedEpisodes":
 		if e.ComplexityRoot.AnimeLibraryWork.RecordedEpisodes == nil {
 			break
@@ -11847,6 +11854,11 @@ type AnimeLibraryWork {
   recordedEpisodes: [AnimeLibraryRecordedEpisode!]!
   "この 1 週間に始まった放送のうち、本放送と再放送それぞれの最も新しいもの (#1233)。新しい順に並べる。"
   recentBroadcasts: [AnimeLibraryPastBroadcast!]!
+  """
+  この 1 週間に始まった放送の話数のうち最も大きいもの (#2630)。次の話が放送されたかを決めるのに使う。局によって放送が遅れるので、
+  最も新しい放送ではなく、すべての放送から求める。話数のある放送がなければ null。
+  """
+  recentMaxEpisode: Float
 }
 
 """
@@ -17142,6 +17154,8 @@ func (ec *executionContext) childFields_AnimeLibraryWork(ctx context.Context, fi
 		return ec.fieldContext_AnimeLibraryWork_recordedEpisodes(ctx, field)
 	case "recentBroadcasts":
 		return ec.fieldContext_AnimeLibraryWork_recentBroadcasts(ctx, field)
+	case "recentMaxEpisode":
+		return ec.fieldContext_AnimeLibraryWork_recentMaxEpisode(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type AnimeLibraryWork", field.Name)
 }
@@ -25288,6 +25302,29 @@ func (ec *executionContext) fieldContext_AnimeLibraryWork_recentBroadcasts(_ con
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _AnimeLibraryWork_recentMaxEpisode(ctx context.Context, field graphql.CollectedField, obj *model.AnimeLibraryWork) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnimeLibraryWork_recentMaxEpisode(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.RecentMaxEpisode, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *float64) graphql.Marshaler {
+			return ec.marshalOFloat2ᚖfloat64(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_AnimeLibraryWork_recentMaxEpisode(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AnimeLibraryWork", field, false, false, "Float")
 }
 
 func (ec *executionContext) _AnimeRecordApp_destination(ctx context.Context, field graphql.CollectedField, obj *model.AnimeRecordApp) (ret graphql.Marshaler) {
@@ -63914,6 +63951,11 @@ func (ec *executionContext) _AnimeLibraryWork(ctx context.Context, sel ast.Selec
 		case "recentBroadcasts":
 			out.Values[i] = ec._AnimeLibraryWork_recentBroadcasts(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "recentMaxEpisode":
+			out.Values[i] = ec._AnimeLibraryWork_recentMaxEpisode(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		default:

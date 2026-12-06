@@ -2864,6 +2864,7 @@
     "recorded": "Recordings",
     "recordingCount": "{{label}} ({{count}})",
     "moreRecorded": "{{count}} more",
+    "menu": "Menu for {{title}}",
     "rerun": "Rerun",
     "seasonFilter": "Season",
     "allSeasons": "All seasons",

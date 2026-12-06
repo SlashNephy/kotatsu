@@ -288,6 +288,9 @@ type AnimeLibraryWork struct {
 	RecordedEpisodes []*AnimeLibraryRecordedEpisode `json:"recordedEpisodes"`
 	// この 1 週間に始まった放送のうち、本放送と再放送それぞれの最も新しいもの (#1233)。新しい順に並べる。
 	RecentBroadcasts []*AnimeLibraryPastBroadcast `json:"recentBroadcasts"`
+	// この 1 週間に始まった放送の話数のうち最も大きいもの (#2630)。次の話が放送されたかを決めるのに使う。局によって放送が遅れるので、
+	// 最も新しい放送ではなく、すべての放送から求める。話数のある放送がなければ null。
+	RecentMaxEpisode *float64 `json:"recentMaxEpisode,omitempty"`
 }
 
 // 管理者が記録先に登録したアプリ (#927)。クライアントシークレットは返さない。

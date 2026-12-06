@@ -1,0 +1,48 @@
+/* 作品のカード (#2632)。作品の画像をぼかしてカード全体に敷き、その上にカードの地の色を半透明に重ねて、本文を読めるようにする。 */
+.card {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* カード全体に敷く、ぼかした画像。ぼかした縁が薄くならないよう、カードより少し大きくする。 */
+.backdrop {
+  position: absolute;
+  inset: -32px;
+  z-index: -2;
+  width: calc(100% + 64px);
+  height: calc(100% + 64px);
+  object-fit: cover;
+  filter: blur(24px);
+}
+
+.veil {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: color-mix(in srgb, var(--mantine-color-body) 72%, transparent);
+}
+
+/* 左の枠。カードの高さいっぱいに出し、作品の画像を枠いっぱいに広げて、はみ出す部分を切り取る。
+   幅は広い画面のカードの高さで、枠が作品の画像に多い 5:7 に近くなるようにし、切り取る部分を少なくする。 */
+.poster {
+  position: relative;
+  flex: none;
+  width: 112px;
+  overflow: hidden;
+}
+
+/* Mantine の sm (48em) から、カードを横に 2 枚並べる。 */
+@media (min-width: 48em) {
+  .poster {
+    width: 176px;
+  }
+}
+
+.poster img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}

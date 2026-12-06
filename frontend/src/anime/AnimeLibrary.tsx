@@ -1,11 +1,11 @@
 import {
+  ActionIcon,
   Alert,
   Anchor,
   Badge,
   Button,
   Card,
   Group,
-  Image,
   Menu,
   SimpleGrid,
   Stack,
@@ -13,7 +13,15 @@ import {
   Title,
 } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
-import { CalendarCheck, ListChecks, ListPlus, Play, Search } from 'lucide-react';
+import {
+  CalendarCheck,
+  EllipsisVertical,
+  ExternalLink,
+  ListChecks,
+  ListPlus,
+  Play,
+  Search,
+} from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -26,13 +34,14 @@ import { broadcastDay, dateOf } from '../guide/layout';
 import { ServiceLabel } from '../guide/ServiceLabel';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { RecordAnimeButton } from './RecordAnimeButton';
+import classes from './WorkCard.module.css';
 import type {
   AnimeLibraryQuery,
   AnimeLibraryQuery$data,
 } from './__generated__/AnimeLibraryQuery.graphql';
 import type { AnimeLibraryCreateRuleMutation } from './__generated__/AnimeLibraryCreateRuleMutation.graphql';
 import type { AnimeLibraryReserveMutation } from './__generated__/AnimeLibraryReserveMutation.graphql';
-import { nextBroadcastOf, periodOf, sortWorks, type Period } from './library';
+import { episodeAired, nextBroadcastOf, periodOf, sortWorks, type Period } from './library';
 import { matchesFilters, type LibraryFilters } from './status';
 import { searchURL, type StreamingService } from './streaming';
 
@@ -45,8 +54,9 @@ const dateTimeFormat = zonedFormat({
   hourCycle: 'h23',
 });
 
-// maxRecordedEpisodes は、カードに並べる、録画のある話の数の上限。残りは数だけを示す。
-const maxRecordedEpisodes = 6;
+// maxRecordedEpisodes は、カードに並べる、まだ見ていない録画の数の上限。次に見る話が分かるよう、最も古い話の 1 件だけにし、
+// 残りは数だけを示す (#2631)。
+const maxRecordedEpisodes = 1;
 
 type Work = AnimeLibraryQuery$data['animeLibrary']['works'][number];
 type RecordedEpisode = Work['recordedEpisodes'][number];
@@ -131,6 +141,7 @@ export function AnimeLibrary({
                 }
               }
             }
+            recentMaxEpisode
             recentBroadcasts {
               startAt
               rerun
@@ -298,7 +309,12 @@ export function AnimeLibrary({
       {works.length === 0 ? (
         <EmptyState icon={ListChecks} title={t('anime.empty')} />
       ) : (
-        <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="sm">
+        <SimpleGrid
+          cols={{ base: 1, sm: 2 }}
+          spacing="sm"
+          // どのカードも、最も高いカードの高さにそろえる (#2632)。
+          style={{ gridAutoRows: '1fr' }}
+        >
           {works.map((work) => {
             const tid = work.tid;
             const covered = tid == null ? undefined : candidates.get(tid);
@@ -358,46 +374,97 @@ function WorkCard({
   const broadcast = nextBroadcastOf(work, excludeReruns);
   const period = periodOf(work, now, excludeReruns);
   const periodColor = periodColors[period];
-  // 見終えた話数が分かれば、まだ見ていない話の録画だけを並べる。分からなければ、見たかを示さずにすべて並べる。
-  const recorded = work.recordedEpisodes.filter((episode) => episode.watched !== true);
+  // 見終えた話数が分かれば、まだ見ていない話の録画から選ぶ。分からなければ、見たかを示さずにすべての録画から選ぶ。
+  const recorded = work.recordedEpisodes
+    .filter((episode) => episode.watched !== true)
+    .toSorted((a, b) => (a.countStart ?? 0) - (b.countStart ?? 0));
   const shown = recorded.slice(0, maxRecordedEpisodes);
+  // 次の話の放送がこれから始まるときは、見たことを記録するボタンを出さない (#2630)。
+  const nextAired = next?.number != null && episodeAired(work, next.number, now);
 
   // 作品の画像がなければ (読めなければ)、その作品の最も新しい録画の代表画像を出す (#1235)。
   const thumbnail = work.recordedEpisodes.findLast(
     (episode) => episode.recording.thumbnailUrl != null,
   )?.recording.thumbnailUrl;
-  // 作品の画像も代わりの代表画像も読めなければ、画像の枠を出さない。
-  const [imageFailed, setImageFailed] = useState(false);
-  const image = imageFailed ? undefined : (work.imageUrl ?? thumbnail);
+  // failed は、読めなかった画像の URL。作品の画像が読めなければ代わりの代表画像を、それも読めなければ画像を出さない (#1433)。
+  const [failed, setFailed] = useState<readonly string[]>([]);
+  const poster =
+    work.imageUrl != null && !failed.includes(work.imageUrl) ? work.imageUrl : undefined;
+  const image =
+    poster ?? (thumbnail != null && !failed.includes(thumbnail) ? thumbnail : undefined);
+  const fail = (url: string) => setFailed((prev) => (prev.includes(url) ? prev : [...prev, url]));
 
   return (
-    <Card component="section" withBorder padding="sm" aria-label={work.title}>
-      {image != null && (
-        <Card.Section mb="xs">
-          <Image
-            src={image}
-            fallbackSrc={thumbnail ?? undefined}
-            h={140}
-            fit="cover"
+    <Card
+      component="section"
+      withBorder
+      padding={0}
+      aria-label={work.title}
+      className={poster != null ? classes.card : undefined}
+    >
+      {/* 作品の画像がなく、録画の代表画像 (横長) を出すときは、今までどおりカードの上に横長に出す。 */}
+      {poster == null && image != null && (
+        <img
+          src={image}
+          alt=""
+          loading="lazy"
+          style={{ display: 'block', width: '100%', height: 140, objectFit: 'cover' }}
+          onError={() => fail(image)}
+        />
+      )}
+      {/* 作品の画像をぼかしてカード全体に敷き、地の色を半透明に重ねる。 */}
+      {poster != null && (
+        <>
+          <img
+            className={classes.backdrop}
+            src={poster}
             alt=""
             loading="lazy"
-            // 作品の画像が読めなければ、Image が代わりの代表画像に替える。代表画像 (作品の画像がなくて最初から出したものを含む) も
-            // 読めなければ、壊れた画像の枠を残さないよう、枠を消す (#1433)。
-            onError={(event) => {
-              if (thumbnail == null || event.currentTarget.getAttribute('src') === thumbnail) {
-                setImageFailed(true);
-              }
-            }}
+            aria-hidden
+            onError={() => fail(poster)}
           />
-        </Card.Section>
+          <div className={classes.veil} />
+        </>
       )}
-      <Stack gap="xs">
-        <Stack gap={4}>
-          <Group gap="xs" wrap="nowrap" justify="space-between" align="flex-start">
-            <Group gap={4} style={{ minWidth: 0 }}>
-              <Title order={3} size="h5">
+      <Group gap={0} wrap="nowrap" align="stretch" flex={1}>
+        {/* 作品の画像はカードの高さいっぱいの左の枠に、枠いっぱいに広げて出す (#2632)。 */}
+        {poster != null && (
+          <div className={classes.poster}>
+            <img
+              src={poster}
+              alt=""
+              loading="lazy"
+              // 作品の画像が読めなければ、代わりの代表画像に替える。代表画像も読めなければ、画像を出さない (#1433)。
+              onError={() => fail(poster)}
+            />
+          </div>
+        )}
+        <Stack gap="xs" flex={1} miw={0} p="sm">
+          <Stack gap={4}>
+            <Group gap="xs" wrap="nowrap" justify="space-between" align="flex-start">
+              {/* タイトルは 2 行までにし、1 行でも 2 行分の高さを取って、カードの高さをそろえる (#2629)。 */}
+              <Title order={3} size="h5" lineClamp={2} mih="2lh" style={{ minWidth: 0 }}>
                 {work.title}
               </Title>
+              <Group gap={4} wrap="nowrap" flex="none">
+                {covered && (
+                  <Badge
+                    size="sm"
+                    color="teal"
+                    variant="light"
+                    tt="none"
+                    flex="none"
+                    leftSection={<CalendarCheck size={12} aria-hidden />}
+                  >
+                    {t('reservations.wishlist.covered')}
+                  </Badge>
+                )}
+                {/* 配信で探すのと、Annict と AniList の作品のページは、タイトルの右のメニューにまとめる (#2633)。 */}
+                <WorkMenu title={work.title} services={streaming} sources={work.sources} />
+              </Group>
+            </Group>
+            {/* 放送の時期と再放送のバッジは、タイトルを 2 行の枠に収めるため、年と話数の行の先頭に並べる。 */}
+            <Group gap={4} wrap="wrap">
               {periodColor !== undefined && (
                 <Badge size="sm" color={periodColor} variant="light" tt="none">
                   {t(`anime.period.${period}`)}
@@ -408,140 +475,104 @@ function WorkCard({
                   {t('anime.rerun')}
                 </Badge>
               )}
-            </Group>
-            {covered && (
-              <Badge
-                size="sm"
-                color="teal"
-                variant="light"
-                tt="none"
-                flex="none"
-                leftSection={<CalendarCheck size={12} aria-hidden />}
-              >
-                {t('reservations.wishlist.covered')}
-              </Badge>
-            )}
-          </Group>
-          <Group gap={4}>
-            {streaming.length > 0 && <StreamingMenu title={work.title} services={streaming} />}
-            {work.sources.map((source) => (
-              <Badge
-                key={`${source.destination}:${source.workId}`}
-                component="a"
-                href={source.url}
-                target="_blank"
-                rel="noreferrer"
-                variant="light"
-                size="sm"
-                tt="none"
-                style={{ cursor: 'pointer' }}
-              >
-                {t('reservations.wishlist.source', {
-                  destination:
-                    destinationNames[
-                      source.destination.toLowerCase() as AnimeRecordDestinationName
-                    ],
-                  status:
-                    source.status === 'WATCHING'
-                      ? t('reservations.wishlist.status.WATCHING')
-                      : t('reservations.wishlist.status.WANNA_WATCH'),
-                })}
-              </Badge>
-            ))}
-          </Group>
-          <Text size="xs" c="dimmed">
-            {[
-              work.seasonYear != null &&
-                (work.season != null
-                  ? t('anime.season', {
-                      year: work.seasonYear,
-                      season: seasonLabel(t, work.season),
-                    })
-                  : t('anime.year', { year: work.seasonYear })),
-              // まだ見ていない作品は、見終えた話数の代わりに全話数を出す。
-              work.progress != null && work.progress > 0
-                ? work.episodesCount != null
-                  ? t('anime.progressOf', { progress: work.progress, total: work.episodesCount })
-                  : t('anime.progress', { progress: work.progress })
-                : work.episodesCount != null && t('anime.total', { total: work.episodesCount }),
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </Text>
-        </Stack>
-        <Text size="sm">
-          {next == null
-            ? t('anime.noNext')
-            : t('anime.next', {
-                episode:
-                  next.numberText ??
-                  (next.number != null ? t('anime.episode', { number: next.number }) : ''),
-                title: next.title != null ? `「${next.title}」` : '',
-              })}
-        </Text>
-        {broadcast == null ? (
-          <Text size="xs" c="dimmed">
-            {t('anime.noBroadcast')}
-          </Text>
-        ) : (
-          <Broadcast
-            broadcast={broadcast}
-            now={now}
-            canEdit={canEdit}
-            pending={pending}
-            busy={busy}
-            onReserve={onReserve}
-          />
-        )}
-        {work.tid != null && next?.number != null && (
-          <Group gap="xs">
-            {/* 次の話が進んだら、記録を頼んだ表示を消して、次の話のボタンにする。 */}
-            <RecordAnimeButton
-              key={next.number}
-              input={{ tid: work.tid, episode: next.number, title: work.title }}
-              label={t('anime.record.next', {
-                episode: t('anime.episode', { number: next.number }),
-              })}
-            />
-          </Group>
-        )}
-        {recorded.length > 0 && (
-          <Stack gap={4}>
-            <Text size="xs" c="dimmed">
-              {recorded.some((episode) => episode.watched === false)
-                ? t('anime.unwatched')
-                : t('anime.recorded')}
-            </Text>
-            <Group gap={4}>
-              {shown.map((episode) => (
-                <RecordedEpisodeButton
-                  key={`${episode.countStart}-${episode.countEnd}`}
-                  episode={episode}
-                />
-              ))}
-              {recorded.length > shown.length && (
-                <Text size="xs" c="dimmed">
-                  {t('anime.moreRecorded', { count: recorded.length - shown.length })}
-                </Text>
-              )}
+              <Text size="xs" c="dimmed">
+                {[
+                  work.seasonYear != null &&
+                    (work.season != null
+                      ? t('anime.season', {
+                          year: work.seasonYear,
+                          season: seasonLabel(t, work.season),
+                        })
+                      : t('anime.year', { year: work.seasonYear })),
+                  // まだ見ていない作品は、見終えた話数の代わりに全話数を出す。
+                  work.progress != null && work.progress > 0
+                    ? work.episodesCount != null
+                      ? t('anime.progressOf', {
+                          progress: work.progress,
+                          total: work.episodesCount,
+                        })
+                      : t('anime.progress', { progress: work.progress })
+                    : work.episodesCount != null && t('anime.total', { total: work.episodesCount }),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
             </Group>
           </Stack>
-        )}
-        {ruleTid != null && (
-          <Group justify="flex-end">
-            <Button
-              size="xs"
-              variant="default"
-              leftSection={<ListPlus size={14} aria-hidden />}
-              loading={busy === `rule:${ruleTid}`}
-              disabled={pending && busy !== `rule:${ruleTid}`}
-              onClick={() => onCreateRule(ruleTid)}
-            >
-              {t('reservations.wishlist.createRule')}
-            </Button>
-          </Group>
-        )}
-      </Stack>
+          <Text size="sm">
+            {next == null
+              ? t('anime.noNext')
+              : t('anime.next', {
+                  episode:
+                    next.numberText ??
+                    (next.number != null ? t('anime.episode', { number: next.number }) : ''),
+                  title: next.title != null ? `「${next.title}」` : '',
+                })}
+          </Text>
+          {broadcast == null ? (
+            <Text size="xs" c="dimmed">
+              {t('anime.noBroadcast')}
+            </Text>
+          ) : (
+            <Broadcast
+              broadcast={broadcast}
+              now={now}
+              canEdit={canEdit}
+              pending={pending}
+              busy={busy}
+              onReserve={onReserve}
+            />
+          )}
+          {work.tid != null && next?.number != null && nextAired && (
+            <Group gap="xs">
+              {/* 次の話が進んだら、記録を頼んだ表示を消して、次の話のボタンにする。 */}
+              <RecordAnimeButton
+                key={next.number}
+                input={{ tid: work.tid, episode: next.number, title: work.title }}
+                label={t('anime.record.next', {
+                  episode: t('anime.episode', { number: next.number }),
+                })}
+              />
+            </Group>
+          )}
+          {recorded.length > 0 && (
+            <Stack gap={4}>
+              <Text size="xs" c="dimmed">
+                {recorded.some((episode) => episode.watched === false)
+                  ? t('anime.unwatched')
+                  : t('anime.recorded')}
+              </Text>
+              <Group gap={4}>
+                {shown.map((episode) => (
+                  <RecordedEpisodeButton
+                    key={`${episode.countStart}-${episode.countEnd}`}
+                    episode={episode}
+                  />
+                ))}
+                {recorded.length > shown.length && (
+                  <Text size="xs" c="dimmed">
+                    {t('anime.moreRecorded', { count: recorded.length - shown.length })}
+                  </Text>
+                )}
+              </Group>
+            </Stack>
+          )}
+          {ruleTid != null && (
+            <Group justify="flex-end">
+              <Button
+                size="xs"
+                variant="default"
+                leftSection={<ListPlus size={14} aria-hidden />}
+                loading={busy === `rule:${ruleTid}`}
+                disabled={pending && busy !== `rule:${ruleTid}`}
+                onClick={() => onCreateRule(ruleTid)}
+              >
+                {t('reservations.wishlist.createRule')}
+              </Button>
+            </Group>
+          )}
+        </Stack>
+      </Group>
     </Card>
   );
 }
@@ -701,32 +732,31 @@ function relativeTime(t: TFunction, start: number, now: number): string {
   return t('anime.inDays', { count: Math.floor(hours / 24) });
 }
 
-// StreamingMenu は、配信サービスで作品名を探すリンクを並べたメニュー (#1235)。どのサービスを出すかは、端末ごとに選ぶ。
-function StreamingMenu({
+// WorkMenu は、作品のカードのタイトルの右のメニュー (#2633)。配信サービスごとに作品名で探すリンクと、Annict と AniList の
+// 作品のページへのリンクを並べる。見てるか見たいかは項目の名前で示す。並べるものがなければ、ボタンを出さない。
+function WorkMenu({
   title,
   services,
+  sources,
 }: {
   title: string;
   services: readonly StreamingService[];
+  sources: Work['sources'];
 }) {
   const { t } = useTranslation();
+  if (services.length === 0 && sources.length === 0) {
+    return null;
+  }
 
   return (
-    <Menu position="bottom-start" withinPortal>
+    <Menu position="bottom-end" withinPortal>
       <Menu.Target>
-        <Badge
-          component="button"
-          type="button"
-          variant="default"
-          size="sm"
-          tt="none"
-          leftSection={<Search size={10} aria-hidden />}
-          style={{ cursor: 'pointer' }}
-        >
-          {t('anime.streaming.search')}
-        </Badge>
+        <ActionIcon variant="subtle" color="gray" size="sm" aria-label={t('anime.menu', { title })}>
+          <EllipsisVertical size={16} aria-hidden />
+        </ActionIcon>
       </Menu.Target>
       <Menu.Dropdown>
+        {services.length > 0 && <Menu.Label>{t('anime.streaming.search')}</Menu.Label>}
         {services.map((service) => (
           <Menu.Item
             key={service}
@@ -734,8 +764,29 @@ function StreamingMenu({
             href={searchURL(service, title)}
             target="_blank"
             rel="noreferrer"
+            leftSection={<Search size={14} aria-hidden />}
           >
             {t(`anime.streaming.services.${service}`)}
+          </Menu.Item>
+        ))}
+        {services.length > 0 && sources.length > 0 && <Menu.Divider />}
+        {sources.map((source) => (
+          <Menu.Item
+            key={`${source.destination}:${source.workId}`}
+            component="a"
+            href={source.url}
+            target="_blank"
+            rel="noreferrer"
+            leftSection={<ExternalLink size={14} aria-hidden />}
+          >
+            {t('reservations.wishlist.source', {
+              destination:
+                destinationNames[source.destination.toLowerCase() as AnimeRecordDestinationName],
+              status:
+                source.status === 'WATCHING'
+                  ? t('reservations.wishlist.status.WATCHING')
+                  : t('reservations.wishlist.status.WANNA_WATCH'),
+            })}
           </Menu.Item>
         ))}
       </Menu.Dropdown>

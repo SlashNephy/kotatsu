@@ -148,3 +148,44 @@ export function sortWorks<
     return a.title < b.title ? -1 : a.title > b.title ? 1 : 0;
   });
 }
+
+// EpisodeTiming は、話が放送されたかを決めるのに使う作品の項目。
+export type EpisodeTiming = {
+  readonly recordedEpisodes: readonly {
+    readonly countStart: number | null | undefined;
+    readonly countEnd: number | null | undefined;
+  }[];
+  readonly broadcasts: readonly {
+    readonly countStart: number | null | undefined;
+    readonly countEnd: number | null | undefined;
+    readonly program: { readonly startAt: string };
+  }[];
+  // recentMaxEpisode は、この 1 週間に始まった放送の話数のうち最も大きいもの。
+  readonly recentMaxEpisode?: number | null | undefined;
+};
+
+// episodeAired は、話 episode の放送が始まったかどうかを返す (#2630)。録画があるか、その話の放送が始まっていれば始まったとする。
+// この 1 週間に始まった放送がその話か、それより後の話なら、ほかの局でこれから放送するとしても、始まったとする。
+// その話の放送がこれから始まることだけが分かっていれば、始まっていないとする。どちらも分からなければ (番組表の外の放送や、
+// 配信で見る作品)、見たことを記録できるよう、始まったとする。
+export function episodeAired(work: EpisodeTiming, episode: number, now: number): boolean {
+  const covers = (item: {
+    readonly countStart: number | null | undefined;
+    readonly countEnd: number | null | undefined;
+  }) =>
+    item.countStart != null &&
+    item.countStart <= episode &&
+    episode <= (item.countEnd ?? item.countStart);
+  if (work.recordedEpisodes.some(covers)) {
+    return true;
+  }
+  if (work.recentMaxEpisode != null && episode <= work.recentMaxEpisode) {
+    return true;
+  }
+  const broadcasts = work.broadcasts.filter(covers);
+  if (broadcasts.length === 0) {
+    return true;
+  }
+
+  return broadcasts.some((broadcast) => Date.parse(broadcast.program.startAt) <= now);
+}
