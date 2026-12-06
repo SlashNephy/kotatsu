@@ -1,5 +1,5 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { MantineProvider } from '@mantine/core';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
@@ -66,7 +66,10 @@ let replaceVideo: (video: HTMLVideoElement) => void = () => {};
 function Player({ playing }: { playing: boolean }) {
   const mini = useWatchMini();
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
-  replaceVideo = setVideo;
+  // テストから替えられるよう、描いた後に外へ渡す。描く間に外の変数を書き換えない。
+  useEffect(() => {
+    replaceVideo = setVideo;
+  }, []);
   useWatchMedia(video === null ? null : mediaOf(video));
 
   return (

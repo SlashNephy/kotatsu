@@ -1,4 +1,5 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
+import { useEffect } from 'react';
 import { RelayEnvironmentProvider } from 'react-relay';
 import {
   Environment,
@@ -24,7 +25,11 @@ import type { ChangeChannel } from './dataChanges';
 let dispatch: ReturnType<typeof useDataChangeDispatch> = () => {};
 
 function Probe({ channels = ['RULES'] }: { channels?: readonly ChangeChannel[] }) {
-  dispatch = useDataChangeDispatch();
+  const current = useDataChangeDispatch();
+  // テストから送れるよう、描いた後に外へ渡す。描く間に外の変数を書き換えない。
+  useEffect(() => {
+    dispatch = current;
+  }, [current]);
   const key = useDataChanges(channels);
 
   return <span data-testid="key">{key}</span>;
