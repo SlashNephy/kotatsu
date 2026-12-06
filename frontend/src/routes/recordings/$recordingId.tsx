@@ -1,4 +1,5 @@
 import {
+  ActionIcon,
   Alert,
   Anchor,
   AspectRatio,
@@ -8,6 +9,7 @@ import {
   Code,
   Grid,
   Group,
+  Menu,
   Modal,
   Stack,
   Switch,
@@ -32,6 +34,7 @@ import { useListState } from '../../recordings/listSearch';
 import {
   Captions,
   Download,
+  EllipsisVertical,
   Files,
   Gauge,
   Lock,
@@ -472,140 +475,144 @@ function Recording({ recordingId }: { recordingId: string }) {
               <RecordingThumbnail url={recording.thumbnailUrl} />
             </AspectRatio>
           </Card>
-          {/* 画像の不具合を修正したときなどに、代表画像とプレビュー画像を作り直す (#476)。作り直すまでは、今の画像を出す。 */}
-          {canEdit && segments.length > 0 && recording.state !== 'RECORDING' && (
-            <Group gap="xs">
+          {segments.length > 0 && (
+            <Group gap="xs" wrap="nowrap">
               <Button
-                size="xs"
-                variant="subtle"
-                leftSection={<RefreshCw size={14} aria-hidden />}
-                loading={regenerating}
-                onClick={() =>
-                  regenerate({
-                    variables: { id: recording.id },
-                    onCompleted: (response, errors) => {
-                      if (failed(errors)) {
-                        setError(t('recordings.actionError'));
-
-                        return;
-                      }
-                      setRegenerated({
-                        kind: 'images',
-                        result: response.regenerateRecordingImages ? 'queued' : 'waiting',
-                      });
-                    },
-                    onError: () => setError(t('recordings.actionError')),
-                  })
-                }
+                flex={1}
+                leftSection={<Play size={16} fill="currentColor" aria-hidden />}
+                renderRoot={(props) => (
+                  <Link
+                    {...props}
+                    to="/play/recording/$recordingId"
+                    params={{ recordingId }}
+                    // 再生から詳細に戻っても、開いた一覧に戻れるよう、一覧のクエリを引き継ぐ (#2146)。
+                    state={listState}
+                  />
+                )}
               >
-                {t('recordings.regenerateImages')}
+                {t('recordings.play')}
               </Button>
-              {/* インデックスとドロップなどの集計を、録画のファイルから作り直す。終われば画像も作り直す (#476)。 */}
-              <Button
-                size="xs"
-                variant="subtle"
-                leftSection={<ScanSearch size={14} aria-hidden />}
-                loading={reanalyzing}
-                onClick={() =>
-                  reanalyze({
-                    variables: { id: recording.id },
-                    onCompleted: (response, errors) => {
-                      if (failed(errors)) {
-                        setError(t('recordings.actionError'));
+              {/* 作り直しや解析のような、たまにしか使わない操作は、「再生」の右の三点のメニューにまとめる。 */}
+              {canEdit && recording.state !== 'RECORDING' && (
+                <Menu position="bottom-end" withinPortal>
+                  <Menu.Target>
+                    <ActionIcon
+                      variant="default"
+                      size="input-sm"
+                      loading={regenerating || reanalyzing || detectingCm || generatingCaptions}
+                      aria-label={t('recordings.moreActions')}
+                    >
+                      <EllipsisVertical size={16} aria-hidden />
+                    </ActionIcon>
+                  </Menu.Target>
+                  <Menu.Dropdown>
+                    {/* 画像の不具合を修正したときなどに、代表画像とプレビュー画像を作り直す (#476)。作り直すまでは、今の画像を出す。 */}
+                    <Menu.Item
+                      leftSection={<RefreshCw size={14} aria-hidden />}
+                      onClick={() =>
+                        regenerate({
+                          variables: { id: recording.id },
+                          onCompleted: (response, errors) => {
+                            if (failed(errors)) {
+                              setError(t('recordings.actionError'));
 
-                        return;
+                              return;
+                            }
+                            setRegenerated({
+                              kind: 'images',
+                              result: response.regenerateRecordingImages ? 'queued' : 'waiting',
+                            });
+                          },
+                          onError: () => setError(t('recordings.actionError')),
+                        })
                       }
-                      setRegenerated({
-                        kind: 'analysis',
-                        result: response.reanalyzeRecording ? 'queued' : 'waiting',
-                      });
-                    },
-                    onError: () => setError(t('recordings.actionError')),
-                  })
-                }
-              >
-                {t('recordings.reanalyze')}
-              </Button>
-              {/* 全体や予約の設定にかかわらず、CM の区間を見分ける。前の区間は置き換える (#1209)。 */}
-              <Button
-                size="xs"
-                variant="subtle"
-                leftSection={<Scissors size={14} aria-hidden />}
-                loading={detectingCm}
-                onClick={() =>
-                  detectCm({
-                    variables: { id: recording.id },
-                    onCompleted: (_response, errors) => {
-                      if (failed(errors)) {
-                        setError(t('recordings.actionError'));
+                    >
+                      {t('recordings.regenerateImages')}
+                    </Menu.Item>
+                    {/* インデックスとドロップなどの集計を、録画のファイルから作り直す。終われば画像も作り直す (#476)。 */}
+                    <Menu.Item
+                      leftSection={<ScanSearch size={14} aria-hidden />}
+                      onClick={() =>
+                        reanalyze({
+                          variables: { id: recording.id },
+                          onCompleted: (response, errors) => {
+                            if (failed(errors)) {
+                              setError(t('recordings.actionError'));
 
-                        return;
+                              return;
+                            }
+                            setRegenerated({
+                              kind: 'analysis',
+                              result: response.reanalyzeRecording ? 'queued' : 'waiting',
+                            });
+                          },
+                          onError: () => setError(t('recordings.actionError')),
+                        })
                       }
-                      setRegenerated(null);
-                      // 変更の通知を待たずに読み直し、待っていることを CM の区間のカードに出す。
-                      refreshCm();
-                    },
-                    onError: () => setError(t('recordings.actionError')),
-                  })
-                }
-              >
-                {t('recordings.detectCm')}
-              </Button>
-              {/* 全体や予約の設定にかかわらず、音声から字幕を自動生成する。前の字幕は置き換える (#1682)。 */}
-              <Button
-                size="xs"
-                variant="subtle"
-                leftSection={<Captions size={14} aria-hidden />}
-                loading={generatingCaptions}
-                onClick={() =>
-                  generateCaptions({
-                    variables: { id: recording.id },
-                    onCompleted: (_response, errors) => {
-                      if (failed(errors)) {
-                        setError(t('recordings.actionError'));
+                    >
+                      {t('recordings.reanalyze')}
+                    </Menu.Item>
+                    {/* 全体や予約の設定にかかわらず、CM の区間を見分ける。前の区間は置き換える (#1209)。 */}
+                    <Menu.Item
+                      leftSection={<Scissors size={14} aria-hidden />}
+                      onClick={() =>
+                        detectCm({
+                          variables: { id: recording.id },
+                          onCompleted: (_response, errors) => {
+                            if (failed(errors)) {
+                              setError(t('recordings.actionError'));
 
-                        return;
+                              return;
+                            }
+                            setRegenerated(null);
+                            // 変更の通知を待たずに読み直し、待っていることを CM の区間のカードに出す。
+                            refreshCm();
+                          },
+                          onError: () => setError(t('recordings.actionError')),
+                        })
                       }
-                      setRegenerated(null);
-                      // 変更の通知を待たずに読み直し、待っていることを字幕のカードに出す。
-                      refreshCaptions();
-                    },
-                    onError: () => setError(t('recordings.actionError')),
-                  })
-                }
-              >
-                {t('recordings.generateCaptions')}
-              </Button>
-              {regenerated !== null && (
-                <Text size="xs" c="dimmed" role="status">
-                  {t(
-                    regenerated.kind === 'images'
-                      ? regenerated.result === 'queued'
-                        ? 'recordings.regenerateQueued'
-                        : 'recordings.regenerateWaiting'
-                      : regenerated.result === 'queued'
-                        ? 'recordings.reanalyzeQueued'
-                        : 'recordings.reanalyzeWaiting',
-                  )}
-                </Text>
+                    >
+                      {t('recordings.detectCm')}
+                    </Menu.Item>
+                    {/* 全体や予約の設定にかかわらず、音声から字幕を自動生成する。前の字幕は置き換える (#1682)。 */}
+                    <Menu.Item
+                      leftSection={<Captions size={14} aria-hidden />}
+                      onClick={() =>
+                        generateCaptions({
+                          variables: { id: recording.id },
+                          onCompleted: (_response, errors) => {
+                            if (failed(errors)) {
+                              setError(t('recordings.actionError'));
+
+                              return;
+                            }
+                            setRegenerated(null);
+                            // 変更の通知を待たずに読み直し、待っていることを字幕のカードに出す。
+                            refreshCaptions();
+                          },
+                          onError: () => setError(t('recordings.actionError')),
+                        })
+                      }
+                    >
+                      {t('recordings.generateCaptions')}
+                    </Menu.Item>
+                  </Menu.Dropdown>
+                </Menu>
               )}
             </Group>
           )}
-          {segments.length > 0 && (
-            <Button
-              leftSection={<Play size={16} fill="currentColor" aria-hidden />}
-              renderRoot={(props) => (
-                <Link
-                  {...props}
-                  to="/play/recording/$recordingId"
-                  params={{ recordingId }}
-                  // 再生から詳細に戻っても、開いた一覧に戻れるよう、一覧のクエリを引き継ぐ (#2146)。
-                  state={listState}
-                />
+          {regenerated !== null && (
+            <Text size="xs" c="dimmed" role="status">
+              {t(
+                regenerated.kind === 'images'
+                  ? regenerated.result === 'queued'
+                    ? 'recordings.regenerateQueued'
+                    : 'recordings.regenerateWaiting'
+                  : regenerated.result === 'queued'
+                    ? 'recordings.reanalyzeQueued'
+                    : 'recordings.reanalyzeWaiting',
               )}
-            >
-              {t('recordings.play')}
-            </Button>
+            </Text>
           )}
           {/* 外部プレイヤー用の URL は、TS のセグメントを流す。セグメントのない取り込んだ録画では出さない。
               管理者が外部プレイヤー用の URL を有効にしていなければ出さない (#1755)。 */}

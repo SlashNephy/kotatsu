@@ -1552,6 +1552,7 @@
     "download": "Download",
     "downloadTvtplayChapter": "CM chapters (TvtPlay)",
     "unknownEnd": "Unknown",
+    "moreActions": "More actions",
     "play": "Play",
     "filtersActive_one": "Filters ({{count}} condition)",
     "filtersActive_other": "Filters ({{count}} conditions)",
