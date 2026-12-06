@@ -7,7 +7,8 @@ import { isUnauthenticated } from './environment';
 type Props = {
   error: Error;
   // retry は、同じ条件で読み込みを 1 回送り直す。ErrorBoundary の fallback が渡す (#2555)。
-  retry: () => void;
+  // 省けば、再試行を置かない (同じ操作をもう一度押せば読み直せる画面など)。
+  retry?: () => void;
   // message は、通信やサーバーの失敗のときに示す文。省けば、汎用の文を示す。
   message?: string;
 };
@@ -30,9 +31,11 @@ export function LoadErrorAlert({ error, retry, message }: Props) {
     <Alert color="amber" role="alert">
       <Group justify="space-between" gap="sm">
         <Text size="sm">{message ?? t('viewer.error')}</Text>
-        <Button size="xs" variant="default" onClick={retry}>
-          {t('viewer.retry')}
-        </Button>
+        {retry !== undefined && (
+          <Button size="xs" variant="default" onClick={retry}>
+            {t('viewer.retry')}
+          </Button>
+        )}
       </Group>
     </Alert>
   );

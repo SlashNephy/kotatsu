@@ -1,6 +1,5 @@
 import {
   Alert,
-  Anchor,
   Button,
   Card,
   Group,
@@ -12,7 +11,7 @@ import {
   Title,
   VisuallyHidden,
 } from '@mantine/core';
-import { createFileRoute, Link, useLocation, useRouter } from '@tanstack/react-router';
+import { createFileRoute, useLocation, useRouter } from '@tanstack/react-router';
 import { History, ListPlus, SearchX } from 'lucide-react';
 import { Suspense, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -44,7 +43,8 @@ import {
   useEntryState,
 } from '../futon';
 import { ProgramDetail } from '../guide/ProgramDetail';
-import { isUnauthenticated } from '../relay/environment';
+import { graphQLErrorDetails } from '../relay/environment';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 import type {
   searchProgramsQuery,
   searchProgramsQuery$data,
@@ -120,19 +120,7 @@ function SearchPage() {
   return (
     <Stack gap="sm" className={classes.page}>
       <Title order={2}>{t('search.title')}</Title>
-      <ErrorBoundary
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">{t('viewer.error')}</Alert>
-          )
-        }
-      >
+      <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
           <Search />
         </Suspense>
@@ -190,7 +178,13 @@ function Search() {
   const [loading, setLoading] = useState<'search' | 'more' | null>(null);
   // error は、失敗した読み込みの条件 (key) と種類。失敗を出すのは、今の条件の失敗のときだけにする。
   // 打ち直した後や、前の条件に戻した後に、前の条件の失敗を今の条件の失敗として出さないためである (#2554)。
-  const [error, setError] = useState<{ key: string; kind: 'search' | 'more' } | null>(null);
+  // badInput は、条件の誤り (正規表現の誤りなど) かどうか。条件の誤りは、同じ条件で送り直しても通らないので、再試行を置かない (#2555)。
+  const [error, setError] = useState<{
+    key: string;
+    kind: 'search' | 'more';
+    badInput: boolean;
+    cause: Error;
+  } | null>(null);
   // request は、最後に始めた読み込みの番号。古い読み込みの応答は破棄する。
   const request = useRef(0);
   const enabled = hasConditions(conditions);
@@ -290,9 +284,14 @@ function Search() {
         results: [...previous, ...result.edges.map((edge) => edge.node)],
         next: result.pageInfo.hasNextPage ? (result.pageInfo.endCursor ?? null) : null,
       });
-    } catch {
+    } catch (caught) {
       if (id === request.current) {
-        setError({ key: pageKey, kind });
+        setError({
+          key: pageKey,
+          kind,
+          badInput: graphQLErrorDetails(caught).code === 'BAD_USER_INPUT',
+          cause: caught instanceof Error ? caught : new Error(String(caught)),
+        });
       }
     } finally {
       if (id === request.current) {
@@ -301,12 +300,8 @@ function Search() {
     }
   };
 
-  // search は、いまの条件で、新しく検索する。過去の放送の期間は、検索するときの時刻から決める。
-  const search = useEffectEvent(() => {
-    // 入力が止まるのを待つ間に、同じ条件の結果を残した項目へ戻ったら、残した結果をそのまま出す。
-    if (restoredKey.current === key) {
-      return;
-    }
+  // searchNow は、いまの条件で、新しく検索する。失敗の後の「再試行」からも、同じ条件で 1 回送り直すのに使う (#2555)。
+  const searchNow = () => {
     const now = Date.now();
     void load(
       key,
@@ -324,6 +319,15 @@ function Search() {
       [],
       'search',
     );
+  };
+
+  // search は、いまの条件で、新しく検索する。過去の放送の期間は、検索するときの時刻から決める。
+  const search = useEffectEvent(() => {
+    // 入力が止まるのを待つ間に、同じ条件の結果を残した項目へ戻ったら、残した結果をそのまま出す。
+    if (restoredKey.current === key) {
+      return;
+    }
+    searchNow();
   });
 
   // 条件を変えたら、入力が止まるのを待ってから検索する。条件を消したら、結果と読み込み中の表示を消す。
@@ -484,11 +488,20 @@ function Search() {
                 {t('search.noConditions')}
               </Text>
             )}
-            {currentError && (
-              <Alert color="red" role="alert">
-                {t('search.error')}
-              </Alert>
-            )}
+            {currentError &&
+              // 条件の誤りは、条件を直すよう示す。通信やサーバーの失敗は、同じ条件で読み直す「再試行」を置く (#2555)。
+              // 続きの読み込みの失敗は、「さらに読み込む」を押せば同じカーソルから読み直すので、再試行を置かない。
+              (error.badInput ? (
+                <Alert color="red" role="alert">
+                  {t('search.error')}
+                </Alert>
+              ) : (
+                <LoadErrorAlert
+                  error={error.cause}
+                  retry={error.kind === 'more' ? undefined : searchNow}
+                  message={t('search.loadError')}
+                />
+              ))}
             {/* 今の条件の検索が失敗して、前の条件の結果が残っているときは、前の条件の結果だと示す (#2554)。 */}
             {enabled &&
               stale &&
