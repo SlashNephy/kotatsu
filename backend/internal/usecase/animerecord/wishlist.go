@@ -523,6 +523,9 @@ func pickWishlistWorks(
 			present[programKey{serviceID: c.row.ServiceID, eventID: c.row.EventID}] = true
 		}
 		broadcasts := []*WishlistBroadcast{}
+		// rank は、放送のサービスの並び順 (番組表と同じ。#2501) の順位。同じ時刻に始まる放送では、順位の小さいほうを先に並べ、
+		// 録るのを勧める放送に選ぶ。
+		rank := map[programKey]int64{}
 		for _, c := range candidates {
 			// 同じイベントを、サービス ID のより小さいサービスでも放送していれば、そちらを残す。
 			if slices.ContainsFunc(c.shared, func(p *domain.SharedProgram) bool {
@@ -530,12 +533,17 @@ func pickWishlistWorks(
 			}) {
 				continue
 			}
+			rank[programKey{serviceID: c.row.ServiceID, eventID: c.row.EventID}] = c.row.ServiceRank
 			broadcasts = append(broadcasts, &WishlistBroadcast{
 				ServiceID: c.row.ServiceID, EventID: c.row.EventID, StartAt: c.row.StartAt, Name: c.row.Name, Preferred: false,
 			})
 		}
 		slices.SortFunc(broadcasts, func(a, b *WishlistBroadcast) int {
-			return cmp.Or(a.StartAt.Compare(b.StartAt), cmp.Compare(a.ServiceID, b.ServiceID))
+			return cmp.Or(
+				a.StartAt.Compare(b.StartAt),
+				cmp.Compare(rank[programKey{serviceID: a.ServiceID, eventID: a.EventID}], rank[programKey{serviceID: b.ServiceID, eventID: b.EventID}]),
+				cmp.Compare(a.ServiceID, b.ServiceID),
+			)
 		})
 		covered := reservedCount[tid] > 0 || slices.ContainsFunc(broadcasts, func(b *WishlistBroadcast) bool {
 			return rules[ruleIdentity(ruleKeyword(b.Name), []int64{b.ServiceID})]

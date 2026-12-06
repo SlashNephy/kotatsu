@@ -596,3 +596,38 @@ func TestFindMergesMultiWordSubtitles(t *testing.T) {
 		})
 	}
 }
+
+// TestFindOrdersSimultaneousBroadcastsByServiceOrder は、同じ時刻に始まる放送 (同時放送) を、サービス ID ではなく、番組表と同じ
+// サービスの並び順 (チャンネル種別の並び順、管理者の上書きの順) で並べることを確認する (#2501)。
+func TestFindOrdersSimultaneousBroadcastsByServiceOrder(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// setup は、並び順を変える SQL。空なら既定の並び順 (地上波が BS より先) のまま。
+		setup string
+		want  []int64
+	}{
+		// BS のサービス ID は地上波より小さいが、チャンネル種別の並び順で地上波を先にする。
+		{name: "the channel type order comes first", setup: "", want: []int64{600, 601}},
+		{name: "a changed channel type order is followed", setup: "UPDATE channel_types SET sort_order = -1 WHERE type = 'BS'", want: []int64{601, 600}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFindFixture(t, []*faketuner.Program{
+				fakeProgram(fakeGRNetwork, fakeGRService, 600, 2*time.Hour, "霧笛の港 #4"),
+				fakeProgram(fakeBSNetwork, fakeBSService, 601, 2*time.Hour, "霧笛の港 #4"),
+			})
+			if tt.setup != "" {
+				f.exec(t, tt.setup)
+			}
+			recording := f.addRecording(t, "霧笛の港 #3")
+
+			got, err := nextepisode.Find(t.Context(), f.pool, recording, findNow())
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.want, eventIDs(got))
+		})
+	}
+}

@@ -157,6 +157,7 @@ func FindForUser(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, now time.T
 	slices.SortStableFunc(suggestions, func(a, b *Suggestion) int {
 		return cmp.Or(
 			a.Broadcast.StartAt.Compare(b.Broadcast.StartAt),
+			cmp.Compare(a.Broadcast.ServiceRank, b.Broadcast.ServiceRank),
 			cmp.Compare(a.Broadcast.ServiceID, b.Broadcast.ServiceID),
 			cmp.Compare(a.Broadcast.EventID, b.Broadcast.EventID),
 		)
@@ -340,7 +341,7 @@ func listCandidatesOf(
 			id := animeID(rows[i].KeyTid)
 			candidates[id] = append(candidates[id], &Candidate{
 				ServiceID: rows[i].ServiceID, EventID: rows[i].EventID, StartAt: rows[i].StartAt, Number: rows[i].EpisodeNumber,
-				RelatedItems: rows[i].RelatedItems,
+				RelatedItems: rows[i].RelatedItems, ServiceRank: rows[i].ServiceRank,
 			})
 		}
 		history, err := q.ListRecordedAnimeCountsBatch(ctx, tids)
@@ -389,7 +390,7 @@ func listSeriesCandidatesOf(
 		id := seriesID(rows[i].KeySeries)
 		candidates[id] = append(candidates[id], &Candidate{
 			ServiceID: rows[i].ServiceID, EventID: rows[i].EventID, StartAt: rows[i].StartAt, Number: rows[i].EpisodeNumber,
-			RelatedItems: rows[i].RelatedItems,
+			RelatedItems: rows[i].RelatedItems, ServiceRank: rows[i].ServiceRank,
 		})
 	}
 	history, err := q.ListRecordedSeriesEpisodesBatch(ctx, names)
@@ -431,13 +432,13 @@ func listFamilyCandidatesOf(
 		}
 		candidates[id] = append(candidates[id], &Candidate{
 			ServiceID: rows[i].ServiceID, EventID: rows[i].EventID, StartAt: rows[i].StartAt, Number: rows[i].EpisodeNumber,
-			RelatedItems: rows[i].RelatedItems,
+			RelatedItems: rows[i].RelatedItems, ServiceRank: rows[i].ServiceRank,
 		})
 	}
 	// 作品名のシリーズ名の候補と合わせたので、放送の早い順に並べ直す。
 	for _, stem := range stems {
 		slices.SortStableFunc(candidates[seriesID(stem)], func(a, b *Candidate) int {
-			return cmp.Or(a.StartAt.Compare(b.StartAt), cmp.Compare(a.ServiceID, b.ServiceID), cmp.Compare(a.EventID, b.EventID))
+			return cmp.Or(a.StartAt.Compare(b.StartAt), cmp.Compare(a.ServiceRank, b.ServiceRank), cmp.Compare(a.ServiceID, b.ServiceID), cmp.Compare(a.EventID, b.EventID))
 		})
 	}
 	history, err := q.ListRecordedSeriesFamilyEpisodesBatch(ctx, stems)
@@ -552,7 +553,7 @@ func listDramaProgramsOf(ctx context.Context, q *sqlc.Queries, dramas []*Drama, 
 		id := dramaID(rows[i].KeySeriesID, rows[i].KeySeason)
 		candidates[id] = append(candidates[id], &Candidate{
 			ServiceID: rows[i].ServiceID, EventID: rows[i].EventID, StartAt: rows[i].StartAt, Number: rows[i].EpisodeNumber,
-			RelatedItems: rows[i].RelatedItems,
+			RelatedItems: rows[i].RelatedItems, ServiceRank: rows[i].ServiceRank,
 		})
 	}
 

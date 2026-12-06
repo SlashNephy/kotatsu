@@ -34,6 +34,8 @@ type Broadcast struct {
 	// Number は、放送の話数。シリーズ名で探したときは番組名などから読んだ話数、TID で探したときはしょぼいカレンダーの話数、
 	// TMDB の作品で探したときは TMDB の話の番号。
 	Number float64
+	// ServiceRank は、サービスの並び順 (番組表と同じ。#2501) の順位。同じ時刻に始まる放送では、順位の小さいほうを先に選ぶ。
+	ServiceRank int64
 }
 
 // Key は、続きの放送を探すキー。強い順に、しょぼいカレンダーの TID と話数、番組名から読んだシリーズ名と話数、
@@ -262,7 +264,7 @@ func listCandidates(ctx context.Context, q *sqlc.Queries, key *Key, now time.Tim
 		for i := range rows {
 			candidates = append(candidates, &Candidate{
 				ServiceID: rows[i].ServiceID, EventID: rows[i].EventID, StartAt: rows[i].StartAt, Number: rows[i].EpisodeNumber,
-				RelatedItems: rows[i].RelatedItems,
+				RelatedItems: rows[i].RelatedItems, ServiceRank: rows[i].ServiceRank,
 			})
 		}
 		counts, err := q.ListRecordedAnimeCounts(ctx, key.TID)
@@ -326,7 +328,7 @@ func listDramaPrograms(ctx context.Context, q *sqlc.Queries, seriesID, season, e
 	for i := range rows {
 		candidates = append(candidates, &Candidate{
 			ServiceID: rows[i].ServiceID, EventID: rows[i].EventID, StartAt: rows[i].StartAt, Number: rows[i].EpisodeNumber,
-			RelatedItems: rows[i].RelatedItems,
+			RelatedItems: rows[i].RelatedItems, ServiceRank: rows[i].ServiceRank,
 		})
 	}
 

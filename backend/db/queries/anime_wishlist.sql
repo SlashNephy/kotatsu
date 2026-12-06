@@ -73,10 +73,17 @@ ORDER BY w.syobocal_tid, w.position;
 -- TID に結びついた番組のうち、since から until までに始まる、終了時刻の決まった番組を返す (#928)。
 -- 2 話連続の放送のように、1 つの番組が同じ TID の話に何度も結びついても、1 行にする。
 SELECT DISTINCT ON (p.service_id, p.event_id, e.syobocal_tid)
-  e.syobocal_tid::integer AS syobocal_tid, p.service_id, p.event_id, p.start_at, p.end_at, p.name, p.related_items
+  e.syobocal_tid::integer AS syobocal_tid, p.service_id, p.event_id, p.start_at, p.end_at, p.name, p.related_items,
+  COALESCE(so.rank, 9223372036854775807)::bigint AS service_rank
 FROM program_anime_episodes e
 JOIN program_anime_matches m ON m.service_id = e.service_id AND m.start_at = e.start_at
 JOIN programs p ON p.service_id = m.service_id AND p.event_id = m.event_id AND p.start_at = m.start_at
+LEFT JOIN (
+  -- サービスの並び順 (#2501)。番組表と同じく、チャンネル種別の並び順、管理者の上書き、リモコンのキー、サービス ID の順に、1 から順位を振る。
+  SELECT s.id AS service_id,
+    row_number() OVER (ORDER BY ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_id NULLS LAST, s.id) AS rank
+  FROM services s JOIN channel_types ct ON ct.type = s.channel_type
+) so ON so.service_id = p.service_id
 WHERE e.syobocal_tid = ANY(@syobocal_tids::integer[])
   AND p.start_at >= @since AND p.start_at < @until AND NOT p.end_undecided
 ORDER BY p.service_id, p.event_id, e.syobocal_tid;
@@ -96,9 +103,15 @@ SELECT e.syobocal_tid::integer AS syobocal_tid, p.service_id, p.event_id, p.star
 FROM program_anime_episodes e
 JOIN program_anime_matches m ON m.service_id = e.service_id AND m.start_at = e.start_at
 JOIN programs p ON p.service_id = m.service_id AND p.event_id = m.event_id AND p.start_at = m.start_at
+LEFT JOIN (
+  -- サービスの並び順 (#2501)。番組表と同じく、チャンネル種別の並び順、管理者の上書き、リモコンのキー、サービス ID の順に、1 から順位を振る。
+  SELECT s.id AS service_id,
+    row_number() OVER (ORDER BY ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_id NULLS LAST, s.id) AS rank
+  FROM services s JOIN channel_types ct ON ct.type = s.channel_type
+) so ON so.service_id = p.service_id
 WHERE e.syobocal_tid = ANY(@syobocal_tids::integer[]) AND p.end_at > @now AND p.start_at < @until
-GROUP BY e.syobocal_tid, p.service_id, p.event_id, p.start_at
-ORDER BY p.start_at, p.service_id, e.syobocal_tid;
+GROUP BY e.syobocal_tid, p.service_id, p.event_id, p.start_at, so.rank
+ORDER BY p.start_at, so.rank NULLS LAST, p.service_id, e.syobocal_tid;
 
 -- name: ListAnimeLibraryRecordings :many
 -- 視聴管理の画面 (#1231) の、TID に結びついた話の録画を返す。話数のない録画と、録れなかった録画は返さない。

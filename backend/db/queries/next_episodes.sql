@@ -17,26 +17,40 @@ WHERE rec.id = @id;
 -- name: ListAnimeNextPrograms :many
 -- しょぼいカレンダーの TID に結びついた番組のうち、話数が count より大きく、since から until までに始まる、
 -- 終了時刻の決まった番組を返す (#1564)。2 話連続の放送のように 1 つの番組が複数の話に結びついたら、小さい話数で 1 行にする。
-SELECT p.service_id, p.event_id, p.start_at, min(e.count_start)::double precision AS episode_number, p.related_items
+SELECT p.service_id, p.event_id, p.start_at, min(e.count_start)::double precision AS episode_number, p.related_items,
+  COALESCE(so.rank, 9223372036854775807)::bigint AS service_rank
 FROM program_anime_episodes e
 JOIN program_anime_matches m ON m.service_id = e.service_id AND m.start_at = e.start_at
 JOIN programs p ON p.service_id = m.service_id AND p.event_id = m.event_id AND p.start_at = m.start_at
+LEFT JOIN (
+  -- サービスの並び順 (#2501)。番組表と同じく、チャンネル種別の並び順、管理者の上書き、リモコンのキー、サービス ID の順に、1 から順位を振る。
+  SELECT s.id AS service_id,
+    row_number() OVER (ORDER BY ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_id NULLS LAST, s.id) AS rank
+  FROM services s JOIN channel_types ct ON ct.type = s.channel_type
+) so ON so.service_id = p.service_id
 WHERE e.syobocal_tid = @syobocal_tid::integer AND e.count_start > @count::double precision
   AND p.start_at >= @since AND p.start_at < @until AND NOT p.end_undecided
-GROUP BY p.service_id, p.event_id, p.start_at, p.related_items
-ORDER BY p.start_at, p.service_id, p.event_id
+GROUP BY p.service_id, p.event_id, p.start_at, p.related_items, so.rank
+ORDER BY p.start_at, so.rank NULLS LAST, p.service_id, p.event_id
 LIMIT @max_rows::integer;
 
 -- name: ListDramaNextPrograms :many
 -- TMDB の作品 tmdb_series_id のシーズン season_number の話に結びついた番組のうち、話の番号が episode_number より大きく、
 -- since から until までに始まる、終了時刻の決まった番組を返す (#1564)。
-SELECT p.service_id, p.event_id, p.start_at, m.episode_number::double precision AS episode_number, p.related_items
+SELECT p.service_id, p.event_id, p.start_at, m.episode_number::double precision AS episode_number, p.related_items,
+  COALESCE(so.rank, 9223372036854775807)::bigint AS service_rank
 FROM program_drama_matches m
 JOIN programs p ON p.service_id = m.service_id AND p.event_id = m.event_id AND p.start_at = m.start_at
+LEFT JOIN (
+  -- サービスの並び順 (#2501)。番組表と同じく、チャンネル種別の並び順、管理者の上書き、リモコンのキー、サービス ID の順に、1 から順位を振る。
+  SELECT s.id AS service_id,
+    row_number() OVER (ORDER BY ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_id NULLS LAST, s.id) AS rank
+  FROM services s JOIN channel_types ct ON ct.type = s.channel_type
+) so ON so.service_id = p.service_id
 WHERE m.tmdb_series_id = @tmdb_series_id::integer AND m.season_number = @season_number::integer
   AND m.episode_number > @episode_number::integer
   AND p.start_at >= @since AND p.start_at < @until AND NOT p.end_undecided
-ORDER BY p.start_at, p.service_id, p.event_id
+ORDER BY p.start_at, so.rank NULLS LAST, p.service_id, p.event_id
 LIMIT @max_rows::integer;
 
 -- name: ListRecordedAnimeCounts :many
@@ -75,35 +89,49 @@ LIMIT @max_rows::integer;
 -- name: ListSeriesNextProgramsBatch :many
 -- シリーズ名 series[i] ごとに、話数が numbers[i] より大きく、since から until までに始まる、終了時刻の決まった番組を、
 -- 放送の早い順に max_rows 件まで返す (#1564)。ホームの「続きの放送」で、見たシリーズをまとめて引く。
-SELECT k.series::text AS key_series, c.service_id, c.event_id, c.start_at, c.episode_number, c.related_items
+SELECT k.series::text AS key_series, c.service_id, c.event_id, c.start_at, c.episode_number, c.related_items, c.service_rank
 FROM (SELECT unnest(@series::text[]) AS series, unnest(@numbers::bigint[]) AS number) AS k
 CROSS JOIN LATERAL (
-  SELECT p.service_id, p.event_id, p.start_at, p.episode_number::double precision AS episode_number, p.related_items
+  SELECT p.service_id, p.event_id, p.start_at, p.episode_number::double precision AS episode_number, p.related_items,
+    COALESCE(so.rank, 9223372036854775807)::bigint AS service_rank
   FROM programs p
+  LEFT JOIN (
+  -- サービスの並び順 (#2501)。番組表と同じく、チャンネル種別の並び順、管理者の上書き、リモコンのキー、サービス ID の順に、1 から順位を振る。
+  SELECT s.id AS service_id,
+    row_number() OVER (ORDER BY ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_id NULLS LAST, s.id) AS rank
+  FROM services s JOIN channel_types ct ON ct.type = s.channel_type
+) so ON so.service_id = p.service_id
   WHERE p.series = k.series AND p.episode_number IS NOT NULL AND p.episode_number > k.number
     AND p.start_at >= @since AND p.start_at < @until AND NOT p.end_undecided
-  ORDER BY p.start_at, p.service_id, p.event_id
+  ORDER BY p.start_at, so.rank NULLS LAST, p.service_id, p.event_id
   LIMIT @max_rows::integer
 ) c
-ORDER BY k.series, c.start_at, c.service_id, c.event_id;
+ORDER BY k.series, c.start_at, c.service_rank, c.service_id, c.event_id;
 
 -- name: ListAnimeNextProgramsBatch :many
 -- しょぼいカレンダーの TID tids[i] ごとに、話数が counts[i] より大きく、since から until までに始まる、終了時刻の決まった番組を、
 -- 放送の早い順に max_rows 件まで返す (#1564)。1 つの番組が複数の話に結びついたら、小さい話数で 1 行にする (ListAnimeNextPrograms と同じ)。
-SELECT k.tid::integer AS key_tid, c.service_id, c.event_id, c.start_at, c.episode_number, c.related_items
+SELECT k.tid::integer AS key_tid, c.service_id, c.event_id, c.start_at, c.episode_number, c.related_items, c.service_rank
 FROM (SELECT unnest(@tids::integer[]) AS tid, unnest(@counts::double precision[]) AS count) AS k
 CROSS JOIN LATERAL (
-  SELECT p.service_id, p.event_id, p.start_at, min(e.count_start)::double precision AS episode_number, p.related_items
+  SELECT p.service_id, p.event_id, p.start_at, min(e.count_start)::double precision AS episode_number, p.related_items,
+    COALESCE(so.rank, 9223372036854775807)::bigint AS service_rank
   FROM program_anime_episodes e
   JOIN program_anime_matches m ON m.service_id = e.service_id AND m.start_at = e.start_at
   JOIN programs p ON p.service_id = m.service_id AND p.event_id = m.event_id AND p.start_at = m.start_at
+  LEFT JOIN (
+  -- サービスの並び順 (#2501)。番組表と同じく、チャンネル種別の並び順、管理者の上書き、リモコンのキー、サービス ID の順に、1 から順位を振る。
+  SELECT s.id AS service_id,
+    row_number() OVER (ORDER BY ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_id NULLS LAST, s.id) AS rank
+  FROM services s JOIN channel_types ct ON ct.type = s.channel_type
+) so ON so.service_id = p.service_id
   WHERE e.syobocal_tid = k.tid AND e.count_start > k.count
     AND p.start_at >= @since AND p.start_at < @until AND NOT p.end_undecided
-  GROUP BY p.service_id, p.event_id, p.start_at, p.related_items
-  ORDER BY p.start_at, p.service_id, p.event_id
+  GROUP BY p.service_id, p.event_id, p.start_at, p.related_items, so.rank
+  ORDER BY p.start_at, so.rank NULLS LAST, p.service_id, p.event_id
   LIMIT @max_rows::integer
 ) c
-ORDER BY k.tid, c.start_at, c.service_id, c.event_id;
+ORDER BY k.tid, c.start_at, c.service_rank, c.service_id, c.event_id;
 
 -- name: ListRecordedSeriesEpisodesBatch :many
 -- シリーズ名が series のどれかの録画履歴の、回を読む元 (#1564)。ListRecordedSeriesEpisodes をまとめて引く。
@@ -120,20 +148,27 @@ WHERE syobocal_tid = ANY(@tids::integer[]) AND anime_count IS NOT NULL;
 -- TMDB の作品 series_ids[i] のシーズン seasons[i] ごとに、話の番号が episodes[i] より大きく、since から until までに始まる、
 -- 終了時刻の決まった番組を、放送の早い順に max_rows 件まで返す (#1564)。ListDramaNextPrograms をまとめて引く。
 SELECT k.series_id::integer AS key_series_id, k.season::integer AS key_season,
-  c.service_id, c.event_id, c.start_at, c.episode_number, c.related_items
+  c.service_id, c.event_id, c.start_at, c.episode_number, c.related_items, c.service_rank
 FROM (
   SELECT unnest(@series_ids::integer[]) AS series_id, unnest(@seasons::integer[]) AS season, unnest(@episodes::integer[]) AS episode
 ) AS k
 CROSS JOIN LATERAL (
-  SELECT p.service_id, p.event_id, p.start_at, m.episode_number::double precision AS episode_number, p.related_items
+  SELECT p.service_id, p.event_id, p.start_at, m.episode_number::double precision AS episode_number, p.related_items,
+    COALESCE(so.rank, 9223372036854775807)::bigint AS service_rank
   FROM program_drama_matches m
   JOIN programs p ON p.service_id = m.service_id AND p.event_id = m.event_id AND p.start_at = m.start_at
+  LEFT JOIN (
+  -- サービスの並び順 (#2501)。番組表と同じく、チャンネル種別の並び順、管理者の上書き、リモコンのキー、サービス ID の順に、1 から順位を振る。
+  SELECT s.id AS service_id,
+    row_number() OVER (ORDER BY ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_id NULLS LAST, s.id) AS rank
+  FROM services s JOIN channel_types ct ON ct.type = s.channel_type
+) so ON so.service_id = p.service_id
   WHERE m.tmdb_series_id = k.series_id AND m.season_number = k.season AND m.episode_number > k.episode
     AND p.start_at >= @since AND p.start_at < @until AND NOT p.end_undecided
-  ORDER BY p.start_at, p.service_id, p.event_id
+  ORDER BY p.start_at, so.rank NULLS LAST, p.service_id, p.event_id
   LIMIT @max_rows::integer
 ) c
-ORDER BY k.series_id, k.season, c.start_at, c.service_id, c.event_id;
+ORDER BY k.series_id, k.season, c.start_at, c.service_rank, c.service_id, c.event_id;
 
 -- name: ListRecordedDramaEpisodesBatch :many
 -- TMDB の作品 series_ids[i] のシーズン seasons[i] のどれかの話に結びついた録画履歴の、作品とシーズンと話の番号 (#1564)。
@@ -151,11 +186,17 @@ WHERE h.tmdb_episode_number IS NOT NULL;
 -- 作品名で始まるだけでは同じ作品とは限らないので、呼ぶ側が番組名を読み直して確認する。確認する前に数を絞ると、
 -- 作品名で始まる別の番組 (続編や、作品名を含む長い名前の番組) が先に並んだときに、同じ作品の回を落とすので、件数は絞らない。
 SELECT k.stem::text AS key_stem, p.service_id, p.event_id, p.start_at, p.episode_number::double precision AS episode_number,
-  p.related_items, p.name
+  p.related_items, p.name, COALESCE(so.rank, 9223372036854775807)::bigint AS service_rank
 FROM (SELECT unnest(@stems::text[]) AS stem, unnest(@numbers::bigint[]) AS number) AS k
 JOIN programs p ON starts_with(p.series, k.stem) AND p.series <> k.stem AND p.episode_number IS NOT NULL AND p.episode_number > k.number
+LEFT JOIN (
+  -- サービスの並び順 (#2501)。番組表と同じく、チャンネル種別の並び順、管理者の上書き、リモコンのキー、サービス ID の順に、1 から順位を振る。
+  SELECT s.id AS service_id,
+    row_number() OVER (ORDER BY ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_id NULLS LAST, s.id) AS rank
+  FROM services s JOIN channel_types ct ON ct.type = s.channel_type
+) so ON so.service_id = p.service_id
 WHERE p.start_at >= @since AND p.start_at < @until AND NOT p.end_undecided
-ORDER BY k.stem, p.start_at, p.service_id, p.event_id;
+ORDER BY k.stem, p.start_at, so.rank NULLS LAST, p.service_id, p.event_id;
 
 -- name: ListRecordedSeriesFamilyEpisodesBatch :many
 -- シリーズ名が作品名 stems のどれかで始まる (作品名そのものは除く) 録画履歴の、回を読む元 (#2023)。
