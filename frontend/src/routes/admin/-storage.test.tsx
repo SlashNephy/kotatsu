@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { createTestEnvironment, renderRoute } from '../../test/route';
+import { formatBytes } from '../../futon';
 import { Route } from './storage';
 
 afterEach(cleanup);
@@ -78,5 +79,61 @@ describe('保存先プールの空き容量の閾値 (#1740)', () => {
     await screen.findByRole('status');
 
     expect(sent).toEqual([{ minFreeBytes: 200 * gb }]);
+  });
+});
+
+describe('「読み直す」の途中と失敗 (#2555)', () => {
+  test('読み直している間はボタンを読み込み中にし、失敗したら前の値を残して失敗を示し、もう一度押せば読み直す', async () => {
+    // 1 回目は空き容量 100 GB、2 回目 (読み直し) は止めておいて失敗させ、3 回目は 200 GB を返す。
+    let calls = 0;
+    let failSecond: (error: Error) => void = () => undefined;
+    const pool = (freeBytes: number) => ({
+      data: {
+        systemStatus: {
+          pools: [
+            {
+              id: 'main',
+              path: '/rec',
+              priority: 0,
+              minFreeBytes: 10 * gb,
+              freeBytes,
+              totalBytes: 1000 * gb,
+            },
+          ],
+        },
+      },
+    });
+    const environment = createTestEnvironment((request) => {
+      if (request.name !== 'storageQuery') {
+        return undefined;
+      }
+      calls++;
+      if (calls === 2) {
+        return new Promise<Error>((resolve) => {
+          failSecond = resolve;
+        });
+      }
+
+      return pool(calls === 1 ? 100 * gb : 200 * gb);
+    });
+    await renderRoute(Route, '/admin/storage', '/admin/storage', environment);
+    expect(await screen.findByText(new RegExp(formatBytes(100 * gb)))).toBeTruthy();
+    const button = screen.getByRole('button', { name: '読み直す' });
+
+    fireEvent.click(button);
+    expect(button.getAttribute('aria-busy')).toBe('true');
+
+    await act(async () => failSecond(new Error('failed')));
+    expect(
+      await screen.findByText('読み直せませんでした。表示しているのは、前に読んだ値です'),
+    ).toBeTruthy();
+    expect(screen.getByText(new RegExp(formatBytes(100 * gb)))).toBeTruthy();
+    expect(button.getAttribute('aria-busy')).not.toBe('true');
+
+    fireEvent.click(button);
+    expect(await screen.findByText(new RegExp(formatBytes(200 * gb)))).toBeTruthy();
+    expect(
+      screen.queryByText('読み直せませんでした。表示しているのは、前に読んだ値です'),
+    ).toBeNull();
   });
 });

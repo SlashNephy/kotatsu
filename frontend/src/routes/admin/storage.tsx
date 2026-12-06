@@ -1,12 +1,13 @@
 import { Alert, Box, Button, Group, Progress, Stack, Text } from '@mantine/core';
 import { createFileRoute } from '@tanstack/react-router';
-import { startTransition, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 
 import { AdminPage } from '../../admin/AdminPage';
 import { useDataChanges } from '../../changes/DataChanges';
+import { RefreshButton, useRefresh } from '../../admin/RefreshButton';
 import { Section } from '../../admin/Section';
 import { AutoSaveNumberInput } from '../../settings/AutoSaveFields';
 import { useAutoSave } from '../../settings/useAutoSave';
@@ -57,27 +58,22 @@ const query = graphql`
 function StorageSettings() {
   const { t } = useTranslation();
   const environment = useRelayEnvironment();
-  // fetchKey を変えると、読み直す。読み直す間も画面を出したままにするため、transition の中で変える。
-  const [fetchKey, setFetchKey] = useState(0);
   // ほかの管理者が変えたら、読み直す (#869)。
   const adminChanges = useDataChanges(['ADMIN']);
   const data = useLazyLoadQuery<storageQuery>(
     query,
     {},
-    { fetchKey: `${fetchKey}:${adminChanges}`, fetchPolicy: 'store-and-network' },
+    { fetchKey: `${adminChanges}`, fetchPolicy: 'store-and-network' },
   );
-  const refresh = () => startTransition(() => setFetchKey((key) => key + 1));
+  // 「読み直す」は、画面を出したまま読み直し、読み直している途中と失敗を示す (#2555)。
+  const { refresh, state: refreshState } = useRefresh<storageQuery>(query, {});
   const { save } = useAutoSave();
   const { pools } = data.systemStatus;
 
   return (
     <Stack gap="md">
       {/* 空き容量は保存しなくても変わるので、読み直せるようにする。 */}
-      <Group justify="flex-end">
-        <Button size="compact-sm" variant="default" onClick={refresh}>
-          {t('admin.system.refresh')}
-        </Button>
-      </Group>
+      <RefreshButton refresh={refresh} state={refreshState} />
 
       <Section title={t('admin.system.pools')}>
         {pools.length === 0 ? (

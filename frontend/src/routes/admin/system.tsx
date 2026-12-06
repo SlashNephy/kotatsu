@@ -1,6 +1,6 @@
-import { Alert, Anchor, Badge, Button, Group, Loader, Stack, Table, Text } from '@mantine/core';
+import { Alert, Anchor, Badge, Group, Loader, Stack, Table, Text } from '@mantine/core';
 import { createFileRoute } from '@tanstack/react-router';
-import { startTransition, Suspense, useState, type ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
@@ -10,6 +10,7 @@ import { ActiveRecordings } from '../../admin/ActiveRecordings';
 import { ChannelInspector } from '../../admin/ChannelInspector';
 import { FailureCounts } from '../../admin/FailureCounts';
 import { LineupChanges } from '../../admin/LineupChanges';
+import { RefreshButton, useRefresh } from '../../admin/RefreshButton';
 import { Section } from '../../admin/Section';
 import { useDataChanges } from '../../changes/DataChanges';
 import type { systemQuery, TunerServerKind } from './__generated__/systemQuery.graphql';
@@ -111,25 +112,20 @@ const query = graphql`
 
 function SystemStatus() {
   const { t } = useTranslation();
-  // fetchKey を変えると、読み直す。読み直す間も画面を出したままにするため、transition の中で変える。
-  const [fetchKey, setFetchKey] = useState(0);
   // チューナーとチューナーサーバーの状態が変わったら、読み直す (#867)。
   const tunerChanges = useDataChanges(['TUNERS']);
   const data = useLazyLoadQuery<systemQuery>(
     query,
     {},
-    { fetchKey: `${fetchKey}:${tunerChanges}`, fetchPolicy: 'store-and-network' },
+    { fetchKey: `${tunerChanges}`, fetchPolicy: 'store-and-network' },
   );
-  const refresh = () => startTransition(() => setFetchKey((key) => key + 1));
+  // 「読み直す」は、画面を出したまま読み直し、読み直している途中と失敗を示す (#2555)。
+  const { refresh, state: refreshState } = useRefresh<systemQuery>(query, {});
   const { systemStatus: status } = data;
 
   return (
     <Stack gap="md">
-      <Group justify="flex-end">
-        <Button size="compact-sm" variant="default" onClick={refresh}>
-          {t('admin.system.refresh')}
-        </Button>
-      </Group>
+      <RefreshButton refresh={refresh} state={refreshState} />
 
       {/* 新しいリリースを確認する設定を入れていれば、新しいバージョンを通知する (#506)。 */}
       {data.version.latestRelease != null && (
