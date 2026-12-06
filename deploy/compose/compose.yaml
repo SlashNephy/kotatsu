@@ -13,13 +13,13 @@ name: kotatsu
 
 services:
   postgres:
-    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     environment:
       POSTGRES_USER: kotatsu
       POSTGRES_PASSWORD: kotatsu
       POSTGRES_DB: kotatsu
     volumes:
-      # PostgreSQL 18 のイメージは、/var/lib/postgresql をボリュームにし、データを /var/lib/postgresql/18/docker に置く。
+      # PostgreSQL 18 以降のイメージは、/var/lib/postgresql をボリュームにし、データを /var/lib/postgresql/<メジャーバージョン>/docker に置く。
       # 17 までの /var/lib/postgresql/data に置くと、起動しない。
       - ./postgres:/var/lib/postgresql
     healthcheck:
