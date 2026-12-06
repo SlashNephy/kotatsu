@@ -48,7 +48,7 @@ export function useLiveJikkyo(
 } {
   const canvas = useRef<CommentCanvasHandle | null>(null);
   // コメントを描く時計。画面を開いてからの秒。
-  // 始めの時刻は、描くたびに測り直さないよう、最初に描いたときに 1 度だけ測る (#2626)。
+  // 始めの時刻は、描くたびに測ることがないよう、最初に描いたときに 1 度だけ測る (#2626)。
   const [origin] = useState(() => performance.now());
   const clock = () => (performance.now() - origin) / 1000;
   const sessionRef = useRef<JikkyoSession | null>(null);
