@@ -2771,6 +2771,7 @@
     "recorded": "録画",
     "recordingCount": "{{label}}（{{count}}件）",
     "moreRecorded": "ほか{{count}}話",
+    "menu": "{{title}}のメニュー",
     "rerun": "再",
     "seasonFilter": "放送の時期",
     "allSeasons": "すべての時期",

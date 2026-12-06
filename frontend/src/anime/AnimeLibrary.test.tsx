@@ -108,3 +108,113 @@ describe('AnimeLibrary の作品の画像 (#1433)', () => {
     expect(await failImage(container)).toBeNull();
   });
 });
+
+// renderWork は、patch で項目を変えた 1 つの作品だけのライブラリを描く。
+async function renderWork(patch: object, streaming: string[] = []) {
+  const work = { ...library(null, false).works[0]!, ...patch };
+  const environment = createDemoEnvironment({
+    animeLibrary: () => ({ ...library(null, false), works: [work] }),
+    animeWishlist: () => ({ works: [] }),
+  });
+  await renderWithRouter(
+    <AnimeLibrary
+      filters={{
+        status: 'all',
+        season: undefined,
+        excludeReruns: false,
+        period: undefined,
+        weekday: undefined,
+      }}
+      streaming={streaming as never}
+    />,
+    environment,
+  );
+  await screen.findByText('こたつの作品');
+}
+
+// recordedEpisode は、まだ見ていない話 count の録画。
+function recordedEpisode(count: number) {
+  return {
+    countStart: count,
+    countEnd: count,
+    subtitle: null,
+    recordingCount: 1,
+    watched: false,
+    recording: { __typename: 'Recording', id: `Recording:${count}`, thumbnailUrl: null },
+  };
+}
+
+// broadcast は、話 count の放送。startAt に始まる。
+function broadcast(count: number, startAt: string) {
+  return {
+    countStart: count,
+    countEnd: count,
+    rerun: false,
+    last: false,
+    program: {
+      __typename: 'Program',
+      id: `Program:${count}`,
+      name: `こたつの作品 #${count}`,
+      startAt,
+      endAt: new Date(Date.parse(startAt) + 30 * 60_000).toISOString(),
+      reservation: null,
+      service: {
+        __typename: 'Service',
+        id: 'Service:1',
+        name: 'こたつテレビ',
+        logoUrl: null,
+        channelType: { __typename: 'ChannelType', id: 'ChannelType:GR', type: 'GR' },
+      },
+    },
+  };
+}
+
+describe('AnimeLibrary の作品のカード (#2629〜#2633)', () => {
+  test('まだ見ていない録画は、最も古い話の 1 件だけを出し、残りは数で示す (#2631)', async () => {
+    await renderWork({ recordedEpisodes: [3, 1, 2].map(recordedEpisode) });
+
+    expect(screen.getByRole('link', { name: /第1話/ })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /第2話/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /第3話/ })).toBeNull();
+    expect(screen.getByText('ほか2話')).toBeTruthy();
+  });
+
+  test.each([
+    { name: '次の話の放送がこれからなら出さない', hours: 3, recorded: false, want: false },
+    { name: '次の話の放送が始まっていれば出す', hours: -1, recorded: false, want: true },
+    { name: '次の話の録画があれば出す', hours: 3, recorded: true, want: true },
+  ])('見たことを記録するボタン: $name (#2630)', async ({ hours, recorded, want }) => {
+    await renderWork({
+      nextEpisode: { number: 5, numberText: null, title: null },
+      broadcasts: [broadcast(5, new Date(Date.now() + hours * 60 * 60_000).toISOString())],
+      recordedEpisodes: recorded ? [recordedEpisode(5)] : [],
+    });
+
+    expect(screen.queryByRole('button', { name: '第5話を見たことを記録する' }) !== null).toBe(want);
+  });
+
+  test('配信で探すのと、Annict と AniList のページは、タイトルの右のメニューにまとめる (#2633)', async () => {
+    await renderWork(
+      {
+        sources: [
+          {
+            destination: 'ANNICT',
+            workId: '1',
+            status: 'WATCHING',
+            url: 'https://annict.com/works/1',
+          },
+        ],
+      },
+      ['netflix'],
+    );
+    // カードにはリンクのバッジを並べない。
+    expect(screen.queryByRole('link', { name: 'Annictで見てる' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'こたつの作品のメニュー' }));
+
+    expect(
+      (await screen.findByRole('menuitem', { name: 'Annictで見てる' })).getAttribute('href'),
+    ).toBe('https://annict.com/works/1');
+    expect(screen.getAllByRole('menuitem')).toHaveLength(2);
+  });
+});
