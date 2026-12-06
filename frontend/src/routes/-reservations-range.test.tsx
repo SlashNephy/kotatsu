@@ -1,4 +1,4 @@
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { Environment, Network, RecordSource, Store, type GraphQLResponse } from 'relay-runtime';
 import { afterEach, expect, test, vi } from 'vitest';
 
@@ -70,4 +70,41 @@ test('時刻予約のタブは、8 日より先の時刻予約も出し、ほか
   expect(screen.queryAllByRole('img', { name: 'ルール予約' })).toHaveLength(0);
   expect(screen.queryAllByRole('img', { name: '番組予約' })).toHaveLength(0);
   expect(screen.getAllByRole('img', { name: '時刻予約' }).length).toBeGreaterThan(0);
+});
+
+test('録画予約と時刻予約のタブを切り替えたら、選んでいる状態を引き継がない (#2558)', async () => {
+  const now = Date.UTC(2026, 10, 11, 3, 0);
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(now);
+  const executor = createExecutor(createRootValue(createEventHub(), now));
+  // 明日の時刻予約は、どちらのタブにも出る。
+  const start = now + 24 * 60 * 60_000;
+  await executor.execute(
+    'mutation ($input: TimeReservationInput!) { createTimeReservation(input: $input) { id } }',
+    {
+      input: {
+        service: 'Service:1024',
+        startAt: new Date(start).toISOString(),
+        endAt: new Date(start + 60 * 60_000).toISOString(),
+        name: '明日の時刻予約',
+      },
+    },
+  );
+  const environment = new Environment({
+    network: Network.create(
+      async (request, variables) =>
+        (await executor.execute(request.text ?? '', variables)) as GraphQLResponse,
+    ),
+    store: new Store(new RecordSource()),
+  });
+  await renderRoute(Route, '/reservations', '/reservations', environment);
+  await screen.findByRole('link', { name: /明日の時刻予約/ });
+  fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: '明日の時刻予約' }));
+
+  fireEvent.click(screen.getByRole('tab', { name: '時刻予約' }));
+
+  await screen.findByText('これからの時刻予約を、期間を区切らずに出しています');
+  expect(await screen.findByRole('link', { name: /明日の時刻予約/ })).toBeTruthy();
+  expect(screen.queryByRole('checkbox', { name: '明日の時刻予約' })).toBeNull();
 });

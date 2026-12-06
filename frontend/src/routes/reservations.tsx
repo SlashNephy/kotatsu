@@ -325,7 +325,8 @@ function ReservationsPage() {
           {tab === 'watch' ? (
             <WatchReservationList />
           ) : tab === 'time' ? (
-            <Reservations range={timeRange} kinds={['TIME']} />
+            // タブを切り替えたら、読んだ続きと選んだ予約を引き継がないよう、作り直す (#2558)。
+            <Reservations key="time" range={timeRange} kinds={['TIME']} />
           ) : tab === 'skipped' ? (
             <SkippedDuplicateList />
           ) : tab === 'wishlist' ? (
@@ -333,7 +334,7 @@ function ReservationsPage() {
           ) : tab === 'following' ? (
             <AnimeFollowingWatchingList />
           ) : (
-            <Reservations range={range} />
+            <Reservations key="recording" range={range} />
           )}
         </Suspense>
       </ErrorBoundary>
@@ -394,7 +395,8 @@ function Reservations({
   // changes は、予約、割り当て、競合が、ほかの端末や neko で変わるたびに変わる (#503)。変わったら読み直す。
   const changes = useDataChanges(reservationChannels);
   // filterKey は、絞り込みの組。変わったら、読み込んだ続きを破棄する。データが変わったときも、続きは古くなるので破棄する。
-  const filterKey = `${problems}:${rule ?? ''}:${changes}`;
+  // 時間帯と予約の種類も含め、タブをまたいで続きを使わないようにする (#2558)。
+  const filterKey = `${range.from}:${range.to}:${kinds?.join(',') ?? ''}:${problems}:${rule ?? ''}:${changes}`;
   // fetchKey を変えると、読み直す。時刻予約を作った後に、一覧に足すのに使う。読み直す間も一覧を出したままにするため、transition の中で変える。
   const [fetchKey, setFetchKey] = useState(0);
   // creatingTime は、時刻予約を作るダイアログを出しているかどうか。
