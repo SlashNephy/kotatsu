@@ -132,8 +132,9 @@ describe('recordingFilter', () => {
         states: ['FAILED'],
         serviceIds: ['U2VydmljZTox'],
         genres: [7],
-        since: new Date(2026, 10, 1).toISOString(),
-        until: new Date(2026, 11, 1).toISOString(),
+        // 放送日は、表示のタイムゾーン (既定の Asia/Tokyo) の 0 時で区切る (#2557)。端末のタイムゾーンによらない。
+        since: '2026-10-31T15:00:00.000Z',
+        until: '2026-11-30T15:00:00.000Z',
       },
     },
   ])('$name', ({ search, want }) => {
