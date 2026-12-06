@@ -6,7 +6,7 @@ import type {
   Stats,
 } from '@mpeg2toh264/player';
 import type { Deinterlacer, DeinterlaceStats } from '@mpeg2toh264/yadif';
-import { useEffect, useRef, type ReactNode, useState, type RefObject } from 'react';
+import { useEffect, useEffectEvent, useRef, type ReactNode, useState, type RefObject } from 'react';
 
 import { audioChoices, currentAudioChoice } from './audio';
 import { brightnessStyle } from './brightness';
@@ -501,7 +501,8 @@ export function TsPlayer({
   };
 
   // attachPlayer は、組の変換のプレイヤーを作る。モジュールを読み終えるまで待つ。
-  const attachPlayer = async (slot: Slot): Promise<Mpeg2TsPlayer | null> => {
+  // effect からだけ呼び、依存に入れずに最新の状態を読む (#2626)。
+  const attachPlayer = useEffectEvent(async (slot: Slot): Promise<Mpeg2TsPlayer | null> => {
     const [{ Mpeg2TsPlayer: Player }, { Deinterlacer }] = await loadModules(engine);
     if (slot.destroyed) {
       return null;
@@ -668,7 +669,7 @@ export function TsPlayer({
     slot.player = player;
 
     return player;
-  };
+  });
 
   // 設定を変えたら、読み直さずに、映している組と裏で読み込んでいる組の表示を切り替える (#1655)。
   // 追いつかずにやめた組も、設定を入れ直したら、もう一度フィールドごとに表示する。
@@ -726,7 +727,7 @@ export function TsPlayer({
   };
 
   // promote は、裏で読み込んだ組を映し、それまで映っていた組を破棄する。音量と再生の速さは、前の映像から引き継ぐ。
-  const promote = (slot: Slot) => {
+  const promote = useEffectEvent((slot: Slot) => {
     const previous = activeRef.current;
     if (previous !== null) {
       slot.video.volume = previous.video.volume;
@@ -755,7 +756,7 @@ export function TsPlayer({
         handlers.current.onAudio?.(player.audio);
       }
     }
-  };
+  });
 
   useEffect(() => {
     const box = boxRef.current;

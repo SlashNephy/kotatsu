@@ -335,6 +335,16 @@ function Search() {
     }
   }, [entry]);
 
+  // clearResults は、条件を消したときに、読み込み中の検索を破棄し、結果と読み込み中と失敗の表示を消す。
+  // effect の依存に入れずに最新の set を呼ぶ (#2626)。
+  const clearResults = useEffectEvent(() => {
+    request.current++;
+    scheduledKey.current = null;
+    setPage(null);
+    setLoading(null);
+    setError(null);
+  });
+
   // 条件を変えたら、入力が止まるのを待ってから検索する。条件を消したら、結果と読み込み中の表示を消す。
   useEffect(() => {
     if (!enabled || restoredKey.current !== key) {
@@ -344,11 +354,7 @@ function Search() {
       return;
     }
     if (!enabled) {
-      request.current++;
-      scheduledKey.current = null;
-      setPage(null);
-      setLoading(null);
-      setError(null);
+      clearResults();
 
       return;
     }

@@ -1,5 +1,5 @@
 import type { PlayerState } from '@mpeg2toh264/player';
-import { type RefObject, useEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useStreamsDrains } from '../changes/DataChanges';
@@ -118,12 +118,8 @@ export function useVodTimeline({
   // tenban が止まる前に通知してきたら、変換の経路では、今の位置から、新しい接続を張ってから切り替える (#1085)。
   // kyusu の経路は、セグメントごとに読み、次のセグメントは止まらない tenban に届くので、つなぎ直さない (設計書 11.4、#1727)。
   const drains = useStreamsDrains();
-  const seenDrains = useRef(drains);
-  useEffect(() => {
-    if (drains === seenDrains.current) {
-      return;
-    }
-    seenDrains.current = drains;
+  // restartOnDrain は、配信を読み直す通知が届いたときに、今の状態で読み直す。状態は最新の値を読み、通知が届いたときだけ動かす (#2626)。
+  const restartOnDrain = useEffectEvent(() => {
     // エラーで止まっている間は、「やり直す」に任せる。端末に保存した録画は、tenban を通らない。
     if (convert && !native && !local && error === null) {
       if (!canHandover) {
@@ -135,8 +131,15 @@ export function useVodTimeline({
       stream.restartAt(restartFrom(positionRef.current), true);
       setHandover(true);
     }
-    // 読み直しの位置は ref から読むので、通知が届いたときだけ動かす。
-  }, [drains, convert, native, local, canHandover, error]);
+  });
+  const seenDrains = useRef(drains);
+  useEffect(() => {
+    if (drains === seenDrains.current) {
+      return;
+    }
+    seenDrains.current = drains;
+    restartOnDrain();
+  }, [drains]);
   const retry = () => {
     setError(null);
     restartAt(positionRef.current);

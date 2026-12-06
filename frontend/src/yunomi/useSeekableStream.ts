@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import {
   advanceTarget,
@@ -69,13 +69,18 @@ export function useSeekableStream(
   const start = `${streamUrl}${separator}start=${offset.toFixed(1)}`;
   // resolved は、resolve が返した、今の読み込みの URL。
   const [resolved, setResolved] = useState<{ key: string; url: string } | null>(null);
+  // resolve は、再生元が描くたびに作り直すが、読み込みを始め直したときだけ呼ぶ。effect の依存に入れずに最新のものを呼ぶ (#2626)。
+  const hasResolve = resolve !== undefined;
+  const resolveStream = useEffectEvent((seconds: number) =>
+    resolve === undefined ? Promise.reject(new Error('no resolver')) : resolve(seconds),
+  );
   useEffect(() => {
-    if (!enabled || resolve === undefined) {
+    if (!enabled || !hasResolve) {
       return;
     }
     let active = true;
     let release: (() => void) | null = null;
-    resolve(offset).then(
+    resolveStream(offset).then(
       (stream) => {
         if (!active) {
           stream.release();
@@ -97,10 +102,9 @@ export function useSeekableStream(
       active = false;
       release?.();
     };
-    // resolve は、再生元が描くたびに作り直すが、読み込みを始め直したときだけ呼ぶ。
-  }, [enabled, offset, streamKey]);
+  }, [enabled, hasResolve, offset, streamKey]);
   useEffect(() => {
-    if (!enabled || resolve !== undefined) {
+    if (!enabled || hasResolve) {
       return;
     }
     const controller = new AbortController();
@@ -117,7 +121,7 @@ export function useSeekableStream(
       });
 
     return () => controller.abort();
-  }, [enabled, start, streamKey]);
+  }, [enabled, hasResolve, start, streamKey]);
   const base = useRef(0);
   const lastVideoTime = useRef(0);
   // phase は、読み込みの段階。読み直している間に、前の映像の時刻で位置を動かさないよう、基準を決めるまで位置を更新しない。
@@ -179,25 +183,27 @@ export function useSeekableStream(
 
     return false;
   };
+  // onTimeUpdate は、再生位置が進んだときに、今の読み込みの起点で位置を求める。
+  // 起点で決まる converted と reachedStart は、聞き直さずに最新のものを使う (#2626)。
+  const onTimeUpdate = useEffectEvent((media: PlayerMedia) => {
+    settleBase(media, null);
+    // 読み直した先の手前のフレーム (I フレームから目標まで) の間は、位置を動かさない (#1512)。
+    if (phase.current !== 'playing' || !reachedStart(media, media.currentTime)) {
+      return;
+    }
+    const next = converted(media.currentTime);
+    positionRef.current = next;
+    setPosition(next);
+  });
   useEffect(() => {
     if (media === null || !enabled) {
       return;
     }
-    const update = () => {
-      settleBase(media, null);
-      // 読み直した先の手前のフレーム (I フレームから目標まで) の間は、位置を動かさない (#1512)。
-      if (phase.current !== 'playing' || !reachedStart(media, media.currentTime)) {
-        return;
-      }
-      const next = converted(media.currentTime);
-      positionRef.current = next;
-      setPosition(next);
-    };
+    const update = () => onTimeUpdate(media);
     media.addEventListener('timeupdate', update);
 
     return () => media.removeEventListener('timeupdate', update);
-    // converted と reachedStart は、startedAt と streamKey と settled で決まる。
-  }, [startedAt, streamKey, settled, media, enabled]);
+  }, [media, enabled]);
 
   return {
     url:

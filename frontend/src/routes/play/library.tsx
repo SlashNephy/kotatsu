@@ -295,15 +295,19 @@ function Player({
       return;
     }
     const timer = setInterval(() => {
-      fetchQuery<libraryPlayFileQuery>(environment, playQuery, variables, {
-        fetchPolicy: 'network-only',
-      })
+      fetchQuery<libraryPlayFileQuery>(
+        environment,
+        playQuery,
+        { library, path },
+        {
+          fetchPolicy: 'network-only',
+        },
+      )
         .toPromise()
         .catch(() => {});
     }, interval);
 
     return () => clearInterval(timer);
-    // variables は描画ごとに作り直すが、内容は library と path だけで決まる。
   }, [environment, interval, library, path]);
   // duration は、シークバーの長さ (秒)。インデックスを作っている途中は見込みの長さ。limit は、シークできる所。
   const duration = fileDuration(file.index);

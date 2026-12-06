@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useCmAutoSkip } from './cmAutoSkip';
@@ -127,14 +127,20 @@ export function useCmSkip({
   // 開いた位置が CM の中で、最初から CM の終わりを求めたときは、黒い蓋で覆い、CM の終わり以上のフレームが映るまで待つ。
   // 配信は手前の I フレームから流れるので、CM の末尾が映りうる。続きから開いたときは、続きから始めたことだけを伝え、
   // CM を飛ばした通知は出さない。先頭から開いたときは、ほかの自動のスキップと同じく通知する。
-  useEffect(() => {
-    if (!opening.skipped || openingHeld.current || media === null) {
+  // 待ち合わせは映像ができたときに 1 度だけ始めるので、開いた位置や設定は effect の依存に入れずに最新の値を読む (#2626)。
+  const holdOpening = useEffectEvent(() => {
+    if (!opening.skipped || openingHeld.current) {
       return;
     }
     openingHeld.current = true;
     skipper.holdUntil(opening.at);
     if (!opening.resumed) {
       showFlash(t('player.flash.cmSkipped'));
+    }
+  });
+  useEffect(() => {
+    if (media !== null) {
+      holdOpening();
     }
   }, [media]);
   // 自動で飛ばす設定を入れた瞬間に CM の中にいれば、その場で飛ぶ。「CM が始まったので入れた」が多いので、
