@@ -397,7 +397,7 @@ describe('検索の失敗の後に同じ条件で読み直す (#2555)', () => {
     expect(screen.queryByRole('button', { name: '再試行' })).toBeNull();
   });
 
-  test('誤った行を示す条件の誤りは、空の行を飛ばして数え、画面のその行の欄に出す。直したら消す (#2545)', async () => {
+  test('誤った行を示す条件の誤りは、空の行を飛ばして数え、画面のその行の欄に出す。修正したら消す (#2545)', async () => {
     let failing = false;
     const { type } = await renderSearch(() =>
       failing

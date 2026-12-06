@@ -400,7 +400,7 @@ function Search() {
   // currentError は、今の条件の読み込みが失敗したかどうか。
   const currentError = error !== null && error.key === key;
   // keywordErrors は、今の条件の失敗が誤った行を示すときの、行ごとの誤り。
-  // 条件を直して key が変われば、古い誤りは出さない (#2545)。
+  // 条件を修正して key が変われば、古い誤りは出さない (#2545)。
   const keywordErrors =
     currentError && error.badInput ? keywordErrorsOf(conditions, error.invalidKeywords) : undefined;
   return (

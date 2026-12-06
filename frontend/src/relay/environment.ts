@@ -50,7 +50,7 @@ type RelaySourceError = {
   };
 };
 
-// invalidKeywordsOf は、extensions.invalidKeywords を読む。形の違う項目は捨てる。
+// invalidKeywordsOf は、extensions.invalidKeywords を読む。形の違う項目は破棄する。
 function invalidKeywordsOf(value: unknown): InvalidKeyword[] {
   if (!Array.isArray(value)) {
     return [];
