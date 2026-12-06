@@ -32,7 +32,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { startTransition, Suspense, useState } from 'react';
+import { startTransition, Suspense, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useMutation, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
@@ -70,7 +70,7 @@ import type { reservationsWishlistTabQuery } from './__generated__/reservationsW
 import { TimeReservationDialog } from '../reservations/TimeReservationDialog';
 import classes from './reservations.module.css';
 import { ReservationPeers } from '../reservations/ReservationPeers';
-import { zonedFormat } from '../futon';
+import { useNowAt, zonedFormat } from '../futon';
 
 // query は、時間帯に重なる予約を取る。続きは、同じ時間帯と状態で、カーソルから読む。
 const query = graphql`
@@ -165,6 +165,8 @@ const hour = 3_600_000;
 const rangeDays = 8;
 // pageSize は、1 回に取る件数。一度に並べすぎないよう、続きは「さらに読み込む」で足す。
 const pageSize = 25;
+// nowMaxWaitMs は、予約の始まりと終わりのほかに、今の時刻を確認し直す間隔の上限。
+const nowMaxWaitMs = 5 * 60_000;
 
 // reservationChannels は、予約の一覧に関わるデータの種類。変わったら、一覧を読み直す。
 const reservationChannels: readonly DataChannel[] = [
@@ -411,7 +413,7 @@ function Reservations({ range }: { range: { now: number; from: string; to: strin
   // selecting は、まとめて操作する予約を選んでいるかどうか。selected は、選んだ予約の ID (#471)。
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const reservations: Reservation[] = [
+  const loaded: Reservation[] = [
     ...data.reservations.edges.map((edge) => edge.node),
     ...(extra?.nodes ?? []),
   ]
@@ -421,10 +423,25 @@ function Reservations({ range }: { range: { now: number; from: string; to: strin
       startMs: Date.parse(node.startAt),
       endMs: Date.parse(node.endAt),
     }));
+  // 問い合わせる時間帯は開いた時刻で決めたまま、放送中や録画中は、予約の始まりと終わりの時刻に今の時刻で決め直す (#2556)。
+  const list = useRef<HTMLDivElement | null>(null);
+  const now = useNowAt(
+    loaded.flatMap((reservation) => [reservation.startAt, reservation.endAt]),
+    nowMaxWaitMs,
+    list,
+  );
+  // 開いたまま終わりを過ぎた予約は終わっていない予約の一覧なので出さず、件数やまとめての操作にも含めない (#2556)。
+  const reservations = loaded.filter((reservation) => reservation.endMs > now);
+  // isRecording は、予約がいま録画中かどうか。録画中の予約は録画を止めないよう選べない (#471)。
+  // 選んだ後に録画が始まった予約も、まとめての操作の対象から外す (#2556)。
+  const isRecording = (reservation: Reservation) =>
+    reservation.startMs <= now &&
+    reservation.enabled &&
+    reservation.assignment.state !== 'CONFLICT';
   // targets は、まとめて操作する予約の ID。選んだ予約のうち、いま一覧に出しているものだけにする。
   // 選んだ後に絞り込みを変えたり、行を個別に消したりしても、見えていない予約を操作しないためである。
   const targets = reservations
-    .filter((reservation) => selected.has(reservation.id))
+    .filter((reservation) => selected.has(reservation.id) && !isRecording(reservation))
     .map((reservation) => reservation.id);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [bulkResult, setBulkResult] = useState<{
@@ -496,8 +513,8 @@ function Reservations({ range }: { range: { now: number; from: string; to: strin
     });
   };
   // 放送中の予約は、日付の見出しの前にまとめる。始まった日が前の日でも、いま録っていると分かるようにする。
-  const onAir = reservations.filter((reservation) => reservation.startMs <= range.now);
-  const groups = groupByDay(reservations.filter((reservation) => reservation.startMs > range.now));
+  const onAir = reservations.filter((reservation) => reservation.startMs <= now);
+  const groups = groupByDay(reservations.filter((reservation) => reservation.startMs > now));
   const attention = reservations.filter((reservation) =>
     needsAttention(reservation.assignment.state, reservation.enabled),
   ).length;
@@ -505,7 +522,7 @@ function Reservations({ range }: { range: { now: number; from: string; to: strin
     <ReservationRow
       key={reservation.id}
       reservation={reservation}
-      onAir={reservation.startMs <= range.now}
+      onAir={reservation.startMs <= now}
       canEdit={canEdit}
       onChanged={(enabled) => setEnabled(reservation.id, enabled)}
       onRescheduled={reload}
@@ -513,7 +530,7 @@ function Reservations({ range }: { range: { now: number; from: string; to: strin
       selection={
         selecting
           ? {
-              checked: selected.has(reservation.id),
+              checked: selected.has(reservation.id) && !isRecording(reservation),
               onToggle: () => toggleSelected(reservation.id),
             }
           : undefined
@@ -522,7 +539,8 @@ function Reservations({ range }: { range: { now: number; from: string; to: strin
   );
 
   return (
-    <Stack>
+    // 時刻が進んで押していた操作が消えたら、フォーカスをここへ戻す (#2556)。
+    <Stack ref={list} tabIndex={-1} style={{ outline: 'none' }}>
       <Group justify="space-between" wrap="wrap">
         <SegmentedControl
           size="xs"

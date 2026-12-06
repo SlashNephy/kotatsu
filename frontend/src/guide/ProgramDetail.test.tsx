@@ -147,3 +147,47 @@ describe('ProgramDetail', () => {
     expect(screen.queryByRole('menuitem', { name: 'Filmarksで探す' })).toBeNull();
   });
 });
+
+describe('開いたまま放送の始まりと終わりを過ぎる (#2556)', () => {
+  // wakeAt は、時計を at に進め、画面がまた見えるようになったことにする。端末のスリープの後と同じく、時刻を確認し直す。
+  const wakeAt = async (at: number) => {
+    vi.setSystemTime(at);
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+  };
+
+  test('始まったら「ライブ視聴」を出し、終わったら録画予約を出さない', async () => {
+    // 1 時間後に始まる無料の番組を、予約していない状態で開く。
+    const program = generatePrograms(now).find(
+      (item) => item.start > now + 60 * 60_000 && item.isFree && !item.endUndecided,
+    )!;
+    const environment = createDemoEnvironment({}, { now });
+    await renderWithRouter(<Harness programId={program.id} />, environment);
+    const reserve = await screen.findByRole('button', { name: '録画予約' });
+    expect(screen.queryByRole('link', { name: 'ライブ視聴' })).toBeNull();
+
+    await wakeAt(program.start + 60_000);
+    expect(screen.getByRole('link', { name: 'ライブ視聴' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '録画予約' })).toBe(reserve);
+
+    await wakeAt(program.end + 60_000);
+    expect(screen.queryByRole('link', { name: 'ライブ視聴' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '録画予約' })).toBeNull();
+    expect(screen.getByRole('button', { name: '同じ番組名で探す' })).toBeTruthy();
+  });
+
+  test('押していたボタンが消えても、フォーカスを詳細の中に残す', async () => {
+    const program = generatePrograms(now).find(
+      (item) => item.start > now + 60 * 60_000 && item.isFree && !item.endUndecided,
+    )!;
+    const environment = createDemoEnvironment({}, { now });
+    await renderWithRouter(<Harness programId={program.id} />, environment);
+    const reserve = await screen.findByRole('button', { name: '録画予約' });
+    reserve.focus();
+
+    await wakeAt(program.end + 60_000);
+
+    expect(screen.queryByRole('button', { name: '録画予約' })).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.contains(screen.getByText(program.name))).toBe(true);
+  });
+});
