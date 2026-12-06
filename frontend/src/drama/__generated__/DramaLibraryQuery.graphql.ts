@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<1b11c6e3267a76f604f94b31028b0130>>
+ * @generated SignedSource<<974ad5c4add81b2a04bd79653289ab0d>>
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 // @ts-nocheck
 
 import { ConcreteRequest } from 'relay-runtime';
-export type DramaWatchStatus = "WANNA_WATCH" | "WATCHING" | "%future added value";
+export type DramaWatchStatus = "COMPLETED" | "WANNA_WATCH" | "WATCHING" | "%future added value";
 export type Role = "ADMIN" | "MEMBER" | "VIEWER" | "%future added value";
 export type DramaLibraryQuery$variables = Record<PropertyKey, never>;
 export type DramaLibraryQuery$data = {

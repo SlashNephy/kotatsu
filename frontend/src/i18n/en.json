@@ -2987,11 +2987,12 @@
       "add": "Track",
       "status": {
         "WATCHING": "Watching",
-        "WANNA_WATCH": "Want to watch"
+        "WANNA_WATCH": "Want to watch",
+        "COMPLETED": "Watched"
       },
       "remove": "Stop tracking",
       "markWatched": "Mark as watched",
-      "watched": "Watched",
+      "watched": "Watched this episode",
       "unmarkHint": "Click to unmark as watched"
     }
   },
