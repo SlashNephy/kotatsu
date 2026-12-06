@@ -61,7 +61,11 @@ describe('重複で見送りの理由 (#1498)', () => {
             instead: {
               id: 'Program:4',
               startAt: '2026-11-20T12:00:00Z',
-              service: { id: 'Service:GR', name: 'こたつテスト1' },
+              service: {
+                id: 'Service:GR',
+                name: 'こたつテスト1',
+                channelType: { id: 'ChannelType:GR', type: 'GR' },
+              },
             },
             laterEpisode: null,
           },
@@ -89,6 +93,13 @@ describe('重複で見送りの理由 (#1498)', () => {
       ),
     ).toBeTruthy();
     expect(screen.getByText('灯台の地図 に一致。同じ回を別の放送で録ります')).toBeTruthy();
+    // 理由を確認できるよう、代わりに録る放送ともとのルールを開ける (#2559)。
+    const instead = screen.getAllByRole('link', { name: '代わりに録る放送' });
+    expect(instead).toHaveLength(1);
+    expect(instead[0]!.getAttribute('href')).toContain('program=Program%3A4');
+    const ruleLinks = screen.getAllByRole('link', { name: 'ルール「灯台の地図」' });
+    expect(ruleLinks.length).toBeGreaterThan(0);
+    expect(ruleLinks[0]!.getAttribute('href')).toBe('/rules/Rule%3A1');
   });
 });
 

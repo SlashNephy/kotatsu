@@ -1,10 +1,11 @@
 import { MantineProvider } from '@mantine/core';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import i18n from '../i18n';
-import { ConditionsFields, type ServiceOption } from './ConditionsFields';
-import { emptyConditions, type ConditionsForm } from './form';
+import { ConditionsFields, KeywordRows, type ServiceOption } from './ConditionsFields';
+import { emptyConditions, emptyKeyword, type ConditionsForm } from './form';
 
 afterEach(cleanup);
 
@@ -93,5 +94,60 @@ describe('ConditionsFields', () => {
     expect(optionsOf(i18n.t('rules.channelTypes'))).toEqual(wantTypes);
     expect(optionsOf(i18n.t('rules.services'))).toEqual(wantServices);
     expect(optionsOf(i18n.t('rules.excludeServices'))).toEqual(wantExcluded);
+  });
+});
+
+// KeywordHarness は、キーワードの行を状態に持って描く。
+function KeywordHarness({ initial }: { initial: string[] }) {
+  const [rows, setRows] = useState(initial.map((text) => ({ ...emptyKeyword(), text })));
+
+  return (
+    <MantineProvider env="test">
+      <KeywordRows
+        label="含めるキーワード"
+        description=""
+        icon={null}
+        rows={rows}
+        onChange={setRows}
+      />
+    </MantineProvider>
+  );
+}
+
+describe('キーワードの行を足し引きした後のフォーカス (#2548)', () => {
+  test('行を足したら、足した行の語の欄へ移す', () => {
+    render(<KeywordHarness initial={['語0']} />);
+    const add = screen.getByRole('button', { name: 'キーワードを追加' });
+    add.focus();
+
+    fireEvent.click(add);
+
+    const inputs = screen.getAllByRole<HTMLInputElement>('textbox', { name: '含めるキーワード' });
+    expect(inputs).toHaveLength(2);
+    expect(document.activeElement).toBe(inputs[1]);
+  });
+
+  test('途中の行を消したら、その位置に来た行の語の欄へ移す', () => {
+    render(<KeywordHarness initial={['語0', '語1', '語2']} />);
+
+    fireEvent.click(screen.getAllByRole('button', { name: '削除' })[1]!);
+
+    expect((document.activeElement as HTMLInputElement).value).toBe('語2');
+  });
+
+  test('末尾の行を消したら、前の行の語の欄へ移す', () => {
+    render(<KeywordHarness initial={['語0', '語1']} />);
+
+    fireEvent.click(screen.getAllByRole('button', { name: '削除' })[1]!);
+
+    expect((document.activeElement as HTMLInputElement).value).toBe('語0');
+  });
+
+  test('最後の 1 行を消したら、「キーワードを追加」へ移す', () => {
+    render(<KeywordHarness initial={['語0']} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '削除' }));
+
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'キーワードを追加' }));
   });
 });

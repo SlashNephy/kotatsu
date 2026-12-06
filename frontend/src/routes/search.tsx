@@ -188,7 +188,9 @@ function Search() {
   const [page, setPage] = useEntryState<Page | null>('page', null);
   // loading は、読み込み中の操作。新しい検索と、続きの読み込みで、表示を分ける。
   const [loading, setLoading] = useState<'search' | 'more' | null>(null);
-  const [error, setError] = useState(false);
+  // error は、失敗した読み込みの条件 (key) と種類。失敗を出すのは、今の条件の失敗のときだけにする。
+  // 打ち直した後や、前の条件に戻した後に、前の条件の失敗を今の条件の失敗として出さないためである (#2554)。
+  const [error, setError] = useState<{ key: string; kind: 'search' | 'more' } | null>(null);
   // request は、最後に始めた読み込みの番号。古い読み込みの応答は破棄する。
   const request = useRef(0);
   const enabled = hasConditions(conditions);
@@ -237,7 +239,7 @@ function Search() {
         // 戻る前に始めた読み込みの応答は、戻った項目に出さず破棄する。
         request.current++;
         setLoading(null);
-        setError(false);
+        setError(null);
         if (page !== null && page.key === nextKey) {
           // 戻った項目に、同じ条件の結果が残っていれば、検索し直さず、読んだ続きまでそのまま出す (#2146)。
           restoredKey.current = nextKey;
@@ -270,7 +272,7 @@ function Search() {
   ) => {
     const id = ++request.current;
     setLoading(kind);
-    setError(false);
+    setError(null);
     try {
       const data = await fetchQuery<searchProgramsQuery>(environment, query, variables, {
         fetchPolicy: 'network-only',
@@ -290,7 +292,7 @@ function Search() {
       });
     } catch {
       if (id === request.current) {
-        setError(true);
+        setError({ key: pageKey, kind });
       }
     } finally {
       if (id === request.current) {
@@ -337,7 +339,7 @@ function Search() {
       scheduledKey.current = null;
       setPage(null);
       setLoading(null);
-      setError(false);
+      setError(null);
 
       return;
     }
@@ -384,6 +386,10 @@ function Search() {
     });
   const canCreateRule = viewer.viewer.role !== 'VIEWER';
 
+  // stale は、出している結果が今の条件ではなく前の条件のものかどうか (#2554)。新しい検索の途中と、失敗した後に起きる。
+  const stale = page !== null && page.key !== key;
+  // currentError は、今の条件の読み込みが失敗したかどうか。
+  const currentError = error !== null && error.key === key;
   return (
     // 広い画面では、画面の高さに収め、条件と結果をそれぞれのカラムの中でスクロールする。
     <div className={classes.layout}>
@@ -440,7 +446,7 @@ function Search() {
                 失敗したときは、前の検索の件数を出さない (失敗は role="alert" で伝える)。 */}
             {/* role="status" は読み込み中の表示に使っているので、ここは aria-live で伝える。 */}
             <VisuallyHidden aria-live="polite" aria-atomic="true">
-              {!enabled || (error && loading === null)
+              {!enabled || ((currentError || stale) && loading === null)
                 ? ''
                 : loading === 'search'
                   ? t('search.statusSearching')
@@ -478,14 +484,30 @@ function Search() {
                 {t('search.noConditions')}
               </Text>
             )}
-            {error && (
+            {currentError && (
               <Alert color="red" role="alert">
                 {t('search.error')}
               </Alert>
             )}
-            {enabled && page !== null && page.results.length === 0 && page.next === null && (
-              <EmptyState icon={SearchX} title={t('search.empty')} hint={t('search.emptyHint')} />
-            )}
+            {/* 今の条件の検索が失敗して、前の条件の結果が残っているときは、前の条件の結果だと示す (#2554)。 */}
+            {enabled &&
+              stale &&
+              currentError &&
+              error.kind === 'search' &&
+              page.results.length > 0 && (
+                <Text size="sm" c="dimmed">
+                  {t('search.staleResults')}
+                </Text>
+              )}
+            {/* 0 件の表示は、今の条件の結果のときだけ出す。前の条件の 0 件を、今の条件の結果と取り違えないようにする。 */}
+            {enabled &&
+              page !== null &&
+              !stale &&
+              !currentError &&
+              page.results.length === 0 &&
+              page.next === null && (
+                <EmptyState icon={SearchX} title={t('search.empty')} hint={t('search.emptyHint')} />
+              )}
             {enabled && page !== null && page.results.length > 0 && (
               <ProgramList
                 programs={page.results}
@@ -497,7 +519,8 @@ function Search() {
                 highlights={nameHighlights(page.variables.conditions.keywords)}
               />
             )}
-            {enabled && page?.next != null && (
+            {/* 前の条件の結果の続きは読まない。読むと、今の条件の失敗が消え、前の条件の結果が今の条件の結果に見える (#2554)。 */}
+            {enabled && !stale && page?.next != null && (
               <Button
                 variant="default"
                 loading={loading === 'more'}

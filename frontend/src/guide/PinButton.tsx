@@ -6,14 +6,14 @@ import { graphql, useMutation } from 'react-relay';
 import { toHalfWidth } from '../futon';
 
 import type { PinButtonMutation } from './__generated__/PinButtonMutation.graphql';
-
-const starColor = 'var(--mantine-color-amber-6)';
+import classes from './PinButton.module.css';
 
 type Props = {
   serviceId: string;
   serviceName: string;
   pinned: boolean;
-  size?: 'xs' | 'sm' | 'md';
+  // size は、ボタンの大きさ。数を渡すと、その px にする。
+  size?: 'xs' | 'sm' | 'md' | number;
 };
 
 // PinButton は、サービスをお気に入りに追加するか外す、星のボタン (#485)。画面では「お気に入り」と呼び、コードと API では pinned と呼ぶ。
@@ -52,10 +52,11 @@ export function PinButton({ serviceId, serviceName, pinned, size = 'sm' }: Props
         }
       >
         {/* ボタンの color に任せると、テーマによって茶色や白に寄るので、星の色は両テーマで同じ黄色にする。 */}
+        {/* ライトテーマでは、黄色の星が白いカードと見分けにくいので、濃い輪郭を付ける (#2543)。 */}
         {pinned ? (
-          <Star size={14} color={starColor} fill={starColor} aria-hidden />
+          <Star size={16} className={classes.pinned} aria-hidden />
         ) : (
-          <Star size={14} aria-hidden />
+          <Star size={16} aria-hidden />
         )}
       </ActionIcon>
     </Tooltip>
