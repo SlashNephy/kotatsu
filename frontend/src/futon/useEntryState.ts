@@ -81,6 +81,14 @@ export function useEntryState<T>(
   useEffect(() => {
     remember(index, name, value);
   }, [index, name, value]);
+  // set は、値を渡されたら、その場で項目に残してから描き直す。別の画面へ移る直前に変えたとき (開いた録画を保存するなど) は、
+  // 画面が消えて描き直さないので、描き直した後に残すのでは間に合わないからである (#2538)。
+  const set = (action: SetStateAction<T>) => {
+    if (typeof action !== 'function') {
+      remember(index, name, action);
+    }
+    setValue(action);
+  };
 
-  return [value, setValue];
+  return [value, set];
 }

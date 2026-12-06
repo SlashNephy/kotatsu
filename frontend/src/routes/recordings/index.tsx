@@ -36,7 +36,7 @@ import {
   Tv,
 } from 'lucide-react';
 import { createFileRoute } from '@tanstack/react-router';
-import { Suspense, useState, type FormEvent } from 'react';
+import { Suspense, useEffect, useEffectEvent, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useMutation, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
@@ -605,6 +605,40 @@ function RecordingGrid({
     next: string | null;
   } | null>('more', null);
   const more = loaded?.key === key && loaded.changes === changes ? loaded : null;
+  // opened は、この一覧から最後に開いた録画 (#2538)。詳細から戻ったら、その録画のリンクにフォーカスを戻す。
+  // ブラウザの「戻る」でも詳細の「戻る」でも、この項目へ履歴で戻るので、項目に残す。
+  const [opened, setOpened] = useEntryState<string | null>('opened', null);
+  const restoreFocus = useEffectEvent(() => {
+    if (opened === null) {
+      return undefined;
+    }
+    const target = opened;
+    // 描き終えてから移す。待つ間に利用者がほかの所へフォーカスを移していたら、移さない。
+    // 一度戻したら忘れる。後でほかの画面からこの項目へ戻ったときや、一覧を描き直したときに、フォーカスを奪わないためである。
+    const frame = requestAnimationFrame(() => {
+      setOpened(null);
+      if (document.activeElement !== document.body && document.activeElement !== null) {
+        return;
+      }
+      const card = [...document.querySelectorAll<HTMLElement>('[data-recording-id]')].find(
+        (element) => element.dataset['recordingId'] === target,
+      );
+      if (card !== undefined) {
+        card.focus({ preventScroll: true });
+
+        return;
+      }
+      // 録画が消えたか、条件が変わって一覧に出ていなければ、一覧の見出しへ移す。
+      const heading = document.querySelector<HTMLElement>('main h2');
+      if (heading !== null) {
+        heading.tabIndex = -1;
+        heading.focus({ preventScroll: true });
+      }
+    });
+
+    return () => cancelAnimationFrame(frame);
+  });
+  useEffect(() => restoreFocus(), []);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const recordings = [...data.recordings.edges, ...(more?.recordings ?? [])];
@@ -715,6 +749,7 @@ function RecordingGrid({
                     recording={recording}
                     highlights={nameHighlights(filter.keywords)}
                     listSearch={listSearch}
+                    onOpen={() => setOpened(recording.id)}
                   />
                   <CaptionMatchList
                     recordingId={recording.id}
@@ -794,6 +829,15 @@ function RecordingGrid({
           </Group>
         </Stack>
       </Modal>
+      {/* 読み込んだ続きを、録画が変わったか最初のページが変わって戻せなかったときは、そのことを伝える (#2538)。 */}
+      {loaded !== null &&
+        more === null &&
+        next !== null &&
+        loaded.key.startsWith(`${order}:${JSON.stringify(filter)}:`) && (
+          <Text size="sm" c="dimmed" role="status">
+            {t('recordings.moreDiscarded')}
+          </Text>
+        )}
       {error && (
         <Alert color="red" role="alert">
           {t('recordings.error')}

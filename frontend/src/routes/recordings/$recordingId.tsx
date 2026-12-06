@@ -27,7 +27,7 @@ import {
   autoCaptionsActive,
   captionModelsAnchor,
 } from '../../recordings/AutoCaptions';
-import { createFileRoute, Link, useLocation, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, Link, useLocation, useNavigate, useRouter } from '@tanstack/react-router';
 import { useListState } from '../../recordings/listSearch';
 import {
   Captions,
@@ -46,7 +46,7 @@ import {
   Trash2,
   type LucideIcon,
 } from 'lucide-react';
-import { Suspense, useState, type ReactNode } from 'react';
+import { Suspense, useState, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
@@ -133,12 +133,34 @@ function RecordingPage() {
   const { recordingId } = Route.useParams();
   // 一覧から開いたときは、同じ絞り込みの一覧に戻る (#2146)。
   const listSearch = useLocation({ select: (location) => location.state.recordingsSearch });
+  // 一覧からそのまま開いたとき (一覧の項目のすぐ次の項目のとき) は、履歴で一覧の項目へ戻る (#2538)。
+  // 新しく移ると、読み込んだ続きと位置を失うからである。URL を直接開いたときや、ほかの画面を挟んだときは、今までどおり新しく移る。
+  const listIndex = useLocation({ select: (location) => location.state.recordingsIndex });
+  const index = useLocation({ select: (location) => location.state.__TSR_index });
+  const router = useRouter();
+  const backToList = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (
+      listIndex === undefined ||
+      index !== listIndex + 1 ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    event.preventDefault();
+    router.history.back();
+  };
 
   return (
     <Stack gap="sm">
       <Anchor
         size="sm"
-        renderRoot={(props) => <Link {...props} to="/recordings" search={listSearch ?? {}} />}
+        renderRoot={(props) => (
+          <Link {...props} to="/recordings" search={listSearch ?? {}} onClick={backToList} />
+        )}
       >
         {t('recordings.back')}
       </Anchor>

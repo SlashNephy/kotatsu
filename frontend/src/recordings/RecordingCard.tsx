@@ -1,6 +1,6 @@
 import { AspectRatio, Box, Card, Group, Progress, Stack, Text, Tooltip } from '@mantine/core';
 import { Scissors, TriangleAlert, VideoOff } from 'lucide-react';
-import { Link } from '@tanstack/react-router';
+import { Link, useLocation } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -85,12 +85,17 @@ export function RecordingCard({
   recording,
   highlights = [],
   listSearch,
+  onOpen,
 }: {
   recording: RecordingCardData;
   highlights?: readonly HighlightKeyword[];
   listSearch?: RecordingListSearch;
+  // onOpen は、詳細を開くときに呼ぶ。一覧が、戻ったときにフォーカスを戻す録画を保存するのに使う (#2538)。
+  onOpen?: () => void;
 }) {
   const { t } = useTranslation();
+  // index は、一覧の履歴の中の位置。詳細の「戻る」で、この項目へ履歴で戻れるよう渡す (#2538)。
+  const index = useLocation({ select: (location) => location.state.__TSR_index });
   const [hovered, setHovered] = useState(false);
   const slide = usePreviewSlideshow(recording.previewUrl, hovered);
   // ホバーしている間はフレームを順に見せ、そうでなければ、前回見た位置のフレームを見せる。
@@ -130,7 +135,26 @@ export function RecordingCard({
           {...props}
           to="/recordings/$recordingId"
           params={{ recordingId: recording.id }}
-          state={listSearch === undefined ? undefined : { recordingsSearch: listSearch }}
+          state={
+            listSearch === undefined
+              ? undefined
+              : { recordingsSearch: listSearch, recordingsIndex: index }
+          }
+          data-recording-id={recording.id}
+          onClick={(event) => {
+            props.onClick?.(event);
+            // 同じタブで開くときだけ保存する。修飾キーや中クリックで新しいタブに開いたときは、この一覧から移らないので保存しない。
+            if (
+              !event.defaultPrevented &&
+              event.button === 0 &&
+              !event.metaKey &&
+              !event.ctrlKey &&
+              !event.shiftKey &&
+              !event.altKey
+            ) {
+              onOpen?.();
+            }
+          }}
         />
       )}
     >

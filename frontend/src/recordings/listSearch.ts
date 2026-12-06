@@ -221,6 +221,9 @@ declare module '@tanstack/react-router' {
   interface HistoryState {
     // recordingsSearch は、録画の詳細を開いた一覧のクエリ。詳細の「戻る」で、同じ絞り込みの一覧に戻る (#2146)。
     recordingsSearch?: RecordingListSearch;
+    // recordingsIndex は、録画の詳細を開いた一覧の、履歴の中の位置 (#2538)。詳細の「戻る」で、その項目へ履歴で戻り、
+    // 読み込んだ続きと位置も戻す。
+    recordingsIndex?: number;
   }
 }
 
