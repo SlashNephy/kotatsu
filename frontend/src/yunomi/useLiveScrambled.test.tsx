@@ -1,5 +1,6 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { useEffect } from 'react';
 
 import { DataChangesProvider, useLiveScrambledDispatch } from '../changes/DataChanges';
 import { useLiveScrambled } from './useLiveScrambled';
@@ -7,7 +8,11 @@ import { useLiveScrambled } from './useLiveScrambled';
 let send: ReturnType<typeof useLiveScrambledDispatch> = () => {};
 
 function Sender() {
-  send = useLiveScrambledDispatch();
+  const dispatch = useLiveScrambledDispatch();
+  // テストから送れるよう、描いた後に外へ渡す。描く間に外の変数を書き換えない。
+  useEffect(() => {
+    send = dispatch;
+  }, [dispatch]);
 
   return null;
 }

@@ -388,7 +388,6 @@ export default defineConfig(({ mode }) => ({
       'react-hooks/exhaustive-deps': 'off',
       'react/immutability': 'off',
       'react/purity': 'off',
-      'react/globals': 'off',
       'react/no-did-update-set-state': 'off',
       'react/incompatible-library': 'off',
       'jsx-a11y/no-static-element-interactions': 'off',
