@@ -11,7 +11,7 @@ import {
   Title,
 } from '@mantine/core';
 import { createFileRoute } from '@tanstack/react-router';
-import { startTransition, useState, type FormEvent } from 'react';
+import { startTransition, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
@@ -277,17 +277,39 @@ function UserRow({
   const [mode, setMode] = useState<'view' | 'edit' | 'password' | 'delete'>('view');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
+  // ボタンの並びと入力のフォームを入れ替えると、押したボタンが消え、フォーカスが body に落ちる (#2549)。
+  // 開いたら最初の入力へ、閉じたら開いたボタンへ、フォーカスを移す。
+  const row = useRef<HTMLDivElement | null>(null);
+  const openedBy = useRef<'edit' | 'password' | 'delete' | null>(null);
+  const moved = useRef(false);
+  const open = (next: 'edit' | 'password' | 'delete') => {
+    openedBy.current = next;
+    moved.current = true;
+    setMode(next);
+  };
+  useEffect(() => {
+    if (!moved.current) {
+      return;
+    }
+    moved.current = false;
+    const target =
+      mode === 'view'
+        ? row.current?.querySelector<HTMLElement>(`[data-open="${openedBy.current ?? 'edit'}"]`)
+        : row.current?.querySelector<HTMLElement>('input');
+    target?.focus();
+  }, [mode]);
   // close は、入力を破棄して、行を閉じる。やめたときと、保存したときに使う。
   const close = () => {
     setPassword('');
     setConfirmation('');
+    moved.current = true;
     setMode('view');
   };
   // サーバーが新しいロールを足したときは、名前をそのまま出す。
   const knownRole = roles.find((known) => known === user.role);
 
   return (
-    <Stack gap={4} data-user={user.username}>
+    <Stack gap={4} data-user={user.username} ref={row}>
       <Group justify="space-between" wrap="nowrap" align="flex-start">
         <Stack gap={0} miw={0} flex={1}>
           <Group gap="xs">
@@ -317,10 +339,20 @@ function UserRow({
         </Stack>
         {mode === 'view' && (
           <Group gap="xs" justify="flex-end" flex="none" maw="60%">
-            <Button size="compact-sm" variant="default" onClick={() => setMode('edit')}>
+            <Button
+              size="compact-sm"
+              variant="default"
+              data-open="edit"
+              onClick={() => open('edit')}
+            >
               {t('admin.users.edit')}
             </Button>
-            <Button size="compact-sm" variant="default" onClick={() => setMode('password')}>
+            <Button
+              size="compact-sm"
+              variant="default"
+              data-open="password"
+              onClick={() => open('password')}
+            >
               {t('admin.users.resetPassword')}
             </Button>
             {!self && (
@@ -338,7 +370,8 @@ function UserRow({
                 size="compact-sm"
                 variant="default"
                 color="red"
-                onClick={() => setMode('delete')}
+                data-open="delete"
+                onClick={() => open('delete')}
               >
                 {t('admin.users.delete')}
               </Button>
