@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -204,14 +204,22 @@ function bundledLicenses(): Plugin {
 function mpeg2toh264Sources(): Plugin {
   const vendor = fileURLToPath(new URL('./vendor', import.meta.url));
   // files は、配信するパス (名前/ファイル名) と、vendor/ の中のファイル。
+  // 修正がすべて上流に入ると、patches/ はなくなる (git は空のディレクトリを持たない) ので、なければ修正はないものとする。
+  const patches = (name: string) => {
+    const dir = join(vendor, name, 'patches');
+
+    return existsSync(dir)
+      ? readdirSync(dir, { withFileTypes: true })
+          .filter((entry) => entry.isFile() && entry.name.endsWith('.patch'))
+          .map((entry) => [`${name}/${entry.name}`, join(dir, entry.name)] as const)
+      : [];
+  };
   const files = () =>
     new Map(
       ['mpeg2toh264', 'mpeg2toh264-fork'].flatMap((name) => [
         [`${name}/LICENSE`, join(vendor, name, 'player', 'LICENSE')],
         [`${name}/yadif-LICENSE`, join(vendor, name, 'yadif', 'LICENSE')],
-        ...readdirSync(join(vendor, name, 'patches'))
-          .filter((file) => file.endsWith('.patch'))
-          .map((file) => [`${name}/${file}`, join(vendor, name, 'patches', file)] as const),
+        ...patches(name),
       ]),
     );
 

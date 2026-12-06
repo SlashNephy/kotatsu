@@ -10,7 +10,8 @@
 # 置くもの:
 #   frontend/vendor/<名前>/player  @<名前>/player (MIT)。変換のワーカーを含む
 #   frontend/vendor/<名前>/yadif   @<名前>/yadif (LGPL-2.1-or-later)。差し替えられるよう、別のパッケージのままにする
-#   frontend/public/<名前>/        変換に使う WebAssembly と、yadif のライセンス文書とソースの入手先。明示的な URL で配信する
+#   frontend/public/<名前>/        変換に使う WebAssembly と、yadif のソースの入手先 (yadif-SOURCE)。明示的な URL で配信する。
+#                                  ライセンス文書と修正のパッチは、画面のビルドが vendor/ から隣に置く (#2652)
 set -euo pipefail
 # 修正がすべて上流に入り、patches/ が空になっても動くようにする。
 shopt -s nullglob
