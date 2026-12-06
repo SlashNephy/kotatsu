@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<2fc25b374b3241cb257c528a6fa55bd5>>
+ * @generated SignedSource<<f8aaeab20111cf06afbd3a4b4b797ef7>>
  * @lightSyntaxTransform
  */
 
@@ -11,7 +11,7 @@ import { ConcreteRequest } from 'relay-runtime';
 import { FragmentRefs } from "relay-runtime";
 export type AssignmentState = "CONFLICT" | "OK" | "PARTIAL" | "PENDING" | "%future added value";
 export type DramaSeriesSource = "OVERRIDE" | "SEARCH" | "%future added value";
-export type DramaWatchStatus = "WANNA_WATCH" | "WATCHING" | "%future added value";
+export type DramaWatchStatus = "COMPLETED" | "WANNA_WATCH" | "WATCHING" | "%future added value";
 export type ReservationKind = "PROGRAM" | "RULE" | "TIME" | "%future added value";
 export type Role = "ADMIN" | "MEMBER" | "VIEWER" | "%future added value";
 export type ProgramDetailQuery$variables = {

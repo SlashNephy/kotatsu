@@ -1973,6 +1973,7 @@
       "title": "システムの状態",
       "summary": "チューナーサーバー、チューナー、インスタンス、リースの状態を確認します",
       "refresh": "読み直す",
+      "refreshFailed": "読み直せませんでした。表示しているのは、前に読んだ値です",
       "tunerServer": "チューナーサーバー",
       "tunerServerUnchecked": "まだ確認していません",
       "healthy": "正常",
@@ -2895,11 +2896,12 @@
       "add": "視聴管理に足す",
       "status": {
         "WATCHING": "見ている",
-        "WANNA_WATCH": "見たい"
+        "WANNA_WATCH": "見たい",
+        "COMPLETED": "見た"
       },
       "remove": "視聴管理から外す",
       "markWatched": "見たことにする",
-      "watched": "見た",
+      "watched": "この話は見た",
       "unmarkHint": "押すと、見たことを取り消します"
     }
   },

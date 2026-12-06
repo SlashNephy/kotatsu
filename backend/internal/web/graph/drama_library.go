@@ -148,11 +148,14 @@ func dramaLibraryEpisodeModel(seriesURL string, episode *dramalibrary.LibraryEpi
 
 // dramaWatchStatusModel は、見ている作品の状態を GraphQL の形にする。
 func dramaWatchStatusModel(status string) model.DramaWatchStatus {
-	if status == dramalibrary.StatusWannaWatch {
+	switch status {
+	case dramalibrary.StatusWannaWatch:
 		return model.DramaWatchStatusWannaWatch
+	case dramalibrary.StatusCompleted:
+		return model.DramaWatchStatusCompleted
+	default:
+		return model.DramaWatchStatusWatching
 	}
-
-	return model.DramaWatchStatusWatching
 }
 
 // dramaWatchStatusOf は、GraphQL の状態を、usecase の形にする。nil なら空 (外す) を返す。
@@ -162,6 +165,8 @@ func dramaWatchStatusOf(status *model.DramaWatchStatus) string {
 		return ""
 	case *status == model.DramaWatchStatusWannaWatch:
 		return dramalibrary.StatusWannaWatch
+	case *status == model.DramaWatchStatusCompleted:
+		return dramalibrary.StatusCompleted
 	default:
 		return dramalibrary.StatusWatching
 	}
@@ -281,4 +286,11 @@ func (r *Resolver) dramaEpisodeWatched(ctx context.Context, episode *model.Drama
 	}
 
 	return dramalibrary.Watched(ctx, r.db, principal.UserID, &dramalibrary.Episode{SeriesID: id, Season: season, Number: number})
+}
+
+// dramaWatchStatus は、ログイン中のユーザーの、TMDB の作品 seriesID の状態を返す。見ている作品に入れていなければ nil を返す。
+func (r *Resolver) dramaWatchStatus(ctx context.Context, seriesID int) (*model.DramaWatchStatus, error) {
+	return r.dramaSeriesWatchStatus(ctx, &model.DramaSeries{
+		TmdbID: seriesID, Name: nil, OriginalName: nil, URL: "", WatchStatus: nil,
+	})
 }

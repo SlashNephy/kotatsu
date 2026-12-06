@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<c50ca74a455d1b1a5c7d7d7dd1d6185b>>
+ * @generated SignedSource<<e5981a7dedd68d61a3f459ae164505d0>>
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 // @ts-nocheck
 
 import { ConcreteRequest } from 'relay-runtime';
-export type DramaWatchStatus = "WANNA_WATCH" | "WATCHING" | "%future added value";
+export type DramaWatchStatus = "COMPLETED" | "WANNA_WATCH" | "WATCHING" | "%future added value";
 export type DramaWatchControlsStatusMutation$variables = {
   seriesId: number;
   status?: DramaWatchStatus | null | undefined;

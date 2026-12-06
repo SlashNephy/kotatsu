@@ -2063,6 +2063,7 @@
       "title": "System status",
       "summary": "Check the status of the tuner server, tuners, instances, and leases",
       "refresh": "Reload",
+      "refreshFailed": "Couldn't reload. The values shown are from the last successful load",
       "tunerServer": "Tuner server",
       "tunerServerUnchecked": "Not checked yet",
       "healthy": "Healthy",
@@ -2988,11 +2989,12 @@
       "add": "Track",
       "status": {
         "WATCHING": "Watching",
-        "WANNA_WATCH": "Want to watch"
+        "WANNA_WATCH": "Want to watch",
+        "COMPLETED": "Watched"
       },
       "remove": "Stop tracking",
       "markWatched": "Mark as watched",
-      "watched": "Watched",
+      "watched": "Watched this episode",
       "unmarkHint": "Click to unmark as watched"
     }
   },

@@ -12,11 +12,12 @@ import {
 import type { TFunction } from 'i18next';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { graphql, useRelayEnvironment } from 'react-relay';
+import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 
 import { settingsErrorMessage } from '../settings/errors';
 import { mutate } from '../settings/mutate';
 import type { DramaEpisodeOverrideMutation } from './__generated__/DramaEpisodeOverrideMutation.graphql';
+import type { DramaEpisodeWatchStatusQuery } from './__generated__/DramaEpisodeWatchStatusQuery.graphql';
 import { DramaWatchedButton, DramaWatchStatusMenu, watchStatusOf } from './DramaWatchControls';
 import tmdbLogo from './tmdb-logo.svg';
 
@@ -176,9 +177,28 @@ export function DramaEpisode({
 
 // DramaWatch は、作品を見ている作品に足す操作と、話を見たことにする操作を並べる (#1652)。
 function DramaWatch({ episode }: { episode: DramaEpisodeItem }) {
+  const environment = useRelayEnvironment();
   const [status, setStatus] = useState(() => watchStatusOf(episode.series.watchStatus));
   const [watched, setWatched] = useState(episode.watched === true);
   const { seasonNumber, episodeNumber } = episode;
+  // changeWatched は、見たことを変えた後に、作品の状態を読み直す。最後の話を見たことにすると、サーバーが作品を見たにし、
+  // 取り消すと見ているに戻すため。読めなければ、手元の状態のままにする。
+  const changeWatched = (next: boolean) => {
+    setWatched(next);
+    fetchQuery<DramaEpisodeWatchStatusQuery>(
+      environment,
+      graphql`
+        query DramaEpisodeWatchStatusQuery($seriesId: Int!) {
+          dramaWatchStatus(seriesId: $seriesId)
+        }
+      `,
+      { seriesId: episode.series.tmdbId },
+      { fetchPolicy: 'network-only' },
+    ).subscribe({
+      next: (data) => setStatus(watchStatusOf(data.dramaWatchStatus)),
+      error: () => undefined,
+    });
+  };
 
   return (
     <Group gap="xs" wrap="wrap">
@@ -187,7 +207,7 @@ function DramaWatch({ episode }: { episode: DramaEpisodeItem }) {
         <DramaWatchedButton
           episode={{ seriesId: episode.series.tmdbId, seasonNumber, episodeNumber }}
           watched={watched}
-          onChange={setWatched}
+          onChange={changeWatched}
         />
       )}
     </Group>
