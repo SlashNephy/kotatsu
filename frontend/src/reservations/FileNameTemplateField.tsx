@@ -112,7 +112,13 @@ export function FileNameTemplateField({
       />
       <Group gap="xs" align="center" wrap="nowrap">
         {/* 変えられない利用者 (閲覧者) は、プレビューを使えないので出さない。 */}
-        {!disabled && <Preview result={preview.result} loading={preview.loading} />}
+        {!disabled && (
+          <Preview
+            result={preview.result}
+            loading={preview.loading}
+            inputInvalid={templateError !== undefined}
+          />
+        )}
         {programs.length > 0 && (
           <Select
             size="xs"
@@ -189,10 +195,12 @@ function WithDefault(props: Omit<Props, 'fallback'>) {
 }
 
 // PreviewResult は、プレビューの結果。テンプレートの誤り (invalid) と、問い合わせの失敗 (failed) を分ける (#2552)。
-type PreviewResult =
+// template は、その結果を求めたテンプレート。入力が変わった後に、前のテンプレートの結果を使わないために持つ。
+type PreviewResult = { template: string } & (
   | { kind: 'ok'; fileName: string | null }
   | { kind: 'invalid'; error: string }
-  | { kind: 'failed' };
+  | { kind: 'failed' }
+);
 
 // usePreview は、入力が止まったら、テンプレートを当てはめたファイル名をサーバーで求める。enabled でなければ求めない。
 function usePreview(template: string, program: string | null, enabled: boolean) {
@@ -223,14 +231,14 @@ function usePreview(template: string, program: string | null, enabled: boolean) 
               const error = data.previewFileName.error ?? null;
               setResult(
                 error === null
-                  ? { kind: 'ok', fileName: data.previewFileName.fileName ?? null }
-                  : { kind: 'invalid', error },
+                  ? { template, kind: 'ok', fileName: data.previewFileName.fileName ?? null }
+                  : { template, kind: 'invalid', error },
               );
             }
           },
           () => {
             if (!cancelled) {
-              setResult({ kind: 'failed' });
+              setResult({ template, kind: 'failed' });
             }
           },
         )
@@ -247,16 +255,33 @@ function usePreview(template: string, program: string | null, enabled: boolean) 
     };
   }, [template, program, enabled, environment]);
 
-  return { result, loading };
+  // 入力が変わってから次の結果が来るまでは、前のテンプレートの結果を使わない。
+  return { result: result?.template === template ? result : null, loading };
 }
 
 // Preview は、テンプレートを当てはめたファイル名か、ファイル名の例を求められなかったことを示す。
-// テンプレートの誤りは入力欄のエラーとして出すので、ここでは出さない。
-function Preview({ result, loading }: { result: PreviewResult | null; loading: boolean }) {
+// テンプレートの誤りは入力したテンプレートなら入力欄のエラーとして出すので、ここでは出さない (inputInvalid)。
+// 空のときに当てはめる既定値の誤りは、入力の誤りではないので、ここに出す。
+function Preview({
+  result,
+  loading,
+  inputInvalid,
+}: {
+  result: PreviewResult | null;
+  loading: boolean;
+  inputInvalid: boolean;
+}) {
   const { t } = useTranslation();
 
-  if (result === null || result.kind === 'invalid') {
+  if (result === null || (result.kind === 'invalid' && inputInvalid)) {
     return loading ? <Loader size="xs" /> : null;
+  }
+  if (result.kind === 'invalid') {
+    return (
+      <Text size="xs" c="red" style={{ flex: 1 }}>
+        {t('fileNameTemplate.invalid', { error: result.error })}
+      </Text>
+    );
   }
   if (result.kind === 'failed') {
     // 通信の失敗はテンプレートの誤りではないので、入力を不正としない。

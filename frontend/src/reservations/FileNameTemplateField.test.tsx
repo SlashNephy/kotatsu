@@ -9,7 +9,15 @@ afterEach(() => {
   cleanup();
 });
 
-function Field({ error }: { error?: string }) {
+function Field({
+  error,
+  fallback,
+  disabled,
+}: {
+  error?: string;
+  fallback?: string;
+  disabled?: boolean;
+}) {
   const [value, setValue] = useState('');
 
   return (
@@ -18,9 +26,14 @@ function Field({ error }: { error?: string }) {
       value={value}
       onChange={setValue}
       error={error}
+      fallback={fallback}
+      disabled={disabled}
     />
   );
 }
+
+// wait は、入力が止まってからプレビューを取るまでの時間 (400ms) を待つ。
+const wait = () => act(() => new Promise((resolve) => setTimeout(resolve, 500)));
 
 // typeTemplate は、プレビューの問い合わせに preview で応える環境で欄を描き、template を入れてプレビューを取るまで待つ。
 async function typeTemplate(preview: Respond, template: string, error?: string) {
@@ -30,8 +43,7 @@ async function typeTemplate(preview: Respond, template: string, error?: string) 
   await renderWithRouter(<Field error={error} />, environment);
   const input = screen.getByRole('textbox', { name: 'ファイル名のテンプレート' });
   fireEvent.change(input, { target: { value: template } });
-  // 入力が止まってからプレビューを取るまでの時間 (400ms) を待つ。
-  await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+  await wait();
 
   return input;
 }
@@ -80,5 +92,67 @@ describe('テンプレートの誤りを入力に結び付ける (#2552)', () =>
 
     expect(input.getAttribute('aria-invalid')).not.toBe('true');
     expect(screen.getByText('x.m2ts')).toBeTruthy();
+  });
+
+  test('誤りを正しい値に直すか空にすると、入力を不正としない', async () => {
+    const input = await typeTemplate(
+      (_, variables) =>
+        variables.template === '{{'
+          ? invalid(_, variables)
+          : { data: { previewFileName: { fileName: 'x.m2ts', error: null } } },
+      '{{',
+    );
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+
+    fireEvent.change(input, { target: { value: '{{.Name}}' } });
+    await wait();
+    expect(input.getAttribute('aria-invalid')).not.toBe('true');
+    expect(description(input)).not.toContain('テンプレートが正しくありません');
+
+    fireEvent.change(input, { target: { value: '{{' } });
+    await wait();
+    fireEvent.change(input, { target: { value: '' } });
+    await wait();
+    expect(input.getAttribute('aria-invalid')).not.toBe('true');
+  });
+});
+
+describe('空のときに当てはめる既定値の誤り (#2552)', () => {
+  test('入力を不正とせず、欄の下に出す。打ち始めても、既定値の誤りで入力を不正としない', async () => {
+    const environment = createTestEnvironment((request, variables) => {
+      if (request.name !== 'FileNameTemplateFieldPreviewQuery') {
+        return undefined;
+      }
+
+      return variables.template === '{{'
+        ? invalid(request, variables)
+        : // 打ち始めた後の問い合わせには応えず、前の結果が残る間を作る。
+          undefined;
+    });
+    await renderWithRouter(<Field fallback="{{" />, environment);
+    await wait();
+    const input = screen.getByRole('textbox', { name: 'ファイル名のテンプレート' });
+    expect(input.getAttribute('aria-invalid')).not.toBe('true');
+    expect(screen.getByText('テンプレートが正しくありません: 1: unclosed action')).toBeTruthy();
+
+    fireEvent.change(input, { target: { value: 'a' } });
+    expect(input.getAttribute('aria-invalid')).not.toBe('true');
+    await wait();
+    expect(input.getAttribute('aria-invalid')).not.toBe('true');
+  });
+});
+
+describe('変えられない利用者 (#2552)', () => {
+  test('プレビューを問い合わせない', async () => {
+    const requested: string[] = [];
+    const environment = createTestEnvironment((request) => {
+      requested.push(request.name);
+
+      return undefined;
+    });
+    await renderWithRouter(<Field fallback="{{.Name}}" disabled />, environment);
+    await wait();
+
+    expect(requested).not.toContain('FileNameTemplateFieldPreviewQuery');
   });
 });
