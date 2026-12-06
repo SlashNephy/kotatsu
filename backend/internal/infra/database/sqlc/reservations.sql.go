@@ -389,20 +389,22 @@ const listReservations = `-- name: ListReservations :many
 SELECT id, kind, service_id, event_id, start_at, end_at, name, description, extended, genres, enabled, follow_event_relay, settings, created_at, created_by, updated_at, updated_by, assignment_state, assigned_tuner, planned_start_at, planned_end_at, assignment_peers, relayed_from, disabled_reason, disabled_service_id, episode_recheck_waived FROM reservations
 WHERE end_at > $1 AND start_at < $2
   AND (cardinality($3::text[]) = 0 OR assignment_state = ANY($3::text[]))
-  AND ($4::boolean IS NULL OR enabled = $4::boolean)
+  AND (cardinality($4::text[]) = 0 OR kind = ANY($4::text[]))
+  AND ($5::boolean IS NULL OR enabled = $5::boolean)
   AND (
-    $5::uuid IS NULL
-    OR EXISTS (SELECT 1 FROM reservation_rules rr WHERE rr.reservation_id = reservations.id AND rr.rule_id = $5::uuid)
+    $6::uuid IS NULL
+    OR EXISTS (SELECT 1 FROM reservation_rules rr WHERE rr.reservation_id = reservations.id AND rr.rule_id = $6::uuid)
   )
-  AND (start_at, id) > ($6::timestamptz, $7::uuid)
+  AND (start_at, id) > ($7::timestamptz, $8::uuid)
 ORDER BY start_at, id
-LIMIT $8
+LIMIT $9
 `
 
 type ListReservationsParams struct {
 	FromAt       time.Time
 	ToAt         time.Time
 	States       []string
+	Kinds        []string
 	Enabled      pgtype.Bool
 	RuleID       *uuid.UUID
 	AfterStartAt time.Time
@@ -411,12 +413,13 @@ type ListReservationsParams struct {
 }
 
 // 時間帯 [from, to) に重なる予約を、開始時刻の順に返す。(after_start_at, after_id) より後ろから limit 件読む。
-// rule_id を指定すると、そのルールに一致した予約だけを返す。
+// rule_id を指定すると、そのルールに一致した予約だけを返す。kinds を指定すると、その種類の予約だけを返す (#2558)。
 func (q *Queries) ListReservations(ctx context.Context, arg ListReservationsParams) ([]Reservation, error) {
 	rows, err := q.db.Query(ctx, listReservations,
 		arg.FromAt,
 		arg.ToAt,
 		arg.States,
+		arg.Kinds,
 		arg.Enabled,
 		arg.RuleID,
 		arg.AfterStartAt,

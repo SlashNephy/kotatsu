@@ -84,10 +84,11 @@ WHERE id = @id;
 
 -- name: ListReservations :many
 -- 時間帯 [from, to) に重なる予約を、開始時刻の順に返す。(after_start_at, after_id) より後ろから limit 件読む。
--- rule_id を指定すると、そのルールに一致した予約だけを返す。
+-- rule_id を指定すると、そのルールに一致した予約だけを返す。kinds を指定すると、その種類の予約だけを返す (#2558)。
 SELECT * FROM reservations
 WHERE end_at > @from_at AND start_at < @to_at
   AND (cardinality(@states::text[]) = 0 OR assignment_state = ANY(@states::text[]))
+  AND (cardinality(@kinds::text[]) = 0 OR kind = ANY(@kinds::text[]))
   AND (sqlc.narg(enabled)::boolean IS NULL OR enabled = sqlc.narg(enabled)::boolean)
   AND (
     sqlc.narg(rule_id)::uuid IS NULL

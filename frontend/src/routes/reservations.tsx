@@ -57,6 +57,7 @@ import type { reservationsDeleteMutation } from './__generated__/reservationsDel
 import type { reservationsEnableMutation } from './__generated__/reservationsEnableMutation.graphql';
 import type { reservationsSetManyEnabledMutation } from './__generated__/reservationsSetManyEnabledMutation.graphql';
 import type {
+  ReservationKind,
   reservationsQuery,
   reservationsQuery$data,
 } from './__generated__/reservationsQuery.graphql';
@@ -78,6 +79,7 @@ const query = graphql`
     $from: Time!
     $to: Time!
     $states: [AssignmentState!]
+    $kinds: [ReservationKind!]
     $rule: ID
     $ruleId: ID!
     $withRule: Boolean!
@@ -94,7 +96,15 @@ const query = graphql`
         name
       }
     }
-    reservations(from: $from, to: $to, states: $states, rule: $rule, first: $first, after: $after) {
+    reservations(
+      from: $from
+      to: $to
+      states: $states
+      kinds: $kinds
+      rule: $rule
+      first: $first
+      after: $after
+    ) {
       edges {
         node {
           id
@@ -140,6 +150,8 @@ type ReservationsSearch = {
   wishlist?: boolean;
   // following は、録画の予約の代わりに、フォロー中の人が見ている作品の放送の候補を出すかどうか (設計書 3.8、#1968)。
   following?: boolean;
+  // time は、録画の予約のうち、時刻予約だけを、期間を区切らずに出すかどうか (#2558)。
+  time?: boolean;
   // problems は、録画が欠ける見込みの予約だけを出すかどうか。
   problems?: boolean;
   // rule は、このルールに一致した予約だけを出すときの、ルールの ID (#468)。
@@ -152,6 +164,7 @@ export const Route = createFileRoute('/reservations')({
     ...(search['skipped'] === true ? { skipped: true } : {}),
     ...(search['wishlist'] === true ? { wishlist: true } : {}),
     ...(search['following'] === true ? { following: true } : {}),
+    ...(search['time'] === true ? { time: true } : {}),
     ...(search['problems'] === true ? { problems: true } : {}),
     ...(typeof search['rule'] === 'string' && search['rule'] !== ''
       ? { rule: search['rule'] }
@@ -163,6 +176,9 @@ export const Route = createFileRoute('/reservations')({
 const hour = 3_600_000;
 // rangeDays は、一覧に出す、いまからの日数。
 const rangeDays = 8;
+// timeRangeYears は、時刻予約のタブで、期間を区切らずに出すための、いまからの年数 (#2558)。
+// 録画の一覧は 8 日間に限るので、その先に作った時刻予約はこのタブで確認する。
+const timeRangeYears = 10;
 // pageSize は、1 回に取る件数。一度に並べすぎないよう、続きは「さらに読み込む」で足す。
 const pageSize = 25;
 // nowMaxWaitMs は、予約の始まりと終わりのほかに、今の時刻を確認し直す間隔の上限。
@@ -230,17 +246,30 @@ function ReservationsPage() {
     };
   });
 
-  const { watch, skipped, wishlist, following } = Route.useSearch();
+  // 時刻予約のタブは、期間を区切らずに、これからの時刻予約をすべて出す (#2558)。
+  const [timeRange] = useEntryState('timeRange', () => {
+    const now = Date.now();
+
+    return {
+      now,
+      from: new Date(now).toISOString(),
+      to: new Date(now + timeRangeYears * 366 * 24 * hour).toISOString(),
+    };
+  });
+
+  const { watch, skipped, wishlist, following, time } = Route.useSearch();
   const tab =
     watch === true
       ? 'watch'
-      : skipped === true
-        ? 'skipped'
-        : wishlist === true
-          ? 'wishlist'
-          : following === true
-            ? 'following'
-            : 'recording';
+      : time === true
+        ? 'time'
+        : skipped === true
+          ? 'skipped'
+          : wishlist === true
+            ? 'wishlist'
+            : following === true
+              ? 'following'
+              : 'recording';
   const navigate = Route.useNavigate();
 
   return (
@@ -254,18 +283,21 @@ function ReservationsPage() {
             search:
               value === 'watch'
                 ? { watch: true }
-                : value === 'skipped'
-                  ? { skipped: true }
-                  : value === 'wishlist'
-                    ? { wishlist: true }
-                    : value === 'following'
-                      ? { following: true }
-                      : {},
+                : value === 'time'
+                  ? { time: true }
+                  : value === 'skipped'
+                    ? { skipped: true }
+                    : value === 'wishlist'
+                      ? { wishlist: true }
+                      : value === 'following'
+                        ? { following: true }
+                        : {},
           })
         }
       >
         <Tabs.List>
           <Tabs.Tab value="recording">{t('reservations.tab')}</Tabs.Tab>
+          <Tabs.Tab value="time">{t('reservations.timeTab')}</Tabs.Tab>
           <Tabs.Tab value="watch">{t('watch.tab')}</Tabs.Tab>
           <Tabs.Tab value="skipped">{t('reservations.skipped.tab')}</Tabs.Tab>
           {/* 見たいリストのタブは、管理者がアニメの結びつきを有効にしているときだけ出す (設計書 3.8)。 */}
@@ -292,6 +324,9 @@ function ReservationsPage() {
         <Suspense fallback={<PageLoader />}>
           {tab === 'watch' ? (
             <WatchReservationList />
+          ) : tab === 'time' ? (
+            // タブを切り替えたら、読んだ続きと選んだ予約を引き継がないよう、作り直す (#2558)。
+            <Reservations key="time" range={timeRange} kinds={['TIME']} />
           ) : tab === 'skipped' ? (
             <SkippedDuplicateList />
           ) : tab === 'wishlist' ? (
@@ -299,7 +334,7 @@ function ReservationsPage() {
           ) : tab === 'following' ? (
             <AnimeFollowingWatchingList />
           ) : (
-            <Reservations range={range} />
+            <Reservations key="recording" range={range} />
           )}
         </Suspense>
       </ErrorBoundary>
@@ -335,7 +370,14 @@ function WishlistTab() {
   );
 }
 
-function Reservations({ range }: { range: { now: number; from: string; to: string } }) {
+// Reservations は、録画の予約の一覧。kinds を渡すと、その種類の予約だけを出す (時刻予約のタブ。#2558)。
+function Reservations({
+  range,
+  kinds,
+}: {
+  range: { now: number; from: string; to: string };
+  kinds?: readonly ReservationKind[];
+}) {
   const { t } = useTranslation();
   const navigate = Route.useNavigate();
   const { problems = false, rule } = Route.useSearch();
@@ -345,6 +387,7 @@ function Reservations({ range }: { range: { now: number; from: string; to: strin
     from: range.from,
     to: range.to,
     states: problems ? (['PARTIAL', 'CONFLICT'] as const) : null,
+    kinds: kinds ?? null,
     rule: rule ?? null,
     ruleId: rule ?? '',
     withRule: rule !== undefined,
@@ -352,7 +395,8 @@ function Reservations({ range }: { range: { now: number; from: string; to: strin
   // changes は、予約、割り当て、競合が、ほかの端末や neko で変わるたびに変わる (#503)。変わったら読み直す。
   const changes = useDataChanges(reservationChannels);
   // filterKey は、絞り込みの組。変わったら、読み込んだ続きを破棄する。データが変わったときも、続きは古くなるので破棄する。
-  const filterKey = `${problems}:${rule ?? ''}:${changes}`;
+  // 時間帯と予約の種類も含め、タブをまたいで続きを使わないようにする (#2558)。
+  const filterKey = `${range.from}:${range.to}:${kinds?.join(',') ?? ''}:${problems}:${rule ?? ''}:${changes}`;
   // fetchKey を変えると、読み直す。時刻予約を作った後に、一覧に足すのに使う。読み直す間も一覧を出したままにするため、transition の中で変える。
   const [fetchKey, setFetchKey] = useState(0);
   // creatingTime は、時刻予約を作るダイアログを出しているかどうか。
@@ -695,21 +739,34 @@ function Reservations({ range }: { range: { now: number; from: string; to: strin
         />
       )}
       {/* 問い合わせる期間を示し、空のときの文が期間の外の予約まで含めて無いと読めないようにする (#2558)。 */}
+      {/* 時刻予約のタブは期間を区切らないので、そのことを示す。 */}
       <Text size="sm" c="dimmed">
-        {t('reservations.range', {
-          from: rangeFormat.format(Date.parse(range.from)),
-          to: rangeFormat.format(Date.parse(range.to)),
-        })}
+        {kinds === undefined
+          ? t('reservations.range', {
+              from: rangeFormat.format(Date.parse(range.from)),
+              to: rangeFormat.format(Date.parse(range.to)),
+            })
+          : t('reservations.timeRange')}
       </Text>
       {reservations.length === 0 && (
         <EmptyState
           icon={CalendarX}
-          title={problems ? t('reservations.noProblems') : t('reservations.empty')}
+          title={
+            problems
+              ? t('reservations.noProblems')
+              : kinds === undefined
+                ? t('reservations.empty')
+                : t('reservations.timeEmpty')
+          }
           // 視聴者は予約を作れないので、作成を勧めない (#2546)。
           hint={
             problems
               ? undefined
-              : t(canEdit ? 'reservations.emptyHint' : 'reservations.emptyHintViewer')
+              : kinds !== undefined
+                ? canEdit
+                  ? t('reservations.timeEmptyHint')
+                  : undefined
+                : t(canEdit ? 'reservations.emptyHint' : 'reservations.emptyHintViewer')
           }
         />
       )}
