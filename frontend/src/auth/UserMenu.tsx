@@ -107,7 +107,14 @@ export function UserMenu() {
           </Stack>
         </Modal>
       )}
-      <Menu position="bottom-end" width={240} withinPortal>
+      {/* 横向きのスマートフォンのような高さの小さい画面でも、末尾の項目まで選べるよう、メニューの高さを
+          ヘッダーの下の空いている高さに収め、中をスクロールさせる (#2540)。 */}
+      <Menu
+        position="bottom-end"
+        width={240}
+        withinPortal
+        middlewares={{ flip: true, shift: true, size: { padding: 8 } }}
+      >
         <Menu.Target>
           <Indicator disabled={latest == null} color="teal" size={8} offset={4}>
             <Button
@@ -135,7 +142,8 @@ export function UserMenu() {
             </Button>
           </Indicator>
         </Menu.Target>
-        <Menu.Dropdown>
+        {/* スクロールを後ろの画面へ伝えない。 */}
+        <Menu.Dropdown style={{ overflowY: 'auto', overscrollBehavior: 'contain' }}>
           <Menu.Label>
             <Text size="xs" c="dimmed">
               @{data.viewer.username}
