@@ -65,7 +65,7 @@ function serve(requests: string[], more: () => Error | null = () => null) {
 }
 
 // openCompleted は、ジョブの画面を開いて、完了のタブを選ぶ。
-async function openCompleted(environment: ReturnType<typeof serve>) {
+async function openCompleted(environment: ReturnType<typeof createTestEnvironment>) {
   await renderRoute(Route, '/admin/jobs', '/admin/jobs', environment);
   fireEvent.click(await screen.findByRole('tab', { name: /完了/ }));
   await screen.findByText('100件を出しています（この状態のジョブは全150件）');
@@ -122,5 +122,53 @@ describe('ジョブの一覧の続き (#2544)', () => {
     expect(
       await screen.findByText('150件を出しています（この状態のジョブは全150件）'),
     ).toBeTruthy();
+  });
+
+  test('続きを読む途中で最新に戻したら、遅れて届いた続きを出さず、読み直しを止めない', async () => {
+    // 2 ページ目 (50〜26) はすぐに返し、3 ページ目 (25〜1) は止めておく。
+    let release: () => void = () => undefined;
+    const environment = createTestEnvironment((request, variables) => {
+      if (request.name === 'jobsQuery') {
+        return {
+          data: {
+            jobCounts: [{ state: 'COMPLETED', count: 150 }],
+            jobs: {
+              nodes: Array.from({ length: 100 }, (_, i) => job(150 - i)),
+              endCursor: 'page2',
+            },
+          },
+        };
+      }
+      if (request.name === 'jobsMoreQuery' && variables.after === 'page2') {
+        return {
+          data: {
+            jobs: { nodes: Array.from({ length: 25 }, (_, i) => job(50 - i)), endCursor: 'page3' },
+          },
+        };
+      }
+      if (request.name === 'jobsMoreQuery') {
+        return new Promise((resolve) => {
+          release = () =>
+            resolve({
+              data: {
+                jobs: { nodes: Array.from({ length: 25 }, (_, i) => job(25 - i)), endCursor: null },
+              },
+            });
+        });
+      }
+
+      return undefined;
+    });
+    await openCompleted(environment);
+    fireEvent.click(screen.getByRole('button', { name: 'さらに読み込む' }));
+    await screen.findByText('125件を出しています（この状態のジョブは全150件）');
+    fireEvent.click(screen.getByRole('button', { name: 'さらに読み込む' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '最新に戻す' }));
+    await screen.findByText('100件を出しています（この状態のジョブは全150件）');
+    await act(async () => release());
+
+    expect(screen.getByText('100件を出しています（この状態のジョブは全150件）')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '最新に戻す' })).toBeNull();
   });
 });

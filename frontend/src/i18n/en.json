@@ -63,6 +63,7 @@
     "new": "New",
     "markError": "Could not mark as read. Please try again later.",
     "restUnread": "Unread notifications not in this list: {{count}}",
+    "olderUnread": "{{count}} unread notifications are older than the latest {{first}}",
     "markRest": "Mark all as read",
     "empty": "No notifications yet",
     "shownAll": "Showing {{count}} notifications",

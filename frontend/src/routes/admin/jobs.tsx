@@ -16,7 +16,7 @@ import {
 } from '@mantine/core';
 import { ListChecks } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { Fragment, startTransition, useEffect, useState } from 'react';
+import { Fragment, startTransition, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, readInlineData, useRelayEnvironment } from 'react-relay';
 
@@ -156,6 +156,8 @@ function Jobs() {
   const [more, setMore] = useState<More | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState(false);
+  // moreRequest は、最後に始めた続きの読み込みの番号。タブを替えたときと最新に戻したときにも進め、古い読み込みの結果を捨てる。
+  const moreRequest = useRef(0);
   const currentMore = more?.state === state ? more : null;
   const paused = currentMore !== null;
   useEffect(() => {
@@ -179,6 +181,7 @@ function Jobs() {
     if (nextCursor == null) {
       return;
     }
+    const id = ++moreRequest.current;
     setLoadingMore(true);
     setMoreError(false);
     try {
@@ -188,6 +191,9 @@ function Jobs() {
         { state: state as JobState, first: pageSize, after: nextCursor },
         { fetchPolicy: 'network-only' },
       ).toPromise();
+      if (id !== moreRequest.current) {
+        return;
+      }
       if (page === undefined) {
         throw new Error('no data');
       }
@@ -198,23 +204,41 @@ function Jobs() {
         endCursor: page.jobs.endCursor ?? null,
       });
     } catch {
-      setMoreError(true);
+      if (id === moreRequest.current) {
+        setMoreError(true);
+      }
     } finally {
-      setLoadingMore(false);
+      if (id === moreRequest.current) {
+        setLoadingMore(false);
+      }
     }
+  };
+  // discardMore は、読んだ続きと、読んでいる途中の続きを破棄する。
+  const discardMore = () => {
+    moreRequest.current++;
+    setMore(null);
+    setMoreError(false);
+    setLoadingMore(false);
   };
   // latest は、読んだ続きを破棄して先頭のページに戻り、自動で読み直すのを再開する。
   const latest = () => {
-    setMore(null);
-    setMoreError(false);
+    discardMore();
     refresh();
+  };
+  // leave は、再試行か取り消しで別の状態に移ったジョブを、読んだ続きから外す。先頭のページは読み直せば外れるが、続きは読み直さない。
+  const leave = (job: { id: string; state: string }) => {
+    if (job.state !== state) {
+      setMore((prev) =>
+        prev === null ? null : { ...prev, rows: prev.rows.filter((row) => row.id !== job.id) },
+      );
+    }
   };
   const counts = new Map(data.jobCounts.map((count) => [count.state, count.count]));
   const fail = (caught: unknown) => setError(settingsErrorMessage(t, caught));
   const retry = (id: string) =>
     run(async () => {
       setError(null);
-      await mutate<jobsRetryMutation>(
+      const result = await mutate<jobsRetryMutation>(
         environment,
         graphql`
           mutation jobsRetryMutation($id: ID!) {
@@ -226,12 +250,13 @@ function Jobs() {
         `,
         { id },
       );
+      leave(result.retryJob);
       refresh();
     }, fail);
   const cancel = (id: string) =>
     run(async () => {
       setError(null);
-      await mutate<jobsCancelMutation>(
+      const result = await mutate<jobsCancelMutation>(
         environment,
         graphql`
           mutation jobsCancelMutation($id: ID!) {
@@ -243,6 +268,7 @@ function Jobs() {
         `,
         { id },
       );
+      leave(result.cancelJob);
       refresh();
     }, fail);
 
@@ -262,8 +288,7 @@ function Jobs() {
           if (value !== null) {
             setOpened(null);
             // タブを替えたら、読んだ続きを破棄し、最初のページから読む。
-            setMore(null);
-            setMoreError(false);
+            discardMore();
             startTransition(() => setState(value as JobStateName));
           }
         }}

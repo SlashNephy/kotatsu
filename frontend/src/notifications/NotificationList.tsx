@@ -203,9 +203,10 @@ export function NotificationList({
     }
   }, [markRead, newIds]);
 
-  // rest は、一覧に出なかった未読の通知の数。既読にした後に読み直すまでは、一覧に出した未読も数に入るので除く。
-  const shownUnread = rows.filter((row) => row.readAt == null).length;
-  const rest = Math.max(data.unreadNotificationCount - shownUnread, 0);
+  // rest は、先頭のページより古い未読の通知の数。既読にした後に読み直すまでは、先頭のページの未読も数に入るので除く。
+  // 続きに出した未読の通知は、開いたときに既読にしないので、まとめて既読にできるよう数に入れる (#2544)。
+  const firstUnread = firstRows.filter((row) => row.readAt == null).length;
+  const rest = Math.max(data.unreadNotificationCount - firstUnread, 0);
 
   return (
     <Stack gap="xs">
@@ -217,7 +218,9 @@ export function NotificationList({
       {markRestAction && rest > 0 && (
         <Group justify="space-between" wrap="nowrap">
           <Text size="sm" c="dimmed">
-            {t('notifications.restUnread', { count: rest })}
+            {older === null
+              ? t('notifications.restUnread', { count: rest })
+              : t('notifications.olderUnread', { count: rest, first })}
           </Text>
           <Button
             size="xs"
@@ -226,7 +229,21 @@ export function NotificationList({
             onClick={() =>
               markAll({
                 variables: {},
-                onCompleted: () => setMarkedCount((n) => n + 1),
+                onCompleted: () => {
+                  // 続きに出した通知は読み直さないので、既読にしたことを手元で反映する。
+                  const now = new Date().toISOString();
+                  setOlder((prev) =>
+                    prev === null
+                      ? null
+                      : {
+                          ...prev,
+                          rows: prev.rows.map((row) =>
+                            row.readAt == null ? { ...row, readAt: now } : row,
+                          ),
+                        },
+                  );
+                  setMarkedCount((n) => n + 1);
+                },
                 onError: () => setError(true),
               })
             }

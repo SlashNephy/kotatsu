@@ -61,6 +61,7 @@
     "new": "新着",
     "markError": "既読にできませんでした。時間をおいてやり直してください",
     "restUnread": "この一覧に出ていない未読の通知が{{count}}件あります",
+    "olderUnread": "新しい{{first}}件より古い未読の通知が{{count}}件あります",
     "markRest": "すべて既読にする",
     "empty": "まだ通知はありません",
     "shownAll": "{{count}}件の通知を出しています",

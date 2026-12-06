@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { fetchQuery } from 'react-relay';
 import { afterEach, describe, expect, test } from 'vitest';
 
@@ -108,5 +108,60 @@ describe('通知のページの続き (#2544)', () => {
 
     expect(await screen.findByText('3件の通知を出しています')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'さらに読み込む' })).toBeNull();
+  });
+
+  test('続きに出した未読の通知は、開いても既読にせず、まとめて既読にできる。既読にしたら新着の印を消す', async () => {
+    // 先頭の 100 件は既読、それより古い 20 件 (通知20〜1) は未読。
+    let marked = false;
+    const requests: { name: string; variables: Record<string, unknown> }[] = [];
+    const unread = (n: number) => ({
+      node: { ...notification(n).node, readAt: marked ? '2026-12-06T00:00:00Z' : null },
+    });
+    const environment = createTestEnvironment((request, variables) => {
+      requests.push({ name: request.name, variables });
+      if (request.name === 'NotificationListQuery') {
+        return {
+          data: {
+            unreadNotificationCount: marked ? 0 : 20,
+            notifications: {
+              edges: range(120, 21),
+              pageInfo: { hasNextPage: true, endCursor: 'before:21' },
+            },
+          },
+        };
+      }
+      if (request.name === 'NotificationListMoreQuery') {
+        return {
+          data: {
+            notifications: {
+              edges: Array.from({ length: 20 }, (_, i) => unread(20 - i)),
+              pageInfo: { hasNextPage: false, endCursor: null },
+            },
+          },
+        };
+      }
+      if (request.name === 'NotificationListMarkAllMutation') {
+        marked = true;
+
+        return { data: { markAllNotificationsRead: true } };
+      }
+
+      return undefined;
+    });
+    await renderWithRouter(<NotificationList first={100} pageable markRestAction />, environment);
+    expect(await screen.findByText('この一覧に出ていない未読の通知が20件あります')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'さらに読み込む' }));
+    await screen.findByText('120件の通知を出しています');
+
+    // 続きに出しても既読にしないので、まとめて既読にするボタンは残す。
+    expect(screen.getByText('新しい100件より古い未読の通知が20件あります')).toBeTruthy();
+    expect(requests.some(({ name }) => name === 'NotificationListMarkReadMutation')).toBe(false);
+    expect(screen.getAllByText('新着')).toHaveLength(20);
+
+    fireEvent.click(screen.getByRole('button', { name: 'すべて既読にする' }));
+
+    await waitFor(() => expect(screen.queryAllByText('新着')).toHaveLength(0));
+    expect(screen.queryByRole('button', { name: 'すべて既読にする' })).toBeNull();
   });
 });
