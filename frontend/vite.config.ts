@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -197,6 +197,56 @@ function bundledLicenses(): Plugin {
   };
 }
 
+// mpeg2toh264Sources は、mpeg2toh264 とそのフォークの、上流に加えた修正 (patches/) とライセンスの文書を、WebAssembly の隣
+// (/<名前>/) に配信する (設計書 7.2、付録 B)。yadif は LGPL なので、ライセンスの文書とソースの入手先と一緒に置く。
+// vendor/ と同じファイルを public/ にもコミットしないよう、vendor/ から読んで、ビルドの出力に置き、開発サーバーでも配信する (#2652)。
+// WebAssembly と yadif-SOURCE は、scripts/build-mpeg2toh264.sh が public/ に作る。
+function mpeg2toh264Sources(): Plugin {
+  const vendor = fileURLToPath(new URL('./vendor', import.meta.url));
+  // files は、配信するパス (名前/ファイル名) と、vendor/ の中のファイル。
+  // 修正がすべて上流に入ると、patches/ はなくなる (git は空のディレクトリを持たない) ので、なければ修正はないものとする。
+  const patches = (name: string) => {
+    const dir = join(vendor, name, 'patches');
+
+    return existsSync(dir)
+      ? readdirSync(dir, { withFileTypes: true })
+          .filter((entry) => entry.isFile() && entry.name.endsWith('.patch'))
+          .map((entry) => [`${name}/${entry.name}`, join(dir, entry.name)] as const)
+      : [];
+  };
+  const files = () =>
+    new Map(
+      ['mpeg2toh264', 'mpeg2toh264-fork'].flatMap((name) => [
+        [`${name}/LICENSE`, join(vendor, name, 'player', 'LICENSE')],
+        [`${name}/yadif-LICENSE`, join(vendor, name, 'yadif', 'LICENSE')],
+        ...patches(name),
+      ]),
+    );
+
+  return {
+    name: 'kotatsu:mpeg2toh264-sources',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const base = server.config.base;
+        const path = req.url?.split('?', 1)[0] ?? '';
+        const file = path.startsWith(base) ? files().get(path.slice(base.length)) : undefined;
+        if (file === undefined) {
+          next();
+
+          return;
+        }
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        res.end(readFileSync(file));
+      });
+    },
+    generateBundle() {
+      for (const [fileName, file] of files()) {
+        this.emitFile({ type: 'asset', fileName, source: readFileSync(file) });
+      }
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => ({
   plugins: lazyPlugins(() => [
     // Relay のコンパイラが routes/ に生成する __generated__ は、ルートではない。
@@ -208,6 +258,7 @@ export default defineConfig(({ mode }) => ({
     react(),
     inlineAppleTouchIcon(),
     bundledLicenses(),
+    mpeg2toh264Sources(),
     ...(mode === 'demo' ? [demoStream()] : []),
     // graphql`...` を、Relay のコンパイラが生成したアーティファクトの import に置き換える。
     babel({ presets: [reactCompilerPreset()], plugins: [['relay', { eagerEsModules: true }]] }),

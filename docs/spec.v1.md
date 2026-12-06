@@ -2071,6 +2071,7 @@ commit SHAをRenovateで追跡できる形で固定し、Rustとwasm-bindgen-cli
 上流に入っていない修正は`frontend/vendor/mpeg2toh264/patches/`に置き、ビルドするときに当てます。
 WebAssemblyのファイルは明示的なURLで配信します。
 Viteがワーカーのチャンクにbase64で埋め込むと、ストリーミングコンパイルが効かなくなるからです。
+WebAssemblyの隣には、ライセンスの文書と、上流に加えた修正のパッチも配信します（[付録 B](#付録-b-ライセンスの境界)）。この2つは`frontend/public/`に同じファイルをコミットせず、画面のビルドが`frontend/vendor/`から出力に置きます（#2652）。
 
 #### mpeg2toh264のフォークの評価
 
