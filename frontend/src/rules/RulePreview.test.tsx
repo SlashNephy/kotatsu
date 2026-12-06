@@ -32,6 +32,9 @@ function Harness({ initial }: { initial: string }) {
       <button type="button" onClick={() => setText('失敗')}>
         失敗に変える
       </button>
+      <button type="button" onClick={() => setText(initial)}>
+        初めに戻す
+      </button>
       <RulePreview input={inputOf(text)} enabled />
     </>
   );
@@ -39,11 +42,16 @@ function Harness({ initial }: { initial: string }) {
 
 describe('条件を変えた後のプレビューの失敗 (#2554)', () => {
   // renderFailing は、キーワードに「失敗」を含むプレビューだけを失敗させる、デモの環境でプレビューを描く。
-  const renderFailing = async (text: string) => {
+  // failAfter を渡すと、その回数より後のプレビューを、入力によらず失敗させる。
+  const renderFailing = async (text: string, failAfter = Infinity) => {
     const executor = createExecutor(createRootValue(createEventHub(), Date.now()));
+    let previews = 0;
     const environment = new Environment({
       network: Network.create(async (request, variables) => {
-        if (request.name === 'RulePreviewQuery' && JSON.stringify(variables).includes('失敗')) {
+        if (
+          request.name === 'RulePreviewQuery' &&
+          (++previews > failAfter || JSON.stringify(variables).includes('失敗'))
+        ) {
           throw new Error('failed');
         }
 
@@ -53,12 +61,17 @@ describe('条件を変えた後のプレビューの失敗 (#2554)', () => {
     });
 
     await renderWithRouter(<Harness initial={text} />, environment);
-    // change は、キーワードを「失敗」に変える。
-    return () => fireEvent.click(screen.getByRole('button', { name: '失敗に変える' }));
+
+    return {
+      // change は、キーワードを「失敗」に変える。
+      change: () => fireEvent.click(screen.getByRole('button', { name: '失敗に変える' })),
+      // back は、キーワードを初めの語に戻す。
+      back: () => fireEvent.click(screen.getByRole('button', { name: '初めに戻す' })),
+    };
   };
 
   test('前の条件に一致した番組が残るときは、前の条件の結果だと示す', async () => {
-    const change = await renderFailing('こたつ');
+    const { change } = await renderFailing('こたつ');
     await waitPreview();
     expect(screen.getByTestId('rule-preview')).toBeTruthy();
 
@@ -72,11 +85,26 @@ describe('条件を変えた後のプレビューの失敗 (#2554)', () => {
   });
 
   test('前の条件の 0 件の表示を、今の条件の失敗と一緒に出さない', async () => {
-    const change = await renderFailing('見つからない語');
+    const { change } = await renderFailing('見つからない語');
     await waitPreview();
     expect(screen.getByText('一致する番組はありません')).toBeTruthy();
 
     change();
+    await waitPreview();
+
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(screen.queryByText('一致する番組はありません')).toBeNull();
+  });
+
+  test('同じ入力の読み直しが失敗したら、0 件の表示を失敗と一緒に出さない', async () => {
+    // 1 回目 (見つからない語) は求め、2 回目 (失敗) と 3 回目 (戻した見つからない語) は失敗させる。
+    const { change, back } = await renderFailing('見つからない語', 1);
+    await waitPreview();
+    expect(screen.getByText('一致する番組はありません')).toBeTruthy();
+    change();
+    await waitPreview();
+
+    back();
     await waitPreview();
 
     expect(screen.getByRole('alert')).toBeTruthy();

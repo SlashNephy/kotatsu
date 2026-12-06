@@ -82,7 +82,8 @@ export function RulePreview({ input, enabled, disabledHint, onPrograms }: Props)
   const [previewKey, setPreviewKey] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<Warnings | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
+  // errorKey は、求められなかった入力 (key)。失敗を出すのは、今の入力の失敗のときだけにする (#2554)。
+  const [errorKey, setErrorKey] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | undefined>(undefined);
   // 渡されるたびに作り直される関数で再取得しないよう、ref で持つ。
   const onProgramsRef = useRef(onPrograms);
@@ -99,7 +100,7 @@ export function RulePreview({ input, enabled, disabledHint, onPrograms }: Props)
       setPreviewKey(null);
       setWarnings(null);
       setLoading(false);
-      setError(false);
+      setErrorKey(null);
       onProgramsRef.current?.([]);
 
       return;
@@ -107,7 +108,7 @@ export function RulePreview({ input, enabled, disabledHint, onPrograms }: Props)
     let cancelled = false;
     const timer = setTimeout(() => {
       setLoading(true);
-      setError(false);
+      setErrorKey(null);
       // key から戻した入力で取る。effect は、入力そのものではなく key と番組表の変化を見る。
       const variables = { input: JSON.parse(key) as Props['input'] };
       fetchQuery<RulePreviewQuery>(environment, query, variables, { fetchPolicy: 'network-only' })
@@ -130,7 +131,7 @@ export function RulePreview({ input, enabled, disabledHint, onPrograms }: Props)
           },
           () => {
             if (!cancelled) {
-              setError(true);
+              setErrorKey(key);
               setWarnings(null);
             }
           },
@@ -162,7 +163,7 @@ export function RulePreview({ input, enabled, disabledHint, onPrograms }: Props)
             {disabledHint ?? t('rules.preview.noConditions')}
           </Text>
         )}
-        {error && (
+        {errorKey === key && (
           <Alert color="amber" role="alert">
             {t('rules.preview.error')}
           </Alert>
@@ -187,19 +188,27 @@ export function RulePreview({ input, enabled, disabledHint, onPrograms }: Props)
           </Alert>
         )}
         {/* 今の入力で求められず、前の入力の結果が残っているときは、前の入力の結果だと示す (#2554)。 */}
-        {enabled && error && preview !== null && previewKey !== key && preview.edges.length > 0 && (
-          <Text size="sm" c="dimmed">
-            {t('rules.preview.staleResults')}
-          </Text>
-        )}
-        {/* 0 件の表示は、今の入力の結果のときだけ出す。 */}
-        {enabled && preview !== null && previewKey === key && preview.edges.length === 0 && (
-          <EmptyState
-            icon={SearchX}
-            title={t('rules.preview.empty')}
-            hint={t('rules.preview.emptyHint')}
-          />
-        )}
+        {enabled &&
+          errorKey === key &&
+          preview !== null &&
+          previewKey !== key &&
+          preview.edges.length > 0 && (
+            <Text size="sm" c="dimmed">
+              {t('rules.preview.staleResults')}
+            </Text>
+          )}
+        {/* 0 件の表示は今の入力の結果で、今の入力の読み直しが失敗していないときだけ出す。 */}
+        {enabled &&
+          preview !== null &&
+          previewKey === key &&
+          errorKey !== key &&
+          preview.edges.length === 0 && (
+            <EmptyState
+              icon={SearchX}
+              title={t('rules.preview.empty')}
+              hint={t('rules.preview.emptyHint')}
+            />
+          )}
         {enabled && preview !== null && preview.edges.length > 0 && (
           <Stack gap={2} data-testid="rule-preview">
             <ProgramList programs={preview.edges.map(({ node }) => node)} onSelect={setSelected} />

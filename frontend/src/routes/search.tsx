@@ -188,8 +188,8 @@ function Search() {
   const [page, setPage] = useEntryState<Page | null>('page', null);
   // loading は、読み込み中の操作。新しい検索と、続きの読み込みで、表示を分ける。
   const [loading, setLoading] = useState<'search' | 'more' | null>(null);
-  // error は、失敗した読み込みと、その条件 (key)。新しい検索の失敗を、前の条件の続きの読み込みの成功で消さないよう、
-  // 条件と種類を持つ (#2554)。
+  // error は、失敗した読み込みの条件 (key) と種類。失敗を出すのは、今の条件の失敗のときだけにする。
+  // 打ち直した後や、前の条件に戻した後に、前の条件の失敗を今の条件の失敗として出さないためである (#2554)。
   const [error, setError] = useState<{ key: string; kind: 'search' | 'more' } | null>(null);
   // request は、最後に始めた読み込みの番号。古い読み込みの応答は破棄する。
   const request = useRef(0);
@@ -388,6 +388,8 @@ function Search() {
 
   // stale は、出している結果が今の条件ではなく前の条件のものかどうか (#2554)。新しい検索の途中と、失敗した後に起きる。
   const stale = page !== null && page.key !== key;
+  // currentError は、今の条件の読み込みが失敗したかどうか。
+  const currentError = error !== null && error.key === key;
   return (
     // 広い画面では、画面の高さに収め、条件と結果をそれぞれのカラムの中でスクロールする。
     <div className={classes.layout}>
@@ -444,7 +446,7 @@ function Search() {
                 失敗したときは、前の検索の件数を出さない (失敗は role="alert" で伝える)。 */}
             {/* role="status" は読み込み中の表示に使っているので、ここは aria-live で伝える。 */}
             <VisuallyHidden aria-live="polite" aria-atomic="true">
-              {!enabled || (error !== null && loading === null)
+              {!enabled || ((currentError || stale) && loading === null)
                 ? ''
                 : loading === 'search'
                   ? t('search.statusSearching')
@@ -482,21 +484,26 @@ function Search() {
                 {t('search.noConditions')}
               </Text>
             )}
-            {error !== null && (
+            {currentError && (
               <Alert color="red" role="alert">
                 {t('search.error')}
               </Alert>
             )}
             {/* 今の条件の検索が失敗して、前の条件の結果が残っているときは、前の条件の結果だと示す (#2554)。 */}
-            {enabled && stale && error !== null && page.results.length > 0 && (
-              <Text size="sm" c="dimmed">
-                {t('search.staleResults')}
-              </Text>
-            )}
+            {enabled &&
+              stale &&
+              currentError &&
+              error.kind === 'search' &&
+              page.results.length > 0 && (
+                <Text size="sm" c="dimmed">
+                  {t('search.staleResults')}
+                </Text>
+              )}
             {/* 0 件の表示は、今の条件の結果のときだけ出す。前の条件の 0 件を、今の条件の結果と取り違えないようにする。 */}
             {enabled &&
               page !== null &&
               !stale &&
+              !currentError &&
               page.results.length === 0 &&
               page.next === null && (
                 <EmptyState icon={SearchX} title={t('search.empty')} hint={t('search.emptyHint')} />

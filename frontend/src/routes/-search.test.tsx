@@ -297,6 +297,20 @@ describe('条件を変えた後の検索の失敗 (#2554)', () => {
     expect(screen.queryByRole('button', { name: 'さらに読み込む' })).toBeNull();
   });
 
+  test('失敗の後に打ち直したら、検索する前の条件に、前の失敗を出さない', async () => {
+    const type = await renderFailing();
+    type('こたつ');
+    expect(await screen.findByRole('button', { name: 'さらに読み込む' })).toBeTruthy();
+    type('失敗');
+    expect(await screen.findByRole('alert')).toBeTruthy();
+
+    // 入力が止まって検索するまで (400ms) の間に確認する。
+    type('こたつ探偵');
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('前の条件の結果です。今の条件では検索できませんでした')).toBeNull();
+  });
+
   test('前の条件の 0 件の表示を、今の条件の失敗と一緒に出さない', async () => {
     const type = await renderFailing();
     type('見つからない語');
