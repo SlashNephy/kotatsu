@@ -986,6 +986,8 @@
       "reasonRecordedEpisode": "Matched {{rules}}. The same episode was recorded on {{service}} on {{date}}",
       "reasonOtherBroadcast": "Matched {{rules}}. The same episode will be recorded from {{service}} on {{date}}",
       "instead": "The broadcast to record instead",
+      "recording": "The recording",
+      "recordingGone": "The recording is no longer kept",
       "rule": "Rule \"{{name}}\"",
       "reasonOtherBroadcastUnknown": "Matched {{rules}}. The same episode will be recorded from another broadcast",
       "reasonEarlierEpisode": "Matched {{rules}}. An earlier episode, because episodes up to #{{episode}} are recorded or reserved",

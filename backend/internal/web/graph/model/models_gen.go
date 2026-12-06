@@ -2457,6 +2457,8 @@ type SkippedRecording struct {
 	Name string `json:"name"`
 	// 録った録画の終わり。
 	EndAt time.Time `json:"endAt"`
+	// 録った録画。録画を消したか、ほかの録画ソフトから引き継いだ履歴なら null (#2559)。
+	Recording *Recording `json:"recording,omitempty"`
 }
 
 // 重複の回避で外したルール。

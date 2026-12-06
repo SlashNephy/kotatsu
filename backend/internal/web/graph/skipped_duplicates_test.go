@@ -11,6 +11,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/testutil/faketuner"
 	"github.com/SlashNephy/kotatsu/internal/usecase/rule"
+	"github.com/SlashNephy/kotatsu/internal/web/graph"
 )
 
 // lighthouseRuleInput は、地上波の「灯台の地図」を予約するルールの入力を返す。
@@ -49,9 +50,16 @@ func TestSkippedEpisodes(t *testing.T) {
 		require.NoError(t, err)
 	}
 	recordedEnd := testNow().Add(-24 * time.Hour)
-	_, err := f.pool.Exec(t.Context(),
-		"INSERT INTO recording_history (id, service_id, title_key, name, start_at, end_at, created_at) VALUES ($1, $2, $3, $4, $5, $6, $6)",
-		id.New(), bsService, rule.TitleKey(episode4), episode4, recordedEnd.Add(-time.Hour), recordedEnd)
+	// 録った録画も残しておき、見送りの理由から開けるようにする (#2559)。
+	recordingID := id.New()
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, start_at, end_at,
+		state, protected, drops, recorded_from, created_at, updated_at)
+		VALUES ($1, NULL, $2, NULL, $3, '', $4, $5, 'completed', false, 0, $4, $4, $5)`,
+		recordingID, bsService, episode4, recordedEnd.Add(-time.Hour), recordedEnd)
+	require.NoError(t, err)
+	_, err = f.pool.Exec(t.Context(),
+		"INSERT INTO recording_history (id, service_id, title_key, name, start_at, end_at, created_at, recording_id) VALUES ($1, $2, $3, $4, $5, $6, $6, $7)",
+		id.New(), bsService, rule.TitleKey(episode4), episode4, recordedEnd.Add(-time.Hour), recordedEnd, recordingID)
 	require.NoError(t, err)
 
 	var created struct {
@@ -79,19 +87,24 @@ func TestSkippedEpisodes(t *testing.T) {
 			Service *struct {
 				Name string `json:"name"`
 			} `json:"service"`
-			Name  string    `json:"name"`
-			EndAt time.Time `json:"endAt"`
+			Name      string    `json:"name"`
+			EndAt     time.Time `json:"endAt"`
+			Recording *struct {
+				ID string `json:"id"`
+			} `json:"recording"`
 		} `json:"recorded"`
 		Instead *program `json:"instead"`
 	}
-	var got struct {
+	type result struct {
 		SkippedDuplicates []skipped `json:"skippedDuplicates"`
 	}
-	require.Empty(t, f.query(t, `{ skippedDuplicates {
+	const query = `{ skippedDuplicates {
 		program { name service { name } } reason lastRecordedAt
-		recorded { service { name } name endAt }
+		recorded { service { name } name endAt recording { id } }
 		instead { name service { name } }
-	} }`, nil, &got))
+	} }`
+	var got result
+	require.Empty(t, f.query(t, query, nil, &got))
 	require.Len(t, got.SkippedDuplicates, 2)
 
 	other := got.SkippedDuplicates[0]
@@ -111,7 +124,19 @@ func TestSkippedEpisodes(t *testing.T) {
 	assert.Equal(t, "こたつ BS", recorded.Recorded.Service.Name)
 	assert.Equal(t, episode4, recorded.Recorded.Name)
 	assert.True(t, recordedEnd.Equal(recorded.Recorded.EndAt))
+	require.NotNil(t, recorded.Recorded.Recording)
+	assert.Equal(t, graph.GlobalID("Recording", recordingID.String()), recorded.Recorded.Recording.ID)
 	assert.Nil(t, recorded.Instead)
+
+	// 録画を消しても履歴は残るので、見送りの理由は出し続け、録画だけを null にする。
+	_, err = f.pool.Exec(t.Context(), "DELETE FROM recordings WHERE id = $1", recordingID)
+	require.NoError(t, err)
+	var deleted result
+	require.Empty(t, f.query(t, query, nil, &deleted))
+	require.Len(t, deleted.SkippedDuplicates, 2)
+	require.NotNil(t, deleted.SkippedDuplicates[1].Recorded)
+	assert.Equal(t, episode4, deleted.SkippedDuplicates[1].Recorded.Name)
+	assert.Nil(t, deleted.SkippedDuplicates[1].Recorded.Recording)
 }
 
 // TestSkippedEarlierEpisodes は、前の回を録らない設定で見送った番組を、一番大きい話数と一緒に返すことと、

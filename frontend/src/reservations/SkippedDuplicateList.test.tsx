@@ -127,3 +127,43 @@ describe('前の回の理由 (#1499)', () => {
     ).toBeTruthy();
   });
 });
+
+describe('録った録画を開く (#2559)', () => {
+  test('録った録画が残っていれば開けるようにし、消していれば残っていないことを示す', async () => {
+    const recorded = (recording: { id: string } | null) => ({
+      service: { id: 'Service:BS', name: 'こたつ BS' },
+      endAt: '2026-11-15T13:00:00Z',
+      recording,
+    });
+    const environment = createTestEnvironment(() => ({
+      data: {
+        skippedDuplicates: [
+          {
+            program: program('Program:1', '灯台の地図 #2', 'こたつテスト1', '2026-11-20T12:00:00Z'),
+            rules,
+            reason: 'RECORDED_EPISODE',
+            lastRecordedAt: null,
+            recorded: recorded({ id: 'Recording:1' }),
+            instead: null,
+            laterEpisode: null,
+          },
+          {
+            program: program('Program:2', '灯台の地図 #3', 'こたつテスト1', '2026-11-21T12:00:00Z'),
+            rules,
+            reason: 'RECORDED_EPISODE',
+            lastRecordedAt: null,
+            recorded: recorded(null),
+            instead: null,
+            laterEpisode: null,
+          },
+        ],
+      },
+    }));
+    await renderWithRouter(<SkippedDuplicateList />, environment);
+
+    const links = await screen.findAllByRole('link', { name: '録った録画' });
+    expect(links).toHaveLength(1);
+    expect(links[0]!.getAttribute('href')).toBe('/recordings/Recording%3A1');
+    expect(screen.getAllByText('録った録画は残っていません')).toHaveLength(1);
+  });
+});

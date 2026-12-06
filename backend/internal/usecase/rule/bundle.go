@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"time"
+	"uuid"
 
 	"github.com/jackc/pgx/v5"
 
@@ -26,6 +27,8 @@ type recordedEpisode struct {
 	serviceID int64
 	name      string
 	endAt     time.Time
+	// recordingID は、録った録画の ID。録画を消したか、引き継いだ履歴なら nil (#2559)。
+	recordingID *uuid.UUID
 }
 
 // bundleSameEpisodes は、同じ回をまとめるルールに一致した放送を、局をまたいで同じ回でまとめ、束ごとに 1 本だけを残す (設計書 4.4、#1498)。
@@ -216,7 +219,7 @@ func listRecordedEpisodes(ctx context.Context, tx pgx.Tx, now time.Time) ([]*epi
 		src := &episode.Source{Name: row.Name, Description: row.Description, Extended: "", SeriesEpisode: row.SeriesEpisode, Anime: anime}
 		r := &episode.Recorded{Episode: episode.Parse(src)}
 		recorded = append(recorded, r)
-		refs[r] = &recordedEpisode{serviceID: row.ServiceID, name: row.Name, endAt: row.EndAt.UTC()}
+		refs[r] = &recordedEpisode{serviceID: row.ServiceID, name: row.Name, endAt: row.EndAt.UTC(), recordingID: row.RecordingID}
 	}
 
 	return recorded, refs, nil
