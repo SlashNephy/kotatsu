@@ -46,7 +46,7 @@ import {
   Trash2,
   type LucideIcon,
 } from 'lucide-react';
-import { Suspense, useState, type MouseEvent, type ReactNode } from 'react';
+import { Suspense, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
@@ -783,21 +783,29 @@ function Recording({ recordingId }: { recordingId: string }) {
                   scrambled: recording.scrambled,
                 })}
               </Text>
-              <StreamQualityButton
-                streams={recording.streamQuality}
-                // 終えた日時がなく、録画中でもない録画は、長さが分からないので、ビットレートを出さない。
-                seconds={
-                  recording.recordedUntil != null
-                    ? recordingPosition(
-                        recording.recordedFrom,
-                        recording.gaps,
-                        Date.parse(recording.recordedUntil),
-                      )
-                    : recording.state === 'RECORDING'
-                      ? recordingPosition(recording.recordedFrom, recording.gaps, Date.now())
+              {recording.recordedUntil == null && recording.state === 'RECORDING' ? (
+                <RecordingStreamQualityButton
+                  // 読み直してパケットの数が変わったら、長さを求め直す。
+                  key={recording.streamQuality.reduce((sum, stream) => sum + stream.packets, 0)}
+                  streams={recording.streamQuality}
+                  recordedFrom={recording.recordedFrom}
+                  gaps={recording.gaps}
+                />
+              ) : (
+                <StreamQualityButton
+                  streams={recording.streamQuality}
+                  // 終えた日時がなく、録画中でもない録画は、長さが分からないので、ビットレートを出さない。
+                  seconds={
+                    recording.recordedUntil != null
+                      ? recordingPosition(
+                          recording.recordedFrom,
+                          recording.gaps,
+                          Date.parse(recording.recordedUntil),
+                        )
                       : 0
-                }
-              />
+                  }
+                />
+              )}
               <Text size="sm" c="dimmed">
                 {t('recordings.recordedRange', {
                   from: timeFormat.format(Date.parse(recording.recordedFrom)),
@@ -1049,6 +1057,28 @@ function Recording({ recordingId }: { recordingId: string }) {
         </Modal>
       )}
     </Grid>
+  );
+}
+
+// RecordingStreamQualityButton は、録画中の録画のビットレートを、読んだ時点の録った長さで出す (#2626)。
+// パケットの数は、閉じたセグメントの分を読んだ時点のものなので、長さだけを今の時刻で伸ばすと、ビットレートが下がり続ける。
+// 長さは描いたときに 1 度だけ求め、読み直してパケットの数が変わったら、呼び出し側が key を変えて求め直す。
+function RecordingStreamQualityButton({
+  streams,
+  recordedFrom,
+  gaps,
+}: {
+  streams: ComponentProps<typeof StreamQualityButton>['streams'];
+  recordedFrom: string;
+  gaps: Parameters<typeof recordingPosition>[1];
+}) {
+  const [readAt] = useState(Date.now);
+
+  return (
+    <StreamQualityButton
+      streams={streams}
+      seconds={recordingPosition(recordedFrom, gaps, readAt)}
+    />
   );
 }
 

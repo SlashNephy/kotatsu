@@ -2,7 +2,7 @@ import { Group, Spoiler, Stack, Text, Title } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { LinkifiedText, toHalfWidth, useTimeZone, zonedFormat } from '../futon';
+import { LinkifiedText, toHalfWidth, useNow, useTimeZone, zonedFormat } from '../futon';
 import { ServiceLabel } from '../guide/ServiceLabel';
 import { useWatchMini } from './WatchHost';
 import classes from './WatchLayout.module.css';
@@ -85,9 +85,11 @@ type HeadingProps = {
 export function WatchHeading({ title, serviceName, serviceLogoUrl, time, actions }: HeadingProps) {
   const { t } = useTranslation();
   const zone = useTimeZone();
+  // 今年の放送なら年を省く。年が変わっても出し直せるよう、今の時刻は 1 分ごとに進める (#2626)。
+  const now = useNow(60_000);
   const range = (time: BroadcastTime) => {
     const startAt = Date.parse(time.startAt);
-    const sameYear = yearFormat.format(startAt, zone) === yearFormat.format(Date.now(), zone);
+    const sameYear = yearFormat.format(startAt, zone) === yearFormat.format(now, zone);
 
     return t('range', {
       from: (sameYear ? dateTimeFormat : yearDateTimeFormat).format(startAt, zone),

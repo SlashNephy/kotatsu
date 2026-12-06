@@ -48,8 +48,9 @@ export function useLiveJikkyo(
 } {
   const canvas = useRef<CommentCanvasHandle | null>(null);
   // コメントを描く時計。画面を開いてからの秒。
-  const origin = useRef(performance.now());
-  const clock = () => (performance.now() - origin.current) / 1000;
+  // 始めの時刻は、描くたびに読み直さず、最初に描いたときの時刻を 1 度だけ持つ (#2626)。
+  const [origin] = useState(() => performance.now());
+  const clock = () => (performance.now() - origin) / 1000;
   const sessionRef = useRef<JikkyoSession | null>(null);
   const [status, setStatus] = useState<SessionStatus | null>(null);
   const [comments, setComments] = useState<readonly ListedComment[]>([]);
@@ -71,7 +72,7 @@ export function useLiveJikkyo(
         arrivals.current.push(comment.at);
         const wait = commentWait(comment.postedAt, broadcastRef.current(), mediaRef.current);
         const drawn = {
-          time: (comment.at - origin.current) / 1000 + (wait ?? 0),
+          time: (comment.at - origin) / 1000 + (wait ?? 0),
           content: comment.content,
           mail: comment.mail,
           ...(comment.userId === undefined ? {} : { userId: comment.userId }),
@@ -107,7 +108,7 @@ export function useLiveJikkyo(
       setStatus(null);
       setForce(null);
     };
-  }, [channelId, active, mediaRef]);
+  }, [channelId, active, mediaRef, origin]);
 
   // 局を変えたら、前の局のコメントは破棄する。見えなくなって接続を閉じている間は、読み返せるよう残す。
   useEffect(() => {
