@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<ced11ff8259c15bc03832f1aa0f390bb>>
+ * @generated SignedSource<<e03bce97ec1dada0362833d0ae31e2a0>>
  * @lightSyntaxTransform
  */
 
@@ -304,11 +304,7 @@ v27 = {
     }
   ],
   "storageKey": null
-},
-v28 = [
-  (v11/*:: as any*/),
-  (v15/*:: as any*/)
-];
+};
 return {
   "fragment": {
     "argumentDefinitions": [
@@ -533,7 +529,10 @@ return {
                     "kind": "LinkedField",
                     "name": "disabledService",
                     "plural": false,
-                    "selections": (v28/*:: as any*/),
+                    "selections": [
+                      (v11/*:: as any*/),
+                      (v15/*:: as any*/)
+                    ],
                     "storageKey": null
                   },
                   {
@@ -573,6 +572,8 @@ return {
                         "selections": [
                           (v15/*:: as any*/),
                           (v11/*:: as any*/),
+                          (v16/*:: as any*/),
+                          (v17/*:: as any*/),
                           {
                             "alias": null,
                             "args": null,
@@ -580,7 +581,11 @@ return {
                             "kind": "LinkedField",
                             "name": "service",
                             "plural": false,
-                            "selections": (v28/*:: as any*/),
+                            "selections": [
+                              (v11/*:: as any*/),
+                              (v22/*:: as any*/),
+                              (v15/*:: as any*/)
+                            ],
                             "storageKey": null
                           }
                         ],
@@ -602,12 +607,12 @@ return {
     ]
   },
   "params": {
-    "cacheID": "1a85a0325efce3fd70eb11e47c9d5b07",
+    "cacheID": "99c1a2076fb4bd97da85059023cec986",
     "id": null,
     "metadata": {},
     "name": "reservationsQuery",
     "operationKind": "query",
-    "text": "query reservationsQuery(\n  $from: Time!\n  $to: Time!\n  $states: [AssignmentState!]\n  $rule: ID\n  $ruleId: ID!\n  $withRule: Boolean!\n  $first: Int!\n  $after: String\n) {\n  viewer {\n    role\n    id\n  }\n  ruleFilter: node(id: $ruleId) @include(if: $withRule) {\n    __typename\n    ... on Rule {\n      name\n    }\n    id\n  }\n  reservations(from: $from, to: $to, states: $states, rule: $rule, first: $first, after: $after) {\n    edges {\n      node {\n        id\n        kind\n        name\n        startAt\n        endAt\n        enabled\n        disabledReason\n        disabledService {\n          name\n          id\n        }\n        service {\n          name\n          logoUrl\n          channelType {\n            type\n          }\n          id\n        }\n        assignment {\n          state\n          tuner\n          plannedStartAt\n          plannedEndAt\n          ...ReservationPeers_assignment\n        }\n      }\n    }\n    pageInfo {\n      hasNextPage\n      endCursor\n    }\n  }\n}\n\nfragment ReservationPeers_assignment on ReservationAssignment {\n  peers {\n    id\n    name\n    service {\n      name\n      id\n    }\n  }\n}\n"
+    "text": "query reservationsQuery(\n  $from: Time!\n  $to: Time!\n  $states: [AssignmentState!]\n  $rule: ID\n  $ruleId: ID!\n  $withRule: Boolean!\n  $first: Int!\n  $after: String\n) {\n  viewer {\n    role\n    id\n  }\n  ruleFilter: node(id: $ruleId) @include(if: $withRule) {\n    __typename\n    ... on Rule {\n      name\n    }\n    id\n  }\n  reservations(from: $from, to: $to, states: $states, rule: $rule, first: $first, after: $after) {\n    edges {\n      node {\n        id\n        kind\n        name\n        startAt\n        endAt\n        enabled\n        disabledReason\n        disabledService {\n          name\n          id\n        }\n        service {\n          name\n          logoUrl\n          channelType {\n            type\n          }\n          id\n        }\n        assignment {\n          state\n          tuner\n          plannedStartAt\n          plannedEndAt\n          ...ReservationPeers_assignment\n        }\n      }\n    }\n    pageInfo {\n      hasNextPage\n      endCursor\n    }\n  }\n}\n\nfragment ReservationPeers_assignment on ReservationAssignment {\n  peers {\n    id\n    name\n    kind\n    startAt\n    service {\n      name\n      channelType {\n        type\n      }\n      id\n    }\n  }\n}\n"
   }
 };
 })();

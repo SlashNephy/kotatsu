@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<982c2049424f2641910b00a012eac5b3>>
+ * @generated SignedSource<<89b5938bad12c8f6cced2f5055a1dd13>>
  * @lightSyntaxTransform
  */
 
@@ -13,7 +13,11 @@ export type SkippedDuplicateListQuery$variables = Record<PropertyKey, never>;
 export type SkippedDuplicateListQuery$data = {
   readonly skippedDuplicates: ReadonlyArray<{
     readonly instead: {
+      readonly id: string;
       readonly service: {
+        readonly channelType: {
+          readonly type: string;
+        };
         readonly name: string;
       };
       readonly startAt: string;
@@ -135,33 +139,8 @@ v8 = {
 v9 = {
   "alias": null,
   "args": null,
-  "concreteType": "Service",
-  "kind": "LinkedField",
-  "name": "service",
-  "plural": false,
-  "selections": [
-    (v1/*:: as any*/)
-  ],
-  "storageKey": null
-},
-v10 = {
-  "alias": null,
-  "args": null,
   "kind": "ScalarField",
   "name": "laterEpisode",
-  "storageKey": null
-},
-v11 = {
-  "alias": null,
-  "args": null,
-  "concreteType": "Service",
-  "kind": "LinkedField",
-  "name": "service",
-  "plural": false,
-  "selections": [
-    (v1/*:: as any*/),
-    (v0/*:: as any*/)
-  ],
   "storageKey": null
 };
 return {
@@ -219,7 +198,18 @@ return {
             "name": "recorded",
             "plural": false,
             "selections": [
-              (v9/*:: as any*/),
+              {
+                "alias": null,
+                "args": null,
+                "concreteType": "Service",
+                "kind": "LinkedField",
+                "name": "service",
+                "plural": false,
+                "selections": [
+                  (v1/*:: as any*/)
+                ],
+                "storageKey": null
+              },
               (v3/*:: as any*/)
             ],
             "storageKey": null
@@ -232,12 +222,25 @@ return {
             "name": "instead",
             "plural": false,
             "selections": [
+              (v0/*:: as any*/),
               (v2/*:: as any*/),
-              (v9/*:: as any*/)
+              {
+                "alias": null,
+                "args": null,
+                "concreteType": "Service",
+                "kind": "LinkedField",
+                "name": "service",
+                "plural": false,
+                "selections": [
+                  (v1/*:: as any*/),
+                  (v5/*:: as any*/)
+                ],
+                "storageKey": null
+              }
             ],
             "storageKey": null
           },
-          (v10/*:: as any*/)
+          (v9/*:: as any*/)
         ],
         "storageKey": null
       }
@@ -300,7 +303,19 @@ return {
             "name": "recorded",
             "plural": false,
             "selections": [
-              (v11/*:: as any*/),
+              {
+                "alias": null,
+                "args": null,
+                "concreteType": "Service",
+                "kind": "LinkedField",
+                "name": "service",
+                "plural": false,
+                "selections": [
+                  (v1/*:: as any*/),
+                  (v0/*:: as any*/)
+                ],
+                "storageKey": null
+              },
               (v3/*:: as any*/)
             ],
             "storageKey": null
@@ -313,29 +328,42 @@ return {
             "name": "instead",
             "plural": false,
             "selections": [
+              (v0/*:: as any*/),
               (v2/*:: as any*/),
-              (v11/*:: as any*/),
-              (v0/*:: as any*/)
+              {
+                "alias": null,
+                "args": null,
+                "concreteType": "Service",
+                "kind": "LinkedField",
+                "name": "service",
+                "plural": false,
+                "selections": [
+                  (v1/*:: as any*/),
+                  (v5/*:: as any*/),
+                  (v0/*:: as any*/)
+                ],
+                "storageKey": null
+              }
             ],
             "storageKey": null
           },
-          (v10/*:: as any*/)
+          (v9/*:: as any*/)
         ],
         "storageKey": null
       }
     ]
   },
   "params": {
-    "cacheID": "9bce68ec59a75f27d4213b334457d167",
+    "cacheID": "31b5178c42c4c6ca105faa4618ae7b6f",
     "id": null,
     "metadata": {},
     "name": "SkippedDuplicateListQuery",
     "operationKind": "query",
-    "text": "query SkippedDuplicateListQuery {\n  skippedDuplicates {\n    program {\n      id\n      name\n      startAt\n      endAt\n      service {\n        name\n        logoUrl\n        channelType {\n          type\n        }\n        id\n      }\n    }\n    rules {\n      id\n      name\n    }\n    reason\n    lastRecordedAt\n    recorded {\n      service {\n        name\n        id\n      }\n      endAt\n    }\n    instead {\n      startAt\n      service {\n        name\n        id\n      }\n      id\n    }\n    laterEpisode\n  }\n}\n"
+    "text": "query SkippedDuplicateListQuery {\n  skippedDuplicates {\n    program {\n      id\n      name\n      startAt\n      endAt\n      service {\n        name\n        logoUrl\n        channelType {\n          type\n        }\n        id\n      }\n    }\n    rules {\n      id\n      name\n    }\n    reason\n    lastRecordedAt\n    recorded {\n      service {\n        name\n        id\n      }\n      endAt\n    }\n    instead {\n      id\n      startAt\n      service {\n        name\n        channelType {\n          type\n        }\n        id\n      }\n    }\n    laterEpisode\n  }\n}\n"
   }
 };
 })();
 
-(node as any).hash = "0d489e3d5c81262c64e546fa7f539d14";
+(node as any).hash = "9e69385aac2c894dbdc1e07b0c70ce00";
 
 export default node;

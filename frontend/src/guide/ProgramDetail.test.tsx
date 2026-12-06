@@ -2,7 +2,12 @@ import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { Environment, Network, RecordSource, Store, type GraphQLResponse } from 'relay-runtime';
+
+import { createRootValue } from '../demo/data';
 import { generatePrograms } from '../demo/epg';
+import { createEventHub } from '../demo/events';
+import { createExecutor } from '../demo/executor';
 import { createDemoEnvironment, renderWithRouter } from '../test/route';
 import { ProgramDetail } from './ProgramDetail';
 
@@ -145,6 +150,50 @@ describe('ProgramDetail', () => {
       await act(async () => fireEvent.click(menu));
     }
     expect(screen.queryByRole('menuitem', { name: 'Filmarksで探す' })).toBeNull();
+  });
+});
+
+describe('競合した予約 (#2559)', () => {
+  test('チューナーを取り合う相手がいなくても、録画できない見込みを警告で出す', async () => {
+    // 地上波のチューナーは 2 台なので、同じ時刻に放送している 3 つの番組を予約すると、1 つは録れない。デモは相手を返さない。
+    const executor = createExecutor(createRootValue(createEventHub(), now));
+    const programs = generatePrograms(now);
+    const at = now + 3 * 24 * 60 * 60_000;
+    const overlapping = programs
+      .filter((item) => item.service.channelType.type === 'GR' && item.start <= at && item.end > at)
+      .slice(0, 3);
+    expect(overlapping).toHaveLength(3);
+    for (const program of overlapping) {
+      await executor.execute(
+        'mutation ($program: ID!) { createProgramReservation(input: { program: $program }) { id } }',
+        { program: program.id },
+      );
+    }
+    let conflicted: string | undefined;
+    for (const program of overlapping) {
+      const result = (await executor.execute(
+        'query ($id: ID!) { node(id: $id) { ... on Program { reservation { assignment { state } } } } }',
+        { id: program.id },
+      )) as { data: { node: { reservation: { assignment: { state: string } } | null } } };
+      if (result.data.node.reservation?.assignment.state === 'CONFLICT') {
+        conflicted = program.id;
+      }
+    }
+    expect(conflicted).toBeDefined();
+    const environment = new Environment({
+      network: Network.create(
+        async (request, variables) =>
+          (await executor.execute(request.text ?? '', variables)) as GraphQLResponse,
+      ),
+      store: new Store(new RecordSource()),
+    });
+    await renderWithRouter(<Harness programId={conflicted!} />, environment);
+
+    expect(
+      await screen.findByText(
+        'チューナーが足りず、録画できない見込みです。録るには重なっている予約を見直してください',
+      ),
+    ).toBeTruthy();
   });
 });
 

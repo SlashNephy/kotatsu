@@ -65,9 +65,13 @@ export function SkippedDuplicateList() {
             endAt
           }
           instead {
+            id
             startAt
             service {
               name
+              channelType {
+                type
+              }
             }
           }
           laterEpisode
@@ -193,6 +197,38 @@ export function SkippedDuplicateList() {
                     <Text size="xs" c="dimmed">
                       {reasonText}
                     </Text>
+                    {/* 理由を確認できるよう、代わりに録る放送と、もとのルールを開けるようにする (#2559)。 */}
+                    <Group gap="xs">
+                      {instead != null && (
+                        <Anchor
+                          size="xs"
+                          renderRoot={(props) => (
+                            <Link
+                              {...props}
+                              to="/guide"
+                              search={{
+                                date: dateOf(broadcastDay(Date.parse(instead.startAt)).from),
+                                type: instead.service.channelType.type,
+                                program: instead.id,
+                              }}
+                            />
+                          )}
+                        >
+                          {t('reservations.skipped.instead')}
+                        </Anchor>
+                      )}
+                      {rules.map((rule) => (
+                        <Anchor
+                          key={rule.id}
+                          size="xs"
+                          renderRoot={(props) => (
+                            <Link {...props} to="/rules/$ruleId" params={{ ruleId: rule.id }} />
+                          )}
+                        >
+                          {t('reservations.skipped.rule', { name: rule.name })}
+                        </Anchor>
+                      ))}
+                    </Group>
                   </Stack>
                   <Button
                     size="xs"
