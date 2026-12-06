@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/domain/jobwindow"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
@@ -149,6 +150,8 @@ type System struct {
 	// JikkyoChannels は、同梱した対応表に重ねる、サービスとニコニコ実況のチャンネルの対応 (設計書 7.4、#1869)。
 	// キーは「ネットワーク ID:サービス ID」、値は jk1 などの実況のチャンネルの ID。
 	JikkyoChannels map[string]string
+	// PostProcessingWindows は、後処理のジョブを始めてよい時間帯 (設計書 6.1、#2613)。書いていない種類は、いつでも始める。
+	PostProcessingWindows map[jobwindow.Kind]jobwindow.Window
 	// UpdatedAt は、最後に変えた日時。一度も変えていなければ nil。
 	UpdatedAt *time.Time
 }
@@ -272,6 +275,9 @@ type Changes struct {
 	CaptionThreads           *int
 	// JikkyoChannels は、実況のチャンネルの対応の変更。「ネットワーク ID:サービス ID」から、チャンネルの ID (nil なら消す) へ。書いていないサービスは変えない。
 	JikkyoChannels map[string]*string
+	// PostProcessingWindows は、後処理のジョブを始めてよい時間帯の変更 (#2613)。nil の種類は、時間帯を外していつでも始める。
+	// 書いていない種類は変えない。
+	PostProcessingWindows map[jobwindow.Kind]*jobwindow.Window
 }
 
 // Load は、全体の設定を返す。一度も変えていなければ、既定値を返す。
@@ -529,7 +535,7 @@ func (s *Store) Update(ctx context.Context, db Database, actor *audit.Actor, cha
 		if err != nil {
 			return err
 		}
-		jikkyoEncoded, err := encodeJikkyoChannels(current.JikkyoChannels, changes.JikkyoChannels)
+		jikkyoEncoded, windowsEncoded, err := encodeEntries(current, changes)
 		if err != nil {
 			return err
 		}
@@ -559,6 +565,7 @@ func (s *Store) Update(ctx context.Context, db Database, actor *audit.Actor, cha
 			SleepControlEnabled:                    valueOr(changes.SleepControlEnabled, current.SleepControlEnabled),
 			CaptionThreads:                         retention.captionThreads,
 			JikkyoChannels:                         jikkyoEncoded,
+			PostProcessingWindows:                  windowsEncoded,
 			Now:                                    now,
 		})
 		if err != nil {
@@ -605,7 +612,8 @@ func (s *Store) Update(ctx context.Context, db Database, actor *audit.Actor, cha
 				"sleepControlEnabled":                    change(current.SleepControlEnabled, updated.SleepControlEnabled),
 				"captionThreads":                         change(current.CaptionThreads, updated.CaptionThreads),
 				// 対応は多くなりうるので、監査ログには、変えたサービスだけを残す。
-				"jikkyoChannels": changedEntries(current.JikkyoChannels, updated.JikkyoChannels, changes.JikkyoChannels),
+				"jikkyoChannels":        changedEntries(current.JikkyoChannels, updated.JikkyoChannels, changes.JikkyoChannels),
+				"postProcessingWindows": change(current.PostProcessingWindows, updated.PostProcessingWindows),
 			},
 			// 送信元は、操作者 (actor) に持たせる。
 			SourceIP:  netip.Addr{},
@@ -797,6 +805,7 @@ func defaults() *System {
 		SleepControlEnabled:      true,
 		CaptionThreads:           0,
 		JikkyoChannels:           map[string]string{},
+		PostProcessingWindows:    map[jobwindow.Kind]jobwindow.Window{},
 		UpdatedAt:                nil,
 	}
 }
@@ -818,6 +827,10 @@ func systemOf(row *sqlc.SystemSetting) (*System, error) {
 	jikkyoChannels := map[string]string{}
 	if err := json.Unmarshal(row.JikkyoChannels, &jikkyoChannels); err != nil {
 		return nil, fmt.Errorf("failed to decode the jikkyo channels: %w", err)
+	}
+	windows, err := DecodePostProcessingWindows(row.PostProcessingWindows)
+	if err != nil {
+		return nil, err
 	}
 
 	return &System{
@@ -849,6 +862,7 @@ func systemOf(row *sqlc.SystemSetting) (*System, error) {
 		SleepControlEnabled:      row.SleepControlEnabled,
 		CaptionThreads:           int(row.CaptionThreads),
 		JikkyoChannels:           jikkyoChannels,
+		PostProcessingWindows:    windows,
 		UpdatedAt:                &row.UpdatedAt,
 	}, nil
 }
@@ -955,4 +969,63 @@ func drcsChanges(current, updated map[string]string, changes map[string]*string)
 	}
 
 	return result
+}
+
+// DecodePostProcessingWindows は、保存した後処理の時間帯の JSON を読む (#2613)。知らない種類は読み飛ばす。
+func DecodePostProcessingWindows(encoded []byte) (map[jobwindow.Kind]jobwindow.Window, error) {
+	raw := map[string]jobwindow.Window{}
+	if err := json.Unmarshal(encoded, &raw); err != nil {
+		return nil, fmt.Errorf("failed to decode the post-processing windows: %w", err)
+	}
+	windows := make(map[jobwindow.Kind]jobwindow.Window, len(raw))
+	for kind, window := range raw {
+		if jobwindow.IsKind(kind) {
+			windows[jobwindow.Kind(kind)] = window
+		}
+	}
+
+	return windows, nil
+}
+
+// encodePostProcessingWindows は、後処理の時間帯に changes を当てたあとの、保存する JSON を返す (#2613)。
+func encodePostProcessingWindows(current map[jobwindow.Kind]jobwindow.Window, changes map[jobwindow.Kind]*jobwindow.Window) ([]byte, error) {
+	windows := maps.Clone(current)
+	if windows == nil {
+		windows = map[jobwindow.Kind]jobwindow.Window{}
+	}
+	for kind, window := range changes {
+		if !jobwindow.IsKind(string(kind)) {
+			return nil, fmt.Errorf("%w: unknown post-processing kind %q", ErrInvalidSettings, kind)
+		}
+		if window == nil {
+			delete(windows, kind)
+
+			continue
+		}
+		if err := window.Validate(); err != nil {
+			return nil, fmt.Errorf("%w: the window of %s: %w", ErrInvalidSettings, kind, err)
+		}
+		windows[kind] = *window
+	}
+	encoded, err := json.Marshal(windows)
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode the post-processing windows: %w", err)
+	}
+
+	return encoded, nil
+}
+
+// encodeEntries は、種類やサービスごとに持つ設定 (実況のチャンネルの対応と、後処理の時間帯) に changes を当て、保存する JSON を返す。
+// 返すのは、実況のチャンネルの対応、後処理の時間帯の順。
+func encodeEntries(current *System, changes *Changes) ([]byte, []byte, error) {
+	jikkyoChannels, err := encodeJikkyoChannels(current.JikkyoChannels, changes.JikkyoChannels)
+	if err != nil {
+		return nil, nil, err
+	}
+	postProcessingWindows, err := encodePostProcessingWindows(current.PostProcessingWindows, changes.PostProcessingWindows)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return jikkyoChannels, postProcessingWindows, nil
 }

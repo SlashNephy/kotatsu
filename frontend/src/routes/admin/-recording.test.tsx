@@ -37,6 +37,7 @@ function settingsResponse() {
         cmDetector: 'FFMPEG',
         thumbnailPreviewsEnabled: true,
         captionThreads: 0,
+        postProcessingWindows: [{ kind: 'TRANSCODE', start: '22:00', end: '06:00' }],
         sleepControlEnabled: true,
         updatedAt: '2026-11-11T00:00:00Z',
       },
@@ -383,5 +384,85 @@ describe('切り替えと選ぶ項目は、変えたらすぐ保存する (#1740
 
     expect((await screen.findByRole('alert')).textContent).toContain('保存できませんでした');
     expect(detectCm).toHaveProperty('checked', false);
+  });
+});
+
+describe('後処理を始める時間帯 (#2613)', () => {
+  // saving は、保存した入力を sent に入れて、保存できたことにする。
+  const saving = (sent: unknown[]) =>
+    respondWith((input) => {
+      sent.push(input);
+
+      return saved;
+    });
+
+  test('時間帯を決め始めたら、初めの時間帯をその種類だけ送る', async () => {
+    const sent: unknown[] = [];
+    await renderRoute(Route, '/admin/recording', '/admin/recording', saving(sent));
+    const cm = await screen.findByRole('switch', {
+      name: 'CMの区間の見分けを決めた時間帯にだけ始める',
+    });
+    expect(cm).toHaveProperty('checked', false);
+
+    await act(async () => fireEvent.click(cm));
+    await screen.findByRole('status');
+
+    expect(sent).toEqual([
+      { postProcessingWindows: [{ kind: 'CM_DETECT', start: '01:00', end: '06:00' }] },
+    ]);
+  });
+
+  test('時刻を変えて欄を離れたら送り、始まりと終わりが同じなら理由を出して送らない', async () => {
+    const sent: unknown[] = [];
+    await renderRoute(Route, '/admin/recording', '/admin/recording', saving(sent));
+    const end = await screen.findByLabelText('録画の変換を始める時間帯の終わり');
+    expect(end).toHaveProperty('value', '06:00');
+
+    fireEvent.change(end, { target: { value: '22:00' } });
+    await act(async () => fireEvent.blur(end));
+    expect(screen.getByText('始まりと終わりを同じにはできません')).toBeTruthy();
+    expect(sent).toEqual([]);
+
+    fireEvent.change(end, { target: { value: '05:00' } });
+    await act(async () => fireEvent.blur(end));
+    await screen.findByRole('status');
+
+    expect(sent).toEqual([
+      { postProcessingWindows: [{ kind: 'TRANSCODE', start: '22:00', end: '05:00' }] },
+    ]);
+  });
+
+  test('始まりから終わりへ移る間は送らず、2 つの欄の外へ出たら、まとめて 1 回送る', async () => {
+    const sent: unknown[] = [];
+    await renderRoute(Route, '/admin/recording', '/admin/recording', saving(sent));
+    const start = await screen.findByLabelText('録画の変換を始める時間帯の始まり');
+    const end = screen.getByLabelText('録画の変換を始める時間帯の終わり');
+
+    fireEvent.change(start, { target: { value: '23:00' } });
+    await act(async () => fireEvent.blur(start, { relatedTarget: end }));
+    expect(sent).toEqual([]);
+    fireEvent.change(end, { target: { value: '05:00' } });
+    await act(async () => fireEvent.blur(end));
+    await screen.findByRole('status');
+
+    expect(sent).toEqual([
+      { postProcessingWindows: [{ kind: 'TRANSCODE', start: '23:00', end: '05:00' }] },
+    ]);
+  });
+
+  test('切ったら、その種類の時間帯を外す', async () => {
+    const sent: unknown[] = [];
+    await renderRoute(Route, '/admin/recording', '/admin/recording', saving(sent));
+    const transcode = await screen.findByRole('switch', {
+      name: '録画の変換を決めた時間帯にだけ始める',
+    });
+    expect(transcode).toHaveProperty('checked', true);
+
+    await act(async () => fireEvent.click(transcode));
+    await screen.findByRole('status');
+
+    expect(sent).toEqual([
+      { postProcessingWindows: [{ kind: 'TRANSCODE', start: null, end: null }] },
+    ]);
   });
 });

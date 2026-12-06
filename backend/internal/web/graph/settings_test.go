@@ -390,6 +390,69 @@ func TestDRCSReplacements(t *testing.T) {
 	assert.Equal(t, []drcsReplacement{{MD5: md5Other, Text: "♫"}}, got.DRCSReplacements)
 }
 
+// TestPostProcessingWindows は、管理者だけが後処理の時間帯を変えられ、書いた種類だけを変え、
+// 正しくない時刻を拒むことを確認する (設計書 6.1、#2613)。
+func TestPostProcessingWindows(t *testing.T) {
+	t.Parallel()
+
+	const (
+		query  = `{ systemSettings { postProcessingWindows { kind start end } } }`
+		update = `mutation($input: SystemSettingsInput!) { updateSystemSettings(input: $input) { postProcessingWindows { kind start end } } }`
+	)
+	type window struct {
+		Kind  string `json:"kind"`
+		Start string `json:"start"`
+		End   string `json:"end"`
+	}
+	type payload struct {
+		SystemSettings struct {
+			PostProcessingWindows []window `json:"postProcessingWindows"`
+		} `json:"systemSettings"`
+	}
+	input := func(rows ...map[string]any) map[string]any {
+		return map[string]any{varInput: map[string]any{"postProcessingWindows": rows}}
+	}
+	row := func(kind string, start, end any) map[string]any {
+		return map[string]any{"kind": kind, "start": start, "end": end}
+	}
+
+	f := newFixture(t, nil)
+	viewerFixture := f.as(t, "viewer", domain.RoleViewer)
+	var got payload
+	require.Empty(t, viewerFixture.query(t, query, nil, &got))
+	assert.Empty(t, got.SystemSettings.PostProcessingWindows, "jobs may start at any time by default")
+
+	change := input(row("CM_DETECT", "09:00", "17:00"), row("TRANSCODE", "22:00", "06:00"))
+	assert.Equal(t, []string{codeForbidden}, viewerFixture.query(t, update, change, nil), "only administrators can change the windows")
+
+	admin := f.as(t, adminName, domain.RoleAdmin)
+	require.Empty(t, admin.query(t, update, change, nil))
+	want := []window{{Kind: "TRANSCODE", Start: "22:00", End: "06:00"}, {Kind: "CM_DETECT", Start: "09:00", End: "17:00"}}
+	require.Empty(t, viewerFixture.query(t, query, nil, &got))
+	assert.Equal(t, want, got.SystemSettings.PostProcessingWindows, "sorted by kind")
+
+	// 正しくない変更は、BAD_USER_INPUT を返し、保存しない。
+	tests := []struct {
+		name string
+		rows []map[string]any
+	}{
+		{name: "同じ時刻", rows: []map[string]any{row("AUTO_CAPTIONS", "01:00", "01:00")}},
+		{name: "時刻の形が違う", rows: []map[string]any{row("AUTO_CAPTIONS", "25:00", "06:00")}},
+		{name: "片方だけ", rows: []map[string]any{row("AUTO_CAPTIONS", "01:00", nil)}},
+		{name: "同じ種類が 2 つ", rows: []map[string]any{row("TRANSCODE", "01:00", "02:00"), row("TRANSCODE", "03:00", "04:00")}},
+	}
+	for _, tt := range tests {
+		assert.Equal(t, []string{codeBadUserInput}, admin.query(t, update, input(tt.rows...), nil), tt.name)
+	}
+	require.Empty(t, viewerFixture.query(t, query, nil, &got))
+	assert.Equal(t, want, got.SystemSettings.PostProcessingWindows)
+
+	// start と end を null にした種類は、時間帯を外す。
+	require.Empty(t, admin.query(t, update, input(row("TRANSCODE", nil, nil)), nil))
+	require.Empty(t, viewerFixture.query(t, query, nil, &got))
+	assert.Equal(t, []window{{Kind: "CM_DETECT", Start: "09:00", End: "17:00"}}, got.SystemSettings.PostProcessingWindows)
+}
+
 const fieldSortOrder = "sortOrder"
 
 const updateChannelType = `mutation($type: String!, $input: ChannelTypeInput!) {

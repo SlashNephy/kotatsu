@@ -421,6 +421,9 @@ CREATE TABLE system_settings (
   caption_threads integer NOT NULL DEFAULT 0 CHECK (caption_threads BETWEEN 0 AND 256),
   -- 同梱した対応表に重ねる、サービスとニコニコ実況のチャンネルの対応 (設計書 7.4、#1869)。{"ネットワーク ID:サービス ID": "jk1"} の形。
   jikkyo_channels jsonb NOT NULL DEFAULT '{}',
+  -- 後処理のジョブを始めてよい時間帯 (設計書 6.1、#2613)。{"transcode": {"start": 1320, "end": 360}} の形で、分は表示のタイムゾーンの 0 時から。
+  -- 書いていない種類は、いつでも始める。
+  post_processing_windows jsonb NOT NULL DEFAULT '{}',
   updated_at timestamptz NOT NULL
 );
 

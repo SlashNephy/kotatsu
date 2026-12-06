@@ -9,8 +9,10 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/domain/jobwindow"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
 	"github.com/SlashNephy/kotatsu/internal/usecase/jikkyo"
@@ -89,6 +91,7 @@ func systemSettingsOf(system *settings.System) *model.SystemSettings {
 		SleepControlEnabled:      system.SleepControlEnabled,
 		CaptionThreads:           system.CaptionThreads,
 		JikkyoChannels:           jikkyoChannelsOf(system.JikkyoChannels),
+		PostProcessingWindows:    postProcessingWindowsOf(system.PostProcessingWindows),
 		UpdatedAt:                system.UpdatedAt,
 	}
 }
@@ -246,4 +249,64 @@ func cmDetectorName(detector *model.CMDetector) *string {
 	default:
 		return new(settings.CMDetectorFFmpeg)
 	}
+}
+
+// postProcessingWindowsOf は、後処理の時間帯を、種類の決まった順に並べて返す (#2613)。
+func postProcessingWindowsOf(windows map[jobwindow.Kind]jobwindow.Window) []*model.PostProcessingWindow {
+	result := make([]*model.PostProcessingWindow, 0, len(windows))
+	for _, kind := range jobwindow.Kinds() {
+		window, ok := windows[kind]
+		if !ok {
+			continue
+		}
+		result = append(result, &model.PostProcessingWindow{
+			Kind:  model.PostProcessingKind(strings.ToUpper(string(kind))),
+			Start: clockOf(window.Start),
+			End:   clockOf(window.End),
+		})
+	}
+
+	return result
+}
+
+// clockOf は、0 時からの分を HH:MM にする。
+func clockOf(minutes int) string {
+	return fmt.Sprintf("%02d:%02d", minutes/60, minutes%60)
+}
+
+// minutesOf は、HH:MM を 0 時からの分にする。形が違えば false。
+func minutesOf(clock string) (int, bool) {
+	parsed, err := time.Parse("15:04", clock)
+	if err != nil {
+		return 0, false
+	}
+
+	return parsed.Hour()*60 + parsed.Minute(), true
+}
+
+// toPostProcessingWindows は、後処理の時間帯の変更の入力を、種類から時間帯 (nil なら外す) へのマップにする (#2613)。
+func toPostProcessingWindows(input []*model.PostProcessingWindowInput) (map[jobwindow.Kind]*jobwindow.Window, error) {
+	windows := make(map[jobwindow.Kind]*jobwindow.Window, len(input))
+	for _, row := range input {
+		kind := jobwindow.Kind(strings.ToLower(string(row.Kind)))
+		if _, ok := windows[kind]; ok {
+			return nil, NewError(CodeBadUserInput, "postProcessingWindows has a duplicated kind: "+string(row.Kind))
+		}
+		if row.Start == nil && row.End == nil {
+			windows[kind] = nil
+
+			continue
+		}
+		if row.Start == nil || row.End == nil {
+			return nil, NewError(CodeBadUserInput, "postProcessingWindows needs both start and end: "+string(row.Kind))
+		}
+		start, startOK := minutesOf(*row.Start)
+		end, endOK := minutesOf(*row.End)
+		if !startOK || !endOK {
+			return nil, NewError(CodeBadUserInput, "postProcessingWindows must be HH:MM: "+string(row.Kind))
+		}
+		windows[kind] = &jobwindow.Window{Start: start, End: end}
+	}
+
+	return windows, nil
 }

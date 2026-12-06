@@ -148,6 +148,8 @@ type SystemSettings {
   captionThreads: Int!
   "同梱した対応表に重ねる、サービスとニコニコ実況のチャンネルの対応 (設計書 7.4、#1869)。ネットワーク ID とサービス ID の順に並べる。"
   jikkyoChannels: [JikkyoChannelOverride!]!
+  "後処理のジョブを始めてよい時間帯 (設計書 6.1、#2613)。決めた種類だけを、TRANSCODE、CM_DETECT、AUTO_CAPTIONS の順に並べる。決めていない種類は、いつでも始める。"
+  postProcessingWindows: [PostProcessingWindow!]!
   "最後に変えた日時。一度も変えていなければ null。"
   updatedAt: Time
 }
@@ -228,6 +230,35 @@ input SystemSettingsInput {
   実況のチャンネルの対応の変更。書いたサービスだけを変え (channelId が null なら消し)、ほかは変えない。対応は 1000 件まで。
   """
   jikkyoChannels: [JikkyoChannelOverrideInput!]
+  "後処理の時間帯の変更 (#2613)。書いた種類だけを変え (start と end が null なら外していつでも始め)、ほかは変えない。"
+  postProcessingWindows: [PostProcessingWindowInput!]
+}
+
+"時間帯を決められる後処理の種類 (#2613)。"
+enum PostProcessingKind {
+  "録画の変換。"
+  TRANSCODE
+  "CM の区間の見分け (録画とライブラリ)。"
+  CM_DETECT
+  "字幕の自動生成 (録画とライブラリ)。"
+  AUTO_CAPTIONS
+}
+
+"""
+後処理のジョブを始めてよい時間帯 (設計書 6.1、#2613)。時刻は表示のタイムゾーンの HH:MM。end が start より前なら、日付をまたぐ。
+始まりは含み、終わりは含まない。時間帯の外では、待っているジョブを始めず、時間帯の次の始まりまで延ばす。動いているジョブは止めない。
+"""
+type PostProcessingWindow {
+  kind: PostProcessingKind!
+  start: String!
+  end: String!
+}
+
+"後処理の時間帯の変更の 1 行 (#2613)。start と end は HH:MM で、同じにはできない。どちらも null なら、時間帯を外す。"
+input PostProcessingWindowInput {
+  kind: PostProcessingKind!
+  start: String
+  end: String
 }
 
 """

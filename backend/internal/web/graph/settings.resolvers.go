@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/domain/jobwindow"
 	"github.com/SlashNephy/kotatsu/internal/query"
 	"github.com/SlashNephy/kotatsu/internal/usecase/settings"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/generated"
@@ -32,6 +33,13 @@ func (r *mutationResolver) UpdateSystemSettings(ctx context.Context, input model
 	var jikkyoChannels map[string]*string
 	if input.JikkyoChannels != nil {
 		if jikkyoChannels, err = toJikkyoChannels(input.JikkyoChannels); err != nil {
+			return nil, err
+		}
+	}
+	// nil のままなら、後処理の時間帯は変えない (#2613)。
+	var windows map[jobwindow.Kind]*jobwindow.Window
+	if input.PostProcessingWindows != nil {
+		if windows, err = toPostProcessingWindows(input.PostProcessingWindows); err != nil {
 			return nil, err
 		}
 	}
@@ -63,6 +71,7 @@ func (r *mutationResolver) UpdateSystemSettings(ctx context.Context, input model
 		SleepControlEnabled:      input.SleepControlEnabled,
 		CaptionThreads:           input.CaptionThreads,
 		JikkyoChannels:           jikkyoChannels,
+		PostProcessingWindows:    windows,
 	})
 	if err != nil {
 		return nil, settingsError(err)

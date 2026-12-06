@@ -1934,6 +1934,21 @@ type PlayerStateInput struct {
 	KeyGroups     []string            `json:"keyGroups"`
 }
 
+// 後処理のジョブを始めてよい時間帯 (設計書 6.1、#2613)。時刻は表示のタイムゾーンの HH:MM。end が start より前なら、日付をまたぐ。
+// 始まりは含み、終わりは含まない。時間帯の外では、待っているジョブを始めず、時間帯の次の始まりまで延ばす。動いているジョブは止めない。
+type PostProcessingWindow struct {
+	Kind  PostProcessingKind `json:"kind"`
+	Start string             `json:"start"`
+	End   string             `json:"end"`
+}
+
+// 後処理の時間帯の変更の 1 行 (#2613)。start と end は HH:MM で、同じにはできない。どちらも null なら、時間帯を外す。
+type PostProcessingWindowInput struct {
+	Kind  PostProcessingKind `json:"kind"`
+	Start *string            `json:"start,omitempty"`
+	End   *string            `json:"end,omitempty"`
+}
+
 // 端末をまたいで同期する、画面の設定の 1 つ (#1862)。
 type Preference struct {
 	// 画面の保存先のキー (kotatsu.player.keymap など)。
@@ -2609,6 +2624,8 @@ type SystemSettings struct {
 	CaptionThreads int `json:"captionThreads"`
 	// 同梱した対応表に重ねる、サービスとニコニコ実況のチャンネルの対応 (設計書 7.4、#1869)。ネットワーク ID とサービス ID の順に並べる。
 	JikkyoChannels []*JikkyoChannelOverride `json:"jikkyoChannels"`
+	// 後処理のジョブを始めてよい時間帯 (設計書 6.1、#2613)。決めた種類だけを、TRANSCODE、CM_DETECT、AUTO_CAPTIONS の順に並べる。決めていない種類は、いつでも始める。
+	PostProcessingWindows []*PostProcessingWindow `json:"postProcessingWindows"`
 	// 最後に変えた日時。一度も変えていなければ null。
 	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 }
@@ -2666,6 +2683,8 @@ type SystemSettingsInput struct {
 	CaptionThreads *int `json:"captionThreads,omitempty"`
 	// 実況のチャンネルの対応の変更。書いたサービスだけを変え (channelId が null なら消し)、ほかは変えない。対応は 1000 件まで。
 	JikkyoChannels []*JikkyoChannelOverrideInput `json:"jikkyoChannels,omitempty"`
+	// 後処理の時間帯の変更 (#2613)。書いた種類だけを変え (start と end が null なら外していつでも始め)、ほかは変えない。
+	PostProcessingWindows []*PostProcessingWindowInput `json:"postProcessingWindows,omitempty"`
 }
 
 // システムの状態。
@@ -4147,6 +4166,67 @@ func (e *PlayerKind) UnmarshalJSON(b []byte) error {
 }
 
 func (e PlayerKind) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// 時間帯を決められる後処理の種類 (#2613)。
+type PostProcessingKind string
+
+const (
+	// 録画の変換。
+	PostProcessingKindTranscode PostProcessingKind = "TRANSCODE"
+	// CM の区間の見分け (録画とライブラリ)。
+	PostProcessingKindCMDetect PostProcessingKind = "CM_DETECT"
+	// 字幕の自動生成 (録画とライブラリ)。
+	PostProcessingKindAutoCaptions PostProcessingKind = "AUTO_CAPTIONS"
+)
+
+var AllPostProcessingKind = []PostProcessingKind{
+	PostProcessingKindTranscode,
+	PostProcessingKindCMDetect,
+	PostProcessingKindAutoCaptions,
+}
+
+func (e PostProcessingKind) IsValid() bool {
+	switch e {
+	case PostProcessingKindTranscode, PostProcessingKindCMDetect, PostProcessingKindAutoCaptions:
+		return true
+	}
+	return false
+}
+
+func (e PostProcessingKind) String() string {
+	return string(e)
+}
+
+func (e *PostProcessingKind) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = PostProcessingKind(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid PostProcessingKind", str)
+	}
+	return nil
+}
+
+func (e PostProcessingKind) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *PostProcessingKind) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e PostProcessingKind) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

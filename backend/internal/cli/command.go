@@ -23,6 +23,7 @@ import (
 	"github.com/labstack/echo/v5"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 	"github.com/spf13/cobra"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel"
@@ -70,6 +71,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/notification"
 	"github.com/SlashNephy/kotatsu/internal/usecase/oauth"
 	"github.com/SlashNephy/kotatsu/internal/usecase/player"
+	"github.com/SlashNephy/kotatsu/internal/usecase/postprocess"
 	"github.com/SlashNephy/kotatsu/internal/usecase/recording"
 	"github.com/SlashNephy/kotatsu/internal/usecase/scramble"
 	"github.com/SlashNephy/kotatsu/internal/usecase/segjoin"
@@ -172,7 +174,7 @@ func jobWorkers(deps *Deps, logger *slog.Logger) (*river.Workers, []*river.Perio
 
 	// Webhook の配信のジョブは、イベントを配信するトランザクションの中で投入する。
 	// 投入に使う River のクライアントは、ここで作る Worker を必要とするので、投入だけを行うクライアントを別に作る。
-	inserter, err := jobs.NewClient(deps.DB, logger, &jobs.Options{PollOnly: deps.Config.Database.Pooler, Workers: nil, PeriodicJobs: nil})
+	inserter, err := jobs.NewClient(deps.DB, logger, &jobs.Options{PollOnly: deps.Config.Database.Pooler, Workers: nil, PeriodicJobs: nil, Middleware: nil})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -489,10 +491,16 @@ func NewCommand(opts *Options) *cobra.Command {
 				return err
 			}
 		}
+		// 後処理のジョブは、管理者が決めた時間帯にだけ始める (設計書 6.1、#2613)。
+		location, err := cfg.Location()
+		if err != nil {
+			return err
+		}
 		deps.Jobs, err = jobs.NewClient(pool, opts.Logger, &jobs.Options{
 			PollOnly:     cfg.Database.Pooler,
 			Workers:      deps.JobWorkers,
 			PeriodicJobs: periodicJobs,
+			Middleware:   []rivertype.Middleware{postprocess.NewWindowMiddleware(pool, deps.Clock, location)},
 		})
 		if err != nil {
 			return err

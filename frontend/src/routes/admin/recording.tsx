@@ -8,6 +8,7 @@ import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { useDataChanges } from '../../changes/DataChanges';
 import { AdminPage } from '../../admin/AdminPage';
 import { CaptionModels } from '../../admin/CaptionModels';
+import { PostProcessingWindows } from '../../admin/PostProcessingWindows';
 import { UpdatedAt } from '../../admin/UpdatedAt';
 import { FileNameTemplateField } from '../../reservations/FileNameTemplateField';
 import {
@@ -77,6 +78,11 @@ const query = graphql`
       cmDetector
       thumbnailPreviewsEnabled
       captionThreads
+      postProcessingWindows {
+        kind
+        start
+        end
+      }
       sleepControlEnabled
       updatedAt
     }
@@ -365,6 +371,11 @@ function RecordingSettings() {
             allowNegative={false}
             value={settings.captionThreads}
             onSave={(captionThreads) => saveSettings({ captionThreads })}
+          />
+          {/* 後処理のジョブを始めてよい時間帯 (#2613)。 */}
+          <PostProcessingWindows
+            windows={settings.postProcessingWindows}
+            onSave={(change) => saveSettings({ postProcessingWindows: [change] })}
           />
         </Stack>
       </Card>

@@ -47,7 +47,7 @@ func newReanalyzeCommand(opts *Options, connect func(ctx context.Context) (*conf
 
 				return err
 			}
-			inserter, err := jobs.NewClient(pool, opts.Logger, &jobs.Options{PollOnly: cfg.Database.Pooler, Workers: nil, PeriodicJobs: nil})
+			inserter, err := jobs.NewClient(pool, opts.Logger, &jobs.Options{PollOnly: cfg.Database.Pooler, Workers: nil, PeriodicJobs: nil, Middleware: nil})
 			if err != nil {
 				return err
 			}

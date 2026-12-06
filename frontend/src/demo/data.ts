@@ -238,6 +238,7 @@ export function createRootValue(
     sleepControlEnabled: true,
     captionThreads: 0,
     jikkyoChannels: [],
+    postProcessingWindows: [],
   };
   const scheduler = createScheduler({ programs, now, user: demoUser, changed: dataChanged });
   const recordings = createRecordings({
@@ -680,15 +681,24 @@ export function createRootValue(
     systemSettings: () => systemSettings,
     // 全体の設定を保存する (#2073)。渡した項目だけを書き換え、保存した時刻を残す。読み直しても、保存した値を返す。
     updateSystemSettings: ({ input }: { input: Record<string, unknown> }) => {
-      const { ruleDefaults, recordingDefaults, drcsReplacements, jikkyoChannels, ...rest } =
-        input as Record<string, unknown> & {
-          ruleDefaults?: Record<string, unknown> | null;
-          recordingDefaults?: Record<string, unknown> | null;
-          drcsReplacements?: { md5: string; text?: string | null }[] | null;
-          jikkyoChannels?:
-            | { networkId: number; serviceId: number; channelId?: string | null }[]
-            | null;
-        };
+      const {
+        ruleDefaults,
+        recordingDefaults,
+        drcsReplacements,
+        jikkyoChannels,
+        postProcessingWindows,
+        ...rest
+      } = input as Record<string, unknown> & {
+        postProcessingWindows?:
+          | { kind: string; start?: string | null; end?: string | null }[]
+          | null;
+        ruleDefaults?: Record<string, unknown> | null;
+        recordingDefaults?: Record<string, unknown> | null;
+        drcsReplacements?: { md5: string; text?: string | null }[] | null;
+        jikkyoChannels?:
+          | { networkId: number; serviceId: number; channelId?: string | null }[]
+          | null;
+      };
       const defined = (value: Record<string, unknown> | null | undefined) =>
         Object.fromEntries(Object.entries(value ?? {}).filter(([, v]) => v != null));
       // 本物のサーバーと同じく、録画とルールの既定値は、渡した項目だけを書き換える。
@@ -737,6 +747,29 @@ export function createRootValue(
         }
         changes['jikkyoChannels'] = [...table.values()].toSorted(
           (a, b) => a.networkId - b.networkId || a.serviceId - b.serviceId,
+        );
+      }
+      // 後処理の時間帯も、渡した種類だけを変え、start と end が null なら外す (#2613、本物のサーバーと同じ)。
+      if (postProcessingWindows != null) {
+        const order = ['TRANSCODE', 'CM_DETECT', 'AUTO_CAPTIONS'];
+        const table = new Map(
+          (
+            systemSettings['postProcessingWindows'] as {
+              kind: string;
+              start: string;
+              end: string;
+            }[]
+          ).map((row) => [row.kind, row]),
+        );
+        for (const { kind, start, end } of postProcessingWindows) {
+          if (start == null || end == null) {
+            table.delete(kind);
+          } else {
+            table.set(kind, { kind, start, end });
+          }
+        }
+        changes['postProcessingWindows'] = [...table.values()].toSorted(
+          (a, b) => order.indexOf(a.kind) - order.indexOf(b.kind),
         );
       }
       systemSettings = {
