@@ -47,7 +47,7 @@
   "devDependencies": {
     "@playwright/test": "1.65.2",
     "@rolldown/plugin-babel": "0.3.2",
-    "@storybook/react-vite": "11.0.1",
+    "@storybook/react-vite": "11.0.2",
     "@tanstack/router-plugin": "1.170.0",
     "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.6.14",
@@ -63,7 +63,7 @@
     "jsdom": "31.0.1",
     "react-grab": "0.2.0",
     "relay-compiler": "21.0.1",
-    "storybook": "11.0.1",
+    "storybook": "11.0.2",
     "subset-font": "2.10.0",
     "typescript": "7.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
