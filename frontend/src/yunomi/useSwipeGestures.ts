@@ -84,6 +84,7 @@ export function useSwipeGestures(
     element.addEventListener('pointercancel', onPointerEnd);
     // 縦に指を動かしても、ブラウザがスクロールや拡大に取らないようにする。
     const touchAction = element.style.touchAction;
+    // oxlint-disable-next-line react/immutability -- DOM の要素は書き換えて使うもので、effect や操作の処理の中で書き換えているため (#2626)
     element.style.touchAction = 'none';
 
     return () => {

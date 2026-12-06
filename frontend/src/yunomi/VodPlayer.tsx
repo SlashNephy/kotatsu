@@ -425,15 +425,6 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
   // 読み直した回数を URL の fragment に入れ、同じ位置へ戻ったときも読み直させる。
   const [dataStart, setDataStart] = useState({ at: source.initial, loads: 0 });
   const lastPosition = useRef(source.initial);
-  useEffect(() => {
-    const previous = lastPosition.current;
-    lastPosition.current = position;
-    if (position < previous - 1 || position > previous + dataJumpSeconds) {
-      setDataStart((current) => ({ at: position, loads: current.loads + 1 }));
-    } else if (dataBroadcast.state === 'off') {
-      setDataStart((current) => ({ at: position, loads: current.loads }));
-    }
-  }, [position]);
   const dataBroadcastAvailable =
     source.dataBroadcast === true && !local && source.videoFormat === 'HD';
   // dataBroadcast は、データ放送 (設計書 7.4)。配信は等速より速く届くので、読み始めた位置からの放送時刻の経過に
@@ -460,6 +451,17 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     showFlash,
     pipWindow: shell.pip.window,
   });
+  // データ放送を受け取っていない間は位置に合わせ、シークで飛んだら読み直す (上の dataStart)。
+  // dataBroadcast の状態を読むので、その宣言より後に置く。
+  useEffect(() => {
+    const previous = lastPosition.current;
+    lastPosition.current = position;
+    if (position < previous - 1 || position > previous + dataJumpSeconds) {
+      setDataStart((current) => ({ at: position, loads: current.loads + 1 }));
+    } else if (dataBroadcast.state === 'off') {
+      setDataStart((current) => ({ at: position, loads: current.loads }));
+    }
+  }, [position]);
   // 再生速度は、video の要素を作り直したときにも当て直す。早回し (#1572) の間は、選んだ速さより速く再生する。
   const [chosenRate, setRate] = useState(1);
   // この端末でデコードする経路は等速だけなので、選んだ速さは、ほかの経路へ移ったときのために残しておく。
@@ -467,6 +469,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
   const fastForward = useFastForward(rate, { growing: source.growing, position, duration });
   useEffect(() => {
     if (media !== null) {
+      // oxlint-disable-next-line react/immutability -- DOM の要素は書き換えて使うもので、effect や操作の処理の中で書き換えているため (#2626)
       media.defaultPlaybackRate = rate;
       media.playbackRate = fastForward.playbackRate;
     }

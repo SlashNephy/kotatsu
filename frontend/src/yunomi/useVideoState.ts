@@ -30,6 +30,7 @@ export function useVideoState(media: PlayerMedia | null): VideoState {
     }
     const stored = loadVolume(browserStorage());
     applyVolume(media, stored.volume);
+    // oxlint-disable-next-line react/immutability -- DOM の要素は書き換えて使うもので、effect や操作の処理の中で書き換えているため (#2626)
     media.muted = stored.muted;
     const sync = () => {
       setPaused(media.paused);
@@ -83,6 +84,7 @@ export function useVideoState(media: PlayerMedia | null): VideoState {
       applyVolume(media, next);
       // 音量を上げたら、ミュートを解除する。
       if (next > 0) {
+        // oxlint-disable-next-line react/immutability -- DOM の要素は書き換えて使うもので、effect や操作の処理の中で書き換えているため (#2626)
         media.muted = false;
       }
       // 100% を超えたところで変えても、media.volume は 1 のままで volumechange が届かないので、ここで保存する。
@@ -92,6 +94,7 @@ export function useVideoState(media: PlayerMedia | null): VideoState {
     },
     toggleMute: () => {
       if (media !== null) {
+        // oxlint-disable-next-line react/immutability -- DOM の要素は書き換えて使うもので、effect や操作の処理の中で書き換えているため (#2626)
         media.muted = !media.muted;
       }
     },

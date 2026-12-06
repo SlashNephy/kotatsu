@@ -258,6 +258,7 @@ export function HlsPlayer({
     // ブラウザが出すものなので、一時停止とみなさない。
     let parsed = false;
     // autoplay のままだと、プレイリストを読み終えたときに、ブラウザが再生を始める。
+    // oxlint-disable-next-line react/immutability -- DOM の要素は書き換えて使うもので、effect や操作の処理の中で書き換えているため (#2626)
     video.autoplay = !stayPaused;
     void import('hls.js').then(({ default: HlsClass }) => {
       if (destroyed) {

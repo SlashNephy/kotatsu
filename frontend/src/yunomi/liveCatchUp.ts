@@ -185,6 +185,7 @@ export function useLiveCatchUp(
       controller.forgetFloor(now);
       if (video !== null && enabled) {
         // 前の経路の値のまま遅れているのを解くため、放送の今へ戻す。
+        // oxlint-disable-next-line react/immutability -- DOM の要素は書き換えて使うもので、effect や操作の処理の中で書き換えているため (#2626)
         video.currentTime = Math.max(bufferedTail(video) - controller.target, video.currentTime);
         controller.selfInflicted(now);
         video.playbackRate = 1;
