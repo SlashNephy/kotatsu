@@ -463,7 +463,8 @@ export function KeywordRows({
       {rows.map((row, index) => (
         // 狭い幅にも収まるよう、1 行目に語と消すボタン、2 行目に照合のしかたを並べる。
         <Stack key={index} gap={8}>
-          <Group gap="xs" wrap="nowrap">
+          {/* 誤りを欄の下に出すと行が高くなるので、消すボタンは上に寄せ、欄の高さ (36px) の中央に置く (#2545)。 */}
+          <Group gap="xs" wrap="nowrap" align="flex-start">
             <TextInput
               // 行が複数あっても見分けられるよう、何行目かを名前に含める (#2545)。
               aria-label={t('rules.keywordRow', { label, index: index + 1 })}
@@ -478,11 +479,13 @@ export function KeywordRows({
               value={row.text}
               onChange={(e) => change(index, { text: e.currentTarget.value })}
               style={{ flex: 1 }}
-              ff={row.regexp ? 'monospace' : undefined}
+              // 等幅にするのは語の欄だけにし、欄の下の誤りの文には当てない。
+              styles={{ input: { fontFamily: row.regexp ? 'monospace' : undefined } }}
             />
             <ActionIcon
               variant="subtle"
               color="gray"
+              mt={4}
               aria-label={t('rules.removeKeywordRow', { label, index: index + 1 })}
               onClick={() => {
                 removedAt.current = index;
