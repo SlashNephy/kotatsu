@@ -63,8 +63,16 @@ export function useVideoLoading(media: PlayerMedia | null): boolean {
     media.addEventListener('canplay', onCanPlay);
     // 読み込みに失敗したら、エラーの通知に任せて、出し続けない。
     media.addEventListener('error', done);
+    // 描いてから聞き始めるまでの間に映せるようになっていれば、その間の通知を取りこぼしているので、ここで読み直す (#2626)。
+    let attached = true;
+    queueMicrotask(() => {
+      if (attached && media.readyState >= 3) {
+        done();
+      }
+    });
 
     return () => {
+      attached = false;
       clearWaiting();
       media.removeEventListener('loadstart', start);
       media.removeEventListener('seeking', start);
