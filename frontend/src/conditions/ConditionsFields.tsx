@@ -399,16 +399,24 @@ export function KeywordRows({
     onChange(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   // 行を消したら、その位置に来た行 (末尾なら前の行) の語の欄へフォーカスを移す。行が残らなければ追加のボタンへ移す (#2548)。
   // 消したボタンは描き直しで無くなり、移さないとフォーカスが body に落ちる。
+  // 行を足したら、続けて語を打てるよう、足した行の語の欄へ移す。
   const container = useRef<HTMLDivElement | null>(null);
   const addButton = useRef<HTMLButtonElement | null>(null);
   const removedAt = useRef<number | null>(null);
+  const added = useRef(false);
   useEffect(() => {
+    const inputs = container.current?.querySelectorAll<HTMLInputElement>('[data-keyword-text]');
+    if (added.current) {
+      added.current = false;
+      inputs?.[inputs.length - 1]?.focus();
+
+      return;
+    }
     const index = removedAt.current;
     if (index === null) {
       return;
     }
     removedAt.current = null;
-    const inputs = container.current?.querySelectorAll<HTMLInputElement>('[data-keyword-text]');
     const next = inputs?.[Math.min(index, inputs.length - 1)];
     (next ?? addButton.current)?.focus();
   }, [rows]);
@@ -504,7 +512,10 @@ export function KeywordRows({
           variant="default"
           size="xs"
           leftSection={<Plus size={14} aria-hidden />}
-          onClick={() => onChange([...rows, newRow()])}
+          onClick={() => {
+            added.current = true;
+            onChange([...rows, newRow()]);
+          }}
         >
           {t('rules.addKeyword')}
         </Button>
