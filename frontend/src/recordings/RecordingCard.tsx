@@ -143,7 +143,17 @@ export function RecordingCard({
           data-recording-id={recording.id}
           onClick={(event) => {
             props.onClick?.(event);
-            onOpen?.();
+            // 同じタブで開くときだけ保存する。修飾キーや中クリックで新しいタブに開いたときは、この一覧から移らないので保存しない。
+            if (
+              !event.defaultPrevented &&
+              event.button === 0 &&
+              !event.metaKey &&
+              !event.ctrlKey &&
+              !event.shiftKey &&
+              !event.altKey
+            ) {
+              onOpen?.();
+            }
           }}
         />
       )}

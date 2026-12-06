@@ -610,15 +610,18 @@ function RecordingGrid({
   const [opened, setOpened] = useEntryState<string | null>('opened', null);
   const restoreFocus = useEffectEvent(() => {
     if (opened === null) {
-      return;
+      return undefined;
     }
+    const target = opened;
     // 描き終えてから移す。待つ間に利用者がほかの所へフォーカスを移していたら、移さない。
-    requestAnimationFrame(() => {
+    // 一度戻したら忘れる。後でほかの画面からこの項目へ戻ったときや、一覧を描き直したときに、フォーカスを奪わないためである。
+    const frame = requestAnimationFrame(() => {
+      setOpened(null);
       if (document.activeElement !== document.body && document.activeElement !== null) {
         return;
       }
       const card = [...document.querySelectorAll<HTMLElement>('[data-recording-id]')].find(
-        (element) => element.dataset['recordingId'] === opened,
+        (element) => element.dataset['recordingId'] === target,
       );
       if (card !== undefined) {
         card.focus({ preventScroll: true });
@@ -632,6 +635,8 @@ function RecordingGrid({
         heading.focus({ preventScroll: true });
       }
     });
+
+    return () => cancelAnimationFrame(frame);
   });
   useEffect(() => restoreFocus(), []);
   const [loading, setLoading] = useState(false);
@@ -827,6 +832,7 @@ function RecordingGrid({
       {/* 読み込んだ続きを、録画が変わったか最初のページが変わって戻せなかったときは、そのことを伝える (#2538)。 */}
       {loaded !== null &&
         more === null &&
+        next !== null &&
         loaded.key.startsWith(`${order}:${JSON.stringify(filter)}:`) && (
           <Text size="sm" c="dimmed" role="status">
             {t('recordings.moreDiscarded')}

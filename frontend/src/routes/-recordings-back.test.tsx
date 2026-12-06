@@ -32,6 +32,15 @@ describe('録画の詳細から一覧へ戻る (#2538)', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/recordings'));
     expect(router.state.location.state.__TSR_index).toBe(0);
     await waitFor(() => expect(document.activeElement?.getAttribute('data-recording-id')).toBe(id));
+
+    // 一度戻したら忘れる。進んでからもう一度戻っても、フォーカスを奪わない。
+    (document.activeElement as HTMLElement).blur();
+    act(() => router.history.forward());
+    await screen.findByRole('link', { name: '録画の一覧に戻る' });
+    act(() => router.history.back());
+    await waitFor(() => expect(router.state.location.pathname).toBe('/recordings'));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(document.activeElement).toBe(document.body);
   });
 
   test('URL を直接開いた詳細の「戻る」は、今までどおり一覧へ新しく移る', async () => {
