@@ -17,7 +17,8 @@ export function PinnableCard({ serviceId, serviceName, pinned, children }: Props
     <div className={classes.root}>
       {children}
       <div className={classes.pin} data-pinned={pinned}>
-        <PinButton serviceId={serviceId} serviceName={serviceName} pinned={pinned} size="xs" />
+        {/* 押し間違えないよう、押せる範囲を 32px にする (#2543)。カードの局名の右はその分を空ける。 */}
+        <PinButton serviceId={serviceId} serviceName={serviceName} pinned={pinned} size={32} />
       </div>
     </div>
   );

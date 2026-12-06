@@ -5,8 +5,8 @@
 
 .pin {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  top: 2px;
+  right: 2px;
 }
 
 /* ホバーできる端末では、ピン留めしていないカードのボタンを、カードにホバーしているか、フォーカスがあるときだけ出す。 */

@@ -40,7 +40,8 @@ export function NowPlayingCard({
       h="100%"
       renderRoot={(props) => <Link {...props} to="/play/live/$serviceId" params={{ serviceId }} />}
     >
-      <Text size="xs" c="dimmed">
+      {/* 右上に重ねるお気に入りのボタン (32px) と、局名が重ならないよう、右を空ける (#2543)。 */}
+      <Text size="xs" c="dimmed" pr={30}>
         <ServiceLabel name={serviceName} logoUrl={serviceLogoUrl} />
       </Text>
       {/* 番組名は 2 行まで出すので、1 行の番組名でも 2 行分の高さを取り、カードの高さを揃える (#896)。 */}
