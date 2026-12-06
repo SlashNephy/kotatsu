@@ -4,7 +4,7 @@ import { Captions } from 'lucide-react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import '../i18n';
-import { CommandButton, holdDelayMs, SeekStepButtons } from './PlayerControls';
+import { CommandButton, holdDelayMs, SeekStepButtons, SettingsButton } from './PlayerControls';
 
 afterEach(() => {
   cleanup();
@@ -186,5 +186,41 @@ describe('SeekStepButtons', () => {
     );
 
     expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
+describe('SettingsButton (#2671)', () => {
+  test('メニューの最後の項目でキーボードショートカットの一覧を開き、メニューを閉じる', async () => {
+    const showShortcuts = vi.fn();
+    render(
+      <MantineProvider>
+        <SettingsButton commands={{ showShortcuts }}>
+          <span>画質</span>
+        </SettingsButton>
+      </MantineProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '設定' }));
+    const item = await screen.findByRole('button', { name: 'キーボードショートカット' });
+    fireEvent.click(item);
+
+    expect(showShortcuts).toHaveBeenCalledOnce();
+    await vi.waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'キーボードショートカット' })).toBeNull(),
+    );
+  });
+
+  test('一覧を開けない画面では、項目を出さない', async () => {
+    render(
+      <MantineProvider>
+        <SettingsButton commands={{}}>
+          <span>画質</span>
+        </SettingsButton>
+      </MantineProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '設定' }));
+    expect(await screen.findByText('画質')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'キーボードショートカット' })).toBeNull();
   });
 });

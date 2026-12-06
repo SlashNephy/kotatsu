@@ -787,7 +787,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
             active={dataBroadcastEnabled}
             optional
           />
-          <SettingsButton>
+          <SettingsButton commands={commands}>
             <QualitySelect
               choices={choices}
               quality={quality}

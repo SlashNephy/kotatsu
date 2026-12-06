@@ -1,6 +1,5 @@
 import { Stack } from '@mantine/core';
 import { useMergedRef } from '@mantine/hooks';
-import { Keyboard } from 'lucide-react';
 import { type ReactNode, type RefObject, useRef, useState, useInsertionEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -16,7 +15,6 @@ import { PipHost } from './PipHost';
 import { PipPlaceholder } from './PipPlaceholder';
 import {
   BigPlayButton,
-  CommandButton,
   FullscreenButton,
   PlayerAlert,
   playerControlsClasses,
@@ -464,7 +462,8 @@ export function PlayerErrorOverlay({
   return <PlayerAlert title={error} action={{ label: t('player.retry'), onClick: onRetry }} />;
 }
 
-// PlayerToolButtons は、操作バーの右端に並べる、キャプチャ、ショートカットの一覧、別のウィンドウ、全画面のボタン。
+// PlayerToolButtons は、操作バーの右端に並べる、キャプチャ、別のウィンドウ、全画面のボタン。
+// キーボードショートカットの一覧は、ここでは開くボタンを置かず、描くだけにする。設定のメニューと ? キーから開く (#2671)。
 // captureOptional は、狭い画面でキャプチャのボタンを外すか。dataBroadcast は、ショートカットの一覧にデータ放送の操作を出すか。
 export function PlayerToolButtons({
   shell,
@@ -479,19 +478,10 @@ export function PlayerToolButtons({
   captureOptional?: boolean;
   dataBroadcast?: boolean;
 }) {
-  const { t } = useTranslation();
-
   return (
     <>
       {/* 幅 375px ほどのスマートフォンでは、15 秒のシークのボタン (#1572) と再生位置を収めるため、キャプチャのボタンも外す。 */}
       <CaptureButton capture={capture} optional={captureOptional ? 'compact' : false} />
-      <CommandButton
-        commands={commands}
-        command="showShortcuts"
-        label={t('player.shortcuts.title')}
-        icon={Keyboard}
-        optional
-      />
       <ShortcutsHelp
         opened={shell.shortcutsOpen}
         onClose={() => shell.setShortcutsOpen(false)}
