@@ -258,6 +258,7 @@ func (s *Syncer) logResult(ctx context.Context, msg string, result *Result) {
 		slog.Int("services_presence_changed", result.ServicesPresenceChanged),
 		slog.Int("programs_upserted", result.ProgramsUpserted),
 		slog.Int("programs_deleted", result.ProgramsDeleted),
+		slog.Int("programs_ended", result.ProgramsEnded),
 		slog.Int64("version", result.Version))
 }
 

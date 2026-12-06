@@ -54,13 +54,16 @@ type Result struct {
 	ServicesPresenceChanged int
 	ProgramsUpserted        int
 	ProgramsDeleted         int
+	// ProgramsEnded は、上流が消した、放送の始まった終了時刻が未定の番組のうち、消えたと分かった時刻に終わったものとした数 (#2607)。
+	ProgramsEnded int
 	// Version は、変更を通知したときのバージョン。変更が無く、通知しなかったときは 0。
 	Version int64
 }
 
 // changed は、DB を書き換えたかどうかを返す。書き換えたときだけ、変更を通知する。
 func (r *Result) changed() bool {
-	return r.ServicesUpserted > 0 || r.ServicesPresenceChanged > 0 || r.ProgramsUpserted > 0 || r.ProgramsDeleted > 0
+	return r.ServicesUpserted > 0 || r.ServicesPresenceChanged > 0 || r.ProgramsUpserted > 0 || r.ProgramsDeleted > 0 ||
+		r.ProgramsEnded > 0
 }
 
 // Reconciler は、チューナーサーバーの EPG を取得し、DB と差分で照合して反映する (設計書 3.3)。
@@ -290,6 +293,7 @@ func (r *Reconciler) apply(ctx context.Context, services *serviceDiff, programs 
 		ServicesPresenceChanged: 0,
 		ProgramsUpserted:        len(programs.upserts),
 		ProgramsDeleted:         0,
+		ProgramsEnded:           0,
 		Version:                 0,
 	}
 	now := r.clock.Now()
@@ -317,8 +321,13 @@ func (r *Reconciler) apply(ctx context.Context, services *serviceDiff, programs 
 			return err
 		}
 		result.ProgramsDeleted = len(deleted)
+		ended, err := endUndecidedPrograms(ctx, q, programs.deletes, now)
+		if err != nil {
+			return err
+		}
+		result.ProgramsEnded = len(ended)
 
-		ranges := changedRanges(programs, deleted)
+		ranges := changedRanges(programs, append(deleted, ended...))
 		if !result.changed() {
 			return nil
 		}
@@ -765,6 +774,37 @@ func deletePrograms(ctx context.Context, q *sqlc.Queries, programs []*program, n
 	}
 
 	return deleted, nil
+}
+
+// endUndecidedPrograms は、上流が消した番組のうち、放送の始まった、終了時刻が未定の番組を、now に終わったものとし、その番組を返す (#2607)。
+// 上流は、終了時刻が未定の番組 (緊急のニュースなど) が終わったことを、終了時刻を決めずに番組表から消して表すことがある (ARIB TR-B14)。
+// 終わったものとしないと、アーカイブへ移すまで放送中として残り、番組表と視聴予約と録画が放送中とみなし続ける。
+// 返す番組の時間帯は変わった時間帯の記録に使うので、始まりから now までにする。
+func endUndecidedPrograms(ctx context.Context, q *sqlc.Queries, programs []*program, now time.Time) ([]*program, error) {
+	ended := []*program{}
+	params := []sqlc.EndUndecidedProgramsParams{}
+	for _, p := range programs {
+		if p.EndUndecided && !p.StartAt.After(now) {
+			params = append(params, sqlc.EndUndecidedProgramsParams{ServiceID: p.ServiceID, EventID: p.EventID, Now: now})
+			e := *p
+			e.EndAt, e.EndUndecided = now, false
+			ended = append(ended, &e)
+		}
+	}
+	if len(params) == 0 {
+		return ended, nil
+	}
+	errs := []error{}
+	q.EndUndecidedPrograms(ctx, params).Exec(func(i int, err error) {
+		if err != nil {
+			errs = append(errs, fmt.Errorf("failed to end program %d/%d: %w", params[i].ServiceID, params[i].EventID, err))
+		}
+	})
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+
+	return ended, nil
 }
 
 // videoResolution は、映像の解像度をカラムの値にする。分からなければ NULL にする。

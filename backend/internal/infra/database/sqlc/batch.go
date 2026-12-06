@@ -71,6 +71,60 @@ func (b *DeleteProgramsBatchResults) Close() error {
 	return b.br.Close()
 }
 
+const endUndecidedPrograms = `-- name: EndUndecidedPrograms :batchexec
+UPDATE programs SET end_at = $1, end_undecided = false, updated_at = $1
+WHERE service_id = $2 AND event_id = $3 AND end_undecided AND start_at <= $1
+`
+
+type EndUndecidedProgramsBatchResults struct {
+	br     pgx.BatchResults
+	tot    int
+	closed bool
+}
+
+type EndUndecidedProgramsParams struct {
+	Now       time.Time
+	ServiceID int64
+	EventID   int64
+}
+
+// 放送の始まった、終了時刻が未定の番組を上流が消したら、消えたと分かった時刻 (@now) に終わったものとする (#2607、設計書 3.3)。
+// 上流は、終了時刻が未定の番組が終わったことを、終了時刻を決めずに番組表から消して表す (ARIB TR-B14)。
+func (q *Queries) EndUndecidedPrograms(ctx context.Context, arg []EndUndecidedProgramsParams) *EndUndecidedProgramsBatchResults {
+	batch := &pgx.Batch{}
+	for _, a := range arg {
+		vals := []interface{}{
+			a.Now,
+			a.ServiceID,
+			a.EventID,
+		}
+		batch.Queue(endUndecidedPrograms, vals...)
+	}
+	br := q.db.SendBatch(ctx, batch)
+	return &EndUndecidedProgramsBatchResults{br, len(arg), false}
+}
+
+func (b *EndUndecidedProgramsBatchResults) Exec(f func(int, error)) {
+	defer b.br.Close()
+	for t := 0; t < b.tot; t++ {
+		if b.closed {
+			if f != nil {
+				f(t, ErrBatchAlreadyClosed)
+			}
+			continue
+		}
+		_, err := b.br.Exec()
+		if f != nil {
+			f(t, err)
+		}
+	}
+}
+
+func (b *EndUndecidedProgramsBatchResults) Close() error {
+	b.closed = true
+	return b.br.Close()
+}
+
 const setCaptureNormalized = `-- name: SetCaptureNormalized :batchexec
 UPDATE captures SET caption_normalized = $1 WHERE id = $2
 `

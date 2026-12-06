@@ -130,6 +130,12 @@ WHERE service_id = @service_id AND event_id = @event_id AND start_at = @start_at
 -- 放送が始まった番組は、アーカイブに移すまで残す (設計書 3.3、3.4)。
 DELETE FROM programs WHERE service_id = @service_id AND event_id = @event_id AND start_at > @now;
 
+-- name: EndUndecidedPrograms :batchexec
+-- 放送の始まった、終了時刻が未定の番組を上流が消したら、消えたと分かった時刻 (@now) に終わったものとする (#2607、設計書 3.3)。
+-- 上流は、終了時刻が未定の番組が終わったことを、終了時刻を決めずに番組表から消して表す (ARIB TR-B14)。
+UPDATE programs SET end_at = @now, end_undecided = false, updated_at = @now
+WHERE service_id = @service_id AND event_id = @event_id AND end_undecided AND start_at <= @now;
+
 -- name: InsertEPGChange :exec
 INSERT INTO epg_changes (version, service_id, start_at, end_at, created_at)
 VALUES (@version, @service_id, @start_at, @end_at, @created_at);
