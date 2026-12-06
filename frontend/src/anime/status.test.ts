@@ -6,7 +6,8 @@ describe('parseLibraryStatus', () => {
   test.each([
     ['WATCHING', 'WATCHING'],
     ['WANNA_WATCH', 'WANNA_WATCH'],
-    ['all', 'all'],
+    // 前に置いていた「すべて」の URL は、既定にする。
+    ['all', 'WATCHING'],
     [undefined, 'WATCHING'],
     ['unknown', 'WATCHING'],
   ])('%s は %s にする', (value, want) => {
@@ -30,14 +31,14 @@ describe('parseAnimeSearch', () => {
   test('絞り込みを読む', () => {
     expect(
       parseAnimeSearch({
-        status: 'all',
+        status: 'WANNA_WATCH',
         season: '2026-AUTUMN',
         rerun: 'exclude',
         period: 'today',
         weekday: 0,
       }),
     ).toEqual({
-      status: 'all',
+      status: 'WANNA_WATCH',
       season: '2026-AUTUMN',
       rerun: 'exclude',
       period: 'today',

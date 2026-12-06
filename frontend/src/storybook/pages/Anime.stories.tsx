@@ -255,12 +255,12 @@ export const NotConnected: Story = {
 // 見てる作品 (既定の絞り込み)。取り込んだ記録先と、まだ取り込んでいない記録先を示す。
 export const Watching: Story = { args: { overrides: filled } };
 
-// すべての作品。放送の時期 (今日、昨日、明日、終了、それより後、未定) のそれぞれの作品を並べる。
-export const All: Story = { args: { url: '/anime?status=all', overrides: filled } };
+// 見たい作品。
+export const WannaWatch: Story = { args: { url: '/anime?status=WANNA_WATCH', overrides: filled } };
 
 // 再放送を除く絞り込み。再放送しか次の放送がない作品は、次の放送がないものとして出す。
 export const ExcludeReruns: Story = {
-  args: { url: '/anime?status=all&rerun=exclude', overrides: filled },
+  args: { url: '/anime?rerun=exclude', overrides: filled },
 };
 
 // 絞り込みに当たる作品がないとき。

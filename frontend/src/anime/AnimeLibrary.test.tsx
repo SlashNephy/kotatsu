@@ -59,7 +59,7 @@ async function renderLibrary(imageUrl: string | null, recorded = true) {
   const { container } = await renderWithRouter(
     <AnimeLibrary
       filters={{
-        status: 'all',
+        status: 'WATCHING',
         season: undefined,
         excludeReruns: false,
         period: undefined,
@@ -126,7 +126,7 @@ async function renderWork(patch: object, streaming: string[] = []) {
   await renderWithRouter(
     <AnimeLibrary
       filters={{
-        status: 'all',
+        status: 'WATCHING',
         season: undefined,
         excludeReruns: false,
         period: undefined,

@@ -68,13 +68,17 @@ describe('dramaPeriodOf と matchesDramaFilters', () => {
     },
   ] as const)('$name', ({ work, period, weekday }) => {
     expect(dramaPeriodOf(work, now)).toBe(period);
-    expect(matchesDramaFilters(work, dramaFiltersOf({ status: 'all', period }), now)).toBe(true);
+    expect(matchesDramaFilters(work, dramaFiltersOf({ status: work.status, period }), now)).toBe(
+      true,
+    );
     if (weekday !== undefined) {
-      expect(matchesDramaFilters(work, dramaFiltersOf({ status: 'all', weekday }), now)).toBe(true);
+      expect(matchesDramaFilters(work, dramaFiltersOf({ status: work.status, weekday }), now)).toBe(
+        true,
+      );
       expect(
         matchesDramaFilters(
           work,
-          dramaFiltersOf({ status: 'all', weekday: (weekday + 1) % 7 }),
+          dramaFiltersOf({ status: work.status, weekday: (weekday + 1) % 7 }),
           now,
         ),
       ).toBe(false);
