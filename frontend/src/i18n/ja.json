@@ -1972,6 +1972,7 @@
       "title": "システムの状態",
       "summary": "チューナーサーバー、チューナー、インスタンス、リースの状態を確認します",
       "refresh": "読み直す",
+      "refreshFailed": "読み直せませんでした。表示しているのは、前に読んだ値です",
       "tunerServer": "チューナーサーバー",
       "tunerServerUnchecked": "まだ確認していません",
       "healthy": "正常",

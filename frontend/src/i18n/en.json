@@ -2062,6 +2062,7 @@
       "title": "System status",
       "summary": "Check the status of the tuner server, tuners, instances, and leases",
       "refresh": "Reload",
+      "refreshFailed": "Couldn't reload. The values shown are from the last successful load",
       "tunerServer": "Tuner server",
       "tunerServerUnchecked": "Not checked yet",
       "healthy": "Healthy",
