@@ -41,13 +41,20 @@ export function useSaveOffline(source: SaveSource | null, videoFormat: string) {
   const stored = source === null ? undefined : saved?.find((meta) => meta.id === source.id);
 
   return {
-    // available は、保存を始める操作を出すかどうか。保存した後は、SaveOfflineStatus に再生と消す操作を出すので、出さない。
-    available: source !== null && support === 'supported' && stored === undefined,
+    // supported は、この端末とこの録画で、オフライン保存を扱えるかどうか。
+    supported: source !== null && support === 'supported',
+    // stored は、この録画をこの端末に保存し終えたかどうか。
+    stored: stored !== undefined,
     // disabled は、保存した録画の一覧を読み込む前と、保存している間。
     disabled: saved === null || state?.kind === 'saving',
     save: () => {
       if (source !== null) {
         void saveRecording(source);
+      }
+    },
+    remove: () => {
+      if (source !== null) {
+        void removeOfflineRecording(source.id);
       }
     },
   };
@@ -119,14 +126,17 @@ function SaveOffline({ source, withStart = true }: { source: SaveSource; withSta
               {t('offline.playSaved')}
             </Button>
           )}
-          <Button
-            variant="default"
-            color="red"
-            leftSection={<Trash2 size={16} aria-hidden />}
-            onClick={() => void removeOfflineRecording(source.id)}
-          >
-            {t('offline.remove')}
-          </Button>
+          {/* 録画の詳細では「オフライン保存」を「端末から削除」に入れ替えるので、ここには出さない。 */}
+          {withStart && (
+            <Button
+              variant="default"
+              color="red"
+              leftSection={<Trash2 size={16} aria-hidden />}
+              onClick={() => void removeOfflineRecording(source.id)}
+            >
+              {t('offline.remove')}
+            </Button>
+          )}
         </Group>
         <Text size="xs" c="dimmed">
           {t('offline.savedSize', { size: formatBytes(stored.size) })}

@@ -1166,14 +1166,14 @@ type SaveButtonsProps = {
 };
 
 // SaveButtons は、「再生」の右に置く「オフライン保存」(#480) と、その ▾ のメニューの「ダウンロード」。
-// 端末に保存できない (保存した後、保存しても見られない端末や録画) ときは、「ダウンロード」をボタンで出す。
+// 保存しても見られない端末や録画では、「ダウンロード」をボタンで出す。
 // どちらもできなければ、何も出さない。
 // スマートフォンの幅 (576px 未満) では「再生」と三点のメニューと 1 行に収めるため、ボタンを絵だけにする。
 function SaveButtons({ downloadHref, saveSource, videoFormat }: SaveButtonsProps) {
   const { t } = useTranslation();
   const offline = useSaveOffline(saveSource, videoFormat);
   const narrow = useMatches({ base: true, xs: false });
-  if (!offline.available) {
+  if (!offline.supported) {
     if (downloadHref === null) {
       return null;
     }
@@ -1193,19 +1193,34 @@ function SaveButtons({ downloadHref, saveSource, videoFormat }: SaveButtonsProps
       </Button>
     );
   }
+  // 保存し終えたら、「再生」と同じく、「オフライン保存」を「端末から削除」に入れ替える。
+  const main = offline.stored
+    ? {
+        label: t('offline.remove'),
+        icon: <Trash2 size={16} aria-hidden />,
+        onClick: offline.remove,
+        disabled: false,
+      }
+    : {
+        label: t('offline.save'),
+        icon: <HardDriveDownload size={16} aria-hidden />,
+        onClick: offline.save,
+        disabled: offline.disabled,
+      };
 
   return (
     <Button.Group flex={narrow ? undefined : 1}>
       <Button
         variant="default"
+        color={offline.stored ? 'red' : undefined}
         flex={narrow ? undefined : 1}
         px={narrow ? 10 : undefined}
-        leftSection={narrow ? undefined : <HardDriveDownload size={16} aria-hidden />}
-        disabled={offline.disabled}
-        onClick={offline.save}
-        aria-label={narrow ? t('offline.save') : undefined}
+        leftSection={narrow ? undefined : main.icon}
+        disabled={main.disabled}
+        onClick={main.onClick}
+        aria-label={narrow ? main.label : undefined}
       >
-        {narrow ? <HardDriveDownload size={16} aria-hidden /> : t('offline.save')}
+        {narrow ? main.icon : main.label}
       </Button>
       {downloadHref !== null && (
         <Menu position="bottom-end" withinPortal>
