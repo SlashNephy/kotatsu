@@ -134,4 +134,20 @@ describe('キーワードの行を足し引きした後のフォーカス (#2548
 
     expect((document.activeElement as HTMLInputElement).value).toBe('語2');
   });
+
+  test('末尾の行を消したら、前の行の語の欄へ移す', () => {
+    render(<KeywordHarness initial={['語0', '語1']} />);
+
+    fireEvent.click(screen.getAllByRole('button', { name: '削除' })[1]!);
+
+    expect((document.activeElement as HTMLInputElement).value).toBe('語0');
+  });
+
+  test('最後の 1 行を消したら、「キーワードを追加」へ移す', () => {
+    render(<KeywordHarness initial={['語0']} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '削除' }));
+
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'キーワードを追加' }));
+  });
 });
