@@ -322,3 +322,68 @@ describe('条件を変えた後の検索の失敗 (#2554)', () => {
     expect(screen.queryByText('条件に一致する番組はありません')).toBeNull();
   });
 });
+
+describe('検索の失敗の後に同じ条件で読み直す (#2555)', () => {
+  // renderSearch は、failure が返す失敗で searchProgramsQuery を失敗させ、ほかはデモの環境で応える検索の画面を描く。
+  // failure が null を返す間は失敗させない。送った検索の数を searches で返す。
+  const renderSearch = async (failure: () => GraphQLResponse | Error | null) => {
+    const executor = createExecutor(createRootValue(createEventHub(), Date.now()));
+    const counter = { searches: 0 };
+    const environment = new Environment({
+      network: Network.create(async (request, variables) => {
+        if (request.name === 'searchProgramsQuery') {
+          counter.searches++;
+          const failed = failure();
+          if (failed instanceof Error) {
+            throw failed;
+          }
+          if (failed !== null) {
+            return failed;
+          }
+        }
+
+        return (await executor.execute(request.text ?? '', variables)) as GraphQLResponse;
+      }),
+      store: new Store(new RecordSource()),
+    });
+    await renderRoute(Route, '/search', '/search', environment);
+    const input = await screen.findByRole('textbox', { name: '含めるキーワード' });
+
+    return {
+      type: (text: string) => fireEvent.change(input, { target: { value: text } }),
+      counter,
+    };
+  };
+
+  test('サーバーの失敗では再試行を置き、押すと同じ条件で 1 回読み直す', async () => {
+    let failing = true;
+    const { type, counter } = await renderSearch(() => (failing ? new Error('failed') : null));
+    type('こたつ');
+    const retry = await screen.findByRole('button', { name: '再試行' });
+    expect(screen.getByText('検索できませんでした。時間をおいてやり直してください')).toBeTruthy();
+    const before = counter.searches;
+
+    failing = false;
+    fireEvent.click(retry);
+
+    expect(await screen.findByRole('button', { name: 'さらに読み込む' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '再試行' })).toBeNull();
+    expect(counter.searches).toBe(before + 1);
+  });
+
+  test('条件の誤りでは、再試行を置かずに条件を確かめるよう示す', async () => {
+    const { type } = await renderSearch(
+      () =>
+        ({
+          data: null,
+          errors: [{ message: 'invalid regexp', extensions: { code: 'BAD_USER_INPUT' } }],
+        }) as unknown as GraphQLResponse,
+    );
+    type('こたつ');
+
+    expect(
+      await screen.findByText('検索できませんでした。条件を確認してから、やり直してください'),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '再試行' })).toBeNull();
+  });
+});

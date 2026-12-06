@@ -889,6 +889,7 @@
     "archiveDaysSuffix": "days",
     "createRule": "Create rule from these conditions",
     "error": "Couldn't search. Check the conditions and try again",
+    "loadError": "Couldn't search. Please try again later.",
     "staleResults": "These are the results for the previous conditions. The search with the current conditions failed",
     "empty": "No programs match the conditions",
     "emptyHint": "Try changing the search conditions to narrow down again. You can also search programs that have already aired.",
