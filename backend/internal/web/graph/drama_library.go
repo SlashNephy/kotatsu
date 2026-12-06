@@ -287,3 +287,10 @@ func (r *Resolver) dramaEpisodeWatched(ctx context.Context, episode *model.Drama
 
 	return dramalibrary.Watched(ctx, r.db, principal.UserID, &dramalibrary.Episode{SeriesID: id, Season: season, Number: number})
 }
+
+// dramaWatchStatus は、ログイン中のユーザーの、TMDB の作品 seriesID の状態を返す。見ている作品に入れていなければ nil を返す。
+func (r *Resolver) dramaWatchStatus(ctx context.Context, seriesID int) (*model.DramaWatchStatus, error) {
+	return r.dramaSeriesWatchStatus(ctx, &model.DramaSeries{
+		TmdbID: seriesID, Name: nil, OriginalName: nil, URL: "", WatchStatus: nil,
+	})
+}

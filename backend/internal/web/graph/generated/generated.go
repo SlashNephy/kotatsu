@@ -1356,6 +1356,7 @@ type ComplexityRoot struct {
 		DramaRecordApps          func(childComplexity int) int
 		DramaRecordSettings      func(childComplexity int) int
 		DramaTitleOverrides      func(childComplexity int) int
+		DramaWatchStatus         func(childComplexity int, seriesID int) int
 		DrcsReplacements         func(childComplexity int) int
 		FileNameTemplateHelp     func(childComplexity int) int
 		GoModuleLicenses         func(childComplexity int) int
@@ -2197,6 +2198,7 @@ type QueryResolver interface {
 	DramaLinking(ctx context.Context) (*model.DramaLinkingStatus, error)
 	DramaTitleOverrides(ctx context.Context) ([]*model.DramaTitleOverride, error)
 	DramaLibrary(ctx context.Context) (*model.DramaLibrary, error)
+	DramaWatchStatus(ctx context.Context, seriesID int) (*model.DramaWatchStatus, error)
 	DramaRecordApps(ctx context.Context) ([]*model.DramaRecordApp, error)
 	DramaRecordSettings(ctx context.Context) (*model.DramaRecordSettings, error)
 	Node(ctx context.Context, id string) (model.Node, error)
@@ -8166,6 +8168,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.DramaTitleOverrides(childComplexity), true
+	case "Query.dramaWatchStatus":
+		if e.ComplexityRoot.Query.DramaWatchStatus == nil {
+			break
+		}
+
+		args, err := ec.field_Query_dramaWatchStatus_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.DramaWatchStatus(childComplexity, args["seriesId"].(int)), true
 	case "Query.drcsReplacements":
 		if e.ComplexityRoot.Query.DrcsReplacements == nil {
 			break
@@ -12848,7 +12861,7 @@ enum DramaWatchStatus {
   WATCHING
   "見たい"
   WANNA_WATCH
-  "見た。最後のシーズンの最後の話まで見た見ている作品は、見た作品にする。視聴管理の画面には並べない。"
+  "見終えた。見ている作品は、最後のシーズンの最後の話まで見たら、見終えたにする (その話より後の放送が残る間は除く)。視聴管理の画面には並べない。"
   COMPLETED
 }
 
@@ -12962,6 +12975,11 @@ extend type Query {
   視聴者も使える。TMDB には問い合わせない。
   """
   dramaLibrary: DramaLibrary!
+  """
+  ログイン中のユーザーの、TMDB の作品 seriesId の状態を返す。見ている作品に入れていなければ null。
+  話を見たことにすると、最後の話なら作品の状態が「見た」に変わるので、画面が読み直すのに使う。
+  """
+  dramaWatchStatus(seriesId: Int!): DramaWatchStatus
 }
 
 extend type Mutation {
@@ -22395,6 +22413,20 @@ func (ec *executionContext) field_Query_continueWatching_args(ctx context.Contex
 		return nil, err
 	}
 	args["first"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_dramaWatchStatus_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "seriesId",
+		func(ctx context.Context, v any) (int, error) {
+			return ec.unmarshalNInt2int(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["seriesId"] = arg0
 	return args, nil
 }
 
@@ -46336,6 +46368,50 @@ func (ec *executionContext) fieldContext_Query_dramaLibrary(_ context.Context, f
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_DramaLibrary(ctx, field)
 		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_dramaWatchStatus(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_dramaWatchStatus(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().DramaWatchStatus(ctx, fc.Args["seriesId"].(int))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.DramaWatchStatus) graphql.Marshaler {
+			return ec.marshalODramaWatchStatus2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDramaWatchStatus(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Query_dramaWatchStatus(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type DramaWatchStatus does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_dramaWatchStatus_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
 	}
 	return fc, nil
 }
@@ -71743,6 +71819,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				true, true,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_dramaLibrary(ctx, field)
+				})
+		case "dramaWatchStatus":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_dramaWatchStatus(ctx, field)
 				})
 		case "dramaRecordApps":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,

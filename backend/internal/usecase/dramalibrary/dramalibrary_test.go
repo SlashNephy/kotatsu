@@ -529,8 +529,10 @@ func TestCompletion(t *testing.T) {
 		episodes map[int32][]int32
 		// status は、初めの状態。空なら見ている作品に入れない。
 		status string
-		marks  []mark
-		want   string
+		// later は、13:00 からの番組 (これからの放送) に結びつける話。nil なら結びつけず、0 なら作品だけに結びつける。
+		later *int32
+		marks []mark
+		want  string
 	}{
 		{
 			name: "watching the last episode completes the series", episodes: map[int32][]int32{1: {1, 2, 3}},
@@ -572,12 +574,32 @@ func TestCompletion(t *testing.T) {
 			name: "a series completed by hand stays completed", episodes: map[int32][]int32{1: {1, 2, 3}},
 			status: dramalibrary.StatusCompleted, marks: []mark{{1, 1, true}}, want: dramalibrary.StatusCompleted,
 		},
+		{
+			name: "unmarking an episode of a series completed by hand keeps it completed", episodes: map[int32][]int32{1: {1, 2, 3}},
+			status: dramalibrary.StatusCompleted, marks: []mark{{1, 1, true}, {1, 1, false}}, want: dramalibrary.StatusCompleted,
+		},
+		{
+			// 放送中の作品は、TMDB の話の一覧が放送に合わせて足されるので、載っている最後の話を見ても、次の話の放送が残る間は見終えない。
+			name: "a later broadcast keeps an airing series watching", episodes: map[int32][]int32{1: {1, 2}},
+			status: dramalibrary.StatusWatching, later: new(int32(3)), marks: []mark{{1, 2, true}}, want: dramalibrary.StatusWatching,
+		},
+		{
+			name: "a later broadcast of an unknown episode keeps watching", episodes: map[int32][]int32{1: {1, 2, 3}},
+			status: dramalibrary.StatusWatching, later: new(int32(0)), marks: []mark{{1, 3, true}}, want: dramalibrary.StatusWatching,
+		},
+		{
+			name: "a rerun of an earlier episode does not keep watching", episodes: map[int32][]int32{1: {1, 2, 3}},
+			status: dramalibrary.StatusWatching, later: new(int32(2)), marks: []mark{{1, 3, true}}, want: dramalibrary.StatusCompleted,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, true)
 			f.link(t, 12, 30, 3)
+			if tt.later != nil {
+				f.link(t, 13, 0, *tt.later)
+			}
 			if tt.episodes != nil {
 				f.cacheSeries(t, tt.episodes)
 			}

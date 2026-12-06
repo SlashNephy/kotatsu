@@ -6,7 +6,7 @@ enum DramaWatchStatus {
   WATCHING
   "見たい"
   WANNA_WATCH
-  "見た。最後のシーズンの最後の話まで見た見ている作品は、見た作品にする。視聴管理の画面には並べない。"
+  "見終えた。見ている作品は、最後のシーズンの最後の話まで見たら、見終えたにする (その話より後の放送が残る間は除く)。視聴管理の画面には並べない。"
   COMPLETED
 }
 
@@ -120,6 +120,11 @@ extend type Query {
   視聴者も使える。TMDB には問い合わせない。
   """
   dramaLibrary: DramaLibrary!
+  """
+  ログイン中のユーザーの、TMDB の作品 seriesId の状態を返す。見ている作品に入れていなければ null。
+  話を見たことにすると、最後の話なら作品の状態が「見た」に変わるので、画面が読み直すのに使う。
+  """
+  dramaWatchStatus(seriesId: Int!): DramaWatchStatus
 }
 
 extend type Mutation {

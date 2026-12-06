@@ -81,6 +81,36 @@ func (q *Queries) DramaEpisodeWatched(ctx context.Context, arg DramaEpisodeWatch
 	return watched, err
 }
 
+const dramaHasLaterBroadcast = `-- name: DramaHasLaterBroadcast :one
+SELECT EXISTS (
+  SELECT 1 FROM program_drama_matches m
+  WHERE m.tmdb_series_id = $1::integer AND m.start_at > $2
+    AND (m.season_number IS NULL OR m.episode_number IS NULL
+      OR (m.season_number > 0 AND (m.season_number, m.episode_number) > ($3::integer, $4::integer)))
+) AS later
+`
+
+type DramaHasLaterBroadcastParams struct {
+	TmdbSeriesID  int32
+	Now           time.Time
+	SeasonNumber  int32
+	EpisodeNumber int32
+}
+
+// 作品の、now より後に始まる番組のうち、話 (season, episode) より後の話か、話の分からない番組があるかどうか。
+// 放送中の作品は、TMDB の話の一覧が放送に合わせて足されるので、これからの放送が残る間は見終えたとしないのに使う。
+func (q *Queries) DramaHasLaterBroadcast(ctx context.Context, arg DramaHasLaterBroadcastParams) (bool, error) {
+	row := q.db.QueryRow(ctx, dramaHasLaterBroadcast,
+		arg.TmdbSeriesID,
+		arg.Now,
+		arg.SeasonNumber,
+		arg.EpisodeNumber,
+	)
+	var later bool
+	err := row.Scan(&later)
+	return later, err
+}
+
 const dramaSeriesLinked = `-- name: DramaSeriesLinked :one
 SELECT (EXISTS (SELECT 1 FROM program_drama_matches p WHERE p.tmdb_series_id = $1::integer)
   OR EXISTS (SELECT 1 FROM recording_drama_matches r WHERE r.tmdb_series_id = $1::integer))::boolean AS linked

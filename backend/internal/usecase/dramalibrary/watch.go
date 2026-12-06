@@ -150,13 +150,17 @@ func SetWatched(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, episode *Ep
 	}
 	q := sqlc.New(db)
 	if !watched {
+		wasFinished, err := finished(ctx, q, userID, episode.SeriesID, now)
+		if err != nil {
+			return err
+		}
 		if _, err := q.DeleteDramaWatchedEpisode(ctx, sqlc.DeleteDramaWatchedEpisodeParams{
 			UserID: userID, TmdbSeriesID: episode.SeriesID, SeasonNumber: episode.Season, EpisodeNumber: episode.Number,
 		}); err != nil {
 			return fmt.Errorf("failed to delete the watched drama episode: %w", err)
 		}
 
-		return reopenIfUnfinished(ctx, q, userID, episode.SeriesID, now)
+		return reopenIfUnfinished(ctx, q, userID, episode.SeriesID, wasFinished, now)
 	}
 	linked, err := q.DramaSeriesLinked(ctx, episode.SeriesID)
 	if err != nil {
@@ -178,7 +182,9 @@ func SetWatched(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, episode *Ep
 // finished は、ユーザー userID が、作品 seriesID の最後のシーズンの最後の話まで見たかどうかを返す。
 // 視聴管理の画面で次に見る話がなくなるときと同じ決まり (見た話のうち特別編を除く最も後の話が、TMDB のキャッシュにある最後のシーズンの
 // 最後の話) にする。最後の話が分からないシーズンでは、見終えたとしない。
-func finished(ctx context.Context, q *sqlc.Queries, userID uuid.UUID, seriesID int32) (bool, error) {
+// 放送中の作品は、TMDB の話の一覧が放送に合わせて足されるので、その話より後の話か、話の分からない番組がこれから放送されるなら、
+// 見終えたとしない。
+func finished(ctx context.Context, q *sqlc.Queries, userID uuid.UUID, seriesID int32, now time.Time) (bool, error) {
 	rows, err := q.ListDramaWatchedEpisodesOf(ctx, sqlc.ListDramaWatchedEpisodesOfParams{UserID: userID, TmdbSeriesID: seriesID})
 	if err != nil {
 		return false, fmt.Errorf("failed to list the watched drama episodes: %w", err)
@@ -198,13 +204,23 @@ func finished(ctx context.Context, q *sqlc.Queries, userID uuid.UUID, seriesID i
 		return false, err
 	}
 
-	return c.lastNumber(seriesID, last.SeasonNumber) > 0 && c.nextEpisode(seriesID, last.SeasonNumber, last.EpisodeNumber) == nil, nil
+	if c.lastNumber(seriesID, last.SeasonNumber) == 0 || c.nextEpisode(seriesID, last.SeasonNumber, last.EpisodeNumber) != nil {
+		return false, nil
+	}
+	later, err := q.DramaHasLaterBroadcast(ctx, sqlc.DramaHasLaterBroadcastParams{
+		TmdbSeriesID: seriesID, Now: now, SeasonNumber: last.SeasonNumber, EpisodeNumber: last.EpisodeNumber,
+	})
+	if err != nil {
+		return false, fmt.Errorf("failed to check the later drama broadcasts: %w", err)
+	}
+
+	return !later, nil
 }
 
 // completeIfFinished は、見ている作品 seriesID を、最後のシーズンの最後の話まで見ていれば、見た作品にする。
 // 見たい作品と、見ている作品に入れていない作品は変えない。
 func completeIfFinished(ctx context.Context, q *sqlc.Queries, userID uuid.UUID, seriesID int32, now time.Time) error {
-	done, err := finished(ctx, q, userID, seriesID)
+	done, err := finished(ctx, q, userID, seriesID, now)
 	if err != nil || !done {
 		return err
 	}
@@ -217,9 +233,13 @@ func completeIfFinished(ctx context.Context, q *sqlc.Queries, userID uuid.UUID, 
 	return nil
 }
 
-// reopenIfUnfinished は、見た作品 seriesID を、最後の話まで見ていなければ、見ている作品に戻す。最後の話を見たことを外したときに使う。
-func reopenIfUnfinished(ctx context.Context, q *sqlc.Queries, userID uuid.UUID, seriesID int32, now time.Time) error {
-	done, err := finished(ctx, q, userID, seriesID)
+// reopenIfUnfinished は、見た作品 seriesID を、最後の話まで見ていなければ、見ている作品に戻す。見たことを外す前に見終えていたとき
+// (wasFinished) だけ戻す。手で「見た」にした作品は、見終えていない話の取り消しでは戻さない。
+func reopenIfUnfinished(ctx context.Context, q *sqlc.Queries, userID uuid.UUID, seriesID int32, wasFinished bool, now time.Time) error {
+	if !wasFinished {
+		return nil
+	}
+	done, err := finished(ctx, q, userID, seriesID, now)
 	if err != nil || done {
 		return err
 	}

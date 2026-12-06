@@ -9,8 +9,8 @@ import { mutate } from '../settings/mutate';
 import type { DramaWatchControlsStatusMutation } from './__generated__/DramaWatchControlsStatusMutation.graphql';
 import type { DramaWatchControlsWatchedMutation } from './__generated__/DramaWatchControlsWatchedMutation.graphql';
 
-// DramaWatchStatus は、見ている作品の状態 (#1652)。見た作品 (COMPLETED) は視聴管理の画面に並べない。
-// 見ている作品は、最後のシーズンの最後の話まで見たら、サーバーが見た作品にする。
+// DramaWatchStatus は、見ている作品の状態 (#1652)。見終えた作品 (COMPLETED) は視聴管理の画面に並べない。
+// 見ている作品は、最後のシーズンの最後の話まで見たら、サーバーが見終えた作品にする。
 export type DramaWatchStatus = 'WATCHING' | 'WANNA_WATCH' | 'COMPLETED';
 
 const statuses: readonly DramaWatchStatus[] = ['WATCHING', 'WANNA_WATCH', 'COMPLETED'];

@@ -30,3 +30,8 @@ func (r *mutationResolver) SetDramaEpisodeWatched(ctx context.Context, seriesID 
 func (r *queryResolver) DramaLibrary(ctx context.Context) (*model.DramaLibrary, error) {
 	return r.dramaLibrary(ctx)
 }
+
+// DramaWatchStatus is the resolver for the dramaWatchStatus field.
+func (r *queryResolver) DramaWatchStatus(ctx context.Context, seriesID int) (*model.DramaWatchStatus, error) {
+	return r.dramaWatchStatus(ctx, seriesID)
+}

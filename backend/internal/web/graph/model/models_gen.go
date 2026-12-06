@@ -3709,7 +3709,7 @@ const (
 	DramaWatchStatusWatching DramaWatchStatus = "WATCHING"
 	// 見たい
 	DramaWatchStatusWannaWatch DramaWatchStatus = "WANNA_WATCH"
-	// 見た。最後のシーズンの最後の話まで見た見ている作品は、見た作品にする。視聴管理の画面には並べない。
+	// 見終えた。見ている作品は、最後のシーズンの最後の話まで見たら、見終えたにする (その話より後の放送が残る間は除く)。視聴管理の画面には並べない。
 	DramaWatchStatusCompleted DramaWatchStatus = "COMPLETED"
 )
 

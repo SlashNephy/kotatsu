@@ -7,6 +7,16 @@ SELECT * FROM drama_watchlist_entries WHERE user_id = @user_id AND status <> 'co
 UPDATE drama_watchlist_entries SET status = @to_status, updated_at = @now
 WHERE user_id = @user_id AND tmdb_series_id = @tmdb_series_id AND status = @from_status;
 
+-- name: DramaHasLaterBroadcast :one
+-- 作品の、now より後に始まる番組のうち、話 (season, episode) より後の話か、話の分からない番組があるかどうか。
+-- 放送中の作品は、TMDB の話の一覧が放送に合わせて足されるので、これからの放送が残る間は見終えたとしないのに使う。
+SELECT EXISTS (
+  SELECT 1 FROM program_drama_matches m
+  WHERE m.tmdb_series_id = @tmdb_series_id::integer AND m.start_at > @now
+    AND (m.season_number IS NULL OR m.episode_number IS NULL
+      OR (m.season_number > 0 AND (m.season_number, m.episode_number) > (@season_number::integer, @episode_number::integer)))
+) AS later;
+
 -- name: ListDramaWatchedEpisodesOf :many
 -- ユーザーが見た、作品 tmdb_series_id の話を返す。
 SELECT season_number, episode_number FROM drama_watched_episodes
