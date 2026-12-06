@@ -210,6 +210,7 @@ export function useDataBroadcast(
     if (url === null || layer === null) {
       return;
     }
+    // oxlint-disable-next-line react/set-state-in-effect -- データ放送のブラウザを作り始めたことを、作るのと一緒に示すため (#2626)
     setState('loading');
     // BMLBrowser は、渡した要素に shadow root を付ける。React が内容を持たない要素を作って渡す。
     const container = document.createElement('div');

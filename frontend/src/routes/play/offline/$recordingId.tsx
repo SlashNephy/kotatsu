@@ -90,6 +90,7 @@ function useObjectURL(file: Blob | null): string | null {
       return;
     }
     const url = URL.createObjectURL(file);
+    // oxlint-disable-next-line react/set-state-in-effect -- 作った blob: の URL は、手放すまで effect が持つので、作ったときに state へ渡すため (#2626)
     setCreated({ file, url });
 
     return () => URL.revokeObjectURL(url);
