@@ -33,7 +33,7 @@ services:
     ports:
       - "127.0.0.1:55432:5432"
     volumes:
-      # PostgreSQL 18 のイメージは、/var/lib/postgresql をボリュームにし、データを /var/lib/postgresql/18/docker に置く。
+      # PostgreSQL 18 以降のイメージは、/var/lib/postgresql をボリュームにし、データを /var/lib/postgresql/<メジャーバージョン>/docker に置く。
       # 17 までの /var/lib/postgresql/data ではない。
       - postgres:/var/lib/postgresql
     healthcheck:

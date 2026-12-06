@@ -40,8 +40,8 @@ mise run dev
 
 | サービス | 内容 | 手元からの接続先 |
 | --- | --- | --- |
-| `postgres` | PostgreSQL 18 | `127.0.0.1:55432`（ユーザーとパスワードはどちらも`postgres`） |
-| `postgres-test` | DBを使うGoのテスト専用のPostgreSQL 18。`mise run dev`では起動しません（後述の「テストを流す」） | `127.0.0.1:55433`（ユーザーとパスワードはどちらも`postgres`） |
+| `postgres` | PostgreSQL 19 | `127.0.0.1:55432`（ユーザーとパスワードはどちらも`postgres`） |
+| `postgres-test` | DBを使うGoのテスト専用のPostgreSQL 19。`mise run dev`では起動しません（後述の「テストを流す」） | `127.0.0.1:55433`（ユーザーとパスワードはどちらも`postgres`） |
 | `faketuner` | モックのチューナーサーバー（`backend/internal/cmd/faketuner`） | `127.0.0.1:40772` |
 | `dex` | 開発用のOIDCのIdP（[Dex](https://dexidp.io/)） | `http://dex.localhost:5556/dex` |
 | `kotatsu` | 全ロールを1つのコンテナで動かします | なし（`web`がプロキシします） |
