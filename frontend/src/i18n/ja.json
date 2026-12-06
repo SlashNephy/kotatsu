@@ -2740,8 +2740,7 @@
     "statusFilter": "作品の状態",
     "status": {
       "WATCHING": "見てる",
-      "WANNA_WATCH": "見たい",
-      "all": "すべて"
+      "WANNA_WATCH": "見たい"
     },
     "loadError": "作品を読み込めませんでした",
     "disabled": "管理者がアニメの連携を有効にしていません",
@@ -2879,8 +2878,7 @@
       "description": "番組や録画の詳細で「見ている」「見たい」にした作品を、次に見る話、次の放送、まだ見ていない録画と並べます。",
       "status": {
         "WATCHING": "見ている",
-        "WANNA_WATCH": "見たい",
-        "all": "すべて"
+        "WANNA_WATCH": "見たい"
       },
       "loadError": "作品を読み込めませんでした",
       "disabled": "管理者がTMDBとの連携を有効にしていません",

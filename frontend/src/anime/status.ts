@@ -10,10 +10,11 @@ import {
 } from './library';
 
 // LibraryStatus は、視聴管理の画面 (#1231) で絞り込む作品の状態。既定は「見てる」。
-export type LibraryStatus = 'WATCHING' | 'WANNA_WATCH' | 'all';
+// 「すべて」は、見てる作品と見たい作品が混ざって次に見る作品を探しにくいので、置かない。
+export type LibraryStatus = 'WATCHING' | 'WANNA_WATCH';
 
 // libraryStatuses は、絞り込みの並び。
-export const libraryStatuses: readonly LibraryStatus[] = ['WATCHING', 'WANNA_WATCH', 'all'];
+export const libraryStatuses: readonly LibraryStatus[] = ['WATCHING', 'WANNA_WATCH'];
 
 const seasons: readonly AnimeSeason[] = ['WINTER', 'SPRING', 'SUMMER', 'AUTUMN'];
 
@@ -38,7 +39,7 @@ export type AnimeSearch = {
   weekday?: number;
 };
 
-// parseLibraryStatus は、URL のクエリを、絞り込む状態にする。知らない値は既定 (見てる) にする。
+// parseLibraryStatus は、URL のクエリを、絞り込む状態にする。知らない値と、前に置いていた all は、既定 (見てる) にする。
 export function parseLibraryStatus(value: unknown): LibraryStatus {
   return libraryStatuses.find((status) => status === value) ?? 'WATCHING';
 }
@@ -67,13 +68,17 @@ export function parseAnimeSearch(search: Record<string, unknown>): AnimeSearch {
 }
 
 // filtersOf は、URL のクエリを、絞り込みにする。
+// クエリは読み直す。親のルートは URL のクエリを確認せずに渡すので、validateSearch が外した値 (前に置いていた status=all、
+// 知らない period など) も残るため。
 export function filtersOf(search: AnimeSearch): LibraryFilters {
+  const parsed = parseAnimeSearch(search);
+
   return {
-    status: search.status ?? 'WATCHING',
-    season: search.season,
-    excludeReruns: search.rerun === 'exclude',
-    period: search.period,
-    weekday: search.weekday,
+    status: parsed.status ?? 'WATCHING',
+    season: parsed.season,
+    excludeReruns: parsed.rerun === 'exclude',
+    period: parsed.period,
+    weekday: parsed.weekday,
   };
 }
 
@@ -101,7 +106,7 @@ export function matchesFilters<B extends LibraryBroadcast>(
   filters: LibraryFilters,
   now: number,
 ): boolean {
-  if (filters.status !== 'all' && work.status !== filters.status) {
+  if (work.status !== filters.status) {
     return false;
   }
   if (filters.season !== undefined) {

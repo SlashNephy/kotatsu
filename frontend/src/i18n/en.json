@@ -2833,8 +2833,7 @@
     "statusFilter": "Work status",
     "status": {
       "WATCHING": "Watching",
-      "WANNA_WATCH": "Want to watch",
-      "all": "All"
+      "WANNA_WATCH": "Want to watch"
     },
     "loadError": "Could not load the works",
     "disabled": "The administrator has not enabled anime linking",
@@ -2972,8 +2971,7 @@
       "description": "Series you marked as watching or want to watch from program and recording details, with the next episode, the next broadcast, and unwatched recordings.",
       "status": {
         "WATCHING": "Watching",
-        "WANNA_WATCH": "Want to watch",
-        "all": "All"
+        "WANNA_WATCH": "Want to watch"
       },
       "loadError": "Could not load the series",
       "disabled": "An administrator has not enabled TMDB linking",

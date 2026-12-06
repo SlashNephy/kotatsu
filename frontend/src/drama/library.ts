@@ -30,7 +30,10 @@ export function parseDramaSearch(search: Record<string, unknown>): DramaSearch {
 
 // dramaFiltersOf は、URL のクエリを、絞り込みにする。
 export function dramaFiltersOf(search: DramaSearch): DramaFilters {
-  return { status: search.status ?? 'WATCHING', period: search.period, weekday: search.weekday };
+  // クエリはアニメの画面と同じく読み直す。validateSearch が外した値も、親のルートから残るため。
+  const parsed = parseDramaSearch(search);
+
+  return { status: parsed.status ?? 'WATCHING', period: parsed.period, weekday: parsed.weekday };
 }
 
 // DramaWorkTiming は、放送の時期を決めるのに使う作品の項目。
@@ -75,7 +78,7 @@ export function matchesDramaFilters(
   filters: DramaFilters,
   now: number,
 ): boolean {
-  if (filters.status !== 'all' && work.status !== filters.status) {
+  if (work.status !== filters.status) {
     return false;
   }
   if (filters.period !== undefined && dramaPeriodOf(work, now) !== filters.period) {

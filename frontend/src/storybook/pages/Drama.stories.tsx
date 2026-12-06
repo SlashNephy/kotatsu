@@ -180,9 +180,9 @@ export const Empty: Story = {
 // 見ている作品 (既定の絞り込み)。
 export const Watching: Story = { args: { overrides: { dramaLibrary: library } } };
 
-// すべての作品。放送の時期 (今日、昨日、明日、終了、それより後) のそれぞれの作品を並べる。
-export const All: Story = {
-  args: { url: '/drama?status=all', overrides: { dramaLibrary: library } },
+// 見たい作品。
+export const WannaWatch: Story = {
+  args: { url: '/drama?status=WANNA_WATCH', overrides: { dramaLibrary: library } },
 };
 
 // 絞り込みに当たる作品がないとき (作品はあるので、足し方の案内は出さない)。

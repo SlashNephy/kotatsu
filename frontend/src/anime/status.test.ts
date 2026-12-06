@@ -6,7 +6,8 @@ describe('parseLibraryStatus', () => {
   test.each([
     ['WATCHING', 'WATCHING'],
     ['WANNA_WATCH', 'WANNA_WATCH'],
-    ['all', 'all'],
+    // 前に置いていた「すべて」の URL は、既定にする。
+    ['all', 'WATCHING'],
     [undefined, 'WATCHING'],
     ['unknown', 'WATCHING'],
   ])('%s は %s にする', (value, want) => {
@@ -30,14 +31,14 @@ describe('parseAnimeSearch', () => {
   test('絞り込みを読む', () => {
     expect(
       parseAnimeSearch({
-        status: 'all',
+        status: 'WANNA_WATCH',
         season: '2026-AUTUMN',
         rerun: 'exclude',
         period: 'today',
         weekday: 0,
       }),
     ).toEqual({
-      status: 'all',
+      status: 'WANNA_WATCH',
       season: '2026-AUTUMN',
       rerun: 'exclude',
       period: 'today',
@@ -73,5 +74,20 @@ describe('matchesFilters', () => {
     ['木曜', { weekday: 4 }, false],
   ])('%s', (_, changes, want) => {
     expect(matchesFilters(work, { ...filters, ...changes }, now)).toBe(want);
+  });
+});
+
+describe('filtersOf', () => {
+  test('読めない値は、親のルートから残っていても、絞り込まないものとして読み直す', () => {
+    // validateSearch が外した値は、親のルートのクエリから、型に合わない値のまま残る。
+    const raw = { status: 'all', season: 'bogus', period: 'bogus', weekday: 9, rerun: 'x' };
+
+    expect(filtersOf(raw as never)).toEqual({
+      status: 'WATCHING',
+      season: undefined,
+      excludeReruns: false,
+      period: undefined,
+      weekday: undefined,
+    });
   });
 });
