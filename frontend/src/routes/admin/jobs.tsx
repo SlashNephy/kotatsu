@@ -130,7 +130,7 @@ const moreQuery = graphql`
 
 type Row = jobsRow$data;
 
-// More は、読んだ続きのページ。状態のタブごとに持ち、タブを替えたら捨てる。
+// More は、読んだ続きのページ。状態のタブごとに持ち、タブを替えたら破棄する。
 type More = {
   state: JobStateName;
   // rows は、続きを読み始めたときの先頭のページと、読んだ続きのページの行。
@@ -203,7 +203,7 @@ function Jobs() {
       setLoadingMore(false);
     }
   };
-  // latest は、読んだ続きを捨てて先頭のページに戻り、自動で読み直すのを再開する。
+  // latest は、読んだ続きを破棄して先頭のページに戻り、自動で読み直すのを再開する。
   const latest = () => {
     setMore(null);
     setMoreError(false);
@@ -261,7 +261,7 @@ function Jobs() {
         onChange={(value) => {
           if (value !== null) {
             setOpened(null);
-            // タブを替えたら、読んだ続きを捨て、最初のページから読む。
+            // タブを替えたら、読んだ続きを破棄し、最初のページから読む。
             setMore(null);
             setMoreError(false);
             startTransition(() => setState(value as JobStateName));
