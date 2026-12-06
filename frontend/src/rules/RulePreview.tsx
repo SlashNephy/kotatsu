@@ -78,9 +78,12 @@ export function RulePreview({ input, enabled, disabledHint, onPrograms }: Props)
   const { t } = useTranslation();
   const environment = useRelayEnvironment();
   const [preview, setPreview] = useState<Preview | null>(null);
+  // previewKey は、出している一致する番組を求めた入力 (key)。前の入力の結果だと示すのに使う (#2554)。
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<Warnings | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
+  // errorKey は、求められなかった入力 (key)。失敗を出すのは、今の入力の失敗のときだけにする (#2554)。
+  const [errorKey, setErrorKey] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | undefined>(undefined);
   // 渡されるたびに作り直される関数で再取得しないよう、ref で持つ。
   const onProgramsRef = useRef(onPrograms);
@@ -94,9 +97,10 @@ export function RulePreview({ input, enabled, disabledHint, onPrograms }: Props)
     if (!enabled) {
       // 条件を消したら、読み込み中とエラーの表示も消す。読み込み中の応答は、cleanup で破棄している。
       setPreview(null);
+      setPreviewKey(null);
       setWarnings(null);
       setLoading(false);
-      setError(false);
+      setErrorKey(null);
       onProgramsRef.current?.([]);
 
       return;
@@ -104,7 +108,7 @@ export function RulePreview({ input, enabled, disabledHint, onPrograms }: Props)
     let cancelled = false;
     const timer = setTimeout(() => {
       setLoading(true);
-      setError(false);
+      setErrorKey(null);
       // key から戻した入力で取る。effect は、入力そのものではなく key と番組表の変化を見る。
       const variables = { input: JSON.parse(key) as Props['input'] };
       fetchQuery<RulePreviewQuery>(environment, query, variables, { fetchPolicy: 'network-only' })
@@ -113,6 +117,7 @@ export function RulePreview({ input, enabled, disabledHint, onPrograms }: Props)
           (data) => {
             if (!cancelled && data !== undefined) {
               setPreview(data.previewRule);
+              setPreviewKey(key);
               setWarnings({ items: data.ruleWarnings, input: variables.input });
               onProgramsRef.current?.(
                 // 同じ番組名の回を見分けられるよう、放送の日時も添える。選択肢の文字はマークを描けないので、
@@ -126,7 +131,7 @@ export function RulePreview({ input, enabled, disabledHint, onPrograms }: Props)
           },
           () => {
             if (!cancelled) {
-              setError(true);
+              setErrorKey(key);
               setWarnings(null);
             }
           },
@@ -158,7 +163,7 @@ export function RulePreview({ input, enabled, disabledHint, onPrograms }: Props)
             {disabledHint ?? t('rules.preview.noConditions')}
           </Text>
         )}
-        {error && (
+        {errorKey === key && (
           <Alert color="amber" role="alert">
             {t('rules.preview.error')}
           </Alert>
@@ -182,13 +187,28 @@ export function RulePreview({ input, enabled, disabledHint, onPrograms }: Props)
             </Stack>
           </Alert>
         )}
-        {enabled && preview !== null && preview.edges.length === 0 && (
-          <EmptyState
-            icon={SearchX}
-            title={t('rules.preview.empty')}
-            hint={t('rules.preview.emptyHint')}
-          />
-        )}
+        {/* 今の入力で求められず、前の入力の結果が残っているときは、前の入力の結果だと示す (#2554)。 */}
+        {enabled &&
+          errorKey === key &&
+          preview !== null &&
+          previewKey !== key &&
+          preview.edges.length > 0 && (
+            <Text size="sm" c="dimmed">
+              {t('rules.preview.staleResults')}
+            </Text>
+          )}
+        {/* 0 件の表示は今の入力の結果で、今の入力の読み直しが失敗していないときだけ出す。 */}
+        {enabled &&
+          preview !== null &&
+          previewKey === key &&
+          errorKey !== key &&
+          preview.edges.length === 0 && (
+            <EmptyState
+              icon={SearchX}
+              title={t('rules.preview.empty')}
+              hint={t('rules.preview.emptyHint')}
+            />
+          )}
         {enabled && preview !== null && preview.edges.length > 0 && (
           <Stack gap={2} data-testid="rule-preview">
             <ProgramList programs={preview.edges.map(({ node }) => node)} onSelect={setSelected} />
