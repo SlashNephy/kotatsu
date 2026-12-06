@@ -42,8 +42,13 @@ export function ShortcutsHelp({ opened, onClose, commands, target, dataBroadcast
 
   // 一覧はプレイヤーの中に描くので、一覧のクリックが、映像のクリック (再生と一時停止) に伝わらないよう止める。
   // React のイベントは、ポータルの中からも、React の親へ伝わる。
+  // この要素は伝わりを止めるだけで、操作も意味も持たないので、role="presentation" にする (#2626)。
   return (
-    <div style={{ display: 'contents' }} onClick={(event) => event.stopPropagation()}>
+    <div
+      role="presentation"
+      style={{ display: 'contents' }}
+      onClick={(event) => event.stopPropagation()}
+    >
       <Modal
         opened={opened}
         onClose={onClose}

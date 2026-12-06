@@ -389,9 +389,6 @@ export default defineConfig(({ mode }) => ({
       'react/immutability': 'off',
       'react/no-did-update-set-state': 'off',
       'react/incompatible-library': 'off',
-      'jsx-a11y/no-static-element-interactions': 'off',
-      'jsx-a11y/click-events-have-key-events': 'off',
-      'jsx-a11y/no-autofocus': 'off',
       // useLazyLoadQuery は、ErrorBoundary が戻したときに読み直す relay/useLazyLoadQuery を使う。
       'no-restricted-imports': [
         'error',
