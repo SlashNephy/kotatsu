@@ -381,8 +381,6 @@ export default defineConfig(({ mode }) => ({
     // 指摘を CI で落とす。既定では警告に留まり、vp check が通ってしまうため。
     categories: { correctness: 'error' },
     rules: {
-      // 今の指摘を直すまで止めておくルール (#2626)。ルールごとに直して、ここから外す。
-      'react/refs': 'off',
       // role を付けた要素を、意味の同じ HTML の要素に替えるよう勧めるルールは使わない (#2626)。
       // 読み込み中や結果の件数を伝える表示の role="status" を <output> (計算の結果を出す要素) に、SVG やアイコンの role="img" を <img> に替えることになり、
       // 今の書き方と合わないため。

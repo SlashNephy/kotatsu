@@ -92,6 +92,7 @@ export function useCmSkip({
   });
   // skipper は、CM を自動で飛ばすときに、CM のフレームを 1 つも画面に出さないための判定と蓋 (#1512)。
   const [skipper] = useState(
+    // oxlint-disable-next-line react/refs -- 渡す関数は、フレームごとの判定のときにだけ ref を読み、作るときには呼ばないため (#2626)
     () =>
       new CmAutoSkipper({
         enabled: () => live.current.cmAutoSkip,
