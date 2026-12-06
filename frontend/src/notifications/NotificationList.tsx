@@ -3,14 +3,19 @@ import { BellOff } from 'lucide-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { graphql, useMutation } from 'react-relay';
+import { fetchQuery, graphql, readInlineData, useMutation, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 
 import { useUnreadNotificationCount } from '../changes/DataChanges';
 import { EmptyState, ProgramTitle, splitProgramMarks, zonedFormat } from '../futon';
 import { notificationPath } from './link';
 import { splitMessage } from './message';
+import type { NotificationListMoreQuery } from './__generated__/NotificationListMoreQuery.graphql';
 import type { NotificationListQuery } from './__generated__/NotificationListQuery.graphql';
+import type {
+  NotificationListRow$data,
+  NotificationListRow$key,
+} from './__generated__/NotificationListRow.graphql';
 import type { NotificationListMarkAllMutation } from './__generated__/NotificationListMarkAllMutation.graphql';
 import type { NotificationListMarkReadMutation } from './__generated__/NotificationListMarkReadMutation.graphql';
 
@@ -31,12 +36,59 @@ type Props = {
   // markRestAction は、一覧に出なかった未読の通知が残っていたら、まとめて既読にするボタンを出すかどうか (#2566)。
   // 通知のページで出す。ページより古い未読の通知は、一覧からは既読にできないからである。
   markRestAction?: boolean;
+  // pageable は、「さらに読み込む」で first 件より古い通知を読めるようにするかどうか (#2544)。通知のページで使う。
+  pageable?: boolean;
+};
+
+// rowFragment は、一覧の 1 件に出す通知の項目。先頭のページと続きのページで同じ項目を読む。
+const rowFragment = graphql`
+  fragment NotificationListRow on Notification @inline {
+    id
+    kind
+    occurredAt
+    message
+    payload
+    url
+    externalUrl
+    readAt
+  }
+`;
+
+type Row = NotificationListRow$data;
+
+// moreQuery は、続きのページ (#2544)。
+const moreQuery = graphql`
+  query NotificationListMoreQuery($first: Int!, $after: String!) {
+    notifications(first: $first, after: $after) {
+      edges {
+        node {
+          ...NotificationListRow
+        }
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+    }
+  }
+`;
+
+// Older は、読んだ続き。続きを読み始めたときの先頭のページの通知も持つ。
+// 新しい通知が届いて先頭のページが読み直されても、先頭から外れた通知が抜けないようにするためである。
+type Older = {
+  rows: Row[];
+  endCursor: string | null;
 };
 
 // NotificationList は、通知の一覧 (設計書 6.2)。通知のページと、ヘッダーのベルのポップオーバー (#1086) で使う。
 // 1 件ずつ既読にする手間を省くため、読み込んだら、一覧に出した未読の通知を既読にする (#2566)。
 // 開いたときに未読だった通知は、既読にした後に一覧を読み直しても、開いている間は新着として示す。
-export function NotificationList({ first, onNavigate, markRestAction = false }: Props) {
+export function NotificationList({
+  first,
+  onNavigate,
+  markRestAction = false,
+  pageable = false,
+}: Props) {
   const { t } = useTranslation();
   // 未読の数が変わったら、一覧を読み直す (#867)。開いている間に届いた通知を出し、既読にした結果も反映する。
   const unreadChanges = useUnreadChanges();
@@ -51,15 +103,12 @@ export function NotificationList({ first, onNavigate, markRestAction = false }: 
         notifications(first: $first) {
           edges {
             node {
-              id
-              kind
-              occurredAt
-              message
-              payload
-              url
-              externalUrl
-              readAt
+              ...NotificationListRow
             }
+          }
+          pageInfo {
+            hasNextPage
+            endCursor
           }
         }
       }
@@ -80,16 +129,62 @@ export function NotificationList({ first, onNavigate, markRestAction = false }: 
     }
   `);
   const [error, setError] = useState(false);
+  const environment = useRelayEnvironment();
+  const firstRows = data.notifications.edges.map(({ node }) =>
+    readInlineData<NotificationListRow$key>(rowFragment, node),
+  );
+  // older は、読んだ続き (#2544)。先頭のページの後ろに、先頭のページにない通知を並べる。
+  const [older, setOlder] = useState<Older | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [olderError, setOlderError] = useState(false);
+  const firstIds = new Set(firstRows.map((row) => row.id));
+  const rows =
+    older === null
+      ? firstRows
+      : [...firstRows, ...older.rows.filter((row) => !firstIds.has(row.id))];
+  const nextCursor =
+    older === null
+      ? data.notifications.pageInfo.hasNextPage
+        ? (data.notifications.pageInfo.endCursor ?? null)
+        : null
+      : older.endCursor;
+  // loadOlder は、続きのページを読む。失敗したら、同じボタンで同じカーソルから読み直せる。
+  const loadOlder = async () => {
+    if (nextCursor === null) {
+      return;
+    }
+    setLoadingOlder(true);
+    setOlderError(false);
+    try {
+      const page = await fetchQuery<NotificationListMoreQuery>(
+        environment,
+        moreQuery,
+        { first, after: nextCursor },
+        { fetchPolicy: 'network-only' },
+      ).toPromise();
+      if (page === undefined) {
+        throw new Error('no data');
+      }
+      const next = page.notifications.edges.map(({ node }) =>
+        readInlineData<NotificationListRow$key>(rowFragment, node),
+      );
+      setOlder({
+        rows: [...(older?.rows ?? firstRows), ...next],
+        endCursor: page.notifications.pageInfo.hasNextPage
+          ? (page.notifications.pageInfo.endCursor ?? null)
+          : null,
+      });
+    } catch {
+      setOlderError(true);
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
   // marked は、開いたときの既読の処理を済ませたか。開発中の StrictMode で効果が二度走っても、一度だけ送る。
   const marked = useRef(false);
   // newIds は、開いたときに未読だった通知。既読にすると、変更の通知で一覧が読み直され、readAt が埋まるので、最初の分を保持しておく。
   const [newIds] = useState(
-    () =>
-      new Set(
-        data.notifications.edges
-          .filter(({ node }) => node.readAt == null)
-          .map(({ node }) => node.id),
-      ),
+    () => new Set(firstRows.filter((row) => row.readAt == null).map((row) => row.id)),
   );
 
   // 既読にするのは、開いたときの 1 回だけにする。開いている間に届いた通知は、次に開くまで未読のまま残す。
@@ -109,7 +204,7 @@ export function NotificationList({ first, onNavigate, markRestAction = false }: 
   }, [markRead, newIds]);
 
   // rest は、一覧に出なかった未読の通知の数。既読にした後に読み直すまでは、一覧に出した未読も数に入るので除く。
-  const shownUnread = data.notifications.edges.filter(({ node }) => node.readAt == null).length;
+  const shownUnread = rows.filter((row) => row.readAt == null).length;
   const rest = Math.max(data.unreadNotificationCount - shownUnread, 0);
 
   return (
@@ -140,14 +235,14 @@ export function NotificationList({ first, onNavigate, markRestAction = false }: 
           </Button>
         </Group>
       )}
-      {data.notifications.edges.length === 0 ? (
+      {rows.length === 0 ? (
         <EmptyState
           icon={BellOff}
           title={t('notifications.empty')}
           hint={t('notifications.emptyHint')}
         />
       ) : (
-        data.notifications.edges.map(({ node }) => {
+        rows.map((node) => {
           // 開いている間に届いた通知は、まだ未読なので、新着として示す。
           const isNew = newIds.has(node.id) || node.readAt == null;
 
@@ -179,6 +274,33 @@ export function NotificationList({ first, onNavigate, markRestAction = false }: 
             </Card>
           );
         })
+      )}
+      {pageable && rows.length > 0 && (
+        // 出している件数と、続きがあるかを示す (#2544)。
+        <Stack gap="xs">
+          <Group justify="space-between" wrap="wrap" gap="xs">
+            <Text size="sm" c="dimmed">
+              {nextCursor === null
+                ? t('notifications.shownAll', { count: rows.length })
+                : t('notifications.shownMore', { count: rows.length })}
+            </Text>
+            {nextCursor !== null && (
+              <Button
+                size="xs"
+                variant="default"
+                loading={loadingOlder}
+                onClick={() => void loadOlder()}
+              >
+                {t('notifications.more')}
+              </Button>
+            )}
+          </Group>
+          {olderError && (
+            <Alert color="red" role="alert">
+              {t('notifications.moreError')}
+            </Alert>
+          )}
+        </Stack>
       )}
     </Stack>
   );
