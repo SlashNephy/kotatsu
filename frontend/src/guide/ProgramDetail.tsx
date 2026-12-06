@@ -26,7 +26,7 @@ import {
   SlidersHorizontal,
   TriangleAlert,
 } from 'lucide-react';
-import { Suspense, useState } from 'react';
+import { Suspense, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
@@ -47,7 +47,7 @@ import { SearchElsewhereMenu } from './SearchElsewhereMenu';
 import { ServiceLabel } from './ServiceLabel';
 import { WorkPanel } from './WorkPanel';
 import { WatchReserveButton } from '../watch/WatchReserveButton';
-import { zonedFormat } from '../futon';
+import { useNowAt, zonedFormat } from '../futon';
 
 type Props = {
   programId: string | undefined;
@@ -94,6 +94,8 @@ const timeFormat = zonedFormat({
 });
 
 // onReserved は、録画予約を作れたときに呼ぶ。サイドバーを閉じ、番組表で予約した番組を見せる。
+// nowMaxWaitMs は、番組の始まりと終わりのほかに、今の時刻を確認し直す間隔の上限。
+const nowMaxWaitMs = 5 * 60_000;
 // detailChannels は、番組の詳細に関わるデータの種類。予約の割り当ての状態も出す。
 const detailChannels: readonly ChangeChannel[] = ['EPG', 'RESERVATIONS', 'ASSIGNMENTS'];
 
@@ -230,6 +232,17 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
   // configuring は、録画の設定をしてから予約するダイアログを出しているかどうか。
   const [configuring, setConfiguring] = useState(false);
   const program = data.node;
+  // 開いたまま放送の始まりや終わりを過ぎたら、出す操作を決め直す (#2556)。終わりが未定の番組は、数分ごとに確認し直す。
+  const container = useRef<HTMLDivElement | null>(null);
+  const now = useNowAt(
+    program?.__typename !== 'Program'
+      ? []
+      : program.endUndecided
+        ? [program.startAt]
+        : [program.startAt, program.endAt],
+    nowMaxWaitMs,
+    container,
+  );
   if (program?.__typename !== 'Program') {
     return <Alert color="amber">{t('guide.detail.error')}</Alert>;
   }
@@ -260,14 +273,13 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
     });
   };
   const start = Date.parse(program.startAt);
-  const ended =
-    program.archived || (!program.endUndecided && Date.parse(program.endAt) <= Date.now());
+  const ended = program.archived || (!program.endUndecided && Date.parse(program.endAt) <= now);
   // reserved は、この番組の録画予約が (有効なまま) あるかどうか。
   const reserved = program.reservation?.enabled === true;
   // 放送中なら、その場でライブ視聴を開けるようにする。
-  const onAir = !program.archived && !ended && start <= Date.now();
+  const onAir = !program.archived && !ended && start <= now;
   // 視聴予約は、放送が始まる前の番組にだけ付けられる。付けてある番組では、外せるようにボタンを出し続ける。
-  const canWatchReserve = !program.archived && (start > Date.now() || program.watchReserved);
+  const canWatchReserve = !program.archived && (start > now || program.watchReserved);
   // canRecord は、録画予約のボタンを出すかどうか。検索から開いた、放送の終わった番組は予約できない。
   const canRecord = data.viewer.role !== 'VIEWER' && !ended;
   const canCreateRule = data.viewer.role !== 'VIEWER';
@@ -312,7 +324,8 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
   const genres = programGenreLabels(t, program.genres);
 
   return (
-    <Stack>
+    // 時刻が進んで押していたボタンが消えたら、フォーカスをここへ戻す (#2556)。
+    <Stack ref={container} tabIndex={-1} style={{ outline: 'none' }}>
       {/* 番組名の下に、サービス、放送時間、ジャンルを 1 行にまとめる (録画の詳細と同じ並び)。 */}
       <Stack gap={4}>
         {/* 作品名でほかのサイトを探すリンクは、番組名の横のメニューにまとめる。 */}

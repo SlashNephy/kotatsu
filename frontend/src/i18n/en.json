@@ -1056,7 +1056,8 @@
       "clearRule": "Clear rule filter"
     },
     "attention": "{{count}} reservations are expected to be incomplete",
-    "empty": "No upcoming reservations",
+    "empty": "No reservations in this period",
+    "range": "Showing reservations from {{from}} to {{to}}",
     "emptyHint": "Reserve a program from the guide or create a rule, and reservations will appear here.",
     "emptyHintViewer": "Recording reservations are made by admins and members. To get notified about a program, add a watch reminder from the program guide.",
     "noProblems": "No reservations are expected to be incomplete",

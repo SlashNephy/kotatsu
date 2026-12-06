@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 
 // minWakeDelayMs は、呼ぶまでに最低限あける時間。時計がずれていて、過ぎた時刻を渡され続けても、呼び続けないようにする。
 const minWakeDelayMs = 1000;
@@ -79,4 +79,33 @@ export function nextWakeAt(times: Iterable<string>, now: number, maxWaitMs: numb
   }
 
   return next;
+}
+
+// useNowAt は、今の時刻を返し、times (ISO 8601) のうち次の時刻に進める。遅くとも maxWaitMs ごとに進める。
+// 番組や予約の始まりと終わりで、放送中かどうかや出す操作を決め直すのに使う (#2556)。
+// container を渡すと、時刻が進んで中の操作が消え、フォーカスが外へ落ちたときに、container へ戻す。container には tabIndex={-1} を付ける。
+export function useNowAt(
+  times: Iterable<string>,
+  maxWaitMs: number,
+  container?: RefObject<HTMLElement | null>,
+): number {
+  const [now, setNow] = useState(Date.now);
+  // hadFocus は、時刻を進める前に、フォーカスが container の中にあったかどうか。
+  const hadFocus = useRef(false);
+  useWakeAt(nextWakeAt(times, now, maxWaitMs), () => {
+    hadFocus.current = container?.current?.contains(document.activeElement) ?? false;
+    setNow(Date.now());
+  });
+  useEffect(() => {
+    if (!hadFocus.current) {
+      return;
+    }
+    hadFocus.current = false;
+    const element = container?.current;
+    if (element != null && !element.contains(document.activeElement)) {
+      element.focus({ preventScroll: true });
+    }
+  }, [now, container]);
+
+  return now;
 }
