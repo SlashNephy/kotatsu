@@ -10,7 +10,7 @@ import {
   Text,
   Title,
 } from '@mantine/core';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useInsertionEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { simpleCommandIds, type SimpleCommandId } from '../yunomi/commands';
@@ -47,7 +47,10 @@ export function ShortcutKeysCard() {
   const [capturingButton, setCapturingButton] = useState<SimpleCommandId | null>(null);
   // 同じフレームで 2 つ押されても、1 つだけを割り当てるよう、待っている操作は ref でも持つ。
   const capturingButtonRef = useRef(capturingButton);
-  capturingButtonRef.current = capturingButton;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    capturingButtonRef.current = capturingButton;
+  });
   useGamepadButtons((button) => {
     const id = capturingButtonRef.current;
     if (id !== null) {

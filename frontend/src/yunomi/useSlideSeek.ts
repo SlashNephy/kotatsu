@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject, useInsertionEffect } from 'react';
 
 import { SlideSeekTracker, slideSeekHoldMs, slideSeekMoveLimit } from './slideSeek';
 
@@ -31,7 +31,10 @@ export function useSlideSeek(
   options: SlideSeekOptions,
 ): number | null {
   const latest = useRef(options);
-  latest.current = options;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    latest.current = options;
+  });
   const [scrub, setScrub] = useState<number | null>(null);
 
   useEffect(() => {

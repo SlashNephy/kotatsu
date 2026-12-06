@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  useInsertionEffect,
+} from 'react';
 
 import { CommentCanvas, type CommentCanvasHandle } from './CommentCanvas';
 import {
@@ -205,7 +213,10 @@ export function useRecordedJikkyo(
     return { list, digest: commentsDigest(list) };
   }, [mixed, aligned]);
   const mixedRef = useRef(extra.list);
-  mixedRef.current = extra.list;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    mixedRef.current = extra.list;
+  });
   const merged = useMemo(
     () =>
       comments === null || extra.list.length === 0
@@ -298,7 +309,10 @@ export function useRecordedJikkyo(
   // origin は、過去ログの時刻の基準。リアルタイムのコメントも、同じ基準の位置に流す。
   const origin = useRef(new Map<string, string>());
   const liveRef = useRef(live);
-  liveRef.current = live;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    liveRef.current = live;
+  });
   const liveChannel = live?.channelId ?? null;
   useEffect(() => {
     if (url === null || liveChannel === null || !drawing) {

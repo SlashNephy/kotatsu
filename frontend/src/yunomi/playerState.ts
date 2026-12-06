@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useInsertionEffect } from 'react';
 
 import { toHalfWidth } from '../futon';
 import { splitProgramMarks } from '../futon/programMarks';
@@ -148,7 +148,10 @@ export function usePlayerEvent<Type extends PlayerEventType>(
   listener: PlayerEventListener<Type>,
 ): void {
   const listenerRef = useRef(listener);
-  listenerRef.current = listener;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    listenerRef.current = listener;
+  });
   // 描くたびに配列を作り直しても、購読し直さないよう、種類の並びを文字列にして比較する。
   const key = (typeof types === 'string' ? [types] : types).join(',');
 

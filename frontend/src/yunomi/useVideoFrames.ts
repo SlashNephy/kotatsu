@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useInsertionEffect } from 'react';
 
 import type { PlayerFrameMetadata, PlayerMedia } from './playerMedia';
 
@@ -19,7 +19,10 @@ export function useVideoFrames(
   onFrame: (frame: VideoFrame) => void,
 ): void {
   const handler = useRef(onFrame);
-  handler.current = onFrame;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    handler.current = onFrame;
+  });
   useEffect(() => {
     if (media === null) {
       return;

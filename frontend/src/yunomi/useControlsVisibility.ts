@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type PointerEvent,
+  useInsertionEffect,
+} from 'react';
 
 import {
   controlsHideDelayMs,
@@ -57,7 +64,10 @@ export function useControlsVisibility({ playing }: { playing: boolean }): Contro
   const pressingControls = useRef(false);
   // pointerLeftRef は、pointerLeft を、隠す時間の判定から読むためのコピー。
   const pointerLeftRef = useRef(false);
-  pointerLeftRef.current = pointerLeft;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    pointerLeftRef.current = pointerLeft;
+  });
   const forceVisible = shouldForceControlsVisible({ playing, focusWithin });
 
   // 動いたときと、出し続ける条件が変わったときは、隠したことを取り消す。effect の中で毎回 setState すると

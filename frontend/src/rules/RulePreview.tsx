@@ -1,6 +1,6 @@
 import { Alert, Badge, Card, Group, Loader, Stack, Text, Title } from '@mantine/core';
 import { SearchX } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useInsertionEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 
@@ -87,7 +87,10 @@ export function RulePreview({ input, enabled, disabledHint, onPrograms }: Props)
   const [selected, setSelected] = useState<string | undefined>(undefined);
   // 渡されるたびに作り直される関数で再取得しないよう、ref で持つ。
   const onProgramsRef = useRef(onPrograms);
-  onProgramsRef.current = onPrograms;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    onProgramsRef.current = onPrograms;
+  });
   // 入力の内容が変わったときと、番組表が変わったときだけ再取得する。
   const key = JSON.stringify(input);
   // 番組表が変わったら、一致する番組を再取得する (#867)。

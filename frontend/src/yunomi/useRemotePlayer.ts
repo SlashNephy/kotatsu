@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useInsertionEffect } from 'react';
 import { graphql, useRelayEnvironment } from 'react-relay';
 import { requestSubscription, type Environment } from 'relay-runtime';
 
@@ -192,11 +192,20 @@ export function useRemotePlayer(
   const [remoteApi] = useState(() => api ?? relayRemoteApi(environment));
   const apiRef = useRef(remoteApi);
   const stateRef = useRef(state);
-  stateRef.current = state;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    stateRef.current = state;
+  });
   const commandsRef = useRef(commands);
-  commandsRef.current = commands;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    commandsRef.current = commands;
+  });
   const openRef = useRef(open);
-  openRef.current = open;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    openRef.current = open;
+  });
   // id は、登録したプレイヤーの ID。
   const idRef = useRef<string | null>(null);
   // changed は、最後に送ってから、通知するべき変化があったかどうか。登録の返事を待つ間に変わったら、返事が来たところで通知する。

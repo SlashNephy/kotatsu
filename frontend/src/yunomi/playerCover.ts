@@ -1,4 +1,4 @@
-import { useRef, type RefObject } from 'react';
+import { useRef, useState, type RefObject, useInsertionEffect } from 'react';
 
 import { fitContain } from './capture';
 import type { CoverKind } from './cmAutoSkipper';
@@ -49,10 +49,12 @@ export function usePlayerCover(
 ): { ref: RefObject<HTMLDivElement | null>; cover: PlayerCover } {
   const ref = useRef<HTMLDivElement | null>(null);
   const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    onChangeRef.current = onChange;
+  });
   // frame は、蓋を置き直す requestAnimationFrame の番号。蓋を出している間だけ回す。
   const frame = useRef<number | null>(null);
-  const coverRef = useRef<PlayerCover | null>(null);
 
   // place は、映像の今の矩形に蓋を合わせる。全画面の切り替え、要素の大きさの変化、別のウィンドウへの移動でも、毎フレーム置き直す。
   const place = () => {
@@ -87,7 +89,7 @@ export function usePlayerCover(
     frame.current = requestAnimationFrame(loop);
   };
 
-  coverRef.current ??= {
+  const [cover] = useState<PlayerCover>(() => ({
     show: (kind) => {
       const element = ref.current;
       if (element === null) {
@@ -141,7 +143,7 @@ export function usePlayerCover(
       delete element.dataset['cmCover'];
       onChangeRef.current(false);
     },
-  };
+  }));
 
-  return { ref, cover: coverRef.current };
+  return { ref, cover };
 }

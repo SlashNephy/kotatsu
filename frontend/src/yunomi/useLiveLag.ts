@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useInsertionEffect } from 'react';
 
 import type { PlayerMedia } from './playerMedia';
 
@@ -15,7 +15,10 @@ export function useLiveLag(
 ): boolean {
   const [behind, setBehind] = useState(false);
   const onReloadRef = useRef(onReload);
-  onReloadRef.current = onReload;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    onReloadRef.current = onReload;
+  });
 
   useEffect(() => {
     if (media === null) {
