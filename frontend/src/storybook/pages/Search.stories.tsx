@@ -22,7 +22,7 @@ type Story = StoryObj<typeof meta>;
 // search は、含めるキーワードの欄に keyword を打ち込む。
 async function search(canvasElement: HTMLElement, keyword: string) {
   await userEvent.type(
-    await within(canvasElement).findByRole('textbox', { name: '含めるキーワード' }),
+    await within(canvasElement).findByRole('textbox', { name: '含めるキーワード（1行目）' }),
     keyword,
   );
 }

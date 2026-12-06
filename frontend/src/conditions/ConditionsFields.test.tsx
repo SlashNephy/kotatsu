@@ -63,6 +63,14 @@ function renderFields(patch: Partial<ConditionsForm>) {
 }
 
 // 上流から消えたサービスと、消えていないサービスを持たない種別は、選んでいるときだけ選択肢に残す (#1973)。
+// describedText は、欄の aria-describedby が指す要素の文字を、つないで返す。
+function describedText(element: HTMLElement): string {
+  return (element.getAttribute('aria-describedby') ?? '')
+    .split(' ')
+    .map((id) => document.getElementById(id)?.textContent ?? '')
+    .join(' ');
+}
+
 describe('ConditionsFields', () => {
   test.each<{
     name: string;
@@ -98,7 +106,13 @@ describe('ConditionsFields', () => {
 });
 
 // KeywordHarness は、キーワードの行を状態に持って描く。
-function KeywordHarness({ initial }: { initial: string[] }) {
+function KeywordHarness({
+  initial,
+  errors,
+}: {
+  initial: string[];
+  errors?: (string | undefined)[];
+}) {
   const [rows, setRows] = useState(initial.map((text) => ({ ...emptyKeyword(), text })));
 
   return (
@@ -109,6 +123,7 @@ function KeywordHarness({ initial }: { initial: string[] }) {
         icon={null}
         rows={rows}
         onChange={setRows}
+        errors={errors}
       />
     </MantineProvider>
   );
@@ -122,15 +137,16 @@ describe('キーワードの行を足し引きした後のフォーカス (#2548
 
     fireEvent.click(add);
 
-    const inputs = screen.getAllByRole<HTMLInputElement>('textbox', { name: '含めるキーワード' });
-    expect(inputs).toHaveLength(2);
-    expect(document.activeElement).toBe(inputs[1]);
+    expect(screen.getAllByRole('textbox', { name: /^含めるキーワード（/ })).toHaveLength(2);
+    expect(document.activeElement).toBe(
+      screen.getByRole('textbox', { name: '含めるキーワード（2行目）' }),
+    );
   });
 
   test('途中の行を消したら、その位置に来た行の語の欄へ移す', () => {
     render(<KeywordHarness initial={['語0', '語1', '語2']} />);
 
-    fireEvent.click(screen.getAllByRole('button', { name: '削除' })[1]!);
+    fireEvent.click(screen.getByRole('button', { name: '含めるキーワードの2行目を削除' }));
 
     expect((document.activeElement as HTMLInputElement).value).toBe('語2');
   });
@@ -138,7 +154,7 @@ describe('キーワードの行を足し引きした後のフォーカス (#2548
   test('末尾の行を消したら、前の行の語の欄へ移す', () => {
     render(<KeywordHarness initial={['語0', '語1']} />);
 
-    fireEvent.click(screen.getAllByRole('button', { name: '削除' })[1]!);
+    fireEvent.click(screen.getByRole('button', { name: '含めるキーワードの2行目を削除' }));
 
     expect((document.activeElement as HTMLInputElement).value).toBe('語0');
   });
@@ -146,8 +162,22 @@ describe('キーワードの行を足し引きした後のフォーカス (#2548
   test('最後の 1 行を消したら、「キーワードを追加」へ移す', () => {
     render(<KeywordHarness initial={['語0']} />);
 
-    fireEvent.click(screen.getByRole('button', { name: '削除' }));
+    fireEvent.click(screen.getByRole('button', { name: '含めるキーワードの1行目を削除' }));
 
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'キーワードを追加' }));
+  });
+});
+
+describe('キーワードの行の誤り (#2545)', () => {
+  test('誤りのある行だけ、語の欄を不正とし、理由を欄の説明として結び付ける', () => {
+    render(<KeywordHarness initial={['語0', '[']} errors={[undefined, 'missing closing ]']} />);
+
+    const first = screen.getByRole('textbox', { name: '含めるキーワード（1行目）' });
+    const second = screen.getByRole('textbox', { name: '含めるキーワード（2行目）' });
+    expect(first.getAttribute('aria-invalid')).not.toBe('true');
+    expect(second.getAttribute('aria-invalid')).toBe('true');
+    expect(describedText(second)).toContain(
+      'この行のキーワードが正しくありません: missing closing ]',
+    );
   });
 });
