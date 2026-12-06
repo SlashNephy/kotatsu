@@ -243,6 +243,37 @@ func TestReadUsesSlashInFilePath(t *testing.T) {
 	}
 }
 
+// TestReadRuleBS4K は、EPGStation v3 のルールの BS4K のカラムを、チャンネル種別の BS4K として読むことを確認する (#2606)。
+// v2 の DB にはこのカラムがないので、テストの DB に v3 のマイグレーション (AddRuleBS4K) と同じカラムと、その適用の記録を足す。
+func TestReadRuleBS4K(t *testing.T) {
+	t.Parallel()
+
+	for _, dialect := range epgstationtest.DialectValues() {
+		t.Run(string(dialect), func(t *testing.T) {
+			t.Parallel()
+
+			db := epgstationtest.New(t, dialect)
+			epgstationtest.Exec(t, db.Writer, seed()...)
+			epgstationtest.Exec(t, db.Writer,
+				`ALTER TABLE rule ADD BS4K tinyint NOT NULL DEFAULT 0`,
+				`INSERT INTO migrations (timestamp, name) VALUES (1790497623885, 'AddRuleBS4K1790497623885')`,
+				`UPDATE rule SET BS4K = 1 WHERE id = 1`,
+			)
+			source, err := epgstation.Open(t.Context(), db.URL)
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				_ = source.Close()
+			})
+
+			got, err := source.Read(t.Context())
+			require.NoError(t, err)
+			require.Len(t, got.Rules, 2)
+			assert.Equal(t, []string{"GR", "BS", "BS4K"}, got.Rules[0].ChannelTypes)
+			assert.Equal(t, []string{}, got.Rules[1].ChannelTypes)
+		})
+	}
+}
+
 func TestRead(t *testing.T) {
 	t.Parallel()
 

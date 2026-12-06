@@ -132,12 +132,11 @@ func sqliteDSN(u *url.URL) (string, string, error) {
 // checkSchema は、EPGStation の DB で、読み取りに使うカラムがそろうマイグレーションまで適用されているかを確認する。
 func (s *Source) checkSchema(ctx context.Context) error {
 	return s.readOnly(ctx, func(tx *sql.Tx) error {
-		var n int
-		err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM migrations WHERE name LIKE ?", requiredMigration+"%").Scan(&n)
+		applied, err := hasMigration(ctx, tx, requiredMigration)
 		if err != nil {
 			return fmt.Errorf("%w: failed to read the migrations table: %w", ErrUnsupportedSchema, err)
 		}
-		if n == 0 {
+		if !applied {
 			return fmt.Errorf("%w: migration %s has not been applied; update EPGStation to the latest version and start it once to migrate the database", ErrUnsupportedSchema, requiredMigration)
 		}
 

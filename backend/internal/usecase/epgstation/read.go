@@ -10,10 +10,12 @@ import (
 )
 
 const (
+	// selectRules の %s には、BS4K のカラムを読む式を入れる。v2 の DB にはこのカラムがないので、そのときは 0 を読む。
+	// v3 は、マイグレーション AddRuleBS4K でこのカラムを足す。
 	selectRules = `SELECT id, enable, isTimeSpecification,
 		keyword, keyCS, keyRegExp, name, description, extended,
 		ignoreKeyword, ignoreKeyCS, ignoreKeyRegExp, ignoreName, ignoreDescription, ignoreExtended,
-		GR, BS, CS, SKY, channelIds, genres, times, isFree, durationMin, durationMax, searchPeriods,
+		GR, BS, CS, SKY, %s, channelIds, genres, times, isFree, durationMin, durationMax, searchPeriods,
 		avoidDuplicate, periodToAvoidDuplicate, allowEndLack, tags, parentDirectoryName, directory, recordedFormat
 		FROM rule ORDER BY id`
 	selectManualReserves = `SELECT id, isSkip, allowEndLack, isTimeSpecified, isEventRelay,
@@ -90,11 +92,20 @@ func scanAll[T any](ctx context.Context, tx *sql.Tx, table, query string, scan f
 }
 
 func readRules(ctx context.Context, tx *sql.Tx) ([]*Rule, error) {
-	return scanAll(ctx, tx, "rule", selectRules, func(rows *sql.Rows) (*Rule, error) {
+	bs4kColumn, err := hasMigration(ctx, tx, "AddRuleBS4K")
+	if err != nil {
+		return nil, fmt.Errorf("failed to read rule: %w", err)
+	}
+	bs4k := "0"
+	if bs4kColumn {
+		bs4k = "BS4K"
+	}
+
+	return scanAll(ctx, tx, "rule", fmt.Sprintf(selectRules, bs4k), func(rows *sql.Rows) (*Rule, error) {
 		rule := new(Rule)
 		var (
 			keyword, ignoreKeyword                     sql.NullString
-			gr, bs, cs, sky                            bool
+			gr, bs, cs, sky, bs4k                      bool
 			channelIDs, genres, times, periods, tags   sql.NullString
 			durationMin, durationMax, avoidPeriod      sql.NullInt64
 			parentDirectory, directory, recordedFormat sql.NullString
@@ -105,7 +116,7 @@ func readRules(ctx context.Context, tx *sql.Tx) ([]*Rule, error) {
 			&rule.Keyword.Name, &rule.Keyword.Description, &rule.Keyword.Extended,
 			&ignoreKeyword, &rule.IgnoreKeyword.CaseSensitive, &rule.IgnoreKeyword.Regexp,
 			&rule.IgnoreKeyword.Name, &rule.IgnoreKeyword.Description, &rule.IgnoreKeyword.Extended,
-			&gr, &bs, &cs, &sky, &channelIDs, &genres, &times, &rule.FreeOnly, &durationMin, &durationMax, &periods,
+			&gr, &bs, &cs, &sky, &bs4k, &channelIDs, &genres, &times, &rule.FreeOnly, &durationMin, &durationMax, &periods,
 			&rule.AvoidDuplicate, &avoidPeriod, &rule.AllowEndLack, &tags, &parentDirectory, &directory, &recordedFormat,
 		)
 		if err != nil {
@@ -114,7 +125,7 @@ func readRules(ctx context.Context, tx *sql.Tx) ([]*Rule, error) {
 
 		rule.Keyword.Keyword = keyword.String
 		rule.IgnoreKeyword.Keyword = ignoreKeyword.String
-		rule.ChannelTypes = channelTypes(gr, bs, cs, sky)
+		rule.ChannelTypes = channelTypes(gr, bs, cs, sky, bs4k)
 		rule.DurationMin = intOrNil(durationMin)
 		rule.DurationMax = intOrNil(durationMax)
 		rule.PeriodToAvoidDuplicate = intOrNil(avoidPeriod)
@@ -306,17 +317,27 @@ func readTags(ctx context.Context, tx *sql.Tx) ([]*Tag, error) {
 	})
 }
 
+// hasMigration は、EPGStation の DB に、名前が prefix で始まるマイグレーションが適用されているかを返す。
+func hasMigration(ctx context.Context, tx *sql.Tx, prefix string) (bool, error) {
+	var n int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM migrations WHERE name LIKE ?", prefix+"%").Scan(&n); err != nil {
+		return false, err
+	}
+
+	return n > 0, nil
+}
+
 func ruleError(id int64, err error) error {
 	return fmt.Errorf("rule %d: %w", id, err)
 }
 
 // channelTypes は、チャンネル種別ごとの真偽値の並びを、種別の集合にする。
-func channelTypes(gr, bs, cs, sky bool) []string {
+func channelTypes(gr, bs, cs, sky, bs4k bool) []string {
 	types := []string{}
 	for _, t := range []struct {
 		name    string
 		enabled bool
-	}{{"GR", gr}, {"BS", bs}, {"CS", cs}, {"SKY", sky}} {
+	}{{"GR", gr}, {"BS", bs}, {"CS", cs}, {"SKY", sky}, {"BS4K", bs4k}} {
 		if t.enabled {
 			types = append(types, t.name)
 		}
