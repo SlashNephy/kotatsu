@@ -192,7 +192,12 @@ function BackupSettings() {
               {t('admin.backup.never')}
             </Text>
           ) : (
-            <Alert color={latestRun.error == null ? 'green' : 'red'} p="xs">
+            // 狭い画面でも失敗の理由とファイル名を全文読めるよう、Alert の本文を縮められるようにし、折り返す (#2539)。
+            <Alert
+              color={latestRun.error == null ? 'green' : 'red'}
+              p="xs"
+              styles={{ body: { minWidth: 0 } }}
+            >
               <Stack gap={4}>
                 <Text size="sm">
                   {t(latestRun.error == null ? 'admin.backup.succeeded' : 'admin.backup.failed', {
@@ -201,14 +206,18 @@ function BackupSettings() {
                   })}
                 </Text>
                 {latestRun.fileName != null && (
-                  <Text size="xs">
+                  <Text size="xs" style={{ overflowWrap: 'anywhere' }}>
                     {t('admin.backup.file', {
                       name: latestRun.fileName,
                       size: formatBytes(latestRun.size ?? 0),
                     })}
                   </Text>
                 )}
-                {latestRun.error != null && <Code block>{latestRun.error}</Code>}
+                {latestRun.error != null && (
+                  <Code block style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                    {latestRun.error}
+                  </Code>
+                )}
               </Stack>
             </Alert>
           )}
