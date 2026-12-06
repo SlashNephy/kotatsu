@@ -284,18 +284,32 @@ func TestSearchProgramsRejectsInvalidInput(t *testing.T) {
 	tests := []struct {
 		name      string
 		variables map[string]any
+		want      string
 	}{
-		{name: "invalid regular expression", variables: searchVariables(conditionsInput{Keywords: []keywordInput{keyword("(", true)}}, nil, 10, nil)},
-		{name: "too many results", variables: searchVariables(conditionsInput{}, nil, 101, nil)},
-		{name: "invalid cursor", variables: searchVariables(conditionsInput{}, nil, 10, new("bogus"))},
-		{name: "empty archive range", variables: searchVariables(conditionsInput{}, &archiveInput{From: noon, To: noon}, 10, nil)},
-		{name: "invalid service", variables: searchVariables(conditionsInput{Services: []string{id.New().String()}}, nil, 10, nil)},
+		// 正規表現の誤りは、画面が誤っている行に理由を出せるよう、どの一覧の何番目かも返す (#2545)。
+		{
+			name:      "invalid regular expression",
+			variables: searchVariables(conditionsInput{Keywords: []keywordInput{keyword("(", true)}}, nil, 10, nil),
+			want:      codeBadUserInput + ":keywords[0]",
+		},
+		{
+			name: "invalid regular expressions in both lists",
+			variables: searchVariables(conditionsInput{
+				Keywords:        []keywordInput{keyword("ニュース", false), keyword("[", true)},
+				ExcludeKeywords: []keywordInput{keyword("(", true)},
+			}, nil, 10, nil),
+			want: codeBadUserInput + ":keywords[1]:excludeKeywords[0]",
+		},
+		{name: "too many results", variables: searchVariables(conditionsInput{}, nil, 101, nil), want: codeBadUserInput},
+		{name: "invalid cursor", variables: searchVariables(conditionsInput{}, nil, 10, new("bogus")), want: codeBadUserInput},
+		{name: "empty archive range", variables: searchVariables(conditionsInput{}, &archiveInput{From: noon, To: noon}, 10, nil), want: codeBadUserInput},
+		{name: "invalid service", variables: searchVariables(conditionsInput{Services: []string{id.New().String()}}, nil, 10, nil), want: codeBadUserInput},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, []string{codeBadUserInput}, f.query(t, searchQuery, tt.variables, nil))
+			assert.Equal(t, []string{tt.want}, f.query(t, searchQuery, tt.variables, nil))
 		})
 	}
 }

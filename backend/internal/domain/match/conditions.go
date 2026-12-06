@@ -178,6 +178,27 @@ func invalid(format string, args ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{ErrInvalidConditions}, args...)...)
 }
 
+// KeywordError は、キーワードの行の誤り (#2545)。画面が、誤っている行の下に理由を出せるよう、どの一覧の何番目の行かを持つ。
+// ErrInvalidConditions として扱う。
+type KeywordError struct {
+	// List は、キーワードの一覧の名前 (keywords か excludeKeywords)。
+	List string
+	// Index は、一覧の中の位置 (0 から)。
+	Index int
+	// Reason は、誤りの理由。
+	Reason string
+}
+
+var _ error = new(KeywordError)
+
+func (e *KeywordError) Error() string {
+	return fmt.Sprintf("%v: %s[%d]: %s", ErrInvalidConditions, e.List, e.Index, e.Reason)
+}
+
+func (e *KeywordError) Unwrap() error {
+	return ErrInvalidConditions
+}
+
 func validateKeywords(name string, keywords []*Keyword) []error {
 	errs := []error{}
 	if len(keywords) > maxKeywords {
@@ -185,7 +206,7 @@ func validateKeywords(name string, keywords []*Keyword) []error {
 	}
 	for i, keyword := range keywords {
 		if err := keyword.validate(); err != nil {
-			errs = append(errs, invalid("%s[%d]: %v", name, i, err))
+			errs = append(errs, &KeywordError{List: name, Index: i, Reason: err.Error()})
 		}
 	}
 

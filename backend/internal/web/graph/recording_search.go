@@ -39,8 +39,9 @@ func recordingKeywordConditions(filter *model.RecordingFilter) (*match.Condition
 		ChannelTypes: []string{}, ServiceIDs: []int64{}, ExcludeServiceIDs: []int64{}, Genres: []*match.Genre{}, ExcludeGenres: []*match.Genre{},
 		TimeRanges: []*match.TimeRange{}, MinDurationSeconds: nil, MaxDurationSeconds: nil, FreeOnly: false, Marks: []string{}, ExcludeMarks: []string{},
 	}
+	// 誤りはそのまま返し、キーワードの行の誤りを extensions に入れる (#2545)。
 	if err := conditions.Validate(); err != nil {
-		return nil, false, NewError(CodeBadUserInput, err.Error())
+		return nil, false, err
 	}
 
 	return conditions, true, nil
