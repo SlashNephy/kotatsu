@@ -110,7 +110,7 @@ describe('通知のページの続き (#2544)', () => {
     expect(screen.queryByRole('button', { name: 'さらに読み込む' })).toBeNull();
   });
 
-  test('続きに出した未読の通知は、開いても既読にせず、まとめて既読にできる。既読にしたら新着の印を消す', async () => {
+  test('続きに出した未読の通知は、開いても既読にせず、まとめて既読にできる。既読にしたら新着のマークを消す', async () => {
     // 先頭の 100 件は既読、それより古い 20 件 (通知20〜1) は未読。
     let marked = false;
     const requests: { name: string; variables: Record<string, unknown> }[] = [];

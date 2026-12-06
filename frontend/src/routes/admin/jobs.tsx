@@ -156,7 +156,7 @@ function Jobs() {
   const [more, setMore] = useState<More | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState(false);
-  // moreRequest は、最後に始めた続きの読み込みの番号。タブを替えたときと最新に戻したときにも進め、古い読み込みの結果を捨てる。
+  // moreRequest は、最後に始めた続きの読み込みの番号。タブを替えたときと最新に戻したときにも進め、古い読み込みの結果を破棄する。
   const moreRequest = useRef(0);
   const currentMore = more?.state === state ? more : null;
   const paused = currentMore !== null;
