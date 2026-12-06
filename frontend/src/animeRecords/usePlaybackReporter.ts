@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useInsertionEffect } from 'react';
 import { graphql, useMutation } from 'react-relay';
 
 import type { usePlaybackReporterMutation } from './__generated__/usePlaybackReporterMutation.graphql';
@@ -138,7 +138,10 @@ export function usePlaybackReporter(
   const [recordAnime] = useRecordOnDevice('anime');
   const [recordDrama] = useRecordOnDevice('drama');
   const broadcastAtRef = useRef(broadcastAt);
-  broadcastAtRef.current = broadcastAt;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    broadcastAtRef.current = broadcastAt;
+  });
   const targetKey = target === null ? null : JSON.stringify(target);
 
   useEffect(() => {

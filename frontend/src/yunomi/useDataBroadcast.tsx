@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+  useInsertionEffect,
+} from 'react';
 import { BMLBrowser } from 'web-bml';
 
 import { cspNonce } from '../futon';
@@ -176,7 +183,10 @@ export function useDataBroadcast(
   const showRef = useRef<() => void>(() => {});
   const hideRef = useRef<() => void>(() => {});
   const shownRef = useRef(shown);
-  shownRef.current = shown;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    shownRef.current = shown;
+  });
   const [state, setState] = useState<DataBroadcastState>('off');
   // pressing は、データ放送の画面に入るために、d ボタンを押し直している間。
   const [pressing, setPressing] = useState(false);

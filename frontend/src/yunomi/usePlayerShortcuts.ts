@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useInsertionEffect } from 'react';
 
 import { runCommand, type PlayerCommands } from './commands';
 import { listenKeyDown, shortcutFor, useKeymap } from './shortcuts';
@@ -12,12 +12,22 @@ export function usePlayerShortcuts(
   pipWindow: Window | null = null,
 ): void {
   const commandsRef = useRef(commands);
-  commandsRef.current = commands;
-  const miniRef = useRef(false);
-  miniRef.current = useWatchMini();
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    commandsRef.current = commands;
+  });
+  const mini = useWatchMini();
+  const miniRef = useRef(mini);
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    miniRef.current = mini;
+  });
   const [keymap] = useKeymap();
   const keymapRef = useRef(keymap);
-  keymapRef.current = keymap;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    keymapRef.current = keymap;
+  });
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

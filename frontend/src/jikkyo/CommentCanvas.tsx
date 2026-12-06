@@ -1,5 +1,12 @@
 import type NiconiComments from '@xpadev-net/niconicomments';
-import { useEffect, useImperativeHandle, useMemo, useRef, type Ref } from 'react';
+import {
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  type Ref,
+  useInsertionEffect,
+} from 'react';
 
 import classes from './CommentCanvas.module.css';
 import {
@@ -52,9 +59,15 @@ export function CommentCanvas({
   const received = useRef<{ comment: JikkyoComment; id: number }[]>([]);
   const nextID = useRef(0);
   const retainRef = useRef(retainSeconds);
-  retainRef.current = retainSeconds;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    retainRef.current = retainSeconds;
+  });
   const clockRef = useRef(clock);
-  clockRef.current = clock;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    clockRef.current = clock;
+  });
   // 描画を作り直すのは、描き方とミュートが変わったときだけにする。不透明度は canvas の style で変える。
   // ミュートの一覧は、ほかの設定を変えただけでも新しい配列で届くので、内容で比較する。
   const { speed, scale, showAll, mutedKeywords, mutedUsers, mutedCommands } = settings;
@@ -79,7 +92,10 @@ export function CommentCanvas({
     };
   }, [speed, scale, showAll, muteKey]);
   const viewRef = useRef(view);
-  viewRef.current = view;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    viewRef.current = view;
+  });
 
   const draw = (
     renderer: NiconiComments,

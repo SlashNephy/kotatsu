@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useInsertionEffect } from 'react';
 
 import { isTextEntry, listenKeyDown } from './shortcuts';
 import { keyGroup, RemoteKey, type KeyGroup } from './useDataBroadcast';
@@ -87,7 +87,10 @@ export function useDataBroadcastKeys(
   pipWindow: Window | null = null,
 ): void {
   const latest = useRef({ keyGroups, press });
-  latest.current = { keyGroups, press };
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    latest.current = { keyGroups, press };
+  });
 
   useEffect(() => {
     if (!enabled) {

@@ -1,7 +1,7 @@
 import { Stack } from '@mantine/core';
 import { useMergedRef } from '@mantine/hooks';
 import { Keyboard } from 'lucide-react';
-import { type ReactNode, type RefObject, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useRef, useState, useInsertionEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useDocumentTitle } from '../futon';
@@ -318,7 +318,10 @@ export function usePlayerInputs(
   const [volumeAvailable] = useState(volumeChangeable);
   const [brightness, setBrightness] = useState(1);
   const brightnessRef = useRef(brightness);
-  brightnessRef.current = brightness;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    brightnessRef.current = brightness;
+  });
   useSwipeGestures(shell.playerBoxRef, {
     enabled: swipeControls && shell.fullscreen.active,
     controlsVisible: shell.controls.visible,
@@ -370,14 +373,17 @@ export function PlayerBox({
   doubleClickFullscreen?: boolean;
   children: ReactNode;
 }) {
+  // ref を含む inputs から、ref と別の値を分けて受け取る。inputs のまま値を読むと、描く間に ref を読むとみなされる (#2626)。
+  const { boxRef, contextMenu } = inputs;
+
   return (
     // 映像のクリックとダブルクリックは、マウスのための近道で、同じ操作は操作バーのボタンとキーボードのショートカットにある。
     // この要素はプレイヤーを包むだけで、意味を持たないので、role="presentation" にする (#2626)。
     <div
       role="presentation"
-      ref={inputs.boxRef}
+      ref={boxRef}
       // 映像を右クリックすると、操作のメニューを出す (#1140)。
-      onContextMenu={inputs.contextMenu.onContextMenu}
+      onContextMenu={contextMenu.onContextMenu}
       className={playerControlsClasses.box}
       data-controls-visible={shell.controls.visible}
       {...shell.controls.containerProps}
@@ -402,7 +408,7 @@ export function PlayerBox({
       }}
       onPointerUp={inputs.onDoubleTap}
     >
-      {inputs.contextMenu.menu}
+      {contextMenu.menu}
       {children}
     </div>
   );
@@ -509,14 +515,14 @@ export function PlayerFrame({
   route: PlaybackRoute;
   children: ReactNode;
 }) {
+  // ref を含む shell から、ref と別の値を分けて受け取る。shell のまま値を読むと、描く間に ref を読むとみなされる (#2626)。
+  const { frameRef, pip } = shell;
+
   return (
     <Stack gap="xs">
       <PlaybackUnavailable route={route} />
-      <div ref={shell.frameRef}>
-        <PipHost
-          container={shell.pip.container}
-          placeholder={<PipPlaceholder onBack={shell.pip.close} />}
-        >
+      <div ref={frameRef}>
+        <PipHost container={pip.container} placeholder={<PipPlaceholder onBack={pip.close} />}>
           {children}
         </PipHost>
       </div>

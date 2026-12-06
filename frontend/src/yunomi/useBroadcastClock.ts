@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useInsertionEffect } from 'react';
 import { graphql, useRelayEnvironment } from 'react-relay';
 import { requestSubscription } from 'relay-runtime';
 
@@ -22,7 +22,10 @@ export function useBroadcastClock(
   const environment = useRelayEnvironment();
   const sample = useRef<BroadcastClockSample | null>(null);
   const mediaRef = useRef(media);
-  mediaRef.current = media;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    mediaRef.current = media;
+  });
 
   useEffect(() => {
     sample.current = null;

@@ -19,6 +19,7 @@ import {
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
+  useInsertionEffect,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -154,10 +155,14 @@ export function useHoldPress(onPress: () => void, onHold: ((held: boolean) => vo
   // swallowClick は、押し続けた後に届くクリックを、押したことにしないためのフラグ。
   const swallowClick = useRef(false);
   const onHoldRef = useRef(onHold);
-  onHoldRef.current = onHold;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    onHoldRef.current = onHold;
+  });
   // release は、押し続けを終える。離したときのほか、指がずれて取り消されたときや、ウィンドウを離れたときにも呼ぶ。
   // 速さが戻らないままにならないよう、どの終わり方でも、ここを通す。
-  const release = useRef(() => {
+  // 同じ関数を、離したときの処理とウィンドウの blur の聞き手に渡すので、最初に描いたときに 1 度だけ作る。
+  const [release] = useState(() => () => {
     if (timer.current !== null) {
       clearTimeout(timer.current);
       timer.current = null;
@@ -171,7 +176,7 @@ export function useHoldPress(onPress: () => void, onHold: ((held: boolean) => vo
     setTimeout(() => {
       swallowClick.current = false;
     }, 0);
-  }).current;
+  });
   useEffect(() => {
     const onHidden = () => {
       if (document.visibilityState === 'hidden') {

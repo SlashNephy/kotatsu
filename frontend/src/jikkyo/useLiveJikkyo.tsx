@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+  useInsertionEffect,
+} from 'react';
 
 import { appendComment, liveForce, type ListedComment } from './commentList';
 import { CommentCanvas, type CommentCanvasHandle } from './CommentCanvas';
@@ -59,9 +67,15 @@ export function useLiveJikkyo(
   const [force, setForce] = useState<number | null>(null);
   // ミュートは、届いたときの設定で決める。接続し直さないよう、ref で読む。
   const muted = useRef(compileMute(settings));
-  muted.current = compileMute(settings);
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    muted.current = compileMute(settings);
+  });
   const broadcastRef = useRef(broadcast);
-  broadcastRef.current = broadcast;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    broadcastRef.current = broadcast;
+  });
 
   useEffect(() => {
     if (channelId === null || !active) {

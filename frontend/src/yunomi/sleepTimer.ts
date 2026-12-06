@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useInsertionEffect } from 'react';
 
 // スリープタイマー (#821、設計書 7.5)。選んだ時間が経つか、ライブ視聴で番組が終わったら、プレイヤーを止める。
 // ブラウザから OS を眠らせることはできないので、プレイヤーを閉じて、チューナーと帯域を手放す。選択は保存しない。
@@ -41,7 +41,10 @@ export function useSleepTimer(onStop: () => void): SleepTimer {
   const [deadline, setDeadline] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const stopRef = useRef(onStop);
-  stopRef.current = onStop;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    stopRef.current = onStop;
+  });
 
   const fire = () => {
     setChoiceState('off');
@@ -49,7 +52,10 @@ export function useSleepTimer(onStop: () => void): SleepTimer {
     stopRef.current();
   };
   const fireRef = useRef(fire);
-  fireRef.current = fire;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    fireRef.current = fire;
+  });
 
   useEffect(() => {
     if (deadline === null) {

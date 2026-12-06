@@ -6,7 +6,15 @@ import type {
   Stats,
 } from '@mpeg2toh264/player';
 import type { Deinterlacer, DeinterlaceStats } from '@mpeg2toh264/yadif';
-import { useEffect, useEffectEvent, useRef, type ReactNode, useState, type RefObject } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  type ReactNode,
+  useState,
+  type RefObject,
+  useInsertionEffect,
+} from 'react';
 
 import { audioChoices, currentAudioChoice } from './audio';
 import { brightnessStyle } from './brightness';
@@ -313,13 +321,22 @@ export function TsPlayer({
   const showCaptions = useRef(captions);
   // captionText は、字幕の文を渡す先。字幕は作り直さずに、渡す先だけを差し替える。
   const captionText = useRef(onCaptionText);
-  captionText.current = onCaptionText;
-  showCaptions.current = captions;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    captionText.current = onCaptionText;
+    showCaptions.current = captions;
+  });
   // 字幕を作り直したときに、今の設定から始めるよう、ref でも持つ。
   const superimposeRef = useRef(superimpose);
-  superimposeRef.current = superimpose;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    superimposeRef.current = superimpose;
+  });
   const styleRef = useRef(captionStyle);
-  styleRef.current = captionStyle;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    styleRef.current = captionStyle;
+  });
   const [ready, setReady] = useState(false);
   const handlers = useRef({
     onState,
@@ -331,18 +348,24 @@ export function TsPlayer({
     onDeinterlaceStats,
     handoverTarget,
   });
-  handlers.current = {
-    onState,
-    onError,
-    onLoaded,
-    onAudio,
-    onMedia,
-    onReading,
-    onDeinterlaceStats,
-    handoverTarget,
-  };
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    handlers.current = {
+      onState,
+      onError,
+      onLoaded,
+      onAudio,
+      onMedia,
+      onReading,
+      onDeinterlaceStats,
+      handoverTarget,
+    };
+  });
   const audioRef = useRef(audio);
-  audioRef.current = audio;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    audioRef.current = audio;
+  });
   // fieldRate は、1080i をフィールドごとに 59.94p で表示するか (#1655)。端末ごとの設定から読む。
   const [savedFieldRate] = useFieldRate();
   const fieldRate = settings?.fieldRate ?? savedFieldRate;
@@ -350,53 +373,87 @@ export function TsPlayer({
   const [savedInterpolate] = useInterpolation();
   const interpolate = settings?.interpolate ?? savedInterpolate;
   const interpolateRef = useRef(interpolate);
-  interpolateRef.current = interpolate;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    interpolateRef.current = interpolate;
+  });
   // interpolationRate は、補間したフレームを出す回数の上限。描くたびに読むので、ref で渡す。
   const [savedInterpolationRate] = useInterpolationRate();
   const interpolationRate =
     settings?.interpolationRate === undefined ? savedInterpolationRate : settings.interpolationRate;
   const interpolationRateRef = useRef(interpolationRate);
-  interpolationRateRef.current = interpolationRate;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    interpolationRateRef.current = interpolationRate;
+  });
   const fieldRateRef = useRef(fieldRate);
-  fieldRateRef.current = fieldRate;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    fieldRateRef.current = fieldRate;
+  });
   // superResolution は、解除したフレームを、描く大きさへ拡大して描くか (#1654)。端末ごとの設定から読む。
   const [savedSuperResolution] = useSuperResolution();
   const superResolution = settings?.superResolution ?? savedSuperResolution;
   const superResolutionRef = useRef(superResolution);
-  superResolutionRef.current = superResolution;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    superResolutionRef.current = superResolution;
+  });
   // superResolutionStrength は、拡大した後の鮮鋭化の強さ。描くたびに読むので、ref で渡す。
   const [superResolutionStrength] = useSuperResolutionStrength();
   const superResolutionStrengthRef = useRef(superResolutionStrength);
-  superResolutionStrengthRef.current = superResolutionStrength;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    superResolutionStrengthRef.current = superResolutionStrength;
+  });
   // superResolutionMethod は、拡大の方式 (#1653)。描くたびに読むので、ref で渡す。
   const [superResolutionMethod] = useSuperResolutionMethod();
   const superResolutionMethodRef = useRef(superResolutionMethod);
-  superResolutionMethodRef.current = superResolutionMethod;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    superResolutionMethodRef.current = superResolutionMethod;
+  });
   // hdrOutput は、解除したフレームを擬似 HDR で描くか (#1656)。端末ごとの設定で入れていても、ブラウザが対応し、
   // 画面が HDR を出せるときだけ描く。描くたびに読むので、ref で渡す。
   const [savedHDROutput] = useHDROutput();
   const hdrDisplay = useHDRDisplay();
   const hdrOutput = (settings?.hdrOutput ?? savedHDROutput) && hdrDisplay && hdrOutputSupported();
   const hdrOutputRef = useRef(hdrOutput);
-  hdrOutputRef.current = hdrOutput;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    hdrOutputRef.current = hdrOutput;
+  });
   // zoom は、切り抜き (#496) の拡大率。拡大する大きさを決めるたびに読むので、ref で渡す。
   const zoomRef = useRef(scales(crop));
-  zoomRef.current = scales(crop);
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    zoomRef.current = scales(crop);
+  });
   // handover は、URL が変わったときにだけ読む。変えただけで読み直さないよう、ref で持つ。
   const handoverRef = useRef(handover);
-  handoverRef.current = handover;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    handoverRef.current = handover;
+  });
   const keepPausedRef = useRef(keepPaused);
-  keepPausedRef.current = keepPaused;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    keepPausedRef.current = keepPaused;
+  });
   // pausedBeforeReload は、前の読み込みを止める直前に、利用者が一時停止していたか (#2565)。
   // 止めると、映像の要素は空になり、再生したことも一時停止していたことも読めなくなるので、止める前に見ておく。
   const pausedBeforeReload = useRef(false);
   const scopeRef = useRef(handoverScope);
-  scopeRef.current = handoverScope;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    scopeRef.current = handoverScope;
+  });
   // loadedScope は、今の読み込みを始めたときの handoverScope。
   const loadedScope = useRef(handoverScope);
   // covered は、蓋を出しているかどうか。出している間は、CM の字幕を残さないよう、字幕を消す (#1512)。
   const covered = useRef(false);
-  const cover = usePlayerCover(mediaRef, (shown) => {
+  // 蓋の要素の ref と、蓋の操作を分けて受け取る。ref を含むオブジェクトのまま操作を読むと、描く間に ref を読むとみなされる (#2626)。
+  const { ref: coverElementRef, cover } = usePlayerCover(mediaRef, (shown) => {
     covered.current = shown;
     for (const slot of [activeRef.current, pendingRef.current]) {
       slot?.captions.setVisible(showCaptions.current && !shown);
@@ -406,13 +463,13 @@ export function TsPlayer({
     if (coverRef === undefined) {
       return;
     }
-    coverRef.current = cover.cover;
+    coverRef.current = cover;
 
     return () => {
-      cover.cover.hide();
+      cover.hide();
       coverRef.current = null;
     };
-  }, [coverRef, cover.cover]);
+  }, [coverRef, cover]);
 
   // boxRef は、組 (createSlot) を入れる要素。
   const boxRef = useRef<HTMLDivElement | null>(null);
@@ -982,7 +1039,7 @@ export function TsPlayer({
           style={{ ...cropStyle(crop), ...brightnessStyle(brightness) }}
         />
         {/* 蓋 (#1512) は、切り抜きの外に置き、映像が実際に出ている矩形に合わせて置く。 */}
-        <div ref={cover.ref} className={classes.cover} hidden>
+        <div ref={coverElementRef} className={classes.cover} hidden>
           <canvas />
         </div>
       </div>

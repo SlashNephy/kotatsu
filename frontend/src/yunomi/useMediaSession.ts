@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useInsertionEffect } from 'react';
 
 import { toHalfWidth } from '../futon';
 import { runCommand, type PlayerCommandId, type PlayerCommands } from './commands';
@@ -56,7 +56,10 @@ export function useMediaSession(
   autoPictureInPicture = false,
 ): void {
   const commandsRef = useRef(commands);
-  commandsRef.current = commands;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    commandsRef.current = commands;
+  });
   const artist = toHalfWidth(player.serviceName);
   const title = playerTitle(player) ?? artist;
   const { artwork } = player;

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useInsertionEffect } from 'react';
 
 import { useLiveScrambledEvent } from '../changes/DataChanges';
 
@@ -10,7 +10,10 @@ export function useLiveScrambled(serviceId: string, onScrambled: () => void) {
   // 開いたときに届いていた通知は、前に見た局のものなので、扱わない。
   const seen = useRef(event);
   const callback = useRef(onScrambled);
-  callback.current = onScrambled;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    callback.current = onScrambled;
+  });
   useEffect(() => {
     if (event === null || event === seen.current) {
       return;
