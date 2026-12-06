@@ -22,7 +22,7 @@ export { highlightRanges, type HighlightKeyword, type HighlightRange } from './h
 export { useDocumentTitle } from './useDocumentTitle';
 export { useEntryState } from './useEntryState';
 export { parseUrlText, useUrlText } from './useUrlText';
-export { nextWakeAt, useNow, useWakeAt } from './useWakeAt';
+export { nextWakeAt, useNow, useNowAt, useWakeAt } from './useWakeAt';
 export { useThemeColor } from './useThemeColor';
 export {
   defaultTimeZone,
