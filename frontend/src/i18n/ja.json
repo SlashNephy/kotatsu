@@ -2723,7 +2723,7 @@
     "errorQuota": "端末の空きが足りないため、保存できませんでした",
     "errorBusy": "ほかのタブでこの録画を保存しています",
     "errorFailed": "保存できませんでした。時間をおいてやり直してください",
-    "playSaved": "端末で再生",
+    "playSaved": "オフライン再生",
     "remove": "端末から消す",
     "removeNamed": "{{name}}を端末から消す",
     "savedSize": "端末に保存しました（{{size}}）",

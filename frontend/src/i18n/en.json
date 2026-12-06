@@ -2816,7 +2816,7 @@
     "errorQuota": "Not enough space on this device to save the recording.",
     "errorBusy": "Another tab is already saving this recording.",
     "errorFailed": "Could not save the recording. Please try again later.",
-    "playSaved": "Play from device",
+    "playSaved": "Play offline",
     "remove": "Remove from device",
     "removeNamed": "Remove {{name}} from this device",
     "savedSize": "Saved on this device ({{size}})",

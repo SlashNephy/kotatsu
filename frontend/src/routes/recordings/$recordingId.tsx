@@ -91,7 +91,7 @@ import { useDataChanges } from '../../changes/DataChanges';
 import type { ChangeChannel } from '../../changes/dataChanges';
 import { failureKey } from '../../recordings/failureReason';
 import { SaveOfflineStatus, useSaveOffline } from '../../offline/SaveOfflineButton';
-import type { SaveSource } from '../../offline/store';
+import { useOfflineRecordings, type SaveSource } from '../../offline/store';
 import { readableParams } from '../../futon/readableId';
 import { NextEpisodes } from '../../recordings/NextEpisodes';
 
@@ -457,6 +457,11 @@ function Recording({ recordingId }: { recordingId: string }) {
   const [error, setError] = useState<string | null>(null);
   useDocumentTitle([node?.__typename === 'Recording' ? toHalfWidth(node.name) : null]);
   const streamURL = useExternalStreamURL(node?.__typename === 'Recording' ? node.id : '');
+  // savedOffline は、この録画をこの端末にオフライン保存したかどうか。保存していれば、「再生」を「オフライン再生」にする (#480)。
+  const { saved: offlineSaved } = useOfflineRecordings();
+  const savedOffline =
+    node?.__typename === 'Recording' &&
+    (offlineSaved?.some((meta) => meta.id === node.id) ?? false);
   if (node?.__typename !== 'Recording') {
     throw new RecordingNotFoundError();
   }
@@ -505,21 +510,30 @@ function Recording({ recordingId }: { recordingId: string }) {
                 <Button
                   flex={1}
                   leftSection={<Play size={16} fill="currentColor" aria-hidden />}
-                  renderRoot={(props) => (
-                    <Link
-                      {...props}
-                      to="/play/recording/$recordingId"
-                      params={{ recordingId }}
-                      // 再生から詳細に戻っても、開いた一覧に戻れるよう、一覧のクエリを引き継ぐ (#2146)。
-                      state={listState}
-                    />
-                  )}
+                  renderRoot={(props) =>
+                    savedOffline ? (
+                      <Link
+                        {...props}
+                        to="/play/offline/$recordingId"
+                        params={{ recordingId: recording.id }}
+                      />
+                    ) : (
+                      <Link
+                        {...props}
+                        to="/play/recording/$recordingId"
+                        params={{ recordingId }}
+                        // 再生から詳細に戻っても、開いた一覧に戻れるよう、一覧のクエリを引き継ぐ (#2146)。
+                        state={listState}
+                      />
+                    )
+                  }
                 >
-                  {t('recordings.play')}
+                  {t(savedOffline ? 'offline.playSaved' : 'recordings.play')}
                 </Button>
                 {/* 外部プレイヤー用の URL は、番組の詳細の「録画予約」と同じく、「再生」の ▾ のメニューから発行する。
-                    管理者が外部プレイヤー用の URL を有効にしていなければ出さない (#1755)。 */}
-                {data.systemSettings.externalPlayerUrlsEnabled && (
+                    管理者が外部プレイヤー用の URL を有効にしていなければ出さない (#1755)。
+                    オフライン保存した録画ではサーバーから流す「再生」もこのメニューに入れる。 */}
+                {(savedOffline || data.systemSettings.externalPlayerUrlsEnabled) && (
                   <Menu position="bottom-end" withinPortal>
                     <Menu.Target>
                       <Button
@@ -531,12 +545,29 @@ function Recording({ recordingId }: { recordingId: string }) {
                       </Button>
                     </Menu.Target>
                     <Menu.Dropdown>
-                      <Menu.Item
-                        leftSection={<ExternalLink size={16} aria-hidden />}
-                        onClick={streamURL.issue}
-                      >
-                        {t('streamURL.issue')}
-                      </Menu.Item>
+                      {savedOffline && (
+                        <Menu.Item
+                          leftSection={<Play size={16} aria-hidden />}
+                          renderRoot={(props) => (
+                            <Link
+                              {...props}
+                              to="/play/recording/$recordingId"
+                              params={{ recordingId }}
+                              state={listState}
+                            />
+                          )}
+                        >
+                          {t('recordings.play')}
+                        </Menu.Item>
+                      )}
+                      {data.systemSettings.externalPlayerUrlsEnabled && (
+                        <Menu.Item
+                          leftSection={<ExternalLink size={16} aria-hidden />}
+                          onClick={streamURL.issue}
+                        >
+                          {t('streamURL.issue')}
+                        </Menu.Item>
+                      )}
                     </Menu.Dropdown>
                   </Menu>
                 )}

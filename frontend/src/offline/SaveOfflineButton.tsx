@@ -103,19 +103,22 @@ function SaveOffline({ source, withStart = true }: { source: SaveSource; withSta
     return (
       <Stack gap={4}>
         <Group gap="xs">
-          <Button
-            variant="light"
-            leftSection={<Play size={16} aria-hidden />}
-            renderRoot={(props) => (
-              <Link
-                {...props}
-                to="/play/offline/$recordingId"
-                params={{ recordingId: source.id }}
-              />
-            )}
-          >
-            {t('offline.playSaved')}
-          </Button>
+          {/* 録画の詳細では「再生」を「オフライン再生」に切り替えるので、ここには出さない。 */}
+          {withStart && (
+            <Button
+              variant="light"
+              leftSection={<Play size={16} aria-hidden />}
+              renderRoot={(props) => (
+                <Link
+                  {...props}
+                  to="/play/offline/$recordingId"
+                  params={{ recordingId: source.id }}
+                />
+              )}
+            >
+              {t('offline.playSaved')}
+            </Button>
+          )}
           <Button
             variant="default"
             color="red"
