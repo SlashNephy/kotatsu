@@ -170,15 +170,19 @@ function Player({
       return;
     }
     const timer = setInterval(() => {
-      fetchQuery<ServiceIdPlayTimeshiftQuery>(environment, playQuery, variables, {
-        fetchPolicy: 'network-only',
-      })
+      fetchQuery<ServiceIdPlayTimeshiftQuery>(
+        environment,
+        playQuery,
+        { serviceId, startAt },
+        {
+          fetchPolicy: 'network-only',
+        },
+      )
         .toPromise()
         .catch(() => {});
     }, refreshMs);
 
     return () => clearInterval(timer);
-    // variables は描画ごとに作り直すが、内容は serviceId と startAt だけで決まる。
   }, [environment, onAir, serviceId, startAt]);
   // now は、今の時刻。放送中の番組の長さを、再生している間も 1 秒ごとに伸ばす。
   const now = useNow(1000);

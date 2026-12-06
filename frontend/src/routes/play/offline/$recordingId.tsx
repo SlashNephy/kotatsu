@@ -1,6 +1,6 @@
 import { Alert, Anchor, Stack } from '@mantine/core';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { PageLoader, ProgramTitle } from '../../../futon';
@@ -191,20 +191,21 @@ function OfflineDuration({
   media: PlayerMedia | null;
   onDuration: (seconds: number) => void;
 }) {
+  // 渡された onDuration が変わっても、聞き直さずに最新のものを呼ぶ (#2626)。
+  const report = useEffectEvent(onDuration);
   useEffect(() => {
     if (media === null) {
       return;
     }
     const update = () => {
       if (Number.isFinite(media.duration) && media.duration > 0) {
-        onDuration(media.duration);
+        report(media.duration);
       }
     };
     media.addEventListener('durationchange', update);
     update();
 
     return () => media.removeEventListener('durationchange', update);
-    // onDuration は、画面の setState なので、変わらない。
   }, [media]);
 
   return null;

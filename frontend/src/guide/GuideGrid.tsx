@@ -1,7 +1,7 @@
 import { ActionIcon, Anchor, Box, Group, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BellRing, CalendarRange, CircleDot } from 'lucide-react';
 
 import classes from './GuideGrid.module.css';
@@ -176,28 +176,22 @@ export function GuideGrid({
   // 最初と、日付や scrollKey を変えたときに、scrollTime が上の方に来るようにスクロールする。
   // scrollTime がなければ、それまで見ていた時間帯 (その日の始まりからの経過時間) を、新しい日でも上端に出す。
   // 目盛りは日によって伸び方が違うので、位置ではなく時刻で合わせる。
-  // scrollTimeRef は、最新の scrollTime。日付を変えたときだけ動かすので、効果の依存には入れない。
-  const scrollTimeRef = useRef(scrollTime);
-  scrollTimeRef.current = scrollTime;
-  const scrollProgramRef = useRef(scrollProgram);
-  scrollProgramRef.current = scrollProgram;
-  const columnsRef = useRef(columns);
-  columnsRef.current = columns;
-  useEffect(() => {
+  // scrollToTarget は、今の scrollTime と番組とカラムで、スクロールの位置を決める。
+  // 日付や scrollKey を変えたときだけ動かすので、effect の依存に入れずに、最新の値を読む (#2626)。
+  const scrollToTarget = useEffectEvent(() => {
     const element = scroller.current;
     if (element === null) {
       return;
     }
-    const window = windowRef.current;
-    const time = scrollTimeRef.current;
+    const time = scrollTime;
     if (time !== null) {
       element.scrollTop = Math.max(timeToY(window, time) - 60 * minuteHeightOf(window) * 0.5, 0);
       // カラムは同じ幅で並ぶので、番組のカラムの番号から横の位置が決まる。
-      const programId = scrollProgramRef.current;
+      const programId = scrollProgram;
       const index =
         programId === undefined
           ? -1
-          : columnsRef.current.findIndex((column) =>
+          : columns.findIndex((column) =>
               column.programs.some((program) => program.id === programId),
             );
       if (index >= 0) {
@@ -206,6 +200,9 @@ export function GuideGrid({
     } else if (topOffset.current !== null) {
       element.scrollTop = timeToY(window, window.from + topOffset.current);
     }
+  });
+  useEffect(() => {
+    scrollToTarget();
   }, [day.from, scrollKey]);
 
   const visibleFrom = yToTime(window, viewport.top - overscanPixels);

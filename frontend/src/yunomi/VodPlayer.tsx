@@ -452,7 +452,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     pipWindow: shell.pip.window,
   });
   // データ放送を受け取っていない間は位置に合わせ、シークで飛んだら読み直す (上の dataStart)。
-  // dataBroadcast の状態を読むので、その宣言より後に置く。
+  // dataBroadcast の状態を読むので、その宣言より後に置く。受け取りを止めたときも、今の位置に合わせる。
   useEffect(() => {
     const previous = lastPosition.current;
     lastPosition.current = position;
@@ -461,7 +461,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     } else if (dataBroadcast.state === 'off') {
       setDataStart((current) => ({ at: position, loads: current.loads }));
     }
-  }, [position]);
+  }, [position, dataBroadcast.state]);
   // 再生速度は、video の要素を作り直したときにも当て直す。早回し (#1572) の間は、選んだ速さより速く再生する。
   const [chosenRate, setRate] = useState(1);
   // この端末でデコードする経路は等速だけなので、選んだ速さは、ほかの経路へ移ったときのために残しておく。
