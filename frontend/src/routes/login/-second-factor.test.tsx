@@ -46,3 +46,16 @@ describe('ログインの第二要素 (#2341)', () => {
     expect(screen.queryByRole('button', { name: 'リカバリーコードを使う' }) !== null).toBe(shown);
   });
 });
+
+describe('認証アプリのコードの欄 (#2626)', () => {
+  test('パスキーがなければ最初の欄へフォーカスを移し、欄のグループに上の説明を結び付け、欄には何桁目かの名前を付ける', async () => {
+    await open(['totp']);
+
+    const group = screen.getByRole('group', { name: '認証アプリのコード' });
+    const description = screen.getByText(/認証アプリに表示されている/);
+    expect(group.getAttribute('aria-describedby')).toBe(description.id);
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '1桁目' }));
+    expect(screen.getByRole('textbox', { name: '6桁目' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'PinInput' })).toBeNull();
+  });
+});

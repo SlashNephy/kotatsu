@@ -1,7 +1,7 @@
 import { Alert, Anchor, Button, Divider, PinInput, Stack, Text, TextInput } from '@mantine/core';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { ScanFace } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AuthError, authApi, type SecondFactor as Method } from '../../auth/api';
@@ -35,6 +35,8 @@ export const Route = createFileRoute('/login/second-factor')({
 // SecondFactor は、パスキー、認証アプリのコード、リカバリーコードのどれかで、ログインを完了させる画面。
 function SecondFactor() {
   const { t } = useTranslation();
+  // totpDescriptionId は、認証アプリのコードの説明の id。コードの欄の説明として結び付ける。
+  const totpDescriptionId = useId();
   const navigate = useNavigate();
   // 画面を直接開いたときは、登録した第二要素が分からないので、コードの入力を出す。
   const { methods = ['totp', 'recovery_code'] } = Route.useSearch();
@@ -131,7 +133,7 @@ function SecondFactor() {
               </Stack>
             ) : (
               <Stack gap={4}>
-                <Text size="sm" ta="center">
+                <Text id={totpDescriptionId} size="sm" ta="center">
                   {t('auth.secondFactor.totpDescription')}
                 </Text>
                 <PinInput
@@ -144,6 +146,15 @@ function SecondFactor() {
                   styles={{ root: { justifyContent: 'center' } }}
                   value={code}
                   onChange={setCode}
+                  // 説明を、欄を包むグループの説明として結び付ける。欄へフォーカスを移すと、上の説明が読み上げられないため。
+                  // 欄の aria-describedby は Mantine が上書きするので、グループに付ける。
+                  aria-describedby={totpDescriptionId}
+                  // 6 つの欄を見分けられるよう、何桁目かを名前にする。付けなければ、どの欄も Mantine の既定の「PinInput」になる。
+                  getInputProps={(index) => ({
+                    'aria-label': t('auth.secondFactor.totpDigit', { index: index + 1 }),
+                  })}
+                  // パスキーがなければ、この画面ですることはコードを打つことだけなので、最初の欄へフォーカスを移す (#2626)。
+                  // oxlint-disable-next-line jsx-a11y/no-autofocus -- パスワードの直後にコードを打つ画面で、打つ欄が決まっているため
                   autoFocus={!hasPasskey}
                 />
               </Stack>

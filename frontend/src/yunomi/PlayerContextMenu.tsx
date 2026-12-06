@@ -77,7 +77,9 @@ export function usePlayerContextMenu(commands: PlayerCommands): {
   const menu = (
     // メニューは操作バーと同じく扱い、開いている間は操作バーを隠さず、メニューの上のクリックや長押しを映像の操作にしない。
     // メニューの中のクリックとキーが、映像のクリック (再生と一時停止) とショートカットに伝わらないよう止める。
+    // この要素は伝わりを止めるだけで、操作も意味も持たないので、role="presentation" にする (#2626)。
     <div
+      role="presentation"
       style={{ display: 'contents' }}
       {...{ [controlsAttribute]: '' }}
       onClick={(event) => event.stopPropagation()}

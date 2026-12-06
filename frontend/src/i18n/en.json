@@ -227,6 +227,7 @@
     "secondFactor": {
       "title": "Two-factor authentication",
       "totpDescription": "Enter the 6-digit code shown in your authenticator app.",
+      "totpDigit": "Digit {{index}}",
       "totp": "Authenticator app code",
       "useRecoveryCode": "Use a recovery code",
       "recoveryCode": "Recovery code",

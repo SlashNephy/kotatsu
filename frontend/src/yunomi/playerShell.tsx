@@ -371,7 +371,10 @@ export function PlayerBox({
   children: ReactNode;
 }) {
   return (
+    // 映像のクリックとダブルクリックは、マウスのための近道で、同じ操作は操作バーのボタンとキーボードのショートカットにある。
+    // この要素はプレイヤーを包むだけで、意味を持たないので、role="presentation" にする (#2626)。
     <div
+      role="presentation"
       ref={inputs.boxRef}
       // 映像を右クリックすると、操作のメニューを出す (#1140)。
       onContextMenu={inputs.contextMenu.onContextMenu}

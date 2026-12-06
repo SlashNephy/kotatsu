@@ -225,6 +225,7 @@
     "secondFactor": {
       "title": "2段階認証",
       "totpDescription": "認証アプリに表示されている6桁のコードを入力してください。",
+      "totpDigit": "{{index}}桁目",
       "totp": "認証アプリのコード",
       "useRecoveryCode": "リカバリーコードを使う",
       "recoveryCode": "リカバリーコード",
