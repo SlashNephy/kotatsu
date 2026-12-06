@@ -102,32 +102,66 @@ describe('graphQLErrorDetails', () => {
         { message: 'weak', extensions: { code: 'BAD_USER_INPUT', reason: 'too_weak' } },
         { message: 'other', extensions: { code: 'INTERNAL' } },
       ]),
-      want: { code: 'BAD_USER_INPUT', reason: 'too_weak' },
+      want: { code: 'BAD_USER_INPUT', reason: 'too_weak', invalidKeywords: [] },
     },
     {
       name: 'reason のないエラー',
       error: relayError([{ message: 'reauth', extensions: { code: 'REAUTHENTICATION_REQUIRED' } }]),
-      want: { code: 'REAUTHENTICATION_REQUIRED', reason: undefined },
+      want: { code: 'REAUTHENTICATION_REQUIRED', reason: undefined, invalidKeywords: [] },
     },
     {
       name: 'GraphQL の処理に入る前に拒否されたエラー',
       error: new GraphQLRequestError('unauthenticated', 401, 'UNAUTHENTICATED'),
-      want: { code: 'UNAUTHENTICATED', reason: undefined },
+      want: { code: 'UNAUTHENTICATED', reason: undefined, invalidKeywords: [] },
     },
     {
       name: '文字列でない extensions は使わない',
       error: relayError([{ message: 'x', extensions: { code: 1, reason: null } }]),
-      want: { code: undefined, reason: undefined },
+      want: { code: undefined, reason: undefined, invalidKeywords: [] },
     },
     {
       name: 'GraphQL のエラーでないもの',
       error: new TypeError('Failed to fetch'),
-      want: { code: undefined, reason: undefined },
+      want: { code: undefined, reason: undefined, invalidKeywords: [] },
+    },
+    {
+      name: '条件のキーワードの行の誤りを取り出し、形の違う項目は破棄する (#2545)',
+      error: relayError([
+        {
+          message: 'invalid conditions',
+          extensions: {
+            code: 'BAD_USER_INPUT',
+            invalidKeywords: [
+              { list: 'keywords', index: 1, reason: 'missing closing ]' },
+              { list: 'excludeKeywords', index: 0, reason: 'missing closing )' },
+              { list: 'other', index: 0, reason: 'x' },
+              { list: 'keywords', index: '2', reason: 'x' },
+              { list: 'keywords', index: 3 },
+              null,
+            ],
+          },
+        },
+      ]),
+      want: {
+        code: 'BAD_USER_INPUT',
+        reason: undefined,
+        invalidKeywords: [
+          { list: 'keywords', index: 1, reason: 'missing closing ]' },
+          { list: 'excludeKeywords', index: 0, reason: 'missing closing )' },
+        ],
+      },
+    },
+    {
+      name: 'invalidKeywords が配列でなければ使わない',
+      error: relayError([
+        { message: 'x', extensions: { code: 'BAD_USER_INPUT', invalidKeywords: {} } },
+      ]),
+      want: { code: 'BAD_USER_INPUT', reason: undefined, invalidKeywords: [] },
     },
     {
       name: 'errors が null',
       error: relayError(null),
-      want: { code: undefined, reason: undefined },
+      want: { code: undefined, reason: undefined, invalidKeywords: [] },
     },
   ])('$name', ({ error, want }) => {
     expect(graphQLErrorDetails(error)).toEqual(want);
