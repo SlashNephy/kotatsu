@@ -32,7 +32,39 @@ export function SaveOfflineButton({ source, videoFormat }: Props) {
   return <SaveOffline source={source} />;
 }
 
-function SaveOffline({ source }: { source: SaveSource }) {
+// useSaveOffline は、「端末に保存」をメニューの項目などから始められるよう、保存できるかと、保存を始める関数を返す。
+// source が null の録画 (録画中など) と、保存しても見られない端末と録画では、保存できないとする。
+export function useSaveOffline(source: SaveSource | null, videoFormat: string) {
+  const support = offlineSupport(globalThis, detectCapabilities().convert, videoFormat);
+  const { saved, states } = useOfflineRecordings();
+  const state = source === null ? undefined : states.get(source.id);
+  const stored = source === null ? undefined : saved?.find((meta) => meta.id === source.id);
+
+  return {
+    // available は、保存を始める操作を出すかどうか。保存した後は、SaveOfflineStatus に再生と消す操作を出すので、出さない。
+    available: source !== null && support === 'supported' && stored === undefined,
+    // disabled は、保存した録画の一覧を読み込む前と、保存している間。
+    disabled: saved === null || state?.kind === 'saving',
+    save: () => {
+      if (source !== null) {
+        void saveRecording(source);
+      }
+    },
+  };
+}
+
+// SaveOfflineStatus は、「端末に保存」を始めた後の様子 (進み具合と中止、保存した録画の再生と消す操作、失敗) を出す。
+// 保存を始める操作は出さない。保存しても見られない端末と録画では、何も出さない。
+export function SaveOfflineStatus({ source, videoFormat }: Props) {
+  const support = offlineSupport(globalThis, detectCapabilities().convert, videoFormat);
+  if (support !== 'supported') {
+    return null;
+  }
+
+  return <SaveOffline source={source} withStart={false} />;
+}
+
+function SaveOffline({ source, withStart = true }: { source: SaveSource; withStart?: boolean }) {
   const { t } = useTranslation();
   const { saved, states } = useOfflineRecordings();
   const state = states.get(source.id);
@@ -100,16 +132,22 @@ function SaveOffline({ source }: { source: SaveSource }) {
     );
   }
 
+  if (!withStart && state?.kind !== 'error') {
+    return null;
+  }
+
   return (
     <Stack gap={4}>
-      <Button
-        variant="default"
-        leftSection={<HardDriveDownload size={16} aria-hidden />}
-        disabled={saved === null}
-        onClick={() => void saveRecording(source)}
-      >
-        {t('offline.save')}
-      </Button>
+      {withStart && (
+        <Button
+          variant="default"
+          leftSection={<HardDriveDownload size={16} aria-hidden />}
+          disabled={saved === null}
+          onClick={() => void saveRecording(source)}
+        >
+          {t('offline.save')}
+        </Button>
+      )}
       {state?.kind === 'error' && (
         <Alert
           color="red"

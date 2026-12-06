@@ -16,6 +16,7 @@ import {
   TagsInput,
   Text,
   Title,
+  useMatches,
 } from '@mantine/core';
 import { distinctVideoLabels } from '../../recordings/videoFormat';
 import { distinctTunerNames } from '../../recordings/tuners';
@@ -39,6 +40,7 @@ import {
   ExternalLink,
   Files,
   Gauge,
+  HardDriveDownload,
   Lock,
   ListVideo,
   LockOpen,
@@ -88,7 +90,8 @@ import { zonedFormat } from '../../futon';
 import { useDataChanges } from '../../changes/DataChanges';
 import type { ChangeChannel } from '../../changes/dataChanges';
 import { failureKey } from '../../recordings/failureReason';
-import { SaveOfflineButton } from '../../offline/SaveOfflineButton';
+import { SaveOfflineStatus, useSaveOffline } from '../../offline/SaveOfflineButton';
+import type { SaveSource } from '../../offline/store';
 import { readableParams } from '../../futon/readableId';
 import { NextEpisodes } from '../../recordings/NextEpisodes';
 
@@ -468,6 +471,24 @@ function Recording({ recordingId }: { recordingId: string }) {
   const others = recording.files.filter((file) => file.kind === 'OTHER' && file.url != null);
   const failed = (errors: readonly unknown[] | null | undefined) =>
     errors != null && errors.length > 0;
+  // saveSource は、端末に保存する録画 (#480)。録画を終えた録画だけを保存できる。
+  const saveSource: SaveSource | null =
+    segments.length > 0 && recording.state !== 'RECORDING' && recording.recordedUntil != null
+      ? {
+          id: recording.id,
+          name: recording.name,
+          serviceName: recording.service.name,
+          startAt: recording.startAt,
+          endAt: recording.endAt,
+          recordedFrom: recording.recordedFrom,
+          recordedUntil: recording.recordedUntil,
+          gaps: recording.gaps,
+          streamUrl: recording.streamUrl,
+          // 実況のチャンネルのない局では、過去ログを読まない (設計書 7.4)。
+          jikkyoCommentsUrl: recording.service.jikkyo == null ? null : recording.jikkyoCommentsUrl,
+          files: recording.files,
+        }
+      : null;
 
   return (
     <Grid>
@@ -520,6 +541,17 @@ function Recording({ recordingId }: { recordingId: string }) {
                   </Menu>
                 )}
               </Button.Group>
+              {/* 録画を終えた録画を、セグメントをつないだ 1 つのファイルとして保存させる。録画中は長さが決まらないので出さない。
+                  管理者が録画のダウンロードを有効にしていなければ、「端末に保存」だけを出す (#1762)。 */}
+              <DownloadButtons
+                href={
+                  recording.state !== 'RECORDING' && data.systemSettings.recordingDownloadsEnabled
+                    ? `${recording.streamUrl}?download=1`
+                    : null
+                }
+                saveSource={saveSource}
+                videoFormat={recording.videoFormat}
+              />
               {/* 作り直しや解析のような、たまにしか使わない操作は、「再生」の右の三点のメニューにまとめる。 */}
               {canEdit && recording.state !== 'RECORDING' && (
                 <Menu position="bottom-end" withinPortal>
@@ -647,21 +679,6 @@ function Recording({ recordingId }: { recordingId: string }) {
           <Modal opened={streamURL.shown} onClose={streamURL.hide} title={t('streamURL.label')}>
             <ExternalStreamURLResult issued={streamURL.issued} error={streamURL.error} />
           </Modal>
-          {/* 録画を終えた録画を、セグメントをつないだ 1 つのファイルとして保存させる。録画中は長さが決まらないので出さない。
-              管理者が録画のダウンロードを有効にしていなければ出さない (#1762)。 */}
-          {segments.length > 0 &&
-            recording.state !== 'RECORDING' &&
-            data.systemSettings.recordingDownloadsEnabled && (
-              <Button
-                variant="default"
-                leftSection={<Download size={16} aria-hidden />}
-                component="a"
-                href={`${recording.streamUrl}?download=1`}
-                download
-              >
-                {t('recordings.download')}
-              </Button>
-            )}
           {/* ダウンロードした TS と組で使う、TvtPlay の CM のチャプターのファイル (#1737)。CM の区間がなければ、飛ばすところがないので出さない。 */}
           {segments.length > 0 &&
             recording.state !== 'RECORDING' &&
@@ -678,29 +695,10 @@ function Recording({ recordingId }: { recordingId: string }) {
                 {t('recordings.downloadTvtplayChapter')}
               </Button>
             )}
-          {/* 録画を終えた録画を端末に保存し、サーバーにつながらなくても見られるようにする (#480)。 */}
-          {segments.length > 0 &&
-            recording.state !== 'RECORDING' &&
-            recording.recordedUntil != null && (
-              <SaveOfflineButton
-                videoFormat={recording.videoFormat}
-                source={{
-                  id: recording.id,
-                  name: recording.name,
-                  serviceName: recording.service.name,
-                  startAt: recording.startAt,
-                  endAt: recording.endAt,
-                  recordedFrom: recording.recordedFrom,
-                  recordedUntil: recording.recordedUntil,
-                  gaps: recording.gaps,
-                  streamUrl: recording.streamUrl,
-                  // 実況のチャンネルのない局では、過去ログを読まない (設計書 7.4)。
-                  jikkyoCommentsUrl:
-                    recording.service.jikkyo == null ? null : recording.jikkyoCommentsUrl,
-                  files: recording.files,
-                }}
-              />
-            )}
+          {/* 端末に保存している間の進み具合と、保存した録画の再生と消す操作 (#480)。保存は「ダウンロード」の ▾ のメニューから始める。 */}
+          {saveSource !== null && (
+            <SaveOfflineStatus source={saveSource} videoFormat={recording.videoFormat} />
+          )}
         </Stack>
       </Grid.Col>
       <Grid.Col span={{ base: 12, md: 7 }}>
@@ -1126,5 +1124,84 @@ function CardHeading({ icon: Icon, children }: { icon: LucideIcon; children: Rea
         {children}
       </Text>
     </Group>
+  );
+}
+
+type DownloadButtonsProps = {
+  // href は、録画を 1 つのファイルとして保存させる URL。ダウンロードを出さないときは null。
+  href: string | null;
+  saveSource: SaveSource | null;
+  videoFormat: string;
+};
+
+// DownloadButtons は、「再生」の右に置く「ダウンロード」と、その ▾ のメニューの「端末に保存」(#480)。
+// ダウンロードを出さないときは、「端末に保存」をボタンで出す。どちらもできなければ、何も出さない。
+// スマートフォンの幅 (576px 未満) では、「再生」と三点のメニューと 1 行に収めるため、「ダウンロード」を絵だけにする。
+function DownloadButtons({ href, saveSource, videoFormat }: DownloadButtonsProps) {
+  const { t } = useTranslation();
+  const offline = useSaveOffline(saveSource, videoFormat);
+  const narrow = useMatches({ base: true, xs: false });
+  if (href === null) {
+    if (!offline.available) {
+      return null;
+    }
+
+    return (
+      <Button
+        variant="default"
+        flex={1}
+        leftSection={<HardDriveDownload size={16} aria-hidden />}
+        disabled={offline.disabled}
+        onClick={offline.save}
+      >
+        {t('offline.save')}
+      </Button>
+    );
+  }
+
+  return (
+    <Button.Group flex={narrow ? undefined : 1}>
+      {narrow ? (
+        <Button
+          variant="default"
+          px={10}
+          component="a"
+          href={href}
+          download
+          aria-label={t('recordings.download')}
+        >
+          <Download size={16} aria-hidden />
+        </Button>
+      ) : (
+        <Button
+          variant="default"
+          flex={1}
+          leftSection={<Download size={16} aria-hidden />}
+          component="a"
+          href={href}
+          download
+        >
+          {t('recordings.download')}
+        </Button>
+      )}
+      {offline.available && (
+        <Menu position="bottom-end" withinPortal>
+          <Menu.Target>
+            <Button variant="default" px={8} aria-label={t('recordings.downloadOptions')}>
+              <ChevronDown size={16} aria-hidden />
+            </Button>
+          </Menu.Target>
+          <Menu.Dropdown>
+            <Menu.Item
+              leftSection={<HardDriveDownload size={16} aria-hidden />}
+              disabled={offline.disabled}
+              onClick={offline.save}
+            >
+              {t('offline.save')}
+            </Menu.Item>
+          </Menu.Dropdown>
+        </Menu>
+      )}
+    </Button.Group>
   );
 }
