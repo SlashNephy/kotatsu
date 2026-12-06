@@ -413,7 +413,7 @@ function Reservations({ range }: { range: { now: number; from: string; to: strin
   // selecting は、まとめて操作する予約を選んでいるかどうか。selected は、選んだ予約の ID (#471)。
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const reservations: Reservation[] = [
+  const loaded: Reservation[] = [
     ...data.reservations.edges.map((edge) => edge.node),
     ...(extra?.nodes ?? []),
   ]
@@ -426,14 +426,22 @@ function Reservations({ range }: { range: { now: number; from: string; to: strin
   // 問い合わせる時間帯は開いた時刻で決めたまま、放送中や録画中は、予約の始まりと終わりの時刻に今の時刻で決め直す (#2556)。
   const list = useRef<HTMLDivElement | null>(null);
   const now = useNowAt(
-    reservations.flatMap((reservation) => [reservation.startAt, reservation.endAt]),
+    loaded.flatMap((reservation) => [reservation.startAt, reservation.endAt]),
     nowMaxWaitMs,
     list,
   );
+  // 開いたまま終わりを過ぎた予約は終わっていない予約の一覧なので出さず、件数やまとめての操作にも含めない (#2556)。
+  const reservations = loaded.filter((reservation) => reservation.endMs > now);
+  // isRecording は、予約がいま録画中かどうか。録画中の予約は録画を止めないよう選べない (#471)。
+  // 選んだ後に録画が始まった予約も、まとめての操作の対象から外す (#2556)。
+  const isRecording = (reservation: Reservation) =>
+    reservation.startMs <= now &&
+    reservation.enabled &&
+    reservation.assignment.state !== 'CONFLICT';
   // targets は、まとめて操作する予約の ID。選んだ予約のうち、いま一覧に出しているものだけにする。
   // 選んだ後に絞り込みを変えたり、行を個別に消したりしても、見えていない予約を操作しないためである。
   const targets = reservations
-    .filter((reservation) => selected.has(reservation.id))
+    .filter((reservation) => selected.has(reservation.id) && !isRecording(reservation))
     .map((reservation) => reservation.id);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [bulkResult, setBulkResult] = useState<{
@@ -505,10 +513,7 @@ function Reservations({ range }: { range: { now: number; from: string; to: strin
     });
   };
   // 放送中の予約は、日付の見出しの前にまとめる。始まった日が前の日でも、いま録っていると分かるようにする。
-  // 開いたまま終わりを過ぎた予約は終わっていない予約の一覧なので出さない (#2556)。
-  const onAir = reservations.filter(
-    (reservation) => reservation.startMs <= now && reservation.endMs > now,
-  );
+  const onAir = reservations.filter((reservation) => reservation.startMs <= now);
   const groups = groupByDay(reservations.filter((reservation) => reservation.startMs > now));
   const attention = reservations.filter((reservation) =>
     needsAttention(reservation.assignment.state, reservation.enabled),
@@ -525,7 +530,7 @@ function Reservations({ range }: { range: { now: number; from: string; to: strin
       selection={
         selecting
           ? {
-              checked: selected.has(reservation.id),
+              checked: selected.has(reservation.id) && !isRecording(reservation),
               onToggle: () => toggleSelected(reservation.id),
             }
           : undefined

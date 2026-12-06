@@ -63,8 +63,14 @@ describe('開いたまま予約の始まりと終わりを過ぎる (#2556)', ()
       false,
     );
 
+    // 選んでおいた予約は、録画が始まったら選ぶのをやめ、まとめての操作の対象から外す。
+    fireEvent.click(checkbox()!);
+    expect(screen.getByRole('button', { name: '選んだ1件を無効にする' })).toBeTruthy();
+
     await wakeAt(program.start + 60_000);
     expect(checkbox()).toHaveProperty('disabled', true);
+    expect(checkbox()).toHaveProperty('checked', false);
+    expect(screen.queryByRole('button', { name: '選んだ1件を無効にする' })).toBeNull();
 
     await wakeAt(program.end + 60_000);
     expect(checkbox()).toBeNull();
