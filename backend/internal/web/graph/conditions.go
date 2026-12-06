@@ -32,8 +32,10 @@ func toConditions(in *model.ProgramConditionsInput) (*match.Conditions, error) {
 		Marks:              nonNil(in.Marks),
 		ExcludeMarks:       nonNil(in.ExcludeMarks),
 	}
+	// 誤りはそのまま返す。BAD_USER_INPUT にするのは、エラーの表し方 (domainError) が決める。
+	// キーワードの行の誤り (#2545) を、extensions に入れるため。
 	if err := conditions.Validate(); err != nil {
-		return nil, NewError(CodeBadUserInput, err.Error())
+		return nil, err
 	}
 
 	return conditions, nil

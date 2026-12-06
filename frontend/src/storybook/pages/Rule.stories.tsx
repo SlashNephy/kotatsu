@@ -123,7 +123,7 @@ function withGroup(root: DemoRoot) {
 
 const body = within(document.body);
 
-// clickDelete は、ルールを消すボタンを押す。キーワードの行を消すボタン (アイコンだけで、名前が同じ「削除」) は押さない。
+// clickDelete は、ルールを消すボタンを押す。時間帯の行を消すボタン (アイコンだけで、名前が同じ「削除」) は押さない。
 async function clickDelete(canvas: { findAllByRole: typeof body.findAllByRole }) {
   const buttons = await canvas.findAllByRole('button', { name: '削除' });
   const button = buttons.find((candidate) => candidate.textContent?.trim() === '削除');
@@ -177,7 +177,7 @@ export const CreateError: Story = {
     // 新しいルールには、キーワードの行がない。含めるキーワードの欄 (最初の「キーワードを追加」) に行を足す。
     const [addKeyword] = canvas.getAllByRole('button', { name: 'キーワードを追加' });
     await userEvent.click(addKeyword!);
-    const keyword = await canvas.findByRole('textbox', { name: '含めるキーワード' });
+    const keyword = await canvas.findByRole('textbox', { name: '含めるキーワード（1行目）' });
     await userEvent.type(keyword, 'こたつ');
     await userEvent.click(canvas.getByRole('button', { name: '保存' }));
   },

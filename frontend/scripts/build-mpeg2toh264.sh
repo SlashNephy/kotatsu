@@ -10,7 +10,8 @@
 # 置くもの:
 #   frontend/vendor/<名前>/player  @<名前>/player (MIT)。変換のワーカーを含む
 #   frontend/vendor/<名前>/yadif   @<名前>/yadif (LGPL-2.1-or-later)。差し替えられるよう、別のパッケージのままにする
-#   frontend/public/<名前>/        変換に使う WebAssembly と、yadif のライセンス文書とソースの入手先。明示的な URL で配信する
+#   frontend/public/<名前>/        変換に使う WebAssembly と、yadif のソースの入手先 (yadif-SOURCE)。明示的な URL で配信する。
+#                                  ライセンス文書と修正のパッチは、画面のビルドが vendor/ から隣に置く (#2652)
 set -euo pipefail
 # 修正がすべて上流に入り、patches/ が空になっても動くようにする。
 shopt -s nullglob
@@ -94,13 +95,9 @@ copy_package yadif LGPL-2.1-or-later
 rm -rf "$public"
 mkdir -p "$public"
 cp "$src/packages/player/wasm/mpeg2toh264_wasm_bg.wasm" "$public/mpeg2toh264_wasm_bg.wasm"
-cp "$src/LICENSE" "$public/LICENSE"
 # yadif は LGPL なので、配信する SPA に、ライセンス文書とソースの入手先を含める (付録 B)。
-cp "$src/packages/yadif/LICENSE" "$public/yadif-LICENSE"
-# 上流に変更を加えて配信するので、当てた修正も、ソースの一部として一緒に置く。
-for patch in "$vendor"/patches/*.patch; do
-  cp "$patch" "$public/"
-done
+# ライセンス文書 (LICENSE、yadif-LICENSE) と、当てた修正 (*.patch) は、vendor/ にあるものを、画面のビルドが
+# この隣に置く (vite.config.ts の mpeg2toh264Sources、#2652)。同じファイルを public/ にコミットしないよう、ここでは作らない。
 cat >"$public/yadif-SOURCE" <<EOF
 @$name/yadif (LGPL-2.1-or-later) is built from the following source,
 with the .patch files next to this file applied in name order.

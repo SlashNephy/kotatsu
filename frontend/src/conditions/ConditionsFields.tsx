@@ -26,6 +26,7 @@ import {
   emptyKeyword,
   keywordFields,
   type ConditionsForm,
+  type KeywordErrors,
   type KeywordField,
   type KeywordMatch,
   type KeywordRow,
@@ -72,6 +73,8 @@ export type ServiceOption = {
 type Props = {
   value: ConditionsForm;
   onChange: (patch: Partial<ConditionsForm>) => void;
+  // keywordErrors は、キーワードの行ごとの誤り (#2545)。番組の検索が、tenban の返した誤りを渡す。
+  keywordErrors?: KeywordErrors;
   // hasServices が false の種別 (上流から消えていないサービスを持たない種別) は、選んでいるときだけ選択肢に残す (#1973)。
   channelTypes: readonly { type: string; displayName: string; hasServices?: boolean }[];
   services: readonly ServiceOption[];
@@ -79,7 +82,13 @@ type Props = {
 
 // ConditionsFields は、番組の条件の入力欄 (設計書 3.5)。キーワード、放送局、ジャンル、スケジュールのカードを並べる。
 // 番組の検索とルールの編集で、同じものを使う。
-export function ConditionsFields({ value, onChange, channelTypes, services }: Props) {
+export function ConditionsFields({
+  value,
+  onChange,
+  channelTypes,
+  services,
+  keywordErrors,
+}: Props) {
   const { t } = useTranslation();
 
   return (
@@ -101,6 +110,7 @@ export function ConditionsFields({ value, onChange, channelTypes, services }: Pr
             icon={<Search size={16} aria-hidden />}
             rows={value.keywords}
             onChange={(keywords) => onChange({ keywords })}
+            errors={keywordErrors?.keywords}
           />
           <KeywordRows
             label={t('rules.excludeKeywords')}
@@ -108,6 +118,7 @@ export function ConditionsFields({ value, onChange, channelTypes, services }: Pr
             icon={<SearchX size={16} aria-hidden />}
             rows={value.excludeKeywords}
             onChange={(excludeKeywords) => onChange({ excludeKeywords })}
+            errors={keywordErrors?.excludeKeywords}
           />
           <MarkChips
             marks={value.marks}
@@ -231,6 +242,8 @@ type KeywordRowsProps = {
   fields?: readonly KeywordField[];
   // newRow は、行を足したときの初めの値。
   newRow?: () => KeywordRow;
+  // errors は、行ごとの誤りの理由 (#2545)。行と同じ並びで、誤りのない行は undefined。誤りは、その行の語の欄の下に出す。
+  errors?: readonly (string | undefined)[];
 };
 
 // MarkChips は、番組名の囲み文字 (新、字など) を選ぶ欄。テーブルの囲み文字をすべてチップで並べ、
@@ -393,6 +406,7 @@ export function KeywordRows({
   onChange,
   fields = keywordFields,
   newRow = emptyKeyword,
+  errors = [],
 }: KeywordRowsProps) {
   const { t } = useTranslation();
   const change = (index: number, patch: Partial<KeywordRow>) =>
@@ -449,20 +463,30 @@ export function KeywordRows({
       {rows.map((row, index) => (
         // 狭い幅にも収まるよう、1 行目に語と消すボタン、2 行目に照合のしかたを並べる。
         <Stack key={index} gap={8}>
-          <Group gap="xs" wrap="nowrap">
+          {/* 誤りを欄の下に出すと行が高くなるので、消すボタンは上に寄せ、欄の高さ (36px) の中央に置く (#2545)。 */}
+          <Group gap="xs" wrap="nowrap" align="flex-start">
             <TextInput
-              aria-label={label}
+              // 行が複数あっても見分けられるよう、何行目かを名前に含める (#2545)。
+              aria-label={t('rules.keywordRow', { label, index: index + 1 })}
+              // 誤りは、欄の下に出し、Mantine が欄を不正とし、説明として結び付ける (#2545)。
+              error={
+                errors[index] === undefined
+                  ? undefined
+                  : t('rules.keywordRowError', { reason: errors[index] })
+              }
               data-keyword-text
               leftSection={icon}
               value={row.text}
               onChange={(e) => change(index, { text: e.currentTarget.value })}
               style={{ flex: 1 }}
-              ff={row.regexp ? 'monospace' : undefined}
+              // 等幅にするのは語の欄だけにし、欄の下の誤りの文には当てない。
+              styles={{ input: { fontFamily: row.regexp ? 'monospace' : undefined } }}
             />
             <ActionIcon
               variant="subtle"
               color="gray"
-              aria-label={t('rules.removeRow')}
+              mt={4}
+              aria-label={t('rules.removeKeywordRow', { label, index: index + 1 })}
               onClick={() => {
                 removedAt.current = index;
                 onChange(rows.filter((_, i) => i !== index));

@@ -31,22 +31,60 @@ export type GraphQLErrorDetails = {
   code: string | undefined;
   // reason は、パスワードの規定に当たったときの理由 (too_weak など)。
   reason: string | undefined;
+  // invalidKeywords は、条件のキーワードの行の誤り (#2545)。list は一覧の名前、index は送った行の中の位置。
+  invalidKeywords: InvalidKeyword[];
+};
+
+// InvalidKeyword は、条件のキーワードの行の誤り (#2545)。
+export type InvalidKeyword = {
+  list: 'keywords' | 'excludeKeywords';
+  index: number;
+  reason: string;
 };
 
 type RelaySourceError = {
-  source?: { errors?: { extensions?: { code?: unknown; reason?: unknown } }[] | null };
+  source?: {
+    errors?:
+      | { extensions?: { code?: unknown; reason?: unknown; invalidKeywords?: unknown } }[]
+      | null;
+  };
 };
+
+// invalidKeywordsOf は、extensions.invalidKeywords を読む。形の違う項目は破棄する。
+function invalidKeywordsOf(value: unknown): InvalidKeyword[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value.flatMap((item: unknown) => {
+    const entry = item as { list?: unknown; index?: unknown; reason?: unknown } | null;
+    const list = entry?.list;
+    if (
+      (list !== 'keywords' && list !== 'excludeKeywords') ||
+      typeof entry?.index !== 'number' ||
+      typeof entry.reason !== 'string'
+    ) {
+      return [];
+    }
+
+    return [{ list, index: entry.index, reason: entry.reason }];
+  });
+}
 
 // graphQLErrorDetails は、query や mutation が失敗したエラーから、最初の GraphQL のエラーの extensions を取り出す。
 // Relay は、data のない応答を、source.errors に GraphQL のエラーを持つ Error にして投げる。
 export function graphQLErrorDetails(error: unknown): GraphQLErrorDetails {
   if (error instanceof GraphQLRequestError) {
-    return { code: error.code, reason: undefined };
+    return { code: error.code, reason: undefined, invalidKeywords: [] };
   }
   const extensions = (error as RelaySourceError | null)?.source?.errors?.[0]?.extensions;
   const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
 
-  return { code: text(extensions?.code), reason: text(extensions?.reason) };
+  return {
+    code: text(extensions?.code),
+    reason: text(extensions?.reason),
+    invalidKeywords: invalidKeywordsOf(extensions?.invalidKeywords),
+  };
 }
 
 type ErrorBody = {
