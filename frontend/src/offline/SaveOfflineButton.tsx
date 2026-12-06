@@ -107,6 +107,11 @@ function SaveOffline({ source, withStart = true }: { source: SaveSource; withSta
     );
   }
   if (stored !== undefined) {
+    // 録画の詳細では保存した録画の大きさを品質の数の前に出すので、ここには何も出さない。
+    if (!withStart) {
+      return null;
+    }
+
     return (
       <Stack gap={4}>
         <Group gap="xs">

@@ -459,9 +459,11 @@ function Recording({ recordingId }: { recordingId: string }) {
   const streamURL = useExternalStreamURL(node?.__typename === 'Recording' ? node.id : '');
   // savedOffline は、この録画をこの端末にオフライン保存したかどうか。保存していれば、「再生」を「オフライン再生」にする (#480)。
   const { saved: offlineSaved } = useOfflineRecordings();
-  const savedOffline =
-    node?.__typename === 'Recording' &&
-    (offlineSaved?.some((meta) => meta.id === node.id) ?? false);
+  const offlineMeta =
+    node?.__typename === 'Recording'
+      ? offlineSaved?.find((meta) => meta.id === node.id)
+      : undefined;
+  const savedOffline = offlineMeta !== undefined;
   if (node?.__typename !== 'Recording') {
     throw new RecordingNotFoundError();
   }
@@ -726,7 +728,7 @@ function Recording({ recordingId }: { recordingId: string }) {
                 {t('recordings.downloadTvtplayChapter')}
               </Button>
             )}
-          {/* 端末に保存している間の進み具合と、保存した録画の再生と消す操作 (#480)。保存は「再生」の右の「オフライン保存」から始める。 */}
+          {/* オフライン保存している間の進み具合と、失敗の知らせ (#480)。保存は「再生」の右の「オフライン保存」から始める。 */}
           {saveSource !== null && (
             <SaveOfflineStatus source={saveSource} videoFormat={recording.videoFormat} />
           )}
@@ -841,6 +843,8 @@ function Recording({ recordingId }: { recordingId: string }) {
             <Stack gap={4}>
               <CardHeading icon={Gauge}>{t('recordings.quality')}</CardHeading>
               <Text size="sm">
+                {/* オフライン保存した録画では保存した大きさを品質の数の前に出す。 */}
+                {offlineMeta !== undefined && `${formatBytes(offlineMeta.size)} ・ `}
                 {t('recordings.qualityCounts', {
                   drops: recording.drops,
                   errors: recording.errors,
