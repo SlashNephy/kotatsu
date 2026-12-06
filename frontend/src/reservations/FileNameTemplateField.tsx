@@ -69,6 +69,15 @@ export function FileNameTemplateField({
   const [program, setProgram] = useState(sampleProgram);
   // 候補から消えた番組を選んだままにしない。
   const programId = programs.some((p) => p.id === program) ? program : null;
+  // 変えられない利用者 (閲覧者) は、プレビューを使えないので求めない。
+  const template = value === '' ? (fallback ?? '') : value;
+  const preview = usePreview(template, programId, !disabled);
+  // テンプレートの構文の誤りは入力のエラーとして結び付ける (#2552)。保存できない理由があれば、そちらを先に出す。
+  // 空のときに当てはめる既定値の誤りは、この欄の入力の誤りではないので、不正としない。
+  const templateError =
+    value !== '' && preview.result?.kind === 'invalid'
+      ? t('fileNameTemplate.invalid', { error: preview.result.error })
+      : undefined;
 
   // insert は、カーソルの位置に snippet を差し込む。
   const insert = (snippet: string) => {
@@ -98,13 +107,17 @@ export function FileNameTemplateField({
             onCommit?.(event.currentTarget.value);
           }
         }}
-        error={error}
+        error={error ?? templateError}
         disabled={disabled}
       />
       <Group gap="xs" align="center" wrap="nowrap">
         {/* 変えられない利用者 (閲覧者) は、プレビューを使えないので出さない。 */}
         {!disabled && (
-          <Preview template={value === '' ? (fallback ?? '') : value} program={programId} />
+          <Preview
+            result={preview.result}
+            loading={preview.loading}
+            inputInvalid={templateError !== undefined}
+          />
         )}
         {programs.length > 0 && (
           <Select
@@ -181,17 +194,22 @@ function WithDefault(props: Omit<Props, 'fallback'>) {
   );
 }
 
-// Preview は、テンプレートを当てはめたファイル名か、テンプレートの誤りを示す。
-function Preview({ template, program }: { template: string; program: string | null }) {
-  const { t } = useTranslation();
+// PreviewResult は、プレビューの結果。テンプレートの誤り (invalid) と、問い合わせの失敗 (failed) を分ける (#2552)。
+// template は、その結果を求めたテンプレート。入力が変わった後に、前のテンプレートの結果を使わないために持つ。
+type PreviewResult = { template: string } & (
+  | { kind: 'ok'; fileName: string | null }
+  | { kind: 'invalid'; error: string }
+  | { kind: 'failed' }
+);
+
+// usePreview は、入力が止まったら、テンプレートを当てはめたファイル名をサーバーで求める。enabled でなければ求めない。
+function usePreview(template: string, program: string | null, enabled: boolean) {
   const environment = useRelayEnvironment();
-  const [result, setResult] = useState<{ fileName: string | null; error: string | null } | null>(
-    null,
-  );
+  const [result, setResult] = useState<PreviewResult | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (template.trim() === '') {
+    if (!enabled || template.trim() === '') {
       setLoading(false);
       setResult(null);
 
@@ -210,15 +228,17 @@ function Preview({ template, program }: { template: string; program: string | nu
         .then(
           (data) => {
             if (!cancelled && data !== undefined) {
-              setResult({
-                fileName: data.previewFileName.fileName ?? null,
-                error: data.previewFileName.error ?? null,
-              });
+              const error = data.previewFileName.error ?? null;
+              setResult(
+                error === null
+                  ? { template, kind: 'ok', fileName: data.previewFileName.fileName ?? null }
+                  : { template, kind: 'invalid', error },
+              );
             }
           },
           () => {
             if (!cancelled) {
-              setResult({ fileName: null, error: t('fileNameTemplate.previewError') });
+              setResult({ template, kind: 'failed' });
             }
           },
         )
@@ -233,15 +253,41 @@ function Preview({ template, program }: { template: string; program: string | nu
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [template, program, environment, t]);
+  }, [template, program, enabled, environment]);
 
-  if (result === null) {
+  // 入力が変わってから次の結果が来るまでは、前のテンプレートの結果を使わない。
+  return { result: result?.template === template ? result : null, loading };
+}
+
+// Preview は、テンプレートを当てはめたファイル名か、ファイル名の例を求められなかったことを示す。
+// テンプレートの誤りは入力したテンプレートなら入力欄のエラーとして出すので、ここでは出さない (inputInvalid)。
+// 空のときに当てはめる既定値の誤りは、入力の誤りではないので、ここに出す。
+function Preview({
+  result,
+  loading,
+  inputInvalid,
+}: {
+  result: PreviewResult | null;
+  loading: boolean;
+  inputInvalid: boolean;
+}) {
+  const { t } = useTranslation();
+
+  if (result === null || (result.kind === 'invalid' && inputInvalid)) {
     return loading ? <Loader size="xs" /> : null;
   }
-  if (result.error != null) {
+  if (result.kind === 'invalid') {
     return (
-      <Text size="xs" c="red" role="alert" style={{ flex: 1 }}>
+      <Text size="xs" c="red" style={{ flex: 1 }}>
         {t('fileNameTemplate.invalid', { error: result.error })}
+      </Text>
+    );
+  }
+  if (result.kind === 'failed') {
+    // 通信の失敗はテンプレートの誤りではないので、入力を不正としない。
+    return (
+      <Text size="xs" c="dimmed" style={{ flex: 1 }}>
+        {t('fileNameTemplate.previewError')}
       </Text>
     );
   }
