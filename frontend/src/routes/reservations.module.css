@@ -52,6 +52,12 @@
   opacity: 0.6;
 }
 
+/* 無効の予約でも、フォーカスの輪を背景と見分けられるよう、フォーカスがある間は薄くしない (#2542)。
+   無効であることは、行の中の文字で分かる。 */
+.row[data-disabled]:focus-within {
+  opacity: 1;
+}
+
 /* 予約の種類のアイコン。文字より控えめな色にする。 */
 .kind {
   display: flex;
@@ -75,8 +81,9 @@
   outline: none;
 }
 
+/* フォーカスの輪はほかの部品と同じ色にする。ライトテーマでは背景との比が 3:1 に届く濃いみかん色になる (#2542)。 */
 .link:focus-visible::after {
-  outline: 2px solid var(--mantine-primary-color-filled);
+  outline: 2px solid var(--kotatsu-focus-ring, var(--mantine-primary-color-filled));
   outline-offset: -2px;
 }
 

@@ -11,8 +11,9 @@
   }
 }
 
+/* フォーカスの輪はほかの部品と同じ色にする。ライトテーマでは背景との比が 3:1 に届く濃いみかん色になる (#2542)。 */
 .row:focus-visible {
-  outline: 2px solid var(--mantine-primary-color-filled);
+  outline: 2px solid var(--kotatsu-focus-ring, var(--mantine-primary-color-filled));
   outline-offset: 2px;
 }
 
