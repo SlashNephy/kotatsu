@@ -59,3 +59,10 @@ describe('認証アプリのコードの欄 (#2626)', () => {
     expect(screen.queryByRole('textbox', { name: 'PinInput' })).toBeNull();
   });
 });
+
+test('パスキーがあれば、コードの欄へフォーカスを移さない (#2626)', async () => {
+  await open(['passkey', 'totp']);
+
+  expect(screen.getByRole('textbox', { name: '1桁目' })).toBeTruthy();
+  expect(document.activeElement).not.toBe(screen.getByRole('textbox', { name: '1桁目' }));
+});
