@@ -642,8 +642,11 @@ function Recording({ recordingId }: { recordingId: string }) {
               )}
             </Text>
           )}
-          {/* 外部プレイヤー用の URL は、TS のセグメントを流す。セグメントのない取り込んだ録画では、「再生」ごと出さない。 */}
-          <ExternalStreamURLResult issued={streamURL.issued} error={streamURL.error} />
+          {/* 外部プレイヤー用の URL は、TS のセグメントを流す。セグメントのない取り込んだ録画では、「再生」ごと出さない。
+              発行した URL はボタンの並びを押し下げないよう、ダイアログで出す。 */}
+          <Modal opened={streamURL.shown} onClose={streamURL.hide} title={t('streamURL.label')}>
+            <ExternalStreamURLResult issued={streamURL.issued} error={streamURL.error} />
+          </Modal>
           {/* 録画を終えた録画を、セグメントをつないだ 1 つのファイルとして保存させる。録画中は長さが決まらないので出さない。
               管理者が録画のダウンロードを有効にしていなければ出さない (#1762)。 */}
           {segments.length > 0 &&

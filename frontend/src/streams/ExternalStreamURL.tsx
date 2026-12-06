@@ -24,6 +24,7 @@ type Props = {
 
 // useExternalStreamURL は、VLC や mpv で開く、署名付きの映像の URL を発行する (設計書 7.6)。
 // 発行のボタンを置く場所 (録画の詳細の「再生」のメニューなど) と、発行した URL を出す場所を分けられるよう、状態だけを持つ。
+// shown は、発行の結果 (URL か失敗) を出すダイアログを開いているかどうか。閉じても結果は消さず、閉じる間も中身を出しておく。
 export function useExternalStreamURL(target: string) {
   const [create, creating] = useMutation<ExternalStreamURLMutation>(graphql`
     mutation ExternalStreamURLMutation($target: ID!) {
@@ -35,6 +36,7 @@ export function useExternalStreamURL(target: string) {
   `);
   const [issued, setIssued] = useState<IssuedStreamURL | null>(null);
   const [error, setError] = useState(false);
+  const [shown, setShown] = useState(false);
   const issue = () => {
     setError(false);
     create({
@@ -42,6 +44,7 @@ export function useExternalStreamURL(target: string) {
       onCompleted: (response, errors) => {
         if (errors != null && errors.length > 0) {
           setError(true);
+          setShown(true);
 
           return;
         }
@@ -49,12 +52,16 @@ export function useExternalStreamURL(target: string) {
           url: new URL(response.createStreamURL.url, window.location.origin).href,
           expiresAt: response.createStreamURL.expiresAt,
         });
+        setShown(true);
       },
-      onError: () => setError(true),
+      onError: () => {
+        setError(true);
+        setShown(true);
+      },
     });
   };
 
-  return { issue, creating, issued, error };
+  return { issue, creating, issued, error, shown, hide: () => setShown(false) };
 }
 
 type IssuedStreamURL = { url: string; expiresAt: string };
