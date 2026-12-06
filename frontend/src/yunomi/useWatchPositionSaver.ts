@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useInsertionEffect } from 'react';
 import { graphql, useMutation } from 'react-relay';
 
 import type { useWatchPositionSaverMutation } from './__generated__/useWatchPositionSaverMutation.graphql';
@@ -69,7 +69,10 @@ function usePositionSaver(
   save: (positionMs: number) => void,
 ): void {
   const positionRef = useRef(position);
-  positionRef.current = position;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    positionRef.current = position;
+  });
   // saved は、最後に保存した位置 (ミリ秒)。変わっていなければ、保存しない。
   const saved = useRef<number | null>(null);
 
@@ -83,7 +86,10 @@ function usePositionSaver(
     save(positionMs);
   };
   const saveRef = useRef(saveNow);
-  saveRef.current = saveNow;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    saveRef.current = saveNow;
+  });
 
   // 再生中は、しばらくごとに保存する。止めたら、その位置を保存する。
   // 開いた直後は、まだ再生を始めておらず、位置も決まっていないので、保存しない。

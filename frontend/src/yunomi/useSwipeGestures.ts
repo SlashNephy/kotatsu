@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef, type RefObject, useInsertionEffect } from 'react';
 
 import { swipeBandAt, SwipeTracker, type SwipeBand } from './swipe';
 import { onVideoSurface } from './useControlsVisibility';
@@ -24,7 +24,10 @@ export function useSwipeGestures(
   options: SwipeGestureOptions,
 ): void {
   const latest = useRef(options);
-  latest.current = options;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    latest.current = options;
+  });
 
   useEffect(() => {
     const element = box.current;

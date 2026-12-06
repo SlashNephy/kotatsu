@@ -1,4 +1,12 @@
-import { type ReactNode, type RefObject, useEffect, useEffectEvent, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  useInsertionEffect,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useCmAutoSkip } from './cmAutoSkip';
@@ -78,9 +86,13 @@ export function useCmSkip({
   const coverRef = useRef<PlayerCover | null>(null);
   // live は、自動で飛ばす判定が読む、描画ごとに変わる値。判定は描画の外 (フレームごと) で行う。
   const live = useRef({ cmAutoSkip, spans, scrubbing, jumpTo, showFlash, t });
-  live.current = { cmAutoSkip, spans, scrubbing, jumpTo, showFlash, t };
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    live.current = { cmAutoSkip, spans, scrubbing, jumpTo, showFlash, t };
+  });
   // skipper は、CM を自動で飛ばすときに、CM のフレームを 1 つも画面に出さないための判定と蓋 (#1512)。
   const [skipper] = useState(
+    // oxlint-disable-next-line react/refs -- 渡す関数は、フレームごとの判定のときにだけ ref を読み、作るときには呼ばないため (#2626)
     () =>
       new CmAutoSkipper({
         enabled: () => live.current.cmAutoSkip,

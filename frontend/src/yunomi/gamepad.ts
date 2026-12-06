@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore, useInsertionEffect } from 'react';
 
 import {
   playerCommands,
@@ -198,7 +198,10 @@ export function useGamepadButtons(
   onHold?: (button: number, heldSince: number, now: number) => void,
 ): void {
   const handlers = useRef({ onPress, onHold });
-  handlers.current = { onPress, onHold };
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    handlers.current = { onPress, onHold };
+  });
 
   useEffect(() => {
     let frame: number | null = null;
@@ -264,13 +267,23 @@ export function useGamepadButtons(
 // 押し続けたときは、繰り返してよい操作 (シーク、音量) だけを繰り返す。
 export function usePlayerGamepad(commands: PlayerCommands): void {
   const commandsRef = useRef(commands);
-  commandsRef.current = commands;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    commandsRef.current = commands;
+  });
   // 小さなプレイヤー (#1602) で描いている間は、ほかの画面の操作に譲り、何もしない。
-  const miniRef = useRef(false);
-  miniRef.current = useWatchMini();
+  const mini = useWatchMini();
+  const miniRef = useRef(mini);
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    miniRef.current = mini;
+  });
   const [map] = useGamepadMap();
   const mapRef = useRef(map);
-  mapRef.current = map;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    mapRef.current = map;
+  });
   // lastFired は、ボタンごとの、最後に操作を呼んだ時刻。
   const lastFired = useRef(new Map<number, number>());
 

@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useEffect, useRef } from 'react';
+import { type ReactNode, type RefObject, useEffect, useRef, useInsertionEffect } from 'react';
 
 import { decodedAudioTracks, type PlayerAudioTracks } from './audio';
 import { brightnessStyle } from './brightness';
@@ -83,7 +83,10 @@ export function DecodePlayer({
   controls,
 }: Props) {
   const keepPausedRef = useRef(keepPaused);
-  keepPausedRef.current = keepPaused;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    keepPausedRef.current = keepPaused;
+  });
   // played は、今の経路で再生を始めたことがあるか。止めているのが利用者の一時停止か、始める前かを見分ける。
   const played = useRef(false);
   // pausedByPlayer は、url が無くなったので、この部品が止めたか。利用者の一時停止と取り違えない。
@@ -100,16 +103,19 @@ export function DecodePlayer({
     onResume,
     onAudio,
   });
-  handlers.current = {
-    onMedia,
-    onState,
-    onError,
-    onLoaded,
-    onCaptionText,
-    onFallback,
-    onResume,
-    onAudio,
-  };
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    handlers.current = {
+      onMedia,
+      onState,
+      onError,
+      onLoaded,
+      onCaptionText,
+      onFallback,
+      onResume,
+      onAudio,
+    };
+  });
   // 映像の拡大 (#1654、#2276) と擬似 HDR (#1656) は、変換の経路と同じ端末ごとの設定で決める。
   // worker は設定を読めないので、送って渡す。擬似 HDR は設定で入れていても、ブラウザが対応し、画面が HDR を出せるときだけ描く。
   const [superResolution] = useSuperResolution();
@@ -131,15 +137,18 @@ export function DecodePlayer({
     interpolate,
     maxRate,
   });
-  settingsRef.current = {
-    zoom,
-    superResolution,
-    strength: superResolutionStrength,
-    method: superResolutionMethod,
-    hdr,
-    interpolate,
-    maxRate,
-  };
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    settingsRef.current = {
+      zoom,
+      superResolution,
+      strength: superResolutionStrength,
+      method: superResolutionMethod,
+      hdr,
+      interpolate,
+      maxRate,
+    };
+  });
   const engineRef = useRef<{
     media: DecodeMedia;
     captions: Captions;

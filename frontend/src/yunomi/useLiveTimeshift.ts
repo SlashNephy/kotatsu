@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useInsertionEffect } from 'react';
 
 import { useNow } from '../futon';
 import { clearLiveResume, loadLiveResume, saveLiveResume } from './liveResume';
@@ -124,7 +124,10 @@ export function useLiveTimeshift(
   const lastPosition = useRef(0);
   const lastMode = useRef(mode);
   const restartOnMode = useRef(restart);
-  restartOnMode.current = restart;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    restartOnMode.current = restart;
+  });
   useEffect(() => {
     if (lastMode.current !== mode && behind && mode !== null) {
       restartOnMode.current(lastPosition.current);
@@ -134,9 +137,15 @@ export function useLiveTimeshift(
   // ライブを一時停止して、しばらくしてから再開したら、止めた位置からバッファで続ける。止めた時間がライブの端に近くても、
   // ライブに戻さない。
   const restartRef = useRef(restart);
-  restartRef.current = restart;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    restartRef.current = restart;
+  });
   const positionAtRef = useRef(positionAt);
-  positionAtRef.current = positionAt;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    positionAtRef.current = positionAt;
+  });
   const live = !behind && available;
   useEffect(() => {
     if (media === null || !live) {
@@ -165,15 +174,24 @@ export function useLiveTimeshift(
 
   const currentPosition = hlsBehind ? hls.currentPosition : stream.currentPosition;
   const currentPositionRef = useRef(currentPosition);
-  currentPositionRef.current = currentPosition;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    currentPositionRef.current = currentPosition;
+  });
   const clockAtRef = useRef(clockAt);
-  clockAtRef.current = clockAt;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    clockAtRef.current = clockAt;
+  });
   // 開いたときに、保存していた位置がまだバッファに残っていれば、その位置から再開する。残っていなければ、ライブの端から始めて忘れる。
   // 再開を試すのは、サービスごとに 1 回だけにする。
   const resumedService = useRef<string | null>(null);
   // bufferFromRef は、今のバッファの始まりの放送時刻 (Unix ミリ秒)。これより前は、もう残っていない。
   const bufferFromRef = useRef<number | null>(null);
-  bufferFromRef.current = buffer === null ? null : Date.parse(buffer.from);
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    bufferFromRef.current = buffer === null ? null : Date.parse(buffer.from);
+  });
   useEffect(() => {
     if (service === null || !available || resumedService.current === service) {
       return;

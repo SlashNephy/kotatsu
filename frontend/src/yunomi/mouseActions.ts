@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, useInsertionEffect } from 'react';
 
 import { runCommand, type PlayerCommands, type SimpleCommandId } from './commands';
 import { onVideoSurface } from './useControlsVisibility';
@@ -116,7 +116,10 @@ export function useMouseActions(): [MouseActions, (actions: MouseActions) => voi
 export function usePlayerMouse(commands: PlayerCommands): (element: HTMLElement | null) => void {
   const [actions] = useMouseActions();
   const latest = useRef({ actions, commands });
-  latest.current = { actions, commands };
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    latest.current = { actions, commands };
+  });
   const [element, setElement] = useState<HTMLElement | null>(null);
 
   useEffect(() => {

@@ -1,5 +1,12 @@
 import type Hls from 'hls.js';
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+  useInsertionEffect,
+} from 'react';
 
 import { brightnessStyle } from './brightness';
 import { type Crop, cropStyle, isCropped, noCrop, scales } from './crop';
@@ -120,7 +127,10 @@ export function HlsPlayer({
   const hlsRef = useRef<Hls | null>(null);
   // lowLatencyRef は、hls.js を作るときに読む低遅延モードの設定。変えたら、作り直さずに、動いている hls.js の設定を変える。
   const lowLatencyRef = useRef(lowLatency);
-  lowLatencyRef.current = lowLatency;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    lowLatencyRef.current = lowLatency;
+  });
   useEffect(() => {
     const instance = hlsRef.current;
     if (instance !== null) {
@@ -128,25 +138,41 @@ export function HlsPlayer({
     }
   }, [live, lowLatency]);
   const handlers = useRef({ onError, onLoaded, onMedia, onSegment, onCaughtUp });
-  handlers.current = { onError, onLoaded, onMedia, onSegment, onCaughtUp };
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    handlers.current = { onError, onLoaded, onMedia, onSegment, onCaughtUp };
+  });
   // 読み始める位置は、読み直すときにだけ使う。位置が変わるたびに読み直さないよう、ref で渡す。
   const start = useRef(startPosition);
-  start.current = startPosition;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    start.current = startPosition;
+  });
   const frameRef = useRef<HTMLDivElement | null>(null);
   const captionsRef = useRef<Captions | null>(null);
   const showCaptions = useRef(captions);
   // captionText は、字幕の文を渡す先。字幕は作り直さずに、渡す先だけを差し替える。
   const captionText = useRef(onCaptionText);
-  captionText.current = onCaptionText;
-  showCaptions.current = captions;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    captionText.current = onCaptionText;
+    showCaptions.current = captions;
+  });
   // 字幕を作り直したときに、今の設定から始めるよう、ref でも持つ。
   const superimposeRef = useRef(superimpose);
-  superimposeRef.current = superimpose;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    superimposeRef.current = superimpose;
+  });
   const styleRef = useRef(captionStyle);
-  styleRef.current = captionStyle;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    styleRef.current = captionStyle;
+  });
   // covered は、蓋を出しているかどうか。出している間は、CM の字幕を残さないよう、字幕を消す (#1512)。
   const covered = useRef(false);
-  const cover = usePlayerCover(mediaRef, (shown) => {
+  // 蓋の要素の ref と、蓋の操作を分けて受け取る。ref を含むオブジェクトのまま操作を読むと、描く間に ref を読むとみなされる (#2626)。
+  const { ref: coverElementRef, cover } = usePlayerCover(mediaRef, (shown) => {
     covered.current = shown;
     captionsRef.current?.setVisible(showCaptions.current && !shown);
   });
@@ -154,36 +180,54 @@ export function HlsPlayer({
     if (coverRef === undefined) {
       return;
     }
-    coverRef.current = cover.cover;
+    coverRef.current = cover;
 
     return () => {
-      cover.cover.hide();
+      cover.hide();
       coverRef.current = null;
     };
-  }, [coverRef, cover.cover]);
+  }, [coverRef, cover]);
   // interpolation は、video に重ねた、フレームの補間 (#1655)。端末ごとの設定で入れ切りする。
   const [interpolate] = useInterpolation();
   const interpolateRef = useRef(interpolate);
-  interpolateRef.current = interpolate;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    interpolateRef.current = interpolate;
+  });
   const overlayRef = useRef<VideoOverlay | null>(null);
   // interpolationRate は、補間したフレームを出す回数の上限。描くたびに読むので、ref で渡す。
   const [interpolationRate] = useInterpolationRate();
   const interpolationRateRef = useRef(interpolationRate);
-  interpolationRateRef.current = interpolationRate;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    interpolationRateRef.current = interpolationRate;
+  });
   // superResolution は、video のフレームを、映す大きさへ拡大して描くか (#1654、#2113)。補間と同じ canvas で描く。
   const [superResolution] = useSuperResolution();
   const superResolutionRef = useRef(superResolution);
-  superResolutionRef.current = superResolution;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    superResolutionRef.current = superResolution;
+  });
   // 鮮鋭化の強さと拡大の方式は、描くたびに読むので、ref で渡す。
   const [superResolutionStrength] = useSuperResolutionStrength();
   const superResolutionStrengthRef = useRef(superResolutionStrength);
-  superResolutionStrengthRef.current = superResolutionStrength;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    superResolutionStrengthRef.current = superResolutionStrength;
+  });
   const [superResolutionMethod] = useSuperResolutionMethod();
   const superResolutionMethodRef = useRef(superResolutionMethod);
-  superResolutionMethodRef.current = superResolutionMethod;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    superResolutionMethodRef.current = superResolutionMethod;
+  });
   // zoom は、切り抜き (#496) の拡大率。拡大する大きさを決めるたびに読むので、ref で渡す。
   const zoomRef = useRef(scales(crop));
-  zoomRef.current = scales(crop);
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    zoomRef.current = scales(crop);
+  });
   // generation を変えると、hls.js を作り直して読み直す。ライブを長く一時停止してから再開したときに使う。
   const [generation, setGeneration] = useState(0);
   // keepPaused は、読み直す前に、利用者が一時停止していたかどうか。読み直しても、一時停止のまま待つ (#1969)。
@@ -489,7 +533,7 @@ export function HlsPlayer({
           style={{ ...cropStyle(crop), ...brightnessStyle(brightness) }}
         />
         {/* 蓋 (#1512) は、切り抜きの外に置き、映像が実際に出ている矩形に合わせて置く。 */}
-        <div ref={cover.ref} className={classes.cover} hidden>
+        <div ref={coverElementRef} className={classes.cover} hidden>
           <canvas />
         </div>
       </div>

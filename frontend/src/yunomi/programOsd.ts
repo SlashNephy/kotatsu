@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useInsertionEffect } from 'react';
 
 import { usePlayerEvent, type PlayerEvents } from './playerState';
 
@@ -15,7 +15,10 @@ export function useProgramOsd(events: PlayerEvents, ready: boolean, enabled: boo
   // tuned は、選局して映像が出たときの分を出したかどうか。
   const [tuned, setTuned] = useState(false);
   const enabledRef = useRef(enabled);
-  enabledRef.current = enabled;
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    enabledRef.current = enabled;
+  });
 
   if (ready && enabled && !tuned) {
     setTuned(true);
