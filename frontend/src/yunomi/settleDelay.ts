@@ -54,7 +54,7 @@ export function createSettler<T>(
 // 「受信中」の通知を、文書が移る途中で消えては出る、を繰り返さないようにする。
 export function useSettledFalse(value: boolean, delay = settleMs): boolean {
   const [settled, setSettled] = useState(value);
-  // true になったら、描く間に覚え直す。false になるのは、遅らせて effect で反映する (#2626)。
+  // true になったら、描く間に true にする。false になるのは、遅らせて effect で反映する (#2626)。
   if (value && !settled) {
     setSettled(true);
   }

@@ -190,7 +190,7 @@ function PlayerRemote({ player }: { player: Player }) {
   // すぐに破棄すると、届くまでの間、スライダーが前の値に戻って見える。
   const [seeking, setSeeking] = useState<number | null>(null);
   const [volume, setVolume] = useState<number | null>(null);
-  // 新しい状態が届いたら、描く間に前の値と比べて、動かしていた値を破棄する (#2626)。
+  // 新しい状態が届いたら、描く間に、前の値から変わったかを見て、動かしていた値を破棄する (#2626)。
   const [seekingSeenAt, setSeekingSeenAt] = useState(player.lastSeenAt);
   if (seekingSeenAt !== player.lastSeenAt) {
     setSeekingSeenAt(player.lastSeenAt);

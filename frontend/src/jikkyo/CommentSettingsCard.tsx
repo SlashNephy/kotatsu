@@ -69,7 +69,7 @@ export function CommentSettingsCard() {
   // スライダーは、動かしている間は手元の値を出し、離したときに保存する。保存した値が届くまでは、手元の値を出し続ける。
   // すぐに保存前の値へ戻すと、キーボードで続けて動かしたときに、戻った値から数え直して、動かした分が消える。
   const [draft, setDraft] = useState<{ opacity?: number; speed?: number; scale?: number }>({});
-  // 保存した値が届いたら、描く間に、その値と同じになった手元の値を捨てる (#2626)。
+  // 保存した値が届いたら、描く間に、その値と同じになった手元の値を破棄する (#2626)。
   const reached = (['opacity', 'speed', 'scale'] as const).filter((key) => {
     const value = draft[key];
 
