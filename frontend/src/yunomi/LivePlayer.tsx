@@ -399,22 +399,25 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     setDisconnection({ at: Date.now(), retryIn: 0, recordings: [], scrambled: true });
   });
 
-  // つなぎ直すまでを数える。
+  // つなぎ直すまでを数える。数え終えたら、タイマーの処理の中でつなぎ直す (#2626)。
+  // 残りが 0 で始まったら、待たずにつなぎ直す。
   useEffect(() => {
     if (disconnection === null || disconnection.scrambled) {
       return;
     }
-    if (disconnection.retryIn <= 0) {
-      attempt.current += 1;
-      setDisconnection(null);
-      setSession((n) => n + 1);
-
-      return;
-    }
+    const { retryIn } = disconnection;
     const timer = setTimeout(
-      () =>
-        setDisconnection((prev) => (prev === null ? null : { ...prev, retryIn: prev.retryIn - 1 })),
-      1000,
+      () => {
+        if (retryIn <= 1) {
+          attempt.current += 1;
+          setDisconnection(null);
+          setSession((n) => n + 1);
+
+          return;
+        }
+        setDisconnection((prev) => (prev === null ? null : { ...prev, retryIn: prev.retryIn - 1 }));
+      },
+      retryIn <= 0 ? 0 : 1000,
     );
 
     return () => clearTimeout(timer);
@@ -433,6 +436,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     }
     seenDrains.current = drains;
     if (route.kind === 'convert' && disconnection === null) {
+      // oxlint-disable-next-line react/set-state-in-effect -- tenban が止まる通知に応えて、新しい接続を張るため (#2626)
       setSession((n) => n + 1);
     }
   }, [drains, route.kind, disconnection]);

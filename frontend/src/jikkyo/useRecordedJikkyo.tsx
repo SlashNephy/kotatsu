@@ -227,11 +227,13 @@ export function useRecordedJikkyo(
     [url],
   );
 
+  // 録画を外したら、描く間に状態とコメントを消す (#2626)。
+  if (url === null && (state !== null || comments !== null)) {
+    setState(null);
+    setComments(null);
+  }
   useEffect(() => {
     if (url === null) {
-      setState(null);
-      setComments(null);
-
       return;
     }
     const cached = cache.current.get(url);

@@ -202,10 +202,12 @@ export function useDataBroadcast(
     attempt.current = 0;
   }, [url, serviceId]);
 
+  // 受け取る先か描く場所がなくなったら、描く間に止めた状態にする (#2626)。
+  if ((url === null || layer === null) && state !== 'off') {
+    setState('off');
+  }
   useEffect(() => {
     if (url === null || layer === null) {
-      setState('off');
-
       return;
     }
     setState('loading');

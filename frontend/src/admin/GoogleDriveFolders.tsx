@@ -212,11 +212,16 @@ function FolderPicker({
   const [choices, setChoices] = useState<readonly Choice[] | null>(null);
   const [failed, setFailed] = useState(false);
   const current = trail.at(-1);
+  // 開くフォルダを変えたら、描く間に前のフォルダの選択肢と失敗を消す (#2626)。
+  const [choicesFor, setChoicesFor] = useState(current?.id);
+  if (choicesFor !== current?.id) {
+    setChoicesFor(current?.id);
+    setChoices(null);
+    setFailed(false);
+  }
 
   useEffect(() => {
     let active = true;
-    setChoices(null);
-    setFailed(false);
     fetchQuery<GoogleDriveFoldersChoicesQuery>(
       environment,
       choicesQuery,

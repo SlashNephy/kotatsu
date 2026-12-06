@@ -111,9 +111,12 @@ export function useLiveJikkyo(
   }, [channelId, active, mediaRef, origin]);
 
   // 局を変えたら、前の局のコメントは破棄する。見えなくなって接続を閉じている間は、読み返せるよう残す。
-  useEffect(() => {
+  // 描く間に前の局と比べて戻す。effect で戻すと、前の局のコメントで 1 度描いてしまう (#2626)。
+  const [commentsChannel, setCommentsChannel] = useState(channelId);
+  if (commentsChannel !== channelId) {
+    setCommentsChannel(channelId);
     setComments([]);
-  }, [channelId]);
+  }
 
   const post = async (text: string) => {
     const session = sessionRef.current;

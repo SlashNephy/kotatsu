@@ -54,9 +54,13 @@ export function usePreviewSlideshow(
   const reducedMotion = useReducedMotion();
   const [frame, setFrame] = useState<PreviewFrame | null>(null);
 
+  const playing = active && previewUrl != null && !reducedMotion;
+  // 止めたら、描く間に出していたフレームを消す (#2626)。
+  if (!playing && frame !== null) {
+    setFrame(null);
+  }
   useEffect(() => {
     if (!active || previewUrl == null || reducedMotion) {
-      setFrame(null);
       return;
     }
     let cancelled = false;

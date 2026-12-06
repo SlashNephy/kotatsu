@@ -354,6 +354,7 @@ function Search() {
       return;
     }
     if (!enabled) {
+      // oxlint-disable-next-line react/set-state-in-effect -- 待っている検索のタイマーと読み込みを止めるのと一緒に、表示を消すため (#2626)
       clearResults();
 
       return;
