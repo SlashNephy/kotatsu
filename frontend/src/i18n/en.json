@@ -1429,7 +1429,6 @@
     "noMatchHint": "Try changing the search conditions and filtering again.",
     "more": "Load more",
     "damagedWith": "Has problems (drops {{drops}} / errors {{errors}} / scrambled {{scrambled}})",
-    "protected": "Protected",
     "state": {
       "RECORDING": "Recording",
       "COMPLETED": "Completed",

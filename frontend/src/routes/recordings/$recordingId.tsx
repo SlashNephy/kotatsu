@@ -791,11 +791,6 @@ function Recording({ recordingId }: { recordingId: string }) {
             {/* 完了は当たり前なので出さず、録画中や失敗のように目を留めたい状態だけを出す。 */}
             {recording.state !== 'COMPLETED' && <RecordingStateBadge state={recording.state} />}
             {recording.scrambleWarning && <ScrambleBadge />}
-            {recording.protected && (
-              <Badge color="gray" variant="outline" leftSection={<Lock size={12} aria-hidden />}>
-                {t('recordings.protected')}
-              </Badge>
-            )}
             {/* ジャンルは、番組の詳細と同じく「大分類／中分類」ですべて出す。 */}
             {programGenreLabels(t, recording.genres).map((genre) => (
               <Badge key={genre} variant="light">

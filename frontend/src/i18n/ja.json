@@ -1381,7 +1381,6 @@
     "noMatchHint": "検索条件を変えて、もう一度絞り込んでみてください。",
     "more": "さらに読み込む",
     "damagedWith": "問題あり（ドロップ {{drops}} / エラー {{errors}} / スクランブル {{scrambled}}）",
-    "protected": "保護",
     "state": {
       "RECORDING": "録画中",
       "COMPLETED": "完了",
