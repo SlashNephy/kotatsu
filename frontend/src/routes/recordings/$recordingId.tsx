@@ -541,10 +541,10 @@ function Recording({ recordingId }: { recordingId: string }) {
                   </Menu>
                 )}
               </Button.Group>
-              {/* 録画を終えた録画を、セグメントをつないだ 1 つのファイルとして保存させる。録画中は長さが決まらないので出さない。
-                  管理者が録画のダウンロードを有効にしていなければ、「端末に保存」だけを出す (#1762)。 */}
-              <DownloadButtons
-                href={
+              {/* 「端末に保存」と、その ▾ のメニューの「ダウンロード」。ダウンロードはセグメントをつないだ 1 つのファイルとして保存させる。
+                  録画中は長さが決まらないので出さない。管理者が録画のダウンロードを有効にしていなければ出さない (#1762)。 */}
+              <SaveButtons
+                downloadHref={
                   recording.state !== 'RECORDING' && data.systemSettings.recordingDownloadsEnabled
                     ? `${recording.streamUrl}?download=1`
                     : null
@@ -695,7 +695,7 @@ function Recording({ recordingId }: { recordingId: string }) {
                 {t('recordings.downloadTvtplayChapter')}
               </Button>
             )}
-          {/* 端末に保存している間の進み具合と、保存した録画の再生と消す操作 (#480)。保存は「ダウンロード」の ▾ のメニューから始める。 */}
+          {/* 端末に保存している間の進み具合と、保存した録画の再生と消す操作 (#480)。保存は「再生」の右の「端末に保存」から始める。 */}
           {saveSource !== null && (
             <SaveOfflineStatus source={saveSource} videoFormat={recording.videoFormat} />
           )}
@@ -1127,77 +1127,70 @@ function CardHeading({ icon: Icon, children }: { icon: LucideIcon; children: Rea
   );
 }
 
-type DownloadButtonsProps = {
-  // href は、録画を 1 つのファイルとして保存させる URL。ダウンロードを出さないときは null。
-  href: string | null;
+type SaveButtonsProps = {
+  // downloadHref は、録画を 1 つのファイルとして保存させる URL。ダウンロードを出さないときは null。
+  downloadHref: string | null;
   saveSource: SaveSource | null;
   videoFormat: string;
 };
 
-// DownloadButtons は、「再生」の右に置く「ダウンロード」と、その ▾ のメニューの「端末に保存」(#480)。
-// ダウンロードを出さないときは、「端末に保存」をボタンで出す。どちらもできなければ、何も出さない。
-// スマートフォンの幅 (576px 未満) では、「再生」と三点のメニューと 1 行に収めるため、「ダウンロード」を絵だけにする。
-function DownloadButtons({ href, saveSource, videoFormat }: DownloadButtonsProps) {
+// SaveButtons は、「再生」の右に置く「端末に保存」(#480) と、その ▾ のメニューの「ダウンロード」。
+// 端末に保存できない (保存した後、保存しても見られない端末や録画) ときは、「ダウンロード」をボタンで出す。
+// どちらもできなければ、何も出さない。
+// スマートフォンの幅 (576px 未満) では「再生」と三点のメニューと 1 行に収めるため、ボタンを絵だけにする。
+function SaveButtons({ downloadHref, saveSource, videoFormat }: SaveButtonsProps) {
   const { t } = useTranslation();
   const offline = useSaveOffline(saveSource, videoFormat);
   const narrow = useMatches({ base: true, xs: false });
-  if (href === null) {
-    if (!offline.available) {
+  if (!offline.available) {
+    if (downloadHref === null) {
       return null;
     }
 
     return (
       <Button
         variant="default"
-        flex={1}
-        leftSection={<HardDriveDownload size={16} aria-hidden />}
-        disabled={offline.disabled}
-        onClick={offline.save}
+        flex={narrow ? undefined : 1}
+        px={narrow ? 10 : undefined}
+        leftSection={narrow ? undefined : <Download size={16} aria-hidden />}
+        component="a"
+        href={downloadHref}
+        download
+        aria-label={narrow ? t('recordings.download') : undefined}
       >
-        {t('offline.save')}
+        {narrow ? <Download size={16} aria-hidden /> : t('recordings.download')}
       </Button>
     );
   }
 
   return (
     <Button.Group flex={narrow ? undefined : 1}>
-      {narrow ? (
-        <Button
-          variant="default"
-          px={10}
-          component="a"
-          href={href}
-          download
-          aria-label={t('recordings.download')}
-        >
-          <Download size={16} aria-hidden />
-        </Button>
-      ) : (
-        <Button
-          variant="default"
-          flex={1}
-          leftSection={<Download size={16} aria-hidden />}
-          component="a"
-          href={href}
-          download
-        >
-          {t('recordings.download')}
-        </Button>
-      )}
-      {offline.available && (
+      <Button
+        variant="default"
+        flex={narrow ? undefined : 1}
+        px={narrow ? 10 : undefined}
+        leftSection={narrow ? undefined : <HardDriveDownload size={16} aria-hidden />}
+        disabled={offline.disabled}
+        onClick={offline.save}
+        aria-label={narrow ? t('offline.save') : undefined}
+      >
+        {narrow ? <HardDriveDownload size={16} aria-hidden /> : t('offline.save')}
+      </Button>
+      {downloadHref !== null && (
         <Menu position="bottom-end" withinPortal>
           <Menu.Target>
-            <Button variant="default" px={8} aria-label={t('recordings.downloadOptions')}>
+            <Button variant="default" px={8} aria-label={t('recordings.saveOptions')}>
               <ChevronDown size={16} aria-hidden />
             </Button>
           </Menu.Target>
           <Menu.Dropdown>
             <Menu.Item
-              leftSection={<HardDriveDownload size={16} aria-hidden />}
-              disabled={offline.disabled}
-              onClick={offline.save}
+              leftSection={<Download size={16} aria-hidden />}
+              component="a"
+              href={downloadHref}
+              download
             >
-              {t('offline.save')}
+              {t('recordings.download')}
             </Menu.Item>
           </Menu.Dropdown>
         </Menu>
