@@ -181,7 +181,7 @@ function DramaWatch({ episode }: { episode: DramaEpisodeItem }) {
   const [status, setStatus] = useState(() => watchStatusOf(episode.series.watchStatus));
   const [watched, setWatched] = useState(episode.watched === true);
   const { seasonNumber, episodeNumber } = episode;
-  // changeWatched は、見たことを変えた後に、作品の状態を読み直す。最後の話を見たことにすると、サーバーが作品を見終えたにし、
+  // changeWatched は、見たことを変えた後に、作品の状態を読み直す。最後の話を見たことにすると、サーバーが作品を見たにし、
   // 取り消すと見ているに戻すため。読めなければ、手元の状態のままにする。
   const changeWatched = (next: boolean) => {
     setWatched(next);

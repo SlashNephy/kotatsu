@@ -2895,11 +2895,11 @@
       "status": {
         "WATCHING": "見ている",
         "WANNA_WATCH": "見たい",
-        "COMPLETED": "見終えた"
+        "COMPLETED": "見た"
       },
       "remove": "視聴管理から外す",
       "markWatched": "見たことにする",
-      "watched": "見た",
+      "watched": "この話は見た",
       "unmarkHint": "押すと、見たことを取り消します"
     }
   },

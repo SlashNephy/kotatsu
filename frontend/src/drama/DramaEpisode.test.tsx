@@ -179,7 +179,7 @@ describe('DramaEpisode の視聴管理 (#1652)', () => {
               },
             };
           }
-          // 見たことを変えた後に読み直す作品の状態。最後の話を見たことにすると、サーバーが見終えたにする。
+          // 見たことを変えた後に読み直す作品の状態。最後の話を見たことにすると、サーバーが見たにする。
           if (request.name === 'DramaEpisodeWatchStatusQuery') {
             return { data: { dramaWatchStatus: statusAfterWatched } };
           }
@@ -213,8 +213,8 @@ describe('DramaEpisode の視聴管理 (#1652)', () => {
     expect(await screen.findByRole('button', { name: '見ている' })).toBeDefined();
 
     await user.click(screen.getByRole('button', { name: '見たことにする' }));
-    expect(await screen.findByRole('button', { name: '見た' })).toBeDefined();
-    await user.click(screen.getByRole('button', { name: '見た' }));
+    expect(await screen.findByRole('button', { name: 'この話は見た' })).toBeDefined();
+    await user.click(screen.getByRole('button', { name: 'この話は見た' }));
     expect(await screen.findByRole('button', { name: '見たことにする' })).toBeDefined();
 
     const episodeKey = { seriesId: 331304, seasonNumber: 1, episodeNumber: 7 };
@@ -229,7 +229,7 @@ describe('DramaEpisode の視聴管理 (#1652)', () => {
     ]);
   });
 
-  test('見終えた作品は、状態のメニューから「見終えた」にできる', async () => {
+  test('見終えた作品は、状態のメニューから「見た」にできる', async () => {
     const user = userEvent.setup();
     const requests: Record<string, unknown>[] = [];
     renderTracked(
@@ -238,15 +238,15 @@ describe('DramaEpisode の視聴管理 (#1652)', () => {
     );
 
     await user.click(screen.getByRole('button', { name: '見ている' }));
-    await user.click(await screen.findByRole('menuitem', { name: '見終えた' }));
+    await user.click(await screen.findByRole('menuitem', { name: '見た' }));
 
-    expect(await screen.findByRole('button', { name: '見終えた' })).toBeDefined();
+    expect(await screen.findByRole('button', { name: '見た' })).toBeDefined();
     expect(requests).toEqual([
       { name: 'DramaWatchControlsStatusMutation', seriesId: 331304, status: 'COMPLETED' },
     ]);
   });
 
-  test('最後の話を見たことにすると、読み直した作品の状態 (見終えた) を出す', async () => {
+  test('最後の話を見たことにすると、読み直した作品の状態 (見た) を出す', async () => {
     const user = userEvent.setup();
     const requests: Record<string, unknown>[] = [];
     renderTracked(
@@ -257,7 +257,7 @@ describe('DramaEpisode の視聴管理 (#1652)', () => {
 
     await user.click(screen.getByRole('button', { name: '見たことにする' }));
 
-    expect(await screen.findByRole('button', { name: '見終えた' })).toBeDefined();
+    expect(await screen.findByRole('button', { name: '見た' })).toBeDefined();
     expect(requests.map((request) => request.name)).toEqual([
       'DramaWatchControlsWatchedMutation',
       'DramaEpisodeWatchStatusQuery',
