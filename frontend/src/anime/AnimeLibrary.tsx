@@ -3,11 +3,9 @@ import {
   Alert,
   Anchor,
   Badge,
-  Box,
   Button,
   Card,
   Group,
-  Image,
   Menu,
   SimpleGrid,
   Stack,
@@ -36,6 +34,7 @@ import { broadcastDay, dateOf } from '../guide/layout';
 import { ServiceLabel } from '../guide/ServiceLabel';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { RecordAnimeButton } from './RecordAnimeButton';
+import classes from './WorkCard.module.css';
 import type {
   AnimeLibraryQuery,
   AnimeLibraryQuery$data,
@@ -311,7 +310,12 @@ export function AnimeLibrary({
       {works.length === 0 ? (
         <EmptyState icon={ListChecks} title={t('anime.empty')} />
       ) : (
-        <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="sm">
+        <SimpleGrid
+          cols={{ base: 1, sm: 2 }}
+          spacing="sm"
+          // どのカードも、最も高いカードの高さにそろえる (#2632)。
+          style={{ gridAutoRows: '1fr' }}
+        >
           {works.map((work) => {
             const tid = work.tid;
             const covered = tid == null ? undefined : candidates.get(tid);
@@ -383,36 +387,60 @@ function WorkCard({
   const thumbnail = work.recordedEpisodes.findLast(
     (episode) => episode.recording.thumbnailUrl != null,
   )?.recording.thumbnailUrl;
-  // 作品の画像も代わりの代表画像も読めなければ、画像の枠を出さない。
-  const [imageFailed, setImageFailed] = useState(false);
-  const image = imageFailed ? undefined : (work.imageUrl ?? thumbnail);
+  // failed は、読めなかった画像の URL。作品の画像が読めなければ代わりの代表画像を、それも読めなければ画像を出さない (#1433)。
+  const [failed, setFailed] = useState<readonly string[]>([]);
+  const poster =
+    work.imageUrl != null && !failed.includes(work.imageUrl) ? work.imageUrl : undefined;
+  const image =
+    poster ?? (thumbnail != null && !failed.includes(thumbnail) ? thumbnail : undefined);
+  const fail = (url: string) => setFailed((prev) => (prev.includes(url) ? prev : [...prev, url]));
 
   return (
-    <Card component="section" withBorder padding="sm" aria-label={work.title}>
-      {/* 作品の画像は縦長のポスターが多いので、切り取らずに見せるよう、画像を左、本文を右に並べる (#2632)。 */}
-      {/* 作品の画像がなく、録画の代表画像 (横長) を出すときは、横長の枠にする。 */}
-      <Group gap="sm" wrap="nowrap" align="flex-start">
-        {image != null && (
-          <Box w={work.imageUrl != null && !imageFailed ? 96 : 120} flex="none">
-            <Image
-              src={image}
-              fallbackSrc={thumbnail ?? undefined}
-              radius="sm"
-              style={{ aspectRatio: work.imageUrl != null && !imageFailed ? '2 / 3' : '16 / 9' }}
-              fit="cover"
+    <Card
+      component="section"
+      withBorder
+      padding={0}
+      aria-label={work.title}
+      className={poster != null ? classes.card : undefined}
+    >
+      {/* 作品の画像がなく、録画の代表画像 (横長) を出すときは、今までどおりカードの上に横長に出す。 */}
+      {poster == null && image != null && (
+        <img
+          src={image}
+          alt=""
+          loading="lazy"
+          style={{ display: 'block', width: '100%', height: 140, objectFit: 'cover' }}
+          onError={() => fail(image)}
+        />
+      )}
+      {/* 作品の画像をぼかしてカード全体に敷き、地の色を半透明に重ねる。 */}
+      {poster != null && (
+        <>
+          <img
+            className={classes.backdrop}
+            src={poster}
+            alt=""
+            loading="lazy"
+            aria-hidden
+            onError={() => fail(poster)}
+          />
+          <div className={classes.veil} />
+        </>
+      )}
+      <Group gap={0} wrap="nowrap" align="stretch" flex={1}>
+        {/* 作品の画像はカードの高さいっぱいの左の枠に、枠いっぱいに広げて出す (#2632)。 */}
+        {poster != null && (
+          <div className={classes.poster}>
+            <img
+              src={poster}
               alt=""
               loading="lazy"
-              // 作品の画像が読めなければ、Image が代わりの代表画像に替える。代表画像 (作品の画像がなくて最初から出したものを含む) も
-              // 読めなければ、壊れた画像の枠を残さないよう、枠を消す (#1433)。
-              onError={(event) => {
-                if (thumbnail == null || event.currentTarget.getAttribute('src') === thumbnail) {
-                  setImageFailed(true);
-                }
-              }}
+              // 作品の画像が読めなければ、代わりの代表画像に替える。代表画像も読めなければ、画像を出さない (#1433)。
+              onError={() => fail(poster)}
             />
-          </Box>
+          </div>
         )}
-        <Stack gap="xs" flex={1} miw={0}>
+        <Stack gap="xs" flex={1} miw={0} p="sm">
           <Stack gap={4}>
             <Group gap="xs" wrap="nowrap" justify="space-between" align="flex-start">
               {/* タイトルは 2 行までにし、1 行でも 2 行分の高さを取って、カードの高さをそろえる (#2629)。 */}
