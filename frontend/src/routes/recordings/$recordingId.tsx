@@ -83,7 +83,7 @@ import type { RecordingIdReanalyzeMutation } from './__generated__/RecordingIdRe
 import type { RecordingIdRegenerateMutation } from './__generated__/RecordingIdRegenerateMutation.graphql';
 import type { RecordingIdTagsMutation } from './__generated__/RecordingIdTagsMutation.graphql';
 import { ExternalStreamURLResult, useExternalStreamURL } from '../../streams/ExternalStreamURL';
-import { SearchElsewhereMenu } from '../../guide/SearchElsewhereMenu';
+import { TitleMenu } from '../../guide/TitleMenu';
 import { WorkPanel } from '../../guide/WorkPanel';
 import { programGenreLabels } from '../../guide/genreOptions';
 import { ServiceLabel } from '../../guide/ServiceLabel';
@@ -752,17 +752,31 @@ function Recording({ recordingId }: { recordingId: string }) {
       </Grid.Col>
       <Grid.Col span={{ base: 12, md: 7 }}>
         <Stack>
-          {/* 作品名でほかのサイトを探すリンクは、番組の詳細と同じく、番組名の横のメニューにまとめる。 */}
+          {/* 作品名でほかのサイトを探すリンクは、番組の詳細と同じく、番組名の横のメニューにまとめる。録画の削除もここに入れる。 */}
           <Group gap="xs" wrap="nowrap" align="flex-start" justify="space-between">
             <Title order={2} size="h3">
               <ProgramTitle name={recording.name} />
             </Title>
-            <SearchElsewhereMenu
+            <TitleMenu
               genres={recording.genres}
               workTitle={recording.workTitle}
               anime={recording.animeEpisodes.length > 0}
               service={recording.service}
-            />
+              label={t('recordings.titleMenu')}
+            >
+              {/* 視聴者には削除の操作を出さない。項目がなく、探すサイトもなければ、メニューごと出さない。 */}
+              {canEdit ? (
+                <Menu.Item
+                  color="red"
+                  leftSection={<Trash2 size={16} aria-hidden />}
+                  // 保護した録画と、録画中の録画は消せない。
+                  disabled={recording.protected || recording.state === 'RECORDING'}
+                  onClick={() => setDeleting(true)}
+                >
+                  {t('recordings.delete')}
+                </Menu.Item>
+              ) : null}
+            </TitleMenu>
           </Group>
           <Group gap="xs">
             <Text size="sm">
@@ -1059,39 +1073,27 @@ function Recording({ recordingId }: { recordingId: string }) {
             </Stack>
           </Card>
           {canEdit && (
-            <Group justify="space-between">
-              <Switch
-                label={t('recordings.protect')}
-                thumbIcon={
-                  recording.protected ? (
-                    <Lock size={10} color="var(--mantine-primary-color-filled)" aria-hidden />
-                  ) : (
-                    <LockOpen size={10} color="var(--mantine-color-gray-6)" aria-hidden />
-                  )
-                }
-                description={t('recordings.protectDescription')}
-                checked={recording.protected}
-                disabled={protecting}
-                onChange={(e) =>
-                  protect({
-                    variables: { id: recording.id, protected: e.currentTarget.checked },
-                    onCompleted: (_response, errors) =>
-                      setError(failed(errors) ? t('recordings.actionError') : null),
-                    onError: () => setError(t('recordings.actionError')),
-                  })
-                }
-              />
-              <Button
-                color="red"
-                variant="subtle"
-                leftSection={<Trash2 size={16} aria-hidden />}
-                // 保護した録画と、録画中の録画は消せない。
-                disabled={recording.protected || recording.state === 'RECORDING'}
-                onClick={() => setDeleting(true)}
-              >
-                {t('recordings.delete')}
-              </Button>
-            </Group>
+            <Switch
+              label={t('recordings.protect')}
+              thumbIcon={
+                recording.protected ? (
+                  <Lock size={10} color="var(--mantine-primary-color-filled)" aria-hidden />
+                ) : (
+                  <LockOpen size={10} color="var(--mantine-color-gray-6)" aria-hidden />
+                )
+              }
+              description={t('recordings.protectDescription')}
+              checked={recording.protected}
+              disabled={protecting}
+              onChange={(e) =>
+                protect({
+                  variables: { id: recording.id, protected: e.currentTarget.checked },
+                  onCompleted: (_response, errors) =>
+                    setError(failed(errors) ? t('recordings.actionError') : null),
+                  onError: () => setError(t('recordings.actionError')),
+                })
+              }
+            />
           )}
           {error !== null && (
             <Alert color="red" role="alert">

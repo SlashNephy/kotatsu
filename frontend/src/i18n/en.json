@@ -1555,6 +1555,7 @@
     "moreActions": "More actions",
     "playOptions": "More playback options",
     "saveOptions": "More save options",
+    "titleMenu": "More recording actions",
     "play": "Play",
     "filtersActive_one": "Filters ({{count}} condition)",
     "filtersActive_other": "Filters ({{count}} conditions)",

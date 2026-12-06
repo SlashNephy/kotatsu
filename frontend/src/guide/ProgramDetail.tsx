@@ -43,7 +43,7 @@ import type { ProgramDetailQuery } from './__generated__/ProgramDetailQuery.grap
 import type { ProgramDetailReserveMutation } from './__generated__/ProgramDetailReserveMutation.graphql';
 import { ReservationPeers } from '../reservations/ReservationPeers';
 import { ReservationSettingsDialog } from '../reservations/ReservationSettingsDialog';
-import { SearchElsewhereMenu } from './SearchElsewhereMenu';
+import { TitleMenu } from './TitleMenu';
 import { ServiceLabel } from './ServiceLabel';
 import { WorkPanel } from './WorkPanel';
 import { WatchReserveButton } from '../watch/WatchReserveButton';
@@ -333,7 +333,7 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
           <Title order={3} size="h4">
             <ProgramTitle name={program.name} />
           </Title>
-          <SearchElsewhereMenu
+          <TitleMenu
             genres={program.genres}
             workTitle={program.workTitle}
             anime={program.animeEpisodes.length > 0}
