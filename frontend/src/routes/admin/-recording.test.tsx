@@ -432,6 +432,24 @@ describe('後処理を始める時間帯 (#2613)', () => {
     ]);
   });
 
+  test('始まりから終わりへ移る間は送らず、2 つの欄の外へ出たら、まとめて 1 回送る', async () => {
+    const sent: unknown[] = [];
+    await renderRoute(Route, '/admin/recording', '/admin/recording', saving(sent));
+    const start = await screen.findByLabelText('録画の変換を始める時間帯の始まり');
+    const end = screen.getByLabelText('録画の変換を始める時間帯の終わり');
+
+    fireEvent.change(start, { target: { value: '23:00' } });
+    await act(async () => fireEvent.blur(start, { relatedTarget: end }));
+    expect(sent).toEqual([]);
+    fireEvent.change(end, { target: { value: '05:00' } });
+    await act(async () => fireEvent.blur(end));
+    await screen.findByRole('status');
+
+    expect(sent).toEqual([
+      { postProcessingWindows: [{ kind: 'TRANSCODE', start: '23:00', end: '05:00' }] },
+    ]);
+  });
+
   test('切ったら、その種類の時間帯を外す', async () => {
     const sent: unknown[] = [];
     await renderRoute(Route, '/admin/recording', '/admin/recording', saving(sent));

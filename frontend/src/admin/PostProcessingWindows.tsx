@@ -68,7 +68,7 @@ export function PostProcessingWindows({ windows, onSave }: Props) {
 }
 
 // WindowRow は、1 つの種類の時間帯。切り替えで決めるかを選び、決めるなら始まりと終わりの時刻を入れる。
-// 時刻は、欄を離れたときに、始まりと終わりがそろっていて同じでなければ保存する。
+// 時刻は、2 つの欄の外へ移ったときに、始まりと終わりがそろっていて同じでなければ保存する。
 function WindowRow({
   kind,
   window,
@@ -108,7 +108,22 @@ function WindowRow({
         }
       />
       {window !== null && (
-        <Group gap="xs" align="flex-start">
+        <Group
+          gap="xs"
+          align="flex-start"
+          // 始まりから終わりへ移る間は保存しない。保存すると読み直した値で欄を作り直し、打っている途中の終わりを失うため。
+          // 2 つの欄の外へフォーカスが出たときに、まとめて保存する。
+          onBlur={(event) => {
+            if (
+              !(
+                event.relatedTarget instanceof Node &&
+                event.currentTarget.contains(event.relatedTarget)
+              )
+            ) {
+              saveTimes();
+            }
+          }}
+        >
           <TextInput
             type="time"
             size="xs"
@@ -116,7 +131,6 @@ function WindowRow({
             aria-label={t('admin.settings.postProcessingWindow.start', { kind: label })}
             value={start}
             onChange={(event) => setStart(event.currentTarget.value)}
-            onBlur={saveTimes}
           />
           <Text size="sm" mt={4} aria-hidden>
             〜
@@ -128,7 +142,6 @@ function WindowRow({
             aria-label={t('admin.settings.postProcessingWindow.end', { kind: label })}
             value={end}
             onChange={(event) => setEnd(event.currentTarget.value)}
-            onBlur={saveTimes}
             error={same ? t('admin.settings.postProcessingWindow.same') : undefined}
           />
         </Group>
