@@ -1,5 +1,6 @@
 import { ActionIcon, Button, Loader, Popover, Slider, Stack, Text, Tooltip } from '@mantine/core';
 import {
+  Keyboard,
   Maximize,
   Minimize,
   Pause,
@@ -350,11 +351,22 @@ export function LiveStatus({ onCatchUp }: { onCatchUp?: (() => void) | undefined
 }
 
 // SettingsButton は、画質や音声、再生速度のメニューを開くボタン。
-export function SettingsButton({ children }: { children: ReactNode }) {
+// commands を渡すと、メニューの最後に、キーボードショートカットの一覧を開く項目を出す (#2671)。一覧はいつも使う機能ではないので、
+// 操作バーにボタンを置かず、このメニューと ? キーから開く。
+export function SettingsButton({
+  children,
+  commands,
+}: {
+  children: ReactNode;
+  commands?: PlayerCommands;
+}) {
   const { t } = useTranslation();
+  const [opened, setOpened] = useState(false);
 
   return (
     <Popover
+      opened={opened}
+      onChange={setOpened}
       position="top-end"
       withinPortal={false}
       shadow="md"
@@ -381,13 +393,32 @@ export function SettingsButton({ children }: { children: ReactNode }) {
             size="lg"
             aria-label={t('player.settings')}
             className={classes.button}
+            onClick={() => setOpened((current) => !current)}
           >
             <Settings size={20} aria-hidden />
           </ActionIcon>
         </Tooltip>
       </Popover.Target>
       <Popover.Dropdown className={classes.settingsDropdown}>
-        <Stack gap="xs">{children}</Stack>
+        <Stack gap="xs">
+          {children}
+          {commands?.showShortcuts !== undefined && (
+            <Button
+              variant="subtle"
+              color="gray"
+              size="xs"
+              justify="flex-start"
+              leftSection={<Keyboard size={16} aria-hidden />}
+              onClick={() => {
+                // メニューを閉じてから一覧を開く。開いたままだと、一覧の上にメニューが重なる。
+                setOpened(false);
+                runCommand(commands, 'showShortcuts');
+              }}
+            >
+              {t('player.shortcuts.title')}
+            </Button>
+          )}
+        </Stack>
       </Popover.Dropdown>
     </Popover>
   );

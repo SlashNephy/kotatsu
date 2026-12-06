@@ -651,7 +651,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
             active={dataBroadcast.enabled}
             optional
           />
-          <SettingsButton>
+          <SettingsButton commands={commands}>
             <QualitySelect
               choices={choices}
               quality={quality}
