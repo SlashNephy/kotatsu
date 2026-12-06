@@ -179,19 +179,100 @@ describe('AnimeLibrary の作品のカード (#2629〜#2633)', () => {
     expect(screen.getByText('ほか2話')).toBeTruthy();
   });
 
+  // hours は次の話の放送の始まりまでの時間 (null なら放送がない)、range は放送の話数の範囲、recent はこの 1 週間に始まった放送の話数。
   test.each([
-    { name: '次の話の放送がこれからなら出さない', hours: 3, recorded: false, want: false },
-    { name: '次の話の放送が始まっていれば出す', hours: -1, recorded: false, want: true },
-    { name: '次の話の録画があれば出す', hours: 3, recorded: true, want: true },
-  ])('見たことを記録するボタン: $name (#2630)', async ({ hours, recorded, want }) => {
-    await renderWork({
-      nextEpisode: { number: 5, numberText: null, title: null },
-      broadcasts: [broadcast(5, new Date(Date.now() + hours * 60 * 60_000).toISOString())],
-      recordedEpisodes: recorded ? [recordedEpisode(5)] : [],
-    });
+    {
+      name: '次の話の放送がこれからなら出さない',
+      hours: 3,
+      range: [5, 5],
+      recent: null,
+      recorded: false,
+      want: false,
+    },
+    {
+      name: '次の話の放送が始まっていれば出す',
+      hours: -1,
+      range: [5, 5],
+      recent: null,
+      recorded: false,
+      want: true,
+    },
+    {
+      name: '次の話の録画があれば出す',
+      hours: 3,
+      range: [5, 5],
+      recent: null,
+      recorded: true,
+      want: true,
+    },
+    {
+      name: '次の話を含む放送が始まっていれば出す',
+      hours: -1,
+      range: [4, 5],
+      recent: null,
+      recorded: false,
+      want: true,
+    },
+    {
+      name: '次の話の放送が番組表になければ出す',
+      hours: null,
+      range: [5, 5],
+      recent: null,
+      recorded: false,
+      want: true,
+    },
+    {
+      name: '次の話がほかの局で放送済みなら、これからの放送があっても出す',
+      hours: 3,
+      range: [5, 5],
+      recent: 5,
+      recorded: false,
+      want: true,
+    },
+    {
+      name: '放送済みなのが前の話だけなら出さない',
+      hours: 3,
+      range: [5, 5],
+      recent: 4,
+      recorded: false,
+      want: false,
+    },
+  ])(
+    '見たことを記録するボタン: $name (#2630)',
+    async ({ hours, range, recent, recorded, want }) => {
+      const [countStart, countEnd] = range as [number, number];
+      await renderWork({
+        nextEpisode: { number: 5, numberText: null, title: null },
+        broadcasts:
+          hours === null
+            ? []
+            : [
+                {
+                  ...broadcast(5, new Date(Date.now() + hours * 60 * 60_000).toISOString()),
+                  countStart,
+                  countEnd,
+                },
+              ],
+        recentBroadcasts:
+          recent === null
+            ? []
+            : [
+                {
+                  startAt: new Date(Date.now() - 24 * 60 * 60_000).toISOString(),
+                  countStart: recent,
+                  countEnd: recent,
+                  rerun: false,
+                  last: false,
+                },
+              ],
+        recordedEpisodes: recorded ? [recordedEpisode(5)] : [],
+      });
 
-    expect(screen.queryByRole('button', { name: '第5話を見たことを記録する' }) !== null).toBe(want);
-  });
+      expect(screen.queryByRole('button', { name: '第5話を見たことを記録する' }) !== null).toBe(
+        want,
+      );
+    },
+  );
 
   test('配信で探すのと、Annict と AniList のページは、タイトルの右のメニューにまとめる (#2633)', async () => {
     await renderWork(

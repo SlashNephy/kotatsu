@@ -160,9 +160,14 @@ export type EpisodeTiming = {
     readonly countEnd: number | null | undefined;
     readonly program: { readonly startAt: string };
   }[];
+  readonly recentBroadcasts: readonly {
+    readonly countStart?: number | null | undefined;
+    readonly countEnd?: number | null | undefined;
+  }[];
 };
 
 // episodeAired は、話 episode の放送が始まったかどうかを返す (#2630)。録画があるか、その話の放送が始まっていれば始まったとする。
+// この 1 週間に始まった放送がその話か、それより後の話なら、ほかの局でこれから放送するとしても、始まったとする。
 // その話の放送がこれから始まることだけが分かっていれば、始まっていないとする。どちらも分からなければ (番組表の外の放送や、
 // 配信で見る作品)、見たことを記録できるよう、始まったとする。
 export function episodeAired(work: EpisodeTiming, episode: number, now: number): boolean {
@@ -174,6 +179,13 @@ export function episodeAired(work: EpisodeTiming, episode: number, now: number):
     item.countStart <= episode &&
     episode <= (item.countEnd ?? item.countStart);
   if (work.recordedEpisodes.some(covers)) {
+    return true;
+  }
+  if (
+    work.recentBroadcasts.some(
+      (past) => past.countStart != null && episode <= (past.countEnd ?? past.countStart),
+    )
+  ) {
     return true;
   }
   const broadcasts = work.broadcasts.filter(covers);

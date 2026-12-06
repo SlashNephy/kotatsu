@@ -170,9 +170,11 @@ type ComplexityRoot struct {
 	}
 
 	AnimeLibraryPastBroadcast struct {
-		Last    func(childComplexity int) int
-		Rerun   func(childComplexity int) int
-		StartAt func(childComplexity int) int
+		CountEnd   func(childComplexity int) int
+		CountStart func(childComplexity int) int
+		Last       func(childComplexity int) int
+		Rerun      func(childComplexity int) int
+		StartAt    func(childComplexity int) int
 	}
 
 	AnimeLibraryRecordedEpisode struct {
@@ -2759,6 +2761,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.AnimeLibraryEpisode.Title(childComplexity), true
 
+	case "AnimeLibraryPastBroadcast.countEnd":
+		if e.ComplexityRoot.AnimeLibraryPastBroadcast.CountEnd == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnimeLibraryPastBroadcast.CountEnd(childComplexity), true
+	case "AnimeLibraryPastBroadcast.countStart":
+		if e.ComplexityRoot.AnimeLibraryPastBroadcast.CountStart == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnimeLibraryPastBroadcast.CountStart(childComplexity), true
 	case "AnimeLibraryPastBroadcast.last":
 		if e.ComplexityRoot.AnimeLibraryPastBroadcast.Last == nil {
 			break
@@ -11782,10 +11796,13 @@ type AnimeLibraryBroadcast {
 }
 
 """
-作品の始まった放送 (#1233)。番組は、放送が終わってしばらくするとアーカイブに移るので、開始時刻とマークだけを返す。
+作品の始まった放送 (#1233)。番組は、放送が終わってしばらくするとアーカイブに移るので、開始時刻と話数とマークだけを返す。
 """
 type AnimeLibraryPastBroadcast {
   startAt: Time!
+  "放送した話数の範囲 (#2630)。1 話だけなら同じ値。話数のない放送 (特番など) では null。"
+  countStart: Float
+  countEnd: Float
   "再放送かどうか。"
   rerun: Boolean!
   "最終話 ([終]) かどうか。"
@@ -17068,6 +17085,10 @@ func (ec *executionContext) childFields_AnimeLibraryPastBroadcast(ctx context.Co
 	switch field.Name {
 	case "startAt":
 		return ec.fieldContext_AnimeLibraryPastBroadcast_startAt(ctx, field)
+	case "countStart":
+		return ec.fieldContext_AnimeLibraryPastBroadcast_countStart(ctx, field)
+	case "countEnd":
+		return ec.fieldContext_AnimeLibraryPastBroadcast_countEnd(ctx, field)
 	case "rerun":
 		return ec.fieldContext_AnimeLibraryPastBroadcast_rerun(ctx, field)
 	case "last":
@@ -24581,6 +24602,52 @@ func (ec *executionContext) _AnimeLibraryPastBroadcast_startAt(ctx context.Conte
 }
 func (ec *executionContext) fieldContext_AnimeLibraryPastBroadcast_startAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("AnimeLibraryPastBroadcast", field, false, false, "Time")
+}
+
+func (ec *executionContext) _AnimeLibraryPastBroadcast_countStart(ctx context.Context, field graphql.CollectedField, obj *model.AnimeLibraryPastBroadcast) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnimeLibraryPastBroadcast_countStart(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CountStart, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *float64) graphql.Marshaler {
+			return ec.marshalOFloat2ᚖfloat64(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_AnimeLibraryPastBroadcast_countStart(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AnimeLibraryPastBroadcast", field, false, false, "Float")
+}
+
+func (ec *executionContext) _AnimeLibraryPastBroadcast_countEnd(ctx context.Context, field graphql.CollectedField, obj *model.AnimeLibraryPastBroadcast) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnimeLibraryPastBroadcast_countEnd(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CountEnd, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *float64) graphql.Marshaler {
+			return ec.marshalOFloat2ᚖfloat64(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_AnimeLibraryPastBroadcast_countEnd(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AnimeLibraryPastBroadcast", field, false, false, "Float")
 }
 
 func (ec *executionContext) _AnimeLibraryPastBroadcast_rerun(ctx context.Context, field graphql.CollectedField, obj *model.AnimeLibraryPastBroadcast) (ret graphql.Marshaler) {
@@ -63690,6 +63757,16 @@ func (ec *executionContext) _AnimeLibraryPastBroadcast(ctx context.Context, sel 
 		case "startAt":
 			out.Values[i] = ec._AnimeLibraryPastBroadcast_startAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "countStart":
+			out.Values[i] = ec._AnimeLibraryPastBroadcast_countStart(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "countEnd":
+			out.Values[i] = ec._AnimeLibraryPastBroadcast_countEnd(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		case "rerun":

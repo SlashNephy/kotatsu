@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<75a3be2fa8829141446b0ca9c7ef58f9>>
+ * @generated SignedSource<<fcef86edc46a72fbfc5bcb7c11ebfce8>>
  * @lightSyntaxTransform
  */
 
@@ -55,6 +55,8 @@ export type AnimeLibraryQuery$data = {
       } | null | undefined;
       readonly progress: number | null | undefined;
       readonly recentBroadcasts: ReadonlyArray<{
+        readonly countEnd: number | null | undefined;
+        readonly countStart: number | null | undefined;
         readonly last: boolean;
         readonly rerun: boolean;
         readonly startAt: string;
@@ -352,6 +354,8 @@ v24 = {
   "plural": true,
   "selections": [
     (v20/*:: as any*/),
+    (v15/*:: as any*/),
+    (v16/*:: as any*/),
     (v17/*:: as any*/),
     (v18/*:: as any*/)
   ],
@@ -675,16 +679,16 @@ return {
     ]
   },
   "params": {
-    "cacheID": "a9f37c5e38f8b77edf02331095946835",
+    "cacheID": "f1b68e6e369156fdc0b214d776ccff84",
     "id": null,
     "metadata": {},
     "name": "AnimeLibraryQuery",
     "operationKind": "query",
-    "text": "query AnimeLibraryQuery {\n  viewer {\n    role\n    id\n  }\n  animeLibrary {\n    enabled\n    imports {\n      destination\n      importedAt\n      error\n      entryCount\n    }\n    works {\n      id\n      tid\n      title\n      imageUrl\n      status\n      progress\n      episodesCount\n      seasonYear\n      season\n      sources {\n        destination\n        workId\n        status\n        url\n      }\n      nextEpisode {\n        number\n        numberText\n        title\n      }\n      broadcasts {\n        countStart\n        countEnd\n        rerun\n        last\n        program {\n          id\n          name\n          startAt\n          endAt\n          reservation {\n            enabled\n            id\n          }\n          service {\n            name\n            logoUrl\n            channelType {\n              type\n            }\n            id\n          }\n        }\n      }\n      recentBroadcasts {\n        startAt\n        rerun\n        last\n      }\n      recordedEpisodes {\n        countStart\n        countEnd\n        subtitle\n        recordingCount\n        watched\n        recording {\n          id\n          thumbnailUrl\n        }\n      }\n    }\n  }\n  animeWishlist {\n    works {\n      tid\n      covered\n    }\n  }\n}\n"
+    "text": "query AnimeLibraryQuery {\n  viewer {\n    role\n    id\n  }\n  animeLibrary {\n    enabled\n    imports {\n      destination\n      importedAt\n      error\n      entryCount\n    }\n    works {\n      id\n      tid\n      title\n      imageUrl\n      status\n      progress\n      episodesCount\n      seasonYear\n      season\n      sources {\n        destination\n        workId\n        status\n        url\n      }\n      nextEpisode {\n        number\n        numberText\n        title\n      }\n      broadcasts {\n        countStart\n        countEnd\n        rerun\n        last\n        program {\n          id\n          name\n          startAt\n          endAt\n          reservation {\n            enabled\n            id\n          }\n          service {\n            name\n            logoUrl\n            channelType {\n              type\n            }\n            id\n          }\n        }\n      }\n      recentBroadcasts {\n        startAt\n        countStart\n        countEnd\n        rerun\n        last\n      }\n      recordedEpisodes {\n        countStart\n        countEnd\n        subtitle\n        recordingCount\n        watched\n        recording {\n          id\n          thumbnailUrl\n        }\n      }\n    }\n  }\n  animeWishlist {\n    works {\n      tid\n      covered\n    }\n  }\n}\n"
   }
 };
 })();
 
-(node as any).hash = "d30d682c74266e8fc625d8476b9c7668";
+(node as any).hash = "6132704962ac7980caa18660616bfcad";
 
 export default node;

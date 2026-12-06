@@ -220,9 +220,12 @@ type AnimeLibraryEpisode struct {
 	Title *string `json:"title,omitempty"`
 }
 
-// 作品の始まった放送 (#1233)。番組は、放送が終わってしばらくするとアーカイブに移るので、開始時刻とマークだけを返す。
+// 作品の始まった放送 (#1233)。番組は、放送が終わってしばらくするとアーカイブに移るので、開始時刻と話数とマークだけを返す。
 type AnimeLibraryPastBroadcast struct {
 	StartAt time.Time `json:"startAt"`
+	// 放送した話数の範囲 (#2630)。1 話だけなら同じ値。話数のない放送 (特番など) では null。
+	CountStart *float64 `json:"countStart,omitempty"`
+	CountEnd   *float64 `json:"countEnd,omitempty"`
 	// 再放送かどうか。
 	Rerun bool `json:"rerun"`
 	// 最終話 ([終]) かどうか。

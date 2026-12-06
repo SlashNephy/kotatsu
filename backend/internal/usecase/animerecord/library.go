@@ -58,9 +58,12 @@ type LibraryImage struct {
 	URL         string
 }
 
-// LibraryPastBroadcast は、作品の始まった放送。番組はアーカイブに移っていることがあるので、開始時刻とマークだけを持つ。
+// LibraryPastBroadcast は、作品の始まった放送。番組はアーカイブに移っていることがあるので、開始時刻と話数とマークだけを持つ。
 type LibraryPastBroadcast struct {
 	StartAt time.Time
+	// CountStart と CountEnd は、放送した話数の範囲。話数のない放送 (特番など) では nil。
+	CountStart *float64
+	CountEnd   *float64
 	// Rerun は再放送かどうか、Last は最終話 ([終]) かどうか。
 	Rerun bool
 	Last  bool
@@ -335,7 +338,9 @@ func arrangeLibrary(
 	for i := range recent {
 		row := &recent[i]
 		if work, ok := byTID[row.SyobocalTid]; ok {
-			work.RecentBroadcasts = append(work.RecentBroadcasts, &LibraryPastBroadcast{StartAt: row.StartAt, Rerun: row.IsRerun, Last: row.IsLast})
+			work.RecentBroadcasts = append(work.RecentBroadcasts, &LibraryPastBroadcast{
+				StartAt: row.StartAt, CountStart: count(row.CountStart), CountEnd: count(row.CountEnd), Rerun: row.IsRerun, Last: row.IsLast,
+			})
 		}
 	}
 	for _, work := range works {

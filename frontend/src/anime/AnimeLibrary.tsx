@@ -144,6 +144,8 @@ export function AnimeLibrary({
             }
             recentBroadcasts {
               startAt
+              countStart
+              countEnd
               rerun
               last
             }

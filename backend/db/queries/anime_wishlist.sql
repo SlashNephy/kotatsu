@@ -114,10 +114,14 @@ ORDER BY e.syobocal_tid, e.count_start, e.count_end, r.recorded_from DESC, r.id;
 -- 視聴管理の画面 (#1233) の、TID ごとの、since から now までに始まった最も新しい放送を返す。「昨日」「終了」のバッジに使う。
 -- 過去の番組は、放送が終わってしばらくするとアーカイブに移るので、番組ではなく、番組の結びつきの開始時刻とマークだけを読む。
 -- 再放送を除いて見るときのため、本放送の最も新しい放送も別に返す。
+-- 話数は、次の話が放送されたかを決めるのに使う (#2630)。1 つの番組で続けて放送した話をまとめた範囲を返し、話数がなければ -1 を返す。
 SELECT DISTINCT ON (e.syobocal_tid, e.is_rerun)
-  e.syobocal_tid::integer AS syobocal_tid, e.start_at, e.is_rerun, e.is_last
+  e.syobocal_tid::integer AS syobocal_tid, e.start_at, e.is_rerun, e.is_last,
+  COALESCE(min(e.count_start) OVER program, -1)::double precision AS count_start,
+  COALESCE(max(e.count_end) OVER program, -1)::double precision AS count_end
 FROM program_anime_episodes e
 WHERE e.syobocal_tid = ANY(@syobocal_tids::integer[]) AND e.start_at >= @since AND e.start_at < @now
+WINDOW program AS (PARTITION BY e.syobocal_tid, e.service_id, e.start_at)
 ORDER BY e.syobocal_tid, e.is_rerun, e.start_at DESC, e.position DESC;
 
 -- name: GetAnimeWishlistImageURL :one

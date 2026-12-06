@@ -198,9 +198,10 @@ VALUES ($1, 'annict', $2, 'watching', '作品A', now())`, f.alice.UserID, annict
 	assert.Equal(t, []string{"12:00 rerun=false last=false", "13:00 rerun=false last=true"}, broadcasts, "only broadcasts not yet ended are upcoming")
 	recent := make([]string, 0, len(work.RecentBroadcasts))
 	for _, past := range work.RecentBroadcasts {
-		recent = append(recent, fmt.Sprintf("%s rerun=%t", past.StartAt.UTC().Format("15:04"), past.Rerun))
+		recent = append(recent, fmt.Sprintf("%s rerun=%t ep%g-%g", past.StartAt.UTC().Format("15:04"), past.Rerun, *past.CountStart, *past.CountEnd))
 	}
-	assert.Equal(t, []string{"12:00 rerun=false", "11:00 rerun=true"}, recent, "the latest broadcast and the latest rerun, newest first")
+	// 12:00 の番組の第 3 話と第 4 話は、1 つの放送の話数の範囲にまとめる (#2630)。
+	assert.Equal(t, []string{"12:00 rerun=false ep3-4", "11:00 rerun=true ep2-2"}, recent, "the latest broadcast and the latest rerun, newest first")
 }
 
 // TestLibraryImage は、作品の画像に AniList の画像を先に選び、AniList に画像がなければ Annict の画像を使うことを確認する (#1235)。
