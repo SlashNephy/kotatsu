@@ -52,7 +52,7 @@ type Rule struct {
 	IsTimeSpecification bool
 	Keyword             KeywordOption
 	IgnoreKeyword       KeywordOption
-	// ChannelTypes は、GR、BS、CS、SKY の真偽値の並びを集合にしたもの。
+	// ChannelTypes は、GR、BS、CS、SKY、BS4K の真偽値の並びを集合にしたもの。BS4K のカラムは v3 の DB にだけある。
 	ChannelTypes []string
 	ChannelIDs   []int64
 	Genres       []*Genre
