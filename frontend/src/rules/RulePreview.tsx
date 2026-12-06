@@ -78,6 +78,8 @@ export function RulePreview({ input, enabled, disabledHint, onPrograms }: Props)
   const { t } = useTranslation();
   const environment = useRelayEnvironment();
   const [preview, setPreview] = useState<Preview | null>(null);
+  // previewKey は、出している一致する番組を求めた入力 (key)。前の入力の結果だと示すのに使う (#2554)。
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<Warnings | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
@@ -94,6 +96,7 @@ export function RulePreview({ input, enabled, disabledHint, onPrograms }: Props)
     if (!enabled) {
       // 条件を消したら、読み込み中とエラーの表示も消す。読み込み中の応答は、cleanup で破棄している。
       setPreview(null);
+      setPreviewKey(null);
       setWarnings(null);
       setLoading(false);
       setError(false);
@@ -113,6 +116,7 @@ export function RulePreview({ input, enabled, disabledHint, onPrograms }: Props)
           (data) => {
             if (!cancelled && data !== undefined) {
               setPreview(data.previewRule);
+              setPreviewKey(key);
               setWarnings({ items: data.ruleWarnings, input: variables.input });
               onProgramsRef.current?.(
                 // 同じ番組名の回を見分けられるよう、放送の日時も添える。選択肢の文字はマークを描けないので、
@@ -182,7 +186,14 @@ export function RulePreview({ input, enabled, disabledHint, onPrograms }: Props)
             </Stack>
           </Alert>
         )}
-        {enabled && preview !== null && preview.edges.length === 0 && (
+        {/* 今の入力で求められず、前の入力の結果が残っているときは、前の入力の結果だと示す (#2554)。 */}
+        {enabled && error && preview !== null && previewKey !== key && preview.edges.length > 0 && (
+          <Text size="sm" c="dimmed">
+            {t('rules.preview.staleResults')}
+          </Text>
+        )}
+        {/* 0 件の表示は、今の入力の結果のときだけ出す。 */}
+        {enabled && preview !== null && previewKey === key && preview.edges.length === 0 && (
           <EmptyState
             icon={SearchX}
             title={t('rules.preview.empty')}
