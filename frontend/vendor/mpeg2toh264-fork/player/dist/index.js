@@ -366,7 +366,7 @@ class V {
     );
   }
 }
-const B = "" + new URL("assets/worker-B2-0XvBG.js", import.meta.url).href, P = 5e-3, S = 5, H = 1 / (4 * S * S), v = 1e-3, y = 2e-3, b = P + y + v, c = 240, W = 30, G = 30, q = 250, z = 2e-6;
+const B = "" + new URL("assets/worker-CqZz86tO.js", import.meta.url).href, P = 5e-3, S = 5, H = 1 / (4 * S * S), v = 1e-3, y = 2e-3, b = P + y + v, c = 240, W = 30, G = 30, q = 250, z = 2e-6;
 class j {
   #e;
   /** Recent refresh times, a ring from `#oldest`, to average the period over. */
@@ -462,7 +462,7 @@ class j {
 }
 const K = 0.05;
 var d = /* @__PURE__ */ ((h) => (h[h.Nothing = 0] = "Nothing", h[h.Metadata = 1] = "Metadata", h[h.CurrentData = 2] = "CurrentData", h[h.FutureData = 3] = "FutureData", h[h.EnoughData = 4] = "EnoughData", h))(d || {});
-const X = 250, M = 0.25, N = 4;
+const $ = 250, M = 0.25, N = 4;
 class g {
   #e;
   constructor(t) {
@@ -486,7 +486,7 @@ class g {
     return this.#e;
   }
 }
-const $ = [
+const X = [
   "currentTime",
   "paused",
   "play",
@@ -589,7 +589,7 @@ class Q {
     if (!this.#r) return;
     this.#r = !1, this.#T();
     const t = this.#e;
-    for (const e of $) delete t[e];
+    for (const e of X) delete t[e];
     this.#e.playbackRate = this.#E, this.#e.volume = this.#v, this.#e.muted = this.#i;
   }
   /** How long the media is; Infinity for a live input, NaN before it is known. */
@@ -689,7 +689,7 @@ class Q {
   #L() {
     this.#b === null && (this.#b = setInterval(
       () => this.#h("timeupdate"),
-      X
+      $
     ));
   }
   #T() {
@@ -1214,7 +1214,7 @@ class bt extends EventTarget {
     }
     this.#i && (this.#i.videoTimeline = this.#g);
   }
-  #X() {
+  #$() {
     this.#g = [], this.#i && (this.#i.videoTimeline = []);
   }
   load(t) {
@@ -1229,7 +1229,7 @@ class bt extends EventTarget {
    */
   #it(t, e) {
     const s = this.#t;
-    this.#M = t, this.#a = null, this.#C = !1, this.#N = null, this.#m = 0, this.#i?.decodedVideo?.rendererStatus().state === "failed" && (this.#i.destroy(), this.#i = null, this.#D = !1), this.#X(), this.#Q();
+    this.#M = t, this.#a = null, this.#C = !1, this.#N = null, this.#m = 0, this.#i?.decodedVideo?.rendererStatus().state === "failed" && (this.#i.destroy(), this.#i = null, this.#D = !1), this.#$(), this.#Q();
     const i = this.#i?.decodedVideo ?? null;
     if (this.#f = e && this.#e.softwareDecode !== !1 && i !== null, !this.#f && !this.#e.passthrough) {
       const n = new Error(
@@ -1275,7 +1275,7 @@ class bt extends EventTarget {
       }
       queueMicrotask(() => {
         s === this.#t && this.#nt(i);
-      }), this.#$(), this.#rt(0);
+      }), this.#X(), this.#rt(0);
       const n = this.#h.workerPort;
       r.postMessage(
         {
@@ -1347,7 +1347,7 @@ class bt extends EventTarget {
   #ht(t) {
     if (this.#l === "idle" || this.#l === "error") return;
     const e = this.#y;
-    e.readyState > d.Metadata && e.setReadyState(d.Metadata), this.#$(), this.#rt(t), this.#r?.postMessage({
+    e.readyState > d.Metadata && e.setReadyState(d.Metadata), this.#X(), this.#rt(t), this.#r?.postMessage({
       type: "seek",
       id: this.#t,
       time: t,
@@ -1465,7 +1465,7 @@ class bt extends EventTarget {
     );
   };
   /** Forget the pictures held and ask for the ones at the playhead. */
-  #$() {
+  #X() {
     this.#A++, this.#I = null, this.#i?.decodedVideo?.reset(), this.#z();
   }
   /** Ask for the pictures from the playhead to a little past it. */
@@ -1583,7 +1583,7 @@ class bt extends EventTarget {
           this.#y?.setBuffered(e.range);
           break;
         case "reset":
-          this.#X(), this.#o?.reset(), this.#f && this.#$();
+          this.#$(), this.#o?.reset(), this.#f && this.#X();
           break;
         case "picture":
           this.#bt(e.epoch, e.picture);
@@ -1739,9 +1739,9 @@ class bt extends EventTarget {
   #ut = () => {
     if (this.#y) return;
     const t = this.#N === this.video.currentTime;
-    if (this.#N = null, t || this.#l === "idle" || this.#l === "error" || (this.#f && this.#$(), this.#a === null)) return;
+    if (this.#N = null, t || this.#l === "idle" || this.#l === "error" || (this.#f && this.#X(), this.#a === null)) return;
     const e = this.video.currentTime;
-    this.#Dt(e) || (this.#x("seeking"), this.#X(), this.#ft(), this.#r?.postMessage({
+    this.#Dt(e) || (this.#x("seeking"), this.#$(), this.#ft(), this.#r?.postMessage({
       type: "seek",
       id: this.#t,
       time: e,
@@ -1852,7 +1852,7 @@ class bt extends EventTarget {
   #pt() {
     this.#J(), this.#P !== null && clearInterval(this.#P), this.#P = null;
     const t = this.#f;
-    this.#f = !1, t && this.#i?.decodedVideo?.reset(), this.#X(), this.#o?.close(), this.#o = null, this.#h?.close(), this.#h = null, this.#O && (this.#K = this.#O.drift), this.#O = null, this.#y?.uninstall(), document.removeEventListener("visibilitychange", this.#et), this.#y = null, this.#n && URL.revokeObjectURL(this.#n), this.#n = null, this.#p?.remove(), this.#p = null, this.#u && (this.video.disableRemotePlayback = !1, this.#u = !1), this.video.removeAttribute("src"), this.video.srcObject = null, this.video.load();
+    this.#f = !1, t && this.#i?.decodedVideo?.reset(), this.#$(), this.#o?.close(), this.#o = null, this.#h?.close(), this.#h = null, this.#O && (this.#K = this.#O.drift), this.#O = null, this.#y?.uninstall(), document.removeEventListener("visibilitychange", this.#et), this.#y = null, this.#n && URL.revokeObjectURL(this.#n), this.#n = null, this.#p?.remove(), this.#p = null, this.#u && (this.video.disableRemotePlayback = !1, this.#u = !1), this.video.removeAttribute("src"), this.video.srcObject = null, this.video.load();
   }
   #R(t) {
     this.#pt(), this.#x("error"), this.#Z(t), this.#_("error", { error: t });
