@@ -79,7 +79,7 @@ import { SearchElsewhereMenu } from '../../guide/SearchElsewhereMenu';
 import { WorkPanel } from '../../guide/WorkPanel';
 import { programGenreLabels } from '../../guide/genreOptions';
 import { ServiceLabel } from '../../guide/ServiceLabel';
-import { useNow, zonedFormat } from '../../futon';
+import { zonedFormat } from '../../futon';
 import { useDataChanges } from '../../changes/DataChanges';
 import type { ChangeChannel } from '../../changes/dataChanges';
 import { failureKey } from '../../recordings/failureReason';
@@ -785,6 +785,8 @@ function Recording({ recordingId }: { recordingId: string }) {
               </Text>
               {recording.recordedUntil == null && recording.state === 'RECORDING' ? (
                 <RecordingStreamQualityButton
+                  // 読み直してパケットの数が変わったら、長さを求め直す。
+                  key={recording.streamQuality.reduce((sum, stream) => sum + stream.packets, 0)}
                   streams={recording.streamQuality}
                   recordedFrom={recording.recordedFrom}
                   gaps={recording.gaps}
@@ -1058,9 +1060,9 @@ function Recording({ recordingId }: { recordingId: string }) {
   );
 }
 
-// CardHeading は、カードの見出し。何のカードか目で追えるよう、アイコンを添える。
-// RecordingStreamQualityButton は、録画中の録画のビットレートを、録った長さが伸びるのに合わせて 1 秒ごとに出し直す (#2626)。
-// 今の時刻で描き直すのはこのボタンだけにし、詳細の画面の全体は描き直さない。
+// RecordingStreamQualityButton は、録画中の録画のビットレートを、読んだ時点の録った長さで出す (#2626)。
+// パケットの数は、閉じたセグメントの分を読んだ時点のものなので、長さだけを今の時刻で伸ばすと、ビットレートが下がり続ける。
+// 長さは描いたときに 1 度だけ求め、読み直してパケットの数が変わったら、呼び出し側が key を変えて求め直す。
 function RecordingStreamQualityButton({
   streams,
   recordedFrom,
@@ -1070,13 +1072,17 @@ function RecordingStreamQualityButton({
   recordedFrom: string;
   gaps: Parameters<typeof recordingPosition>[1];
 }) {
-  const now = useNow(1000);
+  const [readAt] = useState(Date.now);
 
   return (
-    <StreamQualityButton streams={streams} seconds={recordingPosition(recordedFrom, gaps, now)} />
+    <StreamQualityButton
+      streams={streams}
+      seconds={recordingPosition(recordedFrom, gaps, readAt)}
+    />
   );
 }
 
+// CardHeading は、カードの見出し。何のカードか目で追えるよう、アイコンを添える。
 function CardHeading({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
   return (
     <Group gap={6} component="span" wrap="nowrap">
