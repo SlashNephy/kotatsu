@@ -234,9 +234,15 @@ SELECT e.syobocal_tid::integer AS syobocal_tid, p.service_id, p.event_id, p.star
 FROM program_anime_episodes e
 JOIN program_anime_matches m ON m.service_id = e.service_id AND m.start_at = e.start_at
 JOIN programs p ON p.service_id = m.service_id AND p.event_id = m.event_id AND p.start_at = m.start_at
+LEFT JOIN (
+  -- サービスの並び順 (#2501)。番組表と同じく、チャンネル種別の並び順、管理者の上書き、リモコンのキー、サービス ID の順に、1 から順位を振る。
+  SELECT s.id AS service_id,
+    row_number() OVER (ORDER BY ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_id NULLS LAST, s.id) AS rank
+  FROM services s JOIN channel_types ct ON ct.type = s.channel_type
+) so ON so.service_id = p.service_id
 WHERE e.syobocal_tid = ANY($1::integer[]) AND p.end_at > $2 AND p.start_at < $3
-GROUP BY e.syobocal_tid, p.service_id, p.event_id, p.start_at
-ORDER BY p.start_at, p.service_id, e.syobocal_tid
+GROUP BY e.syobocal_tid, p.service_id, p.event_id, p.start_at, so.rank
+ORDER BY p.start_at, so.rank NULLS LAST, p.service_id, e.syobocal_tid
 `
 
 type ListAnimeLibraryProgramsParams struct {
@@ -430,10 +436,17 @@ func (q *Queries) ListAnimeWishlistEntries(ctx context.Context, userID uuid.UUID
 
 const listAnimeWishlistPrograms = `-- name: ListAnimeWishlistPrograms :many
 SELECT DISTINCT ON (p.service_id, p.event_id, e.syobocal_tid)
-  e.syobocal_tid::integer AS syobocal_tid, p.service_id, p.event_id, p.start_at, p.end_at, p.name, p.related_items
+  e.syobocal_tid::integer AS syobocal_tid, p.service_id, p.event_id, p.start_at, p.end_at, p.name, p.related_items,
+  COALESCE(so.rank, 9223372036854775807)::bigint AS service_rank
 FROM program_anime_episodes e
 JOIN program_anime_matches m ON m.service_id = e.service_id AND m.start_at = e.start_at
 JOIN programs p ON p.service_id = m.service_id AND p.event_id = m.event_id AND p.start_at = m.start_at
+LEFT JOIN (
+  -- サービスの並び順 (#2501)。番組表と同じく、チャンネル種別の並び順、管理者の上書き、リモコンのキー、サービス ID の順に、1 から順位を振る。
+  SELECT s.id AS service_id,
+    row_number() OVER (ORDER BY ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_id NULLS LAST, s.id) AS rank
+  FROM services s JOIN channel_types ct ON ct.type = s.channel_type
+) so ON so.service_id = p.service_id
 WHERE e.syobocal_tid = ANY($1::integer[])
   AND p.start_at >= $2 AND p.start_at < $3 AND NOT p.end_undecided
 ORDER BY p.service_id, p.event_id, e.syobocal_tid
@@ -453,6 +466,7 @@ type ListAnimeWishlistProgramsRow struct {
 	EndAt        time.Time
 	Name         string
 	RelatedItems []byte
+	ServiceRank  int64
 }
 
 // TID に結びついた番組のうち、since から until までに始まる、終了時刻の決まった番組を返す (#928)。
@@ -474,6 +488,7 @@ func (q *Queries) ListAnimeWishlistPrograms(ctx context.Context, arg ListAnimeWi
 			&i.EndAt,
 			&i.Name,
 			&i.RelatedItems,
+			&i.ServiceRank,
 		); err != nil {
 			return nil, err
 		}

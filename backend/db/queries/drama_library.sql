@@ -68,8 +68,14 @@ SELECT m.tmdb_series_id::integer AS tmdb_series_id, m.season_number, m.episode_n
   p.service_id, p.event_id, p.start_at, p.name, p.series_repeat
 FROM program_drama_matches m
 JOIN programs p ON p.service_id = m.service_id AND p.event_id = m.event_id AND p.start_at = m.start_at
+LEFT JOIN (
+  -- サービスの並び順 (#2501)。番組表と同じく、チャンネル種別の並び順、管理者の上書き、リモコンのキー、サービス ID の順に、1 から順位を振る。
+  SELECT s.id AS service_id,
+    row_number() OVER (ORDER BY ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_id NULLS LAST, s.id) AS rank
+  FROM services s JOIN channel_types ct ON ct.type = s.channel_type
+) so ON so.service_id = p.service_id
 WHERE m.tmdb_series_id = ANY(@tmdb_series_ids::integer[]) AND p.end_at > @now AND p.start_at < @until
-ORDER BY p.start_at, p.service_id;
+ORDER BY p.start_at, so.rank NULLS LAST, p.service_id;
 
 -- name: ListDramaLibraryRecentBroadcasts :many
 -- 視聴管理の画面 (#1652) の、作品ごとの、since から now までに始まった最も新しい放送を返す。「昨日」「終了」のバッジに使う。

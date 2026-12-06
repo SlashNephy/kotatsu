@@ -61,14 +61,21 @@ func (q *Queries) GetRecordingNextEpisodeSource(ctx context.Context, id uuid.UUI
 }
 
 const listAnimeNextPrograms = `-- name: ListAnimeNextPrograms :many
-SELECT p.service_id, p.event_id, p.start_at, min(e.count_start)::double precision AS episode_number, p.related_items
+SELECT p.service_id, p.event_id, p.start_at, min(e.count_start)::double precision AS episode_number, p.related_items,
+  COALESCE(so.rank, 9223372036854775807)::bigint AS service_rank
 FROM program_anime_episodes e
 JOIN program_anime_matches m ON m.service_id = e.service_id AND m.start_at = e.start_at
 JOIN programs p ON p.service_id = m.service_id AND p.event_id = m.event_id AND p.start_at = m.start_at
+LEFT JOIN (
+  -- サービスの並び順 (#2501)。番組表と同じく、チャンネル種別の並び順、管理者の上書き、リモコンのキー、サービス ID の順に、1 から順位を振る。
+  SELECT s.id AS service_id,
+    row_number() OVER (ORDER BY ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_id NULLS LAST, s.id) AS rank
+  FROM services s JOIN channel_types ct ON ct.type = s.channel_type
+) so ON so.service_id = p.service_id
 WHERE e.syobocal_tid = $1::integer AND e.count_start > $2::double precision
   AND p.start_at >= $3 AND p.start_at < $4 AND NOT p.end_undecided
-GROUP BY p.service_id, p.event_id, p.start_at, p.related_items
-ORDER BY p.start_at, p.service_id, p.event_id
+GROUP BY p.service_id, p.event_id, p.start_at, p.related_items, so.rank
+ORDER BY p.start_at, so.rank NULLS LAST, p.service_id, p.event_id
 LIMIT $5::integer
 `
 
@@ -86,6 +93,7 @@ type ListAnimeNextProgramsRow struct {
 	StartAt       time.Time
 	EpisodeNumber float64
 	RelatedItems  []byte
+	ServiceRank   int64
 }
 
 // しょぼいカレンダーの TID に結びついた番組のうち、話数が count より大きく、since から until までに始まる、
@@ -111,6 +119,7 @@ func (q *Queries) ListAnimeNextPrograms(ctx context.Context, arg ListAnimeNextPr
 			&i.StartAt,
 			&i.EpisodeNumber,
 			&i.RelatedItems,
+			&i.ServiceRank,
 		); err != nil {
 			return nil, err
 		}
@@ -123,20 +132,27 @@ func (q *Queries) ListAnimeNextPrograms(ctx context.Context, arg ListAnimeNextPr
 }
 
 const listAnimeNextProgramsBatch = `-- name: ListAnimeNextProgramsBatch :many
-SELECT k.tid::integer AS key_tid, c.service_id, c.event_id, c.start_at, c.episode_number, c.related_items
+SELECT k.tid::integer AS key_tid, c.service_id, c.event_id, c.start_at, c.episode_number, c.related_items, c.service_rank
 FROM (SELECT unnest($1::integer[]) AS tid, unnest($2::double precision[]) AS count) AS k
 CROSS JOIN LATERAL (
-  SELECT p.service_id, p.event_id, p.start_at, min(e.count_start)::double precision AS episode_number, p.related_items
+  SELECT p.service_id, p.event_id, p.start_at, min(e.count_start)::double precision AS episode_number, p.related_items,
+    COALESCE(so.rank, 9223372036854775807)::bigint AS service_rank
   FROM program_anime_episodes e
   JOIN program_anime_matches m ON m.service_id = e.service_id AND m.start_at = e.start_at
   JOIN programs p ON p.service_id = m.service_id AND p.event_id = m.event_id AND p.start_at = m.start_at
+  LEFT JOIN (
+  -- サービスの並び順 (#2501)。番組表と同じく、チャンネル種別の並び順、管理者の上書き、リモコンのキー、サービス ID の順に、1 から順位を振る。
+  SELECT s.id AS service_id,
+    row_number() OVER (ORDER BY ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_id NULLS LAST, s.id) AS rank
+  FROM services s JOIN channel_types ct ON ct.type = s.channel_type
+) so ON so.service_id = p.service_id
   WHERE e.syobocal_tid = k.tid AND e.count_start > k.count
     AND p.start_at >= $3 AND p.start_at < $4 AND NOT p.end_undecided
-  GROUP BY p.service_id, p.event_id, p.start_at, p.related_items
-  ORDER BY p.start_at, p.service_id, p.event_id
+  GROUP BY p.service_id, p.event_id, p.start_at, p.related_items, so.rank
+  ORDER BY p.start_at, so.rank NULLS LAST, p.service_id, p.event_id
   LIMIT $5::integer
 ) c
-ORDER BY k.tid, c.start_at, c.service_id, c.event_id
+ORDER BY k.tid, c.start_at, c.service_rank, c.service_id, c.event_id
 `
 
 type ListAnimeNextProgramsBatchParams struct {
@@ -154,6 +170,7 @@ type ListAnimeNextProgramsBatchRow struct {
 	StartAt       time.Time
 	EpisodeNumber float64
 	RelatedItems  []byte
+	ServiceRank   int64
 }
 
 // しょぼいカレンダーの TID tids[i] ごとに、話数が counts[i] より大きく、since から until までに始まる、終了時刻の決まった番組を、
@@ -180,6 +197,7 @@ func (q *Queries) ListAnimeNextProgramsBatch(ctx context.Context, arg ListAnimeN
 			&i.StartAt,
 			&i.EpisodeNumber,
 			&i.RelatedItems,
+			&i.ServiceRank,
 		); err != nil {
 			return nil, err
 		}
@@ -192,13 +210,20 @@ func (q *Queries) ListAnimeNextProgramsBatch(ctx context.Context, arg ListAnimeN
 }
 
 const listDramaNextPrograms = `-- name: ListDramaNextPrograms :many
-SELECT p.service_id, p.event_id, p.start_at, m.episode_number::double precision AS episode_number, p.related_items
+SELECT p.service_id, p.event_id, p.start_at, m.episode_number::double precision AS episode_number, p.related_items,
+  COALESCE(so.rank, 9223372036854775807)::bigint AS service_rank
 FROM program_drama_matches m
 JOIN programs p ON p.service_id = m.service_id AND p.event_id = m.event_id AND p.start_at = m.start_at
+LEFT JOIN (
+  -- サービスの並び順 (#2501)。番組表と同じく、チャンネル種別の並び順、管理者の上書き、リモコンのキー、サービス ID の順に、1 から順位を振る。
+  SELECT s.id AS service_id,
+    row_number() OVER (ORDER BY ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_id NULLS LAST, s.id) AS rank
+  FROM services s JOIN channel_types ct ON ct.type = s.channel_type
+) so ON so.service_id = p.service_id
 WHERE m.tmdb_series_id = $1::integer AND m.season_number = $2::integer
   AND m.episode_number > $3::integer
   AND p.start_at >= $4 AND p.start_at < $5 AND NOT p.end_undecided
-ORDER BY p.start_at, p.service_id, p.event_id
+ORDER BY p.start_at, so.rank NULLS LAST, p.service_id, p.event_id
 LIMIT $6::integer
 `
 
@@ -217,6 +242,7 @@ type ListDramaNextProgramsRow struct {
 	StartAt       time.Time
 	EpisodeNumber float64
 	RelatedItems  []byte
+	ServiceRank   int64
 }
 
 // TMDB の作品 tmdb_series_id のシーズン season_number の話に結びついた番組のうち、話の番号が episode_number より大きく、
@@ -243,6 +269,7 @@ func (q *Queries) ListDramaNextPrograms(ctx context.Context, arg ListDramaNextPr
 			&i.StartAt,
 			&i.EpisodeNumber,
 			&i.RelatedItems,
+			&i.ServiceRank,
 		); err != nil {
 			return nil, err
 		}
@@ -256,20 +283,27 @@ func (q *Queries) ListDramaNextPrograms(ctx context.Context, arg ListDramaNextPr
 
 const listDramaNextProgramsBatch = `-- name: ListDramaNextProgramsBatch :many
 SELECT k.series_id::integer AS key_series_id, k.season::integer AS key_season,
-  c.service_id, c.event_id, c.start_at, c.episode_number, c.related_items
+  c.service_id, c.event_id, c.start_at, c.episode_number, c.related_items, c.service_rank
 FROM (
   SELECT unnest($1::integer[]) AS series_id, unnest($2::integer[]) AS season, unnest($3::integer[]) AS episode
 ) AS k
 CROSS JOIN LATERAL (
-  SELECT p.service_id, p.event_id, p.start_at, m.episode_number::double precision AS episode_number, p.related_items
+  SELECT p.service_id, p.event_id, p.start_at, m.episode_number::double precision AS episode_number, p.related_items,
+    COALESCE(so.rank, 9223372036854775807)::bigint AS service_rank
   FROM program_drama_matches m
   JOIN programs p ON p.service_id = m.service_id AND p.event_id = m.event_id AND p.start_at = m.start_at
+  LEFT JOIN (
+  -- サービスの並び順 (#2501)。番組表と同じく、チャンネル種別の並び順、管理者の上書き、リモコンのキー、サービス ID の順に、1 から順位を振る。
+  SELECT s.id AS service_id,
+    row_number() OVER (ORDER BY ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_id NULLS LAST, s.id) AS rank
+  FROM services s JOIN channel_types ct ON ct.type = s.channel_type
+) so ON so.service_id = p.service_id
   WHERE m.tmdb_series_id = k.series_id AND m.season_number = k.season AND m.episode_number > k.episode
     AND p.start_at >= $4 AND p.start_at < $5 AND NOT p.end_undecided
-  ORDER BY p.start_at, p.service_id, p.event_id
+  ORDER BY p.start_at, so.rank NULLS LAST, p.service_id, p.event_id
   LIMIT $6::integer
 ) c
-ORDER BY k.series_id, k.season, c.start_at, c.service_id, c.event_id
+ORDER BY k.series_id, k.season, c.start_at, c.service_rank, c.service_id, c.event_id
 `
 
 type ListDramaNextProgramsBatchParams struct {
@@ -289,6 +323,7 @@ type ListDramaNextProgramsBatchRow struct {
 	StartAt       time.Time
 	EpisodeNumber float64
 	RelatedItems  []byte
+	ServiceRank   int64
 }
 
 // TMDB の作品 series_ids[i] のシーズン seasons[i] ごとに、話の番号が episodes[i] より大きく、since から until までに始まる、
@@ -317,6 +352,7 @@ func (q *Queries) ListDramaNextProgramsBatch(ctx context.Context, arg ListDramaN
 			&i.StartAt,
 			&i.EpisodeNumber,
 			&i.RelatedItems,
+			&i.ServiceRank,
 		); err != nil {
 			return nil, err
 		}
@@ -568,11 +604,17 @@ func (q *Queries) ListRecordedSeriesFamilyEpisodesBatch(ctx context.Context, ste
 
 const listSeriesFamilyNextProgramsBatch = `-- name: ListSeriesFamilyNextProgramsBatch :many
 SELECT k.stem::text AS key_stem, p.service_id, p.event_id, p.start_at, p.episode_number::double precision AS episode_number,
-  p.related_items, p.name
+  p.related_items, p.name, COALESCE(so.rank, 9223372036854775807)::bigint AS service_rank
 FROM (SELECT unnest($1::text[]) AS stem, unnest($2::bigint[]) AS number) AS k
 JOIN programs p ON starts_with(p.series, k.stem) AND p.series <> k.stem AND p.episode_number IS NOT NULL AND p.episode_number > k.number
+LEFT JOIN (
+  -- サービスの並び順 (#2501)。番組表と同じく、チャンネル種別の並び順、管理者の上書き、リモコンのキー、サービス ID の順に、1 から順位を振る。
+  SELECT s.id AS service_id,
+    row_number() OVER (ORDER BY ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_id NULLS LAST, s.id) AS rank
+  FROM services s JOIN channel_types ct ON ct.type = s.channel_type
+) so ON so.service_id = p.service_id
 WHERE p.start_at >= $3 AND p.start_at < $4 AND NOT p.end_undecided
-ORDER BY k.stem, p.start_at, p.service_id, p.event_id
+ORDER BY k.stem, p.start_at, so.rank NULLS LAST, p.service_id, p.event_id
 `
 
 type ListSeriesFamilyNextProgramsBatchParams struct {
@@ -590,6 +632,7 @@ type ListSeriesFamilyNextProgramsBatchRow struct {
 	EpisodeNumber float64
 	RelatedItems  []byte
 	Name          string
+	ServiceRank   int64
 }
 
 // シリーズ名が作品名 stems[i] で始まり (作品名そのものは除く)、話数が numbers[i] より大きく、since から until までに始まる、
@@ -618,6 +661,7 @@ func (q *Queries) ListSeriesFamilyNextProgramsBatch(ctx context.Context, arg Lis
 			&i.EpisodeNumber,
 			&i.RelatedItems,
 			&i.Name,
+			&i.ServiceRank,
 		); err != nil {
 			return nil, err
 		}
@@ -630,17 +674,24 @@ func (q *Queries) ListSeriesFamilyNextProgramsBatch(ctx context.Context, arg Lis
 }
 
 const listSeriesNextProgramsBatch = `-- name: ListSeriesNextProgramsBatch :many
-SELECT k.series::text AS key_series, c.service_id, c.event_id, c.start_at, c.episode_number, c.related_items
+SELECT k.series::text AS key_series, c.service_id, c.event_id, c.start_at, c.episode_number, c.related_items, c.service_rank
 FROM (SELECT unnest($1::text[]) AS series, unnest($2::bigint[]) AS number) AS k
 CROSS JOIN LATERAL (
-  SELECT p.service_id, p.event_id, p.start_at, p.episode_number::double precision AS episode_number, p.related_items
+  SELECT p.service_id, p.event_id, p.start_at, p.episode_number::double precision AS episode_number, p.related_items,
+    COALESCE(so.rank, 9223372036854775807)::bigint AS service_rank
   FROM programs p
+  LEFT JOIN (
+  -- サービスの並び順 (#2501)。番組表と同じく、チャンネル種別の並び順、管理者の上書き、リモコンのキー、サービス ID の順に、1 から順位を振る。
+  SELECT s.id AS service_id,
+    row_number() OVER (ORDER BY ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_id NULLS LAST, s.id) AS rank
+  FROM services s JOIN channel_types ct ON ct.type = s.channel_type
+) so ON so.service_id = p.service_id
   WHERE p.series = k.series AND p.episode_number IS NOT NULL AND p.episode_number > k.number
     AND p.start_at >= $3 AND p.start_at < $4 AND NOT p.end_undecided
-  ORDER BY p.start_at, p.service_id, p.event_id
+  ORDER BY p.start_at, so.rank NULLS LAST, p.service_id, p.event_id
   LIMIT $5::integer
 ) c
-ORDER BY k.series, c.start_at, c.service_id, c.event_id
+ORDER BY k.series, c.start_at, c.service_rank, c.service_id, c.event_id
 `
 
 type ListSeriesNextProgramsBatchParams struct {
@@ -658,6 +709,7 @@ type ListSeriesNextProgramsBatchRow struct {
 	StartAt       time.Time
 	EpisodeNumber float64
 	RelatedItems  []byte
+	ServiceRank   int64
 }
 
 // シリーズ名 series[i] ごとに、話数が numbers[i] より大きく、since から until までに始まる、終了時刻の決まった番組を、
@@ -684,6 +736,7 @@ func (q *Queries) ListSeriesNextProgramsBatch(ctx context.Context, arg ListSerie
 			&i.StartAt,
 			&i.EpisodeNumber,
 			&i.RelatedItems,
+			&i.ServiceRank,
 		); err != nil {
 			return nil, err
 		}
