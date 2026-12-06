@@ -208,11 +208,14 @@ function usePreview(template: string, program: string | null, enabled: boolean) 
   const [result, setResult] = useState<PreviewResult | null>(null);
   const [loading, setLoading] = useState(false);
 
+  // 求めないときは、描く間に読み込み中と結果を消す (#2626)。
+  const idle = !enabled || template.trim() === '';
+  if (idle && (loading || result !== null)) {
+    setLoading(false);
+    setResult(null);
+  }
   useEffect(() => {
     if (!enabled || template.trim() === '') {
-      setLoading(false);
-      setResult(null);
-
       return;
     }
     let cancelled = false;

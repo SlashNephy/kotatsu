@@ -11,7 +11,15 @@ export const waitingDelayMs = 1000;
 // 止めたままシークしたときは、シークし終える (seeked) まで、読み込み中とする。
 // 再生の途中の待ち (waiting) は、waitingDelayMs 続いたときだけ読み込み中とする。
 export function useVideoLoading(media: PlayerMedia | null): boolean {
-  const [loading, setLoading] = useState(true);
+  // HAVE_FUTURE_DATA (3) 以上なら、もう映せる。映像の要素が替わったら、描く間にその要素の状態から始め直す (#2626)。
+  const [loading, setLoading] = useState(() => media === null || media.readyState < 3);
+  const [loadingFor, setLoadingFor] = useState(media);
+  if (loadingFor !== media) {
+    setLoadingFor(media);
+    if (media !== null) {
+      setLoading(media.readyState < 3);
+    }
+  }
 
   useEffect(() => {
     if (media === null) {
@@ -45,8 +53,6 @@ export function useVideoLoading(media: PlayerMedia | null): boolean {
         done();
       }
     };
-    // HAVE_FUTURE_DATA (3) 以上なら、もう映せる。
-    setLoading(media.readyState < 3);
     media.addEventListener('loadstart', start);
     media.addEventListener('seeking', start);
     media.addEventListener('waiting', onWaiting);
@@ -57,8 +63,16 @@ export function useVideoLoading(media: PlayerMedia | null): boolean {
     media.addEventListener('canplay', onCanPlay);
     // 読み込みに失敗したら、エラーの通知に任せて、出し続けない。
     media.addEventListener('error', done);
+    // 描いてから聞き始めるまでの間に映せるようになっていれば、その間の通知を取りこぼしているので、ここで読み直す (#2626)。
+    let attached = true;
+    queueMicrotask(() => {
+      if (attached && media.readyState >= 3) {
+        done();
+      }
+    });
 
     return () => {
+      attached = false;
       clearWaiting();
       media.removeEventListener('loadstart', start);
       media.removeEventListener('seeking', start);

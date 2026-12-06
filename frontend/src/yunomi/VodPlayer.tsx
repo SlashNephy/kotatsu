@@ -457,8 +457,10 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     const previous = lastPosition.current;
     lastPosition.current = position;
     if (position < previous - 1 || position > previous + dataJumpSeconds) {
+      // oxlint-disable-next-line react/set-state-in-effect -- 再生位置の動きに応えて、データ放送を読み始める位置を決め直すため (#2626)
       setDataStart((current) => ({ at: position, loads: current.loads + 1 }));
     } else if (dataBroadcast.state === 'off') {
+      // oxlint-disable-next-line react/set-state-in-effect -- 受け取っていない間は、再生位置の動きに合わせて読み始める位置を進めるため (#2626)
       setDataStart((current) => ({ at: position, loads: current.loads }));
     }
   }, [position, dataBroadcast.state]);

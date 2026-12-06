@@ -14,7 +14,7 @@ import {
   Title,
 } from '@mantine/core';
 import { X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useSaveNotice } from '../settings/saveNotice';
@@ -69,18 +69,22 @@ export function CommentSettingsCard() {
   // スライダーは、動かしている間は手元の値を出し、離したときに保存する。保存した値が届くまでは、手元の値を出し続ける。
   // すぐに保存前の値へ戻すと、キーボードで続けて動かしたときに、戻った値から数え直して、動かした分が消える。
   const [draft, setDraft] = useState<{ opacity?: number; speed?: number; scale?: number }>({});
-  useEffect(() => {
+  // 保存した値が届いたら、描く間に、その値と同じになった手元の値を破棄する (#2626)。
+  const reached = (['opacity', 'speed', 'scale'] as const).filter((key) => {
+    const value = draft[key];
+
+    return value !== undefined && Math.abs(value - comments[key]) < 1e-9;
+  });
+  if (reached.length > 0) {
     setDraft((d) => {
       const next = { ...d };
-      for (const key of ['opacity', 'speed', 'scale'] as const) {
-        if (next[key] !== undefined && Math.abs(next[key] - comments[key]) < 1e-9) {
-          delete next[key];
-        }
+      for (const key of reached) {
+        delete next[key];
       }
 
       return next;
     });
-  }, [comments]);
+  }
 
   const current = (): CommentSettingsInput => ({
     opacity: comments.opacity,

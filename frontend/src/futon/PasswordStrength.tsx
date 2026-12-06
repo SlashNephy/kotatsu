@@ -29,10 +29,12 @@ export function PasswordStrength({ password, userInputs }: Props) {
   const [strength, setStrength] = useState<Strength | null>(null);
   const inputs = userInputs.join('\n');
 
+  // 消したら、描く間に前の判定を破棄する (#2626)。
+  if (password === '' && strength !== null) {
+    setStrength(null);
+  }
   useEffect(() => {
     if (password === '') {
-      setStrength(null);
-
       return;
     }
     let canceled = false;

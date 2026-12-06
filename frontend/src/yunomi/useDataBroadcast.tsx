@@ -202,12 +202,15 @@ export function useDataBroadcast(
     attempt.current = 0;
   }, [url, serviceId]);
 
+  // 受け取る先か描く場所がなくなったら、描く間に止めた状態にする (#2626)。
+  if ((url === null || layer === null) && state !== 'off') {
+    setState('off');
+  }
   useEffect(() => {
     if (url === null || layer === null) {
-      setState('off');
-
       return;
     }
+    // oxlint-disable-next-line react/set-state-in-effect -- データ放送のブラウザを作り始めたことを、作るのと一緒に示すため (#2626)
     setState('loading');
     // BMLBrowser は、渡した要素に shadow root を付ける。React が内容を持たない要素を作って渡す。
     const container = document.createElement('div');

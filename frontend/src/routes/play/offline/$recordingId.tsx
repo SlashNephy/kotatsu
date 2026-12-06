@@ -36,10 +36,14 @@ function OfflinePlayWatch({ recordingId }: { recordingId: string }) {
   const mini = useWatchMini();
   // files は、開いた録画のファイル。読み込む前は undefined、保存していなければ null。
   const [files, setFiles] = useState<OfflineFiles | null | undefined>(undefined);
+  // 別の録画に移ったときに、前の録画のファイルを新しい録画のプレイヤーに渡さないよう、描く間に先に消す (#2626)。
+  const [filesFor, setFilesFor] = useState(recordingId);
+  if (filesFor !== recordingId) {
+    setFilesFor(recordingId);
+    setFiles(undefined);
+  }
   useEffect(() => {
     let active = true;
-    // 別の録画に移ったときに、前の録画のファイルを新しい録画のプレイヤーに渡さないよう、先に消す。
-    setFiles(undefined);
     openOfflineRecording(recordingId).then(
       (opened) => {
         if (active) {
@@ -79,20 +83,20 @@ function OfflinePlayWatch({ recordingId }: { recordingId: string }) {
 // useObjectURL は、file を読む blob: の URL を作り、使い終えたら手放す。
 // 変換のプレイヤーは、この URL を Range で読むので、映像の途中へのシークもプレイヤーが受け持つ。
 function useObjectURL(file: Blob | null): string | null {
-  const [url, setUrl] = useState<string | null>(null);
+  // URL は、作った元の file と組にして持ち、今の file のものだけを返す。file を替えたら、前の URL は返さない (#2626)。
+  const [created, setCreated] = useState<{ file: Blob; url: string } | null>(null);
   useEffect(() => {
     if (file === null) {
-      setUrl(null);
-
       return;
     }
-    const created = URL.createObjectURL(file);
-    setUrl(created);
+    const url = URL.createObjectURL(file);
+    // oxlint-disable-next-line react/set-state-in-effect -- 作った blob: の URL は、手放すまで effect が持つので、作ったときに state へ渡すため (#2626)
+    setCreated({ file, url });
 
-    return () => URL.revokeObjectURL(created);
+    return () => URL.revokeObjectURL(url);
   }, [file]);
 
-  return url;
+  return created !== null && created.file === file ? created.url : null;
 }
 
 // OfflinePlayer は、保存した録画 files を、端末に保存した録画の再生元として VodPlayer に渡す。

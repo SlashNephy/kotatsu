@@ -93,14 +93,20 @@ export function RulePreview({ input, enabled, disabledHint, onPrograms }: Props)
   // 番組表が変わったら、一致する番組を再取得する (#867)。
   const epgChanges = useDataChanges(previewChannels);
 
-  useEffect(() => {
+  // 条件を消したら、描く間に、読み込み中とエラーの表示も消す。読み込み中の応答は、effect の cleanup で破棄している (#2626)。
+  const [wasEnabled, setWasEnabled] = useState(enabled);
+  if (wasEnabled !== enabled) {
+    setWasEnabled(enabled);
     if (!enabled) {
-      // 条件を消したら、読み込み中とエラーの表示も消す。読み込み中の応答は、cleanup で破棄している。
       setPreview(null);
       setPreviewKey(null);
       setWarnings(null);
       setLoading(false);
       setErrorKey(null);
+    }
+  }
+  useEffect(() => {
+    if (!enabled) {
       onProgramsRef.current?.([]);
 
       return;

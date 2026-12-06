@@ -1,6 +1,6 @@
 // ホームとライブ視聴の一覧で共有する、放送中の番組のタブ (設計書 10.3)。
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { rankByJikkyoForce } from './jikkyoRanking';
 import { sharesWithListed } from './sharedEvent';
@@ -81,11 +81,10 @@ export function useNowPlayingTabs(tabs: readonly NowPlayingTab[]): NowPlayingTab
   );
   const fallback = tabs.find(isChannelType)?.value ?? '';
   const gone = !tabs.some((tab) => tab.value === selected);
-  useEffect(() => {
-    if (gone) {
-      setSelected(fallback);
-    }
-  }, [gone, fallback]);
+  // 選んでいたタブが消えたら、描く間に代わりのタブへ移す (#2626)。
+  if (gone && selected !== fallback) {
+    setSelected(fallback);
+  }
   const value = gone ? fallback : selected;
 
   return {
