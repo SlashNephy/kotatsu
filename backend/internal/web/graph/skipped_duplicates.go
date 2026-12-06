@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"uuid"
 
 	"github.com/SlashNephy/kotatsu/internal/query"
 	"github.com/SlashNephy/kotatsu/internal/usecase/rule"
@@ -60,6 +61,11 @@ func (r *Resolver) skippedDuplicates(ctx context.Context) ([]*model.SkippedDupli
 		services[s.MirakurunID()] = s
 	}
 
+	recordings, err := r.skippedRecordings(ctx, skipped)
+	if err != nil {
+		return nil, err
+	}
+
 	result := make([]*model.SkippedDuplicate, 0, len(skipped))
 	for _, s := range skipped {
 		program, ok := programs[key{serviceID: s.ServiceID, eventID: s.EventID}]
@@ -76,7 +82,13 @@ func (r *Resolver) skippedDuplicates(ctx context.Context) ([]*model.SkippedDupli
 			LaterEpisode: s.LaterEpisode,
 		}
 		if s.Recorded != nil {
-			item.Recorded = &model.SkippedRecording{Service: services[s.Recorded.ServiceID], Name: s.Recorded.Name, EndAt: s.Recorded.EndAt}
+			item.Recorded = &model.SkippedRecording{
+				Service: services[s.Recorded.ServiceID], Name: s.Recorded.Name, EndAt: s.Recorded.EndAt, Recording: nil,
+			}
+			if s.Recorded.RecordingID != nil {
+				// 録画を消していれば、null のままにする。
+				item.Recorded.Recording = recordings[*s.Recorded.RecordingID]
+			}
 		}
 		if s.Instead != nil {
 			item.Instead = programs[key{serviceID: s.Instead.ServiceID, eventID: s.Instead.EventID}]
@@ -85,4 +97,33 @@ func (r *Resolver) skippedDuplicates(ctx context.Context) ([]*model.SkippedDupli
 	}
 
 	return result, nil
+}
+
+// skippedRecordings は、見送りの理由の録った録画を、ID ごとにまとめて読む (#2559)。消した録画は入らない。
+func (r *Resolver) skippedRecordings(ctx context.Context, skipped []*rule.SkippedDuplicate) (map[uuid.UUID]*model.Recording, error) {
+	ids := make([]uuid.UUID, 0, len(skipped))
+	for _, s := range skipped {
+		if s.Recorded != nil && s.Recorded.RecordingID != nil {
+			ids = append(ids, *s.Recorded.RecordingID)
+		}
+	}
+	byID := make(map[uuid.UUID]*model.Recording, len(ids))
+	if len(ids) == 0 {
+		return byID, nil
+	}
+	rows, err := r.queries.ListRecordingsByIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the recordings of the skipped duplicates: %w", err)
+	}
+	models, err := r.recordingModels(ctx, rows)
+	if err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		if i < len(models) {
+			byID[rows[i].ID] = models[i]
+		}
+	}
+
+	return byID, nil
 }

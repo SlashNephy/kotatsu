@@ -63,6 +63,9 @@ export function SkippedDuplicateList() {
               name
             }
             endAt
+            recording {
+              id
+            }
           }
           instead {
             id
@@ -130,6 +133,8 @@ export function SkippedDuplicateList() {
           ({ program, rules, reason, lastRecordedAt, recorded, instead, laterEpisode }) => {
             const start = Date.parse(program.startAt);
             const ruleNames = rules.map((rule) => rule.name).join('、');
+            // recordedRecording は、録った録画。消していれば null。
+            const recordedRecording = recorded?.recording ?? null;
             let reasonText: string;
             if (reason === 'RECORDED_EPISODE' && recorded != null) {
               reasonText = t('reservations.skipped.reasonRecordedEpisode', {
@@ -197,8 +202,29 @@ export function SkippedDuplicateList() {
                     <Text size="xs" c="dimmed">
                       {reasonText}
                     </Text>
-                    {/* 理由を確認できるよう、代わりに録る放送と、もとのルールを開けるようにする (#2559)。 */}
+                    {/* 理由を確認できるよう、録った録画、代わりに録る放送、もとのルールを開けるようにする (#2559)。 */}
                     <Group gap="xs">
+                      {/* 録った録画は、消していれば開けないので、残っていないことを示す。 */}
+                      {reason === 'RECORDED_EPISODE' &&
+                        recorded != null &&
+                        (recordedRecording === null ? (
+                          <Text size="xs" c="dimmed">
+                            {t('reservations.skipped.recordingGone')}
+                          </Text>
+                        ) : (
+                          <Anchor
+                            size="xs"
+                            renderRoot={(props) => (
+                              <Link
+                                {...props}
+                                to="/recordings/$recordingId"
+                                params={{ recordingId: recordedRecording.id }}
+                              />
+                            )}
+                          >
+                            {t('reservations.skipped.recording')}
+                          </Anchor>
+                        ))}
                       {instead != null && (
                         <Anchor
                           size="xs"

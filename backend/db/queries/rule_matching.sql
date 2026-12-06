@@ -35,11 +35,12 @@ WHERE assignment_state = 'conflict' AND event_id IS NOT NULL AND start_at > @now
 -- ほかの録画ソフトから引き継いだもの (期間で切らない)、それに録画中の録画。
 -- 録画履歴は、正常に終了し、ドロップが閾値以下の録画だけを持つ (設計書 4.4)。消した録画も、履歴は残る。
 -- 同じ回の録画が複数あれば、照合は最初に一致したものを取得するので、終わりが新しい順に決まった順で返す (#1985)。
-SELECT h.service_id, h.name, h.description, h.series_episode, h.syobocal_tid, h.anime_count, h.end_at
+-- recording_id は、見送りの理由から録った録画を開くのに使う (#2559)。録画を消した履歴と、引き継いだ履歴では NULL。
+SELECT h.service_id, h.name, h.description, h.series_episode, h.syobocal_tid, h.anime_count, h.end_at, h.recording_id
 FROM recording_history h
 WHERE h.imported OR h.start_at >= @since
 UNION ALL
-SELECT rec.service_id, rec.name, rec.description, p.series_episode, a.syobocal_tid, a.count_start AS anime_count, rec.end_at
+SELECT rec.service_id, rec.name, rec.description, p.series_episode, a.syobocal_tid, a.count_start AS anime_count, rec.end_at, rec.id AS recording_id
 FROM recordings rec
 LEFT JOIN programs p ON p.service_id = rec.service_id AND p.event_id = rec.event_id
 LEFT JOIN LATERAL (

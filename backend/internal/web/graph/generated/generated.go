@@ -1759,9 +1759,10 @@ type ComplexityRoot struct {
 	}
 
 	SkippedRecording struct {
-		EndAt   func(childComplexity int) int
-		Name    func(childComplexity int) int
-		Service func(childComplexity int) int
+		EndAt     func(childComplexity int) int
+		Name      func(childComplexity int) int
+		Recording func(childComplexity int) int
+		Service   func(childComplexity int) int
 	}
 
 	SkippedRule struct {
@@ -10094,6 +10095,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.SkippedRecording.Name(childComplexity), true
+	case "SkippedRecording.recording":
+		if e.ComplexityRoot.SkippedRecording.Recording == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SkippedRecording.Recording(childComplexity), true
 	case "SkippedRecording.service":
 		if e.ComplexityRoot.SkippedRecording.Service == nil {
 			break
@@ -16255,6 +16262,8 @@ type SkippedRecording {
   name: String!
   "録った録画の終わり。"
   endAt: Time!
+  "録った録画。録画を消したか、ほかの録画ソフトから引き継いだ履歴なら null (#2559)。"
+  recording: Recording
 }
 
 """
@@ -19806,6 +19815,8 @@ func (ec *executionContext) childFields_SkippedRecording(ctx context.Context, fi
 		return ec.fieldContext_SkippedRecording_name(ctx, field)
 	case "endAt":
 		return ec.fieldContext_SkippedRecording_endAt(ctx, field)
+	case "recording":
+		return ec.fieldContext_SkippedRecording_recording(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type SkippedRecording", field.Name)
 }
@@ -54556,6 +54567,38 @@ func (ec *executionContext) fieldContext_SkippedRecording_endAt(_ context.Contex
 	return graphql.NewScalarFieldContext("SkippedRecording", field, false, false, "Time")
 }
 
+func (ec *executionContext) _SkippedRecording_recording(ctx context.Context, field graphql.CollectedField, obj *model.SkippedRecording) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SkippedRecording_recording(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Recording, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.Recording) graphql.Marshaler {
+			return ec.marshalORecording2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRecording(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_SkippedRecording_recording(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SkippedRecording",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Recording(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _SkippedRule_id(ctx context.Context, field graphql.CollectedField, obj *model.SkippedRule) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -74393,6 +74436,11 @@ func (ec *executionContext) _SkippedRecording(ctx context.Context, sel ast.Selec
 		case "endAt":
 			out.Values[i] = ec._SkippedRecording_endAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "recording":
+			out.Values[i] = ec._SkippedRecording_recording(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		default:

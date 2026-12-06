@@ -976,6 +976,8 @@
       "reasonRecordedEpisode": "{{rules}} に一致。同じ回を {{service}} で {{date}} に録画済み",
       "reasonOtherBroadcast": "{{rules}} に一致。同じ回を {{service}} の {{date}} の放送で録ります",
       "instead": "代わりに録る放送",
+      "recording": "録った録画",
+      "recordingGone": "録った録画は残っていません",
       "rule": "ルール「{{name}}」",
       "reasonOtherBroadcastUnknown": "{{rules}} に一致。同じ回を別の放送で録ります",
       "reasonEarlierEpisode": "{{rules}} に一致。第{{episode}}話まで録画済みか予約済みなので、前の回です",
