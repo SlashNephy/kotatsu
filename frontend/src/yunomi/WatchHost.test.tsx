@@ -79,7 +79,10 @@ function Player({ playing }: { playing: boolean }) {
             setVideo((current) => current ?? element);
           }
         }}
-      />
+      >
+        {/* 字幕のトラックを持たない映像は、jsx-a11y の media-has-caption に当たるので、空のトラックを置く。 */}
+        <track kind="captions" />
+      </video>
       <span data-testid="mode">{mini ? 'mini' : 'page'}</span>
     </div>
   );

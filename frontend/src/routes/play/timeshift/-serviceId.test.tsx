@@ -10,7 +10,10 @@ import { Route } from './$serviceId';
 vi.mock('../../../yunomi/TsPlayer', () => ({
   TsPlayer: ({ controls, url }: { controls: ReactNode; url: string | null }) => (
     <>
-      <video data-testid="video" data-url={url ?? ''} />
+      <video data-testid="video" data-url={url ?? ''}>
+        {/* 字幕のトラックを持たない映像は、jsx-a11y の media-has-caption に当たるので、空のトラックを置く。 */}
+        <track kind="captions" />
+      </video>
       {controls}
     </>
   ),
