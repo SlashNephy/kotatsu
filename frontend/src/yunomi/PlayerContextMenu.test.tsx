@@ -35,7 +35,10 @@ function Player({ commands }: { commands: PlayerCommands }) {
 
   return (
     <div onContextMenu={onContextMenu}>
-      <video data-testid="video" />
+      <video data-testid="video">
+        {/* 字幕のトラックを持たない映像は、jsx-a11y の media-has-caption に当たるので、空のトラックを置く。 */}
+        <track kind="captions" />
+      </video>
       {menu}
     </div>
   );

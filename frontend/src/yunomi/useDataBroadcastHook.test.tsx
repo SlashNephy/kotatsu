@@ -114,7 +114,7 @@ function Harness({ shown = true, receive = true }: { shown?: boolean; receive?: 
       {layer}
       <span data-testid="state">{state}</span>
       <span data-testid="receiving">{String(receiving)}</span>
-      <button type="button" data-testid="up" onClick={() => press(RemoteKey.up)} />
+      <button type="button" data-testid="up" aria-label="上" onClick={() => press(RemoteKey.up)} />
     </div>
   );
 }
@@ -707,7 +707,10 @@ function TuneHarness({
         ref={(video) => {
           mediaRef.current = video === null ? null : mediaOf(video);
         }}
-      />
+      >
+        {/* 字幕のトラックを持たない映像は、jsx-a11y の media-has-caption に当たるので、空のトラックを置く。 */}
+        <track kind="captions" />
+      </video>
       {layer}
     </div>
   );
@@ -752,7 +755,10 @@ function IPHarness({ ipEnabled }: { ipEnabled: boolean }) {
         ref={(video) => {
           mediaRef.current = video === null ? null : mediaOf(video);
         }}
-      />
+      >
+        {/* 字幕のトラックを持たない映像は、jsx-a11y の media-has-caption に当たるので、空のトラックを置く。 */}
+        <track kind="captions" />
+      </video>
       {layer}
     </div>
   );
