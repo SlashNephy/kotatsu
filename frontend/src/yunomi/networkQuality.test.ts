@@ -30,6 +30,7 @@ const healthy: NetworkInput = {
   active: true,
   started: true,
   loadedToEnd: false,
+  caughtUp: false,
   waiting: false,
   lowReadyState: false,
   frameAgeMs: 33,
@@ -846,5 +847,95 @@ describe('終わりまで読み込んであるとき (録画の末尾、#2110)',
     sim.run(start + 1_000, { receiveRate: 50_000_000 });
     sim.run(params.stallMs + 1_000, { waiting: true });
     expect(sim.moves().map((move) => move.to)).toEqual(['720p']);
+  });
+});
+
+describe('送り手が書いたものを読み終えた後の詰まり (kyusu のライブ、#2524)', () => {
+  const start = params.ignoreAfterSwitchMs;
+  // stalled は、begin から waiting になり、caughtUpMs の間は読み終えていて、stallMs の後に playing になる様子。
+  const stalled =
+    (begin: number, stallMs: number, caughtUpMs: number) =>
+    (now: number): Partial<NetworkInput> => {
+      const elapsed = now - begin;
+      if (elapsed > stallMs) {
+        return { caughtUp: true };
+      }
+
+      return {
+        waiting: true,
+        lowReadyState: true,
+        frameAgeMs: elapsed,
+        ahead: 0,
+        caughtUp: elapsed <= caughtUpMs,
+      };
+    };
+
+  test.each([
+    {
+      name: '読み終えたまま待っている間の詰まりは数えない',
+      stallMs: 2_000,
+      caughtUpMs: 2_000,
+      want: false,
+    },
+    {
+      name: '次のセグメントが載ってから読み終えるまでの一瞬の詰まりは数えない',
+      stallMs: 1_500,
+      caughtUpMs: 1_000,
+      want: false,
+    },
+    {
+      name: '載ったセグメントを読めずに詰まり続けたら数える',
+      stallMs: 4_000,
+      caughtUpMs: 500,
+      want: true,
+    },
+    {
+      name: '読み終えていなければ、短い詰まりでも数える',
+      stallMs: 1_000,
+      caughtUpMs: 0,
+      want: true,
+    },
+  ])('$name', ({ stallMs, caughtUpMs, want }) => {
+    // 読み終えていない場合は、詰まる前も読み終えていない。
+    const sim = new Sim('720p').run(start, { caughtUp: caughtUpMs > 0 });
+    const begin = sim.now;
+    let short = false;
+    sim.run(stallMs + 2_000, (now) => {
+      const input = stalled(begin, stallMs, caughtUpMs)(now);
+      short ||= sim.controller.short();
+
+      return input;
+    });
+    short ||= sim.controller.short();
+    expect({ short, moved: sim.moves().length > 0 }).toEqual({ short: want, moved: want });
+  });
+
+  // バッファは 3.9 秒から 1 秒に 0.25 秒ずつ減り、最初の caughtUpMs の間は読み終えている。
+  test.each([
+    {
+      name: '読み終えたまま待っている間に減ったバッファは数えない',
+      caughtUpMs: params.drainDurationMs + 3_000,
+      want: false,
+    },
+    {
+      name: '待ち終えてからも減り続けたら数える',
+      caughtUpMs: 1_000,
+      want: true,
+    },
+    { name: '読み終えていなければ数える', caughtUpMs: 0, want: true },
+  ])('バッファの減少: $name', ({ caughtUpMs, want }) => {
+    const sim = new Sim('720p').run(start, { ahead: 3.9, caughtUp: caughtUpMs > 0 });
+    const begin = sim.now;
+    let short = false;
+    sim.run(params.drainDurationMs + 3_000, (now) => {
+      short ||= sim.controller.short();
+
+      return {
+        ahead: Math.max(3.9 - ((now - begin) / 1_000) * 0.25, 0.5),
+        caughtUp: now - begin < caughtUpMs,
+      };
+    });
+    short ||= sim.controller.short();
+    expect(short).toBe(want);
   });
 });

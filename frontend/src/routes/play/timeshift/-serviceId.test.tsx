@@ -98,14 +98,9 @@ describe('timeshift PlayPage', { timeout: 15_000 }, () => {
     const before = video.dataset.url;
     expect(before).toContain(`from=${encodeURIComponent(startAt)}`);
     expect(before).toContain('start=1200.0');
-    // Mantine の Slider は、aria-label を外側の要素に付け、つまみに role=slider を付ける。
+    // 再生位置のつまみ (role=slider) には、名前を付けている (#2535)。
     const seekMax = () =>
-      Number(
-        screen
-          .getByLabelText('再生位置')
-          .querySelector('[role="slider"]')
-          ?.getAttribute('aria-valuemax'),
-      );
+      Number(screen.getByRole('slider', { name: '再生位置' }).getAttribute('aria-valuemax'));
 
     await act(() => vi.advanceTimersByTimeAsync(30_000 + 1_000));
 

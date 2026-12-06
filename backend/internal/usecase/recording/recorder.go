@@ -358,6 +358,7 @@ var errInterruptedBeforeStart = errors.New("the stream was interrupted before th
 func (r *Recorder) openStream(
 	ctx context.Context, logger *slog.Logger, assignment *Assignment, reservation *sqlc.GetReservationForRecordingRow, tracker *endTracker,
 ) (io.ReadCloser, *usedTuner, error) {
+	assignment.MarkOpening()
 	stream, err := r.tuner.OpenServiceStream(ctx, reservation.ServiceID, &tunerserver.StreamOptions{Decode: true, Priority: assignment.Priority})
 	if err != nil {
 		return nil, nil, err

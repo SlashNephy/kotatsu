@@ -1,8 +1,18 @@
-import { ActionIcon, Anchor, AppShell, Burger, Group, Stack, Title, Tooltip } from '@mantine/core';
-import { useDisclosure } from '@mantine/hooks';
+import {
+  ActionIcon,
+  Anchor,
+  AppShell,
+  Burger,
+  Group,
+  Stack,
+  Title,
+  Tooltip,
+  useMantineTheme,
+} from '@mantine/core';
+import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import { createRootRoute, Link, Outlet, useMatches, useRouterState } from '@tanstack/react-router';
 import { HardDrive } from 'lucide-react';
-import { Suspense, useState, type ReactNode } from 'react';
+import { Suspense, useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 import type { Environment } from 'relay-runtime';
@@ -32,6 +42,8 @@ declare module '@tanstack/react-router' {
   interface StaticDataRouteOption {
     // fluid は、本文の幅の上限を外す画面に付ける。
     fluid?: boolean;
+    // narrow は、入力欄とスイッチが並ぶ設定の画面に付け、本文の幅を狭くする。
+    narrow?: boolean;
   }
 }
 
@@ -65,8 +77,16 @@ type NavItem = (typeof navItems)[number] | typeof animeNavItem | typeof dramaNav
 function RootLayout() {
   const { t } = useTranslation();
   const [opened, { toggle, close }] = useDisclosure(false);
+  // 広い画面では引き出しを開かない (ヘッダーにリンクを並べる)。閉じた引き出しは画面の外に残るので、
+  // Tab の順と支援技術から外す。外さないと、見えないリンクにフォーカスが移る (#2532)。
+  const theme = useMantineTheme();
+  const wide = useMediaQuery(`(min-width: ${theme.breakpoints.sm})`) ?? false;
+  const navbarId = useId();
   const fluid = useMatches({
     select: (matches) => matches.some((match) => match.staticData.fluid),
+  });
+  const narrow = useMatches({
+    select: (matches) => matches.some((match) => match.staticData.narrow),
   });
   useThemeColor();
   // ヘッダーのロゴは、この端末で選んだアイコンにする (#1665)。
@@ -105,6 +125,17 @@ function RootLayout() {
           navbar={{ width: 240, breakpoint: 'sm', collapsed: { mobile: !opened, desktop: true } }}
           padding="md"
         >
+          {/* 最初の Tab で出る、本文へ移るリンク (#2550)。ヘッダーのリンクを通らずに本文の操作へ進める。 */}
+          <a
+            href="#main"
+            className={classes.skipLink}
+            onClick={(event) => {
+              event.preventDefault();
+              document.getElementById('main')?.focus();
+            }}
+          >
+            {t('nav.skipToMain')}
+          </a>
           <AppShell.Header className={classes.shellHeader}>
             <SignedIn
               fallback={
@@ -139,6 +170,8 @@ function RootLayout() {
                     hiddenFrom="sm"
                     size="sm"
                     aria-label={t('nav.menu')}
+                    aria-expanded={opened}
+                    aria-controls={navbarId}
                   />
                   {brand}
                   <Group gap="md" component="nav" visibleFrom="sm">
@@ -162,9 +195,11 @@ function RootLayout() {
             </SignedIn>
           </AppShell.Header>
           <AppShell.Navbar
+            id={navbarId}
             className={classes.shellNavbar}
             component="nav"
             aria-label={t('nav.menu')}
+            inert={!opened || wide}
           >
             <SignedIn fallback={null}>
               <Stack gap="sm">
@@ -172,8 +207,12 @@ function RootLayout() {
               </Stack>
             </SignedIn>
           </AppShell.Navbar>
-          <AppShell.Main className={classes.shellMain}>
-            <div className={classes.content} data-fluid={fluid || undefined}>
+          <AppShell.Main id="main" tabIndex={-1} className={classes.shellMain}>
+            <div
+              className={classes.content}
+              data-fluid={fluid || undefined}
+              data-narrow={narrow || undefined}
+            >
               {/* 衛星の局のラインナップの変化を、管理者に通知する (#1519)。読めなくても、本文は出す。 */}
               <SignedIn fallback={null}>
                 <LineupBanner />

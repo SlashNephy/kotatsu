@@ -18,7 +18,7 @@ export function ConnectionStatus() {
     <Tooltip label={t('connection.reconnecting')}>
       <ThemeIcon
         variant="subtle"
-        color="orange"
+        color="amber"
         size="lg"
         role="status"
         aria-label={t('connection.reconnecting')}

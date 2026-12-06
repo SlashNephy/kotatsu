@@ -44,7 +44,7 @@ export function ReservationPeers({
     .join(t('reservations.peerSeparator'));
 
   return (
-    <Text size="xs" c="amber.8" {...props}>
+    <Text size="xs" c="amber" {...props}>
       {t('reservations.peers', { peers: names })}
     </Text>
   );

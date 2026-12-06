@@ -3,6 +3,7 @@
   "app": {
     "newRelease": "新しいバージョン {{version}} があります",
     "name": "Kotatsu",
+    "close": "閉じる",
     "version": "Kotatsu {{version}}"
   },
   "colorScheme": {
@@ -59,6 +60,8 @@
     "bellLabel": "通知（未読 {{count}}件）",
     "new": "新着",
     "markError": "既読にできませんでした。時間をおいてやり直してください",
+    "restUnread": "この一覧に出ていない未読の通知が{{count}}件あります",
+    "markRest": "すべて既読にする",
     "empty": "まだ通知はありません",
     "emptyHint": "録画の開始や終了、予約の競合などが発生すると、ここに表示されます。",
     "open": "開く",
@@ -72,7 +75,9 @@
     "kindColumn": "通知の種類",
     "thisDevice": "この端末でWeb Pushの通知を受け取る",
     "pushUnsupported": "この端末のブラウザは、Web Pushに対応していません",
-    "subscribeError": "Web Pushを購読できませんでした。ブラウザで通知を許可したか確認してください",
+    "subscribeError": "Web Pushを購読できませんでした。時間をおいてやり直してください",
+    "permissionDenied": "このブラウザで、このサイトの通知が拒否されています。ブラウザのサイトの設定で通知を許可すると、購読できます",
+    "permissionDismissed": "通知が許可されなかったので、Web Pushを購読しませんでした。購読するときは、許可を求められたら許可してください",
     "unsubscribeError": "Web Pushの購読をやめられませんでした。時間をおいてやり直してください",
     "preferenceError": "通知の設定を変えられませんでした。時間をおいてやり直してください",
     "preferenceNote": "Web Pushは、購読した端末にだけ届きます。受け取りたい端末ごとに購読してください",
@@ -126,7 +131,7 @@
     "outdated": "この視聴ルールは、編集を始めた後に変更されました。保存すると、その変更を上書きします",
     "saved": "保存しました。一致する番組には、次の照合で視聴予約を付けます",
     "deleteTitle": "視聴ルールを削除",
-    "deleteDescription": "この視聴ルールを削除します。このルールが付けた視聴予約は残ります。"
+    "deleteDescription": "この視聴ルールを削除します。このルールが付けた視聴予約のうち、放送の前のものも消します。放送が始まった番組の視聴予約と、手で付けた視聴予約は残ります。"
   },
   "viewer": {
     "loading": "読み込んでいます",
@@ -249,6 +254,7 @@
     }
   },
   "settings": {
+    "synced": "端末間で同期します",
     "comments": {
       "title": "実況のコメント",
       "opacity": "不透明度",
@@ -353,7 +359,7 @@
       },
       "icon": {
         "title": "アイコン",
-        "summary": "ブラウザのタブとヘッダーに出すアイコンを、この端末で選びます"
+        "summary": "ヘッダーのロゴに出す猫を選びます"
       },
       "security": {
         "title": "セキュリティ",
@@ -455,7 +461,6 @@
           "filmInterpolated": "組み直した 24p を補間"
         }
       },
-      "deviceOnly": "端末間同期なし",
       "dataBroadcastZipcode": "データ放送の郵便番号",
       "dataBroadcastZipcodeHelp": "天気やニュースなど、郵便番号で地域を選ぶデータ放送に渡します。7桁の数字で入れてください。空にすると渡しません",
       "dataBroadcastZipcodeInvalid": "郵便番号は7桁の数字で入れてください",
@@ -569,6 +574,10 @@
       "people": "ユーザーと連携",
       "status": "状態の確認"
     },
+    "sync": {
+      "gaveUpTitle": "ほかの端末に反映できませんでした",
+      "gaveUpMessage": "この端末では、変えた設定を使っています。ほかの端末にも反映するには、時間をおいてもう一度変えてください。"
+    },
     "autosave": {
       "saved": "保存しました",
       "failed": "保存できませんでした",
@@ -580,7 +589,15 @@
       "number": "数で入れてください",
       "numberRange": "{{min}}〜{{max}} の数で入れてください",
       "numberMin": "{{min}} 以上の数で入れてください",
-      "numberMax": "{{max}} 以下の数で入れてください"
+      "numberMax": "{{max}} 以下の数で入れてください",
+      "conflictTitle": "ほかで値が変わりました",
+      "conflictMessage": "入力している間に、この項目の値がほかの端末か管理者によって変わりました。どちらの値にするかを選んでください。",
+      "conflictTheirs": "ほかで変わった値",
+      "conflictMine": "入力した値",
+      "conflictEmpty": "（空）",
+      "conflictMineButton": "入力した値で保存",
+      "conflictTheirsButton": "ほかの値にする",
+      "conflictContinue": "編集を続ける"
     }
   },
   "connection": {
@@ -596,6 +613,7 @@
     "settings": "設定",
     "live": "ライブ",
     "menu": "メニュー",
+    "skipToMain": "本文へ移る",
     "captures": "キャプチャ",
     "remote": "リモコン",
     "offline": "端末の録画",
@@ -677,6 +695,13 @@
       "freeOnly": "無料放送の番組だけを出す",
       "save": "保存",
       "delete": "削除",
+      "deleteTitle": "番組表ビューを削除",
+      "deleteConfirm": "「{{name}}」を削除します。局の順番と条件は元に戻せません",
+      "deleteCancel": "キャンセル",
+      "discardTitle": "保存していない変更があります",
+      "discardDescription": "このまま閉じると、入力した内容は消えます",
+      "discardStay": "編集を続ける",
+      "discard": "破棄して閉じる",
       "saveError": "保存できませんでした。タイトルを確認してから、やり直してください",
       "deleteError": "削除できませんでした。時間をおいてやり直してください",
       "subGenre": "{{genre}}（中分類{{lv2}}）",
@@ -839,6 +864,9 @@
   "search": {
     "title": "番組検索",
     "results": "検索結果",
+    "statusSearching": "検索しています",
+    "statusCount": "{{count}}件見つかりました",
+    "statusCountMore": "{{count}}件を表示しています。続きがあります",
     "headerLabel": "番組名で探す",
     "headerPlaceholder": "番組名を入れて Enter",
     "noConditions": "条件を入れると、一致する番組をここに表示します",
@@ -1009,6 +1037,7 @@
     "attention": "録画が欠ける見込みの予約が{{count}}件あります",
     "empty": "これからの予約はありません",
     "emptyHint": "番組表の番組から録画予約するか、ルールを作ると、ここに並びます。",
+    "emptyHintViewer": "録画予約は、管理者かメンバーが作ります。自分に通知してほしい番組は、番組表の番組から視聴予約できます。",
     "noProblems": "録画が欠ける見込みの予約はありません",
     "untitled": "（名前なし）",
     "kind": {
@@ -1053,6 +1082,7 @@
     "create": "ルールを作成",
     "empty": "ルールはまだありません",
     "emptyHint": "「ルールを作成」から作るか、番組検索の条件から作れます。条件に一致する番組を、自動で録画予約します。",
+    "emptyHintViewer": "録画のルールは、管理者かメンバーが作ります。自分に通知してほしい番組は、視聴ルールのタブから視聴ルールで決められます。",
     "validFrom": "有効期間の開始",
     "validUntil": "有効期間の終了",
     "validityDescription": "開始時刻が、開始日から終了日まで (終了日を含む) に入る番組だけを予約します。日付は{{zone}}で入れます。空なら区切りません",
@@ -1234,6 +1264,10 @@
     "save": "保存",
     "saved": "保存しました。一致する番組は、次の照合で予約されます",
     "outdated": "このルールは、編集を始めた後に変更されました。保存すると、その変更を上書きします",
+    "leaveTitle": "保存していない変更があります",
+    "leaveDescription": "このまま移ると、入力した内容は消えます",
+    "leaveStay": "編集を続ける",
+    "leaveDiscard": "破棄して移る",
     "reload": "最新の内容を読み込む",
     "saveError": "保存できませんでした。入力を確認してから、やり直してください",
     "delete": "削除",
@@ -1292,14 +1326,15 @@
     "excludeKeywords": "除外するキーワード",
     "excludeKeywordsDescription": "いずれかのキーワードに一致する録画を除きます（OR検索）。",
     "captionKeywords": "字幕の文",
-    "captionKeywordsDescription": "放送の字幕と自動生成の字幕から探し、すべてのキーワードに一致する録画を出します（AND検索）。キーワードは別々の字幕にあってもかまいません。",
-    "captionKeywordsAnyDescription": "放送の字幕と自動生成の字幕から探し、いずれかのキーワードに一致する録画を出します（OR検索）。",
+    "captionKeywordsDescription": "放送の字幕か自動生成の字幕のどちらかに、すべてのキーワードがある録画を出します（AND検索）。同じ種類の字幕なら、キーワードは別々の字幕にあってもかまいません。当たった字幕は、録画ごとに先頭の20件まで出します。",
+    "captionKeywordsAnyDescription": "放送の字幕と自動生成の字幕から探し、いずれかのキーワードに一致する録画を出します（OR検索）。当たった字幕は、録画ごとに先頭の20件まで出します。",
     "captionSource": {
       "ARIB": "字幕",
       "AUTO": "自動生成"
     },
     "captionMatchPlay": "{{position}} から再生：{{text}}",
-    "captionMatchesMore": "ほかに {{count}} 件",
+    "captionMatchesMore": "ほかに {{count}} 件を出す",
+    "captionMatchesLimit": "当たった字幕は、先頭の{{count}}件まで出しています",
     "captionMatchesLess": "たたむ",
     "tags": "タグ",
     "states": "状態",
@@ -1316,6 +1351,7 @@
     "badFilter": "検索の条件を受け付けられませんでした。正規表現などの条件を確認して、絞り込み直してください",
     "empty": "録画された番組はまだありません",
     "emptyHint": "番組表から予約するか、ルールを追加することで、番組を録画することができます。",
+    "emptyHintViewer": "録画は、管理者かメンバーが作った予約とルールで録ります。自分に通知してほしい番組は、視聴予約と視聴ルールで決められます。",
     "noMatch": "条件に一致する番組は見つかりませんでした",
     "noMatchHint": "検索条件を変えて、もう一度絞り込んでみてください。",
     "more": "さらに読み込む",
@@ -1636,6 +1672,7 @@
     "play": "再生",
     "pause": "一時停止",
     "seek": "再生位置",
+    "seekValue": "{{position}} / {{duration}}",
     "live": "ライブ",
     "catchUp": "ライブに戻る",
     "mute": "ミュート",
@@ -2105,9 +2142,10 @@
     "jobs": {
       "title": "ジョブ",
       "summary": "nekonoteの後処理のジョブが、待っているか、動いているか、失敗したかを確認します",
-      "description": "nekonoteがRiverで動かしている後処理のジョブです。5秒ごとに読み直します。完了したジョブは、Riverが消すまで（既定は24時間）出します。行を押すと、エラーと操作を出します。",
+      "description": "nekonoteがRiverで動かしている後処理のジョブです。5秒ごとに読み直します。完了したジョブは、Riverが消すまで（既定は24時間）出します。行かIDを押すと、エラーと操作を出します。",
       "empty": "この状態のジョブはありません",
       "id": "ID",
+      "toggleDetail": "ジョブ {{id}} の詳細",
       "kind": "種類",
       "target": "対象",
       "attempts": "試した回数",

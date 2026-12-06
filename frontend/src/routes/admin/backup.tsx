@@ -29,6 +29,7 @@ import type { backupQuery } from './__generated__/backupQuery.graphql';
 import type { backupRunMutation } from './__generated__/backupRunMutation.graphql';
 
 export const Route = createFileRoute('/admin/backup')({
+  staticData: { narrow: true },
   component: BackupPage,
 });
 
@@ -302,7 +303,7 @@ function BackupSettings() {
           </Text>
           <AutoSaveNumberInput
             size="xs"
-            maw={480}
+            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.backup.intervalHours')}
             min={1}
             max={720}
@@ -313,7 +314,7 @@ function BackupSettings() {
           />
           <AutoSaveNumberInput
             size="xs"
-            maw={480}
+            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.backup.generations')}
             min={1}
             max={365}

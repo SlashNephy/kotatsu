@@ -29,10 +29,20 @@ export async function currentSubscription(): Promise<PushSubscription | null> {
 
 export type SubscriptionKeys = { endpoint: string; p256dh: string; auth: string };
 
-// subscribe は、通知の許可を求めてから、この端末で購読する。許可されなければ、エラーにする。
+// PushPermissionError は、通知を許可されなかったので購読できなかったこと。サーバーの失敗などと分けて案内する (#2563)。
+// permission は、拒否された (denied) か、許可を求めるダイアログを閉じられた (default) か。
+export class PushPermissionError extends Error {
+  constructor(readonly permission: NotificationPermission) {
+    super(`notification permission was not granted: ${permission}`);
+    this.name = 'PushPermissionError';
+  }
+}
+
+// subscribe は、通知の許可を求めてから、この端末で購読する。許可されなければ、PushPermissionError にする。
 export async function subscribe(publicKey: string): Promise<SubscriptionKeys> {
-  if ((await Notification.requestPermission()) !== 'granted') {
-    throw new Error('notification permission was not granted');
+  const permission = await Notification.requestPermission();
+  if (permission !== 'granted') {
+    throw new PushPermissionError(permission);
   }
   const registration = await navigator.serviceWorker.ready;
   const subscription = await registration.pushManager.subscribe({

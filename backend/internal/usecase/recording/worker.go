@@ -62,6 +62,14 @@ type Assignment struct {
 	HandedOver bool
 	// PreviousLeaseExpiresAt は、前の mikan のリースの期限。落ちた mikan の代わりに取ったとき、途切れた区間の始まりを見積もるのに使う。
 	PreviousLeaseExpiresAt *time.Time
+	// opening は、Session がこの割り振りのストリームを開き始めたかどうか。引き継ぐストリームがあるかの判断に使う (設計書 5.4)。
+	opening atomic.Bool
+}
+
+// MarkOpening は、Session がこの割り振りのサービスストリームを開く前に呼ぶ。呼んだ後に止まる mikan は、ほかの mikan がストリームを開くまで待つ。
+// 呼ぶ前 (予定の開始の前で待っている間) に止まる mikan は、引き継ぐストリームがないので、ほかの mikan が割り振りを取った時点で止まる。
+func (a *Assignment) MarkOpening() {
+	a.opening.Store(true)
 }
 
 // Session は、1 つの割り振りの録画を行い、録画を終えたら返る。
@@ -378,6 +386,8 @@ func (w *Worker) markHandover(ctx context.Context, a *Assignment) (bool, error) 
 
 // waitForSuccessor は、ほかの mikan が割り振りを取ってストリームを開くまで、HandoverTimeout の間待つ。開いたら true を返す。
 // 待つ間に録画を終えたら、引き継ぐものがないので true を返す。
+// この mikan がストリームを開き始めていなければ (予定の開始の前で待っている)、ほかの mikan が割り振りを取った時点で true を返す。
+// 引き継ぐストリームがないので、待っても欠けは防げない。ほかの mikan も予定の開始まで開かないので、待つと上限まで止まれない。
 func (w *Worker) waitForSuccessor(ctx context.Context, active *activeSession) bool {
 	a := active.assignment
 	timeout := time.NewTimer(w.opts.HandoverTimeout)
@@ -394,13 +404,16 @@ func (w *Worker) waitForSuccessor(ctx context.Context, active *activeSession) bo
 			return true
 		case <-ticker.C:
 		}
-		streamGeneration, err := w.leases.StreamGeneration(ctx, a.ID)
+		stream, err := w.leases.Stream(ctx, a.ID)
 		if err != nil {
 			w.logger.WarnContext(ctx, "failed to check the handover", slog.Any("error", err))
 
 			continue
 		}
-		if streamGeneration > a.Generation {
+		if stream.StreamGeneration > a.Generation {
+			return true
+		}
+		if stream.Generation > a.Generation && !a.opening.Load() {
 			return true
 		}
 	}

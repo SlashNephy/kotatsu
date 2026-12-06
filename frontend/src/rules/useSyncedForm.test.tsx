@@ -56,4 +56,32 @@ describe('useSyncedForm', () => {
     expect(result.current.form).toEqual({ name: '新しい名前', minutes: '15' });
     expect(result.current.outdated).toBe(false);
   });
+
+  test.each([
+    { name: '触っていなければ、保存していない入力はない', patch: null, want: false },
+    { name: '入力を変えたら、保存していない入力がある', patch: { name: '変えた名前' }, want: true },
+    {
+      name: '変えた後に元の値へ戻したら、保存していない入力はない',
+      patch: { name: 'ルール' },
+      want: false,
+    },
+  ])('$name (#2531)', ({ patch, want }) => {
+    const { result } = setup({ name: 'ルール', minutes: '' });
+    if (patch !== null) {
+      act(() => result.current.set({ name: '途中の名前' }));
+      act(() => result.current.set(patch));
+    }
+
+    expect(result.current.dirty).toBe(want);
+  });
+
+  test('保存して、入力と同じ値が届いたら、保存していない入力はない (#2531)', () => {
+    const { result, rerender } = setup({ name: 'ルール', minutes: '' });
+    act(() => result.current.set({ minutes: '15' }));
+    expect(result.current.dirty).toBe(true);
+
+    rerender({ initial: { name: 'ルール', minutes: '15' } });
+
+    expect(result.current.dirty).toBe(false);
+  });
 });

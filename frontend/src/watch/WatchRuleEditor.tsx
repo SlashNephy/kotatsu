@@ -229,7 +229,7 @@ export function WatchRuleEditor({ watchRuleId, initial, channelTypes, services }
               </Alert>
             )}
             {result === 'saved' && (
-              <Alert color="green" role="status">
+              <Alert color="teal" role="status">
                 {t('watchRules.saved')}
               </Alert>
             )}

@@ -11,6 +11,8 @@ export interface PlayerDecodedVideo {
     onrelease: ((data: ArrayBuffer) => void) | null;
     /** The sound's lead over the picture on the screen, in seconds; see `DisplayLock`. */
     avDifference(): number;
+    /** Whether pictures are counted in whole steps a refresh; see `DecodedVideoInput.setDisplaySync`. */
+    setDisplaySync?(enabled: boolean): void;
     /** Playback starts: media time `media` is heard at `wall`; see `DecodedVideoInput.startsAt`. */
     startsAt(media: number, wall: number): void;
     /** Where the renderer stands; see `DecodedVideoInput.rendererStatus`. */

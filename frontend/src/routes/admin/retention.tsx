@@ -15,6 +15,7 @@ import type { retentionMutation } from './__generated__/retentionMutation.graphq
 import type { retentionQuery } from './__generated__/retentionQuery.graphql';
 
 export const Route = createFileRoute('/admin/retention')({
+  staticData: { narrow: true },
   component: RetentionPage,
 });
 
@@ -84,7 +85,7 @@ function RetentionSettings() {
           </Title>
           <AutoSaveNumberInput
             size="xs"
-            maw={480}
+            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.settings.archiveRetentionDays')}
             description={t('admin.settings.archiveRetentionHelp')}
             min={0}
@@ -102,7 +103,7 @@ function RetentionSettings() {
           </Title>
           <AutoSaveNumberInput
             size="xs"
-            maw={480}
+            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.settings.notificationRetentionDays')}
             description={t('admin.settings.notificationRetentionHelp')}
             min={0}
@@ -120,7 +121,7 @@ function RetentionSettings() {
           </Title>
           <AutoSaveNumberInput
             size="xs"
-            maw={480}
+            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.settings.watchProgressRetentionDays')}
             description={t('admin.settings.watchProgressRetentionHelp')}
             min={0}
@@ -138,7 +139,7 @@ function RetentionSettings() {
           </Title>
           <AutoSaveNumberInput
             size="xs"
-            maw={480}
+            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.settings.networkActivityRetentionDays')}
             description={t('admin.settings.networkActivityRetentionHelp')}
             min={1}
@@ -159,7 +160,7 @@ function RetentionSettings() {
           </Title>
           <AutoSaveNumberInput
             size="xs"
-            maw={480}
+            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.settings.auditRetentionDays')}
             description={t('admin.settings.auditRetentionHelp')}
             min={1}
@@ -171,7 +172,7 @@ function RetentionSettings() {
           />
           <AutoSaveNumberInput
             size="xs"
-            maw={480}
+            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.settings.auditClientInfoRetentionDays')}
             description={t('admin.settings.auditClientInfoRetentionHelp')}
             min={1}

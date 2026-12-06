@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 
 import { simpleCommandIds, type SimpleCommandId } from '../yunomi/commands';
 import { useSaveNotice } from './saveNotice';
+import { SyncedMark } from './SyncedMark';
 import {
   assignButton,
   buttonLabel,
@@ -132,7 +133,8 @@ export function ShortcutKeysCard() {
           <Title order={3} size="h5">
             {t('settings.shortcutKeys.title')}
           </Title>
-          {/* アカウントの設定と並ぶので、この端末だけの設定であることを示す。 */}
+          {/* 割り当ては端末をまたいで同期する (#1862)。この端末だけの設定と同じ画面に並ぶので、同期のアイコンを付ける (#2571)。 */}
+          <SyncedMark />
         </Group>
         <Text size="sm" c="dimmed">
           {t('settings.shortcutKeys.description')}
@@ -224,7 +226,7 @@ export function ShortcutKeysCard() {
                 saved();
               }
             }}
-            maw={240}
+            styles={{ wrapper: { maxWidth: 240 } }}
           />
           <Select
             size="xs"
@@ -245,7 +247,7 @@ export function ShortcutKeysCard() {
                 saved();
               }
             }}
-            maw={240}
+            styles={{ wrapper: { maxWidth: 240 } }}
           />
         </Group>
         <Group>

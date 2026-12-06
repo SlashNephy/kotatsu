@@ -3,6 +3,7 @@
   "app": {
     "newRelease": "A new version {{version}} is available",
     "name": "Kotatsu",
+    "close": "Close",
     "version": "Kotatsu {{version}}"
   },
   "colorScheme": {
@@ -61,6 +62,8 @@
     "bellLabel": "Notifications ({{count}} unread)",
     "new": "New",
     "markError": "Could not mark as read. Please try again later.",
+    "restUnread": "Unread notifications not in this list: {{count}}",
+    "markRest": "Mark all as read",
     "empty": "No notifications yet",
     "emptyHint": "Notifications appear here when a recording starts or ends, reservations conflict, and so on.",
     "open": "Open",
@@ -74,7 +77,9 @@
     "kindColumn": "Notification type",
     "thisDevice": "Receive Web Push notifications on this device",
     "pushUnsupported": "This device's browser does not support Web Push",
-    "subscribeError": "Could not subscribe to Web Push. Check that notifications are allowed in your browser.",
+    "subscribeError": "Could not subscribe to Web Push. Please try again later.",
+    "permissionDenied": "Notifications from this site are blocked in this browser. Allow them in the browser's site settings to subscribe.",
+    "permissionDismissed": "Web Push was not subscribed because notifications were not allowed. Allow them when asked to subscribe.",
     "unsubscribeError": "Could not unsubscribe from Web Push. Please try again later.",
     "preferenceError": "Could not change the notification settings. Please try again later.",
     "preferenceNote": "Web Push is delivered only to subscribed devices. Subscribe on each device where you want to receive notifications.",
@@ -128,7 +133,7 @@
     "outdated": "This watch rule was changed after you started editing. Saving will overwrite those changes",
     "saved": "Saved. Matching programs will get a watch reminder in the next matching run",
     "deleteTitle": "Delete watch rule",
-    "deleteDescription": "This watch rule will be deleted. The watch reminders it set are kept."
+    "deleteDescription": "This watch rule will be deleted. The watch reminders it set for programs that have not started are removed too. Reminders for programs already on air, and the ones you set yourself, are kept."
   },
   "viewer": {
     "loading": "Loading",
@@ -251,6 +256,7 @@
     }
   },
   "settings": {
+    "synced": "Synced across devices",
     "comments": {
       "title": "Live comments",
       "opacity": "Opacity",
@@ -355,7 +361,7 @@
       },
       "icon": {
         "title": "Icon",
-        "summary": "Choose the icon shown in the browser tab and the header on this device"
+        "summary": "Choose the cat shown in the header logo"
       },
       "security": {
         "title": "Security",
@@ -457,7 +463,6 @@
           "filmInterpolated": "Reconstructed 24p, interpolated"
         }
       },
-      "deviceOnly": "Not synced across devices",
       "dataBroadcastZipcode": "Postal code for data broadcasting",
       "dataBroadcastZipcodeHelp": "Passed to data broadcasting that selects a region by postal code, such as weather and news. Enter 7 digits. Leave empty to not pass it.",
       "dataBroadcastZipcodeInvalid": "Enter the postal code as 7 digits",
@@ -579,6 +584,10 @@
       "people": "Users and integrations",
       "status": "Status"
     },
+    "sync": {
+      "gaveUpTitle": "Couldn't sync to your other devices",
+      "gaveUpMessage": "This device uses the setting you changed. To apply it on your other devices, change it again later."
+    },
     "autosave": {
       "saved": "Saved",
       "failed": "Couldn't save",
@@ -590,7 +599,15 @@
       "number": "Enter a number",
       "numberRange": "Enter a number from {{min}} to {{max}}",
       "numberMin": "Enter a number of {{min}} or more",
-      "numberMax": "Enter a number of {{max}} or less"
+      "numberMax": "Enter a number of {{max}} or less",
+      "conflictTitle": "The value was changed elsewhere",
+      "conflictMessage": "While you were editing, this value was changed on another device or by an administrator. Choose which value to keep.",
+      "conflictTheirs": "Changed elsewhere",
+      "conflictMine": "Your input",
+      "conflictEmpty": "(empty)",
+      "conflictMineButton": "Save your input",
+      "conflictTheirsButton": "Use the other value",
+      "conflictContinue": "Keep editing"
     }
   },
   "connection": {
@@ -606,6 +623,7 @@
     "settings": "Settings",
     "live": "Live",
     "menu": "Menu",
+    "skipToMain": "Skip to main content",
     "captures": "Captures",
     "remote": "Remote",
     "offline": "Saved recordings",
@@ -687,6 +705,13 @@
       "freeOnly": "Show free-to-air programs only",
       "save": "Save",
       "delete": "Delete",
+      "deleteTitle": "Delete guide view",
+      "deleteConfirm": "\"{{name}}\" will be deleted. Its service order and conditions can't be restored",
+      "deleteCancel": "Cancel",
+      "discardTitle": "You have unsaved changes",
+      "discardDescription": "If you close now, your changes will be lost",
+      "discardStay": "Keep editing",
+      "discard": "Discard and close",
       "saveError": "Couldn't save. Check the title and try again",
       "deleteError": "Couldn't delete. Please try again later",
       "subGenre": "{{genre}} (subgenre {{lv2}})",
@@ -849,6 +874,9 @@
   "search": {
     "title": "Program search",
     "results": "Search results",
+    "statusSearching": "Searching",
+    "statusCount": "Programs found: {{count}}",
+    "statusCountMore": "Showing {{count}} programs. There are more",
     "headerLabel": "Search by program name",
     "headerPlaceholder": "Program name, then Enter",
     "noConditions": "Enter conditions to show matching programs here",
@@ -1027,6 +1055,7 @@
     "attention": "{{count}} reservations are expected to be incomplete",
     "empty": "No upcoming reservations",
     "emptyHint": "Reserve a program from the guide or create a rule, and reservations will appear here.",
+    "emptyHintViewer": "Recording reservations are made by admins and members. To get notified about a program, add a watch reminder from the program guide.",
     "noProblems": "No reservations are expected to be incomplete",
     "untitled": "(Untitled)",
     "kind": {
@@ -1081,6 +1110,7 @@
     "create": "Create rule",
     "empty": "No rules yet",
     "emptyHint": "Create one from \"Create rule\" or from program search conditions. Programs that match the conditions are reserved automatically.",
+    "emptyHintViewer": "Recording rules are created by admins and members. To get notified about programs, set watch rules in the Watch rules tab.",
     "validFrom": "Valid from",
     "validUntil": "Valid until",
     "validityDescription": "Only programs whose start time falls between the start date and the end date (inclusive) are reserved. Enter dates in {{zone}}. If empty, there is no limit.",
@@ -1272,6 +1302,10 @@
     "save": "Save",
     "saved": "Saved. Matching programs will be reserved in the next matching run",
     "outdated": "This rule was changed after you started editing. Saving will overwrite those changes",
+    "leaveTitle": "You have unsaved changes",
+    "leaveDescription": "If you leave now, your changes will be lost",
+    "leaveStay": "Keep editing",
+    "leaveDiscard": "Discard and leave",
     "reload": "Load the latest version",
     "saveError": "Could not save. Check your input and try again",
     "delete": "Delete",
@@ -1340,14 +1374,15 @@
     "excludeKeywords": "Keywords to exclude",
     "excludeKeywordsDescription": "Hides recordings that match any of the keywords (OR search).",
     "captionKeywords": "Caption text",
-    "captionKeywordsDescription": "Searches broadcast captions and generated captions, and shows recordings that match all keywords (AND search). The keywords may be in different captions.",
-    "captionKeywordsAnyDescription": "Searches broadcast captions and generated captions, and shows recordings that match any of the keywords (OR search).",
+    "captionKeywordsDescription": "Shows recordings whose broadcast captions or generated captions contain all keywords (AND search). Within the same kind of captions, the keywords may be in different captions. Up to the first 20 matching captions are shown for each recording.",
+    "captionKeywordsAnyDescription": "Searches broadcast captions and generated captions, and shows recordings that match any of the keywords (OR search). Up to the first 20 matching captions are shown for each recording.",
     "captionSource": {
       "ARIB": "Captions",
       "AUTO": "Generated"
     },
     "captionMatchPlay": "Play from {{position}}: {{text}}",
-    "captionMatchesMore": "{{count}} more",
+    "captionMatchesMore": "Show {{count}} more",
+    "captionMatchesLimit": "Showing up to the first {{count}} matching captions",
     "captionMatchesLess": "Show less",
     "tags": "Tags",
     "states": "States",
@@ -1364,6 +1399,7 @@
     "badFilter": "The search conditions were not accepted. Check the conditions, such as regular expressions, and filter again",
     "empty": "No programs have been recorded yet",
     "emptyHint": "You can record programs by reserving them from the guide or by adding a rule.",
+    "emptyHintViewer": "Programs are recorded by reservations and rules that admins and members create. To get notified about programs, use watch reminders and watch rules.",
     "noMatch": "No programs match the conditions",
     "noMatchHint": "Try changing the search conditions and filtering again.",
     "more": "Load more",
@@ -1706,6 +1742,7 @@
     "play": "Play",
     "pause": "Pause",
     "seek": "Playback position",
+    "seekValue": "{{position}} of {{duration}}",
     "live": "Live",
     "catchUp": "Back to live",
     "mute": "Mute",
@@ -2195,9 +2232,10 @@
     "jobs": {
       "title": "Jobs",
       "summary": "Check whether nekonote post-processing jobs are waiting, running or failing",
-      "description": "Post-processing jobs that nekonote runs with River. Reloaded every 5 seconds. Completed jobs are shown until River deletes them (24 hours by default). Click a row to see errors and actions.",
+      "description": "Post-processing jobs that nekonote runs with River. Reloaded every 5 seconds. Completed jobs are shown until River deletes them (24 hours by default). Click a row or its ID to see errors and actions.",
       "empty": "No jobs in this state",
       "id": "ID",
+      "toggleDetail": "Details of job {{id}}",
       "kind": "Kind",
       "target": "Target",
       "attempts": "Attempts",

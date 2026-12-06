@@ -80,6 +80,14 @@ describe('shortcutFor', () => {
       want: 'volumeDown',
     },
     { name: '入力欄の中では使わない', key: ' ', target: input, ctrlKey: false, want: null },
+    {
+      name: 'スライダーのつまみなどの部品が処理したキーは使わない',
+      key: 'ArrowRight',
+      target: body,
+      ctrlKey: false,
+      defaultPrevented: true,
+      want: null,
+    },
     { name: '修飾キーと一緒なら使わない', key: 'c', target: body, ctrlKey: true, want: null },
     { name: '割り当てのないキー', key: 'x', target: body, ctrlKey: false, want: null },
     {
@@ -98,11 +106,23 @@ describe('shortcutFor', () => {
       repeat: true,
       want: 'seekForward',
     },
-  ])('$name', ({ key, target, ctrlKey, shiftKey = false, repeat = false, want }) => {
-    expect(
-      shortcutFor({ key, target, ctrlKey, metaKey: false, altKey: false, shiftKey, repeat }),
-    ).toBe(want);
-  });
+  ])(
+    '$name',
+    ({ key, target, ctrlKey, shiftKey = false, repeat = false, defaultPrevented, want }) => {
+      expect(
+        shortcutFor({
+          key,
+          target,
+          ctrlKey,
+          metaKey: false,
+          altKey: false,
+          shiftKey,
+          repeat,
+          defaultPrevented,
+        }),
+      ).toBe(want);
+    },
+  );
 });
 
 describe('shortcutFor with a keymap', () => {

@@ -3,7 +3,8 @@
 # Kotatsu のコンテナイメージ (設計書 2.4、11.1、付録 B)。
 #
 #   - static: distroless の static イメージ。tenban、neko、mikan 向け。
-#   - ffmpeg: Debian 13 の slim に FFmpeg と tsreadex と whisper.cpp を入れたイメージ。kyusu、nekonote、all 向け。
+#   - ffmpeg: distroless の base-nossl に、FFmpeg と tsreadex と whisper.cpp と、それらが使う Debian のライブラリを足したイメージ。
+#     kyusu、nekonote、all 向け。
 #
 # docker buildx build --platform linux/amd64,linux/arm64 --target static . のようにビルドする。
 #
@@ -260,12 +261,15 @@ RUN <<EOF
   echo "nv-codec-headers ${NV_CODEC_HEADERS_REPOSITORY%.git} $(git -C ../nv-codec-headers rev-parse HEAD)" >> /out/doc/SOURCES
 EOF
 
+# ffmpeg のイメージのベース。シェルも apt もなく、OpenSSL も含まない (#2508)。
+FROM gcr.io/distroless/base-nossl-debian13:nonroot@sha256:4006ac92504be607b70de01d1f64f38288c69fcd8faa820f6d3aed266ea32ac5 AS distroless-base
+
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 AS static
 COPY --from=build /out/kotatsu /usr/local/bin/kotatsu
 USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/kotatsu"]
 
-# FFmpeg と tsreadex と whisper.cpp を入れた実行環境。ffmpeg と、開発用の dev の土台にする。
+# FFmpeg と tsreadex と whisper.cpp を入れた Debian の実行環境。開発用の dev はこのステージから作り、ffmpeg のイメージに載せるファイルもここから集める。
 FROM debian AS runtime
 ARG TARGETARCH
 ARG RUNTIME_PACKAGES
@@ -344,12 +348,53 @@ COPY --chown=${UID}:${GID} backend/mise.toml backend/mise.lock backend/mise.dev.
 RUN mise install go node pnpm watchexec && mise -C backend install golangci-lint sqlc
 ENTRYPOINT ["mise"]
 
-FROM runtime AS ffmpeg
-# distroless の nonroot と同じ UID にそろえる (設計書 2.4)。
-RUN <<EOF
-  groupadd --gid 65532 nonroot
-  useradd --uid 65532 --gid 65532 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin nonroot
+# ffmpeg のイメージに載せるファイルを、runtime のステージから /rootfs に集める (#2508)。
+# ffmpeg、ffprobe、tsreadex と、VAAPI と QSV のドライバが使う Debian のパッケージだけをコピーする。
+# コピーした後、distroless と合わせたツリーで、どの ELF も依存を解決できて、実行ファイルが起動できるかを確認する。
+FROM runtime AS ffmpeg-rootfs
+ARG TARGETARCH
+ARG RUNTIME_PACKAGES
+ARG RUNTIME_PACKAGES_AMD64
+COPY --from=distroless-base / /verify/
+RUN --mount=source=docker,target=/tmp/docker <<EOF
+  packages="$RUNTIME_PACKAGES"
+  if [ "$TARGETARCH" = amd64 ]; then
+    packages="$packages $RUNTIME_PACKAGES_AMD64"
+  fi
+  bash /tmp/docker/ffmpeg/assemble-rootfs.sh /rootfs /verify/var/lib/dpkg/status.d $packages -- \
+    /usr/local/bin/ffmpeg /usr/local/bin/ffprobe /usr/local/bin/tsreadex
+  # whisper.cpp は静的にリンクしているので、依存をたどらずにそのままコピーする。
+  mkdir -p /rootfs/usr/local/bin /rootfs/usr/share/doc/kotatsu
+  cp -a /usr/local/bin/ffmpeg /usr/local/bin/ffprobe /usr/local/bin/tsreadex \
+    /usr/local/bin/whisper-cli /usr/local/bin/whisper-vad-speech-segments /rootfs/usr/local/bin/
+  cp -a /usr/share/doc/kotatsu/third-party /rootfs/usr/share/doc/kotatsu/
+
+  cp -a /rootfs/. /verify/
+  case "$TARGETARCH" in
+    amd64) loader=/lib64/ld-linux-x86-64.so.2 ;;
+    arm64) loader=/lib/ld-linux-aarch64.so.1 ;;
+  esac
+  # distroless には ld.so.cache がないので、ローダーの既定の検索パスだけで依存を解決できるかを見る。
+  # ローダーが失敗したときに止まるよう、出力を変数に受けてから見る。パイプや if の中では set -e が効かない。
+  while read -r elf; do
+    deps="$(chroot /verify "$loader" --list "$elf")"
+    if grep -F 'not found' <<< "$deps"; then
+      echo "$elf has unresolved shared libraries in the distroless image" >&2
+      exit 1
+    fi
+  done < /rootfs.elfs
+  chroot /verify /usr/local/bin/ffmpeg -hide_banner -version
+  chroot /verify /usr/local/bin/ffprobe -hide_banner -version
+  # tsreadex は、引数がないと使い方のエラーで終わる。起動できればよい。
+  usage="$(chroot /verify /usr/local/bin/tsreadex 2>&1 || true)"
+  grep -q arguments <<< "$usage"
+  # 入れた Debian のパッケージの一覧 (付録 B) は、distroless のものも含めて、イメージに載る記録から作り直す。
+  sh /tmp/docker/debian/write-debian-sources.sh /rootfs/usr/share/doc/kotatsu/third-party/debian-packages.tsv \
+    /verify/var/lib/dpkg/status.d
 EOF
+
+FROM distroless-base AS ffmpeg
+COPY --from=ffmpeg-rootfs /rootfs/ /
 COPY --from=build /out/kotatsu /usr/local/bin/kotatsu
 USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/kotatsu"]

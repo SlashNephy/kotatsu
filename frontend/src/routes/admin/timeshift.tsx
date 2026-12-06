@@ -35,6 +35,7 @@ const bufferFormat = zonedFormat({
 const formatBufferTime = (time: string) => bufferFormat.format(Date.parse(time));
 
 export const Route = createFileRoute('/admin/timeshift')({
+  staticData: { narrow: true },
   component: TimeshiftPage,
 });
 
@@ -184,7 +185,6 @@ function TimeshiftSettings() {
           description={t('admin.timeshift.whileWatchingHelp')}
           checked={data.systemSettings.timeshiftWhileWatching}
           onSave={(timeshiftWhileWatching) => saveWhileWatching({ timeshiftWhileWatching })}
-          maw={560}
         />
         <AutoSaveNumberInput
           size="xs"

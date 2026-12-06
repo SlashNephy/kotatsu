@@ -34,3 +34,4 @@ export {
   zoneOffset,
   fromWallClock,
 } from './timeZone';
+export { useComposing } from './useComposing';

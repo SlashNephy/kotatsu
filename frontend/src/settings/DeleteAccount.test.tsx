@@ -28,13 +28,15 @@ const run: ReauthRun = (operation, onError) => {
   operation().catch(onError);
 };
 
-function openConfirmation(fail: (error: unknown) => void) {
+async function openConfirmation(fail: (error: unknown) => void) {
   render(
     <MantineProvider>
       <DeleteAccount username={username} run={run} fail={fail} />
     </MantineProvider>,
   );
   fireEvent.click(screen.getByRole('button', { name: action }));
+  // 確認は残したまま開閉するので、開き終えるのを待つ (#2562)。
+  await screen.findByRole('dialog');
 }
 
 function confirmButton(): HTMLButtonElement {
@@ -58,8 +60,8 @@ afterEach(() => {
 });
 
 describe('DeleteAccount (#1382)', () => {
-  test('ユーザー名が一致するまで、消せない', () => {
-    openConfirmation(vi.fn());
+  test('ユーザー名が一致するまで、消せない', async () => {
+    await openConfirmation(vi.fn());
 
     expect(confirmButton().disabled).toBe(true);
     typeUsername('mika');
@@ -71,7 +73,7 @@ describe('DeleteAccount (#1382)', () => {
   test('消した後に、この端末の購読と保存した録画を片付けて、ログアウトする', async () => {
     vi.mocked(mutate).mockResolvedValue({ deleteAccount: true } as never);
     vi.mocked(savedOfflineRecordings).mockReturnValue([{ id: 'Recording:1' }] as never);
-    openConfirmation(vi.fn());
+    await openConfirmation(vi.fn());
     typeUsername(username);
 
     fireEvent.click(confirmButton());
@@ -85,7 +87,7 @@ describe('DeleteAccount (#1382)', () => {
     const failure = new Error('BAD_USER_INPUT');
     vi.mocked(mutate).mockRejectedValue(failure);
     const fail = vi.fn();
-    openConfirmation(fail);
+    await openConfirmation(fail);
     typeUsername(username);
 
     fireEvent.click(confirmButton());
