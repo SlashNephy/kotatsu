@@ -139,6 +139,7 @@
     "loading": "Loading",
     "signedOut": "Not logged in",
     "error": "Could not load. Please try again later.",
+    "retry": "Retry",
     "offline": "You are offline. Content will appear once connected to the server.",
     "changePassword": "Change password"
   },
@@ -3186,6 +3187,7 @@
     "emptyDirectory": "No playable files",
     "emptyDirectoryHint": "Only folders and files with the .ts, .m2ts, or .mts extension are shown.",
     "notFound": "The library or folder was not found",
+    "badRequest": "The location or search words are not valid",
     "error": "Failed to read the library",
     "kind": {
       "pool": "Storage",

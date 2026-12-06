@@ -18,7 +18,8 @@ export const ErrorRecoveryContext = createContext<ErrorRecovery | null>(null);
 export const ErrorBoundaryAttemptContext = createContext(0);
 
 type Props = {
-  fallback: (error: Error) => ReactNode;
+  // fallback は、失敗を示す。retry を呼ぶと、同じ子をもう一度描き、読み込みを送り直させる (#2555)。
+  fallback: (error: Error, retry: () => void) => ReactNode;
   children: ReactNode;
   // resetKey は、失敗している間に変わったら、子を描き直す値 (画面のパスなど)。失敗していなければ、変わっても何もしない。
   resetKey?: unknown;
@@ -57,17 +58,21 @@ export class ErrorBoundary extends Component<Props, State> {
       if (recovery.recoveries() === failedAt) {
         return;
       }
-      this.stopWaiting();
-      this.setState((state) => ({ error: null, attempt: state.attempt + 1 }));
+      this.retry();
     });
   }
 
   override componentDidUpdate(previous: Props) {
     if (this.state.error !== null && !Object.is(previous.resetKey, this.props.resetKey)) {
-      this.stopWaiting();
-      this.setState((state) => ({ error: null, attempt: state.attempt + 1 }));
+      this.retry();
     }
   }
+
+  // retry は、失敗を解除し、子を描き直す。戻した回数を増やすので、読み込みは送り直す。
+  private readonly retry = () => {
+    this.stopWaiting();
+    this.setState((state) => ({ error: null, attempt: state.attempt + 1 }));
+  };
 
   override componentWillUnmount() {
     this.stopWaiting();
@@ -80,7 +85,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   override render() {
     if (this.state.error !== null) {
-      return this.props.fallback(this.state.error);
+      return this.props.fallback(this.state.error, this.retry);
     }
 
     return (

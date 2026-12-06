@@ -2,7 +2,6 @@ import {
   ActionIcon,
   Alert,
   Checkbox,
-  Anchor,
   Box,
   Button,
   Card,
@@ -36,11 +35,12 @@ import {
   Trash2,
   Tv,
 } from 'lucide-react';
-import { createFileRoute, Link } from '@tanstack/react-router';
+import { createFileRoute } from '@tanstack/react-router';
 import { Suspense, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useMutation, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
+import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
 import { useDataChanges } from '../../changes/DataChanges';
 import type { ChangeChannel } from '../../changes/dataChanges';
@@ -70,7 +70,7 @@ import {
 } from '../../recordings/listSearch';
 import { RecordingCard } from '../../recordings/RecordingCard';
 import { recordingStates, stateKey } from '../../recordings/states';
-import { graphQLErrorDetails, isUnauthenticated } from '../../relay/environment';
+import { graphQLErrorDetails } from '../../relay/environment';
 import type {
   recordingsListQuery,
   recordingsListQuery$data,
@@ -207,19 +207,7 @@ function RecordingsPage() {
           </ActionIcon>
         </Indicator>
       </Group>
-      <ErrorBoundary
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">{t('viewer.error')}</Alert>
-          )
-        }
-      >
+      <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
           <Recordings
             search={search}
@@ -501,7 +489,10 @@ function Recordings({
         </Alert>
       )}
       {/* 読めない正規表現などで一覧を読めなくても、フォームを残して条件を直せるよう、一覧だけを ErrorBoundary で包む (#2391)。 */}
-      <ErrorBoundary resetKey={gridKey} fallback={(error) => <RecordingGridError error={error} />}>
+      <ErrorBoundary
+        resetKey={gridKey}
+        fallback={(error, retry) => <RecordingGridError error={error} retry={retry} />}
+      >
         <Suspense fallback={<PageLoader />}>
           <RecordingGrid
             key={gridKey}
@@ -521,25 +512,18 @@ function Recordings({
 }
 
 // RecordingGridError は、一覧を読めなかったときの表示。サーバーが検索の条件を拒んだときは、条件を直すよう促す (#2391)。
-function RecordingGridError({ error }: { error: Error }) {
+function RecordingGridError({ error, retry }: { error: Error; retry: () => void }) {
   const { t } = useTranslation();
-  if (isUnauthenticated(error)) {
+  // 条件の誤りは読み直しても通らないので、再試行を置かずに条件を直すよう示す (#2555)。
+  if (graphQLErrorDetails(error).code === 'BAD_USER_INPUT') {
     return (
-      <Alert color="amber">
-        <Anchor component={Link} to="/login">
-          {t('guide.signedOut')}
-        </Anchor>
+      <Alert color="amber" role="alert">
+        {t('recordings.badFilter')}
       </Alert>
     );
   }
 
-  return (
-    <Alert color="amber" role="alert">
-      {graphQLErrorDetails(error).code === 'BAD_USER_INPUT'
-        ? t('recordings.badFilter')
-        : t('recordings.error')}
-    </Alert>
-  );
+  return <LoadErrorAlert error={error} retry={retry} message={t('recordings.error')} />;
 }
 
 // recordingChannels は、録画の一覧に関わるデータの種類。

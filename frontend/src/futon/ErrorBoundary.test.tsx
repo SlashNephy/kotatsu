@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useContext } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
@@ -57,6 +57,39 @@ describe('ErrorBoundary', () => {
     rerender(view('/c'));
     expect(screen.getByText('attempt 1')).toBeDefined();
     expect(mounts).toBe(1);
+  });
+
+  test('fallback の retry を呼ぶと、同じ resetKey のまま、戻した回数を増やして子を描き直す (#2555)', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let fail = true;
+    function Child() {
+      const attempt = useContext(ErrorBoundaryAttemptContext);
+      if (fail) {
+        throw new Error('broken');
+      }
+
+      return <p>attempt {attempt}</p>;
+    }
+    render(
+      <ErrorBoundary
+        resetKey="/a"
+        fallback={(_, retry) => (
+          <button type="button" onClick={retry}>
+            retry
+          </button>
+        )}
+      >
+        <Child />
+      </ErrorBoundary>,
+    );
+
+    // まだ失敗するうちに押せば、もう一度失敗を示す。
+    fireEvent.click(screen.getByRole('button', { name: 'retry' }));
+    expect(screen.getByRole('button', { name: 'retry' })).toBeDefined();
+
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'retry' }));
+    expect(screen.getByText('attempt 2')).toBeDefined();
   });
 
   test('エラーがなければ子を出す', () => {
