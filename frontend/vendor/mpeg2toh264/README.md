@@ -21,5 +21,5 @@ MISE_ENV=mpeg2toh264 mise run //frontend:mpeg2toh264
 | `../../public/mpeg2toh264/` | 変換に使うWebAssembly | MIT |
 
 `@mpeg2toh264/yadif`は、LGPLの条件に沿って、ほかのコードと混ぜずに独立したモジュールのまま配信します。
-ソースの入手先は、上流のリポジトリの`packages/yadif`と、`patches/`（配信するファイルの隣にも置きます）です。
+ソースの入手先は、上流のリポジトリの`packages/yadif`と、`patches/`（画面のビルドが、配信するファイルの隣にも置きます）です。
 差し替えるときは、このディレクトリの`yadif/dist`を、同じAPIを持つビルドに置き換えてください。

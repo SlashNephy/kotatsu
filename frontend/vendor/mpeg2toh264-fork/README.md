@@ -23,5 +23,5 @@ MISE_ENV=mpeg2toh264 mise run //frontend:mpeg2toh264-fork
 
 otya128/mpeg2toh264と同じ名前のパッケージを並べられないので、`@mpeg2toh264-fork`の名前で置きます。
 `@mpeg2toh264-fork/yadif`は、LGPLの条件に沿って、ほかのコードと混ぜずに独立したモジュールのまま配信します。
-ソースの入手先は、上流のリポジトリの`packages/yadif`と、`patches/`（配信するファイルの隣にも置きます）です。
+ソースの入手先は、上流のリポジトリの`packages/yadif`と、`patches/`（画面のビルドが、配信するファイルの隣にも置きます）です。
 差し替えるときは、このディレクトリの`yadif/dist`を、同じAPIを持つビルドに置き換えてください。
