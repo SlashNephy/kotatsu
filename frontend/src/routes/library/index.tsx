@@ -68,22 +68,25 @@ function LibraryPage() {
       </Text>
       <ErrorBoundary
         resetKey={`${library ?? ''}:${path}:${q ?? ''}`}
-        fallback={(error, retry) =>
-          // 見つからない場所は読み直しても通らないので、再試行を置かない (#2555)。
-          graphQLErrorDetails(error).code === 'NOT_FOUND' ? (
-            <Alert color="amber">{t('library.notFound')}</Alert>
-          ) : (
+        fallback={(error, retry) => {
+          const code = graphQLErrorDetails(error).code;
+          // 見つからない場所と、場所や検索の語の誤りは、読み直しても通らないので、再試行を置かない (#2555)。
+          if (code === 'NOT_FOUND' || code === 'BAD_USER_INPUT') {
+            return (
+              <Alert color="amber" role="alert">
+                {code === 'NOT_FOUND' ? t('library.notFound') : t('library.badRequest')}
+              </Alert>
+            );
+          }
+
+          return (
             <LoadErrorAlert
               error={error}
               retry={retry}
-              message={
-                graphQLErrorDetails(error).code === 'CONFLICT'
-                  ? t('library.busy')
-                  : t('library.error')
-              }
+              message={code === 'CONFLICT' ? t('library.busy') : t('library.error')}
             />
-          )
-        }
+          );
+        }}
       >
         <Suspense fallback={<PageLoader />}>
           {library === undefined ? (

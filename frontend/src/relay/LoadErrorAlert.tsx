@@ -18,7 +18,7 @@ export function LoadErrorAlert({ error, retry, message }: Props) {
   const { t } = useTranslation();
   if (isUnauthenticated(error)) {
     return (
-      <Alert color="amber">
+      <Alert color="amber" role="alert">
         <Anchor component={Link} to="/login">
           {t('guide.signedOut')}
         </Anchor>

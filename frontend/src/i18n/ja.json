@@ -3093,6 +3093,7 @@
     "emptyDirectory": "再生できるファイルがありません",
     "emptyDirectoryHint": "拡張子が .ts、.m2ts、.mts のファイルと、フォルダだけを出します",
     "notFound": "ライブラリかフォルダが見つかりません",
+    "badRequest": "開く場所か検索の語が正しくありません",
     "error": "ライブラリを読めませんでした",
     "kind": {
       "pool": "保存先",
