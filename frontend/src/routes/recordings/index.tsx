@@ -36,7 +36,7 @@ import {
   Tv,
 } from 'lucide-react';
 import { createFileRoute } from '@tanstack/react-router';
-import { Suspense, useState, type FormEvent } from 'react';
+import { Suspense, useEffect, useEffectEvent, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useMutation, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
@@ -605,6 +605,24 @@ function RecordingGrid({
     next: string | null;
   } | null>('more', null);
   const more = loaded?.key === key && loaded.changes === changes ? loaded : null;
+  // opened は、この一覧から最後に開いた録画 (#2538)。詳細から戻ったら、その録画のリンクにフォーカスを戻す。
+  // ブラウザの「戻る」でも詳細の「戻る」でも、この項目へ履歴で戻るので、項目に残す。
+  const [opened, setOpened] = useEntryState<string | null>('opened', null);
+  const restoreFocus = useEffectEvent(() => {
+    if (opened === null) {
+      return;
+    }
+    // 描き終えてから移す。待つ間に利用者がほかの所へフォーカスを移していたら、移さない。
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body && document.activeElement !== null) {
+        return;
+      }
+      [...document.querySelectorAll<HTMLElement>('[data-recording-id]')]
+        .find((element) => element.dataset['recordingId'] === opened)
+        ?.focus({ preventScroll: true });
+    });
+  });
+  useEffect(() => restoreFocus(), []);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const recordings = [...data.recordings.edges, ...(more?.recordings ?? [])];
@@ -715,6 +733,7 @@ function RecordingGrid({
                     recording={recording}
                     highlights={nameHighlights(filter.keywords)}
                     listSearch={listSearch}
+                    onOpen={() => setOpened(recording.id)}
                   />
                   <CaptionMatchList
                     recordingId={recording.id}

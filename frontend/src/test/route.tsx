@@ -138,6 +138,32 @@ export async function renderRoute(
   return mount(root.addChildren([route]), url, environment);
 }
 
+// renderRoutes は、renderRoute と同じく、ファイルのルートを並べて url に描く。画面の間を移る操作を確認するのに使う。
+// routes は、ルートと、createFileRoute に渡したパスの組。
+export async function renderRoutes(
+  routes: readonly (readonly [AnyRoute, string])[],
+  url: string,
+  environment: Environment,
+) {
+  const root = createRootRoute({
+    component: () => (
+      <WatchHostProvider>
+        <Outlet />
+        <WatchHost />
+      </WatchHostProvider>
+    ),
+  });
+  for (const [route, id] of routes) {
+    route.update({
+      id,
+      path: id.replace(/_(?=\/|$)/g, ''),
+      getParentRoute: () => root,
+    } as never);
+  }
+
+  return mount(root.addChildren(routes.map(([route]) => route)), url, environment);
+}
+
 // mount は、routeTree のルーターを url で描き、ルートを読み終えるまで待つ。
 async function mount(routeTree: AnyRoute, url: string, environment: Environment) {
   const router = createRouter({
