@@ -371,7 +371,7 @@ describe('検索の失敗の後に同じ条件で読み直す (#2555)', () => {
     expect(counter.searches).toBe(before + 1);
   });
 
-  test('条件の誤りでは、再試行を置かずに条件を確かめるよう示す', async () => {
+  test('条件の誤りでは、再試行を置かずに条件を確認するよう示す', async () => {
     const { type } = await renderSearch(
       () =>
         ({
