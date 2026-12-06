@@ -17,7 +17,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/settings"
 )
 
-// WindowMiddleware は、後処理のジョブを始める直前に、その種類の時間帯の中かを確かめ、外なら次の始まりまで延ばす。
+// WindowMiddleware は、後処理のジョブを始める直前に、その種類の時間帯の中かを確認し、外なら次の始まりまで延ばす。
 // 動いているジョブは止めない。ジョブの追加も受け付ける。時間帯を決めていない種類と、ほかのジョブは、そのまま始める。
 // 時間帯は、ジョブを始めるたびに読み直すので、設定を変えれば、次に始めるジョブから効く。
 type WindowMiddleware struct {

@@ -14,7 +14,7 @@ const getPostProcessingWindows = `-- name: GetPostProcessingWindows :one
 SELECT post_processing_windows FROM system_settings WHERE id = 1
 `
 
-// 後処理のジョブを始めてよい時間帯 (#2613)。ジョブを始めるたびに読むので、この列だけを読む。行がなければ、いつでも始める。
+// 後処理のジョブを始めてよい時間帯 (#2613)。ジョブを始めるたびに読むので、このカラムだけを読む。行がなければ、いつでも始める。
 func (q *Queries) GetPostProcessingWindows(ctx context.Context) ([]byte, error) {
 	row := q.db.QueryRow(ctx, getPostProcessingWindows)
 	var post_processing_windows []byte

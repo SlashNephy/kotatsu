@@ -21,7 +21,7 @@ import (
 )
 
 // TestWindowMiddleware は、後処理のジョブを、時間帯の外では次の始まりまで延ばし、時間帯の中か、
-// 時間帯を決めていない種類と、ほかのジョブはそのまま始めることを確かめる (#2613)。
+// 時間帯を決めていない種類と、ほかのジョブはそのまま始めることを確認する (#2613)。
 func TestWindowMiddleware(t *testing.T) {
 	t.Parallel()
 

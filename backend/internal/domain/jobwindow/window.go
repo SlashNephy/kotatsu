@@ -62,7 +62,7 @@ type Window struct {
 	End   int `json:"end"`
 }
 
-// Validate は、時間帯の値を確かめる。どちらも 0〜1439 で、Start と End は同じにできない (長さのない時間帯になるため)。
+// Validate は、時間帯の値を検証する。どちらも 0〜1439 で、Start と End は同じにできない (長さのない時間帯になるため)。
 func (w *Window) Validate() error {
 	if w.Start < 0 || w.Start >= minutesPerDay || w.End < 0 || w.End >= minutesPerDay {
 		return fmt.Errorf("%w: start and end must be between 0 and %d minutes", ErrInvalidWindow, minutesPerDay-1)
