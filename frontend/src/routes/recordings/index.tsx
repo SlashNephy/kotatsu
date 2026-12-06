@@ -617,9 +617,20 @@ function RecordingGrid({
       if (document.activeElement !== document.body && document.activeElement !== null) {
         return;
       }
-      [...document.querySelectorAll<HTMLElement>('[data-recording-id]')]
-        .find((element) => element.dataset['recordingId'] === opened)
-        ?.focus({ preventScroll: true });
+      const card = [...document.querySelectorAll<HTMLElement>('[data-recording-id]')].find(
+        (element) => element.dataset['recordingId'] === opened,
+      );
+      if (card !== undefined) {
+        card.focus({ preventScroll: true });
+
+        return;
+      }
+      // 録画が消えたか、条件が変わって一覧に出ていなければ、一覧の見出しへ移す。
+      const heading = document.querySelector<HTMLElement>('main h2');
+      if (heading !== null) {
+        heading.tabIndex = -1;
+        heading.focus({ preventScroll: true });
+      }
     });
   });
   useEffect(() => restoreFocus(), []);
@@ -813,6 +824,14 @@ function RecordingGrid({
           </Group>
         </Stack>
       </Modal>
+      {/* 読み込んだ続きを、録画が変わったか最初のページが変わって戻せなかったときは、そのことを伝える (#2538)。 */}
+      {loaded !== null &&
+        more === null &&
+        loaded.key.startsWith(`${order}:${JSON.stringify(filter)}:`) && (
+          <Text size="sm" c="dimmed" role="status">
+            {t('recordings.moreDiscarded')}
+          </Text>
+        )}
       {error && (
         <Alert color="red" role="alert">
           {t('recordings.error')}
