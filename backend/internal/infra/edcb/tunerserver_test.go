@@ -44,6 +44,12 @@ func TestParseExtended(t *testing.T) {
 		{name: "item without body", in: "- 項目\r\n", want: map[string]string{"項目": ""}},
 		// 本文がもともと改行で終わるときは、区切りの改行が続き、空の行になる。その改行は残す。
 		{name: "body ending with a newline", in: "- 一\r\n本文\r\n\r\n- 二\r\n本文\r\n\r\n", want: map[string]string{"一": "本文\n", "二": "本文\n"}},
+		// 項目名が同じ項目は、Mirakurun と同じく、空の行を挟んでつなぐ。放送には、項目名が空白だけの項目がある。
+		{
+			name: "same item names",
+			in:   "- 番組内容\r\n本文\r\n-  \r\n一つ目\r\n- 出演者\r\n山田太郎\r\n-  \r\n二つ目\r\n続き\r\n",
+			want: map[string]string{"番組内容": "本文", "出演者": "山田太郎", " ": "一つ目\n\n二つ目\n続き"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
