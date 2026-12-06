@@ -72,7 +72,7 @@ func (b *DeleteProgramsBatchResults) Close() error {
 }
 
 const endUndecidedPrograms = `-- name: EndUndecidedPrograms :batchexec
-UPDATE programs SET end_at = $1, end_undecided = false
+UPDATE programs SET end_at = $1, end_undecided = false, updated_at = $1
 WHERE service_id = $2 AND event_id = $3 AND end_undecided AND start_at <= $1
 `
 
