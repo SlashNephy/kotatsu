@@ -2,7 +2,6 @@ import {
   ActionIcon,
   Alert,
   Anchor,
-  AspectRatio,
   Badge,
   Button,
   Card,
@@ -66,8 +65,10 @@ import {
   ProgramTitle,
   toHalfWidth,
   useDocumentTitle,
+  useNow,
 } from '../../futon';
-import { RecordingThumbnail } from '../../recordings/RecordingThumbnail';
+import { RecordingPreviewThumbnail } from '../../recordings/RecordingPreviewThumbnail';
+import { watchProgress } from '../../recordings/watchProgress';
 import { RecordingStateBadge } from '../../recordings/RecordingStateBadge';
 import { ScrambleBadge } from '../../recordings/ScrambleBadge';
 import { StreamQualityButton } from '../../recordings/StreamQualityButton';
@@ -331,6 +332,8 @@ function Recording({ recordingId }: { recordingId: string }) {
             }
             ruleName
             thumbnailUrl
+            previewUrl
+            watchPositionMs
             streamUrl
             videoFormat
             jikkyoCommentsUrl
@@ -456,6 +459,8 @@ function Recording({ recordingId }: { recordingId: string }) {
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useDocumentTitle([node?.__typename === 'Recording' ? toHalfWidth(node.name) : null]);
+  // now は、録画中の録画の長さを、どこまで見たかの割合に使う。1 分ごとに進める。
+  const now = useNow(60_000);
   const streamURL = useExternalStreamURL(node?.__typename === 'Recording' ? node.id : '');
   // savedOffline は、この録画をこの端末にオフライン保存したかどうか。保存していれば、「再生」を「オフライン再生」にする (#480)。
   const { saved: offlineSaved } = useOfflineRecordings();
@@ -501,10 +506,21 @@ function Recording({ recordingId }: { recordingId: string }) {
     <Grid>
       <Grid.Col span={{ base: 12, md: 5 }}>
         <Stack>
+          {/* ホームのカードと同じく、マウスを乗せている間はプレビュー画像を見せ、どこまで見たかを下端に示す。
+              乗せていない間は前回見た位置のフレームではなく代表画像を出す。 */}
           <Card withBorder padding={0}>
-            <AspectRatio ratio={16 / 9}>
-              <RecordingThumbnail url={recording.thumbnailUrl} />
-            </AspectRatio>
+            <RecordingPreviewThumbnail
+              thumbnailUrl={recording.thumbnailUrl}
+              previewUrl={recording.previewUrl}
+              progress={watchProgress(
+                recording.watchPositionMs == null ? null : Number(recording.watchPositionMs),
+                recordingPosition(
+                  recording.recordedFrom,
+                  recording.gaps,
+                  recording.recordedUntil == null ? now : Date.parse(recording.recordedUntil),
+                ),
+              )}
+            />
           </Card>
           {segments.length > 0 && (
             <Group gap="xs" wrap="nowrap">
