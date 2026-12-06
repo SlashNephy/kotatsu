@@ -152,6 +152,7 @@ func (r *Resolver) listReservations(
 	ctx context.Context,
 	from, to time.Time,
 	states []domain.AssignmentState,
+	kinds []domain.ReservationKind,
 	enabled *bool,
 	ruleGlobalID *string,
 	first int,
@@ -161,7 +162,7 @@ func (r *Resolver) listReservations(
 		return nil, NewError(CodeBadUserInput, fmt.Sprintf("first must be between 1 and %d", maxReservations))
 	}
 	listQuery := &query.ReservationListQuery{
-		From: from, To: to, States: states, Enabled: enabled, RuleID: nil, AfterStartAt: nil, AfterID: nil,
+		From: from, To: to, States: states, Kinds: kinds, Enabled: enabled, RuleID: nil, AfterStartAt: nil, AfterID: nil,
 		// 次のページがあるかを知るため、1 件多く読む。
 		Limit: first + 1,
 	}

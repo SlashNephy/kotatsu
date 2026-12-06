@@ -1390,7 +1390,7 @@ type ComplexityRoot struct {
 		PreviewRule              func(childComplexity int, input model.RuleInput, first int, after *string) int
 		RecordingRenames         func(childComplexity int) int
 		Recordings               func(childComplexity int, first int, after *string, filter *model.RecordingFilter, order model.RecordingOrder) int
-		Reservations             func(childComplexity int, from time.Time, to time.Time, states []domain.AssignmentState, enabled *bool, rule *string, first int, after *string) int
+		Reservations             func(childComplexity int, from time.Time, to time.Time, states []domain.AssignmentState, kinds []domain.ReservationKind, enabled *bool, rule *string, first int, after *string) int
 		RuleGroups               func(childComplexity int) int
 		RuleWarnings             func(childComplexity int, input model.RuleInput) int
 		Rules                    func(childComplexity int) int
@@ -2234,7 +2234,7 @@ type QueryResolver interface {
 	ContinueWatching(ctx context.Context, first int) ([]model.ContinueWatchingItem, error)
 	NextEpisodes(ctx context.Context) ([]*model.SeriesNextEpisode, error)
 	Tags(ctx context.Context) ([]*model.Tag, error)
-	Reservations(ctx context.Context, from time.Time, to time.Time, states []domain.AssignmentState, enabled *bool, rule *string, first int, after *string) (*model.ReservationConnection, error)
+	Reservations(ctx context.Context, from time.Time, to time.Time, states []domain.AssignmentState, kinds []domain.ReservationKind, enabled *bool, rule *string, first int, after *string) (*model.ReservationConnection, error)
 	Rules(ctx context.Context) ([]*model.Rule, error)
 	RuleGroups(ctx context.Context) ([]*model.RuleGroup, error)
 	RuleWarnings(ctx context.Context, input model.RuleInput) ([]*model.RuleWarning, error)
@@ -8440,7 +8440,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Query.Reservations(childComplexity, args["from"].(time.Time), args["to"].(time.Time), args["states"].([]domain.AssignmentState), args["enabled"].(*bool), args["rule"].(*string), args["first"].(int), args["after"].(*string)), true
+		return e.ComplexityRoot.Query.Reservations(childComplexity, args["from"].(time.Time), args["to"].(time.Time), args["states"].([]domain.AssignmentState), args["kinds"].([]domain.ReservationKind), args["enabled"].(*bool), args["rule"].(*string), args["first"].(int), args["after"].(*string)), true
 	case "Query.ruleGroups":
 		if e.ComplexityRoot.Query.RuleGroups == nil {
 			break
@@ -15385,11 +15385,13 @@ extend type Query {
   states を指定すると、その割り当ての状態の予約だけを返す。
   enabled を指定すると、有効な予約だけ (true) か、無効な予約だけ (false) を返す。
   rule を指定すると、そのルールに一致した予約だけを返す。
+  kinds を指定すると、その種類の予約だけを返す。
   """
   reservations(
     from: Time!
     to: Time!
     states: [AssignmentState!]
+    kinds: [ReservationKind!]
     enabled: Boolean
     rule: ID
     "返す件数 (1〜100)"
@@ -22719,38 +22721,46 @@ func (ec *executionContext) field_Query_reservations_args(ctx context.Context, r
 		return nil, err
 	}
 	args["states"] = arg2
-	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "enabled",
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "kinds",
+		func(ctx context.Context, v any) ([]domain.ReservationKind, error) {
+			return ec.unmarshalOReservationKind2ᚕgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐReservationKindᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["kinds"] = arg3
+	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "enabled",
 		func(ctx context.Context, v any) (*bool, error) {
 			return ec.unmarshalOBoolean2ᚖbool(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["enabled"] = arg3
-	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "rule",
+	args["enabled"] = arg4
+	arg5, err := graphql.ProcessArgField(ctx, rawArgs, "rule",
 		func(ctx context.Context, v any) (*string, error) {
 			return ec.unmarshalOID2ᚖstring(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["rule"] = arg4
-	arg5, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+	args["rule"] = arg5
+	arg6, err := graphql.ProcessArgField(ctx, rawArgs, "first",
 		func(ctx context.Context, v any) (int, error) {
 			return ec.unmarshalNInt2int(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["first"] = arg5
-	arg6, err := graphql.ProcessArgField(ctx, rawArgs, "after",
+	args["first"] = arg6
+	arg7, err := graphql.ProcessArgField(ctx, rawArgs, "after",
 		func(ctx context.Context, v any) (*string, error) {
 			return ec.unmarshalOString2ᚖstring(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["after"] = arg6
+	args["after"] = arg7
 	return args, nil
 }
 
@@ -47655,7 +47665,7 @@ func (ec *executionContext) _Query_reservations(ctx context.Context, field graph
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Query().Reservations(ctx, fc.Args["from"].(time.Time), fc.Args["to"].(time.Time), fc.Args["states"].([]domain.AssignmentState), fc.Args["enabled"].(*bool), fc.Args["rule"].(*string), fc.Args["first"].(int), fc.Args["after"].(*string))
+			return ec.Resolvers.Query().Reservations(ctx, fc.Args["from"].(time.Time), fc.Args["to"].(time.Time), fc.Args["states"].([]domain.AssignmentState), fc.Args["kinds"].([]domain.ReservationKind), fc.Args["enabled"].(*bool), fc.Args["rule"].(*string), fc.Args["first"].(int), fc.Args["after"].(*string))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *model.ReservationConnection) graphql.Marshaler {
@@ -81742,6 +81752,42 @@ var (
 		domain.ReservationDisabledReasonRecordedEpisode: "RECORDED_EPISODE",
 	}
 )
+
+func (ec *executionContext) unmarshalOReservationKind2ᚕgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐReservationKindᚄ(ctx context.Context, v any) ([]domain.ReservationKind, error) {
+	if v == nil {
+		return nil, nil
+	}
+	vSlice := graphql.CoerceList(v)
+	var err error
+	res := make([]domain.ReservationKind, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNReservationKind2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐReservationKind(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalOReservationKind2ᚕgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐReservationKindᚄ(ctx context.Context, sel ast.SelectionSet, v []domain.ReservationKind) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNReservationKind2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐReservationKind(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
 
 func (ec *executionContext) unmarshalORole2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐRole(ctx context.Context, v any) (*domain.Role, error) {
 	if v == nil {

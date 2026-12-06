@@ -494,6 +494,7 @@ export function createScheduler(options: {
       from: string;
       to: string;
       states?: string[] | null;
+      kinds?: string[] | null;
       enabled?: boolean | null;
       rule?: string | null;
     }) => {
@@ -501,17 +502,24 @@ export function createScheduler(options: {
       const to = Date.parse(args.to);
       const assigned = assignments();
       const rule = args.rule == null ? undefined : rules.get(args.rule);
-      return [...reservations.values()]
-        .filter((item) => item.start < to && item.end > from)
-        .filter((item) => args.enabled == null || item.enabled === args.enabled)
-        .filter(
-          (item) =>
-            args.rule == null ||
-            (rule !== undefined && item.program !== null && conditionsMatch(rule, item.program)),
-        )
-        .toSorted((a, b) => a.start - b.start)
-        .map((item) => reservationView(item, assigned))
-        .filter((item) => args.states == null || args.states.includes(item.assignment.state));
+      return (
+        [...reservations.values()]
+          .filter((item) => item.start < to && item.end > from)
+          .filter((item) => args.enabled == null || item.enabled === args.enabled)
+          .filter(
+            (item) =>
+              args.rule == null ||
+              (rule !== undefined && item.program !== null && conditionsMatch(rule, item.program)),
+          )
+          .toSorted((a, b) => a.start - b.start)
+          .map((item) => reservationView(item, assigned))
+          .filter((item) => args.states == null || args.states.includes(item.assignment.state))
+          // kinds を渡すと、その種類の予約だけを返す (#2558)。
+          .filter(
+            (item) =>
+              args.kinds == null || args.kinds.length === 0 || args.kinds.includes(item.kind),
+          )
+      );
     },
     previewRule: (args: { input: RuleInput }) =>
       programs

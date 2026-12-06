@@ -39,6 +39,8 @@ type ReservationListQuery struct {
 	To   time.Time
 	// States は、割り当ての状態の集合。空ならすべて。
 	States []domain.AssignmentState
+	// Kinds は、予約の種類の集合。空ならすべて (#2558)。
+	Kinds []domain.ReservationKind
 	// Enabled は、有効な予約だけ (true) か、無効な予約だけ (false) を返す。nil ならどちらも。
 	Enabled *bool
 	// RuleID は、このルールに一致した予約だけを返す。nil なら絞らない。
@@ -67,6 +69,10 @@ func (q *Queries) ListReservations(ctx context.Context, query *ReservationListQu
 	for _, state := range query.States {
 		states = append(states, string(state))
 	}
+	kinds := make([]string, 0, len(query.Kinds))
+	for _, kind := range query.Kinds {
+		kinds = append(kinds, string(kind))
+	}
 	// 位置を指定しなければ、どの予約よりも前の位置から読む。
 	afterStartAt, afterID := time.Time{}, uuid.Nil()
 	if query.AfterStartAt != nil {
@@ -77,6 +83,7 @@ func (q *Queries) ListReservations(ctx context.Context, query *ReservationListQu
 		FromAt:       query.From,
 		ToAt:         query.To,
 		States:       states,
+		Kinds:        kinds,
 		Enabled:      optionalBool(query.Enabled),
 		RuleID:       query.RuleID,
 		AfterStartAt: afterStartAt,

@@ -108,6 +108,24 @@ func TestList(t *testing.T) {
 			want: []string{conflicting},
 		},
 		{
+			// 時刻予約だけを、期間の先まで並べる (#2558)。
+			name: "reservations of the kinds",
+			query: query.ReservationListQuery{
+				From: at(0, 0), To: at(23, 0), States: nil, Kinds: []domain.ReservationKind{domain.ReservationKindTime},
+				AfterStartAt: nil, AfterID: nil, Limit: 10,
+			},
+			want: []string{disabled},
+		},
+		{
+			name: "reservations of several kinds",
+			query: query.ReservationListQuery{
+				From: at(0, 0), To: at(23, 0), States: nil,
+				Kinds:        []domain.ReservationKind{domain.ReservationKindTime, domain.ReservationKindProgram},
+				AfterStartAt: nil, AfterID: nil, Limit: 10,
+			},
+			want: all,
+		},
+		{
 			name:  "enabled reservations only",
 			query: query.ReservationListQuery{From: at(0, 0), To: at(23, 0), States: nil, Enabled: new(true), AfterStartAt: nil, AfterID: nil, Limit: 10},
 			want:  []string{first, conflicting, partial},

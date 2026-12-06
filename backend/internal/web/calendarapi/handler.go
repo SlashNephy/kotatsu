@@ -91,7 +91,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, token string, lo
 	now := h.clock.Now()
 	enabled := true
 	reservations, err := h.queries.ListReservations(ctx, &query.ReservationListQuery{
-		From: now.Add(-pastWindow), To: now.Add(futureWindow), States: []domain.AssignmentState{}, Enabled: &enabled,
+		From: now.Add(-pastWindow), To: now.Add(futureWindow), States: []domain.AssignmentState{}, Kinds: []domain.ReservationKind{}, Enabled: &enabled,
 		RuleID: nil, AfterStartAt: nil, AfterID: nil, Limit: maxEvents,
 	})
 	if err != nil {
