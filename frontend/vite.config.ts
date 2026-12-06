@@ -37,9 +37,6 @@ const devServerHttps = devHttps();
 // devForwarded は、プロキシに X-Forwarded-* を付けるか。https で配信するときだけ付け、tenban に https のオリジンを使わせる。
 const devForwarded = devServerHttps !== undefined;
 
-// inlineAppleTouchIcon は、index.html の apple-touch-icon を、public/icons の PNG の data: URL に置き換える (#582)。
-// iOS 27 の「ホーム画面に追加」は、URL で指したアイコンを読み込めず、タイトルの頭文字のタイルを出す。
-// data: URL なら、別のリクエストなしにアイコンを渡せる。
 // closeUpstreamOnAbort は、ブラウザが応答の途中で接続を切ったら、tenban への接続も閉じる (#2525)。
 // 開発サーバーは https では HTTP/2 で配信する。HTTP/2 の応答は、ブラウザがストリームを取り消すと、書き終えていなくても
 // writableFinished を true にして close を出す。そのため Vite のプロキシは書き終えたものとみなし、tenban への接続を閉じない。
@@ -55,6 +52,9 @@ const closeUpstreamOnAbort: NonNullable<ProxyOptions['configure']> = (proxy) => 
   });
 };
 
+// inlineAppleTouchIcon は、index.html の apple-touch-icon を、public/icons の PNG の data: URL に置き換える (#582)。
+// iOS 27 の「ホーム画面に追加」は、URL で指したアイコンを読み込めず、タイトルの頭文字のタイルを出す。
+// data: URL なら、別のリクエストなしにアイコンを渡せる。
 function inlineAppleTouchIcon(): Plugin {
   const placeholder = '__KOTATSU_APPLE_TOUCH_ICON__';
 
