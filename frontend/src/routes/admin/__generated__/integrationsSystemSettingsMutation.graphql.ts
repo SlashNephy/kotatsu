@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<4868231390cabbb96f976e703c4a9de2>>
+ * @generated SignedSource<<d52d6069b0029536c9a8eb7f330bf03e>>
  * @lightSyntaxTransform
  */
 
@@ -10,6 +10,7 @@
 import { ConcreteRequest } from 'relay-runtime';
 export type CMDetector = "FFMPEG" | "LOGO" | "%future added value";
 export type CommentSource = "NICOLOG" | "NX_JIKKYO" | "%future added value";
+export type PostProcessingKind = "AUTO_CAPTIONS" | "CM_DETECT" | "TRANSCODE" | "%future added value";
 export type SystemSettingsInput = {
   animeLinkingEnabled?: boolean | null | undefined;
   archiveRetentionDays?: number | null | undefined;
@@ -31,6 +32,7 @@ export type SystemSettingsInput = {
   networkActivityEnabled?: boolean | null | undefined;
   networkActivityRetentionDays?: number | null | undefined;
   notificationRetentionDays?: number | null | undefined;
+  postProcessingWindows?: ReadonlyArray<PostProcessingWindowInput> | null | undefined;
   recordingDefaults?: RecordingSettingsOverridesInput | null | undefined;
   recordingDownloadsEnabled?: boolean | null | undefined;
   ruleDefaults?: RuleDefaultsInput | null | undefined;
@@ -70,6 +72,11 @@ export type JikkyoChannelOverrideInput = {
   channelId?: string | null | undefined;
   networkId: number;
   serviceId: number;
+};
+export type PostProcessingWindowInput = {
+  end?: string | null | undefined;
+  kind: PostProcessingKind;
+  start?: string | null | undefined;
 };
 export type integrationsSystemSettingsMutation$variables = {
   input: SystemSettingsInput;

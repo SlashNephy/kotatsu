@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<6407d888555c7351f17c3f61edc39925>>
+ * @generated SignedSource<<644448d899f83abc19e865ad141b0f28>>
  * @lightSyntaxTransform
  */
 
@@ -9,12 +9,18 @@
 
 import { ConcreteRequest } from 'relay-runtime';
 export type CMDetector = "FFMPEG" | "LOGO" | "%future added value";
+export type PostProcessingKind = "AUTO_CAPTIONS" | "CM_DETECT" | "TRANSCODE" | "%future added value";
 export type recordingQuery$variables = Record<PropertyKey, never>;
 export type recordingQuery$data = {
   readonly systemSettings: {
     readonly captionThreads: number;
     readonly cmDetector: CMDetector;
     readonly historyMaxDrops: number;
+    readonly postProcessingWindows: ReadonlyArray<{
+      readonly end: string;
+      readonly kind: PostProcessingKind;
+      readonly start: string;
+    }>;
     readonly recordingDefaults: {
       readonly detectCm: boolean;
       readonly endMarginSeconds: number;
@@ -217,6 +223,38 @@ var v0 = [
       {
         "alias": null,
         "args": null,
+        "concreteType": "PostProcessingWindow",
+        "kind": "LinkedField",
+        "name": "postProcessingWindows",
+        "plural": true,
+        "selections": [
+          {
+            "alias": null,
+            "args": null,
+            "kind": "ScalarField",
+            "name": "kind",
+            "storageKey": null
+          },
+          {
+            "alias": null,
+            "args": null,
+            "kind": "ScalarField",
+            "name": "start",
+            "storageKey": null
+          },
+          {
+            "alias": null,
+            "args": null,
+            "kind": "ScalarField",
+            "name": "end",
+            "storageKey": null
+          }
+        ],
+        "storageKey": null
+      },
+      {
+        "alias": null,
+        "args": null,
         "kind": "ScalarField",
         "name": "sleepControlEnabled",
         "storageKey": null
@@ -279,16 +317,16 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "cd2e900d669bd70178fb6365a31af7b9",
+    "cacheID": "ee38aab4bc4f9282a317dcfa0eb2984e",
     "id": null,
     "metadata": {},
     "name": "recordingQuery",
     "operationKind": "query",
-    "text": "query recordingQuery {\n  systemSettings {\n    recordingDefaults {\n      poolId\n      fileNameTemplate\n      startMarginSeconds\n      endMarginSeconds\n      priority\n      joinSegments\n      detectCm\n      generateCaptions\n      transcodePreset\n      transcodeFrameRate\n    }\n    ruleDefaults {\n      avoidDuplicates\n      duplicateWindowDays\n      followEventRelay\n      bundleSameEpisodes\n    }\n    historyMaxDrops\n    tvtplayChaptersEnabled\n    cmDetector\n    thumbnailPreviewsEnabled\n    captionThreads\n    sleepControlEnabled\n    updatedAt\n  }\n  systemStatus {\n    pools {\n      id\n    }\n  }\n}\n"
+    "text": "query recordingQuery {\n  systemSettings {\n    recordingDefaults {\n      poolId\n      fileNameTemplate\n      startMarginSeconds\n      endMarginSeconds\n      priority\n      joinSegments\n      detectCm\n      generateCaptions\n      transcodePreset\n      transcodeFrameRate\n    }\n    ruleDefaults {\n      avoidDuplicates\n      duplicateWindowDays\n      followEventRelay\n      bundleSameEpisodes\n    }\n    historyMaxDrops\n    tvtplayChaptersEnabled\n    cmDetector\n    thumbnailPreviewsEnabled\n    captionThreads\n    postProcessingWindows {\n      kind\n      start\n      end\n    }\n    sleepControlEnabled\n    updatedAt\n  }\n  systemStatus {\n    pools {\n      id\n    }\n  }\n}\n"
   }
 };
 })();
 
-(node as any).hash = "768825bc73838603ca22708654f7444a";
+(node as any).hash = "1d88b747bf18220e44e737d6d89585c5";
 
 export default node;

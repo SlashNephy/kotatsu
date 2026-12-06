@@ -2522,6 +2522,19 @@
       "thumbnailPreviewsHelp": "Makes small images for the seek bar after a recording ends. On a slow machine, turn this off to make only the thumbnail. Images already made are kept.",
       "captionThreads": "Threads for automatic captions",
       "captionThreadsHelp": "Number of CPU threads whisper.cpp uses. 0 uses half the CPUs of nekonote (1 to 8).",
+      "postProcessingWindow": {
+        "title": "When post-processing may start",
+        "help": "Jobs of a kind with a window start only within it. Outside the window, waiting jobs are postponed until the next start, and running jobs keep running. Times follow the time zone setting. An end earlier than the start crosses midnight",
+        "enable": "Start {{kind}} only within a window",
+        "start": "Start of the {{kind}} window",
+        "end": "End of the {{kind}} window",
+        "same": "The start and the end must differ",
+        "kind": {
+          "TRANSCODE": "recording conversion",
+          "CM_DETECT": "CM detection",
+          "AUTO_CAPTIONS": "automatic captions"
+        }
+      },
       "power": "System sleep",
       "sleepControl": "Keep the system awake while recording and wake it before the next recording",
       "sleepControlHelp": "When Kotatsu runs on one Windows or macOS machine (the all setup), keeps the system awake while recording, watching live, or post-processing and just before the next recording, and wakes it from sleep before the next recording. Does nothing on Linux and in containers.",
