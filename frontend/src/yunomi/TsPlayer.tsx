@@ -915,18 +915,25 @@ export function TsPlayer({
 
   // 再生しているのに映像が進まなければ、配信が切れたとみなして、エラーとして通知する。利用者が止めたとき、シークしているとき、
   // 終わりまで再生したときは見張らない。読み込んで映像が出るまでも見張らない。
+  // 映像が出たかは、今映せる映像があるかではなく、この読み込みで一度でも出したかで見る。フォーク (#2287) は、データが
+  // 尽きると readyState を HAVE_METADATA に下げるので、今映せる映像があるかで見ると、止まったまま見張りから外れる。
   useEffect(() => {
     if (!ready || url === null) {
       return;
     }
     let last: { slot: Slot; time: number; since: number } | null = null;
     let reported = false;
+    // pictured は、映像を出した読み込み。組と読み込みの番号で見分ける。
+    let pictured: { slot: Slot; load: number } | null = null;
     const timer = setInterval(() => {
       const slot = activeRef.current;
       const video = slot?.video;
       const player = slot?.player;
       if (slot === null || video === undefined || player === undefined || player === null) {
         return;
+      }
+      if (hasPicture(video)) {
+        pictured = { slot, load: slot.load };
       }
       const now = Date.now();
       const watching =
@@ -935,7 +942,8 @@ export function TsPlayer({
         !video.ended &&
         player.state !== 'loading' &&
         player.state !== 'seeking' &&
-        hasPicture(video);
+        pictured?.slot === slot &&
+        pictured.load === slot.load;
       if (!watching || last?.slot !== slot || last.time !== video.currentTime) {
         last = { slot, time: video.currentTime, since: now };
         reported = false;
