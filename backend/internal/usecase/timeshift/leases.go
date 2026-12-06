@@ -110,11 +110,11 @@ func (l *leases) Exists(ctx context.Context, id uuid.UUID) (bool, error) {
 	return sqlc.New(l.pool).TimeshiftAssignmentExists(ctx, id)
 }
 
-func (l *leases) StreamGeneration(ctx context.Context, id uuid.UUID) (int64, error) {
+func (l *leases) Stream(ctx context.Context, id uuid.UUID) (*recording.AssignmentStream, error) {
 	stream, err := sqlc.New(l.pool).GetTimeshiftAssignmentStream(ctx, id)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 
-	return stream.StreamGeneration, nil
+	return &recording.AssignmentStream{Generation: stream.Generation, StreamGeneration: stream.StreamGeneration}, nil
 }

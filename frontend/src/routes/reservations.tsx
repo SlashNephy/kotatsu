@@ -671,7 +671,12 @@ function Reservations({ range }: { range: { now: number; from: string; to: strin
         <EmptyState
           icon={CalendarX}
           title={problems ? t('reservations.noProblems') : t('reservations.empty')}
-          hint={problems ? undefined : t('reservations.emptyHint')}
+          // 視聴者は予約を作れないので、作成を勧めない (#2546)。
+          hint={
+            problems
+              ? undefined
+              : t(canEdit ? 'reservations.emptyHint' : 'reservations.emptyHintViewer')
+          }
         />
       )}
       {reservations.length > 0 && (
@@ -820,7 +825,7 @@ function ReservationRow({
           })}
         </Text>
         {planned !== null && (
-          <Text size="xs" c="amber.8">
+          <Text size="xs" c="amber">
             {t('reservations.planned', {
               start: timeFormat.format(planned.start),
               end: timeFormat.format(planned.end),

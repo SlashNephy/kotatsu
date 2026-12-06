@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   applyServerPreferences,
   preferenceChanged,
+  registerPreferenceGaveUpListener,
   registerPreferenceUploader,
   resetSyncedPreferencesForTest,
   type PreferenceChange,
@@ -134,5 +135,112 @@ describe('端末をまたいで同期する設定 (#1862)', () => {
     done[0]?.();
     vi.runAllTimers();
     expect(sent).toEqual([[{ key: keymap, value: 'first' }], [{ key: keymap, value: 'second' }]]);
+  });
+});
+
+describe('送れなかった設定 (#2529)', () => {
+  // failOnce は、最初に送ったものを失敗にし、それより後は成功にして、送ったものを集める。
+  function failOnce() {
+    const sent: PreferenceChange[][] = [];
+    registerPreferenceUploader((changes, finish) => {
+      sent.push(changes);
+      finish(sent.length > 1);
+    });
+
+    return sent;
+  }
+
+  test('開き直しても、サーバーの古い値で戻さず、この端末の値を送り直す', () => {
+    const sent = failOnce();
+    applyServerPreferences([{ key: cmAutoSkip, value: 'true' }], localStorage);
+    localStorage.setItem(cmAutoSkip, 'false');
+    preferenceChanged(cmAutoSkip);
+    vi.advanceTimersByTime(1_000);
+
+    // 開き直して、サーバーの古い値を読んだ。
+    applyServerPreferences([{ key: cmAutoSkip, value: 'true' }], localStorage);
+    vi.advanceTimersByTime(1_000);
+
+    expect(localStorage.getItem(cmAutoSkip)).toBe('false');
+    expect(sent).toEqual([
+      [{ key: cmAutoSkip, value: 'false' }],
+      [{ key: cmAutoSkip, value: 'false' }],
+    ]);
+  });
+
+  test('開き直さなくても、少し待ってから送り直す', () => {
+    const sent = failOnce();
+    const gaveUp = vi.fn();
+    registerPreferenceGaveUpListener(gaveUp);
+    localStorage.setItem(keymap, '{"a":1}');
+    preferenceChanged(keymap);
+    vi.advanceTimersByTime(1_000);
+    expect(sent).toHaveLength(1);
+
+    vi.advanceTimersByTime(60_000);
+
+    expect(sent).toEqual([
+      [{ key: keymap, value: '{"a":1}' }],
+      [{ key: keymap, value: '{"a":1}' }],
+    ]);
+    // 送り直して通れば、あきらめた通知は出さない。
+    expect(gaveUp).not.toHaveBeenCalled();
+  });
+
+  test('送り直しても通らなければ、上限の回数であきらめ、サーバーの値を使う', () => {
+    const sent: PreferenceChange[][] = [];
+    registerPreferenceUploader((changes, finish) => {
+      sent.push(changes);
+      finish(false);
+    });
+    const gaveUp = vi.fn();
+    registerPreferenceGaveUpListener(gaveUp);
+    localStorage.setItem(keymap, 'too-long');
+    preferenceChanged(keymap);
+    vi.advanceTimersByTime(10 * 60_000);
+
+    expect(sent).toHaveLength(5);
+    // あきらめたときだけ、1 回通知する。
+    expect(gaveUp).toHaveBeenCalledOnce();
+    expect(gaveUp).toHaveBeenCalledWith([keymap]);
+    applyServerPreferences([{ key: keymap, value: 'server' }], localStorage);
+    expect(localStorage.getItem(keymap)).toBe('server');
+  });
+
+  test('localStorage に書けなくても、開いている間は送り直す', () => {
+    const sent = failOnce();
+    const setItem = Object.getOwnPropertyDescriptor(Storage.prototype, 'setItem')?.value as (
+      this: Storage,
+      key: string,
+      value: string,
+    ) => void;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (key === 'kotatsu.preferences.unsent') {
+        throw new DOMException('quota', 'QuotaExceededError');
+      }
+      setItem.call(this, key, value);
+    });
+    localStorage.setItem(keymap, 'local');
+    preferenceChanged(keymap);
+    vi.advanceTimersByTime(61_000);
+
+    expect(sent).toHaveLength(2);
+    vi.restoreAllMocks();
+  });
+
+  test('送り直せたら、開き直したときはサーバーの値を使う', () => {
+    failOnce();
+    localStorage.setItem(keymap, 'local');
+    preferenceChanged(keymap);
+    vi.advanceTimersByTime(61_000);
+
+    // ほかの端末で変えた値が届いた。
+    applyServerPreferences([{ key: keymap, value: 'other' }], localStorage);
+
+    expect(localStorage.getItem(keymap)).toBe('other');
   });
 });

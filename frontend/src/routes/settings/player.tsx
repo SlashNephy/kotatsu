@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Card, Group, Select, Stack, Switch, Title } from '@mantine/core';
+import { Alert, Anchor, Card, Group, Select, Stack, Switch, Title } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -29,6 +29,7 @@ import { useCaptureFileNameTemplate } from '../../yunomi/captureFileNameTemplate
 import { DataBroadcastStorageReset } from '../../yunomi/DataBroadcastStorageReset';
 import { DeviceBenchmark } from '../../yunomi/DeviceBenchmark';
 import { DataBroadcastZipcodeInput } from '../../yunomi/DataBroadcastZipcodeInput';
+import { SyncedMark } from '../../settings/SyncedMark';
 import { useDataBroadcastPreload } from '../../yunomi/dataBroadcastPreload';
 import { useLowLatency } from '../../yunomi/liveCatchUp';
 import { usePlayerSettings } from '../../yunomi/usePlayerSettings';
@@ -49,6 +50,7 @@ const captionBackgrounds = ['broadcast', '0', '0.25', '0.5', '0.75', '1'];
 const captureExampleTime = new Date(2026, 9, 16, 21, 0, 5).getTime();
 
 export const Route = createFileRoute('/settings/player')({
+  staticData: { narrow: true },
   component: PlayerSettingsPage,
 });
 
@@ -125,7 +127,12 @@ function PlayerSettings() {
           {player.availableCommentSources.map((source) => (
             <Switch
               key={source}
-              label={t(`settings.account.commentSource.${source}`)}
+              label={
+                <Group gap={6} component="span">
+                  {t(`settings.account.commentSource.${source}`)}
+                  <SyncedMark />
+                </Group>
+              }
               checked={player.commentSources.includes(source)}
               onChange={(event) =>
                 player.setCommentSources(
@@ -138,7 +145,12 @@ function PlayerSettings() {
             />
           ))}
           <Switch
-            label={t('settings.account.captions')}
+            label={
+              <Group gap={6} component="span">
+                {t('settings.account.captions')}
+                <SyncedMark />
+              </Group>
+            }
             checked={player.captionsEnabled}
             onChange={(event) =>
               player.setCaptionsEnabled(event.currentTarget.checked, saveCallbacks)
@@ -209,17 +221,13 @@ function PlayerSettings() {
                   saveCallbacks,
                 )
               }
-              maw={240}
+              styles={{ wrapper: { maxWidth: 240 } }}
             />
           </Stack>
           <Switch
             label={
               <Group gap={6} component="span">
                 {t('settings.account.dataBroadcastPreload')}
-                {/* アカウントの設定と並ぶので、この端末だけの設定であることを示す。 */}
-                <Badge size="sm" variant="light" color="gray" tt="none" component="span">
-                  {t('settings.account.deviceOnly')}
-                </Badge>
               </Group>
             }
             description={t('settings.account.dataBroadcastPreloadHelp')}
@@ -230,9 +238,6 @@ function PlayerSettings() {
             label={
               <Group gap={6} component="span">
                 {t('settings.account.lowLatency')}
-                <Badge size="sm" variant="light" color="gray" tt="none" component="span">
-                  {t('settings.account.deviceOnly')}
-                </Badge>
               </Group>
             }
             description={t('settings.account.lowLatencyHelp')}
@@ -243,6 +248,7 @@ function PlayerSettings() {
             label={
               <Group gap={6} component="span">
                 {t('settings.account.cmAutoSkip')}
+                <SyncedMark />
               </Group>
             }
             description={t('settings.account.cmAutoSkipHelp')}
@@ -254,9 +260,6 @@ function PlayerSettings() {
             label={
               <Group gap={6} component="span">
                 {t('settings.account.fieldRate')}
-                <Badge size="sm" variant="light" color="gray" tt="none" component="span">
-                  {t('settings.account.deviceOnly')}
-                </Badge>
               </Group>
             }
             description={t('settings.account.fieldRateHelp')}
@@ -268,9 +271,6 @@ function PlayerSettings() {
             label={
               <Group gap={6} component="span">
                 {t('settings.account.superResolution')}
-                <Badge size="sm" variant="light" color="gray" tt="none" component="span">
-                  {t('settings.account.deviceOnly')}
-                </Badge>
               </Group>
             }
             description={t('settings.account.superResolutionHelp')}
@@ -294,7 +294,7 @@ function PlayerSettings() {
                 deviceSave(setSuperResolutionMethod)(method);
               }
             }}
-            maw={240}
+            styles={{ wrapper: { maxWidth: 240 } }}
           />
           {/* 鮮鋭化の強さ。映像の質と画面によって好みが分かれるので、RTX Video Super Resolution の品質の段階のように選ばせる (#1654)。 */}
           <Select
@@ -313,16 +313,13 @@ function PlayerSettings() {
                 deviceSave(setSuperResolutionStrength)(strength);
               }
             }}
-            maw={240}
+            styles={{ wrapper: { maxWidth: 240 } }}
           />
           {/* 画面が HDR を出せるかは端末によるので、端末ごとに保存する (#1656)。 */}
           <Switch
             label={
               <Group gap={6} component="span">
                 {t('settings.account.hdrOutput')}
-                <Badge size="sm" variant="light" color="gray" tt="none" component="span">
-                  {t('settings.account.deviceOnly')}
-                </Badge>
               </Group>
             }
             description={
@@ -341,9 +338,6 @@ function PlayerSettings() {
             label={
               <Group gap={6} component="span">
                 {t('settings.account.interpolation')}
-                <Badge size="sm" variant="light" color="gray" tt="none" component="span">
-                  {t('settings.account.deviceOnly')}
-                </Badge>
               </Group>
             }
             description={t('settings.account.interpolationHelp')}
@@ -372,13 +366,14 @@ function PlayerSettings() {
                   interpolationRates.find((rate) => String(rate) === value) ?? null,
                 )
               }
-              maw={240}
+              styles={{ wrapper: { maxWidth: 240 } }}
             />
           </Stack>
           <AutoSaveTextInput
             label={
               <Group gap={6} component="span">
                 {t('settings.account.captureFileName')}
+                <SyncedMark />
               </Group>
             }
             description={t('settings.account.captureFileNameHelp', {
@@ -399,7 +394,7 @@ function PlayerSettings() {
 
               return Promise.resolve(true);
             }}
-            maw={480}
+            styles={{ wrapper: { maxWidth: 480 } }}
           />
           <DataBroadcastZipcodeInput />
           <DataBroadcastStorageReset />
@@ -407,6 +402,7 @@ function PlayerSettings() {
             label={
               <Group gap={6} component="span">
                 {t('settings.account.miniPlayer')}
+                <SyncedMark />
               </Group>
             }
             description={t('settings.account.miniPlayerHelp')}
@@ -418,6 +414,7 @@ function PlayerSettings() {
               label={
                 <Group gap={6} component="span">
                   {t('settings.account.autoPictureInPicture')}
+                  <SyncedMark />
                 </Group>
               }
               description={t('settings.account.autoPictureInPictureHelp')}
@@ -430,9 +427,6 @@ function PlayerSettings() {
               label={
                 <Group gap={6} component="span">
                   {t('settings.account.fullscreenLandscape')}
-                  <Badge size="sm" variant="light" color="gray" tt="none" component="span">
-                    {t('settings.account.deviceOnly')}
-                  </Badge>
                 </Group>
               }
               description={t('settings.account.fullscreenLandscapeHelp')}
@@ -445,6 +439,7 @@ function PlayerSettings() {
               label={
                 <Group gap={6} component="span">
                   {t('settings.account.swipeControls')}
+                  <SyncedMark />
                 </Group>
               }
               description={t('settings.account.swipeControlsHelp')}

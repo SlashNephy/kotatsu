@@ -317,6 +317,7 @@ func (r *Recorder) deleted(ctx context.Context, assignment *recording.Assignment
 // recordStream は、サービスストリームを開き、切れるまでチャンクに書く。割り振りが消えて止めたなら true を返す。
 // 書くのをやめた理由のエラーも返す。
 func (r *Recorder) recordStream(ctx context.Context, logger *slog.Logger, assignment *recording.Assignment, state *sessionState) (bool, error) {
+	assignment.MarkOpening()
 	stream, err := r.tuner.OpenServiceStream(ctx, assignment.ServiceID, &tunerserver.StreamOptions{Decode: true, Priority: Priority})
 	if err != nil {
 		if ctx.Err() == nil {

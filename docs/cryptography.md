@@ -29,7 +29,7 @@
 | --- | --- | --- | --- |
 | パスキー（[9.3](spec.v1.md#93-ローカルアカウント)） | 登録では、ML-DSA-44、ML-DSA-65、ML-DSA-87を先に、EdDSA、ES256、RS256を後ろに並べて求めます（go-webauthnの`CredentialParametersPQCRecommendedL3`） | Kotatsu、オーセンティケーター | ML-DSAに対応したオーセンティケーターで作ったパスキーはあり。ほかのパスキーは従来の方式で作るのでなし |
 | VAPID（Web Pushの送り手の証明） | ECDSA（P-256、ES256） | 規格（RFC 8292） | なし（規格がES256に固定している） |
-| OIDCのIDトークンの検証（[9.4](spec.v1.md#94-oidc)） | IdPが選ぶ方式 | IdP | IdPしだい |
+| OIDCのIDトークンの検証（[9.4](spec.v1.md#94-oidc)） | IdPが選ぶ方式。go-oidcが受け付けるRS256、RS384、RS512、ES256、ES384、ES512、PS256、PS384、PS512、EdDSA、ML-DSA-44、ML-DSA-65、ML-DSA-87のうち、IdPがディスカバリーで示したものを使います | IdP | IdPがML-DSAで署名すればあり。ほかの方式ではなし |
 
 Kotatsuが自分で発行するトークンには、公開鍵の署名を使いません。
 

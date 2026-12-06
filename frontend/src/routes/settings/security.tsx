@@ -53,6 +53,7 @@ const oidcDisabled: OIDCStatus = { enabled: false, displayName: '', linked: fals
 const path = '/settings/security';
 
 export const Route = createFileRoute('/settings/security')({
+  staticData: { narrow: true },
   validateSearch: (search: Record<string, unknown>): SecuritySearch =>
     search['linked'] === 'oidc' ? { linked: 'oidc' } : {},
   // IdP での再認証と紐付けを出すかを確認する。確認できなくても、ほかの方法で再認証できる。
@@ -177,7 +178,7 @@ function Security() {
           </Alert>
         )}
         {linked && (
-          <Alert color="green" role="status" withCloseButton onClose={() => setLinked(false)}>
+          <Alert color="teal" role="status" withCloseButton onClose={() => setLinked(false)}>
             {t('settings.account.oidcLinked', { name: oidc.displayName })}
           </Alert>
         )}

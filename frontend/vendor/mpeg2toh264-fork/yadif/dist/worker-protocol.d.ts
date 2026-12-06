@@ -37,6 +37,7 @@ export interface WorkerRenderingOptions {
     spatialCheck: boolean;
     film: boolean;
     debug: boolean;
+    displaySync: boolean;
 }
 /** Media element state copied to the Worker, where the DOM is unavailable. */
 export interface WorkerVideoState {

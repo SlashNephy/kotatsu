@@ -11,7 +11,8 @@ export const Route = createFileRoute('/notifications')({
   component: NotificationsPage,
 });
 
-// NotificationsPage は、画面内の通知の一覧 (設計書 6.2)。開くと、その時点の通知をすべて既読にする。
+// NotificationsPage は、画面内の通知の一覧 (設計書 6.2)。開くと、一覧に出した未読の通知を既読にする (#2566)。
+// 一覧に出なかった古い未読の通知は、ボタンでまとめて既読にできる。
 function NotificationsPage() {
   const { t } = useTranslation();
   useDocumentTitle([t('notifications.title')]);
@@ -38,7 +39,7 @@ function NotificationsPage() {
         }
       >
         <Suspense fallback={<PageLoader />}>
-          <NotificationList first={pageSize} />
+          <NotificationList first={pageSize} markRestAction />
         </Suspense>
       </ErrorBoundary>
     </Stack>

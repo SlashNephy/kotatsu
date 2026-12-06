@@ -109,7 +109,9 @@ function AnimePage() {
             label: t(`anime.weekdays.${day}`),
           }))}
         />
-        <Popover position="bottom-start" withinPortal>
+        {/* 選択肢は body の末尾に出るので、開いたら選択肢へフォーカスを移し、閉じたらボタンへ戻す。
+            移さないと、作品のカードを全部通ってからでないと選択肢に届かない (#2534)。 */}
+        <Popover position="bottom-start" withinPortal trapFocus returnFocus>
           <Popover.Target>
             <Button size="xs" variant="default" leftSection={<Tv size={14} aria-hidden />}>
               {t('anime.streaming.chooseButton', { count: streaming.length })}

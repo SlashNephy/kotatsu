@@ -109,7 +109,7 @@ export function GoogleDriveSettings({
           </Alert>
         )}
         {connected && (
-          <Alert color="green" role="status" withCloseButton onClose={onDismiss}>
+          <Alert color="teal" role="status" withCloseButton onClose={onDismiss}>
             {t('admin.googleDrive.connected')}
           </Alert>
         )}

@@ -46,6 +46,7 @@ type AccountSearch = {
 };
 
 export const Route = createFileRoute('/settings/account')({
+  staticData: { narrow: true },
   validateSearch: (search: Record<string, unknown>): AccountSearch => {
     const result: AccountSearch = {};
     if (
@@ -259,7 +260,7 @@ function AnimeRecords() {
         </Alert>
       )}
       {search.connected !== undefined && search.connected !== 'simkl' && (
-        <Alert color="green" role="status" withCloseButton onClose={clearSearch}>
+        <Alert color="teal" role="status" withCloseButton onClose={clearSearch}>
           {t('animeRecords.connected', { name: destinationNames[search.connected] })}
         </Alert>
       )}
@@ -421,7 +422,7 @@ function RecordSettings({
           max={100}
           allowDecimal={false}
           suffix="%"
-          maw={240}
+          styles={{ wrapper: { maxWidth: 240 } }}
           value={initial.thresholdPercent}
           onSave={(thresholdPercent) => change({ thresholdPercent })}
         />

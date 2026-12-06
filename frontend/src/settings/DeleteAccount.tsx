@@ -72,27 +72,26 @@ export function DeleteAccount({
           {t('settings.account.deleteAccountAction')}
         </Button>
       </Stack>
-      {confirming && (
-        <Modal opened onClose={close} title={t('settings.account.deleteAccountTitle')}>
-          <Stack>
-            <Text size="sm">{t('settings.account.deleteAccountHelp')}</Text>
-            <TextInput
-              label={t('settings.account.deleteAccountConfirm', { username })}
-              autoComplete="off"
-              value={typed}
-              onChange={(event) => setTyped(event.currentTarget.value)}
-            />
-            <Group justify="flex-end">
-              <Button variant="default" onClick={close}>
-                {t('reservations.cancel')}
-              </Button>
-              <Button color="red" disabled={typed !== username} onClick={confirm}>
-                {t('settings.account.deleteAccountAction')}
-              </Button>
-            </Group>
-          </Stack>
-        </Modal>
-      )}
+      {/* 閉じたときに開いたボタンへフォーカスを戻すよう、Modal は残して opened を切り替える (#2562)。 */}
+      <Modal opened={confirming} onClose={close} title={t('settings.account.deleteAccountTitle')}>
+        <Stack>
+          <Text size="sm">{t('settings.account.deleteAccountHelp')}</Text>
+          <TextInput
+            label={t('settings.account.deleteAccountConfirm', { username })}
+            autoComplete="off"
+            value={typed}
+            onChange={(event) => setTyped(event.currentTarget.value)}
+          />
+          <Group justify="flex-end">
+            <Button variant="default" onClick={close}>
+              {t('reservations.cancel')}
+            </Button>
+            <Button color="red" disabled={typed !== username} onClick={confirm}>
+              {t('settings.account.deleteAccountAction')}
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
     </Card>
   );
 }

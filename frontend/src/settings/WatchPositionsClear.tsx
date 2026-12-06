@@ -56,25 +56,24 @@ export function WatchPositionsClear() {
           )}
         </Group>
       </Stack>
-      {confirming && (
-        <Modal
-          opened
-          onClose={() => setConfirming(false)}
-          title={t('settings.account.watchPositionsClearTitle')}
-        >
-          <Stack>
-            <Text size="sm">{t('settings.account.watchPositionsHelp')}</Text>
-            <Group justify="flex-end">
-              <Button variant="default" onClick={() => setConfirming(false)}>
-                {t('reservations.cancel')}
-              </Button>
-              <Button color="red" loading={inFlight} onClick={clear}>
-                {t('settings.account.watchPositionsClear')}
-              </Button>
-            </Group>
-          </Stack>
-        </Modal>
-      )}
+      {/* 閉じたときに開いたボタンへフォーカスを戻すよう、Modal は残して opened を切り替える (#2562)。 */}
+      <Modal
+        opened={confirming}
+        onClose={() => setConfirming(false)}
+        title={t('settings.account.watchPositionsClearTitle')}
+      >
+        <Stack>
+          <Text size="sm">{t('settings.account.watchPositionsHelp')}</Text>
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => setConfirming(false)}>
+              {t('reservations.cancel')}
+            </Button>
+            <Button color="red" loading={inFlight} onClick={clear}>
+              {t('settings.account.watchPositionsClear')}
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
     </Card>
   );
 }

@@ -994,6 +994,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
             streamMeter.onSegment(segment);
             adaptive.network.onSegment(segment);
           }}
+          onCaughtUp={adaptive.network.onCaughtUp}
           controls={controlBar}
           captions={captions}
           superimpose={captionSettings.superimposeLive}

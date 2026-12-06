@@ -6,6 +6,7 @@ import { useDocumentTitle } from '../../futon';
 import { GuideAppearanceSettings } from '../../guide/GuideAppearanceSettings';
 
 export const Route = createFileRoute('/settings/guide')({
+  staticData: { narrow: true },
   component: GuideSettingsPage,
 });
 

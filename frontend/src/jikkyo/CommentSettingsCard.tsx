@@ -18,6 +18,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useSaveNotice } from '../settings/saveNotice';
+import { SyncedMark } from '../settings/SyncedMark';
 import { usePlayerSettings, type CommentSettingsInput } from '../yunomi/usePlayerSettings';
 import {
   isKeywordMuteMatch as isMatch,
@@ -158,9 +159,13 @@ export function CommentSettingsCard() {
   return (
     <Card withBorder>
       <Stack gap="sm">
-        <Title order={3} size="h5">
-          {t('settings.comments.title')}
-        </Title>
+        {/* コメントの設定はアカウントに保存する。この端末だけの設定と同じ画面に並ぶので、同期のアイコンを付ける (#2571)。 */}
+        <Group gap={6}>
+          <Title order={3} size="h5">
+            {t('settings.comments.title')}
+          </Title>
+          <SyncedMark />
+        </Group>
         {slider('opacity', 0.1, 1, (v) => `${Math.round(v * 100)}%`)}
         {slider('speed', 0.5, 2, (v) => `×${v.toFixed(2)}`)}
         {slider('scale', 0.5, 1.5, (v) => `×${v.toFixed(2)}`)}

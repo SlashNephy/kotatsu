@@ -12,6 +12,7 @@ import {
   Modal,
   MultiSelect,
   Pill,
+  ScrollArea,
   SegmentedControl,
   SimpleGrid,
   Stack,
@@ -50,6 +51,7 @@ import {
   toHalfWidth,
   useDocumentTitle,
   useEntryState,
+  zonedFormat,
 } from '../../futon';
 import { genreKey } from '../../guide/genres';
 import { CaptionMatchList } from '../../recordings/CaptionMatchList';
@@ -154,6 +156,17 @@ const query = graphql`
 
 // Edge は、一覧の録画と、字幕の文で探したときに当たった字幕 (#2215)。
 type Edge = recordingsListQuery$data['recordings']['edges'][number];
+
+// deleteTargetFormat は、まとめて消す確認に並べる録画の放送日時の書式 (#2569)。
+const deleteTargetFormat = zonedFormat({
+  year: 'numeric',
+  month: 'numeric',
+  day: 'numeric',
+  weekday: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
 type Filter = NonNullable<recordingsListQuery$variables['filter']>;
 type Order = recordingsListQuery$variables['order'];
 
@@ -569,9 +582,9 @@ function RecordingGrid({
 
       return next;
     });
-  const remove = () =>
+  const remove = (ids: string[]) =>
     deleteMany({
-      variables: { ids: [...selected] },
+      variables: { ids },
       onCompleted: (response, errors) => {
         setConfirming(false);
         if (errors != null && errors.length > 0) {
@@ -611,6 +624,14 @@ function RecordingGrid({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const recordings = [...data.recordings.edges, ...(more?.recordings ?? [])];
+  // まとめて消すのは、選んだ録画のうち、いま一覧に出しているものだけにする。
+  // 録画が変わって読み直すと、続きの録画は一覧から消えるが、選んだまま残る。それを件数に数えたり、消したりしない (#2527)。
+  // 予約の一覧 (#2339) と同じく、一覧から消えても選んだことは残し、一覧に戻ればまた選んだ状態で出す。
+  const targets = recordings.map(({ node }) => node.id).filter((id) => selected.has(id));
+  // targetRecordings は、確認に並べる、消す録画 (#2569)。
+  const targetRecordings = recordings
+    .map(({ node }) => node)
+    .filter((recording) => selected.has(recording.id));
   // 当たった字幕の文に、探したキーワードのマークを付ける。
   const captionHighlights = (filter.captionKeywords ?? []).map((keyword) => ({
     text: keyword.text,
@@ -659,7 +680,8 @@ function RecordingGrid({
           <EmptyState
             icon={Clapperboard}
             title={t('recordings.empty')}
-            hint={t('recordings.emptyHint')}
+            // 視聴者は予約もルールも作れないので、作成を勧めない (#2546)。
+            hint={t(canEdit ? 'recordings.emptyHint' : 'recordings.emptyHintViewer')}
           />
         ) : (
           <EmptyState
@@ -688,10 +710,10 @@ function RecordingGrid({
               color="red"
               variant="light"
               leftSection={<Trash2 size={14} aria-hidden />}
-              disabled={selected.size === 0}
+              disabled={targets.length === 0}
               onClick={() => setConfirming(true)}
             >
-              {t('recordings.deleteSelected', { count: selected.size })}
+              {t('recordings.deleteSelected', { count: targets.length })}
             </Button>
           )}
         </Group>
@@ -746,13 +768,44 @@ function RecordingGrid({
         title={t('recordings.deleteSelectedTitle')}
       >
         <Stack>
-          <Text size="sm">{t('recordings.deleteSelectedConfirm', { count: selected.size })}</Text>
+          <Text size="sm">{t('recordings.deleteSelectedConfirm', { count: targets.length })}</Text>
+          {/* 何を消すかを、確定する前に読めるようにする (#2569)。多いときは、この一覧だけをスクロールし、
+              説明と削除のボタンは常に見えるようにする。 */}
+          <ScrollArea.Autosize mah={240} type="auto">
+            <Stack gap={6} component="ul" m={0} p={0} style={{ listStyle: 'none' }}>
+              {targetRecordings.map((recording) => (
+                <Box component="li" key={recording.id}>
+                  <Text size="sm" lineClamp={2}>
+                    {toHalfWidth(recording.name)}
+                  </Text>
+                  <Text size="xs" c="dimmed">
+                    {[
+                      deleteTargetFormat.format(Date.parse(recording.startAt)),
+                      recording.service?.name,
+                    ]
+                      .filter((part) => part != null && part !== '')
+                      .join(' ・ ')}
+                  </Text>
+                </Box>
+              ))}
+            </Stack>
+          </ScrollArea.Autosize>
           <Group justify="flex-end">
-            <Button variant="default" onClick={() => setConfirming(false)}>
+            <Button
+              variant="default"
+              // 初めのフォーカスは、消すほうではなく、やめるほうに置く。
+              data-autofocus
+              onClick={() => setConfirming(false)}
+            >
               {t('recordings.cancel')}
             </Button>
-            <Button color="red" loading={deleting} onClick={remove}>
-              {t('recordings.deleteSelected', { count: selected.size })}
+            <Button
+              color="red"
+              loading={deleting}
+              disabled={targets.length === 0}
+              onClick={() => remove(targets)}
+            >
+              {t('recordings.deleteSelected', { count: targets.length })}
             </Button>
           </Group>
         </Stack>

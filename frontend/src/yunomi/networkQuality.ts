@@ -160,6 +160,9 @@ export type NetworkInput = {
   // loadedToEnd は、録画を終えた録画など終わりのある流れを、今の位置から終わりまで読み込んであるか。読み込んである間は判定しない。
   // 読むものが残っておらず、先読みが減るのも受け取りの速さが落ちるのも、回線のせいではないため (#2110)。
   loadedToEnd: boolean;
+  // caughtUp は、ライブで、送り手がプレイリストに載せたセグメントを、プレイヤーがすべて読み終えているか (kyusu の経路、#2524)。
+  // 読み終えた後の詰まりは、送り手が次のセグメントを書くのを待っているので、回線のせいにしない。分からなければ false。
+  caughtUp: boolean;
   // waiting は、waiting から playing までの間か。自分で起こした詰まり (飛び直し、低遅延モードの飛び) は除いて渡す。
   waiting: boolean;
   // lowReadyState は、readyState が HAVE_FUTURE_DATA 未満か。
@@ -323,6 +326,9 @@ export function createNetworkController(options: NetworkOptions): NetworkControl
   let backlogs: TimedValue[] = [];
   let rateShortSince: number | null = null;
   let encodeSlowSince: number | null = null;
+  // caughtUpUntil は、送り手を待っているとみなす時刻の終わり。読み終えている間と、その後の詰まりとみなす時間まで。
+  // 次のセグメントが載ってから読み終えるまでの一瞬に、詰まりが続いていても回線のせいにしないため。
+  let caughtUpUntil = -Infinity;
   let flags: TimedFlag[] = [];
   // okSince は、足りない兆候が無い状態が始まった時刻。判定していない間 (一時停止など) は null。
   let okSince: number | null = null;
@@ -355,6 +361,7 @@ export function createNetworkController(options: NetworkOptions): NetworkControl
     backlogs = [];
     rateShortSince = null;
     rateHeadroomSince = null;
+    caughtUpUntil = -Infinity;
   };
 
   // need は、段階を流すのに要る速さ。最高画質は、足りていた間に計測した受け取りの速さ、無ければその段階のビットレート、
@@ -438,17 +445,32 @@ export function createNetworkController(options: NetworkOptions): NetworkControl
     encodeSlowSince = encodeSlow ? (encodeSlowSince ?? now) : null;
     encoderLagging =
       encodeSlowSince !== null && now - encodeSlowSince >= params.encodeSlowDurationMs;
-    lowSince = input.lowReadyState ? (lowSince ?? now) : null;
+    if (input.caughtUp) {
+      caughtUpUntil = now + params.stallMs;
+    }
+    const awaitingSender = now <= caughtUpUntil;
+    // 送り手を待っている間の詰まりは待ち終えてから数え始める。
+    lowSince = input.lowReadyState && !awaitingSender ? (lowSince ?? now) : null;
     // サーバのエンコードが遅れている間は、詰まりもバッファの減少も回線のせいにしない。
-    if (!encodeSlow && (input.waiting || (lowSince !== null && now - lowSince >= params.stallMs))) {
+    // 送り手が次のセグメントを書くのを待っている間も、詰まりとフレームの途絶を回線のせいにしない (#2524)。
+    if (
+      !encodeSlow &&
+      !awaitingSender &&
+      (input.waiting || (lowSince !== null && now - lowSince >= params.stallMs))
+    ) {
       signals.push('stall');
     }
     if (
+      !awaitingSender &&
       input.frameAgeMs !== null &&
       input.frameAgeMs >= params.frameGapMs &&
       input.ahead < params.frameGapAheadBelow
     ) {
       signals.push('frameGap');
+    }
+    // 送り手を待っている間に減ったバッファも、回線のせいにしない。減少を見るウィンドウを始め直し、待ち終えてから計測する (#2524)。
+    if (awaitingSender) {
+      aheads = [];
     }
     if (draining(now, input.ahead) && !encodeSlow) {
       signals.push('drain');

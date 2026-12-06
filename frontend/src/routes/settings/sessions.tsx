@@ -28,6 +28,7 @@ import type { sessionsRevokeOthersMutation } from './__generated__/sessionsRevok
 import type { sessionsRevokeMutation } from './__generated__/sessionsRevokeMutation.graphql';
 
 export const Route = createFileRoute('/settings/sessions')({
+  staticData: { narrow: true },
   component: SessionsPage,
 });
 

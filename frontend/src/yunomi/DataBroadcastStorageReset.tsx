@@ -1,4 +1,4 @@
-import { Badge, Button, Group, Input, Text } from '@mantine/core';
+import { Button, Group, Input, Text } from '@mantine/core';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -17,9 +17,6 @@ export function DataBroadcastStorageReset() {
       label={
         <Group gap={6} component="span">
           {t('settings.account.dataBroadcastStorage')}
-          <Badge size="sm" variant="light" color="gray" tt="none" component="span">
-            {t('settings.account.deviceOnly')}
-          </Badge>
         </Group>
       }
       description={t('settings.account.dataBroadcastStorageHelp')}
