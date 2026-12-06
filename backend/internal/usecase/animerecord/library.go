@@ -46,6 +46,9 @@ type LibraryWork struct {
 	RecordedEpisodes []*LibraryRecordedEpisode
 	// RecentBroadcasts は、この 1 週間に始まった放送のうち、本放送と再放送それぞれの最も新しいもの (#1233)。新しい順に並べる。
 	RecentBroadcasts []*LibraryPastBroadcast
+	// RecentMaxEpisode は、この 1 週間に始まった放送の話数のうち最も大きいもの (#2630)。局によって放送が遅れるので、
+	// 最も新しい放送ではなく、すべての放送から求める。話数のある放送がなければ nil。
+	RecentMaxEpisode *float64
 	// Image は、作品の画像 (#1235)。AniList の画像を先に選ぶ。AniList の画像は AniList の配信のホストにあり、Annict の画像は
 	// 作品の公式サイトなどにあって、消えたり差し替わったりしやすいため。画像がなければ nil。
 	Image *LibraryImage
@@ -58,12 +61,9 @@ type LibraryImage struct {
 	URL         string
 }
 
-// LibraryPastBroadcast は、作品の始まった放送。番組はアーカイブに移っていることがあるので、開始時刻と話数とマークだけを持つ。
+// LibraryPastBroadcast は、作品の始まった放送。番組はアーカイブに移っていることがあるので、開始時刻とマークだけを持つ。
 type LibraryPastBroadcast struct {
 	StartAt time.Time
-	// CountStart と CountEnd は、放送した話数の範囲。話数のない放送 (特番など) では nil。
-	CountStart *float64
-	CountEnd   *float64
 	// Rerun は再放送かどうか、Last は最終話 ([終]) かどうか。
 	Rerun bool
 	Last  bool
@@ -240,7 +240,7 @@ func newLibraryWork(tid *int32) *LibraryWork {
 	return &LibraryWork{
 		TID: tid, Title: "", Sources: []*LibrarySource{}, Progress: nil, EpisodesCount: nil, SeasonYear: nil, SeasonName: "",
 		NextEpisode: nil, Broadcasts: []*LibraryBroadcast{}, NextBroadcast: nil, RecordedEpisodes: []*LibraryRecordedEpisode{},
-		RecentBroadcasts: []*LibraryPastBroadcast{}, Image: nil,
+		RecentBroadcasts: []*LibraryPastBroadcast{}, RecentMaxEpisode: nil, Image: nil,
 	}
 }
 
@@ -338,9 +338,9 @@ func arrangeLibrary(
 	for i := range recent {
 		row := &recent[i]
 		if work, ok := byTID[row.SyobocalTid]; ok {
-			work.RecentBroadcasts = append(work.RecentBroadcasts, &LibraryPastBroadcast{
-				StartAt: row.StartAt, CountStart: count(row.CountStart), CountEnd: count(row.CountEnd), Rerun: row.IsRerun, Last: row.IsLast,
-			})
+			work.RecentBroadcasts = append(work.RecentBroadcasts, &LibraryPastBroadcast{StartAt: row.StartAt, Rerun: row.IsRerun, Last: row.IsLast})
+			// どの行も、TID ごとの同じ値を持つ。
+			work.RecentMaxEpisode = count(row.MaxCountEnd)
 		}
 	}
 	for _, work := range works {

@@ -78,11 +78,10 @@ func libraryWorkModel(work *animerecord.LibraryWork, programs map[string]*model.
 		Progress: intOf(work.Progress), EpisodesCount: intOf(work.EpisodesCount), SeasonYear: intOf(work.SeasonYear),
 		Season: seasonOf(work.SeasonName), NextEpisode: nil, NextBroadcast: nil, Broadcasts: []*model.AnimeLibraryBroadcast{},
 		RecordedEpisodes: []*model.AnimeLibraryRecordedEpisode{}, RecentBroadcasts: make([]*model.AnimeLibraryPastBroadcast, 0, len(work.RecentBroadcasts)),
+		RecentMaxEpisode: work.RecentMaxEpisode,
 	}
 	for _, past := range work.RecentBroadcasts {
-		result.RecentBroadcasts = append(result.RecentBroadcasts, &model.AnimeLibraryPastBroadcast{
-			StartAt: past.StartAt, CountStart: past.CountStart, CountEnd: past.CountEnd, Rerun: past.Rerun, Last: past.Last,
-		})
+		result.RecentBroadcasts = append(result.RecentBroadcasts, &model.AnimeLibraryPastBroadcast{StartAt: past.StartAt, Rerun: past.Rerun, Last: past.Last})
 	}
 	if work.Image != nil {
 		result.ImageURL = new(animeimage.Path(work.Image.Destination, work.Image.WorkID, work.Image.URL))

@@ -198,10 +198,46 @@ VALUES ($1, 'annict', $2, 'watching', '作品A', now())`, f.alice.UserID, annict
 	assert.Equal(t, []string{"12:00 rerun=false last=false", "13:00 rerun=false last=true"}, broadcasts, "only broadcasts not yet ended are upcoming")
 	recent := make([]string, 0, len(work.RecentBroadcasts))
 	for _, past := range work.RecentBroadcasts {
-		recent = append(recent, fmt.Sprintf("%s rerun=%t ep%g-%g", past.StartAt.UTC().Format("15:04"), past.Rerun, *past.CountStart, *past.CountEnd))
+		recent = append(recent, fmt.Sprintf("%s rerun=%t", past.StartAt.UTC().Format("15:04"), past.Rerun))
 	}
-	// 12:00 の番組の第 3 話と第 4 話は、1 つの放送の話数の範囲にまとめる (#2630)。
-	assert.Equal(t, []string{"12:00 rerun=false ep3-4", "11:00 rerun=true ep2-2"}, recent, "the latest broadcast and the latest rerun, newest first")
+	assert.Equal(t, []string{"12:00 rerun=false", "11:00 rerun=true"}, recent, "the latest broadcast and the latest rerun, newest first")
+}
+
+// TestLibraryRecentMaxEpisode は、この 1 週間に始まった放送の話数のうち最も大きいものを、最も新しい放送ではなく、
+// すべての放送から求めることを確認する (#2630)。局によって放送が遅れるため。
+func TestLibraryRecentMaxEpisode(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// special なら、12:00 の番組 (第 3 話と第 4 話) を、話数のない放送にする。
+		special bool
+		want    *float64
+	}{
+		{name: "an earlier broadcast on a faster service has the larger episode", special: false, want: new(5.0)},
+		{name: "an unnumbered latest broadcast does not hide the earlier episode", special: true, want: new(5.0)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newRecordFixture(t)
+			f.connect(t, f.alice, animerecord.DestinationAnnict)
+			_, err := f.pool.Exec(t.Context(), `INSERT INTO anime_wishlist_entries (user_id, destination, work_id, status, title, fetched_at)
+VALUES ($1, 'annict', $2, 'watching', '作品A', now())`, f.alice.UserID, annictWorkID)
+			require.NoError(t, err)
+			// 11:00 の番組 (早い局) は第 5 話、それより後に始まった 12:00 の番組 (遅れて放送する局) は第 3 話と第 4 話。
+			linkProgram(t, f, 11, 5)
+			if tt.special {
+				_, err = f.pool.Exec(t.Context(), `UPDATE program_anime_episodes SET count_start = NULL, count_end = NULL WHERE start_at = $1`, at(12, 0))
+				require.NoError(t, err)
+			}
+
+			library, err := f.service.Library(t.Context(), f.pool, f.alice.UserID)
+			require.NoError(t, err)
+			require.Len(t, library.Works, 1)
+			assert.Equal(t, tt.want, library.Works[0].RecentMaxEpisode)
+		})
+	}
 }
 
 // TestLibraryImage は、作品の画像に AniList の画像を先に選び、AniList に画像がなければ Annict の画像を使うことを確認する (#1235)。

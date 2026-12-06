@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<fcef86edc46a72fbfc5bcb7c11ebfce8>>
+ * @generated SignedSource<<fb9093b4e46eec8287b87db66873eccd>>
  * @lightSyntaxTransform
  */
 
@@ -55,12 +55,11 @@ export type AnimeLibraryQuery$data = {
       } | null | undefined;
       readonly progress: number | null | undefined;
       readonly recentBroadcasts: ReadonlyArray<{
-        readonly countEnd: number | null | undefined;
-        readonly countStart: number | null | undefined;
         readonly last: boolean;
         readonly rerun: boolean;
         readonly startAt: string;
       }>;
+      readonly recentMaxEpisode: number | null | undefined;
       readonly recordedEpisodes: ReadonlyArray<{
         readonly countEnd: number;
         readonly countStart: number;
@@ -348,20 +347,25 @@ v23 = {
 v24 = {
   "alias": null,
   "args": null,
+  "kind": "ScalarField",
+  "name": "recentMaxEpisode",
+  "storageKey": null
+},
+v25 = {
+  "alias": null,
+  "args": null,
   "concreteType": "AnimeLibraryPastBroadcast",
   "kind": "LinkedField",
   "name": "recentBroadcasts",
   "plural": true,
   "selections": [
     (v20/*:: as any*/),
-    (v15/*:: as any*/),
-    (v16/*:: as any*/),
     (v17/*:: as any*/),
     (v18/*:: as any*/)
   ],
   "storageKey": null
 },
-v25 = {
+v26 = {
   "alias": null,
   "args": null,
   "concreteType": "AnimeLibraryRecordedEpisode",
@@ -414,7 +418,7 @@ v25 = {
   ],
   "storageKey": null
 },
-v26 = {
+v27 = {
   "alias": null,
   "args": null,
   "concreteType": "AnimeWishlist",
@@ -549,14 +553,15 @@ return {
                 "storageKey": null
               },
               (v24/*:: as any*/),
-              (v25/*:: as any*/)
+              (v25/*:: as any*/),
+              (v26/*:: as any*/)
             ],
             "storageKey": null
           }
         ],
         "storageKey": null
       },
-      (v26/*:: as any*/)
+      (v27/*:: as any*/)
     ],
     "type": "Query",
     "abstractKey": null
@@ -668,27 +673,28 @@ return {
                 "storageKey": null
               },
               (v24/*:: as any*/),
-              (v25/*:: as any*/)
+              (v25/*:: as any*/),
+              (v26/*:: as any*/)
             ],
             "storageKey": null
           }
         ],
         "storageKey": null
       },
-      (v26/*:: as any*/)
+      (v27/*:: as any*/)
     ]
   },
   "params": {
-    "cacheID": "f1b68e6e369156fdc0b214d776ccff84",
+    "cacheID": "f1ab746f3ed1b5401336386fad42ba1d",
     "id": null,
     "metadata": {},
     "name": "AnimeLibraryQuery",
     "operationKind": "query",
-    "text": "query AnimeLibraryQuery {\n  viewer {\n    role\n    id\n  }\n  animeLibrary {\n    enabled\n    imports {\n      destination\n      importedAt\n      error\n      entryCount\n    }\n    works {\n      id\n      tid\n      title\n      imageUrl\n      status\n      progress\n      episodesCount\n      seasonYear\n      season\n      sources {\n        destination\n        workId\n        status\n        url\n      }\n      nextEpisode {\n        number\n        numberText\n        title\n      }\n      broadcasts {\n        countStart\n        countEnd\n        rerun\n        last\n        program {\n          id\n          name\n          startAt\n          endAt\n          reservation {\n            enabled\n            id\n          }\n          service {\n            name\n            logoUrl\n            channelType {\n              type\n            }\n            id\n          }\n        }\n      }\n      recentBroadcasts {\n        startAt\n        countStart\n        countEnd\n        rerun\n        last\n      }\n      recordedEpisodes {\n        countStart\n        countEnd\n        subtitle\n        recordingCount\n        watched\n        recording {\n          id\n          thumbnailUrl\n        }\n      }\n    }\n  }\n  animeWishlist {\n    works {\n      tid\n      covered\n    }\n  }\n}\n"
+    "text": "query AnimeLibraryQuery {\n  viewer {\n    role\n    id\n  }\n  animeLibrary {\n    enabled\n    imports {\n      destination\n      importedAt\n      error\n      entryCount\n    }\n    works {\n      id\n      tid\n      title\n      imageUrl\n      status\n      progress\n      episodesCount\n      seasonYear\n      season\n      sources {\n        destination\n        workId\n        status\n        url\n      }\n      nextEpisode {\n        number\n        numberText\n        title\n      }\n      broadcasts {\n        countStart\n        countEnd\n        rerun\n        last\n        program {\n          id\n          name\n          startAt\n          endAt\n          reservation {\n            enabled\n            id\n          }\n          service {\n            name\n            logoUrl\n            channelType {\n              type\n            }\n            id\n          }\n        }\n      }\n      recentMaxEpisode\n      recentBroadcasts {\n        startAt\n        rerun\n        last\n      }\n      recordedEpisodes {\n        countStart\n        countEnd\n        subtitle\n        recordingCount\n        watched\n        recording {\n          id\n          thumbnailUrl\n        }\n      }\n    }\n  }\n  animeWishlist {\n    works {\n      tid\n      covered\n    }\n  }\n}\n"
   }
 };
 })();
 
-(node as any).hash = "6132704962ac7980caa18660616bfcad";
+(node as any).hash = "78536a010f7a71280970ca226e189b13";
 
 export default node;

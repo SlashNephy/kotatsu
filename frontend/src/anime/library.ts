@@ -160,10 +160,8 @@ export type EpisodeTiming = {
     readonly countEnd: number | null | undefined;
     readonly program: { readonly startAt: string };
   }[];
-  readonly recentBroadcasts: readonly {
-    readonly countStart?: number | null | undefined;
-    readonly countEnd?: number | null | undefined;
-  }[];
+  // recentMaxEpisode は、この 1 週間に始まった放送の話数のうち最も大きいもの。
+  readonly recentMaxEpisode?: number | null | undefined;
 };
 
 // episodeAired は、話 episode の放送が始まったかどうかを返す (#2630)。録画があるか、その話の放送が始まっていれば始まったとする。
@@ -181,11 +179,7 @@ export function episodeAired(work: EpisodeTiming, episode: number, now: number):
   if (work.recordedEpisodes.some(covers)) {
     return true;
   }
-  if (
-    work.recentBroadcasts.some(
-      (past) => past.countStart != null && episode <= (past.countEnd ?? past.countStart),
-    )
-  ) {
+  if (work.recentMaxEpisode != null && episode <= work.recentMaxEpisode) {
     return true;
   }
   const broadcasts = work.broadcasts.filter(covers);

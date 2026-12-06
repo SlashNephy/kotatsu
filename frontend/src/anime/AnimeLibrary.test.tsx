@@ -76,19 +76,22 @@ async function renderLibrary(imageUrl: string | null, recorded = true) {
 
 // failImage は、作品のカードの画像の読み込みを失敗させ、失敗の後に出した画像の src を返す。
 async function failImage(container: HTMLElement): Promise<string | null> {
-  const image = container.querySelector('section img');
+  // ぼかして敷いた画像ではなく、左の枠の画像の読み込みを失敗させる。
+  const image = container.querySelector('section img:not([aria-hidden])');
   if (image === null) {
     return null;
   }
   await act(async () => fireEvent.error(image));
 
-  return container.querySelector('section img')?.getAttribute('src') ?? null;
+  return container.querySelector('section img:not([aria-hidden])')?.getAttribute('src') ?? null;
 }
 
 describe('AnimeLibrary の作品の画像 (#1433)', () => {
   test('作品の画像が読めなければ、録画の代表画像に替え、それも読めなければ画像の枠を消す', async () => {
     const container = await renderLibrary(workImage);
-    expect(container.querySelector('section img')?.getAttribute('src')).toBe(workImage);
+    expect(container.querySelector('section img:not([aria-hidden])')?.getAttribute('src')).toBe(
+      workImage,
+    );
 
     expect(await failImage(container)).toBe(thumbnail);
     expect(await failImage(container)).toBeNull();
@@ -96,14 +99,18 @@ describe('AnimeLibrary の作品の画像 (#1433)', () => {
 
   test('作品の画像がなく、録画の代表画像も読めなければ、画像の枠を消す', async () => {
     const container = await renderLibrary(null);
-    expect(container.querySelector('section img')?.getAttribute('src')).toBe(thumbnail);
+    expect(container.querySelector('section img:not([aria-hidden])')?.getAttribute('src')).toBe(
+      thumbnail,
+    );
 
     expect(await failImage(container)).toBeNull();
   });
 
   test('録画がなく、作品の画像が読めなければ、画像の枠を消す', async () => {
     const container = await renderLibrary(workImage, false);
-    expect(container.querySelector('section img')?.getAttribute('src')).toBe(workImage);
+    expect(container.querySelector('section img:not([aria-hidden])')?.getAttribute('src')).toBe(
+      workImage,
+    );
 
     expect(await failImage(container)).toBeNull();
   });
@@ -179,7 +186,7 @@ describe('AnimeLibrary の作品のカード (#2629〜#2633)', () => {
     expect(screen.getByText('ほか2話')).toBeTruthy();
   });
 
-  // hours は次の話の放送の始まりまでの時間 (null なら放送がない)、range は放送の話数の範囲、recent はこの 1 週間に始まった放送の話数。
+  // hours は次の話の放送の始まりまでの時間 (null なら放送がない)、range は放送の話数の範囲、recent はこの 1 週間に始まった放送の話数のうち最も大きいもの。
   test.each([
     {
       name: '次の話の放送がこれからなら出さない',
@@ -253,18 +260,7 @@ describe('AnimeLibrary の作品のカード (#2629〜#2633)', () => {
                   countEnd,
                 },
               ],
-        recentBroadcasts:
-          recent === null
-            ? []
-            : [
-                {
-                  startAt: new Date(Date.now() - 24 * 60 * 60_000).toISOString(),
-                  countStart: recent,
-                  countEnd: recent,
-                  rerun: false,
-                  last: false,
-                },
-              ],
+        recentMaxEpisode: recent,
         recordedEpisodes: recorded ? [recordedEpisode(5)] : [],
       });
 

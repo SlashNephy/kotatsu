@@ -141,10 +141,9 @@ export function AnimeLibrary({
                 }
               }
             }
+            recentMaxEpisode
             recentBroadcasts {
               startAt
-              countStart
-              countEnd
               rerun
               last
             }
@@ -375,7 +374,7 @@ function WorkCard({
   const broadcast = nextBroadcastOf(work, excludeReruns);
   const period = periodOf(work, now, excludeReruns);
   const periodColor = periodColors[period];
-  // 見終えた話数が分かれば、まだ見ていない話の録画だけを並べる。分からなければ、見たかを示さずにすべて並べる。
+  // 見終えた話数が分かれば、まだ見ていない話の録画から選ぶ。分からなければ、見たかを示さずにすべての録画から選ぶ。
   const recorded = work.recordedEpisodes
     .filter((episode) => episode.watched !== true)
     .toSorted((a, b) => (a.countStart ?? 0) - (b.countStart ?? 0));
