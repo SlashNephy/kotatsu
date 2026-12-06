@@ -54,6 +54,8 @@ type SkippedRecording struct {
 	ServiceID int64
 	Name      string
 	EndAt     time.Time
+	// RecordingID は、録った録画の ID。録画を消したか、ほかの録画ソフトから引き継いだ履歴なら nil (#2559)。
+	RecordingID *uuid.UUID
 }
 
 // SkippedInstead は、同じ回を代わりに録る放送。
@@ -124,7 +126,9 @@ func (s *skippedProgram) public(key programKey, rules []*SkippedRule) *SkippedDu
 		skipped.LaterEpisode = new(s.laterEpisode)
 	}
 	if s.recorded != nil {
-		skipped.Recorded = &SkippedRecording{ServiceID: s.recorded.serviceID, Name: s.recorded.name, EndAt: s.recorded.endAt}
+		skipped.Recorded = &SkippedRecording{
+			ServiceID: s.recorded.serviceID, Name: s.recorded.name, EndAt: s.recorded.endAt, RecordingID: s.recorded.recordingID,
+		}
 	}
 	if s.instead != nil {
 		skipped.Instead = &SkippedInstead{ServiceID: s.instead.serviceID, EventID: s.instead.eventID}

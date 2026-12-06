@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<89b5938bad12c8f6cced2f5055a1dd13>>
+ * @generated SignedSource<<5cf680a74a01ab6eab9ca147322c8816>>
  * @lightSyntaxTransform
  */
 
@@ -40,6 +40,9 @@ export type SkippedDuplicateListQuery$data = {
     readonly reason: SkipReason;
     readonly recorded: {
       readonly endAt: string;
+      readonly recording: {
+        readonly id: string;
+      } | null | undefined;
       readonly service: {
         readonly name: string;
       } | null | undefined;
@@ -139,6 +142,18 @@ v8 = {
 v9 = {
   "alias": null,
   "args": null,
+  "concreteType": "Recording",
+  "kind": "LinkedField",
+  "name": "recording",
+  "plural": false,
+  "selections": [
+    (v0/*:: as any*/)
+  ],
+  "storageKey": null
+},
+v10 = {
+  "alias": null,
+  "args": null,
   "kind": "ScalarField",
   "name": "laterEpisode",
   "storageKey": null
@@ -210,7 +225,8 @@ return {
                 ],
                 "storageKey": null
               },
-              (v3/*:: as any*/)
+              (v3/*:: as any*/),
+              (v9/*:: as any*/)
             ],
             "storageKey": null
           },
@@ -240,7 +256,7 @@ return {
             ],
             "storageKey": null
           },
-          (v9/*:: as any*/)
+          (v10/*:: as any*/)
         ],
         "storageKey": null
       }
@@ -316,7 +332,8 @@ return {
                 ],
                 "storageKey": null
               },
-              (v3/*:: as any*/)
+              (v3/*:: as any*/),
+              (v9/*:: as any*/)
             ],
             "storageKey": null
           },
@@ -347,23 +364,23 @@ return {
             ],
             "storageKey": null
           },
-          (v9/*:: as any*/)
+          (v10/*:: as any*/)
         ],
         "storageKey": null
       }
     ]
   },
   "params": {
-    "cacheID": "31b5178c42c4c6ca105faa4618ae7b6f",
+    "cacheID": "5afc41eb32d1148a967007746bfe2425",
     "id": null,
     "metadata": {},
     "name": "SkippedDuplicateListQuery",
     "operationKind": "query",
-    "text": "query SkippedDuplicateListQuery {\n  skippedDuplicates {\n    program {\n      id\n      name\n      startAt\n      endAt\n      service {\n        name\n        logoUrl\n        channelType {\n          type\n        }\n        id\n      }\n    }\n    rules {\n      id\n      name\n    }\n    reason\n    lastRecordedAt\n    recorded {\n      service {\n        name\n        id\n      }\n      endAt\n    }\n    instead {\n      id\n      startAt\n      service {\n        name\n        channelType {\n          type\n        }\n        id\n      }\n    }\n    laterEpisode\n  }\n}\n"
+    "text": "query SkippedDuplicateListQuery {\n  skippedDuplicates {\n    program {\n      id\n      name\n      startAt\n      endAt\n      service {\n        name\n        logoUrl\n        channelType {\n          type\n        }\n        id\n      }\n    }\n    rules {\n      id\n      name\n    }\n    reason\n    lastRecordedAt\n    recorded {\n      service {\n        name\n        id\n      }\n      endAt\n      recording {\n        id\n      }\n    }\n    instead {\n      id\n      startAt\n      service {\n        name\n        channelType {\n          type\n        }\n        id\n      }\n    }\n    laterEpisode\n  }\n}\n"
   }
 };
 })();
 
-(node as any).hash = "9e69385aac2c894dbdc1e07b0c70ce00";
+(node as any).hash = "c618e412237182525617eabc598410b1";
 
 export default node;

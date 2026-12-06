@@ -48,6 +48,8 @@ type SkippedRecording {
   name: String!
   "録った録画の終わり。"
   endAt: Time!
+  "録った録画。録画を消したか、ほかの録画ソフトから引き継いだ履歴なら null (#2559)。"
+  recording: Recording
 }
 
 """
