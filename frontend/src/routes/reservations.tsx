@@ -178,6 +178,15 @@ const dayFormat = zonedFormat({
   day: 'numeric',
   weekday: 'short',
 });
+// rangeFormat は、一覧が出す期間の端の日時。
+const rangeFormat = zonedFormat({
+  month: 'numeric',
+  day: 'numeric',
+  weekday: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
 const timeFormat = zonedFormat({
   hour: '2-digit',
   minute: '2-digit',
@@ -667,6 +676,13 @@ function Reservations({ range }: { range: { now: number; from: string; to: strin
           }}
         />
       )}
+      {/* 問い合わせる期間を示し、空のときの文が期間の外の予約まで含めて無いと読めないようにする (#2558)。 */}
+      <Text size="sm" c="dimmed">
+        {t('reservations.range', {
+          from: rangeFormat.format(Date.parse(range.from)),
+          to: rangeFormat.format(Date.parse(range.to)),
+        })}
+      </Text>
       {reservations.length === 0 && (
         <EmptyState
           icon={CalendarX}
