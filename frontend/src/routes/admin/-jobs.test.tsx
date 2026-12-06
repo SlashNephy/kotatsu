@@ -1,0 +1,126 @@
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+
+import { createTestEnvironment, renderRoute } from '../../test/route';
+import { Route } from './jobs';
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+// job は、ID が id の完了したジョブ。
+function job(id: number) {
+  return {
+    __typename: 'Job',
+    id: `${id}`,
+    kind: 'thumbnail',
+    state: 'COMPLETED',
+    queue: 'default',
+    attempt: 1,
+    maxAttempts: 3,
+    createdAt: '2026-12-06T00:00:00Z',
+    scheduledAt: '2026-12-06T00:00:00Z',
+    attemptedAt: '2026-12-06T00:00:00Z',
+    finalizedAt: '2026-12-06T00:01:00Z',
+    retryable: false,
+    cancellable: false,
+    errors: [],
+    recording: null,
+    progress: null,
+  };
+}
+
+// serve は、完了のジョブが 150 件ある環境を作る。先頭のページは 150 から 51 まで、続きは 50 から 1 までを返す。
+// more が失敗を返すなら、続きのページの問い合わせを失敗させる。送った問い合わせの名前を requests に積む。
+function serve(requests: string[], more: () => Error | null = () => null) {
+  return createTestEnvironment((request, variables) => {
+    requests.push(request.name);
+    if (request.name === 'jobsQuery') {
+      return {
+        data: {
+          jobCounts: [{ state: 'COMPLETED', count: 150 }],
+          jobs: {
+            nodes: Array.from({ length: 100 }, (_, i) => job(150 - i)),
+            endCursor: 'page2',
+          },
+        },
+      };
+    }
+    if (request.name === 'jobsMoreQuery') {
+      expect(variables).toMatchObject({ state: 'COMPLETED', after: 'page2' });
+      const failed = more();
+
+      return (
+        failed ?? {
+          data: {
+            jobs: { nodes: Array.from({ length: 50 }, (_, i) => job(50 - i)), endCursor: null },
+          },
+        }
+      );
+    }
+
+    return undefined;
+  });
+}
+
+// openCompleted は、ジョブの画面を開いて、完了のタブを選ぶ。
+async function openCompleted(environment: ReturnType<typeof serve>) {
+  await renderRoute(Route, '/admin/jobs', '/admin/jobs', environment);
+  fireEvent.click(await screen.findByRole('tab', { name: /完了/ }));
+  await screen.findByText('100件を出しています（この状態のジョブは全150件）');
+}
+
+describe('ジョブの一覧の続き (#2544)', () => {
+  test('さらに読み込むと、100 件より先を出し、続きがなくなったらボタンを消す', async () => {
+    const requests: string[] = [];
+    await openCompleted(serve(requests));
+
+    fireEvent.click(screen.getByRole('button', { name: 'さらに読み込む' }));
+
+    expect(
+      await screen.findByText('150件を出しています（この状態のジョブは全150件）'),
+    ).toBeTruthy();
+    const table = screen.getByRole('table');
+    expect(within(table).getByRole('button', { name: 'ジョブ 1 の詳細' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'さらに読み込む' })).toBeNull();
+  });
+
+  test('続きを読んでいる間は 5 秒ごとに読み直さず、最新に戻すと先頭のページに戻って再開する', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const requests: string[] = [];
+    await openCompleted(serve(requests));
+    fireEvent.click(screen.getByRole('button', { name: 'さらに読み込む' }));
+    await screen.findByText('150件を出しています（この状態のジョブは全150件）');
+    // 続きを読み終えて描き直すまでの問い合わせを数え終えてから、止めている間を見る。
+    await act(async () => vi.advanceTimersByTime(1_000));
+    const before = requests.filter((name) => name === 'jobsQuery').length;
+
+    await act(async () => vi.advanceTimersByTime(12_000));
+    expect(requests.filter((name) => name === 'jobsQuery')).toHaveLength(before);
+
+    fireEvent.click(screen.getByRole('button', { name: '最新に戻す' }));
+    expect(
+      await screen.findByText('100件を出しています（この状態のジョブは全150件）'),
+    ).toBeTruthy();
+    await act(async () => vi.advanceTimersByTime(6_000));
+    expect(requests.filter((name) => name === 'jobsQuery').length).toBeGreaterThan(before);
+  });
+
+  test('続きの読み込みに失敗したら示し、同じボタンでやり直せる', async () => {
+    let failing = true;
+    const requests: string[] = [];
+    await openCompleted(serve(requests, () => (failing ? new Error('failed') : null)));
+
+    fireEvent.click(screen.getByRole('button', { name: 'さらに読み込む' }));
+    expect(
+      await screen.findByText('続きを読み込めませんでした。「さらに読み込む」でやり直せます'),
+    ).toBeTruthy();
+
+    failing = false;
+    fireEvent.click(screen.getByRole('button', { name: 'さらに読み込む' }));
+    expect(
+      await screen.findByText('150件を出しています（この状態のジョブは全150件）'),
+    ).toBeTruthy();
+  });
+});
