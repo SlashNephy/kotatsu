@@ -7,7 +7,7 @@ import babel from '@rolldown/plugin-babel';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
-import { defineConfig, lazyPlugins, type Plugin } from 'vite-plus';
+import { defineConfig, lazyPlugins, type Plugin, type ProxyOptions } from 'vite-plus';
 
 import { demoStream } from './demo/plugin';
 
@@ -40,6 +40,21 @@ const devForwarded = devServerHttps !== undefined;
 // inlineAppleTouchIcon は、index.html の apple-touch-icon を、public/icons の PNG の data: URL に置き換える (#582)。
 // iOS 27 の「ホーム画面に追加」は、URL で指したアイコンを読み込めず、タイトルの頭文字のタイルを出す。
 // data: URL なら、別のリクエストなしにアイコンを渡せる。
+// closeUpstreamOnAbort は、ブラウザが応答の途中で接続を切ったら、tenban への接続も閉じる (#2525)。
+// 開発サーバーは https では HTTP/2 で配信する。HTTP/2 の応答は、ブラウザがストリームを取り消すと、書き終えていなくても
+// writableFinished を true にして close を出す。そのため Vite のプロキシは書き終えたものとみなし、tenban への接続を閉じない。
+// ライブの映像や GraphQL の購読 (SSE) を閉じても、tenban がチューナーのストリームを読み続けるのはこのためである。
+// 書き終えたかを writableEnded で見直し、書き終える前に閉じたときは、tenban への接続を閉じる。
+const closeUpstreamOnAbort: NonNullable<ProxyOptions['configure']> = (proxy) => {
+  proxy.on('proxyReq', (proxyReq, _req, res) => {
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        proxyReq.destroy();
+      }
+    });
+  });
+};
+
 function inlineAppleTouchIcon(): Plugin {
   const placeholder = '__KOTATSU_APPLE_TOUCH_ICON__';
 
@@ -259,15 +274,31 @@ export default defineConfig(({ mode }) => ({
       // 画面がセッションの Cookie で使う端点 (GraphQL、ログイン、映像、画像、#1605) をプロキシする。
       // 実況のコメントのプロキシ (/internal/media/jikkyo/*/ws) は WebSocket なので、ws もプロキシする。
       // 映像、録画の画像、ロゴもプロキシし、開発サーバーだけで画面のすべてを確認できるようにする。
-      '/internal/': { target: devAPI, changeOrigin: false, xfwd: devForwarded, ws: true },
+      '/internal/': {
+        target: devAPI,
+        changeOrigin: false,
+        xfwd: devForwarded,
+        ws: true,
+        configure: closeUpstreamOnAbort,
+      },
       // ブラウザ以外から叩く端点 (EPGStation 互換の API、予約の iCalendar、IPTV、署名付き URL の配信、#1605) も、
       // 開発サーバーから確認できるようにする。
-      '/api': { target: devAPI, changeOrigin: false, xfwd: devForwarded },
+      '/api': {
+        target: devAPI,
+        changeOrigin: false,
+        xfwd: devForwarded,
+        configure: closeUpstreamOnAbort,
+      },
       // MCP のクライアントにトークンを発行する認可サーバー (#963) も、開発サーバーから確認できるようにする。
       '/oauth': { target: devAPI, changeOrigin: false, xfwd: devForwarded },
       '/.well-known': { target: devAPI, changeOrigin: false, xfwd: devForwarded },
       // MCP サーバー (#964) も、開発サーバーから確認できるようにする。
-      '/mcp': { target: devAPI, changeOrigin: false, xfwd: devForwarded },
+      '/mcp': {
+        target: devAPI,
+        changeOrigin: false,
+        xfwd: devForwarded,
+        configure: closeUpstreamOnAbort,
+      },
     },
   },
   fmt: {
