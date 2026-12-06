@@ -1026,3 +1026,69 @@ func TestSyncServiceListRecordsServicesMissingFromUpstream(t *testing.T) {
 	assert.Equal(t, 0, result.ServicesPresenceChanged)
 	assert.Equal(t, fixtureServices-1, f.count(t, "SELECT count(*) FROM services WHERE gone_at IS NULL"))
 }
+
+// TestSyncAllEndsVanishedUndecidedProgramOnAir は、放送の始まった、終了時刻が未定の番組を上流が消したら、
+// 消えたと分かった時刻に終わったものとすることを確認する (#2607)。放送の始まった、終了時刻の決まった番組は今までどおり残す。
+func TestSyncAllEndsVanishedUndecidedProgramOnAir(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// undecided は、上流から消す前に、放送中の番組 (eventId 3) の終了時刻を未定にするかどうか。
+		undecided   bool
+		want        *epg.Result
+		wantEndAt   time.Time
+		wantDecided bool
+	}{
+		{
+			name:        "undecided program on air ends when it vanishes",
+			undecided:   true,
+			want:        &epg.Result{ServicesUpserted: 0, ProgramsUpserted: 0, ProgramsDeleted: 0, ProgramsEnded: 1},
+			wantEndAt:   testNow(),
+			wantDecided: true,
+		},
+		{
+			name:        "decided program on air is kept as it is",
+			undecided:   false,
+			want:        &epg.Result{ServicesUpserted: 0, ProgramsUpserted: 0, ProgramsDeleted: 0, ProgramsEnded: 0},
+			wantEndAt:   programStart(4),
+			wantDecided: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t, nil)
+			if tt.undecided {
+				// Mirakurun は、終了時刻が未定の番組の長さを 1 ミリ秒で返す。
+				require.NoError(t, f.fake.RescheduleProgram(programID(3), programStart(3), time.Millisecond))
+			}
+			_, err := f.reconciler.SyncAll(t.Context())
+			require.NoError(t, err)
+			require.NoError(t, f.fake.ForgetProgram(programID(3)))
+
+			result, err := f.reconciler.SyncAll(t.Context())
+			require.NoError(t, err)
+			tt.want.Version = result.Version
+			assert.Equal(t, tt.want, result)
+			var endAt time.Time
+			var undecided bool
+			require.NoError(t, f.pool.QueryRow(t.Context(),
+				"SELECT end_at, end_undecided FROM programs WHERE service_id = $1 AND event_id = 3", serviceID()).Scan(&endAt, &undecided))
+			assert.Equal(t, tt.wantEndAt, endAt.UTC())
+			assert.Equal(t, !tt.wantDecided, undecided)
+			if tt.undecided {
+				// 番組表を見ている画面が読み直すよう、始まりから終わった時刻までを変わった時間帯として記録する。
+				assert.Equal(t, 1, f.count(t,
+					"SELECT count(*) FROM epg_changes WHERE version = $1 AND service_id = $2 AND start_at = $3 AND end_at = $4",
+					result.Version, serviceID(), programStart(3), testNow()))
+
+				// もう一度照合しても、終わった番組は変えない。
+				again, err := f.reconciler.SyncAll(t.Context())
+				require.NoError(t, err)
+				assert.Zero(t, again.ProgramsEnded)
+			}
+		})
+	}
+}
