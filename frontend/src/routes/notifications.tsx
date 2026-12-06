@@ -39,7 +39,7 @@ function NotificationsPage() {
         }
       >
         <Suspense fallback={<PageLoader />}>
-          <NotificationList first={pageSize} markRestAction />
+          <NotificationList first={pageSize} markRestAction pageable />
         </Suspense>
       </ErrorBoundary>
     </Stack>

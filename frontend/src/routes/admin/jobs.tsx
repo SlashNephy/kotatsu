@@ -16,9 +16,9 @@ import {
 } from '@mantine/core';
 import { ListChecks } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { Fragment, startTransition, useEffect, useState } from 'react';
+import { Fragment, startTransition, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { graphql, useRelayEnvironment } from 'react-relay';
+import { fetchQuery, graphql, readInlineData, useRelayEnvironment } from 'react-relay';
 
 import { AdminPage } from '../../admin/AdminPage';
 import { useAction } from '../../admin/useAction';
@@ -34,6 +34,8 @@ import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { settingsErrorMessage } from '../../settings/errors';
 import { mutate } from '../../settings/mutate';
 import type { jobsCancelMutation } from './__generated__/jobsCancelMutation.graphql';
+import type { jobsMoreQuery } from './__generated__/jobsMoreQuery.graphql';
+import type { jobsRow$data, jobsRow$key } from './__generated__/jobsRow.graphql';
 import type { jobsQuery, JobState } from './__generated__/jobsQuery.graphql';
 import type { jobsRetryMutation } from './__generated__/jobsRetryMutation.graphql';
 
@@ -65,43 +67,76 @@ function JobsPage() {
   );
 }
 
+// pageSize は、一度に読むジョブの数。
+const pageSize = 100;
+
+// rowFragment は、一覧の 1 行に出すジョブの項目。先頭のページと続きのページで同じ項目を読む。
+const rowFragment = graphql`
+  fragment jobsRow on Job @inline {
+    id
+    kind
+    state
+    queue
+    attempt
+    maxAttempts
+    createdAt
+    scheduledAt
+    attemptedAt
+    finalizedAt
+    retryable
+    cancellable
+    errors {
+      at
+      attempt
+      message
+    }
+    recording {
+      id
+      name
+    }
+    progress {
+      ratio
+      remainingSeconds
+    }
+  }
+`;
+
 const query = graphql`
-  query jobsQuery($state: JobState!) {
+  query jobsQuery($state: JobState!, $first: Int!) {
     jobCounts {
       state
       count
     }
-    jobs(state: $state, first: 100) {
+    jobs(state: $state, first: $first) {
       nodes {
-        id
-        kind
-        state
-        queue
-        attempt
-        maxAttempts
-        createdAt
-        scheduledAt
-        attemptedAt
-        finalizedAt
-        retryable
-        cancellable
-        errors {
-          at
-          attempt
-          message
-        }
-        recording {
-          id
-          name
-        }
-        progress {
-          ratio
-          remainingSeconds
-        }
+        ...jobsRow
       }
+      endCursor
     }
   }
 `;
+
+// moreQuery は、続きのページ (#2544)。
+const moreQuery = graphql`
+  query jobsMoreQuery($state: JobState!, $first: Int!, $after: String!) {
+    jobs(state: $state, first: $first, after: $after) {
+      nodes {
+        ...jobsRow
+      }
+      endCursor
+    }
+  }
+`;
+
+type Row = jobsRow$data;
+
+// More は、読んだ続きのページ。状態のタブごとに持ち、タブを替えたら破棄する。
+type More = {
+  state: JobStateName;
+  // rows は、続きを読み始めたときの先頭のページと、読んだ続きのページの行。
+  rows: Row[];
+  endCursor: string | null;
+};
 
 function Jobs() {
   const { t } = useTranslation();
@@ -113,21 +148,97 @@ function Jobs() {
   const { run, busy } = useAction();
   const data = useLazyLoadQuery<jobsQuery>(
     query,
-    { state: state as JobState },
+    { state: state as JobState, first: pageSize },
     { fetchKey, fetchPolicy: 'store-and-network' },
   );
   const refresh = () => startTransition(() => setFetchKey((key) => key + 1));
+  // more は、読んだ続きのページ (#2544)。続きを読んでいる間は、先頭が動いて続きと食い違わないよう、自動で読み直さない。
+  const [more, setMore] = useState<More | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState(false);
+  // moreRequest は、最後に始めた続きの読み込みの番号。タブを替えたときと最新に戻したときにも進め、古い読み込みの結果を破棄する。
+  const moreRequest = useRef(0);
+  const currentMore = more?.state === state ? more : null;
+  const paused = currentMore !== null;
   useEffect(() => {
+    if (paused) {
+      return undefined;
+    }
     const timer = window.setInterval(refresh, refreshInterval);
 
     return () => window.clearInterval(timer);
-  }, []);
+  }, [paused]);
+  const firstRows = data.jobs.nodes.map((node) => readInlineData<jobsRow$key>(rowFragment, node));
+  // 行は、先頭のページの後ろに、読んだ続きの行を並べる。操作の後に先頭を読み直して重なった行は、先頭のページの行を使う。
+  const firstIds = new Set(firstRows.map((row) => row.id));
+  const rows =
+    currentMore === null
+      ? firstRows
+      : [...firstRows, ...currentMore.rows.filter((row) => !firstIds.has(row.id))];
+  const nextCursor = currentMore === null ? data.jobs.endCursor : currentMore.endCursor;
+  // loadMore は、続きのページを読む。失敗したら、同じボタンで同じカーソルから読み直せる。
+  const loadMore = async () => {
+    if (nextCursor == null) {
+      return;
+    }
+    const id = ++moreRequest.current;
+    setLoadingMore(true);
+    setMoreError(false);
+    try {
+      const page = await fetchQuery<jobsMoreQuery>(
+        environment,
+        moreQuery,
+        { state: state as JobState, first: pageSize, after: nextCursor },
+        { fetchPolicy: 'network-only' },
+      ).toPromise();
+      if (id !== moreRequest.current) {
+        return;
+      }
+      if (page === undefined) {
+        throw new Error('no data');
+      }
+      const next = page.jobs.nodes.map((node) => readInlineData<jobsRow$key>(rowFragment, node));
+      setMore({
+        state,
+        rows: [...(currentMore?.rows ?? firstRows), ...next],
+        endCursor: page.jobs.endCursor ?? null,
+      });
+    } catch {
+      if (id === moreRequest.current) {
+        setMoreError(true);
+      }
+    } finally {
+      if (id === moreRequest.current) {
+        setLoadingMore(false);
+      }
+    }
+  };
+  // discardMore は、読んだ続きと、読んでいる途中の続きを破棄する。
+  const discardMore = () => {
+    moreRequest.current++;
+    setMore(null);
+    setMoreError(false);
+    setLoadingMore(false);
+  };
+  // latest は、読んだ続きを破棄して先頭のページに戻り、自動で読み直すのを再開する。
+  const latest = () => {
+    discardMore();
+    refresh();
+  };
+  // leave は、再試行か取り消しで別の状態に移ったジョブを、読んだ続きから外す。先頭のページは読み直せば外れるが、続きは読み直さない。
+  const leave = (job: { id: string; state: string }) => {
+    if (job.state !== state) {
+      setMore((prev) =>
+        prev === null ? null : { ...prev, rows: prev.rows.filter((row) => row.id !== job.id) },
+      );
+    }
+  };
   const counts = new Map(data.jobCounts.map((count) => [count.state, count.count]));
   const fail = (caught: unknown) => setError(settingsErrorMessage(t, caught));
   const retry = (id: string) =>
     run(async () => {
       setError(null);
-      await mutate<jobsRetryMutation>(
+      const result = await mutate<jobsRetryMutation>(
         environment,
         graphql`
           mutation jobsRetryMutation($id: ID!) {
@@ -139,12 +250,13 @@ function Jobs() {
         `,
         { id },
       );
+      leave(result.retryJob);
       refresh();
     }, fail);
   const cancel = (id: string) =>
     run(async () => {
       setError(null);
-      await mutate<jobsCancelMutation>(
+      const result = await mutate<jobsCancelMutation>(
         environment,
         graphql`
           mutation jobsCancelMutation($id: ID!) {
@@ -156,6 +268,7 @@ function Jobs() {
         `,
         { id },
       );
+      leave(result.cancelJob);
       refresh();
     }, fail);
 
@@ -174,6 +287,8 @@ function Jobs() {
         onChange={(value) => {
           if (value !== null) {
             setOpened(null);
+            // タブを替えたら、読んだ続きを破棄し、最初のページから読む。
+            discardMore();
             startTransition(() => setState(value as JobStateName));
           }
         }}
@@ -196,7 +311,7 @@ function Jobs() {
           </Tabs.List>
         </ScrollArea>
       </Tabs>
-      {data.jobs.nodes.length === 0 ? (
+      {rows.length === 0 ? (
         <EmptyState icon={ListChecks} title={t('admin.jobs.empty')} />
       ) : (
         <Card withBorder p={0}>
@@ -213,7 +328,7 @@ function Jobs() {
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
-                {data.jobs.nodes.map((job) => {
+                {rows.map((job) => {
                   const last = job.errors.at(-1);
                   const recording = job.recording;
                   const time = job.finalizedAt ?? job.attemptedAt ?? job.scheduledAt;
@@ -370,6 +485,46 @@ function Jobs() {
             </Table>
           </ScrollArea>
         </Card>
+      )}
+      {rows.length > 0 && (
+        // 出している件数と、続きがあるかを示す (#2544)。
+        <Stack gap="xs">
+          <Group justify="space-between" wrap="wrap" gap="xs">
+            <Text size="sm" c="dimmed">
+              {t('admin.jobs.shown', {
+                shown: rows.length,
+                total: counts.get(state) ?? rows.length,
+              })}
+            </Text>
+            <Group gap="xs">
+              {paused && (
+                <Button size="compact-sm" variant="subtle" onClick={latest}>
+                  {t('admin.jobs.latest')}
+                </Button>
+              )}
+              {nextCursor != null && (
+                <Button
+                  size="compact-sm"
+                  variant="default"
+                  loading={loadingMore}
+                  onClick={() => void loadMore()}
+                >
+                  {t('admin.jobs.more')}
+                </Button>
+              )}
+            </Group>
+          </Group>
+          {paused && (
+            <Text size="xs" c="dimmed">
+              {t('admin.jobs.paused')}
+            </Text>
+          )}
+          {moreError && (
+            <Alert color="red" role="alert">
+              {t('admin.jobs.moreError')}
+            </Alert>
+          )}
+        </Stack>
       )}
     </Stack>
   );
