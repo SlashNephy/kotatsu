@@ -66,7 +66,7 @@ function StorageSettings() {
     { fetchKey: `${adminChanges}`, fetchPolicy: 'store-and-network' },
   );
   // 「読み直す」は、画面を出したまま読み直し、読み直している途中と失敗を示す (#2555)。
-  const { refresh, state: refreshState } = useRefresh<storageQuery>(query, {});
+  const { refresh, state: refreshState } = useRefresh<storageQuery>(query, {}, data);
   const { save } = useAutoSave();
   const { pools } = data.systemStatus;
 

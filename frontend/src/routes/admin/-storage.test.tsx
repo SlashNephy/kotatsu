@@ -2,7 +2,10 @@ import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { createTestEnvironment, renderRoute } from '../../test/route';
+import { fetchQuery } from 'react-relay';
+
 import { formatBytes } from '../../futon';
+import storageQueryNode from './__generated__/storageQuery.graphql';
 import { Route } from './storage';
 
 afterEach(cleanup);
@@ -122,6 +125,10 @@ describe('「読み直す」の途中と失敗 (#2555)', () => {
 
     fireEvent.click(button);
     expect(button.getAttribute('aria-busy')).toBe('true');
+    // 読み直している間は、続けて押せない。
+    expect(button.hasAttribute('disabled') || button.getAttribute('data-loading') === 'true').toBe(
+      true,
+    );
 
     await act(async () => failSecond(new Error('failed')));
     expect(
@@ -135,5 +142,51 @@ describe('「読み直す」の途中と失敗 (#2555)', () => {
     expect(
       screen.queryByText('読み直せませんでした。表示しているのは、前に読んだ値です'),
     ).toBeNull();
+  });
+
+  // serveSequence は、storageQuery の n 回目の問い合わせに respond(n) で応える環境を作る。
+  function serveSequence(respond: (call: number) => unknown) {
+    let calls = 0;
+    return createTestEnvironment((request) => {
+      if (request.name !== 'storageQuery') {
+        return undefined;
+      }
+      calls++;
+
+      return respond(calls) as never;
+    });
+  }
+  const pools = (freeBytes: number) => ({
+    data: {
+      systemStatus: {
+        pools: [
+          {
+            id: 'main',
+            path: '/rec',
+            priority: 0,
+            minFreeBytes: 10 * gb,
+            freeBytes,
+            totalBytes: 1000 * gb,
+          },
+        ],
+      },
+    },
+  });
+  const failedText = '読み直せませんでした。表示しているのは、前に読んだ値です';
+
+  test('失敗した後に、ほかの経路で新しい値が出たら、失敗の表示を消す', async () => {
+    const environment = serveSequence((call) =>
+      call === 2 ? new Error('failed') : pools(call === 1 ? 100 * gb : 300 * gb),
+    );
+    await renderRoute(Route, '/admin/storage', '/admin/storage', environment);
+    await screen.findByText(new RegExp(formatBytes(100 * gb)));
+    fireEvent.click(screen.getByRole('button', { name: '読み直す' }));
+    expect(await screen.findByText(failedText)).toBeTruthy();
+
+    // データの変更の通知などで、画面のクエリが読み直されたことにする。
+    await act(() => fetchQuery(environment, storageQueryNode, {}).toPromise());
+
+    expect(await screen.findByText(new RegExp(formatBytes(300 * gb)))).toBeTruthy();
+    expect(screen.queryByText(failedText)).toBeNull();
   });
 });
