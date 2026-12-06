@@ -426,9 +426,11 @@ function Search() {
       {/* 結果は、見出しの行を留め、その下の一覧だけをスクロールする。 */}
       <div className={classes.resultsPane}>
         <Card withBorder className={classes.results}>
-          <Group justify="space-between" wrap="nowrap" mb="xs">
-            <Group gap="xs">
-              <Title order={3} size="h5">
+          {/* 狭い画面や、文字の間隔と大きさを広げた画面では、ボタンを次の行へ送り、ボタンの文字を切らない (#2541)。
+              見出しは途中で改行しない。 */}
+          <Group justify="space-between" wrap="wrap" gap="xs" mb="xs">
+            <Group gap="xs" wrap="nowrap">
+              <Title order={3} size="h5" style={{ whiteSpace: 'nowrap' }}>
                 {t('search.results')}
               </Title>
               {loading === 'search' && <Loader size="xs" />}
@@ -453,6 +455,11 @@ function Search() {
                 size="xs"
                 variant="default"
                 leftSection={<ListPlus size={16} aria-hidden />}
+                // 1 行に収まらないときは、ボタンの文字を折り返す。高さは文字に合わせる。
+                h="auto"
+                mih={30}
+                py={4}
+                styles={{ label: { whiteSpace: 'normal', height: 'auto', lineHeight: 1.3 } }}
                 disabled={!enabled}
                 onClick={createRule}
               >
