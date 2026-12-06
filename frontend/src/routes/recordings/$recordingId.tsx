@@ -33,8 +33,10 @@ import { createFileRoute, Link, useLocation, useNavigate, useRouter } from '@tan
 import { useListState } from '../../recordings/listSearch';
 import {
   Captions,
+  ChevronDown,
   Download,
   EllipsisVertical,
+  ExternalLink,
   Files,
   Gauge,
   Lock,
@@ -77,7 +79,7 @@ import type { RecordingIdQuery } from './__generated__/RecordingIdQuery.graphql'
 import type { RecordingIdReanalyzeMutation } from './__generated__/RecordingIdReanalyzeMutation.graphql';
 import type { RecordingIdRegenerateMutation } from './__generated__/RecordingIdRegenerateMutation.graphql';
 import type { RecordingIdTagsMutation } from './__generated__/RecordingIdTagsMutation.graphql';
-import { ExternalStreamURL } from '../../streams/ExternalStreamURL';
+import { ExternalStreamURLResult, useExternalStreamURL } from '../../streams/ExternalStreamURL';
 import { SearchElsewhereMenu } from '../../guide/SearchElsewhereMenu';
 import { WorkPanel } from '../../guide/WorkPanel';
 import { programGenreLabels } from '../../guide/genreOptions';
@@ -451,6 +453,7 @@ function Recording({ recordingId }: { recordingId: string }) {
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useDocumentTitle([node?.__typename === 'Recording' ? toHalfWidth(node.name) : null]);
+  const streamURL = useExternalStreamURL(node?.__typename === 'Recording' ? node.id : '');
   if (node?.__typename !== 'Recording') {
     throw new RecordingNotFoundError();
   }
@@ -477,21 +480,46 @@ function Recording({ recordingId }: { recordingId: string }) {
           </Card>
           {segments.length > 0 && (
             <Group gap="xs" wrap="nowrap">
-              <Button
-                flex={1}
-                leftSection={<Play size={16} fill="currentColor" aria-hidden />}
-                renderRoot={(props) => (
-                  <Link
-                    {...props}
-                    to="/play/recording/$recordingId"
-                    params={{ recordingId }}
-                    // 再生から詳細に戻っても、開いた一覧に戻れるよう、一覧のクエリを引き継ぐ (#2146)。
-                    state={listState}
-                  />
+              <Button.Group flex={1}>
+                <Button
+                  flex={1}
+                  leftSection={<Play size={16} fill="currentColor" aria-hidden />}
+                  renderRoot={(props) => (
+                    <Link
+                      {...props}
+                      to="/play/recording/$recordingId"
+                      params={{ recordingId }}
+                      // 再生から詳細に戻っても、開いた一覧に戻れるよう、一覧のクエリを引き継ぐ (#2146)。
+                      state={listState}
+                    />
+                  )}
+                >
+                  {t('recordings.play')}
+                </Button>
+                {/* 外部プレイヤー用の URL は、番組の詳細の「録画予約」と同じく、「再生」の ▾ のメニューから発行する。
+                    管理者が外部プレイヤー用の URL を有効にしていなければ出さない (#1755)。 */}
+                {data.systemSettings.externalPlayerUrlsEnabled && (
+                  <Menu position="bottom-end" withinPortal>
+                    <Menu.Target>
+                      <Button
+                        px={8}
+                        loading={streamURL.creating}
+                        aria-label={t('recordings.playOptions')}
+                      >
+                        <ChevronDown size={16} aria-hidden />
+                      </Button>
+                    </Menu.Target>
+                    <Menu.Dropdown>
+                      <Menu.Item
+                        leftSection={<ExternalLink size={16} aria-hidden />}
+                        onClick={streamURL.issue}
+                      >
+                        {t('streamURL.issue')}
+                      </Menu.Item>
+                    </Menu.Dropdown>
+                  </Menu>
                 )}
-              >
-                {t('recordings.play')}
-              </Button>
+              </Button.Group>
               {/* 作り直しや解析のような、たまにしか使わない操作は、「再生」の右の三点のメニューにまとめる。 */}
               {canEdit && recording.state !== 'RECORDING' && (
                 <Menu position="bottom-end" withinPortal>
@@ -614,11 +642,8 @@ function Recording({ recordingId }: { recordingId: string }) {
               )}
             </Text>
           )}
-          {/* 外部プレイヤー用の URL は、TS のセグメントを流す。セグメントのない取り込んだ録画では出さない。
-              管理者が外部プレイヤー用の URL を有効にしていなければ出さない (#1755)。 */}
-          {segments.length > 0 && data.systemSettings.externalPlayerUrlsEnabled && (
-            <ExternalStreamURL target={recording.id} />
-          )}
+          {/* 外部プレイヤー用の URL は、TS のセグメントを流す。セグメントのない取り込んだ録画では、「再生」ごと出さない。 */}
+          <ExternalStreamURLResult issued={streamURL.issued} error={streamURL.error} />
           {/* 録画を終えた録画を、セグメントをつないだ 1 つのファイルとして保存させる。録画中は長さが決まらないので出さない。
               管理者が録画のダウンロードを有効にしていなければ出さない (#1762)。 */}
           {segments.length > 0 &&

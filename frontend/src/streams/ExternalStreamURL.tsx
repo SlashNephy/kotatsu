@@ -22,9 +22,9 @@ type Props = {
   live?: boolean;
 };
 
-// ExternalStreamURL は、VLC や mpv で開く、署名付きの映像の URL を発行し、コピーできるようにする (設計書 7.6)。
-export function ExternalStreamURL({ target, live = false }: Props) {
-  const { t } = useTranslation();
+// useExternalStreamURL は、VLC や mpv で開く、署名付きの映像の URL を発行する (設計書 7.6)。
+// 発行のボタンを置く場所 (録画の詳細の「再生」のメニューなど) と、発行した URL を出す場所を分けられるよう、状態だけを持つ。
+export function useExternalStreamURL(target: string) {
   const [create, creating] = useMutation<ExternalStreamURLMutation>(graphql`
     mutation ExternalStreamURLMutation($target: ID!) {
       createStreamURL(target: $target) {
@@ -33,7 +33,7 @@ export function ExternalStreamURL({ target, live = false }: Props) {
       }
     }
   `);
-  const [issued, setIssued] = useState<{ url: string; expiresAt: string } | null>(null);
+  const [issued, setIssued] = useState<IssuedStreamURL | null>(null);
   const [error, setError] = useState(false);
   const issue = () => {
     setError(false);
@@ -54,18 +54,27 @@ export function ExternalStreamURL({ target, live = false }: Props) {
     });
   };
 
+  return { issue, creating, issued, error };
+}
+
+type IssuedStreamURL = { url: string; expiresAt: string };
+
+type ResultProps = {
+  issued: IssuedStreamURL | null;
+  error: boolean;
+  // live は、ライブ視聴の URL かどうか。ライブは、開いている間チューナーを使うことを添える。
+  live?: boolean;
+};
+
+// ExternalStreamURLResult は、発行した URL と期限、コピーのボタンを出す。発行に失敗したら、そのことを出す。
+export function ExternalStreamURLResult({ issued, error, live = false }: ResultProps) {
+  const { t } = useTranslation();
+  if (!error && issued === null) {
+    return null;
+  }
+
   return (
     <Stack gap={4}>
-      <Group>
-        <Button
-          variant="default"
-          leftSection={<ExternalLink size={16} aria-hidden />}
-          onClick={issue}
-          loading={creating}
-        >
-          {t('streamURL.issue')}
-        </Button>
-      </Group>
       {error && (
         <Alert color="red" role="alert">
           {t('streamURL.error')}
@@ -103,6 +112,28 @@ export function ExternalStreamURL({ target, live = false }: Props) {
           </Group>
         </>
       )}
+    </Stack>
+  );
+}
+
+// ExternalStreamURL は、URL を発行するボタンと、発行した URL を並べて出す (設計書 7.6)。
+export function ExternalStreamURL({ target, live = false }: Props) {
+  const { t } = useTranslation();
+  const { issue, creating, issued, error } = useExternalStreamURL(target);
+
+  return (
+    <Stack gap={4}>
+      <Group>
+        <Button
+          variant="default"
+          leftSection={<ExternalLink size={16} aria-hidden />}
+          onClick={issue}
+          loading={creating}
+        >
+          {t('streamURL.issue')}
+        </Button>
+      </Group>
+      <ExternalStreamURLResult issued={issued} error={error} live={live} />
     </Stack>
   );
 }
