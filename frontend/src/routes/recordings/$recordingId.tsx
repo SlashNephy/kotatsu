@@ -46,7 +46,7 @@ import {
   Trash2,
   type LucideIcon,
 } from 'lucide-react';
-import { Suspense, useState, type MouseEvent, type ReactNode } from 'react';
+import { Suspense, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
@@ -79,7 +79,7 @@ import { SearchElsewhereMenu } from '../../guide/SearchElsewhereMenu';
 import { WorkPanel } from '../../guide/WorkPanel';
 import { programGenreLabels } from '../../guide/genreOptions';
 import { ServiceLabel } from '../../guide/ServiceLabel';
-import { zonedFormat } from '../../futon';
+import { useNow, zonedFormat } from '../../futon';
 import { useDataChanges } from '../../changes/DataChanges';
 import type { ChangeChannel } from '../../changes/dataChanges';
 import { failureKey } from '../../recordings/failureReason';
@@ -783,21 +783,27 @@ function Recording({ recordingId }: { recordingId: string }) {
                   scrambled: recording.scrambled,
                 })}
               </Text>
-              <StreamQualityButton
-                streams={recording.streamQuality}
-                // 終えた日時がなく、録画中でもない録画は、長さが分からないので、ビットレートを出さない。
-                seconds={
-                  recording.recordedUntil != null
-                    ? recordingPosition(
-                        recording.recordedFrom,
-                        recording.gaps,
-                        Date.parse(recording.recordedUntil),
-                      )
-                    : recording.state === 'RECORDING'
-                      ? recordingPosition(recording.recordedFrom, recording.gaps, Date.now())
+              {recording.recordedUntil == null && recording.state === 'RECORDING' ? (
+                <RecordingStreamQualityButton
+                  streams={recording.streamQuality}
+                  recordedFrom={recording.recordedFrom}
+                  gaps={recording.gaps}
+                />
+              ) : (
+                <StreamQualityButton
+                  streams={recording.streamQuality}
+                  // 終えた日時がなく、録画中でもない録画は、長さが分からないので、ビットレートを出さない。
+                  seconds={
+                    recording.recordedUntil != null
+                      ? recordingPosition(
+                          recording.recordedFrom,
+                          recording.gaps,
+                          Date.parse(recording.recordedUntil),
+                        )
                       : 0
-                }
-              />
+                  }
+                />
+              )}
               <Text size="sm" c="dimmed">
                 {t('recordings.recordedRange', {
                   from: timeFormat.format(Date.parse(recording.recordedFrom)),
@@ -1053,6 +1059,24 @@ function Recording({ recordingId }: { recordingId: string }) {
 }
 
 // CardHeading は、カードの見出し。何のカードか目で追えるよう、アイコンを添える。
+// RecordingStreamQualityButton は、録画中の録画のビットレートを、録った長さが伸びるのに合わせて 1 秒ごとに出し直す (#2626)。
+// 今の時刻で描き直すのはこのボタンだけにし、詳細の画面の全体は描き直さない。
+function RecordingStreamQualityButton({
+  streams,
+  recordedFrom,
+  gaps,
+}: {
+  streams: ComponentProps<typeof StreamQualityButton>['streams'];
+  recordedFrom: string;
+  gaps: Parameters<typeof recordingPosition>[1];
+}) {
+  const now = useNow(1000);
+
+  return (
+    <StreamQualityButton streams={streams} seconds={recordingPosition(recordedFrom, gaps, now)} />
+  );
+}
+
 function CardHeading({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
   return (
     <Group gap={6} component="span" wrap="nowrap">

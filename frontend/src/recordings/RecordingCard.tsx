@@ -4,7 +4,7 @@ import { Link, useLocation } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ProgramTitle, type HighlightKeyword } from '../futon';
+import { ProgramTitle, useNow, type HighlightKeyword } from '../futon';
 import { ServiceLabel } from '../guide/ServiceLabel';
 import { RecordingThumbnail } from './RecordingThumbnail';
 import { framePosition, type FramePosition } from './previewFrame';
@@ -106,8 +106,10 @@ export function RecordingCard({
       : watchFrame != null
         ? { url: watchFrame.url, frame: framePosition(watchFrame) }
         : null;
+  // 今年の録画なら年を省き、録画中の録画は録った長さを出す。どちらも今の時刻で決まるので、1 分ごとに進める (#2626)。
+  const now = useNow(60_000);
   const startAt = Date.parse(recording.startAt);
-  const sameYear = yearFormat.format(startAt) === yearFormat.format(Date.now());
+  const sameYear = yearFormat.format(startAt) === yearFormat.format(now);
   const tags = recording.tags ?? [];
   const quality = {
     drops: Number(recording.drops ?? 0),
@@ -119,7 +121,7 @@ export function RecordingCard({
   const duration = recordingPosition(
     recording.recordedFrom,
     recording.gaps ?? [],
-    recording.recordedUntil == null ? Date.now() : Date.parse(recording.recordedUntil),
+    recording.recordedUntil == null ? now : Date.parse(recording.recordedUntil),
   );
   const progress = watchProgress(
     recording.watchPositionMs == null ? null : Number(recording.watchPositionMs),

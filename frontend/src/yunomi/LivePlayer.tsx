@@ -12,7 +12,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ProgramTitle, splitProgramMarks, toHalfWidth } from '../futon';
+import { ProgramTitle, splitProgramMarks, toHalfWidth, useWakeAt } from '../futon';
 import { CommentList } from '../jikkyo/CommentList';
 import { WatchPanel } from './WatchPanel';
 import { ProgramDetail } from '../guide/ProgramDetail';
@@ -507,14 +507,13 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       ? null
       : (programs.find((candidate) => Date.parse(candidate.startAt) >= Date.parse(program.endAt)) ??
         null);
-  // 番組が終わる時刻に、放送中の番組を読み直す。終了時刻が未定か、番組がなければ、1 分ごとに読み直す。
+  // 番組が終わる時刻に、放送中の番組を読み直す。終了時刻が未定か、番組がなければ、読んでから 1 分後に読み直す。
+  // 読み直すと range が変わるので、次に起こす時刻も決め直す。端末がスリープから戻ったときも、時刻を過ぎていれば読み直す。
   const programEnd = program === null || program.endUndecided ? null : program.endAt;
-  useEffect(() => {
-    const delay = programEnd === null ? undecidedRecheckMs : Date.parse(programEnd) - Date.now();
-    const timer = setTimeout(onProgramEnd, Math.max(delay, 1000));
-
-    return () => clearTimeout(timer);
-  }, [programEnd, range, onProgramEnd]);
+  useWakeAt(
+    programEnd === null ? range.now + undecidedRecheckMs : Date.parse(programEnd),
+    onProgramEnd,
+  );
   // 音声は、経路ごとのメニューで選び、画質を変えても同じ音声を保つ。kyusu の経路では、番組の音声の構成から選ぶ。
   // バッファを再生している間に画質か音声を替えたら、それまでの位置から読み直す。
   const restartBehind = () => {
