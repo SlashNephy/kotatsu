@@ -386,4 +386,20 @@ describe('検索の失敗の後に同じ条件で読み直す (#2555)', () => {
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: '再試行' })).toBeNull();
   });
+
+  test('続きの読み込みの失敗は、サーバーの失敗として示し、再試行は置かない', async () => {
+    let failing = false;
+    const { type } = await renderSearch(() => (failing ? new Error('failed') : null));
+    type('こたつ');
+    const more = await screen.findByRole('button', { name: 'さらに読み込む' });
+
+    failing = true;
+    fireEvent.click(more);
+
+    expect(
+      await screen.findByText('検索できませんでした。時間をおいてやり直してください'),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '再試行' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'さらに読み込む' })).toBeTruthy();
+  });
 });

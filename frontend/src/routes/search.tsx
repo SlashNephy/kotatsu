@@ -300,15 +300,6 @@ function Search() {
     }
   };
 
-  // search は、いまの条件で、新しく検索する。過去の放送の期間は、検索するときの時刻から決める。
-  const search = useEffectEvent(() => {
-    // 入力が止まるのを待つ間に、同じ条件の結果を残した項目へ戻ったら、残した結果をそのまま出す。
-    if (restoredKey.current === key) {
-      return;
-    }
-    searchNow();
-  });
-
   // searchNow は、いまの条件で、新しく検索する。失敗の後の「再試行」からも、同じ条件で 1 回送り直すのに使う (#2555)。
   const searchNow = () => {
     const now = Date.now();
@@ -329,6 +320,15 @@ function Search() {
       'search',
     );
   };
+
+  // search は、いまの条件で、新しく検索する。過去の放送の期間は、検索するときの時刻から決める。
+  const search = useEffectEvent(() => {
+    // 入力が止まるのを待つ間に、同じ条件の結果を残した項目へ戻ったら、残した結果をそのまま出す。
+    if (restoredKey.current === key) {
+      return;
+    }
+    searchNow();
+  });
 
   // 条件を変えたら、入力が止まるのを待ってから検索する。条件を消したら、結果と読み込み中の表示を消す。
   useEffect(() => {
@@ -491,14 +491,14 @@ function Search() {
             {currentError &&
               // 条件の誤りは、条件を直すよう示す。通信やサーバーの失敗は、同じ条件で読み直す「再試行」を置く (#2555)。
               // 続きの読み込みの失敗は、「さらに読み込む」を押せば同じカーソルから読み直すので、再試行を置かない。
-              (error.badInput || error.kind === 'more' ? (
+              (error.badInput ? (
                 <Alert color="red" role="alert">
                   {t('search.error')}
                 </Alert>
               ) : (
                 <LoadErrorAlert
                   error={error.cause}
-                  retry={searchNow}
+                  retry={error.kind === 'more' ? undefined : searchNow}
                   message={t('search.loadError')}
                 />
               ))}
