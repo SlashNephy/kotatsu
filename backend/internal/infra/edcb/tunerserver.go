@@ -430,15 +430,22 @@ func videoResolution(componentType uint8) (string, bool) {
 // EDCB は、項目ごとに「- 項目名」の行と本文の行を、CRLF で並べる。項目名と本文の行頭の「-…- 」には、
 // 項目名の行と見分けられるよう、「-」を 1 つ足している (EDCB の EpgDataCap3/EpgDBUtil.cpp の EscapeHyphenSpaceAndAppend)。
 // 本文の改行は、Mirakurun と同じく LF にする。最初の項目名より前の行は読み飛ばす。
+// 項目名が同じ項目は、後の項目で上書きせず、Mirakurun と同じく空の行を挟んでつなぐ。放送には、項目名が
+// 空白だけの項目がある。項目名の長さが 0 の項目は、EDCB が直前の項目の本文につないでから返す。
 func ParseExtended(text string) map[string]string {
 	result := map[string]string{}
 	var key string
 	var body []string
 	started := false
 	flush := func() {
-		if started {
-			result[key] = strings.Join(body, "\n")
+		if !started {
+			return
 		}
+		joined := strings.Join(body, "\n")
+		if prev, ok := result[key]; ok {
+			joined = prev + "\n\n" + joined
+		}
+		result[key] = joined
 	}
 	// 項目ごとに、本文の後に区切りの改行が 1 つ続く。最後の項目の区切りを外せば、ほかの項目の区切りは、
 	// 次の項目名の行の手前の改行になる。本文がもともと改行で終わるときは、その改行を残す (Mirakurun と同じ)。
