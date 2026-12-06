@@ -2726,7 +2726,6 @@
     "issue": "Issue URL for external player",
     "label": "URL for external player",
     "description": "Open it in VLC, mpv, or similar. You can open it any number of times until {{until}}.",
-    "descriptionLive": "Open it in VLC, mpv, or similar. You can open it any number of times until {{until}}. While open, it uses one tuner separately from watching in the browser.",
     "copy": "Copy",
     "copied": "Copied",
     "error": "Couldn't issue the URL"

@@ -18,8 +18,6 @@ const timeFormat = zonedFormat({
 type Props = {
   // target は、URL を発行するサービス (ライブ視聴) か録画の ID。
   target: string;
-  // live は、ライブ視聴の URL かどうか。ライブは、開いている間チューナーを使うことを添える。
-  live?: boolean;
 };
 
 // useExternalStreamURL は、VLC や mpv で開く、署名付きの映像の URL を発行する (設計書 7.6)。
@@ -69,12 +67,10 @@ type IssuedStreamURL = { url: string; expiresAt: string };
 type ResultProps = {
   issued: IssuedStreamURL | null;
   error: boolean;
-  // live は、ライブ視聴の URL かどうか。ライブは、開いている間チューナーを使うことを添える。
-  live?: boolean;
 };
 
 // ExternalStreamURLResult は、発行した URL と期限、コピーのボタンを出す。発行に失敗したら、そのことを出す。
-export function ExternalStreamURLResult({ issued, error, live = false }: ResultProps) {
+export function ExternalStreamURLResult({ issued, error }: ResultProps) {
   const { t } = useTranslation();
   if (!error && issued === null) {
     return null;
@@ -90,7 +86,7 @@ export function ExternalStreamURLResult({ issued, error, live = false }: ResultP
       {issued !== null && (
         <>
           <Text size="xs" c="dimmed">
-            {t(live ? 'streamURL.descriptionLive' : 'streamURL.description', {
+            {t('streamURL.description', {
               until: timeFormat.format(Date.parse(issued.expiresAt)),
             })}
           </Text>
@@ -124,7 +120,7 @@ export function ExternalStreamURLResult({ issued, error, live = false }: ResultP
 }
 
 // ExternalStreamURL は、URL を発行するボタンと、発行した URL を並べて出す (設計書 7.6)。
-export function ExternalStreamURL({ target, live = false }: Props) {
+export function ExternalStreamURL({ target }: Props) {
   const { t } = useTranslation();
   const { issue, creating, issued, error } = useExternalStreamURL(target);
 
@@ -140,7 +136,7 @@ export function ExternalStreamURL({ target, live = false }: Props) {
           {t('streamURL.issue')}
         </Button>
       </Group>
-      <ExternalStreamURLResult issued={issued} error={error} live={live} />
+      <ExternalStreamURLResult issued={issued} error={error} />
     </Stack>
   );
 }
