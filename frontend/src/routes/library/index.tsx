@@ -28,6 +28,7 @@ import {
 } from '../../futon';
 import { graphQLErrorDetails } from '../../relay/environment';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
+import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 import {
   breadcrumbs,
   parentPath,
@@ -67,15 +68,22 @@ function LibraryPage() {
       </Text>
       <ErrorBoundary
         resetKey={`${library ?? ''}:${path}:${q ?? ''}`}
-        fallback={(error) => (
-          <Alert color="amber">
-            {graphQLErrorDetails(error).code === 'NOT_FOUND'
-              ? t('library.notFound')
-              : graphQLErrorDetails(error).code === 'CONFLICT'
-                ? t('library.busy')
-                : t('library.error')}
-          </Alert>
-        )}
+        fallback={(error, retry) =>
+          // 見つからない場所は読み直しても通らないので、再試行を置かない (#2555)。
+          graphQLErrorDetails(error).code === 'NOT_FOUND' ? (
+            <Alert color="amber">{t('library.notFound')}</Alert>
+          ) : (
+            <LoadErrorAlert
+              error={error}
+              retry={retry}
+              message={
+                graphQLErrorDetails(error).code === 'CONFLICT'
+                  ? t('library.busy')
+                  : t('library.error')
+              }
+            />
+          )
+        }
       >
         <Suspense fallback={<PageLoader />}>
           {library === undefined ? (

@@ -139,6 +139,7 @@
     "loading": "Loading",
     "signedOut": "Not logged in",
     "error": "Could not load. Please try again later.",
+    "retry": "Retry",
     "offline": "You are offline. Content will appear once connected to the server.",
     "changePassword": "Change password"
   },

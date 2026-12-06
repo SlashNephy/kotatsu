@@ -30,11 +30,11 @@ import { Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
+import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
 import { useDataChanges } from '../../changes/DataChanges';
 import type { DataChannel } from '../../changes/dataChanges';
 import { EmptyState, ErrorBoundary, PageLoader, useDocumentTitle } from '../../futon';
-import { isUnauthenticated } from '../../relay/environment';
 import { useCollapsedGroups } from '../../rules/collapsedGroups';
 import {
   isFiltered,
@@ -96,17 +96,9 @@ function RulesPage() {
         </Tabs.List>
       </Tabs>
       <ErrorBoundary
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">{t('viewer.error')}</Alert>
-          )
-        }
+        // タブを切り替えたら、前のタブの失敗を解除し、選んだタブの一覧を読む (#2555)。
+        resetKey={tab}
+        fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}
       >
         <Suspense fallback={<PageLoader />}>
           {tab === 'watch' ? <WatchRuleList /> : <Rules />}
