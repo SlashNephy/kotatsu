@@ -14,7 +14,7 @@ import {
 } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Cloud, FileVideo, Folder, FolderOpen, HardDrive, Search } from 'lucide-react';
-import { Suspense, useState, type FormEvent, type ReactNode } from 'react';
+import { Suspense, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql } from 'react-relay';
 
@@ -218,8 +218,9 @@ function Directory({ library, path, q }: { library: string; path: string; q: str
           ),
         )}
       </Breadcrumbs>
+      {/* 検索語を key に含めると、検索するたびに入力を作り直し、フォーカスが外れる (#2549)。 */}
       <SearchBox
-        key={`${library}:${directory.path}:${q ?? ''}`}
+        key={`${library}:${directory.path}`}
         library={library}
         path={directory.path}
         q={q}
@@ -314,6 +315,13 @@ function SearchBox({ library, path, q }: { library: string; path: string; q: str
   const { t } = useTranslation();
   const navigate = Route.useNavigate();
   const [text, setText] = useState(q ?? '');
+  // 戻る・進むで URL の検索語が変わったら、入力もそれに合わせる。
+  const [shownQ, setShownQ] = useState(q);
+  if (q !== shownQ) {
+    setShownQ(q);
+    setText(q ?? '');
+  }
+  const input = useRef<HTMLInputElement | null>(null);
   const go = (next: string | undefined) => {
     const search: LibrarySearch = {
       library,
@@ -338,6 +346,7 @@ function SearchBox({ library, path, q }: { library: string; path: string; q: str
           style={{ flex: 1 }}
           leftSection={<Search size={14} aria-hidden />}
           placeholder={t('library.search.placeholder')}
+          ref={input}
           aria-label={t('library.search.label')}
           value={text}
           maxLength={100}
@@ -347,7 +356,15 @@ function SearchBox({ library, path, q }: { library: string; path: string; q: str
           {t('library.search.submit')}
         </Button>
         {q !== undefined && (
-          <Button size="sm" variant="subtle" onClick={() => go(undefined)}>
+          <Button
+            size="sm"
+            variant="subtle"
+            onClick={() => {
+              go(undefined);
+              // 押したボタンは消えるので、フォーカスを検索の入力へ移す (#2549)。
+              input.current?.focus();
+            }}
+          >
             {t('library.search.clear')}
           </Button>
         )}
