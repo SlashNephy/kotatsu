@@ -386,7 +386,7 @@ export default defineConfig(({ mode }) => ({
       'react/set-state-in-effect': 'off',
       'react-hooks/exhaustive-deps': 'off',
       // role を付けた要素を、意味の同じ HTML の要素に替えるよう勧めるルールは使わない (#2626)。
-      // 知らせの表示の role="status" を <output> (計算の結果を出す要素) に、SVG やアイコンの role="img" を <img> に替えることになり、
+      // 読み込み中や結果の件数を伝える表示の role="status" を <output> (計算の結果を出す要素) に、SVG やアイコンの role="img" を <img> に替えることになり、
       // 今の書き方と合わないため。
       'jsx-a11y/prefer-tag-over-role': 'off',
       // useLazyLoadQuery は、ErrorBoundary が戻したときに読み直す relay/useLazyLoadQuery を使う。
