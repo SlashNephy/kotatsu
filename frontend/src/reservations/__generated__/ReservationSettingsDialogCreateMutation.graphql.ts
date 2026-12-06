@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<e6b7bbdcca117f6e5bb9f2316d76ab60>>
+ * @generated SignedSource<<ec4f3a92a31a7c9e8d7762953e56c313>>
  * @lightSyntaxTransform
  */
 
@@ -244,6 +244,14 @@ return {
                 "selections": [
                   (v4/*:: as any*/),
                   (v10/*:: as any*/),
+                  (v6/*:: as any*/),
+                  {
+                    "alias": null,
+                    "args": null,
+                    "kind": "ScalarField",
+                    "name": "startAt",
+                    "storageKey": null
+                  },
                   {
                     "alias": null,
                     "args": null,
@@ -253,6 +261,24 @@ return {
                     "plural": false,
                     "selections": [
                       (v10/*:: as any*/),
+                      {
+                        "alias": null,
+                        "args": null,
+                        "concreteType": "ChannelType",
+                        "kind": "LinkedField",
+                        "name": "channelType",
+                        "plural": false,
+                        "selections": [
+                          {
+                            "alias": null,
+                            "args": null,
+                            "kind": "ScalarField",
+                            "name": "type",
+                            "storageKey": null
+                          }
+                        ],
+                        "storageKey": null
+                      },
                       (v4/*:: as any*/)
                     ],
                     "storageKey": null
@@ -270,12 +296,12 @@ return {
     ]
   },
   "params": {
-    "cacheID": "639ffaf6419ba8b67a90e7e8d13e68e2",
+    "cacheID": "4ee198828308d918fd32ca660abadc26",
     "id": null,
     "metadata": {},
     "name": "ReservationSettingsDialogCreateMutation",
     "operationKind": "mutation",
-    "text": "mutation ReservationSettingsDialogCreateMutation(\n  $program: ID!\n  $settings: RecordingSettingsOverridesInput!\n  $followEventRelay: Boolean!\n) {\n  createProgramReservation(input: {program: $program, settings: $settings, followEventRelay: $followEventRelay}) {\n    id\n    enabled\n    kind\n    assignment {\n      state\n      plannedStartAt\n      plannedEndAt\n      ...ReservationPeers_assignment\n    }\n    rules {\n      id\n      name\n    }\n  }\n}\n\nfragment ReservationPeers_assignment on ReservationAssignment {\n  peers {\n    id\n    name\n    service {\n      name\n      id\n    }\n  }\n}\n"
+    "text": "mutation ReservationSettingsDialogCreateMutation(\n  $program: ID!\n  $settings: RecordingSettingsOverridesInput!\n  $followEventRelay: Boolean!\n) {\n  createProgramReservation(input: {program: $program, settings: $settings, followEventRelay: $followEventRelay}) {\n    id\n    enabled\n    kind\n    assignment {\n      state\n      plannedStartAt\n      plannedEndAt\n      ...ReservationPeers_assignment\n    }\n    rules {\n      id\n      name\n    }\n  }\n}\n\nfragment ReservationPeers_assignment on ReservationAssignment {\n  peers {\n    id\n    name\n    kind\n    startAt\n    service {\n      name\n      channelType {\n        type\n      }\n      id\n    }\n  }\n}\n"
   }
 };
 })();

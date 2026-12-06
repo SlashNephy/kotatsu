@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<1b7cb21ecfdb2b606eaed8d178274477>>
+ * @generated SignedSource<<307627f05f487517de64ae56ed0ceed6>>
  * @lightSyntaxTransform
  */
 
@@ -8,14 +8,20 @@
 // @ts-nocheck
 
 import { ReaderFragment } from 'relay-runtime';
+export type ReservationKind = "PROGRAM" | "RULE" | "TIME" | "%future added value";
 import { FragmentRefs } from "relay-runtime";
 export type ReservationPeers_assignment$data = {
   readonly peers: ReadonlyArray<{
     readonly id: string;
+    readonly kind: ReservationKind;
     readonly name: string;
     readonly service: {
+      readonly channelType: {
+        readonly type: string;
+      };
       readonly name: string;
     };
+    readonly startAt: string;
   }>;
   readonly " $fragmentType": "ReservationPeers_assignment";
 };
@@ -57,12 +63,44 @@ return {
         {
           "alias": null,
           "args": null,
+          "kind": "ScalarField",
+          "name": "kind",
+          "storageKey": null
+        },
+        {
+          "alias": null,
+          "args": null,
+          "kind": "ScalarField",
+          "name": "startAt",
+          "storageKey": null
+        },
+        {
+          "alias": null,
+          "args": null,
           "concreteType": "Service",
           "kind": "LinkedField",
           "name": "service",
           "plural": false,
           "selections": [
-            (v0/*:: as any*/)
+            (v0/*:: as any*/),
+            {
+              "alias": null,
+              "args": null,
+              "concreteType": "ChannelType",
+              "kind": "LinkedField",
+              "name": "channelType",
+              "plural": false,
+              "selections": [
+                {
+                  "alias": null,
+                  "args": null,
+                  "kind": "ScalarField",
+                  "name": "type",
+                  "storageKey": null
+                }
+              ],
+              "storageKey": null
+            }
           ],
           "storageKey": null
         }
@@ -75,6 +113,6 @@ return {
 };
 })();
 
-(node as any).hash = "d6b46b46ace66b0c039d18db596d191e";
+(node as any).hash = "0c898e1154f2eb642f3edc390a48ad33";
 
 export default node;

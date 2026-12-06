@@ -521,6 +521,12 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
             })}
           </Alert>
         )}
+      {/* 競合した予約は録れない見込みであることを、相手がいなくても警告で出す (#2559)。EDCB の予約に押されたときは、相手を出さない (設計書 4.5)。 */}
+      {reserved && program.reservation?.assignment.state === 'CONFLICT' && (
+        <Alert color="red" variant="light" icon={<TriangleAlert size={16} aria-hidden />}>
+          {t('guide.detail.conflict')}
+        </Alert>
+      )}
       {/* 競合か一部のみの予約は、どの予約を外せば録れるかが分かるよう、チューナーを取り合っている相手を出す (#1502)。 */}
       {reserved && program.reservation != null && (
         <ReservationPeers assignment={program.reservation.assignment} />

@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<d7923ba00a94f8e810fb81a356d5e25f>>
+ * @generated SignedSource<<63e066969736e49b3904f92fccb38502>>
  * @lightSyntaxTransform
  */
 
@@ -202,6 +202,14 @@ return {
                 "selections": [
                   (v2/*:: as any*/),
                   (v8/*:: as any*/),
+                  (v4/*:: as any*/),
+                  {
+                    "alias": null,
+                    "args": null,
+                    "kind": "ScalarField",
+                    "name": "startAt",
+                    "storageKey": null
+                  },
                   {
                     "alias": null,
                     "args": null,
@@ -211,6 +219,24 @@ return {
                     "plural": false,
                     "selections": [
                       (v8/*:: as any*/),
+                      {
+                        "alias": null,
+                        "args": null,
+                        "concreteType": "ChannelType",
+                        "kind": "LinkedField",
+                        "name": "channelType",
+                        "plural": false,
+                        "selections": [
+                          {
+                            "alias": null,
+                            "args": null,
+                            "kind": "ScalarField",
+                            "name": "type",
+                            "storageKey": null
+                          }
+                        ],
+                        "storageKey": null
+                      },
                       (v2/*:: as any*/)
                     ],
                     "storageKey": null
@@ -228,12 +254,12 @@ return {
     ]
   },
   "params": {
-    "cacheID": "557dbc8a4f7e923da72eac9cac80d4a6",
+    "cacheID": "8a8754eb7621d0f2676de5309c27420c",
     "id": null,
     "metadata": {},
     "name": "ProgramDetailReserveMutation",
     "operationKind": "mutation",
-    "text": "mutation ProgramDetailReserveMutation(\n  $program: ID!\n) {\n  createProgramReservation(input: {program: $program}) {\n    id\n    enabled\n    kind\n    assignment {\n      state\n      plannedStartAt\n      plannedEndAt\n      ...ReservationPeers_assignment\n    }\n    rules {\n      id\n      name\n    }\n  }\n}\n\nfragment ReservationPeers_assignment on ReservationAssignment {\n  peers {\n    id\n    name\n    service {\n      name\n      id\n    }\n  }\n}\n"
+    "text": "mutation ProgramDetailReserveMutation(\n  $program: ID!\n) {\n  createProgramReservation(input: {program: $program}) {\n    id\n    enabled\n    kind\n    assignment {\n      state\n      plannedStartAt\n      plannedEndAt\n      ...ReservationPeers_assignment\n    }\n    rules {\n      id\n      name\n    }\n  }\n}\n\nfragment ReservationPeers_assignment on ReservationAssignment {\n  peers {\n    id\n    name\n    kind\n    startAt\n    service {\n      name\n      channelType {\n        type\n      }\n      id\n    }\n  }\n}\n"
   }
 };
 })();
