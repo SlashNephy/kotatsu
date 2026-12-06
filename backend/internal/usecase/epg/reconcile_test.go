@@ -1039,7 +1039,7 @@ func TestSyncAllEndsVanishedUndecidedProgramOnAir(t *testing.T) {
 		eventID   int
 		undecided bool
 		want      *epg.Result
-		// wantKept は、番組が DB に残るかどうか。残るときは、wantEndAt と wantUndecided を確かめる。
+		// wantKept は、番組が DB に残るかどうか。残るときは、wantEndAt と wantUndecided を確認する。
 		wantKept      bool
 		wantEndAt     time.Time
 		wantUndecided bool
