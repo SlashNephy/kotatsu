@@ -294,7 +294,26 @@ export default defineConfig(({ mode }) => ({
       typeAware: true,
       typeCheck: true,
     },
+    // React と jsx-a11y のルールも見る (#2626)。既定のプラグイン (typescript、unicorn、oxc) も並べる。plugins を書くと、既定を置き換えるため。
+    plugins: ['typescript', 'unicorn', 'oxc', 'react', 'jsx-a11y'],
+    // 指摘を CI で落とす。既定では警告に留まり、vp check が通ってしまうため。
+    categories: { correctness: 'error' },
     rules: {
+      // 今の指摘を直すまで止めておくルール (#2626)。ルールごとに直して、ここから外す。
+      'react/refs': 'off',
+      'jsx-a11y/prefer-tag-over-role': 'off',
+      'react/set-state-in-effect': 'off',
+      'react-hooks/exhaustive-deps': 'off',
+      'react/immutability': 'off',
+      'react/purity': 'off',
+      'react/globals': 'off',
+      'react/no-did-update-set-state': 'off',
+      'react/incompatible-library': 'off',
+      'jsx-a11y/media-has-caption': 'off',
+      'jsx-a11y/no-static-element-interactions': 'off',
+      'jsx-a11y/click-events-have-key-events': 'off',
+      'jsx-a11y/no-autofocus': 'off',
+      'jsx-a11y/control-has-associated-label': 'off',
       // useLazyLoadQuery は、ErrorBoundary が戻したときに読み直す relay/useLazyLoadQuery を使う。
       'no-restricted-imports': [
         'error',
