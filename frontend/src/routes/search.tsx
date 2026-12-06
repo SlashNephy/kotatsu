@@ -209,56 +209,6 @@ function Search() {
   const ownEntry = useLocation({ select: (location) => location.state.searchSync === true });
   // 履歴の項目の key と同じ時に変わるよう、条件も location から読む (Route.useSearch は、key より後に変わる)。
   const entrySearch = useLocation({ select: (location) => location.search });
-  // traversed は、「戻る」や「進む」で最後に移った先の、履歴の項目の key。
-  // 履歴が移動を通知するのは、画面が新しい項目を描くより前なので、restart はこの値で移り方を見分けられる。
-  const router = useRouter();
-  const traversed = useRef<string | undefined>(undefined);
-  useEffect(
-    () =>
-      router.history.subscribe(({ location, action }) => {
-        if (action.type !== 'PUSH' && action.type !== 'REPLACE') {
-          traversed.current = location.state.__TSR_key;
-        }
-      }),
-    [router],
-  );
-  const restart = useEffectEvent(() => {
-    const traversal = traversed.current !== undefined && traversed.current === entry;
-    if (!ownEntry || traversal) {
-      const next = parseProgramSearch(entrySearch);
-      const nextConditions = formFromSearch(next.conditions);
-      const nextKey = searchKey(
-        nextConditions,
-        next.archive !== undefined,
-        next.archive ?? defaultArchiveDays,
-      );
-      if (traversal) {
-        // 戻る前に始めた読み込みの応答は、戻った項目に出さず破棄する。
-        request.current++;
-        setLoading(null);
-        setError(null);
-        if (page !== null && page.key === nextKey) {
-          // 戻った項目に、同じ条件の結果が残っていれば、検索し直さず、読んだ続きまでそのまま出す (#2146)。
-          restoredKey.current = nextKey;
-        } else if (nextKey === key && hasConditions(nextConditions)) {
-          // 条件が変わらないと、条件を見て検索する effect は走らないので、ここで検索し直す。
-          search();
-        }
-      }
-      setConditions(nextConditions);
-      setIncludeArchive(next.archive !== undefined);
-      setArchiveDays(next.archive ?? defaultArchiveDays);
-    }
-  });
-  const firstEntry = useRef(entry);
-  useEffect(() => {
-    // 開いたときは、入力を URL から作ったので、始め直さない。
-    if (entry !== firstEntry.current) {
-      firstEntry.current = undefined;
-      restart();
-    }
-  }, [entry]);
-
   // load は、variables で検索し、previous の後ろに足す。新しい検索では、previous を空にする。
   // 失敗したときは、表示している結果とカーソルの組を変えないので、続きを別の条件で読むことはない。
   const load = async (
@@ -334,6 +284,56 @@ function Search() {
     }
     searchNow();
   });
+
+  // traversed は、「戻る」や「進む」で最後に移った先の、履歴の項目の key。
+  // 履歴が移動を通知するのは、画面が新しい項目を描くより前なので、restart はこの値で移り方を見分けられる。
+  const router = useRouter();
+  const traversed = useRef<string | undefined>(undefined);
+  useEffect(
+    () =>
+      router.history.subscribe(({ location, action }) => {
+        if (action.type !== 'PUSH' && action.type !== 'REPLACE') {
+          traversed.current = location.state.__TSR_key;
+        }
+      }),
+    [router],
+  );
+  const restart = useEffectEvent(() => {
+    const traversal = traversed.current !== undefined && traversed.current === entry;
+    if (!ownEntry || traversal) {
+      const next = parseProgramSearch(entrySearch);
+      const nextConditions = formFromSearch(next.conditions);
+      const nextKey = searchKey(
+        nextConditions,
+        next.archive !== undefined,
+        next.archive ?? defaultArchiveDays,
+      );
+      if (traversal) {
+        // 戻る前に始めた読み込みの応答は、戻った項目に出さず破棄する。
+        request.current++;
+        setLoading(null);
+        setError(null);
+        if (page !== null && page.key === nextKey) {
+          // 戻った項目に、同じ条件の結果が残っていれば、検索し直さず、読んだ続きまでそのまま出す (#2146)。
+          restoredKey.current = nextKey;
+        } else if (nextKey === key && hasConditions(nextConditions)) {
+          // 条件が変わらないと、条件を見て検索する effect は走らないので、ここで検索し直す。
+          search();
+        }
+      }
+      setConditions(nextConditions);
+      setIncludeArchive(next.archive !== undefined);
+      setArchiveDays(next.archive ?? defaultArchiveDays);
+    }
+  });
+  const firstEntry = useRef(entry);
+  useEffect(() => {
+    // 開いたときは、入力を URL から作ったので、始め直さない。
+    if (entry !== firstEntry.current) {
+      firstEntry.current = undefined;
+      restart();
+    }
+  }, [entry]);
 
   // 条件を変えたら、入力が止まるのを待ってから検索する。条件を消したら、結果と読み込み中の表示を消す。
   useEffect(() => {

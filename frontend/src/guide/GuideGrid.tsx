@@ -130,6 +130,8 @@ export function GuideGrid({
   // topOffset は、スクロールの上端の時刻の、その日の始まりからの経過時間。日付を変えたときに、同じ時間帯を出すのに使う。
   const topOffset = useRef<number | null>(null);
 
+  // TanStack Virtual の useVirtualizer は React Compiler が最適化できないので、このコンポーネントは最適化の対象から外れる (#2626)。
+  // oxlint-disable-next-line react/incompatible-library -- カラムの仮想化に使っていて、替えのライブラリがないため
   const virtualizer = useVirtualizer({
     horizontal: true,
     count: columns.length,

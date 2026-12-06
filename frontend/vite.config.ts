@@ -383,12 +383,12 @@ export default defineConfig(({ mode }) => ({
     rules: {
       // 今の指摘を直すまで止めておくルール (#2626)。ルールごとに直して、ここから外す。
       'react/refs': 'off',
-      'jsx-a11y/prefer-tag-over-role': 'off',
       'react/set-state-in-effect': 'off',
       'react-hooks/exhaustive-deps': 'off',
-      'react/immutability': 'off',
-      'react/no-did-update-set-state': 'off',
-      'react/incompatible-library': 'off',
+      // role を付けた要素を、意味の同じ HTML の要素に替えるよう勧めるルールは使わない (#2626)。
+      // 知らせの表示の role="status" を <output> (計算の結果を出す要素) に、SVG やアイコンの role="img" を <img> に替えることになり、
+      // 今の書き方と合わないため。
+      'jsx-a11y/prefer-tag-over-role': 'off',
       // useLazyLoadQuery は、ErrorBoundary が戻したときに読み直す relay/useLazyLoadQuery を使う。
       'no-restricted-imports': [
         'error',
