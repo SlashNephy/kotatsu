@@ -214,4 +214,21 @@ describe('DramaEpisode の視聴管理 (#1652)', () => {
       { name: 'DramaWatchControlsWatchedMutation', ...episodeKey, watched: false },
     ]);
   });
+
+  test('見終えた作品は、状態のメニューから「見た」にできる', async () => {
+    const user = userEvent.setup();
+    const requests: Record<string, unknown>[] = [];
+    renderTracked(
+      episode({ watched: false, series: { ...episode().series, watchStatus: 'WATCHING' } }),
+      requests,
+    );
+
+    await user.click(screen.getByRole('button', { name: '見ている' }));
+    await user.click(await screen.findByRole('menuitem', { name: '見た' }));
+
+    expect(await screen.findByRole('button', { name: '見た' })).toBeDefined();
+    expect(requests).toEqual([
+      { name: 'DramaWatchControlsStatusMutation', seriesId: 331304, status: 'COMPLETED' },
+    ]);
+  });
 });

@@ -337,11 +337,48 @@ func (q *Queries) ListDramaWatchedEpisodes(ctx context.Context, arg ListDramaWat
 	return items, nil
 }
 
-const listDramaWatchlistEntries = `-- name: ListDramaWatchlistEntries :many
-SELECT user_id, tmdb_series_id, status, created_at, updated_at FROM drama_watchlist_entries WHERE user_id = $1 ORDER BY created_at, tmdb_series_id
+const listDramaWatchedEpisodesOf = `-- name: ListDramaWatchedEpisodesOf :many
+SELECT season_number, episode_number FROM drama_watched_episodes
+WHERE user_id = $1 AND tmdb_series_id = $2
+ORDER BY season_number, episode_number
 `
 
-// ユーザーの見ている作品と見たい作品 (#1652) を、足した順に返す。
+type ListDramaWatchedEpisodesOfParams struct {
+	UserID       uuid.UUID
+	TmdbSeriesID int32
+}
+
+type ListDramaWatchedEpisodesOfRow struct {
+	SeasonNumber  int32
+	EpisodeNumber int32
+}
+
+// ユーザーが見た、作品 tmdb_series_id の話を返す。
+func (q *Queries) ListDramaWatchedEpisodesOf(ctx context.Context, arg ListDramaWatchedEpisodesOfParams) ([]ListDramaWatchedEpisodesOfRow, error) {
+	rows, err := q.db.Query(ctx, listDramaWatchedEpisodesOf, arg.UserID, arg.TmdbSeriesID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDramaWatchedEpisodesOfRow{}
+	for rows.Next() {
+		var i ListDramaWatchedEpisodesOfRow
+		if err := rows.Scan(&i.SeasonNumber, &i.EpisodeNumber); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDramaWatchlistEntries = `-- name: ListDramaWatchlistEntries :many
+SELECT user_id, tmdb_series_id, status, created_at, updated_at FROM drama_watchlist_entries WHERE user_id = $1 AND status <> 'completed' ORDER BY created_at, tmdb_series_id
+`
+
+// ユーザーの見ている作品と見たい作品 (#1652) を、足した順に返す。見た作品は視聴管理の画面に並べないので返さない。
 func (q *Queries) ListDramaWatchlistEntries(ctx context.Context, userID uuid.UUID) ([]DramaWatchlistEntry, error) {
 	rows, err := q.db.Query(ctx, listDramaWatchlistEntries, userID)
 	if err != nil {
@@ -396,6 +433,34 @@ func (q *Queries) ListTMDBSeasonsOf(ctx context.Context, seriesIds []int32) ([]T
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateDramaWatchlistStatus = `-- name: UpdateDramaWatchlistStatus :execrows
+UPDATE drama_watchlist_entries SET status = $1, updated_at = $2
+WHERE user_id = $3 AND tmdb_series_id = $4 AND status = $5
+`
+
+type UpdateDramaWatchlistStatusParams struct {
+	ToStatus     string
+	Now          time.Time
+	UserID       uuid.UUID
+	TmdbSeriesID int32
+	FromStatus   string
+}
+
+// 作品の状態が from なら、to に変える。最後の話まで見たら見た作品にし、最後の話を見たことを外したら見ている作品に戻すのに使う。
+func (q *Queries) UpdateDramaWatchlistStatus(ctx context.Context, arg UpdateDramaWatchlistStatusParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateDramaWatchlistStatus,
+		arg.ToStatus,
+		arg.Now,
+		arg.UserID,
+		arg.TmdbSeriesID,
+		arg.FromStatus,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const upsertDramaRecordSettings = `-- name: UpsertDramaRecordSettings :one

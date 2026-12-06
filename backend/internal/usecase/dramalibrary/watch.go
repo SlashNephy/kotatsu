@@ -20,9 +20,11 @@ import (
 )
 
 const (
-	// StatusWatching と StatusWannaWatch は、見ている作品の状態 (見ている、見たい)。
+	// StatusWatching、StatusWannaWatch、StatusCompleted は、見ている作品の状態 (見ている、見たい、見た)。
+	// 見た作品は視聴管理の画面に並べない。
 	StatusWatching   = "watching"
 	StatusWannaWatch = "wanna_watch"
+	StatusCompleted  = "completed"
 
 	// SourcePlayback は、プレイヤーで見た割合から付けた見た話。SourceManual は、ユーザーが手で付けた見た話。
 	SourcePlayback = "playback"
@@ -77,7 +79,7 @@ func SetStatus(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, seriesID int
 
 		return nil
 	}
-	if status != StatusWatching && status != StatusWannaWatch {
+	if status != StatusWatching && status != StatusWannaWatch && status != StatusCompleted {
 		return ErrInvalidStatus
 	}
 	linked, err := q.DramaSeriesLinked(ctx, seriesID)
@@ -154,7 +156,7 @@ func SetWatched(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, episode *Ep
 			return fmt.Errorf("failed to delete the watched drama episode: %w", err)
 		}
 
-		return nil
+		return reopenIfUnfinished(ctx, q, userID, episode.SeriesID, now)
 	}
 	linked, err := q.DramaSeriesLinked(ctx, episode.SeriesID)
 	if err != nil {
@@ -168,6 +170,63 @@ func SetWatched(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, episode *Ep
 		Source: SourceManual, Now: now,
 	}); err != nil {
 		return fmt.Errorf("failed to insert the watched drama episode: %w", err)
+	}
+
+	return completeIfFinished(ctx, q, userID, episode.SeriesID, now)
+}
+
+// finished は、ユーザー userID が、作品 seriesID の最後のシーズンの最後の話まで見たかどうかを返す。
+// 視聴管理の画面で次に見る話がなくなるときと同じ決まり (見た話のうち特別編を除く最も後の話が、TMDB のキャッシュにある最後のシーズンの
+// 最後の話) にする。最後の話が分からないシーズンでは、見終えたとしない。
+func finished(ctx context.Context, q *sqlc.Queries, userID uuid.UUID, seriesID int32) (bool, error) {
+	rows, err := q.ListDramaWatchedEpisodesOf(ctx, sqlc.ListDramaWatchedEpisodesOfParams{UserID: userID, TmdbSeriesID: seriesID})
+	if err != nil {
+		return false, fmt.Errorf("failed to list the watched drama episodes: %w", err)
+	}
+	var last *sqlc.ListDramaWatchedEpisodesOfRow
+	for i := range rows {
+		// 行はシーズンと話の順に並ぶので、特別編を除く最後の行が最も後の話になる。
+		if rows[i].SeasonNumber > 0 {
+			last = &rows[i]
+		}
+	}
+	if last == nil {
+		return false, nil
+	}
+	c, err := loadCache(ctx, q, []int32{seriesID})
+	if err != nil {
+		return false, err
+	}
+
+	return c.lastNumber(seriesID, last.SeasonNumber) > 0 && c.nextEpisode(seriesID, last.SeasonNumber, last.EpisodeNumber) == nil, nil
+}
+
+// completeIfFinished は、見ている作品 seriesID を、最後のシーズンの最後の話まで見ていれば、見た作品にする。
+// 見たい作品と、見ている作品に入れていない作品は変えない。
+func completeIfFinished(ctx context.Context, q *sqlc.Queries, userID uuid.UUID, seriesID int32, now time.Time) error {
+	done, err := finished(ctx, q, userID, seriesID)
+	if err != nil || !done {
+		return err
+	}
+	if _, err := q.UpdateDramaWatchlistStatus(ctx, sqlc.UpdateDramaWatchlistStatusParams{
+		UserID: userID, TmdbSeriesID: seriesID, FromStatus: StatusWatching, ToStatus: StatusCompleted, Now: now,
+	}); err != nil {
+		return fmt.Errorf("failed to complete the drama: %w", err)
+	}
+
+	return nil
+}
+
+// reopenIfUnfinished は、見た作品 seriesID を、最後の話まで見ていなければ、見ている作品に戻す。最後の話を見たことを外したときに使う。
+func reopenIfUnfinished(ctx context.Context, q *sqlc.Queries, userID uuid.UUID, seriesID int32, now time.Time) error {
+	done, err := finished(ctx, q, userID, seriesID)
+	if err != nil || done {
+		return err
+	}
+	if _, err := q.UpdateDramaWatchlistStatus(ctx, sqlc.UpdateDramaWatchlistStatusParams{
+		UserID: userID, TmdbSeriesID: seriesID, FromStatus: StatusCompleted, ToStatus: StatusWatching, Now: now,
+	}); err != nil {
+		return fmt.Errorf("failed to reopen the drama: %w", err)
 	}
 
 	return nil
@@ -235,11 +294,15 @@ func Report(
 			if err != nil || !reached {
 				return err
 			}
-			if _, err := sqlc.New(tx).InsertDramaWatchedEpisode(ctx, sqlc.InsertDramaWatchedEpisodeParams{
+			qtx := sqlc.New(tx)
+			if _, err := qtx.InsertDramaWatchedEpisode(ctx, sqlc.InsertDramaWatchedEpisodeParams{
 				UserID: userID, TmdbSeriesID: p.episode.SeriesID, SeasonNumber: p.episode.Season, EpisodeNumber: p.episode.Number,
 				Source: SourcePlayback, Now: now,
 			}); err != nil {
 				return fmt.Errorf("failed to insert the watched drama episode: %w", err)
+			}
+			if err := completeIfFinished(ctx, qtx, userID, p.episode.SeriesID, now); err != nil {
+				return err
 			}
 
 			return dramarecord.InsertRecords(ctx, tx, inserter, userID, &dramarecord.WatchedProgram{

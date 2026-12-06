@@ -12848,6 +12848,8 @@ enum DramaWatchStatus {
   WATCHING
   "見たい"
   WANNA_WATCH
+  "見た。最後のシーズンの最後の話まで見た見ている作品は、見た作品にする。視聴管理の画面には並べない。"
+  COMPLETED
 }
 
 """

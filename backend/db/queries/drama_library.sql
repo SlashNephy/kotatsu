@@ -1,6 +1,17 @@
 -- name: ListDramaWatchlistEntries :many
--- ユーザーの見ている作品と見たい作品 (#1652) を、足した順に返す。
-SELECT * FROM drama_watchlist_entries WHERE user_id = @user_id ORDER BY created_at, tmdb_series_id;
+-- ユーザーの見ている作品と見たい作品 (#1652) を、足した順に返す。見た作品は視聴管理の画面に並べないので返さない。
+SELECT * FROM drama_watchlist_entries WHERE user_id = @user_id AND status <> 'completed' ORDER BY created_at, tmdb_series_id;
+
+-- name: UpdateDramaWatchlistStatus :execrows
+-- 作品の状態が from なら、to に変える。最後の話まで見たら見た作品にし、最後の話を見たことを外したら見ている作品に戻すのに使う。
+UPDATE drama_watchlist_entries SET status = @to_status, updated_at = @now
+WHERE user_id = @user_id AND tmdb_series_id = @tmdb_series_id AND status = @from_status;
+
+-- name: ListDramaWatchedEpisodesOf :many
+-- ユーザーが見た、作品 tmdb_series_id の話を返す。
+SELECT season_number, episode_number FROM drama_watched_episodes
+WHERE user_id = @user_id AND tmdb_series_id = @tmdb_series_id
+ORDER BY season_number, episode_number;
 
 -- name: GetDramaWatchlistStatus :one
 SELECT status FROM drama_watchlist_entries WHERE user_id = @user_id AND tmdb_series_id = @tmdb_series_id;

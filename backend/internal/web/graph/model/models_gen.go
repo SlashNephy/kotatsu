@@ -3709,16 +3709,19 @@ const (
 	DramaWatchStatusWatching DramaWatchStatus = "WATCHING"
 	// 見たい
 	DramaWatchStatusWannaWatch DramaWatchStatus = "WANNA_WATCH"
+	// 見た。最後のシーズンの最後の話まで見た見ている作品は、見た作品にする。視聴管理の画面には並べない。
+	DramaWatchStatusCompleted DramaWatchStatus = "COMPLETED"
 )
 
 var AllDramaWatchStatus = []DramaWatchStatus{
 	DramaWatchStatusWatching,
 	DramaWatchStatusWannaWatch,
+	DramaWatchStatusCompleted,
 }
 
 func (e DramaWatchStatus) IsValid() bool {
 	switch e {
-	case DramaWatchStatusWatching, DramaWatchStatusWannaWatch:
+	case DramaWatchStatusWatching, DramaWatchStatusWannaWatch, DramaWatchStatusCompleted:
 		return true
 	}
 	return false

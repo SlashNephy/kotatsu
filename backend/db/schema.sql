@@ -2219,8 +2219,9 @@ CREATE TABLE google_drive_folders (
 CREATE TABLE drama_watchlist_entries (
   user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
   tmdb_series_id integer NOT NULL CHECK (tmdb_series_id > 0),
-  -- 見ている (watching) か、見たい (wanna_watch) か。
-  status text NOT NULL CHECK (status IN ('watching', 'wanna_watch')),
+  -- 見ている (watching) か、見たい (wanna_watch) か、見た (completed) か。見た作品は視聴管理の画面に並べない。
+  -- 見ている作品は、最後のシーズンの最後の話まで見たら、見た作品にする。
+  status text NOT NULL CHECK (status IN ('watching', 'wanna_watch', 'completed')),
   created_at timestamptz NOT NULL,
   updated_at timestamptz NOT NULL,
   PRIMARY KEY (user_id, tmdb_series_id)

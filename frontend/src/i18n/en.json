@@ -2987,7 +2987,8 @@
       "add": "Track",
       "status": {
         "WATCHING": "Watching",
-        "WANNA_WATCH": "Want to watch"
+        "WANNA_WATCH": "Want to watch",
+        "COMPLETED": "Watched"
       },
       "remove": "Stop tracking",
       "markWatched": "Mark as watched",

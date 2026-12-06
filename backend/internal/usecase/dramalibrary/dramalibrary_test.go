@@ -513,3 +513,107 @@ func TestThresholdPercent(t *testing.T) {
 		})
 	}
 }
+
+// TestCompletion は、見ている作品を、最後のシーズンの最後の話まで見たら見た作品にし、視聴管理の画面に並べないことを確認する。
+// 最後の話を見たことを外したら、見ている作品に戻す。
+func TestCompletion(t *testing.T) {
+	t.Parallel()
+
+	type mark struct {
+		season, number int32
+		watched        bool
+	}
+	tests := []struct {
+		name string
+		// episodes は、TMDB のキャッシュに入れるシーズンごとの話の番号。nil ならキャッシュに入れない。
+		episodes map[int32][]int32
+		// status は、初めの状態。空なら見ている作品に入れない。
+		status string
+		marks  []mark
+		want   string
+	}{
+		{
+			name: "watching the last episode completes the series", episodes: map[int32][]int32{1: {1, 2, 3}},
+			status: dramalibrary.StatusWatching, marks: []mark{{1, 3, true}}, want: dramalibrary.StatusCompleted,
+		},
+		{
+			name: "an episode before the last keeps watching", episodes: map[int32][]int32{1: {1, 2, 3}},
+			status: dramalibrary.StatusWatching, marks: []mark{{1, 2, true}}, want: dramalibrary.StatusWatching,
+		},
+		{
+			name: "the last episode of an earlier season keeps watching", episodes: map[int32][]int32{1: {1, 2}, 2: {1, 2}},
+			status: dramalibrary.StatusWatching, marks: []mark{{1, 2, true}}, want: dramalibrary.StatusWatching,
+		},
+		{
+			name: "the last episode of the last season completes", episodes: map[int32][]int32{1: {1, 2}, 2: {1, 2}},
+			status: dramalibrary.StatusWatching, marks: []mark{{1, 2, true}, {2, 2, true}}, want: dramalibrary.StatusCompleted,
+		},
+		{
+			name: "an unknown last episode keeps watching", episodes: nil,
+			status: dramalibrary.StatusWatching, marks: []mark{{1, 3, true}}, want: dramalibrary.StatusWatching,
+		},
+		{
+			name: "a wanna-watch series is not completed", episodes: map[int32][]int32{1: {1, 2, 3}},
+			status: dramalibrary.StatusWannaWatch, marks: []mark{{1, 3, true}}, want: dramalibrary.StatusWannaWatch,
+		},
+		{
+			name: "a series outside the watchlist is not added", episodes: map[int32][]int32{1: {1, 2, 3}},
+			status: "", marks: []mark{{1, 3, true}}, want: "",
+		},
+		{
+			name: "unmarking the last episode reopens the series", episodes: map[int32][]int32{1: {1, 2, 3}},
+			status: dramalibrary.StatusWatching, marks: []mark{{1, 3, true}, {1, 3, false}}, want: dramalibrary.StatusWatching,
+		},
+		{
+			name: "unmarking an earlier episode keeps it completed", episodes: map[int32][]int32{1: {1, 2, 3}},
+			status: dramalibrary.StatusWatching, marks: []mark{{1, 2, true}, {1, 3, true}, {1, 2, false}}, want: dramalibrary.StatusCompleted,
+		},
+		{
+			name: "a series completed by hand stays completed", episodes: map[int32][]int32{1: {1, 2, 3}},
+			status: dramalibrary.StatusCompleted, marks: []mark{{1, 1, true}}, want: dramalibrary.StatusCompleted,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, true)
+			f.link(t, 12, 30, 3)
+			if tt.episodes != nil {
+				f.cacheSeries(t, tt.episodes)
+			}
+			if tt.status != "" {
+				require.NoError(t, dramalibrary.SetStatus(t.Context(), f.pool, f.alice, series, tt.status, testNow()))
+			}
+			for _, m := range tt.marks {
+				require.NoError(t, dramalibrary.SetWatched(t.Context(), f.pool, f.alice,
+					&dramalibrary.Episode{SeriesID: series, Season: m.season, Number: m.number}, m.watched, testNow()))
+			}
+
+			got, err := dramalibrary.Status(t.Context(), f.pool, f.alice, series)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+			works, err := dramalibrary.Library(t.Context(), f.pool, f.alice, testNow())
+			require.NoError(t, err)
+			// 見た作品は視聴管理の画面に並べない。
+			assert.Equal(t, tt.want == dramalibrary.StatusWatching || tt.want == dramalibrary.StatusWannaWatch, len(works) == 1)
+		})
+	}
+}
+
+// TestCompletionByPlayback は、プレイヤーで最後の話を見たときも、見ている作品を見た作品にすることを確認する。
+func TestCompletionByPlayback(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, true)
+	f.link(t, 12, 0, 4)
+	f.cacheSeries(t, map[int32][]int32{1: {1, 2, 3, 4}})
+	require.NoError(t, dramalibrary.SetStatus(t.Context(), f.pool, f.alice, series, dramalibrary.StatusWatching, testNow()))
+
+	ok, err := dramalibrary.Report(t.Context(), f.pool, nil, f.alice, &animerecord.Target{ServiceID: new(serviceID()), RecordingID: nil},
+		[]*animerecord.Interval{{From: at(12, 0), To: at(12, 10)}}, testNow())
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	got, err := dramalibrary.Status(t.Context(), f.pool, f.alice, series)
+	require.NoError(t, err)
+	assert.Equal(t, dramalibrary.StatusCompleted, got)
+}
