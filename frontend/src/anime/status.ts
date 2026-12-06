@@ -68,14 +68,17 @@ export function parseAnimeSearch(search: Record<string, unknown>): AnimeSearch {
 }
 
 // filtersOf は、URL のクエリを、絞り込みにする。
-// 状態は読み直す。親のルートは URL のクエリを確認せずに渡すので、validateSearch が外した値 (前に置いていた all など) も残るため。
+// クエリは読み直す。親のルートは URL のクエリを確認せずに渡すので、validateSearch が外した値 (前に置いていた status=all、
+// 知らない period など) も残るため。
 export function filtersOf(search: AnimeSearch): LibraryFilters {
+  const parsed = parseAnimeSearch(search);
+
   return {
-    status: parseLibraryStatus(search.status),
-    season: search.season,
-    excludeReruns: search.rerun === 'exclude',
-    period: search.period,
-    weekday: search.weekday,
+    status: parsed.status ?? 'WATCHING',
+    season: parsed.season,
+    excludeReruns: parsed.rerun === 'exclude',
+    period: parsed.period,
+    weekday: parsed.weekday,
   };
 }
 

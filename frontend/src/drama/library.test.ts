@@ -92,3 +92,15 @@ describe('dramaPeriodOf と matchesDramaFilters', () => {
     expect(matchesDramaFilters(wanna, dramaFiltersOf({ status: 'WANNA_WATCH' }), now)).toBe(true);
   });
 });
+
+describe('dramaFiltersOf', () => {
+  test('読めない値は、親のルートから残っていても、絞り込まないものとして読み直す', () => {
+    const raw = { status: 'all', period: 'bogus', weekday: 9 };
+
+    expect(dramaFiltersOf(raw as never)).toEqual({
+      status: 'WATCHING',
+      period: undefined,
+      weekday: undefined,
+    });
+  });
+});

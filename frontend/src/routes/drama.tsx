@@ -29,9 +29,12 @@ function DramaPage() {
   // update は、絞り込みを変える。既定の値は、URL から外す。
   const update = (changes: Partial<DramaSearch>) =>
     void navigate({
+      // 親のルートから残る、読めない値 (前に置いていた status=all など) を URL に残さないよう、読み直してから変える。
       search: (prev) =>
         Object.fromEntries(
-          Object.entries({ ...prev, ...changes }).filter(([, value]) => value !== undefined),
+          Object.entries({ ...parseDramaSearch(prev), ...changes }).filter(
+            ([, value]) => value !== undefined,
+          ),
         ) as DramaSearch,
     });
 

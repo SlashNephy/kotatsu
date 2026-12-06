@@ -76,3 +76,18 @@ describe('matchesFilters', () => {
     expect(matchesFilters(work, { ...filters, ...changes }, now)).toBe(want);
   });
 });
+
+describe('filtersOf', () => {
+  test('読めない値は、親のルートから残っていても、絞り込まないものとして読み直す', () => {
+    // validateSearch が外した値は、親のルートのクエリから、型に合わない値のまま残る。
+    const raw = { status: 'all', season: 'bogus', period: 'bogus', weekday: 9, rerun: 'x' };
+
+    expect(filtersOf(raw as never)).toEqual({
+      status: 'WATCHING',
+      season: undefined,
+      excludeReruns: false,
+      period: undefined,
+      weekday: undefined,
+    });
+  });
+});

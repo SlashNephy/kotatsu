@@ -1,5 +1,5 @@
 import { periodOf, weekdayOf, type LibraryBroadcast, type Period } from '../anime/library';
-import { parseAnimeSearch, parseLibraryStatus, type LibraryStatus } from '../anime/status';
+import { parseAnimeSearch, type LibraryStatus } from '../anime/status';
 
 // ドラマの視聴管理の画面 (#1652、設計書 3.9) の、放送の時期のバッジと絞り込みの決まり。アニメの画面 (#1233) と同じ決まりを使う。
 
@@ -30,12 +30,10 @@ export function parseDramaSearch(search: Record<string, unknown>): DramaSearch {
 
 // dramaFiltersOf は、URL のクエリを、絞り込みにする。
 export function dramaFiltersOf(search: DramaSearch): DramaFilters {
-  // 状態はアニメの画面と同じく読み直す。validateSearch が外した値も、親のルートから残るため。
-  return {
-    status: parseLibraryStatus(search.status),
-    period: search.period,
-    weekday: search.weekday,
-  };
+  // クエリはアニメの画面と同じく読み直す。validateSearch が外した値も、親のルートから残るため。
+  const parsed = parseDramaSearch(search);
+
+  return { status: parsed.status ?? 'WATCHING', period: parsed.period, weekday: parsed.weekday };
 }
 
 // DramaWorkTiming は、放送の時期を決めるのに使う作品の項目。
