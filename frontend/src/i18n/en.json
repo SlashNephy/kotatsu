@@ -727,7 +727,11 @@
       "showAll": "Show all programs"
     },
     "pastDate": "Past date",
-    "recorded": "Recorded"
+    "recorded": "Recorded",
+    "program": {
+      "until": "Until {{time}}",
+      "reserved": "{{end}}, recording reserved"
+    }
   },
   "genre": {
     "0": "News/Reports",

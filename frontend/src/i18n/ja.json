@@ -717,7 +717,11 @@
       "showAll": "すべての番組を表示する"
     },
     "pastDate": "過去の日",
-    "recorded": "録画あり"
+    "recorded": "録画あり",
+    "program": {
+      "until": "{{time}}まで",
+      "reserved": "{{end}}、録画予約済み"
+    }
   },
   "genre": {
     "0": "ニュース・報道",
