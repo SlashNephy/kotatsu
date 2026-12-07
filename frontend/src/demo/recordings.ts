@@ -21,7 +21,10 @@ type Recording = {
   drops: number;
   tags: string[];
   watchPositionMs: number | null;
+  // watchedAt は、再生位置を最後に保存した時刻。
   watchedAt: number;
+  // watched は、視聴済みにした録画かどうか (#2183)。
+  watched: boolean;
   rule: RecordingRule | undefined;
   // cm は、CM の区間の見分け (#1571)。requestedAt は、見分けを頼んだ時刻。見分け終えたら null に戻し、detectedAt に終えた時刻を書く。
   cm: { requestedAt: number | null; detectedAt: number | null };
@@ -109,6 +112,7 @@ export function createRecordings(options: {
       tags: [],
       watchPositionMs: null,
       watchedAt: 0,
+      watched: false,
       rule,
       cm: { requestedAt: null, detectedAt: null },
       captionsRequested: false,
@@ -129,7 +133,7 @@ export function createRecordings(options: {
   for (const program of past.filter((item) => /^映画|^ドキュメント/u.test(item.name)).slice(0, 4)) {
     add(program, { tags: ['あとで見る'] });
   }
-  // 途中まで見た録画、ドロップのあった録画、保護した録画を 1 つずつ作る。
+  // 途中まで見た録画、ドロップのあった録画、保護した録画、視聴済みの録画を 1 つずつ作る。
   const finished = [...recordings.values()].toSorted((a, b) => b.program.start - a.program.start);
   if (finished[0] !== undefined) {
     finished[0].watchPositionMs = Math.floor(
@@ -143,6 +147,9 @@ export function createRecordings(options: {
   }
   if (finished[2] !== undefined) {
     finished[2].protected = true;
+  }
+  if (finished[3] !== undefined) {
+    finished[3].watched = true;
   }
   // 放送中の番組を 1 つ、録画中にする。ドキュメントがなければ、ほかの番組にする。
   const airing = programs.filter((item) => item.start <= now && item.end > now);
@@ -286,6 +293,7 @@ export function createRecordings(options: {
         },
       ],
       watchPositionMs: recording.watchPositionMs,
+      watched: recording.watched,
       thumbnailUrl: thumbnail(program),
       previewUrl: null,
       watchFrame: null,
@@ -442,6 +450,20 @@ export function createRecordings(options: {
       const recording = recordingOrThrow(id);
       recording.watchPositionMs = positionMs;
       recording.watchedAt = Date.now();
+      // 終わりの 10 秒以内か、長さの 90% 以上まで見たら、サーバーと同じく視聴済みにする (#2183)。
+      const duration = recording.program.end - recording.program.start;
+      if (
+        recording.state !== 'RECORDING' &&
+        positionMs >= Math.min(duration - 10_000, duration * 0.9)
+      ) {
+        recording.watched = true;
+      }
+
+      return view(recording);
+    },
+    setWatched: (id: string, watched: boolean) => {
+      const recording = recordingOrThrow(id);
+      recording.watched = watched;
 
       return view(recording);
     },

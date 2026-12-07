@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { GraphQLError } from 'graphql';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
@@ -60,5 +60,20 @@ describe('RecordingsPage', () => {
 
     expect(await screen.findByText('条件に一致する番組は見つかりませんでした')).toBeTruthy();
     expect(screen.queryByText(/検索の条件を受け付けられませんでした/)).toBeNull();
+  });
+
+  test('カードのボタンで視聴済みを切り替え、視聴済みの録画にマークを出す (#2183)', async () => {
+    await renderRoute(Route, '/recordings/', '/recordings', createDemoEnvironment());
+    const unmark = { name: /の視聴済みを取り消す$/ };
+    const before = (await screen.findAllByRole('button', unmark)).length;
+    expect(screen.getAllByText('視聴済み')).toHaveLength(before);
+
+    fireEvent.click(screen.getAllByRole('button', { name: /を視聴済みにする$/ })[0]!);
+    await waitFor(() => expect(screen.getAllByRole('button', unmark)).toHaveLength(before + 1));
+    expect(screen.getAllByText('視聴済み')).toHaveLength(before + 1);
+
+    fireEvent.click(screen.getAllByRole('button', unmark)[0]!);
+    await waitFor(() => expect(screen.getAllByRole('button', unmark)).toHaveLength(before));
+    expect(screen.getAllByText('視聴済み')).toHaveLength(before);
   });
 });

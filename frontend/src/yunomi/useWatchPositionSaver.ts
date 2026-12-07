@@ -12,6 +12,8 @@ const mutation = graphql`
     saveWatchPosition(id: $id, positionMs: $positionMs) {
       id
       watchPositionMs
+      # 終わりの近くまで見ると、サーバーが視聴済みにする (#2183)。
+      watched
     }
   }
 `;

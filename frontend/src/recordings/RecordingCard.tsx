@@ -1,5 +1,15 @@
-import { AspectRatio, Box, Card, Group, Progress, Stack, Text, Tooltip } from '@mantine/core';
-import { Scissors, TriangleAlert, VideoOff } from 'lucide-react';
+import {
+  AspectRatio,
+  Badge,
+  Box,
+  Card,
+  Group,
+  Progress,
+  Stack,
+  Text,
+  Tooltip,
+} from '@mantine/core';
+import { Check, Scissors, TriangleAlert, VideoOff } from 'lucide-react';
 import { Link, useLocation } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -33,6 +43,8 @@ export type RecordingCardData = {
   gaps?: readonly Gap[];
   // Int64 は Relay の型では any になるので、受け取ってから数に直す。
   watchPositionMs?: unknown;
+  // watched は、ログイン中のユーザーが視聴済みにした録画かどうか (#2183)。視聴済みなら、サムネイルにマークを出す。
+  watched?: boolean | null;
   service: { name: string; logoUrl?: string | null };
   // drops、errors、scrambled は、受信の傷の数。Int64 なので、数に直して使う。
   drops?: unknown;
@@ -181,6 +193,20 @@ export function RecordingCard({
               backgroundPosition: overlay.frame.backgroundPosition,
             }}
           />
+        )}
+        {/* 視聴済みの録画は、サムネイルの右下にマークを出す (#2183)。右上と左上には、一覧が操作のボタンを重ねる。 */}
+        {recording.watched === true && (
+          <Badge
+            pos="absolute"
+            bottom={8}
+            right={6}
+            size="sm"
+            color="dark"
+            variant="filled"
+            leftSection={<Check size={12} aria-hidden />}
+          >
+            {t('recordings.watched')}
+          </Badge>
         )}
         {/* 再生したことがあれば、どこまで見たかを、サムネイルの下端に細いバーで示す。 */}
         {/* 見た目の手がかりなので、読み上げない。読ませると、カードのリンクの名前に割合の数字が混ざる。 */}

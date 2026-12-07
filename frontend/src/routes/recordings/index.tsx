@@ -39,6 +39,8 @@ import { createFileRoute } from '@tanstack/react-router';
 import { Suspense, useEffect, useEffectEvent, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useMutation, useRelayEnvironment } from 'react-relay';
+import { notifications } from '@mantine/notifications';
+import { WatchedToggle } from '../../recordings/WatchedToggle';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
@@ -120,6 +122,7 @@ const query = graphql`
             to
           }
           watchPositionMs
+          watched
           thumbnailUrl
           previewUrl
           watchFrame {
@@ -742,7 +745,7 @@ function RecordingGrid({
             const locked = recording.protected || recording.state === 'RECORDING';
 
             return (
-              <Box key={recording.id} pos="relative">
+              <Box key={recording.id} pos="relative" data-watched-card>
                 {/* 選んでいる間は、カードのリンクにキーボードでも移れないようにし、選ぶ操作だけを受ける。 */}
                 <Box inert={selecting}>
                   <RecordingCard
@@ -760,6 +763,19 @@ function RecordingGrid({
                     listSearch={listSearch}
                   />
                 </Box>
+                {/* 視聴済みは、カードの右上のボタンで切り替える (#2183)。視聴者も使える。選んでいる間は出さない。 */}
+                {!selecting && (
+                  <WatchedToggle
+                    recording={recording}
+                    onError={() =>
+                      notifications.show({
+                        message: t('recordings.actionError'),
+                        color: 'red',
+                        role: 'alert',
+                      })
+                    }
+                  />
+                )}
                 {selecting && (
                   <SelectionOverlay
                     label={toHalfWidth(recording.name)}

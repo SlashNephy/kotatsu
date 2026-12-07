@@ -38,6 +38,7 @@ const card = (patch: Record<string, unknown>) => ({
   drops: 0,
   errors: 0,
   watchPositionMs: null,
+  watched: false,
   ...patch,
 });
 
@@ -70,6 +71,7 @@ export const CardStates: Story = {
       card({ state: 'COMPLETED', cmDetectionNote: '映像のない区間がありました' }),
       card({ state: 'COMPLETED', thumbnailUrl: null, previewUrl: null, watchFrame: null }),
       card({ state: 'COMPLETED', watchPositionMs: 20 * 60_000 }),
+      card({ state: 'COMPLETED', watchPositionMs: 29 * 60_000, watched: true }),
     ),
   },
 };

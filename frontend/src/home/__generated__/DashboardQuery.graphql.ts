@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<3941b0cf935bddeb236c8180a68ad363>>
+ * @generated SignedSource<<c3ebdeb076633d3bad1441c1b9ec1251>>
  * @lightSyntaxTransform
  */
 
@@ -65,6 +65,7 @@ export type DashboardQuery$data = {
       readonly y: number;
     } | null | undefined;
     readonly watchPositionMs: number | null | undefined;
+    readonly watched: boolean;
   } | {
     // This will never be '%other', but we need some
     // value in case none of the concrete values match.
@@ -144,6 +145,7 @@ export type DashboardQuery$data = {
           readonly y: number;
         } | null | undefined;
         readonly watchPositionMs: number | null | undefined;
+        readonly watched: boolean;
       };
     }>;
   };
@@ -571,17 +573,24 @@ v32 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "thumbnailUrl",
+  "name": "watched",
   "storageKey": null
 },
 v33 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "previewUrl",
+  "name": "thumbnailUrl",
   "storageKey": null
 },
 v34 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "previewUrl",
+  "storageKey": null
+},
+v35 = {
   "alias": null,
   "args": null,
   "concreteType": "PreviewFrame",
@@ -641,7 +650,7 @@ v34 = {
   ],
   "storageKey": null
 },
-v35 = [
+v36 = [
   (v8/*:: as any*/),
   (v13/*:: as any*/),
   (v17/*:: as any*/),
@@ -657,6 +666,7 @@ v35 = [
   (v32/*:: as any*/),
   (v33/*:: as any*/),
   (v34/*:: as any*/),
+  (v35/*:: as any*/),
   {
     "alias": null,
     "args": null,
@@ -671,7 +681,7 @@ v35 = [
     "storageKey": null
   }
 ],
-v36 = {
+v37 = {
   "kind": "InlineFragment",
   "selections": [
     (v8/*:: as any*/),
@@ -722,27 +732,27 @@ v36 = {
   "type": "ContinueWatchingLibraryFile",
   "abstractKey": null
 },
-v37 = {
+v38 = {
   "kind": "Literal",
   "name": "enabled",
   "value": true
 },
-v38 = {
+v39 = {
   "kind": "Variable",
   "name": "to",
   "variableName": "to"
 },
-v39 = [
-  (v37/*:: as any*/),
+v40 = [
+  (v38/*:: as any*/),
   {
     "kind": "Variable",
     "name": "first",
     "variableName": "upcoming"
   },
   (v11/*:: as any*/),
-  (v38/*:: as any*/)
+  (v39/*:: as any*/)
 ],
-v40 = {
+v41 = {
   "alias": null,
   "args": null,
   "concreteType": "ReservationAssignment",
@@ -754,10 +764,10 @@ v40 = {
   ],
   "storageKey": null
 },
-v41 = {
+v42 = {
   "alias": "troubles",
   "args": [
-    (v37/*:: as any*/),
+    (v38/*:: as any*/),
     {
       "kind": "Literal",
       "name": "first",
@@ -772,7 +782,7 @@ v41 = {
         "PARTIAL"
       ]
     },
-    (v38/*:: as any*/)
+    (v39/*:: as any*/)
   ],
   "concreteType": "ReservationConnection",
   "kind": "LinkedField",
@@ -821,7 +831,7 @@ v41 = {
   ],
   "storageKey": null
 },
-v42 = [
+v43 = [
   (v8/*:: as any*/),
   (v13/*:: as any*/),
   (v17/*:: as any*/),
@@ -837,6 +847,7 @@ v42 = [
   (v32/*:: as any*/),
   (v33/*:: as any*/),
   (v34/*:: as any*/),
+  (v35/*:: as any*/),
   {
     "alias": null,
     "args": null,
@@ -919,11 +930,11 @@ return {
           (v23/*:: as any*/),
           {
             "kind": "InlineFragment",
-            "selections": (v35/*:: as any*/),
+            "selections": (v36/*:: as any*/),
             "type": "Recording",
             "abstractKey": null
           },
-          (v36/*:: as any*/)
+          (v37/*:: as any*/)
         ],
         "storageKey": null
       },
@@ -950,7 +961,7 @@ return {
                 "kind": "LinkedField",
                 "name": "node",
                 "plural": false,
-                "selections": (v35/*:: as any*/),
+                "selections": (v36/*:: as any*/),
                 "storageKey": null
               }
             ],
@@ -961,7 +972,7 @@ return {
       },
       {
         "alias": "upcoming",
-        "args": (v39/*:: as any*/),
+        "args": (v40/*:: as any*/),
         "concreteType": "ReservationConnection",
         "kind": "LinkedField",
         "name": "reservations",
@@ -1001,7 +1012,7 @@ return {
                     ],
                     "storageKey": null
                   },
-                  (v40/*:: as any*/)
+                  (v41/*:: as any*/)
                 ],
                 "storageKey": null
               }
@@ -1011,7 +1022,7 @@ return {
         ],
         "storageKey": null
       },
-      (v41/*:: as any*/)
+      (v42/*:: as any*/)
     ],
     "type": "Query",
     "abstractKey": null
@@ -1084,11 +1095,11 @@ return {
           (v23/*:: as any*/),
           {
             "kind": "InlineFragment",
-            "selections": (v42/*:: as any*/),
+            "selections": (v43/*:: as any*/),
             "type": "Recording",
             "abstractKey": null
           },
-          (v36/*:: as any*/),
+          (v37/*:: as any*/),
           {
             "kind": "InlineFragment",
             "selections": (v9/*:: as any*/),
@@ -1121,7 +1132,7 @@ return {
                 "kind": "LinkedField",
                 "name": "node",
                 "plural": false,
-                "selections": (v42/*:: as any*/),
+                "selections": (v43/*:: as any*/),
                 "storageKey": null
               }
             ],
@@ -1132,7 +1143,7 @@ return {
       },
       {
         "alias": "upcoming",
-        "args": (v39/*:: as any*/),
+        "args": (v40/*:: as any*/),
         "concreteType": "ReservationConnection",
         "kind": "LinkedField",
         "name": "reservations",
@@ -1173,7 +1184,7 @@ return {
                     ],
                     "storageKey": null
                   },
-                  (v40/*:: as any*/)
+                  (v41/*:: as any*/)
                 ],
                 "storageKey": null
               }
@@ -1183,20 +1194,20 @@ return {
         ],
         "storageKey": null
       },
-      (v41/*:: as any*/)
+      (v42/*:: as any*/)
     ]
   },
   "params": {
-    "cacheID": "6bc28b54e33371658ab66e285fdc5791",
+    "cacheID": "5984ab9ae4584d41eaeb137268a0c36d",
     "id": null,
     "metadata": {},
     "name": "DashboardQuery",
     "operationKind": "query",
-    "text": "query DashboardQuery(\n  $from: Time!\n  $nowEnd: Time!\n  $to: Time!\n  $recordings: Int!\n  $upcoming: Int!\n) {\n  tunerServerHealth {\n    degraded\n    degradedSince\n    clockSkewed\n    clockSkewMs\n    broadcastClockSkewed\n    broadcastClockSkewMs\n  }\n  channelTypes {\n    type\n    displayName\n  }\n  pinnedServices {\n    id\n  }\n  guide(from: $from, to: $nowEnd) {\n    service {\n      id\n      name\n      logoUrl\n      channelType {\n        type\n      }\n      jikkyo {\n        id\n        force\n      }\n    }\n    programs {\n      name\n      startAt\n      endAt\n      sharedFrom {\n        id\n      }\n      id\n    }\n  }\n  viewer {\n    role\n    id\n  }\n  nextEpisodes {\n    watched {\n      id\n    }\n    program {\n      id\n      name\n      startAt\n      ruleKeyword\n      service {\n        id\n        name\n        logoUrl\n      }\n    }\n  }\n  continueWatching(first: $recordings) {\n    __typename\n    ... on Recording {\n      id\n      name\n      startAt\n      endAt\n      state\n      drops\n      errors\n      scrambled\n      recordedFrom\n      recordedUntil\n      gaps {\n        from\n        to\n      }\n      watchPositionMs\n      thumbnailUrl\n      previewUrl\n      watchFrame {\n        url\n        x\n        y\n        width\n        height\n        sheetWidth\n        sheetHeight\n      }\n      service {\n        name\n        logoUrl\n        id\n      }\n    }\n    ... on ContinueWatchingLibraryFile {\n      id\n      fileId\n      library\n      path\n      name\n      positionMs: watchPositionMs\n      durationMs\n      imageUrl: thumbnailUrl\n    }\n    ... on Node {\n      __isNode: __typename\n      id\n    }\n  }\n  recordings(first: $recordings) {\n    edges {\n      node {\n        id\n        name\n        startAt\n        endAt\n        state\n        drops\n        errors\n        scrambled\n        recordedFrom\n        recordedUntil\n        gaps {\n          from\n          to\n        }\n        watchPositionMs\n        thumbnailUrl\n        previewUrl\n        watchFrame {\n          url\n          x\n          y\n          width\n          height\n          sheetWidth\n          sheetHeight\n        }\n        service {\n          name\n          logoUrl\n          id\n        }\n      }\n    }\n  }\n  upcoming: reservations(from: $from, to: $to, enabled: true, first: $upcoming) {\n    edges {\n      node {\n        id\n        name\n        startAt\n        endAt\n        service {\n          name\n          logoUrl\n          channelType {\n            type\n          }\n          id\n        }\n        assignment {\n          state\n        }\n      }\n    }\n  }\n  troubles: reservations(from: $from, to: $to, states: [CONFLICT, PARTIAL], enabled: true, first: 100) {\n    edges {\n      node {\n        id\n      }\n    }\n    pageInfo {\n      hasNextPage\n    }\n  }\n}\n"
+    "text": "query DashboardQuery(\n  $from: Time!\n  $nowEnd: Time!\n  $to: Time!\n  $recordings: Int!\n  $upcoming: Int!\n) {\n  tunerServerHealth {\n    degraded\n    degradedSince\n    clockSkewed\n    clockSkewMs\n    broadcastClockSkewed\n    broadcastClockSkewMs\n  }\n  channelTypes {\n    type\n    displayName\n  }\n  pinnedServices {\n    id\n  }\n  guide(from: $from, to: $nowEnd) {\n    service {\n      id\n      name\n      logoUrl\n      channelType {\n        type\n      }\n      jikkyo {\n        id\n        force\n      }\n    }\n    programs {\n      name\n      startAt\n      endAt\n      sharedFrom {\n        id\n      }\n      id\n    }\n  }\n  viewer {\n    role\n    id\n  }\n  nextEpisodes {\n    watched {\n      id\n    }\n    program {\n      id\n      name\n      startAt\n      ruleKeyword\n      service {\n        id\n        name\n        logoUrl\n      }\n    }\n  }\n  continueWatching(first: $recordings) {\n    __typename\n    ... on Recording {\n      id\n      name\n      startAt\n      endAt\n      state\n      drops\n      errors\n      scrambled\n      recordedFrom\n      recordedUntil\n      gaps {\n        from\n        to\n      }\n      watchPositionMs\n      watched\n      thumbnailUrl\n      previewUrl\n      watchFrame {\n        url\n        x\n        y\n        width\n        height\n        sheetWidth\n        sheetHeight\n      }\n      service {\n        name\n        logoUrl\n        id\n      }\n    }\n    ... on ContinueWatchingLibraryFile {\n      id\n      fileId\n      library\n      path\n      name\n      positionMs: watchPositionMs\n      durationMs\n      imageUrl: thumbnailUrl\n    }\n    ... on Node {\n      __isNode: __typename\n      id\n    }\n  }\n  recordings(first: $recordings) {\n    edges {\n      node {\n        id\n        name\n        startAt\n        endAt\n        state\n        drops\n        errors\n        scrambled\n        recordedFrom\n        recordedUntil\n        gaps {\n          from\n          to\n        }\n        watchPositionMs\n        watched\n        thumbnailUrl\n        previewUrl\n        watchFrame {\n          url\n          x\n          y\n          width\n          height\n          sheetWidth\n          sheetHeight\n        }\n        service {\n          name\n          logoUrl\n          id\n        }\n      }\n    }\n  }\n  upcoming: reservations(from: $from, to: $to, enabled: true, first: $upcoming) {\n    edges {\n      node {\n        id\n        name\n        startAt\n        endAt\n        service {\n          name\n          logoUrl\n          channelType {\n            type\n          }\n          id\n        }\n        assignment {\n          state\n        }\n      }\n    }\n  }\n  troubles: reservations(from: $from, to: $to, states: [CONFLICT, PARTIAL], enabled: true, first: 100) {\n    edges {\n      node {\n        id\n      }\n    }\n    pageInfo {\n      hasNextPage\n    }\n  }\n}\n"
   }
 };
 })();
 
-(node as any).hash = "1796edeeb7e81e4bfa3cd1e09f187e53";
+(node as any).hash = "703702a74a401f12a03079c27fb58b5f";
 
 export default node;
