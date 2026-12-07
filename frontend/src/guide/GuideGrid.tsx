@@ -599,6 +599,10 @@ function GuideColumnView({
         // 重なる番組は、カラムの幅を分けて横に並べる。
         const laneWidth = width / layout.laneCounts[index]!;
         // 説明には、終了の時刻と、録画予約してあることを入れる。開始の時刻と番組名は、ボタンの名前 (中の文字) にある。
+        // メインチャンネルと同じ番組は、中に文字を描かないので、開始の時刻と「同じ番組」の文言を名前にする。
+        const sharedName = program.shared
+          ? t('guide.sharedProgram', { name: toHalfWidth(splitProgramMarks(program.name).name) })
+          : undefined;
         const end = program.endUndecided
           ? t('guide.detail.endUndecided')
           : t('guide.program.until', {
@@ -613,14 +617,13 @@ function GuideColumnView({
             className={classes.program}
             onClick={() => onSelect(program.id)}
             onFocus={() => onFocusProgram(program.id)}
-            aria-description={program.reserved ? t('guide.program.reserved', { end }) : end}
-            title={
-              program.shared
-                ? t('guide.sharedProgram', {
-                    name: toHalfWidth(splitProgramMarks(program.name).name),
-                  })
-                : toHalfWidth(splitProgramMarks(program.name).name)
+            aria-label={
+              sharedName === undefined
+                ? undefined
+                : `${guideTime(program.labelAt ?? program.startAt, extendedHours)} ${sharedName}`
             }
+            aria-description={program.reserved ? t('guide.program.reserved', { end }) : end}
+            title={sharedName ?? toHalfWidth(splitProgramMarks(program.name).name)}
             style={{
               position: 'absolute',
               top: box.top,
