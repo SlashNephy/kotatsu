@@ -1812,7 +1812,7 @@ type ComplexityRoot struct {
 	Subscription struct {
 		DataChanged             func(childComplexity int) int
 		Heartbeat               func(childComplexity int) int
-		LiveStreamRates         func(childComplexity int, service string) int
+		LiveStreamRates         func(childComplexity int, service string, session *model.LiveStreamSessionInput) int
 		PlayerCommands          func(childComplexity int, id string, after *string) int
 		PlayersChanged          func(childComplexity int) int
 		UnreadNotificationCount func(childComplexity int) int
@@ -2328,7 +2328,7 @@ type SubscriptionResolver interface {
 	ViewerSettingsChanged(ctx context.Context) (<-chan int, error)
 	PlayersChanged(ctx context.Context) (<-chan int, error)
 	PlayerCommands(ctx context.Context, id string, after *string) (<-chan *model.PlayerCommand, error)
-	LiveStreamRates(ctx context.Context, service string) (<-chan *model.LiveStreamRates, error)
+	LiveStreamRates(ctx context.Context, service string, session *model.LiveStreamSessionInput) (<-chan *model.LiveStreamRates, error)
 }
 type SystemSettingsResolver interface {
 	WebPushSubject(ctx context.Context, obj *model.SystemSettings) (*string, error)
@@ -10299,7 +10299,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Subscription.LiveStreamRates(childComplexity, args["service"].(string)), true
+		return e.ComplexityRoot.Subscription.LiveStreamRates(childComplexity, args["service"].(string), args["session"].(*model.LiveStreamSessionInput)), true
 	case "Subscription.playerCommands":
 		if e.ComplexityRoot.Subscription.PlayerCommands == nil {
 			break
@@ -11166,6 +11166,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 			graphql.NewInputUnmarshaler("GuideViewInput", ec.unmarshalInputGuideViewInput),
 			graphql.NewInputUnmarshaler("JikkyoChannelOverrideInput", ec.unmarshalInputJikkyoChannelOverrideInput),
 			graphql.NewInputUnmarshaler("KeywordInput", ec.unmarshalInputKeywordInput),
+			graphql.NewInputUnmarshaler("LiveStreamSessionInput", ec.unmarshalInputLiveStreamSessionInput),
 			graphql.NewInputUnmarshaler("MutedKeywordInput", ec.unmarshalInputMutedKeywordInput),
 			graphql.NewInputUnmarshaler("NotificationPreferenceInput", ec.unmarshalInputNotificationPreferenceInput),
 			graphql.NewInputUnmarshaler("OrphanFileInput", ec.unmarshalInputOrphanFileInput),
@@ -16447,28 +16448,44 @@ type LiveStreamRates {
   scrambled: Int64!
   "放送の時計 (#1515)。まだ PCR を読めていなければ null。"
   broadcastClock: BroadcastClock
-  "内訳を送る時点のサーバーの時計。画面は、端末の時計との差を、これで計測する (#1515)。"
+  "内訳を数えた時点の、数えるサーバーの時計。画面は、端末の時計との差を、これで計測する (#1515)。"
   serverTime: Time!
 }
 
 """
-放送の時計 (#1515)。PCR と、それを含む TS を tenban が受け取った時刻の組。受け取った時刻から PCR を引いた量が最も小さい組を送る。
+放送の時計 (#1515)。PCR と、それを含む TS を、数えるサーバーが受け取った時刻の組。受け取った時刻から PCR を引いた量が最も小さい組を送る。
+数えるサーバーは、kyusu のセッションを渡したときは kyusu、渡さないときは tenban (#2665)。
 映しているフレームの放送の時刻は、receivedAt + (フレームの PTS − pcr) で出せる。
 """
 type BroadcastClock {
   "PCR の基準部 (90 kHz) を秒にしたもの。"
   pcr: Float!
-  "PCR を含む TS を tenban が受け取った時刻。"
+  "PCR を含む TS を、数えるサーバーが受け取った時刻。serverTime と同じサーバーの時計の時刻。"
   receivedAt: Time!
+}
+
+"""
+kyusu の経路のライブ視聴のセッション (設計書 7.3)。HLS の URL の画質と音声で指定する。
+"""
+input LiveStreamSessionInput {
+  "画質の名前 (StreamPreset.name)。"
+  preset: String!
+  "音声。第 1 音声なら 1、第 2 音声なら 2。"
+  audio: Int!
 }
 
 extend type Subscription {
   """
   ライブのサービス service の、PID の種類ごとのビットレートを、1 秒ごとに送る (#812、設計書 7.5)。
-  tenban が、チューナーを奪わない優先度でサービスのストリームを別に開いて数える。見ている人がいれば、同じチューナーに相乗りする。
-  ブラウザに届く TS ではなく、放送の内訳を送るので、kyusu の経路で見ていても使える。購読をやめると、ストリームを閉じる。
+  ブラウザに届く TS ではなく、放送の内訳を送るので、kyusu の経路で見ていても使える。
+
+  kyusu の経路でライブを見ている間は、見ているセッションを session に渡す。kyusu がエンコーダーに流す TS を数えたものを、tenban が取得して送る (#2665)。
+  異常の数は、セッションが始まってからの合計で、同じセッションを見ている視聴者に同じ値を送る。セッションがない間は、何も送らない。
+
+  session を渡さなければ、tenban が、チューナーを奪わない優先度でサービスのストリームを別に開いて数える。見ている人がいれば、同じチューナーに相乗りする。
+  購読をやめると、ストリームを閉じる。
   """
-  liveStreamRates(service: ID!): LiveStreamRates!
+  liveStreamRates(service: ID!, session: LiveStreamSessionInput): LiveStreamRates!
 }
 
 """
@@ -23008,6 +23025,14 @@ func (ec *executionContext) field_Subscription_liveStreamRates_args(ctx context.
 		return nil, err
 	}
 	args["service"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "session",
+		func(ctx context.Context, v any) (*model.LiveStreamSessionInput, error) {
+			return ec.unmarshalOLiveStreamSessionInput2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐLiveStreamSessionInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["session"] = arg1
 	return args, nil
 }
 
@@ -55485,7 +55510,7 @@ func (ec *executionContext) _Subscription_liveStreamRates(ctx context.Context, f
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Subscription().LiveStreamRates(ctx, fc.Args["service"].(string))
+			return ec.Resolvers.Subscription().LiveStreamRates(ctx, fc.Args["service"].(string), fc.Args["session"].(*model.LiveStreamSessionInput))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *model.LiveStreamRates) graphql.Marshaler {
@@ -61083,6 +61108,55 @@ func (ec *executionContext) unmarshalInputKeywordInput(ctx context.Context, obj 
 func UnmarshalKeywordInput(ctx context.Context, raw any) (model.KeywordInput, error) {
 	var out model.KeywordInput
 	err := graphql.UnmarshalNamedInputFromContext(ctx, "KeywordInput", raw, &out)
+	return out, err
+}
+
+func (ec *executionContext) unmarshalInputLiveStreamSessionInput(ctx context.Context, obj any) (model.LiveStreamSessionInput, error) {
+	var it model.LiveStreamSessionInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"preset", "audio"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "preset":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("preset"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Preset = data
+		case "audio":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("audio"))
+			data, err := ec.unmarshalNInt2int(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Audio = data
+		}
+	}
+	return it, nil
+}
+
+// UnmarshalLiveStreamSessionInput unmarshals raw into the LiveStreamSessionInput input type, using the
+// unmarshaler bound to ctx's request. Call it from a resolver to decode an input
+// object that was not passed as a field argument.
+//
+// ctx must come from a gqlgen request; outside one there is no unmarshaler to use
+// and the returned error says so.
+func UnmarshalLiveStreamSessionInput(ctx context.Context, raw any) (model.LiveStreamSessionInput, error) {
+	var out model.LiveStreamSessionInput
+	err := graphql.UnmarshalNamedInputFromContext(ctx, "LiveStreamSessionInput", raw, &out)
 	return out, err
 }
 
@@ -81978,6 +82052,14 @@ func (ec *executionContext) marshalOLiveStreamScrambled2ᚖgithubᚗcomᚋSlashN
 		return graphql.Null
 	}
 	return ec._LiveStreamScrambled(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOLiveStreamSessionInput2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐLiveStreamSessionInput(ctx context.Context, v any) (*model.LiveStreamSessionInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputLiveStreamSessionInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) unmarshalOLogSourceFailure2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋusecaseᚋlogreportᚐFailure(ctx context.Context, v any) (*logreport.Failure, error) {
