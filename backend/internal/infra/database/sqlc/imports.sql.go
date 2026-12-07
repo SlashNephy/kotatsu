@@ -215,6 +215,19 @@ func (q *Queries) InsertImportedRecordingFile(ctx context.Context, arg InsertImp
 	return err
 }
 
+const isEPGStationRecording = `-- name: IsEPGStationRecording :one
+SELECT EXISTS (SELECT 1 FROM import_sources WHERE source = 'epgstation' AND kind = 'recorded' AND target_id = $1)
+`
+
+// 録画が、EPGStation から取り込んだものか。取り込んだ録画は、録った範囲に番組の開始と終了を入れているので、
+// 解析でファイルの中の時刻と比較して、録れていない区間を求める (#2680)。
+func (q *Queries) IsEPGStationRecording(ctx context.Context, recordingID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, isEPGStationRecording, recordingID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listServiceIDs = `-- name: ListServiceIDs :many
 SELECT id FROM services ORDER BY id
 `

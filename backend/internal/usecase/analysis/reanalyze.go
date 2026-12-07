@@ -29,10 +29,13 @@ type Candidate struct {
 	RecordingID uuid.UUID
 	// Missing は、書いたもののあるセグメントのインデックスか、代表画像がないかどうか。
 	Missing bool
+	// Imported は、EPGStation から取り込んだ録画かどうか。
+	Imported bool
 }
 
 // Candidates は、録画中でない、書いたもののあるセグメントを持つ録画を、録画を始めた日時の新しい順に返す (#897)。
 // 生成物 (インデックスと代表画像) がデータディレクトリにない録画は、Missing を true にする。
+// EPGStation から取り込んだ録画は、Imported を true にする (#2680)。
 func Candidates(ctx context.Context, db sqlc.DBTX, store *kago.Store) ([]*Candidate, error) {
 	rows, err := sqlc.New(db).ListAnalyzableRecordingSegments(ctx)
 	if err != nil {
@@ -54,7 +57,7 @@ func Candidates(ctx context.Context, db sqlc.DBTX, store *kago.Store) ([]*Candid
 		// 行は、録画ごとにセグメントの始まりの順に並ぶので、録画の最初の行が、画像を置くセグメント (thumbnail.ImageSegment)。
 		first := len(candidates) == 0 || candidates[len(candidates)-1].RecordingID != row.RecordingID
 		if first {
-			candidates = append(candidates, &Candidate{RecordingID: row.RecordingID, Missing: false})
+			candidates = append(candidates, &Candidate{RecordingID: row.RecordingID, Missing: false, Imported: row.Imported})
 		}
 		candidate := candidates[len(candidates)-1]
 		if candidate.Missing {

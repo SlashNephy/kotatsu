@@ -1,19 +1,21 @@
 import {
+  ActionIcon,
   Alert,
   Anchor,
-  AspectRatio,
   Badge,
   Button,
   Card,
   Code,
   Grid,
   Group,
+  Menu,
   Modal,
   Stack,
   Switch,
   TagsInput,
   Text,
   Title,
+  useMatches,
 } from '@mantine/core';
 import { distinctVideoLabels } from '../../recordings/videoFormat';
 import { distinctTunerNames } from '../../recordings/tuners';
@@ -32,11 +34,15 @@ import { useListState } from '../../recordings/listSearch';
 import {
   Captions,
   Check,
+  ChevronDown,
   Download,
+  EllipsisVertical,
+  ExternalLink,
   Eye,
   EyeOff,
   Files,
   Gauge,
+  HardDriveDownload,
   Lock,
   ListVideo,
   LockOpen,
@@ -62,9 +68,11 @@ import {
   ProgramTitle,
   toHalfWidth,
   useDocumentTitle,
+  useNow,
 } from '../../futon';
-import { RecordingThumbnail } from '../../recordings/RecordingThumbnail';
+import { RecordingPreviewThumbnail } from '../../recordings/RecordingPreviewThumbnail';
 import { useSetWatched } from '../../recordings/WatchedToggle';
+import { watchProgress } from '../../recordings/watchProgress';
 import { RecordingStateBadge } from '../../recordings/RecordingStateBadge';
 import { ScrambleBadge } from '../../recordings/ScrambleBadge';
 import { StreamQualityButton } from '../../recordings/StreamQualityButton';
@@ -78,8 +86,8 @@ import type { RecordingIdQuery } from './__generated__/RecordingIdQuery.graphql'
 import type { RecordingIdReanalyzeMutation } from './__generated__/RecordingIdReanalyzeMutation.graphql';
 import type { RecordingIdRegenerateMutation } from './__generated__/RecordingIdRegenerateMutation.graphql';
 import type { RecordingIdTagsMutation } from './__generated__/RecordingIdTagsMutation.graphql';
-import { ExternalStreamURL } from '../../streams/ExternalStreamURL';
-import { SearchElsewhereMenu } from '../../guide/SearchElsewhereMenu';
+import { ExternalStreamURLResult, useExternalStreamURL } from '../../streams/ExternalStreamURL';
+import { TitleMenu } from '../../guide/TitleMenu';
 import { WorkPanel } from '../../guide/WorkPanel';
 import { programGenreLabels } from '../../guide/genreOptions';
 import { ServiceLabel } from '../../guide/ServiceLabel';
@@ -87,7 +95,8 @@ import { zonedFormat } from '../../futon';
 import { useDataChanges } from '../../changes/DataChanges';
 import type { ChangeChannel } from '../../changes/dataChanges';
 import { failureKey } from '../../recordings/failureReason';
-import { SaveOfflineButton } from '../../offline/SaveOfflineButton';
+import { SaveOfflineStatus, useSaveOffline } from '../../offline/SaveOfflineButton';
+import { useOfflineRecordings, type SaveSource } from '../../offline/store';
 import { readableParams } from '../../futon/readableId';
 import { NextEpisodes } from '../../recordings/NextEpisodes';
 
@@ -328,6 +337,8 @@ function Recording({ recordingId }: { recordingId: string }) {
             }
             ruleName
             thumbnailUrl
+            previewUrl
+            watchPositionMs
             streamUrl
             videoFormat
             jikkyoCommentsUrl
@@ -454,6 +465,16 @@ function Recording({ recordingId }: { recordingId: string }) {
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useDocumentTitle([node?.__typename === 'Recording' ? toHalfWidth(node.name) : null]);
+  // now は、録画中の録画の長さを、どこまで見たかの割合に使う。1 分ごとに進める。
+  const now = useNow(60_000);
+  const streamURL = useExternalStreamURL(node?.__typename === 'Recording' ? node.id : '');
+  // savedOffline は、この録画をこの端末にオフライン保存したかどうか。保存していれば、「再生」を「オフライン再生」にする (#480)。
+  const { saved: offlineSaved } = useOfflineRecordings();
+  const offlineMeta =
+    node?.__typename === 'Recording'
+      ? offlineSaved?.find((meta) => meta.id === node.id)
+      : undefined;
+  const savedOffline = offlineMeta !== undefined;
   if (node?.__typename !== 'Recording') {
     throw new RecordingNotFoundError();
   }
@@ -468,151 +489,256 @@ function Recording({ recordingId }: { recordingId: string }) {
   const others = recording.files.filter((file) => file.kind === 'OTHER' && file.url != null);
   const failed = (errors: readonly unknown[] | null | undefined) =>
     errors != null && errors.length > 0;
+  // saveSource は、端末に保存する録画 (#480)。録画を終えた録画だけを保存できる。
+  const saveSource: SaveSource | null =
+    segments.length > 0 && recording.state !== 'RECORDING' && recording.recordedUntil != null
+      ? {
+          id: recording.id,
+          name: recording.name,
+          serviceName: recording.service.name,
+          startAt: recording.startAt,
+          endAt: recording.endAt,
+          recordedFrom: recording.recordedFrom,
+          recordedUntil: recording.recordedUntil,
+          gaps: recording.gaps,
+          streamUrl: recording.streamUrl,
+          // 実況のチャンネルのない局では、過去ログを読まない (設計書 7.4)。
+          jikkyoCommentsUrl: recording.service.jikkyo == null ? null : recording.jikkyoCommentsUrl,
+          files: recording.files,
+        }
+      : null;
 
   return (
     <Grid>
       <Grid.Col span={{ base: 12, md: 5 }}>
         <Stack>
+          {/* ホームのカードと同じく、マウスを乗せている間はプレビュー画像を見せ、どこまで見たかを下端に示す。
+              乗せていない間は前回見た位置のフレームではなく代表画像を出す。 */}
           <Card withBorder padding={0}>
-            <AspectRatio ratio={16 / 9}>
-              <RecordingThumbnail url={recording.thumbnailUrl} />
-            </AspectRatio>
+            <RecordingPreviewThumbnail
+              thumbnailUrl={recording.thumbnailUrl}
+              previewUrl={recording.previewUrl}
+              // 終えた日時がなく、録画中でもない録画は、長さが分からないので、バーを出さない。
+              progress={watchProgress(
+                recording.watchPositionMs == null ? null : Number(recording.watchPositionMs),
+                recording.recordedUntil != null
+                  ? recordingPosition(
+                      recording.recordedFrom,
+                      recording.gaps,
+                      Date.parse(recording.recordedUntil),
+                    )
+                  : recording.state === 'RECORDING'
+                    ? recordingPosition(recording.recordedFrom, recording.gaps, now)
+                    : 0,
+              )}
+            />
           </Card>
-          {/* 画像の不具合を修正したときなどに、代表画像とプレビュー画像を作り直す (#476)。作り直すまでは、今の画像を出す。 */}
-          {canEdit && segments.length > 0 && recording.state !== 'RECORDING' && (
-            <Group gap="xs">
-              <Button
-                size="xs"
-                variant="subtle"
-                leftSection={<RefreshCw size={14} aria-hidden />}
-                loading={regenerating}
-                onClick={() =>
-                  regenerate({
-                    variables: { id: recording.id },
-                    onCompleted: (response, errors) => {
-                      if (failed(errors)) {
-                        setError(t('recordings.actionError'));
-
-                        return;
-                      }
-                      setRegenerated({
-                        kind: 'images',
-                        result: response.regenerateRecordingImages ? 'queued' : 'waiting',
-                      });
-                    },
-                    onError: () => setError(t('recordings.actionError')),
-                  })
+          {segments.length > 0 && (
+            <Group gap="xs" wrap="nowrap">
+              <Button.Group flex={1}>
+                <Button
+                  flex={1}
+                  leftSection={<Play size={16} fill="currentColor" aria-hidden />}
+                  renderRoot={(props) =>
+                    savedOffline ? (
+                      <Link
+                        {...props}
+                        to="/play/offline/$recordingId"
+                        params={{ recordingId: recording.id }}
+                      />
+                    ) : (
+                      <Link
+                        {...props}
+                        to="/play/recording/$recordingId"
+                        params={{ recordingId }}
+                        // 再生から詳細に戻っても、開いた一覧に戻れるよう、一覧のクエリを引き継ぐ (#2146)。
+                        state={listState}
+                      />
+                    )
+                  }
+                >
+                  {t(savedOffline ? 'offline.playSaved' : 'recordings.play')}
+                </Button>
+                {/* 外部プレイヤー用の URL は、番組の詳細の「録画予約」と同じく、「再生」の ▾ のメニューから発行する。
+                    管理者が外部プレイヤー用の URL を有効にしていなければ出さない (#1755)。
+                    オフライン保存した録画ではサーバーから流す「再生」もこのメニューに入れる。 */}
+                {(savedOffline || data.systemSettings.externalPlayerUrlsEnabled) && (
+                  <Menu position="bottom-end" withinPortal>
+                    <Menu.Target>
+                      <Button
+                        px={8}
+                        loading={streamURL.creating}
+                        aria-label={t('recordings.playOptions')}
+                      >
+                        <ChevronDown size={16} aria-hidden />
+                      </Button>
+                    </Menu.Target>
+                    <Menu.Dropdown>
+                      {savedOffline && (
+                        <Menu.Item
+                          leftSection={<Play size={16} aria-hidden />}
+                          renderRoot={(props) => (
+                            <Link
+                              {...props}
+                              to="/play/recording/$recordingId"
+                              params={{ recordingId }}
+                              state={listState}
+                            />
+                          )}
+                        >
+                          {t('recordings.play')}
+                        </Menu.Item>
+                      )}
+                      {data.systemSettings.externalPlayerUrlsEnabled && (
+                        <Menu.Item
+                          leftSection={<ExternalLink size={16} aria-hidden />}
+                          onClick={streamURL.issue}
+                        >
+                          {t('streamURL.issue')}
+                        </Menu.Item>
+                      )}
+                    </Menu.Dropdown>
+                  </Menu>
+                )}
+              </Button.Group>
+              {/* 「オフライン保存」と、その ▾ のメニューの「ダウンロード」。ダウンロードはセグメントをつないだ 1 つのファイルとして保存させる。
+                  録画中は長さが決まらないので出さない。管理者が録画のダウンロードを有効にしていなければ出さない (#1762)。 */}
+              <SaveButtons
+                downloadHref={
+                  recording.state !== 'RECORDING' && data.systemSettings.recordingDownloadsEnabled
+                    ? `${recording.streamUrl}?download=1`
+                    : null
                 }
-              >
-                {t('recordings.regenerateImages')}
-              </Button>
-              {/* インデックスとドロップなどの集計を、録画のファイルから作り直す。終われば画像も作り直す (#476)。 */}
-              <Button
-                size="xs"
-                variant="subtle"
-                leftSection={<ScanSearch size={14} aria-hidden />}
-                loading={reanalyzing}
-                onClick={() =>
-                  reanalyze({
-                    variables: { id: recording.id },
-                    onCompleted: (response, errors) => {
-                      if (failed(errors)) {
-                        setError(t('recordings.actionError'));
+                saveSource={saveSource}
+                videoFormat={recording.videoFormat}
+              />
+              {/* 作り直しや解析のような、たまにしか使わない操作は、「再生」の右の三点のメニューにまとめる。 */}
+              {canEdit && recording.state !== 'RECORDING' && (
+                <Menu position="bottom-end" withinPortal>
+                  <Menu.Target>
+                    <ActionIcon
+                      variant="default"
+                      size="input-sm"
+                      loading={regenerating || reanalyzing || detectingCm || generatingCaptions}
+                      aria-label={t('recordings.moreActions')}
+                    >
+                      <EllipsisVertical size={16} aria-hidden />
+                    </ActionIcon>
+                  </Menu.Target>
+                  <Menu.Dropdown>
+                    {/* 画像の不具合を修正したときなどに、代表画像とプレビュー画像を作り直す (#476)。作り直すまでは、今の画像を出す。 */}
+                    <Menu.Item
+                      leftSection={<RefreshCw size={14} aria-hidden />}
+                      onClick={() =>
+                        regenerate({
+                          variables: { id: recording.id },
+                          onCompleted: (response, errors) => {
+                            if (failed(errors)) {
+                              setError(t('recordings.actionError'));
 
-                        return;
+                              return;
+                            }
+                            setRegenerated({
+                              kind: 'images',
+                              result: response.regenerateRecordingImages ? 'queued' : 'waiting',
+                            });
+                          },
+                          onError: () => setError(t('recordings.actionError')),
+                        })
                       }
-                      setRegenerated({
-                        kind: 'analysis',
-                        result: response.reanalyzeRecording ? 'queued' : 'waiting',
-                      });
-                    },
-                    onError: () => setError(t('recordings.actionError')),
-                  })
-                }
-              >
-                {t('recordings.reanalyze')}
-              </Button>
-              {/* 全体や予約の設定にかかわらず、CM の区間を見分ける。前の区間は置き換える (#1209)。 */}
-              <Button
-                size="xs"
-                variant="subtle"
-                leftSection={<Scissors size={14} aria-hidden />}
-                loading={detectingCm}
-                onClick={() =>
-                  detectCm({
-                    variables: { id: recording.id },
-                    onCompleted: (_response, errors) => {
-                      if (failed(errors)) {
-                        setError(t('recordings.actionError'));
+                    >
+                      {t('recordings.regenerateImages')}
+                    </Menu.Item>
+                    {/* インデックスとドロップなどの集計を、録画のファイルから作り直す。終われば画像も作り直す (#476)。 */}
+                    <Menu.Item
+                      leftSection={<ScanSearch size={14} aria-hidden />}
+                      onClick={() =>
+                        reanalyze({
+                          variables: { id: recording.id },
+                          onCompleted: (response, errors) => {
+                            if (failed(errors)) {
+                              setError(t('recordings.actionError'));
 
-                        return;
+                              return;
+                            }
+                            setRegenerated({
+                              kind: 'analysis',
+                              result: response.reanalyzeRecording ? 'queued' : 'waiting',
+                            });
+                          },
+                          onError: () => setError(t('recordings.actionError')),
+                        })
                       }
-                      setRegenerated(null);
-                      // 変更の通知を待たずに読み直し、待っていることを CM の区間のカードに出す。
-                      refreshCm();
-                    },
-                    onError: () => setError(t('recordings.actionError')),
-                  })
-                }
-              >
-                {t('recordings.detectCm')}
-              </Button>
-              {/* 全体や予約の設定にかかわらず、音声から字幕を自動生成する。前の字幕は置き換える (#1682)。 */}
-              <Button
-                size="xs"
-                variant="subtle"
-                leftSection={<Captions size={14} aria-hidden />}
-                loading={generatingCaptions}
-                onClick={() =>
-                  generateCaptions({
-                    variables: { id: recording.id },
-                    onCompleted: (_response, errors) => {
-                      if (failed(errors)) {
-                        setError(t('recordings.actionError'));
+                    >
+                      {t('recordings.reanalyze')}
+                    </Menu.Item>
+                    {/* 全体や予約の設定にかかわらず、CM の区間を見分ける。前の区間は置き換える (#1209)。 */}
+                    <Menu.Item
+                      leftSection={<Scissors size={14} aria-hidden />}
+                      onClick={() =>
+                        detectCm({
+                          variables: { id: recording.id },
+                          onCompleted: (_response, errors) => {
+                            if (failed(errors)) {
+                              setError(t('recordings.actionError'));
 
-                        return;
+                              return;
+                            }
+                            setRegenerated(null);
+                            // 変更の通知を待たずに読み直し、待っていることを CM の区間のカードに出す。
+                            refreshCm();
+                          },
+                          onError: () => setError(t('recordings.actionError')),
+                        })
                       }
-                      setRegenerated(null);
-                      // 変更の通知を待たずに読み直し、待っていることを字幕のカードに出す。
-                      refreshCaptions();
-                    },
-                    onError: () => setError(t('recordings.actionError')),
-                  })
-                }
-              >
-                {t('recordings.generateCaptions')}
-              </Button>
-              {regenerated !== null && (
-                <Text size="xs" c="dimmed" role="status">
-                  {t(
-                    regenerated.kind === 'images'
-                      ? regenerated.result === 'queued'
-                        ? 'recordings.regenerateQueued'
-                        : 'recordings.regenerateWaiting'
-                      : regenerated.result === 'queued'
-                        ? 'recordings.reanalyzeQueued'
-                        : 'recordings.reanalyzeWaiting',
-                  )}
-                </Text>
+                    >
+                      {t('recordings.detectCm')}
+                    </Menu.Item>
+                    {/* 全体や予約の設定にかかわらず、音声から字幕を自動生成する。前の字幕は置き換える (#1682)。 */}
+                    <Menu.Item
+                      leftSection={<Captions size={14} aria-hidden />}
+                      onClick={() =>
+                        generateCaptions({
+                          variables: { id: recording.id },
+                          onCompleted: (_response, errors) => {
+                            if (failed(errors)) {
+                              setError(t('recordings.actionError'));
+
+                              return;
+                            }
+                            setRegenerated(null);
+                            // 変更の通知を待たずに読み直し、待っていることを字幕のカードに出す。
+                            refreshCaptions();
+                          },
+                          onError: () => setError(t('recordings.actionError')),
+                        })
+                      }
+                    >
+                      {t('recordings.generateCaptions')}
+                    </Menu.Item>
+                  </Menu.Dropdown>
+                </Menu>
               )}
             </Group>
           )}
-          {segments.length > 0 && (
-            <Button
-              leftSection={<Play size={16} fill="currentColor" aria-hidden />}
-              renderRoot={(props) => (
-                <Link
-                  {...props}
-                  to="/play/recording/$recordingId"
-                  params={{ recordingId }}
-                  // 再生から詳細に戻っても、開いた一覧に戻れるよう、一覧のクエリを引き継ぐ (#2146)。
-                  state={listState}
-                />
+          {regenerated !== null && (
+            <Text size="xs" c="dimmed" role="status">
+              {t(
+                regenerated.kind === 'images'
+                  ? regenerated.result === 'queued'
+                    ? 'recordings.regenerateQueued'
+                    : 'recordings.regenerateWaiting'
+                  : regenerated.result === 'queued'
+                    ? 'recordings.reanalyzeQueued'
+                    : 'recordings.reanalyzeWaiting',
               )}
-            >
-              {t('recordings.play')}
-            </Button>
+            </Text>
           )}
+          {/* 外部プレイヤー用の URL は、TS のセグメントを流す。セグメントのない取り込んだ録画では、「再生」ごと出さない。
+              発行した URL はボタンの並びを押し下げないよう、ダイアログで出す。 */}
+          <Modal opened={streamURL.shown} onClose={streamURL.hide} title={t('streamURL.label')}>
+            <ExternalStreamURLResult issued={streamURL.issued} error={streamURL.error} />
+          </Modal>
           {/* 視聴済みは、終わりの近くまで見ると付き、ここで手でも切り替えられる (#2183)。自分だけの記録なので、視聴者にも出す。 */}
           <Button
             variant="default"
@@ -631,26 +757,6 @@ function Recording({ recordingId }: { recordingId: string }) {
           >
             {t(recording.watched ? 'recordings.unmarkWatched' : 'recordings.markWatched')}
           </Button>
-          {/* 外部プレイヤー用の URL は、TS のセグメントを流す。セグメントのない取り込んだ録画では出さない。
-              管理者が外部プレイヤー用の URL を有効にしていなければ出さない (#1755)。 */}
-          {segments.length > 0 && data.systemSettings.externalPlayerUrlsEnabled && (
-            <ExternalStreamURL target={recording.id} />
-          )}
-          {/* 録画を終えた録画を、セグメントをつないだ 1 つのファイルとして保存させる。録画中は長さが決まらないので出さない。
-              管理者が録画のダウンロードを有効にしていなければ出さない (#1762)。 */}
-          {segments.length > 0 &&
-            recording.state !== 'RECORDING' &&
-            data.systemSettings.recordingDownloadsEnabled && (
-              <Button
-                variant="default"
-                leftSection={<Download size={16} aria-hidden />}
-                component="a"
-                href={`${recording.streamUrl}?download=1`}
-                download
-              >
-                {t('recordings.download')}
-              </Button>
-            )}
           {/* ダウンロードした TS と組で使う、TvtPlay の CM のチャプターのファイル (#1737)。CM の区間がなければ、飛ばすところがないので出さない。 */}
           {segments.length > 0 &&
             recording.state !== 'RECORDING' &&
@@ -667,44 +773,39 @@ function Recording({ recordingId }: { recordingId: string }) {
                 {t('recordings.downloadTvtplayChapter')}
               </Button>
             )}
-          {/* 録画を終えた録画を端末に保存し、サーバーにつながらなくても見られるようにする (#480)。 */}
-          {segments.length > 0 &&
-            recording.state !== 'RECORDING' &&
-            recording.recordedUntil != null && (
-              <SaveOfflineButton
-                videoFormat={recording.videoFormat}
-                source={{
-                  id: recording.id,
-                  name: recording.name,
-                  serviceName: recording.service.name,
-                  startAt: recording.startAt,
-                  endAt: recording.endAt,
-                  recordedFrom: recording.recordedFrom,
-                  recordedUntil: recording.recordedUntil,
-                  gaps: recording.gaps,
-                  streamUrl: recording.streamUrl,
-                  // 実況のチャンネルのない局では、過去ログを読まない (設計書 7.4)。
-                  jikkyoCommentsUrl:
-                    recording.service.jikkyo == null ? null : recording.jikkyoCommentsUrl,
-                  files: recording.files,
-                }}
-              />
-            )}
+          {/* オフライン保存している間の進み具合と、失敗の通知 (#480)。保存は「再生」の右の「オフライン保存」から始める。 */}
+          {saveSource !== null && (
+            <SaveOfflineStatus source={saveSource} videoFormat={recording.videoFormat} />
+          )}
         </Stack>
       </Grid.Col>
       <Grid.Col span={{ base: 12, md: 7 }}>
         <Stack>
-          {/* 作品名でほかのサイトを探すリンクは、番組の詳細と同じく、番組名の横のメニューにまとめる。 */}
+          {/* 作品名でほかのサイトを探すリンクは、番組の詳細と同じく、番組名の横のメニューにまとめる。録画の削除もここに入れる。 */}
           <Group gap="xs" wrap="nowrap" align="flex-start" justify="space-between">
             <Title order={2} size="h3">
               <ProgramTitle name={recording.name} />
             </Title>
-            <SearchElsewhereMenu
+            <TitleMenu
               genres={recording.genres}
               workTitle={recording.workTitle}
               anime={recording.animeEpisodes.length > 0}
               service={recording.service}
-            />
+              label={canEdit ? t('recordings.titleMenu') : undefined}
+            >
+              {/* 視聴者には削除の操作を出さない。項目がなく、探すサイトもなければ、メニューごと出さない。 */}
+              {canEdit ? (
+                <Menu.Item
+                  color="red"
+                  leftSection={<Trash2 size={16} aria-hidden />}
+                  // 保護した録画と、録画中の録画は消せない。
+                  disabled={recording.protected || recording.state === 'RECORDING'}
+                  onClick={() => setDeleting(true)}
+                >
+                  {t('recordings.delete')}
+                </Menu.Item>
+              ) : null}
+            </TitleMenu>
           </Group>
           <Group gap="xs">
             <Text size="sm">
@@ -722,11 +823,6 @@ function Recording({ recordingId }: { recordingId: string }) {
             {recording.watched && (
               <Badge color="gray" variant="outline" leftSection={<Check size={12} aria-hidden />}>
                 {t('recordings.watched')}
-              </Badge>
-            )}
-            {recording.protected && (
-              <Badge color="gray" variant="outline" leftSection={<Lock size={12} aria-hidden />}>
-                {t('recordings.protected')}
               </Badge>
             )}
             {/* ジャンルは、番組の詳細と同じく「大分類／中分類」ですべて出す。 */}
@@ -806,6 +902,8 @@ function Recording({ recordingId }: { recordingId: string }) {
             <Stack gap={4}>
               <CardHeading icon={Gauge}>{t('recordings.quality')}</CardHeading>
               <Text size="sm">
+                {/* オフライン保存した録画では保存した大きさを品質の数の前に出す。 */}
+                {offlineMeta !== undefined && `${formatBytes(offlineMeta.size)} ・ `}
                 {t('recordings.qualityCounts', {
                   drops: recording.drops,
                   errors: recording.errors,
@@ -1004,39 +1102,27 @@ function Recording({ recordingId }: { recordingId: string }) {
             </Stack>
           </Card>
           {canEdit && (
-            <Group justify="space-between">
-              <Switch
-                label={t('recordings.protect')}
-                thumbIcon={
-                  recording.protected ? (
-                    <Lock size={10} color="var(--mantine-primary-color-filled)" aria-hidden />
-                  ) : (
-                    <LockOpen size={10} color="var(--mantine-color-gray-6)" aria-hidden />
-                  )
-                }
-                description={t('recordings.protectDescription')}
-                checked={recording.protected}
-                disabled={protecting}
-                onChange={(e) =>
-                  protect({
-                    variables: { id: recording.id, protected: e.currentTarget.checked },
-                    onCompleted: (_response, errors) =>
-                      setError(failed(errors) ? t('recordings.actionError') : null),
-                    onError: () => setError(t('recordings.actionError')),
-                  })
-                }
-              />
-              <Button
-                color="red"
-                variant="subtle"
-                leftSection={<Trash2 size={16} aria-hidden />}
-                // 保護した録画と、録画中の録画は消せない。
-                disabled={recording.protected || recording.state === 'RECORDING'}
-                onClick={() => setDeleting(true)}
-              >
-                {t('recordings.delete')}
-              </Button>
-            </Group>
+            <Switch
+              label={t('recordings.protect')}
+              thumbIcon={
+                recording.protected ? (
+                  <Lock size={10} color="var(--mantine-primary-color-filled)" aria-hidden />
+                ) : (
+                  <LockOpen size={10} color="var(--mantine-color-gray-6)" aria-hidden />
+                )
+              }
+              description={t('recordings.protectDescription')}
+              checked={recording.protected}
+              disabled={protecting}
+              onChange={(e) =>
+                protect({
+                  variables: { id: recording.id, protected: e.currentTarget.checked },
+                  onCompleted: (_response, errors) =>
+                    setError(failed(errors) ? t('recordings.actionError') : null),
+                  onError: () => setError(t('recordings.actionError')),
+                })
+              }
+            />
           )}
           {error !== null && (
             <Alert color="red" role="alert">
@@ -1120,5 +1206,92 @@ function CardHeading({ icon: Icon, children }: { icon: LucideIcon; children: Rea
         {children}
       </Text>
     </Group>
+  );
+}
+
+type SaveButtonsProps = {
+  // downloadHref は、録画を 1 つのファイルとして保存させる URL。ダウンロードを出さないときは null。
+  downloadHref: string | null;
+  saveSource: SaveSource | null;
+  videoFormat: string;
+};
+
+// SaveButtons は、「再生」の右に置く「オフライン保存」(#480) と、その ▾ のメニューの「ダウンロード」。
+// 保存しても見られない端末や録画では、「ダウンロード」をボタンで出す。
+// どちらもできなければ、何も出さない。
+// スマートフォンの幅 (576px 未満) では「再生」と三点のメニューと 1 行に収めるため、ボタンを絵だけにする。
+function SaveButtons({ downloadHref, saveSource, videoFormat }: SaveButtonsProps) {
+  const { t } = useTranslation();
+  const offline = useSaveOffline(saveSource, videoFormat);
+  const narrow = useMatches({ base: true, xs: false });
+  if (!offline.supported) {
+    if (downloadHref === null) {
+      return null;
+    }
+
+    return (
+      <Button
+        variant="default"
+        flex={narrow ? undefined : 1}
+        px={narrow ? 10 : undefined}
+        leftSection={narrow ? undefined : <Download size={16} aria-hidden />}
+        component="a"
+        href={downloadHref}
+        download
+        aria-label={narrow ? t('recordings.download') : undefined}
+      >
+        {narrow ? <Download size={16} aria-hidden /> : t('recordings.download')}
+      </Button>
+    );
+  }
+  // 保存し終えたら、「再生」と同じく、「オフライン保存」を「端末から削除」に入れ替える。
+  const main = offline.stored
+    ? {
+        label: t('offline.remove'),
+        icon: <Trash2 size={16} aria-hidden />,
+        onClick: offline.remove,
+        disabled: false,
+      }
+    : {
+        label: t('offline.save'),
+        icon: <HardDriveDownload size={16} aria-hidden />,
+        onClick: offline.save,
+        disabled: offline.disabled,
+      };
+
+  return (
+    <Button.Group flex={narrow ? undefined : 1}>
+      <Button
+        variant="default"
+        color={offline.stored ? 'red' : undefined}
+        flex={narrow ? undefined : 1}
+        px={narrow ? 10 : undefined}
+        leftSection={narrow ? undefined : main.icon}
+        disabled={main.disabled}
+        onClick={main.onClick}
+        aria-label={narrow ? main.label : undefined}
+      >
+        {narrow ? main.icon : main.label}
+      </Button>
+      {downloadHref !== null && (
+        <Menu position="bottom-end" withinPortal>
+          <Menu.Target>
+            <Button variant="default" px={8} aria-label={t('recordings.saveOptions')}>
+              <ChevronDown size={16} aria-hidden />
+            </Button>
+          </Menu.Target>
+          <Menu.Dropdown>
+            <Menu.Item
+              leftSection={<Download size={16} aria-hidden />}
+              component="a"
+              href={downloadHref}
+              download
+            >
+              {t('recordings.download')}
+            </Menu.Item>
+          </Menu.Dropdown>
+        </Menu>
+      )}
+    </Button.Group>
   );
 }
