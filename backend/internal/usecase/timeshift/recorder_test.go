@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,9 +26,11 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
+	"github.com/SlashNephy/kotatsu/internal/infra/mirakurun"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
+	"github.com/SlashNephy/kotatsu/internal/testutil/faketuner"
 	"github.com/SlashNephy/kotatsu/internal/usecase/recording"
 	"github.com/SlashNephy/kotatsu/internal/usecase/timeshift"
 )
@@ -94,6 +97,14 @@ func (f *fakeTuner) OpenServiceStream(ctx context.Context, _ int64, opts *tuners
 func (f *fakeTuner) cut() {
 	f.down.Store(true)
 	close(f.cutCh)
+}
+
+// openOptions は、ストリームを開いたときに渡された StreamOptions を、開いた順に返す。
+func (f *fakeTuner) openOptions() []tunerserver.StreamOptions {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return append([]tunerserver.StreamOptions{}, f.opts...)
 }
 
 // openTimes は、ストリームを開いた時計の時刻を返す。
@@ -248,17 +259,24 @@ func (e *recorderEnv) newRecorderOn(pool *pgxpool.Pool, tuner recording.StreamOp
 	})
 }
 
-// assign は、地上波の 0 番目のサービスの割り振りを書き、取ったものとして返す。
+// assign は、地上波の 0 番目のサービスの、常に録るタイムシフトの割り振りを書き、取ったものとして返す。
 func (e *recorderEnv) assign(t *testing.T, handedOver bool) *recording.Assignment {
+	t.Helper()
+
+	return e.assignWithPriority(t, handedOver, timeshift.Priority)
+}
+
+// assignWithPriority は、地上波の 0 番目のサービスの、優先度 priority の割り振りを書き、取ったものとして返す。
+func (e *recorderEnv) assignWithPriority(t *testing.T, handedOver bool, priority int32) *recording.Assignment {
 	t.Helper()
 
 	assignmentID := id.New()
 	require.NoError(t, e.q.InsertTimeshiftAssignment(t.Context(), sqlc.InsertTimeshiftAssignmentParams{
-		ID: assignmentID, ServiceID: grService(0), Priority: timeshift.Priority, Now: e.clk.Now(),
+		ID: assignmentID, ServiceID: grService(0), Priority: priority, Now: e.clk.Now(),
 	}))
 
 	return &recording.Assignment{
-		ID: assignmentID, ReservationID: uuid.Nil(), ServiceID: grService(0), Priority: timeshift.Priority, Generation: 0,
+		ID: assignmentID, ReservationID: uuid.Nil(), ServiceID: grService(0), Priority: int(priority), Generation: 0,
 		HandedOver: handedOver, PreviousLeaseExpiresAt: nil,
 	}
 }
@@ -385,10 +403,8 @@ func TestTimeshiftRecorderRotatesChunks(t *testing.T) {
 		_, err = os.Stat(filepath.Join(e.dataDir, kago.IndexLocation(c.id).Path))
 		require.NoError(t, err)
 	}
-	// タイムシフトのストリームは、デコードして、予約の録画にもライブ視聴にも譲る優先度で開く。
-	tuner.mu.Lock()
-	assert.Equal(t, []tunerserver.StreamOptions{{Decode: true, Priority: -1}}, tuner.opts)
-	tuner.mu.Unlock()
+	// 常に録るタイムシフトのストリームは、デコードして、予約の録画にもライブ視聴にも譲る優先度で開く。
+	assert.Equal(t, []tunerserver.StreamOptions{{Decode: true, Priority: -1}}, tuner.openOptions())
 
 	select {
 	case err := <-done:
@@ -488,6 +504,132 @@ func TestTimeshiftRecorderReconnectBackoff(t *testing.T) {
 	assert.Equal(t, wantIntervals, got)
 	// データが届かなければ、チャンクを作らない。
 	assert.Empty(t, chunks(t, e))
+}
+
+// TestTimeshiftRecorderReopensWhenPriorityChanges は、neko が割り振りの優先度を変えたら、チャンクを閉じ、
+// 新しい優先度で、つなぎ直しの間隔を待たずにストリームを開き直すことを確認する (設計書 5.7、#2664)。
+// 割り振りは同じなので、放送中の番組は閉じず、1 つの行のままにする。
+func TestTimeshiftRecorderReopensWhenPriorityChanges(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		from int32
+		to   int32
+	}{
+		{name: "視聴している間だけ録るサービスを管理者が選ぶと、優先度を下げて開き直す", from: timeshift.WatchPriority, to: timeshift.Priority},
+		{name: "管理者が外したサービスの視聴が続いていると、優先度を上げて開き直す", from: timeshift.Priority, to: timeshift.WatchPriority},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := newRecorderEnv(t)
+			tuner := newFakeTuner(e.clk, false)
+			start := e.clk.Now()
+			_, done := session(t, e.newRecorder(tuner), e.assignWithPriority(t, false, tt.from))
+			cc := byte(0)
+			tuner.next(t, eitPFPackets(&cc, 3, 4))
+			e.clk.Advance(time.Minute)
+
+			n, err := e.q.UpdateTimeshiftAssignmentPriority(t.Context(), sqlc.UpdateTimeshiftAssignmentPriorityParams{
+				Priority: tt.to, Now: e.clk.Now(), ServiceID: grService(0),
+			})
+			require.NoError(t, err)
+			require.EqualValues(t, 1, n)
+
+			// 時計を進めていないので、つなぎ直しの間隔を待つなら、開き直さない。
+			require.Eventually(t, func() bool { return len(tuner.openOptions()) == 2 }, waitTimeout, time.Millisecond)
+			assert.Equal(t, []tunerserver.StreamOptions{
+				{Decode: true, Priority: int(tt.from)}, {Decode: true, Priority: int(tt.to)},
+			}, tuner.openOptions())
+
+			// 開き直したストリームを、次のチャンクに録り続ける。同じ番組のままなので、番組の行は足さない。
+			tuner.next(t, eitPFPackets(&cc, 3, 4))
+			got := chunks(t, e)
+			require.Len(t, got, 2)
+			require.NotNil(t, got[0].endedAt)
+			assert.True(t, start.Add(time.Minute).Equal(*got[0].endedAt), "the first chunk ended at %s", *got[0].endedAt)
+			assert.Nil(t, got[1].endedAt)
+			gotPrograms := programs(t, e)
+			require.Len(t, gotPrograms, 1)
+			assert.Nil(t, gotPrograms[0].endedAt)
+			select {
+			case err := <-done:
+				require.FailNow(t, "the session returned while streaming", "%v", err)
+			default:
+			}
+		})
+	}
+}
+
+// countingOpener は、inner でストリームを開き、開けた回数を数える。
+type countingOpener struct {
+	inner  recording.StreamOpener
+	opened atomic.Int64
+}
+
+var _ recording.StreamOpener = new(countingOpener)
+
+func (o *countingOpener) OpenServiceStream(ctx context.Context, serviceID int64, opts *tunerserver.StreamOptions) (io.ReadCloser, error) {
+	stream, err := o.inner.OpenServiceStream(ctx, serviceID, opts)
+	if err == nil {
+		o.opened.Add(1)
+	}
+
+	return stream, err
+}
+
+// TestTimeshiftRecorderTunerTakeover は、タイムシフトのストリームが持つチューナーを、どの優先度の利用者が奪えるかを、
+// チューナーの奪い合いを再現する偽チューナーサーバーで確認する (設計書 1.6、#2664)。
+// 視聴している間だけ録るタイムシフトは、録画と競合した録画には譲り、ほかの視聴と EPG の収集には譲らない。
+// 常に録るタイムシフトは、今までどおり視聴にも譲る。
+// 地上波のチューナー 2 本のうち、1 本を録画が、もう 1 本をタイムシフトが使っている状態で、3 つ目のチャンネルを開く。
+func TestTimeshiftRecorderTunerTakeover(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		timeshift int32
+		contender int
+		wantTaken bool
+	}{
+		{name: "視聴している間だけ録るタイムシフトは、録画に譲る", timeshift: timeshift.WatchPriority, contender: 2, wantTaken: true},
+		{name: "視聴している間だけ録るタイムシフトは、競合した録画に譲る", timeshift: timeshift.WatchPriority, contender: 1, wantTaken: true},
+		{name: "視聴している間だけ録るタイムシフトは、ほかの視聴に譲らない", timeshift: timeshift.WatchPriority, contender: 0, wantTaken: false},
+		{name: "視聴している間だけ録るタイムシフトは、EPG の収集に譲らない", timeshift: timeshift.WatchPriority, contender: -1, wantTaken: false},
+		{name: "常に録るタイムシフトは、録画に譲る", timeshift: timeshift.Priority, contender: 2, wantTaken: true},
+		{name: "常に録るタイムシフトは、競合した録画に譲る", timeshift: timeshift.Priority, contender: 1, wantTaken: true},
+		{name: "常に録るタイムシフトは、視聴に譲る", timeshift: timeshift.Priority, contender: 0, wantTaken: true},
+		{name: "常に録るタイムシフトは、EPG の収集に譲らない", timeshift: timeshift.Priority, contender: -1, wantTaken: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := newRecorderEnv(t)
+			server := httptest.NewServer(faketuner.New(faketuner.DefaultOptions(testNow(), nil)))
+			t.Cleanup(server.Close)
+			client, err := mirakurun.New(&mirakurun.Options{URL: server.URL})
+			require.NoError(t, err)
+
+			recordingStream, err := client.OpenServiceStream(t.Context(), grService(1), &tunerserver.StreamOptions{Decode: true, Priority: 2})
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = recordingStream.Close() })
+			opener := &countingOpener{inner: client, opened: atomic.Int64{}}
+			session(t, e.newRecorder(opener), e.assignWithPriority(t, false, tt.timeshift))
+			require.Eventually(t, func() bool { return opener.opened.Load() == 1 }, waitTimeout, time.Millisecond)
+
+			contender, err := client.OpenServiceStream(t.Context(), grService(2), &tunerserver.StreamOptions{Decode: true, Priority: tt.contender})
+			if !tt.wantTaken {
+				require.ErrorIs(t, err, tunerserver.ErrTunerUnavailable)
+
+				return
+			}
+			require.NoError(t, err)
+			require.NoError(t, contender.Close())
+		})
+	}
 }
 
 // TestTimeshiftRecorderRecordsPrograms は、EIT[p/f] の放送中の番組が替わった時刻を、timeshift_programs に記録することを確認する。

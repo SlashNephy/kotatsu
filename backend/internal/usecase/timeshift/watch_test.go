@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
@@ -118,6 +119,86 @@ func TestSchedulerWatchedKeepsConfiguredChannels(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, e.channelExists(t, 0), "管理者の設定したチャンネルは消さない")
 	assert.False(t, e.channelExists(t, 1), "設定を切ったら、視聴している間だけ録るチャンネルを消す")
+}
+
+// TestSchedulerWatchedPriority は、視聴している間だけ録るサービスの割り振りだけを、ライブ視聴と同じ優先度にすることを確認する
+// (設計書 1.6、#2664)。行の種類が変わったら、割り振りは残したまま、優先度だけを変える。
+func TestSchedulerWatchedPriority(t *testing.T) {
+	t.Parallel()
+
+	e := newEnv(t)
+	e.setWhileWatching(t, true)
+	e.configure(t, 0)
+	// 管理者が選んだ 0 番目と、選んでいない 2 番目を視聴する。
+	for _, service := range []int{0, 2} {
+		_, err := e.watch(t, service)
+		require.NoError(t, err)
+	}
+	assignmentIDs := func() map[int64]uuid.UUID {
+		rows, err := e.q.ListTimeshiftAssignments(t.Context())
+		require.NoError(t, err)
+		got := make(map[int64]uuid.UUID, len(rows))
+		for _, row := range rows {
+			got[row.ServiceID] = row.ID
+		}
+
+		return got
+	}
+	var created map[int64]uuid.UUID
+
+	steps := []struct {
+		name              string
+		prepare           func()
+		wantReprioritized int
+		wantChanged       bool
+		want              map[int64]int32
+	}{
+		{
+			name:              "管理者が選んだサービスは、視聴していても常に録る優先度にし、視聴している間だけ録るサービスは視聴と同じ優先度にする",
+			prepare:           func() {},
+			wantReprioritized: 0, wantChanged: true,
+			want: map[int64]int32{grService(0): timeshift.Priority, grService(2): timeshift.WatchPriority},
+		},
+		{
+			name:              "視聴している間だけ録るサービスを管理者が選ぶと、優先度を下げる",
+			prepare:           func() { created = assignmentIDs(); e.configure(t, 2) },
+			wantReprioritized: 1, wantChanged: false,
+			want: map[int64]int32{grService(0): timeshift.Priority, grService(2): timeshift.Priority},
+		},
+		{
+			name:              "変わらなければ、優先度を書き直さない",
+			prepare:           func() {},
+			wantReprioritized: 0, wantChanged: false,
+			want: map[int64]int32{grService(0): timeshift.Priority, grService(2): timeshift.Priority},
+		},
+		{
+			name: "管理者が外したサービスの視聴が続いていれば、視聴している間だけ録るサービスに戻し、優先度を上げる",
+			prepare: func() {
+				_, err := e.q.DeleteTimeshiftChannel(t.Context(), grService(2))
+				require.NoError(t, err)
+			},
+			wantReprioritized: 1, wantChanged: false,
+			want: map[int64]int32{grService(0): timeshift.Priority, grService(2): timeshift.WatchPriority},
+		},
+	}
+	// 各段階は前の段階の結果に続くので、サブテストにしない。
+	for _, st := range steps {
+		st.prepare()
+		before := channelVersion(t, e.pool)
+
+		result, err := e.scheduler.RunOnce(t.Context())
+		require.NoError(t, err, st.name)
+
+		assert.Equal(t, st.wantReprioritized, result.Reprioritized, st.name)
+		assert.Equal(t, st.want, assignedPriorities(t, e.pool), st.name)
+		if st.wantChanged {
+			assert.Greater(t, channelVersion(t, e.pool), before, st.name)
+		} else {
+			// 優先度を変えただけなら、割り振りを取る mikan を起こさない。録っている mikan は、割り振りを確認するときに気づく。
+			assert.Equal(t, before, channelVersion(t, e.pool), st.name)
+		}
+	}
+	assert.Equal(t, created, assignmentIDs(), "優先度が変わっても、割り振りを消して書き直さない")
 }
 
 func TestWatchesTrack(t *testing.T) {

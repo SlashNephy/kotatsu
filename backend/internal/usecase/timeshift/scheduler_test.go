@@ -67,8 +67,21 @@ func assignedServices(t *testing.T, pool *pgxpool.Pool) []int64 {
 	require.NoError(t, err)
 	got := make([]int64, 0, len(rows))
 	for _, row := range rows {
-		assert.EqualValues(t, timeshift.Priority, row.Priority)
 		got = append(got, row.ServiceID)
+	}
+
+	return got
+}
+
+// assignedPriorities は、割り振りのあるサービスの ID から、割り振りの優先度への対応を返す。
+func assignedPriorities(t *testing.T, pool *pgxpool.Pool) map[int64]int32 {
+	t.Helper()
+
+	rows, err := sqlc.New(pool).ListTimeshiftAssignments(t.Context())
+	require.NoError(t, err)
+	got := make(map[int64]int32, len(rows))
+	for _, row := range rows {
+		got[row.ServiceID] = row.Priority
 	}
 
 	return got

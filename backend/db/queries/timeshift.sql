@@ -86,6 +86,12 @@ SELECT * FROM timeshift_assignments ORDER BY created_at, id;
 INSERT INTO timeshift_assignments (id, service_id, priority, state, generation, holder, lease_expires_at, created_at, updated_at)
 VALUES (@id, @service_id, @priority, 'waiting', 0, NULL, NULL, @now, @now);
 
+-- name: UpdateTimeshiftAssignmentPriority :execrows
+-- neko が、割り振りの優先度を変える。視聴している間だけ録るサービスを管理者が選んだときと、その逆のときに変わる (#2664)。
+-- 録っている mikan は、優先度が変わったことを見て、ストリームを新しい優先度で開き直す。
+UPDATE timeshift_assignments SET priority = @priority, updated_at = @now
+WHERE service_id = @service_id AND priority <> @priority;
+
 -- name: DeleteTimeshiftAssignment :execrows
 -- neko が、チューナーを渡すため、またはチャンネルの設定がなくなったために、割り振りを取り消す。状態によらず消す。
 DELETE FROM timeshift_assignments WHERE service_id = @service_id;
@@ -120,6 +126,11 @@ WHERE id = @id AND generation = @generation AND holder = @holder AND state IN ('
 -- name: TimeshiftAssignmentExists :one
 -- 割り振りが残っているかどうか。neko が取り消すと、割り振りは消える。
 SELECT EXISTS (SELECT 1 FROM timeshift_assignments WHERE id = @id);
+
+-- name: GetTimeshiftAssignmentPriority :one
+-- 割り振りの今の優先度。録っている mikan が、割り振りが消えていないかと、優先度が変わっていないかを確認するのに使う。
+-- neko が取り消すと割り振りは消えるので、行を返さない。
+SELECT priority FROM timeshift_assignments WHERE id = @id;
 
 -- name: MarkTimeshiftHandover :execrows
 -- 止まる mikan が、割り振りに引き継ぎ待ちのマークを付ける (設計書 5.4)。

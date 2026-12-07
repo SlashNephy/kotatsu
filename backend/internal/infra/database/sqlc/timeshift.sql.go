@@ -304,6 +304,19 @@ func (q *Queries) GetOpenTimeshiftProgram(ctx context.Context, serviceID int64) 
 	return i, err
 }
 
+const getTimeshiftAssignmentPriority = `-- name: GetTimeshiftAssignmentPriority :one
+SELECT priority FROM timeshift_assignments WHERE id = $1
+`
+
+// 割り振りの今の優先度。録っている mikan が、割り振りが消えていないかと、優先度が変わっていないかを確認するのに使う。
+// neko が取り消すと割り振りは消えるので、行を返さない。
+func (q *Queries) GetTimeshiftAssignmentPriority(ctx context.Context, id uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, getTimeshiftAssignmentPriority, id)
+	var priority int32
+	err := row.Scan(&priority)
+	return priority, err
+}
+
 const getTimeshiftAssignmentStream = `-- name: GetTimeshiftAssignmentStream :one
 SELECT generation, stream_generation FROM timeshift_assignments WHERE id = $1
 `
@@ -1341,6 +1354,27 @@ func (q *Queries) TouchTimeshiftWatch(ctx context.Context, arg TouchTimeshiftWat
 	var started bool
 	err := row.Scan(&started)
 	return started, err
+}
+
+const updateTimeshiftAssignmentPriority = `-- name: UpdateTimeshiftAssignmentPriority :execrows
+UPDATE timeshift_assignments SET priority = $1, updated_at = $2
+WHERE service_id = $3 AND priority <> $1
+`
+
+type UpdateTimeshiftAssignmentPriorityParams struct {
+	Priority  int32
+	Now       time.Time
+	ServiceID int64
+}
+
+// neko が、割り振りの優先度を変える。視聴している間だけ録るサービスを管理者が選んだときと、その逆のときに変わる (#2664)。
+// 録っている mikan は、優先度が変わったことを見て、ストリームを新しい優先度で開き直す。
+func (q *Queries) UpdateTimeshiftAssignmentPriority(ctx context.Context, arg UpdateTimeshiftAssignmentPriorityParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateTimeshiftAssignmentPriority, arg.Priority, arg.Now, arg.ServiceID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const upsertTimeshiftChannel = `-- name: UpsertTimeshiftChannel :exec
