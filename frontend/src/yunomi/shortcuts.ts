@@ -24,6 +24,11 @@ export const defaultKeymap: Keymap = {
   // Alt+← (戻る) や Ctrl+← (単語の移動) は、ブラウザや OS とぶつかるので、Shift で大きく動かす (#498)。
   seekBackwardLong: ['Shift+ArrowLeft'],
   seekForwardLong: ['Shift+ArrowRight'],
+  // a (again) で、少し戻してゆっくり聞き直す (#2614)。
+  replaySlowly: ['a'],
+  // > (Shift+.) で再生速度を 1 つ速くし、< (Shift+,) で 1 つ遅くする (#2615)。
+  playbackRateUp: ['>'],
+  playbackRateDown: ['<'],
   toggleCaptions: ['c'],
   toggleMute: ['m'],
   toggleFullscreen: ['f'],

@@ -717,7 +717,11 @@
       "showAll": "すべての番組を表示する"
     },
     "pastDate": "過去の日",
-    "recorded": "録画あり"
+    "recorded": "録画あり",
+    "program": {
+      "until": "{{time}}まで",
+      "reserved": "{{end}}、録画予約済み"
+    }
   },
   "genre": {
     "0": "ニュース・報道",
@@ -1629,6 +1633,9 @@
       "seekForwardLong": "30 秒進む",
       "seekBackward15": "15 秒戻る",
       "seekForward15": "15 秒進む",
+      "replaySlowly": "少し戻してゆっくり聞き直す",
+      "playbackRateUp": "再生速度を 1 つ速くする",
+      "playbackRateDown": "再生速度を 1 つ遅くする",
       "seekTo": "指定の位置へ移る",
       "toggleCaptions": "字幕の表示を切り替える",
       "toggleJikkyo": "実況の表示を切り替える",
@@ -1680,6 +1687,8 @@
       "seekBackward15": "-15 秒",
       "seekForward15": "+15 秒",
       "fastForward": "早回し {{rate}}x",
+      "replaySlowly": "聞き直し {{rate}}x",
+      "playbackRate": "再生速度 {{rate}}x",
       "dataBroadcastOn": "データ放送を表示",
       "dataBroadcastOff": "データ放送を隠す",
       "captured": "画像を保存しました",

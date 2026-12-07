@@ -727,7 +727,11 @@
       "showAll": "Show all programs"
     },
     "pastDate": "Past date",
-    "recorded": "Recorded"
+    "recorded": "Recorded",
+    "program": {
+      "until": "Until {{time}}",
+      "reserved": "{{end}}, recording reserved"
+    }
   },
   "genre": {
     "0": "News/Reports",
@@ -1699,6 +1703,9 @@
       "seekForwardLong": "Forward 30 seconds",
       "seekBackward15": "Back 15 seconds",
       "seekForward15": "Forward 15 seconds",
+      "replaySlowly": "Go back a little and replay slowly",
+      "playbackRateUp": "Increase playback speed",
+      "playbackRateDown": "Decrease playback speed",
       "seekTo": "Seek to position",
       "toggleCaptions": "Toggle captions",
       "toggleJikkyo": "Toggle live comments",
@@ -1750,6 +1757,8 @@
       "seekBackward15": "-15 s",
       "seekForward15": "+15 s",
       "fastForward": "Fast-forwarding {{rate}}x",
+      "replaySlowly": "Replaying {{rate}}x",
+      "playbackRate": "Speed {{rate}}x",
       "dataBroadcastOn": "Data broadcasting shown",
       "dataBroadcastOff": "Data broadcasting hidden",
       "captured": "Image saved",

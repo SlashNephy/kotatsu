@@ -5,3 +5,13 @@
     display: none;
   }
 }
+
+/* 番組の枠は隙間なく並び、外側に描くフォーカスの輪は、隣の枠の下に隠れる。枠の内側に描く (#2560)。 */
+.program:focus-visible {
+  outline-offset: -2px;
+}
+
+/* 録画予約した番組は、枠の内側の赤い線 (2px) と重ならないよう、その内側に描く。 */
+.program[data-reserved]:focus-visible {
+  outline-offset: -4px;
+}
