@@ -254,6 +254,33 @@ export function visibleRange(
   return { start, end: Math.max(start, lo) };
 }
 
+// renderedIndexes は、カラムで描く番組の添字を、小さい順に返す。見えている範囲 [start, end) に、フォーカスのある番組 (keep) と
+// その前後の番組を足す。フォーカスのある番組は、スクロールで見えている範囲を出ても描き続けて、フォーカスを保つ (#2560)。
+// 前後の番組も描くのは、Tab と Shift+Tab で、時刻の順で隣の番組へ移れるようにするため。keep は、なければ -1。
+export function renderedIndexes(
+  range: { start: number; end: number },
+  keep: number,
+  length: number,
+): number[] {
+  const indexes: number[] = [];
+  const kept = keep < 0 ? [] : [keep - 1, keep, keep + 1].filter((i) => i >= 0 && i < length);
+  for (const i of kept) {
+    if (i < range.start) {
+      indexes.push(i);
+    }
+  }
+  for (let i = range.start; i < range.end; i++) {
+    indexes.push(i);
+  }
+  for (const i of kept) {
+    if (i >= Math.max(range.start, range.end)) {
+      indexes.push(i);
+    }
+  }
+
+  return indexes;
+}
+
 // dateOf は、放送日の始まりの時刻を YYYY-MM-DD (表示のタイムゾーン) にする。
 export function dateOf(time: number): string {
   return new Date(time + zoneOffset(time)).toISOString().slice(0, 10);
