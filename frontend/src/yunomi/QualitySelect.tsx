@@ -12,6 +12,7 @@ import { useVirtualSurroundSetting } from './useVirtualSurround';
 import { decoded, forked, original, type KyusuAudio, type PlaybackRoute } from './route';
 import { autoQuality } from './autoQuality';
 import { audioStep } from './networkQuality';
+import { playbackRates } from './playbackRate';
 import { settingsComboboxProps } from './settingsMenu';
 
 // passthrough は、BS4K の映像を変換せずに送る kyusu の画質の名前 (#806)。
@@ -321,9 +322,6 @@ export function KyusuAudioSelect({
   );
 }
 
-// rates は、選べる再生速度。
-const rates = ['0.75', '1', '1.25', '1.5', '2'];
-
 // RateSelect は、録画の再生速度のメニュー (設計書 7.5)。
 export function RateSelect({
   value,
@@ -340,7 +338,7 @@ export function RateSelect({
       size="xs"
       comboboxProps={settingsComboboxProps}
       allowDeselect={false}
-      data={rates.map((rate) => ({ value: rate, label: `${rate}x` }))}
+      data={playbackRates.map((rate) => ({ value: String(rate), label: `${rate}x` }))}
       value={String(value)}
       onChange={(next) => {
         if (next !== null) {

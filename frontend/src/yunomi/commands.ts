@@ -17,6 +17,9 @@ export type PlayerCommandArgs = {
   seekForward15: [];
   // replaySlowly は、少し戻し、ゆっくりした速さで数秒だけ再生する (#2614)。聞き逃した台詞を聞き直す。
   replaySlowly: [];
+  // playbackRateUp と playbackRateDown は、再生速度を選択肢の 1 つ速いものか遅いものにする (#2615)。端ではそのままにする。
+  playbackRateUp: [];
+  playbackRateDown: [];
   // seekTo は、録画の始まり (ライブのバッファでは、バッファの始まり) からの秒の位置へ移る。
   seekTo: [seconds: number];
   toggleCaptions: [];
@@ -83,6 +86,8 @@ export const playerCommands: Readonly<Record<PlayerCommandId, PlayerCommandDefin
   seekBackward15: { repeatable: true },
   seekForward15: { repeatable: true },
   replaySlowly: { repeatable: false },
+  playbackRateUp: { repeatable: false },
+  playbackRateDown: { repeatable: false },
   seekTo: { repeatable: false },
   toggleCaptions: { repeatable: false },
   toggleJikkyo: { repeatable: false },
