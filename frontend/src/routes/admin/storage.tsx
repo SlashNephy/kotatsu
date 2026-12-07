@@ -25,7 +25,7 @@ import type {
 import type { storageQuery } from './__generated__/storageQuery.graphql';
 
 export const Route = createFileRoute('/admin/storage')({
-  staticData: { narrow: true },
+  staticData: { narrow: true, settingsNav: true },
   component: StoragePage,
 });
 

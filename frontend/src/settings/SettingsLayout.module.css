@@ -1,0 +1,28 @@
+/* 狭い画面では左の一覧を出さず、設定の各画面だけを出す。各画面の「設定に戻る」のリンクでメニューに戻る。 */
+.nav {
+  display: none;
+}
+
+/* 広い画面 (Mantine の md 以上) では、左に設定の一覧、右に開いた画面を並べる (設計書 10.3)。 */
+/* 一覧は本文を送っても見えるよう、ヘッダーの下に留める。項目が画面の高さを超えたら、一覧だけを送る。 */
+@media (min-width: 62em) {
+  .layout {
+    display: grid;
+    grid-template-columns: 15rem minmax(0, 1fr);
+    gap: var(--mantine-spacing-xl);
+    align-items: start;
+  }
+
+  .nav {
+    display: block;
+    position: sticky;
+    top: calc(var(--app-shell-header-offset, 0rem) + var(--mantine-spacing-md));
+    max-height: calc(100dvh - var(--app-shell-header-offset, 0rem) - 2 * var(--mantine-spacing-md));
+    overflow-y: auto;
+  }
+}
+
+/* 入力欄とスイッチが並ぶ画面は、右の幅を狭くし、説明の文はカードの幅で折り返す。テーブルやログの画面は、右の幅いっぱいに広げる。 */
+.pane[data-narrow] > * {
+  max-width: var(--narrow-width);
+}

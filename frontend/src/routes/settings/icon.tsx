@@ -6,7 +6,7 @@ import { useDocumentTitle } from '../../futon';
 import { AppIconSettings } from '../../settings/AppIconSettings';
 
 export const Route = createFileRoute('/settings/icon')({
-  staticData: { narrow: true },
+  staticData: { narrow: true, settingsNav: true },
   component: IconSettingsPage,
 });
 
@@ -17,7 +17,8 @@ function IconSettingsPage() {
 
   return (
     <Stack gap="md">
-      <Anchor component={Link} to="/settings" size="sm">
+      {/* 広い画面では左の設定の一覧で移れるので、メニューに戻るリンクは隠す。 */}
+      <Anchor component={Link} to="/settings" size="sm" hiddenFrom="md">
         {t('settings.back')}
       </Anchor>
       <Title order={2}>{t('settings.pages.icon.title')}</Title>

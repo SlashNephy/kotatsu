@@ -31,7 +31,7 @@ import type { recordingMutation } from './__generated__/recordingMutation.graphq
 import type { CMDetector, recordingQuery } from './__generated__/recordingQuery.graphql';
 
 export const Route = createFileRoute('/admin/recording')({
-  staticData: { narrow: true },
+  staticData: { narrow: true, settingsNav: true },
   component: RecordingPage,
 });
 

@@ -14,7 +14,8 @@ export function AdminPage({ title, children }: { title: string; children: ReactN
 
   return (
     <Stack gap="md">
-      <Anchor component={Link} to="/settings" size="sm">
+      {/* 広い画面では左の設定の一覧で移れるので、メニューに戻るリンクは隠す。 */}
+      <Anchor component={Link} to="/settings" size="sm" hiddenFrom="md">
         {t('settings.back')}
       </Anchor>
       <Title order={2}>{title}</Title>

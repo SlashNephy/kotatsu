@@ -29,7 +29,7 @@ import type { backupQuery } from './__generated__/backupQuery.graphql';
 import type { backupRunMutation } from './__generated__/backupRunMutation.graphql';
 
 export const Route = createFileRoute('/admin/backup')({
-  staticData: { narrow: true },
+  staticData: { narrow: true, settingsNav: true },
   component: BackupPage,
 });
 
