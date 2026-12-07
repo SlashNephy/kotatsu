@@ -61,6 +61,7 @@ import { useLiveScrambled } from './useLiveScrambled';
 import { usePlayerEvent, type PlayerSnapshot } from './playerState';
 import { useLiveCatchUp, useLowLatency } from './liveCatchUp';
 import { usePlayerAudio } from './usePlayerAudio';
+import { usePictureInPictureReturn } from './usePictureInPictureReturn';
 import { TsPlayer } from './TsPlayer';
 import { DecodePlayer } from './DecodePlayer';
 import { usePlaybackRoute } from './usePlaybackRoute';
@@ -426,6 +427,9 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   // 一時停止したら、放送から遅れる。ブラウザ内での変換では、長く止めていたら再開するときに読み直す。
   // kyusu の経路は、プレイヤーが読み直す (設計書 7.3)。どちらの経路でも、遅れている間は「ライブに戻る」で読み直せる (#449)。
   const reload = () => setSession((n) => n + 1);
+  // 別のウィンドウから戻した映像は、フレームの通知が止まったままになるので、読み直す (#2611)。
+  // 読み直すと再生を始めるので、一時停止している間は待ち、再生を始めたところで読み直す。
+  usePictureInPictureReturn(pip.container !== null, reload, media);
   // tenban が止まる前に通知してきたら、ブラウザ内での変換では、新しい接続を張ってから切り替える (#1085)。
   // kyusu の経路は、セグメントごとに読むので、止まる tenban を避けて次のセグメントを読む。つなぎ直さなくてよい。
   const drains = useStreamsDrains();
