@@ -36,13 +36,15 @@ export type GuideProgram = {
   // labelAt は、枠に書く開始の時刻。省くと startAt を書く。
   // 1 つのチャンネルの番組表は、番組を今日の放送日へずらして置くので、元の開始時刻を渡す (#2337)。
   labelAt?: number;
+  // labelEndAt は、説明に入れる終了の時刻。省くと endAt を使う。labelAt と同じ理由で、ずらす前の終了時刻を渡す (#2560)。
+  labelEndAt?: number;
   endUndecided: boolean;
   name: string;
   // genre は、番組の最初のジャンル。枠の色を決める。
   genre: GuideGenre | undefined;
   // shared は、サブチャンネルで、元のサービスと同じ番組を流していること。枠を薄くし、番組名を出さない。
   shared: boolean;
-  // reserved は、有効な録画予約があること。枠を赤で囲む。
+  // reserved は、有効な録画予約があること。枠を赤で囲み、ボタンの説明にも入れる。
   reserved: boolean;
   // watchReserved は、ログイン中のユーザーが視聴予約したこと。時刻の前にベルのマークを出す (設計書 4.8)。
   watchReserved: boolean;
@@ -423,6 +425,7 @@ export function GuideGrid({
             boxes={columnBoxes[item.index]!}
             left={axisWidth + item.start}
             width={item.size}
+            height={height}
             // 横の仮想化で外れたカラムでは、フォーカスのある番組とその前後だけを描く。
             visibleFrom={item.visible ? visibleFrom : 0}
             visibleTo={item.visible ? visibleTo : 0}
@@ -546,6 +549,7 @@ type ColumnProps = {
   boxes: ProgramBox[];
   left: number;
   width: number;
+  height: number;
   visibleFrom: number;
   visibleTo: number;
   // focusedProgram は、このカラムにある、フォーカスのある番組の ID。見えている範囲を出ても描く。
@@ -562,6 +566,7 @@ function GuideColumnView({
   boxes,
   left,
   width,
+  height,
   visibleFrom,
   visibleTo,
   focusedProgram,
@@ -580,12 +585,29 @@ function GuideColumnView({
   );
 
   return (
-    <>
+    // カラムの番組を、局 (1 つのチャンネルの番組表では日付) の名前を付けたグループにまとめる (#2560)。
+    // 番組のボタンの名前には局と日付を入れず、どのカラムの番組かは、このグループの名前で伝える。
+    // 見出しは、横の仮想化で外れると描かないので、aria-labelledby で結ばず、名前を直に付ける。
+    <div
+      role="group"
+      aria-label={toHalfWidth(column.name)}
+      style={{ position: 'absolute', top: 0, left, width, height }}
+    >
       {indexes.map((index) => {
         const program = column.programs[index]!;
         const box = boxes[index]!;
         // 重なる番組は、カラムの幅を分けて横に並べる。
         const laneWidth = width / layout.laneCounts[index]!;
+        // 説明には、終了の時刻と、録画予約してあることを入れる。開始の時刻と番組名は、ボタンの名前 (中の文字) にある。
+        // メインチャンネルと同じ番組は、中に文字を描かないので、開始の時刻と「同じ番組」の文言を名前にする。
+        const sharedName = program.shared
+          ? t('guide.sharedProgram', { name: toHalfWidth(splitProgramMarks(program.name).name) })
+          : undefined;
+        const end = program.endUndecided
+          ? t('guide.detail.endUndecided')
+          : t('guide.program.until', {
+              time: guideTime(program.labelEndAt ?? program.endAt, extendedHours),
+            });
 
         return (
           <UnstyledButton
@@ -595,17 +617,17 @@ function GuideColumnView({
             className={classes.program}
             onClick={() => onSelect(program.id)}
             onFocus={() => onFocusProgram(program.id)}
-            title={
-              program.shared
-                ? t('guide.sharedProgram', {
-                    name: toHalfWidth(splitProgramMarks(program.name).name),
-                  })
-                : toHalfWidth(splitProgramMarks(program.name).name)
+            aria-label={
+              sharedName === undefined
+                ? undefined
+                : `${guideTime(program.labelAt ?? program.startAt, extendedHours)} ${sharedName}`
             }
+            aria-description={program.reserved ? t('guide.program.reserved', { end }) : end}
+            title={sharedName ?? toHalfWidth(splitProgramMarks(program.name).name)}
             style={{
               position: 'absolute',
               top: box.top,
-              left: left + laneWidth * layout.lanes[index]!,
+              left: laneWidth * layout.lanes[index]!,
               width: laneWidth,
               height: box.height,
               overflow: 'hidden',
@@ -664,7 +686,7 @@ function GuideColumnView({
           </UnstyledButton>
         );
       })}
-    </>
+    </div>
   );
 }
 

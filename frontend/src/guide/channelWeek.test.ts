@@ -142,6 +142,21 @@ describe('channelWeekColumns on the days the clocks change', () => {
     ]);
   });
 
+  test('説明に入れる終了の時刻は、今日の放送日へずらす前の終了時刻にする (#2560)', () => {
+    setTimeZone('Europe/London');
+    const programs = [
+      program('0 時半から 2 時半まで', at('2026-03-29T00:30:00+00:00'), 60),
+      program('3 時半', at('2026-03-29T03:30:00+01:00'), 30),
+    ];
+
+    const columns = channelWeekColumns(at('2026-03-27T12:00:00+00:00'), 'S', String, programs, 2);
+
+    expect(columns[1]?.programs.map((p) => new Date(p.labelEndAt ?? 0).toISOString())).toEqual([
+      '2026-03-29T01:30:00.000Z',
+      '2026-03-29T03:00:00.000Z',
+    ]);
+  });
+
   test('夏時間が終わる日は、2 回ある時間帯の番組を同じ位置に並べ、3 時台の番組も今日の放送日に収める', () => {
     setTimeZone('Europe/London');
     // 今日は 2026-10-23 (金)。10/24 の放送日は 10/25 の 4 時 (GMT) までの 25 時間になる。

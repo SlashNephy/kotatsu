@@ -13,7 +13,7 @@ export type ChannelDay = GuideColumn & {
 
 // channelWeekColumns は、1 つのチャンネルの番組を、今日から days 日分の放送日ごとのカラムに分ける。
 // 番組表 (GuideGrid) は、すべてのカラムが同じ時間帯 (今日の放送日) を共有するので、各カラムの番組を、今日の放送日の
-// 同じ壁時計の時刻の位置へずらす。枠に書く時刻は、元の開始時刻から求める (labelAt)。放送日をまたぐ番組は、始まった日のカラムに入れる。
+// 同じ壁時計の時刻の位置へずらす。枠に書く時刻は、元の開始時刻から求める (labelAt)。ボタンの説明に入れる終了の時刻も、元の終了時刻にする (labelEndAt)。放送日をまたぐ番組は、始まった日のカラムに入れる。
 // 夏時間の切り替えの日は、放送日が 23 時間か 25 時間になるので、一定の時間だけずらすと、切り替えた後の番組の位置がずれる (#2337)。
 // 時計を進めて飛ばした時間帯は、カラムでは空く。時計を戻して 2 回ある時間帯の番組は、同じ位置に横に並ぶ。
 export function channelWeekColumns(
@@ -52,7 +52,12 @@ export function channelWeekColumns(
     };
     const dayPrograms = programs
       .filter((program) => program.startAt >= window.from && program.startAt < window.to)
-      .map((program) => ({ ...program, ...moved(program), labelAt: program.startAt }))
+      .map((program) => ({
+        ...program,
+        ...moved(program),
+        labelAt: program.startAt,
+        labelEndAt: program.endAt,
+      }))
       // 2 回ある時間帯の番組は、移すと元の順に並ばないので、配置 (layoutColumn) のために、開始の順に並べ直す。
       .sort((a, b) => a.startAt - b.startAt);
     // 日ごとに EPG が届いている時刻が違うので、カラムごとに、まだ届いていない時間帯を案内する。
