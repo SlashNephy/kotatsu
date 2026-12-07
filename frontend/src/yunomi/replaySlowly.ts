@@ -18,6 +18,8 @@ const replaySeekMargin = 1;
 export type ReplayRange = {
   from: number;
   until: number;
+  // entered は、戻るシークが着いて、再生位置が区間に入ったことがあるか。入ってから出たら、区間をなくす。
+  entered: boolean;
 };
 
 // replaying は、position が聞き直しの区間の中かを返す。
@@ -32,19 +34,24 @@ export function replayRate(rate: number): number {
 
 // useReplaySlowly は、聞き直しの区間を持つ。速さは区間と再生位置から求めるので、元の速さは保持しない。
 // 区間を過ぎれば選んだ速さに戻り、聞き直しの間に速さを選び直しても、選んだ速さが残る。
-export function useReplaySlowly() {
+// position は、今の再生位置。区間を過ぎたら区間をなくすので、後から同じ所を通っても (読み直しや、終わりからの再生など)、ゆっくりにならない。
+// 始めた直後は、再生位置がまだ戻る前の所にあるので、区間に入るまではなくさない。
+export function useReplaySlowly(position: number) {
   const [range, setRange] = useState<ReplayRange | null>(null);
+  if (range !== null) {
+    const inside = replaying(range, position);
+    if (inside && !range.entered) {
+      setRange({ ...range, entered: true });
+    } else if (!inside && range.entered) {
+      setRange(null);
+    }
+  }
 
   return {
     range,
-    // start は、position から戻した位置を返し、そこからの区間を聞き直しの区間にする。
-    // 聞き直しの間にもう一度呼ぶと、そのときの位置から区間を数え直す。
-    start: (position: number): number => {
-      const from = Math.max(position - replayBackSeconds, 0);
-      setRange({ from, until: from + replaySlowSeconds });
-
-      return from;
-    },
+    // start は、from からの区間を聞き直しの区間にする。from は、戻るシークが着く位置 (シークできる範囲に収めた後の位置)。
+    // 聞き直しの間にもう一度呼ぶと、区間を数え直す。
+    start: (from: number) => setRange({ from, until: from + replaySlowSeconds, entered: false }),
     // cancel は、聞き直しをやめる。自分でシークしたときと、速さを選んだときに呼ぶ。
     cancel: () => setRange(null),
   };

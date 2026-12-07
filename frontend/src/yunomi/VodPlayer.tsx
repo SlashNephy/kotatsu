@@ -62,7 +62,7 @@ import {
   SleepTimerSelect,
   VirtualSurroundToggle,
 } from './QualitySelect';
-import { replayRate, replaying, useReplaySlowly } from './replaySlowly';
+import { replayBackSeconds, replayRate, replaying, useReplaySlowly } from './replaySlowly';
 import { hlsURL, type Transcoding, type VideoFormat, vodDataBroadcastURL } from './route';
 import { SeekBar } from './SeekBar';
 import type { SeekBand } from './seekHover';
@@ -292,6 +292,9 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     captions: captionSettings,
   } = settings;
   const { duration } = source;
+  // clampSeek は、シークの行き先を、シークできる範囲に収める。
+  const clampSeek =
+    source.clampSeek ?? ((seconds: number) => Math.min(Math.max(seconds, 0), source.seekLimit));
   const timeline = useVodTimeline({
     streamUrl: source.streamUrl,
     media,
@@ -306,7 +309,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     handover: !decoding,
     initial: source.initial,
     duration,
-    clampSeek: source.clampSeek ?? ((seconds) => Math.min(Math.max(seconds, 0), source.seekLimit)),
+    clampSeek,
     ...(source.restartFrom === undefined ? {} : { restartFrom: source.restartFrom }),
     ...(source.endKnown === undefined ? {} : { endKnown: source.endKnown }),
   });
@@ -338,7 +341,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
   });
   // seek は、利用者の操作で、指定の位置に移る。skip は、今の位置から相対に移り、CM を飛んだら true を返す。
   // 自分でシークしたら、聞き直し (#2614) をやめる。シークバー、長押しのシーク、ダブルタップ、キー、ほかの端末は、どれもここを通る。
-  const replay = useReplaySlowly();
+  const replay = useReplaySlowly(position);
   const seek = (target: number) => {
     replay.cancel();
     cm.seek(target);
@@ -481,7 +484,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
   const rate = decoding ? 1 : chosenRate;
   const fastForward = useFastForward(rate, { growing: source.growing, position, duration });
   // 聞き直し (#2614) の区間の中では、ゆっくり再生する。早回しを押している間は、早回しを優先する。
-  const slow = !fastForward.active && replaying(replay.range, position);
+  const slow = !decoding && !fastForward.active && replaying(replay.range, position);
   const playbackRate = slow ? replayRate(rate) : fastForward.playbackRate;
   useEffect(() => {
     if (media !== null) {
@@ -532,12 +535,15 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     restart,
     // 端末に保存した録画の位置は、ほかの端末では開けないので、共有しない。
     ...(local ? {} : { copyPositionUrl }),
-    // この端末でデコードする経路は等速だけなので、聞き直し (#2614) は出さない。
-    ...(decoding
+    // この端末でデコードする経路は等速だけなので、聞き直し (#2614) は出さない。シークできない間も出さない。
+    ...(decoding || source.seekLimit <= 0
       ? {}
       : {
           replaySlowly: () => {
-            cm.seek(replay.start(currentPosition()));
+            // 区間は、シークできる範囲に収めた後の、実際に戻る位置から数える。
+            const from = clampSeek(currentPosition() - replayBackSeconds);
+            replay.start(from);
+            cm.seek(from);
           },
         }),
     ...(jikkyoOn ? commentOffsetCommands : {}),
