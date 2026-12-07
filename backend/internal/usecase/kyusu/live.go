@@ -36,7 +36,7 @@ const (
 	playlistTimeout = 20 * time.Second
 	// startSegments は、プレイリストを返し始めるのに要るセグメントの数 (設計書 7.3、#2537)。
 	// hls.js は最初のプレイリストに載っているセグメントより前へは戻れない。1 本で返すと、ライブの端のすぐ後ろで再生を始めてその位置を保つので、
-	// 先のバッファが 1 セグメントほどになり、次のセグメントが少し遅れるだけで止まる。hls.js の既定の位置 (端から 3 セグメント後ろ) に合わせる。
+	// 先のバッファが 1 セグメントほどになり、次のセグメントが少し遅れるだけで止まる。hls.js の既定の位置 (端から 3 セグメント後ろ) に合わせる。低遅延モードの位置 (端から 2 セグメント後ろ) にも足りる。
 	startSegments = 3
 	// pollInterval は、プレイリストができたかを確認する間隔。
 	pollInterval = 100 * time.Millisecond
@@ -347,7 +347,7 @@ func (l *Live) encode(ctx context.Context, s *session, preset *Preset) {
 }
 
 // scrambleVerdict は、エンコーダーが止まった後に、スクランブルされたまま届いていたかを確認し、そうなら ts.ErrScrambled を返す。
-// 最初のセグメントができる前にエンコーダーが降りたら、いちばん新しいウィンドウだけで決める (設計書 7.1)。
+// プレイリストを返し始める前 (セグメントが startSegments 本たまる前) にエンコーダーが降りたら、いちばん新しいウィンドウだけで決める (設計書 7.1)。
 // 原因はエンコーダーではないので、エンコードの方式を変えて起動し直すことはしない。そうでなければ err をそのまま返す。
 func (l *Live) scrambleVerdict(ctx context.Context, s *session, detector *ts.ScrambleDetector, err error) error {
 	if detector == nil || ctx.Err() != nil {
