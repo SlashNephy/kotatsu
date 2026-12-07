@@ -12,7 +12,8 @@ import { md5 } from './md5';
 // defaultReplacements は、同梱の既定のテーブル (vendor/libaribcaption/SOURCE の commit から作る)。
 const defaultReplacements = Object.entries<string>(defaultTable.replacements);
 
-// drcsReplacements は、外字の画像の MD5 (小文字の 16 進) から、置き換える文字へのテーブル。字幕のレンダラーすべてに渡す。
+// drcsReplacements は、外字の画像の MD5 (小文字の 16 進) から、置き換える文字へのテーブル。
+// 字幕のレンダラーには、このテーブルではなく、変形した画像でも検索する drcsTextReplacements と drcsRenderReplacements を渡す (#2608)。
 // 既定のテーブルから始めるので、管理者のテーブルを読めなくても、よく使う外字は置き換わる。
 export const drcsReplacements = new Map<string, string>(defaultReplacements);
 
@@ -130,7 +131,7 @@ let nextPrivateUse = privateUseFirst;
 // drcsGlyphs は、私用領域の文字から、なめらかにした外字の path へのテーブル。映像に重ねるレンダラーの replace.glyph に渡す。
 export const drcsGlyphs = new Map<string, GlyphPath>();
 
-// RenderReplacements は、drcsReplacements と私用領域の割り当ての両方を検索するテーブル。aribb24.js は get だけを呼ぶので、
+// RenderReplacements は、drcsReplacements、変形した画像で当たった文字、私用領域の割り当てを、この順に検索するテーブル。aribb24.js は get だけを呼ぶので、
 // get と has だけを重ねる。内容を並べる操作 (size や反復) は、空のテーブルとして振る舞う。
 class RenderReplacements extends Map<string, string> {
   override get(key: string): string | undefined {

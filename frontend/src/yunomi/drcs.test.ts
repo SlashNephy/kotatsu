@@ -350,4 +350,25 @@ describe('variants of a DRCS image', () => {
     expect(result.current.map((glyph) => glyph.md5)).toEqual([original]);
     expect(drcsTextReplacements.get(original)).toBeUndefined();
   });
+
+  test('drops the private use character once the shifted image is in the table', () => {
+    act(() => {
+      prepareDRCS([36, 36], [shifted]);
+      recordDRCS([shifted]);
+    });
+    const assigned = drcsRenderReplacements.get(original);
+    expect(assigned).toBeDefined();
+    expect(drcsGlyphs.has(assigned!)).toBe(true);
+
+    act(() => {
+      setDRCSReplacements([{ md5: movedRight, text: '★' }]);
+    });
+    expect(drcsRenderReplacements.get(original)).toBe('★');
+
+    // 登録を消すと、割り当ても形も残っていないので、次に描くまでは置き換えない。
+    act(() => {
+      setDRCSReplacements([]);
+    });
+    expect(drcsRenderReplacements.get(original)).toBeUndefined();
+  });
 });

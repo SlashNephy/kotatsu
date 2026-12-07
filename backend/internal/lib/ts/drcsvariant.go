@@ -31,7 +31,6 @@ func drcsVariantDigests(pixels []byte, width, height, depth int) []string {
 // shiftedDRCSDigests は、4 階調の画像 (A プロファイル) を、右と左に 2 画素ずらした画像の MD5 を、この順に返す。
 // 画像は 1 画素が 2 ビットなので、2 画素を 4 ビットの 1 つの値として扱う。columns は、1 行にあるその値の数。
 // ずらす向きの端の 2 画素が、どの行でも黒 (0) のときだけずらす。端に何かあれば、ずらすと字形が欠けるからである。
-// 左の端に何かあれば、libaribcaption と同じく、左へはずらさない。
 func shiftedDRCSDigests(pixels []byte, columns, rows int) []string {
 	n := columns * rows
 	if len(pixels) < (n+1)/2 {
