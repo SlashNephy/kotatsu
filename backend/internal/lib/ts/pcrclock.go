@@ -20,9 +20,9 @@ const DefaultPCRPairWindow = 30 * time.Second
 // PCRPair は、PCR と、その PCR を含む TS を受け取った時刻の組 (#1515)。
 type PCRPair struct {
 	// PCR は、PCR の基準部を秒にしたもの。
-	PCR float64
+	PCR float64 `json:"pcr"`
 	// ReceivedAt は、PCR を含む TS のチャンクを受け取った時点の、サーバーの時計。
-	ReceivedAt time.Time
+	ReceivedAt time.Time `json:"receivedAt"`
 }
 
 // lag は、受け取った時刻から PCR を引いた量 (秒)。小さいほど、遅れずに読んだ組である。
