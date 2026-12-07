@@ -429,7 +429,18 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   const reload = () => setSession((n) => n + 1);
   // 別のウィンドウから戻した映像は、フレームの通知が止まったままになるので、読み直す (#2611)。
   // 読み直すと再生を始めるので、一時停止している間は待ち、再生を始めたところで読み直す。
-  usePictureInPictureReturn(pip.container !== null, reload, media);
+  // バッファを再生している間は、放送中の位置へ戻さず、それまでの位置から読み直す。
+  usePictureInPictureReturn(
+    pip.container !== null,
+    () => {
+      if (timeshift.behind) {
+        timeshift.restart(timeshift.currentPosition());
+      } else {
+        reload();
+      }
+    },
+    media,
+  );
   // tenban が止まる前に通知してきたら、ブラウザ内での変換では、新しい接続を張ってから切り替える (#1085)。
   // kyusu の経路は、セグメントごとに読むので、止まる tenban を避けて次のセグメントを読む。つなぎ直さなくてよい。
   const drains = useStreamsDrains();
