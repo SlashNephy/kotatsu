@@ -34,7 +34,7 @@ import type { LiveBufferStatus } from './liveBuffer';
 import type { VideoLag } from './useVideoLag';
 import type { VideoLagStatus } from './videoLag';
 import { audioStep, type NetworkStatus } from './networkQuality';
-import { original } from './route';
+import { original, type KyusuAudio } from './route';
 import type { NetworkQuality } from './useNetworkQuality';
 import classes from './StreamInfo.module.css';
 import type { PlayerMedia } from './playerMedia';
@@ -125,8 +125,12 @@ type Props = {
   // transport は、プレイヤーが数えた数の代わりに出す、TS のパケットの異常の数。録画では、録画しながらサーバーが数えた数を渡す。
   // プレイヤーは、録画のファイルを読み始めたところでも、ドロップとして数えることがある。
   transport?: TransportCounts | null;
-  // serviceId は、ライブ視聴のサービスの ID。渡せば、tenban が数えた放送の内訳を購読する (#812、#1156)。
+  // serviceId は、ライブ視聴のサービスの ID。渡せば、放送の内訳を tenban から購読する (#812、#1156)。
   serviceId?: string;
+  // kyusuPreset と kyusuAudio は、kyusu の経路でライブの端を見ている間の、画質と音声。渡せば、見ているセッションの kyusu が数えた内訳を購読し、
+  // tenban は放送のストリームを別に開かない (#2665)。kyusuPreset が null か、渡さなければ、tenban がストリームを開いて数えた内訳を購読する。
+  kyusuPreset?: string | null;
+  kyusuAudio?: KyusuAudio;
   // recordedKinds は、録画の、PID の種類ごとの平均のビットレート (#1156)。分からなければ null。
   recordedKinds?: KindBitrates | null;
   // liveCatchUp は、ライブの低遅延モードの制御 (#1514)。渡せば、目標量と保存した下限などを出し、下限を破棄するボタンを出す。
@@ -151,6 +155,8 @@ export function StreamInfo({
   average,
   transport: recordedTransport,
   serviceId,
+  kyusuPreset = null,
+  kyusuAudio = 1,
   recordedKinds,
   liveCatchUp,
   videoLag,
@@ -226,7 +232,7 @@ export function StreamInfo({
   const encoded = snapshot?.encoded ?? null;
   const source = snapshot?.source ?? null;
   // TS の異常の数は、録画では録画しながら数えた数を、ブラウザ内での変換ではプレイヤーが数えた数を、
-  // kyusu のライブでは tenban が数えた数を出す。
+  // kyusu のライブでは、放送の内訳と一緒に届いた数 (ライブの端では kyusu が、バッファの再生では tenban が数えた数) を出す。
   const transport =
     recordedTransport !== undefined
       ? recordedTransport
@@ -323,6 +329,8 @@ export function StreamInfo({
         {serviceId !== undefined && (
           <LiveRatesSubscriber
             serviceId={serviceId}
+            kyusuPreset={kyusuPreset}
+            kyusuAudio={kyusuAudio}
             onRates={(rates) => {
               setLive(rates);
               clock.current =
@@ -630,19 +638,27 @@ function BreakdownRow({ label, bps }: { label: string; bps: number }) {
 
 type LiveRates = StreamInfoLiveRatesSubscription$data['liveStreamRates'];
 
-// LiveRatesSubscriber は、tenban が数えたライブのサービスの内訳を購読し、届くたびに onRates に渡す (#812)。
-// 「情報」を開いている間だけ描くので、開いている間だけ tenban がストリームを数える。
+// LiveRatesSubscriber は、ライブのサービスの内訳を tenban から購読し、届くたびに onRates に渡す (#812)。
+// kyusuPreset が null でなければ、その画質と音声 kyusuAudio のセッションの kyusu が数えた内訳を購読する (#2665)。
+// null なら、tenban がストリームを開いて数えた内訳を購読する。「情報」を開いている間だけ描くので、開いている間だけ tenban がストリームを数える。
 function LiveRatesSubscriber({
   serviceId,
+  kyusuPreset,
+  kyusuAudio,
   onRates,
 }: {
   serviceId: string;
+  kyusuPreset: string | null;
+  kyusuAudio: KyusuAudio;
   onRates: (rates: LiveRates | null) => void;
 }) {
   const config = {
     subscription: graphql`
-      subscription StreamInfoLiveRatesSubscription($service: ID!) {
-        liveStreamRates(service: $service) {
+      subscription StreamInfoLiveRatesSubscription(
+        $service: ID!
+        $session: LiveStreamSessionInput
+      ) {
+        liveStreamRates(service: $service, session: $session) {
           videoBps
           audioBps
           otherBps
@@ -660,7 +676,10 @@ function LiveRatesSubscriber({
         }
       }
     `,
-    variables: { service: serviceId },
+    variables: {
+      service: serviceId,
+      session: kyusuPreset === null ? null : { preset: kyusuPreset, audio: kyusuAudio },
+    },
     onNext: (response: StreamInfoLiveRatesSubscription['response'] | null | undefined) => {
       if (response) {
         onRates(response.liveStreamRates);

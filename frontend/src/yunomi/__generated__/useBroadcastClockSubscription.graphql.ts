@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<7604498350a69558bcb2a07d207d1ca1>>
+ * @generated SignedSource<<d4970ae2932ebba8fe62564c39c4e476>>
  * @lightSyntaxTransform
  */
 
@@ -8,8 +8,13 @@
 // @ts-nocheck
 
 import { ConcreteRequest } from 'relay-runtime';
+export type LiveStreamSessionInput = {
+  audio: number;
+  preset: string;
+};
 export type useBroadcastClockSubscription$variables = {
   service: string;
+  session?: LiveStreamSessionInput | null | undefined;
 };
 export type useBroadcastClockSubscription$data = {
   readonly liveStreamRates: {
@@ -31,6 +36,11 @@ var v0 = [
     "defaultValue": null,
     "kind": "LocalArgument",
     "name": "service"
+  },
+  {
+    "defaultValue": null,
+    "kind": "LocalArgument",
+    "name": "session"
   }
 ],
 v1 = [
@@ -41,6 +51,11 @@ v1 = [
         "kind": "Variable",
         "name": "service",
         "variableName": "service"
+      },
+      {
+        "kind": "Variable",
+        "name": "session",
+        "variableName": "session"
       }
     ],
     "concreteType": "LiveStreamRates",
@@ -102,16 +117,16 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "06c456e1df189a53da363cbb13d50b59",
+    "cacheID": "3dddafe3255381789b9c4bab77c55e98",
     "id": null,
     "metadata": {},
     "name": "useBroadcastClockSubscription",
     "operationKind": "subscription",
-    "text": "subscription useBroadcastClockSubscription(\n  $service: ID!\n) {\n  liveStreamRates(service: $service) {\n    broadcastClock {\n      pcr\n      receivedAt\n    }\n    serverTime\n  }\n}\n"
+    "text": "subscription useBroadcastClockSubscription(\n  $service: ID!\n  $session: LiveStreamSessionInput\n) {\n  liveStreamRates(service: $service, session: $session) {\n    broadcastClock {\n      pcr\n      receivedAt\n    }\n    serverTime\n  }\n}\n"
   }
 };
 })();
 
-(node as any).hash = "8edb3c95a61f435e4343f0b88cec3200";
+(node as any).hash = "065ee5cf284fe339d86e9c6fe5ced5ad";
 
 export default node;

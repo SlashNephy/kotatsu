@@ -7,17 +7,22 @@ import type { useBroadcastClockSubscription } from './__generated__/useBroadcast
 import { broadcastDelaySeconds, type BroadcastClockSample } from './broadcastDelay';
 import type { StreamMeter } from './streamMeter';
 import type { PlayerMedia } from './playerMedia';
+import type { KyusuAudio } from './route';
 
 // maxDelaySeconds は、放送からの遅れとして使う上限。これを超える値は、組と画面の時刻の取り違えとみなして使わない。
 const maxDelaySeconds = 3_600;
 
 // useBroadcastClock は、ライブのサービス serviceId の放送の時計を tenban から受け取り、映しているフレームの放送からの遅れを返す関数を返す (#1515)。
 // 実況のコメントを、映している場面の時刻に合わせるのに使う。serviceId が null の間は受け取らない。
+// kyusu の経路でライブの端を見ている間は、画質 kyusuPreset と音声 kyusuAudio を渡す。見ているセッションの kyusu が数えた時計を受け取り、
+// tenban は放送のストリームを別に開かない (#2665)。kyusuPreset が null なら、tenban がストリームを開いて数える。
 // 返す関数は、映像、画面の時刻の起点 (ブラウザの中で変換する経路と、kyusu の経路のライブが通知する)、放送の時計のどれかがなければ null を返す。
 export function useBroadcastClock(
   serviceId: string | null,
   media: PlayerMedia | null,
   meter: StreamMeter,
+  kyusuPreset: string | null,
+  kyusuAudio: KyusuAudio,
 ): () => BroadcastNow | null {
   const environment = useRelayEnvironment();
   const sample = useRef<BroadcastClockSample | null>(null);
@@ -34,8 +39,11 @@ export function useBroadcastClock(
     }
     const disposable = requestSubscription<useBroadcastClockSubscription>(environment, {
       subscription: graphql`
-        subscription useBroadcastClockSubscription($service: ID!) {
-          liveStreamRates(service: $service) {
+        subscription useBroadcastClockSubscription(
+          $service: ID!
+          $session: LiveStreamSessionInput
+        ) {
+          liveStreamRates(service: $service, session: $session) {
             broadcastClock {
               pcr
               receivedAt
@@ -44,7 +52,10 @@ export function useBroadcastClock(
           }
         }
       `,
-      variables: { service: serviceId },
+      variables: {
+        service: serviceId,
+        session: kyusuPreset === null ? null : { preset: kyusuPreset, audio: kyusuAudio },
+      },
       onNext: (response) => {
         const rates = response?.liveStreamRates;
         sample.current =
@@ -67,7 +78,7 @@ export function useBroadcastClock(
       disposable.dispose();
       sample.current = null;
     };
-  }, [environment, serviceId]);
+  }, [environment, serviceId, kyusuPreset, kyusuAudio]);
 
   return () => {
     const clock = sample.current;
