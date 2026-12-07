@@ -26,6 +26,9 @@ export const defaultKeymap: Keymap = {
   seekForwardLong: ['Shift+ArrowRight'],
   // a (again) で、少し戻してゆっくり聞き直す (#2614)。
   replaySlowly: ['a'],
+  // > (Shift+.) で再生速度を 1 つ速くし、< (Shift+,) で 1 つ遅くする (#2615)。
+  playbackRateUp: ['>'],
+  playbackRateDown: ['<'],
   toggleCaptions: ['c'],
   toggleMute: ['m'],
   toggleFullscreen: ['f'],

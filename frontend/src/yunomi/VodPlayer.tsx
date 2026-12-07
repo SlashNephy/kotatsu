@@ -63,11 +63,13 @@ import {
   SleepTimerSelect,
   VirtualSurroundToggle,
 } from './QualitySelect';
+import { loadPlaybackRate, savePlaybackRate, stepPlaybackRate } from './playbackRate';
 import { replayBackSeconds, replayRate, replaying, useReplaySlowly } from './replaySlowly';
 import { hlsURL, type Transcoding, type VideoFormat, vodDataBroadcastURL } from './route';
 import { SeekBar } from './SeekBar';
 import type { SeekBand } from './seekHover';
 import { StreamInfo, type StreamAudio, useStreamMeter } from './StreamInfo';
+import { browserStorage } from './volume';
 import { TsPlayer } from './TsPlayer';
 import { useAdaptiveQuality } from './useAdaptiveQuality';
 import { type CmOpening, useCmSkip } from './useCmSkip';
@@ -488,7 +490,21 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     }
   }, [position, dataBroadcast.state]);
   // 再生速度は、video の要素を作り直したときにも当て直す。早回し (#1572) の間は、選んだ速さより速く再生する。
-  const [chosenRate, setRate] = useState(1);
+  // 選んだ速さは端末ごとに保存し、次に開いたときも使う (#2615)。
+  const [chosenRate, setRate] = useState(() => loadPlaybackRate(browserStorage()));
+  // chooseRate は、利用者が選んだ速さにし、保存する。設定のメニューとキーは、どちらもここを通る。
+  // 聞き直し (#2614) の間に選んだら、聞き直しをやめて、選んだ速さにする。聞き直しや早回しの間だけの速さは、ここを通らないので保存しない。
+  const chooseRate = (next: number) => {
+    replay.cancel();
+    setRate(next);
+    savePlaybackRate(browserStorage(), next);
+  };
+  // stepRate は、選択肢の 1 つ速い速さか遅い速さにし、その速さを映像の上に短く出す。端でも今の速さを出す。
+  const stepRate = (direction: 1 | -1) => {
+    const next = stepPlaybackRate(chosenRate, direction);
+    chooseRate(next);
+    showFlash(t('player.flash.playbackRate', { rate: next }));
+  };
   // この端末でデコードする経路は等速だけなので、選んだ速さは、ほかの経路へ移ったときのために残しておく。
   const rate = decoding ? 1 : chosenRate;
   const fastForward = useFastForward(rate, { growing: source.growing, position, duration });
@@ -555,6 +571,10 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
             cm.seek(from);
           },
         }),
+    // この端末でデコードする経路は等速だけなので、再生速度の操作 (#2615) は出さない。
+    ...(decoding
+      ? {}
+      : { playbackRateUp: () => stepRate(1), playbackRateDown: () => stepRate(-1) }),
     ...(jikkyoOn ? commentOffsetCommands : {}),
     toggleCaptions: () => setCaptions(!captions),
     ...(jikkyoSource === null ? {} : { toggleJikkyo: () => setJikkyoEnabled(!jikkyoEnabled) }),
@@ -713,16 +733,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
               value={captionTrack}
               onChange={setCaptionTrack}
             />
-            {!decoding && (
-              <RateSelect
-                value={chosenRate}
-                // 聞き直しの間に速さを選んだら、聞き直しをやめて、選んだ速さにする。
-                onChange={(next) => {
-                  replay.cancel();
-                  setRate(next);
-                }}
-              />
-            )}
+            {!decoding && <RateSelect value={chosenRate} onChange={chooseRate} />}
             {commands.replaySlowly !== undefined && (
               <Button variant="default" size="xs" onClick={commands.replaySlowly}>
                 {t('player.commands.replaySlowly')}
