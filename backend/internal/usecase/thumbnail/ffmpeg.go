@@ -23,7 +23,7 @@ const (
 	// 解除しないまま縮めると、時刻の違う 2 つのフィールドが混ざり、動きのある場面が二重にぶれて見える。
 	// bwdif は、kyusu と同じく、インターレースのフラグのあるフレームだけを解除するので、プログレッシブの映像 (BS4K など) はそのまま通す。
 	// 先頭の select は、ピクチャの種類が I のフレームだけを通す (#2612)。受信エラーで I フレームを復号できないと、デコーダーは
-	// 参照する絵のない P フレームを先に出し、灰色や崩れた絵になる。I でないフレームは捨てて、次の I フレームを待つ。
+	// 参照する絵のない P フレームを先に出し、灰色や崩れた絵になる。I でないフレームは破棄して、次の I フレームを待つ。
 	// I フィールドと P フィールドの対で符号化したフレームは、種類が I なので通る (Extract の -skip_frame の説明)。
 	keyframeFilter  = "select=eq(pict_type\\,I),"
 	thumbnailFilter = keyframeFilter + "bwdif=0:-1:1,scale=iw*sar:ih,scale=480:270:force_original_aspect_ratio=decrease,pad=480:270:(ow-iw)/2:(oh-ih)/2,setsar=1"
