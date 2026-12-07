@@ -406,9 +406,10 @@ export function SettingsButton({
         },
       }}
     >
-      <Popover.Target>
-        <Tooltip label={t('player.settings')} withinPortal={false}>
-          <Indicator disabled={attention === null} color="yellow" size={8} offset={7}>
+      {/* Tooltip と Popover.Target の対象をボタンのままにするため、マークは外側に置く。 */}
+      <Indicator disabled={attention === null} color="yellow" size={8} offset={7}>
+        <Popover.Target>
+          <Tooltip label={t('player.settings')} withinPortal={false}>
             <ActionIcon
               variant="transparent"
               size="lg"
@@ -418,10 +419,10 @@ export function SettingsButton({
             >
               <Settings size={20} aria-hidden />
             </ActionIcon>
-            <VisuallyHidden role="status">{attention}</VisuallyHidden>
-          </Indicator>
-        </Tooltip>
-      </Popover.Target>
+          </Tooltip>
+        </Popover.Target>
+        <VisuallyHidden role="status">{attention}</VisuallyHidden>
+      </Indicator>
       <Popover.Dropdown className={classes.settingsDropdown}>
         <Stack gap="xs">
           {children}

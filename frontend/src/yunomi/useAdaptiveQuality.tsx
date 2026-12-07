@@ -60,8 +60,12 @@ export function useAdaptiveQuality(
 } {
   const { t } = useTranslation();
   const [notice, setNotice] = useState<Notice | null>(null);
-  // at は、判定が立った時刻。同じ判定がまた立ったときに、消すまでの時間を延ばすために持つ。
-  const [hint, setHint] = useState<{ kind: QualityHint; at: number } | null>(null);
+  // quality は、判定が立ったときの画質。at は、判定が立った時刻。同じ判定がまた立ったときに、消すまでの時間を延ばすために持つ。
+  const [hint, setHint] = useState<{
+    kind: QualityHint;
+    quality: string | null;
+    at: number;
+  } | null>(null);
   // 映像だけの遅れの検出は、<video> の経路のための処理なので、<video> を渡す (playerMedia.ts の先頭)。
   const videoLag = useVideoLag(media?.video ?? null, {
     // フレームを canvas に描いている読み込み (#2287) では、飛び直さない。
@@ -72,7 +76,7 @@ export function useAdaptiveQuality(
             if (!playback.automatic) {
               // 「自動」にしても下げる段階が無ければ、勧めない。
               if (playback.lowerAvailable) {
-                setHint({ kind: 'decode', at: Date.now() });
+                setHint({ kind: 'decode', quality: playback.current, at: Date.now() });
               }
 
               return;
@@ -94,13 +98,17 @@ export function useAdaptiveQuality(
       setNotice({ kind: 'network', name: to, direction, reason, at: Date.now() }),
     onShortManual: () => {
       if (playback.lowerAvailable) {
-        setHint({ kind: 'network', at: Date.now() });
+        setHint({ kind: 'network', quality: playback.current, at: Date.now() });
       }
     },
   });
 
-  // 「自動」に切り替えたら、「自動」を勧めるマークはすぐ消す。
-  if (hint !== null && playback.automatic) {
+  // 「自動」に切り替えたら、「自動」を勧めるマークはすぐ消す。画質を選び直したときも、前の画質での判定なので消す。
+  // 今の段階より下の段階が無くなったときも、「自動」にしても下がらないので消す。
+  if (
+    hint !== null &&
+    (playback.automatic || !playback.lowerAvailable || hint.quality !== playback.current)
+  ) {
     setHint(null);
   }
 
