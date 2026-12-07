@@ -1,0 +1,14 @@
+/* 視聴済みを切り替えるボタンは、カードの右上 (サムネイルの上) に重ねる。 */
+.root {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+/* ホバーできる端末では、カードにホバーしているか、フォーカスがあるときだけ出す (ContinueWatchingCard と同じ)。 */
+/* タッチの端末ではホバーできないので、いつも出す。 */
+@media (hover: hover) {
+  :global([data-watched-card]):not(:hover, :focus-within) .root {
+    opacity: 0;
+  }
+}

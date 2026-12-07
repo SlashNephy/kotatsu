@@ -134,11 +134,10 @@ const (
 	// continueMinPositionMs は、続きから見る録画に含める、再生位置の下限 (ミリ秒)。少し見ただけの録画は含めない。
 	// これより前は、続きから再生しても最初から始まる (frontend/src/yunomi/resume.ts の minResume に、戻す長さ rewind を足したもの) のでそろえる。
 	continueMinPositionMs = 10000
-	// continueEndMarginMs は、見終えたとみなす、終わりからの長さ (ミリ秒)。resume.ts の endMargin とそろえる。
-	continueEndMarginMs = 10000
+	// continueEndMarginMs は、見終えたとみなす、終わりからの長さ (ミリ秒)。録画を視聴済みにする判定 (#2183) と同じ値を使う。
+	continueEndMarginMs = int64(library.FinishedEndMargin / time.Millisecond)
 	// continueFinishedRatio は、見終えたとみなす、録画の長さに対する再生位置の割合 (#1301)。
-	// 番組の終わりのエンディングや次回の予告まで見なくても、一覧から外す。
-	continueFinishedRatio = 0.9
+	continueFinishedRatio = library.FinishedRatio
 )
 
 // continueWatching は、ログイン中のユーザーが途中まで見た録画とライブラリのファイル (#2297) を、混ぜて、最後に見た新しい順に first 件まで返す。
@@ -264,7 +263,7 @@ func (r *Resolver) recording(ctx context.Context, recordingID uuid.UUID) (*model
 	return recordings[0], nil
 }
 
-// recordingModels は、録画を GraphQL の形にする。タグ、ファイル、ログイン中のユーザーの再生位置は、まとめて引く。
+// recordingModels は、録画を GraphQL の形にする。タグ、ファイル、ログイン中のユーザーの再生位置と視聴済みの記録は、まとめて引く。
 func (r *Resolver) recordingModels(ctx context.Context, rows []domain.Recording) ([]*model.Recording, error) {
 	principal, err := viewer(ctx)
 	if err != nil {
@@ -318,13 +317,9 @@ func (r *Resolver) recordingModels(ctx context.Context, rows []domain.Recording)
 		}
 		files[row.RecordingID] = append(files[row.RecordingID], file)
 	}
-	progressRows, err := q.ListWatchProgress(ctx, query.ListWatchProgressParams{UserID: principal.UserID, RecordingIDs: ids})
+	progress, watchedIDs, err := watchStates(ctx, q, principal.UserID, ids)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list the watch progress: %w", err)
-	}
-	progress := map[uuid.UUID]int64{}
-	for _, row := range progressRows {
-		progress[row.RecordingID] = row.PositionMs
+		return nil, err
 	}
 
 	recordings := make([]*model.Recording, 0, len(rows))
@@ -340,15 +335,33 @@ func (r *Resolver) recordingModels(ctx context.Context, rows []domain.Recording)
 		if position, ok := progress[rows[i].ID]; ok {
 			recording.WatchPositionMs = &position
 		}
+		recording.Watched = slices.Contains(watchedIDs, rows[i].ID)
 		recordings = append(recordings, recording)
 	}
 
 	return recordings, nil
 }
 
+// watchStates は、ユーザーの、録画 ids ごとの再生位置 (ミリ秒) と、視聴済みにした録画の ID (#2183) をまとめて引く。
+func watchStates(ctx context.Context, q *query.Queries, userID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]int64, []uuid.UUID, error) {
+	rows, err := q.ListWatchProgress(ctx, query.ListWatchProgressParams{UserID: userID, RecordingIDs: ids})
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to list the watch progress: %w", err)
+	}
+	progress := map[uuid.UUID]int64{}
+	for _, row := range rows {
+		progress[row.RecordingID] = row.PositionMs
+	}
+	watched, err := q.ListRecordingWatched(ctx, query.ListRecordingWatchedParams{UserID: userID, RecordingIDs: ids})
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to list the watched recordings: %w", err)
+	}
+
+	return progress, watched, nil
+}
+
 // watchEndMargin は、見終えたとみなす、録画の終わりからの時間。
-// 再生画面が、続きから再生せずに最初から再生する判定 (frontend/src/yunomi/resume.ts の endMargin) と揃える。
-const watchEndMargin = 10 * time.Second
+const watchEndMargin = library.FinishedEndMargin
 
 // watchFrame は、ログイン中のユーザーが前回見た位置に合う、プレビュー画像のフレームを返す。
 // 再生位置とプレビュー画像のある録画だけ、preview.json を読む。読めなければ、フレームなしとして扱い、代表画像を出させる。
@@ -447,7 +460,7 @@ func recordingModel(row *domain.Recording) (*model.Recording, error) {
 		Audios: audios, Genres: genres, RuleName: row.RuleName, RuleKey: row.RuleID, ImageSegmentID: uuid.Nil(),
 		ProgramLost: row.ProgramLost, RecordedFrom: row.RecordedFrom, RecordedUntil: row.RecordedUntil,
 		BroadcastStartedAt: row.BroadcastStartedAt, BroadcastEndedAt: row.BroadcastEndedAt, NotBroadcast: row.NotBroadcast,
-		Tags: []*model.Tag{}, Files: []*model.RecordingFile{}, WatchPositionMs: nil, ThumbnailURL: nil, PreviewURL: nil,
+		Tags: []*model.Tag{}, Files: []*model.RecordingFile{}, WatchPositionMs: nil, Watched: false, ThumbnailURL: nil, PreviewURL: nil,
 		StreamURL:                "/internal/streams/recordings/" + row.ID.String(),
 		JikkyoCommentsURL:        "/internal/media/recordings/" + row.ID.String() + "/" + jikkyoapi.CommentsFileName,
 		JikkyoOtherCommentsURL:   "/internal/media/recordings/" + row.ID.String() + "/" + jikkyoapi.OtherCommentsFileName,
@@ -724,6 +737,22 @@ func (r *Resolver) clearWatchPosition(ctx context.Context, globalID string) (*mo
 		return nil, err
 	}
 	if err := r.library.ClearProgress(ctx, r.db, principal.UserID, recordingID); err != nil {
+		return nil, libraryError(err)
+	}
+
+	return r.recording(ctx, recordingID)
+}
+
+func (r *Resolver) setRecordingWatched(ctx context.Context, globalID string, watched bool) (*model.Recording, error) {
+	principal, err := viewer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	recordingID, err := parseRecordingID(globalID)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.library.SetWatched(ctx, r.db, principal.UserID, recordingID, watched); err != nil {
 		return nil, libraryError(err)
 	}
 

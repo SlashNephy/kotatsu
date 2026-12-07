@@ -1385,6 +1385,11 @@
     "noMatchHint": "検索条件を変えて、もう一度絞り込んでみてください。",
     "more": "さらに読み込む",
     "damagedWith": "問題あり（ドロップ {{drops}} / エラー {{errors}} / スクランブル {{scrambled}}）",
+    "watched": "視聴済み",
+    "markWatched": "視聴済みにする",
+    "unmarkWatched": "視聴済みを取り消す",
+    "markWatchedOf": "「{{name}}」を視聴済みにする",
+    "unmarkWatchedOf": "「{{name}}」の視聴済みを取り消す",
     "state": {
       "RECORDING": "録画中",
       "COMPLETED": "完了",

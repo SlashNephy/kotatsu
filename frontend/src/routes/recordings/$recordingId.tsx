@@ -33,10 +33,13 @@ import { createFileRoute, Link, useLocation, useNavigate, useRouter } from '@tan
 import { useListState } from '../../recordings/listSearch';
 import {
   Captions,
+  Check,
   ChevronDown,
   Download,
   EllipsisVertical,
   ExternalLink,
+  Eye,
+  EyeOff,
   Files,
   Gauge,
   HardDriveDownload,
@@ -68,6 +71,7 @@ import {
   useNow,
 } from '../../futon';
 import { RecordingPreviewThumbnail } from '../../recordings/RecordingPreviewThumbnail';
+import { useSetWatched } from '../../recordings/WatchedToggle';
 import { watchProgress } from '../../recordings/watchProgress';
 import { RecordingStateBadge } from '../../recordings/RecordingStateBadge';
 import { ScrambleBadge } from '../../recordings/ScrambleBadge';
@@ -245,6 +249,7 @@ function Recording({ recordingId }: { recordingId: string }) {
             failureReason
             failureDetail
             protected
+            watched
             drops
             errors
             scrambled
@@ -400,6 +405,7 @@ function Recording({ recordingId }: { recordingId: string }) {
       }
     }
   `);
+  const [setWatched, settingWatched] = useSetWatched();
   const [saveTags, savingTags] = useMutation<RecordingIdTagsMutation>(graphql`
     mutation RecordingIdTagsMutation($id: ID!, $tags: [String!]!) {
       setRecordingTags(id: $id, tags: $tags) {
@@ -733,6 +739,24 @@ function Recording({ recordingId }: { recordingId: string }) {
           <Modal opened={streamURL.shown} onClose={streamURL.hide} title={t('streamURL.label')}>
             <ExternalStreamURLResult issued={streamURL.issued} error={streamURL.error} />
           </Modal>
+          {/* 視聴済みは、終わりの近くまで見ると付き、ここで手でも切り替えられる (#2183)。自分だけの記録なので、視聴者にも出す。 */}
+          <Button
+            variant="default"
+            leftSection={
+              recording.watched ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />
+            }
+            loading={settingWatched}
+            onClick={() =>
+              setWatched({
+                variables: { id: recording.id, watched: !recording.watched },
+                onCompleted: (_response, errors) =>
+                  setError(failed(errors) ? t('recordings.actionError') : null),
+                onError: () => setError(t('recordings.actionError')),
+              })
+            }
+          >
+            {t(recording.watched ? 'recordings.unmarkWatched' : 'recordings.markWatched')}
+          </Button>
           {/* ダウンロードした TS と組で使う、TvtPlay の CM のチャプターのファイル (#1737)。CM の区間がなければ、飛ばすところがないので出さない。 */}
           {segments.length > 0 &&
             recording.state !== 'RECORDING' &&
@@ -796,6 +820,11 @@ function Recording({ recordingId }: { recordingId: string }) {
             {/* 完了は当たり前なので出さず、録画中や失敗のように目を留めたい状態だけを出す。 */}
             {recording.state !== 'COMPLETED' && <RecordingStateBadge state={recording.state} />}
             {recording.scrambleWarning && <ScrambleBadge />}
+            {recording.watched && (
+              <Badge color="gray" variant="outline" leftSection={<Check size={12} aria-hidden />}>
+                {t('recordings.watched')}
+              </Badge>
+            )}
             {/* ジャンルは、番組の詳細と同じく「大分類／中分類」ですべて出す。 */}
             {programGenreLabels(t, recording.genres).map((genre) => (
               <Badge key={genre} variant="light">

@@ -1433,6 +1433,11 @@
     "noMatchHint": "Try changing the search conditions and filtering again.",
     "more": "Load more",
     "damagedWith": "Has problems (drops {{drops}} / errors {{errors}} / scrambled {{scrambled}})",
+    "watched": "Watched",
+    "markWatched": "Mark as watched",
+    "unmarkWatched": "Mark as unwatched",
+    "markWatchedOf": "Mark \"{{name}}\" as watched",
+    "unmarkWatchedOf": "Mark \"{{name}}\" as unwatched",
     "state": {
       "RECORDING": "Recording",
       "COMPLETED": "Completed",

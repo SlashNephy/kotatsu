@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<c75a73cfaf0c6435d6336078f5962885>>
+ * @generated SignedSource<<35e46e95fb24ea61435afd86cb4c2b96>>
  * @lightSyntaxTransform
  */
 
@@ -16,6 +16,7 @@ export type useWatchPositionSaverMutation$data = {
   readonly saveWatchPosition: {
     readonly id: string;
     readonly watchPositionMs: number | null | undefined;
+    readonly watched: boolean;
   };
 };
 export type useWatchPositionSaverMutation = {
@@ -69,6 +70,13 @@ v1 = [
         "kind": "ScalarField",
         "name": "watchPositionMs",
         "storageKey": null
+      },
+      {
+        "alias": null,
+        "args": null,
+        "kind": "ScalarField",
+        "name": "watched",
+        "storageKey": null
       }
     ],
     "storageKey": null
@@ -92,16 +100,16 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "da11ac502258297f189efc21b6c1d0ad",
+    "cacheID": "9acc002ecc57ceee141cada6b5f695f9",
     "id": null,
     "metadata": {},
     "name": "useWatchPositionSaverMutation",
     "operationKind": "mutation",
-    "text": "mutation useWatchPositionSaverMutation(\n  $id: ID!\n  $positionMs: Int64!\n) {\n  saveWatchPosition(id: $id, positionMs: $positionMs) {\n    id\n    watchPositionMs\n  }\n}\n"
+    "text": "mutation useWatchPositionSaverMutation(\n  $id: ID!\n  $positionMs: Int64!\n) {\n  saveWatchPosition(id: $id, positionMs: $positionMs) {\n    id\n    watchPositionMs\n    watched\n  }\n}\n"
   }
 };
 })();
 
-(node as any).hash = "ef87e78ad1df081dac84f72aac3be0eb";
+(node as any).hash = "d9487f4e97d0ed79717b11004e2764fa";
 
 export default node;

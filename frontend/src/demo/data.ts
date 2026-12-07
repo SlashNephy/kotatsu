@@ -938,6 +938,8 @@ export function createRootValue(
     regenerateRecordingImages: () => true,
     saveWatchPosition: ({ id, positionMs }: { id: string; positionMs: number }) =>
       recordings.saveWatchPosition(id, positionMs),
+    setRecordingWatched: ({ id, watched }: { id: string; watched: boolean }) =>
+      recordings.setWatched(id, watched),
     createStreamURL: ({ target }: { target: string }) => {
       const found = node(target) as { streamUrl?: string; startAt?: string; endAt?: string } | null;
       if (found?.streamUrl === undefined) {

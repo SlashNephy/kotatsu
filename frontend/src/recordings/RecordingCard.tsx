@@ -1,5 +1,5 @@
-import { Box, Card, Group, Stack, Text, Tooltip } from '@mantine/core';
-import { Scissors, TriangleAlert, VideoOff } from 'lucide-react';
+import { Badge, Box, Card, Group, Stack, Text, Tooltip } from '@mantine/core';
+import { Check, Scissors, TriangleAlert, VideoOff } from 'lucide-react';
 import { Link, useLocation } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 
@@ -31,6 +31,8 @@ export type RecordingCardData = {
   gaps?: readonly Gap[];
   // Int64 は Relay の型では any になるので、受け取ってから数に直す。
   watchPositionMs?: unknown;
+  // watched は、ログイン中のユーザーが視聴済みにした録画かどうか (#2183)。視聴済みなら、サムネイルにマークを出す。
+  watched?: boolean | null;
   service: { name: string; logoUrl?: string | null };
   // drops、errors、scrambled は、受信の傷の数。Int64 なので、数に直して使う。
   drops?: unknown;
@@ -148,12 +150,29 @@ export function RecordingCard({
         />
       )}
     >
-      <RecordingPreviewThumbnail
-        thumbnailUrl={recording.thumbnailUrl}
-        previewUrl={recording.previewUrl}
-        watchFrame={recording.watchFrame}
-        progress={progress}
-      />
+      {/* 視聴済みのマークをサムネイルに重ねるので、位置の基準になる枠で囲む。 */}
+      <Box pos="relative">
+        <RecordingPreviewThumbnail
+          thumbnailUrl={recording.thumbnailUrl}
+          previewUrl={recording.previewUrl}
+          watchFrame={recording.watchFrame}
+          progress={progress}
+        />
+        {/* 視聴済みの録画は、サムネイルの右下にマークを出す (#2183)。右上と左上には、一覧が操作のボタンを重ねる。 */}
+        {recording.watched === true && (
+          <Badge
+            pos="absolute"
+            bottom={8}
+            right={6}
+            size="sm"
+            color="dark"
+            variant="filled"
+            leftSection={<Check size={12} aria-hidden />}
+          >
+            {t('recordings.watched')}
+          </Badge>
+        )}
+      </Box>
       {/* カードは並びの行の高さまで伸びる。伸びた分は日時の行に足し、隣で日時とバッジが 2 行に折り返しても、サービスの行を揃える。 */}
       <Stack gap={0} p="xs" flex={1}>
         {/* 番組名は 2 行までにし、1 行でも 2 行分の高さを取って、並んだカードの日時やサービスの行を揃える。 */}

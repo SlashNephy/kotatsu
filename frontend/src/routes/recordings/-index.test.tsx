@@ -1,8 +1,10 @@
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { GraphQLError } from 'graphql';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { createDemoEnvironment, renderRoute } from '../../test/route';
+import { createRootValue } from '../../demo/data';
+import { createEventHub } from '../../demo/events';
 import { Route } from './index';
 
 afterEach(() => {
@@ -60,5 +62,45 @@ describe('RecordingsPage', () => {
 
     expect(await screen.findByText('条件に一致する番組は見つかりませんでした')).toBeTruthy();
     expect(screen.queryByText(/検索の条件を受け付けられませんでした/)).toBeNull();
+  });
+
+  test('カードのボタンで視聴済みを切り替え、視聴済みの録画にマークを出す (#2183)', async () => {
+    await renderRoute(Route, '/recordings/', '/recordings', createDemoEnvironment());
+    const unmark = { name: /の視聴済みを取り消す$/ };
+    const before = (await screen.findAllByRole('button', unmark)).length;
+    expect(screen.getAllByText('視聴済み')).toHaveLength(before);
+
+    fireEvent.click(screen.getAllByRole('button', { name: /を視聴済みにする$/ })[0]!);
+    await waitFor(() => expect(screen.getAllByRole('button', unmark)).toHaveLength(before + 1));
+    expect(screen.getAllByText('視聴済み')).toHaveLength(before + 1);
+
+    fireEvent.click(screen.getAllByRole('button', unmark)[0]!);
+    await waitFor(() => expect(screen.getAllByRole('button', unmark)).toHaveLength(before));
+    expect(screen.getAllByText('視聴済み')).toHaveLength(before);
+  });
+
+  test('続きの読み込みで足した録画も、ボタンで視聴済みを切り替えられる (#2183)', async () => {
+    // デモの録画は 1 ページに収まるので、5 件ずつ返させる。
+    const now = Date.now();
+    const demo = createRootValue(createEventHub(), now) as {
+      recordings: (args: Record<string, unknown>) => unknown;
+    };
+    const paged = (args: Record<string, unknown>) => demo.recordings({ ...args, first: 5 });
+    const environment = createDemoEnvironment({ recordings: paged }, { now });
+    await renderRoute(Route, '/recordings/', '/recordings', environment);
+    const mark = { name: /を視聴済みにする$/ };
+    const unmark = { name: /の視聴済みを取り消す$/ };
+    const firstPage = (await screen.findAllByRole('button', mark)).length;
+    const before = screen.getAllByRole('button', unmark).length;
+
+    fireEvent.click(screen.getByRole('button', { name: 'さらに読み込む' }));
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', mark).length).toBeGreaterThan(firstPage),
+    );
+    fireEvent.click(screen.getAllByRole('button', mark).at(-1)!);
+    await waitFor(() => expect(screen.getAllByRole('button', unmark)).toHaveLength(before + 1));
+
+    fireEvent.click(screen.getAllByRole('button', unmark).at(-1)!);
+    await waitFor(() => expect(screen.getAllByRole('button', unmark)).toHaveLength(before));
   });
 });

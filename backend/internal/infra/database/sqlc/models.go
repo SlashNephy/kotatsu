@@ -968,6 +968,13 @@ type RecordingTag struct {
 	TagID       uuid.UUID
 }
 
+type RecordingWatched struct {
+	UserID      uuid.UUID
+	RecordingID uuid.UUID
+	Source      string
+	WatchedAt   time.Time
+}
+
 type Reservation struct {
 	ID                   uuid.UUID
 	Kind                 domain.ReservationKind
