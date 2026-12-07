@@ -21,6 +21,7 @@ import {
   type Box as ProgramBox,
 } from './layout';
 import { guideHour, guideTime } from './hourNotation';
+import { isArrowKey, moveFocus } from './navigation';
 import { ServiceLabel } from './ServiceLabel';
 import { useDragScroll } from './useDragScroll';
 import { useTranslation } from 'react-i18next';
@@ -117,6 +118,19 @@ export function GuideGrid({
   // focused は、フォーカスのある番組と、そのカラム。スクロールで見えている範囲を出ても、この番組のボタンは描き続ける (#2560)。
   // ボタンが DOM から外れると、フォーカスが body に移り、どこまで見ていたかが分からなくなるためである。
   const [focused, setFocused] = useState<{ column: string; program: string } | null>(null);
+  // pendingFocus は、矢印キーで移る先の番組の ID。その番組を描いた後に、フォーカスを移す。
+  const pendingFocus = useRef<string | null>(null);
+  // anchor は、左右のキーで移ってきた番組の ID と、たどっている時刻。左右に続けて移る間は、移った先の番組の開始でなく、
+  // 最初の番組の時刻で隣のカラムの番組を探す。開始の時刻が違う番組を通っても、同じ時刻をたどるためである。
+  const anchor = useRef<{ program: string; time: number } | null>(null);
+  useEffect(() => {
+    const id = pendingFocus.current;
+    if (id === null || focused?.program !== id) {
+      return;
+    }
+    pendingFocus.current = null;
+    scroller.current?.querySelector<HTMLElement>(`[data-program-id="${CSS.escape(id)}"]`)?.focus();
+  }, [focused]);
   // カラムの番組の配置は、番組が変わったときだけ計算し直す。
   const layouts = useMemo(() => columns.map((column) => layoutColumn(column.programs)), [columns]);
   // 短い番組がある時間だけ高くした目盛り。番組表の位置は、すべてこれで計算する。
@@ -314,7 +328,61 @@ export function GuideGrid({
             !(next instanceof HTMLElement && next.dataset['programId'] !== undefined)
           ) {
             setFocused(null);
+            anchor.current = null;
           }
+        }}
+        onKeyDown={(event) => {
+          // 矢印キーで、番組から番組へフォーカスを移す (#2560)。修飾キーを押しているときと、番組にフォーカスがないときは、
+          // ブラウザに任せる。PageUp、PageDown、Home、End は、番組表のスクロールのままにする。
+          if (
+            !isArrowKey(event.key) ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey ||
+            focused === null ||
+            !(event.target instanceof HTMLElement) ||
+            event.target.dataset['programId'] !== focused.program
+          ) {
+            return;
+          }
+          const column = columns.findIndex((candidate) => candidate.id === focused.column);
+          const program =
+            column < 0
+              ? -1
+              : columns[column]!.programs.findIndex(
+                  (candidate) => candidate.id === focused.program,
+                );
+          if (program < 0) {
+            return;
+          }
+          // 移る先がない端でも、矢印キーで番組表をスクロールさせない。フォーカスのある番組が、見えている範囲を出ないようにする。
+          event.preventDefault();
+          const current = columns[column]!.programs[program]!;
+          // 前の日から続く番組は、番組表の始まりの時刻で隣のカラムを探す。
+          const time =
+            anchor.current?.program === current.id
+              ? anchor.current.time
+              : Math.max(current.startAt, window.from);
+          const target = moveFocus(
+            columns.map((candidate, i) => ({
+              programs: candidate.programs,
+              layout: layouts[i]!,
+            })),
+            { column, program },
+            time,
+            event.key,
+          );
+          if (target === null) {
+            return;
+          }
+          const next = columns[target.column]!.programs[target.program]!;
+          anchor.current =
+            event.key === 'ArrowLeft' || event.key === 'ArrowRight'
+              ? { program: next.id, time }
+              : null;
+          pendingFocus.current = next.id;
+          setFocused({ column: columns[target.column]!.id, program: next.id });
         }}
       >
         <Box
@@ -362,7 +430,13 @@ export function GuideGrid({
             extendedHours={extendedHours}
             appearance={appearance}
             onSelect={onSelect}
-            onFocusProgram={(program) => setFocused({ column: columns[item.index]!.id, program })}
+            onFocusProgram={(program) => {
+              // 左右のキーで移ってきた番組のほかにフォーカスが移ったら (Tab、クリック、上下のキー)、たどっている時刻を忘れる。
+              if (anchor.current?.program !== program) {
+                anchor.current = null;
+              }
+              setFocused({ column: columns[item.index]!.id, program });
+            }}
           />
         ))}
         {virtualizer.getVirtualItems().map((item) => {
@@ -517,6 +591,8 @@ function GuideColumnView({
           <UnstyledButton
             key={program.id}
             data-program-id={program.id}
+            data-reserved={program.reserved ? '' : undefined}
+            className={classes.program}
             onClick={() => onSelect(program.id)}
             onFocus={() => onFocusProgram(program.id)}
             title={
