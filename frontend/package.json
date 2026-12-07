@@ -10,9 +10,9 @@
   "dependencies": {
     "@fontsource/m-plus-rounded-1c": "5.3.0",
     "@kotatsu/ffmpeg-decoder": "workspace:*",
-    "@mantine/core": "9.8.3",
-    "@mantine/hooks": "9.8.3",
-    "@mantine/notifications": "9.8.3",
+    "@mantine/core": "9.9.0",
+    "@mantine/hooks": "9.9.0",
+    "@mantine/notifications": "9.9.0",
     "@mpeg2toh264-fork/player": "workspace:*",
     "@mpeg2toh264-fork/yadif": "workspace:*",
     "@mpeg2toh264/player": "workspace:*",
