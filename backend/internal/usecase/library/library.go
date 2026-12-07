@@ -226,6 +226,10 @@ func (l *Library) SaveProgress(ctx context.Context, db sqlc.DBTX, userID, record
 		UserID: userID, RecordingID: recordingID, PositionMs: position.Milliseconds(), Now: now,
 		EndMarginMs: FinishedEndMargin.Milliseconds(), FinishedRatio: FinishedRatio,
 	})
+	// 2 つの文の間にユーザーか録画が消えたら、再生位置の保存と同じく、見つからないものとして返す。
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == foreignKeyViolation {
+		return ErrNotFound
+	}
 	if err != nil {
 		return fmt.Errorf("failed to mark the recording as watched: %w", err)
 	}
