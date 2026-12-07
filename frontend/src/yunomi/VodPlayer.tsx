@@ -58,6 +58,7 @@ import {
   CropSelect,
   NormalizeVolumeToggle,
   QualitySelect,
+  qualityHintMessage,
   RateSelect,
   SleepTimerSelect,
   VirtualSurroundToggle,
@@ -651,12 +652,20 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
             active={dataBroadcast.enabled}
             optional
           />
-          <SettingsButton commands={commands}>
+          <SettingsButton
+            commands={commands}
+            attention={
+              adaptive.hint === null || choices.length < 2
+                ? null
+                : qualityHintMessage(t, adaptive.hint)
+            }
+          >
             <QualitySelect
               choices={choices}
               quality={quality}
               current={playback.current}
               currentCodec={playback.currentCodec}
+              hint={adaptive.hint}
               onChange={changeQuality}
             />
             {audio.menu}
