@@ -50,9 +50,7 @@ test('kyusu の経路では、見ているセッションを渡して購読す�
       useBroadcastClock(serviceId, null, meter, preset, audio),
     { wrapper, initialProps: { serviceId: 'U2VydmljZTox', preset: '720p', audio: 2 } },
   );
-  expect(subscribed).toEqual([
-    { service: 'U2VydmljZTox', session: { preset: '720p', audio: 2 } },
-  ]);
+  expect(subscribed).toEqual([{ service: 'U2VydmljZTox', session: { preset: '720p', audio: 2 } }]);
 
   // 画質を替えたら、前のセッションの購読をやめ、新しいセッションを購読する。
   rerender({ serviceId: 'U2VydmljZTox', preset: '1080p', audio: 2 });
