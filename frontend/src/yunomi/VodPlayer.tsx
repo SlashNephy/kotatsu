@@ -62,6 +62,7 @@ import {
   SleepTimerSelect,
   VirtualSurroundToggle,
 } from './QualitySelect';
+import { replayRate, replaying, useReplaySlowly } from './replaySlowly';
 import { hlsURL, type Transcoding, type VideoFormat, vodDataBroadcastURL } from './route';
 import { SeekBar } from './SeekBar';
 import type { SeekBand } from './seekHover';
@@ -336,7 +337,17 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     initialSeek: source.initialSeek,
   });
   // seek は、利用者の操作で、指定の位置に移る。skip は、今の位置から相対に移り、CM を飛んだら true を返す。
-  const { seek, skip } = cm;
+  // 自分でシークしたら、聞き直し (#2614) をやめる。シークバー、長押しのシーク、ダブルタップ、キー、ほかの端末は、どれもここを通る。
+  const replay = useReplaySlowly();
+  const seek = (target: number) => {
+    replay.cancel();
+    cm.seek(target);
+  };
+  const skip = (seconds: number) => {
+    replay.cancel();
+
+    return cm.skip(seconds);
+  };
   // captionTrack は、出す字幕の種類 (#1682)。自動生成した字幕があるときだけ選べ、既定は放送の字幕にする。
   const [captionTrack, setCaptionTrack] = useState<CaptionTrack>('broadcast');
   const hasAutoCaptions = source.autoCaptions.length > 0;
@@ -469,17 +480,23 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
   // この端末でデコードする経路は等速だけなので、選んだ速さは、ほかの経路へ移ったときのために残しておく。
   const rate = decoding ? 1 : chosenRate;
   const fastForward = useFastForward(rate, { growing: source.growing, position, duration });
+  // 聞き直し (#2614) の区間の中では、ゆっくり再生する。早回しを押している間は、早回しを優先する。
+  const slow = !fastForward.active && replaying(replay.range, position);
+  const playbackRate = slow ? replayRate(rate) : fastForward.playbackRate;
   useEffect(() => {
     if (media !== null) {
       // oxlint-disable-next-line react/immutability -- DOM の要素は書き換えて使うもので、effect や操作の処理の中で書き換えているため (#2626)
-      media.defaultPlaybackRate = rate;
-      media.playbackRate = fastForward.playbackRate;
+      // 聞き直しは、戻るシークで映像を読み直す経路がある。読み込みは、速さを既定の速さに戻すので、既定の速さもゆっくりにしておく。
+      media.defaultPlaybackRate = slow ? playbackRate : rate;
+      media.playbackRate = playbackRate;
     }
-  }, [rate, fastForward.playbackRate, media, stream.url, hlsStream.loads]);
-  // 早回しの間は、押している間ずっと、速さを映像の上に出しておく。
+  }, [rate, slow, playbackRate, media, stream.url, hlsStream.loads]);
+  // 早回しと聞き直しの間は、その間ずっと、速さを映像の上に出しておく。
   const shownFlash = fastForward.active
-    ? t('player.flash.fastForward', { rate: fastForward.playbackRate })
-    : shell.flash;
+    ? t('player.flash.fastForward', { rate: playbackRate })
+    : slow
+      ? t('player.flash.replaySlowly', { rate: playbackRate })
+      : shell.flash;
   const capture = useCapture({
     crop: shell.crop,
     frameRef: shell.playerBoxRef,
@@ -515,6 +532,14 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     restart,
     // 端末に保存した録画の位置は、ほかの端末では開けないので、共有しない。
     ...(local ? {} : { copyPositionUrl }),
+    // この端末でデコードする経路は等速だけなので、聞き直し (#2614) は出さない。
+    ...(decoding
+      ? {}
+      : {
+          replaySlowly: () => {
+            cm.seek(replay.start(currentPosition()));
+          },
+        }),
     ...(jikkyoOn ? commentOffsetCommands : {}),
     toggleCaptions: () => setCaptions(!captions),
     ...(jikkyoSource === null ? {} : { toggleJikkyo: () => setJikkyoEnabled(!jikkyoEnabled) }),
@@ -561,7 +586,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     paused: videoState.paused,
     position,
     duration,
-    playbackRate: fastForward.playbackRate,
+    playbackRate,
     volume: videoState.volume,
     muted: videoState.muted,
     audios: audio.remote.choices,
@@ -665,7 +690,21 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
               value={captionTrack}
               onChange={setCaptionTrack}
             />
-            {!decoding && <RateSelect value={chosenRate} onChange={setRate} />}
+            {!decoding && (
+              <RateSelect
+                value={chosenRate}
+                // 聞き直しの間に速さを選んだら、聞き直しをやめて、選んだ速さにする。
+                onChange={(next) => {
+                  replay.cancel();
+                  setRate(next);
+                }}
+              />
+            )}
+            {commands.replaySlowly !== undefined && (
+              <Button variant="default" size="xs" onClick={commands.replaySlowly}>
+                {t('player.commands.replaySlowly')}
+              </Button>
+            )}
             <CropSelect value={shell.crop} onChange={shell.setCrop} />
             <NormalizeVolumeToggle />
             <AudioDelaySetting />
