@@ -146,6 +146,16 @@ UPDATE recordings SET drops = @drops, judged_drops = @judged_drops, errors = @er
   updated_at = @now
 WHERE id = @id;
 
+-- name: SetImportedRecordingGaps :exec
+-- 取り込んだ録画を解析して求めた、途切れた区間を記録する (#2680)。録画を終えた録画は、区間があれば一部のみの録画にし、
+-- なければ、判定に数えるドロップの有無で、完了とエラーありの完了を決め直す (設計書 5.5)。SetRecordingStats の後に呼ぶ。
+UPDATE recordings SET gaps = @gaps,
+  state = CASE WHEN state IN ('completed', 'completed_with_errors', 'partial')
+    THEN CASE WHEN jsonb_array_length(@gaps::jsonb) > 0 THEN 'partial' WHEN judged_drops > 0 THEN 'completed_with_errors' ELSE 'completed' END
+    ELSE state END,
+  updated_at = @now
+WHERE id = @id;
+
 -- name: GetRecordingJikkyoSource :one
 -- 実況の過去ログを取得するための、録画した時間帯とサービス (設計書 7.4)。
 SELECT r.recorded_from, r.recorded_until, s.network_id, s.sid
@@ -196,8 +206,9 @@ WHERE r.state <> 'recording'
 ORDER BY r.recorded_from DESC, r.id, f.started_at, f.id;
 -- name: ListAnalyzableRecordingSegments :many
 -- 録画中でない録画の、書いたもののあるセグメントを、録画を始めた日時の新しい順、セグメントの始まりの順に返す。
--- 生成物のない録画を探して、解析し直すのに使う (#897)。
-SELECT r.id AS recording_id, f.id
+-- 生成物のない録画を探して、解析し直すのに使う (#897)。imported は、EPGStation から取り込んだ録画かどうか (#2680)。
+SELECT r.id AS recording_id, f.id,
+  EXISTS (SELECT 1 FROM import_sources i WHERE i.source = 'epgstation' AND i.kind = 'recorded' AND i.target_id = r.id)::boolean AS imported
 FROM recordings r JOIN recording_files f ON f.recording_id = r.id AND f.kind = 'segment' AND f.size > 0
 WHERE r.state <> 'recording'
 ORDER BY r.recorded_from DESC, r.id, f.started_at, f.id;

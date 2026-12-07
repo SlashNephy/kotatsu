@@ -50,7 +50,7 @@ func (f *fixture) generate(t *testing.T, segmentID uuid.UUID, name string) {
 }
 
 // TestCandidates は、録画中でない、書いたもののあるセグメントを持つ録画を、新しい順に返し、
-// インデックスか代表画像がデータディレクトリにない録画を Missing にすることを確認する (#897)。
+// インデックスか代表画像がデータディレクトリにない録画を Missing に、EPGStation から取り込んだ録画を Imported にすることを確認する (#897、#2680)。
 func TestCandidates(t *testing.T) {
 	t.Parallel()
 
@@ -71,6 +71,9 @@ func TestCandidates(t *testing.T) {
 	f.generate(t, segments[1], kago.IndexFileName)
 	f.generate(t, segments[1], thumbnail.ThumbnailFileName)
 	nothing, _ := f.segmented(t, "completed_with_errors", 1)
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO import_sources (source, kind, source_id, target_id, created_at)
+		VALUES ('epgstation', 'recorded', 1, $1, $2)`, emptyFirst, f.clock.Now())
+	require.NoError(t, err)
 	// 録画中の録画と、書いたもののない録画は返さない。
 	f.segmented(t, "recording", 1)
 	f.segmented(t, "failed", 0)
@@ -78,11 +81,11 @@ func TestCandidates(t *testing.T) {
 	got, err := analysis.Candidates(t.Context(), f.pool, f.store)
 	require.NoError(t, err)
 	assert.Equal(t, []*analysis.Candidate{
-		{RecordingID: nothing, Missing: true},
-		{RecordingID: emptyFirst, Missing: false},
-		{RecordingID: secondUnindexed, Missing: true},
-		{RecordingID: noThumbnail, Missing: true},
-		{RecordingID: complete, Missing: false},
+		{RecordingID: nothing, Missing: true, Imported: false},
+		{RecordingID: emptyFirst, Missing: false, Imported: true},
+		{RecordingID: secondUnindexed, Missing: true, Imported: false},
+		{RecordingID: noThumbnail, Missing: true, Imported: false},
+		{RecordingID: complete, Missing: false, Imported: false},
 	}, got)
 }
 
