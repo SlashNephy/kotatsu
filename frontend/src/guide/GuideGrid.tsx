@@ -11,6 +11,7 @@ import {
   layoutColumn,
   stackedBoxes,
   minuteHeightOf,
+  renderedIndexes,
   timeScale,
   timeToY,
   visibleRange,
@@ -113,6 +114,9 @@ export function GuideGrid({
   // マウスでドラッグして、番組表を動かせるようにする (#698)。
   useDragScroll(scroller);
   const [viewport, setViewport] = useState({ top: 0, height: 800 });
+  // focused は、フォーカスのある番組と、そのカラム。スクロールで見えている範囲を出ても、この番組のボタンは描き続ける (#2560)。
+  // ボタンが DOM から外れると、フォーカスが body に移り、どこまで見ていたかが分からなくなるためである。
+  const [focused, setFocused] = useState<{ column: string; program: string } | null>(null);
   // カラムの番組の配置は、番組が変わったときだけ計算し直す。
   const layouts = useMemo(() => columns.map((column) => layoutColumn(column.programs)), [columns]);
   // 短い番組がある時間だけ高くした目盛り。番組表の位置は、すべてこれで計算する。
@@ -221,6 +225,22 @@ export function GuideGrid({
     [columns, layouts, window],
   );
   const totalWidth = axisWidth + virtualizer.getTotalSize();
+  // 番組を描くカラム。横の仮想化で外れても、フォーカスのある番組のカラムは足す。
+  // カラムは同じ幅で並ぶので、位置はカラムの番号から決まる。DOM の順が Tab の順になるので、番号の順に並べる。
+  const programColumns = virtualizer
+    .getVirtualItems()
+    .map((item) => ({ index: item.index, start: item.start, size: item.size, visible: true }));
+  const focusedColumn =
+    focused === null ? -1 : columns.findIndex((column) => column.id === focused.column);
+  if (focusedColumn >= 0 && programColumns.every((item) => item.index !== focusedColumn)) {
+    programColumns.push({
+      index: focusedColumn,
+      start: focusedColumn * columnWidth,
+      size: columnWidth,
+      visible: false,
+    });
+    programColumns.sort((a, b) => a.index - b.index);
+  }
   const nowY = now >= window.from && now < window.to ? timeToY(window, now) : undefined;
   const receivedY =
     receivedUntil !== undefined && receivedUntil < window.to
@@ -283,7 +303,20 @@ export function GuideGrid({
           </Box>
         ))}
       </Box>
-      <Box style={{ position: 'relative', width: totalWidth, height, boxShadow: lastColumnLine }}>
+      <Box
+        style={{ position: 'relative', width: totalWidth, height, boxShadow: lastColumnLine }}
+        onBlur={(event) => {
+          // ほかの番組へ移るときは、移った先の onFocus で置き換える。
+          // ウィンドウがフォーカスを失っただけのとき (activeElement は番組のまま) は、戻ったときのために残す。
+          const next = event.relatedTarget;
+          if (
+            document.activeElement !== event.target &&
+            !(next instanceof HTMLElement && next.dataset['programId'] !== undefined)
+          ) {
+            setFocused(null);
+          }
+        }}
+      >
         <Box
           style={{
             position: 'sticky',
@@ -314,19 +347,22 @@ export function GuideGrid({
             </Text>
           ))}
         </Box>
-        {virtualizer.getVirtualItems().map((item) => (
+        {programColumns.map((item) => (
           <GuideColumnView
-            key={item.key}
+            key={item.index}
             column={columns[item.index]!}
             layout={layouts[item.index]!}
             boxes={columnBoxes[item.index]!}
             left={axisWidth + item.start}
             width={item.size}
-            visibleFrom={visibleFrom}
-            visibleTo={visibleTo}
+            // 横の仮想化で外れたカラムでは、フォーカスのある番組とその前後だけを描く。
+            visibleFrom={item.visible ? visibleFrom : 0}
+            visibleTo={item.visible ? visibleTo : 0}
+            focusedProgram={item.index === focusedColumn ? focused?.program : undefined}
             extendedHours={extendedHours}
             appearance={appearance}
             onSelect={onSelect}
+            onFocusProgram={(program) => setFocused({ column: columns[item.index]!.id, program })}
           />
         ))}
         {virtualizer.getVirtualItems().map((item) => {
@@ -438,9 +474,12 @@ type ColumnProps = {
   width: number;
   visibleFrom: number;
   visibleTo: number;
+  // focusedProgram は、このカラムにある、フォーカスのある番組の ID。見えている範囲を出ても描く。
+  focusedProgram: string | undefined;
   extendedHours: boolean;
   appearance: GuideAppearance;
   onSelect: (programId: string) => void;
+  onFocusProgram: (programId: string) => void;
 };
 
 function GuideColumnView({
@@ -451,17 +490,25 @@ function GuideColumnView({
   width,
   visibleFrom,
   visibleTo,
+  focusedProgram,
   extendedHours,
   appearance,
   onSelect,
+  onFocusProgram,
 }: ColumnProps) {
   const { t } = useTranslation();
-  const { start, end } = visibleRange(column.programs, layout, visibleFrom, visibleTo);
+  const indexes = renderedIndexes(
+    visibleRange(column.programs, layout, visibleFrom, visibleTo),
+    focusedProgram === undefined
+      ? -1
+      : column.programs.findIndex((program) => program.id === focusedProgram),
+    column.programs.length,
+  );
 
   return (
     <>
-      {column.programs.slice(start, end).map((program, offset) => {
-        const index = start + offset;
+      {indexes.map((index) => {
+        const program = column.programs[index]!;
         const box = boxes[index]!;
         // 重なる番組は、カラムの幅を分けて横に並べる。
         const laneWidth = width / layout.laneCounts[index]!;
@@ -471,6 +518,7 @@ function GuideColumnView({
             key={program.id}
             data-program-id={program.id}
             onClick={() => onSelect(program.id)}
+            onFocus={() => onFocusProgram(program.id)}
             title={
               program.shared
                 ? t('guide.sharedProgram', {
@@ -485,6 +533,9 @@ function GuideColumnView({
               width: laneWidth,
               height: box.height,
               overflow: 'hidden',
+              // Tab でフォーカスが移ってスクロールするときに、上と左に貼り付く見出しと時刻の軸の下に隠れないようにする。
+              scrollMarginTop: headerHeight,
+              scrollMarginLeft: axisWidth,
               // ボタンは、内容を縦の中央に寄せるので、上に詰める。
               display: 'flex',
               alignItems: 'flex-start',
