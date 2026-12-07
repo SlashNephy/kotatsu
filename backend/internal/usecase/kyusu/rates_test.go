@@ -109,12 +109,21 @@ type ratesReply struct {
 
 // ratesKyusu は、トークンを確認し、rates に、決まった応答を順に返す kyusu。応答を返し終えたら、最後の応答を返し続ける。
 type ratesKyusu struct {
+	// gate があれば、応答を 1 つ返すたびに、gate から 1 つ受け取るまで待つ。テストが、応答を 1 つずつ進めるのに使う。
+	gate    chan struct{}
 	mu      sync.Mutex
 	replies []*ratesReply
 	paths   []string
 }
 
 func (k *ratesKyusu) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if k.gate != nil {
+		select {
+		case <-k.gate:
+		case <-r.Context().Done():
+			return
+		}
+	}
 	k.mu.Lock()
 	k.paths = append(k.paths, r.URL.Path)
 	reply := k.replies[0]
@@ -140,11 +149,11 @@ func (k *ratesKyusu) requests() []string {
 	return append([]string{}, k.paths...)
 }
 
-// newRatesKyusu は、replies を順に返す ratesKyusu を立て、そのインスタンスを返す。
-func newRatesKyusu(t *testing.T, token *kyusu.Token, replies []*ratesReply) (*ratesKyusu, *registry.Instance) {
+// newRatesKyusu は、replies を順に返す ratesKyusu を立て、そのインスタンスを返す。gate が nil でなければ、応答を gate で 1 つずつ進める。
+func newRatesKyusu(t *testing.T, token *kyusu.Token, replies []*ratesReply, gate chan struct{}) (*ratesKyusu, *registry.Instance) {
 	t.Helper()
 
-	k := &ratesKyusu{mu: sync.Mutex{}, replies: replies, paths: []string{}}
+	k := &ratesKyusu{gate: gate, mu: sync.Mutex{}, replies: replies, paths: []string{}}
 	server := httptest.NewServer(token.Middleware(k))
 	t.Cleanup(server.Close)
 	address, err := url.Parse(server.URL)
@@ -173,7 +182,8 @@ func TestRatesClientWatch(t *testing.T) {
 	tests := []struct {
 		name    string
 		replies []*ratesReply
-		want    []*stream.LiveRates
+		// want は、replies のそれぞれを受け取った後に送る内訳。何も送らない応答には nil を置く。
+		want []*stream.LiveRates
 	}{
 		{
 			name: "consecutive totals of one session",
@@ -183,6 +193,7 @@ func TestRatesClientWatch(t *testing.T) {
 				snapshotAt(first, 11500*time.Millisecond, 4_000_000, 150_000, 5),
 			},
 			want: []*stream.LiveRates{
+				nil,
 				{
 					BPS: stream.KindBytes{Video: 16_000_000, Audio: 200_000, Other: 0, PSI: 0, Unknown: 0}, TotalBPS: 16_200_000,
 					Drops: 2, Errors: 0, Scrambled: 0,
@@ -204,7 +215,7 @@ func TestRatesClientWatch(t *testing.T) {
 				snapshotAt(first, time.Second, 1_000_000, 0, 0),
 				snapshotAt(first, 2*time.Second, 2_000_000, 0, 0),
 			},
-			want: []*stream.LiveRates{{
+			want: []*stream.LiveRates{nil, nil, nil, {
 				BPS: stream.KindBytes{Video: 8_000_000, Audio: 0, Other: 0, PSI: 0, Unknown: 0}, TotalBPS: 8_000_000,
 				Drops: 0, Errors: 0, Scrambled: 0,
 				Clock: &ts.PCRPair{PCR: 102, ReceivedAt: first.Add(2 * time.Second)}, ServerTime: first.Add(2 * time.Second),
@@ -218,7 +229,7 @@ func TestRatesClientWatch(t *testing.T) {
 				snapshotAt(second, time.Second, 1_000_000, 0, 0),
 				snapshotAt(second, 2*time.Second, 3_000_000, 0, 1),
 			},
-			want: []*stream.LiveRates{{
+			want: []*stream.LiveRates{nil, nil, {
 				BPS: stream.KindBytes{Video: 16_000_000, Audio: 0, Other: 0, PSI: 0, Unknown: 0}, TotalBPS: 16_000_000,
 				Drops: 1, Errors: 0, Scrambled: 0,
 				Clock: &ts.PCRPair{PCR: 102, ReceivedAt: second.Add(2 * time.Second)}, ServerTime: second.Add(2 * time.Second),
@@ -233,7 +244,7 @@ func TestRatesClientWatch(t *testing.T) {
 				snapshotAt(first, 3*time.Second, 5_000_000, 0, 0),
 				snapshotAt(first, 4*time.Second, 6_000_000, 0, 0),
 			},
-			want: []*stream.LiveRates{{
+			want: []*stream.LiveRates{nil, nil, nil, {
 				BPS: stream.KindBytes{Video: 8_000_000, Audio: 0, Other: 0, PSI: 0, Unknown: 0}, TotalBPS: 8_000_000,
 				Drops: 0, Errors: 0, Scrambled: 0,
 				Clock: &ts.PCRPair{PCR: 104, ReceivedAt: first.Add(4 * time.Second)}, ServerTime: first.Add(4 * time.Second),
@@ -246,31 +257,76 @@ func TestRatesClientWatch(t *testing.T) {
 
 			token, err := kyusu.NewToken(keyMaterial)
 			require.NoError(t, err)
-			backend, instance := newRatesKyusu(t, token, tt.replies)
-			client := kyusu.NewRatesClient(&fakeInstances{instances: []*registry.Instance{instance}}, token, slog.New(slog.DiscardHandler), 10*time.Millisecond)
+			gate := make(chan struct{})
+			backend, instance := newRatesKyusu(t, token, tt.replies, gate)
+			client := kyusu.NewRatesClient(&fakeInstances{instances: []*registry.Instance{instance}}, token, slog.New(slog.DiscardHandler), time.Millisecond)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			rates, err := client.Watch(ctx, 3273601024, "720p", "1")
 			require.NoError(t, err)
-			got := []*stream.LiveRates{}
-			for len(got) < len(tt.want) {
+			// 応答を 1 つずつ進め、送るはずの内訳を受け取ってから、次の応答に進む。
+			for i, want := range tt.want {
 				select {
-				case rate := <-rates:
-					got = append(got, rate)
+				case gate <- struct{}{}:
+				case <-time.After(10 * time.Second):
+					require.FailNow(t, "the client did not ask kyusu in time")
+				}
+				if want == nil {
+					continue
+				}
+				select {
+				case got := <-rates:
+					assert.Equal(t, want, got, "reply %d", i)
 				case <-time.After(10 * time.Second):
 					require.FailNow(t, "the rates did not arrive in time")
 				}
 			}
-			assert.Equal(t, tt.want, got)
 			// HLS の中継と同じセッションのパスに取りに行く。
 			assert.Equal(t, "/internal/kyusu/live/3273601024/720p/1/rates", backend.requests()[0])
 
 			cancel()
-			// ctx が終わったら、チャネルを閉じる。
-			for range rates {
+			// ctx が終わったら、チャネルを閉じる。何も送らないはずの応答からは、何も送っていない。
+			for rate := range rates {
+				assert.Fail(t, "unexpected rates", "%+v", rate)
 			}
 		})
+	}
+}
+
+// TestRatesClientReadsLiveSession は、tenban が、kyusu のライブ視聴のセッションの rates から、内訳と放送の時計を取得できることを確認する (#2665)。
+func TestRatesClientReadsLiveSession(t *testing.T) {
+	t.Parallel()
+
+	f := newLiveFixture(t, &bytesOpener{data: loadTestTS(t)}, readingEncoder{})
+	address, err := url.Parse(f.server.URL)
+	require.NoError(t, err)
+	instances := &fakeInstances{instances: []*registry.Instance{{ID: uuid.New(), Role: kyusuRole, Address: address.Host}}}
+	client := kyusu.NewRatesClient(instances, f.token, slog.New(slog.DiscardHandler), 10*time.Millisecond)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	// セッションができる前から購読しても、セッションを起動しない。
+	rates, err := client.Watch(ctx, 3273601024, "360p", "1")
+	require.NoError(t, err)
+	select {
+	case rate := <-rates:
+		require.FailNow(t, "unexpected rates without a session", "%+v", rate)
+	case <-time.After(100 * time.Millisecond):
+	}
+	assert.Zero(t, f.live.Sessions())
+
+	status, body := f.get(t, livePath+kyusu.PlaylistName)
+	require.Equal(t, http.StatusOK, status, body)
+	select {
+	case rate := <-rates:
+		// 放送の時計と、数えた時点の時計は、どちらも kyusu の時計のもの。
+		require.NotNil(t, rate.Clock)
+		assert.Positive(t, rate.Clock.PCR)
+		assert.True(t, rate.Clock.ReceivedAt.Equal(f.clock.Now()))
+		assert.True(t, rate.ServerTime.Equal(f.clock.Now()))
+	case <-time.After(10 * time.Second):
+		require.FailNow(t, "the rates did not arrive in time")
 	}
 }
 
@@ -284,8 +340,8 @@ func TestRatesClientPicksTheRelayedKyusu(t *testing.T) {
 	replies := func() []*ratesReply {
 		return []*ratesReply{snapshotAt(started, time.Second, 1_000_000, 0, 0), snapshotAt(started, 2*time.Second, 2_000_000, 0, 0)}
 	}
-	first, firstInstance := newRatesKyusu(t, token, replies())
-	second, secondInstance := newRatesKyusu(t, token, replies())
+	first, firstInstance := newRatesKyusu(t, token, replies(), nil)
+	second, secondInstance := newRatesKyusu(t, token, replies(), nil)
 	instances := &fakeInstances{instances: []*registry.Instance{firstInstance, secondInstance}}
 	relay := newHLSServer(t, instances, token)
 	client := kyusu.NewRatesClient(instances, token, slog.New(slog.DiscardHandler), 10*time.Millisecond)
