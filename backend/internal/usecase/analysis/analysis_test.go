@@ -878,3 +878,146 @@ func (f *fixture) thumbnailJobs(t *testing.T) int {
 
 	return n
 }
+
+// totPID は、TDT と TOT の PID。
+const totPID = 0x14
+
+// withoutTOT は、data から、TDT と TOT のパケットを抜いた TS を返す。
+func withoutTOT(t *testing.T, data []byte) []byte {
+	t.Helper()
+
+	out := make([]byte, 0, len(data))
+	removed := 0
+	for offset := 0; offset+ts.PacketSize <= len(data); offset += ts.PacketSize {
+		packet := data[offset : offset+ts.PacketSize]
+		if pid := uint16(packet[1]&0x1F)<<8 | uint16(packet[2]); pid == totPID {
+			removed++
+
+			continue
+		}
+		out = append(out, packet...)
+	}
+	require.Positive(t, removed)
+
+	return out
+}
+
+// TestAnalyzeWorkerRecordsImportedGaps は、EPGStation から取り込んだ録画の解析で、ファイルの中の時刻 (TOT) が
+// 録った範囲の端に届いていなければ、その間を途切れた区間に記録し、一部のみの録画にすることを確認する (#2680)。
+// テスト用の TS の TOT は、2026-01-01 00:00:00 JST だけ。
+func TestAnalyzeWorkerRecordsImportedGaps(t *testing.T) {
+	t.Parallel()
+
+	tot := time.Date(2025, 12, 31, 15, 0, 0, 0, time.UTC)
+	const partial = "partial"
+	stale := `[{"from": "2025-12-31T15:10:00Z", "to": "2025-12-31T15:20:00Z"}]`
+	tests := []struct {
+		name string
+		// imported は、EPGStation から取り込んだ録画かどうか。
+		imported bool
+		// from と until は、録った範囲。ゼロ値なら、fixture の範囲 (TOT と重ならない) のままにする。
+		from, until time.Time
+		// state と gaps は、解析の前の状態と区間。
+		state, gaps string
+		// data は、セグメントの内容。nil なら、テスト用の TS の 1 本にする。
+		data      func(t *testing.T) [][]byte
+		wantState string
+		wantGaps  string
+	}{
+		{
+			name: "TOT が範囲の始まりより遅ければ、冒頭を途切れた区間にする", imported: true,
+			from: tot.Add(-5 * time.Minute), until: tot.Add(5 * time.Second), state: completed, gaps: "[]",
+			wantState: partial, wantGaps: `[{"from": "2025-12-31T14:55:00Z", "to": "2025-12-31T15:00:00Z"}]`,
+		},
+		{
+			name: "TOT が範囲の終わりより早ければ、末尾を途切れた区間にする", imported: true,
+			from: tot.Add(-5 * time.Second), until: tot.Add(25 * time.Minute), state: completedWithErrors, gaps: "[]",
+			wantState: partial, wantGaps: `[{"from": "2025-12-31T15:00:00Z", "to": "2025-12-31T15:25:00Z"}]`,
+		},
+		{
+			name: "両方の端に届いていなければ、冒頭と末尾を途切れた区間にする", imported: true,
+			from: tot.Add(-time.Minute), until: tot.Add(time.Minute), state: completed, gaps: "[]",
+			wantState: partial,
+			wantGaps: `[{"from": "2025-12-31T14:59:00Z", "to": "2025-12-31T15:00:00Z"},
+				{"from": "2025-12-31T15:00:00Z", "to": "2025-12-31T15:01:00Z"}]`,
+		},
+		{
+			name: "端からのずれが 10 秒までなら、区間を空にし、完了に戻す", imported: true,
+			from: tot.Add(-10 * time.Second), until: tot.Add(10 * time.Second), state: partial, gaps: stale,
+			wantState: completed, wantGaps: "[]",
+		},
+		{
+			name: "区間が空になった録画に、判定に数えるドロップがあれば、エラーありの完了に戻す", imported: true,
+			from: tot.Add(-10 * time.Second), until: tot.Add(10 * time.Second), state: partial, gaps: stale,
+			data: func(t *testing.T) [][]byte {
+				t.Helper()
+
+				return [][]byte{withoutVideoPackets(t, loadTestTS(t), 100, 300)}
+			},
+			wantState: completedWithErrors, wantGaps: "[]",
+		},
+		{
+			name: "TOT を読めなければ、区間を書き換えない", imported: true,
+			from: tot.Add(-5 * time.Minute), until: tot.Add(25 * time.Minute), state: partial, gaps: stale,
+			data: func(t *testing.T) [][]byte {
+				t.Helper()
+
+				return [][]byte{withoutTOT(t, loadTestTS(t))}
+			},
+			wantState: partial, wantGaps: stale,
+		},
+		{
+			name: "セグメントが 2 つあれば、区間を書き換えない", imported: true,
+			from: tot.Add(-5 * time.Minute), until: tot.Add(25 * time.Minute), state: partial, gaps: stale,
+			data: func(t *testing.T) [][]byte {
+				t.Helper()
+
+				return [][]byte{loadTestTS(t), loadTestTS(t)}
+			},
+			wantState: partial, wantGaps: stale,
+		},
+		{
+			name: "TOT が範囲と重ならなければ、区間を書き換えない", imported: true,
+			state: partial, gaps: stale, wantState: partial, wantGaps: stale,
+		},
+		{
+			name: "Kotatsu が録った録画の区間は、書き換えない", imported: false,
+			from: tot.Add(-5 * time.Minute), until: tot.Add(25 * time.Minute), state: partial, gaps: stale,
+			wantState: partial, wantGaps: stale,
+		},
+	}
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			segments := singleTestTS(t)
+			if tt.data != nil {
+				segments = tt.data(t)
+			}
+			recordingID := f.recording(t, tt.state, segments...)
+			_, err := f.pool.Exec(t.Context(), "UPDATE recordings SET gaps = $2 WHERE id = $1", recordingID, tt.gaps)
+			require.NoError(t, err)
+			if !tt.from.IsZero() {
+				_, err := f.pool.Exec(t.Context(), "UPDATE recordings SET recorded_from = $2, recorded_until = $3 WHERE id = $1",
+					recordingID, tt.from, tt.until)
+				require.NoError(t, err)
+			}
+			if tt.imported {
+				_, err := f.pool.Exec(t.Context(), `INSERT INTO import_sources (source, kind, source_id, target_id, created_at)
+					VALUES ('epgstation', 'recorded', $1, $2, $3)`, i+1, recordingID, f.clock.Now())
+				require.NoError(t, err)
+			}
+
+			// 2 回流しても、同じ結果になる。
+			for range 2 {
+				require.NoError(t, f.analyze(t, recordingID))
+
+				var state, gaps string
+				require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT state, gaps::text FROM recordings WHERE id = $1", recordingID).Scan(&state, &gaps))
+				assert.Equal(t, tt.wantState, state)
+				assert.JSONEq(t, tt.wantGaps, gaps)
+			}
+		})
+	}
+}

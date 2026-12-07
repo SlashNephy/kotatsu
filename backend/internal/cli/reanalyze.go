@@ -15,8 +15,9 @@ import (
 
 // newReanalyzeCommand は kotatsu admin reanalyze を作る (#897)。
 // インデックスか代表画像のない録画を探し、解析し直すジョブをまとめて投入する。解析が終われば、画像も作り直す。
+// --imported では、EPGStation から取り込んだ録画も解析し直し、途切れた区間を記録する (#2680)。
 func newReanalyzeCommand(opts *Options, connect func(ctx context.Context) (*config.Config, *pgxpool.Pool, error)) *cobra.Command {
-	var all, dryRun bool
+	var all, imported, dryRun bool
 	cmd := &cobra.Command{
 		Use:   "reanalyze",
 		Short: "Queue analysis jobs for recordings without an index or a thumbnail",
@@ -37,7 +38,7 @@ func newReanalyzeCommand(opts *Options, connect func(ctx context.Context) (*conf
 			}
 			ids := []uuid.UUID{}
 			for _, candidate := range candidates {
-				if all || candidate.Missing {
+				if all || candidate.Missing || imported && candidate.Imported {
 					ids = append(ids, candidate.RecordingID)
 				}
 			}
@@ -61,6 +62,8 @@ func newReanalyzeCommand(opts *Options, connect func(ctx context.Context) (*conf
 		},
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "reanalyze all finished recordings, not only those without an index or a thumbnail")
+	cmd.Flags().BoolVar(&imported, "imported", false,
+		"also reanalyze the recordings imported from EPGStation, to record the parts their files do not cover")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "only count the recordings to reanalyze")
 
 	return cmd
