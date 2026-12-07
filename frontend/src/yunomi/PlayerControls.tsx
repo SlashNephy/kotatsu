@@ -1,4 +1,15 @@
-import { ActionIcon, Button, Loader, Popover, Slider, Stack, Text, Tooltip } from '@mantine/core';
+import {
+  ActionIcon,
+  Button,
+  Indicator,
+  Loader,
+  Popover,
+  Slider,
+  Stack,
+  Text,
+  Tooltip,
+  VisuallyHidden,
+} from '@mantine/core';
 import {
   Keyboard,
   Maximize,
@@ -358,12 +369,16 @@ export function LiveStatus({ onCatchUp }: { onCatchUp?: (() => void) | undefined
 // SettingsButton は、画質や音声、再生速度のメニューを開くボタン。
 // commands を渡すと、メニューの最後に、キーボードショートカットの一覧を開く項目を出す (#2671)。一覧はいつも使う機能ではないので、
 // 操作バーにボタンを置かず、このメニューと ? キーから開く。
+// attention は、メニューの中に確認してほしい項目があるときの、その内容 (手で選んだ画質が重いなど)。ボタンにマークを付け、
+// 読み上げにも通知する。映像の上には出さない (#2672)。
 export function SettingsButton({
   children,
   commands,
+  attention = null,
 }: {
   children: ReactNode;
   commands?: PlayerCommands;
+  attention?: string | null;
 }) {
   const { t } = useTranslation();
   const [opened, setOpened] = useState(false);
@@ -393,15 +408,18 @@ export function SettingsButton({
     >
       <Popover.Target>
         <Tooltip label={t('player.settings')} withinPortal={false}>
-          <ActionIcon
-            variant="transparent"
-            size="lg"
-            aria-label={t('player.settings')}
-            className={classes.button}
-            onClick={() => setOpened((current) => !current)}
-          >
-            <Settings size={20} aria-hidden />
-          </ActionIcon>
+          <Indicator disabled={attention === null} color="yellow" size={8} offset={7}>
+            <ActionIcon
+              variant="transparent"
+              size="lg"
+              aria-label={t('player.settings')}
+              className={classes.button}
+              onClick={() => setOpened((current) => !current)}
+            >
+              <Settings size={20} aria-hidden />
+            </ActionIcon>
+            <VisuallyHidden role="status">{attention}</VisuallyHidden>
+          </Indicator>
         </Tooltip>
       </Popover.Target>
       <Popover.Dropdown className={classes.settingsDropdown}>

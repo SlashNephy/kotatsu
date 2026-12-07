@@ -11,14 +11,16 @@ import type { PlayerMedia } from './playerMedia';
 
 // reasonNoticeMs は、段階を動かした理由を映像の上に出しておく時間 (理由の表示時間)。
 export const reasonNoticeMs = 5_000;
-// hintClearMs は、手で選んだ画質が重い (足りない) 旨の表示を、その状態が起きなくなってから消すまでの時間 (表示を消すまでの時間)。
+// hintClearMs は、手で選んだ画質が重い (足りない) ことを示すマークを、その状態が起きなくなってから消すまでの時間。
 export const hintClearMs = 30_000;
+
+// QualityHint は、手で選んだ画質で足りていないもの。decode は端末の処理、network は回線の帯域。
+// 映像の上には出さず、設定のメニューの画質の項目にマークを付けて通知する (#2672)。
+export type QualityHint = 'decode' | 'network';
 
 type Notice =
   | { kind: 'down'; name: string; at: number }
-  | { kind: 'manual'; at: number }
   | { kind: 'network'; name: string; direction: 'down' | 'up'; reason: StepReason; at: number }
-  | { kind: 'networkManual'; at: number }
   | { kind: 'decodeFallback'; reason: FallbackReason; at: number };
 
 // Playback は、usePlaybackRoute のうち、段階を動かすのに使う部分。
@@ -42,7 +44,8 @@ export type AdaptiveOptions = {
 // useAdaptiveQuality は、映像だけの遅れを飛び直しで修正し (どの画面でも)、stepDown なら、デコードが追いつかない端末で段階を下げる (#1513)。
 // どの画面でも、回線が足りなければ段階を下げ、余裕が戻れば上げる。
 // 画質が「自動」なら段階を動かして理由を出し、手で選んでいれば動かさずに「自動」を勧める。
-// notice は、映像の上に重ねる通知。network は、プレイヤーから届いた量を受け取る口と、再生の情報に出す様子。
+// notice は、映像の上に重ねる通知。hint は、設定のメニューで「自動」を勧める理由。
+// network は、プレイヤーから届いた量を受け取る口と、再生の情報に出す様子。
 export function useAdaptiveQuality(
   media: PlayerMedia | null,
   playback: Playback,
@@ -51,11 +54,14 @@ export function useAdaptiveQuality(
   videoLag: VideoLag;
   network: NetworkQuality;
   notice: ReactNode;
+  hint: QualityHint | null;
   // decodeFallback は、ブラウザの中でデコードする経路が間に合わないときに呼ぶ口。ほかの経路へ移し、理由を出す。
   decodeFallback: (reason: FallbackReason) => void;
 } {
   const { t } = useTranslation();
   const [notice, setNotice] = useState<Notice | null>(null);
+  // at は、判定が立った時刻。同じ判定がまた立ったときに、消すまでの時間を延ばすために持つ。
+  const [hint, setHint] = useState<{ kind: QualityHint; at: number } | null>(null);
   // 映像だけの遅れの検出は、<video> の経路のための処理なので、<video> を渡す (playerMedia.ts の先頭)。
   const videoLag = useVideoLag(media?.video ?? null, {
     // フレームを canvas に描いている読み込み (#2287) では、飛び直さない。
@@ -66,7 +72,7 @@ export function useAdaptiveQuality(
             if (!playback.automatic) {
               // 「自動」にしても下げる段階が無ければ、勧めない。
               if (playback.lowerAvailable) {
-                setNotice({ kind: 'manual', at: Date.now() });
+                setHint({ kind: 'decode', at: Date.now() });
               }
 
               return;
@@ -88,30 +94,34 @@ export function useAdaptiveQuality(
       setNotice({ kind: 'network', name: to, direction, reason, at: Date.now() }),
     onShortManual: () => {
       if (playback.lowerAvailable) {
-        setNotice({ kind: 'networkManual', at: Date.now() });
+        setHint({ kind: 'network', at: Date.now() });
       }
     },
   });
 
-  // 「自動」に切り替えたら、「自動」を勧める表示はすぐ消す。
-  if ((notice?.kind === 'manual' || notice?.kind === 'networkManual') && playback.automatic) {
-    setNotice(null);
+  // 「自動」に切り替えたら、「自動」を勧めるマークはすぐ消す。
+  if (hint !== null && playback.automatic) {
+    setHint(null);
   }
 
-  // 同じ状態が続けば、通知を出し直して、消すまでの時間を延ばす。
   useEffect(() => {
     if (notice === null) {
       return;
     }
-    const timer = window.setTimeout(
-      () => setNotice(null),
-      notice.kind === 'down' || notice.kind === 'network' || notice.kind === 'decodeFallback'
-        ? reasonNoticeMs
-        : hintClearMs,
-    );
+    const timer = window.setTimeout(() => setNotice(null), reasonNoticeMs);
 
     return () => window.clearTimeout(timer);
   }, [notice]);
+
+  // 同じ判定が続けば、消すまでの時間を延ばす。
+  useEffect(() => {
+    if (hint === null) {
+      return;
+    }
+    const timer = window.setTimeout(() => setHint(null), hintClearMs);
+
+    return () => window.clearTimeout(timer);
+  }, [hint]);
 
   // stepName は、通知に出す段階の名前。
   const stepName = (name: string): string =>
@@ -124,10 +134,6 @@ export function useAdaptiveQuality(
     switch (shown.kind) {
       case 'down':
         return t('player.qualityStepDownDecode', { name: shown.name });
-      case 'manual':
-        return t('player.qualityHeavyManual');
-      case 'networkManual':
-        return t('player.qualityNetworkManual');
       case 'decodeFallback':
         return shown.reason === 'audio'
           ? t('player.qualityDecodeFallbackAudio')
@@ -150,6 +156,7 @@ export function useAdaptiveQuality(
     videoLag,
     network,
     notice: notice === null ? null : <PlayerNotice>{message(notice)}</PlayerNotice>,
+    hint: hint?.kind ?? null,
     decodeFallback: (reason) => {
       if (playback.abandonDecode?.() === true) {
         setNotice({ kind: 'decodeFallback', reason, at: Date.now() });
