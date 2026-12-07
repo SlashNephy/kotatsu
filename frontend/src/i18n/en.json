@@ -2818,7 +2818,7 @@
     "errorFailed": "Could not save the recording. Please try again later.",
     "playSaved": "Play offline",
     "remove": "Delete from device",
-    "removeNamed": "Remove {{name}} from this device",
+    "removeNamed": "Delete {{name}} from this device",
     "savedSize": "Saved on this device ({{size}})",
     "back": "Back to saved recordings",
     "notFound": "This recording is not saved on this device.",

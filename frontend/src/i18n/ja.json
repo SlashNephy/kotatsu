@@ -2725,7 +2725,7 @@
     "errorFailed": "保存できませんでした。時間をおいてやり直してください",
     "playSaved": "オフライン再生",
     "remove": "端末から削除",
-    "removeNamed": "{{name}}を端末から消す",
+    "removeNamed": "{{name}}を端末から削除",
     "savedSize": "端末に保存しました（{{size}}）",
     "back": "端末に保存した録画へ戻る",
     "notFound": "この録画は、端末に保存されていません",

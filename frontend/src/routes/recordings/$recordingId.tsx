@@ -512,13 +512,18 @@ function Recording({ recordingId }: { recordingId: string }) {
             <RecordingPreviewThumbnail
               thumbnailUrl={recording.thumbnailUrl}
               previewUrl={recording.previewUrl}
+              // 終えた日時がなく、録画中でもない録画は、長さが分からないので、バーを出さない。
               progress={watchProgress(
                 recording.watchPositionMs == null ? null : Number(recording.watchPositionMs),
-                recordingPosition(
-                  recording.recordedFrom,
-                  recording.gaps,
-                  recording.recordedUntil == null ? now : Date.parse(recording.recordedUntil),
-                ),
+                recording.recordedUntil != null
+                  ? recordingPosition(
+                      recording.recordedFrom,
+                      recording.gaps,
+                      Date.parse(recording.recordedUntil),
+                    )
+                  : recording.state === 'RECORDING'
+                    ? recordingPosition(recording.recordedFrom, recording.gaps, now)
+                    : 0,
               )}
             />
           </Card>
@@ -744,7 +749,7 @@ function Recording({ recordingId }: { recordingId: string }) {
                 {t('recordings.downloadTvtplayChapter')}
               </Button>
             )}
-          {/* オフライン保存している間の進み具合と、失敗の知らせ (#480)。保存は「再生」の右の「オフライン保存」から始める。 */}
+          {/* オフライン保存している間の進み具合と、失敗の通知 (#480)。保存は「再生」の右の「オフライン保存」から始める。 */}
           {saveSource !== null && (
             <SaveOfflineStatus source={saveSource} videoFormat={recording.videoFormat} />
           )}
@@ -762,7 +767,7 @@ function Recording({ recordingId }: { recordingId: string }) {
               workTitle={recording.workTitle}
               anime={recording.animeEpisodes.length > 0}
               service={recording.service}
-              label={t('recordings.titleMenu')}
+              label={canEdit ? t('recordings.titleMenu') : undefined}
             >
               {/* 視聴者には削除の操作を出さない。項目がなく、探すサイトもなければ、メニューごと出さない。 */}
               {canEdit ? (

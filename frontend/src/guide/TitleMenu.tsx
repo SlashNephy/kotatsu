@@ -40,7 +40,7 @@ export function TitleMenu({ genres, workTitle, anime, service, label, children }
         ]
       : []),
   ];
-  if (links.length === 0 && children == null) {
+  if (links.length === 0 && !children) {
     return null;
   }
 
@@ -68,7 +68,7 @@ export function TitleMenu({ genres, workTitle, anime, service, label, children }
             {link.label}
           </Menu.Item>
         ))}
-        {links.length > 0 && children != null && <Menu.Divider />}
+        {links.length > 0 && Boolean(children) && <Menu.Divider />}
         {children}
       </Menu.Dropdown>
     </Menu>

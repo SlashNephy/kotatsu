@@ -60,7 +60,7 @@ export function useSaveOffline(source: SaveSource | null, videoFormat: string) {
   };
 }
 
-// SaveOfflineStatus は、「オフライン保存」を始めた後の様子 (進み具合と中止、保存した録画の再生と消す操作、失敗) を出す。
+// SaveOfflineStatus は、「オフライン保存」をしている間の進み具合と中止、失敗の通知を出す。
 // 保存を始める操作は出さない。保存しても見られない端末と録画では、何も出さない。
 export function SaveOfflineStatus({ source, videoFormat }: Props) {
   const support = offlineSupport(globalThis, detectCapabilities().convert, videoFormat);
@@ -107,7 +107,7 @@ function SaveOffline({ source, withStart = true }: { source: SaveSource; withSta
     );
   }
   if (stored !== undefined) {
-    // 録画の詳細では保存した録画の大きさを品質の数の前に出すので、ここには何も出さない。
+    // 録画の詳細ではオフライン再生と端末から削除をボタンの並びに、保存した大きさを品質の数の前に出すので、ここには何も出さない。
     if (!withStart) {
       return null;
     }
@@ -115,33 +115,27 @@ function SaveOffline({ source, withStart = true }: { source: SaveSource; withSta
     return (
       <Stack gap={4}>
         <Group gap="xs">
-          {/* 録画の詳細では「再生」を「オフライン再生」に切り替えるので、ここには出さない。 */}
-          {withStart && (
-            <Button
-              variant="light"
-              leftSection={<Play size={16} aria-hidden />}
-              renderRoot={(props) => (
-                <Link
-                  {...props}
-                  to="/play/offline/$recordingId"
-                  params={{ recordingId: source.id }}
-                />
-              )}
-            >
-              {t('offline.playSaved')}
-            </Button>
-          )}
-          {/* 録画の詳細では「オフライン保存」を「端末から削除」に入れ替えるので、ここには出さない。 */}
-          {withStart && (
-            <Button
-              variant="default"
-              color="red"
-              leftSection={<Trash2 size={16} aria-hidden />}
-              onClick={() => void removeOfflineRecording(source.id)}
-            >
-              {t('offline.remove')}
-            </Button>
-          )}
+          <Button
+            variant="light"
+            leftSection={<Play size={16} aria-hidden />}
+            renderRoot={(props) => (
+              <Link
+                {...props}
+                to="/play/offline/$recordingId"
+                params={{ recordingId: source.id }}
+              />
+            )}
+          >
+            {t('offline.playSaved')}
+          </Button>
+          <Button
+            variant="default"
+            color="red"
+            leftSection={<Trash2 size={16} aria-hidden />}
+            onClick={() => void removeOfflineRecording(source.id)}
+          >
+            {t('offline.remove')}
+          </Button>
         </Group>
         <Text size="xs" c="dimmed">
           {t('offline.savedSize', { size: formatBytes(stored.size) })}
