@@ -174,11 +174,13 @@ func (r *Resolver) recordingVideoFormat(ctx context.Context, obj *model.Recordin
 	return videoFormat(obj.VideoResolution, service.ChannelType), nil
 }
 
-// errLiveRatesUnavailable は、内訳を数えられない (チューナーサーバーを設定していない) ときのエラー。
+// errLiveRatesUnavailable は、内訳を数えられない (チューナーサーバーを設定していないなど) ときのエラー。
 var errLiveRatesUnavailable = errors.New("live stream rates are unavailable")
 
 // subscribeLiveStreamRates は、ライブのサービス service の、PID の種類ごとのビットレートを送る (#812)。
-func (r *Resolver) subscribeLiveStreamRates(ctx context.Context, service string) (<-chan *model.LiveStreamRates, error) {
+// session を渡されたら、kyusu がそのセッションの上流の TS を数えたものを送り、チューナーサーバーへのストリームは開かない (#2665)。
+// 渡されなければ、tenban がサービスのストリームを別に開いて数える。
+func (r *Resolver) subscribeLiveStreamRates(ctx context.Context, service string, session *model.LiveStreamSessionInput) (<-chan *model.LiveStreamRates, error) {
 	if _, err := viewer(ctx); err != nil {
 		return nil, err
 	}
@@ -186,17 +188,9 @@ func (r *Resolver) subscribeLiveStreamRates(ctx context.Context, service string)
 	if err != nil {
 		return nil, err
 	}
-	if r.liveRates == nil {
-		return nil, errLiveRatesUnavailable
-	}
-	rates, err := r.liveRates.Watch(ctx, serviceID)
-	switch {
-	case errors.Is(err, stream.ErrNoTuner):
-		return nil, errLiveRatesUnavailable
-	case err != nil:
-		r.logger.WarnContext(ctx, "failed to watch the live stream rates", slog.Int64("service_id", serviceID), slog.Any("error", err))
-
-		return nil, errLiveRatesUnavailable
+	rates, err := r.watchLiveStreamRates(ctx, serviceID, session)
+	if err != nil {
+		return nil, err
 	}
 	out := make(chan *model.LiveStreamRates, 1)
 	go func() {
@@ -211,6 +205,35 @@ func (r *Resolver) subscribeLiveStreamRates(ctx context.Context, service string)
 	}()
 
 	return out, nil
+}
+
+// watchLiveStreamRates は、内訳を数える側を選び、内訳のチャネルを返す。
+func (r *Resolver) watchLiveStreamRates(ctx context.Context, serviceID int64, session *model.LiveStreamSessionInput) (<-chan *stream.LiveRates, error) {
+	if session != nil {
+		if r.kyusuRates == nil {
+			return nil, errLiveRatesUnavailable
+		}
+		rates, err := r.kyusuRates.Watch(ctx, serviceID, session.Preset, strconv.Itoa(session.Audio))
+		if errors.Is(err, kyusu.ErrUnknownSession) {
+			return nil, NewError(CodeBadUserInput, "unknown preset or audio")
+		}
+
+		return rates, err
+	}
+	if r.liveRates == nil {
+		return nil, errLiveRatesUnavailable
+	}
+	rates, err := r.liveRates.Watch(ctx, serviceID)
+	switch {
+	case errors.Is(err, stream.ErrNoTuner):
+		return nil, errLiveRatesUnavailable
+	case err != nil:
+		r.logger.WarnContext(ctx, "failed to watch the live stream rates", slog.Int64("service_id", serviceID), slog.Any("error", err))
+
+		return nil, errLiveRatesUnavailable
+	}
+
+	return rates, nil
 }
 
 // subscribeLiveStreamScrambled は、ライブのサービスが、スクランブルされたまま届くと決めたら送る (設計書 7.1、#1517)。viewerEvents に載せる。

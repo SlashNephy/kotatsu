@@ -23,6 +23,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/filelib"
 	"github.com/SlashNephy/kotatsu/internal/usecase/google"
 	"github.com/SlashNephy/kotatsu/internal/usecase/jikkyo"
+	"github.com/SlashNephy/kotatsu/internal/usecase/kyusu"
 	"github.com/SlashNephy/kotatsu/internal/usecase/library"
 	"github.com/SlashNephy/kotatsu/internal/usecase/logreport"
 	"github.com/SlashNephy/kotatsu/internal/usecase/notification"
@@ -89,6 +90,8 @@ type Resolver struct {
 	streamSigner *stream.Signer
 	// liveRates は、ライブのサービスの内訳を数える (#812)。
 	liveRates *stream.LiveRatesWatcher
+	// kyusuRates は、kyusu の経路のライブで、kyusu が数えた内訳を取得する (#2665)。
+	kyusuRates *kyusu.RatesClient
 	// liveScramble は、ライブでスクランブルされたまま届くと決めたサービスを読む (#1517)。
 	liveScramble *scramble.Reporter
 	// channelInspector は、物理チャンネルの TS を調査する (#830)。

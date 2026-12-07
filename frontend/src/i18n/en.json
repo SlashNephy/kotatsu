@@ -1668,7 +1668,7 @@
       "bitrateSegment": "Segment bitrate",
       "bitrateAverage": "Average bitrate of the recorded TS",
       "bitrateHistory": "Bitrate over the last {{seconds}} s",
-      "breakdownLive": "Broadcast breakdown (counted every second by tenban)",
+      "breakdownLive": "Broadcast breakdown (counted every second)",
       "breakdownRecorded": "Broadcast breakdown (recording average)",
       "now": "Now",
       "secondsAgo": "{{seconds}} s ago",

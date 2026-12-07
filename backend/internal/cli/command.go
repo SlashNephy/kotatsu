@@ -896,6 +896,12 @@ func newAPI(ctx context.Context, logger *slog.Logger, deps *Deps, watch func(con
 	}
 	jikkyoTable, jikkyoClient := jikkyoParts.table, jikkyoParts.client
 	updates, graphUpdates := newUpdates(logger, deps)
+	// HLS の中継と、kyusu が数えた内訳の取得 (#2665) が、同じ登録簿から同じ kyusu を選ぶ。
+	relay, err := newKyusuRelayParts(deps, logger.With(slog.String("component", "stream")))
+	if err != nil {
+		return nil, err
+	}
+	streamLogger := relay.logger
 	apiTokens := accounts.apiTokens
 	// 変換せずに流す配信を数える。tenban を止める前に、視聴者がつなぎ直したかを、これで見る (#1085)。
 	streamParts := newStreamParts(deps)
@@ -927,6 +933,7 @@ func newAPI(ctx context.Context, logger *slog.Logger, deps *Deps, watch func(con
 		WebPush:           webPush,
 		StreamSigner:      signer,
 		LiveRates:         stream.NewLiveRatesWatcher(tuner.rates, deps.Clock, 0),
+		KyusuRates:        kyusu.NewRatesClient(relay.instances, relay.token, relay.logger, 0),
 		ChannelInspector:  stream.NewChannelInspector(tuner.channels, deps.Clock),
 		JikkyoTable:       jikkyoTable,
 		JikkyoClient:      jikkyoClient,
@@ -1010,20 +1017,16 @@ func newAPI(ctx context.Context, logger *slog.Logger, deps *Deps, watch func(con
 	} {
 		authRoutes.add(http.MethodPost, path, handler)
 	}
-	streamLogger := logger.With(slog.String("component", "stream"))
 	// 外部プレイヤーと IPTV のクライアントに渡す URL は、管理者が有効にしている間だけ受け付ける (#1755)。
 	urlGate := settings.NewURLGate(deps.DB, deps.Clock, logger.With(slog.String("component", "url_gate")))
 	// セッションの Cookie で開いた配信も、流している間にセッションを確認し直す (設計書 9.5、#2375)。
 	authorizer := streamapi.NewAuthorizer(signer, urlUsers, urlGate, func(ctx context.Context, sessionID uuid.UUID) (domain.Role, error) {
 		return sessions.CurrentRole(ctx, deps.DB, sessionID)
 	}, deps.Clock)
-	streamRoutes, instances, err := newStreamRoutes(deps, authorizer, urlGate, opener, streams, libraries.source, streamLogger)
-	if err != nil {
-		return nil, err
-	}
+	streamRoutes := newStreamRoutes(deps, authorizer, urlGate, opener, streams, libraries.source, relay)
 	registerFallbacks(deps, map[string]func() int64{
 		"session": sessions.FallbackUsed, "signed_url": urlUsers.FallbackUsed, "url_gate": urlGate.FallbackUsed,
-		"kyusu_instances": instances.FallbackUsed,
+		"kyusu_instances": relay.instances.FallbackUsed,
 	})
 	mediaRoutes := newMediaRoutes(deps, logger, authorizer, logos, jikkyoTable, jikkyoClient, sessions, urlGate, libraries)
 
@@ -1142,12 +1145,13 @@ func notFoundOrApp(app http.Handler) http.Handler {
 // newStreamRoutes は、映像の配信 (/internal/streams/*) のハンドラーを返す。echo のルーターで受ける (#1606)。どれも、セッションで認可し、
 // 流している間も、セッションを確認し直す (設計書 9.5、#2375)。
 // 変換せずに流す配信を、streams に数える。EPGStation 互換の配信も、同じものに数える。
-// kyusu への中継に使うインスタンスの登録簿も返す。
+// kyusu への中継には、relay の登録簿とトークンを使う。
 func newStreamRoutes(
 	deps *Deps, authorizer *streamapi.Authorizer, urlGate *settings.URLGate, opener streamapi.ServiceOpener,
-	streams *streamapi.StreamCounter, librarySource *filelib.Source, streamLogger *slog.Logger,
-) (sessionRoutes, *kyusu.LastKnownInstances, error) {
+	streams *streamapi.StreamCounter, librarySource *filelib.Source, relay *kyusuRelayParts,
+) sessionRoutes {
 	routes := sessionRoutes{}
+	instances, kyusuToken, streamLogger := relay.instances, relay.token, relay.logger
 	// ライブ視聴と録画の配信は終わらないので、停止を始めたら打ち切り、待たない。
 	// 配信は、認可を通ったものだけを数える。
 	// ライブ視聴とバッファの再生の間は、視聴している間だけ録るタイムシフトのために、サービスの視聴が続いていることを記録する (設計書 5.7)。
@@ -1169,12 +1173,6 @@ func newStreamRoutes(
 	routes.add(http.MethodGet, "/internal/streams/services/:id/data-broadcast", httpserver.StopOnShutdown(authorizer.SessionStream(
 		streams.Count(streamapi.StreamKindDataBroadcast, streamapi.NewDataBroadcastHandler(opener, streamLogger)))))
 	// サーバー側でのトランスコードは、インスタンスの登録簿で検索した kyusu にプロキシする (設計書 7.3)。
-	kyusuToken, err := kyusu.NewToken(deps.Config.Auth.SecretKey.Value())
-	if err != nil {
-		return nil, nil, err
-	}
-	// DB に届かない間は、最後に引けた登録簿で中継を続ける (#1084)。
-	instances := kyusu.NewLastKnownInstances(registry.New(deps.DB, deps.Clock, deps.InstanceID), deps.Clock, streamLogger)
 	routes.add(http.MethodGet, "/internal/streams/services/:id/hls/:preset/:audio/:file",
 		authorizer.SessionStream(watches.Track(liveWatch, kyusu.NewRelay(instances, kyusuToken, streamLogger))))
 	routes.add(http.MethodGet, "/internal/streams/recordings/:id/hls/:preset/:audio/:file",
@@ -1205,7 +1203,27 @@ func newStreamRoutes(
 	routes.add(http.MethodGet, "/internal/streams/recordings/:id/files/:file", httpserver.StopOnShutdown(authorizer.SessionStream(
 		streams.Count(streamapi.StreamKindRecording, streamapi.NewOtherFileHandler(deps.DB, storeOf(deps.Config), streamLogger)))))
 
-	return routes, instances, nil
+	return routes
+}
+
+// kyusuRelayParts は、tenban が kyusu にプロキシするときに使うもの。
+type kyusuRelayParts struct {
+	// instances は、インスタンスの登録簿。
+	instances *kyusu.LastKnownInstances
+	// token は、kyusu へのリクエストに付けるトークン。
+	token  *kyusu.Token
+	logger *slog.Logger
+}
+
+// newKyusuRelayParts は kyusuRelayParts を返す。DB に届かない間は、最後に引けた登録簿で中継を続ける (#1084)。
+func newKyusuRelayParts(deps *Deps, logger *slog.Logger) (*kyusuRelayParts, error) {
+	token, err := kyusu.NewToken(deps.Config.Auth.SecretKey.Value())
+	if err != nil {
+		return nil, err
+	}
+	instances := kyusu.NewLastKnownInstances(registry.New(deps.DB, deps.Clock, deps.InstanceID), deps.Clock, logger)
+
+	return &kyusuRelayParts{instances: instances, token: token, logger: logger}, nil
 }
 
 // handleSignedStreams は、外部プレイヤーに渡す署名付き URL の配信 (/api/streams/*) を、echo のルーターに登録する (設計書 7.6、9.6、#1605、#1606)。

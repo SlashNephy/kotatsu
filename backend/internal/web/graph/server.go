@@ -32,6 +32,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/filelib"
 	"github.com/SlashNephy/kotatsu/internal/usecase/google"
 	"github.com/SlashNephy/kotatsu/internal/usecase/jikkyo"
+	"github.com/SlashNephy/kotatsu/internal/usecase/kyusu"
 	"github.com/SlashNephy/kotatsu/internal/usecase/library"
 	"github.com/SlashNephy/kotatsu/internal/usecase/logreport"
 	"github.com/SlashNephy/kotatsu/internal/usecase/notification"
@@ -101,6 +102,8 @@ type Options struct {
 	StreamSigner *stream.Signer
 	// LiveRates は、ライブのサービスの内訳を数える (#812)。nil なら、liveStreamRates は失敗する。
 	LiveRates *stream.LiveRatesWatcher
+	// KyusuRates は、kyusu がライブ視聴のセッションの上流の TS を数えた内訳を取得する (#2665)。nil なら、session を渡した liveStreamRates は失敗する。
+	KyusuRates *kyusu.RatesClient
 	// ChannelInspector は、物理チャンネルの TS を調査する (#830)。nil なら、inspectChannel は失敗する。
 	ChannelInspector *stream.ChannelInspector
 	// JikkyoTable と JikkyoClient は、サービスの実況のチャンネルを検索するのに使う。どちらかが nil なら、実況のチャンネルは null にする。
@@ -242,6 +245,7 @@ func NewHandler(opts *Options) http.Handler {
 		webPush:          o.WebPush,
 		streamSigner:     o.StreamSigner,
 		liveRates:        o.LiveRates,
+		kyusuRates:       o.KyusuRates,
 		liveScramble:     scramble.NewReporter(o.DB, o.Clock, o.Logger),
 		channelInspector: o.ChannelInspector,
 		jikkyoTable:      o.JikkyoTable,

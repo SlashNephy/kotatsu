@@ -3,6 +3,7 @@ package kyusu
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +20,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/sharedfile"
 	"github.com/SlashNephy/kotatsu/internal/lib/ts"
+	"github.com/SlashNephy/kotatsu/internal/usecase/stream"
 )
 
 const (
@@ -27,6 +29,8 @@ const (
 	// HoldName は、一時停止している視聴者が、セッションを残すために要求するファイルの名前 (#2524)。プレイリストと同じディレクトリに置く。
 	// tenban の中継はクエリーを渡さないので、ファイルの名前で見分ける。
 	HoldName = "hold"
+	// RatesName は、tenban が、セッションの上流の TS を数えた合計を取得するファイルの名前 (設計書 7.3、#2665)。プレイリストと同じディレクトリに置く。
+	RatesName = "rates"
 	// DefaultIdleTimeout は、セグメントへのリクエストと残す要求 (HoldName) が途絶えてから、エンコーダーを止めるまでの時間 (設計書 7.3、付録 A)。
 	DefaultIdleTimeout = 10 * time.Second
 	// DefaultMaxLiveSessions は、同時に動かすライブ視聴のセッションの数の上限の既定値 (設計書 7.3、#2370)。
@@ -104,6 +108,8 @@ type session struct {
 	// どちらも Live の mu で守る。
 	ready      bool
 	lastAccess time.Time
+	// meter は、上流の TS を数える (#2665)。上流を開くまでは nil。Live の mu で守る。
+	meter *stream.RatesMeter
 }
 
 // Live は、ライブ視聴のセッションを、(サービス, 画質, 音声) の組ごとに作って共有し、使われなくなったら止める (設計書 7.3)。
@@ -198,7 +204,7 @@ func (l *Live) CanTranscode() bool {
 
 var _ http.Handler = new(Live)
 
-// ServeHTTP は、ライブ視聴の HLS のプレイリストかセグメントを返し、残す要求 (HoldName) に答える。パスの service、preset、audio、file を r.PathValue で読む。
+// ServeHTTP は、ライブ視聴の HLS のプレイリストかセグメントを返し、残す要求 (HoldName) と、上流の TS を数えた合計の要求 (RatesName) に答える。パスの service、preset、audio、file を r.PathValue で読む。
 // ルートは web の層 (web/kyusuapi) で登録する (#2016)。
 func (l *Live) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	serviceID, err := strconv.ParseInt(r.PathValue("service"), 10, 64)
@@ -227,6 +233,8 @@ func (l *Live) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		l.serveSegment(w, r, serviceID, preset, audio, file)
 	case file == HoldName:
 		l.serveHold(w, serviceID, preset, audio)
+	case file == RatesName:
+		l.serveRates(w, r, serviceID, preset, audio)
 	default:
 		http.NotFound(w, r)
 	}
@@ -294,7 +302,7 @@ func (l *Live) start(ctx context.Context, serviceID int64, preset *Preset, audio
 	}
 	sessionCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	now := l.clock.Now()
-	s := &session{key: key, dir: dir, cancel: cancel, done: make(chan struct{}), err: nil, startedAt: now, ready: false, lastAccess: now}
+	s := &session{key: key, dir: dir, cancel: cancel, done: make(chan struct{}), err: nil, startedAt: now, ready: false, lastAccess: now, meter: nil}
 	l.sessions[key] = s
 	l.logger.InfoContext(ctx, "starting a live session",
 		slog.Int64("service_id", serviceID), slog.String("preset", preset.Name), slog.String("audio", audio.String()))
@@ -313,11 +321,17 @@ func (l *Live) encode(ctx context.Context, s *session, preset *Preset) {
 		defer func() {
 			_ = upstream.Close()
 		}()
+		// エンコーダーが読む上流の TS を、そのまま数える。tenban は、これを放送の内訳と時計として画面に送る (#2665)。
+		meter := stream.NewRatesMeter(s.key.serviceID, l.clock)
+		l.mu.Lock()
+		s.meter = meter
+		l.mu.Unlock()
+		metered := io.TeeReader(upstream, meter)
 		if l.scramble == nil {
-			return l.encoder.Run(ctx, upstream, preset, s.key.audio, s.dir)
+			return l.encoder.Run(ctx, metered, preset, s.key.audio, s.dir)
 		}
 		// スクランブルされた ES を渡すと、エンコーダーは理由の分からないエラーで降りるので、パケットを数えて理由を決める (#1517)。
-		src, detector := l.scramble.Watch(ctx, s.key.serviceID, upstream)
+		src, detector := l.scramble.Watch(ctx, s.key.serviceID, metered)
 		err = l.encoder.Run(ctx, src, preset, s.key.audio, s.dir)
 
 		return l.scrambleVerdict(ctx, s, detector, err)
@@ -438,6 +452,38 @@ func (l *Live) serveHold(w http.ResponseWriter, serviceID int64, preset *Preset,
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// rates は、セッションの上流の TS を数えた合計を返す。セッションがないか、上流をまだ開いていなければ false を返す。
+// 起動はせず、セッションを使われているものとしても数えない。見ている視聴者がいなくなれば、数えるのもやめるため。
+func (l *Live) rates(serviceID int64, preset *Preset, audio Audio) (*stream.RatesSnapshot, bool) {
+	l.mu.Lock()
+	s, ok := l.sessions[sessionKey{serviceID: serviceID, preset: preset.Name, audio: audio}]
+	var meter *stream.RatesMeter
+	if ok {
+		meter = s.meter
+	}
+	l.mu.Unlock()
+	if meter == nil {
+		return nil, false
+	}
+
+	return meter.Snapshot(), true
+}
+
+// serveRates は、セッションの上流の TS を数えた合計を JSON で返す (設計書 7.3、#2665)。セッションがなければ 404 を返す。
+func (l *Live) serveRates(w http.ResponseWriter, r *http.Request, serviceID int64, preset *Preset, audio Audio) {
+	w.Header().Set("Cache-Control", "no-store")
+	snapshot, ok := l.rates(serviceID, preset, audio)
+	if !ok {
+		http.Error(w, "the live session is not running", http.StatusNotFound)
+
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(snapshot); err != nil && r.Context().Err() == nil {
+		l.logger.WarnContext(r.Context(), "failed to write the live stream rates", slog.Any("error", err))
+	}
 }
 
 func (l *Live) servePlaylist(w http.ResponseWriter, r *http.Request, serviceID int64, preset *Preset, audio Audio) {

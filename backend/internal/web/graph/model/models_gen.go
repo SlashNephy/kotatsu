@@ -556,12 +556,13 @@ type BackupStatus struct {
 	LatestRun *BackupRun `json:"latestRun,omitempty"`
 }
 
-// 放送の時計 (#1515)。PCR と、それを含む TS を tenban が受け取った時刻の組。受け取った時刻から PCR を引いた量が最も小さい組を送る。
+// 放送の時計 (#1515)。PCR と、それを含む TS を、数えるサーバーが受け取った時刻の組。受け取った時刻から PCR を引いた量が最も小さい組を送る。
+// 数えるサーバーは、kyusu のセッションを渡したときは kyusu、渡さないときは tenban (#2665)。
 // 映しているフレームの放送の時刻は、receivedAt + (フレームの PTS − pcr) で出せる。
 type BroadcastClock struct {
 	// PCR の基準部 (90 kHz) を秒にしたもの。
 	Pcr float64 `json:"pcr"`
-	// PCR を含む TS を tenban が受け取った時刻。
+	// PCR を含む TS を、数えるサーバーが受け取った時刻。serverTime と同じサーバーの時計の時刻。
 	ReceivedAt time.Time `json:"receivedAt"`
 }
 
@@ -1578,7 +1579,7 @@ type LiveStreamRates struct {
 	Scrambled int64 `json:"scrambled"`
 	// 放送の時計 (#1515)。まだ PCR を読めていなければ null。
 	BroadcastClock *BroadcastClock `json:"broadcastClock,omitempty"`
-	// 内訳を送る時点のサーバーの時計。画面は、端末の時計との差を、これで計測する (#1515)。
+	// 内訳を数えた時点の、数えるサーバーの時計。画面は、端末の時計との差を、これで計測する (#1515)。
 	ServerTime time.Time `json:"serverTime"`
 }
 
@@ -1588,6 +1589,14 @@ type LiveStreamScrambled struct {
 	Service string `json:"service"`
 	// 決めた日時。
 	DecidedAt time.Time `json:"decidedAt"`
+}
+
+// kyusu の経路のライブ視聴のセッション (設計書 7.3)。HLS の URL の画質と音声で指定する。
+type LiveStreamSessionInput struct {
+	// 画質の名前 (StreamPreset.name)。
+	Preset string `json:"preset"`
+	// 音声。第 1 音声なら 1、第 2 音声なら 2。
+	Audio int `json:"audio"`
 }
 
 // ログの 1 行。秘密の値は、サーバーが知っているものをマスクしてある (1 段階目)。

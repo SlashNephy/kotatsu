@@ -459,19 +459,6 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   // streamMeter は、右のカラムの「情報」に出す、届いた映像のビットレートと放送の形式を保持する (#828)。
   // タイムシフトのバッファは測れないので、バッファへ移ったときと、放送中の位置へ戻ったときに、それまでの分を破棄する。
   const streamMeter = useStreamMeter(`${playback.current}:${timeshift.behind}`);
-  // 実況のコメントは、ライブの端を見ている間、放送の時計で場面に合わせる (#1515)。kyusu の経路も、ライブのセグメントは放送の PTS のままなので合わせられる。
-  const broadcast = useBroadcastClock(
-    jikkyoEnabled && channelId !== null && visible && !timeshift.behind ? serviceId : null,
-    media,
-    streamMeter.meter,
-  );
-  const jikkyo = useLiveJikkyo(
-    jikkyoEnabled ? channelId : null,
-    mediaRef,
-    visible,
-    commentSettings,
-    broadcast,
-  );
   // 局を変えたら、音ずれ補正を戻す。
   useResetAudioDelayOnChannel(serviceId);
   // captionEntries は、字幕の履歴 (#450)。局を変えたら、画面ごと作り直すので破棄する。
@@ -542,6 +529,24 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     }
   };
   const audio = usePlayerAudio(route, program?.audios ?? null, restartBehind);
+  // kyusu の経路でライブの端を見ている間は、放送の内訳と時計を、見ているセッションの kyusu が数えたものにする (#2665)。
+  // タイムシフトのバッファを再生している間は、kyusu のライブのセッションを読んでいないので、tenban が数えたものにする。
+  const kyusuPreset = route.kind === 'kyusu' && !timeshift.behind ? route.preset : null;
+  // 実況のコメントは、ライブの端を見ている間、放送の時計で場面に合わせる (#1515)。kyusu の経路も、ライブのセグメントは放送の PTS のままなので合わせられる。
+  const broadcast = useBroadcastClock(
+    jikkyoEnabled && channelId !== null && visible && !timeshift.behind ? serviceId : null,
+    media,
+    streamMeter.meter,
+    kyusuPreset,
+    audio.kyusuAudio,
+  );
+  const jikkyo = useLiveJikkyo(
+    jikkyoEnabled ? channelId : null,
+    mediaRef,
+    visible,
+    commentSettings,
+    broadcast,
+  );
   // 仮想サラウンド (#454)。5.1ch の番組を、ブラウザの中での変換で見ているときだけ使える。
   // フォーク (#2287) は音を自分の AudioContext で鳴らし、音の処理 (PlayerMedia.audioPort) を通らないので、出さない。
   const surroundAvailable =
@@ -1244,6 +1249,8 @@ export function LivePlayer({ source }: { source: LiveSource }) {
                       kind={route.kind === 'convert' || route.kind === 'kyusu' ? route.kind : null}
                       audios={program?.audios ?? null}
                       serviceId={serviceId}
+                      kyusuPreset={kyusuPreset}
+                      kyusuAudio={audio.kyusuAudio}
                       liveCatchUp={liveCatchUp}
                       // タイムシフトのバッファは、プレイヤーが先まで読むので測れない。平均も分からないので出さない。
                       {...(timeshift.behind ? { average: null } : {})}
