@@ -38,6 +38,7 @@ type Recording struct {
 	Tags                     []*Tag                         `json:"tags"`
 	Files                    []*RecordingFile               `json:"files"`
 	WatchPositionMs          *int64                         `json:"watchPositionMs,omitempty"`
+	Watched                  bool                           `json:"watched"`
 	ThumbnailURL             *string                        `json:"thumbnailUrl,omitempty"`
 	PreviewURL               *string                        `json:"previewUrl,omitempty"`
 	StreamURL                string                         `json:"streamUrl"`

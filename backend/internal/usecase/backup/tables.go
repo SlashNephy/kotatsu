@@ -69,6 +69,7 @@ func includedTables() []string {
 		"tags",
 		"recording_tags",
 		"watch_progress",
+		"recording_watched",
 		"library_watch_progress",
 		"recording_history",
 		"guide_views",

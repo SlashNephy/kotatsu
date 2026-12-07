@@ -113,6 +113,32 @@ DELETE FROM watch_progress WHERE (user_id, recording_id) IN (
 -- name: ListWatchProgress :many
 SELECT * FROM watch_progress WHERE user_id = @user_id AND recording_id = ANY(@recording_ids::uuid[]);
 
+-- name: MarkRecordingWatchedByPosition :exec
+-- ユーザーの録画を、再生位置 position_ms が終わりの近くなら、視聴済みにする (#2183)。
+-- 終わりの近くかは、続きから見るの一覧から外す判定 (ListContinueWatching) と同じく決める。
+-- 録画中の録画は、終わりが決まっていないので付けない。視聴済みの録画は、付けた日時も付け方も変えない。
+INSERT INTO recording_watched (user_id, recording_id, source, watched_at)
+SELECT @user_id, r.id, 'playback', @now FROM recordings r
+WHERE r.id = @recording_id AND r.recorded_until IS NOT NULL
+  AND @position_ms::bigint >= least(
+    extract(epoch FROM (r.recorded_until - r.recorded_from)) * 1000 - @end_margin_ms::bigint,
+    extract(epoch FROM (r.recorded_until - r.recorded_from)) * 1000 * @finished_ratio::double precision
+  )
+ON CONFLICT (user_id, recording_id) DO NOTHING;
+
+-- name: UpsertRecordingWatched :exec
+-- ユーザーの録画を、手で視聴済みにする (#2183)。視聴済みの録画は、付けた日時も付け方も変えない。
+INSERT INTO recording_watched (user_id, recording_id, source, watched_at) VALUES (@user_id, @recording_id, 'manual', @now)
+ON CONFLICT (user_id, recording_id) DO NOTHING;
+
+-- name: DeleteRecordingWatched :exec
+-- ユーザーの録画の、視聴済みの記録を消す (#2183)。
+DELETE FROM recording_watched WHERE user_id = @user_id AND recording_id = @recording_id;
+
+-- name: ListRecordingWatched :many
+-- ユーザーが視聴済みにした録画を、recording_ids の中から返す (#2183)。
+SELECT recording_id FROM recording_watched WHERE user_id = @user_id AND recording_id = ANY(@recording_ids::uuid[]);
+
 -- name: SearchRecordings :many
 -- 録画を、録画を始めた日時の新しい順に返す。絞り込まない条件は NULL か空にする。
 -- キーワードは、NFKC で正規化して LIKE のために逃がしたものを渡し、正規化した番組名か概要に当てる (設計書 3.5、#1044)。

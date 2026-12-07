@@ -476,3 +476,141 @@ func TestSaveProgress(t *testing.T) {
 	// 再生位置は個人のものなので、監査ログに残さない。
 	assert.Empty(t, f.actions(t, recordingID))
 }
+
+// finish は、録画 recordingID を、録り始めてから length 後に録り終えたことにする。
+func (f *fixture) finish(t *testing.T, recordingID uuid.UUID, length time.Duration) {
+	t.Helper()
+
+	_, err := f.pool.Exec(t.Context(), "UPDATE recordings SET recorded_until = recorded_from + $2 WHERE id = $1", recordingID, length)
+	require.NoError(t, err)
+}
+
+// watched は、ユーザーが録画を視聴済みにした付け方を返す。視聴済みでなければ、空の文字列を返す。
+func (f *fixture) watched(t *testing.T, userID, recordingID uuid.UUID) string {
+	t.Helper()
+
+	rows, err := f.pool.Query(t.Context(), "SELECT source FROM recording_watched WHERE user_id = $1 AND recording_id = $2", userID, recordingID)
+	require.NoError(t, err)
+	sources, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+	if len(sources) == 0 {
+		return ""
+	}
+
+	return sources[0]
+}
+
+// TestSaveProgressMarksWatched は、再生位置を保存したときに、終わりの 10 秒以内か長さの 90% 以上まで見ていたら、
+// その録画を視聴済みにすることを確認する (#2183)。録画中の録画は、終わりが決まっていないので付けない。
+func TestSaveProgressMarksWatched(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// length は、録画の長さ。0 なら、録画中にする。
+		length   time.Duration
+		position time.Duration
+		want     string
+	}{
+		{name: "長い録画は、長さの 90% の手前では付けない", length: 30 * time.Minute, position: 27*time.Minute - time.Millisecond, want: ""},
+		{name: "長い録画は、長さの 90% で付ける", length: 30 * time.Minute, position: 27 * time.Minute, want: "playback"},
+		{name: "短い録画は、終わりの 10 秒より前では付けない", length: time.Minute, position: 50*time.Second - time.Millisecond, want: ""},
+		{name: "短い録画は、終わりの 10 秒以内で付ける", length: time.Minute, position: 50 * time.Second, want: "playback"},
+		{name: "録画中の録画は付けない", length: 0, position: time.Hour, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordingID := f.recording(t, completed, false)
+			if tt.length > 0 {
+				f.finish(t, recordingID, tt.length)
+			}
+			otherID := f.otherUser(t)
+			require.NoError(t, f.library.SaveProgress(t.Context(), f.pool, f.userID, recordingID, tt.position))
+			assert.Equal(t, tt.want, f.watched(t, f.userID, recordingID))
+			assert.Empty(t, f.watched(t, otherID, recordingID), "ほかのユーザーの録画は視聴済みにしない")
+			assert.Empty(t, f.actions(t, recordingID), "視聴済みの記録は個人のものなので、監査ログに残さない")
+		})
+	}
+}
+
+// TestWatchedOutlivesProgress は、再生位置を消しても、保持期間が過ぎても、巻き戻して見直しても、
+// 視聴済みの記録が残ることを確認する (#2183)。
+func TestWatchedOutlivesProgress(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		do   func(t *testing.T, f *fixture, recordingID uuid.UUID)
+	}{
+		{name: "録画の再生位置を消す", do: func(t *testing.T, f *fixture, recordingID uuid.UUID) {
+			t.Helper()
+			require.NoError(t, f.library.ClearProgress(t.Context(), f.pool, f.userID, recordingID))
+		}},
+		{name: "再生位置をすべて消す", do: func(t *testing.T, f *fixture, _ uuid.UUID) {
+			t.Helper()
+			_, err := f.library.ClearAllProgress(t.Context(), f.pool, f.userID)
+			require.NoError(t, err)
+		}},
+		{name: "保持期間が過ぎる", do: func(t *testing.T, f *fixture, _ uuid.UUID) {
+			t.Helper()
+			f.clock.Advance(48 * time.Hour)
+			_, err := library.PruneProgress(t.Context(), f.pool, f.clock, 24*time.Hour)
+			require.NoError(t, err)
+		}},
+		{name: "始まりの近くから見直す", do: func(t *testing.T, f *fixture, recordingID uuid.UUID) {
+			t.Helper()
+			require.NoError(t, f.library.SaveProgress(t.Context(), f.pool, f.userID, recordingID, time.Minute))
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordingID := f.recording(t, completed, false)
+			f.finish(t, recordingID, 30*time.Minute)
+			require.NoError(t, f.library.SaveProgress(t.Context(), f.pool, f.userID, recordingID, 29*time.Minute))
+			require.Equal(t, "playback", f.watched(t, f.userID, recordingID))
+
+			tt.do(t, f, recordingID)
+			assert.Equal(t, "playback", f.watched(t, f.userID, recordingID))
+		})
+	}
+}
+
+// TestSetWatched は、録画を手で視聴済みにし、取り消せることを確認する (#2183)。再生位置は変えず、ほかのユーザーの記録も変えない。
+func TestSetWatched(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recordingID := f.recording(t, completed, false)
+	f.finish(t, recordingID, 30*time.Minute)
+	otherID := f.otherUser(t)
+	require.NoError(t, f.library.SaveProgress(t.Context(), f.pool, f.userID, recordingID, time.Minute))
+	require.NoError(t, f.library.SaveProgress(t.Context(), f.pool, otherID, recordingID, 29*time.Minute))
+
+	require.NoError(t, f.library.SetWatched(t.Context(), f.pool, f.userID, recordingID, true))
+	assert.Equal(t, "manual", f.watched(t, f.userID, recordingID))
+	// 手で付けた録画を終わりの近くまで見ても、付け方は変えない。
+	require.NoError(t, f.library.SaveProgress(t.Context(), f.pool, f.userID, recordingID, 29*time.Minute))
+	assert.Equal(t, "manual", f.watched(t, f.userID, recordingID))
+
+	require.NoError(t, f.library.SetWatched(t.Context(), f.pool, f.userID, recordingID, false))
+	assert.Empty(t, f.watched(t, f.userID, recordingID))
+	assert.Equal(t, "playback", f.watched(t, otherID, recordingID), "ほかのユーザーの記録は残す")
+	// 視聴済みでない録画の取り消しは、何もしない。
+	require.NoError(t, f.library.SetWatched(t.Context(), f.pool, f.userID, recordingID, false))
+	assert.Equal(t, 2, f.count(t, "SELECT count(*) FROM watch_progress"), "再生位置は変えない")
+
+	require.ErrorIs(t, f.library.SetWatched(t.Context(), f.pool, f.userID, id.New(), true), library.ErrNotFound)
+	assert.Empty(t, f.actions(t, recordingID), "視聴済みの記録は個人のものなので、監査ログに残さない")
+
+	// 録画を消すと、視聴済みの記録も消える。
+	require.NoError(t, f.library.SetWatched(t.Context(), f.pool, f.userID, recordingID, true))
+	_, err := f.pool.Exec(t.Context(), "DELETE FROM recordings WHERE id = $1", recordingID)
+	require.NoError(t, err)
+	assert.Equal(t, 0, f.count(t, "SELECT count(*) FROM recording_watched"))
+}

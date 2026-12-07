@@ -197,19 +197,60 @@ func (l *Library) SetTags(ctx context.Context, db Database, actor *audit.Actor, 
 	return normalized, nil
 }
 
+const (
+	// FinishedEndMargin は、見終えたとみなす、録画の終わりからの長さ。
+	// 再生画面が、続きから再生せずに最初から再生する判定 (frontend/src/yunomi/resume.ts の endMargin) とそろえる。
+	FinishedEndMargin = 10 * time.Second
+	// FinishedRatio は、見終えたとみなす、録画の長さに対する再生位置の割合 (#1301)。
+	// 番組の終わりのエンディングや次回の予告まで見なくても、見終えたとみなす。
+	FinishedRatio = 0.9
+)
+
 // SaveProgress は、ユーザーの録画の再生位置を保存する。再生位置は個人のものなので、監査ログには残さない。
+// 終わりの近く (FinishedEndMargin、FinishedRatio) まで見ていたら、録画を視聴済みにする (#2183)。
 func (l *Library) SaveProgress(ctx context.Context, db sqlc.DBTX, userID, recordingID uuid.UUID, position time.Duration) error {
 	if position < 0 {
 		return fmt.Errorf("%w: the position must not be negative", ErrInvalidPosition)
 	}
-	err := sqlc.New(db).UpsertWatchProgress(ctx, sqlc.UpsertWatchProgressParams{
-		UserID: userID, RecordingID: recordingID, PositionMs: position.Milliseconds(), Now: l.clock.Now(),
+	q, now := sqlc.New(db), l.clock.Now()
+	err := q.UpsertWatchProgress(ctx, sqlc.UpsertWatchProgressParams{
+		UserID: userID, RecordingID: recordingID, PositionMs: position.Milliseconds(), Now: now,
 	})
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == foreignKeyViolation {
 		return ErrNotFound
 	}
 	if err != nil {
 		return fmt.Errorf("failed to save the watch progress: %w", err)
+	}
+	err = q.MarkRecordingWatchedByPosition(ctx, sqlc.MarkRecordingWatchedByPositionParams{
+		UserID: userID, RecordingID: recordingID, PositionMs: position.Milliseconds(), Now: now,
+		EndMarginMs: FinishedEndMargin.Milliseconds(), FinishedRatio: FinishedRatio,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to mark the recording as watched: %w", err)
+	}
+
+	return nil
+}
+
+// SetWatched は、ユーザーの録画を、手で視聴済みにするか、視聴済みの記録を消す (#2183)。
+// 視聴済みの記録は個人のものなので、監査ログには残さない。再生位置は変えない。
+func (l *Library) SetWatched(ctx context.Context, db sqlc.DBTX, userID, recordingID uuid.UUID, watched bool) error {
+	q := sqlc.New(db)
+	if !watched {
+		err := q.DeleteRecordingWatched(ctx, sqlc.DeleteRecordingWatchedParams{UserID: userID, RecordingID: recordingID})
+		if err != nil {
+			return fmt.Errorf("failed to unmark the recording as watched: %w", err)
+		}
+
+		return nil
+	}
+	err := q.UpsertRecordingWatched(ctx, sqlc.UpsertRecordingWatchedParams{UserID: userID, RecordingID: recordingID, Now: l.clock.Now()})
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == foreignKeyViolation {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("failed to mark the recording as watched: %w", err)
 	}
 
 	return nil

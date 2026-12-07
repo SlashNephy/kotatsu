@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	recordingFields = `id name state protected drops gaps { from to } tags { name } files { kind poolId path size } watchPositionMs thumbnailUrl previewUrl streamUrl service { name }`
+	recordingFields = `id name state protected drops gaps { from to } tags { name } files { kind poolId path size } watchPositionMs watched thumbnailUrl previewUrl streamUrl service { name }`
 	listRecordings  = `query($first: Int!, $after: String, $filter: RecordingFilter) {
 		recordings(first: $first, after: $after, filter: $filter) { edges { node { ` + recordingFields + ` } } pageInfo { hasNextPage endCursor } } }`
 	deleteRecording    = `mutation($id: ID!) { deleteRecording(id: $id) }`
@@ -65,6 +65,7 @@ type recordingNode struct {
 		Size   int64  `json:"size"`
 	} `json:"files"`
 	WatchPositionMs *int64  `json:"watchPositionMs"`
+	Watched         bool    `json:"watched"`
 	ThumbnailURL    *string `json:"thumbnailUrl"`
 	PreviewURL      *string `json:"previewUrl"`
 	StreamURL       string  `json:"streamUrl"`
@@ -1407,4 +1408,67 @@ func TestRecordingsByKeywordConditionsFoldCase(t *testing.T) {
 			assert.Equal(t, tt.want, f.recordings(t, 10, nil, filter).names())
 		})
 	}
+}
+
+// TestRecordingWatched は、録画を終わりの近くまで見ると視聴済みになり、手でも切り替えられ、
+// 再生位置を消しても残ることを確認する (#2183)。視聴済みの記録はユーザーごとに持ち、視聴者も使える。
+func TestRecordingWatched(t *testing.T) {
+	t.Parallel()
+
+	const setWatched = `mutation($id: ID!, $watched: Boolean!) { setRecordingWatched(id: $id, watched: $watched) { ` + recordingFields + ` } }`
+	const (
+		varWatched = "watched"
+		byPlayback = "再生で付ける"
+		byHand     = "手で付ける"
+	)
+	f, dir := newRecordingFixture(t)
+	played := f.addRecording(t, dir, byPlayback, "completed", 2*time.Hour)
+	manual := f.addRecording(t, dir, byHand, "completed", time.Hour)
+	_, err := f.pool.Exec(t.Context(), `UPDATE recordings SET recorded_until = recorded_from + interval '30 minutes'`)
+	require.NoError(t, err)
+	viewerFixture := f.as(t, "viewer", domain.RoleViewer)
+	// watched は、ユーザーの録画の一覧から、視聴済みの録画の名前を返す。
+	watched := func(t *testing.T, as *fixture) []string {
+		t.Helper()
+
+		names := []string{}
+		for _, edge := range as.recordings(t, 10, nil, nil).Recordings.Edges {
+			if edge.Node.Watched {
+				names = append(names, edge.Node.Name)
+			}
+		}
+
+		return names
+	}
+
+	// 途中まで見ただけでは、視聴済みにしない。長さの 90% まで見たら、視聴済みにする。
+	var saved struct {
+		SaveWatchPosition recordingNode `json:"saveWatchPosition"`
+	}
+	require.Empty(t, viewerFixture.query(t, saveWatchPosition, map[string]any{varID: played, varPositionMs: 10 * 60_000}, &saved))
+	assert.False(t, saved.SaveWatchPosition.Watched)
+	require.Empty(t, viewerFixture.query(t, saveWatchPosition, map[string]any{varID: played, varPositionMs: 27 * 60_000}, &saved))
+	assert.True(t, saved.SaveWatchPosition.Watched)
+
+	var set struct {
+		SetRecordingWatched recordingNode `json:"setRecordingWatched"`
+	}
+	require.Empty(t, viewerFixture.query(t, setWatched, map[string]any{varID: manual, varWatched: true}, &set))
+	assert.True(t, set.SetRecordingWatched.Watched)
+	assert.Nil(t, set.SetRecordingWatched.WatchPositionMs, "再生位置は作らない")
+	assert.ElementsMatch(t, []string{byPlayback, byHand}, watched(t, viewerFixture))
+	assert.Empty(t, watched(t, f), "視聴済みの記録は、ユーザーごとに持つ")
+
+	// 再生位置を消しても、視聴済みの記録は残る。
+	require.Empty(t, viewerFixture.query(t, `mutation($id: ID!) { clearWatchPosition(id: $id) { id } }`, map[string]any{varID: played}, nil))
+	require.Empty(t, viewerFixture.query(t, `mutation { clearAllWatchPositions }`, nil, nil))
+	assert.ElementsMatch(t, []string{byPlayback, byHand}, watched(t, viewerFixture))
+
+	require.Empty(t, viewerFixture.query(t, setWatched, map[string]any{varID: played, varWatched: false}, &set))
+	assert.False(t, set.SetRecordingWatched.Watched)
+	assert.Equal(t, []string{byHand}, watched(t, viewerFixture))
+
+	missing := graph.GlobalID("Recording", uuid.New().String())
+	assert.Equal(t, []string{codeNotFound}, f.query(t, setWatched, map[string]any{varID: missing, varWatched: true}, nil))
+	assert.Equal(t, []string{codeNotFound}, f.query(t, setWatched, map[string]any{varID: missing, varWatched: false}, nil))
 }
