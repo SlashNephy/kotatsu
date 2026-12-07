@@ -162,6 +162,7 @@ const importedGapTolerance = 10 * time.Second
 // 取り込んだ録画は、録った範囲に番組の開始と終了を入れているので、録画が途中で止まったファイルでも、番組のすべてを録ったことになっている。
 // セグメントの最初の TOT が範囲の始まりより importedGapTolerance を超えて遅ければ冒頭を、最後の TOT が終わりより
 // importedGapTolerance を超えて早ければ末尾を、途切れた区間にする。ファイルの途中の途切れは見ない。
+// 区間の端は TOT の時刻なので、ファイルの実際の端から、TOT の間隔 (5 秒) までずれる。
 // TOT を読めなかったときと、セグメントが 1 つでないときは、区間を決められないので false を返す。
 func importedGaps(recording *sqlc.Recording, results []*analyzed) ([]gap, bool) {
 	if len(results) != 1 || results[0].firstTOT == nil || results[0].lastTOT == nil || recording.RecordedUntil == nil {
