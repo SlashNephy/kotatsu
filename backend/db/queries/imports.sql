@@ -6,6 +6,11 @@ SELECT target_id FROM import_sources WHERE source = @source AND kind = @kind AND
 INSERT INTO import_sources (source, kind, source_id, target_id, created_at)
 VALUES (@source, @kind, @source_id, @target_id, @now);
 
+-- name: IsEPGStationRecording :one
+-- 録画が、EPGStation から取り込んだものか。取り込んだ録画は、録った範囲に番組の開始と終了を入れているので、
+-- 解析でファイルの中の時刻と比較して、録れていない区間を求める (#2680)。
+SELECT EXISTS (SELECT 1 FROM import_sources WHERE source = 'epgstation' AND kind = 'recorded' AND target_id = @recording_id);
+
 -- name: ListServiceIDs :many
 -- 取り込むデータが参照するサービスが、Kotatsu にあるかを確認するのに使う。
 SELECT id FROM services ORDER BY id;

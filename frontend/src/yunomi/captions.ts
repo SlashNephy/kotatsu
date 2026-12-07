@@ -10,7 +10,7 @@ import { defaultCaptionStyle, rendererColor, type CaptionStyle } from './caption
 import {
   drcsGlyphs,
   drcsRenderReplacements,
-  drcsReplacements,
+  drcsTextReplacements,
   prepareDRCS,
   recordDRCS,
 } from './drcs';
@@ -67,7 +67,7 @@ function textRecorder(Base: typeof TextRenderer, onText: (text: string) => void)
     }
   }
 
-  return new Recorder({ replace: { half: true, drcs: drcsReplacements } });
+  return new Recorder({ replace: { half: true, drcs: drcsTextReplacements } });
 }
 
 type Feed =

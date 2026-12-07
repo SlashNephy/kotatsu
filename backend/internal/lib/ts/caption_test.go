@@ -2,6 +2,7 @@ package ts_test
 
 import (
 	"encoding/binary"
+	"encoding/hex"
 	"slices"
 	"strings"
 	"testing"
@@ -500,6 +501,82 @@ func TestCaptionScannerComponentTagFallback(t *testing.T) {
 			_, err := scanner.Write(join(pkts))
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, scanner.Captions())
+		})
+	}
+}
+
+// TestCaptionScannerDRCSVariants は、外字の画像の MD5 で置き換えのテーブルに当たらないとき、少し変形した画像の MD5 でも
+// 検索することを確認する (#2608)。変形した画像の MD5 は、同じ画像を libaribcaption (vendor/libaribcaption/SOURCE の commit) の
+// GetDRCSDigest に渡して求めた値。
+func TestCaptionScannerDRCSVariants(t *testing.T) {
+	t.Parallel()
+
+	// drcsCharacter は、DRCS-1 を G1 に指示し、呼び出して符号 0x21 を書く。
+	drcsCharacter := []byte{0x1B, 0x29, 0x20, 0x41, 0x0E, 0x21, 0x0F}
+	decode := func(t *testing.T, s string) []byte {
+		t.Helper()
+
+		b, err := hex.DecodeString(s)
+		require.NoError(t, err)
+
+		return b
+	}
+	tests := []struct {
+		name string
+		// depth は、階調の数から 2 を引いた値 (外字のデータユニットの depth)。
+		depth, width, height byte
+		pixels               string
+		// want は、置き換えのテーブルを検索する MD5 の順。
+		want []string
+	}{
+		{
+			name: "4 階調で両端が黒なら、右、左の順に 2 画素ずらす", depth: 2, width: 8, height: 4, pixels: "067001600bf002f0",
+			want: []string{"cab52ebb44bb07f75e4f0de1b734bb4d", "cef3190229aa88a52cfdf9b52caa2d89", "38450aecc4fc3219db7a05f2d8ca3a9e"},
+		},
+		{
+			name: "右の端が黒でなければ、右へはずらさない", depth: 2, width: 8, height: 4, pixels: "0c210f730dd708d9",
+			want: []string{"d82c8e20aae35c20f797c23a97415ebe", "70bc88c9523a114299ed51de804c0d95"},
+		},
+		{
+			name: "左の端が黒でなければ、左へはずらさない", depth: 2, width: 8, height: 4, pixels: "53c07d708eb04db0",
+			want: []string{"717a2f57a1022ce4f341f77eff57c9c1", "0463e4d736e430fc9855ea9cee326a1c"},
+		},
+		{
+			// 6×3 の 4 階調は 36 ビットで、5 バイトで送られる。送られた画像の MD5 は端数を除いて取り、変形した画像の MD5 は 5 バイトから取る。
+			name: "画素のビット数がバイトにそろわない 4 階調", depth: 2, width: 6, height: 3, pixels: "0a00b00c00",
+			want: []string{"a5025c23e95e4f059d9812b33caf7020", "8f45cdbb095c4440201f2b1da928e12f", "b74315b8eaf9f8b8622e9195abdf65ff"},
+		},
+		{
+			name: "2 階調の 16×18 は、2 倍にして 36×36 の左、中央、右に置く", depth: 0, width: 16, height: 18,
+			pixels: "1966fb7f2f908295424b45799d1767e5b593808129caf3107a430f5d8ac7e8e3d6f0f33f",
+			want: []string{
+				"7060eb7582828ffad3f2084d4f40f211", "fef56972d622f2602e8c45e12ffc350a", "821977fb43c9e6655fae37dc2cd37892",
+				"a8a37c234aeb659c1b84469592ffe323",
+			},
+		},
+		{
+			name: "幅が奇数の 4 階調は変形しない", depth: 2, width: 7, height: 4, pixels: "df097885d16cb8",
+			want: []string{"f651d5987685572d0f6f82a58b805e1a"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			data := slices.Concat([]byte{0x01, 0x41, 0x21, 0x01, 0x00, tt.depth, tt.width, tt.height}, decode(t, tt.pixels))
+			groups := []captionGroup{
+				{pts: 100, id: captionMgmtA, data: captionManagementGroup()},
+				{pts: 200, id: captionTextA, data: captionStatementGroup(captionUnit(0x30, data), captionUnit(0x20, drcsCharacter))},
+			}
+			// 検索した MD5 を、順に控える。最後の MD5 でだけ当たるようにし、当たるまで検索を続けることを確認する。
+			queried := []string{}
+			captions := scanCaptionGroups(t, groups, func(md5 string) (string, bool) {
+				queried = append(queried, md5)
+
+				return "★", md5 == tt.want[len(tt.want)-1]
+			})
+			assert.Equal(t, tt.want, queried)
+			assert.Equal(t, []ts.Caption{{PTS: 100, Text: "", Cleared: true}, {PTS: 200, Text: "★", Cleared: false}}, captions)
 		})
 	}
 }

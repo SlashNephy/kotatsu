@@ -143,6 +143,46 @@ type analyzed struct {
 	pidStats []byte
 	// video は、セグメントの映像から読んだ映像の形式 (#1310)。読めなければ nil。
 	video *ts.VideoFormat
+	// firstTOT と lastTOT は、セグメントの TDT か TOT から読んだ、最初と最後の放送の時刻 (#2680)。読めなければ nil。
+	firstTOT, lastTOT *time.Time
+}
+
+// gap は、途切れた区間。録画が録画を終えるときに記録する区間 (recording パッケージ) と同じ形の JSON にする。
+type gap struct {
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
+}
+
+// importedGapTolerance は、取り込んだ録画で、ファイルの中の時刻が録った範囲の端からずれていても、録れていないとはみなさない時間 (付録 A)。
+// TOT は 5 秒ごとに届くので、端まで録れたファイルでも、最初と最後の TOT は端から 5 秒までずれる。
+// プレイヤーは、映像が録画の終わりより 10 秒を超えて手前で終わると、配信が途中で切れたとみなす。片方の端で欠けたのがこの時間までなら、そうならない。
+const importedGapTolerance = 10 * time.Second
+
+// importedGaps は、EPGStation から取り込んだ録画の、途切れた区間を返す (#2680)。
+// 取り込んだ録画は、録った範囲に番組の開始と終了を入れているので、録画が途中で止まったファイルでも、番組のすべてを録ったことになっている。
+// セグメントの最初の TOT が範囲の始まりより importedGapTolerance を超えて遅ければ冒頭を、最後の TOT が終わりより
+// importedGapTolerance を超えて早ければ末尾を、途切れた区間にする。ファイルの途中の途切れは見ない。
+// 区間の端は TOT の時刻なので、ファイルの実際の端から、TOT の間隔 (5 秒) までずれる。
+// TOT を読めなかったときと、セグメントが 1 つでないときは、区間を決められないので false を返す。
+func importedGaps(recording *sqlc.Recording, results []*analyzed) ([]gap, bool) {
+	if len(results) != 1 || results[0].firstTOT == nil || results[0].lastTOT == nil || recording.RecordedUntil == nil {
+		return nil, false
+	}
+	from, until := recording.RecordedFrom, *recording.RecordedUntil
+	first, last := *results[0].firstTOT, *results[0].lastTOT
+	// 録った範囲と重ならない時刻は、別の放送を録ったファイルか、時刻の壊れた TOT なので、区間を決めない。
+	if !first.Before(until) || !last.After(from) || last.Before(first) {
+		return nil, false
+	}
+	gaps := []gap{}
+	if first.After(from.Add(importedGapTolerance)) {
+		gaps = append(gaps, gap{From: from, To: first})
+	}
+	if last.Before(until.Add(-importedGapTolerance)) {
+		gaps = append(gaps, gap{From: last, To: until})
+	}
+
+	return gaps, true
 }
 
 // Work は、録画ごとの advisory lock を取ってから、録画を解析する。
@@ -251,7 +291,22 @@ func (w *AnalyzeWorker) work(ctx context.Context, job *river.Job[AnalyzeArgs]) e
 		return err
 	}
 
-	return w.record(ctx, job.Args.RecordingID, job.Priority, results, total, judgedDrops, audios, regenerate)
+	// EPGStation から取り込んだ録画は、ファイルの中の時刻から、途切れた区間を求める (#2680)。
+	// Kotatsu が録った録画は、録画を終えるときにセグメントの範囲から区間を記録しているので、書き換えない。
+	var gaps []byte
+	imported, err := q.IsEPGStationRecording(ctx, job.Args.RecordingID)
+	if err != nil {
+		return fmt.Errorf("failed to check the import source: %w", err)
+	}
+	if imported {
+		if found, ok := importedGaps(&recording, results); ok {
+			if gaps, err = json.Marshal(found); err != nil {
+				return fmt.Errorf("failed to encode the gaps: %w", err)
+			}
+		}
+	}
+
+	return w.record(ctx, job.Args.RecordingID, job.Priority, results, total, judgedDrops, audios, gaps, regenerate)
 }
 
 // needsImages は、解析の後に、代表画像とプレビュー画像を作り直すかどうかを返す (#2012)。
@@ -387,8 +442,17 @@ func (w *AnalyzeWorker) analyze(ctx context.Context, segment *sqlc.RecordingFile
 	if err != nil {
 		return nil, nil, err
 	}
+	var firstTOT, lastTOT *time.Time
 	analyzer := ts.NewAnalyzer(&ts.AnalyzerOptions{
-		Index: writer, CutoffPTS: cutoff, OnTOT: nil, OnLogo: nil, OnNIT: nil, OnSDT: nil, OnPresentFollowing: nil,
+		Index: writer, CutoffPTS: cutoff, OnLogo: nil, OnNIT: nil, OnSDT: nil, OnPresentFollowing: nil,
+		OnTOT: func(at time.Time) {
+			// TOT は日本標準時で届く。区間は、録画が記録する区間と同じく UTC で書く。
+			at = at.UTC()
+			if firstTOT == nil {
+				firstTOT = &at
+			}
+			lastTOT = &at
+		},
 	})
 	// 数 GB のセグメントを読む間でも、nekonote を止めたら読むのをやめる。
 	reader := readerFunc(func(p []byte) (int, error) {
@@ -420,7 +484,7 @@ func (w *AnalyzeWorker) analyze(ctx context.Context, segment *sqlc.RecordingFile
 		}
 	}
 
-	return &analyzed{segment: segment, pidStats: nil, video: stats.Video}, stats, nil
+	return &analyzed{segment: segment, pidStats: nil, video: stats.Video, firstTOT: firstTOT, lastTOT: lastTOT}, stats, nil
 }
 
 // indexChanged は、新しく書いたインデックス tmpPath が、今のインデックス indexPath と違うかを返す。今のインデックスがなければ true を返す。
@@ -442,9 +506,10 @@ func indexChanged(indexPath, tmpPath string) (bool, error) {
 }
 
 // record は、集計を記録し、regenerate なら、同じトランザクションで、代表画像とプレビュー画像を作るジョブを投入する。
-// audios は、TS から読んだ音声の構成の JSON。読めなければ nil。
+// audios は、TS から読んだ音声の構成の JSON。読めなければ nil。gaps は、取り込んだ録画の、途切れた区間の JSON。決めなければ nil。
 func (w *AnalyzeWorker) record(
-	ctx context.Context, recordingID uuid.UUID, priority int, results []*analyzed, total *ts.PIDStats, judgedDrops int64, audios []byte, regenerate bool,
+	ctx context.Context, recordingID uuid.UUID, priority int, results []*analyzed, total *ts.PIDStats, judgedDrops int64, audios, gaps []byte,
+	regenerate bool,
 ) error {
 	now := w.clock.Now()
 	err := pgx.BeginFunc(ctx, w.db, func(tx pgx.Tx) error {
@@ -462,6 +527,11 @@ func (w *AnalyzeWorker) record(
 		})
 		if err != nil {
 			return fmt.Errorf("failed to record the stats: %w", err)
+		}
+		if gaps != nil {
+			if err := q.SetImportedRecordingGaps(ctx, sqlc.SetImportedRecordingGapsParams{Gaps: gaps, Now: now, ID: recordingID}); err != nil {
+				return fmt.Errorf("failed to record the gaps: %w", err)
+			}
 		}
 		// 解析し直した内訳で、スクランブルされたまま録れたかも決め直す (#1517)。録画を終えたときに通知したので、通知は送らず、
 		// 管理者に通知するための、続いた録画の数も進めない。警告が変わったら、録画履歴も合わせて直す (設計書 4.4)。

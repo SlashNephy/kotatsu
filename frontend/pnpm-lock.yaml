@@ -192,7 +192,6 @@ overrides:
 patchedDependencies:
   '@adobe/css-tools@5.0.0': ca2115bbd5dedc11344d69f43e4505ceed1ff14a91c399da214568207f7f941a
   '@zxcvbn-ts/core@4.3.0': d231c27f1e5cb867d8227d7ade2c4d49e548f3f977ec029f2e59bc65f0765ae6
-  aribb24.js@2.0.34: 90cbc8278fc2e68f246e903012ba9203568f6933559ce7cddd7c6f283704195e
   web-bml@1.0.1: 0a0e017dce273418311de4fbba65cad52b478ec7315d19c3835e2ea01f70b7af
 
 importers:
@@ -251,8 +250,8 @@ importers:
         specifier: 4.1.2
         version: 4.1.2
       aribb24.js:
-        specifier: 2.0.34
-        version: 2.0.34(patch_hash=90cbc8278fc2e68f246e903012ba9203568f6933559ce7cddd7c6f283704195e)
+        specifier: 2.0.36
+        version: 2.0.36
       get-nonce:
         specifier: 1.0.1
         version: 1.0.1
@@ -2682,8 +2681,8 @@ packages:
   arib-mmt-tlv-ts@2.0.2:
     resolution: {integrity: sha512-IRzUz4uYrGenWqdjkjR8t8GORJpsNVA3noE0+hRU718GGsmOplwvtxiYH2kk9Z42xAoNSN8btp9H19aR3oztmA==}
 
-  aribb24.js@2.0.34:
-    resolution: {integrity: sha512-ct2DrucAG53i0hDpbid5xPIJwzN6EbgNvr6LENURkBiKLeJouRwZS9AkmXlRv5tTNU6wzK59dMtzaF2HimeGYA==}
+  aribb24.js@2.0.36:
+    resolution: {integrity: sha512-/iJ7GEoQoE7j9ZFGecAEoYMqqhywYdU3WLu5vmN1+m1Z93X+7/pPMlqTLqNCGHMeQD5k1ZuLwsumubgk5vKiRw==}
     hasBin: true
 
   array-buffer-byte-length@1.0.2:
@@ -6384,7 +6383,7 @@ snapshots:
 
   arib-mmt-tlv-ts@2.0.2: {}
 
-  aribb24.js@2.0.34(patch_hash=90cbc8278fc2e68f246e903012ba9203568f6933559ce7cddd7c6f283704195e): {}
+  aribb24.js@2.0.36: {}
 
   array-buffer-byte-length@1.0.2:
     dependencies:

@@ -31,20 +31,25 @@ const (
 	keyMaterial = "kotatsu-kyusu-test-application-key-0123456789"
 	// livePath は、「こたつテスト1」を 360p で見るときのパス。
 	livePath = kyusu.LivePathPrefix + "3273601024/360p/1/"
-	// fakePlaylist は、fakeEncoder が書くプレイリスト。
-	fakePlaylist = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\nsegment00000.ts\n"
+	// shortPlaylist は、セグメントが 2 本しか載っていないプレイリスト。kyusu はこれを視聴者に返さない (#2537)。
+	shortPlaylist = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\nsegment00000.ts\n#EXTINF:2.0,\nsegment00001.ts\n"
+	// fakePlaylist は、fakeEncoder が書くプレイリスト。kyusu が返し始める 3 本のセグメントを載せる。
+	fakePlaylist = shortPlaylist + "#EXTINF:2.0,\nsegment00002.ts\n"
 )
 
-// fakeEncoder は、プレイリストとセグメントを 1 つずつ書き、止められるまで待つ。起動した回数と、動いている数を数える。
+// fakeEncoder は、セグメントを 1 つとプレイリストを書き、止められるまで待つ。起動した回数と、動いている数を数える。
 // warmup があれば、閉じられるまで、プレイリストを書かずに待つ。stopDelay は、止められてから戻るまでの時間。
+// filling があれば、先に shortPlaylist を書いて wroteShort を閉じ、filling が閉じられてから fakePlaylist を書く。
 type fakeEncoder struct {
 	runs atomic.Int32
 	// audios は、起動されたときの音声を、起動した順に持つ。
-	mu        sync.Mutex
-	audios    []kyusu.Audio
-	running   atomic.Int32
-	warmup    chan struct{}
-	stopDelay time.Duration
+	mu         sync.Mutex
+	audios     []kyusu.Audio
+	running    atomic.Int32
+	warmup     chan struct{}
+	stopDelay  time.Duration
+	filling    chan struct{}
+	wroteShort chan struct{}
 }
 
 func (e *fakeEncoder) Run(ctx context.Context, _ io.Reader, _ *kyusu.Preset, audio kyusu.Audio, dir string) error {
@@ -63,6 +68,17 @@ func (e *fakeEncoder) Run(ctx context.Context, _ io.Reader, _ *kyusu.Preset, aud
 	}
 	if err := writeFileAtomically(filepath.Join(dir, "segment00000.ts"), []byte{0x47}); err != nil {
 		return err
+	}
+	if e.filling != nil {
+		if err := writeFileAtomically(filepath.Join(dir, kyusu.PlaylistName), []byte(shortPlaylist)); err != nil {
+			return err
+		}
+		close(e.wroteShort)
+		select {
+		case <-e.filling:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	if err := writeFileAtomically(filepath.Join(dir, kyusu.PlaylistName), []byte(fakePlaylist)); err != nil {
 		return err
@@ -345,6 +361,46 @@ func TestLiveWaitsForSlowStart(t *testing.T) {
 	got := <-done
 	assert.Equal(t, result{status: http.StatusOK, body: fakePlaylist, err: nil}, got)
 	assert.Equal(t, int32(1), encoder.running.Load(), "the session keeps running")
+}
+
+// TestLiveWaitsForStartSegments は、プレイリストにセグメントが 3 本たまるまで、プレイリストを返さないことを確認する (#2537)。
+// 1 本や 2 本で返すと、hls.js がライブの端のすぐ後ろで再生を始め、先のバッファが薄くなる。
+func TestLiveWaitsForStartSegments(t *testing.T) {
+	t.Parallel()
+
+	encoder := &fakeEncoder{filling: make(chan struct{}), wroteShort: make(chan struct{})}
+	f := newLiveFixture(t, &fakeOpener{err: nil}, encoder)
+	type result struct {
+		status int
+		body   string
+		err    error
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, f.server.URL+livePath+kyusu.PlaylistName, nil)
+	require.NoError(t, err)
+	f.token.Authorize(req)
+	done := make(chan result, 1)
+	go func() {
+		resp, err := httpclienttest.New(t).Do(req)
+		if err != nil {
+			done <- result{status: 0, body: "", err: err}
+
+			return
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		done <- result{status: resp.StatusCode, body: string(body), err: err}
+	}()
+	<-encoder.wroteShort
+	select {
+	case got := <-done:
+		require.Failf(t, "the playlist was returned too early", "status %d, body %q, error %v", got.status, got.body, got.err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	status, _ := f.get(t, livePath+kyusu.HoldName)
+	assert.Equal(t, http.StatusNotFound, status, "the session is not ready yet")
+
+	close(encoder.filling)
+	assert.Equal(t, result{status: http.StatusOK, body: fakePlaylist, err: nil}, <-done)
 }
 
 // TestLiveReplacesStoppingSession は、使われなくなって止めているセッションと同じ組の視聴者が来たら、
