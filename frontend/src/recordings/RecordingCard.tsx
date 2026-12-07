@@ -1,14 +1,12 @@
-import { AspectRatio, Box, Card, Group, Progress, Stack, Text, Tooltip } from '@mantine/core';
+import { Box, Card, Group, Stack, Text, Tooltip } from '@mantine/core';
 import { Scissors, TriangleAlert, VideoOff } from 'lucide-react';
 import { Link, useLocation } from '@tanstack/react-router';
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProgramTitle, useNow, type HighlightKeyword } from '../futon';
 import { ServiceLabel } from '../guide/ServiceLabel';
-import { RecordingThumbnail } from './RecordingThumbnail';
-import { framePosition, type FramePosition } from './previewFrame';
-import { usePreviewSlideshow } from './usePreviewSlideshow';
+import { RecordingPreviewThumbnail } from './RecordingPreviewThumbnail';
+import type { FramePosition } from './previewFrame';
 import { watchProgress } from './watchProgress';
 import type { RecordingListSearch } from './listSearch';
 import { RecordingStateBadge } from './RecordingStateBadge';
@@ -96,16 +94,6 @@ export function RecordingCard({
   const { t } = useTranslation();
   // index は、一覧の履歴の中の位置。詳細の「戻る」で、この項目へ履歴で戻れるよう渡す (#2538)。
   const index = useLocation({ select: (location) => location.state.__TSR_index });
-  const [hovered, setHovered] = useState(false);
-  const slide = usePreviewSlideshow(recording.previewUrl, hovered);
-  // ホバーしている間はフレームを順に見せ、そうでなければ、前回見た位置のフレームを見せる。
-  const watchFrame = recording.watchFrame;
-  const overlay =
-    slide !== null && recording.previewUrl != null
-      ? { url: recording.previewUrl, frame: slide }
-      : watchFrame != null
-        ? { url: watchFrame.url, frame: framePosition(watchFrame) }
-        : null;
   // 今年の録画なら年を省き、録画中の録画は録った長さを出す。どちらも今の時刻で決まるので、1 分ごとに進める (#2626)。
   const now = useNow(60_000);
   const startAt = Date.parse(recording.startAt);
@@ -160,45 +148,12 @@ export function RecordingCard({
         />
       )}
     >
-      <Box
-        pos="relative"
-        onPointerEnter={(event) => setHovered(event.pointerType === 'mouse')}
-        onPointerLeave={() => setHovered(false)}
-      >
-        <AspectRatio ratio={16 / 9}>
-          <RecordingThumbnail url={recording.thumbnailUrl} />
-        </AspectRatio>
-        {/* プレビュー画像のフレームは、代表画像の上に重ねて見せる。 */}
-        {overlay !== null && (
-          <Box
-            aria-hidden
-            pos="absolute"
-            inset={0}
-            style={{
-              backgroundImage: `url(${JSON.stringify(overlay.url)})`,
-              backgroundRepeat: 'no-repeat',
-              backgroundSize: overlay.frame.backgroundSize,
-              backgroundPosition: overlay.frame.backgroundPosition,
-            }}
-          />
-        )}
-        {/* 再生したことがあれば、どこまで見たかを、サムネイルの下端に細いバーで示す。 */}
-        {/* 見た目の手がかりなので、読み上げない。読ませると、カードのリンクの名前に割合の数字が混ざる。 */}
-        {progress !== null && (
-          <Progress
-            value={progress * 100}
-            size={4}
-            radius={0}
-            color="mikan"
-            aria-hidden
-            pos="absolute"
-            bottom={0}
-            left={0}
-            right={0}
-            styles={{ root: { background: 'rgb(0 0 0 / 0.4)' } }}
-          />
-        )}
-      </Box>
+      <RecordingPreviewThumbnail
+        thumbnailUrl={recording.thumbnailUrl}
+        previewUrl={recording.previewUrl}
+        watchFrame={recording.watchFrame}
+        progress={progress}
+      />
       {/* カードは並びの行の高さまで伸びる。伸びた分は日時の行に足し、隣で日時とバッジが 2 行に折り返しても、サービスの行を揃える。 */}
       <Stack gap={0} p="xs" flex={1}>
         {/* 番組名は 2 行までにし、1 行でも 2 行分の高さを取って、並んだカードの日時やサービスの行を揃える。 */}

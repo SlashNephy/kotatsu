@@ -1108,7 +1108,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
         onClose={() => setExternalOpen(false)}
         title={t('streamURL.open')}
       >
-        <ExternalStreamURL target={serviceId} live />
+        <ExternalStreamURL target={serviceId} />
       </Modal>
       <WatchLayout
         player={
