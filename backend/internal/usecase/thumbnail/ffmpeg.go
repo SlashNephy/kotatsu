@@ -51,6 +51,7 @@ func NewFFmpeg() (*FFmpeg, error) {
 // B フレームはデコードしないので、TS の途中から渡しても、すぐに 1 枚を返す。
 // P フレームまで破棄する (nokey) と、I フレームをフィールド単位で符号化した MPEG-2 (I フィールドと P フィールドの対) では、
 // 片方のフィールドの行が未初期化のまま出て、1 行おきに緑の縞になる (#424)。P フレームはデコードしたうえで、フィルターで I フレームだけを採る (#2612)。
+// bwdif は次のフレームが届くまで出力を待つので、I フレームを出すまでに、次の I フレーム (なければ TS の終わり) までをデコードする。
 // TS に I フレームが 1 枚もなければ、フレームを返さずにエラーにする。
 func (f *FFmpeg) Extract(ctx context.Context, r io.Reader, size Size) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, extractTimeout)
