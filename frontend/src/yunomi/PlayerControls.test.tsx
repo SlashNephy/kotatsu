@@ -210,6 +210,28 @@ describe('SettingsButton (#2671)', () => {
     );
   });
 
+  test('確認してほしい項目があれば、その内容を読み上げに通知する (#2672)', () => {
+    const { rerender } = render(
+      <MantineProvider>
+        <SettingsButton attention="回線の帯域が足りていません">
+          <span>画質</span>
+        </SettingsButton>
+      </MantineProvider>,
+    );
+
+    expect(screen.getByRole('status').textContent).toBe('回線の帯域が足りていません');
+
+    rerender(
+      <MantineProvider>
+        <SettingsButton>
+          <span>画質</span>
+        </SettingsButton>
+      </MantineProvider>,
+    );
+
+    expect(screen.getByRole('status').textContent).toBe('');
+  });
+
   test('一覧を開けない画面では、項目を出さない', async () => {
     render(
       <MantineProvider>

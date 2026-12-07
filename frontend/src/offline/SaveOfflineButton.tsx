@@ -21,7 +21,7 @@ type Props = {
   videoFormat: string;
 };
 
-// SaveOfflineButton は、録画の詳細に置く「端末に保存」の操作 (#480)。保存している間は進み具合と中止のボタンを、
+// SaveOfflineButton は、録画の詳細に置く「オフライン保存」の操作 (#480)。保存している間は進み具合と中止のボタンを、
 // 保存した後は端末での再生と、端末から消すボタンを出す。保存しても見られない端末と録画では、何も出さない。
 export function SaveOfflineButton({ source, videoFormat }: Props) {
   const support = offlineSupport(globalThis, detectCapabilities().convert, videoFormat);
@@ -32,7 +32,46 @@ export function SaveOfflineButton({ source, videoFormat }: Props) {
   return <SaveOffline source={source} />;
 }
 
-function SaveOffline({ source }: { source: SaveSource }) {
+// useSaveOffline は、「オフライン保存」をメニューの項目などから始められるよう、保存できるかと、保存を始める関数を返す。
+// source が null の録画 (録画中など) と、保存しても見られない端末と録画では、保存できないとする。
+export function useSaveOffline(source: SaveSource | null, videoFormat: string) {
+  const support = offlineSupport(globalThis, detectCapabilities().convert, videoFormat);
+  const { saved, states } = useOfflineRecordings();
+  const state = source === null ? undefined : states.get(source.id);
+  const stored = source === null ? undefined : saved?.find((meta) => meta.id === source.id);
+
+  return {
+    // supported は、この端末とこの録画で、オフライン保存を扱えるかどうか。
+    supported: source !== null && support === 'supported',
+    // stored は、この録画をこの端末に保存し終えたかどうか。
+    stored: stored !== undefined,
+    // disabled は、保存した録画の一覧を読み込む前と、保存している間。
+    disabled: saved === null || state?.kind === 'saving',
+    save: () => {
+      if (source !== null) {
+        void saveRecording(source);
+      }
+    },
+    remove: () => {
+      if (source !== null) {
+        void removeOfflineRecording(source.id);
+      }
+    },
+  };
+}
+
+// SaveOfflineStatus は、「オフライン保存」をしている間の進み具合と中止、失敗の通知を出す。
+// 保存を始める操作は出さない。保存しても見られない端末と録画では、何も出さない。
+export function SaveOfflineStatus({ source, videoFormat }: Props) {
+  const support = offlineSupport(globalThis, detectCapabilities().convert, videoFormat);
+  if (support !== 'supported') {
+    return null;
+  }
+
+  return <SaveOffline source={source} withStart={false} />;
+}
+
+function SaveOffline({ source, withStart = true }: { source: SaveSource; withStart?: boolean }) {
   const { t } = useTranslation();
   const { saved, states } = useOfflineRecordings();
   const state = states.get(source.id);
@@ -68,6 +107,11 @@ function SaveOffline({ source }: { source: SaveSource }) {
     );
   }
   if (stored !== undefined) {
+    // 録画の詳細ではオフライン再生と端末から削除をボタンの並びに、保存した大きさを品質の数の前に出すので、ここには何も出さない。
+    if (!withStart) {
+      return null;
+    }
+
     return (
       <Stack gap={4}>
         <Group gap="xs">
@@ -100,16 +144,22 @@ function SaveOffline({ source }: { source: SaveSource }) {
     );
   }
 
+  if (!withStart && state?.kind !== 'error') {
+    return null;
+  }
+
   return (
     <Stack gap={4}>
-      <Button
-        variant="default"
-        leftSection={<HardDriveDownload size={16} aria-hidden />}
-        disabled={saved === null}
-        onClick={() => void saveRecording(source)}
-      >
-        {t('offline.save')}
-      </Button>
+      {withStart && (
+        <Button
+          variant="default"
+          leftSection={<HardDriveDownload size={16} aria-hidden />}
+          disabled={saved === null}
+          onClick={() => void saveRecording(source)}
+        >
+          {t('offline.save')}
+        </Button>
+      )}
       {state?.kind === 'error' && (
         <Alert
           color="red"

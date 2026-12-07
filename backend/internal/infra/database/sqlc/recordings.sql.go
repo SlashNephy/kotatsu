@@ -1038,7 +1038,8 @@ func (q *Queries) InsertRecordingJoinShift(ctx context.Context, arg InsertRecord
 }
 
 const listAnalyzableRecordingSegments = `-- name: ListAnalyzableRecordingSegments :many
-SELECT r.id AS recording_id, f.id
+SELECT r.id AS recording_id, f.id,
+  EXISTS (SELECT 1 FROM import_sources i WHERE i.source = 'epgstation' AND i.kind = 'recorded' AND i.target_id = r.id)::boolean AS imported
 FROM recordings r JOIN recording_files f ON f.recording_id = r.id AND f.kind = 'segment' AND f.size > 0
 WHERE r.state <> 'recording'
 ORDER BY r.recorded_from DESC, r.id, f.started_at, f.id
@@ -1047,10 +1048,11 @@ ORDER BY r.recorded_from DESC, r.id, f.started_at, f.id
 type ListAnalyzableRecordingSegmentsRow struct {
 	RecordingID uuid.UUID
 	ID          uuid.UUID
+	Imported    bool
 }
 
 // 録画中でない録画の、書いたもののあるセグメントを、録画を始めた日時の新しい順、セグメントの始まりの順に返す。
-// 生成物のない録画を探して、解析し直すのに使う (#897)。
+// 生成物のない録画を探して、解析し直すのに使う (#897)。imported は、EPGStation から取り込んだ録画かどうか (#2680)。
 func (q *Queries) ListAnalyzableRecordingSegments(ctx context.Context) ([]ListAnalyzableRecordingSegmentsRow, error) {
 	rows, err := q.db.Query(ctx, listAnalyzableRecordingSegments)
 	if err != nil {
@@ -1060,7 +1062,7 @@ func (q *Queries) ListAnalyzableRecordingSegments(ctx context.Context) ([]ListAn
 	items := []ListAnalyzableRecordingSegmentsRow{}
 	for rows.Next() {
 		var i ListAnalyzableRecordingSegmentsRow
-		if err := rows.Scan(&i.RecordingID, &i.ID); err != nil {
+		if err := rows.Scan(&i.RecordingID, &i.ID, &i.Imported); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1756,6 +1758,28 @@ type ResetRecordingLiveStatsParams struct {
 // セグメントを閉じたときに、書いているセグメントの様子を 0 に戻す。閉じたセグメントの数は、録画とファイルに足す。
 func (q *Queries) ResetRecordingLiveStats(ctx context.Context, arg ResetRecordingLiveStatsParams) error {
 	_, err := q.db.Exec(ctx, resetRecordingLiveStats, arg.Now, arg.RecordingID)
+	return err
+}
+
+const setImportedRecordingGaps = `-- name: SetImportedRecordingGaps :exec
+UPDATE recordings SET gaps = $1,
+  state = CASE WHEN state IN ('completed', 'completed_with_errors', 'partial')
+    THEN CASE WHEN jsonb_array_length($1::jsonb) > 0 THEN 'partial' WHEN judged_drops > 0 THEN 'completed_with_errors' ELSE 'completed' END
+    ELSE state END,
+  updated_at = $2
+WHERE id = $3
+`
+
+type SetImportedRecordingGapsParams struct {
+	Gaps []byte
+	Now  time.Time
+	ID   uuid.UUID
+}
+
+// 取り込んだ録画を解析して求めた、途切れた区間を記録する (#2680)。録画を終えた録画は、区間があれば一部のみの録画にし、
+// なければ、判定に数えるドロップの有無で、完了とエラーありの完了を決め直す (設計書 5.5)。SetRecordingStats の後に呼ぶ。
+func (q *Queries) SetImportedRecordingGaps(ctx context.Context, arg SetImportedRecordingGapsParams) error {
+	_, err := q.db.Exec(ctx, setImportedRecordingGaps, arg.Gaps, arg.Now, arg.ID)
 	return err
 }
 
