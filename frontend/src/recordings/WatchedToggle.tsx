@@ -23,6 +23,8 @@ export function useSetWatched() {
 
 type Props = {
   recording: { id: string; name: string; watched: boolean };
+  // onChanged は、切り替えた後の値で呼ぶ。Relay のストアを読んでいない一覧 (続きの読み込みで足した録画) を、合わせて直すのに使う。
+  onChanged?: (watched: boolean) => void;
   // onError は、切り替えられなかったときに呼ぶ。
   onError: () => void;
 };
@@ -30,7 +32,7 @@ type Props = {
 // WatchedToggle は、録画の一覧のカードに重ねる、視聴済みを切り替えるボタン (#2183)。
 // カードはリンクなので、ボタンはカードの中ではなく上に重ねる (ContinueWatchingCard と同じ)。
 // data-watched-card を付けた、位置の基準になる要素の中に置く。
-export function WatchedToggle({ recording, onError }: Props) {
+export function WatchedToggle({ recording, onChanged, onError }: Props) {
   const { t } = useTranslation();
   const [commit, inFlight] = useSetWatched();
   const label = t(recording.watched ? 'recordings.unmarkWatchedOf' : 'recordings.markWatchedOf', {
@@ -51,10 +53,13 @@ export function WatchedToggle({ recording, onError }: Props) {
           onClick={() =>
             commit({
               variables: { id: recording.id, watched: !recording.watched },
-              onCompleted: (_response, errors) => {
+              onCompleted: (response, errors) => {
                 if (errors != null && errors.length > 0) {
                   onError();
+
+                  return;
                 }
+                onChanged?.(response.setRecordingWatched.watched);
               },
               onError,
             })

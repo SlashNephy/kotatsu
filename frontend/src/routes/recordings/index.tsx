@@ -767,6 +767,21 @@ function RecordingGrid({
                 {!selecting && (
                   <WatchedToggle
                     recording={recording}
+                    // 続きの読み込みで足した録画は、Relay のストアではなく読み込んだときの値を出しているので、その値も直す。
+                    onChanged={(watched) =>
+                      setMore((current) =>
+                        current === null
+                          ? null
+                          : {
+                              ...current,
+                              recordings: current.recordings.map((edge) =>
+                                edge.node.id === recording.id
+                                  ? { ...edge, node: { ...edge.node, watched } }
+                                  : edge,
+                              ),
+                            },
+                      )
+                    }
                     onError={() =>
                       notifications.show({
                         message: t('recordings.actionError'),
