@@ -879,6 +879,29 @@ func (f *fixture) thumbnailJobs(t *testing.T) int {
 	return n
 }
 
+// totPID は、TDT と TOT の PID。
+const totPID = 0x14
+
+// withoutTOT は、data から、TDT と TOT のパケットを抜いた TS を返す。
+func withoutTOT(t *testing.T, data []byte) []byte {
+	t.Helper()
+
+	out := make([]byte, 0, len(data))
+	removed := 0
+	for offset := 0; offset+ts.PacketSize <= len(data); offset += ts.PacketSize {
+		packet := data[offset : offset+ts.PacketSize]
+		if pid := uint16(packet[1]&0x1F)<<8 | uint16(packet[2]); pid == totPID {
+			removed++
+
+			continue
+		}
+		out = append(out, packet...)
+	}
+	require.Positive(t, removed)
+
+	return out
+}
+
 // TestAnalyzeWorkerRecordsImportedGaps は、EPGStation から取り込んだ録画の解析で、ファイルの中の時刻 (TOT) が
 // 録った範囲の端に届いていなければ、その間を途切れた区間に記録し、一部のみの録画にすることを確認する (#2680)。
 // テスト用の TS の TOT は、2026-01-01 00:00:00 JST だけ。
@@ -896,8 +919,10 @@ func TestAnalyzeWorkerRecordsImportedGaps(t *testing.T) {
 		from, until time.Time
 		// state と gaps は、解析の前の状態と区間。
 		state, gaps string
-		wantState   string
-		wantGaps    string
+		// data は、セグメントの内容。nil なら、テスト用の TS の 1 本にする。
+		data      func(t *testing.T) [][]byte
+		wantState string
+		wantGaps  string
 	}{
 		{
 			name: "TOT が範囲の始まりより遅ければ、冒頭を途切れた区間にする", imported: true,
@@ -922,6 +947,36 @@ func TestAnalyzeWorkerRecordsImportedGaps(t *testing.T) {
 			wantState: completed, wantGaps: "[]",
 		},
 		{
+			name: "区間が空になった録画に、判定に数えるドロップがあれば、エラーありの完了に戻す", imported: true,
+			from: tot.Add(-10 * time.Second), until: tot.Add(10 * time.Second), state: partial, gaps: stale,
+			data: func(t *testing.T) [][]byte {
+				t.Helper()
+
+				return [][]byte{withoutVideoPackets(t, loadTestTS(t), 100, 300)}
+			},
+			wantState: completedWithErrors, wantGaps: "[]",
+		},
+		{
+			name: "TOT を読めなければ、区間を書き換えない", imported: true,
+			from: tot.Add(-5 * time.Minute), until: tot.Add(25 * time.Minute), state: partial, gaps: stale,
+			data: func(t *testing.T) [][]byte {
+				t.Helper()
+
+				return [][]byte{withoutTOT(t, loadTestTS(t))}
+			},
+			wantState: partial, wantGaps: stale,
+		},
+		{
+			name: "セグメントが 2 つあれば、区間を書き換えない", imported: true,
+			from: tot.Add(-5 * time.Minute), until: tot.Add(25 * time.Minute), state: partial, gaps: stale,
+			data: func(t *testing.T) [][]byte {
+				t.Helper()
+
+				return [][]byte{loadTestTS(t), loadTestTS(t)}
+			},
+			wantState: partial, wantGaps: stale,
+		},
+		{
 			name: "TOT が範囲と重ならなければ、区間を書き換えない", imported: true,
 			state: partial, gaps: stale, wantState: partial, wantGaps: stale,
 		},
@@ -936,7 +991,11 @@ func TestAnalyzeWorkerRecordsImportedGaps(t *testing.T) {
 			t.Parallel()
 
 			f := newFixture(t)
-			recordingID := f.recording(t, tt.state, loadTestTS(t))
+			segments := singleTestTS(t)
+			if tt.data != nil {
+				segments = tt.data(t)
+			}
+			recordingID := f.recording(t, tt.state, segments...)
 			_, err := f.pool.Exec(t.Context(), "UPDATE recordings SET gaps = $2 WHERE id = $1", recordingID, tt.gaps)
 			require.NoError(t, err)
 			if !tt.from.IsZero() {
