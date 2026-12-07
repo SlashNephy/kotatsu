@@ -111,6 +111,12 @@ func (h *Relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	preset, audio, file := r.PathValue("preset"), r.PathValue("audio"), r.PathValue("file")
+	if file == RatesName {
+		// 上流の TS を数えた合計は、tenban が kyusu から直接取得する (RatesClient)。ブラウザにはプロキシしない。
+		http.NotFound(w, r)
+
+		return
+	}
 	instances, err := h.instances.ListAlive(r.Context(), Role)
 	if err != nil {
 		h.logger.ErrorContext(r.Context(), "failed to list kyusu instances", slog.Any("error", err))
@@ -123,12 +129,10 @@ func (h *Relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
-	instance := pick(instances, h.prefix+id+"/"+preset+"/"+audio)
-	target := &url.URL{
-		Scheme: "http", Host: instance.Address,
-		// Path は、エスケープする前のパス。String でエスケープする。
-		Path: h.prefix + id + "/" + preset + "/" + audio + "/" + file,
-	}
+	session := sessionPath(h.prefix, id, preset, audio)
+	instance := pick(instances, session)
+	// Path は、エスケープする前のパス。String でエスケープする。
+	target := &url.URL{Scheme: "http", Host: instance.Address, Path: session + "/" + file}
 	if err := h.relay(w, r, target); err != nil && r.Context().Err() == nil {
 		h.logger.WarnContext(r.Context(), "failed to relay to kyusu", slog.String("instance", instance.Address), slog.Any("error", err))
 	}
@@ -159,6 +163,12 @@ func (h *Relay) relay(w http.ResponseWriter, r *http.Request, target *url.URL) e
 	_, err = io.Copy(w, resp.Body)
 
 	return err
+}
+
+// sessionPath は、kyusu のセッションのパスを返す。担当の kyusu も、これから決める。
+// id には、canonical が返した ID を渡す。同じセッションには、どこから引いても同じ文字列を返す。
+func sessionPath(prefix, id, preset, audio string) string {
+	return prefix + id + "/" + preset + "/" + audio
 }
 
 // pick は、key から決まるインスタンスを選ぶ (rendezvous hashing)。インスタンスごとに、key とインスタンスの ID のハッシュを求め、
