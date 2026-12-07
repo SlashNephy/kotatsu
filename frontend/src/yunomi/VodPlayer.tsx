@@ -58,6 +58,7 @@ import {
   CropSelect,
   NormalizeVolumeToggle,
   QualitySelect,
+  qualityHintMessage,
   RateSelect,
   SleepTimerSelect,
   VirtualSurroundToggle,
@@ -69,6 +70,7 @@ import { StreamInfo, type StreamAudio, useStreamMeter } from './StreamInfo';
 import { TsPlayer } from './TsPlayer';
 import { useAdaptiveQuality } from './useAdaptiveQuality';
 import { type CmOpening, useCmSkip } from './useCmSkip';
+import { usePictureInPictureReturn } from './usePictureInPictureReturn';
 import { usePlaybackRoute } from './usePlaybackRoute';
 import { usePlayerAudio } from './usePlayerAudio';
 import { usePlayerSettings } from './usePlayerSettings';
@@ -320,6 +322,13 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     retry,
     error,
   } = timeline;
+  // 別のウィンドウから戻した映像は、フレームの通知が止まったままになるので、今の位置から読み直す (#2611)。
+  // エラーで止まっている間は、「やり直す」に任せる。
+  usePictureInPictureReturn(shell.pip.container !== null, () => {
+    if (error === null) {
+      restartAt(positionRef.current);
+    }
+  });
   const [seeking, setSeeking] = useState<number | null>(null);
   // cm は、CM とみなした区間 (#479) の帯と、飛ばすボタンと、自動で飛ばす判定 (#1512)。CM を扱わない再生元では、区間がない。
   const cm = useCmSkip({
@@ -651,12 +660,20 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
             active={dataBroadcast.enabled}
             optional
           />
-          <SettingsButton commands={commands}>
+          <SettingsButton
+            commands={commands}
+            attention={
+              adaptive.hint === null || choices.length < 2
+                ? null
+                : qualityHintMessage(t, adaptive.hint)
+            }
+          >
             <QualitySelect
               choices={choices}
               quality={quality}
               current={playback.current}
               currentCodec={playback.currentCodec}
+              hint={adaptive.hint}
               onChange={changeQuality}
             />
             {audio.menu}

@@ -222,6 +222,15 @@ kubectl exec deploy/kotatsu-all -- kotatsu admin reanalyze
 
 ロールを分けているときは、`deploy/kotatsu-nekonote`のように、プールをマウントしたロールで実行してください。
 
+EPGStationから取り込んだ録画で、録画が途中で止まったファイルは、解析のときに途切れた区間を記録します（#2680）。
+v2026.12.4までのバージョンで取り込んだ録画には、`--imported`を付けて実行すると記録できます。
+生成物があっても、EPGStationから取り込んだ録画をすべて読み直すので、録画が多いと時間がかかります。
+
+```bash
+kubectl exec deploy/kotatsu-all -- kotatsu admin reanalyze --imported --dry-run
+kubectl exec deploy/kotatsu-all -- kotatsu admin reanalyze --imported
+```
+
 ### 字幕の文を取り出す
 
 録画の字幕の文（放送のARIB字幕）は、録画を終えたときに取り出して、字幕の文で録画を探すのに使います。

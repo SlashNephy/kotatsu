@@ -4,8 +4,9 @@ import { fromWallClock, zoneOffset } from '../futon/timeZone';
 
 // defaultMinuteHeight は、番組表の 1 分の高さ (px) の既定値。密度の設定 (appearance.ts) で変わる。
 export const defaultMinuteHeight = 3;
-// minProgramHeight は、短い番組でも名前が読めるようにする、番組の枠の最小の高さ (px)。文字 1 行 (xs の 12px × 行の高さ 1.35) と上下の余白が収まる高さにする。
-export const minProgramHeight = 19;
+// minProgramHeight は、短い番組でも名前が読めて押しやすいようにする、番組の枠の最小の高さ (px)。
+// 文字 1 行 (xs の 12px × 行の高さ 1.35) と上下の余白が収まり、WCAG 2.2 の 2.5.8 (Target Size (Minimum)) の 24 CSS px に届く高さにする (#2560)。
+export const minProgramHeight = 24;
 // undecidedFallbackMinutes は、終了時刻が未定で、次の番組もないときに見せる長さ (分)。
 export const undecidedFallbackMinutes = 60;
 

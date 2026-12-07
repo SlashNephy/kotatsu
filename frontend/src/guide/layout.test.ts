@@ -53,7 +53,7 @@ describe('programBox', () => {
       name: '短い番組も、名前が読める高さにする',
       program: program(0, 1),
       end: 1,
-      want: { top: 0, height: 19 },
+      want: { top: 0, height: 24 },
     },
   ])('$name', ({ program, end, want }) => {
     expect(programBox(window, program, dayStart + end * minute)).toEqual(want);
@@ -109,12 +109,12 @@ describe('layoutColumn', () => {
 describe('stackedBoxes', () => {
   test.each([
     {
-      // 1 分の番組 (177〜180px) は、終わりを保って 19px に上へ伸ばし、前の番組の終わりを削る。
+      // 1 分の番組 (177〜180px) は、終わりを保って 24px に上へ伸ばし、前の番組の終わりを削る。
       name: '短い番組は上へ伸ばし、前の番組の終わりを削る',
       programs: [program(0, 59), program(59, 60), program(60, 120)],
       want: [
-        { top: 0, height: 161 },
-        { top: 161, height: 19 },
+        { top: 0, height: 156 },
+        { top: 156, height: 24 },
         { top: 180, height: 180 },
       ],
     },
@@ -123,9 +123,9 @@ describe('stackedBoxes', () => {
       name: '正時の前に短い番組が続いても、正時より前に収める',
       programs: [program(0, 55), program(55, 57), program(57, 60), program(60, 70)],
       want: [
-        { top: 0, height: 142 },
-        { top: 142, height: 19 },
-        { top: 161, height: 19 },
+        { top: 0, height: 132 },
+        { top: 132, height: 24 },
+        { top: 156, height: 24 },
         { top: 180, height: 30 },
       ],
     },
@@ -133,8 +133,8 @@ describe('stackedBoxes', () => {
       name: '番組表の上端では上へ伸ばせないので、後ろの番組を下げる',
       programs: [program(0, 1), program(1, 30)],
       want: [
-        { top: 0, height: 19 },
-        { top: 19, height: 71 },
+        { top: 0, height: 24 },
+        { top: 24, height: 66 },
       ],
     },
     {
@@ -152,15 +152,15 @@ describe('stackedBoxes', () => {
 
 describe('timeScale', () => {
   test('短い番組がかかる分だけ高くし、ほかの時間は一定の高さのままにする', () => {
-    // 59 分からの 1 分の番組。その 1 分だけを、最小の高さ (19px) にする。
+    // 59 分からの 1 分の番組。その 1 分だけを、最小の高さ (24px) にする。
     const programs = [program(0, 59), program(59, 60), program(60, 120)];
     const scale = timeScale(window, [{ programs, layout: layoutColumn(programs) }]);
 
     expect(timeToY(scale, dayStart + 59 * minute)).toBe(177);
-    expect(timeToY(scale, dayStart + 60 * minute)).toBe(196);
-    // 1 時間後の正時は、伸ばした 16px の分だけ下がる。
-    expect(timeToY(scale, dayStart + 120 * minute)).toBe(376);
-    expect(yToTime(scale, 196)).toBe(dayStart + 60 * minute);
+    expect(timeToY(scale, dayStart + 60 * minute)).toBe(201);
+    // 1 時間後の正時は、伸ばした 21px の分だけ下がる。
+    expect(timeToY(scale, dayStart + 120 * minute)).toBe(381);
+    expect(yToTime(scale, 201)).toBe(dayStart + 60 * minute);
   });
 
   test('短い番組では、どの番組も最小の高さに届き、正時に始まる番組は正時の線から始まる', () => {
@@ -176,7 +176,7 @@ describe('timeScale', () => {
     const scale = timeScale(window, [{ programs, layout }]);
     const boxes = stackedBoxes(scale, programs, layout);
 
-    expect(boxes.slice(1, 4).every((box) => box.height >= 19)).toBe(true);
+    expect(boxes.slice(1, 4).every((box) => box.height >= 24)).toBe(true);
     expect(boxes[3]!.top).toBe(timeToY(scale, dayStart + 60 * minute));
   });
 

@@ -36,8 +36,12 @@ const (
 	// DefaultMaxLiveSessions は、同時に動かすライブ視聴のセッションの数の上限の既定値 (設計書 7.3、#2370)。
 	// 画質と音声の組を変えれば 1 つのサービスでもいくつも FFmpeg を起動できるので、録画の再生と同じく上限を設ける。
 	DefaultMaxLiveSessions = 4
-	// playlistTimeout は、エンコーダーを起動してから、最初のセグメントがプレイリストに載るのを待つ時間の上限。
+	// playlistTimeout は、エンコーダーを起動してから、プレイリストにセグメントが startSegments 本たまるのを待つ時間の上限。
 	playlistTimeout = 20 * time.Second
+	// startSegments は、プレイリストを返し始めるのに要るセグメントの数 (設計書 7.3、#2537)。
+	// hls.js は最初のプレイリストに載っているセグメントより前へは戻れない。1 本で返すと、ライブの端のすぐ後ろで再生を始めてその位置を保つので、
+	// 先のバッファが 1 セグメントほどになり、次のセグメントが少し遅れるだけで止まる。hls.js の既定の位置 (端から 3 セグメント後ろ) に合わせる。低遅延モードの位置 (端から 2 セグメント後ろ) にも足りる。
+	startSegments = 3
 	// pollInterval は、プレイリストができたかを確認する間隔。
 	pollInterval = 100 * time.Millisecond
 	// reapInterval は、使われていないセッションを探す間隔。
@@ -100,7 +104,7 @@ type session struct {
 	err  error
 	// startedAt は、エンコーダーを起動した時刻。
 	startedAt time.Time
-	// ready は、最初のセグメントがプレイリストに載ったかどうか。lastAccess は、最後にセグメントか、残す要求 (HoldName) を受けた時刻。
+	// ready は、プレイリストを返せるだけのセグメント (startSegments 本) がたまったかどうか。lastAccess は、最後にセグメントか、残す要求 (HoldName) を受けた時刻。
 	// どちらも Live の mu で守る。
 	ready      bool
 	lastAccess time.Time
@@ -237,7 +241,7 @@ func (l *Live) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // reap は、now の時点で、セグメントも残す要求 (HoldName) も idleTimeout より長く受けていないセッションを止める。
-// 最初のセグメントができるまでの間は、プレイリストを待つ時間の上限まで止めない。
+// プレイリストを返せるようになるまでの間は、プレイリストを待つ時間の上限まで止めない。
 // 止めたセッションは、すぐに一覧から外すので、止まり終わる前に来た視聴者には、新しいセッションを作る。
 func (l *Live) reap(now time.Time) {
 	l.mu.Lock()
@@ -357,7 +361,7 @@ func (l *Live) encode(ctx context.Context, s *session, preset *Preset) {
 }
 
 // scrambleVerdict は、エンコーダーが止まった後に、スクランブルされたまま届いていたかを確認し、そうなら ts.ErrScrambled を返す。
-// 最初のセグメントができる前にエンコーダーが降りたら、いちばん新しいウィンドウだけで決める (設計書 7.1)。
+// プレイリストを返し始める前 (セグメントが startSegments 本たまる前) にエンコーダーが降りたら、いちばん新しいウィンドウだけで決める (設計書 7.1)。
 // 原因はエンコーダーではないので、エンコードの方式を変えて起動し直すことはしない。そうでなければ err をそのまま返す。
 func (l *Live) scrambleVerdict(ctx context.Context, s *session, detector *ts.ScrambleDetector, err error) error {
 	if detector == nil || ctx.Err() != nil {
@@ -377,7 +381,7 @@ func (l *Live) scrambleVerdict(ctx context.Context, s *session, detector *ts.Scr
 	return ts.ErrScrambled
 }
 
-// playlist は、セッションのプレイリストに最初のセグメントが載るまで待ち、プレイリストを返す。
+// playlist は、セッションのプレイリストにセグメントが startSegments 本たまるまで待ち、プレイリストを返す。
 func (l *Live) playlist(ctx context.Context, s *session) ([]byte, error) {
 	deadline := time.NewTimer(playlistTimeout)
 	defer deadline.Stop()
@@ -385,7 +389,7 @@ func (l *Live) playlist(ctx context.Context, s *session) ([]byte, error) {
 	defer ticker.Stop()
 	for {
 		data, err := sharedfile.ReadFile(filepath.Join(s.dir, PlaylistName))
-		if err == nil && bytes.Contains(data, []byte("#EXTINF:")) {
+		if err == nil && bytes.Count(data, []byte("#EXTINF:")) >= startSegments {
 			l.markReady(s)
 
 			return data, nil
@@ -402,7 +406,7 @@ func (l *Live) playlist(ctx context.Context, s *session) ([]byte, error) {
 	}
 }
 
-// markReady は、セッションの最初のセグメントができたことを記録する。セグメントを要求されるまでの猶予は、ここから数える。
+// markReady は、セッションがプレイリストを返せるようになったことを記録する。セグメントを要求されるまでの猶予は、ここから数える。
 func (l *Live) markReady(s *session) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -425,7 +429,7 @@ func (l *Live) segment(serviceID int64, preset *Preset, audio Audio, name string
 	return filepath.Join(s.dir, name), true
 }
 
-// hold は、セッションを使われているものとして残す。セッションがないか、最初のセグメントがまだできていなければ false を返す。
+// hold は、セッションを使われているものとして残す。セッションがないか、まだプレイリストを返せなければ false を返す。
 // 起動はしない。一時停止している視聴者のためのもので、止まったセッションを起こし直すと、チューナーと FFmpeg を無駄に動かすため。
 func (l *Live) hold(serviceID int64, preset *Preset, audio Audio) bool {
 	l.mu.Lock()

@@ -123,8 +123,10 @@ export const theme = createTheme({
     Popover: Popover.extend({ defaultProps: { hideDetached: false } }),
     // ダイアログの × のボタンに名前を付ける (#2562)。Mantine の既定では名前がなく、支援技術では何のボタンか分からない。
     // 言語は起動したときに決まるが、テーマはそれより前に作ることがあるので、描くときに文言を読む。
+    // ダイアログは画面の上下の中央に出す。
     Modal: Modal.extend({
       defaultProps: {
+        centered: true,
         closeButtonProps: {
           get 'aria-label'() {
             return i18next.t('app.close');
