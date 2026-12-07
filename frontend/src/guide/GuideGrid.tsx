@@ -328,6 +328,7 @@ export function GuideGrid({
             !(next instanceof HTMLElement && next.dataset['programId'] !== undefined)
           ) {
             setFocused(null);
+            anchor.current = null;
           }
         }}
         onKeyDown={(event) => {
@@ -429,7 +430,13 @@ export function GuideGrid({
             extendedHours={extendedHours}
             appearance={appearance}
             onSelect={onSelect}
-            onFocusProgram={(program) => setFocused({ column: columns[item.index]!.id, program })}
+            onFocusProgram={(program) => {
+              // 左右のキーで移ってきた番組のほかにフォーカスが移ったら (Tab、クリック、上下のキー)、たどっている時刻を忘れる。
+              if (anchor.current?.program !== program) {
+                anchor.current = null;
+              }
+              setFocused({ column: columns[item.index]!.id, program });
+            }}
           />
         ))}
         {virtualizer.getVirtualItems().map((item) => {
