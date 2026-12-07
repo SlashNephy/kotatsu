@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 import defaultTable from '../../vendor/libaribcaption/drcs.json';
 import { smoothDRCS, type DRCSShape } from './drcsSmooth';
+import { drcsVariantDigests } from './drcsVariants';
 import { md5 } from './md5';
 
 // 字幕の外字 (DRCS) を文字に置き換えるテーブルと、置き換えられなかった外字の一覧 (#825、設計書 7.4)。
@@ -33,9 +34,26 @@ const listeners = new Set<() => void>();
 // unknownSnapshot は、seen のうち、テーブルに無いもの。新しい順に並べる。変わるたびに作り直し、useSyncExternalStore に渡す。
 let unknownSnapshot: readonly DRCSGlyph[] = [];
 
+// variants は、テーブルに無い外字の画像の MD5 から、少し変形した画像の MD5 で当たった文字へのテーブル (#2608)。
+// 変形しても当たらなかった外字は null を保持し、字幕を描くたびに変形し直さない。テーブルを入れ替えたら作り直す。
+const variants = new Map<string, string | null>();
+
+// replacementOf は、外字の画像の MD5 が key の外字を置き換える文字を返す。テーブルにも、変形した画像にも当たらなければ undefined を返す。
+const replacementOf = (key: string): string | undefined =>
+  drcsReplacements.get(key) ?? variants.get(key) ?? undefined;
+
+// resolveVariant は、テーブルに無い外字 glyph (画像の MD5 は key) を、少し変形した画像の MD5 で検索し、当たった文字を保持する。
+function resolveVariant(key: string, glyph: Omit<DRCSGlyph, 'md5'>) {
+  if (drcsReplacements.has(key) || variants.has(key)) {
+    return;
+  }
+  const hit = drcsVariantDigests(glyph).find((digest) => drcsReplacements.has(digest));
+  variants.set(key, hit === undefined ? null : drcsReplacements.get(hit)!);
+}
+
 const notify = () => {
   unknownSnapshot = [...seen.values()]
-    .filter((glyph) => !drcsReplacements.has(glyph.md5))
+    .filter((glyph) => replacementOf(glyph.md5) === undefined)
     .reverse();
   for (const listener of listeners) {
     listener();
@@ -61,15 +79,24 @@ function restoreDefaults() {
   }
 }
 
+// resolveSeenVariants は、テーブルを入れ替えた後に、保持している外字を、変形した画像の MD5 で検索し直す。
+function resolveSeenVariants() {
+  variants.clear();
+  for (const glyph of seen.values()) {
+    resolveVariant(glyph.md5, glyph);
+  }
+}
+
 // setDRCSReplacements は、外字の置き換えのテーブルを、既定のテーブルに管理者の登録 (rows) を重ねたものに入れ替える。登録を優先する。
 export function setDRCSReplacements(rows: readonly { md5: string; text: string }[]) {
   restoreDefaults();
   for (const { md5: key, text } of rows) {
     drcsReplacements.set(key.toLowerCase(), text);
   }
+  resolveSeenVariants();
   // 登録した外字は文字で描くので、私用領域の割り当てを外す。
   for (const key of privateUse.keys()) {
-    if (drcsReplacements.has(key)) {
+    if (replacementOf(key) !== undefined) {
       privateUse.delete(key);
     }
   }
@@ -107,13 +134,28 @@ export const drcsGlyphs = new Map<string, GlyphPath>();
 // get と has だけを重ねる。内容を並べる操作 (size や反復) は、空のテーブルとして振る舞う。
 class RenderReplacements extends Map<string, string> {
   override get(key: string): string | undefined {
-    return drcsReplacements.get(key) ?? privateUse.get(key);
+    return replacementOf(key) ?? privateUse.get(key);
   }
 
   override has(key: string): boolean {
-    return drcsReplacements.has(key) || privateUse.has(key);
+    return replacementOf(key) !== undefined || privateUse.has(key);
   }
 }
+
+// TextReplacements は、drcsReplacements と、変形した画像で当たった文字の両方を検索するテーブル。RenderReplacements と同じく、
+// get と has だけを重ねる。
+class TextReplacements extends Map<string, string> {
+  override get(key: string): string | undefined {
+    return replacementOf(key);
+  }
+
+  override has(key: string): boolean {
+    return replacementOf(key) !== undefined;
+  }
+}
+
+// drcsTextReplacements は、字幕の文を取り出すレンダラーに渡す外字のテーブル。
+export const drcsTextReplacements: Map<string, string> = new TextReplacements();
 
 // drcsRenderReplacements は、映像に重ねるレンダラーに渡す外字のテーブル。管理者の登録と既定のテーブルを、割り当てより優先する。
 export const drcsRenderReplacements: Map<string, string> = new RenderReplacements();
@@ -143,9 +185,10 @@ export function prepareDRCS(fontsize: readonly [number, number], tokens: readonl
     if (!isDRCSToken(token)) {
       continue;
     }
-    // 置き換えテーブルは、元の画像の MD5 で検索する。
+    // 置き換えテーブルは、元の画像の MD5 で検索し、当たらなければ、少し変形した画像の MD5 でも検索する。
     const key = md5(token.binary);
-    if (drcsReplacements.has(key)) {
+    resolveVariant(key, token);
+    if (replacementOf(key) !== undefined) {
       continue;
     }
     const cacheKey = `${key}:${token.width}x${token.height}:${token.depth}`;
@@ -208,9 +251,10 @@ export function recordDRCS(tokens: readonly unknown[]) {
       const glyph = seen.get(key)!;
       seen.delete(key);
       seen.set(key, glyph);
-      changed ||= !drcsReplacements.has(key);
+      changed ||= replacementOf(key) === undefined;
       continue;
     }
+    resolveVariant(key, token);
     seen.set(key, {
       md5: key,
       width: token.width,
@@ -291,6 +335,7 @@ export function drcsImage(glyph: DRCSGlyph, color: string): string {
 // resetDRCSForTest は、保持した外字を忘れ、テーブルを既定のテーブルに戻す。テストのためだけに使う。
 export function resetDRCSForTest() {
   seen.clear();
+  variants.clear();
   restoreDefaults();
   forgetSmoothed();
   notify();

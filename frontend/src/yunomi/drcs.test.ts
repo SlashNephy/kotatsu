@@ -7,6 +7,7 @@ import {
   drcsPixels,
   drcsRenderReplacements,
   drcsReplacements,
+  drcsTextReplacements,
   prepareDRCS,
   recordDRCS,
   resetDRCSForTest,
@@ -286,5 +287,67 @@ describe('prepareDRCS', () => {
         Number(match[1]),
       );
     expect([Math.max(...coordinates('H')), Math.max(...coordinates('V'))]).toEqual(extent);
+  });
+});
+
+// 少し変形した画像の MD5 での検索 (#2608)。画像と MD5 は drcsVariants.test.ts と同じもの。
+describe('variants of a DRCS image', () => {
+  // shifted は、8 画素 × 4 画素で 4 階調の、両端が黒の外字。
+  const shifted = {
+    tag: 'DRCS',
+    width: 8,
+    height: 4,
+    depth: 2,
+    binary: new Uint8Array([0x06, 0x70, 0x01, 0x60, 0x0b, 0xf0, 0x02, 0xf0]).buffer,
+    combining: '',
+  };
+  const original = 'cab52ebb44bb07f75e4f0de1b734bb4d';
+  const movedRight = 'cef3190229aa88a52cfdf9b52caa2d89';
+
+  test('replaces a glyph whose shifted image is in the table', () => {
+    const { result } = renderHook(() => useUnknownDRCS());
+    act(() => {
+      setDRCSReplacements([{ md5: movedRight, text: '★' }]);
+      recordDRCS([shifted]);
+      prepareDRCS([36, 36], [shifted]);
+    });
+
+    expect(drcsTextReplacements.get(original)).toBe('★');
+    expect(drcsRenderReplacements.get(original)).toBe('★');
+    // 文字で描くので、なめらかにした形は登録しない。置き換えられなかった外字の一覧にも出さない。
+    expect(drcsGlyphs.size).toBe(0);
+    expect(result.current).toEqual([]);
+  });
+
+  test('prefers the image itself over its shifted image', () => {
+    act(() => {
+      setDRCSReplacements([
+        { md5: movedRight, text: '★' },
+        { md5: original, text: '◆' },
+      ]);
+      recordDRCS([shifted]);
+    });
+
+    expect(drcsTextReplacements.get(original)).toBe('◆');
+  });
+
+  test('looks the glyph up again after the table changes', () => {
+    const { result } = renderHook(() => useUnknownDRCS());
+    act(() => {
+      recordDRCS([shifted]);
+    });
+    expect(result.current.map((glyph) => glyph.md5)).toEqual([original]);
+
+    act(() => {
+      setDRCSReplacements([{ md5: movedRight, text: '★' }]);
+    });
+    expect(result.current).toEqual([]);
+    expect(drcsTextReplacements.get(original)).toBe('★');
+
+    act(() => {
+      setDRCSReplacements([]);
+    });
+    expect(result.current.map((glyph) => glyph.md5)).toEqual([original]);
+    expect(drcsTextReplacements.get(original)).toBeUndefined();
   });
 });
