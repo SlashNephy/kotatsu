@@ -485,8 +485,8 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
   const playbackRate = slow ? replayRate(rate) : fastForward.playbackRate;
   useEffect(() => {
     if (media !== null) {
-      // oxlint-disable-next-line react/immutability -- DOM の要素は書き換えて使うもので、effect や操作の処理の中で書き換えているため (#2626)
       // 聞き直しは、戻るシークで映像を読み直す経路がある。読み込みは、速さを既定の速さに戻すので、既定の速さもゆっくりにしておく。
+      // oxlint-disable-next-line react/immutability -- DOM の要素は書き換えて使うもので、effect や操作の処理の中で書き換えているため (#2626)
       media.defaultPlaybackRate = slow ? playbackRate : rate;
       media.playbackRate = playbackRate;
     }
