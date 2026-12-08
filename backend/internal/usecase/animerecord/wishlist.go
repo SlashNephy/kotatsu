@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"uuid"
 
@@ -121,8 +122,45 @@ type WishlistArgs struct {
 
 // ImportWishlist は、ユーザー userID の、記録先 name の見たいリストを取り込み、作品を入れ替える。
 // 管理者が連携を無効にしているか、連携していなければ、何もしない。取り込めなければ、前に取り込んだ作品を残し、理由を残す。
-// 問い合わせは、このプロセスの中では 1 つずつ、間を空けて送る。
+// 問い合わせは、このプロセスの中では 1 つずつ、間を空けて送る。同じユーザーと記録先の取り込みは、このプロセスの中では 1 つずつ行う。
 func (s *Service) ImportWishlist(ctx context.Context, db Database, userID uuid.UUID, name string) error {
+	_, err := s.importWishlist(ctx, db, userID, name, false)
+
+	return err
+}
+
+// importWishlist は、同じユーザーと記録先のほかの取り込みが終わるのを待ってから、見たいリストを取り込む。
+// onlyStale なら、待った後に、取り込み直す時期が来ているかを確認し、来ていなければ何もしない (#2298)。待つ間にほかのジョブが
+// 取り込み終えていれば、同じ連携をもう一度問い合わせないためである。記録先に問い合わせたかどうかを返す。
+func (s *Service) importWishlist(ctx context.Context, db Database, userID uuid.UUID, name string, onlyStale bool) (bool, error) {
+	lock, _ := s.importLocks.LoadOrStore(userID.String()+"/"+name, new(sync.Mutex))
+	mu, ok := lock.(*sync.Mutex)
+	if !ok {
+		return false, errors.New("unexpected wishlist import lock")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if onlyStale {
+		if s.destinationLimited(name) {
+			return false, nil
+		}
+		row, err := sqlc.New(db).GetAnimeRecordConnection(ctx, sqlc.GetAnimeRecordConnectionParams{UserID: userID, Destination: name})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("failed to get the anime record connection: %w", err)
+		}
+		if !wishlistStale(&row, s.clock.Now()) {
+			return false, nil
+		}
+	}
+
+	return true, s.importWishlistLocked(ctx, db, userID, name)
+}
+
+// importWishlistLocked は、見たいリストを取り込む。同じユーザーと記録先の取り込みのロックを取ってから呼ぶ。
+func (s *Service) importWishlistLocked(ctx context.Context, db Database, userID uuid.UUID, name string) error {
 	destination, err := s.destination(name)
 	if err != nil {
 		return err
@@ -347,22 +385,9 @@ func (s *Service) ImportStaleUserWishlists(ctx context.Context, db Database, use
 	}
 	asked := false
 	for _, name := range names {
-		if s.destinationLimited(name) {
-			continue
-		}
-		// 待つ間に、ほかのジョブが取り込んでいることがあるので、問い合わせる直前に確認し直す。
-		row, err := sqlc.New(db).GetAnimeRecordConnection(ctx, sqlc.GetAnimeRecordConnectionParams{UserID: userID, Destination: name})
-		if errors.Is(err, pgx.ErrNoRows) {
-			continue
-		}
+		imported, err := s.importWishlist(ctx, db, userID, name, true)
+		asked = asked || imported
 		if err != nil {
-			return asked, fmt.Errorf("failed to get the anime record connection: %w", err)
-		}
-		if !wishlistStale(&row, s.clock.Now()) {
-			continue
-		}
-		asked = true
-		if err := s.ImportWishlist(ctx, db, userID, name); err != nil {
 			if ctx.Err() != nil {
 				return asked, err
 			}

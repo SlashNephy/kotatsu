@@ -29,6 +29,8 @@ var _ river.JobArgsWithInsertOpts = new(WishlistArgs)
 func (WishlistArgs) Kind() string { return "anime_wishlist_import" }
 
 // InsertOpts は、同じ引数のジョブを、終わるまでは 1 つにする。取り込み直しを何度押しても、問い合わせを重ねない。
+// 取り込み直しを押したときのジョブと、画面を開いたときのジョブ (OnlyStale) は、引数が違うので、それぞれ 1 つずつ入る。
+// 画面を開いたときのジョブは、同じ連携のほかの取り込みを待ってから時期を確認するので、続けて問い合わせない。
 // 取り込めなかった連携は、River では送り直さず、問い合わせ直す日時の後の定期ジョブに任せる。
 func (WishlistArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{MaxAttempts: 1, UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobState{

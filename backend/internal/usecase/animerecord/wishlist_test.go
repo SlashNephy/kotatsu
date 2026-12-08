@@ -986,3 +986,65 @@ func TestImportWishlistNotifies(t *testing.T) {
 		})
 	}
 }
+
+// TestImportStaleUserWishlistsWaits は、画面を開いたときの取り込みが、同じ連携のほかの取り込みが終わるのを待ち、
+// 待つ間に取り込み終えていれば、もう一度問い合わせないことを確認する (#2298)。
+func TestImportStaleUserWishlistsWaits(t *testing.T) {
+	t.Parallel()
+	f := newRecordFixture(t)
+	f.connect(t, f.alice, animerecord.DestinationAnnict)
+	f.annict.setList([]fakeListEntry{{ID: 10, Title: titleA, Status: stateWannaWatch}}, 0)
+	// 先に始めた取り込みを、見たいリストの応答の前で止める。
+	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	f.annict.hooks[opLibrary] = func() {
+		once.Do(func() {
+			close(entered)
+			<-release
+		})
+	}
+	forced := make(chan error, 1)
+	go func() { forced <- f.service.ImportUserWishlists(t.Context(), f.pool, f.alice.UserID) }()
+	<-entered
+	type result struct {
+		asked bool
+		err   error
+	}
+	opened := make(chan result, 1)
+	go func() {
+		asked, err := f.service.ImportStaleUserWishlists(t.Context(), f.pool, f.alice.UserID)
+		opened <- result{asked: asked, err: err}
+	}()
+	// 画面を開いたときの取り込みが、先の取り込みを待ち始めるのを待つ。
+	time.Sleep(200 * time.Millisecond)
+	close(release)
+
+	require.NoError(t, <-forced)
+	got := <-opened
+	require.NoError(t, got.err)
+	assert.False(t, got.asked, "the import that finished while waiting is not repeated")
+	assert.Equal(t, 1, f.annict.requests())
+}
+
+// TestImportStaleUserWishlistsAfterRateLimit は、フォロー中のユーザーが見ている作品の取得で 429 を返した記録先に、
+// Retry-After が示した長さが過ぎたら、画面を開いたときの取り込みを再開することを確認する (#2298)。
+func TestImportStaleUserWishlistsAfterRateLimit(t *testing.T) {
+	t.Parallel()
+	f := newRecordFixture(t)
+	f.connect(t, f.alice, animerecord.DestinationAnnict)
+	f.annict.setList([]fakeListEntry{{ID: 10, Title: titleA, Status: stateWannaWatch}}, 0)
+	f.annict.rateLimitWith(opFollowingWatching, "1")
+
+	_, err := f.service.ImportStaleUserWishlists(t.Context(), f.pool, f.alice.UserID)
+	require.NoError(t, err)
+	f.clock.Advance(animerecord.WishlistOpenInterval)
+	asked, err := f.service.ImportStaleUserWishlists(t.Context(), f.pool, f.alice.UserID)
+	require.NoError(t, err)
+	assert.False(t, asked, "not asked before Retry-After")
+	// 待つ期限は壁の時計で計測するので、実際に待つ。
+	time.Sleep(1100 * time.Millisecond)
+	asked, err = f.service.ImportStaleUserWishlists(t.Context(), f.pool, f.alice.UserID)
+	require.NoError(t, err)
+	assert.True(t, asked, "asked after Retry-After")
+	assert.Equal(t, 2, f.annict.requests())
+}
