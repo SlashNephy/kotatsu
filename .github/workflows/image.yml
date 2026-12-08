@@ -138,7 +138,7 @@ jobs:
       # 起動を確認した amd64 のイメージを Trivy で検査し、修正バージョンのある、重さが HIGH 以上の脆弱性があれば失敗にする (#1918)。
       # 修正バージョンのない脆弱性は、対処のしようがないので除く (scan.yml と同じ)。
       - if: github.ref_type != 'tag'
-        uses: jdx/mise-action@v5.4.0
+        uses: jdx/mise-action@v5.5.0
         with:
           install_args: trivy
       - name: Scan the image
