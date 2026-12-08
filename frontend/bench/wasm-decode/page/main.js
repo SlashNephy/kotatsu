@@ -165,6 +165,10 @@ const runConvert = (file, { pictureWorkers = 1, save = false } = {}) =>
       openGopRecovery: undefined,
       splitFieldSamples: undefined,
       passthrough: false,
+      // 音は上げず、変換した映像を yadif へも渡さない (tsukumijima/mpeg2toh264 のワーカーは、この 3 つを省けない)
+      audioGainSteps: 0,
+      surroundAudioGainSteps: 0,
+      encodedVideo: false,
       pictureWorkers,
       serviceId: null,
       sink: 'main',
