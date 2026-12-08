@@ -92,7 +92,8 @@ type Service struct {
 	wishlistMu       sync.Mutex
 	wishlistLast     map[string]time.Time
 	wishlistInterval time.Duration
-	// followingLimited は、記録先ごとの、視聴状況を問い合わせない期限 (#1372)。429 を返されたら進める。wishlistMu で守る。
+	// followingLimited は、記録先ごとの、視聴状況 (#1372) とフォローしている人が見ている作品 (#1968) を問い合わせない期限。
+	// 429 を返されたら進める。画面を開いたときの見たいリストの取り込み (#2298) も、この期限まで待つ。wishlistMu で守る。
 	followingLimited map[string]time.Time
 	// artworks は、見たいリストの作品の高画質の画像を取得する先 (#1315)。nil なら取得しない。
 	artworks ArtworkSource

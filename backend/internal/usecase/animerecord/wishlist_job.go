@@ -12,6 +12,7 @@ import (
 	"github.com/riverqueue/river/rivertype"
 
 	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
+	"github.com/SlashNephy/kotatsu/internal/usecase/settings"
 )
 
 const (
@@ -57,10 +58,13 @@ func (w *WishlistWorker) Timeout(*river.Job[WishlistArgs]) time.Duration {
 
 func (w *WishlistWorker) Work(ctx context.Context, job *river.Job[WishlistArgs]) error {
 	var err error
-	if job.Args.UserID != nil {
-		err = w.service.ImportUserWishlists(ctx, w.db, *job.Args.UserID)
-	} else {
+	switch {
+	case job.Args.UserID == nil:
 		err = w.service.ImportDueWishlists(ctx, w.db)
+	case job.Args.OnlyStale:
+		err = w.service.ImportStaleUserWishlists(ctx, w.db, *job.Args.UserID)
+	default:
+		err = w.service.ImportUserWishlists(ctx, w.db, *job.Args.UserID)
 	}
 	if err != nil {
 		return err
@@ -78,7 +82,7 @@ func WishlistPeriodicJob() *river.PeriodicJob {
 	return river.NewPeriodicJob(
 		river.PeriodicInterval(wishlistCheckInterval),
 		func() (river.JobArgs, *river.InsertOpts) {
-			return WishlistArgs{UserID: nil}, nil
+			return WishlistArgs{UserID: nil, OnlyStale: false}, nil
 		},
 		&river.PeriodicJobOpts{ID: "anime_wishlist_import", RunOnStart: true},
 	)
@@ -89,7 +93,7 @@ func EnqueueWishlistImport(ctx context.Context, tx pgx.Tx, inserter anime.Insert
 	if inserter == nil {
 		return nil
 	}
-	if _, err := inserter.InsertManyTx(ctx, tx, []river.InsertManyParams{{Args: WishlistArgs{UserID: &userID}, InsertOpts: nil}}); err != nil {
+	if _, err := inserter.InsertManyTx(ctx, tx, []river.InsertManyParams{{Args: WishlistArgs{UserID: &userID, OnlyStale: false}, InsertOpts: nil}}); err != nil {
 		return fmt.Errorf("failed to enqueue the wishlist import: %w", err)
 	}
 
@@ -101,4 +105,35 @@ func (s *Service) RefreshWishlist(ctx context.Context, db Database, inserter ani
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		return EnqueueWishlistImport(ctx, tx, inserter, userID)
 	})
+}
+
+// RequestWishlistImport は、ユーザー userID の連携のうち、前に問い合わせてから WishlistOpenInterval がたったものがあれば、
+// それらの見たいリストを取り込み直すジョブを入れる (#2298)。視聴管理の画面と、予約の画面の「見たいリスト」
+// 「フォロー中の人が見ている」のタブを開いたときに呼ぶ。ジョブを入れたら true を返す。
+// 管理者が連携を無効にしているか、取り込み直す連携がなければ、何もしない。
+func (s *Service) RequestWishlistImport(ctx context.Context, db Database, inserter anime.Inserter, userID uuid.UUID) (bool, error) {
+	if inserter == nil {
+		return false, nil
+	}
+	system, err := settings.Load(ctx, db)
+	if err != nil {
+		return false, err
+	}
+	if !system.AnimeLinkingEnabled {
+		return false, nil
+	}
+	names, err := s.staleWishlists(ctx, db, userID)
+	if err != nil || len(names) == 0 {
+		return false, err
+	}
+	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		_, err := inserter.InsertManyTx(ctx, tx, []river.InsertManyParams{{Args: WishlistArgs{UserID: &userID, OnlyStale: true}, InsertOpts: nil}})
+
+		return err
+	})
+	if err != nil {
+		return false, fmt.Errorf("failed to enqueue the wishlist import: %w", err)
+	}
+
+	return true, nil
 }

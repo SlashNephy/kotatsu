@@ -149,7 +149,8 @@ func (r *Resolver) createAnimeWishlistRule(ctx context.Context, tid int) (*model
 }
 
 // refreshAnimeWishlist は、ログイン中のユーザーの見たいリストを、今すぐ取り込み直すジョブを入れる (#928)。
-func (r *Resolver) refreshAnimeWishlist(ctx context.Context) (bool, error) {
+// force でなければ、前に問い合わせてから時間がたった連携があるときだけ入れ、入れたかどうかを返す (#2298)。
+func (r *Resolver) refreshAnimeWishlist(ctx context.Context, force bool) (bool, error) {
 	principal, err := viewer(ctx)
 	if err != nil {
 		return false, err
@@ -157,6 +158,9 @@ func (r *Resolver) refreshAnimeWishlist(ctx context.Context) (bool, error) {
 	service, err := r.animeRecordService()
 	if err != nil {
 		return false, err
+	}
+	if !force {
+		return service.RequestWishlistImport(ctx, r.db, r.jobs, principal.UserID)
 	}
 	system, err := settings.Load(ctx, r.db)
 	if err != nil {

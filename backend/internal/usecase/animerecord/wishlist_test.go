@@ -818,3 +818,165 @@ func TestCreateWishlistRule(t *testing.T) {
 		})
 	}
 }
+
+// wishlistVersion は、見たいリストを取り込み終えたことの通知 (WishlistNotifyChannel) のバージョンを返す。まだ通知していなければ 0。
+func (f *recordFixture) wishlistVersion(t *testing.T) int64 {
+	t.Helper()
+	var version int64
+	require.NoError(t, f.pool.QueryRow(t.Context(),
+		`SELECT COALESCE((SELECT version FROM change_versions WHERE channel = $1), 0)`, animerecord.WishlistNotifyChannel).Scan(&version))
+
+	return version
+}
+
+// TestImportStaleUserWishlists は、画面を開いたときの取り込みが、前に問い合わせてから WishlistOpenInterval がたった連携だけを
+// 取り込み直し、取り込めなかった連携と 429 を返した記録先には、待つ間は問い合わせないことを確認する (#2298)。
+func TestImportStaleUserWishlists(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// arrange は、1 回目の取り込みの前に、記録先の応答を仕込む。
+		arrange func(f *recordFixture)
+		// advance は、1 回目の取り込みの後に進める時間。
+		advance time.Duration
+		// wantRequests は、2 回目の取り込みの後の、見たいリストを引いた回数 (1 回目を含む)。
+		wantRequests int
+	}{
+		{name: "within the open interval", arrange: func(*recordFixture) {}, advance: animerecord.WishlistOpenInterval - time.Second, wantRequests: 1},
+		{name: "after the open interval", arrange: func(*recordFixture) {}, advance: animerecord.WishlistOpenInterval, wantRequests: 2},
+		{
+			name:    "a failed connection waits for the retry interval",
+			arrange: func(f *recordFixture) { f.annict.failNext(opLibrary, http.StatusInternalServerError, 1) },
+			advance: animerecord.WishlistRetryInterval - time.Second, wantRequests: 0,
+		},
+		{
+			name:    "a failed connection is retried after the retry interval",
+			arrange: func(f *recordFixture) { f.annict.failNext(opLibrary, http.StatusInternalServerError, 1) },
+			advance: animerecord.WishlistRetryInterval, wantRequests: 1,
+		},
+		{
+			name:    "a destination rate limiting the following users waits",
+			arrange: func(f *recordFixture) { f.annict.failNext(opFollowingWatching, http.StatusTooManyRequests, 1) },
+			advance: animerecord.WishlistOpenInterval, wantRequests: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newRecordFixture(t)
+			f.connect(t, f.alice, animerecord.DestinationAnnict)
+			f.annict.setList([]fakeListEntry{{ID: 10, Title: titleA, Status: stateWannaWatch}}, 0)
+			tt.arrange(f)
+
+			require.NoError(t, f.service.ImportStaleUserWishlists(t.Context(), f.pool, f.alice.UserID), "a connection never checked is imported")
+			f.clock.Advance(tt.advance)
+			require.NoError(t, f.service.ImportStaleUserWishlists(t.Context(), f.pool, f.alice.UserID))
+
+			assert.Equal(t, tt.wantRequests, f.annict.requests())
+		})
+	}
+}
+
+// TestRequestWishlistImport は、画面を開いたときに、取り込み直す連携があるときだけ、その連携だけを取り込むジョブを入れることを確認する (#2298)。
+func TestRequestWishlistImport(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// arrange は、連携した後の状態を作る。
+		arrange func(t *testing.T, f *recordFixture)
+		want    bool
+	}{
+		{name: "never checked", arrange: func(*testing.T, *recordFixture) {}, want: true},
+		{
+			name: "checked just now",
+			arrange: func(t *testing.T, f *recordFixture) {
+				t.Helper()
+				require.NoError(t, f.service.ImportUserWishlists(t.Context(), f.pool, f.alice.UserID))
+			},
+			want: false,
+		},
+		{
+			name: "checked before the open interval",
+			arrange: func(t *testing.T, f *recordFixture) {
+				t.Helper()
+				require.NoError(t, f.service.ImportUserWishlists(t.Context(), f.pool, f.alice.UserID))
+				f.clock.Advance(animerecord.WishlistOpenInterval)
+			},
+			want: true,
+		},
+		{
+			name: "linking disabled",
+			arrange: func(t *testing.T, f *recordFixture) {
+				t.Helper()
+				setLinking(t, f, false)
+			},
+			want: false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newRecordFixture(t)
+			f.connect(t, f.alice, animerecord.DestinationAnnict)
+			tt.arrange(t, f)
+			f.inserter.mu.Lock()
+			f.inserter.wishlists = []animerecord.WishlistArgs{}
+			f.inserter.mu.Unlock()
+
+			enqueued, err := f.service.RequestWishlistImport(t.Context(), f.pool, f.inserter, f.alice.UserID)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, enqueued)
+			f.inserter.mu.Lock()
+			defer f.inserter.mu.Unlock()
+			if !tt.want {
+				assert.Empty(t, f.inserter.wishlists)
+
+				return
+			}
+			assert.Equal(t, []animerecord.WishlistArgs{{UserID: &f.alice.UserID, OnlyStale: true}}, f.inserter.wishlists)
+		})
+	}
+}
+
+// TestImportWishlistNotifies は、見たいリストを取り込み終えたら、取り込めたときも取り込めなかったときも、
+// 開いている画面が読み直せるよう通知することを確認する (#2298)。
+func TestImportWishlistNotifies(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		arrange func(f *recordFixture)
+		wantErr bool
+		// want は、取り込みで上がるバージョンの数。取り込めたら、見たいリストと、フォローしている人が見ている作品で 1 つずつ上がる。
+		want int64
+	}{
+		{name: "imported", arrange: func(*recordFixture) {}, wantErr: false, want: 2},
+		{
+			name:    "failed",
+			arrange: func(f *recordFixture) { f.annict.failNext(opLibrary, http.StatusInternalServerError, 1) },
+			wantErr: true, want: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newRecordFixture(t)
+			f.connect(t, f.alice, animerecord.DestinationAnnict)
+			f.annict.setList([]fakeListEntry{{ID: 10, Title: titleA, Status: stateWannaWatch}}, 0)
+			tt.arrange(f)
+			before := f.wishlistVersion(t)
+
+			err := f.service.ImportWishlist(t.Context(), f.pool, f.alice.UserID, animerecord.DestinationAnnict)
+
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tt.want, f.wishlistVersion(t)-before)
+		})
+	}
+}

@@ -3499,6 +3499,8 @@ const (
 	DataChannelRecordings DataChannel = "RECORDINGS"
 	// フォロー中のユーザーの視聴状況を問い合わせ終えた (#1372)
 	DataChannelAnimeFollowing DataChannel = "ANIME_FOLLOWING"
+	// 見たいリストか、フォロー中のユーザーが見ている作品を取り込み終えた (#2298)
+	DataChannelAnimeWishlist DataChannel = "ANIME_WISHLIST"
 	// ドラマの記録先のウォッチリストを取り込み、見ている作品が変わった (#1649)
 	DataChannelDramaWatchlist DataChannel = "DRAMA_WATCHLIST"
 	// 管理のデータ。監査ログに残る操作で変わる。管理者にだけ届く (#869)
@@ -3514,13 +3516,14 @@ var AllDataChannel = []DataChannel{
 	DataChannelTuners,
 	DataChannelRecordings,
 	DataChannelAnimeFollowing,
+	DataChannelAnimeWishlist,
 	DataChannelDramaWatchlist,
 	DataChannelAdmin,
 }
 
 func (e DataChannel) IsValid() bool {
 	switch e {
-	case DataChannelEpg, DataChannelRules, DataChannelReservations, DataChannelAssignments, DataChannelReservationConflicts, DataChannelTuners, DataChannelRecordings, DataChannelAnimeFollowing, DataChannelDramaWatchlist, DataChannelAdmin:
+	case DataChannelEpg, DataChannelRules, DataChannelReservations, DataChannelAssignments, DataChannelReservationConflicts, DataChannelTuners, DataChannelRecordings, DataChannelAnimeFollowing, DataChannelAnimeWishlist, DataChannelDramaWatchlist, DataChannelAdmin:
 		return true
 	}
 	return false
