@@ -573,9 +573,9 @@ export function TsPlayer({
         // 24p と 29.97p のフレームの間を補間する (#1655)。補間するフレームは、yadif が 1 枚遅らせて出す。
         interpolator: interpolateRef.current ? slot.interpolation : null,
         // 解除したフレームを、映像を描く矩形の端末の画素の大きさへ拡大して描く (#1654)。擬似 HDR (#1656) も、ここで描く。
-        scaler: superResolutionRef.current || hdrOutputRef.current ? slot.upscaler : null,
-        // 擬似 HDR (#1656) で描画先の形式を変えるには、alpha のあるコンテキストが要る。yadif は常に alpha のある
+        // 擬似 HDR で描画先の形式を変えるには alpha のあるコンテキストが要るが、yadif は常に alpha のある
         // コンテキストで描く。どのフレームも不透明に描くので、見え方は変わらない。
+        scaler: superResolutionRef.current || hdrOutputRef.current ? slot.upscaler : null,
         // 2:3 プルダウンを見つけて 24p で出しているかを、再生の情報に出す (#1284)。
         // 読み込みを終えた録画では progress が来ないので、変わったときと、yadif がフレームを出す時刻を決めている間はここで通知する。
         onStats: (stats) => {

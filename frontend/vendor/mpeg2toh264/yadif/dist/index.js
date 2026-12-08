@@ -1,30 +1,30 @@
-const ae = "" + new URL("assets/worker-DQdCME2y.js", import.meta.url).href, k = `#version 300 es
+const ae = "" + new URL("assets/worker-CRZQytzo.js", import.meta.url).href, k = `#version 300 es
 void main() {
   // From the vertex index alone. There is no geometry here worth a buffer.
   vec2 corner = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
   gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
 }
 `;
-function S(n, e, i) {
-  const t = n.createProgram(), s = H(n, n.VERTEX_SHADER, i), r = H(n, n.FRAGMENT_SHADER, e);
-  if (n.attachShader(t, s), n.attachShader(t, r), n.linkProgram(t), n.deleteShader(s), n.deleteShader(r), !n.getProgramParameter(t, n.LINK_STATUS)) {
-    const o = n.getProgramInfoLog(t);
-    throw n.deleteProgram(t), new Error(
+function S(n, e, t) {
+  const i = n.createProgram(), s = H(n, n.VERTEX_SHADER, t), r = H(n, n.FRAGMENT_SHADER, e);
+  if (n.attachShader(i, s), n.attachShader(i, r), n.linkProgram(i), n.deleteShader(s), n.deleteShader(r), !n.getProgramParameter(i, n.LINK_STATUS)) {
+    const o = n.getProgramInfoLog(i);
+    throw n.deleteProgram(i), new Error(
       `the deinterlacer failed to link: ${o ?? "no reason given"}`
     );
   }
-  return t;
+  return i;
 }
-function H(n, e, i) {
-  const t = n.createShader(e);
-  if (!t) throw new Error("the deinterlacer could not create a shader");
-  if (n.shaderSource(t, i), n.compileShader(t), !n.getShaderParameter(t, n.COMPILE_STATUS)) {
-    const s = n.getShaderInfoLog(t);
-    throw n.deleteShader(t), new Error(
+function H(n, e, t) {
+  const i = n.createShader(e);
+  if (!i) throw new Error("the deinterlacer could not create a shader");
+  if (n.shaderSource(i, t), n.compileShader(i), !n.getShaderParameter(i, n.COMPILE_STATUS)) {
+    const s = n.getShaderInfoLog(i);
+    throw n.deleteShader(i), new Error(
       `the deinterlacer failed to compile: ${s ?? "no reason given"}`
     );
   }
-  return t;
+  return i;
 }
 const le = `#version 300 es
 precision highp float;
@@ -53,7 +53,7 @@ void main() {
 }
 `;
 function ue(n, e) {
-  const i = S(n, le, ce), t = n.getAttribLocation(i, "aVertexPosition"), s = n.getAttribLocation(i, "aTextureCoord"), r = n.getUniformLocation(i, "uTexture"), o = n.getUniformLocation(i, "uMatrix"), h = n.getUniformLocation(i, "uUvMatrix"), A = n.getUniformLocation(i, "uTextColor"), l = n.getUniformLocation(i, "uBackColor");
+  const t = S(n, le, ce), i = n.getAttribLocation(t, "aVertexPosition"), s = n.getAttribLocation(t, "aTextureCoord"), r = n.getUniformLocation(t, "uTexture"), o = n.getUniformLocation(t, "uMatrix"), h = n.getUniformLocation(t, "uUvMatrix"), A = n.getUniformLocation(t, "uTextColor"), l = n.getUniformLocation(t, "uBackColor");
   if (r == null || o == null || h == null || A == null || l == null)
     throw new Error(
       "failed to initialize DEBUG_FRAGMENT_SHADER, DEBUG_VERTEX_SHADER"
@@ -62,9 +62,9 @@ function ue(n, e) {
   return {
     gl: n,
     ...fe(n, e),
-    program: i,
+    program: t,
     programUniforms: {
-      vertex: t,
+      vertex: i,
       textureCoord: s,
       texture: r,
       matrix: o,
@@ -77,13 +77,13 @@ function ue(n, e) {
   };
 }
 function fe(n, e) {
-  const i = new OffscreenCanvas(0, 0), t = i.getContext("2d"), s = /* @__PURE__ */ new Map();
+  const t = new OffscreenCanvas(0, 0), i = t.getContext("2d"), s = /* @__PURE__ */ new Map();
   let r = 0;
   const o = 0;
   let h = 1;
-  t.font = e, t.fillStyle = "white";
+  i.font = e, i.fillStyle = "white";
   for (let l = 32; l < 128; l++) {
-    const a = String.fromCharCode(l), f = t.measureText(a), d = Math.ceil(
+    const a = String.fromCharCode(l), f = i.measureText(a), d = Math.ceil(
       f.actualBoundingBoxDescent + f.actualBoundingBoxAscent + 1
     ), u = Math.ceil(
       f.actualBoundingBoxLeft + f.actualBoundingBoxRight + 1
@@ -96,37 +96,37 @@ function fe(n, e) {
       metrics: f
     }), h = Math.max(h, d), r += u;
   }
-  i.width = r, i.height = h, t.font = e, t.fillStyle = "white";
+  t.width = r, t.height = h, i.font = e, i.fillStyle = "white";
   for (const [l, a] of s)
-    t.fillText(
+    i.fillText(
       l,
       Math.floor(a.x + a.metrics.actualBoundingBoxLeft + 1),
       Math.floor(a.metrics.actualBoundingBoxAscent + 1)
     );
   const A = n.createTexture();
-  return n.bindTexture(n.TEXTURE_2D, A), n.texParameteri(n.TEXTURE_2D, n.TEXTURE_MIN_FILTER, n.LINEAR), n.texParameteri(n.TEXTURE_2D, n.TEXTURE_MAG_FILTER, n.LINEAR), n.texParameteri(n.TEXTURE_2D, n.TEXTURE_WRAP_S, n.CLAMP_TO_EDGE), n.texParameteri(n.TEXTURE_2D, n.TEXTURE_WRAP_T, n.CLAMP_TO_EDGE), n.texImage2D(n.TEXTURE_2D, 0, n.RGBA, n.RGBA, n.UNSIGNED_BYTE, i), { fontTexture: A, chars: s, textureSize: { width: r, height: h } };
+  return n.bindTexture(n.TEXTURE_2D, A), n.texParameteri(n.TEXTURE_2D, n.TEXTURE_MIN_FILTER, n.LINEAR), n.texParameteri(n.TEXTURE_2D, n.TEXTURE_MAG_FILTER, n.LINEAR), n.texParameteri(n.TEXTURE_2D, n.TEXTURE_WRAP_S, n.CLAMP_TO_EDGE), n.texParameteri(n.TEXTURE_2D, n.TEXTURE_WRAP_T, n.CLAMP_TO_EDGE), n.texImage2D(n.TEXTURE_2D, 0, n.RGBA, n.RGBA, n.UNSIGNED_BYTE, t), { fontTexture: A, chars: s, textureSize: { width: r, height: h } };
 }
 function de(n) {
   const e = n.gl;
   e.deleteBuffer(n.positionBuffer), e.deleteBuffer(n.textureBuffer), e.deleteTexture(n.fontTexture), e.deleteProgram(n.program);
 }
-function me(n, e, i, t, s, r, o) {
-  const h = [], A = [], l = i;
+function me(n, e, t, i, s, r, o) {
+  const h = [], A = [], l = t;
   for (const d of e) {
     if (d === `
 `) {
-      i = l, t += o;
+      t = l, i += o;
       continue;
     }
     const u = n.chars.get(d);
     if (u == null)
       continue;
     if (u.width === 1) {
-      i += u.metrics.width;
+      t += u.metrics.width;
       continue;
     }
-    const m = Math.floor(i - u.metrics.actualBoundingBoxLeft), p = Math.floor(t - u.metrics.actualBoundingBoxAscent), c = m + u.width, v = p + u.height;
-    h.push(m, p), A.push(u.x, u.y), h.push(m, v), A.push(u.x, u.y + u.height), h.push(m + u.width, v), A.push(u.x + u.width, u.y + u.height), h.push(c, v), A.push(u.x + u.width, u.y + u.height), h.push(m, p), A.push(u.x, u.y), h.push(c, p), A.push(u.x + u.width, u.y), i += u.metrics.width;
+    const m = Math.floor(t - u.metrics.actualBoundingBoxLeft), p = Math.floor(i - u.metrics.actualBoundingBoxAscent), c = m + u.width, v = p + u.height;
+    h.push(m, p), A.push(u.x, u.y), h.push(m, v), A.push(u.x, u.y + u.height), h.push(m + u.width, v), A.push(u.x + u.width, u.y + u.height), h.push(c, v), A.push(u.x + u.width, u.y + u.height), h.push(m, p), A.push(u.x, u.y), h.push(c, p), A.push(u.x + u.width, u.y), t += u.metrics.width;
   }
   const a = n.gl;
   a.useProgram(n.program), a.bindBuffer(a.ARRAY_BUFFER, n.positionBuffer), a.bufferData(a.ARRAY_BUFFER, new Float32Array(h), a.STATIC_DRAW), a.vertexAttribPointer(
@@ -198,7 +198,7 @@ const E = {
   /** The previous frame's first field was the one before's. */
   previousFirstRepeated: 5,
   phase: 6
-}, g = 7, ie = 2, pe = 4e-3, X = 1, ve = 2, P = 10, Ee = {
+}, g = 7, ie = 2, pe = 4e-3, z = 1, ve = 2, P = 10, Ee = {
   a: "uA",
   b: "uB",
   fieldMetrics: "uFieldMetrics",
@@ -712,7 +712,7 @@ int detectedPhase() {
 }
 
 bool isMixedPhase(int phase) {
-  return phase == ${X} || phase == ${ve};
+  return phase == ${z} || phase == ${ve};
 }
 
 /** Detect new combing in phase 4, whose cadence is inferred from previous repeats. */
@@ -797,10 +797,10 @@ void main() {
   fragColor = vec4(rgb, 1.0);
 }
 `, T = { phase: 0, run: 0 };
-function L(n, e, i) {
+function L(n, e, t) {
   return Object.fromEntries(
-    Object.entries(i).map(([t, s]) => [
-      t,
+    Object.entries(t).map(([i, s]) => [
+      i,
       n.getUniformLocation(e, s)
     ])
   );
@@ -814,7 +814,7 @@ class V {
   #r;
   #d;
   #u;
-  #b;
+  #g;
   /** The block comparisons of both fields, and the same folded most of the way. */
   #E = null;
   #w = null;
@@ -854,7 +854,7 @@ class V {
       e,
       Te,
       k
-    ), this.#d = L(e, this.#r, xe), this.#u = S(e, Re, k), this.#b = L(e, this.#u, Fe);
+    ), this.#d = L(e, this.#r, xe), this.#u = S(e, Re, k), this.#g = L(e, this.#u, Fe);
   }
   /** The newest measurements, or null before any frame has been measured. */
   get texture() {
@@ -868,19 +868,19 @@ class V {
     return this.#A?.textures[0] ?? null;
   }
   /** The size of the frames to be measured, which sizes the block grid. */
-  resize(e, i) {
-    e === this.#f && i === this.#p || (this.#f = e, this.#p = i, this.#M());
+  resize(e, t) {
+    e === this.#f && t === this.#p || (this.#f = e, this.#p = t, this.#M());
   }
   /** Forget every measurement: the next frame starts a cycle from nothing. */
   reset() {
     const e = this.#i;
     e.deleteSync(this.#s), this.#s = null, this.#l = 0;
-    const i = this.#h?.[this.#c];
-    if (!i) return;
-    const t = new Float32Array(g * 4);
+    const t = this.#h?.[this.#c];
+    if (!t) return;
+    const i = new Float32Array(g * 4);
     for (let s = 0; s < E.phase; s++)
-      t[s * 4 + 1] = 1;
-    e.bindTexture(e.TEXTURE_2D, i.textures[0] ?? null), e.texSubImage2D(
+      i[s * 4 + 1] = 1;
+    e.bindTexture(e.TEXTURE_2D, t.textures[0] ?? null), e.texSubImage2D(
       e.TEXTURE_2D,
       0,
       0,
@@ -889,7 +889,7 @@ class V {
       1,
       e.RGBA,
       e.FLOAT,
-      t
+      i
     );
   }
   /**
@@ -898,14 +898,14 @@ class V {
    * next frame are measured; the rest are earlier ones moved along a frame.
    * `first` is the parity of the field that was captured first.
    */
-  detect(e, i, t) {
+  detect(e, t, i) {
     const s = this.#i;
     if (this.#f === 0 || this.#p === 0) return;
     this.#_();
     const r = this.#E, o = this.#w, h = this.#h;
     if (r === null || o === null || h === null) return;
     const A = h[this.#c], l = h[1 - this.#c];
-    if (s.bindFramebuffer(s.FRAMEBUFFER, r.framebuffer), s.useProgram(this.#n), this.#R(0, e, this.#e.a), this.#R(1, i, this.#e.b), this.#R(2, A.textures[0], this.#e.fieldMetrics), s.uniform1i(this.#e.first, t), s.uniform2i(this.#e.size, this.#f, this.#p), s.viewport(0, 0, r.width, r.height), s.drawArrays(s.TRIANGLES, 0, 3), s.bindFramebuffer(s.FRAMEBUFFER, o.framebuffer), s.useProgram(this.#o), this.#R(0, r.textures[0], this.#t.second), this.#R(1, r.textures[1], this.#t.first), s.uniform2i(this.#t.size, r.width, r.height), s.viewport(0, 0, o.width, o.height), s.drawArrays(s.TRIANGLES, 0, 3), s.bindFramebuffer(s.FRAMEBUFFER, l.framebuffer), s.useProgram(this.#r), this.#R(0, A.textures[0], this.#d.previous), this.#R(1, o.textures[0], this.#d.second), this.#R(2, o.textures[1], this.#d.first), s.uniform2i(this.#d.size, o.width, o.height), s.uniform2i(this.#d.blocks, r.width, r.height), s.viewport(0, 0, g, 1), s.drawArrays(s.TRIANGLES, 0, 3), this.#c = 1 - this.#c, this.#l++, this.#s !== null) {
+    if (s.bindFramebuffer(s.FRAMEBUFFER, r.framebuffer), s.useProgram(this.#n), this.#R(0, e, this.#e.a), this.#R(1, t, this.#e.b), this.#R(2, A.textures[0], this.#e.fieldMetrics), s.uniform1i(this.#e.first, i), s.uniform2i(this.#e.size, this.#f, this.#p), s.viewport(0, 0, r.width, r.height), s.drawArrays(s.TRIANGLES, 0, 3), s.bindFramebuffer(s.FRAMEBUFFER, o.framebuffer), s.useProgram(this.#o), this.#R(0, r.textures[0], this.#t.second), this.#R(1, r.textures[1], this.#t.first), s.uniform2i(this.#t.size, r.width, r.height), s.viewport(0, 0, o.width, o.height), s.drawArrays(s.TRIANGLES, 0, 3), s.bindFramebuffer(s.FRAMEBUFFER, l.framebuffer), s.useProgram(this.#r), this.#R(0, A.textures[0], this.#d.previous), this.#R(1, o.textures[0], this.#d.second), this.#R(2, o.textures[1], this.#d.first), s.uniform2i(this.#d.size, o.width, o.height), s.uniform2i(this.#d.blocks, r.width, r.height), s.viewport(0, 0, g, 1), s.drawArrays(s.TRIANGLES, 0, 3), this.#c = 1 - this.#c, this.#l++, this.#s !== null) {
       s.bindFramebuffer(s.FRAMEBUFFER, null);
       return;
     }
@@ -917,43 +917,43 @@ class V {
    * readback is taken again so that it says the same, in place of any still
    * on its way.
    */
-  seed(e, i) {
-    const t = this.#i, s = this.#h?.[this.#c];
-    s && (t.bindTexture(t.TEXTURE_2D, s.textures[0] ?? null), t.texSubImage2D(
-      t.TEXTURE_2D,
+  seed(e, t) {
+    const i = this.#i, s = this.#h?.[this.#c];
+    s && (i.bindTexture(i.TEXTURE_2D, s.textures[0] ?? null), i.texSubImage2D(
+      i.TEXTURE_2D,
       0,
       E.phase,
       0,
       1,
       1,
-      t.RGBA,
-      t.FLOAT,
-      new Float32Array([e, i, 0, 0])
-    ), t.deleteSync(this.#s), this.#I = this.#l, t.bindFramebuffer(t.FRAMEBUFFER, s.framebuffer), t.bindBuffer(t.PIXEL_PACK_BUFFER, this.#a), t.readPixels(0, 0, g, 1, t.RGBA, t.FLOAT, 0), t.bindBuffer(t.PIXEL_PACK_BUFFER, null), t.bindFramebuffer(t.FRAMEBUFFER, null), this.#s = t.fenceSync(t.SYNC_GPU_COMMANDS_COMPLETE, 0), t.flush());
+      i.RGBA,
+      i.FLOAT,
+      new Float32Array([e, t, 0, 0])
+    ), i.deleteSync(this.#s), this.#I = this.#l, i.bindFramebuffer(i.FRAMEBUFFER, s.framebuffer), i.bindBuffer(i.PIXEL_PACK_BUFFER, this.#a), i.readPixels(0, 0, g, 1, i.RGBA, i.FLOAT, 0), i.bindBuffer(i.PIXEL_PACK_BUFFER, null), i.bindFramebuffer(i.FRAMEBUFFER, null), this.#s = i.fenceSync(i.SYNC_GPU_COMMANDS_COMPLETE, 0), i.flush());
   }
   /**
    * Count the combing each way of weaving `cur`, the frame being filtered,
    * would leave: as it stands, and with `prev`'s second field. `first` is the
    * parity of the field that was captured first.
    */
-  measureComb(e, i, t) {
+  measureComb(e, t, i) {
     const s = this.#i;
     if (this.#f === 0 || this.#p === 0) return;
     this.#_();
     const r = this.#A;
-    r !== null && (s.bindFramebuffer(s.FRAMEBUFFER, r.framebuffer), s.useProgram(this.#u), this.#R(0, e, this.#b.prev), this.#R(1, i, this.#b.cur), s.uniform1i(this.#b.first, t), s.uniform2i(this.#b.size, this.#f, this.#p), s.viewport(0, 0, r.width, r.height), s.drawArrays(s.TRIANGLES, 0, 3), s.bindFramebuffer(s.FRAMEBUFFER, null));
+    r !== null && (s.bindFramebuffer(s.FRAMEBUFFER, r.framebuffer), s.useProgram(this.#u), this.#R(0, e, this.#g.prev), this.#R(1, t, this.#g.cur), s.uniform1i(this.#g.first, i), s.uniform2i(this.#g.size, this.#f, this.#p), s.viewport(0, 0, r.width, r.height), s.drawArrays(s.TRIANGLES, 0, 3), s.bindFramebuffer(s.FRAMEBUFFER, null));
   }
   /**
    * The phase of the last frame measured, once the GPU has handed it back,
    * and null while it is still on its way. It is handed back once.
    */
   poll() {
-    const e = this.#i, i = this.#s;
-    if (i === null || this.#a === null) return null;
-    switch (e.clientWaitSync(i, 0, 0)) {
+    const e = this.#i, t = this.#s;
+    if (t === null || this.#a === null) return null;
+    switch (e.clientWaitSync(t, 0, 0)) {
       case e.ALREADY_SIGNALED:
       case e.CONDITION_SATISFIED:
-        return e.bindBuffer(e.PIXEL_PACK_BUFFER, this.#a), e.getBufferSubData(e.PIXEL_PACK_BUFFER, 0, this.metrics), e.bindBuffer(e.PIXEL_PACK_BUFFER, null), e.deleteSync(i), this.#s = null, {
+        return e.bindBuffer(e.PIXEL_PACK_BUFFER, this.#a), e.getBufferSubData(e.PIXEL_PACK_BUFFER, 0, this.metrics), e.bindBuffer(e.PIXEL_PACK_BUFFER, null), e.deleteSync(t), this.#s = null, {
           phase: this.metrics[E.phase * 4] ?? 0,
           run: this.metrics[E.phase * 4 + 1] ?? 0,
           age: this.#l - this.#I
@@ -965,14 +965,14 @@ class V {
   destroy() {
     const e = this.#i;
     if (this.#M(), this.#h !== null) {
-      for (const i of this.#h) C(e, i);
+      for (const t of this.#h) C(e, t);
       this.#h = null;
     }
     e.deleteSync(this.#s), this.#s = null, e.deleteBuffer(this.#a), this.#a = null, e.deleteProgram(this.#n), e.deleteProgram(this.#o), e.deleteProgram(this.#r), e.deleteProgram(this.#u);
   }
-  #R(e, i, t) {
+  #R(e, t, i) {
     const s = this.#i;
-    s.activeTexture(s.TEXTURE0 + e), s.bindTexture(s.TEXTURE_2D, i ?? null), s.uniform1i(t, e);
+    s.activeTexture(s.TEXTURE0 + e), s.bindTexture(s.TEXTURE_2D, t ?? null), s.uniform1i(i, e);
   }
   #M() {
     const e = this.#i;
@@ -983,11 +983,11 @@ class V {
     const e = this.#i;
     if (this.#E === null || this.#w === null || this.#A === null) {
       this.#M();
-      const i = Math.ceil(this.#f / se), t = Math.ceil(this.#p / (re * 2));
-      this.#E = M(e, i, t, 2), this.#w = M(
+      const t = Math.ceil(this.#f / se), i = Math.ceil(this.#p / (re * 2));
+      this.#E = M(e, t, i, 2), this.#w = M(
         e,
-        Math.ceil(i / B),
         Math.ceil(t / B),
+        Math.ceil(i / B),
         2
       ), this.#A = M(
         e,
@@ -1006,18 +1006,18 @@ class V {
     ), e.bindBuffer(e.PIXEL_PACK_BUFFER, null));
   }
 }
-function M(n, e, i, t) {
+function M(n, e, t, i) {
   const s = n.createFramebuffer();
   n.bindFramebuffer(n.FRAMEBUFFER, s);
   const r = [];
-  for (let A = 0; A < t; A++) {
+  for (let A = 0; A < i; A++) {
     const l = n.createTexture();
     n.bindTexture(n.TEXTURE_2D, l), n.texParameteri(n.TEXTURE_2D, n.TEXTURE_MIN_FILTER, n.NEAREST), n.texParameteri(n.TEXTURE_2D, n.TEXTURE_MAG_FILTER, n.NEAREST), n.texImage2D(
       n.TEXTURE_2D,
       0,
       n.RGBA32F,
       e,
-      i,
+      t,
       0,
       n.RGBA,
       n.FLOAT,
@@ -1033,21 +1033,21 @@ function M(n, e, i, t) {
   n.drawBuffers(r.map((A, l) => n.COLOR_ATTACHMENT0 + l));
   const o = n.checkFramebufferStatus(n.FRAMEBUFFER) === n.FRAMEBUFFER_COMPLETE;
   n.bindFramebuffer(n.FRAMEBUFFER, null);
-  const h = { framebuffer: s, textures: r, width: e, height: i };
+  const h = { framebuffer: s, textures: r, width: e, height: t };
   if (!o)
     throw C(n, h), new Error("failed to allocate framebuffer");
   return h;
 }
-function C(n, { framebuffer: e, textures: i }) {
+function C(n, { framebuffer: e, textures: t }) {
   n.deleteFramebuffer(e);
-  for (const t of i) n.deleteTexture(t);
+  for (const i of t) n.deleteTexture(i);
 }
-function F(n, e = 0, i = n.length) {
-  const t = new DataView(n.buffer, n.byteOffset, n.byteLength), s = [];
-  for (let r = e; r < i; ) {
-    if (r + 8 > i) throw new Error("Incomplete MP4 box");
-    const o = t.getUint32(r);
-    if (o < 8 || r + o > i) throw new Error("Invalid MP4 box size");
+function F(n, e = 0, t = n.length) {
+  const i = new DataView(n.buffer, n.byteOffset, n.byteLength), s = [];
+  for (let r = e; r < t; ) {
+    if (r + 8 > t) throw new Error("Incomplete MP4 box");
+    const o = i.getUint32(r);
+    if (o < 8 || r + o > t) throw new Error("Invalid MP4 box size");
     s.push({
       type: String.fromCharCode(...n.subarray(r + 4, r + 8)),
       start: r,
@@ -1058,19 +1058,19 @@ function F(n, e = 0, i = n.length) {
   return s;
 }
 function _e(n, e) {
-  for (const i of F(n, e.body, e.end).filter(
-    (t) => t.type === "trak"
+  for (const t of F(n, e.body, e.end).filter(
+    (i) => i.type === "trak"
   )) {
-    let t = i;
+    let i = t;
     for (const s of ["mdia", "minf", "stbl", "stsd"]) {
-      const r = F(n, t.body, t.end).find(
+      const r = F(n, i.body, i.end).find(
         (o) => o.type === s
       );
       if (!r) break;
-      t = r;
+      i = r;
     }
-    if (t.type === "stsd")
-      for (const s of F(n, t.body + 8, t.end)) {
+    if (i.type === "stsd")
+      for (const s of F(n, i.body + 8, i.end)) {
         if (s.type !== "avc1") continue;
         const r = F(n, s.body + 78, s.end).find(
           (A) => A.type === "avcC"
@@ -1093,7 +1093,7 @@ class Se {
   #d = [];
   /** Timestamps of one-tick duplicate pictures needed only as open-GOP decoding references. */
   #u = /* @__PURE__ */ new Set();
-  #b = !1;
+  #g = !1;
   #E = !1;
   #w = !1;
   #A = !1;
@@ -1108,32 +1108,32 @@ class Se {
   /** Receive input in MSE append order; the caller retains ownership of the original ArrayBuffer. */
   append(e) {
     if (this.#w) return;
-    const i = new Uint8Array(e), t = new DataView(e);
+    const t = new Uint8Array(e), i = new DataView(e);
     try {
-      for (const r of F(i)) {
+      for (const r of F(t)) {
         if (r.type === "moov") {
-          this.#n = _e(i, r);
+          this.#n = _e(t, r);
           const o = this.#n;
           o && VideoDecoder.isConfigSupported(o).then((h) => {
             this.#c.set(o, h.supported === !0);
           }).catch((h) => this.#l(h));
         }
         if (!(r.type !== "moof" || this.#n === null))
-          for (const o of F(i, r.body, r.end).filter(
+          for (const o of F(t, r.body, r.end).filter(
             (h) => h.type === "traf"
           )) {
-            const h = F(i, o.body, o.end), A = h.find((m) => m.type === "tfhd");
-            if (!A || t.getUint32(A.body + 4) !== 1) continue;
+            const h = F(t, o.body, o.end), A = h.find((m) => m.type === "tfhd");
+            if (!A || i.getUint32(A.body + 4) !== 1) continue;
             const l = h.find((m) => m.type === "tfdt"), a = h.find((m) => m.type === "trun");
-            if (!l || !a || t.getUint32(l.body) !== 16777216 || t.getUint32(a.body) !== 16781057)
+            if (!l || !a || i.getUint32(l.body) !== 16777216 || i.getUint32(a.body) !== 16781057)
               throw new Error("Unexpected mpeg2toh264 video fragment layout");
-            let f = Number(t.getBigUint64(l.body + 4)), d = r.start + t.getInt32(a.body + 8);
-            const u = t.getUint32(a.body + 4);
+            let f = Number(i.getBigUint64(l.body + 4)), d = r.start + i.getInt32(a.body + 8);
+            const u = i.getUint32(a.body + 4);
             if (a.body + 12 + u * 16 > a.end)
               throw new Error("Incomplete video samples");
             for (let m = 0; m < u; m++) {
-              const p = a.body + 12 + m * 16, c = t.getUint32(p), v = t.getUint32(p + 4), w = t.getUint32(p + 8), x = t.getInt32(p + 12);
-              if (d < 0 || d + v > i.length)
+              const p = a.body + 12 + m * 16, c = i.getUint32(p), v = i.getUint32(p + 4), w = i.getUint32(p + 8), x = i.getInt32(p + 12);
+              if (d < 0 || d + v > t.length)
                 throw new Error("Video sample outside fragment");
               this.#o.push({
                 config: this.#n,
@@ -1141,7 +1141,7 @@ class Se {
                 timestamp: Math.round((f + x) * 1e6 / 9e4),
                 duration: Math.round(c * 1e6 / 9e4),
                 type: w & 65536 ? "delta" : "key",
-                data: i.subarray(d, d + v)
+                data: t.subarray(d, d + v)
               }), f += c, d += v;
             }
           }
@@ -1169,9 +1169,9 @@ class Se {
     const e = this.#i.currentTime;
     try {
       for (; this.#t < this.#o.length && (this.#r?.decodeQueueSize ?? 0) < 6 && this.#d.length < 12; ) {
-        const t = this.#o[this.#t];
-        if (t.decodeTime > e + 0.25) break;
-        if (this.#e !== t.config) {
+        const i = this.#o[this.#t];
+        if (i.decodeTime > e + 0.25) break;
+        if (this.#e !== i.config) {
           if (this.#r) {
             if (!this.#E) {
               this.#E = !0;
@@ -1192,23 +1192,23 @@ class Se {
               this.#r === s && this.#l(r);
             }
           });
-          this.#r = s, this.#r.configure(t.config), this.#e = t.config;
+          this.#r = s, this.#r.configure(i.config), this.#e = i.config;
         }
-        (t.duration ?? 0) < 1e3 && this.#u.add(t.timestamp), this.#r.decode(new EncodedVideoChunk(t)), this.#t++;
+        (i.duration ?? 0) < 1e3 && this.#u.add(i.timestamp), this.#r.decode(new EncodedVideoChunk(i)), this.#t++;
       }
-      if (this.#b && this.#t === this.#o.length && this.#r && !this.#E) {
+      if (this.#g && this.#t === this.#o.length && this.#r && !this.#E) {
         this.#E = !0;
-        const t = this.#r;
-        t.flush().catch((s) => {
-          this.#r === t && this.#l(s);
+        const i = this.#r;
+        i.flush().catch((s) => {
+          this.#r === i && this.#l(s);
         });
       }
-    } catch (t) {
-      this.#l(t);
+    } catch (i) {
+      this.#l(i);
       return;
     }
-    const i = this.#d[0];
-    return !i || i.timestamp / 1e6 > e + 3e-3 * this.#i.playbackRate ? this.#h ? null : void 0 : (this.#h = !0, this.#d.shift());
+    const t = this.#d[0];
+    return !t || t.timestamp / 1e6 > e + 3e-3 * this.#i.playbackRate ? this.#h ? null : void 0 : (this.#h = !0, this.#d.shift());
   }
   #a = (e) => {
     this.#u.delete(e.timestamp) || e.timestamp / 1e6 < this.#i.currentTime - (this.#h ? 0.1 : 0.04) ? e.close() : this.#d.push(e);
@@ -1218,19 +1218,19 @@ class Se {
     for (const e of this.#d) e.close();
     this.#d = [], this.#u.clear(), this.#E = !1, this.#A = !1, this.#h = !1, this.#t = 0;
     for (let e = 0; e < this.#o.length; e++) {
-      const i = this.#o[e];
-      i.type === "key" && i.timestamp / 1e6 <= this.#i.currentTime && (this.#t = e);
+      const t = this.#o[e];
+      t.type === "key" && t.timestamp / 1e6 <= this.#i.currentTime && (this.#t = e);
     }
   };
   finish() {
-    this.#b = !0;
+    this.#g = !0;
   }
   /** Release the decoder and undisplayed frames while the filter is stopped. */
   suspend() {
     this.#s();
   }
   reset() {
-    this.#s(), this.#o = [], this.#t = 0, this.#n = null, this.#b = !1, this.#w = !1;
+    this.#s(), this.#o = [], this.#t = 0, this.#n = null, this.#g = !1, this.#w = !1;
   }
   destroy() {
     this.reset(), this.#i.removeEventListener("seeking", this.#s), this.#i.removeEventListener("ratechange", this.#s);
@@ -1264,7 +1264,7 @@ class Le {
   #r = null;
   #d = null;
   #u = !0;
-  #b = null;
+  #g = null;
   #E = null;
   #w = 0;
   #A;
@@ -1276,15 +1276,15 @@ class Le {
   #I = 0;
   #f = [];
   #p = [];
-  constructor(e, i) {
-    if (this.#i = e, this.#n = i, this.#e = he(e) ? e : null, this.#A = this.#e === null && typeof VideoFrame < "u", this.#h = this.#A && e.playbackRate > 1, this.#e) {
-      for (const t of ["emptied", "seeking", "seeked"])
-        e.addEventListener(t, this.#N);
-      for (const t of ["pause", "playing", "waiting", "ratechange"])
-        e.addEventListener(t, this.#H);
+  constructor(e, t) {
+    if (this.#i = e, this.#n = t, this.#e = he(e) ? e : null, this.#A = this.#e === null && typeof VideoFrame < "u", this.#h = this.#A && e.playbackRate > 1, this.#e) {
+      for (const i of ["emptied", "seeking", "seeked"])
+        e.addEventListener(i, this.#N);
+      for (const i of ["pause", "playing", "waiting", "ratechange"])
+        e.addEventListener(i, this.#H);
     }
     if (this.#A)
-      for (const t of [
+      for (const i of [
         "loadeddata",
         "playing",
         "pause",
@@ -1294,7 +1294,7 @@ class Le {
         "emptied",
         "ratechange"
       ])
-        e.addEventListener(t, this.#M);
+        e.addEventListener(i, this.#M);
   }
   /** Whether acquisition uses the captured pictures' own timestamps. */
   get captureDriven() {
@@ -1334,20 +1334,20 @@ class Le {
   flush(e) {
     if (this.#h)
       for (this.#i.ownerDocument !== this.#a && (this.#c?.(), this.#c = null, this.#_()); this.#p.length > 0 && this.#t !== null; ) {
-        const i = this.#p.shift(), t = i.frame;
+        const t = this.#p.shift(), i = t.frame;
         try {
           this.#oe(e, {
-            width: t.visibleRect?.width ?? t.codedWidth,
-            height: t.visibleRect?.height ?? t.codedHeight,
-            mediaTime: t.timestamp / 1e6,
-            presentedFrames: i.count,
+            width: i.visibleRect?.width ?? i.codedWidth,
+            height: i.visibleRect?.height ?? i.codedHeight,
+            mediaTime: i.timestamp / 1e6,
+            presentedFrames: t.count,
             // A picture held until this refresh is scheduled no earlier than now.
-            expectedDisplayTime: Math.max(i.at, e),
+            expectedDisplayTime: Math.max(t.at, e),
             timeOrigin: performance.timeOrigin,
-            frame: t
+            frame: i
           });
         } finally {
-          t.close();
+          i.close();
         }
       }
   }
@@ -1356,10 +1356,10 @@ class Le {
     this.#p = [];
   }
   #M = (e) => {
-    const i = this.#A && this.#i.playbackRate > 1;
-    if (i !== this.#h) {
-      const t = this.#t;
-      this.cancel(), this.#h = i, t !== null && this.request(t);
+    const t = this.#A && this.#i.playbackRate > 1;
+    if (t !== this.#h) {
+      const i = this.#t;
+      this.cancel(), this.#h = t, i !== null && this.request(i);
       return;
     }
     ["seeking", "seeked", "emptied", "ratechange"].includes(e.type) && (this.#l = null, this.#f = []), this.#h && ((e.type === "pause" || e.type === "ended") && this.flush(performance.now()), this.#R(), this.#c?.(), this.#c = null, this.#t !== null && this.#_());
@@ -1370,13 +1370,13 @@ class Le {
     this.#s === null && typeof this.#i.requestVideoFrameCallback == "function" && (this.#s = this.#i.requestVideoFrameCallback(
       this.#Ve
     ));
-    const e = Math.max(4, 8 / Math.max(1, this.#i.playbackRate)), i = this.#i.ownerDocument?.defaultView;
-    if (this.#a = this.#i.ownerDocument, i) {
-      const t = i.setTimeout(this.#he, e);
-      this.#c = () => i.clearTimeout(t);
+    const e = Math.max(4, 8 / Math.max(1, this.#i.playbackRate)), t = this.#i.ownerDocument?.defaultView;
+    if (this.#a = this.#i.ownerDocument, t) {
+      const i = t.setTimeout(this.#he, e);
+      this.#c = () => t.clearTimeout(i);
     } else {
-      const t = setTimeout(this.#he, e);
-      this.#c = () => clearTimeout(t);
+      const i = setTimeout(this.#he, e);
+      this.#c = () => clearTimeout(i);
     }
   }
   #Ve = () => {
@@ -1390,64 +1390,64 @@ class Le {
       this.#_();
       return;
     }
-    let i, t = !1;
+    let t, i = !1;
     try {
       const s = this.#n?.();
       if (s === null) {
         this.#_();
         return;
       }
-      t = s !== void 0, i = s ?? new VideoFrame(e);
+      i = s !== void 0, t = s ?? new VideoFrame(e);
     } catch (s) {
       if (!(s instanceof DOMException) || s.name !== "InvalidStateError")
         throw s;
       this.#_();
       return;
     }
-    if (i.timestamp === this.#l)
-      i.close();
+    if (t.timestamp === this.#l)
+      t.close();
     else {
       let s = 1;
       if (this.#l !== null) {
-        const o = i.timestamp - this.#l;
+        const o = t.timestamp - this.#l;
         if (o > 1e3 && o < 25e4 && (this.#f.push(o), this.#f.length > 7 && this.#f.shift()), o > 0 && this.#f.length > 0) {
           const h = [...this.#f].sort((l, a) => l - a), A = h[Math.floor(h.length / 2)];
           s = Math.max(1, Math.round(o / A));
         }
       }
-      this.#l = i.timestamp, this.#I += s;
-      const r = performance.now() + (t ? (i.timestamp / 1e6 - e.currentTime) * 1e3 / e.playbackRate : 0);
-      for (this.#p.push({ frame: i, at: r, count: this.#I }); this.#p.length > 4; ) this.#p.shift().frame.close();
+      this.#l = t.timestamp, this.#I += s;
+      const r = performance.now() + (i ? (t.timestamp / 1e6 - e.currentTime) * 1e3 / e.playbackRate : 0);
+      for (this.#p.push({ frame: t, at: r, count: this.#I }); this.#p.length > 4; ) this.#p.shift().frame.close();
     }
     this.#_();
   };
   #H = () => {
-    this.#b = null, this.#E = null, this.#w = 0;
+    this.#g = null, this.#E = null, this.#w = 0;
   };
   #N = () => {
     this.#r = null, this.#d = null, this.#u = !0, this.#H();
   };
   /** Native acquisition: pass the report on, with the clock it was made on. */
-  #O = (e, i) => {
+  #O = (e, t) => {
     this.#oe(e, {
-      width: i.width,
-      height: i.height,
-      mediaTime: i.mediaTime,
-      presentedFrames: i.presentedFrames,
-      expectedDisplayTime: i.expectedDisplayTime,
+      width: t.width,
+      height: t.height,
+      mediaTime: t.mediaTime,
+      presentedFrames: t.presentedFrames,
+      expectedDisplayTime: t.expectedDisplayTime,
       timeOrigin: Ce(this.#i)
     });
   };
-  #oe = (e, i) => {
-    const t = this.#t;
-    this.#o = null, this.#t = null, t?.(e, i);
+  #oe = (e, t) => {
+    const i = this.#t;
+    this.#o = null, this.#t = null, i?.(e, t);
   };
   #Y = (e) => {
-    const i = this.#e, t = ne.map((h) => i[h]);
-    this.#r?.some((h, A) => t[A] < h) && this.#N(), this.#r = t;
-    const s = i.mozPaintedFrames, r = !i.seeking && i.readyState >= 2 && i.videoWidth > 0 && i.videoHeight > 0, o = this.#d === null && (s > 0 || i.paused && (i.mozPresentedFrames > 0 || i.mozDecodedFrames > 0));
+    const t = this.#e, i = ne.map((h) => t[h]);
+    this.#r?.some((h, A) => i[A] < h) && this.#N(), this.#r = i;
+    const s = t.mozPaintedFrames, r = !t.seeking && t.readyState >= 2 && t.videoWidth > 0 && t.videoHeight > 0, o = this.#d === null && (s > 0 || t.paused && (t.mozPresentedFrames > 0 || t.mozDecodedFrames > 0));
     if (r && (o || this.#d !== null && s !== this.#d)) {
-      if (this.#b !== null && e - this.#b > ke && (this.#H(), this.#u = !0), !i.paused && !i.ended) {
+      if (this.#g !== null && e - this.#g > ke && (this.#H(), this.#u = !0), !t.paused && !t.ended) {
         const A = this.#E;
         if (A && e - A.at >= Be) {
           const l = s - A.frames;
@@ -1459,14 +1459,14 @@ class Le {
         }
         this.#E ??= { at: e, frames: s };
       }
-      this.#b = e, this.#d = s;
+      this.#g = e, this.#d = s;
       const h = this.#u;
       this.#u = !1, this.#oe(e, {
-        width: i.videoWidth,
-        height: i.videoHeight,
+        width: t.videoWidth,
+        height: t.videoHeight,
         // Used only to select source scan/size metadata on the media timeline.
         // It is deliberately NOT used as the frame identity or field clock.
-        mediaTime: i.currentTime,
+        mediaTime: t.currentTime,
         presentedFrames: s,
         // The counters report no display time. The poll that found the frame
         // is the best stand-in, and it was taken on this module's clock --
@@ -1483,14 +1483,14 @@ let oe = null;
 function Ue(n) {
   oe = n;
 }
-const Ie = 0.5, b = 4, z = 5, y = z + 1, $ = 1e3, Q = 4, U = 200, Ne = 0.25, Oe = 1e3 / 60, Ge = `#version 300 es
+const Ie = 0.5, b = 4, X = 5, y = X + 1, $ = 1e3, Q = 4, U = 200, Ne = 0.25, Oe = 1e3 / 60, Ge = `#version 300 es
 void main() {
   // One triangle over the whole viewport, from the vertex index alone. There
   // is no geometry here worth a buffer: every pixel is the fragment shader's.
   vec2 corner = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
   gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
 }
-`, Xe = 0.75, ze = 0.1, Z = 1, We = 0.02, He = 0.1, Y = 1, Ve = 4, I = 5, $e = 4, j = 1001 / 3e4, _ = 3, Qe = 60, Ze = 3, Ye = {
+`, ze = 0.75, Xe = 0.1, Z = 1, We = 0.02, He = 0.1, Y = 1, Ve = 4, I = 5, $e = 4, j = 1001 / 3e4, _ = 3, Qe = 60, Ze = 3, Ye = {
   2: 0,
   3: 0.25,
   4: 0.5,
@@ -1526,7 +1526,7 @@ class ot extends EventTarget {
   #d;
   #u;
   /** The program that copies a filtered picture onto the canvas. */
-  #b;
+  #g;
   #E;
   #w;
   #A = [];
@@ -1580,7 +1580,7 @@ class ot extends EventTarget {
   }
   /** The `<div>` this put around the element, so it can be taken away again. */
   #de = null;
-  #lt;
+  #at;
   #$e;
   #K;
   #me;
@@ -1596,31 +1596,31 @@ class ot extends EventTarget {
   /** Where the newest frame is. The two before it follow round the ring. */
   #L = b - 1;
   /** How many of the held frames are consecutive, up to HISTORY. */
-  #g = 0;
+  #x = 0;
   #J = 0;
   /** presentedFrames at the last ingested frame; pairs with #lastMediaTime. */
   #Qe = 0;
   /** A destination frame that arrived before the browser finished seeking. */
   #Be = !1;
-  #x = !1;
+  #T = !1;
   /** Cancels work suspended inside a synchronous owner callback. */
   #ae = 0;
   #Ze = !1;
   #G = !1;
-  #T = null;
+  #b = null;
   #pe = [];
   #U = !1;
+  #lt;
   #ct;
-  #ut;
   #F;
   #ve;
   #ee;
-  #ft;
+  #ut;
   #m = null;
   #v;
   #ke = !1;
-  #dt = 0;
-  #mt = !1;
+  #ft = 0;
+  #dt = !1;
   #ui = 0;
   #Le = !1;
   #Ye = !1;
@@ -1666,9 +1666,9 @@ class ot extends EventTarget {
    * flags, and the same film laid down as interlaced frames, every few seconds
    * and without losing its place in the cycle, so this outlives those cuts.
    */
-  #X = null;
+  #z = null;
   /** How many of the coming frames take their phase from `#cadence`. */
-  #z = 0;
+  #X = 0;
   /**
    * Whether the frames being seeded follow a missed frame rather than
    * progressive pictures, so that the first of them is not one of those.
@@ -1678,7 +1678,7 @@ class ot extends EventTarget {
   #Ut = "";
   /** Debug only: frames given each phase (0 for none), and repeats dropped. */
   #Je = [0, 0, 0, 0, 0, 0];
-  #pt = 0;
+  #mt = 0;
   /**
    * Why requested film reconstruction is currently degraded, or null while
    * healthy. The `film` option stays as the caller set it;
@@ -1686,10 +1686,10 @@ class ot extends EventTarget {
    */
   #ue = null;
   /** Last worker-reported filmError, to derive the page-side failure event. */
-  #vt = null;
-  #Et = 0;
-  constructor(e, i = {}, t = null) {
-    super(), this.#e = e, this.#K = i.doubleRate ?? !1, this.#me = i.spatialCheck ?? !0, this.#V = i.debug ?? !1, this.#k = i.film ?? !1, this.#O = i.interpolator ?? null, this.#j = i.scaler ?? null, this.#ct = i.onStats, this.#ut = i.onFailure, this.#F = t, this.#ee = t ? "main" : i.rendering ?? "main", this.#ft = i.workerUrl ?? oe, this.#v = this.#ee === "main" ? "main" : "idle", this.#n = t ? t.canvas : document.createElement("canvas"), this.#i = t?.canvas ?? (this.#ee === "main" ? this.#n : document.createElement("canvas")), this.#ve = e, t || (this.#n.style.cssText = "position:absolute;pointer-events:none;visibility:hidden");
+  #pt = null;
+  #vt = 0;
+  constructor(e, t = {}, i = null) {
+    super(), this.#e = e, this.#K = t.doubleRate ?? !1, this.#me = t.spatialCheck ?? !0, this.#V = t.debug ?? !1, this.#k = t.film ?? !1, this.#O = t.interpolator ?? null, this.#j = t.scaler ?? null, this.#lt = t.onStats, this.#ct = t.onFailure, this.#F = i, this.#ee = i ? "main" : t.rendering ?? "main", this.#ut = t.workerUrl ?? oe, this.#v = this.#ee === "main" ? "main" : "idle", this.#n = i ? i.canvas : document.createElement("canvas"), this.#i = i?.canvas ?? (this.#ee === "main" ? this.#n : document.createElement("canvas")), this.#ve = e, i || (this.#n.style.cssText = "position:absolute;pointer-events:none;visibility:hidden");
     const s = this.#i.getContext("webgl2", {
       // Keep the underlying video in Chromium's compositor to receive frame notifications at the source rate.
       alpha: !0,
@@ -1708,24 +1708,24 @@ class ot extends EventTarget {
         o,
         s.getUniformLocation(r, h)
       ])
-    ), this.#b = q(s, je), this.#E = s.getUniformLocation(this.#b, "uField"), this.#w = s.getUniformLocation(this.#b, "uFlip"), this.#xe = s.getExtension(
+    ), this.#g = q(s, je), this.#E = s.getUniformLocation(this.#g, "uField"), this.#w = s.getUniformLocation(this.#g, "uFlip"), this.#xe = s.getExtension(
       "EXT_disjoint_timer_query_webgl2"
     ), this.#i.addEventListener(
       "webglcontextlost",
       this.#ci
-    ), this.#lt = t ? null : new ResizeObserver(() => this.#We()), this.#$e = t ? null : new ResizeObserver(([o]) => {
+    ), this.#at = i ? null : new ResizeObserver(() => this.#We()), this.#$e = i ? null : new ResizeObserver(([o]) => {
       if (!o) return;
       const h = this.#n.ownerDocument?.defaultView?.devicePixelRatio || 1, A = {
         width: Math.round(o.contentRect.width * h),
         height: Math.round(o.contentRect.height * h)
       }, l = o.devicePixelContentBoxSize?.[0];
-      this.#fe = l && Math.abs(l.inlineSize - A.width) <= 1 && Math.abs(l.blockSize - A.height) <= 1 ? { width: l.inlineSize, height: l.blockSize } : A, this.#kt();
-    }), this.#R = t ? null : new MutationObserver(() => {
+      this.#fe = l && Math.abs(l.inlineSize - A.width) <= 1 && Math.abs(l.blockSize - A.height) <= 1 ? { width: l.inlineSize, height: l.blockSize } : A, this.#Bt();
+    }), this.#R = i ? null : new MutationObserver(() => {
       this.#n.ownerDocument !== this.#p && this.#We();
-    }), this.encodedVideo = !t && typeof VideoDecoder < "u" ? new Se(e) : null, this.#o = new Le(e, () => this.encodedVideo?.take()), e.addEventListener("emptied", this.#Ai), e.addEventListener("resize", this.#ni), e.addEventListener("pause", this.#ne), e.addEventListener("ended", this.#ne), e.addEventListener("seeking", this.#li), e.addEventListener("seeked", this.#ne), e.addEventListener("ratechange", this.#ne);
+    }), this.encodedVideo = !i && typeof VideoDecoder < "u" ? new Se(e) : null, this.#o = new Le(e, () => this.encodedVideo?.take()), e.addEventListener("emptied", this.#Ai), e.addEventListener("resize", this.#ni), e.addEventListener("pause", this.#ne), e.addEventListener("ended", this.#ne), e.addEventListener("seeking", this.#li), e.addEventListener("seeked", this.#ne), e.addEventListener("ratechange", this.#ne);
   }
   get running() {
-    return this.#x && (this.#T?.interlaced ?? !0);
+    return this.#T && (this.#b?.interlaced ?? !0);
   }
   /** The HTML canvas currently placed over the media element. */
   get canvas() {
@@ -1733,7 +1733,7 @@ class ot extends EventTarget {
   }
   /** Field order for the current scan state, defaulting to top-field-first. */
   get #It() {
-    return this.#T?.topFieldFirst !== !1;
+    return this.#b?.topFieldFirst !== !1;
   }
   /** The same public filter options for either rendering target. */
   #Nt() {
@@ -1749,24 +1749,24 @@ class ot extends EventTarget {
     return this.#Ze;
   }
   set enabled(e) {
-    this.#Ze = e, this.#gt(), this.#m?.postMessage({
+    this.#Ze = e, this.#bt(), this.#m?.postMessage({
       type: "enabled",
       enabled: e
     });
   }
   /** Update whether the source needs filtering and which field comes first. */
   set scan(e) {
-    const i = this.#T?.interlaced !== e?.interlaced, t = i || this.#T?.topFieldFirst !== e?.topFieldFirst;
-    this.#T = e, !(t && (!this.#Se() || this.#T !== e)) && (this.#m?.postMessage({ type: "scan", scan: e }), t && (this.#g = 0, this.#P(), this.#Q(), this.#W(), i && (this.#y = 0), this.#a = null, this.#Z(!1)), this.#gt(), t && ((e?.interlaced ?? !0) && (this.#F || this.#v === "main") ? this.#ze() : this.#Dt()));
+    const t = this.#b?.interlaced !== e?.interlaced, i = t || this.#b?.topFieldFirst !== e?.topFieldFirst;
+    this.#b = e, !(i && (!this.#Se() || this.#b !== e)) && (this.#m?.postMessage({ type: "scan", scan: e }), i && (this.#x = 0, this.#P(), this.#Q(), this.#W(), t && (this.#y = 0), this.#a = null, this.#Z(!1)), this.#bt(), i && ((e?.interlaced ?? !0) && (this.#F || this.#v === "main") ? this.#Xe() : this.#Rt()));
   }
   get scan() {
-    return this.#T;
+    return this.#b;
   }
   set videoTimeline(e) {
     this.#pe = e, this.#m?.postMessage({
       type: "timeline",
       videoTimeline: e
-    }), e.length === 0 && (this.#T = null), this.#gt();
+    }), e.length === 0 && (this.#b = null), this.#bt();
   }
   get videoTimeline() {
     return this.#pe;
@@ -1785,7 +1785,7 @@ class ot extends EventTarget {
     return this.#K;
   }
   set doubleRate(e) {
-    e !== this.#K && (this.#K = e, this.#_e(), this.#P(), this.#bt());
+    e !== this.#K && (this.#K = e, this.#_e(), this.#P(), this.#wt());
   }
   get spatialCheck() {
     return this.#me;
@@ -1797,8 +1797,8 @@ class ot extends EventTarget {
     return this.#k;
   }
   set film(e) {
-    const i = this.#m ? this.#vt : this.#ue;
-    if (!(e === this.#k && (e === !1 || i === null))) {
+    const t = this.#m ? this.#pt : this.#ue;
+    if (!(e === this.#k && (e === !1 || t === null))) {
       if (this.#m) {
         this.#k = e, this.#_e(e ? "film" : void 0);
         return;
@@ -1807,9 +1807,9 @@ class ot extends EventTarget {
         if (!this.#Se()) return;
         try {
           this.#Gt();
-        } catch (t) {
+        } catch (i) {
           this.#k = !0, this.#_e(), this.#et(
-            `film detector unavailable: ${t instanceof Error ? t.message : String(t)}`
+            `film detector unavailable: ${i instanceof Error ? i.message : String(i)}`
           );
           return;
         }
@@ -1818,7 +1818,7 @@ class ot extends EventTarget {
         if (!this.#Se()) return;
         this.#$ = !1, this.#S = T, this.#Q(), this.#W(), this.#r?.destroy(), this.#r = null;
       }
-      this.#bt();
+      this.#wt();
     }
   }
   get debug() {
@@ -1831,7 +1831,7 @@ class ot extends EventTarget {
     return this.#O;
   }
   set interpolator(e) {
-    e !== this.#O && (this.#O = e, this.#Y = null, this.#P(), this.#bt());
+    e !== this.#O && (this.#O = e, this.#Y = null, this.#P(), this.#wt());
   }
   get scaler() {
     return this.#j;
@@ -1841,14 +1841,14 @@ class ot extends EventTarget {
    * that changed something the size depends on that this cannot see.
    */
   set scaler(e) {
-    this.#j = e, this.#kt();
+    this.#j = e, this.#Bt();
   }
   /** Whether pictures are queued for presentation by the frame loop. */
-  get #wt() {
+  get #Et() {
     return this.#K || this.#k || (this.#O?.wants("frame") ?? !1);
   }
-  #bt() {
-    this.#G || (this.#wt ? (this.#D > 0 && this.#ri(), (this.#T?.interlaced ?? !0) && (this.#F || this.#v === "main") && this.#ze()) : (this.#a = null, this.#Z(!1), this.#He()));
+  #wt() {
+    this.#G || (this.#Et ? (this.#D > 0 && this.#ri(), (this.#b?.interlaced ?? !0) && (this.#F || this.#v === "main") && this.#Xe()) : (this.#a = null, this.#Z(!1), this.#He()));
   }
   /** Apply mutable filter settings to the existing Worker and canvas. */
   #_e(e) {
@@ -1866,46 +1866,46 @@ class ot extends EventTarget {
   #Gt() {
     this.#Ot(), this.#r ??= new V(this.#t), this.#D > 0 && this.#r.resize(this.#D, this.#C);
   }
-  #gt() {
-    this.#Ze && (this.#pe.length > 0 || (this.#T?.interlaced ?? !0)) ? this.start() : this.stop();
+  #bt() {
+    this.#Ze && (this.#pe.length > 0 || (this.#b?.interlaced ?? !0)) ? this.start() : this.stop();
   }
   /** Start the bundled Worker when the required transfer APIs are available. */
   #di() {
-    return this.#F || this.#ee === "main" ? !1 : this.#v === "starting" || this.#v === "active" ? !0 : typeof Worker < "u" && typeof VideoFrame < "u" && typeof OffscreenCanvas < "u" && this.#ft !== null && "transferControlToOffscreen" in HTMLCanvasElement.prototype ? (this.#Xt(), !0) : this.#ee === "auto" ? (this.#tt(), !1) : (this.#v = "failed", this.#x = !1, !0);
+    return this.#F || this.#ee === "main" ? !1 : this.#v === "starting" || this.#v === "active" ? !0 : typeof Worker < "u" && typeof VideoFrame < "u" && typeof OffscreenCanvas < "u" && this.#ut !== null && "transferControlToOffscreen" in HTMLCanvasElement.prototype ? (this.#zt(), !0) : this.#ee === "auto" ? (this.#tt(), !1) : (this.#v = "failed", this.#T = !1, !0);
   }
   /** Transfer the display canvas to a new Worker, replacing it if already transferred. */
-  #Xt() {
-    this.#ie(), this.#m?.terminate(), this.#m = null, this.#Le = !1, this.#Ye = !1, this.#vt = null, this.#Et = 0;
+  #zt() {
+    this.#ie(), this.#m?.terminate(), this.#m = null, this.#Le = !1, this.#Ye = !1, this.#pt = null, this.#vt = 0;
     let e = this.#n;
-    if (this.#mt) {
+    if (this.#dt) {
       e = document.createElement("canvas"), e.className = this.#n.className;
       const r = this.#n.getAttribute("style");
       r === null ? e.removeAttribute("style") : e.setAttribute("style", r), e.style.visibility = "hidden", this.#n.parentElement && this.#n.replaceWith(e), this.#n = e;
     }
-    const i = ++this.#dt;
+    const t = ++this.#ft;
     this.#v = "starting";
-    let t, s;
+    let i, s;
     try {
-      s = e.transferControlToOffscreen(), this.#mt = !0, t = new Worker(this.#ft, { type: "module" });
+      s = e.transferControlToOffscreen(), this.#dt = !0, i = new Worker(this.#ut, { type: "module" });
     } catch (r) {
       this.#Ge(
         r instanceof Error ? r.message : String(r)
       );
       return;
     }
-    this.#m = t, t.onmessage = (r) => {
-      i === this.#dt && this.#mi(r.data);
-    }, t.onerror = (r) => {
-      i === this.#dt && (r.preventDefault(), this.#Ge(r.message || "the deinterlacer worker failed"));
-    }, t.postMessage(
+    this.#m = i, i.onmessage = (r) => {
+      t === this.#ft && this.#mi(r.data);
+    }, i.onerror = (r) => {
+      t === this.#ft && (r.preventDefault(), this.#Ge(r.message || "the deinterlacer worker failed"));
+    }, i.postMessage(
       {
         type: "initialize",
         canvas: s,
         options: this.#Nt(),
-        scan: this.#T,
+        scan: this.#b,
         videoTimeline: this.#pe,
-        enabled: this.#x,
-        video: this.#Tt()
+        enabled: this.#T,
+        video: this.#xt()
       },
       [s]
     );
@@ -1914,46 +1914,46 @@ class ot extends EventTarget {
   #mi(e) {
     switch (e.type) {
       case "ready":
-        this.#v = "active", this.#x && (this.#Xe(), this.#ot());
+        this.#v = "active", this.#T && (this.#ze(), this.#ot());
         break;
       case "failed":
         this.#Ge(e.message);
         break;
       case "consumed": {
         this.#Le = !1, this.#Ye = !0;
-        const i = this.#Ee;
-        this.#Ee = null, i && this.#Wt(i);
+        const t = this.#Ee;
+        this.#Ee = null, t && this.#Wt(t);
         break;
       }
       case "visibility":
         this.#n.style.visibility = e.visible ? "visible" : "hidden";
         break;
       case "stats": {
-        const i = {
+        const t = {
           ...e.stats,
           dropped: this.#e.getVideoPlaybackQuality?.().droppedVideoFrames ?? 0
-        }, t = i.filmError ?? null, s = this.#Et;
-        if (this.#vt = t, this.#Et = e.filmFailure, t !== null && e.filmFailure !== s) {
+        }, i = t.filmError ?? null, s = this.#vt;
+        if (this.#pt = i, this.#vt = e.filmFailure, i !== null && e.filmFailure !== s) {
           this.dispatchEvent(
-            new CustomEvent("failure", { detail: t })
+            new CustomEvent("failure", { detail: i })
           );
           try {
-            this.#ut?.(t);
+            this.#ct?.(i);
           } catch {
           }
         }
-        this.dispatchEvent(new CustomEvent("stats", { detail: i })), this.#ct?.(i);
+        this.dispatchEvent(new CustomEvent("stats", { detail: t })), this.#lt?.(t);
         break;
       }
       case "capture": {
-        const i = this.#Ue.get(e.id);
-        if (this.#Ue.delete(e.id), !i) {
+        const t = this.#Ue.get(e.id);
+        if (this.#Ue.delete(e.id), !t) {
           e.image?.close();
           break;
         }
-        e.image ? i.resolve(e.image) : createImageBitmap(this.#e).then(
-          i.resolve,
-          i.reject
+        e.image ? t.resolve(e.image) : createImageBitmap(this.#e).then(
+          t.resolve,
+          t.reject
         );
         break;
       }
@@ -1965,10 +1965,10 @@ class ot extends EventTarget {
    * `stats.filmError` and the page derives the event from the episode count,
    * so a film degradation is never mistaken for worker death.
    */
-  #xt(e) {
+  #gt(e) {
     if (this.dispatchEvent(new CustomEvent("failure", { detail: e })), !this.#F)
       try {
-        this.#ut?.(e);
+        this.#ct?.(e);
       } catch {
       }
   }
@@ -1981,7 +1981,7 @@ class ot extends EventTarget {
    * the engine stands down.
    */
   #et(e) {
-    this.#ue !== e && (this.#ue = e, this.#$ = !1, this.#S = T, this.#Q(), this.#W(), this.#r?.destroy(), this.#r = null, this.#xt(e));
+    this.#ue !== e && (this.#ue = e, this.#$ = !1, this.#S = T, this.#Q(), this.#W(), this.#r?.destroy(), this.#r = null, this.#gt(e));
   }
   /**
    * Re-arm film reconstruction at a resource-reallocation point (start, scan
@@ -1997,65 +1997,65 @@ class ot extends EventTarget {
       this.#tt();
       return;
     }
-    if (this.#zt(e), !this.#ke) {
-      this.#ke = !0, this.#Xt();
+    if (this.#Xt(e), !this.#ke) {
+      this.#ke = !0, this.#zt();
       return;
     }
-    console.error(`Deinterlacer Worker stopped: ${e}`), this.#v = "failed", this.#m?.terminate(), this.#m = null, this.#ie(), this.#xt(`deinterlacer worker stopped: ${e}`), this.stop();
+    console.error(`Deinterlacer Worker stopped: ${e}`), this.#v = "failed", this.#m?.terminate(), this.#m = null, this.#ie(), this.#gt(`deinterlacer worker stopped: ${e}`), this.stop();
   }
   /** Restore the main-thread canvas when automatic Worker selection fails. */
   #tt() {
     const e = this.#i;
     e.className = this.#n.className;
-    const i = this.#n.getAttribute("style");
-    i === null ? e.removeAttribute("style") : e.setAttribute("style", i), e.style.visibility = "hidden", this.#n.parentElement && this.#n.replaceWith(e), this.#n = e, this.#mt = !1, this.#m?.terminate(), this.#m = null, this.#v = "main", this.#ie(), this.#x && (this.#Xe(), this.#ot(), (this.#T?.interlaced ?? !0) && this.#ze());
+    const t = this.#n.getAttribute("style");
+    t === null ? e.removeAttribute("style") : e.setAttribute("style", t), e.style.visibility = "hidden", this.#n.parentElement && this.#n.replaceWith(e), this.#n = e, this.#dt = !1, this.#m?.terminate(), this.#m = null, this.#v = "main", this.#ie(), this.#T && (this.#ze(), this.#ot(), (this.#b?.interlaced ?? !0) && this.#Xe());
   }
   /** Close the queued frame still owned by the page when switching renderers. */
   #ie() {
     this.#Ee?.frame.close(), this.#Ee = null;
   }
   /** Reject captures whose replies would be lost when the Worker is rebuilt. */
-  #zt(e) {
-    for (const i of this.#Ue.values())
-      i.reject(new Error(e));
+  #Xt(e) {
+    for (const t of this.#Ue.values())
+      t.reject(new Error(e));
     this.#Ue.clear();
   }
   start() {
-    if (!(this.#x || this.#G || this.#U) && (this.#ae++, this.#x = !0, this.#ai(), !!this.#Se())) {
+    if (!(this.#T || this.#G || this.#U) && (this.#ae++, this.#T = !0, this.#ai(), !!this.#Se())) {
       if (this.#Ci(), this.#ot(), this.#di()) {
         this.#m?.postMessage({
           type: "enabled",
           enabled: !0
-        }), this.#v === "active" && this.#Xe();
+        }), this.#v === "active" && this.#ze();
         return;
       }
-      this.#Xe(), (this.#T?.interlaced ?? !0) && this.#ze();
+      this.#ze(), (this.#b?.interlaced ?? !0) && this.#Xe();
     }
   }
   /** Take the deinterlaced picture away, leaving the element's own showing. */
   stop() {
-    this.#ae++, this.#x && (this.#x = !1, this.#o.cancel(), this.encodedVideo?.suspend(), this.#jt(), this.#Dt(), this.#g = 0, this.#a = null, this.#Z(!1), this.#ie(), this.#m?.postMessage({
+    this.#ae++, this.#T && (this.#T = !1, this.#o.cancel(), this.encodedVideo?.suspend(), this.#jt(), this.#Rt(), this.#x = 0, this.#a = null, this.#Z(!1), this.#ie(), this.#m?.postMessage({
       type: "enabled",
       enabled: !1
     }));
   }
   destroy() {
     if (!this.#G) {
-      this.#G = !0, this.#Ze = !1, this.stop(), this.#m?.postMessage({ type: "destroy" }), this.#m?.terminate(), this.#m = null, this.#ie(), this.#zt("the deinterlacer was destroyed"), this.#p?.removeEventListener(
+      this.#G = !0, this.#Ze = !1, this.stop(), this.#m?.postMessage({ type: "destroy" }), this.#m?.terminate(), this.#m = null, this.#ie(), this.#Xt("the deinterlacer was destroyed"), this.#p?.removeEventListener(
         "visibilitychange",
-        this.#St
+        this.#_t
       ), this.#p = null, this.#R?.disconnect(), this.#i.removeEventListener(
         "webglcontextlost",
         this.#ci
       ), this.#o.destroy(), this.encodedVideo?.destroy(), this.#e.removeEventListener("emptied", this.#Ai), this.#e.removeEventListener("resize", this.#ni), this.#e.removeEventListener("pause", this.#ne), this.#e.removeEventListener("ended", this.#ne), this.#e.removeEventListener("seeking", this.#li), this.#e.removeEventListener("seeked", this.#ne), this.#e.removeEventListener("ratechange", this.#ne), this.#Pi();
       for (const e of this.#A) this.#t.deleteTexture(e);
-      this.#A = [], this.#He(), this.#at();
+      this.#A = [], this.#He(), this.#kt();
       for (const e of [
         ...this.#Ke,
-        ...this.#Te.map(({ q: i }) => i)
+        ...this.#Te.map(({ q: t }) => t)
       ])
         this.#t.deleteQuery(e);
-      this.#Ke.length = 0, this.#Te.length = 0, this.#r?.destroy(), this.#r = null, this.#Me !== null && (de(this.#Me), this.#Me = null), this.#t.deleteProgram(this.#d), this.#t.deleteProgram(this.#b), this.#t.getExtension("WEBGL_lose_context")?.loseContext();
+      this.#Ke.length = 0, this.#Te.length = 0, this.#r?.destroy(), this.#r = null, this.#Me !== null && (de(this.#Me), this.#Me = null), this.#t.deleteProgram(this.#d), this.#t.deleteProgram(this.#g), this.#t.getExtension("WEBGL_lose_context")?.loseContext();
     }
   }
   /**
@@ -2081,34 +2081,34 @@ class ot extends EventTarget {
     if (this.#v === "starting" || this.#v === "failed")
       return createImageBitmap(this.#e);
     const e = this.#a;
-    if (this.#F && (!this.#x || this.#U || !e))
+    if (this.#F && (!this.#T || this.#U || !e))
       return Promise.reject(new Error("no rendered picture is available"));
-    if (!this.#x || this.#U || !e)
+    if (!this.#T || this.#U || !e)
       return createImageBitmap(this.#e);
     e.kind === "texture" ? this.#At(e.texture, e.flip, !1) : this.#re(e.flush, e.second, null, !1);
-    const i = this.#e.videoWidth, t = this.#e.videoHeight;
-    return i > 0 && t > 0 && (i !== this.#i.width || t !== this.#i.height) ? createImageBitmap(this.#i, {
-      resizeWidth: i,
-      resizeHeight: t,
+    const t = this.#e.videoWidth, i = this.#e.videoHeight;
+    return t > 0 && i > 0 && (t !== this.#i.width || i !== this.#i.height) ? createImageBitmap(this.#i, {
+      resizeWidth: t,
+      resizeHeight: i,
       resizeQuality: "high"
     }) : createImageBitmap(this.#i);
   }
-  addEventListener(e, i, t) {
-    super.addEventListener(e, i, t);
+  addEventListener(e, t, i) {
+    super.addEventListener(e, t, i);
   }
-  removeEventListener(e, i, t) {
-    super.removeEventListener(e, i, t);
+  removeEventListener(e, t, i) {
+    super.removeEventListener(e, t, i);
   }
-  #Xe() {
-    this.#F || !this.#x || this.#o.request(this.#xi);
+  #ze() {
+    this.#F || !this.#T || this.#o.request(this.#xi);
   }
   /** Copy the element's playback state for seek and presentation timing decisions. */
-  #Tt() {
+  #xt() {
     const e = [];
-    for (let i = 0; i < this.#e.buffered.length; i++)
+    for (let t = 0; t < this.#e.buffered.length; t++)
       e.push({
-        start: this.#e.buffered.start(i),
-        end: this.#e.buffered.end(i)
+        start: this.#e.buffered.start(t),
+        end: this.#e.buffered.end(t)
       });
     return {
       currentTime: this.#e.currentTime,
@@ -2123,23 +2123,23 @@ class ot extends EventTarget {
     };
   }
   /** Keep one frame in flight and the newest one waiting, staying close to the audio clock. */
-  #pi(e, i, t) {
+  #pi(e, t, i) {
     let s;
     try {
-      s = t?.clone() ?? new VideoFrame(this.#e, {
-        timestamp: Math.max(0, Math.round(i.mediaTime * 1e6))
+      s = i?.clone() ?? new VideoFrame(this.#e, {
+        timestamp: Math.max(0, Math.round(t.mediaTime * 1e6))
       });
     } catch (o) {
       const h = o instanceof Error ? o.message : String(o);
-      this.#ee === "auto" && !this.#Ye && !this.#ke ? (this.#tt(), this.#st(e, i)) : this.#Ge(h);
+      this.#ee === "auto" && !this.#Ye && !this.#ke ? (this.#tt(), this.#st(e, t)) : this.#Ge(h);
       return;
     }
     const r = {
       id: ++this.#ui,
       frame: s,
       now: e,
-      metadata: i,
-      video: this.#Tt()
+      metadata: t,
+      video: this.#xt()
     };
     if (this.#Le) {
       this.#Ee?.frame.close(), this.#Ee = r;
@@ -2149,13 +2149,13 @@ class ot extends EventTarget {
   }
   /** Transfer the selected frame once the Worker has released the previous input. */
   #Wt(e) {
-    const i = this.#m;
-    if (!i || this.#v !== "active") {
+    const t = this.#m;
+    if (!t || this.#v !== "active") {
       e.frame.close();
       return;
     }
     this.#Le = !0;
-    const t = {
+    const i = {
       type: "frame",
       id: e.id,
       frame: e.frame,
@@ -2163,35 +2163,35 @@ class ot extends EventTarget {
       video: e.video
     };
     try {
-      i.postMessage(t, [e.frame]);
+      t.postMessage(i, [e.frame]);
     } catch (s) {
       this.#Le = !1, e.frame.close();
       const r = s instanceof Error ? s.message : String(s);
       this.#ee === "auto" && !this.#Ye && !this.#ke ? (this.#tt(), this.#st(e.now, e.metadata)) : this.#Ge(r);
     }
   }
-  #vi(e, i, t) {
-    this.#Me == null && (this.#Me = ue(this.#t, "20px monospace")), me(this.#Me, e, i, t, this.#D, this.#C, 20);
+  #vi(e, t, i) {
+    this.#Me == null && (this.#Me = ue(this.#t, "20px monospace")), me(this.#Me, e, t, i, this.#D, this.#C, 20);
   }
   #Ht(e) {
     if (this.#xe == null || this.#Te.length > 30)
       return;
-    const i = this.#Ke.pop() ?? this.#t.createQuery();
-    return this.#t.beginQuery(this.#xe.TIME_ELAPSED_EXT, i), this.#Te.push({ q: i, isField: e }), i;
+    const t = this.#Ke.pop() ?? this.#t.createQuery();
+    return this.#t.beginQuery(this.#xe.TIME_ELAPSED_EXT, t), this.#Te.push({ q: t, isField: e }), t;
   }
   #it(e) {
     this.#xe != null && (e != null && this.#t.endQuery(this.#xe.TIME_ELAPSED_EXT), this.#Te = this.#Te.filter(
-      ({ q: i, isField: t }) => {
-        if (this.#t.getQueryParameter(i, this.#t.QUERY_RESULT_AVAILABLE)) {
-          const s = this.#t.getQueryParameter(i, this.#t.QUERY_RESULT);
-          return t ? (this.#Oe += s, this.#Fe++) : (this.#Ne += s, this.#ye++), this.#Ke.push(i), !1;
+      ({ q: t, isField: i }) => {
+        if (this.#t.getQueryParameter(t, this.#t.QUERY_RESULT_AVAILABLE)) {
+          const s = this.#t.getQueryParameter(t, this.#t.QUERY_RESULT);
+          return i ? (this.#Oe += s, this.#Fe++) : (this.#Ne += s, this.#ye++), this.#Ke.push(t), !1;
         }
         return !0;
       }
     ));
   }
   #Q() {
-    this.#X = null, this.#z = 0, this.#De = !1;
+    this.#z = null, this.#X = 0, this.#De = !1;
   }
   /**
    * Give the frame being filtered its phase from the cycle seen before the
@@ -2199,14 +2199,14 @@ class ot extends EventTarget {
    * needs it.
    */
   #Vt(e) {
-    if (this.#z === 0 || this.#X === null) return;
-    const i = e - this.#X.mediaTime;
-    if (i < 0 || i > Qe) {
+    if (this.#X === 0 || this.#z === null) return;
+    const t = e - this.#z.mediaTime;
+    if (t < 0 || t > Qe) {
       this.#Q();
       return;
     }
-    const t = this.#z === _ && !this.#De ? Ze : (this.#X.phase - 1 + Math.round(i / j)) % I + 1;
-    this.#Re = this.#S = { phase: t, run: P }, this.#ce = 0, this.#r?.seed(t, P), this.#z--, this.#z === 0 && (this.#De = !1);
+    const i = this.#X === _ && !this.#De ? Ze : (this.#z.phase - 1 + Math.round(t / j)) % I + 1;
+    this.#Re = this.#S = { phase: i, run: P }, this.#ce = 0, this.#r?.seed(i, P), this.#X--, this.#X === 0 && (this.#De = !1);
   }
   /**
    * Whether this frame is not the one that follows the last one seen.
@@ -2216,18 +2216,18 @@ class ot extends EventTarget {
    * media-time jump that keeps painting smoothly (MSE splice, live gap)
    * is exactly the discontinuity VideoFrames cannot see.
    */
-  #$t(e, i) {
-    const t = e.mediaTime - this.#J;
-    return i || e.mozTiming?.discontinuity === !0 || t < 0 || t > Ie;
+  #$t(e, t) {
+    const i = e.mediaTime - this.#J;
+    return t || e.mozTiming?.discontinuity === !0 || i < 0 || i > Ie;
   }
   #W() {
     this.#S = T, this.#Re = T, this.#ce = 0, this.#$ = !1, this.#r?.reset();
   }
   /** Detect the pulldown phase of the frame being filtered on the GPU. */
   #Ei() {
-    const { prev: e, cur: i, next: t } = this.#ii(!1), s = this.#A[e], r = this.#A[i], o = this.#A[t];
+    const { prev: e, cur: t, next: i } = this.#ii(!1), s = this.#A[e], r = this.#A[t], o = this.#A[i];
     if (!s || !r || !o) return;
-    const h = this.#T?.topFieldFirst !== !1 ? 0 : 1;
+    const h = this.#b?.topFieldFirst !== !1 ? 0 : 1;
     this.#r?.detect(r, o, h), this.#r?.measureComb(s, r, h);
   }
   /**
@@ -2238,24 +2238,24 @@ class ot extends EventTarget {
   #wi() {
     const e = this.#r?.poll() ?? null;
     e !== null && (this.#Re = e, this.#ce = e.age), this.#ce++;
-    const { phase: i, run: t } = this.#Re;
-    i === 0 || this.#ce > Math.ceil(I * Math.max(1, this.#e.playbackRate)) ? this.#S = T : this.#S = {
-      phase: (i - 1 + this.#ce) % I + 1,
-      run: t
+    const { phase: t, run: i } = this.#Re;
+    t === 0 || this.#ce > Math.ceil(I * Math.max(1, this.#e.playbackRate)) ? this.#S = T : this.#S = {
+      phase: (t - 1 + this.#ce) % I + 1,
+      run: i
     };
   }
   #bi(e) {
-    const i = [], t = this.#r?.metrics ?? new Float32Array(0);
+    const t = [], i = this.#r?.metrics ?? new Float32Array(0);
     for (let r = 0; r < E.phase; r++) {
-      const o = t[r * 4] ?? 0, h = t[r * 4 + 1] ?? 0, A = t[r * 4 + 2] ?? 0, l = t[r * 4 + 3] ?? 0;
-      i.push(
+      const o = i[r * 4] ?? 0, h = i[r * 4 + 1] ?? 0, A = i[r * 4 + 2] ?? 0, l = i[r * 4 + 3] ?? 0;
+      t.push(
         `${o.toFixed(3)},${h.toString().padStart(4)},${A.toFixed(3)},${l.toFixed(4)}`
       );
     }
     const s = this.#Je.map((r, o) => `${o === 0 ? "-" : o}:${r}`).join(" ");
     return `frame=${e} phase=${this.#S.phase} run=${this.#S.run} known=${this.#Re.phase}/${this.#Re.run} age=${this.#ce} ${this.#$ ? "film" : "video"} period=${this.#y.toFixed(3)}
-${i.join(" ")}
-${s} dropped:${this.#pt}`;
+${t.join(" ")}
+${s} dropped:${this.#mt}`;
   }
   /**
    * A timestamp taken on `origin`'s clock, expressed on this realm's.
@@ -2267,9 +2267,9 @@ ${s} dropped:${this.#pt}`;
    * large numbers, their difference is not, and doing it the other way round
    * would spend the precision the schedule is measured in.
    */
-  #yt(e, i) {
-    const t = i - performance.timeOrigin;
-    return Number.isFinite(t) && t !== 0 ? e + t : e;
+  #Tt(e, t) {
+    const i = t - performance.timeOrigin;
+    return Number.isFinite(i) && i !== 0 ? e + i : e;
   }
   /**
    * When this frame reaches the screen, on the clock this renderer draws by.
@@ -2282,34 +2282,34 @@ ${s} dropped:${this.#pt}`;
    * Those fall back to the moment the frame was taken in hand, which is this
    * renderer's own clock and always valid.
    */
-  #gi(e, i) {
-    const t = e.expectedDisplayTime;
-    if (!Number.isFinite(t) || t <= 0 || !Number.isFinite(e.timeOrigin)) return i;
-    const s = this.#yt(t, e.timeOrigin), r = Ve * Math.max(this.#M, this.#y);
-    return s < i - r || s > i + r ? i : s;
+  #gi(e, t) {
+    const i = e.expectedDisplayTime;
+    if (!Number.isFinite(i) || i <= 0 || !Number.isFinite(e.timeOrigin)) return t;
+    const s = this.#Tt(i, e.timeOrigin), r = Ve * Math.max(this.#M, this.#y);
+    return s < t - r || s > t + r ? t : s;
   }
-  #xi = (e, i) => {
-    if (!this.#x || this.#U) return;
-    this.#_t();
-    const t = this.#yt(e, i.timeOrigin), { frame: s, ...r } = i;
+  #xi = (e, t) => {
+    if (!this.#T || this.#U) return;
+    this.#Mt();
+    const i = this.#Tt(e, t.timeOrigin), { frame: s, ...r } = t;
     this.#ve = s ?? this.#e;
     try {
-      this.#Ti(t, r, s);
+      this.#Ti(i, r, s);
     } finally {
       this.#ve = this.#e;
     }
-    this.#Xe();
+    this.#ze();
   };
   /**
    * Take a frame from either acquisition path into the selected renderer.
    * `now` is the ingestion time on this realm's clock.
    */
-  #Ti(e, i, t) {
+  #Ti(e, t, i) {
     if (this.#v === "active") {
-      this.#pi(e, i, t);
+      this.#pi(e, t, i);
       return;
     }
-    this.#v !== "starting" && this.#st(e, i);
+    this.#v !== "starting" && this.#st(e, t);
   }
   /**
    * @internal Feed Worker input through the same history and rendering decisions
@@ -2317,50 +2317,50 @@ ${s} dropped:${this.#pt}`;
    * The metadata's display time stays on the page's clock and is converted
    * using the accompanying timeOrigin.
    */
-  ingestExternalFrame(e, i, t) {
-    this.#ve = t;
+  ingestExternalFrame(e, t, i) {
+    this.#ve = i;
     try {
-      this.#st(e, i);
+      this.#st(e, t);
     } finally {
       this.#ve = this.#e;
     }
   }
   /** Take one input into the shared history and decide its YADIF or IVTC presentation. */
-  #st(e, i) {
-    const t = this.#ae;
-    if (this.#se(t) && (this.#yi(i.mediaTime), !!this.#se(t) && i.width > 0 && i.height > 0)) {
+  #st(e, t) {
+    const i = this.#ae;
+    if (this.#se(i) && (this.#yi(t.mediaTime), !!this.#se(i) && t.width > 0 && t.height > 0)) {
       let s = !1;
       if (!this.#Be && this.#e.seeking) {
         const c = this.#e.buffered, v = this.#y >= Q ? this.#y / 1e3 : U / 1e3;
         for (let w = 0; w < c.length; w++)
-          if (i.mediaTime >= c.start(w) && i.mediaTime < c.end(w) && Math.abs(i.mediaTime - this.#e.currentTime) <= v) {
+          if (t.mediaTime >= c.start(w) && t.mediaTime < c.end(w) && Math.abs(t.mediaTime - this.#e.currentTime) <= v) {
             s = !0;
             break;
           }
       }
-      if (s && (this.#Be = !0), (this.#D === 0 || this.#C === 0) && this.#si(i.width, i.height), !this.#se(t)) return;
-      if (this.#T && !this.#T.interlaced) {
+      if (s && (this.#Be = !0), (this.#D === 0 || this.#C === 0) && this.#si(t.width, t.height), !this.#se(i)) return;
+      if (this.#b && !this.#b.interlaced) {
         const c = performance.now();
         this.#Jt(c), this.#je = c;
-        const v = this.#$t(i, s);
-        v && this.#Q(), this.#Kt(i.presentedFrames, v), this.#J = i.mediaTime, this.#Qe = i.presentedFrames, this.#Si(), this.#we += performance.now() - c, this.#te++, this.#le++, this.#ei(c);
+        const v = this.#$t(t, s);
+        v && this.#Q(), this.#Kt(t.presentedFrames, v), this.#J = t.mediaTime, this.#Qe = t.presentedFrames, this.#Si(), this.#we += performance.now() - c, this.#te++, this.#le++, this.#ei(c);
         return;
       }
-      const r = i.mediaTime - this.#J, o = i.mozTiming, h = this.#$t(i, s);
-      h && (this.#Q(), this.#g = 0, this.#y = 0, this.#B.discontinuities++, this.#P(), this.#W());
-      const A = this.#Kt(i.presentedFrames, h);
-      if (this.#g > 0 && i.mediaTime === this.#J && (!o || i.presentedFrames === this.#Qe))
+      const r = t.mediaTime - this.#J, o = t.mozTiming, h = this.#$t(t, s);
+      h && (this.#Q(), this.#x = 0, this.#y = 0, this.#B.discontinuities++, this.#P(), this.#W());
+      const A = this.#Kt(t.presentedFrames, h);
+      if (this.#x > 0 && t.mediaTime === this.#J && (!o || t.presentedFrames === this.#Qe))
         return;
-      const l = this.#z === _ && !this.#De;
+      const l = this.#X === _ && !this.#De;
       if (!h && !l) {
         const c = o?.periodMs ?? 0;
         c > 0 ? this.#Qt(
           c * (this.#e.playbackRate || 1) / 1e3,
           1
-        ) : this.#g > 0 && r > 0 && this.#Qt(r, A + 1);
+        ) : this.#x > 0 && r > 0 && this.#Qt(r, A + 1);
       }
       const a = this.#J;
-      this.#J = i.mediaTime, this.#Qe = i.presentedFrames;
+      this.#J = t.mediaTime, this.#Qe = t.presentedFrames;
       const f = performance.now();
       this.#Jt(f), this.#je = f;
       const d = performance.now(), u = this.#Ht(!1);
@@ -2372,21 +2372,21 @@ ${s} dropped:${this.#pt}`;
             `film detector unavailable: ${c instanceof Error ? c.message : String(c)}`
           );
         }
-      if (!this.#se(t)) {
+      if (!this.#se(i)) {
         this.#G || this.#it(u);
         return;
       }
       if (this.#k && !this.#ue) {
-        if (this.#g === b && A === 0)
+        if (this.#x === b && A === 0)
           try {
-            this.#wi(), this.#Ei(), this.#Vt(i.mediaTime);
+            this.#wi(), this.#Ei(), this.#Vt(t.mediaTime);
           } catch (c) {
             this.#et(
               `film detection failed: ${c instanceof Error ? c.message : String(c)}`
             );
           }
-        else if (A > 0 && this.#g === b && this.#X !== null) {
-          this.#W(), this.#z !== _ && (this.#z = _, this.#De = !0);
+        else if (A > 0 && this.#x === b && this.#z !== null) {
+          this.#W(), this.#X !== _ && (this.#X = _, this.#De = !0);
           try {
             this.#Vt(a + j);
           } catch (c) {
@@ -2396,41 +2396,41 @@ ${s} dropped:${this.#pt}`;
           }
         } else
           this.#W();
-        this.#Je[this.#S.phase] = (this.#Je[this.#S.phase] ?? 0) + 1, this.#$ = this.#S.phase !== 0 && this.#S.run >= P, this.#$ && this.#z === 0 && (this.#X = {
-          mediaTime: i.mediaTime,
+        this.#Je[this.#S.phase] = (this.#Je[this.#S.phase] ?? 0) + 1, this.#$ = this.#S.phase !== 0 && this.#S.run >= P, this.#$ && this.#X === 0 && (this.#z = {
+          mediaTime: t.mediaTime,
           phase: this.#S.phase
-        }), this.#V && (this.#Ut = this.#bi(i.presentedFrames));
+        }), this.#V && (this.#Ut = this.#bi(t.presentedFrames));
       }
-      if (!this.#se(t)) {
+      if (!this.#se(i)) {
         this.#G || this.#it(u);
         return;
       }
-      const p = this.#gi(i, e) + this.#M;
+      const p = this.#gi(t, e) + this.#M;
       if (this.#$)
         if (this.#rt()) {
           const c = this.#S.phase;
-          if (c === X)
-            this.#pt++, this.#H++;
+          if (c === z)
+            this.#mt++, this.#H++;
           else {
-            const v = this.#y * I / $e, w = this.#Rt(1, e, v), x = Ye[c] ?? 0, Ae = w || this.#N === null ? p + v : p + x * this.#y;
+            const v = this.#y * I / $e, w = this.#Ft(1, e, v), x = Ye[c] ?? 0, Ae = w || this.#N === null ? p + v : p + x * this.#y;
             this.#nt(
               "film",
               !1,
-              this.#Ft("film", Ae, v),
+              this.#yt("film", Ae, v),
               v
             );
           }
         } else
           this.#re(!1, !1, null);
       else if (this.#K && this.#rt()) {
-        const c = this.#y / 2, w = this.#Rt(2, e, c) || this.#N === null ? p + c * 2 : p, x = this.#Ft("field", w, c);
+        const c = this.#y / 2, w = this.#Ft(2, e, c) || this.#N === null ? p + c * 2 : p, x = this.#yt("field", w, c);
         this.#nt("field", !1, x, c), this.#nt("field", !0, x + c, c);
       } else if (this.#rt()) {
-        const c = this.#y, w = this.#Rt(1, e, c) || this.#N === null ? p + c : p;
+        const c = this.#y, w = this.#Ft(1, e, c) || this.#N === null ? p + c : p;
         this.#nt(
           "frame",
           !1,
-          this.#Ft("frame", w, c),
+          this.#yt("frame", w, c),
           c
         ) || (this.#B.late++, this.#re(!1, !1, null));
       } else
@@ -2442,24 +2442,24 @@ ${s} dropped:${this.#pt}`;
     }
   }
   #se(e) {
-    return !this.#G && this.#x && e === this.#ae;
+    return !this.#G && this.#T && e === this.#ae;
   }
   #yi(e) {
-    const i = this.#ae;
-    let t;
+    const t = this.#ae;
+    let i;
     for (let o = this.#pe.length - 1; o >= 0; o--) {
       const h = this.#pe[o];
       if (h.start <= e + 1e-6) {
-        t = h;
+        i = h;
         break;
       }
     }
-    if (t?.codedSize && (t.codedSize.width !== this.#D || t.codedSize.height !== this.#C) && this.#si(t.codedSize.width, t.codedSize.height), !this.#se(i)) return;
-    const s = t?.scan;
-    if (!s || this.#T?.interlaced === s.interlaced && this.#T.topFieldFirst === s.topFieldFirst)
+    if (i?.codedSize && (i.codedSize.width !== this.#D || i.codedSize.height !== this.#C) && this.#si(i.codedSize.width, i.codedSize.height), !this.#se(t)) return;
+    const s = i?.scan;
+    if (!s || this.#b?.interlaced === s.interlaced && this.#b.topFieldFirst === s.topFieldFirst)
       return;
-    const r = this.#T?.interlaced;
-    this.#T = s, this.#X === null && (this.#g = 0), this.#P(), this.#Se() && (r !== s.interlaced && this.#X === null && (this.#y = 0), s.interlaced && (this.#F || this.#v === "main") ? this.#ze() : this.#Dt(), this.#W(), s.interlaced && r === !1 && this.#X !== null && (this.#z = _, this.#De = !1));
+    const r = this.#b?.interlaced;
+    this.#b = s, this.#z === null && (this.#x = 0), this.#P(), this.#Se() && (r !== s.interlaced && this.#z === null && (this.#y = 0), s.interlaced && (this.#F || this.#v === "main") ? this.#Xe() : this.#Rt(), this.#W(), s.interlaced && r === !1 && this.#z !== null && (this.#X = _, this.#De = !1));
   }
   /**
    * Whether pictures are being filtered ahead of time and queued, rather than
@@ -2470,7 +2470,7 @@ ${s} dropped:${this.#pt}`;
    * frames go by, since until then there is no idea how long a frame lasts.
    */
   #rt() {
-    return this.#wt && this.#y > 0 && this.#h.length === y;
+    return this.#Et && this.#y > 0 && this.#h.length === y;
   }
   /**
    * How long a frame lasts in wall time, kept as a smoothed estimate.
@@ -2483,9 +2483,9 @@ ${s} dropped:${this.#pt}`;
    * half a frame late and hold the picture through a refresh it should have
    * moved in.
    */
-  #Qt(e, i) {
-    const s = e * 1e3 / (this.#e.playbackRate || 1) / i;
-    s < Q || s > U || (this.#y = this.#y > 0 && s > this.#y * Xe ? this.#y + (s - this.#y) * Ne : s);
+  #Qt(e, t) {
+    const s = e * 1e3 / (this.#e.playbackRate || 1) / t;
+    s < Q || s > U || (this.#y = this.#y > 0 && s > this.#y * ze ? this.#y + (s - this.#y) * Ne : s);
   }
   /**
    * Filter one field into an output texture and put it in the queue.
@@ -2495,20 +2495,20 @@ ${s} dropped:${this.#pt}`;
    * held as pictures. What is queued after that is a copy waiting for a
    * moment, which no later frame can take away.
    */
-  #nt(e, i, t, s) {
+  #nt(e, t, i, s) {
     const r = this.#Zt();
     if (r === null) return !1;
     const o = this.#h[r];
     if (!o) return !1;
     for (this.#c = r; this.#s.length > 0 && this.#s[0]?.slot === r; )
       this.#s.shift(), this.#B.late++;
-    this.#re(!1, i, o.framebuffer);
+    this.#re(!1, t, o.framebuffer);
     const h = {
       slot: r,
-      at: t,
+      at: i,
       duration: s,
       cadence: e,
-      phase: e === "film" ? this.#S.phase : e === "field" ? i ? 2 : 1 : 0,
+      phase: e === "film" ? this.#S.phase : e === "field" ? t ? 2 : 1 : 0,
       droppedBefore: this.#H
     };
     return this.#H = 0, this.#s.push(h), this.#N = h, !0;
@@ -2520,32 +2520,32 @@ ${s} dropped:${this.#pt}`;
    * restarts from `ideal` when the gap has grown to a whole picture or the
    * cadence has changed. (otya)
    */
-  #Ft(e, i, t) {
-    if (!(t > 0)) return i;
+  #yt(e, t, i) {
+    if (!(i > 0)) return t;
     const s = this.#N;
     if (s !== null && s.cadence === e) {
-      const r = s.at + s.duration, o = i - r;
-      if (Math.abs(o) < t) {
+      const r = s.at + s.duration, o = t - r;
+      if (Math.abs(o) < i) {
         const h = Math.max(
           -Z,
-          Math.min(Z, o * ze)
+          Math.min(Z, o * Xe)
         );
         return r + h;
       }
     }
     s !== null && this.#B.resynced++;
-    for (let r = this.#s.at(-1); r && r.at >= i; )
+    for (let r = this.#s.at(-1); r && r.at >= t; )
       this.#s.pop(), this.#B.late++, r = this.#s.at(-1);
-    return i;
+    return t;
   }
   /** Make room without treating ordinary capacity pressure as clock divergence. */
-  #Rt(e, i, t) {
-    const s = this.#s.at(-1), r = (z + 1) * Math.max(this.#M, t);
-    if (s && s.at - i > r)
+  #Ft(e, t, i) {
+    const s = this.#s.at(-1), r = (X + 1) * Math.max(this.#M, i);
+    if (s && s.at - t > r)
       return this.#P(), this.#B.queueResetted++, !0;
     const o = Math.max(
       0,
-      this.#s.length + e - z
+      this.#s.length + e - X
     );
     let h = 0, A = 0;
     for (; A < o; ) {
@@ -2558,31 +2558,31 @@ ${s} dropped:${this.#pt}`;
   }
   /** Select an output whose pixels are not still represented by the canvas or queue. */
   #Zt() {
-    const e = this.#a?.kind === "texture" ? this.#a.texture : null, i = new Set(this.#s.map(({ slot: s }) => s));
+    const e = this.#a?.kind === "texture" ? this.#a.texture : null, t = new Set(this.#s.map(({ slot: s }) => s));
     for (let s = 1; s <= y; s++) {
       const r = (this.#c + s) % y, o = this.#h[r];
-      if (o && o.texture !== e && !i.has(r))
+      if (o && o.texture !== e && !t.has(r))
         return r;
     }
-    const t = this.#s[0];
-    if (t) {
-      const s = this.#h[t.slot];
-      if (s && s.texture !== e) return t.slot;
+    const i = this.#s[0];
+    if (i) {
+      const s = this.#h[i.slot];
+      if (s && s.texture !== e) return i.slot;
     }
     return null;
   }
   /** The loop that puts filtered fields up, and the only thing that draws. */
-  #ze() {
-    this.#l === null && (!this.#x || this.#U || (this.#I = 0, this.#l = this.#Ce(this.#Mt)));
+  #Xe() {
+    this.#l === null && (!this.#T || this.#U || (this.#I = 0, this.#l = this.#Ce(this.#Dt)));
   }
-  #Dt() {
+  #Rt() {
     this.#ht(this.#l), this.#l = null, this.#P();
   }
-  #Mt = (e) => {
-    if (this.#l = null, !this.#x || this.#U) return;
+  #Dt = (e) => {
+    if (this.#l = null, !this.#T || this.#U) return;
     this.#Fi(e);
-    const i = this.#ae;
-    this.#o.flush(e), this.#se(i) && (this.#v === "main" && this.#Di(this.#_, e), this.#l = this.#Ce(this.#Mt));
+    const t = this.#ae;
+    this.#o.flush(e), this.#se(t) && (this.#v === "main" && this.#Di(this.#_, e), this.#l = this.#Ce(this.#Dt));
   };
   /**
    * Fit a grid of refreshes (period and phase) to the animation frames. rAF
@@ -2591,14 +2591,14 @@ ${s} dropped:${this.#pt}`;
    * compares against. A frame far off the grid restarts it. (otya)
    */
   #Fi(e) {
-    const i = e - this.#I;
+    const t = e - this.#I;
     this.#I = e;
-    const t = Math.max(1, Math.round(i / this.#M)), s = this.#_ + t * this.#M, r = e - s;
-    if (this.#_ === 0 || i <= 0 || i > U || Math.abs(r) > this.#M / 4) {
-      i >= 1 && i <= U && (this.#M = i), this.#_ = e;
+    const i = Math.max(1, Math.round(t / this.#M)), s = this.#_ + i * this.#M, r = e - s;
+    if (this.#_ === 0 || t <= 0 || t > U || Math.abs(r) > this.#M / 4) {
+      t >= 1 && t <= U && (this.#M = t), this.#_ = e;
       return;
     }
-    this.#M += r / t * We, this.#_ = s + r * He;
+    this.#M += r / i * We, this.#_ = s + r * He;
   }
   /**
    * Where animation frames come from, and the clock their timestamps carry.
@@ -2614,8 +2614,8 @@ ${s} dropped:${this.#pt}`;
     const e = this.#F;
     if (e)
       return { frames: e, origin: performance.timeOrigin };
-    const i = this.#n.ownerDocument?.defaultView ?? this.#e.ownerDocument?.defaultView ?? null;
-    return i === null ? { frames: qe, origin: performance.timeOrigin } : { frames: i, origin: i.performance.timeOrigin };
+    const t = this.#n.ownerDocument?.defaultView ?? this.#e.ownerDocument?.defaultView ?? null;
+    return t === null ? { frames: qe, origin: performance.timeOrigin } : { frames: t, origin: t.performance.timeOrigin };
   }
   /**
    * Ask the current source for one frame, on this module's clock.
@@ -2627,10 +2627,10 @@ ${s} dropped:${this.#pt}`;
    * the origin captured here is the right one however often the owner moves.
    */
   #Ce(e) {
-    const { frames: i, origin: t } = this.#Yt(), s = i.requestAnimationFrame(
-      (r) => e(this.#yt(r, t))
+    const { frames: t, origin: i } = this.#Yt(), s = t.requestAnimationFrame(
+      (r) => e(this.#Tt(r, i))
     );
-    return { frames: i, handle: s };
+    return { frames: t, handle: s };
   }
   /** Cancel a pending animation frame through the source that issued it. */
   #ht(e) {
@@ -2651,36 +2651,36 @@ ${s} dropped:${this.#pt}`;
    * which no adoption changes. Only the refresh grid starts again, because a
    * grid describes one compositor and this is a different one.
    */
-  #_t() {
+  #Mt() {
     if (this.#F) return;
     this.#Ri();
-    const { frames: e } = this.#Yt(), i = this.#l !== null && this.#l.frames !== e, t = this.#f !== null && this.#f.frames !== e;
-    !i && !t || (this.#I = 0, i && (this.#ht(this.#l), this.#l = this.#Ce(this.#Mt)), t && (this.#ht(this.#f), this.#f = this.#Ce(this.#Ct)));
+    const { frames: e } = this.#Yt(), t = this.#l !== null && this.#l.frames !== e, i = this.#f !== null && this.#f.frames !== e;
+    !t && !i || (this.#I = 0, t && (this.#ht(this.#l), this.#l = this.#Ce(this.#Dt)), i && (this.#ht(this.#f), this.#f = this.#Ce(this.#St)));
   }
   /** Watch the current document for visibility changes and DOM adoption. */
   #Ri() {
     const e = this.#F ? null : this.#n.ownerDocument ?? null;
     e !== this.#p && (this.#p?.removeEventListener(
       "visibilitychange",
-      this.#St
-    ), this.#p = e, e?.addEventListener("visibilitychange", this.#St), this.#R?.disconnect(), e && this.#R?.observe(e, { childList: !0, subtree: !0 }));
+      this.#_t
+    ), this.#p = e, e?.addEventListener("visibilitychange", this.#_t), this.#R?.disconnect(), e && this.#R?.observe(e, { childList: !0, subtree: !0 }));
   }
-  #St = () => {
-    this.#G || this.#_t();
+  #_t = () => {
+    this.#G || this.#Mt();
   };
   /** Deliver faster-playback captures even when a Worker owns the drawing loop. */
   #ot() {
-    this.#F || this.#f !== null || !this.#o.captureDriven || !this.#x || this.#U || (this.#f = this.#Ce(this.#Ct));
+    this.#F || this.#f !== null || !this.#o.captureDriven || !this.#T || this.#U || (this.#f = this.#Ce(this.#St));
   }
   /** Cancel the page's pending capture delivery. */
   #jt() {
     this.#ht(this.#f), this.#f = null;
   }
   /** Flush captured pictures on the refresh that will present them. */
-  #Ct = (e) => {
-    if (this.#f = null, !this.#x || this.#U) return;
-    const i = this.#ae;
-    this.#o.flush(e), this.#se(i) && this.#o.captureDriven && (this.#f = this.#Ce(this.#Ct));
+  #St = (e) => {
+    if (this.#f = null, !this.#T || this.#U) return;
+    const t = this.#ae;
+    this.#o.flush(e), this.#se(t) && this.#o.captureDriven && (this.#f = this.#Ce(this.#St));
   };
   /**
    * Put up whichever filtered field belongs on the screen next.
@@ -2696,10 +2696,10 @@ ${s} dropped:${this.#pt}`;
    * so that the slip a cadence the refresh does not divide into must make
    * every so often happens once rather than flapping.
    */
-  #Di(e, i) {
-    const t = this.#M / 2, s = (A) => {
-      const l = A.at + this.#Pt(A) - e;
-      return l <= t - Y ? !0 : l > t + Y ? !1 : this.#Ve > 0;
+  #Di(e, t) {
+    const i = this.#M / 2, s = (A) => {
+      const l = A.at + this.#Ct(A) - e;
+      return l <= i - Y ? !0 : l > i + Y ? !1 : this.#Ve > 0;
     };
     for (; this.#s[1] && s(this.#s[1]); )
       this.#B.late++, this.#s.shift();
@@ -2708,12 +2708,12 @@ ${s} dropped:${this.#pt}`;
       r && this.#Mi(r, e);
       return;
     }
-    this.#s.shift(), this.#Ve = r.at + this.#Pt(r) - e, this.#oe = r;
+    this.#s.shift(), this.#Ve = r.at + this.#Ct(r) - e, this.#oe = r;
     const o = performance.now(), h = this.#Ht(!0);
-    this.#qt(r.slot), this.#it(h), this.#be += performance.now() - o, this.#le++, this.#V && this.#_i(r, i), this.#he = i;
+    this.#qt(r.slot), this.#it(h), this.#be += performance.now() - o, this.#le++, this.#V && this.#_i(r, t), this.#he = t;
   }
   /** How late a picture goes up: one picture, when the pictures after it are made. */
-  #Pt(e) {
+  #Ct(e) {
     return this.#O?.wants(e.cadence) ? e.duration : 0;
   }
   /**
@@ -2721,49 +2721,49 @@ ${s} dropped:${this.#pt}`;
    * refresh shows. Nothing is drawn where the two are not neighbours: a new
    * cadence, a gap, or a moment outside them.
    */
-  #Mi(e, i) {
-    const t = this.#O, s = this.#oe;
-    if (!t || !s || this.#F || s.cadence !== e.cadence || !t.wants(e.cadence))
+  #Mi(e, t) {
+    const i = this.#O, s = this.#oe;
+    if (!i || !s || this.#F || s.cadence !== e.cadence || !i.wants(e.cadence))
       return;
     const r = this.#h[s.slot], o = this.#h[e.slot], h = this.#a;
     if (!r || !o || h?.kind !== "texture" || h.texture !== r.texture)
       return;
     const A = e.at - s.at;
     if (A <= 0 || A > s.duration * 1.5) return;
-    const l = (i - this.#Pt(s) - s.at) / A;
+    const l = (t - this.#Ct(s) - s.at) / A;
     if (l <= 0 || l >= 1) return;
     const a = this.#t, f = performance.now(), d = this.#Pe ? this.#oi() : null, u = d?.framebuffer ?? null;
     let m = !1;
     try {
-      (this.#Y?.previous !== s || this.#Y.next !== e) && (t.pair(
+      (this.#Y?.previous !== s || this.#Y.next !== e) && (i.pair(
         a,
         r.texture,
         o.texture,
         this.#D,
         this.#C
-      ), this.#Y = { previous: s, next: e }), a.bindFramebuffer(a.FRAMEBUFFER, u), m = t.draw(a, l, this.#D, this.#C, u);
+      ), this.#Y = { previous: s, next: e }), a.bindFramebuffer(a.FRAMEBUFFER, u), m = i.draw(a, l, this.#D, this.#C, u);
     } catch (p) {
       console.warn("yadif: the interpolator failed", p), this.#O = null, this.#Y = null;
     }
-    m && (d && this.#Bt(d.texture, !1), this.#Z(!0), this.#Ae++, this.#be += performance.now() - f, this.#le++);
+    m && (d && this.#Pt(d.texture, !1), this.#Z(!0), this.#Ae++, this.#be += performance.now() - f, this.#le++);
   }
   /** Preserve upstream's opt-in presentation timing log in either renderer. */
-  #_i(e, i) {
-    const t = this.#he === 0 ? 0 : i - this.#he, s = t / this.#M, r = e.cadence === "film" ? `phase ${e.phase}` : e.cadence === "field" ? `field ${e.phase}` : "frame", o = e.phase === 0 ? "duplicate" : `phase ${X}`, h = e.droppedBefore > 0 ? `, ${o} dropped before it` + (e.droppedBefore > 1 ? ` (${e.droppedBefore})` : "") : "";
+  #_i(e, t) {
+    const i = this.#he === 0 ? 0 : t - this.#he, s = i / this.#M, r = e.cadence === "film" ? `phase ${e.phase}` : e.cadence === "field" ? `field ${e.phase}` : "frame", o = e.phase === 0 ? "duplicate" : `phase ${z}`, h = e.droppedBefore > 0 ? `, ${o} dropped before it` + (e.droppedBefore > 1 ? ` (${e.droppedBefore})` : "") : "";
     console.log(
-      `yadif: +${t.toFixed(2)} ms (${s.toFixed(2)} refreshes) ${e.cadence} ${r}, due ${(e.at - i).toFixed(2)} ms${h}`
+      `yadif: +${i.toFixed(2)} ms (${s.toFixed(2)} refreshes) ${e.cadence} ${r}, due ${(e.at - t).toFixed(2)} ms${h}`
     );
   }
   /** Copy one of the filtered pictures onto the canvas. */
   #qt(e) {
-    const i = this.#h[e];
-    i && this.#At(i.texture);
+    const t = this.#h[e];
+    t && this.#At(t.texture);
   }
   /** Put a progressive frame through unchanged, keeping one display surface. */
   #Si() {
     this.#ti();
     const e = this.#A[this.#L];
-    e && this.#At(e, !0), this.#X === null && (this.#g = 0);
+    e && this.#At(e, !0), this.#z === null && (this.#x = 0);
   }
   /** Apply visibility on the page; a Worker reports only the desired state. */
   #Z(e) {
@@ -2773,20 +2773,20 @@ ${s} dropped:${this.#pt}`;
     }
     this.#n.style.visibility = e ? "visible" : "hidden";
   }
-  #At(e, i = !1, t = !0) {
-    this.#Bt(e, i), this.#a = { kind: "texture", texture: e, flip: i }, this.#Z(!0), t && this.#Ae++;
+  #At(e, t = !1, i = !0) {
+    this.#Pt(e, t), this.#a = { kind: "texture", texture: e, flip: t }, this.#Z(!0), i && this.#Ae++;
   }
   /** Put a texture onto the canvas: through the scaler, or copied as it is. */
-  #Bt(e, i) {
-    const t = this.#t, s = this.#j, r = this.#Pe;
+  #Pt(e, t) {
+    const i = this.#t, s = this.#j, r = this.#Pe;
     if (s && r) {
-      t.bindFramebuffer(t.FRAMEBUFFER, null);
+      i.bindFramebuffer(i.FRAMEBUFFER, null);
       let o = !1;
       try {
         o = s.draw(
-          t,
-          e,
           i,
+          e,
+          t,
           this.#D,
           this.#C,
           r.width,
@@ -2801,7 +2801,7 @@ ${s} dropped:${this.#pt}`;
       if (o) return;
       this.#hi();
     }
-    t.bindFramebuffer(t.FRAMEBUFFER, null), t.useProgram(this.#b), t.activeTexture(t.TEXTURE0), t.bindTexture(t.TEXTURE_2D, e), t.uniform1i(this.#E, 0), t.uniform1i(this.#w, i ? 1 : 0), t.viewport(0, 0, this.#D, this.#C), t.drawArrays(t.TRIANGLES, 0, 3);
+    i.bindFramebuffer(i.FRAMEBUFFER, null), i.useProgram(this.#g), i.activeTexture(i.TEXTURE0), i.bindTexture(i.TEXTURE_2D, e), i.uniform1i(this.#E, 0), i.uniform1i(this.#w, t ? 1 : 0), i.viewport(0, 0, this.#D, this.#C), i.drawArrays(i.TRIANGLES, 0, 3);
   }
   /**
    * Account for the frames between this one and the last one seen.
@@ -2814,9 +2814,9 @@ ${s} dropped:${this.#pt}`;
    *
    * Returns how many frames were missed between the last one and this one.
    */
-  #Kt(e, i) {
-    let t = 0;
-    return this.#Ie !== 0 && !i && (t = Math.max(0, e - this.#Ie - 1), this.#B.missed += t), this.#Ie = e, t;
+  #Kt(e, t) {
+    let i = 0;
+    return this.#Ie !== 0 && !t && (i = Math.max(0, e - this.#Ie - 1), this.#B.missed += i), this.#Ie = e, i;
   }
   /**
    * Frames stopped arriving for a while -- a pause, a stall, a tab in the
@@ -2827,9 +2827,9 @@ ${s} dropped:${this.#pt}`;
     e - this.#je <= $ || (this.#qe = e, this.#te = 0, this.#we = 0, this.#le = 0, this.#be = 0, this.#ge = 0, this.#Ae = 0, this.#Ne = 0, this.#ye = 0, this.#Oe = 0, this.#Fe = 0);
   }
   #ei(e) {
-    const i = e - this.#qe;
-    if (i < $) return;
-    const t = this.#rt() && (this.#K || this.#$ || (this.#O?.wants("frame") ?? !1)) ? this.#le : this.#te, s = this.#te ? (this.#we + this.#be) / this.#te : 0;
+    const t = e - this.#qe;
+    if (t < $) return;
+    const i = this.#rt() && (this.#K || this.#$ || (this.#O?.wants("frame") ?? !1)) ? this.#le : this.#te, s = this.#te ? (this.#we + this.#be) / this.#te : 0;
     let r;
     this.#xe != null && (r = 0, this.#ye !== 0 && (r += this.#Ne / 1e6 / this.#ye), this.#Fe !== 0 && (r += this.#Oe / 1e6 / this.#Fe / 2));
     const o = {
@@ -2837,15 +2837,15 @@ ${s} dropped:${this.#pt}`;
       // The element's own count of what its decoder could not keep up with,
       // which is the machine being behind rather than this filter.
       dropped: this.#e.getVideoPlaybackQuality?.().droppedVideoFrames ?? 0,
-      fps: t * 1e3 / i,
+      fps: i * 1e3 / t,
       frameMs: s,
       maxQueuedFields: this.#ge,
-      outputFps: this.#Ae * 1e3 / i,
+      outputFps: this.#Ae * 1e3 / t,
       gpuMs: r,
       film: this.#$,
       filmError: this.#ue
     };
-    this.dispatchEvent(new CustomEvent("stats", { detail: o })), this.#ct?.(o), this.#qe = e, this.#te = 0, this.#we = 0, this.#le = 0, this.#be = 0, this.#ge = 0, this.#Ae = 0, this.#Ne = 0, this.#ye = 0, this.#Oe = 0, this.#Fe = 0;
+    this.dispatchEvent(new CustomEvent("stats", { detail: o })), this.#lt?.(o), this.#qe = e, this.#te = 0, this.#we = 0, this.#le = 0, this.#be = 0, this.#ge = 0, this.#Ae = 0, this.#Ne = 0, this.#ye = 0, this.#Oe = 0, this.#Fe = 0;
   }
   /** Take the newest frame into the ring. */
   #ti() {
@@ -2857,7 +2857,7 @@ ${s} dropped:${this.#pt}`;
       e.RGBA,
       e.UNSIGNED_BYTE,
       this.#ve
-    ), this.#g = Math.min(this.#g + 1, b);
+    ), this.#x = Math.min(this.#x + 1, b);
   }
   /**
    * Filter one frame, onto the canvas or into an output texture.
@@ -2874,23 +2874,23 @@ ${s} dropped:${this.#pt}`;
    * With `film` on, the shader is also given the field metrics, and puts a
    * film frame back together rather than filtering it.
    */
-  #re(e, i, t, s = !0) {
-    if (this.#g === 0 || this.#U) return;
-    const r = t === null && this.#Pe ? this.#oi() : null, o = t === null;
-    r && (t = r.framebuffer), s && (this.#g === b && !e ? this.#B.filtered++ : this.#B.degraded++);
+  #re(e, t, i, s = !0) {
+    if (this.#x === 0 || this.#U) return;
+    const r = i === null && this.#Pe ? this.#oi() : null, o = i === null;
+    r && (i = r.framebuffer), s && (this.#x === b && !e ? this.#B.filtered++ : this.#B.degraded++);
     const h = this.#t, { prev: A, cur: l, next: a } = this.#ii(e);
-    h.bindFramebuffer(h.FRAMEBUFFER, t), h.useProgram(this.#d);
+    h.bindFramebuffer(h.FRAMEBUFFER, i), h.useProgram(this.#d);
     for (const [p, c] of [A, l, a].entries())
       h.activeTexture(h.TEXTURE0 + p), h.bindTexture(h.TEXTURE_2D, this.#A[c] ?? null);
     h.uniform1i(this.#u.prev, 0), h.uniform1i(this.#u.cur, 1), h.uniform1i(this.#u.next, 2);
     const f = this.#k ? this.#r?.texture ?? null : null, d = this.#k ? this.#r?.combTexture ?? null : null, u = f !== null && d !== null;
     f !== null && d !== null && (h.activeTexture(h.TEXTURE0 + 3), h.bindTexture(h.TEXTURE_2D, f), h.uniform1i(this.#u.fieldMetrics, 3), h.activeTexture(h.TEXTURE0 + 4), h.bindTexture(h.TEXTURE_2D, d), h.uniform1i(this.#u.comb, 4)), h.uniform2i(this.#u.size, this.#D, this.#C);
     const m = this.#It ? 0 : 1;
-    h.uniform1i(this.#u.parity, i ? 1 - m : m), h.uniform1i(this.#u.tff, this.#It ? 1 : 0), h.uniform1i(this.#u.second, i ? 1 : 0), h.uniform1i(this.#u.spatialCheck, this.#me ? 1 : 0), h.uniform1i(this.#u.debug, this.#V ? 1 : 0), h.uniform1i(this.#u.film, u ? 1 : 0), h.uniform1i(this.#u.phase, this.#S.phase), h.viewport(0, 0, this.#D, this.#C), h.drawArrays(h.TRIANGLES, 0, 3), this.#V && u && this.#vi(this.#Ut, 0, 90), r && this.#Bt(r.texture, !1), o && (this.#a = { kind: "yadif", flush: e, second: i }, this.#Z(!0), s && this.#Ae++);
+    h.uniform1i(this.#u.parity, t ? 1 - m : m), h.uniform1i(this.#u.tff, this.#It ? 1 : 0), h.uniform1i(this.#u.second, t ? 1 : 0), h.uniform1i(this.#u.spatialCheck, this.#me ? 1 : 0), h.uniform1i(this.#u.debug, this.#V ? 1 : 0), h.uniform1i(this.#u.film, u ? 1 : 0), h.uniform1i(this.#u.phase, this.#S.phase), h.viewport(0, 0, this.#D, this.#C), h.drawArrays(h.TRIANGLES, 0, 3), this.#V && u && this.#vi(this.#Ut, 0, 90), r && this.#Pt(r.texture, !1), o && (this.#a = { kind: "yadif", flush: e, second: t }, this.#Z(!0), s && this.#Ae++);
   }
   #ii(e) {
-    const i = (t) => (this.#L + b - t) % b;
-    return this.#g === 1 ? { prev: this.#L, cur: this.#L, next: this.#L } : e ? { prev: i(1), cur: this.#L, next: this.#L } : this.#g === 2 ? { prev: i(1), cur: i(1), next: this.#L } : { prev: i(2), cur: i(1), next: this.#L };
+    const t = (i) => (this.#L + b - i) % b;
+    return this.#x === 1 ? { prev: this.#L, cur: this.#L, next: this.#L } : e ? { prev: t(1), cur: this.#L, next: this.#L } : this.#x === 2 ? { prev: t(1), cur: t(1), next: this.#L } : { prev: t(2), cur: t(1), next: this.#L };
   }
   /**
    * Put the canvas exactly where the element's picture is.
@@ -2904,35 +2904,35 @@ ${s} dropped:${this.#pt}`;
    * `contain` it is by default.
    */
   #We() {
-    if (this.#_t(), !this.#de) return;
-    const e = this.#e, i = e.videoWidth, t = e.videoHeight;
-    if (i === 0 || t === 0) return;
+    if (this.#Mt(), !this.#de) return;
+    const e = this.#e, t = e.videoWidth, i = e.videoHeight;
+    if (t === 0 || i === 0) return;
     const s = Math.min(
-      e.offsetWidth / i,
-      e.offsetHeight / t
-    ), r = i * s, o = t * s;
+      e.offsetWidth / t,
+      e.offsetHeight / i
+    ), r = t * s, o = i * s;
     this.#n.style.left = `${e.offsetLeft + (e.offsetWidth - r) / 2}px`, this.#n.style.top = `${e.offsetTop + (e.offsetHeight - o) / 2}px`, this.#n.style.width = `${r}px`, this.#n.style.height = `${o}px`;
   }
-  #si(e, i) {
-    const t = this.#t;
-    this.#D = e, this.#C = i, this.#g = 0, this.#Q(), this.#a = null, this.#at(), this.#kt(), this.#P(), this.#We();
-    for (const s of this.#A) t.deleteTexture(s);
+  #si(e, t) {
+    const i = this.#t;
+    this.#D = e, this.#C = t, this.#x = 0, this.#Q(), this.#a = null, this.#kt(), this.#Bt(), this.#P(), this.#We();
+    for (const s of this.#A) i.deleteTexture(s);
     this.#A = [];
     for (let s = 0; s < b; s++) {
-      const r = t.createTexture();
-      t.bindTexture(t.TEXTURE_2D, r), t.texParameteri(t.TEXTURE_2D, t.TEXTURE_MIN_FILTER, t.NEAREST), t.texParameteri(t.TEXTURE_2D, t.TEXTURE_MAG_FILTER, t.NEAREST), t.texParameteri(t.TEXTURE_2D, t.TEXTURE_WRAP_S, t.CLAMP_TO_EDGE), t.texParameteri(t.TEXTURE_2D, t.TEXTURE_WRAP_T, t.CLAMP_TO_EDGE), t.texImage2D(
-        t.TEXTURE_2D,
+      const r = i.createTexture();
+      i.bindTexture(i.TEXTURE_2D, r), i.texParameteri(i.TEXTURE_2D, i.TEXTURE_MIN_FILTER, i.NEAREST), i.texParameteri(i.TEXTURE_2D, i.TEXTURE_MAG_FILTER, i.NEAREST), i.texParameteri(i.TEXTURE_2D, i.TEXTURE_WRAP_S, i.CLAMP_TO_EDGE), i.texParameteri(i.TEXTURE_2D, i.TEXTURE_WRAP_T, i.CLAMP_TO_EDGE), i.texImage2D(
+        i.TEXTURE_2D,
         0,
-        t.RGBA,
+        i.RGBA,
         e,
-        i,
+        t,
         0,
-        t.RGBA,
-        t.UNSIGNED_BYTE,
+        i.RGBA,
+        i.UNSIGNED_BYTE,
         null
       ), this.#A.push(r);
     }
-    this.#He(), this.#wt && this.#ri(), this.#r?.resize(e, i), this.#Se();
+    this.#He(), this.#Et && this.#ri(), this.#r?.resize(e, t), this.#Se();
   }
   /**
    * Somewhere to keep a filtered field until its moment comes.
@@ -2947,9 +2947,9 @@ ${s} dropped:${this.#pt}`;
     const e = this.#t;
     if (!(this.#h.length === y || this.#D === 0)) {
       this.#He();
-      for (let i = 0; i < y; i++) {
-        const t = e.createTexture();
-        e.bindTexture(e.TEXTURE_2D, t), e.texParameteri(e.TEXTURE_2D, e.TEXTURE_MIN_FILTER, e.NEAREST), e.texParameteri(e.TEXTURE_2D, e.TEXTURE_MAG_FILTER, e.NEAREST), e.texParameteri(e.TEXTURE_2D, e.TEXTURE_WRAP_S, e.CLAMP_TO_EDGE), e.texParameteri(e.TEXTURE_2D, e.TEXTURE_WRAP_T, e.CLAMP_TO_EDGE), e.texImage2D(
+      for (let t = 0; t < y; t++) {
+        const i = e.createTexture();
+        e.bindTexture(e.TEXTURE_2D, i), e.texParameteri(e.TEXTURE_2D, e.TEXTURE_MIN_FILTER, e.NEAREST), e.texParameteri(e.TEXTURE_2D, e.TEXTURE_MAG_FILTER, e.NEAREST), e.texParameteri(e.TEXTURE_2D, e.TEXTURE_WRAP_S, e.CLAMP_TO_EDGE), e.texParameteri(e.TEXTURE_2D, e.TEXTURE_WRAP_T, e.CLAMP_TO_EDGE), e.texImage2D(
           e.TEXTURE_2D,
           0,
           e.RGBA,
@@ -2965,24 +2965,24 @@ ${s} dropped:${this.#pt}`;
           e.FRAMEBUFFER,
           e.COLOR_ATTACHMENT0,
           e.TEXTURE_2D,
-          t,
+          i,
           0
         );
         const r = e.checkFramebufferStatus(e.FRAMEBUFFER) === e.FRAMEBUFFER_COMPLETE;
         if (e.bindFramebuffer(e.FRAMEBUFFER, null), !r) {
-          e.deleteFramebuffer(s), e.deleteTexture(t), this.#He();
+          e.deleteFramebuffer(s), e.deleteTexture(i), this.#He();
           return;
         }
-        this.#h.push({ texture: t, framebuffer: s });
+        this.#h.push({ texture: i, framebuffer: s });
       }
       this.#c = y - 1;
     }
   }
   #He() {
-    const e = this.#t, i = this.#a?.kind === "texture" ? this.#a.texture : null;
-    this.#h.some((t) => t.texture === i) && (this.#a = null);
-    for (const { texture: t, framebuffer: s } of this.#h)
-      e.deleteFramebuffer(s), e.deleteTexture(t);
+    const e = this.#t, t = this.#a?.kind === "texture" ? this.#a.texture : null;
+    this.#h.some((i) => i.texture === t) && (this.#a = null);
+    for (const { texture: i, framebuffer: s } of this.#h)
+      e.deleteFramebuffer(s), e.deleteTexture(i);
     this.#h = [], this.#P();
   }
   /**
@@ -2995,8 +2995,8 @@ ${s} dropped:${this.#pt}`;
     if (this.#de) return;
     const e = this.#e.parentElement;
     if (!e) return;
-    const i = document.createElement("div");
-    i.style.cssText = "position:relative;display:inline-block;line-height:0;max-width:100%", e.insertBefore(i, this.#e), i.appendChild(this.#e), i.appendChild(this.#n), this.#de = i, this.#lt?.observe(this.#e);
+    const t = document.createElement("div");
+    t.style.cssText = "position:relative;display:inline-block;line-height:0;max-width:100%", e.insertBefore(t, this.#e), t.appendChild(this.#e), t.appendChild(this.#n), this.#de = t, this.#at?.observe(this.#e);
     try {
       this.#$e?.observe(this.#n, {
         box: "device-pixel-content-box"
@@ -3009,7 +3009,7 @@ ${s} dropped:${this.#pt}`;
   #Pi() {
     if (this.#F) return;
     const e = this.#de;
-    this.#de = null, this.#lt?.disconnect(), this.#$e?.disconnect(), this.#n.remove(), e?.parentElement && (e.parentElement.insertBefore(this.#e, e), e.remove());
+    this.#de = null, this.#at?.disconnect(), this.#$e?.disconnect(), this.#n.remove(), e?.parentElement && (e.parentElement.insertBefore(this.#e, e), e.remove());
   }
   #ni = () => this.#We();
   /**
@@ -3017,16 +3017,16 @@ ${s} dropped:${this.#pt}`;
    * size for the copy, or whatever the scaler asks for. Resizing the buffer
    * clears it, so the last picture goes up again.
    */
-  #kt() {
-    const e = this.#D, i = this.#C;
-    if (e === 0 || i === 0 || this.#U || this.#G) return;
-    let t = null;
+  #Bt() {
+    const e = this.#D, t = this.#C;
+    if (e === 0 || t === 0 || this.#U || this.#G) return;
+    let i = null;
     if (this.#j && !this.#F && this.#v === "main" && this.#fe && this.#fe.width > 0 && this.#fe.height > 0)
       try {
-        t = this.#j.size(
+        i = this.#j.size(
           this.#t,
           e,
-          i,
+          t,
           this.#fe.width,
           this.#fe.height
         );
@@ -3036,24 +3036,24 @@ ${s} dropped:${this.#pt}`;
           h
         ), this.#j = null;
       }
-    this.#Pe = t;
-    const s = t ?? { width: e, height: i }, r = this.#i, o = r.width !== s.width || r.height !== s.height;
-    o && (r.width = s.width, r.height = s.height), t || this.#at(), (o || t) && this.#Bi();
+    this.#Pe = i;
+    const s = i ?? { width: e, height: t }, r = this.#i, o = r.width !== s.width || r.height !== s.height;
+    o && (r.width = s.width, r.height = s.height), i || this.#kt(), (o || i) && this.#Bi();
   }
   /** Put the picture up again, on a canvas that has just been cleared. */
   #Bi() {
     const e = this.#a;
-    !this.#x || this.#U || !e || (e.kind === "texture" ? this.#At(e.texture, e.flip, !1) : this.#re(e.flush, e.second, null, !1));
+    !this.#T || this.#U || !e || (e.kind === "texture" ? this.#At(e.texture, e.flip, !1) : this.#re(e.flush, e.second, null, !1));
   }
   /** Let go of the scaler that failed, and copy pictures as they are again. */
   #hi() {
-    this.#j = null, this.#Pe = null, this.#at(), this.#i.width = this.#D, this.#i.height = this.#C;
+    this.#j = null, this.#Pe = null, this.#i.width = this.#D, this.#i.height = this.#C;
   }
   /** The picture-sized texture the scaler reads, made when it is first wanted. */
   #oi() {
     if (this.#q) return this.#q;
-    const e = this.#t, i = e.createTexture();
-    e.bindTexture(e.TEXTURE_2D, i), e.texParameteri(e.TEXTURE_2D, e.TEXTURE_MIN_FILTER, e.NEAREST), e.texParameteri(e.TEXTURE_2D, e.TEXTURE_MAG_FILTER, e.NEAREST), e.texParameteri(e.TEXTURE_2D, e.TEXTURE_WRAP_S, e.CLAMP_TO_EDGE), e.texParameteri(e.TEXTURE_2D, e.TEXTURE_WRAP_T, e.CLAMP_TO_EDGE), e.texImage2D(
+    const e = this.#t, t = e.createTexture();
+    e.bindTexture(e.TEXTURE_2D, t), e.texParameteri(e.TEXTURE_2D, e.TEXTURE_MIN_FILTER, e.NEAREST), e.texParameteri(e.TEXTURE_2D, e.TEXTURE_MAG_FILTER, e.NEAREST), e.texParameteri(e.TEXTURE_2D, e.TEXTURE_WRAP_S, e.CLAMP_TO_EDGE), e.texParameteri(e.TEXTURE_2D, e.TEXTURE_WRAP_T, e.CLAMP_TO_EDGE), e.texImage2D(
       e.TEXTURE_2D,
       0,
       e.RGBA,
@@ -3064,18 +3064,18 @@ ${s} dropped:${this.#pt}`;
       e.UNSIGNED_BYTE,
       null
     );
-    const t = e.createFramebuffer();
-    e.bindFramebuffer(e.FRAMEBUFFER, t), e.framebufferTexture2D(
+    const i = e.createFramebuffer();
+    e.bindFramebuffer(e.FRAMEBUFFER, i), e.framebufferTexture2D(
       e.FRAMEBUFFER,
       e.COLOR_ATTACHMENT0,
       e.TEXTURE_2D,
-      i,
+      t,
       0
     );
     const s = e.checkFramebufferStatus(e.FRAMEBUFFER) === e.FRAMEBUFFER_COMPLETE;
-    return e.bindFramebuffer(e.FRAMEBUFFER, null), s ? (this.#q = { texture: i, framebuffer: t }, this.#q) : (e.deleteFramebuffer(t), e.deleteTexture(i), this.#hi(), null);
+    return e.bindFramebuffer(e.FRAMEBUFFER, null), s ? (this.#q = { texture: t, framebuffer: i }, this.#q) : (e.deleteFramebuffer(i), e.deleteTexture(t), this.#hi(), null);
   }
-  #at() {
+  #kt() {
     this.#q && (this.#t.deleteFramebuffer(this.#q.framebuffer), this.#t.deleteTexture(this.#q.texture), this.#q = null);
   }
   /** Forward a media event with the page's playback state that gives it meaning. */
@@ -3083,7 +3083,7 @@ ${s} dropped:${this.#pt}`;
     return !this.#m || this.#v === "main" ? !1 : (this.#m.postMessage({
       type: "event",
       name: e,
-      video: this.#Tt()
+      video: this.#xt()
     }), !0);
   }
   #Ai = () => {
@@ -3091,7 +3091,7 @@ ${s} dropped:${this.#pt}`;
       this.#ie(), this.#Z(!1);
       return;
     }
-    this.#g = 0, this.#J = 0, this.#Qe = 0, this.#P(), this.#Q(), this.#W(), this.#y = 0, this.#ai(), this.#a = null, this.#Z(!1);
+    this.#x = 0, this.#J = 0, this.#Qe = 0, this.#P(), this.#Q(), this.#W(), this.#y = 0, this.#ai(), this.#a = null, this.#Z(!1);
   };
   #ai() {
     this.#B = {
@@ -3102,7 +3102,7 @@ ${s} dropped:${this.#pt}`;
       resynced: 0,
       late: 0,
       queueResetted: 0
-    }, this.#Je.fill(0), this.#pt = 0, this.#Ie = 0, this.#qe = 0, this.#je = 0, this.#te = 0, this.#we = 0, this.#le = 0, this.#be = 0, this.#ge = 0, this.#Ae = 0, this.#P(), this.#Ne = 0, this.#ye = 0, this.#Oe = 0, this.#Fe = 0;
+    }, this.#Je.fill(0), this.#mt = 0, this.#Ie = 0, this.#qe = 0, this.#je = 0, this.#te = 0, this.#we = 0, this.#le = 0, this.#be = 0, this.#ge = 0, this.#Ae = 0, this.#P(), this.#Ne = 0, this.#ye = 0, this.#Oe = 0, this.#Fe = 0;
   }
   /**
    * A new seek invalidates any destination frame remembered for the last one.
@@ -3125,17 +3125,19 @@ ${s} dropped:${this.#pt}`;
       return;
     }
     if (this.#Q(), e.type === "seeked") {
-      const t = this.#Be;
-      if (this.#Be = !1, t) return;
-      this.#g = 0, this.#P(), this.#W(), this.#a = null, this.#Z(!1);
+      const s = this.#Be;
+      if (this.#Be = !1, s) return;
+      this.#x = 0, this.#P(), this.#W(), this.#a = null, this.#Z(!1);
       return;
     }
-    const i = e.type === "ratechange";
-    if (i && (this.#y = 0, this.#J = this.#e.currentTime), this.#P(), this.#x && this.#g > 0) {
-      const t = this.#Zt(), s = t === null ? void 0 : this.#h[t];
-      t !== null && s ? (this.#c = t, this.#re(!0, !1, s.framebuffer), this.#qt(t)) : this.#re(!0, !1, null);
+    const t = e.type === "ratechange";
+    t && (this.#y = 0, this.#J = this.#e.currentTime), this.#P();
+    const i = this.#b?.interlaced === !1;
+    if (this.#T && this.#x > 0 && !i) {
+      const s = this.#Zt(), r = s === null ? void 0 : this.#h[s];
+      s !== null && r ? (this.#c = s, this.#re(!0, !1, r.framebuffer), this.#qt(s)) : this.#re(!0, !1, null);
     }
-    i && (this.#g = 0, this.#Ie = 0, this.#W());
+    t && (this.#x = 0, this.#Ie = 0, this.#W());
   };
   /**
    * A lost context takes the textures and the program with it. Rebuilding
@@ -3147,29 +3149,29 @@ ${s} dropped:${this.#pt}`;
       this.#F.onFailure("the deinterlacer WebGL context was lost");
       return;
     }
-    this.#v !== "active" && (this.#U = !0, this.#xt("the deinterlacer WebGL context was lost"), this.stop());
+    this.#v !== "active" && (this.#U = !0, this.#gt("the deinterlacer WebGL context was lost"), this.stop());
   };
 }
 function q(n, e) {
-  const i = n.createProgram(), t = K(n, n.VERTEX_SHADER, Ge), s = K(n, n.FRAGMENT_SHADER, e);
-  if (n.attachShader(i, t), n.attachShader(i, s), n.linkProgram(i), n.deleteShader(t), n.deleteShader(s), !n.getProgramParameter(i, n.LINK_STATUS)) {
-    const r = n.getProgramInfoLog(i);
-    throw n.deleteProgram(i), new Error(
+  const t = n.createProgram(), i = K(n, n.VERTEX_SHADER, Ge), s = K(n, n.FRAGMENT_SHADER, e);
+  if (n.attachShader(t, i), n.attachShader(t, s), n.linkProgram(t), n.deleteShader(i), n.deleteShader(s), !n.getProgramParameter(t, n.LINK_STATUS)) {
+    const r = n.getProgramInfoLog(t);
+    throw n.deleteProgram(t), new Error(
       `the deinterlacer failed to link: ${r ?? "no reason given"}`
     );
   }
-  return i;
+  return t;
 }
-function K(n, e, i) {
-  const t = n.createShader(e);
-  if (!t) throw new Error("the deinterlacer could not create a shader");
-  if (n.shaderSource(t, i), n.compileShader(t), !n.getShaderParameter(t, n.COMPILE_STATUS)) {
-    const s = n.getShaderInfoLog(t);
-    throw n.deleteShader(t), new Error(
+function K(n, e, t) {
+  const i = n.createShader(e);
+  if (!i) throw new Error("the deinterlacer could not create a shader");
+  if (n.shaderSource(i, t), n.compileShader(i), !n.getShaderParameter(i, n.COMPILE_STATUS)) {
+    const s = n.getShaderInfoLog(i);
+    throw n.deleteShader(i), new Error(
       `the deinterlacer failed to compile: ${s ?? "no reason given"}`
     );
   }
-  return t;
+  return i;
 }
 const J = "data:video/mp4;base64,AAAAHGZ0eXBpc281AAACAGlzbzVpc282bXA0MQAAAu9tb292AAAAbG12aGQAAAAAAAAAAAAAAAAAAAPoAAAAAAABAAABAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAB8nRyYWsAAABcdGtoZAAAAAMAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAFoAAABDgAAAAAAY5tZGlhAAAAIG1kaGQAAAAAAAAAAAAAAAAAAHUwAAAAAFXEAAAAAAAtaGRscgAAAAAAAAAAdmlkZQAAAAAAAAAAAAAAAFZpZGVvSGFuZGxlcgAAAAE5bWluZgAAABR2bWhkAAAAAQAAAAAAAAAAAAAAJGRpbmYAAAAcZHJlZgAAAAAAAAABAAAADHVybCAAAAABAAAA+XN0YmwAAACtc3RzZAAAAAAAAAABAAAAnWF2YzEAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAFoAQ4AEgAAABIAAAAAAAAAAEVTGF2YzYxLjE5LjEwMSBsaWJ4MjY0AAAAAAAAAAAAAAAY//8AAAA3YXZjQwFkACn/4QAZZ2QAKazZQFoET94CIAAAfSAAHUwD4sWywAEAB2j5KBLLIsD9+PgAAAAAEHBhc3AAAAABAAAAAQAAABBzdHRzAAAAAAAAAAAAAAAQc3RzYwAAAAAAAAAAAAAAFHN0c3oAAAAAAAAAAAAAAAAAAAAQc3RjbwAAAAAAAAAAAAAAKG12ZXgAAAAgdHJleAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAAAAAGF1ZHRhAAAAWW1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAALGlsc3QAAAAkqXRvbwAAABxkYXRhAAAAAQAAAABMYXZmNjEuNy4xMDAAAACYbW9vZgAAABBtZmhkAAAAAAAAAAEAAACAdHJhZgAAABx0ZmhkAAIAOAAAAAEAAAPpAAAEJwEBAAAAAAAUdGZkdAEAAAAAAAAAAAAAAAAAAEh0cnVuAAAKBQAAAAYAAACgAgAAAAAABCcAAAfSAAAAQgAAE40AAAA/AAAH0gAAAgAAAAAAAAAARAAAA+kAAAG7AAAH0gAACK9tZGF0AAACrwYF//+r3EXpvebZSLeWLNgg2SPu73gyNjQgLSBjb3JlIDE2NCByMzEwOCAzMWUxOWY5IC0gSC4yNjQvTVBFRy00IEFWQyBjb2RlYyAtIENvcHlsZWZ0IDIwMDMtMjAyMyAtIGh0dHA6Ly93d3cudmlkZW9sYW4ub3JnL3gyNjQuaHRtbCAtIG9wdGlvbnM6IGNhYmFjPTEgcmVmPTQgZGVibG9jaz0xOjA6MCBhbmFseXNlPTB4MzoweDEzMyBtZT11bWggc3VibWU9MTAgcHN5PTEgcHN5X3JkPTEuMDA6MC4wMCBtaXhlZF9yZWY9MSBtZV9yYW5nZT0yNCBjaHJvbWFfbWU9MSB0cmVsbGlzPTIgOHg4ZGN0PTEgY3FtPTAgZGVhZHpvbmU9MjEsMTEgZmFzdF9wc2tpcD0xIGNocm9tYV9xcF9vZmZzZXQ9LTIgdGhyZWFkcz0xNSBsb29rYWhlYWRfdGhyZWFkcz0xIHNsaWNlZF90aHJlYWRzPTAgbnI9MCBkZWNpbWF0ZT0xIGludGVybGFjZWQ9dGZmIGJsdXJheV9jb21wYXQ9MCBjb25zdHJhaW5lZF9pbnRyYT0wIGJmcmFtZXM9MyBiX3B5cmFtaWQ9MiBiX2FkYXB0PTIgYl9iaWFzPTAgZGlyZWN0PTMgd2VpZ2h0Yj0xIG9wZW5fZ29wPTAgd2VpZ2h0cD0wIGtleWludD0zMCBrZXlpbnRfbWluPTMgc2NlbmVjdXQ9NDAgaW50cmFfcmVmcmVzaD0wIHJjX2xvb2thaGVhZD0zMCByYz1jcmYgbWJ0cmVlPTEgY3JmPTguMCBxY29tcD0wLjYwIHFwbWluPTAgcXBtYXg9NjkgcXBzdGVwPTQgaXBfcmF0aW89MS40MCBhcT0xOjEuMDAAgAAAAAUGAQEygAAAAWdliIICAj/+/76ivgU3edyfbbnP6kzu1BfFPXa9rMu/FCi/GMk76JT20AAAAwAAAwAAAwAAAwAAAwAAAwEJmrWZnq7KhXxVTgAAAwAAAwAAAwAABJ9gAAADAAAKtgAAAwAAAwCi4AAAAwAAHQgAAAMAAAiqAAADAAADA7EAAAMAAAMCCgAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAL+QAAAAUGAQEygAAAADVBmiIWQj/51kP//f3t2AAPsAAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAS8AAAAAUGAQEygAAAADJBnkETiEf/hv/80gAJcAAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAkIQAAAAUGAQEygAAAAfMBnmCTRCP/9ZJR/1zH/6vL5qeSOTmASFdQlObW+4YAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAxvEAAAAwAAAwAAAwAAE4wAAAMAAAMAAAMAAFuAAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAMuAAAAABQYBATKAAAAANwGeYZakI//1bXH/Een/+rAALngAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAN+EAAAAFBgEBMoAAAAGuQZpileloiEf/2XyP/Fn/6mXyw21/v4X7ly3FFO60AAADAAADAAADAAADAAADAAADAAADADKWVJAQiFeS9HQZhFSJuVc/HAAAAwAAAwAAAwAAAwAAAwAAAwAAj8AAAAMAAAMABTIAAAMAAAMAAD+QAAADAAADAAQkAAADAAADAABJgAAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAXUQAAAENtZnJhAAAAK3RmcmEBAAAAAAAAAQAAAAAAAAABAAAAAAAAB9IAAAAAAAADCwEBAQAAABBtZnJvAAAAAAAAAEM=", Ke = 0.5, Je = 3e3, ee = 0.1, D = 16, te = 'video/mp4; codecs="avc1.640029"';
 let W = null;
@@ -3183,10 +3185,10 @@ function at() {
   W = null;
 }
 async function tt(n) {
-  const e = n.tolerance ?? Ke, i = n.timeoutMs ?? Je, t = performance.now(), s = (h) => ({
+  const e = n.tolerance ?? Ke, t = n.timeoutMs ?? Je, i = performance.now(), s = (h) => ({
     deinterlaces: !1,
     survives: null,
-    tookMs: performance.now() - t,
+    tookMs: performance.now() - i,
     error: h instanceof Error ? h.message : String(h)
   });
   if (typeof document > "u")
@@ -3195,18 +3197,18 @@ async function tt(n) {
   r.muted = !0, r.defaultMuted = !0, r.playsInline = !0, r.preload = "auto";
   let o = null;
   try {
-    o = st(r, i);
-    const h = O(N(r, "loadeddata"), i), A = r.play().then(
+    o = st(r, t);
+    const h = O(N(r, "loadeddata"), t), A = r.play().then(
       () => !0,
       () => !1
     );
-    if (await o.ready, await h, await rt(r, i, await A), r.videoWidth === 0 || r.videoHeight === 0)
+    if (await o.ready, await h, await rt(r, t, await A), r.videoWidth === 0 || r.videoHeight === 0)
       return s(new Error("the probe clip decoded to nothing"));
     const l = nt(r);
     return {
       deinterlaces: l < 1 - e,
       survives: l,
-      tookMs: performance.now() - t
+      tookMs: performance.now() - i
     };
   } catch (h) {
     return s(h);
@@ -3218,8 +3220,8 @@ const G = typeof MediaSource > "u" ? globalThis.ManagedMediaSource : MediaSource
 function st(n, e) {
   if (!G || !G.isTypeSupported(te))
     throw new Error("the probe clip needs Media Source Extensions");
-  const i = J.indexOf(","), t = atob(J.slice(i + 1)), s = new Uint8Array(t.length);
-  for (let A = 0; A < t.length; A++) s[A] = t.charCodeAt(A);
+  const t = J.indexOf(","), i = atob(J.slice(t + 1)), s = new Uint8Array(i.length);
+  for (let A = 0; A < i.length; A++) s[A] = i.charCodeAt(A);
   const r = new G(), o = URL.createObjectURL(r);
   if (it) {
     n.disableRemotePlayback = !0;
@@ -3234,22 +3236,22 @@ function st(n, e) {
   })();
   return { url: o, ready: h };
 }
-async function rt(n, e, i) {
-  if (i) {
-    const t = performance.now();
-    for (; n.currentTime < ee && performance.now() - t < e; )
+async function rt(n, e, t) {
+  if (t) {
+    const i = performance.now();
+    for (; n.currentTime < ee && performance.now() - i < e; )
       await new Promise((s) => requestAnimationFrame(s));
     n.pause();
   } else
     n.currentTime = ee, await O(N(n, "seeked"), e);
 }
 function nt(n) {
-  const e = n.videoHeight, i = document.createElement("canvas");
-  i.width = D, i.height = e;
-  const t = i.getContext("2d", { willReadFrequently: !0 });
-  if (!t) throw new Error("there is no 2d context to read the clip with");
-  t.imageSmoothingEnabled = !1, t.drawImage(n, 0, 0, D, e);
-  const s = t.getImageData(0, 0, D, e).data, r = (a) => {
+  const e = n.videoHeight, t = document.createElement("canvas");
+  t.width = D, t.height = e;
+  const i = t.getContext("2d", { willReadFrequently: !0 });
+  if (!i) throw new Error("there is no 2d context to read the clip with");
+  i.imageSmoothingEnabled = !1, i.drawImage(n, 0, 0, D, e);
+  const s = i.getImageData(0, 0, D, e).data, r = (a) => {
     let f = 0;
     for (let d = 0; d < D; d++)
       f += s[(a * D + d) * 4 + 1] ?? 0;
@@ -3265,12 +3267,12 @@ function nt(n) {
   return o / (A - h) / 255;
 }
 function N(n, e) {
-  return new Promise((i, t) => {
-    n.addEventListener(e, () => i(), { once: !0 }), n.addEventListener(
+  return new Promise((t, i) => {
+    n.addEventListener(e, () => t(), { once: !0 }), n.addEventListener(
       "error",
       () => {
         const s = n instanceof HTMLMediaElement ? n.error : null, r = s ? ` (MediaError ${s.code}${s.message ? `: ${s.message}` : ""})` : "";
-        t(new Error(`the probe clip ${e} failed${r}`));
+        i(new Error(`the probe clip ${e} failed${r}`));
       },
       { once: !0 }
     );
@@ -3280,8 +3282,8 @@ function O(n, e) {
   return Promise.race([
     n,
     new Promise(
-      (i, t) => setTimeout(
-        () => t(new Error("the probe clip took too long")),
+      (t, i) => setTimeout(
+        () => i(new Error("the probe clip took too long")),
         e
       )
     )

@@ -1,5 +1,5 @@
 diff --git a/packages/yadif/src/deinterlace.ts b/packages/yadif/src/deinterlace.ts
-index 87559ce..2e7f656 100644
+index 87559ce..16f1ce7 100644
 --- a/packages/yadif/src/deinterlace.ts
 +++ b/packages/yadif/src/deinterlace.ts
 @@ -125,6 +125,18 @@ const DISPLAY_TIME_REACH = 4;
@@ -311,6 +311,18 @@ index 87559ce..2e7f656 100644
      if (event.type === "seeked") {
        // A destination frame may have reached requestVideoFrameCallback() while
        // the element still reported `seeking`. #onFrame has already discarded
+@@ -3038,7 +3174,10 @@ export class Deinterlacer extends EventTarget {
+     // coming to make sense of them, so the picture goes straight to the canvas
+     // rather than through a schedule that has nothing left to keep to.
+     this.#dropQueue();
+-    if (this.#running && this.#frames > 0) {
++    // A progressive picture is already on the canvas as it is. The history
++    // kept for a cycle carried across it must not be filtered here.
++    const progressive = this.#scan?.interlaced === false;
++    if (this.#running && this.#frames > 0 && !progressive) {
+       const slot = this.#nextOutputSlot();
+       const output = slot === null ? undefined : this.#outputs[slot];
+       if (slot !== null && output) {
 diff --git a/packages/yadif/src/film-detect.ts b/packages/yadif/src/film-detect.ts
 index 99e3ff6..ad2c20c 100644
 --- a/packages/yadif/src/film-detect.ts

@@ -1,5 +1,5 @@
 diff --git a/packages/yadif/src/deinterlace.ts b/packages/yadif/src/deinterlace.ts
-index 9c6df6f..eac562d 100644
+index ddc1a63..60bbda5 100644
 --- a/packages/yadif/src/deinterlace.ts
 +++ b/packages/yadif/src/deinterlace.ts
 @@ -1862,8 +1862,9 @@ export class Deinterlacer extends EventTarget {

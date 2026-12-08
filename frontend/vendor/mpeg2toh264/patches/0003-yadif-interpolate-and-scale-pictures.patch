@@ -1,5 +1,5 @@
 diff --git a/packages/yadif/src/deinterlace.ts b/packages/yadif/src/deinterlace.ts
-index 2e7f656..9c6df6f 100644
+index 16f1ce7..ddc1a63 100644
 --- a/packages/yadif/src/deinterlace.ts
 +++ b/packages/yadif/src/deinterlace.ts
 @@ -185,7 +185,89 @@ interface Ready {
@@ -482,7 +482,7 @@ index 2e7f656..9c6df6f 100644
      this.#displayCanvas.remove();
      if (!wrapper?.parentElement) return;
      wrapper.parentElement.insertBefore(this.#video, wrapper);
-@@ -3052,6 +3334,121 @@ export class Deinterlacer extends EventTarget {
+@@ -3052,6 +3334,122 @@ export class Deinterlacer extends EventTarget {
  
    #onResize = (): void => this.#layout();
  
@@ -546,7 +546,8 @@ index 2e7f656..9c6df6f 100644
 +  #dropScaler(): void {
 +    this.#scaler = null;
 +    this.#scaledSize = null;
-+    this.#freeStage();
++    // The stage may hold the picture being put up, so it is kept here; the
++    // next fit of the canvas frees it.
 +    this.#renderCanvas.width = this.#width;
 +    this.#renderCanvas.height = this.#height;
 +  }
