@@ -37,6 +37,11 @@ func (r *mutationResolver) ClearWatchPosition(ctx context.Context, id string) (*
 	return r.clearWatchPosition(ctx, id)
 }
 
+// SetRecordingWatched is the resolver for the setRecordingWatched field.
+func (r *mutationResolver) SetRecordingWatched(ctx context.Context, id string, watched bool) (*model.Recording, error) {
+	return r.setRecordingWatched(ctx, id, watched)
+}
+
 // ClearAllWatchPositions is the resolver for the clearAllWatchPositions field.
 func (r *mutationResolver) ClearAllWatchPositions(ctx context.Context) (int, error) {
 	return r.clearAllWatchPositions(ctx)

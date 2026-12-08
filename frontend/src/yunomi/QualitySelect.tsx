@@ -12,7 +12,10 @@ import { useVirtualSurroundSetting } from './useVirtualSurround';
 import { decoded, forked, original, type KyusuAudio, type PlaybackRoute } from './route';
 import { autoQuality } from './autoQuality';
 import { audioStep } from './networkQuality';
+import { playbackRates } from './playbackRate';
 import { settingsComboboxProps } from './settingsMenu';
+import type { QualityHint } from './useAdaptiveQuality';
+import classes from './QualitySelect.module.css';
 
 // passthrough は、BS4K の映像を変換せずに送る kyusu の画質の名前 (#806)。
 const passthrough = 'source';
@@ -23,8 +26,15 @@ type Props = {
   // current と currentCodec は、今の経路の画質の名前と、kyusu の経路の映像のコーデック。「自動」の行に添える。
   current?: string | null;
   currentCodec?: string | null;
+  // hint は、手で選んだ画質で足りていないもの。メニューの下に、「自動」を勧める文を出す (#2672)。
+  hint?: QualityHint | null;
   onChange: (quality: string) => void;
 };
+
+// qualityHintMessage は、手で選んだ画質で足りていないものと、「自動」を勧める文。
+export function qualityHintMessage(t: TFunction, hint: QualityHint): string {
+  return hint === 'decode' ? t('player.qualityHeavyManual') : t('player.qualityNetworkManual');
+}
 
 // QualitySelect は、画質のメニュー。オリジナルはブラウザの中での変換、それ以外は kyusu の画質 (設計書 7.1)。
 // 「自動」の行には、今の形式と高さを添える (#1513)。
@@ -33,6 +43,7 @@ export function QualitySelect({
   quality,
   current = null,
   currentCodec = null,
+  hint = null,
   onChange,
 }: Props) {
   const { t } = useTranslation();
@@ -91,6 +102,9 @@ export function QualitySelect({
   return (
     <Select
       label={t('player.quality')}
+      description={hint === null ? undefined : qualityHintMessage(t, hint)}
+      inputWrapperOrder={['label', 'input', 'description']}
+      classNames={{ description: classes.hint }}
       size="xs"
       comboboxProps={settingsComboboxProps}
       allowDeselect={false}
@@ -321,9 +335,6 @@ export function KyusuAudioSelect({
   );
 }
 
-// rates は、選べる再生速度。
-const rates = ['0.75', '1', '1.25', '1.5', '2'];
-
 // RateSelect は、録画の再生速度のメニュー (設計書 7.5)。
 export function RateSelect({
   value,
@@ -340,7 +351,7 @@ export function RateSelect({
       size="xs"
       comboboxProps={settingsComboboxProps}
       allowDeselect={false}
-      data={rates.map((rate) => ({ value: rate, label: `${rate}x` }))}
+      data={playbackRates.map((rate) => ({ value: String(rate), label: `${rate}x` }))}
       value={String(value)}
       onChange={(next) => {
         if (next !== null) {

@@ -28,7 +28,7 @@ import type { sessionsRevokeOthersMutation } from './__generated__/sessionsRevok
 import type { sessionsRevokeMutation } from './__generated__/sessionsRevokeMutation.graphql';
 
 export const Route = createFileRoute('/settings/sessions')({
-  staticData: { narrow: true },
+  staticData: { narrow: true, settingsNav: true },
   component: SessionsPage,
 });
 
@@ -50,7 +50,8 @@ function SessionsPage() {
 
   return (
     <Stack gap="md">
-      <Anchor component={Link} to="/settings" size="sm">
+      {/* 広い画面では左の設定の一覧で移れるので、メニューに戻るリンクは隠す。 */}
+      <Anchor component={Link} to="/settings" size="sm" hiddenFrom="md">
         {t('settings.back')}
       </Anchor>
       <Title order={2}>{t('settings.pages.sessions.title')}</Title>

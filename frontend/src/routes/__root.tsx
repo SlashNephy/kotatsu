@@ -18,6 +18,7 @@ import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 import type { Environment } from 'relay-runtime';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { PreferencesSync } from '../settings/PreferencesSync';
+import { SettingsLayout } from '../settings/SettingsLayout';
 
 import { UserMenu } from '../auth/UserMenu';
 import UserMenuQueryNode from '../auth/__generated__/UserMenuQuery.graphql';
@@ -44,6 +45,8 @@ declare module '@tanstack/react-router' {
     fluid?: boolean;
     // narrow は、入力欄とスイッチが並ぶ設定の画面に付け、本文の幅を狭くする。
     narrow?: boolean;
+    // settingsNav は、設定の各画面に付け、広い画面で左に設定の一覧を出す。
+    settingsNav?: boolean;
   }
 }
 
@@ -87,6 +90,9 @@ function RootLayout() {
   });
   const narrow = useMatches({
     select: (matches) => matches.some((match) => match.staticData.narrow),
+  });
+  const settingsNav = useMatches({
+    select: (matches) => matches.some((match) => match.staticData.settingsNav),
   });
   useThemeColor();
   // ヘッダーのロゴは、この端末で選んだアイコンにする (#1665)。
@@ -211,13 +217,20 @@ function RootLayout() {
             <div
               className={classes.content}
               data-fluid={fluid || undefined}
-              data-narrow={narrow || undefined}
+              // 設定の各画面では、幅を狭くするのは右の画面だけにする。左の一覧の分まで狭めない。
+              data-narrow={(narrow && !settingsNav) || undefined}
             >
               {/* 衛星の局のラインナップの変化を、管理者に通知する (#1519)。読めなくても、本文は出す。 */}
               <SignedIn fallback={null}>
                 <LineupBanner />
               </SignedIn>
-              <Outlet />
+              {settingsNav ? (
+                <SettingsLayout narrow={narrow}>
+                  <Outlet />
+                </SettingsLayout>
+              ) : (
+                <Outlet />
+              )}
               {/* 視聴の画面は、ルートの下ではなく、ここで描く (#1602)。 */}
               <WatchHost />
             </div>

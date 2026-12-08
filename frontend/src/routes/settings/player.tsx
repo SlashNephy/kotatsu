@@ -50,7 +50,7 @@ const captionBackgrounds = ['broadcast', '0', '0.25', '0.5', '0.75', '1'];
 const captureExampleTime = new Date(2026, 9, 16, 21, 0, 5).getTime();
 
 export const Route = createFileRoute('/settings/player')({
-  staticData: { narrow: true },
+  staticData: { narrow: true, settingsNav: true },
   component: PlayerSettingsPage,
 });
 
@@ -61,7 +61,8 @@ function PlayerSettingsPage() {
 
   return (
     <Stack gap="md">
-      <Anchor component={Link} to="/settings" size="sm">
+      {/* 広い画面では左の設定の一覧で移れるので、メニューに戻るリンクは隠す。 */}
+      <Anchor component={Link} to="/settings" size="sm" hiddenFrom="md">
         {t('settings.back')}
       </Anchor>
       <Title order={2}>{t('settings.pages.player.title')}</Title>

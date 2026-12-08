@@ -377,3 +377,14 @@ func (q *Queries) GetRecordingNicologPath(ctx context.Context, recordingID uuid.
 func apiKeyword(keyword string) string {
 	return escapeLike(domain.Normalize(strings.TrimSpace(keyword)))
 }
+
+// ListRecordingWatchedParams は、ListRecordingWatched の条件。
+type ListRecordingWatchedParams struct {
+	UserID       uuid.UUID
+	RecordingIDs []uuid.UUID
+}
+
+// ListRecordingWatched は、ユーザーが視聴済みにした録画の ID を、RecordingIDs の中から返す (#2183)。
+func (q *Queries) ListRecordingWatched(ctx context.Context, arg ListRecordingWatchedParams) ([]uuid.UUID, error) {
+	return sqlc.New(q.pool).ListRecordingWatched(ctx, sqlc.ListRecordingWatchedParams{UserID: arg.UserID, RecordingIds: arg.RecordingIDs})
+}

@@ -290,6 +290,11 @@ type Recording implements Node {
   files: [RecordingFile!]!
   "ログイン中のユーザーの再生位置 (ミリ秒)。再生していなければ null。"
   watchPositionMs: Int64
+  """
+  ログイン中のユーザーが視聴済みにした録画かどうか (#2183)。再生位置を保存したときに、終わりの 10 秒以内か長さの 90% 以上まで
+  見ていたら付き、setRecordingWatched でも変えられる。再生位置を消しても、再生位置の保持期間が過ぎても残る。
+  """
+  watched: Boolean!
   "代表画像の URL のパス。画像をまだ作っていなければ null。tenban にマウントしたプールから配信する。"
   thumbnailUrl: String
   """
@@ -481,10 +486,12 @@ extend type Mutation {
   setRecordingProtected(id: ID!, protected: Boolean!): Recording!
   "録画のタグを置き換える。ないタグは作る。視聴者は使えない。"
   setRecordingTags(id: ID!, tags: [String!]!): Recording!
-  "ログイン中のユーザーの再生位置 (ミリ秒) を保存する。誰でも使える。"
+  "ログイン中のユーザーの再生位置 (ミリ秒) を保存する。終わりの近くまで見ていたら、録画を視聴済みにする (#2183)。誰でも使える。"
   saveWatchPosition(id: ID!, positionMs: Int64!): Recording!
   "ログイン中のユーザーの再生位置を消し、続きから見るの一覧から外す (#1074)。誰でも使える。"
   clearWatchPosition(id: ID!): Recording!
+  "ログイン中のユーザーの録画を視聴済みにするか、視聴済みの記録を消す (#2183)。再生位置は変えない。誰でも使える。"
+  setRecordingWatched(id: ID!, watched: Boolean!): Recording!
   "ログイン中のユーザーの再生位置をすべて消し、消した件数を返す (#1366)。誰でも使える。"
   clearAllWatchPositions: Int!
   """

@@ -106,6 +106,21 @@ func (q *Queries) DeleteRecordingTags(ctx context.Context, recordingID uuid.UUID
 	return err
 }
 
+const deleteRecordingWatched = `-- name: DeleteRecordingWatched :exec
+DELETE FROM recording_watched WHERE user_id = $1 AND recording_id = $2
+`
+
+type DeleteRecordingWatchedParams struct {
+	UserID      uuid.UUID
+	RecordingID uuid.UUID
+}
+
+// ユーザーの録画の、視聴済みの記録を消す (#2183)。
+func (q *Queries) DeleteRecordingWatched(ctx context.Context, arg DeleteRecordingWatchedParams) error {
+	_, err := q.db.Exec(ctx, deleteRecordingWatched, arg.UserID, arg.RecordingID)
+	return err
+}
+
 const deleteWatchProgress = `-- name: DeleteWatchProgress :exec
 DELETE FROM watch_progress WHERE user_id = $1 AND recording_id = $2
 `
@@ -416,6 +431,36 @@ func (q *Queries) ListRecordingTags(ctx context.Context, recordingIds []uuid.UUI
 	return items, nil
 }
 
+const listRecordingWatched = `-- name: ListRecordingWatched :many
+SELECT recording_id FROM recording_watched WHERE user_id = $1 AND recording_id = ANY($2::uuid[])
+`
+
+type ListRecordingWatchedParams struct {
+	UserID       uuid.UUID
+	RecordingIds []uuid.UUID
+}
+
+// ユーザーが視聴済みにした録画を、recording_ids の中から返す (#2183)。
+func (q *Queries) ListRecordingWatched(ctx context.Context, arg ListRecordingWatchedParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listRecordingWatched, arg.UserID, arg.RecordingIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var recording_id uuid.UUID
+		if err := rows.Scan(&recording_id); err != nil {
+			return nil, err
+		}
+		items = append(items, recording_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRecordingsByIDs = `-- name: ListRecordingsByIDs :many
 SELECT id, api_id, reservation_id, service_id, event_id, name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at FROM recordings WHERE id = ANY($1::uuid[])
 `
@@ -596,6 +641,41 @@ func (q *Queries) LockRecording(ctx context.Context, id uuid.UUID) (Recording, e
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const markRecordingWatchedByPosition = `-- name: MarkRecordingWatchedByPosition :exec
+INSERT INTO recording_watched (user_id, recording_id, source, watched_at)
+SELECT $1, r.id, 'playback', $2 FROM recordings r
+WHERE r.id = $3 AND r.recorded_until IS NOT NULL
+  AND $4::bigint >= least(
+    extract(epoch FROM (r.recorded_until - r.recorded_from)) * 1000 - $5::bigint,
+    extract(epoch FROM (r.recorded_until - r.recorded_from)) * 1000 * $6::double precision
+  )
+ON CONFLICT (user_id, recording_id) DO NOTHING
+`
+
+type MarkRecordingWatchedByPositionParams struct {
+	UserID        uuid.UUID
+	Now           time.Time
+	RecordingID   uuid.UUID
+	PositionMs    int64
+	EndMarginMs   int64
+	FinishedRatio float64
+}
+
+// ユーザーの録画を、再生位置 position_ms が終わりの近くなら、視聴済みにする (#2183)。
+// 終わりの近くかは、続きから見るの一覧から外す判定 (ListContinueWatching) と同じく決める。
+// 録画中の録画は、終わりが決まっていないので付けない。視聴済みの録画は、付けた日時も付け方も変えない。
+func (q *Queries) MarkRecordingWatchedByPosition(ctx context.Context, arg MarkRecordingWatchedByPositionParams) error {
+	_, err := q.db.Exec(ctx, markRecordingWatchedByPosition,
+		arg.UserID,
+		arg.Now,
+		arg.RecordingID,
+		arg.PositionMs,
+		arg.EndMarginMs,
+		arg.FinishedRatio,
+	)
+	return err
 }
 
 const searchRecordings = `-- name: SearchRecordings :many
@@ -882,6 +962,23 @@ func (q *Queries) UpsertLibraryWatchProgress(ctx context.Context, arg UpsertLibr
 		arg.Name,
 		arg.DurationMs,
 	)
+	return err
+}
+
+const upsertRecordingWatched = `-- name: UpsertRecordingWatched :exec
+INSERT INTO recording_watched (user_id, recording_id, source, watched_at) VALUES ($1, $2, 'manual', $3)
+ON CONFLICT (user_id, recording_id) DO NOTHING
+`
+
+type UpsertRecordingWatchedParams struct {
+	UserID      uuid.UUID
+	RecordingID uuid.UUID
+	Now         time.Time
+}
+
+// ユーザーの録画を、手で視聴済みにする (#2183)。視聴済みの録画は、付けた日時も付け方も変えない。
+func (q *Queries) UpsertRecordingWatched(ctx context.Context, arg UpsertRecordingWatchedParams) error {
+	_, err := q.db.Exec(ctx, upsertRecordingWatched, arg.UserID, arg.RecordingID, arg.Now)
 	return err
 }
 

@@ -42,6 +42,7 @@ import {
 } from './PlayerControls';
 import {
   QualitySelect,
+  qualityHintMessage,
   CropSelect,
   AudioDelaySetting,
   NormalizeVolumeToggle,
@@ -61,6 +62,7 @@ import { useLiveScrambled } from './useLiveScrambled';
 import { usePlayerEvent, type PlayerSnapshot } from './playerState';
 import { useLiveCatchUp, useLowLatency } from './liveCatchUp';
 import { usePlayerAudio } from './usePlayerAudio';
+import { usePictureInPictureReturn } from './usePictureInPictureReturn';
 import { TsPlayer } from './TsPlayer';
 import { DecodePlayer } from './DecodePlayer';
 import { usePlaybackRoute } from './usePlaybackRoute';
@@ -426,6 +428,20 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   // 一時停止したら、放送から遅れる。ブラウザ内での変換では、長く止めていたら再開するときに読み直す。
   // kyusu の経路は、プレイヤーが読み直す (設計書 7.3)。どちらの経路でも、遅れている間は「ライブに戻る」で読み直せる (#449)。
   const reload = () => setSession((n) => n + 1);
+  // 別のウィンドウから戻した映像は、フレームの通知が止まったままになるので、読み直す (#2611)。
+  // 読み直すと再生を始めるので、一時停止している間は待ち、再生を始めたところで読み直す。
+  // バッファを再生している間は、放送中の位置へ戻さず、それまでの位置から読み直す。
+  usePictureInPictureReturn(
+    pip.container !== null,
+    () => {
+      if (timeshift.behind) {
+        timeshift.restart(timeshift.currentPosition());
+      } else {
+        reload();
+      }
+    },
+    media,
+  );
   // tenban が止まる前に通知してきたら、ブラウザ内での変換では、新しい接続を張ってから切り替える (#1085)。
   // kyusu の経路は、セグメントごとに読むので、止まる tenban を避けて次のセグメントを読む。つなぎ直さなくてよい。
   const drains = useStreamsDrains();
@@ -443,19 +459,6 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   // streamMeter は、右のカラムの「情報」に出す、届いた映像のビットレートと放送の形式を保持する (#828)。
   // タイムシフトのバッファは測れないので、バッファへ移ったときと、放送中の位置へ戻ったときに、それまでの分を破棄する。
   const streamMeter = useStreamMeter(`${playback.current}:${timeshift.behind}`);
-  // 実況のコメントは、ライブの端を見ている間、放送の時計で場面に合わせる (#1515)。kyusu の経路も、ライブのセグメントは放送の PTS のままなので合わせられる。
-  const broadcast = useBroadcastClock(
-    jikkyoEnabled && channelId !== null && visible && !timeshift.behind ? serviceId : null,
-    media,
-    streamMeter.meter,
-  );
-  const jikkyo = useLiveJikkyo(
-    jikkyoEnabled ? channelId : null,
-    mediaRef,
-    visible,
-    commentSettings,
-    broadcast,
-  );
   // 局を変えたら、音ずれ補正を戻す。
   useResetAudioDelayOnChannel(serviceId);
   // captionEntries は、字幕の履歴 (#450)。局を変えたら、画面ごと作り直すので破棄する。
@@ -526,6 +529,24 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     }
   };
   const audio = usePlayerAudio(route, program?.audios ?? null, restartBehind);
+  // kyusu の経路でライブの端を見ている間は、放送の内訳と時計を、見ているセッションの kyusu が数えたものにする (#2665)。
+  // タイムシフトのバッファを再生している間は、kyusu のライブのセッションを読んでいないので、tenban が数えたものにする。
+  const kyusuPreset = route.kind === 'kyusu' && !timeshift.behind ? route.preset : null;
+  // 実況のコメントは、ライブの端を見ている間、放送の時計で場面に合わせる (#1515)。kyusu の経路も、ライブのセグメントは放送の PTS のままなので合わせられる。
+  const broadcast = useBroadcastClock(
+    jikkyoEnabled && channelId !== null && visible && !timeshift.behind ? serviceId : null,
+    media,
+    streamMeter.meter,
+    kyusuPreset,
+    audio.kyusuAudio,
+  );
+  const jikkyo = useLiveJikkyo(
+    jikkyoEnabled ? channelId : null,
+    mediaRef,
+    visible,
+    commentSettings,
+    broadcast,
+  );
   // 仮想サラウンド (#454)。5.1ch の番組を、ブラウザの中での変換で見ているときだけ使える。
   // フォーク (#2287) は音を自分の AudioContext で鳴らし、音の処理 (PlayerMedia.audioPort) を通らないので、出さない。
   const surroundAvailable =
@@ -787,12 +808,20 @@ export function LivePlayer({ source }: { source: LiveSource }) {
             active={dataBroadcastEnabled}
             optional
           />
-          <SettingsButton commands={commands}>
+          <SettingsButton
+            commands={commands}
+            attention={
+              adaptive.hint === null || choices.length < 2
+                ? null
+                : qualityHintMessage(t, adaptive.hint)
+            }
+          >
             <QualitySelect
               choices={choices}
               quality={quality}
               current={playback.current}
               currentCodec={playback.currentCodec}
+              hint={adaptive.hint}
               onChange={(next) => {
                 restartBehind();
                 setQuality(next);
@@ -1084,7 +1113,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
         onClose={() => setExternalOpen(false)}
         title={t('streamURL.open')}
       >
-        <ExternalStreamURL target={serviceId} live />
+        <ExternalStreamURL target={serviceId} />
       </Modal>
       <WatchLayout
         player={
@@ -1220,6 +1249,8 @@ export function LivePlayer({ source }: { source: LiveSource }) {
                       kind={route.kind === 'convert' || route.kind === 'kyusu' ? route.kind : null}
                       audios={program?.audios ?? null}
                       serviceId={serviceId}
+                      kyusuPreset={kyusuPreset}
+                      kyusuAudio={audio.kyusuAudio}
                       liveCatchUp={liveCatchUp}
                       // タイムシフトのバッファは、プレイヤーが先まで読むので測れない。平均も分からないので出さない。
                       {...(timeshift.behind ? { average: null } : {})}

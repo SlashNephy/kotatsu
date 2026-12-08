@@ -76,7 +76,11 @@ func TestLiveRates(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.want, liveRates(tt.previous, tt.current, tt.elapsed))
+			previous, current := snapshotOf(tt.previous), snapshotOf(tt.current)
+			current.Elapsed = tt.elapsed
+			got, ok := RatesBetween(previous, current)
+			require.True(t, ok)
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }
@@ -173,4 +177,33 @@ func TestLiveRatesWatcherWithoutTuner(t *testing.T) {
 
 	_, err := NewLiveRatesWatcher(nil, clock.Real{}, 0).Watch(t.Context(), 1)
 	assert.ErrorIs(t, err, ErrNoTuner)
+}
+
+// TestRatesBetweenRejectsUnrelatedSnapshots は、別の数え始めの合計や、時間をさかのぼる合計からは、差を出さないことを確認する (#2665)。
+func TestRatesBetweenRejectsUnrelatedSnapshots(t *testing.T) {
+	t.Parallel()
+
+	started := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	snapshot := func(startedAt time.Time, elapsed time.Duration) *RatesSnapshot {
+		return &RatesSnapshot{StartedAt: startedAt, Elapsed: elapsed, TotalBytes: int64(elapsed / time.Millisecond)}
+	}
+	tests := []struct {
+		name     string
+		previous *RatesSnapshot
+		current  *RatesSnapshot
+		wantOK   bool
+	}{
+		{name: "同じ数え始めの、後の合計", previous: snapshot(started, time.Second), current: snapshot(started, 2*time.Second), wantOK: true},
+		{name: "同じ時点の合計", previous: snapshot(started, time.Second), current: snapshot(started, time.Second), wantOK: true},
+		{name: "別の数え始めの合計", previous: snapshot(started, time.Second), current: snapshot(started.Add(time.Minute), 2*time.Second), wantOK: false},
+		{name: "前の時点の合計", previous: snapshot(started, 2*time.Second), current: snapshot(started, time.Second), wantOK: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, ok := RatesBetween(tt.previous, tt.current)
+			assert.Equal(t, tt.wantOK, ok)
+		})
+	}
 }

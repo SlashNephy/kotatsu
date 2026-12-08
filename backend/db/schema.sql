@@ -1306,6 +1306,20 @@ CREATE INDEX watch_progress_recording_id_idx ON watch_progress (recording_id);
 -- 保持期間を過ぎた再生位置を消すのに使う (#1366)。
 CREATE INDEX watch_progress_updated_at_idx ON watch_progress (updated_at);
 
+-- ユーザーごとの、視聴済みにした録画 (設計書 7.5、8.2、#2183)。録画の一覧で、視聴済みのマークを出すのに使う。
+-- 再生位置を保存したときに、終わりの近くまで見ていたら付けるか (playback)、録画の詳細と一覧から手で付ける (manual)。
+-- 再生位置 (watch_progress) は消せて、保持期間でも消えるが、視聴済みの記録は、ユーザーが取り消すまで残す。
+CREATE TABLE recording_watched (
+  user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  recording_id uuid NOT NULL REFERENCES recordings (id) ON DELETE CASCADE,
+  source text NOT NULL CHECK (source IN ('playback', 'manual')),
+  watched_at timestamptz NOT NULL,
+  PRIMARY KEY (user_id, recording_id)
+);
+
+-- 録画を消すときに、その録画の視聴済みの記録を消すのに使う。
+CREATE INDEX recording_watched_recording_id_idx ON recording_watched (recording_id);
+
 -- ユーザーごと、ライブラリのファイルごとの再生位置 (設計書 5.8、8.2、#1734)。録画として登録していない TS を、続きから再生するのに使う。
 -- ファイルは DB に行を持たないので、ライブラリの名前、パス、大きさ、更新日時から作った ID (file_id) で見分ける。
 -- ファイルを書き換えると ID が変わり、前の再生位置は使わない。保持期間は録画の再生位置 (watch_progress) と同じ。

@@ -3,6 +3,7 @@ package kyusu
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +20,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/sharedfile"
 	"github.com/SlashNephy/kotatsu/internal/lib/ts"
+	"github.com/SlashNephy/kotatsu/internal/usecase/stream"
 )
 
 const (
@@ -27,13 +29,19 @@ const (
 	// HoldName は、一時停止している視聴者が、セッションを残すために要求するファイルの名前 (#2524)。プレイリストと同じディレクトリに置く。
 	// tenban の中継はクエリーを渡さないので、ファイルの名前で見分ける。
 	HoldName = "hold"
+	// RatesName は、tenban が、セッションの上流の TS を数えた合計を取得するファイルの名前 (設計書 7.3、#2665)。プレイリストと同じディレクトリに置く。
+	RatesName = "rates"
 	// DefaultIdleTimeout は、セグメントへのリクエストと残す要求 (HoldName) が途絶えてから、エンコーダーを止めるまでの時間 (設計書 7.3、付録 A)。
 	DefaultIdleTimeout = 10 * time.Second
 	// DefaultMaxLiveSessions は、同時に動かすライブ視聴のセッションの数の上限の既定値 (設計書 7.3、#2370)。
 	// 画質と音声の組を変えれば 1 つのサービスでもいくつも FFmpeg を起動できるので、録画の再生と同じく上限を設ける。
 	DefaultMaxLiveSessions = 4
-	// playlistTimeout は、エンコーダーを起動してから、最初のセグメントがプレイリストに載るのを待つ時間の上限。
+	// playlistTimeout は、エンコーダーを起動してから、プレイリストにセグメントが startSegments 本たまるのを待つ時間の上限。
 	playlistTimeout = 20 * time.Second
+	// startSegments は、プレイリストを返し始めるのに要るセグメントの数 (設計書 7.3、#2537)。
+	// hls.js は最初のプレイリストに載っているセグメントより前へは戻れない。1 本で返すと、ライブの端のすぐ後ろで再生を始めてその位置を保つので、
+	// 先のバッファが 1 セグメントほどになり、次のセグメントが少し遅れるだけで止まる。hls.js の既定の位置 (端から 3 セグメント後ろ) に合わせる。低遅延モードの位置 (端から 2 セグメント後ろ) にも足りる。
+	startSegments = 3
 	// pollInterval は、プレイリストができたかを確認する間隔。
 	pollInterval = 100 * time.Millisecond
 	// reapInterval は、使われていないセッションを探す間隔。
@@ -96,10 +104,12 @@ type session struct {
 	err  error
 	// startedAt は、エンコーダーを起動した時刻。
 	startedAt time.Time
-	// ready は、最初のセグメントがプレイリストに載ったかどうか。lastAccess は、最後にセグメントか、残す要求 (HoldName) を受けた時刻。
+	// ready は、プレイリストを返せるだけのセグメント (startSegments 本) がたまったかどうか。lastAccess は、最後にセグメントか、残す要求 (HoldName) を受けた時刻。
 	// どちらも Live の mu で守る。
 	ready      bool
 	lastAccess time.Time
+	// meter は、上流の TS を数える (#2665)。上流を開くまでは nil。Live の mu で守る。
+	meter *stream.RatesMeter
 }
 
 // Live は、ライブ視聴のセッションを、(サービス, 画質, 音声) の組ごとに作って共有し、使われなくなったら止める (設計書 7.3)。
@@ -194,7 +204,7 @@ func (l *Live) CanTranscode() bool {
 
 var _ http.Handler = new(Live)
 
-// ServeHTTP は、ライブ視聴の HLS のプレイリストかセグメントを返し、残す要求 (HoldName) に答える。パスの service、preset、audio、file を r.PathValue で読む。
+// ServeHTTP は、ライブ視聴の HLS のプレイリストかセグメントを返し、残す要求 (HoldName) と、上流の TS を数えた合計の要求 (RatesName) に答える。パスの service、preset、audio、file を r.PathValue で読む。
 // ルートは web の層 (web/kyusuapi) で登録する (#2016)。
 func (l *Live) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	serviceID, err := strconv.ParseInt(r.PathValue("service"), 10, 64)
@@ -223,13 +233,15 @@ func (l *Live) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		l.serveSegment(w, r, serviceID, preset, audio, file)
 	case file == HoldName:
 		l.serveHold(w, serviceID, preset, audio)
+	case file == RatesName:
+		l.serveRates(w, r, serviceID, preset, audio)
 	default:
 		http.NotFound(w, r)
 	}
 }
 
 // reap は、now の時点で、セグメントも残す要求 (HoldName) も idleTimeout より長く受けていないセッションを止める。
-// 最初のセグメントができるまでの間は、プレイリストを待つ時間の上限まで止めない。
+// プレイリストを返せるようになるまでの間は、プレイリストを待つ時間の上限まで止めない。
 // 止めたセッションは、すぐに一覧から外すので、止まり終わる前に来た視聴者には、新しいセッションを作る。
 func (l *Live) reap(now time.Time) {
 	l.mu.Lock()
@@ -290,7 +302,7 @@ func (l *Live) start(ctx context.Context, serviceID int64, preset *Preset, audio
 	}
 	sessionCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	now := l.clock.Now()
-	s := &session{key: key, dir: dir, cancel: cancel, done: make(chan struct{}), err: nil, startedAt: now, ready: false, lastAccess: now}
+	s := &session{key: key, dir: dir, cancel: cancel, done: make(chan struct{}), err: nil, startedAt: now, ready: false, lastAccess: now, meter: nil}
 	l.sessions[key] = s
 	l.logger.InfoContext(ctx, "starting a live session",
 		slog.Int64("service_id", serviceID), slog.String("preset", preset.Name), slog.String("audio", audio.String()))
@@ -309,11 +321,17 @@ func (l *Live) encode(ctx context.Context, s *session, preset *Preset) {
 		defer func() {
 			_ = upstream.Close()
 		}()
+		// エンコーダーが読む上流の TS を、そのまま数える。tenban は、これを放送の内訳と時計として画面に送る (#2665)。
+		meter := stream.NewRatesMeter(s.key.serviceID, l.clock)
+		l.mu.Lock()
+		s.meter = meter
+		l.mu.Unlock()
+		metered := io.TeeReader(upstream, meter)
 		if l.scramble == nil {
-			return l.encoder.Run(ctx, upstream, preset, s.key.audio, s.dir)
+			return l.encoder.Run(ctx, metered, preset, s.key.audio, s.dir)
 		}
 		// スクランブルされた ES を渡すと、エンコーダーは理由の分からないエラーで降りるので、パケットを数えて理由を決める (#1517)。
-		src, detector := l.scramble.Watch(ctx, s.key.serviceID, upstream)
+		src, detector := l.scramble.Watch(ctx, s.key.serviceID, metered)
 		err = l.encoder.Run(ctx, src, preset, s.key.audio, s.dir)
 
 		return l.scrambleVerdict(ctx, s, detector, err)
@@ -343,7 +361,7 @@ func (l *Live) encode(ctx context.Context, s *session, preset *Preset) {
 }
 
 // scrambleVerdict は、エンコーダーが止まった後に、スクランブルされたまま届いていたかを確認し、そうなら ts.ErrScrambled を返す。
-// 最初のセグメントができる前にエンコーダーが降りたら、いちばん新しいウィンドウだけで決める (設計書 7.1)。
+// プレイリストを返し始める前 (セグメントが startSegments 本たまる前) にエンコーダーが降りたら、いちばん新しいウィンドウだけで決める (設計書 7.1)。
 // 原因はエンコーダーではないので、エンコードの方式を変えて起動し直すことはしない。そうでなければ err をそのまま返す。
 func (l *Live) scrambleVerdict(ctx context.Context, s *session, detector *ts.ScrambleDetector, err error) error {
 	if detector == nil || ctx.Err() != nil {
@@ -363,7 +381,7 @@ func (l *Live) scrambleVerdict(ctx context.Context, s *session, detector *ts.Scr
 	return ts.ErrScrambled
 }
 
-// playlist は、セッションのプレイリストに最初のセグメントが載るまで待ち、プレイリストを返す。
+// playlist は、セッションのプレイリストにセグメントが startSegments 本たまるまで待ち、プレイリストを返す。
 func (l *Live) playlist(ctx context.Context, s *session) ([]byte, error) {
 	deadline := time.NewTimer(playlistTimeout)
 	defer deadline.Stop()
@@ -371,7 +389,7 @@ func (l *Live) playlist(ctx context.Context, s *session) ([]byte, error) {
 	defer ticker.Stop()
 	for {
 		data, err := sharedfile.ReadFile(filepath.Join(s.dir, PlaylistName))
-		if err == nil && bytes.Contains(data, []byte("#EXTINF:")) {
+		if err == nil && bytes.Count(data, []byte("#EXTINF:")) >= startSegments {
 			l.markReady(s)
 
 			return data, nil
@@ -388,7 +406,7 @@ func (l *Live) playlist(ctx context.Context, s *session) ([]byte, error) {
 	}
 }
 
-// markReady は、セッションの最初のセグメントができたことを記録する。セグメントを要求されるまでの猶予は、ここから数える。
+// markReady は、セッションがプレイリストを返せるようになったことを記録する。セグメントを要求されるまでの猶予は、ここから数える。
 func (l *Live) markReady(s *session) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -411,7 +429,7 @@ func (l *Live) segment(serviceID int64, preset *Preset, audio Audio, name string
 	return filepath.Join(s.dir, name), true
 }
 
-// hold は、セッションを使われているものとして残す。セッションがないか、最初のセグメントがまだできていなければ false を返す。
+// hold は、セッションを使われているものとして残す。セッションがないか、まだプレイリストを返せなければ false を返す。
 // 起動はしない。一時停止している視聴者のためのもので、止まったセッションを起こし直すと、チューナーと FFmpeg を無駄に動かすため。
 func (l *Live) hold(serviceID int64, preset *Preset, audio Audio) bool {
 	l.mu.Lock()
@@ -434,6 +452,38 @@ func (l *Live) serveHold(w http.ResponseWriter, serviceID int64, preset *Preset,
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// rates は、セッションの上流の TS を数えた合計を返す。セッションがないか、上流をまだ開いていなければ false を返す。
+// 起動はせず、セッションを使われているものとしても数えない。見ている視聴者がいなくなれば、数えるのもやめるため。
+func (l *Live) rates(serviceID int64, preset *Preset, audio Audio) (*stream.RatesSnapshot, bool) {
+	l.mu.Lock()
+	s, ok := l.sessions[sessionKey{serviceID: serviceID, preset: preset.Name, audio: audio}]
+	var meter *stream.RatesMeter
+	if ok {
+		meter = s.meter
+	}
+	l.mu.Unlock()
+	if meter == nil {
+		return nil, false
+	}
+
+	return meter.Snapshot(), true
+}
+
+// serveRates は、セッションの上流の TS を数えた合計を JSON で返す (設計書 7.3、#2665)。セッションがなければ 404 を返す。
+func (l *Live) serveRates(w http.ResponseWriter, r *http.Request, serviceID int64, preset *Preset, audio Audio) {
+	w.Header().Set("Cache-Control", "no-store")
+	snapshot, ok := l.rates(serviceID, preset, audio)
+	if !ok {
+		http.Error(w, "the live session is not running", http.StatusNotFound)
+
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(snapshot); err != nil && r.Context().Err() == nil {
+		l.logger.WarnContext(r.Context(), "failed to write the live stream rates", slog.Any("error", err))
+	}
 }
 
 func (l *Live) servePlaylist(w http.ResponseWriter, r *http.Request, serviceID int64, preset *Preset, audio Audio) {

@@ -1,14 +1,12 @@
-import { AspectRatio, Box, Card, Group, Progress, Stack, Text, Tooltip } from '@mantine/core';
-import { Scissors, TriangleAlert, VideoOff } from 'lucide-react';
+import { Badge, Box, Card, Group, Stack, Text, Tooltip } from '@mantine/core';
+import { Check, Scissors, TriangleAlert, VideoOff } from 'lucide-react';
 import { Link, useLocation } from '@tanstack/react-router';
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProgramTitle, useNow, type HighlightKeyword } from '../futon';
 import { ServiceLabel } from '../guide/ServiceLabel';
-import { RecordingThumbnail } from './RecordingThumbnail';
-import { framePosition, type FramePosition } from './previewFrame';
-import { usePreviewSlideshow } from './usePreviewSlideshow';
+import { RecordingPreviewThumbnail } from './RecordingPreviewThumbnail';
+import type { FramePosition } from './previewFrame';
 import { watchProgress } from './watchProgress';
 import type { RecordingListSearch } from './listSearch';
 import { RecordingStateBadge } from './RecordingStateBadge';
@@ -33,6 +31,8 @@ export type RecordingCardData = {
   gaps?: readonly Gap[];
   // Int64 は Relay の型では any になるので、受け取ってから数に直す。
   watchPositionMs?: unknown;
+  // watched は、ログイン中のユーザーが視聴済みにした録画かどうか (#2183)。視聴済みなら、サムネイルにマークを出す。
+  watched?: boolean | null;
   service: { name: string; logoUrl?: string | null };
   // drops、errors、scrambled は、受信の傷の数。Int64 なので、数に直して使う。
   drops?: unknown;
@@ -96,16 +96,6 @@ export function RecordingCard({
   const { t } = useTranslation();
   // index は、一覧の履歴の中の位置。詳細の「戻る」で、この項目へ履歴で戻れるよう渡す (#2538)。
   const index = useLocation({ select: (location) => location.state.__TSR_index });
-  const [hovered, setHovered] = useState(false);
-  const slide = usePreviewSlideshow(recording.previewUrl, hovered);
-  // ホバーしている間はフレームを順に見せ、そうでなければ、前回見た位置のフレームを見せる。
-  const watchFrame = recording.watchFrame;
-  const overlay =
-    slide !== null && recording.previewUrl != null
-      ? { url: recording.previewUrl, frame: slide }
-      : watchFrame != null
-        ? { url: watchFrame.url, frame: framePosition(watchFrame) }
-        : null;
   // 今年の録画なら年を省き、録画中の録画は録った長さを出す。どちらも今の時刻で決まるので、1 分ごとに進める (#2626)。
   const now = useNow(60_000);
   const startAt = Date.parse(recording.startAt);
@@ -160,43 +150,27 @@ export function RecordingCard({
         />
       )}
     >
-      <Box
-        pos="relative"
-        onPointerEnter={(event) => setHovered(event.pointerType === 'mouse')}
-        onPointerLeave={() => setHovered(false)}
-      >
-        <AspectRatio ratio={16 / 9}>
-          <RecordingThumbnail url={recording.thumbnailUrl} />
-        </AspectRatio>
-        {/* プレビュー画像のフレームは、代表画像の上に重ねて見せる。 */}
-        {overlay !== null && (
-          <Box
-            aria-hidden
+      {/* 視聴済みのマークをサムネイルに重ねるので、位置の基準になる枠で囲む。 */}
+      <Box pos="relative">
+        <RecordingPreviewThumbnail
+          thumbnailUrl={recording.thumbnailUrl}
+          previewUrl={recording.previewUrl}
+          watchFrame={recording.watchFrame}
+          progress={progress}
+        />
+        {/* 視聴済みの録画は、サムネイルの右下にマークを出す (#2183)。右上と左上には、一覧が操作のボタンを重ねる。 */}
+        {recording.watched === true && (
+          <Badge
             pos="absolute"
-            inset={0}
-            style={{
-              backgroundImage: `url(${JSON.stringify(overlay.url)})`,
-              backgroundRepeat: 'no-repeat',
-              backgroundSize: overlay.frame.backgroundSize,
-              backgroundPosition: overlay.frame.backgroundPosition,
-            }}
-          />
-        )}
-        {/* 再生したことがあれば、どこまで見たかを、サムネイルの下端に細いバーで示す。 */}
-        {/* 見た目の手がかりなので、読み上げない。読ませると、カードのリンクの名前に割合の数字が混ざる。 */}
-        {progress !== null && (
-          <Progress
-            value={progress * 100}
-            size={4}
-            radius={0}
-            color="mikan"
-            aria-hidden
-            pos="absolute"
-            bottom={0}
-            left={0}
-            right={0}
-            styles={{ root: { background: 'rgb(0 0 0 / 0.4)' } }}
-          />
+            bottom={8}
+            right={6}
+            size="sm"
+            color="dark"
+            variant="filled"
+            leftSection={<Check size={12} aria-hidden />}
+          >
+            {t('recordings.watched')}
+          </Badge>
         )}
       </Box>
       {/* カードは並びの行の高さまで伸びる。伸びた分は日時の行に足し、隣で日時とバッジが 2 行に折り返しても、サービスの行を揃える。 */}

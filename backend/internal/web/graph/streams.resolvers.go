@@ -27,6 +27,6 @@ func (r *queryResolver) IssuedStreamUrls(ctx context.Context) ([]*model.IssuedSt
 }
 
 // LiveStreamRates is the resolver for the liveStreamRates field.
-func (r *subscriptionResolver) LiveStreamRates(ctx context.Context, service string) (<-chan *model.LiveStreamRates, error) {
-	return r.subscribeLiveStreamRates(ctx, service)
+func (r *subscriptionResolver) LiveStreamRates(ctx context.Context, service string, session *model.LiveStreamSessionInput) (<-chan *model.LiveStreamRates, error) {
+	return r.subscribeLiveStreamRates(ctx, service, session)
 }

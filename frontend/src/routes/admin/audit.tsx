@@ -34,6 +34,7 @@ type AuditSearch = {
 };
 
 export const Route = createFileRoute('/admin/audit')({
+  staticData: { settingsNav: true },
   validateSearch: (search: Record<string, unknown>): AuditSearch => {
     const action = parseUrlText(search['action'])?.trim();
     const actor = search['actor'];

@@ -40,6 +40,7 @@ import type { jobsQuery, JobState } from './__generated__/jobsQuery.graphql';
 import type { jobsRetryMutation } from './__generated__/jobsRetryMutation.graphql';
 
 export const Route = createFileRoute('/admin/jobs')({
+  staticData: { settingsNav: true },
   component: JobsPage,
 });
 

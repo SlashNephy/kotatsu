@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<36e6d5c107efb8af43a8cd004d987e63>>
+ * @generated SignedSource<<9870bc066dd83b1bb91b3859827faf7f>>
  * @lightSyntaxTransform
  */
 
@@ -8,8 +8,13 @@
 // @ts-nocheck
 
 import { ConcreteRequest } from 'relay-runtime';
+export type LiveStreamSessionInput = {
+  audio: number;
+  preset: string;
+};
 export type StreamInfoLiveRatesSubscription$variables = {
   service: string;
+  session?: LiveStreamSessionInput | null | undefined;
 };
 export type StreamInfoLiveRatesSubscription$data = {
   readonly liveStreamRates: {
@@ -40,6 +45,11 @@ var v0 = [
     "defaultValue": null,
     "kind": "LocalArgument",
     "name": "service"
+  },
+  {
+    "defaultValue": null,
+    "kind": "LocalArgument",
+    "name": "session"
   }
 ],
 v1 = [
@@ -50,6 +60,11 @@ v1 = [
         "kind": "Variable",
         "name": "service",
         "variableName": "service"
+      },
+      {
+        "kind": "Variable",
+        "name": "session",
+        "variableName": "session"
       }
     ],
     "concreteType": "LiveStreamRates",
@@ -174,16 +189,16 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "e2478ce8f50650ed31d2b32f6d3533bf",
+    "cacheID": "bae0b5543a2fbc815b52fb20c77022b3",
     "id": null,
     "metadata": {},
     "name": "StreamInfoLiveRatesSubscription",
     "operationKind": "subscription",
-    "text": "subscription StreamInfoLiveRatesSubscription(\n  $service: ID!\n) {\n  liveStreamRates(service: $service) {\n    videoBps\n    audioBps\n    otherBps\n    psiBps\n    unknownBps\n    totalBps\n    drops\n    errors\n    scrambled\n    broadcastClock {\n      pcr\n      receivedAt\n    }\n    serverTime\n  }\n}\n"
+    "text": "subscription StreamInfoLiveRatesSubscription(\n  $service: ID!\n  $session: LiveStreamSessionInput\n) {\n  liveStreamRates(service: $service, session: $session) {\n    videoBps\n    audioBps\n    otherBps\n    psiBps\n    unknownBps\n    totalBps\n    drops\n    errors\n    scrambled\n    broadcastClock {\n      pcr\n      receivedAt\n    }\n    serverTime\n  }\n}\n"
   }
 };
 })();
 
-(node as any).hash = "79c59b535e95cb3be3aa460a5056d12d";
+(node as any).hash = "dc2183025b4f42600e2eb337b028f19f";
 
 export default node;

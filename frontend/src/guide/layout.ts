@@ -4,8 +4,9 @@ import { fromWallClock, zoneOffset } from '../futon/timeZone';
 
 // defaultMinuteHeight は、番組表の 1 分の高さ (px) の既定値。密度の設定 (appearance.ts) で変わる。
 export const defaultMinuteHeight = 3;
-// minProgramHeight は、短い番組でも名前が読めるようにする、番組の枠の最小の高さ (px)。文字 1 行 (xs の 12px × 行の高さ 1.35) と上下の余白が収まる高さにする。
-export const minProgramHeight = 19;
+// minProgramHeight は、短い番組でも名前が読めて押しやすいようにする、番組の枠の最小の高さ (px)。
+// 文字 1 行 (xs の 12px × 行の高さ 1.35) と上下の余白が収まり、WCAG 2.2 の 2.5.8 (Target Size (Minimum)) の 24 CSS px に届く高さにする (#2560)。
+export const minProgramHeight = 24;
 // undecidedFallbackMinutes は、終了時刻が未定で、次の番組もないときに見せる長さ (分)。
 export const undecidedFallbackMinutes = 60;
 
@@ -251,6 +252,33 @@ export function visibleRange(
   }
 
   return { start, end: Math.max(start, lo) };
+}
+
+// renderedIndexes は、カラムで描く番組の添字を、小さい順に返す。見えている範囲 [start, end) に、フォーカスのある番組 (keep) と
+// その前後の番組を足す。フォーカスのある番組は、スクロールで見えている範囲を出ても描き続けて、フォーカスを保つ (#2560)。
+// 前後の番組も描くのは、Tab と Shift+Tab で、時刻の順で隣の番組へ移れるようにするため。keep は、なければ -1。
+export function renderedIndexes(
+  range: { start: number; end: number },
+  keep: number,
+  length: number,
+): number[] {
+  const indexes: number[] = [];
+  const kept = keep < 0 ? [] : [keep - 1, keep, keep + 1].filter((i) => i >= 0 && i < length);
+  for (const i of kept) {
+    if (i < range.start) {
+      indexes.push(i);
+    }
+  }
+  for (let i = range.start; i < range.end; i++) {
+    indexes.push(i);
+  }
+  for (const i of kept) {
+    if (i >= Math.max(range.start, range.end)) {
+      indexes.push(i);
+    }
+  }
+
+  return indexes;
 }
 
 // dateOf は、放送日の始まりの時刻を YYYY-MM-DD (表示のタイムゾーン) にする。

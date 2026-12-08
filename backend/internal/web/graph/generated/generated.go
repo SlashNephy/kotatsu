@@ -1069,6 +1069,7 @@ type ComplexityRoot struct {
 		SetDramaWatchStatus              func(childComplexity int, seriesID int, status *model.DramaWatchStatus) int
 		SetRecordingProtected            func(childComplexity int, id string, protected bool) int
 		SetRecordingTags                 func(childComplexity int, id string, tags []string) int
+		SetRecordingWatched              func(childComplexity int, id string, watched bool) int
 		SetReservationsEnabled           func(childComplexity int, ids []string, enabled bool) int
 		SetRuleEnabled                   func(childComplexity int, id string, enabled bool) int
 		SetRulesEnabled                  func(childComplexity int, ids []string, enabled bool) int
@@ -1483,6 +1484,7 @@ type ComplexityRoot struct {
 		VideoFormat              func(childComplexity int) int
 		WatchFrame               func(childComplexity int) int
 		WatchPositionMs          func(childComplexity int) int
+		Watched                  func(childComplexity int) int
 		WorkTitle                func(childComplexity int) int
 	}
 
@@ -1812,7 +1814,7 @@ type ComplexityRoot struct {
 	Subscription struct {
 		DataChanged             func(childComplexity int) int
 		Heartbeat               func(childComplexity int) int
-		LiveStreamRates         func(childComplexity int, service string) int
+		LiveStreamRates         func(childComplexity int, service string, session *model.LiveStreamSessionInput) int
 		PlayerCommands          func(childComplexity int, id string, after *string) int
 		PlayersChanged          func(childComplexity int) int
 		UnreadNotificationCount func(childComplexity int) int
@@ -2102,6 +2104,7 @@ type MutationResolver interface {
 	SetRecordingTags(ctx context.Context, id string, tags []string) (*model.Recording, error)
 	SaveWatchPosition(ctx context.Context, id string, positionMs int64) (*model.Recording, error)
 	ClearWatchPosition(ctx context.Context, id string) (*model.Recording, error)
+	SetRecordingWatched(ctx context.Context, id string, watched bool) (*model.Recording, error)
 	ClearAllWatchPositions(ctx context.Context) (int, error)
 	RegenerateRecordingImages(ctx context.Context, id string) (bool, error)
 	ReanalyzeRecording(ctx context.Context, id string) (bool, error)
@@ -2328,7 +2331,7 @@ type SubscriptionResolver interface {
 	ViewerSettingsChanged(ctx context.Context) (<-chan int, error)
 	PlayersChanged(ctx context.Context) (<-chan int, error)
 	PlayerCommands(ctx context.Context, id string, after *string) (<-chan *model.PlayerCommand, error)
-	LiveStreamRates(ctx context.Context, service string) (<-chan *model.LiveStreamRates, error)
+	LiveStreamRates(ctx context.Context, service string, session *model.LiveStreamSessionInput) (<-chan *model.LiveStreamRates, error)
 }
 type SystemSettingsResolver interface {
 	WebPushSubject(ctx context.Context, obj *model.SystemSettings) (*string, error)
@@ -6701,6 +6704,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.SetRecordingTags(childComplexity, args["id"].(string), args["tags"].([]string)), true
+	case "Mutation.setRecordingWatched":
+		if e.ComplexityRoot.Mutation.SetRecordingWatched == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_setRecordingWatched_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.SetRecordingWatched(childComplexity, args["id"].(string), args["watched"].(bool)), true
 	case "Mutation.setReservationsEnabled":
 		if e.ComplexityRoot.Mutation.SetReservationsEnabled == nil {
 			break
@@ -8995,6 +9009,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Recording.WatchPositionMs(childComplexity), true
+	case "Recording.watched":
+		if e.ComplexityRoot.Recording.Watched == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Recording.Watched(childComplexity), true
 	case "Recording.workTitle":
 		if e.ComplexityRoot.Recording.WorkTitle == nil {
 			break
@@ -10299,7 +10319,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Subscription.LiveStreamRates(childComplexity, args["service"].(string)), true
+		return e.ComplexityRoot.Subscription.LiveStreamRates(childComplexity, args["service"].(string), args["session"].(*model.LiveStreamSessionInput)), true
 	case "Subscription.playerCommands":
 		if e.ComplexityRoot.Subscription.PlayerCommands == nil {
 			break
@@ -11166,6 +11186,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 			graphql.NewInputUnmarshaler("GuideViewInput", ec.unmarshalInputGuideViewInput),
 			graphql.NewInputUnmarshaler("JikkyoChannelOverrideInput", ec.unmarshalInputJikkyoChannelOverrideInput),
 			graphql.NewInputUnmarshaler("KeywordInput", ec.unmarshalInputKeywordInput),
+			graphql.NewInputUnmarshaler("LiveStreamSessionInput", ec.unmarshalInputLiveStreamSessionInput),
 			graphql.NewInputUnmarshaler("MutedKeywordInput", ec.unmarshalInputMutedKeywordInput),
 			graphql.NewInputUnmarshaler("NotificationPreferenceInput", ec.unmarshalInputNotificationPreferenceInput),
 			graphql.NewInputUnmarshaler("OrphanFileInput", ec.unmarshalInputOrphanFileInput),
@@ -15028,6 +15049,11 @@ type Recording implements Node {
   files: [RecordingFile!]!
   "ログイン中のユーザーの再生位置 (ミリ秒)。再生していなければ null。"
   watchPositionMs: Int64
+  """
+  ログイン中のユーザーが視聴済みにした録画かどうか (#2183)。再生位置を保存したときに、終わりの 10 秒以内か長さの 90% 以上まで
+  見ていたら付き、setRecordingWatched でも変えられる。再生位置を消しても、再生位置の保持期間が過ぎても残る。
+  """
+  watched: Boolean!
   "代表画像の URL のパス。画像をまだ作っていなければ null。tenban にマウントしたプールから配信する。"
   thumbnailUrl: String
   """
@@ -15219,10 +15245,12 @@ extend type Mutation {
   setRecordingProtected(id: ID!, protected: Boolean!): Recording!
   "録画のタグを置き換える。ないタグは作る。視聴者は使えない。"
   setRecordingTags(id: ID!, tags: [String!]!): Recording!
-  "ログイン中のユーザーの再生位置 (ミリ秒) を保存する。誰でも使える。"
+  "ログイン中のユーザーの再生位置 (ミリ秒) を保存する。終わりの近くまで見ていたら、録画を視聴済みにする (#2183)。誰でも使える。"
   saveWatchPosition(id: ID!, positionMs: Int64!): Recording!
   "ログイン中のユーザーの再生位置を消し、続きから見るの一覧から外す (#1074)。誰でも使える。"
   clearWatchPosition(id: ID!): Recording!
+  "ログイン中のユーザーの録画を視聴済みにするか、視聴済みの記録を消す (#2183)。再生位置は変えない。誰でも使える。"
+  setRecordingWatched(id: ID!, watched: Boolean!): Recording!
   "ログイン中のユーザーの再生位置をすべて消し、消した件数を返す (#1366)。誰でも使える。"
   clearAllWatchPositions: Int!
   """
@@ -16447,28 +16475,44 @@ type LiveStreamRates {
   scrambled: Int64!
   "放送の時計 (#1515)。まだ PCR を読めていなければ null。"
   broadcastClock: BroadcastClock
-  "内訳を送る時点のサーバーの時計。画面は、端末の時計との差を、これで計測する (#1515)。"
+  "内訳を数えた時点の、数えるサーバーの時計。画面は、端末の時計との差を、これで計測する (#1515)。"
   serverTime: Time!
 }
 
 """
-放送の時計 (#1515)。PCR と、それを含む TS を tenban が受け取った時刻の組。受け取った時刻から PCR を引いた量が最も小さい組を送る。
+放送の時計 (#1515)。PCR と、それを含む TS を、数えるサーバーが受け取った時刻の組。受け取った時刻から PCR を引いた量が最も小さい組を送る。
+数えるサーバーは、kyusu のセッションを渡したときは kyusu、渡さないときは tenban (#2665)。
 映しているフレームの放送の時刻は、receivedAt + (フレームの PTS − pcr) で出せる。
 """
 type BroadcastClock {
   "PCR の基準部 (90 kHz) を秒にしたもの。"
   pcr: Float!
-  "PCR を含む TS を tenban が受け取った時刻。"
+  "PCR を含む TS を、数えるサーバーが受け取った時刻。serverTime と同じサーバーの時計の時刻。"
   receivedAt: Time!
+}
+
+"""
+kyusu の経路のライブ視聴のセッション (設計書 7.3)。HLS の URL の画質と音声で指定する。
+"""
+input LiveStreamSessionInput {
+  "画質の名前 (StreamPreset.name)。"
+  preset: String!
+  "音声。第 1 音声なら 1、第 2 音声なら 2。"
+  audio: Int!
 }
 
 extend type Subscription {
   """
   ライブのサービス service の、PID の種類ごとのビットレートを、1 秒ごとに送る (#812、設計書 7.5)。
-  tenban が、チューナーを奪わない優先度でサービスのストリームを別に開いて数える。見ている人がいれば、同じチューナーに相乗りする。
-  ブラウザに届く TS ではなく、放送の内訳を送るので、kyusu の経路で見ていても使える。購読をやめると、ストリームを閉じる。
+  ブラウザに届く TS ではなく、放送の内訳を送るので、kyusu の経路で見ていても使える。
+
+  kyusu の経路でライブを見ている間は、見ているセッションを session に渡す。kyusu がエンコーダーに流す TS を数えたものを、tenban が取得して送る (#2665)。
+  異常の数は、セッションが始まってからの合計で、同じセッションを見ている視聴者に同じ値を送る。セッションがない間は、何も送らない。
+
+  session を渡さなければ、tenban が、チューナーを奪わない優先度でサービスのストリームを別に開いて数える。見ている人がいれば、同じチューナーに相乗りする。
+  購読をやめると、ストリームを閉じる。
   """
-  liveStreamRates(service: ID!): LiveStreamRates!
+  liveStreamRates(service: ID!, session: LiveStreamSessionInput): LiveStreamRates!
 }
 
 """
@@ -19299,6 +19343,8 @@ func (ec *executionContext) childFields_Recording(ctx context.Context, field gra
 		return ec.fieldContext_Recording_files(ctx, field)
 	case "watchPositionMs":
 		return ec.fieldContext_Recording_watchPositionMs(ctx, field)
+	case "watched":
+		return ec.fieldContext_Recording_watched(ctx, field)
 	case "thumbnailUrl":
 		return ec.fieldContext_Recording_thumbnailUrl(ctx, field)
 	case "previewUrl":
@@ -21737,6 +21783,28 @@ func (ec *executionContext) field_Mutation_setRecordingTags_args(ctx context.Con
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_setRecordingWatched_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "watched",
+		func(ctx context.Context, v any) (bool, error) {
+			return ec.unmarshalNBoolean2bool(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["watched"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_setReservationsEnabled_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -23008,6 +23076,14 @@ func (ec *executionContext) field_Subscription_liveStreamRates_args(ctx context.
 		return nil, err
 	}
 	args["service"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "session",
+		func(ctx context.Context, v any) (*model.LiveStreamSessionInput, error) {
+			return ec.unmarshalOLiveStreamSessionInput2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐLiveStreamSessionInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["session"] = arg1
 	return args, nil
 }
 
@@ -39512,6 +39588,50 @@ func (ec *executionContext) fieldContext_Mutation_clearWatchPosition(ctx context
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_setRecordingWatched(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_setRecordingWatched(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().SetRecordingWatched(ctx, fc.Args["id"].(string), fc.Args["watched"].(bool))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.Recording) graphql.Marshaler {
+			return ec.marshalNRecording2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRecording(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_setRecordingWatched(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Recording(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_setRecordingWatched_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_clearAllWatchPositions(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -49874,6 +49994,29 @@ func (ec *executionContext) fieldContext_Recording_watchPositionMs(_ context.Con
 	return graphql.NewScalarFieldContext("Recording", field, false, false, "Int64")
 }
 
+func (ec *executionContext) _Recording_watched(ctx context.Context, field graphql.CollectedField, obj *model.Recording) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Recording_watched(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Watched, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Recording_watched(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Recording", field, false, false, "Boolean")
+}
+
 func (ec *executionContext) _Recording_thumbnailUrl(ctx context.Context, field graphql.CollectedField, obj *model.Recording) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -55485,7 +55628,7 @@ func (ec *executionContext) _Subscription_liveStreamRates(ctx context.Context, f
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Subscription().LiveStreamRates(ctx, fc.Args["service"].(string))
+			return ec.Resolvers.Subscription().LiveStreamRates(ctx, fc.Args["service"].(string), fc.Args["session"].(*model.LiveStreamSessionInput))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *model.LiveStreamRates) graphql.Marshaler {
@@ -61083,6 +61226,55 @@ func (ec *executionContext) unmarshalInputKeywordInput(ctx context.Context, obj 
 func UnmarshalKeywordInput(ctx context.Context, raw any) (model.KeywordInput, error) {
 	var out model.KeywordInput
 	err := graphql.UnmarshalNamedInputFromContext(ctx, "KeywordInput", raw, &out)
+	return out, err
+}
+
+func (ec *executionContext) unmarshalInputLiveStreamSessionInput(ctx context.Context, obj any) (model.LiveStreamSessionInput, error) {
+	var it model.LiveStreamSessionInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"preset", "audio"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "preset":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("preset"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Preset = data
+		case "audio":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("audio"))
+			data, err := ec.unmarshalNInt2int(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Audio = data
+		}
+	}
+	return it, nil
+}
+
+// UnmarshalLiveStreamSessionInput unmarshals raw into the LiveStreamSessionInput input type, using the
+// unmarshaler bound to ctx's request. Call it from a resolver to decode an input
+// object that was not passed as a field argument.
+//
+// ctx must come from a gqlgen request; outside one there is no unmarshaler to use
+// and the returned error says so.
+func UnmarshalLiveStreamSessionInput(ctx context.Context, raw any) (model.LiveStreamSessionInput, error) {
+	var out model.LiveStreamSessionInput
+	err := graphql.UnmarshalNamedInputFromContext(ctx, "LiveStreamSessionInput", raw, &out)
 	return out, err
 }
 
@@ -70054,6 +70246,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "setRecordingWatched":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_setRecordingWatched(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "clearAllWatchPositions":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_clearAllWatchPositions(ctx, field)
@@ -72783,6 +72982,11 @@ func (ec *executionContext) _Recording(ctx context.Context, sel ast.SelectionSet
 		case "watchPositionMs":
 			out.Values[i] = ec._Recording_watchPositionMs(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "watched":
+			out.Values[i] = ec._Recording_watched(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "thumbnailUrl":
@@ -81978,6 +82182,14 @@ func (ec *executionContext) marshalOLiveStreamScrambled2ᚖgithubᚗcomᚋSlashN
 		return graphql.Null
 	}
 	return ec._LiveStreamScrambled(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOLiveStreamSessionInput2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐLiveStreamSessionInput(ctx context.Context, v any) (*model.LiveStreamSessionInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputLiveStreamSessionInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) unmarshalOLogSourceFailure2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋusecaseᚋlogreportᚐFailure(ctx context.Context, v any) (*logreport.Failure, error) {

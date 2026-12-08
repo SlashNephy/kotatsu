@@ -145,6 +145,7 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
               to
             }
             watchPositionMs
+            watched
             thumbnailUrl
             previewUrl
             watchFrame {
@@ -191,6 +192,7 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
                 to
               }
               watchPositionMs
+              watched
               thumbnailUrl
               previewUrl
               watchFrame {

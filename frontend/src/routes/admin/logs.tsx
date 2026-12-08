@@ -46,6 +46,7 @@ type LogsSearch = {
 };
 
 export const Route = createFileRoute('/admin/logs')({
+  staticData: { settingsNav: true },
   validateSearch: (search: Record<string, unknown>): LogsSearch => {
     const q = parseUrlText(search['q']);
     const hide = Array.isArray(search['hide'])

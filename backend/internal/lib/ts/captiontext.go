@@ -72,8 +72,9 @@ type drcsKey struct {
 
 // captionState は、字幕文 1 つを読む状態。
 type captionState struct {
-	// drcs は、字幕で送られた外字の画像の MD5 (小文字の 16 進)。
-	drcs map[drcsKey]string
+	// drcs は、字幕で送られた外字の画像の MD5 (小文字の 16 進)。先頭は送られた画像の MD5 で、続けて、少し変形した画像の MD5 を、
+	// 置き換えのテーブルを検索する順に持つ (drcsVariantDigests)。
+	drcs map[drcsKey][]string
 	// replaceDRCS は、外字の画像の MD5 から、置き換える文字を検索する。nil なら、外字はすべて「〓」にする。
 	replaceDRCS func(md5 string) (string, bool)
 	// layout は、文字を書く位置と、位置の計算に使う大きさ。
@@ -100,7 +101,7 @@ func newCaptionDecoder(replaceDRCS func(md5 string) (string, bool)) *aribDecoder
 		},
 		gl: 0, gr: 2, single: -1, middle: false, small: false,
 		caption: &captionState{
-			drcs: map[drcsKey]string{}, replaceDRCS: replaceDRCS, layout: newCaptionLayout(),
+			drcs: map[drcsKey][]string{}, replaceDRCS: replaceDRCS, layout: newCaptionLayout(),
 			lastY: 0, written: false, cleared: false, waited: false, macroDepth: 0,
 		},
 		out: strings.Builder{},
@@ -147,16 +148,19 @@ func (d *aribDecoder) captionCharacter(g aribGraphicSet, code uint16) {
 
 		return
 	}
-	digest, ok := d.caption.drcs[drcsKey{final: g.final, code: code}]
+	digests, ok := d.caption.drcs[drcsKey{final: g.final, code: code}]
 	if !ok {
 		// 送られていない外字は、aribb24.js と同じく書かない。
 		return
 	}
 	if d.caption.replaceDRCS != nil {
-		if text, ok := d.caption.replaceDRCS(digest); ok && text != "" {
-			d.write(text)
+		// 送られた画像の MD5 で当たらなければ、少し変形した画像の MD5 でも検索する (#2608)。
+		for _, digest := range digests {
+			if text, ok := d.caption.replaceDRCS(digest); ok && text != "" {
+				d.write(text)
 
-			return
+				return
+			}
 		}
 	}
 	d.write(captionUnknownDRCS)
@@ -237,12 +241,13 @@ func (d *aribDecoder) defineDRCS(b []byte, twoBytes bool) {
 				return
 			}
 			digest := md5.Sum(b[offset : offset+pixelBits/8]) //nolint:gosec // G401: 理由は import のとおり。
+			digests := append([]string{hex.EncodeToString(digest[:])}, drcsVariantDigests(b[offset:offset+length], width, height, depth)...)
 			offset += length
 			key := drcsKey{final: 0x40, code: characterCode & 0x7F7F}
 			if !twoBytes {
 				key = drcsKey{final: byte(characterCode >> 8), code: characterCode & 0x7F}
 			}
-			d.caption.drcs[key] = hex.EncodeToString(digest[:])
+			d.caption.drcs[key] = digests
 		}
 	}
 }

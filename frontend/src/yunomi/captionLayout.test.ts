@@ -16,7 +16,8 @@ import {
 } from 'aribb24.js';
 import { describe, expect, test } from 'vitest';
 
-// aribb24.js のパーサーに当てたパッチ (patches/aribb24.js@2.0.34.patch) の振る舞いを確認する。
+// aribb24.js のパーサーの振る舞いを確認する。2.0.34 まではパッチで修正していて (#2109)、2.0.36 で上流が修正した (#2500)。
+// 更新で元に戻らないよう、テストは残す。
 // 表示位置 (SDP) を変えても、書き込む位置は画面の上で動かない。折り返すのは、進む向きの端を越えたときだけにする。
 
 const chars = (text: string): ARIBB24Token[] =>
@@ -31,8 +32,8 @@ function placed(tokens: ARIBB24Token[], magnification: number) {
     .filter((token) => token.tag === 'Character')
     .map((token) => ({
       character: token.character,
-      x: (token.state.margin[0] + token.state.position[0]) / magnification,
-      y: (token.state.margin[1] + token.state.position[1]) / magnification,
+      x: token.state.position[0] / magnification,
+      y: token.state.position[1] / magnification,
     }));
 }
 
