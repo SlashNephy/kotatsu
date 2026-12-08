@@ -38,6 +38,7 @@ const demoDataChannels = [
   'TUNERS',
   'RECORDINGS',
   'ANIME_FOLLOWING',
+  'ANIME_WISHLIST',
   'DRAMA_WATCHLIST',
   'ADMIN',
 ] as const;
@@ -885,7 +886,11 @@ export function createRootValue(
     // デモは作品の指定を保持しない (#1651)。
     updateDramaTitleOverride: () => [],
     // デモは Annict と AniList に問い合わせないので、見たいリストを取り込めず、候補もない (#928)。
-    refreshAnimeWishlist: () => {
+    // 画面を開いたときの取り込み直し (force が false。#2298) は、エラーにせず、取り込まなかったと返す。
+    refreshAnimeWishlist: ({ force }: { force: boolean }) => {
+      if (!force) {
+        return false;
+      }
       throw new Error('anime linking is disabled');
     },
     createAnimeWishlistRule: () => {

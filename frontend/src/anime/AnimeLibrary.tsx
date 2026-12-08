@@ -29,6 +29,7 @@ import { graphql, useMutation } from 'react-relay';
 
 import { destinationNames, type AnimeRecordDestinationName } from '../animeRecords/destinations';
 import { useDataChanges } from '../changes/DataChanges';
+import { useAnimeWishlistImportOnOpen } from './useAnimeWishlistImportOnOpen';
 import { EmptyState, ProgramTitle, useNow, zonedFormat } from '../futon';
 import { broadcastDay, dateOf } from '../guide/layout';
 import { ServiceLabel } from '../guide/ServiceLabel';
@@ -81,8 +82,8 @@ export function AnimeLibrary({
   streaming: readonly StreamingService[];
 }) {
   const { t } = useTranslation();
-  // 予約やルール、録画、番組表が変わったら、読み直す。
-  const changes = useDataChanges(['RESERVATIONS', 'RULES', 'RECORDINGS', 'EPG']);
+  // 予約やルール、録画、番組表が変わったときと、見たいリストを取り込み終えたときに、読み直す。
+  const changes = useDataChanges(['RESERVATIONS', 'RULES', 'RECORDINGS', 'EPG', 'ANIME_WISHLIST']);
   const [fetchKey, setFetchKey] = useState(0);
   const data = useLazyLoadQuery<AnimeLibraryQuery>(
     graphql`
@@ -193,6 +194,7 @@ export function AnimeLibrary({
   const now = useNow(60_000);
 
   const library = data.animeLibrary;
+  useAnimeWishlistImportOnOpen(library.enabled && library.imports.length > 0);
   const canEdit = data.viewer.role !== 'VIEWER';
   if (!library.enabled) {
     return <EmptyState icon={ListChecks} title={t('anime.disabled')} />;

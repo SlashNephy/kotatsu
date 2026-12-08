@@ -295,3 +295,47 @@ describe('AnimeLibrary の作品のカード (#2629〜#2633)', () => {
     expect(screen.getAllByRole('menuitem')).toHaveLength(2);
   });
 });
+
+describe('AnimeLibrary を開いたときの見たいリストの取り込み直し (#2298)', () => {
+  // renderWith は、連携した記録先の取り込みの様子 imports のライブラリを描き、取り込み直しを頼んだときの引数を返す。
+  async function renderWith(imports: object[], waitFor: string) {
+    const requests: unknown[] = [];
+    const environment = createDemoEnvironment({
+      animeLibrary: () => ({ ...library(null, false), imports }),
+      animeWishlist: () => ({ works: [] }),
+      refreshAnimeWishlist: (args: unknown) => {
+        requests.push(args);
+
+        return true;
+      },
+    });
+    await renderWithRouter(
+      <AnimeLibrary
+        filters={{
+          status: 'WATCHING',
+          season: undefined,
+          excludeReruns: false,
+          period: undefined,
+          weekday: undefined,
+        }}
+        streaming={[]}
+      />,
+      environment,
+    );
+    await screen.findByText(waitFor);
+
+    return requests;
+  }
+
+  test('記録先と連携していれば、時間がたった連携だけの取り込み直しを 1 度だけ頼む', async () => {
+    const requests = await renderWith(library(null).imports, 'こたつの作品');
+
+    await vi.waitFor(() => expect(requests).toEqual([{ force: false }]));
+  });
+
+  test('記録先と連携していなければ、頼まない', async () => {
+    const requests = await renderWith([], 'AnnictかAniListと連携していません');
+
+    expect(requests).toEqual([]);
+  });
+});

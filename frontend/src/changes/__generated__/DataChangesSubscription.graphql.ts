@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<be59a7f15d812020a6632016e3f68562>>
+ * @generated SignedSource<<ee22a1562f6bf1cfed0a2c98194ee607>>
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 // @ts-nocheck
 
 import { ConcreteRequest } from 'relay-runtime';
-export type DataChannel = "ADMIN" | "ANIME_FOLLOWING" | "ASSIGNMENTS" | "DRAMA_WATCHLIST" | "EPG" | "RECORDINGS" | "RESERVATIONS" | "RESERVATION_CONFLICTS" | "RULES" | "TUNERS" | "%future added value";
+export type DataChannel = "ADMIN" | "ANIME_FOLLOWING" | "ANIME_WISHLIST" | "ASSIGNMENTS" | "DRAMA_WATCHLIST" | "EPG" | "RECORDINGS" | "RESERVATIONS" | "RESERVATION_CONFLICTS" | "RULES" | "TUNERS" | "%future added value";
 export type DataChangesSubscription$variables = Record<PropertyKey, never>;
 export type DataChangesSubscription$data = {
   readonly viewerEvents: {

@@ -73,7 +73,7 @@ async function subscribeChanges(executor: ReturnType<typeof newExecutor>['execut
     Symbol.asyncIterator
   ]();
   const current: unknown[] = [];
-  for (let i = 0; i < 11; i++) {
+  for (let i = 0; i < 12; i++) {
     current.push((await results.next()).value);
   }
 

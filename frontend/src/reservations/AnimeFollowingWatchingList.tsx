@@ -7,6 +7,7 @@ import { graphql, useMutation } from 'react-relay';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 
 import { destinationNames, type AnimeRecordDestinationName } from '../animeRecords/destinations';
+import { useAnimeWishlistImportOnOpen } from '../anime/useAnimeWishlistImportOnOpen';
 import { useDataChanges } from '../changes/DataChanges';
 import { EmptyState } from '../futon';
 import type { AnimeFollowingWatchingListCreateRuleMutation } from './__generated__/AnimeFollowingWatchingListCreateRuleMutation.graphql';
@@ -22,8 +23,9 @@ const maxAvatars = 8;
 // ルールは、予約できるユーザーが押したときだけ作る。視聴者は、見られるが、ルールも予約も作れない (設計書 9.7)。
 export function AnimeFollowingWatchingList() {
   const { t } = useTranslation();
-  // 予約やルールが変わったら (作ったルールの照合で予約ができたときを含む)、読み直す。
-  const changes = useDataChanges(['RESERVATIONS', 'RULES']);
+  // 予約やルールが変わったとき (作ったルールの照合で予約ができたときを含む) と、フォロー中の人が見ている作品を
+  // 取り込み終えたときに、読み直す。
+  const changes = useDataChanges(['RESERVATIONS', 'RULES', 'ANIME_WISHLIST']);
   const [fetchKey, setFetchKey] = useState(0);
   const data = useLazyLoadQuery<AnimeFollowingWatchingListQuery>(
     graphql`
@@ -98,13 +100,16 @@ export function AnimeFollowingWatchingList() {
 
   const following = data.animeFollowingWatching;
   const canEdit = data.viewer.role !== 'VIEWER';
+  const connected = data.animeRecordSettings.destinations.some(
+    (destination) => destination.connection != null,
+  );
+  // フォロー中の人が見ている作品は、見たいリストと一緒に取り込む (設計書 3.8)。
+  useAnimeWishlistImportOnOpen(following.enabled && connected);
 
   if (!following.enabled) {
     return <EmptyState icon={Users} title={t('reservations.wishlist.disabled')} />;
   }
-  if (
-    !data.animeRecordSettings.destinations.some((destination) => destination.connection != null)
-  ) {
+  if (!connected) {
     return (
       <EmptyState
         icon={Users}
