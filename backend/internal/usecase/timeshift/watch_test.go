@@ -332,7 +332,7 @@ func heldStream() (http.Handler, chan struct{}, chan struct{}) {
 func TestWatchesRelease(t *testing.T) {
 	t.Parallel()
 
-	const linger = 200 * time.Millisecond
+	const linger = time.Second
 	tests := []struct {
 		name string
 		// others は、1 つ目の配信を流し終えるときに、流し続けている同じサービスの配信の数。
@@ -400,7 +400,7 @@ func TestWatchesRelease(t *testing.T) {
 
 				return
 			}
-			assert.Never(t, func() bool { return count() != tt.want }, 3*linger, 10*time.Millisecond)
+			assert.Never(t, func() bool { return count() != tt.want }, 2*linger, 10*time.Millisecond)
 		})
 	}
 }
