@@ -28,8 +28,10 @@ const (
 	DefaultInterval = 10 * time.Second
 	// Priority は、チューナーサーバーに渡す、常に録るタイムシフトの優先度 (設計書 1.6)。予約の録画にもライブ視聴にも譲る。
 	Priority = -1
-	// WatchPriority は、チューナーサーバーに渡す、視聴している間だけ録るタイムシフトの優先度 (設計書 1.6、#2664)。
+	// WatchPriority は、チューナーサーバーに渡す、視聴している間だけ録るタイムシフトの、配信を流している間の優先度 (設計書 1.6、#2664)。
 	// ライブ視聴と同じ値にする。バッファを再生している間は、このストリームだけがチューナーを持つので、ほかの視聴に奪わせない。
+	// 配信を流し終えたら Priority に戻す。視聴が続いているとみなす時間 (WatchLease) の間は録り続けるので、戻さないと、
+	// チャンネルを替えた後も、前のサービスのタイムシフトが、次のサービスの視聴にチューナーを譲らない。
 	WatchPriority = 0
 )
 
@@ -47,6 +49,9 @@ type SchedulerOptions struct {
 	PollInterval time.Duration
 	// ShareByService は、相乗りの単位をチャンネルでなくサービスにするかどうか。EDCB で使う (#1856、PlanOptions)。
 	ShareByService bool
+	// NoPriority は、チューナーサーバーが優先度を持たないかどうか。EDCB で使う。割り振りの優先度を Priority のままにする (#2664)。
+	// 優先度を変えると、mikan がストリームを開き直す。優先度を持たないサーバーでは、開き直しても何も変わらず、バッファに穴が開くだけである。
+	NoPriority bool
 	// EPGCapture は、チューナーサーバー自身の EPG の取得 (EDCB) のために空けておくチューナーを決める設定を返す。EDCB で使う (#1856)。
 	// nil なら、Mirakurun 互換のサーバーと同じく、チューナーサーバーの番組表の取得に、録られないチャンネルの種別ごとに 1 本を残す。
 	EPGCapture tunerserver.EPGCaptureReporter
@@ -67,11 +72,13 @@ type Scheduler struct {
 // NewScheduler は Scheduler を返す。opts は nil でもよい。
 func NewScheduler(pool *pgxpool.Pool, clk clock.Clock, guard Guard, logger *slog.Logger, opts *SchedulerOptions) *Scheduler {
 	o := SchedulerOptions{
-		Interval: DefaultInterval, Lead: 0, PollOnly: false, PollInterval: notify.DefaultPollInterval, ShareByService: false, EPGCapture: nil,
+		Interval: DefaultInterval, Lead: 0, PollOnly: false, PollInterval: notify.DefaultPollInterval, ShareByService: false, NoPriority: false,
+		EPGCapture: nil,
 	}
 	if opts != nil {
 		o.PollOnly = opts.PollOnly
 		o.ShareByService = opts.ShareByService
+		o.NoPriority = opts.NoPriority
 		o.EPGCapture = opts.EPGCapture
 		if opts.Interval > 0 {
 			o.Interval = opts.Interval
@@ -190,7 +197,7 @@ type target struct {
 // 候補は、管理者が選んだチャンネル (チャンネル種別の並び順、サービス ID の順)、視聴している間だけ録るサービスの順に並べる。
 // capture は、EPG の取得のために空けておくチューナーを決める設定 (EDCB)。nil なら Mirakurun 互換のサーバーの数え方にする。
 func (s *Scheduler) plan(ctx context.Context, q *sqlc.Queries, now time.Time, capture *tunerserver.EPGCapture) (map[int64]bool, []*target, error) {
-	watched, err := syncWatched(ctx, q, now)
+	watched, viewed, err := syncWatched(ctx, q, now)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -237,10 +244,16 @@ func (s *Scheduler) plan(ctx context.Context, q *sqlc.Queries, now time.Time, ca
 		targets = append(targets, &target{serviceID: c.ServiceID, priority: Priority})
 	}
 	// 視聴しているサービスの割り振りも書く。管理者が選んだチャンネルを視聴しているなら、割り振りを 2 度書かず、優先度も上げない。
+	// 優先度を上げるのは、どれかの tenban が配信を今流している間だけにする。
 	for _, c := range watched {
-		if !slices.ContainsFunc(channels, func(channel *Channel) bool { return channel.ServiceID == c.ServiceID }) {
-			targets = append(targets, &target{serviceID: c.ServiceID, priority: WatchPriority})
+		if slices.ContainsFunc(channels, func(channel *Channel) bool { return channel.ServiceID == c.ServiceID }) {
+			continue
 		}
+		priority := int32(Priority)
+		if viewed[c.ServiceID] && !s.opts.NoPriority {
+			priority = WatchPriority
+		}
+		targets = append(targets, &target{serviceID: c.ServiceID, priority: priority})
 	}
 
 	return want, targets, nil
@@ -297,8 +310,8 @@ func (s *Scheduler) tuners(ctx context.Context, q *sqlc.Queries, now time.Time) 
 // apply は、割り振りを want に合わせる。書いた数、消した数、優先度を変えた数を返す。
 // 新しい割り振りは、targets の順に書く。
 // 終わったことになった割り振りは、どの mikan も取らず、残すとそのチャンネルを録れなくなるので、ないものとして消し、要れば書き直す。
-// 残す割り振りの優先度が targets と違えば、優先度だけを変える。視聴している間だけ録るサービスを管理者が選んだときと、
-// 管理者が外したサービスの視聴が続いているときである (#2664)。消して書き直すと、録っている mikan が番組の記録を閉じ、
+// 残す割り振りの優先度が targets と違えば、優先度だけを変える。視聴している間だけ録るサービスの配信を流し終えたときと、
+// また流し始めたとき、そのサービスを管理者が選んだときと、管理者が外したサービスの視聴が続いているときである (#2664)。消して書き直すと、録っている mikan が番組の記録を閉じ、
 // バッファの番組が 2 つに分かれるので、行は残す。録っている mikan は、優先度が変わったことを見て、ストリームを開き直す。
 func apply(ctx context.Context, q *sqlc.Queries, now time.Time, targets []*target, want map[int64]bool) (*ScheduleResult, error) {
 	assignments, err := q.ListTimeshiftAssignments(ctx)

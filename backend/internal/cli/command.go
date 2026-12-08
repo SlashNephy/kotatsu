@@ -1155,6 +1155,7 @@ func newStreamRoutes(
 	// ライブ視聴と録画の配信は終わらないので、停止を始めたら打ち切り、待たない。
 	// 配信は、認可を通ったものだけを数える。
 	// ライブ視聴とバッファの再生の間は、視聴している間だけ録るタイムシフトのために、サービスの視聴が続いていることを記録する (設計書 5.7)。
+	// 配信を流し終えたとみなすまで待つ時間は、1 つのリクエストのまま続く TS の配信と、セグメントごとにリクエストが来る HLS の配信で分ける。
 	watches := timeshift.NewWatches(deps.DB, deps.Clock, streamLogger)
 	liveWatch := func(id string) (int64, bool) {
 		serviceID, err := strconv.ParseInt(id, 10, 64)
@@ -1167,18 +1168,18 @@ func newStreamRoutes(
 		return serviceID, ok
 	}
 	routes.add(http.MethodGet, "/internal/streams/services/:id", httpserver.StopOnShutdown(authorizer.SessionStream(
-		watches.Track(liveWatch, streams.Count(streamapi.StreamKindLive,
+		watches.Track(liveWatch, timeshift.StreamLinger, streams.Count(streamapi.StreamKindLive,
 			// 画面のプレイヤーに流す中継では、スクランブルされたまま届いていないかを確認する (設計書 7.1、#1517)。
 			streamapi.NewLiveHandler(opener, streamLogger).WithScramble(scramble.NewReporter(deps.DB, deps.Clock, streamLogger)))))))
 	routes.add(http.MethodGet, "/internal/streams/services/:id/data-broadcast", httpserver.StopOnShutdown(authorizer.SessionStream(
 		streams.Count(streamapi.StreamKindDataBroadcast, streamapi.NewDataBroadcastHandler(opener, streamLogger)))))
 	// サーバー側でのトランスコードは、インスタンスの登録簿で検索した kyusu にプロキシする (設計書 7.3)。
 	routes.add(http.MethodGet, "/internal/streams/services/:id/hls/:preset/:audio/:file",
-		authorizer.SessionStream(watches.Track(liveWatch, kyusu.NewRelay(instances, kyusuToken, streamLogger))))
+		authorizer.SessionStream(watches.Track(liveWatch, timeshift.SegmentLinger, kyusu.NewRelay(instances, kyusuToken, streamLogger))))
 	routes.add(http.MethodGet, "/internal/streams/recordings/:id/hls/:preset/:audio/:file",
 		authorizer.SessionStream(kyusu.NewRecordingRelay(instances, kyusuToken, streamLogger)))
 	routes.add(http.MethodGet, "/internal/streams/timeshift/:id/hls/:preset/:audio/:file",
-		authorizer.SessionStream(watches.Track(bufferWatch, kyusu.NewTimeshiftRelay(instances, kyusuToken, streamLogger))))
+		authorizer.SessionStream(watches.Track(bufferWatch, timeshift.SegmentLinger, kyusu.NewTimeshiftRelay(instances, kyusuToken, streamLogger))))
 	routes.add(http.MethodGet, "/internal/streams/library/:id/hls/:preset/:audio/:file",
 		authorizer.SessionStream(kyusu.NewLibraryRelay(instances, kyusuToken, streamLogger)))
 	// ライブラリのファイルは、このインスタンスに設定したライブラリのものだけ流せる (設計書 5.8)。
@@ -1194,7 +1195,7 @@ func newStreamRoutes(
 		streams.Count(streamapi.StreamKindDataBroadcast, streamapi.NewVODDataBroadcastHandler(streamapi.NewRecordingHandler(deps.DB, storeOf(deps.Config), urlGate, streamLogger, 0))))))
 	// タイムシフトのバッファは、このインスタンスにタイムシフトのディレクトリを設定したときだけ流せる (設計書 7.2)。
 	routes.add(http.MethodGet, "/internal/streams/timeshift/:id", httpserver.StopOnShutdown(authorizer.SessionStream(
-		watches.Track(liveWatch, streams.Count(streamapi.StreamKindTimeshift, streamapi.NewTimeshiftHandler(deps.DB, storeOf(deps.Config), streamLogger, 0))))))
+		watches.Track(liveWatch, timeshift.StreamLinger, streams.Count(streamapi.StreamKindTimeshift, streamapi.NewTimeshiftHandler(deps.DB, storeOf(deps.Config), streamLogger, 0))))))
 	routes.add(http.MethodGet, "/internal/streams/timeshift/:id/data-broadcast", httpserver.StopOnShutdown(authorizer.SessionStream(
 		streams.Count(streamapi.StreamKindDataBroadcast, streamapi.NewVODDataBroadcastHandler(streamapi.NewTimeshiftHandler(deps.DB, storeOf(deps.Config), streamLogger, 0))))))
 	// 画質を上げる前に回線の余裕を確認する、プローブのデータ (設計書 7.3、#1513)。配信ではないので、streams に数えない。

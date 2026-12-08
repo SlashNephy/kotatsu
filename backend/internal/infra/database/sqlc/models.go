@@ -1247,6 +1247,12 @@ type TimeshiftPromotion struct {
 	CreatedAt   time.Time
 }
 
+type TimeshiftViewer struct {
+	ServiceID   int64
+	Holder      uuid.UUID
+	ActiveUntil time.Time
+}
+
 type TimeshiftWatch struct {
 	ServiceID     int64
 	WatchingUntil time.Time

@@ -238,7 +238,9 @@ func runNeko(ctx context.Context, logger *slog.Logger, deps *Deps) error {
 			PollInterval: 0,
 			// EDCB では、同じチャンネルの別のサービスは別のチューナーになり、EPG の取得は空きチューナーを使う (#1856)。
 			ShareByService: deps.Config.Tuner.Kind == config.TunerKindEDCB,
-			EPGCapture:     epgCapture,
+			// EDCB は優先度を持たないので、視聴している間だけ録るタイムシフトの優先度を変えない (#2664)。
+			NoPriority: deps.Config.Tuner.Kind == config.TunerKindEDCB,
+			EPGCapture: epgCapture,
 		},
 	})
 }

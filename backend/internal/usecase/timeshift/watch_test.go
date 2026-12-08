@@ -29,13 +29,33 @@ func (e *env) setWhileWatching(t *testing.T, enabled bool) {
 	require.NoError(t, err)
 }
 
-// watch は、地上波の i 番目のサービスを今から視聴していることを記録し、視聴が新しく始まったかを返す。
+// tenbanA と tenbanB は、配信を流している tenban のプロセスの ID を返す。
+func tenbanA() uuid.UUID { return uuid.MustParse("01980000-0000-7000-8000-00000000000a") }
+func tenbanB() uuid.UUID { return uuid.MustParse("01980000-0000-7000-8000-00000000000b") }
+
+// watch は、tenbanA が地上波の i 番目のサービスの配信を今流していることを記録し、neko に通知するべきかを返す。
 func (e *env) watch(t *testing.T, service int) (bool, error) {
+	t.Helper()
+
+	return e.watchOn(t, service, tenbanA())
+}
+
+// watchOn は、tenban が地上波の i 番目のサービスの配信を今流していることを記録し、neko に通知するべきかを返す。
+func (e *env) watchOn(t *testing.T, service int, tenban uuid.UUID) (bool, error) {
 	t.Helper()
 
 	return e.q.TouchTimeshiftWatch(t.Context(), sqlc.TouchTimeshiftWatchParams{
 		ServiceID: grService(service), WatchingUntil: e.clk.Now().Add(timeshift.WatchLease), Now: e.clk.Now(),
+		Holder: tenban, ActiveUntil: e.clk.Now().Add(timeshift.ViewLease),
 	})
+}
+
+// leave は、tenban が地上波の 2 番目のサービスの配信を流し終えたことを記録する。
+func (e *env) leave(t *testing.T, tenban uuid.UUID) {
+	t.Helper()
+
+	_, err := e.q.DeleteTimeshiftViewer(t.Context(), sqlc.DeleteTimeshiftViewerParams{ServiceID: grService(2), Holder: tenban})
+	require.NoError(t, err)
 }
 
 func (e *env) channelExists(t *testing.T, service int) bool {
@@ -121,8 +141,9 @@ func TestSchedulerWatchedKeepsConfiguredChannels(t *testing.T) {
 	assert.False(t, e.channelExists(t, 1), "設定を切ったら、視聴している間だけ録るチャンネルを消す")
 }
 
-// TestSchedulerWatchedPriority は、視聴している間だけ録るサービスの割り振りだけを、ライブ視聴と同じ優先度にすることを確認する
-// (設計書 1.6、#2664)。行の種類が変わったら、割り振りは残したまま、優先度だけを変える。
+// TestSchedulerWatchedPriority は、視聴している間だけ録るサービスの割り振りだけを、配信を流している間に限って、
+// ライブ視聴と同じ優先度にすることを確認する (設計書 1.6、#2664)。
+// 行の種類が変わるか、配信を流し終えるか、また流し始めたら、割り振りは残したまま、優先度だけを変える。
 func TestSchedulerWatchedPriority(t *testing.T) {
 	t.Parallel()
 
@@ -145,6 +166,10 @@ func TestSchedulerWatchedPriority(t *testing.T) {
 		return got
 	}
 	var created map[int64]uuid.UUID
+	watchOn := func(tenban uuid.UUID) {
+		_, err := e.watchOn(t, 2, tenban)
+		require.NoError(t, err)
+	}
 
 	steps := []struct {
 		name              string
@@ -180,6 +205,30 @@ func TestSchedulerWatchedPriority(t *testing.T) {
 			wantReprioritized: 1, wantChanged: false,
 			want: map[int64]int32{grService(0): timeshift.Priority, grService(2): timeshift.WatchPriority},
 		},
+		{
+			name:              "ほかの tenban も流していれば、片方が流し終えても、優先度を下げない",
+			prepare:           func() { watchOn(tenbanB()); e.leave(t, tenbanA()) },
+			wantReprioritized: 0, wantChanged: false,
+			want: map[int64]int32{grService(0): timeshift.Priority, grService(2): timeshift.WatchPriority},
+		},
+		{
+			name:              "どの tenban も流し終えたら、視聴が続いているとみなす時間の間も、割り振りを残して優先度を下げる",
+			prepare:           func() { e.leave(t, tenbanB()) },
+			wantReprioritized: 1, wantChanged: false,
+			want: map[int64]int32{grService(0): timeshift.Priority, grService(2): timeshift.Priority},
+		},
+		{
+			name:              "また流し始めたら、優先度を上げる",
+			prepare:           func() { watchOn(tenbanA()) },
+			wantReprioritized: 1, wantChanged: false,
+			want: map[int64]int32{grService(0): timeshift.Priority, grService(2): timeshift.WatchPriority},
+		},
+		{
+			name:              "tenban が落ちて記録を消せなくても、期限が過ぎたら、優先度を下げる",
+			prepare:           func() { e.clk.Advance(timeshift.ViewLease) },
+			wantReprioritized: 1, wantChanged: false,
+			want: map[int64]int32{grService(0): timeshift.Priority, grService(2): timeshift.Priority},
+		},
 	}
 	// 各段階は前の段階の結果に続くので、サブテストにしない。
 	for _, st := range steps {
@@ -199,6 +248,161 @@ func TestSchedulerWatchedPriority(t *testing.T) {
 		}
 	}
 	assert.Equal(t, created, assignmentIDs(), "優先度が変わっても、割り振りを消して書き直さない")
+}
+
+// TestSchedulerWatchedWithoutPriority は、優先度を持たないチューナーサーバー (EDCB) では、配信を流していても、
+// 視聴している間だけ録るサービスの割り振りの優先度を変えないことを確認する (#2664)。変えると、mikan がストリームを開き直して、バッファに穴が開く。
+func TestSchedulerWatchedWithoutPriority(t *testing.T) {
+	t.Parallel()
+
+	e := newEnvWith(t, &timeshift.SchedulerOptions{
+		Interval: 0, Lead: 0, PollOnly: false, PollInterval: 0, ShareByService: false, NoPriority: true, EPGCapture: nil,
+	})
+	e.setWhileWatching(t, true)
+	_, err := e.watch(t, 2)
+	require.NoError(t, err)
+
+	_, err = e.scheduler.RunOnce(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, map[int64]int32{grService(2): timeshift.Priority}, assignedPriorities(t, e.pool))
+
+	e.leave(t, tenbanA())
+	result, err := e.scheduler.RunOnce(t.Context())
+	require.NoError(t, err)
+	assert.Zero(t, result.Reprioritized)
+}
+
+// TestTouchTimeshiftWatchNotifies は、視聴の記録が、neko に通知するべきときだけを返すことを確認する (設計書 5.7、#2664)。
+// 視聴が新しく始まったときと、どの tenban も流していなかったサービスを流し始めたときである。
+func TestTouchTimeshiftWatchNotifies(t *testing.T) {
+	t.Parallel()
+
+	e := newEnv(t)
+	e.setWhileWatching(t, true)
+
+	// 各段階は前の段階の結果に続くので、サブテストにしない。
+	steps := []struct {
+		name    string
+		prepare func()
+		tenban  uuid.UUID
+		want    bool
+	}{
+		{name: "視聴が新しく始まったら通知する", prepare: func() {}, tenban: tenbanA(), want: true},
+		{name: "流し続けている間は通知しない", prepare: func() { e.clk.Advance(15 * time.Second) }, tenban: tenbanA(), want: false},
+		{name: "ほかの tenban が流しているサービスを流し始めても通知しない", prepare: func() {}, tenban: tenbanB(), want: false},
+		{
+			name:    "視聴が続いているとみなす時間の間でも、どの tenban も流していなかったら通知する",
+			prepare: func() { e.leave(t, tenbanA()); e.leave(t, tenbanB()) }, tenban: tenbanA(), want: true,
+		},
+		{
+			name:    "流している tenban の記録の期限が過ぎていたら通知する",
+			prepare: func() { e.clk.Advance(timeshift.ViewLease) }, tenban: tenbanB(), want: true,
+		},
+	}
+	for _, st := range steps {
+		st.prepare()
+
+		got, err := e.watchOn(t, 2, st.tenban)
+
+		require.NoError(t, err, st.name)
+		assert.Equal(t, st.want, got, st.name)
+	}
+}
+
+// viewers は、地上波の i 番目のサービスの配信を流している tenban の記録の数を返す。
+func (e *env) viewers(ctx context.Context, service int) (int, error) {
+	var n int
+	err := e.pool.QueryRow(ctx, "SELECT count(*) FROM timeshift_viewers WHERE service_id = $1", grService(service)).Scan(&n)
+
+	return n, err
+}
+
+// heldStream は、release を閉じるまで流し続ける配信のハンドラーと、流し始めるたびに値を送るチャンネルを返す。
+func heldStream() (http.Handler, chan struct{}, chan struct{}) {
+	started, release := make(chan struct{}, 8), make(chan struct{})
+
+	return http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		started <- struct{}{}
+		<-release
+	}), started, release
+}
+
+// TestWatchesRelease は、tenban が、サービスの配信をすべて流し終えてから少し待って、配信を流している記録を消し、
+// neko に通知することを確認する (設計書 5.7、#2664)。同じサービスの配信がほかに残っている間と、待つ間にまた始まったときは消さない。
+func TestWatchesRelease(t *testing.T) {
+	t.Parallel()
+
+	const linger = 200 * time.Millisecond
+	tests := []struct {
+		name string
+		// others は、1 つ目の配信を流し終えるときに、流し続けている同じサービスの配信の数。
+		others int
+		// returns は、1 つ目の配信を流し終えてから、待つ時間のうちに、次の配信を始めるかどうか。
+		returns bool
+		want    int
+	}{
+		{name: "すべての配信を流し終えたら、待ってから記録を消す", others: 0, returns: false, want: 0},
+		{name: "同じサービスの配信がほかに残っていれば、記録を消さない", others: 1, returns: false, want: 1},
+		{name: "待つ間に次の配信が始まれば、記録を消さない", others: 0, returns: true, want: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := newEnv(t)
+			e.setWhileWatching(t, true)
+			watches := timeshift.NewWatches(e.pool, e.clk, slog.New(slog.DiscardHandler))
+			serve := func(next http.Handler) <-chan struct{} {
+				request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/internal/streams/services/1", http.NoBody)
+				request.SetPathValue("id", "1")
+				request = request.WithContext(auth.WithPrincipal(request.Context(), new(auth.Principal)))
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					watches.Track(func(string) (int64, bool) { return grService(1), true }, linger, next).ServeHTTP(httptest.NewRecorder(), request)
+				}()
+
+				return done
+			}
+			count := func() int {
+				// assert.Never と assert.Eventually は、テストが終わった後にも別の goroutine で呼ぶことがあるので、t.Context の取り消しを引き継がない。
+				n, err := e.viewers(context.WithoutCancel(t.Context()), 1)
+				if err != nil {
+					return -1
+				}
+
+				return n
+			}
+
+			first, firstStarted, releaseFirst := heldStream()
+			firstDone := serve(first)
+			<-firstStarted
+			others, othersStarted, releaseOthers := heldStream()
+			t.Cleanup(func() { close(releaseOthers) })
+			for range tt.others {
+				serve(others)
+				<-othersStarted
+			}
+			require.Eventually(t, func() bool { return count() == 1 }, 5*time.Second, 10*time.Millisecond, "流している間は、記録がある")
+			notified := notifyVersion(t, e, timeshift.WatchNotifyChannel)
+
+			close(releaseFirst)
+			<-firstDone
+			if tt.returns {
+				serve(others)
+				<-othersStarted
+			}
+
+			if tt.want == 0 {
+				assert.Eventually(t, func() bool { return count() == 0 }, 5*time.Second, 10*time.Millisecond)
+				assert.Eventually(t, func() bool { return notifyVersion(t, e, timeshift.WatchNotifyChannel) > notified },
+					5*time.Second, 10*time.Millisecond, "流し終えたら、neko に通知して、優先度を下げさせる")
+
+				return
+			}
+			assert.Never(t, func() bool { return count() != tt.want }, 3*linger, 10*time.Millisecond)
+		})
+	}
 }
 
 func TestWatchesTrack(t *testing.T) {
@@ -233,7 +437,8 @@ func TestWatchesTrack(t *testing.T) {
 			e := newEnv(t)
 			e.setWhileWatching(t, true)
 			watches := timeshift.NewWatches(e.pool, e.clk, slog.New(slog.DiscardHandler))
-			handler := watches.Track(func(string) (int64, bool) { return grService(1), true }, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+			handler := watches.Track(func(string) (int64, bool) { return grService(1), true }, timeshift.StreamLinger,
+				http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 
 			handler.ServeHTTP(httptest.NewRecorder(), serviceRequest(t, tt.method, tt.principal))
 
