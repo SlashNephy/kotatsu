@@ -674,6 +674,65 @@ func TestTimeshiftRecorderReprioritizedWithinSecond(t *testing.T) {
 	assert.Equal(t, []string{chunkPath(grService(0), start), chunkPath(grService(0), start.Add(time.Second))}, []string{got[0].path, got[1].path})
 }
 
+// TestTimeshiftRecorderWaitsForNextSecondToReopen は、最後のチャンクを始めたのと同じ秒には、どの理由で閉じても、
+// ストリームを開き直さないことを確認する (設計書 5.7、#2664)。同じ秒に次のチャンクを始めると、名前が重なって作れない。
+func TestTimeshiftRecorderWaitsForNextSecondToReopen(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// close は、最後のチャンクを始めたのと同じ秒に、ストリームを閉じさせる。
+		close func(t *testing.T, e *recorderEnv, tuner *fakeTuner)
+		want  int
+	}{
+		{
+			name: "つなぎ直しの間隔を過ぎてから切り替えたチャンクと同じ秒に切れる",
+			close: func(_ *testing.T, _ *recorderEnv, tuner *fakeTuner) {
+				tuner.cut()
+			},
+			want: timeshift.WatchPriority,
+		},
+		{
+			name: "優先度が変わって待っている間に、優先度がもう一度変わる",
+			close: func(t *testing.T, e *recorderEnv, _ *fakeTuner) {
+				t.Helper()
+
+				e.setPriority(t, timeshift.Priority)
+				// mikan が変わったことに気づいて、チャンクを閉じるのを待つ。
+				require.Eventually(t, func() bool {
+					got := chunks(t, e)
+
+					return len(got) == 2 && got[1].endedAt != nil
+				}, waitTimeout, time.Millisecond)
+				e.setPriority(t, timeshift.WatchPriority)
+			},
+			want: timeshift.WatchPriority,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := newRecorderEnv(t)
+			tuner := newFakeTuner(e.clk, false)
+			session(t, e.newRecorder(tuner), e.assignWithPriority(t, false, timeshift.WatchPriority))
+			tuner.next(t, nullPackets(1))
+			// チャンクの長さだけ録ってから、次のチャンクに切り替える。開いてからは、つなぎ直しの最初の間隔 (5 秒) より長く経っている。
+			e.clk.Advance(5 * time.Minute)
+			tuner.next(t, nullPackets(1))
+			require.Len(t, chunks(t, e), 2)
+
+			tt.close(t, e, tuner)
+
+			time.Sleep(20 * testTick)
+			require.Len(t, tuner.openTimes(), 1, "reopened within the second of the last chunk")
+			e.clk.Advance(time.Second)
+			require.Eventually(t, func() bool { return len(tuner.openTimes()) == 2 }, waitTimeout, time.Millisecond)
+			assert.Equal(t, tt.want, tuner.openOptions()[1].Priority)
+		})
+	}
+}
+
 // countingOpener は、inner でストリームを開き、開けた回数を数える。
 type countingOpener struct {
 	inner  recording.StreamOpener

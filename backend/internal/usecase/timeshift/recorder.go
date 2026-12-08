@@ -170,15 +170,19 @@ func (r *Recorder) record(ctx context.Context, assignment *recording.Assignment)
 		if r.clock.Now().Sub(openedAt) >= r.opts.ChunkDuration {
 			attempt = 0
 		}
-		// 優先度が変わって閉じたなら、間隔を待たずに開き直す。ただし、チャンクのファイル名は秒までなので、
-		// 最後のチャンクを始めた秒のうちは待つ。同じ秒に次のチャンクを始めると、名前が重なって作れない。
-		until := state.lastChunkStart.Truncate(time.Second).Add(time.Second)
+		// チャンクのファイル名は秒までなので、最後のチャンクを始めた秒のうちは、どの理由で閉じても開き直さない。
+		// 同じ秒に次のチャンクを始めると、名前が重なって作れない。
+		floor := state.lastChunkStart.Truncate(time.Second).Add(time.Second)
+		// 優先度が変わって閉じたなら、間隔を待たずに開き直す。
+		until := floor
 		if !errors.Is(streamErr, errReprioritized) {
-			until = openedAt.Add(r.opts.Backoff[min(attempt, len(r.opts.Backoff)-1)])
+			if backoff := openedAt.Add(r.opts.Backoff[min(attempt, len(r.opts.Backoff)-1)]); backoff.After(until) {
+				until = backoff
+			}
 			attempt++
 		}
 		waited := state.priority.Load()
-		deleted, err := r.waitUntil(ctx, logger, assignment, state, until, waited)
+		deleted, err := r.waitUntil(ctx, logger, assignment, state, &waitWindow{floor: floor, until: until}, waited)
 		if err != nil {
 			return err
 		}
@@ -290,15 +294,24 @@ func (r *Recorder) stopDeleted(ctx context.Context, logger *slog.Logger, state *
 	return nil
 }
 
-// waitUntil は、時計が until になるまで待つ。その間に割り振りが消えたら true を返す。ctx が終わったら、その原因を返す。
-// 割り振りの優先度が opened から変わったら、until を待たずに返る。新しい優先度なら、チューナーを確保できるかもしれないためである (#2664)。
+// waitWindow は、ストリームを開き直すまで待つ時間の幅。
+type waitWindow struct {
+	// floor は、優先度が変わっても、これより前には開き直さない時刻。
+	floor time.Time
+	// until は、優先度が変わらなければ、開き直す時刻。floor より前にはしない。
+	until time.Time
+}
+
+// waitUntil は、時計が window.until になるまで待つ。その間に割り振りが消えたら true を返す。ctx が終わったら、その原因を返す。
+// 割り振りの優先度が opened から変わったら、until を待たずに、window.floor になったら返る。
+// 新しい優先度なら、チューナーを確保できるかもしれないためである (#2664)。
 // 待つ間も、DB に届かずに記録できなかった書き込み (pending) を、届くようになったら書く。
 func (r *Recorder) waitUntil(
-	ctx context.Context, logger *slog.Logger, assignment *recording.Assignment, state *sessionState, until time.Time, opened int64,
+	ctx context.Context, logger *slog.Logger, assignment *recording.Assignment, state *sessionState, window *waitWindow, opened int64,
 ) (bool, error) {
 	ticker := time.NewTicker(r.opts.Tick)
 	defer ticker.Stop()
-	for r.clock.Now().Before(until) {
+	for r.clock.Now().Before(window.until) {
 		select {
 		case <-ctx.Done():
 			return false, context.Cause(ctx)
@@ -308,7 +321,7 @@ func (r *Recorder) waitUntil(
 		if r.deleted(ctx, assignment, state) {
 			return true, nil
 		}
-		if state.priority.Load() != opened {
+		if state.priority.Load() != opened && !r.clock.Now().Before(window.floor) {
 			return false, nil
 		}
 	}
