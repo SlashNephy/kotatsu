@@ -405,6 +405,122 @@ func TestWatchesRelease(t *testing.T) {
 	}
 }
 
+// TestWatchesLingerPerRequest は、流し終えたとみなすまで待つ時間を、終わったリクエストごとに、終わった時刻から数えることを確認する
+// (設計書 5.7、#2664)。待つ時間の長い HLS の配信が終わってから長く経っていれば、その後に終わる TS の配信は、TS の配信の分だけ待つ。
+func TestWatchesLingerPerRequest(t *testing.T) {
+	t.Parallel()
+
+	const (
+		segmentLinger = time.Hour
+		streamLinger  = 50 * time.Millisecond
+	)
+	tests := []struct {
+		name string
+		// elapsed は、HLS の配信が終わってから、TS の配信が終わるまでに経つ時間。
+		elapsed time.Duration
+		want    int
+	}{
+		{name: "HLS の配信が終わってから長く経っていれば、TS の配信の分だけ待って記録を消す", elapsed: segmentLinger, want: 0},
+		{name: "HLS の配信が終わったばかりなら、TS の配信が終わっても、HLS の配信の分を待つ", elapsed: 0, want: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := newEnv(t)
+			e.setWhileWatching(t, true)
+			watches := timeshift.NewWatches(e.pool, e.clk, slog.New(slog.DiscardHandler))
+			serve := func(linger time.Duration, next http.Handler) <-chan struct{} {
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					watches.Track(func(string) (int64, bool) { return grService(1), true }, linger, next).ServeHTTP(httptest.NewRecorder(), watchRequest(t))
+				}()
+
+				return done
+			}
+			count := func() int {
+				n, err := e.viewers(context.WithoutCancel(t.Context()), 1)
+				if err != nil {
+					return -1
+				}
+
+				return n
+			}
+
+			<-serve(segmentLinger, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+			stream, started, release := heldStream()
+			streamDone := serve(streamLinger, stream)
+			<-started
+			require.Eventually(t, func() bool { return count() == 1 }, 5*time.Second, 10*time.Millisecond)
+			e.clk.Advance(tt.elapsed)
+
+			close(release)
+			<-streamDone
+
+			if tt.want == 0 {
+				assert.Eventually(t, func() bool { return count() == 0 }, 5*time.Second, 10*time.Millisecond)
+
+				return
+			}
+			assert.Never(t, func() bool { return count() != tt.want }, 20*streamLinger, 10*time.Millisecond)
+		})
+	}
+}
+
+// TestWatchesIgnoresLateTouch は、流し終えたとみなして記録を消した後に、遅れていた視聴の書き込みが届いても、
+// 配信を流している記録を残さないことを確認する (設計書 5.7、#2664)。残ると、誰も見ていないのに、期限まで割り振りの優先度が視聴と同じになる。
+// 視聴の記録の行をロックして、書き込みを遅らせる。
+func TestWatchesIgnoresLateTouch(t *testing.T) {
+	t.Parallel()
+
+	const linger = 100 * time.Millisecond
+	e := newEnv(t)
+	e.setWhileWatching(t, true)
+	_, err := e.pool.Exec(t.Context(), "INSERT INTO timeshift_watches (service_id, watching_until) VALUES ($1, $2)", grService(1), e.clk.Now())
+	require.NoError(t, err)
+	tx, err := e.pool.Begin(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) })
+	_, err = tx.Exec(t.Context(), "SELECT 1 FROM timeshift_watches WHERE service_id = $1 FOR UPDATE", grService(1))
+	require.NoError(t, err)
+	watches := timeshift.NewWatches(e.pool, e.clk, slog.New(slog.DiscardHandler))
+	handler := watches.Track(func(string) (int64, bool) { return grService(1), true }, linger, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+
+	// 配信はすぐに終わる。視聴の書き込みは、行のロックを待っている。
+	handler.ServeHTTP(httptest.NewRecorder(), watchRequest(t))
+	// 待つ時間が過ぎて、流し終えたとみなしてから、ロックを外す。
+	time.Sleep(5 * linger)
+	require.NoError(t, tx.Commit(t.Context()))
+
+	count := func() int {
+		n, err := e.viewers(context.WithoutCancel(t.Context()), 1)
+		if err != nil {
+			return -1
+		}
+
+		return n
+	}
+	var watchingUntil time.Time
+	require.Eventually(t, func() bool {
+		err := e.pool.QueryRow(context.WithoutCancel(t.Context()), "SELECT watching_until FROM timeshift_watches WHERE service_id = $1", grService(1)).Scan(&watchingUntil)
+
+		return err == nil && watchingUntil.After(e.clk.Now())
+	}, 5*time.Second, 10*time.Millisecond, "遅れていた書き込みは、流し終えたとみなす前のものなので、届く")
+	assert.Eventually(t, func() bool { return count() == 0 }, 5*time.Second, 10*time.Millisecond)
+	assert.Never(t, func() bool { return count() != 0 }, 5*linger, 10*time.Millisecond)
+}
+
+// watchRequest は、ログインしたユーザーの、地上波の 1 番目のサービスの配信のリクエストを返す。
+func watchRequest(t *testing.T) *http.Request {
+	t.Helper()
+
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/internal/streams/services/1", http.NoBody)
+	request.SetPathValue("id", "1")
+
+	return request.WithContext(auth.WithPrincipal(request.Context(), new(auth.Principal)))
+}
+
 func TestWatchesTrack(t *testing.T) {
 	t.Parallel()
 

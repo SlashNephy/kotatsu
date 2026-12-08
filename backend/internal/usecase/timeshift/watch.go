@@ -44,6 +44,8 @@ const (
 	// kyusu がライブ視聴のセッションを止めるまでの時間 (kyusu.DefaultIdleTimeout) と同じにする。その間は kyusu がチューナーを持つので、
 	// これより短くしても、チューナーは早く空かない。一時停止の間は、プレイヤーが 4 秒ごとに、1 分までセッションを残すよう求めるので、その間は流しているとみなす。
 	SegmentLinger = 10 * time.Second
+	// watchWriteLocks は、DB への書き込みを直列にするロックの数。サービスの ID をこの数で割った余りで選ぶ。
+	watchWriteLocks = 64
 	// watchSweepSize は、最後に書いた時刻の記録がこの数に達したら、古い記録を破棄する数。サービスの数より十分に大きくする。
 	watchSweepSize = 1024
 )
@@ -68,14 +70,21 @@ type Watches struct {
 	last map[int64]time.Time
 	// views は、この tenban が配信を流しているサービス。流し終えたとみなしたら消す。
 	views map[int64]*view
+
+	// writes は、サービスごとに、DB への書き込み (視聴の記録を書くのと、配信を流している記録を消すの) を直列にする。
+	// 書くのは裏の goroutine なので、直列にしないと、流し終えて記録を消した後に、遅れた書き込みが届いて、誰も見ていない記録が残る。
+	// 逆に、次の配信の書き込みが先に届いた後に、前の配信の分として記録を消してしまう。
+	// ロックを取ってから views を見て、書くか消すかを決める。mu より先に取る。
+	writes [watchWriteLocks]sync.Mutex
 }
 
 // view は、1 つのサービスの、この tenban が流している配信。
 type view struct {
 	// streams は、流している途中のリクエストの数。同じサービスを何人が見ていても、すべて終わるまで流し終えたとみなさない。
 	streams int
-	// linger は、streams が 0 になってから、流し終えたとみなすまで待つ時間。流したリクエストのうち、最も長いものにする。
-	linger time.Duration
+	// lingerUntil は、流し終えたとみなしてよくなる時刻。終わったリクエストごとの、終わった時刻に待つ時間を足したもののうち、最も遅いもの。
+	// HLS の配信が終わってから長く経っていれば、その後に終わる TS の配信は、TS の配信の待つ時間だけ待つ。
+	lingerUntil time.Time
 	// timer は、流し終えたとみなすまで待つタイマー。待っていなければ nil。
 	timer *time.Timer
 	// seq は、リクエストが始まるたびに進める番号。止めそこねたタイマーが、後から始まった配信を流し終えたとみなさないようにする。
@@ -86,7 +95,7 @@ type view struct {
 func NewWatches(pool *pgxpool.Pool, clk clock.Clock, logger *slog.Logger) *Watches {
 	return &Watches{
 		pool: pool, clock: clk, logger: logger, refresh: watchRefresh, holder: id.New(),
-		mu: sync.Mutex{}, last: map[int64]time.Time{}, views: map[int64]*view{},
+		mu: sync.Mutex{}, last: map[int64]time.Time{}, views: map[int64]*view{}, writes: [watchWriteLocks]sync.Mutex{},
 	}
 }
 
@@ -102,8 +111,8 @@ func (w *Watches) Track(parse WatchParser, linger time.Duration, next http.Handl
 
 			return
 		}
-		w.enter(serviceID, linger)
-		defer w.leave(context.WithoutCancel(r.Context()), serviceID)
+		w.enter(serviceID)
+		defer w.leave(context.WithoutCancel(r.Context()), serviceID, linger)
 		w.touch(r.Context(), serviceID)
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
@@ -127,38 +136,41 @@ func (w *Watches) keepTouching(ctx context.Context, serviceID int64) {
 }
 
 // enter は、サービスのリクエストが始まったことを数える。流し終えたとみなすのを待っていたら、取りやめる。
-func (w *Watches) enter(serviceID int64, linger time.Duration) {
+func (w *Watches) enter(serviceID int64) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	v, ok := w.views[serviceID]
 	if !ok {
-		v = &view{streams: 0, linger: 0, timer: nil, seq: 0}
+		v = &view{streams: 0, lingerUntil: time.Time{}, timer: nil, seq: 0}
 		w.views[serviceID] = v
 	}
 	v.streams++
 	v.seq++
-	v.linger = max(v.linger, linger)
 	if v.timer != nil {
 		v.timer.Stop()
 		v.timer = nil
 	}
 }
 
-// leave は、サービスのリクエストが終わったことを数える。流している途中のリクエストがなくなったら、linger だけ待ってから、流し終えたとみなす。
-// ctx は、リクエストが終わった後も使うので、取り消しを引き継がないものを渡す。
-func (w *Watches) leave(ctx context.Context, serviceID int64) {
+// leave は、サービスのリクエストが終わったことを数える。流している途中のリクエストがなくなったら、lingerUntil まで待ってから、流し終えたとみなす。
+// linger は、このリクエストが終わってから待つ時間。ctx は、リクエストが終わった後も使うので、取り消しを引き継がないものを渡す。
+func (w *Watches) leave(ctx context.Context, serviceID int64, linger time.Duration) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	v, ok := w.views[serviceID]
 	if !ok {
 		return
 	}
+	now := w.clock.Now()
+	if until := now.Add(linger); until.After(v.lingerUntil) {
+		v.lingerUntil = until
+	}
 	v.streams--
 	if v.streams > 0 {
 		return
 	}
 	seq := v.seq
-	v.timer = time.AfterFunc(v.linger, func() { w.release(ctx, serviceID, seq) })
+	v.timer = time.AfterFunc(v.lingerUntil.Sub(now), func() { w.release(ctx, serviceID, seq) })
 }
 
 // release は、サービスの配信を流し終えたとみなし、配信を流している記録を消して、neko に通知する。
@@ -177,23 +189,38 @@ func (w *Watches) release(ctx context.Context, serviceID int64, seq uint64) {
 	delete(w.last, serviceID)
 	w.mu.Unlock()
 
+	// 遅れていた書き込みが終わるのを待ってから消す。待つ間に配信がまた始まっていたら、その配信の記録なので消さない。
+	lock := w.writeLock(serviceID)
+	lock.Lock()
+	defer lock.Unlock()
+	if w.viewing(serviceID) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(ctx, database.FallbackQueryTimeout)
 	defer cancel()
 	if err := w.unview(ctx, serviceID); err != nil {
 		// 消せなかった行は、期限 (ViewLease) が過ぎたら neko が消す。
 		w.logger.WarnContext(ctx, "failed to release the live viewing", slog.Int64("service_id", serviceID), slog.Any("error", err))
 	}
+}
 
-	// 消す前に配信がまた始まり、その書き込みが先に届いていたら、いま書いた行を消してしまっている。書き直す。
+// writeLock は、サービスの DB への書き込みを直列にするロックを返す。
+func (w *Watches) writeLock(serviceID int64) *sync.Mutex {
+	i := serviceID % watchWriteLocks
+	if i < 0 {
+		i += watchWriteLocks
+	}
+
+	return &w.writes[i]
+}
+
+// viewing は、この tenban がサービスの配信を流しているか、流し終えたとみなすのを待っているかを返す。
+func (w *Watches) viewing(serviceID int64) bool {
 	w.mu.Lock()
-	_, viewing := w.views[serviceID]
-	if viewing {
-		delete(w.last, serviceID)
-	}
-	w.mu.Unlock()
-	if viewing {
-		w.touch(ctx, serviceID)
-	}
+	defer w.mu.Unlock()
+	_, ok := w.views[serviceID]
+
+	return ok
 }
 
 // unview は、配信を流している記録を消し、消せたら neko に通知する。
@@ -231,6 +258,13 @@ func (w *Watches) touch(ctx context.Context, serviceID int64) {
 	w.mu.Unlock()
 
 	go func() {
+		// 流し終えたとみなして記録を消した後なら、書かない。書くと、誰も見ていない記録が、期限 (ViewLease) まで残る。
+		lock := w.writeLock(serviceID)
+		lock.Lock()
+		defer lock.Unlock()
+		if !w.viewing(serviceID) {
+			return
+		}
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), database.FallbackQueryTimeout)
 		defer cancel()
 		if err := w.write(ctx, serviceID, now); err != nil {
