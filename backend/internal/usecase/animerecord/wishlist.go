@@ -339,11 +339,13 @@ func (s *Service) ImportUserWishlists(ctx context.Context, db Database, userID u
 // ImportStaleUserWishlists は、ユーザー userID の連携のうち、前に問い合わせてから WishlistOpenInterval がたったものの見たいリストを
 // 取り込み直す (#2298)。画面を開いたときのジョブが呼ぶ。ジョブを入れてから実行するまでに、ほかのジョブが取り込んでいれば、何もしない。
 // 取り込めなかった連携は、問い合わせ直す日時まで待つ。記録先が 429 を返してから示された長さがたつまでは、その記録先に問い合わせない。
-func (s *Service) ImportStaleUserWishlists(ctx context.Context, db Database, userID uuid.UUID) error {
+// 記録先に問い合わせたかどうかを返す。
+func (s *Service) ImportStaleUserWishlists(ctx context.Context, db Database, userID uuid.UUID) (bool, error) {
 	names, err := s.staleWishlists(ctx, db, userID)
 	if err != nil {
-		return err
+		return false, err
 	}
+	asked := false
 	for _, name := range names {
 		if s.destinationLimited(name) {
 			continue
@@ -354,20 +356,21 @@ func (s *Service) ImportStaleUserWishlists(ctx context.Context, db Database, use
 			continue
 		}
 		if err != nil {
-			return fmt.Errorf("failed to get the anime record connection: %w", err)
+			return asked, fmt.Errorf("failed to get the anime record connection: %w", err)
 		}
 		if !wishlistStale(&row, s.clock.Now()) {
 			continue
 		}
+		asked = true
 		if err := s.ImportWishlist(ctx, db, userID, name); err != nil {
 			if ctx.Err() != nil {
-				return err
+				return asked, err
 			}
 			s.logger.WarnContext(ctx, "failed to import the wishlist", slog.String("destination", name), slog.Any("error", err))
 		}
 	}
 
-	return nil
+	return asked, nil
 }
 
 // staleWishlists は、ユーザー userID の連携のうち、画面を開いたときに取り込み直すものの、記録先の名前を返す。

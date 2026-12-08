@@ -62,7 +62,11 @@ func (w *WishlistWorker) Work(ctx context.Context, job *river.Job[WishlistArgs])
 	case job.Args.UserID == nil:
 		err = w.service.ImportDueWishlists(ctx, w.db)
 	case job.Args.OnlyStale:
-		err = w.service.ImportStaleUserWishlists(ctx, w.db, *job.Args.UserID)
+		// 何も問い合わせなかったら、画像も取得しない。画面を開くたびに、画像を取得する先へ問い合わせないためである (#2298)。
+		asked, staleErr := w.service.ImportStaleUserWishlists(ctx, w.db, *job.Args.UserID)
+		if staleErr != nil || !asked {
+			return staleErr
+		}
 	default:
 		err = w.service.ImportUserWishlists(ctx, w.db, *job.Args.UserID)
 	}

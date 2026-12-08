@@ -840,25 +840,27 @@ func TestImportStaleUserWishlists(t *testing.T) {
 		arrange func(f *recordFixture)
 		// advance は、1 回目の取り込みの後に進める時間。
 		advance time.Duration
+		// wantAsked は、2 回目の取り込みで記録先に問い合わせたかどうか。
+		wantAsked bool
 		// wantRequests は、2 回目の取り込みの後の、見たいリストを引いた回数 (1 回目を含む)。
 		wantRequests int
 	}{
-		{name: "within the open interval", arrange: func(*recordFixture) {}, advance: animerecord.WishlistOpenInterval - time.Second, wantRequests: 1},
-		{name: "after the open interval", arrange: func(*recordFixture) {}, advance: animerecord.WishlistOpenInterval, wantRequests: 2},
+		{name: "within the open interval", arrange: func(*recordFixture) {}, advance: animerecord.WishlistOpenInterval - time.Second, wantAsked: false, wantRequests: 1},
+		{name: "after the open interval", arrange: func(*recordFixture) {}, advance: animerecord.WishlistOpenInterval, wantAsked: true, wantRequests: 2},
 		{
 			name:    "a failed connection waits for the retry interval",
 			arrange: func(f *recordFixture) { f.annict.failNext(opLibrary, http.StatusInternalServerError, 1) },
-			advance: animerecord.WishlistRetryInterval - time.Second, wantRequests: 0,
+			advance: animerecord.WishlistRetryInterval - time.Second, wantAsked: false, wantRequests: 0,
 		},
 		{
 			name:    "a failed connection is retried after the retry interval",
 			arrange: func(f *recordFixture) { f.annict.failNext(opLibrary, http.StatusInternalServerError, 1) },
-			advance: animerecord.WishlistRetryInterval, wantRequests: 1,
+			advance: animerecord.WishlistRetryInterval, wantAsked: true, wantRequests: 1,
 		},
 		{
 			name:    "a destination rate limiting the following users waits",
 			arrange: func(f *recordFixture) { f.annict.failNext(opFollowingWatching, http.StatusTooManyRequests, 1) },
-			advance: animerecord.WishlistOpenInterval, wantRequests: 1,
+			advance: animerecord.WishlistOpenInterval, wantAsked: false, wantRequests: 1,
 		},
 	}
 	for _, tt := range tests {
@@ -869,10 +871,14 @@ func TestImportStaleUserWishlists(t *testing.T) {
 			f.annict.setList([]fakeListEntry{{ID: 10, Title: titleA, Status: stateWannaWatch}}, 0)
 			tt.arrange(f)
 
-			require.NoError(t, f.service.ImportStaleUserWishlists(t.Context(), f.pool, f.alice.UserID), "a connection never checked is imported")
+			asked, err := f.service.ImportStaleUserWishlists(t.Context(), f.pool, f.alice.UserID)
+			require.NoError(t, err)
+			assert.True(t, asked, "a connection never checked is imported")
 			f.clock.Advance(tt.advance)
-			require.NoError(t, f.service.ImportStaleUserWishlists(t.Context(), f.pool, f.alice.UserID))
+			asked, err = f.service.ImportStaleUserWishlists(t.Context(), f.pool, f.alice.UserID)
+			require.NoError(t, err)
 
+			assert.Equal(t, tt.wantAsked, asked)
 			assert.Equal(t, tt.wantRequests, f.annict.requests())
 		})
 	}
