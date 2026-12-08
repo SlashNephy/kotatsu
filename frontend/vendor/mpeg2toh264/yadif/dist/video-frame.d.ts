@@ -4,6 +4,20 @@ export interface FrameMetadata {
     mediaTime: number;
     presentedFrames: number;
     expectedDisplayTime: number;
+    /**
+     * `performance.timeOrigin` of the realm `now` and `expectedDisplayTime` were
+     * measured against.
+     *
+     * There is more than one candidate. requestVideoFrameCallback() reports on
+     * the clock of the window that owns the video node, which a document
+     * picture-in-picture move replaces; the counter path below times its own
+     * polling, on this module's realm. A consumer on a third clock -- the
+     * rendering Worker -- cannot tell them apart, so each acquisition says which
+     * it used and the timestamps stay convertible.
+     */
+    timeOrigin: number;
+    /** The frame for this notification, valid only until the callback returns. */
+    frame?: VideoFrame;
     /** Firefox counters supply identity and wall-clock cadence, not a frame PTS. */
     mozTiming?: {
         periodMs: number;
@@ -23,9 +37,13 @@ export declare function supportsVideoFrames(): boolean;
  */
 export declare class VideoFrames {
     #private;
-    constructor(video: HTMLVideoElement);
+    constructor(video: HTMLVideoElement, takeFrame?: () => VideoFrame | null | undefined);
+    /** Whether acquisition uses the captured pictures' own timestamps. */
+    get captureDriven(): boolean;
     request(callback: FrameCallback): void;
     cancel(): void;
     destroy(): void;
+    /** Deliver pending input on the rendering window's refresh, before drawing. */
+    flush(now: number): void;
 }
 export {};

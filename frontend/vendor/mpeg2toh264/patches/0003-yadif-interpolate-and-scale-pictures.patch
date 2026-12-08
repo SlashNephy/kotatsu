@@ -1,0 +1,661 @@
+diff --git a/packages/yadif/src/deinterlace.ts b/packages/yadif/src/deinterlace.ts
+index 2e7f656..9c6df6f 100644
+--- a/packages/yadif/src/deinterlace.ts
++++ b/packages/yadif/src/deinterlace.ts
+@@ -185,7 +185,89 @@ interface Ready {
+   droppedBefore: number;
+ }
+ 
+-type Cadence = "frame" | "field" | "film";
++/** How often pictures come out: one per frame, one per field, or film at 24p. */
++export type Cadence = "frame" | "field" | "film";
++
++/**
++ * Something that makes the pictures between two filtered pictures, such as
++ * motion-compensated frame interpolation. It is handed this filter's own
++ * context and textures, so nothing leaves the GPU: it draws onto the
++ * framebuffer it is given (null for the canvas) itself, and puts back any
++ * state it changes.
++ *
++ * Making a picture between two needs the second one already filtered, so the
++ * pictures of a cadence it wants are put up one picture late. Only the
++ * main-thread renderer uses one.
++ */
++export interface PictureInterpolator {
++  /** Whether to make pictures between pictures of this cadence. */
++  wants(cadence: Cadence): boolean;
++  /**
++   * The two pictures the next draws fall between: called once for each pair,
++   * before the first draw between them. Textures are held the way a
++   * framebuffer is, rows from the bottom, `width` by `height`.
++   */
++  pair(
++    gl: WebGL2RenderingContext,
++    previous: WebGLTexture,
++    next: WebGLTexture,
++    width: number,
++    height: number,
++  ): void;
++  /**
++   * Draw the picture `t` (0 to 1) of the way from the first to the second
++   * onto `target`, `width` by `height`, and say whether it did: one that keeps
++   * to a rate of its own can leave the picture on the canvas as it is for a
++   * refresh. The target is a texture of the picture's size rather than the
++   * canvas while a PictureScaler puts the pictures up.
++   */
++  draw(
++    gl: WebGL2RenderingContext,
++    t: number,
++    width: number,
++    height: number,
++    target: WebGLFramebuffer | null,
++  ): boolean;
++}
++
++/**
++ * Something that puts a filtered picture onto the canvas at a size of its
++ * own, such as an upscaler drawing at the size the canvas is shown at rather
++ * than the size the picture is coded at. Like a PictureInterpolator, it is
++ * handed this filter's own context and textures and puts back any state it
++ * changes. Only the main-thread renderer uses one.
++ */
++export interface PictureScaler {
++  /**
++   * The size to give the canvas's buffer for a picture `width` by `height`
++   * shown across `boxWidth` by `boxHeight` device pixels, or null to keep the
++   * picture's own size and copy it texel for texel. The context is there to
++   * read its limits from.
++   */
++  size(
++    gl: WebGL2RenderingContext,
++    width: number,
++    height: number,
++    boxWidth: number,
++    boxHeight: number,
++  ): { width: number; height: number } | null;
++  /**
++   * Draw `texture`, `width` by `height`, across the whole of the canvas,
++   * `outputWidth` by `outputHeight`, and say whether it did. The texture
++   * holds rows from the bottom the way a framebuffer does, or from the top
++   * when `flipped`. One that did not is let go of, and the canvas goes back to
++   * the picture's own size.
++   */
++  draw(
++    gl: WebGL2RenderingContext,
++    texture: WebGLTexture,
++    flipped: boolean,
++    width: number,
++    height: number,
++    outputWidth: number,
++    outputHeight: number,
++  ): boolean;
++}
+ 
+ /** Callback metadata describing one presented frame to take in. */
+ interface FrameObservation {
+@@ -354,6 +436,10 @@ export interface DeinterlacerOptions {
+    * Whether to draw the pulldown detection over the picture while `film` is enabled.
+    */
+   debug?: boolean;
++  /** What to make the pictures between pictures with. See PictureInterpolator. */
++  interpolator?: PictureInterpolator | null;
++  /** What to put the pictures up with at a size of its own. See PictureScaler. */
++  scaler?: PictureScaler | null;
+ }
+ 
+ /** Field information supplied by a player or another video source. */
+@@ -505,6 +591,18 @@ export class Deinterlacer extends EventTarget {
+   #droppedBefore = 0;
+   /** The last picture chained onto the schedule; a break restarts it. (otya) */
+   #lastScheduled: Ready | null = null;
++  /** What makes the pictures between pictures, and the last picture put up. */
++  #interpolator: PictureInterpolator | null = null;
++  #lastShown: Ready | null = null;
++  /** The pair the interpolator was last handed. */
++  #paired: { previous: Ready; next: Ready } | null = null;
++  /** What puts the pictures up at a size of its own, and the size it chose. */
++  #scaler: PictureScaler | null = null;
++  #scaledSize: { width: number; height: number } | null = null;
++  /** The size the canvas is shown at, in device pixels. */
++  #box: { width: number; height: number } | null = null;
++  /** A picture-sized texture to filter or interpolate into for the scaler. */
++  #stage: RenderTarget | null = null;
+ 
+   /**
+    * Drop the presentation queue and restart the schedule from the clock.
+@@ -516,11 +614,14 @@ export class Deinterlacer extends EventTarget {
+   #dropQueue(): void {
+     this.#queue.length = 0;
+     this.#lastScheduled = null;
++    // The picture up is no neighbour of whatever is queued next.
++    this.#lastShown = null;
+     this.#droppedBefore = 0;
+   }
+   /** The `<div>` this put around the element, so it can be taken away again. */
+   #wrapper: HTMLElement | null = null;
+   readonly #resizes: ResizeObserver | null;
++  readonly #canvasResizes: ResizeObserver | null;
+   #doubleRate: boolean;
+   #spatialCheck: boolean;
+   #outputSinceReport = 0;
+@@ -648,6 +749,8 @@ export class Deinterlacer extends EventTarget {
+     this.#spatialCheck = options.spatialCheck ?? true;
+     this.#debug = options.debug ?? false;
+     this.#film = options.film ?? false;
++    this.#interpolator = options.interpolator ?? null;
++    this.#scaler = options.scaler ?? null;
+     this.#onStats = options.onStats;
+     this.#onFailure = options.onFailure;
+     this.#externalHost = externalHost;
+@@ -708,6 +811,32 @@ export class Deinterlacer extends EventTarget {
+     this.#resizes = externalHost
+       ? null
+       : new ResizeObserver(() => this.#layout());
++    // A scaler draws at the size the canvas is shown at, in device pixels,
++    // which moves with the zoom and the screen as well as with the layout.
++    this.#canvasResizes = externalHost
++      ? null
++      : new ResizeObserver(([entry]) => {
++          if (!entry) return;
++          const ratio =
++            this.#displayCanvas.ownerDocument?.defaultView?.devicePixelRatio ||
++            1;
++          const scaled = {
++            width: Math.round(entry.contentRect.width * ratio),
++            height: Math.round(entry.contentRect.height * ratio),
++          };
++          // The device pixel box is exact where it is given, but an emulated
++          // pixel ratio (devtools, automation) leaves it at the CSS size; one
++          // that disagrees with the ratio by more than rounding is not
++          // believed.
++          const device = entry.devicePixelContentBoxSize?.[0];
++          this.#box =
++            device &&
++            Math.abs(device.inlineSize - scaled.width) <= 1 &&
++            Math.abs(device.blockSize - scaled.height) <= 1
++              ? { width: device.inlineSize, height: device.blockSize }
++              : scaled;
++          this.#fitCanvas();
++        });
+     // PiP reports becoming hidden before the DOM moves back, and a move at
+     // the same size produces no resize. Observe adoption directly so pending
+     // requests follow the canvas even after the old window stops serving them.
+@@ -920,9 +1049,41 @@ export class Deinterlacer extends EventTarget {
+     this.#postWorkerSettings();
+   }
+ 
++  get interpolator(): PictureInterpolator | null {
++    return this.#interpolator;
++  }
++
++  set interpolator(interpolator: PictureInterpolator | null) {
++    if (interpolator === this.#interpolator) return;
++    this.#interpolator = interpolator;
++    this.#paired = null;
++    // Pictures already queued were timed with or without the picture's delay.
++    this.#dropQueue();
++    this.#applyScheduling();
++  }
++
++  get scaler(): PictureScaler | null {
++    return this.#scaler;
++  }
++
++  /**
++   * Setting the same scaler again asks it for the size afresh, for a page
++   * that changed something the size depends on that this cannot see.
++   */
++  set scaler(scaler: PictureScaler | null) {
++    this.#scaler = scaler;
++    this.#fitCanvas();
++  }
++
+   /** Whether pictures are queued for presentation by the frame loop. */
+   get #scheduled(): boolean {
+-    return this.#doubleRate || this.#film;
++    // A picture for every frame is queued too when the pictures between are
++    // made: they need the loop, and the next picture held back.
++    return (
++      this.#doubleRate ||
++      this.#film ||
++      (this.#interpolator?.wants("frame") ?? false)
++    );
+   }
+ 
+   #applyScheduling(): void {
+@@ -934,7 +1095,7 @@ export class Deinterlacer extends EventTarget {
+         (this.#externalHost || this.#workerState === "main")
+       )
+         this.#startLoop();
+-    } else if (!this.#film) {
++    } else {
+       // Turning it off leaves fields on their way to a canvas that is about to
+       // stop expecting them, and a frame's worth of texture each behind them.
+       this.#presentedPicture = null;
+@@ -1329,6 +1490,7 @@ export class Deinterlacer extends EventTarget {
+     for (const texture of this.#textures) this.#gl.deleteTexture(texture);
+     this.#textures = [];
+     this.#freeOutputs();
++    this.#freeStage();
+     for (const q of [
+       ...this.#freeQueries,
+       ...this.#timerUsingQueries.map(({ q }) => q),
+@@ -2191,7 +2353,7 @@ export class Deinterlacer extends EventTarget {
+    */
+   #scheduling(): boolean {
+     return (
+-      (this.#doubleRate || this.#film) &&
++      this.#scheduled &&
+       this.#periodMs > 0 &&
+       this.#outputs.length === OUTPUT_POOL_LENGTH
+     );
+@@ -2572,7 +2734,7 @@ export class Deinterlacer extends EventTarget {
+     // make every so often happens once rather than flapping. (otya)
+     const half = this.#refreshMs / 2;
+     const due = (ready: Ready) => {
+-      const ahead = ready.at - now;
++      const ahead = ready.at + this.#delay(ready) - now;
+       if (ahead <= half - PRESENT_HYSTERESIS_MS) return true;
+       if (ahead > half + PRESENT_HYSTERESIS_MS) return false;
+       return this.#shownAhead > 0;
+@@ -2582,9 +2744,13 @@ export class Deinterlacer extends EventTarget {
+       this.#queue.shift();
+     }
+     const ready = this.#queue[0];
+-    if (!ready || !due(ready)) return;
++    if (!ready || !due(ready)) {
++      if (ready) this.#interpolate(ready, now);
++      return;
++    }
+     this.#queue.shift();
+-    this.#shownAhead = ready.at - now;
++    this.#shownAhead = ready.at + this.#delay(ready) - now;
++    this.#lastShown = ready;
+     const begin = performance.now();
+     const q = this.#beginGpuTimer(true);
+     this.#show(ready.slot);
+@@ -2595,6 +2761,75 @@ export class Deinterlacer extends EventTarget {
+     this.#shownAt = frameAt;
+   }
+ 
++  /** How late a picture goes up: one picture, when the pictures after it are made. */
++  #delay(ready: Ready): number {
++    return this.#interpolator?.wants(ready.cadence) ? ready.duration : 0;
++  }
++
++  /**
++   * Put up a picture between the last one and the next, at the moment this
++   * refresh shows. Nothing is drawn where the two are not neighbours: a new
++   * cadence, a gap, or a moment outside them.
++   */
++  #interpolate(next: Ready, now: number): void {
++    const interpolator = this.#interpolator;
++    const previous = this.#lastShown;
++    if (
++      !interpolator ||
++      !previous ||
++      this.#externalHost ||
++      previous.cadence !== next.cadence ||
++      !interpolator.wants(next.cadence)
++    )
++      return;
++    const from = this.#outputs[previous.slot];
++    const to = this.#outputs[next.slot];
++    // The picture up is still in its slot only while it is the one presented.
++    const presented = this.#presentedPicture;
++    if (
++      !from ||
++      !to ||
++      presented?.kind !== "texture" ||
++      presented.texture !== from.texture
++    )
++      return;
++    const span = next.at - previous.at;
++    if (span <= 0 || span > previous.duration * 1.5) return;
++    const t = (now - this.#delay(previous) - previous.at) / span;
++    if (t <= 0 || t >= 1) return;
++    const gl = this.#gl;
++    const begin = performance.now();
++    const stage = this.#scaledSize ? this.#ensureStage() : null;
++    const target = stage?.framebuffer ?? null;
++    let drawn = false;
++    try {
++      if (this.#paired?.previous !== previous || this.#paired.next !== next) {
++        interpolator.pair(
++          gl,
++          from.texture,
++          to.texture,
++          this.#width,
++          this.#height,
++        );
++        this.#paired = { previous, next };
++      }
++      gl.bindFramebuffer(gl.FRAMEBUFFER, target);
++      drawn = interpolator.draw(gl, t, this.#width, this.#height, target);
++    } catch (error) {
++      console.warn("yadif: the interpolator failed", error);
++      this.#interpolator = null;
++      this.#paired = null;
++    }
++    if (!drawn) return;
++    // The picture up stays the presented one, which keeps its slot for the
++    // pictures made after it and is what a capture shows.
++    if (stage) this.#putUp(stage.texture, false);
++    this.#setVisible(true);
++    this.#outputSinceReport++;
++    this.#showMsSinceReport += performance.now() - begin;
++    this.#showFramesSinceReport++;
++  }
++
+   /** Preserve upstream's opt-in presentation timing log in either renderer. */
+   #logShown(ready: Ready, frameAt: number): void {
+     const step = this.#shownAt === 0 ? 0 : frameAt - this.#shownAt;
+@@ -2644,7 +2879,39 @@ export class Deinterlacer extends EventTarget {
+   }
+ 
+   #showTexture(texture: WebGLTexture, flip = false, countOutput = true): void {
++    this.#putUp(texture, flip);
++    this.#presentedPicture = { kind: "texture", texture, flip };
++    this.#setVisible(true);
++    if (countOutput) this.#outputSinceReport++;
++  }
++
++  /** Put a texture onto the canvas: through the scaler, or copied as it is. */
++  #putUp(texture: WebGLTexture, flip: boolean): void {
+     const gl = this.#gl;
++    const scaler = this.#scaler;
++    const output = this.#scaledSize;
++    if (scaler && output) {
++      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
++      let drawn = false;
++      try {
++        drawn = scaler.draw(
++          gl,
++          texture,
++          flip,
++          this.#width,
++          this.#height,
++          output.width,
++          output.height,
++        );
++      } catch (error) {
++        console.warn(
++          "yadif: the scaler failed; showing pictures as they are",
++          error,
++        );
++      }
++      if (drawn) return;
++      this.#dropScaler();
++    }
+     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+     gl.useProgram(this.#blit);
+     gl.activeTexture(gl.TEXTURE0);
+@@ -2653,9 +2920,6 @@ export class Deinterlacer extends EventTarget {
+     gl.uniform1i(this.#blitFlip, flip ? 1 : 0);
+     gl.viewport(0, 0, this.#width, this.#height);
+     gl.drawArrays(gl.TRIANGLES, 0, 3);
+-    this.#presentedPicture = { kind: "texture", texture, flip };
+-    this.#setVisible(true);
+-    if (countOutput) this.#outputSinceReport++;
+   }
+ 
+   /**
+@@ -2703,7 +2967,10 @@ export class Deinterlacer extends EventTarget {
+     const elapsed = at - this.#reportedAt;
+     if (elapsed < STATS_INTERVAL_MS) return;
+     const frames =
+-      this.#scheduling() && (this.#doubleRate || this.#filmLocked)
++      this.#scheduling() &&
++      (this.#doubleRate ||
++        this.#filmLocked ||
++        (this.#interpolator?.wants("frame") ?? false))
+         ? this.#showFramesSinceReport
+         : this.#renderFramesSinceReport;
+     // Keep the published per-input-picture CPU cost: both fields' filtering
+@@ -2802,6 +3069,12 @@ export class Deinterlacer extends EventTarget {
+     countOutput = true,
+   ): void {
+     if (this.#frames === 0 || this.#lost) return;
++    // A picture for the canvas goes through the scaler, which needs it in a
++    // texture first.
++    const stage =
++      target === null && this.#scaledSize ? this.#ensureStage() : null;
++    const onCanvas = target === null;
++    if (stage) target = stage.framebuffer;
+     if (countOutput) {
+       if (this.#frames === HISTORY && !flush) this.#stats.filtered++;
+       else this.#stats.degraded++;
+@@ -2846,7 +3119,8 @@ export class Deinterlacer extends EventTarget {
+     if (this.#debug && film) this.#drawText(this.#debugText, 0, 90);
+     // A picture filtered into a texture is not on the screen yet, and showing
+     // the canvas for it would put up whatever was drawn on it last.
+-    if (target === null) {
++    if (stage) this.#putUp(stage.texture, false);
++    if (onCanvas) {
+       this.#presentedPicture = { kind: "yadif", flush, second };
+       this.#setVisible(true);
+       if (countOutput) this.#outputSinceReport++;
+@@ -2902,13 +3176,13 @@ export class Deinterlacer extends EventTarget {
+ 
+   #resize(width: number, height: number): void {
+     const gl = this.#gl;
+-    this.#renderCanvas.width = width;
+-    this.#renderCanvas.height = height;
+     this.#width = width;
+     this.#height = height;
+     this.#frames = 0;
+     this.#forgetCadence();
+     this.#presentedPicture = null;
++    this.#freeStage();
++    this.#fitCanvas();
+     this.#dropQueue();
+     this.#layout();
+     for (const texture of this.#textures) gl.deleteTexture(texture);
+@@ -2938,7 +3212,7 @@ export class Deinterlacer extends EventTarget {
+       this.#textures.push(texture);
+     }
+     this.#freeOutputs();
+-    if (this.#doubleRate || this.#film) this.#allocateOutputs();
++    if (this.#scheduled) this.#allocateOutputs();
+     this.#detector?.resize(width, height);
+     // Fresh resources mean fresh attempts: a degraded engine retries on the
+     // next frame instead of staying stood down for the stream's lifetime.
+@@ -3036,6 +3310,13 @@ export class Deinterlacer extends EventTarget {
+     wrapper.appendChild(this.#displayCanvas);
+     this.#wrapper = wrapper;
+     this.#resizes?.observe(this.#video);
++    try {
++      this.#canvasResizes?.observe(this.#displayCanvas, {
++        box: "device-pixel-content-box",
++      });
++    } catch {
++      this.#canvasResizes?.observe(this.#displayCanvas);
++    }
+     this.#layout();
+   }
+ 
+@@ -3044,6 +3325,7 @@ export class Deinterlacer extends EventTarget {
+     const wrapper = this.#wrapper;
+     this.#wrapper = null;
+     this.#resizes?.disconnect();
++    this.#canvasResizes?.disconnect();
+     this.#displayCanvas.remove();
+     if (!wrapper?.parentElement) return;
+     wrapper.parentElement.insertBefore(this.#video, wrapper);
+@@ -3052,6 +3334,121 @@ export class Deinterlacer extends EventTarget {
+ 
+   #onResize = (): void => this.#layout();
+ 
++  /**
++   * Size the canvas's buffer for what puts the pictures up: the picture's own
++   * size for the copy, or whatever the scaler asks for. Resizing the buffer
++   * clears it, so the last picture goes up again.
++   */
++  #fitCanvas(): void {
++    const width = this.#width;
++    const height = this.#height;
++    if (width === 0 || height === 0 || this.#lost || this.#destroyed) return;
++    let output: { width: number; height: number } | null = null;
++    if (
++      this.#scaler &&
++      !this.#externalHost &&
++      this.#workerState === "main" &&
++      this.#box &&
++      this.#box.width > 0 &&
++      this.#box.height > 0
++    ) {
++      try {
++        output = this.#scaler.size(
++          this.#gl,
++          width,
++          height,
++          this.#box.width,
++          this.#box.height,
++        );
++      } catch (error) {
++        console.warn(
++          "yadif: the scaler failed; showing pictures as they are",
++          error,
++        );
++        this.#scaler = null;
++      }
++    }
++    this.#scaledSize = output;
++    const target = output ?? { width, height };
++    const canvas = this.#renderCanvas;
++    const resized =
++      canvas.width !== target.width || canvas.height !== target.height;
++    if (resized) {
++      canvas.width = target.width;
++      canvas.height = target.height;
++    }
++    if (!output) this.#freeStage();
++    if (resized || output) this.#redraw();
++  }
++
++  /** Put the picture up again, on a canvas that has just been cleared. */
++  #redraw(): void {
++    const picture = this.#presentedPicture;
++    if (!this.#running || this.#lost || !picture) return;
++    if (picture.kind === "texture")
++      this.#showTexture(picture.texture, picture.flip, false);
++    else this.#render(picture.flush, picture.second, null, false);
++  }
++
++  /** Let go of the scaler that failed, and copy pictures as they are again. */
++  #dropScaler(): void {
++    this.#scaler = null;
++    this.#scaledSize = null;
++    this.#freeStage();
++    this.#renderCanvas.width = this.#width;
++    this.#renderCanvas.height = this.#height;
++  }
++
++  /** The picture-sized texture the scaler reads, made when it is first wanted. */
++  #ensureStage(): RenderTarget | null {
++    if (this.#stage) return this.#stage;
++    const gl = this.#gl;
++    const texture = gl.createTexture();
++    gl.bindTexture(gl.TEXTURE_2D, texture);
++    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
++    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
++    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
++    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
++    gl.texImage2D(
++      gl.TEXTURE_2D,
++      0,
++      gl.RGBA,
++      this.#width,
++      this.#height,
++      0,
++      gl.RGBA,
++      gl.UNSIGNED_BYTE,
++      null,
++    );
++    const framebuffer = gl.createFramebuffer();
++    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
++    gl.framebufferTexture2D(
++      gl.FRAMEBUFFER,
++      gl.COLOR_ATTACHMENT0,
++      gl.TEXTURE_2D,
++      texture,
++      0,
++    );
++    const complete =
++      gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
++    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
++    if (!complete) {
++      gl.deleteFramebuffer(framebuffer);
++      gl.deleteTexture(texture);
++      this.#dropScaler();
++      return null;
++    }
++    this.#stage = { texture, framebuffer };
++    return this.#stage;
++  }
++
++  #freeStage(): void {
++    if (!this.#stage) return;
++    this.#gl.deleteFramebuffer(this.#stage.framebuffer);
++    this.#gl.deleteTexture(this.#stage.texture);
++    this.#stage = null;
++  }
++
+   /** Forward a media event with the page's playback state that gives it meaning. */
+   #postWorkerEvent(
+     name: "emptied" | "pause" | "ended" | "seeking" | "seeked" | "ratechange",
+diff --git a/packages/yadif/src/index.ts b/packages/yadif/src/index.ts
+index a830b3f..e6031b8 100644
+--- a/packages/yadif/src/index.ts
++++ b/packages/yadif/src/index.ts
+@@ -5,9 +5,12 @@ setBundledWorkerURL(bundledWorkerURL);
+ 
+ export { Deinterlacer, supportsDeinterlace } from "./deinterlace.js";
+ export type {
++  Cadence,
+   DeinterlaceStats,
+   DeinterlacerEventMap,
+   DeinterlacerOptions,
++  PictureInterpolator,
++  PictureScaler,
+   Scan,
+ } from "./deinterlace.js";
+ export {
+diff --git a/packages/yadif/src/worker-dom.d.ts b/packages/yadif/src/worker-dom.d.ts
+index d85087d..c3c8241 100644
+--- a/packages/yadif/src/worker-dom.d.ts
++++ b/packages/yadif/src/worker-dom.d.ts
+@@ -36,6 +36,7 @@ interface WorkerElementStyle {
+  */
+ interface WindowLike {
+   readonly performance: { readonly timeOrigin: number };
++  readonly devicePixelRatio: number;
+   requestAnimationFrame(callback: FrameRequestCallback): number;
+   cancelAnimationFrame(handle: number): void;
+   setTimeout(callback: () => void, milliseconds: number): number;
+@@ -92,13 +93,23 @@ declare var HTMLVideoElement: {
+   readonly prototype: HTMLVideoElement;
+ };
+ 
++interface ResizeObserverSize {
++  readonly inlineSize: number;
++  readonly blockSize: number;
++}
++
++interface ResizeObserverEntry {
++  readonly contentRect: { readonly width: number; readonly height: number };
++  readonly devicePixelContentBoxSize?: readonly ResizeObserverSize[];
++}
++
+ interface ResizeObserver {
+-  observe(target: HTMLElement): void;
++  observe(target: HTMLElement, options?: { box?: string }): void;
+   disconnect(): void;
+ }
+ 
+ declare var ResizeObserver: {
+-  new (callback: () => void): ResizeObserver;
++  new (callback: (entries: ResizeObserverEntry[]) => void): ResizeObserver;
+ };
+ 
+ interface MutationObserver {

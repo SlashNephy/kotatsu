@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # mpeg2toh264 のプレイヤーを、frontend/vendor/<名前>/SOURCE で固定した commit からビルドし、frontend に置く (設計書 7.2)。
-# 名前は引数で渡す。既定は mpeg2toh264 (otya128/mpeg2toh264)。評価のために並べるフォークは mpeg2toh264-fork (#2287)。
+# 名前は引数で渡す。既定は mpeg2toh264 (tsukumijima/mpeg2toh264)。評価のために並べるフォークは mpeg2toh264-fork (#2287)。
 # パッケージは @<名前>/player と @<名前>/yadif の名前で置く。同じ名前の 2 つのパッケージは並べられないため。
 #
 # mpeg2toh264 のプレイヤーは npm に公開されていないので、ソースからビルドしたものをリポジトリに置く。

@@ -45,9 +45,9 @@ import classes from './TsPlayer.module.css';
 import { createYadifInterpolation, type YadifInterpolation } from './yadifInterpolation';
 import { mediaOf, type PlayerMedia, setCanvasPictures } from './playerMedia';
 
-// TsEngine は、TS を再生するプレイヤーの種類。otya128 は H.264 に変換する otya128/mpeg2toh264、fork はブラウザの中で
+// TsEngine は、TS を再生するプレイヤーの種類。transcode は H.264 に変換する tsukumijima/mpeg2toh264、fork はブラウザの中で
 // デコードするフォーク (soraneoumi/mpeg2toh264)。フォークは、評価のために並べて置き、画質のメニューで選んだときだけ使う (#2287)。
-export type TsEngine = 'otya128' | 'fork';
+export type TsEngine = 'transcode' | 'fork';
 
 // wasmURL は、変換に使う WebAssembly の URL。Vite にワーカーへ埋め込ませず、明示的な URL で配信して、
 // ストリーミングコンパイルを効かせる (設計書 7.2)。
@@ -219,8 +219,7 @@ function sourcePicture(
     return null;
   }
 
-  // プログレッシブの区間では、yadif はフレームをそのまま出し、統計も通知しないので、前の区間の値が残る。
-  // そこでは video の要素から計測した値を使う。
+  // プログレッシブの区間では、yadif はフレームをそのまま出す。そこでは video の要素から計測した値を使う。
   const progressive = state.scan?.interlaced === false;
 
   return {
@@ -254,7 +253,7 @@ function sourcePicture(
 }
 
 // loadModules は、変換のプレイヤーと yadif を読む。yadif は LGPL なので、別のチャンクとして読む。
-// フォーク (#2287) のモジュールは、TsPlayer が使う範囲では otya128/mpeg2toh264 と同じ形なので、otya128/mpeg2toh264 の型で扱う。
+// フォーク (#2287) のモジュールは、TsPlayer が使う範囲では変換のプレイヤーと同じ形なので、変換のプレイヤーの型で扱う。
 // フォークにだけあるもの (softwareDecoding、codedSize) は、forkState で読む。
 const loadModules = (engine: TsEngine) =>
   engine === 'fork'
@@ -266,11 +265,8 @@ const loadModules = (engine: TsEngine) =>
       >)
     : Promise.all([import('@mpeg2toh264/player'), import('@mpeg2toh264/yadif')] as const);
 
-// ForkDeinterlacer は、フォークの yadif。otya128/mpeg2toh264 の型に、フォークにだけある capture を足したもの。
-type ForkDeinterlacer = Deinterlacer & { capture(): Promise<ImageBitmap> };
-
 // forkState は、フォークのプレイヤーが、この読み込みでデコードしているか (softwareDecoding) と、デコードしたフレームの大きさを返す。
-// otya128/mpeg2toh264 のプレイヤーは、どちらも持たないので、デコードしていないものとして返す。
+// 変換のプレイヤーは、どちらも持たないので、デコードしていないものとして返す。
 function forkState(player: Mpeg2TsPlayer): {
   decoding: boolean;
   codedSize: { width: number; height: number } | null;
@@ -290,7 +286,7 @@ function forkState(player: Mpeg2TsPlayer): {
 // つなぎ直しで、映像が途切れたり黒くなったりしないようにする。今の映像が出ていなければ (切れて空になったときなど)、すぐ読み直す。
 export function TsPlayer({
   url,
-  engine = 'otya128',
+  engine = 'transcode',
   handover = false,
   keepPaused = false,
   handoverScope = '',
@@ -578,10 +574,8 @@ export function TsPlayer({
         interpolator: interpolateRef.current ? slot.interpolation : null,
         // 解除したフレームを、映像を描く矩形の端末の画素の大きさへ拡大して描く (#1654)。擬似 HDR (#1656) も、ここで描く。
         scaler: superResolutionRef.current || hdrOutputRef.current ? slot.upscaler : null,
-        // 擬似 HDR (#1656) で描画先の形式を変えるには、alpha のあるコンテキストが要る。どのフレームも不透明に描くので、
-        // 見え方は変わらない。WebGL の HDR の出力を持たないブラウザでは、今までどおり alpha なしで作る。
-        // フォークの yadif は、この設定を持たず、常に alpha のあるコンテキストで描く。
-        alpha: hdrOutputSupported(),
+        // 擬似 HDR (#1656) で描画先の形式を変えるには、alpha のあるコンテキストが要る。yadif は常に alpha のある
+        // コンテキストで描く。どのフレームも不透明に描くので、見え方は変わらない。
         // 2:3 プルダウンを見つけて 24p で出しているかを、再生の情報に出す (#1284)。
         // 読み込みを終えた録画では progress が来ないので、変わったときと、yadif がフレームを出す時刻を決めている間はここで通知する。
         onStats: (stats) => {
@@ -646,8 +640,8 @@ export function TsPlayer({
       setCanvasPictures(
         slot.video,
         forkState(player).decoding && yadif !== null
-          ? // フォークの yadif は、映しているフレームを描き直して返す capture を持つ。
-            { capture: () => (yadif as ForkDeinterlacer).capture() }
+          ? // yadif は映しているフレームを描き直して返す capture を持つ。
+            { capture: () => yadif.capture() }
           : null,
       );
     };
