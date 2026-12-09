@@ -87,7 +87,9 @@ func (h *OtherCommentsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 
 		return
 	}
-	h.writeOthers(w, r, &otherCommentsResponse{Broadcasts: h.fetchOthers(r.Context(), recordingID, broadcasts)}, source.RecordedUntil != nil)
+	// 取れなかった放送があれば、欠けた応答をブラウザーに使い回させない (#2727)。
+	fetched, complete := h.fetchOthers(r.Context(), recordingID, broadcasts)
+	h.writeOthers(w, r, &otherCommentsResponse{Broadcasts: fetched}, complete)
 }
 
 // mixAllowed は、リクエストのユーザーが、別の放送の過去ログを混ぜられるかどうかを返す。
@@ -139,9 +141,12 @@ func (h *OtherCommentsHandler) otherBroadcasts(ctx context.Context, recordingID 
 	return broadcasts, nil
 }
 
-// fetchOthers は、放送ごとの過去ログを取る。取れない放送は除き、残りを返す。
-func (h *OtherCommentsHandler) fetchOthers(ctx context.Context, recordingID uuid.UUID, broadcasts []*domain.OtherAnimeBroadcast) []*otherBroadcastJSON {
+// fetchOthers は、放送ごとの過去ログを取る。取れない放送は除き、残りと、すべて取れたかどうかを返す。
+func (h *OtherCommentsHandler) fetchOthers(
+	ctx context.Context, recordingID uuid.UUID, broadcasts []*domain.OtherAnimeBroadcast,
+) ([]*otherBroadcastJSON, bool) {
 	result := make([]*otherBroadcastJSON, 0, len(broadcasts))
+	complete := true
 	for _, broadcast := range broadcasts {
 		start, end := broadcastSpan(broadcast)
 		channel := channelName(broadcast.JikkyoChannelID)
@@ -149,6 +154,7 @@ func (h *OtherCommentsHandler) fetchOthers(ctx context.Context, recordingID uuid
 		if err != nil {
 			h.logger.WarnContext(ctx, "failed to fetch the jikkyo comments of another broadcast",
 				slog.String("recording_id", recordingID.String()), slog.String("channel", channel), slog.Any("error", err))
+			complete = false
 
 			continue
 		}
@@ -164,7 +170,7 @@ func (h *OtherCommentsHandler) fetchOthers(ctx context.Context, recordingID uuid
 		result = append(result, &otherBroadcastJSON{Channel: &channelJSON{ID: channel}, Comments: converted})
 	}
 
-	return result
+	return result, complete
 }
 
 // broadcastSpan は、放送の実際の始まりと終わりを返す。

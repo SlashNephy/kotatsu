@@ -126,3 +126,25 @@ func TestOtherCommentsHandlerNotApplicable(t *testing.T) {
 		})
 	}
 }
+
+// TestOtherCommentsHandlerFetchFailed は、別の放送の過去ログを取れなかったときは、欠けた応答をブラウザーに使い回させないことを
+// 確認する (#2727)。使い回すと、開き直しても、欠けたことの分からない一覧を出し続ける。
+func TestOtherCommentsHandlerFetchFailed(t *testing.T) {
+	t.Parallel()
+
+	finished := recordedFrom().Add(30 * time.Minute)
+	f := newCommentsFixture(t, `not json`)
+	recordingID := f.recording(t, grServiceID, recordedFrom(), &finished)
+	f.linkOther(t, recordingID, 1)
+	f.setMix(t, true)
+
+	rec := httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+		"/internal/media/recordings/"+recordingID.String()+"/"+jikkyoapi.OtherCommentsFileName, nil))
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var body othersBody
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	assert.Empty(t, body.Broadcasts)
+	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+}
