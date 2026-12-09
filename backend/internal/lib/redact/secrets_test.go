@@ -134,12 +134,12 @@ func TestURLSecrets(t *testing.T) {
 		{
 			// url.Parse はスキームを小文字にする。
 			name: "スキームが大文字",
-			raw:  "POSTGRES:" + (&url.URL{User: url.UserPassword("kotatsu", "p1"), Host: "db:5432", Path: "/"}).String(), whole: false,
+			raw:  "POSTGRES:" + (&url.URL{User: url.UserPassword("kotatsu", "p1"), Host: "db1", Path: "/"}).String(), whole: false,
 			want: []string{"kotatsu:p1", "p1", "p1", "p1"},
 		},
 		{
 			name: "スキームのない URL",
-			raw:  (&url.URL{User: url.UserPassword("kotatsu", "p2"), Host: "db:5432", Path: "/"}).String(), whole: false,
+			raw:  (&url.URL{User: url.UserPassword("kotatsu", "p2"), Host: "db2", Path: "/"}).String(), whole: false,
 			want: []string{"kotatsu:p2", "p2", "p2", "p2"},
 		},
 		{
