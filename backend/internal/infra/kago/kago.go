@@ -397,13 +397,20 @@ func (s *Store) PoolTotalSpace(poolID string) (uint64, error) {
 
 // Remove は、プールの録画ファイル rel と、そのファイル fileID (recording_files.id) の生成物のディレクトリを消す。
 // どちらもなければ、何もしない。fileID が uuid.Nil() なら、生成物のディレクトリは消さない。
+// プールの中に限って消すので、シンボリックリンクをたどってプールの外を消すことはない (#2721)。
 func (s *Store) Remove(poolID, rel string, fileID uuid.UUID) error {
-	path, err := s.Path(poolID, rel)
-	if err != nil {
+	root, err := s.openPool(poolID, rel)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		// プールのディレクトリがなければ、消すファイルもない。生成物のディレクトリは消す。
+		root = nil
+	case err != nil:
 		return err
-	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("failed to remove a file in pool %s: %w", poolID, err)
+	default:
+		defer root.Close()
+		if err := root.Remove(rel); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("failed to remove a file in pool %s: %w", poolID, err)
+		}
 	}
 	if _, mounted := s.mounts[DataPoolID]; mounted && fileID != uuid.Nil() {
 		if err := s.RemoveSegmentDir(fileID); err != nil {
@@ -412,9 +419,8 @@ func (s *Store) Remove(poolID, rel string, fileID uuid.UUID) error {
 	}
 	// ファイル名のテンプレートで掘ったディレクトリが空になれば、プールの直下まで遡って消す。
 	// 消せなければ (空でないか、ほかの理由で)、そこで止める。録画のファイルは消せているので、エラーにはしない。
-	dir := filepath.Dir(rel)
-	for dir != "." && removedEmptyDir(filepath.Join(s.mounts[poolID], dir)) {
-		dir = filepath.Dir(dir)
+	if root != nil {
+		removeEmptyParents(root, rel)
 	}
 
 	return nil
@@ -518,9 +524,25 @@ func (s *Store) rank(id string) int {
 	return len(s.order)
 }
 
-// removedEmptyDir は、空のディレクトリ path を消し、消せたかどうかを返す。空でなければ消さない。
-func removedEmptyDir(path string) bool {
-	return os.Remove(path) == nil
+// openPool は、プール poolID を、中に限って操作するために開く。rel がプールの中を指さなければ ErrInvalidPath を返す。
+func (s *Store) openPool(poolID, rel string) (*os.Root, error) {
+	if _, err := s.Path(poolID, rel); err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(s.mounts[poolID])
+	if err != nil {
+		return nil, fmt.Errorf("failed to open pool %s: %w", poolID, err)
+	}
+
+	return root, nil
+}
+
+// removeEmptyParents は、rel の親のディレクトリが空なら、プールの直下まで遡って消す。空でないディレクトリで止める。
+// プールの中に限って消すので、シンボリックリンクをたどってプールの外を消すことはない。
+func removeEmptyParents(root *os.Root, rel string) {
+	for dir := filepath.Dir(rel); dir != "." && root.Remove(dir) == nil; {
+		dir = filepath.Dir(dir)
+	}
 }
 
 // removeSegmentDir は、生成物のディレクトリ dir (プール内の相対パス) と、その中のファイルを消す。

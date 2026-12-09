@@ -97,12 +97,14 @@ func TestOtherCommentsHandlerNotApplicable(t *testing.T) {
 		episodes   int
 		recording  bool
 		wantStatus int
+		// wantCache は、空でなければ、応答の Cache-Control。混ぜる放送がなくても、取り損ねたのでなければ使い回させる (#2727)。
+		wantCache string
 	}{
-		{name: "録画中の録画", mix: true, jikkyo: true, episodes: 1, recording: true, wantStatus: http.StatusOK},
+		{name: "録画中の録画", mix: true, jikkyo: true, episodes: 1, recording: true, wantStatus: http.StatusOK, wantCache: noStore},
 		{name: "別の放送を混ぜる設定が切れている", mix: false, jikkyo: true, episodes: 1, wantStatus: http.StatusNotFound},
 		{name: "実況を切っている", mix: true, jikkyo: false, episodes: 1, wantStatus: http.StatusNotFound},
-		{name: "2 話に結びついた録画", mix: true, jikkyo: true, episodes: 2, wantStatus: http.StatusOK},
-		{name: "話に結びついていない録画", mix: true, jikkyo: true, episodes: 0, wantStatus: http.StatusOK},
+		{name: "2 話に結びついた録画", mix: true, jikkyo: true, episodes: 2, wantStatus: http.StatusOK, wantCache: finishedCache},
+		{name: "話に結びついていない録画", mix: true, jikkyo: true, episodes: 0, wantStatus: http.StatusOK, wantCache: finishedCache},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -122,7 +124,32 @@ func TestOtherCommentsHandlerNotApplicable(t *testing.T) {
 			f.handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/internal/media/recordings/"+recordingID.String()+"/"+jikkyoapi.OtherCommentsFileName, nil))
 
 			assert.Equal(t, tt.wantStatus, rec.Code)
+			if tt.wantCache != "" {
+				assert.Equal(t, tt.wantCache, rec.Header().Get("Cache-Control"))
+			}
 			assert.Nil(t, f.fake.query.Load(), "the kakolog API is not called")
 		})
 	}
+}
+
+// TestOtherCommentsHandlerFetchFailed は、別の放送の過去ログを取れなかったときは、欠けた応答をブラウザーに使い回させないことを
+// 確認する (#2727)。使い回すと、開き直しても、欠けたことの分からない一覧を出し続ける。
+func TestOtherCommentsHandlerFetchFailed(t *testing.T) {
+	t.Parallel()
+
+	finished := recordedFrom().Add(30 * time.Minute)
+	f := newCommentsFixture(t, `not json`)
+	recordingID := f.recording(t, grServiceID, recordedFrom(), &finished)
+	f.linkOther(t, recordingID, 1)
+	f.setMix(t, true)
+
+	rec := httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+		"/internal/media/recordings/"+recordingID.String()+"/"+jikkyoapi.OtherCommentsFileName, nil))
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var body othersBody
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	assert.Empty(t, body.Broadcasts)
+	assert.Equal(t, noStore, rec.Header().Get("Cache-Control"))
 }
