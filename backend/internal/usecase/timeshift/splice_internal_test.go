@@ -131,7 +131,6 @@ func TestSplicerSplicesWithoutGap(t *testing.T) {
 			previous, next := newPipeStream(), newPipeStream()
 			s := newSplicer(previous)
 			t.Cleanup(func() { _ = s.Close() })
-			t.Cleanup(func() { _ = s.Close() })
 			go func() {
 				_, _ = previous.w.Write(timelineStream(0, tt.written, 3))
 			}()
@@ -206,4 +205,38 @@ func TestSplicerFallsBack(t *testing.T) {
 		assertTimeline(t, got, 60)
 		assert.False(t, s.pending())
 	})
+}
+
+// TestSplicerDoesNotSpliceAfterClose は、つなぎ目を探している間に閉じたら、新しいストリームへ移らず、
+// バッファに読み込んだ分を返さないことを確認する (#2664)。見張りは、タイムアウト、割り振りの削除、停止のときに閉じる。
+// 移ると、つなぎ目を探していた間のバッファが、閉じるチャンクの末尾に書かれる。
+func TestSplicerDoesNotSpliceAfterClose(t *testing.T) {
+	t.Parallel()
+
+	for range 200 {
+		previous, next := newPipeStream(), newPipeStream()
+		s := newSplicer(previous)
+		go func() {
+			_, _ = previous.w.Write(timelineStream(0, 100, 0))
+		}()
+		readPacketsFrom(t, s, 100)
+		s.offer(next)
+		go func() {
+			_, _ = next.w.Write(timelineStream(200, 400, 0))
+		}()
+		waitBuffered(t, s, 200*ts.PacketSize)
+
+		// 見張りと同じく、読み込みのループが前のストリームを待っている間に、別の goroutine から閉じる。
+		go func() { _ = s.Close() }()
+
+		buf := make([]byte, 400*ts.PacketSize)
+		total := 0
+		var err error
+		for err == nil {
+			var n int
+			n, err = s.Read(buf)
+			total += n
+		}
+		require.Zero(t, total, "returned the buffer of the stream reopened with the new priority after closing")
+	}
 }

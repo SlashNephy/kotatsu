@@ -18,6 +18,8 @@ const (
 	spliceKeyPackets = 32
 	// maxSpliceBuffer は、つなぎ目が見つかるまで、新しいストリームをバッファに置く上限。地上波の 1 秒は約 2 MB である。
 	maxSpliceBuffer = 64 << 20
+	// maxHandedOverBuffer は、つなぎ替えた後に、読み込みのループが返していない分を置いておく上限。
+	maxHandedOverBuffer = 4 << 20
 	// spliceReadSize は、新しいストリームを 1 回に読む長さ。
 	spliceReadSize = 64 << 10
 	// patPID は、PAT の PID。
@@ -140,7 +142,9 @@ func (s *splicer) fill() error {
 		if at, ok := next.find(s.tail); ok {
 			// つなぎ目より後に前のストリームから読んだパケットは、新しいストリームから読み直すので書かない。
 			s.carried = 0
-			s.switchTo(current, next, at+1)
+			if !s.switchTo(current, next, at+1) {
+				return io.ErrClosedPipe
+			}
 
 			return nil
 		}
@@ -154,7 +158,10 @@ func (s *splicer) fill() error {
 		if previousEnded {
 			// つなぎ目を見つける前に前のストリームが切れたら、新しいストリームの初めから読む。穴か重なりができうるが、開き直すよりは短い。
 			s.carried = 0
-			s.switchTo(current, next, 0)
+			if !s.switchTo(current, next, 0) {
+				// 見張りが閉じて、前のストリームが切れた。新しいストリームのバッファは書かない。
+				return readErr
+			}
 
 			return fmt.Errorf("%w: %w", errPreviousEnded, readErr)
 		}
@@ -172,14 +179,22 @@ func (s *splicer) remember(packet []byte) {
 }
 
 // switchTo は、新しいストリームの at 番目のパケットから読むよう移り、前のストリームを閉じる。
-func (s *splicer) switchTo(previous io.ReadCloser, next *bufferedStream, at int) {
-	next.handOver(at)
+// 見張りがもう閉じていたら、移らずに false を返す。閉じた後に、新しいストリームのバッファを書かないためである。
+func (s *splicer) switchTo(previous io.ReadCloser, next *bufferedStream, at int) bool {
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+
+		return false
+	}
+	next.handOver(at)
 	s.current, s.next = next, nil
 	s.mu.Unlock()
 	_ = previous.Close()
 	s.tail = s.tail[:0]
 	s.resyncPAT = true
+
+	return true
 }
 
 // emit は、パケットを out に足す。PAT の continuity_counter は、前に書いた PAT から続くように書き換える。
@@ -253,18 +268,26 @@ func newBufferedStream(stream io.ReadCloser) *bufferedStream {
 func (b *bufferedStream) Read(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	for b.pos == len(b.data) && b.err == nil {
+	for b.pos == len(b.data) && b.err == nil && !b.closed {
 		b.cond.Wait()
+	}
+	if b.closed {
+		return 0, io.ErrClosedPipe
 	}
 	if b.pos == len(b.data) {
 		return 0, b.err
 	}
 	n := copy(p, b.data[b.pos:])
 	b.pos += n
-	// 返した分は、バッファから外す。
+	// 返した分は、バッファから外す。つなぎ目を探す間に大きくなった領域は、手放す。
 	if b.pos == len(b.data) {
+		if cap(b.data) > maxHandedOverBuffer {
+			b.data = nil
+		}
 		b.data, b.pos = b.data[:0], 0
 	}
+	// 読み込みのループが追いつくまで止めていた pump を起こす。
+	b.cond.Broadcast()
 
 	return n, nil
 }
@@ -277,15 +300,23 @@ func (b *bufferedStream) Close() error {
 		return nil
 	}
 	b.closed = true
+	b.cond.Broadcast()
 	b.mu.Unlock()
 
 	return b.stream.Close()
 }
 
 // pump は、ストリームを読み続けてバッファに置く。つなぎ目を探す間に maxSpliceBuffer を超えたら、やめる。
+// つなぎ替えた後は、読み込みのループが返していない分が maxHandedOverBuffer を超えたら、追いつくまで読まずに待つ。
+// 書き込みが詰まったときに、メモリーを増やし続けず、今までと同じくチューナーサーバーからの受信を止めるためである。
 func (b *bufferedStream) pump() {
 	buf := make([]byte, spliceReadSize)
 	for {
+		b.mu.Lock()
+		for b.index == nil && len(b.data)-b.pos > maxHandedOverBuffer && !b.closed {
+			b.cond.Wait()
+		}
+		b.mu.Unlock()
 		n, err := b.stream.Read(buf)
 		b.mu.Lock()
 		b.data = append(b.data, buf[:n]...)
