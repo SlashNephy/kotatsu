@@ -13,7 +13,7 @@ import (
 var ErrNonPublicAddress = errors.New("the destination must have a public address")
 
 // nonPublicPrefixes は、netip.Addr の IsGlobalUnicast と IsPrivate では除けない、インターネットのグローバルでないアドレスの範囲。
-// IPv4 を埋め込む IPv6 の範囲 (NAT64、6to4、IPv4 互換) は、経路によっては LAN の中の IPv4 アドレスに届くので、まとめて除く。
+// IPv4 を埋め込む IPv6 の範囲 (NAT64、6to4、Teredo、IPv4 互換) は、経路によっては LAN の中の IPv4 アドレスに届くので、まとめて除く。
 func nonPublicPrefixes() []netip.Prefix {
 	return []netip.Prefix{
 		// 「このネットワーク」(RFC 1122)。Linux では、0.0.0.0 への接続は自分自身に届く。
@@ -41,6 +41,10 @@ func nonPublicPrefixes() []netip.Prefix {
 		netip.MustParsePrefix("2001:db8::/32"),
 		// 6to4 (RFC 3056)。
 		netip.MustParsePrefix("2002::/16"),
+		// Teredo (RFC 4380)。サーバーとクライアントの IPv4 アドレスを埋め込む (#2722)。
+		netip.MustParsePrefix("2001::/32"),
+		// サイトローカル (RFC 3879 で廃止)。今も使うネットワークでは、LAN の中を指す (#2722)。
+		netip.MustParsePrefix("fec0::/10"),
 	}
 }
 
