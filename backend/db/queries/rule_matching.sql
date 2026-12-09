@@ -104,6 +104,14 @@ JOIN reservations r ON r.id = rr.reservation_id
 WHERE r.event_id IS NOT NULL AND r.start_at > @now
   AND NOT EXISTS (SELECT 1 FROM programs p WHERE p.service_id = r.service_id AND p.event_id = r.event_id AND p.start_at <= @now);
 
+-- name: ListUnlistedManualProgramReservations :many
+-- 番組が EPG から消えた、有効な手動の予約のうち、終わっていないもの。録画中のものも含める (#1903、#2717)。
+-- 手動の予約は、番組を見失っても予定の終わりまで録るので、録り始めた後もその枠に収まる差し替え先をルールで予約しない。
+SELECT r.service_id, r.start_at, r.end_at
+FROM reservations r
+WHERE r.kind = 'program' AND r.enabled AND r.event_id IS NOT NULL AND r.end_at > @now
+  AND NOT EXISTS (SELECT 1 FROM programs p WHERE p.service_id = r.service_id AND p.event_id = r.event_id);
+
 -- name: InsertReservationRule :exec
 INSERT INTO reservation_rules (reservation_id, rule_id) VALUES (@reservation_id, @rule_id)
 ON CONFLICT DO NOTHING;

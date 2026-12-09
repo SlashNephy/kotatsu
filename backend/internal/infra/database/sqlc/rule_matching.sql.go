@@ -467,6 +467,41 @@ func (q *Queries) ListReservedEpisodes(ctx context.Context, now time.Time) ([]Li
 	return items, nil
 }
 
+const listUnlistedManualProgramReservations = `-- name: ListUnlistedManualProgramReservations :many
+SELECT r.service_id, r.start_at, r.end_at
+FROM reservations r
+WHERE r.kind = 'program' AND r.enabled AND r.event_id IS NOT NULL AND r.end_at > $1
+  AND NOT EXISTS (SELECT 1 FROM programs p WHERE p.service_id = r.service_id AND p.event_id = r.event_id)
+`
+
+type ListUnlistedManualProgramReservationsRow struct {
+	ServiceID int64
+	StartAt   time.Time
+	EndAt     time.Time
+}
+
+// 番組が EPG から消えた、有効な手動の予約のうち、終わっていないもの。録画中のものも含める (#1903、#2717)。
+// 手動の予約は、番組を見失っても予定の終わりまで録るので、録り始めた後もその枠に収まる差し替え先をルールで予約しない。
+func (q *Queries) ListUnlistedManualProgramReservations(ctx context.Context, now time.Time) ([]ListUnlistedManualProgramReservationsRow, error) {
+	rows, err := q.db.Query(ctx, listUnlistedManualProgramReservations, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnlistedManualProgramReservationsRow{}
+	for rows.Next() {
+		var i ListUnlistedManualProgramReservationsRow
+		if err := rows.Scan(&i.ServiceID, &i.StartAt, &i.EndAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setReservationFollowEventRelay = `-- name: SetReservationFollowEventRelay :exec
 UPDATE reservations SET follow_event_relay = $1, updated_at = $2 WHERE id = $3
 `
