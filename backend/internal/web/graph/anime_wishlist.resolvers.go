@@ -7,8 +7,8 @@ import (
 )
 
 // RefreshAnimeWishlist is the resolver for the refreshAnimeWishlist field.
-func (r *mutationResolver) RefreshAnimeWishlist(ctx context.Context) (bool, error) {
-	return r.refreshAnimeWishlist(ctx)
+func (r *mutationResolver) RefreshAnimeWishlist(ctx context.Context, force bool) (bool, error) {
+	return r.refreshAnimeWishlist(ctx, force)
 }
 
 // CreateAnimeWishlistRule is the resolver for the createAnimeWishlistRule field.

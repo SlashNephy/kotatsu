@@ -1043,7 +1043,7 @@ type ComplexityRoot struct {
 		ReanalyzeRecording               func(childComplexity int, id string) int
 		RecordAnimeEpisodes              func(childComplexity int, input model.RecordAnimeEpisodesInput) int
 		RefreshAnimeFollowingViewings    func(childComplexity int, tid int) int
-		RefreshAnimeWishlist             func(childComplexity int) int
+		RefreshAnimeWishlist             func(childComplexity int, force bool) int
 		RegenerateRecordingImages        func(childComplexity int, id string) int
 		RegenerateRecoveryCodes          func(childComplexity int) int
 		RegisterPlayer                   func(childComplexity int, state model.PlayerStateInput, key *string) int
@@ -2044,7 +2044,7 @@ type MutationResolver interface {
 	UpdateAnimeRecordSettings(ctx context.Context, input model.AnimeRecordSettingsInput) (*model.AnimeRecordSettings, error)
 	ReportAnimePlayback(ctx context.Context, serviceID *string, recordingID *string, intervals []*model.PlaybackIntervalInput, anime bool, drama bool) (bool, error)
 	RecordAnimeEpisodes(ctx context.Context, input model.RecordAnimeEpisodesInput) (bool, error)
-	RefreshAnimeWishlist(ctx context.Context) (bool, error)
+	RefreshAnimeWishlist(ctx context.Context, force bool) (bool, error)
 	CreateAnimeWishlistRule(ctx context.Context, tid int) (*model.Rule, error)
 	CreateAPIToken(ctx context.Context, name string) (*model.CreatedAPIToken, error)
 	DeleteAPIToken(ctx context.Context, id string) (string, error)
@@ -6443,7 +6443,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			break
 		}
 
-		return e.ComplexityRoot.Mutation.RefreshAnimeWishlist(childComplexity), true
+		args, err := ec.field_Mutation_refreshAnimeWishlist_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.RefreshAnimeWishlist(childComplexity, args["force"].(bool)), true
 	case "Mutation.regenerateRecordingImages":
 		if e.ComplexityRoot.Mutation.RegenerateRecordingImages == nil {
 			break
@@ -12201,8 +12206,12 @@ extend type Mutation {
   """
   ログイン中のユーザーの見たいリストを、定期的な取り込みを待たずに取り込み直す (#928)。取り込みはジョブで行うので、終わるのを待たない。
   視聴者も使える。管理者が連携を無効にしていれば CONFLICT を返す。
+  force を false にすると、前に問い合わせてから 1 分たった連携だけを取り込み直す (#2298)。視聴管理の画面と、予約の画面の
+  「見たいリスト」「フォロー中の人が見ている」のタブを開いたときに呼ぶ。取り込めなかった連携は、問い合わせ直す日時まで取り込まない。
+  このときは、ジョブを入れたら true を返し、管理者が連携を無効にしているか、取り込み直す連携がなければ false を返す。
+  取り込み終えたら、dataChanged の ANIME_WISHLIST で通知する。
   """
-  refreshAnimeWishlist: Boolean!
+  refreshAnimeWishlist(force: Boolean! = true): Boolean!
   """
   ログイン中のユーザーの候補の作品 tid を録るルールを作る (#928)。ルールの条件は、作品の最初の放送から決める
   (番組名から読んだ作品名をキーワードにし、そのサービスに限る)。ルールの重複の回避とイベントリレーへの追従は、
@@ -12586,6 +12595,8 @@ enum DataChannel {
   RECORDINGS
   "フォロー中のユーザーの視聴状況を問い合わせ終えた (#1372)"
   ANIME_FOLLOWING
+  "見たいリストか、フォロー中のユーザーが見ている作品を取り込み終えた (#2298)"
+  ANIME_WISHLIST
   "ドラマの記録先のウォッチリストを取り込み、見ている作品が変わった (#1649)"
   DRAMA_WATCHLIST
   "管理のデータ。監査ログに残る操作で変わる。管理者にだけ届く (#869)"
@@ -21328,6 +21339,20 @@ func (ec *executionContext) field_Mutation_refreshAnimeFollowingViewings_args(ct
 		return nil, err
 	}
 	args["tid"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_refreshAnimeWishlist_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "force",
+		func(ctx context.Context, v any) (bool, error) {
+			return ec.unmarshalNBoolean2bool(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["force"] = arg0
 	return args, nil
 }
 
@@ -37143,7 +37168,8 @@ func (ec *executionContext) _Mutation_refreshAnimeWishlist(ctx context.Context, 
 			return ec.fieldContext_Mutation_refreshAnimeWishlist(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.Mutation().RefreshAnimeWishlist(ctx)
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().RefreshAnimeWishlist(ctx, fc.Args["force"].(bool))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
@@ -37153,8 +37179,28 @@ func (ec *executionContext) _Mutation_refreshAnimeWishlist(ctx context.Context, 
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_Mutation_refreshAnimeWishlist(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("Mutation", field, true, true, "Boolean")
+func (ec *executionContext) fieldContext_Mutation_refreshAnimeWishlist(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_refreshAnimeWishlist_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _Mutation_createAnimeWishlistRule(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {

@@ -2,6 +2,7 @@ package graph_test
 
 import (
 	"context"
+	"log/slog"
 	"testing"
 	"time"
 	"uuid"
@@ -11,10 +12,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/reserve"
 	"github.com/SlashNephy/kotatsu/internal/usecase/rule"
+	"github.com/SlashNephy/kotatsu/internal/web/graph"
 )
 
 const (
@@ -23,6 +26,8 @@ const (
 	createAnimeWishlistRule = `mutation($tid: Int!) { createAnimeWishlistRule(tid: $tid) {
 		id name enabled conditions { keywords { text } services { name } } } }`
 	refreshAnimeWishlist = `mutation { refreshAnimeWishlist }`
+	// refreshAnimeWishlistOnOpen は、画面を開いたときの取り込み直し (#2298)。
+	refreshAnimeWishlistOnOpen = `mutation { refreshAnimeWishlist(force: false) }`
 	// wishlistTID は、見たいリストに入れた作品のしょぼいカレンダーの TID。
 	wishlistTID = 6776
 )
@@ -193,4 +198,58 @@ func TestAnimeWishlist(t *testing.T) {
 	var rules int
 	require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT count(*) FROM rules`).Scan(&rules))
 	assert.Equal(t, 1, rules)
+}
+
+// TestRefreshAnimeWishlistOnOpen は、画面を開いたときの取り込み直しが、管理者が連携を無効にしていても拒まず、
+// 前に問い合わせてから時間がたったときだけ、その連携だけを取り込むジョブを入れることを確認する (#2298)。
+func TestRefreshAnimeWishlistOnOpen(t *testing.T) {
+	t.Parallel()
+
+	inserter := &lateInserter{client: nil}
+	f := newFixture(t, &graph.Options{Jobs: inserter})
+	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
+	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
+	require.NoError(t, err)
+	inserter.client = client
+	admin := f.as(t, adminName, domain.RoleAdmin)
+	viewer := f.as(t, "viewer", domain.RoleViewer)
+	connectWishlist(t, f, viewer.userID)
+	// queued は、入れたジョブの引数を、入れた順に返す。
+	queued := func() []string {
+		t.Helper()
+		rows, err := f.pool.Query(t.Context(), `SELECT args::text FROM river_job WHERE kind = 'anime_wishlist_import' ORDER BY id`)
+		require.NoError(t, err)
+		args, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		require.NoError(t, err)
+
+		return args
+	}
+
+	steps := []struct {
+		name string
+		// arrange は、画面を開く前の状態を作る。
+		arrange func()
+		want    bool
+		// wantJobs は、開いた後に入っているジョブの数。
+		wantJobs int
+	}{
+		{name: "linking disabled", arrange: func() {}, want: false, wantJobs: 0},
+		{
+			name:    "checked just now",
+			arrange: func() { require.Empty(t, admin.query(t, enableAnimeLinking, nil, nil)) },
+			want:    false, wantJobs: 0,
+		},
+		{name: "checked a minute ago", arrange: func() { f.clock.Advance(time.Minute) }, want: true, wantJobs: 1},
+		{name: "opened again while the job waits", arrange: func() {}, want: true, wantJobs: 1},
+	}
+	for _, step := range steps {
+		step.arrange()
+		var got struct {
+			RefreshAnimeWishlist bool `json:"refreshAnimeWishlist"`
+		}
+		require.Empty(t, viewer.query(t, refreshAnimeWishlistOnOpen, nil, &got), step.name)
+		assert.Equal(t, step.want, got.RefreshAnimeWishlist, step.name)
+		assert.Len(t, queued(), step.wantJobs, step.name)
+	}
+	assert.JSONEq(t, `{"userId":"`+viewer.userID.String()+`","onlyStale":true}`, queued()[0])
 }

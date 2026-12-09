@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"uuid"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/domain/match"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
+	"github.com/SlashNephy/kotatsu/internal/infra/notify"
 	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/rule"
@@ -28,6 +30,13 @@ const (
 	// WishlistRefreshInterval は、取り込めた見たいリストを取り込み直す間隔 (付録 A)。
 	// Annict と AniList への問い合わせを控えめにするため、記録 (見たらすぐ送る) と違い、数時間ごとにする。
 	WishlistRefreshInterval = 6 * time.Hour
+	// WishlistOpenInterval は、画面を開いたときに、見たいリストを取り込み直すまでの間隔 (付録 A、#2298)。
+	// 前に問い合わせてからこの長さがたっていなければ、取り込み直さない。タブの切り替えや読み込み直しで続けて開いても、
+	// 記録先への問い合わせを 1 回にまとめるためである。
+	WishlistOpenInterval = time.Minute
+	// WishlistNotifyChannel は、見たいリストか、フォローしている人が見ている作品を取り込み終えたことを通知するチャンネル (#2298)。
+	// 視聴管理の画面と、予約の画面の「見たいリスト」「フォロー中の人が見ている」のタブが、読み直すのに使う。
+	WishlistNotifyChannel = "anime_wishlist"
 	// WishlistRetryInterval は、取り込めなかった見たいリストを、問い合わせ直すまでの間隔 (付録 A)。
 	// 429 で Retry-After が示されたら、その長さだけ待つが、この長さを上限にする。
 	WishlistRetryInterval = time.Hour
@@ -106,12 +115,52 @@ type WishlistArgs struct {
 	// UserID があれば、そのユーザーの連携をすべて、今すぐ取り込み直す (連携したときと、利用者が取り込み直しを押したとき)。
 	// なければ、取り込み直す時期が来た連携を取り込む (定期ジョブ)。
 	UserID *uuid.UUID `json:"userId,omitempty"`
+	// OnlyStale があれば、UserID の連携のうち、前に問い合わせてから WishlistOpenInterval がたったものだけを取り込み直す
+	// (画面を開いたとき。#2298)。取り込めなかった連携は、問い合わせ直す日時まで待つ。
+	OnlyStale bool `json:"onlyStale,omitempty"`
 }
 
 // ImportWishlist は、ユーザー userID の、記録先 name の見たいリストを取り込み、作品を入れ替える。
 // 管理者が連携を無効にしているか、連携していなければ、何もしない。取り込めなければ、前に取り込んだ作品を残し、理由を残す。
-// 問い合わせは、このプロセスの中では 1 つずつ、間を空けて送る。
+// 問い合わせは、このプロセスの中では 1 つずつ、間を空けて送る。同じユーザーと記録先の取り込みは、このプロセスの中では 1 つずつ行う。
 func (s *Service) ImportWishlist(ctx context.Context, db Database, userID uuid.UUID, name string) error {
+	_, err := s.importWishlist(ctx, db, userID, name, false)
+
+	return err
+}
+
+// importWishlist は、同じユーザーと記録先のほかの取り込みが終わるのを待ってから、見たいリストを取り込む。
+// onlyStale なら、待った後に、取り込み直す時期が来ているかを確認し、来ていなければ何もしない (#2298)。待つ間にほかのジョブが
+// 取り込み終えていれば、同じ連携をもう一度問い合わせないためである。記録先に問い合わせたかどうかを返す。
+func (s *Service) importWishlist(ctx context.Context, db Database, userID uuid.UUID, name string, onlyStale bool) (bool, error) {
+	lock, _ := s.importLocks.LoadOrStore(userID.String()+"/"+name, new(sync.Mutex))
+	mu, ok := lock.(*sync.Mutex)
+	if !ok {
+		return false, errors.New("unexpected wishlist import lock")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if onlyStale {
+		if s.destinationLimited(name) {
+			return false, nil
+		}
+		row, err := sqlc.New(db).GetAnimeRecordConnection(ctx, sqlc.GetAnimeRecordConnectionParams{UserID: userID, Destination: name})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("failed to get the anime record connection: %w", err)
+		}
+		if !wishlistStale(&row, s.clock.Now()) {
+			return false, nil
+		}
+	}
+
+	return true, s.importWishlistLocked(ctx, db, userID, name)
+}
+
+// importWishlistLocked は、見たいリストを取り込む。同じユーザーと記録先の取り込みのロックを取ってから呼ぶ。
+func (s *Service) importWishlistLocked(ctx context.Context, db Database, userID uuid.UUID, name string) error {
 	destination, err := s.destination(name)
 	if err != nil {
 		return err
@@ -140,6 +189,10 @@ func (s *Service) ImportWishlist(ctx context.Context, db Database, userID uuid.U
 		}); finishErr != nil {
 			return errors.Join(err, fmt.Errorf("failed to save the wishlist import failure: %w", finishErr))
 		}
+		// 取り込めなかった理由も画面に出すので、失敗でも通知する。
+		if _, publishErr := notify.Publish(context.WithoutCancel(ctx), db, s.clock, WishlistNotifyChannel); publishErr != nil {
+			return errors.Join(err, publishErr)
+		}
 
 		return err
 	}
@@ -161,8 +214,10 @@ func (s *Service) ImportWishlist(ctx context.Context, db Database, userID uuid.U
 		if err := q.InsertAnimeWishlistEntries(ctx, wishlistEntriesParams(userID, name, now, entries)); err != nil {
 			return fmt.Errorf("failed to save the wishlist entries: %w", err)
 		}
+		// 開いている画面に、取り込み終えたことを通知する (#2298)。
+		_, err = notify.Publish(ctx, tx, s.clock, WishlistNotifyChannel)
 
-		return nil
+		return err
 	})
 	if err != nil {
 		return err
@@ -317,6 +372,74 @@ func (s *Service) ImportUserWishlists(ctx context.Context, db Database, userID u
 	}
 
 	return nil
+}
+
+// ImportStaleUserWishlists は、ユーザー userID の連携のうち、前に問い合わせてから WishlistOpenInterval がたったものの見たいリストを
+// 取り込み直す (#2298)。画面を開いたときのジョブが呼ぶ。ジョブを入れてから実行するまでに、ほかのジョブが取り込んでいれば、何もしない。
+// 取り込めなかった連携は、問い合わせ直す日時まで待つ。記録先が 429 を返してから示された長さがたつまでは、その記録先に問い合わせない。
+// 記録先に問い合わせたかどうかを返す。
+func (s *Service) ImportStaleUserWishlists(ctx context.Context, db Database, userID uuid.UUID) (bool, error) {
+	names, err := s.staleWishlists(ctx, db, userID)
+	if err != nil {
+		return false, err
+	}
+	asked := false
+	for _, name := range names {
+		imported, err := s.importWishlist(ctx, db, userID, name, true)
+		asked = asked || imported
+		if err != nil {
+			if ctx.Err() != nil {
+				return asked, err
+			}
+			s.logger.WarnContext(ctx, "failed to import the wishlist", slog.String("destination", name), slog.Any("error", err))
+		}
+	}
+
+	return asked, nil
+}
+
+// staleWishlists は、ユーザー userID の連携のうち、画面を開いたときに取り込み直すものの、記録先の名前を返す。
+func (s *Service) staleWishlists(ctx context.Context, db sqlc.DBTX, userID uuid.UUID) ([]string, error) {
+	rows, err := sqlc.New(db).ListAnimeRecordConnections(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the anime record connections: %w", err)
+	}
+	now := s.clock.Now()
+	names := make([]string, 0, len(rows))
+	for i := range rows {
+		if wishlistStale(&rows[i], now) {
+			names = append(names, rows[i].Destination)
+		}
+	}
+
+	return names, nil
+}
+
+// wishlistStale は、連携 row の見たいリストを、画面を開いた今 now に取り込み直すかどうかを返す。
+// まだ問い合わせていないか、前に問い合わせてから WishlistOpenInterval がたっていれば true を返す。
+// 取り込めなかった連携は、問い合わせ直す日時を過ぎていれば true を返す。
+func wishlistStale(row *sqlc.AnimeRecordConnection, now time.Time) bool {
+	if row.WishlistCheckedAt == nil {
+		return true
+	}
+	if row.WishlistError != nil {
+		retryAt := row.WishlistCheckedAt.Add(WishlistRetryInterval)
+		if row.WishlistRetryAt != nil {
+			retryAt = *row.WishlistRetryAt
+		}
+
+		return !retryAt.After(now)
+	}
+
+	return !row.WishlistCheckedAt.Add(WishlistOpenInterval).After(now)
+}
+
+// destinationLimited は、記録先 name が 429 を返してから、示された長さがまだたっていないかどうかを返す。
+func (s *Service) destinationLimited(name string) bool {
+	s.wishlistMu.Lock()
+	defer s.wishlistMu.Unlock()
+
+	return time.Now().Before(s.followingLimited[name])
 }
 
 // shortenError は、取り込めなかった理由を、画面に出せる長さにする。トークンや応答の本文は、もともとエラーに入れない。

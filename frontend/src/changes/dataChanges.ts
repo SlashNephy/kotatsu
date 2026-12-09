@@ -10,6 +10,7 @@ export type DataChannel =
   | 'TUNERS'
   | 'RECORDINGS'
   | 'ANIME_FOLLOWING'
+  | 'ANIME_WISHLIST'
   | 'DRAMA_WATCHLIST'
   | 'ADMIN';
 

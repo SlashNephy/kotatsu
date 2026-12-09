@@ -50,6 +50,7 @@ func dataChannels() []dataChannel {
 		{channel: model.DataChannelTuners, notify: tunerstate.NotifyChannel, adminOnly: false},
 		{channel: model.DataChannelRecordings, notify: notify.RecordingsChannel, adminOnly: false},
 		{channel: model.DataChannelAnimeFollowing, notify: animerecord.FollowingNotifyChannel, adminOnly: false},
+		{channel: model.DataChannelAnimeWishlist, notify: animerecord.WishlistNotifyChannel, adminOnly: false},
 		{channel: model.DataChannelDramaWatchlist, notify: dramarecord.WatchlistNotifyChannel, adminOnly: false},
 		{channel: model.DataChannelAdmin, notify: notify.AuditChannel, adminOnly: true},
 	}

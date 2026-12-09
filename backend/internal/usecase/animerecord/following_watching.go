@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
+	"github.com/SlashNephy/kotatsu/internal/infra/notify"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/rule"
 	"github.com/SlashNephy/kotatsu/internal/usecase/settings"
@@ -305,17 +306,28 @@ func (a *AniList) followingListPage(ctx context.Context, token string, c *aniLis
 func (s *Service) fetchFollowingWatching(ctx context.Context, destination Destination, token string) ([]*FollowingWatchingEntry, error) {
 	s.wishlistMu.Lock()
 	defer s.wishlistMu.Unlock()
+	name := destination.Name()
+	// 記録先が 429 を返してから、示された長さがたつまでは、問い合わせない (視聴状況の取得と同じ)。
+	if until := s.followingLimited[name]; time.Now().Before(until) {
+		return nil, &RateLimitError{RetryAfter: time.Until(until)}
+	}
 	entries := []*FollowingWatchingEntry{}
 	// users は、引いた人。Annict は人ごとに作品を返すので、フォローしている人の上限 (maxFollowingViewings) を、ここで当てる。
 	users := map[string]bool{}
 	cursor := ""
 	for range maxFollowingWatchingPages {
-		if err := s.waitWishlistTurn(ctx, destination.Name()); err != nil {
+		if err := s.waitWishlistTurn(ctx, name); err != nil {
 			return nil, err
 		}
 		page, err := destination.FollowingWatching(ctx, token, cursor)
-		s.wishlistLast[destination.Name()] = time.Now()
+		s.wishlistLast[name] = time.Now()
 		if err != nil {
+			// 見たいリストは取り込めたものとして残すので、問い合わせ直す日時は連携に残らない。画面を開くたびに
+			// 問い合わせ直さないよう、このプロセスの中で待つ (#2298)。
+			if errors.Is(err, ErrRateLimited) {
+				s.followingLimited[name] = time.Now().Add(retryDelay(err))
+			}
+
 			return nil, err
 		}
 		for _, entry := range page.Entries {
@@ -373,8 +385,10 @@ func (s *Service) importFollowingWatching(ctx context.Context, db Database, user
 		if err := q.InsertAnimeFollowingWatching(ctx, params); err != nil {
 			return fmt.Errorf("failed to save the works the following users are watching: %w", err)
 		}
+		// 開いている画面に、取り込み終えたことを通知する (#2298)。
+		_, err := notify.Publish(ctx, tx, s.clock, WishlistNotifyChannel)
 
-		return nil
+		return err
 	})
 	if err != nil && !errors.Is(err, context.Canceled) {
 		s.logger.WarnContext(ctx, "failed to save the works the following users are watching",

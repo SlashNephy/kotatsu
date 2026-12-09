@@ -7,6 +7,7 @@ import { graphql, useMutation } from 'react-relay';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 
 import { destinationNames, type AnimeRecordDestinationName } from '../animeRecords/destinations';
+import { useAnimeWishlistImportOnOpen } from '../anime/useAnimeWishlistImportOnOpen';
 import { useDataChanges } from '../changes/DataChanges';
 import { EmptyState, zonedFormat } from '../futon';
 import { AnimeCandidateCard } from './AnimeCandidateCard';
@@ -32,8 +33,8 @@ const refreshDelayMs = 3_000;
 // 視聴者は、自分の候補を見られるが、ルールも予約も作れない (設計書 9.7)。
 export function AnimeWishlistList() {
   const { t } = useTranslation();
-  // 予約やルールが変わったら (作ったルールの照合で予約ができたときを含む)、読み直す。
-  const changes = useDataChanges(['RESERVATIONS', 'RULES']);
+  // 予約やルールが変わったとき (作ったルールの照合で予約ができたときを含む) と、見たいリストを取り込み終えたときに、読み直す。
+  const changes = useDataChanges(['RESERVATIONS', 'RULES', 'ANIME_WISHLIST']);
   const [fetchKey, setFetchKey] = useState(0);
   const data = useLazyLoadQuery<AnimeWishlistListQuery>(
     graphql`
@@ -118,6 +119,7 @@ export function AnimeWishlistList() {
   }, [refreshed]);
 
   const wishlist = data.animeWishlist;
+  useAnimeWishlistImportOnOpen(wishlist.enabled && wishlist.imports.length > 0);
   const canEdit = data.viewer.role !== 'VIEWER';
 
   if (!wishlist.enabled) {
