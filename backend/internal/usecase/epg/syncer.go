@@ -221,6 +221,19 @@ func (s *Syncer) consume(ctx context.Context, stream tunerserver.EventStream) er
 // 番組が変わったときはそのサービスを照合する。サービスの一覧で、増えたか変わったサービスがあれば、そのサービスの番組も照合する。
 // サービスのイベントでは、全量を照合しない (#2035)。番組の正しさは、定期的な全量の照合で保つ。
 func (s *Syncer) apply(ctx context.Context, batch *eventBatch) error {
+	if err := s.applyBatch(ctx, batch); err != nil {
+		// 反映できなかったイベントは失われ、つなぎ直してもチューナーサーバーは送り直さない。
+		// 全量の照合から下限の間隔が経っていなくても、つなぎ直したときに全量を照合させる (#2718)。
+		s.lastFullSync = time.Time{}
+
+		return err
+	}
+
+	return nil
+}
+
+// applyBatch は、apply の本体。
+func (s *Syncer) applyBatch(ctx context.Context, batch *eventBatch) error {
 	if batch.tuners && s.opts.OnTunerEvent != nil {
 		s.opts.OnTunerEvent()
 	}
