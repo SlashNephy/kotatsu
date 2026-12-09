@@ -204,6 +204,9 @@ func (s *Syncer) consume(ctx context.Context, stream tunerserver.EventStream) er
 			batch = newEventBatch()
 		case <-fullSync.C:
 			if err := s.syncAll(ctx); err != nil {
+				// 溜まっていたイベントは反映されずに失われるので、つなぎ直したときに全量を照合させる (#2718)。
+				s.lastFullSync = time.Time{}
+
 				return err
 			}
 			// 溜まっていたイベントの変化は、今の全量の照合で反映済みなので破棄する。
