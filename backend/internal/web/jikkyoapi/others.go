@@ -185,10 +185,11 @@ func channelName(id int32) string {
 	return "jk" + strconv.FormatInt(int64(id), 10)
 }
 
-func (h *OtherCommentsHandler) writeOthers(w http.ResponseWriter, r *http.Request, resp *otherCommentsResponse, finished bool) {
+// writeOthers は、応答を書く。cacheable なら、ブラウザーに使い回させる。
+func (h *OtherCommentsHandler) writeOthers(w http.ResponseWriter, r *http.Request, resp *otherCommentsResponse, cacheable bool) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if finished {
+	if cacheable {
 		w.Header().Set("Cache-Control", finishedCacheControl)
 	} else {
 		w.Header().Set("Cache-Control", noStoreCacheControl)
