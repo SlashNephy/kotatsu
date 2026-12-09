@@ -493,6 +493,8 @@ func (r *Recorder) watch(
 		if priority == opened {
 			continue
 		}
+		// 開いた時刻は、開き始めた時刻にする。録り始めのストリームと同じく、開き直す間隔をここから数える。
+		openedAt := r.clock.Now()
 		stream, err := r.tuner.OpenServiceStream(ctx, assignment.ServiceID, &tunerserver.StreamOptions{Decode: true, Priority: int(priority)})
 		if err != nil {
 			if ctx.Err() == nil && failedFor != priority {
@@ -505,8 +507,8 @@ func (r *Recorder) watch(
 		logger.InfoContext(ctx, "the priority of the timeshift assignment changed; splicing a stream with the new priority",
 			slog.Int("from", int(opened)), slog.Int("to", int(priority)))
 		spliced.offer(stream)
-		opened, offeredAt = priority, r.clock.Now()
-		state.openedAt = offeredAt
+		opened, offeredAt = priority, openedAt
+		state.openedAt = openedAt
 	}
 }
 
