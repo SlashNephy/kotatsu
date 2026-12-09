@@ -22,7 +22,7 @@ import (
 const packetSize = 188
 
 // livePacket は、放送の i 番目のパケットを返す。10 個に 1 つは PAT で、continuity_counter は patCC にする。
-// diverged なら、中身を変える。つなぎ目が見つからないストリームを作るのに使う。
+// diverged なら、内容を変える。つなぎ目が見つからないストリームを作るのに使う。
 func livePacket(i uint32, patCC byte, diverged bool) []byte {
 	packet := make([]byte, packetSize)
 	packet[0] = 0x47
@@ -42,7 +42,7 @@ func livePacket(i uint32, patCC byte, diverged bool) []byte {
 
 // liveTuner は、同じチャンネルのストリームに、同じ放送を流すモックのチューナーサーバー。
 // 本物と同じく、PAT はストリームごとに作り直すので、continuity_counter だけがストリームによって違う。
-// diverge なら、2 本目からのストリームの中身を変える。
+// diverge なら、2 本目からのストリームの内容を変える。
 type liveTuner struct {
 	diverge bool
 

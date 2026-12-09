@@ -15,7 +15,7 @@ import (
 
 // timelinePacket は、放送の i 番目のパケットを返す。10 個に 1 つは PAT で、continuity_counter は patCC にする。
 // チューナーサーバーは、ストリームごとに PAT を作り直すので、ストリームによって continuity_counter だけが違う。
-// ほかは、どのストリームでも同じ中身にする。
+// ほかは、どのストリームでも同じ内容にする。
 func timelinePacket(i uint32, patCC byte) []byte {
 	packet := make([]byte, ts.PacketSize)
 	packet[0] = 0x47

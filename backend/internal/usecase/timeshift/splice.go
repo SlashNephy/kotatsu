@@ -14,7 +14,7 @@ import (
 const (
 	// DefaultSpliceTimeout は、優先度を変えて開いたストリームへのつなぎ目を探す長さ (付録 A)。過ぎたら、前のストリームを閉じて開き直す。
 	DefaultSpliceTimeout = 10 * time.Second
-	// spliceKeyPackets は、つなぎ目を探すときに照らし合わせる、前のストリームの最後のパケットの数。
+	// spliceKeyPackets は、つなぎ目を探すときに照合する、前のストリームの最後のパケットの数。
 	spliceKeyPackets = 32
 	// maxSpliceBuffer は、つなぎ目が見つかるまで、新しいストリームをバッファに置く上限。地上波の 1 秒は約 2 MB である。
 	maxSpliceBuffer = 64 << 20
@@ -138,7 +138,7 @@ func (s *splicer) fill() error {
 		}
 		s.remember(packet)
 		if at, ok := next.find(s.tail); ok {
-			// つなぎ目より後に前のストリームから読んだパケットは、新しいストリームから読み直すので捨てる。
+			// つなぎ目より後に前のストリームから読んだパケットは、新しいストリームから読み直すので書かない。
 			s.carried = 0
 			s.switchTo(current, next, at+1)
 
@@ -201,7 +201,7 @@ func (s *splicer) emit(packet []byte) {
 	s.lastPAT, s.wrotePAT = cc, true
 }
 
-// normalizePacket は、照らし合わせるために、PAT の continuity_counter を 0 にしたパケットのコピーを返す。
+// normalizePacket は、照合するために、PAT の continuity_counter を 0 にしたパケットのコピーを返す。
 func normalizePacket(packet []byte) []byte {
 	normalized := append([]byte{}, packet...)
 	if packetPID(normalized) == patPID {
