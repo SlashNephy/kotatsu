@@ -612,6 +612,54 @@ func TestRecorderFinishesRecordingLeftAfterPlannedEnd(t *testing.T) {
 	assert.True(t, plannedEnd.Equal(recordedUntil), "recorded until %s", recordedUntil)
 }
 
+// TestRecorderClosesSegmentLeftOpenJustBeforePlannedEnd は、予定の終わりの間際まで書いて落ちた mikan の録画を、予定の終わりの後に
+// 割り振りを取った mikan が終えるとき、書きかけのセグメントを閉じることを確認する (#2719)。閉じなければ、セグメントは書いている途中の
+// まま残り、録れなかった終わりの部分を途切れた区間にしない。
+func TestRecorderClosesSegmentLeftOpenJustBeforePlannedEnd(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	reservationID := f.reserve(t, 0)
+	plannedEnd := programStart().Add(30*time.Minute + domain.DefaultMarginSeconds*time.Second)
+	recordingID := id.New()
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, start_at, end_at,
+		state, recorded_from, protected, created_at, updated_at)
+		VALUES ($1, $2, $3, 6, '録画', '', $4, $5, 'recording', $6, false, $6, $6)`,
+		recordingID, reservationID, grService(0), programStart(), programStart().Add(30*time.Minute), plannedStart())
+	require.NoError(t, err)
+
+	recorder, dir := f.newRecorder(t, f.tuner, nil)
+	// 落ちた mikan は、予定の終わりの 2 秒前まで書き、セグメントを書きかけ (ended_at が NULL、大きさは古い) のまま残した。
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "left.m2ts"), make([]byte, 5000), 0o600))
+	lastWrite := plannedEnd.Add(-2 * time.Second)
+	require.NoError(t, os.Chtimes(filepath.Join(dir, "left.m2ts"), lastWrite, lastWrite))
+	_, err = f.pool.Exec(t.Context(), `INSERT INTO recording_files (id, recording_id, kind, pool_id, path, size, started_at, ended_at, created_at)
+		VALUES ($1, $2, 'segment', $3, 'left.m2ts', 188, $4, NULL, $4)`, id.New(), recordingID, poolID, plannedStart())
+	require.NoError(t, err)
+	f.clock.Advance(plannedEnd.Add(20 * time.Second).Sub(f.clock.Now()))
+
+	_, done := f.session(t, recorder, reservationID)
+	require.NoError(t, wait(t, done))
+
+	got, _ := f.recording(t, reservationID)
+	assert.Equal(t, string(domain.RecordingStatePartial), got.state)
+	// 落ちた mikan が録れなかった最後の 2 秒は、途切れた区間になる。
+	var gapFrom, gapTo time.Time
+	require.NoError(t, f.pool.QueryRow(t.Context(),
+		"SELECT (gaps->0->>'from')::timestamptz, (gaps->0->>'to')::timestamptz FROM recordings WHERE id = $1", recordingID).Scan(&gapFrom, &gapTo))
+	assert.True(t, lastWrite.Equal(gapFrom), "gap from %s", gapFrom)
+	assert.True(t, plannedEnd.Equal(gapTo), "gap to %s", gapTo)
+	var (
+		size    int64
+		endedAt *time.Time
+	)
+	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT size, ended_at FROM recording_files WHERE path = 'left.m2ts'").Scan(&size, &endedAt))
+	assert.Equal(t, int64(5000), size)
+	if assert.NotNil(t, endedAt) {
+		assert.True(t, lastWrite.Equal(*endedAt), "ended at %s", *endedAt)
+	}
+}
+
 // TestRecorderKeepsExtendingWhileDatabaseIsUnreachable は、番組の終了時刻が未定で延長しているときに DB に届かなくなっても、
 // 最後に読めた番組の終わりで延長を続け、予定の終わりで止めてしまわないことを確認する (#1073)。
 func TestRecorderKeepsExtendingWhileDatabaseIsUnreachable(t *testing.T) {
