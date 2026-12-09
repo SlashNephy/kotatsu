@@ -10,6 +10,7 @@ export function enableFilm(deinterlacer: { film: boolean }): void {
     deinterlacer.film = true;
   } catch {
     // EXT_color_buffer_float を持たない GPU では、プルダウンを検出できない。ふつうの解除のまま出す。
+    // 今の yadif は、ここで投げずに自分でふつうの解除へ切り替える (#2523)。投げる実装に替えても続けられるよう、受けておく。
   }
 }
 

@@ -1,8 +1,8 @@
 diff --git a/packages/player/src/player.ts b/packages/player/src/player.ts
-index 0dd9979..2d3f9d3 100644
+index e8568af..7cfcff0 100644
 --- a/packages/player/src/player.ts
 +++ b/packages/player/src/player.ts
-@@ -198,6 +198,13 @@ export interface Mpeg2TsPlayerEventMap {
+@@ -230,6 +230,13 @@ export interface Mpeg2TsPlayerEventMap {
     * element has only what has been converted so far to offer a viewer.
     */
    seekable: CustomEvent<{ duration: number }>;
@@ -16,7 +16,7 @@ index 0dd9979..2d3f9d3 100644
    /**
     * A step of the load happened, and this is how long it took to get there.
     * Every mark of one load is measured from the `load()` that started it, so
-@@ -663,6 +670,9 @@ export class Mpeg2TsPlayer extends EventTarget {
+@@ -708,6 +715,9 @@ export class Mpeg2TsPlayer extends EventTarget {
          this.#sink?.setDuration(notification.duration);
          this.#emit("seekable", { duration: notification.duration });
          break;
@@ -24,13 +24,13 @@ index 0dd9979..2d3f9d3 100644
 +        this.#emit("origin", { ticks: notification.ticks });
 +        break;
        case "reset":
+         this.#deinterlacer?.encodedVideo?.reset();
          this.#clearVideoTimeline();
-         this.#sink?.reset();
 diff --git a/packages/player/src/protocol.ts b/packages/player/src/protocol.ts
-index b96d7b2..630f805 100644
+index d6ed855..400f97a 100644
 --- a/packages/player/src/protocol.ts
 +++ b/packages/player/src/protocol.ts
-@@ -251,6 +251,11 @@ export type Notification =
+@@ -260,6 +260,11 @@ export type Notification =
     * ranges, never sends this.
     */
    | { type: "seekable"; id: number; duration: number }
@@ -43,10 +43,10 @@ index b96d7b2..630f805 100644
    | { type: "reset"; id: number }
    /**
 diff --git a/packages/player/src/worker.ts b/packages/player/src/worker.ts
-index 46944c3..7266a7a 100644
+index 345f9bd..0ccd3c8 100644
 --- a/packages/player/src/worker.ts
 +++ b/packages/player/src/worker.ts
-@@ -758,6 +758,7 @@ class Playback {
+@@ -845,6 +845,7 @@ class Playback {
      const origin = converter.originTicks;
      if (origin === null) return;
      this.#origin = origin;

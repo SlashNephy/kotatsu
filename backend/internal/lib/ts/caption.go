@@ -1,6 +1,9 @@
 package ts
 
-import "io"
+import (
+	"bytes"
+	"io"
+)
 
 // 字幕の文を、録画の TS から取り出す (#2216、設計書 7.4)。
 //
@@ -56,6 +59,12 @@ type CaptionScanner struct {
 	pes        []byte
 	assembling bool
 	continuity uint8
+	// lastCC は、字幕の PID で最後に読んだパケットの continuity_counter。まだなければ -1。lastPayload は、そのペイロードのコピー。
+	// duplicated は、直前のパケットが重複 (同じ continuity_counter の再送) だったかどうか。重複は 1 回だけ許される。
+	lastCC      int
+	lastPUSI    bool
+	lastPayload []byte
+	duplicated  bool
 	// replaceDRCS は、外字の画像の MD5 から置き換える文字を検索する。
 	replaceDRCS func(md5 string) (string, bool)
 	// managementGroup は、最後に読んだ字幕管理のグループ (0 か captionGroupB)。まだ読んでいなければ -1。
@@ -72,6 +81,7 @@ func NewCaptionScanner(serviceID uint16, replaceDRCS func(md5 string) (string, b
 	return &CaptionScanner{
 		serviceID: serviceID, programs: newProgramTable(), sections: map[uint16]*sectionAssembler{},
 		generation: -1, pid: NullPID, pes: []byte{}, assembling: false, continuity: 0,
+		lastCC: -1, lastPUSI: false, lastPayload: []byte{}, duplicated: false,
 		replaceDRCS: replaceDRCS, managementGroup: -1, captions: []Caption{},
 		carry: [PacketSize]byte{}, carryLen: 0,
 	}
@@ -130,6 +140,16 @@ func (s *CaptionScanner) handle(b []byte) {
 	if pkt.pid != s.pid || s.pid == NullPID {
 		return
 	}
+	// 同じ continuity_counter で同じ内容の再送 (ISO/IEC 13818-1 2.4.3.3) は、1 回だけ読み飛ばす。二重に読むと、字幕文が重なるか PES が壊れる。
+	// 内容が違えば、16 個の倍数のパケットが欠けたものなので、再送とみなさない。
+	if int(pkt.continuityCounter) == s.lastCC && !s.duplicated && !pkt.discontinuity &&
+		pkt.payloadUnitStart == s.lastPUSI && bytes.Equal(pkt.payload, s.lastPayload) {
+		s.duplicated = true
+
+		return
+	}
+	s.lastCC, s.lastPUSI, s.duplicated = int(pkt.continuityCounter), pkt.payloadUnitStart, false
+	s.lastPayload = append(s.lastPayload[:0], pkt.payload...)
 	if pkt.payloadUnitStart {
 		s.flush()
 		s.pes = append(s.pes[:0], pkt.payload...)
@@ -311,5 +331,6 @@ func (s *CaptionScanner) assign() {
 	}
 	if pid != s.pid {
 		s.pid, s.pes, s.assembling = pid, s.pes[:0], false
+		s.lastCC, s.duplicated = -1, false
 	}
 }

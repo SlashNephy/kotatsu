@@ -137,6 +137,12 @@ export interface LoadCommand {
     /** Give each field of a complementary pair its own MP4 sample. */
     splitFieldSamples: boolean | undefined;
     /**
+     * Steps of 2^(1/4) to raise the sound by, for up to two channels and for
+     * more. See `Mpeg2TsPlayerOptions.audioGainSteps`.
+     */
+    audioGainSteps: number;
+    surroundAudioGainSteps: number;
+    /**
      * Whether to carry the MPEG-2 video through as it stands rather than
      * converting it, for a browser whose decoder takes MPEG-2.
      */
@@ -161,6 +167,8 @@ export interface LoadCommand {
      */
     serviceId: number | null;
     sink: SinkKind;
+    /** Also forward compressed video to a filter that decodes its own input before presentation. */
+    encodedVideo: boolean;
     /**
      * Open a Managed Media Source where the browser has both. It reaches the
      * worker because either side may be the one holding the source.
@@ -207,9 +215,8 @@ export type Command = LoadCommand
     type: "stop";
     id: number;
 };
-export type Notification = 
-/** Attach this to the media element. Worker-sink loads only. */
-{
+export type Notification = {
+    /** Attach this to the media element. Worker-sink loads only. */
     type: "handle";
     id: number;
     handle: MediaSourceHandle;
@@ -225,6 +232,10 @@ export type Notification =
     id: number;
     mimeCodec: string;
     data: ArrayBuffer;
+} | {
+    type: "video-data";
+    id: number;
+    data: ArrayBuffer | null;
 } | {
     type: "video-config";
     id: number;
@@ -301,6 +312,11 @@ export type Notification =
  * converted. Sent once the program tables have been read, and again after a
  * seek re-reads them.
  */
+ | {
+    type: "services";
+    id: number;
+    services: Services;
+}
 /**
  * How many picture workers came up, which is zero where this browser would
  * not have them and the conversion runs in one worker as before.
@@ -309,10 +325,6 @@ export type Notification =
     type: "workers";
     id: number;
     pictureWorkers: number;
-} | {
-    type: "services";
-    id: number;
-    services: Services;
 }
 /**
  * What sound the programme is carrying and which of it is being taken. Sent
@@ -363,11 +375,9 @@ export type Notification =
  * the browser's -- and either can be the slow one, so the names cover both:
  * everything up to `opened` is the worker's, and the rest is the media
  * element saying what it made of what it was given. A seek starts the sequence
- * again from `seek`.
+ * again from `seek`. The `load` mark is emitted when the worker takes the load.
  */
-export type TimingMark = 
-/** The worker took the load. */
-"load"
+export type TimingMark = "load"
 /** The WebAssembly module is instantiated. Only the first load pays this. */
  | "wasm"
 /** The response headers are in: the server has started answering. */

@@ -706,18 +706,17 @@ func (s broadcastSlot) contains(other broadcastSlot) bool {
 // 手動を優先して消さず (#1875)、番組を見失っても予定の終わりまで録る (設計書 5.1) ので、新しいイベントをルールで予約すると 2 本録る。
 // 新しいイベントが予約の時刻からはみ出すとき (遅れる、延びるなど) は、手動の予約では録り逃すので外さない。2 本録るほうを選ぶ。
 // マージンは、割り当てで隣の録画と重なると削られることがあるので、含めない。無効の手動の予約は録らないので見ない。
+// 録り始めた手動の予約も予定の終わりまで録るので見る (#2717)。
 func excludeManuallyReservedSlots(
 	ctx context.Context, tx pgx.Tx, now time.Time, matched map[programKey]*desiredProgram, keep *keepPolicy,
 ) error {
-	rows, err := sqlc.New(tx).ListFutureProgramReservations(ctx, now)
+	rows, err := sqlc.New(tx).ListUnlistedManualProgramReservations(ctx, now)
 	if err != nil {
 		return fmt.Errorf("failed to list reservations: %w", err)
 	}
 	manual := map[int64][]broadcastSlot{}
 	for _, row := range rows {
-		if row.Kind == domain.ReservationKindProgram && row.Enabled && !row.Listed {
-			manual[row.ServiceID] = append(manual[row.ServiceID], broadcastSlot{startAt: row.StartAt, endAt: row.EndAt})
-		}
+		manual[row.ServiceID] = append(manual[row.ServiceID], broadcastSlot{startAt: row.StartAt, endAt: row.EndAt})
 	}
 	if len(manual) == 0 {
 		return nil

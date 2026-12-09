@@ -60,6 +60,9 @@ func TestIsPublic(t *testing.T) {
 		{addr: "64:ff9b::a00:1", want: false},
 		{addr: "64:ff9b:1::1", want: false},
 		{addr: "2002:a00:1::1", want: false},
+		// Teredo (RFC 4380) と、廃止されたサイトローカル (RFC 3879) (#2722)
+		{addr: "2001:0:4136:e378:8000:63bf:3fff:fdd2", want: false},
+		{addr: "fec0::1", want: false},
 		// ゾーン ID の付いた IPv6 (#2371)
 		{addr: "::%x", want: false},
 		{addr: "::1%x", want: false},

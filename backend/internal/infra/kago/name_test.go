@@ -351,6 +351,53 @@ func TestRemoveDeletesEmptyDirectories(t *testing.T) {
 	assert.Empty(t, entries)
 }
 
+// TestRemoveDoesNotFollowSymlinksOutOfThePool は、プールの中のシンボリックリンクをたどって、プールの外のファイルや
+// 空のディレクトリを消さないことを確認する (#2721)。
+func TestRemoveDoesNotFollowSymlinksOutOfThePool(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		rel  string
+	}{
+		{name: "リンクしたディレクトリの中のファイル", rel: "a/x.m2ts"},
+		{name: "リンクしたディレクトリの中の、空になるディレクトリ", rel: "a/sub/x.m2ts"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mount, outside := t.TempDir(), t.TempDir()
+			require.NoError(t, os.MkdirAll(filepath.Join(outside, "sub"), 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(outside, "x.m2ts"), []byte("keep"), 0o600))
+			require.NoError(t, os.WriteFile(filepath.Join(outside, "sub", "x.m2ts"), []byte("keep"), 0o600))
+			require.NoError(t, os.Symlink(outside, filepath.Join(mount, "a")))
+			store := kago.New(map[string]string{poolMain: mount}, nil)
+
+			err := store.Remove(poolMain, tt.rel, uuid.Nil())
+
+			assert.FileExists(t, filepath.Join(outside, strings.TrimPrefix(tt.rel, "a/")))
+			assert.DirExists(t, filepath.Join(outside, "sub"))
+			require.Error(t, err)
+		})
+	}
+}
+
+// TestRemoveWithoutPoolDirectory は、プールのディレクトリがなくても、ファイルがないものとして、生成物のディレクトリを消すことを確認する。
+func TestRemoveWithoutPoolDirectory(t *testing.T) {
+	t.Parallel()
+
+	dataRoot := t.TempDir()
+	store := kago.New(map[string]string{poolMain: filepath.Join(t.TempDir(), "missing")}, nil).WithDataDir(dataRoot)
+	fileID := uuid.New()
+	segmentDir, err := store.CreateSegmentDir(fileID)
+	require.NoError(t, err)
+
+	require.NoError(t, store.Remove(poolMain, "GR/"+fileName, fileID))
+	_, err = os.Stat(filepath.Join(dataRoot, segmentDir.Path))
+	assert.ErrorIs(t, err, os.ErrNotExist)
+}
+
 // TestRemoveKeepsDirectoriesInTheSegmentDir は、生成物のディレクトリの中にディレクトリがあれば、
 // 生成物のディレクトリではないとみなし、内容ごと消さないことを確認する。
 func TestRemoveKeepsDirectoriesInTheSegmentDir(t *testing.T) {

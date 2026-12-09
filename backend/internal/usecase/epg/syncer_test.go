@@ -253,6 +253,52 @@ func TestSyncerSyncsAllAfterReconnect(t *testing.T) {
 	assert.GreaterOrEqual(t, upstream.fullFetches.Load(), int32(4))
 }
 
+// failOnceUpstream は、サービスを指定した番組の取得を、最初の 1 回だけ失敗させる。
+type failOnceUpstream struct {
+	epg.Upstream
+
+	failed atomic.Bool
+}
+
+func (u *failOnceUpstream) Programs(ctx context.Context, query *tunerserver.ProgramsQuery) ([]*tunerserver.Program, error) {
+	if query != nil && u.failed.CompareAndSwap(false, true) {
+		return nil, errors.New("temporary failure")
+	}
+
+	return u.Upstream.Programs(ctx, query)
+}
+
+// TestSyncerSyncsAllAfterApplyFailure は、イベントの反映に失敗したら、全量の照合から下限の間隔が経っていなくても、
+// つなぎ直したときに全量を照合して、失ったイベントの変化を反映することを確認する (#2718)。
+// つなぎ直してもチューナーサーバーは同じイベントを送り直さないので、全量を照合しないと、次の定期の照合まで反映されない。
+func TestSyncerSyncsAllAfterApplyFailure(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, nil)
+	upstream := &failOnceUpstream{Upstream: f.client}
+	reconciler := epg.NewReconciler(f.pool, upstream, f.clock, func(context.Context, pgx.Tx) error { return nil })
+	// 時計を止めて、つなぎ直したときに、全量の照合から下限の間隔が経っていないようにする。
+	syncer := epg.NewSyncer(reconciler, f.client, clocktest.NewFake(testNow()), slog.New(slog.DiscardHandler), &epg.SyncerOptions{
+		FullSyncInterval: time.Hour,
+		BatchWindow:      20 * time.Millisecond,
+		BackoffInitial:   20 * time.Millisecond,
+	})
+	runSyncer(t, syncer)
+	require.Eventually(t, func() bool {
+		return f.fake.EventSubscribers() == 1 && f.count(t, "SELECT count(*) FROM programs") == fixturePrograms
+	}, waitFor, tick)
+
+	f.fake.AddProgram(&faketuner.Program{
+		ID: programID(100), EventID: 100, ServiceID: grServiceID, NetworkID: grNetworkID,
+		StartAt: testNow().Add(6 * time.Hour).UnixMilli(), Duration: time.Hour.Milliseconds(),
+		IsFree: true, Name: "追加した番組", Description: "",
+	})
+	require.Eventually(t, upstream.failed.Load, waitFor, tick)
+	require.Eventually(t, func() bool {
+		return f.count(t, "SELECT count(*) FROM programs WHERE service_id = $1 AND event_id = 100", serviceID()) == 1
+	}, waitFor, tick)
+}
+
 // TestSyncerSyncsServicesOnServiceEvents は、サービスのイベントでは、全量を照合せずに、サービスの一覧と、
 // 増えたか変わったサービスの番組だけを照合することを確認する (#2035)。
 // Mirakurun 互換のチューナーサーバーは、EPG の取得が進むたびに service の update を送るので、そのたびに全量を照合すると、

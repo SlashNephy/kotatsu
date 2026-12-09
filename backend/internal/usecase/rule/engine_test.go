@@ -1200,7 +1200,9 @@ func TestEngineSkipsSlotsOfReplacedManualReservations(t *testing.T) {
 		deleteManual bool
 		// manualEndMargin は、0 でなければ、手動の予約の終わりのマージンをこの秒数で上書きする。
 		manualEndMargin int
-		want            map[int64]bool
+		// advance は、0 でなければ、差し替え先を照合した後に時計をこれだけ進めて、もう一度照合する。
+		advance time.Duration
+		want    map[int64]bool
 	}{
 		{
 			name:        "同じ枠に差し替えられた",
@@ -1287,6 +1289,13 @@ func TestEngineSkipsSlotsOfReplacedManualReservations(t *testing.T) {
 			disableReplacement: true,
 			want:               map[int64]bool{300: true, 301: false},
 		},
+		{
+			// 手動の予約は録り始めても予定の終わりまで録るので、差し替え先が始まる前でも、その枠はルール予約で録らない。
+			name:        "手動の予約が録り始めた後に照合する",
+			replacement: resized(slotProgram(301, replacedName+" 総集編", 20*time.Minute), 40*time.Minute),
+			advance:     5*time.Hour + 10*time.Minute,
+			want:        map[int64]bool{300: true},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1329,6 +1338,10 @@ func TestEngineSkipsSlotsOfReplacedManualReservations(t *testing.T) {
 			}
 			if tt.deleteManual {
 				require.NoError(t, f.reservations.Delete(t.Context(), f.pool, f.user, manual.ID))
+				f.run(t)
+			}
+			if tt.advance != 0 {
+				f.clock.Advance(tt.advance)
 				f.run(t)
 			}
 
