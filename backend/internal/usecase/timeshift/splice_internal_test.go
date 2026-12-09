@@ -1,0 +1,209 @@
+package timeshift
+
+import (
+	"encoding/binary"
+	"errors"
+	"io"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/SlashNephy/kotatsu/internal/lib/ts"
+)
+
+// timelinePacket は、放送の i 番目のパケットを返す。10 個に 1 つは PAT で、continuity_counter は patCC にする。
+// チューナーサーバーは、ストリームごとに PAT を作り直すので、ストリームによって continuity_counter だけが違う。
+// ほかは、どのストリームでも同じ中身にする。
+func timelinePacket(i uint32, patCC byte) []byte {
+	packet := make([]byte, ts.PacketSize)
+	packet[0] = 0x47
+	if i%10 == 0 {
+		packet[1], packet[2], packet[3] = 0x40, 0x00, 0x10|patCC&0x0f
+		binary.BigEndian.PutUint32(packet[4:], i/10)
+
+		return packet
+	}
+	packet[1], packet[2], packet[3] = 0x01, 0x00, 0x10|byte(i&0x0f)
+	binary.BigEndian.PutUint32(packet[4:], i)
+
+	return packet
+}
+
+// timelineStream は、放送の from 番目から to 番目の手前までのパケットを返すストリームを作る。
+// PAT の continuity_counter は、放送の初めに patBase だったものとして数える。
+func timelineStream(from, to uint32, patBase byte) []byte {
+	data := []byte{}
+	for i := from; i < to; i++ {
+		data = append(data, timelinePacket(i, patBase+byte(i/10&0x0f))...)
+	}
+
+	return data
+}
+
+// pipeStream は、テストが書いた分だけ読めるストリーム。
+type pipeStream struct {
+	*io.PipeReader
+
+	w *io.PipeWriter
+}
+
+func newPipeStream() *pipeStream {
+	r, w := io.Pipe()
+
+	return &pipeStream{PipeReader: r, w: w}
+}
+
+func (p *pipeStream) Close() error {
+	return p.PipeReader.Close()
+}
+
+// readPacketsFrom は、splicer から n 個のパケットを読む。
+func readPacketsFrom(t *testing.T, s *splicer, n uint32) []byte {
+	t.Helper()
+
+	got := make([]byte, int(n)*ts.PacketSize)
+	_, err := io.ReadFull(s, got)
+	require.NoError(t, err)
+
+	return got
+}
+
+// assertTimeline は、data が、放送の from 番目からの途切れも重なりもない並びで、PAT の continuity_counter が続いていることを確認する。
+func assertTimeline(t *testing.T, data []byte, from uint32) {
+	t.Helper()
+
+	require.Zero(t, len(data)%ts.PacketSize)
+	var lastPAT byte
+	seenPAT := false
+	i := from
+	for offset := 0; offset < len(data); offset += ts.PacketSize {
+		packet := data[offset : offset+ts.PacketSize]
+		require.Equal(t, normalizePacket(timelinePacket(i, 0)), normalizePacket(packet), "packet %d", i)
+		if packetPID(packet) == patPID {
+			cc := packet[3] & 0x0f
+			if seenPAT {
+				require.Equal(t, (lastPAT+1)&0x0f, cc, "the continuity_counter of the PAT at packet %d", i)
+			}
+			lastPAT, seenPAT = cc, true
+		}
+		i++
+	}
+}
+
+// waitBuffered は、つなぎ目を探しているストリームが、n バイトをバッファに読み込むまで待つ。
+func waitBuffered(t *testing.T, s *splicer, n int) {
+	t.Helper()
+
+	require.Eventually(t, func() bool {
+		s.mu.Lock()
+		next := s.next
+		s.mu.Unlock()
+		next.mu.Lock()
+		defer next.mu.Unlock()
+
+		return len(next.data) >= n
+	}, time.Second, time.Millisecond)
+}
+
+// TestSplicerSplicesWithoutGap は、優先度を変えて開いたストリームへ、途切れも重なりもなくつなぎ替え、前のストリームを閉じることを確認する (#2664)。
+// 新しいストリームが流し始めた位置まで、前のストリームがまだ書いていないときと、もう書き終えているときの両方がある。
+func TestSplicerSplicesWithoutGap(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// written は、新しいストリームを開くまでに、前のストリームが書いた放送のパケットの数。
+		written uint32
+		// nextFrom は、新しいストリームが流し始める放送のパケットの番号。
+		nextFrom uint32
+	}{
+		{name: "前のストリームが、新しいストリームの流し始めより手前にいる", written: 100, nextFrom: 150},
+		{name: "前のストリームが、新しいストリームの流し始めより先にいる", written: 100, nextFrom: 40},
+		{name: "前のストリームが、新しいストリームの流し始めにいる", written: 100, nextFrom: 100},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			const end = 400
+			previous, next := newPipeStream(), newPipeStream()
+			s := newSplicer(previous)
+			t.Cleanup(func() { _ = s.Close() })
+			t.Cleanup(func() { _ = s.Close() })
+			go func() {
+				_, _ = previous.w.Write(timelineStream(0, tt.written, 3))
+			}()
+			got := readPacketsFrom(t, s, tt.written)
+
+			s.offer(next)
+			go func() {
+				_, _ = next.w.Write(timelineStream(tt.nextFrom, end, 11))
+			}()
+			// 新しいストリームをバッファに読み込み終えてから、前のストリームの続きを流す。
+			waitBuffered(t, s, int(end-tt.nextFrom)*ts.PacketSize)
+			go func() {
+				// 前のストリームは、閉じられるまで続きを流す。
+				_, _ = previous.w.Write(timelineStream(tt.written, end, 3))
+			}()
+			got = append(got, readPacketsFrom(t, s, end-tt.written)...)
+
+			assertTimeline(t, got, 0)
+			assert.False(t, s.pending())
+			_, err := previous.w.Write([]byte{0})
+			require.ErrorIs(t, err, io.ErrClosedPipe, "the previous stream was not closed")
+		})
+	}
+}
+
+// TestSplicerFallsBack は、つなぎ目を見つけられないときの扱いを確認する (#2664)。
+// 新しいストリームが切れたら、errSpliceFailed を返し、録る側に開き直させる。
+// 前のストリームが先に切れたら、新しいストリームの初めから読み続ける。
+func TestSplicerFallsBack(t *testing.T) {
+	t.Parallel()
+
+	t.Run("新しいストリームが切れる", func(t *testing.T) {
+		t.Parallel()
+
+		previous, next := newPipeStream(), newPipeStream()
+		s := newSplicer(previous)
+		t.Cleanup(func() { _ = s.Close() })
+		go func() {
+			_, _ = previous.w.Write(timelineStream(0, 100, 0))
+		}()
+		readPacketsFrom(t, s, 100)
+		s.offer(next)
+		require.NoError(t, next.w.CloseWithError(errors.New("cut")))
+		require.Eventually(t, func() bool { return s.next.failed() != nil }, time.Second, time.Millisecond)
+		go func() {
+			_, _ = previous.w.Write(timelineStream(100, 200, 0))
+		}()
+		buf := make([]byte, 400*ts.PacketSize)
+		var err error
+		for err == nil {
+			_, err = s.Read(buf)
+		}
+		require.ErrorIs(t, err, errSpliceFailed)
+	})
+
+	t.Run("前のストリームが先に切れる", func(t *testing.T) {
+		t.Parallel()
+
+		previous, next := newPipeStream(), newPipeStream()
+		s := newSplicer(previous)
+		t.Cleanup(func() { _ = s.Close() })
+		go func() {
+			_, _ = previous.w.Write(timelineStream(0, 50, 0))
+		}()
+		readPacketsFrom(t, s, 50)
+		s.offer(next)
+		require.NoError(t, previous.w.CloseWithError(io.EOF))
+		go func() {
+			_, _ = next.w.Write(timelineStream(60, 100, 7))
+		}()
+		got := readPacketsFrom(t, s, 40)
+		assertTimeline(t, got, 60)
+		assert.False(t, s.pending())
+	})
+}

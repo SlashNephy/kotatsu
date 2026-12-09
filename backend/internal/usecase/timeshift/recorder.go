@@ -56,6 +56,8 @@ type RecorderOptions struct {
 	Tick time.Duration
 	// Peers は、ほかに動いている mikan の数を返す。nil なら、ほかの mikan はいないとみなし、割り振りを手放さない。
 	Peers recording.PeersFunc
+	// SpliceTimeout は、優先度を変えて開いたストリームへのつなぎ目を探す長さ。
+	SpliceTimeout time.Duration
 }
 
 var (
@@ -63,7 +65,8 @@ var (
 	errChunkStorage = errors.New("failed to create a timeshift chunk file")
 	// errSessionPanicked は、タイムシフトの Session が panic したこと。
 	errSessionPanicked = errors.New("the timeshift session panicked")
-	// errReprioritized は、割り振りの優先度が変わったので、ストリームを閉じたこと。新しい優先度で、待たずに開き直す。
+	// errReprioritized は、割り振りの優先度が変わったが、新しい優先度のストリームへつなぎ替えられず、ストリームを閉じたこと。
+	// 新しい優先度で、待たずに開き直す。
 	errReprioritized = errors.New("the priority of the timeshift assignment changed")
 )
 
@@ -88,7 +91,7 @@ type Recorder struct {
 
 // NewRecorder は Recorder を返す。store には、タイムシフトのディレクトリとデータディレクトリが要る。opts は nil でもよい。
 func NewRecorder(pool *pgxpool.Pool, clk clock.Clock, tuner recording.StreamOpener, store *kago.Store, logger *slog.Logger, opts *RecorderOptions) *Recorder {
-	o := RecorderOptions{ChunkDuration: DefaultChunkDuration, Backoff: DefaultBackoff(), Tick: DefaultTick, Peers: nil}
+	o := RecorderOptions{ChunkDuration: DefaultChunkDuration, Backoff: DefaultBackoff(), Tick: DefaultTick, Peers: nil, SpliceTimeout: DefaultSpliceTimeout}
 	if opts != nil {
 		o.Peers = opts.Peers
 		if opts.ChunkDuration > 0 {
@@ -99,6 +102,9 @@ func NewRecorder(pool *pgxpool.Pool, clk clock.Clock, tuner recording.StreamOpen
 		}
 		if opts.Tick > 0 {
 			o.Tick = opts.Tick
+		}
+		if opts.SpliceTimeout > 0 {
+			o.SpliceTimeout = opts.SpliceTimeout
 		}
 	}
 
@@ -126,7 +132,8 @@ func (r *Recorder) Session() recording.Session {
 // record は、割り振りのサービスを録り続ける。neko が割り振りを消したら、チャンクと番組を閉じて nil を返す。
 // ctx が終わったら (リースを失ったか、mikan を止めるとき)、チャンクを閉じて返る。番組は放送中のままなので閉じない。
 // ストリームが切れたら、チャンクを閉じ、Backoff の間隔で開き直す。開いてから ChunkDuration 以上録れたら、間隔を最初に戻す。
-// neko が割り振りの優先度を変えたら、チャンクを閉じ、新しい優先度で待たずに開き直す。番組は閉じない (設計書 5.7、#2664)。
+// neko が割り振りの優先度を変えたら、新しい優先度でストリームをもう 1 つ開き、途切れさせずにつなぎ替える。チャンクも番組も閉じない
+// (設計書 5.7、#2664)。つなぎ替えられなければ、チャンクを閉じ、新しい優先度で待たずに開き直す。
 // 開き直すのを待っている間に変えたときも、待つのをやめて、間隔を最初に戻し、新しい優先度で開き直す。
 func (r *Recorder) record(ctx context.Context, assignment *recording.Assignment) error {
 	logger := r.logger.With(slog.String("assignment_id", assignment.ID.String()), slog.Int64("service_id", assignment.ServiceID))
@@ -144,7 +151,7 @@ func (r *Recorder) record(ctx context.Context, assignment *recording.Assignment)
 	}
 	state := &sessionState{
 		serviceID: assignment.ServiceID, programs: programs, created: 0, pending: pending, lastChunkEnd: time.Time{}, lastChunkStart: time.Time{},
-		priority: atomic.Int64{},
+		priority: atomic.Int64{}, openedAt: time.Time{},
 	}
 	state.priority.Store(int64(assignment.Priority))
 	// 録るのをやめるときも、DB に届かずに記録できなかった分を、1 度は書いてみる。
@@ -152,7 +159,8 @@ func (r *Recorder) record(ctx context.Context, assignment *recording.Assignment)
 
 	attempt := 0
 	for {
-		openedAt := r.clock.Now()
+		startedAt := r.clock.Now()
+		state.openedAt = startedAt
 		// ストリームを開く優先度。見張りが動くのは recordStream の中だけなので、ここで読んだ値で開く。
 		priority := state.priority.Load()
 		deleted, streamErr := r.recordStream(ctx, logger, assignment, state, priority)
@@ -167,7 +175,10 @@ func (r *Recorder) record(ctx context.Context, assignment *recording.Assignment)
 
 			return fmt.Errorf("%w: %w", recording.ErrRecorderUnavailable, streamErr)
 		}
-		if r.clock.Now().Sub(openedAt) >= r.opts.ChunkDuration {
+		// 録り始めてから ChunkDuration 以上録れたら、間隔を最初に戻す。間隔は、最後にストリームを開いた時刻から数える。
+		// 優先度を変えたストリームへつなぎ替えたなら、そのストリームを開いた時刻である。
+		openedAt := state.openedAt
+		if r.clock.Now().Sub(startedAt) >= r.opts.ChunkDuration {
 			attempt = 0
 		}
 		// チャンクのファイル名は秒までなので、最後のチャンクを始めた秒のうちは、どの理由で閉じても開き直さない。
@@ -212,6 +223,9 @@ type sessionState struct {
 	// priority は、最後に確認した、割り振りの優先度 (設計書 1.6)。ストリームをこの優先度で開く。
 	// 見張りの goroutine が書くので、atomic にする。
 	priority atomic.Int64
+	// openedAt は、最後にストリームを開いた時刻。優先度を変えたストリームを開いたら、見張りの goroutine が進める。
+	// 読み込みのループは、見張りが止まってから読む。
+	openedAt time.Time
 }
 
 // unavailable は、チャンクのファイルを作れなかった理由がこの mikan にあり、ほかの mikan に回すべきかを返す (#524)。
@@ -388,7 +402,8 @@ func (r *Recorder) recordStream(
 		logger.WarnContext(ctx, "failed to record that the stream was opened", slog.Any("error", err))
 	}
 
-	// ctx が終わるか、割り振りが消えるか、割り振りの優先度が変わったら、ストリームを閉じて、読み込みを止める。
+	// ctx が終わるか、割り振りが消えるか、優先度を変えたストリームへつなぎ替えられなかったら、ストリームを閉じて、読み込みを止める。
+	spliced := newSplicer(stream)
 	var deleted, reprioritized atomic.Bool
 	watchCtx, stopWatch := context.WithCancel(ctx)
 	watchDone := make(chan struct{})
@@ -398,25 +413,25 @@ func (r *Recorder) recordStream(
 		defer func() {
 			if v := recover(); v != nil {
 				logger.ErrorContext(ctx, "the timeshift assignment watcher panicked", slog.Any("panic", v), slog.String("stack", string(debug.Stack())))
-				_ = stream.Close()
+				_ = spliced.Close()
 			}
 		}()
-		r.watch(watchCtx, logger, assignment, stream, &watchResult{deleted: &deleted, reprioritized: &reprioritized}, state, priority)
+		r.watch(watchCtx, ctx, logger, assignment, spliced, &watchResult{deleted: &deleted, reprioritized: &reprioritized}, state, priority)
 	}()
 	// copyChunks が panic しても、見張りとストリームを残さないよう、defer でも止める。
 	stop := sync.OnceFunc(func() {
 		stopWatch()
 		<-watchDone
-		_ = stream.Close()
+		_ = spliced.Close()
 	})
 	defer stop()
-	err = r.copyChunks(ctx, logger, stream, state)
+	err = r.copyChunks(ctx, logger, spliced, state)
 	stop()
 	switch {
 	case ctx.Err() != nil || deleted.Load():
-	case reprioritized.Load():
-		logger.InfoContext(ctx, "the priority of the timeshift assignment changed; reopening the stream",
-			slog.Int("from", int(priority)), slog.Int("to", int(state.priority.Load())))
+	case reprioritized.Load() || errors.Is(err, errSpliceFailed):
+		logger.WarnContext(ctx, "failed to splice the timeshift stream with the new priority; reopening the stream",
+			slog.Int("from", int(priority)), slog.Int("to", int(state.priority.Load())), slog.Any("error", err))
 
 		return false, errReprioritized
 	default:
@@ -430,22 +445,26 @@ func (r *Recorder) recordStream(
 type watchResult struct {
 	// deleted は、割り振りが消えたこと。
 	deleted *atomic.Bool
-	// reprioritized は、割り振りの優先度が、ストリームを開いたときのものから変わったこと。
+	// reprioritized は、割り振りの優先度が変わったが、新しい優先度のストリームへ SpliceTimeout のうちにつなぎ替えられなかったこと。
 	reprioritized *atomic.Bool
 }
 
-// watch は、ctx が終わるか、割り振りが消えるか、割り振りの優先度が opened から変わるまで待ち、ストリームを閉じる。
-// 閉じた理由を result に立てる。
+// watch は、ctx が終わるか、割り振りが消えるまで待ち、ストリームを閉じる。閉じた理由を result に立てる。
+// 割り振りの優先度が、開いたストリームのものから変わったら、新しい優先度でストリームを開き、spliced につなぎ替えさせる (#2664)。
+// 開くストリームは streamCtx で開く。つなぎ替えた後は、録り続けるストリームになるためである。開けなければ、次の確認で開き直す。
+// SpliceTimeout のうちにつなぎ替えられなければ、ストリームを閉じ、result.reprioritized を立てる。
 // 待つ間に、DB に届かずに記録できなかった書き込み (pending) を、届くようになったら書く。読み込みのループを DB で待たせないため。
 func (r *Recorder) watch(
-	ctx context.Context, logger *slog.Logger, assignment *recording.Assignment, stream io.Closer, result *watchResult, state *sessionState, opened int64,
+	ctx, streamCtx context.Context, logger *slog.Logger, assignment *recording.Assignment, spliced *splicer, result *watchResult,
+	state *sessionState, opened int64,
 ) {
 	ticker := time.NewTicker(r.opts.Tick)
 	defer ticker.Stop()
+	var offeredAt time.Time
 	for {
 		select {
 		case <-ctx.Done():
-			_ = stream.Close()
+			_ = spliced.Close()
 
 			return
 		case <-ticker.C:
@@ -453,16 +472,37 @@ func (r *Recorder) watch(
 		r.flushPending(ctx, logger, state.pending)
 		if r.deleted(ctx, assignment, state) {
 			result.deleted.Store(true)
-			_ = stream.Close()
+			_ = spliced.Close()
 
 			return
 		}
-		if state.priority.Load() != opened {
-			result.reprioritized.Store(true)
-			_ = stream.Close()
+		if spliced.pending() {
+			if !r.clock.Now().Before(offeredAt.Add(r.opts.SpliceTimeout)) {
+				result.reprioritized.Store(true)
+				_ = spliced.Close()
 
-			return
+				return
+			}
+
+			continue
 		}
+		priority := state.priority.Load()
+		if priority == opened {
+			continue
+		}
+		logger.InfoContext(ctx, "the priority of the timeshift assignment changed; splicing a stream with the new priority",
+			slog.Int("from", int(opened)), slog.Int("to", int(priority)))
+		stream, err := r.tuner.OpenServiceStream(streamCtx, assignment.ServiceID, &tunerserver.StreamOptions{Decode: true, Priority: int(priority)})
+		if err != nil {
+			if ctx.Err() == nil {
+				logger.WarnContext(ctx, "failed to open the stream with the new priority; retrying", slog.Any("error", err))
+			}
+
+			continue
+		}
+		spliced.offer(stream)
+		opened, offeredAt = priority, r.clock.Now()
+		state.openedAt = offeredAt
 	}
 }
 

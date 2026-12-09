@@ -506,59 +506,6 @@ func TestTimeshiftRecorderReconnectBackoff(t *testing.T) {
 	assert.Empty(t, chunks(t, e))
 }
 
-// TestTimeshiftRecorderReopensWhenPriorityChanges は、neko が割り振りの優先度を変えたら、チャンクを閉じ、
-// 新しい優先度で、つなぎ直しの間隔を待たずにストリームを開き直すことを確認する (設計書 5.7、#2664)。
-// 割り振りは同じなので、放送中の番組は閉じず、1 つの行のままにする。
-func TestTimeshiftRecorderReopensWhenPriorityChanges(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		from int32
-		to   int32
-	}{
-		{name: "配信を流し終えるか、管理者がサービスを選ぶと、優先度を下げて開き直す", from: timeshift.WatchPriority, to: timeshift.Priority},
-		{name: "配信をまた流し始めるか、管理者が外したサービスの視聴が続いていると、優先度を上げて開き直す", from: timeshift.Priority, to: timeshift.WatchPriority},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			e := newRecorderEnv(t)
-			tuner := newFakeTuner(e.clk, false)
-			start := e.clk.Now()
-			_, done := session(t, e.newRecorder(tuner), e.assignWithPriority(t, false, tt.from))
-			cc := byte(0)
-			tuner.next(t, eitPFPackets(&cc, 3, 4))
-			e.clk.Advance(time.Minute)
-
-			e.setPriority(t, tt.to)
-
-			// 時計を進めていないので、つなぎ直しの間隔を待つなら、開き直さない。
-			require.Eventually(t, func() bool { return len(tuner.openOptions()) == 2 }, waitTimeout, time.Millisecond)
-			assert.Equal(t, []tunerserver.StreamOptions{
-				{Decode: true, Priority: int(tt.from)}, {Decode: true, Priority: int(tt.to)},
-			}, tuner.openOptions())
-
-			// 開き直したストリームを、次のチャンクに録り続ける。同じ番組のままなので、番組の行は足さない。
-			tuner.next(t, eitPFPackets(&cc, 3, 4))
-			got := chunks(t, e)
-			require.Len(t, got, 2)
-			require.NotNil(t, got[0].endedAt)
-			assert.True(t, start.Add(time.Minute).Equal(*got[0].endedAt), "the first chunk ended at %s", *got[0].endedAt)
-			assert.Nil(t, got[1].endedAt)
-			gotPrograms := programs(t, e)
-			require.Len(t, gotPrograms, 1)
-			assert.Nil(t, gotPrograms[0].endedAt)
-			select {
-			case err := <-done:
-				require.FailNow(t, "the session returned while streaming", "%v", err)
-			default:
-			}
-		})
-	}
-}
-
 // setPriority は、neko がするように、地上波の 0 番目のサービスの割り振りの優先度を変える。
 func (e *recorderEnv) setPriority(t *testing.T, priority int32) {
 	t.Helper()
@@ -650,87 +597,28 @@ func TestTimeshiftRecorderResetsBackoffAfterReprioritized(t *testing.T) {
 	require.Eventually(t, func() bool { return len(tuner.openTimes()) == 5 }, waitTimeout, time.Millisecond, "did not reopen after the first interval")
 }
 
-// TestTimeshiftRecorderReprioritizedWithinSecond は、チャンクを始めたのと同じ秒に優先度が変わったら、次の秒まで待ってから
-// 開き直すことを確認する (設計書 5.7、#2664)。チャンクのファイル名は秒までなので、同じ秒に次のチャンクを始めると、名前が重なって作れない。
-func TestTimeshiftRecorderReprioritizedWithinSecond(t *testing.T) {
+// TestTimeshiftRecorderWaitsForNextSecondToReopen は、最後のチャンクを始めたのと同じ秒には、ストリームが切れても開き直さないことを
+// 確認する (設計書 5.7、#2664)。同じ秒に次のチャンクを始めると、名前が重なって作れない。
+func TestTimeshiftRecorderWaitsForNextSecondToReopen(t *testing.T) {
 	t.Parallel()
 
 	e := newRecorderEnv(t)
 	tuner := newFakeTuner(e.clk, false)
-	start := e.clk.Now()
 	session(t, e.newRecorder(tuner), e.assignWithPriority(t, false, timeshift.WatchPriority))
 	tuner.next(t, nullPackets(1))
-	e.clk.Advance(300 * time.Millisecond)
+	// チャンクの長さだけ録ってから、次のチャンクに切り替える。開いてからは、つなぎ直しの最初の間隔 (5 秒) より長く経っている。
+	e.clk.Advance(5 * time.Minute)
+	tuner.next(t, nullPackets(1))
+	require.Len(t, chunks(t, e), 2)
 
-	e.setPriority(t, timeshift.Priority)
+	// 切り替えたチャンクと同じ秒に切れる。
+	tuner.cut()
 
 	time.Sleep(20 * testTick)
 	require.Len(t, tuner.openTimes(), 1, "reopened within the second of the last chunk")
-	e.clk.Advance(700 * time.Millisecond)
+	e.clk.Advance(time.Second)
 	require.Eventually(t, func() bool { return len(tuner.openTimes()) == 2 }, waitTimeout, time.Millisecond)
-	tuner.next(t, nullPackets(1))
-	got := chunks(t, e)
-	require.Len(t, got, 2)
-	assert.Equal(t, []string{chunkPath(grService(0), start), chunkPath(grService(0), start.Add(time.Second))}, []string{got[0].path, got[1].path})
-}
-
-// TestTimeshiftRecorderWaitsForNextSecondToReopen は、最後のチャンクを始めたのと同じ秒には、どの理由で閉じても、
-// ストリームを開き直さないことを確認する (設計書 5.7、#2664)。同じ秒に次のチャンクを始めると、名前が重なって作れない。
-func TestTimeshiftRecorderWaitsForNextSecondToReopen(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		// close は、最後のチャンクを始めたのと同じ秒に、ストリームを閉じさせる。
-		close func(t *testing.T, e *recorderEnv, tuner *fakeTuner)
-		want  int
-	}{
-		{
-			name: "つなぎ直しの間隔を過ぎてから切り替えたチャンクと同じ秒に切れる",
-			close: func(_ *testing.T, _ *recorderEnv, tuner *fakeTuner) {
-				tuner.cut()
-			},
-			want: timeshift.WatchPriority,
-		},
-		{
-			name: "優先度が変わって待っている間に、優先度がもう一度変わる",
-			close: func(t *testing.T, e *recorderEnv, _ *fakeTuner) {
-				t.Helper()
-
-				e.setPriority(t, timeshift.Priority)
-				// mikan が変わったことに気づいて、チャンクを閉じるのを待つ。
-				require.Eventually(t, func() bool {
-					got := chunks(t, e)
-
-					return len(got) == 2 && got[1].endedAt != nil
-				}, waitTimeout, time.Millisecond)
-				e.setPriority(t, timeshift.WatchPriority)
-			},
-			want: timeshift.WatchPriority,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			e := newRecorderEnv(t)
-			tuner := newFakeTuner(e.clk, false)
-			session(t, e.newRecorder(tuner), e.assignWithPriority(t, false, timeshift.WatchPriority))
-			tuner.next(t, nullPackets(1))
-			// チャンクの長さだけ録ってから、次のチャンクに切り替える。開いてからは、つなぎ直しの最初の間隔 (5 秒) より長く経っている。
-			e.clk.Advance(5 * time.Minute)
-			tuner.next(t, nullPackets(1))
-			require.Len(t, chunks(t, e), 2)
-
-			tt.close(t, e, tuner)
-
-			time.Sleep(20 * testTick)
-			require.Len(t, tuner.openTimes(), 1, "reopened within the second of the last chunk")
-			e.clk.Advance(time.Second)
-			require.Eventually(t, func() bool { return len(tuner.openTimes()) == 2 }, waitTimeout, time.Millisecond)
-			assert.Equal(t, tt.want, tuner.openOptions()[1].Priority)
-		})
-	}
+	assert.Equal(t, timeshift.WatchPriority, tuner.openOptions()[1].Priority)
 }
 
 // countingOpener は、inner でストリームを開き、開けた回数を数える。
