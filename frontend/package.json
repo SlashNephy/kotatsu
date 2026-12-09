@@ -8,7 +8,7 @@
     "build:demo": "node scripts/fetch-caption-font.mjs && node scripts/split-caption-font.mjs && node scripts/fetch-libaribcaption-drcs.mjs && FORCE_NO_WATCHMAN=1 relay-compiler && vp build --mode demo --outDir dist/demo"
   },
   "dependencies": {
-    "@fontsource/m-plus-rounded-1c": "5.3.0",
+    "@fontsource/m-plus-rounded-1c": "5.3.1",
     "@kotatsu/ffmpeg-decoder": "workspace:*",
     "@mantine/core": "9.9.0",
     "@mantine/hooks": "9.9.0",
