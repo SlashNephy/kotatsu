@@ -255,7 +255,7 @@ func (e *recorderEnv) newRecorderWithPeers(tuner recording.StreamOpener, peers r
 // newRecorderOn は、pool で DB を読み書きする Recorder を返す。DB に届かない状態を作るテストで、切り替えられるプールを渡す。
 func (e *recorderEnv) newRecorderOn(pool *pgxpool.Pool, tuner recording.StreamOpener, peers recording.PeersFunc) *timeshift.Recorder {
 	return timeshift.NewRecorder(pool, e.clk, tuner, e.store, slog.New(slog.DiscardHandler), &timeshift.RecorderOptions{
-		ChunkDuration: 5 * time.Minute, Backoff: nil, Tick: testTick, Peers: peers,
+		ChunkDuration: 5 * time.Minute, Backoff: nil, Tick: testTick, Peers: peers, SpliceTimeout: 0,
 	})
 }
 
@@ -931,7 +931,7 @@ func TestTimeshiftRecorderLogsUnreachableOnce(t *testing.T) {
 	tuner := newFakeTuner(e.clk, false)
 	logs := &countingHandler{}
 	recorder := timeshift.NewRecorder(db.Pool, e.clk, tuner, e.store, slog.New(logs), &timeshift.RecorderOptions{
-		ChunkDuration: 5 * time.Minute, Backoff: nil, Tick: testTick, Peers: nil,
+		ChunkDuration: 5 * time.Minute, Backoff: nil, Tick: testTick, Peers: nil, SpliceTimeout: 0,
 	})
 	_, _ = session(t, recorder, e.assign(t, false))
 	tuner.next(t, nullPackets(10))
@@ -1271,7 +1271,7 @@ func TestTimeshiftRecorderRecoversPanic(t *testing.T) {
 			e := newRecorderEnv(t)
 			var logs bytes.Buffer
 			recorder := timeshift.NewRecorder(e.pool, e.clk, &panicTuner{atOpen: tt.atOpen, data: nullPackets(10)}, e.store,
-				slog.New(slog.NewTextHandler(&logs, nil)), &timeshift.RecorderOptions{ChunkDuration: 5 * time.Minute, Backoff: nil, Tick: testTick, Peers: nil})
+				slog.New(slog.NewTextHandler(&logs, nil)), &timeshift.RecorderOptions{ChunkDuration: 5 * time.Minute, Backoff: nil, Tick: testTick, Peers: nil, SpliceTimeout: 0})
 			_, done := session(t, recorder, e.assign(t, false))
 
 			err := wait(t, done)
