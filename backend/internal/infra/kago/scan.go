@@ -174,9 +174,12 @@ func (s *Store) RemoveEntry(poolID, rel string, segmentDir bool) error {
 	if err := s.removeSegmentDir(poolID, rel); err != nil {
 		return fmt.Errorf("failed to remove the segment directory in pool %s: %w", poolID, err)
 	}
-	for dir := filepath.Dir(rel); dir != "." && removedEmptyDir(filepath.Join(s.mounts[poolID], dir)); {
-		dir = filepath.Dir(dir)
+	root, err := s.openPool(poolID, rel)
+	if err != nil {
+		return err
 	}
+	defer root.Close()
+	removeEmptyParents(root, rel)
 
 	return nil
 }
