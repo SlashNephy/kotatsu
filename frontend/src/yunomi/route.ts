@@ -50,7 +50,7 @@ export type RouteOptions = {
 };
 
 export type PlaybackRoute =
-  // engine は、プレイヤーの種類。fork なら、評価のために並べるフォークで再生する (#2287)。省けば otya128/mpeg2toh264。
+  // engine は、プレイヤーの種類。fork なら、評価のために並べるフォークで再生する (#2287)。省けば、H.264 に変換するプレイヤー。
   | { kind: 'convert'; engine?: 'fork' }
   | { kind: 'decode' }
   | { kind: 'kyusu'; preset: string }

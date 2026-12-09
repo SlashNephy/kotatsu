@@ -2,6 +2,6 @@
 with the .patch files next to this file applied in name order.
 Its license is in yadif-LICENSE next to this file.
 
-repository: https://github.com/otya128/mpeg2toh264
-commit: 7b008c64c2ff6b5bbca54232712276c852d1e194
+repository: https://github.com/tsukumijima/mpeg2toh264
+commit: a8e857de1686cd8a808a53230952d4005581b969
 directory: packages/yadif

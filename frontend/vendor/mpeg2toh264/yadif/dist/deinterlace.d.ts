@@ -1,3 +1,62 @@
+import { EncodedVideoFrames } from "./encoded-video.js";
+/** How often pictures come out: one per frame, one per field, or film at 24p. */
+export type Cadence = "frame" | "field" | "film";
+/**
+ * Something that makes the pictures between two filtered pictures, such as
+ * motion-compensated frame interpolation. It is handed this filter's own
+ * context and textures, so nothing leaves the GPU: it draws onto the
+ * framebuffer it is given (null for the canvas) itself, and puts back any
+ * state it changes.
+ *
+ * Making a picture between two needs the second one already filtered, so the
+ * pictures of a cadence it wants are put up one picture late. Only the
+ * main-thread renderer uses one.
+ */
+export interface PictureInterpolator {
+    /** Whether to make pictures between pictures of this cadence. */
+    wants(cadence: Cadence): boolean;
+    /**
+     * The two pictures the next draws fall between: called once for each pair,
+     * before the first draw between them. Textures are held the way a
+     * framebuffer is, rows from the bottom, `width` by `height`.
+     */
+    pair(gl: WebGL2RenderingContext, previous: WebGLTexture, next: WebGLTexture, width: number, height: number): void;
+    /**
+     * Draw the picture `t` (0 to 1) of the way from the first to the second
+     * onto `target`, `width` by `height`, and say whether it did: one that keeps
+     * to a rate of its own can leave the picture on the canvas as it is for a
+     * refresh. The target is a texture of the picture's size rather than the
+     * canvas while a PictureScaler puts the pictures up.
+     */
+    draw(gl: WebGL2RenderingContext, t: number, width: number, height: number, target: WebGLFramebuffer | null): boolean;
+}
+/**
+ * Something that puts a filtered picture onto the canvas at a size of its
+ * own, such as an upscaler drawing at the size the canvas is shown at rather
+ * than the size the picture is coded at. Like a PictureInterpolator, it is
+ * handed this filter's own context and textures and puts back any state it
+ * changes. Only the main-thread renderer uses one.
+ */
+export interface PictureScaler {
+    /**
+     * The size to give the canvas's buffer for a picture `width` by `height`
+     * shown across `boxWidth` by `boxHeight` device pixels, or null to keep the
+     * picture's own size and copy it texel for texel. The context is there to
+     * read its limits from.
+     */
+    size(gl: WebGL2RenderingContext, width: number, height: number, boxWidth: number, boxHeight: number): {
+        width: number;
+        height: number;
+    } | null;
+    /**
+     * Draw `texture`, `width` by `height`, across the whole of the canvas,
+     * `outputWidth` by `outputHeight`, and say whether it did. The texture
+     * holds rows from the bottom the way a framebuffer does, or from the top
+     * when `flipped`. One that did not is let go of, and the canvas goes back to
+     * the picture's own size.
+     */
+    draw(gl: WebGL2RenderingContext, texture: WebGLTexture, flipped: boolean, width: number, height: number, outputWidth: number, outputHeight: number): boolean;
+}
 /**
  * How the filter is getting on, and where it is being let down.
  *
@@ -36,38 +95,34 @@ export interface DeinterlaceStats {
     /** Times the held frames were dropped as stale: seeks, and stream changes. */
     discontinuities: number;
     /**
-     * Filtered pictures that were never shown, because an animation frame did
-     * not come round while their moment was still ahead, or because the clock
-     * they were timed by turned out to be somewhere else.
-     *
-     * Only a picture for every field can have these -- a picture for every frame
-     * goes up as its frame arrives -- and they are the page being too busy to
-     * keep a field rate rather than anything the filter did. A few are a hiccup,
-     * and one every few seconds is a display whose refresh rate the field rate
-     * does not divide into. A steady stream of them is a machine that cannot
-     * show fields at all, and turning `doubleRate` off is the answer.
-     */
-    late: number;
-    /** Frames presented per second over the last report. */
-    fps: number;
-    /**
-     * What one frame costs, in milliseconds, averaged over the last report:
-     * uploading it, filtering the picture or pair of pictures built from it, and
-     * putting them up. This is the time on the page's own thread -- the GPU's
-     * part of the draw is not in it -- so it is the measure of what the
-     * deinterlacer takes away from everything else.
-     */
-    frameMs: number;
-    /**
      * Times the schedule was restarted from the clock instead of following on
      * from the last picture: a seek, a stall, a cadence change, or a missed
      * frame. Climbing during steady playback means the cadence is not holding.
+     * (otya)
      */
     resynced: number;
-    /** The number of times the field queue was reset when doubleRate is true. */
+    /** Fields skipped because their display time passed or disagreed with the presentation clock. */
+    late: number;
+    /**
+     * Times the presentation queue was reset because its scheduled lead exceeded
+     * the useful display window.
+     */
     queueResetted: number;
-    /** The number of fields queued when doubleRate is true. */
+    /** Frames presented per second over the last report. */
+    fps: number;
+    /**
+     * Average rendering-thread time per input frame spent uploading, filtering
+     * and presenting during the last report. Excludes GPU execution time and,
+     * when rendering in a Worker, time spent on the main thread.
+     */
+    frameMs: number;
+    /**
+     * The largest number of pictures queued during the last reporting interval,
+     * across both the field-rate and film scheduling paths.
+     */
     maxQueuedFields: number;
+    /** Pictures actually copied to the canvas per second. */
+    outputFps: number;
     /**
      * GPU processing time, supported only in Chrome. On ANGLE's Metal backend
      * it spans command buffers rather than the work in them, so it overstates
@@ -77,8 +132,21 @@ export interface DeinterlaceStats {
     gpuMs: number | undefined;
     /** Whether 2:3 pulldown has been detected and the frames are shown at 24p. */
     film: boolean;
+    /**
+     * Why requested film reconstruction is currently unavailable, or null
+     * while healthy. The requesting option (`film`) stays as the
+     * caller set it -- intent is preserved -- while pictures continue through
+     * plain YADIF. Cleared on the next retry (start, scan change, resize, or
+     * re-setting the option); a repeated failure notifies again as a new
+     * episode. Always null when film reconstruction is not requested.
+     */
+    filmError?: string | null;
 }
 export interface DeinterlacerOptions {
+    /** Rendering target, defaulting to `main`; `auto` prefers the bundled Worker and falls back to the main thread if initialization fails. */
+    rendering?: "auto" | "worker" | "main";
+    /** The module Worker's URL, defaulting to the file bundled with the package. */
+    workerUrl?: string | URL;
     /**
      * Whether to show a picture for every field rather than for every frame.
      *
@@ -116,79 +184,20 @@ export interface DeinterlacerOptions {
      */
     film?: boolean;
     /**
-     * Whether to draw the pulldown detection over the picture and log every
-     * picture shown to the console.
+     * Called when a rendering resource fails after construction: a GPU film detector that throws mid-stream,
+     * a Worker that died twice, or a lost WebGL context.
+     * The same message is dispatched as a `failure` event.
+     * This option lets callers install the handler alongside `onStats`.
+     */
+    onFailure?(message: string): void;
+    /**
+     * Whether to draw the pulldown detection over the picture while `film` is enabled.
      */
     debug?: boolean;
     /** What to make the pictures between pictures with. See PictureInterpolator. */
     interpolator?: PictureInterpolator | null;
-    /** What to put pictures onto the canvas with, at a size of its own. See PictureScaler. */
+    /** What to put the pictures up with at a size of its own. See PictureScaler. */
     scaler?: PictureScaler | null;
-    /**
-     * Whether to give the canvas's buffer an alpha channel. Every picture is
-     * drawn opaque, so this does not change what is shown, but a page that
-     * changes the buffer's format with `drawingBufferStorage` -- a floating
-     * point buffer for HDR output, say -- needs one: the browser refuses to
-     * change the format of a buffer without alpha.
-     */
-    alpha?: boolean;
-}
-/** How often pictures come out: one per frame, one per field, or film at 24p. */
-export type Cadence = "frame" | "field" | "film";
-/**
- * Something that makes the pictures between two filtered pictures, such as
- * motion-compensated frame interpolation. It is handed this filter's own
- * context and textures, so nothing leaves the GPU: it draws onto the
- * framebuffer it is given (null for the canvas) itself, and puts back any
- * state it changes.
- *
- * Making a picture between two needs the second one already filtered, so the
- * pictures of a cadence it wants are put up one picture late.
- */
-export interface PictureInterpolator {
-    /** Whether to make pictures between pictures of this cadence. */
-    wants(cadence: Cadence): boolean;
-    /**
-     * The two pictures the next draws fall between: called once for each pair,
-     * before the first draw between them. Textures are held the way a
-     * framebuffer is, rows from the bottom, `width` by `height`.
-     */
-    pair(gl: WebGL2RenderingContext, previous: WebGLTexture, next: WebGLTexture, width: number, height: number): void;
-    /**
-     * Draw the picture `t` (0 to 1) of the way from the first to the second
-     * onto `target`, `width` by `height`, and say whether it did: one that keeps
-     * to a rate of its own can leave the picture on the canvas as it is for a
-     * refresh. The target is a texture of the picture's size rather than the
-     * canvas while a PictureScaler puts the pictures up.
-     */
-    draw(gl: WebGL2RenderingContext, t: number, width: number, height: number, target: WebGLFramebuffer | null): boolean;
-}
-/**
- * Something that puts a filtered picture onto the canvas at a size of its
- * own, such as an upscaler drawing at the size the canvas is shown at rather
- * than the size the picture is coded at. Like a PictureInterpolator, it is
- * handed this filter's own context and textures and puts back any state it
- * changes.
- */
-export interface PictureScaler {
-    /**
-     * The size to give the canvas's buffer for a picture `width` by `height`
-     * shown across `boxWidth` by `boxHeight` device pixels, or null to keep the
-     * picture's own size and copy it texel for texel. The context is there to
-     * read its limits from.
-     */
-    size(gl: WebGL2RenderingContext, width: number, height: number, boxWidth: number, boxHeight: number): {
-        width: number;
-        height: number;
-    } | null;
-    /**
-     * Draw `texture`, `width` by `height`, across the whole of the canvas,
-     * `outputWidth` by `outputHeight`, and say whether it did. The texture
-     * holds rows from the bottom the way a framebuffer does, or from the top
-     * when `flipped`. One that did not is let go of, and the canvas goes back to
-     * the picture's own size.
-     */
-    draw(gl: WebGL2RenderingContext, texture: WebGLTexture, flipped: boolean, width: number, height: number, outputWidth: number, outputHeight: number): boolean;
 }
 /** Field information supplied by a player or another video source. */
 export interface Scan {
@@ -202,6 +211,11 @@ export interface VideoState {
         height: number;
     };
     scan?: Scan;
+}
+export interface DeinterlacerEventMap {
+    stats: CustomEvent<DeinterlaceStats>;
+    /** A rendering resource failed after construction; detail is the reason. */
+    failure: CustomEvent<string>;
 }
 /** Whether this browser has the two things the deinterlacer is built on. */
 export declare function supportsDeinterlace(): boolean;
@@ -218,12 +232,19 @@ export declare function supportsDeinterlace(): boolean;
  * element still works, but it does cover the element's own controls; a page
  * that wants controls with this on has to draw them itself. `stop()` hides the
  * canvas again, which is all it takes to compare the two.
+ *
+ * While frames are arriving, the current counters are also dispatched as a
+ * `stats` event about once a second. The optional `onStats` callback receives
+ * the same snapshot for callers that prefer a constructor option.
  */
-export declare class Deinterlacer {
+export declare class Deinterlacer extends EventTarget {
     #private;
-    readonly canvas: HTMLCanvasElement;
+    /** Receive fMP4 from the player and decode supplemental input only above 1.25x playback speed. */
+    readonly encodedVideo: EncodedVideoFrames | null;
     constructor(video: HTMLVideoElement, options?: DeinterlacerOptions);
     get running(): boolean;
+    /** The HTML canvas currently placed over the media element. */
+    get canvas(): HTMLCanvasElement;
     /** Whether the caller wants filtering, independently of the current source. */
     get enabled(): boolean;
     set enabled(enabled: boolean);
@@ -242,6 +263,8 @@ export declare class Deinterlacer {
     /** Whether a picture goes up for every field rather than every frame. */
     get doubleRate(): boolean;
     set doubleRate(doubleRate: boolean);
+    get spatialCheck(): boolean;
+    set spatialCheck(spatialCheck: boolean);
     get film(): boolean;
     set film(film: boolean);
     get debug(): boolean;
@@ -258,4 +281,17 @@ export declare class Deinterlacer {
     /** Take the deinterlaced picture away, leaving the element's own showing. */
     stop(): void;
     destroy(): void;
+    /**
+     * Copy the picture currently represented by the deinterlacer.
+     *
+     * The WebGL drawing buffer is deliberately not preserved between browser
+     * composites. Repeating the exact draw path of the presented picture before
+     * `createImageBitmap` makes a snapshot reliable without imposing the
+     * permanent cost of `preserveDrawingBuffer` on ordinary playback.
+     */
+    capture(): Promise<ImageBitmap>;
+    addEventListener<K extends keyof DeinterlacerEventMap>(type: K, listener: (event: DeinterlacerEventMap[K]) => void, options?: boolean | AddEventListenerOptions): void;
+    addEventListener(type: string, listener: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions): void;
+    removeEventListener<K extends keyof DeinterlacerEventMap>(type: K, listener: (event: DeinterlacerEventMap[K]) => void, options?: boolean | EventListenerOptions): void;
+    removeEventListener(type: string, listener: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions): void;
 }

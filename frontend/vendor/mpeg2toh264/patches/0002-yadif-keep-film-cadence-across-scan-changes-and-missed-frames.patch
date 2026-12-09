@@ -1,0 +1,369 @@
+diff --git a/packages/yadif/src/deinterlace.ts b/packages/yadif/src/deinterlace.ts
+index 87559ce..16f1ce7 100644
+--- a/packages/yadif/src/deinterlace.ts
++++ b/packages/yadif/src/deinterlace.ts
+@@ -125,6 +125,18 @@ const DISPLAY_TIME_REACH = 4;
+ /** Broadcast frames in a pulldown cycle, and the film frames they hold. */
+ const PULLDOWN_FRAMES = 5;
+ const FILM_FRAMES = 4;
++/** How long a broadcast frame lasts at the only rate pulldown is carried at, in seconds. */
++const BROADCAST_FRAME_SECONDS = 1001 / 30000;
++/**
++ * Frames after progressive pictures whose phase comes from the cycle seen
++ * before them: until then the comparisons reach back past the last of those
++ * pictures, which are not fields of the pulldown.
++ */
++const CADENCE_SEED_FRAMES = 3;
++/** How long a cycle is trusted for without being seen. */
++const CADENCE_MAX_SECONDS = 60;
++/** A phase whose frame is shown whole. The frame after a progressive one is. */
++const WHOLE_PHASE = 3;
+ 
+ /**
+  * How long after its frame arrives a film frame of each phase is shown, in
+@@ -590,6 +602,20 @@ export class Deinterlacer extends EventTarget {
+   /** The phase of the frame being filtered: #known advanced by #knownAge. */
+   #phase: Phase = NO_PHASE;
+   #filmLocked = false;
++  /**
++   * Where the cycle was when a frame was last seen locked to it. A broadcast
++   * can cut between soft pulldown, which is progressive pictures with repeat
++   * flags, and the same film laid down as interlaced frames, every few seconds
++   * and without losing its place in the cycle, so this outlives those cuts.
++   */
++  #cadence: { mediaTime: number; phase: number } | null = null;
++  /** How many of the coming frames take their phase from `#cadence`. */
++  #seedFrames = 0;
++  /**
++   * Whether the frames being seeded follow a missed frame rather than
++   * progressive pictures, so that the first of them is not one of those.
++   */
++  #seedAfterGap = false;
+   #debugRenderState: DebugRenderState | null = null;
+   #debugText = "";
+   /** Debug only: frames given each phase (0 for none), and repeats dropped. */
+@@ -763,6 +789,7 @@ export class Deinterlacer extends EventTarget {
+       // the new source state.
+       this.#frames = 0;
+       this.#dropQueue();
++      this.#forgetCadence();
+       this.#resetFieldMetrics();
+       // Progressive video carries no cadence measurement, so schedule fields
+       // only after measuring the first complete interlaced interval
+@@ -875,6 +902,7 @@ export class Deinterlacer extends EventTarget {
+       if (!this.#recoverFilm()) return;
+       this.#filmLocked = false;
+       this.#phase = NO_PHASE;
++      this.#forgetCadence();
+       this.#resetFieldMetrics();
+       this.#detector?.destroy();
+       this.#detector = null;
+@@ -1140,6 +1168,7 @@ export class Deinterlacer extends EventTarget {
+     this.#filmDegraded = reason;
+     this.#filmLocked = false;
+     this.#phase = NO_PHASE;
++    this.#forgetCadence();
+     this.#resetFieldMetrics();
+     // A detector that threw once would throw every frame; drop it so the
+     // loop does useful work until a retry point rebuilds it.
+@@ -1562,6 +1591,58 @@ export class Deinterlacer extends EventTarget {
+     );
+   }
+ 
++  #forgetCadence(): void {
++    this.#cadence = null;
++    this.#seedFrames = 0;
++    this.#seedAfterGap = false;
++  }
++
++  /**
++   * Give the frame being filtered its phase from the cycle seen before the
++   * progressive pictures or the missed frame, if it is one of those that
++   * needs it.
++   */
++  #continueCadence(mediaTime: number): void {
++    if (this.#seedFrames === 0 || this.#cadence === null) return;
++    const elapsed = mediaTime - this.#cadence.mediaTime;
++    if (elapsed < 0 || elapsed > CADENCE_MAX_SECONDS) {
++      this.#forgetCadence();
++      return;
++    }
++    // The first frame filtered is still the last progressive picture.
++    const phase =
++      this.#seedFrames === CADENCE_SEED_FRAMES && !this.#seedAfterGap
++        ? WHOLE_PHASE
++        : ((this.#cadence.phase -
++            1 +
++            Math.round(elapsed / BROADCAST_FRAME_SECONDS)) %
++            PULLDOWN_FRAMES) +
++          1;
++    this.#known = this.#phase = { phase, run: FILM_LOCK_FRAMES };
++    this.#knownAge = 0;
++    this.#detector?.seed(phase, FILM_LOCK_FRAMES);
++    this.#seedFrames--;
++    if (this.#seedFrames === 0) this.#seedAfterGap = false;
++  }
++
++  /**
++   * Whether this frame is not the one that follows the last one seen.
++   *
++   * Firefox counters carry their own discontinuity signal and wall-clock
++   * cadence. The coarse media clock still guards the path: a forward
++   * media-time jump that keeps painting smoothly (MSE splice, live gap)
++   * is exactly the discontinuity VideoFrames cannot see.
++   */
++  #isStale(metadata: FrameObservation, seekFrame: boolean): boolean {
++    const elapsed = metadata.mediaTime - this.#lastMediaTime;
++    return (
++      seekFrame ||
++      metadata.mozTiming?.discontinuity === true ||
++      elapsed < 0 ||
++      elapsed > CONTINUOUS_SECONDS
++    );
++  }
++
+   #resetFieldMetrics(): void {
+     this.#phase = NO_PHASE;
+     this.#known = NO_PHASE;
+@@ -1783,6 +1864,13 @@ export class Deinterlacer extends EventTarget {
+         const at = performance.now();
+         this.#restartReportAfterIdle(at);
+         this.#lastFrameAt = at;
++        // Time is still kept here: a progressive stretch is not a jump, and a
++        // seek inside one has to end the cycle all the same.
++        const jumped = this.#isStale(metadata, seekFrame);
++        if (jumped) this.#forgetCadence();
++        this.#count(metadata.presentedFrames, jumped);
++        this.#lastMediaTime = metadata.mediaTime;
++        this.#lastPresentedFrames = metadata.presentedFrames;
+         this.#showVideo();
+         this.#renderMsSinceReport += performance.now() - at;
+         this.#renderFramesSinceReport++;
+@@ -1796,19 +1884,10 @@ export class Deinterlacer extends EventTarget {
+       // the neighbours are then further apart than they should be, which is
+       // worth less than filtering nothing at all.
+       const elapsed = metadata.mediaTime - this.#lastMediaTime;
+-      // Firefox counters carry their own discontinuity signal and wall-clock
+-      // cadence. The coarse media clock still guards the path: a forward
+-      // media-time jump that keeps painting smoothly (MSE splice, live gap)
+-      // is exactly the discontinuity VideoFrames cannot see.
+       const mozTiming = metadata.mozTiming;
+-      const stale =
+-        seekFrame ||
+-        (mozTiming
+-          ? mozTiming.discontinuity ||
+-            elapsed < 0 ||
+-            elapsed > CONTINUOUS_SECONDS
+-          : elapsed < 0 || elapsed > CONTINUOUS_SECONDS);
++      const stale = this.#isStale(metadata, seekFrame);
+       if (stale) {
++        this.#forgetCadence();
+         this.#frames = 0;
+         this.#periodMs = 0;
+         this.#stats.discontinuities++;
+@@ -1835,7 +1914,11 @@ export class Deinterlacer extends EventTarget {
+       ) {
+         return;
+       }
+-      if (!stale) {
++      // The step from the last progressive picture is that picture's length,
++      // which soft pulldown makes two fields or three: not a frame period.
++      const afterProgressive =
++        this.#seedFrames === CADENCE_SEED_FRAMES && !this.#seedAfterGap;
++      if (!stale && !afterProgressive) {
+         const mozPeriodMs = mozTiming?.periodMs ?? 0;
+         // #measure takes media seconds and divides by the rate to reach wall
+         // time; mozTiming is already wall-clock ms, so scale it back up.
+@@ -1847,6 +1930,9 @@ export class Deinterlacer extends EventTarget {
+         else if (this.#frames > 0 && elapsed > 0)
+           this.#measure(elapsed, missed + 1);
+       }
++      // The frame filtered on this callback is the one that arrived on the
++      // last, whatever was missed in between.
++      const filteredMediaTime = this.#lastMediaTime;
+       this.#lastMediaTime = metadata.mediaTime;
+       this.#lastPresentedFrames = metadata.presentedFrames;
+       const at = performance.now();
+@@ -1879,6 +1965,7 @@ export class Deinterlacer extends EventTarget {
+           try {
+             this.#collectPhase();
+             this.#detect();
++            this.#continueCadence(metadata.mediaTime);
+           } catch (error) {
+             // A GPU failure must not stop the frame loop (e.g. an
+             // incomplete RGBA32F framebuffer despite the extension being
+@@ -1889,6 +1976,34 @@ export class Deinterlacer extends EventTarget {
+               `film detection failed: ${error instanceof Error ? error.message : String(error)}`,
+             );
+           }
++        } else if (
++          missed > 0 &&
++          this.#frames === HISTORY &&
++          this.#cadence !== null
++        ) {
++          // A missed frame is a gap in what was seen, not in the film: the
++          // cycle runs on through it. The element misses frames most often
++          // just as a broadcast cuts from soft pulldown back to interlaced
++          // frames, and a stretch of those can be over before the cycle is
++          // found again from nothing. Carry it over the gap the way it is
++          // carried over progressive pictures, while the comparisons reach
++          // back past the gap.
++          this.#resetFieldMetrics();
++          if (this.#seedFrames !== CADENCE_SEED_FRAMES) {
++            this.#seedFrames = CADENCE_SEED_FRAMES;
++            this.#seedAfterGap = true;
++          }
++          // The phase is counted from where the cycle was seen, as of the
++          // frame after the one filtered; on this callback that frame was
++          // missed, so count from the one filtered instead of the one that
++          // arrived after the gap.
++          try {
++            this.#continueCadence(filteredMediaTime + BROADCAST_FRAME_SECONDS);
++          } catch (error) {
++            this.#degradeFilm(
++              `film detection failed: ${error instanceof Error ? error.message : String(error)}`,
++            );
++          }
+         } else {
+           this.#resetFieldMetrics();
+         }
+@@ -1896,6 +2011,11 @@ export class Deinterlacer extends EventTarget {
+           (this.#phaseCounts[this.#phase.phase] ?? 0) + 1;
+         this.#filmLocked =
+           this.#phase.phase !== 0 && this.#phase.run >= FILM_LOCK_FRAMES;
++        if (this.#filmLocked && this.#seedFrames === 0)
++          this.#cadence = {
++            mediaTime: metadata.mediaTime,
++            phase: this.#phase.phase,
++          };
+         if (this.#debug)
+           this.#debugText = this.#describePhase(metadata.presentedFrames);
+       }
+@@ -2031,13 +2151,17 @@ export class Deinterlacer extends EventTarget {
+       return;
+     const previousInterlaced = this.#scan?.interlaced;
+     this.#scan = scan;
+-    this.#frames = 0;
++    // Progressive pictures of the same film are neighbours of the interlaced
++    // frames either side of them, and the cycle says how they fit.
++    if (this.#cadence === null) this.#frames = 0;
+     this.#dropQueue();
+     // A new section reallocates resources and retries film detection.
+     if (!this.#recoverFilm()) return;
+     // Progressive sections provide no cadence measurement, and a discontinuity
+-    // may change the input rate, so remeasure the next interlaced section
+-    if (previousInterlaced !== scan.interlaced) this.#periodMs = 0;
++    // may change the input rate, so remeasure the next interlaced section.
++    // A film whose cycle runs on through the section keeps its rate.
++    if (previousInterlaced !== scan.interlaced && this.#cadence === null)
++      this.#periodMs = 0;
+     if (
+       scan.interlaced &&
+       (this.#externalHost || this.#workerState === "main")
+@@ -2047,6 +2171,14 @@ export class Deinterlacer extends EventTarget {
+       this.#stopLoop();
+     }
+     this.#resetFieldMetrics();
++    if (
++      scan.interlaced &&
++      previousInterlaced === false &&
++      this.#cadence !== null
++    ) {
++      this.#seedFrames = CADENCE_SEED_FRAMES;
++      this.#seedAfterGap = false;
++    }
+   }
+ 
+   /**
+@@ -2497,8 +2629,9 @@ export class Deinterlacer extends EventTarget {
+     this.#push();
+     const texture = this.#textures[this.#head];
+     if (texture) this.#showTexture(texture, true);
+-    // Progressive frames are not neighbours of the next interlaced frame.
+-    this.#frames = 0;
++    // Progressive frames are not neighbours of the next interlaced frame,
++    // unless they are the same film and the cycle says how they fit.
++    if (this.#cadence === null) this.#frames = 0;
+   }
+ 
+   /** Apply visibility on the page; a Worker reports only the desired state. */
+@@ -2774,6 +2907,7 @@ export class Deinterlacer extends EventTarget {
+     this.#width = width;
+     this.#height = height;
+     this.#frames = 0;
++    this.#forgetCadence();
+     this.#presentedPicture = null;
+     this.#dropQueue();
+     this.#layout();
+@@ -2941,6 +3075,7 @@ export class Deinterlacer extends EventTarget {
+     this.#lastMediaTime = 0;
+     this.#lastPresentedFrames = 0;
+     this.#dropQueue();
++    this.#forgetCadence();
+     this.#resetFieldMetrics();
+     this.#periodMs = 0;
+     // The counts belong to the stream that has just gone; the next one starts
+@@ -3009,6 +3144,7 @@ export class Deinterlacer extends EventTarget {
+       this.#closePendingWorkerFrame();
+       return;
+     }
++    this.#forgetCadence();
+     if (event.type === "seeked") {
+       // A destination frame may have reached requestVideoFrameCallback() while
+       // the element still reported `seeking`. #onFrame has already discarded
+@@ -3038,7 +3174,10 @@ export class Deinterlacer extends EventTarget {
+     // coming to make sense of them, so the picture goes straight to the canvas
+     // rather than through a schedule that has nothing left to keep to.
+     this.#dropQueue();
+-    if (this.#running && this.#frames > 0) {
++    // A progressive picture is already on the canvas as it is. The history
++    // kept for a cycle carried across it must not be filtered here.
++    const progressive = this.#scan?.interlaced === false;
++    if (this.#running && this.#frames > 0 && !progressive) {
+       const slot = this.#nextOutputSlot();
+       const output = slot === null ? undefined : this.#outputs[slot];
+       if (slot !== null && output) {
+diff --git a/packages/yadif/src/film-detect.ts b/packages/yadif/src/film-detect.ts
+index 99e3ff6..ad2c20c 100644
+--- a/packages/yadif/src/film-detect.ts
++++ b/packages/yadif/src/film-detect.ts
+@@ -244,6 +244,39 @@ export class FilmDetector {
+     gl.flush();
+   }
+ 
++  /**
++   * Overwrite the phase of the newest frame, for one whose comparisons cannot
++   * be trusted but whose place in the cycle is known some other way. The
++   * readback is taken again so that it says the same, in place of any still
++   * on its way.
++   */
++  seed(phase: number, run: number): void {
++    const gl = this.#gl;
++    const newest = this.#metrics?.[this.#head];
++    if (!newest) return;
++    gl.bindTexture(gl.TEXTURE_2D, newest.textures[0] ?? null);
++    gl.texSubImage2D(
++      gl.TEXTURE_2D,
++      0,
++      FIELD_METRICS.phase,
++      0,
++      1,
++      1,
++      gl.RGBA,
++      gl.FLOAT,
++      new Float32Array([phase, run, 0, 0]),
++    );
++    gl.deleteSync(this.#fence);
++    this.#pendingFrame = this.#frame;
++    gl.bindFramebuffer(gl.FRAMEBUFFER, newest.framebuffer);
++    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.#pixelBuffer);
++    gl.readPixels(0, 0, FIELD_METRICS_SIZE, 1, gl.RGBA, gl.FLOAT, 0);
++    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
++    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
++    this.#fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
++    gl.flush();
++  }
++
+   /**
+    * Count the combing each way of weaving `cur`, the frame being filtered,
+    * would leave: as it stands, and with `prev`'s second field. `first` is the

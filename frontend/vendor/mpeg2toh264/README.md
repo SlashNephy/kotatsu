@@ -1,6 +1,7 @@
 # mpeg2toh264
 
-ブラウザ内での変換（設計書7.2）に使う、[otya128/mpeg2toh264](https://github.com/otya128/mpeg2toh264) のプレイヤーです。
+ブラウザ内での変換（設計書7.2）に使う、[tsukumijima/mpeg2toh264](https://github.com/tsukumijima/mpeg2toh264) のプレイヤーです。
+[otya128/mpeg2toh264](https://github.com/otya128/mpeg2toh264) のフォークです（#2523）。
 npmに公開されていないので、`SOURCE`で固定したcommitのソースに`patches/`の修正を当て、ビルドしたものを置いています。
 ここのファイルは手で編集せず、次のコマンドでビルドし直してください。
 
