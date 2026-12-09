@@ -81,6 +81,26 @@ func TestRuleInput(t *testing.T) {
 		{name: "no services", edit: func(a *edcb.AutoAdd) { a.Search.Services = []uint64{} }, check: nil, wantSkip: true},
 		{name: "unknown services only", edit: func(a *edcb.AutoAdd) { a.Search.Services = []uint64{4<<32 | 4<<16 | 101} }, check: nil, wantSkip: true},
 		{name: "paid only", edit: func(a *edcb.AutoAdd) { a.Search.FreeCA = 2 }, check: nil, wantSkip: true},
+		// EDCB では、週のすべてを除く時間帯の NOT は何にも当たらない。補集合が空でも、全時間帯にしない (#2726)。
+		{
+			name: "NOT of the whole week",
+			edit: func(a *edcb.AutoAdd) {
+				a.Search.Dates = []edcb.SearchDate{{StartDayOfWeek: 0, StartHour: 0, StartMinute: 0, EndDayOfWeek: 6, EndHour: 23, EndMinute: 59}}
+				a.Search.NotDates = true
+			},
+			check: nil, wantSkip: true,
+		},
+		{
+			name: "NOT of every whole day",
+			edit: func(a *edcb.AutoAdd) {
+				a.Search.Dates = []edcb.SearchDate{}
+				for d := range uint8(7) {
+					a.Search.Dates = append(a.Search.Dates, edcb.SearchDate{StartDayOfWeek: d, StartHour: 0, StartMinute: 0, EndDayOfWeek: d, EndHour: 23, EndMinute: 59})
+				}
+				a.Search.NotDates = true
+			},
+			check: nil, wantSkip: true,
+		},
 		{
 			// ジャンル情報なし (0xFF/0xFF) と拡張ジャンルは外し、中分類 0xFF は大分類の全部にする。
 			name: "genres",
