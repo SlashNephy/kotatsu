@@ -12,7 +12,7 @@ import (
 )
 
 // TestCaptionScannerDuplicatePackets は、同じ continuity_counter の同じ内容の再送 (ISO/IEC 13818-1 2.4.3.3) を 1 回だけ読み飛ばし、
-// 欠けとみなして字幕を捨てたり、同じ字幕を 2 回出したりしないことを確認する (#2725)。
+// 欠けとみなして字幕を破棄したり、同じ字幕を 2 回出したりしないことを確認する (#2725)。
 func TestCaptionScannerDuplicatePackets(t *testing.T) {
 	t.Parallel()
 

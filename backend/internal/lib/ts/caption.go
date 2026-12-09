@@ -59,7 +59,7 @@ type CaptionScanner struct {
 	pes        []byte
 	assembling bool
 	continuity uint8
-	// lastCC は、字幕の PID で最後に読んだパケットの continuity_counter。まだなければ -1。lastPayload は、そのペイロードの写し。
+	// lastCC は、字幕の PID で最後に読んだパケットの continuity_counter。まだなければ -1。lastPayload は、そのペイロードのコピー。
 	// duplicated は、直前のパケットが重複 (同じ continuity_counter の再送) だったかどうか。重複は 1 回だけ許される。
 	lastCC      int
 	lastPUSI    bool
