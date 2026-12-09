@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"time"
 
+	"filippo.io/age"
+
 	"github.com/SlashNephy/kotatsu/internal/usecase/google"
 	"github.com/SlashNephy/kotatsu/internal/usecase/logreport"
 )
@@ -27,6 +29,11 @@ func SourceWithPassword(source string, env map[string]string) (string, error) {
 
 		return value, ok
 	})
+}
+
+// ParseRecipients は、テストから parseRecipients を呼ぶために公開する。
+func ParseRecipients(keys []string, file string) ([]age.Recipient, error) {
+	return parseRecipients(keys, file)
 }
 
 // ErrSourcePassword は、テストから errSourcePassword と比較するために公開する。

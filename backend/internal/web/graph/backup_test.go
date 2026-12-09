@@ -68,7 +68,7 @@ func TestBackup(t *testing.T) {
 	// 公開鍵がなければ、今すぐバックアップするよう頼めない。
 	assert.Equal(t, []string{codeBadUserInput}, admin.query(t, runBackup, nil, nil))
 
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateHybridIdentity()
 	require.NoError(t, err)
 	key := identity.Recipient().String()
 	tests := []struct {
