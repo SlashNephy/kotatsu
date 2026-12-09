@@ -63,7 +63,7 @@ func TestClientOpenServiceStreamIdle(t *testing.T) {
 			server := stallingStream(t, tt.chunks, tt.interval)
 			client, err := mirakurun.New(&mirakurun.Options{URL: server.URL, StreamIdleTimeout: idle})
 			require.NoError(t, err)
-			// 見張りは、ストリームを開いたときに始まるので、その前から計測する。
+			// 見張りは最初の Read で始まるが、上限より短く閉じないことを確認するので、ストリームを開く前から計測する。
 			started := time.Now()
 			stream, err := client.OpenServiceStream(t.Context(), 3273601024, nil)
 			require.NoError(t, err)
