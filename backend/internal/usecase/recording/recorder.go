@@ -2070,6 +2070,11 @@ func (r *Recorder) finishLeftOver(ctx context.Context, assignment *Assignment, r
 		return context.Cause(ctx)
 	case <-timer.C:
 	}
+	// 予定の終わりを過ぎれば、前の mikan はもう書かないので、書きかけのファイルを閉じる (#2719)。finish は予定の終わりを基準に
+	// 閉じるので、予定の終わりの間際まで書いて落ちた mikan のファイルを閉じない。
+	if err := r.closeStaleFiles(ctx, recording.ID, r.clock.Now()); err != nil {
+		return err
+	}
 	tracker := newEndTracker(r, &recording, reservation, 0, 0)
 	tracker.pending.recording = &recording
 
