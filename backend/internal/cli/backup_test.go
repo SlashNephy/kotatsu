@@ -152,6 +152,7 @@ func TestParseRecipients(t *testing.T) {
 			got, err := cli.ParseRecipients(tt.keys, file)
 			if tt.wantErr {
 				require.Error(t, err)
+				assert.NotContains(t, err.Error(), identity.String(), "the private key must not appear in the error")
 
 				return
 			}

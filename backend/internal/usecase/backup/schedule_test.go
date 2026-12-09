@@ -182,6 +182,7 @@ func TestSaveSettings(t *testing.T) {
 			err := backup.SaveSettings(t.Context(), pool, testNow(), &tt.settings)
 			if tt.wantErr {
 				require.ErrorIs(t, err, backup.ErrInvalidSettings)
+				assert.NotContains(t, err.Error(), identity.String(), "the private key must not appear in the error")
 
 				return
 			}

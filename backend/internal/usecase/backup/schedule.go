@@ -132,13 +132,16 @@ func ParseRecipients(keys []string) ([]age.Recipient, error) {
 		}
 		recipient, err := ParseRecipient(key)
 		if err != nil {
-			return nil, fmt.Errorf("%w: invalid age public key %q", ErrInvalidSettings, key)
+			return nil, fmt.Errorf("%w: invalid age public key: %w", ErrInvalidSettings, err)
 		}
 		recipients = append(recipients, recipient)
 	}
 
 	return recipients, nil
 }
+
+// errUnknownRecipient は、age の公開鍵の形でないことを表す。秘密鍵かもしれないので、渡された値を含めない。
+var errUnknownRecipient = errors.New("not an age public key (age1...)")
 
 // ParseRecipient は、age の公開鍵を 1 つ読む。耐量子の公開鍵 (age1pq1...) を主に使い、
 // X25519 だけの公開鍵 (age1...) は、設定済みの公開鍵でバックアップを続けられるよう受け付ける (設計書 11.4)。
@@ -150,6 +153,10 @@ func ParseRecipient(key string) (age.Recipient, error) {
 		}
 
 		return recipient, nil
+	}
+	// 秘密鍵 (AGE-SECRET-KEY-...) を渡されても、エラーに鍵を含めない。age の関数は、読めない鍵をエラーに含める。
+	if !strings.HasPrefix(key, "age1") {
+		return nil, errUnknownRecipient
 	}
 	// age 1.4 は X25519 だけの公開鍵を読む関数を非推奨にしたが、代わりの関数がない。非推奨の関数は、ここだけで呼ぶ。
 	recipient, err := age.ParseX25519Recipient(key) //nolint:staticcheck // X25519 だけの公開鍵を受け付け続けるため。
