@@ -119,7 +119,7 @@ func SaveSettings(ctx context.Context, db sqlc.DBTX, now time.Time, s *Settings)
 	return nil
 }
 
-// ParseRecipients は、age の公開鍵 (age1...) を読む。
+// ParseRecipients は、age の公開鍵を読む。
 func ParseRecipients(keys []string) ([]age.Recipient, error) {
 	if len(keys) == 0 {
 		return nil, ErrNoRecipients
@@ -130,14 +130,41 @@ func ParseRecipients(keys []string) ([]age.Recipient, error) {
 		if strings.ContainsAny(key, "\n#") {
 			return nil, fmt.Errorf("%w: invalid age public key", ErrInvalidSettings)
 		}
-		parsed, err := age.ParseRecipients(strings.NewReader(key))
-		if err != nil || len(parsed) != 1 {
-			return nil, fmt.Errorf("%w: invalid age public key %q", ErrInvalidSettings, key)
+		recipient, err := ParseRecipient(key)
+		if err != nil {
+			return nil, fmt.Errorf("%w: invalid age public key: %w", ErrInvalidSettings, err)
 		}
-		recipients = append(recipients, parsed[0])
+		recipients = append(recipients, recipient)
 	}
 
 	return recipients, nil
+}
+
+// errUnknownRecipient は、age の公開鍵の形でないことを表す。秘密鍵かもしれないので、渡された値を含めない。
+var errUnknownRecipient = errors.New("not an age public key (age1...)")
+
+// ParseRecipient は、age の公開鍵を 1 つ読む。耐量子の公開鍵 (age1pq1...) を主に使い、
+// X25519 だけの公開鍵 (age1...) は、設定済みの公開鍵でバックアップを続けられるよう受け付ける (設計書 11.4)。
+func ParseRecipient(key string) (age.Recipient, error) {
+	if strings.HasPrefix(key, "age1pq1") {
+		recipient, err := age.ParseHybridRecipient(key)
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse the age public key: %w", err)
+		}
+
+		return recipient, nil
+	}
+	// 秘密鍵 (AGE-SECRET-KEY-...) を渡されても、渡された値をエラーに含めない。age の関数は、読めない値をエラーに含める。
+	if !strings.HasPrefix(key, "age1") {
+		return nil, errUnknownRecipient
+	}
+	// age 1.4 は X25519 だけの公開鍵を読む関数を非推奨にしたが、代わりの関数がない。非推奨の関数は、ここだけで呼ぶ。
+	recipient, err := age.ParseX25519Recipient(key) //nolint:staticcheck // X25519 だけの公開鍵を受け付け続けるため。
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse the age public key: %w", err)
+	}
+
+	return recipient, nil
 }
 
 // Run は、バックアップの結果。

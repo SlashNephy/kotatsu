@@ -153,10 +153,8 @@ func TestSaveSettings(t *testing.T) {
 	pool := newDB(t)
 	identity := newIdentity(t)
 	key := identity.Recipient().String()
-	// age-keygen 1.4 が既定で作る、耐量子の公開鍵 (age1pq1...)。
-	hybrid, err := age.GenerateHybridIdentity()
-	require.NoError(t, err)
-	pqKey := hybrid.Recipient().String()
+	// age 1.3 までの age-keygen が既定で作った、X25519 だけの公開鍵 (age の README の例)。
+	const x25519Key = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
 	many := make([]string, 0, 17)
 	for range 17 {
 		many = append(many, newIdentity(t).Recipient().String())
@@ -167,7 +165,8 @@ func TestSaveSettings(t *testing.T) {
 		wantErr  bool
 	}{
 		{name: "a public key", settings: backup.Settings{Recipients: []string{key}, IntervalHours: 1, Generations: 1, UpdatedAt: nil}, wantErr: false},
-		{name: "a post-quantum public key", settings: backup.Settings{Recipients: []string{pqKey}, IntervalHours: 24, Generations: 7, UpdatedAt: nil}, wantErr: false},
+		{name: "an X25519 public key", settings: backup.Settings{Recipients: []string{x25519Key}, IntervalHours: 24, Generations: 7, UpdatedAt: nil}, wantErr: false},
+		{name: "a broken post-quantum public key", settings: backup.Settings{Recipients: []string{key[:len(key)-1]}, IntervalHours: 24, Generations: 7, UpdatedAt: nil}, wantErr: true},
 		{name: "no public keys", settings: backup.Settings{Recipients: []string{}, IntervalHours: 720, Generations: 365, UpdatedAt: nil}, wantErr: false},
 		{name: "a private key", settings: backup.Settings{Recipients: []string{identity.String()}, IntervalHours: 24, Generations: 7, UpdatedAt: nil}, wantErr: true},
 		{name: "two keys in one line", settings: backup.Settings{Recipients: []string{key + "\n" + key}, IntervalHours: 24, Generations: 7, UpdatedAt: nil}, wantErr: true},
@@ -183,6 +182,7 @@ func TestSaveSettings(t *testing.T) {
 			err := backup.SaveSettings(t.Context(), pool, testNow(), &tt.settings)
 			if tt.wantErr {
 				require.ErrorIs(t, err, backup.ErrInvalidSettings)
+				assert.NotContains(t, err.Error(), identity.String(), "the private key must not appear in the error")
 
 				return
 			}

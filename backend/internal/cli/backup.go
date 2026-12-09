@@ -141,9 +141,21 @@ func parseRecipients(keys []string, file string) ([]age.Recipient, error) {
 	if len(lines) == 0 {
 		return nil, errors.New("pass an age public key with --recipient or --recipients-file")
 	}
-	recipients, err := age.ParseRecipients(strings.NewReader(strings.Join(lines, "\n")))
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse the age public keys: %w", err)
+	recipients := []age.Recipient{}
+	// age-keygen の出力のように、空の行と # で始まる行を飛ばす。
+	for i, line := range strings.Split(strings.Join(lines, "\n"), "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		recipient, err := backup.ParseRecipient(line)
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse the age public key at line %d: %w", i+1, err)
+		}
+		recipients = append(recipients, recipient)
+	}
+	if len(recipients) == 0 {
+		return nil, errors.New("no age public key found in --recipient or --recipients-file")
 	}
 
 	return recipients, nil

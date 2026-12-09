@@ -58,10 +58,10 @@ func newDB(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
-func newIdentity(t *testing.T) *age.X25519Identity {
+func newIdentity(t *testing.T) *age.HybridIdentity {
 	t.Helper()
 
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateHybridIdentity()
 	require.NoError(t, err)
 
 	return identity

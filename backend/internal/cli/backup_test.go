@@ -56,7 +56,7 @@ func TestAdminBackupRestore(t *testing.T) {
 	_, err = pool.Exec(t.Context(), "INSERT INTO users (id, username, display_name, role, created_at, updated_at) VALUES ($1, 'admin', 'Admin', 'admin', $2, $2)", id.New(), now)
 	require.NoError(t, err)
 
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateHybridIdentity()
 	require.NoError(t, err)
 	dir := t.TempDir()
 	identityFile := filepath.Join(dir, "key.txt")
@@ -115,4 +115,49 @@ func TestMigrateTo(t *testing.T) {
 	var current int64
 	require.NoError(t, pool.QueryRow(t.Context(), "SELECT max(version_id) FROM goose_db_version").Scan(&current))
 	assert.Equal(t, version, current)
+}
+
+// TestParseRecipients は、耐量子の公開鍵と X25519 だけの公開鍵を読み、ファイルの空の行とコメントを飛ばすことを確認する。
+func TestParseRecipients(t *testing.T) {
+	t.Parallel()
+
+	identity, err := age.GenerateHybridIdentity()
+	require.NoError(t, err)
+	pqKey := identity.Recipient().String()
+	// age 1.3 までの age-keygen が既定で作った、X25519 だけの公開鍵 (age の README の例)。
+	const x25519Key = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
+	tests := []struct {
+		name    string
+		keys    []string
+		file    string
+		want    int
+		wantErr bool
+	}{
+		{name: "a post-quantum public key", keys: []string{pqKey}, file: "", want: 1, wantErr: false},
+		{name: "an X25519 public key", keys: []string{x25519Key}, file: "", want: 1, wantErr: false},
+		{name: "a file with comments", keys: []string{pqKey}, file: "# created: 2026-12-09\r\n" + x25519Key + "\r\n\r\n", want: 2, wantErr: false},
+		{name: "only comments", keys: []string{}, file: "# nothing here\n", want: 0, wantErr: true},
+		{name: "a private key", keys: []string{identity.String()}, file: "", want: 0, wantErr: true},
+		{name: "a broken post-quantum public key", keys: []string{pqKey[:len(pqKey)-1]}, file: "", want: 0, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			file := ""
+			if tt.file != "" {
+				file = filepath.Join(t.TempDir(), "recipients.txt")
+				require.NoError(t, os.WriteFile(file, []byte(tt.file), 0o600))
+			}
+			got, err := cli.ParseRecipients(tt.keys, file)
+			if tt.wantErr {
+				require.Error(t, err)
+				assert.NotContains(t, err.Error(), identity.String(), "the private key must not appear in the error")
+
+				return
+			}
+			require.NoError(t, err)
+			assert.Len(t, got, tt.want)
+		})
+	}
 }
