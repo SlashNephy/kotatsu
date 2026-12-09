@@ -132,6 +132,17 @@ func TestURLSecrets(t *testing.T) {
 			want: []string{"kotatsu:ab@cdefgh", "ab@cdefgh", "ab%40cdefgh", "ab@cdefgh"},
 		},
 		{
+			// url.Parse はスキームを小文字にする。
+			name: "スキームが大文字",
+			raw:  "POSTGRES:" + (&url.URL{User: url.UserPassword("kotatsu", "p1"), Host: "db:5432", Path: "/"}).String(), whole: false,
+			want: []string{"kotatsu:p1", "p1", "p1", "p1"},
+		},
+		{
+			name: "スキームのない URL",
+			raw:  (&url.URL{User: url.UserPassword("kotatsu", "p2"), Host: "db:5432", Path: "/"}).String(), whole: false,
+			want: []string{"kotatsu:p2", "p2", "p2", "p2"},
+		},
+		{
 			name: "URL の全体も返す",
 			raw:  "https://discord.com/api/webhooks/1/token", whole: true,
 			want: []string{"https://discord.com/api/webhooks/1/token"},

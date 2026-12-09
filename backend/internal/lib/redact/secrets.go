@@ -154,7 +154,8 @@ func URLSecrets(raw string, whole bool) []string {
 	}
 	// 資格は、url.Parse と同じく、オーソリティの最後の @ で切る。パスワードにエスケープしていない @ があっても、
 	// 資格の全体をマスクする (#2723)。
-	authority := strings.TrimPrefix(raw, u.Scheme+"://")
+	// url.Parse はスキームを小文字にするので、元の文字列からは、スキームの長さで外す。
+	authority := strings.TrimPrefix(strings.TrimPrefix(raw[len(u.Scheme):], ":"), "//")
 	if end := strings.IndexAny(authority, "/?#"); end >= 0 {
 		authority = authority[:end]
 	}
