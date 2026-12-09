@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,9 +26,11 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
+	"github.com/SlashNephy/kotatsu/internal/infra/mirakurun"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
+	"github.com/SlashNephy/kotatsu/internal/testutil/faketuner"
 	"github.com/SlashNephy/kotatsu/internal/usecase/recording"
 	"github.com/SlashNephy/kotatsu/internal/usecase/timeshift"
 )
@@ -94,6 +97,14 @@ func (f *fakeTuner) OpenServiceStream(ctx context.Context, _ int64, opts *tuners
 func (f *fakeTuner) cut() {
 	f.down.Store(true)
 	close(f.cutCh)
+}
+
+// openOptions は、ストリームを開いたときに渡された StreamOptions を、開いた順に返す。
+func (f *fakeTuner) openOptions() []tunerserver.StreamOptions {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return append([]tunerserver.StreamOptions{}, f.opts...)
 }
 
 // openTimes は、ストリームを開いた時計の時刻を返す。
@@ -244,21 +255,28 @@ func (e *recorderEnv) newRecorderWithPeers(tuner recording.StreamOpener, peers r
 // newRecorderOn は、pool で DB を読み書きする Recorder を返す。DB に届かない状態を作るテストで、切り替えられるプールを渡す。
 func (e *recorderEnv) newRecorderOn(pool *pgxpool.Pool, tuner recording.StreamOpener, peers recording.PeersFunc) *timeshift.Recorder {
 	return timeshift.NewRecorder(pool, e.clk, tuner, e.store, slog.New(slog.DiscardHandler), &timeshift.RecorderOptions{
-		ChunkDuration: 5 * time.Minute, Backoff: nil, Tick: testTick, Peers: peers,
+		ChunkDuration: 5 * time.Minute, Backoff: nil, Tick: testTick, Peers: peers, SpliceTimeout: 0,
 	})
 }
 
-// assign は、地上波の 0 番目のサービスの割り振りを書き、取ったものとして返す。
+// assign は、地上波の 0 番目のサービスの、常に録るタイムシフトの割り振りを書き、取ったものとして返す。
 func (e *recorderEnv) assign(t *testing.T, handedOver bool) *recording.Assignment {
+	t.Helper()
+
+	return e.assignWithPriority(t, handedOver, timeshift.Priority)
+}
+
+// assignWithPriority は、地上波の 0 番目のサービスの、優先度 priority の割り振りを書き、取ったものとして返す。
+func (e *recorderEnv) assignWithPriority(t *testing.T, handedOver bool, priority int32) *recording.Assignment {
 	t.Helper()
 
 	assignmentID := id.New()
 	require.NoError(t, e.q.InsertTimeshiftAssignment(t.Context(), sqlc.InsertTimeshiftAssignmentParams{
-		ID: assignmentID, ServiceID: grService(0), Priority: timeshift.Priority, Now: e.clk.Now(),
+		ID: assignmentID, ServiceID: grService(0), Priority: priority, Now: e.clk.Now(),
 	}))
 
 	return &recording.Assignment{
-		ID: assignmentID, ReservationID: uuid.Nil(), ServiceID: grService(0), Priority: timeshift.Priority, Generation: 0,
+		ID: assignmentID, ReservationID: uuid.Nil(), ServiceID: grService(0), Priority: int(priority), Generation: 0,
 		HandedOver: handedOver, PreviousLeaseExpiresAt: nil,
 	}
 }
@@ -385,10 +403,8 @@ func TestTimeshiftRecorderRotatesChunks(t *testing.T) {
 		_, err = os.Stat(filepath.Join(e.dataDir, kago.IndexLocation(c.id).Path))
 		require.NoError(t, err)
 	}
-	// タイムシフトのストリームは、デコードして、予約の録画にもライブ視聴にも譲る優先度で開く。
-	tuner.mu.Lock()
-	assert.Equal(t, []tunerserver.StreamOptions{{Decode: true, Priority: -1}}, tuner.opts)
-	tuner.mu.Unlock()
+	// 常に録るタイムシフトのストリームは、デコードして、予約の録画にもライブ視聴にも譲る優先度で開く。
+	assert.Equal(t, []tunerserver.StreamOptions{{Decode: true, Priority: -1}}, tuner.openOptions())
 
 	select {
 	case err := <-done:
@@ -488,6 +504,219 @@ func TestTimeshiftRecorderReconnectBackoff(t *testing.T) {
 	assert.Equal(t, wantIntervals, got)
 	// データが届かなければ、チャンクを作らない。
 	assert.Empty(t, chunks(t, e))
+}
+
+// setPriority は、neko がするように、地上波の 0 番目のサービスの割り振りの優先度を変える。
+func (e *recorderEnv) setPriority(t *testing.T, priority int32) {
+	t.Helper()
+
+	n, err := e.q.UpdateTimeshiftAssignmentPriority(t.Context(), sqlc.UpdateTimeshiftAssignmentPriorityParams{
+		Priority: priority, Now: e.clk.Now(), ServiceID: grService(0),
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, n)
+}
+
+// TestTimeshiftRecorderReopensWhenPriorityChangesWhileWaiting は、ストリームを開き直すのを待っている間に neko が割り振りの優先度を変えたら、
+// 待つのをやめて、新しい優先度で開き直すことを確認する (設計書 5.7、#2664)。新しい優先度なら、チューナーを確保できるかもしれない。
+// 開き直す間隔も、最初に戻す。
+func TestTimeshiftRecorderReopensWhenPriorityChangesWhileWaiting(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// down は、チューナーサーバーがストリームを開かせないかどうか。偽なら、開いたストリームがすぐに切れる。
+		down bool
+		from int32
+		to   int32
+	}{
+		{name: "開けずに待っている間に優先度が上がる", down: true, from: timeshift.Priority, to: timeshift.WatchPriority},
+		{name: "開けずに待っている間に優先度が下がる", down: true, from: timeshift.WatchPriority, to: timeshift.Priority},
+		{name: "切れて待っている間に優先度が上がる", down: false, from: timeshift.Priority, to: timeshift.WatchPriority},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := newRecorderEnv(t)
+			tuner := newFakeTuner(e.clk, true)
+			tuner.down.Store(tt.down)
+			session(t, e.newRecorder(tuner), e.assignWithPriority(t, false, tt.from))
+			// 2 回続けて失敗させ、次に待つ間隔を 20 秒まで延ばしておく。
+			require.Eventually(t, func() bool { return len(tuner.openTimes()) == 1 }, waitTimeout, time.Millisecond)
+			e.clk.Advance(5 * time.Second)
+			require.Eventually(t, func() bool { return len(tuner.openTimes()) == 2 }, waitTimeout, time.Millisecond)
+
+			e.setPriority(t, tt.to)
+
+			// 時計を進めていないので、間隔 (10 秒) を待つなら、開き直さない。
+			require.Eventually(t, func() bool { return len(tuner.openTimes()) == 3 }, waitTimeout, time.Millisecond)
+			assert.Equal(t, []tunerserver.StreamOptions{
+				{Decode: true, Priority: int(tt.from)}, {Decode: true, Priority: int(tt.from)}, {Decode: true, Priority: int(tt.to)},
+			}, tuner.openOptions())
+
+			// 新しい優先度でも失敗したら、最初の間隔 (5 秒) から待ち直す。
+			e.clk.Advance(4 * time.Second)
+			time.Sleep(20 * testTick)
+			require.Len(t, tuner.openTimes(), 3, "reopened before the first interval")
+			e.clk.Advance(time.Second)
+			require.Eventually(t, func() bool { return len(tuner.openTimes()) == 4 }, waitTimeout, time.Millisecond)
+		})
+	}
+}
+
+// TestTimeshiftRecorderResetsBackoffAfterReprioritized は、チャンクの長さ以上録れた後に、優先度が変わって開き直したときも、
+// 開き直す間隔を最初に戻すことを確認する (設計書 5.7、#2664)。戻さないと、開き直した後に切れたとき、前の失敗の分まで長く待つ。
+func TestTimeshiftRecorderResetsBackoffAfterReprioritized(t *testing.T) {
+	t.Parallel()
+
+	e := newRecorderEnv(t)
+	tuner := newFakeTuner(e.clk, false)
+	tuner.down.Store(true)
+	session(t, e.newRecorder(tuner), e.assignWithPriority(t, false, timeshift.WatchPriority))
+	// 2 回続けて開けず、次に待つ間隔が 20 秒まで延びたところで、開けるようになる。
+	require.Eventually(t, func() bool { return len(tuner.openTimes()) == 1 }, waitTimeout, time.Millisecond)
+	e.clk.Advance(5 * time.Second)
+	require.Eventually(t, func() bool { return len(tuner.openTimes()) == 2 }, waitTimeout, time.Millisecond)
+	tuner.down.Store(false)
+	e.clk.Advance(10 * time.Second)
+	require.Eventually(t, func() bool { return len(tuner.openTimes()) == 3 }, waitTimeout, time.Millisecond)
+	// チャンクの長さだけ録れてから、優先度が変わる。
+	tuner.next(t, nullPackets(1))
+	e.clk.Advance(5 * time.Minute)
+	e.setPriority(t, timeshift.Priority)
+	require.Eventually(t, func() bool { return len(tuner.openTimes()) == 4 }, waitTimeout, time.Millisecond)
+
+	// 開き直したストリームが切れ、開けなくなる。
+	tuner.cut()
+
+	e.clk.Advance(4 * time.Second)
+	time.Sleep(20 * testTick)
+	require.Len(t, tuner.openTimes(), 4, "reopened before the first interval")
+	e.clk.Advance(time.Second)
+	require.Eventually(t, func() bool { return len(tuner.openTimes()) == 5 }, waitTimeout, time.Millisecond, "did not reopen after the first interval")
+}
+
+// TestTimeshiftRecorderWaitsForNextSecondToReopen は、最後のチャンクを始めたのと同じ秒には、ストリームが切れても開き直さないことを
+// 確認する (設計書 5.7、#2664)。同じ秒に次のチャンクを始めると、名前が重なって作れない。
+func TestTimeshiftRecorderWaitsForNextSecondToReopen(t *testing.T) {
+	t.Parallel()
+
+	e := newRecorderEnv(t)
+	tuner := newFakeTuner(e.clk, false)
+	session(t, e.newRecorder(tuner), e.assignWithPriority(t, false, timeshift.WatchPriority))
+	tuner.next(t, nullPackets(1))
+	// チャンクの長さだけ録ってから、次のチャンクに切り替える。開いてからは、つなぎ直しの最初の間隔 (5 秒) より長く経っている。
+	e.clk.Advance(5 * time.Minute)
+	tuner.next(t, nullPackets(1))
+	require.Len(t, chunks(t, e), 2)
+
+	// 切り替えたチャンクと同じ秒に切れる。
+	tuner.cut()
+
+	time.Sleep(20 * testTick)
+	require.Len(t, tuner.openTimes(), 1, "reopened within the second of the last chunk")
+	e.clk.Advance(time.Second)
+	require.Eventually(t, func() bool { return len(tuner.openTimes()) == 2 }, waitTimeout, time.Millisecond)
+	assert.Equal(t, timeshift.WatchPriority, tuner.openOptions()[1].Priority)
+}
+
+// countingOpener は、inner でストリームを開き、開けた回数を数える。
+type countingOpener struct {
+	inner  recording.StreamOpener
+	opened atomic.Int64
+}
+
+var _ recording.StreamOpener = new(countingOpener)
+
+func (o *countingOpener) OpenServiceStream(ctx context.Context, serviceID int64, opts *tunerserver.StreamOptions) (io.ReadCloser, error) {
+	stream, err := o.inner.OpenServiceStream(ctx, serviceID, opts)
+	if err == nil {
+		o.opened.Add(1)
+	}
+
+	return stream, err
+}
+
+// TestTimeshiftRecorderTunerTakeover は、タイムシフトのストリームが持つチューナーを、どの優先度の利用者が奪えるかを、
+// チューナーの奪い合いを再現する偽チューナーサーバーで確認する (設計書 1.6、#2664)。
+// 視聴している間だけ録るタイムシフトは、配信を流している間は、録画と競合した録画には譲り、ほかの視聴と EPG の収集には譲らない。
+// 配信を流し終えて neko が優先度を下げたら、視聴に譲る。チャンネルを替えたときに、前のサービスのタイムシフトが、次のサービスの視聴を妨げない。
+// 常に録るタイムシフトは、今までどおり視聴にも譲る。
+// 地上波のチューナー 2 本のうち、1 本を録画が、もう 1 本をタイムシフトが使っている状態で、3 つ目のチャンネルを開く。
+func TestTimeshiftRecorderTunerTakeover(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		timeshift int32
+		// left は、ストリームを開いた後に、配信を流し終えて、neko が割り振りの優先度を常に録るものに下げるかどうか。
+		left      bool
+		contender int
+		wantTaken bool
+	}{
+		{name: "視聴している間だけ録るタイムシフトは、録画に譲る", timeshift: timeshift.WatchPriority, left: false, contender: 2, wantTaken: true},
+		{name: "視聴している間だけ録るタイムシフトは、競合した録画に譲る", timeshift: timeshift.WatchPriority, left: false, contender: 1, wantTaken: true},
+		{name: "視聴している間だけ録るタイムシフトは、ほかの視聴に譲らない", timeshift: timeshift.WatchPriority, left: false, contender: 0, wantTaken: false},
+		{name: "視聴している間だけ録るタイムシフトは、EPG の収集に譲らない", timeshift: timeshift.WatchPriority, left: false, contender: -1, wantTaken: false},
+		{name: "配信を流し終えたサービスのタイムシフトは、次のサービスの視聴に譲る", timeshift: timeshift.WatchPriority, left: true, contender: 0, wantTaken: true},
+		{name: "常に録るタイムシフトは、録画に譲る", timeshift: timeshift.Priority, left: false, contender: 2, wantTaken: true},
+		{name: "常に録るタイムシフトは、競合した録画に譲る", timeshift: timeshift.Priority, left: false, contender: 1, wantTaken: true},
+		{name: "常に録るタイムシフトは、視聴に譲る", timeshift: timeshift.Priority, left: false, contender: 0, wantTaken: true},
+		{name: "常に録るタイムシフトは、EPG の収集に譲らない", timeshift: timeshift.Priority, left: false, contender: -1, wantTaken: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := newRecorderEnv(t)
+			server := httptest.NewServer(faketuner.New(faketuner.DefaultOptions(testNow(), nil)))
+			t.Cleanup(server.Close)
+			client, err := mirakurun.New(&mirakurun.Options{URL: server.URL})
+			require.NoError(t, err)
+
+			recordingStream, err := client.OpenServiceStream(t.Context(), grService(1), &tunerserver.StreamOptions{Decode: true, Priority: 2})
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = recordingStream.Close() })
+			opener := &countingOpener{inner: client, opened: atomic.Int64{}}
+			session(t, e.newRecorder(opener), e.assignWithPriority(t, false, tt.timeshift))
+			require.Eventually(t, func() bool { return opener.opened.Load() == 1 }, waitTimeout, time.Millisecond)
+			if tt.left {
+				// 下げる前は、視聴に譲らない。下げたら、mikan が新しい優先度でストリームを開き直す。
+				_, err := client.OpenServiceStream(t.Context(), grService(2), &tunerserver.StreamOptions{Decode: true, Priority: 0})
+				require.ErrorIs(t, err, tunerserver.ErrTunerUnavailable)
+				e.setPriority(t, timeshift.Priority)
+				// チャンクを始めた秒のうちは開き直さないので、時計を次の秒に進める。
+				e.clk.Advance(time.Second)
+				require.Eventually(t, func() bool { return opener.opened.Load() == 2 }, waitTimeout, time.Millisecond)
+			}
+
+			open := func() (io.ReadCloser, error) {
+				return client.OpenServiceStream(context.WithoutCancel(t.Context()), grService(2), &tunerserver.StreamOptions{Decode: true, Priority: tt.contender})
+			}
+			if tt.left {
+				// チューナーサーバーが、閉じた前のストリームを利用者から外すまでは、チューナーの優先度が下がらないので、少し待つ。
+				require.Eventually(t, func() bool {
+					contender, err := open()
+					if err != nil {
+						return false
+					}
+
+					return contender.Close() == nil
+				}, waitTimeout, 10*time.Millisecond)
+
+				return
+			}
+			contender, err := open()
+			if !tt.wantTaken {
+				require.ErrorIs(t, err, tunerserver.ErrTunerUnavailable)
+
+				return
+			}
+			require.NoError(t, err)
+			require.NoError(t, contender.Close())
+		})
+	}
 }
 
 // TestTimeshiftRecorderRecordsPrograms は、EIT[p/f] の放送中の番組が替わった時刻を、timeshift_programs に記録することを確認する。
@@ -702,7 +931,7 @@ func TestTimeshiftRecorderLogsUnreachableOnce(t *testing.T) {
 	tuner := newFakeTuner(e.clk, false)
 	logs := &countingHandler{}
 	recorder := timeshift.NewRecorder(db.Pool, e.clk, tuner, e.store, slog.New(logs), &timeshift.RecorderOptions{
-		ChunkDuration: 5 * time.Minute, Backoff: nil, Tick: testTick, Peers: nil,
+		ChunkDuration: 5 * time.Minute, Backoff: nil, Tick: testTick, Peers: nil, SpliceTimeout: 0,
 	})
 	_, _ = session(t, recorder, e.assign(t, false))
 	tuner.next(t, nullPackets(10))
@@ -1042,7 +1271,7 @@ func TestTimeshiftRecorderRecoversPanic(t *testing.T) {
 			e := newRecorderEnv(t)
 			var logs bytes.Buffer
 			recorder := timeshift.NewRecorder(e.pool, e.clk, &panicTuner{atOpen: tt.atOpen, data: nullPackets(10)}, e.store,
-				slog.New(slog.NewTextHandler(&logs, nil)), &timeshift.RecorderOptions{ChunkDuration: 5 * time.Minute, Backoff: nil, Tick: testTick, Peers: nil})
+				slog.New(slog.NewTextHandler(&logs, nil)), &timeshift.RecorderOptions{ChunkDuration: 5 * time.Minute, Backoff: nil, Tick: testTick, Peers: nil, SpliceTimeout: 0})
 			_, done := session(t, recorder, e.assign(t, false))
 
 			err := wait(t, done)

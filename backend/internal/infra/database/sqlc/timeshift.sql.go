@@ -109,6 +109,18 @@ func (q *Queries) DeleteStaleTimeshiftPrograms(ctx context.Context, now time.Tim
 	return result.RowsAffected(), nil
 }
 
+const deleteStaleTimeshiftViewers = `-- name: DeleteStaleTimeshiftViewers :exec
+DELETE FROM timeshift_viewers
+WHERE active_until <= $1::timestamptz
+  OR NOT coalesce((SELECT st.timeshift_while_watching FROM system_settings st WHERE st.id = 1), false)
+`
+
+// 期限を過ぎた行を消す。tenban が落ちて、消せなかったものである。設定が切れていれば、すべて消す。
+func (q *Queries) DeleteStaleTimeshiftViewers(ctx context.Context, now time.Time) error {
+	_, err := q.db.Exec(ctx, deleteStaleTimeshiftViewers, now)
+	return err
+}
+
 const deleteStaleTimeshiftWatches = `-- name: DeleteStaleTimeshiftWatches :exec
 DELETE FROM timeshift_watches
 WHERE watching_until <= $1::timestamptz
@@ -185,6 +197,24 @@ DELETE FROM timeshift_promotions WHERE recording_id = $1
 
 func (q *Queries) DeleteTimeshiftPromotion(ctx context.Context, recordingID uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteTimeshiftPromotion, recordingID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteTimeshiftViewer = `-- name: DeleteTimeshiftViewer :execrows
+DELETE FROM timeshift_viewers WHERE service_id = $1 AND holder = $2
+`
+
+type DeleteTimeshiftViewerParams struct {
+	ServiceID int64
+	Holder    uuid.UUID
+}
+
+// tenban が、サービスの配信を流し終えたので、自分の行を消す。ほかの tenban の行は残す。
+func (q *Queries) DeleteTimeshiftViewer(ctx context.Context, arg DeleteTimeshiftViewerParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteTimeshiftViewer, arg.ServiceID, arg.Holder)
 	if err != nil {
 		return 0, err
 	}
@@ -302,6 +332,19 @@ func (q *Queries) GetOpenTimeshiftProgram(ctx context.Context, serviceID int64) 
 	var i GetOpenTimeshiftProgramRow
 	err := row.Scan(&i.EventID, &i.StartedAt)
 	return i, err
+}
+
+const getTimeshiftAssignmentPriority = `-- name: GetTimeshiftAssignmentPriority :one
+SELECT priority FROM timeshift_assignments WHERE id = $1
+`
+
+// 割り振りの今の優先度。録っている mikan が、割り振りが消えていないかと、優先度が変わっていないかを確認するのに使う。
+// neko が取り消すと割り振りは消えるので、行を返さない。
+func (q *Queries) GetTimeshiftAssignmentPriority(ctx context.Context, id uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, getTimeshiftAssignmentPriority, id)
+	var priority int32
+	err := row.Scan(&priority)
+	return priority, err
 }
 
 const getTimeshiftAssignmentStream = `-- name: GetTimeshiftAssignmentStream :one
@@ -1058,6 +1101,34 @@ func (q *Queries) ListTimeshiftPromotions(ctx context.Context, serviceID int64) 
 	return items, nil
 }
 
+const listViewedTimeshiftServices = `-- name: ListViewedTimeshiftServices :many
+SELECT DISTINCT v.service_id FROM timeshift_viewers v
+JOIN system_settings st ON st.id = 1 AND st.timeshift_while_watching
+WHERE v.active_until > $1::timestamptz
+ORDER BY v.service_id
+`
+
+// どれかの tenban が配信を今流しているサービス。視聴している間だけ録るタイムシフトの割り振りを、視聴と同じ優先度にする (#2664)。
+func (q *Queries) ListViewedTimeshiftServices(ctx context.Context, now time.Time) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listViewedTimeshiftServices, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var service_id int64
+		if err := rows.Scan(&service_id); err != nil {
+			return nil, err
+		}
+		items = append(items, service_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWatchedTimeshiftChannels = `-- name: ListWatchedTimeshiftChannels :many
 SELECT s.id AS service_id, s.channel_type, s.channel
 FROM timeshift_watches w
@@ -1316,6 +1387,8 @@ func (q *Queries) TimeshiftChannelExists(ctx context.Context, serviceID int64) (
 const touchTimeshiftWatch = `-- name: TouchTimeshiftWatch :one
 WITH previous AS (
   SELECT w.watching_until FROM timeshift_watches w WHERE w.service_id = $2
+), viewing AS (
+  SELECT 1 FROM timeshift_viewers v WHERE v.service_id = $2 AND v.active_until > $1::timestamptz
 ), touched AS (
   INSERT INTO timeshift_watches (service_id, watching_until)
   SELECT s.id, $3::timestamptz
@@ -1324,23 +1397,60 @@ WITH previous AS (
   WHERE s.id = $2
   ON CONFLICT (service_id) DO UPDATE SET watching_until = GREATEST(timeshift_watches.watching_until, EXCLUDED.watching_until)
   RETURNING service_id
+), viewer AS (
+  INSERT INTO timeshift_viewers (service_id, holder, active_until)
+  SELECT t.service_id, $4::uuid, $5::timestamptz FROM touched t
+  ON CONFLICT (service_id, holder) DO UPDATE SET active_until = GREATEST(timeshift_viewers.active_until, EXCLUDED.active_until)
 )
-SELECT NOT EXISTS (SELECT 1 FROM previous p WHERE p.watching_until > $1::timestamptz) AS started FROM touched
+SELECT (NOT EXISTS (SELECT 1 FROM previous p WHERE p.watching_until > $1::timestamptz) OR NOT EXISTS (SELECT 1 FROM viewing))::boolean AS started
+FROM touched
 `
 
 type TouchTimeshiftWatchParams struct {
 	Now           time.Time
 	ServiceID     int64
 	WatchingUntil time.Time
+	Holder        uuid.UUID
+	ActiveUntil   time.Time
 }
 
 // ライブ視聴が続いていることを記録する。視聴している間だけ録る設定が切れていれば、何も書かず、行を返さない。
-// 視聴が新しく始まったかどうかを返す。始まったら、neko に通知して、次の見直しを待たずに録り始める。
+// 配信を今流していること (timeshift_viewers) も、holder の行として一緒に書く。
+// neko に通知するべきかどうかを返す。視聴が新しく始まったときは、次の見直しを待たずに録り始めるため、
+// どの tenban も流していなかったサービスを流し始めたときは、割り振りの優先度を上げるために通知する (#2664)。
 func (q *Queries) TouchTimeshiftWatch(ctx context.Context, arg TouchTimeshiftWatchParams) (bool, error) {
-	row := q.db.QueryRow(ctx, touchTimeshiftWatch, arg.Now, arg.ServiceID, arg.WatchingUntil)
+	row := q.db.QueryRow(ctx, touchTimeshiftWatch,
+		arg.Now,
+		arg.ServiceID,
+		arg.WatchingUntil,
+		arg.Holder,
+		arg.ActiveUntil,
+	)
 	var started bool
 	err := row.Scan(&started)
 	return started, err
+}
+
+const updateTimeshiftAssignmentPriority = `-- name: UpdateTimeshiftAssignmentPriority :execrows
+UPDATE timeshift_assignments SET priority = $1, updated_at = $2
+WHERE service_id = $3 AND priority <> $1
+`
+
+type UpdateTimeshiftAssignmentPriorityParams struct {
+	Priority  int32
+	Now       time.Time
+	ServiceID int64
+}
+
+// neko が、割り振りの優先度を変える。視聴している間だけ録るサービスの配信が終わったときと、また流し始めたとき、
+// 視聴している間だけ録るサービスを管理者が選んだときと、その逆のときに変わる (#2664)。
+// 録っている mikan は、優先度が変わったことを見て、ストリームを新しい優先度で開き直す。
+func (q *Queries) UpdateTimeshiftAssignmentPriority(ctx context.Context, arg UpdateTimeshiftAssignmentPriorityParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateTimeshiftAssignmentPriority, arg.Priority, arg.Now, arg.ServiceID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const upsertTimeshiftChannel = `-- name: UpsertTimeshiftChannel :exec

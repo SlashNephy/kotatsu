@@ -1522,6 +1522,16 @@ CREATE TABLE timeshift_watches (
   watching_until timestamptz NOT NULL
 );
 
+-- 配信を今流しているサービスと、流している tenban (設計書 5.7、#2664)。行のある間だけ、視聴している間だけ録るタイムシフトの優先度を視聴と同じにする。
+-- tenban が、配信を流している間に期限を延ばし、配信が終わったら消す。同じサービスをほかの tenban が流していても消さないよう、tenban ごとに行を持つ。
+-- holder は、tenban のプロセスが起動のたびに決める乱数で、誰が見ているかは持たない。tenban が落ちて消せなかった行は、期限が過ぎたら neko が消す。
+CREATE TABLE timeshift_viewers (
+  service_id bigint NOT NULL REFERENCES services (id) ON DELETE CASCADE,
+  holder uuid NOT NULL,
+  active_until timestamptz NOT NULL,
+  PRIMARY KEY (service_id, holder)
+);
+
 -- タイムシフトの mikan への割り振り (設計書 5.7)。recording_assignments と同じ仕組みで、neko がチューナーの空きを見て書き、mikan が行をロックして取り、リースを延長しながら録る。
 -- 録画と違って終わりがないので、行は予約ではなくサービスに紐づく。録るのをやめるときは、neko が行を消す。
 CREATE TABLE timeshift_assignments (

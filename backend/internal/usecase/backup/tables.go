@@ -80,6 +80,7 @@ func includedTables() []string {
 		"import_sources",
 		"timeshift_channels",
 		"timeshift_watches",
+		"timeshift_viewers",
 		"timeshift_assignments",
 		"timeshift_chunks",
 		"timeshift_programs",

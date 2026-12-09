@@ -26,8 +26,13 @@ const (
 	NotifyChannel = "timeshift_assignments"
 	// DefaultInterval は、変化がなくても割り振りを見直す間隔。チャンネルの設定の変更や、予約の割り振りの時間に入ったことに気づくのに使う (付録 A)。
 	DefaultInterval = 10 * time.Second
-	// Priority は、チューナーサーバーに渡すタイムシフトの優先度 (設計書 1.6)。予約の録画にもライブ視聴にも譲る。
+	// Priority は、チューナーサーバーに渡す、常に録るタイムシフトの優先度 (設計書 1.6)。予約の録画にもライブ視聴にも譲る。
 	Priority = -1
+	// WatchPriority は、チューナーサーバーに渡す、視聴している間だけ録るタイムシフトの、配信を流している間の優先度 (設計書 1.6、#2664)。
+	// ライブ視聴と同じ値にする。バッファを再生している間は、このストリームだけがチューナーを持つので、ほかの視聴に奪わせない。
+	// 配信を流し終えたら Priority に戻す。視聴が続いているとみなす時間 (WatchLease) の間は録り続けるので、戻さないと、
+	// チャンネルを替えた後も、前のサービスのタイムシフトが、次のサービスの視聴にチューナーを譲らない。
+	WatchPriority = 0
 )
 
 // Guard は、書き込みのトランザクションの中で、まだ neko のリーダーであることを確認する。
@@ -44,6 +49,9 @@ type SchedulerOptions struct {
 	PollInterval time.Duration
 	// ShareByService は、相乗りの単位をチャンネルでなくサービスにするかどうか。EDCB で使う (#1856、PlanOptions)。
 	ShareByService bool
+	// NoPriority は、チューナーサーバーが優先度を持たないかどうか。EDCB で使う。割り振りの優先度を Priority のままにする (#2664)。
+	// 優先度を変えると、mikan がストリームを開き直す。優先度を持たないサーバーでは、開き直しても何も変わらず、バッファに穴が開くだけである。
+	NoPriority bool
 	// EPGCapture は、チューナーサーバー自身の EPG の取得 (EDCB) のために空けておくチューナーを決める設定を返す。EDCB で使う (#1856)。
 	// nil なら、Mirakurun 互換のサーバーと同じく、チューナーサーバーの番組表の取得に、録られないチャンネルの種別ごとに 1 本を残す。
 	EPGCapture tunerserver.EPGCaptureReporter
@@ -64,11 +72,13 @@ type Scheduler struct {
 // NewScheduler は Scheduler を返す。opts は nil でもよい。
 func NewScheduler(pool *pgxpool.Pool, clk clock.Clock, guard Guard, logger *slog.Logger, opts *SchedulerOptions) *Scheduler {
 	o := SchedulerOptions{
-		Interval: DefaultInterval, Lead: 0, PollOnly: false, PollInterval: notify.DefaultPollInterval, ShareByService: false, EPGCapture: nil,
+		Interval: DefaultInterval, Lead: 0, PollOnly: false, PollInterval: notify.DefaultPollInterval, ShareByService: false, NoPriority: false,
+		EPGCapture: nil,
 	}
 	if opts != nil {
 		o.PollOnly = opts.PollOnly
 		o.ShareByService = opts.ShareByService
+		o.NoPriority = opts.NoPriority
 		o.EPGCapture = opts.EPGCapture
 		if opts.Interval > 0 {
 			o.Interval = opts.Interval
@@ -115,11 +125,13 @@ type ScheduleResult struct {
 	// Created と Deleted は、書いた割り振りと消した割り振りの数。
 	Created int
 	Deleted int
+	// Reprioritized は、優先度を変えた割り振りの数。
+	Reprioritized int
 }
 
 // RunOnce は、割り振りを 1 回見直す。割り振りが変わったら、mikan に通知する。
 func (s *Scheduler) RunOnce(ctx context.Context) (*ScheduleResult, error) {
-	result := &ScheduleResult{Created: 0, Deleted: 0}
+	var result *ScheduleResult
 	now := s.clock.Now()
 	// チューナーサーバーに問い合わせるのは、トランザクションを始める前にする。
 	capture := s.epgCapture(ctx, now)
@@ -129,14 +141,15 @@ func (s *Scheduler) RunOnce(ctx context.Context) (*ScheduleResult, error) {
 		}
 		q := sqlc.New(tx)
 
-		want, channels, err := s.plan(ctx, q, now, capture)
+		want, targets, err := s.plan(ctx, q, now, capture)
 		if err != nil {
 			return err
 		}
-		if result.Created, result.Deleted, err = apply(ctx, q, now, channels, want); err != nil {
+		if result, err = apply(ctx, q, now, targets, want); err != nil {
 			return err
 		}
 
+		// 優先度を変えただけなら、通知しない。録っている mikan は、割り振りを確認するときに気づく。
 		if result.Created == 0 && result.Deleted == 0 {
 			return nil
 		}
@@ -174,10 +187,17 @@ func (s *Scheduler) epgCapture(ctx context.Context, now time.Time) *tunerserver.
 	}
 }
 
-// plan は、今の設定とチューナーと予約から、タイムシフトで録るサービスの ID の集合と、設定されたチャンネルを返す。
+// target は、割り振りを書く候補のサービスと、その割り振りの優先度。
+type target struct {
+	serviceID int64
+	priority  int32
+}
+
+// plan は、今の設定とチューナーと予約から、タイムシフトで録るサービスの ID の集合と、割り振りを書く候補を返す。
+// 候補は、管理者が選んだチャンネル (チャンネル種別の並び順、サービス ID の順)、視聴している間だけ録るサービスの順に並べる。
 // capture は、EPG の取得のために空けておくチューナーを決める設定 (EDCB)。nil なら Mirakurun 互換のサーバーの数え方にする。
-func (s *Scheduler) plan(ctx context.Context, q *sqlc.Queries, now time.Time, capture *tunerserver.EPGCapture) (map[int64]bool, []*Channel, error) {
-	watched, err := syncWatched(ctx, q, now)
+func (s *Scheduler) plan(ctx context.Context, q *sqlc.Queries, now time.Time, capture *tunerserver.EPGCapture) (map[int64]bool, []*target, error) {
+	watched, viewed, err := syncWatched(ctx, q, now)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -219,14 +239,24 @@ func (s *Scheduler) plan(ctx context.Context, q *sqlc.Queries, now time.Time, ca
 	for _, serviceID := range Plan(channels, watched, multiplexes, tuners.usable, busy, planOptions) {
 		want[serviceID] = true
 	}
-	// 視聴しているサービスの割り振りも書く。設定されたチャンネルを視聴しているなら、割り振りを 2 度書かない。
+	targets := make([]*target, 0, len(channels)+len(watched))
+	for _, c := range channels {
+		targets = append(targets, &target{serviceID: c.ServiceID, priority: Priority})
+	}
+	// 視聴しているサービスの割り振りも書く。管理者が選んだチャンネルを視聴しているなら、割り振りを 2 度書かず、優先度も上げない。
+	// 優先度を上げるのは、どれかの tenban が配信を今流している間だけにする。
 	for _, c := range watched {
-		if !slices.ContainsFunc(channels, func(channel *Channel) bool { return channel.ServiceID == c.ServiceID }) {
-			channels = append(channels, c)
+		if slices.ContainsFunc(channels, func(channel *Channel) bool { return channel.ServiceID == c.ServiceID }) {
+			continue
 		}
+		priority := int32(Priority)
+		if viewed[c.ServiceID] && !s.opts.NoPriority {
+			priority = WatchPriority
+		}
+		targets = append(targets, &target{serviceID: c.ServiceID, priority: priority})
 	}
 
-	return want, channels, nil
+	return want, targets, nil
 }
 
 // plannedTuners は、割り振りに使うチューナー。
@@ -277,39 +307,55 @@ func (s *Scheduler) tuners(ctx context.Context, q *sqlc.Queries, now time.Time) 
 	return planned, nil
 }
 
-// apply は、割り振りを want に合わせる。書いた数と消した数を返す。
-// 新しい割り振りは、channels の順 (チャンネル種別の並び順、サービス ID の順) に書く。
+// apply は、割り振りを want に合わせる。書いた数、消した数、優先度を変えた数を返す。
+// 新しい割り振りは、targets の順に書く。
 // 終わったことになった割り振りは、どの mikan も取らず、残すとそのチャンネルを録れなくなるので、ないものとして消し、要れば書き直す。
-func apply(ctx context.Context, q *sqlc.Queries, now time.Time, channels []*Channel, want map[int64]bool) (int, int, error) {
+// 残す割り振りの優先度が targets と違えば、優先度だけを変える。視聴している間だけ録るサービスの配信を流し終えたときと、
+// また流し始めたとき、そのサービスを管理者が選んだときと、管理者が外したサービスの視聴が続いているときである (#2664)。消して書き直すと、録っている mikan が番組の記録を閉じ、
+// バッファの番組が 2 つに分かれるので、行は残す。録っている mikan は、優先度が変わったことを見て、ストリームを開き直す。
+func apply(ctx context.Context, q *sqlc.Queries, now time.Time, targets []*target, want map[int64]bool) (*ScheduleResult, error) {
 	assignments, err := q.ListTimeshiftAssignments(ctx)
 	if err != nil {
-		return 0, 0, fmt.Errorf("failed to list timeshift assignments: %w", err)
+		return nil, fmt.Errorf("failed to list timeshift assignments: %w", err)
 	}
+	priorities := make(map[int64]int32, len(targets))
+	for _, t := range targets {
+		priorities[t.serviceID] = t.priority
+	}
+	result := &ScheduleResult{Created: 0, Deleted: 0, Reprioritized: 0}
 	have := map[int64]bool{}
-	deleted := 0
 	for _, a := range assignments {
 		finished := a.State == domain.RecordingAssignmentStateFinished
 		if !finished {
 			have[a.ServiceID] = true
 		}
-		if want[a.ServiceID] && !finished {
+		if !want[a.ServiceID] || finished {
+			if _, err := q.DeleteTimeshiftAssignment(ctx, a.ServiceID); err != nil {
+				return nil, fmt.Errorf("failed to delete the timeshift assignment of %d: %w", a.ServiceID, err)
+			}
+			result.Deleted++
+
 			continue
 		}
-		if _, err := q.DeleteTimeshiftAssignment(ctx, a.ServiceID); err != nil {
-			return 0, 0, fmt.Errorf("failed to delete the timeshift assignment of %d: %w", a.ServiceID, err)
+		priority, ok := priorities[a.ServiceID]
+		if !ok || priority == a.Priority {
+			continue
 		}
-		deleted++
+		n, err := q.UpdateTimeshiftAssignmentPriority(ctx, sqlc.UpdateTimeshiftAssignmentPriorityParams{Priority: priority, Now: now, ServiceID: a.ServiceID})
+		if err != nil {
+			return nil, fmt.Errorf("failed to update the priority of the timeshift assignment of %d: %w", a.ServiceID, err)
+		}
+		result.Reprioritized += int(n)
 	}
-	created := 0
-	for _, channel := range channels {
-		if !want[channel.ServiceID] || have[channel.ServiceID] {
+	for _, t := range targets {
+		if !want[t.serviceID] || have[t.serviceID] {
 			continue
 		}
-		if err := q.InsertTimeshiftAssignment(ctx, sqlc.InsertTimeshiftAssignmentParams{ID: id.New(), ServiceID: channel.ServiceID, Priority: Priority, Now: now}); err != nil {
-			return 0, 0, fmt.Errorf("failed to save the timeshift assignment of %d: %w", channel.ServiceID, err)
+		if err := q.InsertTimeshiftAssignment(ctx, sqlc.InsertTimeshiftAssignmentParams{ID: id.New(), ServiceID: t.serviceID, Priority: t.priority, Now: now}); err != nil {
+			return nil, fmt.Errorf("failed to save the timeshift assignment of %d: %w", t.serviceID, err)
 		}
-		created++
+		result.Created++
 	}
 
-	return created, deleted, nil
+	return result, nil
 }

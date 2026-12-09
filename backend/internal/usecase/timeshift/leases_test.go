@@ -55,3 +55,48 @@ func TestLeasesRenewExpiredLease(t *testing.T) {
 		})
 	}
 }
+
+// TestLeasesAcquireByPriority は、視聴している間だけ録るタイムシフトの割り振りを、先に書いた常に録るタイムシフトの割り振りより
+// 先に取り、割り振りの優先度を Session に渡すことを確認する (設計書 5.7、#2664)。
+func TestLeasesAcquireByPriority(t *testing.T) {
+	t.Parallel()
+
+	e := newEnv(t)
+	inserts := []struct {
+		service  int
+		priority int32
+	}{
+		{service: 0, priority: timeshift.Priority},
+		{service: 1, priority: timeshift.WatchPriority},
+		{service: 2, priority: timeshift.Priority},
+	}
+	for _, insert := range inserts {
+		require.NoError(t, e.q.InsertTimeshiftAssignment(t.Context(), sqlc.InsertTimeshiftAssignmentParams{
+			ID: id.New(), ServiceID: grService(insert.service), Priority: insert.priority, Now: e.clk.Now(),
+		}))
+		e.clk.Advance(time.Second)
+	}
+	leases := timeshift.NewLeases(e.pool)
+	holder := id.New()
+	now := e.clk.Now()
+
+	type acquired struct {
+		serviceID int64
+		priority  int
+	}
+	got := make([]acquired, 0, len(inserts))
+	active := make([]uuid.UUID, 0, len(inserts))
+	for range inserts {
+		assignment, ok, err := leases.Acquire(t.Context(), holder, now, now.Add(10*time.Second), active)
+		require.NoError(t, err)
+		require.True(t, ok)
+		got = append(got, acquired{serviceID: assignment.ServiceID, priority: assignment.Priority})
+		active = append(active, assignment.ID)
+	}
+
+	assert.Equal(t, []acquired{
+		{serviceID: grService(1), priority: timeshift.WatchPriority},
+		{serviceID: grService(0), priority: timeshift.Priority},
+		{serviceID: grService(2), priority: timeshift.Priority},
+	}, got)
+}

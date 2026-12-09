@@ -10,9 +10,13 @@ ORDER BY ct.sort_order, t.service_id;
 
 -- name: TouchTimeshiftWatch :one
 -- ライブ視聴が続いていることを記録する。視聴している間だけ録る設定が切れていれば、何も書かず、行を返さない。
--- 視聴が新しく始まったかどうかを返す。始まったら、neko に通知して、次の見直しを待たずに録り始める。
+-- 配信を今流していること (timeshift_viewers) も、holder の行として一緒に書く。
+-- neko に通知するべきかどうかを返す。視聴が新しく始まったときは、次の見直しを待たずに録り始めるため、
+-- どの tenban も流していなかったサービスを流し始めたときは、割り振りの優先度を上げるために通知する (#2664)。
 WITH previous AS (
   SELECT w.watching_until FROM timeshift_watches w WHERE w.service_id = @service_id
+), viewing AS (
+  SELECT 1 FROM timeshift_viewers v WHERE v.service_id = @service_id AND v.active_until > @now::timestamptz
 ), touched AS (
   INSERT INTO timeshift_watches (service_id, watching_until)
   SELECT s.id, @watching_until::timestamptz
@@ -21,8 +25,30 @@ WITH previous AS (
   WHERE s.id = @service_id
   ON CONFLICT (service_id) DO UPDATE SET watching_until = GREATEST(timeshift_watches.watching_until, EXCLUDED.watching_until)
   RETURNING service_id
+), viewer AS (
+  INSERT INTO timeshift_viewers (service_id, holder, active_until)
+  SELECT t.service_id, @holder::uuid, @active_until::timestamptz FROM touched t
+  ON CONFLICT (service_id, holder) DO UPDATE SET active_until = GREATEST(timeshift_viewers.active_until, EXCLUDED.active_until)
 )
-SELECT NOT EXISTS (SELECT 1 FROM previous p WHERE p.watching_until > @now::timestamptz) AS started FROM touched;
+SELECT (NOT EXISTS (SELECT 1 FROM previous p WHERE p.watching_until > @now::timestamptz) OR NOT EXISTS (SELECT 1 FROM viewing))::boolean AS started
+FROM touched;
+
+-- name: DeleteTimeshiftViewer :execrows
+-- tenban が、サービスの配信を流し終えたので、自分の行を消す。ほかの tenban の行は残す。
+DELETE FROM timeshift_viewers WHERE service_id = @service_id AND holder = @holder;
+
+-- name: DeleteStaleTimeshiftViewers :exec
+-- 期限を過ぎた行を消す。tenban が落ちて、消せなかったものである。設定が切れていれば、すべて消す。
+DELETE FROM timeshift_viewers
+WHERE active_until <= @now::timestamptz
+  OR NOT coalesce((SELECT st.timeshift_while_watching FROM system_settings st WHERE st.id = 1), false);
+
+-- name: ListViewedTimeshiftServices :many
+-- どれかの tenban が配信を今流しているサービス。視聴している間だけ録るタイムシフトの割り振りを、視聴と同じ優先度にする (#2664)。
+SELECT DISTINCT v.service_id FROM timeshift_viewers v
+JOIN system_settings st ON st.id = 1 AND st.timeshift_while_watching
+WHERE v.active_until > @now::timestamptz
+ORDER BY v.service_id;
 
 -- name: SyncWatchedTimeshiftChannels :exec
 -- 視聴が続いているサービスを、視聴している間だけ録るチャンネルとして足す。管理者が設定したチャンネルは変えない。
@@ -86,6 +112,13 @@ SELECT * FROM timeshift_assignments ORDER BY created_at, id;
 INSERT INTO timeshift_assignments (id, service_id, priority, state, generation, holder, lease_expires_at, created_at, updated_at)
 VALUES (@id, @service_id, @priority, 'waiting', 0, NULL, NULL, @now, @now);
 
+-- name: UpdateTimeshiftAssignmentPriority :execrows
+-- neko が、割り振りの優先度を変える。視聴している間だけ録るサービスの配信が終わったときと、また流し始めたとき、
+-- 視聴している間だけ録るサービスを管理者が選んだときと、その逆のときに変わる (#2664)。
+-- 録っている mikan は、優先度が変わったことを見て、ストリームを新しい優先度で開き直す。
+UPDATE timeshift_assignments SET priority = @priority, updated_at = @now
+WHERE service_id = @service_id AND priority <> @priority;
+
 -- name: DeleteTimeshiftAssignment :execrows
 -- neko が、チューナーを渡すため、またはチャンネルの設定がなくなったために、割り振りを取り消す。状態によらず消す。
 DELETE FROM timeshift_assignments WHERE service_id = @service_id;
@@ -120,6 +153,11 @@ WHERE id = @id AND generation = @generation AND holder = @holder AND state IN ('
 -- name: TimeshiftAssignmentExists :one
 -- 割り振りが残っているかどうか。neko が取り消すと、割り振りは消える。
 SELECT EXISTS (SELECT 1 FROM timeshift_assignments WHERE id = @id);
+
+-- name: GetTimeshiftAssignmentPriority :one
+-- 割り振りの今の優先度。録っている mikan が、割り振りが消えていないかと、優先度が変わっていないかを確認するのに使う。
+-- neko が取り消すと割り振りは消えるので、行を返さない。
+SELECT priority FROM timeshift_assignments WHERE id = @id;
 
 -- name: MarkTimeshiftHandover :execrows
 -- 止まる mikan が、割り振りに引き継ぎ待ちのマークを付ける (設計書 5.4)。
