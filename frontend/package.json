@@ -66,9 +66,9 @@
     "storybook": "11.0.2",
     "subset-font": "2.10.0",
     "typescript": "7.0.2",
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
     "vite-plugin-pwa": "2.0.0",
-    "vite-plus": "1.8.0",
+    "vite-plus": "1.9.0",
     "vitest": "5.1.2",
     "workbox-window": "7.4.1"
   },
