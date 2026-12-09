@@ -126,6 +126,12 @@ func TestURLSecrets(t *testing.T) {
 			want: []string{"kotatsu:p%40ss%2Fword", "p@ss/word", "p%40ss%2Fword", "p@ss%2Fword"},
 		},
 		{
+			// url.Parse は、資格を最後の @ で切る (#2723)。
+			name: "パスワードにエスケープしていない @ がある",
+			raw:  "postgres://kotatsu:ab@cdefgh@db:5432/kotatsu", whole: false,
+			want: []string{"kotatsu:ab@cdefgh", "ab@cdefgh", "ab%40cdefgh", "ab@cdefgh"},
+		},
+		{
 			name: "URL の全体も返す",
 			raw:  "https://discord.com/api/webhooks/1/token", whole: true,
 			want: []string{"https://discord.com/api/webhooks/1/token"},

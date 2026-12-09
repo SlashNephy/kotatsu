@@ -152,8 +152,14 @@ func URLSecrets(raw string, whole bool) []string {
 	if err != nil || u.User == nil {
 		return secrets
 	}
-	if userinfo, _, ok := strings.Cut(strings.TrimPrefix(raw, u.Scheme+"://"), "@"); ok {
-		secrets = append(secrets, userinfo)
+	// 資格は、url.Parse と同じく、オーソリティの最後の @ で切る。パスワードにエスケープしていない @ があっても、
+	// 資格の全体をマスクする (#2723)。
+	authority := strings.TrimPrefix(raw, u.Scheme+"://")
+	if end := strings.IndexAny(authority, "/?#"); end >= 0 {
+		authority = authority[:end]
+	}
+	if at := strings.LastIndex(authority, "@"); at >= 0 {
+		secrets = append(secrets, authority[:at])
 	}
 	if password, ok := u.User.Password(); ok {
 		secrets = append(secrets, password, url.QueryEscape(password), url.PathEscape(password))
