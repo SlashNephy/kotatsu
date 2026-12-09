@@ -56,7 +56,7 @@ func ruleInput(a *edcb.AutoAdd, services map[int64]bool) (*rule.Input, error) {
 			conditions.TimeRanges = complementTimeRanges(a.Search.Dates)
 			// 週のすべてを除くルールは、EDCB では何にも当たらない。Kotatsu の「空なら全時間帯」にはしない (#2726)。
 			if len(conditions.TimeRanges) == 0 {
-				return nil, unsupported("time ranges excluding the whole week")
+				return nil, unsupported("time ranges excluding the whole week (it matches nothing in EDCB)")
 			}
 		} else {
 			for _, d := range a.Search.Dates {
