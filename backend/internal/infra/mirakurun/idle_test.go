@@ -63,7 +63,7 @@ func TestClientOpenServiceStreamIdle(t *testing.T) {
 			server := stallingStream(t, tt.chunks, tt.interval)
 			client, err := mirakurun.New(&mirakurun.Options{URL: server.URL, StreamIdleTimeout: idle})
 			require.NoError(t, err)
-			// 見張りは、ストリームを開いたときに始まるので、その前から計測する。
+			// 見張りは最初の Read で始まるが、上限より短く閉じないことを確認するので、ストリームを開く前から計測する。
 			started := time.Now()
 			stream, err := client.OpenServiceStream(t.Context(), 3273601024, nil)
 			require.NoError(t, err)
@@ -103,6 +103,44 @@ func TestClientOpenServiceStreamEnds(t *testing.T) {
 	assert.Zero(t, n)
 	require.ErrorIs(t, err, io.EOF)
 	require.NoError(t, stream.Close())
+}
+
+// TestClientOpenServiceStreamSlowConsumer は、読む側が上限より長く読まずにいても、データが届き続けていれば、
+// 止まったとみなさないことを確認する (#2720)。録画の書き込み先が詰まると、読むのが遅れる。
+func TestClientOpenServiceStreamSlowConsumer(t *testing.T) {
+	t.Parallel()
+
+	const idle = 200 * time.Millisecond
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		flusher, _ := w.(http.Flusher)
+		packet := make([]byte, 188)
+		packet[0] = 0x47
+		for {
+			_, _ = w.Write(packet)
+			flusher.Flush()
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+	}))
+	t.Cleanup(server.Close)
+	client, err := mirakurun.New(&mirakurun.Options{URL: server.URL, StreamIdleTimeout: idle})
+	require.NoError(t, err)
+	stream, err := client.OpenServiceStream(t.Context(), 3273601024, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = stream.Close() })
+
+	buf := make([]byte, 188)
+	_, err = stream.Read(buf)
+	require.NoError(t, err)
+	time.Sleep(3 * idle)
+	for range 5 {
+		_, err = stream.Read(buf)
+		require.NoError(t, err)
+	}
 }
 
 func TestClientOpenServiceStreamOpenTimeout(t *testing.T) {

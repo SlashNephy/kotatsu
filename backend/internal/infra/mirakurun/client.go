@@ -394,7 +394,8 @@ func (c *Client) ServiceLogo(ctx context.Context, serviceID int64) ([]byte, erro
 }
 
 // openStream は、ストリームのリクエストを送り、2xx なら本文を返す。
-// 本文は、データが idleTimeout の間届かなければ閉じ、tunerserver.ErrStreamStalled を返す。接続を保ったまま送らなくなったことに気づくため (#537)。
+// 本文は、Read で待つ間にデータが idleTimeout の間届かなければ閉じ、tunerserver.ErrStreamStalled を返す。接続を保ったまま送らなくなったことに
+// 気づくため (#537)。読む側が Read を呼ばない間は数えない (#2720)。
 // idleTimeout が 0 なら見張らない。イベントストリームは、変化がなければ何分でも黙るので、黙っても止まったとはみなせない (#954)。
 // 応答の先頭が openTimeout までに届かなければ、要求をやめて tunerserver.ErrStreamOpenTimeout を返す (#412)。
 // ストリームは何時間も続くので、要求全体には期限を付けず、応答の先頭を待つ間だけ見張る。
