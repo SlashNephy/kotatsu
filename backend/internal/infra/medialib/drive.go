@@ -511,14 +511,17 @@ func (s *driveSearch) sameNameSegments(
 	for {
 		segments := sameNameSegments(name, same, taken)
 		candidates := slices.Sorted(maps.Keys(segments))
-		found, err := s.library.drive.api.NamedChildren(ctx, map[string][]string{parent: candidates}, s.library.folder.DriveID)
-		if err != nil {
-			return nil, driveError(err)
-		}
 		counts := map[string]int{}
-		for _, f := range found {
-			if visible(f) && slices.Contains(f.Parents, parent) {
-				counts[segmentName(f.Name)]++
+		// 同じ名前が多く並ぶときも、Drive API が拒否しない長さに分けて問い合わせる。
+		for batch := range nameBatches(map[string][]string{parent: candidates}) {
+			found, err := s.library.drive.api.NamedChildren(ctx, batch, s.library.folder.DriveID)
+			if err != nil {
+				return nil, driveError(err)
+			}
+			for _, f := range found {
+				if visible(f) && slices.Contains(f.Parents, parent) {
+					counts[segmentName(f.Name)]++
+				}
 			}
 		}
 		collided := false

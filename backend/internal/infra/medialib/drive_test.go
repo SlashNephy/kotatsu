@@ -520,16 +520,19 @@ func TestDriveSameNamesCollideWithLiteralName(t *testing.T) {
 	httpServer := httptest.NewServer(server.Handler())
 	t.Cleanup(httpServer.Close)
 	client := googledrive.NewClient(httpServer.Client(), httpServer.URL, &driveTokens{server: server, token: ""})
-	drive := medialib.NewDrive(client, googletest.NewScope(&medialib.DriveFolder{ID: folderID, DriveID: "", Library: videosLibrary}), time.Now)
+	api := &countingDriveAPI{DriveAPI: client, mu: sync.Mutex{}, calls: map[string]int{}}
+	drive := medialib.NewDrive(api, googletest.NewScope(&medialib.DriveFolder{ID: folderID, DriveID: "", Library: videosLibrary}), time.Now)
 	library, ok := drive.Lookup(videosLibrary)
 	require.True(t, ok)
 	searcher, ok := library.(medialib.Searcher)
 	require.True(t, ok)
 
-	listed, err := library.List(t.Context(), "")
-	require.NoError(t, err)
-	// 名前で探すと、再生できる拡張子のもの (同じ名前の 2 つ) だけを見つける。
+	// 一覧を先に取ると、名前で探すときにその一覧を使うので、先に探す。名前で探すと、再生できる拡張子のもの (同じ名前の 2 つ) だけを
+	// 見つける。同じ名前を問い合わせた後、付けた名前と同じ名前のファイルがあるかを問い合わせ、あったので長くして問い合わせ直す。
 	found, _, err := searcher.Search(t.Context(), "", "dup", 10)
+	require.NoError(t, err)
+	assert.Equal(t, 3, api.calls["NamedChildren"])
+	listed, err := library.List(t.Context(), "")
 	require.NoError(t, err)
 
 	tests := []struct {
