@@ -13,7 +13,7 @@ import (
 // fileMode は、バックアップのファイルの許可。バックアップには秘密情報が入るので、持ち主だけが読めるようにする。
 const backupFileMode = 0o600
 
-// WriteFile は、Write の出力を path に書く。path と同じディレクトリの一時ファイルに書き、書き終えたら path に名前を変える。
+// WriteFile は、Write の出力を path に書く。path と同じディレクトリの一時ファイルに書き、書き終えたら path に置く (publish)。
 // 途中で失敗したら、一時ファイルを消す。path が既にあれば、上書きせずに誤りにする。
 // 一時ファイルの名前は . で始めるので、古いファイルを消すとき (Prune) に、書きかけのファイルを選ばない。
 func WriteFile(ctx context.Context, opts *WriteOptions, path string, recipients []age.Recipient) (*WriteResult, error) {
@@ -65,7 +65,11 @@ func publish(tmp, path string) error {
 	case errors.Is(err, os.ErrExist):
 		return fmt.Errorf("the backup file %s already exists", path)
 	}
-	if _, err := os.Lstat(path); err == nil {
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		if err != nil {
+			return fmt.Errorf("failed to check the backup file %s: %w", path, err)
+		}
+
 		return fmt.Errorf("the backup file %s already exists", path)
 	}
 	if err := os.Rename(tmp, path); err != nil {
