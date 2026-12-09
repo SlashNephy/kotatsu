@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -43,10 +44,33 @@ func WriteFile(ctx context.Context, opts *WriteOptions, path string, recipients 
 	if err := tmp.Close(); err != nil {
 		return nil, fmt.Errorf("failed to close the backup file: %w", err)
 	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		return nil, fmt.Errorf("failed to rename the backup file: %w", err)
+	if err := publish(tmp.Name(), path); err != nil {
+		return nil, err
 	}
 	ok = true
 
 	return result, nil
+}
+
+// publish は、書き終えた一時ファイル tmp を path に置く。確認してから置くまでの間に、ほかの書き手が path に作ったファイルを
+// 上書きしないよう、ハードリンクで path を作り (あれば失敗する)、一時ファイルの名前を消す (#2724)。
+// ハードリンクを作れないファイルシステムでは、確認してから名前を変えて置く。
+func publish(tmp, path string) error {
+	err := os.Link(tmp, path)
+	switch {
+	case err == nil:
+		_ = os.Remove(tmp)
+
+		return nil
+	case errors.Is(err, os.ErrExist):
+		return fmt.Errorf("the backup file %s already exists", path)
+	}
+	if _, err := os.Lstat(path); err == nil {
+		return fmt.Errorf("the backup file %s already exists", path)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return fmt.Errorf("failed to rename the backup file: %w", err)
+	}
+
+	return nil
 }
