@@ -114,12 +114,10 @@ function WindowRow({
           // 始まりから終わりへ移る間は保存しない。保存すると読み直した値で欄を作り直し、打っている途中の終わりを失うため。
           // 2 つの欄の外へフォーカスが出たときに、まとめて保存する。
           onBlur={(event) => {
-            if (
-              !(
-                event.relatedTarget instanceof Node &&
-                event.currentTarget.contains(event.relatedTarget)
-              )
-            ) {
+            if (!(
+              event.relatedTarget instanceof Node &&
+              event.currentTarget.contains(event.relatedTarget)
+            )) {
               saveTimes();
             }
           }}
