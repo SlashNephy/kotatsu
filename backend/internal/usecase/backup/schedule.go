@@ -154,7 +154,7 @@ func ParseRecipient(key string) (age.Recipient, error) {
 
 		return recipient, nil
 	}
-	// 秘密鍵 (AGE-SECRET-KEY-...) を渡されても、エラーに鍵を含めない。age の関数は、読めない鍵をエラーに含める。
+	// 秘密鍵 (AGE-SECRET-KEY-...) を渡されても、渡された値をエラーに含めない。age の関数は、読めない値をエラーに含める。
 	if !strings.HasPrefix(key, "age1") {
 		return nil, errUnknownRecipient
 	}
