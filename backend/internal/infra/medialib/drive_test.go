@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -497,6 +499,67 @@ func TestDriveSearchSameFolderNames(t *testing.T) {
 		assert.Equal(t, entry.Name, stat.Name)
 	}
 	assert.ElementsMatch(t, []string{seasonName + "~seasonaaa1/" + episodeName, seasonName + "~seasonaaa2/" + episodeName}, paths)
+}
+
+// TestDriveSameNamesCollideWithLiteralName は、同じ名前が並ぶときに付ける「名前~ID の先頭」が、ほかのファイルの名前そのものと
+// 同じになるとき、ID の先頭を長くして、一覧でも名前で探しても、どのファイルも別のパスで開けることを確認する (#2728)。
+func TestDriveSameNamesCollideWithLiteralName(t *testing.T) {
+	t.Parallel()
+	const name = "dup.ts"
+	server := googletest.New("client", "secret")
+	server.AddFile(&googletest.File{ID: folderID, Name: videosName, MIMEType: googletest.FolderMIMEType, Parent: googletest.MyDriveID})
+	files := []*googletest.File{
+		{ID: "dupaaa1111", Name: name, MIMEType: tsMime, Parent: folderID, Content: []byte("1")},
+		{ID: "dupbbb2222", Name: name, MIMEType: tsMime, Parent: folderID, Content: []byte("22")},
+		// 1 つ目の「名前~ID の先頭 6 文字」と同じ名前のファイル。
+		{ID: "literal333", Name: name + "~dupaaa", MIMEType: tsMime, Parent: folderID, Content: []byte("333")},
+	}
+	for _, f := range files {
+		server.AddFile(f)
+	}
+	httpServer := httptest.NewServer(server.Handler())
+	t.Cleanup(httpServer.Close)
+	client := googledrive.NewClient(httpServer.Client(), httpServer.URL, &driveTokens{server: server, token: ""})
+	drive := medialib.NewDrive(client, googletest.NewScope(&medialib.DriveFolder{ID: folderID, DriveID: "", Library: videosLibrary}), time.Now)
+	library, ok := drive.Lookup(videosLibrary)
+	require.True(t, ok)
+	searcher, ok := library.(medialib.Searcher)
+	require.True(t, ok)
+
+	listed, err := library.List(t.Context(), "")
+	require.NoError(t, err)
+	// 名前で探すと、再生できる拡張子のもの (同じ名前の 2 つ) だけを見つける。
+	found, _, err := searcher.Search(t.Context(), "", "dup", 10)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name      string
+		entries   []*medialib.Entry
+		wantSizes []int64
+	}{
+		{name: "一覧", entries: listed, wantSizes: []int64{1, 2, 3}},
+		{name: "名前で探す", entries: found, wantSizes: []int64{1, 2}},
+	}
+	listedPaths := make([]string, 0, len(listed))
+	for _, entry := range listed {
+		listedPaths = append(listedPaths, entry.Path)
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			sizes := map[string]int64{}
+			for _, entry := range tt.entries {
+				// どのパスも、そのファイルを開ける (大きさでファイルを見分ける)。名前で探しても、一覧と同じパスにする。
+				stat, err := library.Stat(t.Context(), entry.Path)
+				require.NoError(t, err)
+				assert.Equal(t, entry.Size, stat.Size, entry.Path)
+				assert.Contains(t, listedPaths, entry.Path)
+				sizes[entry.Path] = entry.Size
+			}
+			assert.ElementsMatch(t, tt.wantSizes, slices.Collect(maps.Values(sizes)))
+		})
+	}
 }
 
 // TestDriveRead は、ファイルを途中から読めることと、続きを読むなら開いた本文を使い回すことを確認する。

@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"iter"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -485,12 +486,51 @@ func (s *driveSearch) name(ctx context.Context, hits []*driveHit) error {
 						same = append(same, f)
 					}
 				}
-				s.remember(parent, driveSegments(same))
+				segments, err := s.sameNameSegments(ctx, parent, segmentName(name), same)
+				if err != nil {
+					return err
+				}
+				s.remember(parent, segments)
 			}
 		}
 	}
 
 	return nil
+}
+
+// sameNameSegments は、親のフォルダ parent の中の、名前が name のもの same のセグメントを、一覧 (driveSegments) と同じく決める。
+// 同じ名前が並ぶときは、付けた「名前~ID の先頭」と同じ名前のファイルが、親のフォルダに 1 つだけあるかを問い合わせ、あれば ID の先頭を
+// 長くする (#2728)。親のフォルダの内容をすべては取得しないので、一覧で名前そのものをセグメントにするものだけを、ここで問い合わせる。
+func (s *driveSearch) sameNameSegments(
+	ctx context.Context, parent, name string, same []*googledrive.File,
+) (map[string]*googledrive.File, error) {
+	if len(same) < 2 {
+		return driveSegments(same), nil
+	}
+	taken := map[string]bool{}
+	for {
+		segments := sameNameSegments(name, same, taken)
+		candidates := slices.Sorted(maps.Keys(segments))
+		found, err := s.library.drive.api.NamedChildren(ctx, map[string][]string{parent: candidates}, s.library.folder.DriveID)
+		if err != nil {
+			return nil, driveError(err)
+		}
+		counts := map[string]int{}
+		for _, f := range found {
+			if visible(f) && slices.Contains(f.Parents, parent) {
+				counts[segmentName(f.Name)]++
+			}
+		}
+		collided := false
+		for _, candidate := range candidates {
+			if counts[candidate] == 1 && !taken[candidate] {
+				taken[candidate], collided = true, true
+			}
+		}
+		if !collided {
+			return segments, nil
+		}
+	}
 }
 
 // wanted は、ファイル hits の、探したフォルダから親までの階層のうち、同じ名前のものを問い合わせて決めるものを、親のフォルダの ID から
@@ -622,12 +662,20 @@ func (l *DriveLibrary) resolve(ctx context.Context, p string) (*googledrive.File
 }
 
 // driveSegments は、フォルダの内容から、セグメントの名前と子の対応を作る。ふだんは名前 (/ と \ を置き換えたもの) にし、同じ名前が並ぶときだけ、
-// 名前の後ろに ~ と、並んだもの同士で重ならない長さの ID の先頭を付ける。
+// 名前の後ろに ~ と、並んだもの同士で重ならない長さの ID の先頭を付ける。付けた名前が、ほかのファイルの名前そのものと同じになるなら、
+// ID の先頭を長くする (#2728)。
 func driveSegments(children []*googledrive.File) map[string]*googledrive.File {
 	groups := map[string][]*googledrive.File{}
 	for _, child := range children {
 		name := segmentName(child.Name)
 		groups[name] = append(groups[name], child)
+	}
+	// 名前そのものをセグメントにするのは、同じ名前が並ばないものだけ。
+	taken := map[string]bool{}
+	for name, group := range groups {
+		if len(group) == 1 {
+			taken[name] = true
+		}
 	}
 	segments := make(map[string]*googledrive.File, len(children))
 	for name, group := range groups {
@@ -636,22 +684,31 @@ func driveSegments(children []*googledrive.File) map[string]*googledrive.File {
 
 			continue
 		}
-		size := minDriveIDPrefix
-		for ; ; size++ {
-			seen := map[string]bool{}
-			unique := true
-			for _, child := range group {
-				prefix := child.ID[:min(size, len(child.ID))]
-				unique = unique && !seen[prefix]
-				seen[prefix] = true
-			}
-			if unique || slices.ContainsFunc(group, func(c *googledrive.File) bool { return size >= len(c.ID) }) {
-				break
-			}
-		}
+		maps.Copy(segments, sameNameSegments(name, group, taken))
+	}
+
+	return segments
+}
+
+// sameNameSegments は、同じ名前 name の group に、名前の後ろに ~ と ID の先頭を付けたセグメントを返す。ID の先頭は、並んだもの同士で
+// 重ならず、付けた名前が taken (ほかのファイルの名前そのもの) に当たらない長さにする。
+func sameNameSegments(name string, group []*googledrive.File, taken map[string]bool) map[string]*googledrive.File {
+	size := minDriveIDPrefix
+	for ; ; size++ {
+		seen := map[string]bool{}
+		unique := true
 		for _, child := range group {
-			segments[name+driveIDSeparator+child.ID[:min(size, len(child.ID))]] = child
+			prefix := child.ID[:min(size, len(child.ID))]
+			unique = unique && !seen[prefix] && !taken[name+driveIDSeparator+prefix]
+			seen[prefix] = true
 		}
+		if unique || slices.ContainsFunc(group, func(c *googledrive.File) bool { return size >= len(c.ID) }) {
+			break
+		}
+	}
+	segments := make(map[string]*googledrive.File, len(group))
+	for _, child := range group {
+		segments[name+driveIDSeparator+child.ID[:min(size, len(child.ID))]] = child
 	}
 
 	return segments
