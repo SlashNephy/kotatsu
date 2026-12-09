@@ -400,12 +400,17 @@ func (s *Store) PoolTotalSpace(poolID string) (uint64, error) {
 // プールの中に限って消すので、シンボリックリンクをたどってプールの外を消すことはない (#2721)。
 func (s *Store) Remove(poolID, rel string, fileID uuid.UUID) error {
 	root, err := s.openPool(poolID, rel)
-	if err != nil {
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		// プールのディレクトリがなければ、消すファイルもない。生成物のディレクトリは消す。
+		root = nil
+	case err != nil:
 		return err
-	}
-	defer root.Close()
-	if err := root.Remove(rel); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("failed to remove a file in pool %s: %w", poolID, err)
+	default:
+		defer root.Close()
+		if err := root.Remove(rel); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("failed to remove a file in pool %s: %w", poolID, err)
+		}
 	}
 	if _, mounted := s.mounts[DataPoolID]; mounted && fileID != uuid.Nil() {
 		if err := s.RemoveSegmentDir(fileID); err != nil {
@@ -414,7 +419,9 @@ func (s *Store) Remove(poolID, rel string, fileID uuid.UUID) error {
 	}
 	// ファイル名のテンプレートで掘ったディレクトリが空になれば、プールの直下まで遡って消す。
 	// 消せなければ (空でないか、ほかの理由で)、そこで止める。録画のファイルは消せているので、エラーにはしない。
-	removeEmptyParents(root, rel)
+	if root != nil {
+		removeEmptyParents(root, rel)
+	}
 
 	return nil
 }

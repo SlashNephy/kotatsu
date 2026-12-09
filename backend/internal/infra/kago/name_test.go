@@ -383,6 +383,21 @@ func TestRemoveDoesNotFollowSymlinksOutOfThePool(t *testing.T) {
 	}
 }
 
+// TestRemoveWithoutPoolDirectory は、プールのディレクトリがなくても、ファイルがないものとして、生成物のディレクトリを消すことを確認する。
+func TestRemoveWithoutPoolDirectory(t *testing.T) {
+	t.Parallel()
+
+	dataRoot := t.TempDir()
+	store := kago.New(map[string]string{poolMain: filepath.Join(t.TempDir(), "missing")}, nil).WithDataDir(dataRoot)
+	fileID := uuid.New()
+	segmentDir, err := store.CreateSegmentDir(fileID)
+	require.NoError(t, err)
+
+	require.NoError(t, store.Remove(poolMain, "GR/"+fileName, fileID))
+	_, err = os.Stat(filepath.Join(dataRoot, segmentDir.Path))
+	assert.ErrorIs(t, err, os.ErrNotExist)
+}
+
 // TestRemoveKeepsDirectoriesInTheSegmentDir は、生成物のディレクトリの中にディレクトリがあれば、
 // 生成物のディレクトリではないとみなし、内容ごと消さないことを確認する。
 func TestRemoveKeepsDirectoriesInTheSegmentDir(t *testing.T) {
