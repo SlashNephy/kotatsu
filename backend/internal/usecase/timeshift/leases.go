@@ -35,7 +35,7 @@ func (l *leases) Channel() string {
 
 func (l *leases) Acquire(ctx context.Context, holder uuid.UUID, now, expiresAt time.Time, active []uuid.UUID) (*recording.Assignment, bool, error) {
 	row, err := sqlc.New(l.pool).AcquireTimeshiftAssignment(ctx, sqlc.AcquireTimeshiftAssignmentParams{
-		Holder: &holder, ExpiresAt: &expiresAt, Now: now, Active: active,
+		Holder: &holder, ExpiresAt: &expiresAt, Now: now, Active: active, DeferredAfter: now.Add(-recording.PeerPreferenceWait),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
