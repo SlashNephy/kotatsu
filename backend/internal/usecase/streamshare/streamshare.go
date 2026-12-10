@@ -111,8 +111,9 @@ type shared struct {
 	cancel   context.CancelFunc
 	subs     map[*subscriber]int
 	priority int
-	// userID は、最後に開いた上流のチューナーの利用者の ID。
-	userID string
+	// userID は、最後に開いた上流のチューナーの利用者の ID。fromUserID は、つなぎ替える前の上流のもの。
+	userID     string
+	fromUserID string
 	// splicing は、priority で開いた上流へつなぎ替えている途中かどうか。from は、つなぎ替える前の上流の優先度。
 	splicing      bool
 	from          int
@@ -138,48 +139,54 @@ func (s *Streams) OpenServiceStream(ctx context.Context, serviceID int64, opts *
 	}
 	key := streamKey{serviceID: serviceID, decode: o.Decode}
 	lock := s.keyLock(key)
-	lock.Lock()
-	defer lock.Unlock()
-
 	for {
-		s.mu.Lock()
-		sh := s.streams[key]
-		if sh == nil {
-			s.mu.Unlock()
-
-			return s.start(ctx, key, &o)
+		lock.Lock()
+		sub, wait, err := s.tryOpen(ctx, key, &o)
+		lock.Unlock()
+		if wait == nil {
+			return sub, err
 		}
-		if sh.closing {
-			s.mu.Unlock()
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-sh.done:
-			}
-
-			continue
+		// 待つ間は key の排他を放す。見張りが優先度を変えるのに、同じ排他を取るためである。
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-wait:
 		}
-		if sh.splicing {
-			// つなぎ替えている途中なら、終わるのを待ってから決める。見張りが SpliceTimeout で打ち切るので、長くは待たない。
-			spliced := sh.spliced
-			s.mu.Unlock()
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-spliced:
-			}
+	}
+}
 
-			continue
-		}
-		if o.Priority <= sh.priority {
-			sub := s.join(ctx, sh, o.Priority, sh.userID)
-			s.mu.Unlock()
+// tryOpen は、key の上流の受け手を返す。上流を閉じている途中か、opts の優先度より低い優先度へつなぎ替えている途中なら、
+// 受け手を返さずに、それが終わったら閉じるチャネルを返す。key の排他を取ってから呼ぶ。
+func (s *Streams) tryOpen(ctx context.Context, key streamKey, opts *tunerserver.StreamOptions) (io.ReadCloser, <-chan struct{}, error) {
+	s.mu.Lock()
+	sh := s.streams[key]
+	switch {
+	case sh == nil:
+		s.mu.Unlock()
+		sub, err := s.start(ctx, key, opts)
 
-			return sub, nil
-		}
+		return sub, nil, err
+	case sh.closing:
 		s.mu.Unlock()
 
-		return s.upgrade(ctx, sh, &o)
+		return nil, sh.done, nil
+	case opts.Priority <= sh.priority:
+		// つなぎ替えている途中でも、つなぎ替える先の優先度で足りれば加わる。上流が詰まってつなぎ替えが進まなくても、待たせないためである。
+		sub := s.join(ctx, sh, opts.Priority, sh.userID)
+		s.mu.Unlock()
+
+		return sub, nil, nil
+	case sh.splicing:
+		// より高い優先度が要るが、つなぎ替えている途中なので、終わるのを待ってから開く。見張りが SpliceTimeout で打ち切る。
+		spliced := sh.spliced
+		s.mu.Unlock()
+
+		return nil, spliced, nil
+	default:
+		s.mu.Unlock()
+		sub, err := s.upgrade(ctx, sh, opts)
+
+		return sub, nil, err
 	}
 }
 
@@ -264,7 +271,7 @@ func (s *Streams) begin(
 		open: func(abort context.Context, priority int) (io.ReadCloser, error) {
 			return s.openDetached(abort, base, key.serviceID, &tunerserver.StreamOptions{Decode: key.decode, Priority: priority})
 		},
-		userID: userIDOf(upstream), splicing: false, from: priority, spliceStarted: time.Time{}, spliceFailed: false, spliced: closed,
+		userID: userIDOf(upstream), fromUserID: "", splicing: false, from: priority, spliceStarted: time.Time{}, spliceFailed: false, spliced: closed,
 		retryAt: time.Time{}, closing: false, wake: make(chan struct{}, 1), done: make(chan struct{}), doneOnce: sync.Once{},
 	}
 	sh.splicer = tssplice.New(upstream, &tssplice.Options{OnFailure: func(err error) { s.spliceFailed(sh, err) }})
@@ -314,7 +321,7 @@ func (s *Streams) upgrade(ctx context.Context, sh *shared, opts *tunerserver.Str
 // offer は、priority で開いた upstream へ、つなぎ替え始める。mu を取ってから呼ぶ。
 func (s *Streams) offer(sh *shared, upstream io.ReadCloser, priority int) {
 	sh.splicer.Offer(upstream)
-	sh.from, sh.priority = sh.priority, priority
+	sh.from, sh.priority, sh.fromUserID = sh.priority, priority, sh.userID
 	sh.splicing, sh.spliceStarted, sh.spliceFailed = true, s.clock.Now(), false
 	sh.spliced = make(chan struct{})
 	if id := userIDOf(upstream); id != "" {
@@ -512,16 +519,18 @@ func (s *Streams) check(ctx context.Context, sh *shared) {
 		switch {
 		case !sh.splicer.Pending():
 			if sh.spliceFailed {
-				sh.priority, sh.retryAt = sh.from, now.Add(s.opts.RetryInterval)
+				sh.priority, sh.userID, sh.retryAt = sh.from, sh.fromUserID, now.Add(s.opts.RetryInterval)
 			}
 			sh.splicing = false
 			close(sh.spliced)
 		case !now.Before(sh.spliceStarted.Add(s.opts.SpliceTimeout)):
 			s.logger.Warn("could not find where to splice the shared stream; switching to the start of the new one",
 				slog.Int64("service_id", sh.key.serviceID), slog.Int("priority", sh.priority))
-			// 前の上流を閉じれば、読み込みのループが新しい上流の初めへ移る。次の確認で、つなぎ替えを終えたとみなす。
-			sh.splicer.Abandon()
+			// 前の上流を閉じれば、読み込みのループが新しい上流へ移る。次の確認で、つなぎ替えを終えたとみなす。
+			// 上流を閉じるのを、mu を持ったまま待たない。
+			splicer := sh.splicer
 			s.mu.Unlock()
+			splicer.Abandon()
 
 			return
 		default:
@@ -556,22 +565,24 @@ func (s *Streams) reprioritize(ctx context.Context, sh *shared) {
 	s.mu.Unlock()
 	upstream, err := sh.open(ctx, desired)
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if err != nil {
 		if !sh.closing {
 			sh.retryAt = s.clock.Now().Add(s.opts.RetryInterval)
 			s.logger.Warn("failed to open the shared stream with the new priority; retrying",
 				slog.Int64("service_id", sh.key.serviceID), slog.Int("from", sh.priority), slog.Int("to", desired), slog.Any("error", err))
 		}
+		s.mu.Unlock()
 
 		return
 	}
 	if sh.closing {
+		s.mu.Unlock()
 		_ = upstream.Close()
 
 		return
 	}
 	s.offer(sh, upstream, desired)
+	s.mu.Unlock()
 }
 
 // highest は、受け手の最も高い優先度を返す。受け手がいなければ false を返す。

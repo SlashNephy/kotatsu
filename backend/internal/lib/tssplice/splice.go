@@ -94,7 +94,9 @@ func New(stream io.ReadCloser, opts *Options) *Splicer {
 // その代わり、前のストリームの続きとの間に、穴ができうる。つなぎ目を探していなければ、何もしない。
 func (s *Splicer) Abandon() {
 	s.mu.Lock()
-	current, pending := s.current, s.next != nil
+	// 2 度目からは、前のストリームをもう閉じたので何もしない。
+	pending := s.next != nil && !s.abandoned
+	current := s.current
 	if pending {
 		s.abandoned, s.abandonedAt = true, s.next.packets()
 	}
@@ -198,11 +200,12 @@ func (s *Splicer) settle(current io.ReadCloser, next *bufferedStream, readErr er
 		if s.opts.OnFailure == nil {
 			return errors.Join(ErrFailed, err)
 		}
+		// つなぎ目を探すのをやめる前に知らせる。Pending が偽になったのを見た側が、失敗したことを読めるようにするためである。
+		s.opts.OnFailure(err)
 		if !s.dropNext(next) {
 			// 見張りが閉じた。
 			return io.ErrClosedPipe
 		}
-		s.opts.OnFailure(err)
 
 		return readErr
 	}
@@ -234,7 +237,7 @@ func (s *Splicer) dropNext(next *bufferedStream) bool {
 
 		return false
 	}
-	s.next = nil
+	s.next, s.abandoned = nil, false
 	s.mu.Unlock()
 	_ = next.Close()
 	s.tail = s.tail[:0]

@@ -515,3 +515,61 @@ func TestStreamsClosesOnContextDone(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	require.Eventually(t, tuner.stream(0).isClosed, time.Second, time.Millisecond)
 }
+
+// TestStreamsJoinsWhileSplicing は、つなぎ替えている途中でも、つなぎ替える先の優先度で足りる受け手は、待たずに加わることを確認する。
+// 受け手が全員詰まって上流を読むのを待っている間は、つなぎ替えが進まないので、待たせると開けない。
+func TestStreamsJoinsWhileSplicing(t *testing.T) {
+	t.Parallel()
+
+	tuner, s := newStreams(t, &streamshare.Options{
+		SubscriberBufferSize: 50 * ts.PacketSize, SpliceTimeout: time.Hour, Tick: 5 * time.Millisecond, RetryInterval: time.Hour,
+	})
+	open(t, s, -1)
+	tuner.emit(500)
+	// 配信が受け手を待つまで待つ。
+	time.Sleep(20 * time.Millisecond)
+	open(t, s, 2)
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	sub, err := s.OpenServiceStream(ctx, 1, &tunerserver.StreamOptions{Decode: true, Priority: 2})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sub.Close() })
+	assert.Equal(t, []int{-1, 2}, tuner.openedPriorities())
+}
+
+// TestStreamsKeepsPreviousWhenSpliceFails は、新しい上流がつなぎ目の前に切れたら、前の上流を読み続け、優先度とチューナーの利用者の ID を
+// 前の上流のものに戻すことを確認する。後から加わる受け手が、閉じた上流の ID を受け取らないためである。
+func TestStreamsKeepsPreviousWhenSpliceFails(t *testing.T) {
+	t.Parallel()
+
+	tuner, s := newStreams(t, &streamshare.Options{
+		SubscriberBufferSize: 0, SpliceTimeout: time.Hour, Tick: 5 * time.Millisecond, RetryInterval: time.Hour,
+	})
+	timeshift := open(t, s, -1)
+	tuner.emit(50)
+	got := readPackets(t, timeshift, 50)
+	recording := open(t, s, 2)
+	upgraded := tuner.stream(1)
+	upgraded.mu.Lock()
+	upgraded.err = errors.New("cut")
+	upgraded.cond.Broadcast()
+	upgraded.mu.Unlock()
+	// 録画の受け手は、新しい上流が切れても、前の上流から受け取り続ける。
+	for range 20 {
+		tuner.emit(10)
+		got = append(got, readPackets(t, timeshift, 10)...)
+		readPackets(t, recording, 10)
+	}
+	assertBroadcast(t, got, 0)
+
+	require.Eventually(t, func() bool {
+		sub, err := s.OpenServiceStream(t.Context(), 1, &tunerserver.StreamOptions{Decode: true, Priority: -1})
+		require.NoError(t, err)
+		defer func() { _ = sub.Close() }()
+		identified, ok := sub.(tunerserver.TunerUserIdentifier)
+
+		return ok && identified.TunerUserID() == "user-0"
+	}, time.Second, 5*time.Millisecond, "a new subscriber got the tuner user ID of the closed upstream")
+	assert.False(t, tuner.stream(0).isClosed())
+}
