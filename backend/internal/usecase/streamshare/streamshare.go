@@ -402,7 +402,7 @@ func (s *Streams) watch(sh *shared) {
 	}
 }
 
-// check は、つなぎ替えを終えたかを確かめ、上流の優先度が受け手の最も高い優先度と違えば、その優先度で上流を開き直す。
+// check は、つなぎ替えを終えたかを確認し、上流の優先度が受け手の最も高い優先度と違えば、その優先度で上流を開き直す。
 func (s *Streams) check(sh *shared) {
 	s.mu.Lock()
 	if sh.closing {
