@@ -200,7 +200,7 @@ func (s *Splicer) settle(current io.ReadCloser, next *bufferedStream, readErr er
 		if s.opts.OnFailure == nil {
 			return errors.Join(ErrFailed, err)
 		}
-		// つなぎ目を探すのをやめる前に知らせる。Pending が偽になったのを見た側が、失敗したことを読めるようにするためである。
+		// つなぎ目を探すのをやめる前に通知する。Pending が偽になったのを見た側が、失敗したことを読めるようにするためである。
 		s.opts.OnFailure(err)
 		if !s.dropNext(next) {
 			// 見張りが閉じた。
