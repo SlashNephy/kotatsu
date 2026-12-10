@@ -262,7 +262,7 @@ RUN <<EOF
 EOF
 
 # ffmpeg のイメージのベース。シェルも apt もなく、OpenSSL も含まない (#2508)。
-FROM gcr.io/distroless/base-nossl-debian13:nonroot@sha256:4006ac92504be607b70de01d1f64f38288c69fcd8faa820f6d3aed266ea32ac5 AS distroless-base
+FROM gcr.io/distroless/base-nossl-debian13:nonroot@sha256:a6d287ece9070d33e24682f426e24c95f3ee30ca5a5ffc0826d6be87aba0441b AS distroless-base
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 AS static
 COPY --from=build /out/kotatsu /usr/local/bin/kotatsu
