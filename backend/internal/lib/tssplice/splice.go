@@ -1,4 +1,5 @@
-package timeshift
+// Package tssplice は、同じサービスを別に開いた 2 つのストリームを、途切れも重なりもなくつなぎ替える (設計書 5.7、#2664)。
+package tssplice
 
 import (
 	"errors"
@@ -6,14 +7,11 @@ import (
 	"hash/fnv"
 	"io"
 	"sync"
-	"time"
 
 	"github.com/SlashNephy/kotatsu/internal/lib/ts"
 )
 
 const (
-	// DefaultSpliceTimeout は、優先度を変えて開いたストリームへのつなぎ目を探す長さ (付録 A)。過ぎたら、前のストリームを閉じて開き直す。
-	DefaultSpliceTimeout = 10 * time.Second
 	// spliceKeyPackets は、つなぎ目を探すときに照合する、前のストリームの最後のパケットの数。
 	spliceKeyPackets = 32
 	// maxSpliceBuffer は、つなぎ目が見つかるまで、新しいストリームをバッファに置く上限。地上波の 1 秒は約 2 MB である。
@@ -22,30 +20,42 @@ const (
 	maxHandedOverBuffer = 4 << 20
 	// spliceReadSize は、新しいストリームを 1 回に読む長さ。
 	spliceReadSize = 64 << 10
+	// readPackets は、前のストリームを 1 回に読む TS パケットの数。
+	readPackets = 256
 	// patPID は、PAT の PID。
 	patPID = 0
 )
 
-// errSpliceFailed は、優先度を変えて開いたストリームへ、つなぎ目を見つけられなかったこと。前のストリームを閉じて、開き直す。
-var errSpliceFailed = errors.New("failed to splice the timeshift stream reopened with the new priority")
+// ErrFailed は、新しく開いたストリームへ、つなぎ目を見つけられなかったこと。前のストリームを閉じて、開き直す。
+var ErrFailed = errors.New("failed to splice the stream into the newly opened one")
 
 // errPreviousEnded は、つなぎ目を見つける前に前のストリームが切れたので、新しいストリームの初めへ移ったこと。Read は返さない。
-var errPreviousEnded = errors.New("the previous timeshift stream ended before splicing")
+var errPreviousEnded = errors.New("the previous stream ended before splicing")
 
 // errSpliceBufferFull は、つなぎ目が見つかる前に、新しいストリームのバッファの上限を超えたこと。
-var errSpliceBufferFull = errors.New("the stream reopened with the new priority exceeded the splice buffer")
+var errSpliceBufferFull = errors.New("the newly opened stream exceeded the splice buffer")
 
-// splicer は、録っているストリームを、優先度を変えて開き直したストリームへ、途切れさせずにつなぎ替える (設計書 5.7、#2664)。
+// Options は Splicer の設定。
+type Options struct {
+	// OnFailure を渡すと、新しいストリームが、つなぎ目を見つける前に切れたか、バッファの上限を超えたとき、Read に ErrFailed を返さず、
+	// 新しいストリームを閉じて、前のストリームを読み続ける。そのうえで、OnFailure に理由を渡す。読み込みのループから呼ぶ。
+	OnFailure func(err error)
+}
+
+// Splicer は、読んでいるストリームを、同じサービスを別に開いたストリームへ、途切れさせずにつなぎ替える (設計書 5.7、#2664)。
 // チューナーサーバーは、同じチャンネルのストリームを 1 つのチューナーで流すので、2 つのストリームは同じ並びのパケットを流す。
 // ストリームごとに作り直す PAT の continuity_counter だけが違う。そこで、新しいストリームを開いてバッファに読み込みながら、前のストリームを読み続け、
 // 前のストリームが最後に書いたパケットの並びを新しいストリームの中に見つけたら、その続きから新しいストリームを読む。
 // 前のストリームは閉じる。PAT の continuity_counter は、前のストリームから続くように書き換える。
-// Read は読み込みのループだけが呼び、offer、pending、Close は見張りの goroutine も呼ぶ。
-type splicer struct {
+// Read は読み込みのループだけが呼び、Offer、Pending、Abandon、Close は見張りの goroutine も呼ぶ。
+type Splicer struct {
 	mu      sync.Mutex
 	current io.ReadCloser
 	next    *bufferedStream
 	closed  bool
+	opts    Options
+	// abandoned は、Abandon で、つなぎ目を探すのをやめたこと。前のストリームが切れたら、新しいストリームの最新の位置へ移る。
+	abandoned bool
 
 	// 以下は読み込みのループだけが触る。
 	buf     []byte
@@ -63,16 +73,39 @@ type splicer struct {
 	resyncPAT bool
 }
 
-func newSplicer(stream io.ReadCloser) *splicer {
-	return &splicer{
-		mu: sync.Mutex{}, current: stream, next: nil, closed: false,
+// New は、stream を読む Splicer を返す。opts は nil でもよい。
+func New(stream io.ReadCloser, opts *Options) *Splicer {
+	o := Options{OnFailure: nil}
+	if opts != nil {
+		o = *opts
+	}
+
+	return &Splicer{
+		mu: sync.Mutex{}, current: stream, next: nil, closed: false, opts: o, abandoned: false,
 		buf: make([]byte, readPackets*ts.PacketSize), carried: 0, out: nil, err: nil, tail: [][]byte{},
 		lastPAT: 0, wrotePAT: false, patOffset: 0, resyncPAT: false,
 	}
 }
 
+// Abandon は、つなぎ目を探すのをやめて、前のストリームを閉じる。読み込みのループは、前のストリームが切れたのを見て新しいストリームへ
+// 移り、その時点までにバッファに置いた分を破棄して、その後に届いた分から読み続ける。前のストリームが書いた分と重ならないようにするためである。
+// その代わり、前のストリームの続きとの間に、穴ができうる。つなぎ目を探していなければ、何もしない。
+func (s *Splicer) Abandon() {
+	s.mu.Lock()
+	// 2 度目からは、前のストリームをもう閉じたので何もしない。
+	pending := s.next != nil && !s.abandoned
+	current := s.current
+	if pending {
+		s.abandoned = true
+	}
+	s.mu.Unlock()
+	if pending {
+		_ = current.Close()
+	}
+}
+
 // Close は、今のストリームと、つなぎ目を探しているストリームを閉じる。止まっている Read も抜ける。
-func (s *splicer) Close() error {
+func (s *Splicer) Close() error {
 	s.mu.Lock()
 	s.closed = true
 	current, next := s.current, s.next
@@ -86,7 +119,7 @@ func (s *splicer) Close() error {
 }
 
 // Read は、TS パケットの区切りで揃えたデータを返す。
-func (s *splicer) Read(p []byte) (int, error) {
+func (s *Splicer) Read(p []byte) (int, error) {
 	for len(s.out) == 0 {
 		if s.err != nil {
 			return 0, s.err
@@ -104,7 +137,7 @@ func (s *splicer) Read(p []byte) (int, error) {
 }
 
 // offer は、優先度を変えて開いたストリームを渡し、つなぎ目を探し始める。閉じた後なら、渡したストリームを閉じる。
-func (s *splicer) offer(stream io.ReadCloser) {
+func (s *Splicer) Offer(stream io.ReadCloser) {
 	next := newBufferedStream(stream)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -117,7 +150,7 @@ func (s *splicer) offer(stream io.ReadCloser) {
 }
 
 // pending は、つなぎ目を探しているストリームがあるかどうかを返す。
-func (s *splicer) pending() bool {
+func (s *Splicer) Pending() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -125,7 +158,7 @@ func (s *splicer) pending() bool {
 }
 
 // fill は、今のストリームを 1 回読み、パケットを out に足す。つなぎ目を見つけたら、新しいストリームへ移る。
-func (s *splicer) fill() error {
+func (s *Splicer) fill() error {
 	s.mu.Lock()
 	current, next := s.current, s.next
 	s.mu.Unlock()
@@ -150,28 +183,70 @@ func (s *splicer) fill() error {
 		}
 	}
 	s.carried = copy(s.buf, data[whole:])
-	previousEnded := readErr != nil
-	if next != nil {
-		if err := next.failed(); err != nil {
-			return errors.Join(errSpliceFailed, err)
-		}
-		if previousEnded {
-			// つなぎ目を見つける前に前のストリームが切れたら、新しいストリームの初めから読む。穴か重なりができうるが、開き直すよりは短い。
-			s.carried = 0
-			if !s.switchTo(current, next, 0) {
-				// 見張りが閉じて、前のストリームが切れた。新しいストリームのバッファは書かない。
-				return readErr
-			}
-
-			return fmt.Errorf("%w: %w", errPreviousEnded, readErr)
-		}
+	if next == nil {
+		return readErr
 	}
 
-	return readErr
+	return s.settle(current, next, readErr)
+}
+
+// settle は、つなぎ目を見つけられないまま、新しいストリームが切れたか、前のストリームが切れたときの扱いを決める。
+// readErr は、前のストリームを読んだときのエラー。
+func (s *Splicer) settle(current io.ReadCloser, next *bufferedStream, readErr error) error {
+	previousEnded := readErr != nil
+	if err := next.failed(); err != nil {
+		if s.opts.OnFailure == nil {
+			return errors.Join(ErrFailed, err)
+		}
+		// つなぎ目を探すのをやめる前に通知する。Pending が偽になったのを見た側が、失敗したことを読めるようにするためである。
+		s.opts.OnFailure(err)
+		if !s.dropNext(next) {
+			// 見張りが閉じた。
+			return io.ErrClosedPipe
+		}
+
+		return readErr
+	}
+	if !previousEnded {
+		return nil
+	}
+	// つなぎ目を見つける前に前のストリームが切れたら、新しいストリームの初めから読む。穴か重なりができうるが、開き直すよりは短い。
+	// Abandon で閉じたなら、移る時点で新しいストリームのバッファにある分を破棄し、その後に届く分から読む。前のストリームが書いた分と
+	// 重ならないようにするためである。Abandon の後に届いた分も破棄するので、穴が広がることはあるが、重なりは作らない。
+	s.carried = 0
+	at := 0
+	s.mu.Lock()
+	abandoned := s.abandoned
+	s.mu.Unlock()
+	if abandoned {
+		at = next.packets()
+	}
+	if !s.switchTo(current, next, at) {
+		// 見張りが閉じて、前のストリームが切れた。新しいストリームのバッファは書かない。
+		return readErr
+	}
+
+	return fmt.Errorf("%w: %w", errPreviousEnded, readErr)
+}
+
+// dropNext は、つなぎ目を探すのをやめて、新しいストリームを閉じる。見張りがもう閉じていたら、false を返す。
+func (s *Splicer) dropNext(next *bufferedStream) bool {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+
+		return false
+	}
+	s.next, s.abandoned = nil, false
+	s.mu.Unlock()
+	_ = next.Close()
+	s.tail = s.tail[:0]
+
+	return true
 }
 
 // remember は、前のストリームが書いたパケットを tail に足す。
-func (s *splicer) remember(packet []byte) {
+func (s *Splicer) remember(packet []byte) {
 	if len(s.tail) == spliceKeyPackets {
 		s.tail = s.tail[1:]
 	}
@@ -180,7 +255,7 @@ func (s *splicer) remember(packet []byte) {
 
 // switchTo は、新しいストリームの at 番目のパケットから読むよう移り、前のストリームを閉じる。
 // 見張りがもう閉じていたら、移らずに false を返す。閉じた後に、新しいストリームのバッファを書かないためである。
-func (s *splicer) switchTo(previous io.ReadCloser, next *bufferedStream, at int) bool {
+func (s *Splicer) switchTo(previous io.ReadCloser, next *bufferedStream, at int) bool {
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -188,7 +263,7 @@ func (s *splicer) switchTo(previous io.ReadCloser, next *bufferedStream, at int)
 		return false
 	}
 	next.handOver(at)
-	s.current, s.next = next, nil
+	s.current, s.next, s.abandoned = next, nil, false
 	s.mu.Unlock()
 	_ = previous.Close()
 	s.tail = s.tail[:0]
@@ -198,7 +273,7 @@ func (s *splicer) switchTo(previous io.ReadCloser, next *bufferedStream, at int)
 }
 
 // emit は、パケットを out に足す。PAT の continuity_counter は、前に書いた PAT から続くように書き換える。
-func (s *splicer) emit(packet []byte) {
+func (s *Splicer) emit(packet []byte) {
 	start := len(s.out)
 	s.out = append(s.out, packet...)
 	if packetPID(packet) != patPID || packet[3]&0x10 == 0 {
@@ -370,6 +445,14 @@ func (b *bufferedStream) matches(tail [][]byte, first int) bool {
 	}
 
 	return true
+}
+
+// packets は、バッファに置いたパケットの数を返す。
+func (b *bufferedStream) packets() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return len(b.data) / ts.PacketSize
 }
 
 // failed は、つなぎ目を探す間に、ストリームが切れたか、バッファの上限を超えたなら、その理由を返す。

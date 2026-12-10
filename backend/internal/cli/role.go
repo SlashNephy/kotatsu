@@ -36,6 +36,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/reserve"
 	"github.com/SlashNephy/kotatsu/internal/usecase/rule"
 	"github.com/SlashNephy/kotatsu/internal/usecase/settings"
+	"github.com/SlashNephy/kotatsu/internal/usecase/streamshare"
 	"github.com/SlashNephy/kotatsu/internal/usecase/timeshift"
 	"github.com/SlashNephy/kotatsu/internal/web/httpserver"
 )
@@ -412,6 +413,11 @@ func runMikan(ctx context.Context, logger *slog.Logger, deps *Deps) error {
 	tuner, err := newTunerClient(ctx, deps, logger)
 	if err != nil {
 		return err
+	}
+	// 同じサービスの録画とタイムシフトは、1 本のストリームを分け合う (設計書 5.7、#2664)。
+	// EDCB は、チューナーサーバーの中で同じサービスの NetworkTV を分け合うので (#1535)、包まない。
+	if deps.Config.Tuner.Kind != config.TunerKindEDCB {
+		tuner = streamshare.New(tuner, deps.Clock, logger.With(slog.String("component", "streamshare")), nil)
 	}
 	// 表示のタイムゾーンは設定で決める (設計書 8.1)。
 	location, err := deps.Config.Location()

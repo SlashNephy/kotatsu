@@ -232,3 +232,76 @@ func TestTimeshiftRecorderReopensWhenSpliceFails(t *testing.T) {
 	require.Eventually(t, func() bool { return len(chunks(t, e)) == 2 }, waitTimeout, time.Millisecond)
 	assert.NotNil(t, chunks(t, e)[0].endedAt)
 }
+
+// TestTimeshiftRecorderSharesStreamWithRecording は、mikan と同じく、ストリームを分け合う仕組み (streamshare) を通して録るとき、
+// 同じサービスの録画が加わって去り、その間にタイムシフトの優先度が変わっても、チャンクに途切れも重なりもなく録れることを確認する
+// (設計書 5.7、#2664)。上流は、録画が加われば録画の優先度で、録画が去れば、そのときのタイムシフトの優先度で開き直す。
+// 録画と分け合っている間にタイムシフトの優先度が変わっても、録画の優先度のほうが高いので、上流は開き直さない。
+func TestTimeshiftRecorderSharesStreamWithRecording(t *testing.T) {
+	t.Parallel()
+
+	e := newRecorderEnv(t)
+	tuner := &liveTuner{diverge: false, mu: sync.Mutex{}, streams: []*liveStream{}, opts: []tunerserver.StreamOptions{}}
+	shared := e.shared(tuner)
+	_, done := session(t, e.newRecorder(shared), e.assignWithPriority(t, false, timeshift.Priority))
+	require.Eventually(t, func() bool { return len(tuner.openOptions()) == 1 }, waitTimeout, time.Millisecond)
+	sent := uint32(0)
+	// 放送は流れ続けるので、cond が満たされるまで流す。
+	broadcastUntil := func(cond func() bool, msg string) {
+		require.Eventually(t, func() bool {
+			tuner.broadcast(sent, sent+20)
+			sent += 20
+
+			return cond()
+		}, waitTimeout, time.Millisecond, msg)
+	}
+	broadcastUntil(func() bool { return sent >= 100 }, "")
+
+	recordingCtx, stopRecording := context.WithCancel(t.Context())
+	t.Cleanup(stopRecording)
+	recordingStream, err := shared.OpenServiceStream(recordingCtx, grService(0), &tunerserver.StreamOptions{Decode: true, Priority: 2})
+	require.NoError(t, err)
+	var recorded []byte
+	recordingDone := make(chan struct{})
+	go func() {
+		defer close(recordingDone)
+		recorded, _ = io.ReadAll(recordingStream)
+	}()
+	broadcastUntil(func() bool { return tuner.stream(0).closed.Load() }, "the stream with the timeshift priority was not closed")
+
+	e.setPriority(t, timeshift.WatchPriority)
+	broadcastUntil(func() bool { return sent >= 2000 }, "")
+	assert.Equal(t, []tunerserver.StreamOptions{{Decode: true, Priority: int(timeshift.Priority)}, {Decode: true, Priority: 2}},
+		tuner.openOptions(), "reopened the shared stream while the recording had the higher priority")
+
+	stopRecording()
+	<-recordingDone
+	broadcastUntil(func() bool { return len(tuner.openOptions()) == 3 && tuner.stream(1).closed.Load() },
+		"the stream with the recording priority was not closed")
+	assert.Equal(t, int(timeshift.WatchPriority), tuner.openOptions()[2].Priority)
+	tuner.broadcast(sent, sent+100)
+	sent += 100
+
+	got := chunks(t, e)
+	require.Len(t, got, 1, "the chunk was closed")
+	path := filepath.Join(e.dir, got[0].path)
+	require.Eventually(t, func() bool {
+		info, err := os.Stat(path)
+
+		return err == nil && info.Size() == int64(sent)*packetSize
+	}, waitTimeout, time.Millisecond)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assertLiveTimeline(t, data)
+	// 録画にも、加わった位置から途切れも重なりもなく届く。
+	require.NotEmpty(t, recorded)
+	first := binary.BigEndian.Uint32(recorded[4:8])
+	for offset, i := 0, first; offset < len(recorded); offset, i = offset+packetSize, i+1 {
+		require.Equal(t, i, binary.BigEndian.Uint32(recorded[offset+4:offset+8]), "the recording packet at %d", offset/packetSize)
+	}
+	select {
+	case err := <-done:
+		require.FailNow(t, "the session returned while streaming", "%v", err)
+	default:
+	}
+}
