@@ -42,7 +42,7 @@ function environment(response: GraphQLResponse) {
 }
 
 describe('linkUpdatedPlayerSettings', () => {
-  // 実況を切り替えるなど、プレイヤーの設定を変えた後も、端末をまたいで同期する設定 (#1862) を読めることを確かめる。
+  // 実況を切り替えるなど、プレイヤーの設定を変えた後も、端末をまたいで同期する設定 (#1862) を読めることを確認する。
   // 読めなくなると、PreferencesSync が落ち、その後の設定の変更をサーバーへ送らなくなる。
   test('プレイヤーの設定を変えても、同期する設定を引き継ぐ', async () => {
     const env = environment({
