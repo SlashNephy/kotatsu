@@ -24,6 +24,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/lib/ts"
+	"github.com/SlashNephy/kotatsu/internal/lib/tssplice"
 	"github.com/SlashNephy/kotatsu/internal/usecase/lineup"
 	"github.com/SlashNephy/kotatsu/internal/usecase/recording"
 	"github.com/SlashNephy/kotatsu/internal/usecase/servicelogo"
@@ -38,6 +39,8 @@ const (
 	chunkTimeLayout = "20060102T150405Z"
 	// chunkExt は、チャンクのファイルの拡張子。
 	chunkExt = ".m2ts"
+	// DefaultSpliceTimeout は、優先度を変えて開いたストリームへのつなぎ目を探す長さ (付録 A)。過ぎたら、前のストリームを閉じて開き直す。
+	DefaultSpliceTimeout = 10 * time.Second
 	// readPackets は、1 回に読む TS パケットの数。
 	readPackets = 256
 )
@@ -403,7 +406,7 @@ func (r *Recorder) recordStream(
 	}
 
 	// ctx が終わるか、割り振りが消えるか、優先度を変えたストリームへつなぎ替えられなかったら、ストリームを閉じて、読み込みを止める。
-	spliced := newSplicer(stream)
+	spliced := tssplice.New(stream, nil)
 	var deleted, reprioritized atomic.Bool
 	watchCtx, stopWatch := context.WithCancel(ctx)
 	watchDone := make(chan struct{})
@@ -429,7 +432,7 @@ func (r *Recorder) recordStream(
 	stop()
 	switch {
 	case ctx.Err() != nil || deleted.Load():
-	case reprioritized.Load() || errors.Is(err, errSpliceFailed):
+	case reprioritized.Load() || errors.Is(err, tssplice.ErrFailed):
 		logger.WarnContext(ctx, "failed to splice the timeshift stream with the new priority; reopening the stream",
 			slog.Int("from", int(priority)), slog.Int("to", int(state.priority.Load())), slog.Any("error", err))
 
@@ -456,7 +459,7 @@ type watchResult struct {
 // SpliceTimeout のうちにつなぎ替えられなければ、ストリームを閉じ、result.reprioritized を立てる。
 // 待つ間に、DB に届かずに記録できなかった書き込み (pending) を、届くようになったら書く。読み込みのループを DB で待たせないため。
 func (r *Recorder) watch(
-	ctx context.Context, logger *slog.Logger, assignment *recording.Assignment, spliced *splicer, result *watchResult,
+	ctx context.Context, logger *slog.Logger, assignment *recording.Assignment, spliced *tssplice.Splicer, result *watchResult,
 	state *sessionState, opened int64,
 ) {
 	ticker := time.NewTicker(r.opts.Tick)
@@ -479,7 +482,7 @@ func (r *Recorder) watch(
 
 			return
 		}
-		if spliced.pending() {
+		if spliced.Pending() {
 			if !r.clock.Now().Before(offeredAt.Add(r.opts.SpliceTimeout)) {
 				result.reprioritized.Store(true)
 				_ = spliced.Close()
@@ -506,7 +509,7 @@ func (r *Recorder) watch(
 		}
 		logger.InfoContext(ctx, "the priority of the timeshift assignment changed; splicing a stream with the new priority",
 			slog.Int("from", int(opened)), slog.Int("to", int(priority)))
-		spliced.offer(stream)
+		spliced.Offer(stream)
 		opened, offeredAt = priority, openedAt
 		state.openedAt = openedAt
 	}

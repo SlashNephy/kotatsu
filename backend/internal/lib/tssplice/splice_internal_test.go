@@ -1,4 +1,4 @@
-package timeshift
+package tssplice
 
 import (
 	"encoding/binary"
@@ -59,8 +59,8 @@ func (p *pipeStream) Close() error {
 	return p.PipeReader.Close()
 }
 
-// readPacketsFrom は、splicer から n 個のパケットを読む。
-func readPacketsFrom(t *testing.T, s *splicer, n uint32) []byte {
+// readPacketsFrom は、Splicer から n 個のパケットを読む。
+func readPacketsFrom(t *testing.T, s *Splicer, n uint32) []byte {
 	t.Helper()
 
 	got := make([]byte, int(n)*ts.PacketSize)
@@ -93,7 +93,7 @@ func assertTimeline(t *testing.T, data []byte, from uint32) {
 }
 
 // waitBuffered は、つなぎ目を探しているストリームが、n バイトをバッファに読み込むまで待つ。
-func waitBuffered(t *testing.T, s *splicer, n int) {
+func waitBuffered(t *testing.T, s *Splicer, n int) {
 	t.Helper()
 
 	require.Eventually(t, func() bool {
@@ -129,14 +129,14 @@ func TestSplicerSplicesWithoutGap(t *testing.T) {
 
 			const end = 400
 			previous, next := newPipeStream(), newPipeStream()
-			s := newSplicer(previous)
+			s := New(previous, nil)
 			t.Cleanup(func() { _ = s.Close() })
 			go func() {
 				_, _ = previous.w.Write(timelineStream(0, tt.written, 3))
 			}()
 			got := readPacketsFrom(t, s, tt.written)
 
-			s.offer(next)
+			s.Offer(next)
 			go func() {
 				_, _ = next.w.Write(timelineStream(tt.nextFrom, end, 11))
 			}()
@@ -149,7 +149,7 @@ func TestSplicerSplicesWithoutGap(t *testing.T) {
 			got = append(got, readPacketsFrom(t, s, end-tt.written)...)
 
 			assertTimeline(t, got, 0)
-			assert.False(t, s.pending())
+			assert.False(t, s.Pending())
 			_, err := previous.w.Write([]byte{0})
 			require.ErrorIs(t, err, io.ErrClosedPipe, "the previous stream was not closed")
 		})
@@ -157,7 +157,7 @@ func TestSplicerSplicesWithoutGap(t *testing.T) {
 }
 
 // TestSplicerFallsBack は、つなぎ目を見つけられないときの扱いを確認する (#2664)。
-// 新しいストリームが切れたら、errSpliceFailed を返し、録る側に開き直させる。
+// 新しいストリームが切れたら、ErrFailed を返し、録る側に開き直させる。
 // 前のストリームが先に切れたら、新しいストリームの初めから読み続ける。
 func TestSplicerFallsBack(t *testing.T) {
 	t.Parallel()
@@ -166,13 +166,13 @@ func TestSplicerFallsBack(t *testing.T) {
 		t.Parallel()
 
 		previous, next := newPipeStream(), newPipeStream()
-		s := newSplicer(previous)
+		s := New(previous, nil)
 		t.Cleanup(func() { _ = s.Close() })
 		go func() {
 			_, _ = previous.w.Write(timelineStream(0, 100, 0))
 		}()
 		readPacketsFrom(t, s, 100)
-		s.offer(next)
+		s.Offer(next)
 		require.NoError(t, next.w.CloseWithError(errors.New("cut")))
 		require.Eventually(t, func() bool { return s.next.failed() != nil }, time.Second, time.Millisecond)
 		go func() {
@@ -183,27 +183,27 @@ func TestSplicerFallsBack(t *testing.T) {
 		for err == nil {
 			_, err = s.Read(buf)
 		}
-		require.ErrorIs(t, err, errSpliceFailed)
+		require.ErrorIs(t, err, ErrFailed)
 	})
 
 	t.Run("前のストリームが先に切れる", func(t *testing.T) {
 		t.Parallel()
 
 		previous, next := newPipeStream(), newPipeStream()
-		s := newSplicer(previous)
+		s := New(previous, nil)
 		t.Cleanup(func() { _ = s.Close() })
 		go func() {
 			_, _ = previous.w.Write(timelineStream(0, 50, 0))
 		}()
 		readPacketsFrom(t, s, 50)
-		s.offer(next)
+		s.Offer(next)
 		require.NoError(t, previous.w.CloseWithError(io.EOF))
 		go func() {
 			_, _ = next.w.Write(timelineStream(60, 100, 7))
 		}()
 		got := readPacketsFrom(t, s, 40)
 		assertTimeline(t, got, 60)
-		assert.False(t, s.pending())
+		assert.False(t, s.Pending())
 	})
 }
 
@@ -215,12 +215,12 @@ func TestSplicerDoesNotSpliceAfterClose(t *testing.T) {
 
 	for range 200 {
 		previous, next := newPipeStream(), newPipeStream()
-		s := newSplicer(previous)
+		s := New(previous, nil)
 		go func() {
 			_, _ = previous.w.Write(timelineStream(0, 100, 0))
 		}()
 		readPacketsFrom(t, s, 100)
-		s.offer(next)
+		s.Offer(next)
 		go func() {
 			_, _ = next.w.Write(timelineStream(200, 400, 0))
 		}()
@@ -239,4 +239,56 @@ func TestSplicerDoesNotSpliceAfterClose(t *testing.T) {
 		}
 		require.Zero(t, total, "returned the buffer of the stream reopened with the new priority after closing")
 	}
+}
+
+// TestSplicerKeepsCurrentOnFailure は、OnFailure を渡したとき、新しいストリームがつなぎ目の前に切れたら、前のストリームを読み続け、
+// OnFailure に理由を渡すことを確認する (#2664)。分け合うストリームは、受け手を切らずに、後で開き直す。
+func TestSplicerKeepsCurrentOnFailure(t *testing.T) {
+	t.Parallel()
+
+	previous, next := newPipeStream(), newPipeStream()
+	failed := make(chan error, 1)
+	s := New(previous, &Options{OnFailure: func(err error) { failed <- err }})
+	t.Cleanup(func() { _ = s.Close() })
+	go func() {
+		_, _ = previous.w.Write(timelineStream(0, 100, 0))
+	}()
+	got := readPacketsFrom(t, s, 100)
+	s.Offer(next)
+	cut := errors.New("cut")
+	require.NoError(t, next.w.CloseWithError(cut))
+	require.Eventually(t, func() bool { return s.next.failed() != nil }, time.Second, time.Millisecond)
+	go func() {
+		_, _ = previous.w.Write(timelineStream(100, 300, 0))
+	}()
+	got = append(got, readPacketsFrom(t, s, 200)...)
+
+	assertTimeline(t, got, 0)
+	require.ErrorIs(t, <-failed, cut)
+	assert.False(t, s.Pending())
+}
+
+// TestSplicerAbandon は、Abandon でつなぎ目を探すのをやめたら、前のストリームを閉じ、新しいストリームの初めから読むことを確認する (#2664)。
+func TestSplicerAbandon(t *testing.T) {
+	t.Parallel()
+
+	previous, next := newPipeStream(), newPipeStream()
+	s := New(previous, nil)
+	t.Cleanup(func() { _ = s.Close() })
+	go func() {
+		_, _ = previous.w.Write(timelineStream(0, 50, 0))
+	}()
+	readPacketsFrom(t, s, 50)
+	s.Offer(next)
+	go func() {
+		// つなぎ目のない、離れた放送の位置から流す。
+		_, _ = next.w.Write(timelineStream(500, 600, 4))
+	}()
+	waitBuffered(t, s, 100*ts.PacketSize)
+	s.Abandon()
+
+	assertTimeline(t, readPacketsFrom(t, s, 100), 500)
+	assert.False(t, s.Pending())
+	_, err := previous.w.Write([]byte{0})
+	require.ErrorIs(t, err, io.ErrClosedPipe, "the previous stream was not closed")
 }

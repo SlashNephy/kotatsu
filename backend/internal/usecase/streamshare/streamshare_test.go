@@ -1,0 +1,383 @@
+package streamshare_test
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"io"
+	"log/slog"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
+	"github.com/SlashNephy/kotatsu/internal/lib/ts"
+	"github.com/SlashNephy/kotatsu/internal/usecase/streamshare"
+)
+
+// broadcastPacket は、放送の i 番目のパケットを返す。10 個に 1 つは PAT で、continuity_counter は patCC にする。
+// チューナーサーバーは、ストリームごとに PAT を作り直すので、ストリームによって continuity_counter だけが違う。
+func broadcastPacket(i uint32, patCC byte) []byte {
+	packet := make([]byte, ts.PacketSize)
+	packet[0] = 0x47
+	if i%10 == 0 {
+		packet[1], packet[2], packet[3] = 0x40, 0x00, 0x10|patCC&0x0f
+		binary.BigEndian.PutUint32(packet[4:], i/10)
+
+		return packet
+	}
+	packet[1], packet[2], packet[3] = 0x01, 0x00, 0x10|byte(i&0x0f)
+	binary.BigEndian.PutUint32(packet[4:], i)
+
+	return packet
+}
+
+// fakeStream は、書いた分だけ読める上流のストリーム。書くのは待たない。
+type fakeStream struct {
+	priority int
+	userID   string
+
+	mu     sync.Mutex
+	cond   *sync.Cond
+	data   []byte
+	err    error
+	closed bool
+	// patBase は、このストリームの PAT の continuity_counter の初め。
+	patBase byte
+}
+
+func (f *fakeStream) Read(p []byte) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for len(f.data) == 0 && f.err == nil && !f.closed {
+		f.cond.Wait()
+	}
+	if f.closed {
+		return 0, io.ErrClosedPipe
+	}
+	if len(f.data) == 0 {
+		return 0, f.err
+	}
+	n := copy(p, f.data)
+	f.data = f.data[n:]
+
+	return n, nil
+}
+
+func (f *fakeStream) Close() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.closed = true
+	f.cond.Broadcast()
+
+	return nil
+}
+
+func (f *fakeStream) TunerUserID() string {
+	return f.userID
+}
+
+func (f *fakeStream) isClosed() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.closed
+}
+
+// fakeTuner は、開いているすべてのストリームに、同じ放送のパケットを流すチューナーサーバー。
+type fakeTuner struct {
+	tunerserver.Client
+
+	mu     sync.Mutex
+	next   uint32
+	opened []*fakeStream
+	// fail は、次に開くときに返すエラー。
+	fail error
+}
+
+func (f *fakeTuner) OpenServiceStream(_ context.Context, _ int64, opts *tunerserver.StreamOptions) (io.ReadCloser, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fail != nil {
+		err := f.fail
+		f.fail = nil
+
+		return nil, err
+	}
+	stream := &fakeStream{
+		priority: opts.Priority, userID: string(rune('a' + len(f.opened))), mu: sync.Mutex{}, cond: nil, data: []byte{},
+		err: nil, closed: false, patBase: byte(len(f.opened) * 5),
+	}
+	stream.cond = sync.NewCond(&stream.mu)
+	f.opened = append(f.opened, stream)
+
+	return stream, nil
+}
+
+// emit は、放送を n パケット進め、開いているストリームに流す。
+func (f *fakeTuner) emit(n uint32) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for range n {
+		i := f.next
+		f.next++
+		for _, stream := range f.opened {
+			stream.mu.Lock()
+			if !stream.closed && stream.err == nil {
+				stream.data = append(stream.data, broadcastPacket(i, stream.patBase+byte(i/10))...)
+				stream.cond.Broadcast()
+			}
+			stream.mu.Unlock()
+		}
+	}
+}
+
+// openedPriorities は、開いたストリームの優先度を、開いた順に返す。
+func (f *fakeTuner) openedPriorities() []int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	priorities := make([]int, 0, len(f.opened))
+	for _, stream := range f.opened {
+		priorities = append(priorities, stream.priority)
+	}
+
+	return priorities
+}
+
+func (f *fakeTuner) stream(i int) *fakeStream {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.opened[i]
+}
+
+func (f *fakeTuner) position() uint32 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.next
+}
+
+func newStreams(t *testing.T, opts *streamshare.Options) (*fakeTuner, *streamshare.Streams) {
+	t.Helper()
+
+	tuner := &fakeTuner{Client: nil, mu: sync.Mutex{}, next: 0, opened: []*fakeStream{}, fail: nil}
+	o := streamshare.Options{SubscriberBufferSize: 0, SpliceTimeout: time.Minute, Tick: 5 * time.Millisecond, RetryInterval: 5 * time.Millisecond}
+	if opts != nil {
+		o = *opts
+	}
+
+	return tuner, streamshare.New(tuner, clock.Real{}, slog.New(slog.DiscardHandler), &o)
+}
+
+func open(t *testing.T, s *streamshare.Streams, priority int) io.ReadCloser {
+	t.Helper()
+
+	stream, err := s.OpenServiceStream(t.Context(), 1, &tunerserver.StreamOptions{Decode: true, Priority: priority})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = stream.Close() })
+
+	return stream
+}
+
+func readPackets(t *testing.T, r io.Reader, n uint32) []byte {
+	t.Helper()
+
+	got := make([]byte, int(n)*ts.PacketSize)
+	_, err := io.ReadFull(r, got)
+	require.NoError(t, err)
+
+	return got
+}
+
+// assertBroadcast は、data が、放送の from 番目からの途切れも重なりもない並びで、PAT の continuity_counter が続いていることを確認する。
+func assertBroadcast(t *testing.T, data []byte, from uint32) {
+	t.Helper()
+
+	require.Zero(t, len(data)%ts.PacketSize)
+	var lastPAT byte
+	seenPAT := false
+	for offset, i := 0, from; offset < len(data); offset, i = offset+ts.PacketSize, i+1 {
+		packet := data[offset : offset+ts.PacketSize]
+		want := broadcastPacket(i, 0)
+		got := append([]byte{}, packet...)
+		if i%10 == 0 {
+			cc := got[3] & 0x0f
+			if seenPAT {
+				require.Equal(t, (lastPAT+1)&0x0f, cc, "the continuity_counter of the PAT at packet %d", i)
+			}
+			lastPAT, seenPAT = cc, true
+			got[3] &= 0xf0
+			want[3] &= 0xf0
+		}
+		require.Equal(t, want, got, "packet %d", i)
+	}
+}
+
+// TestStreamsShareSameService は、同じサービスを同じ優先度で開いたら、上流を 1 本だけ開き、どの受け手にも同じ放送を届けることを確認する。
+func TestStreamsShareSameService(t *testing.T) {
+	t.Parallel()
+
+	tuner, s := newStreams(t, nil)
+	first := open(t, s, -1)
+	second := open(t, s, -1)
+	tuner.emit(100)
+
+	assertBroadcast(t, readPackets(t, first, 100), 0)
+	assertBroadcast(t, readPackets(t, second, 100), 0)
+	assert.Equal(t, []int{-1}, tuner.openedPriorities())
+	assert.Equal(t, "a", second.(tunerserver.TunerUserIdentifier).TunerUserID())
+}
+
+// TestStreamsSplicesWhenPriorityChanges は、高い優先度の受け手が来たらその優先度で、去ったら残りの受け手の優先度で上流を開き直し、
+// 残っている受け手に途切れも重なりもなく届けることを確認する。前の上流は閉じる。
+func TestStreamsSplicesWhenPriorityChanges(t *testing.T) {
+	t.Parallel()
+
+	tuner, s := newStreams(t, nil)
+	timeshift := open(t, s, -1)
+	tuner.emit(50)
+	got := readPackets(t, timeshift, 50)
+
+	recording := open(t, s, 2)
+	assert.Equal(t, []int{-1, 2}, tuner.openedPriorities())
+	assert.Equal(t, "b", recording.(tunerserver.TunerUserIdentifier).TunerUserID(), "the recording should find the tuner of its own priority")
+	var recorded []byte
+	for !tuner.stream(0).isClosed() {
+		tuner.emit(10)
+		got = append(got, readPackets(t, timeshift, 10)...)
+		recorded = append(recorded, readPackets(t, recording, 10)...)
+	}
+	assertBroadcast(t, recorded, 50)
+
+	require.NoError(t, recording.Close())
+	for !tuner.stream(1).isClosed() {
+		tuner.emit(10)
+		got = append(got, readPackets(t, timeshift, 10)...)
+	}
+	assert.Equal(t, []int{-1, 2, -1}, tuner.openedPriorities())
+	tuner.emit(100)
+	got = append(got, readPackets(t, timeshift, 100)...)
+
+	assertBroadcast(t, got, 0)
+}
+
+// TestStreamsReturnsOpenError は、高い優先度の上流を開けなければ、その受け手にエラーを返し、ほかの受け手には届け続けることを確認する。
+// 分け合わないときと同じく、チューナーを確保できない録画は、低い優先度のストリームに乗らずに終わる。
+func TestStreamsReturnsOpenError(t *testing.T) {
+	t.Parallel()
+
+	tuner, s := newStreams(t, nil)
+	timeshift := open(t, s, -1)
+	tuner.mu.Lock()
+	tuner.fail = tunerserver.ErrTunerUnavailable
+	tuner.mu.Unlock()
+
+	_, err := s.OpenServiceStream(t.Context(), 1, &tunerserver.StreamOptions{Decode: true, Priority: 2})
+	require.ErrorIs(t, err, tunerserver.ErrTunerUnavailable)
+	tuner.emit(100)
+	assertBroadcast(t, readPackets(t, timeshift, 100), 0)
+	assert.Equal(t, []int{-1}, tuner.openedPriorities())
+}
+
+// TestStreamsSlowSubscriber は、読むのが遅い受け手の扱いを確認する。ほかの受け手がいれば切り、1 つだけなら切らずに待つ。
+func TestStreamsSlowSubscriber(t *testing.T) {
+	t.Parallel()
+
+	const limit = 50 * ts.PacketSize
+	opts := &streamshare.Options{SubscriberBufferSize: limit, SpliceTimeout: time.Minute, Tick: time.Hour, RetryInterval: time.Hour}
+
+	t.Run("ほかの受け手がいる", func(t *testing.T) {
+		t.Parallel()
+
+		tuner, s := newStreams(t, opts)
+		slow := open(t, s, -1)
+		fast := open(t, s, -1)
+		var got []byte
+		for range 50 {
+			tuner.emit(10)
+			got = append(got, readPackets(t, fast, 10)...)
+		}
+		assertBroadcast(t, got, 0)
+
+		buf := make([]byte, 1000*ts.PacketSize)
+		var err error
+		for err == nil {
+			_, err = slow.Read(buf)
+		}
+		require.ErrorIs(t, err, streamshare.ErrSubscriberTooSlow)
+	})
+
+	t.Run("受け手が 1 つだけ", func(t *testing.T) {
+		t.Parallel()
+
+		tuner, s := newStreams(t, opts)
+		only := open(t, s, -1)
+		tuner.emit(500)
+		// 配信が受け手を待つ間に、上流のデータがたまるのを待つ。
+		time.Sleep(20 * time.Millisecond)
+		assertBroadcast(t, readPackets(t, only, 500), 0)
+	})
+}
+
+// TestStreamsEndsWithUpstream は、上流が切れたら、すべての受け手に、受け取った分を読み終えた後で同じエラーを返し、
+// 次に開くときは上流を開き直すことを確認する。
+func TestStreamsEndsWithUpstream(t *testing.T) {
+	t.Parallel()
+
+	tuner, s := newStreams(t, nil)
+	first := open(t, s, -1)
+	second := open(t, s, -1)
+	tuner.emit(30)
+	cut := errors.New("cut")
+	upstream := tuner.stream(0)
+	upstream.mu.Lock()
+	upstream.err = cut
+	upstream.cond.Broadcast()
+	upstream.mu.Unlock()
+
+	for _, sub := range []io.Reader{first, second} {
+		got, err := io.ReadAll(sub)
+		require.ErrorIs(t, err, cut)
+		assertBroadcast(t, got, 0)
+	}
+
+	open(t, s, -1)
+	assert.Equal(t, []int{-1, -1}, tuner.openedPriorities())
+}
+
+// TestStreamsClosesWhenLastLeaves は、最後の受け手が去ったら上流を閉じ、次に開くときは上流を開き直すことを確認する。
+func TestStreamsClosesWhenLastLeaves(t *testing.T) {
+	t.Parallel()
+
+	tuner, s := newStreams(t, nil)
+	first := open(t, s, 0)
+	second := open(t, s, -1)
+	require.NoError(t, first.Close())
+	assert.False(t, tuner.stream(0).isClosed())
+	require.NoError(t, second.Close())
+	require.Eventually(t, tuner.stream(0).isClosed, time.Second, time.Millisecond)
+
+	third := open(t, s, -1)
+	tuner.emit(10)
+	assertBroadcast(t, readPackets(t, third, 10), tuner.position()-10)
+	assert.Equal(t, -1, tuner.openedPriorities()[len(tuner.openedPriorities())-1])
+}
+
+// TestStreamsClosesOnContextDone は、受け手の context が終わったら、その受け手を閉じることを確認する。
+func TestStreamsClosesOnContextDone(t *testing.T) {
+	t.Parallel()
+
+	tuner, s := newStreams(t, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	stream, err := s.OpenServiceStream(ctx, 1, &tunerserver.StreamOptions{Decode: true, Priority: -1})
+	require.NoError(t, err)
+	cancel()
+	_, err = stream.Read(make([]byte, ts.PacketSize))
+	require.ErrorIs(t, err, context.Canceled)
+	require.Eventually(t, tuner.stream(0).isClosed, time.Second, time.Millisecond)
+}
