@@ -54,6 +54,10 @@ type Splicer struct {
 	next    *bufferedStream
 	closed  bool
 	opts    Options
+	// abandoned は、Abandon で、つなぎ目を探すのをやめたこと。前のストリームが切れたら、新しいストリームの最新の位置へ移る。
+	abandoned bool
+	// abandonedAt は、Abandon のときに新しいストリームのバッファに置いていたパケットの数。
+	abandonedAt int
 
 	// 以下は読み込みのループだけが触る。
 	buf     []byte
@@ -79,17 +83,21 @@ func New(stream io.ReadCloser, opts *Options) *Splicer {
 	}
 
 	return &Splicer{
-		mu: sync.Mutex{}, current: stream, next: nil, closed: false, opts: o,
+		mu: sync.Mutex{}, current: stream, next: nil, closed: false, opts: o, abandoned: false, abandonedAt: 0,
 		buf: make([]byte, readPackets*ts.PacketSize), carried: 0, out: nil, err: nil, tail: [][]byte{},
 		lastPAT: 0, wrotePAT: false, patOffset: 0, resyncPAT: false,
 	}
 }
 
-// Abandon は、つなぎ目を探すのをやめて、前のストリームを閉じる。読み込みのループは、新しいストリームの初めから読み続ける。
-// 前のストリームの続きと新しいストリームの初めとの間に、穴か重なりができうる。つなぎ目を探していなければ、何もしない。
+// Abandon は、つなぎ目を探すのをやめて、前のストリームを閉じる。読み込みのループは、新しいストリームのうち、Abandon の後に
+// 届いた分から読み続ける。つなぎ目を探していた間にバッファに置いた分は破棄する。前のストリームが書いた分と重ならないようにするためである。
+// その代わり、前のストリームの続きとの間に、穴ができうる。つなぎ目を探していなければ、何もしない。
 func (s *Splicer) Abandon() {
 	s.mu.Lock()
 	current, pending := s.current, s.next != nil
+	if pending {
+		s.abandoned, s.abandonedAt = true, s.next.packets()
+	}
 	s.mu.Unlock()
 	if pending {
 		_ = current.Close()
@@ -194,8 +202,15 @@ func (s *Splicer) fill() error {
 		}
 		if previousEnded {
 			// つなぎ目を見つける前に前のストリームが切れたら、新しいストリームの初めから読む。穴か重なりができうるが、開き直すよりは短い。
+			// Abandon で閉じたなら、新しいストリームの最新の位置から読む。
 			s.carried = 0
-			if !s.switchTo(current, next, 0) {
+			at := 0
+			s.mu.Lock()
+			if s.abandoned {
+				at = s.abandonedAt
+			}
+			s.mu.Unlock()
+			if !s.switchTo(current, next, at) {
 				// 見張りが閉じて、前のストリームが切れた。新しいストリームのバッファは書かない。
 				return readErr
 			}
@@ -241,7 +256,7 @@ func (s *Splicer) switchTo(previous io.ReadCloser, next *bufferedStream, at int)
 		return false
 	}
 	next.handOver(at)
-	s.current, s.next = next, nil
+	s.current, s.next, s.abandoned = next, nil, false
 	s.mu.Unlock()
 	_ = previous.Close()
 	s.tail = s.tail[:0]
@@ -423,6 +438,14 @@ func (b *bufferedStream) matches(tail [][]byte, first int) bool {
 	}
 
 	return true
+}
+
+// packets は、バッファに置いたパケットの数を返す。
+func (b *bufferedStream) packets() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return len(b.data) / ts.PacketSize
 }
 
 // failed は、つなぎ目を探す間に、ストリームが切れたか、バッファの上限を超えたなら、その理由を返す。

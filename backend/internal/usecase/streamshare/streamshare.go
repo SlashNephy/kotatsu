@@ -121,6 +121,8 @@ type shared struct {
 	// retryAt は、優先度を変えたストリームを開けなかったときに、次に開く時刻。
 	retryAt time.Time
 	closing bool
+	// wake は、受け手が読み進めたか、加わったか去ったか、上流を閉じたことを、relieve に通知する。
+	wake chan struct{}
 	// done は、上流を閉じ終えたら閉じる。
 	done     chan struct{}
 	doneOnce sync.Once
@@ -194,24 +196,71 @@ func (s *Streams) OpenServiceStream(ctx context.Context, serviceID int64, opts *
 
 // start は、key の上流を開き、最初の受け手を返す。key の排他を取ってから呼ぶ。
 func (s *Streams) start(ctx context.Context, key streamKey, opts *tunerserver.StreamOptions) (io.ReadCloser, error) {
-	upstream, err := s.Client.OpenServiceStream(ctx, key.serviceID, opts)
+	// 受け手の context の値 (トレースなど) は引き継ぎ、止まることは引き継がない。上流は受け手ではなく、分け合う上流が持つ context で開く。
+	// 最初の受け手が先に去っても、ほかの受け手のために上流を開いたままにするためである。
+	baseCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	upstream, err := s.openDetached(ctx, baseCtx, key.serviceID, opts)
 	if err != nil {
+		cancel()
+
 		return nil, err
 	}
 
-	return s.begin(ctx, key, upstream, opts.Priority), nil
+	return s.begin(ctx, key, upstream, opts.Priority, baseCtx, cancel), nil
+}
+
+// openDetached は、上流を base で開く。開いている間に ctx が終わったら、開くのをやめる。開いた後は、ctx が終わっても閉じない。
+func (s *Streams) openDetached(ctx, base context.Context, serviceID int64, opts *tunerserver.StreamOptions) (io.ReadCloser, error) {
+	openCtx, cancel := context.WithCancel(base)
+	stop := context.AfterFunc(ctx, cancel)
+	upstream, err := s.Client.OpenServiceStream(openCtx, serviceID, opts)
+	if !stop() {
+		// 開いている間に ctx が終わった。
+		if err == nil {
+			_ = upstream.Close()
+		}
+		cancel()
+
+		return nil, context.Cause(ctx)
+	}
+	if err != nil {
+		cancel()
+
+		return nil, err
+	}
+
+	return &detached{ReadCloser: upstream, cancel: cancel}, nil
+}
+
+// detached は、openDetached で開いた上流。閉じたら、開いた context も止める。
+type detached struct {
+	io.ReadCloser
+
+	cancel context.CancelFunc
+}
+
+func (d *detached) Close() error {
+	err := d.ReadCloser.Close()
+	d.cancel()
+
+	return err
+}
+
+func (d *detached) TunerUserID() string {
+	return userIDOf(d.ReadCloser)
 }
 
 // begin は、priority で開いた upstream を key の上流にして、最初の受け手を返す。key の排他を取ってから呼ぶ。
-func (s *Streams) begin(ctx context.Context, key streamKey, upstream io.ReadCloser, priority int) io.ReadCloser {
-	// 受け手の context の値 (トレースなど) は引き継ぎ、止まることは引き継がない。上流は受け手ではなく、分け合う上流が持つ context で開く。
-	baseCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+// baseCtx は、上流を開いた context で、cancel で止める。
+func (s *Streams) begin(
+	ctx context.Context, key streamKey, upstream io.ReadCloser, priority int, baseCtx context.Context, cancel context.CancelFunc,
+) io.ReadCloser {
 	closed := make(chan struct{})
 	close(closed)
 	sh := &shared{
 		key: key, splicer: nil, cancel: cancel, ctx: baseCtx, subs: map[*subscriber]int{}, priority: priority,
 		userID: userIDOf(upstream), splicing: false, from: priority, spliceStarted: time.Time{}, spliceFailed: false, spliced: closed,
-		retryAt: time.Time{}, closing: false, done: make(chan struct{}), doneOnce: sync.Once{},
+		retryAt: time.Time{}, closing: false, wake: make(chan struct{}, 1), done: make(chan struct{}), doneOnce: sync.Once{},
 	}
 	sh.splicer = tssplice.New(upstream, &tssplice.Options{OnFailure: func(err error) { s.spliceFailed(sh, err) }})
 	s.mu.Lock()
@@ -226,9 +275,13 @@ func (s *Streams) begin(ctx context.Context, key streamKey, upstream io.ReadClos
 
 // upgrade は、sh より高い優先度の受け手のために、その優先度で上流をもう 1 本開き、つなぎ替え始めて、受け手を返す。
 // 開けなければ、受け手を加えずにエラーを返す。key の排他を取ってから呼ぶ。
+// 上流は、受け手の ctx ではなく、分け合う上流の context で開く。この受け手が先に去っても、ほかの受け手が読み続けるためである。
 func (s *Streams) upgrade(ctx context.Context, sh *shared, opts *tunerserver.StreamOptions) (io.ReadCloser, error) {
-	upstream, err := s.Client.OpenServiceStream(ctx, sh.key.serviceID, opts)
+	baseCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	upstream, err := s.openDetached(ctx, baseCtx, sh.key.serviceID, opts)
 	if err != nil {
+		cancel()
+
 		return nil, err
 	}
 	s.mu.Lock()
@@ -237,8 +290,10 @@ func (s *Streams) upgrade(ctx context.Context, sh *shared, opts *tunerserver.Str
 		s.mu.Unlock()
 		<-sh.done
 
-		return s.begin(ctx, sh.key, upstream, opts.Priority), nil
+		return s.begin(ctx, sh.key, upstream, opts.Priority, baseCtx, cancel), nil
 	}
+	// 分け合う上流が続くので、開いた context は、上流と一緒に止める。
+	context.AfterFunc(sh.ctx, cancel)
 	s.offer(sh, upstream, opts.Priority)
 	sub := s.join(ctx, sh, opts.Priority, sh.userID)
 	s.mu.Unlock()
@@ -272,10 +327,11 @@ func (s *Streams) spliceFailed(sh *shared, err error) {
 func (s *Streams) join(ctx context.Context, sh *shared, priority int, userID string) *subscriber {
 	sub := &subscriber{
 		streams: s, sh: sh, limit: s.opts.SubscriberBufferSize, userID: userID,
-		mu: sync.Mutex{}, signal: make(chan struct{}, 1), drained: make(chan struct{}, 1), queue: [][]byte{}, head: nil, queued: 0,
+		mu: sync.Mutex{}, signal: make(chan struct{}, 1), queue: [][]byte{}, head: nil, queued: 0,
 		err: nil, closed: false, closeErr: nil, stopWatch: func() bool { return false },
 	}
 	sh.subs[sub] = priority
+	notify(sh.wake)
 	// ほかのストリームと同じく、ctx が終わったら閉じる。
 	sub.stopWatch = context.AfterFunc(ctx, func() { _ = sub.closeWith(context.Cause(ctx)) })
 
@@ -314,19 +370,13 @@ func (s *Streams) pump(sh *shared) {
 	}
 }
 
-// publish は、chunk を受け手に配信する。受け手が 1 つだけなら、バッファの上限を超えたときは、読み進めるまで待つ。
-// ほかの受け手がいれば、上限を超えた受け手は、ほかの受け手を待たせないよう切る。
+// publish は、chunk を受け手に配信する。バッファが上限を超えた受け手は、relieve で扱う。
 func (s *Streams) publish(sh *shared, chunk []byte) {
 	s.mu.Lock()
-	var only *subscriber
 	for sub := range sh.subs {
-		only = sub
-		if !sub.push(chunk, len(sh.subs) > 1) {
+		if !sub.push(chunk) {
 			delete(sh.subs, sub)
 		}
-	}
-	if len(sh.subs) != 1 {
-		only = nil
 	}
 	if len(sh.subs) == 0 && !sh.closing {
 		s.close(sh)
@@ -336,8 +386,42 @@ func (s *Streams) publish(sh *shared, chunk []byte) {
 		return
 	}
 	s.mu.Unlock()
-	if only != nil {
-		only.waitDrained()
+	s.relieve(sh)
+}
+
+// relieve は、バッファが上限を超えた受け手を扱う。全員が超えていれば、切らずに、誰かが読み進めるか、受け手が加わるか去るまで、
+// 上流を読むのを待つ。分け合わないときと同じく、チューナーサーバーからの受信を止める。録画とタイムシフトが同じストレージの詰まりで
+// 遅れても、両方を切らないためである。上限の下の受け手がいれば待たずに配信を続け、上限の 2 倍を超えた受け手を切る。
+// 上限の 2 倍まで待つのは、待った後に読み進める順番の差で、読み進めている受け手を切らないためである。
+func (s *Streams) relieve(sh *shared) {
+	for {
+		s.mu.Lock()
+		if sh.closing {
+			s.mu.Unlock()
+
+			return
+		}
+		keeping := false
+		for sub := range sh.subs {
+			if sub.queuedBytes() <= sub.limit {
+				keeping = true
+
+				break
+			}
+		}
+		if keeping {
+			for sub := range sh.subs {
+				if sub.queuedBytes() > 2*sub.limit {
+					delete(sh.subs, sub)
+					sub.cut()
+				}
+			}
+			s.mu.Unlock()
+
+			return
+		}
+		s.mu.Unlock()
+		<-sh.wake
 	}
 }
 
@@ -352,6 +436,7 @@ func (s *Streams) close(sh *shared) []*subscriber {
 		subs = append(subs, sub)
 	}
 	sh.subs = map[*subscriber]int{}
+	notify(sh.wake)
 	if sh.splicing {
 		sh.splicing = false
 		close(sh.spliced)
@@ -378,6 +463,7 @@ func (s *Streams) leave(sh *shared, sub *subscriber) {
 		return
 	}
 	delete(sh.subs, sub)
+	notify(sh.wake)
 	last := len(sh.subs) == 0 && !sh.closing
 	if last {
 		s.close(sh)

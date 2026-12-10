@@ -268,7 +268,8 @@ func TestSplicerKeepsCurrentOnFailure(t *testing.T) {
 	assert.False(t, s.Pending())
 }
 
-// TestSplicerAbandon は、Abandon でつなぎ目を探すのをやめたら、前のストリームを閉じ、新しいストリームの初めから読むことを確認する (#2664)。
+// TestSplicerAbandon は、Abandon でつなぎ目を探すのをやめたら、前のストリームを閉じ、新しいストリームのうち、その後に届いた分から
+// 読むことを確認する (#2664)。つなぎ目を探していた間のバッファは、前のストリームが書いた分と重なりうるので書かない。
 func TestSplicerAbandon(t *testing.T) {
 	t.Parallel()
 
@@ -286,8 +287,11 @@ func TestSplicerAbandon(t *testing.T) {
 	}()
 	waitBuffered(t, s, 100*ts.PacketSize)
 	s.Abandon()
+	go func() {
+		_, _ = next.w.Write(timelineStream(600, 700, 4))
+	}()
 
-	assertTimeline(t, readPacketsFrom(t, s, 100), 500)
+	assertTimeline(t, readPacketsFrom(t, s, 100), 600)
 	assert.False(t, s.Pending())
 	_, err := previous.w.Write([]byte{0})
 	require.ErrorIs(t, err, io.ErrClosedPipe, "the previous stream was not closed")

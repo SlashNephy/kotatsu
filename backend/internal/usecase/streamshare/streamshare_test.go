@@ -48,6 +48,8 @@ type fakeStream struct {
 	closed bool
 	// patBase は、このストリームの PAT の continuity_counter の初め。
 	patBase byte
+	// index は、開いた順番。
+	index int
 }
 
 func (f *fakeStream) Read(p []byte) (int, error) {
@@ -97,9 +99,12 @@ type fakeTuner struct {
 	opened []*fakeStream
 	// fail は、次に開くときに返すエラー。
 	fail error
+	// unaligned なら、ストリームごとにパケットの中身を変え、つなぎ目が見つからないようにする。
+	unaligned bool
 }
 
-func (f *fakeTuner) OpenServiceStream(_ context.Context, _ int64, opts *tunerserver.StreamOptions) (io.ReadCloser, error) {
+// OpenServiceStream は、Mirakurun のクライアントと同じく、ctx が終わったらストリームを閉じる。
+func (f *fakeTuner) OpenServiceStream(ctx context.Context, _ int64, opts *tunerserver.StreamOptions) (io.ReadCloser, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.fail != nil {
@@ -113,7 +118,9 @@ func (f *fakeTuner) OpenServiceStream(_ context.Context, _ int64, opts *tunerser
 		err: nil, closed: false, patBase: byte(len(f.opened) * 5),
 	}
 	stream.cond = sync.NewCond(&stream.mu)
+	stream.index = len(f.opened)
 	f.opened = append(f.opened, stream)
+	context.AfterFunc(ctx, func() { _ = stream.Close() })
 
 	return stream, nil
 }
@@ -128,7 +135,11 @@ func (f *fakeTuner) emit(n uint32) {
 		for _, stream := range f.opened {
 			stream.mu.Lock()
 			if !stream.closed && stream.err == nil {
-				stream.data = append(stream.data, broadcastPacket(i, stream.patBase+byte(i/10))...)
+				packet := broadcastPacket(i, stream.patBase+byte(i/10))
+				if f.unaligned {
+					packet[100] = byte(stream.index + 1)
+				}
+				stream.data = append(stream.data, packet...)
 				stream.cond.Broadcast()
 			}
 			stream.mu.Unlock()
@@ -165,7 +176,7 @@ func (f *fakeTuner) position() uint32 {
 func newStreams(t *testing.T, opts *streamshare.Options) (*fakeTuner, *streamshare.Streams) {
 	t.Helper()
 
-	tuner := &fakeTuner{Client: nil, mu: sync.Mutex{}, next: 0, opened: []*fakeStream{}, fail: nil}
+	tuner := &fakeTuner{Client: nil, mu: sync.Mutex{}, next: 0, opened: []*fakeStream{}, fail: nil, unaligned: false}
 	o := streamshare.Options{SubscriberBufferSize: 0, SpliceTimeout: time.Minute, Tick: 5 * time.Millisecond, RetryInterval: 5 * time.Millisecond}
 	if opts != nil {
 		o = *opts
@@ -284,14 +295,15 @@ func TestStreamsReturnsOpenError(t *testing.T) {
 	assert.Equal(t, []int{-1}, tuner.openedPriorities())
 }
 
-// TestStreamsSlowSubscriber は、読むのが遅い受け手の扱いを確認する。ほかの受け手がいれば切り、1 つだけなら切らずに待つ。
+// TestStreamsSlowSubscriber は、読むのが遅い受け手の扱いを確認する。上限の下の受け手がいれば、上限を超えた受け手を切る。
+// 全員が上限を超えていれば、切らずに、読み進めるまで待つ。受け手が 1 つだけで待っている間に受け手が加わったら、待つのをやめる。
 func TestStreamsSlowSubscriber(t *testing.T) {
 	t.Parallel()
 
 	const limit = 50 * ts.PacketSize
 	opts := &streamshare.Options{SubscriberBufferSize: limit, SpliceTimeout: time.Minute, Tick: time.Hour, RetryInterval: time.Hour}
 
-	t.Run("ほかの受け手がいる", func(t *testing.T) {
+	t.Run("ほかの受け手が読み進めている", func(t *testing.T) {
 		t.Parallel()
 
 		tuner, s := newStreams(t, opts)
@@ -304,24 +316,139 @@ func TestStreamsSlowSubscriber(t *testing.T) {
 		}
 		assertBroadcast(t, got, 0)
 
-		buf := make([]byte, 1000*ts.PacketSize)
-		var err error
-		for err == nil {
-			_, err = slow.Read(buf)
-		}
+		_, err := io.ReadAll(slow)
 		require.ErrorIs(t, err, streamshare.ErrSubscriberTooSlow)
 	})
 
-	t.Run("受け手が 1 つだけ", func(t *testing.T) {
+	t.Run("全員が遅い", func(t *testing.T) {
+		t.Parallel()
+
+		// 上限は、1 回に配信する大きさ (readSize) より十分に大きくする。実際の上限 (32 MB) と同じく、待った後に読み進める順番の差で
+		// 上限の 2 倍を超えないようにするためである。
+		tuner, s := newStreams(t, &streamshare.Options{SubscriberBufferSize: 4000 * ts.PacketSize, SpliceTimeout: time.Minute, Tick: time.Hour, RetryInterval: time.Hour})
+		first := open(t, s, -1)
+		second := open(t, s, -1)
+		tuner.emit(20000)
+		// 配信が受け手を待つ間に、上流のデータがたまるのを待つ。
+		time.Sleep(20 * time.Millisecond)
+		var wg sync.WaitGroup
+		got := [2][]byte{}
+		for i, sub := range []io.Reader{first, second} {
+			wg.Go(func() {
+				buf := make([]byte, 20000*ts.PacketSize)
+				_, err := io.ReadFull(sub, buf)
+				assert.NoError(t, err)
+				got[i] = buf
+			})
+		}
+		wg.Wait()
+		assertBroadcast(t, got[0], 0)
+		assertBroadcast(t, got[1], 0)
+	})
+
+	t.Run("待っている間に受け手が加わる", func(t *testing.T) {
 		t.Parallel()
 
 		tuner, s := newStreams(t, opts)
-		only := open(t, s, -1)
+		slow := open(t, s, -1)
 		tuner.emit(500)
-		// 配信が受け手を待つ間に、上流のデータがたまるのを待つ。
 		time.Sleep(20 * time.Millisecond)
-		assertBroadcast(t, readPackets(t, only, 500), 0)
+		joined := open(t, s, -1)
+		from := tuner.position()
+		var got []byte
+		// 加わった受け手が上流の最初の配信より先に加わっても、上限の下まで読み進めるだけ読む。
+		for range 60 {
+			tuner.emit(10)
+			got = append(got, readPackets(t, joined, 10)...)
+		}
+		// 加わった受け手には、待っていた間に上流にたまった分から届く。
+		require.NotEmpty(t, got)
+		first := binary.BigEndian.Uint32(got[4:8])
+		assert.LessOrEqual(t, first, from)
+		_, err := io.ReadAll(slow)
+		require.ErrorIs(t, err, streamshare.ErrSubscriberTooSlow)
 	})
+}
+
+// TestStreamsKeepsUpstreamWhenOpenerLeaves は、上流を開かせた受け手が先に去っても、上流を開いたまま、残りの受け手に届け続けることを
+// 確認する。上流は、受け手の context ではなく、分け合う上流の context で開く。録画を終えて録画の context が終わっても、
+// タイムシフトのストリームを切らないためである。
+func TestStreamsKeepsUpstreamWhenOpenerLeaves(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// first と second は、先に開く受け手と、後から開く受け手の優先度。先に去るのは、上流を開かせた受け手。
+		first, second int
+		// leaver は、先に去る受け手が first か (0) second か (1)。
+		leaver int
+	}{
+		{name: "最初の受け手が去る", first: -1, second: -1, leaver: 0},
+		{name: "優先度を上げた受け手が去る", first: -1, second: 2, leaver: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tuner, s := newStreams(t, nil)
+			ctxs := [2]context.Context{}
+			cancels := [2]context.CancelFunc{}
+			subs := [2]io.ReadCloser{}
+			for i, priority := range []int{tt.first, tt.second} {
+				ctxs[i], cancels[i] = context.WithCancel(t.Context())
+				t.Cleanup(cancels[i])
+				sub, err := s.OpenServiceStream(ctxs[i], 1, &tunerserver.StreamOptions{Decode: true, Priority: priority})
+				require.NoError(t, err)
+				t.Cleanup(func() { _ = sub.Close() })
+				subs[i] = sub
+			}
+			stayer := subs[1-tt.leaver]
+			var got []byte
+			for range 10 {
+				tuner.emit(10)
+				got = append(got, readPackets(t, stayer, 10)...)
+			}
+			cancels[tt.leaver]()
+			for range 50 {
+				tuner.emit(10)
+				got = append(got, readPackets(t, stayer, 10)...)
+			}
+
+			assertBroadcast(t, got, 0)
+		})
+	}
+}
+
+// TestStreamsAbandonsUnalignedSplice は、つなぎ目が SpliceTimeout のうちに見つからなければ、新しい上流へ移り、受け手に同じ放送の
+// パケットを 2 度届けないことを確認する。穴はできうる。
+func TestStreamsAbandonsUnalignedSplice(t *testing.T) {
+	t.Parallel()
+
+	tuner, s := newStreams(t, &streamshare.Options{SubscriberBufferSize: 0, SpliceTimeout: 30 * time.Millisecond, Tick: 5 * time.Millisecond, RetryInterval: time.Hour})
+	tuner.mu.Lock()
+	tuner.unaligned = true
+	tuner.mu.Unlock()
+	timeshift := open(t, s, -1)
+	tuner.emit(50)
+	got := readPackets(t, timeshift, 50)
+	open(t, s, 2)
+	for !tuner.stream(0).isClosed() {
+		tuner.emit(10)
+		time.Sleep(time.Millisecond)
+	}
+	tuner.emit(100)
+	got = append(got, readPackets(t, timeshift, 100)...)
+
+	last := int64(-1)
+	for offset := 0; offset < len(got); offset += ts.PacketSize {
+		packet := got[offset : offset+ts.PacketSize]
+		if packet[1] == 0x40 {
+			continue
+		}
+		i := int64(binary.BigEndian.Uint32(packet[4:8]))
+		require.Greater(t, i, last, "the packet %d was delivered twice", i)
+		last = i
+	}
 }
 
 // TestStreamsEndsWithUpstream は、上流が切れたら、すべての受け手に、受け取った分を読み終えた後で同じエラーを返し、

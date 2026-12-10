@@ -18,9 +18,7 @@ type subscriber struct {
 	mu sync.Mutex
 	// signal は、データが届いたか、終わったことを、待っている Read に通知する。
 	signal chan struct{}
-	// drained は、Read がバッファを上限の下まで読み進めたか、終わったことを、待っている配信に通知する。
-	drained chan struct{}
-	queue   [][]byte
+	queue  [][]byte
 	// head は、読みかけのチャンクの残り。
 	head   []byte
 	queued int
@@ -63,7 +61,7 @@ func (r *subscriber) Read(p []byte) (int, error) {
 			r.head = r.head[n:]
 			r.queued -= n
 			if r.queued <= r.limit {
-				notify(r.drained)
+				notify(r.sh.wake)
 			}
 			r.mu.Unlock()
 
@@ -101,26 +99,17 @@ func (r *subscriber) closeWith(err error) error {
 	r.closed, r.closeErr = true, err
 	r.queue, r.head, r.queued = nil, nil, 0
 	notify(r.signal)
-	notify(r.drained)
 	r.mu.Unlock()
 	r.streams.leave(r.sh, r)
 
 	return nil
 }
 
-// push は、chunk をバッファする。cut が真で、上限を超えるなら、バッファした分を破棄して ErrSubscriberTooSlow で終わらせ、false を返す。
-// cut が偽なら、上限を超えてもバッファする。配信する側が、読み進めるまで待つ (waitDrained)。
-func (r *subscriber) push(chunk []byte, cut bool) bool {
+// push は、chunk をバッファする。閉じたか終わった受け手なら、false を返す。
+func (r *subscriber) push(chunk []byte) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed || r.err != nil {
-		return false
-	}
-	if cut && r.queued+len(chunk) > r.limit {
-		r.queue, r.head, r.queued, r.err = nil, nil, 0, ErrSubscriberTooSlow
-		notify(r.signal)
-		notify(r.drained)
-
 		return false
 	}
 	r.queue = append(r.queue, chunk)
@@ -130,18 +119,20 @@ func (r *subscriber) push(chunk []byte, cut bool) bool {
 	return true
 }
 
-// waitDrained は、バッファが上限を超えていれば、読み進めて上限の下になるか、終わるまで待つ。
-func (r *subscriber) waitDrained() {
-	for {
-		r.mu.Lock()
-		if r.closed || r.err != nil || r.queued <= r.limit {
-			r.mu.Unlock()
+// queuedBytes は、バッファしているバイト数を返す。
+func (r *subscriber) queuedBytes() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 
-			return
-		}
-		r.mu.Unlock()
-		<-r.drained
-	}
+	return r.queued
+}
+
+// cut は、バッファした分を破棄して、ErrSubscriberTooSlow で終わらせる。
+func (r *subscriber) cut() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.queue, r.head, r.queued, r.err = nil, nil, 0, ErrSubscriberTooSlow
+	notify(r.signal)
 }
 
 // end は、バッファした分を読み終えた後に err を返すようにする。
@@ -152,7 +143,6 @@ func (r *subscriber) end(err error) {
 		r.err = err
 	}
 	notify(r.signal)
-	notify(r.drained)
 }
 
 func notify(ch chan struct{}) {

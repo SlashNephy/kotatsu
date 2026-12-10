@@ -32,6 +32,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/faketuner"
 	"github.com/SlashNephy/kotatsu/internal/usecase/recording"
+	"github.com/SlashNephy/kotatsu/internal/usecase/streamshare"
 	"github.com/SlashNephy/kotatsu/internal/usecase/timeshift"
 )
 
@@ -257,6 +258,24 @@ func (e *recorderEnv) newRecorderOn(pool *pgxpool.Pool, tuner recording.StreamOp
 	return timeshift.NewRecorder(pool, e.clk, tuner, e.store, slog.New(slog.DiscardHandler), &timeshift.RecorderOptions{
 		ChunkDuration: 5 * time.Minute, Backoff: nil, Tick: testTick, Peers: peers, SpliceTimeout: 0,
 	})
+}
+
+// shared は、mikan と同じく、tuner を、同じサービスのストリームを分け合う仕組み (streamshare) で包む (#2664)。
+func (e *recorderEnv) shared(tuner recording.StreamOpener) recording.StreamOpener {
+	return streamshare.New(&openerClient{Client: nil, opener: tuner}, e.clk, slog.New(slog.DiscardHandler), &streamshare.Options{
+		SubscriberBufferSize: 0, SpliceTimeout: 0, Tick: testTick, RetryInterval: 0,
+	})
+}
+
+// openerClient は、テストの StreamOpener を、streamshare に渡す tunerserver.Client にする。OpenServiceStream のほかは呼ばない。
+type openerClient struct {
+	tunerserver.Client
+
+	opener recording.StreamOpener
+}
+
+func (c *openerClient) OpenServiceStream(ctx context.Context, serviceID int64, opts *tunerserver.StreamOptions) (io.ReadCloser, error) {
+	return c.opener.OpenServiceStream(ctx, serviceID, opts)
 }
 
 // assign は、地上波の 0 番目のサービスの、常に録るタイムシフトの割り振りを書き、取ったものとして返す。
