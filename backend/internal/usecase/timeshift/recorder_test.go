@@ -306,10 +306,21 @@ func session(t *testing.T, recorder *timeshift.Recorder, assignment *recording.A
 
 	ctx, cancel := context.WithCancelCause(t.Context())
 	done := make(chan error, 1)
+	finished := make(chan struct{})
 	go func() {
+		defer close(finished)
 		done <- recorder.Session()(ctx, assignment)
 	}()
-	t.Cleanup(func() { cancel(nil) })
+	// Session が返るまで待つ。待たないと、Session がまだチャンクを書いている間に、t.TempDir の後始末がタイムシフトの
+	// ディレクトリを消そうとして、directory not empty で失敗する。
+	t.Cleanup(func() {
+		cancel(nil)
+		select {
+		case <-finished:
+		case <-time.After(waitTimeout):
+			t.Error("the session did not return after it was canceled")
+		}
+	})
 
 	return cancel, done
 }
