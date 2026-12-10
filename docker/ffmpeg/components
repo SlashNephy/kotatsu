@@ -92,6 +92,8 @@ filter separatefields
 filter signalstats
 filter metadata
 filter scdet
+# サムネイルとプレビュー画像で、I フレームだけを通す (thumbnail/ffmpeg.go)。
+filter select
 filter showinfo
 filter silencedetect
 
