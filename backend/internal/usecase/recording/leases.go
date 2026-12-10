@@ -59,6 +59,16 @@ type recordingLeases struct {
 
 var _ LeaseStore = new(recordingLeases)
 
+const (
+	// PeerPreferenceWait は、まだ誰も取っていない割り振りと引き継ぎ待ちのタイムシフトの割り振りを、同じサービスの録画かタイムシフトを
+	// 録る mikan に任せる時間 (付録 A、#2664)。過ぎたら、どの mikan も取る。同じ mikan が 1 本のストリームを分け合うためである。
+	// 任された mikan は、変更の通知か、割り振りを探す間隔 (DefaultAcquireInterval) ごとの確認で取る。その確認が間に合うよう、間隔より長くする。
+	PeerPreferenceWait = 2 * DefaultAcquireInterval
+	// PeerPreferenceStartMargin は、まだ誰も取っていない録画の割り振りを任せる、予定の開始までの時間の下限。任せる時間と、割り振りを
+	// 探す間隔と、予定の開始より早くストリームを開く時間 (DefaultTuningTime) の後でも、開始に間に合う割り振りだけを任せる。
+	PeerPreferenceStartMargin = PeerPreferenceWait + DefaultAcquireInterval + DefaultTuningTime + 5*time.Second
+)
+
 // NewRecordingLeases は、録画の割り振りの LeaseStore を返す。
 func NewRecordingLeases(pool *pgxpool.Pool) LeaseStore {
 	return &recordingLeases{pool: pool}
@@ -71,6 +81,7 @@ func (l *recordingLeases) Channel() string {
 func (l *recordingLeases) Acquire(ctx context.Context, holder uuid.UUID, now, expiresAt time.Time, active []uuid.UUID) (*Assignment, bool, error) {
 	row, err := sqlc.New(l.pool).AcquireRecordingAssignment(ctx, sqlc.AcquireRecordingAssignmentParams{
 		Now: now, Holder: &holder, ExpiresAt: &expiresAt, Active: active,
+		DeferredAfter: now.Add(-PeerPreferenceWait), StartsAfter: now.Add(PeerPreferenceStartMargin),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil

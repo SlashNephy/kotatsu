@@ -43,15 +43,33 @@ SELECT * FROM recording_assignments ORDER BY created_at, id;
 -- 取るたびに世代番号を上げ、古い mikan のリースの延長を失敗させる。優先度の高い録画から取る。
 -- 引き継ぎ待ちの割り振りは、リースが切れていなくても、ほかの mikan が取る (設計書 5.4)。
 -- 取る前の状態と、リースの期限も返す。引き継ぎか、落ちた mikan の代わりかで、途切れた区間の扱いが変わる。
+-- まだ誰も取っていない割り振りは、同じサービスのタイムシフトを録っている生きているほかの mikan があれば、@deferred_after より後に
+-- 書いたものを取らずに、その mikan に任せる。同じ mikan が 1 本のストリームを分け合うためである (設計書 5.7、#2664)。
+-- 任せるのは、予定の開始が @starts_after より後のものだけにする。開始の間際に書いた割り振りを待たせて、録れない時間を作らないためである。
+-- 引き継ぎ待ちの割り振りは待たずに取る。タイムシフトの割り振りが、録画を取った mikan を待つ。
 WITH target AS (
   SELECT a.id, a.state AS previous_state, a.lease_expires_at AS previous_lease_expires_at FROM recording_assignments a
+  JOIN reservations res ON res.id = a.reservation_id
   WHERE ((a.state IN ('waiting', 'recording') AND (a.holder IS NULL OR a.lease_expires_at <= @now::timestamptz))
     OR (a.state = 'handover' AND a.holder IS DISTINCT FROM @holder::uuid))
     -- 自分が録っている割り振りは取らない。DB が止まっていた間にリースの期限が切れても、取得し直すと世代番号が進み、録画が止まる (#1073)。
     AND NOT (a.id = ANY(@active::uuid[]))
+    AND (
+      NOT (a.state = 'waiting' AND a.holder IS NULL AND COALESCE(res.planned_start_at, res.start_at) > @starts_after::timestamptz)
+      OR a.updated_at <= @deferred_after::timestamptz
+      OR EXISTS (
+        SELECT 1 FROM timeshift_assignments t
+        WHERE t.service_id = res.service_id AND t.state = 'recording' AND t.holder = @holder::uuid
+      )
+      OR NOT EXISTS (
+        SELECT 1 FROM timeshift_assignments t
+        WHERE t.service_id = res.service_id AND t.state = 'recording' AND t.holder IS DISTINCT FROM @holder::uuid
+          AND t.lease_expires_at > @now::timestamptz
+      )
+    )
   ORDER BY a.priority DESC, a.created_at, a.id
   LIMIT 1
-  FOR UPDATE SKIP LOCKED
+  FOR UPDATE OF a SKIP LOCKED
 )
 UPDATE recording_assignments a
 SET holder = @holder, generation = a.generation + 1, lease_expires_at = @expires_at, state = 'recording', updated_at = @now
