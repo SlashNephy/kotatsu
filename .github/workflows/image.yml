@@ -124,6 +124,8 @@ jobs:
             VERSION=${{ steps.version.outputs.version }}+${{ github.sha }}
             APT_UPGRADE_DATE=${{ steps.apt-upgrade.outputs.date }}
           labels: ${{ steps.meta.outputs.labels }}
+          # BuildKit が SBOM を作り、イメージと一緒にレジストリに置く (設計書 11.1)。
+          sbom: true
           cache-from: type=gha,scope=${{ matrix.target }}
           # 書くのは main の run だけにし、PR とタグでは書かない。PR ごとに層を書くと、リポジトリのキャッシュの上限 (10 GB) を超え、main の層が追い出される。
           cache-to: ${{ github.ref == 'refs/heads/main' && format('type=gha,scope={0},mode=max', matrix.target) || '' }}

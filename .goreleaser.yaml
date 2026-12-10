@@ -53,6 +53,11 @@ archives:
 checksum:
   name_template: checksums.txt
 
+# アーカイブごとに、syft で SBOM (SPDX の JSON) を作り、<アーカイブ名>.sbom.json としてリリースに添える (設計書 11.1)。
+# SBOM も checksums.txt に入るので、release.yml がアーカイブと一緒に出所の証明を付ける。
+sboms:
+  - artifacts: archive
+
 snapshot:
   version_template: "{{ incpatch .Version }}-snapshot+{{ .ShortCommit }}"
 
