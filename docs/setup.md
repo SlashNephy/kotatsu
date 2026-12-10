@@ -40,6 +40,15 @@ gh attestation verify kotatsu_<バージョン>_linux_amd64.tar.gz -R SlashNephy
 
 コンテナイメージは`edge`と`2026.11.4`以降のバージョン（タグに`v`は付きません）から、アーカイブとHelm Chartは`v2026.11.4`以降のリリースから、証明を付けています。
 
+配布物に含まれる依存の一覧（SBOM）も付けています。
+アーカイブのSBOMはリリースに`<アーカイブ名>.sbom.json`として添えており、コンテナイメージのSBOMはレジストリから取り出せます。
+
+```bash
+docker buildx imagetools inspect ghcr.io/slashnephy/kotatsu:<バージョン> --format '{{ json .SBOM }}'
+```
+
+コンテナイメージは`edge`と`2026.12.6`以降のバージョンから、アーカイブは`v2026.12.6`以降のリリースから、SBOMを付けています。
+
 ## Docker Composeで動かす
 
 [deploy/compose/compose.yaml](../deploy/compose/compose.yaml)は、PostgreSQLとKotatsuを1台のマシンで動かす例です。

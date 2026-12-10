@@ -53,6 +53,17 @@ archives:
 checksum:
   name_template: checksums.txt
 
+# アーカイブごとに、syft で SBOM (SPDX の JSON) を作り、<アーカイブ名>.sbom.json としてリリースに添える (設計書 11.1)。
+# SBOM も checksums.txt に入るので、release.yml がアーカイブと一緒に出所の証明を付ける。
+# 既定の引数の --enrich all はライセンスを Go のモジュールのプロキシに問い合わせるので外し、同じアーカイブから同じ SBOM ができるようにする。
+# syft の更新の確認も止め、リリースのビルドが外部に問い合わせないようにする。
+sboms:
+  - artifacts: archive
+    args: ["$artifact", "--output", "spdx-json=$document"]
+    env:
+      - SYFT_FILE_METADATA_CATALOGER_ENABLED=true
+      - SYFT_CHECK_FOR_APP_UPDATE=false
+
 snapshot:
   version_template: "{{ incpatch .Version }}-snapshot+{{ .ShortCommit }}"
 

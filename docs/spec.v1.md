@@ -3038,6 +3038,7 @@ Content Security Policyは厳しく設定します。
 | Kubernetesのマニフェスト | Helm Chartから`helm template`で生成します。 |
 | Docker Composeの例 | `-ffmpeg`イメージの`all`構成とPostgreSQLの組み合わせです。 |
 | 出所の証明 | コンテナイメージ（すべての種類）、リリースに添えるアーカイブ、Helm ChartのtgzにSigstoreの出所の証明（`actions/attest-build-provenance`）を付けます（#1524）。`checksums.txt`だけでは、リリースごとの差し替えを防げないからです。イメージは、タグが後で別のdigestを指しうるので、digestに付け、レジストリにも置きます。アーカイブとChartは、GoReleaserのOSSエディションが作るステップと公開するステップを分けられないので、公開の直後に付けます。そのため、証明の無いアーカイブがリリースに並ぶ時間が少しできます。利用者は`gh attestation verify`で確認します（`docs/setup.md`）。 |
+| SBOM | コンテナイメージ（すべての種類）と、リリースに添えるアーカイブに付けます。どちらもビルドのたびに作り、手では書き換えません。イメージには、`docker/build-push-action`の`sbom`でBuildKitがSBOMを作り、レジストリに置きます。アーカイブには、GoReleaserがsyftでSBOM（SPDXのJSON）を作り、`<アーカイブ名>.sbom.json`としてリリースに添えます。アーカイブのSBOMは`checksums.txt`に入るので、出所の証明も付きます。アーカイブに使うsyftのバージョンはルートの`mise.toml`で固定し、ライセンスをGoのモジュールのプロキシに問い合わせる`--enrich`は付けません。イメージに使うスキャナーはBuildKitの既定（`docker/buildkit-syft-scanner`）のままで、バージョンを固定しません。画面（SPA）はバンドルしてバイナリに埋め込むので、画面の依存（npm）はどちらのSBOMにも載りません。イメージのSBOMは最後のステージのファイルから作るので、ソースからビルドしたFFmpeg、tsreadex、whisper.cppは、パッケージの情報がなく、載らないことがあります。 |
 
 コードとイメージ、依存の脆弱性、Kubernetesのマニフェストの設定は、PRとmainへのpushのたびにCI（`.github/workflows/ci.yml`、[11.6](#116-テスト)）で確認します。あわせて、公開したコンテナイメージと、Goと画面の依存の脆弱性、マニフェストの設定は毎日、CodeQLは毎週、定期の検査（`.github/workflows/scan.yml`）で確認します（#1939）。定期の検査の結果はSARIFでCode scanningに送り、直った脆弱性のアラートは次のスキャンで閉じます。CIでは、CodeQLだけがCode scanningに送り、ほかの道具は終了コードで落とすだけにします。mainに同じ道具の構成（`analysis_key`）が2つでき、修正したアラートが両方で解析し直されるまで閉じなくなるのを避けるためです。
 
