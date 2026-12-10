@@ -74,7 +74,7 @@ export function linkUpdatedPlayerSettings(store: RecordSourceSelectorProxy): voi
   }
   const root = store.getRoot();
   const preferences = root.getLinkedRecord('playerSettings')?.getLinkedRecords('preferences');
-  if (preferences != null && updated.getLinkedRecords('preferences') == null) {
+  if (preferences != null) {
     updated.setLinkedRecords(preferences, 'preferences');
   }
   root.setLinkedRecord(updated, 'playerSettings');
