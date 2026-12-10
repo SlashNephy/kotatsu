@@ -99,7 +99,7 @@ type fakeTuner struct {
 	opened []*fakeStream
 	// fail は、次に開くときに返すエラー。
 	fail error
-	// unaligned なら、ストリームごとにパケットの中身を変え、つなぎ目が見つからないようにする。
+	// unaligned なら、ストリームごとにパケットの内容を変え、つなぎ目が見つからないようにする。
 	unaligned bool
 }
 
