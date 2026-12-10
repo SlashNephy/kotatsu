@@ -56,8 +56,6 @@ type Splicer struct {
 	opts    Options
 	// abandoned は、Abandon で、つなぎ目を探すのをやめたこと。前のストリームが切れたら、新しいストリームの最新の位置へ移る。
 	abandoned bool
-	// abandonedAt は、Abandon のときに新しいストリームのバッファに置いていたパケットの数。
-	abandonedAt int
 
 	// 以下は読み込みのループだけが触る。
 	buf     []byte
@@ -83,14 +81,14 @@ func New(stream io.ReadCloser, opts *Options) *Splicer {
 	}
 
 	return &Splicer{
-		mu: sync.Mutex{}, current: stream, next: nil, closed: false, opts: o, abandoned: false, abandonedAt: 0,
+		mu: sync.Mutex{}, current: stream, next: nil, closed: false, opts: o, abandoned: false,
 		buf: make([]byte, readPackets*ts.PacketSize), carried: 0, out: nil, err: nil, tail: [][]byte{},
 		lastPAT: 0, wrotePAT: false, patOffset: 0, resyncPAT: false,
 	}
 }
 
-// Abandon は、つなぎ目を探すのをやめて、前のストリームを閉じる。読み込みのループは、新しいストリームのうち、Abandon の後に
-// 届いた分から読み続ける。つなぎ目を探していた間にバッファに置いた分は破棄する。前のストリームが書いた分と重ならないようにするためである。
+// Abandon は、つなぎ目を探すのをやめて、前のストリームを閉じる。読み込みのループは、前のストリームが切れたのを見て新しいストリームへ
+// 移り、その時点までにバッファに置いた分を破棄して、その後に届いた分から読み続ける。前のストリームが書いた分と重ならないようにするためである。
 // その代わり、前のストリームの続きとの間に、穴ができうる。つなぎ目を探していなければ、何もしない。
 func (s *Splicer) Abandon() {
 	s.mu.Lock()
@@ -98,7 +96,7 @@ func (s *Splicer) Abandon() {
 	pending := s.next != nil && !s.abandoned
 	current := s.current
 	if pending {
-		s.abandoned, s.abandonedAt = true, s.next.packets()
+		s.abandoned = true
 	}
 	s.mu.Unlock()
 	if pending {
@@ -213,14 +211,16 @@ func (s *Splicer) settle(current io.ReadCloser, next *bufferedStream, readErr er
 		return nil
 	}
 	// つなぎ目を見つける前に前のストリームが切れたら、新しいストリームの初めから読む。穴か重なりができうるが、開き直すよりは短い。
-	// Abandon で閉じたなら、新しいストリームの最新の位置から読む。
+	// Abandon で閉じたなら、移る時点で新しいストリームのバッファにある分を破棄し、その後に届く分から読む。前のストリームが書いた分と
+	// 重ならないようにするためである。Abandon の後に届いた分も破棄するので、穴が広がることはあるが、重なりは作らない。
 	s.carried = 0
 	at := 0
 	s.mu.Lock()
-	if s.abandoned {
-		at = s.abandonedAt
-	}
+	abandoned := s.abandoned
 	s.mu.Unlock()
+	if abandoned {
+		at = next.packets()
+	}
 	if !s.switchTo(current, next, at) {
 		// 見張りが閉じて、前のストリームが切れた。新しいストリームのバッファは書かない。
 		return readErr

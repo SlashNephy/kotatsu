@@ -150,6 +150,22 @@ func (f *fakeTuner) emit(n uint32) {
 	}
 }
 
+// drained は、開いているストリームに流した分を、すべて読み終えたかどうかを返す。
+func (f *fakeTuner) drained() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, stream := range f.opened {
+		stream.mu.Lock()
+		pending := !stream.closed && stream.err == nil && len(stream.data) > 0
+		stream.mu.Unlock()
+		if pending {
+			return false
+		}
+	}
+
+	return true
+}
+
 // openedPriorities は、開いたストリームの優先度を、開いた順に返す。
 func (f *fakeTuner) openedPriorities() []int {
 	f.mu.Lock()
@@ -206,6 +222,30 @@ func readPackets(t *testing.T, r io.Reader, n uint32) []byte {
 	require.NoError(t, err)
 
 	return got
+}
+
+// readWhile は、r から n 個のパケットを読む。読み終えるまで、feed を呼んで流し続ける。
+func readWhile(t *testing.T, r io.Reader, n int, feed func()) []byte {
+	t.Helper()
+
+	done := make(chan []byte, 1)
+	go func() {
+		buf := make([]byte, n*ts.PacketSize)
+		_, err := io.ReadFull(r, buf)
+		assert.NoError(t, err)
+		done <- buf
+	}()
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case got := <-done:
+			return got
+		case <-deadline:
+			require.FailNow(t, "could not read the packets")
+		case <-time.After(time.Millisecond):
+			feed()
+		}
+	}
 }
 
 // assertBroadcast は、data が、放送の from 番目からの途切れも重なりもない並びで、PAT の continuity_counter が続いていることを確認する。
@@ -330,9 +370,8 @@ func TestStreamsSlowSubscriber(t *testing.T) {
 	t.Run("全員が遅い", func(t *testing.T) {
 		t.Parallel()
 
-		// 上限は、1 回に配信する大きさ (readSize) より十分に大きくする。実際の上限 (32 MB) と同じく、待った後に読み進める順番の差で
-		// 上限の 2 倍を超えないようにするためである。
-		tuner, s := newStreams(t, &streamshare.Options{SubscriberBufferSize: 4000 * ts.PacketSize, SpliceTimeout: time.Minute, Tick: time.Hour, RetryInterval: time.Hour})
+		// 流す量の 2 倍を上限の 2 倍が超えるようにし、受け手が読み進める順番によらず、切らないことだけを見る。
+		tuner, s := newStreams(t, &streamshare.Options{SubscriberBufferSize: 16000 * ts.PacketSize, SpliceTimeout: time.Minute, Tick: time.Hour, RetryInterval: time.Hour})
 		first := open(t, s, -1)
 		second := open(t, s, -1)
 		tuner.emit(20000)
@@ -427,7 +466,8 @@ func TestStreamsKeepsUpstreamWhenOpenerLeaves(t *testing.T) {
 }
 
 // TestStreamsAbandonsUnalignedSplice は、つなぎ目が SpliceTimeout のうちに見つからなければ、新しい上流へ移り、受け手に同じ放送の
-// パケットを 2 度届けないことを確認する。穴はできうる。
+// パケットを 2 度届けないことを確認する。穴はできうる。移る時点で、新しい上流から読み込んでいた分は破棄する。まだ読み込んでいない分
+// (通信の途中の分) は見分けられないので、流した分を上流から読み込み終えてから次を流す。
 func TestStreamsAbandonsUnalignedSplice(t *testing.T) {
 	t.Parallel()
 
@@ -441,10 +481,10 @@ func TestStreamsAbandonsUnalignedSplice(t *testing.T) {
 	open(t, s, 2)
 	for !tuner.stream(0).isClosed() {
 		tuner.emit(10)
-		time.Sleep(time.Millisecond)
+		require.Eventually(t, tuner.drained, time.Second, time.Millisecond)
 	}
-	tuner.emit(100)
-	got = append(got, readPackets(t, timeshift, 100)...)
+	// 移る時点までに新しい上流から読み込んだ分は破棄するので、読めるまで流し続ける。
+	got = append(got, readWhile(t, timeshift, 100, func() { tuner.emit(10) })...)
 
 	last := int64(-1)
 	for offset := 0; offset < len(got); offset += ts.PacketSize {
@@ -563,7 +603,11 @@ func TestStreamsKeepsPreviousWhenSpliceFails(t *testing.T) {
 	}
 	assertBroadcast(t, got, 0)
 
+	// 放送は流れ続けるので、流しながら待つ。流れが止まると、読み込みのループが新しい上流の失敗に気づけない。
 	require.Eventually(t, func() bool {
+		tuner.emit(10)
+		readPackets(t, timeshift, 10)
+		readPackets(t, recording, 10)
 		sub, err := s.OpenServiceStream(t.Context(), 1, &tunerserver.StreamOptions{Decode: true, Priority: -1})
 		require.NoError(t, err)
 		defer func() { _ = sub.Close() }()

@@ -287,11 +287,40 @@ func TestSplicerAbandon(t *testing.T) {
 	}()
 	waitBuffered(t, s, 100*ts.PacketSize)
 	s.Abandon()
+	// 前のストリームが切れたのを読み込みのループが見て移るまでに届いた分は破棄するので、移った後も流し続ける。
+	done := make(chan []byte, 1)
 	go func() {
-		_, _ = next.w.Write(timelineStream(600, 700, 4))
+		buf := make([]byte, 100*ts.PacketSize)
+		if _, err := io.ReadFull(s, buf); err != nil {
+			buf = nil
+		}
+		done <- buf
 	}()
+	var got []byte
+	for i := uint32(600); ; i += 10 {
+		_, _ = next.w.Write(timelineStream(i, i+10, 4))
+		select {
+		case got = <-done:
+		default:
+			continue
+		}
 
-	assertTimeline(t, readPacketsFrom(t, s, 100), 600)
+		break
+	}
+	require.NotNil(t, got, "failed to read after abandoning")
+
+	// 最初の PAT でないパケットの番号から、最初のパケットの番号を求める。PAT には放送の番号の 10 分の 1 を入れている。
+	var first uint32
+	for k := range len(got) / ts.PacketSize {
+		packet := got[k*ts.PacketSize : (k+1)*ts.PacketSize]
+		if packetPID(packet) != patPID {
+			first = binary.BigEndian.Uint32(packet[4:8]) - uint32(k)
+
+			break
+		}
+	}
+	assert.GreaterOrEqual(t, first, uint32(600), "returned the buffer read before abandoning")
+	assertTimeline(t, got, first)
 	assert.False(t, s.Pending())
 	_, err := previous.w.Write([]byte{0})
 	require.ErrorIs(t, err, io.ErrClosedPipe, "the previous stream was not closed")
