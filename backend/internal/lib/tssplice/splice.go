@@ -183,43 +183,47 @@ func (s *Splicer) fill() error {
 		}
 	}
 	s.carried = copy(s.buf, data[whole:])
-	previousEnded := readErr != nil
-	if next != nil {
-		if err := next.failed(); err != nil {
-			if s.opts.OnFailure == nil {
-				return errors.Join(ErrFailed, err)
-			}
-			if !s.dropNext(next) {
-				// 見張りが閉じた。
-				return io.ErrClosedPipe
-			}
-			s.opts.OnFailure(err)
-			if previousEnded {
-				return readErr
-			}
-
-			return nil
-		}
-		if previousEnded {
-			// つなぎ目を見つける前に前のストリームが切れたら、新しいストリームの初めから読む。穴か重なりができうるが、開き直すよりは短い。
-			// Abandon で閉じたなら、新しいストリームの最新の位置から読む。
-			s.carried = 0
-			at := 0
-			s.mu.Lock()
-			if s.abandoned {
-				at = s.abandonedAt
-			}
-			s.mu.Unlock()
-			if !s.switchTo(current, next, at) {
-				// 見張りが閉じて、前のストリームが切れた。新しいストリームのバッファは書かない。
-				return readErr
-			}
-
-			return fmt.Errorf("%w: %w", errPreviousEnded, readErr)
-		}
+	if next == nil {
+		return readErr
 	}
 
-	return readErr
+	return s.settle(current, next, readErr)
+}
+
+// settle は、つなぎ目を見つけられないまま、新しいストリームが切れたか、前のストリームが切れたときの扱いを決める。
+// readErr は、前のストリームを読んだときのエラー。
+func (s *Splicer) settle(current io.ReadCloser, next *bufferedStream, readErr error) error {
+	previousEnded := readErr != nil
+	if err := next.failed(); err != nil {
+		if s.opts.OnFailure == nil {
+			return errors.Join(ErrFailed, err)
+		}
+		if !s.dropNext(next) {
+			// 見張りが閉じた。
+			return io.ErrClosedPipe
+		}
+		s.opts.OnFailure(err)
+
+		return readErr
+	}
+	if !previousEnded {
+		return nil
+	}
+	// つなぎ目を見つける前に前のストリームが切れたら、新しいストリームの初めから読む。穴か重なりができうるが、開き直すよりは短い。
+	// Abandon で閉じたなら、新しいストリームの最新の位置から読む。
+	s.carried = 0
+	at := 0
+	s.mu.Lock()
+	if s.abandoned {
+		at = s.abandonedAt
+	}
+	s.mu.Unlock()
+	if !s.switchTo(current, next, at) {
+		// 見張りが閉じて、前のストリームが切れた。新しいストリームのバッファは書かない。
+		return readErr
+	}
+
+	return fmt.Errorf("%w: %w", errPreviousEnded, readErr)
 }
 
 // dropNext は、つなぎ目を探すのをやめて、新しいストリームを閉じる。見張りがもう閉じていたら、false を返す。

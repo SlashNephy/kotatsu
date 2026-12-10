@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"sync"
@@ -48,8 +49,8 @@ type fakeStream struct {
 	closed bool
 	// patBase は、このストリームの PAT の continuity_counter の初め。
 	patBase byte
-	// index は、開いた順番。
-	index int
+	// tag は、開いた順番に 1 から振る番号。unaligned のとき、パケットの内容に入れる。
+	tag byte
 }
 
 func (f *fakeStream) Read(p []byte) (int, error) {
@@ -101,6 +102,8 @@ type fakeTuner struct {
 	fail error
 	// unaligned なら、ストリームごとにパケットの内容を変え、つなぎ目が見つからないようにする。
 	unaligned bool
+	// count は、開いたストリームの数。
+	count byte
 }
 
 // OpenServiceStream は、Mirakurun のクライアントと同じく、ctx が終わったらストリームを閉じる。
@@ -114,11 +117,11 @@ func (f *fakeTuner) OpenServiceStream(ctx context.Context, _ int64, opts *tuners
 		return nil, err
 	}
 	stream := &fakeStream{
-		priority: opts.Priority, userID: string(rune('a' + len(f.opened))), mu: sync.Mutex{}, cond: nil, data: []byte{},
-		err: nil, closed: false, patBase: byte(len(f.opened) * 5),
+		priority: opts.Priority, userID: fmt.Sprintf("user-%d", len(f.opened)), mu: sync.Mutex{}, cond: nil, data: []byte{},
+		err: nil, closed: false, patBase: f.count * 5, tag: f.count + 1,
 	}
 	stream.cond = sync.NewCond(&stream.mu)
-	stream.index = len(f.opened)
+	f.count++
 	f.opened = append(f.opened, stream)
 	context.AfterFunc(ctx, func() { _ = stream.Close() })
 
@@ -135,9 +138,9 @@ func (f *fakeTuner) emit(n uint32) {
 		for _, stream := range f.opened {
 			stream.mu.Lock()
 			if !stream.closed && stream.err == nil {
-				packet := broadcastPacket(i, stream.patBase+byte(i/10))
+				packet := broadcastPacket(i, stream.patBase+byte((i/10)&0xff))
 				if f.unaligned {
-					packet[100] = byte(stream.index + 1)
+					packet[100] = stream.tag
 				}
 				stream.data = append(stream.data, packet...)
 				stream.cond.Broadcast()
@@ -176,7 +179,7 @@ func (f *fakeTuner) position() uint32 {
 func newStreams(t *testing.T, opts *streamshare.Options) (*fakeTuner, *streamshare.Streams) {
 	t.Helper()
 
-	tuner := &fakeTuner{Client: nil, mu: sync.Mutex{}, next: 0, opened: []*fakeStream{}, fail: nil, unaligned: false}
+	tuner := &fakeTuner{Client: nil, mu: sync.Mutex{}, next: 0, opened: []*fakeStream{}, fail: nil, unaligned: false, count: 0}
 	o := streamshare.Options{SubscriberBufferSize: 0, SpliceTimeout: time.Minute, Tick: 5 * time.Millisecond, RetryInterval: 5 * time.Millisecond}
 	if opts != nil {
 		o = *opts
@@ -241,7 +244,9 @@ func TestStreamsShareSameService(t *testing.T) {
 	assertBroadcast(t, readPackets(t, first, 100), 0)
 	assertBroadcast(t, readPackets(t, second, 100), 0)
 	assert.Equal(t, []int{-1}, tuner.openedPriorities())
-	assert.Equal(t, "a", second.(tunerserver.TunerUserIdentifier).TunerUserID())
+	identified, ok := second.(tunerserver.TunerUserIdentifier)
+	require.True(t, ok)
+	assert.Equal(t, "user-0", identified.TunerUserID())
 }
 
 // TestStreamsSplicesWhenPriorityChanges は、高い優先度の受け手が来たらその優先度で、去ったら残りの受け手の優先度で上流を開き直し、
@@ -256,7 +261,9 @@ func TestStreamsSplicesWhenPriorityChanges(t *testing.T) {
 
 	recording := open(t, s, 2)
 	assert.Equal(t, []int{-1, 2}, tuner.openedPriorities())
-	assert.Equal(t, "b", recording.(tunerserver.TunerUserIdentifier).TunerUserID(), "the recording should find the tuner of its own priority")
+	identified, ok := recording.(tunerserver.TunerUserIdentifier)
+	require.True(t, ok)
+	assert.Equal(t, "user-1", identified.TunerUserID(), "the recording should find the tuner of its own priority")
 	var recorded []byte
 	for !tuner.stream(0).isClosed() {
 		tuner.emit(10)
@@ -309,7 +316,7 @@ func TestStreamsSlowSubscriber(t *testing.T) {
 		tuner, s := newStreams(t, opts)
 		slow := open(t, s, -1)
 		fast := open(t, s, -1)
-		var got []byte
+		got := make([]byte, 0, 500*ts.PacketSize)
 		for range 50 {
 			tuner.emit(10)
 			got = append(got, readPackets(t, fast, 10)...)
@@ -355,7 +362,7 @@ func TestStreamsSlowSubscriber(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 		joined := open(t, s, -1)
 		from := tuner.position()
-		var got []byte
+		got := make([]byte, 0, 600*ts.PacketSize)
 		// 加わった受け手が上流の最初の配信より先に加わっても、上限の下まで読み進めるだけ読む。
 		for range 60 {
 			tuner.emit(10)
@@ -391,19 +398,19 @@ func TestStreamsKeepsUpstreamWhenOpenerLeaves(t *testing.T) {
 			t.Parallel()
 
 			tuner, s := newStreams(t, nil)
-			ctxs := [2]context.Context{}
 			cancels := [2]context.CancelFunc{}
 			subs := [2]io.ReadCloser{}
 			for i, priority := range []int{tt.first, tt.second} {
-				ctxs[i], cancels[i] = context.WithCancel(t.Context())
-				t.Cleanup(cancels[i])
-				sub, err := s.OpenServiceStream(ctxs[i], 1, &tunerserver.StreamOptions{Decode: true, Priority: priority})
+				ctx, cancel := context.WithCancel(t.Context())
+				t.Cleanup(cancel)
+				cancels[i] = cancel
+				sub, err := s.OpenServiceStream(ctx, 1, &tunerserver.StreamOptions{Decode: true, Priority: priority})
 				require.NoError(t, err)
 				t.Cleanup(func() { _ = sub.Close() })
 				subs[i] = sub
 			}
 			stayer := subs[1-tt.leaver]
-			var got []byte
+			got := make([]byte, 0, 600*ts.PacketSize)
 			for range 10 {
 				tuner.emit(10)
 				got = append(got, readPackets(t, stayer, 10)...)
