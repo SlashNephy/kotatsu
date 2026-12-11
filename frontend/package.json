@@ -29,7 +29,7 @@
     "get-nonce": "1.0.1",
     "graphql": "17.1.0",
     "graphql-sse": "2.6.4",
-    "hls.js": "1.7.4",
+    "hls.js": "1.7.5",
     "i18next": "27.2.11",
     "lucide-react": "1.89.0",
     "react": "19.3.1",
