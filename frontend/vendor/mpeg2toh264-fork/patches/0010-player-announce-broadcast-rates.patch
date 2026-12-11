@@ -1,0 +1,125 @@
+diff --git a/packages/player/src/index.ts b/packages/player/src/index.ts
+index 162f8ec..b54e7b3 100644
+--- a/packages/player/src/index.ts
++++ b/packages/player/src/index.ts
+@@ -24,6 +24,11 @@ export {
+   requiresManagedMediaSource,
+   supportsManagedMediaSource,
+ } from "./mse.js";
++export type {
++  BroadcastClockPair,
++  BroadcastRatesSnapshot,
++  PIDKind,
++} from "./broadcast-rates.js";
+ export type {
+   Mpeg2TsPlayerEventMap,
+   Mpeg2TsPlayerOptions,
+diff --git a/packages/player/src/player.ts b/packages/player/src/player.ts
+index 958c95b..a1cedc9 100644
+--- a/packages/player/src/player.ts
++++ b/packages/player/src/player.ts
+@@ -8,6 +8,7 @@
+  * attaching the source to the element, moving the playhead, and telling the
+  * worker where playback has got to.
+  */
++import type { BroadcastRatesSnapshot } from "./broadcast-rates.js";
+ import {
+   mediaSourceConstructsInWorker,
+   mediaSourceSupports,
+@@ -253,6 +254,13 @@ export interface Mpeg2TsPlayerOptions {
+ export interface Mpeg2TsPlayerEventMap {
+   statechange: CustomEvent<{ state: PlayerState }>;
+   progress: CustomEvent<Progress>;
++  /**
++   * What the transport stream read since the last of these holds: the bit
++   * rate of each kind of PID over the program clock, the errors so far, and
++   * the program clock paired with when it came. About once a second while
++   * reading; a new load or seek counts afresh.
++   */
++  rates: CustomEvent<BroadcastRatesSnapshot>;
+   stats: CustomEvent<Stats>;
+   /**
+    * What services the transport stream announced, and which of them is being
+@@ -1384,6 +1392,11 @@ export class Mpeg2TsPlayer extends EventTarget {
+         this.#startHold = notification.seconds;
+         this.#sink?.holdStart(notification.seconds);
+         break;
++      case "rates": {
++        const { type: _type, id: _id, ...rates } = notification;
++        this.#emit("rates", rates);
++        break;
++      }
+       case "progress":
+         // An input with no length is a live one, with no end to be at.
+         this.#live = notification.totalBytes === null;
+diff --git a/packages/player/src/protocol.ts b/packages/player/src/protocol.ts
+index b9499f8..462478a 100644
+--- a/packages/player/src/protocol.ts
++++ b/packages/player/src/protocol.ts
+@@ -6,6 +6,8 @@
+  * on, which is how a `load()` over a running conversion leaves no stragglers.
+  */
+ 
++import type { BroadcastRatesSnapshot } from "./broadcast-rates.js";
++
+ /** Stop handing fragments to the sink above this many bytes waiting to append. */
+ export const DEFAULT_QUEUE_HIGH_WATER_MARK = 32 * 1024 * 1024;
+ 
+@@ -351,6 +353,13 @@ export type Notification =
+       bytesRead: number;
+       totalBytes: number | null;
+     }
++  /**
++   * What the transport stream read since the last of these holds, counted as
++   * it arrived: the bit rate of each kind of PID over the program clock, the
++   * errors so far, and the program clock paired with when it came. Sent about
++   * once a second while reading; a new load or seek counts afresh.
++   */
++  | ({ type: "rates"; id: number } & BroadcastRatesSnapshot)
+   /**
+    * What services the transport stream announced and which of them is being
+    * converted. Sent once the program tables have been read, and again after a
+diff --git a/packages/player/src/worker.ts b/packages/player/src/worker.ts
+index 9630b0a..543b84d 100644
+--- a/packages/player/src/worker.ts
++++ b/packages/player/src/worker.ts
+@@ -19,6 +19,7 @@
+  * sound or the picture, is the page's to decide: the worklet plays nothing
+  * until it is told to.
+  */
++import { BroadcastRates } from "./broadcast-rates.js";
+ import { MseSink, ReadyGate, type FragmentSink } from "./mse.js";
+ import {
+   LIVE_START_SECONDS,
+@@ -87,6 +88,8 @@ const MAX_PACKAGE_CHUNK_BYTES = 1 << 20;
+ 
+ /** Stop one response once this much unconverted transport stream is queued. */
+ const INPUT_QUEUE_HIGH_WATER_BYTES = 32 << 20;
++/** How often to tell the page what the transport stream read holds. */
++const RATES_INTERVAL_MS = 1_000;
+ 
+ /** Open the next byte range after the input queue drains this far. */
+ const INPUT_QUEUE_LOW_WATER_BYTES = 8 << 20;
+@@ -855,6 +858,10 @@ class Playback {
+     available.set(false);
+     let queuedBytes = 0;
+     let nextByte = source.offset;
++    // Counted as read, so the times paired with the program clock are when
++    // the bytes arrived rather than when they were decoded.
++    const rates = new BroadcastRates();
++    let ratesPostedAt = -Infinity;
+     let response: Source | null = source;
+     let ended = false;
+     let readError: unknown = null;
+@@ -947,6 +954,11 @@ class Playback {
+               bytesRead: nextByte,
+               totalBytes: this.#totalBytes,
+             });
++            rates.push(result.value, Date.now());
++            if (performance.now() - ratesPostedAt >= RATES_INTERVAL_MS) {
++              ratesPostedAt = performance.now();
++              post({ type: "rates", id, ...rates.snapshot() });
++            }
+             available.set(true);
+             if (queuedBytes >= INPUT_QUEUE_HIGH_WATER_BYTES) {
+               // Close the gate before cancel yields, otherwise the consumer

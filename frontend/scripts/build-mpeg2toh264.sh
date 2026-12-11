@@ -30,6 +30,10 @@ git init -q "$src"
 git -C "$src" fetch -q --depth 1 "$repository" "$commit"
 git -C "$src" -c advice.detachedHead=false checkout -q FETCH_HEAD
 
+# 放送の TS の内訳と放送の時計を数える処理 (#2665) を、プレイヤーのワーカーに取り込む。画面の decode の経路と同じソースを使い、
+# 同じ結果にする。パッチは、取り込んだファイルを import して使う。
+cp "$frontend/src/yunomi/broadcastRates.ts" "$src/packages/player/src/broadcast-rates.ts"
+
 # 上流に入っていない修正を、ファイル名の順に当てる。当たらなければ、SOURCE の commit に合わせて直す。
 for patch in "$vendor"/patches/*.patch; do
   git -C "$src" apply "$patch"

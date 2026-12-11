@@ -5,6 +5,7 @@
  * those ids and both sides drop anything that does not match the load they are
  * on, which is how a `load()` over a running conversion leaves no stragglers.
  */
+import type { BroadcastRatesSnapshot } from "./broadcast-rates.js";
 /** Stop handing fragments to the sink above this many bytes waiting to append. */
 export declare const DEFAULT_QUEUE_HIGH_WATER_MARK: number;
 /**
@@ -307,6 +308,16 @@ export type Notification = {
     bytesRead: number;
     totalBytes: number | null;
 }
+/**
+ * What the transport stream read since the last of these holds, counted as
+ * it arrived: the bit rate of each kind of PID over the program clock, the
+ * errors so far, and the program clock paired with when it came. Sent about
+ * once a second while reading; a new load or seek counts afresh.
+ */
+ | ({
+    type: "rates";
+    id: number;
+} & BroadcastRatesSnapshot)
 /**
  * What services the transport stream announced and which of them is being
  * converted. Sent once the program tables have been read, and again after a

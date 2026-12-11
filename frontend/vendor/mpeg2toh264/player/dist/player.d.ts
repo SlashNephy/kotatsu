@@ -1,3 +1,12 @@
+/**
+ * The page's half: a media element, a worker, and the wiring between them.
+ *
+ * Everything expensive happens in the worker -- fetching, converting, and on
+ * browsers that allow it Media Source Extensions too. What is left here is
+ * attaching the source to the element, moving the playhead, and telling the
+ * worker where playback has got to.
+ */
+import type { BroadcastRatesSnapshot } from "./broadcast-rates.js";
 import { type AudioTracks, type PlayerState, type PrivateStream, type Progress, type Scan, type VideoState, type Services, type SinkKind, type Stats, type Timing } from "./protocol.js";
 /** A replaceable deinterlacer controlled by the source picture timeline. */
 export interface PlayerDeinterlacer {
@@ -130,6 +139,13 @@ export interface Mpeg2TsPlayerEventMap {
         state: PlayerState;
     }>;
     progress: CustomEvent<Progress>;
+    /**
+     * What the transport stream read since the last of these holds: the bit
+     * rate of each kind of PID over the program clock, the errors so far, and
+     * the program clock paired with when it came. About once a second while
+     * reading; a new load or seek counts afresh.
+     */
+    rates: CustomEvent<BroadcastRatesSnapshot>;
     stats: CustomEvent<Stats>;
     /**
      * What services the transport stream announced, and which of them is being
