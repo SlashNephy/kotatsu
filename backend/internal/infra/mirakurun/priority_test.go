@@ -24,7 +24,9 @@ const priorityUser = "user/1"
 type priorityServer struct {
 	// mahiron は、/api/version で Mahiron と名乗るかどうか。hasAPI は、優先度を変える API を持つかどうか。
 	mahiron, hasAPI bool
-	status          int
+	// dropProbe は、API があるかを判定する GET の接続を、応答せずに切るかどうか。
+	dropProbe bool
+	status    int
 
 	mu       sync.Mutex
 	requests []priorityRequest
@@ -41,6 +43,10 @@ func (s *priorityServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"current":"5.3.4","latest":"","server":"mahiron"}`))
 	case r.URL.Path == pathVersion:
 		_, _ = w.Write([]byte(`{"current":"4.0.0","latest":"4.0.0"}`))
+	case s.dropProbe && r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/tuners/users/"):
+		if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+			_ = conn.Close()
+		}
 	case s.hasAPI && r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/tuners/users/"):
 		// Mahiron と同じく、URL はあるが GET は受け付けないことを返す。
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -69,20 +75,22 @@ func TestDetectPriorityChange(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
-		mahiron bool
-		hasAPI  bool
-		want    bool
+		name      string
+		mahiron   bool
+		hasAPI    bool
+		dropProbe bool
+		want      bool
 	}{
 		{name: "優先度を変える API を持つ Mahiron", mahiron: true, hasAPI: true, want: true},
 		{name: "優先度を変える API を持たない Mahiron", mahiron: true, hasAPI: false, want: false},
+		{name: "API を持つかの判定が届かなければ、持たないとみなす", mahiron: true, hasAPI: true, dropProbe: true, want: false},
 		{name: "Mirakurun", mahiron: false, hasAPI: false, want: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			server := httptest.NewServer(&priorityServer{mahiron: tt.mahiron, hasAPI: tt.hasAPI, status: http.StatusNoContent})
+			server := httptest.NewServer(&priorityServer{mahiron: tt.mahiron, hasAPI: tt.hasAPI, dropProbe: tt.dropProbe, status: http.StatusNoContent})
 			t.Cleanup(server.Close)
 			client, err := mirakurun.New(&mirakurun.Options{URL: server.URL})
 			require.NoError(t, err)

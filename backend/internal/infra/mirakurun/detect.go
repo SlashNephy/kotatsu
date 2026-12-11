@@ -117,18 +117,13 @@ func (c *Client) Detect(ctx context.Context) (*ServerInfo, error) {
 	}
 
 	if version.Server == mahironServerName {
-		priorityChange, err := c.hasPriorityChange(ctx)
-		if err != nil {
-			return nil, err
-		}
-
 		return &ServerInfo{
 			Kind:           ServerKindMahiron,
 			Version:        version,
 			EventsStream:   true,
 			SSEEvents:      false,
 			OnAir:          false,
-			PriorityChange: priorityChange,
+			PriorityChange: c.hasPriorityChange(ctx),
 		}, nil
 	}
 

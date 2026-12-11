@@ -347,6 +347,8 @@ func (s *Streams) offer(sh *shared, upstream io.ReadCloser, priority int) {
 	if id := userIDOf(upstream); id != "" {
 		sh.userID = id
 	}
+	// 新しい上流では、開き直さずに優先度を変えられるかを、もう一度試す。前の上流で分かったのは、その上流のことだからである。
+	sh.inPlaceUnsupported = false
 	s.logger.Info("splicing the shared stream into one with a new priority",
 		slog.Int64("service_id", sh.key.serviceID), slog.Int("from", sh.from), slog.Int("to", priority))
 }
@@ -636,7 +638,8 @@ func (s *Streams) changeInPlace(ctx context.Context, sh *shared, priority int) b
 			sh.inPlaceUnsupported = true
 			s.mu.Unlock()
 		}
-		if ctx.Err() == nil {
+		// API を持たないサーバー (Mirakurun など) では、要求を送らずに返るので、ログに残さない。
+		if ctx.Err() == nil && !errors.Is(err, tunerserver.ErrPriorityChangeUnsupported) {
 			s.logger.Warn("failed to change the priority of the shared stream in place; reopening it with the new priority",
 				slog.Int64("service_id", sh.key.serviceID), slog.Int("to", priority), slog.Any("error", err))
 		}

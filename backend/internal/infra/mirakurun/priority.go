@@ -25,22 +25,24 @@ func priorityPath(userID string) string {
 // hasPriorityChange は、開いているストリームの優先度を変える API (PUT /api/tuners/users/{id}/priority) を持つかを判定する (#2753)。
 // Mahiron は、API を足した後もバージョンを上げずにイメージを公開することがあるので、バージョンでは判定しない。同じ URL に GET し、
 // 405 (そのメソッドは受け付けない) が返れば、その URL があるので、持つとみなす。持たない Mahiron は 404 を返す。
-func (c *Client) hasPriorityChange(ctx context.Context) (bool, error) {
+// 要求を作れないか、届かなかったときは、持たないとみなす。この判定のために Mahiron の判定ごと失敗させ、ストリームを開けなくしないためである。
+// 持たないとみなしても、優先度を変えるときにストリームを開き直すだけで済む。
+func (c *Client) hasPriorityChange(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, c.requestTimeout)
 	defer cancel()
 
 	req, err := c.newRequest(ctx, priorityPath(priorityProbeUser), nil)
 	if err != nil {
-		return false, err
+		return false
 	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return false, fmt.Errorf("failed to request %s %s: %w", req.Method, req.URL.Redacted(), err)
+		return false
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrorBodySize))
 	_ = resp.Body.Close()
 
-	return resp.StatusCode == http.StatusMethodNotAllowed, nil
+	return resp.StatusCode == http.StatusMethodNotAllowed
 }
 
 // ChangeStreamPriority は、チューナーの利用者 tunerUserID (ストリームの応答の X-Mirakurun-Tuner-User-ID) の優先度を、ストリームを開き直さずに
