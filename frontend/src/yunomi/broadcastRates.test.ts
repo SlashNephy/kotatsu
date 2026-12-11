@@ -165,15 +165,16 @@ describe('BroadcastRates', () => {
       1_000,
     );
 
+    // 区間は、最初の PCR の後から、2 つ目の PCR のパケットまで。
     const snapshot = rates.snapshot();
     expect(snapshot.seconds).toBe(1);
     expect(bytesOf(snapshot)).toEqual({
-      video: 3,
+      video: 2,
       audio: 1,
       other: 1,
-      psi: 4,
+      psi: 2,
       unknown: 1,
-      total: 11,
+      total: 8,
     });
   });
 
@@ -237,12 +238,14 @@ describe('BroadcastRates', () => {
         pmt(),
         packet(videoPID, 0, { pcr: 0 }),
         packet(videoPID, 1),
-        packet(videoPID, 2, { pcr: 90_000 * 2 }),
+        packet(videoPID, 2, { pcr: 90_000 }),
+        packet(videoPID, 3, { pcr: 90_000 * 2 }),
       ]),
       1_000,
     );
     rates.push(new Uint8Array(0), 1_001);
 
+    // 2 秒分の放送を 1 ミリ秒で読んでも、PCR の進みの 2 秒で割る。
     const snapshot = rates.snapshot();
     expect(snapshot.seconds).toBe(2);
     expect(snapshot.bps?.video).toBe((3 * 188 * 8) / 2);
@@ -292,7 +295,7 @@ describe('BroadcastRates', () => {
       1_000,
     );
 
-    expect(bytesOf(rates.snapshot())?.video).toBe(2);
+    expect(bytesOf(rates.snapshot())?.video).toBe(1);
   });
 
   // チャンクがパケットの境目で切れていなくても、同じ結果になることを確認する。
@@ -310,12 +313,48 @@ describe('BroadcastRates', () => {
     }
 
     expect(bytesOf(rates.snapshot())).toEqual({
-      video: 2,
+      video: 1,
       audio: 1,
       other: 0,
-      psi: 2,
+      psi: 0,
       unknown: 0,
-      total: 5,
+      total: 2,
     });
+  });
+
+  // 区間の終わりの PCR より後に読んだバイトは、その区間に入れず、次の区間に数えることを確認する。短い区間は出さず、次の区間に足す。
+  test('PCR を読んだ時点で区間を区切り、短い区間は次に足す', () => {
+    const rates = new BroadcastRates(serviceId);
+    rates.push(join([pat([[serviceId, pmtPID]]), pmt(), packet(videoPID, 0, { pcr: 0 })]), 1_000);
+    // PCR の後に、映像を 3 パケット読んだところで区切っても、出さない (区間は 0 秒)。
+    rates.push(join([packet(videoPID, 1), packet(videoPID, 2), packet(videoPID, 3)]), 1_100);
+    expect(rates.snapshot().bps).toBeNull();
+    // 0.2 秒は短いので出さない。
+    rates.push(join([packet(videoPID, 4, { pcr: 90_000 * 0.2 })]), 1_200);
+    expect(rates.snapshot().bps).toBeNull();
+    // 1 秒の PCR まで読んだら、最初の PCR の後から数えた 5 パケットを、1 秒で割る。
+    rates.push(join([packet(videoPID, 5, { pcr: 90_000 })]), 2_000);
+    const snapshot = rates.snapshot();
+    expect(snapshot.seconds).toBe(1);
+    expect(bytesOf(snapshot)?.video).toBe(5);
+  });
+
+  // TS の穴 (隣り合う PCR の間が 1 秒より空いた) をまたいだ区間は出さず、穴の後から数え直すことを確認する。区間の長さそのものでは
+  // 見分けないので、変換で忙しいワーカーが数秒おきに読んでも、穴がなければ出す。
+  test('TS の穴をまたいだ区間は出さず、長い区間は出す', () => {
+    const rates = new BroadcastRates(serviceId);
+    const run = (from: number, to: number, cc: number) =>
+      join(
+        Array.from({ length: to - from + 1 }, (_, i) =>
+          packet(videoPID, (cc + i) & 0x0f, { pcr: 9_000 * (from + i) }),
+        ),
+      );
+    // 0.1 秒おきの PCR を 15 秒分読んでから区切る。
+    rates.push(join([pat([[serviceId, pmtPID]]), pmt()]), 1_000);
+    rates.push(run(0, 150, 0), 16_000);
+    expect(rates.snapshot().seconds).toBe(15);
+    // 30 秒の穴の後に 2 秒分読む。穴の前の区間の終わりから数えず、穴の後から数える。
+    rates.push(run(450, 470, 7), 20_000);
+    expect(rates.snapshot().seconds).toBe(2);
   });
 });

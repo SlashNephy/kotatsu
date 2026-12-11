@@ -20,9 +20,13 @@ const pcrWrap = 2 ** 33;
 const pcrRewindLimit = pcrPerSecond;
 // pcrPairWindowMs は、最小の組を選び直す区切りの長さ。サーバーと同じ。
 const pcrPairWindowMs = 30_000;
-// maxRateSpanSeconds は、ビットレートを出す区間の PCR の長さの上限。これより長いか、PCR が戻ったら、シークか穴とみなして
-// その区間は出さない。空いた時間をビットレートの分母に入れないためである。
-const maxRateSpanSeconds = 10;
+// pcrGapLimit は、隣り合う PCR の間がこれより空いたら、TS の穴 (バッファの穴、途切れた後の読み直し) とみなす量 (基準部の 1 秒)。
+// PCR は 0.1 秒おきほどに届くので、それより十分長くする。穴をまたいだ区間は出さず、空いた時間をビットレートの分母に入れない。
+// 区間の長さそのものでは見分けない。変換で忙しいワーカーは、TS を数秒おきにまとめて読むことがあるからである。
+const pcrGapLimit = pcrPerSecond;
+// minRateSpanSeconds は、ビットレートを出す区間の PCR の長さの下限。短い区間は出さずに、次の区間に足す。
+// PCR は 0.1 秒おきほどにしか届かないので、短い区間では PCR の間隔の分の誤差が大きく出るためである。
+const minRateSpanSeconds = 0.5;
 // siPIDs は、ARIB で決まった PID で送る PSI と SI のテーブルの PID。サーバーの isSIPID と同じ。
 const siPIDs = new Set([
   0x00, 0x01, 0x10, 0x11, 0x12, 0x13, 0x14, 0x23, 0x24, 0x26, 0x27, 0x28, 0x29,
@@ -41,9 +45,10 @@ export type BroadcastClockPair = {
   receivedAt: number;
 };
 
-// BroadcastRatesSnapshot は、前の snapshot から今までの内訳と、数え始めてからの異常の数と、放送の時計。
+// BroadcastRatesSnapshot は、区間の内訳と、数え始めてからの異常の数と、放送の時計。区間は、PCR を読んだ時点の間で区切る。
 export type BroadcastRatesSnapshot = {
-  // bps は、PID の種類ごとのビットレート。区間の長さは、その間に読んだ PCR の進みで計測する。区間を計測できなければ null。
+  // bps は、PID の種類ごとのビットレート。区間の長さは、その間に読んだ PCR の進みで計測する。区間を計測できなければ (短い区間、
+  // シークや選局で PCR が飛んだ直後、TS の穴をまたいだ直後) null。
   bps: Record<PIDKind, number> | null;
   // totalBps は、null パケットも含めた、全体のビットレート。サーバーと同じく数える。
   totalBps: number | null;
@@ -138,14 +143,13 @@ export class BroadcastRates {
   #drops = 0;
   #errors = 0;
   #scrambled = 0;
-  // #bytes は、PID ごとの、前の snapshot から今までに読んだバイト数。
+  // #bytes は、PID ごとの、数え始めてから読んだバイト数。#totalBytes は、null パケットも含めた全体。
   #bytes = new Map<number, number>();
-  // #totalBytes は、null パケットも含めた、前の snapshot から今までに読んだバイト数。
   #totalBytes = 0;
-  // #lastPCR は、最後に読んだ PCR の基準部。#spanStart は、今の区間を始めた PCR の基準部。
-  #lastPCR: number | null = null;
-  #spanStart: number | null = null;
-  #spanBroken = false;
+  // ビットレートは、PCR を読んだ時点 (アンカー) の間で数える。区間の終わりの PCR より後に読んだバイトを、その区間に入れないためである。
+  // #anchor は、最後に読んだ PCR の時点、#spanStart は、今の区間を始めた PCR の時点。
+  #anchor: Anchor | null = null;
+  #spanStart: Anchor | null = null;
   // 放送の時計の組。サーバーの PCRClock と同じく、区切りごとに最小の組を選び直す。
   #windowStart: number | null = null;
   #current: BroadcastClockPair | null = null;
@@ -178,15 +182,23 @@ export class BroadcastRates {
     this.#carry = data.slice(offset);
   }
 
-  // snapshot は、前の snapshot から今までの内訳と、異常の数と、放送の時計を返し、次の区間を始める。
+  // snapshot は、区間の内訳と、異常の数と、放送の時計を返す。区間は、前に内訳を出した PCR の時点から、最後に読んだ PCR の時点まで。
+  // 区間が短ければ、内訳を出さずに、次の snapshot まで区間を延ばす。
   snapshot(): BroadcastRatesSnapshot {
-    const seconds = this.#spanSeconds();
-    const bps = seconds === null ? null : this.#rates(seconds);
-    const total = seconds === null ? null : (this.#totalBytes * 8) / seconds;
-    this.#bytes.clear();
-    this.#totalBytes = 0;
-    this.#spanStart = this.#lastPCR;
-    this.#spanBroken = false;
+    let bps: Record<PIDKind, number> | null = null;
+    let total: number | null = null;
+    let seconds: number | null = null;
+    const start = this.#spanStart;
+    const end = this.#anchor;
+    if (start !== null && end !== null) {
+      const span = ((((end.pcr - start.pcr) % pcrWrap) + pcrWrap) % pcrWrap) / pcrPerSecond;
+      if (span >= minRateSpanSeconds) {
+        seconds = span;
+        bps = this.#rates(start, end, span);
+        total = ((end.total - start.total) * 8) / span;
+        this.#spanStart = end;
+      }
+    }
     let clock = this.#current;
     if (this.#previous !== null && (clock === null || lag(this.#previous) < lag(clock))) {
       clock = this.#previous;
@@ -203,22 +215,11 @@ export class BroadcastRates {
     };
   }
 
-  // #spanSeconds は、今の区間の長さ (秒) を、その間に読んだ PCR の進みで返す。測れなければ null。
-  #spanSeconds(): number | null {
-    if (this.#spanBroken || this.#spanStart === null || this.#lastPCR === null) {
-      return null;
-    }
-    const seconds =
-      ((((this.#lastPCR - this.#spanStart) % pcrWrap) + pcrWrap) % pcrWrap) / pcrPerSecond;
-
-    return seconds <= 0 || seconds > maxRateSpanSeconds ? null : seconds;
-  }
-
-  // #rates は、今の区間の、PID の種類ごとのビットレートを返す。
-  #rates(seconds: number): Record<PIDKind, number> {
+  // #rates は、start から end までの区間の、PID の種類ごとのビットレートを返す。
+  #rates(start: Anchor, end: Anchor, seconds: number): Record<PIDKind, number> {
     const bps: Record<PIDKind, number> = { video: 0, audio: 0, other: 0, psi: 0, unknown: 0 };
-    for (const [pid, bytes] of this.#bytes) {
-      bps[this.#kindOf(pid)] += (bytes * 8) / seconds;
+    for (const [pid, bytes] of end.bytes) {
+      bps[this.#kindOf(pid)] += ((bytes - (start.bytes.get(pid) ?? 0)) * 8) / seconds;
     }
 
     return bps;
@@ -396,20 +397,22 @@ export class BroadcastRates {
       (packet[8] ?? 0) * 2 ** 9 +
       (packet[9] ?? 0) * 2 +
       ((packet[10] ?? 0) >> 7);
-    if (
-      this.#lastPCR !== null &&
-      (base < this.#lastPCR - pcrRewindLimit || base - this.#lastPCR > pcrWrap / 2)
-    ) {
-      // 選局かシークで飛んだ。組を結び直し、今の区間のビットレートは出さない。
+    const last = this.#anchor?.pcr ?? null;
+    const anchor: Anchor = { pcr: base, total: this.#totalBytes, bytes: new Map(this.#bytes) };
+    if (last !== null && (base < last - pcrRewindLimit || base - last > pcrWrap / 2)) {
+      // 選局かシークで飛んだ。組を結び直し、飛んだ前の区間のビットレートは出さずに、ここから数え直す。
       this.#current = null;
       this.#previous = null;
       this.#windowStart = receivedAt;
-      this.#spanBroken = true;
+      this.#spanStart = anchor;
+    } else if (last !== null && base - last > pcrGapLimit) {
+      // TS の穴をまたいだ。放送の時計の組はサーバーと同じく結び直さず、ビットレートだけ、ここから数え直す。
+      this.#spanStart = anchor;
     }
     if (this.#spanStart === null) {
-      this.#spanStart = base;
+      this.#spanStart = anchor;
     }
-    this.#lastPCR = base;
+    this.#anchor = anchor;
     const pair = { pcr: base / pcrPerSecond, receivedAt };
     if (this.#current === null || lag(pair) < lag(this.#current)) {
       this.#current = pair;
@@ -432,6 +435,9 @@ export class BroadcastRates {
     }
   }
 }
+
+// Anchor は、PCR を読んだ時点。pcr は PCR の基準部、total と bytes は、その PCR を含むパケットまでに読んだ、全体と PID ごとのバイト数。
+type Anchor = { pcr: number; total: number; bytes: Map<number, number> };
 
 // lag は、受け取った時刻から PCR を引いた量 (秒)。小さいほど、遅れずに読んだ組である。
 function lag(pair: BroadcastClockPair): number {
