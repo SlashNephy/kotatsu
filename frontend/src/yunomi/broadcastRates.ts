@@ -446,7 +446,7 @@ export class BroadcastRates {
     }
     const elapsed = now - this.#windowStart;
     if (elapsed < 0) {
-      // 端末の時計が戻った。戻る前の組とは比べられないので、組を選び直す。
+      // 端末の時計が戻った。戻る前の組とは比較できないので、組を選び直す。
       this.#previous = null;
       this.#current = null;
       this.#windowStart = now;
