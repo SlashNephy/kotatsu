@@ -1,7 +1,7 @@
 [tools]
 golangci-lint = "2.15.0" # go より先に置かないと、go/bin/ のバイナリが優先されてしまう
 # ルートと同じバージョン。golangci-lint より後に置くため、ここでも書く。
-go = "1.27.4"
+go = "1.27.5"
 atlas-community = "1.4.0"
 sqlc = "1.31.1"
 
