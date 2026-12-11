@@ -1,0 +1,321 @@
+import { describe, expect, test } from 'vitest';
+
+import { BroadcastRates } from './broadcastRates';
+
+const videoPID = 0x100;
+const audioPID = 0x110;
+const dataPID = 0x130;
+const ecmPID = 0x200;
+const pmtPID = 0x1f0;
+const serviceId = 1032;
+
+// packet は、TS のパケットを作る。adaptation を渡せば、アダプテーションフィールドを付ける。
+function packet(
+  pid: number,
+  cc: number,
+  options: {
+    payload?: number[];
+    unitStart?: boolean;
+    pcr?: number;
+    discontinuity?: boolean;
+    error?: boolean;
+    scrambled?: boolean;
+    noPayload?: boolean;
+  } = {},
+): Uint8Array {
+  const p = new Uint8Array(188).fill(0xff);
+  const hasAdaptation =
+    options.pcr !== undefined || options.discontinuity === true || options.noPayload === true;
+  p[0] = 0x47;
+  p[1] = (options.error ? 0x80 : 0) | (options.unitStart ? 0x40 : 0) | ((pid >> 8) & 0x1f);
+  p[2] = pid & 0xff;
+  p[3] =
+    (options.scrambled ? 0x80 : 0) |
+    (hasAdaptation ? 0x20 : 0) |
+    (options.noPayload ? 0 : 0x10) |
+    (cc & 0x0f);
+  let at = 4;
+  if (hasAdaptation) {
+    const length = options.noPayload ? 183 : options.pcr !== undefined ? 7 : 1;
+    p[4] = length;
+    p[5] = (options.discontinuity ? 0x80 : 0) | (options.pcr !== undefined ? 0x10 : 0);
+    if (options.pcr !== undefined) {
+      const base = options.pcr;
+      p[6] = Math.floor(base / 2 ** 25) & 0xff;
+      p[7] = Math.floor(base / 2 ** 17) & 0xff;
+      p[8] = Math.floor(base / 2 ** 9) & 0xff;
+      p[9] = Math.floor(base / 2) & 0xff;
+      p[10] = ((base & 1) << 7) | 0x7e;
+      p[11] = 0;
+    }
+    at = 5 + length;
+  }
+  const payload = options.payload ?? [];
+  p.set(payload.slice(0, 188 - at), at);
+
+  return p;
+}
+
+// section は、PSI のセクションに CRC の代わりの 4 バイトを付け、pointer_field を前に付けたペイロードを返す。
+function section(tableId: number, extension: number, body: number[]): number[] {
+  const length = 5 + body.length + 4;
+
+  return [
+    0,
+    tableId,
+    0xb0 | ((length >> 8) & 0x0f),
+    length & 0xff,
+    extension >> 8,
+    extension & 0xff,
+    0xc1,
+    0,
+    0,
+    ...body,
+    0,
+    0,
+    0,
+    0,
+  ];
+}
+
+// pat は、programs の番組を載せた PAT のパケットを返す。
+function pat(programs: [number, number][], cc = 0): Uint8Array {
+  const body = programs.flatMap(([number, pid]) => [
+    number >> 8,
+    number & 0xff,
+    0xe0 | (pid >> 8),
+    pid & 0xff,
+  ]);
+
+  return packet(0, cc, { unitStart: true, payload: section(0x00, 0x7fe0, body) });
+}
+
+// pmt は、映像、音声、字幕・データの ES と、CA 記述子で ECM を指す PMT のパケットを返す。PCR_PID は映像。
+function pmt(number = serviceId, cc = 0): Uint8Array {
+  const ca = [0x09, 4, 0x00, 0x05, 0xe0 | (ecmPID >> 8), ecmPID & 0xff];
+  const body = [
+    0xe0 | (videoPID >> 8),
+    videoPID & 0xff,
+    0xf0,
+    ca.length,
+    ...ca,
+    0x02,
+    0xe0 | (videoPID >> 8),
+    videoPID & 0xff,
+    0xf0,
+    0,
+    0x0f,
+    0xe0 | (audioPID >> 8),
+    audioPID & 0xff,
+    0xf0,
+    0,
+    0x06,
+    0xe0 | (dataPID >> 8),
+    dataPID & 0xff,
+    0xf0,
+    0,
+  ];
+
+  return packet(pmtPID, cc, { unitStart: true, payload: section(0x02, number, body) });
+}
+
+function join(packets: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(packets.length * 188);
+  packets.forEach((p, i) => out.set(p, i * 188));
+
+  return out;
+}
+
+// bytesOf は、snapshot の bps を、区間のバイト数に戻す。
+function bytesOf(snapshot: ReturnType<BroadcastRates['snapshot']>) {
+  if (snapshot.bps === null || snapshot.seconds === null || snapshot.totalBps === null) {
+    return null;
+  }
+  const back = (bps: number) => Math.round((bps * snapshot.seconds!) / 8 / 188);
+
+  return {
+    video: back(snapshot.bps.video),
+    audio: back(snapshot.bps.audio),
+    other: back(snapshot.bps.other),
+    psi: back(snapshot.bps.psi),
+    unknown: back(snapshot.bps.unknown),
+    total: back(snapshot.totalBps),
+  };
+}
+
+describe('BroadcastRates', () => {
+  // サーバー (PIDQualities) と同じく、PMT の ES を映像、音声、そのほかに、PAT、PMT、ECM、決まった PID の SI を番組情報に、
+  // PMT に載っていない PID を不明に分けることを確認する。全体には null パケットも含める。
+  test('PID の種類ごとに、区間の PCR の進みで割ったビットレートを出す', () => {
+    const rates = new BroadcastRates(serviceId);
+    rates.push(
+      join([
+        pat([[serviceId, pmtPID]]),
+        pmt(),
+        packet(videoPID, 0, { pcr: 90_000 }),
+        packet(videoPID, 1),
+        packet(audioPID, 0),
+        packet(dataPID, 0),
+        packet(ecmPID, 0),
+        packet(0x12, 0),
+        packet(0x1ff, 0),
+        packet(0x1fff, 0),
+        packet(videoPID, 2, { pcr: 90_000 * 2 }),
+      ]),
+      1_000,
+    );
+
+    const snapshot = rates.snapshot();
+    expect(snapshot.seconds).toBe(1);
+    expect(bytesOf(snapshot)).toEqual({
+      video: 3,
+      audio: 1,
+      other: 1,
+      psi: 4,
+      unknown: 1,
+      total: 11,
+    });
+  });
+
+  // サーバーの checkContinuity と同じく、不連続をドロップに数え、1 回の重複、ペイロードのないパケット、
+  // discontinuity_indicator の立ったパケットは数えないことを確認する。誤りとスクランブルも数える。
+  test('ドロップ、エラー、スクランブルを、サーバーと同じ決まりで数える', () => {
+    const rates = new BroadcastRates(serviceId);
+    rates.push(
+      join([
+        packet(audioPID, 0),
+        packet(audioPID, 1),
+        packet(audioPID, 1),
+        packet(audioPID, 1, { noPayload: true }),
+        packet(audioPID, 3),
+        packet(audioPID, 9, { discontinuity: true }),
+        packet(audioPID, 10, { error: true }),
+        packet(audioPID, 5),
+        packet(audioPID, 6, { scrambled: true }),
+      ]),
+      1_000,
+    );
+
+    const snapshot = rates.snapshot();
+    expect({
+      drops: snapshot.drops,
+      errors: snapshot.errors,
+      scrambled: snapshot.scrambled,
+    }).toEqual({
+      drops: 1,
+      errors: 1,
+      scrambled: 1,
+    });
+  });
+
+  // シークや選局で PCR が飛んだ区間は、空いた時間をビットレートの分母に入れないよう、出さないことを確認する。次の区間は出す。
+  test('PCR が飛んだ区間のビットレートは出さない', () => {
+    const rates = new BroadcastRates(serviceId);
+    rates.push(
+      join([
+        packet(videoPID, 0, { pcr: 90_000 * 100 }),
+        packet(videoPID, 1, { pcr: 90_000 * 101 }),
+      ]),
+      1_000,
+    );
+    expect(rates.snapshot().bps).not.toBeNull();
+
+    rates.push(join([packet(videoPID, 2, { pcr: 90_000 * 50 })]), 2_000);
+    expect(rates.snapshot().bps).toBeNull();
+
+    rates.push(join([packet(videoPID, 3, { pcr: 90_000 * 51 })]), 3_000);
+    expect(rates.snapshot().seconds).toBe(1);
+  });
+
+  // バッファの再生では、プレイヤーが実時間より速く読む。区間の長さを受け取った時刻ではなく PCR の進みで測るので、
+  // 速く読んでも放送のビットレートを出すことを確認する。
+  test('速く読んでも、放送のビットレートを出す', () => {
+    const rates = new BroadcastRates(serviceId);
+    rates.push(
+      join([
+        pat([[serviceId, pmtPID]]),
+        pmt(),
+        packet(videoPID, 0, { pcr: 0 }),
+        packet(videoPID, 1),
+        packet(videoPID, 2, { pcr: 90_000 * 2 }),
+      ]),
+      1_000,
+    );
+    rates.push(new Uint8Array(0), 1_001);
+
+    const snapshot = rates.snapshot();
+    expect(snapshot.seconds).toBe(2);
+    expect(snapshot.bps?.video).toBe((3 * 188 * 8) / 2);
+  });
+
+  // サーバーの PCRClock と同じく、受け取った時刻から PCR を引いた量が最も小さい組を採ることを確認する。
+  // PMT を読んだ後は、PCR_PID の PCR だけを使う。
+  test('受け取った時刻から PCR を引いた量が最も小さい組を採る', () => {
+    const rates = new BroadcastRates(serviceId);
+    rates.push(
+      join([pat([[serviceId, pmtPID]]), pmt(), packet(videoPID, 0, { pcr: 90_000 * 10 })]),
+      20_000,
+    );
+    rates.push(join([packet(videoPID, 1, { pcr: 90_000 * 11 })]), 20_500);
+    rates.push(join([packet(videoPID, 2, { pcr: 90_000 * 12 })]), 22_300);
+    // PCR_PID でない PID の PCR は使わない。
+    rates.push(join([packet(audioPID, 0, { pcr: 90_000 * 30 })]), 22_400);
+
+    expect(rates.snapshot().clock).toEqual({ pcr: 11, receivedAt: 20_500 });
+  });
+
+  // 区切り (30 秒) を過ぎたら、今の区切りの最小の組と、1 つ前の区切りの最小の組のうち、小さい方を使うことを確認する。
+  test('区切りごとに組を選び直す', () => {
+    const rates = new BroadcastRates(serviceId);
+    rates.push(join([packet(videoPID, 0, { pcr: 90_000 * 10 })]), 10_000);
+    rates.push(join([packet(videoPID, 1, { pcr: 90_000 * 41 })]), 41_500);
+    expect(rates.snapshot().clock).toEqual({ pcr: 10, receivedAt: 10_000 });
+
+    // 新しい区切りの組 (受け取った時刻 − PCR が 1 秒) より、1 つ前の区切りの組 (0.5 秒) のほうが小さい。
+    rates.push(join([packet(videoPID, 2, { pcr: 90_000 * 71 })]), 72_000);
+    expect(rates.snapshot().clock).toEqual({ pcr: 41, receivedAt: 41_500 });
+  });
+
+  // PAT に番組がいくつあっても、渡したサービスの PMT で種類を決めることを確認する。
+  test('渡したサービスの番組で種類を決める', () => {
+    const rates = new BroadcastRates(serviceId);
+    rates.push(
+      join([
+        pat([
+          [serviceId + 1, 0x1e0],
+          [serviceId, pmtPID],
+        ]),
+        pmt(),
+        packet(videoPID, 0, { pcr: 0 }),
+        packet(videoPID, 1, { pcr: 90_000 }),
+      ]),
+      1_000,
+    );
+
+    expect(bytesOf(rates.snapshot())?.video).toBe(2);
+  });
+
+  // チャンクがパケットの境目で切れていなくても、同じ結果になることを確認する。
+  test('パケットの途中で切れたチャンクも数える', () => {
+    const data = join([
+      pat([[serviceId, pmtPID]]),
+      pmt(),
+      packet(videoPID, 0, { pcr: 0 }),
+      packet(audioPID, 0),
+      packet(videoPID, 1, { pcr: 90_000 }),
+    ]);
+    const rates = new BroadcastRates(serviceId);
+    for (let at = 0; at < data.length; at += 100) {
+      rates.push(data.subarray(at, Math.min(at + 100, data.length)), 1_000);
+    }
+
+    expect(bytesOf(rates.snapshot())).toEqual({
+      video: 2,
+      audio: 1,
+      other: 0,
+      psi: 2,
+      unknown: 0,
+      total: 5,
+    });
+  });
+});
