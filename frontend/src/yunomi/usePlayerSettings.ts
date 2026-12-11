@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { fetchQuery, graphql, useMutation, useRelayEnvironment } from 'react-relay';
+import type { RecordSourceSelectorProxy } from 'relay-runtime';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { isKeywordMuteMatch } from '../jikkyo/comments';
 
@@ -62,6 +63,22 @@ const settingsQuery = graphql`
     }
   }
 `;
+
+// linkUpdatedPlayerSettings は、playerSettings を、mutation が返した設定につなぎ替える。この mutation は、端末をまたいで同期する設定
+// (preferences、#1862) を返さないので、つなぎ替える前の設定のものを引き継ぐ。引き継がないと、同期する設定を読む PreferencesSync が
+// 読めなくなり、その後の変更をサーバーへ送らなくなる。
+export function linkUpdatedPlayerSettings(store: RecordSourceSelectorProxy): void {
+  const updated = store.getRootField('updatePlayerSettings');
+  if (updated === null) {
+    return;
+  }
+  const root = store.getRoot();
+  const preferences = root.getLinkedRecord('playerSettings')?.getLinkedRecords('preferences');
+  if (preferences != null) {
+    updated.setLinkedRecords(preferences, 'preferences');
+  }
+  root.setLinkedRecord(updated, 'playerSettings');
+}
 
 // CommentSource は、実況のコメントのソース (#1405)。
 export type CommentSource = 'NX_JIKKYO' | 'NICOLOG';
@@ -194,12 +211,7 @@ export function usePlayerSettings(): Settings & {
           record?.setValue(input.captionsEnabled, 'captionsEnabled');
         }
       },
-      updater: (store) => {
-        const updated = store.getRootField('updatePlayerSettings');
-        if (updated !== null) {
-          store.getRoot().setLinkedRecord(updated, 'playerSettings');
-        }
-      },
+      updater: linkUpdatedPlayerSettings,
     });
   };
 
@@ -209,12 +221,7 @@ export function usePlayerSettings(): Settings & {
       // 変えた設定はすぐに画面に出し、失敗したら元に戻す。
       optimisticResponse: { updatePlayerSettings: { ...settings, comments } },
       ...settled(callbacks),
-      updater: (store) => {
-        const updated = store.getRootField('updatePlayerSettings');
-        if (updated !== null) {
-          store.getRoot().setLinkedRecord(updated, 'playerSettings');
-        }
-      },
+      updater: linkUpdatedPlayerSettings,
     });
   };
 
@@ -224,12 +231,7 @@ export function usePlayerSettings(): Settings & {
       // 変えた設定はすぐに画面に出し、失敗したら元に戻す。
       optimisticResponse: { updatePlayerSettings: { ...settings, captions } },
       ...settled(callbacks),
-      updater: (store) => {
-        const updated = store.getRootField('updatePlayerSettings');
-        if (updated !== null) {
-          store.getRoot().setLinkedRecord(updated, 'playerSettings');
-        }
-      },
+      updater: linkUpdatedPlayerSettings,
     });
   };
 
