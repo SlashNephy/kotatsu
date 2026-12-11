@@ -186,6 +186,18 @@ type TunerUserIdentifier interface {
 	TunerUserID() string
 }
 
+// PriorityChanger は、開いているストリームの優先度を、チューナーの利用者の ID で指して、開き直さずに変えられるチューナーサーバー (#2753)。
+// Mahiron が持つ。変えられなければ、ErrPriorityChangeUnsupported を包んだエラーを返す。
+type PriorityChanger interface {
+	ChangeStreamPriority(ctx context.Context, tunerUserID string, priority int) error
+}
+
+// StreamPrioritizer は、開き直さずに優先度を変えられるストリーム (#2753)。変えられなければ、ErrPriorityChangeUnsupported を包んだエラーを
+// 返す。そのときは、呼び出し側が新しい優先度でストリームを開き直す。
+type StreamPrioritizer interface {
+	SetPriority(ctx context.Context, priority int) error
+}
+
 // TunerOf は、利用者の ID が userID のチューナーを返す。見つからなければ nil (#1467)。
 func TunerOf(tuners []*Tuner, userID string) *Tuner {
 	if userID == "" {

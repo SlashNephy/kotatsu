@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/binary"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -16,6 +18,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
 	"github.com/SlashNephy/kotatsu/internal/usecase/recording"
+	"github.com/SlashNephy/kotatsu/internal/usecase/streamshare"
 	"github.com/SlashNephy/kotatsu/internal/usecase/timeshift"
 )
 
@@ -299,6 +302,105 @@ func TestTimeshiftRecorderSharesStreamWithRecording(t *testing.T) {
 	for offset, i := 0, first; offset < len(recorded); offset, i = offset+packetSize, i+1 {
 		require.Equal(t, i, binary.BigEndian.Uint32(recorded[offset+4:offset+8]), "the recording packet at %d", offset/packetSize)
 	}
+	select {
+	case err := <-done:
+		require.FailNow(t, "the session returned while streaming", "%v", err)
+	default:
+	}
+}
+
+// inPlaceClient は、開いているストリームの優先度を、開き直さずに変えられるチューナーサーバー (Mahiron、#2753)。
+// ストリームには、開いた順に user-0、user-1 と、チューナーの利用者の ID を付ける。
+type inPlaceClient struct {
+	openerClient
+
+	mu      sync.Mutex
+	opened  int
+	changes []string
+}
+
+var _ tunerserver.PriorityChanger = new(inPlaceClient)
+
+// identifiedStream は、チューナーの利用者の ID を返すストリーム。
+type identifiedStream struct {
+	io.ReadCloser
+
+	userID string
+}
+
+func (s *identifiedStream) TunerUserID() string { return s.userID }
+
+func (c *inPlaceClient) OpenServiceStream(ctx context.Context, serviceID int64, opts *tunerserver.StreamOptions) (io.ReadCloser, error) {
+	stream, err := c.opener.OpenServiceStream(ctx, serviceID, opts)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	userID := "user-" + strconv.Itoa(c.opened)
+	c.opened++
+
+	return &identifiedStream{ReadCloser: stream, userID: userID}, nil
+}
+
+func (c *inPlaceClient) ChangeStreamPriority(_ context.Context, tunerUserID string, priority int) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.changes = append(c.changes, tunerUserID+"="+strconv.Itoa(priority))
+
+	return nil
+}
+
+func (c *inPlaceClient) changed() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return append([]string{}, c.changes...)
+}
+
+// TestTimeshiftRecorderChangesPriorityInPlace は、チューナーサーバーが開いているストリームの優先度を変えられれば、neko が割り振りの
+// 優先度を変えたときに、ストリームを開き直さずに、その優先度を変えることを確認する (設計書 5.7、#2753)。チャンクを閉じず、録った TS は
+// 途切れも重なりもない。
+func TestTimeshiftRecorderChangesPriorityInPlace(t *testing.T) {
+	t.Parallel()
+
+	e := newRecorderEnv(t)
+	tuner := &liveTuner{diverge: false, mu: sync.Mutex{}, streams: []*liveStream{}, opts: []tunerserver.StreamOptions{}}
+	client := &inPlaceClient{Client: nil, opener: tuner, mu: sync.Mutex{}, opened: 0, changes: []string{}}
+	shared := streamshare.New(client, e.clk, slog.New(slog.DiscardHandler), &streamshare.Options{
+		SubscriberBufferSize: 0, SpliceTimeout: 0, Tick: testTick, RetryInterval: 0,
+	})
+	_, done := session(t, e.newRecorder(shared), e.assignWithPriority(t, false, timeshift.Priority))
+	require.Eventually(t, func() bool { return len(tuner.openOptions()) == 1 }, waitTimeout, time.Millisecond)
+	sent := uint32(0)
+	tuner.broadcast(sent, sent+100)
+	sent += 100
+
+	e.setPriority(t, timeshift.WatchPriority)
+	require.Eventually(t, func() bool { return len(client.changed()) == 1 }, waitTimeout, time.Millisecond)
+	tuner.broadcast(sent, sent+100)
+	sent += 100
+	e.setPriority(t, timeshift.Priority)
+	require.Eventually(t, func() bool { return len(client.changed()) == 2 }, waitTimeout, time.Millisecond)
+	tuner.broadcast(sent, sent+100)
+	sent += 100
+
+	assert.Equal(t, []string{"user-0=" + strconv.Itoa(int(timeshift.WatchPriority)), "user-0=" + strconv.Itoa(int(timeshift.Priority))}, client.changed())
+	assert.Equal(t, []tunerserver.StreamOptions{{Decode: true, Priority: int(timeshift.Priority)}}, tuner.openOptions(), "reopened the stream")
+	// streamshare が上流を読んで受け手に渡すので、録る側がチャンクを作るのは、流し終えた後になりうる。
+	require.Eventually(t, func() bool { return len(chunks(t, e)) > 0 }, waitTimeout, time.Millisecond)
+	got := chunks(t, e)
+	require.Len(t, got, 1, "the chunk was closed")
+	assert.Nil(t, got[0].endedAt)
+	path := filepath.Join(e.dir, got[0].path)
+	require.Eventually(t, func() bool {
+		info, err := os.Stat(path)
+
+		return err == nil && info.Size() == int64(sent)*packetSize
+	}, waitTimeout, time.Millisecond)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assertLiveTimeline(t, data)
 	select {
 	case err := <-done:
 		require.FailNow(t, "the session returned while streaming", "%v", err)

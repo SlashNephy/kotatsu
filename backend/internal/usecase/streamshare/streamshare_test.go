@@ -617,3 +617,183 @@ func TestStreamsKeepsPreviousWhenSpliceFails(t *testing.T) {
 	}, time.Second, 5*time.Millisecond, "a new subscriber got the tuner user ID of the closed upstream")
 	assert.False(t, tuner.stream(0).isClosed())
 }
+
+// priorityChange は、inPlaceTuner が受けた、開いているストリームの優先度の変更。
+type priorityChange struct {
+	userID   string
+	priority int
+}
+
+// firstUser は、fakeTuner が最初に開いたストリームのチューナーの利用者の ID。
+const firstUser = "user-0"
+
+// inPlaceTuner は、開いているストリームの優先度を、開き直さずに変えられるチューナーサーバー (Mahiron、#2753)。
+// fail を返すあいだは変えない。
+type inPlaceTuner struct {
+	*fakeTuner
+
+	changeMu sync.Mutex
+	changes  []priorityChange
+	fail     error
+}
+
+var _ tunerserver.PriorityChanger = new(inPlaceTuner)
+
+func (f *inPlaceTuner) ChangeStreamPriority(_ context.Context, tunerUserID string, priority int) error {
+	f.changeMu.Lock()
+	defer f.changeMu.Unlock()
+	if f.fail != nil {
+		return f.fail
+	}
+	f.changes = append(f.changes, priorityChange{userID: tunerUserID, priority: priority})
+
+	return nil
+}
+
+func (f *inPlaceTuner) changed() []priorityChange {
+	f.changeMu.Lock()
+	defer f.changeMu.Unlock()
+
+	return append([]priorityChange{}, f.changes...)
+}
+
+func newInPlaceStreams(t *testing.T, fail error) (*inPlaceTuner, *streamshare.Streams) {
+	t.Helper()
+
+	tuner := &inPlaceTuner{
+		fakeTuner: &fakeTuner{Client: nil, mu: sync.Mutex{}, next: 0, opened: []*fakeStream{}, fail: nil, unaligned: false, count: 0},
+		changeMu:  sync.Mutex{}, changes: []priorityChange{}, fail: fail,
+	}
+	o := streamshare.Options{SubscriberBufferSize: 0, SpliceTimeout: time.Minute, Tick: 5 * time.Millisecond, RetryInterval: 5 * time.Millisecond}
+
+	return tuner, streamshare.New(tuner, clock.Real{}, slog.New(slog.DiscardHandler), &o)
+}
+
+// TestStreamsChangesPriorityInPlace は、チューナーサーバーが開いているストリームの優先度を変えられれば、高い優先度の受け手が来たときも、
+// 去ったときも、上流を開き直さずに優先度を変え、受け手に途切れも重なりもなく届けることを確認する (#2753)。
+func TestStreamsChangesPriorityInPlace(t *testing.T) {
+	t.Parallel()
+
+	tuner, s := newInPlaceStreams(t, nil)
+	timeshift := open(t, s, -1)
+	tuner.emit(50)
+	got := readPackets(t, timeshift, 50)
+
+	recording := open(t, s, 2)
+	assert.Equal(t, []priorityChange{{userID: firstUser, priority: 2}}, tuner.changed())
+	tuner.emit(50)
+	got = append(got, readPackets(t, timeshift, 50)...)
+	assertBroadcast(t, readPackets(t, recording, 50), 50)
+
+	require.NoError(t, recording.Close())
+	require.Eventually(t, func() bool { return len(tuner.changed()) == 2 }, 5*time.Second, time.Millisecond)
+	assert.Equal(t, []priorityChange{{userID: firstUser, priority: 2}, {userID: firstUser, priority: -1}}, tuner.changed())
+	tuner.emit(100)
+	got = append(got, readPackets(t, timeshift, 100)...)
+
+	assertBroadcast(t, got, 0)
+	assert.Equal(t, []int{-1}, tuner.openedPriorities(), "reopened the upstream")
+	assert.False(t, tuner.stream(0).isClosed())
+}
+
+// TestStreamsFallsBackWhenPriorityChangeFails は、上流の優先度を開き直さずに変えられなければ、今までどおり、新しい優先度で上流を
+// もう 1 本開いてつなぎ替えることを確認する (#2753)。
+func TestStreamsFallsBackWhenPriorityChangeFails(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		fail error
+	}{
+		{name: "API を持たない", fail: tunerserver.ErrPriorityChangeUnsupported},
+		{name: "チューナーサーバーが失敗する", fail: errors.New("500")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tuner, s := newInPlaceStreams(t, tt.fail)
+			timeshift := open(t, s, -1)
+			tuner.emit(50)
+			got := readPackets(t, timeshift, 50)
+
+			recording := open(t, s, 2)
+			assert.Equal(t, []int{-1, 2}, tuner.openedPriorities())
+			for !tuner.stream(0).isClosed() {
+				tuner.emit(10)
+				got = append(got, readPackets(t, timeshift, 10)...)
+				readPackets(t, recording, 10)
+			}
+			tuner.emit(50)
+			got = append(got, readPackets(t, timeshift, 50)...)
+
+			assertBroadcast(t, got, 0)
+			assert.Empty(t, tuner.changed())
+		})
+	}
+}
+
+// TestSubscriberSetPriority は、受け手の優先度を、開き直さずに変えられることを確認する (#2753)。上げるときは上流の優先度も変え、
+// 下げるときは、ほかに高い受け手がいなければ、見張りが上流の優先度を下げる。チューナーサーバーが変えられなければ、上げられない。
+func TestSubscriberSetPriority(t *testing.T) {
+	t.Parallel()
+
+	t.Run("開き直さずに上げ下げする", func(t *testing.T) {
+		t.Parallel()
+
+		tuner, s := newInPlaceStreams(t, nil)
+		stream := open(t, s, -1)
+		prioritizer, ok := stream.(tunerserver.StreamPrioritizer)
+		require.True(t, ok)
+
+		require.NoError(t, prioritizer.SetPriority(t.Context(), 0))
+		assert.Equal(t, []priorityChange{{userID: firstUser, priority: 0}}, tuner.changed())
+
+		require.NoError(t, prioritizer.SetPriority(t.Context(), -1))
+		require.Eventually(t, func() bool { return len(tuner.changed()) == 2 }, 5*time.Second, time.Millisecond)
+		assert.Equal(t, priorityChange{userID: firstUser, priority: -1}, tuner.changed()[1])
+		tuner.emit(100)
+		assertBroadcast(t, readPackets(t, stream, 100), 0)
+		assert.Equal(t, []int{-1}, tuner.openedPriorities())
+	})
+
+	t.Run("ほかの受け手の優先度で足りれば、上流は変えない", func(t *testing.T) {
+		t.Parallel()
+
+		tuner, s := newInPlaceStreams(t, nil)
+		stream := open(t, s, -1)
+		open(t, s, 0)
+		require.Eventually(t, func() bool { return len(tuner.changed()) == 1 }, 5*time.Second, time.Millisecond)
+		prioritizer, ok := stream.(tunerserver.StreamPrioritizer)
+		require.True(t, ok)
+
+		require.NoError(t, prioritizer.SetPriority(t.Context(), 0))
+		time.Sleep(50 * time.Millisecond)
+		assert.Equal(t, []priorityChange{{userID: firstUser, priority: 0}}, tuner.changed())
+	})
+
+	t.Run("チューナーサーバーが変えられなければ上げない", func(t *testing.T) {
+		t.Parallel()
+
+		tuner, s := newInPlaceStreams(t, tunerserver.ErrPriorityChangeUnsupported)
+		stream := open(t, s, -1)
+		prioritizer, ok := stream.(tunerserver.StreamPrioritizer)
+		require.True(t, ok)
+
+		require.ErrorIs(t, prioritizer.SetPriority(t.Context(), 0), tunerserver.ErrPriorityChangeUnsupported)
+		time.Sleep(50 * time.Millisecond)
+		assert.Equal(t, []int{-1}, tuner.openedPriorities(), "the upstream was reopened for a priority that was not taken")
+	})
+
+	t.Run("閉じた受け手は変えられない", func(t *testing.T) {
+		t.Parallel()
+
+		_, s := newInPlaceStreams(t, nil)
+		stream := open(t, s, -1)
+		require.NoError(t, stream.Close())
+		prioritizer, ok := stream.(tunerserver.StreamPrioritizer)
+		require.True(t, ok)
+
+		require.ErrorIs(t, prioritizer.SetPriority(t.Context(), 0), tunerserver.ErrPriorityChangeUnsupported)
+	})
+}
