@@ -74,6 +74,11 @@ type Transcoding {
 extend type Query {
   "サーバー側でのトランスコードを使えるかと、選べる画質。"
   transcoding: Transcoding!
+  """
+  tenban の今の時刻 (#2665)。画面は、端末の時計とのずれを、これで計測する。ブラウザが受け取った TS から放送の時計を作るとき、
+  実況のコメントの時刻と比較する前に、端末の時計を tenban の時計に直す。
+  """
+  serverTime: Time!
 }
 
 """

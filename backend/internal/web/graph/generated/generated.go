@@ -1405,6 +1405,7 @@ type ComplexityRoot struct {
 		Rules                    func(childComplexity int) int
 		SearchPrograms           func(childComplexity int, conditions model.ProgramConditionsInput, archive *model.ArchiveRangeInput, first int, after *string) int
 		SecondFactors            func(childComplexity int) int
+		ServerTime               func(childComplexity int) int
 		Services                 func(childComplexity int, includeHidden bool, includeGone bool) int
 		Sessions                 func(childComplexity int) int
 		SkippedDuplicates        func(childComplexity int) int
@@ -2260,6 +2261,7 @@ type QueryResolver interface {
 	SystemSettings(ctx context.Context) (*model.SystemSettings, error)
 	SkippedDuplicates(ctx context.Context) ([]*model.SkippedDuplicate, error)
 	Transcoding(ctx context.Context) (*model.Transcoding, error)
+	ServerTime(ctx context.Context) (*time.Time, error)
 	IssuedStreamUrls(ctx context.Context) ([]*model.IssuedStreamURL, error)
 	TimeshiftAvailable(ctx context.Context) (bool, error)
 	TimeshiftChannels(ctx context.Context) ([]*model.TimeshiftChannel, error)
@@ -8547,6 +8549,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.SecondFactors(childComplexity), true
+	case "Query.serverTime":
+		if e.ComplexityRoot.Query.ServerTime == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.ServerTime(childComplexity), true
 	case "Query.services":
 		if e.ComplexityRoot.Query.Services == nil {
 			break
@@ -16462,6 +16470,11 @@ type Transcoding {
 extend type Query {
   "サーバー側でのトランスコードを使えるかと、選べる画質。"
   transcoding: Transcoding!
+  """
+  tenban の今の時刻 (#2665)。画面は、端末の時計とのずれを、これで計測する。ブラウザが受け取った TS から放送の時計を作るとき、
+  実況のコメントの時刻と比較する前に、端末の時計を tenban の時計に直す。
+  """
+  serverTime: Time!
 }
 
 """
@@ -48517,6 +48530,29 @@ func (ec *executionContext) fieldContext_Query_transcoding(_ context.Context, fi
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_serverTime(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_serverTime(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().ServerTime(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalNTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_serverTime(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Query", field, true, true, "Time")
+}
+
 func (ec *executionContext) _Query_issuedStreamUrls(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -72698,6 +72734,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				true, true,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_transcoding(ctx, field)
+				})
+		case "serverTime":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_serverTime(ctx, field)
 				})
 		case "issuedStreamUrls":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
