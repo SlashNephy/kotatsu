@@ -17,7 +17,7 @@
     "@mpeg2toh264-fork/yadif": "workspace:*",
     "@mpeg2toh264/player": "workspace:*",
     "@mpeg2toh264/yadif": "workspace:*",
-    "@simplewebauthn/browser": "14.0.0",
+    "@simplewebauthn/browser": "14.2.0",
     "@tanstack/react-router": "1.171.0",
     "@tanstack/react-virtual": "3.14.32",
     "@xpadev-net/niconicomments": "0.5.0",
