@@ -1,10 +1,14 @@
-import { useEffect, useRef, useInsertionEffect } from 'react';
+import { useEffect, useRef, useInsertionEffect, type RefObject } from 'react';
 import { graphql, useRelayEnvironment } from 'react-relay';
 import { requestSubscription } from 'relay-runtime';
 
 import type { BroadcastNow } from '../jikkyo/liveSync';
 import type { useBroadcastClockSubscription } from './__generated__/useBroadcastClockSubscription.graphql';
-import { broadcastDelaySeconds, type BroadcastClockSample } from './broadcastDelay';
+import {
+  broadcastDelaySeconds,
+  browserClockSample,
+  type BroadcastClockSample,
+} from './broadcastDelay';
 import type { StreamMeter } from './streamMeter';
 import type { PlayerMedia } from './playerMedia';
 import type { KyusuAudio } from './route';
@@ -16,6 +20,8 @@ const maxDelaySeconds = 3_600;
 // 実況のコメントを、映している場面の時刻に合わせるのに使う。serviceId が null の間は受け取らない。
 // kyusu の経路でライブの端を見ている間は、画質 kyusuPreset と音声 kyusuAudio を渡す。見ているセッションの kyusu が数えた時計を受け取り、
 // tenban は放送のストリームを別に開かない (#2665)。kyusuPreset が null なら、tenban がストリームを開いて数える。
+// ブラウザが TS を受け取る経路 (ブラウザの中で変換する経路と decode の経路) では、serverOffset (tenban の時計から端末の時計を引いた量) を
+// 渡す。ブラウザが受け取った TS から数えた時計 (meter.broadcast) を tenban の時計に直して使い、購読しない (#2665)。
 // 返す関数は、映像、画面の時刻の起点 (ブラウザの中で変換する経路と、kyusu の経路のライブが通知する)、放送の時計のどれかがなければ null を返す。
 export function useBroadcastClock(
   serviceId: string | null,
@@ -23,6 +29,7 @@ export function useBroadcastClock(
   meter: StreamMeter,
   kyusuPreset: string | null,
   kyusuAudio: KyusuAudio,
+  serverOffset: RefObject<number | null> | null = null,
 ): () => BroadcastNow | null {
   const environment = useRelayEnvironment();
   const sample = useRef<BroadcastClockSample | null>(null);
@@ -32,9 +39,10 @@ export function useBroadcastClock(
     mediaRef.current = media;
   });
 
+  const browser = serverOffset !== null;
   useEffect(() => {
     sample.current = null;
-    if (serviceId === null) {
+    if (serviceId === null || browser) {
       return;
     }
     const disposable = requestSubscription<useBroadcastClockSubscription>(environment, {
@@ -78,10 +86,16 @@ export function useBroadcastClock(
       disposable.dispose();
       sample.current = null;
     };
-  }, [environment, serviceId, kyusuPreset, kyusuAudio]);
+  }, [environment, serviceId, kyusuPreset, kyusuAudio, browser]);
 
   return () => {
-    const clock = sample.current;
+    const counted = meter.broadcast;
+    const clock =
+      serverOffset === null
+        ? sample.current
+        : serviceId === null || counted === null || counted.rates.clock === null
+          ? null
+          : browserClockSample(counted.rates.clock, counted.at, serverOffset.current ?? 0);
     const current = mediaRef.current;
     const origin = meter.mediaOrigin;
     if (clock === null || current === null || origin === null) {

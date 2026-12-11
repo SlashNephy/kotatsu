@@ -1,3 +1,5 @@
+import type { BroadcastRatesSnapshot } from './broadcastRates';
+
 // streamMeter は、右のカラムの「情報」に出す、届いた映像のビットレートと放送の形式を集める (#828)。
 
 import { recordingPosition } from './position';
@@ -269,6 +271,9 @@ export class StreamMeter {
   encoded: EncodedStream | null = null;
   // mediaOrigin は、画面の時刻 0 に当たる放送の時刻 (90 kHz の単位、#1515)。分からなければ null。
   mediaOrigin: number | null = null;
+  // broadcast は、ブラウザが受け取った TS から数えた、最新の内訳と放送の時計 (#2665)。at は、届いた時刻 (端末の時計)。
+  // ブラウザの中で変換する経路と decode の経路で届く。届いていなければ null。
+  broadcast: { rates: BroadcastRatesSnapshot; at: number } | null = null;
   #base: TsReading | null = null;
 
   feedTs(at: number, reading: TsPlayerReading) {
@@ -280,6 +285,10 @@ export class StreamMeter {
     this.transport = reading.transport;
     this.source = reading.source;
     this.mediaOrigin = reading.mediaOrigin;
+  }
+
+  feedBroadcast(at: number, rates: BroadcastRatesSnapshot) {
+    this.broadcast = { rates, at };
   }
 
   feedSegment(at: number, segment: HlsSegment) {
@@ -295,6 +304,7 @@ export class StreamMeter {
     this.source = null;
     this.encoded = null;
     this.mediaOrigin = null;
+    this.broadcast = null;
     this.#base = null;
   }
 }

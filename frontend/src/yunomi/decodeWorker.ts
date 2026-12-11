@@ -10,6 +10,7 @@
 import createDecoderModule, { type DecoderModule } from '@kotatsu/ffmpeg-decoder';
 
 import { AdtsSplitter } from './adtsFrames';
+import { BroadcastRates } from './broadcastRates';
 import { chooseAudioPid, type DualMonoChannel, routeDualMono, startsWithPce } from './decodeAudio';
 import { DecodeClock } from './decodeClock';
 import { DecodeJudge, type Verdict } from './decodeJudge';
@@ -123,6 +124,9 @@ type Loading = {
   presented: boolean;
   shape: string | null;
   bytesRead: number;
+  // rates は、読んだ TS から数える放送の内訳と放送の時計 (#2665)。ratesPostedAt は、最後に送った時刻 (performance.now)。
+  rates: BroadcastRates;
+  ratesPostedAt: number;
   // waitKeyframe は、I フレームから始まる PES まで映像を破棄するか (読み始め、見えるようになった直後)。
   waitKeyframe: boolean;
   // audioPid は、鳴らす音声の ES の PID。選んだ ES (audioSelection) が番組になければ、PMT の最初の音声。
@@ -206,6 +210,9 @@ let presented = 0;
 const decodeTimes: number[] = [];
 const judge = new DecodeJudge();
 let statsTimer: ReturnType<typeof setInterval> | null = null;
+
+// ratesIntervalMs は、読んだ TS から数えた内訳を、画面へ送る間隔 (#2665)。
+const ratesIntervalMs = 1_000;
 
 function post(message: FromDecodeWorker, transfer: Transferable[] = []): void {
   self.postMessage(message, transfer);
@@ -330,6 +337,8 @@ function load(load: number, url: string, serviceId: number | null): void {
     presented: false,
     shape: null,
     bytesRead: 0,
+    rates: new BroadcastRates(serviceId),
+    ratesPostedAt: Number.NEGATIVE_INFINITY,
     waitKeyframe: true,
     nextPts: null,
     telecine: newTelecine(),
@@ -435,6 +444,12 @@ async function read(current: Loading, url: string): Promise<void> {
         break;
       }
       current.bytesRead += value.length;
+      // 受け取ったところで数え、受け取った時刻と PCR の組を作る。デコードで待った時間を、放送の時計に入れないためである。
+      current.rates.push(value, Date.now());
+      if (performance.now() - current.ratesPostedAt >= ratesIntervalMs) {
+        current.ratesPostedAt = performance.now();
+        post({ type: 'rates', load: current.load, rates: current.rates.snapshot() });
+      }
       current.demuxer.push(value);
     }
     current.demuxer.flush();

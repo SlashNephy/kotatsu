@@ -203,7 +203,9 @@ function bundledLicenses(): Plugin {
 // WebAssembly と yadif-SOURCE は、scripts/build-mpeg2toh264.sh が public/ に作る。
 function mpeg2toh264Sources(): Plugin {
   const vendor = fileURLToPath(new URL('./vendor', import.meta.url));
-  const broadcastRatesSource = fileURLToPath(new URL('./src/yunomi/broadcastRates.ts', import.meta.url));
+  const broadcastRatesSource = fileURLToPath(
+    new URL('./src/yunomi/broadcastRates.ts', import.meta.url),
+  );
   // files は、配信するパス (名前/ファイル名) と、vendor/ の中のファイル。
   // 修正がすべて上流に入ると、patches/ はなくなる (git は空のディレクトリを持たない) ので、なければ修正はないものとする。
   const patches = (name: string) => {

@@ -1,3 +1,4 @@
+import type { BroadcastRatesSnapshot } from './broadcastRates';
 import type {
   AudioTracks,
   Mpeg2TsPlayer,
@@ -115,6 +116,8 @@ type Props = {
   audio?: string | null;
   // onReading は、映っている組の読み込みが進んだときに、読んだバイト数と放送の形式を受け取る (#828)。
   onReading?: (reading: TsPlayerReading) => void;
+  // onBroadcastRates は、映っている組のプレイヤーが、読んだ TS の内訳と放送の時計を数えたとき、1 秒ごとに受け取る (#2665)。
+  onBroadcastRates?: (rates: BroadcastRatesSnapshot) => void;
   // coverRef は、映像の上に重ねる蓋 (#1512) を出し入れする口を受け取る。
   coverRef?: RefObject<PlayerCover | null>;
   // settings は、端末ごとの設定 (フィールドごとの表示、フレームの補間、補間したフレームを出す回数の上限、映像の拡大) の代わりに使う値 (#1771)。
@@ -306,6 +309,7 @@ export function TsPlayer({
   onAudio,
   audio = null,
   onReading,
+  onBroadcastRates,
   coverRef,
   settings,
   onDeinterlaceStats,
@@ -341,6 +345,7 @@ export function TsPlayer({
     onAudio,
     onMedia,
     onReading,
+    onBroadcastRates,
     onDeinterlaceStats,
     handoverTarget,
   });
@@ -353,6 +358,7 @@ export function TsPlayer({
       onAudio,
       onMedia,
       onReading,
+      onBroadcastRates,
       onDeinterlaceStats,
       handoverTarget,
     };
@@ -693,6 +699,12 @@ export function TsPlayer({
     player.addEventListener('stats', (event) => {
       slot.stats = event.detail;
       report();
+    });
+    // プレイヤーのワーカーが、TS を読んだところで数えた内訳と放送の時計 (#2665)。
+    player.addEventListener('rates', (event) => {
+      if (isActive()) {
+        handlers.current.onBroadcastRates?.(event.detail);
+      }
     });
     // 字幕は private_stream_1、文字スーパーは private_stream_2 で届く。時刻は、video の時刻にそろっている。
     const feed = (event: CustomEvent<PrivateStream>) => {
