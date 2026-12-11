@@ -251,6 +251,7 @@ export class BroadcastRates {
       // 誤りのあるパケットは、ヘッダーも信用できないので、continuity_counter も見ない。
       this.#errors++;
       state.lastCC = -1;
+      this.#discardPayload(pid);
 
       return;
     }
@@ -264,6 +265,7 @@ export class BroadcastRates {
       if (5 + length > packetSize) {
         // アダプテーションフィールドの長さが壊れている。次のパケットを基準に数え直す。
         state.lastCC = -1;
+        this.#discardPayload(pid);
 
         return;
       }
@@ -276,6 +278,7 @@ export class BroadcastRates {
       }
       payloadStart = 5 + length;
     }
+    const dropsBefore = this.#drops;
     const duplicate = this.#checkContinuity(
       state,
       hasPayload,
@@ -284,11 +287,16 @@ export class BroadcastRates {
     );
     if (((packet[3] ?? 0) & 0xc0) !== 0) {
       this.#scrambled++;
+      this.#discardPayload(pid);
 
       return;
     }
     if (!hasPayload || duplicate || payloadStart >= packetSize) {
       return;
+    }
+    if (this.#drops !== dropsBefore) {
+      // 途中のパケットが欠けたセクションは、組み立てても CRC で弾かれるので、破棄して次の始まりを待つ。サーバーと同じ。
+      this.#discardPayload(pid);
     }
     const unitStart = ((packet[1] ?? 0) & 0x40) !== 0;
     const payload = packet.subarray(payloadStart);
@@ -296,6 +304,16 @@ export class BroadcastRates {
       this.#pat.feed(unitStart, payload, (section) => this.#handlePAT(section));
     } else if (pid === this.#pmtPID) {
       this.#pmt.feed(unitStart, payload, (section) => this.#handlePMT(section));
+    }
+  }
+
+  // #discardPayload は、ペイロードを読めなかった PID の、組み立て中のセクションを破棄する。
+  // 欠けたペイロードをまたいでつなぐと、壊れたセクションを読んでしまうからである。サーバーの discardPayload と同じ。
+  #discardPayload(pid: number) {
+    if (pid === patPID) {
+      this.#pat.reset();
+    } else if (pid === this.#pmtPID) {
+      this.#pmt.reset();
     }
   }
 
@@ -335,7 +353,7 @@ export class BroadcastRates {
   }
 
   #handlePAT(section: Uint8Array) {
-    if (section[0] !== 0x00 || ((section[5] ?? 0) & 0x01) === 0) {
+    if (section[0] !== 0x00 || !validSection(section)) {
       return;
     }
     const end = section.length - 4;
@@ -358,7 +376,7 @@ export class BroadcastRates {
   }
 
   #handlePMT(section: Uint8Array) {
-    if (section[0] !== 0x02 || ((section[5] ?? 0) & 0x01) === 0) {
+    if (section[0] !== 0x02 || !validSection(section)) {
       return;
     }
     const number = ((section[3] ?? 0) << 8) | (section[4] ?? 0);
@@ -405,8 +423,8 @@ export class BroadcastRates {
       this.#previous = null;
       this.#windowStart = receivedAt;
       this.#spanStart = anchor;
-    } else if (last !== null && base - last > pcrGapLimit) {
-      // TS の穴をまたいだ。放送の時計の組はサーバーと同じく結び直さず、ビットレートだけ、ここから数え直す。
+    } else if (last !== null && (base < last || base - last > pcrGapLimit)) {
+      // TS の穴をまたいだか、PCR が少しだけ戻った。放送の時計の組はサーバーと同じく結び直さず、ビットレートだけ、ここから数え直す。
       this.#spanStart = anchor;
     }
     if (this.#spanStart === null) {
@@ -427,6 +445,14 @@ export class BroadcastRates {
       return;
     }
     const elapsed = now - this.#windowStart;
+    if (elapsed < 0) {
+      // 端末の時計が戻った。戻る前の組とは比べられないので、組を選び直す。
+      this.#previous = null;
+      this.#current = null;
+      this.#windowStart = now;
+
+      return;
+    }
     if (elapsed >= pcrPairWindowMs) {
       // 区切り 2 つ分より長く途切れたら、前の区切りの組も古いので使わない。
       this.#previous = elapsed >= 2 * pcrPairWindowMs ? null : this.#current;
@@ -440,6 +466,30 @@ export class BroadcastRates {
 type Anchor = { pcr: number; total: number; bytes: Map<number, number> };
 
 // lag は、受け取った時刻から PCR を引いた量 (秒)。小さいほど、遅れずに読んだ組である。
+// validSection は、セクションが現在有効で、section_syntax_indicator が立ち、CRC が正しいかを返す。サーバーの parseSectionHeader と同じ。
+function validSection(section: Uint8Array): boolean {
+  return (
+    section.length >= 12 &&
+    ((section[1] ?? 0) & 0x80) !== 0 &&
+    ((section[5] ?? 0) & 0x01) !== 0 &&
+    crc32MPEG(section) === 0
+  );
+}
+
+// crc32MPEG は、MPEG-2 の CRC-32 (多項式 0x04C11DB7、初期値 0xFFFFFFFF、反転なし) を計算する。
+// CRC_32 まで含めて計算すると、正しいセクションでは 0 になる。
+function crc32MPEG(data: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of data) {
+    crc ^= byte << 24;
+    for (let bit = 0; bit < 8; bit++) {
+      crc = crc & 0x80000000 ? (crc << 1) ^ 0x04c11db7 : crc << 1;
+    }
+  }
+
+  return crc >>> 0;
+}
+
 function lag(pair: BroadcastClockPair): number {
   return pair.receivedAt / 1_000 - pair.pcr;
 }

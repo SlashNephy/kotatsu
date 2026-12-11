@@ -56,12 +56,23 @@ function packet(
   return p;
 }
 
-// section は、PSI のセクションに CRC の代わりの 4 バイトを付け、pointer_field を前に付けたペイロードを返す。
+// crc は、MPEG-2 の CRC-32 を計算する。
+function crc(data: number[]): number {
+  let value = 0xffffffff;
+  for (const byte of data) {
+    value ^= byte << 24;
+    for (let bit = 0; bit < 8; bit++) {
+      value = value & 0x80000000 ? (value << 1) ^ 0x04c11db7 : value << 1;
+    }
+  }
+
+  return value >>> 0;
+}
+
+// section は、PSI のセクションに CRC を付け、pointer_field を前に付けたペイロードを返す。
 function section(tableId: number, extension: number, body: number[]): number[] {
   const length = 5 + body.length + 4;
-
-  return [
-    0,
+  const header = [
     tableId,
     0xb0 | ((length >> 8) & 0x0f),
     length & 0xff,
@@ -71,11 +82,10 @@ function section(tableId: number, extension: number, body: number[]): number[] {
     0,
     0,
     ...body,
-    0,
-    0,
-    0,
-    0,
   ];
+  const value = crc(header);
+
+  return [0, ...header, value >>> 24, (value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff];
 }
 
 // pat は、programs の番組を載せた PAT のパケットを返す。
@@ -226,6 +236,44 @@ describe('BroadcastRates', () => {
 
     rates.push(join([packet(videoPID, 3, { pcr: 90_000 * 51 })]), 3_000);
     expect(rates.snapshot().seconds).toBe(1);
+  });
+
+  // PCR が 1 秒未満だけ戻ったときは、組は結び直さず、区間だけ数え直すことを確認する。2^33 を一周した区間と取り違えない。
+  test('PCR が少しだけ戻った区間のビットレートは出さない', () => {
+    const rates = new BroadcastRates(serviceId);
+    rates.push(
+      join([
+        packet(videoPID, 0, { pcr: 90_000 * 100 }),
+        packet(videoPID, 1, { pcr: 90_000 * 101 }),
+      ]),
+      1_000,
+    );
+    expect(rates.snapshot().seconds).toBe(1);
+
+    rates.push(join([packet(videoPID, 2, { pcr: 90_000 * 100.5 })]), 2_000);
+    const rewound = rates.snapshot();
+    expect(rewound.bps).toBeNull();
+    expect(rewound.clock).not.toBeNull();
+
+    rates.push(join([packet(videoPID, 3, { pcr: 90_000 * 101.5 })]), 3_000);
+    expect(rates.snapshot().seconds).toBe(1);
+  });
+
+  // サーバーと同じく、CRC の合わないセクションは読まないことを確認する。読むと、PID の種類と PCR_PID を取り違える。
+  test('CRC の合わない PMT は読まない', () => {
+    const broken = pmt();
+    broken[30] = (broken[30] ?? 0) ^ 0xff;
+    const rates = new BroadcastRates(serviceId);
+    rates.push(
+      join([
+        pat([[serviceId, pmtPID]]),
+        broken,
+        packet(videoPID, 0, { pcr: 0 }),
+        packet(videoPID, 1, { pcr: 90_000 }),
+      ]),
+      1_000,
+    );
+    expect(bytesOf(rates.snapshot())).toMatchObject({ video: 0, unknown: 1 });
   });
 
   // バッファの再生では、プレイヤーが実時間より速く読む。区間の長さを受け取った時刻ではなく PCR の進みで計測するので、

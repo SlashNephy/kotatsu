@@ -366,8 +366,8 @@ class V {
     );
   }
 }
-const B = "" + new URL("assets/worker-BwJer73a.js", import.meta.url).href, P = 5e-3, S = 5, H = 1 / (4 * S * S), v = 1e-3, y = 2e-3, b = P + y + v, c = 240, W = 30, G = 30, q = 250, z = 2e-6;
-class j {
+const B = "" + new URL("assets/worker-Bjpf07tH.js", import.meta.url).href, P = 5e-3, S = 5, H = 1 / (4 * S * S), v = 1e-3, y = 2e-3, b = P + y + v, c = 240, W = 30, G = 30, q = 250, j = 2e-6;
+class z {
   #e;
   /** Recent refresh times, a ring from `#oldest`, to average the period over. */
   #s = new Float64Array(c);
@@ -457,7 +457,7 @@ class j {
     this.#o = (this.#a(t) - this.#a(0)) / i, this.#n = 0;
   }
   #g(t, e) {
-    Math.abs(e - this.#p) < z || e !== 1 && t - this.#u < q || (this.#p = e, this.#u = t, this.#e(e));
+    Math.abs(e - this.#p) < j || e !== 1 && t - this.#u < q || (this.#p = e, this.#u = t, this.#e(e));
   }
 }
 const K = 0.05;
@@ -1056,7 +1056,7 @@ class bt extends EventTarget {
     const s = e.mediaSource ?? "auto";
     this.#s = s === "auto" ? O(e.preferManagedMediaSource) ? "worker" : "main" : s, this.video.addEventListener("seeking", this.#ut);
     for (const i of L)
-      this.video.addEventListener(i, this.#z);
+      this.video.addEventListener(i, this.#j);
     for (const i of I)
       this.video.addEventListener(i, this.#lt);
     e.deinterlace && (this.deinterlace = !0);
@@ -1289,7 +1289,7 @@ class bt extends EventTarget {
           at: 0
         },
         [n]
-      ), this.#P = setInterval(this.#z, 40);
+      ), this.#P = setInterval(this.#j, 40);
     }
     return a;
   }
@@ -1309,7 +1309,7 @@ class bt extends EventTarget {
       frame: (r) => {
         t === this.#t && this.#St(r);
       }
-    }), s = new j(
+    }), s = new z(
       (r) => e.control({ type: "adjust", ratio: r }),
       this.#K
     ), i = new Q(this.video, {
@@ -1319,7 +1319,7 @@ class bt extends EventTarget {
       },
       seek: (r) => this.#ht(r),
       rate: (r) => {
-        this.#yt(r), this.#z();
+        this.#yt(r), this.#j();
       },
       volume: (r) => e.control({ type: "volume", gain: r }),
       heard: () => e.clock.at(performance.now()),
@@ -1469,10 +1469,10 @@ class bt extends EventTarget {
   };
   /** Forget the pictures held and ask for the ones at the playhead. */
   #X() {
-    this.#T++, this.#I = null, this.#i?.decodedVideo?.reset(), this.#z();
+    this.#T++, this.#I = null, this.#i?.decodedVideo?.reset(), this.#j();
   }
   /** Ask for the pictures from the playhead to a little past it. */
-  #z = () => {
+  #j = () => {
     if (!this.#f) return;
     const t = this.video.currentTime;
     if (this.#I !== null && t < this.#I - K && this.#c !== "idle" && this.#c !== "error") {
@@ -1528,7 +1528,7 @@ class bt extends EventTarget {
     if (!this.#S) {
       this.stop(), this.#S = !0, this.video.removeEventListener("seeking", this.#ut);
       for (const t of L)
-        this.video.removeEventListener(t, this.#z);
+        this.video.removeEventListener(t, this.#j);
       for (const t of I)
         this.video.removeEventListener(t, this.#lt);
       this.#i?.destroy(), this.#i = null, this.#r?.terminate(), this.#w?.close(), this.#w = null, this.#F = null, this.#r = null;
@@ -1557,7 +1557,7 @@ class bt extends EventTarget {
     if (e.id === this.#t)
       switch (e.type) {
         case "handle":
-          e.managed && this.#ot(), this.video.srcObject = e.handle, this.#j("attached", m());
+          e.managed && this.#ot(), this.video.srcObject = e.handle, this.#z("attached", m());
           break;
         case "open":
           this.#wt(e.mimeCodec, e.data);
@@ -1614,7 +1614,7 @@ class bt extends EventTarget {
           this.#A(e.type, e.stream);
           break;
         case "mark":
-          this.#j(e.name, e.at);
+          this.#z(e.name, e.at);
           break;
         case "seek":
           this.#dt(e.time);
@@ -1677,7 +1677,7 @@ class bt extends EventTarget {
       maxAheadSeconds: this.#e.maxAheadSeconds ?? 8,
       keepBehindSeconds: this.#e.keepBehindSeconds ?? 10,
       seek: (s) => this.#dt(s),
-      onMark: (s) => this.#j(s, m()),
+      onMark: (s) => this.#z(s, m()),
       onReadyChange: (s) => this.#ct(t, { type: "flow", id: t, ready: s }),
       onBlocked: (s) => {
         t === this.#t && this.#x(s ? "buffer-full" : "converting");
@@ -1686,7 +1686,7 @@ class bt extends EventTarget {
         t === this.#t && this.#_(s);
       }
     });
-    return this.#o = e, this.#n = URL.createObjectURL(e.mediaSource), e.managed ? this.#Tt(this.#n) : this.video.src = this.#n, this.#j("attached", m()), this.#a !== null && e.setDuration(this.#a), e;
+    return this.#o = e, this.#n = URL.createObjectURL(e.mediaSource), e.managed ? this.#Tt(this.#n) : this.video.src = this.#n, this.#z("attached", m()), this.#a !== null && e.setDuration(this.#a), e;
   }
   /**
    * Put a Managed Media Source on the element, which takes more than a `src`.
@@ -1757,7 +1757,7 @@ class bt extends EventTarget {
     }));
   };
   #lt = (t) => {
-    this.#c !== "idle" && (this.#j(t.type, m()), t.type === "waiting" && !this.#f && this.#_t());
+    this.#c !== "idle" && (this.#z(t.type, m()), t.type === "waiting" && !this.#f && this.#_t());
   };
   /**
    * Move the playhead over a hole in the media, where playback has stopped at
@@ -1797,7 +1797,7 @@ class bt extends EventTarget {
    * reading the two contexts share; what a caller wants is how long it waited,
    * which is measured from here.
    */
-  #j(t, e) {
+  #z(t, e) {
     if (this.#E === 0) return;
     const s = e - this.#E, i = Math.max(0, e - this.#v);
     this.#v = Math.max(this.#v, e), this.#A("timing", { name: t, sinceLoad: s, sincePrevious: i });

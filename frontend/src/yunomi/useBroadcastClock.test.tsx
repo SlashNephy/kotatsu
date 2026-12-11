@@ -101,3 +101,19 @@ test('ブラウザが TS を受け取る経路では、購読せず、ブラウ�
     vi.useRealTimers();
   }
 });
+
+// ずれを計測する前に端末の時計をそのまま使うと、端末の時計のずれの分だけコメントが場面とずれる。
+test('ブラウザが TS を受け取る経路で、tenban の時計とのずれを計測する前は、時計を使わない', () => {
+  const { wrapper } = setup();
+  const counted = {
+    mediaOrigin: 90_000 * 100,
+    broadcast: { rates: { clock: { pcr: 100, receivedAt: 999_000 } }, at: 999_500 },
+  } as StreamMeter;
+  const media = { currentTime: 0 } as Parameters<typeof useBroadcastClock>[1];
+  const { result } = renderHook(
+    () => useBroadcastClock('U2VydmljZTox', media, counted, null, 1, { current: null }),
+    { wrapper },
+  );
+
+  expect(result.current()).toBeNull();
+});

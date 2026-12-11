@@ -459,7 +459,8 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   }, [drains, route.kind, disconnection]);
   // streamMeter は、右のカラムの「情報」に出す、届いた映像のビットレートと放送の形式を保持する (#828)。
   // タイムシフトのバッファは測れないので、バッファへ移ったときと、放送中の位置へ戻ったときに、それまでの分を破棄する。
-  const streamMeter = useStreamMeter(`${playback.current}:${timeshift.behind}`);
+  // 局を替えても、前の局の様子を出し続けないよう、局も含める。
+  const streamMeter = useStreamMeter(`${serviceId}:${playback.current}:${timeshift.behind}`);
   // 局を変えたら、音ずれ補正を戻す。
   useResetAudioDelayOnChannel(serviceId);
   // captionEntries は、字幕の履歴 (#450)。局を変えたら、画面ごと作り直すので破棄する。

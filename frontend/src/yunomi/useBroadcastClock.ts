@@ -93,9 +93,13 @@ export function useBroadcastClock(
     const clock =
       serverOffset === null
         ? sample.current
-        : serviceId === null || counted === null || counted.rates.clock === null
-          ? null
-          : browserClockSample(counted.rates.clock, counted.at, serverOffset.current ?? 0);
+        : serviceId === null ||
+            counted === null ||
+            counted.rates.clock === null ||
+            serverOffset.current === null
+          ? // tenban の時計とのずれを計測するまでは、コメントの書き込まれた時刻と比較できないので、時計がないときと同じく流す。
+            null
+          : browserClockSample(counted.rates.clock, counted.at, serverOffset.current);
     const current = mediaRef.current;
     const origin = meter.mediaOrigin;
     if (clock === null || current === null || origin === null) {

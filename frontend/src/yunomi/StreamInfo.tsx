@@ -211,7 +211,8 @@ export function StreamInfo({
         }
         clock.current =
           browser.clock && counted !== null && counted.rates.clock !== null
-            ? browserClockSample(counted.rates.clock, counted.at, browser.serverOffset.current ?? 0)
+            ? // 「放送から」は同じ時計どうしの差なので、ずれを計測する前は 0 としてよい。
+              browserClockSample(counted.rates.clock, counted.at, browser.serverOffset.current ?? 0)
             : null;
       }
       const quality = media?.getVideoPlaybackQuality?.();
@@ -255,8 +256,9 @@ export function StreamInfo({
 
   // live は、tenban から届いた放送の内訳。購読していないか、まだ届いていなければ null。
   const [live, setLive] = useState<LiveRates | null>(null);
+  // ブラウザが数える経路に替えたら、購読をやめる前に届いた tenban の内訳は使わない。
   const liveKinds: KindBitrates | null =
-    live !== null
+    live !== null && browserRates === undefined
       ? {
           video: live.videoBps,
           audio: live.audioBps,

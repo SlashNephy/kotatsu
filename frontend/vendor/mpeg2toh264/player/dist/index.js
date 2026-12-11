@@ -130,11 +130,11 @@ class S {
         const i = this.mediaSource.addSourceBuffer(e);
         i.mode = "segments", i.addEventListener("updateend", this.#I), i.addEventListener("error", this.#O), this.#t = i, this.#f = e;
       }
-      this.#P({ data: t, init: !0 }), this.#T();
+      this.#U({ data: t, init: !0 }), this.#T();
     }
   }
   push(e, t, i) {
-    this.#d || (i && this.#l.push(t), this.#P({ data: e, init: !1 }));
+    this.#d || (i && this.#l.push(t), this.#U({ data: e, init: !1 }));
   }
   /**
    * How long the whole presentation is.
@@ -175,9 +175,9 @@ class S {
   }
   /** Tell the sink where playback has got to, so it can evict what is behind. */
   setCurrentTime(e) {
-    this.#M = e, this.#U(), this.#m(), this.#p();
+    this.#M = e, this.#P(), this.#m(), this.#p();
   }
-  #P(e) {
+  #U(e) {
     this.#n.push(e), this.#g += e.data.byteLength, this.#m(), this.#p();
   }
   #p() {
@@ -213,7 +213,7 @@ class S {
     try {
       e.appendBuffer(t.data);
     } catch (i) {
-      this.#h = null, i instanceof DOMException && i.name === "QuotaExceededError" ? (this.#u = !0, this.#m(), this.#w(), this.#U()) : this.#_(i);
+      this.#h = null, i instanceof DOMException && i.name === "QuotaExceededError" ? (this.#u = !0, this.#m(), this.#w(), this.#P()) : this.#_(i);
     }
   }
   #I = () => {
@@ -224,7 +224,7 @@ class S {
         this.#g -= t.data.byteLength, t.init || this.#W();
       }
     } else e?.type === "remove" ? (this.#u = !1, this.#w()) : e?.type === "clear" && (this.#a = !1);
-    this.#h = null, this.#T(), this.#U(), this.#m(), this.#p();
+    this.#h = null, this.#T(), this.#P(), this.#m(), this.#p();
   };
   /**
    * The managed source asking for data again, which is the only thing that
@@ -291,7 +291,7 @@ class S {
    * from its own bookkeeping, and does not need help. Removing anyway would
    * only be another chance to remove the wrong thing.
    */
-  #U() {
+  #P() {
     const e = this.#t;
     if (!this.#u || !e || e.updating || this.#h || this.#a || e.buffered.length === 0) return;
     const t = this.#M - this.#s.keepBehindSeconds;
@@ -339,7 +339,7 @@ class S {
     );
   }
 }
-const v = "" + new URL("assets/worker-CMoOQwpP.js", import.meta.url).href, E = v, d = 0.1, c = [
+const v = "" + new URL("assets/worker-2kfx7_MK.js", import.meta.url).href, E = v, d = 0.1, c = [
   "loadedmetadata",
   "loadeddata",
   "canplay",
@@ -501,17 +501,17 @@ class T extends EventTarget {
       }
   }
   #R(e, t, i) {
-    e <= 0 || t <= 0 || this.#P({ start: i, codedSize: { width: e, height: t } });
+    e <= 0 || t <= 0 || this.#U({ start: i, codedSize: { width: e, height: t } });
   }
   /** Add source metadata now, but apply it only when its picture is shown. */
   #D(e) {
     for (const { start: t, interlaced: i, topFieldFirst: s } of e)
-      this.#P({
+      this.#U({
         start: t,
         scan: { interlaced: i, topFieldFirst: s }
       });
   }
-  #P(e) {
+  #U(e) {
     const t = this.#a.at(-1), i = {
       start: e.start,
       codedSize: e.codedSize ?? t?.codedSize,
@@ -677,7 +677,7 @@ class T extends EventTarget {
           this.#y(t.blocked ? "buffer-full" : "converting");
           break;
         case "finish":
-          this.#U();
+          this.#P();
           break;
         case "completed":
           this.#i?.encodedVideo?.finish(), this.#y("completed"), this.#s === "worker" && this.#F();
@@ -753,7 +753,7 @@ class T extends EventTarget {
   #T() {
     this.video.disableRemotePlayback || (this.video.disableRemotePlayback = !0, this.#h = !0);
   }
-  #U() {
+  #P() {
     const e = this.#t, t = this.#o;
     t && t.finish().then(
       () => {
