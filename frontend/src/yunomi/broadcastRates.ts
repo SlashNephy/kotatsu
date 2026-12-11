@@ -43,11 +43,11 @@ export type BroadcastClockPair = {
 
 // BroadcastRatesSnapshot は、前の snapshot から今までの内訳と、数え始めてからの異常の数と、放送の時計。
 export type BroadcastRatesSnapshot = {
-  // bps は、PID の種類ごとのビットレート。区間の長さは、その間に読んだ PCR の進みで測る。区間を測れなければ null。
+  // bps は、PID の種類ごとのビットレート。区間の長さは、その間に読んだ PCR の進みで計測する。区間を計測できなければ null。
   bps: Record<PIDKind, number> | null;
   // totalBps は、null パケットも含めた、全体のビットレート。サーバーと同じく数える。
   totalBps: number | null;
-  // seconds は、ビットレートを測った区間の長さ (秒)。PCR の進みで測る。測れなければ null。
+  // seconds は、ビットレートを計測した区間の長さ (秒)。PCR の進みで計測する。計測できなければ null。
   seconds: number | null;
   // drops、errors、scrambled は、数え始めてからの、すべての PID の合計。
   drops: number;

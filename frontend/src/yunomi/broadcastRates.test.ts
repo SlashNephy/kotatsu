@@ -227,7 +227,7 @@ describe('BroadcastRates', () => {
     expect(rates.snapshot().seconds).toBe(1);
   });
 
-  // バッファの再生では、プレイヤーが実時間より速く読む。区間の長さを受け取った時刻ではなく PCR の進みで測るので、
+  // バッファの再生では、プレイヤーが実時間より速く読む。区間の長さを受け取った時刻ではなく PCR の進みで計測するので、
   // 速く読んでも放送のビットレートを出すことを確認する。
   test('速く読んでも、放送のビットレートを出す', () => {
     const rates = new BroadcastRates(serviceId);
