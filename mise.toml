@@ -11,7 +11,7 @@ config_roots = ["backend", "frontend"]
 # go.work の持ち主はルート。ルートのタスク (build、e2e:stack、release:snapshot) がバイナリを作るのに使う。
 go = "1.27.5"
 # バイナリを GitHub Releases に公開する (設計書 11.1)。
-goreleaser = "2.20.3"
+goreleaser = "2.20.4"
 # リリースに添えるアーカイブの SBOM を、GoReleaser が作るのに使う (設計書 11.1)。
 syft = "1.57.2"
 # Helm Chart から Kubernetes のマニフェストを生成する (設計書 11.1)。
