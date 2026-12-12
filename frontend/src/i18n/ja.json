@@ -168,6 +168,11 @@
     "username": "ユーザー名",
     "displayName": "表示名",
     "password": "パスワード",
+    "nameError": {
+      "surroundingSpace": "前後に空白を入れられません",
+      "tooLong": "{{max}}文字までにしてください",
+      "control": "改行やタブなどの制御文字は使えません"
+    },
     "submit": "次へ",
     "logout": "ログアウト",
     "logoutOfflineTitle": "端末に保存した録画も消しますか？",

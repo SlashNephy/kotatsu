@@ -1,11 +1,17 @@
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { authApi } from '../auth/api';
 import { createTestEnvironment, renderRoute } from '../test/route';
 import { Route } from './setup';
 
+beforeEach(() => {
+  vi.spyOn(authApi, 'setupStatus').mockResolvedValue({ required: true });
+});
+
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
 });
 
 const fields = {
@@ -65,5 +71,63 @@ describe('初回セットアップの送るボタン', () => {
 
     await screen.findByText('このパスワードは弱すぎるので使えません');
     expect((submit as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('初回セットアップの画面を開いたとき (設計書 9.2)', () => {
+  test.each([
+    {
+      name: 'セットアップが要れば、画面を出す',
+      status: () => Promise.resolve({ required: true }),
+      path: '/setup',
+    },
+    {
+      name: '管理者を作り終えていれば、ホームへ移る',
+      status: () => Promise.resolve({ required: false }),
+      path: '/',
+    },
+    {
+      name: '要るかを確認できなければ、画面を出す',
+      status: () => Promise.reject(new Error('offline')),
+      path: '/setup',
+    },
+  ])('$name', async ({ status, path }) => {
+    vi.spyOn(authApi, 'setupStatus').mockImplementation(status);
+
+    const { router } = await renderRoute(
+      Route,
+      '/setup',
+      '/setup',
+      createTestEnvironment(() => undefined),
+    );
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(path));
+    expect(screen.queryByRole('button', { name: '管理者を作る' }) !== null).toBe(path === '/setup');
+  });
+});
+
+describe('ユーザー名と表示名 (サーバーの validName と同じ条件)', () => {
+  test.each([
+    { name: '前後に空白がある', value: ' admin', error: '前後に空白を入れられません' },
+    { name: '64文字を超える', value: 'a'.repeat(65), error: '64文字までにしてください' },
+    { name: '制御文字を含む', value: 'ad\tmin', error: '改行やタブなどの制御文字は使えません' },
+  ])('$name なら、理由を出して押せなくする', async ({ value, error }) => {
+    for (const key of ['username', 'displayName'] as const) {
+      const submit = await open(all, true);
+      fireEvent.change(screen.getByLabelText(new RegExp(`^${fields[key]}`)), {
+        target: { value },
+      });
+
+      expect(await screen.findByText(error)).toBeTruthy();
+      expect((submit as HTMLButtonElement).disabled).toBe(true);
+      cleanup();
+    }
+  });
+
+  test('64文字ちょうどなら、押せる', async () => {
+    const submit = await open(all, true);
+    fireEvent.change(screen.getByLabelText(/^ユーザー名/), { target: { value: 'あ'.repeat(64) } });
+
+    await waitFor(() => expect((submit as HTMLButtonElement).disabled).toBe(false));
   });
 });
