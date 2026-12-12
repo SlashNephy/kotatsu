@@ -1,4 +1,5 @@
 import { Alert, Button, Group, Modal, Stack, Table, Text } from '@mantine/core';
+import { DataTable } from '../futon';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
@@ -69,7 +70,7 @@ export function FailureCounts({ counts, formatTime, onReset }: Props) {
         </Alert>
       )}
       <Table.ScrollContainer minWidth={560}>
-        <Table
+        <DataTable
           fz="sm"
           verticalSpacing={4}
           styles={{ td: { whiteSpace: 'nowrap' }, th: { whiteSpace: 'nowrap' } }}
@@ -104,7 +105,7 @@ export function FailureCounts({ counts, formatTime, onReset }: Props) {
               </Table.Tr>
             ))}
           </Table.Tbody>
-        </Table>
+        </DataTable>
       </Table.ScrollContainer>
       <Modal
         opened={confirming !== null}

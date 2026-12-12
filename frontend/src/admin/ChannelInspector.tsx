@@ -1,4 +1,5 @@
 import { Alert, Badge, Button, Group, Select, Stack, Table, Text } from '@mantine/core';
+import { DataTable } from '../futon';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
@@ -145,7 +146,7 @@ function InspectionResult({ result }: { result: Inspection }) {
         })}
       </Text>
       <Table.ScrollContainer minWidth={640}>
-        <Table
+        <DataTable
           fz="sm"
           verticalSpacing={4}
           styles={{ td: { whiteSpace: 'nowrap' }, th: { whiteSpace: 'nowrap' } }}
@@ -201,7 +202,7 @@ function InspectionResult({ result }: { result: Inspection }) {
               <Table.Td colSpan={2} />
             </Table.Tr>
           </Table.Tbody>
-        </Table>
+        </DataTable>
       </Table.ScrollContainer>
     </Stack>
   );

@@ -14,7 +14,7 @@ import { RefreshButton, useRefresh } from '../../admin/RefreshButton';
 import { Section } from '../../admin/Section';
 import { useDataChanges } from '../../changes/DataChanges';
 import type { systemQuery, TunerServerKind } from './__generated__/systemQuery.graphql';
-import { zonedFormat } from '../../futon';
+import { zonedFormat, DataTable } from '../../futon';
 
 export const Route = createFileRoute('/admin/system')({
   staticData: { settingsNav: true },
@@ -245,7 +245,7 @@ function SystemStatus() {
             {t('admin.system.noTuners')}
           </Text>
         ) : (
-          <DataTable
+          <ScrollingTable
             head={[
               t('admin.system.tunerIndex'),
               t('admin.system.tunerName'),
@@ -302,7 +302,7 @@ function SystemStatus() {
       </Section>
 
       <Section title={t('admin.system.instances')}>
-        <DataTable
+        <ScrollingTable
           head={[
             t('admin.system.instanceRole'),
             t('admin.system.instanceId'),
@@ -330,7 +330,7 @@ function SystemStatus() {
       </Section>
 
       <Section title={t('admin.system.leases')}>
-        <DataTable
+        <ScrollingTable
           head={[
             t('admin.system.leaseName'),
             t('admin.system.leaseHolder'),
@@ -358,8 +358,8 @@ function SystemStatus() {
   );
 }
 
-// DataTable は、狭い画面では横にスクロールするテーブル。
-function DataTable({
+// ScrollingTable は、狭い画面では横にスクロールするテーブル。
+function ScrollingTable({
   head,
   rows,
 }: {
@@ -368,7 +368,7 @@ function DataTable({
 }) {
   return (
     <Table.ScrollContainer minWidth={560}>
-      <Table
+      <DataTable
         fz="sm"
         verticalSpacing={4}
         styles={{ td: { whiteSpace: 'nowrap' }, th: { whiteSpace: 'nowrap' } }}
@@ -389,7 +389,7 @@ function DataTable({
             </Table.Tr>
           ))}
         </Table.Tbody>
-      </Table>
+      </DataTable>
     </Table.ScrollContainer>
   );
 }

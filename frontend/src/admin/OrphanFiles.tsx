@@ -14,7 +14,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 
-import { formatBytes, zonedFormat } from '../futon';
+import { formatBytes, zonedFormat, DataTable } from '../futon';
 import { mutate } from '../settings/mutate';
 import type {
   OrphanFilesQuery,
@@ -164,7 +164,7 @@ export function OrphanFiles() {
         )}
         {found !== null && found.length > 0 && (
           <>
-            <Table fz="sm" verticalSpacing={4}>
+            <DataTable fz="sm" verticalSpacing={4}>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th w={40}>
@@ -218,7 +218,7 @@ export function OrphanFiles() {
                   );
                 })}
               </Table.Tbody>
-            </Table>
+            </DataTable>
             <Group justify="flex-end">
               <Button
                 color="red"

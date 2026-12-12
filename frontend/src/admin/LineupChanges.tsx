@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
 
-import { zonedFormat } from '../futon';
+import { zonedFormat, DataTable } from '../futon';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import type { LineupChangesMarkReadMutation } from './__generated__/LineupChangesMarkReadMutation.graphql';
 import type { LineupChangesQuery } from './__generated__/LineupChangesQuery.graphql';
@@ -86,7 +86,7 @@ export function LineupChanges() {
             {t('notifications.markError')}
           </Alert>
         )}
-        <Table>
+        <DataTable>
           <Table.Thead>
             <Table.Tr>
               <Table.Th>{t('admin.system.lineup.occurredAt')}</Table.Th>
@@ -103,7 +103,7 @@ export function LineupChanges() {
               </Table.Tr>
             ))}
           </Table.Tbody>
-        </Table>
+        </DataTable>
       </Stack>
     </Section>
   );

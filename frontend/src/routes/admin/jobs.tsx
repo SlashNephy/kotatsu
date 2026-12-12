@@ -22,7 +22,7 @@ import { fetchQuery, graphql, readInlineData, useRelayEnvironment } from 'react-
 
 import { AdminPage } from '../../admin/AdminPage';
 import { useAction } from '../../admin/useAction';
-import { EmptyState, zonedFormat } from '../../futon';
+import { EmptyState, zonedFormat, DataTable } from '../../futon';
 import {
   jobKindLabel,
   jobStates,
@@ -317,7 +317,7 @@ function Jobs() {
       ) : (
         <Card withBorder p={0}>
           <ScrollArea type="auto">
-            <Table highlightOnHover verticalSpacing="xs" miw={860}>
+            <DataTable highlightOnHover verticalSpacing="xs" miw={860}>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>{t('admin.jobs.id')}</Table.Th>
@@ -483,7 +483,7 @@ function Jobs() {
                   );
                 })}
               </Table.Tbody>
-            </Table>
+            </DataTable>
           </ScrollArea>
         </Card>
       )}

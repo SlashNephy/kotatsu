@@ -11,6 +11,7 @@ export {
 } from './ErrorBoundary';
 export { PageLoader } from './PageLoader';
 export { CredentialTextInput } from './CredentialTextInput';
+export { DataTable } from './DataTable';
 export { PasswordStrength, usePasswordStrength } from './PasswordStrength';
 export { formatBytes } from './format';
 export { toHalfWidth } from './halfWidth';

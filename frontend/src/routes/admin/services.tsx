@@ -9,6 +9,7 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core';
+import { DataTable } from '../../futon';
 import { createFileRoute } from '@tanstack/react-router';
 import { startTransition, useState, type ChangeEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -260,8 +261,8 @@ function ServiceSettings() {
   return (
     <Stack gap="md">
       <Section title={t('admin.system.channelTypes')}>
-        <Table verticalSpacing="xs" striped withRowBorders={false}>
-          <Table.Thead bg="var(--kotatsu-table-header)">
+        <DataTable verticalSpacing="xs">
+          <Table.Thead>
             <Table.Tr>
               <Table.Th>{t('admin.system.channelTypeColumn')}</Table.Th>
               <Table.Th>{t('admin.system.channelTypeName')}</Table.Th>
@@ -300,7 +301,7 @@ function ServiceSettings() {
               </Table.Tr>
             ))}
           </Table.Tbody>
-        </Table>
+        </DataTable>
         <SaveButton
           label={t('admin.system.channelTypes')}
           disabled={
@@ -317,8 +318,8 @@ function ServiceSettings() {
           {t('admin.system.servicesDescription')}
         </Text>
         <ScrollArea.Autosize mah={480}>
-          <Table verticalSpacing="xs" striped withRowBorders={false} stickyHeader>
-            <Table.Thead bg="var(--kotatsu-table-header)">
+          <DataTable verticalSpacing="xs" stickyHeader>
+            <Table.Thead>
               <Table.Tr>
                 <Table.Th>{t('admin.system.serviceColumn')}</Table.Th>
                 <Table.Th w={80} style={{ whiteSpace: 'nowrap' }}>
@@ -367,7 +368,7 @@ function ServiceSettings() {
                 </Table.Tr>
               ))}
             </Table.Tbody>
-          </Table>
+          </DataTable>
         </ScrollArea.Autosize>
         <SaveButton
           label={t('admin.system.services')}

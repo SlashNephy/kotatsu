@@ -14,7 +14,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 
-import { ProgramTitle, toHalfWidth } from '../futon';
+import { ProgramTitle, toHalfWidth, DataTable } from '../futon';
 import { mutate } from '../settings/mutate';
 import type {
   MissingRecordingsQuery,
@@ -162,7 +162,7 @@ export function MissingRecordings() {
         )}
         {found !== null && found.length > 0 && (
           <>
-            <Table fz="sm" verticalSpacing={4}>
+            <DataTable fz="sm" verticalSpacing={4}>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th w={40} />
@@ -207,7 +207,7 @@ export function MissingRecordings() {
                   </Table.Tr>
                 ))}
               </Table.Tbody>
-            </Table>
+            </DataTable>
             <Group justify="flex-end">
               <Button
                 color="red"
