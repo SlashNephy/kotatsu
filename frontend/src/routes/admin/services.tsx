@@ -12,7 +12,7 @@ import {
 import { createFileRoute } from '@tanstack/react-router';
 import { startTransition, useState, type ChangeEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { graphql, useRelayEnvironment } from 'react-relay';
+import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 
 import { useDataChanges } from '../../changes/DataChanges';
@@ -151,7 +151,10 @@ function ServiceSettings() {
       refresh();
     });
 
-  // 放送波の表示名と並び順、サービスの並び順は、保存のボタンでまとめて保存する。保存できたら、打った値を破棄して、保存した値を出す。
+  // 放送波の表示名と並び順、サービスの並び順は、保存のボタンでまとめて保存する。保存できたら、読み直してから打った値を破棄し、
+  // 保存した値を出す。放送波は ID を持たず、保存の応答で一覧の行が変わらないので、先に破棄すると、保存する前の値が一瞬見える。
+  const reload = () =>
+    fetchQuery(environment, query, {}, { fetchPolicy: 'network-only' }).toPromise();
   const channelTypeNames = useDrafts(useRequiredTextParse());
   const channelTypeOrders = useDrafts(useSortOrderParse(false));
   const serviceOrders = useDrafts(useSortOrderParse(true));
@@ -181,9 +184,9 @@ function ServiceSettings() {
       for (const [type, input] of inputs) {
         await updateChannelType(type, input);
       }
+      await reload();
       channelTypeNames.reset();
       channelTypeOrders.reset();
-      refresh();
     });
   // nameField は、表示名の欄に渡す値。TextInput は、変えたときにイベントを渡す。
   const nameField = (type: string, saved: string) => {
@@ -203,8 +206,8 @@ function ServiceSettings() {
           change.value === null ? { resetSortOrder: true } : { sortOrder: change.value },
         );
       }
+      await reload();
       serviceOrders.reset();
-      refresh();
     });
   const saveAnimeChannel = (serviceId: string, input: AnimeChannelInput) =>
     save(async () => {

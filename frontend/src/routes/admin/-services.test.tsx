@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { commitLocalUpdate } from 'relay-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
 
@@ -181,6 +181,44 @@ describe('放送波の表示名と並び順は、保存のボタンでまとめ�
     await screen.findByRole('status');
 
     expect(sent).toEqual([{ type: 'GR', input: { displayName: 'テレビ', sortOrder: 5 } }]);
+  });
+
+  test('保存した後、読み直すまで、保存する前の値に戻さない', async () => {
+    let saved = 10;
+    let release: (() => void) | undefined;
+    const environment = createTestEnvironment((request, variables) => {
+      if (request.name === 'servicesChannelTypeMutation') {
+        saved = (variables.input as { sortOrder: number }).sortOrder;
+
+        return {
+          data: { updateChannelType: { type: 'GR', displayName: '地上波', sortOrder: saved } },
+        };
+      }
+      const response = servicesResponse(false);
+      response.data.channelTypes = [{ type: 'GR', displayName: '地上波', sortOrder: saved }];
+      if (saved === 10) {
+        return response;
+      }
+
+      // 保存した後の読み直しは、release を呼ぶまで返さない。
+      return new Promise((resolve) => {
+        release = () => resolve(response);
+      });
+    });
+    await renderRoute(Route, '/admin/services', '/admin/services', environment);
+    const row = within(await screen.findByRole('group', { name: '放送波の表示' }));
+    const order = screen.getAllByRole('textbox', { name: '並び順' })[0]!;
+    fireEvent.change(order, { target: { value: '5' } });
+
+    await act(async () => fireEvent.click(row.getByRole('button', { name: '保存' })));
+    await waitFor(() => expect(release).toBeDefined());
+
+    expect(screen.getAllByRole('textbox', { name: '並び順' })[0]).toHaveProperty('value', '5');
+
+    await act(async () => release?.());
+    await screen.findByRole('status');
+
+    expect(screen.getAllByRole('textbox', { name: '並び順' })[0]).toHaveProperty('value', '5');
   });
 
   test('表示名が空なら、理由を出して保存できない', async () => {
