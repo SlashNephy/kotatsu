@@ -18,7 +18,7 @@ import (
 const (
 	// maxDisplayNameLength は、チャンネル種別の表示名の長さの上限。
 	maxDisplayNameLength = 32
-	// maxSortOrder は、チャンネル種別の並び順の上限。既定値のない種別の並び順 (1000) より後ろにも置ける。
+	// maxSortOrder は、チャンネル種別の並び順の上限。既定値のない種別の並び順 (100 から 10 ずつ) より後ろにも置ける。
 	maxSortOrder = 10000
 	// channelTypeAuditTarget は、チャンネル種別の監査ログの対象の種類。
 	channelTypeAuditTarget = "channel_type"
