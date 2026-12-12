@@ -9,7 +9,7 @@ import { authApi, type OIDCStatus } from '../../auth/api';
 import { AuthCard } from '../../auth/AuthCard';
 import { oidcErrorMessage } from '../../auth/messages';
 import { Reauthenticate } from '../../auth/Reauthenticate';
-import { ErrorBoundary, PageLoader, PasswordStrength } from '../../futon';
+import { ErrorBoundary, PageLoader, PasswordStrength, usePasswordStrength } from '../../futon';
 import { graphQLErrorDetails, isUnauthenticated } from '../../relay/environment';
 import type { passwordChangeMutation } from './__generated__/passwordChangeMutation.graphql';
 import type { passwordViewerQuery } from './__generated__/passwordViewerQuery.graphql';
@@ -91,6 +91,7 @@ function ChangePassword() {
     }
   `);
   const [password, setPassword] = useState('');
+  const strength = usePasswordStrength(password, [data.viewer.username, data.viewer.displayName]);
   const [error, setError] = useState<string | null>(
     oidcError === undefined ? null : oidcErrorMessage(t, oidcError),
   );
@@ -204,10 +205,7 @@ function ChangePassword() {
           required
           autoComplete="new-password"
         />
-        <PasswordStrength
-          password={password}
-          userInputs={[data.viewer.username, data.viewer.displayName]}
-        />
+        <PasswordStrength strength={strength.strength} />
         {error !== null && (
           <Alert color="red" role="alert">
             {error}
@@ -218,7 +216,7 @@ function ChangePassword() {
             {t('settings.password.done')}
           </Alert>
         )}
-        <Button type="submit" loading={inFlight} disabled={password === ''}>
+        <Button type="submit" loading={inFlight} disabled={!strength.acceptable}>
           {t('settings.password.submit')}
         </Button>
         <Anchor component={Link} to="/" size="sm">

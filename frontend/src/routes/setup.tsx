@@ -15,7 +15,7 @@ import { Disclaimer } from '../about/Disclaimer';
 import { authApi } from '../auth/api';
 import { AuthCard } from '../auth/AuthCard';
 import { authErrorMessage } from '../auth/messages';
-import { CredentialTextInput, PasswordStrength } from '../futon';
+import { CredentialTextInput, PasswordStrength, usePasswordStrength } from '../futon';
 
 export const Route = createFileRoute('/setup')({
   component: Setup,
@@ -32,6 +32,14 @@ function Setup() {
   const [acceptDisclaimer, setAcceptDisclaimer] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const strength = usePasswordStrength(password, [username, displayName]);
+  // 必須の項目のどれかが空のとき、パスワードが弱すぎるとき、免責事項に同意していないときは、送れないようにする。
+  const canSubmit =
+    token.trim() !== '' &&
+    username.trim() !== '' &&
+    displayName.trim() !== '' &&
+    strength.acceptable &&
+    acceptDisclaimer;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -84,7 +92,7 @@ function Setup() {
             required
             autoComplete="new-password"
           />
-          <PasswordStrength password={password} userInputs={[username, displayName]} />
+          <PasswordStrength strength={strength.strength} />
           <ScrollArea.Autosize mah={240} type="auto">
             <Disclaimer />
           </ScrollArea.Autosize>
@@ -99,7 +107,7 @@ function Setup() {
               {error}
             </Alert>
           )}
-          <Button type="submit" loading={submitting}>
+          <Button type="submit" loading={submitting} disabled={!canSubmit}>
             {t('auth.setup.submit')}
           </Button>
         </Stack>
