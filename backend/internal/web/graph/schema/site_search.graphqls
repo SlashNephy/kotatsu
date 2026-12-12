@@ -1,0 +1,54 @@
+"""
+ヘッダーの検索 (設計書 10.3)。番組、録画、録画のルール、視聴ルール、録画予約、視聴予約を、同じ語でまとめて探す。
+語は空白 (全角の空白を含む) で区切り、すべての語を含むものを返す。種類ごとのフィールドは、選んだものだけを並べて探す。
+"""
+type SiteSearch {
+  "探した語。前後の空白を除いたもの。"
+  query: String!
+  """
+  これから放送する番組。番組の検索 (searchPrograms) に、語ごとに番組名のキーワードを渡したときと同じ番組を返す。
+  過去の放送は含めない。
+  """
+  programs("返す件数 (1〜100)" first: Int! = 5): ProgramConnection!
+  "録画。録画の一覧 (recordings) に、語ごとに番組名のキーワードを渡したときと同じ録画を、新しい順に返す。"
+  recordings("返す件数 (1〜100)" first: Int! = 5): RecordingConnection!
+  "録画のルール。名前、メモ、条件のキーワードのどれかに語を含むものを、作った順に返す。ルールの一覧の絞り込みと同じ。"
+  rules("返す件数 (1〜100)" first: Int! = 5): SiteSearchRules!
+  "ログイン中のユーザーの視聴ルール。名前か条件のキーワードに語を含むものを、作った順に返す。"
+  watchRules("返す件数 (1〜100)" first: Int! = 5): SiteSearchWatchRules!
+  "これからの録画予約 (録画中を含む)。番組名に語を含むものを、開始時刻の順に返す。"
+  reservations("返す件数 (1〜100)" first: Int! = 5): SiteSearchReservations!
+  "ログイン中のユーザーの視聴予約。番組名に語を含むものを、放送の早い順に返す。"
+  watchReservations("返す件数 (1〜100)" first: Int! = 5): SiteSearchWatchReservations!
+}
+
+type SiteSearchRules {
+  nodes: [Rule!]!
+  "一致した数。nodes より多いことがある。"
+  totalCount: Int!
+}
+
+type SiteSearchWatchRules {
+  nodes: [WatchRule!]!
+  "一致した数。nodes より多いことがある。"
+  totalCount: Int!
+}
+
+type SiteSearchReservations {
+  nodes: [Reservation!]!
+  "一致した数。nodes より多いことがある。"
+  totalCount: Int!
+}
+
+type SiteSearchWatchReservations {
+  nodes: [WatchReservation!]!
+  "一致した数。nodes より多いことがある。"
+  totalCount: Int!
+}
+
+extend type Query {
+  """
+  ヘッダーの検索 (設計書 10.3)。query が空白だけなら BAD_USER_INPUT を返す。query は 100 文字まで。
+  """
+  siteSearch(query: String!): SiteSearch!
+}

@@ -53,6 +53,7 @@ type ResolverRoot interface {
 	ReservationAssignment() ReservationAssignmentResolver
 	Rule() RuleResolver
 	Service() ServiceResolver
+	SiteSearch() SiteSearchResolver
 	Subscription() SubscriptionResolver
 	SystemSettings() SystemSettingsResolver
 	TimeshiftChannel() TimeshiftChannelResolver
@@ -1408,6 +1409,7 @@ type ComplexityRoot struct {
 		ServerTime               func(childComplexity int) int
 		Services                 func(childComplexity int, includeHidden bool, includeGone bool) int
 		Sessions                 func(childComplexity int) int
+		SiteSearch               func(childComplexity int, query string) int
 		SkippedDuplicates        func(childComplexity int) int
 		StoragePoolNames         func(childComplexity int) int
 		SystemSettings           func(childComplexity int) int
@@ -1755,6 +1757,36 @@ type ComplexityRoot struct {
 		LastSeenAt func(childComplexity int) int
 		SourceIP   func(childComplexity int) int
 		UserAgent  func(childComplexity int) int
+	}
+
+	SiteSearch struct {
+		Programs          func(childComplexity int, first int) int
+		Query             func(childComplexity int) int
+		Recordings        func(childComplexity int, first int) int
+		Reservations      func(childComplexity int, first int) int
+		Rules             func(childComplexity int, first int) int
+		WatchReservations func(childComplexity int, first int) int
+		WatchRules        func(childComplexity int, first int) int
+	}
+
+	SiteSearchReservations struct {
+		Nodes      func(childComplexity int) int
+		TotalCount func(childComplexity int) int
+	}
+
+	SiteSearchRules struct {
+		Nodes      func(childComplexity int) int
+		TotalCount func(childComplexity int) int
+	}
+
+	SiteSearchWatchReservations struct {
+		Nodes      func(childComplexity int) int
+		TotalCount func(childComplexity int) int
+	}
+
+	SiteSearchWatchRules struct {
+		Nodes      func(childComplexity int) int
+		TotalCount func(childComplexity int) int
 	}
 
 	SkippedDuplicate struct {
@@ -2259,6 +2291,7 @@ type QueryResolver interface {
 	DrcsReplacements(ctx context.Context) ([]*model.DrcsReplacement, error)
 	TranscodePresets(ctx context.Context) ([]string, error)
 	SystemSettings(ctx context.Context) (*model.SystemSettings, error)
+	SiteSearch(ctx context.Context, query string) (*model.SiteSearch, error)
 	SkippedDuplicates(ctx context.Context) ([]*model.SkippedDuplicate, error)
 	Transcoding(ctx context.Context) (*model.Transcoding, error)
 	ServerTime(ctx context.Context) (*time.Time, error)
@@ -2324,6 +2357,14 @@ type ServiceResolver interface {
 	VideoFormat(ctx context.Context, obj *model.Service) (model.VideoFormat, error)
 	TimeshiftPrograms(ctx context.Context, obj *model.Service) ([]*model.TimeshiftProgram, error)
 	TimeshiftBuffer(ctx context.Context, obj *model.Service) (*model.TimeshiftBuffer, error)
+}
+type SiteSearchResolver interface {
+	Programs(ctx context.Context, obj *model.SiteSearch, first int) (*model.ProgramConnection, error)
+	Recordings(ctx context.Context, obj *model.SiteSearch, first int) (*model.RecordingConnection, error)
+	Rules(ctx context.Context, obj *model.SiteSearch, first int) (*model.SiteSearchRules, error)
+	WatchRules(ctx context.Context, obj *model.SiteSearch, first int) (*model.SiteSearchWatchRules, error)
+	Reservations(ctx context.Context, obj *model.SiteSearch, first int) (*model.SiteSearchReservations, error)
+	WatchReservations(ctx context.Context, obj *model.SiteSearch, first int) (*model.SiteSearchWatchReservations, error)
 }
 type SubscriptionResolver interface {
 	Heartbeat(ctx context.Context) (<-chan *time.Time, error)
@@ -8572,6 +8613,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.Sessions(childComplexity), true
+	case "Query.siteSearch":
+		if e.ComplexityRoot.Query.SiteSearch == nil {
+			break
+		}
+
+		args, err := ec.field_Query_siteSearch_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.SiteSearch(childComplexity, args["query"].(string)), true
 	case "Query.skippedDuplicates":
 		if e.ComplexityRoot.Query.SkippedDuplicates == nil {
 			break
@@ -10098,6 +10150,131 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Session.UserAgent(childComplexity), true
+
+	case "SiteSearch.programs":
+		if e.ComplexityRoot.SiteSearch.Programs == nil {
+			break
+		}
+
+		args, err := ec.field_SiteSearch_programs_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.SiteSearch.Programs(childComplexity, args["first"].(int)), true
+	case "SiteSearch.query":
+		if e.ComplexityRoot.SiteSearch.Query == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SiteSearch.Query(childComplexity), true
+	case "SiteSearch.recordings":
+		if e.ComplexityRoot.SiteSearch.Recordings == nil {
+			break
+		}
+
+		args, err := ec.field_SiteSearch_recordings_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.SiteSearch.Recordings(childComplexity, args["first"].(int)), true
+	case "SiteSearch.reservations":
+		if e.ComplexityRoot.SiteSearch.Reservations == nil {
+			break
+		}
+
+		args, err := ec.field_SiteSearch_reservations_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.SiteSearch.Reservations(childComplexity, args["first"].(int)), true
+	case "SiteSearch.rules":
+		if e.ComplexityRoot.SiteSearch.Rules == nil {
+			break
+		}
+
+		args, err := ec.field_SiteSearch_rules_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.SiteSearch.Rules(childComplexity, args["first"].(int)), true
+	case "SiteSearch.watchReservations":
+		if e.ComplexityRoot.SiteSearch.WatchReservations == nil {
+			break
+		}
+
+		args, err := ec.field_SiteSearch_watchReservations_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.SiteSearch.WatchReservations(childComplexity, args["first"].(int)), true
+	case "SiteSearch.watchRules":
+		if e.ComplexityRoot.SiteSearch.WatchRules == nil {
+			break
+		}
+
+		args, err := ec.field_SiteSearch_watchRules_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.SiteSearch.WatchRules(childComplexity, args["first"].(int)), true
+
+	case "SiteSearchReservations.nodes":
+		if e.ComplexityRoot.SiteSearchReservations.Nodes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SiteSearchReservations.Nodes(childComplexity), true
+	case "SiteSearchReservations.totalCount":
+		if e.ComplexityRoot.SiteSearchReservations.TotalCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SiteSearchReservations.TotalCount(childComplexity), true
+
+	case "SiteSearchRules.nodes":
+		if e.ComplexityRoot.SiteSearchRules.Nodes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SiteSearchRules.Nodes(childComplexity), true
+	case "SiteSearchRules.totalCount":
+		if e.ComplexityRoot.SiteSearchRules.TotalCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SiteSearchRules.TotalCount(childComplexity), true
+
+	case "SiteSearchWatchReservations.nodes":
+		if e.ComplexityRoot.SiteSearchWatchReservations.Nodes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SiteSearchWatchReservations.Nodes(childComplexity), true
+	case "SiteSearchWatchReservations.totalCount":
+		if e.ComplexityRoot.SiteSearchWatchReservations.TotalCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SiteSearchWatchReservations.TotalCount(childComplexity), true
+
+	case "SiteSearchWatchRules.nodes":
+		if e.ComplexityRoot.SiteSearchWatchRules.Nodes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SiteSearchWatchRules.Nodes(childComplexity), true
+	case "SiteSearchWatchRules.totalCount":
+		if e.ComplexityRoot.SiteSearchWatchRules.TotalCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SiteSearchWatchRules.TotalCount(childComplexity), true
 
 	case "SkippedDuplicate.instead":
 		if e.ComplexityRoot.SkippedDuplicate.Instead == nil {
@@ -16323,6 +16500,61 @@ enum CMDetector {
   LOGO
 }
 `, BuiltIn: false},
+	{Name: "../schema/site_search.graphqls", Input: `"""
+ヘッダーの検索 (設計書 10.3)。番組、録画、録画のルール、視聴ルール、録画予約、視聴予約を、同じ語でまとめて探す。
+語は空白 (全角の空白を含む) で区切り、すべての語を含むものを返す。種類ごとのフィールドは、選んだものだけを並べて探す。
+"""
+type SiteSearch {
+  "探した語。前後の空白を除いたもの。"
+  query: String!
+  """
+  これから放送する番組。番組の検索 (searchPrograms) に、語ごとに番組名のキーワードを渡したときと同じ番組を返す。
+  過去の放送は含めない。
+  """
+  programs("返す件数 (1〜100)" first: Int! = 5): ProgramConnection!
+  "録画。録画の一覧 (recordings) に、語ごとに番組名のキーワードを渡したときと同じ録画を、新しい順に返す。"
+  recordings("返す件数 (1〜100)" first: Int! = 5): RecordingConnection!
+  "録画のルール。名前、メモ、条件のキーワードのどれかに語を含むものを、作った順に返す。ルールの一覧の絞り込みと同じ。"
+  rules("返す件数 (1〜100)" first: Int! = 5): SiteSearchRules!
+  "ログイン中のユーザーの視聴ルール。名前か条件のキーワードに語を含むものを、作った順に返す。"
+  watchRules("返す件数 (1〜100)" first: Int! = 5): SiteSearchWatchRules!
+  "これからの録画予約 (録画中を含む)。番組名に語を含むものを、開始時刻の順に返す。"
+  reservations("返す件数 (1〜100)" first: Int! = 5): SiteSearchReservations!
+  "ログイン中のユーザーの視聴予約。番組名に語を含むものを、放送の早い順に返す。"
+  watchReservations("返す件数 (1〜100)" first: Int! = 5): SiteSearchWatchReservations!
+}
+
+type SiteSearchRules {
+  nodes: [Rule!]!
+  "一致した数。nodes より多いことがある。"
+  totalCount: Int!
+}
+
+type SiteSearchWatchRules {
+  nodes: [WatchRule!]!
+  "一致した数。nodes より多いことがある。"
+  totalCount: Int!
+}
+
+type SiteSearchReservations {
+  nodes: [Reservation!]!
+  "一致した数。nodes より多いことがある。"
+  totalCount: Int!
+}
+
+type SiteSearchWatchReservations {
+  nodes: [WatchReservation!]!
+  "一致した数。nodes より多いことがある。"
+  totalCount: Int!
+}
+
+extend type Query {
+  """
+  ヘッダーの検索 (設計書 10.3)。query が空白だけなら BAD_USER_INPUT を返す。query は 100 文字まで。
+  """
+  siteSearch(query: String!): SiteSearch!
+}
+`, BuiltIn: false},
 	{Name: "../schema/skipped_duplicates.graphqls", Input: `"""
 ルールに一致したが、予約しなかった番組 (設計書 4.4)。同じ番組名を録画済みなので重複の回避で外したか、
 同じ回を録画済みか、同じ回を別の放送で録るので外した (#1498)。または、追っているシリーズの前の回なので外した (#1499)。
@@ -19933,6 +20165,66 @@ func (ec *executionContext) childFields_Session(ctx context.Context, field graph
 	return nil, fmt.Errorf("no field named %q was found under type Session", field.Name)
 }
 
+func (ec *executionContext) childFields_SiteSearch(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "query":
+		return ec.fieldContext_SiteSearch_query(ctx, field)
+	case "programs":
+		return ec.fieldContext_SiteSearch_programs(ctx, field)
+	case "recordings":
+		return ec.fieldContext_SiteSearch_recordings(ctx, field)
+	case "rules":
+		return ec.fieldContext_SiteSearch_rules(ctx, field)
+	case "watchRules":
+		return ec.fieldContext_SiteSearch_watchRules(ctx, field)
+	case "reservations":
+		return ec.fieldContext_SiteSearch_reservations(ctx, field)
+	case "watchReservations":
+		return ec.fieldContext_SiteSearch_watchReservations(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type SiteSearch", field.Name)
+}
+
+func (ec *executionContext) childFields_SiteSearchReservations(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "nodes":
+		return ec.fieldContext_SiteSearchReservations_nodes(ctx, field)
+	case "totalCount":
+		return ec.fieldContext_SiteSearchReservations_totalCount(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type SiteSearchReservations", field.Name)
+}
+
+func (ec *executionContext) childFields_SiteSearchRules(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "nodes":
+		return ec.fieldContext_SiteSearchRules_nodes(ctx, field)
+	case "totalCount":
+		return ec.fieldContext_SiteSearchRules_totalCount(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type SiteSearchRules", field.Name)
+}
+
+func (ec *executionContext) childFields_SiteSearchWatchReservations(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "nodes":
+		return ec.fieldContext_SiteSearchWatchReservations_nodes(ctx, field)
+	case "totalCount":
+		return ec.fieldContext_SiteSearchWatchReservations_totalCount(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type SiteSearchWatchReservations", field.Name)
+}
+
+func (ec *executionContext) childFields_SiteSearchWatchRules(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "nodes":
+		return ec.fieldContext_SiteSearchWatchRules_nodes(ctx, field)
+	case "totalCount":
+		return ec.fieldContext_SiteSearchWatchRules_totalCount(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type SiteSearchWatchRules", field.Name)
+}
+
 func (ec *executionContext) childFields_SkippedDuplicate(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "program":
@@ -23081,6 +23373,20 @@ func (ec *executionContext) field_Query_services_args(ctx context.Context, rawAr
 	return args, nil
 }
 
+func (ec *executionContext) field_Query_siteSearch_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "query",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["query"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Query_timeshiftProgram_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -23100,6 +23406,90 @@ func (ec *executionContext) field_Query_timeshiftProgram_args(ctx context.Contex
 		return nil, err
 	}
 	args["startAt"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_SiteSearch_programs_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+		func(ctx context.Context, v any) (int, error) {
+			return ec.unmarshalNInt2int(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["first"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_SiteSearch_recordings_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+		func(ctx context.Context, v any) (int, error) {
+			return ec.unmarshalNInt2int(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["first"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_SiteSearch_reservations_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+		func(ctx context.Context, v any) (int, error) {
+			return ec.unmarshalNInt2int(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["first"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_SiteSearch_rules_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+		func(ctx context.Context, v any) (int, error) {
+			return ec.unmarshalNInt2int(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["first"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_SiteSearch_watchReservations_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+		func(ctx context.Context, v any) (int, error) {
+			return ec.unmarshalNInt2int(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["first"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_SiteSearch_watchRules_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+		func(ctx context.Context, v any) (int, error) {
+			return ec.unmarshalNInt2int(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["first"] = arg0
 	return args, nil
 }
 
@@ -48466,6 +48856,50 @@ func (ec *executionContext) fieldContext_Query_systemSettings(_ context.Context,
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_siteSearch(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_siteSearch(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().SiteSearch(ctx, fc.Args["query"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.SiteSearch) graphql.Marshaler {
+			return ec.marshalNSiteSearch2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐSiteSearch(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_siteSearch(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_SiteSearch(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_siteSearch_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_skippedDuplicates(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -54662,6 +55096,513 @@ func (ec *executionContext) _Session_sourceIp(ctx context.Context, field graphql
 }
 func (ec *executionContext) fieldContext_Session_sourceIp(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("Session", field, false, false, "String")
+}
+
+func (ec *executionContext) _SiteSearch_query(ctx context.Context, field graphql.CollectedField, obj *model.SiteSearch) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SiteSearch_query(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Query, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SiteSearch_query(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SiteSearch", field, false, false, "String")
+}
+
+func (ec *executionContext) _SiteSearch_programs(ctx context.Context, field graphql.CollectedField, obj *model.SiteSearch) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SiteSearch_programs(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.SiteSearch().Programs(ctx, obj, fc.Args["first"].(int))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.ProgramConnection) graphql.Marshaler {
+			return ec.marshalNProgramConnection2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐProgramConnection(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SiteSearch_programs(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SiteSearch",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ProgramConnection(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_SiteSearch_programs_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SiteSearch_recordings(ctx context.Context, field graphql.CollectedField, obj *model.SiteSearch) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SiteSearch_recordings(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.SiteSearch().Recordings(ctx, obj, fc.Args["first"].(int))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.RecordingConnection) graphql.Marshaler {
+			return ec.marshalNRecordingConnection2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRecordingConnection(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SiteSearch_recordings(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SiteSearch",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_RecordingConnection(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_SiteSearch_recordings_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SiteSearch_rules(ctx context.Context, field graphql.CollectedField, obj *model.SiteSearch) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SiteSearch_rules(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.SiteSearch().Rules(ctx, obj, fc.Args["first"].(int))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.SiteSearchRules) graphql.Marshaler {
+			return ec.marshalNSiteSearchRules2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐSiteSearchRules(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SiteSearch_rules(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SiteSearch",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_SiteSearchRules(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_SiteSearch_rules_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SiteSearch_watchRules(ctx context.Context, field graphql.CollectedField, obj *model.SiteSearch) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SiteSearch_watchRules(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.SiteSearch().WatchRules(ctx, obj, fc.Args["first"].(int))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.SiteSearchWatchRules) graphql.Marshaler {
+			return ec.marshalNSiteSearchWatchRules2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐSiteSearchWatchRules(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SiteSearch_watchRules(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SiteSearch",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_SiteSearchWatchRules(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_SiteSearch_watchRules_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SiteSearch_reservations(ctx context.Context, field graphql.CollectedField, obj *model.SiteSearch) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SiteSearch_reservations(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.SiteSearch().Reservations(ctx, obj, fc.Args["first"].(int))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.SiteSearchReservations) graphql.Marshaler {
+			return ec.marshalNSiteSearchReservations2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐSiteSearchReservations(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SiteSearch_reservations(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SiteSearch",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_SiteSearchReservations(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_SiteSearch_reservations_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SiteSearch_watchReservations(ctx context.Context, field graphql.CollectedField, obj *model.SiteSearch) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SiteSearch_watchReservations(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.SiteSearch().WatchReservations(ctx, obj, fc.Args["first"].(int))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.SiteSearchWatchReservations) graphql.Marshaler {
+			return ec.marshalNSiteSearchWatchReservations2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐSiteSearchWatchReservations(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SiteSearch_watchReservations(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SiteSearch",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_SiteSearchWatchReservations(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_SiteSearch_watchReservations_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SiteSearchReservations_nodes(ctx context.Context, field graphql.CollectedField, obj *model.SiteSearchReservations) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SiteSearchReservations_nodes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Nodes, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.Reservation) graphql.Marshaler {
+			return ec.marshalNReservation2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SiteSearchReservations_nodes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SiteSearchReservations",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Reservation(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SiteSearchReservations_totalCount(ctx context.Context, field graphql.CollectedField, obj *model.SiteSearchReservations) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SiteSearchReservations_totalCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TotalCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SiteSearchReservations_totalCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SiteSearchReservations", field, false, false, "Int")
+}
+
+func (ec *executionContext) _SiteSearchRules_nodes(ctx context.Context, field graphql.CollectedField, obj *model.SiteSearchRules) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SiteSearchRules_nodes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Nodes, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.Rule) graphql.Marshaler {
+			return ec.marshalNRule2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRuleᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SiteSearchRules_nodes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SiteSearchRules",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Rule(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SiteSearchRules_totalCount(ctx context.Context, field graphql.CollectedField, obj *model.SiteSearchRules) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SiteSearchRules_totalCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TotalCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SiteSearchRules_totalCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SiteSearchRules", field, false, false, "Int")
+}
+
+func (ec *executionContext) _SiteSearchWatchReservations_nodes(ctx context.Context, field graphql.CollectedField, obj *model.SiteSearchWatchReservations) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SiteSearchWatchReservations_nodes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Nodes, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.WatchReservation) graphql.Marshaler {
+			return ec.marshalNWatchReservation2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐWatchReservationᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SiteSearchWatchReservations_nodes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SiteSearchWatchReservations",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_WatchReservation(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SiteSearchWatchReservations_totalCount(ctx context.Context, field graphql.CollectedField, obj *model.SiteSearchWatchReservations) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SiteSearchWatchReservations_totalCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TotalCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SiteSearchWatchReservations_totalCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SiteSearchWatchReservations", field, false, false, "Int")
+}
+
+func (ec *executionContext) _SiteSearchWatchRules_nodes(ctx context.Context, field graphql.CollectedField, obj *model.SiteSearchWatchRules) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SiteSearchWatchRules_nodes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Nodes, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.WatchRule) graphql.Marshaler {
+			return ec.marshalNWatchRule2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐWatchRuleᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SiteSearchWatchRules_nodes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SiteSearchWatchRules",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_WatchRule(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SiteSearchWatchRules_totalCount(ctx context.Context, field graphql.CollectedField, obj *model.SiteSearchWatchRules) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SiteSearchWatchRules_totalCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TotalCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SiteSearchWatchRules_totalCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SiteSearchWatchRules", field, false, false, "Int")
 }
 
 func (ec *executionContext) _SkippedDuplicate_program(ctx context.Context, field graphql.CollectedField, obj *model.SkippedDuplicate) (ret graphql.Marshaler) {
@@ -72723,6 +73664,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_systemSettings(ctx, field)
 				})
+		case "siteSearch":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_siteSearch(ctx, field)
+				})
 		case "skippedDuplicates":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
 				true, true,
@@ -74907,6 +75854,227 @@ func (ec *executionContext) _Session(ctx context.Context, sel ast.SelectionSet, 
 		case "sourceIp":
 			out.Values[i] = ec._Session_sourceIp(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var siteSearchImplementors = []string{"SiteSearch"}
+
+func (ec *executionContext) _SiteSearch(ctx context.Context, sel ast.SelectionSet, obj *model.SiteSearch) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, siteSearchImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("SiteSearch")
+		case "query":
+			out.Values[i] = ec._SiteSearch_query(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "programs":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._SiteSearch_programs(ctx, field, obj)
+				})
+		case "recordings":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._SiteSearch_recordings(ctx, field, obj)
+				})
+		case "rules":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._SiteSearch_rules(ctx, field, obj)
+				})
+		case "watchRules":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._SiteSearch_watchRules(ctx, field, obj)
+				})
+		case "reservations":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._SiteSearch_reservations(ctx, field, obj)
+				})
+		case "watchReservations":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._SiteSearch_watchReservations(ctx, field, obj)
+				})
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var siteSearchReservationsImplementors = []string{"SiteSearchReservations"}
+
+func (ec *executionContext) _SiteSearchReservations(ctx context.Context, sel ast.SelectionSet, obj *model.SiteSearchReservations) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, siteSearchReservationsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("SiteSearchReservations")
+		case "nodes":
+			out.Values[i] = ec._SiteSearchReservations_nodes(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "totalCount":
+			out.Values[i] = ec._SiteSearchReservations_totalCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var siteSearchRulesImplementors = []string{"SiteSearchRules"}
+
+func (ec *executionContext) _SiteSearchRules(ctx context.Context, sel ast.SelectionSet, obj *model.SiteSearchRules) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, siteSearchRulesImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("SiteSearchRules")
+		case "nodes":
+			out.Values[i] = ec._SiteSearchRules_nodes(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "totalCount":
+			out.Values[i] = ec._SiteSearchRules_totalCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var siteSearchWatchReservationsImplementors = []string{"SiteSearchWatchReservations"}
+
+func (ec *executionContext) _SiteSearchWatchReservations(ctx context.Context, sel ast.SelectionSet, obj *model.SiteSearchWatchReservations) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, siteSearchWatchReservationsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("SiteSearchWatchReservations")
+		case "nodes":
+			out.Values[i] = ec._SiteSearchWatchReservations_nodes(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "totalCount":
+			out.Values[i] = ec._SiteSearchWatchReservations_totalCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var siteSearchWatchRulesImplementors = []string{"SiteSearchWatchRules"}
+
+func (ec *executionContext) _SiteSearchWatchRules(ctx context.Context, sel ast.SelectionSet, obj *model.SiteSearchWatchRules) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, siteSearchWatchRulesImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("SiteSearchWatchRules")
+		case "nodes":
+			out.Values[i] = ec._SiteSearchWatchRules_nodes(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "totalCount":
+			out.Values[i] = ec._SiteSearchWatchRules_totalCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
 		default:
@@ -80824,6 +81992,46 @@ func (ec *executionContext) marshalNSession2ᚖgithubᚗcomᚋSlashNephyᚋkotat
 		return graphql.Null
 	}
 	return ec._Session(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNSiteSearch2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐSiteSearch(ctx context.Context, sel ast.SelectionSet, v *model.SiteSearch) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "SiteSearch!")
+		return graphql.Null
+	}
+	return ec._SiteSearch(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNSiteSearchReservations2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐSiteSearchReservations(ctx context.Context, sel ast.SelectionSet, v *model.SiteSearchReservations) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "SiteSearchReservations!")
+		return graphql.Null
+	}
+	return ec._SiteSearchReservations(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNSiteSearchRules2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐSiteSearchRules(ctx context.Context, sel ast.SelectionSet, v *model.SiteSearchRules) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "SiteSearchRules!")
+		return graphql.Null
+	}
+	return ec._SiteSearchRules(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNSiteSearchWatchReservations2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐSiteSearchWatchReservations(ctx context.Context, sel ast.SelectionSet, v *model.SiteSearchWatchReservations) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "SiteSearchWatchReservations!")
+		return graphql.Null
+	}
+	return ec._SiteSearchWatchReservations(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNSiteSearchWatchRules2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐSiteSearchWatchRules(ctx context.Context, sel ast.SelectionSet, v *model.SiteSearchWatchRules) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "SiteSearchWatchRules!")
+		return graphql.Null
+	}
+	return ec._SiteSearchWatchRules(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalNSkipReason2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋusecaseᚋruleᚐSkipReason(ctx context.Context, v any) (rule.SkipReason, error) {
