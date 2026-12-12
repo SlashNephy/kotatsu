@@ -97,7 +97,7 @@ export function SaveButton({
   const { t } = useTranslation();
 
   return (
-    <Group role="group" aria-label={label}>
+    <Group role="group" aria-label={label} justify="flex-end">
       <Button size="compact-sm" disabled={disabled} onClick={onSave}>
         {t('admin.save')}
       </Button>

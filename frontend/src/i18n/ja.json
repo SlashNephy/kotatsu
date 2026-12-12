@@ -2060,6 +2060,8 @@
       "poolMinFree": "容量の閾値（GB）",
       "poolMinFreeDescription": "空き容量がこれを下回ると、保護していない古い録画から消します。0なら消しません",
       "channelTypes": "放送波の表示",
+      "channelTypeColumn": "放送波",
+      "serviceColumn": "サービス",
       "channelTypeName": "表示名",
       "channelTypeOrder": "並び順",
       "services": "サービスの表示",

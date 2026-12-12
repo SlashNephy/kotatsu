@@ -2150,6 +2150,8 @@
       "poolMinFree": "Space threshold (GB)",
       "poolMinFreeDescription": "When free space falls below this, the oldest unprotected recordings are deleted. 0 means nothing is deleted.",
       "channelTypes": "Channel type display",
+      "channelTypeColumn": "Channel type",
+      "serviceColumn": "Service",
       "channelTypeName": "Display name",
       "channelTypeOrder": "Order",
       "services": "Service display",

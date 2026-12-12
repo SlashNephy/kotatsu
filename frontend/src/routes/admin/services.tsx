@@ -1,10 +1,10 @@
 import {
   Badge,
-  Box,
   Group,
   NumberInput,
   ScrollArea,
   Stack,
+  Table,
   Text,
   TextInput,
   Tooltip,
@@ -257,42 +257,47 @@ function ServiceSettings() {
   return (
     <Stack gap="md">
       <Section title={t('admin.system.channelTypes')}>
-        {/* 種別の名前は長いことがあるので、いちばん長い名前にカラムの幅を合わせ、入力欄の縦をそろえる。 */}
-        <Box
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'max-content max-content max-content',
-            columnGap: 'var(--mantine-spacing-xs)',
-            rowGap: 'var(--mantine-spacing-sm)',
-            alignItems: 'start',
-          }}
-        >
-          {data.channelTypes.map((channelType) => (
-            <Box key={channelType.type} display="contents" data-channel-type={channelType.type}>
-              <Text fw={600} pt={28} style={{ whiteSpace: 'nowrap' }}>
-                {channelType.type}
-              </Text>
-              <TextInput
-                size="xs"
-                w={160}
-                label={t('admin.system.channelTypeName')}
-                maxLength={32}
-                required
-                {...nameField(channelType.type, channelType.displayName)}
-              />
-              <NumberInput
-                size="xs"
-                w={120}
-                label={t('admin.system.channelTypeOrder')}
-                min={0}
-                max={10000}
-                allowDecimal={false}
-                clampBehavior="none"
-                {...channelTypeOrders.field(channelType.type, channelType.sortOrder ?? '')}
-              />
-            </Box>
-          ))}
-        </Box>
+        <Table verticalSpacing="xs" withTableBorder highlightOnHover>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>{t('admin.system.channelTypeColumn')}</Table.Th>
+              <Table.Th>{t('admin.system.channelTypeName')}</Table.Th>
+              <Table.Th w={96}>{t('admin.system.channelTypeOrder')}</Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {data.channelTypes.map((channelType) => (
+              <Table.Tr key={channelType.type} data-channel-type={channelType.type}>
+                <Table.Td>
+                  <Text fw={600} style={{ whiteSpace: 'nowrap' }}>
+                    {channelType.type}
+                  </Text>
+                </Table.Td>
+                <Table.Td>
+                  <TextInput
+                    size="xs"
+                    aria-label={t('admin.system.channelTypeName')}
+                    maxLength={32}
+                    required
+                    {...nameField(channelType.type, channelType.displayName)}
+                  />
+                </Table.Td>
+                <Table.Td>
+                  <NumberInput
+                    size="xs"
+                    w={76}
+                    aria-label={t('admin.system.channelTypeOrder')}
+                    min={0}
+                    max={10000}
+                    allowDecimal={false}
+                    clampBehavior="none"
+                    {...channelTypeOrders.field(channelType.type, channelType.sortOrder ?? '')}
+                  />
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
         <SaveButton
           label={t('admin.system.channelTypes')}
           disabled={
@@ -309,37 +314,57 @@ function ServiceSettings() {
           {t('admin.system.servicesDescription')}
         </Text>
         <ScrollArea.Autosize mah={480}>
-          <Stack gap="xs">
-            {data.services.map((service) => (
-              // 番組表に出さないマークと、並び順の上書き。並び順を空にすると、上書きを消して、リモコンのキーの順に戻す。
-              <Group key={service.id} gap="xs" align="flex-end">
-                <ServiceName
-                  name={service.name}
-                  logoUrl={service.logoUrl}
-                  sub={service.channelType.displayName}
-                  gone={service.gone}
-                />
-                <AutoSaveSwitch
-                  size="sm"
-                  pb={6}
-                  label={t('admin.system.serviceHidden')}
-                  checked={service.hidden}
-                  onSave={(hidden) => saveService(service.id, { hidden })}
-                />
-                <NumberInput
-                  size="xs"
-                  w={120}
-                  label={t('admin.system.serviceOrder')}
-                  placeholder={t('admin.system.serviceOrderDefault')}
-                  min={0}
-                  max={10000}
-                  allowDecimal={false}
-                  clampBehavior="none"
-                  {...serviceOrders.field(service.id, service.sortOrder ?? '')}
-                />
-              </Group>
-            ))}
-          </Stack>
+          <Table verticalSpacing="xs" withTableBorder highlightOnHover stickyHeader>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>{t('admin.system.serviceColumn')}</Table.Th>
+                <Table.Th w={80} style={{ whiteSpace: 'nowrap' }}>
+                  {t('admin.system.serviceHidden')}
+                </Table.Th>
+                <Table.Th w={96} style={{ whiteSpace: 'nowrap' }}>
+                  {t('admin.system.serviceOrder')}
+                </Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {data.services.map((service) => (
+                // 番組表に出さないマークと、並び順の上書き。並び順を空にすると、上書きを消して、リモコンのキーの順に戻す。
+                <Table.Tr key={service.id}>
+                  {/* サービス名のカラムは、残りの幅だけを使い、収まらない名前は省く。ほかのカラムを押しつぶさないため。 */}
+                  <Table.Td w="100%" maw={0}>
+                    <ServiceName
+                      name={service.name}
+                      logoUrl={service.logoUrl}
+                      sub={service.channelType.displayName}
+                      gone={service.gone}
+                      fluid
+                    />
+                  </Table.Td>
+                  <Table.Td>
+                    <AutoSaveSwitch
+                      size="sm"
+                      aria-label={t('admin.system.serviceHidden')}
+                      checked={service.hidden}
+                      onSave={(hidden) => saveService(service.id, { hidden })}
+                    />
+                  </Table.Td>
+                  <Table.Td>
+                    <NumberInput
+                      size="xs"
+                      w={76}
+                      aria-label={t('admin.system.serviceOrder')}
+                      placeholder={t('admin.system.serviceOrderDefault')}
+                      min={0}
+                      max={10000}
+                      allowDecimal={false}
+                      clampBehavior="none"
+                      {...serviceOrders.field(service.id, service.sortOrder ?? '')}
+                    />
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
         </ScrollArea.Autosize>
         <SaveButton
           label={t('admin.system.services')}
@@ -474,16 +499,19 @@ function ServiceName({
   logoUrl,
   sub,
   gone,
+  fluid = false,
 }: {
   name: string;
   logoUrl: string | null | undefined;
   sub: string;
   gone: boolean;
+  // fluid なら、幅を決めず、置いた場所の幅に合わせて、収まらない分を省く。テーブルのセルに置くときに使う。
+  fluid?: boolean;
 }) {
   const { t } = useTranslation();
 
   return (
-    <Stack gap={0} w={200} pb={4}>
+    <Stack gap={0} w={fluid ? undefined : 200} miw={0} pb={fluid ? 0 : 4}>
       <Text size="sm" fw={600} truncate>
         <ServiceLabel name={name} logoUrl={logoUrl} />
       </Text>
