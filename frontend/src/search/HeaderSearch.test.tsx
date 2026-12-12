@@ -23,7 +23,7 @@ describe('HeaderSearch (#1627)', () => {
     await open('こたつ探偵');
 
     const rules = await screen.findByRole('region', { name: '録画のルール' }, { timeout: 3000 });
-    expect(within(rules).getByRole('link', { name: 'こたつ探偵' })).toBeTruthy();
+    expect(within(rules).getByRole('link', { name: /^こたつ探偵/ })).toBeTruthy();
     expect(screen.getByRole('region', { name: '番組' })).toBeTruthy();
     // すべての結果は、検索の結果の画面で見る。
     expect(
@@ -52,7 +52,7 @@ describe('HeaderSearch (#1627)', () => {
 
     const rules = await screen.findByRole('region', { name: '録画のルール' }, { timeout: 3000 });
     await act(async () => {
-      fireEvent.click(within(rules).getByRole('link', { name: 'こたつ探偵' }));
+      fireEvent.click(within(rules).getByRole('link', { name: /^こたつ探偵/ }));
     });
 
     expect(router.state.location.pathname).toMatch(/^\/rules\/.+/);

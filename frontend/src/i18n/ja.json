@@ -914,7 +914,9 @@
       "countMore": "{{count}}件以上",
       "all": "すべて見る",
       "showAll": "「{{query}}」のすべての結果を見る",
-      "noQuery": "探す語を入れると、番組、録画、予約、ルールをまとめて探します"
+      "noQuery": "探す語を入れると、番組、録画、予約、ルールをまとめて探します",
+      "reserved": "録画予約済み",
+      "watchReserved": "視聴予約済み"
     }
   },
   "fileNameTemplate": {

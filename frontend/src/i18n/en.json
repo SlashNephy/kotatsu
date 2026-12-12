@@ -924,7 +924,9 @@
       "countMore": "{{count}}+",
       "all": "See all",
       "showAll": "See all results for “{{query}}”",
-      "noQuery": "Enter words to search programs, recordings, reservations, and rules at once"
+      "noQuery": "Enter words to search programs, recordings, reservations, and rules at once",
+      "reserved": "Reserved",
+      "watchReserved": "Watch reserved"
     }
   },
   "fileNameTemplate": {

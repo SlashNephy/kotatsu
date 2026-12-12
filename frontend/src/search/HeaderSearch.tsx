@@ -73,7 +73,7 @@ export function HeaderSearch() {
       opened={opened}
       onChange={(value) => (value ? setOpened(true) : close())}
       position="bottom-end"
-      width="min(420px, calc(100vw - 32px))"
+      width="min(480px, calc(100vw - 32px))"
       shadow="md"
       withinPortal
       trapFocus

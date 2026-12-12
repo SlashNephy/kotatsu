@@ -18,7 +18,7 @@ describe('FindPage', () => {
     );
 
     const rules = await screen.findByRole('region', { name: '録画のルール' });
-    expect(within(rules).getByRole('link', { name: 'こたつ探偵' })).toBeTruthy();
+    expect(within(rules).getByRole('link', { name: /^こたつ探偵/ })).toBeTruthy();
     // ルールの一覧で、同じ語で絞り込める。
     expect(within(rules).getByRole('link', { name: 'すべて見る' }).getAttribute('href')).toBe(
       '/rules?q=%E3%81%93%E3%81%9F%E3%81%A4%E6%8E%A2%E5%81%B5',
