@@ -894,8 +894,8 @@
     "statusSearching": "Searching",
     "statusCount": "Programs found: {{count}}",
     "statusCountMore": "Showing {{count}} programs. There are more",
-    "headerLabel": "Search by program name",
-    "headerPlaceholder": "Program name, then Enter",
+    "headerLabel": "Search programs, recordings, reservations, and rules",
+    "headerPlaceholder": "Program or rule name",
     "noConditions": "Enter conditions to show matching programs here",
     "freeOnly": "Free-to-air only",
     "includeArchive": "Include past broadcasts",
@@ -909,7 +909,23 @@
     "empty": "No programs match the conditions",
     "emptyHint": "Try changing the search conditions to narrow down again. You can also search programs that have already aired.",
     "archived": "Aired",
-    "more": "Load more"
+    "more": "Load more",
+    "site": {
+      "title": "Search",
+      "programs": "Programs",
+      "recordings": "Recordings",
+      "reservations": "Recording reservations",
+      "watchReservations": "Watch reservations",
+      "rules": "Recording rules",
+      "watchRules": "Watch rules",
+      "disabled": "Disabled",
+      "empty": "No matches",
+      "count": "{{count}}",
+      "countMore": "{{count}}+",
+      "all": "See all",
+      "showAll": "See all results for “{{query}}”",
+      "noQuery": "Enter words to search programs, recordings, reservations, and rules at once"
+    }
   },
   "fileNameTemplate": {
     "program": "Program to apply",

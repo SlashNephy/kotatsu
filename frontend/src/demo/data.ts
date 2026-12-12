@@ -6,6 +6,7 @@ import {
   demoAnimeWishlist,
   demoAnimeRecordSettings,
 } from './anime';
+import { containsAllWords, normalizeForSearch, searchWords } from '../futon/searchText';
 import { createDemoCaptures, type DemoCaptures } from './captures';
 import {
   channelTypes,
@@ -391,9 +392,91 @@ export function createRootValue(
     });
   };
 
+  // siteSearch は、ヘッダーの検索 (設計書 10.3)。tenban と同じく、番組と録画は語ごとに番組名のキーワードで、
+  // ほかの種類は正規化した語のすべてを含むかで探す。種類ごとのフィールドは、first を受け取る関数にする。
+  const siteSearch = ({ query }: { query: string }) => {
+    const trimmed = query.trim();
+    const words = searchWords(trimmed);
+    if (words.length === 0 || Array.from(trimmed).length > 100) {
+      throw new GraphQLError('invalid query', { extensions: { code: 'BAD_USER_INPUT' } });
+    }
+    const keywords = trimmed
+      .split(/\s+/)
+      .filter((word) => word !== '')
+      .map((text) => ({ text, regexp: false, caseSensitive: false, fields: ['NAME'] }));
+    const matches = (...texts: string[]) =>
+      containsAllWords(normalizeForSearch(texts.join('\n')), words);
+    const list = <T>(found: T[], first: number) => ({
+      nodes: found.slice(0, first),
+      totalCount: found.length,
+    });
+    const reservationsFrom = new Date(now).toISOString();
+    const reservationsTo = new Date(now + 366 * 24 * 60 * 60 * 1000).toISOString();
+
+    return {
+      query: trimmed,
+      programs: ({ first }: { first: number }) =>
+        paginate(
+          programs
+            .filter((item) => item.end > now && matchProgram(item, { keywords }))
+            .toSorted((a, b) => a.start - b.start)
+            .map((item) => program(item)),
+          first,
+          null,
+        ),
+      recordings: ({ first }: { first: number }) => {
+        const page = paginate(
+          recordings.list({ keywords, keywordMatch: 'ALL' }, 'NEWEST_FIRST'),
+          first,
+          null,
+        );
+
+        return { ...page, edges: page.edges.map((edge) => ({ ...edge, captionMatches: [] })) };
+      },
+      rules: ({ first }: { first: number }) =>
+        list(
+          scheduler
+            .rules()
+            .filter((rule) =>
+              matches(rule.name, rule.memo, ...rule.conditions.keywords.map((item) => item.text)),
+            ),
+          first,
+        ),
+      watchRules: ({ first }: { first: number }) =>
+        list(
+          [...watchRules]
+            .map(([id, rule]) => watchRuleView(id, rule))
+            .filter((rule) =>
+              matches(rule.name, ...rule.conditions.keywords.map((item) => item.text)),
+            ),
+          first,
+        ),
+      reservations: ({ first }: { first: number }) =>
+        list(
+          scheduler
+            .reservations({ from: reservationsFrom, to: reservationsTo })
+            .filter((item) => matches(item.name)),
+          first,
+        ),
+      watchReservations: ({ first }: { first: number }) =>
+        list(
+          programs
+            .filter((item) => watchReserved.has(item.id) && item.start > now && matches(item.name))
+            .toSorted((a, b) => a.start - b.start)
+            .map((item) => ({
+              program: program(item),
+              notifyAt: new Date(item.start - minutesBefore * 60 * 1000).toISOString(),
+              createdAt: new Date(now).toISOString(),
+            })),
+          first,
+        ),
+    };
+  };
+
   return {
     // Query
     viewer: () => demoUser,
+    siteSearch,
     // 管理と設定の画面の応答 (#2073)。デモはデモのユーザー 1 人だけで、ログインしている端末もこのブラウザだけにする。
     users: () => [demoUser],
     sessions: () => [
