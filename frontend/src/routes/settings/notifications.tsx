@@ -7,7 +7,7 @@ import { graphql, useMutation } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import type { PayloadError, RecordSourceSelectorProxy } from 'relay-runtime';
 
-import { ErrorBoundary, PageLoader, useDocumentTitle } from '../../futon';
+import { ErrorBoundary, PageLoader, useDocumentTitle, DataTable } from '../../futon';
 import {
   currentSubscription,
   PushPermissionError,
@@ -248,7 +248,7 @@ function Settings() {
         </Stack>
       </Card>
       <WatchReminderSettings minutesBefore={data.watchReminderSettings.minutesBefore} />
-      <Table>
+      <DataTable>
         <Table.Thead>
           <Table.Tr>
             <Table.Th>{t('notifications.kindColumn')}</Table.Th>
@@ -344,7 +344,7 @@ function Settings() {
             );
           })}
         </Table.Tbody>
-      </Table>
+      </DataTable>
       <Group>
         <Text size="xs" c="dimmed">
           {t('notifications.preferenceNote')}

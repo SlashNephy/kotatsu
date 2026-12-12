@@ -10,6 +10,7 @@ import {
   Text,
   Title,
 } from '@mantine/core';
+import { DataTable } from '../futon';
 import { useEffect, useRef, useState, useInsertionEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -143,7 +144,7 @@ export function ShortcutKeysCard() {
           {t('settings.shortcutKeys.description')}
         </Text>
         <Table.ScrollContainer minWidth={480}>
-          <Table verticalSpacing={4}>
+          <DataTable verticalSpacing={4}>
             <Table.Tbody>
               {simpleCommandIds.map((id) => (
                 <Table.Tr key={id}>
@@ -209,7 +210,7 @@ export function ShortcutKeysCard() {
                 </Table.Tr>
               ))}
             </Table.Tbody>
-          </Table>
+          </DataTable>
         </Table.ScrollContainer>
         {/* マウスの割り当て。映像の上のホイールと中クリックで何をするか (#810)。 */}
         <Group gap="md" align="flex-end">

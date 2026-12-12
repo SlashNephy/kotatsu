@@ -170,6 +170,11 @@
     "username": "Username",
     "displayName": "Display name",
     "password": "Password",
+    "nameError": {
+      "surroundingSpace": "Remove the leading and trailing spaces",
+      "tooLong": "Use up to {{max}} characters",
+      "control": "Control characters such as line breaks and tabs are not allowed"
+    },
     "submit": "Next",
     "logout": "Log out",
     "logoutOfflineTitle": "Also delete recordings saved on this device?",
@@ -2145,6 +2150,8 @@
       "poolMinFree": "Space threshold (GB)",
       "poolMinFreeDescription": "When free space falls below this, the oldest unprotected recordings are deleted. 0 means nothing is deleted.",
       "channelTypes": "Channel type display",
+      "channelTypeColumn": "Channel type",
+      "serviceColumn": "Service",
       "channelTypeName": "Display name",
       "channelTypeOrder": "Order",
       "services": "Service display",
@@ -2661,7 +2668,8 @@
     "integrations": {
       "title": "Integrations",
       "summary": "Set up integration with MCP clients and webhooks that send notifications to services such as Discord or Slack",
-      "register": "Register"
+      "register": "Register",
+      "issueLink": "Issue on {{name}}"
     },
     "issuedStreamUrls": {
       "title": "Issued external player URLs",

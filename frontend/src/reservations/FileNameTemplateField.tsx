@@ -10,6 +10,7 @@ import {
   TextInput,
   UnstyledButton,
 } from '@mantine/core';
+import { DataTable } from '../futon';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
@@ -340,7 +341,7 @@ function Help({
       <Text size="xs" c="dimmed">
         {t('fileNameTemplate.helpNote')}
       </Text>
-      <Table fz="xs" verticalSpacing={4} highlightOnHover>
+      <DataTable fz="xs" verticalSpacing={4}>
         <Table.Thead>
           <Table.Tr>
             <Table.Th>{t('fileNameTemplate.snippet')}</Table.Th>
@@ -365,7 +366,7 @@ function Help({
             </Table.Tr>
           ))}
         </Table.Tbody>
-      </Table>
+      </DataTable>
       <Text size="xs" fw={700}>
         {t('fileNameTemplate.presets')}
       </Text>

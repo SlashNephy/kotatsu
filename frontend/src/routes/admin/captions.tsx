@@ -10,6 +10,7 @@ import {
   TextInput,
   Title,
 } from '@mantine/core';
+import { DataTable } from '../../futon';
 import { createFileRoute } from '@tanstack/react-router';
 import { Trash2 } from 'lucide-react';
 import { startTransition, useState, useTransition } from 'react';
@@ -227,7 +228,7 @@ function DRCSReplacements() {
               {t('admin.captions.empty')}
             </Text>
           ) : (
-            <Table>
+            <DataTable>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>{t('admin.captions.md5')}</Table.Th>
@@ -265,7 +266,7 @@ function DRCSReplacements() {
                   </Table.Tr>
                 ))}
               </Table.Tbody>
-            </Table>
+            </DataTable>
           )}
           <Group gap="xs" align="flex-end">
             <TextInput

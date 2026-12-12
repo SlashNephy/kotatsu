@@ -19,7 +19,7 @@ import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { useDataChanges } from '../../changes/DataChanges';
 import { AdminPage } from '../../admin/AdminPage';
 import { authApi, type OIDCStatus } from '../../auth/api';
-import { PasswordStrength } from '../../futon';
+import { PasswordStrength, usePasswordStrength } from '../../futon';
 import { AutoSaveSelect, AutoSaveTextInput } from '../../settings/AutoSaveFields';
 import { notifySaved, useSaveNotice } from '../../settings/saveNotice';
 import { useAutoSave } from '../../settings/useAutoSave';
@@ -276,6 +276,7 @@ function UserRow({
   const roleOptions = useRoleOptions();
   const [mode, setMode] = useState<'view' | 'edit' | 'password' | 'delete'>('view');
   const [password, setPassword] = useState('');
+  const strength = usePasswordStrength(password, [user.username, user.displayName]);
   const [confirmation, setConfirmation] = useState('');
   // ボタンの並びと入力のフォームを入れ替えると、押したボタンが消え、フォーカスが body に落ちる (#2549)。
   // 開いたら最初の入力へ、閉じたら開いたボタンへ、フォーカスを移す。
@@ -445,7 +446,7 @@ function UserRow({
             />
             <Button
               size="compact-sm"
-              disabled={password === ''}
+              disabled={!strength.acceptable}
               onClick={() => onResetPassword(password, close)}
             >
               {t('admin.save')}
@@ -454,7 +455,7 @@ function UserRow({
               {t('admin.users.cancel')}
             </Button>
           </Group>
-          <PasswordStrength password={password} userInputs={[user.username, user.displayName]} />
+          <PasswordStrength strength={strength.strength} />
         </Stack>
       )}
     </Stack>
@@ -476,6 +477,7 @@ function CreateUser({
   const [displayName, setDisplayName] = useState('');
   const [role, setRole] = useState<Role>('MEMBER');
   const [password, setPassword] = useState('');
+  const strength = usePasswordStrength(password, [username, displayName]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -544,11 +546,13 @@ function CreateUser({
             value={password}
             onChange={(event) => setPassword(event.currentTarget.value)}
           />
-          {password !== '' && (
-            <PasswordStrength password={password} userInputs={[username, displayName]} />
-          )}
+          <PasswordStrength strength={strength.strength} />
           <Group>
-            <Button type="submit" size="compact-sm" disabled={username.trim() === ''}>
+            <Button
+              type="submit"
+              size="compact-sm"
+              disabled={username.trim() === '' || (password !== '' && !strength.acceptable)}
+            >
               {t('admin.users.create')}
             </Button>
           </Group>

@@ -150,7 +150,7 @@ func TestCheckerTuning(t *testing.T) {
 	q := sqlc.New(pool)
 	clk := clocktest.NewFake(tuningBase().Add(24 * time.Hour))
 	createAdmin(t, pool, clk)
-	require.NoError(t, q.EnsureChannelType(t.Context(), sqlc.EnsureChannelTypeParams{Type: "GR", DisplayName: "地上波", SortOrder: 0}))
+	require.NoError(t, q.EnsureChannelType(t.Context(), sqlc.EnsureChannelTypeParams{Type: "GR", DisplayName: "地上波", SortOrder: new(int32(0))}))
 	dead := grChannelTV(32000, 1, "22")
 	alive := grChannelTV(32001, 1, "27")
 	for _, service := range []*tunerserver.Service{dead, alive} {

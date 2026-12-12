@@ -1,4 +1,5 @@
 import { Group, Kbd, Modal, Table, Text } from '@mantine/core';
+import { DataTable } from '../futon';
 import type { RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -55,7 +56,7 @@ export function ShortcutsHelp({ opened, onClose, commands, target, dataBroadcast
         title={t('player.shortcuts.title')}
         portalProps={{ target: target.current ?? undefined }}
       >
-        <Table>
+        <DataTable>
           <Table.Tbody>
             {rows.map(({ id, keys }) => (
               <Table.Tr key={id}>
@@ -75,13 +76,13 @@ export function ShortcutsHelp({ opened, onClose, commands, target, dataBroadcast
               </Table.Tr>
             ))}
           </Table.Tbody>
-        </Table>
+        </DataTable>
         {dataBroadcast && (
           <>
             <Text fw={600} size="sm" mt="md">
               {t('player.shortcuts.dataBroadcastTitle')}
             </Text>
-            <Table>
+            <DataTable>
               <Table.Tbody>
                 {dataBroadcastKeyHelp.map(({ label, keys }) => (
                   <Table.Tr key={label}>
@@ -99,7 +100,7 @@ export function ShortcutsHelp({ opened, onClose, commands, target, dataBroadcast
                   </Table.Tr>
                 ))}
               </Table.Tbody>
-            </Table>
+            </DataTable>
           </>
         )}
       </Modal>

@@ -25,6 +25,7 @@ import {
   formatBytes,
   useDocumentTitle,
   zonedFormat,
+  DataTable,
 } from '../../futon';
 import { graphQLErrorDetails } from '../../relay/environment';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
@@ -248,7 +249,7 @@ function Directory({ library, path, q }: { library: string; path: string; q: str
         />
       ) : (
         <Table.ScrollContainer minWidth={0}>
-          <Table highlightOnHover verticalSpacing="xs">
+          <DataTable verticalSpacing="xs">
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>{t('library.name')}</Table.Th>
@@ -314,7 +315,7 @@ function Directory({ library, path, q }: { library: string; path: string; q: str
                 </Table.Tr>
               ))}
             </Table.Tbody>
-          </Table>
+          </DataTable>
         </Table.ScrollContainer>
       )}
     </Stack>
@@ -428,7 +429,7 @@ function SearchResults({ library, path, q }: { library: string; path: string; q:
         </Alert>
       )}
       <Table.ScrollContainer minWidth={0}>
-        <Table highlightOnHover verticalSpacing="xs">
+        <DataTable verticalSpacing="xs">
           <Table.Thead>
             <Table.Tr>
               <Table.Th>{t('library.name')}</Table.Th>
@@ -472,7 +473,7 @@ function SearchResults({ library, path, q }: { library: string; path: string; q:
               </Table.Tr>
             ))}
           </Table.Tbody>
-        </Table>
+        </DataTable>
       </Table.ScrollContainer>
     </Stack>
   );

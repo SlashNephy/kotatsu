@@ -11,6 +11,7 @@ import {
   Text,
   Title,
 } from '@mantine/core';
+import { DataTable } from '../futon';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -368,7 +369,7 @@ export function DeviceBenchmark() {
         {failed && <Alert color="amber">{t('settings.account.benchmark.failed')}</Alert>}
         {report !== null && (
           <Stack gap="xs" w="100%">
-            <Table withTableBorder fz="sm">
+            <DataTable fz="sm">
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>{t('settings.account.benchmark.scenario')}</Table.Th>
@@ -410,7 +411,7 @@ export function DeviceBenchmark() {
                   );
                 })}
               </Table.Tbody>
-            </Table>
+            </DataTable>
             <Text size="xs" c="dimmed">
               {t('settings.account.benchmark.summary', {
                 refresh: number(report.refreshInterval, 1),

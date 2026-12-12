@@ -74,17 +74,22 @@ func (q *Queries) ArchivePrograms(ctx context.Context, arg ArchiveProgramsParams
 
 const ensureChannelType = `-- name: EnsureChannelType :exec
 INSERT INTO channel_types (type, display_name, sort_order)
-VALUES ($1, $2, $3)
+SELECT $1, $2, COALESCE(
+  $3::integer,
+  LEAST(10000, COALESCE((SELECT MAX(sort_order) FROM channel_types WHERE sort_order >= 100) + 10, 100))
+)
 ON CONFLICT (type) DO NOTHING
 `
 
 type EnsureChannelTypeParams struct {
 	Type        string
 	DisplayName string
-	SortOrder   int32
+	SortOrder   *int32
 }
 
 // 種別が無ければ既定値で足す。管理者が変えた表示名と並び順は上書きしない。
+// 並び順の既定値の無い種別 (sort_order が NULL) は、既定値のある種別より後ろに、100 から足した順に 10 ずつ並べる。
+// 上限は、管理者が選べる並び順の上限 (settings.maxSortOrder) と同じ 10000。
 func (q *Queries) EnsureChannelType(ctx context.Context, arg EnsureChannelTypeParams) error {
 	_, err := q.db.Exec(ctx, ensureChannelType, arg.Type, arg.DisplayName, arg.SortOrder)
 	return err

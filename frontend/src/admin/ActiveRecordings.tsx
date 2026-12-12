@@ -1,4 +1,5 @@
 import { Anchor, Table, Text } from '@mantine/core';
+import { DataTable } from '../futon';
 import { Link } from '@tanstack/react-router';
 import { startTransition, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -67,7 +68,7 @@ export function ActiveRecordings() {
 
   return (
     <Table.ScrollContainer minWidth={560}>
-      <Table
+      <DataTable
         fz="sm"
         verticalSpacing={4}
         styles={{ td: { whiteSpace: 'nowrap' }, th: { whiteSpace: 'nowrap' } }}
@@ -123,7 +124,7 @@ export function ActiveRecordings() {
             );
           })}
         </Table.Tbody>
-      </Table>
+      </DataTable>
     </Table.ScrollContainer>
   );
 }

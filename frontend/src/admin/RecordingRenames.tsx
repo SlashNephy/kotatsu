@@ -16,7 +16,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 
-import { ProgramTitle, toHalfWidth } from '../futon';
+import { ProgramTitle, toHalfWidth, DataTable } from '../futon';
 import { mutate } from '../settings/mutate';
 import type {
   RecordingRenamesQuery,
@@ -169,7 +169,7 @@ export function RecordingRenames() {
         )}
         {found !== null && found.length > 0 && (
           <>
-            <Table fz="xs" verticalSpacing={4}>
+            <DataTable fz="xs" verticalSpacing={4}>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th w={40} />
@@ -205,7 +205,7 @@ export function RecordingRenames() {
                   </Table.Tr>
                 ))}
               </Table.Tbody>
-            </Table>
+            </DataTable>
             <Group justify="flex-end">
               <Button
                 disabled={selected.size === 0 || progress !== null}

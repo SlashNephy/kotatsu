@@ -14,7 +14,7 @@ import { ScrollText } from 'lucide-react';
 import { createFileRoute } from '@tanstack/react-router';
 import { Fragment, useDeferredValue, useState, type FormEvent } from 'react';
 import { useDataChanges } from '../../changes/DataChanges';
-import { EmptyState, parseUrlText, useEntryState } from '../../futon';
+import { EmptyState, parseUrlText, useEntryState, DataTable } from '../../futon';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
@@ -246,7 +246,7 @@ function AuditLog() {
       ) : (
         <Card withBorder>
           <Table.ScrollContainer minWidth={720}>
-            <Table fz="sm" verticalSpacing={4} styles={{ td: { whiteSpace: 'nowrap' } }}>
+            <DataTable fz="sm" verticalSpacing={4} styles={{ td: { whiteSpace: 'nowrap' } }}>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>{t('admin.audit.occurredAt')}</Table.Th>
@@ -311,7 +311,7 @@ function AuditLog() {
                   </Fragment>
                 ))}
               </Table.Tbody>
-            </Table>
+            </DataTable>
           </Table.ScrollContainer>
         </Card>
       )}

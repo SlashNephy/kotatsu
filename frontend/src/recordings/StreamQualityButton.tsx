@@ -1,4 +1,5 @@
 import { Badge, Button, Modal, Table, Text } from '@mantine/core';
+import { DataTable } from '../futon';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -82,7 +83,7 @@ export function StreamQualityButton({
         </Text>
         <Table.ScrollContainer minWidth={900}>
           {/* カラムが多いので、折り返さずに横へスクロールさせる。 */}
-          <Table fz="sm" verticalSpacing={4} striped style={{ whiteSpace: 'nowrap' }}>
+          <DataTable fz="sm" verticalSpacing={4} style={{ whiteSpace: 'nowrap' }}>
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>PID</Table.Th>
@@ -139,7 +140,7 @@ export function StreamQualityButton({
                 </Table.Td>
               </Table.Tr>
             </Table.Tfoot>
-          </Table>
+          </DataTable>
         </Table.ScrollContainer>
       </Modal>
     </>
