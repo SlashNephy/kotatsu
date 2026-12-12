@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<e23bf027ae45c41b9ab4663153608b1c>>
+ * @generated SignedSource<<fec01faf4aac8d09b109943eff41aa66>>
  * @lightSyntaxTransform
  */
 
@@ -35,7 +35,13 @@ const node: ConcreteRequest = (function(){
 var v0 = [
   {
     "alias": null,
-    "args": null,
+    "args": [
+      {
+        "kind": "Literal",
+        "name": "includeDisabled",
+        "value": true
+      }
+    ],
     "concreteType": "ChannelType",
     "kind": "LinkedField",
     "name": "channelTypes",
@@ -56,7 +62,7 @@ var v0 = [
         "storageKey": null
       }
     ],
-    "storageKey": null
+    "storageKey": "channelTypes(includeDisabled:true)"
   },
   {
     "alias": null,
@@ -145,16 +151,16 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "93f32545950a1cf40b97b22465c0a75d",
+    "cacheID": "5f3c11445f2c3b67234e9c1abbac74e4",
     "id": null,
     "metadata": {},
     "name": "WatchRuleListQuery",
     "operationKind": "query",
-    "text": "query WatchRuleListQuery {\n  channelTypes {\n    type\n    displayName\n  }\n  watchRules {\n    id\n    name\n    enabled\n    conditions {\n      keywords {\n        text\n      }\n      channelTypes\n    }\n  }\n}\n"
+    "text": "query WatchRuleListQuery {\n  channelTypes(includeDisabled: true) {\n    type\n    displayName\n  }\n  watchRules {\n    id\n    name\n    enabled\n    conditions {\n      keywords {\n        text\n      }\n      channelTypes\n    }\n  }\n}\n"
   }
 };
 })();
 
-(node as any).hash = "f8528e896f395566eaaf1a6afa73e5c8";
+(node as any).hash = "0521bb3276f5ace39f00e56af584e700";
 
 export default node;

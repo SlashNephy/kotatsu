@@ -709,6 +709,9 @@ type ChannelType struct {
 	SortOrder   int    `json:"sortOrder"`
 	// 上流 (チューナーサーバー) から消えていないサービスを持つかどうか (#1973)。持たない種別は、選択肢に出さない。
 	HasServices bool `json:"hasServices"`
+	// 使う種別かどうか (設計書 3.1)。無効な種別のサービスは、非表示のサービスと同じく番組表、ライブ、外部向けの API に出さず、
+	// 種別の一覧と番組の検索からも外す。EPG の同期と、ルールの照合、予約、録画は続ける。
+	Enabled bool `json:"enabled"`
 }
 
 // チャンネル種別の表示の変える項目。省いた項目は変えない。
@@ -717,6 +720,8 @@ type ChannelTypeInput struct {
 	DisplayName *string `json:"displayName,omitempty"`
 	// 並び順。小さいほど前に並ぶ。0〜10000。
 	SortOrder *int `json:"sortOrder,omitempty"`
+	// 使う種別かどうか (設計書 3.1)。
+	Enabled *bool `json:"enabled,omitempty"`
 }
 
 // ファイルの見つからない録画を DB から消した結果。

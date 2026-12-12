@@ -10,7 +10,7 @@ import type { ChangeChannel } from '../../changes/dataChanges';
 import { ErrorBoundary, PageLoader, useDocumentTitle } from '../../futon';
 import { graphQLErrorDetails, isUnauthenticated } from '../../relay/environment';
 import type { ConditionsForm } from '../../conditions/form';
-import { withSelectedGoneServices } from '../../conditions/goneServices';
+import { withSelectedServices } from '../../conditions/goneServices';
 import { emptyRuleForm, fromRule, type RuleForm } from '../../rules/form';
 import { RuleEditor, ruleEditorRuleFragment } from '../../rules/RuleEditor';
 import type { RuleEditor_rule$key } from '../../rules/__generated__/RuleEditor_rule.graphql';
@@ -100,10 +100,12 @@ function Rule({ ruleId }: { ruleId: string }) {
         viewer {
           role
         }
-        channelTypes {
+        # 無効にした種別も、ルールが選んでいれば名前で出せるよう読む。選択肢には、選んでいるときだけ出す。
+        channelTypes(includeDisabled: true) {
           type
           displayName
           hasServices
+          enabled
         }
         storagePoolNames
         ruleGroups {
@@ -164,7 +166,7 @@ function Rule({ ruleId }: { ruleId: string }) {
           : newRuleForm(ruleConditions, data.systemSettings.ruleDefaults)
       }
       channelTypes={data.channelTypes}
-      services={withSelectedGoneServices(data.services, rule?.conditions)}
+      services={withSelectedServices(data.services, rule?.conditions)}
       pools={data.storagePoolNames}
       defaultPoolId={data.systemSettings.recordingDefaults.poolId ?? null}
       groups={data.ruleGroups}

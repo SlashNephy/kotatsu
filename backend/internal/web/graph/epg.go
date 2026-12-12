@@ -104,7 +104,7 @@ func toService(row *domain.Service) *model.Service {
 
 func toChannelType(row *domain.ChannelType) *model.ChannelType {
 	// サービスを持つかどうかは、リゾルバが dataloader で取得する。
-	return &model.ChannelType{Type: row.Type, DisplayName: row.DisplayName, SortOrder: int(row.SortOrder), HasServices: false}
+	return &model.ChannelType{Type: row.Type, DisplayName: row.DisplayName, SortOrder: int(row.SortOrder), HasServices: false, Enabled: row.Enabled}
 }
 
 // toExtendedItems は、番組の詳細の JSON (見出しから本文への対応) を、見出しの順に並べる。

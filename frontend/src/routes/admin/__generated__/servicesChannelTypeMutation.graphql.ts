@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<e4150d0a8572c83a8c84cd24f9d0c1df>>
+ * @generated SignedSource<<c77bd5901d95a5da15a6ce46efc969e0>>
  * @lightSyntaxTransform
  */
 
@@ -10,6 +10,7 @@
 import { ConcreteRequest } from 'relay-runtime';
 export type ChannelTypeInput = {
   displayName?: string | null | undefined;
+  enabled?: boolean | null | undefined;
   sortOrder?: number | null | undefined;
 };
 export type servicesChannelTypeMutation$variables = {
@@ -19,6 +20,7 @@ export type servicesChannelTypeMutation$variables = {
 export type servicesChannelTypeMutation$data = {
   readonly updateChannelType: {
     readonly displayName: string;
+    readonly enabled: boolean;
     readonly sortOrder: number;
     readonly type: string;
   };
@@ -79,6 +81,13 @@ v2 = [
         "kind": "ScalarField",
         "name": "sortOrder",
         "storageKey": null
+      },
+      {
+        "alias": null,
+        "args": null,
+        "kind": "ScalarField",
+        "name": "enabled",
+        "storageKey": null
       }
     ],
     "storageKey": null
@@ -108,16 +117,16 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "cacheID": "5882711f8cf1c88ca41b783a054816f2",
+    "cacheID": "a7ec0be462231227b55a669f28410492",
     "id": null,
     "metadata": {},
     "name": "servicesChannelTypeMutation",
     "operationKind": "mutation",
-    "text": "mutation servicesChannelTypeMutation(\n  $type: String!\n  $input: ChannelTypeInput!\n) {\n  updateChannelType(type: $type, input: $input) {\n    type\n    displayName\n    sortOrder\n  }\n}\n"
+    "text": "mutation servicesChannelTypeMutation(\n  $type: String!\n  $input: ChannelTypeInput!\n) {\n  updateChannelType(type: $type, input: $input) {\n    type\n    displayName\n    sortOrder\n    enabled\n  }\n}\n"
   }
 };
 })();
 
-(node as any).hash = "343e08e0d7796fa9f8739fdbbb441368";
+(node as any).hash = "6d717bdad6cd19a382818bca169c5229";
 
 export default node;

@@ -68,10 +68,12 @@ const rowHeight = 57;
 
 const query = graphql`
   query servicesQuery {
-    channelTypes {
+    # 使わない放送波も、有効に戻せるよう出す。
+    channelTypes(includeDisabled: true) {
       type
       displayName
       sortOrder
+      enabled
     }
     # 上流から消えたサービスも、マークを付けて出す。非表示のマークや並び順を修正できるようにしておく (#1973)。
     services(includeHidden: true, includeGone: true) {
@@ -130,6 +132,7 @@ function ServiceSettings() {
             type
             displayName
             sortOrder
+            enabled
           }
         }
       `,
@@ -288,12 +291,18 @@ function ServiceSettings() {
   return (
     <Stack gap="md">
       <Section title={t('admin.system.channelTypes')}>
+        <Text size="sm" c="dimmed">
+          {t('admin.system.channelTypesDescription')}
+        </Text>
         <DataTable verticalSpacing="xs">
           <Table.Thead>
             <Table.Tr>
               <Table.Th>{t('admin.system.channelTypeColumn')}</Table.Th>
               <Table.Th>{t('admin.system.channelTypeName')}</Table.Th>
               <Table.Th w={96}>{t('admin.system.channelTypeOrder')}</Table.Th>
+              <Table.Th w={80} style={{ whiteSpace: 'nowrap' }}>
+                {t('admin.system.channelTypeEnabled')}
+              </Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -323,6 +332,20 @@ function ServiceSettings() {
                     allowDecimal={false}
                     clampBehavior="none"
                     {...channelTypeOrders.field(channelType.type, channelType.sortOrder ?? '')}
+                  />
+                </Table.Td>
+                {/* 使うかどうかは、サービスの非表示のマークと同じく、変えたらすぐに保存する。 */}
+                <Table.Td>
+                  <AutoSaveSwitch
+                    size="sm"
+                    aria-label={t('admin.system.channelTypeEnabledOf', { type: channelType.type })}
+                    checked={channelType.enabled}
+                    onSave={(enabled) =>
+                      save(async () => {
+                        await updateChannelType(channelType.type, { enabled });
+                        refresh();
+                      })
+                    }
                   />
                 </Table.Td>
               </Table.Tr>

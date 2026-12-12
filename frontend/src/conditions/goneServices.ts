@@ -1,8 +1,9 @@
 import type { ServiceOption } from './ConditionsFields';
 
-// withSelectedGoneServices は、選択肢のサービスに、ルールが選んでいる、上流から消えたサービスを足す (#1973)。
-// 消えたサービスは選択肢の一覧に無いので、足さないと、選んでいるのに名前の代わりに ID が出る。
-export function withSelectedGoneServices(
+// withSelectedServices は、選択肢のサービスに、ルールが選んでいるのに選択肢の一覧にないサービスを足す。
+// 上流から消えたサービス (#1973)、非表示のサービス、管理者が無効にした種別のサービス (設計書 3.1) は一覧に無いので、
+// 足さないと、選んでいるのに名前の代わりに ID が出る。
+export function withSelectedServices(
   services: readonly ServiceOption[],
   conditions:
     | {
@@ -18,7 +19,7 @@ export function withSelectedGoneServices(
   const known = new Set(services.map((service) => service.id));
   const gone: ServiceOption[] = [];
   for (const service of [...conditions.services, ...conditions.excludeServices]) {
-    if (service.gone === true && !known.has(service.id)) {
+    if (!known.has(service.id)) {
       known.add(service.id);
       gone.push(service);
     }

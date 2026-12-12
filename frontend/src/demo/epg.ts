@@ -51,8 +51,8 @@ export type DemoProgram = {
 };
 
 export const channelTypes = [
-  { type: 'GR', displayName: '地上波', sortOrder: 0, hasServices: true },
-  { type: 'BS', displayName: 'BS', sortOrder: 1, hasServices: true },
+  { type: 'GR', displayName: '地上波', sortOrder: 0, hasServices: true, enabled: true },
+  { type: 'BS', displayName: 'BS', sortOrder: 1, hasServices: true, enabled: true },
 ];
 
 // logo は、局の頭文字を色の付いた四角に載せた、64×36 の SVG を data: URL で返す。

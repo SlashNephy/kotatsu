@@ -292,6 +292,8 @@ input ChannelTypeInput {
   displayName: String
   "並び順。小さいほど前に並ぶ。0〜10000。"
   sortOrder: Int
+  "使う種別かどうか (設計書 3.1)。"
+  enabled: Boolean
 }
 
 """

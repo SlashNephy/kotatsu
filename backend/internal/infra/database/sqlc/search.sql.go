@@ -27,42 +27,45 @@ FROM (
 ) c
 JOIN services s ON s.id = c.service_id
 WHERE s.service_type = ANY($1::bigint[])
+  -- 番組の検索では、管理者が無効にしたチャンネル種別の番組を外す。ルールのプレビューは、照合と同じく外さないので、空を渡す。
+  AND s.channel_type <> ALL($2::text[])
   -- programs には、アーカイブへ移すまでの猶予の間、放送の終わった番組も残る。
   -- 過去の放送を含めないときは、まだ終わっていない番組だけにし、含めるときは、終わった番組も期間で絞る。
   AND CASE WHEN c.archived
-    THEN $2::boolean AND c.start_at >= $3::timestamptz AND c.start_at < $4::timestamptz
-    ELSE c.end_undecided OR c.end_at > $5::timestamptz
-      OR ($2::boolean AND c.start_at >= $3::timestamptz AND c.start_at < $4::timestamptz)
+    THEN $3::boolean AND c.start_at >= $4::timestamptz AND c.start_at < $5::timestamptz
+    ELSE c.end_undecided OR c.end_at > $6::timestamptz
+      OR ($3::boolean AND c.start_at >= $4::timestamptz AND c.start_at < $5::timestamptz)
   END
   AND (
-    (cardinality($6::text[]) = 0 AND cardinality($7::bigint[]) = 0)
-    OR s.channel_type = ANY($6::text[])
-    OR c.service_id = ANY($7::bigint[])
+    (cardinality($7::text[]) = 0 AND cardinality($8::bigint[]) = 0)
+    OR s.channel_type = ANY($7::text[])
+    OR c.service_id = ANY($8::bigint[])
   )
-  AND NOT c.service_id = ANY($8::bigint[])
+  AND NOT c.service_id = ANY($9::bigint[])
   AND (
-    cardinality($9::bigint[]) = 0
-    OR EXISTS (SELECT 1 FROM jsonb_array_elements(c.genres) g WHERE (g ->> 'lv1')::bigint = ANY($9::bigint[]))
+    cardinality($10::bigint[]) = 0
+    OR EXISTS (SELECT 1 FROM jsonb_array_elements(c.genres) g WHERE (g ->> 'lv1')::bigint = ANY($10::bigint[]))
   )
   AND NOT EXISTS (
-    SELECT 1 FROM jsonb_array_elements(c.genres) g WHERE (g ->> 'lv1')::bigint = ANY($10::bigint[])
+    SELECT 1 FROM jsonb_array_elements(c.genres) g WHERE (g ->> 'lv1')::bigint = ANY($11::bigint[])
   )
-  AND (NOT $11::boolean OR c.is_free)
+  AND (NOT $12::boolean OR c.is_free)
   AND NOT EXISTS (
     SELECT 1
-    FROM generate_subscripts($12::text[], 1) AS k (i)
+    FROM generate_subscripts($13::text[], 1) AS k (i)
     WHERE NOT (
-      (($13::boolean[])[k.i] AND c.name_normalized LIKE ($12::text[])[k.i])
-      OR (($14::boolean[])[k.i] AND c.description_normalized LIKE ($12::text[])[k.i])
+      (($14::boolean[])[k.i] AND c.name_normalized LIKE ($13::text[])[k.i])
+      OR (($15::boolean[])[k.i] AND c.description_normalized LIKE ($13::text[])[k.i])
     )
   )
-  AND (c.start_at, c.service_id, c.event_id) > ($15::timestamptz, $16::bigint, $17::bigint)
+  AND (c.start_at, c.service_id, c.event_id) > ($16::timestamptz, $17::bigint, $18::bigint)
 ORDER BY c.start_at, c.service_id, c.event_id
-LIMIT $18::integer
+LIMIT $19::integer
 `
 
 type SearchProgramCandidatesParams struct {
 	MediaServiceTypes    []int64
+	ExcludedChannelTypes []string
 	IncludeArchive       bool
 	ArchiveFrom          time.Time
 	ArchiveTo            time.Time
@@ -116,6 +119,7 @@ type SearchProgramCandidatesRow struct {
 func (q *Queries) SearchProgramCandidates(ctx context.Context, arg SearchProgramCandidatesParams) ([]SearchProgramCandidatesRow, error) {
 	rows, err := q.db.Query(ctx, searchProgramCandidates,
 		arg.MediaServiceTypes,
+		arg.ExcludedChannelTypes,
 		arg.IncludeArchive,
 		arg.ArchiveFrom,
 		arg.ArchiveTo,
@@ -187,44 +191,47 @@ FROM (
 ) c
 JOIN services s ON s.id = c.service_id
 WHERE s.service_type = ANY($1::bigint[])
+  -- 番組の検索では、管理者が無効にしたチャンネル種別の番組を外す。ルールのプレビューは、照合と同じく外さないので、空を渡す。
+  AND s.channel_type <> ALL($2::text[])
   -- programs には、アーカイブへ移すまでの猶予の間、放送の終わった番組も残る。
   -- 過去の放送を含めないときは、まだ終わっていない番組だけにし、含めるときは、終わった番組も期間で絞る。
   AND CASE WHEN c.archived
-    THEN $2::boolean AND c.start_at >= $3::timestamptz AND c.start_at < $4::timestamptz
-    ELSE c.end_undecided OR c.end_at > $5::timestamptz
-      OR ($2::boolean AND c.start_at >= $3::timestamptz AND c.start_at < $4::timestamptz)
+    THEN $3::boolean AND c.start_at >= $4::timestamptz AND c.start_at < $5::timestamptz
+    ELSE c.end_undecided OR c.end_at > $6::timestamptz
+      OR ($3::boolean AND c.start_at >= $4::timestamptz AND c.start_at < $5::timestamptz)
   END
   AND (
-    (cardinality($6::text[]) = 0 AND cardinality($7::bigint[]) = 0)
-    OR s.channel_type = ANY($6::text[])
-    OR c.service_id = ANY($7::bigint[])
+    (cardinality($7::text[]) = 0 AND cardinality($8::bigint[]) = 0)
+    OR s.channel_type = ANY($7::text[])
+    OR c.service_id = ANY($8::bigint[])
   )
-  AND NOT c.service_id = ANY($8::bigint[])
+  AND NOT c.service_id = ANY($9::bigint[])
   AND (
-    cardinality($9::bigint[]) = 0
-    OR EXISTS (SELECT 1 FROM jsonb_array_elements(c.genres) g WHERE (g ->> 'lv1')::bigint = ANY($9::bigint[]))
+    cardinality($10::bigint[]) = 0
+    OR EXISTS (SELECT 1 FROM jsonb_array_elements(c.genres) g WHERE (g ->> 'lv1')::bigint = ANY($10::bigint[]))
   )
   AND NOT EXISTS (
-    SELECT 1 FROM jsonb_array_elements(c.genres) g WHERE (g ->> 'lv1')::bigint = ANY($10::bigint[])
+    SELECT 1 FROM jsonb_array_elements(c.genres) g WHERE (g ->> 'lv1')::bigint = ANY($11::bigint[])
   )
-  AND (NOT $11::boolean OR c.is_free)
+  AND (NOT $12::boolean OR c.is_free)
   AND NOT EXISTS (
     SELECT 1
-    FROM generate_subscripts($12::text[], 1) AS k (i)
+    FROM generate_subscripts($13::text[], 1) AS k (i)
     WHERE NOT (
-      (($13::boolean[])[k.i] AND c.name_normalized LIKE ($12::text[])[k.i])
-      OR (($14::boolean[])[k.i] AND c.description_normalized LIKE ($12::text[])[k.i])
+      (($14::boolean[])[k.i] AND c.name_normalized LIKE ($13::text[])[k.i])
+      OR (($15::boolean[])[k.i] AND c.description_normalized LIKE ($13::text[])[k.i])
     )
   )
   -- キーワードが必ず含む gram をすべて持つ番組に絞る。gram を埋めていない番組は、落とさずに候補に残す。
-  AND (c.search_grams @> $15::text[] OR c.search_grams IS NULL)
-  AND (c.start_at, c.service_id, c.event_id) > ($16::timestamptz, $17::bigint, $18::bigint)
+  AND (c.search_grams @> $16::text[] OR c.search_grams IS NULL)
+  AND (c.start_at, c.service_id, c.event_id) > ($17::timestamptz, $18::bigint, $19::bigint)
 ORDER BY c.start_at, c.service_id, c.event_id
-LIMIT $19::integer
+LIMIT $20::integer
 `
 
 type SearchProgramCandidatesByGramsParams struct {
 	MediaServiceTypes    []int64
+	ExcludedChannelTypes []string
 	IncludeArchive       bool
 	ArchiveFrom          time.Time
 	ArchiveTo            time.Time
@@ -272,6 +279,7 @@ type SearchProgramCandidatesByGramsRow struct {
 func (q *Queries) SearchProgramCandidatesByGrams(ctx context.Context, arg SearchProgramCandidatesByGramsParams) ([]SearchProgramCandidatesByGramsRow, error) {
 	rows, err := q.db.Query(ctx, searchProgramCandidatesByGrams,
 		arg.MediaServiceTypes,
+		arg.ExcludedChannelTypes,
 		arg.IncludeArchive,
 		arg.ArchiveFrom,
 		arg.ArchiveTo,

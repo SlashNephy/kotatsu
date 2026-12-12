@@ -26,6 +26,8 @@ FROM (
 ) c
 JOIN services s ON s.id = c.service_id
 WHERE s.service_type = ANY(@media_service_types::bigint[])
+  -- 番組の検索では、管理者が無効にしたチャンネル種別の番組を外す。ルールのプレビューは、照合と同じく外さないので、空を渡す。
+  AND s.channel_type <> ALL(@excluded_channel_types::text[])
   -- programs には、アーカイブへ移すまでの猶予の間、放送の終わった番組も残る。
   -- 過去の放送を含めないときは、まだ終わっていない番組だけにし、含めるときは、終わった番組も期間で絞る。
   AND CASE WHEN c.archived
@@ -80,6 +82,8 @@ FROM (
 ) c
 JOIN services s ON s.id = c.service_id
 WHERE s.service_type = ANY(@media_service_types::bigint[])
+  -- 番組の検索では、管理者が無効にしたチャンネル種別の番組を外す。ルールのプレビューは、照合と同じく外さないので、空を渡す。
+  AND s.channel_type <> ALL(@excluded_channel_types::text[])
   -- programs には、アーカイブへ移すまでの猶予の間、放送の終わった番組も残る。
   -- 過去の放送を含めないときは、まだ終わっていない番組だけにし、含めるときは、終わった番組も期間で絞る。
   AND CASE WHEN c.archived

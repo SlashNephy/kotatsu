@@ -58,17 +58,19 @@ type ListGuideProgramsByKeysParams struct {
 
 // SearchProgramCandidatesParams は、SearchProgramCandidates の条件と、続きから読む位置。
 type SearchProgramCandidatesParams struct {
-	MediaServiceTypes    []int64
-	IncludeArchive       bool
-	ArchiveFrom          time.Time
-	ArchiveTo            time.Time
-	Now                  time.Time
-	ChannelTypes         []string
-	ServiceIDs           []int64
-	ExcludedServiceIDs   []int64
-	GenreLv1s            []int64
-	ExcludedGenreLv1s    []int64
-	FreeOnly             bool
+	MediaServiceTypes  []int64
+	IncludeArchive     bool
+	ArchiveFrom        time.Time
+	ArchiveTo          time.Time
+	Now                time.Time
+	ChannelTypes       []string
+	ServiceIDs         []int64
+	ExcludedServiceIDs []int64
+	GenreLv1s          []int64
+	ExcludedGenreLv1s  []int64
+	FreeOnly           bool
+	// ExcludedChannelTypes は、候補から外すチャンネル種別。番組の検索で、管理者が無効にした種別を渡す (設計書 3.1)。
+	ExcludedChannelTypes []string
 	KeywordPatterns      []string
 	KeywordInName        []bool
 	KeywordInDescription []bool
@@ -118,9 +120,9 @@ func (q *Queries) ListGuideServices(ctx context.Context, arg ListGuideServicesPa
 	return out, nil
 }
 
-// ListChannelTypes は、チャンネルの種類を、画面の並び順で返す。
-func (q *Queries) ListChannelTypes(ctx context.Context) ([]domain.ChannelType, error) {
-	result, err := sqlc.New(q.pool).ListChannelTypes(ctx)
+// ListChannelTypes は、チャンネルの種類を、画面の並び順で返す。includeDisabled でなければ、管理者が無効にした種類を外す。
+func (q *Queries) ListChannelTypes(ctx context.Context, includeDisabled bool) ([]domain.ChannelType, error) {
+	result, err := sqlc.New(q.pool).ListChannelTypes(ctx, includeDisabled)
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +244,7 @@ func (q *Queries) SearchProgramCandidates(ctx context.Context, arg SearchProgram
 	if len(arg.RequiredGrams) > 0 {
 		return q.searchProgramCandidatesByGrams(ctx, arg)
 	}
-	result, err := sqlc.New(q.pool).SearchProgramCandidates(ctx, sqlc.SearchProgramCandidatesParams{MediaServiceTypes: arg.MediaServiceTypes, IncludeArchive: arg.IncludeArchive, ArchiveFrom: arg.ArchiveFrom, ArchiveTo: arg.ArchiveTo, Now: arg.Now, ChannelTypes: arg.ChannelTypes, ServiceIds: arg.ServiceIDs, ExcludedServiceIds: arg.ExcludedServiceIDs, GenreLv1s: arg.GenreLv1s, ExcludedGenreLv1s: arg.ExcludedGenreLv1s, FreeOnly: arg.FreeOnly, KeywordPatterns: arg.KeywordPatterns, KeywordInName: arg.KeywordInName, KeywordInDescription: arg.KeywordInDescription, AfterStartAt: arg.AfterStartAt, AfterServiceID: arg.AfterServiceID, AfterEventID: arg.AfterEventID, BatchSize: arg.BatchSize})
+	result, err := sqlc.New(q.pool).SearchProgramCandidates(ctx, sqlc.SearchProgramCandidatesParams{MediaServiceTypes: arg.MediaServiceTypes, IncludeArchive: arg.IncludeArchive, ArchiveFrom: arg.ArchiveFrom, ArchiveTo: arg.ArchiveTo, Now: arg.Now, ChannelTypes: arg.ChannelTypes, ServiceIds: arg.ServiceIDs, ExcludedServiceIds: arg.ExcludedServiceIDs, GenreLv1s: arg.GenreLv1s, ExcludedGenreLv1s: arg.ExcludedGenreLv1s, FreeOnly: arg.FreeOnly, ExcludedChannelTypes: arg.ExcludedChannelTypes, KeywordPatterns: arg.KeywordPatterns, KeywordInName: arg.KeywordInName, KeywordInDescription: arg.KeywordInDescription, AfterStartAt: arg.AfterStartAt, AfterServiceID: arg.AfterServiceID, AfterEventID: arg.AfterEventID, BatchSize: arg.BatchSize})
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +266,7 @@ func (q *Queries) searchProgramCandidatesByGrams(ctx context.Context, arg Search
 		if _, err := tx.Exec(ctx, "SET LOCAL plan_cache_mode = force_custom_plan"); err != nil {
 			return fmt.Errorf("failed to set the plan cache mode: %w", err)
 		}
-		result, err := sqlc.New(tx).SearchProgramCandidatesByGrams(ctx, sqlc.SearchProgramCandidatesByGramsParams{MediaServiceTypes: arg.MediaServiceTypes, IncludeArchive: arg.IncludeArchive, ArchiveFrom: arg.ArchiveFrom, ArchiveTo: arg.ArchiveTo, Now: arg.Now, ChannelTypes: arg.ChannelTypes, ServiceIds: arg.ServiceIDs, ExcludedServiceIds: arg.ExcludedServiceIDs, GenreLv1s: arg.GenreLv1s, ExcludedGenreLv1s: arg.ExcludedGenreLv1s, FreeOnly: arg.FreeOnly, KeywordPatterns: arg.KeywordPatterns, KeywordInName: arg.KeywordInName, KeywordInDescription: arg.KeywordInDescription, RequiredGrams: arg.RequiredGrams, AfterStartAt: arg.AfterStartAt, AfterServiceID: arg.AfterServiceID, AfterEventID: arg.AfterEventID, BatchSize: arg.BatchSize})
+		result, err := sqlc.New(tx).SearchProgramCandidatesByGrams(ctx, sqlc.SearchProgramCandidatesByGramsParams{MediaServiceTypes: arg.MediaServiceTypes, IncludeArchive: arg.IncludeArchive, ArchiveFrom: arg.ArchiveFrom, ArchiveTo: arg.ArchiveTo, Now: arg.Now, ChannelTypes: arg.ChannelTypes, ServiceIds: arg.ServiceIDs, ExcludedServiceIds: arg.ExcludedServiceIDs, GenreLv1s: arg.GenreLv1s, ExcludedGenreLv1s: arg.ExcludedGenreLv1s, FreeOnly: arg.FreeOnly, ExcludedChannelTypes: arg.ExcludedChannelTypes, KeywordPatterns: arg.KeywordPatterns, KeywordInName: arg.KeywordInName, KeywordInDescription: arg.KeywordInDescription, RequiredGrams: arg.RequiredGrams, AfterStartAt: arg.AfterStartAt, AfterServiceID: arg.AfterServiceID, AfterEventID: arg.AfterEventID, BatchSize: arg.BatchSize})
 		if err != nil {
 			return err
 		}

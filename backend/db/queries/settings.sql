@@ -29,7 +29,7 @@ RETURNING *;
 SELECT * FROM channel_types WHERE type = @type FOR UPDATE;
 
 -- name: UpdateChannelType :one
-UPDATE channel_types SET display_name = @display_name, sort_order = @sort_order WHERE type = @type
+UPDATE channel_types SET display_name = @display_name, sort_order = @sort_order, enabled = @enabled WHERE type = @type
 RETURNING *;
 
 -- name: LockService :one

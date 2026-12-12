@@ -431,6 +431,7 @@ type ComplexityRoot struct {
 
 	ChannelType struct {
 		DisplayName func(childComplexity int) int
+		Enabled     func(childComplexity int) int
 		HasServices func(childComplexity int) int
 		SortOrder   func(childComplexity int) int
 		Type        func(childComplexity int) int
@@ -1357,7 +1358,7 @@ type ComplexityRoot struct {
 		CaptionModels            func(childComplexity int) int
 		Captures                 func(childComplexity int, first int, after *string, keyword *string) int
 		CapturesAvailable        func(childComplexity int) int
-		ChannelTypes             func(childComplexity int) int
+		ChannelTypes             func(childComplexity int, includeDisabled bool) int
 		ContinueWatching         func(childComplexity int, first int) int
 		DramaLibrary             func(childComplexity int) int
 		DramaLinking             func(childComplexity int) int
@@ -2246,7 +2247,7 @@ type QueryResolver interface {
 	DramaRecordApps(ctx context.Context) ([]*model.DramaRecordApp, error)
 	DramaRecordSettings(ctx context.Context) (*model.DramaRecordSettings, error)
 	Node(ctx context.Context, id string) (model.Node, error)
-	ChannelTypes(ctx context.Context) ([]*model.ChannelType, error)
+	ChannelTypes(ctx context.Context, includeDisabled bool) ([]*model.ChannelType, error)
 	Services(ctx context.Context, includeHidden bool, includeGone bool) ([]*model.Service, error)
 	Guide(ctx context.Context, from time.Time, to time.Time, services []string, view *string) ([]*model.GuideRow, error)
 	OldestArchivedProgramAt(ctx context.Context) (*time.Time, error)
@@ -3798,6 +3799,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ChannelType.DisplayName(childComplexity), true
+	case "ChannelType.enabled":
+		if e.ComplexityRoot.ChannelType.Enabled == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChannelType.Enabled(childComplexity), true
 	case "ChannelType.hasServices":
 		if e.ComplexityRoot.ChannelType.HasServices == nil {
 			break
@@ -8215,7 +8222,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			break
 		}
 
-		return e.ComplexityRoot.Query.ChannelTypes(childComplexity), true
+		args, err := ec.field_Query_channelTypes_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.ChannelTypes(childComplexity, args["includeDisabled"].(bool)), true
 	case "Query.continueWatching":
 		if e.ComplexityRoot.Query.ContinueWatching == nil {
 			break
@@ -13376,6 +13388,11 @@ type ChannelType {
   sortOrder: Int!
   "上流 (チューナーサーバー) から消えていないサービスを持つかどうか (#1973)。持たない種別は、選択肢に出さない。"
   hasServices: Boolean!
+  """
+  使う種別かどうか (設計書 3.1)。無効な種別のサービスは、非表示のサービスと同じく番組表、ライブ、外部向けの API に出さず、
+  種別の一覧と番組の検索からも外す。EPG の同期と、ルールの照合、予約、録画は続ける。
+  """
+  enabled: Boolean!
 }
 
 """
@@ -13505,16 +13522,16 @@ extend type Query {
   "ID で取得する (Relay の Global Object Identification)。見つからなければ NOT_FOUND のエラーを返す。"
   node(id: ID!): Node
 
-  "チャンネル種別を、並び順に並べたもの。"
-  channelTypes: [ChannelType!]!
+  "チャンネル種別を、並び順に並べたもの。includeDisabled が true なら、管理者が無効にした種別も返す。"
+  channelTypes(includeDisabled: Boolean! = false): [ChannelType!]!
 
   """
   サービスを、番組表の並び順に並べたもの。映像か音声を流すサービスだけを返し、ワンセグやデータ放送のサービスは返さない。
-  includeHidden が true なら、非表示のサービスと、ワンセグやデータ放送のサービスも返す。
+  includeHidden が true なら、非表示のサービスと、管理者が無効にした種別のサービスと、ワンセグやデータ放送のサービスも返す。
   上流から消えたサービスは、includeGone が true のときだけ返す (#1973)。
   """
   services(
-    "非表示のサービスも含めるかどうか"
+    "非表示のサービスと、管理者が無効にした種別のサービスも含めるかどうか"
     includeHidden: Boolean! = false
     "上流から消えたサービスも含めるかどうか"
     includeGone: Boolean! = false
@@ -13522,8 +13539,8 @@ extend type Query {
 
   """
   番組表。from から to までの時間帯に重なる番組を、サービスごとに返す。時間帯は 8 日と 1 時間まで (夏時間の切り替えの日を含む 8 日分)。
-  services を省くと、非表示でない、映像か音声を流すサービスを返す (ワンセグやデータ放送のサービスは返さない)。
-  指定すると、非表示のサービスや、ワンセグやデータ放送のサービスも返す。上流から消えたサービスは、どちらでも返さない (#1973)。
+  services を省くと、非表示でなく、無効にした種別でもない、映像か音声を流すサービスを返す (ワンセグやデータ放送のサービスは返さない)。
+  指定すると、非表示のサービス、無効にした種別のサービス、ワンセグやデータ放送のサービスも返す。上流から消えたサービスは、どちらでも返さない (#1973)。
   view を指定すると、その番組表ビューの条件で、番組を絞り込み、サービスを並べ替える。
   """
   guide(from: Time!, to: Time!, services: [ID!], view: ID): [GuideRow!]!
@@ -16066,7 +16083,7 @@ extend type Program {
 
 extend type Query {
   """
-  番組の検索 (設計書 3.5)。ルールの照合と同じ照合関数で、開始時刻の順に返す。
+  番組の検索 (設計書 3.5)。ルールの照合と同じ照合関数で、開始時刻の順に返す。管理者が無効にしたチャンネル種別の番組は返さない (設計書 3.1)。
   archive を指定したときだけ、その期間の放送が終わった番組も検索する。
   first 件そろうか、候補を照合し終えるまで探す。hasNextPage は、続きの番組が本当にあるときだけ true にする。
   サブチャンネルが元のサービスと同じ番組を流している (イベント共有) ときは、元の番組も一致していれば、元の番組だけを返す。
@@ -16429,6 +16446,8 @@ input ChannelTypeInput {
   displayName: String
   "並び順。小さいほど前に並ぶ。0〜10000。"
   sortOrder: Int
+  "使う種別かどうか (設計書 3.1)。"
+  enabled: Boolean
 }
 
 """
@@ -17997,6 +18016,8 @@ func (ec *executionContext) childFields_ChannelType(ctx context.Context, field g
 		return ec.fieldContext_ChannelType_sortOrder(ctx, field)
 	case "hasServices":
 		return ec.fieldContext_ChannelType_hasServices(ctx, field)
+	case "enabled":
+		return ec.fieldContext_ChannelType_enabled(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ChannelType", field.Name)
 }
@@ -22886,6 +22907,20 @@ func (ec *executionContext) field_Query_captures_args(ctx context.Context, rawAr
 		return nil, err
 	}
 	args["keyword"] = arg2
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_channelTypes_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "includeDisabled",
+		func(ctx context.Context, v any) (bool, error) {
+			return ec.unmarshalNBoolean2bool(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["includeDisabled"] = arg0
 	return args, nil
 }
 
@@ -29190,6 +29225,29 @@ func (ec *executionContext) _ChannelType_hasServices(ctx context.Context, field 
 }
 func (ec *executionContext) fieldContext_ChannelType_hasServices(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ChannelType", field, true, true, "Boolean")
+}
+
+func (ec *executionContext) _ChannelType_enabled(ctx context.Context, field graphql.CollectedField, obj *model.ChannelType) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChannelType_enabled(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Enabled, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ChannelType_enabled(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ChannelType", field, false, false, "Boolean")
 }
 
 func (ec *executionContext) _CleanUpMissingRecordingsPayload_deletedRecordings(ctx context.Context, field graphql.CollectedField, obj *model.CleanUpMissingRecordingsPayload) (ret graphql.Marshaler) {
@@ -47260,7 +47318,8 @@ func (ec *executionContext) _Query_channelTypes(ctx context.Context, field graph
 			return ec.fieldContext_Query_channelTypes(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.Query().ChannelTypes(ctx)
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().ChannelTypes(ctx, fc.Args["includeDisabled"].(bool))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v []*model.ChannelType) graphql.Marshaler {
@@ -47270,7 +47329,7 @@ func (ec *executionContext) _Query_channelTypes(ctx context.Context, field graph
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_Query_channelTypes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Query_channelTypes(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Query",
 		Field:      field,
@@ -47279,6 +47338,17 @@ func (ec *executionContext) fieldContext_Query_channelTypes(_ context.Context, f
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_ChannelType(ctx, field)
 		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_channelTypes_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
 	}
 	return fc, nil
 }
@@ -61454,7 +61524,7 @@ func (ec *executionContext) unmarshalInputChannelTypeInput(ctx context.Context, 
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"displayName", "sortOrder"}
+	fieldsInOrder := [...]string{"displayName", "sortOrder", "enabled"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -61475,6 +61545,13 @@ func (ec *executionContext) unmarshalInputChannelTypeInput(ctx context.Context, 
 				return it, err
 			}
 			it.SortOrder = data
+		case "enabled":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("enabled"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Enabled = data
 		}
 	}
 	return it, nil
@@ -67060,6 +67137,11 @@ func (ec *executionContext) _ChannelType(ctx context.Context, sel ast.SelectionS
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._ChannelType_hasServices(ctx, field, obj)
 				})
+		case "enabled":
+			out.Values[i] = ec._ChannelType_enabled(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}

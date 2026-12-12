@@ -335,11 +335,11 @@ func TestUpdateRollsBackWhenAuditFails(t *testing.T) {
 	require.ErrorIs(t, err, errAudit)
 	assert.Nil(t, storagePool(t, db))
 
-	_, err = store.UpdateChannelType(t.Context(), db, audit.System("test"), testChannelType, &settings.ChannelTypeChanges{DisplayName: new("地上波"), SortOrder: new(20)})
+	_, err = store.UpdateChannelType(t.Context(), db, audit.System("test"), testChannelType, &settings.ChannelTypeChanges{DisplayName: new("地上波"), SortOrder: new(20), Enabled: new(false)})
 	require.ErrorIs(t, err, errAudit)
 	current, err := sqlc.New(db).LockChannelType(t.Context(), testChannelType)
 	require.NoError(t, err)
-	assert.Equal(t, sqlc.ChannelType{Type: testChannelType, DisplayName: testChannelType, SortOrder: 10}, current)
+	assert.Equal(t, sqlc.ChannelType{Type: testChannelType, DisplayName: testChannelType, SortOrder: 10, Enabled: true}, current)
 
 	require.ErrorIs(t, store.ResetRecordingFailureCounts(t.Context(), db, audit.System("test"), []string{reasonCancelled}), errAudit)
 	var count int64

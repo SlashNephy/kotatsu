@@ -201,11 +201,14 @@ func (q *Queries) ListArchivedProgramsInRange(ctx context.Context, arg ListArchi
 }
 
 const listChannelTypes = `-- name: ListChannelTypes :many
-SELECT type, display_name, sort_order FROM channel_types ORDER BY sort_order, type
+SELECT type, display_name, sort_order, enabled FROM channel_types
+WHERE $1::boolean OR enabled
+ORDER BY sort_order, type
 `
 
-func (q *Queries) ListChannelTypes(ctx context.Context) ([]ChannelType, error) {
-	rows, err := q.db.Query(ctx, listChannelTypes)
+// include_disabled でなければ、管理者が無効にした種別を外す。
+func (q *Queries) ListChannelTypes(ctx context.Context, includeDisabled bool) ([]ChannelType, error) {
+	rows, err := q.db.Query(ctx, listChannelTypes, includeDisabled)
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +216,12 @@ func (q *Queries) ListChannelTypes(ctx context.Context) ([]ChannelType, error) {
 	items := []ChannelType{}
 	for rows.Next() {
 		var i ChannelType
-		if err := rows.Scan(&i.Type, &i.DisplayName, &i.SortOrder); err != nil {
+		if err := rows.Scan(
+			&i.Type,
+			&i.DisplayName,
+			&i.SortOrder,
+			&i.Enabled,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -225,7 +233,7 @@ func (q *Queries) ListChannelTypes(ctx context.Context) ([]ChannelType, error) {
 }
 
 const listChannelTypesByTypes = `-- name: ListChannelTypesByTypes :many
-SELECT type, display_name, sort_order FROM channel_types WHERE type = ANY($1::text[])
+SELECT type, display_name, sort_order, enabled FROM channel_types WHERE type = ANY($1::text[])
 `
 
 func (q *Queries) ListChannelTypesByTypes(ctx context.Context, types []string) ([]ChannelType, error) {
@@ -237,7 +245,12 @@ func (q *Queries) ListChannelTypesByTypes(ctx context.Context, types []string) (
 	items := []ChannelType{}
 	for rows.Next() {
 		var i ChannelType
-		if err := rows.Scan(&i.Type, &i.DisplayName, &i.SortOrder); err != nil {
+		if err := rows.Scan(
+			&i.Type,
+			&i.DisplayName,
+			&i.SortOrder,
+			&i.Enabled,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -409,7 +422,7 @@ SELECT s.id, s.network_id, s.sid, s.name, s.service_type, s.channel_type, s.chan
   (s.gone_at IS NOT NULL AND s.gone_at < $1::timestamptz)::boolean AS gone
 FROM services s
 JOIN channel_types ct ON ct.type = s.channel_type
-WHERE ($2::boolean OR NOT s.hidden)
+WHERE ($2::boolean OR (NOT s.hidden AND ct.enabled))
   AND ($3::boolean OR s.gone_at IS NULL OR s.gone_at >= $1::timestamptz)
   AND (cardinality($4::bigint[]) = 0 OR s.service_type = ANY($4::bigint[]))
   AND (cardinality($5::bigint[]) = 0 OR s.id = ANY($5::bigint[]))
@@ -442,6 +455,7 @@ type ListGuideServicesRow struct {
 // 番組表の並び順のサービス。チャンネル種別の並び順、管理者の上書き、リモコンのキー、サービス ID の順に並べる。
 // media_service_types を渡すと、その種別 (映像か音声を流すサービス) だけを返す。空なら、種別で絞らない。
 // gone は、上流から消えたサービス (gone_at が gone_before より前) かどうか (#1973)。include_gone でなければ、消えたサービスを外す。
+// 管理者が無効にしたチャンネル種別のサービスは、非表示のサービスと同じく扱い、include_hidden でなければ外す。
 func (q *Queries) ListGuideServices(ctx context.Context, arg ListGuideServicesParams) ([]ListGuideServicesRow, error) {
 	rows, err := q.db.Query(ctx, listGuideServices,
 		arg.GoneBefore,

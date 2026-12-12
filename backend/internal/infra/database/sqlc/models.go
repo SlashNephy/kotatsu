@@ -326,6 +326,7 @@ type ChannelType struct {
 	Type        string
 	DisplayName string
 	SortOrder   int32
+	Enabled     bool
 }
 
 type DramaMatchCursor struct {
