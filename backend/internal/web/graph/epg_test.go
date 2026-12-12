@@ -52,9 +52,10 @@ const (
 	// testUsername は、newFixture がログインさせるユーザーの名前。
 	testUsername = "kotatsu"
 	// GraphQL の変数の名前。
-	varInput   = "input"
-	varFirst   = "first"
-	varEnabled = "enabled"
+	varInput      = "input"
+	varFirst      = "first"
+	varConditions = "conditions"
+	varEnabled    = "enabled"
 	// testUserAgent は、テストのリクエストの User-Agent。監査ログに残ることを確認するのに使う。
 	testUserAgent = "kotatsu-test/1.0"
 )

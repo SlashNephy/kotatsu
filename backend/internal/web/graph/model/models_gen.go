@@ -2453,6 +2453,30 @@ type Session struct {
 	SourceIP *string `json:"sourceIp,omitempty"`
 }
 
+type SiteSearchReservations struct {
+	Nodes []*Reservation `json:"nodes"`
+	// 一致した数。nodes より多いことがある。
+	TotalCount int `json:"totalCount"`
+}
+
+type SiteSearchRules struct {
+	Nodes []*Rule `json:"nodes"`
+	// 一致した数。nodes より多いことがある。
+	TotalCount int `json:"totalCount"`
+}
+
+type SiteSearchWatchReservations struct {
+	Nodes []*WatchReservation `json:"nodes"`
+	// 一致した数。nodes より多いことがある。
+	TotalCount int `json:"totalCount"`
+}
+
+type SiteSearchWatchRules struct {
+	Nodes []*WatchRule `json:"nodes"`
+	// 一致した数。nodes より多いことがある。
+	TotalCount int `json:"totalCount"`
+}
+
 // ルールに一致したが、予約しなかった番組 (設計書 4.4)。同じ番組名を録画済みなので重複の回避で外したか、
 // 同じ回を録画済みか、同じ回を別の放送で録るので外した (#1498)。または、追っているシリーズの前の回なので外した (#1499)。
 type SkippedDuplicate struct {

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { createDemoEnvironment, renderWithRouter } from '../test/route';
@@ -8,36 +8,74 @@ afterEach(() => {
   cleanup();
 });
 
-// search は、虫眼鏡を押して、text を打って Enter を押す。
-async function search(text: string) {
-  const { router } = await renderWithRouter(<HeaderSearch />, createDemoEnvironment());
-  fireEvent.click(screen.getByRole('button', { name: '番組検索' }));
-  const input = await screen.findByRole('textbox', { name: '番組名で探す' });
+// open は、虫眼鏡を押して、text を打つ。
+async function open(text: string) {
+  const rendered = await renderWithRouter(<HeaderSearch />, createDemoEnvironment());
+  fireEvent.click(screen.getByRole('button', { name: '検索' }));
+  const input = await screen.findByRole('textbox', { name: '番組、録画、予約、ルールを探す' });
   fireEvent.change(input, { target: { value: text } });
-  await act(async () => {
-    fireEvent.submit(input);
-  });
 
-  return router;
+  return { ...rendered, input };
 }
 
 describe('HeaderSearch (#1627)', () => {
-  test('打った言葉を番組名のキーワードにして、過去の放送を含めずに番組検索の画面へ移る', async () => {
-    const router = await search('  ニュース  ');
+  test('打つと、番組、録画、予約、ルールを同じ語で探し、種類ごとにポップオーバーに出す', async () => {
+    await open('こたつ探偵');
 
-    expect(router.state.location.pathname).toBe('/search');
-    // 過去の放送の日数 (archive) を渡さないので、過去の放送を含めずに探す。
-    expect(router.state.location.search).toEqual({
-      conditions: {
-        keywords: [{ text: 'ニュース', regexp: false, caseSensitive: false, fields: ['NAME'] }],
-      },
+    const rules = await screen.findByRole('region', { name: '録画のルール' }, { timeout: 3000 });
+    expect(within(rules).getByRole('link', { name: /^こたつ探偵/ })).toBeTruthy();
+    expect(screen.getByRole('region', { name: '番組' })).toBeTruthy();
+    // すべての結果は、検索の結果の画面で見る。
+    expect(
+      screen.getByRole('link', { name: '「こたつ探偵」のすべての結果を見る' }).getAttribute('href'),
+    ).toBe('/find?q=%E3%81%93%E3%81%9F%E3%81%A4%E6%8E%A2%E5%81%B5');
+  });
+
+  test('日本語入力で変換している間は探さず、確定してから探す', async () => {
+    await renderWithRouter(<HeaderSearch />, createDemoEnvironment());
+    fireEvent.click(screen.getByRole('button', { name: '検索' }));
+    const input = await screen.findByRole('textbox', { name: '番組、録画、予約、ルールを探す' });
+    fireEvent.compositionStart(input);
+    fireEvent.change(input, { target: { value: 'こたつ探偵' } });
+    // 入力が止まってから探すまでの時間を過ぎても、変換している間は探さない。
+    await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+    expect(screen.queryByRole('region')).toBeNull();
+
+    fireEvent.compositionEnd(input);
+    expect(
+      await screen.findByRole('region', { name: '録画のルール' }, { timeout: 3000 }),
+    ).toBeTruthy();
+  });
+
+  test('結果を押したら、その画面へ移り、ポップオーバーを閉じる', async () => {
+    const { router } = await open('こたつ探偵');
+
+    const rules = await screen.findByRole('region', { name: '録画のルール' }, { timeout: 3000 });
+    await act(async () => {
+      fireEvent.click(within(rules).getByRole('link', { name: /^こたつ探偵/ }));
     });
+
+    expect(router.state.location.pathname).toMatch(/^\/rules\/.+/);
+    expect(screen.queryByRole('textbox', { name: '番組、録画、予約、ルールを探す' })).toBeNull();
+  });
+
+  test('Enter で、打った言葉をすべて探す検索の結果の画面へ移る', async () => {
+    const { router, input } = await open('  ニュース  ');
+    await act(async () => {
+      fireEvent.submit(input);
+    });
+
+    expect(router.state.location.pathname).toBe('/find');
+    expect(router.state.location.search).toEqual({ q: 'ニュース' });
     // 移ったら、入力欄を閉じる。
-    expect(screen.queryByRole('textbox', { name: '番組名で探す' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: '番組、録画、予約、ルールを探す' })).toBeNull();
   });
 
   test('何も打たずに Enter を押したら、条件を入れずに番組検索の画面を開く', async () => {
-    const router = await search(' ');
+    const { router, input } = await open(' ');
+    await act(async () => {
+      fireEvent.submit(input);
+    });
 
     expect(router.state.location.pathname).toBe('/search');
     expect(router.state.location.search).toEqual({});

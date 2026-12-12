@@ -20,7 +20,7 @@ func lighthouseRuleInput() map[string]any {
 
 	return map[string]any{
 		"name": name,
-		"conditions": map[string]any{
+		varConditions: map[string]any{
 			"keywords":     []map[string]any{{"text": name, "regexp": false, "caseSensitive": false, "fields": []string{fieldName}}},
 			"channelTypes": []string{"GR"},
 		},
