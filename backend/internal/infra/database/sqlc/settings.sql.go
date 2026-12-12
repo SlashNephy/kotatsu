@@ -69,14 +69,19 @@ func (q *Queries) GetSystemSettings(ctx context.Context) (SystemSetting, error) 
 }
 
 const lockChannelType = `-- name: LockChannelType :one
-SELECT type, display_name, sort_order FROM channel_types WHERE type = $1 FOR UPDATE
+SELECT type, display_name, sort_order, enabled FROM channel_types WHERE type = $1 FOR UPDATE
 `
 
 // 変える前の値を監査ログに残すため、種別の行をロックして読む。
 func (q *Queries) LockChannelType(ctx context.Context, type_ string) (ChannelType, error) {
 	row := q.db.QueryRow(ctx, lockChannelType, type_)
 	var i ChannelType
-	err := row.Scan(&i.Type, &i.DisplayName, &i.SortOrder)
+	err := row.Scan(
+		&i.Type,
+		&i.DisplayName,
+		&i.SortOrder,
+		&i.Enabled,
+	)
 	return i, err
 }
 
@@ -154,20 +159,31 @@ func (q *Queries) LockSystemSettings(ctx context.Context, arg LockSystemSettings
 }
 
 const updateChannelType = `-- name: UpdateChannelType :one
-UPDATE channel_types SET display_name = $1, sort_order = $2 WHERE type = $3
-RETURNING type, display_name, sort_order
+UPDATE channel_types SET display_name = $1, sort_order = $2, enabled = $3 WHERE type = $4
+RETURNING type, display_name, sort_order, enabled
 `
 
 type UpdateChannelTypeParams struct {
 	DisplayName string
 	SortOrder   int32
+	Enabled     bool
 	Type        string
 }
 
 func (q *Queries) UpdateChannelType(ctx context.Context, arg UpdateChannelTypeParams) (ChannelType, error) {
-	row := q.db.QueryRow(ctx, updateChannelType, arg.DisplayName, arg.SortOrder, arg.Type)
+	row := q.db.QueryRow(ctx, updateChannelType,
+		arg.DisplayName,
+		arg.SortOrder,
+		arg.Enabled,
+		arg.Type,
+	)
 	var i ChannelType
-	err := row.Scan(&i.Type, &i.DisplayName, &i.SortOrder)
+	err := row.Scan(
+		&i.Type,
+		&i.DisplayName,
+		&i.SortOrder,
+		&i.Enabled,
+	)
 	return i, err
 }
 

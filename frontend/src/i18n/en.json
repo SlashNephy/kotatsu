@@ -2214,7 +2214,10 @@
       },
       "poolMinFreeConfirm": "Setting the threshold to {{free}} puts free space below it, so the next check (every 5 minutes) starts deleting the oldest recordings. Deleted recordings can't be restored. Save it?",
       "poolMinFreeConfirmSave": "Save",
-      "poolMinFreeConfirmCancel": "Cancel"
+      "poolMinFreeConfirmCancel": "Cancel",
+      "channelTypeEnabled": "Use",
+      "channelTypeEnabledOf": "Use {{type}}",
+      "channelTypesDescription": "Services of unused broadcast types are hidden from the guide, live, program search, and external APIs. EPG sync, rule matching, reservations, and recordings continue."
     },
     "users": {
       "title": "Users",

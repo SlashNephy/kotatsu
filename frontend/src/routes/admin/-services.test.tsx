@@ -16,7 +16,12 @@ function servicesResponse(
 ) {
   return {
     data: {
-      channelTypes: [] as { type: string; displayName: string; sortOrder: number }[],
+      channelTypes: [] as {
+        type: string;
+        displayName: string;
+        sortOrder: number;
+        enabled: boolean;
+      }[],
       services: [
         {
           id: 'U2VydmljZTox',
@@ -162,7 +167,9 @@ describe('放送波の表示名と並び順は、保存のボタンでまとめ�
         return { data: { updateChannelType: { type: 'GR', displayName: 'テレビ', sortOrder: 5 } } };
       }
       const response = servicesResponse(false);
-      response.data.channelTypes = [{ type: 'GR', displayName: '地上波', sortOrder: 10 }];
+      response.data.channelTypes = [
+        { type: 'GR', displayName: '地上波', sortOrder: 10, enabled: true },
+      ];
 
       return response;
     });
@@ -195,7 +202,9 @@ describe('放送波の表示名と並び順は、保存のボタンでまとめ�
         };
       }
       const response = servicesResponse(false);
-      response.data.channelTypes = [{ type: 'GR', displayName: '地上波', sortOrder: saved }];
+      response.data.channelTypes = [
+        { type: 'GR', displayName: '地上波', sortOrder: saved, enabled: true },
+      ];
       if (saved === 10) {
         return response;
       }
@@ -235,8 +244,8 @@ describe('放送波の表示名と並び順は、保存のボタンでまとめ�
       }
       const response = servicesResponse(false);
       response.data.channelTypes = [
-        { type: 'GR', displayName: 'GR', sortOrder: saved.GR! },
-        { type: 'BS', displayName: 'BS', sortOrder: saved.BS! },
+        { type: 'GR', displayName: 'GR', sortOrder: saved.GR!, enabled: true },
+        { type: 'BS', displayName: 'BS', sortOrder: saved.BS!, enabled: true },
       ];
       if (saved.GR === 10) {
         return response;
@@ -266,7 +275,9 @@ describe('放送波の表示名と並び順は、保存のボタンでまとめ�
   test('表示名が空なら、理由を出して保存できない', async () => {
     const environment = createTestEnvironment(() => {
       const response = servicesResponse(false);
-      response.data.channelTypes = [{ type: 'GR', displayName: '地上波', sortOrder: 10 }];
+      response.data.channelTypes = [
+        { type: 'GR', displayName: '地上波', sortOrder: 10, enabled: true },
+      ];
 
       return response;
     });
@@ -331,5 +342,41 @@ describe('ニコニコ実況のチャンネル (#1869)', () => {
 
     expect(sent).toEqual([]);
     expect(channel.getAttribute('aria-invalid')).toBe('true');
+  });
+});
+
+describe('放送波を使うかどうかは、変えたらすぐ保存する', () => {
+  test('切り替えると、使うかどうかだけを送り、読み直した値を出す', async () => {
+    let enabled = true;
+    const sent: unknown[] = [];
+    const environment = createTestEnvironment((request, variables) => {
+      if (request.name === 'servicesChannelTypeMutation') {
+        sent.push({ type: variables.type, input: variables.input });
+        enabled = (variables.input as { enabled: boolean }).enabled;
+
+        return {
+          data: { updateChannelType: { type: 'BS', displayName: 'BS', sortOrder: 1, enabled } },
+        };
+      }
+      const response = servicesResponse(false);
+
+      return {
+        data: {
+          ...response.data,
+          channelTypes: [{ type: 'BS', displayName: 'BS', sortOrder: 1, enabled }],
+        },
+      };
+    });
+    await renderRoute(Route, '/admin/services', '/admin/services', environment);
+
+    await act(async () =>
+      fireEvent.click(await screen.findByRole('switch', { name: 'BS を使う' })),
+    );
+    await screen.findByRole('status');
+
+    expect(sent).toEqual([{ type: 'BS', input: { enabled: false } }]);
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: 'BS を使う' })).toHaveProperty('checked', false),
+    );
   });
 });

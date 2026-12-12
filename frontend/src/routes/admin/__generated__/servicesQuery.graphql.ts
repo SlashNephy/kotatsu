@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<ac5cf8ccfad8d7815f5a14dd94c15bc8>>
+ * @generated SignedSource<<d8e1fd5b0c1ed6abd9090339ce6f6eaa>>
  * @lightSyntaxTransform
  */
 
@@ -20,6 +20,7 @@ export type servicesQuery$data = {
   }>;
   readonly channelTypes: ReadonlyArray<{
     readonly displayName: string;
+    readonly enabled: boolean;
     readonly sortOrder: number;
     readonly type: string;
   }>;
@@ -82,7 +83,13 @@ v3 = {
 v4 = [
   {
     "alias": null,
-    "args": null,
+    "args": [
+      {
+        "kind": "Literal",
+        "name": "includeDisabled",
+        "value": true
+      }
+    ],
     "concreteType": "ChannelType",
     "kind": "LinkedField",
     "name": "channelTypes",
@@ -96,9 +103,16 @@ v4 = [
         "storageKey": null
       },
       (v0/*:: as any*/),
-      (v1/*:: as any*/)
+      (v1/*:: as any*/),
+      {
+        "alias": null,
+        "args": null,
+        "kind": "ScalarField",
+        "name": "enabled",
+        "storageKey": null
+      }
     ],
-    "storageKey": null
+    "storageKey": "channelTypes(includeDisabled:true)"
   },
   {
     "alias": null,
@@ -276,16 +290,16 @@ return {
     "selections": (v4/*:: as any*/)
   },
   "params": {
-    "cacheID": "5a93040fd400d1700b26190eb131fcc8",
+    "cacheID": "4668a3a4a33f378353d80c3ad82ca49f",
     "id": null,
     "metadata": {},
     "name": "servicesQuery",
     "operationKind": "query",
-    "text": "query servicesQuery {\n  channelTypes {\n    type\n    displayName\n    sortOrder\n  }\n  services(includeHidden: true, includeGone: true) {\n    id\n    networkId\n    serviceId\n    name\n    logoUrl\n    hidden\n    sortOrder\n    gone\n    channelType {\n      displayName\n    }\n  }\n  systemSettings {\n    animeLinkingEnabled\n    jikkyoChannels {\n      networkId\n      serviceId\n      channelId\n    }\n  }\n  animeChannels {\n    serviceId\n    definitionName\n    importedSyobocalChannelId\n    importedAnnictChannelId\n    syobocalChannelIdOverride\n    annictChannelIdOverride\n  }\n}\n"
+    "text": "query servicesQuery {\n  channelTypes(includeDisabled: true) {\n    type\n    displayName\n    sortOrder\n    enabled\n  }\n  services(includeHidden: true, includeGone: true) {\n    id\n    networkId\n    serviceId\n    name\n    logoUrl\n    hidden\n    sortOrder\n    gone\n    channelType {\n      displayName\n    }\n  }\n  systemSettings {\n    animeLinkingEnabled\n    jikkyoChannels {\n      networkId\n      serviceId\n      channelId\n    }\n  }\n  animeChannels {\n    serviceId\n    definitionName\n    importedSyobocalChannelId\n    importedAnnictChannelId\n    syobocalChannelIdOverride\n    annictChannelIdOverride\n  }\n}\n"
   }
 };
 })();
 
-(node as any).hash = "f7966671df37f94a56901f846c0c5ad4";
+(node as any).hash = "0e5426f5dc8337016d1efeb8f5ba636e";
 
 export default node;

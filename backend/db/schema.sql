@@ -598,11 +598,14 @@ CREATE TABLE webhooks (
 
 -- チャンネル種別 (設計書 3.1)。チューナーサーバーが返す文字列をそのまま主キーにする。
 -- GR、BS、CS、SKY には表示名と並び順の既定値を持たせ、それ以外の種別は、同期で見つけたときに種別の文字列のまま足す。
--- 管理者は表示名と並び順を画面から変えられるので、同期は既にある行を上書きしない。
+-- 管理者は表示名、並び順、使うかどうかを画面から変えられるので、同期は既にある行を上書きしない。
 CREATE TABLE channel_types (
   type text PRIMARY KEY,
   display_name text NOT NULL,
-  sort_order integer NOT NULL
+  sort_order integer NOT NULL,
+  -- 使う放送波かどうか。管理者が無効にした放送波のサービスは、非表示のサービスと同じく番組表、ライブ、外部向けの API に出さず、
+  -- 放送波の一覧と番組検索からも外す。EPG の同期と、ルールの照合、予約、録画は続ける (設計書 3.1)。
+  enabled boolean NOT NULL DEFAULT true
 );
 
 -- サービス (設計書 3.2)。Mirakurun のサービス ID (networkId × 100000 + serviceId) を主キーにする。

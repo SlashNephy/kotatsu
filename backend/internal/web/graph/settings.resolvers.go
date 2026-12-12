@@ -101,6 +101,7 @@ func (r *mutationResolver) UpdateChannelType(ctx context.Context, typeArg string
 	updated, err := r.settings.UpdateChannelType(ctx, r.db, actor, typeArg, &settings.ChannelTypeChanges{
 		DisplayName: input.DisplayName,
 		SortOrder:   input.SortOrder,
+		Enabled:     input.Enabled,
 	})
 	if err != nil {
 		return nil, settingsError(err)

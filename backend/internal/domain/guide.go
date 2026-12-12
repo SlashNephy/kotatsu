@@ -27,6 +27,8 @@ type ChannelType struct {
 	Type        string
 	DisplayName string
 	SortOrder   int32
+	// Enabled は、使う種別かどうか。管理者が無効にした種別のサービスは、非表示のサービスと同じく画面に出さない (設計書 3.1)。
+	Enabled bool
 }
 
 // Program は、番組。現役の番組とアーカイブの番組で同じ形にする。詳細、ジャンル、音声、関連する番組は、上流の JSON のまま持つ。

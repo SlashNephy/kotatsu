@@ -2124,7 +2124,10 @@
       },
       "poolMinFreeConfirm": "閾値を {{free}} にすると、空き容量が閾値を下回るので、次の確認（5 分ごと）で古い録画から消し始めます。消した録画は戻せません。保存しますか",
       "poolMinFreeConfirmSave": "保存する",
-      "poolMinFreeConfirmCancel": "やめる"
+      "poolMinFreeConfirmCancel": "やめる",
+      "channelTypeEnabled": "使う",
+      "channelTypeEnabledOf": "{{type}} を使う",
+      "channelTypesDescription": "使わない放送波のサービスは、番組表、ライブ、番組の検索、外部向けの API に出しません。EPG の同期と、ルールの照合、予約、録画は続けます。"
     },
     "users": {
       "title": "ユーザー",

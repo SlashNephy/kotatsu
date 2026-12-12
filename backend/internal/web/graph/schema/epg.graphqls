@@ -7,6 +7,11 @@ type ChannelType {
   sortOrder: Int!
   "上流 (チューナーサーバー) から消えていないサービスを持つかどうか (#1973)。持たない種別は、選択肢に出さない。"
   hasServices: Boolean!
+  """
+  使う種別かどうか (設計書 3.1)。無効な種別のサービスは、非表示のサービスと同じく番組表、ライブ、外部向けの API に出さず、
+  種別の一覧と番組の検索からも外す。EPG の同期と、ルールの照合、予約、録画は続ける。
+  """
+  enabled: Boolean!
 }
 
 """
@@ -136,8 +141,8 @@ extend type Query {
   "ID で取得する (Relay の Global Object Identification)。見つからなければ NOT_FOUND のエラーを返す。"
   node(id: ID!): Node
 
-  "チャンネル種別を、並び順に並べたもの。"
-  channelTypes: [ChannelType!]!
+  "チャンネル種別を、並び順に並べたもの。includeDisabled が true なら、管理者が無効にした種別も返す。"
+  channelTypes(includeDisabled: Boolean! = false): [ChannelType!]!
 
   """
   サービスを、番組表の並び順に並べたもの。映像か音声を流すサービスだけを返し、ワンセグやデータ放送のサービスは返さない。

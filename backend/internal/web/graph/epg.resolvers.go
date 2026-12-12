@@ -135,8 +135,8 @@ func (r *queryResolver) Node(ctx context.Context, id string) (model.Node, error)
 }
 
 // ChannelTypes is the resolver for the channelTypes field.
-func (r *queryResolver) ChannelTypes(ctx context.Context) ([]*model.ChannelType, error) {
-	rows, err := r.queries.ListChannelTypes(ctx)
+func (r *queryResolver) ChannelTypes(ctx context.Context, includeDisabled bool) ([]*model.ChannelType, error) {
+	rows, err := r.queries.ListChannelTypes(ctx, includeDisabled)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list channel types: %w", err)
 	}

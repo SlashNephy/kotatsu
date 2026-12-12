@@ -71,6 +71,10 @@ func (r *Resolver) searchPrograms(
 	if err != nil {
 		return nil, err
 	}
+	// 管理者が無効にした種別の番組は、番組の検索から外す (設計書 3.1)。ルールのプレビューは、照合と同じく外さない。
+	if params.ExcludedChannelTypes, err = r.disabledChannelTypes(ctx); err != nil {
+		return nil, err
+	}
 	edges, hasNext, err := r.collect(ctx, matcher, nil, params, first, after != nil)
 	if err != nil {
 		return nil, err
@@ -274,6 +278,8 @@ func (r *Resolver) searchParams(conditions *match.Conditions, archive *model.Arc
 		GenreLv1s:          genreLv1s(conditions.Genres, false),
 		ExcludedGenreLv1s:  genreLv1s(conditions.ExcludeGenres, true),
 		FreeOnly:           conditions.FreeOnly,
+		// 無効な種別を外すのは、番組の検索だけ。searchPrograms で入れる。
+		ExcludedChannelTypes: []string{},
 		// キーワードの絞り込みは、setKeywordPatterns で入れる。
 		KeywordPatterns:      []string{},
 		KeywordInName:        []bool{},
@@ -483,4 +489,20 @@ func pageInfo(edges []*model.ProgramEdge, hasNext, hasPrevious bool) *model.Page
 	}
 
 	return info
+}
+
+// disabledChannelTypes は、管理者が無効にしたチャンネル種別を返す (設計書 3.1)。
+func (r *Resolver) disabledChannelTypes(ctx context.Context) ([]string, error) {
+	types, err := r.queries.ListChannelTypes(ctx, true)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list channel types: %w", err)
+	}
+	disabled := []string{}
+	for i := range types {
+		if !types[i].Enabled {
+			disabled = append(disabled, types[i].Type)
+		}
+	}
+
+	return disabled, nil
 }

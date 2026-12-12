@@ -31,9 +31,10 @@ var ErrChannelTypeNotFound = errors.New("channel type not found")
 type ChannelTypeChanges struct {
 	DisplayName *string
 	SortOrder   *int
+	Enabled     *bool
 }
 
-// UpdateChannelType は、チャンネル種別 channelType の表示名と並び順を変え、変えた後の種別を返す (設計書 3.1、11.2)。
+// UpdateChannelType は、チャンネル種別 channelType の表示名、並び順、使うかどうかを変え、変えた後の種別を返す (設計書 3.1、11.2)。
 // 種別は、チューナーサーバーから EPG を取り込むときに足すので、ここでは足さない。
 func (s *Store) UpdateChannelType(
 	ctx context.Context, db Database, actor *audit.Actor, channelType string, changes *ChannelTypeChanges,
@@ -69,12 +70,15 @@ func (s *Store) UpdateChannelType(
 		if err != nil {
 			return fmt.Errorf("failed to lock the channel type: %w", err)
 		}
-		params := sqlc.UpdateChannelTypeParams{Type: channelType, DisplayName: current.DisplayName, SortOrder: current.SortOrder}
+		params := sqlc.UpdateChannelTypeParams{Type: channelType, DisplayName: current.DisplayName, SortOrder: current.SortOrder, Enabled: current.Enabled}
 		if name != nil {
 			params.DisplayName = *name
 		}
 		if order != nil {
 			params.SortOrder = *order
+		}
+		if changes.Enabled != nil {
+			params.Enabled = *changes.Enabled
 		}
 		if updated, err = q.UpdateChannelType(ctx, params); err != nil {
 			return fmt.Errorf("failed to update the channel type: %w", err)
@@ -88,6 +92,7 @@ func (s *Store) UpdateChannelType(
 			Summary: map[string]any{
 				"displayName": change(current.DisplayName, updated.DisplayName),
 				"sortOrder":   change(current.SortOrder, updated.SortOrder),
+				"enabled":     change(current.Enabled, updated.Enabled),
 			},
 			// 送信元は、操作者 (actor) に持たせる。
 			SourceIP:  netip.Addr{},
