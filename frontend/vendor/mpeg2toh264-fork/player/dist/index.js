@@ -105,7 +105,7 @@ class V {
     this.#e = e, this.mediaSource = new e(), this.managed = e === p, this.managed && (this.mediaSource.addEventListener(
       "startstreaming",
       this.#L
-    ), this.mediaSource.addEventListener("endstreaming", this.#T)), this.#r = new Promise((s) => {
+    ), this.mediaSource.addEventListener("endstreaming", this.#R)), this.#r = new Promise((s) => {
       this.mediaSource.addEventListener(
         "sourceopen",
         () => {
@@ -150,7 +150,7 @@ class V {
     this.#v || (this.#i = t);
   }
   /** Whether the first media is still being collected. Ends the hold when not. */
-  #A() {
+  #T() {
     if (this.#i === 0) return !1;
     const t = this.#n.filter((s) => !s.init);
     return (t.length > 0 ? t[t.length - 1].start - t[0].start : 0) < this.#i && !this.#M ? !0 : (this.#i = 0, !1);
@@ -189,7 +189,7 @@ class V {
       this.#L
     ), this.mediaSource.removeEventListener(
       "endstreaming",
-      this.#T
+      this.#R
     )), this.#t?.removeEventListener("updateend", this.#P), this.#t?.removeEventListener("error", this.#h), this.#t = null, this.#n = [], this.#p = 0, this.#E = [], this.#f.abandon(), this.#V(!0));
   }
   /** Tell the sink where playback has got to, so it can evict what is behind. */
@@ -218,7 +218,7 @@ class V {
       this.#V(!1);
       return;
     }
-    if (!(!e.init && this.#A())) {
+    if (!(!e.init && this.#T())) {
       if (this.#o !== null) {
         const s = this.#o;
         this.#o = null;
@@ -262,7 +262,7 @@ class V {
    * is taken until it asks. This is the whole point of the managed source: it
    * knows what the radio and the battery are doing and the page does not.
    */
-  #T = () => {
+  #R = () => {
     this.#l = !1, this.#w(), this.#F();
   };
   #h = () => {
@@ -366,8 +366,8 @@ class V {
     );
   }
 }
-const B = "" + new URL("assets/worker-CqZz86tO.js", import.meta.url).href, P = 5e-3, S = 5, H = 1 / (4 * S * S), v = 1e-3, y = 2e-3, b = P + y + v, c = 240, W = 30, G = 30, q = 250, z = 2e-6;
-class j {
+const B = "" + new URL("assets/worker-Bjpf07tH.js", import.meta.url).href, P = 5e-3, S = 5, H = 1 / (4 * S * S), v = 1e-3, y = 2e-3, b = P + y + v, c = 240, W = 30, G = 30, q = 250, j = 2e-6;
+class z {
   #e;
   /** Recent refresh times, a ring from `#oldest`, to average the period over. */
   #s = new Float64Array(c);
@@ -457,7 +457,7 @@ class j {
     this.#o = (this.#a(t) - this.#a(0)) / i, this.#n = 0;
   }
   #g(t, e) {
-    Math.abs(e - this.#p) < z || e !== 1 && t - this.#u < q || (this.#p = e, this.#u = t, this.#e(e));
+    Math.abs(e - this.#p) < j || e !== 1 && t - this.#u < q || (this.#p = e, this.#u = t, this.#e(e));
   }
 }
 const K = 0.05;
@@ -572,7 +572,7 @@ class Q {
     e("currentTime", {
       get: () => this.currentTime,
       set: (s) => this.#f(s)
-    }), e("paused", { get: () => this.#t }), e("play", { value: () => this.#D(), writable: !0 }), e("pause", { value: () => this.#A(), writable: !0 }), e("playbackRate", {
+    }), e("paused", { get: () => this.#t }), e("play", { value: () => this.#D(), writable: !0 }), e("pause", { value: () => this.#T(), writable: !0 }), e("playbackRate", {
       get: () => this.#E,
       set: (s) => this.#I(s)
     }), e("volume", {
@@ -590,7 +590,7 @@ class Q {
   /** Give the element its own media interface back, with the volume and speed it has now. */
   uninstall() {
     if (!this.#r) return;
-    this.#r = !1, this.#T();
+    this.#r = !1, this.#R();
     const t = this.#e;
     for (const e of X) delete t[e];
     this.#e.playbackRate = this.#E, this.#e.volume = this.#v, this.#e.muted = this.#i;
@@ -647,7 +647,7 @@ class Q {
    * the readyState the caller sets), paused, or at the end of the media.
    */
   soundStopped(t, e) {
-    this.#l = t, this.#a = !1, this.#T(), e && (this.#o = !0, this.#h("timeupdate"), this.#t || (this.#t = !0, this.#h("pause")), this.#h("ended"));
+    this.#l = t, this.#a = !1, this.#R(), e && (this.#o = !0, this.#h("timeupdate"), this.#t || (this.#t = !0, this.#h("pause")), this.#h("ended"));
   }
   /** Where the media begins, for a load whose first media is later than zero. */
   place(t) {
@@ -657,7 +657,7 @@ class Q {
     if (!Number.isFinite(t))
       throw new TypeError(`currentTime cannot be ${t}`);
     let e = Math.max(0, t);
-    Number.isFinite(this.#m) && (e = Math.min(e, this.#m)), this.#a = !1, this.#T(), this.#o = !1, this.#c = !0, this.#l = e, this.#h("seeking"), this.#h("timeupdate"), this.#s.seek(e);
+    Number.isFinite(this.#m) && (e = Math.min(e, this.#m)), this.#a = !1, this.#R(), this.#o = !1, this.#c = !0, this.#l = e, this.#h("seeking"), this.#h("timeupdate"), this.#s.seek(e);
   }
   async #D() {
     if (this.#o && this.#f(0), this.#t && (this.#t = !1, this.#h("play"), this.#n < 3 && this.#h("waiting")), !await this.#s.resume())
@@ -667,8 +667,8 @@ class Q {
       );
     this.#t || (this.#s.play(), this.#a && (this.#h("playing"), this.#L()));
   }
-  #A() {
-    this.#S = !1, this.#M++, !this.#t && (this.#l = this.currentTime, this.#a = !1, this.#t = !0, this.#T(), this.#s.pause(), this.#h("timeupdate"), this.#h("pause"));
+  #T() {
+    this.#S = !1, this.#M++, !this.#t && (this.#l = this.currentTime, this.#a = !1, this.#t = !0, this.#R(), this.#s.pause(), this.#h("timeupdate"), this.#h("pause"));
   }
   #I(t) {
     if (!(t >= M && t <= N))
@@ -695,7 +695,7 @@ class Q {
       $
     ));
   }
-  #T() {
+  #R() {
     this.#b !== null && (clearInterval(this.#b), this.#b = null);
   }
   /** Fire `type` on the element once the code that caused it has run, as a media element does. */
@@ -991,7 +991,7 @@ class bt extends EventTarget {
    * what it holds, starts another, and pictures of an older one are not
    * shown.
    */
-  #A = 0;
+  #T = 0;
   /** Where the last request for pictures of this epoch began. */
   #I = null;
   /**
@@ -1001,7 +1001,7 @@ class bt extends EventTarget {
   #N = null;
   #P = null;
   #L = null;
-  #T = null;
+  #R = null;
   /** Decode mode: the sound's way out, and the element's media interface. */
   #h = null;
   #y = null;
@@ -1056,7 +1056,7 @@ class bt extends EventTarget {
     const s = e.mediaSource ?? "auto";
     this.#s = s === "auto" ? O(e.preferManagedMediaSource) ? "worker" : "main" : s, this.video.addEventListener("seeking", this.#ut);
     for (const i of L)
-      this.video.addEventListener(i, this.#z);
+      this.video.addEventListener(i, this.#j);
     for (const i of I)
       this.video.addEventListener(i, this.#lt);
     e.deinterlace && (this.deinterlace = !0);
@@ -1132,7 +1132,7 @@ class bt extends EventTarget {
    * ratio, or null before the first one and where the element decodes them.
    */
   get codedSize() {
-    return this.#f ? this.#T : null;
+    return this.#f ? this.#R : null;
   }
   /**
    * The size the picture is shown at, after its sample aspect ratio, or
@@ -1185,7 +1185,7 @@ class bt extends EventTarget {
       try {
         !this.#i && this.#e.deinterlacer && (this.#i = this.#e.deinterlacer(this.video)), this.#i && (this.#i.videoTimeline = this.#g, this.#i.enabled = this.#b);
       } catch (t) {
-        this.#_("error", { error: f(t) });
+        this.#A("error", { error: f(t) });
       }
   }
   #mt(t, e, s) {
@@ -1241,10 +1241,10 @@ class bt extends EventTarget {
         this.#l = { resolve: u, reject: l };
       });
       return queueMicrotask(() => {
-        s === this.#t && this.#R(n);
+        s === this.#t && this.#_(n);
       }), o;
     }
-    !this.#f && this.#D && (this.#i?.destroy(), this.#i = null, this.#D = !1, this.#Q()), this.#L = null, this.#T = null, this.#I = null, this.#E = m(), this.#v = this.#E;
+    !this.#f && this.#D && (this.#i?.destroy(), this.#i = null, this.#D = !1, this.#Q()), this.#L = null, this.#R = null, this.#I = null, this.#E = m(), this.#v = this.#E;
     const r = this.#Mt(), a = new Promise((n, o) => {
       this.#l = { resolve: n, reject: o };
     });
@@ -1273,7 +1273,7 @@ class bt extends EventTarget {
         this.#Et(s);
       } catch (o) {
         return queueMicrotask(() => {
-          s === this.#t && this.#R(f(o));
+          s === this.#t && this.#_(f(o));
         }), a;
       }
       queueMicrotask(() => {
@@ -1285,11 +1285,11 @@ class bt extends EventTarget {
           type: "sound-port",
           id: s,
           port: n,
-          epoch: this.#A,
+          epoch: this.#T,
           at: 0
         },
         [n]
-      ), this.#P = setInterval(this.#z, 40);
+      ), this.#P = setInterval(this.#j, 40);
     }
     return a;
   }
@@ -1304,12 +1304,12 @@ class bt extends EventTarget {
         t === this.#t && this.#kt(r);
       },
       error: (r) => {
-        t === this.#t && this.#R(r);
+        t === this.#t && this.#_(r);
       },
       frame: (r) => {
         t === this.#t && this.#St(r);
       }
-    }), s = new j(
+    }), s = new z(
       (r) => e.control({ type: "adjust", ratio: r }),
       this.#K
     ), i = new Q(this.video, {
@@ -1319,7 +1319,7 @@ class bt extends EventTarget {
       },
       seek: (r) => this.#ht(r),
       rate: (r) => {
-        this.#yt(r), this.#z();
+        this.#yt(r), this.#j();
       },
       volume: (r) => e.control({ type: "volume", gain: r }),
       heard: () => e.clock.at(performance.now()),
@@ -1344,7 +1344,7 @@ class bt extends EventTarget {
    * sound and its first picture are in (`#startIfReady`).
    */
   #rt(t) {
-    this.#W = !1, this.#tt = t, this.#B = !1, this.#H = !1, this.#h.control({ type: "pause" }), this.#h.control({ type: "epoch", epoch: this.#A, at: t });
+    this.#W = !1, this.#tt = t, this.#B = !1, this.#H = !1, this.#h.control({ type: "pause" }), this.#h.control({ type: "epoch", epoch: this.#T, at: t });
   }
   /** The viewer moved the playhead, in decode mode: a new epoch from `time`. */
   #ht(t) {
@@ -1354,7 +1354,7 @@ class bt extends EventTarget {
       type: "seek",
       id: this.#t,
       time: t,
-      epoch: this.#A
+      epoch: this.#T
     });
   }
   /**
@@ -1378,7 +1378,7 @@ class bt extends EventTarget {
    */
   #nt(t) {
     const e = t.rendererStatus();
-    e.state === "failed" ? this.#R(
+    e.state === "failed" ? this.#_(
       new Error(`the decoded pictures cannot be shown: ${e.reason}`)
     ) : this.#G();
   }
@@ -1437,7 +1437,7 @@ class bt extends EventTarget {
   /** What the worklet says it is doing, for the element and the start. */
   #kt(t) {
     const e = this.#y;
-    if (!(!e || t.epoch !== this.#A))
+    if (!(!e || t.epoch !== this.#T))
       switch (t.state) {
         case "ready":
           if (this.#B) break;
@@ -1469,10 +1469,10 @@ class bt extends EventTarget {
   };
   /** Forget the pictures held and ask for the ones at the playhead. */
   #X() {
-    this.#A++, this.#I = null, this.#i?.decodedVideo?.reset(), this.#z();
+    this.#T++, this.#I = null, this.#i?.decodedVideo?.reset(), this.#j();
   }
   /** Ask for the pictures from the playhead to a little past it. */
-  #z = () => {
+  #j = () => {
     if (!this.#f) return;
     const t = this.video.currentTime;
     if (this.#I !== null && t < this.#I - K && this.#c !== "idle" && this.#c !== "error") {
@@ -1484,7 +1484,7 @@ class bt extends EventTarget {
     this.#r?.postMessage({
       type: "need",
       id: this.#t,
-      epoch: this.#A,
+      epoch: this.#T,
       from: t,
       until: e
     });
@@ -1492,12 +1492,12 @@ class bt extends EventTarget {
   /** Show a picture of the current run, and hand back one of an older run. */
   #bt(t, e) {
     const s = this.#i?.decodedVideo;
-    if (t !== this.#A || !s) {
+    if (t !== this.#T || !s) {
       this.#at(e.data);
       return;
     }
-    const i = this.#T;
-    (i?.width !== e.width || i?.height !== e.height) && (this.#T = { width: e.width, height: e.height });
+    const i = this.#R;
+    (i?.width !== e.width || i?.height !== e.height) && (this.#R = { width: e.width, height: e.height });
     const r = this.#L;
     (r?.width !== e.displayWidth || r?.height !== e.displayHeight) && (this.#L = {
       width: e.displayWidth,
@@ -1506,7 +1506,7 @@ class bt extends EventTarget {
     try {
       s.push(e);
     } catch (n) {
-      this.#_("error", { error: f(n) });
+      this.#A("error", { error: f(n) });
       return;
     }
     const a = e.interlaced ? e.repeatFirstField ? 3 : 2 : 1;
@@ -1528,7 +1528,7 @@ class bt extends EventTarget {
     if (!this.#S) {
       this.stop(), this.#S = !0, this.video.removeEventListener("seeking", this.#ut);
       for (const t of L)
-        this.video.removeEventListener(t, this.#z);
+        this.video.removeEventListener(t, this.#j);
       for (const t of I)
         this.video.removeEventListener(t, this.#lt);
       this.#i?.destroy(), this.#i = null, this.#r?.terminate(), this.#w?.close(), this.#w = null, this.#F = null, this.#r = null;
@@ -1548,7 +1548,7 @@ class bt extends EventTarget {
           type: "module"
         }
       );
-      t.onmessage = this.#Nt, t.onerror = (e) => this.#R(new Error(e.message || "the worker failed")), this.#r = t;
+      t.onmessage = this.#Nt, t.onerror = (e) => this.#_(new Error(e.message || "the worker failed")), this.#r = t;
     }
     return this.#r;
   }
@@ -1557,7 +1557,7 @@ class bt extends EventTarget {
     if (e.id === this.#t)
       switch (e.type) {
         case "handle":
-          e.managed && this.#ot(), this.video.srcObject = e.handle, this.#j("attached", m());
+          e.managed && this.#ot(), this.video.srcObject = e.handle, this.#z("attached", m());
           break;
         case "open":
           this.#wt(e.mimeCodec, e.data);
@@ -1580,7 +1580,7 @@ class bt extends EventTarget {
           this.#x("converting"), this.#Z(null);
           break;
         case "seekable":
-          this.#a = e.duration, this.#o?.setDuration(e.duration), this.#y?.setDuration(e.duration), this.#_("seekable", { duration: e.duration });
+          this.#a = e.duration, this.#o?.setDuration(e.duration), this.#y?.setDuration(e.duration), this.#A("seekable", { duration: e.duration });
           break;
         case "buffered":
           this.#y?.setBuffered(e.range);
@@ -1592,7 +1592,7 @@ class bt extends EventTarget {
           this.#bt(e.epoch, e.picture);
           break;
         case "pictures-end":
-          this.#f && e.epoch === this.#A && (this.#i?.decodedVideo?.finish(), this.#H || (this.#H = !0, this.#G()));
+          this.#f && e.epoch === this.#T && (this.#i?.decodedVideo?.finish(), this.#H || (this.#H = !0, this.#G()));
           break;
         case "no-aac-audio":
           this.#Lt();
@@ -1601,20 +1601,20 @@ class bt extends EventTarget {
           this.#gt(e.scans);
           break;
         case "services":
-          this.#_("services", e.services);
+          this.#A("services", e.services);
           break;
         case "origin":
-          this.#_("origin", { ticks: e.ticks });
+          this.#A("origin", { ticks: e.ticks });
           break;
         case "audio":
-          this.#k = e.audio, this.#_("audio", e.audio);
+          this.#k = e.audio, this.#A("audio", e.audio);
           break;
         case "private_stream_1":
         case "private_stream_2":
-          this.#_(e.type, e.stream);
+          this.#A(e.type, e.stream);
           break;
         case "mark":
-          this.#j(e.name, e.at);
+          this.#z(e.name, e.at);
           break;
         case "seek":
           this.#dt(e.time);
@@ -1622,14 +1622,19 @@ class bt extends EventTarget {
         case "hold":
           this.#m = e.seconds, this.#o?.holdStart(e.seconds);
           break;
+        case "rates": {
+          const { type: s, id: i, ...r } = e;
+          this.#A("rates", r);
+          break;
+        }
         case "progress":
-          this.#C = e.totalBytes === null, e.totalBytes === null && this.#y?.setDuration(Number.POSITIVE_INFINITY), this.#_("progress", {
+          this.#C = e.totalBytes === null, e.totalBytes === null && this.#y?.setDuration(Number.POSITIVE_INFINITY), this.#A("progress", {
             bytesRead: e.bytesRead,
             totalBytes: e.totalBytes
           });
           break;
         case "stats":
-          this.#_("stats", e.stats);
+          this.#A("stats", e.stats);
           break;
         case "blocked":
           this.#x(e.blocked ? "buffer-full" : "converting");
@@ -1641,7 +1646,7 @@ class bt extends EventTarget {
           this.#x("completed"), this.#s === "worker" && this.#J();
           break;
         case "error":
-          this.#R(new Error(e.message));
+          this.#_(new Error(e.message));
           break;
       }
   };
@@ -1652,7 +1657,7 @@ class bt extends EventTarget {
     try {
       i = this.#o ?? this.#At(s), i.holdStart(this.#m);
     } catch (r) {
-      this.#R(f(r));
+      this.#_(f(r));
       return;
     }
     i.open(t, e).then(
@@ -1661,7 +1666,7 @@ class bt extends EventTarget {
       // append filled the queue on its own.
       () => i.ready().then(() => this.#ct(s, { type: "flow", id: s, ready: !0 })),
       (r) => {
-        s === this.#t && this.#R(f(r));
+        s === this.#t && this.#_(f(r));
       }
     );
   }
@@ -1672,16 +1677,16 @@ class bt extends EventTarget {
       maxAheadSeconds: this.#e.maxAheadSeconds ?? 8,
       keepBehindSeconds: this.#e.keepBehindSeconds ?? 10,
       seek: (s) => this.#dt(s),
-      onMark: (s) => this.#j(s, m()),
+      onMark: (s) => this.#z(s, m()),
       onReadyChange: (s) => this.#ct(t, { type: "flow", id: t, ready: s }),
       onBlocked: (s) => {
         t === this.#t && this.#x(s ? "buffer-full" : "converting");
       },
       onError: (s) => {
-        t === this.#t && this.#R(s);
+        t === this.#t && this.#_(s);
       }
     });
-    return this.#o = e, this.#n = URL.createObjectURL(e.mediaSource), e.managed ? this.#Tt(this.#n) : this.video.src = this.#n, this.#j("attached", m()), this.#a !== null && e.setDuration(this.#a), e;
+    return this.#o = e, this.#n = URL.createObjectURL(e.mediaSource), e.managed ? this.#Tt(this.#n) : this.video.src = this.#n, this.#z("attached", m()), this.#a !== null && e.setDuration(this.#a), e;
   }
   /**
    * Put a Managed Media Source on the element, which takes more than a `src`.
@@ -1713,7 +1718,7 @@ class bt extends EventTarget {
         t === this.#t && this.#J();
       },
       (s) => {
-        t === this.#t && this.#R(f(s));
+        t === this.#t && this.#_(f(s));
       }
     );
   }
@@ -1752,7 +1757,7 @@ class bt extends EventTarget {
     }));
   };
   #lt = (t) => {
-    this.#c !== "idle" && (this.#j(t.type, m()), t.type === "waiting" && !this.#f && this.#_t());
+    this.#c !== "idle" && (this.#z(t.type, m()), t.type === "waiting" && !this.#f && this.#_t());
   };
   /**
    * Move the playhead over a hole in the media, where playback has stopped at
@@ -1792,10 +1797,10 @@ class bt extends EventTarget {
    * reading the two contexts share; what a caller wants is how long it waited,
    * which is measured from here.
    */
-  #j(t, e) {
+  #z(t, e) {
     if (this.#E === 0) return;
     const s = e - this.#E, i = Math.max(0, e - this.#v);
-    this.#v = Math.max(this.#v, e), this.#_("timing", { name: t, sinceLoad: s, sincePrevious: i });
+    this.#v = Math.max(this.#v, e), this.#A("timing", { name: t, sinceLoad: s, sincePrevious: i });
   }
   #Dt(t) {
     const e = this.video.buffered;
@@ -1836,13 +1841,13 @@ class bt extends EventTarget {
    */
   #Lt() {
     if (!this.#f) {
-      this.#R(
+      this.#_(
         new Error("the worker refused to decode a load it passes through")
       );
       return;
     }
     if (!this.#e.passthrough) {
-      this.#R(
+      this.#_(
         new Error(
           "the video cannot be decoded because the stream has no AAC sound, which decoding needs, and passthrough is off"
         )
@@ -1857,17 +1862,17 @@ class bt extends EventTarget {
     const t = this.#f;
     this.#f = !1, t && this.#i?.decodedVideo?.reset(), this.#$(), this.#o?.close(), this.#o = null, this.#h?.close(), this.#h = null, this.#O && (this.#K = this.#O.drift), this.#O = null, this.#y?.uninstall(), document.removeEventListener("visibilitychange", this.#et), this.#y = null, this.#n && URL.revokeObjectURL(this.#n), this.#n = null, this.#p?.remove(), this.#p = null, this.#u && (this.video.disableRemotePlayback = !1, this.#u = !1), this.video.removeAttribute("src"), this.video.srcObject = null, this.video.load();
   }
-  #R(t) {
-    this.#pt(), this.#x("error"), this.#Z(t), this.#_("error", { error: t });
+  #_(t) {
+    this.#pt(), this.#x("error"), this.#Z(t), this.#A("error", { error: t });
   }
   #Z(t) {
     const e = this.#l;
     e && (this.#l = null, t ? e.reject(t) : e.resolve());
   }
   #x(t) {
-    this.#c !== t && (this.#c = t, this.#_("statechange", { state: t }));
+    this.#c !== t && (this.#c = t, this.#A("statechange", { state: t }));
   }
-  #_(t, e) {
+  #A(t, e) {
     this.dispatchEvent(new CustomEvent(t, { detail: e }));
   }
 }

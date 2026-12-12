@@ -1,5 +1,13 @@
+import type { BroadcastRatesSnapshot } from './broadcastRates';
 import { Button, Group, ScrollArea, Stack, Text } from '@mantine/core';
-import { useEffect, useEffectEvent, useRef, useState, type PointerEvent } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type PointerEvent,
+  type RefObject,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useSubscription } from 'react-relay';
 import type { TFunction } from 'i18next';
@@ -28,7 +36,11 @@ import {
   type TransportCounts,
   type TsPlayerReading,
 } from './streamMeter';
-import { broadcastDelaySeconds, type BroadcastClockSample } from './broadcastDelay';
+import {
+  broadcastDelaySeconds,
+  browserClockSample,
+  type BroadcastClockSample,
+} from './broadcastDelay';
 import type { LiveCatchUp } from './liveCatchUp';
 import type { LiveBufferStatus } from './liveBuffer';
 import type { VideoLag } from './useVideoLag';
@@ -51,6 +63,7 @@ export function useStreamMeter(routeKey: string | null) {
     meter,
     onReading: (reading: TsPlayerReading) => meter.feedTs(Date.now(), reading),
     onSegment: (segment: HlsSegment) => meter.feedSegment(Date.now(), segment),
+    onBroadcastRates: (rates: BroadcastRatesSnapshot) => meter.feedBroadcast(Date.now(), rates),
   };
 }
 
@@ -72,6 +85,8 @@ type Snapshot = {
   fps: number | null;
   // delay は、映しているフレームが放送から遅れている秒数 (#1515)。出せなければ null。
   delay: number | null;
+  // browserKinds は、ブラウザが受け取った TS から数えた放送の内訳 (#2665)。数えていなければ null。
+  browserKinds: KindBitrates | null;
   // liveBuffer は、ライブの低遅延モードの制御の様子 (#1514)。制御していなければ null。
   liveBuffer: LiveBufferStatus | null;
   // videoLag は、映像だけの遅れと飛び直しの様子 (#1513)。計測していなければ null。
@@ -131,6 +146,10 @@ type Props = {
   // tenban は放送のストリームを別に開かない (#2665)。kyusuPreset が null か、渡さなければ、tenban がストリームを開いて数えた内訳を購読する。
   kyusuPreset?: string | null;
   kyusuAudio?: KyusuAudio;
+  // browserRates は、ブラウザが TS を受け取る経路 (ブラウザの中で変換する経路と decode の経路) で渡す (#2665)。渡せば、放送の内訳と時計を、
+  // ブラウザが受け取った TS から数えたもの (meter.broadcast) にし、tenban から購読しない。clock が偽なら (タイムシフトのバッファの再生)、
+  // 放送の時計は使わない。serverOffset は、tenban の時計から端末の時計を引いた量 (ミリ秒)。
+  browserRates?: { clock: boolean; serverOffset: RefObject<number | null> };
   // recordedKinds は、録画の、PID の種類ごとの平均のビットレート (#1156)。分からなければ null。
   recordedKinds?: KindBitrates | null;
   // liveCatchUp は、ライブの低遅延モードの制御 (#1514)。渡せば、目標量と保存した下限などを出し、下限を破棄するボタンを出す。
@@ -157,6 +176,7 @@ export function StreamInfo({
   serviceId,
   kyusuPreset = null,
   kyusuAudio = 1,
+  browserRates,
   recordedKinds,
   liveCatchUp,
   videoLag,
@@ -171,10 +191,30 @@ export function StreamInfo({
   const readLiveBuffer = useEffectEvent(() => liveCatchUp?.status() ?? null);
   const readVideoLag = useEffectEvent(() => videoLag?.status() ?? null);
   const readNetwork = useEffectEvent(() => network?.status() ?? null);
+  const readBrowserRates = useEffectEvent(() => browserRates);
   useEffect(() => {
     const frames: FrameCount[] = [];
+    // browserKinds は、最後に出せたブラウザの内訳。区間を計測できなかった回 (シークの直後など) は、前の値を出し続ける。
+    let browserKinds: KindBitrates | null = null;
     const update = () => {
       const now = Date.now();
+      const browser = readBrowserRates();
+      if (browser === undefined) {
+        browserKinds = null;
+      } else {
+        const counted = meter.broadcast;
+        const bps = counted?.rates.bps ?? null;
+        if (counted === null) {
+          browserKinds = null;
+        } else if (bps !== null) {
+          browserKinds = bps;
+        }
+        clock.current =
+          browser.clock && counted !== null && counted.rates.clock !== null
+            ? // 「放送から」は同じ時計どうしの差なので、ずれを計測する前は 0 としてよい。
+              browserClockSample(counted.rates.clock, counted.at, browser.serverOffset.current ?? 0)
+            : null;
+      }
       const quality = media?.getVideoPlaybackQuality?.();
       if (media !== null && quality !== undefined && !media.paused) {
         const next = { frames: quality.totalVideoFrames, time: media.currentTime };
@@ -202,6 +242,7 @@ export function StreamInfo({
         video: media === null ? null : readVideoStats(media),
         fps: first === undefined || last === undefined ? null : frameRate(first, last),
         delay: delayOf(media, meter.mediaOrigin, clock.current, now),
+        browserKinds,
         liveBuffer: readLiveBuffer(),
         videoLag: readVideoLag(),
         network: readNetwork(),
@@ -215,8 +256,9 @@ export function StreamInfo({
 
   // live は、tenban から届いた放送の内訳。購読していないか、まだ届いていなければ null。
   const [live, setLive] = useState<LiveRates | null>(null);
-  const kinds: KindBitrates | null =
-    live !== null
+  // ブラウザが数える経路に替えたら、購読をやめる前に届いた tenban の内訳は使わない。
+  const liveKinds: KindBitrates | null =
+    live !== null && browserRates === undefined
       ? {
           video: live.videoBps,
           audio: live.audioBps,
@@ -224,7 +266,8 @@ export function StreamInfo({
           psi: live.psiBps,
           unknown: live.unknownBps,
         }
-      : (recordedKinds ?? null);
+      : (snapshot?.browserKinds ?? null);
+  const kinds: KindBitrates | null = liveKinds ?? recordedKinds ?? null;
   const stats = snapshot?.video ?? null;
   const liveBuffer = snapshot?.liveBuffer ?? null;
   const lag = snapshot?.videoLag ?? null;
@@ -326,7 +369,7 @@ export function StreamInfo({
           </Text>
           {!averaged && <Sparkline values={snapshot?.history ?? []} />}
         </div>
-        {serviceId !== undefined && (
+        {serviceId !== undefined && browserRates === undefined && (
           <LiveRatesSubscriber
             serviceId={serviceId}
             kyusuPreset={kyusuPreset}
@@ -348,7 +391,7 @@ export function StreamInfo({
         {kinds !== null && (
           <div>
             <Text size="xs" c="dimmed">
-              {live !== null
+              {liveKinds !== null
                 ? t('player.streamInfo.breakdownLive')
                 : t('player.streamInfo.breakdownRecorded')}
             </Text>

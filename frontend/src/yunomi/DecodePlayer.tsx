@@ -1,3 +1,4 @@
+import type { BroadcastRatesSnapshot } from './broadcastRates';
 import { type ReactNode, type RefObject, useEffect, useRef, useInsertionEffect } from 'react';
 
 import { decodedAudioTracks, type PlayerAudioTracks } from './audio';
@@ -49,6 +50,8 @@ type Props = {
   onResume?: () => void;
   // onAudio は、番組の音声と、聞いているものが変わったら呼ぶ (#2165)。
   onAudio?: (tracks: PlayerAudioTracks | null) => void;
+  // onBroadcastRates は、読んだ TS から数えた放送の内訳と放送の時計を、1 秒ごとに受け取る (#2665)。
+  onBroadcastRates?: (rates: BroadcastRatesSnapshot) => void;
   // keepPaused は、読み直す前に利用者が一時停止していたら、読み直しても止まったまま待つかどうか (#2565)。
   // 録画の再生で、止めたままシークしたときに、勝手に再生を始めない。ライブは、読み直したら再生する。
   keepPaused?: boolean;
@@ -77,6 +80,7 @@ export function DecodePlayer({
   onFallback,
   onResume,
   onAudio,
+  onBroadcastRates,
   audio = null,
   keepPaused = false,
   overlay,
@@ -102,6 +106,7 @@ export function DecodePlayer({
     onFallback,
     onResume,
     onAudio,
+    onBroadcastRates,
   });
   // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
   useInsertionEffect(() => {
@@ -114,6 +119,7 @@ export function DecodePlayer({
       onFallback,
       onResume,
       onAudio,
+      onBroadcastRates,
     };
   });
   // 映像の拡大 (#1654、#2276) と擬似 HDR (#1656) は、変換の経路と同じ端末ごとの設定で決める。
@@ -225,6 +231,13 @@ export function DecodePlayer({
     };
     const onMessage = (event: MessageEvent<FromDecodeWorker>) => {
       const message = event.data;
+      if (message.type === 'rates') {
+        if (message.load === media.currentLoad) {
+          handlers.current.onBroadcastRates?.(message.rates);
+        }
+
+        return;
+      }
       if (message.type === 'fallback') {
         if (message.load === media.currentLoad) {
           handlers.current.onFallback?.(message.reason);

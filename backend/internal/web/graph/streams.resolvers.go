@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"time"
 
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
@@ -19,6 +20,16 @@ func (r *mutationResolver) RevokeStreamURL(ctx context.Context, id string) (bool
 // Transcoding is the resolver for the transcoding field.
 func (r *queryResolver) Transcoding(ctx context.Context) (*model.Transcoding, error) {
 	return r.transcoding(ctx)
+}
+
+// ServerTime is the resolver for the serverTime field.
+func (r *queryResolver) ServerTime(ctx context.Context) (*time.Time, error) {
+	now, err := r.serverTime(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return &now, nil
 }
 
 // IssuedStreamUrls is the resolver for the issuedStreamUrls field.

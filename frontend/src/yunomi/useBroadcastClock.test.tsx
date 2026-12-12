@@ -71,3 +71,49 @@ test('サービスがなければ、購読しない', () => {
   renderHook(() => useBroadcastClock(null, null, meter, '720p', 1), { wrapper });
   expect(subscribed).toEqual([]);
 });
+
+// ブラウザが TS を受け取る経路では、tenban から購読せず、ブラウザが受け取った TS から数えた時計を使うことを確認する (#2665)。
+// 端末の時計が tenban の時計からずれていても、放送からの遅れは変わらず、実況のコメントと比較する今の時刻は tenban の時計になる。
+test('ブラウザが TS を受け取る経路では、購読せず、ブラウザで数えた時計を tenban の時計に直して使う', () => {
+  vi.useFakeTimers({ now: 1_000_000 });
+  try {
+    const { subscribed, wrapper } = setup();
+    const counted = {
+      mediaOrigin: 90_000 * 100,
+      broadcast: {
+        // PCR 100 秒を、端末の時計で 999_000 ミリ秒に受け取った。
+        rates: { clock: { pcr: 100, receivedAt: 999_000 } },
+        at: 999_500,
+      },
+    } as StreamMeter;
+    const media = { currentTime: 0 } as Parameters<typeof useBroadcastClock>[1];
+    // tenban の時計は、端末の時計より 5 秒進んでいる。
+    const offset = { current: 5_000 };
+    const { result } = renderHook(
+      () => useBroadcastClock('U2VydmljZTox', media, counted, null, 1, offset),
+      { wrapper },
+    );
+
+    expect(subscribed).toEqual([]);
+    // 映しているフレームは PCR 100 秒の位置で、それを受け取ったのは 1 秒前。
+    expect(result.current()).toEqual({ delay: 1, serverNow: 1_005_000 });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// ずれを計測する前に端末の時計をそのまま使うと、端末の時計のずれの分だけコメントが場面とずれる。
+test('ブラウザが TS を受け取る経路で、tenban の時計とのずれを計測する前は、時計を使わない', () => {
+  const { wrapper } = setup();
+  const counted = {
+    mediaOrigin: 90_000 * 100,
+    broadcast: { rates: { clock: { pcr: 100, receivedAt: 999_000 } }, at: 999_500 },
+  } as StreamMeter;
+  const media = { currentTime: 0 } as Parameters<typeof useBroadcastClock>[1];
+  const { result } = renderHook(
+    () => useBroadcastClock('U2VydmljZTox', media, counted, null, 1, { current: null }),
+    { wrapper },
+  );
+
+  expect(result.current()).toBeNull();
+});

@@ -115,6 +115,15 @@ func (r *Resolver) streamResource(ctx context.Context, target string) (*streamTa
 	}
 }
 
+// serverTime は、tenban の今の時刻を返す (#2665)。
+func (r *Resolver) serverTime(ctx context.Context) (time.Time, error) {
+	if _, err := viewer(ctx); err != nil {
+		return time.Time{}, err
+	}
+
+	return r.clock.Now(), nil
+}
+
 // transcoding は、サーバー側でのトランスコードを使えるかと、選べる画質を返す (設計書 7.1)。
 // kyusu は、トランスコードできるときだけ登録簿に載るので、生きている kyusu がいれば使えるとみなす。
 func (r *Resolver) transcoding(ctx context.Context) (*model.Transcoding, error) {

@@ -35,3 +35,19 @@ export function broadcastDelaySeconds(
 
   return (serverNow - broadcastAt) / 1_000;
 }
+
+// browserClockSample は、ブラウザが受け取った TS から作った PCR と受け取った時刻の組 pair を、tenban の時計に直した放送の時計にする (#2665)。
+// pair.receivedAt と at (組が画面に届いた時刻) は端末の時計なので、offset (tenban の時計から端末の時計を引いた量、ミリ秒) を足す。
+// 放送からの遅れは同じ時計どうしの差なので、offset によらない。実況のコメントの時刻と比較する「サーバーの今の時刻」が、tenban の時計になる。
+export function browserClockSample(
+  pair: { pcr: number; receivedAt: number },
+  at: number,
+  offset: number,
+): BroadcastClockSample {
+  return {
+    pcr: pair.pcr,
+    receivedAt: pair.receivedAt + offset,
+    serverTime: at + offset,
+    arrivedAt: at,
+  };
+}

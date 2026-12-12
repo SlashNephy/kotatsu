@@ -72,6 +72,7 @@ import { ExternalStreamURL } from '../streams/ExternalStreamURL';
 import { runCommand, type PlayerCommands } from './commands';
 import { useCapture } from './PlayerTools';
 import { StreamInfo, type StreamAudio, useStreamMeter } from './StreamInfo';
+import { useServerClockOffset } from './serverClock';
 import { useBroadcastClock } from './useBroadcastClock';
 import { browserStorage } from './volume';
 import { usePlaybackReporter } from '../animeRecords/usePlaybackReporter';
@@ -458,7 +459,8 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   }, [drains, route.kind, disconnection]);
   // streamMeter は、右のカラムの「情報」に出す、届いた映像のビットレートと放送の形式を保持する (#828)。
   // タイムシフトのバッファは測れないので、バッファへ移ったときと、放送中の位置へ戻ったときに、それまでの分を破棄する。
-  const streamMeter = useStreamMeter(`${playback.current}:${timeshift.behind}`);
+  // 局を替えても、前の局の様子を出し続けないよう、局も含める。
+  const streamMeter = useStreamMeter(`${serviceId}:${playback.current}:${timeshift.behind}`);
   // 局を変えたら、音ずれ補正を戻す。
   useResetAudioDelayOnChannel(serviceId);
   // captionEntries は、字幕の履歴 (#450)。局を変えたら、画面ごと作り直すので破棄する。
@@ -532,6 +534,10 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   // kyusu の経路でライブの端を見ている間は、放送の内訳と時計を、見ているセッションの kyusu が数えたものにする (#2665)。
   // タイムシフトのバッファを再生している間は、kyusu のライブのセッションを読んでいないので、tenban が数えたものにする。
   const kyusuPreset = route.kind === 'kyusu' && !timeshift.behind ? route.preset : null;
+  // ブラウザが TS を受け取る経路 (ブラウザの中で変換する経路と decode の経路) では、放送の内訳と時計を、ブラウザが受け取った TS から数え、
+  // tenban にストリームを別に開かせない (#2665)。実況のコメントの時刻と比較するため、tenban の時計とのずれを計測する。
+  const browserRates = route.kind === 'convert' || route.kind === 'decode';
+  const serverOffset = useServerClockOffset(browserRates);
   // 実況のコメントは、ライブの端を見ている間、放送の時計で場面に合わせる (#1515)。kyusu の経路も、ライブのセグメントは放送の PTS のままなので合わせられる。
   const broadcast = useBroadcastClock(
     jikkyoEnabled && channelId !== null && visible && !timeshift.behind ? serviceId : null,
@@ -539,6 +545,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     streamMeter.meter,
     kyusuPreset,
     audio.kyusuAudio,
+    browserRates ? serverOffset : null,
   );
   const jikkyo = useLiveJikkyo(
     jikkyoEnabled ? channelId : null,
@@ -955,6 +962,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
             streamMeter.onReading(reading);
             adaptive.network.onReading(reading);
           }}
+          onBroadcastRates={streamMeter.onBroadcastRates}
           audio={audio.playerAudio}
         />
       )}
@@ -973,6 +981,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
           onCaptionText={onCaptionText}
           onLoaded={onLoaded}
           onFallback={adaptive.decodeFallback}
+          onBroadcastRates={streamMeter.onBroadcastRates}
           onAudio={audio.onAudio}
           audio={audio.playerAudio}
           overlay={
@@ -1251,6 +1260,10 @@ export function LivePlayer({ source }: { source: LiveSource }) {
                       serviceId={serviceId}
                       kyusuPreset={kyusuPreset}
                       kyusuAudio={audio.kyusuAudio}
+                      // タイムシフトのバッファを再生している間は、内訳はバッファの TS のものを出し、放送の時計は使わない。
+                      {...(browserRates
+                        ? { browserRates: { clock: !timeshift.behind, serverOffset } }
+                        : {})}
                       liveCatchUp={liveCatchUp}
                       // タイムシフトのバッファは、プレイヤーが先まで読むので測れない。平均も分からないので出さない。
                       {...(timeshift.behind ? { average: null } : {})}
