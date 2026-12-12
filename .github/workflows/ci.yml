@@ -141,9 +141,91 @@ jobs:
             backend/coverage.html
           retention-days: 7
 
+  # -ffmpeg のイメージと同じ FFmpeg (と tsreadex、whisper.cpp) で、Kotatsu が FFmpeg を使う経路のテストを流す (#2756)。
+  # -ffmpeg のイメージの FFmpeg は docker/ffmpeg/components に書いた部品だけを組み込む。使い始めたフィルターなどを書き忘れると、
+  # そのイメージでだけ動かなくなる (#2752)。smoke-os で入れる FFmpeg はすべての部品を持つので、この抜けは見つからない。
+  # 開発用のイメージ (dev) は同じ runtime のステージから作るので、その中でテストを流す。runtime までの層は、image.yml が main で
+  # 書いた ffmpeg のイメージのキャッシュを読んで使う。キャッシュは書かない (image.yml と同じく、リポジトリの上限を超えないため)。
+  # FFmpeg を使う経路には DB を使うジョブのテストもあるので、DB も立てる。kyusu のテストは tsreadex も使うので、ここでだけ流れる。
+  test-ffmpeg:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    name: test (ffmpeg)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e # renovate: latest
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v4.4.1
+      # コンテナの中で書くキャッシュとソースのマウントが、ランナーのユーザーの持ち物になるよう、イメージを同じ UID と GID で作る。
+      # 日付は image.yml と同じ値にして、Debian のパッケージを上げる層 (runtime) のキャッシュを使う。
+      - id: build-args
+        run: |
+          echo "uid=$(id -u)" >> "$GITHUB_OUTPUT"
+          echo "gid=$(id -g)" >> "$GITHUB_OUTPUT"
+          echo "apt-upgrade-date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          target: dev
+          platforms: linux/amd64
+          load: true
+          tags: kotatsu-dev
+          build-args: |
+            UID=${{ steps.build-args.outputs.uid }}
+            GID=${{ steps.build-args.outputs.gid }}
+            APT_UPGRADE_DATE=${{ steps.build-args.outputs.apt-upgrade-date }}
+          cache-from: type=gha,scope=ffmpeg
+      - uses: $/.github/actions/go-cache
+        with:
+          name: ${{ github.job }}
+      # shell を書くと pipefail が付き、tee に渡した go test が落ちたときにステップも落ちる。
+      - name: Test the FFmpeg paths
+        timeout-minutes: 15
+        shell: bash
+        env:
+          KOTATSU_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable
+        run: |
+          docker run --rm --entrypoint ffmpeg kotatsu-dev -hide_banner -version | sed -n 1p
+          # モジュールとビルドのキャッシュは、go-cache が復元したランナーのものを使う。DB にはホストのネットワークでつなぐ。
+          # CI を渡し、DB の接続先がなければ、DB を使うテストを飛ばさずに落とす (databasetest.MustRunInCI)。
+          mkdir -p "$HOME/go/pkg/mod" "$HOME/.cache/go-build"
+          # 飛んだテストの理由を見分けるため、-json で受ける。ログには -v と同じ出力とビルドのエラー (build-output) を出す。
+          docker run --rm --network host -e CI -e KOTATSU_TEST_DATABASE_URL \
+            -v "$GITHUB_WORKSPACE:/src" -v "$HOME/go/pkg/mod:/go/pkg/mod" -v "$HOME/.cache/go-build:/go/cache" -w /src/backend \
+            kotatsu-dev exec -- go test -json ./internal/usecase/thumbnail/... ./internal/usecase/transcode/... ./internal/usecase/cmdetect/... \
+            ./internal/usecase/autocaption/... ./internal/usecase/kyusu/... \
+            | tee "$RUNNER_TEMP/ffmpeg-tests.json" | jq -j 'select(.Action == "output" or .Action == "build-output") | .Output'
+          # このイメージには FFmpeg、ffprobe、tsreadex があるので、それらが見つからずに飛んだテストがあれば、確認したつもりで確認していないので落とす。
+          # GPU のエンコーダー (NVENC、QSV、VAAPI) を使うテストは、ランナーに GPU がないので飛んでよい。
+          skipped="$(jq -rs '
+            [.[] | select(.Action == "skip" and .Test != null) | "\(.Package) \(.Test)"] as $skipped
+            | [.[] | select(.Action == "output" and .Test != null and (.Output | test("is not installed"))) | "\(.Package) \(.Test)"]
+            | unique | map(select(IN($skipped[]))) | .[]' "$RUNNER_TEMP/ffmpeg-tests.json")"
+          if [ -n "$skipped" ]; then
+            echo "::error::Some tests were skipped because a tool was not found in the dev image"
+            echo "$skipped"
+            exit 1
+          fi
+
   # Linux 以外の配布先 (Windows、macOS) でも、DB を使わないテストを動かす (#1099)。
   # DB のサービスコンテナーは Linux のランナーでしか動かないので、DB を使うテストは飛ばす。FFmpeg と tsreadex を使うテストも、ないので飛ばす。
-  # FFmpeg を使うテストは、smoke-os で FFmpeg を入れて流す (#1523)。
+  # FFmpeg を使うテストは、test-ffmpeg が -ffmpeg のイメージと同じ FFmpeg で、smoke-os が FFmpeg を入れて流す (#1523、#2756)。
   # macOS のテストは、smoke-os の macOS のジョブの中で流す (#1691)。macOS (arm64) のランナーは空きがないと 15 分で取り消されるので、
   # 取る回数を 1 回に減らす。
   test-os:
@@ -488,8 +570,8 @@ jobs:
           EXPECTED_COMMIT: ${{ github.sha }}
         run: scripts/ci-smoke-archive.sh "$(ls "$ARCHIVES"/kotatsu_*_"$ARCHIVE")" "$ARCHIVES/smoke-assets.txt"
       # FFmpeg を入れ、Kotatsu が FFmpeg を使う経路 (代表画像、CM の区間の見分け、録画の変換、MP4 のチャプター) のテストを流す (#1523)。
-      # 配布するアーカイブには FFmpeg を同梱しないので、利用者と同じく、OS のパッケージ管理で入れたものを使う。ほかのジョブには FFmpeg がなく、
-      # これらのテストは飛ぶので、ここが FFmpeg を使う経路を本物の FFmpeg で確認する唯一の場になる。必須のチェックではないので、
+      # 配布するアーカイブには FFmpeg を同梱しないので、利用者と同じく、OS のパッケージ管理で入れたものを使う。-ffmpeg のイメージの
+      # FFmpeg では test-ffmpeg が流すので、ここは Windows と macOS の FFmpeg で確認する場になる。必須のチェックではないので、
       # 落ちても PR を止めない。DB を使うテストは、test-os と同じく飛ばす。
       - name: Install FFmpeg
         if: ${{ !cancelled() }}
@@ -749,6 +831,7 @@ jobs:
     needs:
       - changes
       - test
+      - test-ffmpeg
       - test-os
       - lint
       - deploy

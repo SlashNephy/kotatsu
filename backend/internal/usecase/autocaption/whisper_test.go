@@ -200,7 +200,6 @@ func TestNewVAD(t *testing.T) {
 		dataDir string
 		wantErr error
 	}{
-		{name: "既定の場所にコマンドがなければ使わない", cfg: config.Captions{VADCommand: "", VADModel: ""}, dataDir: data, wantErr: autocaption.ErrVADNotPlaced},
 		{name: "既定の場所にモデルがなければ使わない", cfg: config.Captions{VADCommand: "", VADModel: ""}, dataDir: t.TempDir(), wantErr: autocaption.ErrVADNotPlaced},
 		{name: "設定に書いたコマンドがなければ設定の誤り", cfg: config.Captions{VADCommand: filepath.Join(data, "missing"), VADModel: placed}, dataDir: data, wantErr: autocaption.ErrNotConfigured},
 		{name: "設定に書いたモデルがなければ設定の誤り", cfg: config.Captions{VADCommand: selfCommand(t), VADModel: filepath.Join(data, "missing.bin")}, dataDir: data, wantErr: autocaption.ErrNotConfigured},
@@ -220,6 +219,19 @@ func TestNewVAD(t *testing.T) {
 			assert.NotNil(t, vad)
 		})
 	}
+}
+
+// TestNewVADCommandNotPlaced は、既定の場所にコマンドがなければ、モデルを置いていても VAD を使わないことを確認する。
+// 開発用のイメージ (dev) のように、コマンドが PATH にある環境でも確認できるよう、PATH を空のディレクトリにする (#2756)。
+// 環境変数を変えるので、ほかのテストと並べて動かさない。
+func TestNewVADCommandNotPlaced(t *testing.T) {
+	data := t.TempDir()
+	writeModel(t, data, autocaption.DefaultVADModelPath)
+	t.Setenv("PATH", t.TempDir())
+
+	vad, err := autocaption.NewVAD(&config.Captions{VADCommand: "", VADModel: ""}, data, nil)
+	require.ErrorIs(t, err, autocaption.ErrVADNotPlaced)
+	assert.Nil(t, vad)
 }
 
 // TestWhisperTranscribeFails は、whisper-cli が失敗したら、標準エラー出力の末尾を添えて返すことを確認する。
