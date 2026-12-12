@@ -109,7 +109,7 @@ type Props = {
   onNavigate?: () => void;
 };
 
-// SiteSearchResults は、ヘッダーの検索の結果 (設計書 10.3)。番組、録画、録画予約、視聴予約、録画のルール、視聴ルールの順に、
+// SiteSearchResults は、ヘッダーの検索の結果 (設計書 10.3)。録画、録画のルール、視聴ルール、録画予約、視聴予約、番組の順に、
 // 種類ごとに見出しを付けて並べる。ヘッダーのポップオーバーと、検索の結果の画面 (/find) で使う。
 // 番組と視聴予約は、検索の結果の画面で番組の詳細を開く。録画予約は、ホームと同じく番組表でその番組を開く。
 export function SiteSearchResults({ search, compact = false, onNavigate }: Props) {
@@ -120,31 +120,6 @@ export function SiteSearchResults({ search, compact = false, onNavigate }: Props
   const programDetail = (programId: string) => ({ q, program: programId });
 
   const sections = [
-    {
-      key: 'programs',
-      title: t('search.site.programs'),
-      count: data.programs.edges.length,
-      more: data.programs.pageInfo.hasNextPage,
-      all: (props: LinkProps) => (
-        <Link
-          {...props}
-          to="/search"
-          state={startSearchState()}
-          search={{ conditions: { keywords } }}
-          onClick={onNavigate}
-        />
-      ),
-      rows: data.programs.edges.map(({ node }) => (
-        <Row
-          key={node.id}
-          link={(props) => (
-            <Link {...props} to="/find" search={programDetail(node.id)} onClick={onNavigate} />
-          )}
-          title={<ProgramTitle name={node.name} />}
-          meta={meta(dateTimeFormat.format(Date.parse(node.startAt)), node.service.name)}
-        />
-      )),
-    },
     {
       key: 'recordings',
       title: t('search.site.recordings'),
@@ -166,6 +141,52 @@ export function SiteSearchResults({ search, compact = false, onNavigate }: Props
           )}
           title={<ProgramTitle name={node.name} />}
           meta={meta(dateTimeFormat.format(Date.parse(node.startAt)), node.service.name)}
+        />
+      )),
+    },
+    {
+      key: 'rules',
+      title: t('search.site.rules'),
+      count: data.rules.totalCount,
+      more: false,
+      all: (props: LinkProps) => (
+        <Link {...props} to="/rules" search={{ q }} onClick={onNavigate} />
+      ),
+      rows: data.rules.nodes.map((rule) => (
+        <Row
+          key={rule.id}
+          link={(props) => (
+            <Link
+              {...props}
+              to="/rules/$ruleId"
+              params={{ ruleId: rule.id }}
+              onClick={onNavigate}
+            />
+          )}
+          title={rule.name}
+          meta={rule.enabled ? null : t('search.site.disabled')}
+        />
+      )),
+    },
+    {
+      key: 'watchRules',
+      title: t('search.site.watchRules'),
+      count: data.watchRules.totalCount,
+      more: false,
+      all: null,
+      rows: data.watchRules.nodes.map((rule) => (
+        <Row
+          key={rule.id}
+          link={(props) => (
+            <Link
+              {...props}
+              to="/rules/watch/$watchRuleId"
+              params={{ watchRuleId: rule.id }}
+              onClick={onNavigate}
+            />
+          )}
+          title={rule.name}
+          meta={rule.enabled ? null : t('search.site.disabled')}
         />
       )),
     },
@@ -213,48 +234,27 @@ export function SiteSearchResults({ search, compact = false, onNavigate }: Props
       )),
     },
     {
-      key: 'rules',
-      title: t('search.site.rules'),
-      count: data.rules.totalCount,
-      more: false,
+      key: 'programs',
+      title: t('search.site.programs'),
+      count: data.programs.edges.length,
+      more: data.programs.pageInfo.hasNextPage,
       all: (props: LinkProps) => (
-        <Link {...props} to="/rules" search={{ q }} onClick={onNavigate} />
-      ),
-      rows: data.rules.nodes.map((rule) => (
-        <Row
-          key={rule.id}
-          link={(props) => (
-            <Link
-              {...props}
-              to="/rules/$ruleId"
-              params={{ ruleId: rule.id }}
-              onClick={onNavigate}
-            />
-          )}
-          title={rule.name}
-          meta={rule.enabled ? null : t('search.site.disabled')}
+        <Link
+          {...props}
+          to="/search"
+          state={startSearchState()}
+          search={{ conditions: { keywords } }}
+          onClick={onNavigate}
         />
-      )),
-    },
-    {
-      key: 'watchRules',
-      title: t('search.site.watchRules'),
-      count: data.watchRules.totalCount,
-      more: false,
-      all: null,
-      rows: data.watchRules.nodes.map((rule) => (
+      ),
+      rows: data.programs.edges.map(({ node }) => (
         <Row
-          key={rule.id}
+          key={node.id}
           link={(props) => (
-            <Link
-              {...props}
-              to="/rules/watch/$watchRuleId"
-              params={{ watchRuleId: rule.id }}
-              onClick={onNavigate}
-            />
+            <Link {...props} to="/find" search={programDetail(node.id)} onClick={onNavigate} />
           )}
-          title={rule.name}
-          meta={rule.enabled ? null : t('search.site.disabled')}
+          title={<ProgramTitle name={node.name} />}
+          meta={meta(dateTimeFormat.format(Date.parse(node.startAt)), node.service.name)}
         />
       )),
     },

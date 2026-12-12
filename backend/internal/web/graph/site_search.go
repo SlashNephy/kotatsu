@@ -42,11 +42,12 @@ func (r *Resolver) siteSearch(ctx context.Context, q string) (*model.SiteSearch,
 		return nil, NewError(CodeBadUserInput, "query must not be empty")
 	}
 
-	return &model.SiteSearch{Query: q, Words: words}, nil
+	// 番組と録画のほかは、ルールの一覧の絞り込み (画面の searchWords) と同じく、正規化してから区切る。
+	return &model.SiteSearch{Query: q, Words: words, NormalizedWords: strings.Fields(normalizeForSiteSearch(q))}, nil
 }
 
 // siteSearchWords は、検索の語を、空白 (全角の空白を含む) で区切った語にする。空の語は破棄する。
-// 正規化はしない。番組と録画は照合の関数が、ほかは normalizeForSiteSearch が正規化する。
+// 正規化はしない。番組と録画は照合の関数が正規化する。
 func siteSearchWords(q string) []string {
 	return strings.Fields(q)
 }
@@ -57,11 +58,11 @@ func normalizeForSiteSearch(s string) string {
 	return strings.ToLower(norm.NFKC.String(s))
 }
 
-// containsAllWords は、haystack が words のすべてを含むかどうか。haystack と words は正規化しないで渡す。
+// containsAllWords は、haystack が words のすべてを含むかどうか。haystack は正規化しないで、words は正規化して渡す。
 func containsAllWords(haystack string, words []string) bool {
 	normalized := normalizeForSiteSearch(haystack)
 	for _, word := range words {
-		if !strings.Contains(normalized, normalizeForSiteSearch(word)) {
+		if !strings.Contains(normalized, word) {
 			return false
 		}
 	}
@@ -126,7 +127,7 @@ func (r *Resolver) siteSearchRules(ctx context.Context, s *model.SiteSearch, fir
 	}
 	found := make([]*rule.Rule, 0, len(rules))
 	for _, rl := range rules {
-		if containsAllWords(strings.Join(append([]string{rl.Name, rl.Memo}, keywordTexts(rl.Conditions)...), "\n"), s.Words) {
+		if containsAllWords(strings.Join(append([]string{rl.Name, rl.Memo}, keywordTexts(rl.Conditions)...), "\n"), s.NormalizedWords) {
 			found = append(found, rl)
 		}
 	}
@@ -154,7 +155,7 @@ func (r *Resolver) siteSearchWatchRules(ctx context.Context, s *model.SiteSearch
 	nodes := make([]*model.WatchRule, 0, min(len(rules), first))
 	total := 0
 	for _, rl := range rules {
-		if !containsAllWords(strings.Join(append([]string{rl.Name}, keywordTexts(rl.Conditions)...), "\n"), s.Words) {
+		if !containsAllWords(strings.Join(append([]string{rl.Name}, keywordTexts(rl.Conditions)...), "\n"), s.NormalizedWords) {
 			continue
 		}
 		total++
@@ -194,7 +195,7 @@ func (r *Resolver) siteSearchReservations(ctx context.Context, s *model.SiteSear
 	}
 	found := make([]*domain.Reservation, 0, len(reservations))
 	for _, reservation := range reservations {
-		if containsAllWords(reservation.Name, s.Words) {
+		if containsAllWords(reservation.Name, s.NormalizedWords) {
 			found = append(found, reservation)
 		}
 	}
@@ -218,7 +219,7 @@ func (r *Resolver) siteSearchWatchReservations(ctx context.Context, s *model.Sit
 	nodes := make([]*model.WatchReservation, 0, min(len(reservations), first))
 	total := 0
 	for _, reservation := range reservations {
-		if !containsAllWords(reservation.Program.Name, s.Words) {
+		if !containsAllWords(reservation.Program.Name, s.NormalizedWords) {
 			continue
 		}
 		total++

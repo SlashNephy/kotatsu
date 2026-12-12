@@ -16,7 +16,7 @@ type SiteSearch {
   rules("返す件数 (1〜100)" first: Int! = 5): SiteSearchRules!
   "ログイン中のユーザーの視聴ルール。名前か条件のキーワードに語を含むものを、作った順に返す。"
   watchRules("返す件数 (1〜100)" first: Int! = 5): SiteSearchWatchRules!
-  "これからの録画予約 (録画中を含む)。番組名に語を含むものを、開始時刻の順に返す。"
+  "今から 366 日の間に重なる録画予約 (録画中を含む)。開始の早い 1000 件のうち、番組名に語を含むものを、開始時刻の順に返す。"
   reservations("返す件数 (1〜100)" first: Int! = 5): SiteSearchReservations!
   "ログイン中のユーザーの視聴予約。番組名に語を含むものを、放送の早い順に返す。"
   watchReservations("返す件数 (1〜100)" first: Int! = 5): SiteSearchWatchReservations!

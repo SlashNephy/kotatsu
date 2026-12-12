@@ -44,7 +44,11 @@ function FindPage() {
           {t('search.site.noQuery')}
         </Text>
       ) : (
-        <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
+        // 語を変えたら、前の語の失敗を解き、新しい語で探し直す。
+        <ErrorBoundary
+          resetKey={query}
+          fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}
+        >
           <Suspense fallback={<PageLoader />}>
             <Results query={query} />
           </Suspense>

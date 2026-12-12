@@ -6,4 +6,6 @@ type SiteSearch struct {
 	Query string `json:"query"`
 	// Words は、Query を空白で区切った語。スキーマには出さない。
 	Words []string `json:"-"`
+	// NormalizedWords は、Query を正規化してから空白で区切った語。番組と録画のほかの照合に使う。スキーマには出さない。
+	NormalizedWords []string `json:"-"`
 }

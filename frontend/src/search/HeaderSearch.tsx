@@ -123,7 +123,9 @@ export function HeaderSearch() {
               opacity: deferred === query ? 1 : 0.6,
             }}
           >
+            {/* 語を変えたら、前の語の失敗を解き、新しい語で探し直す。 */}
             <ErrorBoundary
+              resetKey={deferred}
               fallback={() => (
                 <Text size="sm" c="dimmed" px="xs" py="sm">
                   {t('search.loadError')}

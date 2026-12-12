@@ -31,6 +31,22 @@ describe('HeaderSearch (#1627)', () => {
     ).toBe('/find?q=%E3%81%93%E3%81%9F%E3%81%A4%E6%8E%A2%E5%81%B5');
   });
 
+  test('日本語入力で変換している間は探さず、確定してから探す', async () => {
+    await renderWithRouter(<HeaderSearch />, createDemoEnvironment());
+    fireEvent.click(screen.getByRole('button', { name: '検索' }));
+    const input = await screen.findByRole('textbox', { name: '番組、録画、予約、ルールを探す' });
+    fireEvent.compositionStart(input);
+    fireEvent.change(input, { target: { value: 'こたつ探偵' } });
+    // 入力が止まってから探すまでの時間を過ぎても、変換している間は探さない。
+    await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+    expect(screen.queryByRole('region')).toBeNull();
+
+    fireEvent.compositionEnd(input);
+    expect(
+      await screen.findByRole('region', { name: '録画のルール' }, { timeout: 3000 }),
+    ).toBeTruthy();
+  });
+
   test('結果を押したら、その画面へ移り、ポップオーバーを閉じる', async () => {
     const { router } = await open('こたつ探偵');
 

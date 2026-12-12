@@ -28,6 +28,11 @@ describe('FindPage', () => {
     expect(within(programs).getByRole('link', { name: 'すべて見る' }).getAttribute('href')).toMatch(
       /^\/search\?conditions=/,
     );
+    // 種類は、録画、ルール、予約、番組の順に並べる。
+    const order = ['録画', '録画のルール', '視聴ルール', '録画予約', '視聴予約', '番組'];
+    const shown = screen.getAllByRole('region').map((region) => region.getAttribute('aria-label'));
+    expect(shown).toEqual(order.filter((name) => shown.includes(name)));
+    expect(shown.length).toBeGreaterThan(1);
     // 入力欄には、探した語を入れておく。
     expect(
       (screen.getByRole('textbox', { name: '番組、録画、予約、ルールを探す' }) as HTMLInputElement)
