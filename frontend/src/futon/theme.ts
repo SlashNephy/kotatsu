@@ -8,6 +8,7 @@ import {
   NumberInput,
   Popover,
   Select,
+  Table,
   TagsInput,
   Textarea,
   TextInput,
@@ -141,6 +142,8 @@ export const theme = createTheme({
     TagsInput: TagsInput.extend({ defaultProps: { ...passwordManagerIgnoreProps } }),
     Textarea: Textarea.extend({ defaultProps: { ...passwordManagerIgnoreProps } }),
     TextInput: TextInput.extend({ defaultProps: { ...passwordManagerIgnoreProps } }),
+    // 縞模様の行の色。Mantine の既定は、ダークテーマで dark[6] になり、カードの面と同じ色で縞が見えない。
+    Table: Table.extend({ defaultProps: { stripedColor: 'var(--kotatsu-table-striped)' } }),
   },
 });
 
@@ -172,6 +175,9 @@ export const cssVariablesResolver = () => ({
     '--kotatsu-control-border': hai[6],
     // フォーカスの輪。みかん色は生成りの上で 3:1 に届かないので、濃いみかん色にする。
     '--kotatsu-focus-ring': mikan[9],
+    '--kotatsu-table-striped': 'var(--mantine-color-gray-0)',
+    // テーブルの見出しの行は、縞模様の行と色の濃さを変えて見分ける。
+    '--kotatsu-table-header': hai[2],
   },
   dark: {
     '--mantine-color-body': kogecha[7],
@@ -188,5 +194,9 @@ export const cssVariablesResolver = () => ({
     '--mantine-color-gray-light': kogecha[6],
     '--mantine-color-gray-light-hover': kogecha[5],
     '--kotatsu-control-border': '#8a7b70',
+    // 縞模様の行は、カードの面 (dark[6]) より一段明るくする。
+    '--kotatsu-table-striped': kogecha[5],
+    // ダークテーマの見出しの行は、カードの面より一段暗くする。
+    '--kotatsu-table-header': kogecha[7],
   },
 });

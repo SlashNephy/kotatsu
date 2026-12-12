@@ -260,8 +260,8 @@ function ServiceSettings() {
   return (
     <Stack gap="md">
       <Section title={t('admin.system.channelTypes')}>
-        <Table verticalSpacing="xs" withTableBorder highlightOnHover>
-          <Table.Thead>
+        <Table verticalSpacing="xs" striped withRowBorders={false}>
+          <Table.Thead bg="var(--kotatsu-table-header)">
             <Table.Tr>
               <Table.Th>{t('admin.system.channelTypeColumn')}</Table.Th>
               <Table.Th>{t('admin.system.channelTypeName')}</Table.Th>
@@ -317,8 +317,8 @@ function ServiceSettings() {
           {t('admin.system.servicesDescription')}
         </Text>
         <ScrollArea.Autosize mah={480}>
-          <Table verticalSpacing="xs" withTableBorder highlightOnHover stickyHeader>
-            <Table.Thead>
+          <Table verticalSpacing="xs" striped withRowBorders={false} stickyHeader>
+            <Table.Thead bg="var(--kotatsu-table-header)">
               <Table.Tr>
                 <Table.Th>{t('admin.system.serviceColumn')}</Table.Th>
                 <Table.Th w={80} style={{ whiteSpace: 'nowrap' }}>
