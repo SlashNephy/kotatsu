@@ -17,7 +17,12 @@ export function DataTable({ styles, ...props }: Props) {
       withRowBorders={false}
       styles={{
         ...styles,
-        thead: { backgroundColor: 'var(--kotatsu-table-header)', ...styles?.thead },
+        thead: {
+          backgroundColor: 'var(--kotatsu-table-header)',
+          // stickyHeader のとき、Mantine は見出しのセルを --mantine-color-body で塗り、見出しの行の色を隠す。見出しの行の中だけ置き換える。
+          ['--mantine-color-body' as string]: 'var(--kotatsu-table-header)',
+          ...styles?.thead,
+        },
       }}
     />
   );

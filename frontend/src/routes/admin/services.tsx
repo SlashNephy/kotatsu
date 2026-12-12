@@ -9,9 +9,9 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core';
-import { DataTable } from '../../futon';
+import { DataTable, VirtualTableBody } from '../../futon';
 import { createFileRoute } from '@tanstack/react-router';
-import { startTransition, useState, type ChangeEvent } from 'react';
+import { startTransition, useRef, useState, type ChangeEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
@@ -62,6 +62,9 @@ function ServicesPage() {
     </AdminPage>
   );
 }
+
+// rowHeight は、サービスの行の高さの見積もり (px)。サービスの名前と、その下の説明の 2 行に、行の上下の余白を足した高さ。
+const rowHeight = 57;
 
 const query = graphql`
   query servicesQuery {
@@ -258,6 +261,19 @@ function ServiceSettings() {
       refresh();
     });
 
+  // サービスは百件を超えることがあり、行ごとに入力欄を置くので、3 つのテーブルは見えている行だけを描く。
+  const serviceViewport = useRef<HTMLDivElement | null>(null);
+  const animeViewport = useRef<HTMLDivElement | null>(null);
+  const jikkyoViewport = useRef<HTMLDivElement | null>(null);
+  // アニメのチャンネルの対応は、対応のあるサービスだけを、サービスの表示と同じ順に並べる。
+  const animeRows = data.services.flatMap((service) => {
+    const channel = data.animeChannels.find((item) => item.serviceId === service.id);
+
+    return channel === undefined ? [] : [{ service, channel }];
+  });
+  const imported = (id: number | null | undefined) =>
+    id == null ? t('admin.system.animeChannelNone') : String(id);
+
   return (
     <Stack gap="md">
       <Section title={t('admin.system.channelTypes')}>
@@ -317,7 +333,7 @@ function ServiceSettings() {
         <Text size="sm" c="dimmed">
           {t('admin.system.servicesDescription')}
         </Text>
-        <ScrollArea.Autosize mah={480}>
+        <ScrollArea.Autosize mah={480} viewportRef={serviceViewport}>
           <DataTable verticalSpacing="xs" stickyHeader>
             <Table.Thead>
               <Table.Tr>
@@ -330,10 +346,15 @@ function ServiceSettings() {
                 </Table.Th>
               </Table.Tr>
             </Table.Thead>
-            <Table.Tbody>
-              {data.services.map((service) => (
-                // 番組表に出さないマークと、並び順の上書き。並び順を空にすると、上書きを消して、リモコンのキーの順に戻す。
-                <Table.Tr key={service.id}>
+            {/* 番組表に出さないマークと、並び順の上書き。並び順を空にすると、上書きを消して、リモコンのキーの順に戻す。 */}
+            <VirtualTableBody
+              items={data.services}
+              viewport={serviceViewport}
+              estimateSize={rowHeight}
+              columns={3}
+              getKey={(service) => service.id}
+              renderCells={(service) => (
+                <>
                   {/* サービス名のカラムは、残りの幅だけを使い、収まらない名前は省く。ほかのカラムを押しつぶさないため。 */}
                   <Table.Td w="100%" maw={0}>
                     <ServiceName
@@ -341,7 +362,6 @@ function ServiceSettings() {
                       logoUrl={service.logoUrl}
                       sub={service.channelType.displayName}
                       gone={service.gone}
-                      fluid
                     />
                   </Table.Td>
                   <Table.Td>
@@ -365,9 +385,9 @@ function ServiceSettings() {
                       {...serviceOrders.field(service.id, service.sortOrder ?? '')}
                     />
                   </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
+                </>
+              )}
+            />
           </DataTable>
         </ScrollArea.Autosize>
         <SaveButton
@@ -386,63 +406,75 @@ function ServiceSettings() {
             {t('admin.system.animeChannelsDisabled')}
           </Text>
         )}
-        <ScrollArea.Autosize mah={480}>
-          <Stack gap="xs" data-testid="anime-channels">
-            {/* サービスの表示と同じ順に並べる。 */}
-            {data.services.flatMap((service) => {
-              const channel = data.animeChannels.find((item) => item.serviceId === service.id);
-              if (channel === undefined) {
-                return [];
-              }
-              const imported = (id: number | null | undefined) =>
-                id == null ? t('admin.system.animeChannelNone') : String(id);
-
-              // しょぼいカレンダーの ChID と Annict のチャンネルの対応の上書き (設計書 3.8)。
-              // 欄を空にすると、上書きを消して、saya-definitions から取り込んだ対応 (欄の薄い文字) に戻す。
-              return [
-                <Group key={channel.serviceId} gap="xs" align="flex-end">
-                  <ServiceName
-                    name={service.name}
-                    logoUrl={service.logoUrl}
-                    sub={channel.definitionName ?? service.channelType.displayName}
-                    gone={service.gone}
-                  />
-                  <AutoSaveNumberInput
-                    nullable
-                    size="xs"
-                    w={180}
-                    label={t('admin.system.syobocalChannel')}
-                    placeholder={imported(channel.importedSyobocalChannelId)}
-                    min={1}
-                    allowDecimal={false}
-                    value={channel.syobocalChannelIdOverride ?? null}
-                    onSave={(id) =>
-                      saveAnimeChannel(
-                        channel.serviceId,
-                        id === null ? { resetSyobocalChannelId: true } : { syobocalChannelId: id },
-                      )
-                    }
-                  />
-                  <AutoSaveNumberInput
-                    nullable
-                    size="xs"
-                    w={180}
-                    label={t('admin.system.annictChannel')}
-                    placeholder={imported(channel.importedAnnictChannelId)}
-                    min={1}
-                    allowDecimal={false}
-                    value={channel.annictChannelIdOverride ?? null}
-                    onSave={(id) =>
-                      saveAnimeChannel(
-                        channel.serviceId,
-                        id === null ? { resetAnnictChannelId: true } : { annictChannelId: id },
-                      )
-                    }
-                  />
-                </Group>,
-              ];
-            })}
-          </Stack>
+        <ScrollArea.Autosize mah={480} viewportRef={animeViewport}>
+          <DataTable stickyHeader data-testid="anime-channels">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>{t('admin.system.serviceColumn')}</Table.Th>
+                <Table.Th>{t('admin.system.syobocalChannel')}</Table.Th>
+                <Table.Th>{t('admin.system.annictChannel')}</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            {/* しょぼいカレンダーの ChID と Annict のチャンネルの対応の上書き (設計書 3.8)。
+                欄を空にすると、上書きを消して、saya-definitions から取り込んだ対応 (欄の薄い文字) に戻す。 */}
+            <VirtualTableBody
+              items={animeRows}
+              viewport={animeViewport}
+              estimateSize={rowHeight}
+              columns={3}
+              getKey={({ channel }) => channel.serviceId}
+              renderCells={({ service, channel }) => (
+                <>
+                  <Table.Td w="100%" maw={0}>
+                    <ServiceName
+                      name={service.name}
+                      logoUrl={service.logoUrl}
+                      sub={channel.definitionName ?? service.channelType.displayName}
+                      gone={service.gone}
+                    />
+                  </Table.Td>
+                  <Table.Td>
+                    <AutoSaveNumberInput
+                      nullable
+                      size="xs"
+                      w={{ base: 88, sm: 130 }}
+                      aria-label={t('admin.system.syobocalChannel')}
+                      placeholder={imported(channel.importedSyobocalChannelId)}
+                      min={1}
+                      allowDecimal={false}
+                      value={channel.syobocalChannelIdOverride ?? null}
+                      onSave={(id) =>
+                        saveAnimeChannel(
+                          channel.serviceId,
+                          id === null
+                            ? { resetSyobocalChannelId: true }
+                            : { syobocalChannelId: id },
+                        )
+                      }
+                    />
+                  </Table.Td>
+                  <Table.Td>
+                    <AutoSaveNumberInput
+                      nullable
+                      size="xs"
+                      w={{ base: 88, sm: 130 }}
+                      aria-label={t('admin.system.annictChannel')}
+                      placeholder={imported(channel.importedAnnictChannelId)}
+                      min={1}
+                      allowDecimal={false}
+                      value={channel.annictChannelIdOverride ?? null}
+                      onSave={(id) =>
+                        saveAnimeChannel(
+                          channel.serviceId,
+                          id === null ? { resetAnnictChannelId: true } : { annictChannelId: id },
+                        )
+                      }
+                    />
+                  </Table.Td>
+                </>
+              )}
+            />
+          </DataTable>
         </ScrollArea.Autosize>
       </Section>
 
@@ -452,41 +484,60 @@ function ServiceSettings() {
         <Text size="sm" c="dimmed">
           {t('admin.system.jikkyoChannelsDescription')}
         </Text>
-        <ScrollArea.Autosize mah={480}>
-          <Stack gap="xs" data-testid="jikkyo-channels">
-            {data.services.map((service) => {
-              const override = data.systemSettings.jikkyoChannels.find(
-                (item) =>
-                  item.networkId === service.networkId && item.serviceId === service.serviceId,
-              );
+        <ScrollArea.Autosize mah={480} viewportRef={jikkyoViewport}>
+          <DataTable stickyHeader data-testid="jikkyo-channels">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>{t('admin.system.serviceColumn')}</Table.Th>
+                <Table.Th w={190} style={{ whiteSpace: 'nowrap' }}>
+                  {t('admin.system.jikkyoChannel')}
+                </Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <VirtualTableBody
+              items={data.services}
+              viewport={jikkyoViewport}
+              estimateSize={rowHeight}
+              columns={2}
+              getKey={(service) => service.id}
+              renderCells={(service) => {
+                const override = data.systemSettings.jikkyoChannels.find(
+                  (item) =>
+                    item.networkId === service.networkId && item.serviceId === service.serviceId,
+                );
 
-              return (
-                <Group key={service.id} gap="xs" align="flex-end">
-                  <ServiceName
-                    name={service.name}
-                    logoUrl={service.logoUrl}
-                    sub={service.channelType.displayName}
-                    gone={service.gone}
-                  />
-                  <AutoSaveTextInput
-                    size="xs"
-                    w={180}
-                    label={t('admin.system.jikkyoChannel')}
-                    placeholder={t('admin.system.jikkyoChannelBundled')}
-                    validate={(value) =>
-                      value === '' || jikkyoChannelPattern.test(value)
-                        ? null
-                        : t('admin.system.jikkyoChannelInvalid')
-                    }
-                    value={override?.channelId ?? ''}
-                    onSave={(channelId) =>
-                      saveJikkyoChannel(service, channelId === '' ? null : channelId)
-                    }
-                  />
-                </Group>
-              );
-            })}
-          </Stack>
+                return (
+                  <>
+                    <Table.Td w="100%" maw={0}>
+                      <ServiceName
+                        name={service.name}
+                        logoUrl={service.logoUrl}
+                        sub={service.channelType.displayName}
+                        gone={service.gone}
+                      />
+                    </Table.Td>
+                    <Table.Td>
+                      <AutoSaveTextInput
+                        size="xs"
+                        w={170}
+                        aria-label={t('admin.system.jikkyoChannel')}
+                        placeholder={t('admin.system.jikkyoChannelBundled')}
+                        validate={(value) =>
+                          value === '' || jikkyoChannelPattern.test(value)
+                            ? null
+                            : t('admin.system.jikkyoChannelInvalid')
+                        }
+                        value={override?.channelId ?? ''}
+                        onSave={(channelId) =>
+                          saveJikkyoChannel(service, channelId === '' ? null : channelId)
+                        }
+                      />
+                    </Table.Td>
+                  </>
+                );
+              }}
+            />
+          </DataTable>
         </ScrollArea.Autosize>
       </Section>
     </Stack>
@@ -496,26 +547,23 @@ function ServiceSettings() {
 // jikkyoChannelPattern は、実況のチャンネルの ID の形 (jk1 など)。サーバーと同じ。
 const jikkyoChannelPattern = /^jk\d{1,6}$/;
 
-// ServiceName は、行の左に出す、サービスの名前とロゴ、その下の小さな説明 sub。
+// ServiceName は、テーブルの行の左のセルに出す、サービスの名前とロゴ、その下の小さな説明 sub。セルの幅に収まらない分は省く。
 // 上流から消えたサービス (gone) には、説明の横にマークを付ける (#1973)。
 function ServiceName({
   name,
   logoUrl,
   sub,
   gone,
-  fluid = false,
 }: {
   name: string;
   logoUrl: string | null | undefined;
   sub: string;
   gone: boolean;
-  // fluid なら、幅を決めず、置いた場所の幅に合わせて、収まらない分を省く。テーブルのセルに置くときに使う。
-  fluid?: boolean;
 }) {
   const { t } = useTranslation();
 
   return (
-    <Stack gap={0} w={fluid ? undefined : 200} miw={0} pb={fluid ? 0 : 4}>
+    <Stack gap={0} miw={0}>
       <Text size="sm" fw={600} truncate>
         <ServiceLabel name={name} logoUrl={logoUrl} />
       </Text>
