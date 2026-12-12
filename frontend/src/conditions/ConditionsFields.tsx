@@ -76,7 +76,12 @@ type Props = {
   // keywordErrors は、キーワードの行ごとの誤り (#2545)。番組の検索が、tenban の返した誤りを渡す。
   keywordErrors?: KeywordErrors;
   // hasServices が false の種別 (上流から消えていないサービスを持たない種別) は、選んでいるときだけ選択肢に残す (#1973)。
-  channelTypes: readonly { type: string; displayName: string; hasServices?: boolean }[];
+  channelTypes: readonly {
+    type: string;
+    displayName: string;
+    hasServices?: boolean;
+    enabled?: boolean;
+  }[];
   services: readonly ServiceOption[];
 };
 
@@ -135,9 +140,12 @@ export function ConditionsFields({
           <MultiSelect
             label={t('rules.channelTypes')}
             leftSection={<RadioTower size={16} aria-hidden />}
+            // サービスのない種別と、管理者が無効にした種別は、選んでいるときだけ出す。
             data={channelTypes
               .filter(
-                (type) => type.hasServices !== false || value.channelTypes.includes(type.type),
+                (type) =>
+                  (type.hasServices !== false && type.enabled !== false) ||
+                  value.channelTypes.includes(type.type),
               )
               .map((type) => ({ value: type.type, label: type.displayName }))}
             value={value.channelTypes}

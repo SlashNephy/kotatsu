@@ -23,7 +23,8 @@ export function WatchRuleList() {
   const data = useLazyLoadQuery<WatchRuleListQuery>(
     graphql`
       query WatchRuleListQuery {
-        channelTypes {
+        # 無効にした種別も、ルールの条件の表示名を出せるよう読む。
+        channelTypes(includeDisabled: true) {
           type
           displayName
         }

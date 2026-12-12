@@ -34,7 +34,12 @@ type Props = {
   // watchRuleId は、編集する視聴ルールの ID。新しい視聴ルールなら undefined。
   watchRuleId: string | undefined;
   initial: WatchRuleForm;
-  channelTypes: readonly { type: string; displayName: string; hasServices?: boolean }[];
+  channelTypes: readonly {
+    type: string;
+    displayName: string;
+    hasServices?: boolean;
+    enabled?: boolean;
+  }[];
   services: readonly ServiceOption[];
 };
 

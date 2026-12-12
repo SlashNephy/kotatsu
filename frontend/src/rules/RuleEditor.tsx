@@ -53,7 +53,12 @@ type Props = {
   // ruleId は、編集するルールの ID。新しいルールなら undefined。
   ruleId: string | undefined;
   initial: RuleForm;
-  channelTypes: readonly { type: string; displayName: string; hasServices?: boolean }[];
+  channelTypes: readonly {
+    type: string;
+    displayName: string;
+    hasServices?: boolean;
+    enabled?: boolean;
+  }[];
   services: readonly ServiceOption[];
   // pools は、選べる保存先プールの ID。defaultPoolId は、全体の既定値の保存先プール (null なら自動で選ぶ)。
   pools: readonly string[];

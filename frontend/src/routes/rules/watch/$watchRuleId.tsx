@@ -13,7 +13,7 @@ import type { WatchRuleEditor_watchRule$key } from '../../../watch/__generated__
 import { emptyWatchRuleForm, fromWatchRule } from '../../../watch/watchRuleForm';
 import type { WatchRuleIdQuery } from './__generated__/WatchRuleIdQuery.graphql';
 import { readableParams } from '../../../futon/readableId';
-import { withSelectedGoneServices } from '../../../conditions/goneServices';
+import { withSelectedServices } from '../../../conditions/goneServices';
 
 export const Route = createFileRoute('/rules/watch/$watchRuleId')({
   // URL には素の ID を出し、画面には GraphQL の ID を渡す (#1346)。
@@ -84,10 +84,12 @@ function WatchRule({ watchRuleId }: { watchRuleId: string }) {
   const data = useLazyLoadQuery<WatchRuleIdQuery>(
     graphql`
       query WatchRuleIdQuery($id: ID!, $skip: Boolean!) {
-        channelTypes {
+        # 無効にした種別も、ルールが選んでいれば名前で出せるよう読む。選択肢には、選んでいるときだけ出す。
+        channelTypes(includeDisabled: true) {
           type
           displayName
           hasServices
+          enabled
         }
         services {
           id
@@ -126,7 +128,7 @@ function WatchRule({ watchRuleId }: { watchRuleId: string }) {
       watchRuleId={node?.__typename === 'WatchRule' ? node.id : undefined}
       initial={watchRule != null ? fromWatchRule(watchRule) : emptyWatchRuleForm()}
       channelTypes={data.channelTypes}
-      services={withSelectedGoneServices(data.services, watchRule?.conditions)}
+      services={withSelectedServices(data.services, watchRule?.conditions)}
     />
   );
 }
