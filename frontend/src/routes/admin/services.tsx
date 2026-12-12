@@ -173,14 +173,21 @@ function ServiceSettings() {
   const serviceOrderChanges = serviceOrders.changes(
     (id) => data.services.find((service) => service.id === id)?.sortOrder ?? null,
   );
-  const saveChannelTypes = () =>
+  // savingChannelTypes と savingServiceOrders は、保存の途中かどうか。途中は「保存」を押せなくし、同じ変更を 2 回送らない。
+  const [savingChannelTypes, setSavingChannelTypes] = useState(false);
+  const [savingServiceOrders, setSavingServiceOrders] = useState(false);
+  const saveChannelTypes = () => {
+    // 送る値を、押したときに決める。保存の途中で打った値は、次の保存まで残す。
+    const names = channelTypeNameChanges;
+    const orders = channelTypeOrderChanges;
+    setSavingChannelTypes(true);
     void save(async () => {
       // 種別ごとに、変えた表示名と並び順を 1 回で送る。
       const inputs = new Map<string, ChannelTypeInput>();
-      for (const change of channelTypeNameChanges) {
+      for (const change of names) {
         inputs.set(change.id, { ...inputs.get(change.id), displayName: change.value });
       }
-      for (const change of channelTypeOrderChanges) {
+      for (const change of orders) {
         if (change.value !== null) {
           inputs.set(change.id, { ...inputs.get(change.id), sortOrder: change.value });
         }
@@ -189,9 +196,10 @@ function ServiceSettings() {
         await updateChannelType(type, input);
       }
       await reload();
-      channelTypeNames.reset();
-      channelTypeOrders.reset();
-    });
+      channelTypeNames.discard(names);
+      channelTypeOrders.discard(orders);
+    }).finally(() => setSavingChannelTypes(false));
+  };
   // nameField は、表示名の欄に渡す値。TextInput は、変えたときにイベントを渡す。
   const nameField = (type: string, saved: string) => {
     const field = channelTypeNames.field(type, saved);
@@ -202,17 +210,20 @@ function ServiceSettings() {
       onChange: (event: ChangeEvent<HTMLInputElement>) => field.onChange(event.currentTarget.value),
     };
   };
-  const saveServiceOrders = () =>
+  const saveServiceOrders = () => {
+    const orders = serviceOrderChanges;
+    setSavingServiceOrders(true);
     void save(async () => {
-      for (const change of serviceOrderChanges) {
+      for (const change of orders) {
         await updateService(
           change.id,
           change.value === null ? { resetSortOrder: true } : { sortOrder: change.value },
         );
       }
       await reload();
-      serviceOrders.reset();
-    });
+      serviceOrders.discard(orders);
+    }).finally(() => setSavingServiceOrders(false));
+  };
   const saveAnimeChannel = (serviceId: string, input: AnimeChannelInput) =>
     save(async () => {
       await mutate<servicesAnimeChannelMutation>(
@@ -321,6 +332,7 @@ function ServiceSettings() {
         <SaveButton
           label={t('admin.system.channelTypes')}
           disabled={
+            savingChannelTypes ||
             channelTypeNameChanges.length + channelTypeOrderChanges.length === 0 ||
             channelTypeNames.invalid ||
             channelTypeOrders.invalid
@@ -334,7 +346,7 @@ function ServiceSettings() {
           {t('admin.system.servicesDescription')}
         </Text>
         <ScrollArea.Autosize mah={480} viewportRef={serviceViewport}>
-          <DataTable verticalSpacing="xs" stickyHeader>
+          <DataTable verticalSpacing="xs" stickyHeader aria-rowcount={data.services.length + 1}>
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>{t('admin.system.serviceColumn')}</Table.Th>
@@ -392,7 +404,9 @@ function ServiceSettings() {
         </ScrollArea.Autosize>
         <SaveButton
           label={t('admin.system.services')}
-          disabled={serviceOrderChanges.length === 0 || serviceOrders.invalid}
+          disabled={
+            savingServiceOrders || serviceOrderChanges.length === 0 || serviceOrders.invalid
+          }
           onSave={saveServiceOrders}
         />
       </Section>
@@ -407,7 +421,7 @@ function ServiceSettings() {
           </Text>
         )}
         <ScrollArea.Autosize mah={480} viewportRef={animeViewport}>
-          <DataTable stickyHeader data-testid="anime-channels">
+          <DataTable stickyHeader data-testid="anime-channels" aria-rowcount={animeRows.length + 1}>
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>{t('admin.system.serviceColumn')}</Table.Th>
@@ -485,7 +499,11 @@ function ServiceSettings() {
           {t('admin.system.jikkyoChannelsDescription')}
         </Text>
         <ScrollArea.Autosize mah={480} viewportRef={jikkyoViewport}>
-          <DataTable stickyHeader data-testid="jikkyo-channels">
+          <DataTable
+            stickyHeader
+            data-testid="jikkyo-channels"
+            aria-rowcount={data.services.length + 1}
+          >
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>{t('admin.system.serviceColumn')}</Table.Th>

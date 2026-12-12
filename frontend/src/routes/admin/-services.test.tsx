@@ -221,6 +221,48 @@ describe('放送波の表示名と並び順は、保存のボタンでまとめ�
     expect(screen.getAllByRole('textbox', { name: '並び順' })[0]).toHaveProperty('value', '5');
   });
 
+  test('保存の途中は押せず、途中で打った値は、保存した後も残す', async () => {
+    const saved: Record<string, number> = { GR: 10, BS: 20 };
+    let release: (() => void) | undefined;
+    const environment = createTestEnvironment((request, variables) => {
+      if (request.name === 'servicesChannelTypeMutation') {
+        const { type, input } = variables as { type: string; input: { sortOrder: number } };
+        saved[type] = input.sortOrder;
+
+        return {
+          data: { updateChannelType: { type, displayName: type, sortOrder: input.sortOrder } },
+        };
+      }
+      const response = servicesResponse(false);
+      response.data.channelTypes = [
+        { type: 'GR', displayName: 'GR', sortOrder: saved.GR! },
+        { type: 'BS', displayName: 'BS', sortOrder: saved.BS! },
+      ];
+      if (saved.GR === 10) {
+        return response;
+      }
+
+      // 保存した後の読み直しは、release を呼ぶまで返さない。
+      return new Promise((resolve) => {
+        release = () => resolve(response);
+      });
+    });
+    await renderRoute(Route, '/admin/services', '/admin/services', environment);
+    const row = within(await screen.findByRole('group', { name: '放送波の表示' }));
+    const orders = () => screen.getAllByRole('textbox', { name: '並び順' });
+    fireEvent.change(orders()[0]!, { target: { value: '5' } });
+
+    await act(async () => fireEvent.click(row.getByRole('button', { name: '保存' })));
+    await waitFor(() => expect(release).toBeDefined());
+    expect(row.getByRole('button', { name: '保存' })).toHaveProperty('disabled', true);
+    fireEvent.change(orders()[1]!, { target: { value: '7' } });
+    await act(async () => release?.());
+    await screen.findByRole('status');
+
+    expect(orders()[1]).toHaveProperty('value', '7');
+    expect(row.getByRole('button', { name: '保存' })).toHaveProperty('disabled', false);
+  });
+
   test('表示名が空なら、理由を出して保存できない', async () => {
     const environment = createTestEnvironment(() => {
       const response = servicesResponse(false);

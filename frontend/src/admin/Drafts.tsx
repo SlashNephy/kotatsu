@@ -46,7 +46,20 @@ export function useDrafts<V>(parse: Parse<V>) {
     changes,
     // invalid は、正しくない値の欄があるかどうか。あれば保存しない。
     invalid: Object.values(drafts).some((draft) => 'error' in parse(draft)),
-    reset: () => setDrafts({}),
+    // discard は、保存した changes の下書きを破棄する。保存の途中で打ち直した欄は、打ち直した値を残す。
+    discard: (saved: DraftChange<V>[]) =>
+      setDrafts((current) => {
+        const next = { ...current };
+        for (const change of saved) {
+          const draft = next[change.id];
+          const parsed = draft === undefined ? null : parse(draft);
+          if (parsed !== null && 'value' in parsed && parsed.value === change.value) {
+            delete next[change.id];
+          }
+        }
+
+        return next;
+      }),
   };
 }
 

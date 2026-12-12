@@ -21,7 +21,8 @@ type Props<T> = {
 
 // VirtualTableBody は、件数の多いテーブルの行を、スクロールする枠 viewport に見えている分と、その前後だけ描く。
 // 描かない行の分は、高さだけの行で埋めて、スクロールバーの長さとスクロールの位置を保つ。
-// 入力欄のある行は、フォーカスがある間、見えなくなっても描き続け、打ちかけの値を失わないようにする。
+// 最後にフォーカスした行は、ほかの行にフォーカスが移るまで、見えなくなっても描き続ける。打ちかけの値と、
+// 欄を離れたときの保存の結果 (値の誤りの理由など) を失わないようにする。
 export function VirtualTableBody<T>({
   items,
   viewport,
@@ -34,8 +35,19 @@ export function VirtualTableBody<T>({
   // scrollMargin は、枠の上端から、最初の行までの高さ (見出しの行の分)。
   const [scrollMargin, setScrollMargin] = useState(0);
   const [focused, setFocused] = useState<number | null>(null);
+  // 幅が変わって見出しが折り返すと、見出しの行の高さが変わるので、テーブルの大きさが変わるたびに計測し直す。
   useLayoutEffect(() => {
-    setScrollMargin(body.current?.offsetTop ?? 0);
+    const element = body.current;
+    const table = element?.parentElement;
+    if (element == null || table == null) {
+      return;
+    }
+    const update = () => setScrollMargin(element.offsetTop);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(table);
+
+    return () => observer.disconnect();
   }, []);
 
   // fallbackHeight は、枠の高さを計測できないときに仮に使う高さ。最初の 10 行を描く。
@@ -102,7 +114,7 @@ type VirtualRowProps<T> = {
   item: T;
   measure: (element: HTMLTableRowElement | null) => void;
   renderCells: (item: T) => ReactNode;
-  onFocusChange: (index: number | null) => void;
+  onFocusChange: (index: number) => void;
 };
 
 // VirtualRow は、VirtualTableBody の 1 行。VirtualTableBody はスクロールのたびに描き直すが、
@@ -117,15 +129,12 @@ const VirtualRow = memo(function VirtualRow<T>({
   return (
     <tr
       data-index={index}
+      // 見出しの行の次から数える、行の番号。描かない行があっても、支援技術に何行目かを伝える。
+      aria-rowindex={index + 2}
       ref={measure}
       // 縞は、Mantine の既定では行の並び (nth-of-type) で決まり、高さを埋める行が入るとずれるので、行の番号で決める。
       style={{ backgroundColor: index % 2 === 0 ? 'var(--table-striped-color)' : 'transparent' }}
       onFocus={() => onFocusChange(index)}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) {
-          onFocusChange(null);
-        }
-      }}
     >
       {renderCells(item)}
     </tr>
