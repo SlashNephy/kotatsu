@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 
 import { zonedFormat } from '../futon';
 import { GoogleDriveFolders, type SelectedFolder } from './GoogleDriveFolders';
+import { IssueLink, issueUrls } from './IssueLink';
 import { Section } from './Section';
 
 const dateFormat = zonedFormat({
@@ -212,6 +213,7 @@ function GoogleAppForm({
               : t('admin.googleDrive.notConfigured')}
           </Badge>
         </Group>
+        <IssueLink name="Google Cloud" href={issueUrls.googleClient} />
         <Stack gap={2}>
           <Text size="xs" c="dimmed">
             {t('admin.googleDrive.redirectUri')}

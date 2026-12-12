@@ -32,6 +32,7 @@ import {
   type GoogleCallbackError,
 } from '../../admin/GoogleDriveSettings';
 import { IssuedStreamUrls } from '../../admin/IssuedStreamUrls';
+import { IssueLink, issueUrls } from '../../admin/IssueLink';
 import { Section } from '../../admin/Section';
 import { authApi, type OIDCStatus } from '../../auth/api';
 import {
@@ -567,6 +568,7 @@ function Integrations() {
               <RecordAppForm
                 key={`${app.destination}/${app.clientId ?? ''}/${String(app.configured)}`}
                 name={app.destination === 'ANNICT' ? 'Annict' : 'AniList'}
+                issueUrl={app.destination === 'ANNICT' ? issueUrls.annictApp : issueUrls.anilistApp}
                 app={app}
                 busy={gate.busy}
                 onSave={(input, onDone) =>
@@ -606,6 +608,7 @@ function Integrations() {
               <RecordAppForm
                 key={`${app.destination}/${app.clientId ?? ''}/${String(app.configured)}`}
                 name="Simkl"
+                issueUrl={issueUrls.simklApp}
                 app={app}
                 busy={gate.busy}
                 onSave={(input, onDone) =>
@@ -1197,6 +1200,7 @@ function DramaTokenForm({
         <Text size="xs" c="dimmed">
           {t('admin.settings.dramaTokenHelp')}
         </Text>
+        <IssueLink name="TMDB" href={issueUrls.tmdbToken} />
         <Group align="flex-end" wrap="wrap">
           <PasswordInput
             size="sm"
@@ -1262,6 +1266,7 @@ function AnimeImportTokenForm({
         <Text size="xs" c="dimmed">
           {t('admin.settings.animeTokenHelp')}
         </Text>
+        <IssueLink name="Annict" href={issueUrls.annictToken} />
         <Group align="flex-end" wrap="wrap">
           <PasswordInput
             size="sm"
@@ -1306,11 +1311,14 @@ type RecordAppInput = { clientId: string; clientSecret?: string | null };
 // シークレットはサーバーから返らないので、変えるときだけ入れる。クライアント ID を空にして保存すると、登録を消す。
 function RecordAppForm({
   name,
+  issueUrl,
   app,
   busy,
   onSave,
 }: {
   name: string;
+  // issueUrl は、クライアントを発行する、記録先の画面。
+  issueUrl: string;
   app: RecordAppItem;
   busy: boolean;
   onSave: (input: RecordAppInput, onDone: () => void) => void;
@@ -1342,6 +1350,7 @@ function RecordAppForm({
               : t('admin.animeRecords.notConfigured')}
           </Badge>
         </Group>
+        <IssueLink name={name} href={issueUrl} />
         <Stack gap={2}>
           <Text size="xs" c="dimmed">
             {t('admin.animeRecords.redirectUri')}

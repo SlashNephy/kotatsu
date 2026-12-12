@@ -2666,7 +2666,8 @@
     "integrations": {
       "title": "Integrations",
       "summary": "Set up integration with MCP clients and webhooks that send notifications to services such as Discord or Slack",
-      "register": "Register"
+      "register": "Register",
+      "issueLink": "Issue on {{name}}"
     },
     "issuedStreamUrls": {
       "title": "Issued external player URLs",
