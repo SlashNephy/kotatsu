@@ -194,15 +194,18 @@ jobs:
       - uses: $/.github/actions/go-cache
         with:
           name: ${{ github.job }}
+      # shell を書くと pipefail が付き、tee に渡した go test が落ちたときにステップも落ちる。
       - name: Test the FFmpeg paths
         timeout-minutes: 15
+        shell: bash
         env:
           KOTATSU_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable
         run: |
-          docker run --rm --entrypoint ffmpeg kotatsu-dev -hide_banner -version | head -n 1
+          docker run --rm --entrypoint ffmpeg kotatsu-dev -hide_banner -version | sed -n 1p
           # モジュールとビルドのキャッシュは、go-cache が復元したランナーのものを使う。DB にはホストのネットワークでつなぐ。
+          # CI を渡し、DB の接続先がなければ、DB を使うテストを飛ばさずに落とす (databasetest.MustRunInCI)。
           mkdir -p "$HOME/go/pkg/mod" "$HOME/.cache/go-build"
-          docker run --rm --network host -e KOTATSU_TEST_DATABASE_URL \
+          docker run --rm --network host -e CI -e KOTATSU_TEST_DATABASE_URL \
             -v "$GITHUB_WORKSPACE:/src" -v "$HOME/go/pkg/mod:/go/pkg/mod" -v "$HOME/.cache/go-build:/go/cache" -w /src/backend \
             kotatsu-dev exec -- go test -v ./internal/usecase/thumbnail/... ./internal/usecase/transcode/... ./internal/usecase/cmdetect/... ./internal/usecase/autocaption/... \
             | tee "$RUNNER_TEMP/ffmpeg-tests.log"
@@ -214,7 +217,7 @@ jobs:
 
   # Linux 以外の配布先 (Windows、macOS) でも、DB を使わないテストを動かす (#1099)。
   # DB のサービスコンテナーは Linux のランナーでしか動かないので、DB を使うテストは飛ばす。FFmpeg と tsreadex を使うテストも、ないので飛ばす。
-  # FFmpeg を使うテストは、smoke-os で FFmpeg を入れて流す (#1523)。
+  # FFmpeg を使うテストは、test-ffmpeg が -ffmpeg のイメージと同じ FFmpeg で、smoke-os が FFmpeg を入れて流す (#1523、#2756)。
   # macOS のテストは、smoke-os の macOS のジョブの中で流す (#1691)。macOS (arm64) のランナーは空きがないと 15 分で取り消されるので、
   # 取る回数を 1 回に減らす。
   test-os:
