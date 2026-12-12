@@ -1,6 +1,16 @@
-import { Badge, Box, Group, ScrollArea, Stack, Text, Tooltip } from '@mantine/core';
+import {
+  Badge,
+  Box,
+  Group,
+  NumberInput,
+  ScrollArea,
+  Stack,
+  Text,
+  TextInput,
+  Tooltip,
+} from '@mantine/core';
 import { createFileRoute } from '@tanstack/react-router';
-import { startTransition, useState } from 'react';
+import { startTransition, useState, type ChangeEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
@@ -8,6 +18,7 @@ import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { useDataChanges } from '../../changes/DataChanges';
 import { AdminPage } from '../../admin/AdminPage';
 import { Section } from '../../admin/Section';
+import { SaveButton, useDrafts, useRequiredTextParse, useSortOrderParse } from '../../admin/Drafts';
 import {
   AutoSaveNumberInput,
   AutoSaveSwitch,
@@ -39,7 +50,8 @@ export const Route = createFileRoute('/admin/services')({
 // ServicesPage は、放送波 (チャンネル種別) の表示名と並び順、番組表とライブに出すサービスと並び順を変える、
 // 管理者向けの画面 (設計書 10.3)。タイムシフトで録るサービスは、タイムシフトの画面 (/admin/timeshift) で決める。
 // しょぼいカレンダーと Annict のチャンネルの対応の上書き (設計書 3.8) と、ニコニコ実況のチャンネルの対応 (設計書 7.4、#1869) も、ここで変える。
-// どの項目も、変えたらその項目だけを保存する (#1740)。
+// 放送波の表示名と並び順、サービスの並び順のほかの項目は、変えたらその項目だけを保存する (#1740)。並び順は、保存すると
+// 一覧が並び替わり、続けて変えにくいので、放送波の表示名と一緒に、保存のボタンでまとめて保存する。
 function ServicesPage() {
   const { t } = useTranslation();
 
@@ -105,38 +117,93 @@ function ServiceSettings() {
   const refresh = () => startTransition(() => setFetchKey((key) => key + 1));
   const { save } = useAutoSave();
 
-  const saveChannelType = (type: string, input: ChannelTypeInput) =>
-    save(async () => {
-      await mutate<servicesChannelTypeMutation>(
-        environment,
-        graphql`
-          mutation servicesChannelTypeMutation($type: String!, $input: ChannelTypeInput!) {
-            updateChannelType(type: $type, input: $input) {
-              type
-              displayName
-              sortOrder
-            }
+  const updateChannelType = (type: string, input: ChannelTypeInput) =>
+    mutate<servicesChannelTypeMutation>(
+      environment,
+      graphql`
+        mutation servicesChannelTypeMutation($type: String!, $input: ChannelTypeInput!) {
+          updateChannelType(type: $type, input: $input) {
+            type
+            displayName
+            sortOrder
           }
-        `,
-        { type, input },
-      );
-      refresh();
-    });
+        }
+      `,
+      { type, input },
+    );
+  const updateService = (id: string, input: ServiceInput) =>
+    mutate<servicesServiceMutation>(
+      environment,
+      graphql`
+        mutation servicesServiceMutation($id: ID!, $input: ServiceInput!) {
+          updateService(id: $id, input: $input) {
+            id
+            hidden
+            sortOrder
+          }
+        }
+      `,
+      { id, input },
+    );
   const saveService = (id: string, input: ServiceInput) =>
     save(async () => {
-      await mutate<servicesServiceMutation>(
-        environment,
-        graphql`
-          mutation servicesServiceMutation($id: ID!, $input: ServiceInput!) {
-            updateService(id: $id, input: $input) {
-              id
-              hidden
-              sortOrder
-            }
-          }
-        `,
-        { id, input },
-      );
+      await updateService(id, input);
+      refresh();
+    });
+
+  // 放送波の表示名と並び順、サービスの並び順は、保存のボタンでまとめて保存する。保存できたら、打った値を破棄して、保存した値を出す。
+  const channelTypeNames = useDrafts(useRequiredTextParse());
+  const channelTypeOrders = useDrafts(useSortOrderParse(false));
+  const serviceOrders = useDrafts(useSortOrderParse(true));
+  const savedChannelType = (type: string) =>
+    data.channelTypes.find((channelType) => channelType.type === type);
+  const channelTypeNameChanges = channelTypeNames.changes(
+    (type) => savedChannelType(type)?.displayName ?? '',
+  );
+  const channelTypeOrderChanges = channelTypeOrders.changes(
+    (type) => savedChannelType(type)?.sortOrder ?? null,
+  );
+  const serviceOrderChanges = serviceOrders.changes(
+    (id) => data.services.find((service) => service.id === id)?.sortOrder ?? null,
+  );
+  const saveChannelTypes = () =>
+    void save(async () => {
+      // 種別ごとに、変えた表示名と並び順を 1 回で送る。
+      const inputs = new Map<string, ChannelTypeInput>();
+      for (const change of channelTypeNameChanges) {
+        inputs.set(change.id, { ...inputs.get(change.id), displayName: change.value });
+      }
+      for (const change of channelTypeOrderChanges) {
+        if (change.value !== null) {
+          inputs.set(change.id, { ...inputs.get(change.id), sortOrder: change.value });
+        }
+      }
+      for (const [type, input] of inputs) {
+        await updateChannelType(type, input);
+      }
+      channelTypeNames.reset();
+      channelTypeOrders.reset();
+      refresh();
+    });
+  // nameField は、表示名の欄に渡す値。TextInput は、変えたときにイベントを渡す。
+  const nameField = (type: string, saved: string) => {
+    const field = channelTypeNames.field(type, saved);
+
+    return {
+      value: String(field.value),
+      error: field.error,
+      onChange: (event: ChangeEvent<HTMLInputElement>) => field.onChange(event.currentTarget.value),
+    };
+  };
+  const saveServiceOrders = () =>
+    void save(async () => {
+      for (const change of serviceOrderChanges) {
+        await updateService(
+          change.id,
+          change.value === null ? { resetSortOrder: true } : { sortOrder: change.value },
+        );
+      }
+      serviceOrders.reset();
       refresh();
     });
   const saveAnimeChannel = (serviceId: string, input: AnimeChannelInput) =>
@@ -205,28 +272,36 @@ function ServiceSettings() {
               <Text fw={600} pt={28} style={{ whiteSpace: 'nowrap' }}>
                 {channelType.type}
               </Text>
-              <AutoSaveTextInput
+              <TextInput
                 size="xs"
                 w={160}
                 label={t('admin.system.channelTypeName')}
                 maxLength={32}
                 required
-                value={channelType.displayName}
-                onSave={(displayName) => saveChannelType(channelType.type, { displayName })}
+                {...nameField(channelType.type, channelType.displayName)}
               />
-              <AutoSaveNumberInput
+              <NumberInput
                 size="xs"
                 w={120}
                 label={t('admin.system.channelTypeOrder')}
                 min={0}
                 max={10000}
                 allowDecimal={false}
-                value={channelType.sortOrder}
-                onSave={(sortOrder) => saveChannelType(channelType.type, { sortOrder })}
+                clampBehavior="none"
+                {...channelTypeOrders.field(channelType.type, channelType.sortOrder ?? '')}
               />
             </Box>
           ))}
         </Box>
+        <SaveButton
+          label={t('admin.system.channelTypes')}
+          disabled={
+            channelTypeNameChanges.length + channelTypeOrderChanges.length === 0 ||
+            channelTypeNames.invalid ||
+            channelTypeOrders.invalid
+          }
+          onSave={saveChannelTypes}
+        />
       </Section>
 
       <Section title={t('admin.system.services')}>
@@ -251,8 +326,7 @@ function ServiceSettings() {
                   checked={service.hidden}
                   onSave={(hidden) => saveService(service.id, { hidden })}
                 />
-                <AutoSaveNumberInput
-                  nullable
+                <NumberInput
                   size="xs"
                   w={120}
                   label={t('admin.system.serviceOrder')}
@@ -260,18 +334,18 @@ function ServiceSettings() {
                   min={0}
                   max={10000}
                   allowDecimal={false}
-                  value={service.sortOrder ?? null}
-                  onSave={(order) =>
-                    saveService(
-                      service.id,
-                      order === null ? { resetSortOrder: true } : { sortOrder: order },
-                    )
-                  }
+                  clampBehavior="none"
+                  {...serviceOrders.field(service.id, service.sortOrder ?? '')}
                 />
               </Group>
             ))}
           </Stack>
         </ScrollArea.Autosize>
+        <SaveButton
+          label={t('admin.system.services')}
+          disabled={serviceOrderChanges.length === 0 || serviceOrders.invalid}
+          onSave={saveServiceOrders}
+        />
       </Section>
 
       <Section title={t('admin.system.animeChannels')}>

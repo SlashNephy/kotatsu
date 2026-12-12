@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { commitLocalUpdate } from 'relay-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
 
@@ -16,7 +16,7 @@ function servicesResponse(
 ) {
   return {
     data: {
-      channelTypes: [],
+      channelTypes: [] as { type: string; displayName: string; sortOrder: number }[],
       services: [
         {
           id: 'U2VydmljZTox',
@@ -106,11 +106,9 @@ describe('番組表に出さない印は、変えたらすぐ保存する (#1740
   });
 });
 
-describe('並び順は、欄を離れたときか Enter で保存する (#1740)', () => {
-  test.each([
-    { name: '数を入れたら、その並び順を送る', value: '5', want: { sortOrder: 5 } },
-    { name: '空にしたら、上書きを消す', value: '', want: { resetSortOrder: true } },
-  ])('$name', async ({ value, want }) => {
+describe('サービスの並び順は、保存のボタンでまとめて保存する', () => {
+  // open は、並び順が 3 のサービスの画面を開き、送った並び順の変更を sent に積む。
+  async function open() {
     const sent: unknown[] = [];
     const environment = createTestEnvironment((request, variables) => {
       if (request.name === 'servicesServiceMutation') {
@@ -122,13 +120,85 @@ describe('並び順は、欄を離れたときか Enter で保存する (#1740)'
     });
     await renderRoute(Route, '/admin/services', '/admin/services', environment);
     const order = await screen.findByRole('textbox', { name: '並び順' });
+    const actions = within(screen.getByRole('group', { name: 'サービスの表示' }));
+
+    return { sent, order, actions };
+  }
+
+  test.each([
+    { name: '数を入れたら、その並び順を送る', value: '5', want: { sortOrder: 5 } },
+    { name: '空にしたら、上書きを消す', value: '', want: { resetSortOrder: true } },
+  ])('$name', async ({ value, want }) => {
+    const { sent, order, actions } = await open();
     fireEvent.change(order, { target: { value } });
+    await act(async () => fireEvent.blur(order));
     expect(sent).toEqual([]);
 
-    await act(async () => fireEvent.blur(order));
+    await act(async () => fireEvent.click(actions.getByRole('button', { name: '保存' })));
     await screen.findByRole('status');
 
     expect(sent).toEqual([want]);
+  });
+
+  test.each([
+    { name: '変えていなければ、保存できない', value: '3' },
+    { name: '範囲の外なら、保存できない', value: '10001' },
+  ])('$name', async ({ value }) => {
+    const { order, actions } = await open();
+
+    fireEvent.change(order, { target: { value } });
+
+    expect(actions.getByRole('button', { name: '保存' })).toHaveProperty('disabled', true);
+  });
+});
+
+describe('放送波の表示名と並び順は、保存のボタンでまとめて保存する', () => {
+  test('欄を離れても送らず、保存で種別ごとに 1 回送る', async () => {
+    const sent: unknown[] = [];
+    const environment = createTestEnvironment((request, variables) => {
+      if (request.name === 'servicesChannelTypeMutation') {
+        sent.push(variables);
+
+        return { data: { updateChannelType: { type: 'GR', displayName: 'テレビ', sortOrder: 5 } } };
+      }
+      const response = servicesResponse(false);
+      response.data.channelTypes = [{ type: 'GR', displayName: '地上波', sortOrder: 10 }];
+
+      return response;
+    });
+    await renderRoute(Route, '/admin/services', '/admin/services', environment);
+    const row = within(await screen.findByRole('group', { name: '放送波の表示' }));
+    const name = await screen.findByRole('textbox', { name: /^表示名/ });
+    const order = screen.getAllByRole('textbox', { name: '並び順' })[0]!;
+
+    fireEvent.change(name, { target: { value: ' テレビ ' } });
+    await act(async () => fireEvent.blur(name));
+    fireEvent.change(order, { target: { value: '5' } });
+    await act(async () => fireEvent.blur(order));
+    expect(sent).toEqual([]);
+
+    await act(async () => fireEvent.click(row.getByRole('button', { name: '保存' })));
+    await screen.findByRole('status');
+
+    expect(sent).toEqual([{ type: 'GR', input: { displayName: 'テレビ', sortOrder: 5 } }]);
+  });
+
+  test('表示名が空なら、理由を出して保存できない', async () => {
+    const environment = createTestEnvironment(() => {
+      const response = servicesResponse(false);
+      response.data.channelTypes = [{ type: 'GR', displayName: '地上波', sortOrder: 10 }];
+
+      return response;
+    });
+    await renderRoute(Route, '/admin/services', '/admin/services', environment);
+    const row = within(await screen.findByRole('group', { name: '放送波の表示' }));
+
+    fireEvent.change(await screen.findByRole('textbox', { name: /^表示名/ }), {
+      target: { value: ' ' },
+    });
+
+    expect(row.getByRole('button', { name: '保存' })).toHaveProperty('disabled', true);
+    expect(screen.getByText('入れてください')).toBeTruthy();
   });
 });
 

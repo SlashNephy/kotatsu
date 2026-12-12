@@ -270,8 +270,8 @@ function AutoSaveConflictModal({
   );
 }
 
-// numberRangeError は、数の欄の値が範囲から外れているときに出す理由を返す。
-function useNumberRangeMessage() {
+// useNumberRangeMessage は、数の欄の値が範囲から外れているときに出す理由を作る関数を返す。
+export function useNumberRangeMessage() {
   const { t } = useTranslation();
 
   return ({
