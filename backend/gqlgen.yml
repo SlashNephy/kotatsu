@@ -350,6 +350,22 @@ models:
         resolver: true
       timeshiftBuffer:
         resolver: true
+  SiteSearch:
+    model: github.com/SlashNephy/kotatsu/internal/web/graph/model.SiteSearch
+    # 種類ごとの結果は、選んだものだけを、並べて探す。
+    fields:
+      programs:
+        resolver: true
+      recordings:
+        resolver: true
+      rules:
+        resolver: true
+      watchRules:
+        resolver: true
+      reservations:
+        resolver: true
+      watchReservations:
+        resolver: true
   TimeshiftProgram:
     model: github.com/SlashNephy/kotatsu/internal/web/graph/model.TimeshiftProgram
     fields:

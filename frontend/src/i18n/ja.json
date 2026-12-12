@@ -884,8 +884,8 @@
     "statusSearching": "検索しています",
     "statusCount": "{{count}}件見つかりました",
     "statusCountMore": "{{count}}件を表示しています。続きがあります",
-    "headerLabel": "番組名で探す",
-    "headerPlaceholder": "番組名を入れて Enter",
+    "headerLabel": "番組、録画、予約、ルールを探す",
+    "headerPlaceholder": "番組名やルール名を入れる",
     "noConditions": "条件を入れると、一致する番組をここに表示します",
     "freeOnly": "無料放送のみ",
     "includeArchive": "過去の放送を含める",
@@ -899,7 +899,25 @@
     "empty": "条件に一致する番組はありません",
     "emptyHint": "検索条件を変えて、もう一度絞り込んでみてください。すでに放送が終わっている番組から探すこともできます。",
     "archived": "放送済み",
-    "more": "さらに読み込む"
+    "more": "さらに読み込む",
+    "site": {
+      "title": "検索",
+      "programs": "番組",
+      "recordings": "録画",
+      "reservations": "録画予約",
+      "watchReservations": "視聴予約",
+      "rules": "録画のルール",
+      "watchRules": "視聴ルール",
+      "disabled": "無効",
+      "empty": "一致するものはありません",
+      "count": "{{count}}件",
+      "countMore": "{{count}}件以上",
+      "all": "すべて見る",
+      "showAll": "「{{query}}」のすべての結果を見る",
+      "noQuery": "探す語を入れると、番組、録画、予約、ルールをまとめて探します",
+      "reserved": "録画予約済み",
+      "watchReserved": "視聴予約済み"
+    }
   },
   "fileNameTemplate": {
     "program": "当てはめる番組",
