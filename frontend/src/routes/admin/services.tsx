@@ -1,4 +1,4 @@
-import { Badge, Group, ScrollArea, Stack, Text, Tooltip } from '@mantine/core';
+import { Badge, Box, Group, ScrollArea, Stack, Text, Tooltip } from '@mantine/core';
 import { createFileRoute } from '@tanstack/react-router';
 import { startTransition, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -190,37 +190,43 @@ function ServiceSettings() {
   return (
     <Stack gap="md">
       <Section title={t('admin.system.channelTypes')}>
-        {data.channelTypes.map((channelType) => (
-          <Group
-            key={channelType.type}
-            gap="xs"
-            align="flex-start"
-            data-channel-type={channelType.type}
-          >
-            <Text fw={600} w={48} pt={28}>
-              {channelType.type}
-            </Text>
-            <AutoSaveTextInput
-              size="xs"
-              w={160}
-              label={t('admin.system.channelTypeName')}
-              maxLength={32}
-              required
-              value={channelType.displayName}
-              onSave={(displayName) => saveChannelType(channelType.type, { displayName })}
-            />
-            <AutoSaveNumberInput
-              size="xs"
-              w={120}
-              label={t('admin.system.channelTypeOrder')}
-              min={0}
-              max={10000}
-              allowDecimal={false}
-              value={channelType.sortOrder}
-              onSave={(sortOrder) => saveChannelType(channelType.type, { sortOrder })}
-            />
-          </Group>
-        ))}
+        {/* 種別の名前は長いことがあるので、いちばん長い名前にカラムの幅を合わせ、入力欄の縦をそろえる。 */}
+        <Box
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'max-content max-content max-content',
+            columnGap: 'var(--mantine-spacing-xs)',
+            rowGap: 'var(--mantine-spacing-sm)',
+            alignItems: 'start',
+          }}
+        >
+          {data.channelTypes.map((channelType) => (
+            <Box key={channelType.type} display="contents" data-channel-type={channelType.type}>
+              <Text fw={600} pt={28} style={{ whiteSpace: 'nowrap' }}>
+                {channelType.type}
+              </Text>
+              <AutoSaveTextInput
+                size="xs"
+                w={160}
+                label={t('admin.system.channelTypeName')}
+                maxLength={32}
+                required
+                value={channelType.displayName}
+                onSave={(displayName) => saveChannelType(channelType.type, { displayName })}
+              />
+              <AutoSaveNumberInput
+                size="xs"
+                w={120}
+                label={t('admin.system.channelTypeOrder')}
+                min={0}
+                max={10000}
+                allowDecimal={false}
+                value={channelType.sortOrder}
+                onSave={(sortOrder) => saveChannelType(channelType.type, { sortOrder })}
+              />
+            </Box>
+          ))}
+        </Box>
       </Section>
 
       <Section title={t('admin.system.services')}>
