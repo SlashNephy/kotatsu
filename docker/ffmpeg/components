@@ -2,7 +2,8 @@
 # 1 行に「種類 名前 [アーキテクチャ]」を書く。種類は configure の --enable-<種類>=<名前> の <種類> で、アーキテクチャを
 # 書いた行は、そのアーキテクチャでだけ有効にする。build-ffmpeg のステージで configure に渡し、runtime のステージで
 # check-components.sh が、組み込めたかを確認する (依存が足りない部品は、configure が黙って外すため)。
-# 部品を使い始めたり、使うのをやめたりしたら、ここも直す。
+# 部品を使い始めたり、使うのをやめたりしたら、ここも直す。書き忘れは CI (ci.yml の test-ffmpeg) が、開発用のイメージ (dev) で
+# FFmpeg を使う経路のテストを流して見つける (#2756)。
 
 # 入力。ISDB の TS (地上波、BS、BS4K) と、remux で読む MP4、チャプターの ffmetadata。
 demuxer mpegts
