@@ -4,6 +4,7 @@ monorepo_root = true
 
 [monorepo]
 config_roots = ["backend", "frontend"]
+lockfile = true
 
 # mise は、タスクを定義した config root のツールしか解決しない。ルートのタスクが使うツールは、ここに書く。
 # ルートのツールは、backend/ と frontend/ も引き継ぐ。
