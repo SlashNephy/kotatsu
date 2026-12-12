@@ -146,7 +146,7 @@ jobs:
   # そのイメージでだけ動かなくなる (#2752)。smoke-os で入れる FFmpeg はすべての部品を持つので、この抜けは見つからない。
   # 開発用のイメージ (dev) は同じ runtime のステージから作るので、その中でテストを流す。runtime までの層は、image.yml が main で
   # 書いた ffmpeg のイメージのキャッシュを読んで使う。キャッシュは書かない (image.yml と同じく、リポジトリの上限を超えないため)。
-  # FFmpeg を使う経路には DB を使うジョブのテストもあるので、DB も立てる。
+  # FFmpeg を使う経路には DB を使うジョブのテストもあるので、DB も立てる。kyusu のテストは tsreadex も使うので、ここでだけ流れる。
   test-ffmpeg:
     needs: changes
     if: needs.changes.outputs.go == 'true'
@@ -205,13 +205,21 @@ jobs:
           # モジュールとビルドのキャッシュは、go-cache が復元したランナーのものを使う。DB にはホストのネットワークでつなぐ。
           # CI を渡し、DB の接続先がなければ、DB を使うテストを飛ばさずに落とす (databasetest.MustRunInCI)。
           mkdir -p "$HOME/go/pkg/mod" "$HOME/.cache/go-build"
+          # 飛んだテストの理由を見分けるため、-json で受ける。ログには -v と同じ出力を出す。
           docker run --rm --network host -e CI -e KOTATSU_TEST_DATABASE_URL \
             -v "$GITHUB_WORKSPACE:/src" -v "$HOME/go/pkg/mod:/go/pkg/mod" -v "$HOME/.cache/go-build:/go/cache" -w /src/backend \
-            kotatsu-dev exec -- go test -v ./internal/usecase/thumbnail/... ./internal/usecase/transcode/... ./internal/usecase/cmdetect/... ./internal/usecase/autocaption/... \
-            | tee "$RUNNER_TEMP/ffmpeg-tests.log"
-          # このイメージには FFmpeg も DB もあるので、飛ばすテストはないはず。飛んだら、確認したつもりで確認していないので落とす。
-          if grep -n -- "--- SKIP" "$RUNNER_TEMP/ffmpeg-tests.log"; then
-            echo "::error::Some tests were skipped in the dev image"
+            kotatsu-dev exec -- go test -json ./internal/usecase/thumbnail/... ./internal/usecase/transcode/... ./internal/usecase/cmdetect/... \
+            ./internal/usecase/autocaption/... ./internal/usecase/kyusu/... \
+            | tee "$RUNNER_TEMP/ffmpeg-tests.json" | jq -j 'select(.Action == "output") | .Output'
+          # このイメージには FFmpeg、ffprobe、tsreadex があるので、それらが見つからずに飛んだテストがあれば、確認したつもりで確認していないので落とす。
+          # GPU のエンコーダー (NVENC、QSV、VAAPI) を使うテストは、ランナーに GPU がないので飛んでよい。
+          skipped="$(jq -rs '
+            [.[] | select(.Action == "skip" and .Test != null) | "\(.Package) \(.Test)"] as $skipped
+            | [.[] | select(.Action == "output" and .Test != null and (.Output | test("is not installed"))) | "\(.Package) \(.Test)"]
+            | unique | map(select(IN($skipped[]))) | .[]' "$RUNNER_TEMP/ffmpeg-tests.json")"
+          if [ -n "$skipped" ]; then
+            echo "::error::Some tests were skipped because a tool was not found in the dev image"
+            echo "$skipped"
             exit 1
           fi
 

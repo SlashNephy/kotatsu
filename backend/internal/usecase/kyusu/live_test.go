@@ -508,7 +508,8 @@ func TestLiveTranscodesTunerStream(t *testing.T) {
 
 	transcoder := newTranscoder(t)
 	clk := clocktest.NewFake(time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC))
-	fake := faketuner.New(faketuner.DefaultOptions(clk.Now(), loadTestTS(t)))
+	// faketuner は TS を繰り返して流すので、test.ts では FFmpeg がセグメントを書かない (generateContinuousTS)。
+	fake := faketuner.New(faketuner.DefaultOptions(clk.Now(), generateContinuousTS(t)))
 	upstream := httptest.NewServer(fake)
 	t.Cleanup(upstream.Close)
 	client, err := mirakurun.New(&mirakurun.Options{

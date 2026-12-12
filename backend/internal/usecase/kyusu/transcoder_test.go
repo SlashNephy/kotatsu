@@ -38,6 +38,30 @@ func loadTestTS(t *testing.T) []byte {
 	return loadTS(t, "test.ts")
 }
 
+// continuousTSSeconds は、generateContinuousTS で作る TS の長さ (秒)。
+// tsreadex は、字幕のデータが PCR で 15 秒途切れたときに、空の字幕のデータを補う (-c 5)。test.ts (6 秒) を繰り返して流すと、
+// PCR が 6 秒ごとに戻るので、空のデータが一度も補われない。-copyts で動かすライブ視聴の FFmpeg は、この入力では字幕の流れに
+// データが届かないまま、セグメントを書かずに止まった (#2756)。実際の放送では PCR が戻らないので、この止まり方はしない。
+// 15 秒より長い TS を繰り返せば、最初の継ぎ目より前に空のデータが補われる。
+const continuousTSSeconds = "20"
+
+// generateContinuousTS は、ライブ視聴のテストで繰り返して流す TS を、FFmpeg で合成して返す。
+// FFmpeg がなければ、newTranscoder がテストを飛ばすので、その後に呼ぶ。
+func generateContinuousTS(t *testing.T) []byte {
+	t.Helper()
+
+	cmd := exec.CommandContext(t.Context(), "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+		"-f", "lavfi", "-i", "testsrc2=s=320x240:r=30000/1001:d="+continuousTSSeconds,
+		"-f", "lavfi", "-i", "sine=d="+continuousTSSeconds,
+		"-c:v", "mpeg2video", "-c:a", "aac", "-f", "mpegts", "pipe:1")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	data, err := cmd.Output()
+	require.NoError(t, err, stderr.String())
+
+	return data
+}
+
 // loadTS は、testdata/ts の name の TS を返す。
 func loadTS(t *testing.T, name string) []byte {
 	t.Helper()
@@ -209,7 +233,7 @@ func TestTranscoderStopsWithContext(t *testing.T) {
 	require.True(t, ok)
 	dir := t.TempDir()
 	ctx, cancel := context.WithCancel(t.Context())
-	src := &loopReader{data: loadTestTS(t), pos: 0}
+	src := &loopReader{data: generateContinuousTS(t), pos: 0}
 	done := make(chan error, 1)
 	go func() {
 		done <- transcoder.Run(ctx, src, preset, kyusu.AudioFirst, dir)
