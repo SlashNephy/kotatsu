@@ -21,6 +21,10 @@ var (
 // ErrClockUnavailable は、チューナーサーバーの時計を読めないこと。EDCB の CtrlCmd には、HTTP の Date ヘッダーに当たるものがない (#1532)。
 var ErrClockUnavailable = errors.New("the tuner server does not tell its clock")
 
+// ErrPriorityChangeUnsupported は、開いているストリームの優先度を、開き直さずには変えられないこと (#2753)。
+// チューナーサーバーがその API を持たないか、ストリームがもう終わっている。呼び出し側は、新しい優先度でストリームを開き直す。
+var ErrPriorityChangeUnsupported = errors.New("the tuner server cannot change the priority of an open stream")
+
 // ErrTunerPreempted は、ストリームを受け取っている間に、チューナーサーバーのほかの利用者 (EDCB の予約) にチューナーを取られたこと (#1534)。
 // 呼び出し側は、ストリームが途切れたときと同じく、つなぎ直せる。
 var ErrTunerPreempted = errors.New("another user of the tuner server took the tuner")

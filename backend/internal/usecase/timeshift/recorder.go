@@ -419,7 +419,7 @@ func (r *Recorder) recordStream(
 				_ = spliced.Close()
 			}
 		}()
-		r.watch(watchCtx, logger, assignment, spliced, &watchResult{deleted: &deleted, reprioritized: &reprioritized}, state, priority)
+		r.watch(watchCtx, logger, assignment, &watchStreams{spliced: spliced, current: stream}, &watchResult{deleted: &deleted, reprioritized: &reprioritized}, state, priority)
 	}()
 	// copyChunks が panic しても、見張りとストリームを残さないよう、defer でも止める。
 	stop := sync.OnceFunc(func() {
@@ -452,16 +452,26 @@ type watchResult struct {
 	reprioritized *atomic.Bool
 }
 
+// watchStreams は、見張りが扱うストリーム。
+type watchStreams struct {
+	// spliced は、読み込みのループが読むストリーム。
+	spliced *tssplice.Splicer
+	// current は、spliced が最後につなぎ替えたか、つなぎ替えようとしているストリーム。優先度をその場で変えるときに使う。
+	current io.ReadCloser
+}
+
 // watch は、ctx が終わるか、割り振りが消えるまで待ち、ストリームを閉じる。閉じた理由を result に立てる。
-// 割り振りの優先度が、開いたストリームのものから変わったら、新しい優先度でストリームを開き、spliced につなぎ替えさせる (#2664)。
+// 割り振りの優先度が、開いたストリームのものから変わったら、ストリームの優先度を開き直さずに変える (tunerserver.StreamPrioritizer、#2753)。
+// 変えられなければ、新しい優先度でストリームを開き、spliced につなぎ替えさせる (#2664)。
 // 開くストリームは ctx で開く。読み込みが止まって見張りを止めるときに、開くのを待たずに抜けるためである。つなぎ替えた後のストリームも、
 // 見張りを止めるときに閉じるので、ctx で開いてよい。開けなければ、次の確認で開き直す。開けないことのログは、優先度が変わるごとに 1 度だけ出す。
 // SpliceTimeout のうちにつなぎ替えられなければ、ストリームを閉じ、result.reprioritized を立てる。
 // 待つ間に、DB に届かずに記録できなかった書き込み (pending) を、届くようになったら書く。読み込みのループを DB で待たせないため。
 func (r *Recorder) watch(
-	ctx context.Context, logger *slog.Logger, assignment *recording.Assignment, spliced *tssplice.Splicer, result *watchResult,
+	ctx context.Context, logger *slog.Logger, assignment *recording.Assignment, streams *watchStreams, result *watchResult,
 	state *sessionState, opened int64,
 ) {
+	spliced := streams.spliced
 	ticker := time.NewTicker(r.opts.Tick)
 	defer ticker.Stop()
 	var offeredAt time.Time
@@ -496,6 +506,20 @@ func (r *Recorder) watch(
 		if priority == opened {
 			continue
 		}
+		// ストリームを開き直さないので、開いた時刻 (開き直す間隔を数える起点) は進めない。
+		if prioritizer, ok := streams.current.(tunerserver.StreamPrioritizer); ok {
+			err := prioritizer.SetPriority(ctx, int(priority))
+			if err == nil {
+				logger.InfoContext(ctx, "the priority of the timeshift assignment changed; changed the priority of the stream in place",
+					slog.Int("from", int(opened)), slog.Int("to", int(priority)))
+				opened = priority
+
+				continue
+			}
+			if !errors.Is(err, tunerserver.ErrPriorityChangeUnsupported) && ctx.Err() == nil {
+				logger.WarnContext(ctx, "failed to change the priority of the stream in place; splicing a stream with the new priority", slog.Any("error", err))
+			}
+		}
 		// 開いた時刻は、開き始めた時刻にする。録り始めのストリームと同じく、開き直す間隔をここから数える。
 		openedAt := r.clock.Now()
 		stream, err := r.tuner.OpenServiceStream(ctx, assignment.ServiceID, &tunerserver.StreamOptions{Decode: true, Priority: int(priority)})
@@ -510,6 +534,7 @@ func (r *Recorder) watch(
 		logger.InfoContext(ctx, "the priority of the timeshift assignment changed; splicing a stream with the new priority",
 			slog.Int("from", int(opened)), slog.Int("to", int(priority)))
 		spliced.Offer(stream)
+		streams.current = stream
 		opened, offeredAt = priority, openedAt
 		state.openedAt = openedAt
 	}

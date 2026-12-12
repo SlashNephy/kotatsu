@@ -34,6 +34,9 @@ type ServerInfo struct {
 	SSEEvents bool
 	// OnAir は、/api/onair を使えるかどうか。mirakc が持つ。
 	OnAir bool
+	// PriorityChange は、開いているストリームの優先度を変える PUT /api/tuners/users/{id}/priority を使えるかどうか (#2753)。
+	// Mahiron が持つ。古いバージョンの Mahiron は持たない。
+	PriorityChange bool
 }
 
 // Server は、チューナーサーバーの種類と追加機能を返す。
@@ -104,7 +107,7 @@ func (c *Client) Invalidate() {
 
 // Detect は、チューナーサーバーの種類と追加機能を判定する。結果は使い回さない。
 //
-//   - /api/version の server が "mahiron" なら Mahiron
+//   - /api/version の server が "mahiron" なら Mahiron。優先度を変える API を持つかは、その URL に GET して判定する
 //   - /events が SSE を返せば mirakc
 //   - どちらでもなければ Mirakurun
 func (c *Client) Detect(ctx context.Context) (*ServerInfo, error) {
@@ -115,11 +118,12 @@ func (c *Client) Detect(ctx context.Context) (*ServerInfo, error) {
 
 	if version.Server == mahironServerName {
 		return &ServerInfo{
-			Kind:         ServerKindMahiron,
-			Version:      version,
-			EventsStream: true,
-			SSEEvents:    false,
-			OnAir:        false,
+			Kind:           ServerKindMahiron,
+			Version:        version,
+			EventsStream:   true,
+			SSEEvents:      false,
+			OnAir:          false,
+			PriorityChange: c.hasPriorityChange(ctx),
 		}, nil
 	}
 
@@ -129,20 +133,22 @@ func (c *Client) Detect(ctx context.Context) (*ServerInfo, error) {
 	}
 	if sse {
 		return &ServerInfo{
-			Kind:         ServerKindMirakc,
-			Version:      version,
-			EventsStream: false,
-			SSEEvents:    true,
-			OnAir:        true,
+			Kind:           ServerKindMirakc,
+			Version:        version,
+			EventsStream:   false,
+			SSEEvents:      true,
+			OnAir:          true,
+			PriorityChange: false,
 		}, nil
 	}
 
 	return &ServerInfo{
-		Kind:         ServerKindMirakurun,
-		Version:      version,
-		EventsStream: true,
-		SSEEvents:    false,
-		OnAir:        false,
+		Kind:           ServerKindMirakurun,
+		Version:        version,
+		EventsStream:   true,
+		SSEEvents:      false,
+		OnAir:          false,
+		PriorityChange: false,
 	}, nil
 }
 

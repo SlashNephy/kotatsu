@@ -1,6 +1,7 @@
 package streamshare
 
 import (
+	"context"
 	"io"
 	"sync"
 
@@ -34,7 +35,14 @@ type subscriber struct {
 var (
 	_ io.ReadCloser                   = new(subscriber)
 	_ tunerserver.TunerUserIdentifier = new(subscriber)
+	_ tunerserver.StreamPrioritizer   = new(subscriber)
 )
+
+// SetPriority は、この受け手の優先度を、開き直さずに priority に変える (#2753)。上流をより高い優先度にする必要があり、チューナーサーバーが
+// 開いているストリームの優先度を変えられなければ、tunerserver.ErrPriorityChangeUnsupported を返す。
+func (r *subscriber) SetPriority(ctx context.Context, priority int) error {
+	return r.streams.setPriority(ctx, r, priority)
+}
 
 // TunerUserID は、受け手を加えたときの上流のチューナーの利用者の ID を返す (#1467)。
 func (r *subscriber) TunerUserID() string {
