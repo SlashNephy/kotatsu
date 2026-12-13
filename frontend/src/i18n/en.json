@@ -1539,7 +1539,8 @@
     "reanalyze": "Reanalyze",
     "reanalyzeQueued": "Reanalyzing. The drop counts and images will be replaced when it finishes",
     "reanalyzeWaiting": "Waiting for the previously requested reanalysis",
-    "detectCm": "Detect commercials",
+    "detectCm": "Detect commercial breaks",
+    "redetectCm": "Redetect commercial breaks",
     "cm": {
       "title": "Commercial breaks",
       "moreActions": "More commercial break actions",

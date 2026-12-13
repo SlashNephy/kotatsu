@@ -1491,7 +1491,8 @@
     "reanalyze": "解析をやり直す",
     "reanalyzeQueued": "解析をやり直しています。終わるとドロップの集計と画像が入れ替わります",
     "reanalyzeWaiting": "前に頼んだ解析のやり直しを待っています",
-    "detectCm": "CMを解析する",
+    "detectCm": "CMの区間を解析する",
+    "redetectCm": "CMの区間を再解析する",
     "cm": {
       "title": "CMの区間",
       "moreActions": "CMの区間のほかの操作",

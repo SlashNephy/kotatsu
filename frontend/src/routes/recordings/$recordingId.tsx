@@ -51,6 +51,7 @@ import {
   ScanSearch,
   Save,
   Scissors,
+  ScissorsLineDashed,
   Tag,
   Trash2,
   type LucideIcon,
@@ -508,6 +509,33 @@ function Recording({ recordingId }: { recordingId: string }) {
         }
       : null;
 
+  // CM の区間がなければ、飛ばすところがないので、TvtPlay のチャプターのファイルを出さない。
+  const tvtplayChapterAvailable =
+    saveSource !== null &&
+    data.systemSettings.recordingDownloadsEnabled &&
+    recording.cmSections.length > 0;
+  // 前に CM の区間を解析したことがあれば、カードの三点のメニューからやり直しを頼む。
+  // まだなら、カードの本文のボタンから頼む。視聴者には、どちらも出さない。
+  const cmDetected = recording.cmDetection.detectedAt != null;
+  const canRedetectCm = canEdit && cmDetected;
+  const canDetectCm = canEdit && !cmDetected && !cmDetectionActive(recording.cmDetection.state);
+  // 全体や予約の設定にかかわらず、CM の区間を見分ける。前の区間は置き換える (#1209)。
+  const requestCmDetection = () =>
+    detectCm({
+      variables: { id: recording.id },
+      onCompleted: (_response, errors) => {
+        if (failed(errors)) {
+          setError(t('recordings.actionError'));
+
+          return;
+        }
+        setRegenerated(null);
+        // 変更の通知を待たずに読み直し、待っていることを CM の区間のカードに出す。
+        refreshCm();
+      },
+      onError: () => setError(t('recordings.actionError')),
+    });
+
   return (
     <Grid>
       <Grid.Col span={{ base: 12, md: 5 }}>
@@ -619,7 +647,7 @@ function Recording({ recordingId }: { recordingId: string }) {
                     <ActionIcon
                       variant="default"
                       size="input-sm"
-                      loading={regenerating || reanalyzing || detectingCm || generatingCaptions}
+                      loading={regenerating || reanalyzing || generatingCaptions}
                       aria-label={t('recordings.moreActions')}
                     >
                       <EllipsisVertical size={16} aria-hidden />
@@ -671,28 +699,6 @@ function Recording({ recordingId }: { recordingId: string }) {
                       }
                     >
                       {t('recordings.reanalyze')}
-                    </Menu.Item>
-                    {/* 全体や予約の設定にかかわらず、CM の区間を見分ける。前の区間は置き換える (#1209)。 */}
-                    <Menu.Item
-                      leftSection={<Scissors size={14} aria-hidden />}
-                      onClick={() =>
-                        detectCm({
-                          variables: { id: recording.id },
-                          onCompleted: (_response, errors) => {
-                            if (failed(errors)) {
-                              setError(t('recordings.actionError'));
-
-                              return;
-                            }
-                            setRegenerated(null);
-                            // 変更の通知を待たずに読み直し、待っていることを CM の区間のカードに出す。
-                            refreshCm();
-                          },
-                          onError: () => setError(t('recordings.actionError')),
-                        })
-                      }
-                    >
-                      {t('recordings.detectCm')}
                     </Menu.Item>
                     {/* 全体や予約の設定にかかわらず、音声から字幕を自動生成する。前の字幕は置き換える (#1682)。 */}
                     <Menu.Item
@@ -985,23 +991,24 @@ function Recording({ recordingId }: { recordingId: string }) {
               <Stack gap={4}>
                 <Group gap="xs" wrap="nowrap" justify="space-between">
                   <CardHeading icon={Scissors}>{t('recordings.cm.title')}</CardHeading>
-                  {/* ダウンロードした TS と組で使う、TvtPlay の CM のチャプターのファイル (#1737)。
-                      たまにしか使わないので、カードの三点のメニューに入れる。CM の区間がなければ、飛ばすところがないので出さない。 */}
-                  {recording.recordedUntil != null &&
-                    data.systemSettings.recordingDownloadsEnabled &&
-                    recording.cmSections.length > 0 && (
-                      <Menu position="bottom-end" withinPortal>
-                        <Menu.Target>
-                          <ActionIcon
-                            variant="subtle"
-                            color="gray"
-                            size="sm"
-                            aria-label={t('recordings.cm.moreActions')}
-                          >
-                            <EllipsisVertical size={16} aria-hidden />
-                          </ActionIcon>
-                        </Menu.Target>
-                        <Menu.Dropdown>
+                  {/* たまにしか使わない CM の区間の操作は、カードの三点のメニューにまとめる。
+                      項目がなければ、メニューごと出さない。 */}
+                  {(tvtplayChapterAvailable || canRedetectCm) && (
+                    <Menu position="bottom-end" withinPortal>
+                      <Menu.Target>
+                        <ActionIcon
+                          variant="subtle"
+                          color="gray"
+                          size="sm"
+                          loading={canRedetectCm && detectingCm}
+                          aria-label={t('recordings.cm.moreActions')}
+                        >
+                          <EllipsisVertical size={16} aria-hidden />
+                        </ActionIcon>
+                      </Menu.Target>
+                      <Menu.Dropdown>
+                        {/* ダウンロードした TS と組で使う、TvtPlay の CM のチャプターのファイル (#1737)。 */}
+                        {tvtplayChapterAvailable && (
                           <Menu.Item
                             leftSection={<FileDown size={16} aria-hidden />}
                             component="a"
@@ -1010,14 +1017,37 @@ function Recording({ recordingId }: { recordingId: string }) {
                           >
                             {t('recordings.downloadTvtplayChapter')}
                           </Menu.Item>
-                        </Menu.Dropdown>
-                      </Menu>
-                    )}
+                        )}
+                        {/* 解析したことがあれば、やり直しをここから頼む。まだなら、カードの本文にボタンで出す。 */}
+                        {canRedetectCm && (
+                          <Menu.Item
+                            leftSection={<ScissorsLineDashed size={16} aria-hidden />}
+                            onClick={requestCmDetection}
+                          >
+                            {t('recordings.redetectCm')}
+                          </Menu.Item>
+                        )}
+                      </Menu.Dropdown>
+                    </Menu>
+                  )}
                 </Group>
                 <CmDetectionStatus
                   detection={recording.cmDetection}
                   sections={recording.cmSections.length}
                 />
+                {/* まだ解析していない録画では、解析を頼むボタンを状態のすぐ下に出す。待っている間と解析している間は出さない。 */}
+                {canDetectCm && (
+                  <Button
+                    variant="default"
+                    size="xs"
+                    mt={4}
+                    style={{ alignSelf: 'flex-start' }}
+                    loading={detectingCm}
+                    onClick={requestCmDetection}
+                  >
+                    {t('recordings.detectCm')}
+                  </Button>
+                )}
               </Stack>
             </Card>
           )}

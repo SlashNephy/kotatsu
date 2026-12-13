@@ -67,9 +67,8 @@ describe('RecordingPage', () => {
     expect(await screen.findByText('まだ解析していません')).toBeTruthy();
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
 
-    // CM の解析は「再生」の右の三点のメニューから頼む。
-    fireEvent.click(screen.getByRole('button', { name: 'そのほかの操作' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'CMを解析する' }));
+    // まだ解析していない録画では、「CMの区間」のカードのボタンから頼む。
+    fireEvent.click(screen.getByRole('button', { name: 'CMの区間を解析する' }));
     await act(() => vi.advanceTimersByTimeAsync(0));
     expect(screen.getByText('解析を待っています')).toBeTruthy();
 
