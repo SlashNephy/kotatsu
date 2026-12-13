@@ -947,62 +947,60 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
             )}
           </>
         }
-        side={
-          <>
-            {/* 実況の過去ログのうち再生位置までに流れたもの (#489) と、字幕の履歴と再生の情報 (#828) を、見出しで切り替える。過去ログがなければ、コメントの一覧を出さない。 */}
-            <WatchPanel
-              label={t('player.sidePanel')}
-              tabs={[
-                ...(commentsShown && jikkyo.comments !== null
-                  ? [
-                      {
-                        value: 'jikkyo',
-                        label: t('jikkyo.toggle'),
-                        content: (
-                          <RecordedJikkyoList
-                            comments={jikkyo.comments}
-                            count={listedCount}
-                            offset={jikkyo.offset}
-                            recordedFrom={jikkyoSource?.recordedFrom ?? null}
-                            gaps={jikkyoSource?.gaps ?? []}
-                            // 全画面の間は一覧が見えないので、コメントが届いても描き直さない。
-                            frozen={fullscreen.active}
-                            {...(muteUser === null ? {} : { onMuteUser: muteUser })}
-                          />
-                        ),
-                      },
-                    ]
-                  : []),
-                captionHistory.tab(
-                  (entry) => {
-                    const at = source.clockAt(entry.at);
+        // 実況の過去ログのうち再生位置までに流れたもの (#489) と、字幕の履歴と再生の情報 (#828) を、見出しで切り替える。過去ログがなければ、コメントの一覧を出さない。
+        panel={
+          <WatchPanel
+            label={t('player.sidePanel')}
+            tabs={[
+              ...(commentsShown && jikkyo.comments !== null
+                ? [
+                    {
+                      value: 'jikkyo',
+                      label: t('jikkyo.toggle'),
+                      content: (
+                        <RecordedJikkyoList
+                          comments={jikkyo.comments}
+                          count={listedCount}
+                          offset={jikkyo.offset}
+                          recordedFrom={jikkyoSource?.recordedFrom ?? null}
+                          gaps={jikkyoSource?.gaps ?? []}
+                          // 全画面の間は一覧が見えないので、コメントが届いても描き直さない。
+                          frozen={fullscreen.active}
+                          {...(muteUser === null ? {} : { onMuteUser: muteUser })}
+                        />
+                      ),
+                    },
+                  ]
+                : []),
+              captionHistory.tab(
+                (entry) => {
+                  const at = source.clockAt(entry.at);
 
-                    return at === null ? formatDuration(entry.at) : formatClock(at, zone);
-                  },
-                  (entry) => seek(entry.at),
-                ),
-                {
-                  value: 'info',
-                  label: t('player.streamInfo.tab'),
-                  content: (
-                    <StreamInfo
-                      videoLag={adaptive.videoLag}
-                      network={adaptive.network}
-                      meter={streamMeter.meter}
-                      media={media}
-                      quality={playback.current}
-                      kind={route.kind === 'convert' || route.kind === 'kyusu' ? route.kind : null}
-                      audios={source.audios}
-                      {...source.streamInfo}
-                      height={watchCommentsHeight}
-                    />
-                  ),
+                  return at === null ? formatDuration(entry.at) : formatClock(at, zone);
                 },
-              ]}
-            />
-            {source.side}
-          </>
+                (entry) => seek(entry.at),
+              ),
+              {
+                value: 'info',
+                label: t('player.streamInfo.tab'),
+                content: (
+                  <StreamInfo
+                    videoLag={adaptive.videoLag}
+                    network={adaptive.network}
+                    meter={streamMeter.meter}
+                    media={media}
+                    quality={playback.current}
+                    kind={route.kind === 'convert' || route.kind === 'kyusu' ? route.kind : null}
+                    audios={source.audios}
+                    {...source.streamInfo}
+                    height={watchCommentsHeight}
+                  />
+                ),
+              },
+            ]}
+          />
         }
+        side={source.side ?? null}
       />
     </>
   );

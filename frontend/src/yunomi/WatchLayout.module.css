@@ -10,6 +10,7 @@
   grid-template-areas:
     'player'
     'info'
+    'panel'
     'side';
   gap: var(--mantine-spacing-md);
   /* 親は縦に並べる flex なので、左右の auto の余白で縮まないよう、幅を明示する。 */
@@ -23,20 +24,28 @@
     max-width: calc((100dvh - 280px) * 16 / 9);
   }
 
-  /* 右のカラムがあれば、YouTube と同じく、映像の横に置く。右のカラムは、映像と番組の情報の 2 行にまたがる。 */
+  /* 右のカラムがあれば、YouTube と同じく、映像の横に置く。右のカラムの枠は映像の横に、一覧は番組の情報の横に置く。 */
   /* 並び全体は、映像の幅の上限に、右のカラムと間を足した幅までにする。 */
   .layout[data-side] {
-    --watch-comments-height: 420px;
+    /* 枠の中の一覧は枠の残りの高さいっぱいに広げる。 */
+    --watch-comments-height: 100%;
     --player-max-width: min(100%, calc((100dvh - 280px) * 16 / 9));
     grid-template-columns: minmax(0, 1fr) var(--watch-side-width);
     grid-template-areas:
-      'player side'
+      'player panel'
       'info side';
     grid-template-rows: auto 1fr;
     max-width: max(
       var(--layout-width),
       calc((100dvh - 280px) * 16 / 9 + var(--watch-side-width) + var(--mantine-spacing-md))
     );
+  }
+
+  /* 右のカラムの枠は映像の行の高さに合わせる。枠の内容の高さで行を伸ばさないよう、大きさを内容から切り離す。 */
+  .layout[data-side] .panel {
+    contain: size;
+    display: flex;
+    flex-direction: column;
   }
 }
 
@@ -51,6 +60,11 @@
 
 .info {
   grid-area: info;
+  min-width: 0;
+}
+
+.panel {
+  grid-area: panel;
   min-width: 0;
 }
 

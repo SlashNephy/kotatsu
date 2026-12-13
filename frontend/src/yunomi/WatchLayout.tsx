@@ -39,20 +39,24 @@ type Props = {
   player: ReactNode;
   // info は、映像の下に置く番組の情報と、映像に付く操作 (字幕の履歴など)。
   info: ReactNode;
-  // side は、右のカラムの内容 (実況や、ほかの局の一覧)。出すものがなければ null にし、映像を本文の幅いっぱいに広げる。
+  // panel は、右のカラムの先頭に置く枠 (実況のコメントの一覧、字幕の履歴、再生の情報)。広い画面では映像と同じ高さにする。
+  panel: ReactNode | null;
+  // side は、右のカラムの panel の下に置く内容 (ほかの局や、同じルールの録画の一覧)。
+  // panel も side もなければ null にし、映像を本文の幅いっぱいに広げる。
   side: ReactNode | null;
 };
 
 // WatchLayout は、ライブ視聴と録画の再生の画面の並び。YouTube と同じく、映像の下に番組の情報を、右のカラムに実況と一覧を置く。
+// 広い画面では右のカラムの枠 (panel) を映像の横に映像と同じ高さで置き、一覧 (side) をその下に続ける。
 // 狭い画面では、右のカラムの内容を、番組の情報の下に並べる。
 // 小さなプレイヤー (#1602) では、映像だけを出す。映像の位置は変えず、プレイヤーを作り直さない。
-export function WatchLayout({ player, info, side }: Props) {
+export function WatchLayout({ player, info, panel, side }: Props) {
   const mini = useWatchMini();
 
   return (
     <div
       className={classes.layout}
-      data-side={side === null || mini ? undefined : true}
+      data-side={(panel === null && side === null) || mini ? undefined : true}
       data-mini={mini || undefined}
     >
       <div className={classes.player}>{player}</div>
@@ -61,6 +65,7 @@ export function WatchLayout({ player, info, side }: Props) {
           {info}
         </Stack>
       )}
+      {!mini && panel !== null && <div className={classes.panel}>{panel}</div>}
       {!mini && side !== null && (
         <Stack gap="md" className={classes.side}>
           {side}
@@ -125,7 +130,7 @@ export function WatchHeading({ title, serviceName, serviceLogoUrl, time, actions
   );
 }
 
-// watchCommentsHeight は、右のカラムに置く実況のコメントの一覧の高さ。画面の幅で変わる。
+// watchCommentsHeight は、右のカラムの枠に置く一覧の高さ。狭い画面では決まった高さで、広い画面では枠の残りの高さいっぱい。
 export const watchCommentsHeight = 'var(--watch-comments-height)';
 
 // descriptionMaxHeight は、番組の説明を畳んでおく高さ (px)。3 行ほど出し、長ければ「もっと見る」で開く。

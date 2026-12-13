@@ -21,8 +21,16 @@ export function WatchPanel({ tabs, label }: { tabs: readonly WatchPanelTab[]; la
   }
 
   return (
-    <Paper withBorder radius="md">
-      <Stack gap={0}>
+    // 広い画面では親 (WatchLayout の枠) が映像の高さを持つので、枠を伸ばし、内容に残りの高さを渡す。
+    <Paper
+      withBorder
+      radius="md"
+      flex={1}
+      mih={0}
+      display="flex"
+      style={{ flexDirection: 'column' }}
+    >
+      <Stack gap={0} flex={1} mih={0}>
         <Box px="sm" py="xs">
           {tabs.length > 1 ? (
             <SegmentedControl
@@ -38,7 +46,9 @@ export function WatchPanel({ tabs, label }: { tabs: readonly WatchPanelTab[]; la
             </Text>
           )}
         </Box>
-        {current.content}
+        <Box flex={1} mih={0}>
+          {current.content}
+        </Box>
         {current.footer !== undefined && (
           <Box p="xs" style={{ borderTop: '1px solid var(--mantine-color-default-border)' }}>
             {current.footer}

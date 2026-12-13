@@ -1206,81 +1206,79 @@ export function LivePlayer({ source }: { source: LiveSource }) {
             )}
           </>
         }
-        side={
-          <>
-            {/* 実況のコメントの一覧と字幕の履歴と再生の情報 (#828) を、見出しで切り替える。実況を切っていれば、実況のコメントの一覧を出さない。 */}
-            <WatchPanel
-              label={t('player.sidePanel')}
-              tabs={[
-                ...(channelId !== null && jikkyoEnabled
-                  ? [
-                      {
-                        value: 'jikkyo',
-                        label: t('jikkyo.toggle'),
-                        content: (
-                          <CommentList
-                            rows={commentRows}
-                            // 全画面の間は一覧が見えないので、コメントが届いても描き直さない。
-                            frozen={fullscreen.active}
-                            onMuteUser={muteUser}
-                            height={watchCommentsHeight}
-                          />
-                        ),
-                        footer: (
-                          <JikkyoPanel
-                            channelName={channelName}
-                            status={jikkyo.status}
-                            onPost={jikkyo.post}
-                            force={jikkyo.force}
-                          />
-                        ),
-                      },
-                    ]
-                  : []),
-                {
-                  value: 'captions',
-                  label: t('captionHistory.tab'),
-                  content: (
-                    <CaptionHistory
-                      entries={captionEntries}
-                      label={(entry) => formatClock(entry.at)}
-                      canRegisterDRCS={drcs.canRegister}
-                      height={watchCommentsHeight}
-                    />
-                  ),
-                },
-                {
-                  value: 'info',
-                  label: t('player.streamInfo.tab'),
-                  content: (
-                    <StreamInfo
-                      videoLag={adaptive.videoLag}
-                      network={adaptive.network}
-                      meter={streamMeter.meter}
-                      media={media}
-                      quality={playback.current}
-                      kind={route.kind === 'convert' || route.kind === 'kyusu' ? route.kind : null}
-                      audios={program?.audios ?? null}
-                      serviceId={serviceId}
-                      kyusuPreset={kyusuPreset}
-                      kyusuAudio={audio.kyusuAudio}
-                      {...(bufferAt === undefined ? {} : { bufferAt })}
-                      // タイムシフトのバッファを再生している間は、内訳はバッファの TS のものを出し、放送の時計は使わない。
-                      {...(browserRates
-                        ? { browserRates: { clock: !timeshift.behind, serverOffset } }
-                        : {})}
-                      liveCatchUp={liveCatchUp}
-                      // タイムシフトのバッファは、プレイヤーが先まで読むので測れない。平均も分からないので出さない。
-                      {...(timeshift.behind ? { average: null } : {})}
-                      height={watchCommentsHeight}
-                    />
-                  ),
-                },
-              ]}
-            />
-            <LiveServiceList serviceId={serviceId} />
-          </>
+        // 実況のコメントの一覧と字幕の履歴と再生の情報 (#828) を、見出しで切り替える。実況を切っていれば、実況のコメントの一覧を出さない。
+        panel={
+          <WatchPanel
+            label={t('player.sidePanel')}
+            tabs={[
+              ...(channelId !== null && jikkyoEnabled
+                ? [
+                    {
+                      value: 'jikkyo',
+                      label: t('jikkyo.toggle'),
+                      content: (
+                        <CommentList
+                          rows={commentRows}
+                          // 全画面の間は一覧が見えないので、コメントが届いても描き直さない。
+                          frozen={fullscreen.active}
+                          onMuteUser={muteUser}
+                          height={watchCommentsHeight}
+                        />
+                      ),
+                      footer: (
+                        <JikkyoPanel
+                          channelName={channelName}
+                          status={jikkyo.status}
+                          onPost={jikkyo.post}
+                          force={jikkyo.force}
+                        />
+                      ),
+                    },
+                  ]
+                : []),
+              {
+                value: 'captions',
+                label: t('captionHistory.tab'),
+                content: (
+                  <CaptionHistory
+                    entries={captionEntries}
+                    label={(entry) => formatClock(entry.at)}
+                    canRegisterDRCS={drcs.canRegister}
+                    height={watchCommentsHeight}
+                  />
+                ),
+              },
+              {
+                value: 'info',
+                label: t('player.streamInfo.tab'),
+                content: (
+                  <StreamInfo
+                    videoLag={adaptive.videoLag}
+                    network={adaptive.network}
+                    meter={streamMeter.meter}
+                    media={media}
+                    quality={playback.current}
+                    kind={route.kind === 'convert' || route.kind === 'kyusu' ? route.kind : null}
+                    audios={program?.audios ?? null}
+                    serviceId={serviceId}
+                    kyusuPreset={kyusuPreset}
+                    kyusuAudio={audio.kyusuAudio}
+                    {...(bufferAt === undefined ? {} : { bufferAt })}
+                    // タイムシフトのバッファを再生している間は、内訳はバッファの TS のものを出し、放送の時計は使わない。
+                    {...(browserRates
+                      ? { browserRates: { clock: !timeshift.behind, serverOffset } }
+                      : {})}
+                    liveCatchUp={liveCatchUp}
+                    // タイムシフトのバッファは、プレイヤーが先まで読むので測れない。平均も分からないので出さない。
+                    {...(timeshift.behind ? { average: null } : {})}
+                    height={watchCommentsHeight}
+                  />
+                ),
+              },
+            ]}
+          />
         }
+        side={<LiveServiceList serviceId={serviceId} />}
       />
     </>
   );
