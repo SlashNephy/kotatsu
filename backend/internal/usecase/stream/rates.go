@@ -1,33 +1,14 @@
 package stream
 
 import (
-	"context"
-	"errors"
-	"fmt"
 	"io"
 	"math"
 	"sync"
 	"time"
 
-	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/ts"
 )
-
-const (
-	// ratesPriority は、内訳を数えるためにサービスのストリームを開くときの優先度 (#812)。
-	// 負なので、ほかの利用者からチューナーを奪わない。見ている人がいれば、同じチューナーに相乗りする。
-	ratesPriority = -1
-	// defaultRatesInterval は、内訳を送る間隔。
-	defaultRatesInterval = time.Second
-)
-
-// ServiceOpener は、サービスのストリームを開く。tunerserver.Client が満たす。
-type ServiceOpener interface {
-	OpenServiceStream(ctx context.Context, serviceID int64, opts *tunerserver.StreamOptions) (io.ReadCloser, error)
-}
-
-var _ ServiceOpener = tunerserver.Client(nil)
 
 // KindBytes は、PID の種類ごとのバイト数。
 type KindBytes struct {
@@ -185,72 +166,6 @@ func (m *RatesMeter) Snapshot() *RatesSnapshot {
 	snapshot.ServerTime = m.clock.Now()
 
 	return snapshot
-}
-
-// LiveRatesWatcher は、ライブのサービスのストリームを tenban の中で開いて数え、種類ごとのビットレートを送る (#812)。
-// ブラウザ内での変換の経路と、タイムシフトのバッファの再生で使う。kyusu の経路のライブでは、kyusu が数えたものを使う (kyusu.RatesClient、#2665)。
-type LiveRatesWatcher struct {
-	opener   ServiceOpener
-	clock    clock.Clock
-	interval time.Duration
-}
-
-// NewLiveRatesWatcher は LiveRatesWatcher を返す。opener が nil なら、Watch は失敗する。interval が 0 なら 1 秒にする。
-func NewLiveRatesWatcher(opener ServiceOpener, clk clock.Clock, interval time.Duration) *LiveRatesWatcher {
-	if interval <= 0 {
-		interval = defaultRatesInterval
-	}
-
-	return &LiveRatesWatcher{opener: opener, clock: clk, interval: interval}
-}
-
-// ErrNoTuner は、チューナーサーバーを設定していないときのエラー。
-var ErrNoTuner = errors.New("tuner server is not configured")
-
-// Watch は、サービス serviceID のストリームを開き、interval ごとに内訳を送る。ctx が終わるか、ストリームが切れたら、チャネルを閉じる。
-func (w *LiveRatesWatcher) Watch(ctx context.Context, serviceID int64) (<-chan *LiveRates, error) {
-	if w.opener == nil {
-		return nil, ErrNoTuner
-	}
-	upstream, err := w.opener.OpenServiceStream(ctx, serviceID, &tunerserver.StreamOptions{Decode: true, Priority: ratesPriority})
-	if err != nil {
-		return nil, fmt.Errorf("failed to open the service stream: %w", err)
-	}
-	meter := NewRatesMeter(serviceID, w.clock)
-	// 最初の間隔の起点は、読み始める前に取る。読む goroutine が先に TS を読み切ると、間隔ごとの差がすべて 0 になる (#1187)。
-	previous := meter.Snapshot()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_, _ = io.Copy(meter, upstream)
-	}()
-	out := make(chan *LiveRates, 1)
-	go func() {
-		defer close(out)
-		defer func() {
-			_ = upstream.Close()
-		}()
-		ticker := time.NewTicker(w.interval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-done:
-				return
-			case <-ticker.C:
-			}
-			current := meter.Snapshot()
-			rates, ok := RatesBetween(previous, current)
-			previous = current
-			if !ok {
-				continue
-			}
-			SendLatest(out, rates)
-		}
-	}()
-
-	return out, nil
 }
 
 // SendLatest は、容量 1 のチャネル out に rates を送る。受け取る側が遅れていれば、古い値を破棄し、今の値だけを残す。送るのは 1 つの goroutine に限る。

@@ -183,12 +183,13 @@ func (r *Resolver) recordingVideoFormat(ctx context.Context, obj *model.Recordin
 	return videoFormat(obj.VideoResolution, service.ChannelType), nil
 }
 
-// errLiveRatesUnavailable は、内訳を数えられない (チューナーサーバーを設定していないなど) ときのエラー。
+// errLiveRatesUnavailable は、内訳を数えられない (セッションを渡されない、kyusu を使えないなど) ときのエラー。
 var errLiveRatesUnavailable = errors.New("live stream rates are unavailable")
 
-// subscribeLiveStreamRates は、ライブのサービス service の、PID の種類ごとのビットレートを送る (#812)。
-// session を渡されたら、kyusu がそのセッションの上流の TS を数えたものを送り、チューナーサーバーへのストリームは開かない (#2665)。
-// 渡されなければ、tenban がサービスのストリームを別に開いて数える。
+// subscribeLiveStreamRates は、kyusu の経路のライブのサービス service の、PID の種類ごとのビットレートを送る (#812)。
+// kyusu がセッション session の上流の TS を数えたものを送る (#2665)。tenban は、チューナーサーバーへのストリームを別に開かない。
+// session を渡されなければ、数えるところがないので失敗する。ブラウザが TS を受け取る経路ではブラウザが数え、
+// kyusu の経路でバッファを再生している間は timeshiftStreamRates を問い合わせる。
 func (r *Resolver) subscribeLiveStreamRates(ctx context.Context, service string, session *model.LiveStreamSessionInput) (<-chan *model.LiveStreamRates, error) {
 	if _, err := viewer(ctx); err != nil {
 		return nil, err
@@ -216,33 +217,50 @@ func (r *Resolver) subscribeLiveStreamRates(ctx context.Context, service string,
 	return out, nil
 }
 
-// watchLiveStreamRates は、内訳を数える側を選び、内訳のチャネルを返す。
+// watchLiveStreamRates は、kyusu が数えた内訳のチャネルを返す。
 func (r *Resolver) watchLiveStreamRates(ctx context.Context, serviceID int64, session *model.LiveStreamSessionInput) (<-chan *stream.LiveRates, error) {
-	if session != nil {
-		if r.kyusuRates == nil {
-			return nil, errLiveRatesUnavailable
-		}
-		rates, err := r.kyusuRates.Watch(ctx, serviceID, session.Preset, strconv.Itoa(session.Audio))
-		if errors.Is(err, kyusu.ErrUnknownSession) {
-			return nil, NewError(CodeBadUserInput, "unknown preset or audio")
-		}
-
-		return rates, err
-	}
-	if r.liveRates == nil {
+	if session == nil || r.kyusuRates == nil {
 		return nil, errLiveRatesUnavailable
 	}
-	rates, err := r.liveRates.Watch(ctx, serviceID)
+	rates, err := r.kyusuRates.Watch(ctx, serviceID, session.Preset, strconv.Itoa(session.Audio))
+	if errors.Is(err, kyusu.ErrUnknownSession) {
+		return nil, NewError(CodeBadUserInput, "unknown preset or audio")
+	}
+
+	return rates, err
+}
+
+// timeshiftStreamRates は、サービス service のタイムシフトのバッファの、放送時刻 at の位置の内訳を返す (#2665)。
+// kyusu の経路でバッファを再生している間に、画面が 1 秒ごとに問い合わせる。数えられなければ false を返し、GraphQL では null にする。
+func (r *Resolver) timeshiftStreamRates(ctx context.Context, service string, at time.Time) (*model.TimeshiftStreamRates, bool, error) {
+	if _, err := viewer(ctx); err != nil {
+		return nil, false, err
+	}
+	serviceID, err := parseServiceGlobalID(service)
+	if err != nil {
+		return nil, false, err
+	}
+	rates, err := r.timeshiftRates.Measure(ctx, serviceID, at)
 	switch {
-	case errors.Is(err, stream.ErrNoTuner):
-		return nil, errLiveRatesUnavailable
+	case errors.Is(err, stream.ErrNoTimeshiftRates), errors.Is(err, stream.ErrTimeshiftNotFound), errors.Is(err, stream.ErrNotMounted):
+		return nil, false, nil
+	case errors.Is(err, context.Canceled):
+		// 画面が問い合わせを取り消した (「情報」を閉じた、バッファの再生をやめた) ので、警告しない。
+		return nil, false, nil
 	case err != nil:
-		r.logger.WarnContext(ctx, "failed to watch the live stream rates", slog.Int64("service_id", serviceID), slog.Any("error", err))
+		r.logger.WarnContext(ctx, "failed to count the timeshift buffer", slog.Int64("service_id", serviceID), slog.Any("error", err))
 
-		return nil, errLiveRatesUnavailable
+		return nil, false, nil
 	}
 
-	return rates, nil
+	return &model.TimeshiftStreamRates{
+		VideoBps:   int(rates.BPS.Video),
+		AudioBps:   int(rates.BPS.Audio),
+		OtherBps:   int(rates.BPS.Other),
+		PsiBps:     int(rates.BPS.PSI),
+		UnknownBps: int(rates.BPS.Unknown),
+		TotalBps:   int(rates.TotalBPS),
+	}, true, nil
 }
 
 // subscribeLiveStreamScrambled は、ライブのサービスが、スクランブルされたまま届くと決めたら送る (設計書 7.1、#1517)。viewerEvents に載せる。

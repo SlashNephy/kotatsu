@@ -532,8 +532,12 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   };
   const audio = usePlayerAudio(route, program?.audios ?? null, restartBehind);
   // kyusu の経路でライブの端を見ている間は、放送の内訳と時計を、見ているセッションの kyusu が数えたものにする (#2665)。
-  // タイムシフトのバッファを再生している間は、kyusu のライブのセッションを読んでいないので、tenban が数えたものにする。
+  // タイムシフトのバッファを再生している間は、kyusu はバッファを先まで変換するので、tenban が、再生している位置の TS をバッファから数える。
   const kyusuPreset = route.kind === 'kyusu' && !timeshift.behind ? route.preset : null;
+  const bufferAt =
+    route.kind === 'kyusu' && timeshift.behind
+      ? () => timeshift.clockAt(timeshift.currentPosition())
+      : undefined;
   // ブラウザが TS を受け取る経路 (ブラウザの中で変換する経路と decode の経路) では、放送の内訳と時計を、ブラウザが受け取った TS から数え、
   // tenban にストリームを別に開かせない (#2665)。実況のコメントの時刻と比較するため、tenban の時計とのずれを計測する。
   const browserRates = route.kind === 'convert' || route.kind === 'decode';
@@ -1260,6 +1264,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
                       serviceId={serviceId}
                       kyusuPreset={kyusuPreset}
                       kyusuAudio={audio.kyusuAudio}
+                      {...(bufferAt === undefined ? {} : { bufferAt })}
                       // タイムシフトのバッファを再生している間は、内訳はバッファの TS のものを出し、放送の時計は使わない。
                       {...(browserRates
                         ? { browserRates: { clock: !timeshift.behind, serverOffset } }

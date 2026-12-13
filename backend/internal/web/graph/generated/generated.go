@@ -1421,6 +1421,7 @@ type ComplexityRoot struct {
 		TimeshiftAvailable       func(childComplexity int) int
 		TimeshiftChannels        func(childComplexity int) int
 		TimeshiftProgram         func(childComplexity int, serviceID string, startAt time.Time) int
+		TimeshiftStreamRates     func(childComplexity int, service string, at time.Time) int
 		TranscodePresets         func(childComplexity int) int
 		Transcoding              func(childComplexity int) int
 		TunerServerHealth        func(childComplexity int) int
@@ -1954,6 +1955,15 @@ type ComplexityRoot struct {
 		Reservation func(childComplexity int) int
 	}
 
+	TimeshiftStreamRates struct {
+		AudioBps   func(childComplexity int) int
+		OtherBps   func(childComplexity int) int
+		PsiBps     func(childComplexity int) int
+		TotalBps   func(childComplexity int) int
+		UnknownBps func(childComplexity int) int
+		VideoBps   func(childComplexity int) int
+	}
+
 	Transcoding struct {
 		Available func(childComplexity int) int
 		Presets   func(childComplexity int) int
@@ -2297,6 +2307,7 @@ type QueryResolver interface {
 	SkippedDuplicates(ctx context.Context) ([]*model.SkippedDuplicate, error)
 	Transcoding(ctx context.Context) (*model.Transcoding, error)
 	ServerTime(ctx context.Context) (*time.Time, error)
+	TimeshiftStreamRates(ctx context.Context, service string, at time.Time) (*model.TimeshiftStreamRates, error)
 	IssuedStreamUrls(ctx context.Context) ([]*model.IssuedStreamURL, error)
 	TimeshiftAvailable(ctx context.Context) (bool, error)
 	TimeshiftChannels(ctx context.Context) ([]*model.TimeshiftChannel, error)
@@ -8702,6 +8713,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.TimeshiftProgram(childComplexity, args["serviceId"].(string), args["startAt"].(time.Time)), true
+	case "Query.timeshiftStreamRates":
+		if e.ComplexityRoot.Query.TimeshiftStreamRates == nil {
+			break
+		}
+
+		args, err := ec.field_Query_timeshiftStreamRates_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.TimeshiftStreamRates(childComplexity, args["service"].(string), args["at"].(time.Time)), true
 	case "Query.transcodePresets":
 		if e.ComplexityRoot.Query.TranscodePresets == nil {
 			break
@@ -10993,6 +11015,43 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.TimeshiftPromotion.Reservation(childComplexity), true
+
+	case "TimeshiftStreamRates.audioBps":
+		if e.ComplexityRoot.TimeshiftStreamRates.AudioBps == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TimeshiftStreamRates.AudioBps(childComplexity), true
+	case "TimeshiftStreamRates.otherBps":
+		if e.ComplexityRoot.TimeshiftStreamRates.OtherBps == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TimeshiftStreamRates.OtherBps(childComplexity), true
+	case "TimeshiftStreamRates.psiBps":
+		if e.ComplexityRoot.TimeshiftStreamRates.PsiBps == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TimeshiftStreamRates.PsiBps(childComplexity), true
+	case "TimeshiftStreamRates.totalBps":
+		if e.ComplexityRoot.TimeshiftStreamRates.TotalBps == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TimeshiftStreamRates.TotalBps(childComplexity), true
+	case "TimeshiftStreamRates.unknownBps":
+		if e.ComplexityRoot.TimeshiftStreamRates.UnknownBps == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TimeshiftStreamRates.UnknownBps(childComplexity), true
+	case "TimeshiftStreamRates.videoBps":
+		if e.ComplexityRoot.TimeshiftStreamRates.VideoBps == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TimeshiftStreamRates.VideoBps(childComplexity), true
 
 	case "Transcoding.available":
 		if e.ComplexityRoot.Transcoding.Available == nil {
@@ -16765,7 +16824,7 @@ type LiveStreamRates {
 
 """
 放送の時計 (#1515)。PCR と、それを含む TS を、数えるサーバーが受け取った時刻の組。受け取った時刻から PCR を引いた量が最も小さい組を送る。
-数えるサーバーは、kyusu のセッションを渡したときは kyusu、渡さないときは tenban (#2665)。
+数えるサーバーは、kyusu (#2665)。
 映しているフレームの放送の時刻は、receivedAt + (フレームの PTS − pcr) で出せる。
 """
 type BroadcastClock {
@@ -16787,16 +16846,43 @@ input LiveStreamSessionInput {
 
 extend type Subscription {
   """
-  ライブのサービス service の、PID の種類ごとのビットレートを、1 秒ごとに送る (#812、設計書 7.5)。
-  ブラウザに届く TS ではなく、放送の内訳を送るので、kyusu の経路で見ていても使える。
+  kyusu の経路でライブの端を見ている間の、サービス service の、PID の種類ごとのビットレートを、1 秒ごとに送る (#812、設計書 7.5)。
+  ブラウザに届く TS ではなく、放送の内訳を送る。
 
-  kyusu の経路でライブを見ている間は、見ているセッションを session に渡す。kyusu がエンコーダーに流す TS を数えたものを、tenban が取得して送る (#2665)。
+  見ているセッションを session に渡す。kyusu がエンコーダーに流す TS を数えたものを、tenban が取得して送る (#2665)。
   異常の数は、セッションが始まってからの合計で、同じセッションを見ている視聴者に同じ値を送る。セッションがない間は、何も送らない。
-
-  session を渡さなければ、tenban が、チューナーを奪わない優先度でサービスのストリームを別に開いて数える。見ている人がいれば、同じチューナーに相乗りする。
-  購読をやめると、ストリームを閉じる。
+  tenban は、内訳を数えるためにチューナーサーバーへのストリームを別に開かない。session を渡さなければ、失敗する。
+  ブラウザが TS を受け取る経路ではブラウザが数え、kyusu の経路でバッファを再生している間は timeshiftStreamRates を問い合わせる。
   """
   liveStreamRates(service: ID!, session: LiveStreamSessionInput): LiveStreamRates!
+}
+
+"""
+タイムシフトのバッファの、PCR が 1 秒進む区間の、PID の種類ごとのビットレート (#2665)。
+"""
+type TimeshiftStreamRates {
+  "映像のビットレート (bps)。"
+  videoBps: Int!
+  "音声のビットレート (bps)。"
+  audioBps: Int!
+  "字幕、文字スーパー、データ放送など、映像と音声のほかの ES のビットレート (bps)。"
+  otherBps: Int!
+  "PAT、PMT と、決まった PID で送る SI のビットレート (bps)。"
+  psiBps: Int!
+  "PMT に載っていない PID (ECM、EMM など) のビットレート (bps)。"
+  unknownBps: Int!
+  "全体のビットレート (bps)。"
+  totalBps: Int!
+}
+
+extend type Query {
+  """
+  サービス service のタイムシフトのバッファの、放送時刻 at の位置の、PID の種類ごとのビットレート (#2665、設計書 7.5)。
+  ライブ視聴で、kyusu の経路でバッファを再生している間に、再生している TS の内訳を出すのに使う。
+  tenban が、バッファを at の手前の I フレームから読み、PMT の PCR_PID の PCR が 1 秒進む区間を数える。分母は PCR の進み。
+  区間の TS を読めなければ (バッファの穴、ライブの端の近く、バッファより後)、null を返す。
+  """
+  timeshiftStreamRates(service: ID!, at: Time!): TimeshiftStreamRates
 }
 
 """
@@ -20561,6 +20647,24 @@ func (ec *executionContext) childFields_TimeshiftPromotion(ctx context.Context, 
 	return nil, fmt.Errorf("no field named %q was found under type TimeshiftPromotion", field.Name)
 }
 
+func (ec *executionContext) childFields_TimeshiftStreamRates(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "videoBps":
+		return ec.fieldContext_TimeshiftStreamRates_videoBps(ctx, field)
+	case "audioBps":
+		return ec.fieldContext_TimeshiftStreamRates_audioBps(ctx, field)
+	case "otherBps":
+		return ec.fieldContext_TimeshiftStreamRates_otherBps(ctx, field)
+	case "psiBps":
+		return ec.fieldContext_TimeshiftStreamRates_psiBps(ctx, field)
+	case "unknownBps":
+		return ec.fieldContext_TimeshiftStreamRates_unknownBps(ctx, field)
+	case "totalBps":
+		return ec.fieldContext_TimeshiftStreamRates_totalBps(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type TimeshiftStreamRates", field.Name)
+}
+
 func (ec *executionContext) childFields_Transcoding(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "available":
@@ -23452,6 +23556,28 @@ func (ec *executionContext) field_Query_timeshiftProgram_args(ctx context.Contex
 		return nil, err
 	}
 	args["startAt"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_timeshiftStreamRates_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "service",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["service"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "at",
+		func(ctx context.Context, v any) (time.Time, error) {
+			return ec.unmarshalNTime2timeᚐTime(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["at"] = arg1
 	return args, nil
 }
 
@@ -49100,6 +49226,50 @@ func (ec *executionContext) fieldContext_Query_serverTime(_ context.Context, fie
 	return graphql.NewScalarFieldContext("Query", field, true, true, "Time")
 }
 
+func (ec *executionContext) _Query_timeshiftStreamRates(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_timeshiftStreamRates(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().TimeshiftStreamRates(ctx, fc.Args["service"].(string), fc.Args["at"].(time.Time))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.TimeshiftStreamRates) graphql.Marshaler {
+			return ec.marshalOTimeshiftStreamRates2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTimeshiftStreamRates(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Query_timeshiftStreamRates(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TimeshiftStreamRates(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_timeshiftStreamRates_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_issuedStreamUrls(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -58559,6 +58729,144 @@ func (ec *executionContext) fieldContext_TimeshiftPromotion_reservation(_ contex
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _TimeshiftStreamRates_videoBps(ctx context.Context, field graphql.CollectedField, obj *model.TimeshiftStreamRates) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TimeshiftStreamRates_videoBps(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.VideoBps, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TimeshiftStreamRates_videoBps(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TimeshiftStreamRates", field, false, false, "Int")
+}
+
+func (ec *executionContext) _TimeshiftStreamRates_audioBps(ctx context.Context, field graphql.CollectedField, obj *model.TimeshiftStreamRates) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TimeshiftStreamRates_audioBps(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.AudioBps, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TimeshiftStreamRates_audioBps(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TimeshiftStreamRates", field, false, false, "Int")
+}
+
+func (ec *executionContext) _TimeshiftStreamRates_otherBps(ctx context.Context, field graphql.CollectedField, obj *model.TimeshiftStreamRates) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TimeshiftStreamRates_otherBps(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.OtherBps, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TimeshiftStreamRates_otherBps(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TimeshiftStreamRates", field, false, false, "Int")
+}
+
+func (ec *executionContext) _TimeshiftStreamRates_psiBps(ctx context.Context, field graphql.CollectedField, obj *model.TimeshiftStreamRates) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TimeshiftStreamRates_psiBps(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PsiBps, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TimeshiftStreamRates_psiBps(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TimeshiftStreamRates", field, false, false, "Int")
+}
+
+func (ec *executionContext) _TimeshiftStreamRates_unknownBps(ctx context.Context, field graphql.CollectedField, obj *model.TimeshiftStreamRates) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TimeshiftStreamRates_unknownBps(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UnknownBps, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TimeshiftStreamRates_unknownBps(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TimeshiftStreamRates", field, false, false, "Int")
+}
+
+func (ec *executionContext) _TimeshiftStreamRates_totalBps(ctx context.Context, field graphql.CollectedField, obj *model.TimeshiftStreamRates) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TimeshiftStreamRates_totalBps(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TotalBps, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TimeshiftStreamRates_totalBps(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TimeshiftStreamRates", field, false, false, "Int")
 }
 
 func (ec *executionContext) _Transcoding_available(ctx context.Context, field graphql.CollectedField, obj *model.Transcoding) (ret graphql.Marshaler) {
@@ -73818,6 +74126,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_serverTime(ctx, field)
 				})
+		case "timeshiftStreamRates":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_timeshiftStreamRates(ctx, field)
+				})
 		case "issuedStreamUrls":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
 				true, true,
@@ -77210,6 +77524,64 @@ func (ec *executionContext) _TimeshiftPromotion(ctx context.Context, sel ast.Sel
 		case "reservation":
 			out.Values[i] = ec._TimeshiftPromotion_reservation(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var timeshiftStreamRatesImplementors = []string{"TimeshiftStreamRates"}
+
+func (ec *executionContext) _TimeshiftStreamRates(ctx context.Context, sel ast.SelectionSet, obj *model.TimeshiftStreamRates) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, timeshiftStreamRatesImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("TimeshiftStreamRates")
+		case "videoBps":
+			out.Values[i] = ec._TimeshiftStreamRates_videoBps(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "audioBps":
+			out.Values[i] = ec._TimeshiftStreamRates_audioBps(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "otherBps":
+			out.Values[i] = ec._TimeshiftStreamRates_otherBps(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "psiBps":
+			out.Values[i] = ec._TimeshiftStreamRates_psiBps(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "unknownBps":
+			out.Values[i] = ec._TimeshiftStreamRates_unknownBps(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "totalBps":
+			out.Values[i] = ec._TimeshiftStreamRates_totalBps(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
 		default:
@@ -84115,6 +84487,13 @@ func (ec *executionContext) marshalOTimeshiftBuffer2ᚖgithubᚗcomᚋSlashNephy
 		return graphql.Null
 	}
 	return ec._TimeshiftBuffer(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOTimeshiftStreamRates2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐTimeshiftStreamRates(ctx context.Context, sel ast.SelectionSet, v *model.TimeshiftStreamRates) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._TimeshiftStreamRates(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalOTunerServerKind2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚋtunerserverᚐKind(ctx context.Context, v any) (*tunerserver.Kind, error) {

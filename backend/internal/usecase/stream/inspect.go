@@ -62,6 +62,9 @@ type ChannelInspection struct {
 	Others []InspectedStream
 }
 
+// ErrNoTuner は、チューナーサーバーを設定していないときのエラー。
+var ErrNoTuner = errors.New("tuner server is not configured")
+
 // ChannelInspector は、物理チャンネルの TS をまるごと数秒受け取り、サービスごとの構成とビットレートを調査する (#830)。
 // 調査する間、チューナーを 1 本使うので、管理者が求めたときだけ使う。
 type ChannelInspector struct {

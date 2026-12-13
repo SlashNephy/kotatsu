@@ -30,6 +30,13 @@ type Stream struct {
 // NewStream は、program_number が serviceID で、映像と字幕を持つ番組の PAT と PMT を書いた Stream を返す。
 func NewStream(serviceID uint16) *Stream {
 	s := &Stream{serviceID: serviceID, packets: [][]byte{}, cc: map[uint16]byte{}}
+
+	return s.Tables()
+}
+
+// Tables は、PAT と PMT を足す。放送と同じく、途中から読んでも番組の構成が分かるよう、繰り返し足すのに使う。
+func (s *Stream) Tables() *Stream {
+	serviceID := s.serviceID
 	pat := binary.BigEndian.AppendUint16(nil, serviceID)
 	pat = binary.BigEndian.AppendUint16(pat, 0xE000|pmtPID)
 	s.section(0x0000, section(0x00, 0x7FE0, pat))
@@ -56,6 +63,27 @@ func (s *Stream) Keyframe(pts uint64) *Stream {
 // Frame は、PTS が pts の、MPEG-2 の P フレームの PES を足す。
 func (s *Stream) Frame(pts uint64) *Stream {
 	s.pes(videoPID, 0xE0, pts, []byte{0x00, 0x00, 0x01, 0x00, 0x00, 0x10})
+
+	return s
+}
+
+// PCR は、PCR の基準部が base (90 kHz) の、映像の PID (PMT の PCR_PID) のアダプテーションフィールドだけのパケットを足す。
+// ペイロードを持たないので、continuity_counter は進めない。
+func (s *Stream) PCR(base uint64) *Stream {
+	p := make([]byte, ts.PacketSize)
+	for i := range p {
+		p[i] = 0xFF
+	}
+	p[0] = 0x47
+	binary.BigEndian.PutUint16(p[1:3], videoPID)
+	p[3] = 0x20 | s.cc[videoPID]&0x0F
+	p[4] = ts.PacketSize - 5
+	p[5] = 0x10
+	// PCR は、基準部 33 ビット、予約 6 ビット (1)、拡張部 9 ビット (0) の 48 ビット。
+	var pcr [8]byte
+	binary.BigEndian.PutUint64(pcr[:], base<<15|0x3F<<9)
+	copy(p[6:12], pcr[2:])
+	s.packets = append(s.packets, p)
 
 	return s
 }

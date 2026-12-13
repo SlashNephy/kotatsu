@@ -1,15 +1,12 @@
 package graph_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -18,9 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
 	"github.com/SlashNephy/kotatsu/internal/infra/registry"
-	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/usecase/kyusu"
 	"github.com/SlashNephy/kotatsu/internal/usecase/stream"
 	"github.com/SlashNephy/kotatsu/internal/web/graph"
@@ -35,35 +30,6 @@ const (
 	fieldAudio  = "audio"
 )
 
-// countingOpener は、開いた回数を数え、TS を渡し終えたら ctx が終わるまで待つストリームを返す。チューナーサーバーの代わり。
-type countingOpener struct {
-	data  []byte
-	opens atomic.Int32
-}
-
-// endlessReader は、r を読み終えたら、done が閉じるまで待つ。
-type endlessReader struct {
-	r    io.Reader
-	done <-chan struct{}
-}
-
-func (e *endlessReader) Read(p []byte) (int, error) {
-	n, err := e.r.Read(p)
-	if err == io.EOF {
-		<-e.done
-	}
-
-	return n, err
-}
-
-func (o *countingOpener) OpenServiceStream(ctx context.Context, _ int64, _ *tunerserver.StreamOptions) (io.ReadCloser, error) {
-	o.opens.Add(1)
-
-	return io.NopCloser(&endlessReader{r: bytes.NewReader(o.data), done: ctx.Done()}), nil
-}
-
-var _ stream.ServiceOpener = new(countingOpener)
-
 // oneKyusu は、決まった kyusu のインスタンスを返す登録簿。
 type oneKyusu struct{ instance *registry.Instance }
 
@@ -73,11 +39,10 @@ func (o *oneKyusu) ListAlive(context.Context, string) ([]*registry.Instance, err
 
 var _ kyusu.Instances = new(oneKyusu)
 
-// liveRatesFixture は、チューナーサーバーの代わりと、ライブ視聴のセッションを 1 つ持つ kyusu の代わりにつないだ GraphQL のサーバー。
+// liveRatesFixture は、ライブ視聴のセッションを 1 つ持つ kyusu の代わりにつないだ GraphQL のサーバー。
 type liveRatesFixture struct {
 	*fixture
 
-	opener *countingOpener
 	// startedAt は、kyusu のセッションが数え始めた時刻。kyusu の時計の時刻。
 	startedAt time.Time
 	// paths は、kyusu が受けたリクエストのパス。
@@ -88,9 +53,6 @@ type liveRatesFixture struct {
 func newLiveRatesFixture(t *testing.T) *liveRatesFixture {
 	t.Helper()
 
-	data, err := os.ReadFile("../../../testdata/ts/test.ts")
-	require.NoError(t, err)
-	opener := &countingOpener{data: data, opens: atomic.Int32{}}
 	token, err := kyusu.NewToken("kotatsu-graph-test-application-key-0123456789")
 	require.NoError(t, err)
 	startedAt := time.Date(2026, 12, 8, 3, 0, 0, 0, time.UTC)
@@ -119,11 +81,10 @@ func newLiveRatesFixture(t *testing.T) *liveRatesFixture {
 	instances := &oneKyusu{instance: &registry.Instance{ID: uuid.New(), Role: kyusu.Role, Address: address.Host}}
 	logger := slog.New(slog.DiscardHandler)
 	f := newFixture(t, &graph.Options{
-		LiveRates:  stream.NewLiveRatesWatcher(opener, clock.Real{}, 10*time.Millisecond),
 		KyusuRates: kyusu.NewRatesClient(instances, token, logger, 10*time.Millisecond),
 	})
 
-	return &liveRatesFixture{fixture: f, opener: opener, startedAt: startedAt, paths: paths}
+	return &liveRatesFixture{fixture: f, startedAt: startedAt, paths: paths}
 }
 
 // liveRatesEvent は、liveStreamRates の 1 回の通知。
@@ -136,8 +97,7 @@ type liveRatesEvent struct {
 	} `json:"liveStreamRates"`
 }
 
-// TestLiveStreamRatesFromKyusu は、kyusu の経路のセッションを渡した liveStreamRates が、kyusu の数えた内訳を送り、
-// チューナーサーバーへのストリームを開かないことを確認する (設計書 7.5、#2665)。
+// TestLiveStreamRatesFromKyusu は、kyusu の経路のセッションを渡した liveStreamRates が、kyusu の数えた内訳を送ることを確認する (設計書 7.5、#2665)。
 func TestLiveStreamRatesFromKyusu(t *testing.T) {
 	t.Parallel()
 
@@ -156,19 +116,16 @@ func TestLiveStreamRatesFromKyusu(t *testing.T) {
 		assert.True(t, event.LiveStreamRates.ServerTime.Before(f.startedAt.Add(time.Hour)), "the server time is that of kyusu")
 	}
 	assert.Equal(t, "/internal/kyusu/live/3273601024/720p/2/rates", <-f.paths)
-	assert.Zero(t, f.opener.opens.Load(), "tenban must not open another stream to the tuner server")
 }
 
-// TestLiveStreamRatesFromTenban は、セッションを渡さない liveStreamRates が、今までどおり、tenban がストリームを開いて数えることを確認する。
-// ブラウザ内での変換の経路と、タイムシフトのバッファの再生で使う。
-func TestLiveStreamRatesFromTenban(t *testing.T) {
+// TestLiveStreamRatesWithoutSession は、セッションを渡さない liveStreamRates が、内訳を送らずに失敗することを確認する (#2665)。
+// tenban は、内訳を数えるためにチューナーサーバーへのストリームを別に開かない。
+func TestLiveStreamRatesWithoutSession(t *testing.T) {
 	t.Parallel()
 
 	f := newLiveRatesFixture(t)
 	events := f.subscribe(t, `subscription { liveStreamRates(service: "`+graph.GlobalID("Service", "3273601024")+`") { videoBps totalBps drops serverTime } }`)
-	var event liveRatesEvent
-	require.NoError(t, json.Unmarshal(next(t, events), &event))
-	assert.Equal(t, int32(1), f.opener.opens.Load())
+	assert.Contains(t, string(next(t, events)), `"errors"`)
 	assert.Empty(t, f.paths, "tenban must not ask kyusu")
 }
 
@@ -190,7 +147,6 @@ func TestLiveStreamRatesRejectsUnknownSession(t *testing.T) {
 
 			events := f.subscribeWith(t, liveStreamRatesSubscription, map[string]any{varService: graph.GlobalID("Service", "3273601024"), "session": tt.session})
 			assert.Contains(t, string(next(t, events)), codeBadUserInput)
-			assert.Zero(t, f.opener.opens.Load())
 		})
 	}
 }

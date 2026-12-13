@@ -60,10 +60,10 @@ test('kyusu の経路では、見ているセッションを渡して購読す�
     session: { preset: '1080p', audio: 2 },
   });
 
-  // kyusu の経路でなくなったら (ブラウザ内での変換、タイムシフトのバッファの再生)、セッションを渡さずに購読する。
+  // kyusu の経路でなくなったら、購読をやめ、tenban にストリームを開かせる購読もしない。
   rerender({ serviceId: 'U2VydmljZTox', preset: null, audio: 2 });
   expect(unsubscribe).toHaveBeenCalledTimes(2);
-  expect(subscribed[2]).toEqual({ service: 'U2VydmljZTox', session: null });
+  expect(subscribed).toHaveLength(2);
 });
 
 test('サービスがなければ、購読しない', () => {

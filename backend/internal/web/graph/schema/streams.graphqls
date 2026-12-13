@@ -109,7 +109,7 @@ type LiveStreamRates {
 
 """
 放送の時計 (#1515)。PCR と、それを含む TS を、数えるサーバーが受け取った時刻の組。受け取った時刻から PCR を引いた量が最も小さい組を送る。
-数えるサーバーは、kyusu のセッションを渡したときは kyusu、渡さないときは tenban (#2665)。
+数えるサーバーは、kyusu (#2665)。
 映しているフレームの放送の時刻は、receivedAt + (フレームの PTS − pcr) で出せる。
 """
 type BroadcastClock {
@@ -131,16 +131,43 @@ input LiveStreamSessionInput {
 
 extend type Subscription {
   """
-  ライブのサービス service の、PID の種類ごとのビットレートを、1 秒ごとに送る (#812、設計書 7.5)。
-  ブラウザに届く TS ではなく、放送の内訳を送るので、kyusu の経路で見ていても使える。
+  kyusu の経路でライブの端を見ている間の、サービス service の、PID の種類ごとのビットレートを、1 秒ごとに送る (#812、設計書 7.5)。
+  ブラウザに届く TS ではなく、放送の内訳を送る。
 
-  kyusu の経路でライブを見ている間は、見ているセッションを session に渡す。kyusu がエンコーダーに流す TS を数えたものを、tenban が取得して送る (#2665)。
+  見ているセッションを session に渡す。kyusu がエンコーダーに流す TS を数えたものを、tenban が取得して送る (#2665)。
   異常の数は、セッションが始まってからの合計で、同じセッションを見ている視聴者に同じ値を送る。セッションがない間は、何も送らない。
-
-  session を渡さなければ、tenban が、チューナーを奪わない優先度でサービスのストリームを別に開いて数える。見ている人がいれば、同じチューナーに相乗りする。
-  購読をやめると、ストリームを閉じる。
+  tenban は、内訳を数えるためにチューナーサーバーへのストリームを別に開かない。session を渡さなければ、失敗する。
+  ブラウザが TS を受け取る経路ではブラウザが数え、kyusu の経路でバッファを再生している間は timeshiftStreamRates を問い合わせる。
   """
   liveStreamRates(service: ID!, session: LiveStreamSessionInput): LiveStreamRates!
+}
+
+"""
+タイムシフトのバッファの、PCR が 1 秒進む区間の、PID の種類ごとのビットレート (#2665)。
+"""
+type TimeshiftStreamRates {
+  "映像のビットレート (bps)。"
+  videoBps: Int!
+  "音声のビットレート (bps)。"
+  audioBps: Int!
+  "字幕、文字スーパー、データ放送など、映像と音声のほかの ES のビットレート (bps)。"
+  otherBps: Int!
+  "PAT、PMT と、決まった PID で送る SI のビットレート (bps)。"
+  psiBps: Int!
+  "PMT に載っていない PID (ECM、EMM など) のビットレート (bps)。"
+  unknownBps: Int!
+  "全体のビットレート (bps)。"
+  totalBps: Int!
+}
+
+extend type Query {
+  """
+  サービス service のタイムシフトのバッファの、放送時刻 at の位置の、PID の種類ごとのビットレート (#2665、設計書 7.5)。
+  ライブ視聴で、kyusu の経路でバッファを再生している間に、再生している TS の内訳を出すのに使う。
+  tenban が、バッファを at の手前の I フレームから読み、PMT の PCR_PID の PCR が 1 秒進む区間を数える。分母は PCR の進み。
+  区間の TS を読めなければ (バッファの穴、ライブの端の近く、バッファより後)、null を返す。
+  """
+  timeshiftStreamRates(service: ID!, at: Time!): TimeshiftStreamRates
 }
 
 """
