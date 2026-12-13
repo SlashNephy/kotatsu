@@ -1855,8 +1855,8 @@
       "red": "Red",
       "green": "Green",
       "yellow": "Yellow",
-      "digits": "Digits",
-      "digit": "Digit {{digit}}"
+      "digit": "Digit {{digit}}",
+      "hidden": "Data broadcasting is hidden. Press d to show it"
     },
     "audio": "Audio",
     "audioLanguage": {

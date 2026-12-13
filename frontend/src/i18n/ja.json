@@ -1785,8 +1785,8 @@
       "red": "赤",
       "green": "緑",
       "yellow": "黄",
-      "digits": "数字",
-      "digit": "数字 {{digit}}"
+      "digit": "数字 {{digit}}",
+      "hidden": "データ放送を出していません。d ボタンで出します"
     },
     "audio": "音声",
     "audioLanguage": {

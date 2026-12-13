@@ -1,4 +1,4 @@
-import { Alert, Button, Group, Text } from '@mantine/core';
+import { Alert, Box, Button, Group, ScrollArea, Text } from '@mantine/core';
 import { Captions, MessageSquareText, Share2, Tv } from 'lucide-react';
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -926,14 +926,6 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
                 extended={source.description.extended}
               />
             )}
-            {dataBroadcast.enabled && (
-              <DataBroadcastRemote
-                state={dataBroadcast.state}
-                receiving={dataBroadcast.receiving}
-                keyGroups={dataBroadcast.keyGroups}
-                onPress={(key) => runCommand(commands, 'pressKey', key)}
-              />
-            )}
             {source.info}
             {error !== null && (
               <Alert color="red" role="alert">
@@ -997,6 +989,28 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
                   />
                 ),
               },
+              // データ放送のリモコン (設計書 7.4)。データ放送を出していなくても置き、d ボタンで出せるようにする。データ放送のない映像では置かない。
+              ...(dataBroadcast.commands.pressKey !== undefined
+                ? [
+                    {
+                      value: 'remote',
+                      label: t('player.remote.title'),
+                      content: (
+                        <ScrollArea h={watchCommentsHeight} type="auto">
+                          <Box p="sm">
+                            <DataBroadcastRemote
+                              shown={dataBroadcast.enabled}
+                              state={dataBroadcast.state}
+                              receiving={dataBroadcast.receiving}
+                              keyGroups={dataBroadcast.keyGroups}
+                              onPress={(key) => runCommand(commands, 'pressKey', key)}
+                            />
+                          </Box>
+                        </ScrollArea>
+                      ),
+                    },
+                  ]
+                : []),
             ]}
           />
         }

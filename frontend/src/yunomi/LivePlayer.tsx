@@ -1,4 +1,15 @@
-import { ActionIcon, Alert, Button, Group, Menu, Modal, Stack, Text } from '@mantine/core';
+import {
+  ActionIcon,
+  Alert,
+  Box,
+  Button,
+  Group,
+  Menu,
+  Modal,
+  ScrollArea,
+  Stack,
+  Text,
+} from '@mantine/core';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
   Captions,
@@ -1196,14 +1207,6 @@ export function LivePlayer({ source }: { source: LiveSource }) {
                 </Stack>
               </Alert>
             )}
-            {dataBroadcastEnabled && (
-              <DataBroadcastRemote
-                state={dataBroadcast.state}
-                receiving={dataBroadcast.receiving}
-                keyGroups={dataBroadcast.keyGroups}
-                onPress={(key) => runCommand(commands, 'pressKey', key)}
-              />
-            )}
           </>
         }
         // 実況のコメントの一覧と字幕の履歴と再生の情報 (#828) を、見出しで切り替える。実況を切っていれば、実況のコメントの一覧を出さない。
@@ -1275,6 +1278,28 @@ export function LivePlayer({ source }: { source: LiveSource }) {
                   />
                 ),
               },
+              // データ放送のリモコン (設計書 7.4)。データ放送を出していなくても置き、d ボタンで出せるようにする。データ放送のない映像では置かない。
+              ...(dataBroadcast.commands.pressKey !== undefined
+                ? [
+                    {
+                      value: 'remote',
+                      label: t('player.remote.title'),
+                      content: (
+                        <ScrollArea h={watchCommentsHeight} type="auto">
+                          <Box p="sm">
+                            <DataBroadcastRemote
+                              shown={dataBroadcastEnabled}
+                              state={dataBroadcast.state}
+                              receiving={dataBroadcast.receiving}
+                              keyGroups={dataBroadcast.keyGroups}
+                              onPress={(key) => runCommand(commands, 'pressKey', key)}
+                            />
+                          </Box>
+                        </ScrollArea>
+                      ),
+                    },
+                  ]
+                : []),
             ]}
           />
         }
