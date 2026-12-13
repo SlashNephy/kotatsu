@@ -1350,7 +1350,7 @@ class bt extends EventTarget {
   #ht(t) {
     if (this.#c === "idle" || this.#c === "error") return;
     const e = this.#y;
-    e.readyState > d.Metadata && e.setReadyState(d.Metadata), this.#X(), this.#rt(t), this.#r?.postMessage({
+    e.soundStopped(t, !1), e.readyState > d.Metadata && e.setReadyState(d.Metadata), this.#X(), this.#rt(t), this.#r?.postMessage({
       type: "seek",
       id: this.#t,
       time: t,
