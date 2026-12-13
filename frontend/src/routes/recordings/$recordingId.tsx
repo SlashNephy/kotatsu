@@ -74,7 +74,6 @@ import { RecordingPreviewThumbnail } from '../../recordings/RecordingPreviewThum
 import { useSetWatched } from '../../recordings/WatchedToggle';
 import { watchProgress } from '../../recordings/watchProgress';
 import { RecordingStateBadge } from '../../recordings/RecordingStateBadge';
-import { ScrambleBadge } from '../../recordings/ScrambleBadge';
 import { StreamQualityButton } from '../../recordings/StreamQualityButton';
 import { recordingPosition } from '../../yunomi/position';
 import { graphQLErrorDetails, isUnauthenticated } from '../../relay/environment';
@@ -793,9 +792,11 @@ function Recording({ recordingId }: { recordingId: string }) {
                 to: minuteFormat.format(Date.parse(recording.endAt)),
               })}
             </Text>
-            {/* 完了は当たり前なので出さず、録画中や失敗のように目を留めたい状態だけを出す。 */}
-            {recording.state !== 'COMPLETED' && <RecordingStateBadge state={recording.state} />}
-            {recording.scrambleWarning && <ScrambleBadge />}
+            {/* 完了は当たり前なので出さず、録画中のように目を留めたい状態だけを出す。
+                失敗とスクランブルは、品質のカードの警告で理由と一緒に出すので、マークを重ねない。 */}
+            {recording.state !== 'COMPLETED' && recording.state !== 'FAILED' && (
+              <RecordingStateBadge state={recording.state} />
+            )}
             {/* 視聴済みは、終わりの近くまで見ると付く (#2183)。マークを押すと、確認してから視聴済みの記録を消す。
                 自分だけの記録なので、視聴者も消せる。手で視聴済みにするのは、録画の一覧のカードのボタンから。 */}
             {recording.watched && (
@@ -847,34 +848,6 @@ function Recording({ recordingId }: { recordingId: string }) {
                 {t('recordings.recordedByDeletedRule', { name: recording.ruleName })}
               </Text>
             ))}
-          {recording.failureReason != null && (
-            <Alert color="red">
-              <Stack gap={6}>
-                <Text size="sm">{t(failureKey(recording.failureReason))}</Text>
-                {/* エラーの本文は、管理者にだけ返る (#1467)。 */}
-                {recording.failureDetail != null && (
-                  <Stack gap={2}>
-                    <Text size="xs" c="dimmed">
-                      {t('recordings.failureDetail')}
-                    </Text>
-                    <Code block style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                      {recording.failureDetail}
-                    </Code>
-                  </Stack>
-                )}
-              </Stack>
-            </Alert>
-          )}
-          {/* スクランブルされたまま録れた録画は、失敗にしないので、理由と確認することを警告で出す (#1517)。 */}
-          {recording.scrambleWarning && (
-            <Alert color="amber">
-              <Text size="sm">
-                {t('recordings.scrambleWarning', {
-                  percent: percentFormat.format(recording.scrambledRatio ?? 1),
-                })}
-              </Text>
-            </Alert>
-          )}
           {recording.description !== '' && (
             <Text size="sm">
               <LinkifiedText text={toHalfWidth(recording.description)} />
@@ -979,6 +952,35 @@ function Recording({ recordingId }: { recordingId: string }) {
                 <Text size="sm" c="amber">
                   {t('recordings.notBroadcast')}
                 </Text>
+              )}
+              {/* 失敗の理由とスクランブルの警告は、品質と同じく録画の結果なので、品質のカードの末尾に出す。 */}
+              {recording.failureReason != null && (
+                <Alert color="red" mt={4}>
+                  <Stack gap={6}>
+                    <Text size="sm">{t(failureKey(recording.failureReason))}</Text>
+                    {/* エラーの本文は、管理者にだけ返る (#1467)。 */}
+                    {recording.failureDetail != null && (
+                      <Stack gap={2}>
+                        <Text size="xs" c="dimmed">
+                          {t('recordings.failureDetail')}
+                        </Text>
+                        <Code block style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                          {recording.failureDetail}
+                        </Code>
+                      </Stack>
+                    )}
+                  </Stack>
+                </Alert>
+              )}
+              {/* スクランブルされたまま録れた録画は、失敗にしないので、理由と確認することを警告で出す (#1517)。 */}
+              {recording.scrambleWarning && (
+                <Alert color="amber" mt={4}>
+                  <Text size="sm">
+                    {t('recordings.scrambleWarning', {
+                      percent: percentFormat.format(recording.scrambledRatio ?? 1),
+                    })}
+                  </Text>
+                </Alert>
               )}
             </Stack>
           </Card>
