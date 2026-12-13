@@ -1969,6 +1969,10 @@
     "kakologLoaded_other": "{{count}} past comments"
   },
   "live": {
+    "guide": {
+      "tab": "Schedule",
+      "empty": "No upcoming programs"
+    },
     "forceTab": "Trending",
     "overlay": {
       "endUndecided": "End time undecided",

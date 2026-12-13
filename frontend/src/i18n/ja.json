@@ -1895,6 +1895,10 @@
     "muteUser": "このユーザーをミュート"
   },
   "live": {
+    "guide": {
+      "tab": "番組表",
+      "empty": "この先の番組の情報がありません"
+    },
     "forceTab": "人気の実況",
     "overlay": {
       "endUndecided": "終了時刻未定",

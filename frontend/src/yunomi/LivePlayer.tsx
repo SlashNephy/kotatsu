@@ -27,6 +27,7 @@ import { ProgramTitle, splitProgramMarks, toHalfWidth, useWakeAt } from '../futo
 import { CommentList } from '../jikkyo/CommentList';
 import { WatchPanel } from './WatchPanel';
 import { ProgramDetail } from '../guide/ProgramDetail';
+import { LiveServiceGuide } from '../guide/LiveServiceGuide';
 import { LiveServiceList } from '../guide/LiveServiceList';
 import { watchCommentsHeight, WatchDescription, WatchHeading, WatchLayout } from './WatchLayout';
 import { isSurroundAudio, useVirtualSurround } from './useVirtualSurround';
@@ -1250,6 +1251,12 @@ export function LivePlayer({ source }: { source: LiveSource }) {
                     height={watchCommentsHeight}
                   />
                 ),
+              },
+              // 見ているサービスの番組表 (設計書 7.4)。放送中の番組から先を並べ、押すと番組の詳細を開く。
+              {
+                value: 'guide',
+                label: t('live.guide.tab'),
+                content: <LiveServiceGuide serviceId={serviceId} height={watchCommentsHeight} />,
               },
               {
                 value: 'info',
