@@ -13,9 +13,14 @@ export function RecordingStateBadge({ state, size }: { state: string; size?: Man
       size={size}
       variant="light"
       color={stateColor(state)}
-      leftSection={state === 'RECORDING' ? <span className={classes.dot} aria-hidden /> : undefined}
+      leftSection={state === 'RECORDING' ? <RecordingDot /> : undefined}
     >
       {t(stateKey(state))}
     </Badge>
   );
+}
+
+// RecordingDot は、録画中を示す、息をするように明滅する赤い点。動きを減らす設定では明滅させない。
+export function RecordingDot() {
+  return <span className={classes.dot} aria-hidden />;
 }

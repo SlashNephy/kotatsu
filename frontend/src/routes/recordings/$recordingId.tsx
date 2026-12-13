@@ -74,9 +74,10 @@ import {
 import { RecordingPreviewThumbnail } from '../../recordings/RecordingPreviewThumbnail';
 import { useSetWatched } from '../../recordings/WatchedToggle';
 import { watchProgress } from '../../recordings/watchProgress';
-import { RecordingStateBadge } from '../../recordings/RecordingStateBadge';
+import { RecordingDot } from '../../recordings/RecordingStateBadge';
 import { StreamQualityButton } from '../../recordings/StreamQualityButton';
 import { recordingPosition } from '../../yunomi/position';
+import { formatBitrate } from '../../yunomi/streamMeter';
 import { graphQLErrorDetails, isUnauthenticated } from '../../relay/environment';
 import type { RecordingIdDeleteMutation } from './__generated__/RecordingIdDeleteMutation.graphql';
 import type { RecordingIdDetectCmMutation } from './__generated__/RecordingIdDetectCmMutation.graphql';
@@ -221,6 +222,9 @@ function Recording({ recordingId }: { recordingId: string }) {
   // 字幕の自動生成も、待っている間と生成している間は、同じ間隔で読み直す (#1682)。
   const [captionsActive, setCaptionsActive] = useState(false);
   const [captionsPoll, refreshCaptions] = useCmDetectionPoll(captionsActive);
+  // 録画中は直近のビットレートを追うため、mikan が書き直す間隔 (10 秒) で読み直す (#829)。
+  const [recordingActive, setRecordingActive] = useState(false);
+  const [recordingPoll] = useCmDetectionPoll(recordingActive, liveStatsPollInterval);
   const data = useLazyLoadQuery<RecordingIdQuery>(
     graphql`
       query RecordingIdQuery($id: ID!) {
@@ -345,6 +349,9 @@ function Recording({ recordingId }: { recordingId: string }) {
             tvtplayChapterUrl
             recordedFrom
             recordedUntil
+            liveStats {
+              bitrate
+            }
             service {
               id
               name
@@ -395,7 +402,10 @@ function Recording({ recordingId }: { recordingId: string }) {
       }
     `,
     { id: recordingId },
-    { fetchKey: `${changes}:${cmPoll}:${captionsPoll}`, fetchPolicy: 'store-and-network' },
+    {
+      fetchKey: `${changes}:${cmPoll}:${captionsPoll}:${recordingPoll}`,
+      fetchPolicy: 'store-and-network',
+    },
   );
   const [protect, protecting] = useMutation<RecordingIdProtectMutation>(graphql`
     mutation RecordingIdProtectMutation($id: ID!, $protected: Boolean!) {
@@ -459,6 +469,10 @@ function Recording({ recordingId }: { recordingId: string }) {
     node?.__typename === 'Recording' && autoCaptionsActive(node.autoCaptionsStatus.state);
   if (captionsNowActive !== captionsActive) {
     setCaptionsActive(captionsNowActive);
+  }
+  const recordingNowActive = node?.__typename === 'Recording' && node.state === 'RECORDING';
+  if (recordingNowActive !== recordingActive) {
+    setRecordingActive(recordingNowActive);
   }
   // editedTags は、編集中のタグ。編集していなければ null で、サーバーのタグをそのまま出す。
   const [editedTags, setEditedTags] = useState<string[] | null>(null);
@@ -572,19 +586,23 @@ function Recording({ recordingId }: { recordingId: string }) {
             <RecordingPreviewThumbnail
               thumbnailUrl={recording.thumbnailUrl}
               previewUrl={recording.previewUrl}
+              recording={recording.state === 'RECORDING'}
+              // 録画中は予定の長さのうち録った割合を示す。
               // 終えた日時がなく、録画中でもない録画は、長さが分からないので、バーを出さない。
-              progress={watchProgress(
-                recording.watchPositionMs == null ? null : Number(recording.watchPositionMs),
-                recording.recordedUntil != null
-                  ? recordingPosition(
-                      recording.recordedFrom,
-                      recording.gaps,
-                      Date.parse(recording.recordedUntil),
+              progress={
+                recording.state === 'RECORDING'
+                  ? recordedRatio(recording.startAt, recording.endAt, now)
+                  : watchProgress(
+                      recording.watchPositionMs == null ? null : Number(recording.watchPositionMs),
+                      recording.recordedUntil != null
+                        ? recordingPosition(
+                            recording.recordedFrom,
+                            recording.gaps,
+                            Date.parse(recording.recordedUntil),
+                          )
+                        : 0,
                     )
-                  : recording.state === 'RECORDING'
-                    ? recordingPosition(recording.recordedFrom, recording.gaps, now)
-                    : 0,
-              )}
+              }
             />
           </Card>
           {segments.length > 0 && (
@@ -793,9 +811,6 @@ function Recording({ recordingId }: { recordingId: string }) {
                 to: minuteFormat.format(Date.parse(recording.endAt)),
               })}
             </Text>
-            {/* 状態のマークは録画中のときだけ出す。失敗、スクランブル、途切れた区間は品質のカードの警告で理由と一緒に出し、
-                ドロップは品質のカードの数で強調するので、マークを重ねない。 */}
-            {recording.state === 'RECORDING' && <RecordingStateBadge state={recording.state} />}
             {/* 視聴済みは、終わりの近くまで見ると付く (#2183)。マークを押すと、確認してから視聴済みの記録を消す。
                 自分だけの記録なので、視聴者も消せる。手で視聴済みにするのは、録画の一覧のカードのボタンから。 */}
             {recording.watched && (
@@ -859,7 +874,32 @@ function Recording({ recordingId }: { recordingId: string }) {
           />
           <Card withBorder>
             <Stack gap={4}>
-              <CardHeading icon={Gauge}>{t('recordings.quality')}</CardHeading>
+              {/* 録画の状態のマークは出さない。録画中はサムネイルと、この見出しの横で示し、終わる予定までの時間と直近のビットレートを添える。
+                  失敗、スクランブル、途切れた区間はこのカードの警告で理由と一緒に出し、ドロップはこのカードの数で強調する。 */}
+              <Group gap="xs" wrap="nowrap" justify="space-between">
+                <CardHeading icon={Gauge}>{t('recordings.quality')}</CardHeading>
+                {recording.state === 'RECORDING' && (
+                  <Group gap={6} wrap="nowrap">
+                    <RecordingDot />
+                    <Text size="sm" fw={700} c="red">
+                      {t('recordings.state.RECORDING')}
+                    </Text>
+                  </Group>
+                )}
+              </Group>
+              {recording.state === 'RECORDING' && (
+                <Text size="sm">
+                  {[
+                    recordingRemainingLabel(t, Date.parse(recording.endAt) - now),
+                    recording.liveStats != null &&
+                      t('recordings.liveBitrate', {
+                        bitrate: formatBitrate(Number(recording.liveStats.bitrate)),
+                      }),
+                  ]
+                    .filter(Boolean)
+                    .join(' ・ ')}
+                </Text>
+              )}
               <Text size="sm">
                 {/* オフライン保存した録画では保存した大きさを品質の数の前に出す。 */}
                 {offlineMeta !== undefined && `${formatBytes(offlineMeta.size)} ・ `}
@@ -1334,6 +1374,29 @@ function RecordingStreamQualityButton({
       seconds={recordingPosition(recordedFrom, gaps, readAt)}
     />
   );
+}
+
+// liveStatsPollInterval は、録画中に詳細を読み直す間隔 (ミリ秒)。mikan が直近のビットレートを書き直す間隔に合わせる。
+const liveStatsPollInterval = 10_000;
+
+// recordedRatio は、録画中の録画の、予定の長さ (startAt から endAt) のうち、now までに過ぎた割合 (0〜1)。
+function recordedRatio(startAt: string, endAt: string, now: number): number {
+  const start = Date.parse(startAt);
+  const length = Date.parse(endAt) - start;
+  if (!(length > 0)) {
+    return 0;
+  }
+
+  return Math.min(Math.max((now - start) / length, 0), 1);
+}
+
+// recordingRemainingLabel は、録画中の録画が終わる予定までの時間 (ミリ秒) を、画面に出す文にする。分は切り上げる。
+function recordingRemainingLabel(t: TFunction, ms: number): string {
+  if (ms < 60_000) {
+    return t('recordings.recordingEndsSoon');
+  }
+
+  return t('recordings.recordingRemaining', { minutes: Math.ceil(ms / 60_000) });
 }
 
 // gapsDurationLabel は、途切れた区間の長さの合計を、画面に出す文にする。1 分未満は秒で、それより長ければ分を切り上げて書く。
