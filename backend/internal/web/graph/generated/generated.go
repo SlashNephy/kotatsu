@@ -181,6 +181,7 @@ type ComplexityRoot struct {
 		CountStart     func(childComplexity int) int
 		Recording      func(childComplexity int) int
 		RecordingCount func(childComplexity int) int
+		Recordings     func(childComplexity int) int
 		Subtitle       func(childComplexity int) int
 		Watched        func(childComplexity int) int
 	}
@@ -2860,6 +2861,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.AnimeLibraryRecordedEpisode.RecordingCount(childComplexity), true
+	case "AnimeLibraryRecordedEpisode.recordings":
+		if e.ComplexityRoot.AnimeLibraryRecordedEpisode.Recordings == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnimeLibraryRecordedEpisode.Recordings(childComplexity), true
 	case "AnimeLibraryRecordedEpisode.subtitle":
 		if e.ComplexityRoot.AnimeLibraryRecordedEpisode.Subtitle == nil {
 			break
@@ -12087,6 +12094,8 @@ type AnimeLibraryRecordedEpisode {
   recording: Recording!
   "その話の録画の数。2 局で録ったときなどは 2 以上になる。"
   recordingCount: Int!
+  "その話の録画を局ごとに最も新しく録ったもの 1 件ずつにしたもの。新しく録ったものを先に並べる。"
+  recordings: [Recording!]!
   "見終えた話数までの話かどうか。見終えた話数が分からなければ null。"
   watched: Boolean
 }
@@ -17512,6 +17521,8 @@ func (ec *executionContext) childFields_AnimeLibraryRecordedEpisode(ctx context.
 		return ec.fieldContext_AnimeLibraryRecordedEpisode_recording(ctx, field)
 	case "recordingCount":
 		return ec.fieldContext_AnimeLibraryRecordedEpisode_recordingCount(ctx, field)
+	case "recordings":
+		return ec.fieldContext_AnimeLibraryRecordedEpisode_recordings(ctx, field)
 	case "watched":
 		return ec.fieldContext_AnimeLibraryRecordedEpisode_watched(ctx, field)
 	}
@@ -25427,6 +25438,38 @@ func (ec *executionContext) _AnimeLibraryRecordedEpisode_recordingCount(ctx cont
 }
 func (ec *executionContext) fieldContext_AnimeLibraryRecordedEpisode_recordingCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("AnimeLibraryRecordedEpisode", field, false, false, "Int")
+}
+
+func (ec *executionContext) _AnimeLibraryRecordedEpisode_recordings(ctx context.Context, field graphql.CollectedField, obj *model.AnimeLibraryRecordedEpisode) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnimeLibraryRecordedEpisode_recordings(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Recordings, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.Recording) graphql.Marshaler {
+			return ec.marshalNRecording2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRecordingᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AnimeLibraryRecordedEpisode_recordings(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AnimeLibraryRecordedEpisode",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Recording(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _AnimeLibraryRecordedEpisode_watched(ctx context.Context, field graphql.CollectedField, obj *model.AnimeLibraryRecordedEpisode) (ret graphql.Marshaler) {
@@ -65444,6 +65487,11 @@ func (ec *executionContext) _AnimeLibraryRecordedEpisode(ctx context.Context, se
 			}
 		case "recordingCount":
 			out.Values[i] = ec._AnimeLibraryRecordedEpisode_recordingCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "recordings":
+			out.Values[i] = ec._AnimeLibraryRecordedEpisode_recordings(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

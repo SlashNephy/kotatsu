@@ -15,7 +15,7 @@ import (
 const animeLibraryQuery = `{ animeLibrary { enabled imports { destination entryCount }
 	works { id tid title status progress nextEpisode { number } sources { destination workId url progress }
 		nextBroadcast { countStart countEnd program { name } }
-		recordedEpisodes { countStart recordingCount watched recording { id name } } } } }`
+		recordedEpisodes { countStart recordingCount watched recording { id name } recordings { id service { name } } } } } }`
 
 type animeLibraryResult struct {
 	AnimeLibrary struct {
@@ -54,6 +54,12 @@ type animeLibraryResult struct {
 					ID   string `json:"id"`
 					Name string `json:"name"`
 				} `json:"recording"`
+				Recordings []struct {
+					ID      string `json:"id"`
+					Service struct {
+						Name string `json:"name"`
+					} `json:"service"`
+				} `json:"recordings"`
 			} `json:"recordedEpisodes"`
 		} `json:"works"`
 	} `json:"animeLibrary"`
@@ -73,12 +79,16 @@ func TestAnimeLibrary(t *testing.T) {
 	connectWishlist(t, f, viewer.userID)
 	_, err = f.pool.Exec(t.Context(), `UPDATE anime_wishlist_entries SET status = 'watching', progress = 3 WHERE user_id = $1`, viewer.userID)
 	require.NoError(t, err)
-	// 第 3 話と第 4 話の録画。第 4 話は 2 局で録った。
-	for i, episode := range []float64{3, 4, 4} {
+	// 第 3 話と第 4 話の録画。第 4 話はこたつテスト1 で 2 回 (再放送も録った)、こたつテスト2 で 1 回録った。
+	for i, recorded := range []struct {
+		episode   float64
+		serviceID int64
+	}{{3, 3273601024}, {4, 3273601024}, {4, 3273701032}, {4, 3273601024}} {
 		id := uuid.MustParse(fmt.Sprintf("0192f000-0000-7000-8000-%012d", i+1))
+		episode := recorded.episode
 		start := testNow().Add(-time.Duration(7-i) * 24 * time.Hour)
 		_, err := f.pool.Exec(t.Context(), `INSERT INTO recordings (id, service_id, name, description, start_at, end_at, state, recorded_from, created_at, updated_at)
-			VALUES ($1, 3273601024, '作品A', '', $2, $3, 'completed', $2, now(), now())`, id, start, start.Add(30*time.Minute))
+			VALUES ($1, $4, '作品A', '', $2, $3, 'completed', $2, now(), now())`, id, start, start.Add(30*time.Minute), recorded.serviceID)
 		require.NoError(t, err)
 		_, err = f.pool.Exec(t.Context(), `INSERT INTO recording_anime_matches (recording_id, matched_at) VALUES ($1, now())`, id)
 		require.NoError(t, err)
@@ -119,8 +129,13 @@ func TestAnimeLibrary(t *testing.T) {
 	assert.Equal(t, new(true), work.RecordedEpisodes[0].Watched)
 	assert.InDelta(t, 4, work.RecordedEpisodes[1].CountStart, 0)
 	assert.Equal(t, new(false), work.RecordedEpisodes[1].Watched)
-	assert.Equal(t, 2, work.RecordedEpisodes[1].RecordingCount, "two recordings of the same episode are grouped")
+	assert.Equal(t, 3, work.RecordedEpisodes[1].RecordingCount, "recordings of the same episode are grouped")
 	assert.Equal(t, "作品A", work.RecordedEpisodes[1].Recording.Name)
+	// 局ごとに、最も新しく録ったものを 1 件ずつ、新しい順に返す。
+	require.Len(t, work.RecordedEpisodes[1].Recordings, 2)
+	assert.Equal(t, "こたつテスト1", work.RecordedEpisodes[1].Recordings[0].Service.Name)
+	assert.Equal(t, work.RecordedEpisodes[1].Recording.ID, work.RecordedEpisodes[1].Recordings[0].ID)
+	assert.Equal(t, "こたつテスト2", work.RecordedEpisodes[1].Recordings[1].Service.Name)
 
 	// ほかのユーザーの見たいリストは見えない。
 	var others animeLibraryResult
