@@ -11,6 +11,13 @@ afterEach(() => {
 
 const jikkyo: WatchPanelTab = { value: 'jikkyo', label: '実況', content: <p>コメント</p> };
 const captions: WatchPanelTab = { value: 'captions', label: '字幕', content: <p>字幕の行</p> };
+const guide: WatchPanelTab = { value: 'guide', label: '番組表', content: <p>番組の行</p> };
+const remote: WatchPanelTab = {
+  value: 'remote',
+  label: 'リモコン',
+  content: <p>リモコンの中身</p>,
+};
+const info: WatchPanelTab = { value: 'info', label: '情報', content: <p>情報の中身</p> };
 
 function panel(tabs: readonly WatchPanelTab[]) {
   return (
@@ -21,13 +28,27 @@ function panel(tabs: readonly WatchPanelTab[]) {
 }
 
 describe('WatchPanel', () => {
-  test('選ぶまでは先頭の中身を出し、後から先頭に足された中身に移る', () => {
-    // 録画の実況の過去ログは、読み込めてから先頭に足される。
+  test('見出しは、渡した順によらず、番組表、字幕、実況、リモコン、情報の順に並べる', () => {
+    render(panel([info, remote, jikkyo, captions, guide]));
+
+    expect(screen.getAllByRole('radio').map((radio) => radio.getAttribute('value'))).toEqual([
+      'guide',
+      'captions',
+      'jikkyo',
+      'remote',
+      'info',
+    ]);
+  });
+
+  test('選ぶまでは並びの先頭の中身を出し、後から先頭に入った中身に移る', () => {
+    // 実況の過去ログは字幕の後ろに並ぶので、読み込めて足されても、字幕のまま。
     const { rerender } = render(panel([captions]));
     expect(screen.getByText('字幕の行')).toBeDefined();
-
     rerender(panel([jikkyo, captions]));
-    expect(screen.getByText('コメント')).toBeDefined();
+    expect(screen.getByText('字幕の行')).toBeDefined();
+
+    rerender(panel([jikkyo, captions, guide]));
+    expect(screen.getByText('番組の行')).toBeDefined();
     expect(screen.queryByText('字幕の行')).toBeNull();
   });
 
