@@ -253,7 +253,7 @@ class VideoElementMedia implements PlayerMedia {
   // canvas に描いている間 (#2287) は、<video> に絵がない。すぐに描けるものはないので null を返し、
   // キャプチャは canvasPictures から取る。
   get frame(): CanvasImageSource | null {
-    return this.canvasPictures === null ? this.video : null;
+    return this.pictures === null ? this.video : null;
   }
 
   // requestFrame は、次のフレームで callback を呼ぶ。canvas に描いている間 (#2287) は <video> がフレームを出さず、

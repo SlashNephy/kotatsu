@@ -108,24 +108,32 @@ describe('フレームごとの呼び返しと、フレームの数', () => {
     const media = mediaOf(video);
 
     const id = media.requestVideoFrameCallback?.(callback);
+    const other = vi.fn();
+    const otherId = media.requestVideoFrameCallback?.(other);
     setCanvasPictures(video, { capture: () => Promise.resolve(video) });
 
     expect(cancelVideo).toHaveBeenCalledWith(11);
-    expect(frames).toHaveLength(1);
+    expect(cancelVideo).toHaveBeenCalledWith(12);
+    expect(frames).toHaveLength(2);
     frames[0]!(300);
     expect(callback).toHaveBeenCalledWith(300, { mediaTime: 3 });
+    // 待ち直しても、それぞれ同じ番号で取り消せる。
+    media.cancelVideoFrameCallback?.(otherId!);
+    expect(cancelAnimation).toHaveBeenCalledWith(2);
+    expect(other).not.toHaveBeenCalled();
 
     // 描く先が同じなら、待ち直さない。
     const next = media.requestVideoFrameCallback?.(callback);
     setCanvasPictures(video, { capture: () => Promise.resolve(video) });
-    expect(frames).toHaveLength(2);
+    expect(frames).toHaveLength(3);
+    expect(cancelAnimation).toHaveBeenCalledTimes(1);
 
-    // <video> に戻したら、<video> で待ち直し、同じ番号で取り消せる。
+    // <video> に戻したら、<video> で待ち直し、<video> のフレームで呼び返す。
     setCanvasPictures(video, null);
-    expect(cancelAnimation).toHaveBeenCalledWith(2);
-    expect(request).toHaveBeenCalledTimes(2);
-    media.cancelVideoFrameCallback?.(next!);
-    expect(cancelVideo).toHaveBeenLastCalledWith(12);
+    expect(cancelAnimation).toHaveBeenLastCalledWith(3);
+    expect(request).toHaveBeenCalledTimes(3);
+    videoCallbacks[2]!(400, { mediaTime: 4 } as VideoFrameCallbackMetadata);
+    expect(callback).toHaveBeenLastCalledWith(400, { mediaTime: 4 });
     expect(next).not.toBe(id);
   });
 });
