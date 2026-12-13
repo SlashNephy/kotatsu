@@ -19,6 +19,7 @@ import type {
 } from './__generated__/StreamInfoLiveRatesSubscription.graphql';
 
 import { readVideoStats, type VideoStats } from './videoStats';
+import { useTimeshiftRates } from './useTimeshiftRates';
 import { languageName } from './QualitySelect';
 import {
   StreamMeter,
@@ -142,10 +143,13 @@ type Props = {
   transport?: TransportCounts | null;
   // serviceId は、ライブ視聴のサービスの ID。渡せば、放送の内訳を tenban から購読する (#812、#1156)。
   serviceId?: string;
-  // kyusuPreset と kyusuAudio は、kyusu の経路でライブの端を見ている間の、画質と音声。渡せば、見ているセッションの kyusu が数えた内訳を購読し、
-  // tenban は放送のストリームを別に開かない (#2665)。kyusuPreset が null か、渡さなければ、tenban がストリームを開いて数えた内訳を購読する。
+  // kyusuPreset と kyusuAudio は、kyusu の経路でライブの端を見ている間の、画質と音声。渡せば、見ているセッションの kyusu が数えた内訳を購読する (#2665)。
+  // kyusuPreset が null か、渡さなければ、購読しない。
   kyusuPreset?: string | null;
   kyusuAudio?: KyusuAudio;
+  // bufferAt は、kyusu の経路でタイムシフトのバッファを再生している間に渡す、再生している位置の放送時刻 (Unix ミリ秒) を返す関数 (#2665)。
+  // 渡せば、その位置の内訳を、tenban がバッファのファイルから数えたものにする。
+  bufferAt?: () => number | null;
   // browserRates は、ブラウザが TS を受け取る経路 (ブラウザの中で変換する経路と decode の経路) で渡す (#2665)。渡せば、放送の内訳と時計を、
   // ブラウザが受け取った TS から数えたもの (meter.broadcast) にし、tenban から購読しない。clock が偽なら (タイムシフトのバッファの再生)、
   // 放送の時計は使わない。serverOffset は、tenban の時計から端末の時計を引いた量 (ミリ秒)。
@@ -176,6 +180,7 @@ export function StreamInfo({
   serviceId,
   kyusuPreset = null,
   kyusuAudio = 1,
+  bufferAt,
   browserRates,
   recordedKinds,
   liveCatchUp,
@@ -192,6 +197,13 @@ export function StreamInfo({
   const readVideoLag = useEffectEvent(() => videoLag?.status() ?? null);
   const readNetwork = useEffectEvent(() => network?.status() ?? null);
   const readBrowserRates = useEffectEvent(() => browserRates);
+  // subscribed は、kyusu が数えた内訳を購読しているかどうか。kyusu の経路でライブの端を見ている間だけ購読する (#2665)。
+  const subscribed =
+    serviceId !== undefined &&
+    browserRates === undefined &&
+    bufferAt === undefined &&
+    kyusuPreset !== null;
+  const readSubscribed = useEffectEvent(() => subscribed);
   useEffect(() => {
     const frames: FrameCount[] = [];
     // browserKinds は、最後に出せたブラウザの内訳。区間を計測できなかった回 (シークの直後など) は、前の値を出し続ける。
@@ -201,6 +213,10 @@ export function StreamInfo({
       const browser = readBrowserRates();
       if (browser === undefined) {
         browserKinds = null;
+        // 購読をやめたら (バッファへ移ったときなど)、前に届いた放送の時計は使わない。
+        if (!readSubscribed()) {
+          clock.current = null;
+        }
       } else {
         const counted = meter.broadcast;
         const bps = counted?.rates.bps ?? null;
@@ -256,17 +272,23 @@ export function StreamInfo({
 
   // live は、tenban から届いた放送の内訳。購読していないか、まだ届いていなければ null。
   const [live, setLive] = useState<LiveRates | null>(null);
-  // ブラウザが数える経路に替えたら、購読をやめる前に届いた tenban の内訳は使わない。
+  // 購読をやめたら (ブラウザが数える経路やバッファの再生に替えたら)、購読をやめる前に届いた内訳は使わない。
+  const counted = subscribed ? live : null;
+  // bufferKinds は、kyusu の経路でバッファを再生している間に、tenban がバッファから数えた内訳 (#2665)。
+  const bufferKinds = useTimeshiftRates(
+    bufferAt === undefined ? null : (serviceId ?? null),
+    bufferAt ?? (() => null),
+  );
   const liveKinds: KindBitrates | null =
-    live !== null && browserRates === undefined
+    counted !== null
       ? {
-          video: live.videoBps,
-          audio: live.audioBps,
-          other: live.otherBps,
-          psi: live.psiBps,
-          unknown: live.unknownBps,
+          video: counted.videoBps,
+          audio: counted.audioBps,
+          other: counted.otherBps,
+          psi: counted.psiBps,
+          unknown: counted.unknownBps,
         }
-      : (snapshot?.browserKinds ?? null);
+      : (bufferKinds ?? snapshot?.browserKinds ?? null);
   const kinds: KindBitrates | null = liveKinds ?? recordedKinds ?? null;
   const stats = snapshot?.video ?? null;
   const liveBuffer = snapshot?.liveBuffer ?? null;
@@ -275,18 +297,19 @@ export function StreamInfo({
   const encoded = snapshot?.encoded ?? null;
   const source = snapshot?.source ?? null;
   // TS の異常の数は、録画では録画しながら数えた数を、ブラウザ内での変換ではプレイヤーが数えた数を、
-  // kyusu のライブでは、放送の内訳と一緒に届いた数 (ライブの端では kyusu が、バッファの再生では tenban が数えた数) を出す。
+  // kyusu の経路のライブの端では、放送の内訳と一緒に届いた、kyusu が数えた数を出す。kyusu の経路でバッファを再生している間は、
+  // 数え始めてからの合計がないので出さない (#2665)。
   const transport =
     recordedTransport !== undefined
       ? recordedTransport
-      : kind === 'kyusu' && live !== null
+      : kind === 'kyusu' && counted !== null
         ? {
-            dropped: Number(live.drops),
-            errors: Number(live.errors),
-            scrambled: Number(live.scrambled),
+            dropped: Number(counted.drops),
+            errors: Number(counted.errors),
+            scrambled: Number(counted.scrambled),
           }
         : (snapshot?.transport ?? null);
-  const transportShown = kind === 'convert' || recordedTransport !== undefined || live !== null;
+  const transportShown = kind === 'convert' || recordedTransport !== undefined || counted !== null;
   // averaged は、計測した値でなく平均を出すかどうか。
   const averaged = kind === 'convert' && average !== undefined;
   const rate = averaged ? average : (snapshot?.rate ?? null);
@@ -369,7 +392,7 @@ export function StreamInfo({
           </Text>
           {!averaged && <Sparkline values={snapshot?.history ?? []} />}
         </div>
-        {serviceId !== undefined && browserRates === undefined && (
+        {subscribed && serviceId !== undefined && kyusuPreset !== null && (
           <LiveRatesSubscriber
             serviceId={serviceId}
             kyusuPreset={kyusuPreset}
@@ -681,9 +704,8 @@ function BreakdownRow({ label, bps }: { label: string; bps: number }) {
 
 type LiveRates = StreamInfoLiveRatesSubscription$data['liveStreamRates'];
 
-// LiveRatesSubscriber は、ライブのサービスの内訳を tenban から購読し、届くたびに onRates に渡す (#812)。
-// kyusuPreset が null でなければ、その画質と音声 kyusuAudio のセッションの kyusu が数えた内訳を購読する (#2665)。
-// null なら、tenban がストリームを開いて数えた内訳を購読する。「情報」を開いている間だけ描くので、開いている間だけ tenban がストリームを数える。
+// LiveRatesSubscriber は、kyusu の経路のライブのサービスの内訳を tenban から購読し、届くたびに onRates に渡す (#812)。
+// 画質 kyusuPreset と音声 kyusuAudio のセッションの kyusu が数えた内訳を、tenban が取得して送る (#2665)。
 function LiveRatesSubscriber({
   serviceId,
   kyusuPreset,
@@ -691,7 +713,7 @@ function LiveRatesSubscriber({
   onRates,
 }: {
   serviceId: string;
-  kyusuPreset: string | null;
+  kyusuPreset: string;
   kyusuAudio: KyusuAudio;
   onRates: (rates: LiveRates | null) => void;
 }) {
@@ -721,7 +743,7 @@ function LiveRatesSubscriber({
     `,
     variables: {
       service: serviceId,
-      session: kyusuPreset === null ? null : { preset: kyusuPreset, audio: kyusuAudio },
+      session: { preset: kyusuPreset, audio: kyusuAudio },
     },
     onNext: (response: StreamInfoLiveRatesSubscription['response'] | null | undefined) => {
       if (response) {

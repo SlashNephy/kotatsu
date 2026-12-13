@@ -906,7 +906,7 @@ func newAPI(ctx context.Context, logger *slog.Logger, deps *Deps, watch func(con
 	// 変換せずに流す配信を数える。tenban を止める前に、視聴者がつなぎ直したかを、これで見る (#1085)。
 	streamParts := newStreamParts(deps)
 	streams, drainer := streamParts.streams, streamParts.drainer
-	// 映像の配信 (設計書 7.2、7.6、9.6) と、ライブの内訳 (#812) に使うチューナーサーバー。
+	// 映像の配信 (設計書 7.2、7.6、9.6) と、チャンネルの調査 (#830) に使うチューナーサーバー。
 	tuner, err := newTunerUses(ctx, deps, logger)
 	if err != nil {
 		return nil, err
@@ -932,7 +932,6 @@ func newAPI(ctx context.Context, logger *slog.Logger, deps *Deps, watch func(con
 		Webhooks:          webhooks,
 		WebPush:           webPush,
 		StreamSigner:      signer,
-		LiveRates:         stream.NewLiveRatesWatcher(tuner.rates, deps.Clock, 0),
 		KyusuRates:        kyusu.NewRatesClient(relay.instances, relay.token, relay.logger, 0),
 		ChannelInspector:  stream.NewChannelInspector(tuner.channels, deps.Clock),
 		JikkyoTable:       jikkyoTable,
@@ -1408,15 +1407,14 @@ func handleCalendar(router *echo.Echo, deps *Deps, feeds *auth.Feeds) {
 type tunerUses struct {
 	opener   streamapi.ServiceOpener
 	logos    streamapi.LogoFetcher
-	rates    stream.ServiceOpener
 	channels stream.ChannelOpener
 	// logs は、チューナーサーバーのログとバージョンを読む (#1521)。チューナーサーバーを設定していなければ nil。
 	logs logreport.TunerServer
 }
 
-// newTunerUses は、映像の配信 (設計書 7.2、7.6、9.6) と、ライブの内訳 (#812) と、ロゴに使うチューナーサーバーの口を返す。
+// newTunerUses は、映像の配信 (設計書 7.2、7.6、9.6) と、チャンネルの調査 (#830) と、ロゴに使うチューナーサーバーの口を返す。
 func newTunerUses(ctx context.Context, deps *Deps, logger *slog.Logger) (*tunerUses, error) {
-	uses := &tunerUses{opener: nil, logos: nil, rates: nil, channels: nil, logs: nil}
+	uses := &tunerUses{opener: nil, logos: nil, channels: nil, logs: nil}
 	if !deps.Config.Tuner.UsesTunerServer() {
 		return uses, nil
 	}
@@ -1424,7 +1422,7 @@ func newTunerUses(ctx context.Context, deps *Deps, logger *slog.Logger) (*tunerU
 	if err != nil {
 		return nil, err
 	}
-	uses.opener, uses.logos, uses.rates, uses.channels = client, client, client, client
+	uses.opener, uses.logos, uses.channels = client, client, client
 	// ログの画面で、チューナーサーバーのログとバージョンを読む (#1521)。
 	if logs, ok := client.(logreport.TunerServer); ok {
 		uses.logs = logs

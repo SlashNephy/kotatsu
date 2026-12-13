@@ -2,7 +2,6 @@ package stream
 
 import (
 	"bytes"
-	"context"
 	"io"
 	"os"
 	"testing"
@@ -11,7 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/ts"
 )
@@ -85,69 +83,28 @@ func TestLiveRates(t *testing.T) {
 	}
 }
 
-// fakeOpener は、TS を渡し終えたら、ctx が終わるまで待つストリームを返す。チューナーサーバーの、終わらない配信の代わり。
-type fakeOpener struct {
-	data []byte
-	opts *tunerserver.StreamOptions
-}
-
-type blockingReader struct {
-	r io.Reader
-	// done は、開いた ctx の Done。
-	done <-chan struct{}
-}
-
-func (b *blockingReader) Read(p []byte) (int, error) {
-	n, err := b.r.Read(p)
-	if err == io.EOF {
-		<-b.done
-
-		return n, io.EOF
-	}
-
-	return n, err
-}
-
-func (f *fakeOpener) OpenServiceStream(ctx context.Context, _ int64, opts *tunerserver.StreamOptions) (io.ReadCloser, error) {
-	f.opts = opts
-
-	return io.NopCloser(&blockingReader{r: bytes.NewReader(f.data), done: ctx.Done()}), nil
-}
-
-func TestLiveRatesWatcher(t *testing.T) {
+// TestRatesMeter は、書き込まれた TS を、種類ごとのバイト数と放送の時計にまとめることを確認する (#812、#1515)。
+func TestRatesMeter(t *testing.T) {
 	t.Parallel()
 
 	data, err := os.ReadFile("../../../testdata/ts/test.ts")
 	require.NoError(t, err)
-	opener := &fakeOpener{data: data, opts: nil}
-	watcher := NewLiveRatesWatcher(opener, clock.Real{}, 10*time.Millisecond)
-	ctx, cancel := context.WithCancel(t.Context())
-
-	rates, err := watcher.Watch(ctx, 3273601024)
+	meter := NewRatesMeter(3273601024, clock.Real{})
+	before := meter.Snapshot()
+	assert.Nil(t, before.Clock)
+	_, err = io.Copy(meter, bytes.NewReader(data))
 	require.NoError(t, err)
-	// チューナーを奪わない優先度で開く。
-	assert.Equal(t, &tunerserver.StreamOptions{Decode: true, Priority: ratesPriority}, opener.opts)
-	// 最初の間隔で、TS の全体を読み終えているとは限らないので、映像と音声が数えられるまで読む。
-	// 放送の時計 (#1515) も、PCR を読めたら載せる。
-	var seen *LiveRates
-	for r := range rates {
-		seen = r
-		if r.BPS.Video > 0 && r.BPS.Audio > 0 && r.Clock != nil {
-			break
-		}
-	}
-	require.NotNil(t, seen)
-	assert.Positive(t, seen.BPS.Video)
-	assert.Positive(t, seen.BPS.Audio)
-	require.NotNil(t, seen.Clock)
-	assert.Positive(t, seen.Clock.PCR)
-	assert.False(t, seen.Clock.ReceivedAt.IsZero())
-	assert.False(t, seen.ServerTime.Before(seen.Clock.ReceivedAt))
+	after := meter.Snapshot()
 
-	cancel()
-	// ctx が終わったら、チャネルを閉じる。
-	for range rates {
-	}
+	assert.Equal(t, int64(len(data)/ts.PacketSize*ts.PacketSize), after.TotalBytes)
+	assert.Positive(t, after.Bytes.Video)
+	assert.Positive(t, after.Bytes.Audio)
+	require.NotNil(t, after.Clock)
+	assert.Positive(t, after.Clock.PCR)
+	assert.False(t, after.ServerTime.Before(after.Clock.ReceivedAt))
+	rates, ok := RatesBetween(before, after)
+	require.True(t, ok)
+	assert.Positive(t, rates.BPS.Video)
 }
 
 func TestServiceIDOf(t *testing.T) {
@@ -170,13 +127,6 @@ func TestServiceIDOf(t *testing.T) {
 			assert.Equal(t, tt.want, serviceIDOf(tt.id))
 		})
 	}
-}
-
-func TestLiveRatesWatcherWithoutTuner(t *testing.T) {
-	t.Parallel()
-
-	_, err := NewLiveRatesWatcher(nil, clock.Real{}, 0).Watch(t.Context(), 1)
-	assert.ErrorIs(t, err, ErrNoTuner)
 }
 
 // TestRatesBetweenRejectsUnrelatedSnapshots は、別の数え始めの合計や、時間をさかのぼる合計からは、差を出さないことを確認する (#2665)。

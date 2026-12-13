@@ -100,8 +100,6 @@ type Options struct {
 	WebPush *webpush.Service
 	// StreamSigner は、外部プレイヤー用の映像の URL に署名する。nil なら、URL の発行は内部のエラーにする。
 	StreamSigner *stream.Signer
-	// LiveRates は、ライブのサービスの内訳を数える (#812)。nil なら、liveStreamRates は失敗する。
-	LiveRates *stream.LiveRatesWatcher
 	// KyusuRates は、kyusu がライブ視聴のセッションの上流の TS を数えた内訳を取得する (#2665)。nil なら、session を渡した liveStreamRates は失敗する。
 	KyusuRates *kyusu.RatesClient
 	// ChannelInspector は、物理チャンネルの TS を調査する (#830)。nil なら、inspectChannel は失敗する。
@@ -244,8 +242,8 @@ func NewHandler(opts *Options) http.Handler {
 		webhooks:         o.Webhooks,
 		webPush:          o.WebPush,
 		streamSigner:     o.StreamSigner,
-		liveRates:        o.LiveRates,
 		kyusuRates:       o.KyusuRates,
+		timeshiftRates:   stream.NewTimeshiftRates(stream.NewTimeshiftSource(o.DB, kago.New(o.Pools, o.FreeSpace).WithDataDir(o.DataDir).WithTimeshiftDir(o.TimeshiftDir), 0)),
 		liveScramble:     scramble.NewReporter(o.DB, o.Clock, o.Logger),
 		channelInspector: o.ChannelInspector,
 		jikkyoTable:      o.JikkyoTable,

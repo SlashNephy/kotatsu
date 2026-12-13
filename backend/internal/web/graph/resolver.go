@@ -88,10 +88,10 @@ type Resolver struct {
 	webhooks     *webhook.Store
 	webPush      *webpush.Service
 	streamSigner *stream.Signer
-	// liveRates は、ライブのサービスの内訳を数える (#812)。
-	liveRates *stream.LiveRatesWatcher
 	// kyusuRates は、kyusu の経路のライブで、kyusu が数えた内訳を取得する (#2665)。
 	kyusuRates *kyusu.RatesClient
+	// timeshiftRates は、kyusu の経路でバッファを再生している間の、バッファの内訳を数える (#2665)。
+	timeshiftRates *stream.TimeshiftRates
 	// liveScramble は、ライブでスクランブルされたまま届くと決めたサービスを読む (#1517)。
 	liveScramble *scramble.Reporter
 	// channelInspector は、物理チャンネルの TS を調査する (#830)。

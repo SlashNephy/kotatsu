@@ -16,6 +16,23 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 )
 
+// blockingReader は、r を読み終えたら、done が閉じるまで待つ。チューナーサーバーの、終わらない配信の代わり。
+type blockingReader struct {
+	r    io.Reader
+	done <-chan struct{}
+}
+
+func (b *blockingReader) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	if err == io.EOF {
+		<-b.done
+
+		return n, io.EOF
+	}
+
+	return n, err
+}
+
 // fakeChannelOpener は、TS を渡し終えたら、ctx が終わるまで待つチャンネルのストリームを返す。
 type fakeChannelOpener struct {
 	data    []byte

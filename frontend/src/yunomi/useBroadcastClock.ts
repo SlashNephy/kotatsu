@@ -18,8 +18,8 @@ const maxDelaySeconds = 3_600;
 
 // useBroadcastClock は、ライブのサービス serviceId の放送の時計を tenban から受け取り、映しているフレームの放送からの遅れを返す関数を返す (#1515)。
 // 実況のコメントを、映している場面の時刻に合わせるのに使う。serviceId が null の間は受け取らない。
-// kyusu の経路でライブの端を見ている間は、画質 kyusuPreset と音声 kyusuAudio を渡す。見ているセッションの kyusu が数えた時計を受け取り、
-// tenban は放送のストリームを別に開かない (#2665)。kyusuPreset が null なら、tenban がストリームを開いて数える。
+// kyusu の経路でライブの端を見ている間は、画質 kyusuPreset と音声 kyusuAudio を渡す。見ているセッションの kyusu が数えた時計を受け取る (#2665)。
+// kyusuPreset が null なら (kyusu の経路でなければ)、購読しない。
 // ブラウザが TS を受け取る経路 (ブラウザの中で変換する経路と decode の経路) では、serverOffset (tenban の時計から端末の時計を引いた量) を
 // 渡す。ブラウザが受け取った TS から数えた時計 (meter.broadcast) を tenban の時計に直して使い、購読しない (#2665)。
 // 返す関数は、映像、画面の時刻の起点 (ブラウザの中で変換する経路と、kyusu の経路のライブが通知する)、放送の時計のどれかがなければ null を返す。
@@ -42,7 +42,7 @@ export function useBroadcastClock(
   const browser = serverOffset !== null;
   useEffect(() => {
     sample.current = null;
-    if (serviceId === null || browser) {
+    if (serviceId === null || browser || kyusuPreset === null) {
       return;
     }
     const disposable = requestSubscription<useBroadcastClockSubscription>(environment, {
@@ -62,7 +62,7 @@ export function useBroadcastClock(
       `,
       variables: {
         service: serviceId,
-        session: kyusuPreset === null ? null : { preset: kyusuPreset, audio: kyusuAudio },
+        session: { preset: kyusuPreset, audio: kyusuAudio },
       },
       onNext: (response) => {
         const rates = response?.liveStreamRates;

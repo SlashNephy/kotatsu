@@ -32,6 +32,16 @@ func (r *queryResolver) ServerTime(ctx context.Context) (*time.Time, error) {
 	return &now, nil
 }
 
+// TimeshiftStreamRates is the resolver for the timeshiftStreamRates field.
+func (r *queryResolver) TimeshiftStreamRates(ctx context.Context, service string, at time.Time) (*model.TimeshiftStreamRates, error) {
+	rates, ok, err := r.timeshiftStreamRates(ctx, service, at)
+	if err != nil || !ok {
+		return nil, err
+	}
+
+	return rates, nil
+}
+
 // IssuedStreamUrls is the resolver for the issuedStreamUrls field.
 func (r *queryResolver) IssuedStreamUrls(ctx context.Context) ([]*model.IssuedStreamURL, error) {
 	return r.issuedStreamURLs(ctx)

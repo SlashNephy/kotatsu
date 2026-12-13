@@ -559,7 +559,7 @@ type BackupStatus struct {
 }
 
 // 放送の時計 (#1515)。PCR と、それを含む TS を、数えるサーバーが受け取った時刻の組。受け取った時刻から PCR を引いた量が最も小さい組を送る。
-// 数えるサーバーは、kyusu のセッションを渡したときは kyusu、渡さないときは tenban (#2665)。
+// 数えるサーバーは、kyusu (#2665)。
 // 映しているフレームの放送の時刻は、receivedAt + (フレームの PTS − pcr) で出せる。
 type BroadcastClock struct {
 	// PCR の基準部 (90 kHz) を秒にしたもの。
@@ -2793,6 +2793,22 @@ type TimeshiftPromotion struct {
 	Recording *Recording `json:"recording,omitempty"`
 	// 放送中の番組の、続きを録る番組予約。
 	Reservation *Reservation `json:"reservation,omitempty"`
+}
+
+// タイムシフトのバッファの、PCR が 1 秒進む区間の、PID の種類ごとのビットレート (#2665)。
+type TimeshiftStreamRates struct {
+	// 映像のビットレート (bps)。
+	VideoBps int `json:"videoBps"`
+	// 音声のビットレート (bps)。
+	AudioBps int `json:"audioBps"`
+	// 字幕、文字スーパー、データ放送など、映像と音声のほかの ES のビットレート (bps)。
+	OtherBps int `json:"otherBps"`
+	// PAT、PMT と、決まった PID で送る SI のビットレート (bps)。
+	PsiBps int `json:"psiBps"`
+	// PMT に載っていない PID (ECM、EMM など) のビットレート (bps)。
+	UnknownBps int `json:"unknownBps"`
+	// 全体のビットレート (bps)。
+	TotalBps int `json:"totalBps"`
 }
 
 // サーバー側でのトランスコード (kyusu) の状態 (設計書 7.1)。

@@ -94,6 +94,17 @@ func (c *PCRClock) Pair() (PCRPair, bool) {
 	return *best, true
 }
 
+// LastPCR は、最後に読んだ PCR_PID の PCR の基準部 (90 kHz) を返す。PMT をまだ読んでおらず、PCR_PID が決まっていなければ false を返す。
+// タイムシフトのバッファの TS を、PCR の進みで区切って数えるのに使う (#2665)。
+func (c *PCRClock) LastPCR() (int64, bool) {
+	program := c.table.programs[c.serviceID]
+	if program == nil || program.PCRPID == NullPID || c.last < 0 {
+		return 0, false
+	}
+
+	return c.last, true
+}
+
 // rotate は、区切りの長さが経ったら、今の区切りの組を 1 つ前の区切りの組にし、新しい区切りを始める。
 func (c *PCRClock) rotate(now time.Time) {
 	if c.windowStart.IsZero() {

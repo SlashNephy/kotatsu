@@ -39,26 +39,7 @@ func NewTimeshiftSource(db sqlc.DBTX, store *kago.Store, pollInterval time.Durat
 // タイムシフトのディレクトリがなければ ErrNotMounted、サービスを録っていなければ ErrTimeshiftNotFound、
 // from より後のチャンクがなければ ErrNoSegment を返す。
 func (s *TimeshiftSource) Open(ctx context.Context, serviceID int64, from time.Time) (*Recording, error) {
-	if !s.streamer.store.HasTimeshiftDir() {
-		return nil, ErrNotMounted
-	}
-	exists, err := sqlc.New(s.db).TimeshiftChannelExists(ctx, serviceID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to check the timeshift channel: %w", err)
-	}
-	if !exists {
-		return nil, ErrTimeshiftNotFound
-	}
-	tl := &timeshiftTimeline{source: s, serviceID: serviceID, since: from}
-	segments, err := tl.load(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if len(segments) == 0 {
-		return nil, ErrNoSegment
-	}
-
-	return &Recording{streamer: s.streamer, timeline: tl, InProgress: true, segments: segments, skip: from.Sub(segments[0].startedAt)}, nil
+	return s.open(ctx, serviceID, from, time.Time{})
 }
 
 // timeshiftTimeline は、サービスのバッファの、since より後まで録ったチャンクの並び。
@@ -66,6 +47,9 @@ type timeshiftTimeline struct {
 	source    *TimeshiftSource
 	serviceID int64
 	since     time.Time
+	// until は、並びに入れるチャンクの始まりの上限。ゼロなら、since より後のチャンクをすべて入れる。
+	// バッファの一部だけを読むときに、遠い先のチャンクのインデックスを読まないようにする (#2665)。
+	until time.Time
 }
 
 var _ timeline = new(timeshiftTimeline)
@@ -80,6 +64,9 @@ func (t *timeshiftTimeline) load(ctx context.Context) ([]*segment, error) {
 	segments := make([]*segment, 0, len(chunks))
 	for i := range chunks {
 		chunk := &chunks[i]
+		if !t.until.IsZero() && chunk.StartedAt.After(t.until) {
+			break
+		}
 		seg := &segment{
 			id: chunk.ID, poolID: kago.TimeshiftPoolID, path: chunk.Path, startedAt: chunk.StartedAt, endedAt: chunk.EndedAt,
 			open: chunk.EndedAt == nil, continues: false, continued: false, index: []ts.IndexEntry{}, opener: nil, size: -1,
@@ -196,9 +183,33 @@ func (s *TimeshiftSource) OpenRange(ctx context.Context, serviceID int64, from, 
 	return result, nil
 }
 
+// open は、Open と同じくバッファを開く。until がゼロでなければ、until より後に始まったチャンクは並びに入れず、インデックスも読まない。
+func (s *TimeshiftSource) open(ctx context.Context, serviceID int64, from, until time.Time) (*Recording, error) {
+	if !s.streamer.store.HasTimeshiftDir() {
+		return nil, ErrNotMounted
+	}
+	exists, err := sqlc.New(s.db).TimeshiftChannelExists(ctx, serviceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to check the timeshift channel: %w", err)
+	}
+	if !exists {
+		return nil, ErrTimeshiftNotFound
+	}
+	tl := &timeshiftTimeline{source: s, serviceID: serviceID, since: from, until: until}
+	segments, err := tl.load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(segments) == 0 {
+		return nil, ErrNoSegment
+	}
+
+	return &Recording{streamer: s.streamer, timeline: tl, InProgress: true, segments: segments, skip: from.Sub(segments[0].startedAt)}, nil
+}
+
 // openRuns は、OpenRuns と同じく並びを開く。サービスをタイムシフトで録っているかは確認しない。
 func (s *TimeshiftSource) openRuns(ctx context.Context, serviceID int64, from time.Time) ([]*TimeshiftRun, error) {
-	segments, err := (&timeshiftTimeline{source: s, serviceID: serviceID, since: from}).load(ctx)
+	segments, err := (&timeshiftTimeline{source: s, serviceID: serviceID, since: from, until: time.Time{}}).load(ctx)
 	if err != nil {
 		return nil, err
 	}
