@@ -1486,6 +1486,7 @@
     },
     "quality": "Recording quality",
     "qualityCounts": "Drops {{drops}} / errors {{errors}} / scrambled {{scrambled}}",
+    "qualityCountsMarked": "Drops <drops>{{drops}}</drops> / errors <errors>{{errors}}</errors> / scrambled <scrambled>{{scrambled}}</scrambled>",
     "recordedRange": "Recorded {{from}} – {{until}}",
     "size": "{{size}} ({{count}} files)",
     "videoFormat": "Video {{format}}",

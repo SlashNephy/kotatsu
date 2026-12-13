@@ -1438,6 +1438,7 @@
     },
     "quality": "録画の品質",
     "qualityCounts": "ドロップ {{drops}} / エラー {{errors}} / スクランブル {{scrambled}}",
+    "qualityCountsMarked": "ドロップ <drops>{{drops}}</drops> / エラー <errors>{{errors}}</errors> / スクランブル <scrambled>{{scrambled}}</scrambled>",
     "recordedRange": "録画した時刻 {{from}} 〜 {{until}}",
     "size": "{{size}}（{{count}}ファイル）",
     "videoFormat": "映像 {{format}}",

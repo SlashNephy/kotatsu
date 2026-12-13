@@ -56,7 +56,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { Suspense, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 
@@ -793,10 +793,10 @@ function Recording({ recordingId }: { recordingId: string }) {
               })}
             </Text>
             {/* 完了は当たり前なので出さず、録画中のように目を留めたい状態だけを出す。
-                失敗とスクランブルは、品質のカードの警告で理由と一緒に出すので、マークを重ねない。 */}
-            {recording.state !== 'COMPLETED' && recording.state !== 'FAILED' && (
-              <RecordingStateBadge state={recording.state} />
-            )}
+                失敗とスクランブルは品質のカードの警告で理由と一緒に出し、ドロップは品質のカードの数で強調するので、マークを重ねない。 */}
+            {recording.state !== 'COMPLETED' &&
+              recording.state !== 'COMPLETED_WITH_ERRORS' &&
+              recording.state !== 'FAILED' && <RecordingStateBadge state={recording.state} />}
             {/* 視聴済みは、終わりの近くまで見ると付く (#2183)。マークを押すと、確認してから視聴済みの記録を消す。
                 自分だけの記録なので、視聴者も消せる。手で視聴済みにするのは、録画の一覧のカードのボタンから。 */}
             {recording.watched && (
@@ -864,11 +864,21 @@ function Recording({ recordingId }: { recordingId: string }) {
               <Text size="sm">
                 {/* オフライン保存した録画では保存した大きさを品質の数の前に出す。 */}
                 {offlineMeta !== undefined && `${formatBytes(offlineMeta.size)} ・ `}
-                {t('recordings.qualityCounts', {
-                  drops: recording.drops,
-                  errors: recording.errors,
-                  scrambled: recording.scrambled,
-                })}
+                {/* 0 より大きい数は目に留まるよう強調する。 */}
+                <Trans
+                  i18nKey="recordings.qualityCountsMarked"
+                  // PID ごとの内訳と同じく、3 桁ごとに区切る。
+                  values={{
+                    drops: recording.drops.toLocaleString('ja-JP'),
+                    errors: recording.errors.toLocaleString('ja-JP'),
+                    scrambled: recording.scrambled.toLocaleString('ja-JP'),
+                  }}
+                  components={{
+                    drops: <QualityCount positive={recording.drops > 0} />,
+                    errors: <QualityCount positive={recording.errors > 0} />,
+                    scrambled: <QualityCount positive={recording.scrambled > 0} />,
+                  }}
+                />
               </Text>
               {recording.recordedUntil == null && recording.state === 'RECORDING' ? (
                 <RecordingStreamQualityButton
@@ -1312,6 +1322,20 @@ function RecordingStreamQualityButton({
       streams={streams}
       seconds={recordingPosition(recordedFrom, gaps, readAt)}
     />
+  );
+}
+
+// QualityCount は、録画の品質の数の 1 つ。0 より大きければ、PID ごとの内訳と同じ色で強調する。
+function QualityCount({ positive, children }: { positive?: boolean; children?: ReactNode }) {
+  return (
+    <Text
+      component="span"
+      inherit
+      fw={positive ? 700 : undefined}
+      c={positive ? 'amber.8' : undefined}
+    >
+      {children}
+    </Text>
   );
 }
 
