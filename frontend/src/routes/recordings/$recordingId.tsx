@@ -536,6 +536,32 @@ function Recording({ recordingId }: { recordingId: string }) {
       onError: () => setError(t('recordings.actionError')),
     });
 
+  // 前に字幕を生成したことがあれば、字幕のカードの三点のメニューから生成し直しを頼む。
+  // まだなら、カードの本文のボタンから頼む。視聴者には、どちらも出さない。
+  const captionsGenerated = recording.autoCaptionsStatus.generatedAt != null;
+  const canRegenerateCaptions = canEdit && captionsGenerated;
+  const canGenerateCaptions =
+    canEdit &&
+    !captionsGenerated &&
+    !autoCaptionsActive(recording.autoCaptionsStatus.state) &&
+    recording.autoCaptionsStatus.state !== 'NOT_CONFIGURED';
+  // 全体や予約の設定にかかわらず、音声から字幕を自動生成する。前の字幕は置き換える (#1682)。
+  const requestCaptions = () =>
+    generateCaptions({
+      variables: { id: recording.id },
+      onCompleted: (_response, errors) => {
+        if (failed(errors)) {
+          setError(t('recordings.actionError'));
+
+          return;
+        }
+        setRegenerated(null);
+        // 変更の通知を待たずに読み直し、待っていることを字幕のカードに出す。
+        refreshCaptions();
+      },
+      onError: () => setError(t('recordings.actionError')),
+    });
+
   return (
     <Grid>
       <Grid.Col span={{ base: 12, md: 5 }}>
@@ -647,7 +673,7 @@ function Recording({ recordingId }: { recordingId: string }) {
                     <ActionIcon
                       variant="default"
                       size="input-sm"
-                      loading={regenerating || reanalyzing || generatingCaptions}
+                      loading={regenerating || reanalyzing}
                       aria-label={t('recordings.moreActions')}
                     >
                       <EllipsisVertical size={16} aria-hidden />
@@ -699,28 +725,6 @@ function Recording({ recordingId }: { recordingId: string }) {
                       }
                     >
                       {t('recordings.reanalyze')}
-                    </Menu.Item>
-                    {/* 全体や予約の設定にかかわらず、音声から字幕を自動生成する。前の字幕は置き換える (#1682)。 */}
-                    <Menu.Item
-                      leftSection={<Captions size={14} aria-hidden />}
-                      onClick={() =>
-                        generateCaptions({
-                          variables: { id: recording.id },
-                          onCompleted: (_response, errors) => {
-                            if (failed(errors)) {
-                              setError(t('recordings.actionError'));
-
-                              return;
-                            }
-                            setRegenerated(null);
-                            // 変更の通知を待たずに読み直し、待っていることを字幕のカードに出す。
-                            refreshCaptions();
-                          },
-                          onError: () => setError(t('recordings.actionError')),
-                        })
-                      }
-                    >
-                      {t('recordings.generateCaptions')}
                     </Menu.Item>
                   </Menu.Dropdown>
                 </Menu>
@@ -1055,7 +1059,33 @@ function Recording({ recordingId }: { recordingId: string }) {
           {segments.length > 0 && recording.state !== 'RECORDING' && (
             <Card withBorder>
               <Stack gap={4}>
-                <CardHeading icon={Captions}>{t('recordings.autoCaptions.title')}</CardHeading>
+                <Group gap="xs" wrap="nowrap" justify="space-between">
+                  <CardHeading icon={Captions}>{t('recordings.autoCaptions.title')}</CardHeading>
+                  {/* 生成したことがあれば、生成し直しをカードの三点のメニューから頼む。 */}
+                  {canRegenerateCaptions && (
+                    <Menu position="bottom-end" withinPortal>
+                      <Menu.Target>
+                        <ActionIcon
+                          variant="subtle"
+                          color="gray"
+                          size="sm"
+                          loading={generatingCaptions}
+                          aria-label={t('recordings.autoCaptions.moreActions')}
+                        >
+                          <EllipsisVertical size={16} aria-hidden />
+                        </ActionIcon>
+                      </Menu.Target>
+                      <Menu.Dropdown>
+                        <Menu.Item
+                          leftSection={<Captions size={16} aria-hidden />}
+                          onClick={requestCaptions}
+                        >
+                          {t('recordings.autoCaptions.regenerate')}
+                        </Menu.Item>
+                      </Menu.Dropdown>
+                    </Menu>
+                  )}
+                </Group>
                 <AutoCaptionsStatus
                   status={recording.autoCaptionsStatus}
                   settingsLink={
@@ -1072,6 +1102,20 @@ function Recording({ recordingId }: { recordingId: string }) {
                     )
                   }
                 />
+                {/* まだ生成していない録画では、生成を頼むボタンを状態のすぐ下に出す。
+                    待っている間と生成している間、モデルが置かれていない間は出さない。 */}
+                {canGenerateCaptions && (
+                  <Button
+                    variant="default"
+                    size="xs"
+                    mt={4}
+                    style={{ alignSelf: 'flex-start' }}
+                    loading={generatingCaptions}
+                    onClick={requestCaptions}
+                  >
+                    {t('recordings.autoCaptions.generate')}
+                  </Button>
+                )}
               </Stack>
             </Card>
           )}

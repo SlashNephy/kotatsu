@@ -1512,6 +1512,9 @@
     "generateCaptions": "字幕を生成する",
     "autoCaptions": {
       "title": "自動生成の字幕",
+      "generate": "自動字幕を生成する",
+      "regenerate": "自動字幕を再生成する",
+      "moreActions": "自動生成の字幕のほかの操作",
       "notGenerated": "まだ生成していません",
       "queued": "生成を待っています",
       "running": "音声から字幕を生成しています",

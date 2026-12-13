@@ -1566,6 +1566,9 @@
     "generateCaptions": "Generate captions",
     "autoCaptions": {
       "title": "Auto-generated captions",
+      "generate": "Generate auto captions",
+      "regenerate": "Regenerate auto captions",
+      "moreActions": "More auto-generated caption actions",
       "notGenerated": "Not generated yet",
       "queued": "Waiting to generate",
       "running": "Generating captions from the audio",
