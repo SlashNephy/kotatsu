@@ -604,6 +604,27 @@ function Recording({ recordingId }: { recordingId: string }) {
                     )
               }
             />
+            {/* 視聴済みは終わりの近くまで見ると付く (#2183)。録画の一覧のカードと同じく、サムネイルの右下にマークを出す。
+                マークを押すと、確認してから視聴済みの記録を消す。自分だけの記録なので、視聴者も消せる。
+                手で視聴済みにするのは、録画の一覧のカードのボタンから。 */}
+            {recording.watched && (
+              <Badge
+                component="button"
+                type="button"
+                pos="absolute"
+                bottom={8}
+                right={6}
+                size="sm"
+                color="dark"
+                variant="filled"
+                leftSection={<Check size={12} aria-hidden />}
+                style={{ cursor: 'pointer' }}
+                aria-haspopup="dialog"
+                onClick={() => setUnwatching(true)}
+              >
+                {t('recordings.watched')}
+              </Badge>
+            )}
           </Card>
           {segments.length > 0 && (
             <Group gap="xs" wrap="nowrap">
@@ -811,22 +832,6 @@ function Recording({ recordingId }: { recordingId: string }) {
                 to: minuteFormat.format(Date.parse(recording.endAt)),
               })}
             </Text>
-            {/* 視聴済みは、終わりの近くまで見ると付く (#2183)。マークを押すと、確認してから視聴済みの記録を消す。
-                自分だけの記録なので、視聴者も消せる。手で視聴済みにするのは、録画の一覧のカードのボタンから。 */}
-            {recording.watched && (
-              <Badge
-                component="button"
-                type="button"
-                color="gray"
-                variant="outline"
-                leftSection={<Check size={12} aria-hidden />}
-                style={{ cursor: 'pointer' }}
-                aria-haspopup="dialog"
-                onClick={() => setUnwatching(true)}
-              >
-                {t('recordings.watched')}
-              </Badge>
-            )}
           </Group>
           {/* ジャンルは番組の詳細と同じく「大分類／中分類」ですべて出す。局と日時の行と分け、その下の行に並べる。 */}
           {recording.genres.length > 0 && (
