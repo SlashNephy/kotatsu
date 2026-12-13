@@ -1,5 +1,5 @@
 import { MantineProvider } from '@mantine/core';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import '../i18n';
@@ -25,7 +25,10 @@ describe('WatchDescription', () => {
       </MantineProvider>,
     );
 
+    // 畳んでいる間は説明だけを出し、「もっと見る」で番組の詳細を続ける。
     expect(screen.getByText('都市伝説を回収する少年')).toBeTruthy();
+    expect(screen.queryByText('出演者')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'もっと見る' }));
     expect(screen.getByText('出演者')).toBeTruthy();
     expect(screen.getByText('【声】こたつ')).toBeTruthy();
   });
@@ -47,7 +50,7 @@ describe('WatchDescription', () => {
       </MantineProvider>,
     );
 
-    expect(container.querySelector('.mantine-Spoiler-root')).toBeNull();
+    expect(container.querySelector('p')).toBeNull();
   });
 });
 

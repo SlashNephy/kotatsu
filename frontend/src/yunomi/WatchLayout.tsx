@@ -1,5 +1,5 @@
-import { Group, Spoiler, Stack, Text, Title } from '@mantine/core';
-import type { ReactNode } from 'react';
+import { Anchor, Group, Stack, Text, Title } from '@mantine/core';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { LinkifiedText, toHalfWidth, useNow, useTimeZone, zonedFormat } from '../futon';
@@ -133,11 +133,12 @@ export function WatchHeading({ title, serviceName, serviceLogoUrl, time, actions
 // watchCommentsHeight は、右のカラムの枠に置く一覧の高さ。狭い画面では決まった高さで、広い画面では枠の残りの高さいっぱい。
 export const watchCommentsHeight = 'var(--watch-comments-height)';
 
-// descriptionMaxHeight は、番組の説明を畳んでおく高さ (px)。3 行ほど出し、長ければ「もっと見る」で開く。
-const descriptionMaxHeight = 66;
+// descriptionLines は、番組の説明を畳んでおく行の数。長ければ「もっと見る」で開く。
+const descriptionLines = 3;
 
 // WatchDescription は、番組名とサービスの行の下に置く、番組の説明 (#1266)。空なら何も出さない。
-// extended (番組の詳細。番組表の詳細と同じ見出しと本文の組) があれば、説明の後に続ける (#1646)。畳んだ高さは説明と共有する。
+// extended (番組の詳細。番組表の詳細と同じ見出しと本文の組) があれば、開いたときに説明の後に続ける (#1646)。
+// 畳んでいる間は説明 (なければ番組の詳細の最初の組) を行の数で切る。高さで切ると、見出しや段落の間の余白の分だけ行がずれ、行の途中で切れる。
 export function WatchDescription({
   text,
   extended = [],
@@ -146,36 +147,93 @@ export function WatchDescription({
   extended?: ReadonlyArray<{ readonly heading: string; readonly text: string }>;
 }) {
   const { t } = useTranslation();
+  const [opened, setOpened] = useState(false);
+  // clamped は、畳んだ本文が決めた行の数に収まらずに切れているか。
+  const [clamped, setClamped] = useState(false);
+  const summaryRef = useRef<HTMLParagraphElement>(null);
   const items = extended.filter((item) => item.heading.trim() !== '' || item.text.trim() !== '');
-  if (text.trim() === '' && items.length === 0) {
+  const hasText = text.trim() !== '';
+  // 畳んでいる間に出す組。説明があれば説明だけを、なければ番組の詳細の最初の組を出す。
+  const first = hasText ? null : (items[0] ?? null);
+  const rest = hasText ? items : items.slice(1);
+  const summary = hasText ? text : (first?.text ?? '');
+  useEffect(() => {
+    const element = summaryRef.current;
+    if (element === null) {
+      return;
+    }
+    const measure = () => setClamped(element.scrollHeight > element.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+
+    return () => observer.disconnect();
+  }, [summary, opened]);
+  if (!hasText && items.length === 0) {
     return null;
   }
+  const expandable = rest.length > 0 || clamped;
 
   return (
-    <Spoiler
-      maxHeight={descriptionMaxHeight}
-      showLabel={t('player.description.show')}
-      hideLabel={t('player.description.hide')}
-    >
-      <Stack gap="xs">
-        {text.trim() !== '' && (
-          <Text size="sm" c="dimmed" style={{ whiteSpace: 'pre-wrap' }}>
-            <LinkifiedText text={toHalfWidth(text)} />
-          </Text>
-        )}
-        {items.map((item, index) => (
-          <Stack key={index} gap={2}>
-            {item.heading.trim() !== '' && (
-              <Text size="sm" c="dimmed" fw={700}>
-                {toHalfWidth(item.heading)}
-              </Text>
-            )}
+    <Stack gap={4} align="flex-start">
+      {opened ? (
+        <Stack gap="xs">
+          {hasText && (
             <Text size="sm" c="dimmed" style={{ whiteSpace: 'pre-wrap' }}>
-              <LinkifiedText text={toHalfWidth(item.text)} />
+              <LinkifiedText text={toHalfWidth(text)} />
             </Text>
-          </Stack>
-        ))}
-      </Stack>
-    </Spoiler>
+          )}
+          {items.map((item, index) => (
+            <DescriptionItem key={index} heading={item.heading} text={item.text} />
+          ))}
+        </Stack>
+      ) : (
+        <Stack gap={2}>
+          {first !== null && first.heading.trim() !== '' && (
+            <Text size="sm" c="dimmed" fw={700}>
+              {toHalfWidth(first.heading)}
+            </Text>
+          )}
+          {summary.trim() !== '' && (
+            <Text
+              ref={summaryRef}
+              size="sm"
+              c="dimmed"
+              lineClamp={descriptionLines}
+              style={{ whiteSpace: 'pre-wrap' }}
+            >
+              <LinkifiedText text={toHalfWidth(summary)} />
+            </Text>
+          )}
+        </Stack>
+      )}
+      {(opened || expandable) && (
+        <Anchor
+          component="button"
+          type="button"
+          size="sm"
+          aria-expanded={opened}
+          onClick={() => setOpened(!opened)}
+        >
+          {t(opened ? 'player.description.hide' : 'player.description.show')}
+        </Anchor>
+      )}
+    </Stack>
+  );
+}
+
+// DescriptionItem は、番組の詳細の見出しと本文の組の 1 つ。
+function DescriptionItem({ heading, text }: { heading: string; text: string }) {
+  return (
+    <Stack gap={2}>
+      {heading.trim() !== '' && (
+        <Text size="sm" c="dimmed" fw={700}>
+          {toHalfWidth(heading)}
+        </Text>
+      )}
+      <Text size="sm" c="dimmed" style={{ whiteSpace: 'pre-wrap' }}>
+        <LinkifiedText text={toHalfWidth(text)} />
+      </Text>
+    </Stack>
   );
 }
