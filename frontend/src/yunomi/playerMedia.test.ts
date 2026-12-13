@@ -89,6 +89,45 @@ describe('フレームごとの呼び返しと、フレームの数', () => {
     media.cancelVideoFrameCallback?.(id! + 1);
     expect(cancelAnimation).toHaveBeenCalledWith(2);
   });
+
+  // 部品は映像の要素ができたときに待ち始め、読み込みが canvas に描くと決めるのはその後になる。
+  test('待っている間に描く先が替わったら、新しい描く先で待ち直す', async () => {
+    const { mediaOf, setCanvasPictures } = await import('./playerMedia');
+    const video = document.createElement('video');
+    const videoCallbacks: VideoFrameRequestCallback[] = [];
+    const request = vi.fn((next: VideoFrameRequestCallback) => videoCallbacks.push(next) + 10);
+    const cancelVideo = vi.fn();
+    Object.defineProperty(video, 'requestVideoFrameCallback', { value: request });
+    Object.defineProperty(video, 'cancelVideoFrameCallback', { value: cancelVideo });
+    Object.defineProperty(video, 'currentTime', { value: 3 });
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (next: FrameRequestCallback) => frames.push(next));
+    const cancelAnimation = vi.fn();
+    vi.stubGlobal('cancelAnimationFrame', cancelAnimation);
+    const callback = vi.fn();
+    const media = mediaOf(video);
+
+    const id = media.requestVideoFrameCallback?.(callback);
+    setCanvasPictures(video, { capture: () => Promise.resolve(video) });
+
+    expect(cancelVideo).toHaveBeenCalledWith(11);
+    expect(frames).toHaveLength(1);
+    frames[0]!(300);
+    expect(callback).toHaveBeenCalledWith(300, { mediaTime: 3 });
+
+    // 描く先が同じなら、待ち直さない。
+    const next = media.requestVideoFrameCallback?.(callback);
+    setCanvasPictures(video, { capture: () => Promise.resolve(video) });
+    expect(frames).toHaveLength(2);
+
+    // <video> に戻したら、<video> で待ち直し、同じ番号で取り消せる。
+    setCanvasPictures(video, null);
+    expect(cancelAnimation).toHaveBeenCalledWith(2);
+    expect(request).toHaveBeenCalledTimes(2);
+    media.cancelVideoFrameCallback?.(next!);
+    expect(cancelVideo).toHaveBeenLastCalledWith(12);
+    expect(next).not.toBe(id);
+  });
 });
 
 // FakeAudioContext は、jsdom にない AudioContext の代わり。createMediaElementSource を呼んだ回数を数える。
