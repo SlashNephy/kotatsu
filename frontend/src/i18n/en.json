@@ -1536,7 +1536,7 @@
     "recordedByDeletedRule": "Recorded by deleted rule \"{{name}}\"",
     "regenerateQueued": "Regeneration started. The images will be replaced when it finishes",
     "regenerateWaiting": "Waiting for the previously requested regeneration",
-    "reanalyze": "Reanalyze",
+    "reanalyze": "Reanalyze TS files",
     "reanalyzeQueued": "Reanalyzing. The drop counts and images will be replaced when it finishes",
     "reanalyzeWaiting": "Waiting for the previously requested reanalysis",
     "detectCm": "Detect commercial breaks",
