@@ -158,6 +158,13 @@ export function AnimeLibrary({
                 id
                 thumbnailUrl
               }
+              recordings {
+                id
+                service {
+                  name
+                  logoUrl
+                }
+              }
             }
           }
         }
@@ -546,7 +553,7 @@ function WorkCard({
               </Text>
               <Group gap={4}>
                 {shown.map((episode) => (
-                  <RecordedEpisodeButton
+                  <RecordedEpisodeButtons
                     key={`${episode.countStart}-${episode.countEnd}`}
                     episode={episode}
                   />
@@ -675,12 +682,41 @@ export function Broadcast({
   );
 }
 
-function RecordedEpisodeButton({ episode }: { episode: RecordedEpisode }) {
+// RecordedEpisodeButtons は、録画のある話の再生のボタン。2 局以上で録った話はどの局の録画かを選べるよう、局ごとにボタンを並べる。
+function RecordedEpisodeButtons({ episode }: { episode: RecordedEpisode }) {
   const { t } = useTranslation();
   const label =
     episode.countStart === episode.countEnd
       ? t('anime.episode', { number: episode.countStart })
       : t('anime.episodeRange', { from: episode.countStart, to: episode.countEnd });
+
+  if (episode.recordings.length > 1) {
+    return episode.recordings.map((recording) => (
+      <Button
+        key={recording.id}
+        size="compact-xs"
+        variant={episode.watched === false ? 'light' : 'default'}
+        leftSection={<Play size={12} aria-hidden />}
+        title={episode.subtitle ?? undefined}
+        renderRoot={(props) => (
+          <Link
+            {...props}
+            to="/play/recording/$recordingId"
+            params={{ recordingId: recording.id }}
+          />
+        )}
+      >
+        {label}
+        <Text span inherit ms={6} fw="normal">
+          <ServiceLabel
+            name={recording.service.name}
+            logoUrl={recording.service.logoUrl}
+            logoHeight="1.2em"
+          />
+        </Text>
+      </Button>
+    ));
+  }
 
   return (
     <Button

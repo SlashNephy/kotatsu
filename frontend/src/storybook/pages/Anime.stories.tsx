@@ -55,7 +55,12 @@ const broadcast = (
 const recorded = (
   from: number,
   to: number,
-  fields: Partial<{ watched: boolean | null; recordingCount: number; thumbnailUrl: string }> = {},
+  fields: Partial<{
+    watched: boolean | null;
+    recordingCount: number;
+    thumbnailUrl: string;
+    services: string[];
+  }> = {},
 ) =>
   Array.from({ length: to - from + 1 }, (_, index) => ({
     countStart: from + index,
@@ -63,7 +68,14 @@ const recorded = (
     subtitle: `サブタイトル ${from + index}`,
     recordingCount: fields.recordingCount ?? 1,
     watched: fields.watched === undefined ? false : fields.watched,
-    recording: { id: `Recording:anime-${from + index}`, thumbnailUrl: fields.thumbnailUrl ?? null },
+    recording: {
+      id: `Recording:anime-${from + index}-0`,
+      thumbnailUrl: fields.thumbnailUrl ?? null,
+    },
+    recordings: (fields.services ?? ['デモ総合']).map((name, position) => ({
+      id: `Recording:anime-${from + index}-${position}`,
+      service: { name, logoUrl: null },
+    })),
   }));
 
 const base = {
@@ -122,13 +134,14 @@ const worksAt = (now: number) => {
           recordingCount: 1,
           watched: false,
           recording: { id: 'Recording:anime-1', thumbnailUrl: null },
+          recordings: [{ id: 'Recording:anime-1', service: { name: 'デモ総合', logoUrl: null } }],
         },
         ...recorded(3, 3, { recordingCount: 2 }),
         ...recorded(4, 9),
       ],
     },
     // 明日。画像がないので、録画の代表画像を出す。年だけ分かる。全話数だけ分かる。次の話は番号の代わりの文。
-    // 次の放送は再放送で、予約を無効にしている。見たかが分からない録画 (見たかを示さない)。ルールを作れる。
+    // 次の放送は再放送で、予約を無効にしている。見たかが分からない録画 (見たかを示さない)。2 局で録ったので、局ごとにボタンを出す。ルールを作れる。
     {
       ...base,
       id: 'AnimeWork:2',
@@ -143,7 +156,12 @@ const worksAt = (now: number) => {
           reservation: { enabled: false },
         }),
       ],
-      recordedEpisodes: recorded(1, 2, { watched: null, thumbnailUrl: image('#19a979') }),
+      recordedEpisodes: recorded(1, 2, {
+        watched: null,
+        recordingCount: 2,
+        thumbnailUrl: image('#19a979'),
+        services: ['デモ総合', 'デモBS'],
+      }),
     },
     // それより後 (バッジなし)。画像も代表画像もない。見終えた話数だけ分かる。次の話が分からない。予約していない。
     {

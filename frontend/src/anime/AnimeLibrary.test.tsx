@@ -43,6 +43,7 @@ function library(imageUrl: string | null, recorded = true) {
                 recordingCount: 1,
                 watched: false,
                 recording: { __typename: 'Recording', id: 'Recording:1', thumbnailUrl: thumbnail },
+                recordings: [recording('Recording:1', 'こたつテレビ')],
               },
             ]
           : [],
@@ -148,6 +149,16 @@ function recordedEpisode(count: number) {
     recordingCount: 1,
     watched: false,
     recording: { __typename: 'Recording', id: `Recording:${count}`, thumbnailUrl: null },
+    recordings: [recording(`Recording:${count}`, 'こたつテレビ')],
+  };
+}
+
+// recording は、局 service で録った録画。
+function recording(id: string, service: string) {
+  return {
+    __typename: 'Recording',
+    id,
+    service: { __typename: 'Service', id: `Service:${service}`, name: service, logoUrl: null },
   };
 }
 
@@ -184,6 +195,35 @@ describe('AnimeLibrary の作品のカード (#2629〜#2633)', () => {
     expect(screen.queryByRole('link', { name: /第2話/ })).toBeNull();
     expect(screen.queryByRole('link', { name: /第3話/ })).toBeNull();
     expect(screen.getByText('ほか2話')).toBeTruthy();
+  });
+
+  test('1 局で複数回録った話は、1 つのボタンに数を添える', async () => {
+    await renderWork({ recordedEpisodes: [{ ...recordedEpisode(1), recordingCount: 2 }] });
+
+    expect(screen.getByRole('link', { name: '第1話（2件）' })).toBeTruthy();
+  });
+
+  test('2 局で録った話は、局ごとに再生のボタンを出す', async () => {
+    await renderWork({
+      recordedEpisodes: [
+        {
+          ...recordedEpisode(1),
+          recordingCount: 3,
+          recordings: [
+            recording('Recording:a', 'こたつテレビ'),
+            recording('Recording:b', 'こたつBS'),
+          ],
+        },
+      ],
+    });
+
+    expect(screen.getByRole('link', { name: /第1話.*こたつテレビ/ }).getAttribute('href')).toBe(
+      '/play/recording/Recording%3Aa',
+    );
+    expect(screen.getByRole('link', { name: /第1話.*こたつBS/ }).getAttribute('href')).toBe(
+      '/play/recording/Recording%3Ab',
+    );
+    expect(screen.queryByText(/3件/)).toBeNull();
   });
 
   // hours は次の話の放送の始まりまでの時間 (null なら放送がない)、range は放送の話数の範囲、recent はこの 1 週間に始まった放送の話数のうち最も大きいもの。

@@ -71,6 +71,8 @@ type AnimeLibraryRecordedEpisode {
   recording: Recording!
   "その話の録画の数。2 局で録ったときなどは 2 以上になる。"
   recordingCount: Int!
+  "その話の録画を局ごとに最も新しく録ったもの 1 件ずつにしたもの。新しく録ったものを先に並べる。"
+  recordings: [Recording!]!
   "見終えた話数までの話かどうか。見終えた話数が分からなければ null。"
   watched: Boolean
 }
