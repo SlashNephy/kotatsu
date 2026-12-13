@@ -40,11 +40,11 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileDown,
   Files,
   Gauge,
   HardDriveDownload,
   Lock,
-  ListVideo,
   LockOpen,
   Play,
   RefreshCw,
@@ -757,22 +757,6 @@ function Recording({ recordingId }: { recordingId: string }) {
           >
             {t(recording.watched ? 'recordings.unmarkWatched' : 'recordings.markWatched')}
           </Button>
-          {/* ダウンロードした TS と組で使う、TvtPlay の CM のチャプターのファイル (#1737)。CM の区間がなければ、飛ばすところがないので出さない。 */}
-          {segments.length > 0 &&
-            recording.state !== 'RECORDING' &&
-            recording.recordedUntil != null &&
-            data.systemSettings.recordingDownloadsEnabled &&
-            recording.cmSections.length > 0 && (
-              <Button
-                variant="default"
-                leftSection={<ListVideo size={16} aria-hidden />}
-                component="a"
-                href={recording.tvtplayChapterUrl}
-                download
-              >
-                {t('recordings.downloadTvtplayChapter')}
-              </Button>
-            )}
           {/* オフライン保存している間の進み具合と、失敗の通知 (#480)。保存は「再生」の右の「オフライン保存」から始める。 */}
           {saveSource !== null && (
             <SaveOfflineStatus source={saveSource} videoFormat={recording.videoFormat} />
@@ -999,7 +983,37 @@ function Recording({ recordingId }: { recordingId: string }) {
           {segments.length > 0 && recording.state !== 'RECORDING' && (
             <Card withBorder>
               <Stack gap={4}>
-                <CardHeading icon={Scissors}>{t('recordings.cm.title')}</CardHeading>
+                <Group gap="xs" wrap="nowrap" justify="space-between">
+                  <CardHeading icon={Scissors}>{t('recordings.cm.title')}</CardHeading>
+                  {/* ダウンロードした TS と組で使う、TvtPlay の CM のチャプターのファイル (#1737)。
+                      たまにしか使わないので、カードの三点のメニューに入れる。CM の区間がなければ、飛ばすところがないので出さない。 */}
+                  {recording.recordedUntil != null &&
+                    data.systemSettings.recordingDownloadsEnabled &&
+                    recording.cmSections.length > 0 && (
+                      <Menu position="bottom-end" withinPortal>
+                        <Menu.Target>
+                          <ActionIcon
+                            variant="subtle"
+                            color="gray"
+                            size="sm"
+                            aria-label={t('recordings.cm.moreActions')}
+                          >
+                            <EllipsisVertical size={16} aria-hidden />
+                          </ActionIcon>
+                        </Menu.Target>
+                        <Menu.Dropdown>
+                          <Menu.Item
+                            leftSection={<FileDown size={16} aria-hidden />}
+                            component="a"
+                            href={recording.tvtplayChapterUrl}
+                            download
+                          >
+                            {t('recordings.downloadTvtplayChapter')}
+                          </Menu.Item>
+                        </Menu.Dropdown>
+                      </Menu>
+                    )}
+                </Group>
                 <CmDetectionStatus
                   detection={recording.cmDetection}
                   sections={recording.cmSections.length}

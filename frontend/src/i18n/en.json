@@ -1542,6 +1542,7 @@
     "detectCm": "Detect commercials",
     "cm": {
       "title": "Commercial breaks",
+      "moreActions": "More commercial break actions",
       "notDetected": "Not detected yet",
       "queued": "Waiting to detect",
       "running": "Detecting",
@@ -1581,7 +1582,7 @@
       "hint": "These captions are transcribed automatically from the audio and may contain mistakes. Choose \"Auto-generated\" in the player settings to show them."
     },
     "download": "Download",
-    "downloadTvtplayChapter": "CM chapters (TvtPlay)",
+    "downloadTvtplayChapter": "TvtPlay chapter file",
     "unknownEnd": "Unknown",
     "moreActions": "More actions",
     "playOptions": "More playback options",

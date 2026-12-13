@@ -1494,6 +1494,7 @@
     "detectCm": "CMを解析する",
     "cm": {
       "title": "CMの区間",
+      "moreActions": "CMの区間のほかの操作",
       "notDetected": "まだ解析していません",
       "queued": "解析を待っています",
       "running": "解析しています",
@@ -1523,7 +1524,7 @@
       "hint": "音声から自動で書き起こした字幕です。誤りが混ざります。再生画面の設定で「自動生成」を選ぶと出ます"
     },
     "download": "ダウンロード",
-    "downloadTvtplayChapter": "CM のチャプター (TvtPlay)",
+    "downloadTvtplayChapter": "TvtPlayのチャプターファイル",
     "unknownEnd": "不明",
     "moreActions": "そのほかの操作",
     "playOptions": "再生のほかの操作",
