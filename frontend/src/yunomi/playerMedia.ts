@@ -155,12 +155,16 @@ class VideoElementMedia implements PlayerMedia {
   declare readonly cancelVideoFrameCallback?: (handle: number) => void;
   declare readonly getVideoPlaybackQuality?: () => PlayerMediaQuality;
   private port: AudioPort | null = null;
-  // canvasPictures は、読み込みごとに、<video> を渡したプレイヤーが決める (#2287)。
-  canvasPictures: CanvasPictures | null = null;
+  // pictures は、canvasPictures の値。読み込みごとに、<video> を渡したプレイヤーが決める (#2287)。
+  private pictures: CanvasPictures | null = null;
 
   // frameRequests は、requestVideoFrameCallback で渡した番号ごとの、待っている呼び返し。<video> のものか、
   // canvas に描いている間 (#2287) の requestAnimationFrame のもの。どちらで待っていても、同じ番号で取り消せるようにする。
-  private readonly frameRequests = new Map<number, { video: number } | { animation: number }>();
+  // 描く先が替わったときに待ち方を移せるよう、呼び返しも持つ。
+  private readonly frameRequests = new Map<
+    number,
+    ({ video: number } | { animation: number }) & { callback: PlayerFrameCallback }
+  >();
   private lastFrameRequest = 0;
 
   constructor(readonly video: HTMLVideoElement) {
@@ -249,29 +253,34 @@ class VideoElementMedia implements PlayerMedia {
   // canvas に描いている間 (#2287) は、<video> に絵がない。すぐに描けるものはないので null を返し、
   // キャプチャは canvasPictures から取る。
   get frame(): CanvasImageSource | null {
-    return this.canvasPictures === null ? this.video : null;
+    return this.pictures === null ? this.video : null;
   }
 
   // requestFrame は、次のフレームで callback を呼ぶ。canvas に描いている間 (#2287) は <video> がフレームを出さず、
   // requestVideoFrameCallback が呼ばれないので、画面の書き換えごとに、今の位置を mediaTime として呼ぶ。
   private requestFrame(callback: PlayerFrameCallback): number {
     const id = ++this.lastFrameRequest;
+    this.waitFrame(id, callback);
+
+    return id;
+  }
+
+  // waitFrame は、番号 id の呼び返しを、今の描く先で待つ。
+  private waitFrame(id: number, callback: PlayerFrameCallback): void {
     const done = () => this.frameRequests.delete(id);
-    if (this.canvasPictures === null) {
+    if (this.pictures === null) {
       const video = this.video.requestVideoFrameCallback((now, metadata) => {
         done();
         callback(now, metadata);
       });
-      this.frameRequests.set(id, { video });
+      this.frameRequests.set(id, { video, callback });
     } else {
       const animation = requestAnimationFrame((now) => {
         done();
         callback(now, { mediaTime: this.video.currentTime });
       });
-      this.frameRequests.set(id, { animation });
+      this.frameRequests.set(id, { animation, callback });
     }
-
-    return id;
   }
 
   private cancelFrame(id: number): void {
@@ -280,10 +289,34 @@ class VideoElementMedia implements PlayerMedia {
       return;
     }
     this.frameRequests.delete(id);
+    this.stopWaiting(request);
+  }
+
+  private stopWaiting(request: { video: number } | { animation: number }): void {
     if ('video' in request) {
       this.video.cancelVideoFrameCallback(request.video);
     } else {
       cancelAnimationFrame(request.animation);
+    }
+  }
+
+  get canvasPictures(): CanvasPictures | null {
+    return this.pictures;
+  }
+
+  // canvasPictures を変えて、<video> と canvas の間で描く先が替わったら、待っている呼び返しを、新しい描く先で待ち直す。
+  // 部品は、映像の要素ができたときに待ち始め、呼び返しの中で次を待つ。読み込みが描く先を決めるのはその後なので、
+  // 待ち直さないと、<video> がフレームを出さない間 (フォークのデコード、#2287) は、呼び返しが来ないまま途切れる。
+  set canvasPictures(pictures: CanvasPictures | null) {
+    const moved = (this.pictures === null) !== (pictures === null);
+    this.pictures = pictures;
+    if (!moved) {
+      return;
+    }
+    // 待ち直しは同じ番号の値を書き換えるだけなので、回している途中に要素は増えない。
+    for (const [id, request] of this.frameRequests) {
+      this.stopWaiting(request);
+      this.waitFrame(id, request.callback);
     }
   }
 
