@@ -36,7 +36,7 @@ export function useTimeshiftRates(
     }
     let subscription: { unsubscribe: () => void } | null = null;
     let pending = false;
-    // last は、最後に数えた位置。一時停止している間は同じ位置なので、問い合わせ直さない。
+    // last は、最後に答えを受け取った位置。一時停止している間は同じ位置なので、数えられなかった位置も含めて、問い合わせ直さない。
     let last: number | null = null;
     const poll = () => {
       const position = readAt();
@@ -51,11 +51,11 @@ export function useTimeshiftRates(
         { fetchPolicy: 'network-only' },
       ).subscribe({
         next: (data) => {
+          last = position;
           const rates = data.timeshiftStreamRates;
           if (rates == null) {
             return;
           }
-          last = position;
           setKinds({
             video: rates.videoBps,
             audio: rates.audioBps,

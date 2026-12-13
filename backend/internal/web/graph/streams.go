@@ -244,6 +244,9 @@ func (r *Resolver) timeshiftStreamRates(ctx context.Context, service string, at 
 	switch {
 	case errors.Is(err, stream.ErrNoTimeshiftRates), errors.Is(err, stream.ErrTimeshiftNotFound), errors.Is(err, stream.ErrNotMounted):
 		return nil, false, nil
+	case errors.Is(err, context.Canceled):
+		// 画面が問い合わせを取り消した (「情報」を閉じた、バッファの再生をやめた) ので、警告しない。
+		return nil, false, nil
 	case err != nil:
 		r.logger.WarnContext(ctx, "failed to count the timeshift buffer", slog.Int64("service_id", serviceID), slog.Any("error", err))
 

@@ -190,3 +190,29 @@ func TestPCRClockResyncs(t *testing.T) {
 		})
 	}
 }
+
+// TestPCRClockLastPCR は、LastPCR が、PMT を読んだ後に PCR_PID で読んだ PCR だけを返すことを確認する (#2665)。
+// タイムシフトのバッファを I フレームから読むと、PMT より前に PCR が来ることがあり、その PCR は PCR_PID のものか分からない。
+func TestPCRClockLastPCR(t *testing.T) {
+	t.Parallel()
+
+	clock := ts.NewPCRClock(programNum, 0)
+	clock.Write(pcrAt(videoPID, pcrSeconds(10)), at(0))
+	_, ok := clock.LastPCR()
+	assert.False(t, ok, "a PCR before the PMT is not returned")
+
+	for _, p := range psiHeader(0, 0x0100) {
+		clock.Write(p, at(0))
+	}
+	_, ok = clock.LastPCR()
+	assert.False(t, ok, "reading the PMT does not make the earlier PCR usable")
+
+	clock.Write(pcrAt(audioPID, pcrSeconds(11)), at(1))
+	_, ok = clock.LastPCR()
+	assert.False(t, ok, "a PCR on another PID is not returned")
+
+	clock.Write(pcrAt(videoPID, pcrSeconds(12)), at(2))
+	pcr, ok := clock.LastPCR()
+	require.True(t, ok)
+	assert.Equal(t, int64(12*90_000), pcr)
+}

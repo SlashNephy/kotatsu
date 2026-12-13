@@ -136,6 +136,22 @@ func TestSpanCounter(t *testing.T) {
 			wantCount: true,
 		},
 		{
+			// I フレームから読み始めると、PMT より前に PCR が来ることがある。PMT を読んだ後の PCR_PID の PCR から数える。
+			name: "PMT より前の PCR では、区間を始めない",
+			ts: func() []byte {
+				// PAT と PMT の 2 パケットを除き、PCR から始まる TS にする。
+				early := tstest.NewStream(ratesSID).PCR(0)
+				frames(early, 5)
+				s := tstest.NewStream(ratesSID).PCR(ticks / 10)
+				frames(s, 10).PCR(ticks * 11 / 10)
+
+				return append(early.Bytes()[2*ts.PacketSize:], frames(s, 3).Bytes()...)
+			},
+			// PMT の後の PCR (0.1 秒) から 1.1 秒までの 11 パケット。
+			want:      &SpanRates{BPS: KindBytes{Video: 11 * packetBits, Audio: 0, Other: 0, PSI: 0, Unknown: 0}, TotalBPS: 11 * packetBits},
+			wantCount: true,
+		},
+		{
 			name: "PCR が 1 秒進むまでに TS が終われば、数えない",
 			ts: func() []byte {
 				s := tstest.NewStream(ratesSID).PCR(0)

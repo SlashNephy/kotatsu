@@ -103,6 +103,10 @@ test('数えられなかった回は、前の内訳を返し続ける', async ()
   await tick();
   expect(asked).toHaveLength(2);
   expect(result.current?.video).toBe(1_000);
+
+  // 数えられなかった位置で一時停止している間も、問い合わせ直さない。
+  await tick();
+  expect(asked).toHaveLength(2);
 });
 
 test('サービスがなくなったら、問い合わせをやめ、前の内訳を返さない', async () => {

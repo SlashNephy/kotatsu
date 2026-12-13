@@ -54,6 +54,9 @@ type PCRClock struct {
 	previous    *PCRPair
 	// last は、最後に読んだ PCR の基準部。まだ読んでいなければ -1。
 	last int64
+	// lastOnPCRPID は、PMT を読んだ後に、PCR_PID で最後に読んだ PCR の基準部。まだ読んでいなければ -1 (#2665)。
+	// PMT を読む前は、どの PID の PCR も last に入るので、PCR_PID のものと見分けるのに使う。
+	lastOnPCRPID int64
 }
 
 // NewPCRClock は、サービス ID (program_number) が serviceID のサービスの PCRClock を返す。
@@ -66,7 +69,7 @@ func NewPCRClock(serviceID uint16, window time.Duration) *PCRClock {
 	return &PCRClock{
 		serviceID: serviceID, window: window, table: newProgramTable(),
 		pat: newSectionAssembler(), pmt: newSectionAssembler(), pmtPID: 0,
-		framer: newPacketFramer(true, false), windowStart: time.Time{}, current: nil, previous: nil, last: -1,
+		framer: newPacketFramer(true, false), windowStart: time.Time{}, current: nil, previous: nil, last: -1, lastOnPCRPID: -1,
 	}
 }
 
@@ -94,15 +97,14 @@ func (c *PCRClock) Pair() (PCRPair, bool) {
 	return *best, true
 }
 
-// LastPCR は、最後に読んだ PCR_PID の PCR の基準部 (90 kHz) を返す。PMT をまだ読んでおらず、PCR_PID が決まっていなければ false を返す。
-// タイムシフトのバッファの TS を、PCR の進みで区切って数えるのに使う (#2665)。
+// LastPCR は、PMT を読んだ後に、PCR_PID で最後に読んだ PCR の基準部 (90 kHz) を返す。まだ読んでいなければ false を返す。
+// PMT より前に読んだ PCR は返さない。タイムシフトのバッファの TS を、PCR の進みで区切って数えるのに使う (#2665)。
 func (c *PCRClock) LastPCR() (int64, bool) {
-	program := c.table.programs[c.serviceID]
-	if program == nil || program.PCRPID == NullPID || c.last < 0 {
+	if c.lastOnPCRPID < 0 {
 		return 0, false
 	}
 
-	return c.last, true
+	return c.lastOnPCRPID, true
 }
 
 // rotate は、区切りの長さが経ったら、今の区切りの組を 1 つ前の区切りの組にし、新しい区切りを始める。
@@ -145,10 +147,14 @@ func (c *PCRClock) handle(b []byte, receivedAt time.Time) {
 		return
 	}
 	// PMT を読んだら、PCR_PID の PCR だけを使う。0x1FFF は「PCR なし」を表す。
-	if program := c.table.programs[c.serviceID]; program != nil && (program.PCRPID == NullPID || p.pid != program.PCRPID) {
+	program := c.table.programs[c.serviceID]
+	if program != nil && (program.PCRPID == NullPID || p.pid != program.PCRPID) {
 		return
 	}
 	c.observe(p.pcr/300, receivedAt)
+	if program != nil {
+		c.lastOnPCRPID = c.last
+	}
 }
 
 // observe は、PCR の基準部 base と、受け取った時刻の組を足す。
