@@ -827,13 +827,17 @@ function Recording({ recordingId }: { recordingId: string }) {
                 {t('recordings.watched')}
               </Badge>
             )}
-            {/* ジャンルは、番組の詳細と同じく「大分類／中分類」ですべて出す。 */}
-            {programGenreLabels(t, recording.genres).map((genre) => (
-              <Badge key={genre} variant="light">
-                {genre}
-              </Badge>
-            ))}
           </Group>
+          {/* ジャンルは番組の詳細と同じく「大分類／中分類」ですべて出す。局と日時の行と分け、その下の行に並べる。 */}
+          {recording.genres.length > 0 && (
+            <Group gap="xs">
+              {programGenreLabels(t, recording.genres).map((genre) => (
+                <Badge key={genre} variant="light">
+                  {genre}
+                </Badge>
+              ))}
+            </Group>
+          )}
           {/* 作品の上書きは番組表にある番組にしか及ばないので、録画の詳細には置かない (#1651)。 */}
           <WorkPanel
             animeEpisodes={recording.animeEpisodes}
