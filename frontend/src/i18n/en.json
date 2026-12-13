@@ -1457,8 +1457,9 @@
     "more": "Load more",
     "damagedWith": "Has problems (drops {{drops}} / errors {{errors}} / scrambled {{scrambled}})",
     "watched": "Watched",
-    "markWatched": "Mark as watched",
-    "unmarkWatched": "Mark as unwatched",
+    "unwatchTitle": "Delete the watched record",
+    "unwatchDescription": "Deletes the watched record of this recording. The playback position stays the same. Watching it to near the end again marks it as watched.",
+    "unwatch": "Delete",
     "markWatchedOf": "Mark \"{{name}}\" as watched",
     "unmarkWatchedOf": "Mark \"{{name}}\" as unwatched",
     "state": {

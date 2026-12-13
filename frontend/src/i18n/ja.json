@@ -1409,8 +1409,9 @@
     "more": "さらに読み込む",
     "damagedWith": "問題あり（ドロップ {{drops}} / エラー {{errors}} / スクランブル {{scrambled}}）",
     "watched": "視聴済み",
-    "markWatched": "視聴済みにする",
-    "unmarkWatched": "視聴済みを取り消す",
+    "unwatchTitle": "視聴済みの記録を削除",
+    "unwatchDescription": "この録画の視聴済みの記録を削除します。再生位置は変わりません。もう一度終わりの近くまで見ると、視聴済みに戻ります。",
+    "unwatch": "削除",
     "markWatchedOf": "「{{name}}」を視聴済みにする",
     "unmarkWatchedOf": "「{{name}}」の視聴済みを取り消す",
     "state": {

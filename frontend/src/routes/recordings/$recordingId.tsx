@@ -38,7 +38,6 @@ import {
   Download,
   EllipsisVertical,
   ExternalLink,
-  Eye,
   EyeOff,
   FileDown,
   Files,
@@ -464,6 +463,7 @@ function Recording({ recordingId }: { recordingId: string }) {
   // editedTags は、編集中のタグ。編集していなければ null で、サーバーのタグをそのまま出す。
   const [editedTags, setEditedTags] = useState<string[] | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [unwatching, setUnwatching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useDocumentTitle([node?.__typename === 'Recording' ? toHalfWidth(node.name) : null]);
   // now は、録画中の録画の長さを、どこまで見たかの割合に使う。1 分ごとに進める。
@@ -749,24 +749,6 @@ function Recording({ recordingId }: { recordingId: string }) {
           <Modal opened={streamURL.shown} onClose={streamURL.hide} title={t('streamURL.label')}>
             <ExternalStreamURLResult issued={streamURL.issued} error={streamURL.error} />
           </Modal>
-          {/* 視聴済みは、終わりの近くまで見ると付き、ここで手でも切り替えられる (#2183)。自分だけの記録なので、視聴者にも出す。 */}
-          <Button
-            variant="default"
-            leftSection={
-              recording.watched ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />
-            }
-            loading={settingWatched}
-            onClick={() =>
-              setWatched({
-                variables: { id: recording.id, watched: !recording.watched },
-                onCompleted: (_response, errors) =>
-                  setError(failed(errors) ? t('recordings.actionError') : null),
-                onError: () => setError(t('recordings.actionError')),
-              })
-            }
-          >
-            {t(recording.watched ? 'recordings.unmarkWatched' : 'recordings.markWatched')}
-          </Button>
           {/* オフライン保存している間の進み具合と、失敗の通知 (#480)。保存は「再生」の右の「オフライン保存」から始める。 */}
           {saveSource !== null && (
             <SaveOfflineStatus source={saveSource} videoFormat={recording.videoFormat} />
@@ -814,8 +796,19 @@ function Recording({ recordingId }: { recordingId: string }) {
             {/* 完了は当たり前なので出さず、録画中や失敗のように目を留めたい状態だけを出す。 */}
             {recording.state !== 'COMPLETED' && <RecordingStateBadge state={recording.state} />}
             {recording.scrambleWarning && <ScrambleBadge />}
+            {/* 視聴済みは、終わりの近くまで見ると付く (#2183)。マークを押すと、確認してから視聴済みの記録を消す。
+                自分だけの記録なので、視聴者も消せる。手で視聴済みにするのは、録画の一覧のカードのボタンから。 */}
             {recording.watched && (
-              <Badge color="gray" variant="outline" leftSection={<Check size={12} aria-hidden />}>
+              <Badge
+                component="button"
+                type="button"
+                color="gray"
+                variant="outline"
+                leftSection={<Check size={12} aria-hidden />}
+                style={{ cursor: 'pointer' }}
+                aria-haspopup="dialog"
+                onClick={() => setUnwatching(true)}
+              >
                 {t('recordings.watched')}
               </Badge>
             )}
@@ -1219,6 +1212,41 @@ function Recording({ recordingId }: { recordingId: string }) {
           )}
         </Stack>
       </Grid.Col>
+      {unwatching && (
+        <Modal opened onClose={() => setUnwatching(false)} title={t('recordings.unwatchTitle')}>
+          <Stack>
+            <Text size="sm" fw={700}>
+              <ProgramTitle name={recording.name} />
+            </Text>
+            <Text size="sm">{t('recordings.unwatchDescription')}</Text>
+            <Group justify="flex-end">
+              <Button variant="default" onClick={() => setUnwatching(false)}>
+                {t('recordings.cancel')}
+              </Button>
+              <Button
+                color="red"
+                leftSection={<EyeOff size={16} aria-hidden />}
+                loading={settingWatched}
+                onClick={() =>
+                  setWatched({
+                    variables: { id: recording.id, watched: false },
+                    onCompleted: (_response, errors) => {
+                      setError(failed(errors) ? t('recordings.actionError') : null);
+                      setUnwatching(false);
+                    },
+                    onError: () => {
+                      setError(t('recordings.actionError'));
+                      setUnwatching(false);
+                    },
+                  })
+                }
+              >
+                {t('recordings.unwatch')}
+              </Button>
+            </Group>
+          </Stack>
+        </Modal>
+      )}
       {deleting && (
         <Modal opened onClose={() => setDeleting(false)} title={t('recordings.deleteTitle')}>
           <Stack>
