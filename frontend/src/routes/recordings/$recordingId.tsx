@@ -56,6 +56,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { Suspense, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react';
+import type { TFunction } from 'i18next';
 import { Trans, useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
@@ -792,11 +793,9 @@ function Recording({ recordingId }: { recordingId: string }) {
                 to: minuteFormat.format(Date.parse(recording.endAt)),
               })}
             </Text>
-            {/* 完了は当たり前なので出さず、録画中のように目を留めたい状態だけを出す。
-                失敗とスクランブルは品質のカードの警告で理由と一緒に出し、ドロップは品質のカードの数で強調するので、マークを重ねない。 */}
-            {recording.state !== 'COMPLETED' &&
-              recording.state !== 'COMPLETED_WITH_ERRORS' &&
-              recording.state !== 'FAILED' && <RecordingStateBadge state={recording.state} />}
+            {/* 状態のマークは録画中のときだけ出す。失敗、スクランブル、途切れた区間は品質のカードの警告で理由と一緒に出し、
+                ドロップは品質のカードの数で強調するので、マークを重ねない。 */}
+            {recording.state === 'RECORDING' && <RecordingStateBadge state={recording.state} />}
             {/* 視聴済みは、終わりの近くまで見ると付く (#2183)。マークを押すと、確認してから視聴済みの記録を消す。
                 自分だけの記録なので、視聴者も消せる。手で視聴済みにするのは、録画の一覧のカードのボタンから。 */}
             {recording.watched && (
@@ -933,14 +932,6 @@ function Recording({ recordingId }: { recordingId: string }) {
                   })}
                 </Text>
               )}
-              {recording.gaps.map((gap, index) => (
-                <Text key={index} size="sm" c="amber">
-                  {t('recordings.gap', {
-                    from: timeFormat.format(Date.parse(gap.from)),
-                    to: timeFormat.format(Date.parse(gap.to)),
-                  })}
-                </Text>
-              ))}
               {recording.programLost && (
                 <Text size="sm" c="amber">
                   {t('recordings.programLost')}
@@ -979,6 +970,26 @@ function Recording({ recordingId }: { recordingId: string }) {
                         </Code>
                       </Stack>
                     )}
+                  </Stack>
+                </Alert>
+              )}
+              {/* 途切れた区間はどれだけ欠けたかと一緒に、警告にまとめて出す。冒頭や末尾が録れなかった分も、途切れた区間に入る。 */}
+              {recording.gaps.length > 0 && (
+                <Alert color="amber" mt={4}>
+                  <Stack gap={2}>
+                    <Text size="sm">
+                      {t('recordings.gapsTitle', {
+                        duration: gapsDurationLabel(t, recording.gaps),
+                      })}
+                    </Text>
+                    {recording.gaps.map((gap, index) => (
+                      <Text key={index} size="sm">
+                        {t('recordings.gap', {
+                          from: timeFormat.format(Date.parse(gap.from)),
+                          to: timeFormat.format(Date.parse(gap.to)),
+                        })}
+                      </Text>
+                    ))}
                   </Stack>
                 </Alert>
               )}
@@ -1323,6 +1334,19 @@ function RecordingStreamQualityButton({
       seconds={recordingPosition(recordedFrom, gaps, readAt)}
     />
   );
+}
+
+// gapsDurationLabel は、途切れた区間の長さの合計を、画面に出す文にする。1 分未満は秒で、それより長ければ分を切り上げて書く。
+function gapsDurationLabel(t: TFunction, gaps: readonly { from: string; to: string }[]): string {
+  const seconds = Math.round(
+    gaps.reduce((sum, gap) => sum + Math.max(Date.parse(gap.to) - Date.parse(gap.from), 0), 0) /
+      1000,
+  );
+  if (seconds < 60) {
+    return t('recordings.gapsSeconds', { seconds });
+  }
+
+  return t('recordings.gapsMinutes', { minutes: Math.ceil(seconds / 60) });
 }
 
 // QualityCount は、録画の品質の数の 1 つ。0 より大きければ、PID ごとの内訳と同じ色で強調する。
