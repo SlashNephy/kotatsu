@@ -197,6 +197,12 @@ describe('AnimeLibrary の作品のカード (#2629〜#2633)', () => {
     expect(screen.getByText('ほか2話')).toBeTruthy();
   });
 
+  test('1 局で複数回録った話は、1 つのボタンに数を添える', async () => {
+    await renderWork({ recordedEpisodes: [{ ...recordedEpisode(1), recordingCount: 2 }] });
+
+    expect(screen.getByRole('link', { name: '第1話（2件）' })).toBeTruthy();
+  });
+
   test('2 局で録った話は、局ごとに再生のボタンを出す', async () => {
     await renderWork({
       recordedEpisodes: [

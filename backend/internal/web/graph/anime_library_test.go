@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/web/graph"
 )
 
 const animeLibraryQuery = `{ animeLibrary { enabled imports { destination entryCount }
@@ -133,8 +134,9 @@ func TestAnimeLibrary(t *testing.T) {
 	assert.Equal(t, "作品A", work.RecordedEpisodes[1].Recording.Name)
 	// 局ごとに、最も新しく録ったものを 1 件ずつ、新しい順に返す。
 	require.Len(t, work.RecordedEpisodes[1].Recordings, 2)
+	assert.Equal(t, graph.GlobalID("Recording", "0192f000-0000-7000-8000-000000000004"), work.RecordedEpisodes[1].Recordings[0].ID)
 	assert.Equal(t, "こたつテスト1", work.RecordedEpisodes[1].Recordings[0].Service.Name)
-	assert.Equal(t, work.RecordedEpisodes[1].Recording.ID, work.RecordedEpisodes[1].Recordings[0].ID)
+	assert.Equal(t, graph.GlobalID("Recording", "0192f000-0000-7000-8000-000000000003"), work.RecordedEpisodes[1].Recordings[1].ID)
 	assert.Equal(t, "こたつテスト2", work.RecordedEpisodes[1].Recordings[1].Service.Name)
 
 	// ほかのユーザーの見たいリストは見えない。

@@ -68,7 +68,10 @@ const recorded = (
     subtitle: `サブタイトル ${from + index}`,
     recordingCount: fields.recordingCount ?? 1,
     watched: fields.watched === undefined ? false : fields.watched,
-    recording: { id: `Recording:anime-${from + index}`, thumbnailUrl: fields.thumbnailUrl ?? null },
+    recording: {
+      id: `Recording:anime-${from + index}-0`,
+      thumbnailUrl: fields.thumbnailUrl ?? null,
+    },
     recordings: (fields.services ?? ['デモ総合']).map((name, position) => ({
       id: `Recording:anime-${from + index}-${position}`,
       service: { name, logoUrl: null },
