@@ -416,6 +416,41 @@ describe('decodeStreamEndpoint', () => {
       want: null,
     },
     {
+      name: '録画の ID が、パスの区切りを含まなくても UUID でなければ読まない',
+      url: '/internal/streams/recordings/not-a-uuid?start=1',
+      want: null,
+    },
+    {
+      name: 'タイムシフトのバッファの ID がサービス ID でなければ読まない',
+      url: '/internal/streams/timeshift/abc_def?start=1',
+      want: null,
+    },
+    {
+      name: 'タイムシフトのバッファの番組の始まりが日時でなければ、読み始める位置だけを付けて読む',
+      url: '/internal/streams/timeshift/3273601024?from=yesterday&start=5',
+      want: '/internal/streams/timeshift/3273601024?start=5.0',
+    },
+    {
+      name: 'タイムシフトのバッファの TS は、番組の始まりと読み始める位置だけを付けて読む',
+      url: '/internal/streams/timeshift/3273601024?from=2026-11-28T00%3A00%3A00Z&start=12.34&next=x',
+      want: '/internal/streams/timeshift/3273601024?from=2026-11-28T00%3A00%3A00.000Z&start=12.3',
+    },
+    {
+      name: 'ライブラリのファイルの TS は、読み始める位置を付けたまま読む',
+      url: '/internal/streams/library/bG9jYWwvYS9iLnRz?start=30#2',
+      want: '/internal/streams/library/bG9jYWwvYS9iLnRz?start=30.0',
+    },
+    {
+      name: 'ライブラリのファイルの ID に base64url でない文字があれば読まない',
+      url: '/internal/streams/library/a%2F..%2Fapi',
+      want: null,
+    },
+    {
+      name: '知らない種類の録画型の再生元は読まない',
+      url: '/internal/streams/captures/abc?start=1',
+      want: null,
+    },
+    {
       name: 'ほかのホストは読まない',
       url: 'https://evil.example/internal/streams/services/1',
       want: null,

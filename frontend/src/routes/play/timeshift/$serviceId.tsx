@@ -41,7 +41,7 @@ export const Route = createFileRoute('/play/timeshift/$serviceId')({
 });
 
 // PlayPage は、タイムシフトのバッファにある番組を、頭から再生する画面 (設計書 5.7)。
-// バッファは、ブラウザの中で変換する経路だけで再生する。画面は、アプリのルート要素に描く (#1602)。
+// バッファは録画の再生と同じく、画質のメニューで選んだ経路で再生する。画面は、アプリのルート要素に描く (#1602)。
 function PlayPage() {
   const { serviceId } = Route.useParams();
   const { program, t: start } = Route.useSearch();

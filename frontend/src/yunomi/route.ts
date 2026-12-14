@@ -43,9 +43,10 @@ export const decoded = 'decoded';
 // forked は、フォークのプレイヤーでデコードする経路 (#2287) を表す画質の名前。評価のために並べ、手で選んだときだけ使う。
 export const forked = 'forked';
 
-// RouteOptions は、画面ごとに選べる経路。
+// RouteOptions は、画質のメニューに出す経路の指定。
 export type RouteOptions = {
-  // decode は、ブラウザの中でデコードする経路を選ばせるか。ライブ視聴、録画の再生、端末に保存した録画の再生で選ばせる (#2166)。
+  // decode は、ブラウザの中でデコードする経路 (フォークを含む) を選ばせるか。どの視聴の画面でも選ばせ、
+  // デコードが追いつかずにほかの経路へ移した後は選ばせない。
   decode?: boolean;
 };
 
@@ -197,14 +198,25 @@ const streamPath = /^\/internal\/streams\/services\/(\d+)(?:\?(.*))?$/;
 // blobPath は、blob: の URL のオリジンの後ろ。UUID だけを受け付ける。読み直すために付けた fragment は外す。
 const blobPath = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:#\d*)?$/;
 
-// recordingStreamPath は、録画の TS (GET /internal/streams/recordings/{id}) の URL。id は UUID。
-const recordingStreamPath =
-  /^\/internal\/streams\/recordings\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\?(.*))?$/;
+// vodStreamBases は、録画型の再生元の配信の種類。
+const vodStreamBases = ['recordings', 'timeshift', 'library'] as const;
 
-// decodeStreamEndpoint は、url がライブ視聴か録画の TS か、同じオリジンの blob: (端末に保存した録画) なら、
-// 読みに行く URL を返す。ほかの先なら null を返す。origin は、このページのオリジン。
+// vodStreamPath は、録画型の再生元の TS (GET /internal/streams/{recordings|timeshift|library}/{id}) の URL。
+const vodStreamPath =
+  /^\/internal\/streams\/(recordings|timeshift|library)\/([A-Za-z0-9_-]+)(?:\?(.*))?$/;
+
+// vodStreamIDs は、録画型の再生元の種類ごとの ID の形。録画は UUID、タイムシフトのバッファはサービス ID、
+// ライブラリのファイルは base64url の文字だけを受け付ける。
+const vodStreamIDs: Record<(typeof vodStreamBases)[number], RegExp> = {
+  recordings: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+  timeshift: /^\d+$/,
+  library: /^[A-Za-z0-9_-]+$/,
+};
+
+// decodeStreamEndpoint は、url がライブ視聴か録画型の再生元 (録画、タイムシフトのバッファ、ライブラリのファイル) の TS か、
+// 同じオリジンの blob: (端末に保存した録画) なら、読みに行く URL を返す。ほかの先なら null を返す。origin は、このページのオリジン。
 // ブラウザの中でデコードする経路の worker は、受け取った URL をそのまま読まずに、決まったパスへ組み直し、
-// ほかのホストやパスを読まないようにする。録画は、シークした位置から読み直すので、start=秒 を付けたまま読む (#2166)。
+// ほかのホストやパスを読まないようにする。録画型の再生元は、シークした位置から読み直すので、start=秒 を付けたまま読む (#2166)。
 export function decodeStreamEndpoint(
   url: string,
   origin: string | null = globalThis.location?.origin ?? null,
@@ -235,16 +247,19 @@ export function decodeStreamEndpoint(
 
     return query === undefined ? path : `${path}?${query}`;
   }
-  const recording = recordingStreamPath.exec(url);
-  if (recording !== null) {
-    const [, id = '', query] = recording;
-    const path = `/internal/streams/recordings/${encodeURIComponent(id)}`;
-    // 問い合わせはそのまま渡さず、読み始める位置 (start) だけを組み直す。
-    const start = Number(
-      new URLSearchParams(query?.split('#', 1)[0] ?? '').get('start') ?? Number.NaN,
-    );
+  const vod = vodStreamPath.exec(url);
+  if (vod !== null) {
+    const [, kind = '', id = '', query] = vod;
+    // 種類は、受け取った文字列を URL に入れず、決まった名前から選ぶ。
+    const base = vodStreamBases.find((candidate) => candidate === kind);
+    if (base === undefined || !vodStreamIDs[base].test(id)) {
+      return null;
+    }
+    const path = `/internal/streams/${base}/${encodeURIComponent(id)}`;
+    // 問い合わせはそのまま渡さず、読み始める位置 (start) と、タイムシフトのバッファの番組の始まり (from) だけを組み直す。
+    const params = vodStreamQuery(query);
 
-    return Number.isFinite(start) && start >= 0 ? `${path}?start=${start.toFixed(1)}` : path;
+    return params === '' ? path : `${path}?${params}`;
   }
 
   return null;
@@ -267,15 +282,12 @@ export function vodDataBroadcastURL(streamUrl: string, start: number): string {
   return `${path}/data-broadcast?${params.toString()}`;
 }
 
-// vodStreamBases は、録画型の再生元の配信の種類。
-const vodStreamBases = ['recordings', 'timeshift', 'library'] as const;
-
 // rfc3339 は、タイムシフトのバッファの番組の始まり (from) に使う日時の文字。
 const rfc3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
-// vodDataBroadcastQuery は、録画型の再生元のデータ放送の配信に渡す問い合わせを、読み始める位置 (start) と、
+// vodStreamQuery は、録画型の再生元の配信とデータ放送の配信に渡す問い合わせを、読み始める位置 (start) と、
 // タイムシフトのバッファの番組の始まり (from) だけで組み直す。受け取った問い合わせは、そのまま渡さない。
-function vodDataBroadcastQuery(query: string | undefined): string {
+function vodStreamQuery(query: string | undefined): string {
   const given = new URLSearchParams(query?.split('#', 1)[0] ?? '');
   const params = new URLSearchParams();
   // 番組の始まりは、受け取った文字列を渡さず、日時として読んでから書き直す。
@@ -304,7 +316,7 @@ export function dataBroadcastEndpoint(url: string): string | null {
       return null;
     }
     const path = `/internal/streams/${base}/${encodeURIComponent(id)}/data-broadcast`;
-    const params = vodDataBroadcastQuery(query);
+    const params = vodStreamQuery(query);
 
     return params === '' ? path : `${path}?${params}`;
   }

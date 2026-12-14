@@ -177,8 +177,6 @@ export type VodSource = {
   side?: ReactNode;
   // dataBroadcast は、データ放送 (設計書 7.4) を出せる再生元か (#2270)。HD の映像で、サーバーの配信のときだけ出す。
   dataBroadcast?: boolean;
-  // decode は、ブラウザの中でデコードする経路 (#1516) を、画質のメニューから選ばせるか (#2166)。
-  decode?: boolean;
   // streamFrom は、端末に保存した録画を、指定した位置から読ませる URL を返す。この端末でデコードする経路は、
   // 映像の要素がシークできないので、ファイルを切り出して読み直す (#2166)。
   streamFrom?: (seconds: number) => Promise<ResolvedStream>;
@@ -278,7 +276,6 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
   } = shell;
   const playback = usePlaybackRoute(source.transcoding, source.videoFormat, {
     inheritCap: source.inheritCap,
-    decode: source.decode === true,
   });
   const { route, choices, quality, setQuality } = playback;
   // decoding は、ブラウザの中でデコードする経路か。この経路は等速だけで、映像の要素は自分でシークできないので、
