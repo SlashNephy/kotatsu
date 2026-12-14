@@ -33,6 +33,8 @@ for (const scheme of ['light', 'dark'] as const) {
 
     test('ライブ視聴', async ({ page }) => {
       await page.goto('/play/live/Service%3A1024');
+      // 右の枠は番組表を先に開くので、字幕の履歴に切り替えて撮る。
+      await page.getByRole('radiogroup').getByText('字幕', { exact: true }).click();
       const video = page.locator('video');
       // 再生が進んでから止め、決まった位置に戻して、毎回同じフレームを撮る。
       // デモの Service Worker は毎回映像の先頭から流すので、位置とフレームの対応は揃う。
