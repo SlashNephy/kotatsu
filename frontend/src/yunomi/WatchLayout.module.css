@@ -68,6 +68,11 @@
   min-width: 0;
 }
 
+/* 右のカラムの枠の一覧は端までスクロールしてもページをスクロールさせない。 */
+.panel :global(.mantine-ScrollArea-viewport) {
+  overscroll-behavior: contain;
+}
+
 .side {
   grid-area: side;
   min-width: 0;
