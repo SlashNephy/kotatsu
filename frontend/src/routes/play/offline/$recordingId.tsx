@@ -174,8 +174,7 @@ function OfflinePlayer({ files }: { files: OfflineFiles }) {
           recordingId: null,
           stop: () => void navigate({ to: '/offline' }),
           local: true,
-          // この端末でデコードする経路も選べる。シークしたときと再開するときは、保存したファイルを切り出して読み直す (#2166)。
-          decode: true,
+          // この端末でデコードする経路では、シークしたときと再開するときに、保存したファイルを切り出して読み直す (#2166)。
           streamFrom: async (seconds) => {
             // 切り出す位置を読めなければ、先頭から読む。ファイルを読めなければ、プレイヤーがエラーを出す。
             const { blob, at } = await streamFrom(

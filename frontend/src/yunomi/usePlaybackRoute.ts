@@ -37,11 +37,7 @@ import { browserStorage } from './volume';
 export function usePlaybackRoute(
   transcoding: Transcoding,
   format: VideoFormat,
-  {
-    inheritCap = true,
-    audioOnly = false,
-    decode = false,
-  }: { inheritCap?: boolean; audioOnly?: boolean; decode?: boolean } = {},
+  { inheritCap = true, audioOnly = false }: { inheritCap?: boolean; audioOnly?: boolean } = {},
 ): {
   route: PlaybackRoute;
   // choices は、画質のメニューに出す選択肢。選べる画質が 2 つ以上あれば、先頭に「自動」を置く。
@@ -77,9 +73,9 @@ export function usePlaybackRoute(
   const [networkCap, setNetworkCap] = useState(() => loadNetworkCap());
   // decodeAbandoned は、ブラウザの中でデコードする経路が間に合わず、ほかの経路へ移したか。保存はしない。
   const [decodeAbandoned, setDecodeAbandoned] = useState(false);
-  // decode は、ブラウザの中でデコードする経路 (#1516) を選ばせるか。選べる画面だけが true にする。
+  // ブラウザの中でデコードする経路 (#1516) は、どの視聴の画面でも選ばせる。
   // 間に合わずに移したあとは選択肢から外すので、手で選んでいても「自動」で選ぶ経路になる。
-  const options = { decode: decode && !decodeAbandoned };
+  const options = { decode: !decodeAbandoned };
   const available = qualities(capabilities, transcoding, format, options);
   const rungs = ladder(available, transcoding.presets);
   const manual =
