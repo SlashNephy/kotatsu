@@ -185,3 +185,21 @@ func TestStructureCollectorBITNetworks(t *testing.T) {
 		})
 	}
 }
+
+// TestStructureCollectorBITNetworkLimit は、BIT を残すネットワークの数に上限を設けることを確認する (#2790)。
+func TestStructureCollectorBITNetworkLimit(t *testing.T) {
+	t.Parallel()
+
+	c := ts.NewStructureCollector()
+	// 上限 (16) を超える数のネットワークの BIT を読ませる。17 番目からは残さない。
+	for networkID := range uint16(64) {
+		c.OnBIT(&ts.BIT{OriginalNetworkID: networkID + 1, SIParameters: []*ts.SIParameter{}, Broadcasters: []*ts.Broadcaster{}})
+	}
+	c.OnSDT(&ts.SDT{Actual: true, OriginalNetworkID: 17, Services: []*ts.SDTService{}})
+
+	got := c.Build(&ts.Stats{})
+	require.NotNil(t, got)
+	require.NotNil(t, got.Broadcaster)
+	// 17 番目のネットワークの BIT は残していないので、いちばん小さい original_network_id の BIT を選ぶ。
+	assert.Equal(t, uint16(1), got.Broadcaster.OriginalNetworkID)
+}

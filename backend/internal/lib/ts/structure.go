@@ -148,10 +148,17 @@ func (c *StructureCollector) OnSDT(sdt *SDT) {
 	}
 }
 
+// maxBITNetworks は、BIT を残すネットワークの数の上限。上限に達した後は、新しいネットワークの BIT を残さない。
+// 細工したファイルでネットワークを増やし、メモリを使わせないためである (maxPrograms と同じ)。
+const maxBITNetworks = 16
+
 // OnBIT は、BIT のセクションを、original_network_id ごとに残す。
 func (c *StructureCollector) OnBIT(bit *BIT) {
 	byNetwork, ok := c.bit[bit.OriginalNetworkID]
 	if !ok {
+		if len(c.bit) >= maxBITNetworks {
+			return
+		}
 		byNetwork = new(newSections[*BIT]())
 		c.bit[bit.OriginalNetworkID] = byNetwork
 	}
