@@ -58,7 +58,7 @@ type PIDQuality struct {
 	Role string `json:"role,omitempty"`
 }
 
-// PIDQualities は、PID ごとの統計 pids に、stats の PMT と決まった PID から分かる種類を添える。
+// PIDQualities は、PID ごとの統計 pids に、stats の PMT と決まった PID から分かる種類と役割を添える。
 // pids は、stats.PIDs か、引き継ぎで重なった区間を除いた stats.PIDsBeforeCutoff を渡す。
 func PIDQualities(stats *Stats, pids []*PIDStats) []PIDQuality {
 	kinds := map[uint16]string{}
@@ -117,7 +117,8 @@ func PIDQualities(stats *Stats, pids []*PIDStats) []PIDQuality {
 func pmtRoles(programs []*Program) map[uint16]string {
 	roles := map[uint16]string{}
 	for _, program := range programs {
-		if program.PCRPID != NullPID {
+		// 決まった PID は PCR を送らないので、壊れた PMT の PCR_PID で、そのテーブルの役割を上書きしない。
+		if program.PCRPID != NullPID && !isSIPID(program.PCRPID) {
 			roles[program.PCRPID] = PIDRolePCR
 		}
 	}

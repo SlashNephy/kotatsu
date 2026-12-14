@@ -66,7 +66,10 @@ func mergeStreamQuality(byPID map[int]*model.StreamQuality, stat *ts.PIDQuality)
 		sum.ComponentTag = new(int(*stat.ComponentTag))
 	}
 	// 役割も、分かったものを使う。番組の境目で PMT や ECM が変わることがある (#2789)。
-	if sum.Role == nil {
+	// 映像と音声には役割を付けないので、あるセグメントで映像か音声とされた PID は、ほかのセグメントの役割 (PCR など) を付けない。
+	if sum.Kind == model.StreamKindVideo || sum.Kind == model.StreamKindAudio {
+		sum.Role = nil
+	} else if sum.Role == nil {
 		if role := model.StreamRole(strings.ToUpper(ts.PIDRoleOf(stat))); role.IsValid() {
 			sum.Role = &role
 		}

@@ -84,6 +84,31 @@ func TestPIDQualitiesRole(t *testing.T) {
 			want: map[uint16]string{0x100: ""},
 		},
 		{
+			name: "PMT は ECM より、ECM は PCR より優先する",
+			programs: []*ts.Program{
+				{Number: 1024, PMTPID: 0x1F0, PCRPID: 0x901, ECMPIDs: []uint16{0x1F0, 0x901}, Streams: []*ts.Stream{}},
+			},
+			pids: []uint16{0x1F0, 0x901},
+			want: map[uint16]string{0x1F0: ts.PIDRolePMT, 0x901: ts.PIDRoleECM},
+		},
+		{
+			name:     "壊れた PMT の PCR_PID が決まった PID でも、そのテーブルの役割のままにする",
+			programs: []*ts.Program{{Number: 1024, PMTPID: 0x1F0, PCRPID: 0x0000, Streams: []*ts.Stream{}}},
+			pids:     []uint16{0x0000},
+			want:     map[uint16]string{0x0000: ts.PIDRolePAT},
+		},
+		{
+			name: "データカルーセルの stream_type と、字幕と文字スーパーでない component_tag",
+			programs: []*ts.Program{{Number: 1024, PMTPID: 0x1F0, PCRPID: 0x1FFF, Streams: []*ts.Stream{
+				{PID: 0x140, StreamType: 0x0B, Kind: ts.StreamKindOther},
+				{PID: 0x141, StreamType: 0x0C, Kind: ts.StreamKindOther},
+				{PID: 0x142, StreamType: 0x06, Kind: ts.StreamKindOther, ComponentTag: new(uint8(0x2F))},
+				{PID: 0x143, StreamType: 0x06, Kind: ts.StreamKindOther, ComponentTag: new(uint8(0x40))},
+			}}},
+			pids: []uint16{0x140, 0x141, 0x142, 0x143},
+			want: map[uint16]string{0x140: ts.PIDRoleData, 0x141: ts.PIDRoleData, 0x142: "", 0x143: ""},
+		},
+		{
 			name:     "PCR_PID が 0x1FFF なら PCR としない",
 			programs: []*ts.Program{{Number: 1024, PMTPID: 0x1F0, PCRPID: 0x1FFF, Streams: []*ts.Stream{}}},
 			pids:     []uint16{0x1FFF},
