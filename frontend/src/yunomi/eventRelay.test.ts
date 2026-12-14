@@ -173,4 +173,18 @@ describe('probeStream', () => {
     const fetcher = (() => Promise.resolve().then(response)) as unknown as typeof fetch;
     await expect(probeStream('/streams/sub', fetcher)).resolves.toBe(want);
   });
+
+  test('止めたら、データを待たずに受信できないとする', async () => {
+    const controller = new AbortController();
+    // データを送らないまま開いておく配信。止めたら fetch が中止のエラーで終わる。
+    const fetcher = ((_url: string, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () =>
+          reject(new DOMException('aborted', 'AbortError')),
+        );
+      })) as unknown as typeof fetch;
+    const result = probeStream('/streams/sub', fetcher, controller.signal);
+    controller.abort();
+    await expect(result).resolves.toBe(false);
+  });
 });

@@ -19,11 +19,14 @@ declare module '@tanstack/react-router' {
   interface HistoryState {
     // liveRelayFrom は、イベントリレーで切り替える前に見ていたサービスと、引き継いだ番組 (#2791)。
     // 切り替えた先の画面で、切り替えたことと、元のサービスへ戻るボタンを出す。
-    liveRelayFrom?: { id: string; name: string; programId: string };
+    liveRelayFrom?: RelayFrom;
     // liveRelayDismissed は、引き継ぎ先から元のサービスへ戻ったときの、引き継いだ番組。もう一度は切り替えない。
     liveRelayDismissed?: string;
   }
 }
+
+// RelayFrom は、イベントリレーで切り替える前に見ていたサービスと、引き継いだ番組。
+type RelayFrom = { readonly id: string; readonly name: string; readonly programId: string };
 
 const relayQuery = graphql`
   query useEventRelayQuery($id: ID!, $from: Time!, $to: Time!) {
@@ -64,7 +67,7 @@ export type RelayNotice =
       readonly programId: string;
       readonly target: RelayTarget;
     }
-  | { readonly kind: 'followed'; readonly from: { readonly id: string; readonly name: string } };
+  | { readonly kind: 'followed'; readonly from: RelayFrom };
 
 // EventRelay は、イベントリレーの追従の状態と操作。
 export type EventRelay = {
@@ -122,15 +125,15 @@ export function useEventRelay({
     behindRef.current = behind;
     miniRef.current = mini;
   });
-  // mounted は、画面を開いているか。受信できるかの確認は数秒かかるので、その間に番組を読み直しても、結果を破棄せずに使う。
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  // probe は、受信できるかの確認を止める。確認は数秒かかるので、その間に番組を読み直しても止めず、結果を破棄せずに使う。
+  // 画面を閉じたら止め、引き継ぎ先のチューナーを放す。
+  const probe = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      probe.current?.abort();
+    },
+    [],
+  );
 
   // 見ているサービスの、バッファの始まり (なければ待つ時間の分だけ前) から今までの番組を読む。番組が終わったときと EPG が変わったときに
   // 読み直す。引き継ぎ先の番組は、移った時点で初めて EPG に出ることがあるので、EPG の変化で追いかける。
@@ -140,7 +143,12 @@ export function useEventRelay({
     const subscription = fetchQuery<useEventRelayQuery>(
       environment,
       relayQuery,
-      { id: serviceId, from: new Date(from).toISOString(), to: new Date(now).toISOString() },
+      // 始まったばかりの番組も含めるよう、先も読む。見ていたかと終わったかは、見ている時刻で決める。
+      {
+        id: serviceId,
+        from: new Date(from).toISOString(),
+        to: new Date(now + relayWaitMs).toISOString(),
+      },
       { fetchPolicy: 'network-only' },
     ).subscribe({
       next: (data) => setPrograms(data.guide[0]?.programs ?? []),
@@ -167,11 +175,8 @@ export function useEventRelay({
     followRef.current = follow;
   });
 
-  const hasRelay = programs.some((program) => program.relayedTo.length > 0);
+  // 引き継ぎ先は、番組の終わり際に EPG に出ることがあるので、引き継ぎ先の有無によらず、見ていた番組を記録し続ける。
   useEffect(() => {
-    if (!hasRelay) {
-      return;
-    }
     const tick = () => {
       const now = clockRef.current();
       for (const id of watchedPrograms(programs, now)) {
@@ -199,10 +204,23 @@ export function useEventRelay({
 
         return;
       }
+      if (probe.current !== null) {
+        return;
+      }
       handled.current.add(decision.programId);
       setNotice({ kind: 'switching', programId: decision.programId, target: decision.target });
-      void probeStream(decision.target.service.streamUrl).then((ok) => {
-        if (!mounted.current) {
+      const controller = new AbortController();
+      probe.current = controller;
+      void probeStream(decision.target.service.streamUrl, fetch, controller.signal).then((ok) => {
+        probe.current = null;
+        if (controller.signal.aborted) {
+          return;
+        }
+        // 確認の間に小さなプレイヤーにしたら、切り替えずに、視聴の画面に戻ったときに判断し直す。
+        if (miniRef.current) {
+          handled.current.delete(decision.programId);
+          setNotice(null);
+
           return;
         }
         if (ok) {
@@ -220,7 +238,7 @@ export function useEventRelay({
     const timer = setInterval(tick, relayTickMs);
 
     return () => clearInterval(timer);
-  }, [programs, hasRelay]);
+  }, [programs]);
 
   // 切り替えたことの通知は、しばらくしたら消す。
   useEffect(() => {
@@ -241,14 +259,15 @@ export function useEventRelay({
       handled.current.add(notice.programId);
       follow(notice.target, notice.programId);
     },
+    // 小さなプレイヤーから戻ると、履歴の状態が消えるので、通知に持たせた元のサービスへ戻る。
     goBack: () => {
-      if (relayFrom === undefined) {
+      if (notice?.kind !== 'followed') {
         return;
       }
       void navigate({
         to: '/play/live/$serviceId',
-        params: { serviceId: relayFrom.id },
-        state: { liveRelayDismissed: relayFrom.programId },
+        params: { serviceId: notice.from.id },
+        state: { liveRelayDismissed: notice.from.programId },
       });
     },
     dismiss: () => {

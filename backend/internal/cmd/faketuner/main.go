@@ -153,6 +153,10 @@ func announceRelay(server *faketuner.Server, networkID, serviceID, toNetwork, to
 	}
 	start := time.UnixMilli(program.StartAt)
 	end := start.Add(time.Duration(program.Duration) * time.Millisecond)
+	// 引き継ぐ時刻より前に終わる番組は、延ばさずに次の回へ回す。次の番組の長さが負にならないようにする。
+	if end.Before(at) {
+		return nil, errors.New("the airing program ends before the relay")
+	}
 	var moveNext error
 	if next := server.AiringProgram(networkID, serviceID, end); next != nil && next.ID != program.ID {
 		moveNext = server.RescheduleProgram(next.ID, at, time.UnixMilli(next.StartAt+next.Duration).Sub(at))

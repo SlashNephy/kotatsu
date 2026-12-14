@@ -519,7 +519,9 @@ func TestProgramRelayedTo(t *testing.T) {
 		name string
 		// items は、メインの 12:00 の番組に入れる関連する番組。{sub} をサブの 12:00 の番組の EID に置き換える。
 		items string
-		want  []relay
+		// archived は、サブの過去の番組 (EID は missingEventID、12:30 から) の名前。空なら過去の番組を入れない。
+		archived string
+		want     []relay
 	}{
 		{name: "not relayed", items: `[]`, want: []relay{}},
 		{
@@ -532,6 +534,13 @@ func TestProgramRelayedTo(t *testing.T) {
 			name:  "relayed to a program not in the guide yet",
 			items: fmt.Sprintf(`[{"type":"relay","networkId":%d,"serviceId":1025,"eventId":%d}]`, 0x7FE0, missingEventID),
 			want:  []relay{{Service: subServiceName, EventID: missingEventID, Program: ""}},
+		},
+		{
+			// 放送が終わってから猶予を過ぎた引き継ぎ先は、過去の番組から探す。
+			name:     "relayed to an archived program",
+			items:    fmt.Sprintf(`[{"type":"relay","serviceId":1025,"eventId":%d}]`, missingEventID),
+			archived: "過去の続きの番組",
+			want:     []relay{{Service: subServiceName, EventID: missingEventID, Program: "過去の続きの番組"}},
 		},
 		{
 			name:  "relayed to a service not synced",
@@ -557,6 +566,14 @@ func TestProgramRelayedTo(t *testing.T) {
 			items := strings.ReplaceAll(tt.items, "{sub}", strconv.Itoa(subEventID))
 			_, err := f.pool.Exec(t.Context(), `UPDATE programs SET related_items = $1 WHERE service_id = $2 AND start_at = $3`, items, mainKey, noon)
 			require.NoError(t, err)
+			if tt.archived != "" {
+				_, err := f.pool.Exec(t.Context(), `INSERT INTO program_archives (
+					service_id, event_id, mirakurun_id, start_at, end_at, end_undecided, is_free, name, description,
+					name_normalized, description_normalized, extended, genres, related_items, created_at, updated_at, archived_at
+				) VALUES ($1, $2, 0, $3, $4, false, true, $5, '', $5, '', '{}', '[]', '[]', $3, $3, $4)`,
+					subKey, missingEventID, "2026-10-10T12:30:00Z", onePM, tt.archived)
+				require.NoError(t, err)
+			}
 
 			var got struct {
 				Guide []struct {

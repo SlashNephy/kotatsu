@@ -81,9 +81,16 @@ export const probeTimeoutMs = 15_000;
 
 // probeStream は、ライブの配信 url を開き、最初のデータが届くかで、そのサービスを受信できるかを確認する。
 // 確認したら閉じて、チューナーを放す。チューナーに空きがなければ、tenban は 503 を返す。
-export async function probeStream(url: string, fetcher: typeof fetch = fetch): Promise<boolean> {
+// signal で止めたら、受信できないものとして返す。
+export async function probeStream(
+  url: string,
+  fetcher: typeof fetch = fetch,
+  signal?: AbortSignal,
+): Promise<boolean> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), probeTimeoutMs);
+  const stop = () => controller.abort();
+  signal?.addEventListener('abort', stop);
   try {
     const response = await fetcher(url, { signal: controller.signal });
     if (!response.ok || response.body === null) {
@@ -96,6 +103,7 @@ export async function probeStream(url: string, fetcher: typeof fetch = fetch): P
     return false;
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', stop);
     controller.abort();
   }
 }
