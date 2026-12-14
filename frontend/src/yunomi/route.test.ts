@@ -411,9 +411,24 @@ describe('decodeStreamEndpoint', () => {
       want: '/internal/streams/recordings/01a21890-0175-7738-9d6d-a5327f94612c?start=60.0',
     },
     {
-      name: '録画の ID にパスの区切りがあれば読まない',
+      name: '録画の ID が UUID でなければ読まない',
       url: '/internal/streams/recordings/../../../api',
       want: null,
+    },
+    {
+      name: '録画の ID が、パスの区切りを含まなくても UUID でなければ読まない',
+      url: '/internal/streams/recordings/not-a-uuid?start=1',
+      want: null,
+    },
+    {
+      name: 'タイムシフトのバッファの ID がサービス ID でなければ読まない',
+      url: '/internal/streams/timeshift/abc_def?start=1',
+      want: null,
+    },
+    {
+      name: 'タイムシフトのバッファの番組の始まりが日時でなければ、読み始める位置だけを付けて読む',
+      url: '/internal/streams/timeshift/3273601024?from=yesterday&start=5',
+      want: '/internal/streams/timeshift/3273601024?start=5.0',
     },
     {
       name: 'タイムシフトのバッファの TS は、番組の始まりと読み始める位置だけを付けて読む',

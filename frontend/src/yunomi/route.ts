@@ -202,9 +202,16 @@ const blobPath = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 const vodStreamBases = ['recordings', 'timeshift', 'library'] as const;
 
 // vodStreamPath は、録画型の再生元の TS (GET /internal/streams/{recordings|timeshift|library}/{id}) の URL。
-// id は、録画なら UUID、タイムシフトのバッファならサービス ID、ライブラリのファイルなら base64url の文字だけを受け付ける。
 const vodStreamPath =
   /^\/internal\/streams\/(recordings|timeshift|library)\/([A-Za-z0-9_-]+)(?:\?(.*))?$/;
+
+// vodStreamIDs は、録画型の再生元の種類ごとの ID の形。録画は UUID、タイムシフトのバッファはサービス ID、
+// ライブラリのファイルは base64url の文字だけを受け付ける。
+const vodStreamIDs: Record<(typeof vodStreamBases)[number], RegExp> = {
+  recordings: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+  timeshift: /^\d+$/,
+  library: /^[A-Za-z0-9_-]+$/,
+};
 
 // decodeStreamEndpoint は、url がライブ視聴か録画型の再生元 (録画、タイムシフトのバッファ、ライブラリのファイル) の TS か、
 // 同じオリジンの blob: (端末に保存した録画) なら、読みに行く URL を返す。ほかの先なら null を返す。origin は、このページのオリジン。
@@ -245,7 +252,7 @@ export function decodeStreamEndpoint(
     const [, kind = '', id = '', query] = vod;
     // 種類は、受け取った文字列を URL に入れず、決まった名前から選ぶ。
     const base = vodStreamBases.find((candidate) => candidate === kind);
-    if (base === undefined) {
+    if (base === undefined || !vodStreamIDs[base].test(id)) {
       return null;
     }
     const path = `/internal/streams/${base}/${encodeURIComponent(id)}`;
