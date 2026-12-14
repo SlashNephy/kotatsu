@@ -1,5 +1,5 @@
 import { Anchor, Group, Stack, Text, Title } from '@mantine/core';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { LinkifiedText, toHalfWidth, useNow, useTimeZone, zonedFormat } from '../futon';
@@ -173,9 +173,28 @@ export function WatchDescription({
     return null;
   }
   const expandable = rest.length > 0 || clamped;
+  // 畳んでいる間はカードのどこを押しても開く。説明の中のリンクとボタンを押したときと、文字を選んだときは開かない。
+  const openFromCard = (event: MouseEvent<HTMLDivElement>) => {
+    if (opened || !expandable) {
+      return;
+    }
+    if (event.target instanceof Element && event.target.closest('a, button') !== null) {
+      return;
+    }
+    if ((window.getSelection()?.toString() ?? '') !== '') {
+      return;
+    }
+    setOpened(true);
+  };
 
   return (
-    <Stack gap={4} align="flex-start">
+    <Stack
+      gap={4}
+      align="flex-start"
+      className={classes.description}
+      data-expandable={!opened && expandable ? true : undefined}
+      onClick={openFromCard}
+    >
       {opened ? (
         <Stack gap="xs">
           {hasText && (

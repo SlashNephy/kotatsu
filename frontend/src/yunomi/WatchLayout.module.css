@@ -79,3 +79,22 @@
   display: block;
   max-width: none;
 }
+
+/* 番組の説明のカード。YouTube と同じく、背景の色で囲む。 */
+.description {
+  width: 100%;
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  border-radius: var(--mantine-radius-md);
+  background-color: light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-6));
+}
+
+/* 畳んでいて開けるカードはどこを押しても開く。 */
+.description[data-expandable] {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .description[data-expandable]:hover {
+    background-color: light-dark(var(--mantine-color-gray-2), var(--mantine-color-dark-5));
+  }
+}

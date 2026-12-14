@@ -33,6 +33,25 @@ describe('WatchDescription', () => {
     expect(screen.getByText('【声】こたつ')).toBeTruthy();
   });
 
+  test('畳んでいる間は説明のカードのどこを押しても開き、開いたあとは押しても閉じない', () => {
+    render(
+      <MantineProvider env="test">
+        <WatchDescription
+          text="都市伝説を回収する少年"
+          extended={[{ heading: '出演者', text: '【声】こたつ' }]}
+        />
+      </MantineProvider>,
+    );
+
+    fireEvent.click(screen.getByText('都市伝説を回収する少年'));
+    expect(screen.getByText('出演者')).toBeTruthy();
+    // 開いたあとは本文を選んだりリンクを押したりできるよう、カードを押しても閉じない。
+    fireEvent.click(screen.getByText('【声】こたつ'));
+    expect(screen.getByText('出演者')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '閉じる' }));
+    expect(screen.queryByText('出演者')).toBeNull();
+  });
+
   test('説明が空でも、番組の詳細があれば出す', () => {
     render(
       <MantineProvider env="test">
