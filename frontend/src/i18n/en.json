@@ -1947,14 +1947,18 @@
   "jikkyo": {
     "force": "Activity {{count}}",
     "forceHelp": "Comments per minute",
+    "status": {
+      "channel": "NX-Jikkyo: {{channel}}",
+      "connecting": "Connecting",
+      "connected": "Connected",
+      "disconnected": "Reconnecting in {{seconds}} s"
+    },
     "toggle": "Live comments",
     "toggleWith": "Live comments ({{state}})",
     "comment": "Live comment",
     "placeholder": "Comment on {{channel}} live comments",
     "post": "Post",
     "postError": "Could not post the comment. Please try again later.",
-    "connecting": "Connecting to live comments",
-    "disconnected": "Disconnected from live comments. Reconnecting in {{seconds}} s.",
     "kakologLoading": "Loading past comments",
     "kakologLoaded": "{{count}} past comments",
     "kakologEmpty": "No past comments",

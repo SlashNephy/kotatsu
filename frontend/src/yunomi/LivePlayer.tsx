@@ -39,7 +39,7 @@ import { appendLiveCaption, normalizeCaption, type CaptionEntry } from './captio
 import { formatClock } from './position';
 import { SeekBar } from './SeekBar';
 import { liveThresholdSeconds, useLiveTimeshift } from './useLiveTimeshift';
-import { JikkyoPanel } from '../jikkyo/JikkyoPanel';
+import { JikkyoPanel, JikkyoStatusBar, statusBarHeight } from '../jikkyo/JikkyoPanel';
 import { useLiveJikkyo } from '../jikkyo/useLiveJikkyo';
 import { HlsPlayer } from './HlsPlayer';
 import { DataBroadcastRemote, DataBroadcastRemoteOverlay } from './DataBroadcastRemote';
@@ -1234,20 +1234,27 @@ export function LivePlayer({ source }: { source: LiveSource }) {
                       value: 'jikkyo',
                       label: t('jikkyo.toggle'),
                       content: (
-                        <CommentList
-                          rows={commentRows}
-                          // 全画面の間は一覧が見えないので、コメントが届いても描き直さない。
-                          frozen={fullscreen.active}
-                          onMuteUser={muteUser}
-                          height={watchCommentsHeight}
-                        />
+                        <>
+                          <JikkyoStatusBar
+                            channelId={channelId}
+                            status={jikkyo.status}
+                            force={jikkyo.force}
+                          />
+                          <CommentList
+                            rows={commentRows}
+                            // 全画面の間は一覧が見えないので、コメントが届いても描き直さない。
+                            frozen={fullscreen.active}
+                            onMuteUser={muteUser}
+                            // 一覧の上の行の分だけ低くし、行と一覧を合わせて枠の高さに収める。
+                            height={`calc(${watchCommentsHeight} - ${statusBarHeight}px)`}
+                          />
+                        </>
                       ),
                       footer: (
                         <JikkyoPanel
                           channelName={channelName}
                           status={jikkyo.status}
                           onPost={jikkyo.post}
-                          force={jikkyo.force}
                         />
                       ),
                     },
