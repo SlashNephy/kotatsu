@@ -349,6 +349,12 @@ func TestRecorderRecordsUntilPlannedEnd(t *testing.T) {
 		WHERE r.reservation_id = $1`, reservationID).Scan(&pidDrops, &videoPackets))
 	assert.Equal(t, got.drops, pidDrops)
 	assert.Positive(t, videoPackets)
+	// 録画には、セグメントを閉じたときのストリームの構成を残す (#2790)。PMT の映像と音声が入る。
+	var pmtPID, streams int
+	require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT (stream_structure->'programs'->0->>'pmtPid')::int,
+		jsonb_array_length(stream_structure->'programs'->0->'streams') FROM recordings WHERE reservation_id = $1`, reservationID).Scan(&pmtPID, &streams))
+	assert.Equal(t, 0x01F0, pmtPID)
+	assert.Equal(t, 2, streams)
 	// インデックスには、書きながら見つけた I フレームが入る。
 	indexFile, err := os.Open(indexPath)
 	require.NoError(t, err)

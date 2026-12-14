@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"time"
 	"uuid"
 
@@ -145,6 +146,8 @@ type analyzed struct {
 	video *ts.VideoFormat
 	// firstTOT と lastTOT は、セグメントの TDT か TOT から読んだ、最初と最後の放送の時刻 (#2680)。読めなければ nil。
 	firstTOT, lastTOT *time.Time
+	// structure は、セグメントを読み終えたときのストリームの構成の JSON (#2790)。何も読めなければ nil。
+	structure []byte
 }
 
 // gap は、途切れた区間。録画が録画を終えるときに記録する区間 (recording パッケージ) と同じ形の JSON にする。
@@ -306,7 +309,20 @@ func (w *AnalyzeWorker) work(ctx context.Context, job *river.Job[AnalyzeArgs]) e
 		}
 	}
 
-	return w.record(ctx, job.Args.RecordingID, job.Priority, results, total, judgedDrops, audios, gaps, regenerate)
+	return w.record(ctx, job.Args.RecordingID, job.Priority, results, total, judgedDrops, audios, gaps, streamStructure(results), regenerate)
+}
+
+// streamStructure は、録画した TS のストリームの構成の JSON を返す (#2790)。最後のセグメントを読み終えたときの構成にする。
+// 構成は番組の途中でも変わるが、録画ごとに 1 つだけ記録する。最後のセグメントで何も読めなければ、その前のセグメントの構成を使う。
+// どのセグメントでも読めなければ nil を返す。
+func streamStructure(results []*analyzed) []byte {
+	for _, result := range slices.Backward(results) {
+		if result.structure != nil {
+			return result.structure
+		}
+	}
+
+	return nil
 }
 
 // needsImages は、解析の後に、代表画像とプレビュー画像を作り直すかどうかを返す (#2012)。
@@ -443,8 +459,9 @@ func (w *AnalyzeWorker) analyze(ctx context.Context, segment *sqlc.RecordingFile
 		return nil, nil, err
 	}
 	var firstTOT, lastTOT *time.Time
+	structure := ts.NewStructureCollector()
 	analyzer := ts.NewAnalyzer(&ts.AnalyzerOptions{
-		Index: writer, CutoffPTS: cutoff, OnLogo: nil, OnNIT: nil, OnSDT: nil, OnPresentFollowing: nil,
+		Index: writer, CutoffPTS: cutoff, OnLogo: nil, OnNIT: structure.OnNIT, OnSDT: structure.OnSDT, OnBIT: structure.OnBIT, OnPresentFollowing: nil,
 		OnTOT: func(at time.Time) {
 			// TOT は日本標準時で届く。区間は、録画が記録する区間と同じく UTC で書く。
 			at = at.UTC()
@@ -484,7 +501,14 @@ func (w *AnalyzeWorker) analyze(ctx context.Context, segment *sqlc.RecordingFile
 		}
 	}
 
-	return &analyzed{segment: segment, pidStats: nil, video: stats.Video, firstTOT: firstTOT, lastTOT: lastTOT}, stats, nil
+	var encoded []byte
+	if built := structure.Build(stats); built != nil {
+		if encoded, err = json.Marshal(built); err != nil {
+			return nil, nil, fmt.Errorf("failed to encode the stream structure: %w", err)
+		}
+	}
+
+	return &analyzed{segment: segment, pidStats: nil, video: stats.Video, firstTOT: firstTOT, lastTOT: lastTOT, structure: encoded}, stats, nil
 }
 
 // indexChanged は、新しく書いたインデックス tmpPath が、今のインデックス indexPath と違うかを返す。今のインデックスがなければ true を返す。
@@ -507,8 +531,9 @@ func indexChanged(indexPath, tmpPath string) (bool, error) {
 
 // record は、集計を記録し、regenerate なら、同じトランザクションで、代表画像とプレビュー画像を作るジョブを投入する。
 // audios は、TS から読んだ音声の構成の JSON。読めなければ nil。gaps は、取り込んだ録画の、途切れた区間の JSON。決めなければ nil。
+// structure は、ストリームの構成の JSON。読めなければ nil で、前に記録した構成を残す。
 func (w *AnalyzeWorker) record(
-	ctx context.Context, recordingID uuid.UUID, priority int, results []*analyzed, total *ts.PIDStats, judgedDrops int64, audios, gaps []byte,
+	ctx context.Context, recordingID uuid.UUID, priority int, results []*analyzed, total *ts.PIDStats, judgedDrops int64, audios, gaps, structure []byte,
 	regenerate bool,
 ) error {
 	now := w.clock.Now()
@@ -542,10 +567,8 @@ func (w *AnalyzeWorker) record(
 		if _, err := notify.Publish(ctx, tx, w.clock, notify.RecordingsChannel); err != nil {
 			return err
 		}
-		if audios != nil {
-			if err := q.SetRecordingAudiosIfUnknown(ctx, sqlc.SetRecordingAudiosIfUnknownParams{Audios: audios, Now: now, ID: recordingID}); err != nil {
-				return fmt.Errorf("failed to record the audio components: %w", err)
-			}
+		if err := recordStreamInfo(ctx, q, recordingID, now, audios, structure); err != nil {
+			return err
 		}
 		if !regenerate {
 			return nil
@@ -567,6 +590,22 @@ func (w *AnalyzeWorker) record(
 	}
 
 	return err
+}
+
+// recordStreamInfo は、TS から読んだ音声の構成 audios と、ストリームの構成 structure を記録する。nil のものは書かない。
+func recordStreamInfo(ctx context.Context, q *sqlc.Queries, recordingID uuid.UUID, now time.Time, audios, structure []byte) error {
+	if structure != nil {
+		if err := q.SetRecordingStreamStructure(ctx, sqlc.SetRecordingStreamStructureParams{StreamStructure: structure, Now: now, ID: recordingID}); err != nil {
+			return fmt.Errorf("failed to record the stream structure: %w", err)
+		}
+	}
+	if audios != nil {
+		if err := q.SetRecordingAudiosIfUnknown(ctx, sqlc.SetRecordingAudiosIfUnknownParams{Audios: audios, Now: now, ID: recordingID}); err != nil {
+			return fmt.Errorf("failed to record the audio components: %w", err)
+		}
+	}
+
+	return nil
 }
 
 // rejudgeScramble は、録画 recordingID がスクランブルされたまま録れたかを決め直し、警告が変わったら録画履歴を直す (#1517)。

@@ -36,8 +36,10 @@ type Recording struct {
 	// ScrambledRatio は、ES の PID だけで出した、スクランブルされていたパケットの割合 (#1517)。判定しなかった録画では nil。
 	ScrambledRatio *float64
 	// ScrambleWarning は、スクランブルされたまま録れたという警告のマーク (設計書 5.5)。状態とは別に持つ。
-	ScrambleWarning    bool
-	Gaps               []byte
+	ScrambleWarning bool
+	Gaps            []byte
+	// StreamStructure は、録画した TS のストリームの構成の JSON (ts.StreamStructure、#2790)。解析する前と、読めなかった録画では nil。
+	StreamStructure    []byte
 	Audios             []byte
 	VideoResolution    *string
 	Genres             []byte

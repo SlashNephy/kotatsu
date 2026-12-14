@@ -2586,6 +2586,117 @@ type StreamQuality struct {
 	Role *StreamRole `json:"role,omitempty"`
 }
 
+// 録画した TS のストリームの構成 (#2790)。PSI/SI のテーブルごとに、最後に読んだものを返す。
+type StreamStructure struct {
+	// PAT の transport_stream_id。読めなければ null。
+	TransportStreamID *int `json:"transportStreamId,omitempty"`
+	// PMT が表す番組 (サービス)。program_number の昇順。
+	Programs []*StreamStructureProgram `json:"programs"`
+	// NIT[actual] のネットワーク。読めなければ null。
+	Network *StreamStructureNetwork `json:"network,omitempty"`
+	// SDT[actual] のサービス。
+	Services []*StreamStructureService `json:"services"`
+	// BIT のブロードキャスタの情報。読めなければ null。
+	Broadcaster *StreamStructureBroadcasterInfo `json:"broadcaster,omitempty"`
+}
+
+type StreamStructureBroadcaster struct {
+	// broadcaster_id。Relay が id を記録の ID として扱うので、id という名前にしない。
+	BroadcasterID int `json:"broadcasterId"`
+	// ブロードキャスタ名記述子の名前。記述子がなければ空。
+	Name         string                        `json:"name"`
+	SiParameters []*StreamStructureSIParameter `json:"siParameters"`
+}
+
+type StreamStructureBroadcasterInfo struct {
+	OriginalNetworkID      int  `json:"originalNetworkId"`
+	BroadcastViewPropriety bool `json:"broadcastViewPropriety"`
+	// 第 1 ループ (ネットワーク全体) の SI 伝送パラメータ記述子。
+	SiParameters []*StreamStructureSIParameter `json:"siParameters"`
+	Broadcasters []*StreamStructureBroadcaster `json:"broadcasters"`
+}
+
+type StreamStructureCa struct {
+	SystemID int `json:"systemId"`
+	Pid      int `json:"pid"`
+}
+
+type StreamStructureNITService struct {
+	ServiceID   int `json:"serviceId"`
+	ServiceType int `json:"serviceType"`
+}
+
+type StreamStructureNetwork struct {
+	NetworkID int `json:"networkId"`
+	// ネットワーク名記述子の名前。記述子がなければ空。
+	Name             string                            `json:"name"`
+	TransportStreams []*StreamStructureTransportStream `json:"transportStreams"`
+}
+
+// PMT の番組の構成。
+type StreamStructureProgram struct {
+	// program_number。ARIB ではサービス ID と同じ値。
+	Number int `json:"number"`
+	PmtPid int `json:"pmtPid"`
+	PcrPid int `json:"pcrPid"`
+	// CA 記述子の CA_system_id と CA_PID。放送によっては、CA_PID が 0x1FFF (null パケットの PID) の記述子もある。
+	Cas     []*StreamStructureCa     `json:"cas"`
+	Streams []*StreamStructureStream `json:"streams"`
+}
+
+// SI 伝送パラメータ記述子。
+type StreamStructureSIParameter struct {
+	ParameterVersion int `json:"parameterVersion"`
+	// update_time の日付 (2006-01-02 の形)。
+	UpdateTime string                    `json:"updateTime"`
+	Tables     []*StreamStructureSITable `json:"tables"`
+}
+
+type StreamStructureSITable struct {
+	TableID int `json:"tableId"`
+	// table_description_byte の並びを 16 進で書いたもの。内容 (送出の周期など) の形はテーブルによって違う。
+	Description string `json:"description"`
+}
+
+type StreamStructureService struct {
+	ServiceID int `json:"serviceId"`
+	// サービス記述子の service_type。記述子がなければ null。
+	ServiceType  *int   `json:"serviceType,omitempty"`
+	ProviderName string `json:"providerName"`
+	Name         string `json:"name"`
+	// free_CA_mode。true なら、サービスのどれかのストリームがスクランブルされている。
+	FreeCaMode bool `json:"freeCaMode"`
+}
+
+type StreamStructureStream struct {
+	Pid        int `json:"pid"`
+	StreamType int `json:"streamType"`
+	// ストリーム識別記述子の component_tag。記述子がなければ null。
+	ComponentTag *int `json:"componentTag,omitempty"`
+}
+
+// 地上分配システム記述子の内容。
+type StreamStructureTerrestrial struct {
+	AreaCode int `json:"areaCode"`
+	// ガードインターバル。0 が 1/32、1 が 1/16、2 が 1/8、3 が 1/4。
+	GuardInterval int `json:"guardInterval"`
+	// 伝送モード。0 がモード 1、1 がモード 2、2 がモード 3。3 は未定義。
+	TransmissionMode int `json:"transmissionMode"`
+	// 周波数 (MHz)。記述子の値 (1/7 MHz 単位) を MHz にしたもの。
+	FrequenciesMHz []float64 `json:"frequenciesMHz"`
+}
+
+type StreamStructureTransportStream struct {
+	TransportStreamID int `json:"transportStreamId"`
+	OriginalNetworkID int `json:"originalNetworkId"`
+	// 衛星分配システム記述子の周波数 (kHz)。記述子がなければ null。
+	SatelliteFrequencyKHz *int `json:"satelliteFrequencyKHz,omitempty"`
+	// 地上分配システム記述子の内容。記述子がなければ null。
+	Terrestrial *StreamStructureTerrestrial `json:"terrestrial,omitempty"`
+	// サービスリスト記述子のサービス。
+	Services []*StreamStructureNITService `json:"services"`
+}
+
 // 外部プレイヤー (VLC や mpv) で開くための、署名付きの映像の URL (設計書 7.6、9.6)。
 // URL には、リソース、URL を発行したユーザー、有効期限に対する署名が付く。内容は TS をそのまま流す。
 type StreamURL struct {

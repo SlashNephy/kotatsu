@@ -43,3 +43,8 @@ const MaxProgramsForTest = maxPrograms
 
 // MaxAudioComponentsForTest は、テストから maxAudioComponents を参照するためのもの。
 const MaxAudioComponentsForTest = maxAudioComponents
+
+// ParseBITForTest は、テストから parseBIT を呼ぶためのもの。
+func ParseBITForTest(section []byte) (*BIT, bool) {
+	return parseBIT(section)
+}

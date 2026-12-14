@@ -57,6 +57,9 @@ type Recording struct {
 	RuleKey *uuid.UUID `json:"-"`
 	// FailureDetailText は、失敗した理由に至ったエラーの本文 (#1467)。failureDetail のリゾルバーが、管理者にだけ返す。
 	FailureDetailText *string `json:"-"`
+	// StreamStructureJSON は、録画した TS のストリームの構成の JSON (ts.StreamStructure、#2790)。記録がなければ nil。
+	// スキーマには出さず、StreamStructure で読む。
+	StreamStructureJSON []byte `json:"-"`
 }
 
 var (

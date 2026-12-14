@@ -51,6 +51,8 @@ type Analyzer struct {
 	onLogo func(*Logo)
 	onNIT  func(*NIT)
 	onSDT  func(*SDT)
+	// onBIT は、BIT を読んだときに呼ぶ (#2790)。nil なら BIT を読まない。
+	onBIT func(*BIT)
 	// onPresentFollowing は、EIT[p/f] (自 TS) のセクションを読んだときに呼ぶ (#2034)。nil なら呼ばない。
 	onPresentFollowing func(*PresentFollowingSection)
 }
@@ -70,6 +72,8 @@ type AnalyzerOptions struct {
 	// Write の中で呼ぶので、すぐに返す。nil なら呼ばない。
 	OnNIT func(*NIT)
 	OnSDT func(*SDT)
+	// OnBIT は、BIT のセクションを読んだときに、それを受け取る (#2790)。Write の中で呼ぶので、すぐに返す。nil なら呼ばない。
+	OnBIT func(*BIT)
 	// OnPresentFollowing は、EIT[p/f] (自 TS) のセクションを読んだときに、そのサービスと番組の有無を受け取る (#2034)。
 	// Write の中で呼ぶので、すぐに返す。nil なら呼ばない。
 	OnPresentFollowing func(*PresentFollowingSection)
@@ -139,10 +143,11 @@ func NewAnalyzer(opts *AnalyzerOptions) *Analyzer {
 	var onLogo func(*Logo)
 	var onNIT func(*NIT)
 	var onSDT func(*SDT)
+	var onBIT func(*BIT)
 	var onPresentFollowing func(*PresentFollowingSection)
 	if opts != nil {
 		index, cutoff, onTOT, onLogo, onNIT, onSDT = opts.Index, opts.CutoffPTS, opts.OnTOT, opts.OnLogo, opts.OnNIT, opts.OnSDT
-		onPresentFollowing = opts.OnPresentFollowing
+		onBIT, onPresentFollowing = opts.OnBIT, opts.OnPresentFollowing
 	}
 
 	return &Analyzer{
@@ -169,6 +174,7 @@ func NewAnalyzer(opts *AnalyzerOptions) *Analyzer {
 		onLogo:             onLogo,
 		onNIT:              onNIT,
 		onSDT:              onSDT,
+		onBIT:              onBIT,
 		onPresentFollowing: onPresentFollowing,
 	}
 }
@@ -417,6 +423,8 @@ func (a *Analyzer) readsPSI(pid uint16) bool {
 		return a.onNIT != nil
 	case sdtPID:
 		return a.onSDT != nil
+	case bitPID:
+		return a.onBIT != nil
 	default:
 		return a.programs.isPMTPID(pid)
 	}
@@ -450,6 +458,10 @@ func (a *Analyzer) handleSection(pid uint16, section []byte) {
 		// SDT の PID は、BAT も運ぶ。BAT は parseSDT が破棄する。
 		if sdt, ok := parseSDT(section); ok {
 			a.onSDT(sdt)
+		}
+	case bitPID:
+		if bit, ok := parseBIT(section); ok {
+			a.onBIT(bit)
 		}
 	default:
 		// PMT から外れた ES と、加わった ES は、continuity_counter を数え直す。

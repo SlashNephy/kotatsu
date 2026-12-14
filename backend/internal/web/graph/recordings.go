@@ -468,6 +468,7 @@ func recordingModel(row *domain.Recording) (*model.Recording, error) {
 		TvtplayChapterURL:        "/internal/media/recordings/" + row.ID.String() + "/" + tvtplay.ChapterFileName,
 		ServiceKey:               row.ServiceID,
 		VideoResolution:          row.VideoResolution,
+		StreamStructureJSON:      row.StreamStructure,
 		FailureDetailText:        row.FailureDetail,
 	}
 	if row.EventID != nil {

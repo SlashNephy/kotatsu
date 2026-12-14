@@ -167,6 +167,10 @@ WHERE r.id = @id;
 -- 録画の音声の構成を、TS の EIT[p/f] から読んだもので埋める。EPG からコピーしたものがあれば、それを残す。
 UPDATE recordings SET audios = @audios, updated_at = @now WHERE id = @id AND audios = '[]'::jsonb;
 
+-- name: SetRecordingStreamStructure :exec
+-- 録画した TS のストリームの構成を書く (#2790)。
+UPDATE recordings SET stream_structure = @stream_structure, updated_at = @now WHERE id = @id;
+
 -- name: SetJoinedRecordingFile :execrows
 -- セグメントを 1 つにつないだあとで、最初のセグメントの大きさと、表す時間の終わりを、つないだものにする。
 -- 録画が消されて行がなければ 0 を返す。

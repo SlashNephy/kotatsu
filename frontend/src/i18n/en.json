@@ -1397,6 +1397,25 @@
   },
   "recordings": {
     "detail": "Recording details",
+    "streamStructure": {
+      "open": "Stream structure",
+      "title": "Stream structure",
+      "description": "PSI/SI tables as read at the end of the last segment when the recording was analyzed. Changes during the program are not shown",
+      "services": "Services",
+      "network": "Network",
+      "broadcaster": "Broadcasters",
+      "empty": "This table could not be read",
+      "transportStreamId": "transport_stream_id: {{id}}",
+      "provider": "Provider: {{name}}",
+      "serviceType": "service_type: {{type}}",
+      "networkSummary": "{{name}} (network_id {{id}})",
+      "frequency": "Frequency",
+      "terrestrial": "Area / guard interval / mode",
+      "terrestrialValue": "{{area}} / {{guardInterval}} / {{mode}}",
+      "serviceIds": "Services (service_type)",
+      "siParameter": "SI parameters (parameter_version {{version}}, updated {{date}})",
+      "bitSummary": "original_network_id {{id}} / broadcast_view_propriety {{propriety}}"
+    },
     "streamQuality": {
       "open": "Breakdown by PID",
       "title": "Quality by PID",

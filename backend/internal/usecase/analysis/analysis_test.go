@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -1020,4 +1021,23 @@ func TestAnalyzeWorkerRecordsImportedGaps(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestAnalyzeWorkerRecordsStreamStructure は、解析で、録画した TS のストリームの構成を記録することを確認する (#2790)。
+func TestAnalyzeWorkerRecordsStreamStructure(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recordingID := f.recording(t, completed, singleTestTS(t)...)
+	require.NoError(t, f.analyze(t, recordingID))
+
+	var structure ts.StreamStructure
+	var encoded []byte
+	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT stream_structure FROM recordings WHERE id = $1", recordingID).Scan(&encoded))
+	require.NoError(t, json.Unmarshal(encoded, &structure))
+	// test.ts の PMT は、映像 (0x0111、MPEG-2) と音声 (0x0112、AAC) を載せ、PCR を映像の PID で送る。
+	assert.Equal(t, []*ts.StructureProgram{{
+		Number: 0x0400, PMTPID: 0x01F0, PCRPID: 0x0111, CAs: []ts.StructureCA{},
+		Streams: []*ts.StructureStream{{PID: 0x0111, StreamType: 0x02, ComponentTag: nil}, {PID: 0x0112, StreamType: 0x0F, ComponentTag: nil}},
+	}}, structure.Programs)
 }
