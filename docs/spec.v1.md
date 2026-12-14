@@ -2123,7 +2123,8 @@ WebAssemblyの隣には、ライセンスの文書と、上流に加えた修正
 
 #### mpeg2toh264のフォークの評価
 
-評価期間として、変換のプレイヤー（tsukumijima/mpeg2toh264）と、そこから分かれたフォークの[soraneoumi/mpeg2toh264](https://github.com/soraneoumi/mpeg2toh264)を並走させ、実際の視聴で品質を見比べます（#2287）。フォークの扱いは評価の結果を見て決めます。
+評価期間として、変換のプレイヤー（tsukumijima/mpeg2toh264）と、そこから分かれたフォークのsoraneoumi/mpeg2toh264を並走させ、実際の視聴で品質を見比べます（#2287）。フォークの扱いは評価の結果を見て決めます。
+フォークのリポジトリはGitHubで見られなくなりました。固定したcommitはフォーク元のネットワークに残っているので、フォーク元のリポジトリから取得してビルドします。
 フォークはH.264への変換を持たず、MPEG-2とAAC-LCをworkerのWebAssembly（Rustで書いたデコーダ）でデコードし、映像はyadif、音はAudioWorkletで出します。`<video>`は音も映像も再生せず、再生の機能（`currentTime`、`paused`、`playbackRate`、`buffered`など）にはフォークが答えます。
 
 - 変換のプレイヤーは今までどおり`frontend/vendor/mpeg2toh264`（`@mpeg2toh264/*`）に置きます。画質の「オリジナル」と「自動」は、今までどおり変換のプレイヤーで再生します。
@@ -3955,7 +3956,7 @@ Kotatsu本体はApache License 2.0で公開します。
 | [SlashNephy/annict-tracker](https://github.com/SlashNephy/annict-tracker) | MIT | [`09092de`](https://github.com/SlashNephy/annict-tracker/commit/09092de) | 見たいリストの作品を、次の話と次の放送とともにカードで並べる視聴管理の画面（#1229）、作品の高画質の画像をAniListの`extraLarge`とJikanから引く選び方（#1315）、放送の時期のバッジと絞り込み、配信サービスで作品を探すリンクのURLの形 |
 | [SlashNephy/saya-definitions](https://github.com/SlashNephy/saya-definitions) | MIT | [`00d8dab`](https://github.com/SlashNephy/saya-definitions/commit/00d8dab) | サービスと、しょぼいカレンダーのチャンネル、Annictのチャンネルの対応。`definitions.json`をもとにした定義を埋め込みます（#1589） |
 | [SlashNephy/TVTestAnnictRecorder](https://github.com/SlashNephy/TVTestAnnictRecorder) | MIT | [`d39ca57`](https://github.com/SlashNephy/TVTestAnnictRecorder/commit/d39ca57) | アニメの番組と作品の照合の流れ（しょぼいカレンダー → arm → Annict）、話数とサブタイトルによるエピソードの特定、`[新]`と`[終]`による作品の状態の変更、番組名からの作品名と話数の解析（[3.8](#38-アニメの番組と作品の結びつき)） |
-| [soraneoumi/mpeg2toh264](https://github.com/soraneoumi/mpeg2toh264) | MIT（`packages/yadif`はLGPL-2.1-or-later） | [`ee8e1da`](https://github.com/soraneoumi/mpeg2toh264/commit/ee8e1da) | 評価のために並べる、ブラウザ内でのMPEG-2とAACのデコード（#2287） |
+| soraneoumi/mpeg2toh264 | MIT（`packages/yadif`はLGPL-2.1-or-later） | [`ee8e1da`](https://github.com/tsukumijima/mpeg2toh264/commit/ee8e1da) | 評価のために並べる、ブラウザ内でのMPEG-2とAACのデコード（#2287）。リポジトリはGitHubで見られなくなったので、commitはフォーク元から取得します |
 | [tsukumijima/jikkyo-api](https://github.com/tsukumijima/jikkyo-api) | MIT | [`46c5672`](https://github.com/tsukumijima/jikkyo-api/commit/46c5672) | ニコニコ実況とNX-Jikkyoの過去ログのAPI |
 | [tsukumijima/KonomiTV](https://github.com/tsukumijima/KonomiTV) | MIT | [`0a30259`](https://github.com/tsukumijima/KonomiTV/commit/0a30259) | tsreadexによる入力の正規化とID3による字幕の運搬、仮想HLSとオンデマンドのエンコード、機能ごとに分けたプレイヤーの構成、Document Picture-in-Picture |
 | [tsukumijima/mpeg2toh264](https://github.com/tsukumijima/mpeg2toh264) | MIT（`packages/yadif`はLGPL-2.1-or-later） | [`a8e857d`](https://github.com/tsukumijima/mpeg2toh264/commit/a8e857d) | ブラウザ内でのMPEG-2からH.264への変換。[otya128/mpeg2toh264](https://github.com/otya128/mpeg2toh264)のフォークです（#2523） |
