@@ -46,7 +46,7 @@ export function WatchPanel({
   label: string;
 }) {
   const tabs = [...given].sort((a, b) => rank(a) - rank(b));
-  // picked は、利用者が選んだ内容。選ぶまでは、先頭に従う。録画の実況の過去ログのように、後から先頭に足されたものに移れるようにする。
+  // picked は、利用者が選んだ内容。選ぶまでは並びの先頭に従う。後から先頭に入った内容にも移れるようにする。
   const [picked, setPicked] = useState<string | null>(null);
   const current = tabs.find((tab) => tab.value === picked) ?? tabs[0];
   if (current === undefined) {

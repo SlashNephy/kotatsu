@@ -63,8 +63,22 @@ export function WatchPage({ header, children }: { header?: ReactNode; children: 
 
 // wideQuery は、右のカラムを映像の横に置く画面の幅 (WatchLayout.module.css と同じ)。
 const wideQuery = '(min-width: 62em)';
-// scrollAreaSelector は、枠の中でスクロールする一覧 (Mantine の ScrollArea)。
-const scrollAreaSelector = '.mantine-ScrollArea-root';
+// inScrollable は、target から root までの間に、内容がはみ出してスクロールできる要素があるかを返す。
+// Mantine の ScrollArea のほか、overflow で縦にスクロールする要素 (未登録の外字の一覧など) も含める。
+function inScrollable(target: EventTarget | null, root: Element): boolean {
+  for (
+    let node = target instanceof Element ? target : null;
+    node !== null && node !== root;
+    node = node.parentElement
+  ) {
+    const overflow = getComputedStyle(node).overflowY;
+    if ((overflow === 'auto' || overflow === 'scroll') && node.scrollHeight > node.clientHeight) {
+      return true;
+    }
+  }
+
+  return false;
+}
 
 export function WatchLayout({ player, info, panel, side }: Props) {
   const mini = useWatchMini();
@@ -83,7 +97,8 @@ export function WatchLayout({ player, info, panel, side }: Props) {
       if (!wide.matches || element.parentElement?.hasAttribute('data-side') !== true) {
         return;
       }
-      if (event.target instanceof Element && event.target.closest(scrollAreaSelector) !== null) {
+      // ピンチでの拡大 (ctrlKey の付いたホイール) は止めない。
+      if (event.ctrlKey || inScrollable(event.target, element)) {
         return;
       }
       event.preventDefault();

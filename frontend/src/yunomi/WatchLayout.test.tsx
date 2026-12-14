@@ -96,7 +96,7 @@ describe('WatchLayout', () => {
           panel={
             <>
               <p>見出し</p>
-              <div className="mantine-ScrollArea-root">
+              <div data-testid="list" style={{ overflowY: 'auto' }}>
                 <p>一覧</p>
               </div>
             </>
@@ -107,11 +107,24 @@ describe('WatchLayout', () => {
     );
   };
 
-  test('広い画面では、枠の一覧の外でホイールを回してもページをスクロールさせず、一覧の上では一覧に任せる', () => {
+  test('広い画面では、枠の一覧の外でホイールを回してもページをスクロールさせず、スクロールできる一覧の上では一覧に任せる', () => {
     renderLayout(true);
 
     expect(wheel(screen.getByText('見出し'))).toBe(true);
+    // jsdom は大きさを測らないので、一覧の内容がはみ出しているとして高さを与える。
+    const list = screen.getByTestId('list');
+    Object.defineProperty(list, 'clientHeight', { value: 100 });
+    Object.defineProperty(list, 'scrollHeight', { value: 300 });
     expect(wheel(screen.getByText('一覧'))).toBe(false);
+    // ピンチでの拡大は一覧の外でも止めない。
+    const pinch = new WheelEvent('wheel', {
+      deltaY: 100,
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    screen.getByText('見出し').dispatchEvent(pinch);
+    expect(pinch.defaultPrevented).toBe(false);
   });
 
   test('狭い画面では、枠をページの中に並べるので、ページのスクロールを止めない', () => {

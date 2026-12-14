@@ -7,7 +7,7 @@ import { fetchQuery, graphql, useMutation, useRelayEnvironment } from 'react-rel
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 
 import { rememberReturnTo } from '../../auth/returnTo';
-import { ErrorBoundary, PageLoader, ProgramTitle, formatBytes } from '../../futon';
+import { ErrorBoundary, PageLoader, ProgramTitle, formatBytes, PageBreadcrumbs } from '../../futon';
 import { graphQLErrorDetails, isUnauthenticated } from '../../relay/environment';
 import { broadcastTime, formatDuration } from '../../yunomi/position';
 import { toVideoFormat } from '../../yunomi/route';
@@ -25,6 +25,7 @@ import { playableStart } from '../../yunomi/reconnect';
 import { parseStartSeconds } from '../../yunomi/shareUrl';
 import { useLibraryPositionSaver } from '../../yunomi/useWatchPositionSaver';
 import { useHostedWatch, useWatchMini } from '../../yunomi/WatchHost';
+import { WatchPage } from '../../yunomi/WatchLayout';
 import {
   clampSeek,
   fileDuration,
@@ -79,21 +80,27 @@ function PlayWatch({
   const parent = parentPath(path);
 
   return (
-    <Stack gap="sm">
-      {!mini && (
-        <Anchor
-          size="sm"
-          renderRoot={(props) => (
-            <Link
-              {...props}
-              to="/library"
-              search={{ library, ...(parent === '' ? {} : { path: parent }) }}
-            />
-          )}
-        >
-          {t('library.backToFolder')}
-        </Anchor>
-      )}
+    <WatchPage
+      header={
+        mini ? undefined : (
+          <PageBreadcrumbs
+            items={[
+              {
+                label: t('nav.library'),
+                renderRoot: (props) => (
+                  <Link
+                    {...props}
+                    to="/library"
+                    search={{ library, ...(parent === '' ? {} : { path: parent }) }}
+                  />
+                ),
+              },
+              { label: t('breadcrumbs.play') },
+            ]}
+          />
+        )
+      }
+    >
       {/* 同じルートのまま別のファイルへ移ったときは、前のファイルのエラーを残さず読み直す (#1453)。 */}
       <ErrorBoundary
         resetKey={`${library}:${path}`}
@@ -125,7 +132,7 @@ function PlayWatch({
           <Player key={`${library}:${path}`} library={library} path={path} start={start} />
         </Suspense>
       </ErrorBoundary>
-    </Stack>
+    </WatchPage>
   );
 }
 

@@ -1,4 +1,4 @@
-import { Alert, Anchor, Stack } from '@mantine/core';
+import { Alert, Anchor } from '@mantine/core';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -6,7 +6,7 @@ import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../../relay/useLazyLoadQuery';
 
 import { rememberReturnTo } from '../../../auth/returnTo';
-import { ErrorBoundary, PageLoader, ProgramTitle, useNow } from '../../../futon';
+import { ErrorBoundary, PageLoader, ProgramTitle, useNow, PageBreadcrumbs } from '../../../futon';
 import { graphQLErrorDetails, isUnauthenticated } from '../../../relay/environment';
 import { broadcastTime, recordingPosition, formatDuration } from '../../../yunomi/position';
 import { toVideoFormat } from '../../../yunomi/route';
@@ -17,6 +17,7 @@ import {
 } from '../../../yunomi/shareUrl';
 import type { ServiceIdPlayTimeshiftQuery } from './__generated__/ServiceIdPlayTimeshiftQuery.graphql';
 import { useHostedWatch, useWatchMini } from '../../../yunomi/WatchHost';
+import { WatchPage } from '../../../yunomi/WatchLayout';
 import { VodPlayer } from '../../../yunomi/VodPlayer';
 import { readableParams } from '../../../futon/readableId';
 
@@ -63,17 +64,30 @@ function PlayWatch({
   const mini = useWatchMini();
 
   return (
-    <Stack gap="sm">
-      {!mini && (
-        <Anchor
-          size="sm"
-          renderRoot={(props) => (
-            <Link {...props} to="/play/live/$serviceId" params={{ serviceId }} />
-          )}
-        >
-          {t('timeshift.backToLive')}
-        </Anchor>
-      )}
+    <WatchPage
+      header={
+        mini ? undefined : (
+          <PageBreadcrumbs
+            items={[
+              { label: t('nav.live'), renderRoot: (props) => <Link {...props} to="/live" /> },
+              {
+                label: t('live.watch'),
+                renderRoot: (props) => (
+                  <Link {...props} to="/play/live/$serviceId" params={{ serviceId }} />
+                ),
+              },
+              {
+                label: t('timeshift.title'),
+                renderRoot: (props) => (
+                  <Link {...props} to="/timeshift/$serviceId" params={{ serviceId }} />
+                ),
+              },
+              { label: t('breadcrumbs.play') },
+            ]}
+          />
+        )
+      }
+    >
       {/* 同じルートのまま別のサービスや番組へ移ったときは、前の番組のエラーを残さず読み直す (#1453)。 */}
       <ErrorBoundary
         resetKey={`${serviceId}:${program}`}
@@ -107,7 +121,7 @@ function PlayWatch({
           />
         </Suspense>
       </ErrorBoundary>
-    </Stack>
+    </WatchPage>
   );
 }
 

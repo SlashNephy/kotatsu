@@ -13,6 +13,7 @@ import {
   ProgramTitle,
   useDocumentTitle,
   zonedFormat,
+  PageBreadcrumbs,
 } from '../../futon';
 import { ServiceLabel } from '../../guide/ServiceLabel';
 import { graphQLErrorDetails, isUnauthenticated } from '../../relay/environment';
@@ -44,14 +45,18 @@ function TimeshiftPage() {
 
   return (
     <Stack gap="sm">
-      <Anchor
-        size="sm"
-        renderRoot={(props) => (
-          <Link {...props} to="/play/live/$serviceId" params={{ serviceId }} />
-        )}
-      >
-        {t('timeshift.backToLive')}
-      </Anchor>
+      <PageBreadcrumbs
+        items={[
+          { label: t('nav.live'), renderRoot: (props) => <Link {...props} to="/live" /> },
+          {
+            label: t('live.watch'),
+            renderRoot: (props) => (
+              <Link {...props} to="/play/live/$serviceId" params={{ serviceId }} />
+            ),
+          },
+          { label: t('timeshift.title') },
+        ]}
+      />
       {/* 同じルートのまま別のサービスへ移ったときは、前のサービスのエラーを残さず読み直す (#1453)。 */}
       <ErrorBoundary
         resetKey={serviceId}

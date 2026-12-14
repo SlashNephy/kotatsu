@@ -70,7 +70,7 @@ function OfflinePlayWatch({ recordingId }: { recordingId: string }) {
           <PageBreadcrumbs
             items={[
               { label: t('nav.offline'), renderRoot: (props) => <Link {...props} to="/offline" /> },
-              { label: t('offline.play') },
+              { label: t('breadcrumbs.play') },
             ]}
           />
         )

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { generatePrograms } from '../demo/epg';
 import { toHalfWidth } from '../futon';
 import { createDemoEnvironment, renderWithRouter } from '../test/route';
-import { LiveServiceGuide } from './LiveServiceGuide';
+import { isAiring, LiveServiceGuide } from './LiveServiceGuide';
 
 const now = Date.UTC(2026, 10, 11, 3, 0);
 
@@ -23,7 +23,7 @@ afterEach(() => {
 const airing = generatePrograms(now).find((program) => program.start <= now && now < program.end)!;
 
 describe('LiveServiceGuide', () => {
-  test('見ているサービスの番組を、放送中の番組から時刻の順に並べ、放送中の番組に印を付ける', async () => {
+  test('見ているサービスの番組を、放送中の番組から時刻の順に並べ、放送中の番組にマークを付ける', async () => {
     await renderWithRouter(
       <LiveServiceGuide serviceId={airing.service.id} height={400} />,
       createDemoEnvironment({}, { now }),
@@ -51,5 +51,27 @@ describe('LiveServiceGuide', () => {
     fireEvent.click(first!);
 
     expect(await screen.findByRole('dialog', { name: '番組の詳細' })).toBeTruthy();
+  });
+});
+
+describe('isAiring', () => {
+  const at = (minute: number) => new Date(now + minute * 60_000).toISOString();
+
+  test('終わりが未定の番組は、endAt が始まりと同じでも、次の番組が始まるまで放送中とみなす', () => {
+    const programs = [
+      { startAt: at(-30), endAt: at(-30), endUndecided: true },
+      { startAt: at(30), endAt: at(60), endUndecided: false },
+    ];
+
+    expect(isAiring(programs, 0, now)).toBe(true);
+    expect(isAiring(programs, 0, now + 30 * 60_000)).toBe(false);
+    expect(isAiring(programs.slice(0, 1), 0, now + 120 * 60_000)).toBe(true);
+  });
+
+  test('終わりが決まった番組は、始まりから終わりの前までを放送中とする', () => {
+    const programs = [{ startAt: at(-30), endAt: at(0), endUndecided: false }];
+
+    expect(isAiring(programs, 0, now - 60_000)).toBe(true);
+    expect(isAiring(programs, 0, now)).toBe(false);
   });
 });

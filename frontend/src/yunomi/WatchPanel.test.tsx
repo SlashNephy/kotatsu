@@ -15,9 +15,9 @@ const guide: WatchPanelTab = { value: 'guide', label: '番組表', content: <p>�
 const remote: WatchPanelTab = {
   value: 'remote',
   label: 'リモコン',
-  content: <p>リモコンの中身</p>,
+  content: <p>リモコンの内容</p>,
 };
-const info: WatchPanelTab = { value: 'info', label: '情報', content: <p>情報の中身</p> };
+const info: WatchPanelTab = { value: 'info', label: '情報', content: <p>情報の内容</p> };
 
 function panel(tabs: readonly WatchPanelTab[]) {
   return (
@@ -40,7 +40,7 @@ describe('WatchPanel', () => {
     ]);
   });
 
-  test('選ぶまでは並びの先頭の中身を出し、後から先頭に入った中身に移る', () => {
+  test('選ぶまでは並びの先頭の内容を出し、後から先頭に入った内容に移る', () => {
     // 実況の過去ログは字幕の後ろに並ぶので、読み込めて足されても、字幕のまま。
     const { rerender } = render(panel([captions]));
     expect(screen.getByText('字幕の行')).toBeDefined();
@@ -52,17 +52,17 @@ describe('WatchPanel', () => {
     expect(screen.queryByText('字幕の行')).toBeNull();
   });
 
-  test('選んだ中身は、ほかの中身が足されても保つ', async () => {
+  test('選んだ内容は、ほかの内容が足されても保つ', async () => {
     const { rerender } = render(panel([jikkyo, captions]));
     await userEvent.click(screen.getByText('字幕'));
     expect(screen.getByText('字幕の行')).toBeDefined();
 
-    const other: WatchPanelTab = { value: 'other', label: 'ほか', content: <p>ほかの中身</p> };
+    const other: WatchPanelTab = { value: 'other', label: 'ほか', content: <p>ほかの内容</p> };
     rerender(panel([other, jikkyo, captions]));
     expect(screen.getByText('字幕の行')).toBeDefined();
   });
 
-  test('選んだ中身がなくなったら、先頭に戻る', async () => {
+  test('選んだ内容がなくなったら、先頭に戻る', async () => {
     const { rerender } = render(panel([jikkyo, captions]));
     await userEvent.click(screen.getByText('実況'));
     // ライブ視聴で、実況を切ったとき。
@@ -70,7 +70,7 @@ describe('WatchPanel', () => {
     expect(screen.getByText('字幕の行')).toBeDefined();
   });
 
-  test('中身が 1 つなら、切り替えを出さず見出しだけにする', () => {
+  test('内容が 1 つなら、切り替えを出さず見出しだけにする', () => {
     render(panel([captions]));
     expect(screen.queryByRole('radiogroup')).toBeNull();
     expect(screen.getByText('字幕')).toBeDefined();

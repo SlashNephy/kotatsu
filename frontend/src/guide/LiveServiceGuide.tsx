@@ -134,9 +134,8 @@ function ServiceGuide({
         </Text>
       ) : (
         <Stack gap={0}>
-          {programs.map((program) => {
-            const airing =
-              Date.parse(program.startAt) <= range.now && range.now < Date.parse(program.endAt);
+          {programs.map((program, index) => {
+            const airing = isAiring(programs, index, range.now);
 
             return (
               <UnstyledButton
@@ -177,4 +176,25 @@ function ServiceGuide({
       )}
     </ScrollArea>
   );
+}
+
+type AiringProgram = {
+  readonly startAt: string;
+  readonly endAt: string;
+  readonly endUndecided: boolean;
+};
+
+// isAiring は、時刻の順に並べた programs の index 番目の番組を、now に放送しているかを返す。
+// 終わりが未定の番組は、endAt が始まりと同じなので、次の番組が始まるまでを放送中とみなす。
+export function isAiring(programs: readonly AiringProgram[], index: number, now: number): boolean {
+  const program = programs[index];
+  if (program === undefined || Date.parse(program.startAt) > now) {
+    return false;
+  }
+  if (!program.endUndecided) {
+    return now < Date.parse(program.endAt);
+  }
+  const next = programs[index + 1];
+
+  return next === undefined || now < Date.parse(next.startAt);
 }

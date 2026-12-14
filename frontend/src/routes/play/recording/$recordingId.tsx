@@ -1,4 +1,4 @@
-import { Alert, Anchor, Stack } from '@mantine/core';
+import { Alert, Anchor } from '@mantine/core';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useListState } from '../../../recordings/listSearch';
 import { Suspense, useEffect, useState } from 'react';
@@ -7,7 +7,7 @@ import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../../relay/useLazyLoadQuery';
 
 import { rememberReturnTo } from '../../../auth/returnTo';
-import { ErrorBoundary, PageLoader, ProgramTitle, useNow } from '../../../futon';
+import { ErrorBoundary, PageLoader, ProgramTitle, useNow, PageBreadcrumbs } from '../../../futon';
 import { graphQLErrorDetails, isUnauthenticated } from '../../../relay/environment';
 import { RuleRecordingList } from '../../../recordings/RuleRecordingList';
 import { broadcastTime, recordingPosition, formatDuration } from '../../../yunomi/position';
@@ -25,6 +25,7 @@ import { resumePosition } from '../../../yunomi/resume';
 import { parseStartSeconds } from '../../../yunomi/shareUrl';
 import type { RecordingIdPlayQuery } from './__generated__/RecordingIdPlayQuery.graphql';
 import { useHostedWatch, useWatchMini } from '../../../yunomi/WatchHost';
+import { WatchPage } from '../../../yunomi/WatchLayout';
 import { readableParams } from '../../../futon/readableId';
 import { VodPlayer } from '../../../yunomi/VodPlayer';
 import { autoCaptionPositions } from '../../../yunomi/AutoCaptionOverlay';
@@ -64,22 +65,34 @@ function PlayWatch({ recordingId, start }: { recordingId: string; start: number 
   const listState = useListState();
 
   return (
-    <Stack gap="sm">
-      {!mini && (
-        <Anchor
-          size="sm"
-          renderRoot={(props) => (
-            <Link
-              {...props}
-              to="/recordings/$recordingId"
-              params={{ recordingId }}
-              state={listState}
-            />
-          )}
-        >
-          {t('player.backToRecording')}
-        </Anchor>
-      )}
+    <WatchPage
+      header={
+        mini ? undefined : (
+          <PageBreadcrumbs
+            items={[
+              {
+                label: t('nav.recordings'),
+                renderRoot: (props) => (
+                  <Link {...props} to="/recordings" search={listState?.recordingsSearch ?? {}} />
+                ),
+              },
+              {
+                label: t('recordings.detail'),
+                renderRoot: (props) => (
+                  <Link
+                    {...props}
+                    to="/recordings/$recordingId"
+                    params={{ recordingId }}
+                    state={listState}
+                  />
+                ),
+              },
+              { label: t('breadcrumbs.play') },
+            ]}
+          />
+        )
+      }
+    >
       {/* 同じルートのまま別の録画へ移ったときは、前の録画のエラーを残さず読み直す (#1453)。 */}
       <ErrorBoundary
         resetKey={recordingId}
@@ -108,7 +121,7 @@ function PlayWatch({ recordingId, start }: { recordingId: string; start: number 
           <Player key={recordingId} recordingId={recordingId} start={start} />
         </Suspense>
       </ErrorBoundary>
-    </Stack>
+    </WatchPage>
   );
 }
 

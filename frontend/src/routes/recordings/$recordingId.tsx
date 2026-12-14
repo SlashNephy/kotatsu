@@ -484,7 +484,7 @@ function Recording({ recordingId }: { recordingId: string }) {
   const [unwatching, setUnwatching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useDocumentTitle([node?.__typename === 'Recording' ? toHalfWidth(node.name) : null]);
-  // now は、録画中の録画の長さを、どこまで見たかの割合に使う。1 分ごとに進める。
+  // now は、録画中の録画の、録った割合 (サムネイルの帯) と残りの時間に使う。1 分ごとに進める。
   const now = useNow(60_000);
   const streamURL = useExternalStreamURL(node?.__typename === 'Recording' ? node.id : '');
   // savedOffline は、この録画をこの端末にオフライン保存したかどうか。保存していれば、「再生」を「オフライン再生」にする (#480)。
@@ -559,10 +559,7 @@ function Recording({ recordingId }: { recordingId: string }) {
   const captionsGenerated = recording.autoCaptionsStatus.generatedAt != null;
   const canRegenerateCaptions = canEdit && captionsGenerated;
   const canGenerateCaptions =
-    canEdit &&
-    !captionsGenerated &&
-    !autoCaptionsActive(recording.autoCaptionsStatus.state) &&
-    recording.autoCaptionsStatus.state !== 'NOT_CONFIGURED';
+    canEdit && !captionsGenerated && !autoCaptionsActive(recording.autoCaptionsStatus.state);
   // 全体や予約の設定にかかわらず、音声から字幕を自動生成する。前の字幕は置き換える (#1682)。
   const requestCaptions = () =>
     generateCaptions({
@@ -1171,8 +1168,8 @@ function Recording({ recordingId }: { recordingId: string }) {
                     )
                   }
                 />
-                {/* まだ生成していない録画では、生成を頼むボタンを状態のすぐ下に出す。
-                    待っている間と生成している間、モデルが置かれていない間は出さない。 */}
+                {/* まだ生成していない録画では、生成を頼むボタンを状態のすぐ下に出す。待っている間と生成している間は出さない。
+                    モデルが置かれていなかった後も出す。この状態は前に失敗したジョブから決まり、モデルを置いても 24 時間は変わらないため。 */}
                 {canGenerateCaptions && (
                   <Button
                     variant="default"

@@ -623,7 +623,8 @@
     "reconnecting": "Lost connection to the server. Reconnecting. While disconnected, loading stops and changes from other devices are not shown."
   },
   "breadcrumbs": {
-    "label": "Breadcrumb"
+    "label": "Breadcrumb",
+    "play": "Playback"
   },
   "nav": {
     "guide": "Guide",
@@ -1809,7 +1810,6 @@
       "commentOffset": "Comment timing {{seconds}} s",
       "cmSkipped": "Skipped commercials"
     },
-    "backToRecording": "Back to recording details",
     "share": "Share",
     "ruleRecordings": "Recordings of “{{rule}}”",
     "sidePanel": "List in the side column",
@@ -2005,7 +2005,6 @@
     "programDetail": "Program details and reservation"
   },
   "timeshift": {
-    "backToLive": "Back to live",
     "notFound": "The program was not found in the buffer. It may have been discarded after the retention period, or time shift recording may have been stopped.",
     "untitled": "Untitled program",
     "title": "Time shift",
@@ -2876,7 +2875,6 @@
     "back": "Back to app"
   },
   "offline": {
-    "play": "Playback",
     "title": "Saved on this device",
     "description": "Recordings saved on this device play without a connection to the server. They stay here until you remove them, even if the recording is deleted on the server.",
     "usage": "Storage used on this device: {{usage}} of {{quota}}",
@@ -3294,7 +3292,6 @@
     "size": "Size",
     "modifiedAt": "Modified",
     "up": "Up one folder",
-    "backToFolder": "Back to the folder",
     "fileNotFound": "The file was not found",
     "unsupported": "This file cannot be played. Only TS with 188-byte packets is supported (Blu-ray .m2ts is not).",
     "indexing": "Preparing to seek",
