@@ -51,3 +51,19 @@ export async function copyPositionUrl(seconds: number, element: Element | null):
   const target = element?.ownerDocument.defaultView ?? window;
   await target.navigator.clipboard.writeText(positionUrl(window.location.href, seconds));
 }
+
+// copyPageUrl は、位置を付けずに今の画面の URL をクリップボードに入れる。ライブ視聴は URL で放送の位置を表せないので、局の URL だけを共有する。
+// クリップボードの選び方と失敗の扱いは copyPositionUrl と同じ。
+export async function copyPageUrl(element: Element | null): Promise<void> {
+  const target = element?.ownerDocument.defaultView ?? window;
+  await target.navigator.clipboard.writeText(pageUrl(window.location.href));
+}
+
+// pageUrl は、href から、再生を始める位置 t とフラグメントを外した URL を返す。ほかのクエリは残す。
+export function pageUrl(href: string): string {
+  const url = new URL(href);
+  url.searchParams.delete('t');
+  url.hash = '';
+
+  return url.toString();
+}

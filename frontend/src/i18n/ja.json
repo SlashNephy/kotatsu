@@ -1734,6 +1734,7 @@
       "dataBroadcastOff": "データ放送を隠す",
       "captured": "画像を保存しました",
       "urlCopied": "今の位置のURLをコピーしました",
+      "pageUrlCopied": "URLをコピーしました",
       "urlCopyFailed": "URLをコピーできませんでした",
       "restarted": "プレイヤーを読み直しました",
       "audioDelay": "音ずれ補正 {{ms}} ms",

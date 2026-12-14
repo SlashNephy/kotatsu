@@ -1,5 +1,5 @@
-import { Alert, Box, Button, Group, ScrollArea, Text } from '@mantine/core';
-import { Captions, MessageSquareText, Share2, Tv } from 'lucide-react';
+import { ActionIcon, Alert, Box, Button, Group, Menu, ScrollArea, Text } from '@mantine/core';
+import { Captions, EllipsisVertical, MessageSquareText, Share2, Tv } from 'lucide-react';
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -907,16 +907,24 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
               serviceName={source.serviceName}
               serviceLogoUrl={source.serviceLogoUrl}
               time={source.time}
+              // ライブ視聴と同じく、操作は三点のメニューにまとめる。
               actions={
                 commands.copyPositionUrl !== undefined && (
-                  <Button
-                    variant="default"
-                    size="compact-sm"
-                    leftSection={<Share2 size={14} aria-hidden />}
-                    onClick={commands.copyPositionUrl}
-                  >
-                    {t('player.share')}
-                  </Button>
+                  <Menu position="bottom-end">
+                    <Menu.Target>
+                      <ActionIcon variant="default" size="md" aria-label={t('live.moreActions')}>
+                        <EllipsisVertical size={16} aria-hidden />
+                      </ActionIcon>
+                    </Menu.Target>
+                    <Menu.Dropdown>
+                      <Menu.Item
+                        leftSection={<Share2 size={14} aria-hidden />}
+                        onClick={commands.copyPositionUrl}
+                      >
+                        {t('player.share')}
+                      </Menu.Item>
+                    </Menu.Dropdown>
+                  </Menu>
                 )
               }
             />

@@ -1804,6 +1804,7 @@
       "dataBroadcastOff": "Data broadcasting hidden",
       "captured": "Image saved",
       "urlCopied": "URL at current position copied",
+      "pageUrlCopied": "URL copied",
       "urlCopyFailed": "Could not copy the URL",
       "restarted": "Player reloaded",
       "audioDelay": "Audio sync {{ms}} ms",

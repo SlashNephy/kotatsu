@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import {
+  pageUrl,
   parseStartSeconds,
   positionUrl,
   timeshiftShareSeconds,
@@ -46,6 +47,17 @@ describe('positionUrl', () => {
     },
   ])('$name', ({ href, seconds, want }) => {
     expect(positionUrl(href, seconds)).toBe(want);
+  });
+});
+
+describe('pageUrl', () => {
+  test('位置の t とフラグメントを外し、ほかのクエリは残す', () => {
+    expect(pageUrl('https://kotatsu.test/play/live/3273901048?t=30&preset=low#3')).toBe(
+      'https://kotatsu.test/play/live/3273901048?preset=low',
+    );
+    expect(pageUrl('https://kotatsu.test/play/live/3273901048')).toBe(
+      'https://kotatsu.test/play/live/3273901048',
+    );
   });
 });
 

@@ -18,6 +18,7 @@ import {
   ExternalLink,
   History,
   MessageSquareText,
+  Share2,
   Tv,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -82,6 +83,7 @@ import { useAdaptiveQuality } from './useAdaptiveQuality';
 import { usePlayerSettings } from './usePlayerSettings';
 import { ExternalStreamURL } from '../streams/ExternalStreamURL';
 import { runCommand, type PlayerCommands } from './commands';
+import { copyPageUrl } from './shareUrl';
 import { useCapture } from './PlayerTools';
 import { StreamInfo, type StreamAudio, useStreamMeter } from './StreamInfo';
 import { useServerClockOffset } from './serverClock';
@@ -1165,6 +1167,17 @@ export function LivePlayer({ source }: { source: LiveSource }) {
                     </ActionIcon>
                   </Menu.Target>
                   <Menu.Dropdown>
+                    <Menu.Item
+                      leftSection={<Share2 size={14} aria-hidden />}
+                      onClick={() => {
+                        copyPageUrl(shell.playerBoxRef.current).then(
+                          () => showFlash(t('player.flash.pageUrlCopied')),
+                          () => showFlash(t('player.flash.urlCopyFailed')),
+                        );
+                      }}
+                    >
+                      {t('player.share')}
+                    </Menu.Item>
                     {program !== null && (
                       <Menu.Item
                         leftSection={<CircleDot size={14} aria-hidden />}
