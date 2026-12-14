@@ -8,6 +8,7 @@ import {
   ARIBB24MiddleSizeToken,
   ARIBB24NormalSizeToken,
   ARIBB24Parser,
+  ARIBB24ParserOption,
   ARIBB24SetDisplayFormatToken,
   ARIBB24SetDisplayPositionToken,
   ARIBB24SetHorizontalSpacingToken,
@@ -25,7 +26,10 @@ const chars = (text: string): ARIBB24Token[] =>
 
 // placed は、解析した字幕の文字と、画面の上の左端の x、基準線の y を、書いた順に返す。
 function placed(tokens: ARIBB24Token[], magnification: number) {
-  const parser = new ARIBB24Parser(ARIBB24JapaneseInitialParserState, { magnification });
+  const parser = new ARIBB24Parser(
+    ARIBB24JapaneseInitialParserState,
+    ARIBB24ParserOption.from({ magnification }),
+  );
 
   return parser
     .parse(tokens)
