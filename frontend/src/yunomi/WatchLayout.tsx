@@ -50,8 +50,37 @@ type Props = {
 // 広い画面では右のカラムの枠 (panel) を映像の横に映像と同じ高さで置き、一覧 (side) をその下に続ける。
 // 狭い画面では、右のカラムの内容を、番組の情報の下に並べる。
 // 小さなプレイヤー (#1602) では、映像だけを出す。映像の位置は変えず、プレイヤーを作り直さない。
+// wideQuery は、右のカラムを映像の横に置く画面の幅 (WatchLayout.module.css と同じ)。
+const wideQuery = '(min-width: 62em)';
+// scrollAreaSelector は、枠の中でスクロールする一覧 (Mantine の ScrollArea)。
+const scrollAreaSelector = '.mantine-ScrollArea-root';
+
 export function WatchLayout({ player, info, panel, side }: Props) {
   const mini = useWatchMini();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const panelShown = !mini && panel !== null;
+  // 映像の横に置いた枠の上でホイールを回しても、ページをスクロールさせない。枠の中の一覧は CSS で止めているので、
+  // 見出しや投稿の欄のように一覧の外を回したときだけ止める。狭い画面では枠をページの中に並べるので、止めない。
+  // React の onWheel は preventDefault できないので、passive でないリスナーを付ける。
+  useEffect(() => {
+    const element = panelRef.current;
+    if (element === null) {
+      return;
+    }
+    const wide = window.matchMedia(wideQuery);
+    const onWheel = (event: WheelEvent) => {
+      if (!wide.matches || element.parentElement?.hasAttribute('data-side') !== true) {
+        return;
+      }
+      if (event.target instanceof Element && event.target.closest(scrollAreaSelector) !== null) {
+        return;
+      }
+      event.preventDefault();
+    };
+    element.addEventListener('wheel', onWheel, { passive: false });
+
+    return () => element.removeEventListener('wheel', onWheel);
+  }, [panelShown]);
 
   return (
     <div
@@ -65,7 +94,11 @@ export function WatchLayout({ player, info, panel, side }: Props) {
           {info}
         </Stack>
       )}
-      {!mini && panel !== null && <div className={classes.panel}>{panel}</div>}
+      {panelShown && (
+        <div ref={panelRef} className={classes.panel}>
+          {panel}
+        </div>
+      )}
       {!mini && side !== null && (
         <Stack gap="md" className={classes.side}>
           {side}

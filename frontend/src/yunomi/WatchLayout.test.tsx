@@ -1,13 +1,14 @@
 import { MantineProvider } from '@mantine/core';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import '../i18n';
 import { defaultTimeZone, setTimeZone, timeZone, TimeZoneContext } from '../futon/timeZone';
-import { WatchDescription, WatchHeading } from './WatchLayout';
+import { WatchDescription, WatchHeading, WatchLayout } from './WatchLayout';
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   setTimeZone(defaultTimeZone);
 });
 
@@ -70,6 +71,53 @@ describe('WatchDescription', () => {
     );
 
     expect(container.querySelector('p')).toBeNull();
+  });
+});
+
+describe('WatchLayout', () => {
+  // wheel は、要素の上でホイールを回し、ページのスクロールを止めたかを返す。
+  const wheel = (element: Element) => {
+    const event = new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true });
+    element.dispatchEvent(event);
+
+    return event.defaultPrevented;
+  };
+  const renderLayout = (wide: boolean) => {
+    const matchMedia = window.matchMedia;
+    // setup.ts の matchMedia は素のオブジェクトを返すので、matches だけを書き換える。
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
+      Object.assign(matchMedia(query), { matches: wide }),
+    );
+    render(
+      <MantineProvider env="test">
+        <WatchLayout
+          player={null}
+          info={null}
+          panel={
+            <>
+              <p>見出し</p>
+              <div className="mantine-ScrollArea-root">
+                <p>一覧</p>
+              </div>
+            </>
+          }
+          side={null}
+        />
+      </MantineProvider>,
+    );
+  };
+
+  test('広い画面では、枠の一覧の外でホイールを回してもページをスクロールさせず、一覧の上では一覧に任せる', () => {
+    renderLayout(true);
+
+    expect(wheel(screen.getByText('見出し'))).toBe(true);
+    expect(wheel(screen.getByText('一覧'))).toBe(false);
+  });
+
+  test('狭い画面では、枠をページの中に並べるので、ページのスクロールを止めない', () => {
+    renderLayout(false);
+
+    expect(wheel(screen.getByText('見出し'))).toBe(false);
   });
 });
 
