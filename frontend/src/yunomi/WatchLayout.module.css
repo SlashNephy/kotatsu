@@ -47,6 +47,16 @@
     max-width: var(--watch-side-max-width);
   }
 
+  /* 視聴の画面を大きく描いている間は、アプリのヘッダーも並びと同じ幅にして、本文と左右の端をそろえる。 */
+  /* ヘッダーは左右に余白 (md) を持つので、その分を足す。小さなプレイヤーの間はヘッダーをほかの画面のままにする。 */
+  :global(body):has(.layout:not([data-side], [data-mini])) :global([data-app-header]) {
+    max-width: calc(var(--watch-solo-max-width) + 2 * var(--mantine-spacing-md));
+  }
+
+  :global(body):has(.layout[data-side]) :global([data-app-header]) {
+    max-width: calc(var(--watch-side-max-width) + 2 * var(--mantine-spacing-md));
+  }
+
   /* 右のカラムの枠は映像の行の高さに合わせる。枠の内容の高さで行を伸ばさないよう、大きさを内容から切り離す。 */
   .layout[data-side] .panel {
     contain: size;
