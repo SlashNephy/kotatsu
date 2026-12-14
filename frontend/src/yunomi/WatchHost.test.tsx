@@ -115,6 +115,26 @@ describe('小さなプレイヤー', () => {
     expect(screen.getByTestId('host').textContent).toBe('');
   });
 
+  test('全画面のまま小さく描いたら、全画面を抜ける (#2812)', () => {
+    const { rerender } = render(<App route={<PlayerRoute playing />} />);
+    // 全画面にしているのは、視聴の画面の外枠。
+    const frame = screen.getByTestId('host').firstElementChild;
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: frame });
+    const exitFullscreen = vi.fn(() => Promise.resolve());
+    Object.defineProperty(document, 'exitFullscreen', {
+      configurable: true,
+      value: exitFullscreen,
+    });
+    try {
+      rerender(<App route={null} />);
+      expect(screen.getByTestId('mode').textContent).toBe('mini');
+      expect(exitFullscreen).toHaveBeenCalledOnce();
+    } finally {
+      Reflect.deleteProperty(document, 'fullscreenElement');
+      Reflect.deleteProperty(document, 'exitFullscreen');
+    }
+  });
+
   test('小さなプレイヤーの一時停止のボタンで、映像を止める', () => {
     const { rerender } = render(<App route={<PlayerRoute playing />} />);
     const video = screen.getByTestId('host').querySelector('video');

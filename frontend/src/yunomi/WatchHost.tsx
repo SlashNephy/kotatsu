@@ -115,6 +115,16 @@ const WatchStoreContext = createContext<WatchStore | null>(null);
 // WatchMiniContext は、視聴の画面を、小さなプレイヤーで描いているか。
 const WatchMiniContext = createContext(false);
 
+// WatchFullscreenContext は、プレイヤーを全画面にするときに全画面にする、視聴の画面の外枠 (#2812)。ホストがなければ null。
+// 局を替えると、ライブ視聴の画面はプレイヤーを作り直すので、プレイヤーの要素を全画面にすると、要素ごと消えて全画面が解ける。
+// 外枠は作り直さないので、局を替えても全画面のまま続けられる。
+const WatchFullscreenContext = createContext<HTMLElement | null>(null);
+
+// useWatchFullscreenTarget は、プレイヤーを全画面にするときに全画面にする外枠を返す。ホストの外では null を返す。
+export function useWatchFullscreenTarget(): HTMLElement | null {
+  return useContext(WatchFullscreenContext);
+}
+
 // useWatchMini は、視聴の画面を、小さなプレイヤーで描いているかを返す。
 // 小さく描いている間は、番組の情報、操作バー、キーボードの操作、実況のコメント、データ放送を出さずに、映像だけにする。
 export function useWatchMini(): boolean {
@@ -149,12 +159,46 @@ export function WatchHost() {
     return null;
   }
 
+  return <WatchFrame store={store} element={element} href={href} mini={mini} />;
+}
+
+// WatchFrame は、視聴の画面の外枠。全画面にするのは、この要素 (#2812)。
+function WatchFrame({
+  store,
+  element,
+  href,
+  mini,
+}: {
+  store: WatchStore;
+  element: ReactNode;
+  href: string;
+  mini: boolean;
+}) {
+  const [frame, setFrame] = useState<HTMLDivElement | null>(null);
+  // 全画面のまま画面を離れて小さなプレイヤーになったら、全画面を抜ける。小さなプレイヤーの操作は、全画面では隠れて押せない。
+  useEffect(() => {
+    if (!mini || frame === null) {
+      return;
+    }
+    const doc = frame.ownerDocument;
+    const element = doc.fullscreenElement;
+    if (element != null && frame.contains(element)) {
+      void doc.exitFullscreen().catch(() => {});
+    }
+  }, [mini, frame]);
+
   return (
     <WatchMiniContext value={mini}>
-      <div className={mini ? classes.mini : undefined} data-mini={mini || undefined}>
-        <div className={mini ? classes.miniFrame : undefined}>{element}</div>
-        {mini && <MiniPlayerBar store={store} href={href} onClose={store.close} />}
-      </div>
+      <WatchFullscreenContext value={frame}>
+        <div
+          ref={setFrame}
+          className={mini ? `${classes.frame} ${classes.mini}` : classes.frame}
+          data-mini={mini || undefined}
+        >
+          <div className={mini ? classes.miniFrame : undefined}>{element}</div>
+          {mini && <MiniPlayerBar store={store} href={href} onClose={store.close} />}
+        </div>
+      </WatchFullscreenContext>
     </WatchMiniContext>
   );
 }

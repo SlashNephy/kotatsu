@@ -4,8 +4,11 @@
   touch-action: pan-y pinch-zoom;
 }
 
-/* プレイヤーを包む要素。全画面にすると、この要素ごと出す。 */
-.box:fullscreen {
+/* プレイヤーを包む要素。全画面の間は、画面いっぱいに広げる。全画面にするのは、視聴の画面の外枠か、この要素 (#2812)。 */
+.box[data-fullscreen] {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -403,6 +406,6 @@
   max-height: calc(var(--settings-available-height, 100vh) - var(--app-shell-header-height, 0px));
 }
 
-:fullscreen .settingsDropdown[data-position^='top'] {
+[data-fullscreen] .settingsDropdown[data-position^='top'] {
   max-height: var(--settings-available-height, 100vh);
 }

@@ -1,3 +1,19 @@
+/* 視聴の画面の外枠。プレイヤーを全画面にするときは、この要素を全画面にする (#2812)。全画面の間は、プレイヤー
+   (data-fullscreen を付けた要素) だけを見せ、ほかの部分は隠す。局を替えてプレイヤーを作り直す間は、黒い画面になる。 */
+.frame:fullscreen {
+  overflow: hidden;
+  background: black;
+}
+
+/* visibility は子に受け継がれるので、外枠の子で隠し、プレイヤーで見せ直す。プレイヤーの中で隠しているものは、隠したままになる。 */
+.frame:fullscreen > * {
+  visibility: hidden;
+}
+
+.frame:fullscreen [data-fullscreen] {
+  visibility: visible;
+}
+
 /* 小さなプレイヤー (#1602)。画面の右下に、映像だけを小さく出す。 */
 .mini {
   position: fixed;

@@ -58,7 +58,7 @@ import { useWakeLock } from './useWakeLock';
 import { stepVolume } from './volume';
 import { currentVolume } from './volumeBoost';
 import { useVolumeNormalizer } from './volumeNormalize';
-import { useWatchMedia, useWatchMini } from './WatchHost';
+import { useWatchFullscreenTarget, useWatchMedia, useWatchMini } from './WatchHost';
 
 // 視聴の画面 (ライブ視聴、タイムシフト、録画、ライブラリのファイル、端末に保存した録画の再生) で、再生元によらない
 // プレイヤーの外側をまとめる (#2244)。再生元ごとの画面は、何をどの経路で流し、位置とシークをどう扱うかだけを持つ。
@@ -129,7 +129,12 @@ export function usePlayerShell(): PlayerShell {
   // ブラウザに音ありの自動再生を拒否されたら、映像の真ん中に再生ボタンを出す。
   const autoplay = useAutoplayBlocked(media);
   const videoLoading = useVideoLoading(media);
-  const fullscreen = useFullscreen(playerBoxRef);
+  // プレイヤーを別のウィンドウに移している間は、そのウィンドウの全画面を見る。
+  const fullscreen = useFullscreen(
+    playerBoxRef,
+    useWatchFullscreenTarget(),
+    pip.window?.document ?? document,
+  );
   const overlaid = fullscreen.active || pip.container !== null;
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // ショートカットの一覧を見ている間は、操作バーとカーソルを隠さない。
@@ -383,6 +388,8 @@ export function PlayerBox({
       // 映像を右クリックすると、操作のメニューを出す (#1140)。
       onContextMenu={contextMenu.onContextMenu}
       className={playerControlsClasses.box}
+      // 全画面の間は、画面いっぱいに広げる。全画面にするのは視聴の画面の外枠のことがあるので、:fullscreen では選べない (#2812)。
+      data-fullscreen={shell.fullscreen.active || undefined}
       data-controls-visible={shell.controls.visible}
       {...shell.controls.containerProps}
       // マウスで映像を押すと、再生と一時停止を切り替える。タッチでは、押すと操作バーを出し隠しするので切り替えない。
