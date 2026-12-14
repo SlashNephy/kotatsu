@@ -247,6 +247,30 @@ func (s *Server) ChangeProgramExtended(id int64, extended map[string]string) err
 	})
 }
 
+// ChangeProgramRelatedItems は、番組の関連する番組 (イベント共有とイベントリレー) を変え、program の update イベントを送る。
+func (s *Server) ChangeProgramRelatedItems(id int64, items []*RelatedItem) error {
+	return s.updateProgram(id, func(p *Program) {
+		p.RelatedItems = items
+	})
+}
+
+// AiringProgram は、サービスで時刻 at に放送している番組のコピーを返す。なければ nil を返す。
+func (s *Server) AiringProgram(networkID, serviceID int, at time.Time) *Program {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	ms := at.UnixMilli()
+	for _, p := range s.programs {
+		if p.NetworkID == networkID && p.ServiceID == serviceID && p.StartAt <= ms && ms < p.StartAt+p.Duration {
+			copied := *p
+
+			return &copied
+		}
+	}
+
+	return nil
+}
+
 // RenameProgram は番組名を変え、program の update イベントを送る。空にすると、番組名を返さなくなる。
 func (s *Server) RenameProgram(id int64, name string) error {
 	return s.updateProgram(id, func(p *Program) {
