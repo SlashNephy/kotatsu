@@ -56,7 +56,6 @@
     "settings": "設定",
     "viewAll": "すべての通知を見る",
     "settingsTitle": "通知の設定",
-    "back": "通知の一覧に戻る",
     "bellLabel": "通知（未読 {{count}}件）",
     "new": "新着",
     "markError": "既読にできませんでした。時間をおいてやり直してください",
@@ -128,7 +127,6 @@
     "emptyHint": "「視聴ルールを作成」から作ると、条件に一致する番組に、自動で視聴予約を付けます。",
     "limit": "視聴ルールは{{count}}個まで作れます",
     "toggleError": "視聴ルールを変えられませんでした",
-    "back": "視聴ルールの一覧に戻る",
     "createTitle": "視聴ルールを作成",
     "editTitle": "視聴ルールを編集",
     "notFound": "視聴ルールが見つかりませんでした",
@@ -344,7 +342,6 @@
       "reset": "既定に戻す"
     },
     "title": "設定",
-    "back": "設定に戻る",
     "notificationsSummary": "画面内の通知とWeb Pushで、何を受け取るかを選びます",
     "appIcon": {
       "title": "アイコン",
@@ -615,6 +612,9 @@
   "connection": {
     "reconnecting": "サーバーとの接続が切れています。つなぎ直しています。切れている間は、読み込みが止まり、ほかの端末での変更も画面に反映されません。"
   },
+  "breadcrumbs": {
+    "label": "パンくずリスト"
+  },
   "nav": {
     "guide": "番組表",
     "search": "番組検索",
@@ -637,7 +637,6 @@
     "watchLive": "{{name}}をライブ視聴する",
     "channelWeek": "{{name}}の1週間の番組表",
     "channel": {
-      "back": "番組表に戻る",
       "title": "1週間の番組表",
       "notFound": "サービスが見つかりません"
     },
@@ -1210,7 +1209,6 @@
     "recordings": "録った録画",
     "disabled": "無効",
     "enabled": "有効",
-    "back": "ルールの一覧に戻る",
     "createTitle": "ルールを作成",
     "editTitle": "ルールを編集",
     "notFound": "ルールが見つかりませんでした",
@@ -1349,6 +1347,7 @@
     }
   },
   "recordings": {
+    "detail": "録画の詳細",
     "streamQuality": {
       "open": "PID ごとの内訳",
       "title": "PID ごとの品質",
@@ -1421,7 +1420,6 @@
       "PARTIAL": "一部のみ",
       "FAILED": "失敗"
     },
-    "back": "録画の一覧に戻る",
     "notFound": "録画が見つかりませんでした",
     "failure": {
       "TUNER_UNAVAILABLE": "チューナーを確保できませんでした",
@@ -1900,6 +1898,7 @@
     "muteUser": "このユーザーをミュート"
   },
   "live": {
+    "watch": "ライブ視聴",
     "guide": {
       "tab": "番組表",
       "empty": "この先の番組の情報がありません"
@@ -1922,7 +1921,6 @@
     "empty": "視聴できるサービスがありません",
     "emptyHint": "お使いのチューナーサーバーが正しく動作しているか確認してください。",
     "noProgram": "番組の情報はありません",
-    "back": "サービスの一覧に戻る",
     "notFound": "サービスが見つかりませんでした",
     "disconnected": "視聴が止まりました",
     "tunerTaken": "録画のためにチューナーを使っているので、視聴が止まりました。録画中: {{recordings}}",
@@ -2785,6 +2783,7 @@
     "back": "アプリに戻る"
   },
   "offline": {
+    "play": "再生",
     "title": "端末に保存した録画",
     "description": "端末に保存した録画は、サーバーにつながらなくても再生できます。サーバーで録画を消しても、ここから消すまで残ります",
     "usage": "この端末で使っている容量: {{usage}} / 上限 {{quota}}",
@@ -2805,7 +2804,6 @@
     "remove": "端末から削除",
     "removeNamed": "{{name}}を端末から削除",
     "savedSize": "端末に保存しました（{{size}}）",
-    "back": "端末に保存した録画へ戻る",
     "notFound": "この録画は、端末に保存されていません",
     "offlineLink": "端末に保存した録画を見る"
   },

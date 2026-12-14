@@ -70,6 +70,7 @@ import {
   toHalfWidth,
   useDocumentTitle,
   useNow,
+  PageBreadcrumbs,
 } from '../../futon';
 import { RecordingPreviewThumbnail } from '../../recordings/RecordingPreviewThumbnail';
 import { useSetWatched } from '../../recordings/WatchedToggle';
@@ -170,14 +171,17 @@ function RecordingPage() {
 
   return (
     <Stack gap="sm">
-      <Anchor
-        size="sm"
-        renderRoot={(props) => (
-          <Link {...props} to="/recordings" search={listSearch ?? {}} onClick={backToList} />
-        )}
-      >
-        {t('recordings.back')}
-      </Anchor>
+      <PageBreadcrumbs
+        items={[
+          {
+            label: t('nav.recordings'),
+            renderRoot: (props) => (
+              <Link {...props} to="/recordings" search={listSearch ?? {}} onClick={backToList} />
+            ),
+          },
+          { label: t('recordings.detail') },
+        ]}
+      />
       {/* 履歴を飛ばして別の録画へ移ったときは、前の録画のエラーを残さず読み直す (#1422)。 */}
       <ErrorBoundary
         resetKey={recordingId}

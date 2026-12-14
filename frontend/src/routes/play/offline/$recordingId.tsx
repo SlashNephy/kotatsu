@@ -1,9 +1,9 @@
-import { Alert, Anchor, Stack } from '@mantine/core';
+import { Alert } from '@mantine/core';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { PageLoader, ProgramTitle } from '../../../futon';
+import { PageLoader, ProgramTitle, PageBreadcrumbs } from '../../../futon';
 import { readableParams } from '../../../futon/readableId';
 import { TimeZoneContext } from '../../../futon/timeZone';
 import { openOfflineRecording, type OfflineFiles } from '../../../offline/store';
@@ -12,6 +12,7 @@ import type { PlayerMedia } from '../../../yunomi/playerMedia';
 import { broadcastTime, recordingPosition } from '../../../yunomi/position';
 import { VodPlayer } from '../../../yunomi/VodPlayer';
 import { useHostedWatch, useWatchMini } from '../../../yunomi/WatchHost';
+import { WatchPage } from '../../../yunomi/WatchLayout';
 
 export const Route = createFileRoute('/play/offline/$recordingId')({
   // URL には素の ID を出し、画面には GraphQL の ID を渡す (#1346)。
@@ -63,12 +64,18 @@ function OfflinePlayWatch({ recordingId }: { recordingId: string }) {
   }, [recordingId]);
 
   return (
-    <Stack gap="sm">
-      {!mini && (
-        <Anchor size="sm" component={Link} to="/offline">
-          {t('offline.back')}
-        </Anchor>
-      )}
+    <WatchPage
+      header={
+        mini ? undefined : (
+          <PageBreadcrumbs
+            items={[
+              { label: t('nav.offline'), renderRoot: (props) => <Link {...props} to="/offline" /> },
+              { label: t('offline.play') },
+            ]}
+          />
+        )
+      }
+    >
       {files === undefined ? (
         <PageLoader />
       ) : files === null ? (
@@ -76,7 +83,7 @@ function OfflinePlayWatch({ recordingId }: { recordingId: string }) {
       ) : (
         <OfflinePlayer key={recordingId} files={files} />
       )}
-    </Stack>
+    </WatchPage>
   );
 }
 

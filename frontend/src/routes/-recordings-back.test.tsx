@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { createDemoEnvironment, renderRoutes } from '../test/route';
@@ -6,6 +6,12 @@ import { Route as DetailRoute } from './recordings/$recordingId';
 import { Route as ListRoute } from './recordings/index';
 
 afterEach(cleanup);
+
+// findBack は、詳細の上端のパンくずの「録画」(一覧へ戻るリンク) を探す。
+const findBack = async () =>
+  within(await screen.findByRole('navigation', { name: 'パンくずリスト' })).getByRole('link', {
+    name: '録画',
+  });
 
 describe('録画の詳細から一覧へ戻る (#2538)', () => {
   test('一覧から開いた詳細の「戻る」は、履歴で一覧の項目へ戻り、開いた録画にフォーカスを戻す', async () => {
@@ -23,7 +29,7 @@ describe('録画の詳細から一覧へ戻る (#2538)', () => {
     const id = card!.getAttribute('data-recording-id');
 
     fireEvent.click(card!);
-    const back = await screen.findByRole('link', { name: '録画の一覧に戻る' });
+    const back = await findBack();
     expect(router.state.location.state.__TSR_index).toBe(1);
 
     fireEvent.click(back);
@@ -36,7 +42,7 @@ describe('録画の詳細から一覧へ戻る (#2538)', () => {
     // 一度戻したら忘れる。進んでからもう一度戻っても、フォーカスを奪わない。
     (document.activeElement as HTMLElement).blur();
     act(() => router.history.forward());
-    await screen.findByRole('link', { name: '録画の一覧に戻る' });
+    await findBack();
     act(() => router.history.back());
     await waitFor(() => expect(router.state.location.pathname).toBe('/recordings'));
     await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
@@ -59,7 +65,7 @@ describe('録画の詳細から一覧へ戻る (#2538)', () => {
     const href = card.getAttribute('href')!;
     // 一覧を経ずに、詳細の URL へ移る。
     await act(() => router.navigate({ href }));
-    fireEvent.click(await screen.findByRole('link', { name: '録画の一覧に戻る' }));
+    fireEvent.click(await findBack());
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/recordings'));
     expect(router.state.location.state.__TSR_index).toBe(2);

@@ -21,7 +21,7 @@
 @media (min-width: 62em) {
   /* 広い画面で右のカラムがなければ、並び全体を、映像が画面の高さに収まる幅までにして中央に置く。映像はその幅いっぱいに広げる。 */
   .layout {
-    max-width: calc((100dvh - 280px) * 16 / 9);
+    max-width: var(--watch-solo-max-width);
   }
 
   /* 右のカラムがあれば、YouTube と同じく、映像の横に置く。右のカラムの枠は映像の横に、一覧は番組の情報の横に置く。 */
@@ -35,10 +35,16 @@
       'player panel'
       'info side';
     grid-template-rows: auto 1fr;
-    max-width: max(
-      var(--layout-width),
-      calc((100dvh - 280px) * 16 / 9 + var(--watch-side-width) + var(--mantine-spacing-md))
-    );
+    max-width: var(--watch-side-max-width);
+  }
+
+  /* 視聴の画面の上端の行 (パンくず) は並びと同じ幅にして、映像の左端にそろえる。 */
+  .page:has(.layout:not([data-side])) .pageHeader {
+    max-width: var(--watch-solo-max-width);
+  }
+
+  .page:has(.layout[data-side]) .pageHeader {
+    max-width: var(--watch-side-max-width);
   }
 
   /* 右のカラムの枠は映像の行の高さに合わせる。枠の内容の高さで行を伸ばさないよう、大きさを内容から切り離す。 */
@@ -51,6 +57,24 @@
 
 :root {
   --watch-side-width: 400px;
+  /* 広い画面での並び全体の幅の上限。右のカラムがなければ映像が画面の高さに収まる幅、あれば右のカラムと間を足した幅。 */
+  --watch-solo-max-width: calc((100dvh - 280px) * 16 / 9);
+  --watch-side-max-width: max(
+    var(--layout-width),
+    calc(var(--watch-solo-max-width) + var(--watch-side-width) + var(--mantine-spacing-md))
+  );
+}
+
+/* 視聴の画面の全体。上端の行と並びを縦に置く。 */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-sm);
+}
+
+.pageHeader {
+  width: 100%;
+  margin-inline: auto;
 }
 
 .player {

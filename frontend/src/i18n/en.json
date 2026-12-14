@@ -58,7 +58,6 @@
     "settings": "Settings",
     "viewAll": "View all notifications",
     "settingsTitle": "Notification settings",
-    "back": "Back to notifications",
     "bellLabel": "Notifications ({{count}} unread)",
     "new": "New",
     "markError": "Could not mark as read. Please try again later.",
@@ -130,7 +129,6 @@
     "emptyHint": "Create one from \"Create watch rule\" to set watch reminders on matching programs automatically.",
     "limit": "You can create up to {{count}} watch rules",
     "toggleError": "Could not change the watch rule",
-    "back": "Back to watch rules",
     "createTitle": "Create watch rule",
     "editTitle": "Edit watch rule",
     "notFound": "Watch rule not found",
@@ -346,7 +344,6 @@
       "reset": "Reset to defaults"
     },
     "title": "Settings",
-    "back": "Back to settings",
     "notificationsSummary": "Choose what to receive as in-app notifications and Web Push",
     "appIcon": {
       "title": "Icon",
@@ -625,6 +622,9 @@
   "connection": {
     "reconnecting": "Lost connection to the server. Reconnecting. While disconnected, loading stops and changes from other devices are not shown."
   },
+  "breadcrumbs": {
+    "label": "Breadcrumb"
+  },
   "nav": {
     "guide": "Guide",
     "search": "Program search",
@@ -647,7 +647,6 @@
     "watchLive": "Watch {{name}} live",
     "channelWeek": "Weekly guide for {{name}}",
     "channel": {
-      "back": "Back to guide",
       "title": "Weekly guide",
       "notFound": "Service not found"
     },
@@ -1248,7 +1247,6 @@
     "recordings": "Recordings",
     "disabled": "Disabled",
     "enabled": "Enabled",
-    "back": "Back to rules",
     "createTitle": "Create rule",
     "editTitle": "Edit rule",
     "notFound": "Rule not found",
@@ -1397,6 +1395,7 @@
     "upcomingReservations_other": "{{count}} upcoming reservations"
   },
   "recordings": {
+    "detail": "Recording details",
     "streamQuality": {
       "open": "Breakdown by PID",
       "title": "Quality by PID",
@@ -1469,7 +1468,6 @@
       "PARTIAL": "Partial",
       "FAILED": "Failed"
     },
-    "back": "Back to recordings",
     "notFound": "Recording not found",
     "failure": {
       "TUNER_UNAVAILABLE": "Could not acquire a tuner",
@@ -1974,6 +1972,7 @@
     "kakologLoaded_other": "{{count}} past comments"
   },
   "live": {
+    "watch": "Live viewing",
     "guide": {
       "tab": "Schedule",
       "empty": "No upcoming programs"
@@ -1996,7 +1995,6 @@
     "empty": "No services available to watch",
     "emptyHint": "Check that your tuner server is working correctly.",
     "noProgram": "No program information",
-    "back": "Back to the service list",
     "notFound": "Service not found",
     "disconnected": "Playback stopped",
     "tunerTaken": "Playback stopped because the tuner is needed for recording. Recording: {{recordings}}",
@@ -2878,6 +2876,7 @@
     "back": "Back to app"
   },
   "offline": {
+    "play": "Playback",
     "title": "Saved on this device",
     "description": "Recordings saved on this device play without a connection to the server. They stay here until you remove them, even if the recording is deleted on the server.",
     "usage": "Storage used on this device: {{usage}} of {{quota}}",
@@ -2898,7 +2897,6 @@
     "remove": "Delete from device",
     "removeNamed": "Delete {{name}} from this device",
     "savedSize": "Saved on this device ({{size}})",
-    "back": "Back to saved recordings",
     "notFound": "This recording is not saved on this device.",
     "offlineLink": "Open recordings saved on this device"
   },

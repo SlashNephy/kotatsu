@@ -50,6 +50,17 @@ type Props = {
 // 広い画面では右のカラムの枠 (panel) を映像の横に映像と同じ高さで置き、一覧 (side) をその下に続ける。
 // 狭い画面では、右のカラムの内容を、番組の情報の下に並べる。
 // 小さなプレイヤー (#1602) では、映像だけを出す。映像の位置は変えず、プレイヤーを作り直さない。
+// WatchPage は、視聴の画面の全体。header (パンくずなど) を、中の WatchLayout と同じ幅にして、映像の左端にそろえる。
+// 読み込み中やエラーで WatchLayout がない間は、header を本文の幅で置く。
+export function WatchPage({ header, children }: { header?: ReactNode; children: ReactNode }) {
+  return (
+    <div className={classes.page}>
+      {header !== undefined && <div className={classes.pageHeader}>{header}</div>}
+      {children}
+    </div>
+  );
+}
+
 // wideQuery は、右のカラムを映像の横に置く画面の幅 (WatchLayout.module.css と同じ)。
 const wideQuery = '(min-width: 62em)';
 // scrollAreaSelector は、枠の中でスクロールする一覧 (Mantine の ScrollArea)。
