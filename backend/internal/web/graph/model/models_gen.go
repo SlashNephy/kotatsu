@@ -2039,6 +2039,16 @@ type ProgramEdge struct {
 	Node   *Program `json:"node"`
 }
 
+// イベントリレーの引き継ぎ先。
+type ProgramRelay struct {
+	// 続きを放送するサービス。
+	Service *Service `json:"service"`
+	// 続きの番組の EID。
+	EventID int `json:"eventId"`
+	// 続きの番組。移った時点で初めて EPG に出ることがあるので、まだ同期されていなければ null。
+	Program *Program `json:"program,omitempty"`
+}
+
 // 番組予約の内容。
 type ProgramReservationInput struct {
 	Program          string                           `json:"program"`

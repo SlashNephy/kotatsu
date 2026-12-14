@@ -80,6 +80,8 @@ type Program struct {
 	ServiceKey int64 `json:"-"`
 	// SharedFromKey は、イベント共有の元のサービスの Mirakurun のサービス ID。元がなければ 0。スキーマには出さない。
 	SharedFromKey int64 `json:"-"`
+	// RelayedToKeys は、イベントリレーの引き継ぎ先の番組。引き継がなければ空。スキーマには出さない。
+	RelayedToKeys []*domain.RelayedProgram `json:"-"`
 }
 
 func (Program) IsNode() {}

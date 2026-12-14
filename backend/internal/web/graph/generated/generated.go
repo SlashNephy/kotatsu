@@ -1298,6 +1298,7 @@ type ComplexityRoot struct {
 		Name          func(childComplexity int) int
 		Recorded      func(childComplexity int) int
 		Recordings    func(childComplexity int) int
+		RelayedTo     func(childComplexity int) int
 		Reservation   func(childComplexity int) int
 		RuleKeyword   func(childComplexity int) int
 		Service       func(childComplexity int) int
@@ -1339,6 +1340,12 @@ type ComplexityRoot struct {
 	ProgramEdge struct {
 		Cursor func(childComplexity int) int
 		Node   func(childComplexity int) int
+	}
+
+	ProgramRelay struct {
+		EventID func(childComplexity int) int
+		Program func(childComplexity int) int
+		Service func(childComplexity int) int
 	}
 
 	Query struct {
@@ -2213,6 +2220,7 @@ type ProgramResolver interface {
 	RuleKeyword(ctx context.Context, obj *model.Program) (string, error)
 
 	SharedFrom(ctx context.Context, obj *model.Program) (*model.Service, error)
+	RelayedTo(ctx context.Context, obj *model.Program) ([]*model.ProgramRelay, error)
 	AnimeEpisodes(ctx context.Context, obj *model.Program) ([]*model.AnimeEpisode, error)
 	DramaEpisode(ctx context.Context, obj *model.Program) (*model.DramaEpisode, error)
 
@@ -7939,6 +7947,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Program.Recordings(childComplexity), true
+	case "Program.relayedTo":
+		if e.ComplexityRoot.Program.RelayedTo == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Program.RelayedTo(childComplexity), true
 	case "Program.reservation":
 		if e.ComplexityRoot.Program.Reservation == nil {
 			break
@@ -8117,6 +8131,25 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ProgramEdge.Node(childComplexity), true
+
+	case "ProgramRelay.eventId":
+		if e.ComplexityRoot.ProgramRelay.EventID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ProgramRelay.EventID(childComplexity), true
+	case "ProgramRelay.program":
+		if e.ComplexityRoot.ProgramRelay.Program == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ProgramRelay.Program(childComplexity), true
+	case "ProgramRelay.service":
+		if e.ComplexityRoot.ProgramRelay.Service == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ProgramRelay.Service(childComplexity), true
 
 	case "Query.apiTokens":
 		if e.ComplexityRoot.Query.APITokens == nil {
@@ -13575,6 +13608,23 @@ type Program implements Node {
   共有していないか、この番組が元なら null。元は、同じネットワークで共有しているサービスのうち、サービス ID が最も小さいもの (地上波のメインチャンネル) にする。
   """
   sharedFrom: Service
+  """
+  イベントリレーで続きを引き継ぐ先。スポーツ中継の延長などで、番組が臨時のサブチャンネルなど別のサービスへ移るときに、放送局が通知する。
+  上流の並びのまま返す。引き継がなければ空。引き継ぐ先のサービスがまだ同期されていなければ、その項目を除く。
+  """
+  relayedTo: [ProgramRelay!]!
+}
+
+"""
+イベントリレーの引き継ぎ先。
+"""
+type ProgramRelay {
+  "続きを放送するサービス。"
+  service: Service!
+  "続きの番組の EID。"
+  eventId: Int!
+  "続きの番組。移った時点で初めて EPG に出ることがあるので、まだ同期されていなければ null。"
+  program: Program
 }
 
 """
@@ -19545,6 +19595,8 @@ func (ec *executionContext) childFields_Program(ctx context.Context, field graph
 		return ec.fieldContext_Program_audios(ctx, field)
 	case "sharedFrom":
 		return ec.fieldContext_Program_sharedFrom(ctx, field)
+	case "relayedTo":
+		return ec.fieldContext_Program_relayedTo(ctx, field)
 	case "animeEpisodes":
 		return ec.fieldContext_Program_animeEpisodes(ctx, field)
 	case "dramaEpisode":
@@ -19631,6 +19683,18 @@ func (ec *executionContext) childFields_ProgramEdge(ctx context.Context, field g
 		return ec.fieldContext_ProgramEdge_node(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ProgramEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_ProgramRelay(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "service":
+		return ec.fieldContext_ProgramRelay_service(ctx, field)
+	case "eventId":
+		return ec.fieldContext_ProgramRelay_eventId(ctx, field)
+	case "program":
+		return ec.fieldContext_ProgramRelay_program(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ProgramRelay", field.Name)
 }
 
 func (ec *executionContext) childFields_Recording(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -45637,6 +45701,38 @@ func (ec *executionContext) fieldContext_Program_sharedFrom(_ context.Context, f
 	return fc, nil
 }
 
+func (ec *executionContext) _Program_relayedTo(ctx context.Context, field graphql.CollectedField, obj *model.Program) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Program_relayedTo(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Program().RelayedTo(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.ProgramRelay) graphql.Marshaler {
+			return ec.marshalNProgramRelay2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐProgramRelayᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Program_relayedTo(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Program",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ProgramRelay(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Program_animeEpisodes(ctx context.Context, field graphql.CollectedField, obj *model.Program) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -46443,6 +46539,93 @@ func (ec *executionContext) _ProgramEdge_node(ctx context.Context, field graphql
 func (ec *executionContext) fieldContext_ProgramEdge_node(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "ProgramEdge",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Program(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ProgramRelay_service(ctx context.Context, field graphql.CollectedField, obj *model.ProgramRelay) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ProgramRelay_service(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Service, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.Service) graphql.Marshaler {
+			return ec.marshalNService2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐService(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ProgramRelay_service(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ProgramRelay",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Service(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ProgramRelay_eventId(ctx context.Context, field graphql.CollectedField, obj *model.ProgramRelay) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ProgramRelay_eventId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.EventID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ProgramRelay_eventId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ProgramRelay", field, false, false, "Int")
+}
+
+func (ec *executionContext) _ProgramRelay_program(ctx context.Context, field graphql.CollectedField, obj *model.ProgramRelay) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ProgramRelay_program(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Program, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.Program) graphql.Marshaler {
+			return ec.marshalOProgram2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐProgram(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ProgramRelay_program(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ProgramRelay",
 		Field:      field,
 		IsMethod:   false,
 		IsResolver: false,
@@ -73340,6 +73523,12 @@ func (ec *executionContext) _Program(ctx context.Context, sel ast.SelectionSet, 
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Program_sharedFrom(ctx, field, obj)
 				})
+		case "relayedTo":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Program_relayedTo(ctx, field, obj)
+				})
 		case "animeEpisodes":
 			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
 				true, true,
@@ -73608,6 +73797,49 @@ func (ec *executionContext) _ProgramEdge(ctx context.Context, sel ast.SelectionS
 		case "node":
 			out.Values[i] = ec._ProgramEdge_node(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var programRelayImplementors = []string{"ProgramRelay"}
+
+func (ec *executionContext) _ProgramRelay(ctx context.Context, sel ast.SelectionSet, obj *model.ProgramRelay) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, programRelayImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ProgramRelay")
+		case "service":
+			out.Values[i] = ec._ProgramRelay_service(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "eventId":
+			out.Values[i] = ec._ProgramRelay_eventId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "program":
+			out.Values[i] = ec._ProgramRelay_program(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		default:
@@ -81693,6 +81925,30 @@ func (ec *executionContext) marshalNProgramEdge2ᚖgithubᚗcomᚋSlashNephyᚋk
 		return graphql.Null
 	}
 	return ec._ProgramEdge(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNProgramRelay2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐProgramRelayᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.ProgramRelay) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNProgramRelay2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐProgramRelay(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNProgramRelay2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐProgramRelay(ctx context.Context, sel ast.SelectionSet, v *model.ProgramRelay) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "ProgramRelay!")
+		return graphql.Null
+	}
+	return ec._ProgramRelay(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalNProgramReservationInput2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐProgramReservationInput(ctx context.Context, v any) (model.ProgramReservationInput, error) {

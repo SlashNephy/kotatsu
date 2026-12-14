@@ -3,7 +3,6 @@ package reserve
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -22,10 +21,6 @@ import (
 )
 
 const (
-	// relatedRelay は、別のサービスに引き継ぐ関係 (イベントリレー)。
-	relatedRelay = "relay"
-	// serviceIDBase は、Mirakurun のサービス ID を組み立てる基数 (networkId × 100000 + serviceId)。
-	serviceIDBase = 100_000
 	// DefaultFollowDebounce と DefaultFollowInterval は、EPG が変わってから追従するまで待つ時間と、変化がなくても追従する間隔。
 	DefaultFollowDebounce = 2 * time.Second
 	DefaultFollowInterval = 5 * time.Minute
@@ -239,8 +234,8 @@ func (f *Follower) update(ctx context.Context, tx pgx.Tx, row *sqlc.ListReservat
 // 引き継ぎ先の予約は、元の予約の録画設定を引き継ぎ、元の予約と関連付ける。
 // ルール予約からは、一致したルールの上書きに予約ごとの上書きを重ねた録画設定を、割り当てと同じく引き継ぐ (#2303)。
 func (f *Follower) relay(ctx context.Context, tx pgx.Tx, row *sqlc.ListReservationsToRelayRow, now time.Time) (int, error) {
-	var related []*domain.RelatedItem
-	if err := json.Unmarshal(row.ProgramRelatedItems, &related); err != nil {
+	targets, err := domain.RelayedPrograms(row.ServiceID, row.ProgramRelatedItems)
+	if err != nil {
 		return 0, fmt.Errorf("failed to decode the related items of reservation %s: %w", row.ID, err)
 	}
 
@@ -258,23 +253,15 @@ func (f *Follower) relay(ctx context.Context, tx pgx.Tx, row *sqlc.ListReservati
 
 	relayed := 0
 	q := sqlc.New(tx)
-	for _, item := range related {
-		if item.Type != relatedRelay {
-			continue
-		}
-		networkID := int64(item.NetworkID)
-		if networkID == 0 {
-			networkID = row.ServiceID / serviceIDBase
-		}
-		serviceID := networkID*serviceIDBase + int64(item.ServiceID)
+	for _, target := range targets {
 		reservationID, err := insertRelayed(ctx, tx, &sqlc.InsertRelayedReservationParams{
 			ID:               id.New(),
 			Settings:         settings,
 			Now:              now,
 			UndecidedSeconds: UndecidedLength.Seconds(),
 			RelayedFrom:      &row.ID,
-			ServiceID:        serviceID,
-			EventID:          int64(item.EventID),
+			ServiceID:        target.ServiceID,
+			EventID:          target.EventID,
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			// 引き継ぎ先の予約がすでにあるか、引き継ぎ先の番組が EPG にまだ無い。

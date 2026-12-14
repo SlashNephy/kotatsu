@@ -56,6 +56,9 @@ const (
 	varFirst      = "first"
 	varConditions = "conditions"
 	varEnabled    = "enabled"
+	varServices   = "services"
+	// subServiceName は、偽チューナーサーバーの、こたつテスト1のサブチャンネルの名前。
+	subServiceName = "こたつテスト1 サブ"
 	// testUserAgent は、テストのリクエストの User-Agent。監査ログに残ることを確認するのに使う。
 	testUserAgent = "kotatsu-test/1.0"
 )
@@ -241,7 +244,7 @@ func TestGuide(t *testing.T) {
 		{
 			name:         "all services between 12:00 and 13:00",
 			variables:    guideVariables(noon, onePM, nil),
-			wantRows:     []string{"こたつテスト1", "こたつテスト1 サブ", "こたつテスト2", "こたつテスト3", bsServiceName},
+			wantRows:     []string{"こたつテスト1", subServiceName, "こたつテスト2", "こたつテスト3", bsServiceName},
 			wantPrograms: []string{programName(3), programName(4)},
 		},
 		{
@@ -479,7 +482,7 @@ func TestProgramSharedFrom(t *testing.T) {
 			}
 			require.Empty(t, f.query(t, `query($services: [ID!]) {
 				guide(from: "2026-10-10T12:00:00Z", to: "2026-10-10T12:30:00Z", services: $services) { programs { sharedFrom { name } } }
-			}`, map[string]any{"services": []string{
+			}`, map[string]any{varServices: []string{
 				graph.GlobalID("Service", strconv.FormatInt(mainKey, 10)), graph.GlobalID("Service", strconv.FormatInt(subKey, 10)),
 			}}, &got))
 			names := make([]string, 0, len(got.Guide))
@@ -492,6 +495,110 @@ func TestProgramSharedFrom(t *testing.T) {
 				names = append(names, name)
 			}
 			assert.Equal(t, tt.want, names)
+		})
+	}
+}
+
+func TestProgramRelayedTo(t *testing.T) {
+	t.Parallel()
+
+	// こたつテスト1 (0x0400) とそのサブチャンネル (0x0401) の、Mirakurun のサービス ID。
+	const (
+		mainKey = 0x7FE0*100000 + 0x0400
+		subKey  = 0x7FE0*100000 + 0x0401
+		// missingEventID は、EPG にない番組の EID。
+		missingEventID = 60000
+	)
+	type relay struct {
+		Service string
+		EventID int
+		// Program は、続きの番組の名前。EPG になければ空。
+		Program string
+	}
+	tests := []struct {
+		name string
+		// items は、メインの 12:00 の番組に入れる関連する番組。{sub} をサブの 12:00 の番組の EID に置き換える。
+		items string
+		want  []relay
+	}{
+		{name: "not relayed", items: `[]`, want: []relay{}},
+		{
+			name:  "relayed to a program in the guide",
+			items: `[{"type":"relay","serviceId":1025,"eventId":{sub}}]`,
+			want:  []relay{{Service: subServiceName, EventID: -1, Program: "{sub}"}},
+		},
+		{
+			// 引き継ぐ先の番組は移った時点で初めて EPG に出ることがある。
+			name:  "relayed to a program not in the guide yet",
+			items: fmt.Sprintf(`[{"type":"relay","networkId":%d,"serviceId":1025,"eventId":%d}]`, 0x7FE0, missingEventID),
+			want:  []relay{{Service: subServiceName, EventID: missingEventID, Program: ""}},
+		},
+		{
+			name:  "relayed to a service not synced",
+			items: fmt.Sprintf(`[{"type":"relay","serviceId":9999,"eventId":%d}]`, missingEventID),
+			want:  []relay{},
+		},
+		{
+			name:  "sharing is not relay",
+			items: `[{"type":"shared","serviceId":1025,"eventId":{sub}}]`,
+			want:  []relay{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t, nil)
+			f.syncEPG(t)
+			var subEventID int
+			var subName string
+			require.NoError(t, f.pool.QueryRow(t.Context(),
+				`SELECT event_id, name FROM programs WHERE service_id = $1 AND start_at = $2`, subKey, noon).Scan(&subEventID, &subName))
+			items := strings.ReplaceAll(tt.items, "{sub}", strconv.Itoa(subEventID))
+			_, err := f.pool.Exec(t.Context(), `UPDATE programs SET related_items = $1 WHERE service_id = $2 AND start_at = $3`, items, mainKey, noon)
+			require.NoError(t, err)
+
+			var got struct {
+				Guide []struct {
+					Programs []struct {
+						RelayedTo []struct {
+							Service struct {
+								Name string `json:"name"`
+							} `json:"service"`
+							EventID int `json:"eventId"`
+							Program *struct {
+								Name string `json:"name"`
+							} `json:"program"`
+						} `json:"relayedTo"`
+					} `json:"programs"`
+				} `json:"guide"`
+			}
+			require.Empty(t, f.query(t, `query($services: [ID!]) {
+				guide(from: "2026-10-10T12:00:00Z", to: "2026-10-10T12:30:00Z", services: $services) {
+					programs { relayedTo { service { name } eventId program { name } } }
+				}
+			}`, map[string]any{varServices: []string{graph.GlobalID("Service", strconv.FormatInt(mainKey, 10))}}, &got))
+			require.Len(t, got.Guide, 1)
+			require.NotEmpty(t, got.Guide[0].Programs)
+			relays := make([]relay, 0, len(got.Guide[0].Programs[0].RelayedTo))
+			for _, r := range got.Guide[0].Programs[0].RelayedTo {
+				name := ""
+				if r.Program != nil {
+					name = r.Program.Name
+				}
+				relays = append(relays, relay{Service: r.Service.Name, EventID: r.EventID, Program: name})
+			}
+			want := make([]relay, 0, len(tt.want))
+			for _, r := range tt.want {
+				if r.EventID == -1 {
+					r.EventID = subEventID
+				}
+				if r.Program == "{sub}" {
+					r.Program = subName
+				}
+				want = append(want, r)
+			}
+			assert.Equal(t, want, relays)
 		})
 	}
 }

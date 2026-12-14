@@ -142,6 +142,10 @@ func toProgram(row *domain.Program) (*model.Program, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to decode the related items of program %d/%d: %w", row.ServiceID, row.EventID, err)
 	}
+	relayedTo, err := domain.RelayedPrograms(row.ServiceID, row.RelatedItems)
+	if err != nil {
+		return nil, fmt.Errorf("failed to decode the related items of program %d/%d: %w", row.ServiceID, row.EventID, err)
+	}
 
 	return &model.Program{
 		ID:            programGlobalID(row.ServiceID, row.EventID),
@@ -158,6 +162,7 @@ func toProgram(row *domain.Program) (*model.Program, error) {
 		Archived:      false,
 		ServiceKey:    row.ServiceID,
 		SharedFromKey: sharedFrom,
+		RelayedToKeys: relayedTo,
 	}, nil
 }
 
@@ -292,4 +297,36 @@ func (r *Resolver) programRecorded(ctx context.Context, program *model.Program) 
 	}
 
 	return recorded, nil
+}
+
+// programRelayedTo は、番組のイベントリレーの引き継ぎ先を返す (#2791)。
+// 引き継ぐ番組は少ないので、引き継ぐ先がある番組でだけ、サービスと番組を取得する。
+func (r *Resolver) programRelayedTo(ctx context.Context, obj *model.Program) ([]*model.ProgramRelay, error) {
+	relays := make([]*model.ProgramRelay, 0, len(obj.RelayedToKeys))
+	for _, key := range obj.RelayedToKeys {
+		service, err := loadersFrom(ctx).Services.Load(ctx, key.ServiceID)()
+		// 引き継ぐ先のサービスがまだ同期されていなければ、その項目を除く。
+		if e, ok := errors.AsType[*Error](err); ok && e.Code == CodeNotFound {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		relay := &model.ProgramRelay{Service: toService(service), EventID: int(key.EventID), Program: nil}
+		row, err := r.queries.GetGuideProgram(ctx, query.GetGuideProgramParams{ServiceID: key.ServiceID, EventID: key.EventID})
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			// 引き継ぐ先の番組は移った時点で初めて EPG に出ることがある。
+		case err != nil:
+			return nil, fmt.Errorf("failed to get the relayed program: %w", err)
+		default:
+			relay.Program, err = toProgram(&row)
+			if err != nil {
+				return nil, err
+			}
+		}
+		relays = append(relays, relay)
+	}
+
+	return relays, nil
 }
