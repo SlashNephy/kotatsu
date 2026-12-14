@@ -1845,6 +1845,7 @@ type ComplexityRoot struct {
 		Kind         func(childComplexity int) int
 		Packets      func(childComplexity int) int
 		Pid          func(childComplexity int) int
+		Role         func(childComplexity int) int
 		Scrambled    func(childComplexity int) int
 		StreamType   func(childComplexity int) int
 	}
@@ -10535,6 +10536,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.StreamQuality.Pid(childComplexity), true
+	case "StreamQuality.role":
+		if e.ComplexityRoot.StreamQuality.Role == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamQuality.Role(childComplexity), true
 	case "StreamQuality.scrambled":
 		if e.ComplexityRoot.StreamQuality.Scrambled == nil {
 			break
@@ -15636,6 +15643,35 @@ enum StreamKind {
 }
 
 """
+PID の役割 (#2789)。種類 (StreamKind) より細かく、PID が何を運んでいるかを表す。
+"""
+enum StreamRole {
+  PAT
+  CAT
+  NIT
+  "SDT (同じ PID の BAT を含む)。"
+  SDT
+  EIT
+  RST
+  "TOT (同じ PID の TDT を含む)。"
+  TOT
+  SDTT
+  BIT
+  CDT
+  PMT
+  "PMT の CA 記述子が指す ECM。"
+  ECM
+  "映像や音声と別の PID で、PCR だけを送る PID。"
+  PCR
+  "字幕 (component_tag 0x30〜0x37)。"
+  CAPTION
+  "文字スーパー (component_tag 0x38〜0x3F)。"
+  SUPERIMPOSE
+  "データ放送 (データカルーセルとイベントメッセージ)。"
+  DATA
+}
+
+"""
 PID ごとの品質の集計 (#473)。
 """
 type StreamQuality {
@@ -15649,6 +15685,8 @@ type StreamQuality {
   streamType: Int
   "ストリーム識別記述子の component_tag (#827)。EPG の映像と音声のコンポーネントと対応づける。記述子がなければ null。"
   componentTag: Int
+  "PID の役割 (#2789)。役割のない PID (映像、音声、不明) では null。PMT、ECM、PCR は、記録する前に録った録画では、TS ファイルを再解析するまで null。"
+  role: StreamRole
 }
 
 """
@@ -20503,6 +20541,8 @@ func (ec *executionContext) childFields_StreamQuality(ctx context.Context, field
 		return ec.fieldContext_StreamQuality_streamType(ctx, field)
 	case "componentTag":
 		return ec.fieldContext_StreamQuality_componentTag(ctx, field)
+	case "role":
+		return ec.fieldContext_StreamQuality_role(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type StreamQuality", field.Name)
 }
@@ -56861,6 +56901,29 @@ func (ec *executionContext) fieldContext_StreamQuality_componentTag(_ context.Co
 	return graphql.NewScalarFieldContext("StreamQuality", field, false, false, "Int")
 }
 
+func (ec *executionContext) _StreamQuality_role(ctx context.Context, field graphql.CollectedField, obj *model.StreamQuality) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamQuality_role(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Role, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.StreamRole) graphql.Marshaler {
+			return ec.marshalOStreamRole2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamRole(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_StreamQuality_role(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamQuality", field, false, false, "StreamRole")
+}
+
 func (ec *executionContext) _StreamURL_url(ctx context.Context, field graphql.CollectedField, obj *model.StreamURL) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -77081,6 +77144,11 @@ func (ec *executionContext) _StreamQuality(ctx context.Context, sel ast.Selectio
 			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
+		case "role":
+			out.Values[i] = ec._StreamQuality_role(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -84648,6 +84716,22 @@ func (ec *executionContext) marshalOSkippedRecording2ᚖgithubᚗcomᚋSlashNeph
 		return graphql.Null
 	}
 	return ec._SkippedRecording(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOStreamRole2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamRole(ctx context.Context, v any) (*model.StreamRole, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(model.StreamRole)
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOStreamRole2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamRole(ctx context.Context, sel ast.SelectionSet, v *model.StreamRole) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
 }
 
 func (ec *executionContext) unmarshalOString2ᚕstringᚄ(ctx context.Context, v any) ([]string, error) {

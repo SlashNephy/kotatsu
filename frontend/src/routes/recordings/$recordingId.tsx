@@ -272,6 +272,7 @@ function Recording({ recordingId }: { recordingId: string }) {
               scrambled
               streamType
               componentTag
+              role
             }
             gaps {
               from

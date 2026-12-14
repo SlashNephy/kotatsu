@@ -6454,6 +6454,52 @@ type StreamQuality {
   ストリーム識別記述子の component_tag (#827)。EPG の映像と音声のコンポーネントと対応づける。記述子がなければ null。
   """
   componentTag: Int
+  """
+  PID の役割 (#2789)。役割のない PID (映像、音声、不明) では null。PMT、ECM、PCR は、記録する前に録った録画では、TS ファイルを再解析するまで null。
+  """
+  role: StreamRole
+}
+"""
+PID の役割 (#2789)。種類 (StreamKind) より細かく、PID が何を運んでいるかを表す。
+"""
+enum StreamRole {
+  PAT
+  CAT
+  NIT
+  """
+  SDT (同じ PID の BAT を含む)。
+  """
+  SDT
+  EIT
+  RST
+  """
+  TOT (同じ PID の TDT を含む)。
+  """
+  TOT
+  SDTT
+  BIT
+  CDT
+  PMT
+  """
+  PMT の CA 記述子が指す ECM。
+  """
+  ECM
+  """
+  映像や音声と別の PID で、PCR だけを送る PID。
+  """
+  PCR
+  """
+  字幕 (component_tag 0x30〜0x37)。
+  """
+  CAPTION
+  """
+  文字スーパー (component_tag 0x38〜0x3F)。
+  """
+  SUPERIMPOSE
+  """
+  データ放送 (データカルーセルとイベントメッセージ)。
+  """
+  DATA
 }
 """
 外部プレイヤー (VLC や mpv) で開くための、署名付きの映像の URL (設計書 7.6、9.6)。

@@ -2582,6 +2582,8 @@ type StreamQuality struct {
 	StreamType *int `json:"streamType,omitempty"`
 	// ストリーム識別記述子の component_tag (#827)。EPG の映像と音声のコンポーネントと対応づける。記述子がなければ null。
 	ComponentTag *int `json:"componentTag,omitempty"`
+	// PID の役割 (#2789)。役割のない PID (映像、音声、不明) では null。PMT、ECM、PCR は、記録する前に録った録画では、TS ファイルを再解析するまで null。
+	Role *StreamRole `json:"role,omitempty"`
 }
 
 // 外部プレイヤー (VLC や mpv) で開くための、署名付きの映像の URL (設計書 7.6、9.6)。
@@ -4526,6 +4528,97 @@ func (e *StreamKind) UnmarshalJSON(b []byte) error {
 }
 
 func (e StreamKind) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// PID の役割 (#2789)。種類 (StreamKind) より細かく、PID が何を運んでいるかを表す。
+type StreamRole string
+
+const (
+	StreamRolePat StreamRole = "PAT"
+	StreamRoleCat StreamRole = "CAT"
+	StreamRoleNit StreamRole = "NIT"
+	// SDT (同じ PID の BAT を含む)。
+	StreamRoleSdt StreamRole = "SDT"
+	StreamRoleEit StreamRole = "EIT"
+	StreamRoleRst StreamRole = "RST"
+	// TOT (同じ PID の TDT を含む)。
+	StreamRoleTot  StreamRole = "TOT"
+	StreamRoleSdtt StreamRole = "SDTT"
+	StreamRoleBit  StreamRole = "BIT"
+	StreamRoleCdt  StreamRole = "CDT"
+	StreamRolePmt  StreamRole = "PMT"
+	// PMT の CA 記述子が指す ECM。
+	StreamRoleEcm StreamRole = "ECM"
+	// 映像や音声と別の PID で、PCR だけを送る PID。
+	StreamRolePcr StreamRole = "PCR"
+	// 字幕 (component_tag 0x30〜0x37)。
+	StreamRoleCaption StreamRole = "CAPTION"
+	// 文字スーパー (component_tag 0x38〜0x3F)。
+	StreamRoleSuperimpose StreamRole = "SUPERIMPOSE"
+	// データ放送 (データカルーセルとイベントメッセージ)。
+	StreamRoleData StreamRole = "DATA"
+)
+
+var AllStreamRole = []StreamRole{
+	StreamRolePat,
+	StreamRoleCat,
+	StreamRoleNit,
+	StreamRoleSdt,
+	StreamRoleEit,
+	StreamRoleRst,
+	StreamRoleTot,
+	StreamRoleSdtt,
+	StreamRoleBit,
+	StreamRoleCdt,
+	StreamRolePmt,
+	StreamRoleEcm,
+	StreamRolePcr,
+	StreamRoleCaption,
+	StreamRoleSuperimpose,
+	StreamRoleData,
+}
+
+func (e StreamRole) IsValid() bool {
+	switch e {
+	case StreamRolePat, StreamRoleCat, StreamRoleNit, StreamRoleSdt, StreamRoleEit, StreamRoleRst, StreamRoleTot, StreamRoleSdtt, StreamRoleBit, StreamRoleCdt, StreamRolePmt, StreamRoleEcm, StreamRolePcr, StreamRoleCaption, StreamRoleSuperimpose, StreamRoleData:
+		return true
+	}
+	return false
+}
+
+func (e StreamRole) String() string {
+	return string(e)
+}
+
+func (e *StreamRole) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = StreamRole(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid StreamRole", str)
+	}
+	return nil
+}
+
+func (e StreamRole) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *StreamRole) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e StreamRole) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

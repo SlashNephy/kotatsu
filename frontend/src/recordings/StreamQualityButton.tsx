@@ -17,6 +17,8 @@ export type StreamQuality = {
   // streamType は PMT の stream_type、componentTag はストリーム識別記述子の component_tag (#827)。分からなければ null。
   readonly streamType?: number | null;
   readonly componentTag?: number | null;
+  // role は、PID の役割 (PAT、PMT、ECM、PCR、字幕、文字スーパー、データ放送など。#2789)。役割のない PID と、分からなければ null。
+  readonly role?: string | null;
 };
 
 const kindKeys = {
@@ -29,6 +31,31 @@ const kindKeys = {
 
 export const kindKey = (kind: string) =>
   Object.hasOwn(kindKeys, kind) ? kindKeys[kind as keyof typeof kindKeys] : kindKeys.UNKNOWN;
+
+const roleKeys = {
+  PAT: 'recordings.streamQuality.role.PAT',
+  CAT: 'recordings.streamQuality.role.CAT',
+  NIT: 'recordings.streamQuality.role.NIT',
+  SDT: 'recordings.streamQuality.role.SDT',
+  EIT: 'recordings.streamQuality.role.EIT',
+  RST: 'recordings.streamQuality.role.RST',
+  TOT: 'recordings.streamQuality.role.TOT',
+  SDTT: 'recordings.streamQuality.role.SDTT',
+  BIT: 'recordings.streamQuality.role.BIT',
+  CDT: 'recordings.streamQuality.role.CDT',
+  PMT: 'recordings.streamQuality.role.PMT',
+  ECM: 'recordings.streamQuality.role.ECM',
+  PCR: 'recordings.streamQuality.role.PCR',
+  CAPTION: 'recordings.streamQuality.role.CAPTION',
+  SUPERIMPOSE: 'recordings.streamQuality.role.SUPERIMPOSE',
+  DATA: 'recordings.streamQuality.role.DATA',
+} as const;
+
+// labelKey は、種類のカラムに出す文言のキー。役割が分かれば役割を、分からなければ種類を出す (#2789)。
+const labelKey = (stream: StreamQuality) =>
+  stream.role != null && Object.hasOwn(roleKeys, stream.role)
+    ? roleKeys[stream.role as keyof typeof roleKeys]
+    : kindKey(stream.kind);
 
 const count = (n: number) => n.toLocaleString('ja-JP');
 
@@ -103,7 +130,7 @@ export function StreamQualityButton({
                   <Table.Td ff="monospace">{hex(stream.pid, 4)}</Table.Td>
                   <Table.Td>
                     <Badge size="sm" variant="light" color="gray" tt="none">
-                      {t(kindKey(stream.kind))}
+                      {t(labelKey(stream))}
                     </Badge>
                   </Table.Td>
                   <Table.Td>{streamTypeName(stream.streamType ?? null) ?? '-'}</Table.Td>

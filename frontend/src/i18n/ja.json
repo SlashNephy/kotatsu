@@ -1368,6 +1368,24 @@
         "OTHER": "字幕・データ",
         "PSI": "番組情報",
         "UNKNOWN": "不明"
+      },
+      "role": {
+        "PAT": "PAT",
+        "CAT": "CAT",
+        "NIT": "NIT",
+        "SDT": "SDT",
+        "EIT": "EIT",
+        "RST": "RST",
+        "TOT": "TOT",
+        "SDTT": "SDTT",
+        "BIT": "BIT",
+        "CDT": "CDT",
+        "PMT": "PMT",
+        "ECM": "ECM",
+        "PCR": "PCR",
+        "CAPTION": "字幕",
+        "SUPERIMPOSE": "文字スーパー",
+        "DATA": "データ放送"
       }
     },
     "title": "録画",

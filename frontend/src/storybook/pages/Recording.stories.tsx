@@ -57,6 +57,33 @@ const stream = (drops: number, errors: number, scrambled = 0) => [
     streamType: 15,
     componentTag: 16,
   },
+  // 字幕・データと番組情報は、役割で分けて出す (#2789)。
+  { pid: 0x0000, kind: 'PSI', packets: 1_000, drops: 0, errors: 0, scrambled: 0, role: 'PAT' },
+  { pid: 0x0012, kind: 'PSI', packets: 5_000, drops: 0, errors: 0, scrambled: 0, role: 'EIT' },
+  { pid: 0x01f0, kind: 'PSI', packets: 1_000, drops: 0, errors: 0, scrambled: 0, role: 'PMT' },
+  {
+    pid: 0x0130,
+    kind: 'OTHER',
+    packets: 2_000,
+    drops: 0,
+    errors: 0,
+    scrambled: 0,
+    streamType: 6,
+    componentTag: 0x30,
+    role: 'CAPTION',
+  },
+  {
+    pid: 0x0140,
+    kind: 'OTHER',
+    packets: 20_000,
+    drops: 0,
+    errors: 0,
+    scrambled: 0,
+    streamType: 13,
+    componentTag: 0x40,
+    role: 'DATA',
+  },
+  { pid: 0x01ff, kind: 'UNKNOWN', packets: 3_000, drops: 0, errors: 0, scrambled: 0, role: 'PCR' },
 ];
 
 // 録画中。録りながら、受け取った量と速さを出す。

@@ -1416,6 +1416,24 @@
         "OTHER": "Captions and data",
         "PSI": "Program information",
         "UNKNOWN": "Unknown"
+      },
+      "role": {
+        "PAT": "PAT",
+        "CAT": "CAT",
+        "NIT": "NIT",
+        "SDT": "SDT",
+        "EIT": "EIT",
+        "RST": "RST",
+        "TOT": "TOT",
+        "SDTT": "SDTT",
+        "BIT": "BIT",
+        "CDT": "CDT",
+        "PMT": "PMT",
+        "ECM": "ECM",
+        "PCR": "PCR",
+        "CAPTION": "Captions",
+        "SUPERIMPOSE": "Superimpose",
+        "DATA": "Data broadcast"
       }
     },
     "title": "Recordings",
