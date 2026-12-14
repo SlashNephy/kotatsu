@@ -6,8 +6,8 @@ import (
 	"slices"
 )
 
-// StreamStructure は、録画した TS のストリームの構成 (#2790)。録画の解析のときに、録画ごとに JSON で記録する。
-// 構成は、録画の最後のセグメントを読み終えたときに、テーブルごとに最後に読んだもの。
+// StreamStructure は、録画した TS のストリームの構成 (#2790)。録画中にセグメントを閉じるときと、録画の解析のときに、録画ごとに JSON で記録する。
+// 構成は、最後のセグメントの終わりに、テーブルごとに最後に読んだもの。
 type StreamStructure struct {
 	// TransportStreamID は、PAT の transport_stream_id。読めなければ nil。
 	TransportStreamID *uint16 `json:"transportStreamId,omitempty"`
@@ -121,12 +121,16 @@ type StructureSITableParameter struct {
 type StructureCollector struct {
 	nit sections[*NIT]
 	sdt sections[*SDT]
-	bit sections[*BIT]
+	// bit は、original_network_id ごとの BIT。BIT は table_id が 1 つで、ネットワークを table_id_extension で分けるので、
+	// 1 つの TS で複数のネットワークの BIT が届くことがある (110 度 CS など)。
+	bit map[uint16]*sections[*BIT]
+	// sdtNetworkID は、最後に読んだ SDT[actual] の original_network_id。読んでいなければ nil。自ネットワークの BIT を選ぶのに使う。
+	sdtNetworkID *uint16
 }
 
 // NewStructureCollector は StructureCollector を作る。
 func NewStructureCollector() *StructureCollector {
-	return &StructureCollector{nit: newSections[*NIT](), sdt: newSections[*SDT](), bit: newSections[*BIT]()}
+	return &StructureCollector{nit: newSections[*NIT](), sdt: newSections[*SDT](), bit: map[uint16]*sections[*BIT]{}, sdtNetworkID: nil}
 }
 
 // OnNIT は、NIT[actual] のセクションを残す。NIT[other] は破棄する。
@@ -140,12 +144,18 @@ func (c *StructureCollector) OnNIT(nit *NIT) {
 func (c *StructureCollector) OnSDT(sdt *SDT) {
 	if sdt.Actual {
 		c.sdt.put(sdt.Version, sdt.SectionNumber, sdt)
+		c.sdtNetworkID = new(sdt.OriginalNetworkID)
 	}
 }
 
-// OnBIT は、BIT のセクションを残す。
+// OnBIT は、BIT のセクションを、original_network_id ごとに残す。
 func (c *StructureCollector) OnBIT(bit *BIT) {
-	c.bit.put(bit.Version, bit.SectionNumber, bit)
+	byNetwork, ok := c.bit[bit.OriginalNetworkID]
+	if !ok {
+		byNetwork = new(newSections[*BIT]())
+		c.bit[bit.OriginalNetworkID] = byNetwork
+	}
+	byNetwork.put(bit.Version, bit.SectionNumber, bit)
 }
 
 // Build は、stats の PAT と PMT と、残したテーブルから、ストリームの構成を作る。何も読めていなければ nil を返す。
@@ -226,8 +236,19 @@ func (c *StructureCollector) services() []*StructureService {
 	return services
 }
 
+// broadcaster は、自ネットワークの BIT を返す。SDT[actual] の original_network_id の BIT を選び、なければ、いちばん小さい
+// original_network_id の BIT を選ぶ。BIT を読めていなければ nil を返す。
 func (c *StructureCollector) broadcaster() *StructureBIT {
-	bits := c.bit.ordered()
+	if len(c.bit) == 0 {
+		return nil
+	}
+	networkID := slices.Min(slices.Collect(maps.Keys(c.bit)))
+	if c.sdtNetworkID != nil {
+		if _, ok := c.bit[*c.sdtNetworkID]; ok {
+			networkID = *c.sdtNetworkID
+		}
+	}
+	bits := c.bit[networkID].ordered()
 	if len(bits) == 0 {
 		return nil
 	}

@@ -14,7 +14,7 @@ const terrestrialFrequencyUnitsPerMHz = 7
 // 記録がなければ nil を返す。IsNode と同じく値のレシーバーにする。
 func (r Recording) StreamStructure() (*StreamStructure, error) {
 	var none *StreamStructure
-	if r.StreamStructureJSON == nil {
+	if len(r.StreamStructureJSON) == 0 {
 		return none, nil
 	}
 	var structure ts.StreamStructure

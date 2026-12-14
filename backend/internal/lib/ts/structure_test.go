@@ -112,3 +112,76 @@ func TestStructureCollector(t *testing.T) {
 		}, got)
 	})
 }
+
+// TestStructureCollectorBITSections は、BIT の SI 伝送パラメータ記述子の記述を、セクションのバッファからコピーして残すことを確認する (#2790)。
+// 同じ PID の次のセクションを組み立てると、前のセクションのバッファは上書きされる。
+func TestStructureCollectorBITSections(t *testing.T) {
+	t.Parallel()
+
+	// bitSection は、section_number が number で、NIT (0x40) の記述が description の SI 伝送パラメータ記述子を持つ BIT を作る。
+	bitSection := func(number byte, description byte) []byte {
+		return sectionOf(0xC4, 0x0004, 1, number, 1, withLength(descriptor(0xD7, 0x01, 0xEF, 0xCC, 0x40, 0x01, description)))
+	}
+	var cc byte
+	c := ts.NewStructureCollector()
+	analyzer := ts.NewAnalyzer(&ts.AnalyzerOptions{OnBIT: c.OnBIT})
+	for _, pkt := range psiPackets(0x0024, &cc, bitSection(0, 0x0A), bitSection(1, 0x0B)) {
+		_, err := analyzer.Write(pkt)
+		require.NoError(t, err)
+	}
+
+	got := c.Build(&ts.Stats{})
+	require.NotNil(t, got)
+	require.NotNil(t, got.Broadcaster)
+	descriptions := []string{}
+	for _, parameter := range got.Broadcaster.SIParameters {
+		for _, table := range parameter.Tables {
+			descriptions = append(descriptions, table.Description)
+		}
+	}
+	assert.Equal(t, []string{"0a", "0b"}, descriptions)
+}
+
+// TestStructureCollectorBITNetworks は、複数のネットワークの BIT が届いても混ぜず、自ネットワークの BIT を選ぶことを確認する (#2790)。
+func TestStructureCollectorBITNetworks(t *testing.T) {
+	t.Parallel()
+
+	bit := func(networkID uint16, version uint8, broadcasterID uint8) *ts.BIT {
+		return &ts.BIT{
+			OriginalNetworkID: networkID, Version: version, SIParameters: []*ts.SIParameter{},
+			Broadcasters: []*ts.Broadcaster{{ID: broadcasterID, SIParameters: []*ts.SIParameter{}}},
+		}
+	}
+	tests := []struct {
+		name string
+		// sdtNetworkID は、SDT[actual] の original_network_id。0 なら SDT を読ませない。
+		sdtNetworkID uint16
+		want         uint16
+		// wantBroadcaster は、選んだ BIT のブロードキャスタ。テストの BIT は、original_network_id と同じ broadcaster_id にする。
+		wantBroadcaster uint8
+	}{
+		{name: "SDT[actual] の original_network_id の BIT を選ぶ", sdtNetworkID: 7, want: 7, wantBroadcaster: 7},
+		{name: "SDT を読めなければ、いちばん小さい original_network_id の BIT を選ぶ", sdtNetworkID: 0, want: 6, wantBroadcaster: 6},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := ts.NewStructureCollector()
+			// バージョンの違う 2 つのネットワークの BIT を交互に読んでも、互いのセクションを破棄しない。
+			c.OnBIT(bit(6, 1, 6))
+			c.OnBIT(bit(7, 3, 7))
+			c.OnBIT(bit(6, 1, 6))
+			if tt.sdtNetworkID != 0 {
+				c.OnSDT(&ts.SDT{Actual: true, OriginalNetworkID: tt.sdtNetworkID, Services: []*ts.SDTService{}})
+			}
+
+			got := c.Build(&ts.Stats{})
+			require.NotNil(t, got)
+			require.NotNil(t, got.Broadcaster)
+			assert.Equal(t, tt.want, got.Broadcaster.OriginalNetworkID)
+			require.Len(t, got.Broadcaster.Broadcasters, 1)
+			assert.Equal(t, tt.wantBroadcaster, got.Broadcaster.Broadcasters[0].ID)
+		})
+	}
+}

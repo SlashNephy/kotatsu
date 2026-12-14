@@ -1400,7 +1400,7 @@
     "streamStructure": {
       "open": "Stream structure",
       "title": "Stream structure",
-      "description": "PSI/SI tables as read at the end of the last segment when the recording was analyzed. Changes during the program are not shown",
+      "description": "PSI/SI tables as last read at the end of the last segment. Changes during the program are not shown",
       "services": "Services",
       "network": "Network",
       "broadcaster": "Broadcasters",

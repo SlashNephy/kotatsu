@@ -82,6 +82,13 @@ func TestParseNIT(t *testing.T) {
 	assert.Equal(t, &ts.TerrestrialDelivery{AreaCode: 0x5A5, GuardInterval: 2, TransmissionMode: 2, Frequencies: []uint16{3313, 3327}},
 		nit.TransportStreams[2].Terrestrial)
 
+	// 地上分配システム記述子が短いか、周波数の途中で切れていれば、NIT を破棄する。
+	for _, broken := range [][]byte{descriptor(0xFA, 0x5A), descriptor(0xFA, 0x5A, 0x5A, 0x0C)} {
+		body := append(withLength(nil), withLength(stream(0x7FE0, broken))...)
+		_, ok := ts.ParseNITForTest(sectionOf(0x40, 4, 0, 0, 0, body))
+		assert.False(t, ok)
+	}
+
 	// NIT[other] も読む。
 	other, ok := ts.ParseNITForTest(sectionOf(0x41, 6, 0, 0, 0, append(withLength(nil), withLength(nil)...)))
 	require.True(t, ok)

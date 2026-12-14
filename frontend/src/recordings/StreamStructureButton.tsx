@@ -192,6 +192,19 @@ function Services({ structure }: { structure: StreamStructure }) {
         const program = structure.programs.find((p) => p.number === number);
         const service = structure.services.find((s) => s.serviceId === number);
 
+        // details は、名前の下に並べる、事業者、種別、PMT、PCR、CA 記述子。どれもなければ行を出さない。
+        const details = [
+          service?.providerName &&
+            t('recordings.streamStructure.provider', { name: service.providerName }),
+          service?.serviceType != null &&
+            t('recordings.streamStructure.serviceType', { type: hex(service.serviceType, 2) }),
+          program && `PMT ${hex(program.pmtPid, 4)}`,
+          program && `PCR ${hex(program.pcrPid, 4)}`,
+          ...(program?.cas.map(
+            (ca) => `CA_system_id ${hex(ca.systemId, 4)} → CA_PID ${hex(ca.pid, 4)}`,
+          ) ?? []),
+        ].filter(Boolean);
+
         return (
           <Stack key={number} gap={4}>
             <Group gap="xs">
@@ -207,23 +220,11 @@ function Services({ structure }: { structure: StreamStructure }) {
                 </Badge>
               )}
             </Group>
-            <Text size="sm" c="dimmed">
-              {[
-                service?.providerName &&
-                  t('recordings.streamStructure.provider', { name: service.providerName }),
-                service?.serviceType != null &&
-                  t('recordings.streamStructure.serviceType', {
-                    type: hex(service.serviceType, 2),
-                  }),
-                program && `PMT ${hex(program.pmtPid, 4)}`,
-                program && `PCR ${hex(program.pcrPid, 4)}`,
-                ...(program?.cas.map(
-                  (ca) => `CA_system_id ${hex(ca.systemId, 4)} → CA_PID ${hex(ca.pid, 4)}`,
-                ) ?? []),
-              ]
-                .filter(Boolean)
-                .join(' / ')}
-            </Text>
+            {details.length > 0 && (
+              <Text size="sm" c="dimmed">
+                {details.join(' / ')}
+              </Text>
+            )}
             {program && program.streams.length > 0 && (
               <DataTable fz="sm" verticalSpacing={4}>
                 <Table.Thead>

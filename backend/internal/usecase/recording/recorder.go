@@ -1069,7 +1069,7 @@ type segment struct {
 	samples  qualitySamples
 	excluded qualityCounts
 	// structure は、セグメントで読んだ NIT、SDT、BIT (#2790)。閉じるときに、PAT と PMT と合わせて、録画のストリームの構成にする。
-	// タイムシフトのバッファから書いたセグメントなど、集めていなければ nil。
+	// 集めていなければ nil。
 	structure *ts.StructureCollector
 }
 

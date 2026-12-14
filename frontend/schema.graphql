@@ -5069,7 +5069,7 @@ type Recording implements Node {
   """
   streamQuality: [StreamQuality!]!
   """
-  録画した TS のストリームの構成 (#2790)。録画の解析のときに、最後のセグメントを読み終えたときの構成を記録する。解析する前の録画と、構成を読めなかった録画では null。
+  録画した TS のストリームの構成 (#2790)。録画中にセグメントを閉じるたびに、そのセグメントの終わりの構成で書き直し、録画の解析でも書き直す。記録する前に録った録画と、構成を読めなかった録画では null。
   """
   streamStructure: StreamStructure
   gaps: [RecordingGap!]!

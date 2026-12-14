@@ -1,6 +1,9 @@
 package ts
 
-import "time"
+import (
+	"bytes"
+	"time"
+)
 
 // BIT (Broadcaster Information Table、ARIB STD-B10 第 2 部 5.2.13) (#2790)。
 // ネットワークのブロードキャスタと、SI 伝送パラメータ記述子 (SI のテーブルごとの送出の周期など) を読む。
@@ -128,7 +131,8 @@ func parseSIParameter(data []byte) (*SIParameter, bool) {
 		if len(rest) < 2 || len(rest) < 2+int(rest[1]) {
 			return nil, false
 		}
-		parameter.Tables = append(parameter.Tables, &SITableParameter{TableID: rest[0], Description: rest[2 : 2+int(rest[1])]})
+		// セクションのバッファは、次のセクションで上書きされるので、記述はコピーして持つ。
+		parameter.Tables = append(parameter.Tables, &SITableParameter{TableID: rest[0], Description: bytes.Clone(rest[2 : 2+int(rest[1])])})
 		rest = rest[2+int(rest[1]):]
 	}
 

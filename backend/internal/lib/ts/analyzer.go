@@ -388,8 +388,8 @@ func (a *Analyzer) probeVideoFormat(pkt *packet) {
 	}
 }
 
-// handlePSI は、PAT、PMT、EIT と、OnTOT があれば TOT、OnLogo があれば CDT、OnNIT があれば NIT、OnSDT があれば SDT の
-// パケットからセクションを組み立てて読む。
+// handlePSI は、PAT、PMT、EIT と、OnTOT があれば TOT、OnLogo があれば CDT、OnNIT があれば NIT、OnSDT があれば SDT、
+// OnBIT があれば BIT のパケットからセクションを組み立てて読む。
 func (a *Analyzer) handlePSI(pkt *packet, dropped bool) {
 	pid := pkt.pid
 	if !a.readsPSI(pid) {

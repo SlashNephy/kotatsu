@@ -38,7 +38,7 @@ type Recording struct {
 	// ScrambleWarning は、スクランブルされたまま録れたという警告のマーク (設計書 5.5)。状態とは別に持つ。
 	ScrambleWarning bool
 	Gaps            []byte
-	// StreamStructure は、録画した TS のストリームの構成の JSON (ts.StreamStructure、#2790)。解析する前と、読めなかった録画では nil。
+	// StreamStructure は、録画した TS のストリームの構成の JSON (ts.StreamStructure、#2790)。記録する前に録った録画と、読めなかった録画では nil。
 	StreamStructure    []byte
 	Audios             []byte
 	VideoResolution    *string

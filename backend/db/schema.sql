@@ -1046,8 +1046,8 @@ CREATE TABLE recordings (
   scramble_warning boolean NOT NULL DEFAULT false,
   -- 途切れた区間 (設計書 5.2)。[{"from": ..., "to": ...}] の形で、ストリームを開き直すまでの間を記録する。
   gaps jsonb NOT NULL DEFAULT '[]',
-  -- 録画した TS のストリームの構成 (設計書 6.1、#2790)。録画の解析のときに、最後のセグメントを読み終えたときの構成を書く。
-  -- 解析する前の録画と、構成を読めなかった録画は NULL。
+  -- 録画した TS のストリームの構成 (設計書 5.3、#2790)。録画中にセグメントを閉じるたびに書き直し、録画の解析でも書き直す。
+  -- 記録する前に録った録画と、構成を読めなかった録画は NULL。
   stream_structure jsonb,
   -- 録画を始めたときの番組の音声の構成 (programs.audios のコピー)。時刻予約や、番組がないときは空にする。
   audios jsonb NOT NULL DEFAULT '[]',
