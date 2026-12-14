@@ -111,6 +111,7 @@ import {
 } from './playerShell';
 import { useDataBroadcastFeature } from './useDataBroadcastFeature';
 import { useEventRelay } from './useEventRelay';
+import { useRefreshOnMissing } from './useRefreshOnMissing';
 import { useWatchMini } from './WatchHost';
 import { EventRelayAlert, EventRelayOverlay } from './EventRelayNotice';
 
@@ -531,6 +532,9 @@ export function LivePlayer({ source }: { source: LiveSource }) {
         null);
   // 放送中の番組がなければ、EPG が変わったときにも読み直す。イベントリレーの引き継ぎ先の番組は、移った時点で初めて EPG に出ることがあり、
   // 切り替えた直後に読んだ番組には、まだないからである (#2791)。
+  // 放送中の番組がなくなったときも、すぐに読み直す。ほかの画面が読み直した番組で、放送中の番組の終了時刻が縮むことがある。その変化は
+  // EPG の変化より後に届くので、EPG の変化のときにはまだ番組があり、読み直さずに 1 分待っていた (#2813)。
+  useRefreshOnMissing(program === null, range.now, onProgramEnd);
   const epg = useDataChanges(['EPG']);
   const seenEpg = useRef(epg);
   useEffect(() => {
