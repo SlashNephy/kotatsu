@@ -129,7 +129,12 @@ export function usePlayerShell(): PlayerShell {
   // ブラウザに音ありの自動再生を拒否されたら、映像の真ん中に再生ボタンを出す。
   const autoplay = useAutoplayBlocked(media);
   const videoLoading = useVideoLoading(media);
-  const fullscreen = useFullscreen(playerBoxRef, useWatchFullscreenTarget());
+  // プレイヤーを別のウィンドウに移している間は、そのウィンドウの全画面を見る。
+  const fullscreen = useFullscreen(
+    playerBoxRef,
+    useWatchFullscreenTarget(),
+    pip.window?.document ?? document,
+  );
   const overlaid = fullscreen.active || pip.container !== null;
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // ショートカットの一覧を見ている間は、操作バーとカーソルを隠さない。

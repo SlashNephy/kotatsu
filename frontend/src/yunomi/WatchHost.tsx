@@ -175,6 +175,17 @@ function WatchFrame({
   mini: boolean;
 }) {
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
+  // 全画面のまま画面を離れて小さなプレイヤーになったら、全画面を抜ける。小さなプレイヤーの操作は、全画面では隠れて押せない。
+  useEffect(() => {
+    if (!mini || frame === null) {
+      return;
+    }
+    const doc = frame.ownerDocument;
+    const element = doc.fullscreenElement;
+    if (element != null && frame.contains(element)) {
+      void doc.exitFullscreen().catch(() => {});
+    }
+  }, [mini, frame]);
 
   return (
     <WatchMiniContext value={mini}>

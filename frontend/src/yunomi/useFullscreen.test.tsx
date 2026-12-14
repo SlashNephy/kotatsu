@@ -128,3 +128,22 @@ describe('useFullscreen の全画面にする要素 (#2812)', () => {
     expect(unlock).not.toHaveBeenCalled();
   });
 });
+
+describe('useFullscreen の別のウィンドウ (#2812)', () => {
+  test('プレイヤーを移したウィンドウの全画面を見る', () => {
+    const other = document.implementation.createHTMLDocument('pip');
+    let otherFullscreen: Element | null = null;
+    Object.defineProperty(other, 'fullscreenElement', {
+      configurable: true,
+      get: () => otherFullscreen,
+    });
+    const { result } = renderHook(() => useFullscreen({ current: null }, null, other));
+    expect(result.current.active).toBe(false);
+
+    act(() => {
+      otherFullscreen = other.createElement('div');
+      other.dispatchEvent(new Event('fullscreenchange'));
+    });
+    expect(result.current.active).toBe(true);
+  });
+});

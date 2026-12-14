@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useSyncExternalStore, type RefObject } from 'react';
 
 import { loadFullscreenLandscape, lockLandscape, unlockOrientation } from './landscapeLock';
 import { browserStorage } from './volume';
@@ -8,37 +8,44 @@ import { browserStorage } from './volume';
 // 要素ごと消えて全画面が解けるからである (#2812)。外枠がないとき (視聴の画面のホストの外) と、プレイヤーを別のウィンドウに
 // 移しているとき (外枠と文書が違う) は、プレイヤーの要素を全画面にする。
 // 端末の設定で選んでいれば、全画面にしたら横向きに固定し、全画面を抜けたら戻す (#1599)。
+// doc は、プレイヤーがある文書。プレイヤーを別のウィンドウに移している間は、そのウィンドウの文書を渡す。
 export function useFullscreen(
   boxRef: RefObject<HTMLElement | null>,
   target: HTMLElement | null = null,
+  doc: Document = document,
 ): {
   active: boolean;
   toggle: () => void;
 } {
-  // 局を替えて作り直したプレイヤーは、全画面のまま描き始めるので、今の文書の状態から始める。
-  const [active, setActive] = useState(() => document.fullscreenElement != null);
+  // 全画面かは、文書から読む。局を替えて作り直したプレイヤーも、全画面のまま描き始め、描いてから見張り始めるまでの変化も取りこぼさない。
+  const active = useSyncExternalStore(
+    (onChange) => {
+      doc.addEventListener('fullscreenchange', onChange);
+
+      return () => doc.removeEventListener('fullscreenchange', onChange);
+    },
+    () => doc.fullscreenElement != null,
+  );
 
   useEffect(() => {
+    // 戻るボタンや Esc で抜けたときも、固定した向きを戻す。
     const update = () => {
-      const fullscreen = document.fullscreenElement !== null;
-      setActive(fullscreen);
-      // 戻るボタンや Esc で抜けたときも、固定した向きを戻す。
-      if (!fullscreen) {
+      if (doc.fullscreenElement == null) {
         unlockOrientation();
       }
     };
-    document.addEventListener('fullscreenchange', update);
+    doc.addEventListener('fullscreenchange', update);
 
     return () => {
-      document.removeEventListener('fullscreenchange', update);
+      doc.removeEventListener('fullscreenchange', update);
       // 全画面のまま画面を離れても (スリープタイマーで一覧へ戻るなど)、固定した向きを残さない。
       // 局を替えてプレイヤーを作り直すときは、外枠が全画面のまま残るので、固定も残す。
-      const element = document.fullscreenElement;
+      const element = doc.fullscreenElement;
       if (element == null || !element.isConnected) {
         unlockOrientation();
       }
     };
-  }, []);
+  }, [doc]);
 
   return {
     active,
