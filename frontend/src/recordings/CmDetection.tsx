@@ -39,9 +39,12 @@ export function cmDetectionActive(state: CmDetectionValue['state']): boolean {
   return state === 'QUEUED' || state === 'RUNNING';
 }
 
-// useCmDetectionPoll は、active の間、cmPollInterval ごとに増える数と、すぐに増やす関数を返す。
+// useCmDetectionPoll は、active の間、interval (既定は cmPollInterval) ごとに増える数と、すぐに増やす関数を返す。
 // 数は query の fetchKey に混ぜて、読み直させる。見分けを頼んだ直後は、関数を呼んで、変更の通知を待たずに読み直す。
-export function useCmDetectionPoll(active: boolean): [number, () => void] {
+export function useCmDetectionPoll(
+  active: boolean,
+  interval = cmPollInterval,
+): [number, () => void] {
   const [poll, setPoll] = useState(0);
   const refresh = () => startTransition(() => setPoll((value) => value + 1));
   useEffect(() => {
@@ -50,11 +53,11 @@ export function useCmDetectionPoll(active: boolean): [number, () => void] {
     }
     const timer = window.setInterval(
       () => startTransition(() => setPoll((value) => value + 1)),
-      cmPollInterval,
+      interval,
     );
 
     return () => window.clearInterval(timer);
-  }, [active]);
+  }, [active, interval]);
 
   return [poll, refresh];
 }

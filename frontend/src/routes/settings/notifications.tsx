@@ -7,7 +7,13 @@ import { graphql, useMutation } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import type { PayloadError, RecordSourceSelectorProxy } from 'relay-runtime';
 
-import { ErrorBoundary, PageLoader, useDocumentTitle, DataTable } from '../../futon';
+import {
+  ErrorBoundary,
+  PageLoader,
+  useDocumentTitle,
+  DataTable,
+  PageBreadcrumbs,
+} from '../../futon';
 import {
   currentSubscription,
   PushPermissionError,
@@ -35,9 +41,15 @@ function NotificationSettingsPage() {
 
   return (
     <Stack gap="sm">
-      <Anchor component={Link} to="/notifications" size="sm">
-        {t('notifications.back')}
-      </Anchor>
+      <PageBreadcrumbs
+        items={[
+          {
+            label: t('nav.notifications'),
+            renderRoot: (props) => <Link {...props} to="/notifications" />,
+          },
+          { label: t('notifications.settingsTitle') },
+        ]}
+      />
       <Title order={2}>{t('notifications.settingsTitle')}</Title>
       <ErrorBoundary
         fallback={(error) =>

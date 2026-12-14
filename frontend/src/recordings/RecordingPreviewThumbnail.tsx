@@ -1,6 +1,8 @@
-import { AspectRatio, Box, Progress } from '@mantine/core';
+import { AspectRatio, Box, Group, Progress, Text } from '@mantine/core';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
+import { RecordingDot } from './RecordingStateBadge';
 import { RecordingThumbnail } from './RecordingThumbnail';
 import { framePosition, type FramePosition } from './previewFrame';
 import { usePreviewSlideshow } from './usePreviewSlideshow';
@@ -14,16 +16,21 @@ type Props = {
   watchFrame?: (FramePosition & { url: string }) | null;
   // progress は、どこまで見たかの割合 (0〜1)。見ていなければ null。
   progress: number | null;
+  // recording は、録画中かどうか。録画中なら、左上に録画中と重ね、下端のバーは progress を録った割合として赤で示す。
+  recording?: boolean;
 };
 
 // RecordingPreviewThumbnail は、録画の 16:9 のサムネイル。マウスを乗せている間はプレビュー画像のフレームを順に見せ、
 // 再生したことがあれば、どこまで見たかを下端のバーで示す。ホームと録画の一覧のカード、録画の詳細で使う。
+// 録画中と渡されれば、左上に録画中と重ね、下端のバーで録った割合を示す。
 export function RecordingPreviewThumbnail({
   thumbnailUrl,
   previewUrl,
   watchFrame,
   progress,
+  recording = false,
 }: Props) {
+  const { t } = useTranslation();
   const [hovered, setHovered] = useState(false);
   const slide = usePreviewSlideshow(previewUrl, hovered);
   // マウスを乗せている間はフレームを順に見せ、そうでなければ、前回見た位置のフレームを見せる。
@@ -57,14 +64,31 @@ export function RecordingPreviewThumbnail({
           }}
         />
       )}
-      {/* 再生したことがあれば、どこまで見たかを、サムネイルの下端に細いバーで示す。 */}
+      {recording && (
+        <Group
+          gap={6}
+          pos="absolute"
+          top={8}
+          left={8}
+          px={8}
+          py={2}
+          wrap="nowrap"
+          style={{ background: 'rgb(0 0 0 / 0.6)', borderRadius: 'var(--mantine-radius-xl)' }}
+        >
+          <RecordingDot />
+          <Text size="xs" fw={700} c="white">
+            {t('recordings.state.RECORDING')}
+          </Text>
+        </Group>
+      )}
+      {/* 再生したことがあれば、どこまで見たかを、サムネイルの下端に細いバーで示す。録画中は録った割合を示す。 */}
       {/* 見た目の手がかりなので、読み上げない。読ませると、カードのリンクの名前に割合の数字が混ざる。 */}
       {progress !== null && (
         <Progress
           value={progress * 100}
           size={4}
           radius={0}
-          color="mikan"
+          color={recording ? 'red' : 'mikan'}
           aria-hidden
           pos="absolute"
           bottom={0}

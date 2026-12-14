@@ -15,6 +15,7 @@ import {
   toHalfWidth,
   useDocumentTitle,
   zonedFormat,
+  PageBreadcrumbs,
 } from '../../futon';
 import { channelWeekColumns, channelWeekDays, type ChannelDay } from '../../guide/channelWeek';
 import { GuideGrid } from '../../guide/GuideGrid';
@@ -54,9 +55,12 @@ function ChannelGuidePage() {
 
   return (
     <Stack gap="sm">
-      <Anchor component={Link} to="/guide" size="sm">
-        {t('guide.channel.back')}
-      </Anchor>
+      <PageBreadcrumbs
+        items={[
+          { label: t('nav.guide'), renderRoot: (props) => <Link {...props} to="/guide" /> },
+          { label: t('guide.channel.title') },
+        ]}
+      />
       {/* 同じルートのまま別のチャンネルへ移ったときは、前のチャンネルのエラーを残さず読み直す (#1453)。 */}
       <ErrorBoundary
         resetKey={serviceId}

@@ -1,4 +1,4 @@
-import { Button, Group, Text, TextInput } from '@mantine/core';
+import { Box, Button, Group, Text, TextInput } from '@mantine/core';
 import { Send } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,15 +9,13 @@ type Props = {
   channelName: string;
   status: SessionStatus | null;
   onPost: (text: string) => Promise<void>;
-  // force は、実況の勢い (1 分あたりのコメントの数。#490)。まだ数えていなければ null。
-  force?: number | null;
 };
 
 // maxLength は、投稿できるコメントの長さの上限。ニコニコ実況と同じにする。
 const maxLength = 75;
 
-// JikkyoPanel は、実況のつながり具合と、コメントを投稿する欄 (設計書 7.4)。
-export function JikkyoPanel({ channelName, status, onPost, force = null }: Props) {
+// JikkyoPanel は、実況のコメントを投稿する欄 (設計書 7.4)。つながり具合と勢いは JikkyoStatusBar に出す。
+export function JikkyoPanel({ channelName, status, onPost }: Props) {
   const { t } = useTranslation();
   const [text, setText] = useState('');
   const [posting, setPosting] = useState(false);
@@ -73,21 +71,56 @@ export function JikkyoPanel({ channelName, status, onPost, force = null }: Props
           {t('jikkyo.post')}
         </Button>
       </Group>
-      {/* つながっている間は、コメントが流れるのを見れば分かるので、何も出さない。 */}
-      {!connected && (
-        <Text size="xs" c="dimmed" mt={4} role="status">
-          {status === null || status.kind === 'connecting'
-            ? t('jikkyo.connecting')
-            : t('jikkyo.disconnected', {
-                seconds: status.kind === 'disconnected' ? status.retryIn : 0,
-              })}
+    </form>
+  );
+}
+
+type StatusBarProps = {
+  // channelId は、つないでいる実況のチャンネル (jk4 など)。
+  channelId: string;
+  status: SessionStatus | null;
+  // force は、実況の勢い (1 分あたりのコメントの数。#490)。まだ数えていなければ null。
+  force: number | null;
+};
+
+// statusBarHeight は、JikkyoStatusBar の高さ。状態が変わっても高さを変えず、下の一覧と投稿の欄を動かさない。
+export const statusBarHeight = 28;
+
+// JikkyoStatusBar は、実況のコメントの一覧の上に置く行。左につないでいるチャンネルとつながり具合を、右に勢いを出す。
+export function JikkyoStatusBar({ channelId, status, force }: StatusBarProps) {
+  const { t } = useTranslation();
+  const connected = status?.kind === 'connected';
+  const color = connected
+    ? 'var(--mantine-color-green-6)'
+    : status?.kind === 'disconnected'
+      ? 'var(--mantine-color-red-6)'
+      : 'var(--mantine-color-gray-5)';
+
+  return (
+    <Group h={statusBarHeight} px="xs" gap="xs" justify="space-between" wrap="nowrap">
+      <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }} role="status">
+        <Box
+          w={8}
+          h={8}
+          style={{ borderRadius: '50%', backgroundColor: color, flexShrink: 0 }}
+          aria-hidden
+        />
+        <Text size="xs" fw={700} style={{ flexShrink: 0 }}>
+          {t('jikkyo.status.channel', { channel: channelId })}
         </Text>
-      )}
+        <Text size="xs" c="dimmed" truncate>
+          {status === null || status.kind === 'connecting'
+            ? t('jikkyo.status.connecting')
+            : status.kind === 'connected'
+              ? t('jikkyo.status.connected')
+              : t('jikkyo.status.disconnected', { seconds: status.retryIn })}
+        </Text>
+      </Group>
       {connected && force !== null && (
-        <Text size="xs" c="dimmed" mt={4} title={t('jikkyo.forceHelp')}>
+        <Text size="xs" c="dimmed" title={t('jikkyo.forceHelp')} style={{ flexShrink: 0 }}>
           {t('jikkyo.force', { count: force })}
         </Text>
       )}
-    </form>
+    </Group>
   );
 }

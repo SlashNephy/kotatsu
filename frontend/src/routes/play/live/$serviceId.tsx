@@ -1,15 +1,16 @@
-import { Alert, Anchor, Stack } from '@mantine/core';
+import { Alert, Anchor } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { startTransition, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../../relay/useLazyLoadQuery';
 
-import { ErrorBoundary, PageLoader } from '../../../futon';
+import { ErrorBoundary, PageLoader, PageBreadcrumbs } from '../../../futon';
 import { graphQLErrorDetails, isUnauthenticated } from '../../../relay/environment';
 import type { ServiceIdLiveQuery } from './__generated__/ServiceIdLiveQuery.graphql';
 import type { ServiceIdRecordingsQuery } from './__generated__/ServiceIdRecordingsQuery.graphql';
 import { useHostedWatch, useWatchMini } from '../../../yunomi/WatchHost';
+import { WatchPage } from '../../../yunomi/WatchLayout';
 import { readableParams } from '../../../futon/readableId';
 import { LivePlayer } from '../../../yunomi/LivePlayer';
 
@@ -57,12 +58,18 @@ function LiveServiceWatch({ serviceId }: { serviceId: string }) {
   const refresh = () => startTransition(() => setRange(liveRange(Date.now())));
 
   return (
-    <Stack gap="sm">
-      {!mini && (
-        <Anchor component={Link} to="/live" size="sm">
-          {t('live.back')}
-        </Anchor>
-      )}
+    <WatchPage
+      header={
+        mini ? undefined : (
+          <PageBreadcrumbs
+            items={[
+              { label: t('nav.live'), renderRoot: (props) => <Link {...props} to="/live" /> },
+              { label: t('live.watch') },
+            ]}
+          />
+        )
+      }
+    >
       {/* 同じルートのまま別のサービスへ移ったときは、前のサービスのエラーを残さず読み直す (#1453)。 */}
       <ErrorBoundary
         resetKey={serviceId}
@@ -86,7 +93,7 @@ function LiveServiceWatch({ serviceId }: { serviceId: string }) {
           <Live key={serviceId} serviceId={serviceId} range={range} onProgramEnd={refresh} />
         </Suspense>
       </ErrorBoundary>
-    </Stack>
+    </WatchPage>
   );
 }
 

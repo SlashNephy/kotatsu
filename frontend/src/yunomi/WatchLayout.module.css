@@ -10,6 +10,7 @@
   grid-template-areas:
     'player'
     'info'
+    'panel'
     'side';
   gap: var(--mantine-spacing-md);
   /* 親は縦に並べる flex なので、左右の auto の余白で縮まないよう、幅を明示する。 */
@@ -20,28 +21,70 @@
 @media (min-width: 62em) {
   /* 広い画面で右のカラムがなければ、並び全体を、映像が画面の高さに収まる幅までにして中央に置く。映像はその幅いっぱいに広げる。 */
   .layout {
-    max-width: calc((100dvh - 280px) * 16 / 9);
+    max-width: var(--watch-solo-max-width);
   }
 
-  /* 右のカラムがあれば、YouTube と同じく、映像の横に置く。右のカラムは、映像と番組の情報の 2 行にまたがる。 */
+  /* 右のカラムがあれば、YouTube と同じく、映像の横に置く。右のカラムの枠は映像の横に、一覧は番組の情報の横に置く。 */
   /* 並び全体は、映像の幅の上限に、右のカラムと間を足した幅までにする。 */
   .layout[data-side] {
-    --watch-comments-height: 420px;
+    /* 枠の中の一覧は枠の残りの高さいっぱいに広げる。 */
+    --watch-comments-height: 100%;
     --player-max-width: min(100%, calc((100dvh - 280px) * 16 / 9));
     grid-template-columns: minmax(0, 1fr) var(--watch-side-width);
     grid-template-areas:
-      'player side'
+      'player panel'
       'info side';
     grid-template-rows: auto 1fr;
-    max-width: max(
-      var(--layout-width),
-      calc((100dvh - 280px) * 16 / 9 + var(--watch-side-width) + var(--mantine-spacing-md))
-    );
+    max-width: var(--watch-side-max-width);
+  }
+
+  /* 視聴の画面の上端の行 (パンくず) は並びと同じ幅にして、映像の左端にそろえる。 */
+  .page:has(.layout:not([data-side])) .pageHeader {
+    max-width: var(--watch-solo-max-width);
+  }
+
+  .page:has(.layout[data-side]) .pageHeader {
+    max-width: var(--watch-side-max-width);
+  }
+
+  /* 視聴の画面を大きく描いている間は、アプリのヘッダーも並びと同じ幅にして、本文と左右の端をそろえる。 */
+  /* ヘッダーは左右に余白 (md) を持つので、その分を足す。小さなプレイヤーの間はヘッダーをほかの画面のままにする。 */
+  :global(body):has(.layout:not([data-side], [data-mini])) :global([data-app-header]) {
+    max-width: calc(var(--watch-solo-max-width) + 2 * var(--mantine-spacing-md));
+  }
+
+  :global(body):has(.layout[data-side]) :global([data-app-header]) {
+    max-width: calc(var(--watch-side-max-width) + 2 * var(--mantine-spacing-md));
+  }
+
+  /* 右のカラムの枠は映像の行の高さに合わせる。枠の内容の高さで行を伸ばさないよう、大きさを内容から切り離す。 */
+  .layout[data-side] .panel {
+    contain: size;
+    display: flex;
+    flex-direction: column;
   }
 }
 
 :root {
   --watch-side-width: 400px;
+  /* 広い画面での並び全体の幅の上限。右のカラムがなければ映像が画面の高さに収まる幅、あれば右のカラムと間を足した幅。 */
+  --watch-solo-max-width: calc((100dvh - 280px) * 16 / 9);
+  --watch-side-max-width: max(
+    var(--layout-width),
+    calc(var(--watch-solo-max-width) + var(--watch-side-width) + var(--mantine-spacing-md))
+  );
+}
+
+/* 視聴の画面の全体。上端の行と並びを縦に置く。 */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-sm);
+}
+
+.pageHeader {
+  width: 100%;
+  margin-inline: auto;
 }
 
 .player {
@@ -54,6 +97,16 @@
   min-width: 0;
 }
 
+.panel {
+  grid-area: panel;
+  min-width: 0;
+}
+
+/* 右のカラムの枠の一覧は端までスクロールしてもページをスクロールさせない。 */
+.panel :global(.mantine-ScrollArea-viewport) {
+  overscroll-behavior: contain;
+}
+
 .side {
   grid-area: side;
   min-width: 0;
@@ -64,4 +117,23 @@
   --player-max-width: 100%;
   display: block;
   max-width: none;
+}
+
+/* 番組の説明のカード。YouTube と同じく、背景の色で囲む。 */
+.description {
+  width: 100%;
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  border-radius: var(--mantine-radius-md);
+  background-color: light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-6));
+}
+
+/* 畳んでいて開けるカードはどこを押しても開く。 */
+.description[data-expandable] {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .description[data-expandable]:hover {
+    background-color: light-dark(var(--mantine-color-gray-2), var(--mantine-color-dark-5));
+  }
 }

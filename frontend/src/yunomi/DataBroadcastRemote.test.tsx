@@ -102,6 +102,27 @@ describe('DataBroadcastRemote', () => {
     expect(onPress).toHaveBeenCalledExactlyOnceWith(1);
   });
 
+  test('データ放送を出していなければ、d ボタンだけを押せ、押すと d を送る', async () => {
+    const onPress = vi.fn();
+    render(
+      <MantineProvider theme={theme}>
+        <DataBroadcastRemote
+          shown={false}
+          state="off"
+          receiving={false}
+          keyGroups={allGroups}
+          onPress={onPress}
+        />
+      </MantineProvider>,
+    );
+
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '決定' }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '数字 1' }).disabled).toBe(true);
+    expect(screen.getByText('データ放送を出していません。d ボタンで出します')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'dボタン' }));
+    expect(onPress).toHaveBeenCalledExactlyOnceWith(20);
+  });
+
   // 受け取っている間の通知は、映像の右下に出すので、リモコンには出さない。
   test('受け取っている間は、ボタンを押せない', () => {
     renderRemote('loading');
@@ -127,10 +148,9 @@ describe('DataBroadcastRemote', () => {
     { button: '数字 9', want: 14 },
     { button: '数字 12', want: 17 },
     { button: '数字 0', want: 5 },
-  ])('数字を開いて $button を押すと、web-bml のキー $want を送る', async ({ button, want }) => {
+  ])('数字の $button を押すと、web-bml のキー $want を送る', async ({ button, want }) => {
     const onPress = renderRemote('shown');
 
-    await userEvent.click(screen.getByRole('button', { name: '数字' }));
     await userEvent.click(screen.getByRole('button', { name: button }));
 
     expect(onPress).toHaveBeenCalledExactlyOnceWith(want);
@@ -156,7 +176,6 @@ describe('DataBroadcastRemote', () => {
     '$name',
     async ({ groups, enabled }) => {
       renderRemote('shown', false, new Set(groups));
-      await userEvent.click(screen.getByRole('button', { name: '数字' }));
 
       for (const [button, want] of Object.entries(enabled)) {
         expect(screen.getByRole<HTMLButtonElement>('button', { name: button }).disabled).toBe(

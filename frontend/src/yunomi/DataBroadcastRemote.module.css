@@ -1,0 +1,10 @@
+/* 十字キー。決定を真ん中に置き、上下左右のボタンで囲む。 */
+.cross {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-areas:
+    '. up .'
+    'left enter right'
+    '. down .';
+  gap: 6px;
+}

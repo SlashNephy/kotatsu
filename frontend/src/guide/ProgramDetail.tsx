@@ -52,10 +52,13 @@ import { useNowAt, zonedFormat } from '../futon';
 type Props = {
   programId: string | undefined;
   onClose: () => void;
+  // dimmed は、開いている間、背景を暗くするかどうか。既定は暗くする。視聴の画面では、映像を見ながら選ぶので暗くしない。
+  // 暗くしなくても、外を押せば閉じる。背景と見分けられるよう、境目に線と影を付ける。
+  dimmed?: boolean;
 };
 
 // ProgramDetail は、番組の詳細を、番組表の横に開く。メンバーと管理者は、ここから予約できる。
-export function ProgramDetail({ programId, onClose }: Props) {
+export function ProgramDetail({ programId, onClose, dimmed = true }: Props) {
   const { t } = useTranslation();
 
   return (
@@ -64,6 +67,19 @@ export function ProgramDetail({ programId, onClose }: Props) {
       onClose={onClose}
       position="right"
       size="md"
+      // 暗くしないときも透明な層を残し、外を押したら閉じるようにする。
+      {...(dimmed
+        ? {}
+        : {
+            overlayProps: { backgroundOpacity: 0 },
+            styles: {
+              content: {
+                borderInlineStart: '1px solid var(--mantine-color-default-border)',
+                // 背景と同じ色なので、左へ広がる影で浮かせる。
+                boxShadow: '-12px 0 32px rgb(0 0 0 / 0.18)',
+              },
+            },
+          })}
       title={t('guide.detail.title')}
     >
       {programId !== undefined && (
