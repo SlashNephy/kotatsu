@@ -1,8 +1,9 @@
 # mpeg2toh264（フォーク）
 
-評価のために、変換のプレイヤー（[tsukumijima/mpeg2toh264](https://github.com/tsukumijima/mpeg2toh264)。`../mpeg2toh264`）と並べて置く、[soraneoumi/mpeg2toh264](https://github.com/soraneoumi/mpeg2toh264) のプレイヤーです（#2287）。
+評価のために、変換のプレイヤー（[tsukumijima/mpeg2toh264](https://github.com/tsukumijima/mpeg2toh264)。`../mpeg2toh264`）と並べて置く、soraneoumi/mpeg2toh264 のプレイヤーです（#2287）。
 フォークはH.264への変換を持たず、ブラウザの中でMPEG-2とAACをデコードして再生します。画質のメニューでフォークを選んだときだけ使います。
 npmに公開されていないので、`SOURCE`で固定したcommitのソースに`patches/`の修正を当て、ビルドしたものを置いています。
+フォークのリポジトリはGitHubで見られなくなりました。`SOURCE`のcommitはフォーク元のネットワークに残っているので、フォーク元の`tsukumijima/mpeg2toh264`から取得します。
 ここのファイルは手で編集せず、次のコマンドでビルドし直してください。
 
 ```bash
