@@ -501,7 +501,7 @@ WITH k AS (
     unnest($3::timestamptz[]) AS start_at, unnest($4::timestamptz[]) AS end_at
 )
 SELECT k.service_id::bigint AS program_service_id, k.event_id::bigint AS program_event_id,
-  k.start_at::timestamptz AS program_start_at, r.id, r.api_id, r.reservation_id, r.service_id, r.event_id, r.name, r.description, r.extended, r.name_normalized, r.description_normalized, r.start_at, r.end_at, r.state, r.failure_reason, r.failure_detail, r.protected, r.drops, r.errors, r.scrambled, r.judged_drops, r.scrambled_ratio, r.scramble_warning, r.gaps, r.audios, r.video_resolution, r.genres, r.rule_id, r.rule_name, r.program_lost, r.broadcast_started_at, r.broadcast_ended_at, r.waited_for_broadcast, r.not_broadcast, r.aired_event_id, r.recorded_from, r.recorded_until, r.created_at, r.updated_at
+  k.start_at::timestamptz AS program_start_at, r.id, r.api_id, r.reservation_id, r.service_id, r.event_id, r.name, r.description, r.extended, r.name_normalized, r.description_normalized, r.start_at, r.end_at, r.state, r.failure_reason, r.failure_detail, r.protected, r.drops, r.errors, r.scrambled, r.judged_drops, r.scrambled_ratio, r.scramble_warning, r.gaps, r.stream_structure, r.audios, r.video_resolution, r.genres, r.rule_id, r.rule_name, r.program_lost, r.broadcast_started_at, r.broadcast_ended_at, r.waited_for_broadcast, r.not_broadcast, r.aired_event_id, r.recorded_from, r.recorded_until, r.created_at, r.updated_at
 FROM k
 JOIN recordings r ON r.service_id = k.service_id AND r.event_id = k.event_id AND r.start_at < k.end_at AND r.end_at > k.start_at
 ORDER BY r.start_at, r.id
@@ -564,6 +564,7 @@ func (q *Queries) ListProgramRecordings(ctx context.Context, arg ListProgramReco
 			&i.Recording.ScrambledRatio,
 			&i.Recording.ScrambleWarning,
 			&i.Recording.Gaps,
+			&i.Recording.StreamStructure,
 			&i.Recording.Audios,
 			&i.Recording.VideoResolution,
 			&i.Recording.Genres,

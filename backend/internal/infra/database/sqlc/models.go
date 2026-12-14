@@ -795,6 +795,7 @@ type Recording struct {
 	ScrambledRatio        *float64
 	ScrambleWarning       bool
 	Gaps                  []byte
+	StreamStructure       []byte
 	Audios                []byte
 	VideoResolution       *string
 	Genres                []byte

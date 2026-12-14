@@ -1490,6 +1490,7 @@ type ComplexityRoot struct {
 		StartAt                  func(childComplexity int) int
 		State                    func(childComplexity int) int
 		StreamQuality            func(childComplexity int) int
+		StreamStructure          func(childComplexity int) int
 		StreamURL                func(childComplexity int) int
 		Tags                     func(childComplexity int) int
 		ThumbnailURL             func(childComplexity int) int
@@ -1845,8 +1846,94 @@ type ComplexityRoot struct {
 		Kind         func(childComplexity int) int
 		Packets      func(childComplexity int) int
 		Pid          func(childComplexity int) int
+		Role         func(childComplexity int) int
 		Scrambled    func(childComplexity int) int
 		StreamType   func(childComplexity int) int
+	}
+
+	StreamStructure struct {
+		Broadcaster       func(childComplexity int) int
+		Network           func(childComplexity int) int
+		Programs          func(childComplexity int) int
+		Services          func(childComplexity int) int
+		TransportStreamID func(childComplexity int) int
+	}
+
+	StreamStructureBroadcaster struct {
+		BroadcasterID func(childComplexity int) int
+		Name          func(childComplexity int) int
+		SiParameters  func(childComplexity int) int
+	}
+
+	StreamStructureBroadcasterInfo struct {
+		BroadcastViewPropriety func(childComplexity int) int
+		Broadcasters           func(childComplexity int) int
+		OriginalNetworkID      func(childComplexity int) int
+		SiParameters           func(childComplexity int) int
+	}
+
+	StreamStructureCA struct {
+		Pid      func(childComplexity int) int
+		SystemID func(childComplexity int) int
+	}
+
+	StreamStructureNITService struct {
+		ServiceID   func(childComplexity int) int
+		ServiceType func(childComplexity int) int
+	}
+
+	StreamStructureNetwork struct {
+		Name             func(childComplexity int) int
+		NetworkID        func(childComplexity int) int
+		TransportStreams func(childComplexity int) int
+	}
+
+	StreamStructureProgram struct {
+		Cas     func(childComplexity int) int
+		Number  func(childComplexity int) int
+		PcrPid  func(childComplexity int) int
+		PmtPid  func(childComplexity int) int
+		Streams func(childComplexity int) int
+	}
+
+	StreamStructureSIParameter struct {
+		ParameterVersion func(childComplexity int) int
+		Tables           func(childComplexity int) int
+		UpdateTime       func(childComplexity int) int
+	}
+
+	StreamStructureSITable struct {
+		Description func(childComplexity int) int
+		TableID     func(childComplexity int) int
+	}
+
+	StreamStructureService struct {
+		FreeCaMode   func(childComplexity int) int
+		Name         func(childComplexity int) int
+		ProviderName func(childComplexity int) int
+		ServiceID    func(childComplexity int) int
+		ServiceType  func(childComplexity int) int
+	}
+
+	StreamStructureStream struct {
+		ComponentTag func(childComplexity int) int
+		Pid          func(childComplexity int) int
+		StreamType   func(childComplexity int) int
+	}
+
+	StreamStructureTerrestrial struct {
+		AreaCode         func(childComplexity int) int
+		FrequenciesMHz   func(childComplexity int) int
+		GuardInterval    func(childComplexity int) int
+		TransmissionMode func(childComplexity int) int
+	}
+
+	StreamStructureTransportStream struct {
+		OriginalNetworkID     func(childComplexity int) int
+		SatelliteFrequencyKHz func(childComplexity int) int
+		Services              func(childComplexity int) int
+		Terrestrial           func(childComplexity int) int
+		TransportStreamID     func(childComplexity int) int
 	}
 
 	StreamURL struct {
@@ -9106,6 +9193,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Recording.StreamQuality(childComplexity), true
+	case "Recording.streamStructure":
+		if e.ComplexityRoot.Recording.StreamStructure == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Recording.StreamStructure(childComplexity), true
 	case "Recording.streamUrl":
 		if e.ComplexityRoot.Recording.StreamURL == nil {
 			break
@@ -10535,6 +10628,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.StreamQuality.Pid(childComplexity), true
+	case "StreamQuality.role":
+		if e.ComplexityRoot.StreamQuality.Role == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamQuality.Role(childComplexity), true
 	case "StreamQuality.scrambled":
 		if e.ComplexityRoot.StreamQuality.Scrambled == nil {
 			break
@@ -10547,6 +10646,295 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.StreamQuality.StreamType(childComplexity), true
+
+	case "StreamStructure.broadcaster":
+		if e.ComplexityRoot.StreamStructure.Broadcaster == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructure.Broadcaster(childComplexity), true
+	case "StreamStructure.network":
+		if e.ComplexityRoot.StreamStructure.Network == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructure.Network(childComplexity), true
+	case "StreamStructure.programs":
+		if e.ComplexityRoot.StreamStructure.Programs == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructure.Programs(childComplexity), true
+	case "StreamStructure.services":
+		if e.ComplexityRoot.StreamStructure.Services == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructure.Services(childComplexity), true
+	case "StreamStructure.transportStreamId":
+		if e.ComplexityRoot.StreamStructure.TransportStreamID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructure.TransportStreamID(childComplexity), true
+
+	case "StreamStructureBroadcaster.broadcasterId":
+		if e.ComplexityRoot.StreamStructureBroadcaster.BroadcasterID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureBroadcaster.BroadcasterID(childComplexity), true
+	case "StreamStructureBroadcaster.name":
+		if e.ComplexityRoot.StreamStructureBroadcaster.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureBroadcaster.Name(childComplexity), true
+	case "StreamStructureBroadcaster.siParameters":
+		if e.ComplexityRoot.StreamStructureBroadcaster.SiParameters == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureBroadcaster.SiParameters(childComplexity), true
+
+	case "StreamStructureBroadcasterInfo.broadcastViewPropriety":
+		if e.ComplexityRoot.StreamStructureBroadcasterInfo.BroadcastViewPropriety == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureBroadcasterInfo.BroadcastViewPropriety(childComplexity), true
+	case "StreamStructureBroadcasterInfo.broadcasters":
+		if e.ComplexityRoot.StreamStructureBroadcasterInfo.Broadcasters == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureBroadcasterInfo.Broadcasters(childComplexity), true
+	case "StreamStructureBroadcasterInfo.originalNetworkId":
+		if e.ComplexityRoot.StreamStructureBroadcasterInfo.OriginalNetworkID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureBroadcasterInfo.OriginalNetworkID(childComplexity), true
+	case "StreamStructureBroadcasterInfo.siParameters":
+		if e.ComplexityRoot.StreamStructureBroadcasterInfo.SiParameters == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureBroadcasterInfo.SiParameters(childComplexity), true
+
+	case "StreamStructureCA.pid":
+		if e.ComplexityRoot.StreamStructureCA.Pid == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureCA.Pid(childComplexity), true
+	case "StreamStructureCA.systemId":
+		if e.ComplexityRoot.StreamStructureCA.SystemID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureCA.SystemID(childComplexity), true
+
+	case "StreamStructureNITService.serviceId":
+		if e.ComplexityRoot.StreamStructureNITService.ServiceID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureNITService.ServiceID(childComplexity), true
+	case "StreamStructureNITService.serviceType":
+		if e.ComplexityRoot.StreamStructureNITService.ServiceType == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureNITService.ServiceType(childComplexity), true
+
+	case "StreamStructureNetwork.name":
+		if e.ComplexityRoot.StreamStructureNetwork.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureNetwork.Name(childComplexity), true
+	case "StreamStructureNetwork.networkId":
+		if e.ComplexityRoot.StreamStructureNetwork.NetworkID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureNetwork.NetworkID(childComplexity), true
+	case "StreamStructureNetwork.transportStreams":
+		if e.ComplexityRoot.StreamStructureNetwork.TransportStreams == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureNetwork.TransportStreams(childComplexity), true
+
+	case "StreamStructureProgram.cas":
+		if e.ComplexityRoot.StreamStructureProgram.Cas == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureProgram.Cas(childComplexity), true
+	case "StreamStructureProgram.number":
+		if e.ComplexityRoot.StreamStructureProgram.Number == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureProgram.Number(childComplexity), true
+	case "StreamStructureProgram.pcrPid":
+		if e.ComplexityRoot.StreamStructureProgram.PcrPid == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureProgram.PcrPid(childComplexity), true
+	case "StreamStructureProgram.pmtPid":
+		if e.ComplexityRoot.StreamStructureProgram.PmtPid == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureProgram.PmtPid(childComplexity), true
+	case "StreamStructureProgram.streams":
+		if e.ComplexityRoot.StreamStructureProgram.Streams == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureProgram.Streams(childComplexity), true
+
+	case "StreamStructureSIParameter.parameterVersion":
+		if e.ComplexityRoot.StreamStructureSIParameter.ParameterVersion == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureSIParameter.ParameterVersion(childComplexity), true
+	case "StreamStructureSIParameter.tables":
+		if e.ComplexityRoot.StreamStructureSIParameter.Tables == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureSIParameter.Tables(childComplexity), true
+	case "StreamStructureSIParameter.updateTime":
+		if e.ComplexityRoot.StreamStructureSIParameter.UpdateTime == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureSIParameter.UpdateTime(childComplexity), true
+
+	case "StreamStructureSITable.description":
+		if e.ComplexityRoot.StreamStructureSITable.Description == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureSITable.Description(childComplexity), true
+	case "StreamStructureSITable.tableId":
+		if e.ComplexityRoot.StreamStructureSITable.TableID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureSITable.TableID(childComplexity), true
+
+	case "StreamStructureService.freeCaMode":
+		if e.ComplexityRoot.StreamStructureService.FreeCaMode == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureService.FreeCaMode(childComplexity), true
+	case "StreamStructureService.name":
+		if e.ComplexityRoot.StreamStructureService.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureService.Name(childComplexity), true
+	case "StreamStructureService.providerName":
+		if e.ComplexityRoot.StreamStructureService.ProviderName == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureService.ProviderName(childComplexity), true
+	case "StreamStructureService.serviceId":
+		if e.ComplexityRoot.StreamStructureService.ServiceID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureService.ServiceID(childComplexity), true
+	case "StreamStructureService.serviceType":
+		if e.ComplexityRoot.StreamStructureService.ServiceType == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureService.ServiceType(childComplexity), true
+
+	case "StreamStructureStream.componentTag":
+		if e.ComplexityRoot.StreamStructureStream.ComponentTag == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureStream.ComponentTag(childComplexity), true
+	case "StreamStructureStream.pid":
+		if e.ComplexityRoot.StreamStructureStream.Pid == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureStream.Pid(childComplexity), true
+	case "StreamStructureStream.streamType":
+		if e.ComplexityRoot.StreamStructureStream.StreamType == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureStream.StreamType(childComplexity), true
+
+	case "StreamStructureTerrestrial.areaCode":
+		if e.ComplexityRoot.StreamStructureTerrestrial.AreaCode == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureTerrestrial.AreaCode(childComplexity), true
+	case "StreamStructureTerrestrial.frequenciesMHz":
+		if e.ComplexityRoot.StreamStructureTerrestrial.FrequenciesMHz == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureTerrestrial.FrequenciesMHz(childComplexity), true
+	case "StreamStructureTerrestrial.guardInterval":
+		if e.ComplexityRoot.StreamStructureTerrestrial.GuardInterval == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureTerrestrial.GuardInterval(childComplexity), true
+	case "StreamStructureTerrestrial.transmissionMode":
+		if e.ComplexityRoot.StreamStructureTerrestrial.TransmissionMode == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureTerrestrial.TransmissionMode(childComplexity), true
+
+	case "StreamStructureTransportStream.originalNetworkId":
+		if e.ComplexityRoot.StreamStructureTransportStream.OriginalNetworkID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureTransportStream.OriginalNetworkID(childComplexity), true
+	case "StreamStructureTransportStream.satelliteFrequencyKHz":
+		if e.ComplexityRoot.StreamStructureTransportStream.SatelliteFrequencyKHz == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureTransportStream.SatelliteFrequencyKHz(childComplexity), true
+	case "StreamStructureTransportStream.services":
+		if e.ComplexityRoot.StreamStructureTransportStream.Services == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureTransportStream.Services(childComplexity), true
+	case "StreamStructureTransportStream.terrestrial":
+		if e.ComplexityRoot.StreamStructureTransportStream.Terrestrial == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureTransportStream.Terrestrial(childComplexity), true
+	case "StreamStructureTransportStream.transportStreamId":
+		if e.ComplexityRoot.StreamStructureTransportStream.TransportStreamID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StreamStructureTransportStream.TransportStreamID(childComplexity), true
 
 	case "StreamURL.expiresAt":
 		if e.ComplexityRoot.StreamURL.ExpiresAt == nil {
@@ -15340,6 +15728,8 @@ type Recording implements Node {
   集計を記録する前に閉じたセグメントは含めない。引き継ぎで重なった区間は、drops などと違って二重に数える。
   """
   streamQuality: [StreamQuality!]!
+  "録画した TS のストリームの構成 (#2790)。録画中にセグメントを閉じるたびに、そのセグメントの終わりの構成で書き直し、録画の解析でも書き直す。記録する前に録った録画と、構成を読めなかった録画では null。"
+  streamStructure: StreamStructure
   gaps: [RecordingGap!]!
   "CM とみなした区間を、始まりの順に並べる (#479)。見分けていないか、見つからなければ空になる。"
   cmSections: [RecordingCMSection!]!
@@ -15636,6 +16026,35 @@ enum StreamKind {
 }
 
 """
+PID の役割 (#2789)。種類 (StreamKind) より細かく、PID が何を運んでいるかを表す。
+"""
+enum StreamRole {
+  PAT
+  CAT
+  NIT
+  "SDT (同じ PID の BAT を含む)。"
+  SDT
+  EIT
+  RST
+  "TOT (同じ PID の TDT を含む)。"
+  TOT
+  SDTT
+  BIT
+  CDT
+  PMT
+  "PMT の CA 記述子が指す ECM。"
+  ECM
+  "映像や音声と別の PID で、PCR だけを送る PID。"
+  PCR
+  "字幕 (component_tag 0x30〜0x37)。"
+  CAPTION
+  "文字スーパー (component_tag 0x38〜0x3F)。"
+  SUPERIMPOSE
+  "データ放送 (データカルーセルとイベントメッセージ)。"
+  DATA
+}
+
+"""
 PID ごとの品質の集計 (#473)。
 """
 type StreamQuality {
@@ -15649,6 +16068,127 @@ type StreamQuality {
   streamType: Int
   "ストリーム識別記述子の component_tag (#827)。EPG の映像と音声のコンポーネントと対応づける。記述子がなければ null。"
   componentTag: Int
+  "PID の役割 (#2789)。役割のない PID (映像、音声、不明) では null。PMT、ECM、PCR は、記録する前に録った録画では、TS ファイルを再解析するまで null。"
+  role: StreamRole
+}
+
+"""
+録画した TS のストリームの構成 (#2790)。PSI/SI のテーブルごとに、最後に読んだものを返す。
+"""
+type StreamStructure {
+  "PAT の transport_stream_id。読めなければ null。"
+  transportStreamId: Int
+  "PMT が表す番組 (サービス)。program_number の昇順。"
+  programs: [StreamStructureProgram!]!
+  "NIT[actual] のネットワーク。読めなければ null。"
+  network: StreamStructureNetwork
+  "SDT[actual] のサービス。"
+  services: [StreamStructureService!]!
+  "BIT のブロードキャスタの情報。読めなければ null。"
+  broadcaster: StreamStructureBroadcasterInfo
+}
+
+"""
+PMT の番組の構成。
+"""
+type StreamStructureProgram {
+  "program_number。ARIB ではサービス ID と同じ値。"
+  number: Int!
+  pmtPid: Int!
+  pcrPid: Int!
+  "CA 記述子の CA_system_id と CA_PID。放送によっては、CA_PID が 0x1FFF (null パケットの PID) の記述子もある。"
+  cas: [StreamStructureCA!]!
+  streams: [StreamStructureStream!]!
+}
+
+type StreamStructureCA {
+  systemId: Int!
+  pid: Int!
+}
+
+type StreamStructureStream {
+  pid: Int!
+  streamType: Int!
+  "ストリーム識別記述子の component_tag。記述子がなければ null。"
+  componentTag: Int
+}
+
+type StreamStructureNetwork {
+  networkId: Int!
+  "ネットワーク名記述子の名前。記述子がなければ空。"
+  name: String!
+  transportStreams: [StreamStructureTransportStream!]!
+}
+
+type StreamStructureTransportStream {
+  transportStreamId: Int!
+  originalNetworkId: Int!
+  "衛星分配システム記述子の周波数 (kHz)。記述子がなければ null。"
+  satelliteFrequencyKHz: Int
+  "地上分配システム記述子の内容。記述子がなければ null。"
+  terrestrial: StreamStructureTerrestrial
+  "サービスリスト記述子のサービス。"
+  services: [StreamStructureNITService!]!
+}
+
+"""
+地上分配システム記述子の内容。
+"""
+type StreamStructureTerrestrial {
+  areaCode: Int!
+  "ガードインターバル。0 が 1/32、1 が 1/16、2 が 1/8、3 が 1/4。"
+  guardInterval: Int!
+  "伝送モード。0 がモード 1、1 がモード 2、2 がモード 3。3 は未定義。"
+  transmissionMode: Int!
+  "周波数 (MHz)。記述子の値 (1/7 MHz 単位) を MHz にしたもの。"
+  frequenciesMHz: [Float!]!
+}
+
+type StreamStructureNITService {
+  serviceId: Int!
+  serviceType: Int!
+}
+
+type StreamStructureService {
+  serviceId: Int!
+  "サービス記述子の service_type。記述子がなければ null。"
+  serviceType: Int
+  providerName: String!
+  name: String!
+  "free_CA_mode。true なら、サービスのどれかのストリームがスクランブルされている。"
+  freeCaMode: Boolean!
+}
+
+type StreamStructureBroadcasterInfo {
+  originalNetworkId: Int!
+  broadcastViewPropriety: Boolean!
+  "第 1 ループ (ネットワーク全体) の SI 伝送パラメータ記述子。"
+  siParameters: [StreamStructureSIParameter!]!
+  broadcasters: [StreamStructureBroadcaster!]!
+}
+
+type StreamStructureBroadcaster {
+  "broadcaster_id。Relay が id を記録の ID として扱うので、id という名前にしない。"
+  broadcasterId: Int!
+  "ブロードキャスタ名記述子の名前。記述子がなければ空。"
+  name: String!
+  siParameters: [StreamStructureSIParameter!]!
+}
+
+"""
+SI 伝送パラメータ記述子。
+"""
+type StreamStructureSIParameter {
+  parameterVersion: Int!
+  "update_time の日付 (2006-01-02 の形)。"
+  updateTime: String!
+  tables: [StreamStructureSITable!]!
+}
+
+type StreamStructureSITable {
+  tableId: Int!
+  "table_description_byte の並びを 16 進で書いたもの。内容 (送出の周期など) の形はテーブルによって違う。"
+  description: String!
 }
 
 """
@@ -19737,6 +20277,8 @@ func (ec *executionContext) childFields_Recording(ctx context.Context, field gra
 		return ec.fieldContext_Recording_scrambledRatio(ctx, field)
 	case "streamQuality":
 		return ec.fieldContext_Recording_streamQuality(ctx, field)
+	case "streamStructure":
+		return ec.fieldContext_Recording_streamStructure(ctx, field)
 	case "gaps":
 		return ec.fieldContext_Recording_gaps(ctx, field)
 	case "cmSections":
@@ -20503,8 +21045,180 @@ func (ec *executionContext) childFields_StreamQuality(ctx context.Context, field
 		return ec.fieldContext_StreamQuality_streamType(ctx, field)
 	case "componentTag":
 		return ec.fieldContext_StreamQuality_componentTag(ctx, field)
+	case "role":
+		return ec.fieldContext_StreamQuality_role(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type StreamQuality", field.Name)
+}
+
+func (ec *executionContext) childFields_StreamStructure(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "transportStreamId":
+		return ec.fieldContext_StreamStructure_transportStreamId(ctx, field)
+	case "programs":
+		return ec.fieldContext_StreamStructure_programs(ctx, field)
+	case "network":
+		return ec.fieldContext_StreamStructure_network(ctx, field)
+	case "services":
+		return ec.fieldContext_StreamStructure_services(ctx, field)
+	case "broadcaster":
+		return ec.fieldContext_StreamStructure_broadcaster(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type StreamStructure", field.Name)
+}
+
+func (ec *executionContext) childFields_StreamStructureBroadcaster(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "broadcasterId":
+		return ec.fieldContext_StreamStructureBroadcaster_broadcasterId(ctx, field)
+	case "name":
+		return ec.fieldContext_StreamStructureBroadcaster_name(ctx, field)
+	case "siParameters":
+		return ec.fieldContext_StreamStructureBroadcaster_siParameters(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type StreamStructureBroadcaster", field.Name)
+}
+
+func (ec *executionContext) childFields_StreamStructureBroadcasterInfo(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "originalNetworkId":
+		return ec.fieldContext_StreamStructureBroadcasterInfo_originalNetworkId(ctx, field)
+	case "broadcastViewPropriety":
+		return ec.fieldContext_StreamStructureBroadcasterInfo_broadcastViewPropriety(ctx, field)
+	case "siParameters":
+		return ec.fieldContext_StreamStructureBroadcasterInfo_siParameters(ctx, field)
+	case "broadcasters":
+		return ec.fieldContext_StreamStructureBroadcasterInfo_broadcasters(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type StreamStructureBroadcasterInfo", field.Name)
+}
+
+func (ec *executionContext) childFields_StreamStructureCA(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "systemId":
+		return ec.fieldContext_StreamStructureCA_systemId(ctx, field)
+	case "pid":
+		return ec.fieldContext_StreamStructureCA_pid(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type StreamStructureCA", field.Name)
+}
+
+func (ec *executionContext) childFields_StreamStructureNITService(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "serviceId":
+		return ec.fieldContext_StreamStructureNITService_serviceId(ctx, field)
+	case "serviceType":
+		return ec.fieldContext_StreamStructureNITService_serviceType(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type StreamStructureNITService", field.Name)
+}
+
+func (ec *executionContext) childFields_StreamStructureNetwork(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "networkId":
+		return ec.fieldContext_StreamStructureNetwork_networkId(ctx, field)
+	case "name":
+		return ec.fieldContext_StreamStructureNetwork_name(ctx, field)
+	case "transportStreams":
+		return ec.fieldContext_StreamStructureNetwork_transportStreams(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type StreamStructureNetwork", field.Name)
+}
+
+func (ec *executionContext) childFields_StreamStructureProgram(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "number":
+		return ec.fieldContext_StreamStructureProgram_number(ctx, field)
+	case "pmtPid":
+		return ec.fieldContext_StreamStructureProgram_pmtPid(ctx, field)
+	case "pcrPid":
+		return ec.fieldContext_StreamStructureProgram_pcrPid(ctx, field)
+	case "cas":
+		return ec.fieldContext_StreamStructureProgram_cas(ctx, field)
+	case "streams":
+		return ec.fieldContext_StreamStructureProgram_streams(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type StreamStructureProgram", field.Name)
+}
+
+func (ec *executionContext) childFields_StreamStructureSIParameter(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "parameterVersion":
+		return ec.fieldContext_StreamStructureSIParameter_parameterVersion(ctx, field)
+	case "updateTime":
+		return ec.fieldContext_StreamStructureSIParameter_updateTime(ctx, field)
+	case "tables":
+		return ec.fieldContext_StreamStructureSIParameter_tables(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type StreamStructureSIParameter", field.Name)
+}
+
+func (ec *executionContext) childFields_StreamStructureSITable(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "tableId":
+		return ec.fieldContext_StreamStructureSITable_tableId(ctx, field)
+	case "description":
+		return ec.fieldContext_StreamStructureSITable_description(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type StreamStructureSITable", field.Name)
+}
+
+func (ec *executionContext) childFields_StreamStructureService(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "serviceId":
+		return ec.fieldContext_StreamStructureService_serviceId(ctx, field)
+	case "serviceType":
+		return ec.fieldContext_StreamStructureService_serviceType(ctx, field)
+	case "providerName":
+		return ec.fieldContext_StreamStructureService_providerName(ctx, field)
+	case "name":
+		return ec.fieldContext_StreamStructureService_name(ctx, field)
+	case "freeCaMode":
+		return ec.fieldContext_StreamStructureService_freeCaMode(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type StreamStructureService", field.Name)
+}
+
+func (ec *executionContext) childFields_StreamStructureStream(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "pid":
+		return ec.fieldContext_StreamStructureStream_pid(ctx, field)
+	case "streamType":
+		return ec.fieldContext_StreamStructureStream_streamType(ctx, field)
+	case "componentTag":
+		return ec.fieldContext_StreamStructureStream_componentTag(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type StreamStructureStream", field.Name)
+}
+
+func (ec *executionContext) childFields_StreamStructureTerrestrial(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "areaCode":
+		return ec.fieldContext_StreamStructureTerrestrial_areaCode(ctx, field)
+	case "guardInterval":
+		return ec.fieldContext_StreamStructureTerrestrial_guardInterval(ctx, field)
+	case "transmissionMode":
+		return ec.fieldContext_StreamStructureTerrestrial_transmissionMode(ctx, field)
+	case "frequenciesMHz":
+		return ec.fieldContext_StreamStructureTerrestrial_frequenciesMHz(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type StreamStructureTerrestrial", field.Name)
+}
+
+func (ec *executionContext) childFields_StreamStructureTransportStream(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "transportStreamId":
+		return ec.fieldContext_StreamStructureTransportStream_transportStreamId(ctx, field)
+	case "originalNetworkId":
+		return ec.fieldContext_StreamStructureTransportStream_originalNetworkId(ctx, field)
+	case "satelliteFrequencyKHz":
+		return ec.fieldContext_StreamStructureTransportStream_satelliteFrequencyKHz(ctx, field)
+	case "terrestrial":
+		return ec.fieldContext_StreamStructureTransportStream_terrestrial(ctx, field)
+	case "services":
+		return ec.fieldContext_StreamStructureTransportStream_services(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type StreamStructureTransportStream", field.Name)
 }
 
 func (ec *executionContext) childFields_StreamURL(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -50371,6 +51085,38 @@ func (ec *executionContext) fieldContext_Recording_streamQuality(_ context.Conte
 	return fc, nil
 }
 
+func (ec *executionContext) _Recording_streamStructure(ctx context.Context, field graphql.CollectedField, obj *model.Recording) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Recording_streamStructure(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.StreamStructure()
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.StreamStructure) graphql.Marshaler {
+			return ec.marshalOStreamStructure2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructure(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Recording_streamStructure(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Recording",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StreamStructure(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Recording_gaps(ctx context.Context, field graphql.CollectedField, obj *model.Recording) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -56859,6 +57605,1204 @@ func (ec *executionContext) _StreamQuality_componentTag(ctx context.Context, fie
 }
 func (ec *executionContext) fieldContext_StreamQuality_componentTag(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("StreamQuality", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamQuality_role(ctx context.Context, field graphql.CollectedField, obj *model.StreamQuality) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamQuality_role(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Role, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.StreamRole) graphql.Marshaler {
+			return ec.marshalOStreamRole2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamRole(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_StreamQuality_role(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamQuality", field, false, false, "StreamRole")
+}
+
+func (ec *executionContext) _StreamStructure_transportStreamId(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructure) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructure_transportStreamId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TransportStreamID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *int) graphql.Marshaler {
+			return ec.marshalOInt2ᚖint(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructure_transportStreamId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructure", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamStructure_programs(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructure) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructure_programs(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Programs, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.StreamStructureProgram) graphql.Marshaler {
+			return ec.marshalNStreamStructureProgram2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureProgramᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructure_programs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "StreamStructure",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StreamStructureProgram(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _StreamStructure_network(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructure) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructure_network(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Network, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.StreamStructureNetwork) graphql.Marshaler {
+			return ec.marshalOStreamStructureNetwork2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureNetwork(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructure_network(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "StreamStructure",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StreamStructureNetwork(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _StreamStructure_services(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructure) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructure_services(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Services, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.StreamStructureService) graphql.Marshaler {
+			return ec.marshalNStreamStructureService2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureServiceᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructure_services(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "StreamStructure",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StreamStructureService(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _StreamStructure_broadcaster(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructure) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructure_broadcaster(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Broadcaster, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.StreamStructureBroadcasterInfo) graphql.Marshaler {
+			return ec.marshalOStreamStructureBroadcasterInfo2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureBroadcasterInfo(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructure_broadcaster(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "StreamStructure",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StreamStructureBroadcasterInfo(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _StreamStructureBroadcaster_broadcasterId(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureBroadcaster) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureBroadcaster_broadcasterId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.BroadcasterID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureBroadcaster_broadcasterId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureBroadcaster", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamStructureBroadcaster_name(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureBroadcaster) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureBroadcaster_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureBroadcaster_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureBroadcaster", field, false, false, "String")
+}
+
+func (ec *executionContext) _StreamStructureBroadcaster_siParameters(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureBroadcaster) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureBroadcaster_siParameters(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SiParameters, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.StreamStructureSIParameter) graphql.Marshaler {
+			return ec.marshalNStreamStructureSIParameter2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureSIParameterᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureBroadcaster_siParameters(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "StreamStructureBroadcaster",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StreamStructureSIParameter(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _StreamStructureBroadcasterInfo_originalNetworkId(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureBroadcasterInfo) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureBroadcasterInfo_originalNetworkId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.OriginalNetworkID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureBroadcasterInfo_originalNetworkId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureBroadcasterInfo", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamStructureBroadcasterInfo_broadcastViewPropriety(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureBroadcasterInfo) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureBroadcasterInfo_broadcastViewPropriety(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.BroadcastViewPropriety, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureBroadcasterInfo_broadcastViewPropriety(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureBroadcasterInfo", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _StreamStructureBroadcasterInfo_siParameters(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureBroadcasterInfo) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureBroadcasterInfo_siParameters(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SiParameters, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.StreamStructureSIParameter) graphql.Marshaler {
+			return ec.marshalNStreamStructureSIParameter2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureSIParameterᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureBroadcasterInfo_siParameters(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "StreamStructureBroadcasterInfo",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StreamStructureSIParameter(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _StreamStructureBroadcasterInfo_broadcasters(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureBroadcasterInfo) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureBroadcasterInfo_broadcasters(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Broadcasters, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.StreamStructureBroadcaster) graphql.Marshaler {
+			return ec.marshalNStreamStructureBroadcaster2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureBroadcasterᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureBroadcasterInfo_broadcasters(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "StreamStructureBroadcasterInfo",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StreamStructureBroadcaster(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _StreamStructureCA_systemId(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureCa) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureCA_systemId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SystemID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureCA_systemId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureCA", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamStructureCA_pid(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureCa) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureCA_pid(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Pid, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureCA_pid(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureCA", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamStructureNITService_serviceId(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureNITService) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureNITService_serviceId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ServiceID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureNITService_serviceId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureNITService", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamStructureNITService_serviceType(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureNITService) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureNITService_serviceType(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ServiceType, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureNITService_serviceType(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureNITService", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamStructureNetwork_networkId(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureNetwork) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureNetwork_networkId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.NetworkID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureNetwork_networkId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureNetwork", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamStructureNetwork_name(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureNetwork) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureNetwork_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureNetwork_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureNetwork", field, false, false, "String")
+}
+
+func (ec *executionContext) _StreamStructureNetwork_transportStreams(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureNetwork) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureNetwork_transportStreams(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TransportStreams, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.StreamStructureTransportStream) graphql.Marshaler {
+			return ec.marshalNStreamStructureTransportStream2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureTransportStreamᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureNetwork_transportStreams(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "StreamStructureNetwork",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StreamStructureTransportStream(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _StreamStructureProgram_number(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureProgram) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureProgram_number(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Number, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureProgram_number(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureProgram", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamStructureProgram_pmtPid(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureProgram) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureProgram_pmtPid(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PmtPid, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureProgram_pmtPid(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureProgram", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamStructureProgram_pcrPid(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureProgram) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureProgram_pcrPid(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PcrPid, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureProgram_pcrPid(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureProgram", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamStructureProgram_cas(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureProgram) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureProgram_cas(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Cas, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.StreamStructureCa) graphql.Marshaler {
+			return ec.marshalNStreamStructureCA2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureCaᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureProgram_cas(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "StreamStructureProgram",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StreamStructureCA(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _StreamStructureProgram_streams(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureProgram) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureProgram_streams(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Streams, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.StreamStructureStream) graphql.Marshaler {
+			return ec.marshalNStreamStructureStream2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureStreamᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureProgram_streams(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "StreamStructureProgram",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StreamStructureStream(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _StreamStructureSIParameter_parameterVersion(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureSIParameter) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureSIParameter_parameterVersion(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ParameterVersion, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureSIParameter_parameterVersion(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureSIParameter", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamStructureSIParameter_updateTime(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureSIParameter) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureSIParameter_updateTime(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UpdateTime, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureSIParameter_updateTime(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureSIParameter", field, false, false, "String")
+}
+
+func (ec *executionContext) _StreamStructureSIParameter_tables(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureSIParameter) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureSIParameter_tables(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Tables, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.StreamStructureSITable) graphql.Marshaler {
+			return ec.marshalNStreamStructureSITable2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureSITableᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureSIParameter_tables(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "StreamStructureSIParameter",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StreamStructureSITable(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _StreamStructureSITable_tableId(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureSITable) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureSITable_tableId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TableID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureSITable_tableId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureSITable", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamStructureSITable_description(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureSITable) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureSITable_description(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Description, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureSITable_description(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureSITable", field, false, false, "String")
+}
+
+func (ec *executionContext) _StreamStructureService_serviceId(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureService) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureService_serviceId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ServiceID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureService_serviceId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureService", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamStructureService_serviceType(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureService) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureService_serviceType(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ServiceType, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *int) graphql.Marshaler {
+			return ec.marshalOInt2ᚖint(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureService_serviceType(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureService", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamStructureService_providerName(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureService) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureService_providerName(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ProviderName, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureService_providerName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureService", field, false, false, "String")
+}
+
+func (ec *executionContext) _StreamStructureService_name(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureService) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureService_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureService_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureService", field, false, false, "String")
+}
+
+func (ec *executionContext) _StreamStructureService_freeCaMode(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureService) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureService_freeCaMode(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FreeCaMode, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureService_freeCaMode(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureService", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _StreamStructureStream_pid(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureStream) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureStream_pid(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Pid, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureStream_pid(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureStream", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamStructureStream_streamType(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureStream) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureStream_streamType(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.StreamType, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureStream_streamType(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureStream", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamStructureStream_componentTag(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureStream) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureStream_componentTag(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ComponentTag, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *int) graphql.Marshaler {
+			return ec.marshalOInt2ᚖint(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureStream_componentTag(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureStream", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamStructureTerrestrial_areaCode(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureTerrestrial) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureTerrestrial_areaCode(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.AreaCode, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureTerrestrial_areaCode(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureTerrestrial", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamStructureTerrestrial_guardInterval(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureTerrestrial) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureTerrestrial_guardInterval(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.GuardInterval, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureTerrestrial_guardInterval(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureTerrestrial", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamStructureTerrestrial_transmissionMode(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureTerrestrial) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureTerrestrial_transmissionMode(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TransmissionMode, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureTerrestrial_transmissionMode(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureTerrestrial", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamStructureTerrestrial_frequenciesMHz(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureTerrestrial) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureTerrestrial_frequenciesMHz(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FrequenciesMHz, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []float64) graphql.Marshaler {
+			return ec.marshalNFloat2ᚕfloat64ᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureTerrestrial_frequenciesMHz(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureTerrestrial", field, false, false, "Float")
+}
+
+func (ec *executionContext) _StreamStructureTransportStream_transportStreamId(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureTransportStream) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureTransportStream_transportStreamId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TransportStreamID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureTransportStream_transportStreamId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureTransportStream", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamStructureTransportStream_originalNetworkId(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureTransportStream) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureTransportStream_originalNetworkId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.OriginalNetworkID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureTransportStream_originalNetworkId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureTransportStream", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamStructureTransportStream_satelliteFrequencyKHz(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureTransportStream) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureTransportStream_satelliteFrequencyKHz(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SatelliteFrequencyKHz, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *int) graphql.Marshaler {
+			return ec.marshalOInt2ᚖint(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureTransportStream_satelliteFrequencyKHz(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StreamStructureTransportStream", field, false, false, "Int")
+}
+
+func (ec *executionContext) _StreamStructureTransportStream_terrestrial(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureTransportStream) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureTransportStream_terrestrial(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Terrestrial, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.StreamStructureTerrestrial) graphql.Marshaler {
+			return ec.marshalOStreamStructureTerrestrial2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureTerrestrial(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureTransportStream_terrestrial(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "StreamStructureTransportStream",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StreamStructureTerrestrial(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _StreamStructureTransportStream_services(ctx context.Context, field graphql.CollectedField, obj *model.StreamStructureTransportStream) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StreamStructureTransportStream_services(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Services, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.StreamStructureNITService) graphql.Marshaler {
+			return ec.marshalNStreamStructureNITService2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureNITServiceᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StreamStructureTransportStream_services(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "StreamStructureTransportStream",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StreamStructureNITService(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _StreamURL_url(ctx context.Context, field graphql.CollectedField, obj *model.StreamURL) (ret graphql.Marshaler) {
@@ -74576,6 +76520,11 @@ func (ec *executionContext) _Recording(ctx context.Context, sel ast.SelectionSet
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Recording_streamQuality(ctx, field, obj)
 				})
+		case "streamStructure":
+			out.Values[i] = ec._Recording_streamStructure(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
 		case "gaps":
 			out.Values[i] = ec._Recording_gaps(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -77079,6 +79028,605 @@ func (ec *executionContext) _StreamQuality(ctx context.Context, sel ast.Selectio
 		case "componentTag":
 			out.Values[i] = ec._StreamQuality_componentTag(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "role":
+			out.Values[i] = ec._StreamQuality_role(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var streamStructureImplementors = []string{"StreamStructure"}
+
+func (ec *executionContext) _StreamStructure(ctx context.Context, sel ast.SelectionSet, obj *model.StreamStructure) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, streamStructureImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("StreamStructure")
+		case "transportStreamId":
+			out.Values[i] = ec._StreamStructure_transportStreamId(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "programs":
+			out.Values[i] = ec._StreamStructure_programs(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "network":
+			out.Values[i] = ec._StreamStructure_network(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "services":
+			out.Values[i] = ec._StreamStructure_services(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "broadcaster":
+			out.Values[i] = ec._StreamStructure_broadcaster(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var streamStructureBroadcasterImplementors = []string{"StreamStructureBroadcaster"}
+
+func (ec *executionContext) _StreamStructureBroadcaster(ctx context.Context, sel ast.SelectionSet, obj *model.StreamStructureBroadcaster) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, streamStructureBroadcasterImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("StreamStructureBroadcaster")
+		case "broadcasterId":
+			out.Values[i] = ec._StreamStructureBroadcaster_broadcasterId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._StreamStructureBroadcaster_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "siParameters":
+			out.Values[i] = ec._StreamStructureBroadcaster_siParameters(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var streamStructureBroadcasterInfoImplementors = []string{"StreamStructureBroadcasterInfo"}
+
+func (ec *executionContext) _StreamStructureBroadcasterInfo(ctx context.Context, sel ast.SelectionSet, obj *model.StreamStructureBroadcasterInfo) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, streamStructureBroadcasterInfoImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("StreamStructureBroadcasterInfo")
+		case "originalNetworkId":
+			out.Values[i] = ec._StreamStructureBroadcasterInfo_originalNetworkId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "broadcastViewPropriety":
+			out.Values[i] = ec._StreamStructureBroadcasterInfo_broadcastViewPropriety(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "siParameters":
+			out.Values[i] = ec._StreamStructureBroadcasterInfo_siParameters(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "broadcasters":
+			out.Values[i] = ec._StreamStructureBroadcasterInfo_broadcasters(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var streamStructureCAImplementors = []string{"StreamStructureCA"}
+
+func (ec *executionContext) _StreamStructureCA(ctx context.Context, sel ast.SelectionSet, obj *model.StreamStructureCa) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, streamStructureCAImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("StreamStructureCA")
+		case "systemId":
+			out.Values[i] = ec._StreamStructureCA_systemId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pid":
+			out.Values[i] = ec._StreamStructureCA_pid(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var streamStructureNITServiceImplementors = []string{"StreamStructureNITService"}
+
+func (ec *executionContext) _StreamStructureNITService(ctx context.Context, sel ast.SelectionSet, obj *model.StreamStructureNITService) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, streamStructureNITServiceImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("StreamStructureNITService")
+		case "serviceId":
+			out.Values[i] = ec._StreamStructureNITService_serviceId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "serviceType":
+			out.Values[i] = ec._StreamStructureNITService_serviceType(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var streamStructureNetworkImplementors = []string{"StreamStructureNetwork"}
+
+func (ec *executionContext) _StreamStructureNetwork(ctx context.Context, sel ast.SelectionSet, obj *model.StreamStructureNetwork) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, streamStructureNetworkImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("StreamStructureNetwork")
+		case "networkId":
+			out.Values[i] = ec._StreamStructureNetwork_networkId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._StreamStructureNetwork_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "transportStreams":
+			out.Values[i] = ec._StreamStructureNetwork_transportStreams(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var streamStructureProgramImplementors = []string{"StreamStructureProgram"}
+
+func (ec *executionContext) _StreamStructureProgram(ctx context.Context, sel ast.SelectionSet, obj *model.StreamStructureProgram) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, streamStructureProgramImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("StreamStructureProgram")
+		case "number":
+			out.Values[i] = ec._StreamStructureProgram_number(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pmtPid":
+			out.Values[i] = ec._StreamStructureProgram_pmtPid(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pcrPid":
+			out.Values[i] = ec._StreamStructureProgram_pcrPid(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "cas":
+			out.Values[i] = ec._StreamStructureProgram_cas(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "streams":
+			out.Values[i] = ec._StreamStructureProgram_streams(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var streamStructureSIParameterImplementors = []string{"StreamStructureSIParameter"}
+
+func (ec *executionContext) _StreamStructureSIParameter(ctx context.Context, sel ast.SelectionSet, obj *model.StreamStructureSIParameter) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, streamStructureSIParameterImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("StreamStructureSIParameter")
+		case "parameterVersion":
+			out.Values[i] = ec._StreamStructureSIParameter_parameterVersion(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "updateTime":
+			out.Values[i] = ec._StreamStructureSIParameter_updateTime(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "tables":
+			out.Values[i] = ec._StreamStructureSIParameter_tables(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var streamStructureSITableImplementors = []string{"StreamStructureSITable"}
+
+func (ec *executionContext) _StreamStructureSITable(ctx context.Context, sel ast.SelectionSet, obj *model.StreamStructureSITable) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, streamStructureSITableImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("StreamStructureSITable")
+		case "tableId":
+			out.Values[i] = ec._StreamStructureSITable_tableId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "description":
+			out.Values[i] = ec._StreamStructureSITable_description(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var streamStructureServiceImplementors = []string{"StreamStructureService"}
+
+func (ec *executionContext) _StreamStructureService(ctx context.Context, sel ast.SelectionSet, obj *model.StreamStructureService) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, streamStructureServiceImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("StreamStructureService")
+		case "serviceId":
+			out.Values[i] = ec._StreamStructureService_serviceId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "serviceType":
+			out.Values[i] = ec._StreamStructureService_serviceType(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "providerName":
+			out.Values[i] = ec._StreamStructureService_providerName(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._StreamStructureService_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "freeCaMode":
+			out.Values[i] = ec._StreamStructureService_freeCaMode(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var streamStructureStreamImplementors = []string{"StreamStructureStream"}
+
+func (ec *executionContext) _StreamStructureStream(ctx context.Context, sel ast.SelectionSet, obj *model.StreamStructureStream) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, streamStructureStreamImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("StreamStructureStream")
+		case "pid":
+			out.Values[i] = ec._StreamStructureStream_pid(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "streamType":
+			out.Values[i] = ec._StreamStructureStream_streamType(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "componentTag":
+			out.Values[i] = ec._StreamStructureStream_componentTag(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var streamStructureTerrestrialImplementors = []string{"StreamStructureTerrestrial"}
+
+func (ec *executionContext) _StreamStructureTerrestrial(ctx context.Context, sel ast.SelectionSet, obj *model.StreamStructureTerrestrial) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, streamStructureTerrestrialImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("StreamStructureTerrestrial")
+		case "areaCode":
+			out.Values[i] = ec._StreamStructureTerrestrial_areaCode(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "guardInterval":
+			out.Values[i] = ec._StreamStructureTerrestrial_guardInterval(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "transmissionMode":
+			out.Values[i] = ec._StreamStructureTerrestrial_transmissionMode(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "frequenciesMHz":
+			out.Values[i] = ec._StreamStructureTerrestrial_frequenciesMHz(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var streamStructureTransportStreamImplementors = []string{"StreamStructureTransportStream"}
+
+func (ec *executionContext) _StreamStructureTransportStream(ctx context.Context, sel ast.SelectionSet, obj *model.StreamStructureTransportStream) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, streamStructureTransportStreamImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("StreamStructureTransportStream")
+		case "transportStreamId":
+			out.Values[i] = ec._StreamStructureTransportStream_transportStreamId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "originalNetworkId":
+			out.Values[i] = ec._StreamStructureTransportStream_originalNetworkId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "satelliteFrequencyKHz":
+			out.Values[i] = ec._StreamStructureTransportStream_satelliteFrequencyKHz(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "terrestrial":
+			out.Values[i] = ec._StreamStructureTransportStream_terrestrial(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "services":
+			out.Values[i] = ec._StreamStructureTransportStream_services(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
 		default:
@@ -80240,6 +82788,35 @@ func (ec *executionContext) marshalNFloat2float64(ctx context.Context, sel ast.S
 	return graphql.WrapContextMarshaler(ctx, res)
 }
 
+func (ec *executionContext) unmarshalNFloat2ᚕfloat64ᚄ(ctx context.Context, v any) ([]float64, error) {
+	vSlice := graphql.CoerceList(v)
+	var err error
+	res := make([]float64, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNFloat2float64(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalNFloat2ᚕfloat64ᚄ(ctx context.Context, sel ast.SelectionSet, v []float64) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	for i := range v {
+		ret[i] = ec.marshalNFloat2float64(ctx, sel, v[i])
+	}
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
 func (ec *executionContext) marshalNGenre2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐGenreᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.Genre) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -82957,6 +85534,222 @@ func (ec *executionContext) marshalNStreamQuality2ᚖgithubᚗcomᚋSlashNephy�
 	return ec._StreamQuality(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNStreamStructureBroadcaster2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureBroadcasterᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.StreamStructureBroadcaster) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNStreamStructureBroadcaster2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureBroadcaster(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNStreamStructureBroadcaster2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureBroadcaster(ctx context.Context, sel ast.SelectionSet, v *model.StreamStructureBroadcaster) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "StreamStructureBroadcaster!")
+		return graphql.Null
+	}
+	return ec._StreamStructureBroadcaster(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNStreamStructureCA2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureCaᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.StreamStructureCa) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNStreamStructureCA2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureCa(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNStreamStructureCA2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureCa(ctx context.Context, sel ast.SelectionSet, v *model.StreamStructureCa) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "StreamStructureCA!")
+		return graphql.Null
+	}
+	return ec._StreamStructureCA(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNStreamStructureNITService2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureNITServiceᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.StreamStructureNITService) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNStreamStructureNITService2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureNITService(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNStreamStructureNITService2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureNITService(ctx context.Context, sel ast.SelectionSet, v *model.StreamStructureNITService) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "StreamStructureNITService!")
+		return graphql.Null
+	}
+	return ec._StreamStructureNITService(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNStreamStructureProgram2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureProgramᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.StreamStructureProgram) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNStreamStructureProgram2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureProgram(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNStreamStructureProgram2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureProgram(ctx context.Context, sel ast.SelectionSet, v *model.StreamStructureProgram) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "StreamStructureProgram!")
+		return graphql.Null
+	}
+	return ec._StreamStructureProgram(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNStreamStructureSIParameter2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureSIParameterᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.StreamStructureSIParameter) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNStreamStructureSIParameter2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureSIParameter(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNStreamStructureSIParameter2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureSIParameter(ctx context.Context, sel ast.SelectionSet, v *model.StreamStructureSIParameter) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "StreamStructureSIParameter!")
+		return graphql.Null
+	}
+	return ec._StreamStructureSIParameter(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNStreamStructureSITable2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureSITableᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.StreamStructureSITable) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNStreamStructureSITable2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureSITable(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNStreamStructureSITable2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureSITable(ctx context.Context, sel ast.SelectionSet, v *model.StreamStructureSITable) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "StreamStructureSITable!")
+		return graphql.Null
+	}
+	return ec._StreamStructureSITable(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNStreamStructureService2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureServiceᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.StreamStructureService) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNStreamStructureService2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureService(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNStreamStructureService2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureService(ctx context.Context, sel ast.SelectionSet, v *model.StreamStructureService) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "StreamStructureService!")
+		return graphql.Null
+	}
+	return ec._StreamStructureService(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNStreamStructureStream2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureStreamᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.StreamStructureStream) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNStreamStructureStream2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureStream(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNStreamStructureStream2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureStream(ctx context.Context, sel ast.SelectionSet, v *model.StreamStructureStream) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "StreamStructureStream!")
+		return graphql.Null
+	}
+	return ec._StreamStructureStream(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNStreamStructureTransportStream2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureTransportStreamᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.StreamStructureTransportStream) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNStreamStructureTransportStream2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureTransportStream(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNStreamStructureTransportStream2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureTransportStream(ctx context.Context, sel ast.SelectionSet, v *model.StreamStructureTransportStream) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "StreamStructureTransportStream!")
+		return graphql.Null
+	}
+	return ec._StreamStructureTransportStream(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNStreamURL2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamURL(ctx context.Context, sel ast.SelectionSet, v *model.StreamURL) graphql.Marshaler {
 	if v == nil {
 		graphql.AddInvalidNullError(ctx, "StreamURL!")
@@ -84648,6 +87441,50 @@ func (ec *executionContext) marshalOSkippedRecording2ᚖgithubᚗcomᚋSlashNeph
 		return graphql.Null
 	}
 	return ec._SkippedRecording(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOStreamRole2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamRole(ctx context.Context, v any) (*model.StreamRole, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(model.StreamRole)
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOStreamRole2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamRole(ctx context.Context, sel ast.SelectionSet, v *model.StreamRole) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
+}
+
+func (ec *executionContext) marshalOStreamStructure2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructure(ctx context.Context, sel ast.SelectionSet, v *model.StreamStructure) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._StreamStructure(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOStreamStructureBroadcasterInfo2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureBroadcasterInfo(ctx context.Context, sel ast.SelectionSet, v *model.StreamStructureBroadcasterInfo) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._StreamStructureBroadcasterInfo(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOStreamStructureNetwork2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureNetwork(ctx context.Context, sel ast.SelectionSet, v *model.StreamStructureNetwork) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._StreamStructureNetwork(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOStreamStructureTerrestrial2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐStreamStructureTerrestrial(ctx context.Context, sel ast.SelectionSet, v *model.StreamStructureTerrestrial) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._StreamStructureTerrestrial(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalOString2ᚕstringᚄ(ctx context.Context, v any) ([]string, error) {

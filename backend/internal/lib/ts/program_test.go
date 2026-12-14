@@ -142,6 +142,7 @@ func TestAnalyzerProgramsFromTestTS(t *testing.T) {
 			{PID: audioPID, StreamType: 0x0F, Kind: ts.StreamKindAudio},
 		},
 		ECMPIDs: []uint16{},
+		CAs:     []ts.CA{},
 	}}, analyzer.Stats().Programs)
 }
 
@@ -600,4 +601,26 @@ func TestAnalyzerProgramLimit(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+// TestAnalyzerProgramCAs は、PMT の CA 記述子から、CA_system_id と ECM の PID の組を読むことを確認する (#2790)。
+func TestAnalyzerProgramCAs(t *testing.T) {
+	t.Parallel()
+
+	// ES_info の CA 記述子は、program_info と同じ組と、別の CA_system_id の組を持つ。
+	other := binary.BigEndian.AppendUint16([]byte{0x09, 0x04, 0x00, 0x0A}, 0xE000|0x0130)
+	caption := esEntry{streamType: 0x06, pid: 0x0130, descriptors: append(caDescriptor(), other...)}
+	var patCC, pmtCC byte
+	pkts := append(psiPackets(0, &patCC, patSection(0, map[uint16]uint16{programNum: pmtPID})),
+		psiPackets(pmtPID, &pmtCC, pmtSectionWithInfo(0, caDescriptor(), esEntry{streamType: 0x02, pid: 0x0111}, caption))...)
+	analyzer := ts.NewAnalyzer(nil)
+	for _, pkt := range pkts {
+		_, err := analyzer.Write(pkt)
+		require.NoError(t, err)
+	}
+
+	programs := analyzer.Stats().Programs
+	require.Len(t, programs, 1)
+	assert.Equal(t, []ts.CA{{SystemID: 0x0005, PID: caECMPID}, {SystemID: 0x000A, PID: 0x0130}}, programs[0].CAs)
+	assert.Equal(t, []uint16{caECMPID, 0x0130}, programs[0].ECMPIDs)
 }

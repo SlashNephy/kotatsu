@@ -49,7 +49,7 @@ func TestParseNIT(t *testing.T) {
 
 		return append(b, withLength(all)...)
 	}
-	body := withLength(descriptor(0x40, 0x41, 0x42)) // ネットワーク名記述子は読まない
+	body := withLength(descriptor(0x40, testNameBytes()...))
 	loop := append(
 		stream(0x4010,
 			// サービスリスト記述子: BS 101 と 102 (テレビ)。
@@ -59,21 +59,35 @@ func TestParseNIT(t *testing.T) {
 		),
 		stream(0x4011)...,
 	)
+	// 地上分配システム記述子: エリアコード 0x5A5、ガードインターバル 1/8、モード 3、周波数 3313 と 3327 (1/7 MHz 単位)。
+	loop = append(loop, stream(0x7FE0, descriptor(0xFA, 0x5A, 0x5A, 0x0C, 0xF1, 0x0C, 0xFF))...)
 	body = append(body, withLength(loop)...)
 
 	nit, ok := ts.ParseNITForTest(sectionOf(0x40, 4, 3, 1, 1, body))
 	require.True(t, ok)
 	assert.True(t, nit.Actual)
 	assert.Equal(t, uint16(4), nit.NetworkID)
+	assert.Equal(t, testName, nit.Name)
 	assert.Equal(t, uint8(3), nit.Version)
 	assert.Equal(t, uint8(1), nit.SectionNumber)
 	assert.Equal(t, uint8(1), nit.LastSectionNumber)
-	require.Len(t, nit.TransportStreams, 2)
+	require.Len(t, nit.TransportStreams, 3)
 	assert.Equal(t, &ts.NITTransportStream{
-		TransportStreamID: 0x4010, OriginalNetworkID: 4, FrequencyKHz: 11_727_480,
+		TransportStreamID: 0x4010, OriginalNetworkID: 4, FrequencyKHz: 11_727_480, Terrestrial: nil,
 		Services: []ts.NITService{{ServiceID: 101, ServiceType: 1}, {ServiceID: 102, ServiceType: 1}},
 	}, nit.TransportStreams[0])
-	assert.Equal(t, &ts.NITTransportStream{TransportStreamID: 0x4011, OriginalNetworkID: 4, FrequencyKHz: 0, Services: []ts.NITService{}}, nit.TransportStreams[1])
+	assert.Equal(t, &ts.NITTransportStream{
+		TransportStreamID: 0x4011, OriginalNetworkID: 4, FrequencyKHz: 0, Terrestrial: nil, Services: []ts.NITService{},
+	}, nit.TransportStreams[1])
+	assert.Equal(t, &ts.TerrestrialDelivery{AreaCode: 0x5A5, GuardInterval: 2, TransmissionMode: 2, Frequencies: []uint16{3313, 3327}},
+		nit.TransportStreams[2].Terrestrial)
+
+	// 地上分配システム記述子が短いか、周波数の途中で切れていれば、NIT を破棄する。
+	for _, broken := range [][]byte{descriptor(0xFA, 0x5A), descriptor(0xFA, 0x5A, 0x5A, 0x0C)} {
+		body := append(withLength(nil), withLength(stream(0x7FE0, broken))...)
+		_, ok := ts.ParseNITForTest(sectionOf(0x40, 4, 0, 0, 0, body))
+		assert.False(t, ok)
+	}
 
 	// NIT[other] も読む。
 	other, ok := ts.ParseNITForTest(sectionOf(0x41, 6, 0, 0, 0, append(withLength(nil), withLength(nil)...)))
@@ -85,7 +99,8 @@ func TestParseNIT(t *testing.T) {
 func TestParseSDT(t *testing.T) {
 	t.Parallel()
 
-	service := func(id uint16, descriptors ...[]byte) []byte {
+	// service は、running_status を 4 (放送中) にしたサービスのループを作る。scrambled なら free_CA_mode を立てる。
+	service := func(id uint16, scrambled bool, descriptors ...[]byte) []byte {
 		b := binary.BigEndian.AppendUint16(nil, id)
 		b = append(b, 0xFC)
 		all := []byte{}
@@ -95,6 +110,9 @@ func TestParseSDT(t *testing.T) {
 		length := withLength(all)
 		// running_status と free_CA_mode は、長さの上位 4 ビットに入る。
 		length[0] = length[0]&0x0F | 0x80
+		if scrambled {
+			length[0] |= 0x10
+		}
 
 		return append(b, length...)
 	}
@@ -104,9 +122,9 @@ func TestParseSDT(t *testing.T) {
 	serviceDescriptor = append(append(serviceDescriptor, byte(len(name)&0xFF)), name...)
 	body := make([]byte, 0, 64)
 	body = append(body, 0x7F, 0xE0, 0xFF)
-	body = append(body, service(0x0400, descriptor(0x48, serviceDescriptor...))...)
-	// ロゴの対応だけを載せたサービス (サービス記述子がない)。
-	body = append(body, service(0x0401, descriptor(0xCF, 0x01, 0x02))...)
+	body = append(body, service(0x0400, false, descriptor(0x48, serviceDescriptor...))...)
+	// ロゴの対応だけを載せたサービス (サービス記述子がない)。スクランブルされている。
+	body = append(body, service(0x0401, true, descriptor(0xCF, 0x01, 0x02))...)
 
 	sdt, ok := ts.ParseSDTForTest(sectionOf(0x42, 0x7FE0, 2, 0, 0, body))
 	require.True(t, ok)
@@ -114,8 +132,11 @@ func TestParseSDT(t *testing.T) {
 	assert.Equal(t, uint16(0x7FE0), sdt.TransportStreamID)
 	assert.Equal(t, uint16(0x7FE0), sdt.OriginalNetworkID)
 	require.Len(t, sdt.Services, 2)
-	assert.Equal(t, &ts.SDTService{ServiceID: 0x0400, HasServiceDescriptor: true, ServiceType: 1, ProviderName: testName, Name: testName}, sdt.Services[0])
+	assert.Equal(t, &ts.SDTService{
+		ServiceID: 0x0400, HasServiceDescriptor: true, FreeCAMode: false, ServiceType: 1, ProviderName: testName, Name: testName,
+	}, sdt.Services[0])
 	assert.False(t, sdt.Services[1].HasServiceDescriptor)
+	assert.True(t, sdt.Services[1].FreeCAMode)
 
 	other, ok := ts.ParseSDTForTest(sectionOf(0x46, 0x7FE1, 0, 0, 0, []byte{0x7F, 0xE0, 0xFF}))
 	require.True(t, ok)

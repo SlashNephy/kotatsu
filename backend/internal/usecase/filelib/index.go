@@ -378,7 +378,7 @@ func (x *Indexer) buildIndex(ctx context.Context, ref Ref, entry *medialib.Entry
 		return err
 	}
 	analyzer := ts.NewAnalyzer(&ts.AnalyzerOptions{
-		Index: writer, CutoffPTS: nil, OnTOT: nil, OnLogo: nil, OnNIT: nil, OnSDT: nil, OnPresentFollowing: nil,
+		Index: writer, CutoffPTS: nil, OnTOT: nil, OnLogo: nil, OnNIT: nil, OnSDT: nil, OnBIT: nil, OnPresentFollowing: nil,
 	})
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return fmt.Errorf("failed to seek the file: %w", err)
@@ -541,7 +541,7 @@ func ProbeVideo(file io.ReaderAt, size int64) (*ts.VideoFormat, error) {
 
 func probeVideo(file io.ReaderAt, size int64) (*ts.VideoFormat, error) {
 	analyzer := ts.NewAnalyzer(&ts.AnalyzerOptions{
-		Index: nil, CutoffPTS: nil, OnTOT: nil, OnLogo: nil, OnNIT: nil, OnSDT: nil, OnPresentFollowing: nil,
+		Index: nil, CutoffPTS: nil, OnTOT: nil, OnLogo: nil, OnNIT: nil, OnSDT: nil, OnBIT: nil, OnPresentFollowing: nil,
 	})
 	buf := make([]byte, ts.PacketSize*1024)
 	for offset := int64(0); offset < min(size, probeLimit); {

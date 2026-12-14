@@ -77,6 +77,7 @@ import { useSetWatched } from '../../recordings/WatchedToggle';
 import { watchProgress } from '../../recordings/watchProgress';
 import { RecordingDot } from '../../recordings/RecordingStateBadge';
 import { StreamQualityButton } from '../../recordings/StreamQualityButton';
+import { StreamStructureButton } from '../../recordings/StreamStructureButton';
 import { recordingPosition } from '../../yunomi/position';
 import { formatBitrate } from '../../yunomi/streamMeter';
 import { graphQLErrorDetails, isUnauthenticated } from '../../relay/environment';
@@ -272,6 +273,74 @@ function Recording({ recordingId }: { recordingId: string }) {
               scrambled
               streamType
               componentTag
+              role
+            }
+            streamStructure {
+              transportStreamId
+              programs {
+                number
+                pmtPid
+                pcrPid
+                cas {
+                  systemId
+                  pid
+                }
+                streams {
+                  pid
+                  streamType
+                  componentTag
+                }
+              }
+              network {
+                networkId
+                name
+                transportStreams {
+                  transportStreamId
+                  originalNetworkId
+                  satelliteFrequencyKHz
+                  terrestrial {
+                    areaCode
+                    guardInterval
+                    transmissionMode
+                    frequenciesMHz
+                  }
+                  services {
+                    serviceId
+                    serviceType
+                  }
+                }
+              }
+              services {
+                serviceId
+                serviceType
+                providerName
+                name
+                freeCaMode
+              }
+              broadcaster {
+                originalNetworkId
+                broadcastViewPropriety
+                siParameters {
+                  parameterVersion
+                  updateTime
+                  tables {
+                    tableId
+                    description
+                  }
+                }
+                broadcasters {
+                  broadcasterId
+                  name
+                  siParameters {
+                    parameterVersion
+                    updateTime
+                    tables {
+                      tableId
+                      description
+                    }
+                  }
+                }
+              }
             }
             gaps {
               from
@@ -952,6 +1021,7 @@ function Recording({ recordingId }: { recordingId: string }) {
                   }
                 />
               )}
+              <StreamStructureButton structure={recording.streamStructure} />
               <Text size="sm" c="dimmed">
                 {t('recordings.recordedRange', {
                   from: timeFormat.format(Date.parse(recording.recordedFrom)),

@@ -1068,6 +1068,9 @@ type segment struct {
 	// samples は、書いている間に控えた品質の集計。excluded は、集計から差し引く、引き継がれた後の区間の分 (#525)。
 	samples  qualitySamples
 	excluded qualityCounts
+	// structure は、セグメントで読んだ NIT、SDT、BIT (#2790)。閉じるときに、PAT と PMT と合わせて、録画のストリームの構成にする。
+	// 集めていなければ nil。
+	structure *ts.StructureCollector
 }
 
 // createSegment は、保存先を選んで録画ファイルとインデックスを作り、DB に記録する。失敗したら、録画の失敗の理由も返す。
@@ -1134,8 +1137,18 @@ func (r *Recorder) newSegment(
 	}
 	// インデックスは、データディレクトリの、セグメントのファイルの ID のディレクトリに置く。作れなくても、録画は続ける。
 	fileID := id.New()
+	structure := ts.NewStructureCollector()
 	analyzer, indexFile, indexErr := createIndex(
-		r.store, fileID, r.observeTOT, r.logos.Observe, r.lineups.Observe, r.terrestrial.Observe, r.activities.Observe,
+		r.store, fileID, r.observeTOT, r.logos.Observe,
+		func(nit *ts.NIT) {
+			r.lineups.Observe(nit)
+			structure.OnNIT(nit)
+		},
+		func(sdt *ts.SDT) {
+			r.terrestrial.Observe(sdt)
+			structure.OnSDT(sdt)
+		},
+		structure.OnBIT, r.activities.Observe,
 	)
 	if indexErr != nil {
 		r.logger.WarnContext(ctx, "failed to create the index; recording without it", slog.String("path", rel), slog.Any("error", indexErr))
@@ -1144,6 +1157,7 @@ func (r *Recorder) newSegment(
 		poolID: poolID, path: rel, fileID: fileID, tuner: nil, file: file, indexFile: indexFile,
 		buffer: asyncwrite.New(file, writeBufferSize, writeBacklog), analyzer: analyzer, startedAt: startedAt,
 		samples: qualitySamples{mu: sync.Mutex{}, samples: []qualitySample{}}, excluded: qualityCounts{Drops: 0, JudgedDrops: 0, Errors: 0, Scrambled: 0},
+		structure: structure,
 	}
 
 	return seg, "", nil
@@ -1229,17 +1243,18 @@ func CreateIndex(
 	store *kago.Store, fileID uuid.UUID, onLogo func(*ts.Logo), onNIT func(*ts.NIT), onSDT func(*ts.SDT),
 	onPresentFollowing func(*ts.PresentFollowingSection),
 ) (*ts.Analyzer, *os.File, error) {
-	return createIndex(store, fileID, nil, onLogo, onNIT, onSDT, onPresentFollowing)
+	return createIndex(store, fileID, nil, onLogo, onNIT, onSDT, nil, onPresentFollowing)
 }
 
 // createIndex は、CreateIndex と同じくインデックスを書くパーサーを返す。onTOT は、TOT を読んだときに呼ぶ (#1309)。nil なら呼ばない。
+// onBIT は、BIT を読んだときに呼ぶ (#2790)。nil なら呼ばない。
 func createIndex(
 	store *kago.Store, fileID uuid.UUID, onTOT func(time.Time), onLogo func(*ts.Logo), onNIT func(*ts.NIT), onSDT func(*ts.SDT),
-	onPresentFollowing func(*ts.PresentFollowingSection),
+	onBIT func(*ts.BIT), onPresentFollowing func(*ts.PresentFollowingSection),
 ) (*ts.Analyzer, *os.File, error) {
 	// インデックスを作れなくても、TOT とロゴは読む。
 	noIndex := ts.NewAnalyzer(&ts.AnalyzerOptions{
-		Index: nil, CutoffPTS: nil, OnTOT: onTOT, OnLogo: onLogo, OnNIT: onNIT, OnSDT: onSDT, OnPresentFollowing: onPresentFollowing,
+		Index: nil, CutoffPTS: nil, OnTOT: onTOT, OnLogo: onLogo, OnNIT: onNIT, OnSDT: onSDT, OnBIT: onBIT, OnPresentFollowing: onPresentFollowing,
 	})
 	if _, err := store.CreateSegmentDir(fileID); err != nil {
 		return noIndex, nil, err
@@ -1261,7 +1276,7 @@ func createIndex(
 	}
 
 	return ts.NewAnalyzer(&ts.AnalyzerOptions{
-		Index: writer, CutoffPTS: nil, OnTOT: onTOT, OnLogo: onLogo, OnNIT: onNIT, OnSDT: onSDT, OnPresentFollowing: onPresentFollowing,
+		Index: writer, CutoffPTS: nil, OnTOT: onTOT, OnLogo: onLogo, OnNIT: onNIT, OnSDT: onSDT, OnBIT: onBIT, OnPresentFollowing: onPresentFollowing,
 	}), file, nil
 }
 
@@ -1878,6 +1893,9 @@ func (r *Recorder) saveLogos(ctx context.Context, q *sqlc.Queries, _ uuid.UUID) 
 // closeSegmentFile は、セグメント seg の大きさと、表す時間の終わり now を記録する書き込みを返す。
 // 音声の構成と PID ごとの内訳は、見るためだけなので、書けなくても録画の失敗にしない。
 func (r *Recorder) closeSegmentFile(logger *slog.Logger, recording *sqlc.Recording, seg *segment, stats *ts.Stats, now time.Time) pendingWrite {
+	// ストリームの構成は、DB に届くのを待つ間に変わらないよう、閉じた時点で作っておく。
+	structure := encodeStreamStructure(logger, seg, stats)
+
 	return func(ctx context.Context, q *sqlc.Queries, recordingID uuid.UUID) error {
 		if err := q.CloseRecordingFile(ctx, sqlc.CloseRecordingFileParams{Size: stats.Bytes, EndedAt: &now, ID: seg.fileID}); err != nil {
 			return fmt.Errorf("failed to save the recording file size: %w", err)
@@ -1900,9 +1918,36 @@ func (r *Recorder) closeSegmentFile(logger *slog.Logger, recording *sqlc.Recordi
 		if err := videoformat.Save(ctx, q, recordingID, seg.fileID, seg.startedAt, stats.Video); err != nil {
 			logger.WarnContext(ctx, "failed to save the video format", slog.Any("error", err))
 		}
+		// ストリームの構成は、セグメントを閉じるたびに書き直すので、録画の構成は、最後に閉じたセグメントのものになる。
+		// 録画の解析と同じ決め方である (#2790)。見るためだけなので、書けなくても録画の失敗にしない。
+		if structure != nil {
+			err := q.SetRecordingStreamStructure(ctx, sqlc.SetRecordingStreamStructureParams{StreamStructure: structure, Now: now, ID: recordingID})
+			if err != nil {
+				logger.WarnContext(ctx, "failed to save the stream structure", slog.Any("error", err))
+			}
+		}
 
 		return nil
 	}
+}
+
+// encodeStreamStructure は、セグメント seg を閉じたときのストリームの構成の JSON を返す (#2790)。集めていないか、読めなければ nil を返す。
+func encodeStreamStructure(logger *slog.Logger, seg *segment, stats *ts.Stats) []byte {
+	if seg.structure == nil {
+		return nil
+	}
+	structure := seg.structure.Build(stats)
+	if structure == nil {
+		return nil
+	}
+	encoded, err := json.Marshal(structure)
+	if err != nil {
+		logger.Warn("failed to encode the stream structure", slog.Any("error", err))
+
+		return nil
+	}
+
+	return encoded
 }
 
 // saveSegmentStats は、セグメント seg のドロップ、エラー、スクランブルの数を、録画に足す書き込みを返す。

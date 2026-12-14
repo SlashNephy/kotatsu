@@ -5068,6 +5068,10 @@ type Recording implements Node {
   集計を記録する前に閉じたセグメントは含めない。引き継ぎで重なった区間は、drops などと違って二重に数える。
   """
   streamQuality: [StreamQuality!]!
+  """
+  録画した TS のストリームの構成 (#2790)。録画中にセグメントを閉じるたびに、そのセグメントの終わりの構成で書き直し、録画の解析でも書き直す。記録する前に録った録画と、構成を読めなかった録画では null。
+  """
+  streamStructure: StreamStructure
   gaps: [RecordingGap!]!
   """
   CM とみなした区間を、始まりの順に並べる (#479)。見分けていないか、見つからなければ空になる。
@@ -6454,6 +6458,202 @@ type StreamQuality {
   ストリーム識別記述子の component_tag (#827)。EPG の映像と音声のコンポーネントと対応づける。記述子がなければ null。
   """
   componentTag: Int
+  """
+  PID の役割 (#2789)。役割のない PID (映像、音声、不明) では null。PMT、ECM、PCR は、記録する前に録った録画では、TS ファイルを再解析するまで null。
+  """
+  role: StreamRole
+}
+"""
+PID の役割 (#2789)。種類 (StreamKind) より細かく、PID が何を運んでいるかを表す。
+"""
+enum StreamRole {
+  PAT
+  CAT
+  NIT
+  """
+  SDT (同じ PID の BAT を含む)。
+  """
+  SDT
+  EIT
+  RST
+  """
+  TOT (同じ PID の TDT を含む)。
+  """
+  TOT
+  SDTT
+  BIT
+  CDT
+  PMT
+  """
+  PMT の CA 記述子が指す ECM。
+  """
+  ECM
+  """
+  映像や音声と別の PID で、PCR だけを送る PID。
+  """
+  PCR
+  """
+  字幕 (component_tag 0x30〜0x37)。
+  """
+  CAPTION
+  """
+  文字スーパー (component_tag 0x38〜0x3F)。
+  """
+  SUPERIMPOSE
+  """
+  データ放送 (データカルーセルとイベントメッセージ)。
+  """
+  DATA
+}
+"""
+録画した TS のストリームの構成 (#2790)。PSI/SI のテーブルごとに、最後に読んだものを返す。
+"""
+type StreamStructure {
+  """
+  PAT の transport_stream_id。読めなければ null。
+  """
+  transportStreamId: Int
+  """
+  PMT が表す番組 (サービス)。program_number の昇順。
+  """
+  programs: [StreamStructureProgram!]!
+  """
+  NIT[actual] のネットワーク。読めなければ null。
+  """
+  network: StreamStructureNetwork
+  """
+  SDT[actual] のサービス。
+  """
+  services: [StreamStructureService!]!
+  """
+  BIT のブロードキャスタの情報。読めなければ null。
+  """
+  broadcaster: StreamStructureBroadcasterInfo
+}
+type StreamStructureBroadcaster {
+  """
+  broadcaster_id。Relay が id を記録の ID として扱うので、id という名前にしない。
+  """
+  broadcasterId: Int!
+  """
+  ブロードキャスタ名記述子の名前。記述子がなければ空。
+  """
+  name: String!
+  siParameters: [StreamStructureSIParameter!]!
+}
+type StreamStructureBroadcasterInfo {
+  originalNetworkId: Int!
+  broadcastViewPropriety: Boolean!
+  """
+  第 1 ループ (ネットワーク全体) の SI 伝送パラメータ記述子。
+  """
+  siParameters: [StreamStructureSIParameter!]!
+  broadcasters: [StreamStructureBroadcaster!]!
+}
+type StreamStructureCA {
+  systemId: Int!
+  pid: Int!
+}
+type StreamStructureNITService {
+  serviceId: Int!
+  serviceType: Int!
+}
+type StreamStructureNetwork {
+  networkId: Int!
+  """
+  ネットワーク名記述子の名前。記述子がなければ空。
+  """
+  name: String!
+  transportStreams: [StreamStructureTransportStream!]!
+}
+"""
+PMT の番組の構成。
+"""
+type StreamStructureProgram {
+  """
+  program_number。ARIB ではサービス ID と同じ値。
+  """
+  number: Int!
+  pmtPid: Int!
+  pcrPid: Int!
+  """
+  CA 記述子の CA_system_id と CA_PID。放送によっては、CA_PID が 0x1FFF (null パケットの PID) の記述子もある。
+  """
+  cas: [StreamStructureCA!]!
+  streams: [StreamStructureStream!]!
+}
+"""
+SI 伝送パラメータ記述子。
+"""
+type StreamStructureSIParameter {
+  parameterVersion: Int!
+  """
+  update_time の日付 (2006-01-02 の形)。
+  """
+  updateTime: String!
+  tables: [StreamStructureSITable!]!
+}
+type StreamStructureSITable {
+  tableId: Int!
+  """
+  table_description_byte の並びを 16 進で書いたもの。内容 (送出の周期など) の形はテーブルによって違う。
+  """
+  description: String!
+}
+type StreamStructureService {
+  serviceId: Int!
+  """
+  サービス記述子の service_type。記述子がなければ null。
+  """
+  serviceType: Int
+  providerName: String!
+  name: String!
+  """
+  free_CA_mode。true なら、サービスのどれかのストリームがスクランブルされている。
+  """
+  freeCaMode: Boolean!
+}
+type StreamStructureStream {
+  pid: Int!
+  streamType: Int!
+  """
+  ストリーム識別記述子の component_tag。記述子がなければ null。
+  """
+  componentTag: Int
+}
+"""
+地上分配システム記述子の内容。
+"""
+type StreamStructureTerrestrial {
+  areaCode: Int!
+  """
+  ガードインターバル。0 が 1/32、1 が 1/16、2 が 1/8、3 が 1/4。
+  """
+  guardInterval: Int!
+  """
+  伝送モード。0 がモード 1、1 がモード 2、2 がモード 3。3 は未定義。
+  """
+  transmissionMode: Int!
+  """
+  周波数 (MHz)。記述子の値 (1/7 MHz 単位) を MHz にしたもの。
+  """
+  frequenciesMHz: [Float!]!
+}
+type StreamStructureTransportStream {
+  transportStreamId: Int!
+  originalNetworkId: Int!
+  """
+  衛星分配システム記述子の周波数 (kHz)。記述子がなければ null。
+  """
+  satelliteFrequencyKHz: Int
+  """
+  地上分配システム記述子の内容。記述子がなければ null。
+  """
+  terrestrial: StreamStructureTerrestrial
+  """
+  サービスリスト記述子のサービス。
+  """
+  services: [StreamStructureNITService!]!
 }
 """
 外部プレイヤー (VLC や mpv) で開くための、署名付きの映像の URL (設計書 7.6、9.6)。

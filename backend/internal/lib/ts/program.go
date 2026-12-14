@@ -1,6 +1,7 @@
 package ts
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 )
@@ -41,6 +42,14 @@ type Program struct {
 	// ECMPIDs は、PMT の CA 記述子 (program_info と ES_info) が指す ECM の PID。昇順で、重なりを除く。
 	// ECM は ES としては PMT に載らないが、番組の境目で CA 記述子が外れて送られなくなり、戻るときに continuity_counter を振り直す。
 	ECMPIDs []uint16
+	// CAs は、PMT の CA 記述子 (program_info と ES_info) の CA_system_id と CA_PID の組 (#2790)。CA_PID、CA_system_id の昇順で、重なりを除く。
+	CAs []CA
+}
+
+// CA は、CA 記述子の CA_system_id と CA_PID の組。
+type CA struct {
+	SystemID uint16
+	PID      uint16
 }
 
 // Stream はエレメンタリーストリーム。
@@ -60,8 +69,8 @@ const descriptorTagStreamIdentifier = 0x52
 // descriptorTagCA は、限定受信方式記述子 (CA_descriptor) の記述子タグ。
 const descriptorTagCA = 0x09
 
-// caPIDs は、記述子の並びから、CA 記述子の CA_PID (ECM の PID) を集めて ecm に足す。
-func caPIDs(descriptors []byte, ecm map[uint16]bool) {
+// caPIDs は、記述子の並びから、CA 記述子の CA_system_id と CA_PID (ECM の PID) を集めて ecm に足す。
+func caPIDs(descriptors []byte, ecm map[CA]bool) {
 	for len(descriptors) >= 2 {
 		tag, length := descriptors[0], int(descriptors[1])
 		if 2+length > len(descriptors) {
@@ -69,7 +78,7 @@ func caPIDs(descriptors []byte, ecm map[uint16]bool) {
 		}
 		// CA_system_id (16 ビット) の後の 13 ビットが CA_PID。
 		if tag == descriptorTagCA && length >= 4 {
-			ecm[uint16(descriptors[4]&0x1F)<<8|uint16(descriptors[5])] = true
+			ecm[CA{SystemID: uint16(descriptors[2])<<8 | uint16(descriptors[3]), PID: uint16(descriptors[4]&0x1F)<<8 | uint16(descriptors[5])}] = true
 		}
 		descriptors = descriptors[2+length:]
 	}
@@ -213,12 +222,13 @@ func (t *programTable) handlePMT(pid uint16, section []byte) []uint16 {
 		Version: header.version,
 		Streams: []*Stream{},
 		ECMPIDs: []uint16{},
+		CAs:     []CA{},
 	}
 	programInfoLength := int(body[2]&0x0F)<<8 | int(body[3])
 	if 4+programInfoLength > len(body) {
 		return []uint16{}
 	}
-	ecm := map[uint16]bool{}
+	ecm := map[CA]bool{}
 	caPIDs(body[4:4+programInfoLength], ecm)
 	for entry := body[4+programInfoLength:]; len(entry) >= 5; {
 		streamType := entry[0]
@@ -241,7 +251,14 @@ func (t *programTable) handlePMT(pid uint16, section []byte) []uint16 {
 	}
 	// slices.Sorted は、要素がなければ nil を返すので、ECM のない PMT では空のスライスのままにする。
 	if len(ecm) > 0 {
-		program.ECMPIDs = slices.Sorted(maps.Keys(ecm))
+		program.CAs = slices.SortedFunc(maps.Keys(ecm), func(a, b CA) int {
+			return cmp.Or(cmp.Compare(a.PID, b.PID), cmp.Compare(a.SystemID, b.SystemID))
+		})
+		pids := map[uint16]bool{}
+		for _, ca := range program.CAs {
+			pids[ca.PID] = true
+		}
+		program.ECMPIDs = slices.Sorted(maps.Keys(pids))
 	}
 	t.programs[number] = program
 	t.generation++

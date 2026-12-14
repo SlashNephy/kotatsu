@@ -1397,6 +1397,25 @@
   },
   "recordings": {
     "detail": "Recording details",
+    "streamStructure": {
+      "open": "Stream structure",
+      "title": "Stream structure",
+      "description": "PSI/SI tables as last read at the end of the last segment. Changes during the program are not shown",
+      "services": "Services",
+      "network": "Network",
+      "broadcaster": "Broadcasters",
+      "empty": "This table could not be read",
+      "transportStreamId": "transport_stream_id: {{id}}",
+      "provider": "Provider: {{name}}",
+      "serviceType": "service_type: {{type}}",
+      "networkSummary": "{{name}} (network_id {{id}})",
+      "frequency": "Frequency",
+      "terrestrial": "Area / guard interval / mode",
+      "terrestrialValue": "{{area}} / {{guardInterval}} / {{mode}}",
+      "serviceIds": "Services (service_type)",
+      "siParameter": "SI parameters (parameter_version {{version}}, updated {{date}})",
+      "bitSummary": "original_network_id {{id}} / broadcast_view_propriety {{propriety}}"
+    },
     "streamQuality": {
       "open": "Breakdown by PID",
       "title": "Quality by PID",
@@ -1416,6 +1435,24 @@
         "OTHER": "Captions and data",
         "PSI": "Program information",
         "UNKNOWN": "Unknown"
+      },
+      "role": {
+        "PAT": "PAT",
+        "CAT": "CAT",
+        "NIT": "NIT",
+        "SDT": "SDT",
+        "EIT": "EIT",
+        "RST": "RST",
+        "TOT": "TOT",
+        "SDTT": "SDTT",
+        "BIT": "BIT",
+        "CDT": "CDT",
+        "PMT": "PMT",
+        "ECM": "ECM",
+        "PCR": "PCR",
+        "CAPTION": "Captions",
+        "SUPERIMPOSE": "Superimpose",
+        "DATA": "Data broadcast"
       }
     },
     "title": "Recordings",

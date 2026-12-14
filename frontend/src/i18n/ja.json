@@ -1349,6 +1349,25 @@
   },
   "recordings": {
     "detail": "録画の詳細",
+    "streamStructure": {
+      "open": "ストリームの構成",
+      "title": "ストリームの構成",
+      "description": "最後のセグメントの終わりに、テーブルごとに最後に読んだ PSI/SI です。番組の途中で変わった構成は出しません",
+      "services": "サービス",
+      "network": "ネットワーク",
+      "broadcaster": "ブロードキャスタ",
+      "empty": "このテーブルを読めませんでした",
+      "transportStreamId": "transport_stream_id: {{id}}",
+      "provider": "事業者: {{name}}",
+      "serviceType": "service_type: {{type}}",
+      "networkSummary": "{{name}} (network_id {{id}})",
+      "frequency": "周波数",
+      "terrestrial": "エリア / ガードインターバル / 伝送モード",
+      "terrestrialValue": "{{area}} / {{guardInterval}} / {{mode}}",
+      "serviceIds": "サービス (service_type)",
+      "siParameter": "SI 伝送パラメータ (parameter_version {{version}}、更新日 {{date}})",
+      "bitSummary": "original_network_id {{id}} / broadcast_view_propriety {{propriety}}"
+    },
     "streamQuality": {
       "open": "PID ごとの内訳",
       "title": "PID ごとの品質",
@@ -1368,6 +1387,24 @@
         "OTHER": "字幕・データ",
         "PSI": "番組情報",
         "UNKNOWN": "不明"
+      },
+      "role": {
+        "PAT": "PAT",
+        "CAT": "CAT",
+        "NIT": "NIT",
+        "SDT": "SDT",
+        "EIT": "EIT",
+        "RST": "RST",
+        "TOT": "TOT",
+        "SDTT": "SDTT",
+        "BIT": "BIT",
+        "CDT": "CDT",
+        "PMT": "PMT",
+        "ECM": "ECM",
+        "PCR": "PCR",
+        "CAPTION": "字幕",
+        "SUPERIMPOSE": "文字スーパー",
+        "DATA": "データ放送"
       }
     },
     "title": "録画",
