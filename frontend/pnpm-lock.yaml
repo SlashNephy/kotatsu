@@ -250,8 +250,8 @@ importers:
         specifier: 4.1.2
         version: 4.1.2
       aribb24.js:
-        specifier: 2.0.36
-        version: 2.0.36
+        specifier: 2.0.37
+        version: 2.0.37
       get-nonce:
         specifier: 1.0.1
         version: 1.0.1
@@ -2629,8 +2629,8 @@ packages:
   arib-mmt-tlv-ts@2.0.2:
     resolution: {integrity: sha512-IRzUz4uYrGenWqdjkjR8t8GORJpsNVA3noE0+hRU718GGsmOplwvtxiYH2kk9Z42xAoNSN8btp9H19aR3oztmA==}
 
-  aribb24.js@2.0.36:
-    resolution: {integrity: sha512-/iJ7GEoQoE7j9ZFGecAEoYMqqhywYdU3WLu5vmN1+m1Z93X+7/pPMlqTLqNCGHMeQD5k1ZuLwsumubgk5vKiRw==}
+  aribb24.js@2.0.37:
+    resolution: {integrity: sha512-itMVdNS+oG8f3NsDXWGNbNGRHN+SvtvMPFP3Zl4qDP88XliSba89D2yhiH3DNp3xzsdnEFbOqQNW9t+x+Z6XYw==}
     hasBin: true
 
   array-buffer-byte-length@1.0.2:
@@ -6310,7 +6310,7 @@ snapshots:
 
   arib-mmt-tlv-ts@2.0.2: {}
 
-  aribb24.js@2.0.36: {}
+  aribb24.js@2.0.37: {}
 
   array-buffer-byte-length@1.0.2:
     dependencies:
