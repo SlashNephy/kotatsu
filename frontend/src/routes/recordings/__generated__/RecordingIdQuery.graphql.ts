@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<e3f5fe2b9538c494763c9bd71d1c9972>>
+ * @generated SignedSource<<ad0e3654385b80d164087ed37766ae41>>
  * @lightSyntaxTransform
  */
 
@@ -113,6 +113,9 @@ export type RecordingIdQuery$data = {
     }>;
     readonly id: string;
     readonly jikkyoCommentsUrl: string;
+    readonly liveStats: {
+      readonly bitrate: number;
+    } | null | undefined;
     readonly name: string;
     readonly nextEpisodes: ReadonlyArray<{
       readonly id: string;
@@ -860,11 +863,29 @@ v48 = {
 v49 = {
   "alias": null,
   "args": null,
+  "concreteType": "RecordingLiveStats",
+  "kind": "LinkedField",
+  "name": "liveStats",
+  "plural": false,
+  "selections": [
+    {
+      "alias": null,
+      "args": null,
+      "kind": "ScalarField",
+      "name": "bitrate",
+      "storageKey": null
+    }
+  ],
+  "storageKey": null
+},
+v50 = {
+  "alias": null,
+  "args": null,
   "kind": "ScalarField",
   "name": "logoUrl",
   "storageKey": null
 },
-v50 = {
+v51 = {
   "alias": null,
   "args": null,
   "concreteType": "Service",
@@ -892,7 +913,7 @@ v50 = {
       ],
       "storageKey": null
     },
-    (v49/*:: as any*/),
+    (v50/*:: as any*/),
     {
       "alias": null,
       "args": null,
@@ -906,7 +927,7 @@ v50 = {
   ],
   "storageKey": null
 },
-v51 = {
+v52 = {
   "alias": null,
   "args": null,
   "concreteType": "Program",
@@ -934,14 +955,14 @@ v51 = {
       "selections": [
         (v6/*:: as any*/),
         (v3/*:: as any*/),
-        (v49/*:: as any*/)
+        (v50/*:: as any*/)
       ],
       "storageKey": null
     }
   ],
   "storageKey": null
 },
-v52 = {
+v53 = {
   "alias": null,
   "args": null,
   "concreteType": "Tag",
@@ -954,7 +975,7 @@ v52 = {
   ],
   "storageKey": null
 },
-v53 = {
+v54 = {
   "alias": null,
   "args": null,
   "concreteType": "RecordingFile",
@@ -1136,10 +1157,11 @@ return {
               (v46/*:: as any*/),
               (v47/*:: as any*/),
               (v48/*:: as any*/),
-              (v50/*:: as any*/),
+              (v49/*:: as any*/),
               (v51/*:: as any*/),
               (v52/*:: as any*/),
-              (v53/*:: as any*/)
+              (v53/*:: as any*/),
+              (v54/*:: as any*/)
             ],
             "type": "Recording",
             "abstractKey": null
@@ -1235,10 +1257,11 @@ return {
               (v46/*:: as any*/),
               (v47/*:: as any*/),
               (v48/*:: as any*/),
-              (v50/*:: as any*/),
+              (v49/*:: as any*/),
               (v51/*:: as any*/),
               (v52/*:: as any*/),
-              (v53/*:: as any*/)
+              (v53/*:: as any*/),
+              (v54/*:: as any*/)
             ],
             "type": "Recording",
             "abstractKey": null
@@ -1249,16 +1272,16 @@ return {
     ]
   },
   "params": {
-    "cacheID": "9d59e934395fda8c6561c27a23233471",
+    "cacheID": "c3775f99ce309b36e8e29be2db278469",
     "id": null,
     "metadata": {},
     "name": "RecordingIdQuery",
     "operationKind": "query",
-    "text": "query RecordingIdQuery(\n  $id: ID!\n) {\n  viewer {\n    role\n    id\n  }\n  systemSettings {\n    externalPlayerUrlsEnabled\n    recordingDownloadsEnabled\n  }\n  tags {\n    name\n    id\n  }\n  node(id: $id) {\n    __typename\n    ... on Recording {\n      id\n      name\n      workTitle\n      description\n      startAt\n      endAt\n      state\n      failureReason\n      failureDetail\n      protected\n      watched\n      drops\n      errors\n      scrambled\n      scrambleWarning\n      scrambledRatio\n      streamQuality {\n        pid\n        kind\n        packets\n        drops\n        errors\n        scrambled\n        streamType\n        componentTag\n      }\n      gaps {\n        from\n        to\n      }\n      cmSections {\n        from\n      }\n      cmDetection {\n        state\n        detectedAt\n        note\n        videoMissingSeconds\n        progress {\n          ratio\n          remainingSeconds\n        }\n      }\n      autoCaptionsStatus {\n        state\n        generatedAt\n        model\n        count\n        progress {\n          ratio\n          remainingSeconds\n        }\n      }\n      programLost\n      broadcastStartedAt\n      broadcastEndedAt\n      notBroadcast\n      genres {\n        lv1\n        lv2\n      }\n      dramaEpisode {\n        series {\n          tmdbId\n          name\n          originalName\n          url\n          watchStatus\n        }\n        seriesSource\n        seasonNumber\n        episodeNumber\n        episodeName\n        url\n        watched\n      }\n      animeEpisodes {\n        syobocalTid\n        syobocalUrl\n        countStart\n        countEnd\n        subtitle\n        first\n        last\n        rerun\n        works {\n          annictUrl\n          anilistUrl\n          malUrl\n        }\n      }\n      rule {\n        id\n      }\n      ruleName\n      thumbnailUrl\n      previewUrl\n      watchPositionMs\n      streamUrl\n      videoFormat\n      jikkyoCommentsUrl\n      tvtplayChapterUrl\n      recordedFrom\n      recordedUntil\n      service {\n        id\n        name\n        channelType {\n          type\n        }\n        logoUrl\n        jikkyo {\n          id\n        }\n      }\n      nextEpisodes {\n        id\n        name\n        startAt\n        ruleKeyword\n        service {\n          id\n          name\n          logoUrl\n        }\n      }\n      tags {\n        id\n        name\n      }\n      files {\n        kind\n        path\n        size\n        url\n        video {\n          codec\n          width\n          height\n          interlaced\n          frameRate\n        }\n        tuner {\n          index\n          name\n        }\n        transcodeFrameRate\n      }\n    }\n    id\n  }\n}\n"
+    "text": "query RecordingIdQuery(\n  $id: ID!\n) {\n  viewer {\n    role\n    id\n  }\n  systemSettings {\n    externalPlayerUrlsEnabled\n    recordingDownloadsEnabled\n  }\n  tags {\n    name\n    id\n  }\n  node(id: $id) {\n    __typename\n    ... on Recording {\n      id\n      name\n      workTitle\n      description\n      startAt\n      endAt\n      state\n      failureReason\n      failureDetail\n      protected\n      watched\n      drops\n      errors\n      scrambled\n      scrambleWarning\n      scrambledRatio\n      streamQuality {\n        pid\n        kind\n        packets\n        drops\n        errors\n        scrambled\n        streamType\n        componentTag\n      }\n      gaps {\n        from\n        to\n      }\n      cmSections {\n        from\n      }\n      cmDetection {\n        state\n        detectedAt\n        note\n        videoMissingSeconds\n        progress {\n          ratio\n          remainingSeconds\n        }\n      }\n      autoCaptionsStatus {\n        state\n        generatedAt\n        model\n        count\n        progress {\n          ratio\n          remainingSeconds\n        }\n      }\n      programLost\n      broadcastStartedAt\n      broadcastEndedAt\n      notBroadcast\n      genres {\n        lv1\n        lv2\n      }\n      dramaEpisode {\n        series {\n          tmdbId\n          name\n          originalName\n          url\n          watchStatus\n        }\n        seriesSource\n        seasonNumber\n        episodeNumber\n        episodeName\n        url\n        watched\n      }\n      animeEpisodes {\n        syobocalTid\n        syobocalUrl\n        countStart\n        countEnd\n        subtitle\n        first\n        last\n        rerun\n        works {\n          annictUrl\n          anilistUrl\n          malUrl\n        }\n      }\n      rule {\n        id\n      }\n      ruleName\n      thumbnailUrl\n      previewUrl\n      watchPositionMs\n      streamUrl\n      videoFormat\n      jikkyoCommentsUrl\n      tvtplayChapterUrl\n      recordedFrom\n      recordedUntil\n      liveStats {\n        bitrate\n      }\n      service {\n        id\n        name\n        channelType {\n          type\n        }\n        logoUrl\n        jikkyo {\n          id\n        }\n      }\n      nextEpisodes {\n        id\n        name\n        startAt\n        ruleKeyword\n        service {\n          id\n          name\n          logoUrl\n        }\n      }\n      tags {\n        id\n        name\n      }\n      files {\n        kind\n        path\n        size\n        url\n        video {\n          codec\n          width\n          height\n          interlaced\n          frameRate\n        }\n        tuner {\n          index\n          name\n        }\n        transcodeFrameRate\n      }\n    }\n    id\n  }\n}\n"
   }
 };
 })();
 
-(node as any).hash = "928593df166810a4826491495509018a";
+(node as any).hash = "43b47ac6472e0545c3f9231c1282ab2e";
 
 export default node;

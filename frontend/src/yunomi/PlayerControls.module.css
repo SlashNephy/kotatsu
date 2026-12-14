@@ -306,7 +306,11 @@
   pointer-events: auto;
 }
 
+/* リモコンは縦に並ぶので、ボタンが潰れない幅を取る。小さなウィンドウでは、はみ出す分をスクロールさせる。 */
 .remotePanel {
+  width: 220px;
+  max-height: 70vh;
+  overflow-y: auto;
   padding: 8px;
   border-radius: var(--mantine-radius-md);
   background: rgb(0 0 0 / 0.75);

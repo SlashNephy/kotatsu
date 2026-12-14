@@ -23,7 +23,13 @@ import {
 import { useRecordOnDevice } from '../../animeRecords/recordOnDevice';
 import { useDataChanges } from '../../changes/DataChanges';
 import { DramaRecords } from '../../drama/DramaRecords';
-import { ErrorBoundary, PageLoader, useDocumentTitle, zonedFormat } from '../../futon';
+import {
+  ErrorBoundary,
+  PageLoader,
+  useDocumentTitle,
+  zonedFormat,
+  PageBreadcrumbs,
+} from '../../futon';
 import { isUnauthenticated } from '../../relay/environment';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { AutoSaveNumberInput } from '../../settings/AutoSaveFields';
@@ -82,10 +88,14 @@ function AccountPage() {
 
   return (
     <Stack gap="md">
-      {/* 広い画面では左の設定の一覧で移れるので、メニューに戻るリンクは隠す。 */}
-      <Anchor component={Link} to="/settings" size="sm" hiddenFrom="md">
-        {t('settings.back')}
-      </Anchor>
+      {/* 広い画面では左の設定の一覧で移れるので、パンくずは隠す。 */}
+      <PageBreadcrumbs
+        hiddenFrom="md"
+        items={[
+          { label: t('nav.settings'), renderRoot: (props) => <Link {...props} to="/settings" /> },
+          { label: t('settings.pages.account.title') },
+        ]}
+      />
       <Title order={2}>{t('settings.pages.account.title')}</Title>
       <ErrorBoundary
         fallback={(error) =>

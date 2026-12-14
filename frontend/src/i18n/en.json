@@ -58,7 +58,6 @@
     "settings": "Settings",
     "viewAll": "View all notifications",
     "settingsTitle": "Notification settings",
-    "back": "Back to notifications",
     "bellLabel": "Notifications ({{count}} unread)",
     "new": "New",
     "markError": "Could not mark as read. Please try again later.",
@@ -130,7 +129,6 @@
     "emptyHint": "Create one from \"Create watch rule\" to set watch reminders on matching programs automatically.",
     "limit": "You can create up to {{count}} watch rules",
     "toggleError": "Could not change the watch rule",
-    "back": "Back to watch rules",
     "createTitle": "Create watch rule",
     "editTitle": "Edit watch rule",
     "notFound": "Watch rule not found",
@@ -346,7 +344,6 @@
       "reset": "Reset to defaults"
     },
     "title": "Settings",
-    "back": "Back to settings",
     "notificationsSummary": "Choose what to receive as in-app notifications and Web Push",
     "appIcon": {
       "title": "Icon",
@@ -625,6 +622,10 @@
   "connection": {
     "reconnecting": "Lost connection to the server. Reconnecting. While disconnected, loading stops and changes from other devices are not shown."
   },
+  "breadcrumbs": {
+    "label": "Breadcrumb",
+    "play": "Playback"
+  },
   "nav": {
     "guide": "Guide",
     "search": "Program search",
@@ -647,7 +648,6 @@
     "watchLive": "Watch {{name}} live",
     "channelWeek": "Weekly guide for {{name}}",
     "channel": {
-      "back": "Back to guide",
       "title": "Weekly guide",
       "notFound": "Service not found"
     },
@@ -1248,7 +1248,6 @@
     "recordings": "Recordings",
     "disabled": "Disabled",
     "enabled": "Enabled",
-    "back": "Back to rules",
     "createTitle": "Create rule",
     "editTitle": "Edit rule",
     "notFound": "Rule not found",
@@ -1397,6 +1396,7 @@
     "upcomingReservations_other": "{{count}} upcoming reservations"
   },
   "recordings": {
+    "detail": "Recording details",
     "streamQuality": {
       "open": "Breakdown by PID",
       "title": "Quality by PID",
@@ -1457,8 +1457,9 @@
     "more": "Load more",
     "damagedWith": "Has problems (drops {{drops}} / errors {{errors}} / scrambled {{scrambled}})",
     "watched": "Watched",
-    "markWatched": "Mark as watched",
-    "unmarkWatched": "Mark as unwatched",
+    "unwatchTitle": "Delete the watched record",
+    "unwatchDescription": "Deletes the watched record of this recording. The playback position stays the same. Watching it to near the end again marks it as watched.",
+    "unwatch": "Delete",
     "markWatchedOf": "Mark \"{{name}}\" as watched",
     "unmarkWatchedOf": "Mark \"{{name}}\" as unwatched",
     "state": {
@@ -1468,7 +1469,6 @@
       "PARTIAL": "Partial",
       "FAILED": "Failed"
     },
-    "back": "Back to recordings",
     "notFound": "Recording not found",
     "failure": {
       "TUNER_UNAVAILABLE": "Could not acquire a tuner",
@@ -1485,12 +1485,19 @@
     },
     "quality": "Recording quality",
     "qualityCounts": "Drops {{drops}} / errors {{errors}} / scrambled {{scrambled}}",
+    "qualityCountsMarked": "Drops <drops>{{drops}}</drops> / errors <errors>{{errors}}</errors> / scrambled <scrambled>{{scrambled}}</scrambled>",
     "recordedRange": "Recorded {{from}} – {{until}}",
     "size": "{{size}} ({{count}} files)",
     "videoFormat": "Video {{format}}",
     "transcodeFrameRate": "{{rate}} fps",
     "tuners": "Tuner {{names}}",
     "gap": "{{from}} – {{to}} is missing",
+    "recordingRemaining": "Scheduled to end in about {{minutes}} min",
+    "recordingEndsSoon": "Scheduled to end soon",
+    "liveBitrate": "Current bitrate {{bitrate}}",
+    "gapsTitle": "Parts of the recording are missing ({{duration}} in total)",
+    "gapsSeconds": "{{seconds}} s",
+    "gapsMinutes": "about {{minutes}} min",
     "programLost": "The program disappeared from the guide during recording",
     "scrambled": "Scrambled",
     "scrambleWarning": "{{percent}} of the video and audio packets were recorded still scrambled. Check the B-CAS card of the tuner server or your subscription to this channel.",
@@ -1536,12 +1543,14 @@
     "recordedByDeletedRule": "Recorded by deleted rule \"{{name}}\"",
     "regenerateQueued": "Regeneration started. The images will be replaced when it finishes",
     "regenerateWaiting": "Waiting for the previously requested regeneration",
-    "reanalyze": "Reanalyze",
+    "reanalyze": "Reanalyze TS files",
     "reanalyzeQueued": "Reanalyzing. The drop counts and images will be replaced when it finishes",
     "reanalyzeWaiting": "Waiting for the previously requested reanalysis",
-    "detectCm": "Detect commercials",
+    "detectCm": "Detect commercial breaks",
+    "redetectCm": "Redetect commercial breaks",
     "cm": {
       "title": "Commercial breaks",
+      "moreActions": "More commercial break actions",
       "notDetected": "Not detected yet",
       "queued": "Waiting to detect",
       "running": "Detecting",
@@ -1564,6 +1573,9 @@
     "generateCaptions": "Generate captions",
     "autoCaptions": {
       "title": "Auto-generated captions",
+      "generate": "Generate auto captions",
+      "regenerate": "Regenerate auto captions",
+      "moreActions": "More auto-generated caption actions",
       "notGenerated": "Not generated yet",
       "queued": "Waiting to generate",
       "running": "Generating captions from the audio",
@@ -1581,7 +1593,7 @@
       "hint": "These captions are transcribed automatically from the audio and may contain mistakes. Choose \"Auto-generated\" in the player settings to show them."
     },
     "download": "Download",
-    "downloadTvtplayChapter": "CM chapters (TvtPlay)",
+    "downloadTvtplayChapter": "TvtPlay chapter file",
     "unknownEnd": "Unknown",
     "moreActions": "More actions",
     "playOptions": "More playback options",
@@ -1791,13 +1803,13 @@
       "dataBroadcastOff": "Data broadcasting hidden",
       "captured": "Image saved",
       "urlCopied": "URL at current position copied",
+      "pageUrlCopied": "URL copied",
       "urlCopyFailed": "Could not copy the URL",
       "restarted": "Player reloaded",
       "audioDelay": "Audio sync {{ms}} ms",
       "commentOffset": "Comment timing {{seconds}} s",
       "cmSkipped": "Skipped commercials"
     },
-    "backToRecording": "Back to recording details",
     "share": "Share",
     "ruleRecordings": "Recordings of “{{rule}}”",
     "sidePanel": "List in the side column",
@@ -1842,8 +1854,8 @@
       "red": "Red",
       "green": "Green",
       "yellow": "Yellow",
-      "digits": "Digits",
-      "digit": "Digit {{digit}}"
+      "digit": "Digit {{digit}}",
+      "hidden": "Data broadcasting is hidden. Press d to show it"
     },
     "audio": "Audio",
     "audioLanguage": {
@@ -1933,14 +1945,18 @@
   "jikkyo": {
     "force": "Activity {{count}}",
     "forceHelp": "Comments per minute",
+    "status": {
+      "channel": "NX-Jikkyo: {{channel}}",
+      "connecting": "Connecting",
+      "connected": "Connected",
+      "disconnected": "Reconnecting in {{seconds}} s"
+    },
     "toggle": "Live comments",
     "toggleWith": "Live comments ({{state}})",
     "comment": "Live comment",
     "placeholder": "Comment on {{channel}} live comments",
     "post": "Post",
     "postError": "Could not post the comment. Please try again later.",
-    "connecting": "Connecting to live comments",
-    "disconnected": "Disconnected from live comments. Reconnecting in {{seconds}} s.",
     "kakologLoading": "Loading past comments",
     "kakologLoaded": "{{count}} past comments",
     "kakologEmpty": "No past comments",
@@ -1956,6 +1972,11 @@
     "kakologLoaded_other": "{{count}} past comments"
   },
   "live": {
+    "watch": "Live viewing",
+    "guide": {
+      "tab": "Schedule",
+      "empty": "No upcoming programs"
+    },
     "forceTab": "Trending",
     "overlay": {
       "endUndecided": "End time undecided",
@@ -1974,7 +1995,6 @@
     "empty": "No services available to watch",
     "emptyHint": "Check that your tuner server is working correctly.",
     "noProgram": "No program information",
-    "back": "Back to the service list",
     "notFound": "Service not found",
     "disconnected": "Playback stopped",
     "tunerTaken": "Playback stopped because the tuner is needed for recording. Recording: {{recordings}}",
@@ -1985,7 +2005,6 @@
     "programDetail": "Program details and reservation"
   },
   "timeshift": {
-    "backToLive": "Back to live",
     "notFound": "The program was not found in the buffer. It may have been discarded after the retention period, or time shift recording may have been stopped.",
     "untitled": "Untitled program",
     "title": "Time shift",
@@ -2876,7 +2895,6 @@
     "remove": "Delete from device",
     "removeNamed": "Delete {{name}} from this device",
     "savedSize": "Saved on this device ({{size}})",
-    "back": "Back to saved recordings",
     "notFound": "This recording is not saved on this device.",
     "offlineLink": "Open recordings saved on this device"
   },
@@ -3274,7 +3292,6 @@
     "size": "Size",
     "modifiedAt": "Modified",
     "up": "Up one folder",
-    "backToFolder": "Back to the folder",
     "fileNotFound": "The file was not found",
     "unsupported": "This file cannot be played. Only TS with 188-byte packets is supported (Blu-ray .m2ts is not).",
     "indexing": "Preparing to seek",

@@ -56,7 +56,6 @@
     "settings": "設定",
     "viewAll": "すべての通知を見る",
     "settingsTitle": "通知の設定",
-    "back": "通知の一覧に戻る",
     "bellLabel": "通知（未読 {{count}}件）",
     "new": "新着",
     "markError": "既読にできませんでした。時間をおいてやり直してください",
@@ -128,7 +127,6 @@
     "emptyHint": "「視聴ルールを作成」から作ると、条件に一致する番組に、自動で視聴予約を付けます。",
     "limit": "視聴ルールは{{count}}個まで作れます",
     "toggleError": "視聴ルールを変えられませんでした",
-    "back": "視聴ルールの一覧に戻る",
     "createTitle": "視聴ルールを作成",
     "editTitle": "視聴ルールを編集",
     "notFound": "視聴ルールが見つかりませんでした",
@@ -344,7 +342,6 @@
       "reset": "既定に戻す"
     },
     "title": "設定",
-    "back": "設定に戻る",
     "notificationsSummary": "画面内の通知とWeb Pushで、何を受け取るかを選びます",
     "appIcon": {
       "title": "アイコン",
@@ -615,6 +612,10 @@
   "connection": {
     "reconnecting": "サーバーとの接続が切れています。つなぎ直しています。切れている間は、読み込みが止まり、ほかの端末での変更も画面に反映されません。"
   },
+  "breadcrumbs": {
+    "label": "パンくずリスト",
+    "play": "再生"
+  },
   "nav": {
     "guide": "番組表",
     "search": "番組検索",
@@ -637,7 +638,6 @@
     "watchLive": "{{name}}をライブ視聴する",
     "channelWeek": "{{name}}の1週間の番組表",
     "channel": {
-      "back": "番組表に戻る",
       "title": "1週間の番組表",
       "notFound": "サービスが見つかりません"
     },
@@ -1210,7 +1210,6 @@
     "recordings": "録った録画",
     "disabled": "無効",
     "enabled": "有効",
-    "back": "ルールの一覧に戻る",
     "createTitle": "ルールを作成",
     "editTitle": "ルールを編集",
     "notFound": "ルールが見つかりませんでした",
@@ -1349,6 +1348,7 @@
     }
   },
   "recordings": {
+    "detail": "録画の詳細",
     "streamQuality": {
       "open": "PID ごとの内訳",
       "title": "PID ごとの品質",
@@ -1409,8 +1409,9 @@
     "more": "さらに読み込む",
     "damagedWith": "問題あり（ドロップ {{drops}} / エラー {{errors}} / スクランブル {{scrambled}}）",
     "watched": "視聴済み",
-    "markWatched": "視聴済みにする",
-    "unmarkWatched": "視聴済みを取り消す",
+    "unwatchTitle": "視聴済みの記録を削除",
+    "unwatchDescription": "この録画の視聴済みの記録を削除します。再生位置は変わりません。もう一度終わりの近くまで見ると、視聴済みに戻ります。",
+    "unwatch": "削除",
     "markWatchedOf": "「{{name}}」を視聴済みにする",
     "unmarkWatchedOf": "「{{name}}」の視聴済みを取り消す",
     "state": {
@@ -1420,7 +1421,6 @@
       "PARTIAL": "一部のみ",
       "FAILED": "失敗"
     },
-    "back": "録画の一覧に戻る",
     "notFound": "録画が見つかりませんでした",
     "failure": {
       "TUNER_UNAVAILABLE": "チューナーを確保できませんでした",
@@ -1437,12 +1437,19 @@
     },
     "quality": "録画の品質",
     "qualityCounts": "ドロップ {{drops}} / エラー {{errors}} / スクランブル {{scrambled}}",
+    "qualityCountsMarked": "ドロップ <drops>{{drops}}</drops> / エラー <errors>{{errors}}</errors> / スクランブル <scrambled>{{scrambled}}</scrambled>",
     "recordedRange": "録画した時刻 {{from}} 〜 {{until}}",
     "size": "{{size}}（{{count}}ファイル）",
     "videoFormat": "映像 {{format}}",
     "transcodeFrameRate": "{{rate}}fps",
     "tuners": "チューナー {{names}}",
     "gap": "{{from}} 〜 {{to}} が途切れています",
+    "recordingRemaining": "あと約{{minutes}}分で終わる予定です",
+    "recordingEndsSoon": "まもなく終わる予定です",
+    "liveBitrate": "直近のビットレート {{bitrate}}",
+    "gapsTitle": "録画が途切れた区間があります（合計{{duration}}）",
+    "gapsSeconds": "{{seconds}}秒",
+    "gapsMinutes": "約{{minutes}}分",
     "programLost": "録画中に、番組が番組表から消えました",
     "scrambled": "スクランブル",
     "scrambleWarning": "映像と音声のパケットの {{percent}} が、スクランブルされたまま録れています。チューナーサーバーの B-CAS カードか、この局の契約を確認してください",
@@ -1459,7 +1466,7 @@
     "actionError": "操作できませんでした。時間をおいてやり直してください。",
     "otherFiles": "その他のファイル",
     "otherFilesDescription": "EPGStationから取り込んだファイルと、録画が終わった後に変換したMP4です。ブラウザが対応している形式なら、そのまま再生できます",
-    "regenerateImages": "サムネイルを作り直す",
+    "regenerateImages": "サムネイルを再生成する",
     "select": "選ぶ",
     "selectDone": "選ぶのをやめる",
     "cancel": "キャンセル",
@@ -1488,12 +1495,14 @@
     "recordedByDeletedRule": "削除したルール「{{name}}」で録画",
     "regenerateQueued": "作り直しを始めました。終わると画像が入れ替わります",
     "regenerateWaiting": "前に頼んだ作り直しを待っています",
-    "reanalyze": "解析をやり直す",
+    "reanalyze": "TSファイルを再解析する",
     "reanalyzeQueued": "解析をやり直しています。終わるとドロップの集計と画像が入れ替わります",
     "reanalyzeWaiting": "前に頼んだ解析のやり直しを待っています",
-    "detectCm": "CMを解析する",
+    "detectCm": "CMの区間を解析する",
+    "redetectCm": "CMの区間を再解析する",
     "cm": {
       "title": "CMの区間",
+      "moreActions": "CMの区間のほかの操作",
       "notDetected": "まだ解析していません",
       "queued": "解析を待っています",
       "running": "解析しています",
@@ -1510,6 +1519,9 @@
     "generateCaptions": "字幕を生成する",
     "autoCaptions": {
       "title": "自動生成の字幕",
+      "generate": "自動字幕を生成する",
+      "regenerate": "自動字幕を再生成する",
+      "moreActions": "自動生成の字幕のほかの操作",
       "notGenerated": "まだ生成していません",
       "queued": "生成を待っています",
       "running": "音声から字幕を生成しています",
@@ -1523,7 +1535,7 @@
       "hint": "音声から自動で書き起こした字幕です。誤りが混ざります。再生画面の設定で「自動生成」を選ぶと出ます"
     },
     "download": "ダウンロード",
-    "downloadTvtplayChapter": "CM のチャプター (TvtPlay)",
+    "downloadTvtplayChapter": "TvtPlayのチャプターファイル",
     "unknownEnd": "不明",
     "moreActions": "そのほかの操作",
     "playOptions": "再生のほかの操作",
@@ -1721,13 +1733,13 @@
       "dataBroadcastOff": "データ放送を隠す",
       "captured": "画像を保存しました",
       "urlCopied": "今の位置のURLをコピーしました",
+      "pageUrlCopied": "URLをコピーしました",
       "urlCopyFailed": "URLをコピーできませんでした",
       "restarted": "プレイヤーを読み直しました",
       "audioDelay": "音ずれ補正 {{ms}} ms",
       "commentOffset": "コメントの位置 {{seconds}} 秒",
       "cmSkipped": "CMをスキップしました"
     },
-    "backToRecording": "録画の詳細に戻る",
     "share": "共有",
     "ruleRecordings": "「{{rule}}」の録画",
     "sidePanel": "右側に出す一覧",
@@ -1772,8 +1784,8 @@
       "red": "赤",
       "green": "緑",
       "yellow": "黄",
-      "digits": "数字",
-      "digit": "数字 {{digit}}"
+      "digit": "数字 {{digit}}",
+      "hidden": "データ放送を出していません。d ボタンで出します"
     },
     "audio": "音声",
     "audioLanguage": {
@@ -1861,14 +1873,18 @@
   "jikkyo": {
     "force": "勢い {{count}}",
     "forceHelp": "1 分あたりのコメントの数",
+    "status": {
+      "channel": "NX-Jikkyo: {{channel}}",
+      "connecting": "接続中",
+      "connected": "接続済み",
+      "disconnected": "{{seconds}}秒後に再接続"
+    },
     "toggle": "実況",
     "toggleWith": "実況 ({{state}})",
     "comment": "実況のコメント",
     "placeholder": "{{channel}}の実況にコメントする",
     "post": "投稿",
     "postError": "コメントを投稿できませんでした。時間をおいてやり直してください",
-    "connecting": "実況につないでいます",
-    "disconnected": "実況との接続が切れました。{{seconds}}秒後につなぎ直します",
     "kakologLoading": "過去ログを読み込んでいます",
     "kakologLoaded": "過去ログ {{count}}件",
     "kakologEmpty": "過去ログなし",
@@ -1882,6 +1898,11 @@
     "muteUser": "このユーザーをミュート"
   },
   "live": {
+    "watch": "ライブ視聴",
+    "guide": {
+      "tab": "番組表",
+      "empty": "この先の番組の情報がありません"
+    },
     "forceTab": "人気の実況",
     "overlay": {
       "endUndecided": "終了時刻未定",
@@ -1900,7 +1921,6 @@
     "empty": "視聴できるサービスがありません",
     "emptyHint": "お使いのチューナーサーバーが正しく動作しているか確認してください。",
     "noProgram": "番組の情報はありません",
-    "back": "サービスの一覧に戻る",
     "notFound": "サービスが見つかりませんでした",
     "disconnected": "視聴が止まりました",
     "tunerTaken": "録画のためにチューナーを使っているので、視聴が止まりました。録画中: {{recordings}}",
@@ -1911,7 +1931,6 @@
     "programDetail": "この番組の詳細と録画予約"
   },
   "timeshift": {
-    "backToLive": "ライブ視聴に戻る",
     "notFound": "番組がバッファに見つかりませんでした。保持時間を過ぎて破棄されたか、タイムシフトで録るのをやめた可能性があります",
     "untitled": "番組名なし",
     "title": "タイムシフト",
@@ -2783,7 +2802,6 @@
     "remove": "端末から削除",
     "removeNamed": "{{name}}を端末から削除",
     "savedSize": "端末に保存しました（{{size}}）",
-    "back": "端末に保存した録画へ戻る",
     "notFound": "この録画は、端末に保存されていません",
     "offlineLink": "端末に保存した録画を見る"
   },
@@ -3181,7 +3199,6 @@
     "size": "大きさ",
     "modifiedAt": "更新日時",
     "up": "上のフォルダへ",
-    "backToFolder": "フォルダに戻る",
     "fileNotFound": "ファイルが見つかりません",
     "unsupported": "このファイルは再生できません。188 バイトのパケットの TS だけを再生できます（Blu-ray の .m2ts は再生できません）",
     "indexing": "シークの準備中",

@@ -1,8 +1,8 @@
-import { Anchor, Stack, Title } from '@mantine/core';
+import { Stack, Title } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 
-import { useDocumentTitle } from '../../futon';
+import { useDocumentTitle, PageBreadcrumbs } from '../../futon';
 import { AppIconSettings } from '../../settings/AppIconSettings';
 
 export const Route = createFileRoute('/settings/icon')({
@@ -17,10 +17,14 @@ function IconSettingsPage() {
 
   return (
     <Stack gap="md">
-      {/* 広い画面では左の設定の一覧で移れるので、メニューに戻るリンクは隠す。 */}
-      <Anchor component={Link} to="/settings" size="sm" hiddenFrom="md">
-        {t('settings.back')}
-      </Anchor>
+      {/* 広い画面では左の設定の一覧で移れるので、パンくずは隠す。 */}
+      <PageBreadcrumbs
+        hiddenFrom="md"
+        items={[
+          { label: t('nav.settings'), renderRoot: (props) => <Link {...props} to="/settings" /> },
+          { label: t('settings.pages.icon.title') },
+        ]}
+      />
       <Title order={2}>{t('settings.pages.icon.title')}</Title>
       <AppIconSettings />
     </Stack>

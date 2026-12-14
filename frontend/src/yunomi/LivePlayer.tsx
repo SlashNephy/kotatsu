@@ -1,4 +1,15 @@
-import { ActionIcon, Alert, Button, Group, Menu, Modal, Stack, Text } from '@mantine/core';
+import {
+  ActionIcon,
+  Alert,
+  Box,
+  Button,
+  Group,
+  Menu,
+  Modal,
+  ScrollArea,
+  Stack,
+  Text,
+} from '@mantine/core';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
   Captions,
@@ -7,6 +18,7 @@ import {
   ExternalLink,
   History,
   MessageSquareText,
+  Share2,
   Tv,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -16,6 +28,7 @@ import { ProgramTitle, splitProgramMarks, toHalfWidth, useWakeAt } from '../futo
 import { CommentList } from '../jikkyo/CommentList';
 import { WatchPanel } from './WatchPanel';
 import { ProgramDetail } from '../guide/ProgramDetail';
+import { LiveServiceGuide } from '../guide/LiveServiceGuide';
 import { LiveServiceList } from '../guide/LiveServiceList';
 import { watchCommentsHeight, WatchDescription, WatchHeading, WatchLayout } from './WatchLayout';
 import { isSurroundAudio, useVirtualSurround } from './useVirtualSurround';
@@ -26,7 +39,7 @@ import { appendLiveCaption, normalizeCaption, type CaptionEntry } from './captio
 import { formatClock } from './position';
 import { SeekBar } from './SeekBar';
 import { liveThresholdSeconds, useLiveTimeshift } from './useLiveTimeshift';
-import { JikkyoPanel } from '../jikkyo/JikkyoPanel';
+import { JikkyoPanel, JikkyoStatusBar, statusBarHeight } from '../jikkyo/JikkyoPanel';
 import { useLiveJikkyo } from '../jikkyo/useLiveJikkyo';
 import { HlsPlayer } from './HlsPlayer';
 import { DataBroadcastRemote, DataBroadcastRemoteOverlay } from './DataBroadcastRemote';
@@ -70,6 +83,7 @@ import { useAdaptiveQuality } from './useAdaptiveQuality';
 import { usePlayerSettings } from './usePlayerSettings';
 import { ExternalStreamURL } from '../streams/ExternalStreamURL';
 import { runCommand, type PlayerCommands } from './commands';
+import { copyPageUrl } from './shareUrl';
 import { useCapture } from './PlayerTools';
 import { StreamInfo, type StreamAudio, useStreamMeter } from './StreamInfo';
 import { useServerClockOffset } from './serverClock';
@@ -1153,6 +1167,17 @@ export function LivePlayer({ source }: { source: LiveSource }) {
                     </ActionIcon>
                   </Menu.Target>
                   <Menu.Dropdown>
+                    <Menu.Item
+                      leftSection={<Share2 size={14} aria-hidden />}
+                      onClick={() => {
+                        copyPageUrl(shell.playerBoxRef.current).then(
+                          () => showFlash(t('player.flash.pageUrlCopied')),
+                          () => showFlash(t('player.flash.urlCopyFailed')),
+                        );
+                      }}
+                    >
+                      {t('player.share')}
+                    </Menu.Item>
                     {program !== null && (
                       <Menu.Item
                         leftSection={<CircleDot size={14} aria-hidden />}
@@ -1196,91 +1221,116 @@ export function LivePlayer({ source }: { source: LiveSource }) {
                 </Stack>
               </Alert>
             )}
-            {dataBroadcastEnabled && (
-              <DataBroadcastRemote
-                state={dataBroadcast.state}
-                receiving={dataBroadcast.receiving}
-                keyGroups={dataBroadcast.keyGroups}
-                onPress={(key) => runCommand(commands, 'pressKey', key)}
-              />
-            )}
           </>
         }
-        side={
-          <>
-            {/* 実況のコメントの一覧と字幕の履歴と再生の情報 (#828) を、見出しで切り替える。実況を切っていれば、実況のコメントの一覧を出さない。 */}
-            <WatchPanel
-              label={t('player.sidePanel')}
-              tabs={[
-                ...(channelId !== null && jikkyoEnabled
-                  ? [
-                      {
-                        value: 'jikkyo',
-                        label: t('jikkyo.toggle'),
-                        content: (
+        // 実況のコメントの一覧と字幕の履歴と再生の情報 (#828) を、見出しで切り替える。実況を切っていれば、実況のコメントの一覧を出さない。
+        panel={
+          <WatchPanel
+            label={t('player.sidePanel')}
+            tabs={[
+              ...(channelId !== null && jikkyoEnabled
+                ? [
+                    {
+                      value: 'jikkyo',
+                      label: t('jikkyo.toggle'),
+                      content: (
+                        <>
+                          <JikkyoStatusBar
+                            channelId={channelId}
+                            status={jikkyo.status}
+                            force={jikkyo.force}
+                          />
                           <CommentList
                             rows={commentRows}
                             // 全画面の間は一覧が見えないので、コメントが届いても描き直さない。
                             frozen={fullscreen.active}
                             onMuteUser={muteUser}
-                            height={watchCommentsHeight}
+                            // 一覧の上の行の分だけ低くし、行と一覧を合わせて枠の高さに収める。
+                            height={`calc(${watchCommentsHeight} - ${statusBarHeight}px)`}
                           />
-                        ),
-                        footer: (
-                          <JikkyoPanel
-                            channelName={channelName}
-                            status={jikkyo.status}
-                            onPost={jikkyo.post}
-                            force={jikkyo.force}
-                          />
-                        ),
-                      },
-                    ]
-                  : []),
-                {
-                  value: 'captions',
-                  label: t('captionHistory.tab'),
-                  content: (
-                    <CaptionHistory
-                      entries={captionEntries}
-                      label={(entry) => formatClock(entry.at)}
-                      canRegisterDRCS={drcs.canRegister}
-                      height={watchCommentsHeight}
-                    />
-                  ),
-                },
-                {
-                  value: 'info',
-                  label: t('player.streamInfo.tab'),
-                  content: (
-                    <StreamInfo
-                      videoLag={adaptive.videoLag}
-                      network={adaptive.network}
-                      meter={streamMeter.meter}
-                      media={media}
-                      quality={playback.current}
-                      kind={route.kind === 'convert' || route.kind === 'kyusu' ? route.kind : null}
-                      audios={program?.audios ?? null}
-                      serviceId={serviceId}
-                      kyusuPreset={kyusuPreset}
-                      kyusuAudio={audio.kyusuAudio}
-                      {...(bufferAt === undefined ? {} : { bufferAt })}
-                      // タイムシフトのバッファを再生している間は、内訳はバッファの TS のものを出し、放送の時計は使わない。
-                      {...(browserRates
-                        ? { browserRates: { clock: !timeshift.behind, serverOffset } }
-                        : {})}
-                      liveCatchUp={liveCatchUp}
-                      // タイムシフトのバッファは、プレイヤーが先まで読むので測れない。平均も分からないので出さない。
-                      {...(timeshift.behind ? { average: null } : {})}
-                      height={watchCommentsHeight}
-                    />
-                  ),
-                },
-              ]}
-            />
-            <LiveServiceList serviceId={serviceId} />
-          </>
+                        </>
+                      ),
+                      footer: (
+                        <JikkyoPanel
+                          channelName={channelName}
+                          status={jikkyo.status}
+                          onPost={jikkyo.post}
+                        />
+                      ),
+                    },
+                  ]
+                : []),
+              {
+                value: 'captions',
+                label: t('captionHistory.tab'),
+                content: (
+                  <CaptionHistory
+                    entries={captionEntries}
+                    label={(entry) => formatClock(entry.at)}
+                    canRegisterDRCS={drcs.canRegister}
+                    height={watchCommentsHeight}
+                  />
+                ),
+              },
+              // 見ているサービスの番組表 (設計書 7.4)。放送中の番組から先を並べ、押すと番組の詳細を開く。
+              {
+                value: 'guide',
+                label: t('live.guide.tab'),
+                content: <LiveServiceGuide serviceId={serviceId} height={watchCommentsHeight} />,
+              },
+              {
+                value: 'info',
+                label: t('player.streamInfo.tab'),
+                content: (
+                  <StreamInfo
+                    videoLag={adaptive.videoLag}
+                    network={adaptive.network}
+                    meter={streamMeter.meter}
+                    media={media}
+                    quality={playback.current}
+                    kind={route.kind === 'convert' || route.kind === 'kyusu' ? route.kind : null}
+                    audios={program?.audios ?? null}
+                    serviceId={serviceId}
+                    kyusuPreset={kyusuPreset}
+                    kyusuAudio={audio.kyusuAudio}
+                    {...(bufferAt === undefined ? {} : { bufferAt })}
+                    // タイムシフトのバッファを再生している間は、内訳はバッファの TS のものを出し、放送の時計は使わない。
+                    {...(browserRates
+                      ? { browserRates: { clock: !timeshift.behind, serverOffset } }
+                      : {})}
+                    liveCatchUp={liveCatchUp}
+                    // タイムシフトのバッファは、プレイヤーが先まで読むので測れない。平均も分からないので出さない。
+                    {...(timeshift.behind ? { average: null } : {})}
+                    height={watchCommentsHeight}
+                  />
+                ),
+              },
+              // データ放送のリモコン (設計書 7.4)。データ放送を出していなくても置き、d ボタンで出せるようにする。データ放送のない映像では置かない。
+              ...(dataBroadcast.commands.pressKey !== undefined
+                ? [
+                    {
+                      value: 'remote',
+                      label: t('player.remote.title'),
+                      content: (
+                        <ScrollArea h={watchCommentsHeight} type="auto">
+                          <Box p="sm">
+                            <DataBroadcastRemote
+                              shown={dataBroadcastEnabled}
+                              state={dataBroadcast.state}
+                              receiving={dataBroadcast.receiving}
+                              keyGroups={dataBroadcast.keyGroups}
+                              onPress={(key) => runCommand(commands, 'pressKey', key)}
+                            />
+                          </Box>
+                        </ScrollArea>
+                      ),
+                    },
+                  ]
+                : []),
+            ]}
+          />
         }
+        side={<LiveServiceList serviceId={serviceId} />}
       />
     </>
   );

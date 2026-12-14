@@ -7,7 +7,7 @@ import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 
 import { useDataChanges } from '../../changes/DataChanges';
 import type { ChangeChannel } from '../../changes/dataChanges';
-import { ErrorBoundary, PageLoader, useDocumentTitle } from '../../futon';
+import { ErrorBoundary, PageLoader, useDocumentTitle, PageBreadcrumbs } from '../../futon';
 import { graphQLErrorDetails, isUnauthenticated } from '../../relay/environment';
 import type { ConditionsForm } from '../../conditions/form';
 import { withSelectedServices } from '../../conditions/goneServices';
@@ -50,12 +50,15 @@ function RulePage() {
 
   return (
     <Stack gap="sm">
-      <Anchor
-        size="sm"
-        renderRoot={(props) => <Link {...props} to="/rules" search={listSearch ?? {}} />}
-      >
-        {t('rules.back')}
-      </Anchor>
+      <PageBreadcrumbs
+        items={[
+          {
+            label: t('nav.rules'),
+            renderRoot: (props) => <Link {...props} to="/rules" search={listSearch ?? {}} />,
+          },
+          { label: ruleId === newRuleId ? t('rules.createTitle') : t('rules.editTitle') },
+        ]}
+      />
       <Title order={2}>
         {ruleId === newRuleId ? t('rules.createTitle') : t('rules.editTitle')}
       </Title>

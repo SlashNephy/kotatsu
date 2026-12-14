@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { Suspense, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ErrorBoundary, PageLoader, useDocumentTitle } from '../futon';
+import { ErrorBoundary, PageLoader, useDocumentTitle, PageBreadcrumbs } from '../futon';
 import { graphQLErrorDetails, isUnauthenticated } from '../relay/environment';
 
 // AdminPage は、管理者向けの画面の枠 (設計書 10.3)。設定に戻るリンクと見出しを出し、
@@ -14,10 +14,14 @@ export function AdminPage({ title, children }: { title: string; children: ReactN
 
   return (
     <Stack gap="md">
-      {/* 広い画面では左の設定の一覧で移れるので、メニューに戻るリンクは隠す。 */}
-      <Anchor component={Link} to="/settings" size="sm" hiddenFrom="md">
-        {t('settings.back')}
-      </Anchor>
+      {/* 広い画面では左の設定の一覧で移れるので、パンくずは隠す。 */}
+      <PageBreadcrumbs
+        hiddenFrom="md"
+        items={[
+          { label: t('nav.settings'), renderRoot: (props) => <Link {...props} to="/settings" /> },
+          { label: title },
+        ]}
+      />
       <Title order={2}>{title}</Title>
       <ErrorBoundary
         fallback={(error) =>

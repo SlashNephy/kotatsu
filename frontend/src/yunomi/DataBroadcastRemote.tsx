@@ -1,7 +1,8 @@
-import { ActionIcon, Button, Group, SimpleGrid, Text } from '@mantine/core';
+import { Button, SimpleGrid, Stack, Text } from '@mantine/core';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import classes from './DataBroadcastRemote.module.css';
 import { playerControlsClasses } from './PlayerControls';
 import { controlsAttribute } from './useControlsVisibility';
 import type { DataBroadcastState, KeyGroup, RemoteKey } from './useDataBroadcast';
@@ -33,12 +34,16 @@ const digitKeys = [
 ] as const;
 
 // DataBroadcastRemote は、データ放送を操作するリモコンのボタン (設計書 7.4)。
+// 受信機のリモコンと同じく、上から十字キーと決定、d と戻る、色のボタン、数字のボタンの順に縦に並べる。
 export function DataBroadcastRemote({
+  shown = true,
   state,
   receiving,
   keyGroups,
   onPress,
 }: {
+  // shown は、データ放送を出しているか。出していなければ、d ボタンだけを押せるようにし、押すとデータ放送を出す。
+  shown?: boolean;
   state: DataBroadcastState;
   // receiving は、データ放送の画面を出せるまで、受け取っているか、d ボタンで入っている途中であること。
   receiving: boolean;
@@ -49,124 +54,104 @@ export function DataBroadcastRemote({
   const { t } = useTranslation();
   // 矢印は、押し続けると繰り返す (#441)。
   const repeat = useRepeatPress(onPress);
-  // digitsOpen は、数字のボタンを開いているか。使う文書は少なく、場所を取るので、既定では閉じる。
-  const [digitsOpen, setDigitsOpen] = useState(false);
   // データ放送の画面が出て、操作を受けられるようになるまでは押せない。
-  const ready = state === 'shown' && !receiving;
+  const ready = shown && state === 'shown' && !receiving;
   const disabledFor = (group: KeyGroup) => !ready || !keyGroups.has(group);
   const disabled = disabledFor(keyGroup(Keys.enter));
   const colorDisabled = disabledFor(keyGroup(Keys.blue));
   const digitsDisabled = disabledFor(keyGroup(Keys.digit0));
+  const arrow = (key: RemoteKey, label: string, symbol: string, area: string) => (
+    <Button
+      variant="default"
+      size="sm"
+      px={0}
+      disabled={disabled}
+      aria-label={label}
+      style={{ gridArea: area }}
+      {...repeat.handlers(key)}
+    >
+      {symbol}
+    </Button>
+  );
 
   return (
-    <Group gap="xs" wrap="wrap" role="group" aria-label={t('player.remote.title')}>
-      <Group gap={4}>
+    <Stack gap="md" w="100%" maw={240} mx="auto" role="group" aria-label={t('player.remote.title')}>
+      {/* 十字キーは決定を真ん中に置いて、上下左右を囲む。 */}
+      <div className={classes.cross}>
+        {arrow(Keys.up, t('player.remote.up'), '↑', 'up')}
+        {arrow(Keys.left, t('player.remote.left'), '←', 'left')}
         <Button
-          size="compact-sm"
           variant="default"
+          size="sm"
+          px={0}
           disabled={disabled}
-          aria-label={t('player.remote.left')}
-          {...repeat.handlers(Keys.left)}
+          style={{ gridArea: 'enter' }}
+          onClick={() => onPress(Keys.enter)}
         >
-          ←
+          {t('player.remote.enter')}
         </Button>
+        {arrow(Keys.right, t('player.remote.right'), '→', 'right')}
+        {arrow(Keys.down, t('player.remote.down'), '↓', 'down')}
+      </div>
+      <SimpleGrid cols={2} spacing={6}>
+        {/* d ボタンは文書に渡す (#433)。データ放送を出していなければ、押すとデータ放送を出す。 */}
         <Button
-          size="compact-sm"
           variant="default"
-          disabled={disabled}
-          aria-label={t('player.remote.up')}
-          {...repeat.handlers(Keys.up)}
+          size="sm"
+          disabled={shown && disabled}
+          aria-label={t('player.remote.dLabel')}
+          onClick={() => onPress(Keys.d)}
         >
-          ↑
+          d
         </Button>
-        <Button
-          size="compact-sm"
-          variant="default"
-          disabled={disabled}
-          aria-label={t('player.remote.down')}
-          {...repeat.handlers(Keys.down)}
-        >
-          ↓
+        <Button variant="default" size="sm" disabled={disabled} onClick={() => onPress(Keys.back)}>
+          {t('player.remote.back')}
         </Button>
-        <Button
-          size="compact-sm"
-          variant="default"
-          disabled={disabled}
-          aria-label={t('player.remote.right')}
-          {...repeat.handlers(Keys.right)}
-        >
-          →
-        </Button>
-      </Group>
-      <Button
-        size="compact-sm"
-        variant="default"
-        disabled={disabled}
-        onClick={() => onPress(Keys.enter)}
-      >
-        {t('player.remote.enter')}
-      </Button>
-      <Button
-        size="compact-sm"
-        variant="default"
-        disabled={disabled}
-        onClick={() => onPress(Keys.back)}
-      >
-        {t('player.remote.back')}
-      </Button>
-      {/* d ボタンは、文書に渡す (#433)。データ放送の出し入れは、操作バーのボタンと d キーで行う。 */}
-      <Button
-        size="compact-sm"
-        variant="default"
-        disabled={disabled}
-        aria-label={t('player.remote.dLabel')}
-        onClick={() => onPress(Keys.d)}
-      >
-        d
-      </Button>
-      <Group gap={4}>
+      </SimpleGrid>
+      {/* 色のボタンは名前を書き、下端にその色の帯を付ける。 */}
+      <SimpleGrid cols={4} spacing={6}>
         {colorKeys.map(({ key, color, label }) => (
-          <ActionIcon
+          <Button
             key={key}
-            size="sm"
-            variant="filled"
-            color={color}
+            variant="default"
+            size="xs"
+            px={0}
             disabled={colorDisabled}
-            aria-label={t(label)}
             onClick={() => onPress(key)}
-          />
+            style={{ borderBottom: `4px solid var(--mantine-color-${color}-6)` }}
+          >
+            {t(label)}
+          </Button>
         ))}
-      </Group>
-      <Button
-        size="compact-sm"
-        variant={digitsOpen ? 'light' : 'default'}
-        aria-expanded={digitsOpen}
-        onClick={() => setDigitsOpen(!digitsOpen)}
-      >
-        {t('player.remote.digits')}
-      </Button>
-      {digitsOpen && (
-        <SimpleGrid cols={{ base: 7, sm: 13 }} spacing={4} verticalSpacing={4} maw={560}>
-          {digitKeys.map(({ key, label }) => (
-            <Button
-              key={key}
-              size="compact-sm"
-              variant="default"
-              disabled={digitsDisabled}
-              aria-label={t('player.remote.digit', { digit: label })}
-              onClick={() => onPress(key)}
-            >
-              {label}
-            </Button>
-          ))}
-        </SimpleGrid>
+      </SimpleGrid>
+      {/* 数字のボタンは受信機のリモコンと同じく 1〜12 を 3 つずつ横に並べ、0 を最後の行の真ん中に置く。 */}
+      <SimpleGrid cols={3} spacing={6} verticalSpacing={6}>
+        {digitKeys.map(({ key, label }) => (
+          <Button
+            key={key}
+            variant="default"
+            size="sm"
+            px={0}
+            disabled={digitsDisabled}
+            aria-label={t('player.remote.digit', { digit: label })}
+            onClick={() => onPress(key)}
+            style={key === Keys.digit0 ? { gridColumn: 2 } : undefined}
+          >
+            {label}
+          </Button>
+        ))}
+      </SimpleGrid>
+      {!shown && (
+        <Text size="xs" c="dimmed" ta="center">
+          {t('player.remote.hidden')}
+        </Text>
       )}
-      {state === 'ended' && (
-        <Text size="xs" c="dimmed">
+      {shown && state === 'ended' && (
+        <Text size="xs" c="dimmed" ta="center">
           {t('player.dataBroadcastEnded')}
         </Text>
       )}
-    </Group>
+    </Stack>
   );
 }
 

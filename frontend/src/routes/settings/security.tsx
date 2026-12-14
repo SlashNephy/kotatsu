@@ -27,7 +27,7 @@ import { PasskeyCancelledError, passkeyAvailable, registerPasskey } from '../../
 import { ApiTokens } from '../../settings/ApiTokens';
 import { CalendarFeed } from '../../settings/CalendarFeed';
 import { IptvFeed } from '../../settings/IptvFeed';
-import { ErrorBoundary, PageLoader, useDocumentTitle } from '../../futon';
+import { ErrorBoundary, PageLoader, useDocumentTitle, PageBreadcrumbs } from '../../futon';
 import { isUnauthenticated } from '../../relay/environment';
 import { mutate } from '../../settings/mutate';
 import { reauthMethods, useReauthGate } from '../../settings/useReauthGate';
@@ -78,10 +78,14 @@ function SecurityPage() {
 
   return (
     <Stack gap="md">
-      {/* 広い画面では左の設定の一覧で移れるので、メニューに戻るリンクは隠す。 */}
-      <Anchor component={Link} to="/settings" size="sm" hiddenFrom="md">
-        {t('settings.back')}
-      </Anchor>
+      {/* 広い画面では左の設定の一覧で移れるので、パンくずは隠す。 */}
+      <PageBreadcrumbs
+        hiddenFrom="md"
+        items={[
+          { label: t('nav.settings'), renderRoot: (props) => <Link {...props} to="/settings" /> },
+          { label: t('settings.pages.security.title') },
+        ]}
+      />
       <Title order={2}>{t('settings.pages.security.title')}</Title>
       <ErrorBoundary
         fallback={(error) =>

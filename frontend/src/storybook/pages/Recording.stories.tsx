@@ -96,13 +96,16 @@ export const CompletedWithErrors: Story = {
 };
 
 // 途中から、または途中までしか録れなかったとき。
+// 途切れた区間のある録画。途切れた区間は合計と一緒に品質のカードの警告に出す。
 export const Partial: Story = {
   args: {
     overrides: recordingsWith({
       ...ended(),
       state: 'PARTIAL',
-      recordedFrom: minutesAgo(70),
-      recordedUntil: minutesAgo(45),
+      gaps: [
+        { from: minutesAgo(70), to: minutesAgo(68) },
+        { from: minutesAgo(50), to: minutesAgo(45) },
+      ],
     }),
   },
 };

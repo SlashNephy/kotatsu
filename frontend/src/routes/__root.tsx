@@ -152,6 +152,7 @@ function RootLayout() {
                   wrap="nowrap"
                   className={classes.header}
                   data-fluid={fluid || undefined}
+                  data-app-header
                 >
                   {brand}
                   <Group gap="md" wrap="nowrap">
@@ -168,6 +169,8 @@ function RootLayout() {
                 wrap="nowrap"
                 className={classes.header}
                 data-fluid={fluid || undefined}
+                // 視聴の画面ではヘッダーの幅を視聴の画面の並びに合わせる (WatchLayout.module.css)。
+                data-app-header
               >
                 <Group gap="lg" wrap="nowrap" className={classes.headerStart}>
                   <Burger

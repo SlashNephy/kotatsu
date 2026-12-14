@@ -1,5 +1,5 @@
-import { Alert, Button, Group, Text } from '@mantine/core';
-import { Captions, MessageSquareText, Share2, Tv } from 'lucide-react';
+import { ActionIcon, Alert, Box, Button, Group, Menu, ScrollArea, Text } from '@mantine/core';
+import { Captions, EllipsisVertical, MessageSquareText, Share2, Tv } from 'lucide-react';
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -907,16 +907,24 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
               serviceName={source.serviceName}
               serviceLogoUrl={source.serviceLogoUrl}
               time={source.time}
+              // ライブ視聴と同じく、操作は三点のメニューにまとめる。
               actions={
                 commands.copyPositionUrl !== undefined && (
-                  <Button
-                    variant="default"
-                    size="compact-sm"
-                    leftSection={<Share2 size={14} aria-hidden />}
-                    onClick={commands.copyPositionUrl}
-                  >
-                    {t('player.share')}
-                  </Button>
+                  <Menu position="bottom-end">
+                    <Menu.Target>
+                      <ActionIcon variant="default" size="md" aria-label={t('live.moreActions')}>
+                        <EllipsisVertical size={16} aria-hidden />
+                      </ActionIcon>
+                    </Menu.Target>
+                    <Menu.Dropdown>
+                      <Menu.Item
+                        leftSection={<Share2 size={14} aria-hidden />}
+                        onClick={commands.copyPositionUrl}
+                      >
+                        {t('player.share')}
+                      </Menu.Item>
+                    </Menu.Dropdown>
+                  </Menu>
                 )
               }
             />
@@ -924,14 +932,6 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
               <WatchDescription
                 text={source.description.text}
                 extended={source.description.extended}
-              />
-            )}
-            {dataBroadcast.enabled && (
-              <DataBroadcastRemote
-                state={dataBroadcast.state}
-                receiving={dataBroadcast.receiving}
-                keyGroups={dataBroadcast.keyGroups}
-                onPress={(key) => runCommand(commands, 'pressKey', key)}
               />
             )}
             {source.info}
@@ -947,62 +947,82 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
             )}
           </>
         }
-        side={
-          <>
-            {/* 実況の過去ログのうち再生位置までに流れたもの (#489) と、字幕の履歴と再生の情報 (#828) を、見出しで切り替える。過去ログがなければ、コメントの一覧を出さない。 */}
-            <WatchPanel
-              label={t('player.sidePanel')}
-              tabs={[
-                ...(commentsShown && jikkyo.comments !== null
-                  ? [
-                      {
-                        value: 'jikkyo',
-                        label: t('jikkyo.toggle'),
-                        content: (
-                          <RecordedJikkyoList
-                            comments={jikkyo.comments}
-                            count={listedCount}
-                            offset={jikkyo.offset}
-                            recordedFrom={jikkyoSource?.recordedFrom ?? null}
-                            gaps={jikkyoSource?.gaps ?? []}
-                            // 全画面の間は一覧が見えないので、コメントが届いても描き直さない。
-                            frozen={fullscreen.active}
-                            {...(muteUser === null ? {} : { onMuteUser: muteUser })}
-                          />
-                        ),
-                      },
-                    ]
-                  : []),
-                captionHistory.tab(
-                  (entry) => {
-                    const at = source.clockAt(entry.at);
+        // 実況の過去ログのうち再生位置までに流れたもの (#489) と、字幕の履歴と再生の情報 (#828) を、見出しで切り替える。過去ログがなければ、コメントの一覧を出さない。
+        panel={
+          <WatchPanel
+            label={t('player.sidePanel')}
+            tabs={[
+              ...(commentsShown && jikkyo.comments !== null
+                ? [
+                    {
+                      value: 'jikkyo',
+                      label: t('jikkyo.toggle'),
+                      content: (
+                        <RecordedJikkyoList
+                          comments={jikkyo.comments}
+                          count={listedCount}
+                          offset={jikkyo.offset}
+                          recordedFrom={jikkyoSource?.recordedFrom ?? null}
+                          gaps={jikkyoSource?.gaps ?? []}
+                          // 全画面の間は一覧が見えないので、コメントが届いても描き直さない。
+                          frozen={fullscreen.active}
+                          {...(muteUser === null ? {} : { onMuteUser: muteUser })}
+                        />
+                      ),
+                    },
+                  ]
+                : []),
+              captionHistory.tab(
+                (entry) => {
+                  const at = source.clockAt(entry.at);
 
-                    return at === null ? formatDuration(entry.at) : formatClock(at, zone);
-                  },
-                  (entry) => seek(entry.at),
-                ),
-                {
-                  value: 'info',
-                  label: t('player.streamInfo.tab'),
-                  content: (
-                    <StreamInfo
-                      videoLag={adaptive.videoLag}
-                      network={adaptive.network}
-                      meter={streamMeter.meter}
-                      media={media}
-                      quality={playback.current}
-                      kind={route.kind === 'convert' || route.kind === 'kyusu' ? route.kind : null}
-                      audios={source.audios}
-                      {...source.streamInfo}
-                      height={watchCommentsHeight}
-                    />
-                  ),
+                  return at === null ? formatDuration(entry.at) : formatClock(at, zone);
                 },
-              ]}
-            />
-            {source.side}
-          </>
+                (entry) => seek(entry.at),
+              ),
+              {
+                value: 'info',
+                label: t('player.streamInfo.tab'),
+                content: (
+                  <StreamInfo
+                    videoLag={adaptive.videoLag}
+                    network={adaptive.network}
+                    meter={streamMeter.meter}
+                    media={media}
+                    quality={playback.current}
+                    kind={route.kind === 'convert' || route.kind === 'kyusu' ? route.kind : null}
+                    audios={source.audios}
+                    {...source.streamInfo}
+                    height={watchCommentsHeight}
+                  />
+                ),
+              },
+              // データ放送のリモコン (設計書 7.4)。データ放送を出していなくても置き、d ボタンで出せるようにする。データ放送のない映像では置かない。
+              ...(dataBroadcast.commands.pressKey !== undefined
+                ? [
+                    {
+                      value: 'remote',
+                      label: t('player.remote.title'),
+                      content: (
+                        <ScrollArea h={watchCommentsHeight} type="auto">
+                          <Box p="sm">
+                            <DataBroadcastRemote
+                              shown={dataBroadcast.enabled}
+                              state={dataBroadcast.state}
+                              receiving={dataBroadcast.receiving}
+                              keyGroups={dataBroadcast.keyGroups}
+                              onPress={(key) => runCommand(commands, 'pressKey', key)}
+                            />
+                          </Box>
+                        </ScrollArea>
+                      ),
+                    },
+                  ]
+                : []),
+            ]}
+          />
         }
+        side={source.side ?? null}
       />
     </>
   );

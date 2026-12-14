@@ -6,7 +6,7 @@ import { graphql, useFragment } from 'react-relay';
 import { useLazyLoadQuery } from '../../../relay/useLazyLoadQuery';
 
 import { useDataChanges } from '../../../changes/DataChanges';
-import { ErrorBoundary, PageLoader, useDocumentTitle } from '../../../futon';
+import { ErrorBoundary, PageLoader, useDocumentTitle, PageBreadcrumbs } from '../../../futon';
 import { graphQLErrorDetails, isUnauthenticated } from '../../../relay/environment';
 import { WatchRuleEditor, watchRuleEditorFragment } from '../../../watch/WatchRuleEditor';
 import type { WatchRuleEditor_watchRule$key } from '../../../watch/__generated__/WatchRuleEditor_watchRule.graphql';
@@ -39,12 +39,20 @@ function WatchRulePage() {
 
   return (
     <Stack gap="sm">
-      <Anchor
-        size="sm"
-        renderRoot={(props) => <Link {...props} to="/rules" search={{ watch: true }} />}
-      >
-        {t('watchRules.back')}
-      </Anchor>
+      <PageBreadcrumbs
+        items={[
+          {
+            label: t('nav.rules'),
+            renderRoot: (props) => <Link {...props} to="/rules" search={{ watch: true }} />,
+          },
+          {
+            label:
+              watchRuleId === newWatchRuleId
+                ? t('watchRules.createTitle')
+                : t('watchRules.editTitle'),
+          },
+        ]}
+      />
       <Title order={2}>
         {watchRuleId === newWatchRuleId ? t('watchRules.createTitle') : t('watchRules.editTitle')}
       </Title>

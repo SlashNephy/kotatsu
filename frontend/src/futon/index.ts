@@ -10,6 +10,7 @@ export {
   type ErrorRecovery,
 } from './ErrorBoundary';
 export { PageLoader } from './PageLoader';
+export { PageBreadcrumbs, type Crumb } from './PageBreadcrumbs';
 export { CredentialTextInput } from './CredentialTextInput';
 export { DataTable } from './DataTable';
 export { VirtualTableBody } from './VirtualTableBody';

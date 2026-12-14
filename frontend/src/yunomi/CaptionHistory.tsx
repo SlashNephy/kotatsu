@@ -1,4 +1,4 @@
-import { ActionIcon, Group, ScrollArea, Text, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Group, ScrollArea, Stack, Text, UnstyledButton } from '@mantine/core';
 import { useClipboard } from '@mantine/hooks';
 import { Check, Copy } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -65,10 +65,12 @@ export function CaptionHistory({
   };
 
   return (
-    <>
+    // 未登録の外字の一覧と履歴を合わせて height に収める。広い画面の右の枠では枠の高さからはみ出さないようにする。
+    <Stack gap={0} h={height}>
       {canRegisterDRCS && <UnknownDRCSList />}
       <ScrollArea
-        h={height}
+        flex={1}
+        mih={0}
         type="auto"
         viewportRef={viewport}
         onWheel={markScrolled}
@@ -135,6 +137,6 @@ export function CaptionHistory({
           </ul>
         )}
       </ScrollArea>
-    </>
+    </Stack>
   );
 }
