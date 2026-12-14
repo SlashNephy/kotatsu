@@ -62,7 +62,7 @@ import {
   SleepTimerSelect,
   VirtualSurroundToggle,
 } from './QualitySelect';
-import { useStreamsDrains } from '../changes/DataChanges';
+import { useDataChanges, useStreamsDrains } from '../changes/DataChanges';
 import {
   type BrokenMediaSkip,
   canRetryImmediately,
@@ -110,6 +110,9 @@ import {
   usePlayerShell,
 } from './playerShell';
 import { useDataBroadcastFeature } from './useDataBroadcastFeature';
+import { useEventRelay } from './useEventRelay';
+import { useWatchMini } from './WatchHost';
+import { EventRelayAlert, EventRelayOverlay } from './EventRelayNotice';
 
 // LivePlayer は、ライブ視聴のプレイヤー (設計書 7.1)。画面は、サービスと番組を読んで、再生元として渡す (#2244)。
 
@@ -530,6 +533,19 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       ? null
       : (programs.find((candidate) => Date.parse(candidate.startAt) >= Date.parse(program.endAt)) ??
         null);
+  // 放送中の番組がなければ、EPG が変わったときにも読み直す。イベントリレーの引き継ぎ先の番組は、移った時点で初めて EPG に出ることがあり、
+  // 切り替えた直後に読んだ番組には、まだないからである (#2791)。
+  const epg = useDataChanges(['EPG']);
+  const seenEpg = useRef(epg);
+  useEffect(() => {
+    if (epg === seenEpg.current) {
+      return;
+    }
+    seenEpg.current = epg;
+    if (program === null) {
+      onProgramEnd();
+    }
+  }, [epg, program, onProgramEnd]);
   // 番組が終わる時刻に、放送中の番組を読み直す。終了時刻が未定か、番組がなければ、読んでから 1 分後に読み直す。
   // 読み直すと range が変わるので、次に起こす時刻も決め直す。端末がスリープから戻ったときも、時刻を過ぎていれば読み直す。
   const programEnd = program === null || program.endUndecided ? null : program.endAt;
@@ -537,6 +553,20 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     programEnd === null ? range.now + undecidedRecheckMs : Date.parse(programEnd),
     onProgramEnd,
   );
+  // mini は、小さなプレイヤー (#1602) で見ているか。
+  const mini = useWatchMini();
+  // 見ている番組がイベントリレーで別のサービスへ引き継がれたら、引き継ぎ先へ切り替える (#2791)。
+  // バッファを再生している間は、再生している位置の放送時刻で、番組が終わったかを決める。
+  const relay = useEventRelay({
+    serviceId,
+    serviceName: data.node?.__typename === 'Service' ? data.node.name : '',
+    bufferFrom:
+      data.node?.__typename === 'Service' ? (data.node.timeshiftBuffer?.from ?? null) : null,
+    refreshAt: range.now,
+    behind: timeshift.behind,
+    mini,
+    clock: () => (timeshift.behind ? timeshift.clockAt(timeshift.currentPosition()) : Date.now()),
+  });
   // 音声は、経路ごとのメニューで選び、画質を変えても同じ音声を保つ。kyusu の経路では、番組の音声の構成から選ぶ。
   // バッファを再生している間に画質か音声を替えたら、それまでの位置から読み直す。
   const restartBehind = () => {
@@ -872,8 +902,12 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   );
 
   // overlays は、全画面と別のウィンドウで、映像に重ねる切断の通知とデータ放送のリモコン (#435)。
+  // 切れていなければ、イベントリレーの追従で出す通知も重ねる (#2791)。
   const overlays = overlaid && (
     <>
+      {disconnection === null && relay.notice !== null && (
+        <EventRelayOverlay relay={relay} notice={relay.notice} />
+      )}
       {disconnection !== null && (
         <PlayerAlert
           title={t('live.disconnected')}
@@ -1208,6 +1242,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
                 </Menu>
               }
             />
+            {relay.notice !== null && <EventRelayAlert relay={relay} notice={relay.notice} />}
             {program !== null && (
               <WatchDescription text={program.description} extended={program.extended} />
             )}
