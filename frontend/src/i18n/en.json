@@ -2002,7 +2002,15 @@
     "scrambled": "The video and audio of this channel are arriving still scrambled. Check the B-CAS card of the tuner server or your subscription to this channel.",
     "retryIn": "Reconnecting in {{seconds}} s",
     "reconnectNow": "Reconnect now",
-    "programDetail": "Program details and reservation"
+    "programDetail": "Program details and reservation",
+    "relay": {
+      "followed": "Switched from {{from}} to follow the program",
+      "goBack": "Back to {{from}}",
+      "waiting": "The program continues on {{to}}. Switching once it appears in the guide",
+      "switching": "Switching from {{from}} to follow the program",
+      "unavailable": "Playback did not start on {{to}}, where the program continues, so you are back on the original channel",
+      "switchNow": "Switch to {{to}}"
+    }
   },
   "timeshift": {
     "notFound": "The program was not found in the buffer. It may have been discarded after the retention period, or time shift recording may have been stopped.",

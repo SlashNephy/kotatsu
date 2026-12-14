@@ -4388,6 +4388,11 @@ type Program implements Node {
   """
   sharedFrom: Service
   """
+  イベントリレーで続きを引き継ぐ先。スポーツ中継の延長などで、番組が臨時のサブチャンネルなど別のサービスへ移るときに、放送局が通知する。
+  上流の並びのまま返す。引き継がなければ空。引き継ぐ先のサービスがまだ同期されていなければ、その項目を除く。
+  """
+  relayedTo: [ProgramRelay!]!
+  """
   結びついた話 (設計書 3.8)。照合していないか、どの話にも結びつかなければ空。番組の詳細で使い、一覧では引かない。
   """
   animeEpisodes: [AnimeEpisode!]!
@@ -4513,6 +4518,23 @@ type ProgramConnection {
 type ProgramEdge {
   cursor: String!
   node: Program!
+}
+"""
+イベントリレーの引き継ぎ先。
+"""
+type ProgramRelay {
+  """
+  続きを放送するサービス。
+  """
+  service: Service!
+  """
+  続きの番組の EID。
+  """
+  eventId: Int!
+  """
+  続きの番組。移った時点で初めて EPG に出ることがあるので、まだ同期されていなければ null。
+  """
+  program: Program
 }
 """
 番組予約の内容。

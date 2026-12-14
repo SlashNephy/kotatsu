@@ -395,6 +395,8 @@ models:
         resolver: true
       sharedFrom:
         resolver: true
+      relayedTo:
+        resolver: true
       reservation:
         resolver: true
       watchReserved:

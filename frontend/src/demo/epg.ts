@@ -45,6 +45,8 @@ export type DemoProgram = {
   genres: Genre[];
   audios: { componentType: number; isMain: boolean; languages: string[]; samplingRate: number }[];
   sharedFrom: null;
+  // relayedTo は、イベントリレーの引き継ぎ先。デモではどの番組も引き継がない。
+  relayedTo: never[];
   // start と end は、照合や並べ替えに使う、ミリ秒の時刻。
   start: number;
   end: number;
@@ -595,6 +597,7 @@ export function generatePrograms(now: number): DemoProgram[] {
         genres: [{ lv1, lv2: template.lv2 }],
         audios: [{ componentType: 3, isMain: true, languages: ['jpn'], samplingRate: 48000 }],
         sharedFrom: null,
+        relayedTo: [],
         start,
         end,
       });

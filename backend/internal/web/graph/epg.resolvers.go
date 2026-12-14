@@ -58,6 +58,11 @@ func (r *programResolver) SharedFrom(ctx context.Context, obj *model.Program) (*
 	return toService(row), nil
 }
 
+// RelayedTo is the resolver for the relayedTo field.
+func (r *programResolver) RelayedTo(ctx context.Context, obj *model.Program) ([]*model.ProgramRelay, error) {
+	return r.programRelayedTo(ctx, obj)
+}
+
 // Recordings is the resolver for the recordings field.
 func (r *programResolver) Recordings(ctx context.Context, obj *model.Program) ([]*model.Recording, error) {
 	return r.programRecordings(ctx, obj)

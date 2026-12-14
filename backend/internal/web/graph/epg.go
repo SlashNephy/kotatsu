@@ -142,6 +142,10 @@ func toProgram(row *domain.Program) (*model.Program, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to decode the related items of program %d/%d: %w", row.ServiceID, row.EventID, err)
 	}
+	relayedTo, err := domain.RelayedPrograms(row.ServiceID, row.RelatedItems)
+	if err != nil {
+		return nil, fmt.Errorf("failed to decode the related items of program %d/%d: %w", row.ServiceID, row.EventID, err)
+	}
 
 	return &model.Program{
 		ID:            programGlobalID(row.ServiceID, row.EventID),
@@ -158,6 +162,7 @@ func toProgram(row *domain.Program) (*model.Program, error) {
 		Archived:      false,
 		ServiceKey:    row.ServiceID,
 		SharedFromKey: sharedFrom,
+		RelayedToKeys: relayedTo,
 	}, nil
 }
 
@@ -292,4 +297,70 @@ func (r *Resolver) programRecorded(ctx context.Context, program *model.Program) 
 	}
 
 	return recorded, nil
+}
+
+// programRelayedTo は、番組のイベントリレーの引き継ぎ先を返す (#2791)。
+// 引き継ぐ番組は少ないので、引き継ぐ先がある番組でだけ、サービスと番組を取得する。
+func (r *Resolver) programRelayedTo(ctx context.Context, obj *model.Program) ([]*model.ProgramRelay, error) {
+	relays := make([]*model.ProgramRelay, 0, len(obj.RelayedToKeys))
+	for _, key := range obj.RelayedToKeys {
+		service, err := loadersFrom(ctx).Services.Load(ctx, key.ServiceID)()
+		// 引き継ぐ先のサービスがまだ同期されていなければ、その項目を除く。
+		if e, ok := errors.AsType[*Error](err); ok && e.Code == CodeNotFound {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		relay := &model.ProgramRelay{Service: toService(service), EventID: int(key.EventID), Program: nil}
+		program, found, err := r.relayedProgram(ctx, obj, key)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			relay.Program = program
+		}
+		relays = append(relays, relay)
+	}
+
+	return relays, nil
+}
+
+// relayedProgram は、番組 obj を引き継ぐ先の番組を返す。見つからなければ found が false になる。
+// 引き継ぐ先の番組は移った時点で初めて EPG に出ることがあるので、まだ無いことがある。
+// 放送が終わってから猶予を過ぎた番組は programs から消えるので、過去の番組から、obj の終わりの時刻に放送していたものを探す。
+// タイムシフトのバッファで、前に放送した番組を見ているときに使う。
+func (r *Resolver) relayedProgram(ctx context.Context, obj *model.Program, key *domain.RelayedProgram) (*model.Program, bool, error) {
+	row, err := r.queries.GetGuideProgram(ctx, query.GetGuideProgramParams{ServiceID: key.ServiceID, EventID: key.EventID})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return nil, false, fmt.Errorf("failed to get the relayed program: %w", err)
+	default:
+		program, err := toProgram(&row)
+
+		return program, err == nil, err
+	}
+	archives, err := r.queries.ListArchivedProgramsInRange(ctx, query.ListProgramsInRangeParams{
+		ServiceIDs: []int64{key.ServiceID}, FromAt: obj.EndAt, ToAt: obj.EndAt.Add(time.Second),
+	})
+	if err != nil {
+		return nil, false, fmt.Errorf("failed to list the archived programs to relay: %w", err)
+	}
+	for i := range archives {
+		archive := &archives[i]
+		if archive.EventID != key.EventID {
+			continue
+		}
+		program, err := toProgram(archive)
+		if err != nil {
+			return nil, false, err
+		}
+		program.ID = archiveGlobalID(archive.ServiceID, archive.EventID, archive.StartAt)
+		program.Archived = true
+
+		return program, true, nil
+	}
+
+	return nil, false, nil
 }
