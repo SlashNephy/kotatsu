@@ -6,7 +6,7 @@ export const relayWaitMs = 10 * 60_000;
 
 // RelayTarget は、イベントリレーの引き継ぎ先。program は、引き継ぎ先の番組。まだ EPG になければ null。
 export type RelayTarget = {
-  readonly service: { readonly id: string; readonly name: string; readonly streamUrl: string };
+  readonly service: { readonly id: string; readonly name: string };
   readonly program: { readonly startAt: string } | null | undefined;
 };
 
@@ -75,35 +75,6 @@ export function decideRelay(
   return null;
 }
 
-// probeTimeoutMs は、引き継ぎ先を受信できるかを確認するときに、最初のデータを待つ時間の上限。
+// relayStartTimeoutMs は、引き継ぎ先へ移ってから、再生が始まるのを待つ時間の上限 (付録A)。過ぎたら元のサービスへ戻る。
 // EDCB では、チューナーを開いてから TS を受け取れるまでに、数秒かかることがある。
-export const probeTimeoutMs = 15_000;
-
-// probeStream は、ライブの配信 url を開き、最初のデータが届くかで、そのサービスを受信できるかを確認する。
-// 確認したら閉じて、チューナーを放す。チューナーに空きがなければ、tenban は 503 を返す。
-// signal で止めたら、受信できないものとして返す。
-export async function probeStream(
-  url: string,
-  fetcher: typeof fetch = fetch,
-  signal?: AbortSignal,
-): Promise<boolean> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), probeTimeoutMs);
-  const stop = () => controller.abort();
-  signal?.addEventListener('abort', stop);
-  try {
-    const response = await fetcher(url, { signal: controller.signal });
-    if (!response.ok || response.body === null) {
-      return false;
-    }
-    const { done } = await response.body.getReader().read();
-
-    return !done;
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', stop);
-    controller.abort();
-  }
-}
+export const relayStartTimeoutMs = 15_000;

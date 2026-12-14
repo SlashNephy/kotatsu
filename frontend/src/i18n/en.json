@@ -2007,8 +2007,8 @@
       "followed": "Switched from {{from}} to follow the program",
       "goBack": "Back to {{from}}",
       "waiting": "The program continues on {{to}}. Switching once it appears in the guide",
-      "switching": "Switching to {{to}}, where the program continues",
-      "unavailable": "Could not receive {{to}}, where the program continues, so playback stays here",
+      "switching": "Switching from {{from}} to follow the program",
+      "unavailable": "Playback did not start on {{to}}, where the program continues, so you are back on the original channel",
       "switchNow": "Switch to {{to}}"
     }
   },

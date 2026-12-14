@@ -2,7 +2,6 @@ import { describe, expect, test } from 'vitest';
 
 import {
   decideRelay,
-  probeStream,
   type RelayProgram,
   type RelayTarget,
   relayWaitMs,
@@ -12,7 +11,7 @@ import {
 const at = (time: string) => Date.parse(`2026-10-10T${time}Z`);
 
 const target = (id: string, startAt: string | null): RelayTarget => ({
-  service: { id, name: id, streamUrl: `/streams/${id}` },
+  service: { id, name: id },
   program: startAt === null ? null : { startAt: `2026-10-10T${startAt}Z` },
 });
 
@@ -133,58 +132,5 @@ describe('decideRelay', () => {
     },
   ])('$name', ({ programs, watched, handled, clock, want }) => {
     expect(decideRelay(programs, new Set(watched), new Set(handled), at(clock))).toEqual(want);
-  });
-});
-
-describe('probeStream', () => {
-  const stream = (chunks: Uint8Array[]) =>
-    new ReadableStream<Uint8Array>({
-      start(controller) {
-        for (const chunk of chunks) {
-          controller.enqueue(chunk);
-        }
-        controller.close();
-      },
-    });
-  test.each([
-    {
-      name: 'データが届けば受信できる',
-      response: () => new Response(stream([new Uint8Array(188)])),
-      want: true,
-    },
-    {
-      name: 'チューナーに空きがなければ (503) 受信できない',
-      response: () => new Response('no tuner is available', { status: 503 }),
-      want: false,
-    },
-    {
-      name: 'データが届く前に閉じたら受信できない',
-      response: () => new Response(stream([])),
-      want: false,
-    },
-    {
-      name: '通信に失敗したら受信できない',
-      response: () => {
-        throw new TypeError('failed to fetch');
-      },
-      want: false,
-    },
-  ])('$name', async ({ response, want }) => {
-    const fetcher = (() => Promise.resolve().then(response)) as unknown as typeof fetch;
-    await expect(probeStream('/streams/sub', fetcher)).resolves.toBe(want);
-  });
-
-  test('止めたら、データを待たずに受信できないとする', async () => {
-    const controller = new AbortController();
-    // データを送らないまま開いておく配信。止めたら fetch が中止のエラーで終わる。
-    const fetcher = ((_url: string, init?: RequestInit) =>
-      new Promise<Response>((_resolve, reject) => {
-        init?.signal?.addEventListener('abort', () =>
-          reject(new DOMException('aborted', 'AbortError')),
-        );
-      })) as unknown as typeof fetch;
-    const result = probeStream('/streams/sub', fetcher, controller.signal);
-    controller.abort();
-    await expect(result).resolves.toBe(false);
   });
 });

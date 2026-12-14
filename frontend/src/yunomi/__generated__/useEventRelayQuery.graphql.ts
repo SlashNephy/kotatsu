@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<2053423866d38d8be1d1980d05d17897>>
+ * @generated SignedSource<<5b407c42f93b88893ae478b505524e38>>
  * @lightSyntaxTransform
  */
 
@@ -26,7 +26,6 @@ export type useEventRelayQuery$data = {
         readonly service: {
           readonly id: string;
           readonly name: string;
-          readonly streamUrl: string;
         };
       }>;
       readonly startAt: string;
@@ -119,13 +118,6 @@ v8 = {
       "args": null,
       "kind": "ScalarField",
       "name": "name",
-      "storageKey": null
-    },
-    {
-      "alias": null,
-      "args": null,
-      "kind": "ScalarField",
-      "name": "streamUrl",
       "storageKey": null
     }
   ],
@@ -260,16 +252,16 @@ return {
     ]
   },
   "params": {
-    "cacheID": "16436406b8448b0d89cf3f862b128d6f",
+    "cacheID": "2b17f8c1caaa8f8c39efb9b65bf05506",
     "id": null,
     "metadata": {},
     "name": "useEventRelayQuery",
     "operationKind": "query",
-    "text": "query useEventRelayQuery(\n  $id: ID!\n  $from: Time!\n  $to: Time!\n) {\n  guide(from: $from, to: $to, services: [$id]) {\n    programs {\n      id\n      startAt\n      endAt\n      endUndecided\n      relayedTo {\n        service {\n          id\n          name\n          streamUrl\n        }\n        program {\n          startAt\n          id\n        }\n      }\n    }\n  }\n}\n"
+    "text": "query useEventRelayQuery(\n  $id: ID!\n  $from: Time!\n  $to: Time!\n) {\n  guide(from: $from, to: $to, services: [$id]) {\n    programs {\n      id\n      startAt\n      endAt\n      endUndecided\n      relayedTo {\n        service {\n          id\n          name\n        }\n        program {\n          startAt\n          id\n        }\n      }\n    }\n  }\n}\n"
   }
 };
 })();
 
-(node as any).hash = "0239dc104c5a6be40838aa6dc3526d07";
+(node as any).hash = "e7d87f053977a2754a2303a0cfaf545c";
 
 export default node;

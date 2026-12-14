@@ -567,6 +567,13 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     mini,
     clock: () => (timeshift.behind ? timeshift.clockAt(timeshift.currentPosition()) : Date.now()),
   });
+  // イベントリレーで移ってきた画面で、再生が始まらずに切れたら (すぐのつなぎ直しでも戻れなかったら)、元のサービスへ戻る。
+  const relayFailed = relay.failed;
+  useEffect(() => {
+    if (disconnection !== null) {
+      relayFailed();
+    }
+  }, [disconnection, relayFailed]);
   // 音声は、経路ごとのメニューで選び、画質を変えても同じ音声を保つ。kyusu の経路では、番組の音声の構成から選ぶ。
   // バッファを再生している間に画質か音声を替えたら、それまでの位置から読み直す。
   const restartBehind = () => {
@@ -794,6 +801,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   const withSession = (base: string) =>
     `${base}${base.includes('?') ? '&' : '?'}session=${session}`;
   const onLoaded = () => {
+    relay.started();
     attempt.current = 0;
     preempted.current = false;
     retryingImmediately.current = false;

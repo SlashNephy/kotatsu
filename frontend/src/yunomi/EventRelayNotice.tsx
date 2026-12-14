@@ -29,12 +29,12 @@ function useRelayText(
         },
       };
     case 'switching':
-      return { title: t('live.relay.switching', { to: notice.target.service.name }), action: null };
+      return { title: t('live.relay.switching', { from: notice.from.name }), action: null };
     case 'unavailable':
       return {
-        title: t('live.relay.unavailable', { to: notice.target.service.name }),
+        title: t('live.relay.unavailable', { to: notice.to.name }),
         action: {
-          label: t('live.relay.switchNow', { to: notice.target.service.name }),
+          label: t('live.relay.switchNow', { to: notice.to.name }),
           onClick: relay.switchTo,
         },
       };
