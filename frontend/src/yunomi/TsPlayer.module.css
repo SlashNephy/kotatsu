@@ -13,7 +13,7 @@
 }
 
 /* 全画面では、画面いっぱいに、16:9 を保って映す。 */
-:fullscreen > .frame {
+[data-fullscreen] > .frame {
   width: min(100vw, calc(100vh * 16 / 9));
   max-width: none;
 }
@@ -26,7 +26,7 @@
 }
 
 /* 全画面で画面いっぱいに広げるときは (#1599)、16:9 の枠の外まで映像と字幕を出し、画面の端で切る。 */
-:fullscreen .clip[data-fill] {
+[data-fullscreen] .clip[data-fill] {
   overflow: visible;
 }
 

@@ -71,3 +71,60 @@ describe('useFullscreen の横向きの固定 (#1599)', () => {
     expect(unlock).toHaveBeenCalledOnce();
   });
 });
+
+// renderInFrame は、視聴の画面の外枠 (frame) の中のプレイヤー (box) を描く。inside が false なら、外枠の外に置く。
+function renderInFrame(inside = true) {
+  const frame = document.createElement('div');
+  const box = document.createElement('div');
+  (inside ? frame : document.body).append(box);
+  document.body.append(frame);
+  for (const element of [frame, box]) {
+    element.requestFullscreen = vi.fn(() => {
+      setFullscreen(element);
+
+      return Promise.resolve();
+    });
+  }
+  const view = renderHook(() => useFullscreen({ current: box }, frame));
+
+  return { ...view, frame, box };
+}
+
+describe('useFullscreen の全画面にする要素 (#2812)', () => {
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  test.each([
+    { name: '外枠の中のプレイヤーは、外枠を全画面にする', inside: true, want: 'frame' },
+    { name: '外枠の外のプレイヤーは、プレイヤーを全画面にする', inside: false, want: 'box' },
+  ])('$name', async ({ inside, want }) => {
+    const { result, frame, box } = renderInFrame(inside);
+
+    await act(async () => result.current.toggle());
+    expect(fullscreenElement).toBe(want === 'frame' ? frame : box);
+  });
+
+  test('外枠がなければ、プレイヤーを全画面にする', async () => {
+    const { result } = renderFullscreen();
+
+    await act(async () => result.current.toggle());
+    expect(fullscreenElement).not.toBeNull();
+    expect(result.current.active).toBe(true);
+  });
+
+  test('作り直したプレイヤーは、全画面のまま描き始める', () => {
+    fullscreenElement = document.createElement('div');
+    const { result } = renderHook(() => useFullscreen({ current: null }));
+
+    expect(result.current.active).toBe(true);
+  });
+
+  test('外枠が全画面のままプレイヤーを作り直しても、横向きの固定を外さない', async () => {
+    const { result, unmount } = renderInFrame();
+    await act(async () => result.current.toggle());
+
+    unmount();
+    expect(unlock).not.toHaveBeenCalled();
+  });
+});
