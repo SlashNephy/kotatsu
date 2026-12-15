@@ -57,6 +57,8 @@ const (
 	// 画面が使うクエリが収まり、入れ子の深い悪意あるクエリを拒める値にする (付録 A)。
 	DefaultMaxDepth      = 12
 	DefaultMaxComplexity = 1000
+	// MaxQueryTokens は、クエリの字句 (名前や括弧など) の数の上限 (設計書 9.1)。画面が使うクエリは、最も大きいもので 300 ほど。
+	MaxQueryTokens = 2000
 	// DefaultHeartbeatInterval は、heartbeat の subscription で時刻を送る間隔。
 	// リバースプロキシの無通信のタイムアウト (60 秒が多い) より短くする。
 	DefaultHeartbeatInterval = 30 * time.Second
@@ -297,6 +299,9 @@ func NewHandler(opts *Options) http.Handler {
 	server.Use(introspectionForViewer{})
 	server.Use(queryLimits{maxDepth: o.MaxDepth, maxComplexity: o.MaxComplexity})
 	server.Use(extension.FixedComplexityLimit(o.MaxComplexity))
+	// gqlgen は、深さと複雑度を確認する前にクエリを検証する。検証には、並べたフィールドの数の 2 乗に比例する時間がかかるので、
+	// 構文解析のときに字句の数で拒む。
+	server.SetParserTokenLimit(MaxQueryTokens)
 	server.SetErrorPresenter(errorPresenter(o.Logger))
 	server.SetRecoverFunc(recoverFunc(o.Logger))
 
