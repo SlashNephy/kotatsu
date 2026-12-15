@@ -61,6 +61,9 @@ const (
 	DefaultHeartbeatInterval = 30 * time.Second
 	// heavyFieldComplexity は、番組の検索や番組表のような重いフィールドの複雑度。DefaultMaxComplexity の中に 3 つまでしか並べられない。
 	heavyFieldComplexity = 300
+	// siteSearchListComplexity は、ヘッダーの検索 (siteSearch) で、ルールと予約を探すフィールドの複雑度。DefaultMaxComplexity の中に 13 個までしか並べられない。
+	// 画面は番組、録画、ルール、予約を 1 回でまとめて探すので、heavyFieldComplexity で数えると、画面のクエリが上限を超える。
+	siteSearchListComplexity = 75
 	// maxBodyBytes は、リクエストの本文の大きさの上限。
 	maxBodyBytes = 1 << 20
 )
@@ -334,6 +337,20 @@ func setComplexity(c *generated.ComplexityRoot) {
 	c.Query.Guide = func(childComplexity int, _, _ time.Time, _ []string, _ *string) int {
 		return heavyFieldComplexity + childComplexity
 	}
+	// ヘッダーの検索の番組と録画は、searchPrograms とキーワードで探す recordings と同じ検索を走らせる。
+	searchField := func(childComplexity int, _ int) int {
+		return heavyFieldComplexity + childComplexity
+	}
+	c.SiteSearch.Programs = searchField
+	c.SiteSearch.Recordings = searchField
+	// ヘッダーの検索のルールと予約は、first の件数によらず、一覧をまとめて読んでから語で絞り込む。
+	listField := func(childComplexity int, _ int) int {
+		return siteSearchListComplexity + childComplexity
+	}
+	c.SiteSearch.Rules = listField
+	c.SiteSearch.WatchRules = listField
+	c.SiteSearch.Reservations = listField
+	c.SiteSearch.WatchReservations = listField
 }
 
 // revalidateSubscriptions は、接続中の subscription (SSE) のセッションを、interval ごとに確認し直し、
