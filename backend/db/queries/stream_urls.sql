@@ -8,6 +8,10 @@ VALUES (@id, @user_id, @resource, @target_name, @now, @expires_at, NULL);
 DELETE FROM stream_urls
 WHERE expires_at <= @now AND (last_used_at IS NULL OR last_used_at <= @active_since::timestamptz);
 
+-- name: CountStreamURLs :one
+-- ユーザーの URL の記録を数える。発行するときに、DeleteExpiredStreamURLs で期限の過ぎた記録を消してから呼ぶ。
+SELECT count(*) FROM stream_urls WHERE user_id = @user_id;
+
 -- name: ListStreamURLs :many
 -- 期限の過ぎていない URL と、期限を過ぎても流れ続けている (active_since より後に使われた) URL の記録を、
 -- 新しい順に、発行したユーザーと一緒に返す。

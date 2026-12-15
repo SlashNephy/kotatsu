@@ -2,6 +2,7 @@ package auth_test
 
 import (
 	"log/slog"
+	"sync"
 	"testing"
 	"time"
 	"uuid"
@@ -9,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
 )
@@ -64,4 +66,47 @@ func TestStreamURLsKeepStreamingURLs(t *testing.T) {
 	assert.NotContains(t, listed(t), streaming)
 	_, err = users.Role(t.Context(), streaming, f.userID)
 	require.ErrorIs(t, err, auth.ErrUserUnusable)
+}
+
+// TestStreamURLsLimitPerUser は、同時に発行しても、1 ユーザーの記録が MaxStreamURLsPerUser 個を超えず、拒否した発行は監査ログにも残らないこと、
+// 上限はユーザーごとで、期限が過ぎればまた発行できることを確認する。
+func TestStreamURLsLimitPerUser(t *testing.T) {
+	t.Parallel()
+
+	db := newDB(t)
+	f := newSessionFixture(t, db)
+	urls := auth.NewStreamURLs(f.db, f.clock, audit.NewRecorder(f.clock), nil)
+	issue := func() error {
+		return urls.Create(t.Context(), audit.User(f.userID), &auth.NewStreamURL{
+			ID: id.New(), UserID: f.userID, Resource: "/api/streams/services/3273601024", TargetName: "こたつテスト1", ExpiresAt: f.clock.Now().Add(time.Hour),
+		})
+	}
+
+	const excess = 10
+	errs := make([]error, auth.MaxStreamURLsPerUser+excess)
+	var wg sync.WaitGroup
+	for i := range errs {
+		wg.Go(func() { errs[i] = issue() })
+	}
+	wg.Wait()
+	rejected := 0
+	for _, err := range errs {
+		if err != nil {
+			require.ErrorIs(t, err, auth.ErrTooManyStreamURLs)
+			rejected++
+		}
+	}
+	assert.Equal(t, excess, rejected)
+	issued, err := urls.List(t.Context())
+	require.NoError(t, err)
+	assert.Len(t, issued, auth.MaxStreamURLsPerUser)
+	var events int
+	require.NoError(t, f.db.QueryRow(t.Context(), `SELECT count(*) FROM audit_events WHERE action = 'stream_url.create'`).Scan(&events))
+	assert.Equal(t, auth.MaxStreamURLsPerUser, events)
+
+	// ほかのユーザーの上限には数えない。
+	issueStreamURL(t, newSessionFixture(t, db))
+
+	f.clock.Advance(time.Hour + time.Minute)
+	require.NoError(t, issue(), "the expired URLs do not count")
 }
