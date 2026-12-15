@@ -239,7 +239,7 @@ type AnimeLibraryRecordedEpisode struct {
 	Recording *Recording `json:"recording"`
 	// その話の録画の数。2 局で録ったときなどは 2 以上になる。
 	RecordingCount int `json:"recordingCount"`
-	// その話の録画を局ごとに最も新しく録ったもの 1 件ずつにしたもの。新しく録ったものを先に並べる。
+	// その話の録画を局ごとに最も新しく録ったもの 1 件ずつにしたもの。番組表と同じサービスの並び順で並べる。
 	Recordings []*Recording `json:"recordings"`
 	// 見終えた話数までの話かどうか。見終えた話数が分からなければ null。
 	Watched *bool `json:"watched,omitempty"`

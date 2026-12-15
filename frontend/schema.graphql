@@ -417,7 +417,7 @@ type AnimeLibraryRecordedEpisode {
   """
   recordingCount: Int!
   """
-  その話の録画を局ごとに最も新しく録ったもの 1 件ずつにしたもの。新しく録ったものを先に並べる。
+  その話の録画を局ごとに最も新しく録ったもの 1 件ずつにしたもの。番組表と同じサービスの並び順で並べる。
   """
   recordings: [Recording!]!
   """

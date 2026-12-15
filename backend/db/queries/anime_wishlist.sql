@@ -115,13 +115,19 @@ ORDER BY p.start_at, so.rank NULLS LAST, p.service_id, e.syobocal_tid;
 
 -- name: ListAnimeLibraryRecordings :many
 -- 視聴管理の画面 (#1231) の、TID に結びついた話の録画を返す。話数のない録画と、録れなかった録画は返さない。
--- 同じ話の録画は、新しく録ったものを先に並べる。
+-- 同じ話の録画はサービスの並び順で並べ、同じサービスの中では新しく録ったものを先に並べる。
 SELECT e.syobocal_tid::integer AS syobocal_tid, e.count_start::double precision AS count_start,
   e.count_end::double precision AS count_end, e.subtitle, r.id AS recording_id
 FROM recording_anime_episodes e
 JOIN recordings r ON r.id = e.recording_id
+LEFT JOIN (
+  -- サービスの並び順 (#2501)。番組表と同じく、チャンネル種別の並び順、管理者の上書き、リモコンのキー、サービス ID の順に、1 から順位を振る。
+  SELECT s.id AS service_id,
+    row_number() OVER (ORDER BY ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_id NULLS LAST, s.id) AS rank
+  FROM services s JOIN channel_types ct ON ct.type = s.channel_type
+) so ON so.service_id = r.service_id
 WHERE e.syobocal_tid = ANY(@syobocal_tids::integer[]) AND e.count_start IS NOT NULL AND e.count_end IS NOT NULL AND r.state <> 'failed'
-ORDER BY e.syobocal_tid, e.count_start, e.count_end, r.recorded_from DESC, r.id;
+ORDER BY e.syobocal_tid, e.count_start, e.count_end, so.rank NULLS LAST, r.service_id, r.recorded_from DESC, r.id;
 
 -- name: ListAnimeLibraryRecentBroadcasts :many
 -- 視聴管理の画面 (#1233) の、TID ごとの、since から now までに始まった最も新しい放送を返す。「昨日」「終了」のバッジに使う。

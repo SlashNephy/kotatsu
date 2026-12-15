@@ -80,6 +80,9 @@ func TestAnimeLibrary(t *testing.T) {
 	connectWishlist(t, f, viewer.userID)
 	_, err = f.pool.Exec(t.Context(), `UPDATE anime_wishlist_entries SET status = 'watching', progress = 3 WHERE user_id = $1`, viewer.userID)
 	require.NoError(t, err)
+	// 番組表ではこたつテスト2 をこたつテスト1 より先に並べる。
+	_, err = f.pool.Exec(t.Context(), `UPDATE services SET sort_order = CASE id WHEN 3273701032 THEN 1 ELSE 2 END WHERE id IN (3273601024, 3273701032)`)
+	require.NoError(t, err)
 	// 第 3 話と第 4 話の録画。第 4 話はこたつテスト1 で 2 回 (再放送も録った)、こたつテスト2 で 1 回録った。
 	for i, recorded := range []struct {
 		episode   float64
@@ -132,12 +135,13 @@ func TestAnimeLibrary(t *testing.T) {
 	assert.Equal(t, new(false), work.RecordedEpisodes[1].Watched)
 	assert.Equal(t, 3, work.RecordedEpisodes[1].RecordingCount, "recordings of the same episode are grouped")
 	assert.Equal(t, "作品A", work.RecordedEpisodes[1].Recording.Name)
-	// 局ごとに、最も新しく録ったものを 1 件ずつ、新しい順に返す。
+	assert.Equal(t, graph.GlobalID("Recording", "0192f000-0000-7000-8000-000000000004"), work.RecordedEpisodes[1].Recording.ID, "the newest recording is the representative")
+	// 局ごとに、最も新しく録ったものを 1 件ずつ、録った順ではなく、番組表と同じサービスの並び順で返す。
 	require.Len(t, work.RecordedEpisodes[1].Recordings, 2)
-	assert.Equal(t, graph.GlobalID("Recording", "0192f000-0000-7000-8000-000000000004"), work.RecordedEpisodes[1].Recordings[0].ID)
-	assert.Equal(t, "こたつテスト1", work.RecordedEpisodes[1].Recordings[0].Service.Name)
-	assert.Equal(t, graph.GlobalID("Recording", "0192f000-0000-7000-8000-000000000003"), work.RecordedEpisodes[1].Recordings[1].ID)
-	assert.Equal(t, "こたつテスト2", work.RecordedEpisodes[1].Recordings[1].Service.Name)
+	assert.Equal(t, graph.GlobalID("Recording", "0192f000-0000-7000-8000-000000000003"), work.RecordedEpisodes[1].Recordings[0].ID)
+	assert.Equal(t, "こたつテスト2", work.RecordedEpisodes[1].Recordings[0].Service.Name)
+	assert.Equal(t, graph.GlobalID("Recording", "0192f000-0000-7000-8000-000000000004"), work.RecordedEpisodes[1].Recordings[1].ID)
+	assert.Equal(t, "こたつテスト1", work.RecordedEpisodes[1].Recordings[1].Service.Name)
 
 	// ほかのユーザーの見たいリストは見えない。
 	var others animeLibraryResult
