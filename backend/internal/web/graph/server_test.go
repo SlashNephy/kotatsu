@@ -47,6 +47,8 @@ const (
 	badUserInput    = `"code":"BAD_USER_INPUT"`
 	// complexityLimitExceeded は、複雑度が上限を超えたクエリを拒んだ応答の本文に含まれる文字列。
 	complexityLimitExceeded = `"code":"COMPLEXITY_LIMIT_EXCEEDED"`
+	// parseFailed は、クエリを構文解析できずに拒んだ応答の本文に含まれる文字列。
+	parseFailed = `"code":"GRAPHQL_PARSE_FAILED"`
 )
 
 func testNow() time.Time {
@@ -329,7 +331,7 @@ func TestHandler(t *testing.T) {
 			name:       "syntax error is a parse error, not an internal error",
 			req:        request{method: http.MethodPost, contentType: contentTypeJSON, body: `{"query":"{ viewer { "}`, loggedIn: true},
 			wantStatus: http.StatusUnprocessableEntity,
-			wantBody:   []string{`"code":"GRAPHQL_PARSE_FAILED"`},
+			wantBody:   []string{parseFailed},
 		},
 		{
 			name:       "GET query is rejected",
@@ -558,6 +560,36 @@ func TestFragmentExpansionIsBounded(t *testing.T) {
 			assert.Less(t, time.Since(started), 5*time.Second)
 			assert.Equal(t, http.StatusOK, status, got)
 			assert.Contains(t, got, complexityLimitExceeded)
+		})
+	}
+}
+
+// TestQueryTokensAreLimited は、字句の多すぎるクエリを、検証する前に拒むことを確認する。
+// 検証には、同じ名前で並べたフィールドの数の 2 乗に比例する時間がかかる。
+func TestQueryTokensAreLimited(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// fields は、並べるフィールドの数。前後の括弧と合わせた数が、クエリの字句の数になる。
+		fields     int
+		wantStatus int
+		wantBody   string
+	}{
+		{name: "at the limit", fields: graph.MaxQueryTokens - 2, wantStatus: http.StatusOK, wantBody: complexityLimitExceeded},
+		{name: "over the limit", fields: graph.MaxQueryTokens - 1, wantStatus: http.StatusUnprocessableEntity, wantBody: parseFailed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			body, err := json.Marshal(map[string]string{varQuery: "{" + strings.Repeat("__typename ", tt.fields) + "}"})
+			require.NoError(t, err)
+
+			f := newFixture(t, nil)
+			status, got := f.do(t, request{method: http.MethodPost, contentType: contentTypeJSON, body: string(body), loggedIn: true})
+			assert.Equal(t, tt.wantStatus, status, got)
+			assert.Contains(t, got, tt.wantBody)
 		})
 	}
 }
