@@ -2,6 +2,8 @@ package graph
 
 import (
 	"context"
+	"time"
+	"uuid"
 
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/graph-gophers/dataloader/v7"
@@ -50,4 +52,40 @@ func MeasureOperation(op *ast.OperationDefinition, fragments ast.FragmentDefinit
 	size := measureOperation(op, fragments)
 
 	return size.depth, size.fields
+}
+
+// SearchSlots は searchSlots をテストから使う。
+type SearchSlots = searchSlots
+
+// NewSearchSlots は newSearchSlots をテストから呼ぶ。
+func NewSearchSlots() *SearchSlots {
+	return newSearchSlots()
+}
+
+// Acquire は acquire をテストから呼ぶ。
+func (s *searchSlots) Acquire(ctx context.Context, userID uuid.UUID) (func(), error) {
+	return s.acquire(ctx, userID)
+}
+
+// Idle は、確保したままの枠も、記録したままのユーザーもないかどうかを返す。
+func (s *searchSlots) Idle() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return len(s.all) == 0 && len(s.users) == 0
+}
+
+// CollectPrograms は、slots の枠で collect をテストから呼ぶ。DB を持たないので、枠を確保できないときだけ呼ぶ。
+func CollectPrograms(ctx context.Context, slots *SearchSlots) error {
+	_, _, err := (&Resolver{searchSlots: slots}).collect(ctx, nil, nil, &query.SearchProgramCandidatesParams{}, 1, false)
+
+	return err
+}
+
+// SearchRecordings は、slots の枠で、キーワードで探す listRecordings をテストから呼ぶ。DB を持たないので、枠を確保できないときだけ呼ぶ。
+func SearchRecordings(ctx context.Context, slots *SearchSlots) error {
+	filter := &model.RecordingFilter{Keywords: siteSearchKeywords([]string{"a"})}
+	_, err := (&Resolver{searchSlots: slots, location: time.UTC}).listRecordings(ctx, 1, nil, filter, model.RecordingOrderNewestFirst)
+
+	return err
 }

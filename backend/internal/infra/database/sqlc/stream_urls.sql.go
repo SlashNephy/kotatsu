@@ -13,6 +13,18 @@ import (
 	"uuid"
 )
 
+const countStreamURLs = `-- name: CountStreamURLs :one
+SELECT count(*) FROM stream_urls WHERE user_id = $1
+`
+
+// ユーザーの URL の記録を数える。発行するときに、DeleteExpiredStreamURLs で期限の過ぎた記録を消してから呼ぶ。
+func (q *Queries) CountStreamURLs(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countStreamURLs, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createStreamURL = `-- name: CreateStreamURL :exec
 INSERT INTO stream_urls (id, user_id, resource, target_name, created_at, expires_at, last_used_at)
 VALUES ($1, $2, $3, $4, $5, $6, NULL)

@@ -422,6 +422,51 @@ func TestHandler(t *testing.T) {
 			wantBody:   []string{complexityLimitExceeded},
 		},
 		{
+			// ヘッダーの検索の番組と録画は、番組の検索と録画のキーワードの検索と同じく重く数える。
+			name:       "many site searches for programs with aliases are rejected before running",
+			req:        request{method: http.MethodPost, contentType: contentTypeJSON, loggedIn: true, body: aliased(`siteSearch(query: "a") { programs(first: 1) { pageInfo { hasNextPage } } }`)},
+			wantStatus: http.StatusOK,
+			wantBody:   []string{complexityLimitExceeded},
+		},
+		{
+			name:       "many site searches for recordings with aliases are rejected before running",
+			req:        request{method: http.MethodPost, contentType: contentTypeJSON, loggedIn: true, body: aliased(`siteSearch(query: "a") { recordings(first: 1) { pageInfo { hasNextPage } } }`)},
+			wantStatus: http.StatusOK,
+			wantBody:   []string{complexityLimitExceeded},
+		},
+		{
+			// 1 つの siteSearch の中でフィールドを並べても、フィールドごとに数える。
+			name:       "many program searches in a site search are rejected before running",
+			req:        request{method: http.MethodPost, contentType: contentTypeJSON, loggedIn: true, body: aliasedInSiteSearch(`programs(first: 1) { pageInfo { hasNextPage } }`, 4)},
+			wantStatus: http.StatusOK,
+			wantBody:   []string{complexityLimitExceeded},
+		},
+		{
+			// ヘッダーの検索のルールと予約は、一覧をまとめて読むので、多くは並べさせない。
+			name:       "many rule lists in a site search are rejected before running",
+			req:        request{method: http.MethodPost, contentType: contentTypeJSON, loggedIn: true, body: aliasedInSiteSearch(`rules(first: 1) { totalCount }`, 14)},
+			wantStatus: http.StatusOK,
+			wantBody:   []string{complexityLimitExceeded},
+		},
+		{
+			name:       "many watch rule lists in a site search are rejected before running",
+			req:        request{method: http.MethodPost, contentType: contentTypeJSON, loggedIn: true, body: aliasedInSiteSearch(`watchRules(first: 1) { totalCount }`, 14)},
+			wantStatus: http.StatusOK,
+			wantBody:   []string{complexityLimitExceeded},
+		},
+		{
+			name:       "many reservation lists in a site search are rejected before running",
+			req:        request{method: http.MethodPost, contentType: contentTypeJSON, loggedIn: true, body: aliasedInSiteSearch(`reservations(first: 1) { totalCount }`, 14)},
+			wantStatus: http.StatusOK,
+			wantBody:   []string{complexityLimitExceeded},
+		},
+		{
+			name:       "many watch reservation lists in a site search are rejected before running",
+			req:        request{method: http.MethodPost, contentType: contentTypeJSON, loggedIn: true, body: aliasedInSiteSearch(`watchReservations(first: 1) { totalCount }`, 14)},
+			wantStatus: http.StatusOK,
+			wantBody:   []string{complexityLimitExceeded},
+		},
+		{
 			name:       "too complex query is rejected",
 			opts:       &graph.Options{MaxComplexity: 2},
 			req:        request{method: http.MethodPost, contentType: contentTypeJSON, body: viewerQuery, loggedIn: true},
@@ -450,6 +495,22 @@ func aliased(field string) string {
 		fmt.Fprintf(&query, " a%d: %s", i, field)
 	}
 	query.WriteString(" }")
+	body, err := json.Marshal(map[string]string{varQuery: query.String()})
+	if err != nil {
+		panic(err)
+	}
+
+	return string(body)
+}
+
+// aliasedInSiteSearch は、1 つの siteSearch の中で field をエイリアスで count 個並べたクエリの、リクエストの本文を返す。
+func aliasedInSiteSearch(field string, count int) string {
+	var query strings.Builder
+	query.WriteString(`{ siteSearch(query: "a") {`)
+	for i := range count {
+		fmt.Fprintf(&query, " a%d: %s", i, field)
+	}
+	query.WriteString(" } }")
 	body, err := json.Marshal(map[string]string{varQuery: query.String()})
 	if err != nil {
 		panic(err)

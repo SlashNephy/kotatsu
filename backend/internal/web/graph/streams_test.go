@@ -1,7 +1,9 @@
 package graph_test
 
 import (
+	"fmt"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -9,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
 	"github.com/SlashNephy/kotatsu/internal/usecase/stream"
 	"github.com/SlashNephy/kotatsu/internal/web/graph"
 )
@@ -128,6 +131,28 @@ func TestCreateStreamURLWhileDisabled(t *testing.T) {
 			assert.Equal(t, []string{codeForbidden}, got)
 		})
 	}
+}
+
+// TestCreateStreamURLRejectsTooMany は、エイリアスで並べて発行しても、上限を超える URL を CONFLICT で拒むことを確認する。
+func TestCreateStreamURLRejectsTooMany(t *testing.T) {
+	t.Parallel()
+
+	signer, err := stream.NewSigner("kotatsu-graph-test-application-key-0123456789")
+	require.NoError(t, err)
+	f := newFixture(t, &graph.Options{StreamSigner: signer})
+	f.syncEPG(t)
+	require.Empty(t, f.as(t, "stream-admin", domain.RoleAdmin).query(t, enableExternalPlayerURLs, nil, nil))
+	viewer := f.as(t, "yuzu", domain.RoleViewer)
+
+	var mutation strings.Builder
+	mutation.WriteString(`mutation($target: ID!) {`)
+	for i := range auth.MaxStreamURLsPerUser + 1 {
+		fmt.Fprintf(&mutation, " u%d: createStreamURL(target: $target) { url }", i)
+	}
+	mutation.WriteString(` }`)
+	target := map[string]any{varTarget: graph.GlobalID("Service", "3273601024")}
+	assert.Equal(t, []string{codeConflict}, viewer.query(t, mutation.String(), target, nil))
+	assert.Equal(t, []string{codeConflict}, viewer.query(t, createStreamURL, target, nil))
 }
 
 // TestTranscoding は、生きている kyusu が登録簿にいるときだけ、サーバー側でのトランスコードを使えるとすることを確認する。

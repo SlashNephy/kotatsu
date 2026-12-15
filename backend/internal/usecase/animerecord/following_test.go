@@ -2,13 +2,19 @@ package animerecord_test
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
+	"slices"
+	"sync"
 	"testing"
 	"time"
+	"uuid"
 
+	"github.com/riverqueue/river"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/usecase/animerecord"
 )
 
@@ -178,6 +184,7 @@ func TestRefreshFollowing(t *testing.T) {
 	t.Parallel()
 	f := newRecordFixture(t)
 	f.connect(t, f.alice, animerecord.DestinationAnnict)
+	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 
 	enqueued, err := f.service.RefreshFollowing(t.Context(), f.pool, f.inserter, f.alice.UserID, testTID)
 	require.NoError(t, err)
@@ -196,6 +203,165 @@ func TestRefreshFollowing(t *testing.T) {
 	enqueued, err = f.service.RefreshFollowing(t.Context(), f.pool, f.inserter, f.alice.UserID, testTID)
 	require.NoError(t, err)
 	assert.True(t, enqueued)
+}
+
+// followingRecorder は、動いたジョブを worked に送り、onWork を呼んでから、本物の FollowingWorker に渡す。
+type followingRecorder struct {
+	river.WorkerDefaults[animerecord.FollowingArgs]
+
+	worker *animerecord.FollowingWorker
+	onWork func(args animerecord.FollowingArgs)
+	worked chan animerecord.FollowingArgs
+}
+
+var _ river.Worker[animerecord.FollowingArgs] = new(followingRecorder)
+
+func (r *followingRecorder) Work(ctx context.Context, job *river.Job[animerecord.FollowingArgs]) error {
+	r.worked <- job.Args
+	r.onWork(job.Args)
+
+	return r.worker.Work(ctx, job)
+}
+
+// take は、count 件のジョブが動くのを待ち、動いた順に返す。
+func (r *followingRecorder) take(t *testing.T, count int) []animerecord.FollowingArgs {
+	t.Helper()
+	taken := make([]animerecord.FollowingArgs, 0, count)
+	for range count {
+		select {
+		case args := <-r.worked:
+			taken = append(taken, args)
+		case <-time.After(30 * time.Second):
+			t.Fatalf("the jobs stopped after %v", taken)
+		}
+	}
+
+	return taken
+}
+
+// followingJob は、ユーザーの名前と TID で表した、視聴状況を取得するジョブ。
+type followingJob struct {
+	User string
+	TID  int32
+}
+
+// addAnnictWorks は、TID が 1 から count までの、Annict で引ける作品を足す。
+func addAnnictWorks(t *testing.T, f *recordFixture, count int) {
+	t.Helper()
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO anime_works (source, syobocal_tid, position, annict_work_id, anilist_id, mal_id)
+		SELECT 'arm', tid, 0, 1000 + tid, NULL, NULL FROM generate_series(1, $1::integer) AS tid`, count)
+	require.NoError(t, err)
+}
+
+// TestFollowingJobsTakeTurns は、1 人が多くの作品を頼んでも、ほかのユーザーのジョブを長く待たせず、
+// 頼んだジョブを拒否せず、後回しにし続けないことを、本物の River のクライアントで動いた順から確認する。
+func TestFollowingJobsTakeTurns(t *testing.T) {
+	t.Parallel()
+
+	// titles は、ユーザー user の、TID が from から to までのジョブを表す。
+	titles := func(user string, from, to int32) []followingJob {
+		result := make([]followingJob, 0, to-from+1)
+		for tid := from; tid <= to; tid++ {
+			result = append(result, followingJob{User: user, TID: tid})
+		}
+
+		return result
+	}
+	tests := []struct {
+		name string
+		// requests は、クライアントを動かす前に頼む作品。more は、alice のジョブが 1 つ動くたびに、1 つずつ続けて頼む作品。
+		requests []followingJob
+		more     []followingJob
+		want     []followingJob
+	}{
+		{
+			name:     "a flood does not hold back the other user, who may also ask for more than the front jobs",
+			requests: slices.Concat(titles("alice", 1, 12), titles("bob", 1, 7)),
+			want: slices.Concat(
+				titles("alice", 1, 5), titles("bob", 1, 5), titles("alice", 6, 10), titles("bob", 6, 7), titles("alice", 11, 12),
+			),
+		},
+		{
+			name:     "a steady stream of new jobs does not starve a waiting job",
+			requests: slices.Concat(titles("bob", 1, 6), titles("alice", 1, 4)),
+			more:     titles("alice", 5, 10),
+			want:     slices.Concat(titles("bob", 1, 5), titles("alice", 1, 4), titles("bob", 6, 6), titles("alice", 5, 10)),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newRecordFixture(t)
+			f.connect(t, f.alice, animerecord.DestinationAnnict)
+			f.connect(t, f.bob, animerecord.DestinationAnnict)
+			require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
+			addAnnictWorks(t, f, len(tt.want))
+			users := map[string]uuid.UUID{"alice": f.alice.UserID, "bob": f.bob.UserID}
+
+			recorder := &followingRecorder{worker: animerecord.NewFollowingWorker(f.service, f.pool), worked: make(chan animerecord.FollowingArgs, 1)}
+			workers := river.NewWorkers()
+			river.AddWorker(workers, recorder)
+			client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{Workers: workers})
+			require.NoError(t, err)
+			request := func(job followingJob) {
+				enqueued, err := f.service.RefreshFollowing(t.Context(), f.pool, client, users[job.User], job.TID)
+				if assert.NoError(t, err) {
+					assert.True(t, enqueued, "%v is not refused", job)
+				}
+			}
+			more := tt.more
+			recorder.onWork = func(args animerecord.FollowingArgs) {
+				if args.UserID == f.alice.UserID && len(more) > 0 {
+					request(more[0])
+					more = more[1:]
+				}
+			}
+			// 待っている作品をもう一度頼んでも、ジョブは増えず、順も変わらない。
+			for _, job := range slices.Concat(tt.requests, tt.requests) {
+				request(job)
+			}
+
+			require.NoError(t, client.Start(t.Context()))
+			t.Cleanup(func() {
+				ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 10*time.Second)
+				defer cancel()
+				assert.NoError(t, client.Stop(ctx))
+			})
+			want := make([]animerecord.FollowingArgs, 0, len(tt.want))
+			for _, job := range tt.want {
+				want = append(want, animerecord.FollowingArgs{UserID: users[job.User], TID: job.TID})
+			}
+			assert.Equal(t, want, recorder.take(t, len(want)))
+		})
+	}
+}
+
+// TestRefreshFollowingInParallel は、1 人が同時に頼んでも、優先して待つジョブが 5 つを超えないことを確認する。
+func TestRefreshFollowingInParallel(t *testing.T) {
+	t.Parallel()
+	const requests = 20
+	f := newRecordFixture(t)
+	f.connect(t, f.alice, animerecord.DestinationAnnict)
+	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
+	addAnnictWorks(t, f, requests)
+	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{Workers: nil})
+	require.NoError(t, err)
+
+	var group sync.WaitGroup
+	for tid := int32(1); tid <= requests; tid++ {
+		group.Go(func() {
+			enqueued, err := f.service.RefreshFollowing(t.Context(), f.pool, client, f.alice.UserID, tid)
+			if assert.NoError(t, err) {
+				assert.True(t, enqueued)
+			}
+		})
+	}
+	group.Wait()
+
+	var front, all int
+	require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE priority = 1), count(*) FROM river_job WHERE queue = 'anime_following'`).Scan(&front, &all))
+	assert.Equal(t, 5, front)
+	assert.Equal(t, requests, all)
 }
 
 // TestImportFollowingFailure は、取得できなければ、前の視聴状況を残し、問い合わせ直す日時まで待つことを確認する (#1372)。

@@ -1,6 +1,7 @@
 package graph_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -147,4 +148,68 @@ func TestAnimeEpisodes(t *testing.T) {
 			Subtitle: nil, First: false, Last: true, Works: []work{tv},
 		},
 	}, got.Recording.AnimeEpisodes)
+}
+
+// TestProgramAnimeEpisodesInGuide は、番組表の一覧で結びついた話を選んでも、番組ごとにその番組の話だけを返すことを確認する (設計書 3.8)。
+// 一覧の番組の話は、番組ごとに DB に問い合わせず、ローダーでまとめて引くので、まとめた結果を番組に正しく分けるかを見る。
+func TestProgramAnimeEpisodesInGuide(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, nil)
+	f.syncEPG(t)
+	var otherServiceID int64
+	require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT id FROM services WHERE name = 'こたつテスト2'`).Scan(&otherServiceID))
+	var from, to time.Time
+	require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT min(start_at), max(end_at) FROM programs`).Scan(&from, &to))
+	// 話を結びつける番組。同じサービスのほかの番組にも、ほかのサービスの番組にも、その番組の話は返さない。
+	linked := []struct {
+		serviceID, eventID int64
+		subtitle           string
+	}{
+		{serviceID: 3273601024, eventID: 3, subtitle: "テスト1 の話"},
+		{serviceID: otherServiceID, eventID: 4, subtitle: "テスト2 の話"},
+	}
+	for _, program := range linked {
+		tag, err := f.pool.Exec(t.Context(), `INSERT INTO program_anime_matches (service_id, start_at, event_id, matched_at)
+			SELECT service_id, start_at, event_id, now() FROM programs WHERE service_id = $1 AND event_id = $2`, program.serviceID, program.eventID)
+		require.NoError(t, err)
+		require.EqualValues(t, 1, tag.RowsAffected())
+		_, err = f.pool.Exec(t.Context(), `INSERT INTO program_anime_episodes (service_id, start_at, position, source, count_start, count_end, subtitle, is_first, is_last)
+			SELECT service_id, start_at, 0, 'title', 1, 1, $3, false, false FROM programs WHERE service_id = $1 AND event_id = $2`,
+			program.serviceID, program.eventID, program.subtitle)
+		require.NoError(t, err)
+	}
+
+	var got struct {
+		Guide []struct {
+			Programs []struct {
+				ID            string `json:"id"`
+				AnimeEpisodes []struct {
+					Subtitle *string `json:"subtitle"`
+				} `json:"animeEpisodes"`
+			} `json:"programs"`
+		} `json:"guide"`
+	}
+	require.Empty(t, f.query(t, `query($from: Time!, $to: Time!) { guide(from: $from, to: $to) { programs { id animeEpisodes { subtitle } } } }`,
+		map[string]any{varFrom: from.Format(time.RFC3339), varTo: to.Format(time.RFC3339)}, &got))
+	subtitles := map[string][]string{}
+	for _, row := range got.Guide {
+		for _, program := range row.Programs {
+			list := []string{}
+			for _, episode := range program.AnimeEpisodes {
+				require.NotNil(t, episode.Subtitle)
+				list = append(list, *episode.Subtitle)
+			}
+			subtitles[program.ID] = list
+		}
+	}
+	require.Greater(t, len(subtitles), len(linked), "the guide has programs without episodes")
+	want := make(map[string][]string, len(subtitles))
+	for id := range subtitles {
+		want[id] = []string{}
+	}
+	for _, program := range linked {
+		want[graph.GlobalID("Program", fmt.Sprintf("%d.%d", program.serviceID, program.eventID))] = []string{program.subtitle}
+	}
+	assert.Equal(t, want, subtitles)
 }

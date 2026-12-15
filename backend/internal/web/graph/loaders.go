@@ -15,6 +15,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/query"
+	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
 	"github.com/SlashNephy/kotatsu/internal/usecase/cmdetect"
 	"github.com/SlashNephy/kotatsu/internal/usecase/rule"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
@@ -48,6 +49,8 @@ type Loaders struct {
 	ProgramRecorded *dataloader.Loader[query.ProgramSpan, bool]
 	// ProgramRecordings は、番組の放送時間に重なる録画 (#1121)。番組表の番組ごとに引かず、まとめて引く (#2368)。
 	ProgramRecordings *dataloader.Loader[query.ProgramSpan, []*model.Recording]
+	// ProgramAnimeEpisodes は、番組に結びついた話 (設計書 3.8)。番組表の番組ごとに DB に問い合わせず、まとめて引く。
+	ProgramAnimeEpisodes *dataloader.Loader[anime.ProgramStart, []*anime.LinkedEpisode]
 	// JikkyoAccess は、ユーザーが実況を使えるかどうか (設計書 7.4)。一覧のサービスごとに引かず、リクエストにつき 1 度だけ読む。
 	JikkyoAccess *dataloader.Loader[uuid.UUID, domain.JikkyoAccess]
 	// CMReports は、録画ごとの、最後に見分け終えた CM の見分けの添え書き (#1508)。録画の一覧のマークに使う。見分けていなければ空。
@@ -172,6 +175,9 @@ func newLoaders(db *pgxpool.Pool, q *query.Queries, clk clock.Clock, rules *rule
 		ProgramRecordings: newLoader(func(ctx context.Context, keys []query.ProgramSpan) ([][]*model.Recording, []error) {
 			return loadProgramRecordings(ctx, q, recordingModels, keys)
 		}),
+		ProgramAnimeEpisodes: newLoader(func(ctx context.Context, keys []anime.ProgramStart) ([][]*anime.LinkedEpisode, []error) {
+			return loadProgramAnimeEpisodes(ctx, db, keys)
+		}),
 		JikkyoAccess: newLoader(func(ctx context.Context, userIDs []uuid.UUID) ([]domain.JikkyoAccess, []error) {
 			return loadJikkyoAccess(ctx, q, userIDs)
 		}),
@@ -193,6 +199,16 @@ func loadCMReports(ctx context.Context, db *pgxpool.Pool, ids []uuid.UUID) ([]cm
 	}
 
 	return reports, make([]error, len(ids))
+}
+
+// loadProgramAnimeEpisodes は、keys の番組ごとに、結びついた話を返す (設計書 3.8)。話と作品は、番組の数によらず 1 回ずつ問い合わせる。
+func loadProgramAnimeEpisodes(ctx context.Context, db *pgxpool.Pool, keys []anime.ProgramStart) ([][]*anime.LinkedEpisode, []error) {
+	episodes, err := anime.ListProgramEpisodes(ctx, db, keys)
+	if err != nil {
+		return failAll[[]*anime.LinkedEpisode](len(keys), err)
+	}
+
+	return episodes, make([]error, len(keys))
 }
 
 // loadJikkyoAccess は、ユーザーごとに、実況を使えるかどうかを読む。リクエストのユーザーは 1 人なので、まとめて引かない。

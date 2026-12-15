@@ -47,7 +47,8 @@ func (r *mutationResolver) UpdateAnimeImportToken(ctx context.Context, annictTok
 
 // AnimeEpisodes is the resolver for the animeEpisodes field.
 func (r *programResolver) AnimeEpisodes(ctx context.Context, obj *model.Program) ([]*model.AnimeEpisode, error) {
-	episodes, err := anime.ProgramEpisodes(ctx, r.db, obj.ServiceKey, obj.StartAt)
+	// 番組表の一覧でも番組ごとに問い合わせないよう、ローダーでまとめて引く。
+	episodes, err := loadersFrom(ctx).ProgramAnimeEpisodes.Load(ctx, anime.ProgramStart{ServiceID: obj.ServiceKey, StartAt: obj.StartAt.UTC()})()
 	if err != nil {
 		return nil, err
 	}

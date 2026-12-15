@@ -35,6 +35,11 @@ const (
 	// maxFollowingPages と maxFollowingViewings は、記録先ごとに引くページの数と人数の上限。
 	maxFollowingPages    = 20
 	maxFollowingViewings = 1000
+	// followingFrontJobs は、既定の優先度で順番を待つジョブの、1 人あたりの数の上限 (付録 A)。
+	// 1 人がまとめて頼んでも、ほかのユーザーのジョブより先に動くのは、この数までにする。
+	followingFrontJobs = 5
+	// followingBacklogPriority は、followingFrontJobs を超えて待つジョブの優先度 (River の 1〜4 のうち、最も低い 4)。
+	followingBacklogPriority = 4
 )
 
 // フォロー中のユーザーの、作品の状態 (anime_following_viewings の status)。
@@ -104,8 +109,9 @@ func (FollowingArgs) Kind() string { return "anime_following_import" }
 
 // InsertOpts は、同じ引数のジョブを、終わるまでは 1 つにする。画面を開き直しても、問い合わせを重ねない。
 // 取得できなかったら、River では送り直さず、次に画面を開いたときに、問い合わせ直す日時を過ぎていれば取得する。
+// 低い優先度で入れ、promoteFollowing が、ユーザーごとに決まった数まで既定の優先度に上げる。
 func (FollowingArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{MaxAttempts: 1, Queue: jobs.QueueAnimeFollowing, UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobState{
+	return river.InsertOpts{MaxAttempts: 1, Priority: followingBacklogPriority, Queue: jobs.QueueAnimeFollowing, UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobState{
 		rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRetryable, rivertype.JobStateRunning, rivertype.JobStateScheduled,
 	}}}
 }
@@ -131,7 +137,53 @@ func (w *FollowingWorker) Timeout(*river.Job[FollowingArgs]) time.Duration {
 }
 
 func (w *FollowingWorker) Work(ctx context.Context, job *river.Job[FollowingArgs]) error {
+	// このジョブが動き始めて空いた分だけ、同じユーザーの次のジョブの優先度を上げる。
+	// 上げられなくても、次のジョブは低い優先度のまま動くので、取得は続ける。
+	err := pgx.BeginFunc(ctx, w.db, func(tx pgx.Tx) error {
+		if err := lockFollowingJobs(ctx, tx, job.Args.UserID); err != nil {
+			return err
+		}
+
+		return promoteFollowing(ctx, tx, job.Args.UserID)
+	})
+	if err != nil {
+		w.service.logger.WarnContext(ctx, "failed to promote the waiting following imports", slog.Any("error", err))
+	}
+
 	return w.service.ImportFollowing(ctx, w.db, job.Args.UserID, job.Args.TID)
+}
+
+// lockFollowingJobs は、ユーザー userID のジョブを入れて優先度を上げる間に、同じユーザーの別のリクエストやジョブが優先度を上げて
+// followingFrontJobs を超えないよう、トランザクションの間だけロックを取る。ジョブの行をロックし合わないよう、ジョブを入れる前に取る。
+func lockFollowingJobs(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('kotatsu.anime_following'), hashtext($1))`, userID.String()); err != nil {
+		return fmt.Errorf("failed to lock the following imports: %w", err)
+	}
+
+	return nil
+}
+
+// promoteFollowing は、ユーザー userID の待っているジョブを、入れた順に、既定の優先度のものが followingFrontJobs 件になるまで上げる。
+// 上げたジョブは、既に待っているほかのユーザーのジョブの後に動くよう、予定の時刻を今にする。1 人が多くのジョブを入れても、
+// ほかのユーザーを待たせるのは followingFrontJobs 件までになり、どのユーザーのジョブも、後から入ったジョブに抜かれ続けない。
+func promoteFollowing(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error {
+	// River のテーブルは sqlc のスキーマにないので、直接書く。River は、優先度、予定の時刻、ID の順にジョブを選ぶ。
+	// 上げるジョブを配列にするのは、待っているジョブが多いときに、結合の計画によっては、ジョブごとに選び直して遅くなるためである。
+	if _, err := tx.Exec(ctx, `UPDATE river_job SET priority = $1, scheduled_at = now()
+		WHERE state = 'available' AND id = ANY(ARRAY(
+			SELECT id FROM river_job
+			WHERE state = 'available' AND queue = $2 AND priority > $1 AND kind = $3 AND args->>'userId' = $4
+			ORDER BY priority, scheduled_at, id
+			LIMIT greatest(0, $5 - (
+				SELECT count(*) FROM river_job
+				WHERE state = 'available' AND queue = $2 AND priority <= $1 AND kind = $3 AND args->>'userId' = $4
+			))
+		))`,
+		jobs.PriorityDefault, jobs.QueueAnimeFollowing, new(FollowingArgs).Kind(), userID.String(), followingFrontJobs); err != nil {
+		return fmt.Errorf("failed to promote the following imports: %w", err)
+	}
+
+	return nil
 }
 
 // followingTarget は、問い合わせる記録先と、その記録先の作品 ID。
@@ -261,9 +313,14 @@ func (s *Service) RefreshFollowing(ctx context.Context, db Database, inserter an
 		return false, nil
 	}
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		_, err := inserter.InsertManyTx(ctx, tx, []river.InsertManyParams{{Args: FollowingArgs{UserID: userID, TID: tid}, InsertOpts: nil}})
+		if err := lockFollowingJobs(ctx, tx, userID); err != nil {
+			return err
+		}
+		if _, err := inserter.InsertManyTx(ctx, tx, []river.InsertManyParams{{Args: FollowingArgs{UserID: userID, TID: tid}, InsertOpts: nil}}); err != nil {
+			return err
+		}
 
-		return err
+		return promoteFollowing(ctx, tx, userID)
 	})
 	if err != nil {
 		return false, fmt.Errorf("failed to enqueue the following import: %w", err)

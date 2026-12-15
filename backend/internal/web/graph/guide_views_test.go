@@ -1,6 +1,7 @@
 package graph_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
+	"github.com/SlashNephy/kotatsu/internal/usecase/usersettings"
 	"github.com/SlashNephy/kotatsu/internal/web/graph"
 )
 
@@ -201,6 +203,31 @@ func TestGuideViewErrors(t *testing.T) {
 			assert.Equal(t, []string{tt.want}, f.query(t, tt.query, tt.variables, nil))
 		})
 	}
+}
+
+// TestCreateGuideViewLimit は、上限を超える番組表ビューを CONFLICT で拒み、上限に達しても置き換えはできることを確認する。
+func TestCreateGuideViewLimit(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, nil)
+	create := `mutation($input: GuideViewInput!) { createGuideView(input: $input) { id } }`
+	var first struct {
+		CreateGuideView guideView `json:"createGuideView"`
+	}
+	require.Empty(t, f.query(t, create, inputVariables(guideViewInput{Name: "ビュー 0"}), &first))
+	for i := 1; i < usersettings.MaxGuideViewsPerUser; i++ {
+		require.Empty(t, f.query(t, create, inputVariables(guideViewInput{Name: fmt.Sprintf("ビュー %d", i)}), nil))
+	}
+
+	assert.Equal(t, []string{codeConflict}, f.query(t, create, inputVariables(guideViewInput{Name: "上限を超える"}), nil))
+	var listed struct {
+		GuideViews []guideView `json:"guideViews"`
+	}
+	require.Empty(t, f.query(t, `{ guideViews { id } }`, nil, &listed))
+	assert.Len(t, listed.GuideViews, usersettings.MaxGuideViewsPerUser)
+
+	update := `mutation($id: ID!, $input: GuideViewInput!) { updateGuideView(id: $id, input: $input) { id } }`
+	assert.Empty(t, f.query(t, update, guideViewVariables{ID: first.CreateGuideView.ID, Input: &guideViewInput{Name: "置き換えた"}}, nil))
 }
 
 // TestGuideViewFilters は、番組表ビューの除外するジャンルと番組の最短の長さで、番組表が絞り込まれることを確認する。

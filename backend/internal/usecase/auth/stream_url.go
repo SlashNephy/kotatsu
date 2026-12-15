@@ -24,10 +24,16 @@ const (
 	summaryUser           = "userId"
 	// liveResourcePrefix は、ライブ視聴の署名付き URL のパスの先頭。一覧で、ライブか録画かを見分けるのに使う。
 	liveResourcePrefix = "/api/streams/services/"
+	// MaxStreamURLsPerUser は、1 ユーザーが持てる URL の記録の数の上限 (設計書 7.6)。URL はどのロールでも発行できるので、
+	// 上限がないと、1 人のユーザーが、記録と監査ログと管理者の一覧を際限なく増やせる。
+	MaxStreamURLsPerUser = 50
 )
 
 // ErrStreamURLNotFound は、URL の記録がないことを表す。
 var ErrStreamURLNotFound = errors.New("stream URL not found")
+
+// ErrTooManyStreamURLs は、ユーザーの URL の記録の数が上限に達していることを表す。
+var ErrTooManyStreamURLs = errors.New("too many stream URLs")
 
 // StreamURLActiveWindow は、期限を過ぎた URL を、まだ流れ続けているとみなす、最後に使われてからの時間 (#1757)。
 // 期限は開くときにだけ確認するので、期限の前に開いた配信は、期限を過ぎても流れ続ける。流している間は、再確認するたびに
@@ -73,15 +79,27 @@ func NewStreamURLs(db Database, clk clock.Clock, recorder audit.Recorder, users 
 }
 
 // Create は、発行した URL を記録し、監査ログに残す。あわせて、期限が過ぎ、流れ続けてもいない記録を消す。
+// ユーザーの記録が MaxStreamURLsPerUser 個あれば、何も残さずに ErrTooManyStreamURLs を返す。
 func (s *StreamURLs) Create(ctx context.Context, actor *audit.Actor, issued *NewStreamURL) error {
 	now := s.clock.Now()
 
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
+		// 数えてから記録するまでの間に、同じユーザーが同時に発行して上限を超えないよう、ユーザーの行をロックしてから数える。
+		if _, err := q.LockUser(ctx, issued.UserID); err != nil {
+			return fmt.Errorf("failed to lock the user: %w", err)
+		}
 		if err := q.DeleteExpiredStreamURLs(ctx, sqlc.DeleteExpiredStreamURLsParams{Now: now, ActiveSince: now.Add(-StreamURLActiveWindow)}); err != nil {
 			return fmt.Errorf("failed to delete the expired stream URLs: %w", err)
 		}
-		err := q.CreateStreamURL(ctx, sqlc.CreateStreamURLParams{
+		count, err := q.CountStreamURLs(ctx, issued.UserID)
+		if err != nil {
+			return fmt.Errorf("failed to count the stream URLs: %w", err)
+		}
+		if count >= MaxStreamURLsPerUser {
+			return fmt.Errorf("%w: at most %d", ErrTooManyStreamURLs, MaxStreamURLsPerUser)
+		}
+		err = q.CreateStreamURL(ctx, sqlc.CreateStreamURLParams{
 			ID: issued.ID, UserID: issued.UserID, Resource: issued.Resource, TargetName: issued.TargetName, Now: now, ExpiresAt: issued.ExpiresAt,
 		})
 		if err != nil {

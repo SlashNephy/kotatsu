@@ -33,6 +33,9 @@ const (
 	searchTimeout = 15 * time.Second
 	// maxConcurrentSearches は、tenban ごとに同時に照合する検索 (番組の検索とルールのプレビュー) の数の上限。
 	maxConcurrentSearches = 4
+	// maxConcurrentSearchesPerUser は、そのうち 1 人のユーザーが同時に照合する検索の数の上限。
+	// ヘッダーの検索は番組と録画を並行に探すので、2 にする。1 人で枠をすべて埋められないよう、maxConcurrentSearches より小さくする。
+	maxConcurrentSearchesPerUser = 2
 )
 
 // searchCursor は、番組の検索のカーソルの位置。並べ替えのキーと同じ。
@@ -99,16 +102,11 @@ func (r *Resolver) collect(
 	ctx, cancel := context.WithTimeout(ctx, searchTimeout)
 	defer cancel()
 	// 同時に照合する検索の数を抑え、DB と CPU を長く占有させない (#541)。空くのを待つ時間も searchTimeout に含める。
-	select {
-	case r.searchSlots <- struct{}{}:
-		defer func() { <-r.searchSlots }()
-	case <-ctx.Done():
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return nil, false, NewError(CodeBadUserInput, "too many searches are running; try again later")
-		}
-
-		return nil, false, ctx.Err()
+	release, err := r.acquireSearchSlot(ctx)
+	if err != nil {
+		return nil, false, err
 	}
+	defer release()
 	shared := &sharedEvents{startAt: time.Time{}, omitted: map[domain.SharedProgram]bool{}}
 	if resumed {
 		if err := r.primeSharedEvents(ctx, matcher, accept, *params, shared); err != nil {

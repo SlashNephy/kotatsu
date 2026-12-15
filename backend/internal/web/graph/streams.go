@@ -51,6 +51,9 @@ func (r *Resolver) createStreamURL(ctx context.Context, target string) (*model.S
 	err = r.streamURLs.Create(ctx, actorOf(ctx, principal), &auth.NewStreamURL{
 		ID: urlID, UserID: principal.UserID, Resource: resource.path, TargetName: resource.name, ExpiresAt: signed.ExpiresAt,
 	})
+	if errors.Is(err, auth.ErrTooManyStreamURLs) {
+		return nil, NewError(CodeConflict, fmt.Sprintf("at most %d stream URLs can be issued at a time", auth.MaxStreamURLsPerUser))
+	}
 	if err != nil {
 		return nil, err
 	}
