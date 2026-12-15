@@ -104,7 +104,7 @@ type LibraryRecordedEpisode struct {
 	CountStart float64
 	CountEnd   float64
 	Subtitle   *string
-	// RecordingIDs は、その話の録画。新しく録ったものを先に並べる。
+	// RecordingIDs は、その話の録画。番組表と同じサービスの並び順 (#2501) で並べ、同じサービスの中では新しく録ったものを先に並べる。
 	RecordingIDs []uuid.UUID
 	// Watched は、見終えた話数までの話かどうか。見終えた話数が分からなければ nil。
 	Watched *bool

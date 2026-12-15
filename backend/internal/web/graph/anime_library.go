@@ -103,8 +103,10 @@ func libraryWorkModel(work *animerecord.LibraryWork, programs map[string]*model.
 		}
 	}
 	for _, episode := range work.RecordedEpisodes {
-		// RecordingIDs は新しく録ったものが先なので、局ごとに最初に現れた録画がその局で最も新しく録ったもの。
+		// RecordingIDs はサービスの並び順で、同じ局の中では新しく録ったものが先なので、局ごとに最初に現れた録画がその局で最も新しく録ったもの。
 		perService := []*model.Recording{}
+		// newest はどの局かを問わず、最も新しく録ったもの。
+		var newest *model.Recording
 		seen := map[int64]bool{}
 		found := 0
 		for _, id := range episode.RecordingIDs {
@@ -113,6 +115,9 @@ func libraryWorkModel(work *animerecord.LibraryWork, programs map[string]*model.
 				continue
 			}
 			found++
+			if newest == nil || recording.RecordedFrom.After(newest.RecordedFrom) {
+				newest = recording
+			}
 			if !seen[recording.ServiceKey] {
 				seen[recording.ServiceKey] = true
 				perService = append(perService, recording)
@@ -122,7 +127,7 @@ func libraryWorkModel(work *animerecord.LibraryWork, programs map[string]*model.
 			continue
 		}
 		result.RecordedEpisodes = append(result.RecordedEpisodes, &model.AnimeLibraryRecordedEpisode{
-			CountStart: episode.CountStart, CountEnd: episode.CountEnd, Subtitle: episode.Subtitle, Recording: perService[0],
+			CountStart: episode.CountStart, CountEnd: episode.CountEnd, Subtitle: episode.Subtitle, Recording: newest,
 			RecordingCount: found, Recordings: perService, Watched: episode.Watched,
 		})
 	}
