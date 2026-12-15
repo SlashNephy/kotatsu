@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 
 	"github.com/SlashNephy/kotatsu/internal/lib/config"
@@ -89,7 +90,7 @@ func (r *Resolver) downloadCaptionModel(ctx context.Context, id string) (*model.
 	return r.captionModelSlot(ctx, m.Kind)
 }
 
-// cancelCaptionModelDownload は、種類 kind の終えていないダウンロードを取り消し、監査ログに残す (#1682)。
+// cancelCaptionModelDownload は、種類 kind の終えていないダウンロードを取り消し、監査ログに残す (#1682)。監査ログに残せなければ、取り消さない。
 func (r *Resolver) cancelCaptionModelDownload(ctx context.Context, kind captionmodel.Kind) (*model.CaptionModelSlot, error) {
 	_, actor, err := r.administratorActor(ctx, "only administrators can manage caption models")
 	if err != nil {
@@ -105,20 +106,24 @@ func (r *Resolver) cancelCaptionModelDownload(ctx context.Context, kind captionm
 	if err != nil {
 		return nil, err
 	}
-	job, err := r.jobAdmin.JobCancel(ctx, jobID)
+	err = pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+		job, err := r.jobAdmin.JobCancelTx(ctx, tx, jobID)
+		if err != nil {
+			return fmt.Errorf("failed to cancel the caption model download: %w", err)
+		}
+		// 監査ログには、取り消したモデルを残す。引数を読めなくても、取り消したことは残す。
+		var args captionmodel.DownloadArgs
+		_ = json.Unmarshal(job.EncodedArgs, &args)
+
+		return r.recorder.Record(ctx, tx, &audit.Event{
+			Actor: actor, Action: actionCaptionModelCancel, TargetType: captionmodel.AuditTargetType, TargetID: string(kind),
+			Summary: map[string]string{captionmodel.AuditSummaryModel: args.ModelID}, SourceIP: netip.Addr{}, UserAgent: "",
+		})
+	})
 	if errors.Is(err, river.ErrNotFound) {
 		return nil, NewError(CodeNotFound, "no caption model is being downloaded")
 	}
 	if err != nil {
-		return nil, fmt.Errorf("failed to cancel the caption model download: %w", err)
-	}
-	// 監査ログには、取り消したモデルを残す。引数を読めなくても、取り消したことは残す。
-	var args captionmodel.DownloadArgs
-	_ = json.Unmarshal(job.EncodedArgs, &args)
-	if err := r.recorder.Record(ctx, r.db, &audit.Event{
-		Actor: actor, Action: actionCaptionModelCancel, TargetType: captionmodel.AuditTargetType, TargetID: string(kind),
-		Summary: map[string]string{captionmodel.AuditSummaryModel: args.ModelID}, SourceIP: netip.Addr{}, UserAgent: "",
-	}); err != nil {
 		return nil, err
 	}
 

@@ -43,8 +43,8 @@ var errJobsUnavailable = errors.New("jobs are not configured")
 type JobAdmin interface {
 	JobList(ctx context.Context, params *river.JobListParams) (*river.JobListResult, error)
 	JobGet(ctx context.Context, id int64) (*rivertype.JobRow, error)
-	JobRetry(ctx context.Context, id int64) (*rivertype.JobRow, error)
-	JobCancel(ctx context.Context, id int64) (*rivertype.JobRow, error)
+	JobRetryTx(ctx context.Context, tx pgx.Tx, id int64) (*rivertype.JobRow, error)
+	JobCancelTx(ctx context.Context, tx pgx.Tx, id int64) (*rivertype.JobRow, error)
 }
 
 var _ JobAdmin = new(river.Client[pgx.Tx])
@@ -114,7 +114,7 @@ func (r *Resolver) jobCounts(ctx context.Context) ([]*model.JobStateCount, error
 	return result, nil
 }
 
-// changeJob は、ジョブ id を、操作 action (再試行か取り消し) で変え、監査ログに残す (#1279)。
+// changeJob は、ジョブ id を、操作 action (再試行か取り消し) で変え、監査ログに残す (#1279)。監査ログに残せなければ、ジョブも変えない。
 func (r *Resolver) changeJob(ctx context.Context, id, action string) (*model.Job, error) {
 	_, actor, err := r.administratorActor(ctx, "only administrators can change jobs")
 	if err != nil {
@@ -134,26 +134,33 @@ func (r *Resolver) changeJob(ctx context.Context, id, action string) (*model.Job
 	if err != nil {
 		return nil, fmt.Errorf("failed to get the job: %w", err)
 	}
-	var changed *rivertype.JobRow
+	var change func(ctx context.Context, tx pgx.Tx, id int64) (*rivertype.JobRow, error)
 	switch action {
 	case actionJobRetry:
 		if !retryable(current) {
 			return nil, NewError(CodeBadUserInput, "a running job cannot be retried")
 		}
-		changed, err = r.jobAdmin.JobRetry(ctx, jobID)
+		change = r.jobAdmin.JobRetryTx
 	default:
 		if !cancellable(current) {
 			return nil, NewError(CodeBadUserInput, "this job cannot be cancelled")
 		}
-		changed, err = r.jobAdmin.JobCancel(ctx, jobID)
+		change = r.jobAdmin.JobCancelTx
 	}
+	var changed *rivertype.JobRow
+	err = pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+		job, err := change(ctx, tx, jobID)
+		if err != nil {
+			return fmt.Errorf("failed to change the job: %w", err)
+		}
+		changed = job
+
+		return r.recorder.Record(ctx, tx, &audit.Event{
+			Actor: actor, Action: action, TargetType: targetJob, TargetID: id,
+			Summary: map[string]string{"kind": current.Kind, "state": string(current.State)}, SourceIP: netip.Addr{}, UserAgent: "",
+		})
+	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to change the job: %w", err)
-	}
-	if err := r.recorder.Record(ctx, r.db, &audit.Event{
-		Actor: actor, Action: action, TargetType: targetJob, TargetID: id,
-		Summary: map[string]string{"kind": current.Kind, "state": string(current.State)}, SourceIP: netip.Addr{}, UserAgent: "",
-	}); err != nil {
 		return nil, err
 	}
 

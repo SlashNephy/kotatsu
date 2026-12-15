@@ -2,18 +2,23 @@ package graph_test
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strconv"
 	"testing"
 	"uuid"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
+	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
+	"github.com/SlashNephy/kotatsu/internal/usecase/captionmodel"
 	"github.com/SlashNephy/kotatsu/internal/usecase/thumbnail"
 	"github.com/SlashNephy/kotatsu/internal/web/graph"
 )
@@ -33,12 +38,12 @@ func (l *lateJobAdmin) JobGet(ctx context.Context, id int64) (*rivertype.JobRow,
 	return l.client.JobGet(ctx, id)
 }
 
-func (l *lateJobAdmin) JobRetry(ctx context.Context, id int64) (*rivertype.JobRow, error) {
-	return l.client.JobRetry(ctx, id)
+func (l *lateJobAdmin) JobRetryTx(ctx context.Context, tx pgx.Tx, id int64) (*rivertype.JobRow, error) {
+	return l.client.JobRetryTx(ctx, tx, id)
 }
 
-func (l *lateJobAdmin) JobCancel(ctx context.Context, id int64) (*rivertype.JobRow, error) {
-	return l.client.JobCancel(ctx, id)
+func (l *lateJobAdmin) JobCancelTx(ctx context.Context, tx pgx.Tx, id int64) (*rivertype.JobRow, error) {
+	return l.client.JobCancelTx(ctx, tx, id)
 }
 
 // promoteArgs は、取り消させないジョブ (タイムシフトの昇格) の代わり。
@@ -146,6 +151,70 @@ func TestJobs(t *testing.T) {
 	var audited int
 	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT count(*) FROM audit_events WHERE action IN ('job.cancel', 'job.retry')").Scan(&audited))
 	assert.Equal(t, 2, audited)
+}
+
+// failingRecorder は、監査ログを記録しようとするとエラーを返す。
+type failingRecorder struct{}
+
+var _ audit.Recorder = new(failingRecorder)
+
+func (failingRecorder) Record(context.Context, sqlc.DBTX, *audit.Event) error {
+	return errors.New("the audit log is unavailable")
+}
+
+// TestJobChangeRollsBackWhenAuditFails は、監査ログを記録できなければ、ジョブの再試行と取り消し、
+// 字幕の自動生成のモデルのダウンロードの取り消しが失敗し、ジョブが元の状態のままになることを確認する。
+func TestJobChangeRollsBackWhenAuditFails(t *testing.T) {
+	t.Parallel()
+
+	admin := &lateJobAdmin{client: nil}
+	f := newFixture(t, &graph.Options{JobAdmin: admin, Recorder: failingRecorder{}})
+	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
+	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
+	require.NoError(t, err)
+	admin.client = client
+	adminFixture := f.as(t, adminName, domain.RoleAdmin)
+
+	tests := []struct {
+		name     string
+		args     river.JobArgs
+		state    rivertype.JobState
+		mutation string
+		// variables は、ジョブの ID から、mutation の変数を作る。
+		variables func(id string) map[string]any
+	}{
+		{
+			name: "retry", args: thumbnail.GenerateArgs{RecordingID: uuid.New()}, state: rivertype.JobStateCancelled,
+			mutation: retryJob, variables: func(id string) map[string]any { return map[string]any{varID: id} },
+		},
+		{
+			name: "cancel", args: thumbnail.GenerateArgs{RecordingID: uuid.New()}, state: rivertype.JobStateAvailable,
+			mutation: cancelJob, variables: func(id string) map[string]any { return map[string]any{varID: id} },
+		},
+		{
+			name: "cancel caption model download", state: rivertype.JobStateAvailable,
+			args:     captionmodel.DownloadArgs{Slot: captionmodel.KindWhisper, ModelID: "whisper-small-q5_1"},
+			mutation: cancelCaptionModel, variables: func(string) map[string]any { return map[string]any{keyKind: kindWhisper} },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			inserted, err := client.Insert(t.Context(), tt.args, nil)
+			require.NoError(t, err)
+			id := inserted.Job.ID
+			if tt.state == rivertype.JobStateCancelled {
+				_, err = client.JobCancel(t.Context(), id)
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, []string{codeInternal}, adminFixture.query(t, tt.mutation, tt.variables(strconv.FormatInt(id, 10)), nil))
+			got, err := client.JobGet(t.Context(), id)
+			require.NoError(t, err)
+			assert.Equal(t, tt.state, got.State)
+		})
+	}
 }
 
 // jobStateRunning は、River の動いているジョブの状態。
