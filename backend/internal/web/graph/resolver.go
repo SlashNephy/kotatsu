@@ -42,8 +42,8 @@ import (
 
 // Resolver は、リゾルバが使う依存。
 type Resolver struct {
-	// searchSlots は、同時に照合する検索の数を maxConcurrentSearches までに抑える。
-	searchSlots chan struct{}
+	// searchSlots は、同時に照合する検索の数を、全体とユーザーごとの上限までに抑える。
+	searchSlots *searchSlots
 	// db は、usecase に渡す DB。トランザクションは usecase が張る。River のジョブの操作だけは、監査ログと一緒に書くため、リゾルバが張る。
 	db *pgxpool.Pool
 	// queries は、トランザクションの外の読み取り。

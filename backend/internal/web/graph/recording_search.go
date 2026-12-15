@@ -141,16 +141,11 @@ func (r *Resolver) collectRecordings(
 ) ([]domain.Recording, map[uuid.UUID][]*model.RecordingCaptionMatch, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, searchTimeout)
 	defer cancel()
-	select {
-	case r.searchSlots <- struct{}{}:
-		defer func() { <-r.searchSlots }()
-	case <-ctx.Done():
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return nil, nil, false, NewError(CodeBadUserInput, "too many searches are running; try again later")
-		}
-
-		return nil, nil, false, ctx.Err()
+	release, err := r.acquireSearchSlot(ctx)
+	if err != nil {
+		return nil, nil, false, err
 	}
+	defer release()
 	tooLong := func(err error) error {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return NewError(CodeBadUserInput, "the search took too long; narrow down the conditions")

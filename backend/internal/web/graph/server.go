@@ -215,7 +215,7 @@ func NewHandler(opts *Options) http.Handler {
 
 	var config generated.Config
 	resolver := &Resolver{
-		searchSlots: make(chan struct{}, maxConcurrentSearches),
+		searchSlots: newSearchSlots(),
 		queries:     query.New(o.DB),
 		db:          o.DB, clock: o.Clock, location: o.Location, heartbeatInterval: o.HeartbeatInterval,
 		rules:            rule.NewRules(o.Clock, o.Recorder),
