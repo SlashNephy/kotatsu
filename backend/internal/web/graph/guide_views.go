@@ -181,6 +181,9 @@ func (r *Resolver) saveGuideView(ctx context.Context, viewID *uuid.UUID, in *mod
 	if errors.Is(err, usersettings.ErrGuideViewNotFound) {
 		return nil, NewError(CodeNotFound, "guide view not found")
 	}
+	if errors.Is(err, usersettings.ErrTooManyGuideViews) {
+		return nil, NewError(CodeConflict, fmt.Sprintf("at most %d guide views can be created", usersettings.MaxGuideViewsPerUser))
+	}
 	if err != nil {
 		return nil, err
 	}

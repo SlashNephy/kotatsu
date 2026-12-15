@@ -12,6 +12,17 @@ import (
 	"uuid"
 )
 
+const countGuideViews = `-- name: CountGuideViews :one
+SELECT count(*) FROM guide_views WHERE user_id = $1
+`
+
+func (q *Queries) CountGuideViews(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countGuideViews, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteGuideView = `-- name: DeleteGuideView :execrows
 DELETE FROM guide_views WHERE id = $1 AND user_id = $2
 `
@@ -109,6 +120,16 @@ func (q *Queries) ListGuideViews(ctx context.Context, userID uuid.UUID) ([]Guide
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockGuideViews = `-- name: LockGuideViews :exec
+SELECT pg_advisory_xact_lock(hashtext('kotatsu.guide_views'), hashtext(($1::uuid)::text))
+`
+
+// ユーザーの番組表ビューの数を数えてから作るまでの間に、同じユーザーがほかの端末で作らないよう、トランザクションの間だけロックを取る。
+func (q *Queries) LockGuideViews(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockGuideViews, userID)
+	return err
 }
 
 const updateGuideView = `-- name: UpdateGuideView :execrows

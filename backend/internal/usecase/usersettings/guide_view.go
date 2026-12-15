@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
@@ -14,14 +15,21 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 )
 
-// pgUniqueViolation は、一意制約の違反を表す PostgreSQL のエラーコード。
-const pgUniqueViolation = "23505"
+const (
+	// pgUniqueViolation は、一意制約の違反を表す PostgreSQL のエラーコード。
+	pgUniqueViolation = "23505"
+	// MaxGuideViewsPerUser は、1 ユーザーが持てる番組表ビューの数の上限 (設計書 付録A)。
+	// 閲覧だけのユーザーも作れるので、DB を埋めたり、ページを分けずに返す一覧を重くしたりしないよう、数を区切る。
+	MaxGuideViewsPerUser = 50
+)
 
 var (
 	// ErrGuideViewNotFound は、ユーザーの番組表ビューがないことを表す。
 	ErrGuideViewNotFound = errors.New("guide view not found")
 	// ErrDuplicateGuideViewName は、同じ名前の番組表ビューがすでにあることを表す。
 	ErrDuplicateGuideViewName = errors.New("a guide view with the same name already exists")
+	// ErrTooManyGuideViews は、番組表ビューの数が上限に達していることを表す。
+	ErrTooManyGuideViews = errors.New("too many guide views")
 )
 
 // Beginner はトランザクションを始められるもの。*pgxpool.Pool と pgx.Tx が満たす。
@@ -39,16 +47,15 @@ type GuideView struct {
 // SaveGuideView は、ユーザー userID の番組表ビューを作るか、viewID のものを置き換え、同じユーザーのほかの端末に通知する。
 // viewID が nil なら作る。作るか置き換えた番組表ビューの ID を返す。
 // viewID の番組表ビューがなければ ErrGuideViewNotFound を、同じ名前のものがあれば ErrDuplicateGuideViewName を返す。
+// 作るときに MaxGuideViewsPerUser 個あれば ErrTooManyGuideViews を返す。
 func SaveGuideView(ctx context.Context, db Beginner, clk clock.Clock, userID uuid.UUID, viewID *uuid.UUID, view *GuideView) (uuid.UUID, error) {
 	var saved uuid.UUID
 	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		now := clk.Now()
 		if viewID == nil {
-			saved = id.New()
-			err := q.InsertGuideView(ctx, sqlc.InsertGuideViewParams{
-				ID: saved, UserID: userID, Name: view.Name, Settings: view.Settings, HideEmptyServices: view.HideEmptyServices, Now: now,
-			})
+			var err error
+			saved, err = insertGuideView(ctx, q, userID, view, now)
 			if err != nil {
 				return err
 			}
@@ -70,7 +77,7 @@ func SaveGuideView(ctx context.Context, db Beginner, clk clock.Clock, userID uui
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == pgUniqueViolation {
 		return uuid.Nil(), ErrDuplicateGuideViewName
 	}
-	if errors.Is(err, ErrGuideViewNotFound) {
+	if errors.Is(err, ErrGuideViewNotFound) || errors.Is(err, ErrTooManyGuideViews) {
 		return uuid.Nil(), err
 	}
 	if err != nil {
@@ -78,6 +85,30 @@ func SaveGuideView(ctx context.Context, db Beginner, clk clock.Clock, userID uui
 	}
 
 	return saved, nil
+}
+
+// insertGuideView は、ユーザー userID の番組表ビューを作り、その ID を返す。MaxGuideViewsPerUser 個あれば ErrTooManyGuideViews を返す。
+func insertGuideView(ctx context.Context, q *sqlc.Queries, userID uuid.UUID, view *GuideView, now time.Time) (uuid.UUID, error) {
+	// 数えてから作るまでの間に、同じユーザーがほかの端末で作って上限を超えないよう、ロックを取ってから数える。
+	if err := q.LockGuideViews(ctx, userID); err != nil {
+		return uuid.Nil(), fmt.Errorf("failed to lock the guide views: %w", err)
+	}
+	count, err := q.CountGuideViews(ctx, userID)
+	if err != nil {
+		return uuid.Nil(), fmt.Errorf("failed to count the guide views: %w", err)
+	}
+	if count >= MaxGuideViewsPerUser {
+		return uuid.Nil(), ErrTooManyGuideViews
+	}
+	viewID := id.New()
+	err = q.InsertGuideView(ctx, sqlc.InsertGuideViewParams{
+		ID: viewID, UserID: userID, Name: view.Name, Settings: view.Settings, HideEmptyServices: view.HideEmptyServices, Now: now,
+	})
+	if err != nil {
+		return uuid.Nil(), err
+	}
+
+	return viewID, nil
 }
 
 // DeleteGuideView は、ユーザー userID の番組表ビュー viewID を消し、同じユーザーのほかの端末に通知する。
