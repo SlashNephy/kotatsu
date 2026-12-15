@@ -3,6 +3,7 @@ package cli_test
 import (
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,6 +17,9 @@ import (
 
 // authSetupPath は、初回セットアップが要るかを返し、最初の管理者を作る端点。
 const authSetupPath = "/internal/auth/setup"
+
+// authLoginPath は、パスワードでログインする端点。
+const authLoginPath = "/internal/auth/login"
 
 // TestTenbanServesAuth は、tenban が、ログインやログアウトなどの手続き (/internal/auth/*) を echo のルーターで受け (#1606)、
 // mux のときと同じく、セッションの Cookie を読み、状態を変える POST で Origin を確認し、メソッドの違う要求に 405 を返すことを確認する。
@@ -50,9 +54,9 @@ func TestTenbanServesAuth(t *testing.T) {
 		{name: "reauth status with session", method: http.MethodGet, path: "/internal/auth/reauth", session: session, origin: "", wantStatus: http.StatusOK, wantAllow: ""},
 		// 状態を変える POST は、同じオリジンからだけ受け付ける。
 		{name: "logout without origin", method: http.MethodPost, path: "/internal/auth/logout", session: loggedOut, origin: "", wantStatus: http.StatusForbidden, wantAllow: ""},
-		{name: "login from another origin", method: http.MethodPost, path: "/internal/auth/login", session: "", origin: "https://evil.example", wantStatus: http.StatusForbidden, wantAllow: ""},
+		{name: "login from another origin", method: http.MethodPost, path: authLoginPath, session: "", origin: "https://evil.example", wantStatus: http.StatusForbidden, wantAllow: ""},
 		// メソッドが違えば、mux のときと同じく 405 にし、受け付けるメソッドを Allow で示す。
-		{name: "GET to login", method: http.MethodGet, path: "/internal/auth/login", session: "", origin: "", wantStatus: http.StatusMethodNotAllowed, wantAllow: "POST"},
+		{name: "GET to login", method: http.MethodGet, path: authLoginPath, session: "", origin: "", wantStatus: http.StatusMethodNotAllowed, wantAllow: "POST"},
 		{name: "DELETE to setup", method: http.MethodDelete, path: authSetupPath, session: "", origin: "", wantStatus: http.StatusMethodNotAllowed, wantAllow: "GET, HEAD, POST"},
 		// Annict と AniList から戻ってくる認可は、記録先ごとの /internal/auth/<記録先>/callback で受ける (#1906)。
 		// 知らない state なので連携せず、設定の画面へ戻す。
@@ -108,4 +112,72 @@ func doAuthRequest(t *testing.T, client *http.Client, method, url, session, orig
 	require.NoError(t, err)
 
 	return resp.StatusCode, resp.Header.Get("Allow"), string(b)
+}
+
+// TestTenbanAcceptsMalformedUserAgent は、UTF-8 として正しくない User-Agent のリクエストも、ほかのリクエストと同じく扱うことを確認する。
+// 監査ログを残せないと、同じトランザクションの処理もロールバックされる。
+func TestTenbanAcceptsMalformedUserAgent(t *testing.T) {
+	t.Parallel()
+
+	const malformed, want = "kotatsu-test\xff/1.0", "kotatsu-test\uFFFD/1.0"
+	base, pool := startTenban(t)
+	user, err := auth.NewUsers(new(clock.Real)).Create(t.Context(), pool, &auth.NewUser{
+		Username: adminUsername, DisplayName: "Auth", Role: domain.RoleViewer, PasswordHash: nil,
+	})
+	require.NoError(t, err)
+	session, _, err := auth.NewSessions(nil).Create(t.Context(), pool, user.ID, nil)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name       string
+		path       string
+		session    string
+		body       string
+		action     string
+		wantStatus int
+		// wantCounted は、失敗を数えた単位の数。ログインの失敗は、ユーザー名と IP アドレスの組と、IP アドレスで数える。
+		wantCounted int
+	}{
+		{
+			name: "failed login", path: authLoginPath, session: "", body: `{"username":"nobody","password":"wrong-password"}`,
+			action: "user.login_failed", wantStatus: http.StatusUnauthorized, wantCounted: 2,
+		},
+		{
+			name: "GraphQL mutation", path: graphQLPath, session: session, body: `{"query":"mutation { createCalendarFeed { path } }"}`,
+			action: "calendar_feed.create", wantStatus: http.StatusOK,
+		},
+	}
+	client := httpclienttest.New(t)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, base+tt.path, strings.NewReader(tt.body))
+			require.NoError(t, err)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Origin", base)
+			req.Header.Set("User-Agent", malformed)
+			if tt.session != "" {
+				req.Header.Set("Cookie", auth.CookieName+"="+tt.session)
+			}
+			resp, err := client.Do(req)
+			require.NoError(t, err)
+			defer func() {
+				_ = resp.Body.Close()
+			}()
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantStatus, resp.StatusCode, string(body))
+			assert.NotContains(t, string(body), `"errors"`)
+
+			var userAgent string
+			require.NoError(t, pool.QueryRow(t.Context(), "SELECT user_agent FROM audit_events WHERE action = $1", tt.action).Scan(&userAgent))
+			assert.Equal(t, want, userAgent)
+			if tt.wantCounted > 0 {
+				var counted int
+				require.NoError(t, pool.QueryRow(t.Context(), "SELECT count(*) FROM login_throttles WHERE failures = 1").Scan(&counted))
+				assert.Equal(t, tt.wantCounted, counted)
+			}
+		})
+	}
 }

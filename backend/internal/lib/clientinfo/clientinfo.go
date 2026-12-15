@@ -5,7 +5,9 @@ package clientinfo
 
 import (
 	"context"
+	"net/http"
 	"net/netip"
+	"strings"
 )
 
 // Client は、リクエストの送信元。信頼済みのプロキシを経由したときは、プロキシが伝えた値にする。
@@ -40,4 +42,11 @@ func From(ctx context.Context) *Client {
 	client, _ := ctx.Value(clientKey{}).(*Client)
 
 	return client
+}
+
+// UserAgent は、リクエスト r の User-Agent を、UTF-8 として正しくないバイトを U+FFFD に置き換えて返す。
+// HTTP のヘッダーには UTF-8 でないバイトも入るが、PostgreSQL の text のカラムには保存できず、同じトランザクションの記録も残らない。
+// User-Agent を保存するときは、http.Request の UserAgent ではなくこれを使う。
+func UserAgent(r *http.Request) string {
+	return strings.ToValidUTF8(r.UserAgent(), "\uFFFD")
 }
