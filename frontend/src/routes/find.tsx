@@ -21,7 +21,7 @@ export const Route = createFileRoute('/find')({
 // pageSize は、種類ごとに出す件数。
 const pageSize = 10;
 
-// FindPage は、ヘッダーの検索の結果の画面 (設計書 10.3)。番組、録画、予約、ルールを、同じ語でまとめて探した結果を出す。
+// FindPage は、ヘッダーの検索の結果の画面 (設計書 10.3)。番組、録画、ライブラリ、予約、ルールを、同じ語でまとめて探した結果を出す。
 // 番組の詳細は、この画面の上に開く。
 function FindPage() {
   const { t } = useTranslation();
@@ -94,10 +94,13 @@ function Results({ query }: { query: string }) {
         siteSearch(query: $query) {
           ...SiteSearchResults_search @arguments(first: $first)
         }
+        libraries {
+          kind
+        }
       }
     `,
     { query, first: pageSize },
   );
 
-  return <SiteSearchResults search={data.siteSearch} />;
+  return <SiteSearchResults search={data.siteSearch} libraries={data.libraries} first={pageSize} />;
 }

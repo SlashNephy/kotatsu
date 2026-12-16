@@ -1771,6 +1771,7 @@ type ComplexityRoot struct {
 	}
 
 	SiteSearch struct {
+		LibraryFiles      func(childComplexity int, first int) int
 		Programs          func(childComplexity int, first int) int
 		Query             func(childComplexity int) int
 		Recordings        func(childComplexity int, first int) int
@@ -1778,6 +1779,18 @@ type ComplexityRoot struct {
 		Rules             func(childComplexity int, first int) int
 		WatchReservations func(childComplexity int, first int) int
 		WatchRules        func(childComplexity int, first int) int
+	}
+
+	SiteSearchLibraryFiles struct {
+		HasMore             func(childComplexity int) int
+		Hits                func(childComplexity int) int
+		IncompleteLibraries func(childComplexity int) int
+	}
+
+	SiteSearchLibraryHit struct {
+		Entry       func(childComplexity int) int
+		FolderNames func(childComplexity int) int
+		Library     func(childComplexity int) int
 	}
 
 	SiteSearchReservations struct {
@@ -2469,6 +2482,7 @@ type ServiceResolver interface {
 type SiteSearchResolver interface {
 	Programs(ctx context.Context, obj *model.SiteSearch, first int) (*model.ProgramConnection, error)
 	Recordings(ctx context.Context, obj *model.SiteSearch, first int) (*model.RecordingConnection, error)
+	LibraryFiles(ctx context.Context, obj *model.SiteSearch, first int) (*model.SiteSearchLibraryFiles, error)
 	Rules(ctx context.Context, obj *model.SiteSearch, first int) (*model.SiteSearchRules, error)
 	WatchRules(ctx context.Context, obj *model.SiteSearch, first int) (*model.SiteSearchWatchRules, error)
 	Reservations(ctx context.Context, obj *model.SiteSearch, first int) (*model.SiteSearchReservations, error)
@@ -10318,6 +10332,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Session.UserAgent(childComplexity), true
 
+	case "SiteSearch.libraryFiles":
+		if e.ComplexityRoot.SiteSearch.LibraryFiles == nil {
+			break
+		}
+
+		args, err := ec.field_SiteSearch_libraryFiles_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.SiteSearch.LibraryFiles(childComplexity, args["first"].(int)), true
 	case "SiteSearch.programs":
 		if e.ComplexityRoot.SiteSearch.Programs == nil {
 			break
@@ -10390,6 +10415,44 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.SiteSearch.WatchRules(childComplexity, args["first"].(int)), true
+
+	case "SiteSearchLibraryFiles.hasMore":
+		if e.ComplexityRoot.SiteSearchLibraryFiles.HasMore == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SiteSearchLibraryFiles.HasMore(childComplexity), true
+	case "SiteSearchLibraryFiles.hits":
+		if e.ComplexityRoot.SiteSearchLibraryFiles.Hits == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SiteSearchLibraryFiles.Hits(childComplexity), true
+	case "SiteSearchLibraryFiles.incompleteLibraries":
+		if e.ComplexityRoot.SiteSearchLibraryFiles.IncompleteLibraries == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SiteSearchLibraryFiles.IncompleteLibraries(childComplexity), true
+
+	case "SiteSearchLibraryHit.entry":
+		if e.ComplexityRoot.SiteSearchLibraryHit.Entry == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SiteSearchLibraryHit.Entry(childComplexity), true
+	case "SiteSearchLibraryHit.folderNames":
+		if e.ComplexityRoot.SiteSearchLibraryHit.FolderNames == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SiteSearchLibraryHit.FolderNames(childComplexity), true
+	case "SiteSearchLibraryHit.library":
+		if e.ComplexityRoot.SiteSearchLibraryHit.Library == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SiteSearchLibraryHit.Library(childComplexity), true
 
 	case "SiteSearchReservations.nodes":
 		if e.ComplexityRoot.SiteSearchReservations.Nodes == nil {
@@ -14544,8 +14607,8 @@ extend type Query {
   """
   libraryFile(library: String!, path: String!): LibraryFile!
   """
-  ライブラリ library の、ディレクトリ path (根元は空) の下から、名前に query を含む再生できるファイルを、名前の順に 100 件まで返す (#1902)。
-  query は前後の空白を除いて 1〜100 文字。フォルダのライブラリは、名前の部分一致 (大文字と小文字を区別しない) で下をたどる。
+  ライブラリ library の、ディレクトリ path (根元は空) の下から、名前に query の語のすべてを含む再生できるファイルを、名前の順に 100 件まで返す (#1902)。
+  query は前後の空白を除いて 1〜100 文字で、空白で語に区切る。フォルダのライブラリは、名前の部分一致 (全角と半角、大文字と小文字を区別しない) で下をたどる。
   Google Drive は、Drive の名前の検索 (name contains) で探し、path の下にあるものだけを返す。
   """
   librarySearch(library: String!, path: String!, query: String!): LibrarySearchResult!
@@ -17178,7 +17241,7 @@ enum CMDetector {
 }
 `, BuiltIn: false},
 	{Name: "../schema/site_search.graphqls", Input: `"""
-ヘッダーの検索 (設計書 10.3)。番組、録画、録画のルール、視聴ルール、録画予約、視聴予約を、同じ語でまとめて探す。
+ヘッダーの検索 (設計書 10.3)。番組、録画、ライブラリのファイル、録画のルール、視聴ルール、録画予約、視聴予約を、同じ語でまとめて探す。
 語は空白 (全角の空白を含む) で区切り、すべての語を含むものを返す。種類ごとのフィールドは、選んだものだけを並べて探す。
 """
 type SiteSearch {
@@ -17191,6 +17254,11 @@ type SiteSearch {
   programs("返す件数 (1〜100)" first: Int! = 5): ProgramConnection!
   "録画。録画の一覧 (recordings) に、語ごとに番組名のキーワードを渡したときと同じ録画を、新しい順に返す。"
   recordings("返す件数 (1〜100)" first: Int! = 5): RecordingConnection!
+  """
+  保存先プールを除くライブラリ (設定で足したフォルダと Google Drive) の、名前に語を含む再生できるファイル (#2802)。ライブラリの順に返す。
+  first 件より多く見つけたら、ライブラリから 1 件ずつ順に選ぶ。複数のライブラリをたどるので、ほかの種類と分けて問い合わせる。
+  """
+  libraryFiles("返す件数 (1〜100)" first: Int! = 5): SiteSearchLibraryFiles!
   "録画のルール。名前、メモ、条件のキーワードのどれかに語を含むものを、作った順に返す。ルールの一覧の絞り込みと同じ。"
   rules("返す件数 (1〜100)" first: Int! = 5): SiteSearchRules!
   "ログイン中のユーザーの視聴ルール。名前か条件のキーワードに語を含むものを、作った順に返す。"
@@ -17199,6 +17267,28 @@ type SiteSearch {
   reservations("返す件数 (1〜100)" first: Int! = 5): SiteSearchReservations!
   "ログイン中のユーザーの視聴予約。番組名に語を含むものを、放送の早い順に返す。"
   watchReservations("返す件数 (1〜100)" first: Int! = 5): SiteSearchWatchReservations!
+}
+
+"ヘッダーの検索で見つけた、ライブラリのファイル (#2802)。"
+type SiteSearchLibraryFiles {
+  hits: [SiteSearchLibraryHit!]!
+  "hits のほかにも見つけたかどうか。"
+  hasMore: Boolean!
+  """
+  最後まで探せなかったライブラリの名前。読めないもの、時間内に探し終えなかったもの、たどる数の上限で打ち切ったものを含む。
+  このライブラリには、hits のほかにも一致するファイルがあるかもしれない。
+  """
+  incompleteLibraries: [String!]!
+}
+
+type SiteSearchLibraryHit {
+  library: Library!
+  entry: LibraryEntry!
+  """
+  ファイルのあるフォルダの、根元からの階層ごとの名前。同じ名前のファイルを見分けるのに使う。根元の直下なら空。
+  パスを区切ったものなので、Google Drive で同じ名前のフォルダが並ぶときは、後ろに ~ と ID の先頭が付く。
+  """
+  folderNames: [String!]!
 }
 
 type SiteSearchRules {
@@ -20898,6 +20988,8 @@ func (ec *executionContext) childFields_SiteSearch(ctx context.Context, field gr
 		return ec.fieldContext_SiteSearch_programs(ctx, field)
 	case "recordings":
 		return ec.fieldContext_SiteSearch_recordings(ctx, field)
+	case "libraryFiles":
+		return ec.fieldContext_SiteSearch_libraryFiles(ctx, field)
 	case "rules":
 		return ec.fieldContext_SiteSearch_rules(ctx, field)
 	case "watchRules":
@@ -20908,6 +21000,30 @@ func (ec *executionContext) childFields_SiteSearch(ctx context.Context, field gr
 		return ec.fieldContext_SiteSearch_watchReservations(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type SiteSearch", field.Name)
+}
+
+func (ec *executionContext) childFields_SiteSearchLibraryFiles(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "hits":
+		return ec.fieldContext_SiteSearchLibraryFiles_hits(ctx, field)
+	case "hasMore":
+		return ec.fieldContext_SiteSearchLibraryFiles_hasMore(ctx, field)
+	case "incompleteLibraries":
+		return ec.fieldContext_SiteSearchLibraryFiles_incompleteLibraries(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type SiteSearchLibraryFiles", field.Name)
+}
+
+func (ec *executionContext) childFields_SiteSearchLibraryHit(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "library":
+		return ec.fieldContext_SiteSearchLibraryHit_library(ctx, field)
+	case "entry":
+		return ec.fieldContext_SiteSearchLibraryHit_entry(ctx, field)
+	case "folderNames":
+		return ec.fieldContext_SiteSearchLibraryHit_folderNames(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type SiteSearchLibraryHit", field.Name)
 }
 
 func (ec *executionContext) childFields_SiteSearchReservations(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -24357,6 +24473,20 @@ func (ec *executionContext) field_Query_timeshiftStreamRates_args(ctx context.Co
 		return nil, err
 	}
 	args["at"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_SiteSearch_libraryFiles_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+		func(ctx context.Context, v any) (int, error) {
+			return ec.unmarshalNInt2int(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["first"] = arg0
 	return args, nil
 }
 
@@ -56422,6 +56552,50 @@ func (ec *executionContext) fieldContext_SiteSearch_recordings(ctx context.Conte
 	return fc, nil
 }
 
+func (ec *executionContext) _SiteSearch_libraryFiles(ctx context.Context, field graphql.CollectedField, obj *model.SiteSearch) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SiteSearch_libraryFiles(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.SiteSearch().LibraryFiles(ctx, obj, fc.Args["first"].(int))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.SiteSearchLibraryFiles) graphql.Marshaler {
+			return ec.marshalNSiteSearchLibraryFiles2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐSiteSearchLibraryFiles(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SiteSearch_libraryFiles(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SiteSearch",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_SiteSearchLibraryFiles(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_SiteSearch_libraryFiles_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _SiteSearch_rules(ctx context.Context, field graphql.CollectedField, obj *model.SiteSearch) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -56596,6 +56770,171 @@ func (ec *executionContext) fieldContext_SiteSearch_watchReservations(ctx contex
 		return fc, err
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _SiteSearchLibraryFiles_hits(ctx context.Context, field graphql.CollectedField, obj *model.SiteSearchLibraryFiles) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SiteSearchLibraryFiles_hits(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Hits, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.SiteSearchLibraryHit) graphql.Marshaler {
+			return ec.marshalNSiteSearchLibraryHit2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐSiteSearchLibraryHitᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SiteSearchLibraryFiles_hits(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SiteSearchLibraryFiles",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_SiteSearchLibraryHit(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SiteSearchLibraryFiles_hasMore(ctx context.Context, field graphql.CollectedField, obj *model.SiteSearchLibraryFiles) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SiteSearchLibraryFiles_hasMore(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.HasMore, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SiteSearchLibraryFiles_hasMore(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SiteSearchLibraryFiles", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _SiteSearchLibraryFiles_incompleteLibraries(ctx context.Context, field graphql.CollectedField, obj *model.SiteSearchLibraryFiles) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SiteSearchLibraryFiles_incompleteLibraries(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.IncompleteLibraries, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SiteSearchLibraryFiles_incompleteLibraries(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SiteSearchLibraryFiles", field, false, false, "String")
+}
+
+func (ec *executionContext) _SiteSearchLibraryHit_library(ctx context.Context, field graphql.CollectedField, obj *model.SiteSearchLibraryHit) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SiteSearchLibraryHit_library(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Library, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.Library) graphql.Marshaler {
+			return ec.marshalNLibrary2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐLibrary(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SiteSearchLibraryHit_library(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SiteSearchLibraryHit",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Library(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SiteSearchLibraryHit_entry(ctx context.Context, field graphql.CollectedField, obj *model.SiteSearchLibraryHit) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SiteSearchLibraryHit_entry(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Entry, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.LibraryEntry) graphql.Marshaler {
+			return ec.marshalNLibraryEntry2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐLibraryEntry(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SiteSearchLibraryHit_entry(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SiteSearchLibraryHit",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_LibraryEntry(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SiteSearchLibraryHit_folderNames(ctx context.Context, field graphql.CollectedField, obj *model.SiteSearchLibraryHit) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SiteSearchLibraryHit_folderNames(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FolderNames, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SiteSearchLibraryHit_folderNames(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SiteSearchLibraryHit", field, false, false, "String")
 }
 
 func (ec *executionContext) _SiteSearchReservations_nodes(ctx context.Context, field graphql.CollectedField, obj *model.SiteSearchReservations) (ret graphql.Marshaler) {
@@ -78527,6 +78866,12 @@ func (ec *executionContext) _SiteSearch(ctx context.Context, sel ast.SelectionSe
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._SiteSearch_recordings(ctx, field, obj)
 				})
+		case "libraryFiles":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._SiteSearch_libraryFiles(ctx, field, obj)
+				})
 		case "rules":
 			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
 				true, true,
@@ -78551,6 +78896,92 @@ func (ec *executionContext) _SiteSearch(ctx context.Context, sel ast.SelectionSe
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._SiteSearch_watchReservations(ctx, field, obj)
 				})
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var siteSearchLibraryFilesImplementors = []string{"SiteSearchLibraryFiles"}
+
+func (ec *executionContext) _SiteSearchLibraryFiles(ctx context.Context, sel ast.SelectionSet, obj *model.SiteSearchLibraryFiles) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, siteSearchLibraryFilesImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("SiteSearchLibraryFiles")
+		case "hits":
+			out.Values[i] = ec._SiteSearchLibraryFiles_hits(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "hasMore":
+			out.Values[i] = ec._SiteSearchLibraryFiles_hasMore(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "incompleteLibraries":
+			out.Values[i] = ec._SiteSearchLibraryFiles_incompleteLibraries(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var siteSearchLibraryHitImplementors = []string{"SiteSearchLibraryHit"}
+
+func (ec *executionContext) _SiteSearchLibraryHit(ctx context.Context, sel ast.SelectionSet, obj *model.SiteSearchLibraryHit) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, siteSearchLibraryHitImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("SiteSearchLibraryHit")
+		case "library":
+			out.Values[i] = ec._SiteSearchLibraryHit_library(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "entry":
+			out.Values[i] = ec._SiteSearchLibraryHit_entry(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "folderNames":
+			out.Values[i] = ec._SiteSearchLibraryHit_folderNames(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -85336,6 +85767,38 @@ func (ec *executionContext) marshalNSiteSearch2ᚖgithubᚗcomᚋSlashNephyᚋko
 		return graphql.Null
 	}
 	return ec._SiteSearch(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNSiteSearchLibraryFiles2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐSiteSearchLibraryFiles(ctx context.Context, sel ast.SelectionSet, v *model.SiteSearchLibraryFiles) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "SiteSearchLibraryFiles!")
+		return graphql.Null
+	}
+	return ec._SiteSearchLibraryFiles(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNSiteSearchLibraryHit2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐSiteSearchLibraryHitᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.SiteSearchLibraryHit) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNSiteSearchLibraryHit2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐSiteSearchLibraryHit(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNSiteSearchLibraryHit2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐSiteSearchLibraryHit(ctx context.Context, sel ast.SelectionSet, v *model.SiteSearchLibraryHit) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "SiteSearchLibraryHit!")
+		return graphql.Null
+	}
+	return ec._SiteSearchLibraryHit(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNSiteSearchReservations2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐSiteSearchReservations(ctx context.Context, sel ast.SelectionSet, v *model.SiteSearchReservations) graphql.Marshaler {

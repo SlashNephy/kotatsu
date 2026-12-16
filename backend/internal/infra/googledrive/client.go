@@ -257,14 +257,19 @@ func (c *Client) Folders(ctx context.Context, driveID string) ([]*File, error) {
 	return c.listAll(ctx, fmt.Sprintf("mimeType = '%s' and trashed = false", FolderMIMEType), driveID)
 }
 
-// SearchFiles は、名前に name を含む、ゴミ箱にないファイル (フォルダを除く) を、1 ページずつ page に渡す。page が false を返すか、
+// SearchFiles は、名前に words の語のすべてを含む、ゴミ箱にないファイル (フォルダを除く) を、1 ページずつ page に渡す。page が false を返すか、
 // maxPages ページ読んだら止める。driveID は、探す共有ドライブ。マイドライブなら空にする。Drive の q では、あるフォルダの子孫だけには
 // 絞れないので、呼ぶ側で、親をたどって絞る。戻り値は、ページが残っていて、読み切っていないかどうか。
-func (c *Client) SearchFiles(ctx context.Context, name, driveID string, maxPages int, page func([]*File) bool) (bool, error) {
+func (c *Client) SearchFiles(ctx context.Context, words []string, driveID string, maxPages int, page func([]*File) bool) (bool, error) {
+	var q strings.Builder
+	for _, word := range words {
+		fmt.Fprintf(&q, "name contains '%s' and ", escapeQuery(word))
+	}
+	fmt.Fprintf(&q, "mimeType != '%s' and trashed = false", FolderMIMEType)
 	token := ""
 	for range maxPages {
 		query := url.Values{
-			"q":           {fmt.Sprintf("name contains '%s' and mimeType != '%s' and trashed = false", escapeQuery(name), FolderMIMEType)},
+			"q":           {q.String()},
 			paramFields:   {"nextPageToken,files(" + fileFields + ")"},
 			paramPageSize: {strconv.Itoa(pageSize)}, paramAllDrives: {valueTrue}, "includeItemsFromAllDrives": {valueTrue},
 		}

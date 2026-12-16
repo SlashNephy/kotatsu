@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<77dfb1cb1d3f044afd02e060ffd43992>>
+ * @generated SignedSource<<5149cbe1b0e67a0e4f2cb83f66f4349a>>
  * @lightSyntaxTransform
  */
 
@@ -9,11 +9,15 @@
 
 import { ConcreteRequest } from 'relay-runtime';
 import { FragmentRefs } from "relay-runtime";
+export type LibraryKind = "FOLDER" | "GOOGLE_DRIVE" | "POOL" | "%future added value";
 export type findSiteSearchQuery$variables = {
   first: number;
   query: string;
 };
 export type findSiteSearchQuery$data = {
+  readonly libraries: ReadonlyArray<{
+    readonly kind: LibraryKind;
+  }>;
   readonly siteSearch: {
     readonly " $fragmentSpreads": FragmentRefs<"SiteSearchResults_search">;
   };
@@ -51,39 +55,57 @@ v3 = [
 v4 = {
   "alias": null,
   "args": null,
-  "kind": "ScalarField",
-  "name": "id",
+  "concreteType": "Library",
+  "kind": "LinkedField",
+  "name": "libraries",
+  "plural": true,
+  "selections": [
+    {
+      "alias": null,
+      "args": null,
+      "kind": "ScalarField",
+      "name": "kind",
+      "storageKey": null
+    }
+  ],
   "storageKey": null
 },
 v5 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "name",
+  "name": "id",
   "storageKey": null
 },
 v6 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "startAt",
+  "name": "name",
   "storageKey": null
 },
 v7 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "state",
+  "name": "startAt",
   "storageKey": null
 },
 v8 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "logoUrl",
+  "name": "state",
   "storageKey": null
 },
 v9 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "logoUrl",
+  "storageKey": null
+},
+v10 = {
   "alias": null,
   "args": null,
   "concreteType": "Service",
@@ -91,13 +113,13 @@ v9 = {
   "name": "service",
   "plural": false,
   "selections": [
-    (v5/*:: as any*/),
-    (v8/*:: as any*/),
-    (v4/*:: as any*/)
+    (v6/*:: as any*/),
+    (v9/*:: as any*/),
+    (v5/*:: as any*/)
   ],
   "storageKey": null
 },
-v10 = {
+v11 = {
   "alias": null,
   "args": null,
   "concreteType": "PageInfo",
@@ -115,14 +137,14 @@ v10 = {
   ],
   "storageKey": null
 },
-v11 = {
+v12 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "enabled",
   "storageKey": null
 },
-v12 = {
+v13 = {
   "alias": null,
   "args": null,
   "concreteType": "ProgramConditions",
@@ -151,14 +173,14 @@ v12 = {
   ],
   "storageKey": null
 },
-v13 = {
+v14 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "totalCount",
   "storageKey": null
 },
-v14 = {
+v15 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
@@ -190,7 +212,8 @@ return {
           }
         ],
         "storageKey": null
-      }
+      },
+      (v4/*:: as any*/)
     ],
     "type": "Query",
     "abstractKey": null
@@ -243,10 +266,10 @@ return {
                     "name": "node",
                     "plural": false,
                     "selections": [
-                      (v4/*:: as any*/),
                       (v5/*:: as any*/),
                       (v6/*:: as any*/),
                       (v7/*:: as any*/),
+                      (v8/*:: as any*/),
                       {
                         "alias": null,
                         "args": null,
@@ -254,14 +277,14 @@ return {
                         "name": "thumbnailUrl",
                         "storageKey": null
                       },
-                      (v9/*:: as any*/)
+                      (v10/*:: as any*/)
                     ],
                     "storageKey": null
                   }
                 ],
                 "storageKey": null
               },
-              (v10/*:: as any*/)
+              (v11/*:: as any*/)
             ],
             "storageKey": null
           },
@@ -281,9 +304,9 @@ return {
                 "name": "nodes",
                 "plural": true,
                 "selections": [
-                  (v4/*:: as any*/),
                   (v5/*:: as any*/),
-                  (v11/*:: as any*/),
+                  (v6/*:: as any*/),
+                  (v12/*:: as any*/),
                   {
                     "alias": null,
                     "args": null,
@@ -291,11 +314,11 @@ return {
                     "name": "upcomingReservationCount",
                     "storageKey": null
                   },
-                  (v12/*:: as any*/)
+                  (v13/*:: as any*/)
                 ],
                 "storageKey": null
               },
-              (v13/*:: as any*/)
+              (v14/*:: as any*/)
             ],
             "storageKey": null
           },
@@ -315,14 +338,14 @@ return {
                 "name": "nodes",
                 "plural": true,
                 "selections": [
-                  (v4/*:: as any*/),
                   (v5/*:: as any*/),
-                  (v11/*:: as any*/),
-                  (v12/*:: as any*/)
+                  (v6/*:: as any*/),
+                  (v12/*:: as any*/),
+                  (v13/*:: as any*/)
                 ],
                 "storageKey": null
               },
-              (v13/*:: as any*/)
+              (v14/*:: as any*/)
             ],
             "storageKey": null
           },
@@ -342,11 +365,11 @@ return {
                 "name": "nodes",
                 "plural": true,
                 "selections": [
-                  (v4/*:: as any*/),
                   (v5/*:: as any*/),
                   (v6/*:: as any*/),
-                  (v14/*:: as any*/),
-                  (v11/*:: as any*/),
+                  (v7/*:: as any*/),
+                  (v15/*:: as any*/),
+                  (v12/*:: as any*/),
                   {
                     "alias": null,
                     "args": null,
@@ -355,7 +378,7 @@ return {
                     "name": "assignment",
                     "plural": false,
                     "selections": [
-                      (v7/*:: as any*/)
+                      (v8/*:: as any*/)
                     ],
                     "storageKey": null
                   },
@@ -367,8 +390,8 @@ return {
                     "name": "service",
                     "plural": false,
                     "selections": [
-                      (v5/*:: as any*/),
-                      (v8/*:: as any*/),
+                      (v6/*:: as any*/),
+                      (v9/*:: as any*/),
                       {
                         "alias": null,
                         "args": null,
@@ -387,14 +410,14 @@ return {
                         ],
                         "storageKey": null
                       },
-                      (v4/*:: as any*/)
+                      (v5/*:: as any*/)
                     ],
                     "storageKey": null
                   }
                 ],
                 "storageKey": null
               },
-              (v13/*:: as any*/)
+              (v14/*:: as any*/)
             ],
             "storageKey": null
           },
@@ -422,18 +445,18 @@ return {
                     "name": "program",
                     "plural": false,
                     "selections": [
-                      (v4/*:: as any*/),
                       (v5/*:: as any*/),
                       (v6/*:: as any*/),
-                      (v14/*:: as any*/),
-                      (v9/*:: as any*/)
+                      (v7/*:: as any*/),
+                      (v15/*:: as any*/),
+                      (v10/*:: as any*/)
                     ],
                     "storageKey": null
                   }
                 ],
                 "storageKey": null
               },
-              (v13/*:: as any*/)
+              (v14/*:: as any*/)
             ],
             "storageKey": null
           },
@@ -461,10 +484,10 @@ return {
                     "name": "node",
                     "plural": false,
                     "selections": [
-                      (v4/*:: as any*/),
                       (v5/*:: as any*/),
                       (v6/*:: as any*/),
-                      (v14/*:: as any*/),
+                      (v7/*:: as any*/),
+                      (v15/*:: as any*/),
                       {
                         "alias": null,
                         "args": null,
@@ -480,37 +503,38 @@ return {
                         "name": "reservation",
                         "plural": false,
                         "selections": [
-                          (v4/*:: as any*/)
+                          (v5/*:: as any*/)
                         ],
                         "storageKey": null
                       },
-                      (v9/*:: as any*/)
+                      (v10/*:: as any*/)
                     ],
                     "storageKey": null
                   }
                 ],
                 "storageKey": null
               },
-              (v10/*:: as any*/)
+              (v11/*:: as any*/)
             ],
             "storageKey": null
           }
         ],
         "storageKey": null
-      }
+      },
+      (v4/*:: as any*/)
     ]
   },
   "params": {
-    "cacheID": "62c7d2266bfd6e5834bca5a8782575a7",
+    "cacheID": "0069239d45ef68667b4a267c2421282f",
     "id": null,
     "metadata": {},
     "name": "findSiteSearchQuery",
     "operationKind": "query",
-    "text": "query findSiteSearchQuery(\n  $query: String!\n  $first: Int!\n) {\n  siteSearch(query: $query) {\n    ...SiteSearchResults_search_3ASum4\n  }\n}\n\nfragment SiteSearchResults_search_3ASum4 on SiteSearch {\n  query\n  recordings(first: $first) {\n    edges {\n      node {\n        id\n        name\n        startAt\n        state\n        thumbnailUrl\n        service {\n          name\n          logoUrl\n          id\n        }\n      }\n    }\n    pageInfo {\n      hasNextPage\n    }\n  }\n  rules(first: $first) {\n    nodes {\n      id\n      name\n      enabled\n      upcomingReservationCount\n      conditions {\n        keywords {\n          text\n        }\n      }\n    }\n    totalCount\n  }\n  watchRules(first: $first) {\n    nodes {\n      id\n      name\n      enabled\n      conditions {\n        keywords {\n          text\n        }\n      }\n    }\n    totalCount\n  }\n  reservations(first: $first) {\n    nodes {\n      id\n      name\n      startAt\n      endAt\n      enabled\n      assignment {\n        state\n      }\n      service {\n        name\n        logoUrl\n        channelType {\n          type\n        }\n        id\n      }\n    }\n    totalCount\n  }\n  watchReservations(first: $first) {\n    nodes {\n      program {\n        id\n        name\n        startAt\n        endAt\n        service {\n          name\n          logoUrl\n          id\n        }\n      }\n    }\n    totalCount\n  }\n  programs(first: $first) {\n    edges {\n      node {\n        id\n        name\n        startAt\n        endAt\n        watchReserved\n        reservation {\n          id\n        }\n        service {\n          name\n          logoUrl\n          id\n        }\n      }\n    }\n    pageInfo {\n      hasNextPage\n    }\n  }\n}\n"
+    "text": "query findSiteSearchQuery(\n  $query: String!\n  $first: Int!\n) {\n  siteSearch(query: $query) {\n    ...SiteSearchResults_search_3ASum4\n  }\n  libraries {\n    kind\n  }\n}\n\nfragment SiteSearchResults_search_3ASum4 on SiteSearch {\n  query\n  recordings(first: $first) {\n    edges {\n      node {\n        id\n        name\n        startAt\n        state\n        thumbnailUrl\n        service {\n          name\n          logoUrl\n          id\n        }\n      }\n    }\n    pageInfo {\n      hasNextPage\n    }\n  }\n  rules(first: $first) {\n    nodes {\n      id\n      name\n      enabled\n      upcomingReservationCount\n      conditions {\n        keywords {\n          text\n        }\n      }\n    }\n    totalCount\n  }\n  watchRules(first: $first) {\n    nodes {\n      id\n      name\n      enabled\n      conditions {\n        keywords {\n          text\n        }\n      }\n    }\n    totalCount\n  }\n  reservations(first: $first) {\n    nodes {\n      id\n      name\n      startAt\n      endAt\n      enabled\n      assignment {\n        state\n      }\n      service {\n        name\n        logoUrl\n        channelType {\n          type\n        }\n        id\n      }\n    }\n    totalCount\n  }\n  watchReservations(first: $first) {\n    nodes {\n      program {\n        id\n        name\n        startAt\n        endAt\n        service {\n          name\n          logoUrl\n          id\n        }\n      }\n    }\n    totalCount\n  }\n  programs(first: $first) {\n    edges {\n      node {\n        id\n        name\n        startAt\n        endAt\n        watchReserved\n        reservation {\n          id\n        }\n        service {\n          name\n          logoUrl\n          id\n        }\n      }\n    }\n    pageInfo {\n      hasNextPage\n    }\n  }\n}\n"
   }
 };
 })();
 
-(node as any).hash = "81cd9ca202fb55e2222b643965a1c045";
+(node as any).hash = "738bb8064abf28ac0292bb0a15f11a47";
 
 export default node;

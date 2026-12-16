@@ -358,6 +358,8 @@ models:
         resolver: true
       recordings:
         resolver: true
+      libraryFiles:
+        resolver: true
       rules:
         resolver: true
       watchRules:

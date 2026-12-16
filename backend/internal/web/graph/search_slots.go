@@ -81,14 +81,19 @@ func (s *searchSlots) leave(userID uuid.UUID, user *userSearchSlots) {
 	}
 }
 
-// acquireSearchSlot は、ログイン中のユーザーの検索の枠を確保し、枠を返す関数を返す。ctx の期限までに空かなければ、エラーにする。
-// セッションやトークンを増やしても枠が増えないよう、ユーザーの ID で数える。
+// acquireSearchSlot は、ログイン中のユーザーの、番組や録画を照合する検索の枠を確保し、枠を返す関数を返す。
 func (r *Resolver) acquireSearchSlot(ctx context.Context) (func(), error) {
+	return acquireSlot(ctx, r.searchSlots)
+}
+
+// acquireSlot は、ログイン中のユーザーの枠を slots から確保し、枠を返す関数を返す。ctx の期限までに空かなければ、エラーにする。
+// セッションやトークンを増やしても枠が増えないよう、ユーザーの ID で数える。
+func acquireSlot(ctx context.Context, slots *searchSlots) (func(), error) {
 	principal, err := viewer(ctx)
 	if err != nil {
 		return nil, err
 	}
-	release, err := r.searchSlots.acquire(ctx, principal.UserID)
+	release, err := slots.acquire(ctx, principal.UserID)
 	if errors.Is(err, context.DeadlineExceeded) {
 		return nil, NewError(CodeBadUserInput, "too many searches are running; try again later")
 	}

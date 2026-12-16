@@ -1,16 +1,6 @@
-import { Anchor, AspectRatio, Badge, Box, Group, Stack, Text, UnstyledButton } from '@mantine/core';
+import { AspectRatio, Badge, Group, Stack, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
-import {
-  Bell,
-  BellRing,
-  CalendarClock,
-  Film,
-  ListFilter,
-  SearchX,
-  Tv,
-  type LucideIcon,
-} from 'lucide-react';
-import type { ReactNode } from 'react';
+import { Bell, BellRing, CalendarClock, Film, ListFilter, SearchX, Tv } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useFragment } from 'react-relay';
 
@@ -23,6 +13,8 @@ import { stateColor, stateKey } from '../recordings/states';
 import type { SiteSearchResults_search$key } from './__generated__/SiteSearchResults_search.graphql';
 import classes from './SiteSearchResults.module.css';
 import { siteSearchKeywords } from './siteSearch';
+import { SiteSearchLibraryFiles } from './SiteSearchLibraryFiles';
+import { Row, SectionView, type Section } from './SiteSearchSection';
 import { startSearchState } from './searchParams';
 
 const dateTimeFormat = zonedFormat({
@@ -149,32 +141,28 @@ const fragment = graphql`
 
 type Props = {
   search: SiteSearchResults_search$key;
+  // libraries は、使えるライブラリ。保存先プールのほかになければ、ライブラリを探さない。
+  libraries: readonly { readonly kind: string }[];
+  // first は、種類ごとに出す件数。
+  first: number;
   // compact は、ヘッダーのポップオーバーに出すかどうか。ポップオーバーでは、見出しとサムネイルを小さくし、件数を出さない。
   compact?: boolean;
   // onNavigate は、結果やリンクを押して、ほかの画面へ移るときに呼ぶ。ポップオーバーを閉じるのに使う。
   onNavigate?: () => void;
 };
 
-// LinkProps は、Mantine の renderRoot がリンクに渡す属性。
-type LinkProps = Record<string, unknown>;
-
-type Section = {
-  key: string;
-  title: string;
-  icon: LucideIcon;
-  count: number;
-  // more は、count より多く一致したかどうか。番組と録画は数を数えないので、続きがあるかで示す。
-  more: boolean;
-  // all は、その種類の一覧で同じ語を絞り込んで開くリンク。一覧が語で絞り込めない種類では null。
-  all: ((props: LinkProps) => ReactNode) | null;
-  rows: ReactNode[];
-};
-
-// SiteSearchResults は、ヘッダーの検索の結果 (設計書 10.3)。録画、録画のルール、視聴ルール、録画予約、視聴予約、番組の順に、
-// 種類ごとにアイコンと見出しを付けて並べる。ヘッダーのポップオーバーと、検索の結果の画面 (/find) で使う。
+// SiteSearchResults は、ヘッダーの検索の結果 (設計書 10.3)。録画、ライブラリのファイル、録画のルール、視聴ルール、録画予約、視聴予約、
+// 番組の順に、種類ごとにアイコンと見出しを付けて並べる。ヘッダーのポップオーバーと、検索の結果の画面 (/find) で使う。
 // 番組と視聴予約は、検索の結果の画面で番組の詳細を開く。録画予約は、ホームと同じく番組表でその番組を開く。
 // 名前の中の探した語にはマークを付け、サービスはほかの画面と同じくロゴを添え、録画は左にサムネイルを出す。
-export function SiteSearchResults({ search, compact = false, onNavigate }: Props) {
+// ライブラリのファイルは探すのに時間がかかるので、別に問い合わせ、ほかの種類の結果を待たせない (#2802)。
+export function SiteSearchResults({
+  search,
+  libraries,
+  first,
+  compact = false,
+  onNavigate,
+}: Props) {
   const { t } = useTranslation();
   const data = useFragment(fragment, search);
   const q = data.query;
@@ -381,91 +369,39 @@ export function SiteSearchResults({ search, compact = false, onNavigate }: Props
     },
   ];
   const sections = allSections.filter((section) => section.rows.length > 0);
-
-  if (sections.length === 0) {
-    return compact ? (
-      <Text size="sm" c="dimmed" px="xs" py="sm">
-        {t('search.site.empty')}
-      </Text>
-    ) : (
-      <EmptyState icon={SearchX} title={t('search.site.empty')} />
-    );
+  const recordings = sections.filter((section) => section.key === 'recordings');
+  const rest = sections.filter((section) => section.key !== 'recordings');
+  const empty = compact ? (
+    <Text size="sm" c="dimmed" px="xs" py="sm">
+      {t('search.site.empty')}
+    </Text>
+  ) : (
+    <EmptyState icon={SearchX} title={t('search.site.empty')} />
+  );
+  // 保存先プールのファイルは録画と重なるので、tenban はほかのライブラリだけを探す。
+  const searchesLibraries = libraries.some((library) => library.kind !== 'POOL');
+  if (sections.length === 0 && !searchesLibraries) {
+    return empty;
   }
 
   return (
     <Stack gap={compact ? 'xs' : 'xl'}>
-      {sections.map((section) => (
-        <section key={section.key} aria-label={section.title}>
-          <Group
-            justify="space-between"
-            wrap="nowrap"
-            px={compact ? 'xs' : 0}
-            mb={compact ? 2 : 'xs'}
-            className={compact ? undefined : classes.heading}
-          >
-            <Group gap={6} wrap="nowrap">
-              <section.icon
-                size={compact ? 14 : 18}
-                aria-hidden
-                color="var(--mantine-color-dimmed)"
-              />
-              <Text size={compact ? 'xs' : 'md'} fw={700} c={compact ? 'dimmed' : undefined}>
-                {section.title}
-              </Text>
-              {!compact && (
-                <Badge variant="light" color="gray" size="sm">
-                  {section.more
-                    ? // 続きがあるので、少なくとも 1 件多い。
-                      t('search.site.countMore', { count: section.count + 1 })
-                    : t('search.site.count', { count: section.count })}
-                </Badge>
-              )}
-            </Group>
-            {section.all !== null &&
-              (section.more || section.count > section.rows.length || !compact) && (
-                <Anchor size="xs" renderRoot={section.all}>
-                  {t('search.site.all')}
-                </Anchor>
-              )}
-          </Group>
-          <Stack gap={compact ? 0 : 2}>{section.rows}</Stack>
-        </section>
+      {recordings.map((section) => (
+        <SectionView key={section.key} section={section} compact={compact} />
+      ))}
+      {searchesLibraries && (
+        <SiteSearchLibraryFiles
+          query={q}
+          first={first}
+          compact={compact}
+          onNavigate={onNavigate}
+          empty={sections.length === 0 ? empty : null}
+        />
+      )}
+      {rest.map((section) => (
+        <SectionView key={section.key} section={section} compact={compact} />
       ))}
     </Stack>
-  );
-}
-
-type RowProps = {
-  // link は、行を押したときに移る先のリンクを、行の属性 (クラスなど) を付けて描く。
-  link: (props: LinkProps) => ReactNode;
-  // leading は、行の左に出すもの (録画のサムネイル)。
-  leading?: ReactNode;
-  title: ReactNode;
-  meta: ReactNode;
-  // badges は、行の右に出す状態のマーク。
-  badges: ReactNode;
-  // dimmed は、無効なルールや予約のように、薄く出すかどうか。
-  dimmed?: boolean;
-};
-
-function Row({ link, leading, title, meta, badges, dimmed = false }: RowProps) {
-  return (
-    <UnstyledButton className={classes.row} renderRoot={link} data-dimmed={dimmed || undefined}>
-      <Group gap="sm" wrap="nowrap">
-        {leading}
-        <Box miw={0} style={{ flex: 1 }}>
-          <Text size="sm" fw={500} truncate>
-            {title}
-          </Text>
-          <Box className={classes.meta}>{meta}</Box>
-        </Box>
-        {badges !== null && (
-          <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
-            {badges}
-          </Group>
-        )}
-      </Group>
-    </UnstyledButton>
   );
 }
 

@@ -23,6 +23,7 @@ import {
 } from 'relay-runtime';
 
 import '../i18n';
+import type { DemoRoot } from '../demo';
 import { createRootValue } from '../demo/data';
 import { createEventHub } from '../demo/events';
 import { createExecutor } from '../demo/executor';
@@ -75,12 +76,17 @@ export type DemoOptions = {
 };
 
 // createDemoEnvironment は、デモ (src/demo) のデータを返す Relay の環境を作る。overrides のフィールドは、デモの値より優先する。
+// overrides が関数なら、デモの既定の応答を受け取り、差し替えるフィールドを返す。
 // スキーマは tenban と同じ schema.graphql なので、画面が送る query をそのまま検証できる。
 export function createDemoEnvironment(
-  overrides: object = {},
+  overrides: object | ((root: DemoRoot) => object) = {},
   { now = Date.now(), hold }: DemoOptions = {},
 ): Environment {
-  const executor = createExecutor({ ...createRootValue(createEventHub(), now), ...overrides });
+  const root = createRootValue(createEventHub(), now) as DemoRoot;
+  const executor = createExecutor({
+    ...root,
+    ...(typeof overrides === 'function' ? overrides(root) : overrides),
+  });
 
   return new Environment({
     network: Network.create((request, variables) =>

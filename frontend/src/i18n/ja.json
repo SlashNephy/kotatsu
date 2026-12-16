@@ -884,7 +884,7 @@
     "statusSearching": "検索しています",
     "statusCount": "{{count}}件見つかりました",
     "statusCountMore": "{{count}}件を表示しています。続きがあります",
-    "headerLabel": "番組、録画、予約、ルールを探す",
+    "headerLabel": "番組、録画、ライブラリ、予約、ルールを探す",
     "headerPlaceholder": "番組名やルール名を入れる",
     "noConditions": "条件を入れると、一致する番組をここに表示します",
     "freeOnly": "無料放送のみ",
@@ -904,6 +904,9 @@
       "title": "検索",
       "programs": "番組",
       "recordings": "録画",
+      "libraryFiles": "ライブラリ",
+      "searchingLibraries": "探しています…",
+      "incompleteLibraries": "最後まで探せなかったライブラリがあります: {{libraries}}",
       "reservations": "録画予約",
       "watchReservations": "視聴予約",
       "rules": "録画のルール",
@@ -914,7 +917,7 @@
       "countMore": "{{count}}件以上",
       "all": "すべて見る",
       "showAll": "「{{query}}」のすべての結果を見る",
-      "noQuery": "探す語を入れると、番組、録画、予約、ルールをまとめて探します",
+      "noQuery": "探す語を入れると、番組、録画、ライブラリ、予約、ルールをまとめて探します",
       "reserved": "録画予約済み",
       "watchReserved": "視聴予約済み"
     }

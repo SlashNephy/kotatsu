@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"log/slog"
 	"time"
 	"uuid"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/vektah/gqlparser/v2/ast"
 
+	"github.com/SlashNephy/kotatsu/internal/infra/medialib"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/query"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
@@ -88,4 +90,11 @@ func SearchRecordings(ctx context.Context, slots *SearchSlots) error {
 	_, err := (&Resolver{searchSlots: slots, location: time.UTC}).listRecordings(ctx, 1, nil, filter, model.RecordingOrderNewestFirst)
 
 	return err
+}
+
+// SearchLibraryFiles は、ライブラリの一覧 libraries と slots の枠で、siteSearchLibraryFiles をテストから呼ぶ。
+func SearchLibraryFiles(ctx context.Context, slots *SearchSlots, libraries *medialib.Set, word string) (*model.SiteSearchLibraryFiles, error) {
+	resolver := &Resolver{librarySearchSlots: slots, libraries: libraries, logger: slog.New(slog.DiscardHandler)}
+
+	return resolver.siteSearchLibraryFiles(ctx, &model.SiteSearch{Query: word}, 10)
 }

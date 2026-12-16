@@ -16,7 +16,7 @@ const (
 	maxLibrarySearchRunes = 100
 )
 
-// librarySearch は、ライブラリ name の、ディレクトリ dir の下から、名前に query を含む再生できるファイルを返す (#1902)。
+// librarySearch は、ライブラリ name の、ディレクトリ dir の下から、名前に query の語のすべてを含む再生できるファイルを返す (#1902)。
 func (r *Resolver) librarySearch(ctx context.Context, name, dir, query string) (*model.LibrarySearchResult, error) {
 	if err := requireWatch(ctx); err != nil {
 		return nil, err
@@ -48,12 +48,17 @@ func (r *Resolver) librarySearch(ctx context.Context, name, dir, query string) (
 			return nil, libraryReadError(err)
 		}
 		result.Hits = append(result.Hits, &model.LibrarySearchHit{
-			Entry: &model.LibraryEntry{
-				Name: entry.Name, Path: entry.Path, Directory: false, Size: entry.Size, ModifiedAt: entry.ModifiedAt, Playable: true,
-			},
+			Entry:       toPlayableEntry(entry),
 			FolderNames: names,
 		})
 	}
 
 	return result, nil
+}
+
+// toPlayableEntry は、名前で探して見つけた、再生できるファイルを返す。
+func toPlayableEntry(entry *medialib.Entry) *model.LibraryEntry {
+	return &model.LibraryEntry{
+		Name: entry.Name, Path: entry.Path, Directory: false, Size: entry.Size, ModifiedAt: entry.ModifiedAt, Playable: true,
+	}
 }

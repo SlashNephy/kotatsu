@@ -190,8 +190,8 @@ extend type Query {
   """
   libraryFile(library: String!, path: String!): LibraryFile!
   """
-  ライブラリ library の、ディレクトリ path (根元は空) の下から、名前に query を含む再生できるファイルを、名前の順に 100 件まで返す (#1902)。
-  query は前後の空白を除いて 1〜100 文字。フォルダのライブラリは、名前の部分一致 (大文字と小文字を区別しない) で下をたどる。
+  ライブラリ library の、ディレクトリ path (根元は空) の下から、名前に query の語のすべてを含む再生できるファイルを、名前の順に 100 件まで返す (#1902)。
+  query は前後の空白を除いて 1〜100 文字で、空白で語に区切る。フォルダのライブラリは、名前の部分一致 (全角と半角、大文字と小文字を区別しない) で下をたどる。
   Google Drive は、Drive の名前の検索 (name contains) で探し、path の下にあるものだけを返す。
   """
   librarySearch(library: String!, path: String!, query: String!): LibrarySearchResult!
