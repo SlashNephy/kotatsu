@@ -126,8 +126,9 @@ func (r *Recorder) waitBeforeWriting(
 		return outcome
 	case end != endNone:
 		_ = stream.Close()
-		if end == endPlanned {
+		if end == endPlanned && (tracker.waited || result.lastFailure == "") {
 			// 予定の終わり (延長の上限) まで、予約した番組が放送中にならなかった。前の番組の TS は残さない。
+			// 番組が遅れていると確認する前に終わりが来たなら、先に録れなかった理由 (保存先に書けないなど) を残す (#2805)。
 			result.failed(domain.RecordingFailureReasonProgramNotFound, nil)
 		}
 		outcome.done, outcome.err = true, r.finish(ctx, logger, assignment, recording, end, result, false, r.clock.Now(), tracker)

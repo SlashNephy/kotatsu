@@ -2162,6 +2162,65 @@ func TestRecorderSkipsUnwritablePool(t *testing.T) {
 	}
 }
 
+// silentReopen は、1 回目は onceStream と同じストリームを開き、2 回目からは何も流さないストリームを開く。
+// 2 回目に開くときは、reopening を閉じてから、release が閉じられるまで待つ。
+type silentReopen struct {
+	onceStream
+
+	opens     atomic.Int32
+	reopening chan struct{}
+	release   chan struct{}
+}
+
+func (s *silentReopen) OpenServiceStream(ctx context.Context, serviceID int64, opts *tunerserver.StreamOptions) (io.ReadCloser, error) {
+	opens := s.opens.Add(1)
+	if opens == 1 {
+		return s.onceStream.OpenServiceStream(ctx, serviceID, opts)
+	}
+	if opens == 2 {
+		close(s.reopening)
+		<-s.release
+	}
+
+	return onceStream{data: []byte{}}.OpenServiceStream(ctx, serviceID, opts)
+}
+
+var _ recording.StreamOpener = new(silentReopen)
+
+// TestRecorderKeepsStorageFailureReason は、保存先に書けずにやり直している間に予定の終わりが来たら、
+// 番組が放送中かを確認する前でも、保存先に書けないことを失敗の理由に残すことを確認する (#2805)。
+func TestRecorderKeepsStorageFailureReason(t *testing.T) {
+	t.Parallel()
+
+	data, err := os.ReadFile("../../../testdata/ts/test.ts")
+	require.NoError(t, err)
+	f := newFixture(t)
+	reservationID := f.reserve(t, 0)
+	unwritable := filepath.Join(t.TempDir(), "unwritable")
+	require.NoError(t, os.WriteFile(unwritable, nil, 0o600))
+	store := kago.New(map[string]string{poolID: unwritable}, func(string) (uint64, error) { return 1 << 40, nil })
+	stream := &silentReopen{data: data, reopening: make(chan struct{}), release: make(chan struct{})}
+	recorder := recording.NewRecorder(f.pool, f.clock, stream, store, nil, time.UTC, slog.New(slog.DiscardHandler),
+		&recording.RecorderOptions{TuningTime: 0, Tick: 10 * time.Millisecond, RetryInterval: 20 * time.Millisecond})
+	_, done := f.session(t, recorder, reservationID)
+	f.clock.Advance(plannedStart().Sub(f.clock.Now()))
+
+	// 開き直している間に、予定の終わりを過ぎさせる。
+	select {
+	case <-stream.reopening:
+	case <-time.After(waitTimeout):
+		require.FailNow(t, "the recorder did not reopen the stream")
+	}
+	f.clock.Advance(time.Hour)
+	close(stream.release)
+	require.NoError(t, wait(t, done))
+
+	got, _ := f.recording(t, reservationID)
+	assert.Equal(t, recorded{
+		state: string(domain.RecordingStateFailed), failureReason: new(string(domain.RecordingFailureReasonStorageUnavailable)), drops: 0,
+	}, got)
+}
+
 // TestRecorderContinuesAfterHandover は、止まる mikan から引き継いだときは、古い mikan と重なって録るので、
 // 途切れた区間を記録しないことを確認する (設計書 5.4)。
 func TestRecorderContinuesAfterHandover(t *testing.T) {
