@@ -10,6 +10,7 @@ import (
 	"github.com/graph-gophers/dataloader/v7"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/vektah/gqlparser/v2/ast"
+	"github.com/vektah/gqlparser/v2/gqlerror"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/medialib"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
@@ -97,4 +98,9 @@ func SearchLibraryFiles(ctx context.Context, slots *SearchSlots, libraries *medi
 	resolver := &Resolver{librarySearchSlots: slots, libraries: libraries, logger: slog.New(slog.DiscardHandler)}
 
 	return resolver.siteSearchLibraryFiles(ctx, &model.SiteSearch{Query: word}, 10)
+}
+
+// PresentError は、リゾルバーのエラー err を、応答に入れるエラーにする。
+func PresentError(ctx context.Context, err error) *gqlerror.Error {
+	return errorPresenter(slog.New(slog.DiscardHandler))(ctx, err)
 }

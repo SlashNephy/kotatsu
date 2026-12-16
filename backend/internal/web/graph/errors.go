@@ -11,6 +11,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/domain/match"
 	"github.com/SlashNephy/kotatsu/internal/lib/password"
+	"github.com/SlashNephy/kotatsu/internal/query"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
 	"github.com/SlashNephy/kotatsu/internal/usecase/reserve"
 	"github.com/SlashNephy/kotatsu/internal/usecase/rule"
@@ -38,6 +39,7 @@ const (
 // BadUserInput = BAD_USER_INPUT // 入力が正しくないこと。
 // Conflict = CONFLICT // 対象の今の状態では、その操作ができないこと (保護した録画を消すなど)。
 // QueryTooDeep = DEPTH_LIMIT_EXCEEDED // クエリの深さが上限を超えていること。複雑度が上限を超えたときは、gqlgen の COMPLEXITY_LIMIT_EXCEEDED を返す。
+// Unavailable = UNAVAILABLE // DB が止まっているので、今は答えられないこと (#2814)。時間をおいて送り直せば通る。
 // Internal = INTERNAL // サーバーの内部のエラー。詳細はログに出し、クライアントには返さない。
 // )
 type Code string
@@ -98,6 +100,12 @@ func errorPresenter(logger *slog.Logger) graphql.ErrorPresenterFunc {
 		}
 
 		logger.ErrorContext(ctx, "GraphQL resolver failed", slog.Any("error", err), slog.Any("path", gqlErr.Path))
+		if query.IsDatabaseDown(err) {
+			gqlErr.Message = "the database is unavailable"
+			gqlErr.Extensions = map[string]any{extensionCode: CodeUnavailable}
+
+			return gqlErr
+		}
 		gqlErr.Message = "internal error"
 		gqlErr.Extensions = map[string]any{extensionCode: CodeInternal}
 
