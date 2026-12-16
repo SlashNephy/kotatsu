@@ -1,13 +1,17 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { Stack } from '@mantine/core';
 import { userEvent, within } from 'storybook/test';
 
 import type { DemoRoot } from '../../demo';
 import { demoStreamURL } from '../../demo/streamURL';
+import { EventRelayAlert } from '../../yunomi/EventRelayNotice';
+import type { EventRelay, RelayNotice } from '../../yunomi/useEventRelay';
 import { call, liveStreamScrambled, merge, nodeWith, withStorage } from '../conditions';
-import { holdAll, PageStory } from '../PageStory';
+import { PageStory } from '../PageStory';
 
 // ライブ視聴 (/play/live/$serviceId) の画面 (#2056)。静的なデモと同じ Service Worker で、デモの映像を繰り返して流す。
-// 視聴が止まったとき (つなぎ直し、録画にチューナーを取られた、スクランブル)、番組がないとき、タイムシフト、再生の経路を並べる。
+// 視聴が止まったとき (つなぎ直し、録画にチューナーを取られた、スクランブル)、イベントリレーの通知、番組がないとき、
+// タイムシフト、再生の経路を並べる。プレイヤーがほかの視聴の画面と違う (LivePlayer) ので、再生の経路もここに置く。
 const service = 'Service:1024';
 
 const meta = {
@@ -25,8 +29,6 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
-
-export const Loading: Story = { args: { hold: holdAll } };
 
 // 映像が届かず、視聴が止まって、つなぎ直すまで数えているとき。
 export const Disconnected: Story = {
@@ -64,6 +66,38 @@ export const DisconnectedByRecording: Story = {
 
 // スクランブルされたまま届くと決まり、つなぎ直すのをやめたとき (B-CAS カードが読めていないかもしれない)。
 export const Scrambled: Story = { args: { overrides: liveStreamScrambled(service) } };
+
+// relayNotices は、イベントリレーの追従で出す通知。起きる順に並べる。
+const relayNotices: RelayNotice[] = [
+  {
+    kind: 'waiting',
+    programId: 'Program:1',
+    target: { service: { id: 'Service:1025', name: 'こたつテレビ2' }, program: null },
+  },
+  { kind: 'switching', from: { programId: 'Program:1', id: 'Service:1024', name: 'こたつテレビ' } },
+  { kind: 'followed', from: { programId: 'Program:1', id: 'Service:1024', name: 'こたつテレビ' } },
+  { kind: 'unavailable', to: { id: 'Service:1025', name: 'こたつテレビ2' } },
+];
+
+// イベントリレーの通知 (映像の下に出す部品だけを、すべて並べる)。番組が終わる時刻を待たないと起きないので、画面では開かない。
+export const EventRelayNotices: Story = {
+  render: () => (
+    <Stack p="md">
+      {relayNotices.map((notice) => {
+        const relay: EventRelay = {
+          notice,
+          switchTo: () => {},
+          goBack: () => {},
+          dismiss: () => {},
+          started: () => {},
+          failed: () => {},
+        };
+
+        return <EventRelayAlert key={notice.kind} relay={relay} notice={notice} />;
+      })}
+    </Stack>
+  ),
+};
 
 // 今の時刻の番組が番組表にないとき。
 export const NoProgram: Story = {

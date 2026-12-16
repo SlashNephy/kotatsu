@@ -193,3 +193,14 @@ export function liveStreamScrambled(service: string, afterMs = 3_000) {
     },
   });
 }
+
+// endedRecording は、録画を、30 分の放送を録り終えたものにする差し替え。recordingsWith に渡す。
+export const endedRecording = {
+  state: 'COMPLETED',
+  startAt: minutesAgo(90),
+  endAt: minutesAgo(60),
+  recordedFrom: minutesAgo(90),
+  recordedUntil: minutesAgo(60),
+  liveStats: null,
+  watchPositionMs: null,
+};

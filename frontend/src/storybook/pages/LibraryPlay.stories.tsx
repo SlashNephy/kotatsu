@@ -2,14 +2,14 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { screen, userEvent } from 'storybook/test';
 
 import { demoStreamURL } from '../../demo/streamURL';
-import { GraphQLRequestError } from '../../relay/requestError';
 import { asViewer, merge, minutesAgo, withStorage } from '../conditions';
 import { withFakeStorage, withSaveError, withSaving } from '../offlineStorage';
-import { failing, failingWith, holdAll, PageStory } from '../PageStory';
+import { failing, failingWith, PageStory } from '../PageStory';
 
-// ライブラリのファイルの再生 (/play/library) の画面 (#2056)。静的なデモと同じ Service Worker で、デモの映像を流す。
-// 番組の分かるファイルと分からないファイル、インデックスを作っている途中と書いている途中、続きからの再生、CM の区間、
-// 字幕の自動生成の状態、端末への保存、ファイルがない・読めない・ほかで使っているとき、ログインしていないとき、再生の経路を並べる。
+// ライブラリのファイルの再生 (/play/library) の画面のうち、ライブラリだけの表示 (#2056)。静的なデモと同じ Service Worker で、デモの映像を流す。
+// 番組の分かるファイルと分からないファイル、インデックスを作っている途中と書いている途中、字幕の自動生成、端末への保存、
+// ファイルがない・読めない・ほかで使っているときを並べる。ほかの画面と同じ表示は「再生」の直下に、
+// 字幕の自動生成の残りの状態は、同じ部品を使う「ページ/録画/詳細」に置く。
 const path = 'バラエティ/こたつの時間.m2ts';
 
 const meta = {
@@ -90,8 +90,6 @@ const captionsStatus = (patch: Record<string, unknown>) => ({
 
 export const Default: Story = { args: { overrides: file() } };
 
-export const Loading: Story = { args: { hold: holdAll } };
-
 // TS から放送が分からないファイル (番組の名前の代わりにファイル名を出し、字幕の自動生成を出さない)。
 export const WithoutBroadcast: Story = { args: { overrides: file({ broadcast: null }) } };
 
@@ -118,27 +116,7 @@ export const Writing: Story = {
   },
 };
 
-// 前回の続き (5 分) から再生するとき。
-export const Resumed: Story = { args: { overrides: file({ watchPositionMs: 5 * 60_000 }) } };
-
-// URL の位置 (2 分) から再生するとき。
-export const StartAt: Story = {
-  args: {
-    overrides: file(),
-    url: `/play/library?library=archive&path=${encodeURIComponent(path)}&t=120`,
-  },
-};
-
-// 再生の始まりが CM の区間のとき。CM を飛ばすボタンを出す。
-export const InCm: Story = {
-  args: { overrides: file({ cmSections: [{ startSeconds: 0, endSeconds: 60 }] }) },
-};
-
-// 字幕の自動生成の状態。
-export const CaptionsQueued: Story = {
-  args: { overrides: file({ autoCaptionsStatus: captionsStatus({ state: 'QUEUED' }) }) },
-};
-
+// 字幕を生成している間。カードに進み具合を出し、メニューには生成の項目を出さない。
 export const CaptionsRunning: Story = {
   args: {
     overrides: file({
@@ -150,6 +128,7 @@ export const CaptionsRunning: Story = {
   },
 };
 
+// 字幕を生成し終えたとき。メニューの項目は「自動字幕を再生成する」になる。
 export const CaptionsGenerated: Story = {
   args: {
     overrides: file({
@@ -164,15 +143,6 @@ export const CaptionsGenerated: Story = {
       }),
     }),
   },
-};
-
-export const CaptionsFailed: Story = {
-  args: { overrides: file({ autoCaptionsStatus: captionsStatus({ state: 'FAILED' }) }) },
-};
-
-// モデルがなくて取りやめたとき。管理者には、モデルを置く画面へのリンクを出す。
-export const CaptionsNotConfigured: Story = {
-  args: { overrides: file({ autoCaptionsStatus: captionsStatus({ state: 'NOT_CONFIGURED' }) }) },
 };
 
 // 視聴だけのユーザーには、字幕を生成する項目を出さない。
@@ -239,7 +209,7 @@ export const SaveOfflineFailed: Story = {
   beforeEach: () => withSaveError(offlineId, 'failed'),
 };
 
-// ファイルがないとき、対応していないファイル、ほかで使っているとき、読み込めないとき。
+// ファイルがないとき、対応していないファイル、ほかで使っているとき。
 export const FileNotFound: Story = {
   args: { overrides: { libraryFile: failingWith({ code: 'NOT_FOUND' }) } },
 };
@@ -251,44 +221,3 @@ export const Unsupported: Story = {
 export const Busy: Story = {
   args: { overrides: { libraryFile: failingWith({ code: 'CONFLICT' }) } },
 };
-
-export const Error: Story = { args: { overrides: { libraryFile: failing() } } };
-
-// ログインしていないとき (共有された URL を開いた)。
-export const SignedOut: Story = {
-  args: {
-    hold: (operation: { name: string }) => {
-      if (operation.name === 'libraryPlayFileQuery') {
-        throw new GraphQLRequestError('unauthenticated', 401, 'UNAUTHENTICATED');
-      }
-
-      return false;
-    },
-  },
-};
-
-// 映像を読めないとき。
-export const PlaybackError: Story = {
-  args: { overrides: file({ streamUrl: '/demo/missing.m2ts' }) },
-};
-
-// kyusu がいて、変換した HLS で再生するとき (Storybook には kyusu がないので、映像は届かない)。
-export const KyusuRoute: Story = {
-  args: {
-    overrides: {
-      ...file(),
-      transcoding: () => ({
-        available: true,
-        presets: [{ name: '720p', codec: 'H264', passthrough: false, videoBitrate: 3_000_000 }],
-      }),
-    },
-  },
-  beforeEach: () =>
-    withStorage({
-      'kotatsu.player.volume': JSON.stringify({ volume: 0, muted: true }),
-      'kotatsu.player.quality': '720p',
-    }),
-};
-
-// BS4K のファイルで、kyusu がいないとき (ブラウザの中では変換できない)。
-export const UnavailableUHD: Story = { args: { overrides: file({ videoFormat: 'UHD' }) } };

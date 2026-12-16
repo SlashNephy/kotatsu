@@ -18,16 +18,24 @@ export type SavedRecording = {
   serviceName: string;
   startAt: string;
   size: number;
+  // recordedUntil は、録り終えた時刻。なければ startAt と同じにする (一覧には出ない)。
+  recordedUntil?: string;
+  // video は、保存した映像。再生しない Story では渡さない。
+  video?: Blob;
 };
 
 // metaText は、保存した録画の情報 (meta.json) の本文。
 const metaText = (recording: SavedRecording) =>
   JSON.stringify({
     version: 1,
-    ...recording,
-    endAt: recording.startAt,
+    id: recording.id,
+    name: recording.name,
+    serviceName: recording.serviceName,
+    startAt: recording.startAt,
+    size: recording.size,
+    endAt: recording.recordedUntil ?? recording.startAt,
     recordedFrom: recording.startAt,
-    recordedUntil: recording.startAt,
+    recordedUntil: recording.recordedUntil ?? recording.startAt,
     gaps: [],
     jikkyo: false,
     timeZone: 'Asia/Tokyo',
@@ -61,7 +69,7 @@ function createWrites(): Writes {
 }
 
 // fakeDirectory は、files の本文を持つ、録画のディレクトリの偽物。書き込みは、writes を終えるまで待つ (保存している途中を見せる)。
-function fakeDirectory(files: Map<string, string>, writes: Writes) {
+function fakeDirectory(files: Map<string, string | Blob>, writes: Writes) {
   return {
     kind: 'directory' as const,
     getFileHandle: (name: string, options?: { create?: boolean }) => {
@@ -101,7 +109,13 @@ function fakeStorage(
   const directories = new Map(
     saved.map((recording) => [
       recording.id,
-      fakeDirectory(new Map([['meta.json', metaText(recording)]]), writes),
+      fakeDirectory(
+        new Map<string, string | Blob>([
+          ['meta.json', metaText(recording)],
+          ...(recording.video === undefined ? [] : [['video.m2ts', recording.video] as const]),
+        ]),
+        writes,
+      ),
     ]),
   );
   let release = () => {};
