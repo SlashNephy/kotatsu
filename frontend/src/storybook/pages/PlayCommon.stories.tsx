@@ -1,8 +1,9 @@
-import { Anchor, Paper, Stack } from '@mantine/core';
+import { Anchor, Box, Paper, Stack } from '@mantine/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { screen, userEvent } from 'storybook/test';
 
 import type { DemoRoot } from '../../demo';
+import { CommentList } from '../../jikkyo/CommentList';
 import { AutoCaptionsHeader, type AutoCaptionsValue } from '../../recordings/AutoCaptions';
 import { GraphQLRequestError } from '../../relay/requestError';
 import {
@@ -198,6 +199,30 @@ export const CaptionsStates: Story = {
         </Paper>
       ))}
     </Stack>
+  ),
+};
+
+// 実況のコメントの一覧 (部品だけを、枠と同じ幅で出す)。複数の行になるコメントでも、時刻は 1 行目の位置に置く。
+export const JikkyoComments: Story = {
+  render: () => (
+    <Box p="md" w={400}>
+      <Paper withBorder radius="md">
+        <CommentList
+          rows={[
+            { key: 1, label: '21:00:03', content: 'はじまった', userId: 'a' },
+            {
+              key: 2,
+              label: '21:00:05',
+              content:
+                'こたつから出られないまま最終回を迎えてしまった。みかんを食べながらゆっくり見ることにする',
+              userId: 'b',
+            },
+            { key: 3, label: '21:00:08', content: 'みかんおいしい', userId: 'c' },
+          ]}
+          onMuteUser={() => {}}
+        />
+      </Paper>
+    </Box>
   ),
 };
 
