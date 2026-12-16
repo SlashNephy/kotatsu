@@ -19,6 +19,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
 	"github.com/SlashNephy/kotatsu/internal/infra/mirakurun"
+	"github.com/SlashNephy/kotatsu/internal/lib/sharedfile"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/faketuner"
 	"github.com/SlashNephy/kotatsu/internal/testutil/httpclienttest"
@@ -93,13 +94,14 @@ var _ kyusu.Encoder = new(fakeEncoder)
 
 // writeFileAtomically は、一時ファイルに書いてから名前を変える。FFmpeg の hls_flags の temp_file と同じく、
 // 書きかけのファイルを読ませない。os.WriteFile で直接書くと、作ったばかりの空のファイルを返してしまうことがある。
+// プレイリストは kyusu が読み続けている間に置き換えるので、Windows でも置き換えられる sharedfile.Rename を使う (#2806)。
 func writeFileAtomically(path string, data []byte) error {
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
 
-	return os.Rename(tmp, path)
+	return sharedfile.Rename(tmp, path)
 }
 
 // fakeOpener は、空のストリームを開くか、決まったエラーを返す。
