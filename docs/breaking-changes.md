@@ -4,6 +4,17 @@
 更新する前に、今のバージョンより後のバージョンに書いたことをすべて読み、書いてある対処を済ませてください。
 更新の手順は[運用](operations.md#更新)にあります。
 
+## v2026.12.9
+
+v2026.12.8からの変更です。
+
+### `/metrics`でも、接続先のホスト名を確認する
+
+`/metrics`と`/debug/pprof/`の待ち受けでも、リクエストの`Host`のホスト名を確認するようにしました（#2829）。DNSリバインディングで、外部のサイトがブラウザに`/metrics`を読ませるのを防ぐためです。IPアドレスと`localhost`で読むときは、対処は要りません。
+
+- `server.allowed_hosts`（`KOTATSU_SERVER_ALLOWED_HOSTS`）を設定していて、`/metrics`をホスト名（Composeのサービス名、KubernetesのServiceの名前など）で読んでいるときは、そのホスト名も`server.allowed_hosts`に足してください。足さないと403を返します。Helm ChartのPodMonitorはPodのIPアドレスで読むので、対処は要りません。
+- `metrics.listen`がループバック（既定の`127.0.0.1:9090`など）のときは、`server.allowed_hosts`が空でも、IPアドレスと`localhost`のほかのホスト名を拒みます。同じホストのリバースプロキシを通してホスト名で読んでいるときは、そのホスト名を`server.allowed_hosts`に書いてください。`server.allowed_hosts`はAPIの待ち受けにも効くので、ブラウザでKotatsuを開くときのホスト名も一緒に書いてください。
+
 ## v2026.12.4
 
 v2026.12.3からの変更です。

@@ -127,6 +127,20 @@ type Metrics struct {
 	Pprof bool `yaml:"pprof"`
 }
 
+// ListensOnLoopback は、/metrics をループバックだけで待ち受けるか (同じホストからしか届かないか) を返す。
+func (m *Metrics) ListensOnLoopback() bool {
+	host, _, err := net.SplitHostPort(m.Listen)
+	if err != nil {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSuffix(host, "."), "localhost") {
+		return true
+	}
+	addr, err := netip.ParseAddr(host)
+
+	return err == nil && addr.Unmap().IsLoopback()
+}
+
 // Database は PostgreSQL への接続の設定。
 type Database struct {
 	// URL は接続先。パスワードを含みうるので秘密情報として扱う。

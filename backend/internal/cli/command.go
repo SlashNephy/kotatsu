@@ -699,7 +699,11 @@ func serve(ctx context.Context, opts *Options, deps *Deps, roles []*Role, all bo
 	router := httpserver.NewAPIRouter(logger.With(slog.String("server", "api")), health, subtrees, app)
 	handler := otelhttp.NewHandler(router, "kotatsu", otelhttp.WithTracerProvider(tracerProvider), otelhttp.WithFilter(traceable))
 	metricsLogger := logger.With(slog.String("server", "metrics"))
-	metricsHandler := metricsapi.NewHandler(metricsLogger, prometheus.Gatherers{deps.Metrics, deps.ClusterMetrics}, deps.Metrics, deps.Config.Metrics.Pprof)
+	// 同じホストからしか読めない待ち受けでは、server.allowed_hosts が空でも、DNS リバインディングで外部のサイトに読ませない (#2829)。
+	// ほかのホストに公開する待ち受けは、Prometheus が Service の名前などで読むことがあるので、server.allowed_hosts を書いたときだけ確認する。
+	metricsHosts := httpserver.NewHostFilter(deps.Config.Server.AllowedHosts, deps.Config.Metrics.ListensOnLoopback(), metricsLogger)
+	metricsHandler := metricsapi.NewHandler(
+		metricsLogger, prometheus.Gatherers{deps.Metrics, deps.ClusterMetrics}, deps.Metrics, metricsHosts, deps.Config.Metrics.Pprof)
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
