@@ -11,7 +11,7 @@ import { failing, failingWith, holdAll, PageStory } from '../PageStory';
 const startAt = minutesAgo(90);
 
 const meta = {
-  title: 'ページ/タイムシフト/再生',
+  title: '再生/タイムシフト',
   component: PageStory,
   args: { url: `/play/timeshift/Service:1024?program=${encodeURIComponent(startAt)}` },
   parameters: { layout: 'fullscreen' },

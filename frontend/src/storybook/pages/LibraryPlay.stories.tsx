@@ -13,7 +13,7 @@ import { failing, failingWith, holdAll, PageStory } from '../PageStory';
 const path = 'バラエティ/こたつの時間.m2ts';
 
 const meta = {
-  title: 'ページ/ライブラリ/再生',
+  title: '再生/ライブラリ',
   component: PageStory,
   args: { url: `/play/library?library=archive&path=${encodeURIComponent(path)}` },
   parameters: { layout: 'fullscreen' },

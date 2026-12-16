@@ -11,7 +11,7 @@ import { holdAll, PageStory } from '../PageStory';
 const service = 'Service:1024';
 
 const meta = {
-  title: 'ページ/ライブ/視聴',
+  title: '再生/ライブ',
   component: PageStory,
   args: { url: `/play/live/${service}` },
   parameters: { layout: 'fullscreen' },

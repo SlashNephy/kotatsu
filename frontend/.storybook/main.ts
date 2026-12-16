@@ -8,6 +8,17 @@ const config: StorybookConfig = {
   // 利用状況を Storybook の開発元に送らない。
   core: { disableTelemetry: true },
   stories: ['../src/**/*.stories.tsx'],
+  // 視聴の画面 (/play の下) は、機能ごとに分けずに先頭の「再生」に並べ、画面の間で表示を見比べられるようにする (#2835)。
+  storySorts: [
+    {
+      order: [
+        '再生',
+        ['ライブ', 'タイムシフト', '録画', 'ライブラリ', 'オフライン'],
+        'ページ',
+        'futon',
+      ],
+    },
+  ],
   // 画面の Story で、アプリと同じ静的なファイル (ブラウザの中で変換する WebAssembly、アイコンなど) を読めるようにする。
   staticDirs: ['../public'],
   viteFinal: (viteConfig) => ({

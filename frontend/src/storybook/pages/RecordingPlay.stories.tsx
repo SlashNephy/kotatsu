@@ -8,7 +8,7 @@ import { firstRecordingPath, holdAll, PageStory } from '../PageStory';
 // 説明の開閉、続きからの再生、CM の区間 (飛ばすボタンと自動で飛ばしたとき)、自動生成の字幕、映像を読めないとき、再生の経路を並べる。
 // いちばん新しい録画を、放送を終えた録画にして開く。
 const meta = {
-  title: 'ページ/録画/再生',
+  title: '再生/録画',
   component: PageStory,
   args: { url: firstRecordingPath('/play/recording/:id') },
   parameters: { layout: 'fullscreen' },
