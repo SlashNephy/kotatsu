@@ -358,15 +358,20 @@ export function HlsPlayer({
       // (サーバーが入れ替わった) とみなす。hls.js は、戻った番号のセグメントを読み終えたものとして 1 つも読まないので、映像が止まったまま
       // 戻らない。読まれない kyusu はセッションを止めて番号を 0 に戻すので、待っても前の番号を超えない。
       let lastEndSN: number | null = null;
+      let restarted = false;
       instance.on(HlsClass.Events.LEVEL_LOADED, (_event, data) => {
         endSN = data.details.live ? data.details.endSN : null;
         reportCaughtUp();
-        const restarted = live && endSN !== null && lastEndSN !== null && endSN < lastEndSN;
-        // 通知するのは 1 回だけにする。読み直して hls.js を作り直すまでに、次のプレイリストが届くことがある。
-        lastEndSN = restarted ? null : (endSN ?? lastEndSN);
-        if (restarted) {
+        if (!live || endSN === null) {
+          return;
+        }
+        // 読み直して hls.js を作り直すまでに、次のプレイリストが届くことがあるので、通知するのは 1 回だけにする。
+        if (!restarted && lastEndSN !== null && endSN < lastEndSN) {
+          restarted = true;
+          instance.stopLoad();
           handlers.current.onError?.(new Error('the live session was restarted'));
         }
+        lastEndSN = endSN;
       });
       instance.on(HlsClass.Events.FRAG_LOADING, (_event, data) => {
         if (data.frag.type === 'main') {

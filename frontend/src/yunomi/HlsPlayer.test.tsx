@@ -442,7 +442,7 @@ describe('HlsPlayer', () => {
     {
       name: 'ライブで番号が戻ったら、1 回だけ切れたと通知する',
       live: true,
-      endSNs: [17, 18, 2, 3],
+      endSNs: [17, 18, 2, 3, 0],
       want: 1,
     },
     { name: 'ライブで番号が進む間は、通知しない', live: true, endSNs: [17, 17, 18], want: 0 },
@@ -472,7 +472,7 @@ describe('HlsPlayer', () => {
       act(() =>
         endSN === null
           ? hls?.emit('error', { type: 'networkError', details: 'levelLoadError', fatal: false })
-          : hls?.emit('levelLoaded', level(endSN, live)),
+          : hls?.emit('levelLoaded', level(endSN)),
       );
     }
     expect(onError).toHaveBeenCalledTimes(want);
