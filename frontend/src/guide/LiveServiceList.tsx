@@ -6,7 +6,8 @@ import { graphql } from 'react-relay';
 
 import { useDataChanges } from '../changes/DataChanges';
 import type { ChangeChannel } from '../changes/dataChanges';
-import { nextWakeAt, ProgramTitle, useWakeAt, zonedFormat } from '../futon';
+import { ErrorBoundary, nextWakeAt, ProgramTitle, useWakeAt, zonedFormat } from '../futon';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { loadRecentChannels, otherRecentChannels } from '../yunomi/recentChannels';
 import { browserStorage } from '../yunomi/volume';
@@ -38,14 +39,20 @@ function liveRange(now: number): Range {
 // LiveServiceList は、ライブ視聴の画面の右のカラムに置く、サービスと放送中の番組の一覧 (設計書 10.3)。
 // 押すと、そのサービスへ移る。YouTube の「次の動画」の代わりに、一覧に戻らずに選局できるようにする (#493)。
 // 読み込みの間に子は描き直されて state を失うので、時間帯は、待たない親で決める。一覧は読み込みを待たず、映像を先に出す。
+// 読み込めなくても映像を消さないよう、失敗は一覧の場所に示す (#2814)。
 export function LiveServiceList({ serviceId }: { serviceId: string }) {
   const [range, setRange] = useState(() => liveRange(Date.now()));
   const refresh = () => startTransition(() => setRange(liveRange(Date.now())));
 
   return (
-    <Suspense fallback={null}>
-      <ServiceList serviceId={serviceId} range={range} onExpire={refresh} />
-    </Suspense>
+    <ErrorBoundary
+      resetKey={serviceId}
+      fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}
+    >
+      <Suspense fallback={null}>
+        <ServiceList serviceId={serviceId} range={range} onExpire={refresh} />
+      </Suspense>
+    </ErrorBoundary>
   );
 }
 
