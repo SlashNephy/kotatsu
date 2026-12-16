@@ -500,13 +500,12 @@ func TestMatchHorizon(t *testing.T) {
 	assert.Contains(t, requests, "/3/search/tv?晩酌の流儀5~秋冬篇~", "the full title is tried first")
 
 	// 録画にも、番組の結びつきをコピーする。
-	episode, found, err := drama.RecordingEpisode(t.Context(), f.db, recordingID)
+	episodes, err := drama.ListRecordingEpisodes(t.Context(), f.db, []uuid.UUID{recordingID})
 	require.NoError(t, err)
-	require.True(t, found)
-	assert.Equal(t, &drama.LinkedEpisode{
+	assert.Equal(t, []*drama.LinkedEpisode{{
 		SeriesID: moPapa, SeriesName: new("もうパパ！"), SeriesOriginalName: new("もうパパ！"), SeasonNumber: new(int32(1)), EpisodeNumber: new(int32(7)),
 		EpisodeName: new("第7話の名前"), SeriesSource: drama.SeriesSourceSearch, EpisodeSource: drama.EpisodeSourceAirDate,
-	}, episode)
+	}}, episodes)
 
 	// キャッシュが新しい間は、問い合わせ直さない。
 	f.clk.Advance(time.Hour)

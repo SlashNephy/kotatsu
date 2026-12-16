@@ -200,6 +200,7 @@ type run struct {
 	seasons   map[seasonKey][]*tmdb.Episode
 }
 
+// seasonKey は、TMDB のシーズンを指す、作品の ID とシーズンの番号の組。
 type seasonKey struct {
 	seriesID int32
 	number   int32

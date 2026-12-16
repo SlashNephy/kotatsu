@@ -140,53 +140,6 @@ func (q *Queries) GetDramaTitleOverride(ctx context.Context, titleKey string) (D
 	return i, err
 }
 
-const getProgramDramaMatch = `-- name: GetProgramDramaMatch :one
-SELECT service_id, start_at, event_id, title_key, tmdb_series_id, season_number, episode_number, series_source, episode_source, matched_at, finalized_at FROM program_drama_matches WHERE service_id = $1 AND start_at = $2
-`
-
-type GetProgramDramaMatchParams struct {
-	ServiceID int64
-	StartAt   time.Time
-}
-
-func (q *Queries) GetProgramDramaMatch(ctx context.Context, arg GetProgramDramaMatchParams) (ProgramDramaMatch, error) {
-	row := q.db.QueryRow(ctx, getProgramDramaMatch, arg.ServiceID, arg.StartAt)
-	var i ProgramDramaMatch
-	err := row.Scan(
-		&i.ServiceID,
-		&i.StartAt,
-		&i.EventID,
-		&i.TitleKey,
-		&i.TmdbSeriesID,
-		&i.SeasonNumber,
-		&i.EpisodeNumber,
-		&i.SeriesSource,
-		&i.EpisodeSource,
-		&i.MatchedAt,
-		&i.FinalizedAt,
-	)
-	return i, err
-}
-
-const getRecordingDramaMatch = `-- name: GetRecordingDramaMatch :one
-SELECT recording_id, tmdb_series_id, season_number, episode_number, series_source, episode_source, matched_at FROM recording_drama_matches WHERE recording_id = $1
-`
-
-func (q *Queries) GetRecordingDramaMatch(ctx context.Context, recordingID uuid.UUID) (RecordingDramaMatch, error) {
-	row := q.db.QueryRow(ctx, getRecordingDramaMatch, recordingID)
-	var i RecordingDramaMatch
-	err := row.Scan(
-		&i.RecordingID,
-		&i.TmdbSeriesID,
-		&i.SeasonNumber,
-		&i.EpisodeNumber,
-		&i.SeriesSource,
-		&i.EpisodeSource,
-		&i.MatchedAt,
-	)
-	return i, err
-}
-
 const getTMDBSearch = `-- name: GetTMDBSearch :one
 SELECT query, results, fetched_at FROM tmdb_searches WHERE query = $1
 `
@@ -434,6 +387,81 @@ func (q *Queries) ListProgramDramaMatchTitleKeys(ctx context.Context, arg ListPr
 	return items, nil
 }
 
+const listProgramDramaMatches = `-- name: ListProgramDramaMatches :many
+SELECT m.service_id, m.start_at, m.event_id, m.title_key, m.tmdb_series_id, m.season_number, m.episode_number, m.series_source, m.episode_source, m.matched_at, m.finalized_at FROM program_drama_matches m
+WHERE (m.service_id, m.start_at) IN (SELECT unnest($1::bigint[]), unnest($2::timestamptz[]))
+`
+
+type ListProgramDramaMatchesParams struct {
+	ServiceIds []int64
+	StartAts   []time.Time
+}
+
+// 番組 (サービスと開始時刻の組) の結びつきを返す。
+func (q *Queries) ListProgramDramaMatches(ctx context.Context, arg ListProgramDramaMatchesParams) ([]ProgramDramaMatch, error) {
+	rows, err := q.db.Query(ctx, listProgramDramaMatches, arg.ServiceIds, arg.StartAts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ProgramDramaMatch{}
+	for rows.Next() {
+		var i ProgramDramaMatch
+		if err := rows.Scan(
+			&i.ServiceID,
+			&i.StartAt,
+			&i.EventID,
+			&i.TitleKey,
+			&i.TmdbSeriesID,
+			&i.SeasonNumber,
+			&i.EpisodeNumber,
+			&i.SeriesSource,
+			&i.EpisodeSource,
+			&i.MatchedAt,
+			&i.FinalizedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecordingDramaMatches = `-- name: ListRecordingDramaMatches :many
+SELECT recording_id, tmdb_series_id, season_number, episode_number, series_source, episode_source, matched_at FROM recording_drama_matches WHERE recording_id = ANY($1::uuid[])
+`
+
+func (q *Queries) ListRecordingDramaMatches(ctx context.Context, recordingIds []uuid.UUID) ([]RecordingDramaMatch, error) {
+	rows, err := q.db.Query(ctx, listRecordingDramaMatches, recordingIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RecordingDramaMatch{}
+	for rows.Next() {
+		var i RecordingDramaMatch
+		if err := rows.Scan(
+			&i.RecordingID,
+			&i.TmdbSeriesID,
+			&i.SeasonNumber,
+			&i.EpisodeNumber,
+			&i.SeriesSource,
+			&i.EpisodeSource,
+			&i.MatchedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStaleLinkedTMDBSeasons = `-- name: ListStaleLinkedTMDBSeasons :many
 SELECT l.series_id::integer AS series_id, l.season_number::integer AS season_number FROM (
   SELECT tmdb_series_id AS series_id, season_number FROM program_drama_matches WHERE episode_number IS NOT NULL
@@ -515,6 +543,42 @@ func (q *Queries) ListStaleLinkedTMDBSeries(ctx context.Context, arg ListStaleLi
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTMDBSeasons = `-- name: ListTMDBSeasons :many
+SELECT s.series_id, s.season_number, s.episodes, s.fetched_at FROM tmdb_seasons s
+WHERE (s.series_id, s.season_number) IN (SELECT unnest($1::integer[]), unnest($2::integer[]))
+`
+
+type ListTMDBSeasonsParams struct {
+	SeriesIds     []int32
+	SeasonNumbers []int32
+}
+
+// シーズン (作品とシーズンの番号の組) のキャッシュを返す。
+func (q *Queries) ListTMDBSeasons(ctx context.Context, arg ListTMDBSeasonsParams) ([]TmdbSeason, error) {
+	rows, err := q.db.Query(ctx, listTMDBSeasons, arg.SeriesIds, arg.SeasonNumbers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TmdbSeason{}
+	for rows.Next() {
+		var i TmdbSeason
+		if err := rows.Scan(
+			&i.SeriesID,
+			&i.SeasonNumber,
+			&i.Episodes,
+			&i.FetchedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

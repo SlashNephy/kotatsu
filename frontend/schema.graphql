@@ -4398,7 +4398,7 @@ type Program implements Node {
   """
   animeEpisodes: [AnimeEpisode!]!
   """
-  結びついた TMDB の作品と話 (#1651、設計書 3.9)。照合していないか、作品に結びつかなければ null。番組の詳細で使い、一覧では引かない。
+  結びついた TMDB の作品と話 (#1651、設計書 3.9)。照合していないか、作品に結びつかなければ null。番組の詳細で使う。
   """
   dramaEpisode: DramaEpisode
   """
@@ -5203,7 +5203,7 @@ type Recording implements Node {
   """
   animeEpisodes: [AnimeEpisode!]!
   """
-  結びついた TMDB の作品と話 (#1651、設計書 3.9)。録画を始めたときの番組の結びつきをコピーしたもの。録画の詳細で使い、一覧では引かない。
+  結びついた TMDB の作品と話 (#1651、設計書 3.9)。録画を始めたときの番組の結びつきをコピーしたもの。録画の詳細で使う。
   """
   dramaEpisode: DramaEpisode
   """

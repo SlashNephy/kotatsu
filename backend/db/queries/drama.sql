@@ -48,6 +48,11 @@ ON CONFLICT (id) DO UPDATE SET name = excluded.name, original_name = excluded.or
 -- name: GetTMDBSeason :one
 SELECT * FROM tmdb_seasons WHERE series_id = @series_id AND season_number = @season_number;
 
+-- name: ListTMDBSeasons :many
+-- シーズン (作品とシーズンの番号の組) のキャッシュを返す。
+SELECT s.* FROM tmdb_seasons s
+WHERE (s.series_id, s.season_number) IN (SELECT unnest(@series_ids::integer[]), unnest(@season_numbers::integer[]));
+
 -- name: UpsertTMDBSeason :exec
 INSERT INTO tmdb_seasons (series_id, season_number, episodes, fetched_at) VALUES (@series_id, @season_number, @episodes, @now)
 ON CONFLICT (series_id, season_number) DO UPDATE SET episodes = excluded.episodes, fetched_at = excluded.fetched_at;
@@ -93,11 +98,13 @@ ON CONFLICT (service_id, start_at) DO UPDATE SET
   episode_source = excluded.episode_source, matched_at = excluded.matched_at,
   finalized_at = COALESCE(program_drama_matches.finalized_at, excluded.finalized_at);
 
--- name: GetProgramDramaMatch :one
-SELECT * FROM program_drama_matches WHERE service_id = @service_id AND start_at = @start_at;
+-- name: ListProgramDramaMatches :many
+-- 番組 (サービスと開始時刻の組) の結びつきを返す。
+SELECT m.* FROM program_drama_matches m
+WHERE (m.service_id, m.start_at) IN (SELECT unnest(@service_ids::bigint[]), unnest(@start_ats::timestamptz[]));
 
--- name: GetRecordingDramaMatch :one
-SELECT * FROM recording_drama_matches WHERE recording_id = @recording_id;
+-- name: ListRecordingDramaMatches :many
+SELECT * FROM recording_drama_matches WHERE recording_id = ANY(@recording_ids::uuid[]);
 
 -- name: CopyProgramDramaMatchToRecording :execrows
 -- 番組 (service_id, start_at) の結びつきを、録画 recording_id にコピーする。番組をまだ照合していなければ、何もしない。

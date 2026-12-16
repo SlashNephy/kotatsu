@@ -349,12 +349,16 @@ func watchedPrograms(ctx context.Context, db sqlc.DBTX, target *animerecord.Targ
 		if err != nil {
 			return nil, fmt.Errorf("failed to list the programs: %w", err)
 		}
+		keys := make([]drama.ProgramStart, 0, len(rows))
 		for _, row := range rows {
-			linked, found, err := drama.ProgramEpisode(ctx, db, row.ServiceID, row.StartAt)
-			if err != nil {
-				return nil, err
-			}
-			if episode := episodeOf(linked, found); episode != nil {
+			keys = append(keys, drama.ProgramStart{ServiceID: row.ServiceID, StartAt: row.StartAt})
+		}
+		linked, err := drama.ListProgramEpisodes(ctx, db, keys)
+		if err != nil {
+			return nil, err
+		}
+		for i, row := range rows {
+			if episode := episodeOf(linked[i]); episode != nil {
 				programs = append(programs, &watchedProgram{serviceID: row.ServiceID, startAt: row.StartAt, endAt: row.EndAt, name: row.Name, episode: episode})
 			}
 		}
@@ -366,11 +370,11 @@ func watchedPrograms(ctx context.Context, db sqlc.DBTX, target *animerecord.Targ
 		if err != nil {
 			return nil, fmt.Errorf("failed to get the recording: %w", err)
 		}
-		linked, found, err := drama.RecordingEpisode(ctx, db, row.ID)
+		linked, err := drama.ListRecordingEpisodes(ctx, db, []uuid.UUID{row.ID})
 		if err != nil {
 			return nil, err
 		}
-		if episode := episodeOf(linked, found); episode != nil {
+		if episode := episodeOf(linked[0]); episode != nil {
 			programs = append(programs, &watchedProgram{serviceID: row.ServiceID, startAt: row.StartAt, endAt: row.EndAt, name: row.Name, episode: episode})
 		}
 	default:
@@ -380,9 +384,9 @@ func watchedPrograms(ctx context.Context, db sqlc.DBTX, target *animerecord.Targ
 	return programs, nil
 }
 
-// episodeOf は、結びついた作品と話を、話にする。話まで決まっていなければ nil を返す。
-func episodeOf(linked *drama.LinkedEpisode, found bool) *Episode {
-	if !found || linked.SeasonNumber == nil || linked.EpisodeNumber == nil {
+// episodeOf は、結びついた作品と話を、話にする。結びついていないか、話まで決まっていなければ nil を返す。
+func episodeOf(linked *drama.LinkedEpisode) *Episode {
+	if linked == nil || linked.SeasonNumber == nil || linked.EpisodeNumber == nil {
 		return nil
 	}
 

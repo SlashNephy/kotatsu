@@ -3,12 +3,9 @@ package drama
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 	"uuid"
-
-	"github.com/jackc/pgx/v5"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/tmdb"
@@ -31,77 +28,188 @@ type LinkedEpisode struct {
 	EpisodeSource string
 }
 
-// ProgramEpisode は、番組 (serviceID, startAt) に結びついた作品と話を返す。照合していないか、作品に結びつかなければ、found が false。
-func ProgramEpisode(ctx context.Context, db sqlc.DBTX, serviceID int64, startAt time.Time) (*LinkedEpisode, bool, error) {
-	row, err := sqlc.New(db).GetProgramDramaMatch(ctx, sqlc.GetProgramDramaMatchParams{ServiceID: serviceID, StartAt: startAt})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, fmt.Errorf("failed to read the drama match of the program: %w", err)
-	}
-
-	return linked(ctx, db, row.TmdbSeriesID, row.SeasonNumber, row.EpisodeNumber, row.SeriesSource, row.EpisodeSource)
+// ProgramStart は、番組を指す、サービスと開始時刻の組。番組に結びついた作品と話は、この組で探す (設計書 3.9)。
+type ProgramStart struct {
+	ServiceID int64
+	StartAt   time.Time
 }
 
-// RecordingEpisode は、録画 recordingID に結びついた作品と話を返す。コピーしていないか、作品に結びつかなければ、found が false。
-func RecordingEpisode(ctx context.Context, db sqlc.DBTX, recordingID uuid.UUID) (*LinkedEpisode, bool, error) {
-	row, err := sqlc.New(db).GetRecordingDramaMatch(ctx, recordingID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, fmt.Errorf("failed to read the drama match of the recording: %w", err)
-	}
-
-	return linked(ctx, db, row.TmdbSeriesID, row.SeasonNumber, row.EpisodeNumber, row.SeriesSource, row.EpisodeSource)
+// match は、番組や録画の結びつきのカラム。
+type match struct {
+	seriesID      *int32
+	seasonNumber  *int32
+	episodeNumber *int32
+	seriesSource  *string
+	episodeSource *string
 }
 
-// linked は、結びつきのカラムから LinkedEpisode を作る。作品に結びつかなければ、found が false。
-func linked(
-	ctx context.Context, db sqlc.DBTX, seriesID, seasonNumber, episodeNumber *int32, seriesSource, episodeSource *string,
-) (*LinkedEpisode, bool, error) {
-	if seriesID == nil {
-		return nil, false, nil
+// ListProgramEpisodes は、programs の番組ごとに、結びついた作品と話を返す。
+// 番組ごとに問い合わせず、結びつき、作品、シーズンを 1 回ずつまとめて問い合わせる (#2828)。
+// 結果は programs と同じ順に、同じ数だけ返す。照合していないか、作品に結びつかない番組では nil にする。
+func ListProgramEpisodes(ctx context.Context, db sqlc.DBTX, programs []ProgramStart) ([]*LinkedEpisode, error) {
+	if len(programs) == 0 {
+		return []*LinkedEpisode{}, nil
 	}
-	q := sqlc.New(db)
-	episode := &LinkedEpisode{
-		SeriesID: *seriesID, SeriesName: nil, SeriesOriginalName: nil, SeasonNumber: seasonNumber, EpisodeNumber: episodeNumber,
-		EpisodeName: nil, SeriesSource: valueOf(seriesSource), EpisodeSource: valueOf(episodeSource),
+	params := sqlc.ListProgramDramaMatchesParams{
+		ServiceIds: make([]int64, 0, len(programs)),
+		StartAts:   make([]time.Time, 0, len(programs)),
 	}
-	series, err := q.GetTMDBSeries(ctx, *seriesID)
-	switch {
-	case err == nil:
-		if series.Name != "" {
-			episode.SeriesName = new(series.Name)
-		}
-		if series.OriginalName != "" {
-			episode.SeriesOriginalName = new(series.OriginalName)
-		}
-	case !errors.Is(err, pgx.ErrNoRows):
-		return nil, false, fmt.Errorf("failed to read the TMDB series: %w", err)
+	for _, program := range programs {
+		params.ServiceIds = append(params.ServiceIds, program.ServiceID)
+		params.StartAts = append(params.StartAts, program.StartAt)
 	}
-	if seasonNumber == nil || episodeNumber == nil {
-		return episode, true, nil
-	}
-	season, err := q.GetTMDBSeason(ctx, sqlc.GetTMDBSeasonParams{SeriesID: *seriesID, SeasonNumber: *seasonNumber})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return episode, true, nil
-	}
+	rows, err := sqlc.New(db).ListProgramDramaMatches(ctx, params)
 	if err != nil {
-		return nil, false, fmt.Errorf("failed to read the TMDB season: %w", err)
+		return nil, fmt.Errorf("failed to list the drama matches of the programs: %w", err)
 	}
-	episodes := []*tmdb.Episode{}
-	if err := json.Unmarshal(season.Episodes, &episodes); err != nil {
-		return nil, false, fmt.Errorf("failed to decode the TMDB season: %w", err)
+	// 時刻はマイクロ秒 (PostgreSQL の timestamptz の精度) で持ち、タイムゾーンの違いで外さない。
+	type programKey struct {
+		serviceID      int64
+		startUnixMicro int64
 	}
-	for _, e := range episodes {
-		if e.EpisodeNumber == *episodeNumber && e.Name != "" {
-			episode.EpisodeName = new(e.Name)
+	byProgram := make(map[programKey]*match, len(rows))
+	for _, row := range rows {
+		byProgram[programKey{serviceID: row.ServiceID, startUnixMicro: row.StartAt.UnixMicro()}] = &match{
+			seriesID: row.TmdbSeriesID, seasonNumber: row.SeasonNumber, episodeNumber: row.EpisodeNumber,
+			seriesSource: row.SeriesSource, episodeSource: row.EpisodeSource,
 		}
+	}
+	matches := make([]*match, 0, len(programs))
+	for _, program := range programs {
+		matches = append(matches, byProgram[programKey{serviceID: program.ServiceID, startUnixMicro: program.StartAt.UnixMicro()}])
 	}
 
-	return episode, true, nil
+	return linked(ctx, db, matches)
+}
+
+// ListRecordingEpisodes は、録画 recordingIDs ごとに、結びついた作品と話を返す。
+// 録画ごとに問い合わせず、結びつき、作品、シーズンを 1 回ずつまとめて問い合わせる (#2828)。
+// 結果は recordingIDs と同じ順に、同じ数だけ返す。コピーしていないか、作品に結びつかない録画では nil にする。
+func ListRecordingEpisodes(ctx context.Context, db sqlc.DBTX, recordingIDs []uuid.UUID) ([]*LinkedEpisode, error) {
+	if len(recordingIDs) == 0 {
+		return []*LinkedEpisode{}, nil
+	}
+	rows, err := sqlc.New(db).ListRecordingDramaMatches(ctx, recordingIDs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the drama matches of the recordings: %w", err)
+	}
+	byRecording := make(map[uuid.UUID]*match, len(rows))
+	for _, row := range rows {
+		byRecording[row.RecordingID] = &match{
+			seriesID: row.TmdbSeriesID, seasonNumber: row.SeasonNumber, episodeNumber: row.EpisodeNumber,
+			seriesSource: row.SeriesSource, episodeSource: row.EpisodeSource,
+		}
+	}
+	matches := make([]*match, 0, len(recordingIDs))
+	for _, recordingID := range recordingIDs {
+		matches = append(matches, byRecording[recordingID])
+	}
+
+	return linked(ctx, db, matches)
+}
+
+// linked は、結びつき matches に、TMDB から引いたキャッシュの名前を添える。結果は matches と同じ順に、同じ数だけ返す。
+// 結びつきがないか、作品に結びつかないものは nil にする。
+func linked(ctx context.Context, db sqlc.DBTX, matches []*match) ([]*LinkedEpisode, error) {
+	seriesIDs := []int32{}
+	seasonKeys := []seasonKey{}
+	for _, m := range matches {
+		if m == nil || m.seriesID == nil {
+			continue
+		}
+		seriesIDs = append(seriesIDs, *m.seriesID)
+		if m.seasonNumber != nil && m.episodeNumber != nil {
+			seasonKeys = append(seasonKeys, seasonKey{seriesID: *m.seriesID, number: *m.seasonNumber})
+		}
+	}
+	series, err := seriesByID(ctx, db, seriesIDs)
+	if err != nil {
+		return nil, err
+	}
+	episodeNames, err := episodeNamesBySeason(ctx, db, seasonKeys)
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]*LinkedEpisode, len(matches))
+	for i, m := range matches {
+		if m == nil || m.seriesID == nil {
+			continue
+		}
+		episode := &LinkedEpisode{
+			SeriesID: *m.seriesID, SeriesName: nil, SeriesOriginalName: nil, SeasonNumber: m.seasonNumber, EpisodeNumber: m.episodeNumber,
+			EpisodeName: nil, SeriesSource: valueOf(m.seriesSource), EpisodeSource: valueOf(m.episodeSource),
+		}
+		if found, ok := series[*m.seriesID]; ok {
+			episode.SeriesName = nonEmpty(found.Name)
+			episode.SeriesOriginalName = nonEmpty(found.OriginalName)
+		}
+		if m.seasonNumber != nil && m.episodeNumber != nil {
+			names := episodeNames[seasonKey{seriesID: *m.seriesID, number: *m.seasonNumber}]
+			episode.EpisodeName = nonEmpty(names[*m.episodeNumber])
+		}
+		result[i] = episode
+	}
+
+	return result, nil
+}
+
+// seriesByID は、作品 ids のキャッシュを、作品の ID ごとに返す。ids が空なら問い合わせない。
+func seriesByID(ctx context.Context, db sqlc.DBTX, ids []int32) (map[int32]*sqlc.TmdbSeries, error) {
+	if len(ids) == 0 {
+		return map[int32]*sqlc.TmdbSeries{}, nil
+	}
+	rows, err := sqlc.New(db).ListTMDBSeries(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the TMDB series: %w", err)
+	}
+	byID := make(map[int32]*sqlc.TmdbSeries, len(rows))
+	for i := range rows {
+		byID[rows[i].ID] = &rows[i]
+	}
+
+	return byID, nil
+}
+
+// episodeNamesBySeason は、シーズン keys のキャッシュから、話の番号ごとの名前を、シーズンごとに返す。keys が空なら問い合わせない。
+func episodeNamesBySeason(ctx context.Context, db sqlc.DBTX, keys []seasonKey) (map[seasonKey]map[int32]string, error) {
+	if len(keys) == 0 {
+		return map[seasonKey]map[int32]string{}, nil
+	}
+	params := sqlc.ListTMDBSeasonsParams{SeriesIds: make([]int32, 0, len(keys)), SeasonNumbers: make([]int32, 0, len(keys))}
+	for _, key := range keys {
+		params.SeriesIds = append(params.SeriesIds, key.seriesID)
+		params.SeasonNumbers = append(params.SeasonNumbers, key.number)
+	}
+	rows, err := sqlc.New(db).ListTMDBSeasons(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the TMDB seasons: %w", err)
+	}
+	bySeason := make(map[seasonKey]map[int32]string, len(rows))
+	for _, row := range rows {
+		episodes := []*tmdb.Episode{}
+		if err := json.Unmarshal(row.Episodes, &episodes); err != nil {
+			return nil, fmt.Errorf("failed to decode the TMDB season: %w", err)
+		}
+		names := make(map[int32]string, len(episodes))
+		for _, episode := range episodes {
+			if episode.Name != "" {
+				names[episode.EpisodeNumber] = episode.Name
+			}
+		}
+		bySeason[seasonKey{seriesID: row.SeriesID, number: row.SeasonNumber}] = names
+	}
+
+	return bySeason, nil
+}
+
+// nonEmpty は、s が空なら nil を、空でなければ s を返す。
+func nonEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+
+	return &s
 }
 
 func valueOf(s *string) string {

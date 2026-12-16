@@ -17,6 +17,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/query"
 	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
 	"github.com/SlashNephy/kotatsu/internal/usecase/cmdetect"
+	"github.com/SlashNephy/kotatsu/internal/usecase/drama"
 	"github.com/SlashNephy/kotatsu/internal/usecase/rule"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
@@ -51,6 +52,10 @@ type Loaders struct {
 	ProgramRecordings *dataloader.Loader[query.ProgramSpan, []*model.Recording]
 	// ProgramAnimeEpisodes は、番組に結びついた話 (設計書 3.8)。番組表の番組ごとに DB に問い合わせず、まとめて引く。
 	ProgramAnimeEpisodes *dataloader.Loader[anime.ProgramStart, []*anime.LinkedEpisode]
+	// ProgramDramaEpisodes は、番組に結びついた TMDB の作品と話 (設計書 3.9)。結びついていなければ nil。番組ごとに DB に問い合わせず、まとめて読む (#2828)。
+	ProgramDramaEpisodes *dataloader.Loader[drama.ProgramStart, *drama.LinkedEpisode]
+	// RecordingDramaEpisodes は、録画に結びついた TMDB の作品と話 (設計書 3.9)。結びついていなければ nil。録画ごとに DB に問い合わせず、まとめて読む (#2828)。
+	RecordingDramaEpisodes *dataloader.Loader[uuid.UUID, *drama.LinkedEpisode]
 	// JikkyoAccess は、ユーザーが実況を使えるかどうか (設計書 7.4)。一覧のサービスごとに引かず、リクエストにつき 1 度だけ読む。
 	JikkyoAccess *dataloader.Loader[uuid.UUID, domain.JikkyoAccess]
 	// CMReports は、録画ごとの、最後に見分け終えた CM の見分けの添え書き (#1508)。録画の一覧のマークに使う。見分けていなければ空。
@@ -178,6 +183,12 @@ func newLoaders(db *pgxpool.Pool, q *query.Queries, clk clock.Clock, rules *rule
 		ProgramAnimeEpisodes: newLoader(func(ctx context.Context, keys []anime.ProgramStart) ([][]*anime.LinkedEpisode, []error) {
 			return loadProgramAnimeEpisodes(ctx, db, keys)
 		}),
+		ProgramDramaEpisodes: newLoader(func(ctx context.Context, keys []drama.ProgramStart) ([]*drama.LinkedEpisode, []error) {
+			return loadProgramDramaEpisodes(ctx, db, keys)
+		}),
+		RecordingDramaEpisodes: newLoader(func(ctx context.Context, ids []uuid.UUID) ([]*drama.LinkedEpisode, []error) {
+			return loadRecordingDramaEpisodes(ctx, db, ids)
+		}),
 		JikkyoAccess: newLoader(func(ctx context.Context, userIDs []uuid.UUID) ([]domain.JikkyoAccess, []error) {
 			return loadJikkyoAccess(ctx, q, userIDs)
 		}),
@@ -209,6 +220,26 @@ func loadProgramAnimeEpisodes(ctx context.Context, db *pgxpool.Pool, keys []anim
 	}
 
 	return episodes, make([]error, len(keys))
+}
+
+// loadProgramDramaEpisodes は、keys の番組ごとに、結びついた TMDB の作品と話を返す (設計書 3.9)。DB への問い合わせは、番組の数によらない。
+func loadProgramDramaEpisodes(ctx context.Context, db *pgxpool.Pool, keys []drama.ProgramStart) ([]*drama.LinkedEpisode, []error) {
+	episodes, err := drama.ListProgramEpisodes(ctx, db, keys)
+	if err != nil {
+		return failAll[*drama.LinkedEpisode](len(keys), err)
+	}
+
+	return episodes, make([]error, len(keys))
+}
+
+// loadRecordingDramaEpisodes は、録画 ids ごとに、結びついた TMDB の作品と話を返す (設計書 3.9)。DB への問い合わせは、録画の数によらない。
+func loadRecordingDramaEpisodes(ctx context.Context, db *pgxpool.Pool, ids []uuid.UUID) ([]*drama.LinkedEpisode, []error) {
+	episodes, err := drama.ListRecordingEpisodes(ctx, db, ids)
+	if err != nil {
+		return failAll[*drama.LinkedEpisode](len(ids), err)
+	}
+
+	return episodes, make([]error, len(ids))
 }
 
 // loadJikkyoAccess は、ユーザーごとに、実況を使えるかどうかを読む。リクエストのユーザーは 1 人なので、まとめて引かない。
