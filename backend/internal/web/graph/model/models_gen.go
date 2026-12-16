@@ -2484,6 +2484,7 @@ type SiteSearchLibraryHit struct {
 	Library *Library      `json:"library"`
 	Entry   *LibraryEntry `json:"entry"`
 	// ファイルのあるフォルダの、根元からの階層ごとの名前。同じ名前のファイルを見分けるのに使う。根元の直下なら空。
+	// パスを区切ったものなので、Google Drive で同じ名前のフォルダが並ぶときは、後ろに ~ と ID の先頭が付く。
 	FolderNames []string `json:"folderNames"`
 }
 

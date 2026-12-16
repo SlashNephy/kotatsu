@@ -70,7 +70,7 @@ func (r *Resolver) siteSearchLibraryFiles(ctx context.Context, s *model.SiteSear
 		})
 	}
 	_ = eg.Wait()
-	// 打ち直して取りやめた検索は、探せなかったライブラリとして扱わない。
+	// 画面を閉じるなどで取りやめた検索は、探せなかったライブラリとして扱わない。
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -89,7 +89,7 @@ func (r *Resolver) searchLibraryForSite(ctx context.Context, outcome *librarySea
 	if err != nil {
 		outcome.incomplete = true
 		if errors.Is(ctx.Err(), context.Canceled) {
-			// 語を打ち直すたびに取りやめるので、失敗として記録しない。
+			// 画面を閉じるなどで取りやめたときは、失敗として記録しない。
 			return
 		}
 		r.logger.WarnContext(ctx, "failed to search a library", slog.String("library", outcome.library.Name()), slog.Any("error", err))

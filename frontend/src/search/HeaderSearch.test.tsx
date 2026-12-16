@@ -51,6 +51,24 @@ describe('HeaderSearch (#1627)', () => {
     ).toBeTruthy();
   });
 
+  test('打ち直したら、新しい語でライブラリを探し終える前に、ほかの種類の結果を替える (#2802)', async () => {
+    const environment = createDemoEnvironment(
+      withLibraryFiles({ hits: [libraryHit('archive', 'こたつ探偵 第1話.ts')] }),
+      {
+        hold: (request, variables) =>
+          request.name === 'SiteSearchLibraryFilesQuery' && variables['query'] === 'zzzzzz',
+      },
+    );
+    await renderWithRouter(<HeaderSearch />, environment);
+    fireEvent.click(screen.getByRole('button', { name: '検索' }));
+    fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'こたつ探偵' } });
+    await screen.findByRole('link', { name: /第1話/ }, { timeout: 3000 });
+
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'zzzzzz' } });
+    expect(await screen.findByText('探しています…', {}, { timeout: 3000 })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: '録画のルール' })).toBeNull();
+  });
+
   test('保存先プールのほかにライブラリがなければ、ライブラリを探さない (#2802)', async () => {
     const sent: string[] = [];
     const environment = createDemoEnvironment(

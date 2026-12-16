@@ -1,15 +1,20 @@
 package graph_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
+	"time"
+	"uuid"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/medialib"
+	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
 	"github.com/SlashNephy/kotatsu/internal/web/graph"
 )
 
@@ -104,8 +109,94 @@ func TestSiteSearchLibraryFiles(t *testing.T) {
 			}
 			assert.Equal(t, tt.want, found)
 			assert.Equal(t, tt.wantHasMore, files.HasMore)
-			// マウントされていないライブラリがあっても、ほかのライブラリの結果は返し、探せなかったライブラリを知らせる。
+			// マウントされていないライブラリがあっても、ほかのライブラリの結果は返し、探せなかったライブラリの名前を返す。
 			assert.Equal(t, []string{unmounted}, files.IncompleteLibraries)
 		})
 	}
+}
+
+// fakeLibraries は、決まったライブラリを返す。
+type fakeLibraries []medialib.Library
+
+func (l fakeLibraries) Libraries(context.Context) ([]medialib.Library, error) { return l, nil }
+
+func (l fakeLibraries) Lookup(string) (medialib.Library, bool) { return nil, false }
+
+// fakeLibrary は、名前で探すのに delay だけかかり、語をそのまま名前にしたファイルを 1 つ返すライブラリ。
+type fakeLibrary struct {
+	medialib.Library
+
+	name  string
+	delay time.Duration
+	// truncated は、たどる数の上限で打ち切るかどうか。
+	truncated bool
+}
+
+func (l *fakeLibrary) Name() string { return l.name }
+
+func (l *fakeLibrary) Kind() medialib.Kind { return medialib.KindFolder }
+
+func (l *fakeLibrary) Search(ctx context.Context, _, query string, _ int) ([]*medialib.Entry, bool, error) {
+	select {
+	case <-time.After(l.delay):
+		return []*medialib.Entry{{Name: query, Path: query}}, l.truncated, nil
+	case <-ctx.Done():
+		return nil, false, ctx.Err()
+	}
+}
+
+// TestSiteSearchLibraryFilesSlow は、遅いライブラリを時間の上限で打ち切って、探し終えたライブラリの結果を返すことと、
+// 検索を取りやめたらエラーを返すことを確認する (#2802)。どちらも、確保した枠は返す。
+func TestSiteSearchLibraryFilesSlow(t *testing.T) {
+	t.Parallel()
+
+	libraries := medialib.NewSet(nil, nil, nil).WithProvider(fakeLibraries{
+		&fakeLibrary{name: "slow", delay: time.Hour}, &fakeLibrary{name: "fast", delay: time.Second},
+	})
+	tests := []struct {
+		name string
+		// cancelAfter は、検索を取りやめるまでの時間。
+		cancelAfter time.Duration
+		wantErr     error
+	}{
+		{name: "time limit", cancelAfter: time.Minute},
+		{name: "canceled", cancelAfter: 2 * time.Second, wantErr: context.Canceled},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(auth.WithPrincipal(t.Context(), &auth.Principal{UserID: uuid.New(), Role: domain.RoleViewer}))
+				defer cancel()
+				timer := time.AfterFunc(tt.cancelAfter, cancel)
+				defer timer.Stop()
+				slots := graph.NewSearchSlots()
+
+				files, err := graph.SearchLibraryFiles(ctx, slots, libraries, "a.ts")
+				assert.True(t, slots.Idle())
+				if tt.wantErr != nil {
+					require.ErrorIs(t, err, tt.wantErr)
+
+					return
+				}
+				require.NoError(t, err)
+				require.Len(t, files.Hits, 1)
+				assert.Equal(t, "fast", files.Hits[0].Library.Name)
+				assert.Equal(t, []string{"slow"}, files.IncompleteLibraries)
+			})
+		})
+	}
+}
+
+// TestSiteSearchLibraryFilesTruncated は、件数の上限に届かずに打ち切ったライブラリを、最後まで探せなかったものとして返すことを確認する (#2802)。
+func TestSiteSearchLibraryFilesTruncated(t *testing.T) {
+	t.Parallel()
+
+	libraries := medialib.NewSet(nil, nil, nil).WithProvider(fakeLibraries{&fakeLibrary{name: "huge", truncated: true}, &fakeLibrary{name: "small"}})
+	ctx := auth.WithPrincipal(t.Context(), &auth.Principal{UserID: uuid.New(), Role: domain.RoleViewer})
+	files, err := graph.SearchLibraryFiles(ctx, graph.NewSearchSlots(), libraries, "a.ts")
+	require.NoError(t, err)
+	assert.Len(t, files.Hits, 2)
+	assert.False(t, files.HasMore)
+	assert.Equal(t, []string{"huge"}, files.IncompleteLibraries)
 }

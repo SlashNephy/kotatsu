@@ -1,5 +1,4 @@
-import { createRootValue } from '../demo/data';
-import { createEventHub } from '../demo/events';
+import type { DemoRoot } from '../demo';
 
 type Hit = ReturnType<typeof libraryHit>;
 
@@ -25,19 +24,14 @@ export function libraryHit(library: string, path: string) {
 // files がエラーなら、ライブラリの検索だけを失敗させる (#2802)。
 export function withLibraryFiles(
   files: { hits: Hit[]; hasMore?: boolean; incompleteLibraries?: string[] } | Error,
-  now = Date.now(),
 ) {
-  const root = createRootValue(createEventHub(), now) as {
-    siteSearch: (args: { query: string }) => object;
-  };
-
-  return {
+  return (root: DemoRoot) => ({
     libraries: () => [
       { name: 'main', kind: 'POOL' },
       { name: 'archive', kind: 'FOLDER' },
     ],
     siteSearch: (args: { query: string }) => ({
-      ...root.siteSearch(args),
+      ...(root['siteSearch'] as (args: { query: string }) => object)(args),
       libraryFiles: () => {
         if (files instanceof Error) {
           throw files;
@@ -46,5 +40,5 @@ export function withLibraryFiles(
         return { hasMore: false, incompleteLibraries: [], ...files };
       },
     }),
-  };
+  });
 }
