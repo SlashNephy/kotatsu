@@ -176,7 +176,9 @@ export type VodSource = {
   recordingId: string | null;
   // stop は、スリープタイマーと「再生をやめる」のキーで、プレイヤーを閉じて移る先へ移る (#1426)。
   stop: () => void;
-  // info と side は、見出しの下と、右の欄の下に足す、再生元ごとの部品。
+  // alerts は、説明のカードの上に出す、再生元ごとのエラー (Alert)。
+  alerts?: ReactNode;
+  // info と side は、説明のカードの下と、右の欄の下に足す、再生元ごとの部品。
   info?: ReactNode;
   side?: ReactNode;
   // dataBroadcast は、データ放送 (設計書 7.4) を出せる再生元か (#2270)。HD の映像で、サーバーの配信のときだけ出す。
@@ -930,12 +932,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
                 )
               }
             />
-            <WatchDescription
-              text={source.description?.text ?? ''}
-              extended={source.description?.extended ?? []}
-              footer={source.details}
-            />
-            {source.info}
+            {/* エラーは、説明が長くても気づけるよう、説明のカードの上に出す (#2835)。 */}
             {error !== null && (
               <Alert color="red" role="alert">
                 <Group justify="space-between" gap="xs">
@@ -946,6 +943,13 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
                 </Group>
               </Alert>
             )}
+            {source.alerts}
+            <WatchDescription
+              text={source.description?.text ?? ''}
+              extended={source.description?.extended ?? []}
+              footer={source.details}
+            />
+            {source.info}
           </>
         }
         // 実況の過去ログのうち再生位置までに流れたもの (#489) と、字幕の履歴と再生の情報 (#828) を、見出しで切り替える。過去ログがなければ、コメントの一覧を出さない。

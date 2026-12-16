@@ -13,7 +13,7 @@ import { broadcastTime, formatDuration } from '../../yunomi/position';
 import { toVideoFormat } from '../../yunomi/route';
 import { loadCmAutoSkip } from '../../yunomi/cmAutoSkip';
 import { cmMergeGap, cmSectionAt, mergeCmSections } from '../../yunomi/cmSkip';
-import { SaveOfflineStatus, useSaveOffline } from '../../offline/SaveOffline';
+import { SaveOfflineError, SaveOfflineProgress, useSaveOffline } from '../../offline/SaveOffline';
 import type { SaveSource } from '../../offline/store';
 import {
   AutoCaptionsStatus,
@@ -495,17 +495,21 @@ function Player({
       )}
     </>
   );
-  // info は、説明のカードの下に出す、端末に保存している間の進み具合、操作の失敗、インデックスの様子。
+  // alerts は、説明のカードの上に出す、端末への保存と字幕の生成の失敗。
+  const alerts = (
+    <>
+      {saveSource !== null && <SaveOfflineError source={saveSource} />}
+      {captionsError && (
+        <Alert color="red" role="alert">
+          {t('recordings.actionError')}
+        </Alert>
+      )}
+    </>
+  );
+  // info は、説明のカードの下に出す、端末に保存している間の進み具合と、インデックスの様子。
   const info = (
     <>
-      {saveSource !== null && (
-        <SaveOfflineStatus source={saveSource} videoFormat={file.videoFormat} />
-      )}
-      {captionsError && (
-        <Text size="sm" c="red" role="alert">
-          {t('recordings.actionError')}
-        </Text>
-      )}
+      {saveSource !== null && <SaveOfflineProgress source={saveSource} />}
       {indexing && (
         <Text size="sm" c="dimmed" role="status">
           {t('library.indexingStatus', { seconds: formatDuration(limit) })}
@@ -536,6 +540,7 @@ function Player({
           program === null ? null : { text: program.description, extended: program.extended },
         details,
         menuItems,
+        alerts,
         artwork: null,
         previewUrl: file.previewUrl ?? null,
         // 録画と同じく、ブラウザの中で変換するか、kyusu の仮想 HLS で再生する (設計書 7.1)。

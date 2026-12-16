@@ -1251,9 +1251,6 @@ export function LivePlayer({ source }: { source: LiveSource }) {
               }
             />
             {relay.notice !== null && <EventRelayAlert relay={relay} notice={relay.notice} />}
-            {program !== null && (
-              <WatchDescription text={program.description} extended={program.extended} />
-            )}
             {disconnection !== null && (
               <Alert color="amber" role="alert" title={t('live.disconnected')}>
                 <Stack gap="xs" align="flex-start">
@@ -1263,6 +1260,9 @@ export function LivePlayer({ source }: { source: LiveSource }) {
                   </Button>
                 </Stack>
               </Alert>
+            )}
+            {program !== null && (
+              <WatchDescription text={program.description} extended={program.extended} />
             )}
           </>
         }

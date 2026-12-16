@@ -1,11 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { Stack } from '@mantine/core';
+import { Box } from '@mantine/core';
 import { userEvent, within } from 'storybook/test';
 
 import type { DemoRoot } from '../../demo';
 import { demoStreamURL } from '../../demo/streamURL';
 import { EventRelayAlert } from '../../yunomi/EventRelayNotice';
 import type { EventRelay, RelayNotice } from '../../yunomi/useEventRelay';
+import { WatchLayout } from '../../yunomi/WatchLayout';
 import { call, liveStreamScrambled, merge, nodeWith, withStorage } from '../conditions';
 import { PageStory } from '../PageStory';
 
@@ -82,20 +83,25 @@ const relayNotices: RelayNotice[] = [
 // イベントリレーの通知 (映像の下に出す部品だけを、すべて並べる)。番組が終わる時刻を待たないと起きないので、画面では開かない。
 export const EventRelayNotices: Story = {
   render: () => (
-    <Stack p="md">
-      {relayNotices.map((notice) => {
-        const relay: EventRelay = {
-          notice,
-          switchTo: () => {},
-          goBack: () => {},
-          dismiss: () => {},
-          started: () => {},
-          failed: () => {},
-        };
+    <Box p="md">
+      <WatchLayout
+        player={null}
+        info={relayNotices.map((notice) => {
+          const relay: EventRelay = {
+            notice,
+            switchTo: () => {},
+            goBack: () => {},
+            dismiss: () => {},
+            started: () => {},
+            failed: () => {},
+          };
 
-        return <EventRelayAlert key={notice.kind} relay={relay} notice={notice} />;
-      })}
-    </Stack>
+          return <EventRelayAlert key={notice.kind} relay={relay} notice={notice} />;
+        })}
+        panel={null}
+        side={null}
+      />
+    </Box>
   ),
 };
 

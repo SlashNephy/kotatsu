@@ -57,44 +57,57 @@ export function SaveOfflineStatus({ source, videoFormat }: Props) {
     return null;
   }
 
-  return <SaveOffline source={source} />;
+  return (
+    <>
+      <SaveOfflineProgress source={source} />
+      <SaveOfflineError source={source} />
+    </>
+  );
 }
 
-function SaveOffline({ source }: { source: SaveSource }) {
+// SaveOfflineProgress は、保存している間の進み具合と中止のボタンを出す。保存していなければ何も出さない。
+export function SaveOfflineProgress({ source }: { source: SaveSource }) {
+  const { t } = useTranslation();
+  const { states } = useOfflineRecordings();
+  const state = states.get(source.id);
+  if (state?.kind !== 'saving') {
+    return null;
+  }
+  const ratio = progressRatio(state.received, state.total);
+
+  return (
+    <Stack gap={4}>
+      <Group justify="space-between" gap="xs" wrap="nowrap">
+        <Text size="sm" role="status">
+          {state.total === null
+            ? t('offline.saving', { received: formatBytes(state.received) })
+            : t('offline.savingOf', {
+                received: formatBytes(state.received),
+                total: formatBytes(state.total),
+              })}
+        </Text>
+        <Button size="compact-sm" variant="default" onClick={() => cancelSave(source.id)}>
+          {t('offline.cancel')}
+        </Button>
+      </Group>
+      <Progress
+        value={ratio === null ? 100 : ratio * 100}
+        animated={ratio === null}
+        aria-label={t('offline.progress')}
+      />
+      <Text size="xs" c="dimmed">
+        {t('offline.keepOpen')}
+      </Text>
+    </Stack>
+  );
+}
+
+// SaveOfflineError は、保存できなかった理由を出す。失敗していなければ何も出さない。
+export function SaveOfflineError({ source }: { source: SaveSource }) {
   const { t } = useTranslation();
   const { saved, states } = useOfflineRecordings();
   const state = states.get(source.id);
   const stored = saved?.some((meta) => meta.id === source.id) === true;
-
-  if (state?.kind === 'saving') {
-    const ratio = progressRatio(state.received, state.total);
-
-    return (
-      <Stack gap={4}>
-        <Group justify="space-between" gap="xs" wrap="nowrap">
-          <Text size="sm" role="status">
-            {state.total === null
-              ? t('offline.saving', { received: formatBytes(state.received) })
-              : t('offline.savingOf', {
-                  received: formatBytes(state.received),
-                  total: formatBytes(state.total),
-                })}
-          </Text>
-          <Button size="compact-sm" variant="default" onClick={() => cancelSave(source.id)}>
-            {t('offline.cancel')}
-          </Button>
-        </Group>
-        <Progress
-          value={ratio === null ? 100 : ratio * 100}
-          animated={ratio === null}
-          aria-label={t('offline.progress')}
-        />
-        <Text size="xs" c="dimmed">
-          {t('offline.keepOpen')}
-        </Text>
-      </Stack>
-    );
-  }
   // 保存し終えた録画の再生と削除は、保存を始める操作と同じ所 (ボタンの並びやメニュー) に出すので、ここには何も出さない。
   if (stored || state?.kind !== 'error') {
     return null;
