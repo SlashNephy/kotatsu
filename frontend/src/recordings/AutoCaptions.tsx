@@ -1,4 +1,4 @@
-import { Group, Loader, Progress, Stack, Text } from '@mantine/core';
+import { Button, Group, Loader, Progress, Stack, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -46,12 +46,15 @@ export function autoCaptionsActive(state: AutoCaptionsValue['state']): boolean {
 
 // AutoCaptionsStatus は、録画の字幕の自動生成の状態を出す (#1682)。モデルがなくて取りやめたときは、管理者には、
 // モデルを置く画面へのリンク (settingsLink) を添える。管理者でなければ、settingsLink を渡さない。
+// hint が false なら、生成した字幕の見方の説明を出さない。
 export function AutoCaptionsStatus({
   status,
   settingsLink,
+  hint = true,
 }: {
   status: AutoCaptionsValue;
   settingsLink?: ReactNode;
+  hint?: boolean;
 }) {
   const { t } = useTranslation();
   const generatedAt =
@@ -124,9 +127,60 @@ export function AutoCaptionsStatus({
             {t('recordings.autoCaptions.previous', { at: generatedAt, count: status.count })}
           </Text>
         ))}
-      {status.count > 0 && (
+      {hint && status.count > 0 && (
         <Text size="xs" c="dimmed">
           {t('recordings.autoCaptions.hint')}
+        </Text>
+      )}
+    </Stack>
+  );
+}
+
+// AutoCaptionsFooter は、再生の画面の字幕の枠の下端に出す、自動生成の字幕の状態と、生成を頼むボタン (#2835)。
+// 視聴者には、onGenerate を渡さず、状態だけを出す。待っている間と生成している間は、ボタンを出さない。
+export function AutoCaptionsFooter({
+  status,
+  settingsLink,
+  onGenerate,
+  requesting = false,
+  failed = false,
+}: {
+  status: AutoCaptionsValue;
+  settingsLink?: ReactNode;
+  onGenerate?: (() => void) | undefined;
+  // requesting は、生成を頼んで返事を待っている間。
+  requesting?: boolean;
+  // failed は、生成を頼めなかったか。
+  failed?: boolean;
+}) {
+  const { t } = useTranslation();
+  const generated = status.generatedAt != null;
+
+  return (
+    <Stack gap={4}>
+      <Group justify="space-between" gap="xs" wrap="nowrap" mih={22}>
+        <Text size="sm" fw={700}>
+          {t('recordings.autoCaptions.title')}
+        </Text>
+        {onGenerate !== undefined && !autoCaptionsActive(status.state) && (
+          <Button
+            size="compact-xs"
+            variant="default"
+            loading={requesting}
+            // 見出しの横なので短く書き、読み上げでは何を生成するかも伝える。
+            aria-label={t(
+              generated ? 'recordings.autoCaptions.regenerate' : 'recordings.autoCaptions.generate',
+            )}
+            onClick={onGenerate}
+          >
+            {t(generated ? 'player.autoCaptions.regenerate' : 'player.autoCaptions.generate')}
+          </Button>
+        )}
+      </Group>
+      <AutoCaptionsStatus status={status} settingsLink={settingsLink} hint={false} />
+      {failed && (
+        <Text size="sm" c="red" role="alert">
+          {t('recordings.actionError')}
         </Text>
       )}
     </Stack>

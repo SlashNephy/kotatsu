@@ -1,15 +1,16 @@
+import { Anchor, Paper, Stack } from '@mantine/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { screen, userEvent } from 'storybook/test';
 
 import { demoStreamURL } from '../../demo/streamURL';
+import { AutoCaptionsFooter, type AutoCaptionsValue } from '../../recordings/AutoCaptions';
 import { asViewer, merge, minutesAgo, withStorage } from '../conditions';
 import { withFakeStorage, withSaveError, withSaving } from '../offlineStorage';
 import { failing, failingWith, PageStory } from '../PageStory';
 
 // ライブラリのファイルの再生 (/play/library) の画面のうち、ライブラリだけの表示 (#2056)。静的なデモと同じ Service Worker で、デモの映像を流す。
 // 番組の分かるファイルと分からないファイル、インデックスを作っている途中と書いている途中、字幕の自動生成、端末への保存、
-// ファイルがない・読めない・ほかで使っているときを並べる。ほかの画面と同じ表示は「再生」の直下に、
-// 字幕の自動生成の残りの状態は、同じ部品を使う「ページ/録画/詳細」に置く。
+// ファイルがない・読めない・ほかで使っているときを並べる。ほかの画面と同じ表示は「再生」の直下に置く。
 const path = 'バラエティ/こたつの時間.m2ts';
 
 const meta = {
@@ -79,7 +80,7 @@ const file = (patch: Record<string, unknown> = {}) => ({
   }),
 });
 
-const captionsStatus = (patch: Record<string, unknown>) => ({
+const captionsStatus = (patch: Partial<AutoCaptionsValue>): AutoCaptionsValue => ({
   state: 'NOT_GENERATED',
   generatedAt: null,
   model: null,
@@ -116,36 +117,36 @@ export const Writing: Story = {
   },
 };
 
-// 字幕を生成している間。カードに進み具合を出し、メニューには生成の項目を出さない。
-export const CaptionsRunning: Story = {
-  args: {
-    overrides: file({
-      autoCaptionsStatus: captionsStatus({
-        state: 'RUNNING',
-        progress: { ratio: 0.42, remainingSeconds: 180 },
-      }),
-    }),
-  },
+// 字幕の枠の下端に出す、自動生成の字幕の状態 (部品だけを、枠と同じ幅ですべて並べる)。
+export const CaptionsStates: Story = {
+  render: () => (
+    <Stack p="md" w={400}>
+      {[
+        captionsStatus({}),
+        captionsStatus({ state: 'QUEUED' }),
+        captionsStatus({ state: 'RUNNING', progress: { ratio: 0.42, remainingSeconds: 180 } }),
+        captionsStatus({
+          state: 'GENERATED',
+          count: 120,
+          generatedAt: minutesAgo(30),
+          model: 'whisper-small',
+        }),
+        captionsStatus({ state: 'FAILED' }),
+        captionsStatus({ state: 'NOT_CONFIGURED' }),
+      ].map((status) => (
+        <Paper key={status.state} withBorder p="xs">
+          <AutoCaptionsFooter
+            status={status}
+            settingsLink={<Anchor size="sm">録画の既定値の画面でモデルを置く</Anchor>}
+            onGenerate={() => {}}
+          />
+        </Paper>
+      ))}
+    </Stack>
+  ),
 };
 
-// 字幕を生成し終えたとき。メニューの項目は「自動字幕を再生成する」になる。
-export const CaptionsGenerated: Story = {
-  args: {
-    overrides: file({
-      autoCaptions: [
-        { startSeconds: 0, endSeconds: 4, text: 'こたつ山のふもとから、けさの様子をお伝えします' },
-      ],
-      autoCaptionsStatus: captionsStatus({
-        state: 'GENERATED',
-        count: 1,
-        generatedAt: minutesAgo(30),
-        model: 'whisper-small',
-      }),
-    }),
-  },
-};
-
-// 視聴だけのユーザーには、字幕を生成する項目を出さない。
+// 視聴だけのユーザーには、字幕を生成するボタンを出さない。
 export const AsViewer: Story = {
   args: {
     overrides: merge(
@@ -159,9 +160,7 @@ export const AsViewer: Story = {
 export const GenerateCaptionsFailed: Story = {
   args: { overrides: { ...file(), generateLibraryCaptions: failing() } },
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: 'そのほかの操作' }));
-    // メニューは、ストーリーの枠の外 (body の直下) に描く。
-    await userEvent.click(await screen.findByRole('menuitem', { name: '自動字幕を生成する' }));
+    await userEvent.click(await canvas.findByRole('button', { name: '自動字幕を生成する' }));
   },
 };
 

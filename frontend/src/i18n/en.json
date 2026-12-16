@@ -1870,7 +1870,9 @@
       "track": "Captions",
       "broadcast": "Broadcast",
       "auto": "Auto-generated",
-      "badge": "Auto-generated"
+      "badge": "Auto-generated",
+      "generate": "Generate",
+      "regenerate": "Regenerate"
     },
     "dataBroadcast": "Data broadcasting",
     "dataBroadcastReceiving": "Receiving data",

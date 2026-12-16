@@ -197,18 +197,16 @@ const descriptionLines = 3;
 
 // WatchDescription は、番組名とサービスの行の下に置く、番組の説明 (#1266)。空なら何も出さない。
 // extended (番組の詳細。番組表の詳細と同じ見出しと本文の組) があれば、開いたときに説明の後に続ける (#1646)。
-// header と footer は、説明の上と下に、畳んでいる間も出す、再生元ごとの情報 (ライブラリのファイルの場所や字幕の状態など。#2835)。説明が空でも出す。
+// header は、説明の上に、畳んでいる間も出す、再生元ごとの情報 (ライブラリのファイルの場所など。#2835)。説明が空でも出す。
 // 畳んでいる間は説明 (なければ番組の詳細の最初の組) を行の数で切る。高さで切ると、見出しや段落の間の余白の分だけ行がずれ、行の途中で切れる。
 export function WatchDescription({
   text,
   extended = [],
   header,
-  footer,
 }: {
   text: string;
   extended?: ReadonlyArray<{ readonly heading: string; readonly text: string }>;
   header?: ReactNode;
-  footer?: ReactNode;
 }) {
   const { t } = useTranslation();
   const [openedByUser, setOpened] = useState(false);
@@ -236,7 +234,7 @@ export function WatchDescription({
 
     return () => observer.disconnect();
   }, [summary, opened]);
-  if (!hasDescription && header == null && footer == null) {
+  if (!hasDescription && header == null) {
     return null;
   }
   const expandable = hasDescription && (rest.length > 0 || clamped);
@@ -308,11 +306,6 @@ export function WatchDescription({
         >
           {t(opened ? 'player.description.hide' : 'player.description.show')}
         </Anchor>
-      )}
-      {footer != null && (
-        <Stack gap="xs" w="100%" mt={hasDescription || header != null ? 6 : 0}>
-          {footer}
-        </Stack>
       )}
     </Stack>
   );

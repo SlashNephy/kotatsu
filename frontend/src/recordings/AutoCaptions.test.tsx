@@ -1,9 +1,14 @@
 import { MantineProvider } from '@mantine/core';
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, test } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import '../i18n';
-import { AutoCaptionsStatus, autoCaptionsActive, type AutoCaptionsValue } from './AutoCaptions';
+import {
+  AutoCaptionsFooter,
+  AutoCaptionsStatus,
+  autoCaptionsActive,
+  type AutoCaptionsValue,
+} from './AutoCaptions';
 
 afterEach(cleanup);
 
@@ -130,5 +135,60 @@ describe('autoCaptionsActive', () => {
     { state: 'NOT_GENERATED', want: false },
   ])('$state なら $want', ({ state, want }) => {
     expect(autoCaptionsActive(state)).toBe(want);
+  });
+});
+
+describe('AutoCaptionsFooter', () => {
+  const status = (patch: Partial<AutoCaptionsValue>): AutoCaptionsValue => ({
+    state: 'NOT_GENERATED',
+    generatedAt: null,
+    model: null,
+    count: 0,
+    progress: null,
+    ...patch,
+  });
+  const renderFooter = (value: AutoCaptionsValue, onGenerate?: () => void) =>
+    render(
+      <MantineProvider env="test">
+        <AutoCaptionsFooter status={value} onGenerate={onGenerate} />
+      </MantineProvider>,
+    );
+
+  test.each([
+    {
+      name: 'まだ生成していなければ、生成を頼める',
+      value: status({}),
+      button: '自動字幕を生成する',
+    },
+    {
+      name: '生成したことがあれば、生成し直せる',
+      value: status({ state: 'GENERATED', generatedAt, model: 'ggml-model.bin', count: 1 }),
+      button: '自動字幕を再生成する',
+    },
+    {
+      // モデルを置いた後も、前に取りやめたジョブの状態が残るため。
+      name: 'モデルがなくて取りやめた後も、生成を頼める',
+      value: status({ state: 'NOT_CONFIGURED' }),
+      button: '自動字幕を生成する',
+    },
+  ])('$name', ({ value, button }) => {
+    const onGenerate = vi.fn();
+    renderFooter(value, onGenerate);
+    fireEvent.click(screen.getByRole('button', { name: button }));
+
+    expect(onGenerate).toHaveBeenCalledOnce();
+  });
+
+  test.each(['QUEUED', 'RUNNING'] as const)('%s の間は、生成を頼ませない', (state) => {
+    renderFooter(status({ state }), () => {});
+
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  test('視聴者には、状態だけを出す', () => {
+    renderFooter(status({}));
+
+    expect(screen.getByRole('status').textContent).toBe('まだ生成していません');
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });

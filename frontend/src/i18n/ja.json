@@ -1800,7 +1800,9 @@
       "track": "字幕の種類",
       "broadcast": "放送",
       "auto": "自動生成",
-      "badge": "自動生成"
+      "badge": "自動生成",
+      "generate": "生成する",
+      "regenerate": "再生成する"
     },
     "dataBroadcast": "データ放送",
     "dataBroadcastReceiving": "データ受信中",

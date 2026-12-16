@@ -90,7 +90,7 @@ describe('WatchDescription', () => {
         <WatchDescription
           text={text}
           extended={text === '' ? [] : [{ heading: '出演者', text: '【声】こたつ' }]}
-          footer={<p>こたつの時間.m2ts</p>}
+          header={<p>こたつの時間.m2ts</p>}
         />
       </MantineProvider>
     );
@@ -109,25 +109,19 @@ describe('WatchDescription', () => {
           text="都市伝説を回収する少年"
           extended={[{ heading: '出演者', text: '【声】こたつ' }]}
           header={<p>こたつの時間.m2ts</p>}
-          footer={<p>まだ生成していません</p>}
         />
       </MantineProvider>,
     );
 
-    // 再生元の情報は、説明を挟んで先頭と下端に出す。
+    // 再生元の情報は、説明より先に出す。
     const texts = () => screen.getAllByText(/./, { selector: 'p' }).map((p) => p.textContent);
-    expect(texts()).toEqual([
-      'こたつの時間.m2ts',
-      '都市伝説を回収する少年',
-      'まだ生成していません',
-    ]);
+    expect(texts()).toEqual(['こたつの時間.m2ts', '都市伝説を回収する少年']);
     fireEvent.click(screen.getByRole('button', { name: 'もっと見る' }));
     expect(texts()).toEqual([
       'こたつの時間.m2ts',
       '都市伝説を回収する少年',
       '出演者',
       '【声】こたつ',
-      'まだ生成していません',
     ]);
   });
 });

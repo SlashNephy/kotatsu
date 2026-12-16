@@ -14,7 +14,7 @@ export type WatchPanelTab = {
   value: string;
   label: string;
   content: ReactNode;
-  // footer は、枠の下端に付けるもの (ライブ視聴の実況の投稿の欄)。
+  // footer は、枠の下端に付けるもの (ライブ視聴の実況の投稿の欄、自動生成の字幕の状態)。
   footer?: ReactNode;
 };
 

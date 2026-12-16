@@ -1,6 +1,6 @@
-import { Alert, Anchor, Menu, Stack, Text } from '@mantine/core';
+import { Alert, Anchor, Menu, Text } from '@mantine/core';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
-import { Captions, HardDriveDownload, Play, Trash2 } from 'lucide-react';
+import { HardDriveDownload, Play, Trash2 } from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useMutation, useRelayEnvironment } from 'react-relay';
@@ -16,7 +16,7 @@ import { cmMergeGap, cmSectionAt, mergeCmSections } from '../../yunomi/cmSkip';
 import { SaveOfflineError, SaveOfflineProgress, useSaveOffline } from '../../offline/SaveOffline';
 import type { SaveSource } from '../../offline/store';
 import {
-  AutoCaptionsStatus,
+  AutoCaptionsFooter,
   autoCaptionsActive,
   captionModelsAnchor,
 } from '../../recordings/AutoCaptions';
@@ -398,19 +398,7 @@ function Player({
         }
       : null;
   const offline = useSaveOffline(saveSource, file.videoFormat);
-  // 字幕の自動生成 (設計書 5.8) は、録画の詳細と同じく、待っている間と生成している間は頼ませない。
-  // 音声を取り出すサービスが分からないファイルには作れない。視聴者には出さない。
-  const canGenerateCaptions =
-    broadcast !== null &&
-    viewer.role !== 'VIEWER' &&
-    !autoCaptionsActive(file.autoCaptionsStatus.state);
-  const requestCaptions = () =>
-    generateCaptions({
-      variables: { id: file.id },
-      onCompleted: (_response, errors) => setCaptionsError((errors ?? []).length > 0),
-      onError: () => setCaptionsError(true),
-    });
-  // menuItems は、見出しの横の三点のメニューに足す、端末への保存と字幕の自動生成 (#2835)。
+  // menuItems は、見出しの横の三点のメニューに足す、端末への保存 (#2835)。
   const menuItems = (
     <>
       {offline.supported && !offline.stored && (
@@ -445,19 +433,6 @@ function Player({
           </Menu.Item>
         </>
       )}
-      {canGenerateCaptions && (
-        <Menu.Item
-          leftSection={<Captions size={14} aria-hidden />}
-          disabled={generatingCaptions}
-          onClick={requestCaptions}
-        >
-          {t(
-            file.autoCaptionsStatus.generatedAt == null
-              ? 'recordings.autoCaptions.generate'
-              : 'recordings.autoCaptions.regenerate',
-          )}
-        </Menu.Item>
-      )}
     </>
   );
   // descriptionHeader は、説明のカードの先頭に出す、インデックスの様子、ファイルの場所と大きさ、端末に保存した大きさ。
@@ -484,37 +459,36 @@ function Player({
       )}
     </>
   );
-  // descriptionFooter は、説明のカードの下端に出す、自動生成の字幕の状態。音声を取り出すサービスが分からないファイルでは出さない。
-  const descriptionFooter =
-    broadcast === null ? null : (
-      <Stack gap={2}>
-        <Text size="sm" c="dimmed" fw={700}>
-          {t('recordings.autoCaptions.title')}
-        </Text>
-        <AutoCaptionsStatus
-          status={file.autoCaptionsStatus}
-          settingsLink={
-            // モデルを置けるのは管理者だけなので、録画の詳細と同じく、管理者にだけ、置く画面へのリンクを出す。
-            viewer.role === 'ADMIN' && (
-              <Anchor component={Link} to="/admin/recording" hash={captionModelsAnchor} size="sm">
-                {t('recordings.autoCaptions.notConfiguredLink')}
-              </Anchor>
-            )
-          }
-        />
-      </Stack>
+  // captionsFooter は、字幕の履歴の下端に出す、自動生成の字幕の状態と生成のボタン (設計書 5.8)。
+  // 音声を取り出すサービスが分からないファイルには作れないので、出さない。
+  const captionsFooter =
+    broadcast === null ? undefined : (
+      <AutoCaptionsFooter
+        status={file.autoCaptionsStatus}
+        settingsLink={
+          // モデルを置けるのは管理者だけなので、録画の詳細と同じく、管理者にだけ、置く画面へのリンクを出す。
+          viewer.role === 'ADMIN' && (
+            <Anchor component={Link} to="/admin/recording" hash={captionModelsAnchor} size="sm">
+              {t('recordings.autoCaptions.notConfiguredLink')}
+            </Anchor>
+          )
+        }
+        // 視聴者には、生成を頼ませない。
+        onGenerate={
+          viewer.role === 'VIEWER'
+            ? undefined
+            : () =>
+                generateCaptions({
+                  variables: { id: file.id },
+                  onCompleted: (_response, errors) => setCaptionsError((errors ?? []).length > 0),
+                  onError: () => setCaptionsError(true),
+                })
+        }
+        requesting={generatingCaptions}
+        failed={captionsError}
+      />
     );
-  // alerts は、説明のカードの上に出す、端末への保存と字幕の生成の失敗。
-  const alerts = (
-    <>
-      {saveSource !== null && <SaveOfflineError source={saveSource} />}
-      {captionsError && (
-        <Alert color="red" role="alert">
-          {t('recordings.actionError')}
-        </Alert>
-      )}
-    </>
-  );
+
   return (
     <VodPlayer
       source={{
@@ -531,9 +505,10 @@ function Player({
         description:
           program === null ? null : { text: program.description, extended: program.extended },
         descriptionHeader,
-        descriptionFooter,
+        captionsFooter,
         menuItems,
-        alerts,
+        // 端末への保存の失敗は、説明のカードの上に出す。
+        alerts: saveSource !== null && <SaveOfflineError source={saveSource} />,
         artwork: null,
         previewUrl: file.previewUrl ?? null,
         // 録画と同じく、ブラウザの中で変換するか、kyusu の仮想 HLS で再生する (設計書 7.1)。

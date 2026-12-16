@@ -108,9 +108,10 @@ export type VodSource = {
     text: string;
     extended: ComponentProps<typeof WatchDescription>['extended'];
   } | null;
-  // descriptionHeader と descriptionFooter は、説明のカードの先頭と下端に足す、再生元ごとの情報。説明がなくても出す (#2835)。
+  // descriptionHeader は、説明のカードの先頭に足す、再生元ごとの情報。説明がなくても出す (#2835)。
   descriptionHeader?: ReactNode;
-  descriptionFooter?: ReactNode;
+  // captionsFooter は、右の欄の字幕の履歴の下端に付けるもの (自動生成の字幕の状態など)。
+  captionsFooter?: ReactNode;
   // menuItems は、見出しの横の三点のメニューに足す、再生元ごとの項目 (Menu.Item)。
   menuItems?: ReactNode;
   artwork: string | null;
@@ -949,7 +950,6 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
               text={source.description?.text ?? ''}
               extended={source.description?.extended ?? []}
               header={source.descriptionHeader}
-              footer={source.descriptionFooter}
             />
             {source.info}
           </>
@@ -979,14 +979,17 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
                     },
                   ]
                 : []),
-              captionHistory.tab(
-                (entry) => {
-                  const at = source.clockAt(entry.at);
+              {
+                ...captionHistory.tab(
+                  (entry) => {
+                    const at = source.clockAt(entry.at);
 
-                  return at === null ? formatDuration(entry.at) : formatClock(at, zone);
-                },
-                (entry) => seek(entry.at),
-              ),
+                    return at === null ? formatDuration(entry.at) : formatClock(at, zone);
+                  },
+                  (entry) => seek(entry.at),
+                ),
+                footer: source.captionsFooter,
+              },
               {
                 value: 'info',
                 label: t('player.streamInfo.tab'),
