@@ -528,6 +528,63 @@ func aliasedInSiteSearch(field string, count int) string {
 	return string(body)
 }
 
+// TestListComplexity は、一覧の子のフィールドを件数に応じて数え、要素ごとに DB を読むフィールドを、多くの件数の一覧では選ばせないことを確認する (#2825)。
+func TestListComplexity(t *testing.T) {
+	t.Parallel()
+
+	const emptyList = `"recordings":{"edges":[]}`
+	const guideRange = `from: "2026-10-10T00:00:00Z", to: "2026-10-18T00:00:00Z"`
+	tests := []struct {
+		name  string
+		query string
+		want  string
+	}{
+		{
+			name:  "reading the database many times for each of a few items is allowed",
+			query: `{ recordings(first: 20) { edges { node { nextEpisodes { id } } } } }`, want: emptyList,
+		},
+		{
+			name:  "reading the database many times for each of many items is rejected",
+			query: `{ recordings(first: 200) { edges { node { nextEpisodes { id } } } } }`, want: complexityLimitExceeded,
+		},
+		{
+			name:  "one database read for each of many items is allowed",
+			query: `{ recordings(first: 200) { edges { node { cmSections { from } } } } }`, want: emptyList,
+		},
+		{
+			name: "several database reads for each of many items are rejected",
+			query: `{ recordings(first: 200) { edges { node {
+				streamQuality { pid } cmSections { from } cmDetection { state } autoCaptions { text } autoCaptionsStatus { state } } } } }`,
+			want: complexityLimitExceeded,
+		},
+		{
+			name:  "fields loaded in batches are allowed for many items",
+			query: `{ recordings(first: 200) { edges { node { service { id name } dramaEpisode { series { tmdbId } } } } } }`, want: emptyList,
+		},
+		{
+			name: "lists without a page size are counted as many items",
+			query: `{ a: pinnedServices { ...reads } b: pinnedServices { ...reads } c: pinnedServices { ...reads } d: pinnedServices { ...reads } }
+				fragment reads on Service { videoFormat timeshiftBuffer { from } timeshiftPrograms { startAt } }`,
+			want: complexityLimitExceeded,
+		},
+		{
+			name:  "searching the database for each program of the guide is rejected",
+			query: `{ guide(` + guideRange + `) { programs { ruleKeyword } } }`, want: complexityLimitExceeded,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			body, err := json.Marshal(map[string]string{varQuery: tt.query})
+			require.NoError(t, err)
+			status, got := newFixture(t, nil).do(t, request{method: http.MethodPost, contentType: contentTypeJSON, loggedIn: true, body: string(body)})
+			assert.Equal(t, http.StatusOK, status)
+			assert.Contains(t, got, tt.want)
+		})
+	}
+}
+
 // TestFragmentExpansionIsBounded は、フラグメントを展開すると大きくなるクエリを、深さと複雑度の確認で長く待たずに拒むことを確認する (#2367)。
 // 各フラグメントが次のフラグメントを 2 回ずつ展開すると、展開した後の大きさはフラグメントの数に対して指数的に増える。
 func TestFragmentExpansionIsBounded(t *testing.T) {
