@@ -8,7 +8,7 @@ const config: StorybookConfig = {
   // 利用状況を Storybook の開発元に送らない。
   core: { disableTelemetry: true },
   stories: ['../src/**/*.stories.tsx'],
-  // 視聴の画面 (/play の下) は、機能ごとに分けずに先頭の「再生」に並べ、画面の間で表示を見比べられるようにする (#2835)。
+  // 視聴の画面 (/play の下) は、機能ごとに分けずに先頭の「再生」に並べ、画面の間で表示を比較できるようにする (#2835)。
   storySorts: [
     {
       order: [

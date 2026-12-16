@@ -277,6 +277,24 @@ describe('saveRecording', () => {
     expect(result.current.states.has('rec-1')).toBe(false);
   });
 
+  test('ほかのタブが同じ録画を保存していれば、保存せずに理由を返す', async () => {
+    const { result } = renderHook(() => store.useOfflineRecordings());
+
+    await locks.request('kotatsu-offline-recording:rec-1', {}, async () => {
+      expect(await store.saveRecording(source)).toEqual({ kind: 'error', reason: 'busy' });
+    });
+    expect(result.current.states.has('rec-1')).toBe(false);
+    // ほかのタブが終えた後は、保存できる。
+    expect(await store.saveRecording(source)).toEqual({ kind: 'saved', size: 3 });
+  });
+
+  test('このタブで保存している途中なら、重ねて始めない', async () => {
+    const first = store.saveRecording(source);
+
+    expect(await store.saveRecording(source)).toEqual({ kind: 'running' });
+    expect(await first).toEqual({ kind: 'saved', size: 3 });
+  });
+
   test('端末の空きが足りなければ、書かずに理由を返す', async () => {
     // 1 MB の空きに、2 MB の録画を保存する。
     vi.stubGlobal('fetch', () =>
