@@ -22,11 +22,12 @@ export type RecordedCaptions = {
   // currentCaption は、今出ている字幕の文。出ていなければ null。
   currentCaption: () => string | null;
   // tab は、右の欄に出す字幕の履歴のタブ。label は、行に添える時刻、onSelect は、行を押したときの移り先。
-  // auto は、放送の字幕の代わりに並べる自動生成の字幕。放送の字幕を並べるなら null。
+  // auto は、放送の字幕の代わりに並べる自動生成の字幕。放送の字幕を並べるなら null。lead は、一覧の先頭に置くもの。
   tab: (
     label: (entry: CaptionEntry) => string,
     onSelect: (entry: CaptionEntry) => void,
     auto: readonly CaptionEntry[] | null,
+    lead?: React.ReactNode,
   ) => { value: string; label: string; content: React.ReactNode };
 };
 
@@ -50,7 +51,7 @@ export function useRecordedCaptions(
       setEntries((list) => insertRecordedCaption(list, at, text));
     },
     currentCaption: () => current.current,
-    tab: (label, onSelect, auto) => ({
+    tab: (label, onSelect, auto, lead) => ({
       value: 'captions',
       label: t('captionHistory.tab'),
       content: (
@@ -60,6 +61,7 @@ export function useRecordedCaptions(
           entries={auto ?? entries}
           label={label}
           onSelect={onSelect}
+          lead={lead}
           // 外字は放送の字幕にだけ出る。
           canRegisterDRCS={auto === null && drcs.canRegister}
           height={watchCommentsHeight}

@@ -117,7 +117,7 @@ export const Writing: Story = {
   },
 };
 
-// 字幕の枠の上端に出す、自動生成の字幕の状態 (部品だけを、枠と同じ幅ですべて並べる)。
+// 字幕の履歴の先頭に出す、自動生成の字幕の状態 (部品だけを、枠と同じ幅ですべて並べる)。
 export const CaptionsStates: Story = {
   render: () => (
     <Stack p="md" w={400}>
@@ -146,16 +146,22 @@ export const CaptionsStates: Story = {
   ),
 };
 
-// 字幕を生成し終えたとき。放送の字幕と切り替えるボタンを出す。
+// 字幕を生成し終えたとき。放送の字幕と切り替えるボタンを出す。10 分の位置から再生し、「自動生成」を選ぶと、それまでの長い一覧を出す。
 export const CaptionsGenerated: Story = {
   args: {
     overrides: file({
-      autoCaptions: [
-        { startSeconds: 0, endSeconds: 4, text: 'こたつ山のふもとから、けさの様子をお伝えします' },
-      ],
+      autoCaptions: Array.from({ length: 120 }, (_, index) => ({
+        startSeconds: index * 10,
+        endSeconds: index * 10 + 6,
+        text:
+          index % 2 === 0
+            ? 'こたつ山のふもとから、けさの様子をお伝えします'
+            : '空気は冷たく、畑には霜が降りています',
+      })),
+      watchPositionMs: 10 * 60_000,
       autoCaptionsStatus: captionsStatus({
         state: 'GENERATED',
-        count: 1,
+        count: 120,
         generatedAt: minutesAgo(30),
         model: 'whisper-small',
       }),

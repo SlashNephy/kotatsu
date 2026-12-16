@@ -459,9 +459,9 @@ function Player({
       )}
     </>
   );
-  // captionsHeader は、字幕の履歴の上に出す、自動生成の字幕の状態と生成のボタン (設計書 5.8)。
+  // captionsLead は、字幕の履歴の先頭に出す、自動生成の字幕の状態と生成のボタン (設計書 5.8)。
   // 音声を取り出すサービスが分からないファイルには作れないので、出さない。
-  const captionsHeader =
+  const captionsLead =
     broadcast === null ? undefined : (
       <AutoCaptionsHeader
         status={file.autoCaptionsStatus}
@@ -505,7 +505,7 @@ function Player({
         description:
           program === null ? null : { text: program.description, extended: program.extended },
         descriptionHeader,
-        captionsHeader,
+        captionsLead,
         menuItems,
         // 端末への保存の失敗は、説明のカードの上に出す。
         alerts: saveSource !== null && <SaveOfflineError source={saveSource} />,

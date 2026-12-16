@@ -13,7 +13,7 @@ import { useState, type ReactNode } from 'react';
 export type WatchPanelTab = {
   value: string;
   label: string;
-  // header は、内容の上に付けるもの (自動生成の字幕の状態と、字幕の種類の切り替え)。
+  // header は、内容の上に付けるもの (字幕の種類の切り替え)。
   header?: ReactNode;
   content: ReactNode;
   // footer は、枠の下端に付けるもの (ライブ視聴の実況の投稿の欄)。

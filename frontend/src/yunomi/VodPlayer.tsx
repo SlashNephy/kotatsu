@@ -1,14 +1,4 @@
-import {
-  ActionIcon,
-  Alert,
-  Box,
-  Button,
-  Group,
-  Menu,
-  ScrollArea,
-  Stack,
-  Text,
-} from '@mantine/core';
+import { ActionIcon, Alert, Box, Button, Group, Menu, ScrollArea, Text } from '@mantine/core';
 import { Captions, EllipsisVertical, MessageSquareText, Share2, Tv } from 'lucide-react';
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -121,8 +111,8 @@ export type VodSource = {
   } | null;
   // descriptionHeader は、説明のカードの先頭に足す、再生元ごとの情報。説明がなくても出す (#2835)。
   descriptionHeader?: ReactNode;
-  // captionsHeader は、右の欄の字幕の履歴の上に付けるもの (自動生成の字幕の状態など)。
-  captionsHeader?: ReactNode;
+  // captionsLead は、右の欄の字幕の履歴の先頭に置き、履歴と一緒にスクロールするもの (自動生成の字幕の状態など)。
+  captionsLead?: ReactNode;
   // menuItems は、見出しの横の三点のメニューに足す、再生元ごとの項目 (Menu.Item)。
   menuItems?: ReactNode;
   artwork: string | null;
@@ -1005,17 +995,12 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
                   },
                   (entry) => seek(entry.at),
                   autoCaptionEntries,
+                  source.captionsLead,
                 ),
-                // 自動生成の字幕があれば、どちらの字幕を出すかを、一覧のすぐ上で切り替えられるようにする。
-                header:
-                  hasAutoCaptions || source.captionsHeader !== undefined ? (
-                    <Stack gap="xs">
-                      {source.captionsHeader}
-                      {hasAutoCaptions && (
-                        <CaptionTrackControl value={captionTrack} onChange={setCaptionTrack} />
-                      )}
-                    </Stack>
-                  ) : undefined,
+                // 自動生成の字幕があれば、どちらの字幕を出すかを、一覧のすぐ上で切り替えられるようにする。一覧をスクロールしても動かさない。
+                header: hasAutoCaptions ? (
+                  <CaptionTrackControl value={captionTrack} onChange={setCaptionTrack} />
+                ) : undefined,
               },
               {
                 value: 'info',
