@@ -84,6 +84,24 @@ describe('WatchDescription', () => {
     expect(screen.queryByRole('button', { name: 'もっと見る' })).toBeNull();
   });
 
+  test('開いた後に説明がなくなったら、再生元の情報だけを出す (#2835)', () => {
+    const card = (text: string) => (
+      <MantineProvider env="test">
+        <WatchDescription
+          text={text}
+          extended={text === '' ? [] : [{ heading: '出演者', text: '【声】こたつ' }]}
+          footer={<p>こたつの時間.m2ts</p>}
+        />
+      </MantineProvider>
+    );
+    const { rerender } = render(card('都市伝説を回収する少年'));
+    fireEvent.click(screen.getByRole('button', { name: 'もっと見る' }));
+    rerender(card(''));
+
+    expect(screen.getByText('こたつの時間.m2ts')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
   test('再生元の情報は、説明を畳んでいる間も開いた後も出す (#2835)', () => {
     render(
       <MantineProvider env="test">

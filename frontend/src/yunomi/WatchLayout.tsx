@@ -209,12 +209,15 @@ export function WatchDescription({
   footer?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const [opened, setOpened] = useState(false);
+  const [openedByUser, setOpened] = useState(false);
   // clamped は、畳んだ本文が決めた行の数に収まらずに切れているか。
   const [clamped, setClamped] = useState(false);
   const summaryRef = useRef<HTMLParagraphElement>(null);
   const items = extended.filter((item) => item.heading.trim() !== '' || item.text.trim() !== '');
   const hasText = text.trim() !== '';
+  const hasDescription = hasText || items.length > 0;
+  // 読み直して説明がなくなったら、開く前の形に戻し、開く操作も出さない。
+  const opened = hasDescription && openedByUser;
   // 畳んでいる間に出す組。説明があれば説明だけを、なければ番組の詳細の最初の組を出す。
   const first = hasText ? null : (items[0] ?? null);
   const rest = hasText ? items : items.slice(1);
@@ -231,11 +234,10 @@ export function WatchDescription({
 
     return () => observer.disconnect();
   }, [summary, opened]);
-  const hasDescription = hasText || items.length > 0;
-  if (!hasDescription && footer === undefined) {
+  if (!hasDescription && footer == null) {
     return null;
   }
-  const expandable = rest.length > 0 || clamped;
+  const expandable = hasDescription && (rest.length > 0 || clamped);
   // 畳んでいる間はカードのどこを押しても開く。説明の中のリンクとボタンを押したときと、文字を選んだときは開かない。
   const openFromCard = (event: MouseEvent<HTMLDivElement>) => {
     if (opened || !expandable) {
@@ -300,7 +302,7 @@ export function WatchDescription({
           {t(opened ? 'player.description.hide' : 'player.description.show')}
         </Anchor>
       )}
-      {footer !== undefined && (
+      {footer != null && (
         <Stack gap="xs" w="100%" mt={hasDescription ? 6 : 0}>
           {footer}
         </Stack>
