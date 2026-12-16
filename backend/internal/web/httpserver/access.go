@@ -12,7 +12,6 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/lib/clientinfo"
 	"github.com/SlashNephy/kotatsu/internal/lib/config"
-	"github.com/SlashNephy/kotatsu/internal/lib/logattr"
 )
 
 // defaultPort は、scheme の既定のポートを返す。Origin では省かれるので、比較する前に取り除く。
@@ -38,9 +37,9 @@ type AccessPolicy struct {
 	trusted []netip.Prefix
 	// clientIPHeader は、信頼済みのプロキシから届いたリクエストで、送信元を読むヘッダー。
 	clientIPHeader string
-	// allowedHosts は、受け付ける Host のホスト名 (小文字)。空なら、どの Host も受け付ける。
-	allowedHosts []string
-	logger       *slog.Logger
+	// hosts は、受け付ける Host を決める。
+	hosts  *HostFilter
+	logger *slog.Logger
 }
 
 // NewAccessPolicy は、設定から AccessPolicy を作る。
@@ -55,12 +54,7 @@ func NewAccessPolicy(cfg *config.Server, logger *slog.Logger) (*AccessPolicy, er
 		return nil, fmt.Errorf("invalid server.trusted_proxies: %w", err)
 	}
 
-	hosts := make([]string, 0, len(cfg.AllowedHosts))
-	for _, host := range cfg.AllowedHosts {
-		hosts = append(hosts, strings.ToLower(strings.TrimSuffix(host, ".")))
-	}
-
-	return &AccessPolicy{allowed: allowed, trusted: trusted, clientIPHeader: cfg.ClientIPHeader, allowedHosts: hosts, logger: logger}, nil
+	return &AccessPolicy{allowed: allowed, trusted: trusted, clientIPHeader: cfg.ClientIPHeader, hosts: NewHostFilter(cfg.AllowedHosts, false, logger), logger: logger}, nil
 }
 
 // Middleware は、送信元を判定して context に入れ、許可していない送信元からのリクエストを拒否するミドルウェアを返す。
@@ -113,39 +107,16 @@ func (p *AccessPolicy) Middleware(next http.Handler) http.Handler {
 			}
 		}
 		for _, host := range hosts {
-			if p.hostAllowed(host) {
+			if p.hosts.Allows(host) {
 				continue
 			}
-			p.logger.WarnContext(r.Context(), "rejected a request for a disallowed host", logattr.String("host", host))
-			http.Error(w, fmt.Sprintf(
-				"the host %s is not allowed. To allow it, add it to server.allowed_hosts (KOTATSU_SERVER_ALLOWED_HOSTS).",
-				host), http.StatusForbidden)
+			p.hosts.reject(w, r, host)
 
 			return
 		}
 
 		next.ServeHTTP(w, r.WithContext(clientinfo.With(r.Context(), client)))
 	})
-}
-
-// hostAllowed は、送信元が接続したホスト (Host か、信頼済みのプロキシが伝えた X-Forwarded-Host) を受け付けるかを返す (#546)。
-// DNS リバインディングでは、Host が攻撃者のホスト名になるので、許したホスト名の一覧で拒む。
-// IP アドレスと localhost は、外部のサイトのホスト名から向け直されたものではないので、いつも受け付ける。
-// ヘルスチェックのように、IP アドレスで直接つなぐ要求も通すためでもある。
-func (p *AccessPolicy) hostAllowed(hostport string) bool {
-	if len(p.allowedHosts) == 0 {
-		return true
-	}
-	host := hostport
-	if h, _, err := net.SplitHostPort(hostport); err == nil {
-		host = h
-	}
-	host = strings.ToLower(strings.TrimSuffix(strings.Trim(host, "[]"), "."))
-	if _, err := netip.ParseAddr(host); err == nil || host == "localhost" {
-		return true
-	}
-
-	return slices.Contains(p.allowedHosts, host)
 }
 
 func (p *AccessPolicy) isTrusted(addr netip.Addr) bool {

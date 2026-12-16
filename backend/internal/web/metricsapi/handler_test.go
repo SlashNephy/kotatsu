@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/telemetry"
+	"github.com/SlashNephy/kotatsu/internal/web/httpserver"
 	"github.com/SlashNephy/kotatsu/internal/web/metricsapi"
 )
 
@@ -21,12 +22,41 @@ const (
 	notFoundBody    = "404 page not found\n"
 )
 
+// anyHost は、どの Host も受け付ける HostFilter を返す。
+func anyHost() *httpserver.HostFilter {
+	return httpserver.NewHostFilter([]string{}, false, slog.New(slog.DiscardHandler))
+}
+
+// TestHandlerRejectsDisallowedHosts は、受け付けない Host へのリクエストでは、/metrics も pprof も返さないことを確認する (#2829)。
+func TestHandlerRejectsDisallowedHosts(t *testing.T) {
+	t.Parallel()
+
+	hosts := httpserver.NewHostFilter([]string{"metrics.example.com"}, false, slog.New(slog.DiscardHandler))
+	registry := telemetry.NewRegistry()
+	handler := metricsapi.NewHandler(slog.New(slog.DiscardHandler), registry, registry, hosts, true)
+	for _, path := range []string{metricsPath, pprofIndexPath, "/debug/pprof/cmdline"} {
+		for host, want := range map[string]int{
+			"metrics.example.com:9090": http.StatusOK, "127.0.0.1:9090": http.StatusOK, "rebind.example.net:9090": http.StatusForbidden,
+		} {
+			t.Run(path+" "+host, func(t *testing.T) {
+				t.Parallel()
+
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
+				req.Host = host
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, req)
+				assert.Equal(t, want, rec.Code)
+			})
+		}
+	}
+}
+
 func TestHandlerExposesRuntimeMetrics(t *testing.T) {
 	t.Parallel()
 
 	rec := httptest.NewRecorder()
 	registry := telemetry.NewRegistry()
-	metricsapi.NewHandler(slog.New(slog.DiscardHandler), registry, registry, false).
+	metricsapi.NewHandler(slog.New(slog.DiscardHandler), registry, registry, anyHost(), false).
 		ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, metricsPath, nil))
 
 	assert.Equal(t, http.StatusOK, rec.Code)
@@ -74,7 +104,7 @@ func TestHandlerRoutes(t *testing.T) {
 
 			rec := httptest.NewRecorder()
 			registry := telemetry.NewRegistry()
-			metricsapi.NewHandler(slog.New(slog.DiscardHandler), registry, registry, tt.withPprof).
+			metricsapi.NewHandler(slog.New(slog.DiscardHandler), registry, registry, anyHost(), tt.withPprof).
 				ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, nil))
 
 			assert.Equal(t, tt.wantCode, rec.Code)
@@ -94,7 +124,7 @@ func TestHandlerMergesGatherers(t *testing.T) {
 	cluster.MustRegister(prometheus.NewGauge(prometheus.GaugeOpts{Name: "cluster_value", Help: "cluster"}))
 
 	rec := httptest.NewRecorder()
-	metricsapi.NewHandler(slog.New(slog.DiscardHandler), prometheus.Gatherers{instance, cluster}, instance, false).
+	metricsapi.NewHandler(slog.New(slog.DiscardHandler), prometheus.Gatherers{instance, cluster}, instance, anyHost(), false).
 		ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, metricsPath, nil))
 
 	assert.Equal(t, http.StatusOK, rec.Code)
