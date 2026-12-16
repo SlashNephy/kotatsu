@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 )
@@ -39,6 +40,35 @@ func TestIsUnavailable(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, tt.want, database.IsUnavailable(tt.err))
+		})
+	}
+}
+
+// TestIsServerDown は、DB のエラーと決められるものだけを返し、ほかのサーバーとの通信の失敗も混ざるエラーを含めないことを確認する (#2814)。
+func TestIsServerDown(t *testing.T) {
+	t.Parallel()
+
+	config, err := pgconn.ParseConfig("postgres://postgres@127.0.0.1:9/postgres?sslmode=disable")
+	require.NoError(t, err)
+	_, connectErr := pgconn.ConnectConfig(t.Context(), config)
+	require.Error(t, connectErr)
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "cannot connect to the database", err: fmt.Errorf("failed to list services: %w", connectErr), want: true},
+		{name: "server shutting down", err: &pgconn.PgError{Code: "57P01"}, want: true},
+		{name: "server starting up", err: &pgconn.PgError{Code: "57P03"}, want: true},
+		{name: "another server closed the connection", err: &net.OpError{Op: "read", Net: "tcp4", Source: nil, Addr: nil, Err: syscall.ECONNRESET}, want: false},
+		{name: "timed out", err: context.DeadlineExceeded, want: false},
+		{name: "constraint violation", err: &pgconn.PgError{Code: "23505"}, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, database.IsServerDown(tt.err))
 		})
 	}
 }

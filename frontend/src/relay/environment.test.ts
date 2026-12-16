@@ -9,12 +9,18 @@ import {
   isUnauthenticated,
   subscribe,
 } from './environment';
+import { isTransientError } from './transient';
 
 const operation = {
   text: 'query viewer { viewer { id } }',
   name: 'viewer',
   operationKind: 'query',
 } as RequestParameters;
+
+// fetchQueryOf は、操作 params を、変数なしで送る。
+async function fetchQueryOf(params: RequestParameters) {
+  return fetchQuery(params, {}, {}, undefined);
+}
 
 function respond(status: number, contentType: string, body: string) {
   const fetchMock = vi.fn(
@@ -86,6 +92,29 @@ describe('fetchQuery', () => {
     expect(error).toBeInstanceOf(GraphQLRequestError);
     expect(error).toMatchObject({ message: want.message, status: want.status, code: want.code });
     expect(isUnauthenticated(error)).toBe(want.unauthenticated);
+  });
+});
+
+describe('DB が止まっている間の応答 (#2814)', () => {
+  const body =
+    '{"data":null,"errors":[{"message":"the database is unavailable","extensions":{"code":"UNAVAILABLE"}}]}';
+
+  test('query は、送り直せば通る失敗にする', async () => {
+    respond(200, 'application/json', body);
+
+    const error: unknown = await fetchQueryOf(operation).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(GraphQLRequestError);
+    expect(isTransientError(error)).toBe(true);
+    expect(graphQLErrorDetails(error).code).toBe('UNAVAILABLE');
+  });
+
+  test('mutation は、送り直さないよう、応答をそのまま返す', async () => {
+    respond(200, 'application/json', body);
+
+    await expect(
+      fetchQueryOf({ ...operation, operationKind: 'mutation' } as RequestParameters),
+    ).resolves.toEqual(JSON.parse(body));
   });
 });
 

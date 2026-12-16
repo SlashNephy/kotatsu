@@ -14,6 +14,22 @@ func IsUnavailable(err error) bool {
 	if err == nil {
 		return false
 	}
+	if IsServerDown(err) {
+		return true
+	}
+	if _, ok := errors.AsType[*pgconn.PgError](err); ok {
+		return false
+	}
+	if _, ok := errors.AsType[net.Error](err); ok {
+		return true
+	}
+
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || pgconn.Timeout(err) || pgconn.SafeToRetry(err)
+}
+
+// IsServerDown は、err が、DB に接続できないか、DB が止まりかけているか起動しているところであることによるエラーかどうかを返す (#2814)。
+// IsUnavailable と違い、DB のエラーと決められるものだけを返す。ほかのサーバーとの通信の失敗も混ざるエラーを分けるのに使う。
+func IsServerDown(err error) bool {
 	if _, ok := errors.AsType[*pgconn.ConnectError](err); ok {
 		return true
 	}
@@ -23,14 +39,9 @@ func IsUnavailable(err error) bool {
 		case "57P01", "57P02", "57P03":
 			return true
 		}
-
-		return false
-	}
-	if _, ok := errors.AsType[net.Error](err); ok {
-		return true
 	}
 
-	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || pgconn.Timeout(err) || pgconn.SafeToRetry(err)
+	return false
 }
 
 // IsTransient は、err が、やり直せば通るかもしれないエラーかどうかを返す (#2195)。DB に届かないとき (IsUnavailable) のほか、

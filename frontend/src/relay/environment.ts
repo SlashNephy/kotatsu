@@ -115,10 +115,15 @@ async function requestErrorOf(response: Response): Promise<GraphQLRequestError> 
   );
 }
 
+// unavailableStatus は、DB が止まっていて答えられなかった query のエラーに付けるステータス。
+const unavailableStatus = 503;
+
 // fetchQuery は、query と mutation を POST の JSON で送る。
 // tenban は、CSRF を防ぐため、GET と JSON でない POST を受け付けない (設計書 9.5)。
 // GraphQL の処理の中で起きたエラーは 200 で返り、Relay がエラーとして扱う。
 // それより前に拒否されたもの (401 など) と、JSON でない応答は、エラーコードを持つ GraphQLRequestError にする。
+// DB が止まっていて答えられなかった query (UNAVAILABLE) も、200 で返るが、503 の GraphQLRequestError にする (#2814)。
+// リバースプロキシが返す 503 と同じく、withTransientRetry が送り直し、ErrorBoundary がサーバーが戻ったときに読み直す。
 export const fetchQuery: FetchFunction = async (
   operation,
   variables,
@@ -135,7 +140,21 @@ export const fetchQuery: FetchFunction = async (
     throw await requestErrorOf(response);
   }
 
-  return (await response.json()) as GraphQLResponse;
+  const body = (await response.json()) as GraphQLResponse;
+  if (operation.operationKind === 'query') {
+    const unavailable = (body as ErrorBody).errors?.find(
+      (error) => error.extensions?.code === 'UNAVAILABLE',
+    );
+    if (unavailable !== undefined) {
+      throw new GraphQLRequestError(
+        unavailable.message ?? 'unavailable',
+        unavailableStatus,
+        'UNAVAILABLE',
+      );
+    }
+  }
+
+  return body;
 };
 
 // subscribe は、subscription を graphql-sse で受け取る。tenban は、同じエンドポイントで SSE を返す。
