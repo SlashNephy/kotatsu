@@ -437,4 +437,44 @@ describe('HlsPlayer', () => {
     }
     expect(onCaughtUp.mock.calls.map(([value]) => value)).toEqual(want);
   });
+
+  test.each([
+    {
+      name: 'ライブで番号が戻ったら、1 回だけ切れたと通知する',
+      live: true,
+      endSNs: [17, 18, 2, 3],
+      want: 1,
+    },
+    { name: 'ライブで番号が進む間は、通知しない', live: true, endSNs: [17, 17, 18], want: 0 },
+    {
+      name: '読めなかった間に番号が戻っても、通知する',
+      live: true,
+      endSNs: [17, null, 2],
+      want: 1,
+    },
+    { name: 'ライブでなければ、通知しない', live: false, endSNs: [17, 2], want: 0 },
+  ])('$name (#2814)', async ({ live, endSNs, want }) => {
+    const mediaRef = createRef<PlayerMedia | null>() as { current: PlayerMedia | null };
+    const onError = vi.fn();
+    render(
+      <HlsPlayer
+        url="/playlist.m3u8"
+        mediaRef={mediaRef}
+        live={live}
+        captions={false}
+        onError={onError}
+      />,
+    );
+    await vi.waitFor(() => expect(fake.FakeHls.instances).toHaveLength(1));
+    const hls = fake.FakeHls.instances[0];
+    for (const endSN of endSNs) {
+      // null は、プレイリストを読めなかったこと。
+      act(() =>
+        endSN === null
+          ? hls?.emit('error', { type: 'networkError', details: 'levelLoadError', fatal: false })
+          : hls?.emit('levelLoaded', level(endSN, live)),
+      );
+    }
+    expect(onError).toHaveBeenCalledTimes(want);
+  });
 });
