@@ -460,41 +460,50 @@ function Player({
       )}
     </>
   );
-  // details は、説明のカードの下端に出す、ファイルの場所と大きさ、端末に保存した大きさ、自動生成の字幕の状態。
-  const details = (
+  // descriptionHeader は、説明のカードの先頭に出す、インデックスの様子、ファイルの場所と大きさ、端末に保存した大きさ。
+  const descriptionHeader = (
     <>
-      <Stack gap={2}>
-        <Text size="sm" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
-          {/* Google Drive のパスは ID をつないだものなので、名前を出す (#1902)。 */}
-          {file.library.kind === 'GOOGLE_DRIVE' ? file.name : path} ·{' '}
-          {formatBytes(Number(file.size))}
+      {indexing && (
+        <Text size="sm" role="status">
+          {t('library.indexingStatus', { seconds: formatDuration(limit) })}
         </Text>
-        {offline.supported && offline.storedSize !== null && (
-          <Text size="sm" c="dimmed">
-            {t('offline.savedSize', { size: formatBytes(offline.storedSize) })}
-          </Text>
-        )}
-      </Stack>
-      {broadcast !== null && (
-        <Stack gap={2}>
-          <Text size="sm" c="dimmed" fw={700}>
-            {t('recordings.autoCaptions.title')}
-          </Text>
-          <AutoCaptionsStatus
-            status={file.autoCaptionsStatus}
-            settingsLink={
-              // モデルを置けるのは管理者だけなので、録画の詳細と同じく、管理者にだけ、置く画面へのリンクを出す。
-              viewer.role === 'ADMIN' && (
-                <Anchor component={Link} to="/admin/recording" hash={captionModelsAnchor} size="sm">
-                  {t('recordings.autoCaptions.notConfiguredLink')}
-                </Anchor>
-              )
-            }
-          />
-        </Stack>
+      )}
+      {file.index.writing && (
+        <Text size="sm" role="status">
+          {t('library.writing')}
+        </Text>
+      )}
+      <Text size="sm" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+        {/* Google Drive のパスは ID をつないだものなので、名前を出す (#1902)。 */}
+        {file.library.kind === 'GOOGLE_DRIVE' ? file.name : path} · {formatBytes(Number(file.size))}
+      </Text>
+      {offline.supported && offline.storedSize !== null && (
+        <Text size="sm" c="dimmed">
+          {t('offline.savedSize', { size: formatBytes(offline.storedSize) })}
+        </Text>
       )}
     </>
   );
+  // descriptionFooter は、説明のカードの下端に出す、自動生成の字幕の状態。音声を取り出すサービスが分からないファイルでは出さない。
+  const descriptionFooter =
+    broadcast === null ? null : (
+      <Stack gap={2}>
+        <Text size="sm" c="dimmed" fw={700}>
+          {t('recordings.autoCaptions.title')}
+        </Text>
+        <AutoCaptionsStatus
+          status={file.autoCaptionsStatus}
+          settingsLink={
+            // モデルを置けるのは管理者だけなので、録画の詳細と同じく、管理者にだけ、置く画面へのリンクを出す。
+            viewer.role === 'ADMIN' && (
+              <Anchor component={Link} to="/admin/recording" hash={captionModelsAnchor} size="sm">
+                {t('recordings.autoCaptions.notConfiguredLink')}
+              </Anchor>
+            )
+          }
+        />
+      </Stack>
+    );
   // alerts は、説明のカードの上に出す、端末への保存と字幕の生成の失敗。
   const alerts = (
     <>
@@ -506,23 +515,6 @@ function Player({
       )}
     </>
   );
-  // info は、説明のカードの下に出す、端末に保存している間の進み具合と、インデックスの様子。
-  const info = (
-    <>
-      {saveSource !== null && <SaveOfflineProgress source={saveSource} />}
-      {indexing && (
-        <Text size="sm" c="dimmed" role="status">
-          {t('library.indexingStatus', { seconds: formatDuration(limit) })}
-        </Text>
-      )}
-      {file.index.writing && (
-        <Text size="sm" c="dimmed" role="status">
-          {t('library.writing')}
-        </Text>
-      )}
-    </>
-  );
-
   return (
     <VodPlayer
       source={{
@@ -538,7 +530,8 @@ function Player({
             : null,
         description:
           program === null ? null : { text: program.description, extended: program.extended },
-        details,
+        descriptionHeader,
+        descriptionFooter,
         menuItems,
         alerts,
         artwork: null,
@@ -604,7 +597,8 @@ function Player({
         recordingId: null,
         // スリープタイマーと「再生をやめる」のキーは、プレイヤーを閉じて、ファイルのあったフォルダへ戻る (#1426)。
         stop: backToFolder,
-        info,
+        // 端末に保存している間の進み具合は、説明のカードの下に出す。
+        info: saveSource !== null && <SaveOfflineProgress source={saveSource} />,
       }}
     >
       {/* 再生位置を、録画と同じく、ユーザーごとに保存する。 */}

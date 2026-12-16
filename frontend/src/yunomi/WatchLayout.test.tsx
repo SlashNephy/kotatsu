@@ -76,7 +76,7 @@ describe('WatchDescription', () => {
   test('説明も番組の詳細も空でも、再生元の情報があれば出し、開く操作は出さない (#2835)', () => {
     render(
       <MantineProvider env="test">
-        <WatchDescription text="" footer={<p>こたつの時間.m2ts</p>} />
+        <WatchDescription text="" header={<p>こたつの時間.m2ts</p>} />
       </MantineProvider>,
     );
 
@@ -108,15 +108,27 @@ describe('WatchDescription', () => {
         <WatchDescription
           text="都市伝説を回収する少年"
           extended={[{ heading: '出演者', text: '【声】こたつ' }]}
-          footer={<p>こたつの時間.m2ts</p>}
+          header={<p>こたつの時間.m2ts</p>}
+          footer={<p>まだ生成していません</p>}
         />
       </MantineProvider>,
     );
 
-    expect(screen.getByText('こたつの時間.m2ts')).toBeTruthy();
+    // 再生元の情報は、説明を挟んで先頭と下端に出す。
+    const texts = () => screen.getAllByText(/./, { selector: 'p' }).map((p) => p.textContent);
+    expect(texts()).toEqual([
+      'こたつの時間.m2ts',
+      '都市伝説を回収する少年',
+      'まだ生成していません',
+    ]);
     fireEvent.click(screen.getByRole('button', { name: 'もっと見る' }));
-    expect(screen.getByText('【声】こたつ')).toBeTruthy();
-    expect(screen.getByText('こたつの時間.m2ts')).toBeTruthy();
+    expect(texts()).toEqual([
+      'こたつの時間.m2ts',
+      '都市伝説を回収する少年',
+      '出演者',
+      '【声】こたつ',
+      'まだ生成していません',
+    ]);
   });
 });
 
