@@ -49,6 +49,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/lib/logring"
 	"github.com/SlashNephy/kotatsu/internal/lib/netactivity"
+	"github.com/SlashNephy/kotatsu/internal/lib/publicnet"
 	"github.com/SlashNephy/kotatsu/internal/query"
 	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
 	"github.com/SlashNephy/kotatsu/internal/usecase/animerecord"
@@ -465,6 +466,7 @@ func NewCommand(opts *Options) *cobra.Command {
 			ClusterMetrics: prometheus.NewRegistry(),
 			Clock:          opts.Clock,
 			Network:        netactivity.NewRecorder(opts.Clock),
+			PublicNetwork:  publicnet.NewGuard(opts.Logger.With(slog.String("component", "public_network"))),
 			InstanceID:     id.New(),
 			Jobs:           nil,
 			JobWorkers:     nil,

@@ -7,6 +7,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/netactivity"
+	"github.com/SlashNephy/kotatsu/internal/lib/publicnet"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
 	"github.com/SlashNephy/kotatsu/internal/usecase/oauth"
@@ -33,6 +34,10 @@ func networkOf(deps *Deps) *netactivity.Recorder {
 	return deps.Network
 }
 
+func publicNetworkOf(deps *Deps) *publicnet.Guard {
+	return deps.PublicNetwork
+}
+
 // newURLUsers は、署名付き URL を発行したユーザーを検索する部品を作る。DB に届かない間は、キャッシュした結果を使う (#1084)。
 func newURLUsers(pool *pgxpool.Pool, clk clock.Clock, logger *slog.Logger) *auth.URLUsers {
 	return auth.NewURLUsers(pool, clk, logger.With(slog.String("component", "stream")))
@@ -52,6 +57,6 @@ func newIPTVFeeds(pool *pgxpool.Pool, clk clock.Clock, recorder audit.Recorder) 
 }
 
 // newAuthorizationServer は、MCP のクライアントにトークンを発行する認可サーバーを作る (#963、設計書 9.9)。
-func newAuthorizationServer(pool *pgxpool.Pool, clk clock.Clock, network *netactivity.Recorder, recorder audit.Recorder) *oauth.Server {
-	return oauth.NewServer(pool, clk, oauth.NewFetcher(clk, network), recorder)
+func newAuthorizationServer(pool *pgxpool.Pool, clk clock.Clock, guard *publicnet.Guard, network *netactivity.Recorder, recorder audit.Recorder) *oauth.Server {
+	return oauth.NewServer(pool, clk, oauth.NewFetcher(clk, guard, network), recorder)
 }

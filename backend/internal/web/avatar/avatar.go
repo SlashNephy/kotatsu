@@ -60,13 +60,13 @@ type Handler struct {
 var _ http.Handler = new(Handler)
 
 // NewHandler は Handler を返す。issuer は、OIDC の issuer の URL。OIDC を使わなければ空にする。
-func NewHandler(pool *pgxpool.Pool, issuer string, logger *slog.Logger, recorder *netactivity.Recorder) *Handler {
+func NewHandler(pool *pgxpool.Pool, issuer string, guard *publicnet.Guard, logger *slog.Logger, recorder *netactivity.Recorder) *Handler {
 	issuerHost := ""
 	if u, err := url.Parse(issuer); err == nil {
 		issuerHost = u.Host
 	}
 	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	dialer := &net.Dialer{Timeout: fetchTimeout, Control: publicnet.Control}
+	dialer := &net.Dialer{Timeout: fetchTimeout, Control: guard.Control}
 
 	return &Handler{
 		queries: query.New(pool), logger: logger, issuerHost: issuerHost,
@@ -128,12 +128,12 @@ func (h *Handler) fetch(ctx context.Context, picture string) ([]byte, string, er
 	if h.issuerHost != "" && strings.EqualFold(u.Host, h.issuerHost) {
 		client = h.issuer
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody) //nolint:gosec // IdP の picture をプロキシするのが目的。接続先は publicnet.Control と issuer のホストに限り、リダイレクトに従わない (#778)。
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody) //nolint:gosec // IdP の picture をプロキシするのが目的。接続先は publicnet.Guard と issuer のホストに限り、リダイレクトに従わない (#778)。
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to build the request: %w", err)
 	}
 	req.Header.Set("Accept", "image/*")
-	resp, err := client.Do(req) //nolint:gosec // IdP の picture をプロキシするのが目的。接続先は publicnet.Control と issuer のホストに限り、リダイレクトに従わない (#778)。
+	resp, err := client.Do(req) //nolint:gosec // IdP の picture をプロキシするのが目的。接続先は publicnet.Guard と issuer のホストに限り、リダイレクトに従わない (#778)。
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to fetch the avatar: %w", err)
 	}

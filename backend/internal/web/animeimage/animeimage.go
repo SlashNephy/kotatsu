@@ -74,8 +74,8 @@ type Handler struct {
 var _ http.Handler = new(Handler)
 
 // NewHandler は Handler を返す。
-func NewHandler(pool *pgxpool.Pool, logger *slog.Logger, recorder *netactivity.Recorder) *Handler {
-	dialer := &net.Dialer{Timeout: fetchTimeout, Control: publicnet.Control}
+func NewHandler(pool *pgxpool.Pool, guard *publicnet.Guard, logger *slog.Logger, recorder *netactivity.Recorder) *Handler {
+	dialer := &net.Dialer{Timeout: fetchTimeout, Control: guard.Control}
 
 	return newHandler(pool, logger, netactivity.NewClient(recorder, netactivity.PurposeAnimeImage, netactivity.ClientOptions{
 		Transport:     &http.Transport{Proxy: nil, DialContext: dialer.DialContext, ForceAttemptHTTP2: true, TLSHandshakeTimeout: fetchTimeout},
@@ -88,7 +88,7 @@ func NewHandler(pool *pgxpool.Pool, logger *slog.Logger, recorder *netactivity.R
 const maxRedirects = 3
 
 // checkRedirect は、http か https への、maxRedirects 回までのリダイレクトだけをたどる。
-// 向け直した先への接続も、publicnet.Control でグローバルなアドレスに限るので、LAN の中へは向けられない。
+// 向け直した先への接続も、publicnet.Guard でグローバルなアドレスに限るので、LAN の中へは向けられない。
 func checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) > maxRedirects || (req.URL.Scheme != "https" && req.URL.Scheme != "http") {
 		return http.ErrUseLastResponse
@@ -184,13 +184,13 @@ func (h *Handler) fetch(ctx context.Context, imageURL string) (*image, error) {
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		return nil, errInvalidURL
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody) //nolint:gosec // 作品の画像をプロキシするのが目的。接続先は、リダイレクトの先も含めて publicnet.Control で許したグローバルなアドレスに限る (#1235)。
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody) //nolint:gosec // 作品の画像をプロキシするのが目的。接続先は、リダイレクトの先も含めて publicnet.Guard で許したグローバルなアドレスに限る (#1235)。
 	if err != nil {
 		return nil, fmt.Errorf("failed to build the request: %w", err)
 	}
 	req.Header.Set("Accept", "image/*")
 	req.Header.Set("User-Agent", buildinfo.UserAgent())
-	resp, err := h.client.Do(req) //nolint:gosec // 作品の画像をプロキシするのが目的。接続先は、リダイレクトの先も含めて publicnet.Control で許したグローバルなアドレスに限る (#1235)。
+	resp, err := h.client.Do(req) //nolint:gosec // 作品の画像をプロキシするのが目的。接続先は、リダイレクトの先も含めて publicnet.Guard で許したグローバルなアドレスに限る (#1235)。
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch the image: %w", err)
 	}

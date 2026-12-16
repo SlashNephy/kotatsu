@@ -374,7 +374,7 @@ func TestDeliverWorkerCancelsNonPublicEndpoint(t *testing.T) {
 	eventID := f.emit(t, domain.NotificationKindRecordingStarted, nil)
 
 	var cancel *rivertype.JobCancelError
-	err := f.deliver(t, webpush.NewHTTPClient(nil), subscriptionID, eventID)
+	err := f.deliver(t, webpush.NewHTTPClient(publicnet.NewGuard(slog.New(slog.DiscardHandler)), nil), subscriptionID, eventID)
 	require.ErrorAs(t, err, &cancel)
 	assert.Empty(t, requests)
 	// 送り先は capability URL なので、エラーにはホストまでしか残さない (#1016)。
@@ -391,7 +391,7 @@ func TestNewHTTPClientRefusesNonPublicAddresses(t *testing.T) {
 	t.Cleanup(server.Close)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL, nil)
 	require.NoError(t, err)
-	resp, err := webpush.NewHTTPClient(nil).Do(req)
+	resp, err := webpush.NewHTTPClient(publicnet.NewGuard(slog.New(slog.DiscardHandler)), nil).Do(req)
 	if resp != nil {
 		resp.Body.Close()
 	}
