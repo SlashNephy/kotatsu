@@ -49,7 +49,6 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/webhook"
 	"github.com/SlashNephy/kotatsu/internal/usecase/webpush"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/generated"
-	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
 
 const (
@@ -62,11 +61,6 @@ const (
 	// DefaultHeartbeatInterval は、heartbeat の subscription で時刻を送る間隔。
 	// リバースプロキシの無通信のタイムアウト (60 秒が多い) より短くする。
 	DefaultHeartbeatInterval = 30 * time.Second
-	// heavyFieldComplexity は、番組の検索や番組表のような重いフィールドの複雑度。DefaultMaxComplexity の中に 3 つまでしか並べられない。
-	heavyFieldComplexity = 300
-	// siteSearchListComplexity は、ヘッダーの検索 (siteSearch) で、ルールと予約を探すフィールドの複雑度。DefaultMaxComplexity の中に 13 個までしか並べられない。
-	// 画面は番組、録画、ルール、予約を 1 回でまとめて探すので、heavyFieldComplexity で数えると、画面のクエリが上限を超える。
-	siteSearchListComplexity = 75
 	// maxBodyBytes は、リクエストの本文の大きさの上限。
 	maxBodyBytes = 1 << 20
 )
@@ -311,54 +305,6 @@ func NewHandler(opts *Options) http.Handler {
 	}
 
 	return guard(handler)
-}
-
-// setComplexity は、重いフィールドの複雑度を決める (設計書 9.1)。
-// どのフィールドも 1 と数えると、エイリアスで並べて、1 回のリクエストで多数実行させられる (#541)。
-func setComplexity(c *generated.ComplexityRoot) {
-	// 番組の検索とルールのプレビューは、候補を照合し終えるまで最長 15 秒動くので、重く数える。
-	c.Query.SearchPrograms = func(childComplexity int, _ model.ProgramConditionsInput, _ *model.ArchiveRangeInput, _ int, _ *string) int {
-		return heavyFieldComplexity + childComplexity
-	}
-	c.Query.PreviewRule = func(childComplexity int, _ model.RuleInput, _ int, _ *string) int {
-		return heavyFieldComplexity + childComplexity
-	}
-	// 録画をキーワードや字幕の文で探すときは、番組の検索と同じ枠で、候補を照合し終えるまで動く (#2368)。
-	c.Query.Recordings = func(childComplexity int, _ int, _ *string, filter *model.RecordingFilter, _ model.RecordingOrder) int {
-		if searchesRecordingText(filter) {
-			return heavyFieldComplexity + childComplexity
-		}
-
-		return 1 + childComplexity
-	}
-	// 重複で見送った番組は、照合と同じ計算を、これから放送する番組の全体に走らせる (#2368)。
-	c.Query.SkippedDuplicates = func(childComplexity int) int {
-		return heavyFieldComplexity + childComplexity
-	}
-	// ライブラリの名前の検索は、ライブラリを最大 5 万件たどるか、Google Drive の API を呼ぶ (#2368)。
-	c.Query.LibrarySearch = func(childComplexity int, _, _, _ string) int {
-		return heavyFieldComplexity + childComplexity
-	}
-	// 番組表は、最長 8 日分の番組を読み、番組ごとに子のフィールドを解決する (#2368)。
-	c.Query.Guide = func(childComplexity int, _, _ time.Time, _ []string, _ *string) int {
-		return heavyFieldComplexity + childComplexity
-	}
-	// ヘッダーの検索の番組と録画は、searchPrograms とキーワードで探す recordings と同じ検索を走らせる。
-	searchField := func(childComplexity int, _ int) int {
-		return heavyFieldComplexity + childComplexity
-	}
-	c.SiteSearch.Programs = searchField
-	c.SiteSearch.Recordings = searchField
-	// ヘッダーの検索のライブラリは、保存先プールを除くライブラリのすべてで、librarySearch と同じ検索を走らせる (#2802)。
-	c.SiteSearch.LibraryFiles = searchField
-	// ヘッダーの検索のルールと予約は、first の件数によらず、一覧をまとめて読んでから語で絞り込む。
-	listField := func(childComplexity int, _ int) int {
-		return siteSearchListComplexity + childComplexity
-	}
-	c.SiteSearch.Rules = listField
-	c.SiteSearch.WatchRules = listField
-	c.SiteSearch.Reservations = listField
-	c.SiteSearch.WatchReservations = listField
 }
 
 // revalidateSubscriptions は、接続中の subscription (SSE) のセッションを、interval ごとに確認し直し、

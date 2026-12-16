@@ -148,7 +148,7 @@ func TestListTools(t *testing.T) {
 			names := make([]string, 0, len(result.Tools))
 			var search *mcp.Tool
 			for _, tool := range result.Tools {
-				if tool.Name == "search_programs" {
+				if tool.Name == toolSearchPrograms {
 					search = tool
 				}
 				names = append(names, tool.Name)
@@ -164,8 +164,8 @@ func TestListTools(t *testing.T) {
 			}
 			// キャッシュしやすいよう、決まった順 (名前の順) に返す。
 			assert.Equal(t, []string{
-				"create_reservation", "create_rule", "delete_reservation", "delete_rule", "get_reservation", "get_rule", "list_genres",
-				"list_reservations", "list_rules", "list_services", "search_programs", "search_recordings", "update_reservation", "update_rule",
+				"create_reservation", "create_rule", "delete_reservation", "delete_rule", toolGetReservation, toolGetRule, "list_genres",
+				toolListReservations, toolListRules, toolListServices, toolSearchPrograms, toolSearchRecordings, "update_reservation", "update_rule",
 			}, names)
 			require.NotNil(t, search)
 			schema, err := json.Marshal(search.InputSchema)
@@ -257,7 +257,7 @@ func TestCallToolErrors(t *testing.T) {
 
 			f := newFixture(t)
 			f.graphql.response = tt.response
-			result, err := f.connect(t, writeAccess, "").CallTool(t.Context(), &mcp.CallToolParams{Name: "list_rules", Arguments: map[string]any{}})
+			result, err := f.connect(t, writeAccess, "").CallTool(t.Context(), &mcp.CallToolParams{Name: toolListRules, Arguments: map[string]any{}})
 			require.NoError(t, err)
 			assert.True(t, result.IsError)
 			require.Len(t, result.Content, 1)
@@ -308,7 +308,7 @@ func TestAuthorization(t *testing.T) {
 		{name: "other audience", access: otherAccess, wantStatus: http.StatusUnauthorized, wantChallenge: `error="invalid_token"`},
 		{name: "read scope", access: readAccess, wantStatus: http.StatusForbidden, wantChallenge: `error="insufficient_scope", scope="mcp:write"`},
 		{
-			name: "forged Mcp-Name", access: readAccess, header: map[string]string{"Mcp-Name": "list_services", "Mcp-Method": "tools/call"},
+			name: "forged Mcp-Name", access: readAccess, header: map[string]string{"Mcp-Name": toolListServices, "Mcp-Method": "tools/call"},
 			wantStatus: http.StatusForbidden, wantChallenge: `error="insufficient_scope"`,
 		},
 	}

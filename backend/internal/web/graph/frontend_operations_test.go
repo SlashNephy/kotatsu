@@ -1,6 +1,7 @@
 package graph_test
 
 import (
+	"cmp"
 	"encoding/json"
 	"io/fs"
 	"os"
@@ -26,6 +27,7 @@ var relayOperationText = regexp.MustCompile(`"text": ("(?:[^"\\]|\\.)*")`)
 // TestFrontendOperationsFitLimits は、画面が送る操作が、どれもクエリの深さと複雑度の上限に収まることを確認する (設計書 9.1)。
 // 重いフィールドの複雑度を上げると、画面の操作が上限を超えて読めなくなるおそれがあるので、画面の生成物で確認する (#2368)。
 // 変数は、複雑度が最も高くなるように、入力のフィールドをすべて埋める (録画の絞り込みのキーワードなど)。
+// 一覧の件数 (first) は、画面の 1 ページの件数以上にする (#2825)。
 func TestFrontendOperationsFitLimits(t *testing.T) {
 	t.Parallel()
 
@@ -66,7 +68,7 @@ func TestFrontendOperationsFitLimits(t *testing.T) {
 			doc, errs := gqlparser.LoadQueryWithRules(schema, text, nil)
 			require.Empty(t, errs)
 			for _, op := range doc.Operations {
-				variables, err := validator.VariableValues(schema, op, worstCaseVariables(schema, op.VariableDefinitions))
+				variables, err := validator.VariableValues(schema, op, worstCaseVariables(schema, op))
 				require.NoError(t, err)
 				depth, fields := graph.MeasureOperation(op, doc.Fragments)
 				cost := complexity.Calculate(t.Context(), es, op, variables)
@@ -84,11 +86,28 @@ func TestFrontendOperationsFitLimits(t *testing.T) {
 	assert.Positive(t, operations)
 }
 
-// worstCaseVariables は、変数の定義 defs に、複雑度が最も高くなる値を入れる。入力の型は、省けるフィールドも埋める。
-func worstCaseVariables(schema *ast.Schema, defs ast.VariableDefinitionList) map[string]any {
-	variables := make(map[string]any, len(defs))
-	for _, def := range defs {
+// maxFrontendPageSize は、画面が一覧の件数の変数 first に渡す最大の件数。
+const maxFrontendPageSize = 100
+
+// smallPageSizes は、maxFrontendPageSize より少ない件数しか渡さない操作と、その最大の件数。どれも、1 回で複数の一覧を読む。
+// 画面の件数を増やすときは、ここも増やし、上限に収まることを確認する。
+func smallPageSizes() map[string]int {
+	return map[string]int{
+		"DashboardQuery":              20,
+		"findSiteSearchQuery":         10,
+		"HeaderSearchQuery":           10,
+		"SiteSearchLibraryFilesQuery": 10,
+	}
+}
+
+// worstCaseVariables は、操作 op の変数に、複雑度が最も高くなる値を入れる。入力の型は、省けるフィールドも埋める。
+func worstCaseVariables(schema *ast.Schema, op *ast.OperationDefinition) map[string]any {
+	variables := make(map[string]any, len(op.VariableDefinitions))
+	for _, def := range op.VariableDefinitions {
 		variables[def.Variable] = worstCaseValue(schema, def.Type, 0)
+		if def.Type.NamedType == "Int" {
+			variables[def.Variable] = cmp.Or(smallPageSizes()[op.Name], maxFrontendPageSize)
+		}
 	}
 
 	return variables
