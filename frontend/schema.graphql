@@ -1241,6 +1241,19 @@ type CaptureEdge {
   node: Capture!
 }
 """
+ユーザーが残したキャプチャの使用量 (#2826)。画像の内容と、撮った場面の情報は含まない。
+"""
+type CaptureUsage {
+  """
+  枚数。
+  """
+  count: Int!
+  """
+  画像の合計の大きさ (バイト)。
+  """
+  bytes: Int64!
+}
+"""
 物理チャンネルの TS をまるごと数秒受け取って調査した結果 (#830)。
 """
 type ChannelInspection {
@@ -7377,6 +7390,10 @@ type User implements Node {
   アイコンの画像の URL (#778)。IdP の picture をプロキシする。IdP が picture を返さないユーザーは null。
   """
   avatarUrl: String
+  """
+  残したキャプチャの使用量。管理者だけが読める。ほかのユーザーには null を返す。
+  """
+  captureUsage: CaptureUsage
 }
 """
 サーバー側でのトランスコード (kyusu) の映像のコーデック。

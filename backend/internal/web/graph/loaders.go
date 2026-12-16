@@ -58,6 +58,8 @@ type Loaders struct {
 	RecordingDramaEpisodes *dataloader.Loader[uuid.UUID, *drama.LinkedEpisode]
 	// JikkyoAccess は、ユーザーが実況を使えるかどうか (設計書 7.4)。一覧のサービスごとに引かず、リクエストにつき 1 度だけ読む。
 	JikkyoAccess *dataloader.Loader[uuid.UUID, domain.JikkyoAccess]
+	// CaptureUsages は、ユーザーが残したキャプチャの使用量 (#2826)。キャプチャのないユーザーでは 0 にする。
+	CaptureUsages *dataloader.Loader[uuid.UUID, query.CaptureUsage]
 	// CMReports は、録画ごとの、最後に見分け終えた CM の見分けの添え書き (#1508)。録画の一覧のマークに使う。見分けていなければ空。
 	CMReports *dataloader.Loader[uuid.UUID, cmdetect.Report]
 }
@@ -192,10 +194,27 @@ func newLoaders(db *pgxpool.Pool, q *query.Queries, clk clock.Clock, rules *rule
 		JikkyoAccess: newLoader(func(ctx context.Context, userIDs []uuid.UUID) ([]domain.JikkyoAccess, []error) {
 			return loadJikkyoAccess(ctx, q, userIDs)
 		}),
+		CaptureUsages: newLoader(func(ctx context.Context, userIDs []uuid.UUID) ([]query.CaptureUsage, []error) {
+			return loadCaptureUsages(ctx, q, userIDs)
+		}),
 		CMReports: newLoader(func(ctx context.Context, ids []uuid.UUID) ([]cmdetect.Report, []error) {
 			return loadCMReports(ctx, db, ids)
 		}),
 	}
+}
+
+// loadCaptureUsages は、ユーザー userIDs ごとの、キャプチャの使用量を返す (#2826)。
+func loadCaptureUsages(ctx context.Context, q *query.Queries, userIDs []uuid.UUID) ([]query.CaptureUsage, []error) {
+	byUser, err := q.CaptureUsages(ctx, userIDs)
+	if err != nil {
+		return failAll[query.CaptureUsage](len(userIDs), err)
+	}
+	usages := make([]query.CaptureUsage, 0, len(userIDs))
+	for _, userID := range userIDs {
+		usages = append(usages, byUser[userID])
+	}
+
+	return usages, make([]error, len(userIDs))
 }
 
 // loadCMReports は、録画 ids ごとの、最後に見分け終えた CM の見分けの添え書きを返す (#1508)。見分けていない録画は、空の添え書きにする。

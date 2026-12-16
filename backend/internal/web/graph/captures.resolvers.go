@@ -20,3 +20,8 @@ func (r *queryResolver) Captures(ctx context.Context, first int, after *string, 
 func (r *queryResolver) CapturesAvailable(ctx context.Context) (bool, error) {
 	return r.capturesAvailable(ctx)
 }
+
+// CaptureUsage is the resolver for the captureUsage field.
+func (r *userResolver) CaptureUsage(ctx context.Context, obj *model.User) (*model.CaptureUsage, error) {
+	return r.captureUsage(ctx, obj)
+}

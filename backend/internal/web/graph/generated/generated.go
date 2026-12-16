@@ -422,6 +422,11 @@ type ComplexityRoot struct {
 		Node   func(childComplexity int) int
 	}
 
+	CaptureUsage struct {
+		Bytes func(childComplexity int) int
+		Count func(childComplexity int) int
+	}
+
 	ChannelInspection struct {
 		Others            func(childComplexity int) int
 		Programs          func(childComplexity int) int
@@ -2110,13 +2115,14 @@ type ComplexityRoot struct {
 	}
 
 	User struct {
-		AvatarURL   func(childComplexity int) int
-		CreatedAt   func(childComplexity int) int
-		Disabled    func(childComplexity int) int
-		DisplayName func(childComplexity int) int
-		ID          func(childComplexity int) int
-		Role        func(childComplexity int) int
-		Username    func(childComplexity int) int
+		AvatarURL    func(childComplexity int) int
+		CaptureUsage func(childComplexity int) int
+		CreatedAt    func(childComplexity int) int
+		Disabled     func(childComplexity int) int
+		DisplayName  func(childComplexity int) int
+		ID           func(childComplexity int) int
+		Role         func(childComplexity int) int
+		Username     func(childComplexity int) int
 	}
 
 	ViewerEvent struct {
@@ -2509,6 +2515,7 @@ type TimeshiftProgramResolver interface {
 }
 type UserResolver interface {
 	AvatarURL(ctx context.Context, obj *model.User) (*string, error)
+	CaptureUsage(ctx context.Context, obj *model.User) (*model.CaptureUsage, error)
 }
 
 // endregion ************************** generated!.gotpl **************************
@@ -3888,6 +3895,19 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.CaptureEdge.Node(childComplexity), true
+
+	case "CaptureUsage.bytes":
+		if e.ComplexityRoot.CaptureUsage.Bytes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptureUsage.Bytes(childComplexity), true
+	case "CaptureUsage.count":
+		if e.ComplexityRoot.CaptureUsage.Count == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptureUsage.Count(childComplexity), true
 
 	case "ChannelInspection.others":
 		if e.ComplexityRoot.ChannelInspection.Others == nil {
@@ -11703,6 +11723,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.User.AvatarURL(childComplexity), true
+	case "User.captureUsage":
+		if e.ComplexityRoot.User.CaptureUsage == nil {
+			break
+		}
+
+		return e.ComplexityRoot.User.CaptureUsage(childComplexity), true
 	case "User.createdAt":
 		if e.ComplexityRoot.User.CreatedAt == nil {
 			break
@@ -13297,6 +13323,19 @@ type Capture {
   takenAt: Time!
   "画像の大きさ (バイト)。"
   size: Int64!
+}
+
+"ユーザーが残したキャプチャの使用量 (#2826)。画像の内容と、撮った場面の情報は含まない。"
+type CaptureUsage {
+  "枚数。"
+  count: Int!
+  "画像の合計の大きさ (バイト)。"
+  bytes: Int64!
+}
+
+extend type User {
+  "残したキャプチャの使用量。管理者だけが読める。ほかのユーザーには null を返す。"
+  captureUsage: CaptureUsage
 }
 
 type CaptureEdge {
@@ -18768,6 +18807,16 @@ func (ec *executionContext) childFields_CaptureEdge(ctx context.Context, field g
 	return nil, fmt.Errorf("no field named %q was found under type CaptureEdge", field.Name)
 }
 
+func (ec *executionContext) childFields_CaptureUsage(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "count":
+		return ec.fieldContext_CaptureUsage_count(ctx, field)
+	case "bytes":
+		return ec.fieldContext_CaptureUsage_bytes(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type CaptureUsage", field.Name)
+}
+
 func (ec *executionContext) childFields_ChannelInspection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "transportStreamId":
@@ -21652,6 +21701,8 @@ func (ec *executionContext) childFields_User(ctx context.Context, field graphql.
 		return ec.fieldContext_User_createdAt(ctx, field)
 	case "avatarUrl":
 		return ec.fieldContext_User_avatarUrl(ctx, field)
+	case "captureUsage":
+		return ec.fieldContext_User_captureUsage(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type User", field.Name)
 }
@@ -30078,6 +30129,52 @@ func (ec *executionContext) fieldContext_CaptureEdge_node(_ context.Context, fie
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _CaptureUsage_count(ctx context.Context, field graphql.CollectedField, obj *model.CaptureUsage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptureUsage_count(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Count, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptureUsage_count(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptureUsage", field, false, false, "Int")
+}
+
+func (ec *executionContext) _CaptureUsage_bytes(ctx context.Context, field graphql.CollectedField, obj *model.CaptureUsage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptureUsage_bytes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Bytes, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int64) graphql.Marshaler {
+			return ec.marshalNInt642int64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptureUsage_bytes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptureUsage", field, false, false, "Int64")
 }
 
 func (ec *executionContext) _ChannelInspection_transportStreamId(ctx context.Context, field graphql.CollectedField, obj *model.ChannelInspection) (ret graphql.Marshaler) {
@@ -62104,6 +62201,38 @@ func (ec *executionContext) fieldContext_User_avatarUrl(_ context.Context, field
 	return graphql.NewScalarFieldContext("User", field, true, true, "String")
 }
 
+func (ec *executionContext) _User_captureUsage(ctx context.Context, field graphql.CollectedField, obj *model.User) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_User_captureUsage(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.User().CaptureUsage(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.CaptureUsage) graphql.Marshaler {
+			return ec.marshalOCaptureUsage2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptureUsage(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_User_captureUsage(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "User",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CaptureUsage(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _ViewerEvent_dataChange(ctx context.Context, field graphql.CollectedField, obj *model.ViewerEvent) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -69855,6 +69984,44 @@ func (ec *executionContext) _CaptureEdge(ctx context.Context, sel ast.SelectionS
 			}
 		case "node":
 			out.Values[i] = ec._CaptureEdge_node(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var captureUsageImplementors = []string{"CaptureUsage"}
+
+func (ec *executionContext) _CaptureUsage(ctx context.Context, sel ast.SelectionSet, obj *model.CaptureUsage) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, captureUsageImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("CaptureUsage")
+		case "count":
+			out.Values[i] = ec._CaptureUsage_count(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "bytes":
+			out.Values[i] = ec._CaptureUsage_bytes(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -81102,6 +81269,12 @@ func (ec *executionContext) _User(ctx context.Context, sel ast.SelectionSet, obj
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._User_avatarUrl(ctx, field, obj)
 				})
+		case "captureUsage":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._User_captureUsage(ctx, field, obj)
+				})
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -87035,6 +87208,13 @@ func (ec *executionContext) unmarshalOCaptionSettingsInput2ᚖgithubᚗcomᚋSla
 	}
 	res, err := ec.unmarshalInputCaptionSettingsInput(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOCaptureUsage2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptureUsage(ctx context.Context, sel ast.SelectionSet, v *model.CaptureUsage) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._CaptureUsage(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalOCommentSettingsInput2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCommentSettingsInput(ctx context.Context, v any) (*model.CommentSettingsInput, error) {

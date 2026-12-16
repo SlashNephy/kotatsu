@@ -37,6 +37,12 @@ LIMIT @max_count;
 -- user_id のユーザーのキャプチャ id を消し、消した行を返す。ほかのユーザーのものは消さない。
 DELETE FROM captures WHERE id = @id AND user_id = @user_id RETURNING *;
 
+-- name: SumCapturesByUsers :many
+-- ユーザー user_ids ごとの、キャプチャの枚数と合計の大きさ。キャプチャのないユーザーは返さない。
+SELECT user_id, count(*) AS count, sum(size)::bigint AS bytes FROM captures
+WHERE user_id = ANY(@user_ids::uuid[])
+GROUP BY user_id;
+
 -- name: ListCaptureIDsOfUser :many
 -- ユーザーのキャプチャの ID。ユーザーを消すときに、画像の場所を知るのに使う (#1382)。
 SELECT id FROM captures WHERE user_id = @user_id;

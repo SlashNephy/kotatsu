@@ -1,6 +1,7 @@
 package capture_test
 
 import (
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -73,7 +74,7 @@ func newFixture(t *testing.T) *fixture {
 
 	return &fixture{
 		pool: pool, clock: clk, dataRoot: dataRoot, users: users, recordingID: recordingID,
-		captures: capture.New(kago.New(nil, nil).WithDataDir(dataRoot), clk, slog.New(slog.DiscardHandler), maxImageBytes),
+		captures: capture.New(kago.New(nil, func(string) (uint64, error) { return 1 << 40, nil }).WithDataDir(dataRoot), clk, slog.New(slog.DiscardHandler), maxImageBytes),
 	}
 }
 
@@ -194,6 +195,40 @@ func TestSaveRejects(t *testing.T) {
 			_, err := f.captures.Save(t.Context(), f.pool, f.users["alice"], upload)
 			require.ErrorIs(t, err, tt.want)
 			assert.Empty(t, f.files(t))
+		})
+	}
+}
+
+// TestSaveKeepsFreeSpace は、画像を書くとデータディレクトリの空き容量が MinFreeBytes を下回るなら、残さず、画像も書かないことを確認する (#2826)。
+// 空き容量を取得できない OS では、確認せずに残す。
+func TestSaveKeepsFreeSpace(t *testing.T) {
+	t.Parallel()
+
+	const needed = capture.MinFreeBytes + uint64(len(pngImage))
+	tests := []struct {
+		name      string
+		free      uint64
+		freeErr   error
+		wantErr   error
+		wantFiles int
+	}{
+		{name: "空きが足りる", free: needed, freeErr: nil, wantErr: nil, wantFiles: 1},
+		{name: "書くと空きが足りなくなる", free: needed - 1, freeErr: nil, wantErr: capture.ErrInsufficientStorage, wantFiles: 0},
+		{name: "空き容量を取得できない", free: 0, freeErr: errors.New("not supported"), wantErr: nil, wantFiles: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			store := kago.New(nil, func(string) (uint64, error) { return tt.free, tt.freeErr }).WithDataDir(f.dataRoot)
+			captures := capture.New(store, f.clock, slog.New(slog.DiscardHandler), maxImageBytes)
+			_, err := captures.Save(t.Context(), f.pool, f.users["alice"], f.upload())
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Len(t, f.files(t), tt.wantFiles)
+			listed, err := query.New(f.pool).ListCaptures(t.Context(), f.users["alice"], &query.CaptureListQuery{Keyword: "", Before: nil, Limit: 10})
+			require.NoError(t, err)
+			assert.Len(t, listed, tt.wantFiles)
 		})
 	}
 }

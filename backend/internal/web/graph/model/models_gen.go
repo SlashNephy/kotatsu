@@ -690,6 +690,14 @@ type CaptureEdge struct {
 	Node   *Capture `json:"node"`
 }
 
+// ユーザーが残したキャプチャの使用量 (#2826)。画像の内容と、撮った場面の情報は含まない。
+type CaptureUsage struct {
+	// 枚数。
+	Count int `json:"count"`
+	// 画像の合計の大きさ (バイト)。
+	Bytes int64 `json:"bytes"`
+}
+
 // 物理チャンネルの TS をまるごと数秒受け取って調査した結果 (#830)。
 type ChannelInspection struct {
 	// PAT の transport_stream_id。PAT を受け取れなければ null。
@@ -3039,6 +3047,8 @@ type User struct {
 	CreatedAt time.Time `json:"createdAt"`
 	// アイコンの画像の URL (#778)。IdP の picture をプロキシする。IdP が picture を返さないユーザーは null。
 	AvatarURL *string `json:"avatarUrl,omitempty"`
+	// 残したキャプチャの使用量。管理者だけが読める。ほかのユーザーには null を返す。
+	CaptureUsage *CaptureUsage `json:"captureUsage,omitempty"`
 }
 
 func (User) IsNode() {}

@@ -14,7 +14,7 @@ import {
 } from './capture';
 import { noCrop, type Crop } from './crop';
 import { useCaptureFileNameTemplate } from './captureFileNameTemplate';
-import { uploadCapture } from '../captures/upload';
+import { CaptureStorageFullError, uploadCapture } from '../captures/upload';
 import { ControlButton, playerControlsClasses } from './PlayerControls';
 import classes from './TsPlayer.module.css';
 import type { useDocumentPictureInPicture } from './useDocumentPictureInPicture';
@@ -115,9 +115,15 @@ export function useCapture({
           recordingId,
           position: at,
           caption: text,
-        }).catch(() => {
+        }).catch((caught: unknown) => {
           uploadFailed = true;
-          notify(t('player.captureUploadError'));
+          notify(
+            t(
+              caught instanceof CaptureStorageFullError
+                ? 'player.captureStorageFull'
+                : 'player.captureUploadError',
+            ),
+          );
         });
       }
       if (action === 'save') {

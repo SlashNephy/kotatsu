@@ -367,6 +367,11 @@ func (s *Store) RemoveSegmentDir(fileID uuid.UUID) error {
 	return nil
 }
 
+// DataDirFreeSpace は、データディレクトリの空き容量 (バイト) を返す。データディレクトリを設定していなければ ErrPoolNotMounted を返す。
+func (s *Store) DataDirFreeSpace() (uint64, error) {
+	return s.PoolFreeSpace(DataPoolID)
+}
+
 // PoolFreeSpace は、プール poolID の空き容量 (バイト) を返す。
 func (s *Store) PoolFreeSpace(poolID string) (uint64, error) {
 	mount, ok := s.mounts[poolID]

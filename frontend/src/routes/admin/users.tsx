@@ -19,7 +19,7 @@ import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { useDataChanges } from '../../changes/DataChanges';
 import { AdminPage } from '../../admin/AdminPage';
 import { authApi, type OIDCStatus } from '../../auth/api';
-import { PasswordStrength, usePasswordStrength } from '../../futon';
+import { formatBytes, PasswordStrength, usePasswordStrength, zonedFormat } from '../../futon';
 import { AutoSaveSelect, AutoSaveTextInput } from '../../settings/AutoSaveFields';
 import { notifySaved, useSaveNotice } from '../../settings/saveNotice';
 import { useAutoSave } from '../../settings/useAutoSave';
@@ -36,7 +36,6 @@ import type {
   UpdateUserInput,
   usersUpdateMutation,
 } from './__generated__/usersUpdateMutation.graphql';
-import { zonedFormat } from '../../futon';
 
 const oidcDisabled: OIDCStatus = { enabled: false, displayName: '', linked: false };
 const path = '/admin/users';
@@ -79,6 +78,10 @@ const query = graphql`
       role
       disabled
       createdAt
+      captureUsage {
+        count
+        bytes
+      }
     }
     secondFactors {
       totp
@@ -247,6 +250,7 @@ type UserItem = {
   role: Role;
   disabled: boolean;
   createdAt: string;
+  captureUsage: { readonly count: number; readonly bytes: number } | null | undefined;
 };
 
 function useRoleOptions() {
@@ -337,6 +341,14 @@ function UserRow({
           <Text size="xs" c="dimmed">
             {t('admin.users.createdAt', { at: dateFormat.format(Date.parse(user.createdAt)) })}
           </Text>
+          {user.captureUsage != null && user.captureUsage.count > 0 && (
+            <Text size="xs" c="dimmed">
+              {t('admin.users.captureUsage', {
+                count: user.captureUsage.count,
+                size: formatBytes(user.captureUsage.bytes),
+              })}
+            </Text>
+          )}
         </Stack>
         {mode === 'view' && (
           <Group gap="xs" justify="flex-end" flex="none" maw="60%">

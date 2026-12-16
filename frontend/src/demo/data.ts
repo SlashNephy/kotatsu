@@ -84,6 +84,7 @@ const demoUser = {
   disabled: false,
   createdAt: '2026-10-01T00:00:00Z',
   avatarUrl: null,
+  captureUsage: null,
 };
 
 // paginate は、items を、after (前のページの最後の cursor) の次から first 件だけの connection にする。

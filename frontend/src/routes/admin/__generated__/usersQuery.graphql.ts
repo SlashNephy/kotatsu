@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<e9b079cdfa55d7fde7c4511a77cbfdbb>>
+ * @generated SignedSource<<c168b9308b3e5d6e3e32f28c52bebb5d>>
  * @lightSyntaxTransform
  */
 
@@ -19,6 +19,10 @@ export type usersQuery$data = {
     readonly totp: boolean;
   };
   readonly users: ReadonlyArray<{
+    readonly captureUsage: {
+      readonly bytes: number;
+      readonly count: number;
+    } | null | undefined;
     readonly createdAt: string;
     readonly disabled: boolean;
     readonly displayName: string;
@@ -100,6 +104,31 @@ v2 = [
         "kind": "ScalarField",
         "name": "createdAt",
         "storageKey": null
+      },
+      {
+        "alias": null,
+        "args": null,
+        "concreteType": "CaptureUsage",
+        "kind": "LinkedField",
+        "name": "captureUsage",
+        "plural": false,
+        "selections": [
+          {
+            "alias": null,
+            "args": null,
+            "kind": "ScalarField",
+            "name": "count",
+            "storageKey": null
+          },
+          {
+            "alias": null,
+            "args": null,
+            "kind": "ScalarField",
+            "name": "bytes",
+            "storageKey": null
+          }
+        ],
+        "storageKey": null
       }
     ],
     "storageKey": null
@@ -158,16 +187,16 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "cacheID": "2a0a7deadd6fa28ba0c10b0063758be9",
+    "cacheID": "d1f7ce63f9696612744a75b21a05f95d",
     "id": null,
     "metadata": {},
     "name": "usersQuery",
     "operationKind": "query",
-    "text": "query usersQuery {\n  viewer {\n    id\n  }\n  users {\n    id\n    username\n    displayName\n    role\n    disabled\n    createdAt\n  }\n  secondFactors {\n    totp\n    remainingRecoveryCodes\n  }\n  passkeys {\n    id\n  }\n}\n"
+    "text": "query usersQuery {\n  viewer {\n    id\n  }\n  users {\n    id\n    username\n    displayName\n    role\n    disabled\n    createdAt\n    captureUsage {\n      count\n      bytes\n    }\n  }\n  secondFactors {\n    totp\n    remainingRecoveryCodes\n  }\n  passkeys {\n    id\n  }\n}\n"
   }
 };
 })();
 
-(node as any).hash = "6040c9331a432aeaee088215e2fc1857";
+(node as any).hash = "97b7ce98280893f42379dd99382d53f4";
 
 export default node;

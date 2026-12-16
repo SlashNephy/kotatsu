@@ -47,7 +47,7 @@ type capturesResult struct {
 func saveCapture(t *testing.T, f *fixture, dataDir string, userID uuid.UUID, serviceName string) uuid.UUID {
 	t.Helper()
 
-	saved, err := capture.New(kago.New(nil, nil).WithDataDir(dataDir), f.clock, slog.New(slog.DiscardHandler), 0).
+	saved, err := capture.New(kago.New(nil, func(string) (uint64, error) { return 1 << 40, nil }).WithDataDir(dataDir), f.clock, slog.New(slog.DiscardHandler), 0).
 		Save(t.Context(), f.pool, userID, &capture.Upload{
 			ServiceName: serviceName, ProgramName: new("ニュース"), Caption: nil, RecordingID: nil, Position: nil,
 			BroadcastAt: f.clock.Now(), TakenAt: f.clock.Now(), Image: []byte("\x89PNG\r\n\x1a\nimage"),
@@ -137,4 +137,43 @@ func TestCapturesAvailable(t *testing.T) {
 			assert.Equal(t, tt.want, got.CapturesAvailable)
 		})
 	}
+}
+
+// TestCaptureUsage は、管理者だけが、ユーザーごとのキャプチャの枚数と合計の大きさを読めることを確認する (#2826)。
+func TestCaptureUsage(t *testing.T) {
+	t.Parallel()
+
+	type usage struct {
+		Count int   `json:"count"`
+		Bytes int64 `json:"bytes"`
+	}
+	dataDir := t.TempDir()
+	f := newFixture(t, &graph.Options{DataDir: dataDir})
+	saveCapture(t, f, dataDir, f.userID, "こたつテスト1")
+	saveCapture(t, f, dataDir, f.userID, "ＮＨＫ総合")
+	admin := f.as(t, adminName, domain.RoleAdmin)
+
+	var mine struct {
+		Viewer struct {
+			CaptureUsage *usage `json:"captureUsage"`
+		} `json:"viewer"`
+	}
+	require.Empty(t, f.query(t, `{ viewer { captureUsage { count bytes } } }`, nil, &mine))
+	assert.Nil(t, mine.Viewer.CaptureUsage, "only administrators can see the usage")
+
+	var listed struct {
+		Users []struct {
+			ID           string `json:"id"`
+			CaptureUsage *usage `json:"captureUsage"`
+		} `json:"users"`
+	}
+	require.Empty(t, admin.query(t, `{ users { id captureUsage { count bytes } } }`, nil, &listed))
+	got := map[string]*usage{}
+	for _, user := range listed.Users {
+		got[user.ID] = user.CaptureUsage
+	}
+	assert.Equal(t, map[string]*usage{
+		graph.GlobalID("User", f.userID.String()):     {Count: 2, Bytes: 2 * int64(len("\x89PNG\r\n\x1a\nimage"))},
+		graph.GlobalID("User", admin.userID.String()): {Count: 0, Bytes: 0},
+	}, got)
 }
