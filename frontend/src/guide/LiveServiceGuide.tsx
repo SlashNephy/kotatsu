@@ -5,7 +5,15 @@ import { graphql } from 'react-relay';
 
 import { useDataChanges } from '../changes/DataChanges';
 import type { ChangeChannel } from '../changes/dataChanges';
-import { nextWakeAt, ProgramTitle, toHalfWidth, useWakeAt, zonedFormat } from '../futon';
+import {
+  ErrorBoundary,
+  nextWakeAt,
+  ProgramTitle,
+  toHalfWidth,
+  useWakeAt,
+  zonedFormat,
+} from '../futon';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import type { LiveServiceGuideQuery } from './__generated__/LiveServiceGuideQuery.graphql';
 import { genreBackground, useGuideAppearance } from './appearance';
@@ -39,6 +47,7 @@ function guideRange(now: number): Range {
 // LiveServiceGuide は、ライブ視聴の画面の右のカラムの枠に置く、見ているサービスの番組表 (設計書 7.4)。
 // 放送中の番組から先の 24 時間を、時刻の順に縦に並べる。押すと、番組表と同じく番組の詳細を開き、そこから予約できる。
 // 時間帯は待たない親で決める。読み込みの間も映像を先に出す。
+// 読み込めなくても映像を消さないよう、失敗は枠の中に示す (#2814)。
 export function LiveServiceGuide({
   serviceId,
   height,
@@ -55,21 +64,26 @@ export function LiveServiceGuide({
 
   return (
     <>
-      <Suspense
-        fallback={
-          <Center h={height}>
-            <Loader size="sm" />
-          </Center>
-        }
+      <ErrorBoundary
+        resetKey={serviceId}
+        fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}
       >
-        <ServiceGuide
-          serviceId={serviceId}
-          range={range}
-          height={height}
-          onExpire={refresh}
-          onSelect={setOpened}
-        />
-      </Suspense>
+        <Suspense
+          fallback={
+            <Center h={height}>
+              <Loader size="sm" />
+            </Center>
+          }
+        >
+          <ServiceGuide
+            serviceId={serviceId}
+            range={range}
+            height={height}
+            onExpire={refresh}
+            onSelect={setOpened}
+          />
+        </Suspense>
+      </ErrorBoundary>
       {/* 映像を見ながら選ぶので、詳細を開いても背景を暗くしない。 */}
       <ProgramDetail programId={opened} onClose={() => setOpened(undefined)} dimmed={false} />
     </>

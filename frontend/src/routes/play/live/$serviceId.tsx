@@ -1,12 +1,14 @@
-import { Alert, Anchor } from '@mantine/core';
+import { Alert } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { startTransition, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
+import { LoadErrorAlert } from '../../../relay/LoadErrorAlert';
+import { useBackgroundRefetch } from '../../../relay/useBackgroundRefetch';
 import { useLazyLoadQuery } from '../../../relay/useLazyLoadQuery';
 
 import { ErrorBoundary, PageLoader, PageBreadcrumbs } from '../../../futon';
-import { graphQLErrorDetails, isUnauthenticated } from '../../../relay/environment';
+import { graphQLErrorDetails } from '../../../relay/environment';
 import type { ServiceIdLiveQuery } from './__generated__/ServiceIdLiveQuery.graphql';
 import type { ServiceIdRecordingsQuery } from './__generated__/ServiceIdRecordingsQuery.graphql';
 import { useHostedWatch, useWatchMini } from '../../../yunomi/WatchHost';
@@ -39,6 +41,86 @@ const recordingsQuery = graphql`
   }
 `;
 
+// liveQuery は、ライブ視聴の画面が読む、サービスと放送中の番組。番組が変わったときなどに、裏でも読み直す (#2814)。
+const liveQuery = graphql`
+  query ServiceIdLiveQuery($id: ID!, $from: Time!, $to: Time!) {
+    node(id: $id) {
+      __typename
+      ... on Service {
+        name
+        logoUrl
+        streamUrl
+        videoFormat
+        jikkyoChannelId
+        jikkyo {
+          id
+          name
+        }
+        # タイムシフトのバッファにある番組の一覧を、メニューから開けるかを知る (設計書 5.7)。
+        timeshiftPrograms {
+          startAt
+        }
+        # タイムシフトのバッファの範囲。ライブ視聴から、過去へシークするのに使う (設計書 5.7)。
+        timeshiftBuffer {
+          from
+          gaps {
+            from
+            to
+          }
+          streamUrl
+          hlsUrl
+        }
+      }
+    }
+    guide(from: $from, to: $to, services: [$id]) {
+      programs {
+        id
+        name
+        description
+        extended {
+          heading
+          text
+        }
+        startAt
+        endAt
+        endUndecided
+        audios {
+          componentType
+          languages
+          samplingRate
+        }
+      }
+    }
+    transcoding {
+      available
+      presets {
+        name
+        codec
+        passthrough
+        videoBitrate
+      }
+    }
+    # データ放送の文書の双方向の通信を、tenban に中継させるか (#501)。
+    systemSettings {
+      dataBroadcastIpEnabled
+      # 外部プレイヤー用の URL は、管理者が有効にしているときだけ発行できる (#1755)。
+      externalPlayerUrlsEnabled
+      # 視聴している間だけ録るなら、バッファができるのを待って読み直す (#1408)。
+      timeshiftWhileWatching
+    }
+    # OS のメディア操作の前と次で移る局と、データ放送の選局で移る先を検索する、番組表と同じ並びのサービス (#493、#440)。
+    services {
+      id
+      name
+      networkId
+      serviceId
+      channelType {
+        type
+      }
+    }
+  }
+`;
+
 // LiveServicePage は、サービスをライブ視聴する画面。ブラウザの中で変換するか、kyusu の HLS で再生する (設計書 7.1)。
 // 画面は、アプリのルート要素に描く (#1602)。
 function LiveServicePage() {
@@ -54,8 +136,6 @@ function LiveServiceWatch({ serviceId }: { serviceId: string }) {
   const mini = useWatchMini();
   // 放送中の番組を出すので、画面を開いた時刻を、待たない親で決める。
   const [range, setRange] = useState(() => liveRange(Date.now()));
-  // 番組が終わったら、次の番組を読み直す。読み直す間も、再生は続ける。
-  const refresh = () => startTransition(() => setRange(liveRange(Date.now())));
 
   return (
     <WatchPage
@@ -73,32 +153,27 @@ function LiveServiceWatch({ serviceId }: { serviceId: string }) {
       {/* 同じルートのまま別のサービスへ移ったときは、前のサービスのエラーを残さず読み直す (#1453)。 */}
       <ErrorBoundary
         resetKey={serviceId}
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
+        fallback={(error, retry) =>
+          graphQLErrorDetails(error).code === 'NOT_FOUND' ? (
+            <Alert color="amber">{t('live.notFound')}</Alert>
           ) : (
-            <Alert color="amber">
-              {graphQLErrorDetails(error).code === 'NOT_FOUND'
-                ? t('live.notFound')
-                : t('viewer.error')}
-            </Alert>
+            <LoadErrorAlert error={error} retry={retry} />
           )
         }
       >
         <Suspense fallback={<PageLoader />}>
-          <Live key={serviceId} serviceId={serviceId} range={range} onProgramEnd={refresh} />
+          <Live key={serviceId} serviceId={serviceId} range={range} onRange={setRange} />
         </Suspense>
       </ErrorBoundary>
     </WatchPage>
   );
 }
 
+// LiveRange は、番組を読む時間帯。now は、それを決めた時刻。
+type LiveRange = { now: number; from: string; to: string };
+
 // liveRange は、now から、次の番組まで読める時間帯。放送中の番組と、その次の番組を取得するのに使う (#438)。
-function liveRange(now: number): { now: number; from: string; to: string } {
+function liveRange(now: number): LiveRange {
   return {
     now,
     from: new Date(now).toISOString(),
@@ -113,94 +188,28 @@ const liveLookahead = 6 * 3_600_000;
 function Live({
   serviceId,
   range,
-  onProgramEnd,
+  onRange,
 }: {
   serviceId: string;
-  range: { now: number; from: string; to: string };
-  onProgramEnd: () => void;
+  range: LiveRange;
+  // onRange は、読み直した時間帯を渡す。
+  onRange: (range: LiveRange) => void;
 }) {
   const environment = useRelayEnvironment();
-  const data = useLazyLoadQuery<ServiceIdLiveQuery>(
-    graphql`
-      query ServiceIdLiveQuery($id: ID!, $from: Time!, $to: Time!) {
-        node(id: $id) {
-          __typename
-          ... on Service {
-            name
-            logoUrl
-            streamUrl
-            videoFormat
-            jikkyoChannelId
-            jikkyo {
-              id
-              name
-            }
-            # タイムシフトのバッファにある番組の一覧を、メニューから開けるかを知る (設計書 5.7)。
-            timeshiftPrograms {
-              startAt
-            }
-            # タイムシフトのバッファの範囲。ライブ視聴から、過去へシークするのに使う (設計書 5.7)。
-            timeshiftBuffer {
-              from
-              gaps {
-                from
-                to
-              }
-              streamUrl
-              hlsUrl
-            }
-          }
-        }
-        guide(from: $from, to: $to, services: [$id]) {
-          programs {
-            id
-            name
-            description
-            extended {
-              heading
-              text
-            }
-            startAt
-            endAt
-            endUndecided
-            audios {
-              componentType
-              languages
-              samplingRate
-            }
-          }
-        }
-        transcoding {
-          available
-          presets {
-            name
-            codec
-            passthrough
-            videoBitrate
-          }
-        }
-        # データ放送の文書の双方向の通信を、tenban に中継させるか (#501)。
-        systemSettings {
-          dataBroadcastIpEnabled
-          # 外部プレイヤー用の URL は、管理者が有効にしているときだけ発行できる (#1755)。
-          externalPlayerUrlsEnabled
-          # 視聴している間だけ録るなら、バッファができるのを待って読み直す (#1408)。
-          timeshiftWhileWatching
-        }
-        # OS のメディア操作の前と次で移る局と、データ放送の選局で移る先を検索する、番組表と同じ並びのサービス (#493、#440)。
-        services {
-          id
-          name
-          networkId
-          serviceId
-          channelType {
-            type
-          }
-        }
-      }
-    `,
-    { id: serviceId, from: range.from, to: range.to },
-  );
+  const data = useLazyLoadQuery<ServiceIdLiveQuery>(liveQuery, {
+    id: serviceId,
+    from: range.from,
+    to: range.to,
+  });
+  // 番組が終わったら、次の番組を読み直す。読み直す間も、読み直せないとき (サーバーの更新の間など) も、再生は続ける (#2814)。
+  const refresh = useBackgroundRefetch<ServiceIdLiveQuery>(liveQuery, () => {
+    const next = liveRange(Date.now());
+
+    return {
+      variables: { id: serviceId, from: next.from, to: next.to },
+      onLoaded: () => startTransition(() => onRange(next)),
+    };
+  });
 
   return (
     <LivePlayer
@@ -208,7 +217,7 @@ function Live({
         serviceId,
         data,
         range,
-        onProgramEnd,
+        onProgramEnd: refresh,
         // 切れたときに、チューナーを使っている録画を、理由として示すために読む。
         fetchRecordings: () =>
           fetchQuery<ServiceIdRecordingsQuery>(
