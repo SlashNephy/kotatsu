@@ -1,4 +1,4 @@
-import { Select } from '@mantine/core';
+import { SegmentedControl, Select } from '@mantine/core';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -25,13 +25,8 @@ export function autoCaptionPositions(
   }));
 }
 
-// autoCaptionAt は、再生の位置 position (秒) に出す字幕を返す。なければ null。captions は始まりの順に並べたもの。
-// 重なっていれば、後に始まったものを出す。
-export function autoCaptionAt(
-  captions: readonly AutoCaption[],
-  position: number,
-): AutoCaption | null {
-  // position より後に始まる最初の字幕を探し、その前から遡る。
+// startedAutoCaptions は、再生の位置 position (秒) までに始まった字幕の数を返す。captions は始まりの順に並べたもの。
+export function startedAutoCaptions(captions: readonly AutoCaption[], position: number): number {
   let low = 0;
   let high = captions.length;
   while (low < high) {
@@ -42,7 +37,18 @@ export function autoCaptionAt(
       high = middle;
     }
   }
-  for (let i = low - 1; i >= 0; i--) {
+
+  return low;
+}
+
+// autoCaptionAt は、再生の位置 position (秒) に出す字幕を返す。なければ null。captions は始まりの順に並べたもの。
+// 重なっていれば、後に始まったものを出す。
+export function autoCaptionAt(
+  captions: readonly AutoCaption[],
+  position: number,
+): AutoCaption | null {
+  // position までに始まった最後の字幕から遡る。
+  for (let i = startedAutoCaptions(captions, position) - 1; i >= 0; i--) {
     const caption = captions[i];
     if (caption === undefined) {
       break;
@@ -158,6 +164,32 @@ export function CaptionTrackSelect({
           onChange(next);
         }
       }}
+    />
+  );
+}
+
+// CaptionTrackControl は、出す字幕の種類を、字幕の履歴の上で切り替えるボタンの並び (#2835)。
+// 全画面では字幕の履歴が見えないので、設定のメニュー (CaptionTrackSelect) からも同じものを選べる。
+export function CaptionTrackControl({
+  value,
+  onChange,
+}: {
+  value: CaptionTrack;
+  onChange: (value: CaptionTrack) => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <SegmentedControl
+      size="xs"
+      fullWidth
+      aria-label={t('player.autoCaptions.track')}
+      data={[
+        { value: 'broadcast', label: t('player.autoCaptions.broadcast') },
+        { value: 'auto', label: t('player.autoCaptions.auto') },
+      ]}
+      value={value}
+      onChange={onChange}
     />
   );
 }

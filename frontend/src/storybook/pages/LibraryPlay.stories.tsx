@@ -3,7 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { screen, userEvent } from 'storybook/test';
 
 import { demoStreamURL } from '../../demo/streamURL';
-import { AutoCaptionsFooter, type AutoCaptionsValue } from '../../recordings/AutoCaptions';
+import { AutoCaptionsHeader, type AutoCaptionsValue } from '../../recordings/AutoCaptions';
 import { asViewer, merge, minutesAgo, withStorage } from '../conditions';
 import { withFakeStorage, withSaveError, withSaving } from '../offlineStorage';
 import { failing, failingWith, PageStory } from '../PageStory';
@@ -117,7 +117,7 @@ export const Writing: Story = {
   },
 };
 
-// 字幕の枠の下端に出す、自動生成の字幕の状態 (部品だけを、枠と同じ幅ですべて並べる)。
+// 字幕の枠の上端に出す、自動生成の字幕の状態 (部品だけを、枠と同じ幅ですべて並べる)。
 export const CaptionsStates: Story = {
   render: () => (
     <Stack p="md" w={400}>
@@ -135,7 +135,7 @@ export const CaptionsStates: Story = {
         captionsStatus({ state: 'NOT_CONFIGURED' }),
       ].map((status) => (
         <Paper key={status.state} withBorder p="xs">
-          <AutoCaptionsFooter
+          <AutoCaptionsHeader
             status={status}
             settingsLink={<Anchor size="sm">録画の既定値の画面でモデルを置く</Anchor>}
             onGenerate={() => {}}
@@ -144,6 +144,23 @@ export const CaptionsStates: Story = {
       ))}
     </Stack>
   ),
+};
+
+// 字幕を生成し終えたとき。放送の字幕と切り替えるボタンを出す。
+export const CaptionsGenerated: Story = {
+  args: {
+    overrides: file({
+      autoCaptions: [
+        { startSeconds: 0, endSeconds: 4, text: 'こたつ山のふもとから、けさの様子をお伝えします' },
+      ],
+      autoCaptionsStatus: captionsStatus({
+        state: 'GENERATED',
+        count: 1,
+        generatedAt: minutesAgo(30),
+        model: 'whisper-small',
+      }),
+    }),
+  },
 };
 
 // 視聴だけのユーザーには、字幕を生成するボタンを出さない。

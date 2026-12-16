@@ -16,7 +16,7 @@ import { cmMergeGap, cmSectionAt, mergeCmSections } from '../../yunomi/cmSkip';
 import { SaveOfflineError, SaveOfflineProgress, useSaveOffline } from '../../offline/SaveOffline';
 import type { SaveSource } from '../../offline/store';
 import {
-  AutoCaptionsFooter,
+  AutoCaptionsHeader,
   autoCaptionsActive,
   captionModelsAnchor,
 } from '../../recordings/AutoCaptions';
@@ -459,11 +459,11 @@ function Player({
       )}
     </>
   );
-  // captionsFooter は、字幕の履歴の下端に出す、自動生成の字幕の状態と生成のボタン (設計書 5.8)。
+  // captionsHeader は、字幕の履歴の上に出す、自動生成の字幕の状態と生成のボタン (設計書 5.8)。
   // 音声を取り出すサービスが分からないファイルには作れないので、出さない。
-  const captionsFooter =
+  const captionsHeader =
     broadcast === null ? undefined : (
-      <AutoCaptionsFooter
+      <AutoCaptionsHeader
         status={file.autoCaptionsStatus}
         settingsLink={
           // モデルを置けるのは管理者だけなので、録画の詳細と同じく、管理者にだけ、置く画面へのリンクを出す。
@@ -505,7 +505,7 @@ function Player({
         description:
           program === null ? null : { text: program.description, extended: program.extended },
         descriptionHeader,
-        captionsFooter,
+        captionsHeader,
         menuItems,
         // 端末への保存の失敗は、説明のカードの上に出す。
         alerts: saveSource !== null && <SaveOfflineError source={saveSource} />,

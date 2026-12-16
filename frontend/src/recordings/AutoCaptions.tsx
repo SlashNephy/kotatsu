@@ -136,9 +136,9 @@ export function AutoCaptionsStatus({
   );
 }
 
-// AutoCaptionsFooter は、再生の画面の字幕の枠の下端に出す、自動生成の字幕の状態と、生成を頼むボタン (#2835)。
+// AutoCaptionsHeader は、再生の画面の字幕の枠の上端に出す、自動生成の字幕の状態と、生成を頼むボタン (#2835)。
 // 視聴者には、onGenerate を渡さず、状態だけを出す。待っている間と生成している間は、ボタンを出さない。
-export function AutoCaptionsFooter({
+export function AutoCaptionsHeader({
   status,
   settingsLink,
   onGenerate,

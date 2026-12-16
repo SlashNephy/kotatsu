@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import '../i18n';
 import {
-  AutoCaptionsFooter,
+  AutoCaptionsHeader,
   AutoCaptionsStatus,
   autoCaptionsActive,
   type AutoCaptionsValue,
@@ -138,7 +138,7 @@ describe('autoCaptionsActive', () => {
   });
 });
 
-describe('AutoCaptionsFooter', () => {
+describe('AutoCaptionsHeader', () => {
   const status = (patch: Partial<AutoCaptionsValue>): AutoCaptionsValue => ({
     state: 'NOT_GENERATED',
     generatedAt: null,
@@ -147,10 +147,10 @@ describe('AutoCaptionsFooter', () => {
     progress: null,
     ...patch,
   });
-  const renderFooter = (value: AutoCaptionsValue, onGenerate?: () => void) =>
+  const renderHeader = (value: AutoCaptionsValue, onGenerate?: () => void) =>
     render(
       <MantineProvider env="test">
-        <AutoCaptionsFooter status={value} onGenerate={onGenerate} />
+        <AutoCaptionsHeader status={value} onGenerate={onGenerate} />
       </MantineProvider>,
     );
 
@@ -173,20 +173,20 @@ describe('AutoCaptionsFooter', () => {
     },
   ])('$name', ({ value, button }) => {
     const onGenerate = vi.fn();
-    renderFooter(value, onGenerate);
+    renderHeader(value, onGenerate);
     fireEvent.click(screen.getByRole('button', { name: button }));
 
     expect(onGenerate).toHaveBeenCalledOnce();
   });
 
   test.each(['QUEUED', 'RUNNING'] as const)('%s の間は、生成を頼ませない', (state) => {
-    renderFooter(status({ state }), () => {});
+    renderHeader(status({ state }), () => {});
 
     expect(screen.queryByRole('button')).toBeNull();
   });
 
   test('視聴者には、状態だけを出す', () => {
-    renderFooter(status({}));
+    renderHeader(status({}));
 
     expect(screen.getByRole('status').textContent).toBe('まだ生成していません');
     expect(screen.queryByRole('button')).toBeNull();

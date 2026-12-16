@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { userEvent, within } from 'storybook/test';
+import { userEvent } from 'storybook/test';
 
 import { GraphQLRequestError } from '../../relay/requestError';
 import { endedRecording, merge, minutesAgo, recordingsWith, withStorage } from '../conditions';
@@ -102,7 +102,7 @@ export const InCmAutoSkip: Story = {
     }),
 };
 
-// 自動生成の字幕を選んで出しているとき。
+// 字幕の枠で、自動生成の字幕を選んで出しているとき。一覧にも自動生成の字幕を並べる。
 export const AutoCaptions: Story = {
   args: {
     overrides: recordingsWith({
@@ -122,10 +122,7 @@ export const AutoCaptions: Story = {
     }),
   },
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: '設定' }, { timeout: 20_000 }));
-    const menu = within(document.body);
-    await userEvent.click(await menu.findByRole('combobox', { name: '字幕の種類' }));
-    await userEvent.click(await menu.findByRole('option', { name: '自動生成' }));
+    await userEvent.click(await canvas.findByRole('radio', { name: '自動生成' }));
   },
 };
 

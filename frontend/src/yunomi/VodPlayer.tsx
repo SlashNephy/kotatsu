@@ -1,4 +1,14 @@
-import { ActionIcon, Alert, Box, Button, Group, Menu, ScrollArea, Text } from '@mantine/core';
+import {
+  ActionIcon,
+  Alert,
+  Box,
+  Button,
+  Group,
+  Menu,
+  ScrollArea,
+  Stack,
+  Text,
+} from '@mantine/core';
 import { Captions, EllipsisVertical, MessageSquareText, Share2, Tv } from 'lucide-react';
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -15,6 +25,7 @@ import {
 import { type RecordedJikkyoLive, useRecordedJikkyo } from '../jikkyo/useRecordedJikkyo';
 import type { ProgramAudio } from './audio';
 import {
+  CaptionTrackControl,
   CaptionTrackSelect,
   PositionedAutoCaptionOverlay,
   type AutoCaption,
@@ -77,7 +88,7 @@ import { usePictureInPictureReturn } from './usePictureInPictureReturn';
 import { usePlaybackRoute } from './usePlaybackRoute';
 import { usePlayerAudio } from './usePlayerAudio';
 import { usePlayerSettings } from './usePlayerSettings';
-import { useRecordedCaptions } from './useRecordedCaptions';
+import { useAutoCaptionEntries, useRecordedCaptions } from './useRecordedCaptions';
 import { isSurroundAudio, useVirtualSurround } from './useVirtualSurround';
 import type { ResolvedStream } from './useSeekableStream';
 import { useVodTimeline } from './useVodTimeline';
@@ -110,8 +121,8 @@ export type VodSource = {
   } | null;
   // descriptionHeader は、説明のカードの先頭に足す、再生元ごとの情報。説明がなくても出す (#2835)。
   descriptionHeader?: ReactNode;
-  // captionsFooter は、右の欄の字幕の履歴の下端に付けるもの (自動生成の字幕の状態など)。
-  captionsFooter?: ReactNode;
+  // captionsHeader は、右の欄の字幕の履歴の上に付けるもの (自動生成の字幕の状態など)。
+  captionsHeader?: ReactNode;
   // menuItems は、見出しの横の三点のメニューに足す、再生元ごとの項目 (Menu.Item)。
   menuItems?: ReactNode;
   artwork: string | null;
@@ -400,6 +411,12 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
   useVirtualSurround(media, surroundAvailable);
   // captionHistory は、字幕の履歴 (#450) と、キャプチャに書き込む今の字幕の文 (#458)。
   const captionHistory = useRecordedCaptions(currentPosition, !local);
+  // autoCaptionEntries は、「自動生成」を選んでいる間に、放送の字幕の代わりに履歴に並べる字幕。
+  const autoCaptionEntries = useAutoCaptionEntries(
+    source.autoCaptions,
+    currentPosition,
+    hasAutoCaptions && captionTrack === 'auto',
+  );
   // changeQuality は、画質を変え、それまでの位置から続ける。
   const changeQuality = (next: string) => {
     restartAt(positionRef.current);
@@ -987,8 +1004,18 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
                     return at === null ? formatDuration(entry.at) : formatClock(at, zone);
                   },
                   (entry) => seek(entry.at),
+                  autoCaptionEntries,
                 ),
-                footer: source.captionsFooter,
+                // 自動生成の字幕があれば、どちらの字幕を出すかを、一覧のすぐ上で切り替えられるようにする。
+                header:
+                  hasAutoCaptions || source.captionsHeader !== undefined ? (
+                    <Stack gap="xs">
+                      {source.captionsHeader}
+                      {hasAutoCaptions && (
+                        <CaptionTrackControl value={captionTrack} onChange={setCaptionTrack} />
+                      )}
+                    </Stack>
+                  ) : undefined,
               },
               {
                 value: 'info',
