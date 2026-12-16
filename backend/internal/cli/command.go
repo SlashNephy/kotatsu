@@ -387,18 +387,6 @@ func advertiseAddress(listen, advertiseHost string) (string, error) {
 	return net.JoinHostPort(host, port), nil
 }
 
-// prepareStart は、ロールを起動する前に、スキーマのバージョンを確認する。all の構成では、管理者がいなければセットアップトークンをログに出す。
-func prepareStart(ctx context.Context, opts *Options, pool *pgxpool.Pool, all bool) error {
-	if err := opts.CheckSchema(ctx, pool); err != nil {
-		return fmt.Errorf("refusing to start: %w", err)
-	}
-	if !all {
-		return nil
-	}
-
-	return opts.LogSetupToken(ctx, opts.Logger, opts.Clock, pool)
-}
-
 // NewCommand は kotatsu のルートコマンドを組み立てる。
 func NewCommand(opts *Options) *cobra.Command {
 	root := &cobra.Command{
@@ -462,8 +450,13 @@ func NewCommand(opts *Options) *cobra.Command {
 		}
 		defer closePool(pool)
 
-		if err := prepareStart(ctx, opts, pool, all); err != nil {
-			return err
+		if err := opts.CheckSchema(ctx, pool); err != nil {
+			return fmt.Errorf("refusing to start: %w", err)
+		}
+		if all {
+			if err := opts.LogSetupToken(ctx, opts.Logger, opts.Clock, pool); err != nil {
+				return err
+			}
 		}
 
 		deps := &Deps{
