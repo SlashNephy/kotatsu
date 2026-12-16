@@ -1,12 +1,13 @@
 // 端末への保存 (設計書 7.8) の Story で、端末の保存先 (navigator.storage) をメモリの上の偽物に差し替える部品 (#2056、#2835)。
 // 保存した録画があるとき、保存している途中、保存に失敗したときの画面を作る。
+import { notifications } from '@mantine/notifications';
+import i18next from 'i18next';
+
+import { notifySaveResult, saveWithNotice } from '../offline/saveNotice';
 import {
   cancelSave,
-  dismissSaveError,
-  lockName,
   refreshOfflineRecordings,
-  saveRecording,
-  type SaveError,
+  type SaveResult,
   type SaveSource,
 } from '../offline/store';
 import { replaceProperty } from './conditions';
@@ -194,7 +195,7 @@ const savingSource = (id: string, streamUrl: string): SaveSource => ({
   files: [],
 });
 
-// withSaving は、端末の保存先を偽物にして、録画 id を保存し始める。保存は、片付けで止めるまで終わらない。
+// withSaving は、端末の保存先を偽物にして、録画 id を保存し始める。進み具合の通知を出し、保存は、片付けで止めるまで終わらない。
 // started なら、映像を読み始めたところで止める (大きさが分かる)。そうでなければ、読み始める前で止める。
 export async function withSaving(
   id: string,
@@ -206,7 +207,7 @@ export async function withSaving(
   // 映像は、同じオリジンの blob: の URL から読ませる (デモの応答の外なので、そのまま届く)。
   const video = URL.createObjectURL(new Blob([new Uint8Array(8_000_000)]));
   await reread();
-  const saving = saveRecording(savingSource(id, video));
+  const saving = saveWithNotice(i18next.t, savingSource(id, video));
 
   // 保存を止め、止まっている処理を進めてから、元の保存先に戻す。保存を終えてから、元の保存先で読み直す。
   return () => {
@@ -218,36 +219,19 @@ export async function withSaving(
   };
 }
 
-// withSaveError は、端末の保存先を偽物にして、録画 id の保存を reason で失敗させる。
-export async function withSaveError(id: string, reason: SaveError) {
-  await settling;
-  const { storage } = fakeStorage([], reason === 'quota' ? { quota: usage } : {});
-  const restore = replaceProperty(navigator, 'storage', storage);
-  const video = URL.createObjectURL(new Blob([new Uint8Array(1_000)]));
-  if (reason === 'failed') {
-    // 手放した URL は読めないので、映像の読み込みに失敗する。
-    URL.revokeObjectURL(video);
-  }
-  // unlock は、ほかのタブの代わりに取った、録画のロックを手放す。
-  let unlock = () => {};
-  if (reason === 'busy') {
-    await new Promise<void>((taken) => {
-      void navigator.locks.request(lockName(id), () => {
-        taken();
-
-        return new Promise<void>((resolve) => {
-          unlock = resolve;
-        });
-      });
-    });
-  }
-  await saveRecording(savingSource(id, video));
+// withSaveResults は、保存し終えた通知と、保存できなかった通知を、理由ごとに並べて出す。片付けで、通知を消す。
+export function withSaveResults() {
+  const results: { name: string; result: SaveResult }[] = [
+    { name: 'こたつの時間', result: { kind: 'saved', size: 2_400_000_000 } },
+    { name: '料理の時間', result: { kind: 'error', reason: 'quota' } },
+    { name: '縁側の午後', result: { kind: 'error', reason: 'busy' } },
+    { name: '雪の街', result: { kind: 'error', reason: 'failed' } },
+  ];
+  results.forEach(({ name, result }) =>
+    notifySaveResult(i18next.t, { id: `result-${name}`, name }, result),
+  );
 
   return () => {
-    unlock();
-    dismissSaveError(id);
-    URL.revokeObjectURL(video);
-    restore();
-    settling = reread();
+    notifications.clean();
   };
 }

@@ -2931,7 +2931,6 @@
     "progress": "Progress of saving to this device",
     "keepOpen": "Keep this tab open until saving finishes.",
     "cancel": "Cancel",
-    "dismiss": "Dismiss",
     "errorQuota": "Not enough space on this device to save the recording.",
     "errorBusy": "Another tab is already saving this recording.",
     "errorFailed": "Could not save the recording. Please try again later.",

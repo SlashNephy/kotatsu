@@ -245,7 +245,7 @@ afterEach(() => {
 
 describe('saveRecording', () => {
   test('保存し終えたら、一覧に出す', async () => {
-    await store.saveRecording(source);
+    expect(await store.saveRecording(source)).toEqual({ kind: 'saved', size: 3 });
 
     expect(store.savedOfflineRecordings().map((meta) => meta.id)).toEqual(['rec-1']);
     expect(recordings.children.has('rec-1')).toBe(true);
@@ -259,11 +259,34 @@ describe('saveRecording', () => {
     };
     const { result } = renderHook(() => store.useOfflineRecordings());
 
-    await store.saveRecording(source);
+    expect(await store.saveRecording(source)).toEqual({ kind: 'canceled' });
 
     expect(store.savedOfflineRecordings()).toEqual([]);
     expect(recordings.children.has('rec-1')).toBe(false);
     expect(result.current.states.has('rec-1')).toBe(false);
+  });
+
+  test('映像を読めなければ、失敗を返し、書きかけのファイルを消す', async () => {
+    const { result } = renderHook(() => store.useOfflineRecordings());
+
+    expect(await store.saveRecording({ ...source, streamUrl: '/missing' })).toEqual({
+      kind: 'error',
+      reason: 'failed',
+    });
+    expect(recordings.children.has('rec-1')).toBe(false);
+    expect(result.current.states.has('rec-1')).toBe(false);
+  });
+
+  test('端末の空きが足りなければ、書かずに理由を返す', async () => {
+    // 1 MB の空きに、2 MB の録画を保存する。
+    vi.stubGlobal('fetch', () =>
+      Promise.resolve(
+        new Response(new Uint8Array([1]), { headers: { 'Content-Length': '2000000' } }),
+      ),
+    );
+
+    expect(await store.saveRecording(source)).toEqual({ kind: 'error', reason: 'quota' });
+    expect(store.savedOfflineRecordings()).toEqual([]);
   });
 
   test('字幕のフォントの読み込みが返らなくても、中止すれば保存を抜ける (#2329)', async () => {
@@ -336,7 +359,7 @@ describe('refreshOfflineRecordings', () => {
         pendingFonts.push(() => resolve(new Response('font')));
       });
     };
-    const saves: Promise<void>[] = [];
+    const saves: Promise<unknown>[] = [];
     // 1 度目は一覧を回るときに、2 度目は消す前に確認するときに開く。2 度目に、このタブで保存し始め、
     // 保存が映像を書き終えるまで確認を待たせる。
     leftover.onOpen = () => {

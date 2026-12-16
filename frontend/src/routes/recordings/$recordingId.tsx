@@ -98,7 +98,7 @@ import { zonedFormat } from '../../futon';
 import { useDataChanges } from '../../changes/DataChanges';
 import type { ChangeChannel } from '../../changes/dataChanges';
 import { failureKey } from '../../recordings/failureReason';
-import { SaveOfflineStatus, useSaveOffline } from '../../offline/SaveOffline';
+import { useSaveOffline } from '../../offline/SaveOffline';
 import { useOfflineRecordings, type SaveSource } from '../../offline/store';
 import { readableParams } from '../../futon/readableId';
 import { NextEpisodes } from '../../recordings/NextEpisodes';
@@ -858,10 +858,6 @@ function Recording({ recordingId }: { recordingId: string }) {
           <Modal opened={streamURL.shown} onClose={streamURL.hide} title={t('streamURL.label')}>
             <ExternalStreamURLResult issued={streamURL.issued} error={streamURL.error} />
           </Modal>
-          {/* オフライン保存している間の進み具合と、失敗の通知 (#480)。保存は「再生」の右の「オフライン保存」から始める。 */}
-          {saveSource !== null && (
-            <SaveOfflineStatus source={saveSource} videoFormat={recording.videoFormat} />
-          )}
         </Stack>
       </Grid.Col>
       <Grid.Col span={{ base: 12, md: 7 }}>

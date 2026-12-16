@@ -43,10 +43,15 @@ export type SaveSource = {
 // failed はそのほか (回線が切れたなど)。
 export type SaveError = 'quota' | 'busy' | 'failed';
 
-// SaveState は、録画ごとの保存の状態。保存し終えたら、一覧 (saved) に移り、ここからは消える。
-export type SaveState =
-  | { kind: 'saving'; received: number; total: number | null }
-  | { kind: 'error'; reason: SaveError };
+// SaveState は、録画ごとの保存の状態。保存し終えたら、一覧 (saved) に移り、ここからは消える。失敗と中止でも消える。
+export type SaveState = { kind: 'saving'; received: number; total: number | null };
+
+// SaveResult は、保存の結果。running は、このタブで既に保存している途中で、新しく始めなかったとき。
+export type SaveResult =
+  | { kind: 'saved'; size: number }
+  | { kind: 'canceled' }
+  | { kind: 'error'; reason: SaveError }
+  | { kind: 'running' };
 
 type Snapshot = {
   // saved は、保存し終えた録画。読み込む前は null。
@@ -63,7 +68,7 @@ const controllers = new Map<string, AbortController>();
 
 // lockName は、録画を保存している間と、書きかけの残りを消す間に持つ Web Lock の名前。ほかのタブが保存している途中の
 // ディレクトリを書きかけの残りとして消したり、同じ録画を重ねて保存したりしないよう、タブをまたいで通知する。
-export const lockName = (id: string) => `kotatsu-offline-recording:${id}`;
+const lockName = (id: string) => `kotatsu-offline-recording:${id}`;
 
 function publish(next: Partial<Snapshot>) {
   snapshot = { ...snapshot, ...next };
@@ -183,41 +188,45 @@ export async function refreshOfflineRecordings(): Promise<void> {
   publish({ saved, persisted });
 }
 
-// saveRecording は、録画を端末に保存する。保存している間の進み具合は、useOfflineRecordings で読む。
-export async function saveRecording(source: SaveSource): Promise<void> {
+// saveRecording は、録画を端末に保存し、結果を返す。保存している間の進み具合は、useOfflineRecordings で読む。
+export async function saveRecording(source: SaveSource): Promise<SaveResult> {
   if (controllers.has(source.id)) {
-    return;
+    return { kind: 'running' };
   }
   const controller = new AbortController();
   controllers.set(source.id, controller);
   setState(source.id, { kind: 'saving', received: 0, total: null });
+  let result: SaveResult;
   if (navigator.locks === undefined) {
-    await writeRecording(source, controller);
+    result = await writeRecording(source, controller);
   } else {
     // ほかのタブが同じ録画を保存している間は、重ねて保存しない。
-    const started = await navigator.locks.request(
+    result = await navigator.locks.request(
       lockName(source.id),
       { ifAvailable: true },
-      async (lock) => {
+      async (lock): Promise<SaveResult> => {
         if (lock === null) {
-          return false;
-        }
-        await writeRecording(source, controller);
+          controllers.delete(source.id);
+          setState(source.id, null);
 
-        return true;
+          return { kind: 'error', reason: 'busy' };
+        }
+
+        return writeRecording(source, controller);
       },
     );
-    if (!started) {
-      controllers.delete(source.id);
-      setState(source.id, { kind: 'error', reason: 'busy' });
-    }
   }
   await refreshOfflineRecordings().catch(() => {});
   announceChange();
+
+  return result;
 }
 
-// writeRecording は、録画を保存する。保存し終えるか、止めるか、失敗するまで待つ。
-async function writeRecording(source: SaveSource, controller: AbortController): Promise<void> {
+// writeRecording は、録画を保存する。保存し終えるか、止めるか、失敗するまで待ち、結果を返す。
+async function writeRecording(
+  source: SaveSource,
+  controller: AbortController,
+): Promise<SaveResult> {
   let root: FileSystemDirectoryHandle | null = null;
   try {
     root = await rootDirectory();
@@ -316,34 +325,30 @@ async function writeRecording(source: SaveSource, controller: AbortController): 
     controller.signal.throwIfAborted();
     controllers.delete(source.id);
     setState(source.id, null);
+
+    return { kind: 'saved', size: received };
   } catch (error) {
     controllers.delete(source.id);
     // 書きかけのファイルは、残しても再生できないので消す。
     if (root !== null) {
       await removeDirectory(root, source.id).catch(() => {});
     }
+    setState(source.id, null);
     if (controller.signal.aborted) {
-      setState(source.id, null);
-    } else {
-      setState(source.id, {
-        kind: 'error',
-        reason:
-          error instanceof DOMException && error.name === 'QuotaExceededError' ? 'quota' : 'failed',
-      });
+      return { kind: 'canceled' };
     }
+
+    return {
+      kind: 'error',
+      reason:
+        error instanceof DOMException && error.name === 'QuotaExceededError' ? 'quota' : 'failed',
+    };
   }
 }
 
 // cancelSave は、保存を止める。書きかけのファイルは消す。
 export function cancelSave(id: string): void {
   controllers.get(id)?.abort();
-}
-
-// dismissSaveError は、保存できなかった通知を消す。
-export function dismissSaveError(id: string): void {
-  if (snapshot.states.get(id)?.kind === 'error') {
-    setState(id, null);
-  }
 }
 
 // removeOfflineRecording は、端末に保存した録画を消す。サーバーの録画は消さない。

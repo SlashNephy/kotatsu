@@ -3,7 +3,7 @@ import { screen, userEvent } from 'storybook/test';
 
 import { demoStreamURL } from '../../demo/streamURL';
 import { minutesAgo, withStorage } from '../conditions';
-import { withFakeStorage, withSaveError, withSaving } from '../offlineStorage';
+import { withFakeStorage, withSaveResults, withSaving } from '../offlineStorage';
 import { failingWith, PageStory } from '../PageStory';
 
 // ライブラリのファイルの再生 (/play/library) の画面のうち、ライブラリだけの表示 (#2056)。静的なデモと同じ Service Worker で、デモの映像を流す。
@@ -131,26 +131,16 @@ export const SavedOffline: Story = {
   },
 };
 
-// 端末に保存している途中。進み具合と中止のボタンを出す。
+// 端末に保存している途中。進み具合と中止のボタンを、画面の下の通知で出す。
 export const SavingOffline: Story = {
   args: { overrides: file() },
   beforeEach: () => withSaving(offlineId),
 };
 
-// 端末に保存できなかったとき (空きが足りない、ほかのタブが保存している、そのほか)。
-export const SaveOfflineQuota: Story = {
+// 端末に保存し終えた通知と、保存できなかった通知 (空きが足りない、ほかのタブが保存している、そのほか)。保存し終えた通知は 5 秒で閉じる。
+export const SaveOfflineResults: Story = {
   args: { overrides: file() },
-  beforeEach: () => withSaveError(offlineId, 'quota'),
-};
-
-export const SaveOfflineBusy: Story = {
-  args: { overrides: file() },
-  beforeEach: () => withSaveError(offlineId, 'busy'),
-};
-
-export const SaveOfflineFailed: Story = {
-  args: { overrides: file() },
-  beforeEach: () => withSaveError(offlineId, 'failed'),
+  beforeEach: withSaveResults,
 };
 
 // ファイルがないとき、対応していないファイル、ほかで使っているとき。

@@ -13,7 +13,7 @@ import { broadcastTime, formatDuration } from '../../yunomi/position';
 import { toVideoFormat } from '../../yunomi/route';
 import { loadCmAutoSkip } from '../../yunomi/cmAutoSkip';
 import { cmMergeGap, cmSectionAt, mergeCmSections } from '../../yunomi/cmSkip';
-import { SaveOfflineError, SaveOfflineProgress, useSaveOffline } from '../../offline/SaveOffline';
+import { useSaveOffline } from '../../offline/SaveOffline';
 import type { SaveSource } from '../../offline/store';
 import {
   autoCaptionsActive,
@@ -498,8 +498,6 @@ function Player({
         descriptionHeader,
         autoCaptionsControl,
         menuItems,
-        // 端末への保存の失敗は、説明のカードの上に出す。
-        alerts: saveSource !== null && <SaveOfflineError source={saveSource} />,
         artwork: null,
         previewUrl: file.previewUrl ?? null,
         // 録画と同じく、ブラウザの中で変換するか、kyusu の仮想 HLS で再生する (設計書 7.1)。
@@ -563,8 +561,6 @@ function Player({
         recordingId: null,
         // スリープタイマーと「再生をやめる」のキーは、プレイヤーを閉じて、ファイルのあったフォルダへ戻る (#1426)。
         stop: backToFolder,
-        // 端末に保存している間の進み具合は、説明のカードの下に出す。
-        info: saveSource !== null && <SaveOfflineProgress source={saveSource} />,
       }}
     >
       {/* 再生位置を、録画と同じく、ユーザーごとに保存する。 */}
