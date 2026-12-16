@@ -299,3 +299,36 @@ func (q *Queries) ListCapturesWithoutNormalized(ctx context.Context, maxCount in
 	}
 	return items, nil
 }
+
+const sumCapturesByUsers = `-- name: SumCapturesByUsers :many
+SELECT user_id, count(*) AS count, sum(size)::bigint AS bytes FROM captures
+WHERE user_id = ANY($1::uuid[])
+GROUP BY user_id
+`
+
+type SumCapturesByUsersRow struct {
+	UserID uuid.UUID
+	Count  int64
+	Bytes  int64
+}
+
+// ユーザー user_ids ごとの、キャプチャの枚数と合計の大きさ。キャプチャのないユーザーは返さない。
+func (q *Queries) SumCapturesByUsers(ctx context.Context, userIds []uuid.UUID) ([]SumCapturesByUsersRow, error) {
+	rows, err := q.db.Query(ctx, sumCapturesByUsers, userIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SumCapturesByUsersRow{}
+	for rows.Next() {
+		var i SumCapturesByUsersRow
+		if err := rows.Scan(&i.UserID, &i.Count, &i.Bytes); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

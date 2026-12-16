@@ -84,6 +84,7 @@ const demoUser = {
   disabled: false,
   createdAt: '2026-10-01T00:00:00Z',
   avatarUrl: null,
+  captureUsage: null,
 };
 
 // paginate は、items を、after (前のページの最後の cursor) の次から first 件だけの connection にする。
@@ -241,6 +242,7 @@ export function createRootValue(
     captionThreads: 0,
     jikkyoChannels: [],
     postProcessingWindows: [],
+    captureMinFreeBytes: 1_000_000_000,
   };
   const scheduler = createScheduler({ programs, now, user: demoUser, changed: dataChanged });
   const recordings = createRecordings({

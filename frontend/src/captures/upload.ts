@@ -31,7 +31,16 @@ export function captureMetadata(info: CaptureInfo) {
   };
 }
 
+// CaptureStorageFullError は、サーバーの空き容量が少なく、キャプチャを残せなかったこと (#2826)。
+export class CaptureStorageFullError extends Error {
+  override name = 'CaptureStorageFullError';
+}
+
+// insufficientStorage は、サーバーの空き容量が少ないときの状態コード (507)。
+const insufficientStorage = 507;
+
 // uploadCapture は、PNG の画像 image を、撮った場面の情報と一緒に、サーバーに残す。残せなければ例外を投げる。
+// サーバーの空き容量が少なければ、CaptureStorageFullError を投げる。
 export async function uploadCapture(image: Blob, info: CaptureInfo): Promise<void> {
   const body = new FormData();
   body.append(
@@ -40,6 +49,9 @@ export async function uploadCapture(image: Blob, info: CaptureInfo): Promise<voi
   );
   body.append('image', image, 'capture.png');
   const response = await fetch(uploadPath, { method: 'POST', credentials: 'same-origin', body });
+  if (response.status === insufficientStorage) {
+    throw new CaptureStorageFullError('the server is low on free space');
+  }
   if (!response.ok) {
     throw new Error(`failed to upload the capture: ${response.status}`);
   }

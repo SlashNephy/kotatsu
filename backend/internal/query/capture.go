@@ -87,3 +87,23 @@ func CaptureFromRow(row *sqlc.Capture) *domain.Capture {
 func escapeLike(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
+
+// CaptureUsage は、ユーザーが残したキャプチャの枚数と、画像の合計の大きさ (バイト)。
+type CaptureUsage struct {
+	Count int64
+	Bytes int64
+}
+
+// CaptureUsages は、ユーザー userIDs ごとの、キャプチャの使用量を返す (#2826)。キャプチャのないユーザーは、結果に含まない。
+func (q *Queries) CaptureUsages(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]CaptureUsage, error) {
+	rows, err := sqlc.New(q.pool).SumCapturesByUsers(ctx, userIDs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to sum the captures of the users: %w", err)
+	}
+	usages := make(map[uuid.UUID]CaptureUsage, len(rows))
+	for _, row := range rows {
+		usages[row.UserID] = CaptureUsage{Count: row.Count, Bytes: row.Bytes}
+	}
+
+	return usages, nil
+}

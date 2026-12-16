@@ -2,7 +2,7 @@
 //
 // キャプチャは、撮ったユーザーだけのものとする。画像はデータディレクトリの「captures/ユーザーの ID/キャプチャの ID.png」に置き、
 // 撮った場面の情報 (サービス名、番組名、放送時刻、録画と再生位置、字幕の文) は captures の行に持つ。
-// 枚数の上限は設けず、録画を消してもキャプチャは残す。
+// 枚数の上限は設けず、録画を消してもキャプチャは残す。データディレクトリの空き容量が少ない間は、新しいキャプチャを受け付けない。
 package capture
 
 import (
@@ -25,6 +25,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/query"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
+	"github.com/SlashNephy/kotatsu/internal/usecase/settings"
 )
 
 var _ auth.UserDataEraser = new(Captures)
@@ -49,6 +50,8 @@ var (
 	ErrInvalidImage = errors.New("the capture image is not a PNG")
 	// ErrTooLarge は、画像が大きすぎることを表す。
 	ErrTooLarge = errors.New("the capture image is too large")
+	// ErrInsufficientStorage は、データディレクトリの空き容量が少ないので、キャプチャを残せないことを表す。
+	ErrInsufficientStorage = errors.New("the data directory does not have enough free space to keep captures")
 	// ErrInvalidMetadata は、撮った場面の情報が足りないか、長すぎることを表す。
 	ErrInvalidMetadata = errors.New("invalid capture metadata")
 	// ErrNotFound は、キャプチャがないか、ほかのユーザーのものであることを表す。
@@ -102,12 +105,16 @@ func (c *Captures) Available() bool {
 
 // Save は、ユーザー userID のキャプチャ upload を残し、残したものを返す。
 // 画像はデータディレクトリに書いてから行を記録する。記録できなければ、書いた画像を消す。
+// 画像を書いた後の空き容量が、全体の設定 (captureMinFreeBytes) を下回るなら、残さずに ErrInsufficientStorage を返す。
 // 録画が見つからなければ (撮った後に消されたなど)、録画の参照と再生位置を持たずに残す。
 func (c *Captures) Save(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, upload *Upload) (*domain.Capture, error) {
 	if !c.Available() {
 		return nil, ErrUnavailable
 	}
 	if err := c.validate(upload); err != nil {
+		return nil, err
+	}
+	if err := c.checkFreeSpace(ctx, db, len(upload.Image)); err != nil {
 		return nil, err
 	}
 	captureID := id.New()
@@ -201,6 +208,30 @@ func (c *Captures) PrepareUserErasure(ctx context.Context, tx pgx.Tx, userID uui
 			}
 		}
 	}, nil
+}
+
+// checkFreeSpace は、size バイトの画像を書いても、データディレクトリに、全体の設定で決めた空きが残るかを確認する (#2826)。
+// データディレクトリには録画のサムネイルやインデックスも置くので、キャプチャだけで使い切らないようにする。
+// 空き容量を取得できない OS もあるので、取得できなければ、確認せずに受け付ける。
+func (c *Captures) checkFreeSpace(ctx context.Context, db sqlc.DBTX, size int) error {
+	system, err := settings.Load(ctx, db)
+	if err != nil {
+		return err
+	}
+	if system.CaptureMinFreeBytes <= 0 {
+		return nil
+	}
+	free, err := c.store.DataDirFreeSpace()
+	if err != nil {
+		c.logger.WarnContext(ctx, "failed to check the free space before saving a capture", slog.Any("error", err))
+
+		return nil
+	}
+	if free < uint64(max(system.CaptureMinFreeBytes, 0))+uint64(max(size, 0)) {
+		return fmt.Errorf("%w: %d bytes are free", ErrInsufficientStorage, free)
+	}
+
+	return nil
 }
 
 // validate は、残すキャプチャの情報と画像を確認する。

@@ -136,3 +136,26 @@ func captureOf(c *domain.Capture) *model.Capture {
 		Size:        c.Size,
 	}
 }
+
+// captureUsage は、ユーザー user が残したキャプチャの使用量を返す (#2826)。キャプチャは撮ったユーザーだけのものなので、
+// 管理者にも、枚数と大きさだけを見せる。管理者でなければ nil を返す。
+func (r *Resolver) captureUsage(ctx context.Context, user *model.User) (*model.CaptureUsage, error) {
+	principal, err := viewer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var hidden *model.CaptureUsage
+	if !principal.Role.Can(domain.PermissionAdminister) {
+		return hidden, nil
+	}
+	userID, err := parseUserID(user.ID)
+	if err != nil {
+		return nil, err
+	}
+	usage, err := loadersFrom(ctx).CaptureUsages.Load(ctx, userID)()
+	if err != nil {
+		return nil, err
+	}
+
+	return &model.CaptureUsage{Count: int(usage.Count), Bytes: usage.Bytes}, nil
+}

@@ -327,6 +327,9 @@ models:
       # アイコンは、要るときにだけ引く (#778)。
       avatarUrl:
         resolver: true
+      # キャプチャの使用量は、管理者にだけ見せ、要るときにだけ数える (#2826)。
+      captureUsage:
+        resolver: true
   SystemSettings:
     fields:
       # 管理者の連絡先を含みうるので、リゾルバで管理者かを確認する (#1869)。

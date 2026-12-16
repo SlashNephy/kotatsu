@@ -112,6 +112,11 @@ func (h *UploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 
 		return
+	case errors.Is(err, capture.ErrInsufficientStorage):
+		h.logger.WarnContext(r.Context(), "rejected a capture because the data directory is low on free space", slog.Any("error", err))
+		http.Error(w, capture.ErrInsufficientStorage.Error(), http.StatusInsufficientStorage)
+
+		return
 	case errors.Is(err, capture.ErrTooLarge):
 		http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
 

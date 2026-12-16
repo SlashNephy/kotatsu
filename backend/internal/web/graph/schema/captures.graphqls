@@ -22,6 +22,19 @@ type Capture {
   size: Int64!
 }
 
+"ユーザーが残したキャプチャの使用量 (#2826)。画像の内容と、撮った場面の情報は含まない。"
+type CaptureUsage {
+  "枚数。"
+  count: Int!
+  "画像の合計の大きさ (バイト)。"
+  bytes: Int64!
+}
+
+extend type User {
+  "残したキャプチャの使用量。管理者だけが読める。ほかのユーザーには null を返す。"
+  captureUsage: CaptureUsage
+}
+
 type CaptureEdge {
   cursor: String!
   node: Capture!

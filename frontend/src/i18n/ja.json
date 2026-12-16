@@ -1844,6 +1844,7 @@
     "captureOverlays": "字幕とコメントを含める",
     "captureError": "キャプチャできませんでした",
     "captureUploadError": "キャプチャをサーバーに残せませんでした",
+    "captureStorageFull": "サーバーの空き容量が少ないため、キャプチャをサーバーに残せませんでした",
     "copied": "画像をコピーしました",
     "pip": "PiP",
     "pipBack": "PiPを終了",
@@ -2207,6 +2208,7 @@
       "you": "あなた",
       "disabled": "無効",
       "createdAt": "作成 {{at}}",
+      "captureUsage_other": "キャプチャ {{count}}枚（{{size}}）",
       "create": "ユーザーを作成",
       "username": "ユーザー名",
       "displayName": "表示名",
@@ -2610,7 +2612,10 @@
     },
     "storage": {
       "title": "保存先",
-      "summary": "保存先プールの優先順位と容量の閾値を変え、見つからない録画やDBにないファイルを片付けます"
+      "summary": "保存先プールの優先順位と容量の閾値を変え、見つからない録画やDBにないファイルを片付けます",
+      "captures": "キャプチャ",
+      "captureMinFree": "キャプチャを残さなくする空き容量（GB）",
+      "captureMinFreeDescription": "データディレクトリの空き容量がこれを下回るときは、新しいキャプチャをサーバーに残しません。0なら確認しません"
     },
     "captions": {
       "title": "字幕",

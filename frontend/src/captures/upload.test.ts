@@ -1,6 +1,11 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { captureMetadata, type CaptureInfo } from './upload';
+import {
+  captureMetadata,
+  CaptureStorageFullError,
+  uploadCapture,
+  type CaptureInfo,
+} from './upload';
 
 const live: CaptureInfo = {
   time: Date.UTC(2026, 9, 10, 3, 0, 0),
@@ -33,5 +38,23 @@ describe('captureMetadata', () => {
       takenAt: '2026-10-10T03:00:05.000Z',
       ...want,
     });
+  });
+});
+
+describe('uploadCapture', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  test.each([
+    { name: '空き容量が少なければ、ほかの失敗と見分けられる', status: 507, storageFull: true },
+    { name: 'ほかの失敗', status: 500, storageFull: false },
+  ])('$name', async ({ status, storageFull }) => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(new Response('', { status })));
+
+    const error: unknown = await uploadCapture(new Blob(), live).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(error instanceof CaptureStorageFullError).toBe(storageFull);
   });
 });

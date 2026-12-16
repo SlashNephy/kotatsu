@@ -1,6 +1,7 @@
 package capture_test
 
 import (
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -20,8 +21,10 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/query"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
+	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
 	"github.com/SlashNephy/kotatsu/internal/usecase/capture"
+	"github.com/SlashNephy/kotatsu/internal/usecase/settings"
 )
 
 const (
@@ -73,7 +76,7 @@ func newFixture(t *testing.T) *fixture {
 
 	return &fixture{
 		pool: pool, clock: clk, dataRoot: dataRoot, users: users, recordingID: recordingID,
-		captures: capture.New(kago.New(nil, nil).WithDataDir(dataRoot), clk, slog.New(slog.DiscardHandler), maxImageBytes),
+		captures: capture.New(kago.New(nil, func(string) (uint64, error) { return 1 << 40, nil }).WithDataDir(dataRoot), clk, slog.New(slog.DiscardHandler), maxImageBytes),
 	}
 }
 
@@ -194,6 +197,54 @@ func TestSaveRejects(t *testing.T) {
 			_, err := f.captures.Save(t.Context(), f.pool, f.users["alice"], upload)
 			require.ErrorIs(t, err, tt.want)
 			assert.Empty(t, f.files(t))
+		})
+	}
+}
+
+// TestSaveKeepsFreeSpace は、画像を書くとデータディレクトリの空き容量が、全体の設定の閾値を下回るなら、残さず、画像も書かないことを確認する (#2826)。
+// 閾値が 0 のときと、空き容量を取得できない OS では、確認せずに残す。
+func TestSaveKeepsFreeSpace(t *testing.T) {
+	t.Parallel()
+
+	const (
+		defaultNeeded = settings.DefaultCaptureMinFreeBytes + uint64(len(pngImage))
+		threshold     = int64(5_000_000_000)
+		needed        = uint64(threshold) + uint64(len(pngImage))
+	)
+	tests := []struct {
+		name string
+		// minFree は、閾値の設定。nil なら既定のままにする。
+		minFree   *int64
+		free      uint64
+		freeErr   error
+		wantErr   error
+		wantFiles int
+	}{
+		{name: "既定の閾値で、空きが足りる", free: defaultNeeded, wantFiles: 1},
+		{name: "既定の閾値で、書くと空きが足りなくなる", free: defaultNeeded - 1, wantErr: capture.ErrInsufficientStorage},
+		{name: "変えた閾値で、空きが足りる", minFree: new(threshold), free: needed, wantFiles: 1},
+		{name: "変えた閾値で、書くと空きが足りなくなる", minFree: new(threshold), free: needed - 1, wantErr: capture.ErrInsufficientStorage},
+		{name: "閾値が 0 なら確認しない", minFree: new(int64(0)), free: 0, wantFiles: 1},
+		{name: "空き容量を取得できない", freeErr: errors.New("not supported"), wantFiles: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			if tt.minFree != nil {
+				_, err := settings.NewStore(f.clock, audit.NewRecorder(f.clock)).
+					Update(t.Context(), f.pool, audit.System("test"), &settings.Changes{CaptureMinFreeBytes: tt.minFree})
+				require.NoError(t, err)
+			}
+			store := kago.New(nil, func(string) (uint64, error) { return tt.free, tt.freeErr }).WithDataDir(f.dataRoot)
+			captures := capture.New(store, f.clock, slog.New(slog.DiscardHandler), maxImageBytes)
+			_, err := captures.Save(t.Context(), f.pool, f.users["alice"], f.upload())
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Len(t, f.files(t), tt.wantFiles)
+			listed, err := query.New(f.pool).ListCaptures(t.Context(), f.users["alice"], &query.CaptureListQuery{Keyword: "", Before: nil, Limit: 10})
+			require.NoError(t, err)
+			assert.Len(t, listed, tt.wantFiles)
 		})
 	}
 }

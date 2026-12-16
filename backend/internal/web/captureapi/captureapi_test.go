@@ -23,6 +23,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/testutil/httpclienttest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
 	"github.com/SlashNephy/kotatsu/internal/usecase/capture"
+	"github.com/SlashNephy/kotatsu/internal/usecase/settings"
 	"github.com/SlashNephy/kotatsu/internal/web/captureapi"
 )
 
@@ -45,6 +46,13 @@ type fixture struct {
 func newFixture(t *testing.T, dataDir string) *fixture {
 	t.Helper()
 
+	return newFixtureWithFreeSpace(t, dataDir, 1<<40)
+}
+
+// newFixtureWithFreeSpace は、データディレクトリの空き容量を freeBytes とする fixture を作る。
+func newFixtureWithFreeSpace(t *testing.T, dataDir string, freeBytes uint64) *fixture {
+	t.Helper()
+
 	pool, err := database.Open(t.Context(), databasetest.New(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
@@ -63,7 +71,7 @@ func newFixture(t *testing.T, dataDir string) *fixture {
 		tokens[name] = token
 	}
 	logger := slog.New(slog.DiscardHandler)
-	store := kago.New(nil, nil).WithDataDir(dataDir)
+	store := kago.New(nil, func(string) (uint64, error) { return freeBytes, nil }).WithDataDir(dataDir)
 	mux := http.NewServeMux()
 	mux.Handle("POST /internal/media/captures", captureapi.NewUploadHandler(pool, capture.New(store, clk, logger, maxImageBytes), logger))
 	mux.Handle("GET /internal/media/captures/{id}", captureapi.NewImageHandler(pool, store, logger))
@@ -236,4 +244,14 @@ func TestUploadWithoutDataDir(t *testing.T) {
 	f := newFixture(t, "")
 	status, body := f.upload(t, alice, metadataPart(t, validMetadata()), part{name: captureapi.ImagePart, data: []byte(pngImage)})
 	assert.Equal(t, http.StatusServiceUnavailable, status, string(body))
+}
+
+// TestUploadWithLowFreeSpace は、データディレクトリの空き容量が少なければ、507 で答えることを確認する (#2826)。
+func TestUploadWithLowFreeSpace(t *testing.T) {
+	t.Parallel()
+
+	f := newFixtureWithFreeSpace(t, t.TempDir(), settings.DefaultCaptureMinFreeBytes)
+	status, body := f.upload(t, alice, metadataPart(t, validMetadata()), part{name: captureapi.ImagePart, data: []byte(pngImage)})
+	assert.Equal(t, http.StatusInsufficientStorage, status)
+	assert.Equal(t, capture.ErrInsufficientStorage.Error()+"\n", string(body))
 }

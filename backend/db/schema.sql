@@ -424,6 +424,8 @@ CREATE TABLE system_settings (
   -- 後処理のジョブを始めてよい時間帯 (設計書 6.1、#2613)。{"transcode": {"start": 1320, "end": 360}} の形で、分は表示のタイムゾーンの 0 時から。
   -- 書いていない種類は、いつでも始める。
   post_processing_windows jsonb NOT NULL DEFAULT '{}',
+  -- キャプチャを残した後に、データディレクトリに残す空き容量 (バイト。設計書 7.5、#2826)。これを下回るなら、キャプチャを残さない。0 なら確認しない。
+  capture_min_free_bytes bigint NOT NULL DEFAULT 1000000000 CHECK (capture_min_free_bytes >= 0),
   updated_at timestamptz NOT NULL
 );
 
