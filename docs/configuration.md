@@ -94,9 +94,10 @@ tenbanのHTTPサーバーの設定です。
 | `server.trusted_proxies` | `KOTATSU_SERVER_TRUSTED_PROXIES` | なし | `X-Forwarded-For`を信頼するリバースプロキシのネットワーク |
 | `server.client_ip_header` | `KOTATSU_SERVER_CLIENT_IP_HEADER` | `X-Forwarded-For` | 信頼済みのプロキシから届いたリクエストで、送信元を読むヘッダー（`X-Forwarded-For`か`X-Real-IP`） |
 | `server.allowed_hosts` | `KOTATSU_SERVER_ALLOWED_HOSTS` | なし | 受け付ける`Host`のホスト名。空ならどれも受け付ける |
+| `server.denied_destination_networks` | `KOTATSU_SERVER_DENIED_DESTINATION_NETWORKS` | なし | 外部が示したURLへ接続するときに、接続を拒否するネットワーク |
 | `server.advertise_host` | `KOTATSU_SERVER_ADVERTISE_HOST` | なし | ほかのインスタンスからこのインスタンスに届くホスト |
 
-`server.allowed_private_networks`、`server.allowed_external_networks`、`server.trusted_proxies`には、CIDRかIPアドレスを書きます。
+`server.allowed_private_networks`、`server.allowed_external_networks`、`server.trusted_proxies`、`server.denied_destination_networks`には、CIDRかIPアドレスを書きます。
 
 接続を受け付ける送信元は、家の中のネットワークと、家の外のネットワークの2つの項目に分けて書きます（#1759）。Kotatsuは、両方を合わせた範囲から受け付けます。
 
@@ -127,6 +128,11 @@ DNSリバインディングで、外部のサイトのホスト名から届い�
 IPアドレスと`localhost`は、書かなくてもいつも受け付けます。
 信頼済みのプロキシが`X-Forwarded-Host`に値を追記する構成（Apacheのmod_proxyの既定など）では、並んだホスト名をすべて確認します。プロキシを2段重ねて、それぞれが追記するときは、どのプロキシが追記するホスト名も書いてください。
 空なら、どのホスト名も受け付けます。
+
+`server.denied_destination_networks`には、LANの機器が使うグローバルなIPv6アドレスの範囲を書きます（例：`2001:db8:1200::/56`）。
+Kotatsuは、データ放送の通信の中継、ユーザーのアイコンとアニメの画像の取得、Web Pushの送信、MCPのクライアントの情報の取得で、外部が示したURLへ接続します。このとき、プライベートアドレスなどへの接続はいつも拒否します。
+IPv6ではLANの機器もグローバルなアドレスを持つことがあるので、Kotatsuを動かすホストのインターフェースと同じネットワークへの接続も、書かなくても拒否します。
+コンテナの中からはLANのアドレスの範囲が分からないことがあり、ルーターの先の別のネットワークも分かりません。こうした構成でIPv6を使っているときは、ISPから割り当てられたプレフィックスを書いてください。
 
 `server.trusted_proxies`に含まれない送信元から`X-Forwarded-For`が届くと、Kotatsuはエラーを返します。
 リバースプロキシを通すときは、そのアドレスを足してください。

@@ -49,6 +49,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/lib/logring"
 	"github.com/SlashNephy/kotatsu/internal/lib/netactivity"
+	"github.com/SlashNephy/kotatsu/internal/lib/publicnet"
 	"github.com/SlashNephy/kotatsu/internal/query"
 	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
 	"github.com/SlashNephy/kotatsu/internal/usecase/animerecord"
@@ -386,6 +387,18 @@ func advertiseAddress(listen, advertiseHost string) (string, error) {
 	return net.JoinHostPort(host, port), nil
 }
 
+// prepareStart は、ロールを起動する前に、スキーマのバージョンを確認する。all の構成では、管理者がいなければセットアップトークンをログに出す。
+func prepareStart(ctx context.Context, opts *Options, pool *pgxpool.Pool, all bool) error {
+	if err := opts.CheckSchema(ctx, pool); err != nil {
+		return fmt.Errorf("refusing to start: %w", err)
+	}
+	if !all {
+		return nil
+	}
+
+	return opts.LogSetupToken(ctx, opts.Logger, opts.Clock, pool)
+}
+
 // NewCommand は kotatsu のルートコマンドを組み立てる。
 func NewCommand(opts *Options) *cobra.Command {
 	root := &cobra.Command{
@@ -449,15 +462,15 @@ func NewCommand(opts *Options) *cobra.Command {
 		}
 		defer closePool(pool)
 
-		if err := opts.CheckSchema(ctx, pool); err != nil {
-			return fmt.Errorf("refusing to start: %w", err)
-		}
-		if all {
-			if err := opts.LogSetupToken(ctx, opts.Logger, opts.Clock, pool); err != nil {
-				return err
-			}
+		if err := prepareStart(ctx, opts, pool, all); err != nil {
+			return err
 		}
 
+		// 設定を読むときに形を確認しているので、ここでは失敗しない。
+		deniedDestinations, err := config.ParseNetworks(cfg.Server.DeniedDestinationNetworks)
+		if err != nil {
+			return fmt.Errorf("invalid server.denied_destination_networks: %w", err)
+		}
 		deps := &Deps{
 			Config:         cfg,
 			DB:             pool,
@@ -465,6 +478,7 @@ func NewCommand(opts *Options) *cobra.Command {
 			ClusterMetrics: prometheus.NewRegistry(),
 			Clock:          opts.Clock,
 			Network:        netactivity.NewRecorder(opts.Clock),
+			PublicNetwork:  publicnet.NewGuard(deniedDestinations, opts.Logger.With(slog.String("component", "public_network"))),
 			InstanceID:     id.New(),
 			Jobs:           nil,
 			JobWorkers:     nil,

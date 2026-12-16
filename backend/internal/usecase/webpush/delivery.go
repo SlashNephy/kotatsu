@@ -286,11 +286,11 @@ var (
 )
 
 // NewHTTPClient は、プッシュサービスに送る HTTP クライアントを返す。
-// 購読の送り先はユーザーが渡すので、LAN の中のサーバーに送らせないよう、接続するときに、グローバルなアドレスかを確認する。
+// 購読の送り先はユーザーが渡すので、LAN の中のサーバーに送らせないよう、接続するときに、guard でアドレスを確認する。
 // 名前を引いた後のアドレスで確認するので、DNS の応答を後から変えられても、LAN の中には送らない。
 // 同じ理由で、環境変数のプロキシは使わず、リダイレクトにも従わない。
-func NewHTTPClient(recorder *netactivity.Recorder) *http.Client {
-	dialer := &net.Dialer{Timeout: requestTimeout, Control: publicnet.Control}
+func NewHTTPClient(guard *publicnet.Guard, recorder *netactivity.Recorder) *http.Client {
+	dialer := &net.Dialer{Timeout: requestTimeout, Control: guard.Control}
 
 	return netactivity.NewClient(recorder, netactivity.PurposeWebPush, netactivity.ClientOptions{
 		Transport: &http.Transport{

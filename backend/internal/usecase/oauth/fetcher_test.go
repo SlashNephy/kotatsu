@@ -4,9 +4,11 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -403,7 +405,7 @@ func TestFetcherRejectsNonPublicAddress(t *testing.T) {
 	t.Parallel()
 
 	srv, requests := metadataServer(t, "", claudeCodeDocument)
-	fetcher := oauth.NewFetcher(clocktest.NewFake(time.Now()), nil)
+	fetcher := oauth.NewFetcher(clocktest.NewFake(time.Now()), publicnet.NewGuard([]netip.Prefix{}, slog.New(slog.DiscardHandler)), nil)
 
 	_, err := fetcher.Fetch(t.Context(), srv.URL+metadataPath)
 	require.ErrorIs(t, err, oauth.ErrClientMetadataUnavailable)

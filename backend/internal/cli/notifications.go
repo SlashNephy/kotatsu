@@ -54,7 +54,7 @@ func newWebPushDeliverWorker(
 		return system.WebPushSubjectOrDefault(), nil
 	}
 
-	return webpush.NewDeliverWorker(pool, service, clk, subject, location, webpush.NewHTTPClient(deps.Network))
+	return webpush.NewDeliverWorker(pool, service, clk, subject, location, webpush.NewHTTPClient(deps.PublicNetwork, deps.Network))
 }
 
 // newWatchNotifyWorker は、視聴予約を、放送の少し前に、予約したユーザーに通知する Worker を作る (設計書 4.8)。

@@ -119,8 +119,9 @@ func newAccessParts(deps *Deps, logger *slog.Logger) (*accessParts, error) {
 	dbRecorder := audit.NewRecorder(clock)
 	cliCalendarFeeds := newCalendarFeeds(pool, clock, dbRecorder)
 	cliIptvFeeds := newIPTVFeeds(pool, clock, dbRecorder)
+	guard := publicNetworkOf(deps)
 	recorder := networkOf(deps)
-	server := newAuthorizationServer(pool, clock, recorder, dbRecorder)
+	server := newAuthorizationServer(pool, clock, guard, recorder, dbRecorder)
 	cliAccessParts := &accessParts{
 		urlUsers:            urlUsers,
 		signer:              signer,

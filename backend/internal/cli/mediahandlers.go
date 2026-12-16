@@ -40,13 +40,13 @@ func captureLoggerOf(logger *slog.Logger) captureLogger {
 
 // newAvatarHandler は、ユーザーのアイコンを IdP から取ってプロキシするハンドラーを作る (#778)。
 func newAvatarHandler(deps *Deps, pool *pgxpool.Pool, logger *slog.Logger) *avatar.Handler {
-	return avatar.NewHandler(pool, deps.Config.Auth.OIDC.Issuer, logger.With(slog.String("component", "avatar")), deps.Network)
+	return avatar.NewHandler(pool, deps.Config.Auth.OIDC.Issuer, deps.PublicNetwork, logger.With(slog.String("component", "avatar")), deps.Network)
 }
 
 // newAnimeImageHandler は、見たいリストの作品の画像と、フォロー中のユーザーのアバターを、記録先が示した URL から取って
 // プロキシするハンドラーを作る (#1235、#1372)。
 func newAnimeImageHandler(deps *Deps, pool *pgxpool.Pool, logger *slog.Logger) *animeimage.Handler {
-	return animeimage.NewHandler(pool, logger.With(slog.String("component", "anime_image")), deps.Network)
+	return animeimage.NewHandler(pool, deps.PublicNetwork, logger.With(slog.String("component", "anime_image")), deps.Network)
 }
 
 // newThumbnailImageHandler は、録画の代表画像とプレビュー画像を配信するハンドラーを作る。
@@ -62,7 +62,7 @@ func newTvtplayChapterHandler(pool *pgxpool.Pool, urlGate *settings.URLGate, log
 
 // newDataBroadcastRelay は、データ放送の文書の双方向の通信をプロキシする部品を作る (#501、設計書 7.4)。
 func newDataBroadcastRelay(deps *Deps, pool *pgxpool.Pool, clk clock.Clock, logger *slog.Logger) *databroadcastapi.Relay {
-	return databroadcastapi.New(pool, clk, logger.With(slog.String("component", "data_broadcast")), deps.Network)
+	return databroadcastapi.New(pool, deps.PublicNetwork, clk, logger.With(slog.String("component", "data_broadcast")), deps.Network)
 }
 
 // newCaptures は、キャプチャをデータディレクトリに置く部品を作る (設計書 5.6、7.5)。

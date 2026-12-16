@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"sync"
 	"syscall"
@@ -25,7 +26,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/web/databroadcastapi"
 )
 
-// allowPort は、port への接続だけを、グローバルなアドレスとみなして通す Control を返す。ほかは publicnet.Control で確認する。
+// allowPort は、port への接続だけを、グローバルなアドレスとみなして通す Control を返す。ほかは publicnet.NewGuard([]netip.Prefix{}, slog.New(slog.DiscardHandler)).Control で確認する。
 // httptest のサーバーは 127.0.0.1 で待ち受けるので、テストの上流を「インターネットのサーバー」に見立てるのに使う。
 func allowPort(port string) databroadcastapi.Control {
 	return func(network, address string, conn syscall.RawConn) error {
@@ -33,7 +34,7 @@ func allowPort(port string) databroadcastapi.Control {
 			return nil
 		}
 
-		return publicnet.Control(network, address, conn)
+		return publicnet.NewGuard([]netip.Prefix{}, slog.New(slog.DiscardHandler)).Control(network, address, conn)
 	}
 }
 
@@ -301,7 +302,7 @@ func TestConnectivityHandler(t *testing.T) {
 		{name: "空の宛先は受け付けない", destination: "", wantStatus: http.StatusBadRequest, wantSuccess: false},
 		{name: "パスの付いた宛先は受け付けない", destination: "example.com/path", wantStatus: http.StatusBadRequest, wantSuccess: false},
 	}
-	relay := databroadcastapi.NewWith(enabledIs(true), publicnet.Control, "80")
+	relay := databroadcastapi.NewWith(enabledIs(true), publicnet.NewGuard([]netip.Prefix{}, slog.New(slog.DiscardHandler)).Control, "80")
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -342,7 +343,7 @@ func TestRequestHandlerLogsHostOnly(t *testing.T) {
 	t.Parallel()
 
 	var logs bytes.Buffer
-	relay := databroadcastapi.NewWithLogger(enabledIs(true), publicnet.Control, slog.New(slog.NewJSONHandler(&logs, nil)))
+	relay := databroadcastapi.NewWithLogger(enabledIs(true), publicnet.NewGuard([]netip.Prefix{}, slog.New(slog.DiscardHandler)).Control, slog.New(slog.NewJSONHandler(&logs, nil)))
 	rec := post(t, relay.RequestHandler(), viewer(), databroadcastapi.Request{
 		Method: http.MethodGet, URL: "http://127.0.0.1:9/vote/zip?code=1000001", Body: nil,
 	})

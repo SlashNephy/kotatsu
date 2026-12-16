@@ -26,6 +26,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/lib/innertoken"
 	"github.com/SlashNephy/kotatsu/internal/lib/logring"
 	"github.com/SlashNephy/kotatsu/internal/lib/netactivity"
+	"github.com/SlashNephy/kotatsu/internal/lib/publicnet"
 	"github.com/SlashNephy/kotatsu/internal/usecase/assign"
 	"github.com/SlashNephy/kotatsu/internal/usecase/epg"
 	"github.com/SlashNephy/kotatsu/internal/usecase/metrics"
@@ -54,6 +55,8 @@ type Deps struct {
 	Clock          clock.Clock
 	// Network は、外部との通信の記録 (#1369)。
 	Network *netactivity.Recorder
+	// PublicNetwork は、外部が示した URL へ接続するときに、インターネットのアドレスかを確認する (設計書 7.4)。
+	PublicNetwork *publicnet.Guard
 	// InstanceID は、このプロセスのインスタンスの ID。リースの持ち主や、インスタンスの登録簿に使う。
 	InstanceID uuid.UUID
 	// Jobs は River のクライアント。ジョブはドメインの書き込みと同じトランザクションで InsertTx で投入する。

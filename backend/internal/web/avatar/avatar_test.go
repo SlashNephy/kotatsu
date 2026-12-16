@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"testing"
 	"time"
 	"uuid"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
+	"github.com/SlashNephy/kotatsu/internal/lib/publicnet"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
@@ -98,7 +100,7 @@ func TestAvatarHandler(t *testing.T) {
 
 			pool, userID := newPool(t, tt.picture)
 			mux := http.NewServeMux()
-			mux.Handle("GET /internal/media/users/{id}/avatar", avatar.NewHandler(pool, tt.issuer, slog.New(slog.DiscardHandler), nil))
+			mux.Handle("GET /internal/media/users/{id}/avatar", avatar.NewHandler(pool, tt.issuer, publicnet.NewGuard([]netip.Prefix{}, slog.New(slog.DiscardHandler)), slog.New(slog.DiscardHandler), nil))
 			rec := httptest.NewRecorder()
 			mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/internal/media/users/"+userID.String()+"/avatar", http.NoBody))
 			assert.Equal(t, tt.want, rec.Code)
