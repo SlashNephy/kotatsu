@@ -13638,14 +13638,14 @@ input DramaTitleOverrideInput {
 }
 
 extend type Program {
-  "結びついた TMDB の作品と話 (#1651、設計書 3.9)。照合していないか、作品に結びつかなければ null。番組の詳細で使い、一覧では引かない。"
+  "結びついた TMDB の作品と話 (#1651、設計書 3.9)。照合していないか、作品に結びつかなければ null。番組の詳細で使う。"
   dramaEpisode: DramaEpisode
   "番組名から読んだ、TMDB で作品を探す作品名のキー (#1651)。管理者が上書きするのに使う。"
   dramaTitleKey: String!
 }
 
 extend type Recording {
-  "結びついた TMDB の作品と話 (#1651、設計書 3.9)。録画を始めたときの番組の結びつきをコピーしたもの。録画の詳細で使い、一覧では引かない。"
+  "結びついた TMDB の作品と話 (#1651、設計書 3.9)。録画を始めたときの番組の結びつきをコピーしたもの。録画の詳細で使う。"
   dramaEpisode: DramaEpisode
   "番組名から読んだ、TMDB で作品を探す作品名のキー (#1651)。管理者が上書きするのに使う。"
   dramaTitleKey: String!

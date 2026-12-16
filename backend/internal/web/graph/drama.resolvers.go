@@ -57,8 +57,8 @@ func (r *mutationResolver) UpdateDramaTitleOverride(ctx context.Context, input m
 
 // DramaEpisode is the resolver for the dramaEpisode field.
 func (r *programResolver) DramaEpisode(ctx context.Context, obj *model.Program) (*model.DramaEpisode, error) {
-	episode, found, err := drama.ProgramEpisode(ctx, r.db, obj.ServiceKey, obj.StartAt)
-	if err != nil || !found {
+	episode, err := loadersFrom(ctx).ProgramDramaEpisodes.Load(ctx, drama.ProgramStart{ServiceID: obj.ServiceKey, StartAt: obj.StartAt.UTC()})()
+	if err != nil || episode == nil {
 		return nil, err
 	}
 
@@ -89,8 +89,8 @@ func (r *recordingResolver) DramaEpisode(ctx context.Context, obj *model.Recordi
 	if err != nil {
 		return nil, err
 	}
-	episode, found, err := drama.RecordingEpisode(ctx, r.db, recordingID)
-	if err != nil || !found {
+	episode, err := loadersFrom(ctx).RecordingDramaEpisodes.Load(ctx, recordingID)()
+	if err != nil || episode == nil {
 		return nil, err
 	}
 

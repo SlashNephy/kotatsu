@@ -1,13 +1,17 @@
 package graph_test
 
 import (
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
+	"github.com/SlashNephy/kotatsu/internal/web/graph"
 )
 
 // DramaTitleOverrideInput の項目。
@@ -118,4 +122,72 @@ func TestDramaLinkingToken(t *testing.T) {
 
 	f.clock.Advance(auth.RecentAuthenticationWindow * 2)
 	assert.Equal(t, []string{codeReauthRequired}, admin.query(t, update, input, nil))
+}
+
+// TestDramaEpisodesInLists は、番組表と録画の一覧で結びついた作品を選んでも、番組と録画ごとに、そのものの作品だけを返すことを確認する (#2828)。
+func TestDramaEpisodesInLists(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, nil)
+	f.syncEPG(t)
+	var from, to time.Time
+	require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT min(start_at), max(end_at) FROM programs`).Scan(&from, &to))
+	wantPrograms := map[string]int{}
+	wantRecordings := map[string]int{}
+	for eventID, seriesID := range map[int]int{1: 100, 2: 200} {
+		_, err := f.pool.Exec(t.Context(), `INSERT INTO program_drama_matches (service_id, start_at, event_id, title_key, tmdb_series_id, series_source, matched_at)
+			SELECT service_id, start_at, event_id, 'key', $2, 'search', now() FROM programs WHERE service_id = 3273601024 AND event_id = $1`, eventID, seriesID)
+		require.NoError(t, err)
+		recordingID := id.New()
+		_, err = f.pool.Exec(t.Context(), `INSERT INTO recordings (id, service_id, name, description, start_at, end_at, state, recorded_from, created_at, updated_at)
+			SELECT $1, service_id, name, '', start_at, end_at, 'completed', start_at, now(), now() FROM programs WHERE service_id = 3273601024 AND event_id = $2`,
+			recordingID, eventID)
+		require.NoError(t, err)
+		_, err = f.pool.Exec(t.Context(), `INSERT INTO recording_drama_matches (recording_id, tmdb_series_id, series_source, matched_at)
+			VALUES ($1, $2, 'search', now())`, recordingID, seriesID)
+		require.NoError(t, err)
+		wantPrograms[graph.GlobalID("Program", fmt.Sprintf("3273601024.%d", eventID))] = seriesID
+		wantRecordings[graph.GlobalID("Recording", recordingID.String())] = seriesID
+	}
+
+	type linked struct {
+		ID           string `json:"id"`
+		DramaEpisode *struct {
+			Series struct {
+				TmdbID int `json:"tmdbId"`
+			} `json:"series"`
+		} `json:"dramaEpisode"`
+	}
+	var got struct {
+		Guide []struct {
+			Programs []linked `json:"programs"`
+		} `json:"guide"`
+		Recordings struct {
+			Edges []struct {
+				Node linked `json:"node"`
+			} `json:"edges"`
+		} `json:"recordings"`
+	}
+	require.Empty(t, f.query(t, `query($from: Time!, $to: Time!) {
+		guide(from: $from, to: $to) { programs { id dramaEpisode { series { tmdbId } } } }
+		recordings(first: 10) { edges { node { id dramaEpisode { series { tmdbId } } } } }
+	}`, map[string]any{varFrom: from.Format(time.RFC3339), varTo: to.Format(time.RFC3339)}, &got))
+	programs := map[string]int{}
+	count := 0
+	for _, row := range got.Guide {
+		for _, program := range row.Programs {
+			count++
+			if program.DramaEpisode != nil {
+				programs[program.ID] = program.DramaEpisode.Series.TmdbID
+			}
+		}
+	}
+	recordings := map[string]int{}
+	for _, edge := range got.Recordings.Edges {
+		require.NotNil(t, edge.Node.DramaEpisode)
+		recordings[edge.Node.ID] = edge.Node.DramaEpisode.Series.TmdbID
+	}
+	assert.Equal(t, wantPrograms, programs)
+	assert.Greater(t, count, len(programs), "the guide has programs without episodes")
+	assert.Equal(t, wantRecordings, recordings)
 }
