@@ -27,7 +27,7 @@ import {
 import {
   AutoCaptionsStatus,
   autoCaptionsActive,
-  captionModelsAnchor,
+  CaptionModelsLink,
 } from '../../recordings/AutoCaptions';
 import { createFileRoute, Link, useLocation, useNavigate, useRouter } from '@tanstack/react-router';
 import { useListState } from '../../recordings/listSearch';
@@ -1224,19 +1224,7 @@ function Recording({ recordingId }: { recordingId: string }) {
                 </Group>
                 <AutoCaptionsStatus
                   status={recording.autoCaptionsStatus}
-                  settingsLink={
-                    // モデルを置けるのは管理者だけなので、管理者にだけ、置く画面へのリンクを出す。
-                    data.viewer.role === 'ADMIN' && (
-                      <Anchor
-                        component={Link}
-                        to="/admin/recording"
-                        hash={captionModelsAnchor}
-                        size="sm"
-                      >
-                        {t('recordings.autoCaptions.notConfiguredLink')}
-                      </Anchor>
-                    )
-                  }
+                  settingsLink={data.viewer.role === 'ADMIN' && <CaptionModelsLink />}
                 />
                 {/* まだ生成していない録画では、生成を頼むボタンを状態のすぐ下に出す。待っている間と生成している間は出さない。
                     モデルが置かれていなかった後も出す。この状態は前に失敗したジョブから決まり、モデルを置いても 24 時間は変わらないため。 */}

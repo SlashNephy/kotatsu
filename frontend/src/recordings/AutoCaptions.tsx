@@ -1,4 +1,6 @@
-import { Button, Group, Loader, Progress, Stack, Text } from '@mantine/core';
+import { ActionIcon, Anchor, Group, Loader, Menu, Progress, Stack, Text } from '@mantine/core';
+import { Link } from '@tanstack/react-router';
+import { Captions, EllipsisVertical } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -136,25 +138,62 @@ export function AutoCaptionsStatus({
   );
 }
 
-// AutoCaptionsHeader は、再生の画面の字幕の履歴の先頭に出す、自動生成の字幕の状態と、生成を頼むボタン (#2835)。
-// 視聴者には、onGenerate を渡さず、状態だけを出す。待っている間と生成している間は、ボタンを出さない。
-export function AutoCaptionsHeader({
-  status,
-  settingsLink,
-  onGenerate,
-  requesting = false,
-  failed = false,
-}: {
+// CaptionModelsLink は、字幕の自動生成のモデルを置く画面へのリンク。モデルを置けるのは管理者だけなので、管理者にだけ出す。
+export function CaptionModelsLink() {
+  const { t } = useTranslation();
+
+  return (
+    <Anchor component={Link} to="/admin/recording" hash={captionModelsAnchor} size="sm">
+      {t('recordings.autoCaptions.notConfiguredLink')}
+    </Anchor>
+  );
+}
+
+// AutoCaptionsControl は、再生の画面で出す、字幕の自動生成の状態と、生成を頼む操作 (#2835)。
+export type AutoCaptionsControl = {
   status: AutoCaptionsValue;
   settingsLink?: ReactNode;
-  onGenerate?: (() => void) | undefined;
+  // onGenerate は、生成を頼む。頼めない利用者 (視聴者) では null。
+  onGenerate: (() => void) | null;
   // requesting は、生成を頼んで返事を待っている間。
-  requesting?: boolean;
+  requesting: boolean;
   // failed は、生成を頼めなかったか。
-  failed?: boolean;
-}) {
+  failed: boolean;
+};
+
+// AutoCaptionsMenuItem は、三点のメニューに足す、字幕の自動生成の項目。生成したことがあれば、生成し直す項目にする。
+// 待っている間と生成している間は、押せない項目にして、その様子を出す。
+export function AutoCaptionsMenuItem({ control }: { control: AutoCaptionsControl }) {
   const { t } = useTranslation();
-  const generated = status.generatedAt != null;
+  const { status, onGenerate, requesting } = control;
+  if (onGenerate === null) {
+    return null;
+  }
+  const label =
+    status.state === 'QUEUED'
+      ? t('recordings.autoCaptions.queued')
+      : status.state === 'RUNNING'
+        ? t('recordings.autoCaptions.running')
+        : status.generatedAt == null
+          ? t('recordings.autoCaptions.generate')
+          : t('recordings.autoCaptions.regenerate');
+
+  return (
+    <Menu.Item
+      leftSection={<Captions size={14} aria-hidden />}
+      disabled={requesting || autoCaptionsActive(status.state)}
+      onClick={onGenerate}
+    >
+      {label}
+    </Menu.Item>
+  );
+}
+
+// AutoCaptionsHeader は、再生の画面の字幕の履歴の先頭に出す、自動生成の字幕の状態 (#2835)。生成は、見出しの横の三点のメニューから頼む。
+// 視聴者と、待っている間と生成している間は、メニューを出さない。
+export function AutoCaptionsHeader({ control }: { control: AutoCaptionsControl }) {
+  const { t } = useTranslation();
+  const { status, settingsLink, onGenerate } = control;
 
   return (
     <Stack gap={4}>
@@ -162,27 +201,25 @@ export function AutoCaptionsHeader({
         <Text size="sm" fw={700}>
           {t('recordings.autoCaptions.title')}
         </Text>
-        {onGenerate !== undefined && !autoCaptionsActive(status.state) && (
-          <Button
-            size="compact-xs"
-            variant="default"
-            loading={requesting}
-            // 見出しの横なので短く書き、読み上げでは何を生成するかも伝える。
-            aria-label={t(
-              generated ? 'recordings.autoCaptions.regenerate' : 'recordings.autoCaptions.generate',
-            )}
-            onClick={onGenerate}
-          >
-            {t(generated ? 'player.autoCaptions.regenerate' : 'player.autoCaptions.generate')}
-          </Button>
+        {onGenerate !== null && !autoCaptionsActive(status.state) && (
+          <Menu position="bottom-end" withinPortal>
+            <Menu.Target>
+              <ActionIcon
+                variant="subtle"
+                color="gray"
+                size="sm"
+                aria-label={t('recordings.autoCaptions.moreActions')}
+              >
+                <EllipsisVertical size={16} aria-hidden />
+              </ActionIcon>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <AutoCaptionsMenuItem control={control} />
+            </Menu.Dropdown>
+          </Menu>
         )}
       </Group>
       <AutoCaptionsStatus status={status} settingsLink={settingsLink} hint={false} />
-      {failed && (
-        <Text size="sm" c="red" role="alert">
-          {t('recordings.actionError')}
-        </Text>
-      )}
     </Stack>
   );
 }

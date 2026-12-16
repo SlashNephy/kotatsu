@@ -1,22 +1,35 @@
+import { Anchor, Paper, Stack } from '@mantine/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { userEvent } from 'storybook/test';
+import { screen, userEvent } from 'storybook/test';
 
+import type { DemoRoot } from '../../demo';
+import { AutoCaptionsHeader, type AutoCaptionsValue } from '../../recordings/AutoCaptions';
 import { GraphQLRequestError } from '../../relay/requestError';
-import { endedRecording, merge, minutesAgo, recordingsWith, withStorage } from '../conditions';
-import { firstRecordingPath, holdAll, PageStory } from '../PageStory';
+import {
+  asViewer,
+  endedRecording,
+  merge,
+  minutesAgo,
+  recordingsWith,
+  withStorage,
+} from '../conditions';
+import { failing, firstRecordingPath, holdAll, PageStory } from '../PageStory';
 
 // どの視聴の画面でも同じ見え方になる表示 (#2835)。録画、タイムシフト、ライブラリのファイル、端末に保存した録画の再生は同じプレイヤー
 // (VodPlayer) で描くので、録画の再生の画面で代表させて 1 回だけ並べる。その画面にしかない表示は、画面ごとの Story に置く。
-// 読み込みの様子、説明の開閉、再生を始める位置、CM の区間、自動生成の字幕、映像を読めないとき、再生の経路を並べる。
+// 読み込みの様子、説明の開閉、再生を始める位置、CM の区間、字幕の自動生成、映像を読めないとき、再生の経路を並べる。
 // いちばん新しい録画を、放送を終えた録画にして開く。
 const meta = {
   title: '再生',
   component: PageStory,
   args: { url: firstRecordingPath('/play/recording/:id') },
   parameters: { layout: 'fullscreen' },
-  // 音を出さない。
+  // 音を出さず、放送の字幕で開く。
   beforeEach: () =>
-    withStorage({ 'kotatsu.player.volume': JSON.stringify({ volume: 0, muted: true }) }),
+    withStorage({
+      'kotatsu.player.volume': JSON.stringify({ volume: 0, muted: true }),
+      'kotatsu.player.captionTrack': 'broadcast',
+    }),
 } satisfies Meta<typeof PageStory>;
 
 export default meta;
@@ -102,27 +115,143 @@ export const InCmAutoSkip: Story = {
     }),
 };
 
-// 字幕の枠で、自動生成の字幕を選んで出しているとき。一覧にも自動生成の字幕を並べる。
-export const AutoCaptions: Story = {
+// captionsStatus は、字幕の自動生成の状態。
+const captionsStatus = (patch: Partial<AutoCaptionsValue>): AutoCaptionsValue => ({
+  state: 'NOT_GENERATED',
+  generatedAt: null,
+  model: null,
+  count: 0,
+  progress: null,
+  ...patch,
+});
+
+// autoTrack は、字幕の種類に「自動生成」を選んだ端末で開く。
+const autoTrack = () =>
+  withStorage({
+    'kotatsu.player.volume': JSON.stringify({ volume: 0, muted: true }),
+    'kotatsu.player.captionTrack': 'auto',
+  });
+
+// generated は、字幕を生成し終えた録画。10 分の位置から再生し、それまでの長い一覧を出す。
+const generated = recordingsWith({
+  ...endedRecording,
+  watchPositionMs: 10 * 60_000,
+  autoCaptions: Array.from({ length: 120 }, (_, index) => ({
+    from: minutesAgo(90 - index / 6),
+    to: minutesAgo(90 - index / 6 - 0.1),
+    text:
+      index % 2 === 0
+        ? 'こたつ山のふもとから、けさの様子をお伝えします'
+        : '空気は冷たく、畑には霜が降りています',
+  })),
+  autoCaptionsStatus: captionsStatus({
+    state: 'GENERATED',
+    count: 120,
+    generatedAt: minutesAgo(30),
+    model: 'whisper-small',
+  }),
+});
+
+// 字幕の枠で「自動生成」を選んでいるとき。映像にも一覧にも自動生成の字幕を出し、一覧の先頭に生成の状態を出す。
+export const AutoCaptions: Story = { args: { overrides: generated }, beforeEach: autoTrack };
+
+// 初めて字幕を生成している間。まだ字幕がなくても、「自動生成」の側で進み具合を見られる。
+export const CaptionsGenerating: Story = {
   args: {
     overrides: recordingsWith({
       ...endedRecording,
-      autoCaptions: [
-        {
-          from: minutesAgo(90),
-          to: minutesAgo(89.9),
-          text: 'こたつ山のふもとから、けさの様子をお伝えします',
-        },
-        {
-          from: minutesAgo(89.9),
-          to: minutesAgo(89.8),
-          text: '空気は冷たく、畑には霜が降りています',
-        },
-      ],
+      autoCaptionsStatus: captionsStatus({
+        state: 'RUNNING',
+        progress: { ratio: 0.42, remainingSeconds: 180 },
+      }),
     }),
   },
-  play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('radio', { name: '自動生成' }));
+  beforeEach: autoTrack,
+};
+
+// 一覧の先頭に出す、自動生成の字幕の状態 (部品だけを、枠と同じ幅ですべて並べる)。
+export const CaptionsStates: Story = {
+  render: () => (
+    <Stack p="md" w={400}>
+      {[
+        captionsStatus({ state: 'QUEUED' }),
+        captionsStatus({ state: 'RUNNING', progress: { ratio: 0.42, remainingSeconds: 180 } }),
+        captionsStatus({
+          state: 'GENERATED',
+          count: 120,
+          generatedAt: minutesAgo(30),
+          model: 'whisper-small',
+        }),
+        captionsStatus({ state: 'FAILED' }),
+        captionsStatus({ state: 'NOT_CONFIGURED' }),
+      ].map((status) => (
+        <Paper key={status.state} withBorder p="xs">
+          <AutoCaptionsHeader
+            control={{
+              status,
+              settingsLink: <Anchor size="sm">録画の既定値の画面でモデルを置く</Anchor>,
+              onGenerate: () => {},
+              requesting: false,
+              failed: false,
+            }}
+          />
+        </Paper>
+      ))}
+    </Stack>
+  ),
+};
+
+// openMoreActions は、番組名の横の「そのほかの操作」のメニューを開く。
+const openMoreActions: Story['play'] = async ({ canvas }) => {
+  await userEvent.click(await canvas.findByRole('button', { name: 'そのほかの操作' }));
+  await screen.findByRole('menu');
+};
+
+// requestable は、字幕の生成を頼むと、生成を待っている状態に変わる録画。
+const requestable = (root: DemoRoot) => {
+  let requested = false;
+
+  return {
+    ...recordingsWith(() => ({
+      ...endedRecording,
+      autoCaptionsStatus: captionsStatus(requested ? { state: 'QUEUED' } : {}),
+    }))(root),
+    generateRecordingCaptions: () => {
+      requested = true;
+
+      return true;
+    },
+  };
+};
+
+// そのほかの操作のメニュー。字幕をまだ生成していなければ、生成を頼む項目を出す。頼むと、待っていることを出す。
+export const MoreActions: Story = {
+  args: { overrides: requestable },
+  play: openMoreActions,
+};
+
+// 字幕を生成し終えたときのメニュー (再生成を頼む項目に変わる)。
+export const MoreActionsGenerated: Story = {
+  args: { overrides: generated },
+  play: openMoreActions,
+};
+
+// 視聴だけのユーザーのメニュー (字幕の生成を頼む項目を出さない)。
+export const MoreActionsAsViewer: Story = {
+  args: { overrides: merge(recordingsWith(endedRecording), asViewer('VIEWER')) },
+  play: openMoreActions,
+};
+
+// 字幕の生成を頼めなかったとき。
+export const GenerateCaptionsFailed: Story = {
+  args: {
+    overrides: merge(recordingsWith(endedRecording), () => ({
+      generateRecordingCaptions: failing(),
+    })),
+  },
+  play: async (context) => {
+    await openMoreActions(context);
+    await userEvent.click(await screen.findByRole('menuitem', { name: '自動字幕を生成する' }));
   },
 };
 

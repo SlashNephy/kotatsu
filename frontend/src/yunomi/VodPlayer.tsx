@@ -13,14 +13,19 @@ import {
   recordedJikkyoLabel,
 } from '../jikkyo/RecordedJikkyoList';
 import { type RecordedJikkyoLive, useRecordedJikkyo } from '../jikkyo/useRecordedJikkyo';
+import {
+  AutoCaptionsHeader,
+  AutoCaptionsMenuItem,
+  type AutoCaptionsControl,
+} from '../recordings/AutoCaptions';
 import type { ProgramAudio } from './audio';
 import {
   CaptionTrackControl,
   CaptionTrackSelect,
   PositionedAutoCaptionOverlay,
   type AutoCaption,
-  type CaptionTrack,
 } from './AutoCaptionOverlay';
+import { loadCaptionTrack, saveCaptionTrack, type CaptionTrack } from './captionTrack';
 import type { CmSection } from './cmSkip';
 import { runCommand, type PlayerCommands } from './commands';
 import { DataBroadcastRemote, DataBroadcastRemoteOverlay } from './DataBroadcastRemote';
@@ -111,8 +116,8 @@ export type VodSource = {
   } | null;
   // descriptionHeader は、説明のカードの先頭に足す、再生元ごとの情報。説明がなくても出す (#2835)。
   descriptionHeader?: ReactNode;
-  // captionsLead は、右の欄の字幕の履歴の先頭に置き、履歴と一緒にスクロールするもの (自動生成の字幕の状態など)。
-  captionsLead?: ReactNode;
+  // autoCaptionsControl は、字幕の自動生成の状態と、生成を頼む操作。生成できない再生元では渡さない。
+  autoCaptionsControl?: AutoCaptionsControl | null;
   // menuItems は、見出しの横の三点のメニューに足す、再生元ごとの項目 (Menu.Item)。
   menuItems?: ReactNode;
   artwork: string | null;
@@ -368,10 +373,21 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
 
     return cm.skip(seconds);
   };
-  // captionTrack は、出す字幕の種類 (#1682)。自動生成した字幕があるときだけ選べ、既定は放送の字幕にする。
-  const [captionTrack, setCaptionTrack] = useState<CaptionTrack>('broadcast');
+  // captionTrack は、出す字幕の種類 (#1682)。既定は放送の字幕にし、選んだ種類は端末ごとに保存する (#2835)。
+  const [captionTrack, setCaptionTrack] = useState(() => loadCaptionTrack(browserStorage()));
+  const chooseCaptionTrack = (track: CaptionTrack) => {
+    setCaptionTrack(track);
+    saveCaptionTrack(browserStorage(), track);
+  };
   const hasAutoCaptions = source.autoCaptions.length > 0;
   const autoCaptionsShown = captions && hasAutoCaptions && captionTrack === 'auto';
+  // captionTrackChoosable は、字幕の履歴の上で種類を選べるか。自動生成の字幕がまだなくても、一度頼んでいれば、
+  // 「自動生成」の側で、生成の進み具合や、できなかった理由を見られるようにする。
+  const autoCaptionsControl = source.autoCaptionsControl ?? null;
+  const captionTrackChoosable =
+    hasAutoCaptions ||
+    (autoCaptionsControl !== null && autoCaptionsControl.status.state !== 'NOT_GENERATED');
+  const autoTrackListed = captionTrackChoosable && captionTrack === 'auto';
   // 実況は、チャンネルがあるときだけボタンを出す。実況を切っている間は、過去ログを読まない。
   const jikkyoSource = source.jikkyo;
   const jikkyoOn = jikkyoSource !== null && jikkyoEnabled;
@@ -405,7 +421,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
   const autoCaptionEntries = useAutoCaptionEntries(
     source.autoCaptions,
     currentPosition,
-    hasAutoCaptions && captionTrack === 'auto',
+    autoTrackListed,
   );
   // changeQuality は、画質を変え、それまでの位置から続ける。
   const changeQuality = (next: string) => {
@@ -743,7 +759,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
             <CaptionTrackSelect
               available={hasAutoCaptions}
               value={captionTrack}
-              onChange={setCaptionTrack}
+              onChange={chooseCaptionTrack}
             />
             {!decoding && <RateSelect value={chosenRate} onChange={chooseRate} />}
             {commands.replaySlowly !== undefined && (
@@ -936,6 +952,9 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
                         {t('player.share')}
                       </Menu.Item>
                       {source.menuItems}
+                      {autoCaptionsControl !== null && (
+                        <AutoCaptionsMenuItem control={autoCaptionsControl} />
+                      )}
                     </Menu.Dropdown>
                   </Menu>
                 )
@@ -953,6 +972,11 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
               </Alert>
             )}
             {source.alerts}
+            {autoCaptionsControl?.failed === true && (
+              <Alert color="red" role="alert">
+                {t('recordings.actionError')}
+              </Alert>
+            )}
             <WatchDescription
               text={source.description?.text ?? ''}
               extended={source.description?.extended ?? []}
@@ -995,11 +1019,13 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
                   },
                   (entry) => seek(entry.at),
                   autoCaptionEntries,
-                  source.captionsLead,
+                  autoTrackListed && autoCaptionsControl !== null ? (
+                    <AutoCaptionsHeader control={autoCaptionsControl} />
+                  ) : undefined,
                 ),
-                // 自動生成の字幕があれば、どちらの字幕を出すかを、一覧のすぐ上で切り替えられるようにする。一覧をスクロールしても動かさない。
-                header: hasAutoCaptions ? (
-                  <CaptionTrackControl value={captionTrack} onChange={setCaptionTrack} />
+                // どちらの字幕を出すかを、一覧のすぐ上で切り替えられるようにする。一覧をスクロールしても動かさない。
+                header: captionTrackChoosable ? (
+                  <CaptionTrackControl value={captionTrack} onChange={chooseCaptionTrack} />
                 ) : undefined,
               },
               {

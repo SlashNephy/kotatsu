@@ -16,9 +16,9 @@ import { cmMergeGap, cmSectionAt, mergeCmSections } from '../../yunomi/cmSkip';
 import { SaveOfflineError, SaveOfflineProgress, useSaveOffline } from '../../offline/SaveOffline';
 import type { SaveSource } from '../../offline/store';
 import {
-  AutoCaptionsHeader,
   autoCaptionsActive,
-  captionModelsAnchor,
+  CaptionModelsLink,
+  type AutoCaptionsControl,
 } from '../../recordings/AutoCaptions';
 import type { libraryPlayGenerateCaptionsMutation } from './__generated__/libraryPlayGenerateCaptionsMutation.graphql';
 import { browserStorage } from '../../yunomi/volume';
@@ -459,35 +459,26 @@ function Player({
       )}
     </>
   );
-  // captionsLead は、字幕の履歴の先頭に出す、自動生成の字幕の状態と生成のボタン (設計書 5.8)。
-  // 音声を取り出すサービスが分からないファイルには作れないので、出さない。
-  const captionsLead =
-    broadcast === null ? undefined : (
-      <AutoCaptionsHeader
-        status={file.autoCaptionsStatus}
-        settingsLink={
-          // モデルを置けるのは管理者だけなので、録画の詳細と同じく、管理者にだけ、置く画面へのリンクを出す。
-          viewer.role === 'ADMIN' && (
-            <Anchor component={Link} to="/admin/recording" hash={captionModelsAnchor} size="sm">
-              {t('recordings.autoCaptions.notConfiguredLink')}
-            </Anchor>
-          )
-        }
-        // 視聴者には、生成を頼ませない。
-        onGenerate={
-          viewer.role === 'VIEWER'
-            ? undefined
-            : () =>
-                generateCaptions({
-                  variables: { id: file.id },
-                  onCompleted: (_response, errors) => setCaptionsError((errors ?? []).length > 0),
-                  onError: () => setCaptionsError(true),
-                })
-        }
-        requesting={generatingCaptions}
-        failed={captionsError}
-      />
-    );
+  // autoCaptionsControl は、字幕の自動生成の状態と、生成を頼む操作 (設計書 5.8)。
+  // 音声を取り出すサービスが分からないファイルには作れないので、出さない。視聴者には、生成を頼ませない。
+  const autoCaptionsControl: AutoCaptionsControl | null =
+    broadcast === null
+      ? null
+      : {
+          status: file.autoCaptionsStatus,
+          settingsLink: viewer.role === 'ADMIN' && <CaptionModelsLink />,
+          onGenerate:
+            viewer.role === 'VIEWER'
+              ? null
+              : () =>
+                  generateCaptions({
+                    variables: { id: file.id },
+                    onCompleted: (_response, errors) => setCaptionsError((errors ?? []).length > 0),
+                    onError: () => setCaptionsError(true),
+                  }),
+          requesting: generatingCaptions,
+          failed: captionsError,
+        };
 
   return (
     <VodPlayer
@@ -505,7 +496,7 @@ function Player({
         description:
           program === null ? null : { text: program.description, extended: program.extended },
         descriptionHeader,
-        captionsLead,
+        autoCaptionsControl,
         menuItems,
         // 端末への保存の失敗は、説明のカードの上に出す。
         alerts: saveSource !== null && <SaveOfflineError source={saveSource} />,

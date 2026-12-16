@@ -10,9 +10,12 @@ const meta = {
   component: PageStory,
   args: { url: firstRecordingPath('/play/recording/:id') },
   parameters: { layout: 'fullscreen' },
-  // 音を出さない。
+  // 音を出さず、放送の字幕で開く。
   beforeEach: () =>
-    withStorage({ 'kotatsu.player.volume': JSON.stringify({ volume: 0, muted: true }) }),
+    withStorage({
+      'kotatsu.player.volume': JSON.stringify({ volume: 0, muted: true }),
+      'kotatsu.player.captionTrack': 'broadcast',
+    }),
 } satisfies Meta<typeof PageStory>;
 
 export default meta;

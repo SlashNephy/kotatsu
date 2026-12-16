@@ -3,11 +3,9 @@ import { useEffect, useEffectEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import classes from './AutoCaptionOverlay.module.css';
+import type { CaptionTrack } from './captionTrack';
 import { recordingPosition, type Gap } from './position';
 import { settingsComboboxProps } from './settingsMenu';
-
-// CaptionTrack は、出す字幕の種類。放送の字幕 (ARIB) か、録画の音声から自動生成した字幕 (#1682)。
-export type CaptionTrack = 'broadcast' | 'auto';
 
 // AutoCaption は、自動生成した字幕の 1 つ。from と to は、途切れた分を詰めた再生の位置 (秒)。
 export type AutoCaption = { from: number; to: number; text: string };
