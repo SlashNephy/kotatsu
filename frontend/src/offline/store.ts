@@ -63,7 +63,7 @@ const controllers = new Map<string, AbortController>();
 
 // lockName は、録画を保存している間と、書きかけの残りを消す間に持つ Web Lock の名前。ほかのタブが保存している途中の
 // ディレクトリを書きかけの残りとして消したり、同じ録画を重ねて保存したりしないよう、タブをまたいで通知する。
-const lockName = (id: string) => `kotatsu-offline-recording:${id}`;
+export const lockName = (id: string) => `kotatsu-offline-recording:${id}`;
 
 function publish(next: Partial<Snapshot>) {
   snapshot = { ...snapshot, ...next };
