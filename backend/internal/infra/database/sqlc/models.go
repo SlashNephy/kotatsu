@@ -1183,6 +1183,7 @@ type SystemSetting struct {
 	CaptionThreads                         int32
 	JikkyoChannels                         []byte
 	PostProcessingWindows                  []byte
+	CaptureMinFreeBytes                    int64
 	UpdatedAt                              time.Time
 }
 

@@ -1977,6 +1977,7 @@ type ComplexityRoot struct {
 		AuditRetentionDays                     func(childComplexity int) int
 		CMDetector                             func(childComplexity int) int
 		CaptionThreads                         func(childComplexity int) int
+		CaptureMinFreeBytes                    func(childComplexity int) int
 		CommentSources                         func(childComplexity int) int
 		DataBroadcastIPEnabled                 func(childComplexity int) int
 		DramaLinkingEnabled                    func(childComplexity int) int
@@ -11127,6 +11128,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.SystemSettings.CaptionThreads(childComplexity), true
+	case "SystemSettings.captureMinFreeBytes":
+		if e.ComplexityRoot.SystemSettings.CaptureMinFreeBytes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SystemSettings.CaptureMinFreeBytes(childComplexity), true
 	case "SystemSettings.commentSources":
 		if e.ComplexityRoot.SystemSettings.CommentSources == nil {
 			break
@@ -17064,6 +17071,8 @@ type SystemSettings {
   jikkyoChannels: [JikkyoChannelOverride!]!
   "後処理のジョブを始めてよい時間帯 (設計書 6.1、#2613)。決めた種類だけを、TRANSCODE、CM_DETECT、AUTO_CAPTIONS の順に並べる。決めていない種類は、いつでも始める。"
   postProcessingWindows: [PostProcessingWindow!]!
+  "キャプチャを残した後に、データディレクトリに残す空き容量 (バイト。設計書 7.5、#2826)。これを下回るなら、キャプチャを残さない。0 なら確認しない。既定は 1 GB。"
+  captureMinFreeBytes: Int64!
   "最後に変えた日時。一度も変えていなければ null。"
   updatedAt: Time
 }
@@ -17140,6 +17149,8 @@ input SystemSettingsInput {
   sleepControlEnabled: Boolean
   "0〜256。0 なら、nekonote の CPU の数から決める。"
   captionThreads: Int
+  "0 以上。0 なら、空き容量を確認せずにキャプチャを残す。"
+  captureMinFreeBytes: Int64
   """
   実況のチャンネルの対応の変更。書いたサービスだけを変え (channelId が null なら消し)、ほかは変えない。対応は 1000 件まで。
   """
@@ -21463,6 +21474,8 @@ func (ec *executionContext) childFields_SystemSettings(ctx context.Context, fiel
 		return ec.fieldContext_SystemSettings_jikkyoChannels(ctx, field)
 	case "postProcessingWindows":
 		return ec.fieldContext_SystemSettings_postProcessingWindows(ctx, field)
+	case "captureMinFreeBytes":
+		return ec.fieldContext_SystemSettings_captureMinFreeBytes(ctx, field)
 	case "updatedAt":
 		return ec.fieldContext_SystemSettings_updatedAt(ctx, field)
 	}
@@ -60313,6 +60326,29 @@ func (ec *executionContext) fieldContext_SystemSettings_postProcessingWindows(_ 
 	return fc, nil
 }
 
+func (ec *executionContext) _SystemSettings_captureMinFreeBytes(ctx context.Context, field graphql.CollectedField, obj *model.SystemSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SystemSettings_captureMinFreeBytes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CaptureMinFreeBytes, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int64) graphql.Marshaler {
+			return ec.marshalNInt642int64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SystemSettings_captureMinFreeBytes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SystemSettings", field, false, false, "Int64")
+}
+
 func (ec *executionContext) _SystemSettings_updatedAt(ctx context.Context, field graphql.CollectedField, obj *model.SystemSettings) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -66904,7 +66940,7 @@ func (ec *executionContext) unmarshalInputSystemSettingsInput(ctx context.Contex
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"recordingDefaults", "archiveRetentionDays", "notificationRetentionDays", "watchProgressRetentionDays", "networkActivityEnabled", "networkActivityRetentionDays", "ruleDefaults", "mcpEnabled", "dataBroadcastIpEnabled", "externalPlayerUrlsEnabled", "iptvFeedsEnabled", "recordingDownloadsEnabled", "tvtplayChaptersEnabled", "cmDetector", "epgstationApiEnabled", "animeLinkingEnabled", "dramaLinkingEnabled", "commentSources", "drcsReplacements", "timeshiftWhileWatching", "timeshiftWhileWatchingRetentionSeconds", "historyMaxDrops", "auditRetentionDays", "auditClientInfoRetentionDays", "hibpEnabled", "webPushSubject", "thumbnailPreviewsEnabled", "sleepControlEnabled", "captionThreads", "jikkyoChannels", "postProcessingWindows"}
+	fieldsInOrder := [...]string{"recordingDefaults", "archiveRetentionDays", "notificationRetentionDays", "watchProgressRetentionDays", "networkActivityEnabled", "networkActivityRetentionDays", "ruleDefaults", "mcpEnabled", "dataBroadcastIpEnabled", "externalPlayerUrlsEnabled", "iptvFeedsEnabled", "recordingDownloadsEnabled", "tvtplayChaptersEnabled", "cmDetector", "epgstationApiEnabled", "animeLinkingEnabled", "dramaLinkingEnabled", "commentSources", "drcsReplacements", "timeshiftWhileWatching", "timeshiftWhileWatchingRetentionSeconds", "historyMaxDrops", "auditRetentionDays", "auditClientInfoRetentionDays", "hibpEnabled", "webPushSubject", "thumbnailPreviewsEnabled", "sleepControlEnabled", "captionThreads", "captureMinFreeBytes", "jikkyoChannels", "postProcessingWindows"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -67114,6 +67150,13 @@ func (ec *executionContext) unmarshalInputSystemSettingsInput(ctx context.Contex
 				return it, err
 			}
 			it.CaptionThreads = data
+		case "captureMinFreeBytes":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("captureMinFreeBytes"))
+			data, err := ec.unmarshalOInt642ᚖint64(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CaptureMinFreeBytes = data
 		case "jikkyoChannels":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("jikkyoChannels"))
 			data, err := ec.unmarshalOJikkyoChannelOverrideInput2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐJikkyoChannelOverrideInputᚄ(ctx, v)
@@ -80486,6 +80529,11 @@ func (ec *executionContext) _SystemSettings(ctx context.Context, sel ast.Selecti
 			}
 		case "postProcessingWindows":
 			out.Values[i] = ec._SystemSettings_postProcessingWindows(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "captureMinFreeBytes":
+			out.Values[i] = ec._SystemSettings_captureMinFreeBytes(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}

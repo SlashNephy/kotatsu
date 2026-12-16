@@ -50,6 +50,8 @@ const (
 	DefaultAuditRetentionDays = 365
 	// DefaultAuditClientInfoRetentionDays は、監査ログの送信元の IP アドレスと User-Agent の保持期間の既定値 (付録 A、#1367)。
 	DefaultAuditClientInfoRetentionDays = 90
+	// DefaultCaptureMinFreeBytes は、キャプチャを残した後に、データディレクトリに残す空き容量の既定値 (#2826)。DB の既定値と同じ。
+	DefaultCaptureMinFreeBytes = 1_000_000_000
 	// maxCaptionThreads は、字幕の自動生成で whisper-cli に使わせるスレッドの数の上限。DB の制約と同じ。
 	maxCaptionThreads = 256
 	// DefaultWebPushSubject は、Web Push の送り手の連絡先を設定していないときに、プッシュサービスに示す URI (設計書 6.2)。
@@ -152,6 +154,8 @@ type System struct {
 	JikkyoChannels map[string]string
 	// PostProcessingWindows は、後処理のジョブを始めてよい時間帯 (設計書 6.1、#2613)。書いていない種類は、いつでも始める。
 	PostProcessingWindows map[jobwindow.Kind]jobwindow.Window
+	// CaptureMinFreeBytes は、キャプチャを残した後に、データディレクトリに残す空き容量 (バイト。設計書 7.5、#2826)。0 なら確認しない。
+	CaptureMinFreeBytes int64
 	// UpdatedAt は、最後に変えた日時。一度も変えていなければ nil。
 	UpdatedAt *time.Time
 }
@@ -278,6 +282,8 @@ type Changes struct {
 	// PostProcessingWindows は、後処理のジョブを始めてよい時間帯の変更 (#2613)。nil の種類は、時間帯を外していつでも始める。
 	// 書いていない種類は変えない。
 	PostProcessingWindows map[jobwindow.Kind]*jobwindow.Window
+	// CaptureMinFreeBytes は、キャプチャを残した後に、データディレクトリに残す空き容量 (0 以上)。
+	CaptureMinFreeBytes *int64
 }
 
 // Load は、全体の設定を返す。一度も変えていなければ、既定値を返す。
@@ -439,6 +445,9 @@ func validateMovedChanges(changes *Changes) error {
 			return err
 		}
 	}
+	if minFree := changes.CaptureMinFreeBytes; minFree != nil && *minFree < 0 {
+		return fmt.Errorf("%w: captureMinFreeBytes must not be negative", ErrInvalidSettings)
+	}
 
 	return nil
 }
@@ -566,6 +575,7 @@ func (s *Store) Update(ctx context.Context, db Database, actor *audit.Actor, cha
 			CaptionThreads:                         retention.captionThreads,
 			JikkyoChannels:                         jikkyoEncoded,
 			PostProcessingWindows:                  windowsEncoded,
+			CaptureMinFreeBytes:                    valueOr(changes.CaptureMinFreeBytes, current.CaptureMinFreeBytes),
 			Now:                                    now,
 		})
 		if err != nil {
@@ -614,6 +624,7 @@ func (s *Store) Update(ctx context.Context, db Database, actor *audit.Actor, cha
 				// 対応は多くなりうるので、監査ログには、変えたサービスだけを残す。
 				"jikkyoChannels":        changedEntries(current.JikkyoChannels, updated.JikkyoChannels, changes.JikkyoChannels),
 				"postProcessingWindows": change(current.PostProcessingWindows, updated.PostProcessingWindows),
+				"captureMinFreeBytes":   change(current.CaptureMinFreeBytes, updated.CaptureMinFreeBytes),
 			},
 			// 送信元は、操作者 (actor) に持たせる。
 			SourceIP:  netip.Addr{},
@@ -806,6 +817,7 @@ func defaults() *System {
 		CaptionThreads:           0,
 		JikkyoChannels:           map[string]string{},
 		PostProcessingWindows:    map[jobwindow.Kind]jobwindow.Window{},
+		CaptureMinFreeBytes:      DefaultCaptureMinFreeBytes,
 		UpdatedAt:                nil,
 	}
 }
@@ -863,6 +875,7 @@ func systemOf(row *sqlc.SystemSetting) (*System, error) {
 		CaptionThreads:           int(row.CaptionThreads),
 		JikkyoChannels:           jikkyoChannels,
 		PostProcessingWindows:    windows,
+		CaptureMinFreeBytes:      row.CaptureMinFreeBytes,
 		UpdatedAt:                &row.UpdatedAt,
 	}, nil
 }

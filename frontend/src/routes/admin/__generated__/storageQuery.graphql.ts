@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<f9b2bac56b21e4dcb9f0eee7bb423611>>
+ * @generated SignedSource<<5729e2561af02fb09b256f2dd61473ad>>
  * @lightSyntaxTransform
  */
 
@@ -10,6 +10,9 @@
 import { ConcreteRequest } from 'relay-runtime';
 export type storageQuery$variables = Record<PropertyKey, never>;
 export type storageQuery$data = {
+  readonly systemSettings: {
+    readonly captureMinFreeBytes: number;
+  };
   readonly systemStatus: {
     readonly pools: ReadonlyArray<{
       readonly freeBytes: number | null | undefined;
@@ -91,6 +94,24 @@ var v0 = [
       }
     ],
     "storageKey": null
+  },
+  {
+    "alias": null,
+    "args": null,
+    "concreteType": "SystemSettings",
+    "kind": "LinkedField",
+    "name": "systemSettings",
+    "plural": false,
+    "selections": [
+      {
+        "alias": null,
+        "args": null,
+        "kind": "ScalarField",
+        "name": "captureMinFreeBytes",
+        "storageKey": null
+      }
+    ],
+    "storageKey": null
   }
 ];
 return {
@@ -111,16 +132,16 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "7527bf343eb2aef5c8561cd4bf120459",
+    "cacheID": "4607613e83016361938b2ef252650724",
     "id": null,
     "metadata": {},
     "name": "storageQuery",
     "operationKind": "query",
-    "text": "query storageQuery {\n  systemStatus {\n    pools {\n      id\n      path\n      priority\n      minFreeBytes\n      freeBytes\n      totalBytes\n    }\n  }\n}\n"
+    "text": "query storageQuery {\n  systemStatus {\n    pools {\n      id\n      path\n      priority\n      minFreeBytes\n      freeBytes\n      totalBytes\n    }\n  }\n  systemSettings {\n    captureMinFreeBytes\n  }\n}\n"
   }
 };
 })();
 
-(node as any).hash = "1583f67f3ee944ee22b77bf522d75265";
+(node as any).hash = "15d29a0ea94e2ebbb298a92d7d2fa4c3";
 
 export default node;

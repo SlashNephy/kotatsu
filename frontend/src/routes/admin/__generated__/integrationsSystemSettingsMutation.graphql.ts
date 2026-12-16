@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<d52d6069b0029536c9a8eb7f330bf03e>>
+ * @generated SignedSource<<24f32a94ec0e9db7ca4eba0e496a67d9>>
  * @lightSyntaxTransform
  */
 
@@ -17,6 +17,7 @@ export type SystemSettingsInput = {
   auditClientInfoRetentionDays?: number | null | undefined;
   auditRetentionDays?: number | null | undefined;
   captionThreads?: number | null | undefined;
+  captureMinFreeBytes?: number | null | undefined;
   cmDetector?: CMDetector | null | undefined;
   commentSources?: ReadonlyArray<CommentSource> | null | undefined;
   dataBroadcastIpEnabled?: boolean | null | undefined;

@@ -72,6 +72,7 @@ func (r *mutationResolver) UpdateSystemSettings(ctx context.Context, input model
 		CaptionThreads:           input.CaptionThreads,
 		JikkyoChannels:           jikkyoChannels,
 		PostProcessingWindows:    windows,
+		CaptureMinFreeBytes:      input.CaptureMinFreeBytes,
 	})
 	if err != nil {
 		return nil, settingsError(err)

@@ -23,6 +23,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/testutil/httpclienttest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
 	"github.com/SlashNephy/kotatsu/internal/usecase/capture"
+	"github.com/SlashNephy/kotatsu/internal/usecase/settings"
 	"github.com/SlashNephy/kotatsu/internal/web/captureapi"
 )
 
@@ -249,7 +250,7 @@ func TestUploadWithoutDataDir(t *testing.T) {
 func TestUploadWithLowFreeSpace(t *testing.T) {
 	t.Parallel()
 
-	f := newFixtureWithFreeSpace(t, t.TempDir(), capture.MinFreeBytes)
+	f := newFixtureWithFreeSpace(t, t.TempDir(), settings.DefaultCaptureMinFreeBytes)
 	status, body := f.upload(t, alice, metadataPart(t, validMetadata()), part{name: captureapi.ImagePart, data: []byte(pngImage)})
 	assert.Equal(t, http.StatusInsufficientStorage, status)
 	assert.Equal(t, capture.ErrInsufficientStorage.Error()+"\n", string(body))

@@ -24,12 +24,18 @@ function serve() {
         data: { updateStoragePool: { id: 'main', priority: 0, minFreeBytes: 10 * gb } },
       };
     }
+    if (request.name === 'storageCaptureMutation') {
+      sent.push(variables.input);
+
+      return { data: { updateSystemSettings: { captureMinFreeBytes: 5 * gb } } };
+    }
     if (request.name !== 'storageQuery') {
       return undefined;
     }
 
     return {
       data: {
+        systemSettings: { captureMinFreeBytes: gb },
         systemStatus: {
           pools: [
             {
@@ -92,6 +98,7 @@ describe('「読み直す」の途中と失敗 (#2555)', () => {
     let failSecond: (error: Error) => void = () => undefined;
     const pool = (freeBytes: number) => ({
       data: {
+        systemSettings: { captureMinFreeBytes: gb },
         systemStatus: {
           pools: [
             {
@@ -158,6 +165,7 @@ describe('「読み直す」の途中と失敗 (#2555)', () => {
   }
   const pools = (freeBytes: number) => ({
     data: {
+      systemSettings: { captureMinFreeBytes: gb },
       systemStatus: {
         pools: [
           {
@@ -188,5 +196,22 @@ describe('「読み直す」の途中と失敗 (#2555)', () => {
 
     expect(await screen.findByText(new RegExp(formatBytes(300 * gb)))).toBeTruthy();
     expect(screen.queryByText(failedText)).toBeNull();
+  });
+});
+
+describe('キャプチャを残さなくする空き容量 (#2826)', () => {
+  test('GB で入力し、バイトで保存する', async () => {
+    const { environment, sent } = serve();
+    await renderRoute(Route, '/admin/storage', '/admin/storage', environment);
+    const minFree = await screen.findByRole('textbox', {
+      name: /キャプチャを残さなくする空き容量/,
+    });
+    expect(minFree).toHaveProperty('value', '1');
+    fireEvent.change(minFree, { target: { value: '5' } });
+
+    await act(async () => fireEvent.blur(minFree));
+    await screen.findByRole('status');
+
+    expect(sent).toEqual([{ captureMinFreeBytes: 5 * gb }]);
   });
 });

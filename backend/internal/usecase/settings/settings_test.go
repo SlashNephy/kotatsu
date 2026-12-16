@@ -138,6 +138,7 @@ func TestUpdateRejectsInvalidSettings(t *testing.T) {
 		{name: "web push subject with a no-break space", changes: &settings.Changes{WebPushSubject: new("mailto:admin\u00a0@kotatsu.example")}, wantErr: settings.ErrInvalidSettings},
 		{name: "web push subject with only the scheme", changes: &settings.Changes{WebPushSubject: new("mailto:")}, wantErr: settings.ErrInvalidSettings},
 		{name: "negative caption threads", changes: &settings.Changes{CaptionThreads: new(-1)}, wantErr: settings.ErrInvalidSettings},
+		{name: "negative capture free space", changes: &settings.Changes{CaptureMinFreeBytes: new(int64(-1))}, wantErr: settings.ErrInvalidSettings},
 		{name: "too many caption threads", changes: &settings.Changes{CaptionThreads: new(257)}, wantErr: settings.ErrInvalidSettings},
 		{
 			name: "negative margin", wantErr: reserve.ErrInvalidSettings,
@@ -207,6 +208,7 @@ func TestUpdateMovedSettings(t *testing.T) {
 		assert.True(t, got.ThumbnailPreviewsEnabled)
 		assert.True(t, got.SleepControlEnabled)
 		assert.Zero(t, got.CaptionThreads)
+		assert.EqualValues(t, settings.DefaultCaptureMinFreeBytes, got.CaptureMinFreeBytes)
 	}
 	tests := []struct {
 		name    string
@@ -219,6 +221,14 @@ func TestUpdateMovedSettings(t *testing.T) {
 			name:    "a row made by another change keeps the defaults",
 			changes: &settings.Changes{MCPEnabled: new(true)},
 			check:   wantDefaults,
+		},
+		{
+			name: "no free space is kept for captures", changes: &settings.Changes{CaptureMinFreeBytes: new(int64(0))},
+			check: func(t *testing.T, got *settings.System) {
+				t.Helper()
+				assert.Zero(t, got.CaptureMinFreeBytes)
+			},
+			wantAudit: map[string]map[string]any{"captureMinFreeBytes": fromTo(float64(settings.DefaultCaptureMinFreeBytes), float64(0))},
 		},
 		{
 			name: "every moved setting",

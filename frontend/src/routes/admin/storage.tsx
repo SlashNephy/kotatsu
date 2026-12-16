@@ -18,6 +18,7 @@ import { MissingRecordings } from '../../admin/MissingRecordings';
 import { LibraryArtifacts } from '../../admin/LibraryArtifacts';
 import { OrphanFiles } from '../../admin/OrphanFiles';
 import { RecordingRenames } from '../../admin/RecordingRenames';
+import type { storageCaptureMutation } from './__generated__/storageCaptureMutation.graphql';
 import type {
   StoragePoolInput,
   storagePoolMutation,
@@ -51,6 +52,9 @@ const query = graphql`
         freeBytes
         totalBytes
       }
+    }
+    systemSettings {
+      captureMinFreeBytes
     }
   }
 `;
@@ -106,6 +110,34 @@ function StorageSettings() {
             />
           ))
         )}
+      </Section>
+
+      <Section title={t('admin.storage.captures')}>
+        <AutoSaveNumberInput
+          size="xs"
+          w={320}
+          label={t('admin.storage.captureMinFree')}
+          description={t('admin.storage.captureMinFreeDescription')}
+          min={0}
+          decimalScale={1}
+          value={data.systemSettings.captureMinFreeBytes / bytesPerGB}
+          onSave={(gb) =>
+            save(async () => {
+              await mutate<storageCaptureMutation>(
+                environment,
+                graphql`
+                  mutation storageCaptureMutation($input: SystemSettingsInput!) {
+                    updateSystemSettings(input: $input) {
+                      captureMinFreeBytes
+                    }
+                  }
+                `,
+                { input: { captureMinFreeBytes: Math.round(gb * bytesPerGB) } },
+              );
+              refresh();
+            })
+          }
+        />
       </Section>
 
       <MissingRecordings />

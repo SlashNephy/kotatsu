@@ -2703,7 +2703,10 @@
     },
     "storage": {
       "title": "Storage",
-      "summary": "Change storage pool priority and space thresholds, and clean up recordings with missing files and files not in the DB"
+      "summary": "Change storage pool priority and space thresholds, and clean up recordings with missing files and files not in the DB",
+      "captures": "Captures",
+      "captureMinFree": "Free space to keep for captures (GB)",
+      "captureMinFreeDescription": "New captures are not saved to the server when free space in the data directory would fall below this. 0 turns off the check."
     },
     "captions": {
       "title": "Captions",

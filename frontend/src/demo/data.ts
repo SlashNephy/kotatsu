@@ -242,6 +242,7 @@ export function createRootValue(
     captionThreads: 0,
     jikkyoChannels: [],
     postProcessingWindows: [],
+    captureMinFreeBytes: 1_000_000_000,
   };
   const scheduler = createScheduler({ programs, now, user: demoUser, changed: dataChanged });
   const recordings = createRecordings({

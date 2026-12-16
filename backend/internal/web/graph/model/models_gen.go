@@ -2815,6 +2815,8 @@ type SystemSettings struct {
 	JikkyoChannels []*JikkyoChannelOverride `json:"jikkyoChannels"`
 	// 後処理のジョブを始めてよい時間帯 (設計書 6.1、#2613)。決めた種類だけを、TRANSCODE、CM_DETECT、AUTO_CAPTIONS の順に並べる。決めていない種類は、いつでも始める。
 	PostProcessingWindows []*PostProcessingWindow `json:"postProcessingWindows"`
+	// キャプチャを残した後に、データディレクトリに残す空き容量 (バイト。設計書 7.5、#2826)。これを下回るなら、キャプチャを残さない。0 なら確認しない。既定は 1 GB。
+	CaptureMinFreeBytes int64 `json:"captureMinFreeBytes"`
 	// 最後に変えた日時。一度も変えていなければ null。
 	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 }
@@ -2870,6 +2872,8 @@ type SystemSettingsInput struct {
 	SleepControlEnabled      *bool   `json:"sleepControlEnabled,omitempty"`
 	// 0〜256。0 なら、nekonote の CPU の数から決める。
 	CaptionThreads *int `json:"captionThreads,omitempty"`
+	// 0 以上。0 なら、空き容量を確認せずにキャプチャを残す。
+	CaptureMinFreeBytes *int64 `json:"captureMinFreeBytes,omitempty"`
 	// 実況のチャンネルの対応の変更。書いたサービスだけを変え (channelId が null なら消し)、ほかは変えない。対応は 1000 件まで。
 	JikkyoChannels []*JikkyoChannelOverrideInput `json:"jikkyoChannels,omitempty"`
 	// 後処理の時間帯の変更 (#2613)。書いた種類だけを変え (start と end が null なら外していつでも始め)、ほかは変えない。
