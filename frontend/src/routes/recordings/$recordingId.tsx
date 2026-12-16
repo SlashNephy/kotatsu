@@ -98,7 +98,7 @@ import { zonedFormat } from '../../futon';
 import { useDataChanges } from '../../changes/DataChanges';
 import type { ChangeChannel } from '../../changes/dataChanges';
 import { failureKey } from '../../recordings/failureReason';
-import { SaveOfflineStatus, useSaveOffline } from '../../offline/SaveOfflineButton';
+import { SaveOfflineStatus, useSaveOffline } from '../../offline/SaveOffline';
 import { useOfflineRecordings, type SaveSource } from '../../offline/store';
 import { readableParams } from '../../futon/readableId';
 import { NextEpisodes } from '../../recordings/NextEpisodes';

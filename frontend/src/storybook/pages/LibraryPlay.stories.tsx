@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { userEvent } from 'storybook/test';
+import { screen, userEvent } from 'storybook/test';
 
 import { demoStreamURL } from '../../demo/streamURL';
 import { GraphQLRequestError } from '../../relay/requestError';
@@ -174,7 +174,7 @@ export const CaptionsNotConfigured: Story = {
   args: { overrides: file({ autoCaptionsStatus: captionsStatus({ state: 'NOT_CONFIGURED' }) }) },
 };
 
-// 視聴だけのユーザーには、字幕を生成するボタンを出さない。
+// 視聴だけのユーザーには、字幕を生成する項目を出さない。
 export const AsViewer: Story = {
   args: {
     overrides: merge(
@@ -188,7 +188,9 @@ export const AsViewer: Story = {
 export const GenerateCaptionsFailed: Story = {
   args: { overrides: { ...file(), generateLibraryCaptions: failing() } },
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: '字幕を生成する' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'そのほかの操作' }));
+    // メニューは、ストーリーの枠の外 (body の直下) に描く。
+    await userEvent.click(await screen.findByRole('menuitem', { name: '自動字幕を生成する' }));
   },
 };
 

@@ -119,12 +119,13 @@
   max-width: none;
 }
 
-/* 番組の説明のカード。YouTube と同じく、背景の色で囲む。 */
+/* 番組の説明のカード。ほかのカードと同じ面の色と枠線で囲み、背景と見分けられるようにする。 */
 .description {
   width: 100%;
   padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  border: 1px solid var(--mantine-color-default-border);
   border-radius: var(--mantine-radius-md);
-  background-color: light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-6));
+  background-color: light-dark(var(--mantine-color-white), var(--mantine-color-dark-6));
 }
 
 /* 畳んでいて開けるカードはどこを押しても開く。 */
@@ -132,8 +133,9 @@
   cursor: pointer;
 }
 
+/* 面の色を変えると説明の文字が 4.5:1 を満たさないので、枠線の色だけを変える。 */
 @media (hover: hover) {
   .description[data-expandable]:hover {
-    background-color: light-dark(var(--mantine-color-gray-2), var(--mantine-color-dark-5));
+    border-color: var(--kotatsu-control-border);
   }
 }

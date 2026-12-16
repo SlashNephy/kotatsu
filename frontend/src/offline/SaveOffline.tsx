@@ -1,6 +1,4 @@
 import { Alert, Button, Group, Progress, Stack, Text } from '@mantine/core';
-import { Link } from '@tanstack/react-router';
-import { HardDriveDownload, Play, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { formatBytes } from '../futon';
@@ -21,17 +19,6 @@ type Props = {
   videoFormat: string;
 };
 
-// SaveOfflineButton は、録画の詳細に置く「オフライン保存」の操作 (#480)。保存している間は進み具合と中止のボタンを、
-// 保存した後は端末での再生と、端末から消すボタンを出す。保存しても見られない端末と録画では、何も出さない。
-export function SaveOfflineButton({ source, videoFormat }: Props) {
-  const support = offlineSupport(globalThis, detectCapabilities().convert, videoFormat);
-  if (support !== 'supported') {
-    return null;
-  }
-
-  return <SaveOffline source={source} />;
-}
-
 // useSaveOffline は、「オフライン保存」をメニューの項目などから始められるよう、保存できるかと、保存を始める関数を返す。
 // source が null の録画 (録画中など) と、保存しても見られない端末と録画では、保存できないとする。
 export function useSaveOffline(source: SaveSource | null, videoFormat: string) {
@@ -45,6 +32,8 @@ export function useSaveOffline(source: SaveSource | null, videoFormat: string) {
     supported: source !== null && support === 'supported',
     // stored は、この録画をこの端末に保存し終えたかどうか。
     stored: stored !== undefined,
+    // storedSize は、この端末に保存した録画の大きさ (バイト)。保存していなければ null。
+    storedSize: stored?.size ?? null,
     // disabled は、保存した録画の一覧を読み込む前と、保存している間。
     disabled: saved === null || state?.kind === 'saving',
     save: () => {
@@ -68,14 +57,14 @@ export function SaveOfflineStatus({ source, videoFormat }: Props) {
     return null;
   }
 
-  return <SaveOffline source={source} withStart={false} />;
+  return <SaveOffline source={source} />;
 }
 
-function SaveOffline({ source, withStart = true }: { source: SaveSource; withStart?: boolean }) {
+function SaveOffline({ source }: { source: SaveSource }) {
   const { t } = useTranslation();
   const { saved, states } = useOfflineRecordings();
   const state = states.get(source.id);
-  const stored = saved?.find((meta) => meta.id === source.id);
+  const stored = saved?.some((meta) => meta.id === source.id) === true;
 
   if (state?.kind === 'saving') {
     const ratio = progressRatio(state.received, state.total);
@@ -106,77 +95,26 @@ function SaveOffline({ source, withStart = true }: { source: SaveSource; withSta
       </Stack>
     );
   }
-  if (stored !== undefined) {
-    // 録画の詳細ではオフライン再生と端末から削除をボタンの並びに、保存した大きさを品質の数の前に出すので、ここには何も出さない。
-    if (!withStart) {
-      return null;
-    }
-
-    return (
-      <Stack gap={4}>
-        <Group gap="xs">
-          <Button
-            variant="light"
-            leftSection={<Play size={16} aria-hidden />}
-            renderRoot={(props) => (
-              <Link
-                {...props}
-                to="/play/offline/$recordingId"
-                params={{ recordingId: source.id }}
-              />
-            )}
-          >
-            {t('offline.playSaved')}
-          </Button>
-          <Button
-            variant="default"
-            color="red"
-            leftSection={<Trash2 size={16} aria-hidden />}
-            onClick={() => void removeOfflineRecording(source.id)}
-          >
-            {t('offline.remove')}
-          </Button>
-        </Group>
-        <Text size="xs" c="dimmed">
-          {t('offline.savedSize', { size: formatBytes(stored.size) })}
-        </Text>
-      </Stack>
-    );
-  }
-
-  if (!withStart && state?.kind !== 'error') {
+  // 保存し終えた録画の再生と削除は、保存を始める操作と同じ所 (ボタンの並びやメニュー) に出すので、ここには何も出さない。
+  if (stored || state?.kind !== 'error') {
     return null;
   }
 
   return (
-    <Stack gap={4}>
-      {withStart && (
-        <Button
-          variant="default"
-          leftSection={<HardDriveDownload size={16} aria-hidden />}
-          disabled={saved === null}
-          onClick={() => void saveRecording(source)}
-        >
-          {t('offline.save')}
-        </Button>
+    <Alert
+      color="red"
+      role="alert"
+      withCloseButton
+      onClose={() => dismissSaveError(source.id)}
+      closeButtonLabel={t('offline.dismiss')}
+    >
+      {t(
+        state.reason === 'quota'
+          ? 'offline.errorQuota'
+          : state.reason === 'busy'
+            ? 'offline.errorBusy'
+            : 'offline.errorFailed',
       )}
-      {state?.kind === 'error' && (
-        <Alert
-          color="red"
-          role="alert"
-          withCloseButton
-          onClose={() => dismissSaveError(source.id)}
-          closeButtonLabel={t('offline.dismiss')}
-        >
-          {t(
-            state.reason === 'quota'
-              ? 'offline.errorQuota'
-              : state.reason === 'busy'
-                ? 'offline.errorBusy'
-                : 'offline.errorFailed',
-          )}
-        </Alert>
-      )}
-    </Stack>
+    </Alert>
   );
 }

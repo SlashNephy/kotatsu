@@ -108,6 +108,10 @@ export type VodSource = {
     text: string;
     extended: ComponentProps<typeof WatchDescription>['extended'];
   } | null;
+  // details は、説明のカードの下端に足す、再生元ごとの情報。説明がなくても出す (#2835)。
+  details?: ReactNode;
+  // menuItems は、見出しの横の三点のメニューに足す、再生元ごとの項目 (Menu.Item)。
+  menuItems?: ReactNode;
   artwork: string | null;
   // previewUrl は、シークバー用のプレビュー画像。なければ null。
   previewUrl: string | null;
@@ -920,17 +924,17 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
                       >
                         {t('player.share')}
                       </Menu.Item>
+                      {source.menuItems}
                     </Menu.Dropdown>
                   </Menu>
                 )
               }
             />
-            {source.description !== null && (
-              <WatchDescription
-                text={source.description.text}
-                extended={source.description.extended}
-              />
-            )}
+            <WatchDescription
+              text={source.description?.text ?? ''}
+              extended={source.description?.extended ?? []}
+              footer={source.details}
+            />
             {source.info}
             {error !== null && (
               <Alert color="red" role="alert">

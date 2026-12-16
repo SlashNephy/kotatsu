@@ -1553,7 +1553,6 @@
       "listVideoMissing": "映像を読めなかった所があります",
       "videoMissing": "映像を読めなかった所が、合わせて{{count}}秒あります"
     },
-    "generateCaptions": "字幕を生成する",
     "autoCaptions": {
       "title": "自動生成の字幕",
       "generate": "自動字幕を生成する",

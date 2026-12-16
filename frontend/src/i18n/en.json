@@ -1607,7 +1607,6 @@
       "videoMissing_one": "The video could not be decoded for {{count}} second in total",
       "videoMissing_other": "The video could not be decoded for {{count}} seconds in total"
     },
-    "generateCaptions": "Generate captions",
     "autoCaptions": {
       "title": "Auto-generated captions",
       "generate": "Generate auto captions",

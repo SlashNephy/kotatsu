@@ -72,6 +72,34 @@ describe('WatchDescription', () => {
 
     expect(container.querySelector('p')).toBeNull();
   });
+
+  test('説明も番組の詳細も空でも、再生元の情報があれば出し、開く操作は出さない (#2835)', () => {
+    render(
+      <MantineProvider env="test">
+        <WatchDescription text="" footer={<p>こたつの時間.m2ts</p>} />
+      </MantineProvider>,
+    );
+
+    expect(screen.getByText('こたつの時間.m2ts')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'もっと見る' })).toBeNull();
+  });
+
+  test('再生元の情報は、説明を畳んでいる間も開いた後も出す (#2835)', () => {
+    render(
+      <MantineProvider env="test">
+        <WatchDescription
+          text="都市伝説を回収する少年"
+          extended={[{ heading: '出演者', text: '【声】こたつ' }]}
+          footer={<p>こたつの時間.m2ts</p>}
+        />
+      </MantineProvider>,
+    );
+
+    expect(screen.getByText('こたつの時間.m2ts')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'もっと見る' }));
+    expect(screen.getByText('【声】こたつ')).toBeTruthy();
+    expect(screen.getByText('こたつの時間.m2ts')).toBeTruthy();
+  });
 });
 
 describe('WatchLayout', () => {
