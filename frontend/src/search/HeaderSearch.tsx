@@ -27,7 +27,7 @@ const debounceMs = 300;
 const previewSize = 3;
 
 // HeaderSearch は、ヘッダーに出す検索の入力欄 (#1627、設計書 10.3)。
-// 場所を取らないよう虫眼鏡のアイコンにし、押すと入力欄をポップオーバーで出す。打つと、番組、録画、予約、ルールを同じ語で探し、
+// 場所を取らないよう虫眼鏡のアイコンにし、押すと入力欄をポップオーバーで出す。打つと、番組、録画、ライブラリ、予約、ルールを同じ語で探し、
 // 種類ごとに数件をポップオーバーに出す。Enter で、すべての結果を出す検索の結果の画面 (/find) へ移る。
 // 何も打たずに Enter を押したら、条件を入れずに番組検索の画面を開く。
 // 通知のベル (NotificationBell) と同じく、名前はツールチップと読み上げで補う。
@@ -166,10 +166,21 @@ function Preview({ query, onNavigate }: { query: string; onNavigate: () => void 
         siteSearch(query: $query) {
           ...SiteSearchResults_search @arguments(first: $first)
         }
+        libraries {
+          kind
+        }
       }
     `,
     { query, first: previewSize },
   );
 
-  return <SiteSearchResults search={data.siteSearch} compact onNavigate={onNavigate} />;
+  return (
+    <SiteSearchResults
+      search={data.siteSearch}
+      libraries={data.libraries}
+      first={previewSize}
+      compact
+      onNavigate={onNavigate}
+    />
+  );
 }

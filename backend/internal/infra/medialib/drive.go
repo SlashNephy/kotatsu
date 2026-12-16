@@ -65,7 +65,7 @@ type DriveAPI interface {
 	Children(ctx context.Context, parentID, driveID string) ([]*googledrive.File, error)
 	NamedChildren(ctx context.Context, names map[string][]string, driveID string) ([]*googledrive.File, error)
 	Folders(ctx context.Context, driveID string) ([]*googledrive.File, error)
-	SearchFiles(ctx context.Context, name, driveID string, maxPages int, page func([]*googledrive.File) bool) (bool, error)
+	SearchFiles(ctx context.Context, words []string, driveID string, maxPages int, page func([]*googledrive.File) bool) (bool, error)
 	Get(ctx context.Context, id string) (*googledrive.File, error)
 	Download(ctx context.Context, id string, offset int64) (io.ReadCloser, error)
 }
@@ -105,6 +105,8 @@ type Drive struct {
 	dirs  map[string]*driveDir
 	paths map[string]*drivePath
 	trees map[string]*driveTree
+	// treeGate は、フォルダの一覧を 1 つずつ取得するための枠。同じドライブのライブラリを並べて探しても、同じ一覧を何度も取得しない。
+	treeGate chan struct{}
 }
 
 // driveTree は、ドライブ (共有ドライブか、マイドライブ) のフォルダの一覧。名前で探すときに、見つけたファイルの親をメモリの上でたどる。
@@ -138,7 +140,7 @@ func NewDrive(api DriveAPI, scope DriveScope, now func() time.Time) *Drive {
 	return &Drive{
 		api: api, scope: scope, now: now, mu: sync.Mutex{},
 		stats: map[string]*driveStat{}, dirs: map[string]*driveDir{}, paths: map[string]*drivePath{},
-		trees: map[string]*driveTree{},
+		trees: map[string]*driveTree{}, treeGate: make(chan struct{}, 1),
 	}
 }
 
@@ -308,7 +310,7 @@ func (l *DriveLibrary) Open(ctx context.Context, p string) (File, error) {
 	}, nil
 }
 
-// Search は、ディレクトリ dir の下から、名前に query を含む再生できるファイルを、limit 件まで返す。Drive の q では、
+// Search は、ディレクトリ dir の下から、名前に query の語のすべてを含む再生できるファイルを、limit 件まで返す。Drive の q では、
 // あるフォルダの子孫だけには絞れないので、探す範囲を、選んだフォルダのある共有ドライブ (またはマイドライブ) に絞って名前で探し、
 // 見つけたファイルの親を、ドライブのフォルダの一覧の上でたどって、dir の下にあるものだけを残す。返す分が見つかったら、残りのページは読まない。
 // パスの階層の名前は、親のフォルダの内容をすべて読まず、同じ名前のものだけを問い合わせて決める。2 つ目の戻り値は、上限で打ち切ったかどうか。
@@ -331,7 +333,7 @@ func (l *DriveLibrary) Search(ctx context.Context, dir, query string, limit int)
 	hits := []*driveHit{}
 	more := false
 	var chainErr error
-	truncated, err := l.drive.api.SearchFiles(ctx, query, l.folder.DriveID, driveSearchPages, func(files []*googledrive.File) bool {
+	truncated, err := l.drive.api.SearchFiles(ctx, strings.Fields(query), l.folder.DriveID, driveSearchPages, func(files []*googledrive.File) bool {
 		for _, file := range files {
 			if !visible(file) || !Playable(file.Name) {
 				continue
@@ -776,10 +778,17 @@ func (d *Drive) storeDir(id string, children []*googledrive.File) *driveDir {
 
 // tree は、ドライブ driveID (マイドライブなら空) のフォルダの一覧を返す。少し前に取得したものがあれば、問い合わせずに返す。
 func (d *Drive) tree(ctx context.Context, driveID string) (*driveTree, error) {
-	d.mu.Lock()
-	cached, ok := d.trees[driveID]
-	d.mu.Unlock()
-	if ok && d.now().Sub(cached.fetchedAt) < driveTreeTTL {
+	if cached, ok := d.cachedTree(driveID); ok {
+		return cached, nil
+	}
+	select {
+	case d.treeGate <- struct{}{}:
+		defer func() { <-d.treeGate }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	// 待っている間に、ほかの検索が取得していれば、それを使う。
+	if cached, ok := d.cachedTree(driveID); ok {
 		return cached, nil
 	}
 	folders, err := d.api.Folders(ctx, driveID)
@@ -795,6 +804,18 @@ func (d *Drive) tree(ctx context.Context, driveID string) (*driveTree, error) {
 	d.trees[driveID] = tree
 
 	return tree, nil
+}
+
+// cachedTree は、ドライブ driveID のフォルダの一覧を、キャッシュしていれば返す。
+func (d *Drive) cachedTree(driveID string) (*driveTree, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	cached, ok := d.trees[driveID]
+	if !ok || d.now().Sub(cached.fetchedAt) >= driveTreeTTL {
+		return nil, false
+	}
+
+	return cached, true
 }
 
 // cachedPath は、ライブラリ folder のパス p から引いたファイルの ID を、キャッシュしていれば返す。

@@ -22,6 +22,11 @@ func (r *siteSearchResolver) Recordings(ctx context.Context, obj *model.SiteSear
 	return r.siteSearchRecordings(ctx, obj, first)
 }
 
+// LibraryFiles is the resolver for the libraryFiles field.
+func (r *siteSearchResolver) LibraryFiles(ctx context.Context, obj *model.SiteSearch, first int) (*model.SiteSearchLibraryFiles, error) {
+	return r.siteSearchLibraryFiles(ctx, obj, first)
+}
+
 // Rules is the resolver for the rules field.
 func (r *siteSearchResolver) Rules(ctx context.Context, obj *model.SiteSearch, first int) (*model.SiteSearchRules, error) {
 	return r.siteSearchRules(ctx, obj, first)

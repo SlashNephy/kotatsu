@@ -444,6 +444,13 @@ func TestHandler(t *testing.T) {
 			wantBody:   []string{complexityLimitExceeded},
 		},
 		{
+			// ヘッダーの検索のライブラリは、すべてのライブラリをたどるので、重く数える (#2802)。
+			name:       "many library searches in a site search are rejected before running",
+			req:        request{method: http.MethodPost, contentType: contentTypeJSON, loggedIn: true, body: aliasedInSiteSearch(`libraryFiles(first: 1) { hasMore }`, 4)},
+			wantStatus: http.StatusOK,
+			wantBody:   []string{complexityLimitExceeded},
+		},
+		{
 			// ヘッダーの検索のルールと予約は、一覧をまとめて読むので、多くは並べさせない。
 			name:       "many rule lists in a site search are rejected before running",
 			req:        request{method: http.MethodPost, contentType: contentTypeJSON, loggedIn: true, body: aliasedInSiteSearch(`rules(first: 1) { totalCount }`, 14)},

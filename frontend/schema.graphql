@@ -4751,8 +4751,8 @@ type Query {
   """
   libraryFile(library: String!, path: String!): LibraryFile!
   """
-  ライブラリ library の、ディレクトリ path (根元は空) の下から、名前に query を含む再生できるファイルを、名前の順に 100 件まで返す (#1902)。
-  query は前後の空白を除いて 1〜100 文字。フォルダのライブラリは、名前の部分一致 (大文字と小文字を区別しない) で下をたどる。
+  ライブラリ library の、ディレクトリ path (根元は空) の下から、名前に query の語のすべてを含む再生できるファイルを、名前の順に 100 件まで返す (#1902)。
+  query は前後の空白を除いて 1〜100 文字で、空白で語に区切る。フォルダのライブラリは、名前の部分一致 (全角と半角、大文字と小文字を区別しない) で下をたどる。
   Google Drive は、Drive の名前の検索 (name contains) で探し、path の下にあるものだけを返す。
   """
   librarySearch(library: String!, path: String!, query: String!): LibrarySearchResult!
@@ -6194,7 +6194,7 @@ type Session {
   sourceIp: String
 }
 """
-ヘッダーの検索 (設計書 10.3)。番組、録画、録画のルール、視聴ルール、録画予約、視聴予約を、同じ語でまとめて探す。
+ヘッダーの検索 (設計書 10.3)。番組、録画、ライブラリのファイル、録画のルール、視聴ルール、録画予約、視聴予約を、同じ語でまとめて探す。
 語は空白 (全角の空白を含む) で区切り、すべての語を含むものを返す。種類ごとのフィールドは、選んだものだけを並べて探す。
 """
 type SiteSearch {
@@ -6221,6 +6221,16 @@ type SiteSearch {
     """
     first: Int! = 5
   ): RecordingConnection!
+  """
+  保存先プールを除くライブラリ (設定で足したフォルダと Google Drive) の、名前に語を含む再生できるファイル (#2802)。ライブラリの順に返す。
+  first 件より多く見つけたら、ライブラリから 1 件ずつ順に選ぶ。複数のライブラリをたどるので、ほかの種類と分けて問い合わせる。
+  """
+  libraryFiles(
+    """
+    返す件数 (1〜100)
+    """
+    first: Int! = 5
+  ): SiteSearchLibraryFiles!
   """
   録画のルール。名前、メモ、条件のキーワードのどれかに語を含むものを、作った順に返す。ルールの一覧の絞り込みと同じ。
   """
@@ -6257,6 +6267,29 @@ type SiteSearch {
     """
     first: Int! = 5
   ): SiteSearchWatchReservations!
+}
+"""
+ヘッダーの検索で見つけた、ライブラリのファイル (#2802)。
+"""
+type SiteSearchLibraryFiles {
+  hits: [SiteSearchLibraryHit!]!
+  """
+  hits のほかにも見つけたかどうか。
+  """
+  hasMore: Boolean!
+  """
+  最後まで探せなかったライブラリの名前。読めないもの、時間内に探し終えなかったもの、たどる数の上限で打ち切ったものを含む。
+  このライブラリには、hits のほかにも一致するファイルがあるかもしれない。
+  """
+  incompleteLibraries: [String!]!
+}
+type SiteSearchLibraryHit {
+  library: Library!
+  entry: LibraryEntry!
+  """
+  ファイルのあるフォルダの、根元からの階層ごとの名前。同じ名前のファイルを見分けるのに使う。根元の直下なら空。
+  """
+  folderNames: [String!]!
 }
 type SiteSearchReservations {
   nodes: [Reservation!]!

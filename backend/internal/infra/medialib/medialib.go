@@ -122,7 +122,8 @@ func NamesOf(ctx context.Context, l Library, p string) ([]string, error) {
 
 // Searcher は、名前でファイルを探せるライブラリ。
 type Searcher interface {
-	// Search は、ディレクトリ dir (空なら根元) の下から、名前に query を含む再生できるファイルを、limit 件まで返す。
+	// Search は、ディレクトリ dir (空なら根元) の下から、名前に query の語のすべてを含む再生できるファイルを、limit 件まで返す。
+	// query は、空白 (全角の空白を含む) で語に区切る。
 	// 2 つ目の戻り値は、上限などで探すのを打ち切ったかどうか。
 	Search(ctx context.Context, dir, query string, limit int) ([]*Entry, bool, error)
 }

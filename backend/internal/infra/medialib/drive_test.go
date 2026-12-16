@@ -2,6 +2,7 @@ package medialib_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -35,6 +36,15 @@ func (t *driveTokens) Token(context.Context) (string, error) {
 }
 
 func (t *driveTokens) Invalidate() { t.token = "" }
+
+// staticToken は、並べて呼んでも変わらないアクセストークンを返す。
+type staticToken struct {
+	token string
+}
+
+func (t *staticToken) Token(context.Context) (string, error) { return t.token, nil }
+
+func (t *staticToken) Invalidate() {}
 
 const (
 	// folderID は、見せると選んだマイドライブの中のフォルダの ID。videosLibrary は、そのライブラリの名前。
@@ -324,6 +334,9 @@ func TestDriveSearch(t *testing.T) {
 		{name: "limit", library: videosLibrary, dir: "", query: episodeQuery, limit: 1, wantPaths: []string{episodeName}, wantTruncated: true},
 		// 同じ名前が並ぶものは、一覧と同じく ID の先頭を付けたパスにする。
 		{name: "same names", library: videosLibrary, dir: "", query: "dup", limit: 10, wantPaths: []string{dupName + "~dupaaaa1", dupName + "~dupaaaa2"}},
+		// 空白で区切った語の、すべてを含むものだけを返す (#2802)。
+		{name: "all words", library: videosLibrary, dir: "", query: "ts　" + episodeQuery, limit: 10, wantPaths: []string{episodeName, seasonName + "/" + episode2Name}},
+		{name: "one of the words is missing", library: videosLibrary, dir: "", query: episodeQuery + " missing", limit: 10, wantPaths: []string{}},
 		// 名前の / は、一覧と同じく形の似た文字に置き換える。
 		{name: "slash", library: videosLibrary, dir: "", query: "b.ts", limit: 10, wantPaths: []string{slashPath}},
 	}
@@ -411,6 +424,41 @@ func (a *countingDriveAPI) count(name string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.calls[name]++
+}
+
+// TestDriveSearchSharesFolders は、同じドライブのライブラリを並べて探しても、ドライブのフォルダの一覧を 1 回しか取得しないことを確認する (#2802)。
+func TestDriveSearchSharesFolders(t *testing.T) {
+	t.Parallel()
+	server := googletest.New("client", "secret")
+	scope := googletest.NewScope()
+	for i := range 4 {
+		id := fmt.Sprintf("selected-%d", i)
+		server.AddFile(&googletest.File{ID: id, Name: id, MIMEType: googletest.FolderMIMEType, Parent: googletest.MyDriveID})
+		server.AddFile(&googletest.File{ID: id + "-ep", Name: episodeName, MIMEType: tsMime, Parent: id, Content: []byte("e")})
+		scope.Selected = append(scope.Selected, &medialib.DriveFolder{ID: id, DriveID: "", Library: id})
+	}
+	httpServer := httptest.NewServer(server.Handler())
+	t.Cleanup(httpServer.Close)
+	client := googledrive.NewClient(httpServer.Client(), httpServer.URL, &staticToken{token: server.IssueAccessToken()})
+	api := &countingDriveAPI{DriveAPI: client, mu: sync.Mutex{}, calls: map[string]int{}}
+	libraries, err := medialib.NewDrive(api, scope, time.Now).Libraries(t.Context())
+	require.NoError(t, err)
+	require.Len(t, libraries, 4)
+
+	var wg sync.WaitGroup
+	found, errs := make([]int, len(libraries)), make([]error, len(libraries))
+	for i, library := range libraries {
+		searcher, ok := library.(medialib.Searcher)
+		require.True(t, ok)
+		wg.Go(func() {
+			entries, _, err := searcher.Search(t.Context(), "", "episode", 10)
+			found[i], errs[i] = len(entries), err
+		})
+	}
+	wg.Wait()
+	require.NoError(t, errors.Join(errs...))
+	assert.Equal(t, []int{1, 1, 1, 1}, found)
+	assert.Equal(t, 1, api.calls["Folders"])
 }
 
 // TestDriveSearchCalls は、名前で探すときに、見つけたファイルの親のフォルダの内容をすべて取得せず、同じ名前のものだけをまとめて

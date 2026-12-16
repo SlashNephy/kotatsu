@@ -9,6 +9,8 @@ import (
 	"path"
 	"slices"
 	"strings"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // lostAndFound は、ext4 などがファイルシステムの直下に作るディレクトリ。ライブラリの内容ではないので出さない。
@@ -132,8 +134,8 @@ func (l *Local) Open(_ context.Context, p string) (File, error) {
 	return f, nil
 }
 
-// Search は、ディレクトリ dir の下を深さ優先でたどり、名前に query を (大文字と小文字を区別せずに) 含む再生できるファイルを、
-// 名前の順に limit 件まで返す。隠しファイルとシンボリックリンクはたどらない。maxSearchVisits 個たどったら打ち切る。
+// Search は、ディレクトリ dir の下を深さ優先でたどり、名前に query の語のすべてを含む再生できるファイルを、名前の順に
+// limit 件まで返す。名前と語は NFKC で正規化し、大文字と小文字を区別しない。隠しファイルとシンボリックリンクはたどらない。maxSearchVisits 個たどったら打ち切る。
 func (l *Local) Search(ctx context.Context, dir, query string, limit int) ([]*Entry, bool, error) {
 	dir, err := CleanPath(dir)
 	if err != nil {
@@ -147,7 +149,7 @@ func (l *Local) Search(ctx context.Context, dir, query string, limit int) ([]*En
 	if info, err := root.Stat(relName(dir)); err != nil || !info.IsDir() {
 		return nil, false, fmt.Errorf("%w: %q is not a directory", ErrNotFound, dir)
 	}
-	needle := strings.ToLower(query)
+	words := strings.Fields(normalizeName(query))
 	entries := []*Entry{}
 	truncated := false
 	visits := 0
@@ -173,7 +175,7 @@ func (l *Local) Search(ctx context.Context, dir, query string, limit int) ([]*En
 
 			return nil
 		}
-		if !entry.Type().IsRegular() || !Playable(name) || !strings.Contains(strings.ToLower(name), needle) {
+		if !entry.Type().IsRegular() || !Playable(name) || !containsWords(normalizeName(name), words) {
 			return nil
 		}
 		// 探している間に消えたファイルは飛ばす。
@@ -189,6 +191,22 @@ func (l *Local) Search(ctx context.Context, dir, query string, limit int) ([]*En
 	slices.SortStableFunc(entries, func(a, b *Entry) int { return strings.Compare(a.Name, b.Name) })
 
 	return entries, truncated, nil
+}
+
+// normalizeName は、ファイルの名前と探す語を、表記の違い (全角と半角、macOS の濁点の分解など) と、大文字と小文字によらず照らせる形にする。
+func normalizeName(s string) string {
+	return strings.ToLower(norm.NFKC.String(s))
+}
+
+// containsWords は、name が words のすべてを含むかどうかを返す。
+func containsWords(name string, words []string) bool {
+	for _, word := range words {
+		if !strings.Contains(name, word) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // openRoot は、ライブラリのディレクトリを開く。マウントされていないなどでなければ、ErrNotFound を包んで返す。

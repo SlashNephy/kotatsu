@@ -482,18 +482,26 @@ func (s *Server) driveOf(f *File) string {
 	return ""
 }
 
-// searchQuery は、files.list の q のうち、名前で探す部分。
-var searchQuery = regexp.MustCompile(`^name contains '((?:[^'\\]|\\.)*)' and mimeType != '` + regexp.QuoteMeta(FolderMIMEType) + `' and trashed = false$`)
+// searchTerm は、files.list の q のうち、名前に含む語の 1 つの条件。searchQuery は、その条件を並べて名前で探す q。
+var (
+	searchTerm  = regexp.MustCompile(`name contains '((?:[^'\\]|\\.)*)' and `)
+	searchQuery = regexp.MustCompile(`^((?:name contains '(?:[^'\\]|\\.)*' and )+)mimeType != '` + regexp.QuoteMeta(FolderMIMEType) + `' and trashed = false$`)
+)
 
-// searchFiles は、名前に語を含むファイルを、大文字と小文字を区別せずに探す。共有ドライブを指定されたら、その中だけを探す。
+// searchFiles は、名前に語のすべてを含むファイルを、大文字と小文字を区別せずに探す。共有ドライブを指定されたら、その中だけを探す。
 // SearchPageSize 件ずつのページに分ける。
 func (s *Server) searchFiles(w http.ResponseWriter, q url.Values, match []string) {
-	word := strings.ToLower(unescapeQuery(match[1]))
+	terms := searchTerm.FindAllStringSubmatch(match[1], -1)
+	words := make([]string, 0, len(terms))
+	for _, term := range terms {
+		words = append(words, strings.ToLower(unescapeQuery(term[1])))
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	found := []*File{}
 	for _, f := range s.files {
-		if f.Trashed || f.MIMEType == FolderMIMEType || !strings.Contains(strings.ToLower(f.Name), word) {
+		missing := slices.ContainsFunc(words, func(word string) bool { return !strings.Contains(strings.ToLower(f.Name), word) })
+		if f.Trashed || f.MIMEType == FolderMIMEType || missing {
 			continue
 		}
 		drive := s.driveOf(f)

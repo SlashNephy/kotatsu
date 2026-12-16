@@ -218,9 +218,9 @@ func NewHandler(opts *Options) http.Handler {
 
 	var config generated.Config
 	resolver := &Resolver{
-		searchSlots: newSearchSlots(),
-		queries:     query.New(o.DB),
-		db:          o.DB, clock: o.Clock, location: o.Location, heartbeatInterval: o.HeartbeatInterval,
+		searchSlots: newSearchSlots(), librarySearchSlots: newSearchSlots(),
+		queries: query.New(o.DB),
+		db:      o.DB, clock: o.Clock, location: o.Location, heartbeatInterval: o.HeartbeatInterval,
 		rules:            rule.NewRules(o.Clock, o.Recorder),
 		reservations:     reserve.NewReservations(o.Clock, o.Recorder),
 		factors:          o.SecondFactors,
@@ -349,6 +349,8 @@ func setComplexity(c *generated.ComplexityRoot) {
 	}
 	c.SiteSearch.Programs = searchField
 	c.SiteSearch.Recordings = searchField
+	// ヘッダーの検索のライブラリは、保存先プールを除くライブラリのすべてで、librarySearch と同じ検索を走らせる (#2802)。
+	c.SiteSearch.LibraryFiles = searchField
 	// ヘッダーの検索のルールと予約は、first の件数によらず、一覧をまとめて読んでから語で絞り込む。
 	listField := func(childComplexity int, _ int) int {
 		return siteSearchListComplexity + childComplexity

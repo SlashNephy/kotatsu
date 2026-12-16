@@ -433,6 +433,8 @@ export function createRootValue(
 
         return { ...page, edges: page.edges.map((edge) => ({ ...edge, captionMatches: [] })) };
       },
+      // デモには、ライブラリがない。
+      libraryFiles: () => ({ hits: [], hasMore: false, incompleteLibraries: [] }),
       rules: ({ first }: { first: number }) =>
         list(
           scheduler

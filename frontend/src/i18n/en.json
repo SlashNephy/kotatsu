@@ -894,7 +894,7 @@
     "statusSearching": "Searching",
     "statusCount": "Programs found: {{count}}",
     "statusCountMore": "Showing {{count}} programs. There are more",
-    "headerLabel": "Search programs, recordings, reservations, and rules",
+    "headerLabel": "Search programs, recordings, libraries, reservations, and rules",
     "headerPlaceholder": "Program or rule name",
     "noConditions": "Enter conditions to show matching programs here",
     "freeOnly": "Free-to-air only",
@@ -914,6 +914,9 @@
       "title": "Search",
       "programs": "Programs",
       "recordings": "Recordings",
+      "libraryFiles": "Libraries",
+      "searchingLibraries": "Searching…",
+      "incompleteLibraries": "Some libraries could not be fully searched: {{libraries}}",
       "reservations": "Recording reservations",
       "watchReservations": "Watch reservations",
       "rules": "Recording rules",
@@ -924,7 +927,7 @@
       "countMore": "{{count}}+",
       "all": "See all",
       "showAll": "See all results for “{{query}}”",
-      "noQuery": "Enter words to search programs, recordings, reservations, and rules at once",
+      "noQuery": "Enter words to search programs, recordings, libraries, reservations, and rules at once",
       "reserved": "Reserved",
       "watchReserved": "Watch reserved"
     }

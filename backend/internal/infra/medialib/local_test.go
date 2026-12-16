@@ -108,6 +108,10 @@ func TestLocalSearch(t *testing.T) {
 	}{
 		{name: "everything with ts", dir: "", query: "TS", limit: 10, wantPaths: []string{aTS, bM2TS, episodeTS}},
 		{name: "in a folder", dir: showDir, query: "ep", limit: 10, wantPaths: []string{episodeTS}},
+		// 空白 (全角の空白を含む) で区切った語の、すべてを含むものだけを返す (#2802)。
+		{name: "all words", dir: "", query: "1　EP", limit: 10, wantPaths: []string{episodeTS}},
+		{name: "one of the words is missing", dir: "", query: "ep 2", limit: 10, wantPaths: []string{}},
+		{name: "full-width letters", dir: "", query: "ｅｐ１", limit: 10, wantPaths: []string{episodeTS}},
 		{name: "no match", dir: "", query: "secret", limit: 10, wantPaths: []string{}},
 		{name: "limit", dir: "", query: ".ts", limit: 1, wantPaths: []string{aTS}, wantTruncated: true},
 		{name: "above the root", dir: "..", query: "ts", limit: 10, wantErr: medialib.ErrInvalidPath},

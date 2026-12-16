@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { createDemoEnvironment, renderWithRouter } from '../test/route';
+import { libraryHit, withLibraryFiles } from '../test/siteSearch';
 import { HeaderSearch } from './HeaderSearch';
 
 afterEach(() => {
@@ -12,14 +13,16 @@ afterEach(() => {
 async function open(text: string) {
   const rendered = await renderWithRouter(<HeaderSearch />, createDemoEnvironment());
   fireEvent.click(screen.getByRole('button', { name: '検索' }));
-  const input = await screen.findByRole('textbox', { name: '番組、録画、予約、ルールを探す' });
+  const input = await screen.findByRole('textbox', {
+    name: '番組、録画、ライブラリ、予約、ルールを探す',
+  });
   fireEvent.change(input, { target: { value: text } });
 
   return { ...rendered, input };
 }
 
 describe('HeaderSearch (#1627)', () => {
-  test('打つと、番組、録画、予約、ルールを同じ語で探し、種類ごとにポップオーバーに出す', async () => {
+  test('打つと、番組、録画、ライブラリ、予約、ルールを同じ語で探し、種類ごとにポップオーバーに出す', async () => {
     await open('こたつ探偵');
 
     const rules = await screen.findByRole('region', { name: '録画のルール' }, { timeout: 3000 });
@@ -31,10 +34,53 @@ describe('HeaderSearch (#1627)', () => {
     ).toBe('/find?q=%E3%81%93%E3%81%9F%E3%81%A4%E6%8E%A2%E5%81%B5');
   });
 
+  test('ライブラリを探し終えるのを待たずに、ほかの種類の結果を出す (#2802)', async () => {
+    const environment = createDemoEnvironment(
+      withLibraryFiles({ hits: [libraryHit('archive', 'こたつ探偵 第1話.ts')] }),
+      { hold: (request) => request.name === 'SiteSearchLibraryFilesQuery' },
+    );
+    await renderWithRouter(<HeaderSearch />, environment);
+    fireEvent.click(screen.getByRole('button', { name: '検索' }));
+    fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'こたつ探偵' } });
+
+    expect(
+      await screen.findByRole('region', { name: '録画のルール' }, { timeout: 3000 }),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByRole('region', { name: 'ライブラリ' })).getByText('探しています…'),
+    ).toBeTruthy();
+  });
+
+  test('保存先プールのほかにライブラリがなければ、ライブラリを探さない (#2802)', async () => {
+    const sent: string[] = [];
+    const environment = createDemoEnvironment(
+      { libraries: () => [{ name: 'main', kind: 'POOL' }] },
+      {
+        hold: (request) => {
+          sent.push(request.name);
+
+          return false;
+        },
+      },
+    );
+    await renderWithRouter(<HeaderSearch />, environment);
+    fireEvent.click(screen.getByRole('button', { name: '検索' }));
+    fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'こたつ探偵' } });
+
+    expect(
+      await screen.findByRole('region', { name: '録画のルール' }, { timeout: 3000 }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'ライブラリ' })).toBeNull();
+    expect(sent).toContain('HeaderSearchQuery');
+    expect(sent).not.toContain('SiteSearchLibraryFilesQuery');
+  });
+
   test('日本語入力で変換している間は探さず、確定してから探す', async () => {
     await renderWithRouter(<HeaderSearch />, createDemoEnvironment());
     fireEvent.click(screen.getByRole('button', { name: '検索' }));
-    const input = await screen.findByRole('textbox', { name: '番組、録画、予約、ルールを探す' });
+    const input = await screen.findByRole('textbox', {
+      name: '番組、録画、ライブラリ、予約、ルールを探す',
+    });
     fireEvent.compositionStart(input);
     fireEvent.change(input, { target: { value: 'こたつ探偵' } });
     // 入力が止まってから探すまでの時間を過ぎても、変換している間は探さない。
@@ -56,7 +102,9 @@ describe('HeaderSearch (#1627)', () => {
     });
 
     expect(router.state.location.pathname).toMatch(/^\/rules\/.+/);
-    expect(screen.queryByRole('textbox', { name: '番組、録画、予約、ルールを探す' })).toBeNull();
+    expect(
+      screen.queryByRole('textbox', { name: '番組、録画、ライブラリ、予約、ルールを探す' }),
+    ).toBeNull();
   });
 
   test('Enter で、打った言葉をすべて探す検索の結果の画面へ移る', async () => {
@@ -68,7 +116,9 @@ describe('HeaderSearch (#1627)', () => {
     expect(router.state.location.pathname).toBe('/find');
     expect(router.state.location.search).toEqual({ q: 'ニュース' });
     // 移ったら、入力欄を閉じる。
-    expect(screen.queryByRole('textbox', { name: '番組、録画、予約、ルールを探す' })).toBeNull();
+    expect(
+      screen.queryByRole('textbox', { name: '番組、録画、ライブラリ、予約、ルールを探す' }),
+    ).toBeNull();
   });
 
   test('何も打たずに Enter を押したら、条件を入れずに番組検索の画面を開く', async () => {

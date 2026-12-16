@@ -2470,6 +2470,23 @@ type Session struct {
 	SourceIP *string `json:"sourceIp,omitempty"`
 }
 
+// ヘッダーの検索で見つけた、ライブラリのファイル (#2802)。
+type SiteSearchLibraryFiles struct {
+	Hits []*SiteSearchLibraryHit `json:"hits"`
+	// hits のほかにも見つけたかどうか。
+	HasMore bool `json:"hasMore"`
+	// 最後まで探せなかったライブラリの名前。読めないもの、時間内に探し終えなかったもの、たどる数の上限で打ち切ったものを含む。
+	// このライブラリには、hits のほかにも一致するファイルがあるかもしれない。
+	IncompleteLibraries []string `json:"incompleteLibraries"`
+}
+
+type SiteSearchLibraryHit struct {
+	Library *Library      `json:"library"`
+	Entry   *LibraryEntry `json:"entry"`
+	// ファイルのあるフォルダの、根元からの階層ごとの名前。同じ名前のファイルを見分けるのに使う。根元の直下なら空。
+	FolderNames []string `json:"folderNames"`
+}
+
 type SiteSearchReservations struct {
 	Nodes []*Reservation `json:"nodes"`
 	// 一致した数。nodes より多いことがある。

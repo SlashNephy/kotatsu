@@ -185,7 +185,7 @@ func TestClientSearchFiles(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			names := []string{}
-			truncated, err := newClient(t).client.SearchFiles(t.Context(), "ep", "", tt.maxPages, func(files []*googledrive.File) bool {
+			truncated, err := newClient(t).client.SearchFiles(t.Context(), []string{"ep"}, "", tt.maxPages, func(files []*googledrive.File) bool {
 				for _, f := range files {
 					names = append(names, f.Name)
 				}
