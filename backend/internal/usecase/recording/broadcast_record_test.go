@@ -528,6 +528,108 @@ func TestRecorderFollowsBroadcastAcrossReconnect(t *testing.T) {
 	}
 }
 
+// stalledStream は、最初に開いたときだけ data を流し、stall を閉じると切る。その後は、開いても何も送らずにすぐ閉じる。
+// チューナーサーバーが、ストリームを開いても何も送らずに閉じ続けるときに使う。
+type stalledStream struct {
+	data    []byte
+	opened  atomic.Int32
+	drained chan struct{}
+	stall   chan struct{}
+}
+
+func newStalledStream(data []byte) *stalledStream {
+	return &stalledStream{data: data, opened: atomic.Int32{}, drained: make(chan struct{}, 1), stall: make(chan struct{})}
+}
+
+func (s *stalledStream) OpenServiceStream(ctx context.Context, _ int64, _ *tunerserver.StreamOptions) (io.ReadCloser, error) {
+	if s.opened.Add(1) > 1 {
+		return io.NopCloser(bytes.NewReader(nil)), nil
+	}
+	reader, writer := io.Pipe()
+	go func() {
+		// io.Pipe の Write は、読む側がすべて読むまで戻らない。
+		if _, err := writer.Write(s.data); err == nil {
+			s.drained <- struct{}{}
+		}
+		select {
+		case <-s.stall:
+			_ = writer.Close()
+		case <-ctx.Done():
+			_ = writer.CloseWithError(ctx.Err())
+		}
+	}()
+
+	return reader, nil
+}
+
+var _ recording.StreamOpener = new(stalledStream)
+
+// TestRecorderStopsExtendingWhenStreamStalls は、予約した番組が放送中のまま、チューナーサーバーがストリームを開いても
+// 何も送らなくなったとき、何も書けなかったセグメントを残さず、予定の終わりから延ばす単位 (5 分) で止めることを確認する。
+// 最後に読んだ EIT[p/f] のまま延ばし続けると、上限 (3 時間) まで開き直し続け、そのたびに空のファイルが残っていた。
+func TestRecorderStopsExtendingWhenStreamStalls(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	reservationID := f.reserve(t, 0)
+	cc := byte(0)
+	stream := newStalledStream(eitPFPacketsFrom(&cc, 0x0400, 6, 7))
+	recorder, dir := f.newRecorder(t, stream, nil)
+	_, done := f.session(t, recorder, reservationID)
+
+	f.clock.Advance(plannedStart().Sub(f.clock.Now()))
+	select {
+	case <-stream.drained:
+	case <-time.After(waitTimeout):
+		require.FailNow(t, "the recorder did not read the stream")
+	}
+	require.Eventually(t, func() bool {
+		started, _ := f.broadcastTimes(t, reservationID)
+
+		return started != nil
+	}, waitTimeout, 10*time.Millisecond)
+
+	// 予定の終わりの前に、何も送らなくなる。開き直しても、すぐに閉じる。
+	plannedEnd := programStart().Add(30*time.Minute + domain.DefaultMarginSeconds*time.Second)
+	f.clock.Advance(plannedEnd.Add(-time.Minute).Sub(f.clock.Now()))
+	close(stream.stall)
+	require.Eventually(t, func() bool { return stream.opened.Load() >= 5 }, waitTimeout, 10*time.Millisecond)
+
+	// 予定の終わりを過ぎても、延ばす単位の間は、つなぎ直せば延長に追従できるよう、開き直し続ける。
+	f.clock.Advance(plannedEnd.Add(recording.ExtensionStep - time.Minute).Sub(f.clock.Now()))
+	select {
+	case err := <-done:
+		require.FailNow(t, "the recording stopped before the extension step passed", "%v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	// 予定の終わりから延ばす単位が過ぎても EIT[p/f] が届かなければ、止める。
+	f.clock.Advance(recording.ExtensionStep)
+	require.NoError(t, wait(t, done))
+
+	// 何も書けなかったセグメントは、記録もファイルも残さない。
+	segments := 0
+	for _, file := range f.files(t, reservationID) {
+		if file.kind == kindSegment {
+			segments++
+			assert.Positive(t, file.size, "an empty segment remains: %s", file.path)
+		}
+	}
+	assert.Equal(t, 1, segments)
+	require.NoError(t, filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		assert.Positive(t, info.Size(), "an empty file remains: %s", path)
+
+		return nil
+	}))
+}
+
 // TestRecorderStopsWhenLeftAirWhileEndIsUndecided は、EPG で終了時刻が未定のままでも、EIT[p/f] の放送中が次の番組に
 // 切り替わったら、延長せずに後ろのマージンを録って止めることを確認する。2026-10-16 の緊急地震速報で、放送局が放送中の番組の
 // 長さを未定に、次の番組を開始も長さも未定の臨時の番組 (eventId 65522) にした後、予定どおりに次の番組へ切り替えた事例を再現する。

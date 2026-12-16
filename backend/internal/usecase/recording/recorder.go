@@ -298,7 +298,10 @@ func (r *Recorder) record(ctx context.Context, assignment *Assignment) (err erro
 		if errors.Is(context.Cause(ctx), ErrHandedOver) {
 			r.excludeOverlap(context.WithoutCancel(ctx), logger, &recording, segment, stats)
 		}
-		closeErr := r.closeSegment(ctx, logger, tracker, &recording, segment, stats, stoppedAt)
+		discarded, closeErr := r.closeSegment(ctx, logger, tracker, &recording, segment, stats, stoppedAt)
+		if discarded {
+			created--
+		}
 		switch {
 		case ctx.Err() != nil:
 			// リースを失ったか、止めるときは、録画を録画中のまま残し、続きを録る mikan に任せる。
@@ -1824,13 +1827,20 @@ func maxTime(a, b time.Time) time.Time {
 
 // closeSegment は、録画ファイルとインデックスを書き終え、DB に大きさと時間の範囲を記録し、ドロップを録画の集計に足す。
 // ctx は Session の context。リースを失った後や止めるときも、1 度は記録を試す。now は、セグメントに書くのをやめた時刻。
+// 何も書かないまま閉じたセグメントは、録画から外して消し、discarded を true にする (discardSegmentFile)。
 func (r *Recorder) closeSegment(
 	ctx context.Context, logger *slog.Logger, tracker *endTracker, recording *sqlc.Recording, seg *segment, stats *ts.Stats, now time.Time,
-) error {
+) (bool, error) {
 	stop := ctx
 	ctx = context.WithoutCancel(ctx)
 	errs := seg.syncAndClose(ctx, logger)
-	writes := []pendingWrite{r.closeSegmentFile(logger, recording, seg, stats, now), r.saveSegmentStats(seg, stats, now), r.saveLogos}
+	closeFile := r.closeSegmentFile(logger, recording, seg, stats, now)
+	// リースを失った後や止めるときは、続きを録る mikan が、書いている途中のセグメントとして数えているので、消さない (#2195)。
+	discarded := stats.Bytes == 0 && stop.Err() == nil
+	if discarded {
+		closeFile = r.discardSegmentFile(logger, seg)
+	}
+	writes := []pendingWrite{closeFile, r.saveSegmentStats(seg, stats, now), r.saveLogos}
 	if stop.Err() != nil {
 		// リースを失ったか、止めるときは、DB に届くのを待たずに、1 度だけ書いてみる。
 		if err := tracker.pending.save(ctx, r, tracker); err != nil {
@@ -1842,7 +1852,7 @@ func (r *Recorder) closeSegment(
 			}
 		}
 
-		return errors.Join(errs...)
+		return false, errors.Join(errs...)
 	}
 	// DB に届かなければ、記録は DB に届くようになってからにし、待たずに次のセグメントに進む (#1073)。
 	for _, write := range writes {
@@ -1851,7 +1861,27 @@ func (r *Recorder) closeSegment(
 		}
 	}
 
-	return errors.Join(errs...)
+	return discarded, errors.Join(errs...)
+}
+
+// discardSegmentFile は、何も書かないまま閉じたセグメント seg の記録を消し、録画ファイルとインデックスも消す書き込みを返す。
+// チューナーサーバーが、ストリームを開いても何も送らずに閉じ続けると、つなぎ直すたびに空のファイルが残り、名前の連番も増え続けるからである。
+// 大きさが 0 のセグメントは、書いたもののあるセグメントに数えないので、消しても録画の扱いは変わらない。
+// 記録を消してからファイルを消す。DB に届かず消すのが後になっても、記録の残ったファイルを消してしまわないためである。
+func (r *Recorder) discardSegmentFile(logger *slog.Logger, seg *segment) pendingWrite {
+	return func(ctx context.Context, q *sqlc.Queries, recordingID uuid.UUID) error {
+		if err := q.DeleteRecordingFiles(ctx, sqlc.DeleteRecordingFilesParams{RecordingID: recordingID, Ids: []uuid.UUID{seg.fileID}}); err != nil {
+			return fmt.Errorf("failed to delete the empty recording file: %w", err)
+		}
+		if err := r.store.Remove(seg.poolID, seg.path, seg.fileID); err != nil {
+			logger.WarnContext(ctx, "failed to remove the empty recording file", slog.String("path", seg.path), slog.Any("error", err))
+
+			return nil
+		}
+		logger.InfoContext(ctx, "removed the empty recording file", slog.String("path", seg.path))
+
+		return nil
+	}
 }
 
 // syncAndClose は、録画ファイルとインデックスを書き込み、fsync してから閉じる (設計書 5.2)。録画ファイルを残せなかったエラーを返す。
