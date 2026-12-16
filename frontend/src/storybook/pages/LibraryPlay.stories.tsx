@@ -131,7 +131,7 @@ export const SavedOffline: Story = {
   },
 };
 
-// 端末に保存している途中。進み具合と中止のボタンを、画面の下の通知で出す。
+// 端末に保存している途中。進み具合と、中止する × のボタンを、画面の下の通知で出す。
 export const SavingOffline: Story = {
   args: { overrides: file() },
   beforeEach: () => withSaving(offlineId),

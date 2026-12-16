@@ -60,11 +60,13 @@ afterEach(() => {
 });
 
 describe('saveWithNotice', () => {
-  test('進み具合の通知から中止でき、中止したら通知を消す', async () => {
+  test('保存している間は × で中止し、中止したら通知を消す', async () => {
     await start();
 
     expect(await screen.findByText('こたつの時間')).toBeTruthy();
     expect(screen.getByText('端末に保存しています（1.0 MB / 4.0 MB）')).toBeTruthy();
+    // 通知だけを閉じるボタンは出さない。
+    expect(screen.getAllByRole('button')).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: '中止' }));
     expect(cancelSave).toHaveBeenCalledWith('rec-1');
     await settle({ kind: 'canceled' });
@@ -90,16 +92,6 @@ describe('saveWithNotice', () => {
     expect(await screen.findByText(want)).toBeTruthy();
     expect(screen.getAllByText('こたつの時間')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: '中止' })).toBeNull();
-  });
-
-  test('進み具合の通知を閉じても、結果は出し直す', async () => {
-    await start();
-    fireEvent.click(await screen.findByRole('button', { name: '閉じる' }));
-    await vi.waitFor(() => expect(screen.queryByText('こたつの時間')).toBeNull());
-    await settle({ kind: 'error', reason: 'failed' });
-
-    expect(
-      await screen.findByText('保存できませんでした。時間をおいてやり直してください'),
-    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: '閉じる' })).toBeTruthy();
   });
 });

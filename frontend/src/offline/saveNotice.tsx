@@ -1,4 +1,4 @@
-import { Button, Group, Progress, Stack, Text } from '@mantine/core';
+import { CloseButton, Group, Progress, Stack, Text } from '@mantine/core';
 import { notifications, notificationsStore, type NotificationData } from '@mantine/notifications';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
@@ -32,7 +32,7 @@ function put(data: NotificationData & { id: string }) {
   }
 }
 
-// SavingProgress は、録画 id を保存している間の進み具合と中止のボタン。
+// SavingProgress は、録画 id を保存している間の進み具合と、保存を中止する × のボタン。
 function SavingProgress({ id }: { id: string }) {
   const { t } = useTranslation();
   const state = useOfflineRecordings().states.get(id);
@@ -43,8 +43,8 @@ function SavingProgress({ id }: { id: string }) {
   const ratio = progressRatio(state.received, state.total);
 
   return (
-    <Stack gap={4}>
-      <Group justify="space-between" gap="xs" wrap="nowrap">
+    <Group gap="xs" wrap="nowrap">
+      <Stack gap={4} flex={1} miw={0}>
         <Text size="sm">
           {state.total === null
             ? t('offline.saving', { received: formatBytes(state.received) })
@@ -53,30 +53,27 @@ function SavingProgress({ id }: { id: string }) {
                 total: formatBytes(state.total),
               })}
         </Text>
-        <Button
-          size="compact-sm"
-          variant="default"
-          // 狭い画面でも、文字を欠けさせない。
-          style={{ flexShrink: 0 }}
-          onClick={() => cancelSave(id)}
-        >
-          {t('offline.cancel')}
-        </Button>
-      </Group>
-      <Progress
-        value={ratio === null ? 100 : ratio * 100}
-        animated={ratio === null}
-        aria-label={t('offline.progress')}
+        <Progress
+          value={ratio === null ? 100 : ratio * 100}
+          animated={ratio === null}
+          aria-label={t('offline.progress')}
+        />
+        <Text size="xs" c="dimmed">
+          {t('offline.keepOpen')}
+        </Text>
+      </Stack>
+      <CloseButton
+        aria-label={t('offline.cancel')}
+        title={t('offline.cancel')}
+        onClick={() => cancelSave(id)}
       />
-      <Text size="xs" c="dimmed">
-        {t('offline.keepOpen')}
-      </Text>
-    </Stack>
+    </Group>
   );
 }
 
-// notifySaving は、保存を始めた通知を出す。利用者が閉じても保存は続き、進み具合は「端末に保存した録画」の画面で見られる。
-export function notifySaving(t: TFunction, source: Pick<SaveSource, 'id' | 'name'>) {
+// notifySaving は、保存を始めた通知を出す。保存している間は、通知だけを閉じられないようにする。
+// 通知の × は「閉じる」と「中止」のどちらにも読めるので、中止だけにし、スワイプでも閉じさせない。
+export function notifySaving(source: Pick<SaveSource, 'id' | 'name'>) {
   put({
     id: noticeId(source.id),
     title: toHalfWidth(source.name),
@@ -84,12 +81,12 @@ export function notifySaving(t: TFunction, source: Pick<SaveSource, 'id' | 'name
     // 前の失敗の通知が残っていれば差し替えるので、その色も戻す。
     color: undefined,
     autoClose: false,
+    allowClose: false,
     role: 'status',
-    closeButtonProps: { 'aria-label': t('app.close') },
   });
 }
 
-// notifySaveResult は、保存の通知を、結果 result の通知に差し替える。閉じられていれば出し直す。中止したときは、通知を消す。
+// notifySaveResult は、保存の通知を、結果 result の通知に差し替える。中止したときは、通知を消す。
 export function notifySaveResult(
   t: TFunction,
   source: Pick<SaveSource, 'id' | 'name'>,
@@ -112,6 +109,7 @@ export function notifySaveResult(
         color: 'teal',
         autoClose: savedAutoClose,
         role: 'status',
+        allowClose: true,
         closeButtonProps: { 'aria-label': t('app.close') },
       });
 
@@ -130,6 +128,7 @@ export function notifySaveResult(
         color: 'red',
         autoClose: false,
         role: 'alert',
+        allowClose: true,
         closeButtonProps: { 'aria-label': t('app.close') },
       });
   }
@@ -138,6 +137,6 @@ export function notifySaveResult(
 // saveWithNotice は、録画を端末に保存し、進み具合と結果を通知で出す。
 export async function saveWithNotice(t: TFunction, source: SaveSource): Promise<void> {
   const saving = saveRecording(source);
-  notifySaving(t, source);
+  notifySaving(source);
   notifySaveResult(t, source, await saving);
 }
