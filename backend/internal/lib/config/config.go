@@ -95,10 +95,6 @@ type Server struct {
 	// オリジンから届いたリクエストを拒むのに使う。IP アドレスと localhost は、いつも受け付ける。
 	// 空なら、どの Host も受け付ける。環境変数では、カンマで区切って渡す。
 	AllowedHosts []string `yaml:"allowed_hosts"`
-	// DeniedDestinationNetworks は、外部が示した URL へ接続するとき (データ放送の中継、画像の取得など) に、インターネットのアドレスでも
-	// 接続を拒否するネットワーク (CIDR か IP アドレス) (設計書 7.4、#2827)。LAN の機器が持つグローバルな IPv6 アドレスの範囲を書く。
-	// 自身のインターフェースと同じネットワークは、書かなくても拒否する。環境変数では、カンマで区切って渡す。
-	DeniedDestinationNetworks []string `yaml:"denied_destination_networks"`
 	// AdvertiseHost は、インスタンスの登録簿に載せる、ほかのインスタンスからこのインスタンスに届くホスト (設計書 1.2)。
 	// 空なら、待ち受けのホストを使い、全アドレスで待ち受けるならホスト名を使う。
 	// Kubernetes では、ホスト名で Pod に届かないので、Pod の IP を渡す。
@@ -491,11 +487,10 @@ func Default() *Config {
 			AdvertiseHost:          "",
 			AllowedPrivateNetworks: DefaultPrivateNetworks(),
 			// 家の外のネットワークから受け付けるのは、別の項目に書いて明示させる (#1759)。
-			AllowedExternalNetworks:   []string{},
-			TrustedProxies:            []string{},
-			ClientIPHeader:            ClientIPHeaderXForwardedFor,
-			AllowedHosts:              []string{},
-			DeniedDestinationNetworks: []string{},
+			AllowedExternalNetworks: []string{},
+			TrustedProxies:          []string{},
+			ClientIPHeader:          ClientIPHeaderXForwardedFor,
+			AllowedHosts:            []string{},
 		},
 		Metrics: Metrics{
 			// 認証も送信元の制限もないので、既定ではループバックで待ち受ける (#2379)。
@@ -581,9 +576,6 @@ func (s *Server) validate() []error {
 	}
 	if !slices.Contains([]string{ClientIPHeaderXForwardedFor, ClientIPHeaderXRealIP}, s.ClientIPHeader) {
 		errs = append(errs, fieldError("server.client_ip_header", errors.New("must be X-Forwarded-For or X-Real-IP")))
-	}
-	if err := validateNetworks(s.DeniedDestinationNetworks); err != nil {
-		errs = append(errs, fieldError("server.denied_destination_networks", err))
 	}
 	for _, host := range s.AllowedHosts {
 		if host == "" || strings.ContainsAny(host, ":/ ") {

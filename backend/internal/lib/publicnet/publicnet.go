@@ -78,33 +78,16 @@ func IsPublic(addr netip.Addr) bool {
 const lanPrefixBits = 64
 
 // Guard は、インターネットのアドレスへの接続だけを許す (設計書 7.4)。
-// LAN の機器がグローバルな IPv6 アドレスを持つことがあるので、IsPublic のアドレスでも、自身のインターフェースと同じネットワークと、
-// 設定で足したネットワークへの接続は拒否する (#2827)。
+// LAN の機器がグローバルな IPv6 アドレスを持つことがあるので、IsPublic のアドレスでも、自身のインターフェースと同じネットワークへの
+// 接続は拒否する (#2827)。
 type Guard struct {
-	denied     []netip.Prefix
 	interfaces func() ([]net.Addr, error)
 	logger     *slog.Logger
 }
 
-// NewGuard は、denied のネットワークへの接続も拒否する Guard を返す。
-func NewGuard(denied []netip.Prefix, logger *slog.Logger) *Guard {
-	networks := make([]netip.Prefix, 0, len(denied))
-	for _, prefix := range denied {
-		networks = append(networks, unmap(prefix))
-	}
-
-	return &Guard{denied: networks, interfaces: net.InterfaceAddrs, logger: logger}
-}
-
-// unmap は、IPv4 射影アドレス (::ffff:0:0/96) の範囲を、IPv4 の範囲に直す。接続先は IPv4 アドレスに直してから確認するので、
-// 射影アドレスのままでは、どの接続先にも当たらない。
-func unmap(prefix netip.Prefix) netip.Prefix {
-	const mappedBits = 96
-	if !prefix.Addr().Is4In6() || prefix.Bits() < mappedBits {
-		return prefix
-	}
-
-	return netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-mappedBits)
+// NewGuard は Guard を返す。
+func NewGuard(logger *slog.Logger) *Guard {
+	return &Guard{interfaces: net.InterfaceAddrs, logger: logger}
 }
 
 // Control は、net.Dialer の Control に渡し、インターネットでないアドレスへの接続を ErrNonPublicAddress で拒否する。
@@ -127,12 +110,12 @@ func (g *Guard) allows(addr netip.Addr) bool {
 	addr = addr.Unmap()
 	contains := func(prefix netip.Prefix) bool { return prefix.Contains(addr) }
 
-	return !slices.ContainsFunc(g.denied, contains) && !slices.ContainsFunc(g.ownNetworks(), contains)
+	return !slices.ContainsFunc(g.ownNetworks(), contains)
 }
 
 // ownNetworks は、自身のインターフェースに付いたグローバルなアドレスのネットワークを返す。
 // アドレスは動いている間にも変わる (IPv6 のプレフィックスの振り直しなど) ので、接続するたびに読む。
-// 読めなければ、IsPublic と設定で足したネットワークだけで確認する。読めない環境で、外部との通信をすべて止めないためである。
+// 読めなければ、IsPublic だけで確認する。読めない環境で、外部との通信をすべて止めないためである。
 func (g *Guard) ownNetworks() []netip.Prefix {
 	addrs, err := g.interfaces()
 	if err != nil {

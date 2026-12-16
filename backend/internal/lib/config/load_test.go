@@ -190,7 +190,7 @@ func TestLoadAppliesDefaultsAndOverrides(t *testing.T) {
 			name: "defaults",
 			env:  map[string]string{envKeyURL: envURL},
 			want: &config.Config{
-				Server:   config.Server{Listen: defaultServerListen, AllowedPrivateNetworks: config.DefaultPrivateNetworks(), AllowedExternalNetworks: []string{}, TrustedProxies: []string{}, ClientIPHeader: config.ClientIPHeaderXForwardedFor, AllowedHosts: []string{}, DeniedDestinationNetworks: []string{}},
+				Server:   config.Server{Listen: defaultServerListen, AllowedPrivateNetworks: config.DefaultPrivateNetworks(), AllowedExternalNetworks: []string{}, TrustedProxies: []string{}, ClientIPHeader: config.ClientIPHeaderXForwardedFor, AllowedHosts: []string{}},
 				Metrics:  config.Metrics{Listen: defaultMetricsListen},
 				Database: config.Database{URL: envURL, Pooler: false},
 				Storage:  noPools(),
@@ -205,7 +205,7 @@ func TestLoadAppliesDefaultsAndOverrides(t *testing.T) {
 			},
 			want: &config.Config{
 				TimeZone:  config.DefaultTimeZone,
-				Server:    config.Server{Listen: defaultServerListen, AllowedPrivateNetworks: config.DefaultPrivateNetworks(), AllowedExternalNetworks: []string{}, TrustedProxies: []string{}, ClientIPHeader: config.ClientIPHeaderXForwardedFor, AllowedHosts: []string{}, DeniedDestinationNetworks: []string{}},
+				Server:    config.Server{Listen: defaultServerListen, AllowedPrivateNetworks: config.DefaultPrivateNetworks(), AllowedExternalNetworks: []string{}, TrustedProxies: []string{}, ClientIPHeader: config.ClientIPHeaderXForwardedFor, AllowedHosts: []string{}},
 				Metrics:   config.Metrics{Listen: defaultMetricsListen},
 				Database:  config.Database{URL: envURL, Pooler: false},
 				Telemetry: config.Telemetry{OTLPEndpoint: "http://collector:4318"},
@@ -222,7 +222,7 @@ func TestLoadAppliesDefaultsAndOverrides(t *testing.T) {
 				"KOTATSU_METRICS_PPROF":  "true",
 			},
 			want: &config.Config{
-				Server:   config.Server{Listen: "127.0.0.1:3000", AllowedPrivateNetworks: config.DefaultPrivateNetworks(), AllowedExternalNetworks: []string{}, TrustedProxies: []string{}, ClientIPHeader: config.ClientIPHeaderXForwardedFor, AllowedHosts: []string{}, DeniedDestinationNetworks: []string{}},
+				Server:   config.Server{Listen: "127.0.0.1:3000", AllowedPrivateNetworks: config.DefaultPrivateNetworks(), AllowedExternalNetworks: []string{}, TrustedProxies: []string{}, ClientIPHeader: config.ClientIPHeaderXForwardedFor, AllowedHosts: []string{}},
 				Metrics:  config.Metrics{Listen: ":9100", Pprof: true},
 				Database: config.Database{URL: envURL, Pooler: true},
 				Storage:  noPools(),
@@ -233,7 +233,7 @@ func TestLoadAppliesDefaultsAndOverrides(t *testing.T) {
 			name: "postgresql scheme",
 			env:  map[string]string{envKeyURL: "postgresql://db/kotatsu"},
 			want: &config.Config{
-				Server:   config.Server{Listen: defaultServerListen, AllowedPrivateNetworks: config.DefaultPrivateNetworks(), AllowedExternalNetworks: []string{}, TrustedProxies: []string{}, ClientIPHeader: config.ClientIPHeaderXForwardedFor, AllowedHosts: []string{}, DeniedDestinationNetworks: []string{}},
+				Server:   config.Server{Listen: defaultServerListen, AllowedPrivateNetworks: config.DefaultPrivateNetworks(), AllowedExternalNetworks: []string{}, TrustedProxies: []string{}, ClientIPHeader: config.ClientIPHeaderXForwardedFor, AllowedHosts: []string{}},
 				Metrics:  config.Metrics{Listen: defaultMetricsListen},
 				Database: config.Database{URL: "postgresql://db/kotatsu", Pooler: false},
 				Storage:  noPools(),
@@ -246,7 +246,7 @@ func TestLoadAppliesDefaultsAndOverrides(t *testing.T) {
 			yaml: "auth:\n  hibp:\n    url: https://hibp.example.com\n",
 			env:  map[string]string{envKeyURL: envURL, envHIBPEnabled: envTrue},
 			want: &config.Config{
-				Server:   config.Server{Listen: defaultServerListen, AllowedPrivateNetworks: config.DefaultPrivateNetworks(), AllowedExternalNetworks: []string{}, TrustedProxies: []string{}, ClientIPHeader: config.ClientIPHeaderXForwardedFor, AllowedHosts: []string{}, DeniedDestinationNetworks: []string{}},
+				Server:   config.Server{Listen: defaultServerListen, AllowedPrivateNetworks: config.DefaultPrivateNetworks(), AllowedExternalNetworks: []string{}, TrustedProxies: []string{}, ClientIPHeader: config.ClientIPHeaderXForwardedFor, AllowedHosts: []string{}},
 				Metrics:  config.Metrics{Listen: defaultMetricsListen},
 				Database: config.Database{URL: envURL, Pooler: false},
 				Storage:  noPools(),
@@ -263,7 +263,7 @@ func TestLoadAppliesDefaultsAndOverrides(t *testing.T) {
 				"KOTATSU_AUTH_OIDC_AUTO_CREATE_ADMIN_GROUPS": "admins", "KOTATSU_AUTH_OIDC_AUTO_CREATE_VIEWER_GROUPS": "family,guests",
 			},
 			want: &config.Config{
-				Server:   config.Server{Listen: defaultServerListen, AllowedPrivateNetworks: config.DefaultPrivateNetworks(), AllowedExternalNetworks: []string{}, TrustedProxies: []string{}, ClientIPHeader: config.ClientIPHeaderXForwardedFor, AllowedHosts: []string{}, DeniedDestinationNetworks: []string{}},
+				Server:   config.Server{Listen: defaultServerListen, AllowedPrivateNetworks: config.DefaultPrivateNetworks(), AllowedExternalNetworks: []string{}, TrustedProxies: []string{}, ClientIPHeader: config.ClientIPHeaderXForwardedFor, AllowedHosts: []string{}},
 				Metrics:  config.Metrics{Listen: defaultMetricsListen},
 				Database: config.Database{URL: envURL, Pooler: false},
 				Storage:  noPools(),
@@ -283,7 +283,7 @@ func TestLoadAppliesDefaultsAndOverrides(t *testing.T) {
 			yaml: "audit:\n  retention_days: 30\n  client_info_retention_days: 7\n",
 			env:  map[string]string{envKeyURL: envURL},
 			want: &config.Config{
-				Server:   config.Server{Listen: defaultServerListen, AllowedPrivateNetworks: config.DefaultPrivateNetworks(), AllowedExternalNetworks: []string{}, TrustedProxies: []string{}, ClientIPHeader: config.ClientIPHeaderXForwardedFor, AllowedHosts: []string{}, DeniedDestinationNetworks: []string{}},
+				Server:   config.Server{Listen: defaultServerListen, AllowedPrivateNetworks: config.DefaultPrivateNetworks(), AllowedExternalNetworks: []string{}, TrustedProxies: []string{}, ClientIPHeader: config.ClientIPHeaderXForwardedFor, AllowedHosts: []string{}},
 				Metrics:  config.Metrics{Listen: defaultMetricsListen},
 				Database: config.Database{URL: envURL, Pooler: false},
 				Storage:  noPools(),
@@ -298,16 +298,15 @@ func TestLoadAppliesDefaultsAndOverrides(t *testing.T) {
 			name: "networks from yaml and env",
 			yaml: "server:\n  allowed_external_networks: [0.0.0.0/0]\n",
 			env: map[string]string{
-				envKeyURL:                                    envURL,
-				"KOTATSU_SERVER_TRUSTED_PROXIES":             " 10.0.0.1, 10.0.1.0/24 ,",
-				"KOTATSU_SERVER_CLIENT_IP_HEADER":            "X-Real-IP",
-				"KOTATSU_SERVER_ALLOWED_HOSTS":               "tv.example.com, kotatsu.local",
-				"KOTATSU_SERVER_DENIED_DESTINATION_NETWORKS": "2001:db8:1::/56",
+				envKeyURL:                         envURL,
+				"KOTATSU_SERVER_TRUSTED_PROXIES":  " 10.0.0.1, 10.0.1.0/24 ,",
+				"KOTATSU_SERVER_CLIENT_IP_HEADER": "X-Real-IP",
+				"KOTATSU_SERVER_ALLOWED_HOSTS":    "tv.example.com, kotatsu.local",
 			},
 			want: &config.Config{
 				Server: config.Server{
 					Listen: defaultServerListen, AllowedPrivateNetworks: config.DefaultPrivateNetworks(), AllowedExternalNetworks: []string{"0.0.0.0/0"}, TrustedProxies: []string{"10.0.0.1", "10.0.1.0/24"},
-					ClientIPHeader: config.ClientIPHeaderXRealIP, AllowedHosts: []string{"tv.example.com", "kotatsu.local"}, DeniedDestinationNetworks: []string{"2001:db8:1::/56"},
+					ClientIPHeader: config.ClientIPHeaderXRealIP, AllowedHosts: []string{"tv.example.com", "kotatsu.local"},
 				},
 				Metrics:  config.Metrics{Listen: defaultMetricsListen},
 				Database: config.Database{URL: envURL, Pooler: false},
@@ -323,7 +322,7 @@ func TestLoadAppliesDefaultsAndOverrides(t *testing.T) {
 			want: &config.Config{
 				Server: config.Server{
 					Listen: defaultServerListen, AllowedPrivateNetworks: []string{"192.168.1.0/24", "10.1.2.3", "fd00::/8"}, AllowedExternalNetworks: []string{},
-					TrustedProxies: []string{}, ClientIPHeader: config.ClientIPHeaderXForwardedFor, AllowedHosts: []string{}, DeniedDestinationNetworks: []string{},
+					TrustedProxies: []string{}, ClientIPHeader: config.ClientIPHeaderXForwardedFor, AllowedHosts: []string{},
 				},
 				Metrics:  config.Metrics{Listen: defaultMetricsListen},
 				Database: config.Database{URL: envURL, Pooler: false},
@@ -339,7 +338,7 @@ func TestLoadAppliesDefaultsAndOverrides(t *testing.T) {
 				envKeyTunerURL: tunerURL,
 			},
 			want: &config.Config{
-				Server:   config.Server{Listen: defaultServerListen, AllowedPrivateNetworks: config.DefaultPrivateNetworks(), AllowedExternalNetworks: []string{}, TrustedProxies: []string{}, ClientIPHeader: config.ClientIPHeaderXForwardedFor, AllowedHosts: []string{}, DeniedDestinationNetworks: []string{}},
+				Server:   config.Server{Listen: defaultServerListen, AllowedPrivateNetworks: config.DefaultPrivateNetworks(), AllowedExternalNetworks: []string{}, TrustedProxies: []string{}, ClientIPHeader: config.ClientIPHeaderXForwardedFor, AllowedHosts: []string{}},
 				Metrics:  config.Metrics{Listen: defaultMetricsListen},
 				Database: config.Database{URL: envURL, Pooler: false},
 				Storage:  noPools(),
@@ -354,7 +353,7 @@ func TestLoadAppliesDefaultsAndOverrides(t *testing.T) {
 				"KOTATSU_DATABASE_POOLER": "false",
 			},
 			want: &config.Config{
-				Server:   config.Server{Listen: defaultServerListen, AllowedPrivateNetworks: config.DefaultPrivateNetworks(), AllowedExternalNetworks: []string{}, TrustedProxies: []string{}, ClientIPHeader: config.ClientIPHeaderXForwardedFor, AllowedHosts: []string{}, DeniedDestinationNetworks: []string{}},
+				Server:   config.Server{Listen: defaultServerListen, AllowedPrivateNetworks: config.DefaultPrivateNetworks(), AllowedExternalNetworks: []string{}, TrustedProxies: []string{}, ClientIPHeader: config.ClientIPHeaderXForwardedFor, AllowedHosts: []string{}},
 				Metrics:  config.Metrics{Listen: defaultMetricsListen},
 				Database: config.Database{URL: envURL, Pooler: false},
 				Storage:  noPools(),

@@ -166,7 +166,7 @@ func newFixtureWith(tb testing.TB, opts *graph.Options, watchChanges bool) *fixt
 	opts.APITokens = auth.NewAPITokens(pool, clk, audit.NewRecorder(clk))
 	opts.CalendarFeeds = auth.NewCalendarFeeds(pool, clk, audit.NewRecorder(clk))
 	opts.IPTVFeeds = auth.NewIPTVFeeds(pool, clk, audit.NewRecorder(clk))
-	opts.OAuth = oauth.NewServer(pool, clk, oauth.NewFetcher(clk, publicnet.NewGuard([]netip.Prefix{}, slog.New(slog.DiscardHandler)), nil), audit.NewRecorder(clk))
+	opts.OAuth = oauth.NewServer(pool, clk, oauth.NewFetcher(clk, publicnet.NewGuard(slog.New(slog.DiscardHandler)), nil), audit.NewRecorder(clk))
 	opts.Players = player.NewService(pool, clk)
 	// 記録先には問い合わせない。届かないアドレスに向けておく。
 	applicationKey := "kotatsu-graph-test-application-key-0123456789"

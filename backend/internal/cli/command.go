@@ -466,11 +466,6 @@ func NewCommand(opts *Options) *cobra.Command {
 			return err
 		}
 
-		// 設定を読むときに形を確認しているので、ここでは失敗しない。
-		deniedDestinations, err := config.ParseNetworks(cfg.Server.DeniedDestinationNetworks)
-		if err != nil {
-			return fmt.Errorf("invalid server.denied_destination_networks: %w", err)
-		}
 		deps := &Deps{
 			Config:         cfg,
 			DB:             pool,
@@ -478,7 +473,7 @@ func NewCommand(opts *Options) *cobra.Command {
 			ClusterMetrics: prometheus.NewRegistry(),
 			Clock:          opts.Clock,
 			Network:        netactivity.NewRecorder(opts.Clock),
-			PublicNetwork:  publicnet.NewGuard(deniedDestinations, opts.Logger.With(slog.String("component", "public_network"))),
+			PublicNetwork:  publicnet.NewGuard(opts.Logger.With(slog.String("component", "public_network"))),
 			InstanceID:     id.New(),
 			Jobs:           nil,
 			JobWorkers:     nil,
