@@ -1,9 +1,15 @@
-import { MantineProvider } from '@mantine/core';
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, test } from 'vitest';
+import { MantineProvider, Menu } from '@mantine/core';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import '../i18n';
-import { AutoCaptionsStatus, autoCaptionsActive, type AutoCaptionsValue } from './AutoCaptions';
+import {
+  AutoCaptionsHeader,
+  AutoCaptionsMenuItem,
+  AutoCaptionsStatus,
+  autoCaptionsActive,
+  type AutoCaptionsValue,
+} from './AutoCaptions';
 
 afterEach(cleanup);
 
@@ -130,5 +136,93 @@ describe('autoCaptionsActive', () => {
     { state: 'NOT_GENERATED', want: false },
   ])('$state なら $want', ({ state, want }) => {
     expect(autoCaptionsActive(state)).toBe(want);
+  });
+});
+
+describe('AutoCaptionsHeader', () => {
+  const status = (patch: Partial<AutoCaptionsValue>): AutoCaptionsValue => ({
+    state: 'NOT_GENERATED',
+    generatedAt: null,
+    model: null,
+    count: 0,
+    progress: null,
+    ...patch,
+  });
+  const renderHeader = (value: AutoCaptionsValue, onGenerate: (() => void) | null) =>
+    render(
+      <MantineProvider env="test">
+        <AutoCaptionsHeader
+          control={{ status: value, onGenerate, requesting: false, failed: false }}
+        />
+      </MantineProvider>,
+    );
+
+  test.each([
+    {
+      name: 'まだ生成していなければ、メニューから生成を頼める',
+      value: status({}),
+      item: '自動字幕を生成する',
+    },
+    {
+      name: '生成したことがあれば、メニューから生成し直せる',
+      value: status({ state: 'GENERATED', generatedAt, model: 'ggml-model.bin', count: 1 }),
+      item: '自動字幕を再生成する',
+    },
+    {
+      // モデルを置いた後も、前に取りやめたジョブの状態が残るため。
+      name: 'モデルがなくて取りやめた後も、生成を頼める',
+      value: status({ state: 'NOT_CONFIGURED' }),
+      item: '自動字幕を生成する',
+    },
+  ])('$name', async ({ value, item }) => {
+    const onGenerate = vi.fn();
+    renderHeader(value, onGenerate);
+    fireEvent.click(screen.getByRole('button', { name: '自動生成の字幕のほかの操作' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: item }));
+
+    expect(onGenerate).toHaveBeenCalledOnce();
+  });
+
+  test.each(['QUEUED', 'RUNNING'] as const)('%s の間は、メニューを出さない', (state) => {
+    renderHeader(status({ state }), () => {});
+
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  test('視聴者には、状態だけを出す', () => {
+    renderHeader(status({}), null);
+
+    expect(screen.getByRole('status').textContent).toBe('まだ生成していません');
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
+describe('AutoCaptionsMenuItem', () => {
+  test.each([
+    { state: 'QUEUED' as const, label: '生成を待っています' },
+    { state: 'RUNNING' as const, label: '音声から字幕を生成しています' },
+  ])('$state の間は、その様子を押せない項目で出す', ({ state, label }) => {
+    const onGenerate = vi.fn();
+    render(
+      <MantineProvider env="test">
+        <Menu opened>
+          <Menu.Dropdown>
+            <AutoCaptionsMenuItem
+              control={{
+                status: { state, generatedAt: null, model: null, count: 0, progress: null },
+                onGenerate,
+                requesting: false,
+                failed: false,
+              }}
+            />
+          </Menu.Dropdown>
+        </Menu>
+      </MantineProvider>,
+    );
+    const item = screen.getByRole('menuitem', { name: label });
+    fireEvent.click(item);
+
+    expect(item).toHaveProperty('disabled', true);
+    expect(onGenerate).not.toHaveBeenCalled();
   });
 });

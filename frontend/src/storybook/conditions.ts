@@ -143,6 +143,9 @@ export function removeProperty(target: object, name: string): () => void {
 // withStorage は、localStorage に entries を書き、元に戻す関数を返す。端末ごとの設定 (プレイヤーの拡大や補間など) を変えた
 // 画面を見るのに使う。
 export function withStorage(entries: Record<string, string>): () => void {
+  // 端末をまたいで同期する設定は、一度同期した端末では、デモのサーバーにないものとして消される。
+  // まだ同期していない端末として開き、書いた設定を残す。
+  localStorage.removeItem('kotatsu.preferences.takenOver');
   const previous = Object.keys(entries).map((key) => [key, localStorage.getItem(key)] as const);
   for (const [key, value] of Object.entries(entries)) {
     localStorage.setItem(key, value);
@@ -193,3 +196,14 @@ export function liveStreamScrambled(service: string, afterMs = 3_000) {
     },
   });
 }
+
+// endedRecording は、録画を、30 分の放送を録り終えたものにする差し替え。recordingsWith に渡す。
+export const endedRecording = {
+  state: 'COMPLETED',
+  startAt: minutesAgo(90),
+  endAt: minutesAgo(60),
+  recordedFrom: minutesAgo(90),
+  recordedUntil: minutesAgo(60),
+  liveStats: null,
+  watchPositionMs: null,
+};

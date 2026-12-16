@@ -1,4 +1,6 @@
-import { Group, Loader, Progress, Stack, Text } from '@mantine/core';
+import { ActionIcon, Anchor, Group, Loader, Menu, Progress, Stack, Text } from '@mantine/core';
+import { Link } from '@tanstack/react-router';
+import { Captions, EllipsisVertical } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -46,12 +48,15 @@ export function autoCaptionsActive(state: AutoCaptionsValue['state']): boolean {
 
 // AutoCaptionsStatus は、録画の字幕の自動生成の状態を出す (#1682)。モデルがなくて取りやめたときは、管理者には、
 // モデルを置く画面へのリンク (settingsLink) を添える。管理者でなければ、settingsLink を渡さない。
+// hint が false なら、生成した字幕の見方の説明を出さない。
 export function AutoCaptionsStatus({
   status,
   settingsLink,
+  hint = true,
 }: {
   status: AutoCaptionsValue;
   settingsLink?: ReactNode;
+  hint?: boolean;
 }) {
   const { t } = useTranslation();
   const generatedAt =
@@ -124,11 +129,97 @@ export function AutoCaptionsStatus({
             {t('recordings.autoCaptions.previous', { at: generatedAt, count: status.count })}
           </Text>
         ))}
-      {status.count > 0 && (
+      {hint && status.count > 0 && (
         <Text size="xs" c="dimmed">
           {t('recordings.autoCaptions.hint')}
         </Text>
       )}
+    </Stack>
+  );
+}
+
+// CaptionModelsLink は、字幕の自動生成のモデルを置く画面へのリンク。モデルを置けるのは管理者だけなので、管理者にだけ出す。
+export function CaptionModelsLink() {
+  const { t } = useTranslation();
+
+  return (
+    <Anchor component={Link} to="/admin/recording" hash={captionModelsAnchor} size="sm">
+      {t('recordings.autoCaptions.notConfiguredLink')}
+    </Anchor>
+  );
+}
+
+// AutoCaptionsControl は、再生の画面で出す、字幕の自動生成の状態と、生成を頼む操作 (#2835)。
+export type AutoCaptionsControl = {
+  status: AutoCaptionsValue;
+  settingsLink?: ReactNode;
+  // onGenerate は、生成を頼む。頼めない利用者 (視聴者) では null。
+  onGenerate: (() => void) | null;
+  // requesting は、生成を頼んで返事を待っている間。
+  requesting: boolean;
+  // failed は、生成を頼めなかったか。
+  failed: boolean;
+};
+
+// AutoCaptionsMenuItem は、三点のメニューに足す、字幕の自動生成の項目。生成したことがあれば、生成し直す項目にする。
+// 待っている間と生成している間は、押せない項目にして、その様子を出す。
+export function AutoCaptionsMenuItem({ control }: { control: AutoCaptionsControl }) {
+  const { t } = useTranslation();
+  const { status, onGenerate, requesting } = control;
+  if (onGenerate === null) {
+    return null;
+  }
+  const label =
+    status.state === 'QUEUED'
+      ? t('recordings.autoCaptions.queued')
+      : status.state === 'RUNNING'
+        ? t('recordings.autoCaptions.running')
+        : status.generatedAt == null
+          ? t('recordings.autoCaptions.generate')
+          : t('recordings.autoCaptions.regenerate');
+
+  return (
+    <Menu.Item
+      leftSection={<Captions size={14} aria-hidden />}
+      disabled={requesting || autoCaptionsActive(status.state)}
+      onClick={onGenerate}
+    >
+      {label}
+    </Menu.Item>
+  );
+}
+
+// AutoCaptionsHeader は、再生の画面の字幕の履歴の先頭に出す、自動生成の字幕の状態 (#2835)。生成は、見出しの横の三点のメニューから頼む。
+// 視聴者と、待っている間と生成している間は、メニューを出さない。
+export function AutoCaptionsHeader({ control }: { control: AutoCaptionsControl }) {
+  const { t } = useTranslation();
+  const { status, settingsLink, onGenerate } = control;
+
+  return (
+    <Stack gap={4}>
+      <Group justify="space-between" gap="xs" wrap="nowrap" mih={22}>
+        <Text size="sm" fw={700}>
+          {t('recordings.autoCaptions.title')}
+        </Text>
+        {onGenerate !== null && !autoCaptionsActive(status.state) && (
+          <Menu position="bottom-end" withinPortal>
+            <Menu.Target>
+              <ActionIcon
+                variant="subtle"
+                color="gray"
+                size="sm"
+                aria-label={t('recordings.autoCaptions.moreActions')}
+              >
+                <EllipsisVertical size={16} aria-hidden />
+              </ActionIcon>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <AutoCaptionsMenuItem control={control} />
+            </Menu.Dropdown>
+          </Menu>
+        )}
+      </Group>
+      <AutoCaptionsStatus status={status} settingsLink={settingsLink} hint={false} />
     </Stack>
   );
 }

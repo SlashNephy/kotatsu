@@ -97,6 +97,11 @@
   min-width: 0;
 }
 
+/* 説明のカードの上に出すエラーや通知 (Alert) の角の丸みを、説明のカード (.description) と揃える。 */
+.info :global(.mantine-Alert-root) {
+  --alert-radius: var(--mantine-radius-md);
+}
+
 .panel {
   grid-area: panel;
   min-width: 0;

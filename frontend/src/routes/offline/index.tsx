@@ -36,7 +36,7 @@ function OfflinePage() {
   useDocumentTitle([t('offline.title')]);
   const { saved, states, persisted } = useOfflineRecordings();
   const estimate = useStorageEstimate(saved);
-  const saving = [...states].filter(([, state]) => state.kind === 'saving');
+  const saving = [...states];
 
   return (
     <Stack>
@@ -53,30 +53,28 @@ function OfflinePage() {
         </Text>
       )}
       {persisted === false && <Alert color="amber">{t('offline.notPersisted')}</Alert>}
-      {saving.map(([id, state]) =>
-        state.kind === 'saving' ? (
-          <Card key={id} withBorder>
-            <Group justify="space-between" gap="xs" wrap="nowrap">
-              <Text size="sm" role="status">
-                {state.total === null
-                  ? t('offline.saving', { received: formatBytes(state.received) })
-                  : t('offline.savingOf', {
-                      received: formatBytes(state.received),
-                      total: formatBytes(state.total),
-                    })}
-              </Text>
-              <Button size="compact-sm" variant="default" onClick={() => cancelSave(id)}>
-                {t('offline.cancel')}
-              </Button>
-            </Group>
-            <Progress
-              mt="xs"
-              value={(progressRatio(state.received, state.total) ?? 1) * 100}
-              aria-label={t('offline.progress')}
-            />
-          </Card>
-        ) : null,
-      )}
+      {saving.map(([id, state]) => (
+        <Card key={id} withBorder>
+          <Group justify="space-between" gap="xs" wrap="nowrap">
+            <Text size="sm" role="status">
+              {state.total === null
+                ? t('offline.saving', { received: formatBytes(state.received) })
+                : t('offline.savingOf', {
+                    received: formatBytes(state.received),
+                    total: formatBytes(state.total),
+                  })}
+            </Text>
+            <Button size="compact-sm" variant="default" onClick={() => cancelSave(id)}>
+              {t('offline.cancel')}
+            </Button>
+          </Group>
+          <Progress
+            mt="xs"
+            value={(progressRatio(state.received, state.total) ?? 1) * 100}
+            aria-label={t('offline.progress')}
+          />
+        </Card>
+      ))}
       {saved === null ? (
         <PageLoader />
       ) : saved.length === 0 ? (

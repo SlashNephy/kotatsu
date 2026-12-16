@@ -1,14 +1,19 @@
 import { Alert, Anchor } from '@mantine/core';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useListState } from '../../../recordings/listSearch';
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useEffectEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
+import { fetchQuery, graphql, useMutation, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../../relay/useLazyLoadQuery';
 
 import { rememberReturnTo } from '../../../auth/returnTo';
 import { ErrorBoundary, PageLoader, ProgramTitle, useNow, PageBreadcrumbs } from '../../../futon';
 import { graphQLErrorDetails, isUnauthenticated } from '../../../relay/environment';
+import {
+  autoCaptionsActive,
+  CaptionModelsLink,
+  type AutoCaptionsControl,
+} from '../../../recordings/AutoCaptions';
 import { RuleRecordingList } from '../../../recordings/RuleRecordingList';
 import { broadcastTime, recordingPosition, formatDuration } from '../../../yunomi/position';
 import { toVideoFormat } from '../../../yunomi/route';
@@ -23,6 +28,7 @@ import { browserStorage } from '../../../yunomi/volume';
 import { playableStart } from '../../../yunomi/reconnect';
 import { resumePosition } from '../../../yunomi/resume';
 import { parseStartSeconds } from '../../../yunomi/shareUrl';
+import type { RecordingIdPlayGenerateCaptionsMutation } from './__generated__/RecordingIdPlayGenerateCaptionsMutation.graphql';
 import type { RecordingIdPlayQuery } from './__generated__/RecordingIdPlayQuery.graphql';
 import { useHostedWatch, useWatchMini } from '../../../yunomi/WatchHost';
 import { WatchPage } from '../../../yunomi/WatchLayout';
@@ -156,6 +162,16 @@ const playQuery = graphql`
           to
           text
         }
+        autoCaptionsStatus {
+          state
+          generatedAt
+          model
+          count
+          progress {
+            ratio
+            remainingSeconds
+          }
+        }
         jikkyoCommentsUrl
         jikkyoOtherCommentsUrl
         jikkyoNicologCommentsUrl
@@ -193,6 +209,9 @@ const playQuery = graphql`
         }
       }
     }
+    viewer {
+      role
+    }
     transcoding {
       available
       presets {
@@ -218,23 +237,41 @@ function Player({ recordingId, start }: { recordingId: string; start: number | u
   // 録画中なら、録画を終えるまで読み直し、終えた時刻を受け取ったら、録画の長さを伸ばすのをやめる (#671)。
   const environment = useRelayEnvironment();
   const stillRecording = recording !== null && recording.recordedUntil == null;
+  // 字幕の自動生成を待っているか生成している間も読み直し、進み具合と、でき上がった字幕を受け取る (#2835)。
+  const generatingCaptions =
+    recording !== null && autoCaptionsActive(recording.autoCaptionsStatus.state);
+  const refresh = useEffectEvent(() => {
+    fetchQuery<RecordingIdPlayQuery>(
+      environment,
+      playQuery,
+      { id: recordingId },
+      { fetchPolicy: 'network-only' },
+    )
+      .toPromise()
+      .catch(() => {});
+  });
   useEffect(() => {
-    if (!stillRecording) {
+    if (!stillRecording && !generatingCaptions) {
       return;
     }
-    const timer = setInterval(() => {
-      fetchQuery<RecordingIdPlayQuery>(
-        environment,
-        playQuery,
-        { id: recordingId },
-        { fetchPolicy: 'network-only' },
-      )
-        .toPromise()
-        .catch(() => {});
-    }, recordingRefreshMs);
+    const timer = setInterval(() => refresh(), recordingRefreshMs);
 
     return () => clearInterval(timer);
-  }, [environment, stillRecording, recordingId]);
+  }, [stillRecording, generatingCaptions]);
+  // requested は、字幕の自動生成を頼んだ回数。頼んだら、次の読み直しを待たずに、待っていることを出す。
+  const [requested, setRequested] = useState(0);
+  useEffect(() => {
+    if (requested > 0) {
+      refresh();
+    }
+  }, [requested]);
+  const [captionsError, setCaptionsError] = useState(false);
+  const [generateCaptions, requestingCaptions] =
+    useMutation<RecordingIdPlayGenerateCaptionsMutation>(graphql`
+      mutation RecordingIdPlayGenerateCaptionsMutation($id: ID!) {
+        generateRecordingCaptions(id: $id)
+      }
+    `);
   // now は、今の時刻。録画中の録画の長さを、再生している間も 1 秒ごとに伸ばす。
   const now = useNow(1000);
   // duration は、録画の長さ (秒)。ファイルには途切れた区間の分の映像がないので、その分を差し引く。
@@ -288,6 +325,32 @@ function Player({ recordingId, start }: { recordingId: string; start: number | u
 
     return { from: at, to: at, label: t('player.gapMark', { duration: formatDuration(length) }) };
   });
+  // autoCaptionsControl は、字幕の自動生成の状態と、生成を頼む操作。録画の詳細と同じく、音声を取り出せるのは TS のセグメントだけで、
+  // 録画中は頼めない。視聴者には、生成を頼ませない。
+  const autoCaptionsControl: AutoCaptionsControl | null =
+    stillRecording || !recording.files.some((file) => file.kind === 'SEGMENT')
+      ? null
+      : {
+          status: recording.autoCaptionsStatus,
+          settingsLink: data.viewer.role === 'ADMIN' && <CaptionModelsLink />,
+          onGenerate:
+            data.viewer.role === 'VIEWER'
+              ? null
+              : () =>
+                  generateCaptions({
+                    variables: { id: recordingId },
+                    onCompleted: (_response, errors) => {
+                      const failed = (errors ?? []).length > 0;
+                      setCaptionsError(failed);
+                      if (!failed) {
+                        setRequested((count) => count + 1);
+                      }
+                    },
+                    onError: () => setCaptionsError(true),
+                  }),
+          requesting: requestingCaptions,
+          failed: captionsError,
+        };
   // channelId は、実況のチャンネルの ID。実況を切っているユーザーにもボタンを出すため、外部へ問い合わせずに返る値を使う (設計書 7.4)。
   const channelId = recording.service.jikkyoChannelId ?? null;
 
@@ -344,6 +407,7 @@ function Player({ recordingId, start }: { recordingId: string; start: number | u
                 gaps,
               },
         autoCaptions: autoCaptionPositions(recordedFrom, gaps, recording.autoCaptions),
+        autoCaptionsControl,
         // 同じアカウントのほかの端末から、このプレイヤーを操作できるようにする (#459、設計書 7.7)。
         remote: true,
         // データ放送は、HD の映像なら、映像と同じ位置から読んで出す (#2270)。

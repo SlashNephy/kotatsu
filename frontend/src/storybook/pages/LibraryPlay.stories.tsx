@@ -1,24 +1,27 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { userEvent } from 'storybook/test';
+import { screen, userEvent } from 'storybook/test';
 
 import { demoStreamURL } from '../../demo/streamURL';
-import { GraphQLRequestError } from '../../relay/requestError';
-import { asViewer, merge, minutesAgo, withStorage } from '../conditions';
-import { failing, failingWith, holdAll, PageStory } from '../PageStory';
+import { minutesAgo, withStorage } from '../conditions';
+import { withFakeStorage, withSaveResults, withSaving } from '../offlineStorage';
+import { failingWith, PageStory } from '../PageStory';
 
-// ライブラリのファイルの再生 (/play/library) の画面 (#2056)。静的なデモと同じ Service Worker で、デモの映像を流す。
-// 番組の分かるファイルと分からないファイル、インデックスを作っている途中と書いている途中、続きからの再生、CM の区間、
-// 字幕の自動生成の状態、ファイルがない・読めない・ほかで使っているとき、ログインしていないとき、再生の経路を並べる。
+// ライブラリのファイルの再生 (/play/library) の画面のうち、ライブラリだけの表示 (#2056)。静的なデモと同じ Service Worker で、デモの映像を流す。
+// 番組の分かるファイルと分からないファイル、インデックスを作っている途中と書いている途中、端末への保存、
+// ファイルがない・読めない・ほかで使っているときを並べる。ほかの画面と同じ表示は「再生」の直下に置く。
 const path = 'バラエティ/こたつの時間.m2ts';
 
 const meta = {
-  title: 'ページ/ライブラリ/再生',
+  title: '再生/ライブラリ',
   component: PageStory,
   args: { url: `/play/library?library=archive&path=${encodeURIComponent(path)}` },
   parameters: { layout: 'fullscreen' },
-  // 音を出さない。
+  // 音を出さず、放送の字幕で開く。
   beforeEach: () =>
-    withStorage({ 'kotatsu.player.volume': JSON.stringify({ volume: 0, muted: true }) }),
+    withStorage({
+      'kotatsu.player.volume': JSON.stringify({ volume: 0, muted: true }),
+      'kotatsu.player.captionTrack': 'broadcast',
+    }),
 } satisfies Meta<typeof PageStory>;
 
 export default meta;
@@ -78,18 +81,7 @@ const file = (patch: Record<string, unknown> = {}) => ({
   }),
 });
 
-const captionsStatus = (patch: Record<string, unknown>) => ({
-  state: 'NOT_GENERATED',
-  generatedAt: null,
-  model: null,
-  count: 0,
-  progress: null,
-  ...patch,
-});
-
 export const Default: Story = { args: { overrides: file() } };
-
-export const Loading: Story = { args: { hold: holdAll } };
 
 // TS から放送が分からないファイル (番組の名前の代わりにファイル名を出し、字幕の自動生成を出さない)。
 export const WithoutBroadcast: Story = { args: { overrides: file({ broadcast: null }) } };
@@ -117,82 +109,41 @@ export const Writing: Story = {
   },
 };
 
-// 前回の続き (5 分) から再生するとき。
-export const Resumed: Story = { args: { overrides: file({ watchPositionMs: 5 * 60_000 }) } };
+// offlineId は、file() のファイルを端末に保存するときの ID。
+const offlineId = 'library-archive-1';
 
-// URL の位置 (2 分) から再生するとき。
-export const StartAt: Story = {
-  args: {
-    overrides: file(),
-    url: `/play/library?library=archive&path=${encodeURIComponent(path)}&t=120`,
-  },
-};
-
-// 再生の始まりが CM の区間のとき。CM を飛ばすボタンを出す。
-export const InCm: Story = {
-  args: { overrides: file({ cmSections: [{ startSeconds: 0, endSeconds: 60 }] }) },
-};
-
-// 字幕の自動生成の状態。
-export const CaptionsQueued: Story = {
-  args: { overrides: file({ autoCaptionsStatus: captionsStatus({ state: 'QUEUED' }) }) },
-};
-
-export const CaptionsRunning: Story = {
-  args: {
-    overrides: file({
-      autoCaptionsStatus: captionsStatus({
-        state: 'RUNNING',
-        progress: { ratio: 0.42, remainingSeconds: 180 },
-      }),
-    }),
-  },
-};
-
-export const CaptionsGenerated: Story = {
-  args: {
-    overrides: file({
-      autoCaptions: [
-        { startSeconds: 0, endSeconds: 4, text: 'こたつ山のふもとから、けさの様子をお伝えします' },
-      ],
-      autoCaptionsStatus: captionsStatus({
-        state: 'GENERATED',
-        count: 1,
-        generatedAt: minutesAgo(30),
-        model: 'whisper-small',
-      }),
-    }),
-  },
-};
-
-export const CaptionsFailed: Story = {
-  args: { overrides: file({ autoCaptionsStatus: captionsStatus({ state: 'FAILED' }) }) },
-};
-
-// モデルがなくて取りやめたとき。管理者には、モデルを置く画面へのリンクを出す。
-export const CaptionsNotConfigured: Story = {
-  args: { overrides: file({ autoCaptionsStatus: captionsStatus({ state: 'NOT_CONFIGURED' }) }) },
-};
-
-// 視聴だけのユーザーには、字幕を生成するボタンを出さない。
-export const AsViewer: Story = {
-  args: {
-    overrides: merge(
-      () => file({ autoCaptionsStatus: captionsStatus({ state: 'NOT_CONFIGURED' }) }),
-      asViewer('VIEWER'),
-    ),
-  },
-};
-
-// 字幕の生成を頼めなかったとき。
-export const GenerateCaptionsFailed: Story = {
-  args: { overrides: { ...file(), generateLibraryCaptions: failing() } },
+// 端末に保存したとき。カードに保存した大きさを、メニューにオフライン再生と端末から削除を出す。
+export const SavedOffline: Story = {
+  args: { overrides: file() },
+  beforeEach: () =>
+    withFakeStorage([
+      {
+        id: offlineId,
+        name: '[字]こたつの時間',
+        serviceName: 'こたつテレビ',
+        startAt: recordedFrom,
+        size: 2_400_000_000,
+      },
+    ]),
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: '字幕を生成する' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'そのほかの操作' }));
+    await screen.findByRole('menuitem', { name: 'オフライン再生' });
   },
 };
 
-// ファイルがないとき、対応していないファイル、ほかで使っているとき、読み込めないとき。
+// 端末に保存している途中。進み具合と、中止する × のボタンを、画面の下の通知で出す。
+export const SavingOffline: Story = {
+  args: { overrides: file() },
+  beforeEach: () => withSaving(offlineId),
+};
+
+// 端末に保存し終えた通知と、保存できなかった通知 (空きが足りない、ほかのタブが保存している、そのほか)。保存し終えた通知は 5 秒で閉じる。
+export const SaveOfflineResults: Story = {
+  args: { overrides: file() },
+  beforeEach: withSaveResults,
+};
+
+// ファイルがないとき、対応していないファイル、ほかで使っているとき。
 export const FileNotFound: Story = {
   args: { overrides: { libraryFile: failingWith({ code: 'NOT_FOUND' }) } },
 };
@@ -204,44 +155,3 @@ export const Unsupported: Story = {
 export const Busy: Story = {
   args: { overrides: { libraryFile: failingWith({ code: 'CONFLICT' }) } },
 };
-
-export const Error: Story = { args: { overrides: { libraryFile: failing() } } };
-
-// ログインしていないとき (共有された URL を開いた)。
-export const SignedOut: Story = {
-  args: {
-    hold: (operation: { name: string }) => {
-      if (operation.name === 'libraryPlayFileQuery') {
-        throw new GraphQLRequestError('unauthenticated', 401, 'UNAUTHENTICATED');
-      }
-
-      return false;
-    },
-  },
-};
-
-// 映像を読めないとき。
-export const PlaybackError: Story = {
-  args: { overrides: file({ streamUrl: '/demo/missing.m2ts' }) },
-};
-
-// kyusu がいて、変換した HLS で再生するとき (Storybook には kyusu がないので、映像は届かない)。
-export const KyusuRoute: Story = {
-  args: {
-    overrides: {
-      ...file(),
-      transcoding: () => ({
-        available: true,
-        presets: [{ name: '720p', codec: 'H264', passthrough: false, videoBitrate: 3_000_000 }],
-      }),
-    },
-  },
-  beforeEach: () =>
-    withStorage({
-      'kotatsu.player.volume': JSON.stringify({ volume: 0, muted: true }),
-      'kotatsu.player.quality': '720p',
-    }),
-};
-
-// BS4K のファイルで、kyusu がいないとき (ブラウザの中では変換できない)。
-export const UnavailableUHD: Story = { args: { overrides: file({ videoFormat: 'UHD' }) } };

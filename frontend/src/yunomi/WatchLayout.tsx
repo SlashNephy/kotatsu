@@ -197,21 +197,27 @@ const descriptionLines = 3;
 
 // WatchDescription は、番組名とサービスの行の下に置く、番組の説明 (#1266)。空なら何も出さない。
 // extended (番組の詳細。番組表の詳細と同じ見出しと本文の組) があれば、開いたときに説明の後に続ける (#1646)。
+// header は、説明の上に、畳んでいる間も出す、再生元ごとの情報 (ライブラリのファイルの場所など。#2835)。説明が空でも出す。
 // 畳んでいる間は説明 (なければ番組の詳細の最初の組) を行の数で切る。高さで切ると、見出しや段落の間の余白の分だけ行がずれ、行の途中で切れる。
 export function WatchDescription({
   text,
   extended = [],
+  header,
 }: {
   text: string;
   extended?: ReadonlyArray<{ readonly heading: string; readonly text: string }>;
+  header?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const [opened, setOpened] = useState(false);
+  const [openedByUser, setOpened] = useState(false);
   // clamped は、畳んだ本文が決めた行の数に収まらずに切れているか。
   const [clamped, setClamped] = useState(false);
   const summaryRef = useRef<HTMLParagraphElement>(null);
   const items = extended.filter((item) => item.heading.trim() !== '' || item.text.trim() !== '');
   const hasText = text.trim() !== '';
+  const hasDescription = hasText || items.length > 0;
+  // 読み直して説明がなくなったら、開く前の形に戻し、開く操作も出さない。
+  const opened = hasDescription && openedByUser;
   // 畳んでいる間に出す組。説明があれば説明だけを、なければ番組の詳細の最初の組を出す。
   const first = hasText ? null : (items[0] ?? null);
   const rest = hasText ? items : items.slice(1);
@@ -228,10 +234,10 @@ export function WatchDescription({
 
     return () => observer.disconnect();
   }, [summary, opened]);
-  if (!hasText && items.length === 0) {
+  if (!hasDescription && header == null) {
     return null;
   }
-  const expandable = rest.length > 0 || clamped;
+  const expandable = hasDescription && (rest.length > 0 || clamped);
   // 畳んでいる間はカードのどこを押しても開く。説明の中のリンクとボタンを押したときと、文字を選んだときは開かない。
   const openFromCard = (event: MouseEvent<HTMLDivElement>) => {
     if (opened || !expandable) {
@@ -254,6 +260,11 @@ export function WatchDescription({
       data-expandable={!opened && expandable ? true : undefined}
       onClick={openFromCard}
     >
+      {header != null && (
+        <Stack gap={2} w="100%" mb={hasDescription ? 6 : 0}>
+          {header}
+        </Stack>
+      )}
       {opened ? (
         <Stack gap="xs">
           {hasText && (
@@ -265,7 +276,7 @@ export function WatchDescription({
             <DescriptionItem key={index} heading={item.heading} text={item.text} />
           ))}
         </Stack>
-      ) : (
+      ) : hasDescription ? (
         <Stack gap={2}>
           {first !== null && first.heading.trim() !== '' && (
             <Text size="sm" c="dimmed" fw={700}>
@@ -284,7 +295,7 @@ export function WatchDescription({
             </Text>
           )}
         </Stack>
-      )}
+      ) : null}
       {(opened || expandable) && (
         <Anchor
           component="button"

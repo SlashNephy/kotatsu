@@ -128,12 +128,15 @@ const CommentListRow = memo(function CommentListRow({
   return (
     <li>
       <Group gap="xs" wrap="nowrap" px="xs" py={2}>
-        <Text size="xs" c="dimmed" ff="monospace" style={{ flexShrink: 0 }}>
-          {label}
-        </Text>
-        <Text size="sm" style={{ flex: 1, overflowWrap: 'anywhere' }}>
-          {content}
-        </Text>
+        {/* 字幕の履歴 (CaptionHistory) と同じく、コメントが複数の行になっても、時刻は 1 行目の位置に置く。 */}
+        <Group gap="xs" wrap="nowrap" align="flex-start" flex={1} miw={0}>
+          <Text size="xs" c="dimmed" ff="monospace" pt={2} style={{ flexShrink: 0 }}>
+            {label}
+          </Text>
+          <Text size="sm" style={{ flex: 1, overflowWrap: 'anywhere' }}>
+            {content}
+          </Text>
+        </Group>
         {copied && (
           <Text size="xs" c="dimmed" role="status" style={{ flexShrink: 0 }}>
             {t('jikkyo.copied')}

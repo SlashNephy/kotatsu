@@ -1,7 +1,7 @@
-import { ActionIcon, Group, ScrollArea, Stack, Text, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Box, Group, ScrollArea, Stack, Text, UnstyledButton } from '@mantine/core';
 import { useClipboard } from '@mantine/hooks';
 import { Check, Copy } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { CaptionEntry } from './captionHistory';
@@ -20,6 +20,8 @@ type Props = {
   height?: string | number;
   // canRegisterDRCS は、字幕に出た未登録の外字を、履歴の上に出して登録させるかどうか (#825)。管理者だけに出す。
   canRegisterDRCS?: boolean;
+  // lead は、一覧の先頭に置き、一覧と一緒にスクロールするもの (自動生成の字幕の状態など。#2835)。
+  lead?: ReactNode;
 };
 
 // CaptionHistory は、字幕の履歴 (#450、設計書 7.4)。出た字幕を時刻の順に並べ、新しい字幕が出たらその行へ追う。
@@ -30,6 +32,7 @@ export function CaptionHistory({
   onSelect,
   height = 240,
   canRegisterDRCS = false,
+  lead,
 }: Props) {
   const { t } = useTranslation();
   const clipboard = useClipboard();
@@ -78,6 +81,15 @@ export function CaptionHistory({
         onPointerDown={markScrolled}
         aria-label={t('captionHistory.list')}
       >
+        {lead !== undefined && (
+          <Box
+            px="sm"
+            py="xs"
+            style={{ borderBottom: '1px solid var(--mantine-color-default-border)' }}
+          >
+            {lead}
+          </Box>
+        )}
         {entries.length === 0 ? (
           <Text size="sm" c="dimmed" p="xs">
             {t('captionHistory.empty')}

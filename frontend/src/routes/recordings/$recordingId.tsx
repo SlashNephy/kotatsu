@@ -27,7 +27,7 @@ import {
 import {
   AutoCaptionsStatus,
   autoCaptionsActive,
-  captionModelsAnchor,
+  CaptionModelsLink,
 } from '../../recordings/AutoCaptions';
 import { createFileRoute, Link, useLocation, useNavigate, useRouter } from '@tanstack/react-router';
 import { useListState } from '../../recordings/listSearch';
@@ -98,7 +98,7 @@ import { zonedFormat } from '../../futon';
 import { useDataChanges } from '../../changes/DataChanges';
 import type { ChangeChannel } from '../../changes/dataChanges';
 import { failureKey } from '../../recordings/failureReason';
-import { SaveOfflineStatus, useSaveOffline } from '../../offline/SaveOfflineButton';
+import { useSaveOffline } from '../../offline/SaveOffline';
 import { useOfflineRecordings, type SaveSource } from '../../offline/store';
 import { readableParams } from '../../futon/readableId';
 import { NextEpisodes } from '../../recordings/NextEpisodes';
@@ -858,10 +858,6 @@ function Recording({ recordingId }: { recordingId: string }) {
           <Modal opened={streamURL.shown} onClose={streamURL.hide} title={t('streamURL.label')}>
             <ExternalStreamURLResult issued={streamURL.issued} error={streamURL.error} />
           </Modal>
-          {/* オフライン保存している間の進み具合と、失敗の通知 (#480)。保存は「再生」の右の「オフライン保存」から始める。 */}
-          {saveSource !== null && (
-            <SaveOfflineStatus source={saveSource} videoFormat={recording.videoFormat} />
-          )}
         </Stack>
       </Grid.Col>
       <Grid.Col span={{ base: 12, md: 7 }}>
@@ -1224,19 +1220,7 @@ function Recording({ recordingId }: { recordingId: string }) {
                 </Group>
                 <AutoCaptionsStatus
                   status={recording.autoCaptionsStatus}
-                  settingsLink={
-                    // モデルを置けるのは管理者だけなので、管理者にだけ、置く画面へのリンクを出す。
-                    data.viewer.role === 'ADMIN' && (
-                      <Anchor
-                        component={Link}
-                        to="/admin/recording"
-                        hash={captionModelsAnchor}
-                        size="sm"
-                      >
-                        {t('recordings.autoCaptions.notConfiguredLink')}
-                      </Anchor>
-                    )
-                  }
+                  settingsLink={data.viewer.role === 'ADMIN' && <CaptionModelsLink />}
                 />
                 {/* まだ生成していない録画では、生成を頼むボタンを状態のすぐ下に出す。待っている間と生成している間は出さない。
                     モデルが置かれていなかった後も出す。この状態は前に失敗したジョブから決まり、モデルを置いても 24 時間は変わらないため。 */}

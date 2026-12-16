@@ -1,6 +1,6 @@
-import { Alert, Anchor, Button, Group, Stack, Text } from '@mantine/core';
+import { Alert, Anchor, Menu, Text } from '@mantine/core';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
-import { Captions } from 'lucide-react';
+import { HardDriveDownload, Play, Trash2 } from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useMutation, useRelayEnvironment } from 'react-relay';
@@ -13,11 +13,12 @@ import { broadcastTime, formatDuration } from '../../yunomi/position';
 import { toVideoFormat } from '../../yunomi/route';
 import { loadCmAutoSkip } from '../../yunomi/cmAutoSkip';
 import { cmMergeGap, cmSectionAt, mergeCmSections } from '../../yunomi/cmSkip';
-import { SaveOfflineButton } from '../../offline/SaveOfflineButton';
+import { useSaveOffline } from '../../offline/SaveOffline';
+import type { SaveSource } from '../../offline/store';
 import {
-  AutoCaptionsStatus,
   autoCaptionsActive,
-  captionModelsAnchor,
+  CaptionModelsLink,
+  type AutoCaptionsControl,
 } from '../../recordings/AutoCaptions';
 import type { libraryPlayGenerateCaptionsMutation } from './__generated__/libraryPlayGenerateCaptionsMutation.graphql';
 import { browserStorage } from '../../yunomi/volume';
@@ -371,94 +372,113 @@ function Player({
       to: '/library',
       search: { library, ...(parentPath(path) === '' ? {} : { path: parentPath(path) }) },
     });
-  // info は、見出しの下に出す、ファイルの場所と大きさ、端末への保存、字幕の自動生成、インデックスの様子。
-  const info = (
+  // saveSource は、端末に保存するファイル (設計書 7.8)。録画と同じく、配信の TS をそのまま書く。端末での再生は、録り始めと録り終わりの
+  // 放送時刻で時計と長さを出すので、TOT から読めたファイルだけを保存できる。書いている途中か、インデックスを作り終えていない
+  // ファイルは、長さが決まらないので保存できない。
+  const saveSource: SaveSource | null =
+    file.index.complete &&
+    !file.index.writing &&
+    broadcast?.recordedFrom != null &&
+    broadcast.recordedUntil != null
+      ? {
+          // 端末に保存するときの名前。GraphQL の ID はパスを含んで長いので、パスを含まないファイルの ID を使う。
+          id: `library-${file.fileId}`,
+          name: program?.name ?? file.name,
+          serviceName,
+          startAt: program?.startAt ?? broadcast.recordedFrom,
+          endAt: program?.endAt ?? broadcast.recordedUntil,
+          recordedFrom: broadcast.recordedFrom,
+          recordedUntil: broadcast.recordedUntil,
+          gaps: noGaps,
+          streamUrl: file.streamUrl,
+          // 実況のチャンネルのない局では、過去ログを読まない (設計書 7.4)。
+          jikkyoCommentsUrl: channelId === null ? null : file.jikkyoCommentsUrl,
+          // 配信は Content-Length を返さないので、ファイルの大きさで空きを見積もる。
+          files: [{ kind: 'SEGMENT', size: file.size }],
+        }
+      : null;
+  const offline = useSaveOffline(saveSource, file.videoFormat);
+  // menuItems は、見出しの横の三点のメニューに足す、端末への保存 (#2835)。
+  const menuItems = (
     <>
-      <Text size="sm" c="dimmed">
-        {/* Google Drive のパスは ID をつないだものなので、名前を出す (#1902)。 */}
-        {file.library.kind === 'GOOGLE_DRIVE' ? file.name : path} · {formatBytes(Number(file.size))}
-      </Text>
-      {/* 端末に保存 (設計書 7.8)。録画と同じく、配信の TS をそのまま書く。端末での再生は、録り始めと録り終わりの放送時刻で
-          時計と長さを出すので、TOT から読めたファイルだけで出す。書いている途中か、インデックスを作り終えていないファイルは、長さが決まらないので出さない。 */}
-      {file.index.complete &&
-        !file.index.writing &&
-        broadcast?.recordedFrom != null &&
-        broadcast.recordedUntil != null && (
-          <SaveOfflineButton
-            videoFormat={file.videoFormat}
-            source={{
-              // 端末に保存するときの名前。GraphQL の ID はパスを含んで長いので、パスを含まないファイルの ID を使う。
-              id: `library-${file.fileId}`,
-              name: program?.name ?? file.name,
-              serviceName,
-              startAt: program?.startAt ?? broadcast.recordedFrom,
-              endAt: program?.endAt ?? broadcast.recordedUntil,
-              recordedFrom: broadcast.recordedFrom,
-              recordedUntil: broadcast.recordedUntil,
-              gaps: noGaps,
-              streamUrl: file.streamUrl,
-              // 実況のチャンネルのない局では、過去ログを読まない (設計書 7.4)。
-              jikkyoCommentsUrl: channelId === null ? null : file.jikkyoCommentsUrl,
-              // 配信は Content-Length を返さないので、ファイルの大きさで空きを見積もる。
-              files: [{ kind: 'SEGMENT', size: file.size }],
-            }}
-          />
-        )}
-      {/* 字幕の自動生成 (設計書 5.8)。録画と同じく、頼まれたときに生成する。音声を取り出すサービスが分からないファイルには作れない。 */}
-      {broadcast !== null && (
-        <Stack gap={4}>
-          <Group gap="xs">
-            <Text size="sm" fw={600}>
-              {t('recordings.autoCaptions.title')}
-            </Text>
-            {viewer.role !== 'VIEWER' && (
-              <Button
-                size="compact-xs"
-                variant="subtle"
-                leftSection={<Captions size={14} aria-hidden />}
-                loading={generatingCaptions}
-                onClick={() =>
-                  generateCaptions({
-                    variables: { id: file.id },
-                    onCompleted: (_response, errors) => setCaptionsError((errors ?? []).length > 0),
-                    onError: () => setCaptionsError(true),
-                  })
-                }
-              >
-                {t('recordings.generateCaptions')}
-              </Button>
-            )}
-          </Group>
-          <AutoCaptionsStatus
-            status={file.autoCaptionsStatus}
-            settingsLink={
-              // モデルを置けるのは管理者だけなので、録画の詳細と同じく、管理者にだけ、置く画面へのリンクを出す。
-              viewer.role === 'ADMIN' && (
-                <Anchor component={Link} to="/admin/recording" hash={captionModelsAnchor} size="sm">
-                  {t('recordings.autoCaptions.notConfiguredLink')}
-                </Anchor>
-              )
-            }
-          />
-          {captionsError && (
-            <Text size="sm" c="red" role="alert">
-              {t('recordings.actionError')}
-            </Text>
-          )}
-        </Stack>
+      {offline.supported && !offline.stored && (
+        <Menu.Item
+          leftSection={<HardDriveDownload size={14} aria-hidden />}
+          disabled={offline.disabled}
+          onClick={offline.save}
+        >
+          {t('offline.save')}
+        </Menu.Item>
       )}
+      {offline.supported && offline.stored && saveSource !== null && (
+        <>
+          <Menu.Item
+            leftSection={<Play size={14} aria-hidden />}
+            renderRoot={(props) => (
+              <Link
+                {...props}
+                to="/play/offline/$recordingId"
+                params={{ recordingId: saveSource.id }}
+              />
+            )}
+          >
+            {t('offline.playSaved')}
+          </Menu.Item>
+          <Menu.Item
+            color="red"
+            leftSection={<Trash2 size={14} aria-hidden />}
+            onClick={offline.remove}
+          >
+            {t('offline.remove')}
+          </Menu.Item>
+        </>
+      )}
+    </>
+  );
+  // descriptionHeader は、説明のカードの先頭に出す、インデックスの様子、ファイルの場所と大きさ、端末に保存した大きさ。
+  const descriptionHeader = (
+    <>
       {indexing && (
-        <Text size="sm" c="dimmed" role="status">
+        <Text size="sm" role="status">
           {t('library.indexingStatus', { seconds: formatDuration(limit) })}
         </Text>
       )}
       {file.index.writing && (
-        <Text size="sm" c="dimmed" role="status">
+        <Text size="sm" role="status">
           {t('library.writing')}
+        </Text>
+      )}
+      <Text size="sm" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+        {/* Google Drive のパスは ID をつないだものなので、名前を出す (#1902)。 */}
+        {file.library.kind === 'GOOGLE_DRIVE' ? file.name : path} · {formatBytes(Number(file.size))}
+      </Text>
+      {offline.supported && offline.storedSize !== null && (
+        <Text size="sm" c="dimmed">
+          {t('offline.savedSize', { size: formatBytes(offline.storedSize) })}
         </Text>
       )}
     </>
   );
+  // autoCaptionsControl は、字幕の自動生成の状態と、生成を頼む操作 (設計書 5.8)。
+  // 音声を取り出すサービスが分からないファイルには作れないので、出さない。視聴者には、生成を頼ませない。
+  const autoCaptionsControl: AutoCaptionsControl | null =
+    broadcast === null
+      ? null
+      : {
+          status: file.autoCaptionsStatus,
+          settingsLink: viewer.role === 'ADMIN' && <CaptionModelsLink />,
+          onGenerate:
+            viewer.role === 'VIEWER'
+              ? null
+              : () =>
+                  generateCaptions({
+                    variables: { id: file.id },
+                    onCompleted: (_response, errors) => setCaptionsError((errors ?? []).length > 0),
+                    onError: () => setCaptionsError(true),
+                  }),
+          requesting: generatingCaptions,
+          failed: captionsError,
+        };
 
   return (
     <VodPlayer
@@ -475,6 +495,9 @@ function Player({
             : null,
         description:
           program === null ? null : { text: program.description, extended: program.extended },
+        descriptionHeader,
+        autoCaptionsControl,
+        menuItems,
         artwork: null,
         previewUrl: file.previewUrl ?? null,
         // 録画と同じく、ブラウザの中で変換するか、kyusu の仮想 HLS で再生する (設計書 7.1)。
@@ -538,7 +561,6 @@ function Player({
         recordingId: null,
         // スリープタイマーと「再生をやめる」のキーは、プレイヤーを閉じて、ファイルのあったフォルダへ戻る (#1426)。
         stop: backToFolder,
-        info,
       }}
     >
       {/* 再生位置を、録画と同じく、ユーザーごとに保存する。 */}

@@ -1607,7 +1607,6 @@
       "videoMissing_one": "The video could not be decoded for {{count}} second in total",
       "videoMissing_other": "The video could not be decoded for {{count}} seconds in total"
     },
-    "generateCaptions": "Generate captions",
     "autoCaptions": {
       "title": "Auto-generated captions",
       "generate": "Generate auto captions",
@@ -2932,7 +2931,6 @@
     "progress": "Progress of saving to this device",
     "keepOpen": "Keep this tab open until saving finishes.",
     "cancel": "Cancel",
-    "dismiss": "Dismiss",
     "errorQuota": "Not enough space on this device to save the recording.",
     "errorBusy": "Another tab is already saving this recording.",
     "errorFailed": "Could not save the recording. Please try again later.",
