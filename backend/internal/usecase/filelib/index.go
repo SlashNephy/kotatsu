@@ -43,7 +43,11 @@ const (
 
 // sourceVersion は、source.json のバージョン。読み取る項目を足したら上げ、前のバージョンの記録のファイルは、インデックスを作り直して埋める。
 // 2 で、放送の情報 (Broadcast)、音声の構成、ドロップの集計を足した (#1734 の 2 つ目の段階)。
-const sourceVersion = 2
+// 3 で、録り始め (Broadcast.RecordedFrom) を、最初の TOT の時刻から、最初の I フレームの放送時刻に変えた。
+const sourceVersion = 3
+
+// rawTOTVersion は、録り始めが最初の TOT の時刻だったバージョン。ほかの項目は今と同じなので、放送の情報だけを読み直す。
+const rawTOTVersion = 2
 
 // source は、インデックスを作った元のファイルの記録 (source.json)。
 type source struct {
@@ -74,8 +78,7 @@ type Broadcast struct {
 	ServiceID uint16 `json:"serviceId"`
 	// ServiceName は、SDT[actual] のサービス名。読めなければ空。
 	ServiceName string `json:"serviceName"`
-	// RecordedFrom と RecordedUntil は、頭で最初に読んだ TOT と、終わりで最後に読んだ TOT。読めなければ nil。
-	// 再生の 0 秒 (最初の I フレーム) を RecordedFrom とみなす。取り込んだ録画と同じく、TOT の間隔 (数秒) だけずれることがある。
+	// RecordedFrom は再生の 0 秒 (最初の I フレーム) の放送時刻、RecordedUntil は終わりで最後に読んだ TOT の時刻 (fileimport.Probe)。読めなければ nil。
 	RecordedFrom  *time.Time `json:"recordedFrom"`
 	RecordedUntil *time.Time `json:"recordedUntil"`
 	// Program は、録った範囲に最も長く重なる番組。読めなければ nil。
@@ -278,7 +281,7 @@ func (x *Indexer) Ensure(ctx context.Context, ref Ref, entry *medialib.Entry) {
 			return
 		}
 		defer func() { <-x.slots }()
-		if err := x.buildIndex(ctx, ref, entry); err != nil && ctx.Err() == nil {
+		if err := x.updateIndex(ctx, ref, entry); err != nil && ctx.Err() == nil {
 			x.logger.WarnContext(ctx, "failed to index the library file",
 				logattr.String("library", ref.Library), logattr.String("path", ref.Path), logattr.Error(err))
 		}
@@ -330,6 +333,15 @@ func (x *Indexer) identify(ref Ref) Ref {
 // matches は、記録 src が、ファイル ref (大きさと更新日時は entry) のものかどうかを返す。
 func (x *Indexer) matches(src *source, ref Ref, entry *medialib.Entry) bool {
 	return src.matches(Ref{Library: src.Library, Path: src.Path}, x.identify(ref), entry)
+}
+
+// updateIndex は、放送の情報だけを読み直せば済む記録なら読み直し、そうでなければインデックスを作る。
+func (x *Indexer) updateIndex(ctx context.Context, ref Ref, entry *medialib.Entry) error {
+	if refreshed, err := x.refreshBroadcast(ctx, ref, entry); err != nil || refreshed {
+		return err
+	}
+
+	return x.buildIndex(ctx, ref, entry)
 }
 
 // buildIndex は、ファイルを読み通して、インデックスを作る。I フレームを見つけるたびに、書きかけのインデックスに追記する。
@@ -413,6 +425,47 @@ func (x *Indexer) buildIndex(ctx context.Context, ref Ref, entry *medialib.Entry
 	}
 
 	return x.writeSource(dir, src)
+}
+
+// refreshBroadcast は、記録が rawTOTVersion で、インデックスを作り終えていれば、放送の情報だけを読み直して今のバージョンにし、true を返す。
+// 大きなファイルや Google Drive のファイルを、もう一度読み通さないためである。読み直せなければ false を返し、インデックスごと作り直させる。
+func (x *Indexer) refreshBroadcast(ctx context.Context, ref Ref, entry *medialib.Entry) (bool, error) {
+	src := x.rawTOTSource(ref, entry)
+	if src == nil {
+		return false, nil
+	}
+	if src.Broadcast != nil {
+		library, ok := x.libraries.Get(ref.Library)
+		if !ok {
+			return false, fmt.Errorf("%w: library %s", medialib.ErrNotFound, ref.Library)
+		}
+		file, err := library.Open(ctx, ref.Path)
+		if err != nil {
+			return false, err
+		}
+		defer file.Close()
+		broadcast := x.probeBroadcast(ctx, ref, file, entry.Size)
+		if broadcast == nil {
+			return false, nil
+		}
+		src.Broadcast = broadcast
+	}
+	src.Version = sourceVersion
+
+	return true, x.writeSource(x.dir(ref), src)
+}
+
+// rawTOTSource は、ファイル ref (大きさと更新日時は entry) の、インデックスを作り終えた rawTOTVersion の記録を返す。なければ nil を返す。
+func (x *Indexer) rawTOTSource(ref Ref, entry *medialib.Entry) *source {
+	src, err := x.readSource(ref)
+	if err != nil || !x.matches(src, ref, entry) || !src.Complete || src.Version != rawTOTVersion {
+		return nil
+	}
+	if _, err := os.Stat(filepath.Join(x.dir(ref), indexName)); err != nil {
+		return nil
+	}
+
+	return src
 }
 
 // count は、インデックスを作り終えたときの統計から、ドロップなどの集計と、放送中だった番組の音声の構成を記録に置く。

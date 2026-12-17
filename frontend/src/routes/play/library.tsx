@@ -361,7 +361,7 @@ function Player({
   // channelId は、実況のチャンネルの ID。Kotatsu にない局でも、ネットワークとサービス ID で検索する (設計書 7.4)。
   const channelId = broadcast?.jikkyoChannelId ?? null;
   // spanKnown は、インデックスを作り終える前に、放送の情報から過去ログの時間帯が分かるかどうか (#1910)。
-  // 終わりの TOT が始まりの TOT より後なら分かる。短いファイルでは TOT を 1 度しか読めないので、インデックスから長さが分かるまで待つ。
+  // 終わりの TOT が録り始めより後なら分かる。短いファイルでは後にならないことがあるので、インデックスから長さが分かるまで待つ。
   const recordedUntil = broadcast?.recordedUntil ?? null;
   const spanKnown =
     recordedFrom != null &&

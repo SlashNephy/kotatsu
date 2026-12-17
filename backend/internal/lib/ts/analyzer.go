@@ -44,6 +44,10 @@ type Analyzer struct {
 	videoFormat *VideoFormat
 	// onTOT は、TDT か TOT を読んだときに呼ぶ (#1309)。nil なら TOT を読まない。
 	onTOT func(time.Time)
+	// pcr は、最初の映像の番組の PCR_PID で最後に読んだ PCR の基準部 (90 kHz)。まだ読んでいなければ noPCR。TOT を読むときだけ読む。
+	pcr int64
+	// clock は、最初に読めた TOT と PCR の組。まだなければ nil。
+	clock *broadcastClock
 	// cutoffPTS と beforeCutoff は、AnalyzerOptions.CutoffPTS と、そこに届いたときの PID ごとの統計。届いていなければ nil。
 	cutoffPTS    *int64
 	beforeCutoff []*PIDStats
@@ -55,6 +59,25 @@ type Analyzer struct {
 	onBIT func(*BIT)
 	// onPresentFollowing は、EIT[p/f] (自 TS) のセクションを読んだときに呼ぶ (#2034)。nil なら呼ばない。
 	onPresentFollowing func(*PresentFollowingSection)
+}
+
+// maxFirstFrameDistance は、最初の I フレームと TOT の間が、これより離れていれば、PCR が飛んだとみなす長さ。
+const maxFirstFrameDistance = time.Minute
+
+// broadcastClock は、TOT の時刻と、その TOT が届いた時点の PCR の基準部の組。
+type broadcastClock struct {
+	at  time.Time
+	pcr int64
+}
+
+// timeOf は、PTS が pts のフレームを表示する放送時刻を返す。TOT から maxFirstFrameDistance より離れていれば false を返す。
+func (c *broadcastClock) timeOf(pts int64) (time.Time, bool) {
+	distance := time.Duration(PTSDiff(c.pcr, pts)) * time.Second / pcrBaseHz
+	if distance.Abs() > maxFirstFrameDistance {
+		return time.Time{}, false
+	}
+
+	return c.at.Add(distance), true
 }
 
 // AnalyzerOptions は Analyzer の設定。
@@ -129,6 +152,9 @@ type Stats struct {
 	Events []*EventAudio
 	// FirstPTS は、最初に見つけた I フレームの PTS。見つからなければ nil。
 	FirstPTS *int64
+	// FirstFrameAt は、最初に見つけた I フレームを表示する放送時刻。TOT の時刻を、TOT が届いた時点の PCR と FirstPTS の差だけずらして求める。
+	// OnTOT を渡していないか、TOT、PCR、I フレームのどれかを読めないか、PCR が飛んでいれば nil。
+	FirstFrameAt *time.Time
 	// PIDsBeforeCutoff は、AnalyzerOptions.CutoffPTS に届いたときの、PID ごとの統計。届かなければ nil。
 	PIDsBeforeCutoff []*PIDStats
 	// Video は、最初の映像のシーケンスヘッダーか SPS から読んだ映像の形式 (#1310)。読めなければ nil。
@@ -169,6 +195,8 @@ func NewAnalyzer(opts *AnalyzerOptions) *Analyzer {
 		videoProbe:         nil,
 		videoFormat:        nil,
 		onTOT:              onTOT,
+		pcr:                noPCR,
+		clock:              nil,
 		cutoffPTS:          cutoff,
 		beforeCutoff:       nil,
 		onLogo:             onLogo,
@@ -213,6 +241,7 @@ func (a *Analyzer) Stats() *Stats {
 		Events:            a.eit.snapshot(),
 
 		FirstPTS:         a.firstPTS,
+		FirstFrameAt:     a.firstFrameAt(),
 		Video:            a.videoFormat,
 		PIDsBeforeCutoff: a.beforeCutoff,
 	}
@@ -254,6 +283,19 @@ func (a *Analyzer) EventTime(serviceID, eventID uint16) *EventTime {
 	copied := *detail.time
 
 	return &copied
+}
+
+// firstFrameAt は、最初に見つけた I フレームを表示する放送時刻を返す。分からなければ nil を返す。
+func (a *Analyzer) firstFrameAt() *time.Time {
+	if a.clock == nil || a.firstPTS == nil {
+		return nil
+	}
+	at, ok := a.clock.timeOf(*a.firstPTS)
+	if !ok {
+		return nil
+	}
+
+	return &at
 }
 
 // pidStats は、PID ごとの統計を、PID の昇順にコピーして返す。
@@ -301,6 +343,7 @@ func (a *Analyzer) handle(b []byte, offset int64) {
 
 		return
 	}
+	a.observePCR(&pkt)
 	if pkt.hasPayload {
 		state.stats.Payloads++
 		if pkt.scrambling != 0 {
@@ -321,6 +364,16 @@ func (a *Analyzer) handle(b []byte, offset int64) {
 	}
 	a.handlePSI(&pkt, result == continuityDropped)
 	a.handleVideo(&pkt, offset, result == continuityDropped)
+}
+
+// observePCR は、最初の映像の番組の PCR を控える。TOT と組にするので、TOT を読まないなら控えない。
+func (a *Analyzer) observePCR(pkt *packet) {
+	if a.onTOT == nil || a.clock != nil || pkt.pcr == noPCR {
+		return
+	}
+	if program := a.programs.firstVideoProgram(); program != nil && pkt.pid == program.PCRPID {
+		a.pcr = pkt.pcr / 300
+	}
 }
 
 // discardPayload は、ペイロードを読めなかった PID の、組み立て中のセクションと I フレームの探索を破棄する。
@@ -444,6 +497,9 @@ func (a *Analyzer) handleSection(pid uint16, section []byte) {
 		}
 	case totPID:
 		if at, ok := parseTOT(section); ok {
+			if a.clock == nil && a.pcr != noPCR {
+				a.clock = &broadcastClock{at: at, pcr: a.pcr}
+			}
 			a.onTOT(at)
 		}
 	case cdtPID:

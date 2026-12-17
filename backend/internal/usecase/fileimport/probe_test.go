@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/lib/ts"
+	"github.com/SlashNephy/kotatsu/internal/testutil/tstest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/fileimport"
 )
 
@@ -48,6 +49,8 @@ func TestReadProbe(t *testing.T) {
 	// 読み始めがパケットの途中でも、188 バイトごとの sync byte を見つける。
 	shifted := append([]byte{0x00, 0x01, 0x02}, data...)
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, jst())
+	// テストの TS の TOT は、最初の I フレームの約 2 秒後に届く。
+	from := start.Add(-1987 * time.Millisecond)
 	want := &fileimport.Probe{
 		NetworkID: new(uint16(0x7FE0)),
 		Services: []*fileimport.Service{{
@@ -58,7 +61,7 @@ func TestReadProbe(t *testing.T) {
 				Start: &start, Duration: new(30 * time.Minute),
 			}},
 		}},
-		RecordedFrom:  &start,
+		RecordedFrom:  &from,
 		RecordedUntil: &start,
 	}
 	tests := []struct {
@@ -86,9 +89,68 @@ func TestReadProbe(t *testing.T) {
 			require.NoError(t, err)
 			// 時刻は時間帯の表し方が違っても同じなら等しいとみなすため、文字列にして比較する。
 			assert.Equal(t, tt.want.NetworkID, got.NetworkID)
-			assert.Equal(t, tt.want.RecordedFrom.String(), got.RecordedFrom.String())
+			assert.WithinDuration(t, *tt.want.RecordedFrom, *got.RecordedFrom, time.Millisecond)
 			assert.Equal(t, tt.want.RecordedUntil.String(), got.RecordedUntil.String())
 			assert.Equal(t, tt.want.Services, got.Services)
+		})
+	}
+}
+
+// TestReadProbeRecordedFrom は、録り始めを、最初に読んだ TOT の時刻ではなく、最初の I フレームの放送時刻にすることを確認する。
+// TOT は 5 秒ごとにしか届かないので、TOT の時刻のままでは、実況のコメントが最大 5 秒早く流れる。
+func TestReadProbeRecordedFrom(t *testing.T) {
+	t.Parallel()
+
+	const second = 90_000
+	tot := time.Date(2026, 12, 17, 21, 0, 5, 0, jst())
+	tests := []struct {
+		name   string
+		stream *tstest.Stream
+		want   time.Time
+	}{
+		{
+			name:   "TOT が最初の I フレームより後",
+			stream: tstest.NewStream(1).PCR(10 * second).Keyframe(11 * second).Frame(12 * second).PCR(14.5 * second).TDT(tot),
+			want:   tot.Add(-3500 * time.Millisecond),
+		},
+		{
+			name:   "TOT が最初の I フレームより前",
+			stream: tstest.NewStream(1).PCR(10 * second).TDT(tot).Keyframe(11 * second).Frame(12 * second),
+			want:   tot.Add(time.Second),
+		},
+		{
+			name: "PCR より前の TOT は使わず、次の TOT から求める",
+			stream: tstest.NewStream(1).TDT(tot).PCR(10 * second).Keyframe(11 * second).Frame(12 * second).
+				PCR(14 * second).TDT(tot.Add(5 * time.Second)),
+			want: tot.Add(2 * time.Second),
+		},
+		{
+			name:   "PTS が一周する",
+			stream: tstest.NewStream(1).PCR(1<<33 - 2*second).Keyframe(1<<33 - second).Frame(0).PCR(2 * second).TDT(tot),
+			want:   tot.Add(-3 * time.Second),
+		},
+		{
+			name:   "PCR が飛んでいれば、TOT の時刻のまま",
+			stream: tstest.NewStream(1).PCR(10 * second).Keyframe(11 * second).Frame(12 * second).PCR(5000 * second).TDT(tot),
+			want:   tot,
+		},
+		{
+			name:   "PCR がなければ、TOT の時刻のまま",
+			stream: tstest.NewStream(1).Keyframe(11 * second).Frame(12 * second).TDT(tot),
+			want:   tot,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			data := tt.stream.Tables().Tables().Bytes()
+			got, err := fileimport.ReadProbe(bytes.NewReader(data), int64(len(data)))
+			require.NoError(t, err)
+			require.NotNil(t, got.RecordedFrom)
+			assert.Equal(t, tt.want.String(), got.RecordedFrom.String())
+			require.NotNil(t, got.RecordedUntil)
+			assert.False(t, got.RecordedUntil.Before(*got.RecordedFrom), "終わりは始まりより前にならない")
 		})
 	}
 }
@@ -116,6 +178,7 @@ func TestServiceProgram(t *testing.T) {
 		{name: "前後のマージンを含めて録った", events: []*fileimport.Event{previous, target, next}, from: at(23, 44, 50), to: new(next.Start.Add(10 * time.Second)), want: target},
 		{name: "範囲が分からなければ、頭で放送中の番組", events: []*fileimport.Event{previous, target}, from: nil, to: nil, want: previous},
 		{name: "範囲が一瞬なら、その時の番組", events: []*fileimport.Event{previous, target}, from: at(23, 50, 0), to: at(23, 50, 0), want: target},
+		{name: "番組が始まった瞬間に終わる範囲なら、その番組", events: []*fileimport.Event{target}, from: at(23, 44, 58), to: at(23, 45, 0), want: target},
 		{name: "どれとも重ならない", events: []*fileimport.Event{previous}, from: at(23, 50, 0), to: at(23, 55, 0), want: nil},
 		{name: "時刻が未定の番組は選ばない", events: []*fileimport.Event{undecided}, from: at(23, 50, 0), to: at(23, 55, 0), want: nil},
 		{name: "番組がない", events: []*fileimport.Event{}, from: nil, to: nil, want: nil},

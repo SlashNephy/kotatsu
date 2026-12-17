@@ -125,6 +125,39 @@ func TestEnsureLeavesOtherBuilds(t *testing.T) {
 	}
 }
 
+// TestEnsureRefreshesRawTOT は、録り始めが TOT の時刻だったバージョンの記録は、インデックスを作り直さずに放送の情報だけを読み直すことを確認する。
+func TestEnsureRefreshesRawTOT(t *testing.T) {
+	t.Parallel()
+
+	f := newIndexFixture(t)
+	f.place(t, indexName)
+	src, err := f.indexer.readSource(f.ref)
+	require.NoError(t, err)
+	tot := time.Date(2026, 1, 1, 0, 0, 0, 0, time.FixedZone("JST", 9*60*60))
+	src.Version, src.Complete = rawTOTVersion, true
+	src.Quality = &Quality{Drops: 12, Errors: 0, Scrambled: 0}
+	src.Broadcast = &Broadcast{NetworkID: nil, ServiceID: 0x0400, ServiceName: "", RecordedFrom: &tot, RecordedUntil: &tot, Program: nil}
+	dir := f.indexer.dir(f.ref)
+	require.NoError(t, f.indexer.writeSource(dir, src))
+	before, err := os.Stat(filepath.Join(dir, indexName))
+	require.NoError(t, err)
+
+	f.indexer.Ensure(t.Context(), f.ref, f.entry)
+	var index *Index
+	require.Eventually(t, func() bool {
+		index, err = f.indexer.Read(f.ref, f.entry)
+		require.NoError(t, err)
+
+		return index.Complete
+	}, 10*time.Second, 10*time.Millisecond)
+
+	assert.True(t, index.Broadcast.RecordedFrom.Before(tot), "録り始めを読み直す")
+	assert.Equal(t, int64(12), index.Quality.Drops, "集計は読み直さない")
+	after, err := os.Stat(filepath.Join(dir, indexName))
+	require.NoError(t, err)
+	assert.True(t, os.SameFile(before, after), "インデックスは作り直さない")
+}
+
 // TestReadAfterRename は、書きかけのインデックスの名前を変えてから、作り終えたと記録するまでの間に読んでも、名前を変えたインデックスでシークできるが、
 // ドロップなどの集計をまだ記録に書いていないので、作り終えていないものとして返すことを確認する (#1734)。
 func TestReadAfterRename(t *testing.T) {

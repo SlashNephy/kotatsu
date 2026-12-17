@@ -10,7 +10,7 @@ import (
 // LibraryCommentsHandler は、ライブラリのファイル (録画として登録していない TS) の時間帯の実況の過去ログを、過去ログ API から取ってプロキシする
 // (GET /internal/media/library/{id}/jikkyo.json、設計書 5.8、7.4)。id は filelib.Ref.Encode で作ったもの。
 // 局と時間帯は、TS の中の SDT と TOT から読んだもの (filelib.Broadcast) を使い、Kotatsu のサービスがなくても引く。
-// 返す形とコメントの時刻の基準 (TOT で読んだ録り始め) は、録画の過去ログ (CommentsHandler) と同じ。
+// 返す形とコメントの時刻の基準 (再生の 0 秒の放送時刻) は、録画の過去ログ (CommentsHandler) と同じ。
 type LibraryCommentsHandler struct {
 	comments *CommentsHandler
 	source   *filelib.Source
