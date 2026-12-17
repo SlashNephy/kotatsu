@@ -209,11 +209,17 @@ func TestStreamerWriteSkipsDiscardedSegment(t *testing.T) {
 		name string
 		// fromDiscarded は、消えるセグメントから流し始めるかどうか (録画の終わりの近くへシークしたとき)。
 		fromDiscarded bool
-		recording     bool
+		// removed は、消えるセグメントから流し始めるとき、開く前にファイルも消えているかどうか。
+		removed bool
+		// found は、消えるセグメントを、流し始めた後に following で見つけるかどうか。
+		found     bool
+		recording bool
 	}{
-		{name: "前のセグメントから流す", fromDiscarded: false, recording: true},
-		{name: "消えるセグメントから流す", fromDiscarded: true, recording: true},
-		{name: "前のセグメントを流す間に録画が終わった", fromDiscarded: false, recording: false},
+		{name: "前のセグメントから流す", fromDiscarded: false, removed: false, found: false, recording: true},
+		{name: "消えるセグメントから流す", fromDiscarded: true, removed: false, found: false, recording: true},
+		{name: "開く前に消えたセグメントから流す", fromDiscarded: true, removed: true, found: false, recording: true},
+		{name: "流し始めた後に見つけたセグメントが消える", fromDiscarded: false, removed: false, found: true, recording: true},
+		{name: "前のセグメントを流す間に録画が終わった", fromDiscarded: false, removed: false, found: false, recording: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -230,9 +236,24 @@ func TestStreamerWriteSkipsDiscardedSegment(t *testing.T) {
 				empty := filepath.Join(t.TempDir(), "empty.ts")
 				require.NoError(t, os.WriteFile(empty, nil, 0o600))
 				discarded.opener = func(context.Context) (File, error) { return os.Open(empty) }
+				if tt.removed {
+					require.NoError(t, os.Remove(empty))
+				}
 				pieces, want = pieces[1:], nextData
 			}
 			tl := &fakeTimeline{segments: []*segment{first, next}, recording: tt.recording, joins: nil}
+			if tt.found {
+				// 最初のセグメントを流し終えて並びを読み直すと、2 つ目と、その後の消えるセグメントがある。2 つ目を流す間に消える。
+				second, secondData := testSegment(t, 5, origin.Add(5*time.Second), true)
+				open := second.opener
+				second.opener = func(ctx context.Context) (File, error) {
+					tl.segments = []*segment{first, second, next}
+
+					return open(ctx)
+				}
+				tl.segments = []*segment{first, second, discarded}
+				pieces, want = pieces[:1], append(append(append([]byte{}, firstData...), secondData...), nextData...)
+			}
 
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()

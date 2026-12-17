@@ -256,7 +256,8 @@ func (r *Recorder) record(ctx context.Context, assignment *Assignment) (err erro
 		tracker.savedRecordingID.Store(new(recording.ID))
 	}
 	result := &sessionResult{lastFailure: "", lastError: ""}
-	// wrote は、この mikan が作ったセグメントの数。録画を手放すかは、録画のセグメントの数 (created) ではなく、これで決める (#524、#2195)。
+	// wrote は、この mikan が作ったセグメントの数。何も書かないまま消したものは数えない。
+	// 録画を手放すかは、録画のセグメントの数 (created) ではなく、これで決める (#524、#2195)。
 	// 引き継いだ録画には、止まる mikan のセグメントがあるが、この mikan に録れない理由があれば、ほかの mikan に任せたほうがよい。
 	wrote := 0
 	// unreachableSince は、チューナーサーバーにつながらなくなった時刻。つながればゼロ値に戻す。
@@ -302,6 +303,7 @@ func (r *Recorder) record(ctx context.Context, assignment *Assignment) (err erro
 		tracker.disconnected = discarded
 		if discarded {
 			created--
+			wrote--
 		} else {
 			tracker.lastWrittenAt = stoppedAt
 		}

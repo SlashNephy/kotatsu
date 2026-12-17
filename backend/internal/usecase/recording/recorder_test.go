@@ -2757,8 +2757,9 @@ func TestRecorderReleasesWhenUnableToRecord(t *testing.T) {
 		reason  domain.RecordingFailureReason
 		// detail は、理由と一緒に残すエラーの本文に含まれるはずの文字列 (#1467)。
 		detail string
-		// advance は、録画が開こうとしてから進める時間。
-		advance time.Duration
+		// attempts は、時計を進める前に待つ、開こうとする回数。advance は、その後に進める時間。0 なら、待たずに進めない。
+		attempts int
+		advance  time.Duration
 	}{
 		{name: "プールがマウントされていない", prepare: func(t *testing.T, f *fixture, reservationID uuid.UUID) (*recording.Recorder, *attemptedStream) {
 			t.Helper()
@@ -2769,7 +2770,7 @@ func TestRecorderReleasesWhenUnableToRecord(t *testing.T) {
 			recorder, _ := f.newRecorderWithPeers(t, stream, nil, onePeer)
 
 			return recorder, stream
-		}, reason: domain.RecordingFailureReasonStorageUnavailable, detail: kago.ErrPoolNotMounted.Error(), advance: 0},
+		}, reason: domain.RecordingFailureReasonStorageUnavailable, detail: kago.ErrPoolNotMounted.Error(), attempts: 0, advance: 0},
 		{name: "チューナーサーバーにつながらないまま 30 秒が過ぎた", prepare: func(t *testing.T, f *fixture, _ uuid.UUID) (*recording.Recorder, *attemptedStream) {
 			t.Helper()
 
@@ -2777,7 +2778,16 @@ func TestRecorderReleasesWhenUnableToRecord(t *testing.T) {
 			recorder, _ := f.newRecorderWithPeers(t, stream, nil, onePeer)
 
 			return recorder, stream
-		}, reason: domain.RecordingFailureReasonTunerServerUnreachable, detail: connectionRefused, advance: 31 * time.Second},
+		}, reason: domain.RecordingFailureReasonTunerServerUnreachable, detail: connectionRefused, attempts: 2, advance: 31 * time.Second},
+		{name: "何も届かないセグメントを消した後、チューナーサーバーにつながらないまま 30 秒が過ぎた", prepare: func(t *testing.T, f *fixture, _ uuid.UUID) (*recording.Recorder, *attemptedStream) {
+			t.Helper()
+
+			empty := flakyStream{head: []byte{}, data: nil, opened: new(atomic.Int32), reopen: func() {}}
+			stream := newAttemptedStream(cutThenFail{flaky: empty})
+			recorder, _ := f.newRecorderWithPeers(t, stream, nil, onePeer)
+
+			return recorder, stream
+		}, reason: domain.RecordingFailureReasonTunerServerUnreachable, detail: connectionRefused, attempts: 3, advance: 31 * time.Second},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -2788,13 +2798,12 @@ func TestRecorderReleasesWhenUnableToRecord(t *testing.T) {
 			recorder, stream := tt.prepare(t, f, reservationID)
 			_, done := f.session(t, recorder, reservationID)
 			f.clock.Advance(plannedStart().Sub(f.clock.Now()))
-			if tt.advance > 0 {
-				// つながらなくなった時刻を保存してから、時計を進める。開こうとした合図は、つながらなかったと分かる前に出るので、
-				// 2 回目に開こうとするまで待つ。
+			// つながらなくなった時刻を保存してから、時計を進める。開こうとした合図は、つながらなかったと分かる前に出るので、
+			// つながらなくなってから 2 回目に開こうとするまで待つ。
+			for range tt.attempts {
 				stream.wait(t)
-				stream.wait(t)
-				f.clock.Advance(tt.advance)
 			}
+			f.clock.Advance(tt.advance)
 
 			require.ErrorIs(t, wait(t, done), recording.ErrRecorderUnavailable)
 			got, _ := f.recording(t, reservationID)

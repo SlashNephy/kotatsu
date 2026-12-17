@@ -321,11 +321,17 @@ func (s *streamer) readIndex(index *kago.Location) ([]ts.IndexEntry, error) {
 func (s *streamer) write(ctx context.Context, w io.Writer, tl timeline, pieces []*piece) error {
 	var last *segment
 	var end int64
-	pieces = withoutUnstarted(pieces)
 	for {
-		var err error
-		if last, end, err = s.serve(ctx, w, tl, pieces, last, end); err != nil {
+		pieces = withoutUnstarted(pieces)
+		served, servedEnd, err := s.serve(ctx, w, tl, pieces, last, end)
+		switch {
+		case errors.Is(err, os.ErrNotExist) && served == last && unstarted(pieces[0].segment):
+			// 開く前に、何も書かれないまま消えた。何も流さずに、その後に始まったセグメントを探す。
+			last, end = pieces[0].segment, 0
+		case err != nil:
 			return err
+		default:
+			last, end = served, servedEnd
 		}
 		pieces = []*piece{}
 		inProgress, err := tl.inProgress(ctx)
@@ -354,14 +360,18 @@ func (s *streamer) write(ctx context.Context, w io.Writer, tl timeline, pieces [
 	}
 }
 
-// withoutUnstarted は、開いた時点で書き始めたばかりの (インデックスのない) セグメントを、その後ろごと pieces から外す。
+// unstarted は、並びを読んだ時点で、seg が書き始めたばかり (インデックスがない) だったかどうか。
+// 前のセグメントの続き (continues) は、区切りだけ替えて書き続けたものなので、何も書かれないまま消えることはない。
+func unstarted(seg *segment) bool {
+	return seg.open && !seg.continues && len(seg.index) == 0
+}
+
+// withoutUnstarted は、2 つ目から後の、書き始めたばかりのセグメントを、その後ろごと pieces から外す。
 // mikan は、何も書かずに閉じたセグメントを消し、次のセグメントに同じ名前を使うので、前のセグメントを流し終えたときには、
 // 別のセグメントのファイルになっていることがある。外したセグメントは、前のセグメントを流し終えたときに following が探し直す。
-// 前のセグメントにインデックスがないときと、前のセグメントの続き (continues) は、following もすぐに流すので外さない。
 func withoutUnstarted(pieces []*piece) []*piece {
 	for i := 1; i < len(pieces); i++ {
-		seg := pieces[i].segment
-		if seg.open && !seg.continues && len(seg.index) == 0 && len(pieces[i-1].segment.index) > 0 {
+		if unstarted(pieces[i].segment) {
 			return pieces[:i]
 		}
 	}
