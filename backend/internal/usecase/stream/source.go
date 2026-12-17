@@ -321,6 +321,7 @@ func (s *streamer) readIndex(index *kago.Location) ([]ts.IndexEntry, error) {
 func (s *streamer) write(ctx context.Context, w io.Writer, tl timeline, pieces []*piece) error {
 	var last *segment
 	var end int64
+	pieces = withoutUnstarted(pieces)
 	for {
 		var err error
 		if last, end, err = s.serve(ctx, w, tl, pieces, last, end); err != nil {
@@ -351,6 +352,21 @@ func (s *streamer) write(ctx context.Context, w io.Writer, tl timeline, pieces [
 		}
 		pieces = next
 	}
+}
+
+// withoutUnstarted は、開いた時点で書き始めたばかりの (インデックスのない) セグメントを、その後ろごと pieces から外す。
+// mikan は、何も書かずに閉じたセグメントを消し、次のセグメントに同じ名前を使うので、前のセグメントを流し終えたときには、
+// 別のセグメントのファイルになっていることがある。外したセグメントは、前のセグメントを流し終えたときに following が探し直す。
+// 前のセグメントにインデックスがないときと、前のセグメントの続き (continues) は、following もすぐに流すので外さない。
+func withoutUnstarted(pieces []*piece) []*piece {
+	for i := 1; i < len(pieces); i++ {
+		seg := pieces[i].segment
+		if seg.open && !seg.continues && len(seg.index) == 0 && len(pieces[i-1].segment.index) > 0 {
+			return pieces[:i]
+		}
+	}
+
+	return pieces
 }
 
 // serve は、pieces を順に流し、最後に流したセグメントと、そのセグメントの流し終えた位置を返す。
@@ -411,6 +427,8 @@ func joinedOf(ctx context.Context, tl timeline, segmentID uuid.UUID) (*segment, 
 //
 // 流している間にセグメントをつないだら、つないだファイルの、流し終えた位置 end に当たるところから続けて流す (#2398)。
 // 流し終えたセグメントの行が消えたときと、最初のセグメントの、つなぐ前の小さいファイルを流し終えたときである。
+//
+// last が何も書かれないまま消えていれば、mikan がつなぎ直しているので、その後に始まったセグメントへ進む。
 func (s *streamer) following(ctx context.Context, tl timeline, last *segment, end int64, inProgress bool) ([]*piece, bool, error) {
 	loadCtx, cancel := context.WithTimeout(ctx, database.FallbackQueryTimeout)
 	defer cancel()
@@ -427,10 +445,16 @@ func (s *streamer) following(ctx context.Context, tl timeline, last *segment, en
 	}
 	if position < 0 {
 		// 流していたセグメントの行が消えたら、録画を消したので、流すのをやめる。
-		return nil, false, ErrNoSegment
+		if end > 0 {
+			return nil, false, ErrNoSegment
+		}
+		position = lastBefore(segments, last.startedAt)
 	}
 	pieces := trim(segments[position+1:])
-	lastIndex := segments[position].index
+	lastIndex := []ts.IndexEntry{}
+	if position >= 0 {
+		lastIndex = segments[position].index
+	}
 	if len(pieces) == 0 || len(lastIndex) == 0 || pieces[0].segment.continues {
 		return pieces, false, nil
 	}
@@ -461,6 +485,18 @@ func (s *streamer) following(ctx context.Context, tl timeline, last *segment, en
 
 	// セグメント全体が、流し終えた区間と重なっている。
 	return pieces[1:], false, nil
+}
+
+// lastBefore は、始まりの順に並べた segments のうち、at より前に始まった最後のセグメントの添え字を返す。なければ -1 を返す。
+func lastBefore(segments []*segment, at time.Time) int {
+	position := -1
+	for i, seg := range segments {
+		if seg.startedAt.Before(at) {
+			position = i
+		}
+	}
+
+	return position
 }
 
 // replacedByJoin は、流し終えたセグメント last が、セグメントをつないで置き換わったかもしれないかを返す (#2398)。
