@@ -30,7 +30,7 @@ export const openProductVideo = async () => {
   };
 };
 
-// openFFmpegVideo は、build.sh で組んだ FFmpeg の mpeg2video を開く。M は、その WASM のモジュール。
+// openFFmpegVideo は、FFmpeg (製品のものか、build.sh で組んだもの) の mpeg2video を開く。M は、その WASM のモジュール。
 export const openFFmpegVideo = (M) => {
   const dec = M._dec_open(0);
   const outp = M._malloc(4);

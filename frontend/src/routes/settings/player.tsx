@@ -40,6 +40,7 @@ import {
   useSuperResolutionMethod,
   useSuperResolutionStrength,
 } from '../../yunomi/superResolution';
+import { useVideoDecoder, videoDecoders } from '../../yunomi/videoDecoder';
 import { useHDRDisplay, useHDROutput } from '../../yunomi/hdr';
 import { hdrOutputSupported } from '../../yunomi/hdrDrawing';
 
@@ -105,6 +106,7 @@ function PlayerSettings() {
   const [superResolutionStrength, setSuperResolutionStrength] = useSuperResolutionStrength();
   const [superResolutionMethod, setSuperResolutionMethod] = useSuperResolutionMethod();
   const [hdrOutput, setHDROutput] = useHDROutput();
+  const [videoDecoder, setVideoDecoder] = useVideoDecoder();
   // 擬似 HDR (#1656) は、WebGL の HDR の出力を持つブラウザでしか描けないので、持たなければ切り替えさせない。
   const [hdrOutputAvailable] = useState(hdrOutputSupported);
   const hdrDisplay = useHDRDisplay();
@@ -270,6 +272,24 @@ function PlayerSettings() {
             description={t('settings.account.fieldRateHelp')}
             checked={fieldRate}
             onChange={(event) => deviceSave(setFieldRate)(event.currentTarget.checked)}
+          />
+          {/* 乱れずに間に合うかは端末とブラウザによるので、端末ごとに保存する。 */}
+          <Select
+            label={t('settings.account.videoDecoder')}
+            description={t('settings.account.videoDecoderHelp', { quality: t('player.decoded') })}
+            allowDeselect={false}
+            data={videoDecoders.map((name) => ({
+              value: name,
+              label: t(`settings.account.videoDecoders.${name}`),
+            }))}
+            value={videoDecoder}
+            onChange={(value) => {
+              const name = videoDecoders.find((candidate) => candidate === value);
+              if (name !== undefined) {
+                deviceSave(setVideoDecoder)(name);
+              }
+            }}
+            styles={{ wrapper: { maxWidth: 240 } }}
           />
           {/* GPU の負荷と、拡大する大きさは端末の画面によるので、端末ごとに保存する (#1654)。 */}
           <Switch
