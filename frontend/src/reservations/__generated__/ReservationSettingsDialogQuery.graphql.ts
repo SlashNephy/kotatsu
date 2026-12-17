@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<8ed94ab2552d58b554b14ae97bf2fecd>>
+ * @generated SignedSource<<a5b97b567e5a629aad7a2f298fef3489>>
  * @relayHash b6d2d6a6333bdbaf2d6c7447ef723f61
  * @lightSyntaxTransform
  */
@@ -469,12 +469,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "b6d2d6a6333bdbaf2d6c7447ef723f61",
     "id": "c90380b8870b9d5cbe078a9c534f0485e54a8c752f05e862fd8694621371b6a9",
     "metadata": {},
     "name": "ReservationSettingsDialogQuery",
     "operationKind": "query",
-    "text": "query ReservationSettingsDialogQuery(\n  $id: ID!\n) {\n  systemSettings {\n    recordingDefaults {\n      poolId\n      priority\n      joinSegments\n      detectCm\n      generateCaptions\n      transcodePreset\n      transcodeFrameRate\n    }\n    cmDetector\n  }\n  storagePoolNames\n  node(id: $id) {\n    __typename\n    ... on Program {\n      id\n    }\n    ... on Reservation {\n      kind\n      followEventRelay\n      createdAt\n      createdBy {\n        displayName\n        id\n      }\n      updatedAt\n      updatedBy {\n        displayName\n        id\n      }\n      rules {\n        name\n        settings {\n          poolId\n          startMarginSeconds\n          endMarginSeconds\n          fileNameTemplate\n          priority\n          joinSegments\n          detectCm\n          generateCaptions\n          transcodePreset\n          transcodeFrameRate\n          cmDetector\n        }\n        id\n      }\n      settings {\n        poolId\n        fileNameTemplate\n        startMarginSeconds\n        endMarginSeconds\n        priority\n        joinSegments\n        detectCm\n        generateCaptions\n        transcodePreset\n        transcodeFrameRate\n        cmDetector\n      }\n    }\n    id\n  }\n}\n"
+    "text": null
   }
 };
 })();

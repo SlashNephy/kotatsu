@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<8a4b196408e110adca00fe195ef0beb3>>
+ * @generated SignedSource<<5a2545d1db74e36aa3b7bebea7723d6c>>
  * @relayHash a7b68bc501e63dc24c419801bdc6a76d
  * @lightSyntaxTransform
  */
@@ -124,12 +124,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "a7b68bc501e63dc24c419801bdc6a76d",
     "id": "cc0a0476a475ddf0676f6cab222570833726b35b22efec04c2f865bde22fb865",
     "metadata": {},
     "name": "LineupChangesQuery",
     "operationKind": "query",
-    "text": "query LineupChangesQuery {\n  notifications(first: 10, kinds: [LINEUP_CHANGED]) {\n    edges {\n      node {\n        id\n        message\n        occurredAt\n        readAt\n      }\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

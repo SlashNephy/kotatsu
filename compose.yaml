@@ -148,6 +148,8 @@ services:
       # タイムシフトを画面から試せるよう、バッファの置き場所を設定しておく。録るサービスを選ぶまでは何も録らない。
       KOTATSU_STORAGE_TIMESHIFT_DIR: /timeshift
       KOTATSU_SERVER_LISTEN: ":8080"
+      # 画面のクエリを変えたら、relay が書き直した対応表をそのまま使う。Kotatsu をビルドし直すのを待たずに済む。
+      KOTATSU_SERVER_PERSISTED_QUERIES_PATH: /src/backend/internal/web/graph/persisted/queries.json
       # 画面の開発サーバー (web) が https を終端してプロキシするので、その X-Forwarded-Proto を信頼する (#2121)。
       # Compose のネットワークのアドレスは決まらないので、プライベートのアドレスをまとめて信頼する。開発専用。
       KOTATSU_SERVER_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16

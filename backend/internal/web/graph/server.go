@@ -65,7 +65,7 @@ const (
 	maxBodyBytes = 1 << 20
 )
 
-// Options は Handler の設定。0 の項目は既定値にする。
+// Options は Handlers の設定。0 の項目は既定値にする。
 type Options struct {
 	DB *pgxpool.Pool
 	// Recorder は、ルールや予約の変更を残す監査ログ。nil なら DB に記録する。
@@ -175,7 +175,17 @@ type Updates interface {
 	Latest() *update.Release
 }
 
-// NewHandler は、POST /internal/graphql のハンドラーを返す (設計書 9.1)。
+// Handlers は、同じリゾルバーを、受け付けるリクエストを変えて使うハンドラー。権限の確認と、クエリの上限は、どちらも同じである。
+type Handlers struct {
+	// Screen は、画面が使う POST /internal/graphql のハンドラー。画面のクエリの ID (documentId) だけを受け付け、
+	// クエリの本文 (query) は拒否する (#2830)。
+	Screen http.Handler
+	// Internal は、クエリの本文 (query) を受け付けるハンドラー。MCP サーバーが、ソースに書いた固定のクエリを実行するのに使う。
+	// 任意のクエリを実行できるので、HTTP のルートには登録しない。
+	Internal http.Handler
+}
+
+// NewHandlers は、GraphQL のハンドラーを返す (設計書 9.1)。
 //
 // ログイン中のユーザーは、手前のミドルウェア (auth.Sessions.Middleware) が context に入れておく。
 // 次のリクエストは、GraphQL の処理に入る前に拒否する。
@@ -185,9 +195,7 @@ type Updates interface {
 //   - Content-Type が application/json でないリクエスト (415)。フォームの送信による CSRF を防ぐ (設計書 9.5)。
 //
 // subscription は、同じエンドポイントで、Accept: text/event-stream のリクエストに SSE で配信する。
-//
-// リクエストは、クエリの本文 (query) か、画面のクエリの ID (documentId) のどちらかを送る (#2830)。
-func NewHandler(opts *Options) http.Handler {
+func NewHandlers(opts *Options) *Handlers {
 	var o Options
 	if opts != nil {
 		o = *opts
@@ -294,8 +302,6 @@ func NewHandler(opts *Options) http.Handler {
 	// SSE は Accept で POST と見分けるので、POST より先に置く。
 	server.AddTransport(transport.SSE{})
 	server.AddTransport(transport.POST{})
-	server.Use(extension.Introspection{})
-	server.Use(introspectionForViewer{})
 	server.Use(queryLimits{maxDepth: o.MaxDepth, maxComplexity: o.MaxComplexity})
 	server.Use(extension.FixedComplexityLimit(o.MaxComplexity))
 	// gqlgen は、深さと複雑度を確認する前にクエリを検証する。検証には、並べたフィールドの数の 2 乗に比例する時間がかかるので、
@@ -309,7 +315,10 @@ func NewHandler(opts *Options) http.Handler {
 		handler = revalidateSubscriptions(handler, o.Sessions, o.DB, o.HeartbeatInterval, o.Logger)
 	}
 
-	return guard(newPersistedQueryResolver(o.PersistedQueries, resolver.queries, schema.Schema(), o.Logger).middleware(handler))
+	return &Handlers{
+		Screen:   guard(newPersistedQueryResolver(o.PersistedQueries, resolver.queries, schema.Schema(), o.Logger).middleware(handler)),
+		Internal: guard(handler),
+	}
 }
 
 // revalidateSubscriptions は、接続中の subscription (SSE) のセッションを、interval ごとに確認し直し、

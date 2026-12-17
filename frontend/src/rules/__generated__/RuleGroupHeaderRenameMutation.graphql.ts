@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<3e1539ac167fdca55eea2c58b7710587>>
+ * @generated SignedSource<<31bc5fed66d4cf24c37933876e353eb0>>
  * @relayHash 9da4a6b01183d4494bb337b62c101008
  * @lightSyntaxTransform
  */
@@ -95,12 +95,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "9da4a6b01183d4494bb337b62c101008",
     "id": "f1e71e6a1a66322263b7cfac582f59b9587f85bf796d53ad608acb91b30389bd",
     "metadata": {},
     "name": "RuleGroupHeaderRenameMutation",
     "operationKind": "mutation",
-    "text": "mutation RuleGroupHeaderRenameMutation(\n  $id: ID!\n  $name: String!\n) {\n  renameRuleGroup(id: $id, name: $name) {\n    id\n    name\n  }\n}\n"
+    "text": null
   }
 };
 })();

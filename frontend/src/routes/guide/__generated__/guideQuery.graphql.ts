@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<472cec521e32713290348a761348a206>>
+ * @generated SignedSource<<65762c0f3bfda7f726d1fcd2dd6f437f>>
  * @relayHash 81a396b8623522c55e66dd87aa37c7e5
  * @lightSyntaxTransform
  */
@@ -447,12 +447,11 @@ return {
     "selections": (v8/*:: as any*/)
   },
   "params": {
-    "cacheID": "81a396b8623522c55e66dd87aa37c7e5",
     "id": "417b3e2403b35c83e69eeeee8674417e073c003e643fa855081c9558b6b7d1b9",
     "metadata": {},
     "name": "guideQuery",
     "operationKind": "query",
-    "text": "query guideQuery(\n  $from: Time!\n  $to: Time!\n  $view: ID\n) {\n  oldestArchivedProgramAt\n  channelTypes {\n    type\n    displayName\n  }\n  pinnedServices {\n    id\n  }\n  services {\n    id\n    name\n    logoUrl\n    serviceId\n    channelType {\n      displayName\n    }\n  }\n  guideViews {\n    id\n    name\n    genres {\n      lv1\n      lv2\n    }\n    excludeGenres {\n      lv1\n      lv2\n    }\n    minDurationSeconds\n    services {\n      id\n    }\n    hideEmptyServices\n    freeOnly\n  }\n  guide(from: $from, to: $to, view: $view) {\n    service {\n      id\n      name\n      logoUrl\n      channelType {\n        type\n      }\n    }\n    programs {\n      id\n      startAt\n      endAt\n      endUndecided\n      name\n      genres {\n        lv1\n        lv2\n      }\n      sharedFrom {\n        id\n      }\n      reservation {\n        id\n        enabled\n      }\n      watchReserved\n      recorded\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<9890bb01d72e6aaac79a5791da45c473>>
+ * @generated SignedSource<<509b70ebe04b971abe01ddaf9f5cacb6>>
  * @relayHash d769c91de99e1a136e9b694cb9a19b5b
  * @lightSyntaxTransform
  */
@@ -242,12 +242,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "d769c91de99e1a136e9b694cb9a19b5b",
     "id": "3b4b3e4bdd2bcabba92cbbe14e8774a085d1df30c614a5ddef1bec76af8cb06d",
     "metadata": {},
     "name": "securityQuery",
     "operationKind": "query",
-    "text": "query securityQuery {\n  viewer {\n    username\n    id\n  }\n  secondFactors {\n    totp\n    remainingRecoveryCodes\n  }\n  passkeys {\n    id\n    name\n    createdAt\n    lastUsedAt\n  }\n  calendarFeed {\n    createdAt\n    lastUsedAt\n  }\n  iptvFeed {\n    createdAt\n    lastUsedAt\n  }\n  systemSettings {\n    iptvFeedsEnabled\n    epgstationApiEnabled\n  }\n  apiTokens {\n    id\n    name\n    createdAt\n    lastUsedAt\n  }\n}\n"
+    "text": null
   }
 };
 })();

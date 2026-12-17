@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<0ce6b939b5d5ecf1de44c9e71e8855b0>>
+ * @generated SignedSource<<edc53b872332a29a9de3e3be9b475486>>
  * @relayHash 8d4ea8524ef8f2a503b2163ff1648be2
  * @lightSyntaxTransform
  */
@@ -86,12 +86,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "8d4ea8524ef8f2a503b2163ff1648be2",
     "id": "d08919476eb9f22eca670d0f45cf6dd62b36d749a453addd7570244d3ac7a359",
     "metadata": {},
     "name": "CaptionModelsDownloadMutation",
     "operationKind": "mutation",
-    "text": "mutation CaptionModelsDownloadMutation(\n  $id: String!\n) {\n  downloadCaptionModel(id: $id) {\n    kind\n    state\n  }\n}\n"
+    "text": null
   }
 };
 })();

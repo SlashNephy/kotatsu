@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<c7b92f04552c3d43d290dbdcaee4a341>>
+ * @generated SignedSource<<778cbb7bdcc747fbf61db79738272145>>
  * @relayHash 33f73ed1d7194b505ba930b8489f29b4
  * @lightSyntaxTransform
  */
@@ -54,12 +54,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "33f73ed1d7194b505ba930b8489f29b4",
     "id": "ea460ed48176d1242e4456f95d2a773953912b3e4a23ccbef337f864a3192986",
     "metadata": {},
     "name": "DramaRecordsImportMutation",
     "operationKind": "mutation",
-    "text": "mutation DramaRecordsImportMutation {\n  importDramaWatchlist(force: true)\n}\n"
+    "text": null
   }
 };
 })();

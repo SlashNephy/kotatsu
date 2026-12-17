@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<95af666283cee83c2bef4a26f7a120fb>>
+ * @generated SignedSource<<faf46b0d408eed731e75febf31091c1b>>
  * @relayHash b094b539922b09ee72c90290d052a4b1
  * @lightSyntaxTransform
  */
@@ -187,12 +187,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "b094b539922b09ee72c90290d052a4b1",
     "id": "d6590aac0e8e3ed2734e7981ada58c59b5a803cedca0aa12f96eab85d434169e",
     "metadata": {},
     "name": "authorizeQuery",
     "operationKind": "query",
-    "text": "query authorizeQuery(\n  $query: String!\n) {\n  oauthAuthorization(query: $query) {\n    authorization {\n      clientId\n      clientName\n      clientUri\n      redirectUri\n      scopes\n      allowedScopes\n    }\n    errorRedirectUrl\n  }\n  secondFactors {\n    totp\n    remainingRecoveryCodes\n  }\n  passkeys {\n    id\n  }\n}\n"
+    "text": null
   }
 };
 })();

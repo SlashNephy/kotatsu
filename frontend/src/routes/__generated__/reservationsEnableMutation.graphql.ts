@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<5093e1048471e987750cb5d45d947002>>
+ * @generated SignedSource<<aebc28c062a64134244512e9333a3dd8>>
  * @relayHash b678b12cdbb10a073c79e810e4f47b76
  * @lightSyntaxTransform
  */
@@ -105,12 +105,11 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "cacheID": "b678b12cdbb10a073c79e810e4f47b76",
     "id": "21b88105b48fe810964669af0d49315c78356e9ff5b9562d4f33b0f71d41a124",
     "metadata": {},
     "name": "reservationsEnableMutation",
     "operationKind": "mutation",
-    "text": "mutation reservationsEnableMutation(\n  $id: ID!\n  $enabled: Boolean!\n) {\n  updateReservation(id: $id, input: {enabled: $enabled}) {\n    id\n    enabled\n  }\n}\n"
+    "text": null
   }
 };
 })();

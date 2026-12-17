@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<ee87241bcd558a18de22ed3fdd01674a>>
+ * @generated SignedSource<<b163fb998ec48276ce70ac52ed1564af>>
  * @relayHash 3dddafe3255381789b9c4bab77c55e98
  * @lightSyntaxTransform
  */
@@ -120,12 +120,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "3dddafe3255381789b9c4bab77c55e98",
     "id": "a19a8d02e534a15760b5935e2e4bbeda8112afbdc189c4b3f5a6c84b03614545",
     "metadata": {},
     "name": "useBroadcastClockSubscription",
     "operationKind": "subscription",
-    "text": "subscription useBroadcastClockSubscription(\n  $service: ID!\n  $session: LiveStreamSessionInput\n) {\n  liveStreamRates(service: $service, session: $session) {\n    broadcastClock {\n      pcr\n      receivedAt\n    }\n    serverTime\n  }\n}\n"
+    "text": null
   }
 };
 })();

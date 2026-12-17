@@ -182,7 +182,7 @@ func TestManagePasskeysRejects(t *testing.T) {
 func (f *fixture) withoutPasskeys(t *testing.T) *fixture {
 	t.Helper()
 
-	handler := graph.NewHandler(&graph.Options{DB: f.pool, Clock: f.clock, Logger: slog.New(slog.DiscardHandler)})
+	handler := graph.NewHandlers(&graph.Options{DB: f.pool, Clock: f.clock, Logger: slog.New(slog.DiscardHandler)}).Internal
 	server := httptest.NewServer(f.sessions.Middleware(f.pool)(handler))
 	t.Cleanup(server.Close)
 	g := *f

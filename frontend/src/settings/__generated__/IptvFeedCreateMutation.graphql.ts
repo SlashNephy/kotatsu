@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<2109913c232f60a275961e48a8877a49>>
+ * @generated SignedSource<<4aa1733d3a919f5f33d79386ae217235>>
  * @relayHash d2508348e7011eda563b49240a7b17cf
  * @lightSyntaxTransform
  */
@@ -69,12 +69,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "d2508348e7011eda563b49240a7b17cf",
     "id": "6f93093c11c19f190bce1d192e224c206faa0a0354bb9c439e84123e70eb9acf",
     "metadata": {},
     "name": "IptvFeedCreateMutation",
     "operationKind": "mutation",
-    "text": "mutation IptvFeedCreateMutation {\n  createIptvFeed {\n    playlistPath\n    guidePath\n  }\n}\n"
+    "text": null
   }
 };
 })();

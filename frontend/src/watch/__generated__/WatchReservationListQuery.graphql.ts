@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<421805fe4547ddc9e329e403bad262b5>>
+ * @generated SignedSource<<b95689165f58c8c221a9d3dbb00b8336>>
  * @relayHash 471b88dc8d0fd53c4e3a799e9f622647
  * @lightSyntaxTransform
  */
@@ -209,12 +209,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "471b88dc8d0fd53c4e3a799e9f622647",
     "id": "93399c280034e01e17e8bf8cf087ba68e40712f74e04d57141080a15644cd435",
     "metadata": {},
     "name": "WatchReservationListQuery",
     "operationKind": "query",
-    "text": "query WatchReservationListQuery {\n  watchReservations {\n    notifyAt\n    program {\n      id\n      name\n      startAt\n      endAt\n      watchReserved\n      service {\n        name\n        logoUrl\n        channelType {\n          type\n        }\n        id\n      }\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

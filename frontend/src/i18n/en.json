@@ -622,6 +622,11 @@
   "connection": {
     "reconnecting": "Lost connection to the server. Reconnecting. While disconnected, loading stops and changes from other devices are not shown."
   },
+  "clientOutdated": {
+    "title": "This page is out of date",
+    "message": "The server has been updated, so some actions on this page no longer work. Reload the page. Anything you have typed but not saved will be lost.",
+    "reload": "Reload"
+  },
   "breadcrumbs": {
     "label": "Breadcrumb",
     "play": "Playback"

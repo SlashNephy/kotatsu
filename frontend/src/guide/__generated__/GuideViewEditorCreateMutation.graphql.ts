@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<e863b3ef47a5638a70480fb1108a83e5>>
+ * @generated SignedSource<<1867a80746ad665977d1d53709965aee>>
  * @relayHash 16d684ffcfde17b0f1103c76597e7663
  * @lightSyntaxTransform
  */
@@ -181,12 +181,11 @@ return {
     "selections": (v3/*:: as any*/)
   },
   "params": {
-    "cacheID": "16d684ffcfde17b0f1103c76597e7663",
     "id": "4692b8ccfd82ff7179e02d9ceb5e17fbec72ecb3ab650ccd4f34a9aecbcb836f",
     "metadata": {},
     "name": "GuideViewEditorCreateMutation",
     "operationKind": "mutation",
-    "text": "mutation GuideViewEditorCreateMutation(\n  $input: GuideViewInput!\n) {\n  createGuideView(input: $input) {\n    id\n    name\n    genres {\n      lv1\n      lv2\n    }\n    excludeGenres {\n      lv1\n      lv2\n    }\n    minDurationSeconds\n    services {\n      id\n    }\n    hideEmptyServices\n    freeOnly\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -53,7 +53,7 @@ func TestReadToolsFitComplexityLimit(t *testing.T) {
 	t.Cleanup(pool.Close)
 	logger := slog.New(slog.DiscardHandler)
 	require.NoError(t, database.Migrate(t.Context(), logger, pool))
-	handler := graph.NewHandler(&graph.Options{DB: pool, Logger: logger})
+	handler := graph.NewHandlers(&graph.Options{DB: pool, Logger: logger}).Internal
 	principal := &auth.Principal{UserID: uuid.New(), Role: domain.RoleAdmin}
 
 	for name, query := range mcpserver.ReadQueries() {

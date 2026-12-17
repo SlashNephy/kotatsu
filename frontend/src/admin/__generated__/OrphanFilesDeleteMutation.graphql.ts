@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<088373b8d9e2111d946cf1c1a6900953>>
+ * @generated SignedSource<<8fb6d51a629e432ec22f6e7aafa5dc88>>
  * @relayHash beab0fca61eae7a7983154dbc54b7f22
  * @lightSyntaxTransform
  */
@@ -89,12 +89,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "beab0fca61eae7a7983154dbc54b7f22",
     "id": "7ec6c835b3de2e0d8b55cba4c59d36a9ca400039555005e46e8be9d42e263839",
     "metadata": {},
     "name": "OrphanFilesDeleteMutation",
     "operationKind": "mutation",
-    "text": "mutation OrphanFilesDeleteMutation(\n  $files: [OrphanFileInput!]!\n) {\n  deleteOrphanFiles(files: $files) {\n    deleted\n    skipped\n  }\n}\n"
+    "text": null
   }
 };
 })();

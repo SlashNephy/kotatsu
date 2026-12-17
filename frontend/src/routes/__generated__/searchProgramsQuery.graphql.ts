@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<149611294fec7153304410776ce14565>>
+ * @generated SignedSource<<8f8663466279d241517cd14ab4daa9a3>>
  * @relayHash fa15f2ceb4141f59127cd9c28ac10478
  * @lightSyntaxTransform
  */
@@ -315,12 +315,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "fa15f2ceb4141f59127cd9c28ac10478",
     "id": "bcd9dcfb0144520459a8404a985a7f5a4491bf0cea9299ea031763d2ea9f1382",
     "metadata": {},
     "name": "searchProgramsQuery",
     "operationKind": "query",
-    "text": "query searchProgramsQuery(\n  $conditions: ProgramConditionsInput!\n  $archive: ArchiveRangeInput\n  $first: Int!\n  $after: String\n) {\n  searchPrograms(conditions: $conditions, archive: $archive, first: $first, after: $after) {\n    edges {\n      node {\n        id\n        name\n        startAt\n        archived\n        service {\n          name\n          logoUrl\n          id\n        }\n      }\n    }\n    pageInfo {\n      hasNextPage\n      endCursor\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

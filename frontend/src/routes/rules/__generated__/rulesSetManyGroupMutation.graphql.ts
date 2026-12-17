@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<6a6305a70533488e467e4b20537ff124>>
+ * @generated SignedSource<<360171139c01dde1d701b12f84c01b80>>
  * @relayHash a02e1bf2dbd48c194ea3e8ec5728882d
  * @lightSyntaxTransform
  */
@@ -99,12 +99,11 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "cacheID": "a02e1bf2dbd48c194ea3e8ec5728882d",
     "id": "d9e6529291c9ffb05463f28c8dd9788a49f6268e8129cc6362421934c46f2f4a",
     "metadata": {},
     "name": "rulesSetManyGroupMutation",
     "operationKind": "mutation",
-    "text": "mutation rulesSetManyGroupMutation(\n  $ids: [ID!]!\n  $groupId: ID\n) {\n  setRulesGroup(ids: $ids, groupId: $groupId) {\n    processed\n    skipped\n  }\n}\n"
+    "text": null
   }
 };
 })();

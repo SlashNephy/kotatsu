@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<f6a01a9c9bf651bf704cf54201bf4c29>>
+ * @generated SignedSource<<7a73fc949cd1f96054592d344a99ebe8>>
  * @relayHash 7f3eeb1d870edc69ff0606569f6637f2
  * @lightSyntaxTransform
  */
@@ -82,12 +82,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "7f3eeb1d870edc69ff0606569f6637f2",
     "id": "1a1fa3e630524147a5ebf97ebc6d7ff2f96febca7dbbd2b2ac5dad76fd58dfff",
     "metadata": {},
     "name": "PreferencesSyncQuery",
     "operationKind": "query",
-    "text": "query PreferencesSyncQuery {\n  playerSettings {\n    preferences {\n      key\n      value\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

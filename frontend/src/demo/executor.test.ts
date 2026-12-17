@@ -56,6 +56,7 @@ import WatchRuleListEnableMutation from '../watch/__generated__/WatchRuleListEna
 import WatchRuleListQuery from '../watch/__generated__/WatchRuleListQuery.graphql';
 import { createRootValue } from './data';
 import { generatePrograms } from './epg';
+import { documentText } from './documents';
 import { createEventHub } from './events';
 import { createExecutor, type Variables } from './executor';
 
@@ -81,7 +82,7 @@ async function subscribeChanges(executor: ReturnType<typeof newExecutor>['execut
 }
 
 function text(request: ConcreteRequest): string {
-  return request.params.text ?? '';
+  return documentText(request.params);
 }
 
 const hour = 60 * 60 * 1000;

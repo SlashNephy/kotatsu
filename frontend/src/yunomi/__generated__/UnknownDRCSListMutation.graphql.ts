@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<5d1e52a35bcba32ed5ac6870fd79d4da>>
+ * @generated SignedSource<<29a148cb24201c5af68a21ac1eda7526>>
  * @relayHash b8d545428ac244787bc31b0f3d9cc211
  * @lightSyntaxTransform
  */
@@ -168,12 +168,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "b8d545428ac244787bc31b0f3d9cc211",
     "id": "91db302c6a8d8d3e121dd1434f32152fdd8c23a00d1bfeab0496cbd91d8c0c73",
     "metadata": {},
     "name": "UnknownDRCSListMutation",
     "operationKind": "mutation",
-    "text": "mutation UnknownDRCSListMutation(\n  $input: SystemSettingsInput!\n) {\n  updateSystemSettings(input: $input) {\n    drcsReplacements {\n      md5\n      text\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

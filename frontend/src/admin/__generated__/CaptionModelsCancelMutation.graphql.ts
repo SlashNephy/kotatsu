@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<ab545b13bf8ea54f53f7e1c464db8632>>
+ * @generated SignedSource<<4fb0e9e3024e05b6ed03b9c0e25e6ff9>>
  * @relayHash 82f0a49ea135685b14d94d4d2e9e9686
  * @lightSyntaxTransform
  */
@@ -86,12 +86,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "82f0a49ea135685b14d94d4d2e9e9686",
     "id": "52f27b608c87601f34c708b247a4f46e7a8a67223348059947008da5da28dd0a",
     "metadata": {},
     "name": "CaptionModelsCancelMutation",
     "operationKind": "mutation",
-    "text": "mutation CaptionModelsCancelMutation(\n  $kind: CaptionModelKind!\n) {\n  cancelCaptionModelDownload(kind: $kind) {\n    kind\n    state\n  }\n}\n"
+    "text": null
   }
 };
 })();

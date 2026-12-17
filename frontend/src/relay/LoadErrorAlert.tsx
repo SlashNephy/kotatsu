@@ -2,7 +2,7 @@ import { Alert, Anchor, Button, Group, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 
-import { isUnauthenticated } from './environment';
+import { graphQLErrorDetails, isUnauthenticated } from './environment';
 
 type Props = {
   error: Error;
@@ -15,6 +15,7 @@ type Props = {
 
 // LoadErrorAlert は、一覧などの読み込みの失敗を示し、同じ条件で読み直す「再試行」を置く (#2555)。
 // ログインしていなければ、読み直しても通らないので、再試行ではなくログインへのリンクを示す。
+// 画面のバージョンが古いときも同じく、再試行ではなくページの再読み込みを置く (#2864)。
 export function LoadErrorAlert({ error, retry, message }: Props) {
   const { t } = useTranslation();
   if (isUnauthenticated(error)) {
@@ -23,6 +24,19 @@ export function LoadErrorAlert({ error, retry, message }: Props) {
         <Anchor component={Link} to="/login">
           {t('guide.signedOut')}
         </Anchor>
+      </Alert>
+    );
+  }
+
+  if (graphQLErrorDetails(error).code === 'CLIENT_OUTDATED') {
+    return (
+      <Alert color="amber" role="alert">
+        <Group justify="space-between" gap="sm">
+          <Text size="sm">{t('clientOutdated.title')}</Text>
+          <Button size="xs" variant="default" onClick={() => window.location.reload()}>
+            {t('clientOutdated.reload')}
+          </Button>
+        </Group>
       </Alert>
     );
   }

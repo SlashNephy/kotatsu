@@ -322,6 +322,8 @@ export default defineConfig(({ mode }) => ({
   },
   server: {
     https: devServerHttps,
+    // デモは、画面のクエリの本文を、Go のバイナリに埋め込む対応表から読む (src/demo/documents.ts)。frontend/ の外にあるので、許可しておく。
+    fs: { allow: ['.', '../backend/internal/web/graph/persisted'] },
     // 開発中は、API を手元の tenban にプロキシする。compose.yaml と同じく、KOTATSU_DEV_PORT でポートを変えられる。
     // Host は書き換えない。tenban は、Host から求めたオリジンと Origin を比較して /internal/auth/* の CSRF を防ぎ、
     // OIDC のリダイレクト URI も Host から作る。文字列で書くと changeOrigin が有効になり、どちらも食い違う。

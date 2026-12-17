@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<ef6e6a5ac8037125c09b64b0c1235ecf>>
+ * @generated SignedSource<<1bd1af7c0b0d978566fe1acf723f03f6>>
  * @relayHash 9cfae578fa275f23109eafabbbc94b87
  * @lightSyntaxTransform
  */
@@ -766,12 +766,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "9cfae578fa275f23109eafabbbc94b87",
     "id": "0c86bb30717f5c51cd088cae02a497634d41e3be1e844921eb915bcc59623ab4",
     "metadata": {},
     "name": "libraryPlayFileQuery",
     "operationKind": "query",
-    "text": "query libraryPlayFileQuery(\n  $library: String!\n  $path: String!\n) {\n  libraryFile(library: $library, path: $path) {\n    id\n    fileId\n    name\n    size\n    modifiedAt\n    videoFormat\n    watchPositionMs\n    streamUrl\n    hlsUrl\n    library {\n      name\n      kind\n    }\n    jikkyoCommentsUrl\n    thumbnailUrl\n    previewUrl\n    cmSections {\n      startSeconds\n      endSeconds\n    }\n    autoCaptions {\n      startSeconds\n      endSeconds\n      text\n    }\n    autoCaptionsStatus {\n      state\n      generatedAt\n      model\n      count\n      progress {\n        ratio\n        remainingSeconds\n      }\n    }\n    broadcast {\n      serviceName\n      jikkyoChannelId\n      recordedFrom\n      recordedUntil\n      service {\n        name\n        logoUrl\n        id\n      }\n      program {\n        name\n        description\n        extended {\n          heading\n          text\n        }\n        startAt\n        endAt\n      }\n    }\n    audios {\n      componentType\n      languages\n      samplingRate\n    }\n    quality {\n      drops\n      errors\n      scrambled\n    }\n    index {\n      complete\n      writing\n      seekableSeconds\n      durationSeconds\n    }\n  }\n  viewer {\n    role\n    id\n  }\n  transcoding {\n    available\n    presets {\n      name\n      codec\n      passthrough\n      videoBitrate\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

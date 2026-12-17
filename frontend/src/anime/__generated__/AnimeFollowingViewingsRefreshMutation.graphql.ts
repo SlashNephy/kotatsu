@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<a67a71e5f0d98ab5e95a04156fef5a57>>
+ * @generated SignedSource<<4e5916b6af3eafd6e105d630025982c7>>
  * @relayHash cc060fc71383afa3e746e7ae0be5468a
  * @lightSyntaxTransform
  */
@@ -63,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "cc060fc71383afa3e746e7ae0be5468a",
     "id": "57d65bff73c80594b5bc7d85a1c616129f628040a514b1760f47fd02d110fc3d",
     "metadata": {},
     "name": "AnimeFollowingViewingsRefreshMutation",
     "operationKind": "mutation",
-    "text": "mutation AnimeFollowingViewingsRefreshMutation(\n  $tid: Int!\n) {\n  refreshAnimeFollowingViewings(tid: $tid)\n}\n"
+    "text": null
   }
 };
 })();

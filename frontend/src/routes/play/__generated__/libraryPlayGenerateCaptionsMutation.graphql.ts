@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<16affb02ddeaf4c5254d0f7e03f96852>>
+ * @generated SignedSource<<4c52ab9f1ff5305a39a56c87563cbf2d>>
  * @relayHash 6514ac546cb014bd583cc4de3222e733
  * @lightSyntaxTransform
  */
@@ -151,12 +151,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "6514ac546cb014bd583cc4de3222e733",
     "id": "23c438042642263ef9de2c61578ceaf940e334588a1f4442b0dc585c7a700ad0",
     "metadata": {},
     "name": "libraryPlayGenerateCaptionsMutation",
     "operationKind": "mutation",
-    "text": "mutation libraryPlayGenerateCaptionsMutation(\n  $id: ID!\n) {\n  generateLibraryCaptions(id: $id) {\n    id\n    autoCaptionsStatus {\n      state\n      generatedAt\n      model\n      count\n      progress {\n        ratio\n        remainingSeconds\n      }\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

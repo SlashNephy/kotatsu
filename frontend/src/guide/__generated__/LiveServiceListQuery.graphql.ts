@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<2fd7e38873f2339ff292b8f01c99bf57>>
+ * @generated SignedSource<<346d5c804abb5817df53a741026b0ac2>>
  * @relayHash 6128bd274069167a3ebf7676016ab5ef
  * @lightSyntaxTransform
  */
@@ -244,12 +244,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "6128bd274069167a3ebf7676016ab5ef",
     "id": "5a5e32184ace134fe42622dffe1d60fa2798816ff40ed0ea2040a9b597a045d3",
     "metadata": {},
     "name": "LiveServiceListQuery",
     "operationKind": "query",
-    "text": "query LiveServiceListQuery(\n  $from: Time!\n  $to: Time!\n) {\n  channelTypes {\n    type\n    displayName\n  }\n  guide(from: $from, to: $to) {\n    service {\n      id\n      name\n      logoUrl\n      channelType {\n        type\n      }\n    }\n    programs {\n      name\n      startAt\n      endAt\n      sharedFrom {\n        id\n      }\n      id\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

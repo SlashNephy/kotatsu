@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<f3501baa65105c7a13fc823c1f382217>>
+ * @generated SignedSource<<eac7ab5be14c2e414897af03cd1db288>>
  * @relayHash 8715b47ea63f5c627ee3026cf45ad4b1
  * @lightSyntaxTransform
  */
@@ -84,12 +84,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "8715b47ea63f5c627ee3026cf45ad4b1",
     "id": "e30b91d87fb9a5733b6f18417c68e3826502db09ed278aa3555cce01ad9edb6a",
     "metadata": {},
     "name": "reservationsDeleteManyMutation",
     "operationKind": "mutation",
-    "text": "mutation reservationsDeleteManyMutation(\n  $ids: [ID!]!\n) {\n  deleteReservations(ids: $ids) {\n    processed\n    skipped\n  }\n}\n"
+    "text": null
   }
 };
 })();

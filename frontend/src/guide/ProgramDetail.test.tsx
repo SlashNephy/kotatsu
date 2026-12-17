@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { Environment, Network, RecordSource, Store, type GraphQLResponse } from 'relay-runtime';
 
+import { documentText } from '../demo/documents';
 import { createRootValue } from '../demo/data';
 import { generatePrograms } from '../demo/epg';
 import { createEventHub } from '../demo/events';
@@ -183,7 +184,7 @@ describe('競合した予約 (#2559)', () => {
     const environment = new Environment({
       network: Network.create(
         async (request, variables) =>
-          (await executor.execute(request.text ?? '', variables)) as GraphQLResponse,
+          (await executor.execute(documentText(request), variables)) as GraphQLResponse,
       ),
       store: new Store(new RecordSource()),
     });

@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<b5c994253c0979fa0adc40206744f836>>
+ * @generated SignedSource<<4abb341c8be450a2825a6ab23d839cc5>>
  * @relayHash 4e3dab090848352ecb2a7ece175899e4
  * @lightSyntaxTransform
  */
@@ -84,12 +84,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "4e3dab090848352ecb2a7ece175899e4",
     "id": "0e3340e72ac2f8aad86465b67c06811f11980dc197dd795029592c8a2989bae7",
     "metadata": {},
     "name": "AnimeLibraryCreateRuleMutation",
     "operationKind": "mutation",
-    "text": "mutation AnimeLibraryCreateRuleMutation(\n  $tid: Int!\n) {\n  createAnimeWishlistRule(tid: $tid) {\n    id\n    name\n  }\n}\n"
+    "text": null
   }
 };
 })();

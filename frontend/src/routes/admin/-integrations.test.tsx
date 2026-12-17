@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { authApi } from '../../auth/api';
+import { documentText } from '../../demo/documents';
 import { createRootValue } from '../../demo/data';
 import { createEventHub } from '../../demo/events';
 import { createExecutor } from '../../demo/executor';
@@ -43,7 +44,7 @@ function createHoldingEnvironment() {
     network: Network.create((request, variables) =>
       Observable.create<GraphQLResponse>((sink) => {
         const run = () =>
-          executor.execute(request.text ?? '', variables).then(
+          executor.execute(documentText(request), variables).then(
             (result) => {
               sink.next(result as GraphQLResponse);
               sink.complete();

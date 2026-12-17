@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<533c47510e3bfda61b656119869719ce>>
+ * @generated SignedSource<<7c5f5bf8d7990c9844c64c4bbd2d69a5>>
  * @relayHash 6436c5ddc3d17352b708b44adff4158a
  * @lightSyntaxTransform
  */
@@ -215,12 +215,11 @@ return {
     "selections": (v3/*:: as any*/)
   },
   "params": {
-    "cacheID": "6436c5ddc3d17352b708b44adff4158a",
     "id": "5d545297d88d504074f136ee9a2ac8dc4f39f5c82e235415bb74c9ea70d6cf8d",
     "metadata": {},
     "name": "capturesListQuery",
     "operationKind": "query",
-    "text": "query capturesListQuery(\n  $first: Int!\n  $after: String\n  $keyword: String\n) {\n  capturesAvailable\n  captures(first: $first, after: $after, keyword: $keyword) {\n    edges {\n      node {\n        id\n        imageUrl\n        serviceName\n        programName\n        recordingId\n        position\n        broadcastAt\n      }\n    }\n    pageInfo {\n      hasNextPage\n      endCursor\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

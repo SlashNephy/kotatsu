@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<d2ec157fc4c82244cc6b99ff67a8f520>>
+ * @generated SignedSource<<e72c86240ebbf7b8e67a42f5c63c749f>>
  * @relayHash fe605369e505b8fc4d15abf7ebc31473
  * @lightSyntaxTransform
  */
@@ -94,12 +94,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "fe605369e505b8fc4d15abf7ebc31473",
     "id": "21bf5306ed0f2e81a70cdc56036a855068250031ba5a48f933d373851e5e92cb",
     "metadata": {},
     "name": "backupMutation",
     "operationKind": "mutation",
-    "text": "mutation backupMutation(\n  $input: BackupSettingsInput!\n) {\n  updateBackupSettings(input: $input) {\n    settings {\n      updatedAt\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

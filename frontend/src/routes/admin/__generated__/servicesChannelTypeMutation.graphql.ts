@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<0ab5fb55660c3a97b7d3e70d4a7418a0>>
+ * @generated SignedSource<<a9361517ab3ae00936484385735a89d7>>
  * @relayHash a7ec0be462231227b55a669f28410492
  * @lightSyntaxTransform
  */
@@ -120,12 +120,11 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "cacheID": "a7ec0be462231227b55a669f28410492",
     "id": "7f8ec5e1747501ef04c1e6ba0ee869fda2f5dfb99be47749064742738ca495a8",
     "metadata": {},
     "name": "servicesChannelTypeMutation",
     "operationKind": "mutation",
-    "text": "mutation servicesChannelTypeMutation(\n  $type: String!\n  $input: ChannelTypeInput!\n) {\n  updateChannelType(type: $type, input: $input) {\n    type\n    displayName\n    sortOrder\n    enabled\n  }\n}\n"
+    "text": null
   }
 };
 })();

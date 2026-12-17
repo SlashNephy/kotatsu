@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<41c6b4c7930e607422e283ece9ea8424>>
+ * @generated SignedSource<<83e3c8ae1e8da0024a9e0c0905b2b61f>>
  * @relayHash 9f718699040b248f36e0da44c027722c
  * @lightSyntaxTransform
  */
@@ -74,12 +74,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "9f718699040b248f36e0da44c027722c",
     "id": "1abff37c80cabf851852399e0c61eff1c9ec8173cc8d7da7ec777314c2e870e6",
     "metadata": {},
     "name": "FileNameTemplateFieldDefaultQuery",
     "operationKind": "query",
-    "text": "query FileNameTemplateFieldDefaultQuery {\n  systemSettings {\n    recordingDefaults {\n      fileNameTemplate\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

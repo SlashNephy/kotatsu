@@ -24,6 +24,7 @@ import {
 
 import '../i18n';
 import type { DemoRoot } from '../demo';
+import { documentText } from '../demo/documents';
 import { createRootValue } from '../demo/data';
 import { createEventHub } from '../demo/events';
 import { createExecutor } from '../demo/executor';
@@ -94,7 +95,7 @@ export function createDemoEnvironment(
         if (hold?.(request, variables) === true) {
           return;
         }
-        executor.execute(request.text ?? '', variables).then(
+        executor.execute(documentText(request), variables).then(
           (result) => {
             sink.next(result as GraphQLResponse);
             sink.complete();

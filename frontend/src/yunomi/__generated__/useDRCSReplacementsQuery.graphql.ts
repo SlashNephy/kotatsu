@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<99c7a19e7c0e2b3c6e9512534c1e2cb0>>
+ * @generated SignedSource<<1d80f961d5281ca97577f619a9ef2c76>>
  * @relayHash 148a66bc8d9a8a5a43d3eff4329fcf1f
  * @lightSyntaxTransform
  */
@@ -113,12 +113,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "148a66bc8d9a8a5a43d3eff4329fcf1f",
     "id": "15b71e0dfeb2cb94523d278f139b34c5ca052ff282e55285b7775d84c85a1bb5",
     "metadata": {},
     "name": "useDRCSReplacementsQuery",
     "operationKind": "query",
-    "text": "query useDRCSReplacementsQuery {\n  drcsReplacements {\n    md5\n    text\n  }\n  viewer {\n    role\n    id\n  }\n}\n"
+    "text": null
   }
 };
 })();

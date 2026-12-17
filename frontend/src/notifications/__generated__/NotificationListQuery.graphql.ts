@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<c81582c291dc5c6b7e460d83d73ca237>>
+ * @generated SignedSource<<5b763c1effbc86f50a62cd646ef3a2b5>>
  * @relayHash 837479efe450e1d7e926660804e117f4
  * @lightSyntaxTransform
  */
@@ -235,12 +235,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "837479efe450e1d7e926660804e117f4",
     "id": "b343b1b98dcafc5818382b8b7188ca8012adb02fb32ae333dd300c532f6f477f",
     "metadata": {},
     "name": "NotificationListQuery",
     "operationKind": "query",
-    "text": "query NotificationListQuery(\n  $first: Int!\n) {\n  unreadNotificationCount\n  notifications(first: $first) {\n    edges {\n      node {\n        ...NotificationListRow\n        id\n      }\n    }\n    pageInfo {\n      hasNextPage\n      endCursor\n    }\n  }\n}\n\nfragment NotificationListRow on Notification {\n  id\n  kind\n  occurredAt\n  message\n  payload\n  url\n  externalUrl\n  readAt\n}\n"
+    "text": null
   }
 };
 })();

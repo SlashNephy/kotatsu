@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<0f42f06d74401917d62f89e20d108858>>
+ * @generated SignedSource<<bdf801677a8f138eea15768befa0239e>>
  * @relayHash 007c5b196b50d90b239a2cde8d9c4947
  * @lightSyntaxTransform
  */
@@ -400,12 +400,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "007c5b196b50d90b239a2cde8d9c4947",
     "id": "4fe37fd3e8a0ec890faf1a83f60facb199d1cccb021ebc70841de3b8b9593a1f",
     "metadata": {},
     "name": "WatchRuleEditorUpdateMutation",
     "operationKind": "mutation",
-    "text": "mutation WatchRuleEditorUpdateMutation(\n  $id: ID!\n  $input: WatchRuleInput!\n) {\n  updateWatchRule(id: $id, input: $input) {\n    ...WatchRuleEditor_watchRule\n    id\n  }\n}\n\nfragment WatchRuleEditor_watchRule on WatchRule {\n  id\n  name\n  enabled\n  conditions {\n    keywords {\n      text\n      regexp\n      caseSensitive\n      fields\n    }\n    keywordMatch\n    excludeKeywords {\n      text\n      regexp\n      caseSensitive\n      fields\n    }\n    channelTypes\n    services {\n      id\n      name\n      logoUrl\n      serviceId\n      gone\n      channelType {\n        displayName\n      }\n    }\n    excludeServices {\n      id\n      name\n      logoUrl\n      serviceId\n      gone\n      channelType {\n        displayName\n      }\n    }\n    genres {\n      lv1\n      lv2\n    }\n    excludeGenres {\n      lv1\n      lv2\n    }\n    timeRanges {\n      weekdays\n      startMinute\n      durationMinutes\n    }\n    minDurationSeconds\n    maxDurationSeconds\n    freeOnly\n    marks\n    excludeMarks\n  }\n}\n"
+    "text": null
   }
 };
 })();

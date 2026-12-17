@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<b9eed45bf6ee4ba022407c6ba453a08d>>
+ * @generated SignedSource<<50b5554710ee8bccb0c368e7bf2d3cdd>>
  * @relayHash ee38aab4bc4f9282a317dcfa0eb2984e
  * @lightSyntaxTransform
  */
@@ -320,12 +320,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "ee38aab4bc4f9282a317dcfa0eb2984e",
     "id": "2b23df8e3c594b8c009ee0936aee11eac1953de77d30fb61b63e1d8a47d6d851",
     "metadata": {},
     "name": "recordingQuery",
     "operationKind": "query",
-    "text": "query recordingQuery {\n  systemSettings {\n    recordingDefaults {\n      poolId\n      fileNameTemplate\n      startMarginSeconds\n      endMarginSeconds\n      priority\n      joinSegments\n      detectCm\n      generateCaptions\n      transcodePreset\n      transcodeFrameRate\n    }\n    ruleDefaults {\n      avoidDuplicates\n      duplicateWindowDays\n      followEventRelay\n      bundleSameEpisodes\n    }\n    historyMaxDrops\n    tvtplayChaptersEnabled\n    cmDetector\n    thumbnailPreviewsEnabled\n    captionThreads\n    postProcessingWindows {\n      kind\n      start\n      end\n    }\n    sleepControlEnabled\n    updatedAt\n  }\n  systemStatus {\n    pools {\n      id\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

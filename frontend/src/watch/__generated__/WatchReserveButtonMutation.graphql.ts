@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<887e6b5e1c3c72306c99e66e0389ceee>>
+ * @generated SignedSource<<75ebae31b5b02864d23137c3037f5448>>
  * @relayHash 12e962add4a15a11a739fa3911a0d9c3
  * @lightSyntaxTransform
  */
@@ -95,12 +95,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "12e962add4a15a11a739fa3911a0d9c3",
     "id": "4820ffb82cffa6e30c846e4019a21e133235e949171068eb28be36a676bab23c",
     "metadata": {},
     "name": "WatchReserveButtonMutation",
     "operationKind": "mutation",
-    "text": "mutation WatchReserveButtonMutation(\n  $program: ID!\n  $reserved: Boolean!\n) {\n  setWatchReservation(program: $program, reserved: $reserved) {\n    id\n    watchReserved\n  }\n}\n"
+    "text": null
   }
 };
 })();

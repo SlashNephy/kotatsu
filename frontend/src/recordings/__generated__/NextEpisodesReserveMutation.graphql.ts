@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<9281df91db8470877b4cc2937466dc49>>
+ * @generated SignedSource<<d342f429a736f8bf24fbb6ebafc89018>>
  * @relayHash d9f227dd8b1d5760261637af17bfaaf9
  * @lightSyntaxTransform
  */
@@ -82,12 +82,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "d9f227dd8b1d5760261637af17bfaaf9",
     "id": "8bb15c9a0523f54ae2ef9fe4af8f03dad27066bd7350d2312ccba27eed817b97",
     "metadata": {},
     "name": "NextEpisodesReserveMutation",
     "operationKind": "mutation",
-    "text": "mutation NextEpisodesReserveMutation(\n  $program: ID!\n) {\n  createProgramReservation(input: {program: $program}) {\n    id\n  }\n}\n"
+    "text": null
   }
 };
 })();

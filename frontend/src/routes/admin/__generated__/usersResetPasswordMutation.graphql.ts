@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<ae663cc23d1712c4f709c75ca006ab55>>
+ * @generated SignedSource<<525609dbafd32910a002c7fb41bb0c8e>>
  * @relayHash 1cbad99b030edfd1e04152d34d8dc179
  * @lightSyntaxTransform
  */
@@ -87,12 +87,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "1cbad99b030edfd1e04152d34d8dc179",
     "id": "5c750fc3cfd731327f0b1885c099659f162c4a8005f19a8ff4dadfac0c4cda48",
     "metadata": {},
     "name": "usersResetPasswordMutation",
     "operationKind": "mutation",
-    "text": "mutation usersResetPasswordMutation(\n  $id: ID!\n  $password: String!\n) {\n  resetUserPassword(id: $id, password: $password) {\n    id\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<23bdb60f908385aca050e0c910458ab8>>
+ * @generated SignedSource<<2f756a9be62cf94a9e79fd88d7998d53>>
  * @relayHash 4c3fa1f7f5378474f4b7822f4a9e7a25
  * @lightSyntaxTransform
  */
@@ -235,12 +235,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "4c3fa1f7f5378474f4b7822f4a9e7a25",
     "id": "9f0f2192cb71ef8639dd509d31f0fe68913ca72129ddfda7de942dfd0b0e2336",
     "metadata": {},
     "name": "ActiveRecordingsQuery",
     "operationKind": "query",
-    "text": "query ActiveRecordingsQuery {\n  recordings(first: 50, filter: {states: [RECORDING]}) {\n    edges {\n      node {\n        id\n        name\n        drops\n        errors\n        scrambled\n        service {\n          name\n          id\n        }\n        liveStats {\n          bitrate\n          drops\n          errors\n          scrambled\n        }\n      }\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -1,6 +1,8 @@
 import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import useWatchPositionSaverLibraryMutation from './__generated__/useWatchPositionSaverLibraryMutation.graphql';
+import useWatchPositionSaverMutation from './__generated__/useWatchPositionSaverMutation.graphql';
 import { useLibraryPositionSaver, useWatchPositionSaver } from './useWatchPositionSaver';
 
 // saved は、モックの mutation に渡った再生位置 (ミリ秒)。
@@ -63,7 +65,7 @@ describe('タブを閉じるときの保存', () => {
     const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(init.keepalive).toBe(true);
     expect(JSON.parse(init.body as string)).toEqual({
-      query: expect.stringContaining('saveWatchPosition(') as unknown,
+      documentId: useWatchPositionSaverMutation.params.id,
       variables: { id: 'rec', positionMs: 50_000 },
     });
   });
@@ -88,7 +90,7 @@ describe('useLibraryPositionSaver', () => {
     const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(init.keepalive).toBe(true);
     expect(JSON.parse(init.body as string)).toEqual({
-      query: expect.stringContaining('saveLibraryWatchPosition') as unknown,
+      documentId: useWatchPositionSaverLibraryMutation.params.id,
       variables: { id: 'file', positionMs: 50_000 },
     });
   });

@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { createConnectionTracker } from './connection';
 import { GraphQLRequestError } from './requestError';
-import { maxRetries, withTransientRetry } from './withTransientRetry';
+import { maxMutationRetries, maxRetries, withTransientRetry } from './withTransientRetry';
 
 function operation(operationKind: 'query' | 'mutation'): RequestParameters {
   return { text: '', name: 'test', operationKind } as RequestParameters;
@@ -126,6 +126,47 @@ describe('withTransientRetry', () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
     expect(got.error).toBe(error);
     expect(tracker.isReconnecting()).toBe(false);
+  });
+
+  const serverOutdated = () =>
+    new GraphQLRequestError('the persisted query requires a newer server', 503, 'SERVER_OUTDATED');
+
+  test('サーバーの更新の途中で、実行する前に拒否された mutation は、送り直す (#2864)', async () => {
+    const tracker = createConnectionTracker();
+    const fetchFn = fetcher([serverOutdated(), serverOutdated(), ok]);
+    const { got } = run(withTransientRetry(fetchFn, { tracker, random: () => 0 }), 'mutation');
+
+    await vi.runAllTimersAsync();
+
+    expect(fetchFn).toHaveBeenCalledTimes(3);
+    expect(got).toEqual({ values: [ok], error: undefined, completed: true });
+  });
+
+  test('送り直した mutation が、実行されたか分からない失敗になったら、そこでやめる', async () => {
+    const last = unavailable();
+    const fetchFn = fetcher([serverOutdated(), last, ok]);
+    const { got } = run(
+      withTransientRetry(fetchFn, { tracker: createConnectionTracker(), random: () => 0 }),
+      'mutation',
+    );
+
+    await vi.runAllTimersAsync();
+
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    expect(got.error).toBe(last);
+  });
+
+  test('mutation を送り直す回数には、query より少ない上限がある', async () => {
+    const fetchFn = fetcher(Array.from({ length: maxMutationRetries + 2 }, serverOutdated));
+    const { got } = run(
+      withTransientRetry(fetchFn, { tracker: createConnectionTracker(), random: () => 0 }),
+      'mutation',
+    );
+
+    await vi.runAllTimersAsync();
+
+    expect(fetchFn).toHaveBeenCalledTimes(maxMutationRetries + 1);
+    expect(got.error).toBeInstanceOf(GraphQLRequestError);
   });
 
   test('送り直すのを待っている間にやめたら、送り直さず、つなぎ直している接続から外す', async () => {

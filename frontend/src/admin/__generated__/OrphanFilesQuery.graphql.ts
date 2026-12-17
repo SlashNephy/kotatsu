@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<9634a349de17ac08ee30014ff7f22b5d>>
+ * @generated SignedSource<<2e7bbf28bb01de987bcf000c0f7c26f6>>
  * @relayHash 3daaf20f4b0be859e00711a112e714e8
  * @lightSyntaxTransform
  */
@@ -93,12 +93,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "3daaf20f4b0be859e00711a112e714e8",
     "id": "2afd0938e72dcb3f9f5b39117da33350068ffba9ca2190693e042881d6234b98",
     "metadata": {},
     "name": "OrphanFilesQuery",
     "operationKind": "query",
-    "text": "query OrphanFilesQuery {\n  orphanFiles {\n    poolId\n    path\n    segmentDir\n    size\n    modifiedAt\n  }\n}\n"
+    "text": null
   }
 };
 })();

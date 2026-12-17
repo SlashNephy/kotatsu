@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<f78abcc81e1d739406b2d298bedf75b8>>
+ * @generated SignedSource<<7de958903c558b670c353d3d14c3ed02>>
  * @relayHash df589276b3a972115fed64217cb14103
  * @lightSyntaxTransform
  */
@@ -63,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "df589276b3a972115fed64217cb14103",
     "id": "75fb5d4d4833cb8b2f8f217b6bf150ee59088bdca943b787305a6a4502275de1",
     "metadata": {},
     "name": "timeshiftRemoveMutation",
     "operationKind": "mutation",
-    "text": "mutation timeshiftRemoveMutation(\n  $serviceId: ID!\n) {\n  removeTimeshiftChannel(serviceId: $serviceId)\n}\n"
+    "text": null
   }
 };
 })();

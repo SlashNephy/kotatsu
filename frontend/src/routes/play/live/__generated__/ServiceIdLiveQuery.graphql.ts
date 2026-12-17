@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<33969d918ac31e1e5b2623d7b8e4f29c>>
+ * @generated SignedSource<<4467225b8723fcf00eb544ab70d8b73a>>
  * @relayHash c6e6468c2de80e5e815e86e7186e5546
  * @lightSyntaxTransform
  */
@@ -570,12 +570,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "c6e6468c2de80e5e815e86e7186e5546",
     "id": "15ba69d3084b6389fa1e67ba736e9a6b861478652f0affb588da6f378cd3f37f",
     "metadata": {},
     "name": "ServiceIdLiveQuery",
     "operationKind": "query",
-    "text": "query ServiceIdLiveQuery(\n  $id: ID!\n  $from: Time!\n  $to: Time!\n) {\n  node(id: $id) {\n    __typename\n    ... on Service {\n      name\n      logoUrl\n      streamUrl\n      videoFormat\n      jikkyoChannelId\n      jikkyo {\n        id\n        name\n      }\n      timeshiftPrograms {\n        startAt\n      }\n      timeshiftBuffer {\n        from\n        gaps {\n          from\n          to\n        }\n        streamUrl\n        hlsUrl\n      }\n    }\n    id\n  }\n  guide(from: $from, to: $to, services: [$id]) {\n    programs {\n      id\n      name\n      description\n      extended {\n        heading\n        text\n      }\n      startAt\n      endAt\n      endUndecided\n      audios {\n        componentType\n        languages\n        samplingRate\n      }\n    }\n  }\n  transcoding {\n    available\n    presets {\n      name\n      codec\n      passthrough\n      videoBitrate\n    }\n  }\n  systemSettings {\n    dataBroadcastIpEnabled\n    externalPlayerUrlsEnabled\n    timeshiftWhileWatching\n  }\n  services {\n    id\n    name\n    networkId\n    serviceId\n    channelType {\n      type\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

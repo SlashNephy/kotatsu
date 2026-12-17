@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<1264e9fdc60348ddfe1ba72f439483cb>>
+ * @generated SignedSource<<3c6e4818531942b483af9d695a9fd5f3>>
  * @relayHash 56d442db77b0a620e0b0165fdcbaeff0
  * @lightSyntaxTransform
  */
@@ -76,12 +76,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "56d442db77b0a620e0b0165fdcbaeff0",
     "id": "b80ed37be5909d44a44ca874f4461d127595b20b7f23c9cd6c5371d55ac734da",
     "metadata": {},
     "name": "integrationsAnimeImportTokenMutation",
     "operationKind": "mutation",
-    "text": "mutation integrationsAnimeImportTokenMutation(\n  $annictToken: String!\n) {\n  updateAnimeImportToken(annictToken: $annictToken) {\n    configured\n  }\n}\n"
+    "text": null
   }
 };
 })();

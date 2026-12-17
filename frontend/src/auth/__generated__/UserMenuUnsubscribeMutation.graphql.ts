@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<86824025d7aed43c64faf944c1829b27>>
+ * @generated SignedSource<<18d8f475666b503630a073c4633072e9>>
  * @relayHash da955da9750abeb775222eceee6f3757
  * @lightSyntaxTransform
  */
@@ -63,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "da955da9750abeb775222eceee6f3757",
     "id": "c0d9cbe2f500ed12bf468b56ca275392f4a67a78633a246eab1287c65a8f23eb",
     "metadata": {},
     "name": "UserMenuUnsubscribeMutation",
     "operationKind": "mutation",
-    "text": "mutation UserMenuUnsubscribeMutation(\n  $endpoint: String!\n) {\n  unsubscribeWebPush(endpoint: $endpoint)\n}\n"
+    "text": null
   }
 };
 })();

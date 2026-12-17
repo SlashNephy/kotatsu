@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<75a5697e644c39dfc55264804c4a0b26>>
+ * @generated SignedSource<<566bb150930b8f1ee84a401b42ff5911>>
  * @relayHash 56fa98ee9fd0f78f4e02bf2b9c936214
  * @lightSyntaxTransform
  */
@@ -76,12 +76,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "56fa98ee9fd0f78f4e02bf2b9c936214",
     "id": "beb248d8b703c3c2b8e887d72689d0e9ee5d8b2fb2bdb9b0037444c32575c5a4",
     "metadata": {},
     "name": "ApiTokensCreateMutation",
     "operationKind": "mutation",
-    "text": "mutation ApiTokensCreateMutation(\n  $name: String!\n) {\n  createApiToken(name: $name) {\n    token\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<6ac24b748d5b5b2c051701c0ad7b9637>>
+ * @generated SignedSource<<fbe5d83bdba9b1dc69d35da65e3c2aa4>>
  * @relayHash fe08767b456e6bf929ab075be67b7d7b
  * @lightSyntaxTransform
  */
@@ -82,12 +82,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "fe08767b456e6bf929ab075be67b7d7b",
     "id": "50d70864d12e9ebc4748f34ab25c2db7d8a853189955f2216dbdc1408f002667",
     "metadata": {},
     "name": "RootNavQuery",
     "operationKind": "query",
-    "text": "query RootNavQuery {\n  animeRecordSettings {\n    enabled\n  }\n  systemSettings {\n    dramaLinkingEnabled\n  }\n}\n"
+    "text": null
   }
 };
 })();

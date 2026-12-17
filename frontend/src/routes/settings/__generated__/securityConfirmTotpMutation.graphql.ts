@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<1ae359d21ee786911dbc1687bb550b62>>
+ * @generated SignedSource<<05ed8251d790d3618170c1677c76128e>>
  * @relayHash 801d0c4f46902ce851603b11f79c63df
  * @lightSyntaxTransform
  */
@@ -76,12 +76,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "801d0c4f46902ce851603b11f79c63df",
     "id": "c664f91dbd63ce36dfcb417e9c8955b0b3221807f6e9bc78a2c1c4e44703498a",
     "metadata": {},
     "name": "securityConfirmTotpMutation",
     "operationKind": "mutation",
-    "text": "mutation securityConfirmTotpMutation(\n  $code: String!\n) {\n  confirmTotpEnrollment(code: $code) {\n    codes\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<9ae43124d403a85ca64283339d006275>>
+ * @generated SignedSource<<7dcde4fe04446b48c6eeca9e7ddd4acd>>
  * @relayHash 4dafd3103ed719966c6e3ee9d6bfe497
  * @lightSyntaxTransform
  */
@@ -147,12 +147,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "4dafd3103ed719966c6e3ee9d6bfe497",
     "id": "cf7776c6d22c5f291aec95beba745af5a9a4f1e4882e9772f316d3fc97b2e177",
     "metadata": {},
     "name": "retentionMutation",
     "operationKind": "mutation",
-    "text": "mutation retentionMutation(\n  $input: SystemSettingsInput!\n) {\n  updateSystemSettings(input: $input) {\n    updatedAt\n  }\n}\n"
+    "text": null
   }
 };
 })();

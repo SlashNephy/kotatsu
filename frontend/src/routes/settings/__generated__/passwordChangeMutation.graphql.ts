@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<8664df961eb8740814c98404fe264907>>
+ * @generated SignedSource<<f5b162657a7639c25f03340525455311>>
  * @relayHash d9691703a2e695a2fc73e48c317e350f
  * @lightSyntaxTransform
  */
@@ -63,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "d9691703a2e695a2fc73e48c317e350f",
     "id": "b5e8508ac81e63cbe75da1c6e6cc3a8530ada78493bbdf049b80c3488bfc3037",
     "metadata": {},
     "name": "passwordChangeMutation",
     "operationKind": "mutation",
-    "text": "mutation passwordChangeMutation(\n  $password: String!\n) {\n  changePassword(password: $password)\n}\n"
+    "text": null
   }
 };
 })();

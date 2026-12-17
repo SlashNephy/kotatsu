@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<4370473734a6a30271992eaf536c4429>>
+ * @generated SignedSource<<fbb7ac360e93dd84e61ad16fb877353e>>
  * @relayHash 15c3b4c49d859939905983ed3e17a737
  * @lightSyntaxTransform
  */
@@ -156,12 +156,11 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "cacheID": "15c3b4c49d859939905983ed3e17a737",
     "id": "c53a8e77f666384e304332385e96930ba039665f031b207bc3f51642a8e1a188",
     "metadata": {},
     "name": "useRemotePlayerCommandsSubscription",
     "operationKind": "subscription",
-    "text": "subscription useRemotePlayerCommandsSubscription(\n  $id: ID!\n  $after: ID\n) {\n  playerCommands(id: $id, after: $after) {\n    id\n    type\n    position\n    volume\n    muted\n    audio\n    key\n    serviceId\n    recordingId\n  }\n}\n"
+    "text": null
   }
 };
 })();

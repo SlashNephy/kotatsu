@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<d48f9814b6f7d3e5c63f633b2ce219ff>>
+ * @generated SignedSource<<79015f2d1bb06307d4a223ff0edf3109>>
  * @relayHash fecd00b7aed88afc94d90a47f4da42f3
  * @lightSyntaxTransform
  */
@@ -108,12 +108,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "fecd00b7aed88afc94d90a47f4da42f3",
     "id": "6bdfa947e699a0b847678741ddc75aeaea4fb19a7979f880371bfb8e023456d1",
     "metadata": {},
     "name": "integrationsDramaRecordAppMutation",
     "operationKind": "mutation",
-    "text": "mutation integrationsDramaRecordAppMutation(\n  $destination: DramaRecordDestination!\n  $input: DramaRecordAppInput!\n) {\n  updateDramaRecordApp(destination: $destination, input: $input) {\n    destination\n    clientId\n    configured\n  }\n}\n"
+    "text": null
   }
 };
 })();

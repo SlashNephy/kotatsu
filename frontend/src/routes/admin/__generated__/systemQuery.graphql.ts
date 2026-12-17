@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<916efb93527af40b7e86c0175cda235a>>
+ * @generated SignedSource<<0b583222c1d36da0017d35da4c50babc>>
  * @relayHash 2b1c67b9f58d88b47aa52cfd348f0e81
  * @lightSyntaxTransform
  */
@@ -426,12 +426,11 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "cacheID": "2b1c67b9f58d88b47aa52cfd348f0e81",
     "id": "b4a30299e4de8dd0f7508a89ecd6a8234c0b2e9ec3c086f68aba8fe0d2b688ee",
     "metadata": {},
     "name": "systemQuery",
     "operationKind": "query",
-    "text": "query systemQuery {\n  version {\n    version\n    latestRelease {\n      version\n      url\n      publishedAt\n    }\n  }\n  systemStatus {\n    instances {\n      instanceId\n      role\n      address\n      startedAt\n      heartbeatAt\n      alive\n    }\n    leases {\n      name\n      holderInstanceId\n      generation\n      expiresAt\n      valid\n    }\n    tunerServer {\n      kind\n      version\n      degraded\n      degradedSince\n      lastError\n      clockSkewMs\n      clockSkewed\n      clockSkewThresholdMs\n      checkedAt\n      broadcastClockSkewMs\n      broadcastClockSkewed\n      broadcastClockCheckedAt\n    }\n    tuners {\n      index\n      name\n      types\n      available\n      remote\n      fault\n    }\n    recordingFailures {\n      reason\n      count\n      lastFailedAt\n      resetAt\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

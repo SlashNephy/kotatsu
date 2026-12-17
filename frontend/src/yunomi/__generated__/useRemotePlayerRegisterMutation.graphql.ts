@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<b33d0e1408d1bfb614764a68e011c5f5>>
+ * @generated SignedSource<<e015ea8c88a1bdb904d81d4c4f0303d7>>
  * @relayHash 8e937e86900b0d4f0be42a6948acdd89
  * @lightSyntaxTransform
  */
@@ -110,12 +110,11 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "cacheID": "8e937e86900b0d4f0be42a6948acdd89",
     "id": "291e3295690e93d0c06cdf0e75933d1f23345cfe8444d0fade9fbdcb24081045",
     "metadata": {},
     "name": "useRemotePlayerRegisterMutation",
     "operationKind": "mutation",
-    "text": "mutation useRemotePlayerRegisterMutation(\n  $state: PlayerStateInput!\n  $key: String!\n) {\n  registerPlayer(state: $state, key: $key) {\n    id\n  }\n}\n"
+    "text": null
   }
 };
 })();

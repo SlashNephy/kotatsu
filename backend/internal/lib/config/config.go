@@ -99,6 +99,9 @@ type Server struct {
 	// 空なら、待ち受けのホストを使い、全アドレスで待ち受けるならホスト名を使う。
 	// Kubernetes では、ホスト名で Pod に届かないので、Pod の IP を渡す。
 	AdvertiseHost string `yaml:"advertise_host"`
+	// PersistedQueriesPath は、知らない画面のクエリの ID が届いたときに読み直す、ID と本文の対応表のファイル (設計書 9.1、#2864)。
+	// 開発用の Compose で、画面のクエリを変えるたびに Kotatsu をビルドし直さずに済ませるためのもの。空なら読まない。
+	PersistedQueriesPath string `yaml:"persisted_queries_path"`
 }
 
 const (
@@ -485,6 +488,7 @@ func Default() *Config {
 		Server: Server{
 			Listen:                 ":8080",
 			AdvertiseHost:          "",
+			PersistedQueriesPath:   "",
 			AllowedPrivateNetworks: DefaultPrivateNetworks(),
 			// 家の外のネットワークから受け付けるのは、別の項目に書いて明示させる (#1759)。
 			AllowedExternalNetworks: []string{},

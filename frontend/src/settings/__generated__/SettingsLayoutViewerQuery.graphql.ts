@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<bea21324b820c50ebc5b8a1039de18d9>>
+ * @generated SignedSource<<ada6c62da978876e2204c5dd98f882ca>>
  * @relayHash 8d0de3b8b0d0acf815919539cba3169a
  * @lightSyntaxTransform
  */
@@ -82,12 +82,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "8d0de3b8b0d0acf815919539cba3169a",
     "id": "f6acfb9c6e92eea2933a0c46bb12c4a2872098e50a4ca3e2c2c2c46afbfb9f34",
     "metadata": {},
     "name": "SettingsLayoutViewerQuery",
     "operationKind": "query",
-    "text": "query SettingsLayoutViewerQuery {\n  viewer {\n    role\n    id\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<6c8db2f465d1c8904234aa985132f2a1>>
+ * @generated SignedSource<<f3483d97b20d4eaed702e5f229e3c795>>
  * @relayHash 01dec58c46aa559ec76e5b4c7c4c9471
  * @lightSyntaxTransform
  */
@@ -187,12 +187,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "01dec58c46aa559ec76e5b4c7c4c9471",
     "id": "15fcad74f1622aff775d4964af2798637b767ee04863c234adb0ba1a99b450eb",
     "metadata": {},
     "name": "AnimeFollowingViewingsQuery",
     "operationKind": "query",
-    "text": "query AnimeFollowingViewingsQuery(\n  $tid: Int!\n) {\n  animeFollowingViewings(tid: $tid) {\n    enabled\n    needsRefresh\n    failed\n    viewings {\n      destination\n      username\n      name\n      avatarUrl\n      profileUrl\n      status\n      progress\n      episodesCount\n      score\n      notes\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

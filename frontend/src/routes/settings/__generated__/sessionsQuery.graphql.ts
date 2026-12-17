@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<cc60f2c64924a637ea44e605765b7e70>>
+ * @generated SignedSource<<beb142a6f2b4e5b82dcd81772b51d432>>
  * @relayHash 3604e3f660e7a79b8b7daff6a53b52ea
  * @lightSyntaxTransform
  */
@@ -152,12 +152,11 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "cacheID": "3604e3f660e7a79b8b7daff6a53b52ea",
     "id": "782fd1569af1c8a507f5e665c9f32597a7c13c797d7e4e81f6d732971be210d2",
     "metadata": {},
     "name": "sessionsQuery",
     "operationKind": "query",
-    "text": "query sessionsQuery {\n  sessions {\n    id\n    current\n    createdAt\n    lastSeenAt\n    userAgent\n    sourceIp\n  }\n  oauthGrants {\n    id\n    clientId\n    clientName\n    scopes\n    createdAt\n    lastUsedAt\n  }\n}\n"
+    "text": null
   }
 };
 })();

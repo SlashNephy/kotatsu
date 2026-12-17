@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<3d3def19abc965760466f1793497c227>>
+ * @generated SignedSource<<67fbdc204c78a88a3cdb34f4d1aa63d3>>
  * @relayHash 5f01006afe4f98934237ac1069ebf84b
  * @lightSyntaxTransform
  */
@@ -147,12 +147,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "5f01006afe4f98934237ac1069ebf84b",
     "id": "b46a5fcd008365ccb582563680b1077695c31dab5753f31e664b648ca9d68fb0",
     "metadata": {},
     "name": "networkActivityMutation",
     "operationKind": "mutation",
-    "text": "mutation networkActivityMutation(\n  $input: SystemSettingsInput!\n) {\n  updateSystemSettings(input: $input) {\n    networkActivityEnabled\n  }\n}\n"
+    "text": null
   }
 };
 })();

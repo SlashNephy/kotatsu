@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<3b881b7e3c202bfc13a27b956d610f3e>>
+ * @generated SignedSource<<6ef8da140120b054f43795cd1ce0b5ad>>
  * @relayHash 65ccd57dac7146b71e3586ef1b8de486
  * @lightSyntaxTransform
  */
@@ -63,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "65ccd57dac7146b71e3586ef1b8de486",
     "id": "efdaa2e3fe983d9fcfcbaf3190ee5a0562af744144f1016ab7fff14fff71d5b6",
     "metadata": {},
     "name": "LineupChangesMarkReadMutation",
     "operationKind": "mutation",
-    "text": "mutation LineupChangesMarkReadMutation(\n  $ids: [ID!]!\n) {\n  markNotificationsRead(ids: $ids)\n}\n"
+    "text": null
   }
 };
 })();

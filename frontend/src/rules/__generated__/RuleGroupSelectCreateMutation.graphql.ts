@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<c9f892ea275f1e2585009bd41e63e18f>>
+ * @generated SignedSource<<70653659abab4f161fc5f98c5e30c774>>
  * @relayHash c3b2bc93a42cd10b6f03bf373d985d9b
  * @lightSyntaxTransform
  */
@@ -92,12 +92,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "c3b2bc93a42cd10b6f03bf373d985d9b",
     "id": "b26439d8498a4160113d118aa10d93519e815004df5cc0c4e3cfe82af01765c3",
     "metadata": {},
     "name": "RuleGroupSelectCreateMutation",
     "operationKind": "mutation",
-    "text": "mutation RuleGroupSelectCreateMutation(\n  $name: String!\n) {\n  createRuleGroup(name: $name) {\n    id\n    name\n    position\n  }\n}\n"
+    "text": null
   }
 };
 })();

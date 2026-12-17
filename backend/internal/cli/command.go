@@ -883,7 +883,7 @@ func newPersistedQueries(ctx context.Context, deps *Deps, opts *Options) (*graph
 		return nil, err
 	}
 
-	return &graph.PersistedQueries{Bodies: bodies, RegisteredAt: registeredAt}, nil
+	return &graph.PersistedQueries{Bodies: bodies, RegisteredAt: registeredAt, Path: deps.Config.Server.PersistedQueriesPath}, nil
 }
 
 // newTenban は、画面のクエリの対応表を登録してから、tenban のハンドラーを作る。
@@ -955,7 +955,7 @@ func newAPI(ctx context.Context, logger *slog.Logger, deps *Deps, watch func(con
 	}
 	opener, logos := tuner.opener, tuner.logos
 	libraries := newLibraryParts(deps, logger, true)
-	graphQL := graph.NewHandler(&graph.Options{
+	graphQL := graph.NewHandlers(&graph.Options{
 		DB:                deps.DB,
 		Recorder:          audit.NewRecorder(deps.Clock),
 		SecondFactors:     factors,
@@ -1005,7 +1005,7 @@ func newAPI(ctx context.Context, logger *slog.Logger, deps *Deps, watch func(con
 		PersistedQueries:  persistedQueries,
 	})
 	// 変更の購読 (SSE) は終わらないので、停止を始めたら打ち切る。
-	graphQLHandler := httpserver.StopEventStreamsOnShutdown(graphQL)
+	graphQLHandler := httpserver.StopEventStreamsOnShutdown(graphQL.Screen)
 	// ログインやログアウトなどの手続き (/internal/auth/*) は、echo のルーターで受ける (#1606)。
 	authRoutes := sessionRoutes{}
 	authRoutes.add(http.MethodPost, "/internal/auth/logout", sessions.LogoutHandler(deps.DB))
@@ -1085,7 +1085,7 @@ func newAPI(ctx context.Context, logger *slog.Logger, deps *Deps, watch func(con
 	// kyusu のロールの間の経路 (/internal/kyusu/*) は、外側の mux に登録するので、ここには届かない。
 	root := notFoundOrApp(app)
 	router := newRouter(logger, root, deps, access.calendarFeeds.Feeds, public)
-	handleOAuth(router, authorizationServer, graphQL, logger)
+	handleOAuth(router, authorizationServer, graphQL.Internal, logger)
 	handleAuth(router, sessions.Middleware(deps.DB), authRoutes)
 	handleSessionRoutes(router, sessions.Middleware(deps.DB), mediaRoutes, "media")
 	// 映像の配信は GET だけでチューナーを開くので、ほかのサイトからの遷移は、セッションを確認する前に拒否する (設計書 9.5、#2372)。
@@ -1360,7 +1360,7 @@ func newMediaRoutes(
 
 // handleOAuth は、MCP のクライアントにトークンを発行する認可サーバーのエンドポイント (#963、設計書 9.9) と、
 // MCP サーバー (/mcp、#964、設計書 9.10) を、echo のルーターに登録する (#1606)。どれもセッションの Cookie を使わない。
-// 同意は、ログインした後の GraphQL で行う。MCP のツールは、ログイン中のユーザーとして、同じ GraphQL のハンドラーで操作する。
+// 同意は、ログインした後の GraphQL で行う。MCP のツールは、ログイン中のユーザーとして、クエリの本文を受け付ける内部の GraphQL のハンドラー (graph.Handlers.Internal) で操作する。
 // メソッドの違うリクエストは、http.ServeMux のときと同じく、405 にせずに画面のハンドラー (notFound) に渡す。
 func handleOAuth(router *echo.Echo, server *oauth.Server, graphQL http.Handler, logger *slog.Logger) {
 	oauthLogger := logger.With(slog.String("component", "oauth"))

@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<2cf5f49e01f09b0bba87752c397dfb84>>
+ * @generated SignedSource<<c561e40618d7c1463ff9991591e325a9>>
  * @relayHash 2b47a77bb09644791005d092c4598077
  * @lightSyntaxTransform
  */
@@ -99,12 +99,11 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "cacheID": "2b47a77bb09644791005d092c4598077",
     "id": "09dc3793808728527a03a23a03ca43371223190cef42c41ffe0fa2340a314969",
     "metadata": {},
     "name": "rulesEnableMutation",
     "operationKind": "mutation",
-    "text": "mutation rulesEnableMutation(\n  $id: ID!\n  $enabled: Boolean!\n) {\n  setRuleEnabled(id: $id, enabled: $enabled) {\n    id\n    enabled\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<cd25a5f2b510af10123288427de7693a>>
+ * @generated SignedSource<<390160aeda08e8ab3c98b13594da1e6a>>
  * @relayHash 43183611d2a82757f8476bdbe8fb9305
  * @lightSyntaxTransform
  */
@@ -147,12 +147,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "43183611d2a82757f8476bdbe8fb9305",
     "id": "0e6274db73a962e224122b26e724efb43eda3a9666ff2b0a900be9ea417c8cfc",
     "metadata": {},
     "name": "storageCaptureMutation",
     "operationKind": "mutation",
-    "text": "mutation storageCaptureMutation(\n  $input: SystemSettingsInput!\n) {\n  updateSystemSettings(input: $input) {\n    captureMinFreeBytes\n  }\n}\n"
+    "text": null
   }
 };
 })();

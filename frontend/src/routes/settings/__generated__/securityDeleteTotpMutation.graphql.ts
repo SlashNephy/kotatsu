@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<12cd3e720ee9bb1720873a62c5f1ea4c>>
+ * @generated SignedSource<<c7e9c8e20ae11645ba4146397ef1924e>>
  * @relayHash ca3c34b91b6ead1f1016e16116a7ba12
  * @lightSyntaxTransform
  */
@@ -61,12 +61,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "ca3c34b91b6ead1f1016e16116a7ba12",
     "id": "3024610718a77132f114ec7869b01a26350ecd6e7f4278296cad88ccb040b816",
     "metadata": {},
     "name": "securityDeleteTotpMutation",
     "operationKind": "mutation",
-    "text": "mutation securityDeleteTotpMutation {\n  deleteTotp {\n    totp\n  }\n}\n"
+    "text": null
   }
 };
 })();

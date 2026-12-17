@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<a92c7aa0bb105b306efefb15f89e1037>>
+ * @generated SignedSource<<f8b8bf824e2cc4a9966a5bd40431d323>>
  * @relayHash e29d539884eb5fc5a5602357c6a705ed
  * @lightSyntaxTransform
  */
@@ -69,12 +69,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "e29d539884eb5fc5a5602357c6a705ed",
     "id": "98aacb86d04efd2e25d9422f389f98377510a4cbf2f1747da9c2749ad94b2865",
     "metadata": {},
     "name": "securityBeginTotpMutation",
     "operationKind": "mutation",
-    "text": "mutation securityBeginTotpMutation {\n  beginTotpEnrollment {\n    secret\n    uri\n  }\n}\n"
+    "text": null
   }
 };
 })();

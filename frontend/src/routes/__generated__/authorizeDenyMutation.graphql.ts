@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<66aaea7f2963a0faaf15229cc48cbcbd>>
+ * @generated SignedSource<<8802463cda62666177350eac3cfcd076>>
  * @relayHash cb145d3b4dcb7e10b390587f6dc591ff
  * @lightSyntaxTransform
  */
@@ -63,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "cb145d3b4dcb7e10b390587f6dc591ff",
     "id": "a0a297004c25503fcb854e2a1b7c31abd2153af538dd1506c8c3de1c341bc385",
     "metadata": {},
     "name": "authorizeDenyMutation",
     "operationKind": "mutation",
-    "text": "mutation authorizeDenyMutation(\n  $query: String!\n) {\n  denyOAuthAuthorization(query: $query)\n}\n"
+    "text": null
   }
 };
 })();

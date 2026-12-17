@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<b51450282b4e517a8ac780aac3e9a532>>
+ * @generated SignedSource<<976c97917a8d0567633eba87049f772c>>
  * @relayHash bae0b5543a2fbc815b52fb20c77022b3
  * @lightSyntaxTransform
  */
@@ -192,12 +192,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "bae0b5543a2fbc815b52fb20c77022b3",
     "id": "f011ea689cd35bd1e6d8e014b34aac733b29db97888e439d24deb97927688355",
     "metadata": {},
     "name": "StreamInfoLiveRatesSubscription",
     "operationKind": "subscription",
-    "text": "subscription StreamInfoLiveRatesSubscription(\n  $service: ID!\n  $session: LiveStreamSessionInput\n) {\n  liveStreamRates(service: $service, session: $session) {\n    videoBps\n    audioBps\n    otherBps\n    psiBps\n    unknownBps\n    totalBps\n    drops\n    errors\n    scrambled\n    broadcastClock {\n      pcr\n      receivedAt\n    }\n    serverTime\n  }\n}\n"
+    "text": null
   }
 };
 })();

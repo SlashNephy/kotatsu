@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<c50a75e0d2208466fdea89c0394fef62>>
+ * @generated SignedSource<<288a9c40462e4c0d8c9795715f0ead4b>>
  * @relayHash b8c5a6c1739db9316a676098161b41d8
  * @lightSyntaxTransform
  */
@@ -48,12 +48,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "b8c5a6c1739db9316a676098161b41d8",
     "id": "6ca4eb875c768885d15ed8013abaea77fb6d198f4df38012433add8f4b2c9909",
     "metadata": {},
     "name": "sessionsRevokeOthersMutation",
     "operationKind": "mutation",
-    "text": "mutation sessionsRevokeOthersMutation {\n  revokeOtherSessions\n}\n"
+    "text": null
   }
 };
 })();

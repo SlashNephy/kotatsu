@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<9fd55ddbaa491f51a75d9d728fbbda9f>>
+ * @generated SignedSource<<2290fce6fa66bac955db27dc1c8923a8>>
  * @relayHash f35f07db4409f658101b59f5e48f7020
  * @lightSyntaxTransform
  */
@@ -48,12 +48,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "f35f07db4409f658101b59f5e48f7020",
     "id": "07d4bc4a37938e836da6a067bcf5439b54a9923f1627db9d84026451ba174468",
     "metadata": {},
     "name": "timeZoneQuery",
     "operationKind": "query",
-    "text": "query timeZoneQuery {\n  timeZone\n}\n"
+    "text": null
   }
 };
 })();

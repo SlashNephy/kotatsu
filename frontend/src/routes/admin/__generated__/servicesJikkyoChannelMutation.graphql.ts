@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<bceca32bef476d63fd57c95c3df64b90>>
+ * @generated SignedSource<<2ff16a53518e52d1f1e7729a6ad39119>>
  * @relayHash 77361c234e36bd309408bf98beee27ff
  * @lightSyntaxTransform
  */
@@ -176,12 +176,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "77361c234e36bd309408bf98beee27ff",
     "id": "5a14be105a5684965a1f5faf39bee21ddc0c128baf14538bd0da77aa3ea37318",
     "metadata": {},
     "name": "servicesJikkyoChannelMutation",
     "operationKind": "mutation",
-    "text": "mutation servicesJikkyoChannelMutation(\n  $input: SystemSettingsInput!\n) {\n  updateSystemSettings(input: $input) {\n    jikkyoChannels {\n      networkId\n      serviceId\n      channelId\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

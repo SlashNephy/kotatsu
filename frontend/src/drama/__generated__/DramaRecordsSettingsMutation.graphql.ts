@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<34ac643b248c37ec7e94f6e0c1efe2eb>>
+ * @generated SignedSource<<a167bb29104114eadcc0c58b0dffa34d>>
  * @relayHash 98168b86b6cdfb4485443222469a7e2c
  * @lightSyntaxTransform
  */
@@ -79,12 +79,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "98168b86b6cdfb4485443222469a7e2c",
     "id": "515e319ba42d6d592d16dae641bf34a306d17252ab96ea69549bce389ffccabe",
     "metadata": {},
     "name": "DramaRecordsSettingsMutation",
     "operationKind": "mutation",
-    "text": "mutation DramaRecordsSettingsMutation(\n  $input: DramaRecordSettingsInput!\n) {\n  updateDramaRecordSettings(input: $input) {\n    thresholdPercent\n  }\n}\n"
+    "text": null
   }
 };
 })();

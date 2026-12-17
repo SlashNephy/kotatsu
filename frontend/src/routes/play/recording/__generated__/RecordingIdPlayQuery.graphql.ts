@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<50e855e1663d7a550c929c11c7eb394d>>
+ * @generated SignedSource<<d8774ca10e631ec2c8c27adcb02b6407>>
  * @relayHash bd6a634e3119e65e0cf8f0ea366cb3d9
  * @lightSyntaxTransform
  */
@@ -748,12 +748,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "bd6a634e3119e65e0cf8f0ea366cb3d9",
     "id": "c69dcc0a49d0088c5b62db2614892ba9133735fd93ab7b0379f5f97c8584e732",
     "metadata": {},
     "name": "RecordingIdPlayQuery",
     "operationKind": "query",
-    "text": "query RecordingIdPlayQuery(\n  $id: ID!\n) {\n  node(id: $id) {\n    __typename\n    ... on Recording {\n      name\n      description\n      extended {\n        heading\n        text\n      }\n      startAt\n      endAt\n      streamUrl\n      videoFormat\n      recordedFrom\n      recordedUntil\n      gaps {\n        from\n        to\n      }\n      cmSections {\n        from\n        to\n      }\n      autoCaptions {\n        from\n        to\n        text\n      }\n      autoCaptionsStatus {\n        state\n        generatedAt\n        model\n        count\n        progress {\n          ratio\n          remainingSeconds\n        }\n      }\n      jikkyoCommentsUrl\n      jikkyoOtherCommentsUrl\n      jikkyoNicologCommentsUrl\n      rule {\n        id\n        name\n      }\n      watchPositionMs\n      thumbnailUrl\n      previewUrl\n      audios {\n        componentType\n        languages\n        samplingRate\n      }\n      files {\n        kind\n        size\n      }\n      drops\n      errors\n      scrambled\n      streamQuality {\n        kind\n        packets\n      }\n      service {\n        name\n        logoUrl\n        jikkyoChannelId\n        jikkyo {\n          id\n          name\n        }\n        id\n      }\n    }\n    id\n  }\n  viewer {\n    role\n    id\n  }\n  transcoding {\n    available\n    presets {\n      name\n      codec\n      passthrough\n      videoBitrate\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

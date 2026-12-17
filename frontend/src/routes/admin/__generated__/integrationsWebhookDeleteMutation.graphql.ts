@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<564e189881d578aa2fe55573e51d097a>>
+ * @generated SignedSource<<f8b205a0e903b5bbedb1485ea058e4a9>>
  * @relayHash d31df4eb6eae23295a4f194bdc9511c5
  * @lightSyntaxTransform
  */
@@ -63,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "d31df4eb6eae23295a4f194bdc9511c5",
     "id": "8b06cd4cfb7af2c155f48086bce356b9204cb15e171196a0ddb1768005bf6d9b",
     "metadata": {},
     "name": "integrationsWebhookDeleteMutation",
     "operationKind": "mutation",
-    "text": "mutation integrationsWebhookDeleteMutation(\n  $id: ID!\n) {\n  deleteWebhook(id: $id)\n}\n"
+    "text": null
   }
 };
 })();

@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<6760883458727d3792a63e0eb3336288>>
+ * @generated SignedSource<<c412c4a8d3ef76a78531f62f6177b542>>
  * @relayHash 02928a39c515d853f7a7f74304031c67
  * @lightSyntaxTransform
  */
@@ -96,12 +96,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "02928a39c515d853f7a7f74304031c67",
     "id": "f4f14da8942563f1743729f566d8cfb4b884b9419d421b6995474cc584e6c356",
     "metadata": {},
     "name": "DramaWatchControlsStatusMutation",
     "operationKind": "mutation",
-    "text": "mutation DramaWatchControlsStatusMutation(\n  $seriesId: Int!\n  $status: DramaWatchStatus\n) {\n  setDramaWatchStatus(seriesId: $seriesId, status: $status) {\n    tmdbId\n    watchStatus\n  }\n}\n"
+    "text": null
   }
 };
 })();

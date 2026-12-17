@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<7f8a71548c845a16d8dfd78bb17f4c95>>
+ * @generated SignedSource<<b7888935f82b4537adbb136ba20d0908>>
  * @relayHash 78afec878952e35f9bf7a3fce95f0d6a
  * @lightSyntaxTransform
  */
@@ -604,12 +604,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "78afec878952e35f9bf7a3fce95f0d6a",
     "id": "ccd05ed955f82f1828e36922f6d50a1f3226accf6f1dcb4cd602a525971071a3",
     "metadata": {},
     "name": "recordingsListQuery",
     "operationKind": "query",
-    "text": "query recordingsListQuery(\n  $first: Int!\n  $after: String\n  $filter: RecordingFilter\n  $order: RecordingOrder!\n) {\n  recordings(first: $first, after: $after, filter: $filter, order: $order) {\n    edges {\n      node {\n        id\n        name\n        startAt\n        endAt\n        state\n        protected\n        drops\n        errors\n        scrambled\n        scrambleWarning\n        cmDetectionNote\n        cmVideoMissingSeconds\n        recordedFrom\n        recordedUntil\n        gaps {\n          from\n          to\n        }\n        watchPositionMs\n        watched\n        thumbnailUrl\n        previewUrl\n        watchFrame {\n          url\n          x\n          y\n          width\n          height\n          sheetWidth\n          sheetHeight\n        }\n        service {\n          name\n          logoUrl\n          id\n        }\n        tags {\n          id\n          name\n        }\n      }\n      captionMatches {\n        source\n        from\n        text\n      }\n    }\n    pageInfo {\n      hasNextPage\n      endCursor\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

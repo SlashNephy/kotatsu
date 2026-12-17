@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<2a0947b38a08fb127151329e58af2f67>>
+ * @generated SignedSource<<077b8d4a1561af3fa78d5712a29f4c99>>
  * @relayHash 72b6ca9d50a24a6ca797f592bd66f2e9
  * @lightSyntaxTransform
  */
@@ -114,12 +114,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "72b6ca9d50a24a6ca797f592bd66f2e9",
     "id": "3bf283abbfb46e04ceded702213c3bfb231b25a44bbc9d19c53a13f854dc0e98",
     "metadata": {},
     "name": "WatchRuleEditorCreateMutation",
     "operationKind": "mutation",
-    "text": "mutation WatchRuleEditorCreateMutation(\n  $input: WatchRuleInput!\n) {\n  createWatchRule(input: $input) {\n    id\n  }\n}\n"
+    "text": null
   }
 };
 })();

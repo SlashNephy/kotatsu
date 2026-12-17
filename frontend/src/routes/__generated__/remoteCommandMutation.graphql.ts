@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<940575e695b7c8448b9598f94434cad0>>
+ * @generated SignedSource<<380d4428dba05806a484b7b3d93358d0>>
  * @relayHash 18734c17e140da806059ec924210750c
  * @lightSyntaxTransform
  */
@@ -89,12 +89,11 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "cacheID": "18734c17e140da806059ec924210750c",
     "id": "e0f5dcc3865ae993d350c3a0a381c133bf8e6659e2876bb4336600af8f14706e",
     "metadata": {},
     "name": "remoteCommandMutation",
     "operationKind": "mutation",
-    "text": "mutation remoteCommandMutation(\n  $id: ID!\n  $command: PlayerCommandInput!\n) {\n  sendPlayerCommand(id: $id, command: $command)\n}\n"
+    "text": null
   }
 };
 })();

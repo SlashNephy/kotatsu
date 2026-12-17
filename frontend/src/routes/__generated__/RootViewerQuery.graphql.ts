@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<10a606d652aa722e7470fc280d61cd0c>>
+ * @generated SignedSource<<f3113822c1514ef140f3dd917ad20ac3>>
  * @relayHash c049c5c10195dbba94e281c6edd12d64
  * @lightSyntaxTransform
  */
@@ -92,12 +92,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "c049c5c10195dbba94e281c6edd12d64",
     "id": "d682ccfc61480f71a66f27ca1dd2197a9af7f7865dd888172da559af04cb3edb",
     "metadata": {},
     "name": "RootViewerQuery",
     "operationKind": "query",
-    "text": "query RootViewerQuery {\n  viewer {\n    username\n    role\n    id\n  }\n}\n"
+    "text": null
   }
 };
 })();

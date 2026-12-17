@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<924c75b15a856a18b0f1e137193976c2>>
+ * @generated SignedSource<<c5524cff7d19b85de839d83afdb13606>>
  * @relayHash 6cd0855d05f272d3a04ef4313403a243
  * @lightSyntaxTransform
  */
@@ -283,12 +283,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "6cd0855d05f272d3a04ef4313403a243",
     "id": "eaa74869fa73e556b2f0d011a44a4cb04b58f5310356118c5529d4965bdc773c",
     "metadata": {},
     "name": "liveServicesQuery",
     "operationKind": "query",
-    "text": "query liveServicesQuery(\n  $from: Time!\n  $to: Time!\n) {\n  channelTypes {\n    type\n    displayName\n  }\n  pinnedServices {\n    id\n  }\n  guide(from: $from, to: $to) {\n    service {\n      id\n      name\n      logoUrl\n      channelType {\n        type\n      }\n      jikkyo {\n        id\n        force\n      }\n    }\n    programs {\n      name\n      startAt\n      endAt\n      sharedFrom {\n        id\n      }\n      id\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

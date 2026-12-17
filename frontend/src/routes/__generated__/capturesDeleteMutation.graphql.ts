@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<fa46ecd6dde1dba408360bd7b5024491>>
+ * @generated SignedSource<<28e06104a5809de3d5b68900007481f8>>
  * @relayHash 459d7c47a164ebb2f8532a79fbed61f0
  * @lightSyntaxTransform
  */
@@ -63,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "459d7c47a164ebb2f8532a79fbed61f0",
     "id": "de7c490355b1986db2de4632ebc4e73ec0216fe0ccd9bdf8478004a7cdc09af9",
     "metadata": {},
     "name": "capturesDeleteMutation",
     "operationKind": "mutation",
-    "text": "mutation capturesDeleteMutation(\n  $id: ID!\n) {\n  deleteCapture(id: $id)\n}\n"
+    "text": null
   }
 };
 })();

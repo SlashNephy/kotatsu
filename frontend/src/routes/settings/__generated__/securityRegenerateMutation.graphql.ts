@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<8be9e8e718e9ee79152631b1121b691c>>
+ * @generated SignedSource<<23ee10d298015b4f5b4786b96178bf63>>
  * @relayHash b309b13d2a1ef0e2174b64b2e53796a0
  * @lightSyntaxTransform
  */
@@ -61,12 +61,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "b309b13d2a1ef0e2174b64b2e53796a0",
     "id": "649e98fdde4414d09e9b3bbd82d6c24abb091562949f423acf37012359685cd5",
     "metadata": {},
     "name": "securityRegenerateMutation",
     "operationKind": "mutation",
-    "text": "mutation securityRegenerateMutation {\n  regenerateRecoveryCodes {\n    codes\n  }\n}\n"
+    "text": null
   }
 };
 })();

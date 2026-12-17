@@ -11,8 +11,12 @@ export type Refetch<TQuery extends OperationType> = {
   onLoaded: () => void;
 };
 
-// permanentCodes は、読み直しても通らない失敗のエラーコード。画面は、ログインしていないことや、対象がなくなったことを示す。
-const permanentCodes = new Set<string | undefined>(['UNAUTHENTICATED', 'NOT_FOUND']);
+// permanentCodes は、読み直しても通らない失敗のエラーコード。画面は、ログインしていないことや、対象がなくなったこと、再読み込みが要ることを示す。
+const permanentCodes = new Set<string | undefined>([
+  'UNAUTHENTICATED',
+  'NOT_FOUND',
+  'CLIENT_OUTDATED',
+]);
 
 // useBackgroundRefetch は、今の画面を出したまま query を読み直す関数を返す (#2814)。
 // 変数を変えて useLazyLoadQuery に読ませると、失敗が描画中の例外になり、ErrorBoundary が再生中のプレイヤーごと置き換える。
