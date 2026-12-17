@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<aed3198c35e2658b42ddcbd43e1fa44b>>
+ * @generated SignedSource<<34ac643b248c37ec7e94f6e0c1efe2eb>>
+ * @relayHash 98168b86b6cdfb4485443222469a7e2c
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 515e319ba42d6d592d16dae641bf34a306d17252ab96ea69549bce389ffccabe
 
 import { ConcreteRequest } from 'relay-runtime';
 export type DramaRecordSettingsInput = {
@@ -77,7 +80,7 @@ return {
   },
   "params": {
     "cacheID": "98168b86b6cdfb4485443222469a7e2c",
-    "id": null,
+    "id": "515e319ba42d6d592d16dae641bf34a306d17252ab96ea69549bce389ffccabe",
     "metadata": {},
     "name": "DramaRecordsSettingsMutation",
     "operationKind": "mutation",

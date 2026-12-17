@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<d46a96046b8e1ef76f1134d74dc38a7f>>
+ * @generated SignedSource<<99cb2ab2ff58e223508dd68f43f43257>>
+ * @relayHash c31f1a1d71033e1fa7ec87eaba9d7d4f
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 37d64a171c2061a6f863dc4ca00fcadd7c1a82b06637c829795a094e9f6fa564
 
 import { ConcreteRequest } from 'relay-runtime';
 export type CommentSource = "NICOLOG" | "NX_JIKKYO" | "%future added value";
@@ -239,7 +242,7 @@ return {
   },
   "params": {
     "cacheID": "c31f1a1d71033e1fa7ec87eaba9d7d4f",
-    "id": null,
+    "id": "37d64a171c2061a6f863dc4ca00fcadd7c1a82b06637c829795a094e9f6fa564",
     "metadata": {},
     "name": "usePlayerSettingsQuery",
     "operationKind": "query",

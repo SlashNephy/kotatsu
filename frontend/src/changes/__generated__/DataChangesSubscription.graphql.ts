@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<ee22a1562f6bf1cfed0a2c98194ee607>>
+ * @generated SignedSource<<35544a256f09feeeb8aa358deaa47712>>
+ * @relayHash 8a8da5ed8e5d47185c70aefb0541a728
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 00a7bfeb91575da7d523a50218e7fdfdd9747f8e4952b96f54588c1e08b22ff0
 
 import { ConcreteRequest } from 'relay-runtime';
 export type DataChannel = "ADMIN" | "ANIME_FOLLOWING" | "ANIME_WISHLIST" | "ASSIGNMENTS" | "DRAMA_WATCHLIST" | "EPG" | "RECORDINGS" | "RESERVATIONS" | "RESERVATION_CONFLICTS" | "RULES" | "TUNERS" | "%future added value";
@@ -134,7 +137,7 @@ return {
   },
   "params": {
     "cacheID": "8a8da5ed8e5d47185c70aefb0541a728",
-    "id": null,
+    "id": "00a7bfeb91575da7d523a50218e7fdfdd9747f8e4952b96f54588c1e08b22ff0",
     "metadata": {},
     "name": "DataChangesSubscription",
     "operationKind": "subscription",

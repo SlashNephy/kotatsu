@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<ecdb38217322f8e7e0604d40ac9bffa4>>
+ * @generated SignedSource<<b2595d3c8aad96514b397a4862f3c70b>>
+ * @relayHash f8e6ebdad831aa6db84a8a8e0dc34ad8
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID fc43374785219a35ed8f2eeb4ee78e6196646c503d9b51301a13ec30c542fce9
 
 import { ConcreteRequest } from 'relay-runtime';
 export type NotificationListMarkReadMutation$variables = {
@@ -61,7 +64,7 @@ return {
   },
   "params": {
     "cacheID": "f8e6ebdad831aa6db84a8a8e0dc34ad8",
-    "id": null,
+    "id": "fc43374785219a35ed8f2eeb4ee78e6196646c503d9b51301a13ec30c542fce9",
     "metadata": {},
     "name": "NotificationListMarkReadMutation",
     "operationKind": "mutation",

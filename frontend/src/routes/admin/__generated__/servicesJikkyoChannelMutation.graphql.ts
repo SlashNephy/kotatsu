@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<b14d78db8d6c493531678154cc051372>>
+ * @generated SignedSource<<bceca32bef476d63fd57c95c3df64b90>>
+ * @relayHash 77361c234e36bd309408bf98beee27ff
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 5a14be105a5684965a1f5faf39bee21ddc0c128baf14538bd0da77aa3ea37318
 
 import { ConcreteRequest } from 'relay-runtime';
 export type CMDetector = "FFMPEG" | "LOGO" | "%future added value";
@@ -174,7 +177,7 @@ return {
   },
   "params": {
     "cacheID": "77361c234e36bd309408bf98beee27ff",
-    "id": null,
+    "id": "5a14be105a5684965a1f5faf39bee21ddc0c128baf14538bd0da77aa3ea37318",
     "metadata": {},
     "name": "servicesJikkyoChannelMutation",
     "operationKind": "mutation",

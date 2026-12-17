@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<c3ae576ec4dabc3d82720c3ffd25bb5a>>
+ * @generated SignedSource<<940575e695b7c8448b9598f94434cad0>>
+ * @relayHash 18734c17e140da806059ec924210750c
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID e0f5dcc3865ae993d350c3a0a381c133bf8e6659e2876bb4336600af8f14706e
 
 import { ConcreteRequest } from 'relay-runtime';
 export type PlayerCommandType = "OPEN" | "PAUSE" | "PLAY" | "PRESS_KEY" | "SEEK" | "SELECT_AUDIO" | "SET_MUTED" | "SET_VOLUME" | "STOP" | "%future added value";
@@ -87,7 +90,7 @@ return {
   },
   "params": {
     "cacheID": "18734c17e140da806059ec924210750c",
-    "id": null,
+    "id": "e0f5dcc3865ae993d350c3a0a381c133bf8e6659e2876bb4336600af8f14706e",
     "metadata": {},
     "name": "remoteCommandMutation",
     "operationKind": "mutation",

@@ -54,13 +54,16 @@ else
     # 生成物の確認。Go の生成に加え、zxcvbn のバンドルを画面の依存で作るので、その依存にも関わる。
     case "$file" in
       frontend/package.json | frontend/pnpm-lock.yaml | frontend/pnpm-workspace.yaml | frontend/patches/* | frontend/zxcvbn/* | frontend/schema.graphql | frontend/public/icons/* | frontend/mise.toml) generate=true ;;
+      # クエリの ID と本文の対応表は、Go の生成ではなく、画面のジョブで作り直して確認する (#2862)。
+      backend/internal/web/graph/persisted/*.json) ;;
       frontend/* | deploy/* | .github/*) ;;
       *) generate=true ;;
     esac
 
     # 画面。Go の変更は、GraphQL のスキーマが変われば生成した frontend/schema.graphql も変わるので、それで拾う。
     case "$file" in
-      frontend/*) web=true ;;
+      # クエリの ID と本文の対応表は、画面のクエリから生成するので、手で書き換えられていないかを画面のジョブで確認する (#2862)。
+      frontend/* | backend/internal/web/graph/persisted/*.json) web=true ;;
       backend/* | go.work | go.work.sum | deploy/* | .github/* | \
         scripts/next-version.sh | mise.dev.toml | mise.dev.lock | compose.yaml | docker/* | \
         Dockerfile | .dockerignore | .goreleaser.yaml) ;;
@@ -90,6 +93,7 @@ else
     # CodeQL で解析する言語。
     case "$file" in
       .github/*) codeql_actions=true ;;
+      backend/internal/web/graph/persisted/*.json) ;;
       backend/* | go.work | go.work.sum) codeql_go=true ;;
     esac
     case "$file" in

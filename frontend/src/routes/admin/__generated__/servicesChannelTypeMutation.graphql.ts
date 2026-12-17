@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<c77bd5901d95a5da15a6ce46efc969e0>>
+ * @generated SignedSource<<0ab5fb55660c3a97b7d3e70d4a7418a0>>
+ * @relayHash a7ec0be462231227b55a669f28410492
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 7f8ec5e1747501ef04c1e6ba0ee869fda2f5dfb99be47749064742738ca495a8
 
 import { ConcreteRequest } from 'relay-runtime';
 export type ChannelTypeInput = {
@@ -118,7 +121,7 @@ return {
   },
   "params": {
     "cacheID": "a7ec0be462231227b55a669f28410492",
-    "id": null,
+    "id": "7f8ec5e1747501ef04c1e6ba0ee869fda2f5dfb99be47749064742738ca495a8",
     "metadata": {},
     "name": "servicesChannelTypeMutation",
     "operationKind": "mutation",

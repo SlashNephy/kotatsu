@@ -1,6 +1,18 @@
-import { describe, expect, test } from 'vitest';
+import { renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { PlaybackTracker } from './usePlaybackReporter';
+import type { PlayerMedia } from '../yunomi/playerMedia';
+import { PlaybackTracker, usePlaybackReporter } from './usePlaybackReporter';
+
+vi.mock('react-relay', () => ({
+  graphql: () => ({}),
+  useMutation: () => [() => {}, false],
+}));
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 // play は、壁の時計で start から seconds 秒、放送の時刻 at から等速で再生したことを、1 秒ごとに記録する。
 function play(tracker: PlaybackTracker, start: number, at: number, media: number, seconds: number) {
@@ -96,5 +108,42 @@ describe('PlaybackTracker', () => {
     expect(tracker.pending().intervals.map((item) => item.from)).toEqual([
       5_000_000, 5_100_000, 5_200_000,
     ]);
+  });
+});
+
+describe('usePlaybackReporter', () => {
+  test('タブを閉じるときは、まだ送っていない区間を keepalive で送る', () => {
+    vi.useFakeTimers();
+    const fetch = vi.fn(() => Promise.resolve(new Response('{}')));
+    vi.stubGlobal('fetch', fetch);
+    const start = Date.parse('2026-12-01T12:00:00Z');
+    vi.setSystemTime(start);
+    // 等速で再生している <video> の代わり。映像の時刻は、壁の時計と同じだけ進む。
+    const media = {
+      get currentTime() {
+        return (Date.now() - start) / 1000;
+      },
+      paused: false,
+      seeking: false,
+      playbackRate: 1,
+    } as unknown as PlayerMedia;
+    renderHook(() => usePlaybackReporter({ recordingId: 'rec' }, media, () => Date.now()));
+
+    vi.advanceTimersByTime(5_000);
+    window.dispatchEvent(new Event('pagehide'));
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(init.keepalive).toBe(true);
+    expect(JSON.parse(init.body as string)).toEqual({
+      query: expect.stringContaining('reportAnimePlayback(') as unknown,
+      variables: {
+        anime: true,
+        drama: true,
+        serviceId: null,
+        recordingId: 'rec',
+        intervals: [{ from: '2026-12-01T12:00:01.000Z', to: '2026-12-01T12:00:05.000Z' }],
+      },
+    });
   });
 });

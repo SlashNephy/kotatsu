@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<2baedc19a5da07bc2de3698c576412e4>>
+ * @generated SignedSource<<7bb0ce9c1f4534ad2179b52e46e72c00>>
+ * @relayHash b8d961008218b9050408ea77428d4ef1
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 706b6cffea6f18e791cc36a08b2683b4df6bd071ef89ae977ccc162b84c4597f
 
 import { ConcreteRequest } from 'relay-runtime';
 export type usersDisableMutation$variables = {
@@ -82,7 +85,7 @@ return {
   },
   "params": {
     "cacheID": "b8d961008218b9050408ea77428d4ef1",
-    "id": null,
+    "id": "706b6cffea6f18e791cc36a08b2683b4df6bd071ef89ae977ccc162b84c4597f",
     "metadata": {},
     "name": "usersDisableMutation",
     "operationKind": "mutation",

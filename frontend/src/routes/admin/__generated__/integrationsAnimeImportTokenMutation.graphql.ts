@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<32489b77679c9ccae395b8d75cc9accf>>
+ * @generated SignedSource<<1264e9fdc60348ddfe1ba72f439483cb>>
+ * @relayHash 56d442db77b0a620e0b0165fdcbaeff0
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID b80ed37be5909d44a44ca874f4461d127595b20b7f23c9cd6c5371d55ac734da
 
 import { ConcreteRequest } from 'relay-runtime';
 export type integrationsAnimeImportTokenMutation$variables = {
@@ -74,7 +77,7 @@ return {
   },
   "params": {
     "cacheID": "56d442db77b0a620e0b0165fdcbaeff0",
-    "id": null,
+    "id": "b80ed37be5909d44a44ca874f4461d127595b20b7f23c9cd6c5371d55ac734da",
     "metadata": {},
     "name": "integrationsAnimeImportTokenMutation",
     "operationKind": "mutation",

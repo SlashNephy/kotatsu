@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<6c84f179445d7cf6c3615f18d931832d>>
+ * @generated SignedSource<<7fc9f3a2a09d9a01b286311151f35018>>
+ * @relayHash 1a6ff5870672f6af76c4f743498f18f0
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 889b6fa8485b4fdef32ecba0c4ae6b26347eccd7ffe6a1240d72761d8656ddf4
 
 import { ConcreteRequest } from 'relay-runtime';
 export type rulesSetManyEnabledMutation$variables = {
@@ -97,7 +100,7 @@ return {
   },
   "params": {
     "cacheID": "1a6ff5870672f6af76c4f743498f18f0",
-    "id": null,
+    "id": "889b6fa8485b4fdef32ecba0c4ae6b26347eccd7ffe6a1240d72761d8656ddf4",
     "metadata": {},
     "name": "rulesSetManyEnabledMutation",
     "operationKind": "mutation",

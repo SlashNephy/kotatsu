@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<832f2439ef422fe5f085f18ecb1c4ddb>>
+ * @generated SignedSource<<fc2e5315aa545a37c49bb9e55f567015>>
+ * @relayHash 99df3b85f4007d63cc7bd731b1f695be
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 7f0281ea6d501ac0604b6eb9d4a2acdca285ff2ec5edada40addfb6ba34ac65a
 
 import { ConcreteRequest } from 'relay-runtime';
 export type StreamKind = "AUDIO" | "OTHER" | "PSI" | "UNKNOWN" | "VIDEO" | "%future added value";
@@ -228,7 +231,7 @@ return {
   },
   "params": {
     "cacheID": "99df3b85f4007d63cc7bd731b1f695be",
-    "id": null,
+    "id": "7f0281ea6d501ac0604b6eb9d4a2acdca285ff2ec5edada40addfb6ba34ac65a",
     "metadata": {},
     "name": "ChannelInspectorMutation",
     "operationKind": "mutation",

@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<9ce4f1c18da100ca6ea9de30e954d7d2>>
+ * @generated SignedSource<<0b59cd7019fad42c6088cd493df6ce51>>
+ * @relayHash a09f03f6b46229f09be06d3c6fdfcd62
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 8cdcf12b5f35c0789920c18de18acb74b0812109a2568996a5eb60e63cedef24
 
 import { ConcreteRequest } from 'relay-runtime';
 export type DramaRecordDestination = "SIMKL" | "%future added value";
@@ -150,7 +153,7 @@ return {
   },
   "params": {
     "cacheID": "a09f03f6b46229f09be06d3c6fdfcd62",
-    "id": null,
+    "id": "8cdcf12b5f35c0789920c18de18acb74b0812109a2568996a5eb60e63cedef24",
     "metadata": {},
     "name": "DramaRecordsQuery",
     "operationKind": "query",

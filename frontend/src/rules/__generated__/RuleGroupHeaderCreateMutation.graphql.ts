@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<4c798ddee95fa4fc76cbcf3057c13ca6>>
+ * @generated SignedSource<<4a600e220a2ee9aa166834bd36263326>>
+ * @relayHash 8cc6732ca277bb6b6a2359adb45ac59c
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 8375ce1c7d653ee1cc5777dad039fff9448bb7eaa2a561188e20c46ced3e79f9
 
 import { ConcreteRequest } from 'relay-runtime';
 export type RuleGroupHeaderCreateMutation$variables = {
@@ -90,7 +93,7 @@ return {
   },
   "params": {
     "cacheID": "8cc6732ca277bb6b6a2359adb45ac59c",
-    "id": null,
+    "id": "8375ce1c7d653ee1cc5777dad039fff9448bb7eaa2a561188e20c46ced3e79f9",
     "metadata": {},
     "name": "RuleGroupHeaderCreateMutation",
     "operationKind": "mutation",

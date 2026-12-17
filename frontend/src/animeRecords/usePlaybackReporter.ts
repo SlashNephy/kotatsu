@@ -2,6 +2,7 @@ import { useEffect, useRef, useInsertionEffect } from 'react';
 import { graphql, useMutation } from 'react-relay';
 
 import type { usePlaybackReporterMutation } from './__generated__/usePlaybackReporterMutation.graphql';
+import { requestBody } from '../relay/requestBody';
 import { browserStorage } from '../yunomi/volume';
 import { loadRecordOnDevice, useRecordOnDevice } from './recordOnDevice';
 import type { PlayerMedia } from '../yunomi/playerMedia';
@@ -195,11 +196,7 @@ export function usePlaybackReporter(
         keepalive: true,
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          query:
-            'mutation ($serviceId: ID, $recordingId: ID, $intervals: [PlaybackIntervalInput!]!, $anime: Boolean!, $drama: Boolean!) { reportAnimePlayback(serviceId: $serviceId, recordingId: $recordingId, intervals: $intervals, anime: $anime, drama: $drama) }',
-          variables: variablesOf(reportTarget, intervals, record),
-        }),
+        body: requestBody(mutation, variablesOf(reportTarget, intervals, record)),
       }).catch(() => {});
     };
     window.addEventListener('pagehide', onPageHide);

@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<be7e83f1327e5c2871142e571dc13ef7>>
+ * @generated SignedSource<<00db8fa749f9c260201555c018ae6f15>>
+ * @relayHash 0a52fcfa52a08c4f745f59d1718d35df
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID e7afc004bb3a37b9d336bff2fb73bef1de310d3ff9ebb6e20ff8d6c3b30e68bc
 
 import { ConcreteRequest } from 'relay-runtime';
 export type ContinueWatchingCardMutation$variables = {
@@ -103,7 +106,7 @@ return {
   },
   "params": {
     "cacheID": "0a52fcfa52a08c4f745f59d1718d35df",
-    "id": null,
+    "id": "e7afc004bb3a37b9d336bff2fb73bef1de310d3ff9ebb6e20ff8d6c3b30e68bc",
     "metadata": {},
     "name": "ContinueWatchingCardMutation",
     "operationKind": "mutation",

@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<05d0090a762e4b318b82280f3e5ebb4c>>
+ * @generated SignedSource<<2cc9d0900f8223f6afc72ac55b924bbc>>
+ * @relayHash a1f81c244c72e337d9fb16501f460926
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID b531162a712bf565b35f1252d25cd0fafde620e6d0253c7a52f78cb0e8c90efc
 
 import { ConcreteRequest } from 'relay-runtime';
 export type RuleEditorDeleteMutation$variables = {
@@ -61,7 +64,7 @@ return {
   },
   "params": {
     "cacheID": "a1f81c244c72e337d9fb16501f460926",
-    "id": null,
+    "id": "b531162a712bf565b35f1252d25cd0fafde620e6d0253c7a52f78cb0e8c90efc",
     "metadata": {},
     "name": "RuleEditorDeleteMutation",
     "operationKind": "mutation",

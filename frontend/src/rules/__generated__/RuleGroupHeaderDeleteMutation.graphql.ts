@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<3da89c278cdaca787a20852545c106c6>>
+ * @generated SignedSource<<418d518c58feabec5731daf3b529783d>>
+ * @relayHash b49473edf8700e0d83d233e0e84e819f
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID e9600fa76173dec0c772e383aff5af5f1a635446e8f6b38a48248162ec3dfcdd
 
 import { ConcreteRequest } from 'relay-runtime';
 export type RuleGroupHeaderDeleteMutation$variables = {
@@ -61,7 +64,7 @@ return {
   },
   "params": {
     "cacheID": "b49473edf8700e0d83d233e0e84e819f",
-    "id": null,
+    "id": "e9600fa76173dec0c772e383aff5af5f1a635446e8f6b38a48248162ec3dfcdd",
     "metadata": {},
     "name": "RuleGroupHeaderDeleteMutation",
     "operationKind": "mutation",

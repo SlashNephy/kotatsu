@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<127d01b2d166e47eec5888a6bd1168e2>>
+ * @generated SignedSource<<a871232142fb8804e14adddbb63ed623>>
+ * @relayHash f61cfe648c02c8cd74c12c4ee5b5c7c5
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 03ddc904859cc1e82babd4f3070fd7df834f329a2de794f11dfd186c6b696aad
 
 import { ConcreteRequest } from 'relay-runtime';
 export type reservationsSetManyEnabledMutation$variables = {
@@ -97,7 +100,7 @@ return {
   },
   "params": {
     "cacheID": "f61cfe648c02c8cd74c12c4ee5b5c7c5",
-    "id": null,
+    "id": "03ddc904859cc1e82babd4f3070fd7df834f329a2de794f11dfd186c6b696aad",
     "metadata": {},
     "name": "reservationsSetManyEnabledMutation",
     "operationKind": "mutation",

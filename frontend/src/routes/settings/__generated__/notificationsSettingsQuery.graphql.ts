@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<17e39daa655b3c6c15b2a9d4b8da346a>>
+ * @generated SignedSource<<0bdcdea73bf705d8adfdf7ca3b35cf81>>
+ * @relayHash d21774baa8a3b3f2d97a135be99ae44e
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 7e79ae8396ab680dc0e618b78db79da6168207a037dac36e1706852c82744ce5
 
 import { ConcreteRequest } from 'relay-runtime';
 export type NotificationKind = "ANIME_RECORDED" | "ANIME_RECORD_FAILED" | "DRAMA_RECORDED" | "DRAMA_RECORD_FAILED" | "LINEUP_CHANGED" | "RECORDING_COMPLETED" | "RECORDING_FAILED" | "RECORDING_STARTED" | "RESERVATION_CONFLICT" | "SCRAMBLED_RECORDINGS" | "STORAGE_LOW" | "TUNER_SERVER_UNREACHABLE" | "WATCH_REMINDER" | "%future added value";
@@ -197,7 +200,7 @@ return {
   },
   "params": {
     "cacheID": "d21774baa8a3b3f2d97a135be99ae44e",
-    "id": null,
+    "id": "7e79ae8396ab680dc0e618b78db79da6168207a037dac36e1706852c82744ce5",
     "metadata": {},
     "name": "notificationsSettingsQuery",
     "operationKind": "query",

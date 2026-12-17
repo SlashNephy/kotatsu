@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<cf1279fe7cb029c004097826a24aefd9>>
+ * @generated SignedSource<<70681232b7c8f221c0436b36d7053840>>
+ * @relayHash 12b96a9bac30d50fbe588b4ec1718cc6
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 594d2b55ecfb1651431ed3e7b1a20c8b7b288dbbdea4ab7860f8a6f377dde355
 
 import { ConcreteRequest } from 'relay-runtime';
 export type reservationsWishlistTabQuery$variables = Record<PropertyKey, never>;
@@ -59,7 +62,7 @@ return {
   },
   "params": {
     "cacheID": "12b96a9bac30d50fbe588b4ec1718cc6",
-    "id": null,
+    "id": "594d2b55ecfb1651431ed3e7b1a20c8b7b288dbbdea4ab7860f8a6f377dde355",
     "metadata": {},
     "name": "reservationsWishlistTabQuery",
     "operationKind": "query",

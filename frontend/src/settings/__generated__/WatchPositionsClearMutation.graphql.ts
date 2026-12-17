@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<8a51c2a1a8ad69cf95608256418e2541>>
+ * @generated SignedSource<<2156fef98939d4e3c0f9c7ff3cf72aa1>>
+ * @relayHash 2fdf73d8c10bcabdb7fa4672569f4633
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 1944144b0a16d3446d8b3fabed4b05ab6684ecc26a9daf0f44bc81f17ca4624c
 
 import { ConcreteRequest } from 'relay-runtime';
 export type WatchPositionsClearMutation$variables = Record<PropertyKey, never>;
@@ -46,7 +49,7 @@ return {
   },
   "params": {
     "cacheID": "2fdf73d8c10bcabdb7fa4672569f4633",
-    "id": null,
+    "id": "1944144b0a16d3446d8b3fabed4b05ab6684ecc26a9daf0f44bc81f17ca4624c",
     "metadata": {},
     "name": "WatchPositionsClearMutation",
     "operationKind": "mutation",
