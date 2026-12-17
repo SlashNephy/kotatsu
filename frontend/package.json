@@ -10,6 +10,7 @@
   "dependencies": {
     "@fontsource/m-plus-rounded-1c": "5.3.1",
     "@kotatsu/ffmpeg-decoder": "workspace:*",
+    "@kotatsu/mpeg2-decoder": "workspace:*",
     "@mantine/core": "9.9.1",
     "@mantine/hooks": "9.9.1",
     "@mantine/notifications": "9.9.1",

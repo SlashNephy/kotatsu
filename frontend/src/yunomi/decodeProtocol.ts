@@ -7,12 +7,15 @@ import type { DualMonoChannel } from './decodeAudio';
 import type { FallbackReason } from './decodeJudge';
 import type { SuperResolutionMethod, SuperResolutionStrength } from './pictureUpscaler';
 
+// DecodeWasmUrls は、デコーダの WebAssembly の URL。video は MPEG-2 のデコーダ、audio は AAC だけの FFmpeg。
+export type DecodeWasmUrls = { video: string; audio: string };
+
 // ToDecodeWorker は、メインスレッドから worker へのメッセージ。
 export type ToDecodeWorker =
   // start は、最初に 1 度だけ送る。canvas は、DOM の canvas から transferControlToOffscreen したもの。
   // timeOrigin は、メインスレッドの performance.timeOrigin。worker の performance の時刻は worker を作った時刻が 0 なので、
   // メインスレッドから届く時刻 (clock と vsync) とそろえるのに使う。
-  | { type: 'start'; canvas: OffscreenCanvas; wasmUrl: string; timeOrigin: number }
+  | { type: 'start'; canvas: OffscreenCanvas; wasmUrls: DecodeWasmUrls; timeOrigin: number }
   // load は、url の TS を読み始める。前の読み込みは止める。serviceId は、選ぶ番組 (null なら最初の番組)。
   | { type: 'load'; load: number; url: string; serviceId: number | null }
   // stop は、読み込みを止め、待っているものを破棄する。

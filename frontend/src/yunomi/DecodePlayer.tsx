@@ -11,7 +11,12 @@ import { useInterpolation, useInterpolationRate } from './frameInterpolation';
 import { useHDRDisplay, useHDROutput } from './hdr';
 import { hdrOutputSupported } from './hdrDrawing';
 import { dataBroadcastSource } from './route';
-import type { DecodeDisplay, FromDecodeWorker, ToDecodeWorker } from './decodeProtocol';
+import type {
+  DecodeDisplay,
+  DecodeWasmUrls,
+  FromDecodeWorker,
+  ToDecodeWorker,
+} from './decodeProtocol';
 import type { PlayerMedia } from './playerMedia';
 import type { PlayerState } from '@mpeg2toh264/player';
 import {
@@ -22,9 +27,12 @@ import {
 import { containSize, deviceBox } from './videoOverlay';
 import classes from './TsPlayer.module.css';
 
-// wasmURL は、デコーダの WebAssembly の URL。Vite にワーカーへ埋め込ませず、明示的な URL で配信して、
+// wasmURLs は、デコーダの WebAssembly の URL。Vite にワーカーへ埋め込ませず、明示的な URL で配信して、
 // ストリーミングコンパイルを効かせる (設計書 7.2、#1516)。
-const wasmURL = `${import.meta.env.BASE_URL}ffmpeg/decoder.wasm`;
+const wasmURLs: DecodeWasmUrls = {
+  video: `${import.meta.env.BASE_URL}mpeg2-decoder/decoder.wasm`,
+  audio: `${import.meta.env.BASE_URL}ffmpeg/decoder.wasm`,
+};
 
 type Props = {
   // url は、読む TS の URL。null なら読まない。URL の最後のサービス ID から、TS の中の番組を選ぶ。
@@ -183,7 +191,7 @@ export function DecodePlayer({
       {
         type: 'start',
         canvas: offscreen,
-        wasmUrl: wasmURL,
+        wasmUrls: wasmURLs,
         timeOrigin: performance.timeOrigin,
       } satisfies ToDecodeWorker,
       [offscreen],

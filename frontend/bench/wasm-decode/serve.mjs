@@ -1,7 +1,8 @@
 // 測定のページを配信する静的なサーバ。実機からも開けるよう、待ち受ける場所は引数で変えられる。
 //
 //   /          page/ (測定のページ)
-//   /wasm/product/  製品の WASM (vendor/ffmpeg/decoder/dist/decoder.js と public/ffmpeg/decoder.wasm)
+//   /wasm/product/  製品の WASM。video.js と video.wasm は MPEG-2 のデコーダ (vendor/mpeg2-decoder)、
+//                   dec.mjs と decoder.wasm は AAC だけの FFmpeg (vendor/ffmpeg)
 //   /wasm/     .work/out/ (build.sh で組んだ WASM)
 //   /media/    .work/media/ (make-media.sh で作った TS)。Range に応える
 //   /m2h/      mpeg2toh264 の worker (/m2h/worker.js) と WASM (public/mpeg2toh264)
@@ -45,8 +46,10 @@ const m2hWorker = async () => {
   return name ? join(dir, name) : null;
 };
 
-// 製品の WASM は、組み方の名前 product で、build.sh で組んだものと同じ形 (dec.mjs と、それが読む WASM) で返す。
+// 製品の WASM は、組み方の名前 product で返す。音声の FFmpeg は、build.sh で組んだものと同じ形 (dec.mjs と、それが読む WASM) にする。
 const product = {
+  '/wasm/product/video.js': join(frontend, 'vendor', 'mpeg2-decoder', 'dist', 'decoder.js'),
+  '/wasm/product/video.wasm': join(frontend, 'public', 'mpeg2-decoder', 'decoder.wasm'),
   '/wasm/product/dec.mjs': join(frontend, 'vendor', 'ffmpeg', 'decoder', 'dist', 'decoder.js'),
   '/wasm/product/decoder.wasm': join(frontend, 'public', 'ffmpeg', 'decoder.wasm'),
 };

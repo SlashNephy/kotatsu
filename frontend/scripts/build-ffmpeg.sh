@@ -2,7 +2,7 @@
 # ブラウザ内でデコードする経路 (#1516、設計書 7.2) の WASM の FFmpeg を、frontend/vendor/ffmpeg/SOURCE で固定したバージョンから組み、
 # frontend に置く。
 #
-# FFmpeg を mpeg2video と AAC のデコーダ、mpegvideo の parser だけに絞り、vendor/ffmpeg/glue.c とつないで emscripten で組む。
+# FFmpeg を AAC のデコーダだけに絞り (映像は vendor/mpeg2-decoder でデコードする)、vendor/ffmpeg/glue.c とつないで emscripten で組む。
 # 手書きアセンブリと pthreads は使わない (crossOriginIsolated が要らないようにする)。組むのは、SOURCE で固定した
 # emscripten のイメージの中で行う。FFmpeg の tarball は、SOURCE の公開鍵で署名を検証してから使う。
 # 同じバージョンからは同じものができるので、CI は、組み直したものとリポジトリのものに差分がないことを確認する。
@@ -52,7 +52,7 @@ docker run --rm -u "$(id -u):$(id -g)" -v "$work:/w" -e "FFMPEG_VERSION=$ffmpeg"
       --disable-asm --disable-inline-asm --disable-x86asm --disable-pthreads --disable-w32threads --disable-os2threads \
       --disable-programs --disable-doc --disable-network --disable-autodetect --disable-debug --disable-runtime-cpudetect \
       --disable-everything --disable-avdevice --disable-avformat --disable-avfilter --disable-swscale --disable-swresample \
-      --enable-decoder=mpeg2video,aac --enable-parser=mpegvideo \
+      --enable-decoder=aac \
       --optflags="$cflags" --extra-cflags="$cflags" --extra-ldflags="$cflags" >/w/out/configure.log ||
       { cat /w/obj/ffbuild/config.log >&2; exit 1; }
     # 長いので、落ちたときだけ出す。
@@ -75,7 +75,7 @@ cp "$work/ffmpeg-$ffmpeg/COPYING.LGPLv2.1" "$public/COPYING.LGPLv2.1"
 # /about の同梱物の一覧 (設計書 付録 B) が、パッケージのライセンスの文書として拾う。
 cp "$work/ffmpeg-$ffmpeg/COPYING.LGPLv2.1" "$vendor/decoder/COPYING.LGPLv2.1"
 cat >"$public/SOURCE" <<EOF
-FFmpeg $ffmpeg (LGPL-2.1-or-later), configured with only the mpeg2video and aac decoders and the mpegvideo parser.
+FFmpeg $ffmpeg (LGPL-2.1-or-later), configured with only the aac decoder.
 Source: https://ffmpeg.org/releases/ffmpeg-$ffmpeg.tar.xz
 Glue code and build script: frontend/vendor/ffmpeg/glue.c and frontend/scripts/build-ffmpeg.sh in https://github.com/SlashNephy/kotatsu
 To replace this library, rebuild decoder.wasm (next to this file) together with decoder.js using the build script above, then rebuild the frontend that bundles decoder.js.

@@ -1,7 +1,8 @@
-# FFmpeg のデコーダ
+# FFmpeg の AAC のデコーダ
 
 ブラウザ内でデコードする経路（設計書 7.2、#1516）で使う、WebAssembly の FFmpeg です。
-FFmpeg を mpeg2video と AAC のデコーダ、mpegvideo の parser だけに絞り、`glue.c` とつないで emscripten で組んだものを置いています。
+映像のデコーダは`../mpeg2-decoder`にあります。
+FFmpeg を AAC のデコーダだけに絞り、`glue.c` とつないで emscripten で組んだものを置いています。
 ここの `decoder/dist` と `../../public/ffmpeg/` は手で編集せず、次のコマンドで組み直してください。
 
 ```bash
