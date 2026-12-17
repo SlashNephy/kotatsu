@@ -66,7 +66,8 @@ unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
 copy_package() {
   local package="$1" license="$2"
   local from="$src/packages/$package" to="$vendor/$package"
-  rm -rf "$to"
+  # 手で置いた LICENSE-third-party (WebAssembly に入る Rust のライブラリのライセンス) は残す。
+  rm -rf "$to/dist"
   mkdir -p "$to"
   # GNU と BSD のどちらの install と sed でも動くよう、-D と -i を使わない。
   (cd "$from" && find dist -type f ! -name '*.map') | while IFS= read -r file; do

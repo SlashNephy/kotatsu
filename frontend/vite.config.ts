@@ -220,6 +220,7 @@ function mpeg2toh264Sources(): Plugin {
   const files = () =>
     new Map([
       ['mpeg2toh264/LICENSE', join(vendor, 'player', 'LICENSE')],
+      ['mpeg2toh264/LICENSE-third-party', join(vendor, 'player', 'LICENSE-third-party')],
       ['mpeg2toh264/yadif-LICENSE', join(vendor, 'yadif', 'LICENSE')],
       ...patches(),
       // ビルドのときにプレイヤーへ取り込む、放送の TS を数える処理 (#2665)。上流に加えた修正の一部なので、パッチと一緒に置く。
