@@ -272,8 +272,8 @@ fn read_sequence_extension(
     let frame_rate_extension_d = r.u(5);
 
     // The extension carries the top 2 bits of each dimension.
-    seq.horizontal_size |= horizontal_size_extension << 12;
-    seq.vertical_size |= vertical_size_extension << 12;
+    seq.horizontal_size = seq.horizontal_size & 0xfff | horizontal_size_extension << 12;
+    seq.vertical_size = seq.vertical_size & 0xfff | vertical_size_extension << 12;
 
     Ok(SequenceExtension {
         profile_and_level,
@@ -429,8 +429,8 @@ impl HeaderParser {
                         self.matrix_coefficients = read_sequence_display_matrix(&mut r);
                     }
                 } else if id == extension::QUANT_MATRIX {
-                    // Applies from the next picture onwards; the already-emitted
-                    // pictures keep the matrices they were coded with, which value
+                    // Applies to the picture it follows and those after it; the
+                    // ones before keep the matrices they were coded with, which value
                     // semantics give for free.
                     read_quant_matrix_extension(&mut r, &mut self.quant);
                     if let Some(index) = current {

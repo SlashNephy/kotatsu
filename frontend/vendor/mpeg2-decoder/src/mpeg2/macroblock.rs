@@ -592,20 +592,25 @@ pub(crate) fn macroblock_header(
     let has_motion = flags & (mb_flag::MOTION_FORWARD | mb_flag::MOTION_BACKWARD) != 0;
     let conceal = pic.coding.concealment_motion_vectors;
 
-    let mut motion = motion_type::NONE;
-    if has_motion || (intra && conceal) {
-        motion = if frame {
-            // Not transmitted when frame_pred_frame_dct is set: inferred as
-            // frame-based.
-            if pic.coding.frame_pred_frame_dct {
-                motion_type::FRAME_OR_16X8
-            } else {
-                r.u(2) as i32
-            }
+    let motion = if has_motion {
+        // Not transmitted when frame_pred_frame_dct is set: inferred as
+        // frame-based.
+        if frame && pic.coding.frame_pred_frame_dct {
+            motion_type::FRAME_OR_16X8
         } else {
             r.u(2) as i32
-        };
-    }
+        }
+    } else if intra && conceal {
+        // Never transmitted: the one vector is in the format of the picture
+        // (clause 7.6.3.9).
+        if frame {
+            motion_type::FRAME_OR_16X8
+        } else {
+            motion_type::FIELD
+        }
+    } else {
+        motion_type::NONE
+    };
 
     let mut dct_type = 0;
     if frame && !pic.coding.frame_pred_frame_dct && (intra || flags & mb_flag::PATTERN != 0) {
@@ -697,12 +702,46 @@ pub(crate) fn macroblock_header(
 
 #[cfg(test)]
 mod tests {
-    use super::mirror_single_vector_predictors;
+    use super::*;
+    use crate::mpeg2::headers::parse_elementary_stream;
 
     #[test]
     fn one_vector_motion_updates_both_r_predictors() {
         let mut pmv = [11, -12, 21, -22, 99, 99, 99, 99];
         mirror_single_vector_predictors(&mut pmv, true, true);
         assert_eq!(pmv, [11, -12, 21, -22, 11, -12, 21, -22]);
+    }
+
+    /// Nothing between the type of an intra macroblock and its vector says
+    /// how the vector is to be read: motion types are sent only with the
+    /// motion of a predicted macroblock (H.262 6.2.5.1), and the one
+    /// concealment vector is in the format of the picture (7.6.3.9).
+    #[test]
+    fn a_concealment_vector_comes_without_a_motion_type() {
+        let data = include_bytes!("../../testdata/i_only.m2v");
+        let mut picture = parse_elementary_stream(data).expect("parses").remove(0);
+        picture.coding.concealment_motion_vectors = true;
+        picture.coding.frame_pred_frame_dct = false;
+        picture.coding.f_code = [[1, 1], [15, 15]];
+        for (structure, bits, dct_type, field_select) in [
+            // macroblock_type, dct_type, the two components, marker_bit.
+            (PictureStructure::Frame, 0b1_1_1_1_1, 1, 0),
+            // macroblock_type, motion_vertical_field_select, the two
+            // components, marker_bit.
+            (PictureStructure::TopField, 0b1_1_1_1_1, 0, 1),
+        ] {
+            picture.coding.picture_structure = structure;
+            let syntax = Syntax::new(&picture);
+            let mut state = SliceState::new(&picture, &picture.slices[0]);
+            let coded = [bits << 3, 0, 0, 0, 0, 0, 0, 0];
+            let mut r = BitReader::new(&coded);
+            let frame = structure == PictureStructure::Frame;
+            let mb = macroblock_header(&mut r, &picture, &syntax, &mut state, 0, frame)
+                .expect("a whole header");
+            assert!(mb.is_intra());
+            assert_eq!(r.bit_pos(), 5, "{structure:?}");
+            assert_eq!(mb.dct_type, dct_type, "{structure:?}");
+            assert_eq!(mb.field_select[0], field_select, "{structure:?}");
+        }
     }
 }

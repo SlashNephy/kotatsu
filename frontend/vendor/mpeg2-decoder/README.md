@@ -9,6 +9,7 @@ PES を 1 つずつ渡すと、ピクチャに分けてデコードし、表示�
 
 ヘッダーの解析とデコードの処理（`src/bitreader.rs`と`src/mpeg2/`）とテストの映像（`testdata/`）は、[otya128/mpeg2toh264](https://github.com/otya128/mpeg2toh264)のフォークのsoraneoumi/mpeg2toh264から取り込みました（commit [`ee8e1da`](https://github.com/tsukumijima/mpeg2toh264/commit/ee8e1da59d76f17fc540a9440ceb0e83bddfa02d)、MIT）。
 フォークのリポジトリは見られなくなったので、上流は追わず、ここのソースを直接修正します。
+取り込んだ後に、動きベクトルを持つイントラのマクロブロック（`concealment_motion_vectors`）の読み方と、壊れたスライスで後回しにしたマクロブロックの扱いを修正しました。
 ピクチャへの分割と PTS の対応付け（`src/access_unit.rs`）、ストリームのデコード（`src/video.rs`）、JavaScript の API（`src/bindings.rs`）は、Kotatsu で書いたものです。
 
 ## ビルド

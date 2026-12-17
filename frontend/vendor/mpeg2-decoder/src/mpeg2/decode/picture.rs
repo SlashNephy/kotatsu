@@ -438,6 +438,7 @@ impl Work {
                     }
                 }
                 cell.coded = 0;
+                cell.complete = false;
                 cell.mb = mb.clone();
                 for index in 0..6 {
                     if mb.is_coded(index) {
@@ -1618,6 +1619,58 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// A macroblock kept for later is as good as the last slice that coded
+    /// it: one that failed part way leaves nothing to reconstruct.
+    #[test]
+    fn a_kept_macroblock_that_fails_when_coded_again_is_not_whole() {
+        let data = include_bytes!("../../../testdata/i_only.m2v");
+        let picture = crate::mpeg2::headers::parse_elementary_stream(data)
+            .expect("parses")
+            .remove(0);
+        let syntax = Syntax::new(&picture);
+        let params = params(PictureType::I, None, false, true);
+        let references = References {
+            past: None,
+            future: None,
+        };
+        let mut target = noise_frame(&mut Random(13));
+        let mut work = Work::new();
+        work.done.resize(params.mb_width * params.mb_rows, false);
+        // In the row after the one the slice is of.
+        let mut mb = Macroblock::empty(params.mb_width, 1);
+        mb.flags = crate::mpeg2::constants::mb_flag::INTRA;
+        mb.cbp = 0x3f;
+        // Six blocks of a zero DC size (100 for luma, 00 for chroma) and an
+        // end of block (10), then zeros, which are no code at all.
+        let coded = [
+            0b1001_0100,
+            0b1010_0101,
+            0b0010_0010,
+            0b0010_0000,
+            0,
+            0,
+            0,
+            0,
+        ];
+        for (bits, whole) in [(&coded[..], true), (&[0; 8][..], false)] {
+            let mut state = SliceState::new(&picture, &picture.slices[0]);
+            let result = work.place(
+                &mut BitReader::new(bits),
+                &syntax,
+                &mut state,
+                &params,
+                references,
+                &mut target,
+                0,
+                &mb,
+                &mut 0,
+            );
+            assert_eq!(result.is_ok(), whole);
+            assert_eq!(work.deferred.len(), 1);
+            assert_eq!(work.deferred[0].complete, whole);
         }
     }
 }
