@@ -322,9 +322,16 @@ func (s *streamer) write(ctx context.Context, w io.Writer, tl timeline, pieces [
 	var last *segment
 	var end int64
 	for {
-		var err error
-		if last, end, err = s.serve(ctx, w, tl, pieces, last, end); err != nil {
+		pieces = withoutUnstarted(pieces)
+		served, servedEnd, err := s.serve(ctx, w, tl, pieces, last, end)
+		switch {
+		case errors.Is(err, os.ErrNotExist) && served == last && unstarted(pieces[0].segment):
+			// 開く前に、何も書かれないまま消えた。何も流さずに、その後に始まったセグメントを探す。
+			last, end = pieces[0].segment, 0
+		case err != nil:
 			return err
+		default:
+			last, end = served, servedEnd
 		}
 		pieces = []*piece{}
 		inProgress, err := tl.inProgress(ctx)
@@ -351,6 +358,25 @@ func (s *streamer) write(ctx context.Context, w io.Writer, tl timeline, pieces [
 		}
 		pieces = next
 	}
+}
+
+// unstarted は、並びを読んだ時点で、seg が書き始めたばかり (インデックスがない) だったかどうか。
+// 前のセグメントの続き (continues) は、区切りだけ替えて書き続けたものなので、何も書かれないまま消えることはない。
+func unstarted(seg *segment) bool {
+	return seg.open && !seg.continues && len(seg.index) == 0
+}
+
+// withoutUnstarted は、2 つ目から後の、書き始めたばかりのセグメントを、その後ろごと pieces から外す。
+// mikan は、何も書かずに閉じたセグメントを消し、次のセグメントに同じ名前を使うので、前のセグメントを流し終えたときには、
+// 別のセグメントのファイルになっていることがある。外したセグメントは、前のセグメントを流し終えたときに following が探し直す。
+func withoutUnstarted(pieces []*piece) []*piece {
+	for i := 1; i < len(pieces); i++ {
+		if unstarted(pieces[i].segment) {
+			return pieces[:i]
+		}
+	}
+
+	return pieces
 }
 
 // serve は、pieces を順に流し、最後に流したセグメントと、そのセグメントの流し終えた位置を返す。
@@ -411,6 +437,8 @@ func joinedOf(ctx context.Context, tl timeline, segmentID uuid.UUID) (*segment, 
 //
 // 流している間にセグメントをつないだら、つないだファイルの、流し終えた位置 end に当たるところから続けて流す (#2398)。
 // 流し終えたセグメントの行が消えたときと、最初のセグメントの、つなぐ前の小さいファイルを流し終えたときである。
+//
+// last が何も書かれないまま消えていれば、mikan がつなぎ直しているので、その後に始まったセグメントへ進む。
 func (s *streamer) following(ctx context.Context, tl timeline, last *segment, end int64, inProgress bool) ([]*piece, bool, error) {
 	loadCtx, cancel := context.WithTimeout(ctx, database.FallbackQueryTimeout)
 	defer cancel()
@@ -427,10 +455,16 @@ func (s *streamer) following(ctx context.Context, tl timeline, last *segment, en
 	}
 	if position < 0 {
 		// 流していたセグメントの行が消えたら、録画を消したので、流すのをやめる。
-		return nil, false, ErrNoSegment
+		if end > 0 {
+			return nil, false, ErrNoSegment
+		}
+		position = lastBefore(segments, last.startedAt)
 	}
 	pieces := trim(segments[position+1:])
-	lastIndex := segments[position].index
+	lastIndex := []ts.IndexEntry{}
+	if position >= 0 {
+		lastIndex = segments[position].index
+	}
 	if len(pieces) == 0 || len(lastIndex) == 0 || pieces[0].segment.continues {
 		return pieces, false, nil
 	}
@@ -461,6 +495,18 @@ func (s *streamer) following(ctx context.Context, tl timeline, last *segment, en
 
 	// セグメント全体が、流し終えた区間と重なっている。
 	return pieces[1:], false, nil
+}
+
+// lastBefore は、始まりの順に並べた segments のうち、at より前に始まった最後のセグメントの添え字を返す。なければ -1 を返す。
+func lastBefore(segments []*segment, at time.Time) int {
+	position := -1
+	for i, seg := range segments {
+		if seg.startedAt.Before(at) {
+			position = i
+		}
+	}
+
+	return position
 }
 
 // replacedByJoin は、流し終えたセグメント last が、セグメントをつないで置き換わったかもしれないかを返す (#2398)。

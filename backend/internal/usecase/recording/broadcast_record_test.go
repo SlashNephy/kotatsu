@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -524,6 +525,227 @@ func TestRecorderFollowsBroadcastAcrossReconnect(t *testing.T) {
 			assert.Equal(t, string(domain.RecordingStateRecording), got.state)
 			stop(errStopForTest)
 			assert.ErrorIs(t, wait(t, done), errStopForTest)
+		})
+	}
+}
+
+// stalledStream は、最初に開いたときだけ data を流し、stall を閉じると切る。その後は、開いても何も送らずにすぐ閉じる。
+// チューナーサーバーが、ストリームを開いても何も送らずに閉じ続けるときに使う。
+type stalledStream struct {
+	data    []byte
+	opened  atomic.Int32
+	drained chan struct{}
+	stall   chan struct{}
+	// more は、切る前に、data の後に続けて流す分。nil なら流さない。
+	more chan []byte
+	// hangs は、2 回目から開いたストリームを、何も送らないまま閉じないかどうか。
+	hangs bool
+}
+
+func newStalledStream(data []byte) *stalledStream {
+	return &stalledStream{
+		data: data, opened: atomic.Int32{}, drained: make(chan struct{}, 1), stall: make(chan struct{}), more: nil, hangs: false,
+	}
+}
+
+func (s *stalledStream) OpenServiceStream(ctx context.Context, _ int64, _ *tunerserver.StreamOptions) (io.ReadCloser, error) {
+	opened := s.opened.Add(1)
+	if opened > 1 && !s.hangs {
+		return io.NopCloser(bytes.NewReader(nil)), nil
+	}
+	reader, writer := io.Pipe()
+	if opened > 1 {
+		return reader, nil
+	}
+	go func() {
+		// io.Pipe の Write は、読む側がすべて読むまで戻らない。
+		if _, err := writer.Write(s.data); err == nil {
+			s.drained <- struct{}{}
+		}
+		for {
+			select {
+			case more := <-s.more:
+				_, _ = writer.Write(more)
+			case <-s.stall:
+				_ = writer.Close()
+
+				return
+			case <-ctx.Done():
+				_ = writer.CloseWithError(ctx.Err())
+
+				return
+			}
+		}
+	}()
+
+	return reader, nil
+}
+
+var _ recording.StreamOpener = new(stalledStream)
+
+// TestRecorderStopsExtendingWhenStreamStalls は、予約した番組が放送中のまま、チューナーサーバーがストリームを開いても
+// 何も送らなくなったとき、何も書けなかったセグメントを残さず、予定の終わりから延ばす単位 (5 分) で止めることを確認する。
+// 最後に読んだ EIT[p/f] のまま延ばし続けると、上限 (3 時間) まで開き直し続け、そのたびに空のファイルが残っていた。
+func TestRecorderStopsExtendingWhenStreamStalls(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	reservationID := f.reserve(t, 0)
+	cc := byte(0)
+	stream := newStalledStream(eitPFPacketsFrom(&cc, 0x0400, 6, 7))
+	recorder, dir := f.newRecorder(t, stream, nil)
+	_, done := f.session(t, recorder, reservationID)
+
+	f.clock.Advance(plannedStart().Sub(f.clock.Now()))
+	select {
+	case <-stream.drained:
+	case <-time.After(waitTimeout):
+		require.FailNow(t, "the recorder did not read the stream")
+	}
+	require.Eventually(t, func() bool {
+		started, _ := f.broadcastTimes(t, reservationID)
+
+		return started != nil
+	}, waitTimeout, 10*time.Millisecond)
+
+	// 予定の終わりの前に、何も送らなくなる。開き直しても、すぐに閉じる。
+	plannedEnd := programStart().Add(30*time.Minute + domain.DefaultMarginSeconds*time.Second)
+	f.clock.Advance(plannedEnd.Add(-time.Minute).Sub(f.clock.Now()))
+	close(stream.stall)
+	require.Eventually(t, func() bool { return stream.opened.Load() >= 5 }, waitTimeout, 10*time.Millisecond)
+
+	// 予定の終わりを過ぎても、延ばす単位の間は、つなぎ直せば延長に追従できるよう、開き直し続ける。
+	f.clock.Advance(plannedEnd.Add(recording.ExtensionStep - time.Minute).Sub(f.clock.Now()))
+	select {
+	case err := <-done:
+		require.FailNow(t, "the recording stopped before the extension step passed", "%v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	// 予定の終わりから延ばす単位が過ぎても EIT[p/f] が届かなければ、止める。
+	f.clock.Advance(recording.ExtensionStep)
+	require.NoError(t, wait(t, done))
+
+	// 何も書けなかったセグメントは、記録もファイルも残さない。
+	segments := 0
+	for _, file := range f.files(t, reservationID) {
+		if file.kind == kindSegment {
+			segments++
+			assert.Positive(t, file.size, "an empty segment remains: %s", file.path)
+		}
+	}
+	assert.Equal(t, 1, segments)
+	require.NoError(t, filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		assert.Positive(t, info.Size(), "an empty file remains: %s", path)
+
+		return nil
+	}))
+}
+
+// TestRecorderDecidesTrailingGapWhenStreamStalls は、ストリームが届かないまま延ばして止めた録画で、番組を最後まで録れていれば、
+// 延長に備えて待った分を途切れた区間にせず、録画履歴にも記録することを確認する。番組の終わりの前に切れたか、延長していたと
+// 分かるときは、録れなかった区間を残す。
+func TestRecorderDecidesTrailingGapWhenStreamStalls(t *testing.T) {
+	t.Parallel()
+
+	programEnd := programStart().Add(30 * time.Minute)
+	plannedEnd := programEnd.Add(domain.DefaultMarginSeconds * time.Second)
+	type gap struct {
+		From time.Time `json:"from"`
+		To   time.Time `json:"to"`
+	}
+	tests := []struct {
+		name string
+		// onAirAt は、開始の後に、予約した番組が放送中の EIT[p/f] をもう一度流す時刻。nil なら流さない。
+		onAirAt *time.Time
+		cutAt   time.Time
+		// hangs は、切れた後に開き直したストリームが、何も流さず、閉じもしないかどうか。false なら、開いてもすぐに閉じる。
+		hangs     bool
+		wantState domain.RecordingState
+		wantGaps  []gap
+		wantUntil time.Time
+	}{
+		{
+			name: "番組の終わりの直後に切れたら、最後まで録れている", onAirAt: nil, cutAt: programEnd.Add(10 * time.Second), hangs: false,
+			wantState: domain.RecordingStateCompleted, wantGaps: []gap{}, wantUntil: programEnd.Add(10 * time.Second),
+		},
+		{
+			name: "番組の終わりの前に切れたら、番組の終わりまでが途切れている", onAirAt: nil, cutAt: programEnd.Add(-10 * time.Minute), hangs: false,
+			wantState: domain.RecordingStatePartial, wantGaps: []gap{{From: programEnd.Add(-10 * time.Minute), To: programEnd}}, wantUntil: programEnd,
+		},
+		{
+			name: "開き直したストリームが無応答のまま終わっても、途切れた区間を残す", onAirAt: nil, cutAt: programEnd.Add(-10 * time.Minute), hangs: true,
+			wantState: domain.RecordingStatePartial, wantGaps: []gap{{From: programEnd.Add(-10 * time.Minute), To: programEnd}}, wantUntil: programEnd,
+		},
+		{
+			name:    "予定の終わりの後も放送中だったら、延長した分が途切れている",
+			onAirAt: new(plannedEnd.Add(time.Minute)), cutAt: plannedEnd.Add(2 * time.Minute), hangs: false,
+			wantState: domain.RecordingStatePartial,
+			wantGaps:  []gap{{From: plannedEnd.Add(2 * time.Minute), To: plannedEnd.Add(time.Hour)}}, wantUntil: plannedEnd.Add(time.Hour),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			reservationID := f.reserve(t, 0)
+			cc := byte(0)
+			stream := newStalledStream(eitPFPacketsFrom(&cc, 0x0400, 6, 7))
+			stream.hangs = tt.hangs
+			if tt.onAirAt != nil {
+				stream.more = make(chan []byte)
+			}
+			recorder, _ := f.newRecorder(t, stream, nil)
+			_, done := f.session(t, recorder, reservationID)
+			f.clock.Advance(plannedStart().Sub(f.clock.Now()))
+			require.Eventually(t, func() bool {
+				started, _ := f.broadcastTimes(t, reservationID)
+
+				return started != nil
+			}, waitTimeout, 10*time.Millisecond)
+
+			if tt.onAirAt != nil {
+				f.clock.Advance(tt.onAirAt.Sub(f.clock.Now()))
+				stream.more <- eitPFPacketsFrom(&cc, 0x0400, 6, 7)
+				// 届いた EIT[p/f] を、延長に数えるまで待つ。
+				time.Sleep(200 * time.Millisecond)
+			}
+			f.clock.Advance(tt.cutAt.Sub(f.clock.Now()))
+			close(stream.stall)
+			require.Eventually(t, func() bool { return stream.opened.Load() >= 2 }, waitTimeout, 10*time.Millisecond)
+			// 開き直したストリームでセグメントを作り終えるまで待つ。
+			time.Sleep(200 * time.Millisecond)
+			f.clock.Advance(plannedEnd.Add(time.Hour).Sub(f.clock.Now()))
+			require.NoError(t, wait(t, done))
+
+			var state string
+			var encoded []byte
+			var until time.Time
+			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT state, gaps, recorded_until FROM recordings WHERE reservation_id = $1", reservationID).
+				Scan(&state, &encoded, &until))
+			gaps := []gap{}
+			require.NoError(t, json.Unmarshal(encoded, &gaps))
+			assert.Equal(t, string(tt.wantState), state)
+			require.Len(t, gaps, len(tt.wantGaps))
+			for i := range gaps {
+				assert.WithinDuration(t, tt.wantGaps[i].From, gaps[i].From, 0)
+				assert.WithinDuration(t, tt.wantGaps[i].To, gaps[i].To, 0)
+			}
+			assert.WithinDuration(t, tt.wantUntil, until, 0)
+			wantHistory := 0
+			if tt.wantState == domain.RecordingStateCompleted {
+				wantHistory = 1
+			}
+			assert.Equal(t, wantHistory, f.historyCount(t))
+			assert.Equal(t, 1, f.segments(t, reservationID))
 		})
 	}
 }

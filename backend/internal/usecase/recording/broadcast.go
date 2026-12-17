@@ -27,6 +27,10 @@ type broadcastTracker struct {
 	present *uint16
 	// emptySince は、放送中のセクションに番組がなくなった時刻。番組があれば nil。
 	emptySince *time.Time
+	// sections と readAt は、最後に読んだ EIT[p/f] のセクションの数と、それが増えたのを見た時刻。
+	// ストリームが切れても、パーサーは最後に読んだ状態を返し続けるので、届き続けているかは、セクションの数が増えたかで見る。
+	sections int
+	readAt   time.Time
 }
 
 // broadcastChange は、update で変わったこと。
@@ -39,7 +43,10 @@ type broadcastChange struct {
 }
 
 func newBroadcastTracker(eventID uint16) *broadcastTracker {
-	return &broadcastTracker{eventID: eventID, observed: false, startedAt: nil, endedAt: nil, following: false, present: nil, emptySince: nil}
+	return &broadcastTracker{
+		eventID: eventID, observed: false, startedAt: nil, endedAt: nil, following: false, present: nil, emptySince: nil,
+		sections: 0, readAt: time.Time{},
+	}
 }
 
 // update は、今読んだ EIT[p/f] pf (nil ならまだ読んでいない) で、放送の状態を進める。
@@ -47,6 +54,12 @@ func (b *broadcastTracker) update(pf *ts.PresentFollowing, now time.Time) broadc
 	change := broadcastChange{started: false, ended: false, resumed: false}
 	if pf == nil || !pf.PresentSeen {
 		return change
+	}
+	// つなぎ直すとパーサーを作り直すので、セクションの数は減ることもある。数が同じなら、届いていないとみなす。
+	// 作り直したパーサーが、たまたま同じ数を返したときは、次に読んだときに届いたと分かるので、遅れは小さい。
+	if pf.Sections != b.sections {
+		b.sections = pf.Sections
+		b.readAt = now
 	}
 	// 放送中が空になったら、emptyPresentGrace の間は、前に読んだ状態のまま保留する (#637)。
 	changedAt := now
@@ -93,10 +106,18 @@ func (b *broadcastTracker) leftAir() bool {
 	return b != nil && b.endedAt != nil
 }
 
+// stalledBy は、予約した番組が放送中のまま、EIT[p/f] が at より後に一度も届いていないかどうか。
+// b が nil (EIT[p/f] で追わない録画) なら false。割り込まれて次の番組で待っている間は、番組が終わっていないので false。
+func (b *broadcastTracker) stalledBy(at time.Time) bool {
+	return b != nil && b.startedAt != nil && b.endedAt == nil && !b.following && !b.readAt.After(at)
+}
+
 // end は、EPG から決めた録画の終わり planned を、放送の状態で決め直す。notBroadcast は、予約した番組が放送されなかったかどうか。
 //   - 放送が終わったら (放送中が別の番組に切り替わったら)、後ろのマージン margin を録って止める。ただし、予定の終わり planned までは録る。
 //     割り込みの間に予約した番組が次の番組にも出ず、戻ってくるかが分からないときも、予定の終わりまでに戻れば続きを録れるようにする (#636)
 //   - 予定の終わりを過ぎても、予約した番組が放送中か、次の番組 (繰り下げ) なら、step ずつ延ばす。延ばすのは limit まで
+//   - 放送中で延ばすのは、EIT[p/f] を最後に読んだ時刻 (予定の終わりより前なら、予定の終わり) から step までにする。
+//     チューナーサーバーがデータを送らなくなると、最後に読んだ放送中のまま、上限までつなぎ直し続けてしまうからである
 //   - 次の番組のまま limit に来たら、放送されなかったとして、limit で止める (#640)
 //   - 予定の終わりまでに、放送中にも次の番組にも出てこなければ、放送されなかったとして、予定の終わりで止める
 func (b *broadcastTracker) end(planned, now time.Time, margin, step time.Duration, limit time.Time) (time.Time, bool) {
@@ -108,7 +129,12 @@ func (b *broadcastTracker) end(planned, now time.Time, margin, step time.Duratio
 	}
 	onAir := b.startedAt != nil
 	if (onAir || b.following) && !now.Before(planned) {
-		return minTime(now.Add(step), limit), !onAir && !now.Before(limit)
+		until := now.Add(step)
+		if onAir {
+			until = minTime(until, maxTime(b.readAt, planned).Add(step))
+		}
+
+		return minTime(until, limit), !onAir && !now.Before(limit)
 	}
 
 	return planned, !onAir && !now.Before(planned)

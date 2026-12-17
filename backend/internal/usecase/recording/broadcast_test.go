@@ -16,10 +16,22 @@ func TestBroadcastTracker(t *testing.T) {
 	t.Parallel()
 
 	at := func(hour, minute int) time.Time { return time.Date(2026, 10, 15, hour, minute, 0, 0, time.UTC) }
+	// sections は、読んだセクションの数。読むたびに増やし、EIT[p/f] が届き続けているとみなす。
+	sections := 0
 	pf := func(present, following *uint16) *ts.PresentFollowing {
-		return &ts.PresentFollowing{Present: present, Following: following, PresentSeen: true, FollowingSeen: true}
+		sections++
+
+		return &ts.PresentFollowing{Present: present, Following: following, PresentSeen: true, FollowingSeen: true, Sections: sections}
+	}
+	// again は、pf を、セクションの数を増やさずに返す。ストリームが切れて、パーサーが最後に読んだ状態を返し続けるときに使う。
+	again := func(pf *ts.PresentFollowing) *ts.PresentFollowing {
+		copied := *pf
+
+		return &copied
 	}
 	ours, other, next := new(uint16(100)), new(uint16(200)), new(uint16(300))
+	// lastRead は、延長中に最後に読んだ EIT[p/f]。
+	lastRead := pf(ours, next)
 	type step struct {
 		now *time.Time
 		pf  *ts.PresentFollowing
@@ -91,6 +103,7 @@ func TestBroadcastTracker(t *testing.T) {
 				{now: new(at(12, 0)), pf: pf(ours, next)},
 				{now: new(at(12, 40)), pf: pf(nil, next)},
 				{now: new(at(12, 40).Add(5 * time.Second)), pf: pf(ours, next)},
+				{now: new(at(12, 41)), pf: pf(ours, next)},
 			},
 			now: at(12, 41), wantEnd: at(12, 46), wantStarted: true,
 		},
@@ -115,13 +128,42 @@ func TestBroadcastTracker(t *testing.T) {
 		},
 		{
 			name:  "予定の終わりを過ぎても放送中なら、延ばす (延長)",
-			steps: []step{{now: new(at(12, 0)), pf: pf(ours, next)}},
+			steps: []step{{now: new(at(12, 0)), pf: pf(ours, next)}, {now: new(at(12, 31)), pf: pf(ours, next)}},
 			now:   at(12, 31), wantEnd: at(12, 36), wantStarted: true,
 		},
 		{
 			name:  "延ばすのは上限まで",
-			steps: []step{{now: new(at(12, 0)), pf: pf(ours, next)}},
+			steps: []step{{now: new(at(12, 0)), pf: pf(ours, next)}, {now: new(at(15, 28)), pf: pf(ours, next)}},
 			now:   at(15, 28), wantEnd: limit, wantStarted: true,
+		},
+		{
+			// 予定の終わりの間際に切れても、つなぎ直して EIT[p/f] を読めれば延長に追従できるよう、予定の終わりから step は待つ。
+			name:  "予定の終わりの前から EIT[p/f] が届かなくても、予定の終わりから延ばす単位の分は延ばす",
+			steps: []step{{now: new(at(12, 0)), pf: pf(ours, next)}},
+			now:   at(12, 31), wantEnd: at(12, 35), wantStarted: true,
+		},
+		{
+			name:  "予定の終わりの前から EIT[p/f] が届かないまま、予定の終わりから延ばす単位を過ぎたら、止める",
+			steps: []step{{now: new(at(12, 0)), pf: pf(ours, next)}},
+			now:   at(12, 35), wantEnd: at(12, 35), wantStarted: true,
+		},
+		{
+			name: "延長中に EIT[p/f] が届かなくなったら、最後に読んでから延ばす単位の分で止める",
+			steps: []step{
+				{now: new(at(12, 0)), pf: pf(ours, next)},
+				{now: new(at(13, 0)), pf: pf(ours, next)},
+			},
+			now: at(13, 3), wantEnd: at(13, 5), wantStarted: true,
+		},
+		{
+			// ストリームが切れても、パーサーは最後に読んだ状態を返し続ける。セクションの数が増えなければ、届いたとはしない。
+			name: "セクションの数が増えないまま読み直しても、届いたとはしない",
+			steps: []step{
+				{now: new(at(12, 0)), pf: pf(ours, next)},
+				{now: new(at(13, 0)), pf: lastRead},
+				{now: new(at(13, 3)), pf: again(lastRead)},
+			},
+			now: at(13, 4), wantEnd: at(13, 5), wantStarted: true,
 		},
 		{
 			name:  "予定の開始を過ぎても次の番組なら、待つ (繰り下げ)",
@@ -140,7 +182,7 @@ func TestBroadcastTracker(t *testing.T) {
 		},
 		{
 			name:  "延長して放送中のまま上限に来ても、放送されなかったとはしない",
-			steps: []step{{now: new(at(12, 0)), pf: pf(ours, next)}},
+			steps: []step{{now: new(at(12, 0)), pf: pf(ours, next)}, {now: new(limit), pf: pf(ours, next)}},
 			now:   limit, wantEnd: limit, wantStarted: true,
 		},
 		{

@@ -61,6 +61,9 @@ type PresentFollowing struct {
 	// PresentSeen と FollowingSeen は、それぞれのセクションを一度でも読んだかどうか。
 	PresentSeen   bool
 	FollowingSeen bool
+	// Sections は、放送中と次の番組のセクションを読んだ数。同じ内容のセクションも数える。
+	// 前に読んだときから増えたかで、EIT[p/f] が届き続けているかが分かる。
+	Sections int
 }
 
 // eitTable は、EIT[p/f] の放送中の番組から、音声の構成を集め、サービスごとの放送中と次の番組と、その番組の情報を追う。
@@ -153,9 +156,10 @@ func (t *eitTable) handle(section []byte) {
 	sectionNumber := section[6]
 	pf := t.pf[header.tableIDExtension]
 	if pf == nil {
-		pf = &PresentFollowing{Present: nil, Following: nil, PresentSeen: false, FollowingSeen: false}
+		pf = &PresentFollowing{Present: nil, Following: nil, PresentSeen: false, FollowingSeen: false, Sections: 0}
 		t.pf[header.tableIDExtension] = pf
 	}
+	pf.Sections++
 	if len(body) < eitEventsOffset+eitEventHeaderLength {
 		// 番組のないセクション (次の番組が決まっていないなど)。
 		if len(body) >= eitEventsOffset {
