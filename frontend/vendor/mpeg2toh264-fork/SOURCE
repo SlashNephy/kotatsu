@@ -1,7 +1,0 @@
-# 評価のために並べる mpeg2toh264 のフォーク (#2287) のプレイヤーを、どの commit からビルドするか (設計書 7.2)。
-# 変えたら、mise run //frontend:mpeg2toh264-fork でビルドし直す。CI は、ビルドし直したものとの差分がないことを確認する。
-# wasm-bindgen のバージョンは、この commit の Cargo.lock の wasm-bindgen と揃える (mise.mpeg2toh264.toml)。
-# フォークのリポジトリ (soraneoumi/mpeg2toh264) は GitHub で見られなくなった。commit はフォーク元のネットワークに残っているので、
-# フォーク元 (tsukumijima/mpeg2toh264) から取得する。追う上流がないので、Renovate では更新しない。
-repository=https://github.com/tsukumijima/mpeg2toh264
-commit=ee8e1da59d76f17fc540a9440ceb0e83bddfa02d

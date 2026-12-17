@@ -14,8 +14,6 @@
     "@mantine/core": "9.9.1",
     "@mantine/hooks": "9.9.1",
     "@mantine/notifications": "9.9.1",
-    "@mpeg2toh264-fork/player": "workspace:*",
-    "@mpeg2toh264-fork/yadif": "workspace:*",
     "@mpeg2toh264/player": "workspace:*",
     "@mpeg2toh264/yadif": "workspace:*",
     "@simplewebauthn/browser": "14.2.0",
