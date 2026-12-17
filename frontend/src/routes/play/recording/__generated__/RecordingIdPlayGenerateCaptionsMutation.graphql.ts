@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<1df2715d875e9507a923afc656febd4b>>
+ * @generated SignedSource<<85ee37778cec9454b970310e663f612b>>
  * @relayHash 7f530df792433676132845782143843d
  * @lightSyntaxTransform
  */
@@ -63,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "7f530df792433676132845782143843d",
     "id": "65bdb4a2934b290692ab67524de8915251045132ac1ce619ee5fb3e8314a357f",
     "metadata": {},
     "name": "RecordingIdPlayGenerateCaptionsMutation",
     "operationKind": "mutation",
-    "text": "mutation RecordingIdPlayGenerateCaptionsMutation(\n  $id: ID!\n) {\n  generateRecordingCaptions(id: $id)\n}\n"
+    "text": null
   }
 };
 })();

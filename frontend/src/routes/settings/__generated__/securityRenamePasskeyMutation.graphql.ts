@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<011e490302d68d03e323ea10aabe6df8>>
+ * @generated SignedSource<<4146df05c9f51ea9126a428ee09b9cae>>
  * @relayHash f160936820016fa9ae32c5366df5ae39
  * @lightSyntaxTransform
  */
@@ -95,12 +95,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "f160936820016fa9ae32c5366df5ae39",
     "id": "6c5309a6148f04178b0740224bf7dc53cd33c2b06d58a7a5c02f8b791d04961d",
     "metadata": {},
     "name": "securityRenamePasskeyMutation",
     "operationKind": "mutation",
-    "text": "mutation securityRenamePasskeyMutation(\n  $id: ID!\n  $name: String!\n) {\n  renamePasskey(id: $id, name: $name) {\n    id\n    name\n  }\n}\n"
+    "text": null
   }
 };
 })();

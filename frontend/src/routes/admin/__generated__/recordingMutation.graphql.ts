@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<7a9eaf9255419be232d9d83533c3c4dd>>
+ * @generated SignedSource<<f20acb4b147f4fd0b13824ab49885bcc>>
  * @relayHash a5d1370502abba6e0d0d020c99490889
  * @lightSyntaxTransform
  */
@@ -147,12 +147,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "a5d1370502abba6e0d0d020c99490889",
     "id": "c56038d40ba8c39cdc11268dcdf54ef348ba2d460da8c8101cc78e09e37bd526",
     "metadata": {},
     "name": "recordingMutation",
     "operationKind": "mutation",
-    "text": "mutation recordingMutation(\n  $input: SystemSettingsInput!\n) {\n  updateSystemSettings(input: $input) {\n    updatedAt\n  }\n}\n"
+    "text": null
   }
 };
 })();

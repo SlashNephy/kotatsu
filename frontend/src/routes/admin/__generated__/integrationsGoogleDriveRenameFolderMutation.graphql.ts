@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<9c68460de8284bd5f733a4a92a4be07b>>
+ * @generated SignedSource<<7b77114362c66a1f7be7740bd046255f>>
  * @relayHash 6ea088ff10b63c6f4c88362b99c07916
  * @lightSyntaxTransform
  */
@@ -100,12 +100,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "6ea088ff10b63c6f4c88362b99c07916",
     "id": "570cf4b9fa6767e46c588083f0d8f9447813f562735324bee973e5e036e17fd4",
     "metadata": {},
     "name": "integrationsGoogleDriveRenameFolderMutation",
     "operationKind": "mutation",
-    "text": "mutation integrationsGoogleDriveRenameFolderMutation(\n  $id: String!\n  $libraryName: String!\n) {\n  renameGoogleDriveFolder(id: $id, libraryName: $libraryName) {\n    folders {\n      id\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

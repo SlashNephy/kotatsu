@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<2da62ac1ff2d2e863de03b1b739d67bb>>
+ * @generated SignedSource<<3ddc9b7ab0d9dc6f30482f65c2174fff>>
  * @relayHash a9adba040604763bb63da0da352a5464
  * @lightSyntaxTransform
  */
@@ -179,12 +179,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "a9adba040604763bb63da0da352a5464",
     "id": "3c3244c2ac41e141122a8ca5ccb85194e58c1966c8770f9a82849fc71f120ca6",
     "metadata": {},
     "name": "searchViewerQuery",
     "operationKind": "query",
-    "text": "query searchViewerQuery {\n  viewer {\n    role\n    id\n  }\n  channelTypes {\n    type\n    displayName\n    hasServices\n  }\n  services {\n    id\n    name\n    logoUrl\n    serviceId\n    channelType {\n      displayName\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

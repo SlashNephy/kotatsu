@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<77c763becfea61cde98f3f8c7892e339>>
+ * @generated SignedSource<<ad7eb5246017ed4ae4265a88e0a641dc>>
  * @relayHash b6ffca7b55c64f34e6817a855ab0e5d4
  * @lightSyntaxTransform
  */
@@ -164,12 +164,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "b6ffca7b55c64f34e6817a855ab0e5d4",
     "id": "5d5a44388e112229f53089bd73b77c62794fd94317bd9efcf20e2a0a0ca4c43e",
     "metadata": {},
     "name": "UserMenuQuery",
     "operationKind": "query",
-    "text": "query UserMenuQuery {\n  viewer {\n    displayName\n    username\n    avatarUrl\n    id\n  }\n  version {\n    version\n    revision\n    modified\n    latestRelease {\n      version\n      url\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

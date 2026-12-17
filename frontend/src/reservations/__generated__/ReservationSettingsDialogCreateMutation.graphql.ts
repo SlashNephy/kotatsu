@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<443b52c435db3561116c9694842ea5df>>
+ * @generated SignedSource<<3a428514784d3e2c92fd800bb8ec6d7c>>
  * @relayHash 4ee198828308d918fd32ca660abadc26
  * @lightSyntaxTransform
  */
@@ -299,12 +299,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "4ee198828308d918fd32ca660abadc26",
     "id": "eb6f86b9643221b223a8387b23348b15c79a4f0a08a78b94c83d9f35fea86141",
     "metadata": {},
     "name": "ReservationSettingsDialogCreateMutation",
     "operationKind": "mutation",
-    "text": "mutation ReservationSettingsDialogCreateMutation(\n  $program: ID!\n  $settings: RecordingSettingsOverridesInput!\n  $followEventRelay: Boolean!\n) {\n  createProgramReservation(input: {program: $program, settings: $settings, followEventRelay: $followEventRelay}) {\n    id\n    enabled\n    kind\n    assignment {\n      state\n      plannedStartAt\n      plannedEndAt\n      ...ReservationPeers_assignment\n    }\n    rules {\n      id\n      name\n    }\n  }\n}\n\nfragment ReservationPeers_assignment on ReservationAssignment {\n  peers {\n    id\n    name\n    kind\n    startAt\n    service {\n      name\n      channelType {\n        type\n      }\n      id\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

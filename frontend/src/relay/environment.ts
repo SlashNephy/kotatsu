@@ -1,4 +1,4 @@
-import { createClient } from 'graphql-sse';
+import { createClient, type RequestParams } from 'graphql-sse';
 import {
   Environment,
   Network,
@@ -10,6 +10,7 @@ import {
   type SubscribeFunction,
 } from 'relay-runtime';
 
+import { notifyClientOutdated } from './clientOutdated';
 import { retryDelayMs, serverConnections } from './connection';
 import { GraphQLRequestError } from './requestError';
 import { isTransientStatus } from './transient';
@@ -97,6 +98,7 @@ function isJSONResponse(response: Response): boolean {
 }
 
 // requestErrorOf は、GraphQL の処理に入る前に拒否された応答 (401 など) や、JSON でない応答を、エラーコードを持つ GraphQLRequestError にする。
+// 画面のバージョンが古くて拒否されたとき (CLIENT_OUTDATED) は、再読み込みするよう通知する (#2864)。
 async function requestErrorOf(response: Response): Promise<GraphQLRequestError> {
   if (!isJSONResponse(response)) {
     return new GraphQLRequestError(
@@ -107,6 +109,9 @@ async function requestErrorOf(response: Response): Promise<GraphQLRequestError> 
   }
   const body = (await response.json()) as ErrorBody;
   const first = body.errors?.[0];
+  if (first?.extensions?.code === 'CLIENT_OUTDATED') {
+    notifyClientOutdated();
+  }
 
   return new GraphQLRequestError(
     first?.message ?? `HTTP ${response.status}`,
@@ -118,7 +123,7 @@ async function requestErrorOf(response: Response): Promise<GraphQLRequestError> 
 // unavailableStatus は、DB が止まっていて答えられなかった query のエラーに付けるステータス。
 const unavailableStatus = 503;
 
-// fetchQuery は、query と mutation を POST の JSON で送る。
+// fetchQuery は、query と mutation の ID (documentId) を、POST の JSON で送る。サーバーは本文を受け付けない (設計書 9.1、#2864)。
 // tenban は、CSRF を防ぐため、GET と JSON でない POST を受け付けない (設計書 9.5)。
 // GraphQL の処理の中で起きたエラーは 200 で返り、Relay がエラーとして扱う。
 // それより前に拒否されたもの (401 など) と、JSON でない応答は、エラーコードを持つ GraphQLRequestError にする。
@@ -134,7 +139,7 @@ export const fetchQuery: FetchFunction = async (
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ query: operation.text, variables }),
+    body: JSON.stringify({ documentId: operation.id, variables }),
   });
   if (!response.ok || !isJSONResponse(response)) {
     throw await requestErrorOf(response);
@@ -202,7 +207,8 @@ export const subscribe = ((operation, variables) =>
     });
     const start = () => {
       dispose = client.subscribe(
-        { query: operation.text ?? '', variables },
+        // graphql-sse は、渡したものをそのまま JSON で送る。サーバーは query のあるリクエストを拒否するので、query を渡さない。
+        { documentId: operation.id, variables } as unknown as RequestParams,
         {
           next: (value) => {
             restarts = 0;

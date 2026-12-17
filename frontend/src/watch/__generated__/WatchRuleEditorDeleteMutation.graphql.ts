@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<4ffa647eb7f6d4890ee5287c940f5425>>
+ * @generated SignedSource<<eb71ba7491edf397aeffcadf5986b157>>
  * @relayHash 9bdc4886681a71106b717939a683a34a
  * @lightSyntaxTransform
  */
@@ -63,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "9bdc4886681a71106b717939a683a34a",
     "id": "c3571f636a94e31aac4f8aa77baaa2cb5b4ca7304598cabbeaece95d186b476a",
     "metadata": {},
     "name": "WatchRuleEditorDeleteMutation",
     "operationKind": "mutation",
-    "text": "mutation WatchRuleEditorDeleteMutation(\n  $id: ID!\n) {\n  deleteWatchRule(id: $id)\n}\n"
+    "text": null
   }
 };
 })();

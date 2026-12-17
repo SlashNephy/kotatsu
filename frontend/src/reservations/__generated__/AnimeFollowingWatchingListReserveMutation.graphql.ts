@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<a73f757027cd0b79986caef5a42f2845>>
+ * @generated SignedSource<<678695de987bad440b81ea9ad66949b8>>
  * @relayHash bdd2256c623ec114ae5d38e0eb10c396
  * @lightSyntaxTransform
  */
@@ -82,12 +82,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "bdd2256c623ec114ae5d38e0eb10c396",
     "id": "b3be1b0ce75d7d95770b642d842577501f7315aa6125d394059b4227c93178a0",
     "metadata": {},
     "name": "AnimeFollowingWatchingListReserveMutation",
     "operationKind": "mutation",
-    "text": "mutation AnimeFollowingWatchingListReserveMutation(\n  $program: ID!\n) {\n  createProgramReservation(input: {program: $program}) {\n    id\n  }\n}\n"
+    "text": null
   }
 };
 })();

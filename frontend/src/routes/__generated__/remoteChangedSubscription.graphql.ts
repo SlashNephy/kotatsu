@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<029ec253f8525a4262787155927268a1>>
+ * @generated SignedSource<<dffd1eb395cf30a76c44ea763c8c998c>>
  * @relayHash 1076777446071b6cc91fe57273a2a4c4
  * @lightSyntaxTransform
  */
@@ -48,12 +48,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "1076777446071b6cc91fe57273a2a4c4",
     "id": "ccafbc2080d5f34ee0724a998d24ea917df1d8094670cd2c5fe7c84c6ae22d94",
     "metadata": {},
     "name": "remoteChangedSubscription",
     "operationKind": "subscription",
-    "text": "subscription remoteChangedSubscription {\n  playersChanged\n}\n"
+    "text": null
   }
 };
 })();

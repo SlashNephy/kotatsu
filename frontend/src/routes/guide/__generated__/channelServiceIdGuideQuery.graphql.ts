@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<a44146349bc31901065a505d43b19c4e>>
+ * @generated SignedSource<<cb72c66c76703a6cd778fa8ad950bb4c>>
  * @relayHash 2b89f6ebe8ecba17329858c70b15039a
  * @lightSyntaxTransform
  */
@@ -265,12 +265,11 @@ return {
     "selections": (v5/*:: as any*/)
   },
   "params": {
-    "cacheID": "2b89f6ebe8ecba17329858c70b15039a",
     "id": "a17d7618b5207c983d6cff2b1ec8fe50cd59c3a9cb515dca6bf45108f20e91c9",
     "metadata": {},
     "name": "channelServiceIdGuideQuery",
     "operationKind": "query",
-    "text": "query channelServiceIdGuideQuery(\n  $from: Time!\n  $to: Time!\n  $services: [ID!]\n) {\n  guide(from: $from, to: $to, services: $services) {\n    service {\n      id\n      name\n      logoUrl\n      channelType {\n        type\n      }\n    }\n    programs {\n      id\n      startAt\n      endAt\n      endUndecided\n      name\n      genres {\n        lv1\n        lv2\n      }\n      reservation {\n        id\n        enabled\n      }\n      watchReserved\n      recorded\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

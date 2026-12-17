@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { Environment, Network, RecordSource, Store, type GraphQLResponse } from 'relay-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
+import { documentText } from '../../demo/documents';
 import { createRootValue } from '../../demo/data';
 import { createEventHub } from '../../demo/events';
 import { createExecutor } from '../../demo/executor';
@@ -56,7 +57,10 @@ async function setup(role: 'ADMIN' | 'VIEWER' = 'ADMIN') {
   );
   const environment = new Environment({
     network: Network.create(async (request, variables) => {
-      const result = (await executor.execute(request.text ?? '', variables)) as GraphQLResponse & {
+      const result = (await executor.execute(
+        documentText(request),
+        variables,
+      )) as GraphQLResponse & {
         data?: { viewer?: { role: string } };
       };
       if (result.data?.viewer !== undefined) {

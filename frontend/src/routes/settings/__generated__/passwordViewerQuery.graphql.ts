@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<9daa589d62db11515dd1c97d607aa603>>
+ * @generated SignedSource<<7937a540675c6115c2b4f12a1f112a16>>
  * @relayHash 1a2fd8c771c6eb5f7afbaec8a68dfa18
  * @lightSyntaxTransform
  */
@@ -140,12 +140,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "1a2fd8c771c6eb5f7afbaec8a68dfa18",
     "id": "f69540683604208913dd0fdccd67adf1d288c1d984e3628118aea81a407e5939",
     "metadata": {},
     "name": "passwordViewerQuery",
     "operationKind": "query",
-    "text": "query passwordViewerQuery {\n  viewer {\n    username\n    displayName\n    id\n  }\n  secondFactors {\n    totp\n    remainingRecoveryCodes\n  }\n  passkeys {\n    id\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<d4f7ffc2ef1cf6cdcac28e59a616f27d>>
+ * @generated SignedSource<<fe3ab73b1735f8e844fa2ba8b36c650a>>
  * @relayHash 2ebf411c34fe251ad4e4aafb8781013f
  * @lightSyntaxTransform
  */
@@ -91,12 +91,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "2ebf411c34fe251ad4e4aafb8781013f",
     "id": "db0727df86b3568fe9445064d7f9300fcd574b1c41fbc508087e7f599e0597d9",
     "metadata": {},
     "name": "usersCreateMutation",
     "operationKind": "mutation",
-    "text": "mutation usersCreateMutation(\n  $input: CreateUserInput!\n) {\n  createUser(input: $input) {\n    id\n    username\n  }\n}\n"
+    "text": null
   }
 };
 })();

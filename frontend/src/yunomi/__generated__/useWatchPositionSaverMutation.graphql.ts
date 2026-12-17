@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<737d779aaea6af2dad74d43b8d0006b2>>
+ * @generated SignedSource<<616098084c3eb63e93568cf21119b851>>
  * @relayHash 9acc002ecc57ceee141cada6b5f695f9
  * @lightSyntaxTransform
  */
@@ -103,12 +103,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "9acc002ecc57ceee141cada6b5f695f9",
     "id": "dc9f8c918ed69f63743f19e826d022b4dce159b8276702dc930df72486af9826",
     "metadata": {},
     "name": "useWatchPositionSaverMutation",
     "operationKind": "mutation",
-    "text": "mutation useWatchPositionSaverMutation(\n  $id: ID!\n  $positionMs: Int64!\n) {\n  saveWatchPosition(id: $id, positionMs: $positionMs) {\n    id\n    watchPositionMs\n    watched\n  }\n}\n"
+    "text": null
   }
 };
 })();

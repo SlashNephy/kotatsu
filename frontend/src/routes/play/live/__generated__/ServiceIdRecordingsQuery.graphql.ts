@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<0f1da24f2a8f8c713d95f9f7ab75d163>>
+ * @generated SignedSource<<005449d80a2730f969dbcedee9333b4c>>
  * @relayHash b16bac86c8d05e22b48ed96a97ab52c0
  * @lightSyntaxTransform
  */
@@ -194,12 +194,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "b16bac86c8d05e22b48ed96a97ab52c0",
     "id": "d27fa9ffba652c929fd2a34e1a53aa98c551689313c09fdebae4ffc4b4dcf56e",
     "metadata": {},
     "name": "ServiceIdRecordingsQuery",
     "operationKind": "query",
-    "text": "query ServiceIdRecordingsQuery {\n  recordings(first: 20, filter: {states: [RECORDING]}) {\n    edges {\n      node {\n        name\n        recordedFrom\n        service {\n          name\n          logoUrl\n          id\n        }\n        id\n      }\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

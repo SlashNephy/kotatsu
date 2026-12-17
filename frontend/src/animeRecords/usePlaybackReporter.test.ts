@@ -2,6 +2,7 @@ import { renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import type { PlayerMedia } from '../yunomi/playerMedia';
+import usePlaybackReporterMutation from './__generated__/usePlaybackReporterMutation.graphql';
 import { PlaybackTracker, usePlaybackReporter } from './usePlaybackReporter';
 
 vi.mock('react-relay', () => ({
@@ -136,7 +137,7 @@ describe('usePlaybackReporter', () => {
     const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(init.keepalive).toBe(true);
     expect(JSON.parse(init.body as string)).toEqual({
-      query: expect.stringContaining('reportAnimePlayback(') as unknown,
+      documentId: usePlaybackReporterMutation.params.id,
       variables: {
         anime: true,
         drama: true,

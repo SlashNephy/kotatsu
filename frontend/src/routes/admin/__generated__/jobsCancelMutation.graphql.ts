@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<3455c3dbe582aa82850df64c767ff49f>>
+ * @generated SignedSource<<70b999aec40834400de71182ad2c71cf>>
  * @relayHash 96db569c2733e862367dfaaba54d3d4a
  * @lightSyntaxTransform
  */
@@ -85,12 +85,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "96db569c2733e862367dfaaba54d3d4a",
     "id": "a54329b44b84c52285ec8d8b8ea1e820d49a8768f36e829b476b1348067f0d55",
     "metadata": {},
     "name": "jobsCancelMutation",
     "operationKind": "mutation",
-    "text": "mutation jobsCancelMutation(\n  $id: ID!\n) {\n  cancelJob(id: $id) {\n    id\n    state\n  }\n}\n"
+    "text": null
   }
 };
 })();

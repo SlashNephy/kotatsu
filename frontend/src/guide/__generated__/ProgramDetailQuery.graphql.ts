@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<81adbe7c807bbb4b66e37e3a7abd53b4>>
+ * @generated SignedSource<<e074293a81b066b5e142647075ef1b7e>>
  * @relayHash 397a08fd38a97d2ce0cb5317b1b37291
  * @lightSyntaxTransform
  */
@@ -790,12 +790,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "397a08fd38a97d2ce0cb5317b1b37291",
     "id": "13dba827f6af02c3cf550cce108778de1ce77ce35d64fb42d08332ecdacd6c99",
     "metadata": {},
     "name": "ProgramDetailQuery",
     "operationKind": "query",
-    "text": "query ProgramDetailQuery(\n  $id: ID!\n) {\n  viewer {\n    role\n    id\n  }\n  node(id: $id) {\n    __typename\n    ... on Program {\n      id\n      name\n      ruleKeyword\n      workTitle\n      description\n      startAt\n      endAt\n      endUndecided\n      isFree\n      archived\n      eventId\n      service {\n        id\n        name\n        channelType {\n          type\n        }\n        logoUrl\n        timeshiftPrograms {\n          eventId\n          startAt\n        }\n      }\n      recordings {\n        id\n      }\n      genres {\n        lv1\n        lv2\n      }\n      dramaEpisode {\n        series {\n          tmdbId\n          name\n          originalName\n          url\n          watchStatus\n        }\n        seriesSource\n        seasonNumber\n        episodeNumber\n        episodeName\n        url\n        watched\n      }\n      animeEpisodes {\n        syobocalTid\n        syobocalUrl\n        countStart\n        countEnd\n        subtitle\n        first\n        last\n        rerun\n        works {\n          annictUrl\n          anilistUrl\n          malUrl\n        }\n      }\n      extended {\n        heading\n        text\n      }\n      watchReserved\n      reservation {\n        id\n        enabled\n        kind\n        assignment {\n          state\n          plannedStartAt\n          plannedEndAt\n          ...ReservationPeers_assignment\n        }\n        rules {\n          id\n          name\n        }\n      }\n    }\n    id\n  }\n}\n\nfragment ReservationPeers_assignment on ReservationAssignment {\n  peers {\n    id\n    name\n    kind\n    startAt\n    service {\n      name\n      channelType {\n        type\n      }\n      id\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<5566205351a73a57cba323d682e9470a>>
+ * @generated SignedSource<<512c9e185ab66f433422af0a0923ad35>>
  * @relayHash 896722de6e13caaa5a81cdab48fbd56e
  * @lightSyntaxTransform
  */
@@ -109,12 +109,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "896722de6e13caaa5a81cdab48fbd56e",
     "id": "07e297d329f43f1423d3b0dd925280b810f652f8e00f0937403c7d772a473d5e",
     "metadata": {},
     "name": "retentionQuery",
     "operationKind": "query",
-    "text": "query retentionQuery {\n  systemSettings {\n    archiveRetentionDays\n    notificationRetentionDays\n    watchProgressRetentionDays\n    networkActivityRetentionDays\n    auditRetentionDays\n    auditClientInfoRetentionDays\n    updatedAt\n  }\n}\n"
+    "text": null
   }
 };
 })();

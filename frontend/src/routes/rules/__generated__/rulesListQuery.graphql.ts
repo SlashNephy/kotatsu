@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<71186f6d5aeaf4213f51f5c8e51ad5a5>>
+ * @generated SignedSource<<989a4335f4c820809f59f8fcbca7b3d7>>
  * @relayHash 51b7bdc4dd0b109288613b8eb60fb4a8
  * @lightSyntaxTransform
  */
@@ -272,12 +272,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "51b7bdc4dd0b109288613b8eb60fb4a8",
     "id": "f53d823711297ed4fd790d97b5a104213417590a48c9137d010e08e108afadc4",
     "metadata": {},
     "name": "rulesListQuery",
     "operationKind": "query",
-    "text": "query rulesListQuery {\n  viewer {\n    role\n    id\n  }\n  channelTypes {\n    type\n    displayName\n  }\n  ruleGroups {\n    id\n    name\n  }\n  rules {\n    id\n    name\n    enabled\n    memo\n    conditions {\n      keywords {\n        text\n      }\n      channelTypes\n    }\n    validFrom\n    validUntil\n    createdAt\n    updatedAt\n    upcomingReservationCount\n    group {\n      id\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

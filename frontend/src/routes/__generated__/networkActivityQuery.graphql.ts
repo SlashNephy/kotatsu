@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<50a4ed94e4ba2b3e12e354cec072f668>>
+ * @generated SignedSource<<098c6cd29d642c63517c7afa5747ede1>>
  * @relayHash 2126dd667a98857f5d2d54482b558ce7
  * @lightSyntaxTransform
  */
@@ -224,12 +224,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "2126dd667a98857f5d2d54482b558ce7",
     "id": "cc9961060b414c5c262991c18b59128727b760e47e69df5b4a91850b90807d99",
     "metadata": {},
     "name": "networkActivityQuery",
     "operationKind": "query",
-    "text": "query networkActivityQuery {\n  viewer {\n    role\n    id\n  }\n  networkActivity {\n    enabled\n    enabledAt\n    retentionDays\n    totalCount\n    totalSentBytes\n    totalReceivedBytes\n    entries {\n      hour\n      purpose\n      host\n      initiator\n      success\n      count\n      sentBytes\n      receivedBytes\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

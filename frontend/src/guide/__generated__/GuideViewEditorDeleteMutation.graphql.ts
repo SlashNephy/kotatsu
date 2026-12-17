@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<7649423ab91cac5975ae83e0dc884416>>
+ * @generated SignedSource<<d5421dfcfbc85cab0f3dace34aef3e18>>
  * @relayHash 0fa5bdf91a77d425c2ef7a639a7ce321
  * @lightSyntaxTransform
  */
@@ -63,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "0fa5bdf91a77d425c2ef7a639a7ce321",
     "id": "4d8b702517d68d22601f73de7e83698d1f4c950298aed849aad6f302fb58847f",
     "metadata": {},
     "name": "GuideViewEditorDeleteMutation",
     "operationKind": "mutation",
-    "text": "mutation GuideViewEditorDeleteMutation(\n  $id: ID!\n) {\n  deleteGuideView(id: $id)\n}\n"
+    "text": null
   }
 };
 })();

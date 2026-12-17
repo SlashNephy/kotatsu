@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<bb9191b6661ae0fe2a1ade354d7bd601>>
+ * @generated SignedSource<<8d384a82881e5401ea9fec762d74395e>>
  * @relayHash 78e67d922c8fabf29234711e76816b3f
  * @lightSyntaxTransform
  */
@@ -111,12 +111,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "78e67d922c8fabf29234711e76816b3f",
     "id": "e2382798c12b5c9b798ee3ae2e3393518e3507aa105b876ee5bca455a63e6bec",
     "metadata": {},
     "name": "RecordingRenamesQuery",
     "operationKind": "query",
-    "text": "query RecordingRenamesQuery {\n  recordingRenames {\n    recording {\n      id\n      name\n    }\n    files {\n      from\n      to\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

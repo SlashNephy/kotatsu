@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<7bb0ce9c1f4534ad2179b52e46e72c00>>
+ * @generated SignedSource<<a8d8cd3f0cd3b096cee8bda4d45a6dc5>>
  * @relayHash b8d961008218b9050408ea77428d4ef1
  * @lightSyntaxTransform
  */
@@ -84,12 +84,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "b8d961008218b9050408ea77428d4ef1",
     "id": "706b6cffea6f18e791cc36a08b2683b4df6bd071ef89ae977ccc162b84c4597f",
     "metadata": {},
     "name": "usersDisableMutation",
     "operationKind": "mutation",
-    "text": "mutation usersDisableMutation(\n  $id: ID!\n) {\n  disableUser(id: $id) {\n    id\n    disabled\n  }\n}\n"
+    "text": null
   }
 };
 })();

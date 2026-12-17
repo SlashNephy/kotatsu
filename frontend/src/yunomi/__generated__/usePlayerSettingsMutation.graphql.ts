@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<3ca703e152860e9ad8aac451899ac971>>
+ * @generated SignedSource<<57ba371838aabc3de07a3163f5d6c0b6>>
  * @relayHash 971205b8c4417c5dc9f5e1bd192b9435
  * @lightSyntaxTransform
  */
@@ -269,12 +269,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "971205b8c4417c5dc9f5e1bd192b9435",
     "id": "1a007cf530468963ab518fba9b49ad1a60ecff58f35bbbc650ca968d8bb11435",
     "metadata": {},
     "name": "usePlayerSettingsMutation",
     "operationKind": "mutation",
-    "text": "mutation usePlayerSettingsMutation(\n  $input: PlayerSettingsInput!\n) {\n  updatePlayerSettings(input: $input) {\n    jikkyoEnabled\n    commentSources\n    captionsEnabled\n    comments {\n      opacity\n      speed\n      scale\n      showAll\n      mutedKeywords {\n        text\n        match\n      }\n      mutedUsers\n      mutedCommands\n      mixOtherBroadcasts\n    }\n    captions {\n      superimposeLive\n      superimposeRecorded\n      stroke\n      backgroundOpacity\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

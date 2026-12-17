@@ -20,6 +20,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/query"
+	"github.com/SlashNephy/kotatsu/internal/web/graph/persisted"
 )
 
 // PersistedQueries は、この tenban が DB に登録した、画面のクエリの対応表 (#2830、設計書 9.1)。
@@ -28,6 +29,9 @@ type PersistedQueries struct {
 	Bodies map[string]string
 	// RegisteredAt は、Bodies を登録した、DB の時計での時刻。これより後に登録されたクエリは、新しい tenban のものとみなす。
 	RegisteredAt time.Time
+	// Path は、開発のとき (compose.yaml) に、Bodies にない ID を探す対応表のファイル。Relay Compiler が書き直すので、探すたびに読む。
+	// 空なら読まない。
+	Path string
 }
 
 // persistedQueryFinder は、どれかの tenban が DB に登録したクエリを返す。なければ pgx.ErrNoRows を返す。
@@ -37,7 +41,7 @@ type persistedQueryFinder interface {
 
 var _ persistedQueryFinder = new(query.Queries)
 
-// persistedQueryResolver は、クエリの ID (documentId) を送るリクエストを、本文 (query) を送るリクエストに直す。
+// persistedQueryResolver は、クエリの ID (documentId) を送るリクエストだけを受け付け、gqlgen が読む、本文 (query) を送るリクエストに直す。
 //
 // gqlgen は、SSE ではクエリを検証する前に 200 を返し始める。実行できない ID にエラーのステータスを返せるよう、gqlgen に渡す前に処理する。
 type persistedQueryResolver struct {
@@ -45,14 +49,14 @@ type persistedQueryResolver struct {
 	finder persistedQueryFinder
 	schema *ast.Schema
 	logger *slog.Logger
-	// found は、ほかのバージョンの tenban が登録し、今のスキーマで実行できると確認したクエリの、ID (string) から本文 (string) への対応。
+	// found は、自分の対応表のほかで見つけ、今のスキーマで実行できると確認したクエリの、ID (string) から本文 (string) への対応。
 	// 実行できなかった ID は、後から登録されたり、登録した時刻が進んだりするので、毎回 DB で探し直す。
 	found sync.Map
 }
 
 func newPersistedQueryResolver(own *PersistedQueries, finder persistedQueryFinder, schema *ast.Schema, logger *slog.Logger) *persistedQueryResolver {
 	if own == nil {
-		own = &PersistedQueries{Bodies: map[string]string{}, RegisteredAt: time.Time{}}
+		own = &PersistedQueries{Bodies: map[string]string{}, RegisteredAt: time.Time{}, Path: ""}
 	}
 
 	return &persistedQueryResolver{own: *own, finder: finder, schema: schema, logger: logger, found: sync.Map{}}
@@ -73,25 +77,31 @@ type resolvedRequest struct {
 	Variables     json.RawMessage `json:"variables,omitempty"`
 }
 
-// middleware は、ID を送るリクエストを解決してから next に渡す。実行できない ID には、next を呼ばずにエラーを返す。
-// ID を送らないリクエストは、本文を読めないものや JSON でないものも含めて、届いたまま next に渡す。
+// middleware は、ID を送るリクエストを解決してから next に渡す。ほかのリクエストと、実行できない ID には、next を呼ばずにエラーを返す。
+//
+// next には、ここで組み立てた本文だけを渡し、届いた本文は渡さない。gqlgen は、先頭の JSON の値だけを読み、documentId を知らない。
+// JSON として誤りのあるリクエストをそのまま渡すと、{"query":"..."} の後ろに余分な文字を付けるだけで、任意のクエリを実行できてしまう。
 func (p *persistedQueryResolver) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, err := io.ReadAll(r.Body)
 		if err != nil {
-			// 読めたところまでを戻す。続きを読むと、http.MaxBytesReader が同じエラーを返す。
-			next.ServeHTTP(w, withBody(r, io.MultiReader(bytes.NewReader(raw), r.Body), -1))
+			if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+				writeError(w, http.StatusRequestEntityTooLarge, CodeBadUserInput, "the request body is too large")
+
+				return
+			}
+			writeError(w, http.StatusBadRequest, CodeBadUserInput, "failed to read the request body")
 
 			return
 		}
 		var req persistedRequest
-		if err := json.Unmarshal(raw, &req); err != nil || req.DocumentID == nil {
-			next.ServeHTTP(w, withBody(r, bytes.NewReader(raw), int64(len(raw))))
+		if err := json.Unmarshal(raw, &req); err != nil {
+			writeError(w, http.StatusBadRequest, CodeBadUserInput, "the request body must be a JSON object with documentId")
 
 			return
 		}
-		if req.Query != nil {
-			writeError(w, http.StatusBadRequest, CodeBadUserInput, "documentId and query cannot be used together")
+		if req.DocumentID == nil || req.Query != nil {
+			writeError(w, http.StatusBadRequest, CodeBadUserInput, "only documentId is accepted; query is not allowed")
 
 			return
 		}
@@ -107,17 +117,11 @@ func (p *persistedQueryResolver) middleware(next http.Handler) http.Handler {
 
 			return
 		}
-		next.ServeHTTP(w, withBody(r, bytes.NewReader(resolved), int64(len(resolved))))
+		replaced := r.WithContext(r.Context())
+		replaced.Body = io.NopCloser(bytes.NewReader(resolved))
+		replaced.ContentLength = int64(len(resolved))
+		next.ServeHTTP(w, replaced)
 	})
-}
-
-// withBody は、本文を body に差し替えたリクエストを返す。長さが分からなければ length に -1 を渡す。
-func withBody(r *http.Request, body io.Reader, length int64) *http.Request {
-	replaced := r.WithContext(r.Context())
-	replaced.Body = io.NopCloser(body)
-	replaced.ContentLength = length
-
-	return replaced
 }
 
 var (
@@ -135,6 +139,11 @@ func (p *persistedQueryResolver) resolve(ctx context.Context, id string) (string
 	if found, ok := p.found.Load(id); ok {
 		if body, ok := found.(string); ok {
 			return body, nil
+		}
+	}
+	if p.own.Path != "" {
+		if body, err := p.reload(ctx, id); body != "" || err != nil {
+			return body, err
 		}
 	}
 	// PostgreSQL の text は NUL を持てず、問い合わせがエラーになる。登録されていることはない。
@@ -159,6 +168,27 @@ func (p *persistedQueryResolver) resolve(ctx context.Context, id string) (string
 	}
 
 	return "", errClientOutdated
+}
+
+// reload は、対応表のファイルを読み、ID が id のクエリの本文を返す。なければ空の文字列を返す。
+// ファイルを書き直している途中で読めないときと、ファイルにあるクエリを今のスキーマで実行できないときは、生成とビルドが終われば通るので、送り直しを求める。
+func (p *persistedQueryResolver) reload(ctx context.Context, id string) (string, error) {
+	queries, err := persisted.ReadFile(p.own.Path)
+	if err != nil {
+		p.logger.WarnContext(ctx, "failed to read the persisted queries", slog.Any("error", err))
+
+		return "", errServerOutdated
+	}
+	body, ok := queries[id]
+	if !ok {
+		return "", nil
+	}
+	if !p.executable(body) {
+		return "", errServerOutdated
+	}
+	p.found.Store(id, body)
+
+	return body, nil
 }
 
 // executable は、本文 body が今のスキーマの検証を通るかを返す。gqlgen と同じ規則と、同じ字句の数の上限で確認する。

@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<58f833a8941cfe692ffae69e4b7f5ae0>>
+ * @generated SignedSource<<f4735d19f9137c24e4a897dd0fd78f58>>
  * @relayHash f5a82224c869875c47df261ccdeb311c
  * @lightSyntaxTransform
  */
@@ -108,12 +108,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "f5a82224c869875c47df261ccdeb311c",
     "id": "bfab87ea6775a4d78036b89091c05d61fcc3b6ac380dfdb4499a5b22918340e6",
     "metadata": {},
     "name": "integrationsAnimeRecordAppMutation",
     "operationKind": "mutation",
-    "text": "mutation integrationsAnimeRecordAppMutation(\n  $destination: AnimeRecordDestination!\n  $input: AnimeRecordAppInput!\n) {\n  updateAnimeRecordApp(destination: $destination, input: $input) {\n    destination\n    clientId\n    configured\n  }\n}\n"
+    "text": null
   }
 };
 })();

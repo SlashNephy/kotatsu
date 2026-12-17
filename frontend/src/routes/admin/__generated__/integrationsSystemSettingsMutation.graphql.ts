@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<a7dc4da14661f16c45d465874df81c1f>>
+ * @generated SignedSource<<77acbd8304c530774706e06b6c27ad9a>>
  * @relayHash a12b25c4ee4abc9a18567796c8c69402
  * @lightSyntaxTransform
  */
@@ -147,12 +147,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "a12b25c4ee4abc9a18567796c8c69402",
     "id": "3ad26d92683c47d123793ea11c5e6022fff939fcaba85394b2b99484fb8ae6a3",
     "metadata": {},
     "name": "integrationsSystemSettingsMutation",
     "operationKind": "mutation",
-    "text": "mutation integrationsSystemSettingsMutation(\n  $input: SystemSettingsInput!\n) {\n  updateSystemSettings(input: $input) {\n    updatedAt\n  }\n}\n"
+    "text": null
   }
 };
 })();

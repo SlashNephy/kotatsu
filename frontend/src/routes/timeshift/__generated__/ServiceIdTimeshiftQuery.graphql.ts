@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<dcf8cc3561ff212924099d0ebfd128ed>>
+ * @generated SignedSource<<8d91f76afde8f514e2a727355af6f070>>
  * @relayHash 75799cd0d03feeffa46f46903d07a498
  * @lightSyntaxTransform
  */
@@ -211,12 +211,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "75799cd0d03feeffa46f46903d07a498",
     "id": "c9eb3d6ad564a936badfb1adef55a4446837fb2d3ae641a9bfe2c6a1faf9d171",
     "metadata": {},
     "name": "ServiceIdTimeshiftQuery",
     "operationKind": "query",
-    "text": "query ServiceIdTimeshiftQuery(\n  $id: ID!\n) {\n  viewer {\n    role\n    id\n  }\n  node(id: $id) {\n    __typename\n    ... on Service {\n      name\n      logoUrl\n      timeshiftPrograms {\n        name\n        startAt\n        endAt\n        fromStart\n        promoting\n      }\n    }\n    id\n  }\n}\n"
+    "text": null
   }
 };
 })();

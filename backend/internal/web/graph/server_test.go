@@ -2,6 +2,7 @@ package graph_test
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -43,9 +44,10 @@ import (
 )
 
 const (
-	contentTypeJSON = "application/json"
-	viewerQuery     = `{"query":"{ viewer { id username displayName role } }"}`
-	badUserInput    = `"code":"BAD_USER_INPUT"`
+	contentTypeJSON    = "application/json"
+	introspectionQuery = `{"query":"{ __schema { queryType { name } } }"}`
+	viewerQuery        = `{"query":"{ viewer { id username displayName role } }"}`
+	badUserInput       = `"code":"BAD_USER_INPUT"`
 	// complexityLimitExceeded は、複雑度が上限を超えたクエリを拒んだ応答の本文に含まれる文字列。
 	complexityLimitExceeded = `"code":"COMPLEXITY_LIMIT_EXCEEDED"`
 	// parseFailed は、クエリを構文解析できずに拒んだ応答の本文に含まれる文字列。
@@ -201,8 +203,11 @@ func newFixtureWith(tb testing.TB, opts *graph.Options, watchChanges bool) *fixt
 	if watchChanges {
 		opts.Changes = startChanges(tb, pool)
 	}
+	// リゾルバーのテストは、クエリの本文を /graphql に送る。画面と同じく ID を送るテストは、screenPath に送る。
+	handlers := graph.NewHandlers(opts)
 	mux := http.NewServeMux()
-	mux.Handle("/graphql", withClientInfo(sessions.Middleware(pool)(graph.NewHandler(opts))))
+	mux.Handle("/graphql", withClientInfo(sessions.Middleware(pool)(handlers.Internal)))
+	mux.Handle(screenPath, withClientInfo(sessions.Middleware(pool)(handlers.Screen)))
 	server := httptest.NewServer(mux)
 	tb.Cleanup(server.Close)
 
@@ -217,7 +222,12 @@ func withClientInfo(next http.Handler) http.Handler {
 	})
 }
 
+// screenPath は、newFixture が、画面のクエリの ID だけを受け付けるハンドラーを登録するパス。
+const screenPath = "/internal/graphql"
+
 type request struct {
+	// path は、送る先。空なら /graphql。
+	path        string
 	method      string
 	contentType string
 	accept      string
@@ -228,7 +238,7 @@ type request struct {
 func (f *fixture) do(t *testing.T, req request) (int, string) {
 	t.Helper()
 
-	r, err := http.NewRequestWithContext(t.Context(), req.method, f.server.URL+"/graphql", strings.NewReader(req.body))
+	r, err := http.NewRequestWithContext(t.Context(), req.method, f.server.URL+cmp.Or(req.path, "/graphql"), strings.NewReader(req.body))
 	require.NoError(t, err)
 	if req.contentType != "" {
 		r.Header.Set("Content-Type", req.contentType)
@@ -314,15 +324,15 @@ func TestHandler(t *testing.T) {
 		},
 		{
 			name:       "unauthenticated introspection is rejected",
-			req:        request{method: http.MethodPost, contentType: contentTypeJSON, body: `{"query":"{ __schema { queryType { name } } }"}`, loggedIn: false},
+			req:        request{method: http.MethodPost, contentType: contentTypeJSON, body: introspectionQuery, loggedIn: false},
 			wantStatus: http.StatusUnauthorized,
 			wantBody:   []string{unauthenticatedBody},
 		},
 		{
-			name:       "logged-in user can introspect",
-			req:        request{method: http.MethodPost, contentType: contentTypeJSON, body: `{"query":"{ __schema { queryType { name } } }"}`, loggedIn: true},
+			name:       "introspection is disabled for logged-in users too",
+			req:        request{method: http.MethodPost, contentType: contentTypeJSON, body: introspectionQuery, loggedIn: true},
 			wantStatus: http.StatusOK,
-			wantBody:   []string{`"queryType":{"name":"Query"}`},
+			wantBody:   []string{nullData},
 		},
 		{
 			name:       "unknown field is a validation error, not an internal error",

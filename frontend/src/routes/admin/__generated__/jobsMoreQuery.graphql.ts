@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<15e5bf49b26d08b37a10e5c5ac54300f>>
+ * @generated SignedSource<<00a36f9269fb041c1607fae09a2d232a>>
  * @relayHash 118468c734b0e8657857ce1c4b0196a9
  * @lightSyntaxTransform
  */
@@ -309,12 +309,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "118468c734b0e8657857ce1c4b0196a9",
     "id": "dd977c6073e77ad61e6f367c5374fd1ad978bd1903c13cab4d2105bb4617904b",
     "metadata": {},
     "name": "jobsMoreQuery",
     "operationKind": "query",
-    "text": "query jobsMoreQuery(\n  $state: JobState!\n  $first: Int!\n  $after: String!\n) {\n  jobs(state: $state, first: $first, after: $after) {\n    nodes {\n      ...jobsRow\n      id\n    }\n    endCursor\n  }\n}\n\nfragment jobsRow on Job {\n  id\n  kind\n  state\n  queue\n  attempt\n  maxAttempts\n  createdAt\n  scheduledAt\n  attemptedAt\n  finalizedAt\n  retryable\n  cancellable\n  errors {\n    at\n    attempt\n    message\n  }\n  recording {\n    id\n    name\n  }\n  progress {\n    ratio\n    remainingSeconds\n  }\n}\n"
+    "text": null
   }
 };
 })();

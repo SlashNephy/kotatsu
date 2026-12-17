@@ -19,6 +19,8 @@ const permanentCodes = new Set<string | undefined>(['UNAUTHENTICATED', 'NOT_FOUN
 // 先に裏で読み、読めてから onLoaded で変数を変えれば、useLazyLoadQuery はストアの値を使うので、失敗しても今の画面が残る。
 // 読めなければ、間隔を延ばしながら、読めるまで読み直す。next は読み直すたびに呼ぶので、時刻などの変数を決め直せる。
 // 読み直しても通らない失敗なら、描画中の例外にして、ErrorBoundary に理由を示させる。
+// 画面のバージョンが古くて拒否されたら、再読み込みするまで通らないので、読み直しをやめる。
+// 再読み込みは通知 (clientOutdated.tsx) が促すので、今の画面と再生中の映像は残す (#2864)。
 // 読み直している間と、次の読み直しを待つ間に呼んでも、重ねて読まない。
 export function useBackgroundRefetch<TQuery extends OperationType>(
   query: GraphQLTaggedNode,
@@ -44,7 +46,14 @@ export function useBackgroundRefetch<TQuery extends OperationType>(
         onLoaded();
       },
       error: (error: Error) => {
-        if (permanentCodes.has(graphQLErrorDetails(error).code)) {
+        const { code } = graphQLErrorDetails(error);
+        if (code === 'CLIENT_OUTDATED') {
+          // 空の関数を残し、次に呼ばれても読まないようにする。
+          cancel.current = () => undefined;
+
+          return;
+        }
+        if (permanentCodes.has(code)) {
           cancel.current = null;
           setPermanentError(error);
 

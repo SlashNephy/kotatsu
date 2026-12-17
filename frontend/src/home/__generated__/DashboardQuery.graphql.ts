@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<3c0650f7ef51a9126549949a0b736f90>>
+ * @generated SignedSource<<43c026adec1b6148c34a47750d5774e5>>
  * @relayHash 5984ab9ae4584d41eaeb137268a0c36d
  * @lightSyntaxTransform
  */
@@ -1201,12 +1201,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "5984ab9ae4584d41eaeb137268a0c36d",
     "id": "39e547141b8117c4ea4e31d776c69fef49d0d5ab31e4436daed1a2bfd13f7450",
     "metadata": {},
     "name": "DashboardQuery",
     "operationKind": "query",
-    "text": "query DashboardQuery(\n  $from: Time!\n  $nowEnd: Time!\n  $to: Time!\n  $recordings: Int!\n  $upcoming: Int!\n) {\n  tunerServerHealth {\n    degraded\n    degradedSince\n    clockSkewed\n    clockSkewMs\n    broadcastClockSkewed\n    broadcastClockSkewMs\n  }\n  channelTypes {\n    type\n    displayName\n  }\n  pinnedServices {\n    id\n  }\n  guide(from: $from, to: $nowEnd) {\n    service {\n      id\n      name\n      logoUrl\n      channelType {\n        type\n      }\n      jikkyo {\n        id\n        force\n      }\n    }\n    programs {\n      name\n      startAt\n      endAt\n      sharedFrom {\n        id\n      }\n      id\n    }\n  }\n  viewer {\n    role\n    id\n  }\n  nextEpisodes {\n    watched {\n      id\n    }\n    program {\n      id\n      name\n      startAt\n      ruleKeyword\n      service {\n        id\n        name\n        logoUrl\n      }\n    }\n  }\n  continueWatching(first: $recordings) {\n    __typename\n    ... on Recording {\n      id\n      name\n      startAt\n      endAt\n      state\n      drops\n      errors\n      scrambled\n      recordedFrom\n      recordedUntil\n      gaps {\n        from\n        to\n      }\n      watchPositionMs\n      watched\n      thumbnailUrl\n      previewUrl\n      watchFrame {\n        url\n        x\n        y\n        width\n        height\n        sheetWidth\n        sheetHeight\n      }\n      service {\n        name\n        logoUrl\n        id\n      }\n    }\n    ... on ContinueWatchingLibraryFile {\n      id\n      fileId\n      library\n      path\n      name\n      positionMs: watchPositionMs\n      durationMs\n      imageUrl: thumbnailUrl\n    }\n    ... on Node {\n      __isNode: __typename\n      id\n    }\n  }\n  recordings(first: $recordings) {\n    edges {\n      node {\n        id\n        name\n        startAt\n        endAt\n        state\n        drops\n        errors\n        scrambled\n        recordedFrom\n        recordedUntil\n        gaps {\n          from\n          to\n        }\n        watchPositionMs\n        watched\n        thumbnailUrl\n        previewUrl\n        watchFrame {\n          url\n          x\n          y\n          width\n          height\n          sheetWidth\n          sheetHeight\n        }\n        service {\n          name\n          logoUrl\n          id\n        }\n      }\n    }\n  }\n  upcoming: reservations(from: $from, to: $to, enabled: true, first: $upcoming) {\n    edges {\n      node {\n        id\n        name\n        startAt\n        endAt\n        service {\n          name\n          logoUrl\n          channelType {\n            type\n          }\n          id\n        }\n        assignment {\n          state\n        }\n      }\n    }\n  }\n  troubles: reservations(from: $from, to: $to, states: [CONFLICT, PARTIAL], enabled: true, first: 100) {\n    edges {\n      node {\n        id\n      }\n    }\n    pageInfo {\n      hasNextPage\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -7,9 +7,12 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
@@ -43,7 +46,7 @@ func register(t *testing.T, pool *pgxpool.Pool, queries map[string]string) *grap
 	registeredAt, err := persistedquery.Register(t.Context(), pool, queries)
 	require.NoError(t, err)
 
-	return &graph.PersistedQueries{Bodies: queries, RegisteredAt: registeredAt}
+	return &graph.PersistedQueries{Bodies: queries, RegisteredAt: registeredAt, Path: ""}
 }
 
 // schemaWithout は、今のスキーマから、Query のフィールド queryField と Subscription のフィールド subscriptionField を除いたものを返す。
@@ -185,7 +188,8 @@ func TestPersistedQueriesDuringRollingUpdate(t *testing.T) {
 	}
 }
 
-// TestPersistedQueryRequests は、ID を送るリクエストを、本文を送るリクエストと同じ制限で実行することを確認する。
+// TestPersistedQueryRequests は、画面のハンドラーが、ID を送るリクエストだけを、内部のハンドラーと同じ制限で実行することを確認する。
+// 拒否するときの応答は、SSE を求めるリクエストでも変わらない。
 func TestPersistedQueryRequests(t *testing.T) {
 	t.Parallel()
 
@@ -205,7 +209,7 @@ func TestPersistedQueryRequests(t *testing.T) {
 	long := "{" + strings.Repeat("__typename ", graph.MaxQueryTokens) + "}"
 	own := map[string]string{
 		ownID:       "query OwnQuery { viewer { username } }",
-		ownSearchID: "query OwnSearchQuery($name: String!) { __type(name: $name) { name } }",
+		ownSearchID: "query OwnSearchQuery($id: ID!) { node(id: $id) { __typename } viewer { username } }",
 		ownHeavyID:  heavy,
 		ownLongID:   long,
 	}
@@ -223,18 +227,23 @@ func TestPersistedQueryRequests(t *testing.T) {
 	}{
 		{name: "自分の対応表の ID", body: documentBody(ownID), wantStatus: http.StatusOK, wantBody: usernameBody},
 		{name: "variables を省いた ID", body: `{"documentId":"own"}`, wantStatus: http.StatusOK, wantBody: usernameBody},
-		{name: "変数を渡す ID", body: `{"documentId":"own-search","variables":{"name":"User"}}`, wantStatus: http.StatusOK, wantBody: `"name":"User"`},
+		{name: "変数を渡す ID", body: `{"documentId":"own-search","variables":{"id":"` + graph.GlobalID("Rule", uuid.New().String()) + `"}}`, wantStatus: http.StatusOK, wantBody: usernameBody},
 		{name: "変数の誤りは、本文を送ったときと同じく検証のエラーにする", body: documentBody(ownSearchID), wantStatus: http.StatusUnprocessableEntity, wantBody: validationFailed},
 		{name: "本文にない操作の名前を渡すと、本文を送ったときと同じく検証のエラーにする", body: `{"documentId":"own","operationName":"Other"}`, wantStatus: http.StatusUnprocessableEntity, wantBody: validationFailed},
 		{name: "DB から引いた ID", body: documentBody(otherID), wantStatus: http.StatusOK, wantBody: roleBody},
-		{name: "本文は、今までどおり受け付ける", body: viewerQuery, wantStatus: http.StatusOK, wantBody: usernameBody},
+		{name: "本文だけを送ると拒否する", body: viewerQuery, wantStatus: http.StatusBadRequest, wantBody: badUserInput},
+		{name: "ログイン中でも、スキーマの公開のクエリを受け付けない", body: introspectionQuery, wantStatus: http.StatusBadRequest, wantBody: badUserInput},
 		{name: "ID と本文の両方を送ると拒否する", body: `{"documentId":"own","query":"{ timeZone }"}`, wantStatus: http.StatusBadRequest, wantBody: badUserInput},
 		{name: "名前の大文字と小文字を変えても、本文を紛れ込ませられない", body: `{"documentId":"own","Query":"{ timeZone }"}`, wantStatus: http.StatusBadRequest, wantBody: badUserInput},
 		{name: "空の ID", body: documentBody(""), wantStatus: http.StatusBadRequest, wantBody: clientOutdated},
 		{name: "NUL を含む ID", body: documentBody(`\u0000`), wantStatus: http.StatusBadRequest, wantBody: clientOutdated},
-		{name: "文字列でない ID", body: `{"documentId":1}`, wantStatus: http.StatusUnprocessableEntity, wantBody: validationFailed},
-		{name: "JSON でないリクエストは、今までどおり gqlgen が拒否する", body: `{`, wantStatus: http.StatusBadRequest, wantBody: nullData},
-		{name: "大きすぎるリクエストは、今までどおり gqlgen が拒否する", body: `{"documentId":"` + strings.Repeat("a", 1<<20) + `"}`, wantStatus: http.StatusOK, wantBody: nullData},
+		{name: "文字列でない ID", body: `{"documentId":1}`, wantStatus: http.StatusBadRequest, wantBody: badUserInput},
+		{name: "JSON でないリクエスト", body: `{`, wantStatus: http.StatusBadRequest, wantBody: badUserInput},
+		{name: "空のリクエスト", body: "", wantStatus: http.StatusBadRequest, wantBody: badUserInput},
+		{name: "大きすぎるリクエスト", body: `{"documentId":"` + strings.Repeat("a", 1<<20) + `"}`, wantStatus: http.StatusRequestEntityTooLarge, wantBody: badUserInput},
+		// gqlgen は、先頭の JSON の値だけを読み、documentId を知らない。次の 2 つをそのまま渡すと、本文を実行してしまう。
+		{name: "JSON の後ろに文字を付けても、本文を実行しない", body: viewerQuery + "x", wantStatus: http.StatusBadRequest, wantBody: badUserInput},
+		{name: "文字列でない ID を付けても、本文を実行しない", body: `{"documentId":1,"query":"{ viewer { username } }"}`, wantStatus: http.StatusBadRequest, wantBody: badUserInput},
 		{name: "深さの上限を、自分の対応表の ID でも確認する", maxDepth: 1, body: documentBody(ownID), wantStatus: http.StatusOK, wantBody: depthExceeded},
 		{name: "深さの上限を、DB から引いた ID でも確認する", maxDepth: 1, body: documentBody(otherID), wantStatus: http.StatusOK, wantBody: depthExceeded},
 		{name: "複雑度の上限を、自分の対応表の ID でも確認する", body: documentBody(ownHeavyID), wantStatus: http.StatusOK, wantBody: complexityLimitExceeded},
@@ -249,7 +258,13 @@ func TestPersistedQueryRequests(t *testing.T) {
 			opts := &graph.Options{MaxDepth: tt.maxDepth, PersistedQueries: &graph.PersistedQueries{Bodies: own, RegisteredAt: time.Now().Add(time.Hour)}}
 			f := newFixture(t, opts)
 			register(t, f.pool, other)
-			status, got := f.do(t, request{method: http.MethodPost, contentType: contentTypeJSON, body: tt.body, loggedIn: true})
+			status, got := f.do(t, request{path: screenPath, method: http.MethodPost, contentType: contentTypeJSON, body: tt.body, loggedIn: true})
+			assert.Equal(t, tt.wantStatus, status, got)
+			assert.Contains(t, got, tt.wantBody)
+			if tt.wantBody != badUserInput {
+				return
+			}
+			status, got = f.do(t, request{path: screenPath, method: http.MethodPost, contentType: contentTypeJSON, accept: eventStream, body: tt.body, loggedIn: true})
 			assert.Equal(t, tt.wantStatus, status, got)
 			assert.Contains(t, got, tt.wantBody)
 		})
@@ -291,6 +306,44 @@ func TestPersistedQueriesWhileDatabaseIsDown(t *testing.T) {
 			assert.Equal(t, tt.wantStatus, status, got)
 			assert.Contains(t, got, tt.wantBody)
 			assert.True(t, json.Valid([]byte(got)))
+		})
+	}
+}
+
+// TestPersistedQueriesFile は、開発のときに、対応表にない ID をファイルから探し、書き直された後の内容を使うことを確認する (#2864)。
+func TestPersistedQueriesFile(t *testing.T) {
+	t.Parallel()
+
+	const addedID = "added"
+	tests := []struct {
+		name       string
+		file       string
+		id         string
+		wantStatus int
+		wantBody   string
+	}{
+		{name: "ファイルに足した ID", file: `{"added":"query AddedQuery { viewer { role } }"}`, id: addedID, wantStatus: http.StatusOK, wantBody: roleBody},
+		{name: "ファイルにない ID は、DB から探す", file: `{}`, id: "registered", wantStatus: http.StatusOK, wantBody: usernameBody},
+		{name: "ファイルにも DB にもない ID", file: `{}`, id: addedID, wantStatus: http.StatusBadRequest, wantBody: clientOutdated},
+		{name: "今のスキーマで実行できない本文には、送り直しを求める", file: `{"added":"query AddedQuery { nope }"}`, id: addedID, wantStatus: http.StatusServiceUnavailable, wantBody: serverOutdated},
+		{name: "書き直している途中のファイルには、送り直しを求める", file: `{"added":`, id: addedID, wantStatus: http.StatusServiceUnavailable, wantBody: serverOutdated},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			path := filepath.Join(t.TempDir(), "queries.json")
+			require.NoError(t, os.WriteFile(path, []byte(`{}`), 0o600))
+			f := newFixture(t, nil)
+			own := register(t, f.pool, map[string]string{"registered": "{ viewer { username } }"})
+			server := f.behind(t, &graph.PersistedQueries{Bodies: map[string]string{}, RegisteredAt: own.RegisteredAt, Path: path}, f.pool, graph.Schema())
+			status, got := server.first(t, contentTypeJSON, documentBody(addedID))
+			require.Equal(t, http.StatusBadRequest, status, got)
+
+			require.NoError(t, os.WriteFile(path, []byte(tt.file), 0o600))
+			status, got = server.first(t, contentTypeJSON, documentBody(tt.id))
+			assert.Equal(t, tt.wantStatus, status, got)
+			assert.Contains(t, got, tt.wantBody)
 		})
 	}
 }

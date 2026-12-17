@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<b1a860e0be6d5f87a533fcd78743f850>>
+ * @generated SignedSource<<d13aac81473f0bd68793fe990ff8405c>>
  * @relayHash b326e4488e5150bc8074f35b9ca7024c
  * @lightSyntaxTransform
  */
@@ -69,12 +69,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "b326e4488e5150bc8074f35b9ca7024c",
     "id": "21859a819f32f4eec64da8cf1280c69578369572784b23e4d6dfe56e4f97de3d",
     "metadata": {},
     "name": "LibraryArtifactsQuery",
     "operationKind": "query",
-    "text": "query LibraryArtifactsQuery {\n  libraryArtifacts {\n    size\n    files\n  }\n}\n"
+    "text": null
   }
 };
 })();

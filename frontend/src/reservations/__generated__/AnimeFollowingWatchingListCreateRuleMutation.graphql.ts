@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<38246f1917ff2472a25666cebacc5d99>>
+ * @generated SignedSource<<6752cc8bb1ae579631037fbb4d84ae29>>
  * @relayHash 86700ebaca343028899193aee39377f0
  * @lightSyntaxTransform
  */
@@ -84,12 +84,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "86700ebaca343028899193aee39377f0",
     "id": "1c86262206cbd02c8da3bb6fad2a2a6606f42d6605b3a352bdbf673a75594e1d",
     "metadata": {},
     "name": "AnimeFollowingWatchingListCreateRuleMutation",
     "operationKind": "mutation",
-    "text": "mutation AnimeFollowingWatchingListCreateRuleMutation(\n  $tid: Int!\n) {\n  createAnimeFollowingWatchingRule(tid: $tid) {\n    id\n    name\n  }\n}\n"
+    "text": null
   }
 };
 })();

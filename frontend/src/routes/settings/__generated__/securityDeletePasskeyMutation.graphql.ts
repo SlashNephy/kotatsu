@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<2b56ceffc1489361796e0322f6f6c8ff>>
+ * @generated SignedSource<<fc95582eacc9dfa02e4a26a1b126f734>>
  * @relayHash f29f713bcd41aa15c13e2beed94bda42
  * @lightSyntaxTransform
  */
@@ -63,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "f29f713bcd41aa15c13e2beed94bda42",
     "id": "b151180636ddac8ecad20241f3f932689b2cb678c9f25e703188089a8618dba9",
     "metadata": {},
     "name": "securityDeletePasskeyMutation",
     "operationKind": "mutation",
-    "text": "mutation securityDeletePasskeyMutation(\n  $id: ID!\n) {\n  deletePasskey(id: $id)\n}\n"
+    "text": null
   }
 };
 })();

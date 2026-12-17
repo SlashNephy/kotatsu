@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<0b59cd7019fad42c6088cd493df6ce51>>
+ * @generated SignedSource<<a2843387e8cd639f31ef91ae9f0a64a4>>
  * @relayHash a09f03f6b46229f09be06d3c6fdfcd62
  * @lightSyntaxTransform
  */
@@ -152,12 +152,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "a09f03f6b46229f09be06d3c6fdfcd62",
     "id": "8cdcf12b5f35c0789920c18de18acb74b0812109a2568996a5eb60e63cedef24",
     "metadata": {},
     "name": "DramaRecordsQuery",
     "operationKind": "query",
-    "text": "query DramaRecordsQuery {\n  dramaRecordSettings {\n    enabled\n    thresholdPercent\n    destinations {\n      destination\n      available\n      connection {\n        accountName\n        connectedAt\n        reauthorizationRequired\n        watchlistImportedAt\n        watchlistError\n      }\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

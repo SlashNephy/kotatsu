@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<269375e0475c7494bd1abe6da2871d54>>
+ * @generated SignedSource<<563a4150ab7a7aedd395952a324f2f72>>
  * @relayHash 8c6c863dd57fc89d2930e5a90272a84b
  * @lightSyntaxTransform
  */
@@ -61,12 +61,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "8c6c863dd57fc89d2930e5a90272a84b",
     "id": "9ceceec0160f9395ec3e2232743cb39872bb3aafa719b3c662dcefbfe8c778c1",
     "metadata": {},
     "name": "integrationsGoogleDriveDisconnectMutation",
     "operationKind": "mutation",
-    "text": "mutation integrationsGoogleDriveDisconnectMutation {\n  disconnectGoogleDrive {\n    configured\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<0bdcdea73bf705d8adfdf7ca3b35cf81>>
+ * @generated SignedSource<<b4b823520a035ad8e799a131a4f41089>>
  * @relayHash d21774baa8a3b3f2d97a135be99ae44e
  * @lightSyntaxTransform
  */
@@ -199,12 +199,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "d21774baa8a3b3f2d97a135be99ae44e",
     "id": "7e79ae8396ab680dc0e618b78db79da6168207a037dac36e1706852c82744ce5",
     "metadata": {},
     "name": "notificationsSettingsQuery",
     "operationKind": "query",
-    "text": "query notificationsSettingsQuery {\n  viewer {\n    role\n    id\n  }\n  webPushPublicKey\n  webPushSubscriptions {\n    endpoint\n    id\n  }\n  notificationPreferences {\n    kind\n    inApp\n    webPush\n    ruleReservations\n  }\n  watchReminderSettings {\n    minutesBefore\n  }\n}\n"
+    "text": null
   }
 };
 })();

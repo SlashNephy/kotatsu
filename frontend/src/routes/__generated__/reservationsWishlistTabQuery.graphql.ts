@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<70681232b7c8f221c0436b36d7053840>>
+ * @generated SignedSource<<5b24a4538cb6af97e91d5565116b6923>>
  * @relayHash 12b96a9bac30d50fbe588b4ec1718cc6
  * @lightSyntaxTransform
  */
@@ -61,12 +61,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "12b96a9bac30d50fbe588b4ec1718cc6",
     "id": "594d2b55ecfb1651431ed3e7b1a20c8b7b288dbbdea4ab7860f8a6f377dde355",
     "metadata": {},
     "name": "reservationsWishlistTabQuery",
     "operationKind": "query",
-    "text": "query reservationsWishlistTabQuery {\n  animeRecordSettings {\n    enabled\n  }\n}\n"
+    "text": null
   }
 };
 })();

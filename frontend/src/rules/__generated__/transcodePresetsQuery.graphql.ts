@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<ee7bdfbb99e3e6e078564ee8139ce8a1>>
+ * @generated SignedSource<<be54ac0feb03b319c6ecfad28b6a88d2>>
  * @relayHash 30373b5b439ade48d0ca080c1cf1d1d0
  * @lightSyntaxTransform
  */
@@ -48,12 +48,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "30373b5b439ade48d0ca080c1cf1d1d0",
     "id": "34f994db68f524a39e5cf5af029533421e3404d6a99869604d18a5f1b7d09755",
     "metadata": {},
     "name": "transcodePresetsQuery",
     "operationKind": "query",
-    "text": "query transcodePresetsQuery {\n  transcodePresets\n}\n"
+    "text": null
   }
 };
 })();

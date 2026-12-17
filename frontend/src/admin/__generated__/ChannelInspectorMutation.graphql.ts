@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<fc2e5315aa545a37c49bb9e55f567015>>
+ * @generated SignedSource<<f60395d8b16eb4654fb42ed0f3f79e93>>
  * @relayHash 99df3b85f4007d63cc7bd731b1f695be
  * @lightSyntaxTransform
  */
@@ -230,12 +230,11 @@ return {
     "selections": (v5/*:: as any*/)
   },
   "params": {
-    "cacheID": "99df3b85f4007d63cc7bd731b1f695be",
     "id": "7f0281ea6d501ac0604b6eb9d4a2acdca285ff2ec5edada40addfb6ba34ac65a",
     "metadata": {},
     "name": "ChannelInspectorMutation",
     "operationKind": "mutation",
-    "text": "mutation ChannelInspectorMutation(\n  $channelType: String!\n  $channel: String!\n) {\n  inspectChannel(channelType: $channelType, channel: $channel) {\n    transportStreamId\n    seconds\n    totalBps\n    programs {\n      serviceId\n      name\n      bps\n      streams {\n        pid\n        kind\n        streamType\n        bps\n        drops\n        errors\n        scrambled\n      }\n    }\n    others {\n      pid\n      kind\n      bps\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

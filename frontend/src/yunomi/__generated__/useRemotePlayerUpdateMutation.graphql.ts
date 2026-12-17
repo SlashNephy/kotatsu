@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<dbc83087fd59ab3b04840486cf56ec47>>
+ * @generated SignedSource<<ce498d7b00a6b36c04d0438d8cd48641>>
  * @relayHash 8c743b11e6004567647ac1e0ed20baf6
  * @lightSyntaxTransform
  */
@@ -123,12 +123,11 @@ return {
     "selections": (v3/*:: as any*/)
   },
   "params": {
-    "cacheID": "8c743b11e6004567647ac1e0ed20baf6",
     "id": "2b2a43d335a98a604c80ce2f243d37a8e04b91d68fa2aa7bbc9ed1dbe6233cc0",
     "metadata": {},
     "name": "useRemotePlayerUpdateMutation",
     "operationKind": "mutation",
-    "text": "mutation useRemotePlayerUpdateMutation(\n  $id: ID!\n  $state: PlayerStateInput!\n  $announce: Boolean!\n) {\n  updatePlayer(id: $id, state: $state, announce: $announce) {\n    id\n  }\n}\n"
+    "text": null
   }
 };
 })();

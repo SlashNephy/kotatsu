@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<4117bea241663f0e5f3b4b01cc083484>>
+ * @generated SignedSource<<fcaadb61afd1282ab071248857ac506f>>
  * @relayHash db1249fb17076e518fe1401c5596a179
  * @lightSyntaxTransform
  */
@@ -155,12 +155,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "db1249fb17076e518fe1401c5596a179",
     "id": "74679a4fc9d45a6713b9c419cd368fc12a0a7a1078b6aef8da0bfd0381193e75",
     "metadata": {},
     "name": "timeshiftWhileWatchingMutation",
     "operationKind": "mutation",
-    "text": "mutation timeshiftWhileWatchingMutation(\n  $input: SystemSettingsInput!\n) {\n  updateSystemSettings(input: $input) {\n    timeshiftWhileWatching\n    timeshiftWhileWatchingRetentionSeconds\n  }\n}\n"
+    "text": null
   }
 };
 })();

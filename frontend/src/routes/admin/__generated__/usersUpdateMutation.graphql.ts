@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<6607b35d561c1e912b614220ee6c9afe>>
+ * @generated SignedSource<<b22b0713e0a9f880c5c67c7e04ffe23b>>
  * @relayHash 867a240f867d3813d5835c8e2e5e2572
  * @lightSyntaxTransform
  */
@@ -108,12 +108,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "867a240f867d3813d5835c8e2e5e2572",
     "id": "735b1f8e5fa44989e2ab38fd85bbc21470192ee9dff454a210969f2b980f8a92",
     "metadata": {},
     "name": "usersUpdateMutation",
     "operationKind": "mutation",
-    "text": "mutation usersUpdateMutation(\n  $id: ID!\n  $input: UpdateUserInput!\n) {\n  updateUser(id: $id, input: $input) {\n    id\n    displayName\n    role\n  }\n}\n"
+    "text": null
   }
 };
 })();

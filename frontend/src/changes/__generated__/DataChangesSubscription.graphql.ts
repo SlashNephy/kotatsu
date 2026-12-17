@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<35544a256f09feeeb8aa358deaa47712>>
+ * @generated SignedSource<<ce3817591cd43db82547d929f50b0965>>
  * @relayHash 8a8da5ed8e5d47185c70aefb0541a728
  * @lightSyntaxTransform
  */
@@ -136,12 +136,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "8a8da5ed8e5d47185c70aefb0541a728",
     "id": "00a7bfeb91575da7d523a50218e7fdfdd9747f8e4952b96f54588c1e08b22ff0",
     "metadata": {},
     "name": "DataChangesSubscription",
     "operationKind": "subscription",
-    "text": "subscription DataChangesSubscription {\n  viewerEvents {\n    dataChange {\n      channel\n      version\n    }\n    viewerSettingsVersion\n    unreadNotificationCount\n    streamsDraining\n    liveStreamScrambled {\n      service\n      decidedAt\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

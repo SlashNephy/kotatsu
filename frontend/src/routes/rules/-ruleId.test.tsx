@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import { Environment, Network, RecordSource, Store, type GraphQLResponse } from 'relay-runtime';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 
+import { documentText } from '../../demo/documents';
 import { createRootValue } from '../../demo/data';
 import { createEventHub } from '../../demo/events';
 import { createExecutor } from '../../demo/executor';
@@ -49,7 +50,7 @@ describe('RulePage', () => {
     const environment = new Environment({
       network: Network.create(
         async (request, variables) =>
-          (await executor.execute(request.text ?? '', variables)) as GraphQLResponse,
+          (await executor.execute(documentText(request), variables)) as GraphQLResponse,
       ),
       store: new Store(new RecordSource()),
     });

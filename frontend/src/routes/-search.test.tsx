@@ -3,6 +3,7 @@ import { Environment, Network, RecordSource, Store, type GraphQLResponse } from 
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { emptyKeyword } from '../conditions/form';
+import { documentText } from '../demo/documents';
 import { createRootValue } from '../demo/data';
 import { createEventHub } from '../demo/events';
 import { createExecutor } from '../demo/executor';
@@ -284,7 +285,7 @@ describe('条件を変えた後の検索の失敗 (#2554)', () => {
           throw new Error('failed');
         }
 
-        return (await executor.execute(request.text ?? '', variables)) as GraphQLResponse;
+        return (await executor.execute(documentText(request), variables)) as GraphQLResponse;
       }),
       store: new Store(new RecordSource()),
     });
@@ -352,7 +353,7 @@ describe('検索の失敗の後に同じ条件で読み直す (#2555)', () => {
           }
         }
 
-        return (await executor.execute(request.text ?? '', variables)) as GraphQLResponse;
+        return (await executor.execute(documentText(request), variables)) as GraphQLResponse;
       }),
       store: new Store(new RecordSource()),
     });

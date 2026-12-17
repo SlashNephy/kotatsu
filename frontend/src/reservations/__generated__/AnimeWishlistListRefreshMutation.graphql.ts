@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<0a75271e08a9c3313eafaf074005d5b5>>
+ * @generated SignedSource<<956a50a78de3538e3ddcd7b2b07b643f>>
  * @relayHash b04e36bcbc1d15a2308c7323b8a01073
  * @lightSyntaxTransform
  */
@@ -48,12 +48,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "b04e36bcbc1d15a2308c7323b8a01073",
     "id": "f0a21417f1fb6fa62da4f741a951c12f1d2ce05ab82d629bbf1ce4de39a530ea",
     "metadata": {},
     "name": "AnimeWishlistListRefreshMutation",
     "operationKind": "mutation",
-    "text": "mutation AnimeWishlistListRefreshMutation {\n  refreshAnimeWishlist\n}\n"
+    "text": null
   }
 };
 })();

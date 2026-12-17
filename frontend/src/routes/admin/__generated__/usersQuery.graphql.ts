@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<be4ac66518fdf4501468877d81e7059a>>
+ * @generated SignedSource<<aa635313c10a90a8c197de1545dab34f>>
  * @relayHash d1f7ce63f9696612744a75b21a05f95d
  * @lightSyntaxTransform
  */
@@ -190,12 +190,11 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "cacheID": "d1f7ce63f9696612744a75b21a05f95d",
     "id": "cacb6eb34d8eebffb4a3b381ba81c5840108047f5852228bc94e8f7ee853c8cb",
     "metadata": {},
     "name": "usersQuery",
     "operationKind": "query",
-    "text": "query usersQuery {\n  viewer {\n    id\n  }\n  users {\n    id\n    username\n    displayName\n    role\n    disabled\n    createdAt\n    captureUsage {\n      count\n      bytes\n    }\n  }\n  secondFactors {\n    totp\n    remainingRecoveryCodes\n  }\n  passkeys {\n    id\n  }\n}\n"
+    "text": null
   }
 };
 })();

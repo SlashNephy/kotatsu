@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<4af36d3e0b45158c0d7d855ec3e9c425>>
+ * @generated SignedSource<<5b2bd66ac5324b76f0f5868ff0ffe101>>
  * @relayHash 28f223d68e415c86acf12c03c947bf79
  * @lightSyntaxTransform
  */
@@ -85,12 +85,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "28f223d68e415c86acf12c03c947bf79",
     "id": "44d02afa4d96370b233c3c6888f206fc36f59d02080e04ab5a815b49fea8ba09",
     "metadata": {},
     "name": "jobsRetryMutation",
     "operationKind": "mutation",
-    "text": "mutation jobsRetryMutation(\n  $id: ID!\n) {\n  retryJob(id: $id) {\n    id\n    state\n  }\n}\n"
+    "text": null
   }
 };
 })();

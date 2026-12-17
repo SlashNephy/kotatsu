@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<91633571cf038a006890eeb16d57d1f7>>
+ * @generated SignedSource<<99445237061bb2fd771bfc6ce1ccacce>>
  * @relayHash b50c94637e85f48eeebc7ee1a91acde1
  * @lightSyntaxTransform
  */
@@ -114,12 +114,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "b50c94637e85f48eeebc7ee1a91acde1",
     "id": "85d4f67c2df70b40e828ba9626836a3880df7157061f6e928bbc8cef85bb3c8e",
     "metadata": {},
     "name": "integrationsWebhookCreateMutation",
     "operationKind": "mutation",
-    "text": "mutation integrationsWebhookCreateMutation(\n  $input: CreateWebhookInput!\n) {\n  createWebhook(input: $input) {\n    webhook {\n      id\n      name\n    }\n    secret\n  }\n}\n"
+    "text": null
   }
 };
 })();

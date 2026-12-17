@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<435667dd214b2bc060be9dcf537bc0ef>>
+ * @generated SignedSource<<e9bf37d9e3c9efe2a88f7a9c3b2058b2>>
  * @relayHash 4b232e2c577cc6c7c179e7efd3892934
  * @lightSyntaxTransform
  */
@@ -133,12 +133,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "4b232e2c577cc6c7c179e7efd3892934",
     "id": "f26f839863d1608b5b0d4e1e8369cc934434db2ea9df755194dd8b8d2bcfb21a",
     "metadata": {},
     "name": "TimeReservationDialogUpdateMutation",
     "operationKind": "mutation",
-    "text": "mutation TimeReservationDialogUpdateMutation(\n  $id: ID!\n  $input: ReservationUpdateInput!\n) {\n  updateReservation(id: $id, input: $input) {\n    id\n    startAt\n    endAt\n    name\n  }\n}\n"
+    "text": null
   }
 };
 })();

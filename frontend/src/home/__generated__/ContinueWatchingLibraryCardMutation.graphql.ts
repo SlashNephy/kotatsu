@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<db0ae15c4bbef7552ca8497d301ea6b1>>
+ * @generated SignedSource<<aa8e347615232b624bfeef250fcdcdb9>>
  * @relayHash b4b29604f1fe38aa95102c58cb089434
  * @lightSyntaxTransform
  */
@@ -63,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "b4b29604f1fe38aa95102c58cb089434",
     "id": "0fea4786ad4960f2c0d3ac6002f4936d959bc91a989e621aff7ff3034f035ca1",
     "metadata": {},
     "name": "ContinueWatchingLibraryCardMutation",
     "operationKind": "mutation",
-    "text": "mutation ContinueWatchingLibraryCardMutation(\n  $fileId: String!\n) {\n  clearLibraryWatchPosition(fileId: $fileId)\n}\n"
+    "text": null
   }
 };
 })();

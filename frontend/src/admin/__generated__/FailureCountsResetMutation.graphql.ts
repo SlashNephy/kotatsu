@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<5188f9f8311bd27eaaca234019443383>>
+ * @generated SignedSource<<851de2613f41196a233f02321feae9ef>>
  * @relayHash 2a467de820d0ee22be4084cf131e70a3
  * @lightSyntaxTransform
  */
@@ -101,12 +101,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "2a467de820d0ee22be4084cf131e70a3",
     "id": "fc1d4edecf812ba5a40dc5951846820485a8befcc3f6abd9d18a9074b85b10ff",
     "metadata": {},
     "name": "FailureCountsResetMutation",
     "operationKind": "mutation",
-    "text": "mutation FailureCountsResetMutation(\n  $reasons: [RecordingFailureReason!]!\n) {\n  resetRecordingFailureCounts(reasons: $reasons) {\n    reason\n    count\n    lastFailedAt\n    resetAt\n  }\n}\n"
+    "text": null
   }
 };
 })();

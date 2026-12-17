@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<44a194158ff63b53035313f36e3934ef>>
+ * @generated SignedSource<<12bcf1c1a00700b486561724674193df>>
  * @relayHash eafef41a2fb2f74740d636029f7d26a3
  * @lightSyntaxTransform
  */
@@ -86,12 +86,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "eafef41a2fb2f74740d636029f7d26a3",
     "id": "75f73ca6a822cbb98049fd1e7131b2f40cc8f33b0d2b4727697c2acf7272abea",
     "metadata": {},
     "name": "CaptionModelsDeleteMutation",
     "operationKind": "mutation",
-    "text": "mutation CaptionModelsDeleteMutation(\n  $kind: CaptionModelKind!\n) {\n  deleteCaptionModel(kind: $kind) {\n    kind\n    state\n  }\n}\n"
+    "text": null
   }
 };
 })();

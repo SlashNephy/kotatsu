@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<2156fef98939d4e3c0f9c7ff3cf72aa1>>
+ * @generated SignedSource<<18f7966e74f2344612102a2103ab4b96>>
  * @relayHash 2fdf73d8c10bcabdb7fa4672569f4633
  * @lightSyntaxTransform
  */
@@ -48,12 +48,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "2fdf73d8c10bcabdb7fa4672569f4633",
     "id": "1944144b0a16d3446d8b3fabed4b05ab6684ecc26a9daf0f44bc81f17ca4624c",
     "metadata": {},
     "name": "WatchPositionsClearMutation",
     "operationKind": "mutation",
-    "text": "mutation WatchPositionsClearMutation {\n  clearAllWatchPositions\n}\n"
+    "text": null
   }
 };
 })();

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { Environment, Network, RecordSource, Store, type GraphQLResponse } from 'relay-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
+import { documentText } from '../demo/documents';
 import { createRootValue } from '../demo/data';
 import { createEventHub } from '../demo/events';
 import { createExecutor } from '../demo/executor';
@@ -34,7 +35,7 @@ function createFailingEnvironment(failing: Set<string> | Map<string, string>, re
         } as unknown as GraphQLResponse;
       }
 
-      return (await executor.execute(request.text ?? '', variables)) as GraphQLResponse;
+      return (await executor.execute(documentText(request), variables)) as GraphQLResponse;
     }),
     store: new Store(new RecordSource()),
   });

@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<4fa34bc750e14259c2964e88fc6f964d>>
+ * @generated SignedSource<<5b21da7d5ca49eeb0a31d13c2e4f6085>>
  * @relayHash a77e57a5f22815abf04b2cbe453e263a
  * @lightSyntaxTransform
  */
@@ -64,12 +64,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "a77e57a5f22815abf04b2cbe453e263a",
     "id": "34052565496df9b27cfc3181a71bc03b0e04fb0ba446f30720e66529b9217864",
     "metadata": {},
     "name": "DramaEpisodeWatchStatusQuery",
     "operationKind": "query",
-    "text": "query DramaEpisodeWatchStatusQuery(\n  $seriesId: Int!\n) {\n  dramaWatchStatus(seriesId: $seriesId)\n}\n"
+    "text": null
   }
 };
 })();

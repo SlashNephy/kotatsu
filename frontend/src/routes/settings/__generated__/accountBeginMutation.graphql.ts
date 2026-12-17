@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<4bbf58a50dc059eb0ba85d2de68320d5>>
+ * @generated SignedSource<<cc60fa74eeda22c8d871bf9931b6b56c>>
  * @relayHash 20f391ebfbd5710e049690b3d2dd2e00
  * @lightSyntaxTransform
  */
@@ -64,12 +64,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "20f391ebfbd5710e049690b3d2dd2e00",
     "id": "187f8371f5e38a0ec8d9922a06b673298fc0f65ebaa88d04ecd03a6d8e85e755",
     "metadata": {},
     "name": "accountBeginMutation",
     "operationKind": "mutation",
-    "text": "mutation accountBeginMutation(\n  $destination: AnimeRecordDestination!\n) {\n  beginAnimeRecordConnection(destination: $destination)\n}\n"
+    "text": null
   }
 };
 })();

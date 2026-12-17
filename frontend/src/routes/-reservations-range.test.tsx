@@ -2,6 +2,7 @@ import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { Environment, Network, RecordSource, Store, type GraphQLResponse } from 'relay-runtime';
 import { afterEach, expect, test, vi } from 'vitest';
 
+import { documentText } from '../demo/documents';
 import { createRootValue } from '../demo/data';
 import { generatePrograms } from '../demo/epg';
 import { createEventHub } from '../demo/events';
@@ -56,7 +57,7 @@ test('時刻予約のタブは、8 日より先の時刻予約も出し、ほか
   const environment = new Environment({
     network: Network.create(
       async (request, variables) =>
-        (await executor.execute(request.text ?? '', variables)) as GraphQLResponse,
+        (await executor.execute(documentText(request), variables)) as GraphQLResponse,
     ),
     store: new Store(new RecordSource()),
   });
@@ -93,7 +94,7 @@ test('録画予約と時刻予約のタブを切り替えたら、選んでい�
   const environment = new Environment({
     network: Network.create(
       async (request, variables) =>
-        (await executor.execute(request.text ?? '', variables)) as GraphQLResponse,
+        (await executor.execute(documentText(request), variables)) as GraphQLResponse,
     ),
     store: new Store(new RecordSource()),
   });

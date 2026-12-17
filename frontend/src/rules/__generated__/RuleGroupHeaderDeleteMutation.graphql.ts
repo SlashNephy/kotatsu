@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<418d518c58feabec5731daf3b529783d>>
+ * @generated SignedSource<<af3d35887d9f7bb51132c335cd938262>>
  * @relayHash b49473edf8700e0d83d233e0e84e819f
  * @lightSyntaxTransform
  */
@@ -63,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "b49473edf8700e0d83d233e0e84e819f",
     "id": "e9600fa76173dec0c772e383aff5af5f1a635446e8f6b38a48248162ec3dfcdd",
     "metadata": {},
     "name": "RuleGroupHeaderDeleteMutation",
     "operationKind": "mutation",
-    "text": "mutation RuleGroupHeaderDeleteMutation(\n  $id: ID!\n) {\n  deleteRuleGroup(id: $id)\n}\n"
+    "text": null
   }
 };
 })();

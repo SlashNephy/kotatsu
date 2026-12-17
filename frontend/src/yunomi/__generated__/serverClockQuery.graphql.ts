@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<3ca5349617a89852420145774f0edb28>>
+ * @generated SignedSource<<136b98896f0693d8c4383de7a9bf58b9>>
  * @relayHash 7c46b8b03eb849e90b463e8034b9157f
  * @lightSyntaxTransform
  */
@@ -48,12 +48,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "7c46b8b03eb849e90b463e8034b9157f",
     "id": "01cb3525829ba72ead9a48c541f71146b47a6b78e6d38fc405d377c497168a4f",
     "metadata": {},
     "name": "serverClockQuery",
     "operationKind": "query",
-    "text": "query serverClockQuery {\n  serverTime\n}\n"
+    "text": null
   }
 };
 })();

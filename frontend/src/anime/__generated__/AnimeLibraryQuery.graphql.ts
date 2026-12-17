@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<09f1501182fd89b6f8e1e126de9fdb9c>>
+ * @generated SignedSource<<8070ef7e3765631570531ecf8f1c3987>>
  * @relayHash 9a45f84cd3c431062990cf2b9576beb3
  * @lightSyntaxTransform
  */
@@ -765,12 +765,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "9a45f84cd3c431062990cf2b9576beb3",
     "id": "9127b7cdc59db132e3156129534faa1529c486d86fb88aeb7fe9245859ffc429",
     "metadata": {},
     "name": "AnimeLibraryQuery",
     "operationKind": "query",
-    "text": "query AnimeLibraryQuery {\n  viewer {\n    role\n    id\n  }\n  animeLibrary {\n    enabled\n    imports {\n      destination\n      importedAt\n      error\n      entryCount\n    }\n    works {\n      id\n      tid\n      title\n      imageUrl\n      status\n      progress\n      episodesCount\n      seasonYear\n      season\n      sources {\n        destination\n        workId\n        status\n        url\n      }\n      nextEpisode {\n        number\n        numberText\n        title\n      }\n      broadcasts {\n        countStart\n        countEnd\n        rerun\n        last\n        program {\n          id\n          name\n          startAt\n          endAt\n          reservation {\n            enabled\n            id\n          }\n          service {\n            name\n            logoUrl\n            channelType {\n              type\n            }\n            id\n          }\n        }\n      }\n      recentMaxEpisode\n      recentBroadcasts {\n        startAt\n        rerun\n        last\n      }\n      recordedEpisodes {\n        countStart\n        countEnd\n        subtitle\n        recordingCount\n        watched\n        recording {\n          id\n          thumbnailUrl\n        }\n        recordings {\n          id\n          service {\n            name\n            logoUrl\n            id\n          }\n        }\n      }\n    }\n  }\n  animeWishlist {\n    works {\n      tid\n      covered\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

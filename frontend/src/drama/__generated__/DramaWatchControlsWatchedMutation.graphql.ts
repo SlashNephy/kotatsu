@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<4f7e6477039df51c70ffbe6774b83d32>>
+ * @generated SignedSource<<c254b71c5032f54b831fc1a57a88ef01>>
  * @relayHash c67deaf1cb544c65bd656cee0d9f1331
  * @lightSyntaxTransform
  */
@@ -104,12 +104,11 @@ return {
     "selections": (v4/*:: as any*/)
   },
   "params": {
-    "cacheID": "c67deaf1cb544c65bd656cee0d9f1331",
     "id": "0b5eee7d02729556aeb39661013703b2355f9db30aff34438916c133dcf569b5",
     "metadata": {},
     "name": "DramaWatchControlsWatchedMutation",
     "operationKind": "mutation",
-    "text": "mutation DramaWatchControlsWatchedMutation(\n  $seriesId: Int!\n  $seasonNumber: Int!\n  $episodeNumber: Int!\n  $watched: Boolean!\n) {\n  setDramaEpisodeWatched(seriesId: $seriesId, seasonNumber: $seasonNumber, episodeNumber: $episodeNumber, watched: $watched)\n}\n"
+    "text": null
   }
 };
 })();

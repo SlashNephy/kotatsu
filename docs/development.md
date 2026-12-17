@@ -131,7 +131,7 @@ docker compose logs kotatsu | grep setup_token
 | Goのソース（`backend/`の`cmd/`、`internal/`） | `kotatsu`がビルドし直し、マイグレーションを当ててから起動し直します。数秒かかり、その間はAPIが502を返します |
 | 画面のソース（`frontend/src/`） | 開発サーバーが、ページを読み込み直さずに差し替えます |
 | SQLのクエリやスキーマ（`backend/db/queries/`、`backend/db/schema.sql`）、GraphQLのスキーマ（`backend/internal/web/graph/schema/`） | `generate`が、sqlcとgqlgenの生成物と`frontend/schema.graphql`を作り直します。続けて、Goのビルドと`relay`が動きます |
-| 画面のGraphQLのクエリ | `relay`が、`__generated__`と、クエリのIDと本文の対応表（`backend/internal/web/graph/persisted/queries.json`）を作り直します |
+| 画面のGraphQLのクエリ | `relay`が、`__generated__`と、クエリのIDと本文の対応表（`backend/internal/web/graph/persisted/queries.json`）を作り直します。Kotatsuは、知らないIDが届くとこの対応表を読み直すので、起動し直しません |
 
 `relay`は、書き換える前のクエリも対応表に残します。
 クエリを変えたら、コミットする前に`mise run //frontend:relay`を実行してください。対応表を空にしてから作り直すので、使わなくなったクエリが消えます。

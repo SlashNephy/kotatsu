@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<4879a0db059fd5dadc8ad3e5bd2e2b20>>
+ * @generated SignedSource<<297160816c8518c7a5aedd2578669656>>
  * @relayHash a88c2b1ffe1201aee7849be3ad8f2cde
  * @lightSyntaxTransform
  */
@@ -91,12 +91,11 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "cacheID": "a88c2b1ffe1201aee7849be3ad8f2cde",
     "id": "1a55a469f231f999bb9b0b86d15e4815c476f69802670aa3e460b3c16d22b541",
     "metadata": {},
     "name": "timeshiftSetMutation",
     "operationKind": "mutation",
-    "text": "mutation timeshiftSetMutation(\n  $serviceId: ID!\n  $retentionSeconds: Int!\n) {\n  setTimeshiftChannel(serviceId: $serviceId, retentionSeconds: $retentionSeconds) {\n    retentionSeconds\n  }\n}\n"
+    "text": null
   }
 };
 })();

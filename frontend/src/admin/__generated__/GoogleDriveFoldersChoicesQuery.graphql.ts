@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<0f92a248b8caf192c285247b4c631370>>
+ * @generated SignedSource<<5c69eb3b368274da9283f0cfd6227cca>>
  * @relayHash a3292f473553ddff187cdc192fae2a9f
  * @lightSyntaxTransform
  */
@@ -84,12 +84,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "a3292f473553ddff187cdc192fae2a9f",
     "id": "f142a70799afa40cd97764aed3afb17b2a371b23a94f80c773817306a7cba7d7",
     "metadata": {},
     "name": "GoogleDriveFoldersChoicesQuery",
     "operationKind": "query",
-    "text": "query GoogleDriveFoldersChoicesQuery(\n  $parentId: String\n) {\n  googleDriveFolderChoices(parentId: $parentId) {\n    id\n    name\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<1475f9435e76f625dd3b204bc40cfdb8>>
+ * @generated SignedSource<<1071f14f3ba5a075e66c296f674e01af>>
  * @relayHash 2d6bf4b6bf435270587b943740cb6055
  * @lightSyntaxTransform
  */
@@ -522,12 +522,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "2d6bf4b6bf435270587b943740cb6055",
     "id": "1c913a0a3c1e4d473595c5aa2a7f2c6be9f691c7f494da7b2e57e964400b7b61",
     "metadata": {},
     "name": "DramaLibraryQuery",
     "operationKind": "query",
-    "text": "query DramaLibraryQuery {\n  viewer {\n    role\n    id\n  }\n  dramaLibrary {\n    enabled\n    works {\n      id\n      status\n      series {\n        tmdbId\n        name\n        originalName\n        url\n      }\n      lastWatched {\n        seasonNumber\n        episodeNumber\n        name\n      }\n      nextEpisode {\n        seasonNumber\n        episodeNumber\n        name\n        url\n      }\n      nextBroadcast {\n        seasonNumber\n        episodeNumber\n        rerun\n        last\n        program {\n          id\n          name\n          startAt\n          endAt\n          reservation {\n            enabled\n            id\n          }\n          service {\n            name\n            logoUrl\n            channelType {\n              type\n            }\n            id\n          }\n        }\n      }\n      recentBroadcast {\n        startAt\n        last\n      }\n      recordedEpisodes {\n        seasonNumber\n        episodeNumber\n        name\n        recordingCount\n        watched\n        recording {\n          id\n        }\n      }\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<712226f7f114631d12b5fc77af8f9789>>
+ * @generated SignedSource<<06c9a2e20ceee40114c54badd6f574c9>>
  * @relayHash 5f3c11445f2c3b67234e9c1abbac74e4
  * @lightSyntaxTransform
  */
@@ -154,12 +154,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "5f3c11445f2c3b67234e9c1abbac74e4",
     "id": "3b05db2c3bd5fe4937edcdfbaaf3330dc2a2346c66bc9e76a58701e35d989400",
     "metadata": {},
     "name": "WatchRuleListQuery",
     "operationKind": "query",
-    "text": "query WatchRuleListQuery {\n  channelTypes(includeDisabled: true) {\n    type\n    displayName\n  }\n  watchRules {\n    id\n    name\n    enabled\n    conditions {\n      keywords {\n        text\n      }\n      channelTypes\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

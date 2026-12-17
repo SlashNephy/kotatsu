@@ -2,10 +2,12 @@ package cli_test
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -19,6 +21,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/httpclienttest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
+	"github.com/SlashNephy/kotatsu/internal/web/graph/persisted"
 )
 
 // TestTenbanServesGraphQL は、tenban が /graphql を公開し、他のロールは公開しないことを確認する。
@@ -31,7 +34,7 @@ func TestTenbanServesGraphQL(t *testing.T) {
 		wantStatus int
 		wantBody   string
 	}{
-		{role: "tenban", wantStatus: http.StatusOK, wantBody: `{"data":{"viewer":{"username":"kotatsu"}}}`},
+		{role: "tenban", wantStatus: http.StatusOK, wantBody: `{"data":{"viewer":{"username":"kotatsu",`},
 		{role: roleKyusu, wantStatus: http.StatusNotFound, wantBody: "404 page not found"},
 	}
 	for _, tt := range tests {
@@ -82,7 +85,7 @@ func TestTenbanServesGraphQL(t *testing.T) {
 			})
 
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+<-addresses+"/internal/graphql",
-				strings.NewReader(`{"query":"{ viewer { username } }"}`))
+				strings.NewReader(screenRequest(t, rootViewerQuery)))
 			require.NoError(t, err)
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Cookie", auth.CookieName+"="+token)
@@ -94,13 +97,33 @@ func TestTenbanServesGraphQL(t *testing.T) {
 			body, err := io.ReadAll(resp.Body)
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantStatus, resp.StatusCode)
-			assert.Equal(t, tt.wantBody, strings.TrimSpace(string(body)))
+			assert.Contains(t, string(body), tt.wantBody)
 		})
 	}
 }
 
 // graphQLPath は、画面が使う GraphQL の端点。
 const graphQLPath = "/internal/graphql"
+
+// rootViewerQuery は、ログイン中のユーザーを読む画面のクエリの名前。
+const rootViewerQuery = "RootViewerQuery"
+
+// screenRequest は、バイナリに埋め込んだ対応表から、名前が operation の画面のクエリの ID を探し、それを送るリクエストの本文を返す。
+func screenRequest(t *testing.T, operation string) string {
+	t.Helper()
+
+	queries, err := persisted.Queries()
+	require.NoError(t, err)
+	named := regexp.MustCompile(`^(query|mutation|subscription) ` + regexp.QuoteMeta(operation) + `\b`)
+	for id, body := range queries {
+		if named.MatchString(body) {
+			return `{"documentId":"` + id + `","variables":{}}`
+		}
+	}
+	t.Fatalf("the screen has no operation named %s", operation)
+
+	return ""
+}
 
 // jsonContentType は、GraphQL が受け付ける要求の Content-Type。
 const jsonContentType = "application/json"
@@ -119,9 +142,10 @@ func TestTenbanRoutesGraphQL(t *testing.T) {
 	session, _, err := auth.NewSessions(nil).Create(t.Context(), pool, user.ID, nil)
 	require.NoError(t, err)
 	const (
-		query    = `{"query":"{ viewer { username } }"}`
-		onlyPOST = `{"errors":[{"message":"only POST is allowed","extensions":{"code":"BAD_USER_INPUT"}}]}`
+		onlyPOST       = `{"errors":[{"message":"only POST is allowed","extensions":{"code":"BAD_USER_INPUT"}}]}`
+		onlyDocumentID = `{"errors":[{"message":"only documentId is accepted; query is not allowed","extensions":{"code":"BAD_USER_INPUT"}}]}`
 	)
+	query := screenRequest(t, rootViewerQuery)
 
 	tests := []struct {
 		name        string
@@ -129,11 +153,15 @@ func TestTenbanRoutesGraphQL(t *testing.T) {
 		path        string
 		session     string
 		contentType string
-		wantStatus  int
-		wantBody    string
+		// body は、送る本文。空なら query を送る。
+		body       string
+		wantStatus int
+		wantBody   string
 	}{
 		// GET でのクエリと POST 以外は、echo ではなく GraphQL のハンドラーが拒否する (設計書 9.5)。
-		{name: "query", method: http.MethodPost, path: graphQLPath, session: session, contentType: jsonContentType, wantStatus: http.StatusOK, wantBody: `{"data":{"viewer":{"username":"graphql"}}}`},
+		{name: "query", method: http.MethodPost, path: graphQLPath, session: session, contentType: jsonContentType, wantStatus: http.StatusOK, wantBody: `{"data":{"viewer":{"username":"graphql",`},
+		// 任意のクエリは、ログイン中のユーザーからも受け付けない (#2864)。
+		{name: "query text", method: http.MethodPost, path: graphQLPath, session: session, contentType: jsonContentType, body: `{"query":"{ viewer { username } }"}`, wantStatus: http.StatusBadRequest, wantBody: onlyDocumentID},
 		{name: "query without session", method: http.MethodPost, path: graphQLPath, session: "", contentType: jsonContentType, wantStatus: http.StatusUnauthorized, wantBody: `{"errors":[{"message":"login required","extensions":{"code":"UNAUTHENTICATED"}}]}`},
 		{name: "query without JSON", method: http.MethodPost, path: graphQLPath, session: session, contentType: "text/plain", wantStatus: http.StatusUnsupportedMediaType, wantBody: `{"errors":[{"message":"Content-Type must be application/json","extensions":{"code":"BAD_USER_INPUT"}}]}`},
 		{name: "GET", method: http.MethodGet, path: "/internal/graphql?query=%7Bviewer%7Busername%7D%7D", session: session, contentType: "", wantStatus: http.StatusMethodNotAllowed, wantBody: onlyPOST},
@@ -141,12 +169,12 @@ func TestTenbanRoutesGraphQL(t *testing.T) {
 		{name: "unknown path under GraphQL", method: http.MethodPost, path: "/internal/graphql/nope", session: session, contentType: jsonContentType, wantStatus: http.StatusNotFound, wantBody: "404 page not found"},
 	}
 	client := httpclienttest.New(t)
-	// 購読は、同じ端点で SSE で届く。echo の応答を通しても、始めたときの今の数が、すぐに流れてくる。
+	// 購読は、同じ端点で SSE で届く。echo の応答を通しても、始めたときの今の値が、すぐに流れてくる。
 	t.Run("subscription over SSE", func(t *testing.T) {
 		t.Parallel()
 
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, base+graphQLPath,
-			strings.NewReader(`{"query":"subscription { unreadNotificationCount }"}`))
+			strings.NewReader(screenRequest(t, "DataChangesSubscription")))
 		require.NoError(t, err)
 		req.Header.Set("Content-Type", jsonContentType)
 		req.Header.Set("Accept", "text/event-stream")
@@ -161,7 +189,7 @@ func TestTenbanRoutesGraphQL(t *testing.T) {
 		scanner := bufio.NewScanner(resp.Body)
 		for scanner.Scan() {
 			if data, ok := strings.CutPrefix(scanner.Text(), "data: "); ok {
-				assert.JSONEq(t, `{"data":{"unreadNotificationCount":0}}`, data)
+				assert.Contains(t, data, `{"data":{"viewerEvents":{`)
 
 				return
 			}
@@ -172,7 +200,7 @@ func TestTenbanRoutesGraphQL(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			req, err := http.NewRequestWithContext(t.Context(), tt.method, base+tt.path, strings.NewReader(query))
+			req, err := http.NewRequestWithContext(t.Context(), tt.method, base+tt.path, strings.NewReader(cmp.Or(tt.body, query)))
 			require.NoError(t, err)
 			if tt.contentType != "" {
 				req.Header.Set("Content-Type", tt.contentType)
@@ -188,7 +216,7 @@ func TestTenbanRoutesGraphQL(t *testing.T) {
 			body, err := io.ReadAll(resp.Body)
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantStatus, resp.StatusCode, tt.name)
-			assert.Equal(t, tt.wantBody, strings.TrimSpace(string(body)), tt.name)
+			assert.Contains(t, string(body), tt.wantBody, tt.name)
 		})
 	}
 }

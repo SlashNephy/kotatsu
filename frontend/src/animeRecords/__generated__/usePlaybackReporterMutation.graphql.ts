@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<16cd8bb00ed5f4b7013afcb1bbd5a3a5>>
+ * @generated SignedSource<<d92324a0413c02b010833b6011230b23>>
  * @relayHash 8e36192f44b6c746582b3df7e78b01ec
  * @lightSyntaxTransform
  */
@@ -121,12 +121,11 @@ return {
     "selections": (v5/*:: as any*/)
   },
   "params": {
-    "cacheID": "8e36192f44b6c746582b3df7e78b01ec",
     "id": "62cc396145623197fe198b4c15816e8df0b1cf9a2f1b43a539eb18d76977d000",
     "metadata": {},
     "name": "usePlaybackReporterMutation",
     "operationKind": "mutation",
-    "text": "mutation usePlaybackReporterMutation(\n  $serviceId: ID\n  $recordingId: ID\n  $intervals: [PlaybackIntervalInput!]!\n  $anime: Boolean!\n  $drama: Boolean!\n) {\n  reportAnimePlayback(serviceId: $serviceId, recordingId: $recordingId, intervals: $intervals, anime: $anime, drama: $drama)\n}\n"
+    "text": null
   }
 };
 })();

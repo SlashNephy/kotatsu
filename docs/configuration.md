@@ -95,6 +95,7 @@ tenbanのHTTPサーバーの設定です。
 | `server.client_ip_header` | `KOTATSU_SERVER_CLIENT_IP_HEADER` | `X-Forwarded-For` | 信頼済みのプロキシから届いたリクエストで、送信元を読むヘッダー（`X-Forwarded-For`か`X-Real-IP`） |
 | `server.allowed_hosts` | `KOTATSU_SERVER_ALLOWED_HOSTS` | なし | 受け付ける`Host`のホスト名。空ならどれも受け付ける |
 | `server.advertise_host` | `KOTATSU_SERVER_ADVERTISE_HOST` | なし | ほかのインスタンスからこのインスタンスに届くホスト |
+| `server.persisted_queries_path` | `KOTATSU_SERVER_PERSISTED_QUERIES_PATH` | なし | 画面のGraphQLのクエリの対応表のファイル。開発用で、運用では設定しません |
 
 `server.allowed_private_networks`、`server.allowed_external_networks`、`server.trusted_proxies`には、CIDRかIPアドレスを書きます。
 

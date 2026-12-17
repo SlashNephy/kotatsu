@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<eb34e2ee3a9ad9ddf34dcd2c34695eca>>
+ * @generated SignedSource<<dc8e436520d2bba4ac15341858bc7b17>>
  * @relayHash 1f8bbc37e26d027d98bb66cefb0cc1fb
  * @lightSyntaxTransform
  */
@@ -102,12 +102,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "1f8bbc37e26d027d98bb66cefb0cc1fb",
     "id": "f43c28ed2122a82bd7bd66d49ca7eba48d49855ae5216dcae9001470bc4e316e",
     "metadata": {},
     "name": "notificationsSubscribeMutation",
     "operationKind": "mutation",
-    "text": "mutation notificationsSubscribeMutation(\n  $input: WebPushSubscriptionInput!\n) {\n  subscribeWebPush(input: $input) {\n    endpoint\n    id\n  }\n}\n"
+    "text": null
   }
 };
 })();

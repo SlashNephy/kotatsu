@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<92c299372a96b6ed0f3d441bddadf6b0>>
+ * @generated SignedSource<<a41e7cdf81f5453762b8816d09dc1038>>
  * @relayHash 6265b95ca8aa4bcc4be92cdc2750a853
  * @lightSyntaxTransform
  */
@@ -100,12 +100,11 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "cacheID": "6265b95ca8aa4bcc4be92cdc2750a853",
     "id": "f6561a5b47f76b3a514df0fc865f905d538a3425562f9a34cb39a9eada087310",
     "metadata": {},
     "name": "ProgramDetailCancelMutation",
     "operationKind": "mutation",
-    "text": "mutation ProgramDetailCancelMutation(\n  $id: ID!\n) {\n  deleteReservation(id: $id) {\n    id\n    reservation {\n      id\n      enabled\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

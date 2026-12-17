@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<a8bd6d4041aeff4681d9b07b3fc4b09a>>
+ * @generated SignedSource<<c52ef2769de0df50008adf7bd6b344c6>>
  * @relayHash 925e3ff7806c0d121c9d93350422ccf5
  * @lightSyntaxTransform
  */
@@ -107,12 +107,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "925e3ff7806c0d121c9d93350422ccf5",
     "id": "0cd372ed5d2830859e3dbb7c5a1ff027c26492b1f77908904840570ab7a5c89d",
     "metadata": {},
     "name": "storagePoolMutation",
     "operationKind": "mutation",
-    "text": "mutation storagePoolMutation(\n  $id: String!\n  $input: StoragePoolInput!\n) {\n  updateStoragePool(id: $id, input: $input) {\n    id\n    priority\n    minFreeBytes\n  }\n}\n"
+    "text": null
   }
 };
 })();

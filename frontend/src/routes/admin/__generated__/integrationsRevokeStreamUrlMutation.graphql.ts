@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<10a63bb6e9c789493a4fe8bac4d027fe>>
+ * @generated SignedSource<<31112ea46b0a0cda3ae5e1ce6d4c3909>>
  * @relayHash 45ecf578b3165ffbeb20c69f4c6d609c
  * @lightSyntaxTransform
  */
@@ -63,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "45ecf578b3165ffbeb20c69f4c6d609c",
     "id": "7e20f840d56b92988748d1386a02053b10a25e0f319e387f3f5aa4508315b1fb",
     "metadata": {},
     "name": "integrationsRevokeStreamUrlMutation",
     "operationKind": "mutation",
-    "text": "mutation integrationsRevokeStreamUrlMutation(\n  $id: ID!\n) {\n  revokeStreamUrl(id: $id)\n}\n"
+    "text": null
   }
 };
 })();

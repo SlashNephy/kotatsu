@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<f63552087dbf102869b3cf17cb5f93c4>>
+ * @generated SignedSource<<bd61857b9db0b766ecd5114bb59693af>>
  * @relayHash f9911c1366dd5818e69daa515408944b
  * @lightSyntaxTransform
  */
@@ -252,12 +252,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "f9911c1366dd5818e69daa515408944b",
     "id": "0229ebbb4f87ed26681090c16ce50128f15b21bee0663a19c8afc401c01ea85b",
     "metadata": {},
     "name": "logsQuery",
     "operationKind": "query",
-    "text": "query logsQuery {\n  version {\n    version\n  }\n  logReport {\n    sources {\n      kind\n      total\n      failure\n      version\n      os\n      arch\n      runtime\n      lines {\n        time\n        level\n        inferred\n        text\n      }\n    }\n    redactHosts\n    instanceId\n    roles\n  }\n  systemStatus {\n    tuners {\n      name\n      types\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

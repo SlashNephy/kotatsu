@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<ec26b9fa33ccd07e8d4124c090ef5cf6>>
+ * @generated SignedSource<<5d20360c48f37df4be1d484820030a0f>>
  * @relayHash 2fa4e33460d6a4d47a28f8a819901629
  * @lightSyntaxTransform
  */
@@ -70,12 +70,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "2fa4e33460d6a4d47a28f8a819901629",
     "id": "2749e0c891b8c9a42ba8dbefc7edb0be0ff089325b20fffed2a85b4aedbc9068",
     "metadata": {},
     "name": "RecordAnimeButtonMutation",
     "operationKind": "mutation",
-    "text": "mutation RecordAnimeButtonMutation(\n  $input: RecordAnimeEpisodesInput!\n) {\n  recordAnimeEpisodes(input: $input)\n}\n"
+    "text": null
   }
 };
 })();

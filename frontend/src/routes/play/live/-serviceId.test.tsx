@@ -118,6 +118,22 @@ describe('LiveServicePage', () => {
     expect(screen.queryByRole('button', { name: '前の番組' })).toBeNull();
   });
 
+  test('画面のバージョンが古くて読み直せなければ、プレイヤーを残し、読み直しをやめる (#2864)', async () => {
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+    const { calls } = await openLive(['前の番組', graphQLError('CLIENT_OUTDATED'), '次の番組']);
+    const player = await screen.findByRole('button', { name: '前の番組' });
+
+    fireEvent.click(player);
+    await waitFor(() => expect(calls()).toBe(2));
+    // ほかの失敗なら、1.3 秒で読み直す。
+    await act(() => new Promise((resolve) => setTimeout(resolve, 2000)));
+    fireEvent.click(player);
+
+    expect(screen.getByRole('button', { name: '前の番組' })).toBe(player);
+    expect(calls()).toBe(2);
+    random.mockRestore();
+  });
+
   test('最初の読み込みに失敗したら、再試行で読み直せる', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await openLive([graphQLError('INTERNAL'), '今の番組']);

@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<00db8fa749f9c260201555c018ae6f15>>
+ * @generated SignedSource<<5fe1f95e338a94ca7f4b5b17a2c2c27d>>
  * @relayHash 0a52fcfa52a08c4f745f59d1718d35df
  * @lightSyntaxTransform
  */
@@ -105,12 +105,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "0a52fcfa52a08c4f745f59d1718d35df",
     "id": "e7afc004bb3a37b9d336bff2fb73bef1de310d3ff9ebb6e20ff8d6c3b30e68bc",
     "metadata": {},
     "name": "ContinueWatchingCardMutation",
     "operationKind": "mutation",
-    "text": "mutation ContinueWatchingCardMutation(\n  $id: ID!\n) {\n  clearWatchPosition(id: $id) {\n    id\n    watchPositionMs\n    watchFrame {\n      url\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

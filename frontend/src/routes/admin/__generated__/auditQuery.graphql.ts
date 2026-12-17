@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<08edd52bd73135d392961ccdbcd400b9>>
+ * @generated SignedSource<<abb129b4f88043fc053dcce618cb049f>>
  * @relayHash e712290d226b8e03e87760b2e04d8ecc
  * @lightSyntaxTransform
  */
@@ -385,12 +385,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "e712290d226b8e03e87760b2e04d8ecc",
     "id": "86acce44916fbf63acaf394113095421171ec122b2df0045e872819ae41ec01f",
     "metadata": {},
     "name": "auditQuery",
     "operationKind": "query",
-    "text": "query auditQuery(\n  $first: Int!\n  $after: String\n  $filter: AuditEventFilter\n) {\n  auditEvents(first: $first, after: $after, filter: $filter) {\n    edges {\n      node {\n        id\n        occurredAt\n        actor {\n          type\n          user {\n            username\n            displayName\n            id\n          }\n          role\n        }\n        action\n        targetType\n        targetId\n        summary\n        sourceIp\n        userAgent\n      }\n    }\n    pageInfo {\n      hasNextPage\n      endCursor\n    }\n  }\n  users {\n    id\n    username\n    displayName\n  }\n}\n"
+    "text": null
   }
 };
 })();

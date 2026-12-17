@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<540a09e379fb678bb55306788be7043b>>
+ * @generated SignedSource<<4cde74858abb41e96d7b2c5a92323fd9>>
  * @relayHash 1bfb7e568798cdc5eb2e6fc5407825a6
  * @lightSyntaxTransform
  */
@@ -90,12 +90,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "1bfb7e568798cdc5eb2e6fc5407825a6",
     "id": "7c6cde030c5dd7d95fb1dad1be8428e6646a7725232798a764da8707cdcf42fb",
     "metadata": {},
     "name": "captionsQuery",
     "operationKind": "query",
-    "text": "query captionsQuery {\n  systemSettings {\n    drcsReplacements {\n      md5\n      text\n    }\n    updatedAt\n  }\n}\n"
+    "text": null
   }
 };
 })();

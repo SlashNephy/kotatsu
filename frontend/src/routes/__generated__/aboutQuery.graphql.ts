@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<56381392b32d4af2b88333205ab85c9a>>
+ * @generated SignedSource<<93f5ee0100a2c8b885bf2f7e7195be58>>
  * @relayHash ef560f2a62b404e32cdd6aebcba57500
  * @lightSyntaxTransform
  */
@@ -122,12 +122,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "ef560f2a62b404e32cdd6aebcba57500",
     "id": "48d17b8e9da3a69662f1442b49ae422617ae5c7c1c5a436624d2f2435f1e6c9a",
     "metadata": {},
     "name": "aboutQuery",
     "operationKind": "query",
-    "text": "query aboutQuery {\n  version {\n    version\n    revision\n  }\n  goModuleLicenses {\n    path\n    version\n    files {\n      name\n      text\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

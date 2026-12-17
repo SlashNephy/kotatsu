@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<37bd2f6be10377bbdcac0f30efb2e15a>>
+ * @generated SignedSource<<70e1229cba9849e8fba77892a5491f54>>
  * @relayHash fdd277772ea68959a20213ea3c8e802a
  * @lightSyntaxTransform
  */
@@ -143,12 +143,11 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "cacheID": "fdd277772ea68959a20213ea3c8e802a",
     "id": "0cde79db0210efcae7d7d1e134dc24f078a7d632cc15c7fa8d69bac4333eb8a1",
     "metadata": {},
     "name": "libraryDirectoryQuery",
     "operationKind": "query",
-    "text": "query libraryDirectoryQuery(\n  $library: String!\n  $path: String!\n) {\n  libraryDirectory(library: $library, path: $path) {\n    path\n    names\n    entries {\n      name\n      path\n      directory\n      size\n      modifiedAt\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

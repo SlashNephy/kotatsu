@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<5a7a2dc7927f80a938b0a67bcf800c93>>
+ * @generated SignedSource<<f3b5ea7d1335038f065b9178d7a1c142>>
  * @relayHash ffae66ce3076bbd254b3a05400dea258
  * @lightSyntaxTransform
  */
@@ -108,12 +108,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "ffae66ce3076bbd254b3a05400dea258",
     "id": "b2f97e39f033fe8fc0e3280eb349507dd4bdfa136ed13035b0969db23d4f0867",
     "metadata": {},
     "name": "servicesServiceMutation",
     "operationKind": "mutation",
-    "text": "mutation servicesServiceMutation(\n  $id: ID!\n  $input: ServiceInput!\n) {\n  updateService(id: $id, input: $input) {\n    id\n    hidden\n    sortOrder\n  }\n}\n"
+    "text": null
   }
 };
 })();

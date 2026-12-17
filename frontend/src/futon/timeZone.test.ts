@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
+import timeZoneQuery from './__generated__/timeZoneQuery.graphql';
 import {
   defaultTimeZone,
   fromWallClock,
@@ -95,7 +96,7 @@ describe('loadTimeZone', () => {
     expect(timeZone()).toBe('Europe/London');
     const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(JSON.parse(init.body as string)).toEqual({
-      query: expect.stringMatching(/^query timeZoneQuery \{\s+timeZone\s+\}\s*$/) as unknown,
+      documentId: timeZoneQuery.params.id,
       variables: {},
     });
   });

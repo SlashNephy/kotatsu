@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<7eafcb67a4bf57575eb58ca6aee5f3b4>>
+ * @generated SignedSource<<c1870b2847cca0dfaf7d1a8829fcdff6>>
  * @relayHash 3fea5caa89e6774879bfd29932e63250
  * @lightSyntaxTransform
  */
@@ -265,12 +265,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "3fea5caa89e6774879bfd29932e63250",
     "id": "7f053ea8abc12bfc7f279e3480790c87084fe87b38f7aa4abc1ade8421a7f602",
     "metadata": {},
     "name": "recordingsTagsQuery",
     "operationKind": "query",
-    "text": "query recordingsTagsQuery(\n  $ruleId: ID!\n  $withRule: Boolean!\n) {\n  viewer {\n    role\n    id\n  }\n  ruleFilter: node(id: $ruleId) @include(if: $withRule) {\n    __typename\n    ... on Rule {\n      name\n    }\n    id\n  }\n  tags {\n    id\n    name\n    recordings\n  }\n  services(includeGone: true) {\n    id\n    name\n    logoUrl\n    gone\n    channelType {\n      displayName\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

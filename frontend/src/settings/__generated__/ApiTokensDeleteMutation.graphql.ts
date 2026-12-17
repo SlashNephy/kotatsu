@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<367b169cfb2b6def2df538798eb182ca>>
+ * @generated SignedSource<<6d74e08825050e02864b6139631f6c21>>
  * @relayHash 798c0528b1fe9151983ed770476d28fc
  * @lightSyntaxTransform
  */
@@ -63,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "798c0528b1fe9151983ed770476d28fc",
     "id": "4c875ae83d79d57cc7bcc8e492f67688b25e05c933d2fae9dd1050671bad8d94",
     "metadata": {},
     "name": "ApiTokensDeleteMutation",
     "operationKind": "mutation",
-    "text": "mutation ApiTokensDeleteMutation(\n  $id: ID!\n) {\n  deleteApiToken(id: $id)\n}\n"
+    "text": null
   }
 };
 })();

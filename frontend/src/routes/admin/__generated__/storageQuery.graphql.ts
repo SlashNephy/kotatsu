@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<72b89cb8556e54a23fd6f29a54f7bea7>>
+ * @generated SignedSource<<84837af7980bc85a4e701ef45eaeb57e>>
  * @relayHash 4607613e83016361938b2ef252650724
  * @lightSyntaxTransform
  */
@@ -135,12 +135,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "4607613e83016361938b2ef252650724",
     "id": "35a98485cb15e7ea7c04b889a25b38b48fb5e1f5228e78ddd8686710b1e213ee",
     "metadata": {},
     "name": "storageQuery",
     "operationKind": "query",
-    "text": "query storageQuery {\n  systemStatus {\n    pools {\n      id\n      path\n      priority\n      minFreeBytes\n      freeBytes\n      totalBytes\n    }\n  }\n  systemSettings {\n    captureMinFreeBytes\n  }\n}\n"
+    "text": null
   }
 };
 })();

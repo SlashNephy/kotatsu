@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<2cc9d0900f8223f6afc72ac55b924bbc>>
+ * @generated SignedSource<<8da70bdf13ac498f42f1176f4e550ec5>>
  * @relayHash a1f81c244c72e337d9fb16501f460926
  * @lightSyntaxTransform
  */
@@ -63,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "a1f81c244c72e337d9fb16501f460926",
     "id": "b531162a712bf565b35f1252d25cd0fafde620e6d0253c7a52f78cb0e8c90efc",
     "metadata": {},
     "name": "RuleEditorDeleteMutation",
     "operationKind": "mutation",
-    "text": "mutation RuleEditorDeleteMutation(\n  $id: ID!\n) {\n  deleteRule(id: $id)\n}\n"
+    "text": null
   }
 };
 })();

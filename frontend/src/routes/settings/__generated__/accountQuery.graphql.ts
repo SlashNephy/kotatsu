@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<e60576ed1191bb22187facb31ce6dafe>>
+ * @generated SignedSource<<43930d20c76246d6e6966e247d470c6d>>
  * @relayHash efe89edc4ed5233519298daf16de8664
  * @lightSyntaxTransform
  */
@@ -160,12 +160,11 @@ return {
     "selections": (v0/*:: as any*/)
   },
   "params": {
-    "cacheID": "efe89edc4ed5233519298daf16de8664",
     "id": "6b65cf255326c14355f0494271441832138c3cf0230f7357ae10bc3b0560ae63",
     "metadata": {},
     "name": "accountQuery",
     "operationKind": "query",
-    "text": "query accountQuery {\n  animeRecordSettings {\n    enabled\n    thresholdPercent\n    watchingOnFirst\n    watchingOnEpisode\n    watchedOnLast\n    notifyWishlist\n    destinations {\n      destination\n      available\n      connection {\n        accountName\n        connectedAt\n      }\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<d29326581e1693ca94d6a022dde9df1f>>
+ * @generated SignedSource<<870cd2e763f5476adc48db4f0dd5de9f>>
  * @relayHash 9615408ee434b127576a904314c627ef
  * @lightSyntaxTransform
  */
@@ -63,12 +63,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "9615408ee434b127576a904314c627ef",
     "id": "5e3bdbeda011395a9fdd5c4bd5503580cb991e604f8ac355b8438932350a2a7c",
     "metadata": {},
     "name": "RecordingIdDeleteMutation",
     "operationKind": "mutation",
-    "text": "mutation RecordingIdDeleteMutation(\n  $id: ID!\n) {\n  deleteRecording(id: $id)\n}\n"
+    "text": null
   }
 };
 })();

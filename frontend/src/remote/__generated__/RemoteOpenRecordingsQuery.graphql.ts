@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<503b8932270b04bb28b910de4bb92128>>
+ * @generated SignedSource<<a889e4f023dbae0b0748ccfcd76c67cd>>
  * @relayHash 6290866ec693b0ac3eadac48d5873230
  * @lightSyntaxTransform
  */
@@ -207,12 +207,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "6290866ec693b0ac3eadac48d5873230",
     "id": "ae944ced9c6b4c25b67ef11c75106bffc28868dff0318dedbc23f8918ca03575",
     "metadata": {},
     "name": "RemoteOpenRecordingsQuery",
     "operationKind": "query",
-    "text": "query RemoteOpenRecordingsQuery(\n  $keyword: String\n  $first: Int!\n) {\n  recordings(first: $first, filter: {keyword: $keyword}) {\n    edges {\n      node {\n        id\n        name\n        startAt\n        service {\n          name\n          id\n        }\n      }\n    }\n  }\n}\n"
+    "text": null
   }
 };
 })();

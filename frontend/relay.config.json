@@ -7,7 +7,7 @@
   "persistConfig": {
     "file": "../backend/internal/web/graph/persisted/queries.json",
     "algorithm": "SHA256",
-    "include_query_text": true
+    "include_query_text": false
   },
   "excludes": ["**/node_modules/**", "**/__generated__/**"],
   "customScalarTypes": {

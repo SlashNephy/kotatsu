@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<612212e2f36faaef8458db229ff34b16>>
+ * @generated SignedSource<<ca6c1c1e33eea7ecbe8ed5006c907a4a>>
  * @relayHash 3663a1cd2643723d2f8ce9d45883e533
  * @lightSyntaxTransform
  */
@@ -138,12 +138,11 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "3663a1cd2643723d2f8ce9d45883e533",
     "id": "4fb8adb3f73bdde93bbb09b7001981975e5ce1f883aa629de1fc65a350b29bfb",
     "metadata": {},
     "name": "RuleEditorCreateMutation",
     "operationKind": "mutation",
-    "text": "mutation RuleEditorCreateMutation(\n  $input: RuleInput!\n) {\n  createRule(input: $input) {\n    id\n  }\n}\n"
+    "text": null
   }
 };
 })();
