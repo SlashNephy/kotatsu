@@ -7,6 +7,7 @@ backend/testdata
 frontend/node_modules
 backend/internal/web/webui/dist/app
 frontend/dist
+frontend/vendor/mpeg2-decoder/target
 # 字幕を描くフォントは、イメージのビルドで取得し直す。
 frontend/vendor/caption-font/*.ttf
 # 字幕の外字の既定のテーブルも、イメージのビルドで作り直す。

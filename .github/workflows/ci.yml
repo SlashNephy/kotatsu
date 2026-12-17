@@ -33,6 +33,7 @@ jobs:
       web: ${{ steps.changes.outputs.web }}
       deploy: ${{ steps.changes.outputs.deploy }}
       mpeg2toh264: ${{ steps.changes.outputs.mpeg2toh264 }}
+      mpeg2-decoder: ${{ steps.changes.outputs.mpeg2-decoder }}
       ffmpeg: ${{ steps.changes.outputs.ffmpeg }}
       image: ${{ steps.changes.outputs.image }}
       pnpm-audit: ${{ steps.changes.outputs.pnpm-audit }}
@@ -325,6 +326,27 @@ jobs:
       # 評価のために並べるフォーク (#2287) も、同じく確認する。
       - run: mise run //frontend:mpeg2toh264-fork
       - run: git add -N frontend/vendor frontend/public && git diff --exit-code frontend/vendor frontend/public
+
+  # ブラウザ内でデコードする経路の MPEG-2 のデコーダ (Rust) をテストし、WebAssembly にビルドし直したものと、
+  # リポジトリに置いたものに差分がないことを確認する (設計書 7.2)。
+  mpeg2-decoder:
+    needs: changes
+    if: needs.changes.outputs.mpeg2-decoder == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      MISE_ENV: mpeg2toh264
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5.6.0
+        with:
+          working_directory: frontend
+      - run: mise run //frontend:mpeg2-decoder:check
+      - run: mise run //frontend:mpeg2-decoder
+      - run: git add -N frontend/vendor/mpeg2-decoder frontend/public/mpeg2-decoder && git diff --exit-code frontend/vendor/mpeg2-decoder frontend/public/mpeg2-decoder
 
   # ブラウザ内でデコードする経路の WASM の FFmpeg を、固定したバージョンと emscripten のイメージで組み直し、
   # リポジトリに置いたものと差分がないことを確認する (設計書 7.2、#1516)。組むのは Docker の中で行う。
@@ -838,6 +860,7 @@ jobs:
       - lint
       - deploy
       - mpeg2toh264
+      - mpeg2-decoder
       - ffmpeg
       - generate
       - web

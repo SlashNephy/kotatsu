@@ -2,6 +2,7 @@ packages:
   - vendor/mpeg2toh264/*
   - vendor/mpeg2toh264-fork/*
   - vendor/ffmpeg/decoder
+  - vendor/mpeg2-decoder
 
 # Storybook が使う esbuild の postinstall は、バイナリを確認するだけなので走らせない。
 # バイナリは、プラットフォームごとの optionalDependencies から入る。
