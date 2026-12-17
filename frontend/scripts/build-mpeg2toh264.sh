@@ -99,7 +99,7 @@ rm -rf "$public"
 mkdir -p "$public"
 cp "$src/packages/player/wasm/mpeg2toh264_wasm_bg.wasm" "$public/mpeg2toh264_wasm_bg.wasm"
 # yadif は LGPL なので、配信する SPA に、ライセンス文書とソースの入手先を含める (付録 B)。
-# ライセンス文書 (LICENSE、yadif-LICENSE) と、当てた修正 (*.patch) は、vendor/ にあるものを、画面のビルドが
+# ライセンス文書 (LICENSE、LICENSE-third-party、yadif-LICENSE) と、当てた修正 (*.patch) は、vendor/ にあるものを、画面のビルドが
 # この隣に置く (vite.config.ts の mpeg2toh264Sources、#2652)。同じファイルを public/ にコミットしないよう、ここでは作らない。
 cat >"$public/yadif-SOURCE" <<EOF
 @$name/yadif (LGPL-2.1-or-later) is built from the following source,
