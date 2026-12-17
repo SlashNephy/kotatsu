@@ -283,6 +283,8 @@ jobs:
         working-directory: backend
       - run: go mod tidy -diff
         working-directory: backend
+      # 直前のリリースの画面のクエリを、今の GraphQL のスキーマで実行できるかを確認する (設計書 11.4、#2865)。
+      - run: scripts/check-previous-queries.sh
 
   # Helm Chart から生成したマニフェストと、リポジトリの内容に差分がないことを確認する (設計書 11.1)。
   deploy:
