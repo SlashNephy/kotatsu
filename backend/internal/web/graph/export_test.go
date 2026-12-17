@@ -3,6 +3,7 @@ package graph
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"time"
 	"uuid"
 
@@ -103,4 +104,10 @@ func SearchLibraryFiles(ctx context.Context, slots *SearchSlots, libraries *medi
 // PresentError は、リゾルバーのエラー err を、応答に入れるエラーにする。
 func PresentError(ctx context.Context, err error) *gqlerror.Error {
 	return errorPresenter(slog.New(slog.DiscardHandler))(ctx, err)
+}
+
+// ResolvePersistedQueries は、クエリの ID を送るリクエストを、スキーマ schema の tenban として解決してから next に渡すハンドラーを返す。
+// バージョンの違う tenban を、1 つのテストのバイナリの中で作るのに使う。
+func ResolvePersistedQueries(next http.Handler, own *PersistedQueries, pool *pgxpool.Pool, schema *ast.Schema) http.Handler {
+	return newPersistedQueryResolver(own, query.New(pool), schema, slog.New(slog.DiscardHandler)).middleware(next)
 }

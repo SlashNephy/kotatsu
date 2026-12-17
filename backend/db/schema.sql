@@ -2411,3 +2411,13 @@ CREATE TABLE backup_runs (
   CHECK ((error IS NULL) = (file_name IS NOT NULL))
 );
 CREATE INDEX backup_runs_started_at_idx ON backup_runs (started_at DESC);
+
+-- 画面が使う GraphQL のクエリの、ID と本文の対応 (Persisted Queries、#2830、設計書 9.1)。
+-- tenban が、起動するたびに、バイナリに埋め込んだ対応表を登録する。ローリング更新の間に、ほかのバージョンの画面が送る ID を、ここから探す。
+CREATE TABLE persisted_queries (
+  -- 本文の SHA-256 (16 進)。
+  id text PRIMARY KEY,
+  body text NOT NULL,
+  -- この ID を最後に登録した時刻。どのホストの時計にも依らないよう、DB の時計で決める。
+  registered_at timestamptz NOT NULL
+);

@@ -71,6 +71,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/networkactivity"
 	"github.com/SlashNephy/kotatsu/internal/usecase/notification"
 	"github.com/SlashNephy/kotatsu/internal/usecase/oauth"
+	"github.com/SlashNephy/kotatsu/internal/usecase/persistedquery"
 	"github.com/SlashNephy/kotatsu/internal/usecase/player"
 	"github.com/SlashNephy/kotatsu/internal/usecase/postprocess"
 	"github.com/SlashNephy/kotatsu/internal/usecase/recording"
@@ -90,6 +91,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/web/epgstationapi"
 	"github.com/SlashNephy/kotatsu/internal/web/googleapi"
 	"github.com/SlashNephy/kotatsu/internal/web/graph"
+	"github.com/SlashNephy/kotatsu/internal/web/graph/persisted"
 	"github.com/SlashNephy/kotatsu/internal/web/httpserver"
 	"github.com/SlashNephy/kotatsu/internal/web/iptvapi"
 	"github.com/SlashNephy/kotatsu/internal/web/jikkyoapi"
@@ -127,6 +129,8 @@ type Options struct {
 	JobWorkers func(deps *Deps, logger *slog.Logger) (*river.Workers, []*river.PeriodicJob, error)
 	// WatchChanges は、tenban が subscription に通知する変更の通知を見張るものを作る。
 	WatchChanges func(ctx context.Context, logger *slog.Logger, deps *Deps) (ChangeFeed, error)
+	// RegisterPersistedQueries は、画面のクエリの対応表を DB に登録し、登録した時刻を返す (#2830、設計書 9.1)。
+	RegisterPersistedQueries func(ctx context.Context, deps *Deps, queries map[string]string) (time.Time, error)
 	// LogSetupToken は、all の起動時に、管理者がいなければセットアップトークンを発行してログに出す (設計書 9.2)。
 	LogSetupToken func(ctx context.Context, logger *slog.Logger, clk clock.Clock, pool *pgxpool.Pool) error
 	// SleepSystem は、all の構成で、OS にスリープの抑止と起こす予約を伝える口を作る (#1522、設計書 11.7)。
@@ -153,6 +157,8 @@ func DefaultOptions(logger *slog.Logger) *Options {
 		JobWorkers:   jobWorkers,
 		WatchChanges: watchChanges,
 		SleepSystem:  newSleepSystem,
+
+		RegisterPersistedQueries: registerPersistedQueries,
 
 		LogSetupToken: logSetupToken,
 		// main で、ログをコピーするよう包んだ logger を渡す (#1521)。
@@ -658,7 +664,7 @@ func serve(ctx context.Context, opts *Options, deps *Deps, roles []*Role, all bo
 	var api *apiHandler
 	// API は tenban が受け持つ (設計書 1.2、9.1)。
 	if slices.ContainsFunc(roles, func(role *Role) bool { return role.Name == tenbanRoleName }) {
-		api, err = newAPI(ctx, logger, deps, opts.WatchChanges)
+		api, err = newTenban(ctx, logger, deps, opts)
 		if err != nil {
 			_ = apiListener.Close()
 			_ = metricsListener.Close()
@@ -860,7 +866,37 @@ func watchChanges(ctx context.Context, logger *slog.Logger, deps *Deps) (ChangeF
 	return notify.NewBroadcaster(watcher), nil
 }
 
-func newAPI(ctx context.Context, logger *slog.Logger, deps *Deps, watch func(context.Context, *slog.Logger, *Deps) (ChangeFeed, error)) (*apiHandler, error) {
+// registerPersistedQueries は、画面のクエリの対応表を DB に登録する。
+func registerPersistedQueries(ctx context.Context, deps *Deps, queries map[string]string) (time.Time, error) {
+	return persistedquery.Register(ctx, deps.DB, queries)
+}
+
+// newPersistedQueries は、バイナリに埋め込んだ、画面のクエリの対応表を DB に登録する (#2830、設計書 9.1)。
+// この画面がほかのバージョンの tenban に ID を送っても引けるよう、リクエストを受け始める前に済ませる。
+func newPersistedQueries(ctx context.Context, deps *Deps, opts *Options) (*graph.PersistedQueries, error) {
+	bodies, err := persisted.Queries()
+	if err != nil {
+		return nil, err
+	}
+	registeredAt, err := opts.RegisterPersistedQueries(ctx, deps, bodies)
+	if err != nil {
+		return nil, err
+	}
+
+	return &graph.PersistedQueries{Bodies: bodies, RegisteredAt: registeredAt}, nil
+}
+
+// newTenban は、画面のクエリの対応表を登録してから、tenban のハンドラーを作る。
+func newTenban(ctx context.Context, logger *slog.Logger, deps *Deps, opts *Options) (*apiHandler, error) {
+	persistedQueries, err := newPersistedQueries(ctx, deps, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	return newAPI(ctx, logger, deps, opts.WatchChanges, persistedQueries)
+}
+
+func newAPI(ctx context.Context, logger *slog.Logger, deps *Deps, watch func(context.Context, *slog.Logger, *Deps) (ChangeFeed, error), persistedQueries *graph.PersistedQueries) (*apiHandler, error) {
 	policy, err := httpserver.NewAccessPolicy(&deps.Config.Server, logger.With(slog.String("component", "access")))
 	if err != nil {
 		return nil, err
@@ -966,6 +1002,7 @@ func newAPI(ctx context.Context, logger *slog.Logger, deps *Deps, watch func(con
 		HeartbeatInterval: 0,
 		Updates:           graphUpdates,
 		Logs:              newLogReport(deps, sealed, libraries.google, location, tuner.logs),
+		PersistedQueries:  persistedQueries,
 	})
 	// 変更の購読 (SSE) は終わらないので、停止を始めたら打ち切る。
 	graphQLHandler := httpserver.StopEventStreamsOnShutdown(graphQL)

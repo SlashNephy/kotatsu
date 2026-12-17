@@ -2554,7 +2554,13 @@ TMDBのトークンは、画面に末尾の4文字を出すために、読むと
 ### 9.1 GraphQL の範囲
 
 - `POST /internal/graphql`でqueryとmutationを受け付けます。subscriptionは、同じエンドポイントでSSEを使って配信します。
-- 画面が送る操作（query、mutation、subscription）は、どれも`graphql`タグで書きます。Relay Compilerは、操作の本文とそのSHA-256のIDの対応表を`backend/internal/web/graph/persisted/queries.json`に生成します。対応表は生成物としてコミットします（#2862）。本文の代わりにIDを送るPersisted Queries（#2830）のための対応表で、今はまだ画面が本文を送り、サーバーも対応表を読みません。
+- 画面が送る操作（query、mutation、subscription）は、どれも`graphql`タグで書きます。Relay Compilerは、操作の本文とそのSHA-256のIDの対応表を`backend/internal/web/graph/persisted/queries.json`に生成します。対応表は生成物としてコミットし、サーバーのバイナリに埋め込みます（#2862）。
+- `/internal/graphql`は、本文（`query`）の代わりに、画面のクエリのID（`documentId`）も受け付けます（Persisted Queries、#2863）。両方を送るリクエストは拒否します。今はまだ画面が本文を送ります。IDだけを受け付けるようにするのは、この次の段階です（#2830）。
+  - tenbanはリクエストを受け始める前に、埋め込んだ対応表をDBの`persisted_queries`に登録します。登録できなければ起動しません。ローリング更新の間は、新旧の画面のIDが新旧のtenbanに届くので、自分の対応表にないIDはDBで探します。ほかのバージョンが登録した行は消しません。
+  - DBで見つけたクエリは今のスキーマで検証し、誤りがなければ実行します。誤りがあり、登録された時刻が自分の登録より後なら、新しいtenbanのクエリとみなして503（`SERVER_OUTDATED`）を返します。このエラーはクエリを実行する前にだけ返すので、mutationを送り直しても、同じ操作を2回行うことはありません。
+  - それ以外の実行できないIDには、DBにもないIDも含めて400（`CLIENT_OUTDATED`）を返します。DBに届かなければ503（`UNAVAILABLE`）を返します。subscriptionでも、SSEを始める前に同じステータスで返します。
+  - 登録した時刻はホストの時計のずれを受けないよう、DBの時計で決めます。ローリング更新の途中で古いtenbanが再起動すると、古いtenbanの登録のほうが新しくなり、`SERVER_OUTDATED`と`CLIENT_OUTDATED`が入れ替わることがあります。
+  - 確認するのはクエリの本文だけです。本文が同じで、入力の型のフィールドや列挙の値だけがバージョンで違うときは、今までどおり変数の検証のエラー（`GRAPHQL_VALIDATION_FAILED`）を返します。
 - GraphQLは、ログイン済みのセッションがなければ一切実行しません。未認証のリクエストは、GraphQLの処理に入る前に拒否します。
 - 画面が端末（localStorage）に保存する設定のうち、使う人の好みに当たるものは、端末をまたいで同期します（#1862）。プレイヤーの設定（`playerSettings`）に、キーと保存した文字列の組（`preferences`）で持ち、サーバーは同期を許したキーと長さ（16,384文字まで）だけを確認します。
   - 同期するのは、キーとゲームパッドとマウスの割り当て、全画面のスワイプの操作、CMの自動スキップ、優先する音声の言語、録画の実況のコメントの位置、選局したら音ずれ補正を戻すか、小さなプレイヤー、自動で別ウィンドウに出すか、キャプチャのファイル名のテンプレート、番組表の見た目と28時間表記、配信サービス、ルールのグループの開閉、ヘッダーのロゴです。
@@ -3308,6 +3314,7 @@ Kotatsuは、DBとキャプチャの画像を1つのファイルにバックア�
 | `players`、`player_commands`、`oidc_logins`、`anime_record_authorizations`、`drama_record_authorizations`、`google_authorizations` | `sessions`を外部キーで指す途中の状態（再生中の端末、ログインの手続き、連携の認可）なので、`sessions`と組で外します。`web_push_subscriptions`は残し、`session_id`だけを空にしてバックアップします。 |
 | Riverのテーブル（`river_`で始まるテーブル）、`job_progress` | ジョブは戻しません。`job_progress`はRiverのジョブのIDを持つので、Riverのテーブルと組で外します。 |
 | `recording_join_shifts` | セグメントをつないだ時点で流していた配信が、元のセグメントの続きを探すのにだけ使います（[5.4](#54-引き継ぎと再起動)、#2398）。戻した後に、その配信は残っていません。 |
+| `persisted_queries` | 画面のクエリの対応表です。tenbanが起動するたびに登録し直します（[9.1](#91-graphql-の範囲)、#2863）。 |
 | `goose_db_version`、`goose_lock` | スキーマのバージョンは、戻すときに`kotatsu migrate`が当てます。 |
 
 戻すときは、次の順に進めます。
