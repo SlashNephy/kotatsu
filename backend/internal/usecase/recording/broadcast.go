@@ -106,6 +106,12 @@ func (b *broadcastTracker) leftAir() bool {
 	return b != nil && b.endedAt != nil
 }
 
+// stalledBy は、予約した番組が放送中のまま、EIT[p/f] が at より後に一度も届いていないかどうか。
+// b が nil (EIT[p/f] で追わない録画) なら false。割り込まれて次の番組で待っている間は、番組が終わっていないので false。
+func (b *broadcastTracker) stalledBy(at time.Time) bool {
+	return b != nil && b.startedAt != nil && b.endedAt == nil && !b.following && !b.readAt.After(at)
+}
+
 // end は、EPG から決めた録画の終わり planned を、放送の状態で決め直す。notBroadcast は、予約した番組が放送されなかったかどうか。
 //   - 放送が終わったら (放送中が別の番組に切り替わったら)、後ろのマージン margin を録って止める。ただし、予定の終わり planned までは録る。
 //     割り込みの間に予約した番組が次の番組にも出ず、戻ってくるかが分からないときも、予定の終わりまでに戻れば続きを録れるようにする (#636)

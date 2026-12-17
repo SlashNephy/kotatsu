@@ -299,8 +299,11 @@ func (r *Recorder) record(ctx context.Context, assignment *Assignment) (err erro
 			r.excludeOverlap(context.WithoutCancel(ctx), logger, &recording, segment, stats)
 		}
 		discarded, closeErr := r.closeSegment(ctx, logger, tracker, &recording, segment, stats, stoppedAt)
+		tracker.disconnected = discarded
 		if discarded {
 			created--
+		} else {
+			tracker.lastWrittenAt = stoppedAt
 		}
 		switch {
 		case ctx.Err() != nil:
@@ -328,7 +331,8 @@ func (r *Recorder) record(ctx context.Context, assignment *Assignment) (err erro
 			continue
 		}
 
-		return r.finish(ctx, logger, assignment, &recording, end, result, false, stoppedAt, tracker)
+		// 最後に開いたストリームから何も届かないまま止めたなら、前のセグメントの終わりから今までを、途切れた区間にする。
+		return r.finish(ctx, logger, assignment, &recording, end, result, discarded, stoppedAt, tracker)
 	}
 }
 
@@ -631,13 +635,13 @@ func (r *Recorder) waitToReopen(
 ) (bool, error) {
 	if d <= 0 {
 		// 予定の終わりに、チューナーサーバーがストリームを閉じることもあるので、開き直す前に、止めるときかを確認する。
-		// 切れてすぐなので、途切れた区間は足さない。
+		// 切れてすぐなので、途切れた区間は足さない。ただし、切れるまでに何も届いていなければ、前のセグメントの終わりから途切れている。
 		end := tracker.check(ctx)
 		if end == endNone {
 			return false, nil
 		}
 
-		return true, r.finish(ctx, logger, assignment, recording, end, result, false, r.clock.Now(), tracker)
+		return true, r.finish(ctx, logger, assignment, recording, end, result, tracker.disconnected, r.clock.Now(), tracker)
 	}
 	end, err := tracker.sleep(ctx, d)
 	if err != nil {
@@ -723,6 +727,7 @@ func (r *Recorder) closeStaleFiles(ctx context.Context, recordingID uuid.UUID, s
 // 途切れた区間は、書けたセグメントの時間の範囲のすき間とする。引き継ぎで重なった範囲は、途切れていない。
 // ストリームにつながらないまま終えるなら (disconnected)、最後のセグメントの終わりから今 (now) までも、途切れた区間とする。
 // now は、録画を止めた時刻。DB に届かない間は、届くまでやり直し、止めた時刻で記録する (#1073)。
+// 番組が延長したか分からないまま、届かないストリームを待っていたなら、待った分は録画に含めない (endTracker.stalledEnd)。
 func (r *Recorder) finish(
 	ctx context.Context, logger *slog.Logger, assignment *Assignment, recording *sqlc.Recording, end endReason, result *sessionResult, disconnected bool,
 	now time.Time, tracker *endTracker,
@@ -738,6 +743,9 @@ func (r *Recorder) finish(
 	staleBefore := now.Add(-2 * DefaultRenewInterval)
 	if tracker.leftOver {
 		staleBefore = r.clock.Now()
+	}
+	if disconnected {
+		now = tracker.stalledEnd(now)
 	}
 
 	err := r.untilDatabase(ctx, logger, "finish the recording", func(ctx context.Context) error {
@@ -1454,6 +1462,10 @@ type endTracker struct {
 	backfill *backfill
 	// recheck は、録り始めに EIT[p/f] で同じ回かを確認し直す状態 (#1500)。確認し直さない録画では nil。
 	recheck *episodeRecheck
+	// disconnected は、最後に閉じたセグメントに、何も書けなかったかどうか。
+	disconnected bool
+	// lastWrittenAt は、最後に書いたもののあるセグメントに、書くのをやめた時刻。まだなければゼロ値。
+	lastWrittenAt time.Time
 }
 
 func newEndTracker(
@@ -1470,6 +1482,7 @@ func newEndTracker(
 			recording: recording, start: false, closeStale: false, startedAt: time.Time{}, handedOver: false, writes: []pendingWrite{}, cache: nil,
 		},
 		savedRecordingID: atomic.Pointer[uuid.UUID]{}, backfill: nil, recheck: nil,
+		disconnected: false, lastWrittenAt: time.Time{},
 	}
 	// 時刻予約や、ID が EIT の範囲に収まらない予約では、EIT[p/f] で追わない。
 	sid, ok := ts.BroadcastServiceID(reservation.ServiceID)
@@ -1717,6 +1730,25 @@ func (t *endTracker) broadcastEnd(end, now time.Time) (time.Time, bool) {
 	return t.broadcast.end(end, now, t.endMargin, ExtensionStep, t.limit)
 }
 
+// stalledEnd は、ストリームが届かないまま now に止めた録画の、終わりとする時刻を返す。
+// 予定の終わりまでに EIT[p/f] が届かなくなると、番組が延長したかは分からない。延長に備えて待った分を途切れた区間にすると、
+// 番組を最後まで録れていても一部のみになるので、番組の終わりか、最後に書いた時刻の遅いほうで終わったことにする。
+// 番組の終わりの前に切れていれば、番組の終わりまでが途切れた区間になる。延長していたと分かるときは、now をそのまま返す。
+func (t *endTracker) stalledEnd(now time.Time) time.Time {
+	planned := t.last.PlannedEndAt
+	// EPG で終了時刻が未定になった番組は、延長している。
+	if planned == nil || !now.After(*planned) || !t.extendedUntil.IsZero() || !t.broadcast.stalledBy(*planned) {
+		return now
+	}
+	end := minTime(*planned, planned.Add(-t.endMargin))
+	// 予定の終わりは、過ぎると更新されないので、その後に EPG で延びた終わりは、番組から読む。
+	if t.lastProgram != nil {
+		end = maxTime(end, t.lastProgram.EndAt)
+	}
+
+	return minTime(now, maxTime(end, t.lastWrittenAt))
+}
+
 // markNotBroadcast は、予約した番組が放送されなかったことと、その時間に放送されていた番組を、録画に一度だけ記録する。
 func (t *endTracker) markNotBroadcast(ctx context.Context) {
 	if t.notBroadcast {
@@ -1866,7 +1898,8 @@ func (r *Recorder) closeSegment(
 
 // discardSegmentFile は、何も書かないまま閉じたセグメント seg の記録を消し、録画ファイルとインデックスも消す書き込みを返す。
 // チューナーサーバーが、ストリームを開いても何も送らずに閉じ続けると、つなぎ直すたびに空のファイルが残り、名前の連番も増え続けるからである。
-// 大きさが 0 のセグメントは、書いたもののあるセグメントに数えないので、消しても録画の扱いは変わらない。
+// 大きさが 0 のセグメントは、書いたもののあるセグメントに数えないので、消しても録画の状態は変わらない。
+// 追っかけ再生が開いていることがあるので、配信は、行が消えても次のセグメントへ進む (stream の following)。
 // 記録を消してからファイルを消す。DB に届かず消すのが後になっても、記録の残ったファイルを消してしまわないためである。
 func (r *Recorder) discardSegmentFile(logger *slog.Logger, seg *segment) pendingWrite {
 	return func(ctx context.Context, q *sqlc.Queries, recordingID uuid.UUID) error {
