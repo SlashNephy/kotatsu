@@ -69,14 +69,16 @@ test('端末に保存した録画を、オフラインで一覧して再生で�
   // ブラウザ内でデコードする経路 (#1516) の WebAssembly も、オフラインで読める (#2401)。
   // 端末に保存した録画の再生ではこの経路も選べ、選んだ画質は端末に残るので、オフラインの再生がこの経路で始まることがある。
   // 経路そのものは GPU のない端末で選べないので、プレイヤーが読むのと同じ URL を、Service Worker から読めるかで確認する。
-  const compiled = await page.evaluate(async () => {
-    const response = await fetch('/ffmpeg/decoder.wasm');
-    if (!response.ok) {
-      return `HTTP ${response.status}`;
-    }
-    await WebAssembly.compileStreaming(response);
+  for (const url of ['/mpeg2-decoder/decoder.wasm', '/ffmpeg/decoder.wasm']) {
+    const compiled = await page.evaluate(async (target) => {
+      const response = await fetch(target);
+      if (!response.ok) {
+        return `HTTP ${response.status}`;
+      }
+      await WebAssembly.compileStreaming(response);
 
-    return 'ok';
-  });
-  expect(compiled).toBe('ok');
+      return 'ok';
+    }, url);
+    expect(compiled, url).toBe('ok');
+  }
 });

@@ -19,12 +19,10 @@ import {
   useSuperResolutionMethod,
   useSuperResolutionStrength,
 } from './superResolution';
+import { loadVideoDecoder } from './videoDecoder';
 import { containSize, deviceBox } from './videoOverlay';
+import { browserStorage } from './volume';
 import classes from './TsPlayer.module.css';
-
-// wasmURL は、デコーダの WebAssembly の URL。Vite にワーカーへ埋め込ませず、明示的な URL で配信して、
-// ストリーミングコンパイルを効かせる (設計書 7.2、#1516)。
-const wasmURL = `${import.meta.env.BASE_URL}ffmpeg/decoder.wasm`;
 
 type Props = {
   // url は、読む TS の URL。null なら読まない。URL の最後のサービス ID から、TS の中の番組を選ぶ。
@@ -183,7 +181,8 @@ export function DecodePlayer({
       {
         type: 'start',
         canvas: offscreen,
-        wasmUrl: wasmURL,
+        // 設定を変えたら、次に作る worker から使う。
+        videoDecoder: loadVideoDecoder(browserStorage()),
         timeOrigin: performance.timeOrigin,
       } satisfies ToDecodeWorker,
       [offscreen],

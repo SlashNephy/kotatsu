@@ -1,19 +1,20 @@
 /// <reference lib="webworker" />
 // ブラウザ内でデコードする経路 (#1516、設計書 7.2) の worker。
-// TS を読んで PES に分け (tsDemux)、映像と音声を WASM の FFmpeg でデコードし、映像は OffscreenCanvas に WebGL2 で描き
-// (pictureRenderer)、音声はメインスレッドへ渡す。時計は、メインスレッドが鳴らしている音 (decodeClock) で、
+// TS を読んで PES に分け (tsDemux)、映像を利用者が選んだ WASM のデコーダ (decodeVideo) で、音声を WASM の FFmpeg で
+// デコードする。映像は OffscreenCanvas に WebGL2 で描き (pictureRenderer)、音声はメインスレッドへ渡す。時計は、メインスレッドが鳴らしている音 (decodeClock) で、
 // フレームを出す間合いは、メインスレッドから届く画面の切り替わりの時刻で決める (fieldPacer)。
 // 間に合っているかは decodeJudge で判定し、少し遅れたら B フレームを省き、間に合わなければメインスレッドへ通知する。
 // 映像の拡大 (#1654、#2276) は、変換の経路と同じ処理 (pictureUpscaler) を、メインスレッドから届く設定と大きさで使う。
 // 2:3 プルダウンの放送 (#2276) は、フィールドの差から位相を決め (telecine)、同じフレームのフィールドを組み合わせた 24p のフレームを映す。
 // フレームの補間 (#1655) は、変換の経路と同じく 24p と 29.97p (インタレースでないフレーム) だけで、次のフレームとの間を作って映す。
-import createDecoderModule, { type DecoderModule } from '@kotatsu/ffmpeg-decoder';
+import createFFmpegModule, { type DecoderModule as FFmpegModule } from '@kotatsu/ffmpeg-decoder';
 
 import { AdtsSplitter } from './adtsFrames';
 import { BroadcastRates } from './broadcastRates';
 import { chooseAudioPid, type DualMonoChannel, routeDualMono, startsWithPce } from './decodeAudio';
 import { DecodeClock } from './decodeClock';
 import { DecodeJudge, type Verdict } from './decodeJudge';
+import { openBuiltinVideo, openFFmpegVideo, type VideoDecoder } from './decodeVideo';
 import type {
   DecodeAudioStream,
   DecodeDisplay,
@@ -29,6 +30,7 @@ import {
   type DrawRequest,
   type PictureSlot,
   PictureRenderer,
+  type PlanePointer,
 } from './pictureRenderer';
 import {
   createPictureUpscaler,
@@ -39,6 +41,7 @@ import { PtsTimeline, ptsTicksPerSecond } from './ptsTimeline';
 import { decodeStreamEndpoint } from './route';
 import { assembleFilm, type FieldFrame, FieldSampler, TelecineDetector } from './telecine';
 import { type TsPes, TsDemuxer } from './tsDemux';
+import type { VideoDecoderName } from './videoDecoder';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -59,13 +62,19 @@ const params = {
   readAhead: 5 * ptsTicksPerSecond,
 };
 
-// AVFrame の flags (libavutil/frame.h)。
-const frameFlagInterlaced = 1 << 3;
-const frameFlagTopFieldFirst = 1 << 4;
+// wasmURLs は、デコーダの WebAssembly の URL。Vite にワーカーへ埋め込ませず、明示的な URL で配信して、
+// ストリーミングコンパイルを効かせる (設計書 7.2、#1516)。builtin は MPEG-2 のデコーダ (vendor/mpeg2-decoder)。
+// ffmpeg は FFmpeg で、音声にはいつも使い、映像には利用者が選んだときに使う。
+const wasmURLs = {
+  builtin: `${import.meta.env.BASE_URL}mpeg2-decoder/decoder.wasm`,
+  ffmpeg: `${import.meta.env.BASE_URL}ffmpeg/decoder.wasm`,
+};
+
 // AV_SAMPLE_FMT_FLTP (libavutil/samplefmt.h)。AAC のデコーダは、この形で出す。
 const sampleFormatFloatPlanar = 8;
-// AVColorSpace のうち、BT.601 のもの (BT470BG、SMPTE170M)。
-const bt601ColorSpaces = new Set([5, 6]);
+// matrix_coefficients (ITU-T H.262 Table 6-9) のうち、BT.601 のもの (BT.470 System B/G、SMPTE 170M) と、指定のないもの。
+const bt601Matrices = new Set([5, 6]);
+const matrixUnspecified = 2;
 // 映像の PES に sequence_header_code (00 00 01 B3) があれば、そこから GOP が始まる (I フレームから映せる)。
 const sequenceHeader = [0x00, 0x00, 0x01, 0xb3];
 
@@ -150,17 +159,16 @@ type Loading = {
 };
 
 type Engine = {
-  module: DecoderModule;
-  videoDecoder: number;
+  video: VideoDecoder;
+  // audio は、音声のデコーダを持つ FFmpeg のモジュール。
+  audio: FFmpegModule;
   audioDecoder: number;
   renderer: PictureRenderer;
   // upscaler は、フレームを拡大か擬似 HDR で描く処理 (#1654、#1656)。どちらも切っている間は、renderer に渡さない。
   upscaler: PictureUpscaler;
   queue: PictureQueue<Shown>;
-  // input は、WASM へデータを渡す領域。
+  // input は、音声のデコーダの WASM へデータを渡す領域。
   input: { pointer: number; size: number };
-  // flag は、dec_parse が「切り出せたか」を書く 4 バイト。
-  flag: number;
   matrix: ColorMatrix;
 };
 
@@ -228,7 +236,7 @@ self.onmessage = (event: MessageEvent<ToDecodeWorker>) => {
   switch (message.type) {
     case 'start':
       mainOrigin = message.timeOrigin;
-      void start(message.canvas, message.wasmUrl);
+      void start(message.canvas, message.videoDecoder);
       break;
     case 'load':
       load(message.load, message.url, message.serviceId);
@@ -270,22 +278,24 @@ self.onmessage = (event: MessageEvent<ToDecodeWorker>) => {
   }
 };
 
-async function start(canvas: OffscreenCanvas, wasmUrl: string): Promise<void> {
+async function start(canvas: OffscreenCanvas, videoDecoder: VideoDecoderName): Promise<void> {
   try {
-    const module = await createDecoderModule({ locateFile: () => wasmUrl });
-    const videoDecoder = module._dec_open(0);
-    const audioDecoder = module._dec_open(1);
-    if (videoDecoder === 0 || audioDecoder === 0) {
-      throw new Error('failed to open the decoders');
+    const ffmpeg = createFFmpegModule({ locateFile: () => wasmURLs.ffmpeg });
+    const [video, audio] = await Promise.all([
+      videoDecoder === 'ffmpeg' ? ffmpeg.then(openFFmpegVideo) : openBuiltinVideo(wasmURLs.builtin),
+      ffmpeg,
+    ]);
+    const audioDecoder = audio._dec_open(1);
+    if (audioDecoder === 0) {
+      throw new Error('failed to open the audio decoder');
     }
     const renderer = new PictureRenderer(canvas);
     canvas.addEventListener('webglcontextlost', () => {
       post({ type: 'error', load: loading?.load ?? null, message: 'the WebGL context was lost' });
     });
-    const flag = module._buf_alloc(4);
     engine = {
-      module,
-      videoDecoder,
+      video,
+      audio,
       audioDecoder,
       renderer,
       upscaler: createPictureUpscaler({
@@ -307,7 +317,6 @@ async function start(canvas: OffscreenCanvas, wasmUrl: string): Promise<void> {
       }),
       queue: new PictureQueue((shown) => releaseShown(renderer, shown)),
       input: { pointer: 0, size: 0 },
-      flag,
       matrix: 'bt709',
     };
     // 用意している間に届いた設定を当てる。
@@ -405,13 +414,13 @@ function stop(): void {
   decodeTimes.length = 0;
   if (engine !== null) {
     if (judge.skippingB) {
-      engine.module._dec_skip_b(engine.videoDecoder, 0);
+      engine.video.setSkipB(false);
     }
     clearQueue(engine);
     // 映さずに破棄した数は、読み込みごとに数え直す (getVideoPlaybackQuality と同じ)。
     engine.queue.dropped = 0;
-    engine.module._dec_flush(engine.videoDecoder);
-    engine.module._dec_flush(engine.audioDecoder);
+    engine.video.reset();
+    engine.audio._dec_flush(engine.audioDecoder);
   }
 }
 
@@ -598,7 +607,7 @@ function selectAudio(pid: number | undefined, dualMono: DualMonoChannel | undefi
 // どこから渡し直すかは、メインスレッドの返事 (audioFrom) で決める。
 function restartAudio(current: Loading): void {
   if (engine !== null) {
-    engine.module._dec_flush(engine.audioDecoder);
+    engine.audio._dec_flush(engine.audioDecoder);
   }
   cuts += 1;
   current.cutting = cuts;
@@ -661,15 +670,15 @@ function trimVideo(current: Loading): void {
   }
 }
 
-// ensureInput は、WASM へデータを渡す領域を size バイト以上にする。
+// ensureInput は、音声のデコーダの WASM へデータを渡す領域を size バイト以上にする。
 function ensureInput(size: number): number {
   const target = engine!;
   if (target.input.size < size) {
     if (target.input.pointer !== 0) {
-      target.module._buf_free(target.input.pointer);
+      target.audio._buf_free(target.input.pointer);
     }
     const next = Math.max(size, target.input.size * 2, 1 << 16);
-    target.input.pointer = target.module._buf_alloc(next);
+    target.input.pointer = target.audio._buf_alloc(next);
     target.input.size = next;
   }
 
@@ -682,7 +691,7 @@ function decodeVideo(current: Loading, target: number | null): void {
   if (engine === null || !visible) {
     return;
   }
-  const { module, videoDecoder, queue, flag } = engine;
+  const { video, queue } = engine;
   while (current.video.length > 0) {
     if (queue.length >= params.maxDecoded) {
       return;
@@ -695,26 +704,8 @@ function decodeVideo(current: Loading, target: number | null): void {
     }
     const item = current.video.shift()!;
     const started = performance.now();
-    const pointer = ensureInput(item.data.length);
-    module.HEAPU8.set(item.data, pointer);
-    let offset = 0;
-    do {
-      const used = module._dec_parse(
-        videoDecoder,
-        pointer + offset,
-        item.data.length - offset,
-        offset === 0 && item.pts !== null ? item.pts : Number.NaN,
-        flag,
-      );
-      if (used < 0) {
-        break;
-      }
-      offset += used;
-      if (module.HEAP32[flag >> 2] !== 0) {
-        module._dec_send_parsed(videoDecoder);
-        receivePictures(current);
-      }
-    } while (offset < item.data.length);
+    video.push(item.data, item.pts);
+    receivePictures(current);
     const elapsed = performance.now() - started;
     judge.onDecode(elapsed);
     decodeTimes.push(elapsed);
@@ -727,18 +718,11 @@ function decodeVideo(current: Loading, target: number | null): void {
 // receivePictures は、デコードしたフレームを受け取り、テクスチャに上げて待ち行列に足す。
 function receivePictures(current: Loading): void {
   const target = engine!;
-  const { module, videoDecoder, renderer, queue } = target;
-  while (module._dec_receive(videoDecoder) === 0) {
-    const width = module._frame_width(videoDecoder);
-    const height = module._frame_height(videoDecoder);
-    const flags = module._frame_flags(videoDecoder);
-    const interlaced = (flags & frameFlagInterlaced) !== 0;
-    let pts: number;
-    if (module._frame_has_pts(videoDecoder) !== 0) {
-      pts = module._frame_pts(videoDecoder);
-    } else if (current.nextPts !== null) {
-      pts = current.nextPts;
-    } else {
+  const { video, renderer, queue } = target;
+  for (let frame = video.next(); frame !== null; frame = video.next()) {
+    const { width, height, interlaced, topFieldFirst, matrixCoefficients, heap, planes } = frame;
+    const pts = frame.pts ?? current.nextPts;
+    if (pts === null) {
       continue;
     }
     const telecine = current.telecine;
@@ -752,12 +736,12 @@ function receivePictures(current: Loading): void {
       telecine.duration = pts - last;
     }
     current.nextPts = pts + (telecine.duration ?? 3003);
-    const sarNum = module._frame_sar_num(videoDecoder);
-    const sarDen = module._frame_sar_den(videoDecoder);
-    const displayWidth = sarNum > 0 && sarDen > 0 ? Math.round((width * sarNum) / sarDen) : width;
-    const colorSpace = module._frame_colorspace(videoDecoder);
+    const displayWidth = Math.round(width * frame.sampleAspectRatio);
     target.matrix =
-      bt601ColorSpaces.has(colorSpace) || (colorSpace === 2 && height < 720) ? 'bt601' : 'bt709';
+      bt601Matrices.has(matrixCoefficients) ||
+      (matrixCoefficients === matrixUnspecified && height < 720)
+        ? 'bt601'
+        : 'bt709';
     // 大きさが変わったときだけ通知する (走査の方式は、プルダウンの素材ではフレームごとに変わりうるので含めない)。
     // 元の大きさも含める。映す大きさが同じでも (1920×1080 と、画素の縦横比が 4:3 の 1440×1080)、拡大のもとが変わる。
     const shape = `${displayWidth}x${height}/${width}`;
@@ -767,31 +751,14 @@ function receivePictures(current: Loading): void {
       post({ type: 'picture', load: current.load, width: displayWidth, height, interlaced });
     }
     const holder: Holder = { slot: renderer.acquire(width, height), refs: 0 };
-    renderer.upload(holder.slot, module.HEAPU8, [
-      {
-        pointer: module._frame_data(videoDecoder, 0),
-        stride: module._frame_linesize(videoDecoder, 0),
-      },
-      {
-        pointer: module._frame_data(videoDecoder, 1),
-        stride: module._frame_linesize(videoDecoder, 1),
-      },
-      {
-        pointer: module._frame_data(videoDecoder, 2),
-        stride: module._frame_linesize(videoDecoder, 2),
-      },
-    ]);
-    const topFieldFirst = (flags & frameFlagTopFieldFirst) !== 0;
-    const luma = {
-      pointer: module._frame_data(videoDecoder, 0),
-      stride: module._frame_linesize(videoDecoder, 0),
-    };
+    renderer.upload(holder.slot, heap, planes);
     judge.onPicture();
     for (const item of pulldown(target, current, holder, {
       pts,
       interlaced,
       topFieldFirst,
-      luma,
+      heap,
+      luma: planes[0],
     })) {
       if (current.origin === null) {
         current.origin = item.pts;
@@ -810,8 +777,9 @@ type DecodedPicture = {
   pts: number;
   interlaced: boolean;
   topFieldFirst: boolean;
-  // luma は、WASM のメモリの中の輝度の面。
-  luma: { pointer: number; stride: number };
+  // heap は、映像のデコーダの WASM のメモリ。luma は、その中の輝度の面。
+  heap: Uint8Array;
+  luma: PlanePointer;
 };
 
 // pulldown は、デコードしたフレームを 2:3 プルダウンの見分けに渡し、待ち行列に入れたフレームを返す。
@@ -823,7 +791,7 @@ function pulldown(
   holder: Holder,
   picture: DecodedPicture,
 ): { pts: number }[] {
-  const { renderer, module, queue } = target;
+  const { renderer, queue } = target;
   const telecine = current.telecine;
   const previous = telecine.previous;
   const duration = telecine.duration;
@@ -847,7 +815,7 @@ function pulldown(
   };
   if (picture.interlaced) {
     const diffs = telecine.sampler.sample(
-      module.HEAPU8,
+      picture.heap,
       picture.luma.pointer,
       picture.luma.stride,
       holder.slot.width,
@@ -965,7 +933,7 @@ function feedAudio(current: Loading, now: number | null): void {
   if (es === undefined) {
     return;
   }
-  const { module, audioDecoder } = engine;
+  const { audio, audioDecoder } = engine;
   // 時計が動く前は、渡し始めた位置から先読みの分だけ渡す。届くたびに基準をずらすと、際限なく渡してしまう。
   // 渡し始める位置は、デコードできる最初のフレームにする。デュアルモノの ES で、PCE より前のフレームから数えると、
   // PCE が遅く届いたときに、鳴らし始めに要る分を渡す前に先読みの分を使い切り、鳴らし始められなくなる。
@@ -998,26 +966,26 @@ function feedAudio(current: Loading, now: number | null): void {
     // デュアルモノでないフレームを渡すと、デコーダはその構成に替わるので、次のデュアルモノは PCE から渡し直す。
     current.pceSeen = frame.channels === 0;
     const pointer = ensureInput(frame.data.length);
-    module.HEAPU8.set(frame.data, pointer);
-    const sent = module._dec_send(audioDecoder, pointer, frame.data.length, frame.pts) >= 0;
+    audio.HEAPU8.set(frame.data, pointer);
+    const sent = audio._dec_send(audioDecoder, pointer, frame.data.length, frame.pts) >= 0;
     judge.onAudioDecoded(sent);
     if (!sent) {
       // 壊れたフレームは飛ばす。続けて失敗したら、判定がほかの経路へ移す。
       continue;
     }
-    while (module._dec_receive(audioDecoder) === 0) {
-      if (module._frame_format(audioDecoder) !== sampleFormatFloatPlanar) {
+    while (audio._dec_receive(audioDecoder) === 0) {
+      if (audio._frame_format(audioDecoder) !== sampleFormatFloatPlanar) {
         post({ type: 'error', load: current.load, message: 'unexpected audio sample format' });
 
         return;
       }
-      const samples = module._frame_nb_samples(audioDecoder);
-      const sampleRate = module._frame_sample_rate(audioDecoder);
-      const channels = module._frame_channels(audioDecoder);
+      const samples = audio._frame_nb_samples(audioDecoder);
+      const sampleRate = audio._frame_sample_rate(audioDecoder);
+      const channels = audio._frame_channels(audioDecoder);
       const plane = (index: number) =>
         new Float32Array(
-          module.HEAPU8.buffer,
-          module._frame_data(audioDecoder, index),
+          audio.HEAPU8.buffer,
+          audio._frame_data(audioDecoder, index),
           samples,
         ).slice();
       // 5.1ch は前の左右の 2 つだけを鳴らす (ダウンミックスは持たない)。AAC のデコーダは、前の左右を先に並べる。
@@ -1030,7 +998,7 @@ function feedAudio(current: Loading, now: number | null): void {
             ? routeDualMono(decoded.left, decoded.right, audioSelection.dualMono)
             : { left: decoded.left, right: decoded.right };
       const pts =
-        module._frame_has_pts(audioDecoder) !== 0 ? module._frame_pts(audioDecoder) : frame.pts;
+        audio._frame_has_pts(audioDecoder) !== 0 ? audio._frame_pts(audioDecoder) : frame.pts;
       current.audioSentUntil = pts + (samples * ptsTicksPerSecond) / sampleRate;
       post({ type: 'audio', load: current.load, pts, sampleRate, left, right }, [
         left.buffer,
@@ -1268,7 +1236,7 @@ function setVisible(next: boolean): void {
     return;
   }
   // 見えたら、最新の I フレームからデコードし直す。
-  engine.module._dec_flush(engine.videoDecoder);
+  engine.video.reset();
   const keyframe = current.video.findLastIndex((item) => item.keyframe);
   if (keyframe > 0) {
     current.video.splice(0, keyframe);
@@ -1312,26 +1280,21 @@ function judgeTick(current: Loading): void {
   if (loading !== current || engine === null) {
     return;
   }
-  const { queue, module, videoDecoder } = engine;
+  const { queue, video } = engine;
   judge.onDropped(queue.dropped - current.droppedSeen);
   current.droppedSeen = queue.dropped;
   // 1 フレームの長さは、デコードしたフレームで数える (組み直した 24p のフレームの間隔ではない)。
   const duration = current.telecine.duration;
   const frameMs = duration === null ? null : duration / 90;
   for (const verdict of judge.tick(performance.now(), frameMs)) {
-    applyVerdict(current, verdict, module, videoDecoder);
+    applyVerdict(current, verdict, video);
   }
 }
 
-function applyVerdict(
-  current: Loading,
-  verdict: Verdict,
-  module: DecoderModule,
-  videoDecoder: number,
-): void {
+function applyVerdict(current: Loading, verdict: Verdict, video: VideoDecoder): void {
   switch (verdict.type) {
     case 'skipB':
-      module._dec_skip_b(videoDecoder, verdict.on ? 1 : 0);
+      video.setSkipB(verdict.on);
       break;
     case 'fallback':
       post({ type: 'fallback', load: current.load, reason: verdict.reason });
