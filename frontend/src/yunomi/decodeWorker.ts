@@ -1,20 +1,20 @@
 /// <reference lib="webworker" />
 // ブラウザ内でデコードする経路 (#1516、設計書 7.2) の worker。
-// TS を読んで PES に分け (tsDemux)、映像を WASM の MPEG-2 のデコーダ (vendor/mpeg2-decoder) で、音声を WASM の FFmpeg で
+// TS を読んで PES に分け (tsDemux)、映像を利用者が選んだ WASM のデコーダ (decodeVideo) で、音声を WASM の FFmpeg で
 // デコードする。映像は OffscreenCanvas に WebGL2 で描き (pictureRenderer)、音声はメインスレッドへ渡す。時計は、メインスレッドが鳴らしている音 (decodeClock) で、
 // フレームを出す間合いは、メインスレッドから届く画面の切り替わりの時刻で決める (fieldPacer)。
 // 間に合っているかは decodeJudge で判定し、少し遅れたら B フレームを省き、間に合わなければメインスレッドへ通知する。
 // 映像の拡大 (#1654、#2276) は、変換の経路と同じ処理 (pictureUpscaler) を、メインスレッドから届く設定と大きさで使う。
 // 2:3 プルダウンの放送 (#2276) は、フィールドの差から位相を決め (telecine)、同じフレームのフィールドを組み合わせた 24p のフレームを映す。
 // フレームの補間 (#1655) は、変換の経路と同じく 24p と 29.97p (インタレースでないフレーム) だけで、次のフレームとの間を作って映す。
-import createAudioModule, { type DecoderModule as AudioModule } from '@kotatsu/ffmpeg-decoder';
-import initVideoDecoder, { Mpeg2Decoder } from '@kotatsu/mpeg2-decoder';
+import createFFmpegModule, { type DecoderModule as FFmpegModule } from '@kotatsu/ffmpeg-decoder';
 
 import { AdtsSplitter } from './adtsFrames';
 import { BroadcastRates } from './broadcastRates';
 import { chooseAudioPid, type DualMonoChannel, routeDualMono, startsWithPce } from './decodeAudio';
 import { DecodeClock } from './decodeClock';
 import { DecodeJudge, type Verdict } from './decodeJudge';
+import { openBuiltinVideo, openFFmpegVideo, type VideoDecoder } from './decodeVideo';
 import type {
   DecodeAudioStream,
   DecodeDisplay,
@@ -42,6 +42,7 @@ import { PtsTimeline, ptsTicksPerSecond } from './ptsTimeline';
 import { decodeStreamEndpoint } from './route';
 import { assembleFilm, type FieldFrame, FieldSampler, TelecineDetector } from './telecine';
 import { type TsPes, TsDemuxer } from './tsDemux';
+import type { VideoDecoderName } from './videoDecoder';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -151,10 +152,9 @@ type Loading = {
 };
 
 type Engine = {
-  video: Mpeg2Decoder;
-  // videoMemory は、映像のデコーダの WASM のメモリ。広がると buffer が替わるので、読むたびに memory から引く。
-  videoMemory: WebAssembly.Memory;
-  audio: AudioModule;
+  video: VideoDecoder;
+  // audio は、音声のデコーダを持つ FFmpeg のモジュール。
+  audio: FFmpegModule;
   audioDecoder: number;
   renderer: PictureRenderer;
   // upscaler は、フレームを拡大か擬似 HDR で描く処理 (#1654、#1656)。どちらも切っている間は、renderer に渡さない。
@@ -229,7 +229,7 @@ self.onmessage = (event: MessageEvent<ToDecodeWorker>) => {
   switch (message.type) {
     case 'start':
       mainOrigin = message.timeOrigin;
-      void start(message.canvas, message.wasmUrls);
+      void start(message.canvas, message.videoDecoder, message.wasmUrls);
       break;
     case 'load':
       load(message.load, message.url, message.serviceId);
@@ -271,13 +271,18 @@ self.onmessage = (event: MessageEvent<ToDecodeWorker>) => {
   }
 };
 
-async function start(canvas: OffscreenCanvas, wasmUrls: DecodeWasmUrls): Promise<void> {
+async function start(
+  canvas: OffscreenCanvas,
+  videoDecoder: VideoDecoderName,
+  wasmUrls: DecodeWasmUrls,
+): Promise<void> {
   try {
-    const [{ memory: videoMemory }, audio] = await Promise.all([
-      initVideoDecoder({ module_or_path: wasmUrls.video }),
-      createAudioModule({ locateFile: () => wasmUrls.audio }),
+    const ffmpeg = createFFmpegModule({ locateFile: () => wasmUrls.ffmpeg });
+    const [video, audio] = await Promise.all([
+      videoDecoder === 'ffmpeg' ? ffmpeg.then(openFFmpegVideo) : openBuiltinVideo(wasmUrls.builtin),
+      ffmpeg,
     ]);
-    const audioDecoder = audio._dec_open();
+    const audioDecoder = audio._dec_open(1);
     if (audioDecoder === 0) {
       throw new Error('failed to open the audio decoder');
     }
@@ -286,8 +291,7 @@ async function start(canvas: OffscreenCanvas, wasmUrls: DecodeWasmUrls): Promise
       post({ type: 'error', load: loading?.load ?? null, message: 'the WebGL context was lost' });
     });
     engine = {
-      video: new Mpeg2Decoder(),
-      videoMemory,
+      video,
       audio,
       audioDecoder,
       renderer,
@@ -711,10 +715,10 @@ function decodeVideo(current: Loading, target: number | null): void {
 // receivePictures は、デコードしたフレームを受け取り、テクスチャに上げて待ち行列に足す。
 function receivePictures(current: Loading): void {
   const target = engine!;
-  const { video, videoMemory, renderer, queue } = target;
-  while (video.next()) {
-    const { width, height, interlaced, topFieldFirst, matrixCoefficients } = video;
-    const pts = video.pts ?? current.nextPts;
+  const { video, renderer, queue } = target;
+  for (let frame = video.next(); frame !== null; frame = video.next()) {
+    const { width, height, interlaced, topFieldFirst, matrixCoefficients, heap, planes } = frame;
+    const pts = frame.pts ?? current.nextPts;
     if (pts === null) {
       continue;
     }
@@ -729,7 +733,7 @@ function receivePictures(current: Loading): void {
       telecine.duration = pts - last;
     }
     current.nextPts = pts + (telecine.duration ?? 3003);
-    const displayWidth = Math.round(width * video.sampleAspectRatio);
+    const displayWidth = Math.round(width * frame.sampleAspectRatio);
     target.matrix =
       bt601Matrices.has(matrixCoefficients) ||
       (matrixCoefficients === matrixUnspecified && height < 720)
@@ -744,20 +748,14 @@ function receivePictures(current: Loading): void {
       post({ type: 'picture', load: current.load, width: displayWidth, height, interlaced });
     }
     const holder: Holder = { slot: renderer.acquire(width, height), refs: 0 };
-    const heap = new Uint8Array(videoMemory.buffer);
-    const planeOf = (component: number): PlanePointer => ({
-      pointer: video.planePointer(component),
-      stride: video.planeStride(component),
-    });
-    const luma = planeOf(0);
-    renderer.upload(holder.slot, heap, [luma, planeOf(1), planeOf(2)]);
+    renderer.upload(holder.slot, heap, planes);
     judge.onPicture();
     for (const item of pulldown(target, current, holder, {
       pts,
       interlaced,
       topFieldFirst,
       heap,
-      luma,
+      luma: planes[0],
     })) {
       if (current.origin === null) {
         current.origin = item.pts;
@@ -1290,7 +1288,7 @@ function judgeTick(current: Loading): void {
   }
 }
 
-function applyVerdict(current: Loading, verdict: Verdict, video: Mpeg2Decoder): void {
+function applyVerdict(current: Loading, verdict: Verdict, video: VideoDecoder): void {
   switch (verdict.type) {
     case 'skipB':
       video.setSkipB(verdict.on);
