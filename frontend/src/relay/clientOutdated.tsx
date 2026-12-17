@@ -13,6 +13,11 @@ const remindAfterMs = 10 * 60_000;
 
 let closedAt: number | undefined;
 
+// resetClientOutdated は、通知を閉じた日時を忘れる。テストの間で状態を残さないために使う。
+export function resetClientOutdated(): void {
+  closedAt = undefined;
+}
+
 function ReloadMessage() {
   const { t } = useTranslation();
 
@@ -36,7 +41,7 @@ export function notifyClientOutdated(): void {
     id: noticeId,
     title: i18n.t('clientOutdated.title'),
     message: <ReloadMessage />,
-    color: 'orange',
+    color: 'amber',
     autoClose: false,
     role: 'alert',
     closeButtonProps: { 'aria-label': i18n.t('app.close') },

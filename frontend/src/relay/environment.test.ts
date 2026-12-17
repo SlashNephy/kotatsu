@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { notifications, notificationsStore } from '@mantine/notifications';
 
 import timeZoneQuery from '../futon/__generated__/timeZoneQuery.graphql';
+import { resetClientOutdated } from './clientOutdated';
 import { serverConnections } from './connection';
 import {
   fetchQuery,
@@ -37,6 +38,8 @@ function respond(status: number, contentType: string, body: string) {
 }
 
 afterEach(() => {
+  notifications.clean();
+  resetClientOutdated();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -123,14 +126,14 @@ describe('DB が止まっている間の応答 (#2814)', () => {
   });
 });
 
-describe('画面のバージョンが古いときの応答 (#2864)', () => {
-  const outdated = () =>
-    new Response(
-      '{"errors":[{"message":"the persisted query is not available","extensions":{"code":"CLIENT_OUTDATED"}}]}',
-      { status: 400, headers: { 'Content-Type': 'application/json' } },
-    );
-  const shown = () => notificationsStore.getState().notifications.map((item) => item.id);
+const outdated = () =>
+  new Response(
+    '{"errors":[{"message":"the persisted query is not available","extensions":{"code":"CLIENT_OUTDATED"}}]}',
+    { status: 400, headers: { 'Content-Type': 'application/json' } },
+  );
+const shown = () => notificationsStore.getState().notifications.map((item) => item.id);
 
+describe('画面のバージョンが古いときの応答 (#2864)', () => {
   test('再読み込みを促す通知を 1 つだけ出し、閉じたら 10 分は出さない', async () => {
     vi.useFakeTimers();
     vi.stubGlobal(
@@ -323,6 +326,17 @@ describe('subscribe', () => {
       variables: {},
     });
     unsubscribe();
+  });
+
+  test('画面のバージョンが古ければ、つなぎ直さずに、再読み込みを促す (#2864)', async () => {
+    vi.useFakeTimers();
+    const { fetchMock, result } = start([outdated]);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(graphQLErrorDetails(result.error).code).toBe('CLIENT_OUTDATED');
+    expect(shown()).toEqual(['client-outdated']);
   });
 
   test('一時的な障害 (503) なら、つなぎ直し続ける', async () => {

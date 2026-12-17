@@ -217,12 +217,13 @@ func TestLoadAppliesDefaultsAndOverrides(t *testing.T) {
 			name: "yaml and env for different fields",
 			yaml: "server:\n  listen: 127.0.0.1:3000\ndatabase:\n  pooler: true\n",
 			env: map[string]string{
-				envKeyURL:                envURL,
-				"KOTATSU_METRICS_LISTEN": ":9100",
-				"KOTATSU_METRICS_PPROF":  "true",
+				envKeyURL:                               envURL,
+				"KOTATSU_METRICS_LISTEN":                ":9100",
+				"KOTATSU_METRICS_PPROF":                 "true",
+				"KOTATSU_SERVER_PERSISTED_QUERIES_PATH": "/src/queries.json",
 			},
 			want: &config.Config{
-				Server:   config.Server{Listen: "127.0.0.1:3000", AllowedPrivateNetworks: config.DefaultPrivateNetworks(), AllowedExternalNetworks: []string{}, TrustedProxies: []string{}, ClientIPHeader: config.ClientIPHeaderXForwardedFor, AllowedHosts: []string{}, PersistedQueriesPath: ""},
+				Server:   config.Server{Listen: "127.0.0.1:3000", AllowedPrivateNetworks: config.DefaultPrivateNetworks(), AllowedExternalNetworks: []string{}, TrustedProxies: []string{}, ClientIPHeader: config.ClientIPHeaderXForwardedFor, AllowedHosts: []string{}, PersistedQueriesPath: "/src/queries.json"},
 				Metrics:  config.Metrics{Listen: ":9100", Pprof: true},
 				Database: config.Database{URL: envURL, Pooler: true},
 				Storage:  noPools(),
