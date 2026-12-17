@@ -44,7 +44,9 @@ type Analyzer struct {
 	videoFormat *VideoFormat
 	// onTOT は、TDT か TOT を読んだときに呼ぶ (#1309)。nil なら TOT を読まない。
 	onTOT func(time.Time)
-	// pcr は、最初の映像の番組の PCR_PID で最後に読んだ PCR の基準部 (90 kHz)。まだ読んでいなければ noPCR。TOT を読むときだけ読む。
+	// pcrPID は、最初の映像の番組の PCR_PID。まだ分からないか、PCR がなければ NullPID。最初の I フレームを見つけた後は変えない。
+	pcrPID uint16
+	// pcr は、pcrPID で最後に読んだ PCR の基準部 (90 kHz)。まだ読んでいなければ noPCR。TOT を読むときだけ読む。
 	pcr int64
 	// clock は、最初に読めた TOT と PCR の組。まだなければ nil。
 	clock *broadcastClock
@@ -195,6 +197,7 @@ func NewAnalyzer(opts *AnalyzerOptions) *Analyzer {
 		videoProbe:         nil,
 		videoFormat:        nil,
 		onTOT:              onTOT,
+		pcrPID:             NullPID,
 		pcr:                noPCR,
 		clock:              nil,
 		cutoffPTS:          cutoff,
@@ -368,11 +371,24 @@ func (a *Analyzer) handle(b []byte, offset int64) {
 
 // observePCR は、最初の映像の番組の PCR を控える。TOT と組にするので、TOT を読まないなら控えない。
 func (a *Analyzer) observePCR(pkt *packet) {
-	if a.onTOT == nil || a.clock != nil || pkt.pcr == noPCR {
+	if a.onTOT != nil && pkt.pcr != noPCR && pkt.pid == a.pcrPID {
+		a.pcr = pkt.pcr / 300
+	}
+}
+
+// followPCRPID は、番組の構成が変わったときに、読む PCR の PID を、最初の映像の番組のものに合わせる。
+// PMT は番組の順に届くとは限らない。PID が変われば、別の番組の PCR から作った組を、I フレームの PTS と比較しないように破棄する。
+// 最初の I フレームを見つけた後は、その番組の PCR を読み続ける。
+func (a *Analyzer) followPCRPID() {
+	if a.firstPTS != nil {
 		return
 	}
-	if program := a.programs.firstVideoProgram(); program != nil && pkt.pid == program.PCRPID {
-		a.pcr = pkt.pcr / 300
+	pid := uint16(NullPID)
+	if program := a.programs.firstVideoProgram(); program != nil {
+		pid = program.PCRPID
+	}
+	if pid != a.pcrPID {
+		a.pcrPID, a.pcr, a.clock = pid, noPCR, nil
 	}
 }
 
@@ -391,6 +407,7 @@ func (a *Analyzer) discardPayload(pid uint16) {
 func (a *Analyzer) handleVideo(pkt *packet, offset int64, dropped bool) {
 	if a.programsGeneration != a.programs.generation {
 		a.programsGeneration = a.programs.generation
+		a.followPCRPID()
 		video, ok := a.programs.firstVideo()
 		switch {
 		case !ok:

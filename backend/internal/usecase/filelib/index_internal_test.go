@@ -24,10 +24,11 @@ const (
 
 // indexFixture は、testdata/ts/test.ts を show.ts として置いたライブラリと、そのインデックスの保存先を持つ。
 type indexFixture struct {
-	indexer *Indexer
-	clock   *clocktest.Fake
-	ref     Ref
-	entry   *medialib.Entry
+	indexer    *Indexer
+	libraryDir string
+	clock      *clocktest.Fake
+	ref        Ref
+	entry      *medialib.Entry
 	// index は、show.ts のインデックスのファイルの内容。
 	index []byte
 }
@@ -62,7 +63,7 @@ func newIndexFixture(t *testing.T) *indexFixture {
 	_, err = ts.NewAnalyzer(&ts.AnalyzerOptions{Index: writer}).Write(data)
 	require.NoError(t, err)
 
-	return &indexFixture{indexer: indexer, clock: clk, ref: ref, entry: entry, index: index.Bytes()}
+	return &indexFixture{indexer: indexer, libraryDir: libraryDir, clock: clk, ref: ref, entry: entry, index: index.Bytes()}
 }
 
 // place は、作っている途中と記録したインデックスの保存先に、name の名前でインデックスを置く。
@@ -142,8 +143,18 @@ func TestEnsureRefreshesRawTOT(t *testing.T) {
 	before, err := os.Stat(filepath.Join(dir, indexName))
 	require.NoError(t, err)
 
+	index, err := f.indexer.Read(f.ref, f.entry)
+	require.NoError(t, err)
+	assert.Nil(t, index.Broadcast, "読み直すまでは、古い録り始めを返さない")
+	assert.False(t, index.Complete)
+
+	// 読めなければ、記録とインデックスを残す。
+	path := filepath.Join(f.libraryDir, internalShowTS)
+	require.NoError(t, os.Rename(path, path+".bak"))
+	require.Error(t, f.indexer.updateIndex(t.Context(), f.ref, f.entry))
+	require.NoError(t, os.Rename(path+".bak", path))
+
 	f.indexer.Ensure(t.Context(), f.ref, f.entry)
-	var index *Index
 	require.Eventually(t, func() bool {
 		index, err = f.indexer.Read(f.ref, f.entry)
 		require.NoError(t, err)

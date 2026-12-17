@@ -207,6 +207,10 @@ func (x *Indexer) Read(ref Ref, entry *medialib.Entry) (*Index, error) {
 	}
 	// 前のバージョンの記録は、作り直して項目を埋めるまで、作り終えていないものとして返す。画面が読み直して、埋まった項目を受け取れるようにする。
 	complete := src.Complete && src.Version == sourceVersion
+	if src.Version == rawTOTVersion {
+		// 古い録り始めで読んだ実況のコメントが、読み直した後のコメントと二重に流れないよう、読み直すまでは放送の情報を返さない。
+		src.Broadcast = nil
+	}
 	file, err := sharedfile.Open(filepath.Join(x.dir(ref), name))
 	if errors.Is(err, fs.ErrNotExist) && !complete {
 		// 書きかけのインデックスの名前を変えてから、作り終えたと記録するまでの間なら、作り終えたインデックスがある。インデックスではシークできるが、
@@ -428,7 +432,7 @@ func (x *Indexer) buildIndex(ctx context.Context, ref Ref, entry *medialib.Entry
 }
 
 // refreshBroadcast は、記録が rawTOTVersion で、インデックスを作り終えていれば、放送の情報だけを読み直して今のバージョンにし、true を返す。
-// 大きなファイルや Google Drive のファイルを、もう一度読み通さないためである。読み直せなければ false を返し、インデックスごと作り直させる。
+// 大きなファイルや Google Drive のファイルを、もう一度読み通さないためである。作り直す必要があれば false を返す。読めなければ、記録とインデックスを残してエラーを返し、次に開いたときにやり直す。
 func (x *Indexer) refreshBroadcast(ctx context.Context, ref Ref, entry *medialib.Entry) (bool, error) {
 	src := x.rawTOTSource(ref, entry)
 	if src == nil {
@@ -444,11 +448,9 @@ func (x *Indexer) refreshBroadcast(ctx context.Context, ref Ref, entry *medialib
 			return false, err
 		}
 		defer file.Close()
-		broadcast := x.probeBroadcast(ctx, ref, file, entry.Size)
-		if broadcast == nil {
-			return false, nil
+		if src.Broadcast, err = readBroadcast(file, entry.Size); err != nil {
+			return false, err
 		}
-		src.Broadcast = broadcast
 	}
 	src.Version = sourceVersion
 
@@ -496,25 +498,33 @@ func (s *source) count(stats *ts.Stats) error {
 	return nil
 }
 
-// probeBroadcast は、ファイルの先頭と終わりを読んで、放送の情報を返す。録画の取り込み (fileimport.ReadProbe) と同じく読み、
-// 映像を持つ最初のサービスと、録った範囲に最も長く重なる番組を選ぶ。読めなければ nil を返す。
+// probeBroadcast は、readBroadcast で放送の情報を読む。読めなければ、ログに書いて nil を返す。
 func (x *Indexer) probeBroadcast(ctx context.Context, ref Ref, file io.ReaderAt, size int64) *Broadcast {
-	probe, err := fileimport.ReadProbe(file, size)
-	if err != nil {
+	broadcast, err := readBroadcast(file, size)
+	if err != nil && !errors.Is(err, ErrNoVideo) {
 		x.logger.WarnContext(ctx, "failed to read the broadcast of the library file",
 			logattr.String("library", ref.Library), logattr.String("path", ref.Path), slog.Any("error", err))
+	}
 
-		return nil
+	return broadcast
+}
+
+// readBroadcast は、ファイルの先頭と終わりを読んで、放送の情報を返す。録画の取り込み (fileimport.ReadProbe) と同じく読み、
+// 映像を持つ最初のサービスと、録った範囲に最も長く重なる番組を選ぶ。映像を持つサービスがなければ ErrNoVideo を返す。
+func readBroadcast(file io.ReaderAt, size int64) (*Broadcast, error) {
+	probe, err := fileimport.ReadProbe(file, size)
+	if err != nil {
+		return nil, err
 	}
 	if len(probe.Services) == 0 {
-		return nil
+		return nil, ErrNoVideo
 	}
 	service := probe.Services[0]
 
 	return &Broadcast{
 		NetworkID: probe.NetworkID, ServiceID: service.ServiceID, ServiceName: service.Name,
 		RecordedFrom: probe.RecordedFrom, RecordedUntil: probe.RecordedUntil, Program: newProgram(service.Program(probe.RecordedFrom, probe.RecordedUntil)),
-	}
+	}, nil
 }
 
 // readSource は、ref のインデックスの元のファイルの記録を読む。
