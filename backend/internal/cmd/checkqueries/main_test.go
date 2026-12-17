@@ -20,7 +20,7 @@ func TestCheck(t *testing.T) {
 		queries map[string]string
 		wantErr []string
 	}{
-		{name: "all executable", queries: map[string]string{"a": valid, "b": "query ItemsQuery(\n  $first: Int\n) {\n  items(first: $first)\n}\n"}, wantErr: nil},
+		{name: "all executable", queries: map[string]string{"a": valid, "b": "query ItemsQuery(\n  $first: Int\n) {\n  items(first: $first)\n}\n"}, wantErr: []string{}},
 		{name: "empty", queries: map[string]string{}, wantErr: []string{"no queries to check"}},
 		{
 			name:    "removed field and argument",
@@ -35,7 +35,7 @@ func TestCheck(t *testing.T) {
 
 			var out bytes.Buffer
 			err := check(&out, schema, tt.queries)
-			if tt.wantErr == nil {
+			if len(tt.wantErr) == 0 {
 				require.NoError(t, err)
 				assert.Equal(t, "all 2 queries can be executed with the current schema\n", out.String())
 

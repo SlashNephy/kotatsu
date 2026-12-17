@@ -21,16 +21,16 @@ fi
 
 if ! git rev-parse --quiet --verify "refs/tags/${tag}^{commit}" >/dev/null; then
   # CI は最新のコミットだけを取り出すので、タグも 1 つのコミットだけを取る。履歴のある手元では、履歴を切らないよう depth を付けない。
-  depth=()
   if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
-    depth=(--depth=1)
+    git fetch --quiet --depth=1 origin "refs/tags/${tag}:refs/tags/${tag}"
+  else
+    git fetch --quiet origin "refs/tags/${tag}:refs/tags/${tag}"
   fi
-  git fetch --quiet "${depth[@]}" origin "refs/tags/${tag}:refs/tags/${tag}"
 fi
 
 queries="$(mktemp)"
 trap 'rm -f "$queries"' EXIT
-git show "${tag}:backend/internal/web/graph/persisted/queries.json" > "$queries"
+git show "refs/tags/${tag}:backend/internal/web/graph/persisted/queries.json" > "$queries"
 
 echo "checking the queries of $tag"
 go -C backend run ./internal/cmd/checkqueries "$queries"
