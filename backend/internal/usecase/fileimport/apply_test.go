@@ -223,7 +223,8 @@ func TestApplyRecording(t *testing.T) {
 	assert.Equal(t, "completed", state)
 	assert.True(t, start.Equal(startAt), startAt)
 	assert.True(t, start.Add(30*time.Minute).Equal(endAt), endAt)
-	assert.True(t, start.Equal(recordedFrom), recordedFrom)
+	// TOT は、最初の I フレームの約 2 秒後に届く。
+	assert.WithinDuration(t, start.Add(-1987*time.Millisecond), recordedFrom, time.Millisecond)
 	require.NotNil(t, recordedUntil)
 	assert.True(t, start.Equal(*recordedUntil), *recordedUntil)
 	assert.Equal(t, fileA, path)

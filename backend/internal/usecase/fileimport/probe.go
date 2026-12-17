@@ -42,8 +42,10 @@ type Probe struct {
 	NetworkID *uint16
 	// Services は、映像を持つ番組 (サービス)。program_number の順に並べる。
 	Services []*Service
-	// RecordedFrom と RecordedUntil は、頭で最初に読んだ TOT と、終わりで最後に読んだ TOT。読めなければ nil。
-	RecordedFrom  *time.Time
+	// RecordedFrom は、再生の 0 秒 (最初の I フレーム) の放送時刻。頭で読んだ TOT の時刻を、TOT が届いた時点の PCR と I フレームの PTS の差だけ
+	// ずらして求める。PCR から求められなければ、頭で最初に読んだ TOT の時刻にする。TOT を読めなければ nil。
+	RecordedFrom *time.Time
+	// RecordedUntil は、終わりで最後に読んだ TOT の時刻。RecordedFrom より前なら、RecordedFrom と同じにする。読めなければ nil。
 	RecordedUntil *time.Time
 }
 
@@ -113,6 +115,13 @@ func ReadProbe(r io.ReaderAt, size int64) (*Probe, error) {
 			return nil, err
 		}
 		analyzers = append(analyzers, tail)
+	}
+
+	if at := head.Stats().FirstFrameAt; at != nil {
+		probe.RecordedFrom = at
+	}
+	if probe.RecordedFrom != nil && probe.RecordedUntil.Before(*probe.RecordedFrom) {
+		probe.RecordedUntil = new(*probe.RecordedFrom)
 	}
 
 	for _, program := range videoPrograms(head) {
@@ -190,13 +199,13 @@ func feed(analyzer *ts.Analyzer, r io.ReaderAt, from, to int64, done func() bool
 	return offset, nil
 }
 
-// headComplete は、頭で読むもの (PAT と PMT、SDT[actual]、TOT、映像を持つ番組の EIT[p/f] の放送中と次) が揃ったかを返す。
+// headComplete は、頭で読むもの (PAT と PMT、SDT[actual]、TOT、最初の I フレームの放送時刻、映像を持つ番組の EIT[p/f] の放送中と次) が揃ったかを返す。
 func headComplete(analyzer *ts.Analyzer, probe *Probe) bool {
 	if probe.NetworkID == nil || probe.RecordedFrom == nil {
 		return false
 	}
 	stats := analyzer.Stats()
-	if len(stats.Programs) == 0 {
+	if len(stats.Programs) == 0 || stats.FirstFrameAt == nil {
 		return false
 	}
 	for _, program := range stats.Programs {
@@ -289,20 +298,16 @@ func (s *Service) Program(from, until *time.Time) *Event {
 
 		return s.Events[0]
 	}
-	var best *Event
+	// atEnd は、範囲の終わりに放送していた番組。
+	var best, atEnd *Event
 	var bestOverlap time.Duration
 	for _, event := range s.Events {
 		if event.Start == nil || event.Duration == nil {
 			continue
 		}
 		start, end := *event.Start, event.Start.Add(*event.Duration)
-		if !until.After(*from) {
-			// 範囲が一瞬なら (TOT を 1 度しか読めなかったなど)、その時に放送していた番組にする。
-			if !from.Before(start) && from.Before(end) {
-				return event
-			}
-
-			continue
+		if !until.Before(start) && until.Before(end) {
+			atEnd = event
 		}
 		if from.After(start) {
 			start = *from
@@ -314,6 +319,10 @@ func (s *Service) Program(from, until *time.Time) *Event {
 		if overlap > bestOverlap {
 			best, bestOverlap = event, overlap
 		}
+	}
+	if best == nil {
+		// 範囲が一瞬か、番組が始まった瞬間に終わるなら (TOT を 1 度しか読めなかったなど)、終わりに放送していた番組にする。
+		return atEnd
 	}
 
 	return best

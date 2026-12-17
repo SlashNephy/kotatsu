@@ -6,6 +6,7 @@ import (
 	"hash/crc32"
 	"math/bits"
 	"slices"
+	"time"
 
 	"github.com/SlashNephy/kotatsu/internal/lib/ts"
 )
@@ -17,6 +18,8 @@ const (
 	videoPID = 0x0111
 	// captionPID は、合成した TS の字幕 (component_tag 0x30) の PID。
 	captionPID = 0x0130
+	// tdtPID は、TDT の PID。
+	tdtPID = 0x0014
 )
 
 // Stream は、1 つの番組の TS を、パケットを足しながら作る。
@@ -84,6 +87,18 @@ func (s *Stream) PCR(base uint64) *Stream {
 	binary.BigEndian.PutUint64(pcr[:], base<<15|0x3F<<9)
 	copy(p[6:12], pcr[2:])
 	s.packets = append(s.packets, p)
+
+	return s
+}
+
+// TDT は、放送の現在の時刻が at の TDT を足す。at は日本標準時で渡す。
+func (s *Stream) TDT(at time.Time) *Stream {
+	bcd := func(v int) byte { return byte((v/10<<4 | v%10) & 0xFF) }
+	// MJD 40587 は 1970-01-01。
+	days := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, time.UTC).Unix() / (24 * 60 * 60)
+	sec := []byte{0x70, 0x70, 0x05}
+	sec = binary.BigEndian.AppendUint16(sec, uint16((days+40587)&0xFFFF))
+	s.section(tdtPID, append(sec, bcd(at.Hour()), bcd(at.Minute()), bcd(at.Second())))
 
 	return s
 }

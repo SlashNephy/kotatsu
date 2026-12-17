@@ -24,10 +24,11 @@ const (
 
 // indexFixture は、testdata/ts/test.ts を show.ts として置いたライブラリと、そのインデックスの保存先を持つ。
 type indexFixture struct {
-	indexer *Indexer
-	clock   *clocktest.Fake
-	ref     Ref
-	entry   *medialib.Entry
+	indexer    *Indexer
+	libraryDir string
+	clock      *clocktest.Fake
+	ref        Ref
+	entry      *medialib.Entry
 	// index は、show.ts のインデックスのファイルの内容。
 	index []byte
 }
@@ -62,7 +63,7 @@ func newIndexFixture(t *testing.T) *indexFixture {
 	_, err = ts.NewAnalyzer(&ts.AnalyzerOptions{Index: writer}).Write(data)
 	require.NoError(t, err)
 
-	return &indexFixture{indexer: indexer, clock: clk, ref: ref, entry: entry, index: index.Bytes()}
+	return &indexFixture{indexer: indexer, libraryDir: libraryDir, clock: clk, ref: ref, entry: entry, index: index.Bytes()}
 }
 
 // place は、作っている途中と記録したインデックスの保存先に、name の名前でインデックスを置く。
@@ -123,6 +124,49 @@ func TestEnsureLeavesOtherBuilds(t *testing.T) {
 			}, 10*time.Second, 10*time.Millisecond)
 		})
 	}
+}
+
+// TestEnsureRefreshesRawTOT は、録り始めが TOT の時刻だったバージョンの記録は、インデックスを作り直さずに放送の情報だけを読み直すことを確認する。
+func TestEnsureRefreshesRawTOT(t *testing.T) {
+	t.Parallel()
+
+	f := newIndexFixture(t)
+	f.place(t, indexName)
+	src, err := f.indexer.readSource(f.ref)
+	require.NoError(t, err)
+	tot := time.Date(2026, 1, 1, 0, 0, 0, 0, time.FixedZone("JST", 9*60*60))
+	src.Version, src.Complete = rawTOTVersion, true
+	src.Quality = &Quality{Drops: 12, Errors: 0, Scrambled: 0}
+	src.Broadcast = &Broadcast{NetworkID: nil, ServiceID: 0x0400, ServiceName: "", RecordedFrom: &tot, RecordedUntil: &tot, Program: nil}
+	dir := f.indexer.dir(f.ref)
+	require.NoError(t, f.indexer.writeSource(dir, src))
+	before, err := os.Stat(filepath.Join(dir, indexName))
+	require.NoError(t, err)
+
+	index, err := f.indexer.Read(f.ref, f.entry)
+	require.NoError(t, err)
+	assert.Nil(t, index.Broadcast, "読み直すまでは、古い録り始めを返さない")
+	assert.False(t, index.Complete)
+
+	// 読めなければ、記録とインデックスを残す。
+	path := filepath.Join(f.libraryDir, internalShowTS)
+	require.NoError(t, os.Rename(path, path+".bak"))
+	require.Error(t, f.indexer.updateIndex(t.Context(), f.ref, f.entry))
+	require.NoError(t, os.Rename(path+".bak", path))
+
+	f.indexer.Ensure(t.Context(), f.ref, f.entry)
+	require.Eventually(t, func() bool {
+		index, err = f.indexer.Read(f.ref, f.entry)
+		require.NoError(t, err)
+
+		return index.Complete
+	}, 10*time.Second, 10*time.Millisecond)
+
+	assert.True(t, index.Broadcast.RecordedFrom.Before(tot), "録り始めを読み直す")
+	assert.Equal(t, int64(12), index.Quality.Drops, "集計は読み直さない")
+	after, err := os.Stat(filepath.Join(dir, indexName))
+	require.NoError(t, err)
+	assert.True(t, os.SameFile(before, after), "インデックスは作り直さない")
 }
 
 // TestReadAfterRename は、書きかけのインデックスの名前を変えてから、作り終えたと記録するまでの間に読んでも、名前を変えたインデックスでシークできるが、
