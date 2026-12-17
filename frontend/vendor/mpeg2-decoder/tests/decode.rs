@@ -1,0 +1,440 @@
+//! The decoder on the checked-in fixtures: golden output, and damaged input
+//! that must decode without panicking.
+
+use std::collections::HashSet;
+
+use kotatsu_mpeg2_decoder::mpeg2::constants::{PictureStructure, PictureType};
+use kotatsu_mpeg2_decoder::mpeg2::decode::{DecodedFrame, Decoder, DisplayOrder};
+use kotatsu_mpeg2_decoder::mpeg2::headers::{parse_elementary_stream, Slice};
+use kotatsu_mpeg2_decoder::{ShownFrame, VideoDecoder};
+
+fn read_fixture(name: &str) -> Vec<u8> {
+    std::fs::read(format!("{}/testdata/{name}", env!("CARGO_MANIFEST_DIR")))
+        .expect("fixture is readable")
+}
+
+/// FNV-1a, so a golden test can pin the output without a checked-in blob.
+fn fnv1a(data: &[u8]) -> u64 {
+    data.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
+/// Frames output and FNV-1a of their visible Y, Cb and Cr samples, in
+/// display order. The values were taken from a decode that matched ffmpeg
+/// to at least 63 dB on every frame; they pin the
+/// output so that any change to it has to be explained.
+const GOLDEN: [(&str, usize, u64); 7] = [
+    ("altscan.m2v", 8, 0x4a7a_d267_899b_700a),
+    ("escape.m2v", 6, 0x707d_f006_a63f_afd6),
+    ("hd1080i.m2v", 15, 0xc8a1_21eb_f049_3534),
+    ("i_only.m2v", 3, 0x886f_90c2_0a6c_41b0),
+    ("ibbp.m2v", 15, 0x75eb_af27_4b04_d2da),
+    ("ip.m2v", 10, 0xb34e_aec8_1c31_5f8c),
+    ("open_gop_leading_bb.m2v", 46, 0x72d9_13ed_b55d_9364),
+];
+
+/// Visible samples of a frame, plane after plane.
+fn samples(frame: &DecodedFrame) -> Vec<u8> {
+    let mut out = Vec::new();
+    for component in 0..3 {
+        let plane = frame.plane(component);
+        for y in 0..plane.height {
+            out.extend_from_slice(plane.row(y));
+        }
+    }
+    out
+}
+
+/// Every frame of `data`, given in packets of `size` bytes.
+fn shown_frames(decoder: &mut VideoDecoder, data: &[u8], size: usize) -> Vec<ShownFrame> {
+    let mut frames = Vec::new();
+    for packet in data.chunks(size) {
+        decoder.push(packet, None);
+        frames.extend(std::iter::from_fn(|| decoder.next_frame()));
+    }
+    decoder.finish();
+    frames.extend(std::iter::from_fn(|| decoder.next_frame()));
+    frames
+}
+
+/// Decode `data` in packets of `size` bytes, checking every frame's shape.
+fn decode_stream(data: &[u8], size: usize) -> (usize, Vec<u8>) {
+    let frames = shown_frames(&mut VideoDecoder::default(), data, size);
+    let mut all = Vec::new();
+    for shown in &frames {
+        let frame = &shown.frame;
+        let (width, height) = frame.size();
+        let (coded_width, coded_height) = frame.coded_size();
+        assert!(width <= coded_width && height <= coded_height);
+        let luma = frame.plane(0);
+        assert_eq!((luma.width, luma.height), (width, height));
+        let chroma = frame.plane(1);
+        assert_eq!(
+            (chroma.width, chroma.height),
+            (width.div_ceil(2), height.div_ceil(2))
+        );
+        assert!(frame.info().concealed_macroblocks <= frame.info().macroblocks);
+        all.extend_from_slice(&samples(frame));
+    }
+    (frames.len(), all)
+}
+
+#[test]
+fn decodes_every_fixture_to_the_expected_frames() {
+    let mut mismatches = Vec::new();
+    for &(name, frames, hash) in &GOLDEN {
+        let (count, all) = decode_stream(&read_fixture(name), 1 << 20);
+        let actual = (name, count, fnv1a(&all));
+        if actual != (name, frames, hash) {
+            mismatches.push(format!("(\"{name}\", {count}, 0x{:016x})", actual.2));
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "golden mismatch:\n{}",
+        mismatches.join("\n")
+    );
+}
+
+#[test]
+fn packet_size_does_not_change_the_output() {
+    let data = read_fixture("ibbp.m2v");
+    let whole = decode_stream(&data, data.len());
+    for chunk in [1, 7, 188, 4096] {
+        assert_eq!(decode_stream(&data, chunk), whole, "packets of {chunk}");
+    }
+}
+
+/// A small deterministic generator, so that failures reproduce.
+struct Random(u64);
+
+impl Random {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, bound: usize) -> usize {
+        (self.next() % bound as u64) as usize
+    }
+}
+
+#[test]
+fn truncated_streams_decode_without_panicking() {
+    for (name, ..) in GOLDEN {
+        let data = read_fixture(name);
+        for step in 1..24 {
+            let cut = data.len() * step / 24 + step;
+            decode_stream(&data[..cut.min(data.len())], 1 << 16);
+        }
+    }
+}
+
+#[test]
+fn corrupted_streams_decode_without_panicking() {
+    let mut random = Random(0x9e37_79b9_7f4a_7c15);
+    for (name, ..) in GOLDEN {
+        let data = read_fixture(name);
+        for round in 0..12 {
+            let mut damaged = data.clone();
+            // From a few bytes to one in a hundred.
+            let count = 4 + round * damaged.len() / 1200;
+            for _ in 0..count {
+                let at = random.below(damaged.len());
+                damaged[at] = random.next() as u8;
+            }
+            // Cut a few holes as well, as lost transport packets leave.
+            for _ in 0..round {
+                let at = random.below(damaged.len());
+                let end = (at + random.below(400)).min(damaged.len());
+                damaged.drain(at..end);
+            }
+            decode_stream(&damaged, 1 << 16);
+        }
+    }
+}
+
+#[test]
+fn pictures_without_their_references_are_concealed() {
+    let data = read_fixture("ibbp.m2v");
+    let pictures = parse_elementary_stream(&data).expect("parses");
+    let p = pictures
+        .iter()
+        .find(|picture| picture.header.picture_coding_type == PictureType::P)
+        .expect("has a P picture");
+    let b = pictures
+        .iter()
+        .find(|picture| picture.header.picture_coding_type == PictureType::B)
+        .expect("has a B picture");
+
+    let mut decoder = Decoder::new();
+    let frame = decoder.decode_frame(&data, b, None).expect("decodes");
+    assert!(frame.info().missing_reference);
+    assert!(frame.info().concealed_macroblocks > 0);
+    // A B frame never becomes a reference.
+    assert_eq!(decoder.references(), 0);
+
+    let frame = decoder.decode_frame(&data, p, None).expect("decodes");
+    assert!(frame.info().missing_reference);
+    assert!(frame.info().concealed_macroblocks > 0);
+    assert_eq!(decoder.references(), 1);
+
+    decoder.reset();
+    assert_eq!(decoder.references(), 0);
+}
+
+#[test]
+fn a_field_without_its_second_field_conceals_the_other_one() {
+    let data = read_fixture("i_only.m2v");
+    let pictures = parse_elementary_stream(&data).expect("parses");
+    // A frame picture's slices read as a top field: valid syntax, the wrong
+    // picture, which is all this needs.
+    let mut field = pictures[0].clone();
+    field.coding.picture_structure = PictureStructure::TopField;
+    field.sequence_ext.progressive_sequence = false;
+    let mut decoder = Decoder::new();
+    let frame = decoder.decode_frame(&data, &field, None).expect("decodes");
+    let info = frame.info();
+    assert!(info.missing_field);
+    assert!(info.concealed_macroblocks >= info.macroblocks / 2);
+
+    // A second field of the same parity cannot complete the frame.
+    assert!(decoder.decode_frame(&data, &field, Some(&field)).is_err());
+    // Nor can anything complete a frame picture.
+    assert!(decoder
+        .decode_frame(&data, &pictures[0], Some(&field))
+        .is_err());
+}
+
+/// `data` with the slice at `slice` of `picture` cut at byte `cut`: the rest of
+/// its bytes replaced by a `sequence_error_code`, as a reader that lost the
+/// transport packets after `cut` marks the loss. The slices after it follow.
+fn with_slice_cut(data: &[u8], slice: &Slice, cut: usize) -> Vec<u8> {
+    let end = slice.data_end_bit.expect("the slice ends at a start code") / 8;
+    [&data[..cut], &[0, 0, 1, 0xb4][..], &data[end..]].concat()
+}
+
+/// A slice that ends at a `sequence_error_code` was cut short, and the slices
+/// after the code are still the same picture's.
+#[test]
+fn a_sequence_error_code_marks_the_slice_it_ends_as_cut_short() {
+    let data = read_fixture("i_only.m2v");
+    let pictures = parse_elementary_stream(&data).expect("parses");
+    let slices = &pictures[0].slices;
+    let middle = slices.len() / 2;
+    let cut = slices[middle].data_start_bit / 8 + 4;
+    let damaged =
+        parse_elementary_stream(&with_slice_cut(&data, &slices[middle], cut)).expect("parses");
+    assert_eq!(damaged.len(), pictures.len());
+    let marked: Vec<usize> = damaged[0]
+        .slices
+        .iter()
+        .enumerate()
+        .filter(|(_, slice)| slice.truncated)
+        .map(|(index, _)| index)
+        .collect();
+    assert_eq!(marked, [middle]);
+    assert_eq!(damaged[0].slices[middle].data_end_bit, Some(cut * 8));
+    assert_eq!(damaged[0].slices.len(), slices.len());
+}
+
+/// What a slice holds before the point it was cut at decodes as it would have;
+/// the macroblock the cut came in the middle of, and everything after it in the
+/// slice, is concealed rather than decoded out of the zeros of the start code.
+/// With no reference to conceal from, a concealed macroblock is mid-grey.
+#[test]
+fn a_slice_cut_short_keeps_what_came_before_the_cut() {
+    let data = read_fixture("i_only.m2v");
+    let pictures = parse_elementary_stream(&data).expect("parses");
+    assert_eq!(
+        pictures[0].coding.picture_structure,
+        PictureStructure::Frame
+    );
+    let clean = Decoder::new()
+        .decode_frame(&data, &pictures[0], None)
+        .expect("decodes");
+    let slice = &pictures[0].slices[pictures[0].slices.len() / 2];
+    let (width, height) = clean.size();
+    for cut in slice.data_start_bit / 8 + 1..slice.data_end_bit.unwrap() / 8 {
+        let damaged_data = with_slice_cut(&data, slice, cut);
+        let damaged_pictures = parse_elementary_stream(&damaged_data).expect("parses");
+        let damaged = Decoder::new()
+            .decode_frame(&damaged_data, &damaged_pictures[0], None)
+            .expect("decodes");
+        assert!(damaged.info().concealed_macroblocks > 0, "cut at {cut}");
+        for mby in 0..height.div_ceil(16) {
+            for mbx in 0..width.div_ceil(16) {
+                let mut same = true;
+                let mut grey = true;
+                for component in 0..3 {
+                    let size = if component == 0 { 16 } else { 8 };
+                    let (a, b) = (clean.plane(component), damaged.plane(component));
+                    for y in mby * size..((mby + 1) * size).min(a.height) {
+                        let span = mbx * size..((mbx + 1) * size).min(a.width);
+                        let (a, b) = (&a.row(y)[span.clone()], &b.row(y)[span]);
+                        same &= a == b;
+                        grey &= b.iter().all(|&sample| sample == 128);
+                    }
+                }
+                assert!(same || grey, "cut at {cut}: macroblock {mbx},{mby}");
+            }
+        }
+    }
+}
+
+#[test]
+fn frames_are_reused_once_released() {
+    let data = read_fixture("ibbp.m2v");
+    let pictures = parse_elementary_stream(&data).expect("parses");
+    let mut decoder = Decoder::new();
+    let mut order = DisplayOrder::new();
+    let mut buffers = HashSet::new();
+    for _ in 0..4 {
+        for picture in &pictures {
+            let frame = decoder.decode_frame(&data, picture, None).expect("decodes");
+            buffers.insert(frame.plane(0).data.as_ptr() as usize);
+            // Showing the frame and letting it go, as a renderer does.
+            drop(order.push(frame));
+        }
+    }
+    drop(order.flush());
+    // Two references, the frame being decoded and the anchor held for
+    // display, and nothing more however long the stream runs.
+    assert!(buffers.len() <= 4, "{} frame buffers", buffers.len());
+}
+
+/// The pictures of `name` with their headers, one to an entry.
+fn pictures_of(name: &str) -> Vec<Vec<u8>> {
+    let data = read_fixture(name);
+    let mut starts: Vec<usize> = Vec::new();
+    let mut in_picture = true;
+    for at in 0..data.len() - 3 {
+        if data[at..at + 3] != [0, 0, 1] {
+            continue;
+        }
+        if in_picture && matches!(data[at + 3], 0x00 | 0xb3 | 0xb8) {
+            starts.push(at);
+            in_picture = false;
+        }
+        in_picture |= data[at + 3] == 0x00;
+    }
+    starts.push(data.len());
+    starts
+        .windows(2)
+        .map(|range| data[range[0]..range[1]].to_vec())
+        .collect()
+}
+
+/// Every time stamp comes out with the picture it went in with, and so in
+/// display order.
+#[test]
+fn time_stamps_follow_their_pictures_into_display_order() {
+    let pictures = pictures_of("ibbp.m2v");
+    let mut decoder = VideoDecoder::default();
+    let mut times = Vec::new();
+    let mut gop = 0;
+    for (seen, picture) in pictures.iter().enumerate() {
+        let parsed = at_start_code(picture, 0x00);
+        if at_start_code(picture, 0xb8).is_some() {
+            gop = seen;
+        }
+        let header = &picture[parsed.expect("has a picture") + 4..];
+        let temporal_reference = usize::from(header[0]) << 2 | usize::from(header[1] >> 6);
+        decoder.push(picture, Some((gop + temporal_reference) as f64));
+        times.extend(std::iter::from_fn(|| decoder.next_frame()).map(|shown| shown.pts));
+    }
+    decoder.finish();
+    times.extend(std::iter::from_fn(|| decoder.next_frame()).map(|shown| shown.pts));
+    let expected: Vec<_> = (0..pictures.len()).map(|time| Some(time as f64)).collect();
+    assert_eq!(times, expected);
+}
+
+fn at_start_code(data: &[u8], code: u8) -> Option<usize> {
+    data.windows(4).position(|bytes| bytes == [0, 0, 1, code])
+}
+
+#[test]
+fn skipping_b_pictures_leaves_the_others_as_they_were() {
+    let data = read_fixture("ibbp.m2v");
+    let anchors: Vec<_> = shown_frames(&mut VideoDecoder::default(), &data, 4096)
+        .iter()
+        .filter(|shown| shown.frame.info().picture_type != PictureType::B)
+        .map(|shown| samples(&shown.frame))
+        .collect();
+    let mut decoder = VideoDecoder::default();
+    decoder.set_skip_b(true);
+    let skipped: Vec<_> = shown_frames(&mut decoder, &data, 4096)
+        .iter()
+        .map(|shown| samples(&shown.frame))
+        .collect();
+    assert!(skipped == anchors);
+}
+
+/// After a jump nothing is shown until an I picture, and from there on it is
+/// what decoding afresh from that picture shows.
+#[test]
+fn a_reset_decoder_starts_again_at_an_i_picture() {
+    let data = read_fixture("open_gop_leading_bb.m2v");
+    let expected = decode_stream(&data, 4096);
+    let mut decoder = VideoDecoder::default();
+    decoder.push(&data[..data.len() / 2], None);
+    while decoder.next_frame().is_some() {}
+    decoder.reset();
+    let frames = shown_frames(&mut decoder, &data, 4096);
+    let all: Vec<u8> = frames
+        .iter()
+        .flat_map(|shown| samples(&shown.frame))
+        .collect();
+    assert!((frames.len(), all) == expected);
+}
+
+/// A field picture of `structure` made of a frame picture: valid syntax, the
+/// wrong picture, which is all pairing needs.
+fn as_field(picture: &[u8], structure: u8) -> Vec<u8> {
+    let mut out = picture.to_vec();
+    let header = at_start_code(&out, 0x00).expect("has a picture") + 4;
+    // temporal_reference 0.
+    out[header] = 0;
+    out[header + 1] &= 0x3f;
+    for at in 0..out.len() - 8 {
+        if out[at..at + 4] != [0, 0, 1, 0xb5] {
+            continue;
+        }
+        match out[at + 4] >> 4 {
+            // progressive_sequence 0.
+            1 => out[at + 5] &= !0x08,
+            8 => out[at + 6] = out[at + 6] & !0x03 | structure,
+            _ => {}
+        }
+    }
+    out
+}
+
+#[test]
+fn two_fields_make_one_frame() {
+    let picture = &pictures_of("i_only.m2v")[0];
+    let (top, bottom) = (as_field(picture, 1), as_field(picture, 2));
+    let mut decoder = VideoDecoder::default();
+    // The last top field has lost its other half.
+    for (time, field) in [&bottom, &top, &top, &bottom, &top].into_iter().enumerate() {
+        decoder.push(field, Some(time as f64));
+    }
+    decoder.finish();
+    let frames: Vec<_> = std::iter::from_fn(|| decoder.next_frame())
+        .map(|shown| {
+            let info = shown.frame.info();
+            (shown.pts, info.top_field_first, info.missing_field)
+        })
+        .collect();
+    assert_eq!(
+        frames,
+        [
+            (Some(0.0), false, false),
+            (Some(2.0), true, false),
+            (Some(4.0), true, true),
+        ]
+    );
+}

@@ -1,8 +1,8 @@
-# mpeg2toh264 のプレイヤーをソースからビルドするときだけ使うツールチェーン (設計書 7.2)。
+# mpeg2toh264 のプレイヤーと、MPEG-2 のデコーダ (vendor/mpeg2-decoder) をソースからビルドするときだけ使うツールチェーン (設計書 7.2)。
 # ほかの作業で Rust を入れずに済むよう、MISE_ENV=mpeg2toh264 のときだけ読む。
 #
 #   MISE_ENV=mpeg2toh264 mise run //frontend:mpeg2toh264
 [tools]
-rust = { version = "1.100.1", targets = "wasm32-unknown-unknown", profile = "minimal" }
-# mpeg2toh264 の Cargo.lock の wasm-bindgen と同じバージョンにする。違うと、生成した glue が読めない。
+rust = { version = "1.100.1", targets = "wasm32-unknown-unknown", profile = "minimal", components = "clippy,rustfmt" }
+# mpeg2toh264 と vendor/mpeg2-decoder の Cargo.lock の wasm-bindgen と同じバージョンにする。違うと、生成した glue が読めない。
 "github:wasm-bindgen/wasm-bindgen" = "0.2.126"

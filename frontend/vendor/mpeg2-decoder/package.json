@@ -1,0 +1,14 @@
+{
+  "name": "@kotatsu/mpeg2-decoder",
+  "version": "0.0.0",
+  "private": true,
+  "description": "MPEG-2 video decoder compiled to WebAssembly, built by scripts/build-mpeg2-decoder.sh",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/decoder.d.ts",
+      "import": "./dist/decoder.js"
+    }
+  }
+}

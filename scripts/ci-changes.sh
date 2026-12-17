@@ -9,12 +9,12 @@
 #   引数に --all を渡すと、標準入力を読まずに、すべてを走らせる (main への push と手で動かしたとき)。
 set -euo pipefail
 
-go=false generate=false web=false deploy=false mpeg2toh264=false ffmpeg=false
+go=false generate=false web=false deploy=false mpeg2toh264=false mpeg2_decoder=false ffmpeg=false
 image=false pnpm_audit=false kube_linter=false
 codeql_actions=false codeql_go=false codeql_js=false codeql_python=false codeql_cpp=false
 
 all() {
-  go=true generate=true web=true deploy=true mpeg2toh264=true ffmpeg=true
+  go=true generate=true web=true deploy=true mpeg2toh264=true mpeg2_decoder=true ffmpeg=true
   image=true pnpm_audit=true kube_linter=true
   codeql_actions=true codeql_go=true codeql_js=true codeql_python=true codeql_cpp=true
 }
@@ -80,6 +80,11 @@ else
       frontend/vendor/mpeg2toh264/* | frontend/public/mpeg2toh264/* | frontend/vendor/mpeg2toh264-fork/* | frontend/public/mpeg2toh264-fork/* | frontend/scripts/build-mpeg2toh264.sh | frontend/mise.mpeg2toh264.toml | frontend/mise.mpeg2toh264.lock) mpeg2toh264=true ;;
     esac
 
+    # ブラウザ内でデコードする経路の MPEG-2 のデコーダのテストとビルド。
+    case "$file" in
+      frontend/vendor/mpeg2-decoder/* | frontend/public/mpeg2-decoder/* | frontend/scripts/build-mpeg2-decoder.sh | frontend/mise.toml | frontend/mise.mpeg2toh264.toml | frontend/mise.mpeg2toh264.lock) mpeg2_decoder=true ;;
+    esac
+
     # ブラウザ内でデコードする経路の WASM の FFmpeg のビルド。
     case "$file" in
       frontend/vendor/ffmpeg/* | frontend/public/ffmpeg/* | frontend/scripts/build-ffmpeg.sh) ffmpeg=true ;;
@@ -122,6 +127,7 @@ echo "generate=$generate"
 echo "web=$web"
 echo "deploy=$deploy"
 echo "mpeg2toh264=$mpeg2toh264"
+echo "mpeg2-decoder=$mpeg2_decoder"
 echo "ffmpeg=$ffmpeg"
 echo "image=$image"
 echo "pnpm-audit=$pnpm_audit"

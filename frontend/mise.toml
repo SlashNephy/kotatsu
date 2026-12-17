@@ -18,6 +18,20 @@ run = [
 [tasks.mpeg2toh264]
 run = "./scripts/build-mpeg2toh264.sh"
 
+# ブラウザ内でデコードする経路の MPEG-2 のデコーダ (Rust) を、vendor/mpeg2-decoder のソースから WebAssembly にビルドし直す (設計書 7.2)。
+# ツールチェーンは、mpeg2toh264 と同じく mise.mpeg2toh264.toml のものを使うので、MISE_ENV=mpeg2toh264 を付けて実行する。
+[tasks.mpeg2-decoder]
+run = "./scripts/build-mpeg2-decoder.sh"
+
+# デコーダの lint とテスト。テストは、デコードした映像をハッシュで確認する。
+[tasks."mpeg2-decoder:check"]
+dir = "{{config_root}}/vendor/mpeg2-decoder"
+run = [
+  "cargo fmt --check",
+  "cargo clippy --locked --all-targets -- -D warnings",
+  "cargo test --locked --release",
+]
+
 # 評価のために並べるフォーク (soraneoumi/mpeg2toh264、#2287) を、vendor/mpeg2toh264-fork/SOURCE の commit からビルドし直す。
 # ツールチェーンは、変換のプレイヤーと同じく mise.mpeg2toh264.toml のものを使う。
 [tasks.mpeg2toh264-fork]

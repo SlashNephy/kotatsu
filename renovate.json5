@@ -19,9 +19,10 @@
     },
     {
       // wasm-bindgen の CLI は、mpeg2toh264 の Cargo.lock の wasm-bindgen と同じバージョンでないと使えない。
-      // mpeg2toh264 の commit を上げるときに、合わせて手で上げる。
+      // mpeg2toh264 の commit を上げるときに、合わせて手で上げる。MPEG-2 のデコーダも同じ CLI でビルドするので、crate も合わせて上げる。
       matchFileNames: [
         'frontend/mise.mpeg2toh264.toml',
+        'frontend/vendor/mpeg2-decoder/Cargo.toml',
       ],
       matchDepNames: [
         '/wasm-bindgen/',
