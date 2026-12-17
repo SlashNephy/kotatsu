@@ -193,12 +193,21 @@ func (p *persistedQueryResolver) reload(ctx context.Context, id string) (string,
 
 // executable は、本文 body が今のスキーマの検証を通るかを返す。gqlgen と同じ規則と、同じ字句の数の上限で確認する。
 func (p *persistedQueryResolver) executable(body string) bool {
+	return ValidateQuery(p.schema, body) == nil
+}
+
+// ValidateQuery は、画面のクエリの本文 body を schema で実行できるかを確認し、できなければ理由を返す。変数の値は確認しない。
+// 直前のリリースのクエリを CI で確認する checkqueries も、tenban と同じ判定になるよう、これを使う (#2865)。
+func ValidateQuery(schema *ast.Schema, body string) error {
 	doc, err := parser.ParseQueryWithTokenLimit(&ast.Source{Name: "", Input: body, BuiltIn: false}, MaxQueryTokens)
 	if err != nil {
-		return false
+		return err
+	}
+	if errs := validator.ValidateWithRules(schema, doc, rules.NewDefaultRules()); len(errs) > 0 {
+		return errs
 	}
 
-	return len(validator.ValidateWithRules(p.schema, doc, rules.NewDefaultRules())) == 0
+	return nil
 }
 
 // writeResolveError は、ID を解決できなかったことを、GraphQL のエラーの形で返す。

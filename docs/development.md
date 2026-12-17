@@ -226,6 +226,7 @@ GitHubのSocial previewに使う`docs/screenshots/social-preview.png`も、番�
 | `mise run //backend:test` | Goのテストを`-race`付きで実行する |
 | `mise run //backend:test:db` | `postgres-test`を起動し、DBを使うテストも含めてGoのテストを実行する |
 | `mise run //backend:lint` | golangci-lintを実行する |
+| `scripts/check-previous-queries.sh` | 直前のリリースの画面のクエリを、今のGraphQLのスキーマで実行できるか確認する |
 | `mise run //frontend:check` | 画面のlintと型を確認する |
 | `mise run //frontend:test` | 画面のテストを実行する |
 | `mise run //frontend:screenshots` | READMEのスクリーンショットをデモから撮り直し、`docs/screenshots`に出力する |
