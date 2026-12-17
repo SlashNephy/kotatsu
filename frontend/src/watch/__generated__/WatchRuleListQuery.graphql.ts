@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<fec01faf4aac8d09b109943eff41aa66>>
+ * @generated SignedSource<<712226f7f114631d12b5fc77af8f9789>>
+ * @relayHash 5f3c11445f2c3b67234e9c1abbac74e4
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 3b05db2c3bd5fe4937edcdfbaaf3330dc2a2346c66bc9e76a58701e35d989400
 
 import { ConcreteRequest } from 'relay-runtime';
 export type WatchRuleListQuery$variables = Record<PropertyKey, never>;
@@ -152,7 +155,7 @@ return {
   },
   "params": {
     "cacheID": "5f3c11445f2c3b67234e9c1abbac74e4",
-    "id": null,
+    "id": "3b05db2c3bd5fe4937edcdfbaaf3330dc2a2346c66bc9e76a58701e35d989400",
     "metadata": {},
     "name": "WatchRuleListQuery",
     "operationKind": "query",

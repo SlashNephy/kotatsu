@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<74377c7dbf4fc78fe15985b0c92e14ff>>
+ * @generated SignedSource<<fcfa8590b8a852e9a6cd6271f1d61956>>
+ * @relayHash c6024ca8eeb64e99bb7182d860cb69bc
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 3e407fff04ba5f0995ca7774bf497f6833a877f2dde3f0b36a4ae47f738fa392
 
 import { ConcreteRequest } from 'relay-runtime';
 export type AnimeRecordSettingsInput = {
@@ -81,7 +84,7 @@ return {
   },
   "params": {
     "cacheID": "c6024ca8eeb64e99bb7182d860cb69bc",
-    "id": null,
+    "id": "3e407fff04ba5f0995ca7774bf497f6833a877f2dde3f0b36a4ae47f738fa392",
     "metadata": {},
     "name": "accountSettingsMutation",
     "operationKind": "mutation",

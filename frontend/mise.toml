@@ -54,6 +54,7 @@ run = "node ./bench/wasm-decode/serve.mjs"
 
 # GraphQL のクエリから、Relay の型とアーティファクト (__generated__) を生成する。
 # watchman があれば使おうとするが、使わなくても足りるので切る。
+# relay-compiler は、生成したファイルを git add もする。CI の git diff が食い違いを見逃すので、relay.config.json の noSourceControl で切る (#2862)。
 [tasks.relay]
 depends = ["install"]
 env = { FORCE_NO_WATCHMAN = "1" }
@@ -61,6 +62,8 @@ run = [
   # relay-compiler は、元の graphql タグを消した生成物を消さない (--validate でも見つからない)。
   # 一度すべて消してから生成し、残った古い生成物を CI の git diff で見つけられるようにする (#860)。
   "find src -path '*/__generated__/*.graphql.ts' -delete",
+  # クエリの ID と本文の対応表も、使わなくなった ID を消さないので、空にしてから生成する (設計書 9.1、#2862)。
+  "echo '{}' > ../backend/internal/web/graph/persisted/queries.json",
   "pnpm exec relay-compiler",
 ]
 

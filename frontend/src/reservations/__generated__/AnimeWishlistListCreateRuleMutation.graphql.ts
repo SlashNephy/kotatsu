@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<ba063937934e894d6c2d24ffaa22effa>>
+ * @generated SignedSource<<d5dd9a2f82f56c8de499193a2f546c7f>>
+ * @relayHash 12256d3f6872567992762b01d0209c9b
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 76cdb41f8e75937e4e5be9beffd6ab6eaee66fdef143c68573ad997c33e2059d
 
 import { ConcreteRequest } from 'relay-runtime';
 export type AnimeWishlistListCreateRuleMutation$variables = {
@@ -82,7 +85,7 @@ return {
   },
   "params": {
     "cacheID": "12256d3f6872567992762b01d0209c9b",
-    "id": null,
+    "id": "76cdb41f8e75937e4e5be9beffd6ab6eaee66fdef143c68573ad997c33e2059d",
     "metadata": {},
     "name": "AnimeWishlistListCreateRuleMutation",
     "operationKind": "mutation",

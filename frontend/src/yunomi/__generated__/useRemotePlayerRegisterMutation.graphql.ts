@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<7ce1cb82567bdc6c56f94bef328d6de2>>
+ * @generated SignedSource<<b33d0e1408d1bfb614764a68e011c5f5>>
+ * @relayHash 8e937e86900b0d4f0be42a6948acdd89
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 291e3295690e93d0c06cdf0e75933d1f23345cfe8444d0fade9fbdcb24081045
 
 import { ConcreteRequest } from 'relay-runtime';
 export type PlayerKind = "LIVE" | "RECORDING" | "%future added value";
@@ -108,7 +111,7 @@ return {
   },
   "params": {
     "cacheID": "8e937e86900b0d4f0be42a6948acdd89",
-    "id": null,
+    "id": "291e3295690e93d0c06cdf0e75933d1f23345cfe8444d0fade9fbdcb24081045",
     "metadata": {},
     "name": "useRemotePlayerRegisterMutation",
     "operationKind": "mutation",

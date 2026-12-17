@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<c692ca1fb06fb6abafaf6147b9cfd79a>>
+ * @generated SignedSource<<0a75271e08a9c3313eafaf074005d5b5>>
+ * @relayHash b04e36bcbc1d15a2308c7323b8a01073
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID f0a21417f1fb6fa62da4f741a951c12f1d2ce05ab82d629bbf1ce4de39a530ea
 
 import { ConcreteRequest } from 'relay-runtime';
 export type AnimeWishlistListRefreshMutation$variables = Record<PropertyKey, never>;
@@ -46,7 +49,7 @@ return {
   },
   "params": {
     "cacheID": "b04e36bcbc1d15a2308c7323b8a01073",
-    "id": null,
+    "id": "f0a21417f1fb6fa62da4f741a951c12f1d2ce05ab82d629bbf1ce4de39a530ea",
     "metadata": {},
     "name": "AnimeWishlistListRefreshMutation",
     "operationKind": "mutation",

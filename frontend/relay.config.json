@@ -3,6 +3,12 @@
   "schema": "./schema.graphql",
   "language": "typescript",
   "eagerEsModules": true,
+  "noSourceControl": true,
+  "persistConfig": {
+    "file": "../backend/internal/web/graph/persisted/queries.json",
+    "algorithm": "SHA256",
+    "include_query_text": true
+  },
   "excludes": ["**/node_modules/**", "**/__generated__/**"],
   "customScalarTypes": {
     "Time": "string",

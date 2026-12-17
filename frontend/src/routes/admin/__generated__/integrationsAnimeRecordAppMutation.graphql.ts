@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<88a3b232c1c73494fe3e22ae7b38be87>>
+ * @generated SignedSource<<58f833a8941cfe692ffae69e4b7f5ae0>>
+ * @relayHash f5a82224c869875c47df261ccdeb311c
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID bfab87ea6775a4d78036b89091c05d61fcc3b6ac380dfdb4499a5b22918340e6
 
 import { ConcreteRequest } from 'relay-runtime';
 export type AnimeRecordDestination = "ANILIST" | "ANNICT" | "%future added value";
@@ -106,7 +109,7 @@ return {
   },
   "params": {
     "cacheID": "f5a82224c869875c47df261ccdeb311c",
-    "id": null,
+    "id": "bfab87ea6775a4d78036b89091c05d61fcc3b6ac380dfdb4499a5b22918340e6",
     "metadata": {},
     "name": "integrationsAnimeRecordAppMutation",
     "operationKind": "mutation",

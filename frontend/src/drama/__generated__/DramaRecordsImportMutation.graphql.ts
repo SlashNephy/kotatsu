@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<5349597cb25d72c1ba315926f5832bfb>>
+ * @generated SignedSource<<c7b92f04552c3d43d290dbdcaee4a341>>
+ * @relayHash 33f73ed1d7194b505ba930b8489f29b4
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID ea460ed48176d1242e4456f95d2a773953912b3e4a23ccbef337f864a3192986
 
 import { ConcreteRequest } from 'relay-runtime';
 export type DramaRecordsImportMutation$variables = Record<PropertyKey, never>;
@@ -52,7 +55,7 @@ return {
   },
   "params": {
     "cacheID": "33f73ed1d7194b505ba930b8489f29b4",
-    "id": null,
+    "id": "ea460ed48176d1242e4456f95d2a773953912b3e4a23ccbef337f864a3192986",
     "metadata": {},
     "name": "DramaRecordsImportMutation",
     "operationKind": "mutation",

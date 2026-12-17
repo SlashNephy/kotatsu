@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<7d8196465f8a93db483a987b2193f523>>
+ * @generated SignedSource<<5188f9f8311bd27eaaca234019443383>>
+ * @relayHash 2a467de820d0ee22be4084cf131e70a3
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID fc1d4edecf812ba5a40dc5951846820485a8befcc3f6abd9d18a9074b85b10ff
 
 import { ConcreteRequest } from 'relay-runtime';
 export type RecordingFailureReason = "CANCELLED" | "PROGRAM_NOT_FOUND" | "RECORDER_UNAVAILABLE" | "STORAGE_FULL" | "STORAGE_UNAVAILABLE" | "STREAM_INTERRUPTED" | "TUNER_PREEMPTED" | "TUNER_SERVER_UNREACHABLE" | "TUNER_UNAVAILABLE" | "TUNING_REFUSED" | "%future added value";
@@ -99,7 +102,7 @@ return {
   },
   "params": {
     "cacheID": "2a467de820d0ee22be4084cf131e70a3",
-    "id": null,
+    "id": "fc1d4edecf812ba5a40dc5951846820485a8befcc3f6abd9d18a9074b85b10ff",
     "metadata": {},
     "name": "FailureCountsResetMutation",
     "operationKind": "mutation",

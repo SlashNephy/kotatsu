@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<f4f18a36e98e05a39a9bd3a83af6ac45>>
+ * @generated SignedSource<<5ead4b5f219c0ffdc966cc7554759dbf>>
+ * @relayHash 589e5a4fbbec75417e137b5f5852e425
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 9e4b4491d3b991f8c58f2171ce16d4f8dc9e5b4e18dc3c99f9c9fa387ac3a6c0
 
 import { ConcreteRequest } from 'relay-runtime';
 export type AnimeImportSource = "ANNICT_WORKS" | "ARM" | "SAYA_DEFINITIONS" | "SYOBOCAL_TITLES" | "%future added value";
@@ -603,7 +606,7 @@ return {
   },
   "params": {
     "cacheID": "589e5a4fbbec75417e137b5f5852e425",
-    "id": null,
+    "id": "9e4b4491d3b991f8c58f2171ce16d4f8dc9e5b4e18dc3c99f9c9fa387ac3a6c0",
     "metadata": {},
     "name": "integrationsQuery",
     "operationKind": "query",

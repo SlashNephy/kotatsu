@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<2670f9a430d78a1b78098fae4b7de07a>>
+ * @generated SignedSource<<8f81bc6628216fffe6783ebbcfc4aa95>>
+ * @relayHash caba3b38c87e29463041796a6300b3d3
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 0a4c0bf82cca63ae2d7d95bb0c74de0465a1d816eb670f687d5fd635eeccbb35
 
 import { ConcreteRequest } from 'relay-runtime';
 export type DramaRecordsBeginMutation$variables = Record<PropertyKey, never>;
@@ -52,7 +55,7 @@ return {
   },
   "params": {
     "cacheID": "caba3b38c87e29463041796a6300b3d3",
-    "id": null,
+    "id": "0a4c0bf82cca63ae2d7d95bb0c74de0465a1d816eb670f687d5fd635eeccbb35",
     "metadata": {},
     "name": "DramaRecordsBeginMutation",
     "operationKind": "mutation",

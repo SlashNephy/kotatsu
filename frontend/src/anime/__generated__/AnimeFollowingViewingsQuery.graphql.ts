@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<17248cbd4f8962fa00b78ab0c6ba28bb>>
+ * @generated SignedSource<<6c8db2f465d1c8904234aa985132f2a1>>
+ * @relayHash 01dec58c46aa559ec76e5b4c7c4c9471
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 15fcad74f1622aff775d4964af2798637b767ee04863c234adb0ba1a99b450eb
 
 import { ConcreteRequest } from 'relay-runtime';
 export type AnimeFollowingStatus = "ON_HOLD" | "REPEATING" | "STOP_WATCHING" | "WANNA_WATCH" | "WATCHED" | "WATCHING" | "%future added value";
@@ -185,7 +188,7 @@ return {
   },
   "params": {
     "cacheID": "01dec58c46aa559ec76e5b4c7c4c9471",
-    "id": null,
+    "id": "15fcad74f1622aff775d4964af2798637b767ee04863c234adb0ba1a99b450eb",
     "metadata": {},
     "name": "AnimeFollowingViewingsQuery",
     "operationKind": "query",

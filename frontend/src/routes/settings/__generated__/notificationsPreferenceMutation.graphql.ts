@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<e14a7bed98e7f9253204ceafe96b09a1>>
+ * @generated SignedSource<<dd663ff5052e4128f09357e5f8bd23b9>>
+ * @relayHash 27a42b324362359ab1e335397d1b61e9
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 4ea71e7a005d00d736a153c5bffc61971de28e16ded535b794ea9b6d3a92dca2
 
 import { ConcreteRequest } from 'relay-runtime';
 export type NotificationKind = "ANIME_RECORDED" | "ANIME_RECORD_FAILED" | "DRAMA_RECORDED" | "DRAMA_RECORD_FAILED" | "LINEUP_CHANGED" | "RECORDING_COMPLETED" | "RECORDING_FAILED" | "RECORDING_STARTED" | "RESERVATION_CONFLICT" | "SCRAMBLED_RECORDINGS" | "STORAGE_LOW" | "TUNER_SERVER_UNREACHABLE" | "WATCH_REMINDER" | "%future added value";
@@ -105,7 +108,7 @@ return {
   },
   "params": {
     "cacheID": "27a42b324362359ab1e335397d1b61e9",
-    "id": null,
+    "id": "4ea71e7a005d00d736a153c5bffc61971de28e16ded535b794ea9b6d3a92dca2",
     "metadata": {},
     "name": "notificationsPreferenceMutation",
     "operationKind": "mutation",

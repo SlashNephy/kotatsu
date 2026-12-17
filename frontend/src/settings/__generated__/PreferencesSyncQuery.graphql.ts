@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<aee22c89ba20c7b73de5f747d90ab5ad>>
+ * @generated SignedSource<<f6a01a9c9bf651bf704cf54201bf4c29>>
+ * @relayHash 7f3eeb1d870edc69ff0606569f6637f2
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 1a1fa3e630524147a5ebf97ebc6d7ff2f96febca7dbbd2b2ac5dad76fd58dfff
 
 import { ConcreteRequest } from 'relay-runtime';
 export type PreferencesSyncQuery$variables = Record<PropertyKey, never>;
@@ -80,7 +83,7 @@ return {
   },
   "params": {
     "cacheID": "7f3eeb1d870edc69ff0606569f6637f2",
-    "id": null,
+    "id": "1a1fa3e630524147a5ebf97ebc6d7ff2f96febca7dbbd2b2ac5dad76fd58dfff",
     "metadata": {},
     "name": "PreferencesSyncQuery",
     "operationKind": "query",

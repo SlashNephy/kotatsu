@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<9069067435d103e0a98d89259cefff1a>>
+ * @generated SignedSource<<e73487033b6ecd7fbb3dc75735bc2784>>
+ * @relayHash e1eb259520afcdac1e433c056ef1dce2
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID cc3b27b6f8d69f456bdab995216dc91f43d5c8b4ab6ea197efac0ed8df971dd6
 
 import { ConcreteRequest } from 'relay-runtime';
 export type IptvFeedDeleteMutation$variables = Record<PropertyKey, never>;
@@ -46,7 +49,7 @@ return {
   },
   "params": {
     "cacheID": "e1eb259520afcdac1e433c056ef1dce2",
-    "id": null,
+    "id": "cc3b27b6f8d69f456bdab995216dc91f43d5c8b4ab6ea197efac0ed8df971dd6",
     "metadata": {},
     "name": "IptvFeedDeleteMutation",
     "operationKind": "mutation",

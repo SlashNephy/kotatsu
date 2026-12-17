@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<a4d1194d6ebe0566015e8bcf2d88eadf>>
+ * @generated SignedSource<<85e07b5047076c5b1e544fa342479dbb>>
+ * @relayHash 741eda5f3f4f064c86421b4784acd753
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 1da39d8c58a75d2eef2cdca3776fc2534f071011edee54e8725805d31380494a
 
 import { ConcreteRequest } from 'relay-runtime';
 export type reservationsDeleteMutation$variables = {
@@ -98,7 +101,7 @@ return {
   },
   "params": {
     "cacheID": "741eda5f3f4f064c86421b4784acd753",
-    "id": null,
+    "id": "1da39d8c58a75d2eef2cdca3776fc2534f071011edee54e8725805d31380494a",
     "metadata": {},
     "name": "reservationsDeleteMutation",
     "operationKind": "mutation",

@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<244d2c6fd12216e050062000667032a6>>
+ * @generated SignedSource<<a67a71e5f0d98ab5e95a04156fef5a57>>
+ * @relayHash cc060fc71383afa3e746e7ae0be5468a
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 57d65bff73c80594b5bc7d85a1c616129f628040a514b1760f47fd02d110fc3d
 
 import { ConcreteRequest } from 'relay-runtime';
 export type AnimeFollowingViewingsRefreshMutation$variables = {
@@ -61,7 +64,7 @@ return {
   },
   "params": {
     "cacheID": "cc060fc71383afa3e746e7ae0be5468a",
-    "id": null,
+    "id": "57d65bff73c80594b5bc7d85a1c616129f628040a514b1760f47fd02d110fc3d",
     "metadata": {},
     "name": "AnimeFollowingViewingsRefreshMutation",
     "operationKind": "mutation",

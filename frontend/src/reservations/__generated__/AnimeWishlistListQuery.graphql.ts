@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<c23746e6101090754260ccb38e10eb8f>>
+ * @generated SignedSource<<a4e849b3ea09afba8f245ffe644ee10c>>
+ * @relayHash c17dfa4a0818203830698deba848bc54
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID e28bf5481151b9fd7432cbcc17839ba0bdd5be1db7cf0b99cd8f48c6e70d81ec
 
 import { ConcreteRequest } from 'relay-runtime';
 export type AnimeRecordDestination = "ANILIST" | "ANNICT" | "%future added value";
@@ -422,7 +425,7 @@ return {
   },
   "params": {
     "cacheID": "c17dfa4a0818203830698deba848bc54",
-    "id": null,
+    "id": "e28bf5481151b9fd7432cbcc17839ba0bdd5be1db7cf0b99cd8f48c6e70d81ec",
     "metadata": {},
     "name": "AnimeWishlistListQuery",
     "operationKind": "query",
