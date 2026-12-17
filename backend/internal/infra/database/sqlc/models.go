@@ -652,6 +652,12 @@ type OidcLogin struct {
 	ExpiresAt    time.Time
 }
 
+type PersistedQuery struct {
+	ID           string
+	Body         string
+	RegisteredAt time.Time
+}
+
 type PinnedService struct {
 	UserID    uuid.UUID
 	ServiceID int64

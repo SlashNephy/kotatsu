@@ -154,6 +154,8 @@ type Options struct {
 	Drain Drain
 	// Logs は、直近のログを集める (#1521)。nil なら、logReport は失敗する。
 	Logs *logreport.Service
+	// PersistedQueries は、この tenban が DB に登録した、画面のクエリの対応表 (#2830)。nil なら、ID は DB だけから探す。
+	PersistedQueries *PersistedQueries
 }
 
 // Drain は、tenban を止める前の通知を始めたら閉じるチャネルを返す。*streamapi.Drainer が満たす。
@@ -183,6 +185,8 @@ type Updates interface {
 //   - Content-Type が application/json でないリクエスト (415)。フォームの送信による CSRF を防ぐ (設計書 9.5)。
 //
 // subscription は、同じエンドポイントで、Accept: text/event-stream のリクエストに SSE で配信する。
+//
+// リクエストは、クエリの本文 (query) か、画面のクエリの ID (documentId) のどちらかを送る (#2830)。
 func NewHandler(opts *Options) http.Handler {
 	var o Options
 	if opts != nil {
@@ -285,7 +289,8 @@ func NewHandler(opts *Options) http.Handler {
 	}
 	config.Resolvers = resolver
 	setComplexity(&config.Complexity)
-	server := handler.New(generated.NewExecutableSchema(config))
+	schema := generated.NewExecutableSchema(config)
+	server := handler.New(schema)
 	// SSE は Accept で POST と見分けるので、POST より先に置く。
 	server.AddTransport(transport.SSE{})
 	server.AddTransport(transport.POST{})
@@ -304,7 +309,7 @@ func NewHandler(opts *Options) http.Handler {
 		handler = revalidateSubscriptions(handler, o.Sessions, o.DB, o.HeartbeatInterval, o.Logger)
 	}
 
-	return guard(handler)
+	return guard(newPersistedQueryResolver(o.PersistedQueries, resolver.queries, schema.Schema(), o.Logger).middleware(handler))
 }
 
 // revalidateSubscriptions は、接続中の subscription (SSE) のセッションを、interval ごとに確認し直し、

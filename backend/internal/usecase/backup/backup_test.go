@@ -119,7 +119,7 @@ func TestTablesAreClassified(t *testing.T) {
 		}
 	}
 	// 外すのは、番組表とその変更の記録、セッションとそれを指すテーブル、River のテーブルとジョブの進み具合、
-	// セグメントをつないだときの位置の差、マイグレーションのテーブルだけ。
+	// セグメントをつないだときの位置の差、画面のクエリの対応表、マイグレーションのテーブルだけ。
 	for _, name := range excluded {
 		if strings.HasPrefix(name, "river_") {
 			continue
@@ -127,7 +127,7 @@ func TestTablesAreClassified(t *testing.T) {
 		assert.Contains(t, []string{
 			"programs", "epg_changes", "change_versions", "anime_match_cursor", "drama_match_cursor",
 			"sessions", "players", "player_commands", "oidc_logins", "anime_record_authorizations", "drama_record_authorizations", "google_authorizations",
-			"job_progress", "recording_join_shifts", "goose_db_version", "goose_lock",
+			"job_progress", "recording_join_shifts", "persisted_queries", "goose_db_version", "goose_lock",
 		}, name)
 	}
 	assert.Contains(t, written, "program_archives")

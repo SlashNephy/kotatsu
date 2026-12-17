@@ -164,8 +164,10 @@ func excludedTables() map[string]string {
 		"job_progress": "holds IDs of River jobs, which are not backed up",
 		// つないだ時点で流していた配信が、元のセグメントの続きを探すのにだけ使う (#2398)。戻した後に、その配信は残っていない。
 		"recording_join_shifts": "only the streams open when the segments were joined use it",
-		"goose_db_version":      "the schema version is applied by kotatsu migrate",
-		"goose_lock":            "the lock of kotatsu migrate",
+		// ほかのバージョンの画面が、ローリング更新の間に使うだけである (#2830)。
+		"persisted_queries": "tenban registers its queries again on every start",
+		"goose_db_version":  "the schema version is applied by kotatsu migrate",
+		"goose_lock":        "the lock of kotatsu migrate",
 	}
 }
 

@@ -50,6 +50,8 @@ const (
 	complexityLimitExceeded = `"code":"COMPLEXITY_LIMIT_EXCEEDED"`
 	// parseFailed は、クエリを構文解析できずに拒んだ応答の本文に含まれる文字列。
 	parseFailed = `"code":"GRAPHQL_PARSE_FAILED"`
+	// validationFailed は、クエリか変数の検証で拒んだ応答の本文に含まれる文字列。
+	validationFailed = `"code":"GRAPHQL_VALIDATION_FAILED"`
 )
 
 func testNow() time.Time {
@@ -269,7 +271,7 @@ func TestHandler(t *testing.T) {
 			name:       "logged-in user gets the viewer",
 			req:        request{method: http.MethodPost, contentType: contentTypeJSON, body: viewerQuery, loggedIn: true},
 			wantStatus: http.StatusOK,
-			wantBody:   []string{`"username":"kotatsu"`, `"displayName":"こたつ"`, `"role":"MEMBER"`},
+			wantBody:   []string{usernameBody, `"displayName":"こたつ"`, roleBody},
 		},
 		{
 			name:       "unauthenticated request is rejected before GraphQL",
@@ -326,7 +328,7 @@ func TestHandler(t *testing.T) {
 			name:       "unknown field is a validation error, not an internal error",
 			req:        request{method: http.MethodPost, contentType: contentTypeJSON, body: `{"query":"{ viewer { nope } }"}`, loggedIn: true},
 			wantStatus: http.StatusUnprocessableEntity,
-			wantBody:   []string{`"code":"GRAPHQL_VALIDATION_FAILED"`, `Cannot query field \"nope\"`},
+			wantBody:   []string{validationFailed, `Cannot query field \"nope\"`},
 		},
 		{
 			name:       "syntax error is a parse error, not an internal error",
@@ -357,7 +359,7 @@ func TestHandler(t *testing.T) {
 			opts:       &graph.Options{MaxDepth: 1},
 			req:        request{method: http.MethodPost, contentType: contentTypeJSON, body: viewerQuery, loggedIn: true},
 			wantStatus: http.StatusOK,
-			wantBody:   []string{`"code":"DEPTH_LIMIT_EXCEEDED"`, `"data":null`},
+			wantBody:   []string{depthExceeded, nullData},
 		},
 		{
 			name: "fragments are counted in the depth",
@@ -367,7 +369,7 @@ func TestHandler(t *testing.T) {
 				body: `{"query":"{ ...v } fragment v on Query { viewer { id } }"}`,
 			},
 			wantStatus: http.StatusOK,
-			wantBody:   []string{`"code":"DEPTH_LIMIT_EXCEEDED"`},
+			wantBody:   []string{depthExceeded},
 		},
 		{
 			// 重い検索を、エイリアスで並べて多数実行させない (#541)。
@@ -481,7 +483,7 @@ func TestHandler(t *testing.T) {
 			opts:       &graph.Options{MaxComplexity: 2},
 			req:        request{method: http.MethodPost, contentType: contentTypeJSON, body: viewerQuery, loggedIn: true},
 			wantStatus: http.StatusOK,
-			wantBody:   []string{complexityLimitExceeded, `"data":null`},
+			wantBody:   []string{complexityLimitExceeded, nullData},
 		},
 	}
 	for _, tt := range tests {

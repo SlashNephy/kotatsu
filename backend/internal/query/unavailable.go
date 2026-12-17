@@ -7,3 +7,9 @@ import "github.com/SlashNephy/kotatsu/internal/infra/database"
 func IsDatabaseDown(err error) bool {
 	return database.IsServerDown(err)
 }
+
+// IsDatabaseUnreachable は、err が、DB に届かないか、DB が止まりかけていることによるエラーかどうかを返す。問い合わせの途中で接続が切れたときも含む。
+// ほかのサーバーとの通信の失敗も DB のものとみなすので、DB だけに問い合わせた処理のエラーに使う。混ざるなら IsDatabaseDown を使う。
+func IsDatabaseUnreachable(err error) bool {
+	return database.IsUnavailable(err)
+}
