@@ -19,7 +19,6 @@ import type {
   DecodeAudioStream,
   DecodeDisplay,
   DecodeStats,
-  DecodeWasmUrls,
   FromDecodeWorker,
   ToDecodeWorker,
 } from './decodeProtocol';
@@ -61,6 +60,14 @@ const params = {
   // readAhead は、映している位置より先に読んでおく映像の長さの上限。録画の配信は等速より速く届くので、
   // これを超えたら、映して減るまで読むのを待つ (#2166)。maxCompressed より短くし、映す前のデータを破棄しない。
   readAhead: 5 * ptsTicksPerSecond,
+};
+
+// wasmURLs は、デコーダの WebAssembly の URL。Vite にワーカーへ埋め込ませず、明示的な URL で配信して、
+// ストリーミングコンパイルを効かせる (設計書 7.2、#1516)。builtin は MPEG-2 のデコーダ (vendor/mpeg2-decoder)。
+// ffmpeg は FFmpeg で、音声にはいつも使い、映像には利用者が選んだときに使う。
+const wasmURLs = {
+  builtin: `${import.meta.env.BASE_URL}mpeg2-decoder/decoder.wasm`,
+  ffmpeg: `${import.meta.env.BASE_URL}ffmpeg/decoder.wasm`,
 };
 
 // AV_SAMPLE_FMT_FLTP (libavutil/samplefmt.h)。AAC のデコーダは、この形で出す。
@@ -229,7 +236,7 @@ self.onmessage = (event: MessageEvent<ToDecodeWorker>) => {
   switch (message.type) {
     case 'start':
       mainOrigin = message.timeOrigin;
-      void start(message.canvas, message.videoDecoder, message.wasmUrls);
+      void start(message.canvas, message.videoDecoder);
       break;
     case 'load':
       load(message.load, message.url, message.serviceId);
@@ -271,15 +278,11 @@ self.onmessage = (event: MessageEvent<ToDecodeWorker>) => {
   }
 };
 
-async function start(
-  canvas: OffscreenCanvas,
-  videoDecoder: VideoDecoderName,
-  wasmUrls: DecodeWasmUrls,
-): Promise<void> {
+async function start(canvas: OffscreenCanvas, videoDecoder: VideoDecoderName): Promise<void> {
   try {
-    const ffmpeg = createFFmpegModule({ locateFile: () => wasmUrls.ffmpeg });
+    const ffmpeg = createFFmpegModule({ locateFile: () => wasmURLs.ffmpeg });
     const [video, audio] = await Promise.all([
-      videoDecoder === 'ffmpeg' ? ffmpeg.then(openFFmpegVideo) : openBuiltinVideo(wasmUrls.builtin),
+      videoDecoder === 'ffmpeg' ? ffmpeg.then(openFFmpegVideo) : openBuiltinVideo(wasmURLs.builtin),
       ffmpeg,
     ]);
     const audioDecoder = audio._dec_open(1);

@@ -46,7 +46,7 @@ const pictures = (() => {
   return starts.map((start, i) => new Uint8Array(data.subarray(start, starts[i + 1])));
 })();
 
-// play は、ピクチャを順に渡し、出たフレームを返す。PTS には渡した順の番号を付ける。面は WASM のメモリを指すので、輝度を写し取る。
+// play は、ピクチャを順に渡し、出たフレームを返す。PTS には渡した順の番号を付ける。面は WASM のメモリを指すので、輝度をコピーする。
 function play(decoder: VideoDecoder) {
   return pictures.flatMap((picture, index) => {
     decoder.push(picture, index);
