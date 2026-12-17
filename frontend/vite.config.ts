@@ -197,36 +197,34 @@ function bundledLicenses(): Plugin {
   };
 }
 
-// mpeg2toh264Sources は、mpeg2toh264 とそのフォークの、上流に加えた修正 (patches/) とライセンスの文書を、WebAssembly の隣
-// (/<名前>/) に配信する (設計書 7.2、付録 B)。yadif は LGPL なので、ライセンスの文書とソースの入手先と一緒に置く。
+// mpeg2toh264Sources は、mpeg2toh264 の、上流に加えた修正 (patches/) とライセンスの文書を、WebAssembly の隣
+// (/mpeg2toh264/) に配信する (設計書 7.2、付録 B)。yadif は LGPL なので、ライセンスの文書とソースの入手先と一緒に置く。
 // vendor/ と同じファイルを public/ にもコミットしないよう、vendor/ から読んで、ビルドの出力に置き、開発サーバーでも配信する (#2652)。
 // WebAssembly と yadif-SOURCE は、scripts/build-mpeg2toh264.sh が public/ に作る。
 function mpeg2toh264Sources(): Plugin {
-  const vendor = fileURLToPath(new URL('./vendor', import.meta.url));
+  const vendor = fileURLToPath(new URL('./vendor/mpeg2toh264', import.meta.url));
   const broadcastRatesSource = fileURLToPath(
     new URL('./src/yunomi/broadcastRates.ts', import.meta.url),
   );
-  // files は、配信するパス (名前/ファイル名) と、vendor/ の中のファイル。
+  // files は、配信するパスと、vendor/mpeg2toh264/ の中のファイル。
   // 修正がすべて上流に入ると、patches/ はなくなる (git は空のディレクトリを持たない) ので、なければ修正はないものとする。
-  const patches = (name: string) => {
-    const dir = join(vendor, name, 'patches');
+  const patches = () => {
+    const dir = join(vendor, 'patches');
 
     return existsSync(dir)
       ? readdirSync(dir, { withFileTypes: true })
           .filter((entry) => entry.isFile() && entry.name.endsWith('.patch'))
-          .map((entry) => [`${name}/${entry.name}`, join(dir, entry.name)] as const)
+          .map((entry) => [`mpeg2toh264/${entry.name}`, join(dir, entry.name)] as const)
       : [];
   };
   const files = () =>
-    new Map(
-      ['mpeg2toh264', 'mpeg2toh264-fork'].flatMap((name) => [
-        [`${name}/LICENSE`, join(vendor, name, 'player', 'LICENSE')],
-        [`${name}/yadif-LICENSE`, join(vendor, name, 'yadif', 'LICENSE')],
-        ...patches(name),
-        // ビルドのときにプレイヤーへ取り込む、放送の TS を数える処理 (#2665)。上流に加えた修正の一部なので、パッチと一緒に置く。
-        [`${name}/broadcast-rates.ts`, broadcastRatesSource],
-      ]),
-    );
+    new Map([
+      ['mpeg2toh264/LICENSE', join(vendor, 'player', 'LICENSE')],
+      ['mpeg2toh264/yadif-LICENSE', join(vendor, 'yadif', 'LICENSE')],
+      ...patches(),
+      // ビルドのときにプレイヤーへ取り込む、放送の TS を数える処理 (#2665)。上流に加えた修正の一部なので、パッチと一緒に置く。
+      ['mpeg2toh264/broadcast-rates.ts', broadcastRatesSource],
+    ]);
 
   return {
     name: 'kotatsu:mpeg2toh264-sources',

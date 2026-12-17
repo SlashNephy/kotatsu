@@ -1,6 +1,5 @@
 packages:
   - vendor/mpeg2toh264/*
-  - vendor/mpeg2toh264-fork/*
   - vendor/ffmpeg/decoder
   - vendor/mpeg2-decoder
 

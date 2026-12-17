@@ -1,23 +1,21 @@
 #!/usr/bin/env bash
-# mpeg2toh264 のプレイヤーを、frontend/vendor/<名前>/SOURCE で固定した commit からビルドし、frontend に置く (設計書 7.2)。
-# 名前は引数で渡す。既定は mpeg2toh264 (tsukumijima/mpeg2toh264)。評価のために並べるフォークは mpeg2toh264-fork (#2287)。
-# パッケージは @<名前>/player と @<名前>/yadif の名前で置く。同じ名前の 2 つのパッケージは並べられないため。
+# mpeg2toh264 のプレイヤー (tsukumijima/mpeg2toh264) を、frontend/vendor/mpeg2toh264/SOURCE で固定した commit からビルドし、frontend に置く (設計書 7.2)。
 #
 # mpeg2toh264 のプレイヤーは npm に公開されていないので、ソースからビルドしたものをリポジトリに置く。
 # ビルドには、mise で固定した Rust と wasm-bindgen と Node.js を使う。
 # 同じ commit からは同じものができるよう、ビルドしたディレクトリの絶対パスを成果物に残さない。
 #
 # 置くもの:
-#   frontend/vendor/<名前>/player  @<名前>/player (MIT)。変換のワーカーを含む
-#   frontend/vendor/<名前>/yadif   @<名前>/yadif (LGPL-2.1-or-later)。差し替えられるよう、別のパッケージのままにする
-#   frontend/public/<名前>/        変換に使う WebAssembly と、yadif のソースの入手先 (yadif-SOURCE)。明示的な URL で配信する。
+#   frontend/vendor/mpeg2toh264/player  @mpeg2toh264/player (MIT)。変換のワーカーを含む
+#   frontend/vendor/mpeg2toh264/yadif   @mpeg2toh264/yadif (LGPL-2.1-or-later)。差し替えられるよう、別のパッケージのままにする
+#   frontend/public/mpeg2toh264/        変換に使う WebAssembly と、yadif のソースの入手先 (yadif-SOURCE)。明示的な URL で配信する。
 #                                  ライセンス文書と修正のパッチは、画面のビルドが vendor/ から隣に置く (#2652)
 set -euo pipefail
 # 修正がすべて上流に入り、patches/ が空になっても動くようにする。
 shopt -s nullglob
 
 frontend="$(cd "$(dirname "$0")/.." && pwd)"
-name="${1:-mpeg2toh264}"
+name=mpeg2toh264
 vendor="$frontend/vendor/$name"
 public="$frontend/public/$name"
 # shellcheck source=/dev/null

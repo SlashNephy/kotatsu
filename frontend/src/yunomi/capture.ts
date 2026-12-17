@@ -34,12 +34,11 @@ export function fitContain(
 // 字幕とコメントの canvas は、どちらも映像の枠 (16:9) に合わせて描いている。
 // crop で切り抜いているときは、画面と同じく、映像と字幕だけを切り抜いた範囲でコピーし、コメントは切り抜かずに重ねる (#496)。
 export async function captureFrame(
-  media: Pick<PlayerMedia, 'frame' | 'videoWidth' | 'videoHeight' | 'canvasPictures'>,
+  media: Pick<PlayerMedia, 'frame' | 'videoWidth' | 'videoHeight'>,
   overlays: HTMLCanvasElement[],
   crop: Crop = noCrop,
 ): Promise<Blob> {
-  // フレームを canvas に描いている経路では、<video> に絵がないので、canvas のフレームを描き直してもらう (#2287)。
-  const frame = media.canvasPictures ? await media.canvasPictures.capture() : media.frame;
+  const { frame } = media;
   if (frame === null) {
     throw new Error('the current frame is not available');
   }

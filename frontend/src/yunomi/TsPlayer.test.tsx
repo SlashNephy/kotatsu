@@ -122,8 +122,7 @@ describe('TsPlayer', () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
-  // フォーク (#2287) は、再生位置が戻ったときに中でシークし、readyState を HAVE_METADATA に下げる。映像を出した後なら、
-  // 止まったと通知する。
+  // 映像を出した後なら、readyState が HAVE_METADATA に下がったまま進まないときも、止まったと通知する。
   test('映像を出した後に、映せる映像がないまま進まなければ、止まったと通知する', async () => {
     // 見張りは、読み込みを始めたときに setInterval を置くので、描く前に時計を差し替える。
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
