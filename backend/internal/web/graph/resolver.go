@@ -51,6 +51,8 @@ type Resolver struct {
 	// queries は、トランザクションの外の読み取り。
 	queries *query.Queries
 	clock   clock.Clock
+	// shareTunersByService は、競合の試算 (#2568) で、相乗りの単位をサービスにするかどうか (EDCB、#1536)。
+	shareTunersByService bool
 	// location は、番組の曜日と時間帯を判定する、表示のタイムゾーン。
 	location *time.Location
 	// heartbeatInterval は、heartbeat の subscription で時刻を送る間隔。

@@ -2339,6 +2339,71 @@ type RenameRecordingFilesPayload struct {
 	Failed int `json:"failed"`
 }
 
+// 競合している予約の一群と、変更を重ねた試算 (#2568、設計書 4.5)。
+type ReservationConflict struct {
+	// 一群の予約。今の割り当てで録画する予定の始まりの早い順に並べる。
+	// チューナーを取り合っている相手 (ReservationAssignment.peers) を両方向にたどり、開いた予約とつながる予約を集める。
+	// 一群に競合も一部のみもなければ空にする。
+	Entries []*ReservationConflictEntry `json:"entries"`
+	// 一群の外で、試算で割り当ての状態が悪くなる予約。並べ方は entries と同じ。
+	Worsened []*ReservationConflictEntry `json:"worsened"`
+	// 一群の予約の種別を受けられる、割り当てに使えるチューナー。番号の順。
+	Tuners []*ReservationConflictTuner `json:"tuners"`
+}
+
+// 試算の割り当て。予約に保存する割り当て (ReservationAssignment) と同じ計算で求める。
+type ReservationConflictAssignment struct {
+	// PENDING にはならない。
+	State domain.AssignmentState `json:"state"`
+	// 割り当てたチューナーの番号。競合した予約では null。
+	Tuner *int `json:"tuner,omitempty"`
+	// マージンを削った後の、録画する予定の時刻。競合した予約では、マージンを含めた元の時刻。
+	PlannedStartAt time.Time `json:"plannedStartAt"`
+	PlannedEndAt   time.Time `json:"plannedEndAt"`
+}
+
+// チューナーをふさぐ時間帯。
+type ReservationConflictBlock struct {
+	StartAt time.Time `json:"startAt"`
+	EndAt   time.Time `json:"endAt"`
+}
+
+// 試算で予約に重ねる変更。省いた項目は変えない。
+type ReservationConflictChange struct {
+	Reservation string `json:"reservation"`
+	// 優先度 (-10〜10)。
+	Priority *int `json:"priority,omitempty"`
+	// false なら、予約を無効にしたものとして試算する。true は何もしない。
+	Enabled *bool `json:"enabled,omitempty"`
+}
+
+// 一群の予約 1 件の、今の割り当てと試算。
+type ReservationConflictEntry struct {
+	Reservation *Reservation `json:"reservation"`
+	// 試算に使った優先度。changes で変えていれば、その値。
+	Priority int `json:"priority"`
+	// changes で無効にした予約は false。
+	Enabled bool `json:"enabled"`
+	// 録画が始まっているかどうか。始まった予約は、無効にする変更を受けても試算から外さない。
+	Recording bool `json:"recording"`
+	// マージンを含めた、録画したい区間。
+	FullStartAt time.Time `json:"fullStartAt"`
+	FullEndAt   time.Time `json:"fullEndAt"`
+	// changes を重ねる前の割り当て。
+	Current *ReservationConflictAssignment `json:"current"`
+	// changes を重ねた試算の割り当て。無効にした予約では null。
+	Trial *ReservationConflictAssignment `json:"trial,omitempty"`
+}
+
+// 割り当てに使えるチューナー。名前はホスト名を含みうるので出さない。
+type ReservationConflictTuner struct {
+	Index int `json:"index"`
+	// 受信できるチャンネル種別。
+	Types []string `json:"types"`
+	// Kotatsu の外の予約 (EDCB の予約) がチューナーをふさぐ時間帯のうち、一群の区間に重なるもの (#1536)。
+	Blocks []*ReservationConflictBlock `json:"blocks"`
+}
+
 type ReservationConnection struct {
 	Edges    []*ReservationEdge `json:"edges"`
 	PageInfo *PageInfo          `json:"pageInfo"`

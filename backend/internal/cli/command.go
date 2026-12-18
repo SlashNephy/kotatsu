@@ -1003,6 +1003,8 @@ func newAPI(ctx context.Context, logger *slog.Logger, deps *Deps, watch func(con
 		Updates:           graphUpdates,
 		Logs:              newLogReport(deps, sealed, libraries.google, location, tuner.logs),
 		PersistedQueries:  persistedQueries,
+		// neko の割り当てと同じく、EDCB では相乗りの単位をサービスにする (#1536)。
+		ShareTunersByService: deps.Config.Tuner.Kind == config.TunerKindEDCB,
 	})
 	// 変更の購読 (SSE) は終わらないので、停止を始めたら打ち切る。
 	graphQLHandler := httpserver.StopEventStreamsOnShutdown(graphQL.Screen)

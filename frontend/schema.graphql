@@ -4860,6 +4860,12 @@ type Query {
   """
   tags: [Tag!]!
   """
+  予約 reservation と競合している予約の一群と、changes を重ねた試算を返す (#2568、設計書 4.5)。
+  DB には書かず、通知もしない。予約が見つからないか、有効でないか、録画の予定の終わりが過ぎていれば null。
+  changes は一度に 100 件まで。
+  """
+  reservationConflict(reservation: ID!, changes: [ReservationConflictChange!]! = []): ReservationConflict
+  """
   時間帯 [from, to) に重なる予約を、開始時刻の順に返す。
   states を指定すると、その割り当ての状態の予約だけを返す。
   enabled を指定すると、有効な予約だけ (true) か、無効な予約だけ (false) を返す。
@@ -5839,6 +5845,109 @@ type ReservationAssignment {
   録画する予定の始まりの早い順に並べる。neko が割り当てを計算し直すまでに消えた予約は含めない。
   """
   peers: [Reservation!]!
+}
+"""
+競合している予約の一群と、変更を重ねた試算 (#2568、設計書 4.5)。
+"""
+type ReservationConflict {
+  """
+  一群の予約。今の割り当てで録画する予定の始まりの早い順に並べる。
+  チューナーを取り合っている相手 (ReservationAssignment.peers) を両方向にたどり、開いた予約とつながる予約を集める。
+  一群に競合も一部のみもなければ空にする。
+  """
+  entries: [ReservationConflictEntry!]!
+  """
+  一群の外で、試算で割り当ての状態が悪くなる予約。並べ方は entries と同じ。
+  """
+  worsened: [ReservationConflictEntry!]!
+  """
+  一群の予約の種別を受けられる、割り当てに使えるチューナー。番号の順。
+  """
+  tuners: [ReservationConflictTuner!]!
+}
+"""
+試算の割り当て。予約に保存する割り当て (ReservationAssignment) と同じ計算で求める。
+"""
+type ReservationConflictAssignment {
+  """
+  PENDING にはならない。
+  """
+  state: AssignmentState!
+  """
+  割り当てたチューナーの番号。競合した予約では null。
+  """
+  tuner: Int
+  """
+  マージンを削った後の、録画する予定の時刻。競合した予約では、マージンを含めた元の時刻。
+  """
+  plannedStartAt: Time!
+  plannedEndAt: Time!
+}
+"""
+チューナーをふさぐ時間帯。
+"""
+type ReservationConflictBlock {
+  startAt: Time!
+  endAt: Time!
+}
+"""
+試算で予約に重ねる変更。省いた項目は変えない。
+"""
+input ReservationConflictChange {
+  reservation: ID!
+  """
+  優先度 (-10〜10)。
+  """
+  priority: Int
+  """
+  false なら、予約を無効にしたものとして試算する。true は何もしない。
+  """
+  enabled: Boolean
+}
+"""
+一群の予約 1 件の、今の割り当てと試算。
+"""
+type ReservationConflictEntry {
+  reservation: Reservation!
+  """
+  試算に使った優先度。changes で変えていれば、その値。
+  """
+  priority: Int!
+  """
+  changes で無効にした予約は false。
+  """
+  enabled: Boolean!
+  """
+  録画が始まっているかどうか。始まった予約は、無効にする変更を受けても試算から外さない。
+  """
+  recording: Boolean!
+  """
+  マージンを含めた、録画したい区間。
+  """
+  fullStartAt: Time!
+  fullEndAt: Time!
+  """
+  changes を重ねる前の割り当て。
+  """
+  current: ReservationConflictAssignment!
+  """
+  changes を重ねた試算の割り当て。無効にした予約では null。
+  """
+  trial: ReservationConflictAssignment
+}
+"""
+割り当てに使えるチューナー。名前はホスト名を含みうるので出さない。
+"""
+type ReservationConflictTuner {
+  index: Int!
+  """
+  受信できるチャンネル種別。
+  """
+  types: [String!]!
+  """
+  Kotatsu の外の予約 (EDCB の予約) がチューナーをふさぐ時間帯のうち、一群の区間に重なるもの (#1536)。
+  """
+  blocks: [ReservationConflictBlock!]!
 }
 type ReservationConnection {
   edges: [ReservationEdge!]!

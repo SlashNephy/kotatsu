@@ -15,10 +15,10 @@ import (
 
 const (
 
-	// 録画設定の値の範囲。
+	// 録画設定の値の範囲。MinPriority と MaxPriority は、競合の試算 (#2568) でも使う。
 	maxMarginSeconds     = 60 * 60
-	minPriority          = -10
-	maxPriority          = 10
+	MinPriority          = -10
+	MaxPriority          = 10
 	maxFileNameTemplateB = 1024
 )
 
@@ -86,8 +86,8 @@ func ValidateOverrides(o *domain.RecordingOverrides) error {
 			errs = append(errs, fmt.Errorf("%w: %s must be between 0 and %d", ErrInvalidSettings, margin.name, maxMarginSeconds))
 		}
 	}
-	if o.Priority != nil && (*o.Priority < minPriority || *o.Priority > maxPriority) {
-		errs = append(errs, fmt.Errorf("%w: priority must be between %d and %d", ErrInvalidSettings, minPriority, maxPriority))
+	if o.Priority != nil && (*o.Priority < MinPriority || *o.Priority > MaxPriority) {
+		errs = append(errs, fmt.Errorf("%w: priority must be between %d and %d", ErrInvalidSettings, MinPriority, MaxPriority))
 	}
 	errs = append(errs, validateAfterRecording(o)...)
 
