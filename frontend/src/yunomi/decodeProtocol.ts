@@ -78,6 +78,8 @@ export type DecodeStats = {
   picture: DecodePictureStats | null;
   // lag は、映像だけの遅れの様子 (#1513)。
   lag: DecodeLagStats;
+  // shownFps は、直近の数秒に映したフィールドとフレームの、再生位置の進みあたりの数。まだ計測できなければ null。
+  shownFps: number | null;
 };
 
 // DecodePictureStats は、映している放送の映像と、描き方の様子。

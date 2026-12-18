@@ -162,6 +162,9 @@ type Loading = {
   interpolating: boolean;
   // lag は、映像だけの遅れの様子。再生の情報に出す。
   lag: DecodeLagStats;
+  // shownSamples は、様子を送るたびに記録した、映したフィールドとフレームの数 (frames) と、そのときの時刻 (time、秒)。
+  // フレームレートを、数えた時点と同じ時点の時刻で計測するのに使う。
+  shownSamples: { frames: number; time: number }[];
   // droppedSeen は、判定へ渡し終えた、映さずに破棄したフレームの数。
   droppedSeen: number;
   // drained は、先読みが上限を超えて読むのを待っている間の、待ちを解く関数。待っていなければ null。
@@ -230,6 +233,8 @@ const clock = new DecodeClock();
 const pacer = new FieldPacer();
 let visible = true;
 let presented = 0;
+// shownWindow は、フレームレートを平均する、様子を送る回数 (再生の情報の fpsWindow と同じ)。
+const shownWindow = 5;
 const decodeTimes: number[] = [];
 const judge = new DecodeJudge();
 let statsTimer: ReturnType<typeof setInterval> | null = null;
@@ -398,6 +403,7 @@ function load(load: number, url: string, serviceId: number | null): void {
     picture: null,
     interpolating: false,
     lag: { lag: null, maxLag: 0, jumps: 0 },
+    shownSamples: [],
     droppedSeen: 0,
     drained: null,
     eof: false,
@@ -1124,18 +1130,21 @@ function onVsync(time: number): void {
   }
   const choice = engine.queue.choose(target);
   if (current.shownUntil !== null) {
-    const lagMs = Math.max(0, target - current.shownUntil) / 90;
-    judge.onLag(lagMs);
-    current.lag.lag = lagMs / 1_000;
-    current.lag.maxLag = Math.max(current.lag.maxLag, current.lag.lag);
+    judge.onLag(Math.max(0, target - current.shownUntil) / 90);
   }
   if (choice === null) {
+    // 映すフレームがなければ、前に映したフレームの終わりからの遅れを、再生の情報に出す。
+    recordLag(current, target);
+
     return;
   }
   // 組み直したフレームは、デコードしたフレームの 5/4 の長さを映す。
   current.shownUntil =
     choice.picture.pts +
     (choice.picture.slot.film ? ((current.telecine.duration ?? 3003) * 5) / 4 : hold);
+  // 再生の情報には、今映すフレームの終わりからの遅れを出す。前のフレームの終わりを基準にすると、間に合っていても
+  // 画面の書き換えの間隔の分だけ遅れて見える。
+  recordLag(current, target);
   const request = requestOf(engine, choice.picture, choice.parity);
   request.previous = engine.queue.previous?.slot.top.slot ?? null;
   // 画面の書き換えごとに描き直すので、新しいフィールドかフレームを映したときと、補間したフレームを描いたときだけ数える。
@@ -1164,6 +1173,31 @@ function present(current: Loading, pts: number): void {
   draw(engine, choice.picture.slot, requestOf(engine, choice.picture, choice.parity));
   current.presented = true;
   post({ type: 'presented', load: current.load });
+}
+
+// shownRate は、2 つの記録の間に映したフィールドとフレームの、再生位置の進みあたりの数を返す。計測できなければ null。
+// 再生の情報の frameRate (streamMeter.ts) と同じく、小数第 2 位に丸める。streamMeter.ts は画面の側のモジュールを読むので、
+// worker では読まない。
+function shownRate(
+  first: { frames: number; time: number },
+  last: { frames: number; time: number },
+): number | null {
+  const time = last.time - first.time;
+  const frames = last.frames - first.frames;
+  if (time <= 0 || frames < 0) {
+    return null;
+  }
+
+  return Math.round((frames / time) * 100) / 100;
+}
+
+// recordLag は、映す時刻 target が、映しているフレームの終わりからどれだけ遅れたかを、再生の情報のために記録する。
+function recordLag(current: Loading, target: number): void {
+  if (current.shownUntil === null) {
+    return;
+  }
+  current.lag.lag = Math.max(0, target - current.shownUntil) / ptsTicksPerSecond;
+  current.lag.maxLag = Math.max(current.lag.maxLag, current.lag.lag);
 }
 
 // sameShown は、2 つの描く求めが、同じフレームの同じフィールドを映すか。フィールドごとに映すのは、組み直していない
@@ -1325,6 +1359,8 @@ function setVisible(next: boolean): void {
     // 見えていない間は映像をデコードしない。裏のタブでデコードし続けると、見ているタブが間に合わなくなる。
     // 映像をデコードしないので、間に合っているかも数えない。
     judge.hide();
+    // 見えたことが届く前に画面の書き換えが戻ると、隠れていた間の長さを遅れとして数えるので、映したフレームを忘れる。
+    current.shownUntil = null;
     clearQueue(engine);
     trimVideo(current);
 
@@ -1355,6 +1391,14 @@ function sendStats(current: Loading): void {
     return;
   }
   const sorted = [...decodeTimes].sort((a, b) => a - b);
+  // 映したフィールドとフレームの数と時刻を、同じ時点で記録する。時刻は再生の速さを掛け、再生位置の進みにそろえる。
+  const samples = current.shownSamples;
+  samples.push({ frames: presented, time: (performance.now() / 1_000) * playbackRate });
+  if (samples.length > shownWindow) {
+    samples.shift();
+  }
+  const first = samples[0]!;
+  const last = samples.at(-1)!;
   const stats: DecodeStats = {
     decodeMs:
       sorted.length === 0
@@ -1369,6 +1413,7 @@ function sendStats(current: Loading): void {
     skippingB: judge.skippingB,
     picture: pictureStats(current, engine),
     lag: { ...current.lag },
+    shownFps: shownRate(first, last),
   };
   post({ type: 'stats', load: current.load, stats });
 }
@@ -1380,7 +1425,7 @@ function pictureStats(current: Loading, target: Engine): DecodePictureStats | nu
   }
   const { upscaler } = target;
   // 拡大は、設定で入れていて、upscaler で描いている間だけ。作れなかったり失敗したりしたら、output は null になる。
-  const scaling = display.superResolution && usesUpscaler(target);
+  const scaling = display.superResolution;
   const upscaled = scaling ? upscaler.output() : null;
 
   return {

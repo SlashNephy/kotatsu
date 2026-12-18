@@ -23,7 +23,8 @@ export type DecodeReadingInput = {
 
 // decodeReading は、デコードの経路の様子を、変換の経路の読み込みの様子にする。
 // 読んだ量のビットレートは、届いた音の終わりの進みあたりで数える (変換の経路の、変換を終えたメディアの終わりに当たる)。
-// フレームレートは、worker が数えた、新しく映したフィールドとフレームの数から計測させるので、shownFps は渡さない。
+// フレームレートは、worker が、新しく映したフィールドとフレームの数を、数えた時点の時刻と組にして計測したもの (shownFps) を出す。
+// 画面の側で、1 秒ごとに届く数と再生位置を組にすると、届く時点と読む時点がずれて、値が揺れる。
 export function decodeReading({
   load,
   stats,
@@ -37,7 +38,8 @@ export function decodeReading({
     load,
     bytesRead: stats.bytesRead,
     mediaEnd: receivedEnd ?? 0,
-    seeking: false,
+    // 届いた音の終わりが分かるまでは、区切りを作らない。0 から数えると、起点より前に読んだ分までその間の量になる。
+    seeking: receivedEnd === null,
     transport:
       rates === null
         ? null
@@ -50,7 +52,7 @@ export function decodeReading({
             height: picture.height,
             interlaced: picture.interlaced,
             film: picture.film,
-            shownFps: null,
+            shownFps: stats.shownFps,
             // デコードの経路は、WebGL2 がなければ使えず、フィールドごとの表示もやめないので、どちらもない。
             unfiltered: false,
             fieldRateDropped: false,

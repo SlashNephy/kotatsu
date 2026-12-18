@@ -26,6 +26,7 @@ function stats(override: Partial<DecodeStats> = {}): DecodeStats {
     skippingB: false,
     picture,
     lag: { lag: null, maxLag: 0, jumps: 0 },
+    shownFps: null,
     ...override,
   };
 }
@@ -110,6 +111,39 @@ describe('decodeReading', () => {
 
     expect(meter.bitrate.rate(2_000)).toBe(16_000_000);
     expect(meter.mediaOrigin).toBe(900);
+  });
+
+  test('届いた音の終わりが分かるまでに読んだ量は、ビットレートに数えない', () => {
+    const meter = new StreamMeter();
+    const feed = (at: number, bytesRead: number, receivedEnd: number | null) =>
+      meter.feedTs(
+        at,
+        decodeReading({
+          load: 1,
+          stats: stats({ bytesRead }),
+          receivedEnd,
+          mediaOrigin: receivedEnd === null ? null : 900,
+          rates: null,
+        }),
+      );
+    // 起点が決まる前に 2 MB 読み、決まってから 1 秒で 2 MB 読んだ。
+    feed(1_000, 2_000_000, null);
+    feed(2_000, 2_000_000, 0.1);
+    feed(3_000, 4_000_000, 1.1);
+
+    expect(meter.bitrate.rate(3_000)).toBe(16_000_000);
+  });
+
+  test('worker が計測したフレームレートを、映しているフレームレートとして出す', () => {
+    const reading = decodeReading({
+      load: 1,
+      stats: stats({ shownFps: 59.94 }),
+      receivedEnd: null,
+      mediaOrigin: null,
+      rates: null,
+    });
+
+    expect(reading.source?.shownFps).toBe(59.94);
   });
 });
 
