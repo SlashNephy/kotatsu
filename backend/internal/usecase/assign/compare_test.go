@@ -27,7 +27,6 @@ func TestCompare(t *testing.T) {
 			program(3, "25", 120, 60), withPriority(program(4, "24", 120, 60), 1),
 		}
 	}
-	priority := func(p int) *int { return &p }
 	tests := []struct {
 		name         string
 		reservations []*assign.Reservation
@@ -78,7 +77,7 @@ func TestCompare(t *testing.T) {
 			name:         "優先度を上げると、試算では押し出す側と押し出される側が入れ替わる",
 			reservations: chain(),
 			target:       2,
-			changes:      []assign.Change{{ReservationID: reservationID(3), Priority: priority(3), Disable: false}},
+			changes:      []assign.Change{{ReservationID: reservationID(3), Priority: new(3), Disable: false}},
 			wantGroup:    []int{1, 2, 3},
 			wantTrial: map[int]domain.AssignmentState{
 				1: domain.AssignmentStateOK, 2: domain.AssignmentStatePartial, 3: domain.AssignmentStateOK,
@@ -110,7 +109,7 @@ func TestCompare(t *testing.T) {
 			name:         "一群の外で状態が悪くなる予約を返す",
 			reservations: apart(),
 			target:       1,
-			changes:      []assign.Change{{ReservationID: reservationID(3), Priority: priority(2), Disable: false}},
+			changes:      []assign.Change{{ReservationID: reservationID(3), Priority: new(2), Disable: false}},
 			wantGroup:    []int{1, 2},
 			wantTrial: map[int]domain.AssignmentState{
 				1: domain.AssignmentStateConflict, 2: domain.AssignmentStateOK, 3: domain.AssignmentStateOK, 4: domain.AssignmentStateConflict,
@@ -150,8 +149,7 @@ func TestCompareKeepsCurrent(t *testing.T) {
 	t.Parallel()
 
 	reservations := []*assign.Reservation{program(1, "27", 0, 60), withPriority(program(2, "26", 0, 60), 1)}
-	priority := 2
-	got := assign.Compare(reservations, grTuners(1), reservationID(1), []assign.Change{{ReservationID: reservationID(1), Priority: &priority, Disable: false}})
+	got := assign.Compare(reservations, grTuners(1), reservationID(1), []assign.Change{{ReservationID: reservationID(1), Priority: new(2), Disable: false}})
 	require.NotNil(t, got)
 	assert.Equal(t, domain.AssignmentStateConflict, got.Current[reservationID(1)].State)
 	assert.Equal(t, domain.AssignmentStateOK, got.Trial[reservationID(1)].State)

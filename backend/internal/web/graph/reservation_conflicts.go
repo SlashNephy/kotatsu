@@ -55,8 +55,9 @@ func (r *Resolver) reservationConflict(ctx context.Context, id string, input []*
 	if err != nil {
 		return nil, err
 	}
-	members := make([]*assign.Reservation, 0, len(comparison.Group)+len(comparison.Worsened))
-	for _, id := range append(slices.Clone(comparison.Group), comparison.Worsened...) {
+	// 帯に置くのは一群の予約だけなので、チューナーと、チューナーをふさぐ時間帯も、一群の予約で絞る。
+	members := make([]*assign.Reservation, 0, len(comparison.Group))
+	for _, id := range comparison.Group {
 		members = append(members, byID[id])
 	}
 	result.Tuners = conflictTuners(in.Tuners, members)
