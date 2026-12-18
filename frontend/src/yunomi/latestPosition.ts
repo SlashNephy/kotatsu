@@ -5,8 +5,3 @@ import { fastForwardEdgeMargin } from './fastForward';
 export function latestPosition(duration: number): number {
   return Math.max(duration - fastForwardEdgeMargin, 0);
 }
-
-// shouldJumpToLatest は、今の位置 position から最新の位置へ移るかを返す。すでに最新の位置より先にいれば、戻さない。
-export function shouldJumpToLatest(position: number, duration: number): boolean {
-  return position < latestPosition(duration);
-}

@@ -31,7 +31,7 @@ import { runCommand, type PlayerCommands } from './commands';
 import { DataBroadcastRemote, DataBroadcastRemoteOverlay } from './DataBroadcastRemote';
 import { useDataBroadcastFeature } from './useDataBroadcastFeature';
 import { useFastForward } from './fastForward';
-import { latestPosition, shouldJumpToLatest } from './latestPosition';
+import { latestPosition } from './latestPosition';
 import { DecodePlayer } from './DecodePlayer';
 import { HlsPlayer } from './HlsPlayer';
 import {
@@ -707,12 +707,14 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
           rest={`${duration > 0 ? ` / ${formatDuration(duration)}` : ''}${
             shownClock === null ? '' : ` · ${formatClock(shownClock, zone)}`
           }`}
-          // 伸び続けている再生では再生位置を押すと、最新の位置へ移る (#2904)。
+          // 伸び続けている再生では再生位置を押すと、最新の位置へ移る (#2904)。行き先はシークできる範囲に収め、
+          // 今の位置より先のときだけ移る。シークできない間は、押せる所にしない。
           onLatest={
-            source.growing
+            source.growing && source.seekLimit > 0
               ? () => {
-                  if (shouldJumpToLatest(currentPosition(), duration)) {
-                    seek(latestPosition(duration));
+                  const target = clampSeek(latestPosition(duration));
+                  if (currentPosition() < target) {
+                    seek(target);
                   }
                 }
               : undefined
