@@ -19,6 +19,7 @@ import { audioOnlyBitrate, audioStep, type Step } from './networkQuality';
 import { loadQuality, saveQuality } from './quality';
 import {
   chooseRoute,
+  decoded,
   original,
   qualities,
   type PlaybackRoute,
@@ -73,16 +74,18 @@ export function usePlaybackRoute(
   const [networkCap, setNetworkCap] = useState(() => loadNetworkCap());
   // decodeAbandoned は、ブラウザの中でデコードする経路が間に合わず、ほかの経路へ移したか。保存はしない。
   const [decodeAbandoned, setDecodeAbandoned] = useState(false);
-  // ブラウザの中でデコードする経路 (#1516) は、どの視聴の画面でも選ばせる。
-  // 間に合わずに移したあとは選択肢から外すので、手で選んでいても「自動」で選ぶ経路になる。
+  // ブラウザの中でデコードする経路 (#1516) は、どの視聴の画面でも選ばせ、使える端末では「自動」で選ぶ (#2164)。
+  // 間に合わずに移したあとは選択肢から外すので、手で選んでいても「自動」で選ぶ経路 (ブラウザの中での変換) になる。
   const options = { decode: !decodeAbandoned };
   const available = qualities(capabilities, transcoding, format, options);
-  const rungs = ladder(available, transcoding.presets);
+  const base = chooseRoute(capabilities, transcoding, undefined, format, options);
+  // 段階のテーブルのオリジナルは、自動で選ぶ経路に合わせる。回線のために下げてから上げ戻すときも、同じ経路に戻す。
+  const rungs = ladder(available, transcoding.presets, base.kind === 'decode' ? decoded : original);
   const manual =
     requested !== undefined && requested !== autoQuality && available.includes(requested);
   // kyusu の H.264 の段階があれば、kyusu が動いていて、端末が HLS を再生できる。音声だけの画質も、kyusu で送る。
-  const audioAvailable = audioOnly && rungs.some((rung) => rung.name !== original);
-  const base = chooseRoute(capabilities, transcoding, undefined, format, options);
+  const audioAvailable =
+    audioOnly && rungs.some((rung) => rung.name !== original && rung.name !== decoded);
   const route = manual
     ? chooseRoute(capabilities, transcoding, requested, format, options)
     : capRoute(base, minCap(cap, networkCap), rungs, { audioOnly: audioAvailable });

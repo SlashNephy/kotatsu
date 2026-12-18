@@ -214,30 +214,28 @@ describe('ブラウザの中でデコードする経路 (#1516)', () => {
     expect(qualities(uhdPC, withKyusu, 'HD', { decode: true })).not.toContain(decoded);
   });
 
-  test('手で選んだときだけ使い、自動では選ばない', () => {
-    expect(chooseRoute(pc, withKyusu, decoded, 'HD', { decode: true })).toEqual({
+  test.each([
+    { name: '手で選んだら使う', requested: decoded },
+    { name: '保存していなければ、自動で選ぶ (#2164)', requested: undefined },
+    { name: '選べない画質を保存していたら、自動で選ぶ', requested: '2160p' },
+  ])('$name', ({ requested }) => {
+    expect(chooseRoute(pc, withKyusu, requested, 'HD', { decode: true })).toEqual({
       kind: 'decode',
-    });
-    expect(chooseRoute(pc, withKyusu, undefined, 'HD', { decode: true })).toEqual({
-      kind: 'convert',
     });
   });
 
-  test.each([
-    {
-      name: 'kyusu がいなければ、再生できない',
-      transcoding: withoutKyusu,
-      want: { kind: 'unavailable', reason: 'noTranscoder' },
-    },
-    {
-      name: 'kyusu の既定の画質がなければ、ほかの kyusu の画質を選ぶ',
-      transcoding: { available: true, presets: presets.filter((preset) => preset.name !== '720p') },
-      want: { kind: 'kyusu', preset: '1080p' },
-    },
-  ])('ブラウザの中で変換できない端末でも、自動では選ばない: $name', ({ transcoding, want }) => {
+  test('ブラウザの中で変換できない端末でも、自動で選ぶ', () => {
     const decodeOnly: Capabilities = { ...nothing, hls: true, decode: true };
 
-    expect(chooseRoute(decodeOnly, transcoding, undefined, 'HD', { decode: true })).toEqual(want);
+    expect(chooseRoute(decodeOnly, withoutKyusu, undefined, 'HD', { decode: true })).toEqual({
+      kind: 'decode',
+    });
+  });
+
+  test('手でオリジナル（変換）を選んでいたら、変換を使う', () => {
+    expect(chooseRoute(pc, withKyusu, original, 'HD', { decode: true })).toEqual({
+      kind: 'convert',
+    });
   });
 
   test('選ばせない画面で覚えていたら、既定の経路に戻す', () => {

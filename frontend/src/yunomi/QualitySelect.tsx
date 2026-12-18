@@ -70,13 +70,11 @@ export function QualitySelect({
 
     return t('player.preset', { name });
   };
-  // autoDetail は、「自動」の行に添える、今の形式と高さ (例: H.264 540p)。
+  // autoDetail は、「自動」の行に添える、今の形式と高さ (例: H.264 540p)。オリジナルは、ブラウザの中で変換するか
+  // デコードするかによらず「オリジナル」とだけ添える。「自動」では方式を選んでいないので、括弧を重ねてまで分けない (#2164)。
   const autoDetail = (name: string): string => {
-    if (name === original) {
+    if (name === original || name === decoded) {
       return t('player.originalShort');
-    }
-    if (name === decoded) {
-      return t('player.decodedShort');
     }
     if (name === passthrough) {
       return 'HEVC 2160p';

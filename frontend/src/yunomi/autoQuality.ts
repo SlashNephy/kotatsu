@@ -1,5 +1,6 @@
 // 画質の「自動」で、デコードが追いつかない端末の段階を下げる (#1513、設計書 7.1)。
-// 段階のテーブルは、上から、オリジナル (ブラウザの中で変換) → kyusu の 1080p → 720p → 540p → 360p。
+// 段階のテーブルは、上から、オリジナル (ブラウザの中でデコードか変換) → kyusu の 1080p → 720p → 540p → 360p。
+// オリジナルの段階は、自動で選ぶ経路に合わせ、デコードできる端末ではデコード、できなければ変換にする (#2164)。
 
 import { audioOnlyBitrate, audioStep } from './networkQuality';
 import { decoded, original, type PlaybackRoute, type Preset } from './route';
@@ -16,7 +17,7 @@ const originalHeight = 1081;
 
 // ladderHeight は、段階のテーブルに載る画質の高さを返す。載らない画質 (HEVC、60p、映像を変換しないもの) は null。
 function ladderHeight(name: string): number | null {
-  if (name === original) {
+  if (name === original || name === decoded) {
     return originalHeight;
   }
   const match = /^(\d+)p$/.exec(name);
@@ -47,15 +48,22 @@ export function qualityHeight(name: string): number | null {
 export type Rung = { name: string; height: number; bitrate: number | null };
 
 // ladder は、選べる画質から段階のテーブルを作る。高い順に並べる。kyusu の段階は H.264 のものだけを使う。
-export function ladder(choices: readonly string[], presets: readonly Preset[]): Rung[] {
+// オリジナルの段階は、top (original か decoded) の 1 つだけにする。選べなければ、オリジナルの段階を置かない。
+export function ladder(
+  choices: readonly string[],
+  presets: readonly Preset[],
+  top: string = original,
+): Rung[] {
   const rungs: Rung[] = [];
   for (const name of choices) {
     const height = ladderHeight(name);
     if (height === null) {
       continue;
     }
-    if (name === original) {
-      rungs.push({ name, height, bitrate: null });
+    if (name === original || name === decoded) {
+      if (name === top) {
+        rungs.push({ name, height, bitrate: null });
+      }
       continue;
     }
     const preset = presets.find((candidate) => candidate.name === name);
@@ -126,7 +134,11 @@ export function capRoute(
     return base;
   }
 
-  return rung.name === original ? { kind: 'convert' } : { kind: 'kyusu', preset: rung.name };
+  if (rung.name === original) {
+    return { kind: 'convert' };
+  }
+
+  return rung.name === decoded ? { kind: 'decode' } : { kind: 'kyusu', preset: rung.name };
 }
 
 // networkCap は、回線のために自動で下げた段階の上限 (高さ。音声だけなら audioOnlyHeight)。回線は選局し直しても変わらないので、
