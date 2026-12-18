@@ -12,8 +12,11 @@ import {
   ARIBB24CharacterCompositionDotDesignationToken,
   ARIBB24CharacterToken,
   ARIBB24ClearScreenToken,
+  ARIBB24ColorControlBackgroundToken,
   ARIBB24JapaneseJIS8Encoder,
   ARIBB24NormalSizeToken,
+  ARIBB24OrnamentControlHemmingToken,
+  ARIBB24PalletControlToken,
   ARIBB24SetDisplayFormatToken,
   ARIBB24SetDisplayPositionToken,
   ARIBB24SetHorizontalSpacingToken,
@@ -48,6 +51,7 @@ const captionPID = 0x0130;
 const leadSeconds = 0.5;
 
 // 字幕の画面は、960x540 の横書き (SWF 7) で、1 文字を 36x36 ドット、字間 4、行間 24 にする。1 行に 24 文字、9 行入る。
+// 色は実際の放送の字幕と同じく、白の文字を黒で縁取り、背景を半透明の黒 (パレット 4 の 1 番、CLUT の 65 番) で塗る。
 const columns = 24;
 const firstRow = 3;
 
@@ -62,6 +66,10 @@ function statement(lines) {
     ARIBB24SetHorizontalSpacingToken.from(4),
     ARIBB24SetVerticalSpacingToken.from(24),
     ARIBB24NormalSizeToken.from(),
+    ARIBB24OrnamentControlHemmingToken.from(0),
+    ARIBB24PalletControlToken.from(4),
+    ARIBB24ColorControlBackgroundToken.from(1),
+    ARIBB24PalletControlToken.from(0),
     ARIBB24WhiteForegroundToken.from(),
   ];
   lines.forEach((line, index) => {
