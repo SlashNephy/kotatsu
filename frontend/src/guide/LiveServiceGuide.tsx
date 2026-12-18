@@ -62,7 +62,9 @@ export function LiveServiceGuide({
             </Center>
           }
         >
+          {/* 局を替えたら一覧を作り直し、放送中の番組までスクロールし直す。 */}
           <ServiceGuide
+            key={serviceId}
             serviceId={serviceId}
             range={range}
             height={height}

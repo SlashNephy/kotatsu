@@ -38,11 +38,14 @@ export function RecordingServiceGuide({
   // opened は、詳細を開いている番組の ID。
   // 詳細は一覧の読み込みを待つ境界の外に置く (ライブ視聴の番組表と同じ)。
   const [opened, setOpened] = useState<string | undefined>(undefined);
+  // 別の録画に替わったら、読み込みの失敗を消し、一覧を作り直して、録画の番組までスクロールし直す。
+  // 録画中に終わりが延びても作り直さないよう、終わりの時刻は含めない。
+  const guideKey = `${serviceId}:${recording.startAt}`;
 
   return (
     <>
       <ErrorBoundary
-        resetKey={serviceId}
+        resetKey={guideKey}
         fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}
       >
         <Suspense
@@ -53,6 +56,7 @@ export function RecordingServiceGuide({
           }
         >
           <ServiceGuide
+            key={guideKey}
             serviceId={serviceId}
             recording={recording}
             height={height}

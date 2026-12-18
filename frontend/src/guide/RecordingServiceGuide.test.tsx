@@ -152,12 +152,18 @@ describe('recordedProgramIndex', () => {
     expect(recordedProgramIndex(programs, { ...target, eventId: 7 })).toBe(-1);
   });
 
-  test('終わりが未定の番組が録画の外に始まれば、候補にならない', () => {
-    const programs = [undecided(7, 60), undecided(8, -10)];
+  test('終わりが未定の番組が録画の終わりに始まれば、候補にならない', () => {
+    const programs = [undecided(8, -10), undecided(7, 60)];
 
-    // 7 は録画の外なので選ばれず、eventId が合う番組がないため、重なる 8 を返す。
-    expect(recordedProgramIndex(programs, { ...target, eventId: 7 })).toBe(1);
-    expect(recordedProgramIndex(programs.slice(1), { ...target, eventId: 8 })).toBe(0);
+    // 7 は録画の終わりに始まるので重ならず、eventId が合う番組がないため、重なる 8 を返す。
+    expect(recordedProgramIndex(programs, { ...target, eventId: 7 })).toBe(0);
+    expect(recordedProgramIndex(programs.slice(1), { ...target, eventId: 7 })).toBe(-1);
+  });
+
+  test('重なりの長さが同じなら、先に始まる番組の index を返す', () => {
+    const programs = [program(1, -30, 30), program(2, 30, 90)];
+
+    expect(recordedProgramIndex(programs, { ...target, eventId: null })).toBe(0);
   });
 
   test('候補がなければ -1 を返す', () => {
