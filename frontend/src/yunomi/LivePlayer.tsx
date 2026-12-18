@@ -85,6 +85,7 @@ import { ExternalStreamURL } from '../streams/ExternalStreamURL';
 import { runCommand, type PlayerCommands } from './commands';
 import { copyPageUrl } from './shareUrl';
 import { useCapture } from './PlayerTools';
+import { decodeVideoLag } from './decodeReading';
 import { StreamInfo, type StreamAudio, useStreamMeter } from './StreamInfo';
 import { useServerClockOffset } from './serverClock';
 import { useBroadcastClock } from './useBroadcastClock';
@@ -1065,6 +1066,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
           }}
           onFallback={adaptive.decodeFallback}
           onBroadcastRates={streamMeter.onBroadcastRates}
+          onReading={streamMeter.onReading}
           onAudio={audio.onAudio}
           audio={audio.playerAudio}
           overlay={
@@ -1350,12 +1352,12 @@ export function LivePlayer({ source }: { source: LiveSource }) {
                 label: t('player.streamInfo.tab'),
                 content: (
                   <StreamInfo
-                    videoLag={adaptive.videoLag}
+                    videoLag={route.kind === 'decode' ? decodeVideoLag(media) : adaptive.videoLag}
                     network={adaptive.network}
                     meter={streamMeter.meter}
                     media={media}
                     quality={playback.current}
-                    kind={route.kind === 'convert' || route.kind === 'kyusu' ? route.kind : null}
+                    kind={route.kind === 'unavailable' ? null : route.kind}
                     audios={program?.audios ?? null}
                     serviceId={serviceId}
                     kyusuPreset={kyusuPreset}

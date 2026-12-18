@@ -244,6 +244,21 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
     droppedVideoFrames: this.stats?.dropped ?? 0,
   });
 
+  // decodeStats は、worker が最後に通知した様子。読み込み直したら、次に届くまで null。
+  get decodeStats(): DecodeStats | null {
+    return this.stats;
+  }
+
+  // mediaOrigin は、画面の時刻 0 に当たる放送の PTS。まだ映していなければ null。
+  get mediaOrigin(): number | null {
+    return this.origin;
+  }
+
+  // receivedEnd は、届いた音の終わりを、画面の時刻 (秒) で返す。分からなければ null。
+  get receivedEnd(): number | null {
+    return this.receivedUntil === null ? null : this.timeOf(this.receivedUntil);
+  }
+
   // currentLoad は、今の読み込みの番号。古い読み込みのメッセージ (字幕など) を見分けるのに使う。
   get currentLoad(): number {
     return this.load;

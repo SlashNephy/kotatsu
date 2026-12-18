@@ -7,6 +7,7 @@ import { type CaptionStyle, type Captions, createCaptions } from './captions';
 import { type Crop, cropStyle, isCropped, noCrop, scales } from './crop';
 import type { FallbackReason } from './decodeJudge';
 import { DecodeMedia } from './decodeMedia';
+import { decodeReading } from './decodeReading';
 import { useInterpolation, useInterpolationRate } from './frameInterpolation';
 import { useHDRDisplay, useHDROutput } from './hdr';
 import { hdrOutputSupported } from './hdrDrawing';
@@ -14,6 +15,7 @@ import { dataBroadcastSource } from './route';
 import type { DecodeDisplay, FromDecodeWorker, ToDecodeWorker } from './decodeProtocol';
 import type { PlayerMedia } from './playerMedia';
 import type { PlayerState } from '@mpeg2toh264/player';
+import type { TsPlayerReading } from './streamMeter';
 import {
   useSuperResolution,
   useSuperResolutionMethod,
@@ -50,6 +52,8 @@ type Props = {
   onAudio?: (tracks: PlayerAudioTracks | null) => void;
   // onBroadcastRates は、読んだ TS から数えた放送の内訳と放送の時計を、1 秒ごとに受け取る (#2665)。
   onBroadcastRates?: (rates: BroadcastRatesSnapshot) => void;
+  // onReading は、読み込みの様子を、変換の経路 (TsPlayer) と同じ形で、1 秒ごとに受け取る。再生の情報に出す。
+  onReading?: (reading: TsPlayerReading) => void;
   // keepPaused は、読み直す前に利用者が一時停止していたら、読み直しても止まったまま待つかどうか (#2565)。
   // 録画の再生で、止めたままシークしたときに、勝手に再生を始めない。ライブは、読み直したら再生する。
   keepPaused?: boolean;
@@ -79,6 +83,7 @@ export function DecodePlayer({
   onResume,
   onAudio,
   onBroadcastRates,
+  onReading,
   audio = null,
   keepPaused = false,
   overlay,
@@ -105,6 +110,7 @@ export function DecodePlayer({
     onResume,
     onAudio,
     onBroadcastRates,
+    onReading,
   });
   // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
   useInsertionEffect(() => {
@@ -118,6 +124,7 @@ export function DecodePlayer({
       onResume,
       onAudio,
       onBroadcastRates,
+      onReading,
     };
   });
   // 映像の拡大 (#1654、#2276) と擬似 HDR (#1656) は、変換の経路と同じ端末ごとの設定で決める。
@@ -228,11 +235,30 @@ export function DecodePlayer({
         renderer.feedB24(item.data, item.pts);
       }
     };
+    // rates は、今の読み込みで最後に届いた放送の内訳。TS の異常の数を、読み込みの様子に入れる。
+    let rates: { load: number; snapshot: BroadcastRatesSnapshot } | null = null;
     const onMessage = (event: MessageEvent<FromDecodeWorker>) => {
       const message = event.data;
       if (message.type === 'rates') {
         if (message.load === media.currentLoad) {
+          rates = { load: message.load, snapshot: message.rates };
           handlers.current.onBroadcastRates?.(message.rates);
+        }
+
+        return;
+      }
+      if (message.type === 'stats') {
+        // DecodeMedia が先に受け取るので、届いた音の終わりと起点は、この stats と同じ時点のもの。
+        if (message.load === media.currentLoad) {
+          handlers.current.onReading?.(
+            decodeReading({
+              load: message.load,
+              stats: message.stats,
+              receivedEnd: media.receivedEnd,
+              mediaOrigin: media.mediaOrigin,
+              rates: rates?.load === message.load ? rates.snapshot : null,
+            }),
+          );
         }
 
         return;
