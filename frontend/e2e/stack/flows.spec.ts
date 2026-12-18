@@ -76,7 +76,10 @@ test('ルールを作り、一致する番組をプレビューで確かめる',
 });
 
 test('ライブ視聴を始めると、偽のチューナーサーバーの映像が流れる', async () => {
+  // 画質の「自動」は、デコードできるブラウザではデコードする経路を選ぶ (#2164)。ここでは変換の経路を確認するので、
+  // 画質を変換に固定する。
   await page.goto('/live');
+  await page.evaluate(() => localStorage.setItem('kotatsu.player.quality', 'original'));
   await page
     .getByRole('link', { name: /こたつテスト1/ })
     .first()
