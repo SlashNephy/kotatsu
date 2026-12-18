@@ -289,7 +289,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     inheritCap: source.inheritCap,
   });
   const { route, choices, quality, setQuality } = playback;
-  // decoding は、ブラウザの中でデコードする経路か。この経路は等速だけで、映像の要素は自分でシークできないので、
+  // decoding は、ブラウザの中でデコードする経路か。この経路の映像の要素は自分でシークできないので、
   // シークしたときと、止めた後に再開するときは、その位置から配信を読み直す (設計書 7.2、#2166)。
   const decoding = route.kind === 'decode';
   const hls = route.kind === 'kyusu';
@@ -528,11 +528,11 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     chooseRate(next);
     showFlash(t('player.flash.playbackRate', { rate: next }));
   };
-  // この端末でデコードする経路は等速だけなので、選んだ速さは、ほかの経路へ移ったときのために残しておく。
-  const rate = decoding ? 1 : chosenRate;
+  // この端末でデコードする経路も、音程を保ったまま速さを変えられる (#2884)。
+  const rate = chosenRate;
   const fastForward = useFastForward(rate, { growing: source.growing, position, duration });
   // 聞き直し (#2614) の区間の中では、ゆっくり再生する。早回しを押している間は、早回しを優先する。
-  const slow = !decoding && !fastForward.active && replaying(replay.range, position);
+  const slow = !fastForward.active && replaying(replay.range, position);
   const playbackRate = slow ? replayRate(rate) : fastForward.playbackRate;
   useEffect(() => {
     if (media !== null) {
@@ -583,8 +583,8 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     restart,
     // 端末に保存した録画の位置は、ほかの端末では開けないので、共有しない。
     ...(local ? {} : { copyPositionUrl }),
-    // この端末でデコードする経路は等速だけなので、聞き直し (#2614) は出さない。シークできない間も出さない。
-    ...(decoding || source.seekLimit <= 0
+    // シークできない間は、聞き直し (#2614) を出さない。
+    ...(source.seekLimit <= 0
       ? {}
       : {
           replaySlowly: () => {
@@ -594,10 +594,8 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
             cm.seek(from);
           },
         }),
-    // この端末でデコードする経路は等速だけなので、再生速度の操作 (#2615) は出さない。
-    ...(decoding
-      ? {}
-      : { playbackRateUp: () => stepRate(1), playbackRateDown: () => stepRate(-1) }),
+    playbackRateUp: () => stepRate(1),
+    playbackRateDown: () => stepRate(-1),
     ...(jikkyoOn ? commentOffsetCommands : {}),
     toggleCaptions: () => setCaptions(!captions),
     ...(jikkyoSource === null ? {} : { toggleJikkyo: () => setJikkyoEnabled(!jikkyoEnabled) }),
@@ -693,11 +691,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
       start={
         <>
           <PlayButton video={videoState} commands={commands} />
-          <SeekStepButtons
-            commands={commands}
-            // この端末でデコードする経路は等速だけなので、押し続けても早回ししない。
-            {...(decoding ? {} : { onFastForward: fastForward.setHeld })}
-          />
+          <SeekStepButtons commands={commands} onFastForward={fastForward.setHeld} />
           {/* 狭い画面 (スマートフォン) では、再生位置を出す幅を空けるため、ミュートのボタンを外す。本体の音量キーで操作できる。 */}
           <VolumeControl video={videoState} commands={commands} optional />
         </>
@@ -756,7 +750,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
               value={captionTrack}
               onChange={chooseCaptionTrack}
             />
-            {!decoding && <RateSelect value={chosenRate} onChange={chooseRate} />}
+            <RateSelect value={chosenRate} onChange={chooseRate} />
             {commands.replaySlowly !== undefined && (
               <Button variant="default" size="xs" onClick={commands.replaySlowly}>
                 {t('player.commands.replaySlowly')}

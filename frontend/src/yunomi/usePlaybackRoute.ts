@@ -37,8 +37,7 @@ import { browserStorage } from './volume';
 // タイムシフト) でだけ引き継ぎ、録画を終えた録画の再生では引き継がない。開いた後に変わっても (録画を終えたなど)、経路は変えない。
 // 回線のための上限は、どの画面でも引き継ぐ。
 // audioOnly は、回線のために音声だけ (kyusu の映像を送らない画質) まで下げてよいか。ライブを流している間だけ。
-// autoDecode は、「自動」でブラウザの中でデコードする経路を選ぶか (#2164)。ライブ視聴だけ。この経路は等速だけなので、
-// 録画などの再生では選ばない。
+// autoDecode は、「自動」でブラウザの中でデコードする経路を選ぶか (#2164)。ライブ視聴だけ。
 export function usePlaybackRoute(
   transcoding: Transcoding,
   format: VideoFormat,

@@ -8,26 +8,40 @@ import {
   saveLiveBufferFloor,
   type LiveBufferStatus,
 } from './liveBuffer';
+import type { PlayerMedia } from './playerMedia';
 import type { VideoLag } from './useVideoLag';
 import { browserStorage } from './volume';
 
 // ライブの低遅延モード (#495、#1514、設計書 7.2、7.3)。貯める量 (目標量) を、止まり方と届き方から決め、
-// 再生の速さで寄せて、放送からの遅れを小さくする。決める部分は liveBuffer.ts にあり、ここは video の要素を読んで渡す。
+// 再生の速さで寄せて、放送からの遅れを小さくする。決める部分は liveBuffer.ts にあり、ここは再生しているもの (PlayerMedia) を
+// 読んで渡す。ブラウザの中で変換する経路と、デコードする経路 (#2884) で使う。
 // 端末ごとに選び、既定では切る。
 
 // catchUpRate は、溜まりすぎのときに速める再生の速さ。kyusu の経路でも、hls.js が追いつく速さの上限に使う。
 export const catchUpRate = defaultLiveBufferParams.speedUpRate;
 
 // liveLag は、video の、読み込んだ映像の末尾と今の再生位置との差 (秒) を返す。まだ読み込んでいなければ 0。
-export function liveLag(video: Pick<HTMLVideoElement, 'buffered' | 'currentTime'>): number {
+export function liveLag(video: Pick<PlayerMedia, 'buffered' | 'currentTime'>): number {
   return Math.max(bufferedTail(video) - video.currentTime, 0);
 }
 
 // bufferedTail は、読み込んだ映像の末尾。まだ読み込んでいなければ 0。
-function bufferedTail(video: Pick<HTMLVideoElement, 'buffered'>): number {
+function bufferedTail(video: Pick<PlayerMedia, 'buffered'>): number {
   const { buffered } = video;
 
   return buffered.length === 0 ? 0 : buffered.end(buffered.length - 1);
+}
+
+// seekVideo は、<video> の再生位置を time (秒) へ動かす。<video> を持たない経路では何もしない。
+function seekVideo(media: PlayerMedia, time: number): void {
+  if (media.video !== null) {
+    media.video.currentTime = time;
+  }
+}
+
+// resetRate は、再生の速さを等速に戻す。
+function resetRate(media: PlayerMedia): void {
+  media.playbackRate = 1;
 }
 
 // LiveCatchUp は、再生の情報に出す制御の様子と、保存した下限を破棄する操作。
@@ -38,17 +52,24 @@ export type LiveCatchUp = {
   forgetFloor(): void;
 };
 
-// useLiveCatchUp は、enabled の間、video のバッファを計測して目標量を決め、再生の速さで寄せる。
-// 制御 (目標量と下限) は、画面を開いている間は、画質を変えたり、つなぎ直したりして video が変わっても引き継ぐ。
+// useLiveCatchUp は、enabled の間、media のバッファを計測して目標量を決め、再生の速さで寄せる。
+// 制御 (目標量と下限) は、画面を開いている間は、画質を変えたり、つなぎ直したりして media が変わっても引き継ぐ。
+// jump は、溜まりすぎたときに、time (秒) の位置へ飛ぶ。省くと、<video> の再生位置を動かす。デコードの経路は
+// シークできないので、放送の今から読み直す関数を渡す。
 // pictureInPicture は、別のウィンドウに出しているか。出している間は、タブが隠れても見えているとみなす。
 // videoLag は、映像だけの遅れの制御 (#1513)。映像だけ遅れている間は速めず、自分で飛び直して起きた詰まりは数えない。
 export function useLiveCatchUp(
-  video: HTMLVideoElement | null,
+  video: PlayerMedia | null,
   enabled: boolean,
   {
     pictureInPicture,
     videoLag,
-  }: { pictureInPicture: boolean; videoLag?: Pick<VideoLag, 'speedUpAllowed' | 'excusesStall'> },
+    jump,
+  }: {
+    pictureInPicture: boolean;
+    videoLag?: Pick<VideoLag, 'speedUpAllowed' | 'excusesStall'>;
+    jump?: (time: number) => void;
+  },
 ): LiveCatchUp {
   const [controller] = useState(() =>
     createLiveBufferController({
@@ -62,6 +83,13 @@ export function useLiveCatchUp(
   const inPictureInPicture = useEffectEvent(() => pictureInPicture);
   const speedUpAllowed = useEffectEvent(() => videoLag?.speedUpAllowed() ?? true);
   const excusesStall = useEffectEvent(() => videoLag?.excusesStall() ?? false);
+  const jumpTo = useEffectEvent((media: PlayerMedia, time: number) => {
+    if (jump === undefined) {
+      seekVideo(media, time);
+    } else {
+      jump(time);
+    }
+  });
   // 出し入れしたら、前の到着時刻を忘れる。隠れたタブで戻したときに、絞られた間隔を数えないため。
   useEffect(() => {
     controller.forgetArrival();
@@ -79,7 +107,7 @@ export function useLiveCatchUp(
     const visible = () =>
       document.visibilityState === 'visible' ||
       inPictureInPicture() ||
-      document.pictureInPictureElement === video;
+      (video.video !== null && document.pictureInPictureElement === video.video);
     // counting は、届く間隔を数えるか。隠れたタブは、届き方も描き方も絞られ、間隔が長く見えるので数えない。
     const counting = () => !video.paused && !video.seeking && visible();
     // 新しい video は、MediaSource を作り直したものなので、直後の詰まりは数えない。
@@ -125,7 +153,7 @@ export function useLiveCatchUp(
         speedUpAllowed: speedUpAllowed(),
       });
       if (decision.jump) {
-        video.currentTime = Math.max(bufferedTail(video) - controller.target, video.currentTime);
+        jumpTo(video, Math.max(bufferedTail(video) - controller.target, video.currentTime));
         controller.selfInflicted(now);
         video.playbackRate = 1;
 
@@ -137,14 +165,14 @@ export function useLiveCatchUp(
     }, params.tickMs);
 
     // 映ったフレームごとにも、バッファを記録する。束が届く直前の低い所を捉えるため。
+    // フレームごとの呼び返しを持たない経路 (デコードの経路) は、上の間隔ごとの記録だけで数える。
     let frameRequest: number | null = null;
+    const { requestVideoFrameCallback, cancelVideoFrameCallback } = video;
     const onFrame = () => {
       observe(performance.now());
-      frameRequest = video.requestVideoFrameCallback(onFrame);
+      frameRequest = requestVideoFrameCallback?.(onFrame) ?? null;
     };
-    if ('requestVideoFrameCallback' in video) {
-      frameRequest = video.requestVideoFrameCallback(onFrame);
-    }
+    frameRequest = requestVideoFrameCallback?.(onFrame) ?? null;
 
     // 止まったら、待たずに目標量を決め直す。一時停止とシークで止まったのは数えない。
     // 映像だけの遅れを直そうと自分で飛び直して起きた詰まりも数えない。数えると、遅れを直すたびに目標量が増える。
@@ -168,7 +196,7 @@ export function useLiveCatchUp(
     return () => {
       window.clearInterval(timer);
       if (frameRequest !== null) {
-        video.cancelVideoFrameCallback(frameRequest);
+        cancelVideoFrameCallback?.(frameRequest);
       }
       video.removeEventListener('waiting', onWaiting);
       video.removeEventListener('pause', onPause);
@@ -185,10 +213,9 @@ export function useLiveCatchUp(
       controller.forgetFloor(now);
       if (video !== null && enabled) {
         // 前の経路の値のまま遅れているのを解くため、放送の今へ戻す。
-        // oxlint-disable-next-line react/immutability -- DOM の要素は書き換えて使うもので、effect や操作の処理の中で書き換えているため (#2626)
-        video.currentTime = Math.max(bufferedTail(video) - controller.target, video.currentTime);
+        jumpTo(video, Math.max(bufferedTail(video) - controller.target, video.currentTime));
         controller.selfInflicted(now);
-        video.playbackRate = 1;
+        resetRate(video);
       }
     },
   };

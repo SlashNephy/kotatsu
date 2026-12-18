@@ -316,7 +316,8 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   const [seeking, setSeeking] = useState<number | null>(null);
   // 低遅延モードなら、貯める量を止まり方と届き方から決め、再生の速さで寄せて、放送からの遅れを小さくする (#495、#1514)。
   const [lowLatency] = useLowLatency();
-  // kyusu の経路は、hls.js が追いつくので、ブラウザ内で変換する経路でだけ、再生の速さを変える。バッファを再生している間は追いつかない。
+  // kyusu の経路は、hls.js が追いつくので、ブラウザ内で変換する経路とデコードする経路でだけ、再生の速さを変える (#2884)。
+  // バッファを再生している間は追いつかない。
   // 映像だけの遅れを飛び直しで修正し、デコードが追いつかなければ、画質が「自動」の間は段階を下げる (#1513)。
   // 段階を下げるのは、ライブを流している間だけ。バッファの再生でも飛び直しはする。
   if (chasing !== timeshift.behind) {
@@ -347,11 +348,16 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       pictureInPicture: pip.container !== null,
     },
   );
-  // ライブの追いつきは、<video> の経路のための処理なので、<video> を渡す (playerMedia.ts の先頭)。
+  // ライブの追いつきは、ブラウザの中で変換する経路と、デコードする経路 (#2884) で行う。デコードの経路はシークできないので、
+  // 溜まりすぎたら、放送の今から読み直す。
   const liveCatchUp = useLiveCatchUp(
-    media?.video ?? null,
-    lowLatency && route.kind === 'convert' && !timeshift.behind,
-    { pictureInPicture: pip.container !== null, videoLag: adaptive.videoLag },
+    media,
+    lowLatency && (route.kind === 'convert' || route.kind === 'decode') && !timeshift.behind,
+    {
+      pictureInPicture: pip.container !== null,
+      videoLag: adaptive.videoLag,
+      ...(route.kind === 'decode' ? { jump: () => reload() } : {}),
+    },
   );
   // session は、つなぎ直すたびに増やし、URL を変えて読み直させる。
   const [session, setSession] = useState(0);

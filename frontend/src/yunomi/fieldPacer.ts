@@ -52,7 +52,8 @@ export class FieldPacer {
 
   // onVsync は、画面が切り替わった時刻 time (performance の時刻、ミリ秒) を受け取り、次の切り替わりに映す PTS を返す。
   // clock は、performance の時刻の PTS を返す (まだ時計がなければ null)。間隔を保持するまでと、時計がないときは null を返す。
-  onVsync(time: number, clock: (perf: number) => number | null): number | null {
+  // rate は、再生の速さ。切り替わりごとに、間隔 × 速さの分だけ PTS を進める (#2884)。
+  onVsync(time: number, clock: (perf: number) => number | null, rate = 1): number | null {
     let steps = 1;
     if (this.last !== null) {
       const gap = time - this.last;
@@ -77,7 +78,7 @@ export class FieldPacer {
 
       return now;
     }
-    const stepped = this.pts + steps * this.interval * ticksPerMs;
+    const stepped = this.pts + steps * this.interval * ticksPerMs * rate;
     const diff = now - stepped;
     if (Math.abs(diff) <= this.params.snapRange) {
       this.pts = stepped + diff * this.params.ptsBlend;

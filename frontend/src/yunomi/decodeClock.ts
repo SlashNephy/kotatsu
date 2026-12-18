@@ -20,40 +20,49 @@ export const defaultDecodeClockParams: DecodeClockParams = {
   blend: 0.1,
 };
 
-// DecodeClock は、届いた組で合わせた時計。
+// DecodeClock は、届いた組で合わせた時計。再生の速さ (rate) の分だけ、PTS を performance の時刻より速く進める (#2884)。
 export class DecodeClock {
-  // offset は、PTS − performance の時刻 (PTS の単位)。まだ組が届いていなければ null。
-  private offset: number | null = null;
+  // anchor は、合わせた時計の起点 (PTS と performance の時刻) と速さ。まだ組が届いていなければ null。
+  private anchor: { pts: number; perf: number; rate: number } | null = null;
   // resyncs は、合わせ直した回数。
   resyncs = 0;
 
   constructor(private readonly params: DecodeClockParams = defaultDecodeClockParams) {}
 
-  // observe は、メインスレッドから届いた組で合わせる。
-  observe(pts: number, perf: number): void {
-    const offset = pts - perf * ticksPerMs;
-    if (this.offset === null) {
-      this.offset = offset;
+  // observe は、メインスレッドから届いた組で合わせる。rate は、その組を送ったときの再生の速さ。速さが変わったら、合わせ直す。
+  observe(pts: number, perf: number, rate = 1): void {
+    if (this.anchor === null || this.anchor.rate !== rate) {
+      this.anchor = { pts, perf, rate };
 
       return;
     }
-    const diff = offset - this.offset;
+    const predicted = this.ptsOf(this.anchor, perf);
+    const diff = pts - predicted;
     if (Math.abs(diff) > this.params.resync) {
-      this.offset = offset;
+      this.anchor = { pts, perf, rate };
       this.resyncs += 1;
 
       return;
     }
-    this.offset += diff * this.params.blend;
+    this.anchor = { pts: predicted + diff * this.params.blend, perf, rate };
   }
 
   // at は、performance の時刻 perf の PTS を返す。まだ組が届いていなければ null。
   at(perf: number): number | null {
-    return this.offset === null ? null : this.offset + perf * ticksPerMs;
+    return this.anchor === null ? null : this.ptsOf(this.anchor, perf);
+  }
+
+  // rate は、今の再生の速さ。まだ組が届いていなければ 1。
+  get rate(): number {
+    return this.anchor?.rate ?? 1;
   }
 
   // reset は、合わせた時計を忘れる。選局したときと、止めたときに呼ぶ。
   reset(): void {
-    this.offset = null;
+    this.anchor = null;
+  }
+
+  private ptsOf(anchor: { pts: number; perf: number; rate: number }, perf: number): number {
+    return anchor.pts + (perf - anchor.perf) * ticksPerMs * anchor.rate;
   }
 }

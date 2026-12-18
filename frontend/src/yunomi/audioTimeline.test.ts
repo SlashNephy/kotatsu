@@ -73,4 +73,39 @@ describe('AudioTimeline', () => {
     timeline.truncate(10 * chunk);
     expect(timeline.bufferedUntil).toBe(chunk / 2 + chunk);
   });
+  test('速さを変えた音は、その位置から新しい区間で、速さの分だけ短く鳴らす (#2884)', () => {
+    const timeline = new AudioTimeline({ lead: 0.1 });
+    timeline.schedule(0, chunk, 0);
+    // 2 倍の音は、PTS で chunk の長さを、半分の時間で鳴らす。
+    const fast = timeline.schedule(chunk, chunk, 0.01, 2);
+
+    expect(fast).toEqual({ when: 0.1 + chunkSeconds, offset: 0 });
+    expect(timeline.rateAt(0.1 + chunkSeconds + 0.001)).toBe(2);
+    expect(timeline.ptsAt(0.1 + chunkSeconds + chunkSeconds / 2)).toBeCloseTo(2 * chunk);
+    const next = timeline.schedule(2 * chunk, chunk, 0.02, 2);
+    expect(next?.when).toBeCloseTo(0.1 + chunkSeconds + chunkSeconds / 2);
+    // 速さを変える前の区間も、そのまま答える。
+    expect(timeline.ptsAt(0.1 + chunkSeconds / 2)).toBeCloseTo(chunk / 2);
+    expect(timeline.rateAt(0.1)).toBe(1);
+  });
+
+  test('速さを変えるために縮めたら、縮めた位置から新しい速さで続ける', () => {
+    const timeline = new AudioTimeline({ lead: 0.1 });
+    timeline.schedule(0, chunk, 0);
+    timeline.schedule(chunk, chunk, 0);
+    timeline.truncate(chunk);
+    const slow = timeline.schedule(chunk, chunk, 0.01, 0.5);
+
+    expect(slow?.when).toBeCloseTo(0.1 + chunkSeconds);
+    expect(timeline.timeAt(2 * chunk)).toBeCloseTo(0.1 + chunkSeconds + 2 * chunkSeconds);
+    expect(timeline.bufferedUntil).toBe(2 * chunk);
+  });
+
+  test('重なる音を切り落とす量は、鳴らす音の秒数で返す', () => {
+    const timeline = new AudioTimeline({ lead: 0.1 });
+    timeline.schedule(0, chunk, 0, 2);
+    const overlap = timeline.schedule(chunk - 900, chunk, 0.01, 2);
+
+    expect(overlap?.offset).toBeCloseTo(0.01 / 2);
+  });
 });
