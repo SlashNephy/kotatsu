@@ -130,11 +130,12 @@ type Props = {
   media: PlayerMedia | null;
   // quality は、今の経路を表す画質の名前。
   quality: string | null;
-  // kind は、再生している経路。ブラウザ内での変換 (convert) か、kyusu の HLS (kyusu) か。
-  kind: 'convert' | 'kyusu' | null;
+  // kind は、再生している経路。ブラウザ内での変換 (convert) か、ブラウザの中でのデコード (decode) か、kyusu の HLS (kyusu) か。
+  // decode は、変換の経路と同じく、届いた TS から数えた様子を出す。
+  kind: 'convert' | 'decode' | 'kyusu' | null;
   // audios は、EPG から読んだ番組の音声。分からなければ null。
   audios: ReadonlyArray<StreamAudio> | null;
-  // average は、ブラウザ内での変換で、届いた TS から計測せずに出す平均のビットレート (bps)。録画とタイムシフトのバッファの
+  // average は、ブラウザ内での変換とデコードで、届いた TS から計測せずに出す平均のビットレート (bps)。録画とタイムシフトのバッファの
   // 再生では、プレイヤーが変換よりずっと先まで読むので、読んだバイト数からは測れない。分からなければ null。
   // 渡さなければ (ライブ)、届いた TS から計測する。
   average?: number | null;
@@ -159,7 +160,7 @@ type Props = {
   // liveCatchUp は、ライブの低遅延モードの制御 (#1514)。渡せば、目標量と保存した下限などを出し、下限を破棄するボタンを出す。
   liveCatchUp?: LiveCatchUp;
   // videoLag は、映像だけの遅れの制御 (#1513)。渡せば、計測した遅れと飛び直した回数を出す。
-  videoLag?: VideoLag;
+  videoLag?: Pick<VideoLag, 'status'>;
   // network は、回線の側の判定 (#1513)。渡せば、受け取りの速さと足りない兆候、プローブのデータの速さを出す。
   network?: Pick<NetworkQuality, 'status'>;
   // height は、枠の高さ。CSS の長さで渡す。
@@ -309,11 +310,13 @@ export function StreamInfo({
             scrambled: Number(counted.scrambled),
           }
         : (snapshot?.transport ?? null);
-  const transportShown = kind === 'convert' || recordedTransport !== undefined || counted !== null;
+  // browserTs は、ブラウザが TS を受け取って、読んだ量と異常の数を数える経路か。
+  const browserTs = kind === 'convert' || kind === 'decode';
+  const transportShown = browserTs || recordedTransport !== undefined || counted !== null;
   // averaged は、計測した値でなく平均を出すかどうか。
-  const averaged = kind === 'convert' && average !== undefined;
+  const averaged = browserTs && average !== undefined;
   const rate = averaged ? average : (snapshot?.rate ?? null);
-  const fps = shownFrameRate(kind === 'convert' ? source : null, snapshot?.fps ?? null);
+  const fps = shownFrameRate(browserTs ? source : null, snapshot?.fps ?? null);
   // sourceLabel は、再生の情報の「放送の映像」に出す文。フレームを補間しているときは、そう添える (#1655)。
   const sourceLabel = (source: SourcePicture) => {
     const label = source.film
@@ -440,13 +443,13 @@ export function StreamInfo({
         <dl className={classes.list}>
           <dt>{t('player.stats.quality')}</dt>
           <dd>{quality ?? '-'}</dd>
-          {kind === 'convert' && (
+          {browserTs && (
             <>
               <dt>{t('player.streamInfo.source')}</dt>
               <dd>{source === null ? '-' : sourceLabel(source)}</dd>
             </>
           )}
-          {/* 放送からの遅れは、ブラウザの中で変換する経路で、tenban から放送の時計が届いたときだけ出す (#1515)。 */}
+          {/* 放送からの遅れは、ブラウザが TS を受け取る経路 (変換とデコード) で、tenban から放送の時計が届いたときだけ出す (#1515)。 */}
           {snapshot?.delay != null && (
             <>
               <dt>{t('player.streamInfo.broadcastDelay')}</dt>

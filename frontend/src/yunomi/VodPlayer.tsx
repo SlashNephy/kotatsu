@@ -74,6 +74,7 @@ import { replayBackSeconds, replayRate, replaying, useReplaySlowly } from './rep
 import { hlsURL, type Transcoding, type VideoFormat, vodDataBroadcastURL } from './route';
 import { SeekBar } from './SeekBar';
 import type { SeekBand } from './seekHover';
+import { decodeVideoLag } from './decodeReading';
 import { StreamInfo, type StreamAudio, useStreamMeter } from './StreamInfo';
 import { browserStorage } from './volume';
 import { TsPlayer } from './TsPlayer';
@@ -867,6 +868,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
           onError={timeline.onError}
           onState={timeline.onConvertState}
           onFallback={adaptive.decodeFallback}
+          onReading={streamMeter.onReading}
           onResume={() => restartAt(positionRef.current)}
           onAudio={audio.onAudio}
           audio={audio.playerAudio}
@@ -1036,12 +1038,12 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
                 label: t('player.streamInfo.tab'),
                 content: (
                   <StreamInfo
-                    videoLag={adaptive.videoLag}
+                    videoLag={route.kind === 'decode' ? decodeVideoLag(media) : adaptive.videoLag}
                     network={adaptive.network}
                     meter={streamMeter.meter}
                     media={media}
                     quality={playback.current}
-                    kind={route.kind === 'convert' || route.kind === 'kyusu' ? route.kind : null}
+                    kind={route.kind === 'unavailable' ? null : route.kind}
                     audios={source.audios}
                     {...source.streamInfo}
                     height={watchCommentsHeight}

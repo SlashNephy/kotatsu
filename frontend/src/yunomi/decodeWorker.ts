@@ -19,6 +19,8 @@ import { openBuiltinVideo, openFFmpegVideo, type VideoDecoder } from './decodeVi
 import type {
   DecodeAudioStream,
   DecodeDisplay,
+  DecodeLagStats,
+  DecodePictureStats,
   DecodeStats,
   FromDecodeWorker,
   ToDecodeWorker,
@@ -154,6 +156,12 @@ type Loading = {
   telecine: Telecine;
   // shownUntil は、最後に描いたフレームの終わりの PTS。映すフレームが時計からどれだけ遅れたかを出すのに使う。
   shownUntil: number | null;
+  // picture は、最後にデコードしたフレームの、符号化された大きさと走査の方式。再生の情報に出す。
+  picture: { width: number; height: number; interlaced: boolean } | null;
+  // interpolating は、最後に映したときに、フレームの間を補間していたか。
+  interpolating: boolean;
+  // lag は、映像だけの遅れの様子。再生の情報に出す。
+  lag: DecodeLagStats;
   // droppedSeen は、判定へ渡し終えた、映さずに破棄したフレームの数。
   droppedSeen: number;
   // drained は、先読みが上限を超えて読むのを待っている間の、待ちを解く関数。待っていなければ null。
@@ -387,6 +395,9 @@ function load(load: number, url: string, serviceId: number | null): void {
     nextPts: null,
     telecine: newTelecine(),
     shownUntil: null,
+    picture: null,
+    interpolating: false,
+    lag: { lag: null, maxLag: 0, jumps: 0 },
     droppedSeen: 0,
     drained: null,
     eof: false,
@@ -789,6 +800,7 @@ function receivePictures(current: Loading): void {
     }
     current.nextPts = pts + (telecine.duration ?? 3003);
     const displayWidth = Math.round(width * frame.sampleAspectRatio);
+    current.picture = { width, height, interlaced };
     target.matrix =
       bt601Matrices.has(matrixCoefficients) ||
       (matrixCoefficients === matrixUnspecified && height < 720)
@@ -1112,7 +1124,10 @@ function onVsync(time: number): void {
   }
   const choice = engine.queue.choose(target);
   if (current.shownUntil !== null) {
-    judge.onLag(Math.max(0, target - current.shownUntil) / 90);
+    const lagMs = Math.max(0, target - current.shownUntil) / 90;
+    judge.onLag(lagMs);
+    current.lag.lag = lagMs / 1_000;
+    current.lag.maxLag = Math.max(current.lag.maxLag, current.lag.lag);
   }
   if (choice === null) {
     return;
@@ -1123,11 +1138,15 @@ function onVsync(time: number): void {
     (choice.picture.slot.film ? ((current.telecine.duration ?? 3003) * 5) / 4 : hold);
   const request = requestOf(engine, choice.picture, choice.parity);
   request.previous = engine.queue.previous?.slot.top.slot ?? null;
+  // 画面の書き換えごとに描き直すので、新しいフィールドかフレームを映したときと、補間したフレームを描いたときだけ数える。
+  // 数えた数は、再生の情報のフレームレートになる。
+  const fresh = lastDrawn === null || !sameShown(lastDrawn, request);
   const interpolated = interpolate(engine, choice.picture, request, target);
   if (interpolated === 'fallback') {
     draw(engine, choice.picture.slot, request);
   }
-  if (interpolated !== 'skipped') {
+  current.interpolating = interpolated !== 'fallback';
+  if (interpolated === 'drawn' || (interpolated === 'fallback' && fresh)) {
     presented += 1;
   }
   if (!current.presented) {
@@ -1145,6 +1164,16 @@ function present(current: Loading, pts: number): void {
   draw(engine, choice.picture.slot, requestOf(engine, choice.picture, choice.parity));
   current.presented = true;
   post({ type: 'presented', load: current.load });
+}
+
+// sameShown は、2 つの描く求めが、同じフレームの同じフィールドを映すか。フィールドごとに映すのは、組み直していない
+// インタレースのフレームだけなので、それ以外ではフィールドの違いを見ない。
+function sameShown(a: DrawRequest, b: DrawRequest): boolean {
+  return (
+    a.slot === b.slot &&
+    a.bottom === b.bottom &&
+    (!b.interlaced || b.bottom !== null || a.parity === b.parity)
+  );
 }
 
 // requestOf は、待ち行列のフレーム picture のフィールド parity を描く求めを返す。前のフレームは比較に使わない。
@@ -1301,7 +1330,8 @@ function setVisible(next: boolean): void {
 
     return;
   }
-  // 見えたら、最新の I フレームからデコードし直す。
+  // 見えたら、最新の I フレームからデコードし直す。再生の情報には、飛び直しとして数える。
+  current.lag.jumps += 1;
   engine.video.reset();
   const keyframe = current.video.findLastIndex((item) => item.keyframe);
   if (keyframe > 0) {
@@ -1337,8 +1367,31 @@ function sendStats(current: Loading): void {
     dropped: engine.queue.dropped,
     bytesRead: current.bytesRead,
     skippingB: judge.skippingB,
+    picture: pictureStats(current, engine),
+    lag: { ...current.lag },
   };
   post({ type: 'stats', load: current.load, stats });
+}
+
+// pictureStats は、映している放送の映像と、描き方の様子を返す。まだデコードしていなければ null。
+function pictureStats(current: Loading, target: Engine): DecodePictureStats | null {
+  if (current.picture === null) {
+    return null;
+  }
+  const { upscaler } = target;
+  // 拡大は、設定で入れていて、upscaler で描いている間だけ。作れなかったり失敗したりしたら、output は null になる。
+  const scaling = display.superResolution && usesUpscaler(target);
+  const upscaled = scaling ? upscaler.output() : null;
+
+  return {
+    ...current.picture,
+    film: current.telecine.detector.phase !== null,
+    interpolated: current.interpolating,
+    upscaled,
+    anime4K: upscaled !== null && upscaler.anime4k(),
+    notUpscaled: scaling && upscaled === null ? upscaler.shown() : null,
+    hdr: upscaler.hdr(),
+  };
 }
 
 // judgeTick は、判定に今の様子を渡し、B フレームを省くかを切り替え、間に合わなければメインスレッドへ通知する。

@@ -66,14 +66,42 @@ export type DecodeAudioStream = { pid: number; componentTag: number | null; dual
 export type DecodeStats = {
   // decodeMs は、直近の 1 フレームのデコードの時間の分位 (中央値と 95 パーセンタイル)。
   decodeMs: { median: number; p95: number } | null;
-  // presented は、映したフィールドの数の累計、dropped は、映さずに破棄したフレームの数の累計。
+  // presented は、新しく映したフィールドとフレーム (補間したフレームを含む) の数の累計。同じものを描き直した分は数えない。
+  // dropped は、映さずに破棄したフレームの数の累計。
   presented: number;
   dropped: number;
   // bytesRead は、読んだ TS のバイト数の累計。
   bytesRead: number;
   // skippingB は、間に合わないために B フレームのデコードを省いているか。
   skippingB: boolean;
+  // picture は、映している映像の様子 (再生の情報の「放送の映像」に出す)。まだデコードしていなければ null。
+  picture: DecodePictureStats | null;
+  // lag は、映像だけの遅れの様子 (#1513)。
+  lag: DecodeLagStats;
 };
+
+// DecodePictureStats は、映している放送の映像と、描き方の様子。
+export type DecodePictureStats = {
+  // width と height は、符号化された大きさ (地上波なら 1440×1080)。
+  width: number;
+  height: number;
+  interlaced: boolean;
+  // film は、2:3 プルダウンを見つけ、24p に組み直して映していること (#2276)。
+  film: boolean;
+  // interpolated は、フレームの間を補間して映していること (#2276)。
+  interpolated: boolean;
+  // upscaled は、拡大して描いている大きさ。拡大していなければ null。
+  upscaled: { width: number; height: number } | null;
+  // anime4K は、先に Anime4K で 2 倍にしてから拡大していること。
+  anime4K: boolean;
+  // notUpscaled は、拡大を入れているのに、映す大きさが元の大きさ以下なので拡大していないときの、映す大きさ (端末の画素)。
+  notUpscaled: { width: number; height: number } | null;
+  hdr: boolean;
+};
+
+// DecodeLagStats は、映すフレームが時計から遅れた様子。lag は最後に計測した遅れ (秒)、maxLag はこの読み込みでの最大、
+// jumps は、最新の I フレームまで飛んでデコードし直した回数。
+export type DecodeLagStats = { lag: number | null; maxLag: number; jumps: number };
 
 // FromDecodeWorker は、worker からメインスレッドへのメッセージ。
 export type FromDecodeWorker =
