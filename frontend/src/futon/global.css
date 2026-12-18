@@ -1,5 +1,16 @@
 /* futon の、アプリ全体に掛けるスタイル。Mantine のスタイルの後に読み込む。 */
 
+/* テーマを color-scheme に値で書く。Mantine は color-scheme を変数 (--mantine-color-scheme) で書くので、本番のビルドの lightningcss はどちらのテーマか読めない。 */
+/* lightningcss は light-dark() を、対応していないブラウザ向けに --lightningcss-light と --lightningcss-dark の変数に置き換える。 */
+/* lightningcss はこの 2 つの変数を値で書いた color-scheme からしか作らないので、ここで書かないと light-dark() の色が消える。 */
+:root[data-mantine-color-scheme='light'] {
+  color-scheme: light;
+}
+
+:root[data-mantine-color-scheme='dark'] {
+  color-scheme: dark;
+}
+
 body {
   /* 和文と欧文や数字の間に、ブラウザが自動で詰め物の空白を入れる。対応していないブラウザでは何も起きない。 */
   text-autospace: normal;
