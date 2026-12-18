@@ -1,7 +1,7 @@
 import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { createFailingEnvironment, renderRoute } from '../../../test/route';
+import { createDemoEnvironment, createFailingEnvironment, renderRoute } from '../../../test/route';
 import { Route } from './$recordingId';
 
 afterEach(() => {
@@ -33,5 +33,31 @@ describe('recordings PlayPage', () => {
 
     expect(screen.queryByText('読み込めませんでした。時間をおいてやり直してください')).toBeNull();
     expect(requested.some((variables) => variables.includes('Recording:2'))).toBe(true);
+  });
+
+  test('右の枠に番組表の見出しを出し、先頭で開く', { timeout: 20000 }, async () => {
+    // 録画の ID は、デモで録画済みの最初のもの。
+    let recordingId = '';
+    const environment = createDemoEnvironment((root) => {
+      const edges = (
+        root.recordings as (args: { first: number }) => { edges: { node: { id: string } }[] }
+      )({
+        first: 1,
+      }).edges;
+      recordingId = edges[0]!.node.id;
+
+      return {};
+    });
+    await renderRoute(
+      Route,
+      '/play/recording/$recordingId',
+      `/play/recording/${encodeURIComponent(recordingId)}`,
+      environment,
+    );
+
+    await screen.findByRole('radiogroup', { name: '右側に出す一覧' });
+    const guide = await screen.findByRole('radio', { name: '番組表' });
+
+    expect((guide as HTMLInputElement).checked).toBe(true);
   });
 });

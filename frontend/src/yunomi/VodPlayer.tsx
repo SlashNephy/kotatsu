@@ -89,6 +89,7 @@ import type { ResolvedStream } from './useSeekableStream';
 import { useVodTimeline } from './useVodTimeline';
 import { WatchDescription, WatchHeading, WatchLayout, watchCommentsHeight } from './WatchLayout';
 import { WatchPanel } from './WatchPanel';
+import { RecordingServiceGuide, type GuideRecording } from '../guide/RecordingServiceGuide';
 
 // 録画、タイムシフトのバッファ、ライブラリのファイルのように、位置を指定して読み直せる再生元を再生するプレイヤー (#2244)。
 // 画面は、再生元の情報と、使える機能を VodSource にまとめて渡すだけにする。使えない機能は、null を渡して入れない。
@@ -120,6 +121,8 @@ export type VodSource = {
   autoCaptionsControl?: AutoCaptionsControl | null;
   // menuItems は、見出しの横の三点のメニューに足す、再生元ごとの項目 (Menu.Item)。
   menuItems?: ReactNode;
+  // guide は、録画の局と放送の時間。渡されたときだけ、放送当時の同じ局の番組表のタブを足す。録画の再生だけが渡す。
+  guide?: (GuideRecording & { serviceId: string }) | null;
   artwork: string | null;
   // previewUrl は、シークバー用のプレビュー画像。なければ null。
   previewUrl: string | null;
@@ -969,11 +972,27 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
             />
           </>
         }
-        // 実況の過去ログのうち再生位置までに流れたもの (#489) と、字幕の履歴と再生の情報 (#828) を、見出しで切り替える。過去ログがなければ、コメントの一覧を出さない。
+        // 録画した局の放送当時の番組表と、実況の過去ログのうち再生位置までに流れたもの (#489)、字幕の履歴、再生の情報 (#828)、
+        // データ放送のリモコンを、見出しで切り替える。過去ログがなければ、コメントの一覧を出さない。
         panel={
           <WatchPanel
             label={t('player.sidePanel')}
             tabs={[
+              ...(source.guide == null
+                ? []
+                : [
+                    {
+                      value: 'guide',
+                      label: t('live.guide.tab'),
+                      content: (
+                        <RecordingServiceGuide
+                          serviceId={source.guide.serviceId}
+                          recording={source.guide}
+                          height={watchCommentsHeight}
+                        />
+                      ),
+                    },
+                  ]),
               ...(commentsShown && jikkyo.comments !== null
                 ? [
                     {

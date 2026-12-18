@@ -35,6 +35,30 @@ const startAt = '2026-11-11T00:00:00+09:00';
 // 画面はプレイヤー (VodPlayer) をまるごと描くので、CI のランナーでは 1 つのテストに 4〜5 秒かかり、
 // 既定の上限 (5 秒) を超えることがある。手元では 1 秒かからない。
 describe('timeshift PlayPage', { timeout: 15_000 }, () => {
+  test('右の枠に、録画の再生にある番組表の見出しを出さない', async () => {
+    const environment = createDemoEnvironment({
+      timeshiftProgram: () => ({
+        name: '番組',
+        startAt,
+        endAt: '2026-11-11T01:00:00+09:00',
+        playableFrom: startAt,
+        gaps: [],
+        streamUrl: '/stream.m2ts',
+        hlsUrl: '/stream.m3u8',
+        service: { id: 'Service:1', name: 'サービス', logoUrl: null, videoFormat: 'HD' },
+      }),
+    });
+    await renderRoute(
+      Route,
+      '/play/timeshift/$serviceId',
+      `/play/timeshift/Service:1?program=${encodeURIComponent(startAt)}`,
+      environment,
+    );
+
+    await screen.findByRole('radiogroup', { name: '右側に出す一覧' });
+    expect(screen.queryByRole('radio', { name: '番組表' })).toBeNull();
+  });
+
   test('スリープタイマーの時間が来たら、プレイヤーを閉じてライブ視聴の画面へ戻る (#1426)', async () => {
     const environment = createDemoEnvironment({
       timeshiftProgram: () => ({

@@ -16,6 +16,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -51,6 +52,52 @@ describe('LiveServiceGuide', () => {
     fireEvent.click(first!);
 
     expect(await screen.findByRole('dialog', { name: '番組の詳細' })).toBeTruthy();
+  });
+
+  test('録画のある番組には、録画のマークを付ける', async () => {
+    type GuideRow = { programs: { id: string }[] };
+    type GuideResolver = (args: object) => GuideRow[];
+    // 放送中の番組だけ、録画したことにする。
+    const environment = createDemoEnvironment(
+      (root) => ({
+        guide: (args: object) =>
+          (root.guide as GuideResolver)(args).map((row) => ({
+            ...row,
+            programs: row.programs.map((program) =>
+              program.id === airing.id ? { ...program, recorded: true } : program,
+            ),
+          })),
+      }),
+      { now },
+    );
+    await renderWithRouter(
+      <LiveServiceGuide serviceId={airing.service.id} height={400} />,
+      environment,
+    );
+
+    const items = await screen.findAllByRole('button');
+    expect(within(items[0]!).getByRole('img', { name: '録画あり' })).toBeTruthy();
+    expect(within(items[1]!).queryByRole('img', { name: '録画あり' })).toBeNull();
+  });
+
+  test('開いたとき、放送中の番組が枠の中央に来るよう、枠のスクロールだけを動かす', async () => {
+    // jsdom はレイアウトを計算しないので、行の位置と枠の高さは決めた値を返す。
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(500);
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(40);
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(400);
+    const setScrollTop = vi.spyOn(Element.prototype, 'scrollTop', 'set');
+    const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView');
+    await renderWithRouter(
+      <LiveServiceGuide serviceId={airing.service.id} height={400} />,
+      createDemoEnvironment({}, { now }),
+    );
+
+    await screen.findAllByRole('button');
+
+    // 500 - (400 - 40) / 2。ページのスクロールを動かす scrollIntoView は呼ばない。
+    expect(setScrollTop).toHaveBeenCalledTimes(1);
+    expect(setScrollTop).toHaveBeenCalledWith(320);
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 });
 
