@@ -181,3 +181,21 @@ export function lowerDecodeCap(height: number): void {
 export function resetDecodeCapForTest(): void {
   decodeCap = null;
 }
+
+// decodeAbandoned は、ブラウザの中でデコードする経路が間に合わず、ほかの経路へ移したか (#2164)。端末の重さは選局し直しても
+// 変わらないので、デコードの上限と同じく、タブの中で持つ。画面ごとに持つと、「自動」でこの経路を選ぶ端末では、選局するたびに
+// この経路で始め、間に合わずに映像が止まる。読み込み直すと破棄する。
+let decodeAbandoned = false;
+
+export function loadDecodeAbandoned(): boolean {
+  return decodeAbandoned;
+}
+
+export function abandonDecodeInTab(): void {
+  decodeAbandoned = true;
+}
+
+// resetDecodeAbandonedForTest は、テストの間で破棄する。
+export function resetDecodeAbandonedForTest(): void {
+  decodeAbandoned = false;
+}

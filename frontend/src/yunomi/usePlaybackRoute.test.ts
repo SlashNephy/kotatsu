@@ -1,7 +1,11 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { resetDecodeCapForTest, resetNetworkCapForTest } from './autoQuality';
+import {
+  resetDecodeAbandonedForTest,
+  resetDecodeCapForTest,
+  resetNetworkCapForTest,
+} from './autoQuality';
 import type { Capabilities, Preset, Transcoding } from './route';
 import { usePlaybackRoute } from './usePlaybackRoute';
 
@@ -22,6 +26,7 @@ beforeEach(() => {
   localStorage.clear();
   resetDecodeCapForTest();
   resetNetworkCapForTest();
+  resetDecodeAbandonedForTest();
   capabilities.value = { convert: true, hls: true, hevc: true, hevcUhd: false, decode: true };
 });
 afterEach(() => {
@@ -54,6 +59,38 @@ describe('「自動」でブラウザの中でデコードする経路を選ぶ 
     expect(result.current.route).toEqual({ kind: 'convert' });
     expect(result.current.choices).not.toContain('decoded');
     expect(result.current.automatic).toBe(true);
+  });
+
+  test('デコードをやめたら、選局し直した画面でもデコードで始めない', () => {
+    const first = renderHook(() => usePlaybackRoute(transcoding, 'HD'));
+    act(() => {
+      first.result.current.abandonDecode();
+    });
+    first.unmount();
+
+    const { result } = renderHook(() => usePlaybackRoute(transcoding, 'HD'));
+
+    expect(result.current.route).toEqual({ kind: 'convert' });
+    expect(result.current.choices).not.toContain('decoded');
+  });
+
+  test('移す先の経路が無ければ、デコードをやめない', () => {
+    capabilities.value = { convert: false, hls: true, hevc: false, hevcUhd: false, decode: true };
+    const { result } = renderHook(() => usePlaybackRoute({ available: false, presets: [] }, 'HD'));
+
+    act(() => {
+      expect(result.current.abandonDecode()).toBe(false);
+    });
+
+    expect(result.current.route).toEqual({ kind: 'decode' });
+  });
+
+  test('手で変換を選んでいれば、段階のテーブルのオリジナルも変換にする', () => {
+    localStorage.setItem('kotatsu.player.quality', 'original');
+    const { result } = renderHook(() => usePlaybackRoute(transcoding, 'HD'));
+
+    expect(result.current.networkLadder[0]?.name).toBe('original');
+    expect(result.current.lowerAvailable).toBe(true);
   });
 
   test('回線のために下げてから上げ戻すと、デコードの経路に戻る', () => {
