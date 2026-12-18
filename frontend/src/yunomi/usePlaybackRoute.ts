@@ -37,15 +37,10 @@ import { browserStorage } from './volume';
 // タイムシフト) でだけ引き継ぎ、録画を終えた録画の再生では引き継がない。開いた後に変わっても (録画を終えたなど)、経路は変えない。
 // 回線のための上限は、どの画面でも引き継ぐ。
 // audioOnly は、回線のために音声だけ (kyusu の映像を送らない画質) まで下げてよいか。ライブを流している間だけ。
-// autoDecode は、「自動」でブラウザの中でデコードする経路を選ぶか (#2164)。ライブ視聴だけ。
 export function usePlaybackRoute(
   transcoding: Transcoding,
   format: VideoFormat,
-  {
-    inheritCap = true,
-    audioOnly = false,
-    autoDecode = false,
-  }: { inheritCap?: boolean; audioOnly?: boolean; autoDecode?: boolean } = {},
+  { inheritCap = true, audioOnly = false }: { inheritCap?: boolean; audioOnly?: boolean } = {},
 ): {
   route: PlaybackRoute;
   // choices は、画質のメニューに出す選択肢。選べる画質が 2 つ以上あれば、先頭に「自動」を置く。
@@ -83,7 +78,7 @@ export function usePlaybackRoute(
   const [decodeAbandoned, setDecodeAbandoned] = useState(() => loadDecodeAbandoned());
   // ブラウザの中でデコードする経路 (#1516) は、どの視聴の画面でも選ばせ、使える端末では「自動」で選ぶ (#2164)。
   // 間に合わずに移したあとは選択肢から外すので、手で選んでいても「自動」で選ぶ経路 (ブラウザの中での変換) になる。
-  const options = { decode: !decodeAbandoned, autoDecode };
+  const options = { decode: !decodeAbandoned };
   const available = qualities(capabilities, transcoding, format, options);
   const base = chooseRoute(capabilities, transcoding, undefined, format, options);
   const manual =
