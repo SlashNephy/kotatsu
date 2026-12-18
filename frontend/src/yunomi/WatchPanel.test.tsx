@@ -1,12 +1,13 @@
 import { MantineProvider } from '@mantine/core';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { WatchPanel, type WatchPanelTab } from './WatchPanel';
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   localStorage.clear();
 });
 
@@ -98,6 +99,30 @@ describe('WatchPanel', () => {
     expect(screen.getByText('番組の行')).toBeDefined();
     rerender(panel([captions, guide, jikkyo]));
     expect(screen.getByText('コメント')).toBeDefined();
+  });
+
+  test('端末に保存できなくても、選んだ内容に切り替える', async () => {
+    render(panel([jikkyo, captions]));
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    // 並びの先頭は字幕なので、実況を選ぶ。
+    await userEvent.click(screen.getByText('実況'));
+    expect(screen.getByText('コメント')).toBeDefined();
+
+    // 保存できるようになったら、選んだ内容を保存する。
+    setItem.mockRestore();
+    await userEvent.click(screen.getByText('字幕'));
+    expect(localStorage.getItem('kotatsu.player.panelTab')).toBe('captions');
+  });
+
+  test('ほかのタブで選んだ内容に移る', () => {
+    render(panel([jikkyo, captions]));
+    act(() => {
+      localStorage.setItem('kotatsu.player.panelTab', 'captions');
+      window.dispatchEvent(new StorageEvent('storage', { key: 'kotatsu.player.panelTab' }));
+    });
+    expect(screen.getByText('字幕の行')).toBeDefined();
   });
 
   test('内容が 1 つなら、切り替えを出さず見出しだけにする', () => {
