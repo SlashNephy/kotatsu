@@ -90,16 +90,22 @@ uniform vec4 uThresholds;
 uniform mat3 uMatrix;
 out vec4 fragColor;
 
-float y(ivec2 p) { return texelFetch(uY, clamp(p, ivec2(0), ivec2(uSource) - 1), 0).r; }
-float py(ivec2 p) { return texelFetch(uPrevY, clamp(p, ivec2(0), ivec2(uSource) - 1), 0).r; }
+// gu は、描く画素の横の位置 (0〜1)。Y、U、V のテクスチャは線形で補間して読むので、画素の縦横比を掛けて横に引き伸ばすときは
+// (地上波は 1440 から 1920)、横に隣り合う 2 つの画素の間を補間した値になる。最も近い画素を取ると、横の 3 画素のうち
+// 1 画素を 2 回描くことになり、字の縁がぎざぎざになり、線の太さがそろわない。行は画素の中心を読むので、縦は補間しない
+// (フィールドの行を混ぜない)。横の位置は、読む画素によらず同じなので、引数の x は使わない。
+float gu;
+float rowOf(int row, float height) { return (float(clamp(row, 0, int(height) - 1)) + 0.5) / height; }
+float y(ivec2 p) { return texture(uY, vec2(gu, rowOf(p.y, uSource.y))).r; }
+float py(ivec2 p) { return texture(uPrevY, vec2(gu, rowOf(p.y, uSource.y))).r; }
 vec2 c(ivec2 p) {
-  ivec2 q = clamp(p, ivec2(0), ivec2(uSource) / 2 - 1);
-  return vec2(texelFetch(uU, q, 0).r, texelFetch(uV, q, 0).r);
+  vec2 at = vec2(gu, rowOf(p.y, floor(uSource.y / 2.0)));
+  return vec2(texture(uU, at).r, texture(uV, at).r);
 }
-float by(ivec2 p) { return texelFetch(uBottomY, clamp(p, ivec2(0), ivec2(uSource) - 1), 0).r; }
+float by(ivec2 p) { return texture(uBottomY, vec2(gu, rowOf(p.y, uSource.y))).r; }
 vec2 bc(ivec2 p) {
-  ivec2 q = clamp(p, ivec2(0), ivec2(uSource) / 2 - 1);
-  return vec2(texelFetch(uBottomU, q, 0).r, texelFetch(uBottomV, q, 0).r);
+  vec2 at = vec2(gu, rowOf(p.y, floor(uSource.y / 2.0)));
+  return vec2(texture(uBottomU, at).r, texture(uBottomV, at).r);
 }
 
 // keepAt は、このフィールドにない輝度の行 m で、もう片方のフィールドの値をそのまま使う度合いを返す。
@@ -117,10 +123,12 @@ float keepAt(ivec2 m) {
   return keep;
 }
 
-// pixel は、元の画像の横の位置 x、行 row の画素を、インタレースの解除と色の変換をした RGB で返す。
-vec3 pixel(int x, int row) {
-  ivec2 p = ivec2(x, row);
-  ivec2 q = ivec2(x / 2, row / 2);
+void main() {
+  // 描く先は行を下から数え、元の画像は上から数える。
+  vec2 uv = vec2(gl_FragCoord.x / uOutput.x, 1.0 - gl_FragCoord.y / uOutput.y);
+  gu = uv.x;
+  ivec2 p = ivec2(uv * uSource);
+  ivec2 q = ivec2(uv * uSource * 0.5);
   float luma;
   vec2 chroma;
   if (uWeave == 1) {
@@ -157,33 +165,7 @@ vec3 pixel(int x, int row) {
     (chroma.x - 128.0 / 255.0) * (255.0 / 224.0),
     (chroma.y - 128.0 / 255.0) * (255.0 / 224.0)
   );
-  return clamp(uMatrix * yuv, 0.0, 1.0);
-}
-
-void main() {
-  // 描く先は行を下から数え、元の画像は上から数える。
-  vec2 uv = vec2(gl_FragCoord.x / uOutput.x, 1.0 - gl_FragCoord.y / uOutput.y);
-  // 行は、描く先と元の画像で同じ数なので、そのまま取る (フィールドの行を混ぜないため)。
-  int row = int(uv.y * uSource.y);
-  // 横は、画素の縦横比を掛けて引き伸ばすので (地上波は 1440 から 1920)、横に隣り合う 2 つの画素の間を線形に補間する。
-  // 最も近い画素を取ると、横の 3 画素のうち 1 画素を 2 回描くことになり、字の縁がぎざぎざになり、線の太さがそろわない。
-  // 描く先と元の画像の幅が同じなら、補間しない (割って掛け直すと、浮動小数点の誤差で隣の画素が少し混ざる)。
-  if (uOutput.x == uSource.x) {
-    fragColor = vec4(pixel(int(gl_FragCoord.x), row), 1.0);
-    return;
-  }
-  float sx = uv.x * uSource.x - 0.5;
-  float x0 = floor(sx);
-  float f = sx - x0;
-  // 左右の端の外は、端の画素を使う。2 つの位置をそれぞれ収め、左の端の手前で右隣の画素を混ぜないようにする。
-  int last = int(uSource.x) - 1;
-  int left = clamp(int(x0), 0, last);
-  int right = clamp(int(x0) + 1, 0, last);
-  vec3 color = pixel(left, row);
-  if (f > 0.0 && right != left) {
-    color = mix(color, pixel(right, row), f);
-  }
-  fragColor = vec4(color, 1.0);
+  fragColor = vec4(clamp(uMatrix * yuv, 0.0, 1.0), 1.0);
 }`;
 
 // matrices は、YUV (Y、Cb、Cr) から RGB への変換。WebGL の mat3 はカラムごとに並べる。
@@ -682,8 +664,9 @@ function texture(gl: WebGL2RenderingContext, width: number, height: number): Web
   const target = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, target);
   gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, width, height);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  // 横に引き伸ばすときに隣り合う画素の間を補間するよう、線形で読む (シェーダーの gu)。行は画素の中心を読むので、縦は混ざらない。
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
