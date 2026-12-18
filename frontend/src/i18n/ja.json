@@ -1841,6 +1841,7 @@
     "seekValue": "{{position}} / {{duration}}",
     "live": "ライブ",
     "catchUp": "ライブに戻る",
+    "toLatest": "最新の位置へ移る",
     "mute": "ミュート",
     "unmute": "ミュート解除",
     "volume": "音量",

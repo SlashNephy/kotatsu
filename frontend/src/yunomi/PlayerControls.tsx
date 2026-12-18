@@ -342,7 +342,33 @@ export function VolumeControl({
 
 // PositionStatus は、録画とタイムシフトの操作バーの真ん中に出す、再生位置と、続けて出す長さと時刻 (rest)。
 // 狭くて入りきらないときも、再生位置は省かず、続きのほうを省く (#1572)。
-export function PositionStatus({ position, rest }: { position: string; rest: string }) {
+// 録画中の追っかけ再生と放送中のタイムシフトでは onLatest を渡し、再生位置を、押すと最新の位置へ移るボタンにする (#2904)。
+export function PositionStatus({
+  position,
+  rest,
+  onLatest,
+}: {
+  position: string;
+  rest: string;
+  onLatest?: (() => void) | undefined;
+}) {
+  const { t } = useTranslation();
+
+  if (onLatest !== undefined) {
+    return (
+      <button
+        type="button"
+        className={`${classes.positionStatus} ${classes.toLatest}`}
+        title={t('player.toLatest')}
+        aria-label={`${position}${rest} ${t('player.toLatest')}`}
+        onClick={onLatest}
+      >
+        <span className={classes.position}>{position}</span>
+        <span className={classes.positionRest}>{rest}</span>
+      </button>
+    );
+  }
+
   return (
     <span className={classes.positionStatus}>
       <span className={classes.position}>{position}</span>
