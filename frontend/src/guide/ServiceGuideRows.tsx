@@ -15,7 +15,7 @@ const timeFormat = zonedFormat({
 });
 
 // ServiceGuideRows は、1 つのサービスの番組を、時刻の順に縦に並べた行。ライブ視聴と録画の再生の、右のカラムの番組表に使う (設計書 7.5)。
-// marked が真の行には、左端の帯と太字の印を付ける。最初に描いたとき、印の付いた最初の行までスクロールする。
+// marked が真の行には、左端の帯を付けて太字にする。最初に描いたとき、帯の付いた最初の行までスクロールする。
 export function ServiceGuideRows({
   programs: key,
   marked,
@@ -24,7 +24,7 @@ export function ServiceGuideRows({
   empty,
 }: {
   programs: ServiceGuideRows_programs$key;
-  // marked は、index 番目の番組に印を付けるかを返す。
+  // marked は、index 番目の番組に帯を付けるかを返す。
   marked: (index: number) => boolean;
   // onSelect は、番組を押したときに、その番組の ID で呼ぶ。
   onSelect: (programId: string) => void;
@@ -53,12 +53,12 @@ export function ServiceGuideRows({
     `,
     key,
   );
-  // markedRow は、印の付いた最初の行。scrolled は、スクロールしたかどうか。
+  // markedRow は、帯の付いた最初の行。scrolled は、スクロールしたかどうか。
   // 読み直しのたびに動かすと、見ている位置が飛ぶので、最初に描いたときの一度だけにする。
   const markedRow = useRef<HTMLButtonElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const scrolled = useRef(false);
-  // 最初の描画で印の付いた行がなければ、その行が初めて現れたときに一度だけスクロールする。
+  // 最初の描画で帯の付いた行がなければ、その行が初めて現れたときに一度だけスクロールする。
   // scrollIntoView は祖先のスクロールも動かし、ページが映像から離れるので、枠のビューポートの scrollTop だけを設定する。
   useEffect(() => {
     const row = markedRow.current;
@@ -96,7 +96,7 @@ export function ServiceGuideRows({
                   width: '100%',
                   background: genreBackground(appearance, program.genres[0]),
                   borderBottom: '1px solid var(--mantine-color-default-border)',
-                  // 印の付いた番組は左端の帯で示す。
+                  // marked の番組は左端の帯で示す。
                   borderInlineStart: `4px solid ${isMarked ? 'var(--mantine-color-red-6)' : 'transparent'}`,
                 }}
               >

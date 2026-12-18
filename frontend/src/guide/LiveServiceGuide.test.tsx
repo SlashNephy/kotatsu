@@ -54,7 +54,7 @@ describe('LiveServiceGuide', () => {
     expect(await screen.findByRole('dialog', { name: '番組の詳細' })).toBeTruthy();
   });
 
-  test('録画のある番組には、録画の印を付ける', async () => {
+  test('録画のある番組には、録画のマークを付ける', async () => {
     type GuideRow = { programs: { id: string }[] };
     type GuideResolver = (args: object) => GuideRow[];
     // 放送中の番組だけ、録画したことにする。

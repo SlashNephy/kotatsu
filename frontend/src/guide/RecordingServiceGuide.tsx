@@ -18,11 +18,11 @@ const guideChannels: readonly ChangeChannel[] = ['EPG'];
 // marginMs は、録画の前後に足して出す時間。
 const marginMs = 12 * 3_600_000;
 
-// GuideRecording は、番組表で印を付ける録画。eventId は、手動の録画など、番組に結び付かないときは null。
+// GuideRecording は、番組表で帯を付ける録画。eventId は、手動の録画など、番組に結び付かないときは null。
 export type GuideRecording = { startAt: string; endAt: string; eventId: number | null };
 
 // RecordingServiceGuide は、録画の再生の画面の右のカラムの枠に置く、録画した局の、放送当時の番組表 (設計書 7.5)。
-// 録画の放送時間の前後 12 時間を、時刻の順に縦に並べ、録画の番組に印を付ける。押すと、番組表と同じく番組の詳細を開く。
+// 録画の放送時間の前後 12 時間を、時刻の順に縦に並べ、録画の番組に帯を付ける。押すと、番組表と同じく番組の詳細を開く。
 // 過去の番組表は変わらないので、時刻での読み直しはしない。読み込みの間も映像を先に出す。
 // 読み込めなくても映像を消さないよう、失敗は枠の中に示す (#2814)。
 export function RecordingServiceGuide({
