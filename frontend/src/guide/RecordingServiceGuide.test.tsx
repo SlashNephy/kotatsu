@@ -107,6 +107,29 @@ describe('recordedProgramIndex', () => {
     expect(recordedProgramIndex(programs, { ...target, eventId: null })).toBe(1);
   });
 
+  test('eventId が一致し、終わりが未定で、始まりが録画の中にある番組の index を返す', () => {
+    const programs = [{ eventId: 7, startAt: at(30), endAt: at(30) }];
+
+    expect(recordedProgramIndex(programs, { ...target, eventId: 7 })).toBe(0);
+  });
+
+  test('終わりが未定の番組は、始まりが録画の外なら -1 を返す', () => {
+    const programs = [{ eventId: 7, startAt: at(-10), endAt: at(-10) }];
+
+    expect(recordedProgramIndex(programs, { ...target, eventId: 7 })).toBe(-1);
+    expect(recordedProgramIndex(programs, { ...target, eventId: null })).toBe(-1);
+  });
+
+  test('eventId が null なら、終わりが未定の番組より、重なる番組を優先する', () => {
+    const programs = [
+      { eventId: 1, startAt: at(10), endAt: at(10) },
+      { eventId: 2, startAt: at(20), endAt: at(50) },
+    ];
+
+    expect(recordedProgramIndex(programs, { ...target, eventId: null })).toBe(1);
+    expect(recordedProgramIndex(programs.slice(0, 1), { ...target, eventId: null })).toBe(0);
+  });
+
   test('候補がなければ -1 を返す', () => {
     const programs = [{ eventId: 1, startAt: at(-60), endAt: at(0) }];
 

@@ -122,28 +122,39 @@ type RecordedCandidate = {
 };
 
 // recordedProgramIndex は、時刻の順に並べた programs のうち、録画の番組の index を返す。なければ -1。
-// 放送時間が録画と重なる番組だけを候補にする。eventId があれば、同じ eventId の最初の候補。
-// なければ (手動の録画など)、重なりが最も長い候補で、同じ長さなら先のもの。
+// 放送時間が録画と重なる番組だけを候補にする。終わりが未定の番組は、endAt が startAt と同じで長さがないので、
+// startAt が録画の [startAt, endAt) に入れば候補にする。
+// eventId があれば、同じ eventId の最初の候補。
+// なければ (手動の録画など)、重なりが最も長い候補で、同じ長さなら先のもの。長さのない候補の重なりは 0 とし、重なる番組があればそちらを優先する。
 export function recordedProgramIndex(
   programs: readonly RecordedCandidate[],
   recording: GuideRecording,
 ): number {
   const start = Date.parse(recording.startAt);
   const end = Date.parse(recording.endAt);
-  const overlap = (program: RecordedCandidate) =>
-    Math.min(end, Date.parse(program.endAt)) - Math.max(start, Date.parse(program.startAt));
+  // overlap は、候補の重なりの長さ。候補でなければ undefined。
+  const overlap = (program: RecordedCandidate): number | undefined => {
+    const programStart = Date.parse(program.startAt);
+    const programEnd = Date.parse(program.endAt);
+    if (programEnd <= programStart) {
+      return start <= programStart && programStart < end ? 0 : undefined;
+    }
+    const length = Math.min(end, programEnd) - Math.max(start, programStart);
+
+    return length > 0 ? length : undefined;
+  };
 
   if (recording.eventId !== null) {
     return programs.findIndex(
-      (program) => program.eventId === recording.eventId && overlap(program) > 0,
+      (program) => program.eventId === recording.eventId && overlap(program) !== undefined,
     );
   }
 
   let best = -1;
-  let longest = 0;
+  let longest = -1;
   programs.forEach((program, index) => {
     const length = overlap(program);
-    if (length > longest) {
+    if (length !== undefined && length > longest) {
       best = index;
       longest = length;
     }
