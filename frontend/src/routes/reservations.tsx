@@ -69,6 +69,7 @@ import { AnimeWishlistList } from '../reservations/AnimeWishlistList';
 import type { reservationsWishlistTabQuery } from './__generated__/reservationsWishlistTabQuery.graphql';
 import { TimeReservationDialog } from '../reservations/TimeReservationDialog';
 import classes from './reservations.module.css';
+import { ConflictCompareLink } from '../reservations/ConflictCompareLink';
 import { ReservationPeers } from '../reservations/ReservationPeers';
 import { useNowAt, zonedFormat } from '../futon';
 
@@ -1029,6 +1030,10 @@ function ReservationRow({
       {/* 競合か一部のみの予約は、チューナーを取り合っている相手を、番組名の下に並べる (#1502)。 */}
       {reservation.enabled && attention && (
         <ReservationPeers assignment={reservation.assignment} className={classes.peers} />
+      )}
+      {/* 取り合っている予約を並べて比較し、優先度を変えたときの割り当てを試算する画面を開く (#2568)。 */}
+      {reservation.enabled && attention && (
+        <ConflictCompareLink reservationId={reservation.id} className={classes.peers} />
       )}
       {/* 録り始めに同じ回を録画済みと分かって、Kotatsu が無効にした予約は、理由を番組名の下に出す (#1500)。 */}
       {!reservation.enabled && reservation.disabledReason === 'RECORDED_EPISODE' && (

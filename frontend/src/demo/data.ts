@@ -745,6 +745,13 @@ export function createRootValue(
       paginate(scheduler.previewRule(args).map(program), args.first, args.after),
     // 重複の回避で見送った番組は、録画の履歴から求める。デモには録画の履歴がないので、ない。
     skippedDuplicates: () => [],
+    reservationConflict: ({
+      reservation,
+      changes,
+    }: {
+      reservation: string;
+      changes: Parameters<typeof scheduler.conflict>[1];
+    }) => scheduler.conflict(reservation, changes),
     watchReservations: () =>
       programs
         .filter((item) => watchReserved.has(item.id) && item.start > now)

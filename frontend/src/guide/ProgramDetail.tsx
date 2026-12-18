@@ -41,6 +41,7 @@ import { programGenreLabels } from './genreOptions';
 import type { ProgramDetailCancelMutation } from './__generated__/ProgramDetailCancelMutation.graphql';
 import type { ProgramDetailQuery } from './__generated__/ProgramDetailQuery.graphql';
 import type { ProgramDetailReserveMutation } from './__generated__/ProgramDetailReserveMutation.graphql';
+import { ConflictCompareLink } from '../reservations/ConflictCompareLink';
 import { ReservationPeers } from '../reservations/ReservationPeers';
 import { ReservationSettingsDialog } from '../reservations/ReservationSettingsDialog';
 import { TitleMenu } from './TitleMenu';
@@ -560,6 +561,13 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
       {reserved && program.reservation != null && (
         <ReservationPeers assignment={program.reservation.assignment} />
       )}
+      {/* 取り合っている予約を並べて比較し、優先度を変えたときの割り当てを試算する画面を開く (#2568)。 */}
+      {reserved &&
+        program.reservation != null &&
+        (program.reservation.assignment.state === 'CONFLICT' ||
+          program.reservation.assignment.state === 'PARTIAL') && (
+          <ConflictCompareLink reservationId={program.reservation.id} />
+        )}
       {configuring && !reserved && (
         <ReservationSettingsDialog
           id={program.id}

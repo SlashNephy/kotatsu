@@ -1164,7 +1164,46 @@
     "deleteSelectedConfirm_one": "The {{count}} selected reservation will be deleted. Rule reservations are disabled instead of deleted.",
     "deleteSelectedConfirm_other": "The {{count}} selected reservations will be deleted. Rule reservations are disabled instead of deleted.",
     "attention_one": "{{count}} reservation is expected to be incomplete",
-    "attention_other": "{{count}} reservations are expected to be incomplete"
+    "attention_other": "{{count}} reservations are expected to be incomplete",
+    "conflict": {
+      "title": "Compare conflicts",
+      "open": "Compare conflicts",
+      "description": "These reservations compete for tuners. Change a priority or stop recording to preview the assignment before saving.",
+      "notFound": "This reservation was not found or is not scheduled for recording",
+      "resolved": "This reservation no longer has a conflict",
+      "resolvedAfterSave": "Saved. This reservation no longer has a conflict",
+      "disabledAfterSave": "Saved. This reservation will not be recorded, so it is no longer compared",
+      "back": "Back to reservations",
+      "tuner": "Tuner {{index}} ({{types}})",
+      "unassigned": "Unassigned",
+      "timelineLabel": "Assignments by tuner",
+      "block": "Used by an EDCB reservation",
+      "barTooltip": "{{name}}: {{start}}–{{end}} · {{state}}",
+      "column": {
+        "program": "Program",
+        "broadcast": "Broadcast",
+        "planned": "Planned recording",
+        "priority": "Priority",
+        "state": "Status",
+        "record": "Record"
+      },
+      "plannedOn": "{{start}}–{{end}} (tuner {{tuner}})",
+      "state": {
+        "PENDING": "Pending",
+        "OK": "OK",
+        "PARTIAL": "Partial",
+        "CONFLICT": "Conflict"
+      },
+      "recording": "A reservation that is recording cannot be stopped here",
+      "worsened": "Reservations at other times are also affected",
+      "worsenedItem": "{{name}} ({{service}}, {{date}}): {{from}} → {{to}}",
+      "trialHint": "This is a preview. Reservations do not change until you save. The result may differ if the guide or recordings change before you save.",
+      "saved": "Saved. Showing the assignment after saving",
+      "saveError": "Could not save. Please try again",
+      "save": "Save",
+      "discard": "Discard changes",
+      "viewerHint": "Viewers cannot change reservations"
+    }
   },
   "rules": {
     "title": "Rules",
