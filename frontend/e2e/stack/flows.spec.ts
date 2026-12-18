@@ -76,7 +76,10 @@ test('ルールを作り、一致する番組をプレビューで確かめる',
 });
 
 test('ライブ視聴を始めると、偽のチューナーサーバーの映像が流れる', async () => {
+  // 画質の「自動」は、デコードできるブラウザではデコードする経路を選ぶ (#2164)。ここでは変換の経路を確認するので、
+  // 画質を変換に固定する。
   await page.goto('/live');
+  await page.evaluate(() => localStorage.setItem('kotatsu.player.quality', 'original'));
   await page
     .getByRole('link', { name: /こたつテスト1/ })
     .first()
@@ -89,6 +92,27 @@ test('ライブ視聴を始めると、偽のチューナーサーバーの映�
       timeout: 30_000,
     })
     .toBeGreaterThan(1);
+});
+
+test('ライブ視聴の画質の「自動」では、デコードできるブラウザで、デコードの経路の映像が流れる (#2164)', async () => {
+  await page.goto('/live');
+  await page.evaluate(() => localStorage.removeItem('kotatsu.player.quality'));
+  await page
+    .getByRole('link', { name: /こたつテスト1/ })
+    .first()
+    .click();
+  await page.waitForURL(/\/live\/.+/);
+
+  // デコードの経路は <video> を使わず、worker が canvas に描く。描いた絵が変わっていくことで、映像が進んでいることを確認する。
+  const canvas = page.locator('canvas[class*="video"]');
+  await expect(canvas).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('video')).toHaveCount(0);
+  // 最初の絵が出るまで待ってから撮り、そこから絵が変わることを確認する。
+  await page.waitForTimeout(3_000);
+  const first = await canvas.screenshot();
+  await expect
+    .poll(async () => (await canvas.screenshot()).equals(first), { timeout: 30_000 })
+    .toBe(false);
 });
 
 test('スマートフォンで、ユーザーのメニューを何度でも開ける (#1663)', async ({

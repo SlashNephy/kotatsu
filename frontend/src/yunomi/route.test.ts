@@ -214,13 +214,34 @@ describe('ブラウザの中でデコードする経路 (#1516)', () => {
     expect(qualities(uhdPC, withKyusu, 'HD', { decode: true })).not.toContain(decoded);
   });
 
-  test('手で選んだときだけ使い、自動では選ばない', () => {
-    expect(chooseRoute(pc, withKyusu, decoded, 'HD', { decode: true })).toEqual({
-      kind: 'decode',
-    });
+  test.each([
+    { name: '手で選んだら使う', requested: decoded, options: { decode: true } },
+    {
+      name: 'ライブ視聴では、保存していなければ自動で選ぶ (#2164)',
+      requested: undefined,
+      options: { decode: true, autoDecode: true },
+    },
+    {
+      name: 'ライブ視聴では、選べない画質を保存していたら自動で選ぶ',
+      requested: '2160p',
+      options: { decode: true, autoDecode: true },
+    },
+  ])('$name', ({ requested, options }) => {
+    expect(chooseRoute(pc, withKyusu, requested, 'HD', options)).toEqual({ kind: 'decode' });
+  });
+
+  test('ライブ視聴のほかの画面では、自動では選ばない', () => {
     expect(chooseRoute(pc, withKyusu, undefined, 'HD', { decode: true })).toEqual({
       kind: 'convert',
     });
+  });
+
+  test('ライブ視聴では、ブラウザの中で変換できない端末でも、自動で選ぶ', () => {
+    const decodeOnly: Capabilities = { ...nothing, hls: true, decode: true };
+
+    expect(
+      chooseRoute(decodeOnly, withoutKyusu, undefined, 'HD', { decode: true, autoDecode: true }),
+    ).toEqual({ kind: 'decode' });
   });
 
   test.each([
@@ -234,10 +255,19 @@ describe('ブラウザの中でデコードする経路 (#1516)', () => {
       transcoding: { available: true, presets: presets.filter((preset) => preset.name !== '720p') },
       want: { kind: 'kyusu', preset: '1080p' },
     },
-  ])('ブラウザの中で変換できない端末でも、自動では選ばない: $name', ({ transcoding, want }) => {
-    const decodeOnly: Capabilities = { ...nothing, hls: true, decode: true };
+  ])(
+    'ライブ視聴のほかの画面では、ブラウザの中で変換できない端末でも、自動では選ばない: $name',
+    ({ transcoding, want }) => {
+      const decodeOnly: Capabilities = { ...nothing, hls: true, decode: true };
 
-    expect(chooseRoute(decodeOnly, transcoding, undefined, 'HD', { decode: true })).toEqual(want);
+      expect(chooseRoute(decodeOnly, transcoding, undefined, 'HD', { decode: true })).toEqual(want);
+    },
+  );
+
+  test('手でオリジナル（変換）を選んでいたら、変換を使う', () => {
+    expect(chooseRoute(pc, withKyusu, original, 'HD', { decode: true, autoDecode: true })).toEqual({
+      kind: 'convert',
+    });
   });
 
   test('選ばせない画面で覚えていたら、既定の経路に戻す', () => {

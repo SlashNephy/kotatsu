@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { PlayerNotice } from './PlayerControls';
 import type { FallbackReason } from './decodeJudge';
 import { audioStep, type NetworkMode, type StepReason } from './networkQuality';
-import { original } from './route';
+import { decoded, original } from './route';
 import { useNetworkQuality, type NetworkPlayback, type NetworkQuality } from './useNetworkQuality';
 import { useVideoLag, type VideoLag } from './useVideoLag';
 import type { PlayerMedia } from './playerMedia';
@@ -134,9 +134,11 @@ export function useAdaptiveQuality(
   const stepName = (name: string): string =>
     name === original
       ? t('player.originalShort')
-      : name === audioStep
-        ? t('player.audioOnly')
-        : name;
+      : name === decoded
+        ? t('player.decodedShort')
+        : name === audioStep
+          ? t('player.audioOnly')
+          : name;
   const message = (shown: Notice): string => {
     switch (shown.kind) {
       case 'down':
