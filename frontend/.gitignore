@@ -13,6 +13,8 @@
 /vendor/libaribcaption/*.tmp
 # TanStack Router が作る一時ファイル。
 /.tanstack/
+# 開発用の生成 (backend/mise.dev.toml) が、スキーマを書き終えてから schema.graphql に移すための一時ファイル。途中で止まると残る。
+/schema.graphql.tmp
 
 # tsc -b の増分ビルドの記録
 *.tsbuildinfo
