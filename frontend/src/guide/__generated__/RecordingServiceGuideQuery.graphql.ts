@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<70c99410971e9dcd2c6e84bd5d6f7098>>
- * @relayHash 1a839d1642c752d6eeaa31d5ec1aae53
+ * @generated SignedSource<<bcd1fd56fcbc29fcbd85d6ad293fdf82>>
+ * @relayHash e604da2416f325814278b7ae000628de
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID de117e53bf361f998afce228e6aa6f9262028dad368ac495fded0335813f9c8c
+// @relayRequestID c228f9634e1effb2baa52ffa5b7fe13ec48d3748a4291dd79b9c82553ea6748d
 
 import { ConcreteRequest } from 'relay-runtime';
 import { FragmentRefs } from "relay-runtime";
@@ -21,6 +21,7 @@ export type RecordingServiceGuideQuery$data = {
   readonly guide: ReadonlyArray<{
     readonly programs: ReadonlyArray<{
       readonly endAt: string;
+      readonly endUndecided: boolean;
       readonly eventId: number;
       readonly startAt: string;
       readonly " $fragmentSpreads": FragmentRefs<"ServiceGuideRows_programs">;
@@ -85,6 +86,13 @@ v6 = {
   "kind": "ScalarField",
   "name": "endAt",
   "storageKey": null
+},
+v7 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "endUndecided",
+  "storageKey": null
 };
 return {
   "fragment": {
@@ -116,6 +124,7 @@ return {
               (v4/*:: as any*/),
               (v5/*:: as any*/),
               (v6/*:: as any*/),
+              (v7/*:: as any*/),
               {
                 "args": null,
                 "kind": "FragmentSpread",
@@ -160,6 +169,7 @@ return {
               (v4/*:: as any*/),
               (v5/*:: as any*/),
               (v6/*:: as any*/),
+              (v7/*:: as any*/),
               {
                 "alias": null,
                 "args": null,
@@ -179,13 +189,6 @@ return {
                 "args": null,
                 "kind": "ScalarField",
                 "name": "description",
-                "storageKey": null
-              },
-              {
-                "alias": null,
-                "args": null,
-                "kind": "ScalarField",
-                "name": "endUndecided",
                 "storageKey": null
               },
               {
@@ -229,7 +232,7 @@ return {
     ]
   },
   "params": {
-    "id": "de117e53bf361f998afce228e6aa6f9262028dad368ac495fded0335813f9c8c",
+    "id": "c228f9634e1effb2baa52ffa5b7fe13ec48d3748a4291dd79b9c82553ea6748d",
     "metadata": {},
     "name": "RecordingServiceGuideQuery",
     "operationKind": "query",
@@ -238,6 +241,6 @@ return {
 };
 })();
 
-(node as any).hash = "caed3521987dde2043f58e7097292c27";
+(node as any).hash = "86ad033e785eb165e4ad07d2387a5464";
 
 export default node;

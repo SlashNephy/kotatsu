@@ -82,56 +82,73 @@ describe('RecordingServiceGuide', () => {
 describe('recordedProgramIndex', () => {
   const at = (minute: number) => new Date(now + minute * 60_000).toISOString();
   const target = { startAt: at(0), endAt: at(60) };
+  const program = (eventId: number, from: number, to: number) => ({
+    eventId,
+    startAt: at(from),
+    endAt: at(to),
+    endUndecided: false,
+  });
+  // undecided は、終わりが未定の番組。endAt は始まりと同じか、1ms 後になる。
+  const undecided = (eventId: number, from: number, extraMs = 0) => ({
+    eventId,
+    startAt: at(from),
+    endAt: new Date(Date.parse(at(from)) + extraMs).toISOString(),
+    endUndecided: true,
+  });
 
   test('eventId が一致し、時間が重なる番組の index を返す', () => {
-    const programs = [
-      { eventId: 1, startAt: at(-60), endAt: at(0) },
-      { eventId: 7, startAt: at(0), endAt: at(60) },
-    ];
+    const programs = [program(1, -60, 0), program(7, 0, 60)];
 
     expect(recordedProgramIndex(programs, { ...target, eventId: 7 })).toBe(1);
   });
 
   test('eventId が一致しても、時間が重ならなければ -1 を返す', () => {
-    const programs = [{ eventId: 7, startAt: at(60), endAt: at(120) }];
+    const programs = [program(7, 60, 120)];
 
     expect(recordedProgramIndex(programs, { ...target, eventId: 7 })).toBe(-1);
   });
 
   test('eventId が null なら、重なりが最も長い番組の index を返す', () => {
-    const programs = [
-      { eventId: 1, startAt: at(-30), endAt: at(15) },
-      { eventId: 2, startAt: at(15), endAt: at(90) },
-    ];
+    const programs = [program(1, -30, 15), program(2, 15, 90)];
 
     expect(recordedProgramIndex(programs, { ...target, eventId: null })).toBe(1);
   });
 
-  test('eventId が一致し、終わりが未定で、始まりが録画の中にある番組の index を返す', () => {
-    const programs = [{ eventId: 7, startAt: at(30), endAt: at(30) }];
+  test.each([0, 1])(
+    '終わりが未定で、録画より前に始まった番組は、次の番組が始まるまでを放送時間として、index を返す (endAt が始まりの %i ms 後)',
+    (extraMs) => {
+      const programs = [undecided(7, -30, extraMs), program(8, 20, 90)];
 
-    expect(recordedProgramIndex(programs, { ...target, eventId: 7 })).toBe(0);
-  });
+      expect(recordedProgramIndex(programs, { ...target, eventId: 7 })).toBe(0);
+      expect(recordedProgramIndex(programs, { ...target, eventId: null })).toBe(1);
+    },
+  );
 
-  test('終わりが未定の番組は、始まりが録画の外なら -1 を返す', () => {
-    const programs = [{ eventId: 7, startAt: at(-10), endAt: at(-10) }];
+  test.each([0, 1])(
+    '終わりが未定で、録画の中に始まった番組は、index を返す (endAt が始まりの %i ms 後)',
+    (extraMs) => {
+      const programs = [undecided(7, 30, extraMs)];
+
+      expect(recordedProgramIndex(programs, { ...target, eventId: 7 })).toBe(0);
+      expect(recordedProgramIndex(programs, { ...target, eventId: null })).toBe(0);
+    },
+  );
+
+  test('終わりが未定の番組の次の番組が録画より前に始まっていれば、候補にならない', () => {
+    const programs = [undecided(7, -30), program(8, -10, -5)];
 
     expect(recordedProgramIndex(programs, { ...target, eventId: 7 })).toBe(-1);
-    expect(recordedProgramIndex(programs, { ...target, eventId: null })).toBe(-1);
   });
 
-  test('eventId が null なら、終わりが未定の番組より、重なる番組を優先する', () => {
-    const programs = [
-      { eventId: 1, startAt: at(10), endAt: at(10) },
-      { eventId: 2, startAt: at(20), endAt: at(50) },
-    ];
+  test('終わりが未定の番組が録画の外に始まれば、候補にならない', () => {
+    const programs = [undecided(7, 60), undecided(8, -10)];
 
-    expect(recordedProgramIndex(programs, { ...target, eventId: null })).toBe(1);
-    expect(recordedProgramIndex(programs.slice(0, 1), { ...target, eventId: null })).toBe(0);
+    expect(recordedProgramIndex(programs, { ...target, eventId: 7 })).toBe(-1);
+    expect(recordedProgramIndex(programs.slice(1), { ...target, eventId: 8 })).toBe(0);
   });
 
   test('候補がなければ -1 を返す', () => {
-    const programs = [{ eventId: 1, startAt: at(-60), endAt: at(0) }];
+    const programs = [program(1, -60, 0)];
 
     expect(recordedProgramIndex(programs, { ...target, eventId: null })).toBe(-1);
     expect(recordedProgramIndex([], { ...target, eventId: 1 })).toBe(-1);

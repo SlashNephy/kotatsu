@@ -88,6 +88,7 @@ function ServiceGuide({
             eventId
             startAt
             endAt
+            endUndecided
             ...ServiceGuideRows_programs
           }
         }
@@ -119,42 +120,40 @@ type RecordedCandidate = {
   readonly eventId: number;
   readonly startAt: string;
   readonly endAt: string;
+  readonly endUndecided: boolean;
 };
 
 // recordedProgramIndex は、時刻の順に並べた programs のうち、録画の番組の index を返す。なければ -1。
-// 放送時間が録画と重なる番組だけを候補にする。終わりが未定の番組は、endAt が startAt と同じで長さがないので、
-// startAt が録画の [startAt, endAt) に入れば候補にする。
+// 放送時間が録画と重なる番組だけを候補にする。終わりが未定の番組は、endAt が始まりとほぼ同じなので (LiveServiceGuide の isAiring と同じく)、
+// 次の番組が始まるまでを放送時間とする。次の番組がなければ、録画の終わりまでとする。
 // eventId があれば、同じ eventId の最初の候補。
-// なければ (手動の録画など)、重なりが最も長い候補で、同じ長さなら先のもの。長さのない候補の重なりは 0 とし、重なる番組があればそちらを優先する。
+// なければ (手動の録画など)、重なりが最も長い候補で、同じ長さなら先のもの。
 export function recordedProgramIndex(
   programs: readonly RecordedCandidate[],
   recording: GuideRecording,
 ): number {
   const start = Date.parse(recording.startAt);
   const end = Date.parse(recording.endAt);
-  // overlap は、候補の重なりの長さ。候補でなければ undefined。
-  const overlap = (program: RecordedCandidate): number | undefined => {
-    const programStart = Date.parse(program.startAt);
-    const programEnd = Date.parse(program.endAt);
-    if (programEnd <= programStart) {
-      return start <= programStart && programStart < end ? 0 : undefined;
-    }
-    const length = Math.min(end, programEnd) - Math.max(start, programStart);
+  const overlap = (index: number) => {
+    const program = programs[index]!;
+    const programEnd = program.endUndecided
+      ? Date.parse(programs[index + 1]?.startAt ?? recording.endAt)
+      : Date.parse(program.endAt);
 
-    return length > 0 ? length : undefined;
+    return Math.min(end, programEnd) - Math.max(start, Date.parse(program.startAt));
   };
 
   if (recording.eventId !== null) {
     return programs.findIndex(
-      (program) => program.eventId === recording.eventId && overlap(program) !== undefined,
+      (program, index) => program.eventId === recording.eventId && overlap(index) > 0,
     );
   }
 
   let best = -1;
-  let longest = -1;
-  programs.forEach((program, index) => {
-    const length = overlap(program);
-    if (length !== undefined && length > longest) {
+  let longest = 0;
+  programs.forEach((_, index) => {
+    const length = overlap(index);
+    if (length > longest) {
       best = index;
       longest = length;
     }
