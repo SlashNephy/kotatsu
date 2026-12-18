@@ -507,6 +507,56 @@ func TestFollowerKeepsExtendedReservations(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// TestFollowerKeepsReservationsOfVanishedPrograms は、放送中の番組が上流から消えたときの予約の終わりを確認する (設計書 3.3、4.6)。
+// 終了時刻の決まった番組は、ニュースの延長などで差し替えたときに消える。番組表では消えた時刻に終わらせるが、予約の終わりは縮めず、
+// 録画は予定の終わりまで録る (設計書 5.1)。終了時刻が未定の番組が消えたときは、番組が終わったので、予約も消えた時刻で終える (#2607)。
+func TestFollowerKeepsReservationsOfVanishedPrograms(t *testing.T) {
+	t.Parallel()
+
+	start := time.Date(2026, 10, 10, 13, 30, 0, 0, time.UTC)
+	vanishedAt := start.Add(10 * time.Minute)
+	tests := []struct {
+		name string
+		// undecided は、消える前に番組の終了時刻を未定にするかどうか。
+		undecided bool
+		wantEndAt time.Time
+	}{
+		{name: "decided program keeps the reservation end", undecided: false, wantEndAt: start.Add(30 * time.Minute)},
+		{name: "undecided program ends the reservation", undecided: true, wantEndAt: vanishedAt},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			id := faketuner.ProgramID(grNetworkID, grServiceID, futureEvent)
+			if tt.undecided {
+				// Mirakurun は、終了時刻が未定の番組の長さを 1 ミリ秒で返す。
+				require.NoError(t, f.fake.RescheduleProgram(id, start, time.Millisecond))
+				f.syncEPG(t)
+			}
+			reservation, _, err := f.reservations.CreateProgram(t.Context(), f.pool, f.user, programInput())
+			require.NoError(t, err)
+			f.follow(t)
+			before, err := query.New(f.pool).GetReservation(t.Context(), reservation.ID)
+			require.NoError(t, err)
+
+			// 放送が始まってから、上流が番組を消した。
+			f.clock.Set(vanishedAt)
+			require.NoError(t, f.fake.ForgetProgram(id))
+			f.syncEPG(t)
+			f.follow(t)
+
+			got, err := query.New(f.pool).GetReservation(t.Context(), reservation.ID)
+			require.NoError(t, err)
+			if !tt.undecided {
+				assert.Equal(t, before.EndAt, got.EndAt)
+			}
+			assert.Equal(t, tt.wantEndAt, got.EndAt)
+		})
+	}
+}
+
 // TestReservationsOfUndecidedPrograms は、終了時刻が未定の番組からも、引き継ぎと手動で予約を作れることを確認する (#521)。
 // Mahiron は未定の長さを 0 で返すので、番組の終わりをコピーすると、予約の始まりと終わりが同じになり、制約に違反していた。
 // 予約の終わりは、始まりから 1 時間にしておき、終了時刻が決まったら追従で直す。

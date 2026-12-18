@@ -710,6 +710,7 @@ type Program struct {
 	Series                *string
 	EpisodeNumber         *int32
 	SearchGrams           []string
+	VanishedAt            *time.Time
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
 }

@@ -54,7 +54,7 @@ type Result struct {
 	ServicesPresenceChanged int
 	ProgramsUpserted        int
 	ProgramsDeleted         int
-	// ProgramsEnded は、上流が消した、放送の始まった終了時刻が未定の番組のうち、消えたと分かった時刻に終わったものとした数 (#2607)。
+	// ProgramsEnded は、上流が消した放送中の番組のうち、消えたと分かった時刻に終わったものとした数 (#2607)。
 	ProgramsEnded int
 	// Version は、変更を通知したときのバージョン。変更が無く、通知しなかったときは 0。
 	Version int64
@@ -321,7 +321,7 @@ func (r *Reconciler) apply(ctx context.Context, services *serviceDiff, programs 
 			return err
 		}
 		result.ProgramsDeleted = len(deleted)
-		ended, err := endUndecidedPrograms(ctx, q, programs.deletes, now)
+		ended, err := endVanishedPrograms(ctx, q, programs.deletes, now)
 		if err != nil {
 			return err
 		}
@@ -776,26 +776,31 @@ func deletePrograms(ctx context.Context, q *sqlc.Queries, programs []*program, n
 	return deleted, nil
 }
 
-// endUndecidedPrograms は、上流が消した番組のうち、放送の始まった、終了時刻が未定の番組を、now に終わったものとし、その番組を返す (#2607)。
-// 上流は、終了時刻が未定の番組 (緊急のニュースなど) が終わったことを、終了時刻を決めずに番組表から消して表すことがある (ARIB TR-B14)。
-// 終わったものとしないと、アーカイブへ移すまで放送中として残り、番組表と視聴予約と録画が放送中とみなし続ける。
-// 返す番組の時間帯は変わった時間帯の記録に使うので、始まりから now までにする。
-func endUndecidedPrograms(ctx context.Context, q *sqlc.Queries, programs []*program, now time.Time) ([]*program, error) {
+// endVanishedPrograms は、上流が消した番組のうち、放送中の番組を、now に終わったものとし、その番組を返す (設計書 3.3)。
+// 上流は、終了時刻が未定の番組 (緊急のニュースなど) が終わったことを、終了時刻を決めずに番組表から消して表すことがある (ARIB TR-B14、#2607)。
+// 終了時刻の決まった番組は、ニュースの延長などで別の番組に差し替えたときに消す。どの上流も、終わる前の番組を消すのはこのときだけである。
+// 終わったものとしないと、アーカイブへ移すまで放送中として残り、差し替えた後の番組と重なる。番組表と視聴予約と録画が放送中とみなし続け、
+// ライブ視聴は先に始まった古い番組の説明を出す。行は消さずに残す。予約の追従とイベントリレーの引き継ぎは、番組の行を読んで動くからである。
+// 終了時刻の決まった番組には消えた時刻 (vanished_at) を残す。予約の追従はその番組の予約の終わりを縮めず、録画は番組を見失ったものとして
+// 予定の終わりまで録る (設計書 5.1)。同じ番組をイベント ID だけ替えて出し直したときに、録画を途中で止めないためである。
+// 返す番組の時間帯は変わった時間帯の記録に使うので、始まりから、元の終わりと now の遅いほうまでにする。
+func endVanishedPrograms(ctx context.Context, q *sqlc.Queries, programs []*program, now time.Time) ([]*program, error) {
 	ended := []*program{}
-	params := []sqlc.EndUndecidedProgramsParams{}
+	params := []sqlc.EndVanishedProgramsParams{}
 	for _, p := range programs {
-		if p.EndUndecided && !p.StartAt.After(now) {
-			params = append(params, sqlc.EndUndecidedProgramsParams{ServiceID: p.ServiceID, EventID: p.EventID, Now: now})
-			e := *p
-			e.EndAt, e.EndUndecided = now, false
-			ended = append(ended, &e)
+		if p.StartAt.After(now) || (!p.EndUndecided && !p.EndAt.After(now)) {
+			continue
 		}
+		params = append(params, sqlc.EndVanishedProgramsParams{ServiceID: p.ServiceID, EventID: p.EventID, Now: now})
+		e := *p
+		e.EndAt, e.EndUndecided = latest(p.EndAt, now), false
+		ended = append(ended, &e)
 	}
 	if len(params) == 0 {
 		return ended, nil
 	}
 	errs := []error{}
-	q.EndUndecidedPrograms(ctx, params).Exec(func(i int, err error) {
+	q.EndVanishedPrograms(ctx, params).Exec(func(i int, err error) {
 		if err != nil {
 			errs = append(errs, fmt.Errorf("failed to end program %d/%d: %w", params[i].ServiceID, params[i].EventID, err))
 		}
@@ -805,6 +810,15 @@ func endUndecidedPrograms(ctx context.Context, q *sqlc.Queries, programs []*prog
 	}
 
 	return ended, nil
+}
+
+// latest は、a と b の遅いほうを返す。
+func latest(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+
+	return b
 }
 
 // videoResolution は、映像の解像度をカラムの値にする。分からなければ NULL にする。

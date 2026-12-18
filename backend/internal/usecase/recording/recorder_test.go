@@ -1689,34 +1689,63 @@ func TestRecorderExtendsWhileEndIsUndecided(t *testing.T) {
 }
 
 // TestRecorderKeepsRecordingWhenProgramIsLost は、番組が EPG から消えたら、予定の終わりまで録って、見失ったと記録することを確認する (設計書 5.1)。
+// 放送中に上流から消え、照合が消えた時刻で終わらせた番組 (vanished_at、設計書 3.3) も、消えたものとして扱う。
 func TestRecorderKeepsRecordingWhenProgramIsLost(t *testing.T) {
 	t.Parallel()
 
-	data, err := os.ReadFile("../../../testdata/ts/test.ts")
-	require.NoError(t, err)
-	plannedEnd := programStart().Add(30*time.Minute + domain.DefaultMarginSeconds*time.Second)
-	f := newFixture(t)
-	reservationID := f.reserve(t, 0)
-	recorder, _ := f.newRecorder(t, onceStream{data: data}, nil)
-	_, done := f.session(t, recorder, reservationID)
-	f.clock.Advance(plannedStart().Sub(f.clock.Now()))
-	require.Eventually(t, func() bool {
-		return len(f.files(t, reservationID)) == 1
-	}, waitTimeout, 10*time.Millisecond)
-	_, err = f.pool.Exec(t.Context(), "DELETE FROM programs WHERE service_id = $1 AND event_id = 6", grService(0))
-	require.NoError(t, err)
+	tests := []struct {
+		name string
+		// lose は、録画中の番組を EPG から消す。
+		lose func(t *testing.T, f *fixture)
+	}{
+		{
+			name: "program row is deleted",
+			lose: func(t *testing.T, f *fixture) {
+				t.Helper()
+				_, err := f.pool.Exec(t.Context(), "DELETE FROM programs WHERE service_id = $1 AND event_id = 6", grService(0))
+				require.NoError(t, err)
+			},
+		},
+		{
+			name: "program on air vanished from upstream",
+			lose: func(t *testing.T, f *fixture) {
+				t.Helper()
+				_, err := f.pool.Exec(t.Context(),
+					"UPDATE programs SET end_at = $2, vanished_at = $2 WHERE service_id = $1 AND event_id = 6", grService(0), f.clock.Now())
+				require.NoError(t, err)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	f.clock.Advance(plannedEnd.Add(-time.Second).Sub(f.clock.Now()))
-	require.Eventually(t, func() bool {
-		return f.gapsAndLost(t, reservationID).programLost
-	}, waitTimeout, 10*time.Millisecond)
-	got, _ := f.recording(t, reservationID)
-	assert.Equal(t, string(domain.RecordingStateRecording), got.state)
+			data, err := os.ReadFile("../../../testdata/ts/test.ts")
+			require.NoError(t, err)
+			plannedEnd := programStart().Add(30*time.Minute + domain.DefaultMarginSeconds*time.Second)
+			f := newFixture(t)
+			reservationID := f.reserve(t, 0)
+			recorder, _ := f.newRecorder(t, onceStream{data: data}, nil)
+			_, done := f.session(t, recorder, reservationID)
+			f.clock.Advance(plannedStart().Sub(f.clock.Now()))
+			require.Eventually(t, func() bool {
+				return len(f.files(t, reservationID)) == 1
+			}, waitTimeout, 10*time.Millisecond)
+			tt.lose(t, f)
 
-	f.clock.Advance(time.Second)
-	require.NoError(t, wait(t, done))
-	got, _ = f.recording(t, reservationID)
-	assert.Equal(t, string(domain.RecordingStateCompleted), got.state)
+			f.clock.Advance(plannedEnd.Add(-time.Second).Sub(f.clock.Now()))
+			require.Eventually(t, func() bool {
+				return f.gapsAndLost(t, reservationID).programLost
+			}, waitTimeout, 10*time.Millisecond)
+			got, _ := f.recording(t, reservationID)
+			assert.Equal(t, string(domain.RecordingStateRecording), got.state)
+
+			f.clock.Advance(time.Second)
+			require.NoError(t, wait(t, done))
+			got, _ = f.recording(t, reservationID)
+			assert.Equal(t, string(domain.RecordingStateCompleted), got.state)
+		})
+	}
 }
 
 // TestRecorderCopiesProgramAudios は、録画を始めたときの番組の音声の構成 (#284) と映像の解像度 (#806) を録画に残し、

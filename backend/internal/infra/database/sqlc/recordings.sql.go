@@ -394,7 +394,8 @@ func (q *Queries) GetLatestRecordingCMDetection(ctx context.Context, recordingID
 }
 
 const getProgramEnd = `-- name: GetProgramEnd :one
-SELECT end_at, end_undecided FROM programs WHERE service_id = $1 AND event_id = $2
+SELECT end_at, end_undecided FROM programs
+WHERE service_id = $1 AND event_id = $2 AND NOT (vanished_at IS NOT NULL AND end_at = vanished_at)
 `
 
 type GetProgramEndParams struct {
@@ -408,6 +409,7 @@ type GetProgramEndRow struct {
 }
 
 // 録画中の番組の、今の EPG の終了時刻と、未定かどうか。番組が EPG から消えていれば行を返さない。
+// 放送中に上流から消え、消えた時刻で終わらせた番組 (vanished_at、設計書 3.3) も、消えたものとして行を返さない。
 func (q *Queries) GetProgramEnd(ctx context.Context, arg GetProgramEndParams) (GetProgramEndRow, error) {
 	row := q.db.QueryRow(ctx, getProgramEnd, arg.ServiceID, arg.EventID)
 	var i GetProgramEndRow

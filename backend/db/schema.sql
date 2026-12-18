@@ -725,6 +725,10 @@ CREATE TABLE programs (
   -- 検索は、キーワードが必ず含む gram をすべて持つ番組に候補を絞り、一致するかは Go の照合関数で決める。
   -- Go で作るので SQL では埋めない。このカラムを足す前に書いた番組 (NULL) は、全量の照合が少しずつ埋め、埋めるまでは候補に残す。
   search_grams text[],
+  -- 終了時刻の決まった放送中の番組を上流が消した時刻 (設計書 3.3)。番組表と放送中の判定のために、end_at もこの時刻に縮める。
+  -- 予約の追従は、end_at がこの時刻のままの番組では予約の終わりを縮めず、録画は予定の終わりまで録る (設計書 4.6、5.1)。
+  -- 上流が番組を戻したら NULL に戻す。このカラムを知らない古いバイナリが番組を戻したときは end_at だけが戻るので、end_at がこの時刻と同じかで見分ける。
+  vanished_at timestamptz,
   created_at timestamptz NOT NULL,
   updated_at timestamptz NOT NULL,
   PRIMARY KEY (service_id, event_id)

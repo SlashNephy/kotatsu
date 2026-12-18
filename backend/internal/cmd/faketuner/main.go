@@ -3,17 +3,21 @@
 // Mirakurun 互換の API を持ち、合成した EPG とイベントを返し、testdata/ts/test.ts を繰り返し流す。
 // --demo-interval を指定すると、その間隔で放送中の番組を延長し、番組の update イベントを発生させる。
 // --demo-relay を指定すると、その間隔で、最初のサービスの放送中の番組を 2 分後に終わらせ、--demo-relay-to のサービスへイベントリレーで引き継ぐ。
+// --control を指定すると、E2E テストが EPG を変える制御用のエンドポイントを、そのアドレスで開く (controlHandler)。
 package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -31,6 +35,7 @@ func run() int {
 	demoInterval := flag.Duration("demo-interval", 0, "extend the airing program at this interval to emit events (0 disables)")
 	demoRelay := flag.Duration("demo-relay", 0, "relay the airing program of the first service at this interval (0 disables)")
 	demoRelayTo := flag.Int64("demo-relay-to", 0x7FE0*serviceIDBase+0x0401, "Mirakurun service ID that -demo-relay relays to")
+	control := flag.String("control", "", "address of the control endpoint that E2E tests use to change the EPG (empty disables)")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -38,7 +43,7 @@ func run() int {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
 	demo := &demoOptions{interval: *demoInterval, relay: *demoRelay, relayTo: *demoRelayTo}
-	if err := serve(ctx, logger, *listen, *tsPath, demo); err != nil {
+	if err := serve(ctx, logger, *listen, *control, *tsPath, demo); err != nil {
 		logger.ErrorContext(ctx, "faketuner exited with an error", slog.Any("error", err))
 
 		return 1
@@ -56,7 +61,7 @@ type demoOptions struct {
 	relayTo int64
 }
 
-func serve(ctx context.Context, logger *slog.Logger, listen, tsPath string, demo *demoOptions) error {
+func serve(ctx context.Context, logger *slog.Logger, listen, control, tsPath string, demo *demoOptions) error {
 	ts, err := os.ReadFile(tsPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		logger.WarnContext(ctx, "TS file not found; streaming null packets", slog.String("path", tsPath))
@@ -79,8 +84,93 @@ func serve(ctx context.Context, logger *slog.Logger, listen, tsPath string, demo
 	if err != nil {
 		return err
 	}
+	if control == "" {
+		return httpserver.Serve(ctx, logger, ln, server)
+	}
+	controlListener, err := httpserver.Listen(ctx, control)
+	if err != nil {
+		return errors.Join(err, ln.Close())
+	}
+	// どちらかが止まったら、もう一方も止める。
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	controlErr := make(chan error, 1)
+	go func() {
+		defer cancel()
+		controlErr <- httpserver.Serve(ctx, logger, controlListener, controlHandler(logger, server))
+	}()
+	err = httpserver.Serve(ctx, logger, ln, server)
+	cancel()
 
-	return httpserver.Serve(ctx, logger, ln, server)
+	return errors.Join(err, <-controlErr)
+}
+
+const (
+	// maxControlBody は、制御用のエンドポイントで受け付ける本文の大きさの上限。
+	maxControlBody = 1 << 16
+	// replacedEventIDBase は、放送中の番組を差し替えるときに足す番組の EID の始まり。
+	replacedEventIDBase = 50000
+)
+
+// replaceRequest は、POST /replace-airing の本文。
+type replaceRequest struct {
+	// ServiceID は、放送中の番組を差し替えるサービスの、Mirakurun のサービス ID。
+	ServiceID int64 `json:"serviceId"`
+	// Name と Description は、差し替えた後の番組の番組名と概要。
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+// controlHandler は、制御用のエンドポイントを返す。
+//   - POST /replace-airing: 本文のサービスで放送中の番組を消し、今から元の終わりまでの別の番組に差し替える。
+//     ニュースの延長などで、放送中の番組を別のイベントに差し替えたときと同じく、program の remove と create のイベントを送る (設計書 3.3)。
+//     差し替えた後の番組を JSON で返す。
+func controlHandler(logger *slog.Logger, server *faketuner.Server) http.Handler {
+	mux := http.NewServeMux()
+	var replaced atomic.Int64
+	mux.HandleFunc("POST /replace-airing", func(w http.ResponseWriter, r *http.Request) {
+		var req replaceRequest
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxControlBody))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+
+			return
+		}
+		network, service := int(req.ServiceID/serviceIDBase), int(req.ServiceID%serviceIDBase)
+		// 番組の時刻はミリ秒で持つので、そろえる。
+		now := time.Now().Truncate(time.Millisecond)
+		airing := server.AiringProgram(network, service, now)
+		if airing == nil {
+			http.Error(w, "no airing program to replace", http.StatusConflict)
+
+			return
+		}
+		if err := server.RemoveProgram(airing.ID); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+
+			return
+		}
+		eventID := replacedEventIDBase + int((replaced.Add(1)-1)%1000)
+		replacement := *airing
+		replacement.ID = faketuner.ProgramID(network, service, eventID)
+		replacement.EventID = eventID
+		replacement.StartAt = now.UnixMilli()
+		replacement.Duration = airing.StartAt + airing.Duration - replacement.StartAt
+		replacement.Name = req.Name
+		replacement.Description = req.Description
+		replacement.Extended = nil
+		replacement.RelatedItems = nil
+		server.AddProgram(&replacement)
+		logger.InfoContext(r.Context(), "replaced the airing program",
+			slog.Int64("removed", airing.ID), slog.Int64("added", replacement.ID), slog.Time("at", now))
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(&replacement); err != nil {
+			logger.WarnContext(r.Context(), "failed to write the replacement", slog.Any("error", err))
+		}
+	})
+
+	return mux
 }
 
 // extendAiringProgram は、interval ごとに放送中の番組の 1 つを 5 分延長する。

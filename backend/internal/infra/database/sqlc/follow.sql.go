@@ -97,6 +97,8 @@ SELECT r.id, r.kind, r.enabled, r.service_id, r.event_id, r.start_at, r.end_at, 
 FROM reservations r
 JOIN programs p ON p.service_id = r.service_id AND p.event_id = r.event_id
 WHERE r.event_id IS NOT NULL
+  -- 放送中に上流から消え、消えた時刻で終わらせた番組 (vanished_at、設計書 3.3) には追従しない。予約の終わりを縮めず、録画は予定の終わりまで録る (設計書 5.1)。
+  AND NOT (p.vanished_at IS NOT NULL AND p.end_at = p.vanished_at)
   AND (
     coalesce(r.planned_end_at, r.end_at) > $1::timestamptz
     OR (p.end_at > $1::timestamptz AND p.start_at < coalesce(r.planned_end_at, r.end_at))
