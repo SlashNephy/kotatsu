@@ -16,9 +16,9 @@ export type TimeshiftBuffer = {
   hlsUrl: string;
 };
 
-// TimeshiftMode は、バッファを再生する経路。convert はブラウザの中で変換する TS、hls は kyusu の仮想 HLS (設計書 7.3)。
-// null なら、バッファを再生できない。
-export type TimeshiftMode = 'convert' | 'hls' | null;
+// TimeshiftMode は、バッファを再生する経路。convert はブラウザの中で変換する TS、decode はブラウザの中でデコードする TS (#2885)、
+// hls は kyusu の仮想 HLS (設計書 7.3)。null なら、バッファを再生できない。
+export type TimeshiftMode = 'convert' | 'decode' | 'hls' | null;
 
 // liveThresholdSeconds は、ライブの端からこれより近い位置へシークしたら、バッファでなくライブに戻る秒。
 export const liveThresholdSeconds = 5;
@@ -34,7 +34,7 @@ export type LiveTimeshift = {
   available: boolean;
   // behind は、ライブでなく、バッファを再生しているかどうか。
   behind: boolean;
-  // stream は、ブラウザの中で変換するバッファの配信。convert の経路で behind の間だけ使う。
+  // stream は、ブラウザの中で変換かデコードするバッファの配信。convert と decode の経路で behind の間だけ使う。
   stream: SeekableStream;
   // frame は、今の起点にしているバッファ。hls の経路で、仮想 HLS の URL を作るのに使う。
   frame: TimeshiftBuffer | null;
@@ -79,7 +79,13 @@ export function useLiveTimeshift(
   // 経路を替えてバッファを再生できなくなったら、ライブに戻ったものとして扱う。
   const behind = available && pinned !== null;
   const frame = behind ? pinned : buffer;
-  const stream = useSeekableStream(frame?.streamUrl ?? '', media, 0, behind && mode === 'convert');
+  // ブラウザの中で変換する経路とデコードする経路は、どちらも TS を位置から読み直してシークする。
+  const stream = useSeekableStream(
+    frame?.streamUrl ?? '',
+    media,
+    0,
+    behind && (mode === 'convert' || mode === 'decode'),
+  );
   const hlsBehind = behind && mode === 'hls';
   const hls = useHlsStream(media, hlsBehind);
   const now = useNow(1000);

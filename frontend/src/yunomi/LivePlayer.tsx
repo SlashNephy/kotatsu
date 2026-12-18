@@ -305,7 +305,11 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   const timeshift = useLiveTimeshift(
     data.node?.__typename === 'Service' ? (data.node.timeshiftBuffer ?? null) : null,
     media,
-    route.kind === 'convert' ? 'convert' : route.kind === 'kyusu' ? 'hls' : null,
+    route.kind === 'convert' || route.kind === 'decode'
+      ? route.kind
+      : route.kind === 'kyusu'
+        ? 'hls'
+        : null,
     serviceId,
   );
   // 実際に再生した区間を送り、見たアニメを記録させる (#927)。バッファを再生している間は、その位置の放送時刻を使う。
@@ -1032,8 +1036,21 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       )}
       {route.kind === 'decode' && (
         <DecodePlayer
-          // ブラウザの中でデコードする経路は、シークできないので、バッファの再生では使わない (ライブの端だけ)。
-          url={disconnection === null && !timeshift.behind ? withSession(service.streamUrl) : null}
+          // ブラウザの中でデコードする経路は、自分ではシークできないので、バッファを再生している間は、録画の再生と同じく、
+          // シークした位置からバッファの配信を読み直す (#2885)。
+          url={
+            timeshift.behind
+              ? timeshift.stream.url
+              : disconnection === null
+                ? withSession(service.streamUrl)
+                : null
+          }
+          // バッファを再生している間は、止めた後に再開すると、止めた位置からバッファを読み直す。一時停止したまま読み直したら、
+          // 止まったまま待つ。ライブの端では、放送の今から読み直す。
+          keepPaused={timeshift.behind}
+          {...(timeshift.behind
+            ? { onResume: () => timeshift.restart(timeshift.currentPosition()) }
+            : {})}
           mediaRef={mediaRef}
           onMedia={setMedia}
           controls={controlBar}
@@ -1043,15 +1060,21 @@ export function LivePlayer({ source }: { source: LiveSource }) {
           crop={shell.shownCrop}
           brightness={inputs.brightness}
           onCaptionText={onCaptionText}
-          onLoaded={onLoaded}
+          onLoaded={() => {
+            if (timeshift.behind) {
+              timeshift.stream.onLoaded();
+            }
+            onLoaded();
+          }}
           onFallback={adaptive.decodeFallback}
           onBroadcastRates={streamMeter.onBroadcastRates}
           onAudio={audio.onAudio}
           audio={audio.playerAudio}
           overlay={
             <>
-              {dataBroadcast.layer}
-              {jikkyo.overlay}
+              {/* データ放送と実況のコメントは、ライブのものなので、バッファを再生している間は重ねない。 */}
+              {!timeshift.behind && dataBroadcast.layer}
+              {!timeshift.behind && jikkyo.overlay}
               <ProgramOverlay
                 visible={osd || (pip.container !== null && controls.visible)}
                 serviceName={serviceName}
