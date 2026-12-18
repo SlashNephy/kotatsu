@@ -28,6 +28,13 @@ export type SettingsInput = {
   transcodeFrameRate?: string | null;
 };
 
+// ConflictChange は、競合の試算で重ねる変更 (ReservationConflictChange)。
+export type ConflictChange = {
+  reservation: string;
+  priority?: number | null;
+  enabled?: boolean | null;
+};
+
 export type RuleInput = {
   name: string;
   memo?: string | null;
@@ -165,27 +172,98 @@ export function createScheduler(options: {
     }
   };
 
-  // assignments は、有効な予約に、開始の早い順にチューナーを割り当てる。空いているチューナーがなければ競合にする。
-  const assignments = () => {
+  // assignments は、有効な予約に、優先度の高い順、同じなら開始の早い順にチューナーを割り当てる。空いているチューナーがなければ競合にする。
+  // changes は、競合の試算 (#2568) で重ねる変更。無効にした予約は割り当てない。
+  const assignments = (changes: ReadonlyMap<string, ConflictChange> = new Map()) => {
     const result = new Map<string, { state: string; tuner: number | null }>();
-    const busyUntil = new Map<number, number>();
+    // 優先度の順に置くので、開始の順とは限らない。チューナーごとに、置いた予約の区間を持ち、重ならないチューナーを選ぶ。
+    const placed = new Map<number, { start: number; end: number }[]>();
     const active = [...reservations.values()]
-      .filter((item) => item.enabled && item.end > now)
-      .toSorted((a, b) => a.start - b.start);
+      .filter((item) => item.enabled && item.end > now && changes.get(item.id)?.enabled !== false)
+      .toSorted((a, b) => priorityOf(b, changes) - priorityOf(a, changes) || a.start - b.start);
     for (const reservation of active) {
       const candidates = tuners[reservation.service.channelType.type] ?? [];
       const tuner = candidates.find(
-        (index) => (busyUntil.get(index) ?? -Infinity) <= reservation.start,
+        (index) =>
+          !(placed.get(index) ?? []).some(
+            (slot) => slot.start < reservation.end && reservation.start < slot.end,
+          ),
       );
       if (tuner === undefined) {
         result.set(reservation.id, { state: 'CONFLICT', tuner: null });
         continue;
       }
-      busyUntil.set(tuner, reservation.end);
+      placed.set(tuner, [
+        ...(placed.get(tuner) ?? []),
+        { start: reservation.start, end: reservation.end },
+      ]);
       result.set(reservation.id, { state: 'OK', tuner });
     }
 
     return result;
+  };
+
+  // priorityOf は、試算に使う予約の優先度。変更がなければ、予約自体の上書き (デモには全体の既定値とルールの上書きはない)。
+  const priorityOf = (reservation: Reservation, changes: ReadonlyMap<string, ConflictChange>) =>
+    changes.get(reservation.id)?.priority ?? reservation.settings.priority ?? 0;
+
+  // conflict は、予約 id と競合している予約の一群と、changes を重ねた試算を返す (#2568)。デモの割り当てに合わせ、一群は、
+  // 同じ放送波で時間の重なる予約を、開いた予約からたどって集める。デモはマージンを削らず、EDCB の予約もない。
+  const conflict = (id: string, input: readonly ConflictChange[]) => {
+    const target = reservations.get(id);
+    if (target === undefined || !target.enabled || target.end <= now) {
+      return null;
+    }
+    const changes = new Map(input.map((change) => [change.reservation, change]));
+    const current = assignments();
+    const trial = assignments(changes);
+    const type = target.service.channelType.type;
+    const active = [...reservations.values()].filter(
+      (item) => item.enabled && item.end > now && item.service.channelType.type === type,
+    );
+    const group = [target];
+    for (let i = 0; i < group.length; i++) {
+      const member = group[i]!;
+      for (const item of active) {
+        if (!group.includes(item) && item.start < member.end && member.start < item.end) {
+          group.push(item);
+        }
+      }
+    }
+    const conflicted = group.some((item) => current.get(item.id)?.state !== 'OK');
+    const view = (assignment: { state: string; tuner: number | null }, item: Reservation) => ({
+      state: assignment.state,
+      tuner: assignment.tuner,
+      plannedStartAt: new Date(item.start).toISOString(),
+      plannedEndAt: new Date(item.end).toISOString(),
+    });
+    const entries = conflicted
+      ? group
+          .toSorted((a, b) => a.start - b.start || a.id.localeCompare(b.id))
+          .map((item) => {
+            const assigned = current.get(item.id) ?? { state: 'PENDING', tuner: null };
+            const next = trial.get(item.id);
+
+            return {
+              reservation: reservationView(item, current),
+              priority: priorityOf(item, changes),
+              enabled: next !== undefined,
+              recording: false,
+              fullStartAt: new Date(item.start).toISOString(),
+              fullEndAt: new Date(item.end).toISOString(),
+              current: view(assigned, item),
+              trial: next === undefined ? null : view(next, item),
+            };
+          })
+      : [];
+
+    return {
+      entries,
+      worsened: [],
+      tuners: conflicted
+        ? (tuners[type] ?? []).map((index) => ({ index, types: [type], blocks: [] }))
+        : [],
+    };
   };
 
   const settingsView = (settings: SettingsInput | null | undefined) => ({
@@ -761,6 +839,7 @@ export function createScheduler(options: {
       return { processed, skipped: ids.length - processed };
     },
     ruleView: (id: string) => ruleView(ruleOrThrow(id)),
+    conflict,
     // findRule は、ルールを返す。消していれば null。
     findRule: (id: string) => {
       const rule = rules.get(id);

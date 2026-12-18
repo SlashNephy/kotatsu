@@ -192,6 +192,40 @@ describe('demo reservations', () => {
     expect(states).toEqual(['OK', 'OK', 'CONFLICT']);
   });
 
+  it('places a later reservation with a higher priority without taking the tuner of an earlier one', async () => {
+    const { executor } = newExecutor();
+    // 優先度の順に置いても、時間の重ならない前の予約は、後の予約とチューナーを分け合える (#2568)。
+    const start = now + 30 * 24 * hour;
+    const reserve = (service: string, offset: number, priority: number) =>
+      executor.execute(
+        'mutation ($input: TimeReservationInput!) { createTimeReservation(input: $input) { id } }',
+        {
+          input: {
+            service,
+            startAt: new Date(start + offset).toISOString(),
+            endAt: new Date(start + offset + hour).toISOString(),
+            settings: { priority },
+          },
+        },
+      );
+    await reserve('Service:1024', 0, 0);
+    await reserve('Service:1032', 0, 0);
+    await reserve('Service:1040', 4 * hour, 5);
+    await reserve('Service:1024', 4 * hour, 5);
+
+    const result = await executor.execute(
+      `query ($from: Time!, $to: Time!) {
+        reservations(from: $from, to: $to, first: 10) { edges { node { assignment { state } } } }
+      }`,
+      { from: new Date(start).toISOString(), to: new Date(start + 5 * hour).toISOString() },
+    );
+
+    const states = (
+      result.data as { reservations: { edges: { node: { assignment: { state: string } } }[] } }
+    ).reservations.edges.map((edge) => edge.node.assignment.state);
+    expect(states).toEqual(['OK', 'OK', 'OK', 'OK']);
+  });
+
   it('returns the existing reservation when the same program is reserved twice', async () => {
     const { executor } = newExecutor();
     const program = generatePrograms(now).find(

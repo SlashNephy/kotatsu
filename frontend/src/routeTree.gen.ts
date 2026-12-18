@@ -62,6 +62,7 @@ import { Route as PlayLiveServiceIdRouteImport } from './routes/play/live/$servi
 import { Route as PlayOfflineRecordingIdRouteImport } from './routes/play/offline/$recordingId'
 import { Route as PlayRecordingRecordingIdRouteImport } from './routes/play/recording/$recordingId'
 import { Route as PlayTimeshiftServiceIdRouteImport } from './routes/play/timeshift/$serviceId'
+import { Route as ReservationsConflictsReservationIdRouteImport } from './routes/reservations_.conflicts.$reservationId'
 import { Route as RulesWatchWatchRuleIdRouteImport } from './routes/rules/watch/$watchRuleId'
 
 const IndexRoute = IndexRouteImport.update({
@@ -330,6 +331,12 @@ const PlayTimeshiftServiceIdRoute = PlayTimeshiftServiceIdRouteImport.update({
   path: '/play/timeshift/$serviceId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ReservationsConflictsReservationIdRoute =
+  ReservationsConflictsReservationIdRouteImport.update({
+    id: '/reservations_/conflicts/$reservationId',
+    path: '/reservations/conflicts/$reservationId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const RulesWatchWatchRuleIdRoute = RulesWatchWatchRuleIdRouteImport.update({
   id: '/rules/watch/$watchRuleId',
   path: '/rules/watch/$watchRuleId',
@@ -390,6 +397,7 @@ export interface FileRoutesByFullPath {
   '/play/offline/$recordingId': typeof PlayOfflineRecordingIdRoute
   '/play/recording/$recordingId': typeof PlayRecordingRecordingIdRoute
   '/play/timeshift/$serviceId': typeof PlayTimeshiftServiceIdRoute
+  '/reservations/conflicts/$reservationId': typeof ReservationsConflictsReservationIdRoute
   '/rules/watch/$watchRuleId': typeof RulesWatchWatchRuleIdRoute
 }
 export interface FileRoutesByTo {
@@ -446,6 +454,7 @@ export interface FileRoutesByTo {
   '/play/offline/$recordingId': typeof PlayOfflineRecordingIdRoute
   '/play/recording/$recordingId': typeof PlayRecordingRecordingIdRoute
   '/play/timeshift/$serviceId': typeof PlayTimeshiftServiceIdRoute
+  '/reservations/conflicts/$reservationId': typeof ReservationsConflictsReservationIdRoute
   '/rules/watch/$watchRuleId': typeof RulesWatchWatchRuleIdRoute
 }
 export interface FileRoutesById {
@@ -503,6 +512,7 @@ export interface FileRoutesById {
   '/play/offline/$recordingId': typeof PlayOfflineRecordingIdRoute
   '/play/recording/$recordingId': typeof PlayRecordingRecordingIdRoute
   '/play/timeshift/$serviceId': typeof PlayTimeshiftServiceIdRoute
+  '/reservations_/conflicts/$reservationId': typeof ReservationsConflictsReservationIdRoute
   '/rules/watch/$watchRuleId': typeof RulesWatchWatchRuleIdRoute
 }
 export interface FileRouteTypes {
@@ -561,6 +571,7 @@ export interface FileRouteTypes {
     | '/play/offline/$recordingId'
     | '/play/recording/$recordingId'
     | '/play/timeshift/$serviceId'
+    | '/reservations/conflicts/$reservationId'
     | '/rules/watch/$watchRuleId'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -617,6 +628,7 @@ export interface FileRouteTypes {
     | '/play/offline/$recordingId'
     | '/play/recording/$recordingId'
     | '/play/timeshift/$serviceId'
+    | '/reservations/conflicts/$reservationId'
     | '/rules/watch/$watchRuleId'
   id:
     | '__root__'
@@ -673,6 +685,7 @@ export interface FileRouteTypes {
     | '/play/offline/$recordingId'
     | '/play/recording/$recordingId'
     | '/play/timeshift/$serviceId'
+    | '/reservations_/conflicts/$reservationId'
     | '/rules/watch/$watchRuleId'
   fileRoutesById: FileRoutesById
 }
@@ -730,6 +743,7 @@ export interface RootRouteChildren {
   PlayOfflineRecordingIdRoute: typeof PlayOfflineRecordingIdRoute
   PlayRecordingRecordingIdRoute: typeof PlayRecordingRecordingIdRoute
   PlayTimeshiftServiceIdRoute: typeof PlayTimeshiftServiceIdRoute
+  ReservationsConflictsReservationIdRoute: typeof ReservationsConflictsReservationIdRoute
   RulesWatchWatchRuleIdRoute: typeof RulesWatchWatchRuleIdRoute
 }
 
@@ -1106,6 +1120,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlayTimeshiftServiceIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/reservations_/conflicts/$reservationId': {
+      id: '/reservations_/conflicts/$reservationId'
+      path: '/reservations/conflicts/$reservationId'
+      fullPath: '/reservations/conflicts/$reservationId'
+      preLoaderRoute: typeof ReservationsConflictsReservationIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/rules/watch/$watchRuleId': {
       id: '/rules/watch/$watchRuleId'
       path: '/rules/watch/$watchRuleId'
@@ -1170,6 +1191,8 @@ const rootRouteChildren: RootRouteChildren = {
   PlayOfflineRecordingIdRoute: PlayOfflineRecordingIdRoute,
   PlayRecordingRecordingIdRoute: PlayRecordingRecordingIdRoute,
   PlayTimeshiftServiceIdRoute: PlayTimeshiftServiceIdRoute,
+  ReservationsConflictsReservationIdRoute:
+    ReservationsConflictsReservationIdRoute,
   RulesWatchWatchRuleIdRoute: RulesWatchWatchRuleIdRoute,
 }
 export const routeTree = rootRouteImport

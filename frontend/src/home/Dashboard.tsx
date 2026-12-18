@@ -17,6 +17,7 @@ import { nextWakeAt, ProgramTitle, toHalfWidth, useWakeAt } from '../futon';
 import { NowPlayingGrid } from '../guide/NowPlayingGrid';
 import { NowPlayingTabs } from '../guide/NowPlayingTabs';
 import { ServiceLabel } from '../guide/ServiceLabel';
+import { ConflictCompareLink } from '../reservations/ConflictCompareLink';
 import { nowPlayingTabs, useNowPlayingTabs } from '../guide/useNowPlayingTabs';
 import { zonedFormat } from '../futon';
 
@@ -335,6 +336,10 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
             <Anchor component={Link} to="/reservations" size="sm">
               {t('home.conflicts.link')}
             </Anchor>
+            {/* 最初の予約から、取り合っている予約を並べて比較する画面を開く (#2568)。 */}
+            {data.troubles.edges[0] != null && (
+              <ConflictCompareLink reservationId={data.troubles.edges[0].node.id} size="sm" />
+            )}
           </Group>
         </Alert>
       )}

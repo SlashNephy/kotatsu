@@ -1,0 +1,84 @@
+.timeline {
+  overflow-x: auto;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 7rem minmax(36rem, 1fr);
+  row-gap: var(--mantine-spacing-xs);
+  align-items: stretch;
+}
+
+.label {
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+  align-self: center;
+}
+
+.lane {
+  position: relative;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-default-hover);
+}
+
+.axis {
+  position: relative;
+  height: 1.25rem;
+}
+
+.tick {
+  position: absolute;
+  transform: translateX(-50%);
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+  white-space: nowrap;
+}
+
+.bar {
+  position: absolute;
+  height: 1.75rem;
+  overflow: hidden;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-blue-light);
+  border: 1px solid var(--mantine-color-blue-filled);
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.75rem;
+  padding-inline: 0.25rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bar[data-state='PARTIAL'] {
+  background: var(--mantine-color-amber-light);
+  border-color: var(--mantine-color-amber-filled);
+}
+
+.bar[data-state='CONFLICT'] {
+  background: var(--mantine-color-red-light);
+  border-color: var(--mantine-color-red-filled);
+}
+
+.bar[data-changed] {
+  border-style: dashed;
+  border-width: 2px;
+}
+
+/* 削られる部分は、録れない範囲として斜線で示す。 */
+.cut {
+  position: absolute;
+  height: 1.75rem;
+  border-radius: var(--mantine-radius-sm);
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent 0 4px,
+    var(--mantine-color-red-light) 4px 8px
+  );
+  border: 1px dotted var(--mantine-color-red-filled);
+}
+
+.block {
+  position: absolute;
+  inset-block: 0;
+  background: var(--mantine-color-gray-light);
+  border-inline: 1px solid var(--mantine-color-gray-filled);
+}
