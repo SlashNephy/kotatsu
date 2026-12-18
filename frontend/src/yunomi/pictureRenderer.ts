@@ -4,6 +4,7 @@
 // 上下の行 a、b の間からはみ出した量で、織り (o) と bob ((a+b)/2) をなだらかに混ぜる。はみ出しても、前のフレームと比較して
 // 止まっている画素は o を使う (縁取りのある字や細い横線が、フィールドごとに上下に揺れないように)。
 // 色差 (4:2:0) も同じ規則で埋め、止まっている度合いは輝度で決めたものを使う。
+// 画素の縦横比を掛けて横に引き伸ばすときは (地上波は 1440 から 1920)、横に隣り合う 2 つの画素の間を線形に補間する。縦はそのまま使う。
 // 映像を拡大するとき (#1654、#2276) は、解除したフレームを、元の (符号化された) 大きさのテクスチャに描き、拡大 (pictureUpscaler) に
 // 渡して canvas へ描かせる。拡大は、yadif に渡すときと同じ PictureScaler の約束で呼ぶ。擬似 HDR (#1656) も、同じ処理が
 // canvas へ描く最後のステップで描く。拡大せずに擬似 HDR で描くときは、映す大きさのテクスチャに描いて渡す。
@@ -116,11 +117,10 @@ float keepAt(ivec2 m) {
   return keep;
 }
 
-void main() {
-  // 描く先は行を下から数え、元の画像は上から数える。
-  vec2 uv = vec2(gl_FragCoord.x / uOutput.x, 1.0 - gl_FragCoord.y / uOutput.y);
-  ivec2 p = ivec2(uv * uSource);
-  ivec2 q = ivec2(uv * uSource * 0.5);
+// pixel は、元の画像の横の位置 x、行 row の画素を、インタレースの解除と色の変換をした RGB で返す。
+vec3 pixel(int x, int row) {
+  ivec2 p = ivec2(x, row);
+  ivec2 q = ivec2(x / 2, row / 2);
   float luma;
   vec2 chroma;
   if (uWeave == 1) {
@@ -157,7 +157,27 @@ void main() {
     (chroma.x - 128.0 / 255.0) * (255.0 / 224.0),
     (chroma.y - 128.0 / 255.0) * (255.0 / 224.0)
   );
-  fragColor = vec4(clamp(uMatrix * yuv, 0.0, 1.0), 1.0);
+  return clamp(uMatrix * yuv, 0.0, 1.0);
+}
+
+void main() {
+  // 描く先は行を下から数え、元の画像は上から数える。
+  vec2 uv = vec2(gl_FragCoord.x / uOutput.x, 1.0 - gl_FragCoord.y / uOutput.y);
+  // 行は、描く先と元の画像で同じ数なので、そのまま取る (フィールドの行を混ぜないため)。
+  int row = int(uv.y * uSource.y);
+  // 横は、画素の縦横比を掛けて引き伸ばすので (地上波は 1440 から 1920)、横に隣り合う 2 つの画素の間を線形に補間する。
+  // 最も近い画素を取ると、横の 3 画素のうち 1 画素を 2 回描くことになり、字の縁がぎざぎざになり、線の太さがそろわない。
+  // 描く先と元の画像の幅が同じなら、ちょうど画素の位置になり、補間しない。
+  float sx = uv.x * uSource.x - 0.5;
+  float x0 = floor(sx);
+  float f = sx - x0;
+  int left = clamp(int(x0), 0, int(uSource.x) - 1);
+  int right = min(left + 1, int(uSource.x) - 1);
+  vec3 color = pixel(left, row);
+  if (f > 0.0 && right != left) {
+    color = mix(color, pixel(right, row), f);
+  }
+  fragColor = vec4(color, 1.0);
 }`;
 
 // matrices は、YUV (Y、Cb、Cr) から RGB への変換。WebGL の mat3 はカラムごとに並べる。
