@@ -74,7 +74,7 @@ const recorded = (
     },
     recordings: (fields.services ?? ['デモ総合']).map((name, position) => ({
       id: `Recording:anime-${from + index}-${position}`,
-      service: { name, logoUrl: null },
+      service: { id: `Service:${1024 + position}`, name, logoUrl: null },
     })),
   }));
 
@@ -134,7 +134,12 @@ const worksAt = (now: number) => {
           recordingCount: 1,
           watched: false,
           recording: { id: 'Recording:anime-1', thumbnailUrl: null },
-          recordings: [{ id: 'Recording:anime-1', service: { name: 'デモ総合', logoUrl: null } }],
+          recordings: [
+            {
+              id: 'Recording:anime-1',
+              service: { id: 'Service:1024', name: 'デモ総合', logoUrl: null },
+            },
+          ],
         },
         ...recorded(3, 3, { recordingCount: 2 }),
         ...recorded(4, 9),
