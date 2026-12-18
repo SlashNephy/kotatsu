@@ -108,6 +108,8 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
     playbackRate: 1,
     defaultPlaybackRate: 1,
   };
+  // receivedUntil は、worker が通知した、届いた音の終わりの PTS。読み込み直したら破棄する。
+  private receivedUntil: number | null = null;
   private url: string | null = null;
   private serviceId: number | null = null;
 
@@ -153,8 +155,16 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
     return this.stateValue.error;
   }
 
+  // buffered は、今の位置から、届いた音の終わりまで。予約した音は鳴っている位置の少し先までなので、worker が通知する、
+  // 届いた音の終わりも見る (低遅延モードが、届いた量を数える。#2884)。
   get buffered(): PlayerMediaRanges {
-    const end = this.timeline.bufferedUntil;
+    const scheduled = this.timeline.bufferedUntil;
+    const end =
+      scheduled === null
+        ? null
+        : this.receivedUntil === null
+          ? scheduled
+          : Math.max(scheduled, this.receivedUntil);
     if (end === null || this.origin === null) {
       return ranges([]);
     }
@@ -336,6 +346,7 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
     this.watchVisibility();
     this.stopAudio();
     this.origin = null;
+    this.receivedUntil = null;
     this.stats = null;
     this.stateValue.ended = false;
     this.stateValue.error = null;
@@ -377,6 +388,9 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
         break;
       case 'audioCut':
         this.cutAudio(message.cut);
+        break;
+      case 'received':
+        this.receivedUntil = message.pts;
         break;
       case 'stats':
         this.stats = message.stats;

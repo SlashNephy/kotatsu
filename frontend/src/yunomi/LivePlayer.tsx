@@ -347,11 +347,16 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       pictureInPicture: pip.container !== null,
     },
   );
-  // ライブの追いつきは、<video> の経路のための処理なので、<video> を渡す (playerMedia.ts の先頭)。
+  // ライブの追いつきは、ブラウザの中で変換する経路と、デコードする経路 (#2884) で行う。デコードの経路はシークできないので、
+  // 溜まりすぎたら、放送の今から読み直す。
   const liveCatchUp = useLiveCatchUp(
-    media?.video ?? null,
-    lowLatency && route.kind === 'convert' && !timeshift.behind,
-    { pictureInPicture: pip.container !== null, videoLag: adaptive.videoLag },
+    media,
+    lowLatency && (route.kind === 'convert' || route.kind === 'decode') && !timeshift.behind,
+    {
+      pictureInPicture: pip.container !== null,
+      videoLag: adaptive.videoLag,
+      ...(route.kind === 'decode' ? { jump: () => reload() } : {}),
+    },
   );
   // session は、つなぎ直すたびに増やし、URL を変えて読み直させる。
   const [session, setSession] = useState(0);

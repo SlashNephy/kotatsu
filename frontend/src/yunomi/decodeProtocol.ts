@@ -106,6 +106,8 @@ export type FromDecodeWorker =
       left: Float32Array;
       right: Float32Array;
     }
+  // received は、鳴らす音声の、届いた音の終わりの PTS (#2884)。届くたびに (間を空けて) 送る。
+  | { type: 'received'; load: number; pts: number }
   // caption は、字幕か文字スーパーの PES のペイロード。
   | {
       type: 'caption';
