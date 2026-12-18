@@ -52,6 +52,48 @@ describe('LiveServiceGuide', () => {
 
     expect(await screen.findByRole('dialog', { name: '番組の詳細' })).toBeTruthy();
   });
+
+  test('録画のある番組には、録画の印を付ける', async () => {
+    type GuideRow = { programs: { id: string }[] };
+    type GuideResolver = (args: object) => GuideRow[];
+    // 放送中の番組だけ、録画したことにする。
+    const environment = createDemoEnvironment(
+      (root) => ({
+        guide: (args: object) =>
+          (root.guide as GuideResolver)(args).map((row) => ({
+            ...row,
+            programs: row.programs.map((program) =>
+              program.id === airing.id ? { ...program, recorded: true } : program,
+            ),
+          })),
+      }),
+      { now },
+    );
+    await renderWithRouter(
+      <LiveServiceGuide serviceId={airing.service.id} height={400} />,
+      environment,
+    );
+
+    const items = await screen.findAllByRole('button');
+    expect(within(items[0]!).getByRole('img', { name: '録画あり' })).toBeTruthy();
+    expect(within(items[1]!).queryByRole('img', { name: '録画あり' })).toBeNull();
+  });
+
+  test('開いたとき、放送中の番組までスクロールする', async () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    await renderWithRouter(
+      <LiveServiceGuide serviceId={airing.service.id} height={400} />,
+      createDemoEnvironment({}, { now }),
+    );
+
+    const items = await screen.findAllByRole('button');
+    const marked = items.filter((item) => item.getAttribute('aria-current') === 'true');
+
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
+    expect(scrollIntoView.mock.contexts[0]).toBe(marked[0]);
+  });
 });
 
 describe('isAiring', () => {

@@ -1,29 +1,16 @@
-import { Center, Loader, ScrollArea, Stack, Text, UnstyledButton } from '@mantine/core';
+import { Center, Loader } from '@mantine/core';
 import { startTransition, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql } from 'react-relay';
 
 import { useDataChanges } from '../changes/DataChanges';
 import type { ChangeChannel } from '../changes/dataChanges';
-import {
-  ErrorBoundary,
-  nextWakeAt,
-  ProgramTitle,
-  toHalfWidth,
-  useWakeAt,
-  zonedFormat,
-} from '../futon';
+import { ErrorBoundary, nextWakeAt, useWakeAt } from '../futon';
 import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import type { LiveServiceGuideQuery } from './__generated__/LiveServiceGuideQuery.graphql';
-import { genreBackground, useGuideAppearance } from './appearance';
 import { ProgramDetail } from './ProgramDetail';
-
-const timeFormat = zonedFormat({
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
+import { ServiceGuideRows } from './ServiceGuideRows';
 
 // guideChannels は、番組表に関わるデータの種類。変わったら、読み直す。
 const guideChannels: readonly ChangeChannel[] = ['EPG'];
@@ -106,22 +93,15 @@ function ServiceGuide({
 }) {
   const { t } = useTranslation();
   const changes = useDataChanges(guideChannels);
-  const [appearance] = useGuideAppearance();
   const data = useLazyLoadQuery<LiveServiceGuideQuery>(
     graphql`
       query LiveServiceGuideQuery($from: Time!, $to: Time!, $services: [ID!]) {
         guide(from: $from, to: $to, services: $services) {
           programs {
-            id
-            name
-            description
             startAt
             endAt
             endUndecided
-            genres {
-              lv1
-              lv2
-            }
+            ...ServiceGuideRows_programs
           }
         }
       }
@@ -141,54 +121,13 @@ function ServiceGuide({
   );
 
   return (
-    <ScrollArea h={height} type="auto">
-      {programs.length === 0 ? (
-        <Text size="sm" c="dimmed" p="sm">
-          {t('live.guide.empty')}
-        </Text>
-      ) : (
-        <Stack gap={0}>
-          {programs.map((program, index) => {
-            const airing = isAiring(programs, index, range.now);
-
-            return (
-              <UnstyledButton
-                key={program.id}
-                px="sm"
-                py={6}
-                aria-current={airing ? 'true' : undefined}
-                onClick={() => onSelect(program.id)}
-                style={{
-                  display: 'block',
-                  width: '100%',
-                  background: genreBackground(appearance, program.genres[0]),
-                  borderBottom: '1px solid var(--mantine-color-default-border)',
-                  // 放送中の番組は左端の帯で示す。
-                  borderInlineStart: `4px solid ${airing ? 'var(--mantine-color-red-6)' : 'transparent'}`,
-                }}
-              >
-                <Text size="sm" fw={airing ? 700 : 500}>
-                  <Text component="span" inherit ff="monospace" mr={6}>
-                    {t('range', {
-                      from: timeFormat.format(Date.parse(program.startAt)),
-                      to: program.endUndecided
-                        ? t('live.overlay.endUndecided')
-                        : timeFormat.format(Date.parse(program.endAt)),
-                    })}
-                  </Text>
-                  <ProgramTitle name={program.name} />
-                </Text>
-                {program.description !== '' && (
-                  <Text size="xs" c="dimmed" lineClamp={3}>
-                    {toHalfWidth(program.description)}
-                  </Text>
-                )}
-              </UnstyledButton>
-            );
-          })}
-        </Stack>
-      )}
-    </ScrollArea>
+    <ServiceGuideRows
+      programs={programs}
+      marked={(index) => isAiring(programs, index, range.now)}
+      onSelect={onSelect}
+      height={height}
+      empty={t('live.guide.empty')}
+    />
   );
 }
 
