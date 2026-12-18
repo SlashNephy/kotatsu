@@ -415,9 +415,13 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
       const first = this.pending[0]!.pts;
       const last =
         message.pts + (message.left.length * ptsTicksPerSecond * message.rate) / message.sampleRate;
-      if (last - first >= startBuffer && this.stateValue.readyState < readyStates.enoughData) {
-        this.stateValue.readyState = readyStates.enoughData;
-        this.fire('canplay');
+      if (last - first >= startBuffer) {
+        if (this.stateValue.readyState < readyStates.enoughData) {
+          this.stateValue.readyState = readyStates.enoughData;
+          this.fire('canplay');
+        }
+        // 鳴らし始める前に貯めた音を破棄して貯め直したとき (速さを変えた、音声を選び直した) は、canplay を送った後でも、
+        // 貯め直した音が鳴らし始めの量に届いたところで鳴らし始める (#2884)。
         if (!this.stateValue.paused) {
           this.startAudio();
         }
@@ -503,7 +507,9 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
     const end = this.timeline.bufferedUntil;
     const pts = playing === null || end === null ? null : Math.min(playing, end);
     if (pts === null) {
+      // 貯めた音を破棄して、貯め直す。貯め直した音は古くないので、貯め始めた時刻も忘れる (#2884)。
       this.pending = [];
+      this.pendingSince = null;
     } else {
       this.pending = this.pending.filter((chunk) => chunk.pts < pts);
       const cutAt = this.timeline.timeAt(pts);
