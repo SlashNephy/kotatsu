@@ -16,6 +16,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -79,20 +80,24 @@ describe('LiveServiceGuide', () => {
     expect(within(items[1]!).queryByRole('img', { name: '録画あり' })).toBeNull();
   });
 
-  test('開いたとき、放送中の番組までスクロールする', async () => {
-    const scrollIntoView = vi.fn();
-    Element.prototype.scrollIntoView = scrollIntoView;
+  test('開いたとき、放送中の番組が枠の中央に来るよう、枠のスクロールだけを動かす', async () => {
+    // jsdom はレイアウトを計算しないので、行の位置と枠の高さは決めた値を返す。
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(500);
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(40);
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(400);
+    const setScrollTop = vi.spyOn(Element.prototype, 'scrollTop', 'set');
+    const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView');
     await renderWithRouter(
       <LiveServiceGuide serviceId={airing.service.id} height={400} />,
       createDemoEnvironment({}, { now }),
     );
 
-    const items = await screen.findAllByRole('button');
-    const marked = items.filter((item) => item.getAttribute('aria-current') === 'true');
+    await screen.findAllByRole('button');
 
-    expect(scrollIntoView).toHaveBeenCalledTimes(1);
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
-    expect(scrollIntoView.mock.contexts[0]).toBe(marked[0]);
+    // 500 - (400 - 40) / 2。ページのスクロールを動かす scrollIntoView は呼ばない。
+    expect(setScrollTop).toHaveBeenCalledTimes(1);
+    expect(setScrollTop).toHaveBeenCalledWith(320);
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 });
 

@@ -56,19 +56,24 @@ export function ServiceGuideRows({
   // markedRow は、印の付いた最初の行。scrolled は、スクロールしたかどうか。
   // 読み直しのたびに動かすと、見ている位置が飛ぶので、最初に描いたときの一度だけにする。
   const markedRow = useRef<HTMLButtonElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
   const scrolled = useRef(false);
+  // 最初の描画で印の付いた行がなければ、その行が初めて現れたときに一度だけスクロールする。
+  // scrollIntoView は祖先のスクロールも動かし、ページが映像から離れるので、枠のビューポートの scrollTop だけを設定する。
   useEffect(() => {
-    if (scrolled.current || markedRow.current === null) {
+    const row = markedRow.current;
+    const frame = viewport.current;
+    if (scrolled.current || row === null || frame === null) {
       return;
     }
     scrolled.current = true;
-    markedRow.current.scrollIntoView({ block: 'center' });
+    frame.scrollTop = row.offsetTop - (frame.clientHeight - row.offsetHeight) / 2;
   });
 
   const firstMarked = programs.findIndex((_, index) => marked(index));
 
   return (
-    <ScrollArea h={height} type="auto">
+    <ScrollArea h={height} type="auto" viewportRef={viewport}>
       {programs.length === 0 ? (
         <Text size="sm" c="dimmed" p="sm">
           {empty}
