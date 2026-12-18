@@ -102,10 +102,22 @@ describe('recordedProgramIndex', () => {
     expect(recordedProgramIndex(programs, { ...target, eventId: 7 })).toBe(1);
   });
 
-  test('eventId が一致しても、時間が重ならなければ -1 を返す', () => {
-    const programs = [program(7, 60, 120)];
+  test('eventId が一致しても時間が重ならず、ほかの番組が重なれば、その番組の index を返す', () => {
+    const programs = [program(7, 60, 120), program(1, 0, 30)];
 
-    expect(recordedProgramIndex(programs, { ...target, eventId: 7 })).toBe(-1);
+    expect(recordedProgramIndex(programs, { ...target, eventId: 7 })).toBe(1);
+  });
+
+  test('eventId が一致する番組がなければ、重なりが最も長い番組の index を返す', () => {
+    const programs = [program(1, -30, 15), program(2, 15, 90)];
+
+    expect(recordedProgramIndex(programs, { ...target, eventId: 7 })).toBe(1);
+  });
+
+  test('eventId が一致する番組が重なれば、ほかの番組の重なりが長くても、一致する番組を返す', () => {
+    const programs = [program(7, -30, 15), program(2, 15, 90)];
+
+    expect(recordedProgramIndex(programs, { ...target, eventId: 7 })).toBe(0);
   });
 
   test('eventId が null なら、重なりが最も長い番組の index を返す', () => {
@@ -143,7 +155,8 @@ describe('recordedProgramIndex', () => {
   test('終わりが未定の番組が録画の外に始まれば、候補にならない', () => {
     const programs = [undecided(7, 60), undecided(8, -10)];
 
-    expect(recordedProgramIndex(programs, { ...target, eventId: 7 })).toBe(-1);
+    // 7 は録画の外なので選ばれず、eventId が合う番組がないため、重なる 8 を返す。
+    expect(recordedProgramIndex(programs, { ...target, eventId: 7 })).toBe(1);
     expect(recordedProgramIndex(programs.slice(1), { ...target, eventId: 8 })).toBe(0);
   });
 

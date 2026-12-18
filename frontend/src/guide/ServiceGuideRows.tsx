@@ -14,7 +14,7 @@ const timeFormat = zonedFormat({
   hourCycle: 'h23',
 });
 
-// ServiceGuideRows は、1 つのサービスの番組を、時刻の順に縦に並べた行。ライブ視聴と録画の再生の、右のカラムの番組表に使う (設計書 7.4)。
+// ServiceGuideRows は、1 つのサービスの番組を、時刻の順に縦に並べた行。ライブ視聴と録画の再生の、右のカラムの番組表に使う (設計書 7.5)。
 // marked が真の行には、左端の帯と太字の印を付ける。最初に描いたとき、印の付いた最初の行までスクロールする。
 export function ServiceGuideRows({
   programs: key,

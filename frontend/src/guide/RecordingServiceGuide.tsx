@@ -21,7 +21,7 @@ const marginMs = 12 * 3_600_000;
 // GuideRecording は、番組表で印を付ける録画。eventId は、手動の録画など、番組に結び付かないときは null。
 export type GuideRecording = { startAt: string; endAt: string; eventId: number | null };
 
-// RecordingServiceGuide は、録画の再生の画面の右のカラムの枠に置く、録画した局の、放送当時の番組表 (設計書 7.4)。
+// RecordingServiceGuide は、録画の再生の画面の右のカラムの枠に置く、録画した局の、放送当時の番組表 (設計書 7.5)。
 // 録画の放送時間の前後 12 時間を、時刻の順に縦に並べ、録画の番組に印を付ける。押すと、番組表と同じく番組の詳細を開く。
 // 過去の番組表は変わらないので、時刻での読み直しはしない。読み込みの間も映像を先に出す。
 // 読み込めなくても映像を消さないよう、失敗は枠の中に示す (#2814)。
@@ -127,7 +127,8 @@ type RecordedCandidate = {
 // 放送時間が録画と重なる番組だけを候補にする。終わりが未定の番組は、endAt が始まりとほぼ同じなので (LiveServiceGuide の isAiring と同じく)、
 // 次の番組が始まるまでを放送時間とする。次の番組がなければ、録画の終わりまでとする。
 // eventId があれば、同じ eventId の最初の候補。
-// なければ (手動の録画など)、重なりが最も長い候補で、同じ長さなら先のもの。
+// eventId がないとき (時刻予約の録画など) と、同じ eventId の候補がないとき (eventId の付け替えや番組表の欠け) は、
+// 重なりが最も長い候補で、同じ長さなら先のもの。
 export function recordedProgramIndex(
   programs: readonly RecordedCandidate[],
   recording: GuideRecording,
@@ -144,9 +145,12 @@ export function recordedProgramIndex(
   };
 
   if (recording.eventId !== null) {
-    return programs.findIndex(
+    const matched = programs.findIndex(
       (program, index) => program.eventId === recording.eventId && overlap(index) > 0,
     );
+    if (matched !== -1) {
+      return matched;
+    }
   }
 
   let best = -1;
