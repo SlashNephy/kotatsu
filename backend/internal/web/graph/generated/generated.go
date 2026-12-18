@@ -1660,6 +1660,7 @@ type ComplexityRoot struct {
 		ID               func(childComplexity int) int
 		Kind             func(childComplexity int) int
 		Name             func(childComplexity int) int
+		Program          func(childComplexity int) int
 		Rules            func(childComplexity int) int
 		Service          func(childComplexity int) int
 		Settings         func(childComplexity int) int
@@ -2502,6 +2503,8 @@ type RecordingResolver interface {
 }
 type ReservationResolver interface {
 	Service(ctx context.Context, obj *model.Reservation) (*model.Service, error)
+
+	Program(ctx context.Context, obj *model.Reservation) (*model.Program, error)
 
 	DisabledService(ctx context.Context, obj *model.Reservation) (*model.Service, error)
 
@@ -9920,6 +9923,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Reservation.Name(childComplexity), true
+	case "Reservation.program":
+		if e.ComplexityRoot.Reservation.Program == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Reservation.Program(childComplexity), true
 	case "Reservation.rules":
 		if e.ComplexityRoot.Reservation.Rules == nil {
 			break
@@ -16637,6 +16646,11 @@ type Reservation implements Node {
   service: Service!
   "番組の eventId。時刻予約では null。"
   eventId: Int
+  """
+  予約の番組。時刻予約と、番組表から消えた番組では null。番組表に出さない局 (非表示のサービスや、無効にした種別のサービス) の番組も返す。
+  予約ごとに番組を取得するので、予約の一覧では使わない。番組表で予約の番組を見つけられなかったときに、詳細を開くのに使う。
+  """
+  program: Program
   startAt: Time!
   endAt: Time!
   name: String!
@@ -21050,6 +21064,8 @@ func (ec *executionContext) childFields_Reservation(ctx context.Context, field g
 		return ec.fieldContext_Reservation_service(ctx, field)
 	case "eventId":
 		return ec.fieldContext_Reservation_eventId(ctx, field)
+	case "program":
+		return ec.fieldContext_Reservation_program(ctx, field)
 	case "startAt":
 		return ec.fieldContext_Reservation_startAt(ctx, field)
 	case "endAt":
@@ -54727,6 +54743,38 @@ func (ec *executionContext) fieldContext_Reservation_eventId(_ context.Context, 
 	return graphql.NewScalarFieldContext("Reservation", field, false, false, "Int")
 }
 
+func (ec *executionContext) _Reservation_program(ctx context.Context, field graphql.CollectedField, obj *model.Reservation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Reservation_program(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Reservation().Program(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.Program) graphql.Marshaler {
+			return ec.marshalOProgram2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐProgram(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Reservation_program(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Reservation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Program(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Reservation_startAt(ctx context.Context, field graphql.CollectedField, obj *model.Reservation) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -79227,6 +79275,12 @@ func (ec *executionContext) _Reservation(ctx context.Context, sel ast.SelectionS
 			if out.Values[i] == graphql.RequiredNull {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "program":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Reservation_program(ctx, field, obj)
+				})
 		case "startAt":
 			out.Values[i] = ec._Reservation_startAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {

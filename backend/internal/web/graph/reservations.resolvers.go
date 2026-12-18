@@ -122,6 +122,11 @@ func (r *reservationResolver) Service(ctx context.Context, obj *model.Reservatio
 	return toService(row), nil
 }
 
+// Program is the resolver for the program field.
+func (r *reservationResolver) Program(ctx context.Context, obj *model.Reservation) (*model.Program, error) {
+	return r.reservationProgram(ctx, obj)
+}
+
 // DisabledService is the resolver for the disabledService field.
 func (r *reservationResolver) DisabledService(ctx context.Context, obj *model.Reservation) (*model.Service, error) {
 	var row *domain.Service

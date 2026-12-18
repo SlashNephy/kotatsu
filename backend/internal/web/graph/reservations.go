@@ -8,6 +8,8 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/query"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
@@ -300,4 +302,29 @@ func (r *Resolver) deleteReservation(ctx context.Context, globalID string) (*mod
 	}
 
 	return payload, nil
+}
+
+// reservationProgram は、予約の番組を返す。時刻予約と、番組表から消えた番組では nil を返す。
+// 番組表に出さない局 (非表示のサービスや、無効にした種別のサービス) の番組も返す。番組表で予約の番組を見つけられなかったときに、
+// 画面が詳細を開くのに使う。
+func (r *Resolver) reservationProgram(ctx context.Context, obj *model.Reservation) (*model.Program, error) {
+	// 時刻予約には番組がない。
+	found := obj.EventID != nil
+	var row domain.Program
+	var err error
+	if found {
+		row, err = r.queries.GetGuideProgram(ctx, query.GetGuideProgramParams{ServiceID: obj.ServiceKey, EventID: int64(*obj.EventID)})
+		// 番組表から消えた番組は、null を返す。
+		if errors.Is(err, pgx.ErrNoRows) {
+			found, err = false, nil
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get the program of the reservation: %w", err)
+	}
+	if !found {
+		return nil, err
+	}
+
+	return toProgram(&row)
 }
