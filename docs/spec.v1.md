@@ -2921,7 +2921,7 @@ GraphQLは、graphql-jsで`schema.graphql`をメモリ上のデータに対し�
 作り方は`frontend/scripts/build-demo-stream.sh`に残し、作り直すときは`MISE_ENV=demo-stream mise run //frontend:demo-stream`で動かします。FFmpegは、`frontend/mise.demo-stream.toml`でバージョンを固定したconda-forgeのものを使い、同じバージョンからは同じファイルができます。
 音声は、音源のファイルを使わず、式だけで合成します（`frontend/scripts/demo-stream-music.mjs`、#1394）。エレクトリックピアノの和音、ベース、旋律、シェイカーの24小節（約90 BPM）に、薄いリバーブを掛け、音量は放送の基準（-24 LKFS）に合わせます。曲は3回分鳴らして2回目を取り出し、前後にAACの1フレーム分ずつ続きを付けて符号化してから、エンコーダーの遅延の分を除いた3003フレームを使います。終わりの響きが頭に回り込み、繰り返しのつなぎ目でも音が途切れません。乱数は種を固定し、同じバージョンのNode.jsからは同じ音声ができます。
 場面は、ASSの図形と文字で描き（`frontend/scripts/demo-stream-scene.mjs`）、文字には字幕と同じフォント（`frontend/vendor/caption-font`）を使います。
-FFmpegはARIB字幕を書けないので、字幕のPESをaribb24.jsのエンコーダーで作り、TSに差し込みます（`frontend/scripts/demo-stream-captions.mjs`）。PMTには、component_tagが0x30のストリームとして足します。
+FFmpegはARIB字幕を書けないので、字幕のPESをaribb24.jsのエンコーダーで作り、TSに差し込みます（`frontend/scripts/demo-stream-captions.mjs`）。PMTには、component_tagが0x30のストリームとして足します。字幕の色は実際の放送と同じく、白の文字を黒で縁取り、背景を半透明の黒（パレット4の1番）で塗るよう指定します。
 実況は、外部のNX-Jikkyoにはつながず、架空のコメントを流します（`frontend/src/demo/jikkyo.ts`）。ライブ視聴では、tenbanの実況の中継のWebSocketを、同じ手順で応える偽物に差し替えます。録画の再生では、実況の過去ログの応答を、fetchの横取りで返します。デモでは全体の設定で実況を有効にしてあり、ユーザーの設定は切ってあるので、プレイヤーの実況のボタンで流せます。
 通常のビルドは`import.meta.env.MODE`の比較でデモのコードを除き、tenbanに埋め込むSPAには含めません。
 
