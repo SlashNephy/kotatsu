@@ -35,18 +35,23 @@ go build -o "$work/faketuner" ./backend/internal/cmd/faketuner
 tuner_pid="$!"
 pids+=("$tuner_pid")
 # Kotatsu は、チューナーサーバーにつながらないと間隔を延ばしてつなぎ直すので、待ち受けるまで待ってから立てる。
-# 落ちたら (ポートが使われているなど)、ログを出して失敗する。
+# 落ちたとき (ポートが使われているなど) と、待ち受けないまま待つ時間の上限を過ぎたときは、ログを出して失敗する。
+tuner_ready=false
 for _ in $(seq 1 30); do
   if ! kill -0 "$tuner_pid" 2>/dev/null; then
-    echo "faketuner exited" >&2
-    cat "$work/faketuner.log" >&2
-    exit 1
+    break
   fi
   if curl -fsS "http://127.0.0.1:$tuner_port/api/version" >/dev/null 2>&1; then
+    tuner_ready=true
     break
   fi
   sleep 1
 done
+if [ "$tuner_ready" != true ]; then
+  echo "faketuner did not become ready" >&2
+  cat "$work/faketuner.log" >&2
+  exit 1
+fi
 
 # モックの IdP。グループは、自動で作るユーザーのロールを決めるのに使う。制御用のエンドポイントは、テストが次のユーザーを変えるのに使う。
 oidc_secret="kotatsu-e2e-only-oidc-secret"

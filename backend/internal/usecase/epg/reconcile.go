@@ -496,6 +496,9 @@ type program struct {
 	// SeriesEpisode と SeriesRepeat は、シリーズの記述子の話数と、再放送かどうか (#1311)。記述子がないか、話数が 0 なら nil。
 	SeriesEpisode *int32
 	SeriesRepeat  *bool
+	// Vanished は、放送中に上流から消え、消えた時刻 (vanished_at) を残した番組かどうか (設計書 3.3)。上流の番組は false。
+	// 上流との比較では、ほかが同じでも違う番組とみなし、上流が戻した番組を書き直して、消えた時刻を消す。
+	Vanished bool
 }
 
 // programKey は番組の主キー (サービスと eventId の組)。
@@ -551,6 +554,7 @@ func fromUpstream(p *tunerserver.Program) *program {
 		VideoResolution: resolution,
 		SeriesEpisode:   episode,
 		SeriesRepeat:    repeat,
+		Vanished:        false,
 	}
 }
 
@@ -592,6 +596,7 @@ func fromRow(row sqlc.ListProgramsRow) (*program, error) {
 		VideoResolution: "",
 		SeriesEpisode:   row.SeriesEpisode,
 		SeriesRepeat:    nil,
+		Vanished:        row.Vanished,
 	}
 	if row.SeriesRepeat.Valid {
 		p.SeriesRepeat = new(row.SeriesRepeat.Bool)

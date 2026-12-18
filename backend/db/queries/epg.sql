@@ -44,14 +44,16 @@ ON CONFLICT (id) DO UPDATE SET
   updated_at = excluded.updated_at;
 
 -- name: ListPrograms :many
+-- vanished は、放送中に上流から消え、消えた時刻 (vanished_at) を残した番組かどうか (設計書 3.3)。
 SELECT service_id, event_id, mirakurun_id, start_at, end_at, end_undecided, is_free, name, description,
-  extended, genres, related_items, audios, video_resolution, series_episode, series_repeat
+  extended, genres, related_items, audios, video_resolution, series_episode, series_repeat, (vanished_at IS NOT NULL)::boolean AS vanished
 FROM programs
 ORDER BY service_id, event_id;
 
 -- name: ListProgramsOfService :many
+-- ListPrograms と同じカラムを返す。
 SELECT service_id, event_id, mirakurun_id, start_at, end_at, end_undecided, is_free, name, description,
-  extended, genres, related_items, audios, video_resolution, series_episode, series_repeat
+  extended, genres, related_items, audios, video_resolution, series_episode, series_repeat, (vanished_at IS NOT NULL)::boolean AS vanished
 FROM programs
 WHERE service_id = @service_id
 ORDER BY event_id;

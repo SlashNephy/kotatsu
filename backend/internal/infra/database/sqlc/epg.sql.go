@@ -204,7 +204,7 @@ func (q *Queries) ListProgramArchivesWithoutSearchGrams(ctx context.Context, bat
 
 const listPrograms = `-- name: ListPrograms :many
 SELECT service_id, event_id, mirakurun_id, start_at, end_at, end_undecided, is_free, name, description,
-  extended, genres, related_items, audios, video_resolution, series_episode, series_repeat
+  extended, genres, related_items, audios, video_resolution, series_episode, series_repeat, (vanished_at IS NOT NULL)::boolean AS vanished
 FROM programs
 ORDER BY service_id, event_id
 `
@@ -226,8 +226,10 @@ type ListProgramsRow struct {
 	VideoResolution *string
 	SeriesEpisode   *int32
 	SeriesRepeat    pgtype.Bool
+	Vanished        bool
 }
 
+// vanished は、放送中に上流から消え、消えた時刻 (vanished_at) を残した番組かどうか (設計書 3.3)。
 func (q *Queries) ListPrograms(ctx context.Context) ([]ListProgramsRow, error) {
 	rows, err := q.db.Query(ctx, listPrograms)
 	if err != nil {
@@ -254,6 +256,7 @@ func (q *Queries) ListPrograms(ctx context.Context) ([]ListProgramsRow, error) {
 			&i.VideoResolution,
 			&i.SeriesEpisode,
 			&i.SeriesRepeat,
+			&i.Vanished,
 		); err != nil {
 			return nil, err
 		}
@@ -267,7 +270,7 @@ func (q *Queries) ListPrograms(ctx context.Context) ([]ListProgramsRow, error) {
 
 const listProgramsOfService = `-- name: ListProgramsOfService :many
 SELECT service_id, event_id, mirakurun_id, start_at, end_at, end_undecided, is_free, name, description,
-  extended, genres, related_items, audios, video_resolution, series_episode, series_repeat
+  extended, genres, related_items, audios, video_resolution, series_episode, series_repeat, (vanished_at IS NOT NULL)::boolean AS vanished
 FROM programs
 WHERE service_id = $1
 ORDER BY event_id
@@ -290,8 +293,10 @@ type ListProgramsOfServiceRow struct {
 	VideoResolution *string
 	SeriesEpisode   *int32
 	SeriesRepeat    pgtype.Bool
+	Vanished        bool
 }
 
+// ListPrograms と同じカラムを返す。
 func (q *Queries) ListProgramsOfService(ctx context.Context, serviceID int64) ([]ListProgramsOfServiceRow, error) {
 	rows, err := q.db.Query(ctx, listProgramsOfService, serviceID)
 	if err != nil {
@@ -318,6 +323,7 @@ func (q *Queries) ListProgramsOfService(ctx context.Context, serviceID int64) ([
 			&i.VideoResolution,
 			&i.SeriesEpisode,
 			&i.SeriesRepeat,
+			&i.Vanished,
 		); err != nil {
 			return nil, err
 		}

@@ -1149,28 +1149,44 @@ func TestSyncAllEndsVanishedProgramOnAir(t *testing.T) {
 }
 
 // TestSyncAllRestoresVanishedProgramOnAir は、放送中に上流から消えた番組が上流に戻ったら、上流の終了時刻に戻し、消えた時刻を消すことを確認する。
+// 戻った番組の終わりが、消えた時刻で終わらせた終わりと同じでも、消えた時刻を消す。
 func TestSyncAllRestoresVanishedProgramOnAir(t *testing.T) {
 	t.Parallel()
 
-	f := newFixture(t, nil)
-	_, err := f.reconciler.SyncAll(t.Context())
-	require.NoError(t, err)
-	program := f.fake.AiringProgram(grNetworkID, grServiceID, testNow())
-	require.NotNil(t, program)
-	require.Equal(t, programID(3), program.ID)
-	require.NoError(t, f.fake.ForgetProgram(programID(3)))
-	ended, err := f.reconciler.SyncAll(t.Context())
-	require.NoError(t, err)
-	require.Equal(t, 1, ended.ProgramsEnded)
+	tests := []struct {
+		name string
+		// restoredEnd は、上流が戻した番組の終わり。
+		restoredEnd time.Time
+	}{
+		{name: "restored with the original end", restoredEnd: programStart(4)},
+		{name: "restored with the end at the vanishing time", restoredEnd: testNow()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	f.fake.AddProgram(program)
-	result, err := f.reconciler.SyncAll(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, 1, result.ProgramsUpserted)
-	var endAt time.Time
-	var vanishedAt *time.Time
-	require.NoError(t, f.pool.QueryRow(t.Context(),
-		"SELECT end_at, vanished_at FROM programs WHERE service_id = $1 AND event_id = 3", serviceID()).Scan(&endAt, &vanishedAt))
-	assert.Equal(t, programStart(4), endAt.UTC())
-	assert.Nil(t, vanishedAt)
+			f := newFixture(t, nil)
+			_, err := f.reconciler.SyncAll(t.Context())
+			require.NoError(t, err)
+			program := f.fake.AiringProgram(grNetworkID, grServiceID, testNow())
+			require.NotNil(t, program)
+			require.Equal(t, programID(3), program.ID)
+			require.NoError(t, f.fake.ForgetProgram(programID(3)))
+			ended, err := f.reconciler.SyncAll(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, 1, ended.ProgramsEnded)
+
+			program.Duration = tt.restoredEnd.Sub(programStart(3)).Milliseconds()
+			f.fake.AddProgram(program)
+			result, err := f.reconciler.SyncAll(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, 1, result.ProgramsUpserted)
+			var endAt time.Time
+			var vanishedAt *time.Time
+			require.NoError(t, f.pool.QueryRow(t.Context(),
+				"SELECT end_at, vanished_at FROM programs WHERE service_id = $1 AND event_id = 3", serviceID()).Scan(&endAt, &vanishedAt))
+			assert.Equal(t, tt.restoredEnd, endAt.UTC())
+			assert.Nil(t, vanishedAt)
+		})
+	}
 }
