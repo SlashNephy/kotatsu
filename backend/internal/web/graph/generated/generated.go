@@ -1414,6 +1414,7 @@ type ComplexityRoot struct {
 		PreviewRule              func(childComplexity int, input model.RuleInput, first int, after *string) int
 		RecordingRenames         func(childComplexity int) int
 		Recordings               func(childComplexity int, first int, after *string, filter *model.RecordingFilter, order model.RecordingOrder) int
+		ReservationConflict      func(childComplexity int, reservation string, changes []*model.ReservationConflictChange) int
 		Reservations             func(childComplexity int, from time.Time, to time.Time, states []domain.AssignmentState, kinds []domain.ReservationKind, enabled *bool, rule *string, first int, after *string) int
 		RuleGroups               func(childComplexity int) int
 		RuleWarnings             func(childComplexity int, input model.RuleInput) int
@@ -1673,6 +1674,41 @@ type ComplexityRoot struct {
 		PlannedStartAt func(childComplexity int) int
 		State          func(childComplexity int) int
 		Tuner          func(childComplexity int) int
+	}
+
+	ReservationConflict struct {
+		Entries  func(childComplexity int) int
+		Tuners   func(childComplexity int) int
+		Worsened func(childComplexity int) int
+	}
+
+	ReservationConflictAssignment struct {
+		PlannedEndAt   func(childComplexity int) int
+		PlannedStartAt func(childComplexity int) int
+		State          func(childComplexity int) int
+		Tuner          func(childComplexity int) int
+	}
+
+	ReservationConflictBlock struct {
+		EndAt   func(childComplexity int) int
+		StartAt func(childComplexity int) int
+	}
+
+	ReservationConflictEntry struct {
+		Current     func(childComplexity int) int
+		Enabled     func(childComplexity int) int
+		FullEndAt   func(childComplexity int) int
+		FullStartAt func(childComplexity int) int
+		Priority    func(childComplexity int) int
+		Recording   func(childComplexity int) int
+		Reservation func(childComplexity int) int
+		Trial       func(childComplexity int) int
+	}
+
+	ReservationConflictTuner struct {
+		Blocks func(childComplexity int) int
+		Index  func(childComplexity int) int
+		Types  func(childComplexity int) int
 	}
 
 	ReservationConnection struct {
@@ -2408,6 +2444,7 @@ type QueryResolver interface {
 	ContinueWatching(ctx context.Context, first int) ([]model.ContinueWatchingItem, error)
 	NextEpisodes(ctx context.Context) ([]*model.SeriesNextEpisode, error)
 	Tags(ctx context.Context) ([]*model.Tag, error)
+	ReservationConflict(ctx context.Context, reservation string, changes []*model.ReservationConflictChange) (*model.ReservationConflict, error)
 	Reservations(ctx context.Context, from time.Time, to time.Time, states []domain.AssignmentState, kinds []domain.ReservationKind, enabled *bool, rule *string, first int, after *string) (*model.ReservationConnection, error)
 	Rules(ctx context.Context) ([]*model.Rule, error)
 	RuleGroups(ctx context.Context) ([]*model.RuleGroup, error)
@@ -8724,6 +8761,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.Recordings(childComplexity, args["first"].(int), args["after"].(*string), args["filter"].(*model.RecordingFilter), args["order"].(model.RecordingOrder)), true
+	case "Query.reservationConflict":
+		if e.ComplexityRoot.Query.ReservationConflict == nil {
+			break
+		}
+
+		args, err := ec.field_Query_reservationConflict_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.ReservationConflict(childComplexity, args["reservation"].(string), args["changes"].([]*model.ReservationConflictChange)), true
 	case "Query.reservations":
 		if e.ComplexityRoot.Query.Reservations == nil {
 			break
@@ -9939,6 +9987,131 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ReservationAssignment.Tuner(childComplexity), true
+
+	case "ReservationConflict.entries":
+		if e.ComplexityRoot.ReservationConflict.Entries == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflict.Entries(childComplexity), true
+	case "ReservationConflict.tuners":
+		if e.ComplexityRoot.ReservationConflict.Tuners == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflict.Tuners(childComplexity), true
+	case "ReservationConflict.worsened":
+		if e.ComplexityRoot.ReservationConflict.Worsened == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflict.Worsened(childComplexity), true
+
+	case "ReservationConflictAssignment.plannedEndAt":
+		if e.ComplexityRoot.ReservationConflictAssignment.PlannedEndAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictAssignment.PlannedEndAt(childComplexity), true
+	case "ReservationConflictAssignment.plannedStartAt":
+		if e.ComplexityRoot.ReservationConflictAssignment.PlannedStartAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictAssignment.PlannedStartAt(childComplexity), true
+	case "ReservationConflictAssignment.state":
+		if e.ComplexityRoot.ReservationConflictAssignment.State == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictAssignment.State(childComplexity), true
+	case "ReservationConflictAssignment.tuner":
+		if e.ComplexityRoot.ReservationConflictAssignment.Tuner == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictAssignment.Tuner(childComplexity), true
+
+	case "ReservationConflictBlock.endAt":
+		if e.ComplexityRoot.ReservationConflictBlock.EndAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictBlock.EndAt(childComplexity), true
+	case "ReservationConflictBlock.startAt":
+		if e.ComplexityRoot.ReservationConflictBlock.StartAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictBlock.StartAt(childComplexity), true
+
+	case "ReservationConflictEntry.current":
+		if e.ComplexityRoot.ReservationConflictEntry.Current == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictEntry.Current(childComplexity), true
+	case "ReservationConflictEntry.enabled":
+		if e.ComplexityRoot.ReservationConflictEntry.Enabled == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictEntry.Enabled(childComplexity), true
+	case "ReservationConflictEntry.fullEndAt":
+		if e.ComplexityRoot.ReservationConflictEntry.FullEndAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictEntry.FullEndAt(childComplexity), true
+	case "ReservationConflictEntry.fullStartAt":
+		if e.ComplexityRoot.ReservationConflictEntry.FullStartAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictEntry.FullStartAt(childComplexity), true
+	case "ReservationConflictEntry.priority":
+		if e.ComplexityRoot.ReservationConflictEntry.Priority == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictEntry.Priority(childComplexity), true
+	case "ReservationConflictEntry.recording":
+		if e.ComplexityRoot.ReservationConflictEntry.Recording == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictEntry.Recording(childComplexity), true
+	case "ReservationConflictEntry.reservation":
+		if e.ComplexityRoot.ReservationConflictEntry.Reservation == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictEntry.Reservation(childComplexity), true
+	case "ReservationConflictEntry.trial":
+		if e.ComplexityRoot.ReservationConflictEntry.Trial == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictEntry.Trial(childComplexity), true
+
+	case "ReservationConflictTuner.blocks":
+		if e.ComplexityRoot.ReservationConflictTuner.Blocks == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictTuner.Blocks(childComplexity), true
+	case "ReservationConflictTuner.index":
+		if e.ComplexityRoot.ReservationConflictTuner.Index == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictTuner.Index(childComplexity), true
+	case "ReservationConflictTuner.types":
+		if e.ComplexityRoot.ReservationConflictTuner.Types == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ReservationConflictTuner.Types(childComplexity), true
 
 	case "ReservationConnection.edges":
 		if e.ComplexityRoot.ReservationConnection.Edges == nil {
@@ -11987,6 +12160,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 			graphql.NewInputUnmarshaler("RecordAnimeEpisodesInput", ec.unmarshalInputRecordAnimeEpisodesInput),
 			graphql.NewInputUnmarshaler("RecordingFilter", ec.unmarshalInputRecordingFilter),
 			graphql.NewInputUnmarshaler("RecordingSettingsOverridesInput", ec.unmarshalInputRecordingSettingsOverridesInput),
+			graphql.NewInputUnmarshaler("ReservationConflictChange", ec.unmarshalInputReservationConflictChange),
 			graphql.NewInputUnmarshaler("ReservationUpdateInput", ec.unmarshalInputReservationUpdateInput),
 			graphql.NewInputUnmarshaler("RuleDefaultsInput", ec.unmarshalInputRuleDefaultsInput),
 			graphql.NewInputUnmarshaler("RuleInput", ec.unmarshalInputRuleInput),
@@ -16312,6 +16486,94 @@ type RecordingLiveStats {
   errors: Int64!
   scrambled: Int64!
   updatedAt: Time!
+}
+`, BuiltIn: false},
+	{Name: "../schema/reservation_conflicts.graphqls", Input: `"""
+競合している予約の一群と、変更を重ねた試算 (#2568、設計書 4.5)。
+"""
+type ReservationConflict {
+  """
+  一群の予約。今の割り当てで録画する予定の始まりの早い順に並べる。
+  チューナーを取り合っている相手 (ReservationAssignment.peers) を両方向にたどり、開いた予約とつながる予約を集める。
+  一群に競合も一部のみもなければ空にする。
+  """
+  entries: [ReservationConflictEntry!]!
+  "一群の外で、試算で割り当ての状態が悪くなる予約。並べ方は entries と同じ。"
+  worsened: [ReservationConflictEntry!]!
+  "一群の予約の種別を受けられる、割り当てに使えるチューナー。番号の順。"
+  tuners: [ReservationConflictTuner!]!
+}
+
+"""
+一群の予約 1 件の、今の割り当てと試算。
+"""
+type ReservationConflictEntry {
+  reservation: Reservation!
+  "試算に使った優先度。changes で変えていれば、その値。"
+  priority: Int!
+  "changes で無効にした予約は false。"
+  enabled: Boolean!
+  "録画が始まっているかどうか。始まった予約は、無効にする変更を受けても試算から外さない。"
+  recording: Boolean!
+  "マージンを含めた、録画したい区間。"
+  fullStartAt: Time!
+  fullEndAt: Time!
+  "changes を重ねる前の割り当て。"
+  current: ReservationConflictAssignment!
+  "changes を重ねた試算の割り当て。無効にした予約では null。"
+  trial: ReservationConflictAssignment
+}
+
+"""
+試算の割り当て。予約に保存する割り当て (ReservationAssignment) と同じ計算で求める。
+"""
+type ReservationConflictAssignment {
+  "PENDING にはならない。"
+  state: AssignmentState!
+  "割り当てたチューナーの番号。競合した予約では null。"
+  tuner: Int
+  "マージンを削った後の、録画する予定の時刻。競合した予約では、マージンを含めた元の時刻。"
+  plannedStartAt: Time!
+  plannedEndAt: Time!
+}
+
+"""
+割り当てに使えるチューナー。名前はホスト名を含みうるので出さない。
+"""
+type ReservationConflictTuner {
+  index: Int!
+  "受信できるチャンネル種別。"
+  types: [String!]!
+  "Kotatsu の外の予約 (EDCB の予約) がチューナーをふさぐ時間帯のうち、一群の区間に重なるもの (#1536)。"
+  blocks: [ReservationConflictBlock!]!
+}
+
+"""
+チューナーをふさぐ時間帯。
+"""
+type ReservationConflictBlock {
+  startAt: Time!
+  endAt: Time!
+}
+
+"""
+試算で予約に重ねる変更。省いた項目は変えない。
+"""
+input ReservationConflictChange {
+  reservation: ID!
+  "優先度 (-10〜10)。"
+  priority: Int
+  "false なら、予約を無効にしたものとして試算する。true は何もしない。"
+  enabled: Boolean
+}
+
+extend type Query {
+  """
+  予約 reservation と競合している予約の一群と、changes を重ねた試算を返す (#2568、設計書 4.5)。
+  DB には書かず、通知もしない。予約が見つからないか、有効でないか、録画の予定の終わりが過ぎていれば null。
+  changes は一度に 100 件まで。
+  """
+  reservationConflict(reservation: ID!, changes: [ReservationConflictChange!]! = []): ReservationConflict
 }
 `, BuiltIn: false},
 	{Name: "../schema/reservations.graphqls", Input: `"""
@@ -20840,6 +21102,76 @@ func (ec *executionContext) childFields_ReservationAssignment(ctx context.Contex
 	return nil, fmt.Errorf("no field named %q was found under type ReservationAssignment", field.Name)
 }
 
+func (ec *executionContext) childFields_ReservationConflict(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "entries":
+		return ec.fieldContext_ReservationConflict_entries(ctx, field)
+	case "worsened":
+		return ec.fieldContext_ReservationConflict_worsened(ctx, field)
+	case "tuners":
+		return ec.fieldContext_ReservationConflict_tuners(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ReservationConflict", field.Name)
+}
+
+func (ec *executionContext) childFields_ReservationConflictAssignment(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "state":
+		return ec.fieldContext_ReservationConflictAssignment_state(ctx, field)
+	case "tuner":
+		return ec.fieldContext_ReservationConflictAssignment_tuner(ctx, field)
+	case "plannedStartAt":
+		return ec.fieldContext_ReservationConflictAssignment_plannedStartAt(ctx, field)
+	case "plannedEndAt":
+		return ec.fieldContext_ReservationConflictAssignment_plannedEndAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ReservationConflictAssignment", field.Name)
+}
+
+func (ec *executionContext) childFields_ReservationConflictBlock(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "startAt":
+		return ec.fieldContext_ReservationConflictBlock_startAt(ctx, field)
+	case "endAt":
+		return ec.fieldContext_ReservationConflictBlock_endAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ReservationConflictBlock", field.Name)
+}
+
+func (ec *executionContext) childFields_ReservationConflictEntry(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "reservation":
+		return ec.fieldContext_ReservationConflictEntry_reservation(ctx, field)
+	case "priority":
+		return ec.fieldContext_ReservationConflictEntry_priority(ctx, field)
+	case "enabled":
+		return ec.fieldContext_ReservationConflictEntry_enabled(ctx, field)
+	case "recording":
+		return ec.fieldContext_ReservationConflictEntry_recording(ctx, field)
+	case "fullStartAt":
+		return ec.fieldContext_ReservationConflictEntry_fullStartAt(ctx, field)
+	case "fullEndAt":
+		return ec.fieldContext_ReservationConflictEntry_fullEndAt(ctx, field)
+	case "current":
+		return ec.fieldContext_ReservationConflictEntry_current(ctx, field)
+	case "trial":
+		return ec.fieldContext_ReservationConflictEntry_trial(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ReservationConflictEntry", field.Name)
+}
+
+func (ec *executionContext) childFields_ReservationConflictTuner(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "index":
+		return ec.fieldContext_ReservationConflictTuner_index(ctx, field)
+	case "types":
+		return ec.fieldContext_ReservationConflictTuner_types(ctx, field)
+	case "blocks":
+		return ec.fieldContext_ReservationConflictTuner_blocks(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ReservationConflictTuner", field.Name)
+}
+
 func (ec *executionContext) childFields_ReservationConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "edges":
@@ -24335,6 +24667,28 @@ func (ec *executionContext) field_Query_recordings_args(ctx context.Context, raw
 		return nil, err
 	}
 	args["order"] = arg3
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_reservationConflict_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "reservation",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["reservation"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "changes",
+		func(ctx context.Context, v any) ([]*model.ReservationConflictChange, error) {
+			return ec.unmarshalNReservationConflictChange2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictChangeᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["changes"] = arg1
 	return args, nil
 }
 
@@ -49874,6 +50228,50 @@ func (ec *executionContext) fieldContext_Query_tags(_ context.Context, field gra
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_reservationConflict(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_reservationConflict(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().ReservationConflict(ctx, fc.Args["reservation"].(string), fc.Args["changes"].([]*model.ReservationConflictChange))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.ReservationConflict) graphql.Marshaler {
+			return ec.marshalOReservationConflict2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflict(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Query_reservationConflict(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ReservationConflict(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_reservationConflict_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_reservations(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -54879,6 +55277,529 @@ func (ec *executionContext) fieldContext_ReservationAssignment_peers(_ context.C
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_Reservation(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ReservationConflict_entries(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflict) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflict_entries(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Entries, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.ReservationConflictEntry) graphql.Marshaler {
+			return ec.marshalNReservationConflictEntry2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictEntryᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflict_entries(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ReservationConflict",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ReservationConflictEntry(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ReservationConflict_worsened(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflict) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflict_worsened(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Worsened, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.ReservationConflictEntry) graphql.Marshaler {
+			return ec.marshalNReservationConflictEntry2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictEntryᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflict_worsened(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ReservationConflict",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ReservationConflictEntry(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ReservationConflict_tuners(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflict) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflict_tuners(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Tuners, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.ReservationConflictTuner) graphql.Marshaler {
+			return ec.marshalNReservationConflictTuner2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictTunerᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflict_tuners(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ReservationConflict",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ReservationConflictTuner(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ReservationConflictAssignment_state(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictAssignment) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictAssignment_state(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.State, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v domain.AssignmentState) graphql.Marshaler {
+			return ec.marshalNAssignmentState2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐAssignmentState(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictAssignment_state(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictAssignment", field, false, false, "AssignmentState")
+}
+
+func (ec *executionContext) _ReservationConflictAssignment_tuner(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictAssignment) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictAssignment_tuner(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Tuner, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *int) graphql.Marshaler {
+			return ec.marshalOInt2ᚖint(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictAssignment_tuner(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictAssignment", field, false, false, "Int")
+}
+
+func (ec *executionContext) _ReservationConflictAssignment_plannedStartAt(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictAssignment) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictAssignment_plannedStartAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PlannedStartAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictAssignment_plannedStartAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictAssignment", field, false, false, "Time")
+}
+
+func (ec *executionContext) _ReservationConflictAssignment_plannedEndAt(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictAssignment) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictAssignment_plannedEndAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PlannedEndAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictAssignment_plannedEndAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictAssignment", field, false, false, "Time")
+}
+
+func (ec *executionContext) _ReservationConflictBlock_startAt(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictBlock) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictBlock_startAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.StartAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictBlock_startAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictBlock", field, false, false, "Time")
+}
+
+func (ec *executionContext) _ReservationConflictBlock_endAt(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictBlock) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictBlock_endAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.EndAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictBlock_endAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictBlock", field, false, false, "Time")
+}
+
+func (ec *executionContext) _ReservationConflictEntry_reservation(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictEntry_reservation(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Reservation, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.Reservation) graphql.Marshaler {
+			return ec.marshalNReservation2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservation(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictEntry_reservation(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ReservationConflictEntry",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Reservation(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ReservationConflictEntry_priority(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictEntry_priority(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Priority, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictEntry_priority(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictEntry", field, false, false, "Int")
+}
+
+func (ec *executionContext) _ReservationConflictEntry_enabled(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictEntry_enabled(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Enabled, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictEntry_enabled(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictEntry", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _ReservationConflictEntry_recording(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictEntry_recording(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Recording, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictEntry_recording(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictEntry", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _ReservationConflictEntry_fullStartAt(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictEntry_fullStartAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FullStartAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictEntry_fullStartAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictEntry", field, false, false, "Time")
+}
+
+func (ec *executionContext) _ReservationConflictEntry_fullEndAt(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictEntry_fullEndAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FullEndAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictEntry_fullEndAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictEntry", field, false, false, "Time")
+}
+
+func (ec *executionContext) _ReservationConflictEntry_current(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictEntry_current(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Current, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.ReservationConflictAssignment) graphql.Marshaler {
+			return ec.marshalNReservationConflictAssignment2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictAssignment(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictEntry_current(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ReservationConflictEntry",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ReservationConflictAssignment(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ReservationConflictEntry_trial(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictEntry_trial(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Trial, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.ReservationConflictAssignment) graphql.Marshaler {
+			return ec.marshalOReservationConflictAssignment2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictAssignment(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictEntry_trial(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ReservationConflictEntry",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ReservationConflictAssignment(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ReservationConflictTuner_index(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictTuner) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictTuner_index(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Index, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictTuner_index(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictTuner", field, false, false, "Int")
+}
+
+func (ec *executionContext) _ReservationConflictTuner_types(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictTuner) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictTuner_types(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Types, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictTuner_types(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ReservationConflictTuner", field, false, false, "String")
+}
+
+func (ec *executionContext) _ReservationConflictTuner_blocks(ctx context.Context, field graphql.CollectedField, obj *model.ReservationConflictTuner) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ReservationConflictTuner_blocks(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Blocks, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.ReservationConflictBlock) graphql.Marshaler {
+			return ec.marshalNReservationConflictBlock2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictBlockᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ReservationConflictTuner_blocks(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ReservationConflictTuner",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ReservationConflictBlock(ctx, field)
 		},
 	}
 	return fc, nil
@@ -66524,6 +67445,62 @@ func UnmarshalRecordingSettingsOverridesInput(ctx context.Context, raw any) (mod
 	return out, err
 }
 
+func (ec *executionContext) unmarshalInputReservationConflictChange(ctx context.Context, obj any) (model.ReservationConflictChange, error) {
+	var it model.ReservationConflictChange
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"reservation", "priority", "enabled"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "reservation":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("reservation"))
+			data, err := ec.unmarshalNID2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Reservation = data
+		case "priority":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("priority"))
+			data, err := ec.unmarshalOInt2ᚖint(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Priority = data
+		case "enabled":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("enabled"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Enabled = data
+		}
+	}
+	return it, nil
+}
+
+// UnmarshalReservationConflictChange unmarshals raw into the ReservationConflictChange input type, using the
+// unmarshaler bound to ctx's request. Call it from a resolver to decode an input
+// object that was not passed as a field argument.
+//
+// ctx must come from a gqlgen request; outside one there is no unmarshaler to use
+// and the returned error says so.
+func UnmarshalReservationConflictChange(ctx context.Context, raw any) (model.ReservationConflictChange, error) {
+	var out model.ReservationConflictChange
+	err := graphql.UnmarshalNamedInputFromContext(ctx, "ReservationConflictChange", raw, &out)
+	return out, err
+}
+
 func (ec *executionContext) unmarshalInputReservationUpdateInput(ctx context.Context, obj any) (model.ReservationUpdateInput, error) {
 	var it model.ReservationUpdateInput
 	if obj == nil {
@@ -76768,6 +77745,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_tags(ctx, field)
 				})
+		case "reservationConflict":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_reservationConflict(ctx, field)
+				})
 		case "reservations":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
 				true, true,
@@ -78380,6 +79363,246 @@ func (ec *executionContext) _ReservationAssignment(ctx context.Context, sel ast.
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._ReservationAssignment_peers(ctx, field, obj)
 				})
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var reservationConflictImplementors = []string{"ReservationConflict"}
+
+func (ec *executionContext) _ReservationConflict(ctx context.Context, sel ast.SelectionSet, obj *model.ReservationConflict) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, reservationConflictImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ReservationConflict")
+		case "entries":
+			out.Values[i] = ec._ReservationConflict_entries(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "worsened":
+			out.Values[i] = ec._ReservationConflict_worsened(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "tuners":
+			out.Values[i] = ec._ReservationConflict_tuners(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var reservationConflictAssignmentImplementors = []string{"ReservationConflictAssignment"}
+
+func (ec *executionContext) _ReservationConflictAssignment(ctx context.Context, sel ast.SelectionSet, obj *model.ReservationConflictAssignment) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, reservationConflictAssignmentImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ReservationConflictAssignment")
+		case "state":
+			out.Values[i] = ec._ReservationConflictAssignment_state(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "tuner":
+			out.Values[i] = ec._ReservationConflictAssignment_tuner(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "plannedStartAt":
+			out.Values[i] = ec._ReservationConflictAssignment_plannedStartAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "plannedEndAt":
+			out.Values[i] = ec._ReservationConflictAssignment_plannedEndAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var reservationConflictBlockImplementors = []string{"ReservationConflictBlock"}
+
+func (ec *executionContext) _ReservationConflictBlock(ctx context.Context, sel ast.SelectionSet, obj *model.ReservationConflictBlock) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, reservationConflictBlockImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ReservationConflictBlock")
+		case "startAt":
+			out.Values[i] = ec._ReservationConflictBlock_startAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "endAt":
+			out.Values[i] = ec._ReservationConflictBlock_endAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var reservationConflictEntryImplementors = []string{"ReservationConflictEntry"}
+
+func (ec *executionContext) _ReservationConflictEntry(ctx context.Context, sel ast.SelectionSet, obj *model.ReservationConflictEntry) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, reservationConflictEntryImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ReservationConflictEntry")
+		case "reservation":
+			out.Values[i] = ec._ReservationConflictEntry_reservation(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "priority":
+			out.Values[i] = ec._ReservationConflictEntry_priority(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "enabled":
+			out.Values[i] = ec._ReservationConflictEntry_enabled(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "recording":
+			out.Values[i] = ec._ReservationConflictEntry_recording(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "fullStartAt":
+			out.Values[i] = ec._ReservationConflictEntry_fullStartAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "fullEndAt":
+			out.Values[i] = ec._ReservationConflictEntry_fullEndAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "current":
+			out.Values[i] = ec._ReservationConflictEntry_current(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "trial":
+			out.Values[i] = ec._ReservationConflictEntry_trial(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var reservationConflictTunerImplementors = []string{"ReservationConflictTuner"}
+
+func (ec *executionContext) _ReservationConflictTuner(ctx context.Context, sel ast.SelectionSet, obj *model.ReservationConflictTuner) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, reservationConflictTunerImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ReservationConflictTuner")
+		case "index":
+			out.Values[i] = ec._ReservationConflictTuner_index(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "types":
+			out.Values[i] = ec._ReservationConflictTuner_types(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "blocks":
+			out.Values[i] = ec._ReservationConflictTuner_blocks(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -85709,6 +86932,105 @@ func (ec *executionContext) marshalNReservationAssignment2ᚖgithubᚗcomᚋSlas
 	return ec._ReservationAssignment(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNReservationConflictAssignment2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictAssignment(ctx context.Context, sel ast.SelectionSet, v *model.ReservationConflictAssignment) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "ReservationConflictAssignment!")
+		return graphql.Null
+	}
+	return ec._ReservationConflictAssignment(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNReservationConflictBlock2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictBlockᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.ReservationConflictBlock) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNReservationConflictBlock2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictBlock(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNReservationConflictBlock2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictBlock(ctx context.Context, sel ast.SelectionSet, v *model.ReservationConflictBlock) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "ReservationConflictBlock!")
+		return graphql.Null
+	}
+	return ec._ReservationConflictBlock(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNReservationConflictChange2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictChangeᚄ(ctx context.Context, v any) ([]*model.ReservationConflictChange, error) {
+	vSlice := graphql.CoerceList(v)
+	var err error
+	res := make([]*model.ReservationConflictChange, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNReservationConflictChange2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictChange(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalNReservationConflictChange2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictChange(ctx context.Context, v any) (*model.ReservationConflictChange, error) {
+	res, err := ec.unmarshalInputReservationConflictChange(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNReservationConflictEntry2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictEntryᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.ReservationConflictEntry) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNReservationConflictEntry2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictEntry(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNReservationConflictEntry2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictEntry(ctx context.Context, sel ast.SelectionSet, v *model.ReservationConflictEntry) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "ReservationConflictEntry!")
+		return graphql.Null
+	}
+	return ec._ReservationConflictEntry(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNReservationConflictTuner2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictTunerᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.ReservationConflictTuner) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNReservationConflictTuner2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictTuner(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNReservationConflictTuner2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictTuner(ctx context.Context, sel ast.SelectionSet, v *model.ReservationConflictTuner) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "ReservationConflictTuner!")
+		return graphql.Null
+	}
+	return ec._ReservationConflictTuner(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNReservationConnection2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConnection(ctx context.Context, sel ast.SelectionSet, v *model.ReservationConnection) graphql.Marshaler {
 	if v == nil {
 		graphql.AddInvalidNullError(ctx, "ReservationConnection!")
@@ -87994,6 +89316,20 @@ func (ec *executionContext) marshalOReservation2ᚖgithubᚗcomᚋSlashNephyᚋk
 		return graphql.Null
 	}
 	return ec._Reservation(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOReservationConflict2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflict(ctx context.Context, sel ast.SelectionSet, v *model.ReservationConflict) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._ReservationConflict(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOReservationConflictAssignment2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐReservationConflictAssignment(ctx context.Context, sel ast.SelectionSet, v *model.ReservationConflictAssignment) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._ReservationConflictAssignment(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalOReservationDisabledReason2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐReservationDisabledReason(ctx context.Context, v any) (*domain.ReservationDisabledReason, error) {

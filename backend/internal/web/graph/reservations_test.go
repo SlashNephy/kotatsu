@@ -251,7 +251,7 @@ func TestRuleReservations(t *testing.T) {
 	// 競合している予約だけを取得する。
 	var listed reservationList
 	require.Empty(t, f.query(t, listReservations, map[string]any{
-		varFrom: noon, varTo: tomorrow, varStates: []string{"CONFLICT"}, varFirst: 10,
+		varFrom: noon, varTo: tomorrow, varStates: []string{stateConflict}, varFirst: 10,
 	}, &listed))
 	require.Len(t, listed.Reservations.Edges, 1)
 	got := listed.Reservations.Edges[0].Node

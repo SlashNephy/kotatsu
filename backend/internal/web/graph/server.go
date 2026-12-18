@@ -156,6 +156,8 @@ type Options struct {
 	Logs *logreport.Service
 	// PersistedQueries は、この tenban が DB に登録した、画面のクエリの対応表 (#2830)。nil なら、ID は DB だけから探す。
 	PersistedQueries *PersistedQueries
+	// ShareTunersByService は、競合の試算 (#2568) で、相乗りの単位をサービスにするかどうか。neko と同じく、EDCB で true にする (#1536)。
+	ShareTunersByService bool
 }
 
 // Drain は、tenban を止める前の通知を始めたら閉じるチャネルを返す。*streamapi.Drainer が満たす。
@@ -224,7 +226,7 @@ func NewHandlers(opts *Options) *Handlers {
 
 	var config generated.Config
 	resolver := &Resolver{
-		searchSlots: newSearchSlots(), librarySearchSlots: newSearchSlots(),
+		searchSlots: newSearchSlots(), librarySearchSlots: newSearchSlots(), shareTunersByService: o.ShareTunersByService,
 		queries: query.New(o.DB),
 		db:      o.DB, clock: o.Clock, location: o.Location, heartbeatInterval: o.HeartbeatInterval,
 		rules:            rule.NewRules(o.Clock, o.Recorder),
