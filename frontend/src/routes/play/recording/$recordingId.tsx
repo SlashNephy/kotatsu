@@ -145,6 +145,7 @@ const playQuery = graphql`
         }
         startAt
         endAt
+        eventId
         streamUrl
         videoFormat
         recordedFrom
@@ -199,6 +200,7 @@ const playQuery = graphql`
           packets
         }
         service {
+          id
           name
           logoUrl
           jikkyoChannelId
@@ -363,6 +365,13 @@ function Player({ recordingId, start }: { recordingId: string; start: number | u
         title: <ProgramTitle name={recording.name} />,
         serviceName: recording.service.name,
         serviceLogoUrl: recording.service.logoUrl ?? null,
+        // 右の枠に、放送当時の同じ局の番組表を出す。
+        guide: {
+          serviceId: recording.service.id,
+          startAt: recording.startAt,
+          endAt: recording.endAt,
+          eventId: recording.eventId ?? null,
+        },
         time: recording,
         description: { text: recording.description, extended: recording.extended },
         artwork: recording.thumbnailUrl ?? null,
