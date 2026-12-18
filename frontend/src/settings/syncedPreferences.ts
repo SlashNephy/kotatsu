@@ -20,6 +20,7 @@ export const syncedPreferenceKeys: ReadonlySet<string> = new Set([
   'kotatsu.player.keymap',
   'kotatsu.player.miniPlayer',
   'kotatsu.player.mouseActions',
+  'kotatsu.player.panelTab',
   'kotatsu.player.resetAudioDelayOnChannelChange',
   'kotatsu.player.swipeControls',
   'kotatsu.rules.collapsedGroups',
