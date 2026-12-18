@@ -167,12 +167,18 @@ void main() {
   int row = int(uv.y * uSource.y);
   // 横は、画素の縦横比を掛けて引き伸ばすので (地上波は 1440 から 1920)、横に隣り合う 2 つの画素の間を線形に補間する。
   // 最も近い画素を取ると、横の 3 画素のうち 1 画素を 2 回描くことになり、字の縁がぎざぎざになり、線の太さがそろわない。
-  // 描く先と元の画像の幅が同じなら、ちょうど画素の位置になり、補間しない。
+  // 描く先と元の画像の幅が同じなら、補間しない (割って掛け直すと、浮動小数点の誤差で隣の画素が少し混ざる)。
+  if (uOutput.x == uSource.x) {
+    fragColor = vec4(pixel(int(gl_FragCoord.x), row), 1.0);
+    return;
+  }
   float sx = uv.x * uSource.x - 0.5;
   float x0 = floor(sx);
   float f = sx - x0;
-  int left = clamp(int(x0), 0, int(uSource.x) - 1);
-  int right = min(left + 1, int(uSource.x) - 1);
+  // 左右の端の外は、端の画素を使う。2 つの位置をそれぞれ収め、左の端の手前で右隣の画素を混ぜないようにする。
+  int last = int(uSource.x) - 1;
+  int left = clamp(int(x0), 0, last);
+  int right = clamp(int(x0) + 1, 0, last);
   vec3 color = pixel(left, row);
   if (f > 0.0 && right != left) {
     color = mix(color, pixel(right, row), f);
@@ -238,7 +244,7 @@ export class PictureRenderer {
   private picture: Size = { width: 0, height: 0 };
   // frame は、フレームの元の (符号化された) 大きさ。拡大するときはこの大きさで解除してから拡大する。
   // 地上波の 1440×1080 を、映す大きさ (1920×1080) に伸ばしてから拡大すると、1080p の画面では拡大しなくなり、
-  // 大きな画面でも、最近傍で伸ばした画素を拡大することになる。
+  // 大きな画面でも、横に補間して伸ばした画素を拡大することになる。
   private frame: Size = { width: 0, height: 0 };
   // scaler は、フレームを拡大か擬似 HDR で描く処理。どちらもしなければ null。box は、絵を映す矩形の端末の画素での大きさ。
   private scaler: PictureScaler | null = null;
