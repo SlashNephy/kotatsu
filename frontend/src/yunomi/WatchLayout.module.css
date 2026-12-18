@@ -124,12 +124,17 @@
   max-width: none;
 }
 
-/* 番組の説明のカード。YouTube と同じく、背景の色で囲む。 */
+/* 番組の説明のカード。YouTube と同じく、背景の色で囲む。
+   色は light-dark() で書かない。本番のビルドが light-dark() を、どこでも定義しない変数に置き換え、背景が消える。 */
 .description {
   width: 100%;
   padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
   border-radius: var(--mantine-radius-md);
-  background-color: light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-6));
+  background-color: var(--mantine-color-gray-1);
+}
+
+:where([data-mantine-color-scheme='dark']) .description {
+  background-color: var(--mantine-color-dark-6);
 }
 
 /* 畳んでいて開けるカードはどこを押しても開く。 */
@@ -139,6 +144,10 @@
 
 @media (hover: hover) {
   .description[data-expandable]:hover {
-    background-color: light-dark(var(--mantine-color-gray-2), var(--mantine-color-dark-5));
+    background-color: var(--mantine-color-gray-2);
+  }
+
+  :where([data-mantine-color-scheme='dark']) .description[data-expandable]:hover {
+    background-color: var(--mantine-color-dark-5);
   }
 }
