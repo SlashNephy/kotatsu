@@ -4,7 +4,13 @@ import { Captions } from 'lucide-react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import '../i18n';
-import { CommandButton, holdDelayMs, SeekStepButtons, SettingsButton } from './PlayerControls';
+import {
+  CommandButton,
+  holdDelayMs,
+  PositionStatus,
+  SeekStepButtons,
+  SettingsButton,
+} from './PlayerControls';
 
 afterEach(() => {
   cleanup();
@@ -41,6 +47,31 @@ describe('CommandButton', () => {
       </MantineProvider>,
     );
 
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
+describe('PositionStatus (#2904)', () => {
+  test('伸び続けている再生では、押すと最新の位置へ移る', () => {
+    const onLatest = vi.fn();
+    render(
+      <MantineProvider>
+        <PositionStatus position="12:34" rest=" / 30:00" onLatest={onLatest} />
+      </MantineProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /最新の位置へ移る/ }));
+    expect(onLatest).toHaveBeenCalledOnce();
+  });
+
+  test('録り終えた録画では、押せる所にしない', () => {
+    render(
+      <MantineProvider>
+        <PositionStatus position="12:34" rest=" / 30:00" />
+      </MantineProvider>,
+    );
+
+    expect(screen.getByText('12:34')).not.toBeNull();
     expect(screen.queryByRole('button')).toBeNull();
   });
 });

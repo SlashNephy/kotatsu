@@ -101,6 +101,20 @@
   white-space: pre;
 }
 
+/* 押すと最新の位置へ移る再生位置 (#2904)。ボタンの見た目を消し、文字だけを出す。 */
+.toLatest {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: none;
+  border: none;
+}
+
+.toLatest:hover {
+  text-decoration: underline;
+}
+
 /* ライブのマーク。赤い点と「ライブ」の文字。 */
 .live {
   display: inline-flex;

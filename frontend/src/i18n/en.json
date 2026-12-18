@@ -1911,6 +1911,7 @@
     "seekValue": "{{position}} of {{duration}}",
     "live": "Live",
     "catchUp": "Back to live",
+    "toLatest": "Jump to the latest position",
     "mute": "Mute",
     "unmute": "Unmute",
     "volume": "Volume",
