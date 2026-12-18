@@ -1,0 +1,12 @@
+{
+  "name": "@kotatsu/time-stretch",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Streaming, pitch-preserving time stretch (WSOLA), taken from a fork of mpeg2toh264",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/stretch.ts",
+    "./resample": "./src/resample.ts"
+  }
+}

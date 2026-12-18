@@ -1,0 +1,120 @@
+import { act, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+
+import {
+  resetDecodeAbandonedForTest,
+  resetDecodeCapForTest,
+  resetNetworkCapForTest,
+} from './autoQuality';
+import type { Capabilities, Preset, Transcoding } from './route';
+import { usePlaybackRoute } from './usePlaybackRoute';
+
+const capabilities = vi.hoisted(() => ({
+  value: { convert: true, hls: true, hevc: true, hevcUhd: false, decode: true } as Capabilities,
+}));
+vi.mock('./capabilities', () => ({ detectCapabilities: () => capabilities.value }));
+
+const presets: Preset[] = [
+  { name: '1080p', codec: 'H264', passthrough: false },
+  { name: '720p', codec: 'H264', passthrough: false },
+  { name: '540p', codec: 'H264', passthrough: false },
+  { name: '360p', codec: 'H264', passthrough: false },
+];
+const transcoding: Transcoding = { available: true, presets };
+
+beforeEach(() => {
+  localStorage.clear();
+  resetDecodeCapForTest();
+  resetNetworkCapForTest();
+  resetDecodeAbandonedForTest();
+  capabilities.value = { convert: true, hls: true, hevc: true, hevcUhd: false, decode: true };
+});
+afterEach(() => {
+  localStorage.clear();
+});
+
+describe('「自動」でブラウザの中でデコードする経路を選ぶ (#2164)', () => {
+  test('デコードできる端末では、デコードの経路で始める', () => {
+    const { result } = renderHook(() => usePlaybackRoute(transcoding, 'HD'));
+
+    expect(result.current.route).toEqual({ kind: 'decode' });
+    expect(result.current.quality).toBe('auto');
+    expect(result.current.automatic).toBe(true);
+  });
+
+  test('デコードできない端末では、ブラウザの中での変換で始める', () => {
+    capabilities.value = { ...capabilities.value, decode: false };
+    const { result } = renderHook(() => usePlaybackRoute(transcoding, 'HD'));
+
+    expect(result.current.route).toEqual({ kind: 'convert' });
+  });
+
+  test('デコードが間に合わなければ、変換の経路へ移し、その画面ではデコードを選ばせない', () => {
+    const { result } = renderHook(() => usePlaybackRoute(transcoding, 'HD'));
+
+    act(() => {
+      expect(result.current.abandonDecode()).toBe(true);
+    });
+
+    expect(result.current.route).toEqual({ kind: 'convert' });
+    expect(result.current.choices).not.toContain('decoded');
+    expect(result.current.automatic).toBe(true);
+  });
+
+  test('デコードをやめたら、選局し直した画面でもデコードで始めない', () => {
+    const first = renderHook(() => usePlaybackRoute(transcoding, 'HD'));
+    act(() => {
+      first.result.current.abandonDecode();
+    });
+    first.unmount();
+
+    const { result } = renderHook(() => usePlaybackRoute(transcoding, 'HD'));
+
+    expect(result.current.route).toEqual({ kind: 'convert' });
+    expect(result.current.choices).not.toContain('decoded');
+  });
+
+  test('移す先の経路が無ければ、デコードをやめない', () => {
+    capabilities.value = { convert: false, hls: true, hevc: false, hevcUhd: false, decode: true };
+    const { result } = renderHook(() => usePlaybackRoute({ available: false, presets: [] }, 'HD'));
+
+    act(() => {
+      expect(result.current.abandonDecode()).toBe(false);
+    });
+
+    expect(result.current.route).toEqual({ kind: 'decode' });
+  });
+
+  test('手で変換を選んでいれば、段階のテーブルのオリジナルも変換にする', () => {
+    localStorage.setItem('kotatsu.player.quality', 'original');
+    const { result } = renderHook(() => usePlaybackRoute(transcoding, 'HD'));
+
+    expect(result.current.networkLadder[0]?.name).toBe('original');
+    expect(result.current.lowerAvailable).toBe(true);
+  });
+
+  test('回線のために下げてから上げ戻すと、デコードの経路に戻る', () => {
+    const { result } = renderHook(() => usePlaybackRoute(transcoding, 'HD'));
+
+    expect(result.current.networkLadder.map((step) => step.name)).toEqual([
+      'decoded',
+      '1080p',
+      '720p',
+      '540p',
+      '360p',
+    ]);
+    act(() => result.current.setNetworkStep('540p'));
+    expect(result.current.route).toEqual({ kind: 'kyusu', preset: '540p' });
+
+    act(() => result.current.setNetworkStep('decoded'));
+    expect(result.current.route).toEqual({ kind: 'decode' });
+  });
+
+  test('手で変換を選んでいれば、変換を使う', () => {
+    localStorage.setItem('kotatsu.player.quality', 'original');
+    const { result } = renderHook(() => usePlaybackRoute(transcoding, 'HD'));
+
+    expect(result.current.route).toEqual({ kind: 'convert' });
+    expect(result.current.automatic).toBe(false);
+  });
+});

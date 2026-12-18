@@ -16,13 +16,17 @@ import { sharedAudioContext } from './sharedAudioContext';
 // それを worker へ送り、worker が映すフレームを選ぶ。
 //
 // <video> と違う所:
-// - シークできない (seekMode は none)。速さは等速だけ (playbackRate は 1 のまま)。
+// - シークできない (seekMode は none)。速さは、worker が音程を保って音を伸び縮みさせて変える (#2884)。
 // - ライブで止めてから再開すると、放送の今から読み直す (止めている間の音と映像を貯めないため)。読み直すと、
 //   <video> と同じく emptied と loadstart を送る。
 // - 音ありの自動再生を拒否されたら、<video> と同じく止まったままにし、play() を NotAllowedError で拒否する。
 
 // readyStates は、HTMLMediaElement の readyState の段階。
 const readyStates = { nothing: 0, currentData: 2, enoughData: 4 } as const;
+
+// minPlaybackRate と maxPlaybackRate は、受け付ける再生の速さの範囲。伸び縮みの処理 (vendor/time-stretch) が扱える範囲。
+const minPlaybackRate = 0.25;
+const maxPlaybackRate = 4;
 
 // startBuffer は、鳴らし始めるまでに貯める音の長さ (PTS の単位)。
 const startBuffer = 0.3 * ptsTicksPerSecond;
@@ -67,8 +71,13 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
   private readonly volumeNode: GainNode;
   private readonly timeline = new AudioTimeline();
   // pending は、鳴らし始める前に貯めている音。
-  private pending: { pts: number; sampleRate: number; left: Float32Array; right: Float32Array }[] =
-    [];
+  private pending: {
+    pts: number;
+    sampleRate: number;
+    rate: number;
+    left: Float32Array;
+    right: Float32Array;
+  }[] = [];
   // sources は、予約した音と、その PTS。選び直したときに、ある PTS より後の音だけを止めるのに使う (#2165)。
   private sources = new Map<AudioBufferSourceNode, number>();
   private load = 0;
@@ -96,7 +105,11 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
     volume: 1,
     muted: false,
     waiting: false,
+    playbackRate: 1,
+    defaultPlaybackRate: 1,
   };
+  // receivedUntil は、worker が通知した、届いた音の終わりの PTS。読み込み直したら破棄する。
+  private receivedUntil: number | null = null;
   private url: string | null = null;
   private serviceId: number | null = null;
 
@@ -142,8 +155,16 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
     return this.stateValue.error;
   }
 
+  // buffered は、今の位置から、届いた音の終わりまで。予約した音は鳴っている位置の少し先までなので、worker が通知する、
+  // 届いた音の終わりも見る (低遅延モードが、届いた量を数える。#2884)。
   get buffered(): PlayerMediaRanges {
-    const end = this.timeline.bufferedUntil;
+    const scheduled = this.timeline.bufferedUntil;
+    const end =
+      scheduled === null
+        ? null
+        : this.receivedUntil === null
+          ? scheduled
+          : Math.max(scheduled, this.receivedUntil);
     if (end === null || this.origin === null) {
       return ranges([]);
     }
@@ -188,18 +209,30 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
     this.fire('volumechange');
   }
 
-  // playbackRate と defaultPlaybackRate は、等速のまま変えない (自前で鳴らす音を速めると音程が変わるため)。
+  // playbackRate は、再生の速さ (#2884)。worker が、音程を保ったまま音を伸び縮みさせ、映像を音の時計に合わせて進める。
+  // 予約した音はもとの速さなので、少し先から後を予約し直す。<video> と同じく、受け付けない速さは例外にする。
   get playbackRate(): number {
-    return 1;
+    return this.stateValue.playbackRate;
   }
 
-  set playbackRate(_value: number) {}
+  set playbackRate(value: number) {
+    if (!Number.isFinite(value) || value < minPlaybackRate || value > maxPlaybackRate) {
+      throw new DOMException(`playbackRate ${value} is not supported`, 'NotSupportedError');
+    }
+    if (value === this.stateValue.playbackRate) {
+      return;
+    }
+    this.stateValue.playbackRate = value;
+    this.worker.postMessage({ type: 'rate', rate: value } satisfies ToDecodeWorker);
+  }
 
   get defaultPlaybackRate(): number {
-    return 1;
+    return this.stateValue.defaultPlaybackRate;
   }
 
-  set defaultPlaybackRate(_value: number) {}
+  set defaultPlaybackRate(value: number) {
+    this.stateValue.defaultPlaybackRate = value;
+  }
 
   // frame は、worker が描いた canvas。drawImage で、描いた最後のフレームを写せる (#1516 で確認した)。
   get frame(): CanvasImageSource {
@@ -313,6 +346,7 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
     this.watchVisibility();
     this.stopAudio();
     this.origin = null;
+    this.receivedUntil = null;
     this.stats = null;
     this.stateValue.ended = false;
     this.stateValue.error = null;
@@ -355,6 +389,9 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
       case 'audioCut':
         this.cutAudio(message.cut);
         break;
+      case 'received':
+        this.receivedUntil = message.pts;
+        break;
       case 'stats':
         this.stats = message.stats;
         break;
@@ -376,10 +413,15 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
       this.pendingSince ??= performance.now();
       this.pending.push(message);
       const first = this.pending[0]!.pts;
-      const last = message.pts + (message.left.length * ptsTicksPerSecond) / message.sampleRate;
-      if (last - first >= startBuffer && this.stateValue.readyState < readyStates.enoughData) {
-        this.stateValue.readyState = readyStates.enoughData;
-        this.fire('canplay');
+      const last =
+        message.pts + (message.left.length * ptsTicksPerSecond * message.rate) / message.sampleRate;
+      if (last - first >= startBuffer) {
+        if (this.stateValue.readyState < readyStates.enoughData) {
+          this.stateValue.readyState = readyStates.enoughData;
+          this.fire('canplay');
+        }
+        // 鳴らし始める前に貯めた音を破棄して貯め直したとき (速さを変えた、音声を選び直した) は、canplay を送った後でも、
+        // 貯め直した音が鳴らし始めの量に届いたところで鳴らし始める (#2884)。
         if (!this.stateValue.paused) {
           this.startAudio();
         }
@@ -421,6 +463,7 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
   private scheduleChunk(chunk: {
     pts: number;
     sampleRate: number;
+    rate: number;
     left: Float32Array;
     right: Float32Array;
   }): void {
@@ -429,9 +472,15 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
 
       return;
     }
-    const duration = (chunk.left.length * ptsTicksPerSecond) / chunk.sampleRate;
+    // 伸び縮みさせた音は、元の音の長さ (サンプル数 × 速さ) を、サンプル数の時間で鳴らす。
+    const duration = (chunk.left.length * ptsTicksPerSecond * chunk.rate) / chunk.sampleRate;
     const restartsBefore = this.timeline.restarts;
-    const scheduled = this.timeline.schedule(chunk.pts, duration, this.context.currentTime);
+    const scheduled = this.timeline.schedule(
+      chunk.pts,
+      duration,
+      this.context.currentTime,
+      chunk.rate,
+    );
     if (scheduled === null) {
       return;
     }
@@ -458,7 +507,9 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
     const end = this.timeline.bufferedUntil;
     const pts = playing === null || end === null ? null : Math.min(playing, end);
     if (pts === null) {
+      // 貯めた音を破棄して、貯め直す。貯め直した音は古くないので、貯め始めた時刻も忘れる (#2884)。
       this.pending = [];
+      this.pendingSince = null;
     } else {
       this.pending = this.pending.filter((chunk) => chunk.pts < pts);
       const cutAt = this.timeline.timeAt(pts);
@@ -551,6 +602,7 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
           load: this.load,
           pts,
           perf: stamp.performanceTime!,
+          rate: this.timeline.rateAt(stamp.contextTime!),
         } satisfies ToDecodeWorker);
       }
       this.worker.postMessage({ type: 'vsync', time } satisfies ToDecodeWorker);

@@ -12,6 +12,7 @@ import createFFmpegModule, { type DecoderModule as FFmpegModule } from '@kotatsu
 import { AdtsSplitter } from './adtsFrames';
 import { BroadcastRates } from './broadcastRates';
 import { chooseAudioPid, type DualMonoChannel, routeDualMono, startsWithPce } from './decodeAudio';
+import { AudioStretch } from './audioStretch';
 import { DecodeClock } from './decodeClock';
 import { DecodeJudge, type Verdict } from './decodeJudge';
 import { openBuiltinVideo, openFFmpegVideo, type VideoDecoder } from './decodeVideo';
@@ -127,6 +128,10 @@ type Loading = {
   // cutting は、選び直した音をどこから渡すか、メインスレッドの返事 (audioFrom) を待っている切り替えの番号。
   // 待っていなければ null。待つ間は音を渡さない。続けて選び直したら、前の切り替えの返事は使わない。
   cutting: number | null;
+  // receivedPostedAt は、届いた音の終わりを最後に送った時刻 (performance の時刻)。
+  receivedPostedAt: number;
+  // stretch は、渡す音を再生の速さに合わせて伸び縮みさせるもの (#2884)。速さを変えたら、切った位置から作り直す。
+  stretch: AudioStretch;
   // pceSeen は、デュアルモノの ES で、チャンネルの構成 (PCE) をデコーダに渡したか。渡すまでは、デコードできないフレームを渡さない。
   // デコーダは、dec_flush でやり直しても、読んだ構成を保持している。デュアルモノでないフレームを渡したら、その構成に替わるので戻す。
   pceSeen: boolean;
@@ -206,6 +211,8 @@ function mainNow(): number {
 let loading: Loading | null = null;
 // cuts は、音声を選び直した回数。メインスレッドとの切り替えのやり取りに番号として付ける。
 let cuts = 0;
+// playbackRate は、再生の速さ (#2884)。読み込み直しても保つ。
+let playbackRate = 1;
 // audioSelection は、利用者が選んだ音声 (#2165)。読み込み直しても保ち、番組にその ES がなければ最初の ES を鳴らす。
 const audioSelection: { pid: number | null; dualMono: DualMonoChannel } = {
   pid: null,
@@ -218,6 +225,29 @@ let presented = 0;
 const decodeTimes: number[] = [];
 const judge = new DecodeJudge();
 let statsTimer: ReturnType<typeof setInterval> | null = null;
+
+// primeTicks は、音を渡し直すときに、デコーダを慣らすために手前からデコードし直す量 (PTS の単位)。AAC の 1 フレーム
+// (48kHz で約 21ms) より長くする。
+const primeTicks = 0.05 * ptsTicksPerSecond;
+
+// receivedIntervalMs は、届いた音の終わりを画面へ送る最短の間隔。ライブでは、届くたびに送る (届く間隔を低遅延モードが数える)。
+// 録画は等速より速く届くので、間を空けて送る量を抑える。
+const receivedIntervalMs = 50;
+
+// postReceived は、鳴らす音声の、届いた音の終わりの PTS を、メインスレッドへ送る (#2884)。低遅延モードが、
+// 届いた量 (バッファ) と届く間隔を数えるのに使う。予約した音は鳴っている位置の少し先までなので、それでは届いた量が分からない。
+function postReceived(current: Loading): void {
+  const es = current.audioPid === null ? undefined : current.audios.get(current.audioPid);
+  const last = es?.frames.at(-1);
+  if (last === undefined || performance.now() - current.receivedPostedAt < receivedIntervalMs) {
+    return;
+  }
+  current.receivedPostedAt = performance.now();
+  post({ type: 'received', load: current.load, pts: last.pts + last.duration });
+}
+
+// fastRateLimit は、これより速く再生している間は、間に合わないことでほかの経路へ移さない速さ。低遅延モードで寄せる速さ。
+const fastRateLimit = 1.1;
 
 // ratesIntervalMs は、読んだ TS から数えた内訳を、画面へ送る間隔 (#2665)。
 const ratesIntervalMs = 1_000;
@@ -247,7 +277,7 @@ self.onmessage = (event: MessageEvent<ToDecodeWorker>) => {
     case 'clock':
       if (loading?.load === message.load) {
         const started = clock.at(mainNow()) === null;
-        clock.observe(message.pts, message.perf);
+        clock.observe(message.pts, message.perf, message.rate);
         // 時計が動き出したときは、映す時刻が飛ぶ。追いつくまでの間は、間に合っているかを数えない。
         // 合わせ直したときは数える。間に合わない端末では、音が途切れて合わせ直しが続き、数えないままになるため。
         if (started) {
@@ -263,6 +293,9 @@ self.onmessage = (event: MessageEvent<ToDecodeWorker>) => {
       break;
     case 'selectAudio':
       selectAudio(message.pid, message.dualMono);
+      break;
+    case 'rate':
+      setPlaybackRate(message.rate);
       break;
     case 'audioFrom':
       if (loading?.load === message.load && loading.cutting === message.cut) {
@@ -342,6 +375,8 @@ function load(load: number, url: string, serviceId: number | null): void {
     audioSentUntil: null,
     audioCursor: null,
     cutting: null,
+    stretch: new AudioStretch(playbackRate),
+    receivedPostedAt: Number.NEGATIVE_INFINITY,
     pceSeen: false,
     presented: false,
     shape: null,
@@ -460,6 +495,7 @@ async function read(current: Loading, url: string): Promise<void> {
         post({ type: 'rates', load: current.load, rates: current.rates.snapshot() });
       }
       current.demuxer.push(value);
+      postReceived(current);
     }
     current.demuxer.flush();
     // 読み終えたら、読んだ分を映し終えたときに ended を送る (onVsync)。見えていない間は映さないので、すぐ送る。
@@ -614,12 +650,28 @@ function restartAudio(current: Loading): void {
   post({ type: 'audioCut', load: current.load, cut: cuts });
 }
 
+// setPlaybackRate は、再生の速さを変える (#2884)。予約した音はもとの速さなので、音声を選び直したときと同じく、
+// メインスレッドに少し先から後の音を破棄させ、その位置から新しい速さで渡し直す。
+function setPlaybackRate(rate: number): void {
+  if (rate === playbackRate) {
+    return;
+  }
+  playbackRate = rate;
+  if (loading !== null) {
+    restartAudio(loading);
+  }
+}
+
 // resumeAudio は、メインスレッドが予約した音を破棄した位置 pts から、選び直した音声を渡し直す。
 // pts が null なら、まだ鳴らし始めていないので、渡し始めた位置から渡し直す。
 function resumeAudio(current: Loading, pts: number | null): void {
   current.cutting = null;
-  current.audioCursor = pts;
-  current.audioSentUntil = pts;
+  current.stretch = new AudioStretch(playbackRate);
+  // デコーダをやり直した直後のフレームは、前のフレームと重ね合わせられず乱れるので、少し手前のフレームからデコードし直す。
+  // 手前の分は、メインスレッドが予約した音と重なるので、予約するときに切り落とされる (#2884)。
+  const from = pts === null ? null : pts - primeTicks;
+  current.audioCursor = from;
+  current.audioSentUntil = from;
   if (pts === null) {
     // 鳴らし始める前なら、選び直した ES のデコードできる最初のフレームから、渡し始めの位置を決め直す。
     current.audioStart = null;
@@ -944,7 +996,8 @@ function feedAudio(current: Loading, now: number | null): void {
     }
     current.audioStart = first.pts;
   }
-  const until = (now ?? current.audioStart ?? 0) + params.audioAhead;
+  // 速いときは、鳴らす時間で同じだけ先まで渡すよう、元の音の長さで速さの分だけ先まで渡す。
+  const until = (now ?? current.audioStart ?? 0) + params.audioAhead * Math.max(1, playbackRate);
   // まだ渡していないフレームから渡す。フレームの中ほどが、渡した位置より後なら、まだ渡していない。
   const cursor = current.audioCursor;
   let index =
@@ -1000,10 +1053,23 @@ function feedAudio(current: Loading, now: number | null): void {
       const pts =
         audio._frame_has_pts(audioDecoder) !== 0 ? audio._frame_pts(audioDecoder) : frame.pts;
       current.audioSentUntil = pts + (samples * ptsTicksPerSecond) / sampleRate;
-      post({ type: 'audio', load: current.load, pts, sampleRate, left, right }, [
-        left.buffer,
-        right.buffer,
-      ]);
+      // 再生の速さに合わせて伸び縮みさせる。伸び縮みの処理は少し貯めてから返すので、返せる量がなければ次の音を待つ。
+      const stretched = current.stretch.push(pts, sampleRate, left, right);
+      if (stretched === null) {
+        continue;
+      }
+      post(
+        {
+          type: 'audio',
+          load: current.load,
+          pts: stretched.pts,
+          sampleRate,
+          rate: current.stretch.rate,
+          left: stretched.left,
+          right: stretched.right,
+        },
+        [stretched.left.buffer, stretched.right.buffer],
+      );
     }
   }
 }
@@ -1018,7 +1084,7 @@ function onVsync(time: number): void {
   if (current === null || engine === null) {
     return;
   }
-  const target = pacer.onVsync(time, (perf) => clock.at(perf));
+  const target = pacer.onVsync(time, (perf) => clock.at(perf), clock.rate);
   feedAudio(current, clock.at(time));
   if (target === null) {
     return;
@@ -1284,9 +1350,16 @@ function judgeTick(current: Loading): void {
   judge.onDropped(queue.dropped - current.droppedSeen);
   current.droppedSeen = queue.dropped;
   // 1 フレームの長さは、デコードしたフレームで数える (組み直した 24p のフレームの間隔ではない)。
+  // 速く再生している間は、1 フレームに使える時間が速さの分だけ短くなる (#2884)。
+  const rate = clock.rate;
   const duration = current.telecine.duration;
-  const frameMs = duration === null ? null : duration / 90;
+  const frameMs = duration === null ? null : duration / 90 / rate;
   for (const verdict of judge.tick(performance.now(), frameMs)) {
+    // 低遅延モードで寄せる速さ (1.1 倍) より速い間 (倍速、早回し) は、ほかの経路へ移さない。速いと、遅くない端末でも
+    // 間に合わなくなるので、変換の経路と同じく判定しない (設計書 7.2)。B フレームを省くかは、速さに合わせて切り替える。
+    if (verdict.type === 'fallback' && verdict.reason === 'slow' && rate > fastRateLimit) {
+      continue;
+    }
     applyVerdict(current, verdict, video);
   }
 }

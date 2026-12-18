@@ -32,6 +32,9 @@ for (const scheme of ['light', 'dark'] as const) {
     });
 
     test('ライブ視聴', async ({ page }) => {
+      // 決まったフレームを撮るために <video> を止めて戻すので、画質を変換に固定する。画質の「自動」は、
+      // デコードできるブラウザではデコードする経路を選び、この経路はシークも止めた位置の描き直しもしない (#2164)。
+      await page.addInitScript(() => localStorage.setItem('kotatsu.player.quality', 'original'));
       await page.goto('/play/live/Service%3A1024');
       // 右の枠は番組表を先に開くので、字幕の履歴に切り替えて撮る。
       await page.getByRole('radiogroup').getByText('字幕', { exact: true }).click();

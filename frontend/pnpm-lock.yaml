@@ -207,6 +207,9 @@ importers:
       '@kotatsu/mpeg2-decoder':
         specifier: workspace:*
         version: link:vendor/mpeg2-decoder
+      '@kotatsu/time-stretch':
+        specifier: workspace:*
+        version: link:vendor/time-stretch
       '@mantine/core':
         specifier: 9.9.1
         version: 9.9.1(@mantine/hooks@9.9.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -387,6 +390,8 @@ importers:
   vendor/mpeg2toh264/player: {}
 
   vendor/mpeg2toh264/yadif: {}
+
+  vendor/time-stretch: {}
 
 packages:
 

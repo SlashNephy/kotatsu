@@ -7,7 +7,9 @@ import {
   MessageSquareText,
   type LucideIcon,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
+
+import { useWatchPanelTab } from './watchPanelTab';
 
 // WatchPanelTab は、右のカラムの枠で切り替える内容の 1 つ。
 export type WatchPanelTab = {
@@ -39,7 +41,8 @@ const rank = (tab: WatchPanelTab) => {
 };
 
 // WatchPanel は、視聴の画面の右のカラムに置く枠 (設計書 7.4)。番組表、字幕の履歴、実況のコメントの一覧、リモコン、再生の情報を、見出しで切り替えて出す。
-// 並びの先頭を既定にする。選んだ内容がなくなったら (実況を切ったときなど)、先頭に戻る。
+// 選んだ見出しは端末に保存し、ライブ視聴と録画の再生で共通にする。選ぶまでは並びの先頭を出す。
+// 選んだ内容がない間 (実況を切ったとき、その画面にない内容など) は先頭を出し、内容が戻ったら、選んだ内容に戻る。
 export function WatchPanel({
   tabs: given,
   label,
@@ -49,7 +52,8 @@ export function WatchPanel({
 }) {
   const tabs = [...given].sort((a, b) => rank(a) - rank(b));
   // picked は、利用者が選んだ内容。選ぶまでは並びの先頭に従う。後から先頭に入った内容にも移れるようにする。
-  const [picked, setPicked] = useState<string | null>(null);
+  // 先頭に戻っている間も書き換えないので、選んだ内容がなくなっても、選択は解けない。
+  const [picked, setPicked] = useWatchPanelTab();
   const current = tabs.find((tab) => tab.value === picked) ?? tabs[0];
   if (current === undefined) {
     return null;

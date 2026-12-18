@@ -24,8 +24,8 @@ export type ToDecodeWorker =
   | { type: 'load'; load: number; url: string; serviceId: number | null }
   // stop は、読み込みを止め、待っているものを破棄する。
   | { type: 'stop' }
-  // clock は、いま耳に届いている音の PTS と、その時の performance の時刻の組。
-  | { type: 'clock'; load: number; pts: number; perf: number }
+  // clock は、いま耳に届いている音の PTS と、その時の performance の時刻の組。rate は、その時の再生の速さ (#2884)。
+  | { type: 'clock'; load: number; pts: number; perf: number; rate: number }
   // vsync は、映しているウィンドウの画面が切り替わった時刻 (requestAnimationFrame の時刻)。
   | { type: 'vsync'; time: number }
   // visible は、映像が見えているか。見えていない間は、映像をデコードしない。
@@ -37,6 +37,8 @@ export type ToDecodeWorker =
   // pts が null なら、まだ鳴らし始めていないので、貯めた音をすべて破棄した。渡し始めた位置から渡し直してほしい。
   // cut は、audioCut の番号。続けて選び直したときに、前の切り替えの返事と見分ける。
   | { type: 'audioFrom'; load: number; cut: number; pts: number | null }
+  // rate は、再生の速さを変える (#2884)。読み込み直しても保つ。
+  | { type: 'rate'; rate: number }
   // display は、フレームを映す大きさと、映像の拡大 (#1654、#2276)、擬似 HDR (#1656)、フレームの補間 (#1655) の設定。大きさか設定が変わるたびに送る。
   // worker は、画面の大きさも端末ごとの設定も読めないので、メインスレッドが計測して渡す。
   | ({ type: 'display' } & DecodeDisplay);
@@ -93,15 +95,19 @@ export type FromDecodeWorker =
   | { type: 'origin'; load: number; pts: number }
   // picture は、映す大きさ (画素の縦横比を掛けた後) と走査の方式が変わった。
   | { type: 'picture'; load: number; width: number; height: number; interlaced: boolean }
-  // audio は、デコードした音 (前の左右の 2ch)。pts は、最初のサンプルの時刻。
+  // audio は、デコードした音 (前の左右の 2ch)。pts は、最初のサンプルの時刻。rate は、伸び縮みさせた再生の速さで、
+  // 元の音の長さは、サンプル数 × rate になる (#2884)。
   | {
       type: 'audio';
       load: number;
       pts: number;
       sampleRate: number;
+      rate: number;
       left: Float32Array;
       right: Float32Array;
     }
+  // received は、鳴らす音声の、届いた音の終わりの PTS (#2884)。届くたびに (間を空けて) 送る。
+  | { type: 'received'; load: number; pts: number }
   // caption は、字幕か文字スーパーの PES のペイロード。
   | {
       type: 'caption';

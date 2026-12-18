@@ -25,6 +25,23 @@ describe('DecodeClock', () => {
     expect(clock.resyncs).toBe(1);
   });
 
+  test('速さの分だけ、PTS を performance の時刻より速く進める (#2884)', () => {
+    const clock = new DecodeClock();
+    clock.observe(90_000, 1_000, 2);
+
+    expect(clock.at(1_500)).toBe(90_000 + 500 * 90 * 2);
+    expect(clock.rate).toBe(2);
+  });
+
+  test('速さが変わったら、揺れの範囲でも、届いた組に合わせ直す', () => {
+    const clock = new DecodeClock({ resync: 1_800, blend: 0.1 });
+    clock.observe(90_000, 1_000);
+    clock.observe(90_000 + 900, 1_000, 1.5);
+
+    expect(clock.at(1_000)).toBe(90_900);
+    expect(clock.at(2_000)).toBe(90_900 + 1_000 * 90 * 1.5);
+  });
+
   test('reset したら、次の組まで時刻を出さない', () => {
     const clock = new DecodeClock();
     clock.observe(90_000, 1_000);

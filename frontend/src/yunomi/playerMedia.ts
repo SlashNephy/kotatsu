@@ -10,9 +10,10 @@ import { sharedAudioContext } from './sharedAudioContext';
 // - 画面: キャプチャ (drawImage) に渡すものと、DOM に置く要素は、<video> とは限らない。frame と element で受け取る。
 // - 作れない型: MediaError、TimeRanges、VideoPlaybackQuality は JS で作れないので、同じ形の型で受け取る。
 //
-// ライブの追いつき (liveCatchUp)、映像だけの遅れの検出 (useVideoLag)、handover の前送り (handoverAdvance) は、
-// <video> の経路のための処理で、canvas の経路では経路の中で行う。そのため、この面を通さず、video で <video> を受け取る
-// (<video> を持たない経路では null になり、これらの処理は動かない)。
+// 映像だけの遅れの検出 (useVideoLag) と、handover の前送り (handoverAdvance) は、<video> の経路のための処理で、
+// canvas の経路では経路の中で行う。そのため、この面を通さず、video で <video> を受け取る
+// (<video> を持たない経路では null になり、これらの処理は動かない)。ライブの追いつき (liveCatchUp) は、この面で受け取り、
+// ブラウザの中でデコードする経路でも動く (#2884)。
 
 // PlayerMediaEventType は、PlayerMedia が送るイベント。<video> の同じ名前のイベントと同じ時に送る。
 export type PlayerMediaEventType =

@@ -14,13 +14,19 @@ export const defaultAudioTimelineParams: AudioTimelineParams = {
   lead: 0.1,
 };
 
-// Scheduled は、予約した音。when は Web Audio の時刻 (秒)、offset は、音の先頭から切り落とす秒数。
+// Scheduled は、予約した音。when は Web Audio の時刻 (秒)、offset は、音の先頭から切り落とす秒数 (鳴らす音の秒数)。
 export type Scheduled = { when: number; offset: number };
 
-// AudioTimeline は、PTS と Web Audio の時刻の対応を持つ。
+// Segment は、PTS と Web Audio の時刻の対応の 1 区間。time から後は、rate の速さで PTS が進む (#2884)。
+type Segment = { pts: number; time: number; rate: number };
+
+// keptSegments は、鳴り終えた区間を破棄せずに残す数。鳴っている位置より前を問われても答えられるよう、少しだけ残す。
+const keptSegments = 4;
+
+// AudioTimeline は、PTS と Web Audio の時刻の対応を持つ。再生の速さを変えると、その位置から新しい区間で対応させる。
 export class AudioTimeline {
-  // base は、対応の起点 (PTS と Web Audio の時刻)。鳴らし始めと、途切れて鳴らし直したときに決め直す。
-  private base: { pts: number; time: number } | null = null;
+  // segments は、対応の区間を時刻の順に並べたもの。鳴らし始めと、途切れて鳴らし直したときに、1 つから決め直す。
+  private segments: Segment[] = [];
   // end は、予約した音の終わりの PTS。
   private end: number | null = null;
   // restarts は、途切れて鳴らし直した回数。
@@ -28,47 +34,54 @@ export class AudioTimeline {
 
   constructor(private readonly params: AudioTimelineParams = defaultAudioTimelineParams) {}
 
-  // schedule は、pts から duration (PTS の単位) の音を、Web Audio の時刻 now に予約する時刻を返す。
-  // 破棄する音なら null を返す。
-  schedule(pts: number, duration: number, now: number): Scheduled | null {
+  // schedule は、pts から duration (PTS の単位) の音を、Web Audio の時刻 now に予約する時刻を返す。rate は、その音の速さで、
+  // 伸び縮みさせた音は duration / rate の長さで鳴る。破棄する音なら null を返す。
+  schedule(pts: number, duration: number, now: number, rate = 1): Scheduled | null {
     if (this.end !== null && pts + duration <= this.end) {
       // 前より古い音。
       return null;
     }
     // 隙間があっても、時刻の対応は保ち、隙間の分だけ空けて鳴らす (音と映像の時刻をずらさない)。
-    if (this.base === null) {
-      this.start(pts, now + this.params.lead);
+    if (this.segments.length === 0) {
+      this.start(pts, now + this.params.lead, rate);
     }
-    let when = this.timeOf(pts);
-    let offset = 0;
-    if (this.end !== null && pts < this.end) {
-      // 前の音と重なる分は、頭を切り落とす。
-      offset = (this.end - pts) / ptsTicksPerSecond;
-      when = this.timeOf(this.end);
+    // 前の音と重なる分は、頭を切り落とす。
+    const from = this.end !== null && pts < this.end ? this.end : pts;
+    const offset = (from - pts) / ptsTicksPerSecond / rate;
+    if (this.last().rate !== rate) {
+      // 速さが変わった。この音から新しい区間にする。
+      this.segments.push({ pts: from, time: this.timeOf(from), rate });
     }
+    let when = this.timeOf(from);
     if (when < now) {
       // 番を過ぎた (途切れた)。今から鳴らし直す。
-      this.start(pts + offset * ptsTicksPerSecond, now + this.params.lead);
+      this.start(from, now + this.params.lead, rate);
       this.restarts += 1;
-      when = this.timeOf(pts + offset * ptsTicksPerSecond);
+      when = this.timeOf(from);
     }
     this.end = pts + duration;
+    this.forget(now);
 
     return { when, offset };
   }
 
   // ptsAt は、Web Audio の時刻 time に鳴っている PTS を返す。まだ鳴らし始めていなければ null。
   ptsAt(time: number): number | null {
-    if (this.base === null) {
-      return null;
-    }
+    const segment = this.segmentAt(time);
 
-    return this.base.pts + (time - this.base.time) * ptsTicksPerSecond;
+    return segment === null
+      ? null
+      : segment.pts + (time - segment.time) * ptsTicksPerSecond * segment.rate;
+  }
+
+  // rateAt は、Web Audio の時刻 time に鳴っている音の速さを返す。まだ鳴らし始めていなければ 1。
+  rateAt(time: number): number {
+    return this.segmentAt(time)?.rate ?? 1;
   }
 
   // timeAt は、pts を鳴らす Web Audio の時刻を返す。まだ鳴らし始めていなければ null。
   timeAt(pts: number): number | null {
-    return this.base === null ? null : this.timeOf(pts);
+    return this.segments.length === 0 ? null : this.timeOf(pts);
   }
 
   // bufferedUntil は、予約した音の終わりの PTS。
@@ -77,24 +90,59 @@ export class AudioTimeline {
   }
 
   // truncate は、予約した音の終わりを pts までに縮める。pts より後に予約した音を破棄して、pts から予約し直すときに呼ぶ (#2165)。
-  // 時刻の対応は保つので、続けて届く pts からの音は、隙間なく続けて鳴る。
+  // 時刻の対応は保つので、続けて届く pts からの音は、隙間なく続けて鳴る。pts より後に始まる区間は破棄する。
   truncate(pts: number): void {
     if (this.end !== null && pts < this.end) {
       this.end = pts;
+    }
+    while (this.segments.length > 1 && this.last().pts > pts) {
+      this.segments.pop();
     }
   }
 
   // reset は、対応を忘れる。止めたときと、選局したときに呼ぶ。
   reset(): void {
-    this.base = null;
+    this.segments = [];
     this.end = null;
   }
 
-  private start(pts: number, time: number): void {
-    this.base = { pts, time };
+  private start(pts: number, time: number, rate: number): void {
+    this.segments = [{ pts, time, rate }];
+  }
+
+  private last(): Segment {
+    return this.segments[this.segments.length - 1]!;
+  }
+
+  // segmentAt は、時刻 time を含む区間。最初の区間より前なら、最初の区間で延ばして答える。
+  private segmentAt(time: number): Segment | null {
+    let found: Segment | null = null;
+    for (const segment of this.segments) {
+      if (found !== null && segment.time > time) {
+        break;
+      }
+      found = segment;
+    }
+
+    return found;
   }
 
   private timeOf(pts: number): number {
-    return this.base!.time + (pts - this.base!.pts) / ptsTicksPerSecond;
+    let found = this.segments[0]!;
+    for (const segment of this.segments) {
+      if (segment.pts > pts) {
+        break;
+      }
+      found = segment;
+    }
+
+    return found.time + (pts - found.pts) / ptsTicksPerSecond / found.rate;
+  }
+
+  // forget は、鳴り終えた区間を、少しだけ残して破棄する。
+  private forget(now: number): void {
+    while (this.segments.length > keptSegments && this.segments[1]!.time <= now) {
+      this.segments.shift();
+    }
   }
 }
