@@ -27,9 +27,6 @@ const meta = {
 };
 
 test('端末に保存した録画を、オフラインで一覧して再生できる', async ({ page, context }) => {
-  // 変換のプレイヤーの長さで確認するので、画質を変換に固定する。画質の「自動」は、デコードできるブラウザでは
-  // デコードする経路を選ぶ (#2164)。
-  await page.addInitScript(() => localStorage.setItem('kotatsu.player.quality', 'original'));
   await page.goto('/');
   // 外枠をプリキャッシュし終えるまで待つ。
   await page.evaluate(async () => {
@@ -70,8 +67,8 @@ test('端末に保存した録画を、オフラインで一覧して再生で�
     .toBeCloseTo(64, 0);
 
   // ブラウザ内でデコードする経路 (#1516) の WebAssembly も、オフラインで読める (#2401)。
-  // 端末に保存した録画の再生でも、画質の「自動」はデコードできる端末でこの経路を選ぶので (#2164)、オフラインの再生がこの経路で始まる。
-  // このテストは変換の経路で再生するので、プレイヤーが読むのと同じ URL を、Service Worker から読めるかで確認する。
+  // 端末に保存した録画の再生ではこの経路も選べ、選んだ画質は端末に残るので、オフラインの再生がこの経路で始まることがある。
+  // 経路そのものは GPU のない端末で選べないので、プレイヤーが読むのと同じ URL を、Service Worker から読めるかで確認する。
   for (const url of ['/mpeg2-decoder/decoder.wasm', '/ffmpeg/decoder.wasm']) {
     const compiled = await page.evaluate(async (target) => {
       const response = await fetch(target);

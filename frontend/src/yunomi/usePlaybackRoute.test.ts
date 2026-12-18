@@ -21,6 +21,8 @@ const presets: Preset[] = [
   { name: '360p', codec: 'H264', passthrough: false },
 ];
 const transcoding: Transcoding = { available: true, presets };
+// live は、ライブ視聴の画面が渡す指定。
+const live = { autoDecode: true };
 
 beforeEach(() => {
   localStorage.clear();
@@ -33,9 +35,16 @@ afterEach(() => {
   localStorage.clear();
 });
 
-describe('「自動」でブラウザの中でデコードする経路を選ぶ (#2164)', () => {
-  test('デコードできる端末では、デコードの経路で始める', () => {
+describe('ライブ視聴の「自動」でブラウザの中でデコードする経路を選ぶ (#2164)', () => {
+  test('ライブ視聴のほかの画面では、デコードできる端末でも変換の経路で始める', () => {
     const { result } = renderHook(() => usePlaybackRoute(transcoding, 'HD'));
+
+    expect(result.current.route).toEqual({ kind: 'convert' });
+    expect(result.current.networkLadder[0]?.name).toBe('original');
+  });
+
+  test('デコードできる端末では、デコードの経路で始める', () => {
+    const { result } = renderHook(() => usePlaybackRoute(transcoding, 'HD', live));
 
     expect(result.current.route).toEqual({ kind: 'decode' });
     expect(result.current.quality).toBe('auto');
@@ -44,13 +53,13 @@ describe('「自動」でブラウザの中でデコードする経路を選ぶ 
 
   test('デコードできない端末では、ブラウザの中での変換で始める', () => {
     capabilities.value = { ...capabilities.value, decode: false };
-    const { result } = renderHook(() => usePlaybackRoute(transcoding, 'HD'));
+    const { result } = renderHook(() => usePlaybackRoute(transcoding, 'HD', live));
 
     expect(result.current.route).toEqual({ kind: 'convert' });
   });
 
   test('デコードが間に合わなければ、変換の経路へ移し、その画面ではデコードを選ばせない', () => {
-    const { result } = renderHook(() => usePlaybackRoute(transcoding, 'HD'));
+    const { result } = renderHook(() => usePlaybackRoute(transcoding, 'HD', live));
 
     act(() => {
       expect(result.current.abandonDecode()).toBe(true);
@@ -62,13 +71,13 @@ describe('「自動」でブラウザの中でデコードする経路を選ぶ 
   });
 
   test('デコードをやめたら、選局し直した画面でもデコードで始めない', () => {
-    const first = renderHook(() => usePlaybackRoute(transcoding, 'HD'));
+    const first = renderHook(() => usePlaybackRoute(transcoding, 'HD', live));
     act(() => {
       first.result.current.abandonDecode();
     });
     first.unmount();
 
-    const { result } = renderHook(() => usePlaybackRoute(transcoding, 'HD'));
+    const { result } = renderHook(() => usePlaybackRoute(transcoding, 'HD', live));
 
     expect(result.current.route).toEqual({ kind: 'convert' });
     expect(result.current.choices).not.toContain('decoded');
@@ -76,7 +85,9 @@ describe('「自動」でブラウザの中でデコードする経路を選ぶ 
 
   test('移す先の経路が無ければ、デコードをやめない', () => {
     capabilities.value = { convert: false, hls: true, hevc: false, hevcUhd: false, decode: true };
-    const { result } = renderHook(() => usePlaybackRoute({ available: false, presets: [] }, 'HD'));
+    const { result } = renderHook(() =>
+      usePlaybackRoute({ available: false, presets: [] }, 'HD', live),
+    );
 
     act(() => {
       expect(result.current.abandonDecode()).toBe(false);
@@ -87,14 +98,14 @@ describe('「自動」でブラウザの中でデコードする経路を選ぶ 
 
   test('手で変換を選んでいれば、段階のテーブルのオリジナルも変換にする', () => {
     localStorage.setItem('kotatsu.player.quality', 'original');
-    const { result } = renderHook(() => usePlaybackRoute(transcoding, 'HD'));
+    const { result } = renderHook(() => usePlaybackRoute(transcoding, 'HD', live));
 
     expect(result.current.networkLadder[0]?.name).toBe('original');
     expect(result.current.lowerAvailable).toBe(true);
   });
 
   test('回線のために下げてから上げ戻すと、デコードの経路に戻る', () => {
-    const { result } = renderHook(() => usePlaybackRoute(transcoding, 'HD'));
+    const { result } = renderHook(() => usePlaybackRoute(transcoding, 'HD', live));
 
     expect(result.current.networkLadder.map((step) => step.name)).toEqual([
       'decoded',
@@ -112,7 +123,7 @@ describe('「自動」でブラウザの中でデコードする経路を選ぶ 
 
   test('手で変換を選んでいれば、変換を使う', () => {
     localStorage.setItem('kotatsu.player.quality', 'original');
-    const { result } = renderHook(() => usePlaybackRoute(transcoding, 'HD'));
+    const { result } = renderHook(() => usePlaybackRoute(transcoding, 'HD', live));
 
     expect(result.current.route).toEqual({ kind: 'convert' });
     expect(result.current.automatic).toBe(false);

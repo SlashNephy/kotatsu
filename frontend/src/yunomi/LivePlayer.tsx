@@ -278,7 +278,10 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   // chasing は、タイムシフトのバッファを再生しているか (下の timeshift.behind をコピーしたもの)。経路を決めるのに使うので、
   // timeshift より前に要る。音声だけの画質 (#1513) は、ライブを流している間だけ使う。
   const [chasing, setChasing] = useState(false);
-  const playback = usePlaybackRoute(data.transcoding, videoFormat, { audioOnly: !chasing });
+  const playback = usePlaybackRoute(data.transcoding, videoFormat, {
+    audioOnly: !chasing,
+    autoDecode: true,
+  });
   const { route, choices, quality, setQuality } = playback;
   // BS4K と 8K のデータ放送は、BML でなく HTML5 で作られていて、web-bml では描けないので出さない (設計書 7.4)。
   const dataBroadcastAvailable = videoFormat === 'HD';

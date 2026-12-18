@@ -35,14 +35,17 @@ export function toVideoFormat(value: string): VideoFormat {
 
 // original は、ブラウザの中で変換する経路を表す画質の名前。
 export const original = 'original';
-// decoded は、ブラウザの中でデコードする経路 (#1516) を表す画質の名前。使える端末では、HD の番組の既定の経路にする (#2164)。
+// decoded は、ブラウザの中でデコードする経路 (#1516) を表す画質の名前。ライブ視聴では、使える端末で HD の番組の既定の経路にする (#2164)。
 export const decoded = 'decoded';
 
 // RouteOptions は、画質のメニューに出す経路の指定。
 export type RouteOptions = {
   // decode は、ブラウザの中でデコードする経路を選ばせるか。どの視聴の画面でも選ばせ、
-  // デコードが追いつかずにほかの経路へ移した後は選ばせない。選ばせるときは、既定の経路にもする。
+  // デコードが追いつかずにほかの経路へ移した後は選ばせない。
   decode?: boolean;
+  // autoDecode は、選ばせるときに、ブラウザの中でデコードする経路を既定の経路にもするか (#2164)。ライブ視聴だけで既定にする。
+  // この経路は等速だけで、録画などの再生では速さを変えられなくなるため。
+  autoDecode?: boolean;
 };
 
 export type PlaybackRoute =
@@ -95,8 +98,8 @@ export function qualities(
 }
 
 // chooseRoute は、再生の経路を返す。requested は、利用者が画質のメニューで選んだもの。選べないものなら、既定に戻す。
-// 既定では、サーバーに負荷をかけない経路を選ぶ。HD の番組ではブラウザの中でのデコード、使えなければブラウザの中での変換を選ぶ。
-// デコードの方が、端末の CPU を使わないため (#2164)。BS4K の番組では映像を変換しない画質を選び、使えない端末では kyusu で変換する。
+// 既定では、サーバーに負荷をかけない経路を選ぶ。HD の番組では、autoDecode ならブラウザの中でのデコード、使えなければ
+// ブラウザの中での変換を選ぶ。デコードの方が、端末の CPU を使わないため (#2164)。BS4K の番組では映像を変換しない画質を選び、使えない端末では kyusu で変換する。
 export function chooseRoute(
   capabilities: Capabilities,
   transcoding: Transcoding,
@@ -115,7 +118,7 @@ export function chooseRoute(
 
     return requested === decoded ? { kind: 'decode' } : { kind: 'kyusu', preset: requested };
   }
-  if (choices.includes(decoded)) {
+  if (options.autoDecode === true && choices.includes(decoded)) {
     return { kind: 'decode' };
   }
   if (choices.includes(original)) {
