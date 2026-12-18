@@ -1969,6 +1969,9 @@
       "show": "Show more",
       "hide": "Show less"
     },
+    "guide": {
+      "empty": "No program information from that time remains"
+    },
     "mini": {
       "open": "Back to the player",
       "play": "Play",
