@@ -17,7 +17,7 @@ import { CalendarDays, CalendarX2, ChevronLeft, ChevronRight, Clock, Sunrise } f
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { Suspense, useDeferredValue, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { graphql } from 'react-relay';
+import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 
 import { useDataChanges } from '../../changes/DataChanges';
@@ -38,6 +38,7 @@ import { ProgramDetail } from '../../guide/ProgramDetail';
 import { collapseSharedColumns } from '../../guide/sharedEvent';
 import { graphQLErrorDetails, isUnauthenticated } from '../../relay/environment';
 import type { guideQuery } from './__generated__/guideQuery.graphql';
+import type { guideReservationProgramQuery } from './__generated__/guideReservationProgramQuery.graphql';
 import classes from './index.module.css';
 import { zonedFormat } from '../../futon';
 
@@ -51,7 +52,8 @@ type GuideSearch = {
   // view は、適用する番組表ビューの ID。省くと、絞り込まない。
   view?: string;
   // reservation は、詳細を開きたい番組の予約の ID。番組表を読んだら、その予約の番組を program にして外す。
-  // ホームのこれからの予約から開くときに使う。予約からは番組の ID が分からないので、番組表の中から探す。
+  // ホームのこれからの予約から開くときに使う。一覧で予約ごとに番組を取得しないよう、まず番組表の中から探し、
+  // 番組表にない局の予約だけ、予約から番組を取得する。
   reservation?: string;
 };
 
@@ -321,16 +323,36 @@ function Guide() {
     search.reservation !== undefined
       ? guidePrograms.find((program) => program.reservation?.id === search.reservation)
       : guidePrograms.find((program) => program.id === search.program);
-  // 予約から開いたときは、その予約の番組の詳細を開き、URL を番組の ID に置き換える。番組が見つからなければ、予約を外すだけにする。
+  // 予約から開いたときは、その予約の番組の詳細を開き、URL を番組の ID に置き換える。
+  // 番組表に出さない局 (非表示のサービスや、無効にした種別のサービス) の予約は、番組表の中にないので、予約から番組を取得する。
+  // それでも番組が見つからなければ (時刻予約や、番組表から消えた番組)、予約を外すだけにする。
+  const environment = useRelayEnvironment();
   useEffect(() => {
-    if (search.reservation === undefined) {
+    // 日付やビューを移った直後は、前の番組表のまま描くので、移った先の番組表を読み終えてから探す。
+    if (search.reservation === undefined || loading) {
       return;
     }
-    void navigate({
-      search: (prev) => ({ ...prev, reservation: undefined, program: focused?.id ?? prev.program }),
-      replace: true,
+    const open = (program: string | undefined) =>
+      void navigate({
+        search: (prev) => ({ ...prev, reservation: undefined, program: program ?? prev.program }),
+        replace: true,
+      });
+    if (focused !== undefined) {
+      open(focused.id);
+
+      return;
+    }
+    const subscription = fetchQuery<guideReservationProgramQuery>(
+      environment,
+      reservationProgramQuery,
+      { id: search.reservation },
+    ).subscribe({
+      next: (found) => open(found.node?.program?.id),
+      error: () => open(undefined),
     });
-  }, [navigate, search.reservation, focused]);
+
+    return () => subscription.unsubscribe();
+  }, [navigate, environment, search.reservation, focused, loading]);
 
   // offset は、選んだ日の、今日からの日数。日付の移動のボタンに使う。
   const offset = Math.round((selectedFrom - today.from) / day);
@@ -622,3 +644,16 @@ function Guide() {
     </Stack>
   );
 }
+
+// reservationProgramQuery は、番組表の中に見つからない予約の番組を、予約から取得する。
+const reservationProgramQuery = graphql`
+  query guideReservationProgramQuery($id: ID!) {
+    node(id: $id) {
+      ... on Reservation {
+        program {
+          id
+        }
+      }
+    }
+  }
+`;

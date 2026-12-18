@@ -450,3 +450,55 @@ func TestBulkReservations(t *testing.T) {
 	assert.Equal(t, payload{Processed: 2, Skipped: 2}, deleted.DeleteReservations)
 	assert.Equal(t, map[string]bool{recordingNow.Name: true}, enabledOf(), "only the recording one is left")
 }
+
+// TestReservationProgram は、予約から番組を引けることを確認する。番組表に出さない局の番組も返し、時刻予約では null を返す。
+func TestReservationProgram(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, nil)
+	f.syncEPG(t)
+	services := f.serviceIDs(t)
+	reservation := f.createProgramReservation(t, 6)
+	var timeCreated struct {
+		CreateTimeReservation reservationResult `json:"createTimeReservation"`
+	}
+	require.Empty(t, f.query(t, createTimeReservation, map[string]any{varInput: map[string]any{
+		varService: services["こたつ BS"], varStartAt: onePM, varEndAt: fourteen, varName: "時刻予約",
+	}}, &timeCreated))
+	// 番組表に出さない局でも、予約の番組は引ける。
+	tag, err := f.pool.Exec(t.Context(), `UPDATE services SET hidden = true WHERE sid = $1`, grServiceID)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), tag.RowsAffected())
+
+	programOf := func(id string) *string {
+		t.Helper()
+
+		var got struct {
+			Node struct {
+				Program *struct {
+					ID string `json:"id"`
+				} `json:"program"`
+			} `json:"node"`
+		}
+		require.Empty(t, f.query(t, `query($id: ID!) { node(id: $id) { ... on Reservation { program { id } } } }`, map[string]any{varID: id}, &got))
+		if got.Node.Program == nil {
+			return nil
+		}
+
+		return &got.Node.Program.ID
+	}
+	assert.Equal(t, new(programID(6)), programOf(reservation.ID))
+	assert.Nil(t, programOf(timeCreated.CreateTimeReservation.ID))
+
+	// 無効にした種別のサービスでも、予約の番組は引ける。
+	tag, err = f.pool.Exec(t.Context(), `UPDATE channel_types SET enabled = false WHERE type = 'GR'`)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), tag.RowsAffected())
+	assert.Equal(t, new(programID(6)), programOf(reservation.ID))
+
+	// 番組表から消えた番組の予約では、エラーにせず null を返す。
+	tag, err = f.pool.Exec(t.Context(), `DELETE FROM programs WHERE event_id = 6 AND service_id = (SELECT id FROM services WHERE sid = $1)`, grServiceID)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), tag.RowsAffected())
+	assert.Nil(t, programOf(reservation.ID))
+}

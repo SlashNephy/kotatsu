@@ -5784,6 +5784,11 @@ type Reservation implements Node {
   番組の eventId。時刻予約では null。
   """
   eventId: Int
+  """
+  予約の番組。時刻予約と、番組表から消えた番組では null。番組表に出さない局 (非表示のサービスや、無効にした種別のサービス) の番組も返す。
+  予約ごとに番組を取得するので、予約の一覧では使わない。番組表で予約の番組を見つけられなかったときに、詳細を開くのに使う。
+  """
+  program: Program
   startAt: Time!
   endAt: Time!
   name: String!

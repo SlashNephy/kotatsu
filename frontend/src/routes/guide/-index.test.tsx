@@ -1,4 +1,4 @@
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { defaultTimeZone, setTimeZone } from '../../futon/timeZone';
@@ -76,5 +76,48 @@ describe('GuidePage', () => {
     );
 
     expect(windows[0]).toEqual(want);
+  });
+
+  // 番組表に出さない局 (非表示のサービスや、無効にした種別のサービス) の予約は、番組表の中にないので、予約から番組を引いて詳細を開く。
+  test('番組表にない予約から開くと、予約の番組の詳細を開く', async () => {
+    const environment = createDemoEnvironment((root) => ({
+      node: (args: { id: string }) =>
+        args.id === 'Reservation:hidden'
+          ? {
+              __typename: 'Reservation',
+              id: args.id,
+              program: { __typename: 'Program', id: 'Program:hidden' },
+            }
+          : (root['node'] as (args: { id: string }) => unknown)(args),
+    }));
+    const { router } = await renderRoute(
+      Route,
+      '/guide/',
+      '/guide?reservation=Reservation:hidden',
+      environment,
+    );
+
+    await waitFor(() =>
+      expect(router.state.location.search).toHaveProperty('program', 'Program:hidden'),
+    );
+    expect(router.state.location.search).not.toHaveProperty('reservation');
+  });
+
+  test('予約に番組がなければ (時刻予約)、予約を外すだけにする', async () => {
+    const environment = createDemoEnvironment((root) => ({
+      node: (args: { id: string }) =>
+        args.id === 'Reservation:time'
+          ? { __typename: 'Reservation', id: args.id, program: null }
+          : (root['node'] as (args: { id: string }) => unknown)(args),
+    }));
+    const { router } = await renderRoute(
+      Route,
+      '/guide/',
+      '/guide?reservation=Reservation:time',
+      environment,
+    );
+
+    await waitFor(() => expect(router.state.location.search).not.toHaveProperty('reservation'));
+    expect(router.state.location.search).not.toHaveProperty('program');
   });
 });
