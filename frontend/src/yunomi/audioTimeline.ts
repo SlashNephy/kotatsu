@@ -66,12 +66,17 @@ export class AudioTimeline {
   }
 
   // ptsAt は、Web Audio の時刻 time に鳴っている PTS を返す。まだ鳴らし始めていなければ null。
+  // 予約した音を鳴らし終えた後は、返す PTS を音の終わりで止める。録画の終わりに着いて音が届かなくなっても、再生の位置を進めない。
+  // 鳴らし始める前 (鳴らし直すまでの余裕の間) は、鳴らし始める PTS で止め、止めた位置より前へ戻さない。
   ptsAt(time: number): number | null {
     const segment = this.segmentAt(time);
+    if (segment === null) {
+      return null;
+    }
+    const elapsed = Math.max(time - segment.time, 0);
+    const pts = segment.pts + elapsed * ptsTicksPerSecond * segment.rate;
 
-    return segment === null
-      ? null
-      : segment.pts + (time - segment.time) * ptsTicksPerSecond * segment.rate;
+    return this.end === null ? pts : Math.min(pts, this.end);
   }
 
   // rateAt は、Web Audio の時刻 time に鳴っている音の速さを返す。まだ鳴らし始めていなければ 1。

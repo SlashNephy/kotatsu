@@ -15,7 +15,7 @@ describe('AudioTimeline', () => {
     const next = timeline.schedule(9_000 + chunk, chunk, 1.01);
 
     expect(next?.when).toBeCloseTo(1.1 + chunkSeconds);
-    expect(timeline.ptsAt(1.1 + 0.5)).toBeCloseTo(9_000 + 0.5 * 90_000);
+    expect(timeline.ptsAt(1.1 + chunkSeconds)).toBeCloseTo(9_000 + chunk);
     expect(timeline.bufferedUntil).toBe(9_000 + 2 * chunk);
   });
 
@@ -46,6 +46,20 @@ describe('AudioTimeline', () => {
     expect(late).toEqual({ when: 1.1, offset: 0 });
     expect(timeline.restarts).toBe(1);
     expect(timeline.ptsAt(1.1)).toBe(chunk);
+  });
+
+  test('予約した音を鳴らし終えたら、鳴っている PTS は音の終わりで止まり、続く音が届けばそこから進む', () => {
+    const timeline = new AudioTimeline({ lead: 0.1 });
+    timeline.schedule(0, chunk, 0);
+    timeline.schedule(chunk, chunk, 0.01);
+
+    // 録画の終わりに着いて、次の音が届かないまま時間がたった。
+    expect(timeline.ptsAt(30)).toBe(2 * chunk);
+    // 続く音は今から鳴らし直すので、止まった位置から進む。鳴らし直すまでの間も止まった位置より前へ戻らない。
+    timeline.schedule(2 * chunk, chunk, 30);
+    expect(timeline.ptsAt(30.05)).toBe(2 * chunk);
+    expect(timeline.ptsAt(30.1)).toBe(2 * chunk);
+    expect(timeline.ptsAt(30.1 + chunkSeconds / 2)).toBeCloseTo(2 * chunk + chunk / 2);
   });
 
   test('reset したら、次の音から鳴らし始め直す', () => {
