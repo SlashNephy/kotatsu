@@ -30,6 +30,9 @@ const maxPlaybackRate = 4;
 
 // startBuffer は、鳴らし始めるまでに貯める音の長さ (PTS の単位)。
 const startBuffer = 0.3 * ptsTicksPerSecond;
+// firstFrameWait は、音を鳴らし始めの量まで貯めた後、最初のフレームを映すのを待つ上限 (ミリ秒)。映像のない番組で待ち続けない。
+// 最初のフレームは、映像の PES が 5 つほどそろうとデコードでき、手元の計測では音が貯まるより数ミリ秒から数十ミリ秒先に映った。
+const firstFrameWait = 1_000;
 // cutLead は、音声を選び直したときに、予約した音を今からこれだけ先 (秒) で切り替える量 (#2165)。
 // 予約から実際に鳴るまでの処理の時間 (audioTimeline の lead) より長くし、選び直した音の予約が間に合うようにする。
 const cutLead = 0.15;
@@ -83,6 +86,10 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
   private load = 0;
   // loaded は、今の読み込みで最初のフレームを映し、loadeddata を送ったか。
   private loaded = false;
+  // audioBuffered は、今の読み込みで、鳴らし始める前に貯めた音が鳴らし始めの量に届いたか。
+  private audioBuffered = false;
+  // frameWait は、音が貯まった後に最初のフレームを待つ状態。gaveUp は、待つ上限を過ぎ、フレームを待たずに鳴らし始めること。
+  private frameWait: { timer: ReturnType<typeof setTimeout> } | 'gaveUp' | null = null;
   private origin: number | null = null;
   private width = 0;
   private height = 0;
@@ -341,6 +348,7 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
   // dispose は、音を止め、worker から外れる。worker は、作った側が止める。
   dispose(): void {
     this.disposed = true;
+    this.clearFrameWait();
     this.stopAudio();
     this.worker.removeEventListener('message', this.onMessage);
     this.context.removeEventListener('statechange', this.onContextState);
@@ -359,6 +367,8 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
     }
     this.load += 1;
     this.loaded = false;
+    this.audioBuffered = false;
+    this.clearFrameWait();
     this.stopped = false;
     this.pendingSince = null;
     this.watchVisibility();
@@ -405,6 +415,7 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
             readyStates.currentData,
           );
           this.fire('loadeddata');
+          this.becomeReady();
         }
         break;
       case 'audio':
@@ -440,20 +451,50 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
       const last =
         message.pts + (message.left.length * ptsTicksPerSecond * message.rate) / message.sampleRate;
       if (last - first >= startBuffer) {
-        if (this.stateValue.readyState < readyStates.enoughData) {
-          this.stateValue.readyState = readyStates.enoughData;
-          this.fire('canplay');
-        }
-        // 鳴らし始める前に貯めた音を破棄して貯め直したとき (速さを変えた、音声を選び直した) は、canplay を送った後でも、
-        // 貯め直した音が鳴らし始めの量に届いたところで鳴らし始める (#2884)。
-        if (!this.stateValue.paused) {
-          this.startAudio();
-        }
+        this.audioBuffered = true;
+        this.becomeReady();
       }
 
       return;
     }
     this.scheduleChunk(message);
+  }
+
+  // becomeReady は、鳴らし始めの量の音が貯まり、最初のフレームを映したら、鳴らし始められるようにする。
+  // 音を先に鳴らし始めると、時計が最初のフレームより先に進む。どちらが先に届くかは、放送の多重化の具合と端末の速さで決まる。
+  // 映像をデコードしない間 (ページが見えていない) と、待つ上限を過ぎたときは、フレームを待たない。
+  private becomeReady(): void {
+    if (!this.audioBuffered) {
+      return;
+    }
+    if (!this.loaded && this.visible !== false && this.frameWait !== 'gaveUp') {
+      this.frameWait ??= {
+        timer: setTimeout(() => {
+          this.frameWait = 'gaveUp';
+          this.becomeReady();
+        }, firstFrameWait),
+      };
+
+      return;
+    }
+    this.clearFrameWait();
+    if (this.stateValue.readyState < readyStates.enoughData) {
+      this.stateValue.readyState = readyStates.enoughData;
+      this.fire('canplay');
+    }
+    // 鳴らし始める前に貯めた音を破棄して貯め直したとき (速さを変えた、音声を選び直した) は、canplay を送った後でも、
+    // 貯め直した音が鳴らし始めの量に届いたところで鳴らし始める (#2884)。
+    if (!this.stateValue.paused) {
+      this.startAudio();
+    }
+  }
+
+  // clearFrameWait は、最初のフレームを待つのをやめる。
+  private clearFrameWait(): void {
+    if (this.frameWait !== null && this.frameWait !== 'gaveUp') {
+      clearTimeout(this.frameWait.timer);
+    }
+    this.frameWait = null;
   }
 
   // onContextState は、OS やブラウザが止めた AudioContext が動き出したら、貯めた音を鳴らし始める。
@@ -534,6 +575,7 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
       // 貯めた音を破棄して、貯め直す。貯め直した音は古くないので、貯め始めた時刻も忘れる (#2884)。
       this.pending = [];
       this.pendingSince = null;
+      this.audioBuffered = false;
     } else {
       this.pending = this.pending.filter((chunk) => chunk.pts < pts);
       const cutAt = this.timeline.timeAt(pts);
@@ -671,6 +713,10 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
       if (visible !== this.visible) {
         this.visible = visible;
         this.worker.postMessage({ type: 'visible', visible } satisfies ToDecodeWorker);
+        // 見えていない間、worker は映像をデコードしないので、最初のフレームを待たずに鳴らし始める。
+        if (!visible) {
+          this.becomeReady();
+        }
       }
     };
     check();

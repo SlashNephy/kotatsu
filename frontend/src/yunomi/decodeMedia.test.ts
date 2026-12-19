@@ -35,49 +35,84 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.resetModules();
 });
 
-describe('DecodeMedia の loadeddata', () => {
-  // 映像の最初のフレームが、音が鳴らし始めの量に届くより遅れても、loadeddata を送る。送らないと、録画の再生の位置が
-  // シークした先で止まり、止めて再開するとその位置へ戻る。
+// open は、DecodeMedia を作って読み始め、loadeddata と canplay を届いた順に記録する。
+async function open() {
+  const { DecodeMedia } = await import('./decodeMedia');
+  const worker = new FakeWorker();
+  const media = new DecodeMedia({
+    canvas: document.createElement('canvas'),
+    worker: worker as unknown as Worker,
+  });
+  const events: string[] = [];
+  for (const type of ['loadeddata', 'canplay'] as const) {
+    media.addEventListener(type, () => events.push(type));
+  }
+  media.open('https://example.test/stream', null);
+  const presented = () => worker.deliver({ type: 'presented', load: media.currentLoad });
+  // audio は、鳴らし始めの量 (0.3 秒) の音を届ける。
+  const audio = () =>
+    worker.deliver({
+      type: 'audio',
+      load: media.currentLoad,
+      pts: 0,
+      sampleRate,
+      rate: 1,
+      left: new Float32Array(startSamples),
+      right: new Float32Array(startSamples),
+    });
+
+  return { media, events, presented, audio };
+}
+
+describe('DecodeMedia の鳴らし始め', () => {
+  // 音と最初のフレームのどちらが先に届くかは、放送の多重化の具合で決まる。どちらが先でも、最初のフレームを映してから
+  // 鳴らし始める (canplay)。loadeddata を送らないと、録画の再生の位置がシークした先で止まり、止めて再開するとその位置へ戻る。
   test.each([
     { name: '映像が先に映る', order: ['presented', 'audio'] as const },
     { name: '音が先に鳴らし始めの量に届く', order: ['audio', 'presented'] as const },
   ])('$name', async ({ order }) => {
-    const { DecodeMedia } = await import('./decodeMedia');
-    const worker = new FakeWorker();
-    const media = new DecodeMedia({
-      canvas: document.createElement('canvas'),
-      worker: worker as unknown as Worker,
-    });
-    let loaded = 0;
-    media.addEventListener('loadeddata', () => {
-      loaded += 1;
-    });
+    const { media, events, presented, audio } = await open();
 
-    media.open('https://example.test/stream', null);
     for (const step of order) {
       if (step === 'presented') {
-        worker.deliver({ type: 'presented', load: media.currentLoad });
+        presented();
       } else {
-        worker.deliver({
-          type: 'audio',
-          load: media.currentLoad,
-          pts: 0,
-          sampleRate,
-          rate: 1,
-          left: new Float32Array(startSamples),
-          right: new Float32Array(startSamples),
-        });
+        audio();
       }
     }
-    await vi.runOnlyPendingTimersAsync();
+    await vi.advanceTimersByTimeAsync(1);
 
-    expect(loaded).toBe(1);
+    expect(events).toEqual(['loadeddata', 'canplay']);
     expect(media.readyState).toBe(HTMLMediaElement.HAVE_ENOUGH_DATA);
+    media.dispose();
+  });
+
+  test('最初のフレームが映らなければ、1 秒待ってから鳴らし始める', async () => {
+    const { media, events, audio } = await open();
+
+    audio();
+    await vi.advanceTimersByTimeAsync(999);
+    expect(events).toEqual([]);
+    await vi.advanceTimersByTimeAsync(2);
+
+    expect(events).toEqual(['canplay']);
+    media.dispose();
+  });
+
+  test('ページが見えていなければ、最初のフレームを待たない', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const { media, events, audio } = await open();
+
+    audio();
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(events).toEqual(['canplay']);
     media.dispose();
   });
 
