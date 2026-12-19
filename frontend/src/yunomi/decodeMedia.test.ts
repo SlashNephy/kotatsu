@@ -15,7 +15,7 @@ class FakeAudioContext extends EventTarget {
   }
 }
 
-// FakeWorker は、worker の代わり。送ったメッセージは捨て、届けるメッセージは deliver で流す。
+// FakeWorker は、worker の代わり。送ったメッセージは破棄し、届けるメッセージは deliver で流す。
 class FakeWorker extends EventTarget {
   postMessage() {}
   deliver(data: FromDecodeWorker) {
