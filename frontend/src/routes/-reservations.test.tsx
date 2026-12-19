@@ -112,10 +112,28 @@ describe('予約の一覧', () => {
 
   test('まとめての操作は絞り込みで隠れた、選んだ予約には及ばない (#2339)', async () => {
     // 地上波のチューナーは 2 台なので、同じ時間帯に 3 つ予約すると、1 つは競合になる。
+    // デモのデータにある予約と重なると、チューナーが埋まって 3 つとも競合になるので、重ならない時間帯に入れる。
     const now = Date.now();
     const executor = createExecutor(createRootValue(createEventHub(), now));
+    const existing = await executor.execute(
+      `query ($from: Time!, $to: Time!) {
+        reservations(from: $from, to: $to, first: 100) { edges { node { startAt endAt } } }
+      }`,
+      { from: new Date(now).toISOString(), to: new Date(now + 48 * 60 * 60_000).toISOString() },
+    );
+    const busy = (
+      existing.data as { reservations: { edges: { node: { startAt: string; endAt: string } }[] } }
+    ).reservations.edges.map(({ node }) => ({
+      from: Date.parse(node.startAt),
+      to: Date.parse(node.endAt),
+    }));
     const start = new Date(now + 2 * 60 * 60_000);
     start.setUTCMinutes(0, 0, 0);
+    while (
+      busy.some(({ from, to }) => from < start.getTime() + 60 * 60_000 && start.getTime() < to)
+    ) {
+      start.setTime(start.getTime() + 60 * 60_000);
+    }
     for (const [index, service] of ['Service:1024', 'Service:1032', 'Service:1040'].entries()) {
       await executor.execute(
         'mutation ($input: TimeReservationInput!) { createTimeReservation(input: $input) { id } }',
@@ -136,7 +154,7 @@ describe('予約の一覧', () => {
             edges { node { name enabled assignment { state } } }
           }
         }`,
-        { from: new Date(now).toISOString(), to: new Date(now + 24 * 60 * 60_000).toISOString() },
+        { from: new Date(now).toISOString(), to: new Date(now + 48 * 60 * 60_000).toISOString() },
       );
       return (
         result.data as {
