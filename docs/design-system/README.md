@@ -7,6 +7,7 @@ Kotatsu はテレビ番組を録画して見るための、自宅で動かすサ
 - 文字と背景のコントラスト比は WCAG 2.2 の AA（4.5:1）を満たします。入力欄やボタンの枠、フォーカスの輪のような部品の境は 3:1 を満たします。暖色を使っても、この決まりは緩めません。
 - 角丸は大きめにします。既定は `radius-lg`（16px）です。
 - `prefers-reduced-motion` を尊重し、キーボードだけでも操作できるようにします。
+- 強制配色（Windows のハイコントラストなど）でも、スイッチのオンとオフ、押せないスイッチ、選んでいるタブを見分けられるようにします。背景色だけで描く部品は枠とシステムの色（`CanvasText`、`Highlight`、`GrayText`）で描き直します。
 
 ## 文言
 
@@ -31,11 +32,12 @@ Kotatsu はテレビ番組を録画して見るための、自宅で動かすサ
 | リンク | `anchor` |
 | 警告 | `warning`、`warning-light` に `warning-light-color` |
 | 問題が起きたとき | `danger`、`danger-light` に `danger-light-color`、文字は `error` |
-| 済んだ操作 | `success`（Alert は teal） |
+| 済んだ操作 | `success`（Alert は teal で、文字は `success-light-color`） |
 | お知らせ、空の状態 | `neutral-light` に `neutral-light-color`（Alert は gray） |
 | 無効などの状態 | `neutral`（filled の地、outline の文字） |
 | フォーカスの輪 | `focus-ring` |
 | 押せない部品 | `disabled`、`disabled-color`、`disabled-border` |
+| テーブル | 縞模様の行は `table-striped`、見出しの行は `table-header` |
 
 - みかん色（`primary`）は 1 つの画面で最も大事な操作、選んでいる項目、録画中の状態に使います。
 - 警告には琥珀色（`warning`）を使います。赤（`danger`）は、録画の失敗のように問題が起きたときと、取り消せない操作だけに使います。
@@ -80,6 +82,11 @@ Kotatsu はテレビ番組を録画して見るための、自宅で動かすサ
 - 画面のアイコンは lucide（`lucide-react`）の線のアイコンを使います。ボタンの中は 14px か 16px、空の状態は 20px にし、文言があるところでは読み上げから隠します。
 - ロゴは Logos の `icon.svg`（三毛猫）です。ユーザーは設定で柄の組（`coat-*.svg`）に替えられます。タブのアイコンはどの組でも `favicon.svg`（みかん）のままです。
 - ロゴの形や色を描き直しません。
+
+## ダイアログ
+
+- ダイアログ（Modal）は画面の上下の中央に出します。
+- 閉じる（×）のボタンには「閉じる」の名前を付け、読み上げで何のボタンか分かるようにします。
 
 ## 設定の画面
 
