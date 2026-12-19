@@ -1,0 +1,44 @@
+<!-- @dsCard height=288 -->
+<!doctype html>
+<html lang="ja">
+<head>
+<style>
+  html, body { margin: 0; height: 100%; }
+  body { position: relative; width: 960px; height: 288px; overflow: hidden; background: var(--body); }
+  svg { position: absolute; inset: 0; }
+  .primary { fill: var(--primary); }
+  .slab { fill: var(--kogecha-7); }
+  [data-theme="dark"] .slab { fill: var(--kogecha-0); }
+  .amber { fill: var(--amber-5); }
+  .tint { fill: var(--mikan-2); }
+  .disc { fill: var(--mikan-4); }
+  [data-theme="dark"] .disc { fill: var(--mikan-7); }
+  .text { position: absolute; left: 40px; bottom: 36px; max-width: 440px; font-family: var(--font-sans); }
+  .name { margin: 0; font-size: 100px; line-height: 0.95; font-weight: 700; color: var(--text); letter-spacing: -1px; }
+  .tagline { margin: 12px 0 0; font-size: 14px; line-height: 1.45; color: var(--dimmed); }
+</style>
+</head>
+<body>
+  <!--
+    blocks: primary 208x224 (みかん色), slab 216x256 (kogecha-7、ダークは kogecha-0), amber-5 208x80, mikan-2 120x52。辺は space-xl (32px) の倍に近い長さ。
+    arrangement: x=520 から右に、2 列の積み重ね。右の slab は右と下へはみ出す。
+    pattern: 丸ゴシックと「角丸は大きめ」から、みかんの実を思わせる円 (radius-full) を、slab の上に space-xl の間隔で 3x4 に並べる。
+    steps/radii: space-xl (32px) の間隔、radius-xl (32px) の角、pill は短い辺の半分。
+  -->
+  <svg width="960" height="288" viewBox="0 0 960 288" aria-hidden="true">
+    <rect class="primary" x="520" y="-16" width="208" height="224" rx="32"/>
+    <rect class="amber" x="520" y="224" width="208" height="80" rx="40"/>
+    <rect class="tint" x="744" y="-26" width="120" height="52" rx="26"/>
+    <rect class="slab" x="744" y="48" width="240" height="260" rx="32"/>
+    <g class="disc">
+      <circle cx="792" cy="104" r="10"/><circle cx="824" cy="104" r="10"/><circle cx="856" cy="104" r="10"/><circle cx="888" cy="104" r="10"/>
+      <circle cx="792" cy="136" r="10"/><circle cx="824" cy="136" r="10"/><circle cx="856" cy="136" r="10"/><circle cx="888" cy="136" r="10"/>
+      <circle cx="792" cy="168" r="10"/><circle cx="824" cy="168" r="10"/><circle cx="856" cy="168" r="10"/><circle cx="888" cy="168" r="10"/>
+    </g>
+  </svg>
+  <div class="text">
+    <p class="name">Kotatsu</p>
+    <p class="tagline">こたつに入ってくつろぐような、温かくやわらかい録画の画面</p>
+  </div>
+</body>
+</html>

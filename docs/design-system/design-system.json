@@ -1,0 +1,92 @@
+{
+  "assetGroups": {
+    "Logos": {
+      "files": {
+        "coat-chatora.svg": {
+          "blob": "e605197d7f36dbaaa66d667c71729e2c",
+          "name": "coat-chatora.svg",
+          "size": 1384,
+          "type": "image/svg+xml"
+        },
+        "coat-hachiware.svg": {
+          "blob": "cf480d728c7d02f656eb0ebc9233ab4e",
+          "name": "coat-hachiware.svg",
+          "size": 1320,
+          "type": "image/svg+xml"
+        },
+        "coat-kijitora.svg": {
+          "blob": "07f36a30d36d360b0d1af4b6b6bc5a40",
+          "name": "coat-kijitora.svg",
+          "size": 1384,
+          "type": "image/svg+xml"
+        },
+        "coat-kuro.svg": {
+          "blob": "85721f63c7e02e8cfe36cb30f1e0da20",
+          "name": "coat-kuro.svg",
+          "size": 1154,
+          "type": "image/svg+xml"
+        },
+        "coat-sabatora.svg": {
+          "blob": "77c498598ceb7c19c259f91f2ae6736c",
+          "name": "coat-sabatora.svg",
+          "size": 1384,
+          "type": "image/svg+xml"
+        },
+        "coat-shiro.svg": {
+          "blob": "0247767288821b7d07c502a0835d4203",
+          "name": "coat-shiro.svg",
+          "size": 1154,
+          "type": "image/svg+xml"
+        },
+        "favicon.svg": {
+          "blob": "488ad5570b7fcff040a7efe7860a6913",
+          "name": "favicon.svg",
+          "size": 540,
+          "type": "image/svg+xml"
+        },
+        "icon.svg": {
+          "blob": "c728b86b37bffcdef276463aaffe18cf",
+          "name": "icon.svg",
+          "size": 1268,
+          "type": "image/svg+xml"
+        }
+      },
+      "name": "Logos",
+      "order": [
+        "icon.svg",
+        "favicon.svg",
+        "coat-chatora.svg",
+        "coat-kijitora.svg",
+        "coat-sabatora.svg",
+        "coat-kuro.svg",
+        "coat-shiro.svg",
+        "coat-hachiware.svg"
+      ],
+      "tile": "l"
+    }
+  },
+  "blobs": {},
+  "createdOnFiles": {
+    "at": "2026-12-05T02:51:03Z",
+    "v": 1
+  },
+  "docs": {
+    "readme": "project/README.md",
+    "sections": []
+  },
+  "groups": [
+    "Logos"
+  ],
+  "lastChange": {
+    "at": "2026-12-05T03:20:30Z",
+    "by": "SlashNephy",
+    "note": "gray の filled の地と outline の文字を gray-7 にし、AA に届かない組をなくした",
+    "via": "GitHub · SlashNephy/kotatsu#2513"
+  },
+  "layout": "files",
+  "libraries": [],
+  "namespace": "Futon",
+  "sections": {},
+  "title": "Kotatsu デザインシステム",
+  "v": 3
+}
