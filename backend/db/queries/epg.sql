@@ -142,7 +142,7 @@ DELETE FROM programs WHERE service_id = @service_id AND event_id = @event_id AND
 -- name: EndVanishedPrograms :batchexec
 -- 放送中の番組を上流が消したら、消えたと分かった時刻 (@now) に終わったものとする (設計書 3.3)。
 -- 上流は、終了時刻が未定の番組が終わったことを、終了時刻を決めずに番組表から消して表す (ARIB TR-B14、#2607)。
--- 終了時刻の決まった番組は、別の番組に差し替えたときに消す。その番組には消えた時刻 (vanished_at) を残し、予約の追従が予約の終わりを縮めないようにする。
+-- 終了時刻の決まった番組は、局が番組表を組み直したとき (別の番組への差し替えや、別の時刻への移動) に消す。その番組には消えた時刻 (vanished_at) を残し、予約の追従が予約の終わりを縮めないようにする。
 -- 放送が終わった番組は、アーカイブへ移すまでそのまま残す。
 UPDATE programs SET end_at = @now, end_undecided = false, vanished_at = CASE WHEN end_undecided THEN NULL ELSE @now END, updated_at = @now
 WHERE service_id = @service_id AND event_id = @event_id AND start_at <= @now AND (end_undecided OR end_at > @now);
