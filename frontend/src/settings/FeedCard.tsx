@@ -75,7 +75,7 @@ export function FeedCard({
               {issued.map(({ label, url }) => (
                 <Stack key={url} gap={2}>
                   {label !== undefined && (
-                    <Text size="xs" fw={600}>
+                    <Text size="xs" fw={700}>
                       {label}
                     </Text>
                   )}

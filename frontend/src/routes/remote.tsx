@@ -221,7 +221,7 @@ function PlayerRemote({ player }: { player: Player }) {
             </Text>
           </Group>
           {state.title != null && (
-            <Text fw={600}>
+            <Text fw={700}>
               <ProgramTitle name={state.title} />
             </Text>
           )}

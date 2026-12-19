@@ -91,7 +91,7 @@ export function JikkyoStatusBar({ channelId, status, force }: StatusBarProps) {
   const { t } = useTranslation();
   const connected = status?.kind === 'connected';
   const color = connected
-    ? 'var(--mantine-color-green-6)'
+    ? 'var(--mantine-color-success)'
     : status?.kind === 'disconnected'
       ? 'var(--mantine-color-red-6)'
       : 'var(--mantine-color-gray-5)';

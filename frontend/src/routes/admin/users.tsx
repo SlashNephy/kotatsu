@@ -318,7 +318,7 @@ function UserRow({
       <Group justify="space-between" wrap="nowrap" align="flex-start">
         <Stack gap={0} miw={0} flex={1}>
           <Group gap="xs">
-            <Text fw={600} truncate>
+            <Text fw={700} truncate>
               {user.displayName}
             </Text>
             <Text size="sm" c="dimmed">

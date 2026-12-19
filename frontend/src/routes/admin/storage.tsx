@@ -233,7 +233,7 @@ function PoolEditor({
   return (
     <Stack gap={4} data-pool={pool.id}>
       <Group gap="xs">
-        <Text fw={600}>{pool.id}</Text>
+        <Text fw={700}>{pool.id}</Text>
         <Text size="xs" c="dimmed">
           {t('admin.system.poolPath', { path: pool.path })}
         </Text>

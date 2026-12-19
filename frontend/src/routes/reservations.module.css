@@ -45,7 +45,7 @@
 
 /* 録画が欠ける見込みの予約は、左の線でも示す。 */
 .row[data-attention] {
-  box-shadow: inset 3px 0 0 var(--mantine-color-amber-5);
+  box-shadow: inset 3px 0 0 var(--mantine-color-amber-filled);
 }
 
 .row[data-disabled] {

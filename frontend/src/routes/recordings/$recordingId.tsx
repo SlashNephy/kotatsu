@@ -1483,7 +1483,7 @@ function QualityCount({ positive, children }: { positive?: boolean; children?: R
       component="span"
       inherit
       fw={positive ? 700 : undefined}
-      c={positive ? 'amber.8' : undefined}
+      c={positive ? 'amber' : undefined}
     >
       {children}
     </Text>

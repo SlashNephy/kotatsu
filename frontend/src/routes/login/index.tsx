@@ -103,7 +103,7 @@ function Login() {
 
   return (
     <AuthCard title={t('auth.login.title')}>
-      {setup === true && <Alert color="mikan">{t('auth.setup.done')}</Alert>}
+      {setup === true && <Alert color="teal">{t('auth.setup.done')}</Alert>}
       {oidcError !== undefined && (
         <Alert color="red" role="alert">
           {oidcErrorMessage(t, oidcError)}

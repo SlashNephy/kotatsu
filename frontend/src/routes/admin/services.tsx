@@ -309,7 +309,7 @@ function ServiceSettings() {
             {data.channelTypes.map((channelType) => (
               <Table.Tr key={channelType.type} data-channel-type={channelType.type}>
                 <Table.Td>
-                  <Text fw={600} style={{ whiteSpace: 'nowrap' }}>
+                  <Text fw={700} style={{ whiteSpace: 'nowrap' }}>
                     {channelType.type}
                   </Text>
                 </Table.Td>
@@ -605,7 +605,7 @@ function ServiceName({
 
   return (
     <Stack gap={0} miw={0}>
-      <Text size="sm" fw={600} truncate>
+      <Text size="sm" fw={700} truncate>
         <ServiceLabel name={name} logoUrl={logoUrl} />
       </Text>
       <Group gap={4} wrap="nowrap">

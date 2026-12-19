@@ -204,7 +204,7 @@ function GoogleAppForm({
     <form onSubmit={submit}>
       <Stack gap="xs">
         <Group gap="xs">
-          <Text size="sm" fw={600}>
+          <Text size="sm" fw={700}>
             {t('admin.googleDrive.clientId')}
           </Text>
           <Badge size="sm" variant="light" color={integration.configured ? 'teal' : 'gray'}>

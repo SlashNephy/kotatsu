@@ -142,7 +142,7 @@ export function DramaEpisode({
     <Stack gap="xs" data-testid="drama-episode">
       <Stack gap={2}>
         <Group gap="xs" wrap="wrap">
-          <Text size="sm" fw={600}>
+          <Text size="sm" fw={700}>
             {name}
           </Text>
           {episode.seriesSource === 'OVERRIDE' && (

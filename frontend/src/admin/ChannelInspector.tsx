@@ -163,7 +163,7 @@ function InspectionResult({ result }: { result: Inspection }) {
           </Table.Thead>
           <Table.Tbody>
             {result.programs.map((program) => [
-              <Table.Tr key={`p${program.serviceId}`} fw={600}>
+              <Table.Tr key={`p${program.serviceId}`} fw={700}>
                 <Table.Td colSpan={3}>
                   {t('admin.system.inspect.service', {
                     id: program.serviceId,
@@ -185,16 +185,16 @@ function InspectionResult({ result }: { result: Inspection }) {
                   </Table.Td>
                   <Table.Td>{streamTypeName(stream.streamType ?? null) ?? '-'}</Table.Td>
                   <Table.Td ta="right">{formatBitrate(stream.bps)}</Table.Td>
-                  <Table.Td ta="right" c={Number(stream.drops) > 0 ? 'amber.8' : undefined}>
+                  <Table.Td ta="right" c={Number(stream.drops) > 0 ? 'amber' : undefined}>
                     {Number(stream.drops).toLocaleString('ja-JP')}
                   </Table.Td>
-                  <Table.Td ta="right" c={Number(stream.scrambled) > 0 ? 'amber.8' : undefined}>
+                  <Table.Td ta="right" c={Number(stream.scrambled) > 0 ? 'amber' : undefined}>
                     {Number(stream.scrambled).toLocaleString('ja-JP')}
                   </Table.Td>
                 </Table.Tr>
               )),
             ])}
-            <Table.Tr fw={600}>
+            <Table.Tr fw={700}>
               <Table.Td colSpan={3}>{t('admin.system.inspect.others')}</Table.Td>
               <Table.Td ta="right">
                 {formatBitrate(result.others.reduce((sum, stream) => sum + stream.bps, 0))}

@@ -71,7 +71,7 @@ export function CaptionMatchList({
             aria-label={t('recordings.captionMatchPlay', { position, text })}
           >
             <Group gap={6} wrap="nowrap" align="flex-start">
-              <Text size="xs" c="blue" ff="monospace" style={{ flexShrink: 0 }}>
+              <Text size="xs" c="dimmed" ff="monospace" style={{ flexShrink: 0 }}>
                 {position}
               </Text>
               <Badge

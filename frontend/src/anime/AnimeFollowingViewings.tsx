@@ -126,7 +126,7 @@ function Section({ tid }: { tid: number }) {
       <UnstyledButton onClick={() => setOpened((value) => !value)} aria-expanded={opened}>
         <Stack gap={4}>
           <Group gap={4} wrap="nowrap">
-            <Text size="sm" fw={600}>
+            <Text size="sm" fw={700}>
               {t('anime.following.title')}
             </Text>
             <ChevronDown

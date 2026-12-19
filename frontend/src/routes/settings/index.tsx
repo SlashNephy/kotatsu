@@ -86,7 +86,7 @@ function Links({ links }: { links: SettingsLink[] }) {
           <link.icon size={20} />
         </ThemeIcon>
         <div>
-          <Text fw={600}>{link.title}</Text>
+          <Text fw={700}>{link.title}</Text>
           <Text size="sm" c="dimmed">
             {link.body}
           </Text>

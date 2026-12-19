@@ -242,7 +242,7 @@ function Total({ label, value }: { label: string; value: string }) {
       <Text size="xs" c="dimmed">
         {label}
       </Text>
-      <Text fw={600}>{value}</Text>
+      <Text fw={700}>{value}</Text>
     </Stack>
   );
 }
@@ -288,7 +288,7 @@ function EntryRow({ entry }: { entry: Entry }) {
             </Badge>
           )}
         </Group>
-        <Text fw={600} size="sm">
+        <Text fw={700} size="sm">
           {t(`networkActivity.purposes.${purpose}.title`)}
         </Text>
         <Text size="sm">{t(`networkActivity.purposes.${purpose}.body`)}</Text>

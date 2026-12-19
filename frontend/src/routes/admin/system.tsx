@@ -198,7 +198,7 @@ function SystemStatus() {
               // 閾値を超えたら、警告の色で、閾値とともに示す (#505)。
               <Text
                 size="sm"
-                c={status.tunerServer.clockSkewed ? 'amber.8' : undefined}
+                c={status.tunerServer.clockSkewed ? 'amber' : undefined}
                 fw={status.tunerServer.clockSkewed ? 700 : undefined}
               >
                 {t(
@@ -217,7 +217,7 @@ function SystemStatus() {
                 // 録画している TS の TOT で計測した、放送の時刻との差 (#1309)。Date ヘッダーとの差とは別に示す。
                 <Text
                   size="sm"
-                  c={status.tunerServer.broadcastClockSkewed ? 'amber.8' : undefined}
+                  c={status.tunerServer.broadcastClockSkewed ? 'amber' : undefined}
                   fw={status.tunerServer.broadcastClockSkewed ? 700 : undefined}
                 >
                   {t(
