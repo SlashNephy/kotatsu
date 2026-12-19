@@ -138,7 +138,7 @@ describe('DecodeMedia の鳴らし始め', () => {
 
     audio();
     visibility.mockReturnValue('hidden');
-    // 見えているかは 0.5 秒ごとに確かめる。
+    // 見えているかは 0.5 秒ごとに確認する。
     await vi.advanceTimersByTimeAsync(501);
 
     expect(events).toEqual(['canplay']);
