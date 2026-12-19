@@ -105,6 +105,46 @@ describe('DecodeMedia の鳴らし始め', () => {
     media.dispose();
   });
 
+  test('待つ上限の後に最初のフレームが映っても、loadeddata を 1 回だけ送り、canplay は繰り返さない', async () => {
+    const { media, events, presented, audio } = await open();
+
+    audio();
+    await vi.advanceTimersByTimeAsync(1_001);
+    presented();
+    presented();
+    audio();
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(events).toEqual(['canplay', 'loadeddata']);
+    expect(media.readyState).toBe(HTMLMediaElement.HAVE_ENOUGH_DATA);
+    media.dispose();
+  });
+
+  test('最初のフレームを待つ間に止めたら、待つ上限を過ぎても鳴らし始めない', async () => {
+    const { media, events, audio } = await open();
+    await media.play();
+
+    audio();
+    media.pause();
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(events).toEqual([]);
+    media.dispose();
+  });
+
+  test('最初のフレームを待つ間にページが隠れたら、待つ上限を待たずに鳴らし始める', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const { media, events, audio } = await open();
+
+    audio();
+    visibility.mockReturnValue('hidden');
+    // 見えているかは 0.5 秒ごとに確かめる。
+    await vi.advanceTimersByTimeAsync(501);
+
+    expect(events).toEqual(['canplay']);
+    media.dispose();
+  });
+
   test('ページが見えていなければ、最初のフレームを待たない', async () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
     const { media, events, audio } = await open();

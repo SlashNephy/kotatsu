@@ -348,7 +348,6 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
   // dispose は、音を止め、worker から外れる。worker は、作った側が止める。
   dispose(): void {
     this.disposed = true;
-    this.clearFrameWait();
     this.stopAudio();
     this.worker.removeEventListener('message', this.onMessage);
     this.context.removeEventListener('statechange', this.onContextState);
@@ -367,8 +366,6 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
     }
     this.load += 1;
     this.loaded = false;
-    this.audioBuffered = false;
-    this.clearFrameWait();
     this.stopped = false;
     this.pendingSince = null;
     this.watchVisibility();
@@ -477,7 +474,10 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
 
       return;
     }
-    this.clearFrameWait();
+    // 待つ上限を過ぎたことは、読み直すまで保持する。鳴らし始める前に音を貯め直しても、もう待たない。
+    if (this.frameWait !== 'gaveUp') {
+      this.clearFrameWait();
+    }
     if (this.stateValue.readyState < readyStates.enoughData) {
       this.stateValue.readyState = readyStates.enoughData;
       this.fire('canplay');
@@ -623,6 +623,8 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
     this.sources.clear();
     this.pending = [];
     this.pendingSince = null;
+    this.audioBuffered = false;
+    this.clearFrameWait();
     this.timeline.reset();
   }
 
