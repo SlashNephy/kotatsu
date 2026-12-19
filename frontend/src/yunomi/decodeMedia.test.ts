@@ -53,10 +53,10 @@ describe('DecodeMedia の loadeddata', () => {
       canvas: document.createElement('canvas'),
       worker: worker as unknown as Worker,
     });
-    const events: string[] = [];
-    for (const type of ['loadeddata', 'canplay'] as const) {
-      media.addEventListener(type, () => events.push(type));
-    }
+    let loaded = 0;
+    media.addEventListener('loadeddata', () => {
+      loaded += 1;
+    });
 
     media.open('https://example.test/stream', null);
     for (const step of order) {
@@ -76,7 +76,7 @@ describe('DecodeMedia の loadeddata', () => {
     }
     await vi.runOnlyPendingTimersAsync();
 
-    expect(events.filter((type) => type === 'loadeddata')).toHaveLength(1);
+    expect(loaded).toBe(1);
     expect(media.readyState).toBe(HTMLMediaElement.HAVE_ENOUGH_DATA);
     media.dispose();
   });
