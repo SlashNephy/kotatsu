@@ -192,7 +192,7 @@ export function RecordingCard({
               <Tooltip label={t('recordings.qualityCounts', quality)}>
                 <TriangleAlert
                   size={14}
-                  color="var(--mantine-color-amber-6)"
+                  color="var(--mantine-color-amber-filled)"
                   role="img"
                   aria-label={t('recordings.damagedWith', quality)}
                 />
@@ -214,7 +214,7 @@ export function RecordingCard({
               >
                 <Scissors
                   size={14}
-                  color="var(--mantine-color-amber-6)"
+                  color="var(--mantine-color-amber-filled)"
                   role="img"
                   aria-label={t('recordings.cm.listNote')}
                 />
@@ -228,7 +228,7 @@ export function RecordingCard({
               >
                 <VideoOff
                   size={14}
-                  color="var(--mantine-color-amber-6)"
+                  color="var(--mantine-color-amber-filled)"
                   role="img"
                   aria-label={t('recordings.cm.listVideoMissing')}
                 />

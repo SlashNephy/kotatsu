@@ -101,7 +101,7 @@ export function AnimeEpisodes({
               wrap="wrap"
             >
               {label !== null && (
-                <Text size="sm" fw={600}>
+                <Text size="sm" fw={700}>
                   {label}
                 </Text>
               )}

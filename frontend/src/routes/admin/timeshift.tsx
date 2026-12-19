@@ -238,7 +238,7 @@ function TimeshiftServiceEditor({
     <Stack gap="xs" data-timeshift-service={service.id}>
       <Group gap="xs" align="flex-end">
         <Stack gap={0} w={200} pb={4}>
-          <Text size="sm" fw={600} truncate>
+          <Text size="sm" fw={700} truncate>
             <ServiceLabel name={service.name} logoUrl={service.logoUrl} />
           </Text>
           <Text size="xs" c="dimmed">

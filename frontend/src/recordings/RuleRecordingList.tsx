@@ -60,7 +60,7 @@ export function RuleRecordingList({ ruleId, ruleName, recordingId }: Props) {
 
   return (
     <Stack gap="xs">
-      <Text size="sm" fw={600}>
+      <Text size="sm" fw={700}>
         {t('player.ruleRecordings', { rule: ruleName })}
       </Text>
       <nav aria-label={t('player.ruleRecordings', { rule: ruleName })}>

@@ -95,7 +95,7 @@ export function WatchPanel({
               })}
             />
           ) : (
-            <Text size="sm" fw={600}>
+            <Text size="sm" fw={700}>
               {current.label}
             </Text>
           )}

@@ -433,7 +433,7 @@ export function SettingsButton({
       }}
     >
       {/* Tooltip と Popover.Target の対象をボタンのままにするため、マークは外側に置く。 */}
-      <Indicator disabled={attention === null} color="yellow" size={8} offset={7}>
+      <Indicator disabled={attention === null} color="amber" size={8} offset={7}>
         <Popover.Target>
           <Tooltip label={t('player.settings')} withinPortal={false}>
             <ActionIcon
@@ -554,7 +554,7 @@ export function PlayerAlert({
 }) {
   return (
     <div className={classes.alert} role="alert" {...{ [controlsAttribute]: '' }}>
-      <Text size="sm" fw={600}>
+      <Text size="sm" fw={700}>
         {title}
       </Text>
       {children}

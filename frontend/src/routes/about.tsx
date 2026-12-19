@@ -125,7 +125,7 @@ function AboutContent() {
     <Stack gap="lg">
       <Card withBorder>
         <Stack gap="xs">
-          <Text fw={600}>Kotatsu</Text>
+          <Text fw={700}>Kotatsu</Text>
           <Text size="sm">{t('about.version', { version: data.version.version })}</Text>
           <Text size="sm">
             {t('about.license')}{' '}
@@ -146,7 +146,7 @@ function AboutContent() {
       {/* TMDB の API の利用規約は、このアプリについての画面に、帰属の表示 (ロゴと注記) を求める (#1651)。 */}
       <Card withBorder>
         <Stack gap="xs">
-          <Text fw={600}>{t('about.dataSources')}</Text>
+          <Text fw={700}>{t('about.dataSources')}</Text>
           <Text size="sm">{t('about.tmdb')}</Text>
           <TMDBAttribution />
           <Anchor

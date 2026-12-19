@@ -139,30 +139,30 @@ export function StreamQualityButton({
                   </Table.Td>
                   <Table.Td ta="right">{count(stream.packets)}</Table.Td>
                   <Table.Td ta="right">{bitrate(stream.packets, seconds)}</Table.Td>
-                  <Table.Td ta="right" c={stream.drops > 0 ? 'amber.8' : undefined}>
+                  <Table.Td ta="right" c={stream.drops > 0 ? 'amber' : undefined}>
                     {count(stream.drops)}
                   </Table.Td>
-                  <Table.Td ta="right" c={stream.errors > 0 ? 'amber.8' : undefined}>
+                  <Table.Td ta="right" c={stream.errors > 0 ? 'amber' : undefined}>
                     {count(stream.errors)}
                   </Table.Td>
-                  <Table.Td ta="right" c={stream.scrambled > 0 ? 'amber.8' : undefined}>
+                  <Table.Td ta="right" c={stream.scrambled > 0 ? 'amber' : undefined}>
                     {count(stream.scrambled)}
                   </Table.Td>
                 </Table.Tr>
               ))}
             </Table.Tbody>
             <Table.Tfoot>
-              <Table.Tr fw={600}>
+              <Table.Tr fw={700}>
                 <Table.Td colSpan={4}>{t('recordings.streamQuality.total')}</Table.Td>
                 <Table.Td ta="right">{count(total.packets)}</Table.Td>
                 <Table.Td ta="right">{bitrate(total.packets, seconds)}</Table.Td>
-                <Table.Td ta="right" c={total.drops > 0 ? 'amber.8' : undefined}>
+                <Table.Td ta="right" c={total.drops > 0 ? 'amber' : undefined}>
                   {count(total.drops)}
                 </Table.Td>
-                <Table.Td ta="right" c={total.errors > 0 ? 'amber.8' : undefined}>
+                <Table.Td ta="right" c={total.errors > 0 ? 'amber' : undefined}>
                   {count(total.errors)}
                 </Table.Td>
-                <Table.Td ta="right" c={total.scrambled > 0 ? 'amber.8' : undefined}>
+                <Table.Td ta="right" c={total.scrambled > 0 ? 'amber' : undefined}>
                   {count(total.scrambled)}
                 </Table.Td>
               </Table.Tr>

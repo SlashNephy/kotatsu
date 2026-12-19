@@ -49,7 +49,7 @@ export function WatchReminderSettings({ minutesBefore }: { minutesBefore: number
   return (
     <Card withBorder>
       <Stack gap="xs">
-        <Text fw={600}>{t('notifications.watchReminder')}</Text>
+        <Text fw={700}>{t('notifications.watchReminder')}</Text>
         <AutoSaveNumberInput
           label={t('notifications.watchReminderMinutes')}
           description={t('notifications.watchReminderHint')}

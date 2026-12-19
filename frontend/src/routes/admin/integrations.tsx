@@ -980,7 +980,7 @@ function AnimeLinkingSettings({
           <Stack gap={4} data-testid="anime-imports">
             {imports.map((item) => (
               <Group key={item.source} gap="xs" wrap="nowrap" align="flex-start">
-                <Text size="sm" fw={600} w={200}>
+                <Text size="sm" fw={700} w={200}>
                   {item.source in importSourceKeys
                     ? t(importSourceKeys[item.source as keyof typeof importSourceKeys])
                     : item.source}
@@ -1088,7 +1088,7 @@ function DramaLinkingSettings({
           <Stack gap={4} data-testid="drama-overrides">
             {overrides.map((override) => (
               <Group key={override.titleKey} gap="xs" wrap="nowrap">
-                <Text size="sm" fw={600} style={{ wordBreak: 'break-all' }}>
+                <Text size="sm" fw={700} style={{ wordBreak: 'break-all' }}>
                   {override.titleKey}
                 </Text>
                 <Text size="sm">
@@ -1181,7 +1181,7 @@ function DramaTokenForm({
     <form onSubmit={submit}>
       <Stack gap="xs">
         <Group gap="xs">
-          <Text size="sm" fw={600}>
+          <Text size="sm" fw={700}>
             {t('admin.settings.dramaToken')}
           </Text>
           <Badge
@@ -1254,7 +1254,7 @@ function AnimeImportTokenForm({
     <form onSubmit={submit}>
       <Stack gap="xs">
         <Group gap="xs">
-          <Text size="sm" fw={600}>
+          <Text size="sm" fw={700}>
             {t('admin.settings.animeToken')}
           </Text>
           <Badge size="sm" variant="light" color={configured ? 'teal' : 'gray'}>
@@ -1341,7 +1341,7 @@ function RecordAppForm({
     <form onSubmit={submit}>
       <Stack gap="xs">
         <Group gap="xs">
-          <Text size="sm" fw={600}>
+          <Text size="sm" fw={700}>
             {name}
           </Text>
           <Badge size="sm" variant="light" color={app.configured ? 'teal' : 'gray'}>
@@ -1440,7 +1440,7 @@ function WebhookRow({
       <Group justify="space-between" wrap="nowrap" align="flex-start">
         <Stack gap={2} miw={0} flex={1}>
           <Group gap="xs">
-            <Text fw={600}>{webhook.name}</Text>
+            <Text fw={700}>{webhook.name}</Text>
             <Badge size="sm" variant="light">
               {knownFormat === undefined
                 ? webhook.format

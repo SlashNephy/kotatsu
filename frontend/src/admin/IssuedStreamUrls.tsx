@@ -59,7 +59,7 @@ export function IssuedStreamUrls({ urls, busy, onRevoke }: Props) {
                       ? t('admin.issuedStreamUrls.live')
                       : t('admin.issuedStreamUrls.recording')}
                   </Badge>
-                  <Text fw={600} truncate>
+                  <Text fw={700} truncate>
                     {url.targetName}
                   </Text>
                 </Group>

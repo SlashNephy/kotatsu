@@ -661,7 +661,7 @@ function GuideColumnView({
                     style={{
                       marginRight: 2,
                       verticalAlign: '-1px',
-                      color: 'var(--mantine-color-mikan-7)',
+                      color: 'var(--mantine-color-anchor)',
                     }}
                   />
                 )}

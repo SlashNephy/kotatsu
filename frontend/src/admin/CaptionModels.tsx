@@ -218,7 +218,7 @@ function CaptionModelSlot({ slot, onChanged }: { slot: Slot; onChanged: () => vo
   return (
     <Stack gap={6} data-caption-model={kind}>
       <Group gap="xs">
-        <Text size="sm" fw={600}>
+        <Text size="sm" fw={700}>
           {t(`admin.captionModels.kinds.${textKind}`)}
         </Text>
         <Badge size="sm" variant="light" color={stateColor(slot.state)}>

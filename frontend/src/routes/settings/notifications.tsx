@@ -239,7 +239,7 @@ function Settings() {
     <Stack gap="md">
       <Card withBorder>
         <Stack gap="xs">
-          <Text fw={600}>{t('notifications.webPush')}</Text>
+          <Text fw={700}>{t('notifications.webPush')}</Text>
           {supported ? (
             <Switch
               label={t('notifications.thisDevice')}

@@ -55,7 +55,7 @@ export function GoogleDriveFolders({
 
   return (
     <Stack gap="xs">
-      <Text size="sm" fw={600}>
+      <Text size="sm" fw={700}>
         {t('admin.googleDrive.folders.title')}
       </Text>
       <Text size="xs" c="dimmed">

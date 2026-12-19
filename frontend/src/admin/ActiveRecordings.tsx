@@ -111,13 +111,13 @@ export function ActiveRecordings() {
                 <Table.Td ta="right">
                   {live == null ? '-' : formatBitrate(Number(live.bitrate))}
                 </Table.Td>
-                <Table.Td ta="right" c={drops > 0 ? 'amber.8' : undefined}>
+                <Table.Td ta="right" c={drops > 0 ? 'amber' : undefined}>
                   {count(drops)}
                 </Table.Td>
-                <Table.Td ta="right" c={errors > 0 ? 'amber.8' : undefined}>
+                <Table.Td ta="right" c={errors > 0 ? 'amber' : undefined}>
                   {count(errors)}
                 </Table.Td>
-                <Table.Td ta="right" c={scrambled > 0 ? 'amber.8' : undefined}>
+                <Table.Td ta="right" c={scrambled > 0 ? 'amber' : undefined}>
                   {count(scrambled)}
                 </Table.Td>
               </Table.Tr>

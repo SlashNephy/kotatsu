@@ -79,7 +79,7 @@ export function ShortcutsHelp({ opened, onClose, commands, target, dataBroadcast
         </DataTable>
         {dataBroadcast && (
           <>
-            <Text fw={600} size="sm" mt="md">
+            <Text fw={700} size="sm" mt="md">
               {t('player.shortcuts.dataBroadcastTitle')}
             </Text>
             <DataTable>

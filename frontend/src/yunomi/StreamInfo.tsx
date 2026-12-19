@@ -390,7 +390,7 @@ export function StreamInfo({
                 ? t('player.streamInfo.bitrateAverage')
                 : t('player.streamInfo.bitrateTs')}
           </Text>
-          <Text size="xl" fw={600} className={classes.value}>
+          <Text size="xl" fw={700} className={classes.value}>
             {rate === null ? '-' : formatBitrate(rate)}
           </Text>
           {!averaged && <Sparkline values={snapshot?.history ?? []} />}

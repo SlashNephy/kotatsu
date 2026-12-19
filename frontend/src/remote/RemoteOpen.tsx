@@ -43,7 +43,7 @@ export function RemoteOpen({ onOpen }: { onOpen: (target: RemoteOpenTarget) => v
 
   return (
     <Stack gap="xs">
-      <Text size="sm" fw={600}>
+      <Text size="sm" fw={700}>
         {t('remote.open.title')}
       </Text>
       <SegmentedControl
@@ -209,7 +209,7 @@ function RecordingPicker({ onOpen }: { onOpen: (target: RemoteOpenTarget) => voi
           onClick={() => onOpen({ recordingId: node.id })}
         >
           <Stack gap={0} align="flex-start">
-            <Text size="sm" fw={600} style={{ whiteSpace: 'normal', textAlign: 'left' }}>
+            <Text size="sm" fw={700} style={{ whiteSpace: 'normal', textAlign: 'left' }}>
               <ProgramTitle name={node.name} />
             </Text>
             <Text size="xs" c="dimmed">
