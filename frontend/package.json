@@ -63,7 +63,7 @@
     "jsdom": "31.3.0",
     "react-grab": "0.2.0",
     "relay-compiler": "21.0.1",
-    "storybook": "11.0.6",
+    "storybook": "11.0.7",
     "subset-font": "2.10.0",
     "typescript": "7.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000",
