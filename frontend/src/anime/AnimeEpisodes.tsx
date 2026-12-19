@@ -1,7 +1,8 @@
-import { Anchor, Badge, Group, Stack, Text } from '@mantine/core';
+import { Anchor, Group, Stack, Text } from '@mantine/core';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
+import { ProgramMark } from '../futon';
 import type { RecordAnimeEpisodesInput } from './__generated__/RecordAnimeButtonMutation.graphql';
 import { AnimeFollowingViewings } from './AnimeFollowingViewings';
 import { RecordAnimeButton } from './RecordAnimeButton';
@@ -106,21 +107,9 @@ export function AnimeEpisodes({
                 </Text>
               )}
               {episode.subtitle != null && <Text size="sm">{`「${episode.subtitle}」`}</Text>}
-              {episode.first && (
-                <Badge size="sm" variant="light" color="teal">
-                  {t('anime.first')}
-                </Badge>
-              )}
-              {episode.last && (
-                <Badge size="sm" variant="light" color="grape">
-                  {t('anime.last')}
-                </Badge>
-              )}
-              {episode.rerun && (
-                <Badge size="sm" variant="light" color="gray">
-                  {t('anime.rerun')}
-                </Badge>
-              )}
+              {episode.first && <ProgramMark>{t('anime.first')}</ProgramMark>}
+              {episode.last && <ProgramMark>{t('anime.last')}</ProgramMark>}
+              {episode.rerun && <ProgramMark>{t('anime.rerun')}</ProgramMark>}
             </Group>
           );
         })}

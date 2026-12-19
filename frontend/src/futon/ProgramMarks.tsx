@@ -1,9 +1,30 @@
 import { Badge } from '@mantine/core';
+import type { ReactNode } from 'react';
 
 import { toHalfWidth } from './halfWidth';
 import { highlightRanges, type HighlightKeyword } from './highlight';
 import classes from './ProgramMarks.module.css';
 import { splitProgramMarks } from './programMarks';
+
+// ProgramMark は、番組や話に付ける短いマーク (字、新、終など) を、色を付けない枠で描く。
+// 意味は文字で伝えるので、色は付けない。
+export function ProgramMark({ children }: { children: ReactNode }) {
+  return (
+    <Badge
+      size="md"
+      fz="xs"
+      variant="default"
+      radius="sm"
+      px={5}
+      fw={500}
+      tt="none"
+      // 番組名の文の中 (<p> など) に置くので、インラインの要素にする。
+      component="span"
+    >
+      {children}
+    </Badge>
+  );
+}
 
 // ProgramMarkBadges は、囲み文字の内容 (字、HV など) を、枠付きのマークとして並べる。
 // 文字の流れに乗せるので、省略記号で切る行 (truncate や lineClamp) の中にも置ける。
@@ -15,20 +36,7 @@ export function ProgramMarkBadges({ marks }: { marks: readonly string[] }) {
   return (
     <span className={classes.marks}>
       {marks.map((mark) => (
-        <Badge
-          key={mark}
-          size="md"
-          fz="xs"
-          variant="default"
-          radius="sm"
-          px={5}
-          fw={500}
-          tt="none"
-          // 番組名の文の中 (<p> など) に置くので、インラインの要素にする。
-          component="span"
-        >
-          {mark}
-        </Badge>
+        <ProgramMark key={mark}>{mark}</ProgramMark>
       ))}
     </span>
   );
