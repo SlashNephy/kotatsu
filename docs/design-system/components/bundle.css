@@ -1,0 +1,86 @@
+/* Kotatsu の部品の静的な再現。Mantine 9 の寸法と、tokens.json の変数で描く。アプリは Mantine の部品をそのまま使う。 */
+body {
+  margin: 0;
+  background: var(--body);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.55;
+  text-autospace: normal;
+}
+
+.kt-stack { display: flex; flex-direction: column; gap: var(--space-sm); padding: var(--space-md); }
+.kt-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
+.kt-dimmed { color: var(--dimmed); font-size: 14px; line-height: 1.45; }
+
+/* Button（size="sm"） */
+.kt-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 36px; padding: 0 18px;
+  border: 1px solid transparent; border-radius: var(--radius-lg);
+  font: inherit; font-size: 14px; font-weight: 700; line-height: 1;
+  cursor: pointer;
+  background: var(--primary); color: var(--on-primary);
+}
+.kt-button:hover { background: var(--primary-hover); }
+.kt-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.kt-button[data-variant="default"] { background: var(--control); color: var(--text); border-color: var(--control-border); }
+.kt-button[data-variant="default"]:hover { background: var(--control-hover); }
+.kt-button[data-variant="light"] { background: var(--primary-light); color: var(--primary-light-color); }
+.kt-button[data-variant="subtle"] { background: transparent; color: var(--anchor); }
+.kt-button[data-variant="subtle"]:hover { background: var(--primary-light); }
+.kt-button[data-color="red"] { background: var(--danger); color: #ffffff; }
+.kt-button:disabled { background: var(--disabled); color: var(--disabled-color); border-color: var(--disabled-border); cursor: not-allowed; }
+
+/* Badge（size="md"、variant="light"） */
+.kt-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 20px; padding: 0 10px;
+  border-radius: 1000px;
+  font-size: 11px; font-weight: 700; letter-spacing: 0.25px; line-height: 1;
+  background: var(--primary-light); color: var(--primary-light-color);
+  white-space: nowrap;
+}
+.kt-badge[data-color="gray"] { background: var(--neutral-light); color: var(--neutral-light-color); }
+.kt-badge[data-color="amber"] { background: var(--warning-light); color: var(--warning-light-color); }
+.kt-badge[data-color="red"] { background: var(--danger-light); color: var(--danger-light-color); }
+.kt-dot {
+  display: inline-block; width: 6px; height: 6px; border-radius: var(--radius-full);
+  background: var(--recording-dot);
+  animation: kt-breathe 2s ease-in-out infinite;
+}
+@keyframes kt-breathe {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.3; transform: scale(0.8); }
+}
+@media (prefers-reduced-motion: reduce) { .kt-dot { animation: none; } }
+
+/* ProgramTitle の後ろに並べるマーク（Badge variant="default" radius="sm"） */
+.kt-marks { display: inline-flex; align-items: center; gap: 4px; height: 1lh; margin-inline-start: 4px; vertical-align: top; }
+.kt-mark {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 5px;
+  border: 1px solid var(--control-border); border-radius: var(--radius-sm);
+  background: var(--control); color: var(--text);
+  font-size: 12px; font-weight: 500; line-height: 1;
+}
+.kt-highlight { color: inherit; background-color: var(--highlight); border-radius: var(--radius-xs); }
+
+/* Card（withBorder） */
+.kt-card {
+  display: flex; flex-direction: column; gap: var(--space-xs);
+  padding: var(--space-md);
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+  background: var(--surface); color: var(--text);
+}
+.kt-card h4 { margin: 0; font-size: 18px; line-height: 1.45; font-weight: 700; }
+
+/* EmptyState（Alert color="gray"） */
+.kt-alert {
+  display: flex; gap: var(--space-md);
+  padding: var(--space-md);
+  border-radius: var(--radius-lg);
+  background: var(--neutral-light); color: var(--neutral-light-color);
+}
+.kt-alert svg { flex: none; width: 20px; height: 20px; margin-top: 1px; }
+.kt-alert-title { margin: 0; font-size: 14px; font-weight: 700; line-height: 1.45; }
+.kt-alert-body { margin: 4px 0 0; }
