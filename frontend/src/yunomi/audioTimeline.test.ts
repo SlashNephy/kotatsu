@@ -55,8 +55,9 @@ describe('AudioTimeline', () => {
 
     // 録画の終わりに着いて、次の音が届かないまま時間がたった。
     expect(timeline.ptsAt(30)).toBe(2 * chunk);
-    // 続く音は今から鳴らし直すので、止まった位置から進む。
+    // 続く音は今から鳴らし直すので、止まった位置から進む。鳴らし直すまでの間も止まった位置より前へ戻らない。
     timeline.schedule(2 * chunk, chunk, 30);
+    expect(timeline.ptsAt(30.05)).toBe(2 * chunk);
     expect(timeline.ptsAt(30.1)).toBe(2 * chunk);
     expect(timeline.ptsAt(30.1 + chunkSeconds / 2)).toBeCloseTo(2 * chunk + chunk / 2);
   });
