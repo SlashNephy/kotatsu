@@ -81,6 +81,8 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
   // sources は、予約した音と、その PTS。選び直したときに、ある PTS より後の音だけを止めるのに使う (#2165)。
   private sources = new Map<AudioBufferSourceNode, number>();
   private load = 0;
+  // loaded は、今の読み込みで最初のフレームを映し、loadeddata を送ったか。
+  private loaded = false;
   private origin: number | null = null;
   private width = 0;
   private height = 0;
@@ -356,6 +358,7 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
       return;
     }
     this.load += 1;
+    this.loaded = false;
     this.stopped = false;
     this.pendingSince = null;
     this.watchVisibility();
@@ -393,8 +396,14 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
         this.fire('resize');
         break;
       case 'presented':
-        if (this.stateValue.readyState < readyStates.currentData) {
-          this.stateValue.readyState = readyStates.currentData;
+        // 最初のフレームを映したら、readyState によらず loadeddata を送る。映像が遅れると、音が鳴らし始めの量に届いて
+        // readyState が先に enoughData になる。そのときも送らないと、呼んだ側が位置の基準を決められず、位置が止まる。
+        if (!this.loaded) {
+          this.loaded = true;
+          this.stateValue.readyState = Math.max(
+            this.stateValue.readyState,
+            readyStates.currentData,
+          );
           this.fire('loadeddata');
         }
         break;
