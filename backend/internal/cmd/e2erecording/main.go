@@ -12,6 +12,8 @@
 //   - database-error-at-end: 予定の終わりをまたいで、録画を終える記録が DB のエラーで書けない。録画を失敗にせず、書けるようになってから終える。
 //   - handover-before-start: 予定の開始の前で待っている (ストリームをまだ開いていない) 割り振りを持つ mikan を止める。止めた mikan は、
 //     ほかの mikan が割り振りを取った時点で、引き継ぎを待つ時間の上限を待たずに止まり、ほかの mikan が録る。
+//   - vanished-program: 番組の予約で録っている番組を、放送中に上流が別のイベントに差し替える (設計書 3.3)。番組表では古い番組を
+//     消えた時刻で終わらせるが、予約の終わりは縮めず、録画は予定の終わりまで録って、番組を見失ったと記録する (設計書 5.1)。
 //
 // 開発と検証にだけ使うエントリーポイントなので、配布するものには入れない (設計書 11.5)。
 package main
@@ -86,7 +88,8 @@ func run() int {
 	flag.StringVar(&opts.oldKotatsu, "old-kotatsu", "", "kotatsu binary that does not know the latest migration (for outdated-mikan)")
 	flag.StringVar(&opts.databaseURL, "database-url", os.Getenv("KOTATSU_DATABASE_URL"), "PostgreSQL URL where the test may create databases")
 	flag.StringVar(&opts.tsPath, "ts", "backend/testdata/ts/test.ts", "TS file the fake tuner server streams")
-	flag.StringVar(&scenarios, "scenario", "unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start",
+	flag.StringVar(&scenarios, "scenario",
+		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program",
 		"comma-separated scenarios to run")
 	flag.StringVar(&opts.work, "work", "", "directory for the logs and the recordings (a temporary directory when empty)")
 	flag.Parse()
@@ -155,6 +158,8 @@ func scenarioOf(name string) (func(ctx context.Context, s *stack) error, bool) {
 		return databaseErrorAtEnd, true
 	case "handover-before-start":
 		return handoverBeforeStart, true
+	case "vanished-program":
+		return vanishedProgram, true
 	default:
 		return nil, false
 	}
@@ -456,16 +461,195 @@ func handoverBeforeStart(ctx context.Context, s *stack) error {
 	return s.waitForEnd(ctx, rec, []string{stateCompleted, stateCompletedWithErrors}, 1)
 }
 
+// vanishedEventID と replacingEventID は、vanished-program で、録る番組と、放送中に差し替える番組の EID。
+// モックのチューナーサーバーが合成する番組の EID (1 から 14) と重ならないようにする。
+const (
+	vanishedEventID  = 40000
+	replacingEventID = 40001
+	// serviceIDBase は、Mirakurun のサービス ID を組み立てる基数 (networkId × 100000 + serviceId)。
+	serviceIDBase = 100_000
+)
+
+// vanishedProgram は、番組の予約で録っている番組を、放送中に上流が別のイベントに差し替えても、予約の終わりを縮めず、
+// 録画が予定の終わりまで録って、番組を見失ったと記録することを確認する (設計書 3.3、5.1)。番組表では、古い番組を消えた時刻で終わらせる。
+func vanishedProgram(ctx context.Context, s *stack) error {
+	if err := s.migrate(ctx, s.opts.kotatsu); err != nil {
+		return err
+	}
+	if _, err := s.start(ctx, s.opts.kotatsu, "neko"); err != nil {
+		return err
+	}
+	mikan, err := s.start(ctx, s.opts.kotatsu, "mikan")
+	if err != nil {
+		return err
+	}
+	if err := s.waitForAlive(ctx, mikan); err != nil {
+		return err
+	}
+	serviceID, err := s.firstService(ctx)
+	if err != nil {
+		return err
+	}
+	network, service := int(serviceID/serviceIDBase), int(serviceID%serviceIDBase)
+	// 番組の時刻はミリ秒で持つので、そろえる。
+	startAt := time.Now().Add(leadTime).Truncate(time.Second)
+	program := &faketuner.Program{
+		ID: faketuner.ProgramID(network, service, vanishedEventID), EventID: vanishedEventID, ServiceID: service, NetworkID: network,
+		StartAt: startAt.UnixMilli(), Duration: recordFor.Milliseconds(), IsFree: true,
+		Name: "E2E の差し替えられる番組", Description: "", Extended: nil, Audios: nil, Video: nil, Series: nil,
+		RelatedItems: []*faketuner.RelatedItem{},
+	}
+	rec, err := s.recordProgram(ctx, serviceID, program)
+	if err != nil {
+		return err
+	}
+	// 放送が始まってから少し録った後に、上流が番組を別のイベントに差し替える。
+	if err := sleep(ctx, time.Until(startAt.Add(20*time.Second))); err != nil {
+		return err
+	}
+	if err := s.replaceOnAir(ctx, program); err != nil {
+		return err
+	}
+	endAt := startAt.Add(recordFor)
+	// 番組表では、古い番組を消えた時刻で終わらせ、消えた時刻を残す。
+	err = s.eventually(ctx, "the vanished program is ended", stepTimeout, func(ctx context.Context) (bool, error) {
+		var programEnd time.Time
+		var vanished *time.Time
+		err := s.pool.QueryRow(ctx, "SELECT end_at, vanished_at FROM programs WHERE service_id = $1 AND event_id = $2",
+			serviceID, vanishedEventID).Scan(&programEnd, &vanished)
+		if err != nil {
+			return false, err
+		}
+
+		return vanished != nil && programEnd.Equal(*vanished) && programEnd.Before(endAt), nil
+	})
+	if err != nil {
+		return err
+	}
+	if err := s.waitForEnd(ctx, rec, []string{stateCompleted, stateCompletedWithErrors}, 1); err != nil {
+		return err
+	}
+
+	return s.checkLostRecording(ctx, rec, endAt)
+}
+
+// recordProgram は、番組 program をモックのチューナーサーバーに足し、番組表に取り込まれたら番組の予約を作り、録画が始まるまで待つ。
+// 返す録画の endAt は、割り当てが決めた予定の終わり (終わりのマージンを含む)。
+func (s *stack) recordProgram(ctx context.Context, serviceID int64, program *faketuner.Program) (*recording, error) {
+	s.fake.AddProgram(program)
+	err := s.eventually(ctx, "the program is imported", stepTimeout, func(ctx context.Context) (bool, error) {
+		var n int
+		err := s.pool.QueryRow(ctx, "SELECT count(*) FROM programs WHERE service_id = $1 AND event_id = $2", serviceID, program.EventID).Scan(&n)
+
+		return n == 1, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	clk := clock.Real{}
+	reservation, _, err := reserve.NewReservations(clk, audit.NewRecorder(clk)).CreateProgram(ctx, s.pool, audit.System("e2e"), &reserve.ProgramInput{
+		ServiceID: serviceID, EventID: int64(program.EventID), FollowEventRelay: false, Overrides: nil,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to reserve: %w", err)
+	}
+	rec := &recording{reservationID: reservation.ID, endAt: time.Time{}, holder: ""}
+	err = s.eventually(ctx, "the reservation is assigned", leadTime+stepTimeout, func(ctx context.Context) (bool, error) {
+		var planned *time.Time
+		err := s.pool.QueryRow(ctx, "SELECT planned_end_at FROM reservations WHERE id = $1", reservation.ID).Scan(&planned)
+		if err != nil || planned == nil {
+			return false, err
+		}
+		rec.endAt = *planned
+
+		return true, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	err = s.eventually(ctx, "a mikan starts recording", leadTime+stepTimeout, func(ctx context.Context) (bool, error) {
+		state, err := s.state(ctx, rec)
+
+		return err == nil && state.segments > 0, err
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return rec, nil
+}
+
+// replaceOnAir は、放送中の番組 program を上流から消し、今から元の終わりまでの別のイベントの番組に差し替える。
+// ニュースの延長などで差し替えたときと同じく、program の remove と create のイベントを送る。
+func (s *stack) replaceOnAir(ctx context.Context, program *faketuner.Program) error {
+	now := time.Now().Truncate(time.Millisecond)
+	if err := s.fake.RemoveProgram(program.ID); err != nil {
+		return err
+	}
+	replacement := *program
+	replacement.ID = faketuner.ProgramID(program.NetworkID, program.ServiceID, replacingEventID)
+	replacement.EventID = replacingEventID
+	replacement.StartAt = now.UnixMilli()
+	replacement.Duration = program.StartAt + program.Duration - replacement.StartAt
+	replacement.Name = "E2E の差し替えた番組"
+	s.fake.AddProgram(&replacement)
+	s.logger.InfoContext(ctx, "replaced the program on air", slog.Time("at", now))
+
+	return nil
+}
+
+// checkLostRecording は、録画 rec の予約の終わりが番組の元の終わり endAt のままで、録画が予定の終わりまで録り、
+// 番組を見失ったと記録したことを確認する。
+func (s *stack) checkLostRecording(ctx context.Context, rec *recording, endAt time.Time) error {
+	var reservationEnd time.Time
+	var recordedUntil *time.Time
+	var lost bool
+	err := s.pool.QueryRow(ctx, `SELECT r.end_at, rec.recorded_until, rec.program_lost
+		FROM reservations r JOIN recordings rec ON rec.reservation_id = r.id WHERE r.id = $1`, rec.reservationID).
+		Scan(&reservationEnd, &recordedUntil, &lost)
+	if err != nil {
+		return fmt.Errorf("failed to read the recording: %w", err)
+	}
+	if !reservationEnd.Equal(endAt) {
+		return fmt.Errorf("the reservation ends at %s; want %s", reservationEnd, endAt)
+	}
+	if recordedUntil == nil || recordedUntil.Before(rec.endAt.Add(-5*time.Second)) {
+		return fmt.Errorf("the recording stopped at %v before the planned end %s", recordedUntil, rec.endAt)
+	}
+	if !lost {
+		return errors.New("the recording does not record that the program was lost")
+	}
+
+	return nil
+}
+
+// firstService は、番組表を取り込むのを待ってから、最初のサービスの ID を返す。
+func (s *stack) firstService(ctx context.Context) (int64, error) {
+	var serviceID int64
+	err := s.eventually(ctx, "the services are imported", stepTimeout, func(ctx context.Context) (bool, error) {
+		err := s.pool.QueryRow(ctx, "SELECT id FROM services ORDER BY id LIMIT 1").Scan(&serviceID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+
+		return err == nil, err
+	})
+
+	return serviceID, err
+}
+
 // stack は、1 つの場面の、DB、モックのチューナーサーバー、kotatsu のプロセス。
 type stack struct {
 	logger *slog.Logger
 	opts   *options
 	dir    string
 	// root は、dir を開いたもの。ログのファイルを、dir の外に作らないようにする。
-	root      *os.Root
-	url       string
-	pool      *pgxpool.Pool
-	tuner     *httptest.Server
+	root  *os.Root
+	url   string
+	pool  *pgxpool.Pool
+	tuner *httptest.Server
+	// fake は、tuner のモックのチューナーサーバー。場面が EPG を変えるのに使う。
+	fake      *faketuner.Server
 	processes []*process
 }
 
@@ -490,9 +674,12 @@ func newStack(ctx context.Context, logger *slog.Logger, opts *options, name stri
 
 		return nil, fmt.Errorf("failed to open the work directory: %w", err)
 	}
-	tuner := httptest.NewServer(faketuner.New(faketuner.DefaultOptions(time.Now(), ts)))
+	fake := faketuner.New(faketuner.DefaultOptions(time.Now(), ts))
+	tuner := httptest.NewServer(fake)
 
-	return &stack{logger: logger, opts: opts, dir: dir, root: root, url: dbURL, pool: pool, tuner: tuner, processes: []*process{}}, nil
+	return &stack{
+		logger: logger, opts: opts, dir: dir, root: root, url: dbURL, pool: pool, tuner: tuner, fake: fake, processes: []*process{},
+	}, nil
 }
 
 // createDatabase は、admin の PostgreSQL に、名前 name の空の DB を作り直し、その DB の URL を返す。
@@ -723,15 +910,7 @@ func (s *stack) reserveAndRecord(ctx context.Context) (*recording, error) {
 
 // reserve は、番組表を取り込むのを待ってから、lead 後に始まり、length の長さの時刻予約を作る。
 func (s *stack) reserve(ctx context.Context, lead, length time.Duration) (*recording, error) {
-	var serviceID int64
-	err := s.eventually(ctx, "the services are imported", stepTimeout, func(ctx context.Context) (bool, error) {
-		err := s.pool.QueryRow(ctx, "SELECT id FROM services ORDER BY id LIMIT 1").Scan(&serviceID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return false, nil
-		}
-
-		return err == nil, err
-	})
+	serviceID, err := s.firstService(ctx)
 	if err != nil {
 		return nil, err
 	}

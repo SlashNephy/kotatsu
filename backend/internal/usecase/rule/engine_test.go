@@ -1202,7 +1202,9 @@ func TestEngineSkipsSlotsOfReplacedManualReservations(t *testing.T) {
 		manualEndMargin int
 		// advance は、0 でなければ、差し替え先を照合した後に時計をこれだけ進めて、もう一度照合する。
 		advance time.Duration
-		want    map[int64]bool
+		// vanishAfter は、0 でなければ、古い番組を EPG から消す前に、時計をこれだけ進める。古い番組の放送中に消える。
+		vanishAfter time.Duration
+		want        map[int64]bool
 	}{
 		{
 			name:        "同じ枠に差し替えられた",
@@ -1296,6 +1298,14 @@ func TestEngineSkipsSlotsOfReplacedManualReservations(t *testing.T) {
 			advance:     5*time.Hour + 10*time.Minute,
 			want:        map[int64]bool{300: true},
 		},
+		{
+			// 放送中に消えた番組は、消えた時刻で終わらせて行を残すが (設計書 3.3)、手動の予約は予定の終わりまで録るので、
+			// 行の無い番組と同じく、その枠はルール予約で録らない。
+			name:        "古い番組が放送中に消えた",
+			replacement: resized(slotProgram(301, replacedName+" 総集編", 20*time.Minute), 40*time.Minute),
+			vanishAfter: 5*time.Hour + 10*time.Minute,
+			want:        map[int64]bool{300: true},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1318,6 +1328,9 @@ func TestEngineSkipsSlotsOfReplacedManualReservations(t *testing.T) {
 				require.NoError(t, err)
 			}
 
+			if tt.vanishAfter != 0 {
+				f.clock.Advance(tt.vanishAfter)
+			}
 			if !tt.keepOld {
 				require.NoError(t, f.fake.ForgetProgram(faketuner.ProgramID(grNetworkID, grServiceID, 300)))
 			}

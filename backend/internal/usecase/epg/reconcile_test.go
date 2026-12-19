@@ -161,16 +161,20 @@ func TestSyncAllReflectsChangesWithoutEvents(t *testing.T) {
 			wantEnd:   programStart(6),
 		},
 		{
-			name: "program on air is kept until archived",
+			// 放送中の番組は、消えた時刻に終わったものとし、アーカイブへ移すまで残す。
+			name: "program on air ends and is kept until archived",
 			change: func(t *testing.T, fake *faketuner.Server) {
 				t.Helper()
 				require.NoError(t, fake.ForgetProgram(programID(3)))
 			},
-			want: &epg.Result{ServicesUpserted: 0, ProgramsUpserted: 0, ProgramsDeleted: 0},
+			want: &epg.Result{ServicesUpserted: 0, ProgramsUpserted: 0, ProgramsDeleted: 0, ProgramsEnded: 1},
 			wantProgram: func(t *testing.T, f *fixture) {
 				t.Helper()
-				assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM programs WHERE service_id = $1 AND event_id = 3", serviceID()))
+				assert.Equal(t, 1, f.count(t,
+					"SELECT count(*) FROM programs WHERE service_id = $1 AND event_id = 3 AND end_at = $2", serviceID(), testNow()))
 			},
+			wantStart: programStart(3),
+			wantEnd:   programStart(4),
 		},
 		{
 			name: "rescheduled program is updated in place",
@@ -1027,22 +1031,24 @@ func TestSyncServiceListRecordsServicesMissingFromUpstream(t *testing.T) {
 	assert.Equal(t, fixtureServices-1, f.count(t, "SELECT count(*) FROM services WHERE gone_at IS NULL"))
 }
 
-// TestSyncAllEndsVanishedUndecidedProgramOnAir は、放送の始まった、終了時刻が未定の番組を上流が消したら、
-// 消えたと分かった時刻に終わったものとすることを確認する (#2607)。放送の始まった、終了時刻の決まった番組は今までどおり残し、
-// 放送の始まる前の番組は、終了時刻が未定でも今までどおり消す。
-func TestSyncAllEndsVanishedUndecidedProgramOnAir(t *testing.T) {
+// TestSyncAllEndsVanishedProgramOnAir は、放送中の番組を上流が消したら、終了時刻が未定でも決まっていても、
+// 消えたと分かった時刻に終わったものとすることを確認する (#2607)。終了時刻の決まった番組は、差し替えで消える。
+// 放送が終わった番組はそのまま残し、放送の始まる前の番組は、終了時刻が未定でも今までどおり消す。
+func TestSyncAllEndsVanishedProgramOnAir(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		// eventID は、終了時刻を未定にして (undecided のとき)、上流から消す番組。3 は放送中、5 はこれから放送される。
+		// eventID は、終了時刻を未定にして (undecided のとき)、上流から消す番組。2 は放送が終わった、3 は放送中、5 はこれから放送される。
 		eventID   int
 		undecided bool
 		want      *epg.Result
-		// wantKept は、番組が DB に残るかどうか。残るときは、wantEndAt と wantUndecided を確認する。
+		// wantKept は、番組が DB に残るかどうか。残るときは、wantEndAt、wantUndecided、wantVanished を確認する。
 		wantKept      bool
 		wantEndAt     time.Time
 		wantUndecided bool
+		// wantVanished は、消えた時刻 (vanished_at) を残すかどうか。残すときは testNow になる。
+		wantVanished bool
 		// wantNotify は、変更を通知するかどうか。通知するときは、wantStart から wantEnd までを変わった時間帯として記録する。
 		wantNotify bool
 		wantStart  time.Time
@@ -1057,11 +1063,20 @@ func TestSyncAllEndsVanishedUndecidedProgramOnAir(t *testing.T) {
 			wantNotify: true, wantStart: programStart(3), wantEnd: testNow(),
 		},
 		{
-			name:      "decided program on air is kept as it is",
+			// ニュースの延長などで差し替えた番組。元の終わりまでの番組表を読み直させる。
+			name:      "decided program on air ends when it vanishes",
 			eventID:   3,
 			undecided: false,
+			want:      &epg.Result{ServicesUpserted: 0, ProgramsUpserted: 0, ProgramsDeleted: 0, ProgramsEnded: 1},
+			wantKept:  true, wantEndAt: testNow(), wantUndecided: false, wantVanished: true,
+			wantNotify: true, wantStart: programStart(3), wantEnd: programStart(4),
+		},
+		{
+			name:      "ended program is kept as it is",
+			eventID:   2,
+			undecided: false,
 			want:      &epg.Result{ServicesUpserted: 0, ProgramsUpserted: 0, ProgramsDeleted: 0, ProgramsEnded: 0},
-			wantKept:  true, wantEndAt: programStart(4), wantUndecided: false,
+			wantKept:  true, wantEndAt: programStart(3), wantUndecided: false,
 		},
 		{
 			name:       "undecided future program is deleted",
@@ -1099,11 +1114,20 @@ func TestSyncAllEndsVanishedUndecidedProgramOnAir(t *testing.T) {
 			} else {
 				var endAt, updatedAt time.Time
 				var undecided bool
+				var vanishedAt *time.Time
 				require.NoError(t, f.pool.QueryRow(t.Context(),
-					"SELECT end_at, end_undecided, updated_at FROM programs WHERE service_id = $1 AND event_id = $2", serviceID(), tt.eventID).
-					Scan(&endAt, &undecided, &updatedAt))
+					"SELECT end_at, end_undecided, vanished_at, updated_at FROM programs WHERE service_id = $1 AND event_id = $2",
+					serviceID(), tt.eventID).
+					Scan(&endAt, &undecided, &vanishedAt, &updatedAt))
 				assert.Equal(t, tt.wantEndAt, endAt.UTC())
 				assert.Equal(t, tt.wantUndecided, undecided)
+				if tt.wantVanished {
+					require.NotNil(t, vanishedAt)
+					assert.Equal(t, testNow(), vanishedAt.UTC())
+				} else {
+					// 終了時刻が未定の番組は、終わったことを表すので、消えた時刻を残さない。予約と録画も、消えた時刻で終える (#2607)。
+					assert.Nil(t, vanishedAt)
+				}
 				if tt.wantNotify {
 					assert.Equal(t, testNow(), updatedAt.UTC())
 				}
@@ -1120,6 +1144,49 @@ func TestSyncAllEndsVanishedUndecidedProgramOnAir(t *testing.T) {
 			require.NoError(t, err)
 			assert.Zero(t, again.ProgramsEnded)
 			assert.Zero(t, again.Version)
+		})
+	}
+}
+
+// TestSyncAllRestoresVanishedProgramOnAir は、放送中に上流から消えた番組が上流に戻ったら、上流の終了時刻に戻し、消えた時刻を消すことを確認する。
+// 戻った番組の終わりが、消えた時刻で終わらせた終わりと同じでも、消えた時刻を消す。
+func TestSyncAllRestoresVanishedProgramOnAir(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// restoredEnd は、上流が戻した番組の終わり。
+		restoredEnd time.Time
+	}{
+		{name: "restored with the original end", restoredEnd: programStart(4)},
+		{name: "restored with the end at the vanishing time", restoredEnd: testNow()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t, nil)
+			_, err := f.reconciler.SyncAll(t.Context())
+			require.NoError(t, err)
+			program := f.fake.AiringProgram(grNetworkID, grServiceID, testNow())
+			require.NotNil(t, program)
+			require.Equal(t, programID(3), program.ID)
+			require.NoError(t, f.fake.ForgetProgram(programID(3)))
+			ended, err := f.reconciler.SyncAll(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, 1, ended.ProgramsEnded)
+
+			program.Duration = tt.restoredEnd.Sub(programStart(3)).Milliseconds()
+			f.fake.AddProgram(program)
+			result, err := f.reconciler.SyncAll(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, 1, result.ProgramsUpserted)
+			var endAt time.Time
+			var vanishedAt *time.Time
+			require.NoError(t, f.pool.QueryRow(t.Context(),
+				"SELECT end_at, vanished_at FROM programs WHERE service_id = $1 AND event_id = 3", serviceID()).Scan(&endAt, &vanishedAt))
+			assert.Equal(t, tt.restoredEnd, endAt.UTC())
+			assert.Nil(t, vanishedAt)
 		})
 	}
 }

@@ -67,7 +67,9 @@ UPDATE recordings SET program_lost = true, updated_at = @now WHERE id = @id AND 
 
 -- name: GetProgramEnd :one
 -- 録画中の番組の、今の EPG の終了時刻と、未定かどうか。番組が EPG から消えていれば行を返さない。
-SELECT end_at, end_undecided FROM programs WHERE service_id = @service_id AND event_id = @event_id;
+-- 放送中に上流から消え、消えた時刻で終わらせた番組 (vanished_at、設計書 3.3) も、消えたものとして行を返さない。
+SELECT end_at, end_undecided FROM programs
+WHERE service_id = @service_id AND event_id = @event_id AND NOT (vanished_at IS NOT NULL AND end_at = vanished_at);
 
 -- name: InsertRecordingHistory :exec
 -- ほかの録画ソフトから引き継いだ録画履歴を記録する (設計書 4.4)。番組名しか持たないので、概要は空にし、録画は NULL にする。

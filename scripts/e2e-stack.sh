@@ -12,6 +12,7 @@ cd "$(dirname "$0")/.."
 : "${KOTATSU_DATABASE_URL:?KOTATSU_DATABASE_URL must point to an empty database}"
 port="${KOTATSU_E2E_PORT:-18090}"
 tuner_port="${KOTATSU_E2E_TUNER_PORT:-40773}"
+tuner_control_port="${KOTATSU_E2E_TUNER_CONTROL_PORT:-40774}"
 idp_port="${KOTATSU_E2E_IDP_PORT:-15557}"
 idp_control_port="${KOTATSU_E2E_IDP_CONTROL_PORT:-15558}"
 work="$(mktemp -d)"
@@ -27,9 +28,30 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# 制御用のエンドポイントは、テストが放送中の番組を差し替えるのに使う。
 go build -o "$work/faketuner" ./backend/internal/cmd/faketuner
-"$work/faketuner" -listen "127.0.0.1:$tuner_port" -ts backend/testdata/ts/test.ts >"$work/faketuner.log" 2>&1 &
-pids+=("$!")
+"$work/faketuner" -listen "127.0.0.1:$tuner_port" -control "127.0.0.1:$tuner_control_port" -ts backend/testdata/ts/test.ts \
+  >"$work/faketuner.log" 2>&1 &
+tuner_pid="$!"
+pids+=("$tuner_pid")
+# Kotatsu は、チューナーサーバーにつながらないと間隔を延ばしてつなぎ直すので、待ち受けるまで待ってから立てる。
+# 落ちたとき (ポートが使われているなど) と、待ち受けないまま待つ時間の上限を過ぎたときは、ログを出して失敗する。
+tuner_ready=false
+for _ in $(seq 1 30); do
+  if ! kill -0 "$tuner_pid" 2>/dev/null; then
+    break
+  fi
+  if curl -fsS "http://127.0.0.1:$tuner_port/api/version" >/dev/null 2>&1; then
+    tuner_ready=true
+    break
+  fi
+  sleep 1
+done
+if [ "$tuner_ready" != true ]; then
+  echo "faketuner did not become ready" >&2
+  cat "$work/faketuner.log" >&2
+  exit 1
+fi
 
 # モックの IdP。グループは、自動で作るユーザーのロールを決めるのに使う。制御用のエンドポイントは、テストが次のユーザーを変えるのに使う。
 oidc_secret="kotatsu-e2e-only-oidc-secret"
@@ -88,6 +110,7 @@ status=0
   cd frontend
   KOTATSU_E2E_URL="http://127.0.0.1:$port" KOTATSU_E2E_SETUP_TOKEN="$token" \
     KOTATSU_E2E_IDP_CONTROL_URL="http://127.0.0.1:$idp_control_port" \
+    KOTATSU_E2E_TUNER_CONTROL_URL="http://127.0.0.1:$tuner_control_port" \
     pnpm exec playwright test --project=stack --project=stack-oidc "$@"
 ) || status=$?
 if [ "$status" -ne 0 ]; then

@@ -4,6 +4,9 @@ import { devices, expect, test, type Page } from '@playwright/test';
 
 import { totp } from './totp';
 
+// tunerControlURL は、モックのチューナーサーバーの制御用のエンドポイント。放送中の番組を差し替えるのに使う。
+const tunerControlURL = process.env['KOTATSU_E2E_TUNER_CONTROL_URL'] ?? '';
+
 const admin = {
   username: 'e2e-admin',
   displayName: 'E2E の管理者',
@@ -113,6 +116,33 @@ test('ライブ視聴の画質の「自動」では、デコードできるブ�
   await expect
     .poll(async () => (await canvas.screenshot()).equals(first), { timeout: 30_000 })
     .toBe(false);
+});
+
+test('ライブ視聴の間に放送中の番組が差し替わると、差し替えた後の番組を出す (設計書 3.3)', async () => {
+  await page.goto('/live');
+  await page
+    .getByRole('link', { name: /こたつテスト1/ })
+    .first()
+    .click();
+  await page.waitForURL(/\/live\/.+/);
+  // モックのチューナーサーバーが合成した、放送中の番組を出している。
+  await expect(page).toHaveTitle(/こたつテスト1 テスト番組/);
+
+  // ニュースの延長などで、放送中の番組を別のイベントの番組に差し替える。古い番組は、元の終わりより前に消える。
+  const response = await fetch(`${tunerControlURL}/replace-airing`, {
+    method: 'POST',
+    body: JSON.stringify({
+      // こたつテスト1 の Mirakurun のサービス ID (networkId 0x7FE0、serviceId 0x0400)。
+      serviceId: 0x7fe0 * 100_000 + 0x0400,
+      name: '差し替えた番組',
+      description: '差し替えた後の番組です。',
+    }),
+  });
+  expect(response.ok).toBe(true);
+
+  // 開いたままの画面が、古い番組の元の終わりを待たずに、差し替えた後の番組に替わる。
+  await expect(page).toHaveTitle(/差し替えた番組/, { timeout: 30_000 });
+  await expect(page).not.toHaveTitle(/テスト番組/);
 });
 
 test('スマートフォンで、ユーザーのメニューを何度でも開ける (#1663)', async ({

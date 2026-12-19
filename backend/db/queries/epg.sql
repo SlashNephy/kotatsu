@@ -44,14 +44,16 @@ ON CONFLICT (id) DO UPDATE SET
   updated_at = excluded.updated_at;
 
 -- name: ListPrograms :many
+-- vanished は、放送中に上流から消え、消えた時刻 (vanished_at) を残した番組かどうか (設計書 3.3)。
 SELECT service_id, event_id, mirakurun_id, start_at, end_at, end_undecided, is_free, name, description,
-  extended, genres, related_items, audios, video_resolution, series_episode, series_repeat
+  extended, genres, related_items, audios, video_resolution, series_episode, series_repeat, (vanished_at IS NOT NULL)::boolean AS vanished
 FROM programs
 ORDER BY service_id, event_id;
 
 -- name: ListProgramsOfService :many
+-- ListPrograms と同じカラムを返す。
 SELECT service_id, event_id, mirakurun_id, start_at, end_at, end_undecided, is_free, name, description,
-  extended, genres, related_items, audios, video_resolution, series_episode, series_repeat
+  extended, genres, related_items, audios, video_resolution, series_episode, series_repeat, (vanished_at IS NOT NULL)::boolean AS vanished
 FROM programs
 WHERE service_id = @service_id
 ORDER BY event_id;
@@ -90,6 +92,8 @@ ON CONFLICT (service_id, event_id) DO UPDATE SET
   episode_number = excluded.episode_number,
   -- 番組名、概要、詳細が変わらない番組は、gram を NULL で送り、今の gram を残す (#966)。同じ配列を書き直すと、GIN のインデックスも書き直すからである。
   search_grams = COALESCE(excluded.search_grams, programs.search_grams),
+  -- 上流から消えた番組が戻ったら、消えた時刻を消す。
+  vanished_at = NULL,
   updated_at = excluded.updated_at;
 
 -- name: ListProgramsWithoutSeries :many
@@ -135,11 +139,13 @@ WHERE service_id = @service_id AND event_id = @event_id AND start_at = @start_at
 -- 放送が始まった番組は、アーカイブに移すまで残す (設計書 3.3、3.4)。
 DELETE FROM programs WHERE service_id = @service_id AND event_id = @event_id AND start_at > @now;
 
--- name: EndUndecidedPrograms :batchexec
--- 放送の始まった、終了時刻が未定の番組を上流が消したら、消えたと分かった時刻 (@now) に終わったものとする (#2607、設計書 3.3)。
--- 上流は、終了時刻が未定の番組が終わったことを、終了時刻を決めずに番組表から消して表す (ARIB TR-B14)。
-UPDATE programs SET end_at = @now, end_undecided = false, updated_at = @now
-WHERE service_id = @service_id AND event_id = @event_id AND end_undecided AND start_at <= @now;
+-- name: EndVanishedPrograms :batchexec
+-- 放送中の番組を上流が消したら、消えたと分かった時刻 (@now) に終わったものとする (設計書 3.3)。
+-- 上流は、終了時刻が未定の番組が終わったことを、終了時刻を決めずに番組表から消して表す (ARIB TR-B14、#2607)。
+-- 終了時刻の決まった番組は、別の番組に差し替えたときに消す。その番組には消えた時刻 (vanished_at) を残し、予約の追従が予約の終わりを縮めないようにする。
+-- 放送が終わった番組は、アーカイブへ移すまでそのまま残す。
+UPDATE programs SET end_at = @now, end_undecided = false, vanished_at = CASE WHEN end_undecided THEN NULL ELSE @now END, updated_at = @now
+WHERE service_id = @service_id AND event_id = @event_id AND start_at <= @now AND (end_undecided OR end_at > @now);
 
 -- name: InsertEPGChange :exec
 INSERT INTO epg_changes (version, service_id, start_at, end_at, created_at)
