@@ -1271,6 +1271,26 @@ CREATE TABLE recording_arib_captions (
 
 CREATE INDEX recording_arib_captions_search_grams_idx ON recording_arib_captions USING gin (search_grams);
 
+-- 置き換える文字を引けなかった字幕と文字スーパーの外字 (設計書 7.4、#2926)。管理者が /admin/captions でまとめて登録できるよう、
+-- 字幕の文の取り出しと、視聴の画面が送ったものを集める。外字は画像の MD5 で見分ける。誰の画面で出たかは持たない。
+-- 登録した外字の行は、登録したときに消す。最後に出た日時の新しいものから 2,000 件までにする。
+CREATE TABLE unknown_drcs (
+  md5 text PRIMARY KEY CHECK (md5 ~ '^[0-9a-f]{32}$'),
+  width smallint NOT NULL,
+  height smallint NOT NULL,
+  -- depth は、階調の数。pattern は、画素の並び (1 画素あたり、階調の数の 2 を底とする対数のビットを、左上から行の順に詰めたもの)。
+  depth smallint NOT NULL,
+  pattern bytea NOT NULL,
+  -- occurrences は、出た回数。字幕の文の取り出しでは録画ごとに、画面ではページを開くごとに 1 回と数える。
+  occurrences bigint NOT NULL,
+  first_seen_at timestamptz NOT NULL,
+  last_seen_at timestamptz NOT NULL,
+  -- first_recording_id は、字幕の文の取り出しで初めて見つけた録画。画面で出たものと、録画を消したものは NULL。
+  first_recording_id uuid REFERENCES recordings (id) ON DELETE SET NULL
+);
+
+CREATE INDEX unknown_drcs_last_seen_at_idx ON unknown_drcs (last_seen_at);
+
 -- 字幕の自動生成に使うモデルのうち、管理者が画面からダウンロードして、データディレクトリの既定の場所に置いたもの (#1682、設計書 6.1)。
 -- 種類ごとに 1 つ。ダウンロードするジョブ (nekonote) が、ファイルを置き換えた後に書き、画面から消すと消す。
 -- 手で置いたファイルには行がないので、画面は、ファイルの大きさが行と違えば、手で置いたものとして出す。

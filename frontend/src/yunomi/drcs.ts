@@ -273,6 +273,61 @@ export function recordDRCS(tokens: readonly unknown[]) {
   }
 }
 
+// reported は、サーバーに送る外字の MD5。ページを開いている間、同じ外字は 1 回だけ送る (#2926)。
+const reported = new Set<string>();
+// pendingReports は、置き換えられなかった外字のうち、まだサーバーに送っていないもの。出た順に並べる。
+const pendingReports = new Map<string, DRCSGlyph>();
+// maxPendingReports は、送れずに保持しておく外字の数の上限。送れない間に膨らみすぎないようにする。
+const maxPendingReports = 100;
+
+// reportDRCS は、字幕と文字スーパーの部品のうち、テーブルで置き換えられなかった外字を、サーバーに送るものとして保持する (#2926)。
+// 管理者が /admin/captions でまとめて登録できるよう、サーバーが集める。字幕の履歴の一覧 (recordDRCS) と違い、文字スーパーの外字も送る。
+export function reportDRCS(tokens: readonly unknown[]) {
+  for (const token of tokens) {
+    if (!isDRCSToken(token)) {
+      continue;
+    }
+    const key = md5(token.binary);
+    if (reported.has(key)) {
+      continue;
+    }
+    resolveVariant(key, token);
+    if (replacementOf(key) !== undefined) {
+      continue;
+    }
+    reported.add(key);
+    pendingReports.set(key, {
+      md5: key,
+      width: token.width,
+      height: token.height,
+      depth: token.depth,
+      binary: token.binary,
+    });
+    if (pendingReports.size > maxPendingReports) {
+      pendingReports.delete(pendingReports.keys().next().value!);
+    }
+  }
+}
+
+// takeReports は、サーバーに送る外字を、出た順に max 個まで取り出す。送れなければ、returnReports で戻す。
+export function takeReports(max: number): DRCSGlyph[] {
+  const taken = [...pendingReports.values()].slice(0, max);
+  for (const glyph of taken) {
+    pendingReports.delete(glyph.md5);
+  }
+
+  return taken;
+}
+
+// returnReports は、送れなかった外字を、次に送るものとして戻す。
+export function returnReports(glyphs: readonly DRCSGlyph[]) {
+  for (const glyph of glyphs) {
+    if (pendingReports.size < maxPendingReports) {
+      pendingReports.set(glyph.md5, glyph);
+    }
+  }
+}
+
 function isDRCSToken(token: unknown): token is Omit<DRCSGlyph, 'md5'> {
   return (
     typeof token === 'object' &&
@@ -336,6 +391,8 @@ export function drcsImage(glyph: DRCSGlyph, color: string): string {
 // resetDRCSForTest は、保持した外字を忘れ、テーブルを既定のテーブルに戻す。テストのためだけに使う。
 export function resetDRCSForTest() {
   seen.clear();
+  reported.clear();
+  pendingReports.clear();
   variants.clear();
   restoreDefaults();
   forgetSmoothed();

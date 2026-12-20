@@ -112,18 +112,37 @@ func (s *Stream) Management(pts uint64) *Stream {
 
 // Statement は、PTS が pts の、グループ A の第 1 言語の字幕文を足す。body は字幕文の本文 (8 単位符号)。
 func (s *Stream) Statement(pts uint64, body []byte) *Stream {
-	unit := make([]byte, 0, 5+len(body))
-	unit = append(unit, 0x1F, 0x20, byte(len(body)>>16&0xFF), byte(len(body)>>8&0xFF), byte(len(body)&0xFF))
-	unit = append(unit, body...)
-	group := append([]byte{0x00, byte(len(unit) >> 16 & 0xFF), byte(len(unit) >> 8 & 0xFF), byte(len(unit) & 0xFF)}, unit...)
-	s.captionGroup(pts, 0x01, group)
+	s.captionUnits(pts, dataUnit(0x20, body))
 
 	return s
+}
+
+// DRCSStatement は、PTS が pts の、グループ A の第 1 言語の字幕文を、外字の定義と一緒に足す。外字は、1 バイトの DRCS-1 (終端の符号 0x41) の
+// 符号 0x21 に、2 階調で幅 width と高さ height の画像 pattern を定義する。本文 body で、DRCS-1 を G1 に指示して 0x21 を書けば、外字を書ける。
+func (s *Stream) DRCSStatement(pts uint64, width, height byte, pattern, body []byte) *Stream {
+	drcs := append([]byte{0x01, 0x41, 0x21, 0x01, 0x00, 0x00, width, height}, pattern...)
+	s.captionUnits(pts, slices.Concat(dataUnit(0x30, drcs), dataUnit(0x20, body)))
+
+	return s
+}
+
+// dataUnit は、パラメーターが parameter で、内容が body のデータユニットを返す。
+func dataUnit(parameter byte, body []byte) []byte {
+	unit := make([]byte, 0, 5+len(body))
+	unit = append(unit, 0x1F, parameter, byte(len(body)>>16&0xFF), byte(len(body)>>8&0xFF), byte(len(body)&0xFF))
+
+	return append(unit, body...)
 }
 
 // Bytes は、足したパケットをつないで返す。
 func (s *Stream) Bytes() []byte {
 	return slices.Concat(s.packets...)
+}
+
+// captionUnits は、データユニットの並び units を入れた、グループ A の第 1 言語の字幕文のデータグループを足す。
+func (s *Stream) captionUnits(pts uint64, units []byte) {
+	group := append([]byte{0x00, byte(len(units) >> 16 & 0xFF), byte(len(units) >> 8 & 0xFF), byte(len(units) & 0xFF)}, units...)
+	s.captionGroup(pts, 0x01, group)
 }
 
 // captionGroup は、data_group_id が groupID のデータグループを入れた字幕の PES を足す。

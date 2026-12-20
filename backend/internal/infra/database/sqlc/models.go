@@ -1357,6 +1357,18 @@ type TunerServerStatus struct {
 	ServerVersion           *string
 }
 
+type UnknownDrc struct {
+	Md5              string
+	Width            int16
+	Height           int16
+	Depth            int16
+	Pattern          []byte
+	Occurrences      int64
+	FirstSeenAt      time.Time
+	LastSeenAt       time.Time
+	FirstRecordingID *uuid.UUID
+}
+
 type User struct {
 	ID           uuid.UUID
 	Username     string

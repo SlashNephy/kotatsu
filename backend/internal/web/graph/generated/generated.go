@@ -1086,6 +1086,7 @@ type ComplexityRoot struct {
 		RenameRuleGroup                  func(childComplexity int, id string, name string) int
 		ReorderRuleGroups                func(childComplexity int, ids []string) int
 		ReportAnimePlayback              func(childComplexity int, serviceID *string, recordingID *string, libraryFileID *string, intervals []*model.PlaybackIntervalInput, anime bool, drama bool) int
+		ReportUnknownDrcs                func(childComplexity int, glyphs []*model.DrcsGlyphInput) int
 		ResetRecordingFailureCounts      func(childComplexity int, reasons []domain.RecordingFailureReason) int
 		ResetUserPassword                func(childComplexity int, id string, password string) int
 		RetryJob                         func(childComplexity int, id string) int
@@ -1461,6 +1462,7 @@ type ComplexityRoot struct {
 		TranscodePresets         func(childComplexity int) int
 		Transcoding              func(childComplexity int) int
 		TunerServerHealth        func(childComplexity int) int
+		UnknownDrcs              func(childComplexity int) int
 		UnreadNotificationCount  func(childComplexity int) int
 		Users                    func(childComplexity int) int
 		Version                  func(childComplexity int) int
@@ -2176,6 +2178,18 @@ type ComplexityRoot struct {
 		Version                 func(childComplexity int) int
 	}
 
+	UnknownDrcs struct {
+		Depth            func(childComplexity int) int
+		FirstRecordingID func(childComplexity int) int
+		FirstSeenAt      func(childComplexity int) int
+		Height           func(childComplexity int) int
+		LastSeenAt       func(childComplexity int) int
+		Md5              func(childComplexity int) int
+		Occurrences      func(childComplexity int) int
+		Pattern          func(childComplexity int) int
+		Width            func(childComplexity int) int
+	}
+
 	User struct {
 		AvatarURL    func(childComplexity int) int
 		CaptureUsage func(childComplexity int) int
@@ -2364,6 +2378,7 @@ type MutationResolver interface {
 	SetTimeshiftChannel(ctx context.Context, serviceID string, retentionSeconds *int) (*model.TimeshiftChannel, error)
 	RemoveTimeshiftChannel(ctx context.Context, serviceID string) (string, error)
 	PromoteTimeshiftProgram(ctx context.Context, serviceID string, startAt time.Time) (*model.TimeshiftPromotion, error)
+	ReportUnknownDrcs(ctx context.Context, glyphs []*model.DrcsGlyphInput) (bool, error)
 	CreateUser(ctx context.Context, input model.CreateUserInput) (*model.User, error)
 	UpdateUser(ctx context.Context, id string, input model.UpdateUserInput) (*model.User, error)
 	DisableUser(ctx context.Context, id string) (*model.User, error)
@@ -2493,6 +2508,7 @@ type QueryResolver interface {
 	TimeshiftAvailable(ctx context.Context) (bool, error)
 	TimeshiftChannels(ctx context.Context) ([]*model.TimeshiftChannel, error)
 	TimeshiftProgram(ctx context.Context, serviceID string, startAt time.Time) (*model.TimeshiftProgram, error)
+	UnknownDrcs(ctx context.Context) ([]*model.UnknownDrcs, error)
 	Users(ctx context.Context) ([]*model.User, error)
 	Sessions(ctx context.Context) ([]*model.Session, error)
 	WatchReservations(ctx context.Context) ([]*model.WatchReservation, error)
@@ -6917,6 +6933,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.ReportAnimePlayback(childComplexity, args["serviceId"].(*string), args["recordingId"].(*string), args["libraryFileId"].(*string), args["intervals"].([]*model.PlaybackIntervalInput), args["anime"].(bool), args["drama"].(bool)), true
+	case "Mutation.reportUnknownDrcs":
+		if e.ComplexityRoot.Mutation.ReportUnknownDrcs == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_reportUnknownDrcs_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ReportUnknownDrcs(childComplexity, args["glyphs"].([]*model.DrcsGlyphInput)), true
 	case "Mutation.resetRecordingFailureCounts":
 		if e.ComplexityRoot.Mutation.ResetRecordingFailureCounts == nil {
 			break
@@ -9062,6 +9089,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.TunerServerHealth(childComplexity), true
+	case "Query.unknownDrcs":
+		if e.ComplexityRoot.Query.UnknownDrcs == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.UnknownDrcs(childComplexity), true
 	case "Query.unreadNotificationCount":
 		if e.ComplexityRoot.Query.UnreadNotificationCount == nil {
 			break
@@ -12026,6 +12059,61 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.TunerServerStatus.Version(childComplexity), true
 
+	case "UnknownDrcs.depth":
+		if e.ComplexityRoot.UnknownDrcs.Depth == nil {
+			break
+		}
+
+		return e.ComplexityRoot.UnknownDrcs.Depth(childComplexity), true
+	case "UnknownDrcs.firstRecordingId":
+		if e.ComplexityRoot.UnknownDrcs.FirstRecordingID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.UnknownDrcs.FirstRecordingID(childComplexity), true
+	case "UnknownDrcs.firstSeenAt":
+		if e.ComplexityRoot.UnknownDrcs.FirstSeenAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.UnknownDrcs.FirstSeenAt(childComplexity), true
+	case "UnknownDrcs.height":
+		if e.ComplexityRoot.UnknownDrcs.Height == nil {
+			break
+		}
+
+		return e.ComplexityRoot.UnknownDrcs.Height(childComplexity), true
+	case "UnknownDrcs.lastSeenAt":
+		if e.ComplexityRoot.UnknownDrcs.LastSeenAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.UnknownDrcs.LastSeenAt(childComplexity), true
+	case "UnknownDrcs.md5":
+		if e.ComplexityRoot.UnknownDrcs.Md5 == nil {
+			break
+		}
+
+		return e.ComplexityRoot.UnknownDrcs.Md5(childComplexity), true
+	case "UnknownDrcs.occurrences":
+		if e.ComplexityRoot.UnknownDrcs.Occurrences == nil {
+			break
+		}
+
+		return e.ComplexityRoot.UnknownDrcs.Occurrences(childComplexity), true
+	case "UnknownDrcs.pattern":
+		if e.ComplexityRoot.UnknownDrcs.Pattern == nil {
+			break
+		}
+
+		return e.ComplexityRoot.UnknownDrcs.Pattern(childComplexity), true
+	case "UnknownDrcs.width":
+		if e.ComplexityRoot.UnknownDrcs.Width == nil {
+			break
+		}
+
+		return e.ComplexityRoot.UnknownDrcs.Width(childComplexity), true
+
 	case "User.avatarUrl":
 		if e.ComplexityRoot.User.AvatarURL == nil {
 			break
@@ -12267,6 +12355,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 			graphql.NewInputUnmarshaler("DramaRecordAppInput", ec.unmarshalInputDramaRecordAppInput),
 			graphql.NewInputUnmarshaler("DramaRecordSettingsInput", ec.unmarshalInputDramaRecordSettingsInput),
 			graphql.NewInputUnmarshaler("DramaTitleOverrideInput", ec.unmarshalInputDramaTitleOverrideInput),
+			graphql.NewInputUnmarshaler("DrcsGlyphInput", ec.unmarshalInputDrcsGlyphInput),
 			graphql.NewInputUnmarshaler("DrcsReplacementInput", ec.unmarshalInputDrcsReplacementInput),
 			graphql.NewInputUnmarshaler("GenreInput", ec.unmarshalInputGenreInput),
 			graphql.NewInputUnmarshaler("GoogleAppInput", ec.unmarshalInputGoogleAppInput),
@@ -18241,6 +18330,53 @@ extend type Service {
   timeshiftBuffer: TimeshiftBuffer
 }
 `, BuiltIn: false},
+	{Name: "../schema/unknown_drcs.graphqls", Input: `"""
+置き換える文字を引けなかった字幕と文字スーパーの外字 (#2926)。字幕の文の取り出しと、視聴の画面が送ったものを集める。
+"""
+type UnknownDrcs {
+  "外字の画像の MD5 (小文字の 32 桁の 16 進)。置き換えのテーブルのキーと同じ。"
+  md5: String!
+  width: Int!
+  height: Int!
+  "階調の数 (2 か 4)。"
+  depth: Int!
+  "画素の並び (1 画素あたり、階調の数の 2 を底とする対数のビットを、左上から行の順に詰めたもの) の Base64。"
+  pattern: String!
+  "出た回数。字幕の文の取り出しでは録画ごとに、画面ではページを開くごとに 1 回と数える。"
+  occurrences: Int!
+  firstSeenAt: Time!
+  lastSeenAt: Time!
+  "字幕の文の取り出しで初めて見つけた録画の ID。画面で出たものと、録画を消したものは null。"
+  firstRecordingId: ID
+}
+
+"視聴の画面で出た、置き換えられなかった外字 (#2926)。MD5 はサーバーが求める。"
+input DrcsGlyphInput {
+  "1〜64 画素。"
+  width: Int!
+  "1〜64 画素。"
+  height: Int!
+  "階調の数 (2 か 4)。"
+  depth: Int!
+  "画素の並びの Base64。長さは、幅と高さと階調の数から決まる長さにする。"
+  pattern: String!
+}
+
+extend type Query {
+  """
+  集めた外字のうち、置き換えのテーブルで置き換えられないものを、出た回数の多い順に返す (#2926)。管理者だけが読める。
+  """
+  unknownDrcs: [UnknownDrcs!]!
+}
+
+extend type Mutation {
+  """
+  視聴の画面で出た、置き換えられなかった外字を送る (#2926)。ログインしていれば、誰でも送れる。誰の画面で出たかは残さない。
+  1 回に 20 個まで。置き換えのテーブルで置き換えられる外字は、集めない。
+  """
+  reportUnknownDrcs(glyphs: [DrcsGlyphInput!]!): Boolean!
+}
+`, BuiltIn: false},
 	{Name: "../schema/user.graphqls", Input: `"""
 ユーザーのロール (設計書 9.7)。
 """
@@ -22268,6 +22404,30 @@ func (ec *executionContext) childFields_TunerServerStatus(ctx context.Context, f
 	return nil, fmt.Errorf("no field named %q was found under type TunerServerStatus", field.Name)
 }
 
+func (ec *executionContext) childFields_UnknownDrcs(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "md5":
+		return ec.fieldContext_UnknownDrcs_md5(ctx, field)
+	case "width":
+		return ec.fieldContext_UnknownDrcs_width(ctx, field)
+	case "height":
+		return ec.fieldContext_UnknownDrcs_height(ctx, field)
+	case "depth":
+		return ec.fieldContext_UnknownDrcs_depth(ctx, field)
+	case "pattern":
+		return ec.fieldContext_UnknownDrcs_pattern(ctx, field)
+	case "occurrences":
+		return ec.fieldContext_UnknownDrcs_occurrences(ctx, field)
+	case "firstSeenAt":
+		return ec.fieldContext_UnknownDrcs_firstSeenAt(ctx, field)
+	case "lastSeenAt":
+		return ec.fieldContext_UnknownDrcs_lastSeenAt(ctx, field)
+	case "firstRecordingId":
+		return ec.fieldContext_UnknownDrcs_firstRecordingId(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type UnknownDrcs", field.Name)
+}
+
 func (ec *executionContext) childFields_User(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "id":
@@ -23549,6 +23709,20 @@ func (ec *executionContext) field_Mutation_reportAnimePlayback_args(ctx context.
 		return nil, err
 	}
 	args["drama"] = arg5
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_reportUnknownDrcs_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "glyphs",
+		func(ctx context.Context, v any) ([]*model.DrcsGlyphInput, error) {
+			return ec.unmarshalNDrcsGlyphInput2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDrcsGlyphInputᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["glyphs"] = arg0
 	return args, nil
 }
 
@@ -43762,6 +43936,50 @@ func (ec *executionContext) fieldContext_Mutation_promoteTimeshiftProgram(ctx co
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_reportUnknownDrcs(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_reportUnknownDrcs(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().ReportUnknownDrcs(ctx, fc.Args["glyphs"].([]*model.DrcsGlyphInput))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_reportUnknownDrcs(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_reportUnknownDrcs_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_createUser(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -51531,6 +51749,38 @@ func (ec *executionContext) fieldContext_Query_timeshiftProgram(ctx context.Cont
 	if fc.Args, err = ec.field_Query_timeshiftProgram_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_unknownDrcs(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_unknownDrcs(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().UnknownDrcs(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.UnknownDrcs) graphql.Marshaler {
+			return ec.marshalNUnknownDrcs2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐUnknownDrcsᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_unknownDrcs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_UnknownDrcs(ctx, field)
+		},
 	}
 	return fc, nil
 }
@@ -63650,6 +63900,213 @@ func (ec *executionContext) fieldContext_TunerServerStatus_broadcastClockChecked
 	return graphql.NewScalarFieldContext("TunerServerStatus", field, false, false, "Time")
 }
 
+func (ec *executionContext) _UnknownDrcs_md5(ctx context.Context, field graphql.CollectedField, obj *model.UnknownDrcs) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_UnknownDrcs_md5(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Md5, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_UnknownDrcs_md5(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("UnknownDrcs", field, false, false, "String")
+}
+
+func (ec *executionContext) _UnknownDrcs_width(ctx context.Context, field graphql.CollectedField, obj *model.UnknownDrcs) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_UnknownDrcs_width(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Width, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_UnknownDrcs_width(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("UnknownDrcs", field, false, false, "Int")
+}
+
+func (ec *executionContext) _UnknownDrcs_height(ctx context.Context, field graphql.CollectedField, obj *model.UnknownDrcs) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_UnknownDrcs_height(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Height, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_UnknownDrcs_height(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("UnknownDrcs", field, false, false, "Int")
+}
+
+func (ec *executionContext) _UnknownDrcs_depth(ctx context.Context, field graphql.CollectedField, obj *model.UnknownDrcs) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_UnknownDrcs_depth(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Depth, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_UnknownDrcs_depth(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("UnknownDrcs", field, false, false, "Int")
+}
+
+func (ec *executionContext) _UnknownDrcs_pattern(ctx context.Context, field graphql.CollectedField, obj *model.UnknownDrcs) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_UnknownDrcs_pattern(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Pattern, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_UnknownDrcs_pattern(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("UnknownDrcs", field, false, false, "String")
+}
+
+func (ec *executionContext) _UnknownDrcs_occurrences(ctx context.Context, field graphql.CollectedField, obj *model.UnknownDrcs) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_UnknownDrcs_occurrences(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Occurrences, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_UnknownDrcs_occurrences(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("UnknownDrcs", field, false, false, "Int")
+}
+
+func (ec *executionContext) _UnknownDrcs_firstSeenAt(ctx context.Context, field graphql.CollectedField, obj *model.UnknownDrcs) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_UnknownDrcs_firstSeenAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FirstSeenAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_UnknownDrcs_firstSeenAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("UnknownDrcs", field, false, false, "Time")
+}
+
+func (ec *executionContext) _UnknownDrcs_lastSeenAt(ctx context.Context, field graphql.CollectedField, obj *model.UnknownDrcs) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_UnknownDrcs_lastSeenAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.LastSeenAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_UnknownDrcs_lastSeenAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("UnknownDrcs", field, false, false, "Time")
+}
+
+func (ec *executionContext) _UnknownDrcs_firstRecordingId(ctx context.Context, field graphql.CollectedField, obj *model.UnknownDrcs) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_UnknownDrcs_firstRecordingId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FirstRecordingID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOID2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_UnknownDrcs_firstRecordingId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("UnknownDrcs", field, false, false, "ID")
+}
+
 func (ec *executionContext) _User_id(ctx context.Context, field graphql.CollectedField, obj *model.User) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -66519,6 +66976,69 @@ func (ec *executionContext) unmarshalInputDramaTitleOverrideInput(ctx context.Co
 func UnmarshalDramaTitleOverrideInput(ctx context.Context, raw any) (model.DramaTitleOverrideInput, error) {
 	var out model.DramaTitleOverrideInput
 	err := graphql.UnmarshalNamedInputFromContext(ctx, "DramaTitleOverrideInput", raw, &out)
+	return out, err
+}
+
+func (ec *executionContext) unmarshalInputDrcsGlyphInput(ctx context.Context, obj any) (model.DrcsGlyphInput, error) {
+	var it model.DrcsGlyphInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"width", "height", "depth", "pattern"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "width":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("width"))
+			data, err := ec.unmarshalNInt2int(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Width = data
+		case "height":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("height"))
+			data, err := ec.unmarshalNInt2int(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Height = data
+		case "depth":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("depth"))
+			data, err := ec.unmarshalNInt2int(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Depth = data
+		case "pattern":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("pattern"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Pattern = data
+		}
+	}
+	return it, nil
+}
+
+// UnmarshalDrcsGlyphInput unmarshals raw into the DrcsGlyphInput input type, using the
+// unmarshaler bound to ctx's request. Call it from a resolver to decode an input
+// object that was not passed as a field argument.
+//
+// ctx must come from a gqlgen request; outside one there is no unmarshaler to use
+// and the returned error says so.
+func UnmarshalDrcsGlyphInput(ctx context.Context, raw any) (model.DrcsGlyphInput, error) {
+	var out model.DrcsGlyphInput
+	err := graphql.UnmarshalNamedInputFromContext(ctx, "DrcsGlyphInput", raw, &out)
 	return out, err
 }
 
@@ -76418,6 +76938,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "reportUnknownDrcs":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_reportUnknownDrcs(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "createUser":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_createUser(ctx, field)
@@ -78669,6 +79196,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				true, true,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_timeshiftProgram(ctx, field)
+				})
+		case "unknownDrcs":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_unknownDrcs(ctx, field)
 				})
 		case "users":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
@@ -83309,6 +83842,79 @@ func (ec *executionContext) _TunerServerStatus(ctx context.Context, sel ast.Sele
 	return out
 }
 
+var unknownDrcsImplementors = []string{"UnknownDrcs"}
+
+func (ec *executionContext) _UnknownDrcs(ctx context.Context, sel ast.SelectionSet, obj *model.UnknownDrcs) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, unknownDrcsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("UnknownDrcs")
+		case "md5":
+			out.Values[i] = ec._UnknownDrcs_md5(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "width":
+			out.Values[i] = ec._UnknownDrcs_width(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "height":
+			out.Values[i] = ec._UnknownDrcs_height(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "depth":
+			out.Values[i] = ec._UnknownDrcs_depth(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pattern":
+			out.Values[i] = ec._UnknownDrcs_pattern(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "occurrences":
+			out.Values[i] = ec._UnknownDrcs_occurrences(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "firstSeenAt":
+			out.Values[i] = ec._UnknownDrcs_firstSeenAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "lastSeenAt":
+			out.Values[i] = ec._UnknownDrcs_lastSeenAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "firstRecordingId":
+			out.Values[i] = ec._UnknownDrcs_firstRecordingId(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var userImplementors = []string{"User", "Node"}
 
 func (ec *executionContext) _User(ctx context.Context, sel ast.SelectionSet, obj *model.User) graphql.Marshaler {
@@ -85379,6 +85985,25 @@ func (ec *executionContext) unmarshalNDramaWatchStatus2githubᚗcomᚋSlashNephy
 
 func (ec *executionContext) marshalNDramaWatchStatus2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDramaWatchStatus(ctx context.Context, sel ast.SelectionSet, v model.DramaWatchStatus) graphql.Marshaler {
 	return v
+}
+
+func (ec *executionContext) unmarshalNDrcsGlyphInput2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDrcsGlyphInputᚄ(ctx context.Context, v any) ([]*model.DrcsGlyphInput, error) {
+	vSlice := graphql.CoerceList(v)
+	var err error
+	res := make([]*model.DrcsGlyphInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNDrcsGlyphInput2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDrcsGlyphInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalNDrcsGlyphInput2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDrcsGlyphInput(ctx context.Context, v any) (*model.DrcsGlyphInput, error) {
+	res, err := ec.unmarshalInputDrcsGlyphInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) marshalNDrcsReplacement2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐDrcsReplacementᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.DrcsReplacement) graphql.Marshaler {
@@ -88869,6 +89494,30 @@ func (ec *executionContext) marshalNTunerServerHealth2ᚖgithubᚗcomᚋSlashNep
 		return graphql.Null
 	}
 	return ec._TunerServerHealth(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNUnknownDrcs2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐUnknownDrcsᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.UnknownDrcs) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNUnknownDrcs2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐUnknownDrcs(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNUnknownDrcs2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐUnknownDrcs(ctx context.Context, sel ast.SelectionSet, v *model.UnknownDrcs) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "UnknownDrcs!")
+		return graphql.Null
+	}
+	return ec._UnknownDrcs(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalNUpdateUserInput2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐUpdateUserInput(ctx context.Context, v any) (model.UpdateUserInput, error) {

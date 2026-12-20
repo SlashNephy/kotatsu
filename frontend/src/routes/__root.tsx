@@ -38,6 +38,7 @@ import type { RootViewerQuery } from './__generated__/RootViewerQuery.graphql';
 import classes from './__root.module.css';
 import { LineupBanner } from '../notifications/LineupBanner';
 import { WatchHost, WatchHostProvider } from '../yunomi/WatchHost';
+import { UnknownDRCSReporter } from '../yunomi/UnknownDRCSReporter';
 
 declare module '@tanstack/react-router' {
   interface StaticDataRouteOption {
@@ -189,6 +190,8 @@ function RootLayout() {
                 </Group>
                 <Group gap="md" wrap="nowrap" className={classes.headerEnd}>
                   <DataChangesSubscriber />
+                  {/* 視聴の画面に出た、置き換えられなかった外字を、管理者が登録できるようサーバーへ送る (#2926)。 */}
+                  <UnknownDRCSReporter />
                   {/* 端末をまたいで同期する設定を、サーバーと揃える (#1862)。読めなくても、ヘッダーは出す。 */}
                   <ErrorBoundary fallback={() => null}>
                     <Suspense fallback={null}>

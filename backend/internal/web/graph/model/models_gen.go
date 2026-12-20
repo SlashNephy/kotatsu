@@ -1101,6 +1101,18 @@ type DramaTitleOverrideInput struct {
 	Reset bool `json:"reset"`
 }
 
+// 視聴の画面で出た、置き換えられなかった外字 (#2926)。MD5 はサーバーが求める。
+type DrcsGlyphInput struct {
+	// 1〜64 画素。
+	Width int `json:"width"`
+	// 1〜64 画素。
+	Height int `json:"height"`
+	// 階調の数 (2 か 4)。
+	Depth int `json:"depth"`
+	// 画素の並びの Base64。長さは、幅と高さと階調の数から決まる長さにする。
+	Pattern string `json:"pattern"`
+}
+
 // 字幕の外字 (DRCS) を文字に置き換えるテーブルの 1 行 (#825)。
 type DrcsReplacement struct {
 	// 外字の画像の MD5 (小文字の 32 桁の 16 進)。aribb24.js が置き換えに使うキーと同じ。
@@ -3116,6 +3128,24 @@ type TunerServerStatus struct {
 	BroadcastClockSkewed bool `json:"broadcastClockSkewed"`
 	// 放送の時刻との差を最後に計測した日時。録画していない間は、最後に計測したときのまま。
 	BroadcastClockCheckedAt *time.Time `json:"broadcastClockCheckedAt,omitempty"`
+}
+
+// 置き換える文字を引けなかった字幕と文字スーパーの外字 (#2926)。字幕の文の取り出しと、視聴の画面が送ったものを集める。
+type UnknownDrcs struct {
+	// 外字の画像の MD5 (小文字の 32 桁の 16 進)。置き換えのテーブルのキーと同じ。
+	Md5    string `json:"md5"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+	// 階調の数 (2 か 4)。
+	Depth int `json:"depth"`
+	// 画素の並び (1 画素あたり、階調の数の 2 を底とする対数のビットを、左上から行の順に詰めたもの) の Base64。
+	Pattern string `json:"pattern"`
+	// 出た回数。字幕の文の取り出しでは録画ごとに、画面ではページを開くごとに 1 回と数える。
+	Occurrences int       `json:"occurrences"`
+	FirstSeenAt time.Time `json:"firstSeenAt"`
+	LastSeenAt  time.Time `json:"lastSeenAt"`
+	// 字幕の文の取り出しで初めて見つけた録画の ID。画面で出たものと、録画を消したものは null。
+	FirstRecordingID *string `json:"firstRecordingId,omitempty"`
 }
 
 // ユーザーの変える項目。省いた項目は変えない。

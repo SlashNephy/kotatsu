@@ -1,17 +1,21 @@
 import {
   ActionIcon,
+  Anchor,
+  Box,
   Button,
   Card,
   Code,
   Group,
+  Image,
   Stack,
   Table,
   Text,
   TextInput,
   Title,
+  useComputedColorScheme,
 } from '@mantine/core';
-import { DataTable } from '../../futon';
-import { createFileRoute } from '@tanstack/react-router';
+import { DataTable, zonedFormat } from '../../futon';
+import { createFileRoute, Link } from '@tanstack/react-router';
 import { Trash2 } from 'lucide-react';
 import { startTransition, useState, useTransition } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -24,12 +28,14 @@ import { UpdatedAt } from '../../admin/UpdatedAt';
 import { AutoSaveTextInput } from '../../settings/AutoSaveFields';
 import { mutate } from '../../settings/mutate';
 import { useAutoSave } from '../../settings/useAutoSave';
-import { maxDRCSText, validDRCSText } from '../../yunomi/drcs';
+import { drcsImage, maxDRCSText, validDRCSText } from '../../yunomi/drcs';
 import { settingsErrorMessage } from '../../settings/errors';
 import type { captionsBackfillMutation } from './__generated__/captionsBackfillMutation.graphql';
 import type { captionsBackfillQuery } from './__generated__/captionsBackfillQuery.graphql';
 import type { captionsMutation } from './__generated__/captionsMutation.graphql';
 import type { captionsQuery } from './__generated__/captionsQuery.graphql';
+import type { captionsCollectedQuery } from './__generated__/captionsCollectedQuery.graphql';
+import type { captionsRegisterMutation } from './__generated__/captionsRegisterMutation.graphql';
 
 export const Route = createFileRoute('/admin/captions')({
   staticData: { narrow: true, settingsNav: true },
@@ -46,6 +52,7 @@ function CaptionsPage() {
     <AdminPage title={t('admin.captions.title')}>
       <Stack gap="md">
         <DRCSReplacements />
+        <CollectedDRCS />
         <ARIBCaptionBackfill />
       </Stack>
     </AdminPage>
@@ -292,5 +299,202 @@ function DRCSReplacements() {
 
       <UpdatedAt updatedAt={settings.updatedAt} />
     </Stack>
+  );
+}
+
+const collectedQuery = graphql`
+  query captionsCollectedQuery {
+    unknownDrcs {
+      md5
+      width
+      height
+      depth
+      pattern
+      occurrences
+      lastSeenAt
+      firstRecordingId
+    }
+  }
+`;
+
+const lastSeenFormat = zonedFormat({
+  year: 'numeric',
+  month: 'numeric',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+// decodePattern は、Base64 の外字の画像を ArrayBuffer にする。
+function decodePattern(pattern: string): ArrayBuffer {
+  const binary = atob(pattern);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+
+  return bytes.buffer;
+}
+
+// CollectedDRCS は、サーバーが集めた、置き換えられなかった外字の一覧 (#2926)。字幕の文を取り出した録画と、家族が見ている画面の字幕と
+// 文字スーパーに出たものを、出た回数の多い順に出す。置き換える文字を書いた外字を、まとめて登録する。
+function CollectedDRCS() {
+  const { t } = useTranslation();
+  const environment = useRelayEnvironment();
+  const scheme = useComputedColorScheme('light');
+  const [fetchKey, setFetchKey] = useState(0);
+  // ほかの管理者が登録したら、読み直す (#869)。
+  const adminChanges = useDataChanges(['ADMIN']);
+  const data = useLazyLoadQuery<captionsCollectedQuery>(
+    collectedQuery,
+    {},
+    { fetchKey: `${fetchKey}:${adminChanges}`, fetchPolicy: 'store-and-network' },
+  );
+  const glyphs = data.unknownDrcs;
+  // texts は、外字ごとに書いた、置き換える文字。
+  const [texts, setTexts] = useState<Record<string, string>>({});
+  const [registering, setRegistering] = useState(false);
+  const [result, setResult] = useState<{ registered: number } | { error: string } | null>(null);
+  const written = glyphs.filter((glyph) => (texts[glyph.md5] ?? '') !== '');
+  const valid = written.length > 0 && written.every((glyph) => validDRCSText(texts[glyph.md5]!));
+  const color = scheme === 'dark' ? '#fff' : '#000';
+
+  const register = () => {
+    setRegistering(true);
+    setResult(null);
+    // 書いた外字だけを送る。サーバーが今のテーブルに足すので、ほかの画面や管理者の登録を消さない。
+    const changes = written.map((glyph) => ({ md5: glyph.md5, text: texts[glyph.md5]! }));
+    mutate<captionsRegisterMutation>(
+      environment,
+      graphql`
+        mutation captionsRegisterMutation($input: SystemSettingsInput!) {
+          updateSystemSettings(input: $input) {
+            drcsReplacements {
+              md5
+              text
+            }
+            updatedAt
+          }
+        }
+      `,
+      { input: { drcsReplacements: changes } },
+    )
+      .then(() => {
+        setResult({ registered: changes.length });
+        setTexts({});
+      })
+      .catch((error: unknown) => setResult({ error: settingsErrorMessage(t, error) }))
+      .finally(() => {
+        setRegistering(false);
+        startTransition(() => setFetchKey((key) => key + 1));
+      });
+  };
+
+  return (
+    <Card withBorder>
+      <Stack gap="xs">
+        <Title order={3} size="h5">
+          {t('admin.captions.collected')}
+        </Title>
+        <Text size="sm" c="dimmed">
+          {t('admin.captions.collectedHelp')}
+        </Text>
+        {glyphs.length === 0 ? (
+          <Text size="sm" c="dimmed">
+            {t('admin.captions.collectedEmpty')}
+          </Text>
+        ) : (
+          // 登録しない外字 (ロゴなど) が溜まっても、画面を押し下げすぎないよう、高さを抑える。
+          <Box mah={480} style={{ overflowY: 'auto' }}>
+            <DataTable>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th />
+                  <Table.Th>{t('admin.captions.text')}</Table.Th>
+                  <Table.Th>{t('admin.captions.occurrences')}</Table.Th>
+                  <Table.Th>{t('admin.captions.lastSeen')}</Table.Th>
+                  <Table.Th>{t('admin.captions.firstRecording')}</Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {glyphs.map((glyph) => {
+                  const text = texts[glyph.md5] ?? '';
+                  const recordingId = glyph.firstRecordingId ?? null;
+
+                  return (
+                    <Table.Tr key={glyph.md5}>
+                      <Table.Td>
+                        <Image
+                          src={drcsImage({ ...glyph, binary: decodePattern(glyph.pattern) }, color)}
+                          alt={glyph.md5}
+                          title={glyph.md5}
+                          w={glyph.width * 2}
+                          h={glyph.height * 2}
+                          fit="contain"
+                          style={{ imageRendering: 'pixelated' }}
+                        />
+                      </Table.Td>
+                      <Table.Td>
+                        <TextInput
+                          size="xs"
+                          w={100}
+                          aria-label={t('admin.captions.textOf', { md5: glyph.md5 })}
+                          value={text}
+                          error={
+                            text !== '' && !validDRCSText(text)
+                              ? t('admin.captions.textInvalid', { max: maxDRCSText })
+                              : undefined
+                          }
+                          onChange={(event) => {
+                            const value = event.currentTarget.value;
+                            setTexts((current) => ({ ...current, [glyph.md5]: value }));
+                          }}
+                        />
+                      </Table.Td>
+                      <Table.Td>{glyph.occurrences}</Table.Td>
+                      <Table.Td>{lastSeenFormat.format(Date.parse(glyph.lastSeenAt))}</Table.Td>
+                      <Table.Td>
+                        {recordingId !== null && (
+                          <Anchor
+                            size="xs"
+                            renderRoot={(props) => (
+                              <Link
+                                {...props}
+                                to="/recordings/$recordingId"
+                                params={{ recordingId }}
+                              />
+                            )}
+                          >
+                            {t('admin.captions.openRecording')}
+                          </Anchor>
+                        )}
+                      </Table.Td>
+                    </Table.Tr>
+                  );
+                })}
+              </Table.Tbody>
+            </DataTable>
+          </Box>
+        )}
+        {glyphs.length > 0 && (
+          <Group gap="xs">
+            <Button size="xs" variant="default" disabled={!valid || registering} onClick={register}>
+              {t('admin.captions.registerAll', { count: written.length })}
+            </Button>
+          </Group>
+        )}
+        {result !== null &&
+          ('error' in result ? (
+            <Text size="sm" c="red" role="alert">
+              {result.error}
+            </Text>
+          ) : (
+            <Text size="sm" role="status">
+              {t('admin.captions.registered', { count: result.registered })}
+            </Text>
+          ))}
+      </Stack>
+    </Card>
   );
 }

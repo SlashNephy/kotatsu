@@ -21,6 +21,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
+	"github.com/SlashNephy/kotatsu/internal/lib/ts"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/tstest"
@@ -216,6 +217,33 @@ func TestWorkerReplaces(t *testing.T) {
 	cues, grams := f.stored(t, recordingID)
 	assert.Equal(t, []storedCue{{StartMs: 2000, EndMs: 7000, Text: wantText}}, cues)
 	assert.NotContains(t, grams, "古い")
+}
+
+// TestWorkerCollectsUnknownDRCS は、置き換える文字を引けなかった外字を、見つけた録画と一緒に集めることを確認する (#2926)。
+func TestWorkerCollectsUnknownDRCS(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	// DRCS-1 を G1 に指示し (ESC 0x29 0x20 0x41)、呼び出して符号 0x21 を書く。
+	drcsCharacter := []byte{0x1B, 0x29, 0x20, 0x41, 0x0E, 0x21, 0x0F}
+	pattern := []byte{0x12, 0x34}
+	stream := tstest.NewStream(sid).Frame(99 * sec).Keyframe(100 * sec).Management(100 * sec)
+	stream.DRCSStatement(102*sec, 4, 4, pattern, append([]byte(clearScreen), drcsCharacter...))
+	recordingID := f.recording(t, stateCompleted, segmentAt{name: segmentA, start: 0, data: stream.Keyframe(110 * sec).Bytes()})
+
+	require.NoError(t, work(t, f.worker(), recordingID))
+
+	cues, _ := f.stored(t, recordingID)
+	assert.Equal(t, []storedCue{{StartMs: 2000, EndMs: 10000, Text: "〓"}}, cues)
+	var width, occurrences int
+	var stored []byte
+	var firstRecording uuid.UUID
+	require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT width, pattern, occurrences, first_recording_id FROM unknown_drcs WHERE md5 = $1`,
+		ts.DRCSDigests(pattern, 4, 4, 2)[0]).Scan(&width, &stored, &occurrences, &firstRecording))
+	assert.Equal(t, 4, width)
+	assert.Equal(t, pattern, stored)
+	assert.Equal(t, 1, occurrences)
+	assert.Equal(t, recordingID, firstRecording)
 }
 
 // TestWorkerCancels は、取り出せない録画のジョブを、やり直さずに取りやめることを確認する。
