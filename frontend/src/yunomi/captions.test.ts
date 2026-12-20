@@ -6,6 +6,18 @@ import { createCaptions, rendererColor } from './captions';
 const fed: { type: string; kind: string; pts: number }[] = [];
 // texts は、モックの aribb24.js の Controller に付けた、字幕の文を取り出すレンダラー。
 const texts: { render: () => void; clear: () => void }[] = [];
+// soundHandlers は、層ごとの、内蔵音を受け取る処理。played は鳴らした内蔵音の番号、closed は内蔵音の出口を閉じた回数 (#2922)。
+const soundHandlers: ((payload: { sound: number }) => void)[] = [];
+const played: number[] = [];
+let closed = 0;
+vi.mock('./builtinSound', () => ({
+  createBuiltinSoundPlayer: () => ({
+    play: (sound: number) => played.push(sound),
+    close: () => {
+      closed++;
+    },
+  }),
+}));
 // shown は、モックの aribb24.js の Controller ごとの、最後に出したか隠したか。種類 (字幕か文字スーパーか) で取得する。
 const shown = new Map<string, boolean>();
 // colors は、モックのレンダラーの色の設定。種類で取得できないので、作った順に並べる (字幕、文字スーパーの順)。
@@ -21,6 +33,9 @@ vi.mock('aribb24.js', () => {
         if (renderer.getText !== undefined) {
           texts.push(renderer as { render: () => void; clear: () => void });
         }
+      }
+      on(_type: string, handler: (payload: { sound: number }) => void) {
+        soundHandlers.push(handler);
       }
       attachMedia() {}
       detachMedia() {}
@@ -75,6 +90,9 @@ afterEach(() => {
   texts.length = 0;
   shown.clear();
   colors.length = 0;
+  soundHandlers.length = 0;
+  played.length = 0;
+  closed = 0;
   vi.resetModules();
 });
 
@@ -157,6 +175,18 @@ describe('createCaptions', () => {
       { stroke: 'black', background: 'rgba(0, 0, 0, 0.5)' },
       { stroke: 'black', background: 'rgba(0, 0, 0, 0.5)' },
     ]);
+  });
+
+  test('字幕と文字スーパーが指示した内蔵音を鳴らし、壊したら内蔵音の出口を閉じる (#2922)', async () => {
+    const captions = createCaptions(document.createElement('video'), document.createElement('div'));
+    await vi.waitFor(() => expect(soundHandlers).toHaveLength(2));
+
+    soundHandlers[0]!({ sound: 0 });
+    soundHandlers[1]!({ sound: 13 });
+    expect(played).toEqual([0, 13]);
+
+    captions.destroy();
+    expect(closed).toBe(1);
   });
 });
 
