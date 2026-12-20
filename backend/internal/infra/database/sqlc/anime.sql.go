@@ -13,6 +13,27 @@ import (
 	"uuid"
 )
 
+const copyProgramAnimeEpisodesToLibrary = `-- name: CopyProgramAnimeEpisodesToLibrary :exec
+INSERT INTO library_anime_episodes (
+  service_id, start_at, position, source, syobocal_tid, syobocal_pid, count_start, count_end, subtitle, is_first, is_last, is_rerun
+)
+SELECT e.service_id, e.start_at, e.position, e.source, e.syobocal_tid, e.syobocal_pid, e.count_start, e.count_end, e.subtitle,
+  e.is_first, e.is_last, e.is_rerun
+FROM program_anime_episodes e
+WHERE e.service_id = $1 AND e.start_at = $2
+`
+
+type CopyProgramAnimeEpisodesToLibraryParams struct {
+	ServiceID int64
+	StartAt   time.Time
+}
+
+// 同じ放送の番組の結びつきを、ライブラリのファイルの放送の結びつきにコピーする (#2930)。番組が番組表と過去の番組から消えても残すためである。
+func (q *Queries) CopyProgramAnimeEpisodesToLibrary(ctx context.Context, arg CopyProgramAnimeEpisodesToLibraryParams) error {
+	_, err := q.db.Exec(ctx, copyProgramAnimeEpisodesToLibrary, arg.ServiceID, arg.StartAt)
+	return err
+}
+
 const copyProgramAnimeEpisodesToRecording = `-- name: CopyProgramAnimeEpisodesToRecording :execrows
 INSERT INTO recording_anime_episodes (
   recording_id, position, source, syobocal_tid, syobocal_pid, count_start, count_end, subtitle, is_first, is_last, is_rerun
@@ -102,6 +123,20 @@ DELETE FROM anime_works WHERE source = $1
 
 func (q *Queries) DeleteAnimeWorks(ctx context.Context, source string) error {
 	_, err := q.db.Exec(ctx, deleteAnimeWorks, source)
+	return err
+}
+
+const deleteLibraryAnimeEpisodes = `-- name: DeleteLibraryAnimeEpisodes :exec
+DELETE FROM library_anime_episodes WHERE service_id = $1 AND start_at = $2
+`
+
+type DeleteLibraryAnimeEpisodesParams struct {
+	ServiceID int64
+	StartAt   time.Time
+}
+
+func (q *Queries) DeleteLibraryAnimeEpisodes(ctx context.Context, arg DeleteLibraryAnimeEpisodesParams) error {
+	_, err := q.db.Exec(ctx, deleteLibraryAnimeEpisodes, arg.ServiceID, arg.StartAt)
 	return err
 }
 
@@ -395,6 +430,49 @@ func (q *Queries) InsertAnnictAnimeWorks(ctx context.Context) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
+const insertLibraryAnimeEpisode = `-- name: InsertLibraryAnimeEpisode :exec
+INSERT INTO library_anime_episodes (
+  service_id, start_at, position, source, syobocal_tid, syobocal_pid, count_start, count_end, subtitle, is_first, is_last, is_rerun
+)
+VALUES (
+  $1, $2, $3, $4, $5, $6,
+  $7, $8, $9, $10, $11, $12
+)
+`
+
+type InsertLibraryAnimeEpisodeParams struct {
+	ServiceID   int64
+	StartAt     time.Time
+	Position    int16
+	Source      string
+	SyobocalTid *int32
+	SyobocalPid *int32
+	CountStart  *float64
+	CountEnd    *float64
+	Subtitle    *string
+	IsFirst     bool
+	IsLast      bool
+	IsRerun     bool
+}
+
+func (q *Queries) InsertLibraryAnimeEpisode(ctx context.Context, arg InsertLibraryAnimeEpisodeParams) error {
+	_, err := q.db.Exec(ctx, insertLibraryAnimeEpisode,
+		arg.ServiceID,
+		arg.StartAt,
+		arg.Position,
+		arg.Source,
+		arg.SyobocalTid,
+		arg.SyobocalPid,
+		arg.CountStart,
+		arg.CountEnd,
+		arg.Subtitle,
+		arg.IsFirst,
+		arg.IsLast,
+		arg.IsRerun,
+	)
+	return err
+}
+
 const insertProgramAnimeEpisode = `-- name: InsertProgramAnimeEpisode :exec
 INSERT INTO program_anime_episodes (
   service_id, start_at, position, source, syobocal_tid, syobocal_pid, count_start, count_end, subtitle, is_first, is_last, is_rerun
@@ -477,6 +555,23 @@ func (q *Queries) InsertRecordingAnimeEpisode(ctx context.Context, arg InsertRec
 		arg.IsRerun,
 	)
 	return err
+}
+
+const libraryAnimeMatchExists = `-- name: LibraryAnimeMatchExists :one
+SELECT EXISTS (SELECT 1 FROM library_anime_matches WHERE service_id = $1 AND start_at = $2)
+`
+
+type LibraryAnimeMatchExistsParams struct {
+	ServiceID int64
+	StartAt   time.Time
+}
+
+// ライブラリのファイルの放送 (サービスと開始時刻) を照合したかを返す (#2930)。
+func (q *Queries) LibraryAnimeMatchExists(ctx context.Context, arg LibraryAnimeMatchExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, libraryAnimeMatchExists, arg.ServiceID, arg.StartAt)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const linkProgramTitleEpisode = `-- name: LinkProgramTitleEpisode :execrows
@@ -917,6 +1012,48 @@ func (q *Queries) ListAnnictWorksToResolve(ctx context.Context, arg ListAnnictWo
 	for rows.Next() {
 		var i ListAnnictWorksToResolveRow
 		if err := rows.Scan(&i.AnnictID, &i.MalAnimeID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLibraryAnimeEpisodes = `-- name: ListLibraryAnimeEpisodes :many
+SELECT service_id, start_at, position, source, syobocal_tid, syobocal_pid, count_start, count_end, subtitle, is_first, is_last, is_rerun FROM library_anime_episodes WHERE service_id = $1 AND start_at = $2 ORDER BY position
+`
+
+type ListLibraryAnimeEpisodesParams struct {
+	ServiceID int64
+	StartAt   time.Time
+}
+
+func (q *Queries) ListLibraryAnimeEpisodes(ctx context.Context, arg ListLibraryAnimeEpisodesParams) ([]LibraryAnimeEpisode, error) {
+	rows, err := q.db.Query(ctx, listLibraryAnimeEpisodes, arg.ServiceID, arg.StartAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LibraryAnimeEpisode{}
+	for rows.Next() {
+		var i LibraryAnimeEpisode
+		if err := rows.Scan(
+			&i.ServiceID,
+			&i.StartAt,
+			&i.Position,
+			&i.Source,
+			&i.SyobocalTid,
+			&i.SyobocalPid,
+			&i.CountStart,
+			&i.CountEnd,
+			&i.Subtitle,
+			&i.IsFirst,
+			&i.IsLast,
+			&i.IsRerun,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1758,6 +1895,22 @@ func (q *Queries) UpsertAnnictWorks(ctx context.Context, arg UpsertAnnictWorksPa
 		arg.SyobocalTids,
 		arg.MalAnimeIds,
 	)
+	return err
+}
+
+const upsertLibraryAnimeMatch = `-- name: UpsertLibraryAnimeMatch :exec
+INSERT INTO library_anime_matches (service_id, start_at, matched_at) VALUES ($1, $2, $3)
+ON CONFLICT (service_id, start_at) DO UPDATE SET matched_at = excluded.matched_at
+`
+
+type UpsertLibraryAnimeMatchParams struct {
+	ServiceID int64
+	StartAt   time.Time
+	Now       time.Time
+}
+
+func (q *Queries) UpsertLibraryAnimeMatch(ctx context.Context, arg UpsertLibraryAnimeMatchParams) error {
+	_, err := q.db.Exec(ctx, upsertLibraryAnimeMatch, arg.ServiceID, arg.StartAt, arg.Now)
 	return err
 }
 

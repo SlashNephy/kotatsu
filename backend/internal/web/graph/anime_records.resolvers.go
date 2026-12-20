@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"errors"
 
 	"github.com/SlashNephy/kotatsu/internal/usecase/animerecord"
 	"github.com/SlashNephy/kotatsu/internal/usecase/dramalibrary"
@@ -102,12 +103,15 @@ func (r *mutationResolver) UpdateAnimeRecordSettings(ctx context.Context, input 
 }
 
 // ReportAnimePlayback is the resolver for the reportAnimePlayback field.
-func (r *mutationResolver) ReportAnimePlayback(ctx context.Context, serviceID *string, recordingID *string, intervals []*model.PlaybackIntervalInput, anime bool, drama bool) (bool, error) {
+func (r *mutationResolver) ReportAnimePlayback(ctx context.Context, serviceID *string, recordingID *string, libraryFileID *string, intervals []*model.PlaybackIntervalInput, anime bool, drama bool) (bool, error) {
 	principal, err := viewer(ctx)
 	if err != nil {
 		return false, err
 	}
-	target, err := toPlaybackTarget(serviceID, recordingID)
+	target, err := r.playbackTarget(ctx, serviceID, recordingID, libraryFileID)
+	if errors.Is(err, errNotRecordable) {
+		return false, nil
+	}
 	if err != nil {
 		return false, err
 	}

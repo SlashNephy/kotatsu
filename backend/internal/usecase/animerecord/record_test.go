@@ -29,6 +29,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/faketuner"
+	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
 	"github.com/SlashNephy/kotatsu/internal/usecase/animerecord"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
@@ -90,6 +91,8 @@ type fakeInserter struct {
 	nextID int64
 	// deleted は、消したジョブの ID。
 	deleted []int64
+	// libraries は、入れた、ライブラリのファイルの放送を照合するジョブ (#2930)。
+	libraries []*anime.LibraryBroadcast
 }
 
 var _ animerecord.JobDeleter = new(fakeInserter)
@@ -139,6 +142,8 @@ func (f *fakeInserter) InsertManyTx(_ context.Context, _ pgx.Tx, params []river.
 			f.wishlists = append(f.wishlists, args)
 		case animerecord.FollowingArgs:
 			f.followings = append(f.followings, args)
+		case anime.MatchArgs:
+			f.libraries = append(f.libraries, args.Library)
 		default:
 			return nil, errors.New("unexpected job")
 		}
@@ -569,6 +574,108 @@ func TestReportRecording(t *testing.T) {
 		[]*animerecord.Interval{interval(12, 3, 12, 6)})
 	require.NoError(t, err)
 	assert.Equal(t, []string{annictThirdPending}, pendingRecords(t, f, f.alice.UserID), "the recording's episodes are recorded")
+}
+
+// libraryProgramName は、ライブラリのファイルの放送の番組名。
+const libraryProgramName = "テスト"
+
+// TestReportLibrary は、ライブラリのファイルの再生も、ファイルの放送で記録することを確認する (#2930)。
+// 照合し終えるまでに見た区間も後で数え、同じ放送の番組の結びつきがあれば、それを使って、録画やライブ視聴と二重に記録しない。
+func TestReportLibrary(t *testing.T) {
+	t.Parallel()
+
+	// Kotatsu のサービスがない局の、番組表にない放送。
+	unknown := &anime.LibraryBroadcast{ServiceID: 32_000*100_000 + 1, StartAt: at(9, 0), EndAt: at(9, 30), Name: libraryProgramName}
+	// 照合した番組 (12:00 から) と同じ放送。
+	known := &anime.LibraryBroadcast{ServiceID: serviceID(), StartAt: at(12, 0), EndAt: at(12, 30), Name: libraryProgramName}
+
+	tests := []struct {
+		name string
+		run  func(t *testing.T, f *recordFixture)
+	}{
+		{
+			name: "照合する前に見た区間も、照合した後に数える",
+			run: func(t *testing.T, f *recordFixture) {
+				t.Helper()
+				library := &animerecord.Target{ServiceID: nil, RecordingID: nil, Library: unknown}
+				tracked, err := f.service.Report(t.Context(), f.pool, f.inserter, f.alice.UserID, library, []*animerecord.Interval{interval(9, 0, 9, 5)})
+				require.NoError(t, err)
+				assert.True(t, tracked, "the player keeps reporting while the broadcast is matched")
+				assert.Equal(t, []*anime.LibraryBroadcast{unknown}, f.inserter.libraries)
+				assert.Empty(t, pendingRecords(t, f, f.alice.UserID))
+
+				// ジョブが照合し、第 3 話に結びつけた。
+				for _, statement := range []string{
+					`INSERT INTO library_anime_matches (service_id, start_at, matched_at) VALUES ($1, $2, now())`,
+					`INSERT INTO library_anime_episodes (service_id, start_at, position, source, syobocal_tid, count_start, count_end, is_first, is_last)
+						VALUES ($1, $2, 0, 'syobocal', 6776, 3, 3, false, false)`,
+				} {
+					_, err := f.pool.Exec(t.Context(), statement, unknown.ServiceID, unknown.StartAt)
+					require.NoError(t, err)
+				}
+				// 照合する前の 5 分と、この 1 分を合わせて、30 分の 20% に届く。
+				_, err = f.service.Report(t.Context(), f.pool, f.inserter, f.alice.UserID, library, []*animerecord.Interval{interval(9, 5, 9, 6)})
+				require.NoError(t, err)
+				assert.Equal(t, []string{annictThirdPending}, pendingRecords(t, f, f.alice.UserID))
+				assert.Len(t, f.inserter.libraries, 1, "a matched broadcast is not matched again")
+			},
+		},
+		{
+			name: "同じ放送の番組の結びつきを使い、ライブ視聴と合わせて 1 回だけ記録する",
+			run: func(t *testing.T, f *recordFixture) {
+				t.Helper()
+				library := &animerecord.Target{ServiceID: nil, RecordingID: nil, Library: known}
+				live := &animerecord.Target{ServiceID: new(serviceID()), RecordingID: nil, Library: nil}
+				_, err := f.service.Report(t.Context(), f.pool, f.inserter, f.alice.UserID, library, []*animerecord.Interval{interval(12, 0, 12, 3)})
+				require.NoError(t, err)
+				// 番組の結びつきは、番組が番組表と過去の番組から消えると消えるので、ファイルの放送にコピーするジョブを入れる。
+				assert.Equal(t, []*anime.LibraryBroadcast{known}, f.inserter.libraries, "the program's match is copied")
+				_, err = f.service.Report(t.Context(), f.pool, f.inserter, f.alice.UserID, live, []*animerecord.Interval{interval(12, 3, 12, 6)})
+				require.NoError(t, err)
+				_, err = f.service.Report(t.Context(), f.pool, f.inserter, f.alice.UserID, library, []*animerecord.Interval{interval(12, 0, 12, 30)})
+				require.NoError(t, err)
+				assert.Equal(t, []string{annictThirdPending, annictFourthPending}, pendingRecords(t, f, f.alice.UserID))
+				assert.Len(t, f.inserter.taken(), 1)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newRecordFixture(t)
+			f.connect(t, f.alice, animerecord.DestinationAnnict)
+			tt.run(t, f)
+		})
+	}
+}
+
+// TestReportLibraryThrottlesMatch は、照合できなかった放送を、報告のたびに照合し直さず、1 時間に 1 回までにすることを確認する (#2930)。
+func TestReportLibraryThrottlesMatch(t *testing.T) {
+	t.Parallel()
+	f := newRecordFixture(t)
+	f.connect(t, f.alice, animerecord.DestinationAnnict)
+	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
+	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
+	require.NoError(t, err)
+	library := &animerecord.Target{ServiceID: nil, RecordingID: nil, Library: &anime.LibraryBroadcast{
+		ServiceID: serviceID(), StartAt: at(9, 0), EndAt: at(9, 30), Name: libraryProgramName,
+	}}
+	count := func() int {
+		var n int
+		require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT count(*) FROM river_job WHERE kind = 'anime_match'`).Scan(&n))
+
+		return n
+	}
+
+	_, err = f.service.Report(t.Context(), f.pool, client, f.alice.UserID, library, []*animerecord.Interval{interval(9, 0, 9, 1)})
+	require.NoError(t, err)
+	require.Equal(t, 1, count())
+	// しょぼいカレンダーに問い合わせられず、照合したことにしないまま、ジョブを終えた。
+	_, err = f.pool.Exec(t.Context(), `UPDATE river_job SET state = 'completed', finalized_at = now() WHERE kind = 'anime_match'`)
+	require.NoError(t, err)
+	_, err = f.service.Report(t.Context(), f.pool, client, f.alice.UserID, library, []*animerecord.Interval{interval(9, 1, 9, 2)})
+	require.NoError(t, err)
+	assert.Equal(t, 1, count(), "the broadcast is not matched again within an hour")
 }
 
 // TestRecord は、記録のジョブが、話を 1 話ずつ送り、送れた話は送り直さず、送れなかった話だけを再試行で送ることを確認する (#927)。

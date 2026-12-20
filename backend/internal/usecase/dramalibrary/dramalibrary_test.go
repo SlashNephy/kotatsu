@@ -24,6 +24,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/faketuner"
+	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
 	"github.com/SlashNephy/kotatsu/internal/usecase/animerecord"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
@@ -276,6 +277,8 @@ func TestReport(t *testing.T) {
 		episode   int32
 		from, to  time.Time
 		recording bool
+		// library は、ライブラリのファイル (#2930) の放送が始まった時。ゼロでなければ、ファイルの再生として送る。
+		library time.Time
 		// dramaPercent と animePercent が 0 でなければ、ユーザーがドラマとアニメの割合を変えておく。アニメの連携は有効にする。
 		dramaPercent int
 		animePercent int
@@ -285,6 +288,8 @@ func TestReport(t *testing.T) {
 		{name: "live viewing over the threshold", enabled: true, episode: 4, from: at(12, 0), to: at(12, 7), want: []string{watchedByPlayback}, wantOK: true},
 		{name: "live viewing under the threshold", enabled: true, episode: 4, from: at(12, 0), to: at(12, 5), want: []string{}, wantOK: true},
 		{name: "recording playback over the threshold", enabled: true, episode: 4, from: at(12, 0), to: at(12, 10), recording: true, want: []string{watchedByPlayback}, wantOK: true},
+		{name: "library file of the linked program", enabled: true, episode: 4, from: at(12, 0), to: at(12, 10), library: at(12, 0), want: []string{watchedByPlayback}, wantOK: true},
+		{name: "library file of an unlinked broadcast", enabled: true, episode: 4, from: at(11, 0), to: at(11, 10), library: at(11, 0), want: []string{}, wantOK: true},
 		{name: "program linked to the series only", enabled: true, episode: 0, from: at(12, 0), to: at(12, 10), want: []string{}, wantOK: true},
 		{name: "drama linking disabled", enabled: false, episode: 4, from: at(12, 0), to: at(12, 10), want: []string{}, wantOK: false},
 		{
@@ -321,6 +326,11 @@ func TestReport(t *testing.T) {
 				f.exec(t, `INSERT INTO recording_drama_matches (recording_id, tmdb_series_id, season_number, episode_number, series_source,
 					episode_source, matched_at) VALUES ($1, $2, 1, $3, 'search', 'air_date', now())`, recordingID, series, tt.episode)
 				target = &animerecord.Target{ServiceID: nil, RecordingID: &recordingID}
+			}
+			if !tt.library.IsZero() {
+				target = &animerecord.Target{ServiceID: nil, RecordingID: nil, Library: &anime.LibraryBroadcast{
+					ServiceID: serviceID(), StartAt: tt.library, EndAt: tt.library.Add(30 * time.Minute), Name: "ドラマ",
+				}}
 			}
 			// 区間を 2 回に分けて送っても、重ねて送っても、合わせて数える。
 			middle := tt.from.Add(tt.to.Sub(tt.from) / 2)

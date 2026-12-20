@@ -113,7 +113,18 @@ describe('PlaybackTracker', () => {
 });
 
 describe('usePlaybackReporter', () => {
-  test('タブを閉じるときは、まだ送っていない区間を keepalive で送る', () => {
+  test.each([
+    {
+      name: '録画',
+      target: { recordingId: 'rec' },
+      ids: { serviceId: null, recordingId: 'rec', libraryFileId: null },
+    },
+    {
+      name: 'ライブラリのファイル (#2930)',
+      target: { libraryFileId: 'file' },
+      ids: { serviceId: null, recordingId: null, libraryFileId: 'file' },
+    },
+  ])('タブを閉じるときは、まだ送っていない区間を keepalive で送る ($name)', ({ target, ids }) => {
     vi.useFakeTimers();
     const fetch = vi.fn(() => Promise.resolve(new Response('{}')));
     vi.stubGlobal('fetch', fetch);
@@ -128,7 +139,7 @@ describe('usePlaybackReporter', () => {
       seeking: false,
       playbackRate: 1,
     } as unknown as PlayerMedia;
-    renderHook(() => usePlaybackReporter({ recordingId: 'rec' }, media, () => Date.now()));
+    const { unmount } = renderHook(() => usePlaybackReporter(target, media, () => Date.now()));
 
     vi.advanceTimersByTime(5_000);
     window.dispatchEvent(new Event('pagehide'));
@@ -141,10 +152,11 @@ describe('usePlaybackReporter', () => {
       variables: {
         anime: true,
         drama: true,
-        serviceId: null,
-        recordingId: 'rec',
+        ...ids,
         intervals: [{ from: '2026-12-01T12:00:01.000Z', to: '2026-12-01T12:00:05.000Z' }],
       },
     });
+    // 次のケースのタブを閉じる操作で、このフックが送らないよう、外す。
+    unmount();
   });
 });

@@ -19,7 +19,11 @@ const minIntervalMs = 1_000;
 // maxPending は、送れずにバッファに保持しておく区間の数の上限。サーバーが受け付ける数 (100) より少なくする。
 const maxPending = 50;
 
-export type PlaybackTarget = { serviceId: string } | { recordingId: string };
+// libraryFileId は、ライブラリのファイルの ID (#2930)。サーバーは、ファイルの中の番組の放送時間で記録する。
+export type PlaybackTarget =
+  | { serviceId: string }
+  | { recordingId: string }
+  | { libraryFileId: string };
 
 export type PlayedInterval = { from: number; to: number };
 
@@ -95,6 +99,7 @@ const mutation = graphql`
   mutation usePlaybackReporterMutation(
     $serviceId: ID
     $recordingId: ID
+    $libraryFileId: ID
     $intervals: [PlaybackIntervalInput!]!
     $anime: Boolean!
     $drama: Boolean!
@@ -102,6 +107,7 @@ const mutation = graphql`
     reportAnimePlayback(
       serviceId: $serviceId
       recordingId: $recordingId
+      libraryFileId: $libraryFileId
       intervals: $intervals
       anime: $anime
       drama: $drama
@@ -118,6 +124,7 @@ function variablesOf(target: PlaybackTarget, intervals: PlayedInterval[], record
     drama: record.drama,
     serviceId: 'serviceId' in target ? target.serviceId : null,
     recordingId: 'recordingId' in target ? target.recordingId : null,
+    libraryFileId: 'libraryFileId' in target ? target.libraryFileId : null,
     intervals: intervals.map((interval) => ({
       from: new Date(interval.from).toISOString(),
       to: new Date(interval.to).toISOString(),
@@ -125,7 +132,7 @@ function variablesOf(target: PlaybackTarget, intervals: PlayedInterval[], record
   };
 }
 
-// usePlaybackReporter は、ライブ視聴と録画の再生で、実際に再生した区間を、しばらくごとと、画面を閉じるときにサーバーへ送る (#927)。
+// usePlaybackReporter は、ライブ視聴、録画とライブラリのファイル (#2930) の再生で、実際に再生した区間を、しばらくごとと、画面を閉じるときにサーバーへ送る (#927)。
 // サーバーは、番組の長さの一定の割合を見たら、Annict と AniList に記録する。broadcastAt は、いま出している場面の放送の時刻
 // (Unix ミリ秒) を返す。分からなければ null を返す。記録の対象でないとサーバーが答えたら、この画面では送るのをやめる。
 // この端末で見たアニメも見たドラマも記録しない設定 (#1283、#1649) にしていれば、区間を集めず、何も送らない。

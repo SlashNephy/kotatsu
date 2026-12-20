@@ -535,6 +535,27 @@ type Lease struct {
 	ExpiresAt  time.Time
 }
 
+type LibraryAnimeEpisode struct {
+	ServiceID   int64
+	StartAt     time.Time
+	Position    int16
+	Source      string
+	SyobocalTid *int32
+	SyobocalPid *int32
+	CountStart  *float64
+	CountEnd    *float64
+	Subtitle    *string
+	IsFirst     bool
+	IsLast      bool
+	IsRerun     bool
+}
+
+type LibraryAnimeMatch struct {
+	ServiceID int64
+	StartAt   time.Time
+	MatchedAt time.Time
+}
+
 type LibraryWatchProgress struct {
 	UserID     uuid.UUID
 	FileID     string

@@ -338,7 +338,8 @@ func Report(
 }
 
 // watchedPrograms は、見た区間 spans に重なる、TMDB の話に結びついた番組を返す。
-// ライブ視聴は、サービスの番組のうち区間に重なるものを、録画の再生は、録画した番組 (録画にコピーした結びつき) を返す。
+// ライブ視聴は、サービスの番組のうち区間に重なるものを、録画の再生は、録画した番組 (録画にコピーした結びつき) を、
+// ライブラリのファイルの再生は、同じ放送の番組を返す。
 func watchedPrograms(ctx context.Context, db sqlc.DBTX, target *animerecord.Target, spans *animerecord.PlayedSpans) ([]*watchedProgram, error) {
 	q := sqlc.New(db)
 	programs := []*watchedProgram{}
@@ -376,6 +377,17 @@ func watchedPrograms(ctx context.Context, db sqlc.DBTX, target *animerecord.Targ
 		}
 		if episode := episodeOf(linked[0]); episode != nil {
 			programs = append(programs, &watchedProgram{serviceID: row.ServiceID, startAt: row.StartAt, endAt: row.EndAt, name: row.Name, episode: episode})
+		}
+	case target.Library != nil:
+		// ライブラリのファイルの放送 (#2930) は、同じ放送の番組の結びつきが残っていれば、それを使う。ファイルの中の番組の情報には
+		// ジャンルがなく、ドラマかを決められないので、TMDB への照合はしない。
+		b := target.Library
+		linked, err := drama.ListProgramEpisodes(ctx, db, []drama.ProgramStart{{ServiceID: b.ServiceID, StartAt: b.StartAt}})
+		if err != nil {
+			return nil, err
+		}
+		if episode := episodeOf(linked[0]); episode != nil {
+			programs = append(programs, &watchedProgram{serviceID: b.ServiceID, startAt: b.StartAt, endAt: b.EndAt, name: b.Name, episode: episode})
 		}
 	default:
 		return nil, fmt.Errorf("%w: no target", animerecord.ErrInvalidReport)

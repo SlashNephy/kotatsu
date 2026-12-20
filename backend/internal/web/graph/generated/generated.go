@@ -1085,7 +1085,7 @@ type ComplexityRoot struct {
 		RenameRecordingFiles             func(childComplexity int, ids []string) int
 		RenameRuleGroup                  func(childComplexity int, id string, name string) int
 		ReorderRuleGroups                func(childComplexity int, ids []string) int
-		ReportAnimePlayback              func(childComplexity int, serviceID *string, recordingID *string, intervals []*model.PlaybackIntervalInput, anime bool, drama bool) int
+		ReportAnimePlayback              func(childComplexity int, serviceID *string, recordingID *string, libraryFileID *string, intervals []*model.PlaybackIntervalInput, anime bool, drama bool) int
 		ResetRecordingFailureCounts      func(childComplexity int, reasons []domain.RecordingFailureReason) int
 		ResetUserPassword                func(childComplexity int, id string, password string) int
 		RetryJob                         func(childComplexity int, id string) int
@@ -2265,7 +2265,7 @@ type MutationResolver interface {
 	BeginAnimeRecordConnection(ctx context.Context, destination model.AnimeRecordDestination) (string, error)
 	DisconnectAnimeRecord(ctx context.Context, destination model.AnimeRecordDestination) (*model.AnimeRecordSettings, error)
 	UpdateAnimeRecordSettings(ctx context.Context, input model.AnimeRecordSettingsInput) (*model.AnimeRecordSettings, error)
-	ReportAnimePlayback(ctx context.Context, serviceID *string, recordingID *string, intervals []*model.PlaybackIntervalInput, anime bool, drama bool) (bool, error)
+	ReportAnimePlayback(ctx context.Context, serviceID *string, recordingID *string, libraryFileID *string, intervals []*model.PlaybackIntervalInput, anime bool, drama bool) (bool, error)
 	RecordAnimeEpisodes(ctx context.Context, input model.RecordAnimeEpisodesInput) (bool, error)
 	RecordAnimeEpisodesNow(ctx context.Context, input model.RecordAnimeEpisodesInput) (*model.AnimeManualRecordResult, error)
 	RefreshAnimeWishlist(ctx context.Context, force bool) (bool, error)
@@ -6916,7 +6916,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.ReportAnimePlayback(childComplexity, args["serviceId"].(*string), args["recordingId"].(*string), args["intervals"].([]*model.PlaybackIntervalInput), args["anime"].(bool), args["drama"].(bool)), true
+		return e.ComplexityRoot.Mutation.ReportAnimePlayback(childComplexity, args["serviceId"].(*string), args["recordingId"].(*string), args["libraryFileId"].(*string), args["intervals"].([]*model.PlaybackIntervalInput), args["anime"].(bool), args["drama"].(bool)), true
 	case "Mutation.resetRecordingFailureCounts":
 		if e.ComplexityRoot.Mutation.ResetRecordingFailureCounts == nil {
 			break
@@ -13158,7 +13158,9 @@ extend type Mutation {
   "ログイン中のユーザーの、見たアニメの記録の設定を変える (#927)。"
   updateAnimeRecordSettings(input: AnimeRecordSettingsInput!): AnimeRecordSettings!
   """
-  プレイヤーが実際に再生した区間を送る (#927)。ライブ視聴では serviceId を、録画の再生では recordingId を渡す。
+  プレイヤーが実際に再生した区間を送る (#927)。ライブ視聴では serviceId を、録画の再生では recordingId を、
+  ライブラリのファイルの再生では libraryFileId を渡す (#2930)。ライブラリのファイルは、ファイルの中の番組の放送時間で記録する。
+  ネットワークか番組を読めなかったファイルは、記録の対象にせず false を返す。
   区間は、番組ごとに重ねずにまとめるので、同じ区間を送り直しても、複数のタブから送っても、多く数えない。
   番組の長さのうち、決めた割合を見たら、結びついた話を記録する。TMDB の話に結びついたドラマの番組なら、見たドラマの話にする (#1652)。
   記録の対象でなければ (アニメの連携が無効か連携しておらず、TMDB との連携も無効) false を返す。
@@ -13167,6 +13169,7 @@ extend type Mutation {
   reportAnimePlayback(
     serviceId: ID
     recordingId: ID
+    libraryFileId: ID
     intervals: [PlaybackIntervalInput!]!
     anime: Boolean! = true
     drama: Boolean! = true
@@ -23514,30 +23517,38 @@ func (ec *executionContext) field_Mutation_reportAnimePlayback_args(ctx context.
 		return nil, err
 	}
 	args["recordingId"] = arg1
-	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "intervals",
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "libraryFileId",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOID2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["libraryFileId"] = arg2
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "intervals",
 		func(ctx context.Context, v any) ([]*model.PlaybackIntervalInput, error) {
 			return ec.unmarshalNPlaybackIntervalInput2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐPlaybackIntervalInputᚄ(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["intervals"] = arg2
-	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "anime",
+	args["intervals"] = arg3
+	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "anime",
 		func(ctx context.Context, v any) (bool, error) {
 			return ec.unmarshalNBoolean2bool(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["anime"] = arg3
-	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "drama",
+	args["anime"] = arg4
+	arg5, err := graphql.ProcessArgField(ctx, rawArgs, "drama",
 		func(ctx context.Context, v any) (bool, error) {
 			return ec.unmarshalNBoolean2bool(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["drama"] = arg4
+	args["drama"] = arg5
 	return args, nil
 }
 
@@ -39627,7 +39638,7 @@ func (ec *executionContext) _Mutation_reportAnimePlayback(ctx context.Context, f
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().ReportAnimePlayback(ctx, fc.Args["serviceId"].(*string), fc.Args["recordingId"].(*string), fc.Args["intervals"].([]*model.PlaybackIntervalInput), fc.Args["anime"].(bool), fc.Args["drama"].(bool))
+			return ec.Resolvers.Mutation().ReportAnimePlayback(ctx, fc.Args["serviceId"].(*string), fc.Args["recordingId"].(*string), fc.Args["libraryFileId"].(*string), fc.Args["intervals"].([]*model.PlaybackIntervalInput), fc.Args["anime"].(bool), fc.Args["drama"].(bool))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
