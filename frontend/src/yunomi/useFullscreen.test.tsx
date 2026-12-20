@@ -147,3 +147,37 @@ describe('useFullscreen の別のウィンドウ (#2812)', () => {
     expect(result.current.active).toBe(true);
   });
 });
+
+describe('useFullscreen の全画面の代わり (#2775)', () => {
+  test('全画面の API が使えなければ、ウィンドウいっぱいに広げ、もう一度押すか Esc で戻す', async () => {
+    const box = document.createElement('div');
+    box.style.cssText = 'color: red;';
+    const { result } = renderHook(() => useFullscreen({ current: box }));
+
+    await act(async () => result.current.toggle());
+    expect(result.current.active).toBe(true);
+    expect(box.style.position).toBe('fixed');
+
+    act(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+    expect(result.current.active).toBe(false);
+    expect(box.style.cssText).toBe('color: red;');
+
+    await act(async () => result.current.toggle());
+    await act(async () => result.current.toggle());
+    expect(result.current.active).toBe(false);
+    expect(box.style.position).toBe('');
+  });
+
+  test('全画面を拒まれたら、理由をコンソールに出し、ウィンドウいっぱいに広げる', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const box = document.createElement('div');
+    box.requestFullscreen = vi.fn(() => Promise.reject(new TypeError('not allowed')));
+    const { result } = renderHook(() => useFullscreen({ current: box }));
+
+    await act(async () => result.current.toggle());
+    expect(warn).toHaveBeenCalledOnce();
+    expect(result.current.active).toBe(true);
+    expect(box.style.position).toBe('fixed');
+    warn.mockRestore();
+  });
+});
