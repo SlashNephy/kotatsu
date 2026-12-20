@@ -94,7 +94,7 @@ import { usePlaybackReporter } from '../animeRecords/usePlaybackReporter';
 import { useLiveLag } from './useLiveLag';
 import { ProgramOverlay } from './ProgramOverlay';
 import { useProgramOsd } from './programOsd';
-import { neighborServices } from './channels';
+import { isTerrestrial, neighborServices, serviceByNumber } from './channels';
 import {
   loadRecentChannels,
   otherRecentChannels,
@@ -110,6 +110,7 @@ import {
   usePlayerPresence,
   usePlayerShell,
 } from './playerShell';
+import { useChannelNumberKeys } from './useChannelNumberKeys';
 import { useDataBroadcastFeature } from './useDataBroadcastFeature';
 import { useEventRelay } from './useEventRelay';
 import { useRefreshOnMissing } from './useRefreshOnMissing';
@@ -170,12 +171,13 @@ export type LiveData = {
     // timeshiftWhileWatching は、視聴している間だけタイムシフトで録るか (#1408)。
     readonly timeshiftWhileWatching: boolean;
   };
-  // services は、番組表と同じ並びのサービス。前と次の局と、データ放送の選局で移る先を探す (#493、#440)。
+  // services は、番組表と同じ並びのサービス。前と次の局と、データ放送の選局で移る先と、数字キーで選ぶ局を探す (#493、#440、#2923)。
   readonly services: readonly {
     readonly id: string;
     readonly name: string;
     readonly networkId: number;
     readonly serviceId: number;
+    readonly remoteControlKeyId?: number | null;
     readonly channelType: { readonly type: string };
   }[];
 };
@@ -676,6 +678,26 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   });
   // dataBroadcastEnabled は、データ放送を出しているかどうか。映像を覆うので、既定では出さない。
   const dataBroadcastEnabled = dataBroadcast.enabled;
+  // テレビのリモコンと同じく、数字キーで、同じ種別の局を番号で選ぶ (#2923)。地上波はリモコンのボタンの番号、BS と CS は 3 桁のサービスの番号。
+  // データ放送を出している間は、読み込んでいる途中も含めて、数字キーをデータ放送のリモコンの数字に譲る (#441)。
+  const currentService = data.services.find((candidate) => candidate.id === serviceId);
+  useChannelNumberKeys({
+    enabled: !mini && currentService !== undefined && !dataBroadcastEnabled,
+    terrestrial: isTerrestrial(currentService?.channelType.type ?? ''),
+    onInput: (digits) => showFlash(t('player.flash.channelNumber', { number: digits })),
+    onSelect: (number) => {
+      const target = serviceByNumber(data.services, serviceId, number);
+      if (target === null) {
+        showFlash(t('player.flash.channelNotFound', { number }));
+
+        return;
+      }
+      if (target.id !== serviceId) {
+        tune(target.id);
+      }
+    },
+    pipWindow: shell.pip.window,
+  });
   // commands は、この画面で今使える操作 (#809)。キー、OS のメディア操作、ほかの端末からの操作は、どれもここから呼ぶ。
   const commands: PlayerCommands = {
     ...shell.commands,

@@ -108,12 +108,13 @@ const liveQuery = graphql`
       # 視聴している間だけ録るなら、バッファができるのを待って読み直す (#1408)。
       timeshiftWhileWatching
     }
-    # OS のメディア操作の前と次で移る局と、データ放送の選局で移る先を検索する、番組表と同じ並びのサービス (#493、#440)。
+    # OS のメディア操作の前と次で移る局と、データ放送の選局で移る先と、数字キーで選ぶ局を検索する、番組表と同じ並びのサービス (#493、#440、#2923)。
     services {
       id
       name
       networkId
       serviceId
+      remoteControlKeyId
       channelType {
         type
       }

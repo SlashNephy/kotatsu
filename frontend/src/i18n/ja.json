@@ -1808,6 +1808,8 @@
       "volume": "音量 {{percent}}%",
       "brightness": "明るさ {{percent}}%",
       "muted": "ミュート",
+      "channelNumber": "選局 {{number}}",
+      "channelNotFound": "{{number}} の局はありません",
       "unmuted": "ミュートを解除",
       "seekBackward": "-10 秒",
       "seekForward": "+10 秒",
