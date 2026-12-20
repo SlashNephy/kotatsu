@@ -33,6 +33,7 @@ type Recording struct {
 	BroadcastStartedAt       *time.Time                     `json:"broadcastStartedAt,omitempty"`
 	BroadcastEndedAt         *time.Time                     `json:"broadcastEndedAt,omitempty"`
 	NotBroadcast             bool                           `json:"notBroadcast"`
+	ReplacedProgramName      *string                        `json:"replacedProgramName,omitempty"`
 	RecordedFrom             time.Time                      `json:"recordedFrom"`
 	RecordedUntil            *time.Time                     `json:"recordedUntil,omitempty"`
 	Tags                     []*Tag                         `json:"tags"`

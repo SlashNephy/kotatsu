@@ -1510,6 +1510,7 @@ type ComplexityRoot struct {
 		Protected                func(childComplexity int) int
 		RecordedFrom             func(childComplexity int) int
 		RecordedUntil            func(childComplexity int) int
+		ReplacedProgramName      func(childComplexity int) int
 		Rule                     func(childComplexity int) int
 		RuleName                 func(childComplexity int) int
 		ScrambleWarning          func(childComplexity int) int
@@ -9338,6 +9339,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Recording.RecordedUntil(childComplexity), true
+	case "Recording.replacedProgramName":
+		if e.ComplexityRoot.Recording.ReplacedProgramName == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Recording.ReplacedProgramName(childComplexity), true
 	case "Recording.rule":
 		if e.ComplexityRoot.Recording.Rule == nil {
 			break
@@ -16215,6 +16222,11 @@ type Recording implements Node {
   broadcastEndedAt: Time
   "予約した番組が、予定の時間に放送されなかったかどうか。録った TS は残す。遅れて始まるのを待った番組が延長の上限まで放送中にならなかったときは、前の番組の TS を残さず、録画は失敗になる (#1046)。"
   notBroadcast: Boolean!
+  """
+  予約した番組が放送の直前や放送中に別の番組に差し替わって、本来の番組が録画されなかったときの、本来の番組名 (#2908)。
+  予約を作ったときの番組名と、録画の番組名を、囲み文字と書き方の違いを除いて比較する。差し替わっていないか、分からなければ null。
+  """
+  replacedProgramName: String
   "録画中の録画の、書いているセグメントの様子 (#829)。mikan が 10 秒ごとに書く。録画中でないか、まだ書いていなければ null。"
   liveStats: RecordingLiveStats
   "実際に録画を始めた日時と、終えた日時。録画中なら終えた日時は null。"
@@ -20943,6 +20955,8 @@ func (ec *executionContext) childFields_Recording(ctx context.Context, field gra
 		return ec.fieldContext_Recording_broadcastEndedAt(ctx, field)
 	case "notBroadcast":
 		return ec.fieldContext_Recording_notBroadcast(ctx, field)
+	case "replacedProgramName":
+		return ec.fieldContext_Recording_replacedProgramName(ctx, field)
 	case "liveStats":
 		return ec.fieldContext_Recording_liveStats(ctx, field)
 	case "recordedFrom":
@@ -52769,6 +52783,29 @@ func (ec *executionContext) fieldContext_Recording_notBroadcast(_ context.Contex
 	return graphql.NewScalarFieldContext("Recording", field, false, false, "Boolean")
 }
 
+func (ec *executionContext) _Recording_replacedProgramName(ctx context.Context, field graphql.CollectedField, obj *model.Recording) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Recording_replacedProgramName(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ReplacedProgramName, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Recording_replacedProgramName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Recording", field, false, false, "String")
+}
+
 func (ec *executionContext) _Recording_liveStats(ctx context.Context, field graphql.CollectedField, obj *model.Recording) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -78901,6 +78938,11 @@ func (ec *executionContext) _Recording(ctx context.Context, sel ast.SelectionSet
 		case "notBroadcast":
 			out.Values[i] = ec._Recording_notBroadcast(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "replacedProgramName":
+			out.Values[i] = ec._Recording_replacedProgramName(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "liveStats":

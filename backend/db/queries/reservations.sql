@@ -6,11 +6,11 @@ WHERE service_id = @service_id AND event_id = @event_id;
 -- name: InsertProgramReservation :one
 -- 同じ番組の予約がすでにあれば何もしない。そのときは行を返さない。
 INSERT INTO reservations (
-  id, kind, service_id, event_id, start_at, end_at, name, description, extended, genres,
+  id, kind, service_id, event_id, start_at, end_at, name, reserved_name, description, extended, genres,
   enabled, follow_event_relay, settings, created_at, created_by, updated_at, updated_by
 )
 VALUES (
-  @id, 'program', @service_id, @event_id, @start_at, @end_at, @name, @description, @extended, @genres,
+  @id, 'program', @service_id, @event_id, @start_at, @end_at, @name, @name, @description, @extended, @genres,
   true, @follow_event_relay, @settings, @now, @created_by, @now, @created_by
 )
 ON CONFLICT (service_id, event_id) WHERE event_id IS NOT NULL DO NOTHING
@@ -54,10 +54,10 @@ DELETE FROM reservations WHERE id = @id;
 -- name: InsertRuleReservation :one
 -- ルール予約を、番組情報をコピーして作る。同じ番組の予約がすでにあれば何もせず、行を返さない。
 INSERT INTO reservations (
-  id, kind, service_id, event_id, start_at, end_at, name, description, extended, genres,
+  id, kind, service_id, event_id, start_at, end_at, name, reserved_name, description, extended, genres,
   enabled, follow_event_relay, settings, created_at, created_by, updated_at, updated_by
 )
-SELECT @id, 'rule', p.service_id, p.event_id, p.start_at, p.end_at, p.name, p.description, p.extended, p.genres,
+SELECT @id, 'rule', p.service_id, p.event_id, p.start_at, p.end_at, p.name, p.name, p.description, p.extended, p.genres,
   true, @follow_event_relay, '{}', @now, NULL, @now, NULL
 FROM programs p
 WHERE p.service_id = @service_id AND p.event_id = @event_id
