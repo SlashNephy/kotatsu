@@ -92,6 +92,14 @@ func TestAnimeRecordSettings(t *testing.T) {
 	assert.False(t, got.AnimeRecordSettings.Enabled, "the linking is disabled by default")
 	assert.Equal(t, 20, got.AnimeRecordSettings.ThresholdPercent)
 	assert.Equal(t, []string{codeConflict}, viewer.query(t, beginAnimeRecord, annict, nil), "cannot connect while the linking is disabled")
+	// その場で記録するときは、連携が無効なことを、記録済み (CONFLICT) と見分けられるよう FORBIDDEN で返す (#2920)。
+	const (
+		record     = `mutation($input: RecordAnimeEpisodesInput!) { recordAnimeEpisodes(input: $input) }`
+		recordNow  = `mutation($input: RecordAnimeEpisodesInput!) { recordAnimeEpisodesNow(input: $input) { destinations { destination } } }`
+		varTid     = "tid"
+		varEpisode = "episode"
+	)
+	assert.Equal(t, []string{codeForbidden}, viewer.query(t, recordNow, map[string]any{varInput: map[string]any{varTid: 6776, varEpisode: 1}}, nil))
 
 	require.Empty(t, admin.query(t, enableAnimeLinking, nil, nil))
 	assert.Equal(t, []string{codeConflict}, viewer.query(t, beginAnimeRecord, annict, nil), "cannot connect before the app is registered")
@@ -132,11 +140,6 @@ func TestAnimeRecordSettings(t *testing.T) {
 	assert.Equal(t, []string{codeBadUserInput}, viewer.query(t, report, map[string]any{"intervals": intervals}, nil), "a target is required")
 
 	// 手で記録するときは、番組、録画、作品のどれか 1 つを指し、連携していなければ NOT_FOUND を返す (#1232)。
-	const (
-		record     = `mutation($input: RecordAnimeEpisodesInput!) { recordAnimeEpisodes(input: $input) }`
-		varTid     = "tid"
-		varEpisode = "episode"
-	)
 	assert.Equal(t, []string{codeBadUserInput}, viewer.query(t, record, map[string]any{varInput: map[string]any{}}, nil), "a target is required")
 	assert.Equal(t, []string{codeBadUserInput}, viewer.query(t, record, map[string]any{varInput: map[string]any{
 		varTid: 6776, varEpisode: 1, "recording": graph.GlobalID("Recording", "0192f000-0000-7000-8000-000000000001"),
@@ -148,6 +151,8 @@ func TestAnimeRecordSettings(t *testing.T) {
 	}}, nil), "the title is at most 200 characters")
 	assert.Equal(t, []string{codeNotFound}, viewer.query(t, record, map[string]any{varInput: map[string]any{varTid: 6776, varEpisode: 1}}, nil),
 		"viewers can record, but not before connecting")
+	assert.Equal(t, []string{codeNotFound}, viewer.query(t, recordNow, map[string]any{varInput: map[string]any{varTid: 6776, varEpisode: 1}}, nil))
+	assert.Equal(t, []string{codeBadUserInput}, viewer.query(t, recordNow, map[string]any{varInput: map[string]any{}}, nil), "a target is required")
 }
 
 // TestAnimeImportToken は、管理者だけが作品 ID を取得するための Annict のトークンを設定でき、トークンを返さず、

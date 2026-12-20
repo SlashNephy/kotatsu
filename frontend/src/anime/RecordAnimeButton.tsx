@@ -1,19 +1,24 @@
-import { Button, Text } from '@mantine/core';
+import { Button, Stack, Text } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
 import { Check } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
 
+import { destinationNames, type AnimeRecordDestinationName } from '../animeRecords/destinations';
 import { graphQLErrorDetails } from '../relay/environment';
 import type {
   RecordAnimeButtonMutation,
+  RecordAnimeButtonMutation$data,
   RecordAnimeEpisodesInput,
 } from './__generated__/RecordAnimeButtonMutation.graphql';
 
-type Result = 'requested' | 'already' | 'notConnected' | 'failed';
+type Failure = 'already' | 'notConnected' | 'unavailable' | 'failed';
+
+type Destinations = RecordAnimeButtonMutation$data['recordAnimeEpisodesNow']['destinations'];
 
 // RecordAnimeButton は、見たアニメを、連携した Annict と AniList に手で記録するボタン (設計書 3.8、#1232)。
-// 記録はジョブで送るので、頼んだことだけを示し、結果は、自動の記録と同じく通知で伝える。視聴者も使える。
+// 押したらその場で記録先へ送り、記録先ごとの結果を出す (#2920)。その場で送れなかった話は、後で送り直して結果を通知する。視聴者も使える。
 export function RecordAnimeButton({
   input,
   label,
@@ -24,48 +29,116 @@ export function RecordAnimeButton({
   const { t } = useTranslation();
   const [record, recording] = useMutation<RecordAnimeButtonMutation>(graphql`
     mutation RecordAnimeButtonMutation($input: RecordAnimeEpisodesInput!) {
-      recordAnimeEpisodes(input: $input)
+      recordAnimeEpisodesNow(input: $input) {
+        destinations {
+          destination
+          recorded
+          failed
+          queued
+          reason
+        }
+      }
     }
   `);
-  const [result, setResult] = useState<Result | null>(null);
+  const [destinations, setDestinations] = useState<Destinations | null>(null);
+  const [failure, setFailure] = useState<Failure | null>(null);
   const onFailed = (error: unknown) => {
     const { code } = graphQLErrorDetails(error);
-    setResult(code === 'CONFLICT' ? 'already' : code === 'NOT_FOUND' ? 'notConnected' : 'failed');
+    setFailure(
+      code === 'CONFLICT'
+        ? 'already'
+        : code === 'NOT_FOUND'
+          ? 'notConnected'
+          : code === 'FORBIDDEN'
+            ? 'unavailable'
+            : 'failed',
+    );
   };
   const onClick = () => {
-    setResult(null);
+    // 前の結果は、記録し直した結果で置き換える。失敗したときに、前の結果と並べて出さない。
+    setFailure(null);
+    setDestinations(null);
     record({
       variables: { input },
-      onCompleted: (_, errors) => {
+      onCompleted: (response, errors) => {
         if (errors != null && errors.length > 0) {
           onFailed({ source: { errors } });
 
           return;
         }
-        setResult('requested');
+        const result = response.recordAnimeEpisodesNow.destinations;
+        setDestinations(result);
+        // 記録した話が進むと、視聴管理のカードは次の話のボタンに作り直すので、結果を画面の通知にも出す。
+        notifications.show({
+          message: (
+            <Stack gap={0}>
+              {result.map((d) => (
+                <DestinationResult key={d.destination} destination={d} />
+              ))}
+            </Stack>
+          ),
+          color: result.some((d) => d.failed > 0)
+            ? 'red'
+            : result.some((d) => d.queued > 0)
+              ? 'gray'
+              : 'teal',
+          role: result.some((d) => d.failed > 0) ? 'alert' : 'status',
+        });
       },
       onError: onFailed,
     });
   };
 
-  if (result === 'requested') {
+  // 記録できなかった話があれば、もう一度押して記録し直せるよう、ボタンを残す。
+  const retryable = destinations === null || destinations.some((d) => d.failed > 0);
+
+  return (
+    <>
+      {retryable && (
+        <Button size="compact-xs" variant="default" loading={recording} onClick={onClick}>
+          {label}
+        </Button>
+      )}
+      {destinations !== null && (
+        <Stack gap={0} role="status">
+          {destinations.map((d) => (
+            <DestinationResult key={d.destination} destination={d} />
+          ))}
+        </Stack>
+      )}
+      {failure !== null && (
+        <Text size="xs" c={failure === 'already' ? 'dimmed' : 'red'} role="alert">
+          {t(`anime.record.${failure}`)}
+        </Text>
+      )}
+    </>
+  );
+}
+
+// DestinationResult は、1 つの記録先の結果を出す。記録できなかった話があればその理由を、送り直す話があればそのことを、それ以外は記録したことを出す。
+function DestinationResult({ destination }: { destination: Destinations[number] }) {
+  const { t } = useTranslation();
+  const name =
+    destinationNames[destination.destination as AnimeRecordDestinationName] ??
+    destination.destination;
+  if (destination.failed > 0) {
     return (
-      <Text size="xs" c="teal" role="status">
-        <Check size={12} aria-hidden /> {t('anime.record.requested')}
+      <Text size="xs" c="red">
+        {t('anime.record.rejected', { destination: name, reason: destination.reason ?? '' })}
+      </Text>
+    );
+  }
+  if (destination.queued > 0) {
+    return (
+      <Text size="xs" c="dimmed">
+        {t('anime.record.queued', { destination: name })}
       </Text>
     );
   }
 
   return (
-    <>
-      <Button size="compact-xs" variant="default" loading={recording} onClick={onClick}>
-        {label}
-      </Button>
-      {result !== null && (
-        <Text size="xs" c={result === 'already' ? 'dimmed' : 'red'} role="alert">
-          {t(`anime.record.${result}`)}
-        </Text>
-      )}
-    </>
+    <Text size="xs" c="teal">
+      <Check size={12} aria-hidden /> {t('anime.record.recorded', { destination: name })}
+    </Text>
   );
 }

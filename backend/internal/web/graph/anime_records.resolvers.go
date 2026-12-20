@@ -139,6 +139,11 @@ func (r *mutationResolver) RecordAnimeEpisodes(ctx context.Context, input model.
 	return r.recordAnimeEpisodes(ctx, &input)
 }
 
+// RecordAnimeEpisodesNow is the resolver for the recordAnimeEpisodesNow field.
+func (r *mutationResolver) RecordAnimeEpisodesNow(ctx context.Context, input model.RecordAnimeEpisodesInput) (*model.AnimeManualRecordResult, error) {
+	return r.recordAnimeEpisodesNow(ctx, &input)
+}
+
 // AnimeRecordApps is the resolver for the animeRecordApps field.
 func (r *queryResolver) AnimeRecordApps(ctx context.Context) ([]*model.AnimeRecordApp, error) {
 	if err := administer(ctx); err != nil {

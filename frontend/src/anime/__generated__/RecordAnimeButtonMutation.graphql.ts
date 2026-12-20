@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<5d20360c48f37df4be1d484820030a0f>>
- * @relayHash 2fa4e33460d6a4d47a28f8a819901629
+ * @generated SignedSource<<6d68afa6bd46f8425983dfef2c9451da>>
+ * @relayHash 5340d7bd4de3335e8a9ae9e9d3098f7a
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 2749e0c891b8c9a42ba8dbefc7edb0be0ff089325b20fffed2a85b4aedbc9068
+// @relayRequestID cae65ba8186b0b3dfa2989467b5c89013f4327e8a12ca99315d61a6bf7990cf4
 
 import { ConcreteRequest } from 'relay-runtime';
 export type RecordAnimeEpisodesInput = {
@@ -22,7 +22,15 @@ export type RecordAnimeButtonMutation$variables = {
   input: RecordAnimeEpisodesInput;
 };
 export type RecordAnimeButtonMutation$data = {
-  readonly recordAnimeEpisodes: boolean;
+  readonly recordAnimeEpisodesNow: {
+    readonly destinations: ReadonlyArray<{
+      readonly destination: string;
+      readonly failed: number;
+      readonly queued: number;
+      readonly reason: string | null | undefined;
+      readonly recorded: number;
+    }>;
+  };
 };
 export type RecordAnimeButtonMutation = {
   response: RecordAnimeButtonMutation$data;
@@ -47,8 +55,58 @@ v1 = [
         "variableName": "input"
       }
     ],
-    "kind": "ScalarField",
-    "name": "recordAnimeEpisodes",
+    "concreteType": "AnimeManualRecordResult",
+    "kind": "LinkedField",
+    "name": "recordAnimeEpisodesNow",
+    "plural": false,
+    "selections": [
+      {
+        "alias": null,
+        "args": null,
+        "concreteType": "AnimeManualRecordDestination",
+        "kind": "LinkedField",
+        "name": "destinations",
+        "plural": true,
+        "selections": [
+          {
+            "alias": null,
+            "args": null,
+            "kind": "ScalarField",
+            "name": "destination",
+            "storageKey": null
+          },
+          {
+            "alias": null,
+            "args": null,
+            "kind": "ScalarField",
+            "name": "recorded",
+            "storageKey": null
+          },
+          {
+            "alias": null,
+            "args": null,
+            "kind": "ScalarField",
+            "name": "failed",
+            "storageKey": null
+          },
+          {
+            "alias": null,
+            "args": null,
+            "kind": "ScalarField",
+            "name": "queued",
+            "storageKey": null
+          },
+          {
+            "alias": null,
+            "args": null,
+            "kind": "ScalarField",
+            "name": "reason",
+            "storageKey": null
+          }
+        ],
+        "storageKey": null
+      }
+    ],
     "storageKey": null
   }
 ];
@@ -70,7 +128,7 @@ return {
     "selections": (v1/*:: as any*/)
   },
   "params": {
-    "id": "2749e0c891b8c9a42ba8dbefc7edb0be0ff089325b20fffed2a85b4aedbc9068",
+    "id": "cae65ba8186b0b3dfa2989467b5c89013f4327e8a12ca99315d61a6bf7990cf4",
     "metadata": {},
     "name": "RecordAnimeButtonMutation",
     "operationKind": "mutation",
@@ -79,6 +137,6 @@ return {
 };
 })();
 
-(node as any).hash = "34932c58dfc3c3fc9d2af8cd8e91c1c1";
+(node as any).hash = "b7d8f0f583afb68f5163528093f899ca";
 
 export default node;

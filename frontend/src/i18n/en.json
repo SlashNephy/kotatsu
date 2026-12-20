@@ -3096,7 +3096,11 @@
       "requested": "Requested. You will be notified of the result",
       "already": "Already recorded",
       "notConnected": "You have not connected Annict or AniList",
-      "failed": "Could not request the record"
+      "unavailable": "An administrator has disabled the connection to the record services",
+      "failed": "Could not record",
+      "recorded": "Recorded on {{destination}}",
+      "rejected": "Could not record on {{destination}} ({{reason}})",
+      "queued": "Not sent to {{destination}} yet. It will be sent again, and you will be notified of the result"
     },
     "streaming": {
       "search": "Find on streaming",

@@ -365,46 +365,122 @@ func AddPlayed(
 func (s *Service) insertRecords(
 	ctx context.Context, tx pgx.Tx, inserter Inserter, userID uuid.UUID, p *program, connections []*Connection,
 ) (bool, error) {
-	q := sqlc.New(tx)
-	now := s.clock.Now()
-	jobs := []river.InsertManyParams{}
+	batches, err := s.insertRecordBatches(ctx, tx, inserter, userID, p, connections, &recordInsertOptions{ScheduledAt: time.Time{}, RetryFailed: false})
+	if err != nil {
+		return false, err
+	}
+
+	return len(batches) > 0, nil
+}
+
+// recordInsertOptions は、記録の行とジョブの作り方。
+type recordInsertOptions struct {
+	// ScheduledAt は、ジョブを始める日時。ゼロなら、すぐに始める。
+	ScheduledAt time.Time
+	// RetryFailed は、記録できなかった (failed の) 行を、もう一度送る行 (pending) に戻すかどうか。手で記録し直すときに使う。
+	RetryFailed bool
+}
+
+// recordBatch は、1 つの記録先に作った記録の行と、入れたジョブ。
+type recordBatch struct {
+	args RecordArgs
+	// ids は、この呼び出しで作ったか、送り直す行に戻した記録の ID。
+	ids []uuid.UUID
+	// duplicate は、同じ番組と記録先のジョブが既にあり、新しいジョブを入れなかったかどうか。そのジョブが、作った行も送る。
+	duplicate bool
+	// jobID は、入れたジョブの ID。分からなければ 0。
+	jobID int64
+}
+
+// insertRecordBatches は、insertRecords と同じく行を作ってジョブを入れ、記録先ごとに、作った行とジョブを返す。
+func (s *Service) insertRecordBatches(
+	ctx context.Context, tx pgx.Tx, inserter Inserter, userID uuid.UUID, p *program, connections []*Connection, opts *recordInsertOptions,
+) ([]*recordBatch, error) {
+	batches := []*recordBatch{}
 	for _, connection := range connections {
-		var inserted int64
-		for _, episode := range p.episodes {
-			if episode.TID == nil {
-				continue
-			}
-			for _, number := range episodeNumbers(episode.Episode) {
-				n, err := q.InsertAnimeRecord(ctx, sqlc.InsertAnimeRecordParams{
-					ID: id.New(), UserID: userID, ServiceID: p.serviceID, StartAt: p.startAt, Destination: connection.Destination,
-					SyobocalTid: *episode.TID, EpisodeNumber: number, Subtitle: episode.Subtitle, IsFirst: episode.First, IsLast: episode.Last,
-					ProgramName: p.name, Now: now,
-				})
-				if err != nil {
-					return false, fmt.Errorf("failed to insert the anime record: %w", err)
-				}
-				inserted += n
-			}
+		ids, err := s.insertRecordRows(ctx, tx, userID, p, connection.Destination, opts.RetryFailed)
+		if err != nil {
+			return nil, err
 		}
-		if inserted > 0 {
-			jobs = append(jobs, river.InsertManyParams{
-				Args:       RecordArgs{UserID: userID, ServiceID: p.serviceID, StartAt: p.startAt, Destination: connection.Destination},
-				InsertOpts: nil,
+		if len(ids) > 0 {
+			batches = append(batches, &recordBatch{
+				args: RecordArgs{UserID: userID, ServiceID: p.serviceID, StartAt: p.startAt, Destination: connection.Destination},
+				ids:  ids, duplicate: false, jobID: 0,
 			})
 		}
 	}
-	if len(jobs) == 0 {
-		return false, nil
+	if len(batches) == 0 {
+		return batches, nil
 	}
 	// ジョブを入れられないまま記録の行だけを残すと、送られないまま、次の報告でも作り直されない。行ごと取り消す。
 	if inserter == nil {
-		return false, errNoInserter
+		return nil, errNoInserter
 	}
-	if _, err := inserter.InsertManyTx(ctx, tx, jobs); err != nil {
-		return false, fmt.Errorf("failed to enqueue the anime record: %w", err)
+	jobs := make([]river.InsertManyParams, 0, len(batches))
+	for _, batch := range batches {
+		insertOpts := batch.args.InsertOpts()
+		insertOpts.ScheduledAt = opts.ScheduledAt
+		jobs = append(jobs, river.InsertManyParams{Args: batch.args, InsertOpts: &insertOpts})
+	}
+	results, err := inserter.InsertManyTx(ctx, tx, jobs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to enqueue the anime record: %w", err)
+	}
+	for i, result := range results {
+		if i >= len(batches) || result == nil {
+			continue
+		}
+		batches[i].duplicate = result.UniqueSkippedAsDuplicate
+		if !result.UniqueSkippedAsDuplicate && result.Job != nil {
+			batches[i].jobID = result.Job.ID
+		}
 	}
 
-	return true, nil
+	return batches, nil
+}
+
+// insertRecordRows は、番組 p の話を、記録先 destination に記録する行を作り、作った行の ID を返す。
+// retryFailed なら、記録できなかった行を、もう一度送る行に戻し、その ID も返す。
+func (s *Service) insertRecordRows(
+	ctx context.Context, tx pgx.Tx, userID uuid.UUID, p *program, destination string, retryFailed bool,
+) ([]uuid.UUID, error) {
+	q := sqlc.New(tx)
+	now := s.clock.Now()
+	ids := []uuid.UUID{}
+	for _, episode := range p.episodes {
+		if episode.TID == nil {
+			continue
+		}
+		for _, number := range episodeNumbers(episode.Episode) {
+			rowID := id.New()
+			n, err := q.InsertAnimeRecord(ctx, sqlc.InsertAnimeRecordParams{
+				ID: rowID, UserID: userID, ServiceID: p.serviceID, StartAt: p.startAt, Destination: destination,
+				SyobocalTid: *episode.TID, EpisodeNumber: number, Subtitle: episode.Subtitle, IsFirst: episode.First, IsLast: episode.Last,
+				ProgramName: p.name, Now: now,
+			})
+			if err != nil {
+				return nil, fmt.Errorf("failed to insert the anime record: %w", err)
+			}
+			if n > 0 {
+				ids = append(ids, rowID)
+
+				continue
+			}
+			if !retryFailed {
+				continue
+			}
+			retried, err := q.RetryFailedAnimeRecord(ctx, sqlc.RetryFailedAnimeRecordParams{
+				Now: now, UserID: userID, ServiceID: p.serviceID, StartAt: p.startAt, Destination: destination,
+				SyobocalTid: *episode.TID, EpisodeNumber: number,
+			})
+			if err != nil {
+				return nil, fmt.Errorf("failed to retry the anime record: %w", err)
+			}
+			ids = append(ids, retried...)
+		}
+	}
+
+	return ids, nil
 }
 
 // episodeNumbers は、結びついた話の話数を、1 話ずつに分けて返す。話数のない放送は、話数のない 1 つにする。

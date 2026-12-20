@@ -295,6 +295,28 @@ type AnimeLibraryWork struct {
 	RecentMaxEpisode *float64 `json:"recentMaxEpisode,omitempty"`
 }
 
+// 1 つの記録先に、手で記録した話を送った結果。
+type AnimeManualRecordDestination struct {
+	// 記録先の名前 (annict、anilist)。
+	Destination string `json:"destination"`
+	// 記録できた話の数。
+	Recorded int `json:"recorded"`
+	// 記録できなかった話の数。送り直しても記録できないもの (話が記録先にない、連携が使えないなど)。
+	Failed int `json:"failed"`
+	// その場で送れず、ジョブで送り直す話の数。結果は通知する。
+	Queued int `json:"queued"`
+	// 最初に記録した作品かエピソードのページ。なければ null。
+	URL *string `json:"url,omitempty"`
+	// 最初に記録できなかった理由。なければ null。
+	Reason *string `json:"reason,omitempty"`
+}
+
+// 手で記録した話を、その場で送った結果 (#2920)。
+type AnimeManualRecordResult struct {
+	// 記録先ごとの結果。この操作で記録の行を作った記録先だけを並べる。
+	Destinations []*AnimeManualRecordDestination `json:"destinations"`
+}
+
 // 管理者が記録先に登録したアプリ (#927)。クライアントシークレットは返さない。
 type AnimeRecordApp struct {
 	Destination AnimeRecordDestination `json:"destination"`

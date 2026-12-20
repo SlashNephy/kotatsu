@@ -256,6 +256,9 @@ func (s *Service) prepare(ctx context.Context, db sqlc.DBTX, args *RecordArgs) (
 	return token, err
 }
 
+// errFinish は、送った結果を記録の行に書けなかったことを表す。送り直しても直らないので、手で記録するときは利用者に返す。
+var errFinish = errors.New("failed to finish the anime record")
+
 // finish は、記録 row を state にし、結果を outcome に足す。
 func (s *Service) finish(ctx context.Context, db sqlc.DBTX, row *sqlc.AnimeRecord, state string, url *string, cause error, outcome *recordOutcome) error {
 	var reason *string
@@ -263,7 +266,7 @@ func (s *Service) finish(ctx context.Context, db sqlc.DBTX, row *sqlc.AnimeRecor
 		reason = new(failureReason(cause))
 	}
 	if err := sqlc.New(db).FinishAnimeRecord(ctx, sqlc.FinishAnimeRecordParams{State: state, URL: url, Error: reason, Now: s.clock.Now(), ID: row.ID}); err != nil {
-		return fmt.Errorf("failed to finish the anime record: %w", err)
+		return fmt.Errorf("%w: %w", errFinish, err)
 	}
 	if state == stateRecorded {
 		outcome.recorded = append(outcome.recorded, row)

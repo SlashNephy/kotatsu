@@ -498,6 +498,60 @@ func (q *Queries) PruneAnimeWatchProgress(ctx context.Context, before time.Time)
 	return result.RowsAffected(), nil
 }
 
+const retryFailedAnimeRecord = `-- name: RetryFailedAnimeRecord :many
+UPDATE anime_records f SET state = 'pending', url = NULL, error = NULL, updated_at = $1
+WHERE f.user_id = $2 AND f.service_id = $3 AND f.start_at = $4 AND f.destination = $5
+  AND f.syobocal_tid = $6 AND f.episode_number IS NOT DISTINCT FROM $7::double precision
+  AND f.state = 'failed'
+  -- InsertAnimeRecord と同じく、番組によらず手で記録した同じ話が記録済みか送る途中なら、戻さない。
+  AND NOT EXISTS (
+    SELECT 1 FROM anime_records r
+    WHERE r.user_id = $2 AND r.destination = $5 AND r.syobocal_tid = $6
+      AND r.episode_number IS NOT DISTINCT FROM $7::double precision AND r.state <> 'failed'
+      AND (r.service_id = 0 OR $3::bigint = 0)
+  )
+RETURNING f.id
+`
+
+type RetryFailedAnimeRecordParams struct {
+	Now           time.Time
+	UserID        uuid.UUID
+	ServiceID     int64
+	StartAt       time.Time
+	Destination   string
+	SyobocalTid   int32
+	EpisodeNumber *float64
+}
+
+// 記録できなかった (failed の) 同じユーザー、番組、話、記録先の記録を、もう一度送る記録 (pending) に戻す。手で記録し直すときに使う (#2920)。
+func (q *Queries) RetryFailedAnimeRecord(ctx context.Context, arg RetryFailedAnimeRecordParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, retryFailedAnimeRecord,
+		arg.Now,
+		arg.UserID,
+		arg.ServiceID,
+		arg.StartAt,
+		arg.Destination,
+		arg.SyobocalTid,
+		arg.EpisodeNumber,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const takeAnimeRecordAuthorization = `-- name: TakeAnimeRecordAuthorization :one
 DELETE FROM anime_record_authorizations WHERE state_hash = $1 AND expires_at > $2
 RETURNING id, state_hash, session_id, user_id, destination, code_verifier, redirect_uri, created_at, expires_at
