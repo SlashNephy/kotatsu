@@ -47,7 +47,8 @@ else
     # ただし、画面が送る GraphQL の操作 (Relay の生成物) は、Go のテストで深さと複雑度の上限に収まるかを確認する (#2368)。
     case "$file" in
       frontend/src/__generated__/* | frontend/src/*/__generated__/*) go=true ;;
-      frontend/* | deploy/* | .github/*) ;;
+      # 画面の環境 (frontend/mise.<環境>.toml) のロックファイルは、ルートにまとめて置く ([monorepo] lockfile = true)。
+      frontend/* | deploy/* | .github/* | mise.mpeg2toh264.lock | mise.demo-stream.lock | mise.wasm-decode-bench.lock) ;;
       *) go=true ;;
     esac
 
@@ -56,7 +57,7 @@ else
       frontend/package.json | frontend/pnpm-lock.yaml | frontend/pnpm-workspace.yaml | frontend/patches/* | frontend/zxcvbn/* | frontend/schema.graphql | frontend/public/icons/* | frontend/mise.toml) generate=true ;;
       # クエリの ID と本文の対応表は、Go の生成ではなく、画面のジョブで作り直して確認する (#2862)。
       backend/internal/web/graph/persisted/*.json) ;;
-      frontend/* | deploy/* | .github/*) ;;
+      frontend/* | deploy/* | .github/* | mise.mpeg2toh264.lock | mise.demo-stream.lock | mise.wasm-decode-bench.lock) ;;
       *) generate=true ;;
     esac
 
@@ -77,12 +78,12 @@ else
 
     # mpeg2toh264 のプレイヤーのビルド。
     case "$file" in
-      frontend/vendor/mpeg2toh264/* | frontend/public/mpeg2toh264/* | frontend/scripts/build-mpeg2toh264.sh | frontend/mise.mpeg2toh264.toml | frontend/mise.mpeg2toh264.lock) mpeg2toh264=true ;;
+      frontend/vendor/mpeg2toh264/* | frontend/public/mpeg2toh264/* | frontend/scripts/build-mpeg2toh264.sh | frontend/mise.mpeg2toh264.toml | mise.mpeg2toh264.lock) mpeg2toh264=true ;;
     esac
 
     # ブラウザ内でデコードする経路の MPEG-2 のデコーダのテストとビルド。
     case "$file" in
-      frontend/vendor/mpeg2-decoder/* | frontend/public/mpeg2-decoder/* | frontend/scripts/build-mpeg2-decoder.sh | frontend/mise.toml | frontend/mise.mpeg2toh264.toml | frontend/mise.mpeg2toh264.lock) mpeg2_decoder=true ;;
+      frontend/vendor/mpeg2-decoder/* | frontend/public/mpeg2-decoder/* | frontend/scripts/build-mpeg2-decoder.sh | frontend/mise.toml | frontend/mise.mpeg2toh264.toml | mise.mpeg2toh264.lock) mpeg2_decoder=true ;;
     esac
 
     # ブラウザ内でデコードする経路の WASM の FFmpeg のビルド。
