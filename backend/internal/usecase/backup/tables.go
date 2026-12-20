@@ -100,6 +100,8 @@ func includedTables() []string {
 		"program_anime_episodes",
 		"recording_anime_matches",
 		"recording_anime_episodes",
+		"library_anime_matches",
+		"library_anime_episodes",
 		"anime_record_apps",
 		"anime_import_tokens",
 		"annict_works",
