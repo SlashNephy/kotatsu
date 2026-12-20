@@ -42,6 +42,7 @@ import {
 } from '../../yunomi/superResolution';
 import { useVideoDecoder, videoDecoders } from '../../yunomi/videoDecoder';
 import { useHDRDisplay, useHDROutput } from '../../yunomi/hdr';
+import { useMuteOtherTabs } from '../../yunomi/exclusiveAudio';
 import { hdrOutputSupported } from '../../yunomi/hdrDrawing';
 
 // captionBackgrounds は、字幕の背景の選択肢 (#491)。broadcast は放送の指定どおり、ほかは黒の不透明度。
@@ -106,6 +107,7 @@ function PlayerSettings() {
   const [superResolutionStrength, setSuperResolutionStrength] = useSuperResolutionStrength();
   const [superResolutionMethod, setSuperResolutionMethod] = useSuperResolutionMethod();
   const [hdrOutput, setHDROutput] = useHDROutput();
+  const [muteOtherTabs, setMuteOtherTabs] = useMuteOtherTabs();
   const [videoDecoder, setVideoDecoder] = useVideoDecoder();
   // 擬似 HDR (#1656) は、WebGL の HDR の出力を持つブラウザでしか描けないので、持たなければ切り替えさせない。
   const [hdrOutputAvailable] = useState(hdrOutputSupported);
@@ -433,6 +435,13 @@ function PlayerSettings() {
             description={t('settings.account.miniPlayerHelp')}
             checked={miniPlayer}
             onChange={(event) => deviceSave(setMiniPlayer)(event.currentTarget.checked)}
+          />
+          {/* 同じ端末のタブどうしの話なので、端末ごとに保存する (#2924)。 */}
+          <Switch
+            label={t('settings.account.muteOtherTabs')}
+            description={t('settings.account.muteOtherTabsHelp')}
+            checked={muteOtherTabs}
+            onChange={(event) => deviceSave(setMuteOtherTabs)(event.currentTarget.checked)}
           />
           {autoPictureInPictureAvailable && (
             <Switch

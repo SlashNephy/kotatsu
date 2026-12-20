@@ -52,6 +52,7 @@ import { type SlideSeekOptions, useSlideSeek } from './useSlideSeek';
 import { useSwipeGestures } from './useSwipeGestures';
 import { useAutoplayBlocked } from './useAutoplayBlocked';
 import { useVideoLoading } from './useVideoLoading';
+import { useExclusiveAudio, useMuteOtherTabs } from './exclusiveAudio';
 import { useVideoState, type VideoState } from './useVideoState';
 import { useVisible } from './useVisible';
 import { useWakeLock } from './useWakeLock';
@@ -148,6 +149,14 @@ export function usePlayerShell(): PlayerShell {
   const [crop, setCrop] = useState<Crop>(noCrop);
   const shownCrop = useScreenCrop(crop, fullscreen.active);
   const [flash, showFlash] = usePlayerFlash();
+  // 同じブラウザのほかのタブで再生を始めたら、このプレイヤーを消音する (#2924)。
+  const [muteOtherTabs] = useMuteOtherTabs();
+  useExclusiveAudio({
+    media,
+    enabled: muteOtherTabs,
+    setMutedQuietly: videoState.setMutedQuietly,
+    onMuted: () => showFlash(t('player.flash.mutedByOtherTab')),
+  });
 
   const togglePlay = () => {
     const current = mediaRef.current;

@@ -576,7 +576,9 @@
       "revokedOthers_one": "Logged out {{count}} device",
       "revokedOthers_other": "Logged out {{count}} devices",
       "miniPlayer": "Keep playing in a mini player when you leave the page",
-      "miniPlayerHelp": "When you move to another page while playing, playback continues in a small player at the bottom right. If playback is paused, the player closes"
+      "miniPlayerHelp": "When you move to another page while playing, playback continues in a small player at the bottom right. If playback is paused, the player closes",
+      "muteOtherTabs": "Mute players in other tabs",
+      "muteOtherTabsHelp": "When players are open in several tabs or windows of this browser, only the player that started playing or was unmuted last plays sound, and the others are muted. Unmute a muted player or start playing it again to make it play sound"
     },
     "password": {
       "title": "Change password",
@@ -1880,6 +1882,7 @@
       "brightness": "Brightness {{percent}}%",
       "muted": "Muted",
       "channelNumber": "Channel {{number}}",
+      "mutedByOtherTab": "Muted because another tab started playing",
       "channelNotFound": "No channel {{number}}",
       "unmuted": "Unmuted",
       "seekBackward": "-10 s",
