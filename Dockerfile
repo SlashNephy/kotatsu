@@ -342,8 +342,9 @@ ENV MISE_AUTO_INSTALL="false"
 ENV pnpm_config_store_dir="/src/frontend/node_modules/.pnpm-store"
 WORKDIR /src
 # 開発に使うツールだけを、イメージに入れておく。
+# ロックファイルは、backend/ のツールの分もルートにまとめている ([monorepo] lockfile = true)。
 COPY --chown=${UID}:${GID} mise.toml mise.lock mise.dev.toml mise.dev.lock ./
-COPY --chown=${UID}:${GID} backend/mise.toml backend/mise.lock backend/mise.dev.toml ./backend/
+COPY --chown=${UID}:${GID} backend/mise.toml backend/mise.dev.toml ./backend/
 # mise install は、そのディレクトリの config root のツールだけを入れるので、backend/ のツールは backend/ で入れる。
 RUN mise install go node pnpm watchexec && mise -C backend install golangci-lint sqlc
 ENTRYPOINT ["mise"]
