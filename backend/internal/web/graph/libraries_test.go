@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
@@ -702,4 +703,57 @@ func collapseRecordedRange(t *testing.T, dataDir string) {
 		return root.WriteFile(path, data, 0o600)
 	}))
 	require.Equal(t, 1, found)
+}
+
+// TestLibraryFileCapture は、ライブラリのファイルで撮ったキャプチャが、撮ったファイルが今も同じときだけ current を返すことを確認する (#2931)。
+func TestLibraryFileCapture(t *testing.T) {
+	t.Parallel()
+
+	f, parts := newLibraryFixture(t)
+	info, err := os.Stat(filepath.Join(parts.dir, filepath.FromSlash(episodePath)))
+	require.NoError(t, err)
+	ref := filelib.Ref{Library: animeLibrary, Path: episodePath}
+	fileID := filelib.FileID(ref, info.Size(), info.ModTime())
+	captureOf := func(id, library, path, file string) {
+		t.Helper()
+		_, err := f.pool.Exec(t.Context(), `INSERT INTO captures (id, user_id, position_ms, service_name, service_name_normalized,
+			program_name_normalized, broadcast_at, taken_at, size, created_at, library_name, library_path, library_file_id)
+			VALUES ($1, $2, 90000, 'こたつテスト1', 'こたつテスト1', '', $6, $6, 1, $6, $3, $4, $5)`, id, f.userID, library, path, file, time.Now())
+		require.NoError(t, err)
+	}
+	captureOf("0192f000-0000-7000-8000-000000000001", animeLibrary, episodePath, fileID)
+	captureOf("0192f000-0000-7000-8000-000000000002", animeLibrary, episodePath, "changed-file")
+	captureOf("0192f000-0000-7000-8000-000000000003", animeLibrary, "show/missing.ts", fileID)
+
+	const query = `{ captures(first: 10) { edges { node { id position libraryFile { library path current } } } } }`
+	var got struct {
+		Captures struct {
+			Edges []struct {
+				Node struct {
+					ID          string   `json:"id"`
+					Position    *float64 `json:"position"`
+					LibraryFile *struct {
+						Library string `json:"library"`
+						Path    string `json:"path"`
+						Current bool   `json:"current"`
+					} `json:"libraryFile"`
+				} `json:"node"`
+			} `json:"edges"`
+		} `json:"captures"`
+	}
+	require.Empty(t, f.query(t, query, nil, &got))
+	current := map[string]bool{}
+	for _, edge := range got.Captures.Edges {
+		require.NotNil(t, edge.Node.LibraryFile)
+		require.NotNil(t, edge.Node.Position)
+		assert.InDelta(t, 90, *edge.Node.Position, 1e-9)
+		assert.Equal(t, animeLibrary, edge.Node.LibraryFile.Library)
+		current[edge.Node.ID] = edge.Node.LibraryFile.Current
+	}
+	assert.Equal(t, map[string]bool{
+		graph.CaptureID(uuid.MustParse("0192f000-0000-7000-8000-000000000001")): true,
+		// 撮った後にファイルを書き換えたか、消したものは、撮った場面へは移れない。
+		graph.CaptureID(uuid.MustParse("0192f000-0000-7000-8000-000000000002")): false,
+		graph.CaptureID(uuid.MustParse("0192f000-0000-7000-8000-000000000003")): false,
+	}, current)
 }

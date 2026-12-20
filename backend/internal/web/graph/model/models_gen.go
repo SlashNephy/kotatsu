@@ -692,8 +692,10 @@ type Capture struct {
 	Caption *string `json:"caption,omitempty"`
 	// 録画で撮ったときの録画の ID。ライブとタイムシフトで撮ったもの、撮った後に録画を消したものは null。
 	RecordingID *string `json:"recordingId,omitempty"`
-	// 録画で撮ったときの、録画の始まりからの再生位置 (秒)。録画でなければ null。
+	// 録画で撮ったときの、録画の始まりからの再生位置 (秒)。ライブラリのファイルで撮ったときは、ファイルの再生の 0 秒からの位置。どちらでもなければ null。
 	Position *float64 `json:"position,omitempty"`
+	// ライブラリのファイルで撮ったときのファイル (#2931)。ほかで撮ったものは null。
+	LibraryFile *CaptureLibraryFile `json:"libraryFile,omitempty"`
 	// 撮った場面の放送時刻。
 	BroadcastAt time.Time `json:"broadcastAt"`
 	// 撮った時刻 (撮った端末の時計)。

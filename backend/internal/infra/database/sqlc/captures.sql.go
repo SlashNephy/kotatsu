@@ -13,7 +13,7 @@ import (
 )
 
 const deleteCapture = `-- name: DeleteCapture :one
-DELETE FROM captures WHERE id = $1 AND user_id = $2 RETURNING id, user_id, recording_id, position_ms, service_name, program_name, service_name_normalized, program_name_normalized, caption, caption_normalized, broadcast_at, taken_at, size, created_at
+DELETE FROM captures WHERE id = $1 AND user_id = $2 RETURNING id, user_id, recording_id, position_ms, library_name, library_path, library_file_id, service_name, program_name, service_name_normalized, program_name_normalized, caption, caption_normalized, broadcast_at, taken_at, size, created_at
 `
 
 type DeleteCaptureParams struct {
@@ -30,6 +30,9 @@ func (q *Queries) DeleteCapture(ctx context.Context, arg DeleteCaptureParams) (C
 		&i.UserID,
 		&i.RecordingID,
 		&i.PositionMs,
+		&i.LibraryName,
+		&i.LibraryPath,
+		&i.LibraryFileID,
 		&i.ServiceName,
 		&i.ProgramName,
 		&i.ServiceNameNormalized,
@@ -45,7 +48,7 @@ func (q *Queries) DeleteCapture(ctx context.Context, arg DeleteCaptureParams) (C
 }
 
 const getCapture = `-- name: GetCapture :one
-SELECT id, user_id, recording_id, position_ms, service_name, program_name, service_name_normalized, program_name_normalized, caption, caption_normalized, broadcast_at, taken_at, size, created_at FROM captures WHERE id = $1 AND user_id = $2
+SELECT id, user_id, recording_id, position_ms, library_name, library_path, library_file_id, service_name, program_name, service_name_normalized, program_name_normalized, caption, caption_normalized, broadcast_at, taken_at, size, created_at FROM captures WHERE id = $1 AND user_id = $2
 `
 
 type GetCaptureParams struct {
@@ -62,6 +65,9 @@ func (q *Queries) GetCapture(ctx context.Context, arg GetCaptureParams) (Capture
 		&i.UserID,
 		&i.RecordingID,
 		&i.PositionMs,
+		&i.LibraryName,
+		&i.LibraryPath,
+		&i.LibraryFileID,
 		&i.ServiceName,
 		&i.ProgramName,
 		&i.ServiceNameNormalized,
@@ -79,19 +85,22 @@ func (q *Queries) GetCapture(ctx context.Context, arg GetCaptureParams) (Capture
 const insertCapture = `-- name: InsertCapture :one
 INSERT INTO captures (
   id, user_id, recording_id, position_ms, service_name, program_name, service_name_normalized, program_name_normalized,
-  caption, caption_normalized, broadcast_at, taken_at, size, created_at
+  caption, caption_normalized, broadcast_at, taken_at, size, created_at, library_name, library_path, library_file_id
 )
-SELECT $1, $2, r.id, CASE WHEN r.id IS NULL THEN NULL ELSE $3::bigint END,
-  $4, $5, $6, $7,
-  $8, $9, $10, $11, $12, $13
+SELECT $1, $2, r.id,
+  CASE WHEN r.id IS NOT NULL OR $3::text IS NOT NULL THEN $4::bigint END,
+  $5, $6, $7, $8,
+  $9, $10, $11, $12, $13, $14,
+  $15::text, $16::text, $3::text
 FROM (SELECT 1) AS one
-LEFT JOIN recordings r ON r.id = $14::uuid
-RETURNING id, user_id, recording_id, position_ms, service_name, program_name, service_name_normalized, program_name_normalized, caption, caption_normalized, broadcast_at, taken_at, size, created_at
+LEFT JOIN recordings r ON r.id = $17::uuid
+RETURNING id, user_id, recording_id, position_ms, library_name, library_path, library_file_id, service_name, program_name, service_name_normalized, program_name_normalized, caption, caption_normalized, broadcast_at, taken_at, size, created_at
 `
 
 type InsertCaptureParams struct {
 	ID                    uuid.UUID
 	UserID                uuid.UUID
+	LibraryFileID         *string
 	PositionMs            *int64
 	ServiceName           string
 	ProgramName           *string
@@ -103,14 +112,18 @@ type InsertCaptureParams struct {
 	TakenAt               time.Time
 	Size                  int64
 	Now                   time.Time
+	LibraryName           *string
+	LibraryPath           *string
 	RecordingID           *uuid.UUID
 }
 
 // キャプチャを記録する (設計書 7.5)。録画が見つからなければ (撮った後に消されたなど)、録画の参照と再生位置を NULL にする。
+// ライブラリのファイルで撮ったときは、ライブラリの名前、パス、ファイルの ID と、ファイルの中の再生位置を残す (#2931)。
 func (q *Queries) InsertCapture(ctx context.Context, arg InsertCaptureParams) (Capture, error) {
 	row := q.db.QueryRow(ctx, insertCapture,
 		arg.ID,
 		arg.UserID,
+		arg.LibraryFileID,
 		arg.PositionMs,
 		arg.ServiceName,
 		arg.ProgramName,
@@ -122,6 +135,8 @@ func (q *Queries) InsertCapture(ctx context.Context, arg InsertCaptureParams) (C
 		arg.TakenAt,
 		arg.Size,
 		arg.Now,
+		arg.LibraryName,
+		arg.LibraryPath,
 		arg.RecordingID,
 	)
 	var i Capture
@@ -130,6 +145,9 @@ func (q *Queries) InsertCapture(ctx context.Context, arg InsertCaptureParams) (C
 		&i.UserID,
 		&i.RecordingID,
 		&i.PositionMs,
+		&i.LibraryName,
+		&i.LibraryPath,
+		&i.LibraryFileID,
 		&i.ServiceName,
 		&i.ProgramName,
 		&i.ServiceNameNormalized,
@@ -200,7 +218,7 @@ func (q *Queries) ListCaptureLocations(ctx context.Context) ([]ListCaptureLocati
 }
 
 const listCaptures = `-- name: ListCaptures :many
-SELECT id, user_id, recording_id, position_ms, service_name, program_name, service_name_normalized, program_name_normalized, caption, caption_normalized, broadcast_at, taken_at, size, created_at FROM captures c
+SELECT id, user_id, recording_id, position_ms, library_name, library_path, library_file_id, service_name, program_name, service_name_normalized, program_name_normalized, caption, caption_normalized, broadcast_at, taken_at, size, created_at FROM captures c
 WHERE c.user_id = $1
   AND NOT EXISTS (
     SELECT 1 FROM unnest($2::text[]) AS w (word)
@@ -246,6 +264,9 @@ func (q *Queries) ListCaptures(ctx context.Context, arg ListCapturesParams) ([]C
 			&i.UserID,
 			&i.RecordingID,
 			&i.PositionMs,
+			&i.LibraryName,
+			&i.LibraryPath,
+			&i.LibraryFileID,
 			&i.ServiceName,
 			&i.ProgramName,
 			&i.ServiceNameNormalized,

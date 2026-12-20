@@ -13,19 +13,23 @@ export type CaptureInfo = {
   // recordingId は、録画で撮ったときの録画の ID。position は、そのときの再生位置 (録画の始まりからの秒)。ライブなら、どちらも null。
   recordingId: string | null;
   position: number | null;
+  // libraryFile は、ライブラリのファイルで撮ったときのファイルの ID (#2931)。position は、ファイルの再生の 0 秒からの秒。
+  libraryFile?: string | null;
   // caption は、撮ったときに出ていた字幕の文 (#458)。出ていなければ null。
   caption: string | null;
 };
 
 // captureMetadata は、撮った場面の情報を、tenban に送る JSON の形にする。日時は RFC 3339 で送る。
-// 録画でなければ、再生位置は送らない (tenban は、録画のない再生位置を拒否する)。
+// 録画でもライブラリのファイルでもなければ、再生位置は送らない (tenban は、録画もファイルもない再生位置を残さない)。
 export function captureMetadata(info: CaptureInfo) {
   return {
     serviceName: info.serviceName,
     programName: info.programName,
     caption: info.caption,
     recordingId: info.recordingId,
-    position: info.recordingId === null ? null : info.position,
+    libraryFile: info.libraryFile ?? null,
+    position:
+      info.recordingId === null && (info.libraryFile ?? null) === null ? null : info.position,
     broadcastAt: new Date(info.time).toISOString(),
     takenAt: new Date(info.takenAt).toISOString(),
   };

@@ -22,6 +22,7 @@ import {
 } from '../../recordings/AutoCaptions';
 import type { libraryPlayGenerateCaptionsMutation } from './__generated__/libraryPlayGenerateCaptionsMutation.graphql';
 import { browserStorage } from '../../yunomi/volume';
+import { useStartSeek } from '../../yunomi/useStartSeek';
 import { playableStart } from '../../yunomi/reconnect';
 import { parseStartSeconds } from '../../yunomi/shareUrl';
 import { useLibraryPositionSaver } from '../../yunomi/useWatchPositionSaver';
@@ -581,17 +582,28 @@ function Player({
                 },
         },
         recordingId: null,
+        // キャプチャに撮ったファイルを添え、一覧から撮った場面を開けるようにする (#2931)。
+        libraryFile: file.id,
         // スリープタイマーと「再生をやめる」のキーは、プレイヤーを閉じて、ファイルのあったフォルダへ戻る (#1426)。
         stop: backToFolder,
       }}
     >
       {/* 再生位置を、録画と同じく、ユーザーごとに保存する。 */}
       {(api) => (
-        <LibraryPositionSaver
-          fileId={file.id}
-          currentPosition={api.currentPosition}
-          playing={!api.paused}
-        />
+        <>
+          <LibraryPositionSaver
+            fileId={file.id}
+            currentPosition={api.currentPosition}
+            playing={!api.paused}
+          />
+          {/* 小さなプレイヤーのまま同じファイルの別の場面を開いたら、その場面へ移る (#2931、録画と同じ。#2393)。 */}
+          <StartSeek
+            start={start}
+            seek={(seconds) =>
+              api.seek(file.index.complete ? playableStart(seconds, duration) : seconds)
+            }
+          />
+        </>
       )}
     </VodPlayer>
   );
@@ -608,6 +620,19 @@ function LibraryPositionSaver({
   playing: boolean;
 }) {
   useLibraryPositionSaver(fileId, currentPosition, playing);
+
+  return null;
+}
+
+// StartSeek は、開いたままのプレイヤーに URL で別の位置 start (秒) を渡されたら、その位置へシークする (#2931)。
+function StartSeek({
+  start,
+  seek,
+}: {
+  start: number | undefined;
+  seek: (seconds: number) => void;
+}) {
+  useStartSeek(start, seek);
 
   return null;
 }

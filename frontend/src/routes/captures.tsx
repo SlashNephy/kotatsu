@@ -81,6 +81,11 @@ const query = graphql`
           programName
           recordingId
           position
+          libraryFile {
+            library
+            path
+            current
+          }
           broadcastAt
         }
       }
@@ -317,6 +322,25 @@ function CaptureCard({ capture, onDeleted }: { capture: Capture; onDeleted: () =
           </Button>
           {capture.recordingId != null && (
             <RecordingLink recordingId={capture.recordingId} position={capture.position ?? null} />
+          )}
+          {/* ライブラリのファイルで撮ったものは、ファイルが今も同じときだけ、撮った場面から再生する (#2931)。 */}
+          {capture.libraryFile?.current === true && capture.position != null && (
+            <Anchor
+              size="sm"
+              renderRoot={(props) => (
+                <Link
+                  {...props}
+                  to="/play/library"
+                  search={{
+                    library: capture.libraryFile!.library,
+                    path: capture.libraryFile!.path,
+                    t: playFromStart(capture.position!),
+                  }}
+                />
+              )}
+            >
+              {t('captures.playFrom')}
+            </Anchor>
           )}
           <Button size="compact-sm" variant="subtle" color="red" loading={deleting} onClick={del}>
             {t('captures.delete')}

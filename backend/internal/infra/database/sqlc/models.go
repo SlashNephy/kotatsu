@@ -304,6 +304,9 @@ type Capture struct {
 	UserID                uuid.UUID
 	RecordingID           *uuid.UUID
 	PositionMs            *int64
+	LibraryName           *string
+	LibraryPath           *string
+	LibraryFileID         *string
 	ServiceName           string
 	ProgramName           *string
 	ServiceNameNormalized string

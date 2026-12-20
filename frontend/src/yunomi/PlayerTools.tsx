@@ -46,6 +46,8 @@ type CaptureOptions = {
   captureTime: () => number;
   // recordingId は、録画で撮るときの録画の ID。キャプチャの一覧から、その録画を開けるようにする (#457、#908)。
   recordingId?: string | null;
+  // libraryFile は、ライブラリのファイルで撮るときのファイルの ID (#2931)。一覧から、撮った場面を開けるようにする。
+  libraryFile?: string | null;
   // position は、録画で撮るときの再生位置 (録画の始まりからの秒) を返す。一覧から、撮った場面を開けるようにする。
   position?: (() => number) | null;
   // caption は、今出ている字幕の文を返す (#458)。出ていなければ null。保存する画像に書き込む。
@@ -75,6 +77,7 @@ export function useCapture({
   programName,
   captureTime,
   recordingId = null,
+  libraryFile = null,
   position = null,
   caption = null,
   crop = noCrop,
@@ -113,6 +116,7 @@ export function useCapture({
           serviceName,
           programName,
           recordingId,
+          libraryFile,
           position: at,
           caption: text,
         }).catch((caught: unknown) => {

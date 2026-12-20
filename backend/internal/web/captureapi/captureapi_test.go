@@ -200,6 +200,8 @@ func TestUploadRejects(t *testing.T) {
 	metadata := metadataPart(t, validMetadata())
 	withRecording := validMetadata()
 	withRecording["recordingId"] = "not-a-recording-id"
+	withLibraryFile := validMetadata()
+	withLibraryFile["libraryFile"] = "not-a-library-file-id"
 	image := part{name: captureapi.ImagePart, data: []byte(pngImage)}
 	tests := []struct {
 		name       string
@@ -226,6 +228,10 @@ func TestUploadRejects(t *testing.T) {
 			wantStatus: http.StatusBadRequest,
 		},
 		{name: "録画の ID でない recordingId", user: alice, parts: []part{metadataPart(t, withRecording), image}, wantStatus: http.StatusBadRequest},
+		{
+			name: "ライブラリのファイルの ID でない libraryFile", user: alice,
+			parts: []part{metadataPart(t, withLibraryFile), image}, wantStatus: http.StatusBadRequest,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
