@@ -128,7 +128,7 @@ func (r *Reconciler) SyncAll(ctx context.Context) (*Result, error) {
 	byService.addUpstream(upstreamServices)
 	byService.addRows(currentServices)
 	upstreamPrograms = inferSharedEvents(upstreamPrograms, byService)
-	programs, err := diffPrograms(upstreamPrograms, currentPrograms, r.archiveCutoff())
+	programs, err := diffPrograms(upstreamPrograms, currentPrograms, r.archiveCutoff(), r.clock.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -233,7 +233,7 @@ func (r *Reconciler) SyncServices(ctx context.Context, serviceIDs []int64) (*Res
 		return nil, err
 	}
 	upstreamPrograms = inferSharedEvents(upstreamPrograms, byService)
-	programs, err := diffPrograms(upstreamPrograms, currentPrograms, r.archiveCutoff())
+	programs, err := diffPrograms(upstreamPrograms, currentPrograms, r.archiveCutoff(), r.clock.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -644,7 +644,8 @@ func (p *program) archivable(cutoff time.Time) bool {
 // アーカイブへ移す時期を過ぎた番組 (cutoff より前に終わった番組) は、照合しない。
 // 上流 (Mahiron など) は終わった番組をしばらく返し続けるので、足すと、移したそばから programs に戻ってしまう。
 // DB に残っている番組も、消さずに Archiver に移させる。
-func diffPrograms(upstream []*tunerserver.Program, current []sqlc.ListProgramsRow, cutoff time.Time) (*programDiff, error) {
+// 放送の終わった番組は、上流が後から返す予定の情報 (EIT[schedule]) で書き戻さない (設計書 3.3、#2909)。
+func diffPrograms(upstream []*tunerserver.Program, current []sqlc.ListProgramsRow, cutoff, now time.Time) (*programDiff, error) {
 	byKey := map[programKey]*program{}
 	for _, row := range current {
 		p, err := fromRow(row)
@@ -666,7 +667,7 @@ func diffPrograms(upstream []*tunerserver.Program, current []sqlc.ListProgramsRo
 			continue
 		}
 		old, ok := byKey[p.key()]
-		if ok && reflect.DeepEqual(old, p) {
+		if ok && (reflect.DeepEqual(old, p) || ended(old, now) && ended(p, now)) {
 			continue
 		}
 		diff.upserts = append(diff.upserts, p)
@@ -681,6 +682,14 @@ func diffPrograms(upstream []*tunerserver.Program, current []sqlc.ListProgramsRo
 	}
 
 	return diff, nil
+}
+
+// ended は、番組の終わりが決まっていて、now より前かどうかを返す。
+// DB の番組と上流の番組のどちらも終わっていれば、照合で書き換えない。放送中の更新 (番組名の変更、短くなる、延長) は、
+// 書き換える前の終わりがまだ来ていないか、新しい終わりが未来か未定なので、今までどおり書き換える。
+// 放送の後に届く訂正は受けない。局が差し替えた番組を、予定の番組名と時刻に戻してしまうためである。
+func ended(p *program, now time.Time) bool {
+	return !p.EndUndecided && p.EndAt.Before(now)
 }
 
 func compareKeys(a, b programKey) int {
