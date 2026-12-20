@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { browserStorage, loadVolume, saveVolume, type Volume } from './volume';
 import {
@@ -15,6 +15,8 @@ export type VideoState = Volume & {
   togglePlay: () => void;
   setVolume: (volume: number) => void;
   toggleMute: () => void;
+  // setMutedQuietly は、この端末のミュートとして保存せずに、消音するか消音を外す。ほかのタブに音を譲るときに使う (#2924)。
+  setMutedQuietly: (muted: boolean) => void;
 };
 
 // useVideoState は、media の再生と音量の状態を追い、操作バーから変える。
@@ -23,6 +25,8 @@ export type VideoState = Volume & {
 export function useVideoState(media: PlayerMedia | null): VideoState {
   const [paused, setPaused] = useState(true);
   const [volume, setVolumeState] = useState(() => loadVolume(browserStorage()));
+  // quiet は、次の volumechange を保存しないかどうか。setMutedQuietly で変えたときに立てる。
+  const quiet = useRef(false);
 
   useEffect(() => {
     if (media === null) {
@@ -42,6 +46,11 @@ export function useVideoState(media: PlayerMedia | null): VideoState {
       lowerBoost(media);
       const next = { volume: currentVolume(media), muted: media.muted };
       setVolumeState(next);
+      if (quiet.current) {
+        quiet.current = false;
+
+        return;
+      }
       saveVolume(browserStorage(), next);
     };
     // 100% を超える音量を保存していても、ユーザーが操作するまでは WebAudio を動かせないので、最初の操作で上げる (#453)。
@@ -97,6 +106,14 @@ export function useVideoState(media: PlayerMedia | null): VideoState {
         // oxlint-disable-next-line react/immutability -- DOM の要素は書き換えて使うもので、effect や操作の処理の中で書き換えているため (#2626)
         media.muted = !media.muted;
       }
+    },
+    setMutedQuietly: (muted) => {
+      if (media === null || media.muted === muted) {
+        return;
+      }
+      quiet.current = true;
+      // oxlint-disable-next-line react/immutability -- DOM の要素は書き換えて使うもので、effect や操作の処理の中で書き換えているため (#2626)
+      media.muted = muted;
     },
   };
 }
