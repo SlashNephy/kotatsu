@@ -8,12 +8,12 @@ import type { PlayerMedia } from './playerMedia';
 // Tone は、合成する音の 1 つ。start と duration は秒、frequency は Hz。
 export type Tone = { frequency: number; start: number; duration: number; wave: OscillatorType };
 
-// chimes は、速報チャイム 1〜5 の音の高さ。高い音から低い音へ鳴らし、聞き分けられるよう、高さと数を変える。
+// chimes は、速報チャイム 1〜5 の音の高さ。高い音から始め、聞き分けられるよう、高さと数と並びを変える。
 const chimes: readonly (readonly number[])[] = [
   [1319, 988],
   [1175, 988, 784],
   [1568, 1319, 1047],
-  [988, 1319, 988, 1319],
+  [1760, 1319, 1760, 1319],
   [2093, 1568, 1319, 1047],
 ];
 
@@ -22,17 +22,21 @@ const buttons: readonly number[] = [1000, 1200, 1500, 800, 2000, 1300, 900, 1700
 
 // builtinSoundTones は、内蔵音の番号 sound の、合成する音の並びを返す。知らない番号なら空にする。
 export function builtinSoundTones(sound: number): Tone[] {
-  if (sound >= 0 && sound < chimes.length) {
-    return chimes[sound]!.map((frequency, i) => ({
+  if (!Number.isInteger(sound)) {
+    return [];
+  }
+  const chime = chimes[sound];
+  if (chime !== undefined) {
+    return chime.map((frequency, i) => ({
       frequency,
       start: i * 0.25,
       duration: 0.6,
       wave: 'sine',
     }));
   }
-  const button = sound - chimes.length;
-  if (button >= 0 && button < buttons.length) {
-    return [{ frequency: buttons[button]!, start: 0, duration: 0.08, wave: 'square' }];
+  const button = buttons[sound - chimes.length];
+  if (sound >= chimes.length && button !== undefined) {
+    return [{ frequency: button, start: 0, duration: 0.08, wave: 'square' }];
   }
   if (sound === chimes.length + buttons.length) {
     // アラート音は、短い高い音を 3 回鳴らす。
@@ -57,22 +61,31 @@ export type BuiltinSoundPlayer = {
 };
 
 // createBuiltinSoundPlayer は、内蔵音を、media の音量とミュートに合わせて鳴らす部品を作る。データ放送の効果音 (#439) と同じく、
-// ミュートしていれば鳴らさない。AudioContext は、初めて鳴らすときに作る。Web Audio API のない環境では、何も鳴らさない。
+// ミュートしていれば鳴らさない。ブラウザの自動再生の制限で、AudioContext は利用者の操作の中でしか動き出さないので、
+// ページでの最初のクリックかキーの押下で作って動かす。内蔵音は字幕の時刻に届き、操作の中ではないからである。
+// 動いていない間に届いた内蔵音は、後でまとめて鳴らないよう、残さずに破棄する。Web Audio API のない環境では、何も鳴らさない。
 export function createBuiltinSoundPlayer(
   media: Pick<PlayerMedia, 'volume' | 'muted'>,
 ): BuiltinSoundPlayer {
   let context: AudioContext | null = null;
+  const unlock = () => {
+    if (typeof AudioContext === 'undefined') {
+      return;
+    }
+    context ??= new AudioContext();
+    if (context.state !== 'running') {
+      void context.resume().catch(() => {});
+    }
+  };
+  window.addEventListener('pointerdown', unlock, true);
+  window.addEventListener('keydown', unlock, true);
 
   return {
     play: (sound) => {
       const volume = broadcastGain(media);
       const tones = builtinSoundTones(sound);
-      if (volume === 0 || tones.length === 0 || typeof AudioContext === 'undefined') {
+      if (volume === 0 || tones.length === 0 || context === null || context.state !== 'running') {
         return;
-      }
-      context ??= new AudioContext();
-      if (context.state === 'suspended') {
-        void context.resume().catch(() => {});
       }
       const now = context.currentTime;
       for (const tone of tones) {
@@ -93,6 +106,8 @@ export function createBuiltinSoundPlayer(
       }
     },
     close: () => {
+      window.removeEventListener('pointerdown', unlock, true);
+      window.removeEventListener('keydown', unlock, true);
       void context?.close().catch(() => {});
       context = null;
     },
