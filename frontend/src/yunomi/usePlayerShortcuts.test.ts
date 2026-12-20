@@ -1,6 +1,8 @@
 import { cleanup, renderHook } from '@testing-library/react';
+import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
+import { PlayerTileContext } from './playerTile';
 import { usePlayerShortcuts } from './usePlayerShortcuts';
 
 afterEach(() => {
@@ -23,6 +25,24 @@ describe('usePlayerShortcuts', () => {
     expect(togglePlay).toHaveBeenCalledOnce();
     expect(event.defaultPrevented).toBe(true);
   });
+
+  // #2925: 並べた画面では、アクティブな枚だけがキーを受ける。
+  test.each([
+    { active: true, called: true },
+    { active: false, called: false },
+  ])(
+    '並べた画面の枚は、アクティブなときだけキーを受ける (active: $active)',
+    ({ active, called }) => {
+      const togglePlay = vi.fn();
+      const wrapper = ({ children }: { children: ReactNode }) =>
+        createElement(PlayerTileContext.Provider, { value: { active, tune: () => {} } }, children);
+      renderHook(() => usePlayerShortcuts({ togglePlay }), { wrapper });
+
+      const event = press(' ');
+      expect(togglePlay).toHaveBeenCalledTimes(called ? 1 : 0);
+      expect(event.defaultPrevented).toBe(called);
+    },
+  );
 
   test('今使えない操作のキーは、ブラウザに任せる', () => {
     // データ放送を出している間のライブのように、シークを使えない画面。
