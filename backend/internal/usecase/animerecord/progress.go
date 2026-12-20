@@ -281,29 +281,38 @@ func linkedPrograms(candidates []*program) []*program {
 }
 
 // libraryPrograms は、ライブラリのファイルの放送 b を照合していれば、話に結びついた番組として返す (#2930)。
+// 同じ放送の番組を照合しているだけなら、その結びつきを使い、ファイルの放送の結びつきにコピーするジョブを入れる。
 // まだ照合していなければ、照合するジョブを入れ、見た区間 spans だけを足して、pending を true にする。照合し終えるまでに見た区間も、
 // 照合し終えた後の報告で、割合に届いたかを判定するのに数える。
 func (s *Service) libraryPrograms(
 	ctx context.Context, db Database, inserter Inserter, userID uuid.UUID, b *anime.LibraryBroadcast, spans []span, percent int,
 ) ([]*program, bool, error) {
-	episodes, matched, err := anime.LibraryEpisodes(ctx, db, b.ServiceID, b.StartAt)
+	episodes, match, err := anime.LibraryEpisodes(ctx, db, b.ServiceID, b.StartAt)
 	if err != nil {
 		return nil, false, err
 	}
-	if matched {
+	if match == anime.LibraryMatched {
 		return linkedPrograms([]*program{{serviceID: b.ServiceID, startAt: b.StartAt, endAt: b.EndAt, name: b.Name, episodes: episodes}}), false, nil
 	}
 	if inserter == nil {
 		return nil, false, errNoInserter
 	}
+	pending := match == anime.LibraryUnmatched
 
-	return nil, true, pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		if _, err := addPlayed(ctx, tx, userID, b.ServiceID, b.StartAt, b.EndAt, spans, percent, s.clock.Now()); err != nil {
-			return err
+	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		if pending {
+			if _, err := addPlayed(ctx, tx, userID, b.ServiceID, b.StartAt, b.EndAt, spans, percent, s.clock.Now()); err != nil {
+				return err
+			}
 		}
 
 		return anime.EnqueueLibraryMatchTx(ctx, tx, inserter, b)
 	})
+	if err != nil || pending {
+		return nil, pending, err
+	}
+
+	return linkedPrograms([]*program{{serviceID: b.ServiceID, startAt: b.StartAt, endAt: b.EndAt, name: b.Name, episodes: episodes}}), false, nil
 }
 
 // add は、番組 p に、見た区間 spans を足す。割合に届いたら、記録先ごとに記録を作り、記録するジョブを入れる。
