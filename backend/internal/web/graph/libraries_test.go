@@ -1,7 +1,10 @@
 package graph_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -607,19 +610,22 @@ func TestLibraryFileGuideAvailable(t *testing.T) {
 		archived bool
 		// offset は、置く番組の始まりを、録った範囲の始まりからずらす時間。
 		offset time.Duration
-		want   bool
+		// collapsed は、録り終わりを録り始めと同じにするかどうか。短いファイルでは、TOT を 1 度しか読めずにこうなる。
+		collapsed bool
+		want      bool
 	}{
 		{name: "service not received", service: false, want: false},
 		{name: "no programs", service: true, want: false},
 		{name: "program in the guide", service: true, program: true, want: true},
 		{name: "program in the archive", service: true, program: true, archived: true, want: true},
+		{name: "single TOT at the start of a program", service: true, program: true, collapsed: true, want: true},
 		{name: "program outside the recorded range", service: true, program: true, archived: true, offset: 24 * time.Hour, want: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			f, _ := newLibraryFixture(t)
+			f, parts := newLibraryFixture(t)
 			variables := map[string]any{varLibrary: animeLibrary, varPath: episodePath}
 			var got result
 			require.Eventually(t, func() bool {
@@ -631,6 +637,10 @@ func TestLibraryFileGuideAvailable(t *testing.T) {
 			from, until := got.LibraryFile.Broadcast.RecordedFrom, got.LibraryFile.Broadcast.RecordedUntil
 			require.NotNil(t, from)
 			require.NotNil(t, until)
+			if tt.collapsed {
+				collapseRecordedRange(t, parts.dataDir)
+				until = from
+			}
 
 			if tt.service {
 				_, err := f.pool.Exec(t.Context(), `INSERT INTO channel_types (type, display_name, sort_order, enabled)
@@ -661,4 +671,35 @@ func TestLibraryFileGuideAvailable(t *testing.T) {
 			assert.Equal(t, tt.want, got.LibraryFile.Broadcast.GuideAvailable)
 		})
 	}
+}
+
+// collapseRecordedRange は、データディレクトリ dataDir のインデックスの記録 (source.json) の録り終わりを、録り始めと同じにする。
+func collapseRecordedRange(t *testing.T, dataDir string) {
+	t.Helper()
+
+	root, err := os.OpenRoot(dataDir)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = root.Close() })
+	found := 0
+	require.NoError(t, fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.Name() != "source.json" {
+			return err
+		}
+		data, err := root.ReadFile(path)
+		require.NoError(t, err)
+		// 大きさと更新日時を float64 にして丸めると、別のファイルの記録とみなされるので、数のまま読む。
+		var record map[string]any
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		decoder.UseNumber()
+		require.NoError(t, decoder.Decode(&record))
+		broadcast, ok := record["broadcast"].(map[string]any)
+		require.True(t, ok)
+		broadcast["recordedUntil"] = broadcast["recordedFrom"]
+		data, err = json.Marshal(record)
+		require.NoError(t, err)
+		found++
+
+		return root.WriteFile(path, data, 0o600)
+	}))
+	require.Equal(t, 1, found)
 }
