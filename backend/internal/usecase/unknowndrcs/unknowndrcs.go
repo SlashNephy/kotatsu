@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math/bits"
 	"slices"
 	"time"
@@ -42,10 +43,10 @@ type Database interface {
 type Glyph = ts.DRCSGlyph
 
 // NewGlyph は、画面が送った外字の画像から Glyph を作る。MD5 は、画面の値を信じず、画素の並びから求める。
-// 画素の並びは、端数のバイトを含む長さか、除いた長さ (aribb24.js の持ち方) にする。
+// depth は、階調の数 (2 か 4)。画素の並びは、端数のバイトを含む長さか、除いた長さ (aribb24.js の持ち方) にする。
 // 幅と高さが 1〜64 画素でないか、階調の数が 2 か 4 でないか、画素の並びの長さが合わなければ ErrInvalidGlyph を返す。
 func NewGlyph(width, height, depth int, pattern []byte) (*Glyph, error) {
-	if width < 1 || width > maxSize || height < 1 || height > maxSize || (depth != 2 && depth != 4) {
+	if !validShape(width, height, depth) {
 		return nil, fmt.Errorf("%w: the size or depth is out of range", ErrInvalidGlyph)
 	}
 	// aribb24.js は、画素のビット数がバイトの区切りにそろわないとき、端数のバイトを除いて画像を持つので、その長さも受け付け、0 で埋める。
@@ -61,20 +62,41 @@ func NewGlyph(width, height, depth int, pattern []byte) (*Glyph, error) {
 	return &Glyph{MD5: digests[0], Width: width, Height: height, Depth: depth, Pattern: padded}, nil
 }
 
+// validShape は、幅と高さが 1〜64 画素で、階調の数が 2 か 4 かを返す。字幕の外字は、2 階調か 4 階調で、36 画素四方ほどまでである。
+func validShape(width, height, depth int) bool {
+	return width >= 1 && width <= maxSize && height >= 1 && height <= maxSize && (depth == 2 || depth == 4)
+}
+
+// valid は、glyph を集めてよいかを返す。字幕の文の取り出しで読んだ外字にも、画面が送った外字と同じ決まりを当てる。
+func valid(glyph *Glyph) bool {
+	return validShape(glyph.Width, glyph.Height, glyph.Depth) && len(glyph.Pattern) == ts.DRCSPatternLength(glyph.Width, glyph.Height, glyph.Depth)
+}
+
 // Record は、置き換える文字を引けなかった外字 glyphs を足す。recordingID は、字幕の文の取り出しで見つけた録画で、画面が送った外字は nil。
 // 置き換えのテーブル replacements で置き換えられる外字 (変形した画像の MD5 で当たるものを含む) は足さない。
 // 画面は、テーブルを読み直す前に出た外字を送ることがあるからである。足した後、MaxStored を超えた古いものを消す。
 func Record(ctx context.Context, db Database, glyphs []Glyph, recordingID *uuid.UUID, replacements map[string]string, now time.Time) error {
-	unknown := Unknown(glyphs, replacements)
-	if len(unknown) == 0 {
+	// 決まりに合わない外字 (16 階調の外字や、壊れた定義) は集めない。同じ外字は 1 回と数え、行をロックする順を MD5 の順にそろえる。
+	// 順をそろえないと、重なる外字を逆の順に足す 2 つの呼び出しが、互いのロックを待ち続ける。
+	byMD5 := map[string]Glyph{}
+	for _, glyph := range Unknown(glyphs, replacements) {
+		if valid(&glyph) {
+			byMD5[glyph.MD5] = glyph
+		}
+	}
+	if len(byMD5) == 0 {
 		return nil
+	}
+	unknown := make([]Glyph, 0, len(byMD5))
+	for _, key := range slices.Sorted(maps.Keys(byMD5)) {
+		unknown = append(unknown, byMD5[key])
 	}
 
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		for _, glyph := range unknown {
 			if err := q.UpsertUnknownDRCS(ctx, sqlc.UpsertUnknownDRCSParams{
-				Md5: glyph.MD5, Width: int16(glyph.Width), Height: int16(glyph.Height), Depth: int16(glyph.Depth), //nolint:gosec // G115: 大きさは確認した。
+				Md5: glyph.MD5, Width: int16(glyph.Width), Height: int16(glyph.Height), Depth: int16(glyph.Depth), //nolint:gosec // G115: 大きさは valid で確認した。
 				Pattern: glyph.Pattern, Now: now, RecordingID: recordingID,
 			}); err != nil {
 				return fmt.Errorf("failed to record an unknown DRCS glyph: %w", err)

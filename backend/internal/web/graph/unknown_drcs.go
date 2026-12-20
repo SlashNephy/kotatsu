@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"log/slog"
 
 	"github.com/SlashNephy/kotatsu/internal/usecase/unknowndrcs"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
@@ -72,13 +73,15 @@ func (r *Resolver) unknownDRCS(ctx context.Context) ([]*model.UnknownDrcs, error
 }
 
 // forgetRegisteredDRCS は、外字の置き換えのテーブルの変更 changes で登録した外字を、集めた外字から消す (#2926)。消した外字は残す。
-func (r *Resolver) forgetRegisteredDRCS(ctx context.Context, changes map[string]*string) error {
+// 消せなければ、警告を残す。一覧は、テーブルで置き換えられる外字を出さないので、消せなくても登録した外字は出ない。
+func (r *Resolver) forgetRegisteredDRCS(ctx context.Context, changes map[string]*string) {
 	registered := []string{}
 	for md5, text := range changes {
 		if text != nil {
 			registered = append(registered, md5)
 		}
 	}
-
-	return unknowndrcs.Forget(ctx, r.db, registered)
+	if err := unknowndrcs.Forget(ctx, r.db, registered); err != nil {
+		r.logger.WarnContext(ctx, "failed to forget the registered DRCS glyphs", slog.Any("error", err))
+	}
 }

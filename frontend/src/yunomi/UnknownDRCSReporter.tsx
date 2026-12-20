@@ -41,7 +41,8 @@ export function UnknownDRCSReporter() {
           glyphs: glyphs.map((glyph) => ({
             width: glyph.width,
             height: glyph.height,
-            depth: glyph.depth,
+            // aribb24.js の depth は 1 画素のビット数で、サーバーの depth は階調の数なので、変える。
+            depth: 2 ** glyph.depth,
             pattern: base64(glyph.binary),
           })),
         },

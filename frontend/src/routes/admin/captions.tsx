@@ -382,7 +382,14 @@ function CollectedDRCS() {
     )
       .then(() => {
         setResult({ registered: changes.length });
-        setTexts({});
+        // 送った外字の文字だけを消す。
+        setTexts((current) =>
+          Object.fromEntries(
+            Object.entries(current).filter(
+              ([key]) => !changes.some((change) => change.md5 === key),
+            ),
+          ),
+        );
       })
       .catch((error: unknown) => setResult({ error: settingsErrorMessage(t, error) }))
       .finally(() => {
@@ -425,15 +432,7 @@ function CollectedDRCS() {
                   return (
                     <Table.Tr key={glyph.md5}>
                       <Table.Td>
-                        <Image
-                          src={drcsImage({ ...glyph, binary: decodePattern(glyph.pattern) }, color)}
-                          alt={glyph.md5}
-                          title={glyph.md5}
-                          w={glyph.width * 2}
-                          h={glyph.height * 2}
-                          fit="contain"
-                          style={{ imageRendering: 'pixelated' }}
-                        />
+                        <CollectedGlyphImage glyph={glyph} color={color} />
                       </Table.Td>
                       <Table.Td>
                         <TextInput
@@ -441,6 +440,7 @@ function CollectedDRCS() {
                           w={100}
                           aria-label={t('admin.captions.textOf', { md5: glyph.md5 })}
                           value={text}
+                          disabled={registering}
                           error={
                             text !== '' && !validDRCSText(text)
                               ? t('admin.captions.textInvalid', { max: maxDRCSText })
@@ -496,5 +496,38 @@ function CollectedDRCS() {
           ))}
       </Stack>
     </Card>
+  );
+}
+
+// CollectedGlyphImage は、集めた外字の画像。置き換える文字を書くたびに描き直さないよう、行と分けて、外字と色が変わったときだけ作る。
+// React Compiler がメモ化する (#1684)。サーバーの depth は階調の数なので、描く関数が読む 1 画素のビット数に変える。
+function CollectedGlyphImage({
+  glyph,
+  color,
+}: {
+  glyph: { md5: string; width: number; height: number; depth: number; pattern: string };
+  color: string;
+}) {
+  const image = drcsImage(
+    {
+      md5: glyph.md5,
+      width: glyph.width,
+      height: glyph.height,
+      depth: Math.log2(glyph.depth),
+      binary: decodePattern(glyph.pattern),
+    },
+    color,
+  );
+
+  return (
+    <Image
+      src={image}
+      alt={glyph.md5}
+      title={glyph.md5}
+      w={glyph.width * 2}
+      h={glyph.height * 2}
+      fit="contain"
+      style={{ imageRendering: 'pixelated' }}
+    />
   );
 }
