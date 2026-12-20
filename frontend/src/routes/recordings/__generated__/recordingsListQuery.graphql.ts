@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<b7888935f82b4537adbb136ba20d0908>>
- * @relayHash 78afec878952e35f9bf7a3fce95f0d6a
+ * @generated SignedSource<<276982d82bd49f69d8218d2648096368>>
+ * @relayHash 642edfc7a4ef3a78024ddcaa7f532924
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID ccd05ed955f82f1828e36922f6d50a1f3226accf6f1dcb4cd602a525971071a3
+// @relayRequestID c8975d5449905a4b64672e3f5d82a49af4db2fded2549286e3078fe9ae962bd0
 
 import { ConcreteRequest } from 'relay-runtime';
 export type CaptionSource = "ARIB" | "AUTO" | "%future added value";
@@ -72,6 +72,7 @@ export type recordingsListQuery$data = {
         readonly protected: boolean;
         readonly recordedFrom: string;
         readonly recordedUntil: string | null | undefined;
+        readonly replacedProgramName: string | null | undefined;
         readonly scrambleWarning: boolean;
         readonly scrambled: number;
         readonly service: {
@@ -226,38 +227,45 @@ v15 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "cmDetectionNote",
+  "name": "replacedProgramName",
   "storageKey": null
 },
 v16 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "cmVideoMissingSeconds",
+  "name": "cmDetectionNote",
   "storageKey": null
 },
 v17 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "recordedFrom",
+  "name": "cmVideoMissingSeconds",
   "storageKey": null
 },
 v18 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "recordedUntil",
+  "name": "recordedFrom",
   "storageKey": null
 },
 v19 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "from",
+  "name": "recordedUntil",
   "storageKey": null
 },
 v20 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "from",
+  "storageKey": null
+},
+v21 = {
   "alias": null,
   "args": null,
   "concreteType": "RecordingGap",
@@ -265,7 +273,7 @@ v20 = {
   "name": "gaps",
   "plural": true,
   "selections": [
-    (v19/*:: as any*/),
+    (v20/*:: as any*/),
     {
       "alias": null,
       "args": null,
@@ -276,35 +284,35 @@ v20 = {
   ],
   "storageKey": null
 },
-v21 = {
+v22 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "watchPositionMs",
   "storageKey": null
 },
-v22 = {
+v23 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "watched",
   "storageKey": null
 },
-v23 = {
+v24 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "thumbnailUrl",
   "storageKey": null
 },
-v24 = {
+v25 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "previewUrl",
   "storageKey": null
 },
-v25 = {
+v26 = {
   "alias": null,
   "args": null,
   "concreteType": "PreviewFrame",
@@ -364,14 +372,14 @@ v25 = {
   ],
   "storageKey": null
 },
-v26 = {
+v27 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "logoUrl",
   "storageKey": null
 },
-v27 = {
+v28 = {
   "alias": null,
   "args": null,
   "concreteType": "Tag",
@@ -384,7 +392,7 @@ v27 = {
   ],
   "storageKey": null
 },
-v28 = {
+v29 = {
   "alias": null,
   "args": null,
   "concreteType": "RecordingCaptionMatch",
@@ -399,7 +407,7 @@ v28 = {
       "name": "source",
       "storageKey": null
     },
-    (v19/*:: as any*/),
+    (v20/*:: as any*/),
     {
       "alias": null,
       "args": null,
@@ -410,7 +418,7 @@ v28 = {
   ],
   "storageKey": null
 },
-v29 = {
+v30 = {
   "alias": null,
   "args": null,
   "concreteType": "PageInfo",
@@ -485,12 +493,13 @@ return {
                   (v16/*:: as any*/),
                   (v17/*:: as any*/),
                   (v18/*:: as any*/),
-                  (v20/*:: as any*/),
+                  (v19/*:: as any*/),
                   (v21/*:: as any*/),
                   (v22/*:: as any*/),
                   (v23/*:: as any*/),
                   (v24/*:: as any*/),
                   (v25/*:: as any*/),
+                  (v26/*:: as any*/),
                   {
                     "alias": null,
                     "args": null,
@@ -500,19 +509,19 @@ return {
                     "plural": false,
                     "selections": [
                       (v6/*:: as any*/),
-                      (v26/*:: as any*/)
+                      (v27/*:: as any*/)
                     ],
                     "storageKey": null
                   },
-                  (v27/*:: as any*/)
+                  (v28/*:: as any*/)
                 ],
                 "storageKey": null
               },
-              (v28/*:: as any*/)
+              (v29/*:: as any*/)
             ],
             "storageKey": null
           },
-          (v29/*:: as any*/)
+          (v30/*:: as any*/)
         ],
         "storageKey": null
       }
@@ -569,12 +578,13 @@ return {
                   (v16/*:: as any*/),
                   (v17/*:: as any*/),
                   (v18/*:: as any*/),
-                  (v20/*:: as any*/),
+                  (v19/*:: as any*/),
                   (v21/*:: as any*/),
                   (v22/*:: as any*/),
                   (v23/*:: as any*/),
                   (v24/*:: as any*/),
                   (v25/*:: as any*/),
+                  (v26/*:: as any*/),
                   {
                     "alias": null,
                     "args": null,
@@ -584,27 +594,27 @@ return {
                     "plural": false,
                     "selections": [
                       (v6/*:: as any*/),
-                      (v26/*:: as any*/),
+                      (v27/*:: as any*/),
                       (v5/*:: as any*/)
                     ],
                     "storageKey": null
                   },
-                  (v27/*:: as any*/)
+                  (v28/*:: as any*/)
                 ],
                 "storageKey": null
               },
-              (v28/*:: as any*/)
+              (v29/*:: as any*/)
             ],
             "storageKey": null
           },
-          (v29/*:: as any*/)
+          (v30/*:: as any*/)
         ],
         "storageKey": null
       }
     ]
   },
   "params": {
-    "id": "ccd05ed955f82f1828e36922f6d50a1f3226accf6f1dcb4cd602a525971071a3",
+    "id": "c8975d5449905a4b64672e3f5d82a49af4db2fded2549286e3078fe9ae962bd0",
     "metadata": {},
     "name": "recordingsListQuery",
     "operationKind": "query",
@@ -613,6 +623,6 @@ return {
 };
 })();
 
-(node as any).hash = "26d22433995eba9aa6738a2006e5edaa";
+(node as any).hash = "fc0ea4e625d2d339a7eab2f698cfeac4";
 
 export default node;

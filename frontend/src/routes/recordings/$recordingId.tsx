@@ -373,6 +373,7 @@ function Recording({ recordingId }: { recordingId: string }) {
             broadcastStartedAt
             broadcastEndedAt
             notBroadcast
+            replacedProgramName
             genres {
               lv1
               lv2
@@ -1068,6 +1069,12 @@ function Recording({ recordingId }: { recordingId: string }) {
               {recording.notBroadcast && (
                 <Text size="sm" c="amber">
                   {t('recordings.notBroadcast')}
+                </Text>
+              )}
+              {/* 予約した番組が別の番組に差し替わって、本来の番組は録画されなかった (#2908)。 */}
+              {recording.replacedProgramName != null && (
+                <Text size="sm" c="amber">
+                  {t('recordings.replacedProgram', { name: recording.replacedProgramName })}
                 </Text>
               )}
               {/* 失敗の理由とスクランブルの警告は、品質と同じく録画の結果なので、品質のカードの末尾に出す。 */}

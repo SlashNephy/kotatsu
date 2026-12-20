@@ -1596,6 +1596,8 @@
     "broadcastRange": "Actual broadcast: {{from}} – {{until}}",
     "broadcastOngoing": "On air",
     "notBroadcast": "The reserved program was not broadcast at the scheduled time. The recorded video contains another program.",
+    "replacedProgram": "The reserved program \"{{name}}\" was not recorded. It was replaced by another program just before or during the broadcast.",
+    "replaced": "Replaced",
     "saveTags": "Save",
     "protect": "Protect from deletion",
     "protectDescription": "Protected recordings cannot be deleted and are excluded from automatic deletion by the system.",

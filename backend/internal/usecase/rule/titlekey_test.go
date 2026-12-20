@@ -72,3 +72,33 @@ func TestTitleKeyEveryEnclosedCharacter(t *testing.T) {
 		})
 	}
 }
+
+// TestReplacedProgramName は、予約を作ったときの番組名と録画の番組名が、囲み文字と書き方の違いを除いても違うときだけ、
+// 本来の番組が録画されなかったとみなすことを確認する (#2908)。
+func TestReplacedProgramName(t *testing.T) {
+	t.Parallel()
+
+	const replacedNews = "ニュース"
+
+	tests := []struct {
+		name         string
+		reserved     *string
+		recorded     string
+		notBroadcast bool
+		want         *string
+	}{
+		{name: "差し替わった", reserved: new("ドキュメンタリー"), recorded: replacedNews, want: new("ドキュメンタリー")},
+		{name: "同じ番組名", reserved: new("ドキュメンタリー"), recorded: "ドキュメンタリー", want: nil},
+		{name: "囲み文字だけが違う", reserved: new("アニメ　第1話[新]"), recorded: "アニメ　第1話", want: nil},
+		{name: "全角と半角だけが違う", reserved: new("ＡＢＣ　ニュース"), recorded: "ABC ニュース", want: nil},
+		{name: "予約を作ったときの番組名がない", reserved: nil, recorded: replacedNews, want: nil},
+		{name: "放送されなかった録画", reserved: new("ドキュメンタリー"), recorded: replacedNews, notBroadcast: true, want: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, rule.ReplacedProgramName(tt.reserved, tt.recorded, tt.notBroadcast))
+		})
+	}
+}

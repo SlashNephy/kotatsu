@@ -215,7 +215,7 @@ func segmentParams(seg *segment, recordingID uuid.UUID) sqlc.InsertRecordingFile
 func provisionalRecording(reservation *sqlc.GetReservationForRecordingRow, startedAt time.Time) sqlc.Recording {
 	return sqlc.Recording{
 		ID: id.New(), APIID: 0, ReservationID: &reservation.ID, ServiceID: reservation.ServiceID, EventID: reservation.EventID,
-		Name: reservation.Name, Description: reservation.Description,
+		Name: reservation.Name, ReservedName: nil, Description: reservation.Description,
 		NameNormalized: new(domain.Normalize(reservation.Name)), DescriptionNormalized: new(domain.Normalize(reservation.Description)),
 		StartAt: reservation.StartAt, EndAt: reservation.EndAt, State: domain.RecordingStateRecording, FailureReason: nil, FailureDetail: nil, Protected: false, Drops: 0, Errors: 0, Scrambled: 0,
 		JudgedDrops: 0, ScrambledRatio: nil, ScrambleWarning: false,

@@ -5224,6 +5224,11 @@ type Recording implements Node {
   """
   notBroadcast: Boolean!
   """
+  予約した番組が放送の直前や放送中に別の番組に差し替わって、本来の番組が録画されなかったときの、本来の番組名 (#2908)。
+  予約を作ったときの番組名と、録画の番組名を、囲み文字と書き方の違いを除いて比較する。差し替わっていないか、分からなければ null。
+  """
+  replacedProgramName: String
+  """
   録画中の録画の、書いているセグメントの様子 (#829)。mikan が 10 秒ごとに書く。録画中でないか、まだ書いていなければ null。
   """
   liveStats: RecordingLiveStats
