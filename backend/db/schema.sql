@@ -1483,7 +1483,9 @@ CREATE TABLE captures (
   library_name text,
   library_path text,
   library_file_id text,
-  CHECK ((library_name IS NULL) = (library_path IS NULL) AND (library_name IS NULL) = (library_file_id IS NULL)),
+  -- ライブラリのファイルの 3 つは揃えて持ち、録画で撮ったものはライブラリのファイルを持たない。
+  CHECK ((library_name IS NULL) = (library_path IS NULL) AND (library_name IS NULL) = (library_file_id IS NULL)
+    AND (recording_id IS NULL OR library_name IS NULL)),
   service_name text NOT NULL,
   -- 番組名。番組が分からなければ NULL。
   program_name text,
