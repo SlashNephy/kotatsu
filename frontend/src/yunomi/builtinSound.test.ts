@@ -1,33 +1,102 @@
 import { describe, expect, test } from 'vitest';
 
-import { builtinSoundTones } from './builtinSound';
+import { builtinSoundNotes, scheduleBuiltinSound } from './builtinSound';
 
-describe('builtinSoundTones', () => {
-  test.each([
-    { name: '速報チャイム 1 は、2 つの音', sound: 0, count: 2 },
-    { name: '速報チャイム 5 は、4 つの音', sound: 4, count: 4 },
-    { name: 'ボタン操作音 1 は、1 つの音', sound: 5, count: 1 },
-    { name: 'ボタン操作音 8 は、1 つの音', sound: 12, count: 1 },
-    { name: 'アラート音は、3 回鳴らす', sound: 13, count: 3 },
-    { name: '知らない番号は、鳴らさない', sound: 14, count: 0 },
-    { name: '負の番号は、鳴らさない', sound: -1, count: 0 },
-    { name: '整数でない番号は、鳴らさない', sound: 0.5, count: 0 },
-    { name: 'ボタン操作音の間の整数でない番号も、鳴らさない', sound: 5.5, count: 0 },
-  ])('$name', ({ sound, count }) => {
-    expect(builtinSoundTones(sound)).toHaveLength(count);
-  });
+// end は、音の並び notes が鳴り終わる時刻 (秒) を返す。
+function end(notes: ReturnType<typeof builtinSoundNotes>): number {
+  return Math.max(...notes.map((note) => note.start + note.duration));
+}
 
-  test('速報チャイム 1〜5 は、聞き分けられるよう、どれも違う音にする', () => {
-    const patterns = [0, 1, 2, 3, 4].map((sound) =>
-      JSON.stringify(builtinSoundTones(sound).map((tone) => tone.frequency)),
-    );
-    expect(new Set(patterns).size).toBe(5);
-  });
-
-  test('速報チャイムは、どれも高い音から始める', () => {
-    for (const sound of [0, 1, 2, 3, 4]) {
-      const [first, ...rest] = builtinSoundTones(sound).map((tone) => tone.frequency);
-      expect(rest.every((frequency) => frequency <= first!)).toBe(true);
+describe('builtinSoundNotes', () => {
+  test('ARIB TR-B14 で割り当てのある 0〜13 は、どれも鳴らす', () => {
+    for (let sound = 0; sound <= 13; sound++) {
+      expect(builtinSoundNotes(sound).length, `内蔵音 ${sound}`).toBeGreaterThan(0);
     }
+  });
+
+  test.each([
+    { name: '割り当てのない 14', sound: 14 },
+    { name: '割り当てのない 15', sound: 15 },
+    { name: '負の番号', sound: -1 },
+    { name: '整数でない番号', sound: 0.5 },
+    { name: 'ボタン操作音の間の整数でない番号', sound: 5.5 },
+  ])('$name は、鳴らさない', ({ sound }) => {
+    expect(builtinSoundNotes(sound)).toEqual([]);
+  });
+
+  test('速報チャイム 1〜5 は、聞き分けられるよう、どれも違う旋律にする', () => {
+    const melodies = [0, 1, 2, 3, 4].map((sound) =>
+      JSON.stringify(builtinSoundNotes(sound).map((note) => [note.frequency, note.start])),
+    );
+    expect(new Set(melodies).size).toBe(5);
+  });
+
+  test('ボタン操作音 1〜8 は、聞き分けられるよう、どれも違う音にする', () => {
+    const patterns = [5, 6, 7, 8, 9, 10, 11, 12].map((sound) =>
+      JSON.stringify(builtinSoundNotes(sound)),
+    );
+    expect(new Set(patterns).size).toBe(8);
+  });
+
+  test('ボタン操作音は、放送の音を邪魔しないよう、0.2 秒以内に鳴り終える', () => {
+    for (const sound of [5, 6, 7, 8, 9, 10, 11, 12]) {
+      expect(end(builtinSoundNotes(sound)), `内蔵音 ${sound}`).toBeLessThanOrEqual(0.2);
+    }
+  });
+
+  test('どの音も、2.5 秒以内に鳴り終える', () => {
+    for (let sound = 0; sound <= 13; sound++) {
+      expect(end(builtinSoundNotes(sound)), `内蔵音 ${sound}`).toBeLessThanOrEqual(2.5);
+    }
+  });
+});
+
+describe('scheduleBuiltinSound', () => {
+  // fakeContext は、作った発振器を数える AudioContext の偽物。
+  function fakeContext() {
+    const oscillators: number[] = [];
+    const param = () => ({
+      value: 0,
+      setValueAtTime: () => {},
+      linearRampToValueAtTime: () => {},
+      exponentialRampToValueAtTime: () => {},
+    });
+    const context = {
+      createGain: () => ({ gain: param(), connect: () => {} }),
+      createOscillator: () => {
+        oscillators.push(0);
+
+        return {
+          type: 'sine',
+          frequency: param(),
+          connect: () => {},
+          start: () => {},
+          stop: () => {},
+        };
+      },
+    } as unknown as BaseAudioContext;
+
+    return { context, oscillators };
+  }
+
+  test('音量が 0 (ミュート) なら、何も鳴らさない', () => {
+    const { context, oscillators } = fakeContext();
+
+    expect(scheduleBuiltinSound(context, {} as AudioNode, 0, 0, 0)).toBe(false);
+    expect(oscillators).toHaveLength(0);
+  });
+
+  test('割り当てのない番号は、何も鳴らさない', () => {
+    const { context, oscillators } = fakeContext();
+
+    expect(scheduleBuiltinSound(context, {} as AudioNode, 14, 0, 1)).toBe(false);
+    expect(oscillators).toHaveLength(0);
+  });
+
+  test('鳴らす音があれば、発振器を作って予約する', () => {
+    const { context, oscillators } = fakeContext();
+
+    expect(scheduleBuiltinSound(context, {} as AudioNode, 0, 0, 0.5)).toBe(true);
+    expect(oscillators.length).toBeGreaterThan(0);
   });
 });

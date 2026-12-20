@@ -1,58 +1,169 @@
 import { broadcastGain } from './dataBroadcastAudio';
 import type { PlayerMedia } from './playerMedia';
 
-// 字幕と文字スーパーが指示する内蔵音 (ARIB TR-B14 の速報チャイム、ボタン操作音、アラート音) を鳴らす (#2922)。
-// 受信機に組み込む音は規格に波形がなく、ほかのソフトの音源は素材の利用規約で同梱できないので、発振器で合成する。
-// 番号と音の対応は、TVTest のプラグイン TVCaption3 に合わせる (0〜4 は速報チャイム 1〜5、5〜12 はボタン操作音 1〜8、13 はアラート音)。
+// 字幕と文字スーパーが指示する内蔵音 (速報チャイムなど) を鳴らす (#2922、設計書 7.4)。
+// 番号の割り当ては、ARIB TR-B14 の受信機の内蔵音の割り当て (第三編 第2部 3.3.5) による。0〜4 は速報チャイム 1〜5、5〜12 は
+// ボタン操作音 1〜8、13 はアラート音で、14 と 15 は割り当てがない。音そのものは規格に定めがなく、受信機ごとに決めるので、
+// Kotatsu の音を、ここで発振器から合成して作る。
+// - 速報チャイムは、鐘のように鳴って余韻を残す音で、番号ごとに旋律を変えて聞き分けられるようにする。
+// - ボタン操作音は、放送の音を邪魔しないよう、短い音にし、高さと動きで聞き分けられるようにする。
+// - アラート音は、2 つの高さを交互に鳴らし、ほかの音と取り違えないようにする。
 
-// Tone は、合成する音の 1 つ。start と duration は秒、frequency は Hz。
-export type Tone = { frequency: number; start: number; duration: number; wave: OscillatorType };
+// Timbre は、音色。bell は余韻を残して消える鐘の音、beep は短く消える電子音、buzz は倍音の多い警告の音。
+export type Timbre = 'bell' | 'beep' | 'buzz';
 
-// chimes は、速報チャイム 1〜5 の音の高さ。高い音から始め、聞き分けられるよう、高さと数と並びを変える。
-const chimes: readonly (readonly number[])[] = [
-  [1319, 988],
-  [1175, 988, 784],
-  [1568, 1319, 1047],
-  [1760, 1319, 1760, 1319],
-  [2093, 1568, 1319, 1047],
+// Note は、合成する音の 1 つ。start と duration は秒、frequency は Hz。glideTo があれば、鳴らす間にその高さまで滑らせる。
+export type Note = {
+  frequency: number;
+  start: number;
+  duration: number;
+  timbre: Timbre;
+  glideTo?: number;
+};
+
+// 音の高さ (Hz)。平均律で、A4 を 440 Hz とする。
+const G5 = 784;
+const C6 = 1047;
+const E6 = 1319;
+const G6 = 1568;
+const A6 = 1760;
+const C7 = 2093;
+
+// chime は、鐘の音を、interval 秒ずつずらして frequencies の順に鳴らす。最後の音は長く残す。
+function chime(frequencies: readonly number[], interval: number): Note[] {
+  return frequencies.map((frequency, i) => ({
+    frequency,
+    start: i * interval,
+    duration: i === frequencies.length - 1 ? 1.6 : 1.0,
+    timbre: 'bell',
+  }));
+}
+
+// beeps は、短い電子音を interval 秒ずつずらして鳴らす。
+function beeps(frequencies: readonly number[], duration: number, interval: number): Note[] {
+  return frequencies.map((frequency, i) => ({
+    frequency,
+    start: i * interval,
+    duration,
+    timbre: 'beep',
+  }));
+}
+
+// sounds は、内蔵音の番号ごとの音。
+const sounds: readonly (readonly Note[])[] = [
+  // 速報チャイム 1: 2 音で下がる。
+  chime([E6, C6], 0.3),
+  // 速報チャイム 2: 3 音で上がる。
+  chime([C6, E6, G6], 0.25),
+  // 速報チャイム 3: 4 音で上がる。
+  chime([G5, C6, E6, G6], 0.25),
+  // 速報チャイム 4: 4 音で下がる。
+  chime([G6, E6, C6, G5], 0.25),
+  // 速報チャイム 5: 2 音を 2 回繰り返し、急ぎを伝える。
+  chime([E6, C6, E6, C6], 0.2),
+  // ボタン操作音 1: 高い 1 音。
+  beeps([A6], 0.05, 0),
+  // ボタン操作音 2: 2 音で上がる。
+  beeps([C6, G6], 0.05, 0.06),
+  // ボタン操作音 3: 2 音で下がる。
+  beeps([G6, C6], 0.05, 0.06),
+  // ボタン操作音 4: ごく短い、クリックのような音。
+  beeps([C7], 0.025, 0),
+  // ボタン操作音 5: 滑らかに上がる。
+  [{ frequency: C6, glideTo: C7, start: 0, duration: 0.09, timbre: 'beep' }],
+  // ボタン操作音 6: 滑らかに下がる。
+  [{ frequency: C7, glideTo: C6, start: 0, duration: 0.09, timbre: 'beep' }],
+  // ボタン操作音 7: 3 音で駆け上がる。
+  beeps([C6, E6, G6], 0.04, 0.05),
+  // ボタン操作音 8: 低いブザー。
+  [{ frequency: 220, start: 0, duration: 0.18, timbre: 'buzz' }],
+  // アラート音: 2 つの高さを交互に 3 回ずつ鳴らす。
+  [988, 740, 988, 740, 988, 740].map((frequency, i) => ({
+    frequency,
+    start: i * 0.2,
+    duration: 0.16,
+    timbre: 'buzz' as const,
+  })),
 ];
 
-// buttons は、ボタン操作音 1〜8 の音の高さ。
-const buttons: readonly number[] = [1000, 1200, 1500, 800, 2000, 1300, 900, 1700];
-
-// builtinSoundTones は、内蔵音の番号 sound の、合成する音の並びを返す。知らない番号なら空にする。
-export function builtinSoundTones(sound: number): Tone[] {
+// builtinSoundNotes は、内蔵音の番号 sound の、合成する音の並びを返す。割り当てのない番号なら空にする。
+export function builtinSoundNotes(sound: number): readonly Note[] {
   if (!Number.isInteger(sound)) {
     return [];
   }
-  const chime = chimes[sound];
-  if (chime !== undefined) {
-    return chime.map((frequency, i) => ({
-      frequency,
-      start: i * 0.25,
-      duration: 0.6,
-      wave: 'sine',
-    }));
-  }
-  const button = buttons[sound - chimes.length];
-  if (sound >= chimes.length && button !== undefined) {
-    return [{ frequency: button, start: 0, duration: 0.08, wave: 'square' }];
-  }
-  if (sound === chimes.length + buttons.length) {
-    // アラート音は、短い高い音を 3 回鳴らす。
-    return [0, 0.2, 0.4].map((start) => ({
-      frequency: 2000,
-      start,
-      duration: 0.12,
-      wave: 'square',
-    }));
-  }
 
-  return [];
+  return sounds[sound] ?? [];
 }
 
-// peakGain は、合成した音の大きさの上限。正弦波や矩形波をそのまま鳴らすと、放送の音より大きく聞こえるので抑える。
+// partials は、音色ごとの倍音 (基音に対する周波数の比と、強さ)。bell は、鐘らしく、整数倍でない倍音を少し混ぜる。
+const partials: Record<Timbre, readonly (readonly [number, number])[]> = {
+  bell: [
+    [1, 1],
+    [2, 0.35],
+    [3, 0.12],
+    [4.2, 0.06],
+  ],
+  beep: [[1, 1]],
+  buzz: [
+    [1, 1],
+    [3, 0.33],
+    [5, 0.2],
+    [7, 0.14],
+  ],
+};
+
+// peakGain は、合成した音の大きさの上限。発振器の音をそのまま鳴らすと、放送の音より大きく聞こえるので抑える。
 const peakGain = 0.25;
+
+// scheduleBuiltinSound は、内蔵音 sound を、context の時刻 at から destination に鳴らすよう予約する。volume は 0〜1。
+// 鳴らす音がなければ false を返す。再生にも、試し聞きのファイルを作るのにも使う。
+export function scheduleBuiltinSound(
+  context: BaseAudioContext,
+  destination: AudioNode,
+  sound: number,
+  at: number,
+  volume: number,
+): boolean {
+  const notes = builtinSoundNotes(sound);
+  if (notes.length === 0 || volume <= 0) {
+    return false;
+  }
+  for (const note of notes) {
+    const start = at + note.start;
+    const end = start + note.duration;
+    const harmonics = partials[note.timbre];
+    // 倍音を足しても上限を超えないよう、強さの和で割る。
+    const total = harmonics.reduce((sum, [, level]) => sum + level, 0);
+    const gain = context.createGain();
+    const peak = (peakGain * volume) / total;
+    // 立ち上がりと消え方を付け、プツッという音を出さない。bell と beep は鳴らした直後から消えていき、buzz は鳴らす間は保つ。
+    gain.gain.setValueAtTime(0, start);
+    gain.gain.linearRampToValueAtTime(peak, start + 0.005);
+    if (note.timbre === 'buzz') {
+      gain.gain.setValueAtTime(peak, end - 0.02);
+      gain.gain.linearRampToValueAtTime(0, end);
+    } else {
+      gain.gain.exponentialRampToValueAtTime(0.0001, end);
+    }
+    gain.connect(destination);
+    for (const [ratio, level] of harmonics) {
+      const oscillator = context.createOscillator();
+      oscillator.type = 'sine';
+      oscillator.frequency.setValueAtTime(note.frequency * ratio, start);
+      if (note.glideTo !== undefined) {
+        oscillator.frequency.exponentialRampToValueAtTime(note.glideTo * ratio, end);
+      }
+      const partial = context.createGain();
+      partial.gain.value = level;
+      oscillator.connect(partial);
+      partial.connect(gain);
+      oscillator.start(start);
+      oscillator.stop(end);
+    }
+  }
+
+  return true;
+}
 
 // BuiltinSoundPlayer は、内蔵音を鳴らす。
 export type BuiltinSoundPlayer = {
@@ -82,28 +193,16 @@ export function createBuiltinSoundPlayer(
 
   return {
     play: (sound) => {
-      const volume = broadcastGain(media);
-      const tones = builtinSoundTones(sound);
-      if (volume === 0 || tones.length === 0 || context === null || context.state !== 'running') {
+      if (context === null || context.state !== 'running') {
         return;
       }
-      const now = context.currentTime;
-      for (const tone of tones) {
-        const oscillator = context.createOscillator();
-        oscillator.type = tone.wave;
-        oscillator.frequency.value = tone.frequency;
-        const gain = context.createGain();
-        const start = now + tone.start;
-        const end = start + tone.duration;
-        // 立ち上がりと減衰を付け、プツッという音を出さない。
-        gain.gain.setValueAtTime(0, start);
-        gain.gain.linearRampToValueAtTime(peakGain * volume, start + 0.01);
-        gain.gain.exponentialRampToValueAtTime(0.0001, end);
-        oscillator.connect(gain);
-        gain.connect(context.destination);
-        oscillator.start(start);
-        oscillator.stop(end);
-      }
+      scheduleBuiltinSound(
+        context,
+        context.destination,
+        sound,
+        context.currentTime,
+        broadcastGain(media),
+      );
     },
     close: () => {
       window.removeEventListener('pointerdown', unlock, true);
