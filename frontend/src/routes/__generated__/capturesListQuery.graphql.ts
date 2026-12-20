@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<7c5f5bf8d7990c9844c64c4bbd2d69a5>>
- * @relayHash 6436c5ddc3d17352b708b44adff4158a
+ * @generated SignedSource<<157f832b39a627508b05904da9c03c06>>
+ * @relayHash b50fd2bc7e3a3f0be8670498c48be445
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 5d545297d88d504074f136ee9a2ac8dc4f39f5c82e235415bb74c9ea70d6cf8d
+// @relayRequestID e6d76844cab6930300a6f16c53d7c298e11aba0f495bb6f7901b055aee79e532
 
 import { ConcreteRequest } from 'relay-runtime';
 export type capturesListQuery$variables = {
@@ -23,6 +23,11 @@ export type capturesListQuery$data = {
         readonly broadcastAt: string;
         readonly id: string;
         readonly imageUrl: string;
+        readonly libraryFile: {
+          readonly current: boolean;
+          readonly library: string;
+          readonly path: string;
+        } | null | undefined;
         readonly position: number | null | undefined;
         readonly programName: string | null | undefined;
         readonly recordingId: string | null | undefined;
@@ -150,6 +155,38 @@ v3 = [
               {
                 "alias": null,
                 "args": null,
+                "concreteType": "CaptureLibraryFile",
+                "kind": "LinkedField",
+                "name": "libraryFile",
+                "plural": false,
+                "selections": [
+                  {
+                    "alias": null,
+                    "args": null,
+                    "kind": "ScalarField",
+                    "name": "library",
+                    "storageKey": null
+                  },
+                  {
+                    "alias": null,
+                    "args": null,
+                    "kind": "ScalarField",
+                    "name": "path",
+                    "storageKey": null
+                  },
+                  {
+                    "alias": null,
+                    "args": null,
+                    "kind": "ScalarField",
+                    "name": "current",
+                    "storageKey": null
+                  }
+                ],
+                "storageKey": null
+              },
+              {
+                "alias": null,
+                "args": null,
                 "kind": "ScalarField",
                 "name": "broadcastAt",
                 "storageKey": null
@@ -215,7 +252,7 @@ return {
     "selections": (v3/*:: as any*/)
   },
   "params": {
-    "id": "5d545297d88d504074f136ee9a2ac8dc4f39f5c82e235415bb74c9ea70d6cf8d",
+    "id": "e6d76844cab6930300a6f16c53d7c298e11aba0f495bb6f7901b055aee79e532",
     "metadata": {},
     "name": "capturesListQuery",
     "operationKind": "query",
@@ -224,6 +261,6 @@ return {
 };
 })();
 
-(node as any).hash = "1e6c55f75cd65ed7d71e133c3fbcc89b";
+(node as any).hash = "f80677818b97ded849032877dbeb4088";
 
 export default node;

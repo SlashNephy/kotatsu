@@ -40,6 +40,7 @@ func NewExecutableSchema(cfg Config) graphql.ExecutableSchema {
 type Config = graphql.Config[ResolverRoot, DirectiveRoot, ComplexityRoot]
 
 type ResolverRoot interface {
+	CaptureLibraryFile() CaptureLibraryFileResolver
 	ChannelType() ChannelTypeResolver
 	DramaEpisode() DramaEpisodeResolver
 	DramaSeries() DramaSeriesResolver
@@ -417,6 +418,7 @@ type ComplexityRoot struct {
 		Caption     func(childComplexity int) int
 		ID          func(childComplexity int) int
 		ImageURL    func(childComplexity int) int
+		LibraryFile func(childComplexity int) int
 		Position    func(childComplexity int) int
 		ProgramName func(childComplexity int) int
 		RecordingID func(childComplexity int) int
@@ -433,6 +435,12 @@ type ComplexityRoot struct {
 	CaptureEdge struct {
 		Cursor func(childComplexity int) int
 		Node   func(childComplexity int) int
+	}
+
+	CaptureLibraryFile struct {
+		Current func(childComplexity int) int
+		Library func(childComplexity int) int
+		Path    func(childComplexity int) int
 	}
 
 	CaptureUsage struct {
@@ -2228,6 +2236,9 @@ type ComplexityRoot struct {
 
 // region    ************************** generated!.gotpl **************************
 
+type CaptureLibraryFileResolver interface {
+	Current(ctx context.Context, obj *model.CaptureLibraryFile) (bool, error)
+}
 type ChannelTypeResolver interface {
 	HasServices(ctx context.Context, obj *model.ChannelType) (bool, error)
 }
@@ -3934,6 +3945,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Capture.ImageURL(childComplexity), true
+	case "Capture.libraryFile":
+		if e.ComplexityRoot.Capture.LibraryFile == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Capture.LibraryFile(childComplexity), true
 	case "Capture.position":
 		if e.ComplexityRoot.Capture.Position == nil {
 			break
@@ -3996,6 +4013,25 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.CaptureEdge.Node(childComplexity), true
+
+	case "CaptureLibraryFile.current":
+		if e.ComplexityRoot.CaptureLibraryFile.Current == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptureLibraryFile.Current(childComplexity), true
+	case "CaptureLibraryFile.library":
+		if e.ComplexityRoot.CaptureLibraryFile.Library == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptureLibraryFile.Library(childComplexity), true
+	case "CaptureLibraryFile.path":
+		if e.ComplexityRoot.CaptureLibraryFile.Path == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CaptureLibraryFile.Path(childComplexity), true
 
 	case "CaptureUsage.bytes":
 		if e.ComplexityRoot.CaptureUsage.Bytes == nil {
@@ -13612,14 +13648,29 @@ type Capture {
   caption: String
   "録画で撮ったときの録画の ID。ライブとタイムシフトで撮ったもの、撮った後に録画を消したものは null。"
   recordingId: ID
-  "録画で撮ったときの、録画の始まりからの再生位置 (秒)。録画でなければ null。"
+  "録画で撮ったときの、録画の始まりからの再生位置 (秒)。ライブラリのファイルで撮ったときは、ファイルの再生の 0 秒からの位置。どちらでもなければ null。"
   position: Float
+  "ライブラリのファイルで撮ったときのファイル (#2931)。ほかで撮ったものは null。"
+  libraryFile: CaptureLibraryFile
   "撮った場面の放送時刻。"
   broadcastAt: Time!
   "撮った時刻 (撮った端末の時計)。"
   takenAt: Time!
   "画像の大きさ (バイト)。"
   size: Int64!
+}
+
+"キャプチャを撮ったライブラリのファイル (#2931)。"
+type CaptureLibraryFile {
+  "ライブラリの名前。"
+  library: String!
+  "ライブラリの中のパス。"
+  path: String!
+  """
+  撮ったときと同じファイルを、今も再生できるかどうか。ファイルの大きさと更新日時だけを読んで決め、ファイルを開かない。
+  ファイルを書き換えたか、消したか、ライブラリがなくなっていれば false。撮った場面へのリンクは、true のときだけ出す。
+  """
+  current: Boolean!
 }
 
 "ユーザーが残したキャプチャの使用量 (#2826)。画像の内容と、撮った場面の情報は含まない。"
@@ -19202,6 +19253,8 @@ func (ec *executionContext) childFields_Capture(ctx context.Context, field graph
 		return ec.fieldContext_Capture_recordingId(ctx, field)
 	case "position":
 		return ec.fieldContext_Capture_position(ctx, field)
+	case "libraryFile":
+		return ec.fieldContext_Capture_libraryFile(ctx, field)
 	case "broadcastAt":
 		return ec.fieldContext_Capture_broadcastAt(ctx, field)
 	case "takenAt":
@@ -19230,6 +19283,18 @@ func (ec *executionContext) childFields_CaptureEdge(ctx context.Context, field g
 		return ec.fieldContext_CaptureEdge_node(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type CaptureEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_CaptureLibraryFile(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "library":
+		return ec.fieldContext_CaptureLibraryFile_library(ctx, field)
+	case "path":
+		return ec.fieldContext_CaptureLibraryFile_path(ctx, field)
+	case "current":
+		return ec.fieldContext_CaptureLibraryFile_current(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type CaptureLibraryFile", field.Name)
 }
 
 func (ec *executionContext) childFields_CaptureUsage(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -30650,6 +30715,38 @@ func (ec *executionContext) fieldContext_Capture_position(_ context.Context, fie
 	return graphql.NewScalarFieldContext("Capture", field, false, false, "Float")
 }
 
+func (ec *executionContext) _Capture_libraryFile(ctx context.Context, field graphql.CollectedField, obj *model.Capture) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Capture_libraryFile(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.LibraryFile, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.CaptureLibraryFile) graphql.Marshaler {
+			return ec.marshalOCaptureLibraryFile2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptureLibraryFile(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Capture_libraryFile(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Capture",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CaptureLibraryFile(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Capture_broadcastAt(ctx context.Context, field graphql.CollectedField, obj *model.Capture) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -30836,6 +30933,75 @@ func (ec *executionContext) fieldContext_CaptureEdge_node(_ context.Context, fie
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _CaptureLibraryFile_library(ctx context.Context, field graphql.CollectedField, obj *model.CaptureLibraryFile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptureLibraryFile_library(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Library, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptureLibraryFile_library(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptureLibraryFile", field, false, false, "String")
+}
+
+func (ec *executionContext) _CaptureLibraryFile_path(ctx context.Context, field graphql.CollectedField, obj *model.CaptureLibraryFile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptureLibraryFile_path(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Path, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptureLibraryFile_path(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptureLibraryFile", field, false, false, "String")
+}
+
+func (ec *executionContext) _CaptureLibraryFile_current(ctx context.Context, field graphql.CollectedField, obj *model.CaptureLibraryFile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CaptureLibraryFile_current(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.CaptureLibraryFile().Current(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CaptureLibraryFile_current(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CaptureLibraryFile", field, true, true, "Boolean")
 }
 
 func (ec *executionContext) _CaptureUsage_count(ctx context.Context, field graphql.CollectedField, obj *model.CaptureUsage) (ret graphql.Marshaler) {
@@ -71446,6 +71612,11 @@ func (ec *executionContext) _Capture(ctx context.Context, sel ast.SelectionSet, 
 			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
+		case "libraryFile":
+			out.Values[i] = ec._Capture_libraryFile(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
 		case "broadcastAt":
 			out.Values[i] = ec._Capture_broadcastAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -71537,6 +71708,50 @@ func (ec *executionContext) _CaptureEdge(ctx context.Context, sel ast.SelectionS
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var captureLibraryFileImplementors = []string{"CaptureLibraryFile"}
+
+func (ec *executionContext) _CaptureLibraryFile(ctx context.Context, sel ast.SelectionSet, obj *model.CaptureLibraryFile) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, captureLibraryFileImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("CaptureLibraryFile")
+		case "library":
+			out.Values[i] = ec._CaptureLibraryFile_library(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "path":
+			out.Values[i] = ec._CaptureLibraryFile_path(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "current":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._CaptureLibraryFile_current(ctx, field, obj)
+				})
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -89158,6 +89373,13 @@ func (ec *executionContext) unmarshalOCaptionSettingsInput2ᚖgithubᚗcomᚋSla
 	}
 	res, err := ec.unmarshalInputCaptionSettingsInput(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOCaptureLibraryFile2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptureLibraryFile(ctx context.Context, sel ast.SelectionSet, v *model.CaptureLibraryFile) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._CaptureLibraryFile(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalOCaptureUsage2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐCaptureUsage(ctx context.Context, sel ast.SelectionSet, v *model.CaptureUsage) graphql.Marshaler {

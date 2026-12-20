@@ -187,6 +187,8 @@ export type VodSource = {
   streamInfo: Pick<ComponentProps<typeof StreamInfo>, 'average' | 'recordedKinds' | 'transport'>;
   // recordingId は、キャプチャに添える録画 (#457)。録画でなければ null。
   recordingId: string | null;
+  // libraryFile は、キャプチャに添えるライブラリのファイルの ID (#2931)。ライブラリのファイルでなければ省くか null。
+  libraryFile?: string | null;
   // stop は、スリープタイマーと「再生をやめる」のキーで、プレイヤーを閉じて移る先へ移る (#1426)。
   stop: () => void;
   // side は、右の欄の下に足す、再生元ごとの部品。
@@ -561,7 +563,10 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     programName: source.program.name,
     captureTime: () => source.clockAt(currentPosition()) ?? Date.now(),
     recordingId: source.recordingId,
-    ...(source.recordingId === null ? {} : { position: currentPosition }),
+    libraryFile: source.libraryFile ?? null,
+    ...(source.recordingId === null && (source.libraryFile ?? null) === null
+      ? {}
+      : { position: currentPosition }),
     caption: captionHistory.currentCaption,
     upload: !local,
   });
