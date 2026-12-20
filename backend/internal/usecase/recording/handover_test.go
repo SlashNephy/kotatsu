@@ -205,6 +205,9 @@ func TestRecorderRechecksAfterRetryingFirstSegment(t *testing.T) {
 				return
 			}
 			require.Eventually(t, func() bool { return f.segments(t, reservationID) == 1 }, waitTimeout, 10*time.Millisecond)
+			// セグメントを作っても、録画がまだ最初のデータを読んでいないことがある。読む前に時計を進めると、待つ上限の起点が
+			// 進めた後の時刻になり、上限が来ないので、読んだと記録するまで待つ (#2975)。
+			logs.waitForMessage(t, "received the first data")
 			f.clock.Advance(recording.EpisodeRecheckTimeout)
 			require.Eventually(t, func() bool { return f.startedEvents(t) == 1 }, waitTimeout, 10*time.Millisecond)
 			cancel(errStopForTest)

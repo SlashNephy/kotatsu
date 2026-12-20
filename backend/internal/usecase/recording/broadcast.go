@@ -40,6 +40,8 @@ type broadcastChange struct {
 	ended   bool
 	// resumed は、放送中でなくなった後、後ろのマージンを録り終える前に、予約した番組が放送中に戻ったか (#636)。
 	resumed bool
+	// delayed は、予約した番組が、まだ一度も放送中になっていないまま、次の番組として読めるようになったか (#640、#2975)。
+	delayed bool
 }
 
 func newBroadcastTracker(eventID uint16) *broadcastTracker {
@@ -51,7 +53,7 @@ func newBroadcastTracker(eventID uint16) *broadcastTracker {
 
 // update は、今読んだ EIT[p/f] pf (nil ならまだ読んでいない) で、放送の状態を進める。
 func (b *broadcastTracker) update(pf *ts.PresentFollowing, now time.Time) broadcastChange {
-	change := broadcastChange{started: false, ended: false, resumed: false}
+	change := broadcastChange{started: false, ended: false, resumed: false, delayed: false}
 	if pf == nil || !pf.PresentSeen {
 		return change
 	}
@@ -76,8 +78,10 @@ func (b *broadcastTracker) update(pf *ts.PresentFollowing, now time.Time) broadc
 	}
 	b.observed = true
 	b.present = pf.Present
-	b.following = pf.FollowingSeen && pf.Following != nil && *pf.Following == b.eventID
+	following := pf.FollowingSeen && pf.Following != nil && *pf.Following == b.eventID
 	onAir := pf.Present != nil && *pf.Present == b.eventID
+	change.delayed = b.delayedBy(following, onAir)
+	b.following = following
 	switch {
 	case onAir && b.startedAt == nil:
 		b.startedAt = new(now)
@@ -93,6 +97,12 @@ func (b *broadcastTracker) update(pf *ts.PresentFollowing, now time.Time) broadc
 	}
 
 	return change
+}
+
+// delayedBy は、今読んだ EIT[p/f] で、予約した番組が、まだ一度も放送中にならないまま、初めて次の番組として読めたかを返す。
+// 放送中と次の番組の両方に出たとき (切り替わりの途中) は、放送中になったとみなし、遅れとはしない。
+func (b *broadcastTracker) delayedBy(following, onAir bool) bool {
+	return following && !onAir && !b.following && b.startedAt == nil
 }
 
 // pending は、予約した番組がまだ一度も放送中になっておらず、EIT[p/f] の次の番組にいるかどうか (#1046)。

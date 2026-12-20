@@ -26,6 +26,12 @@ func (b *BroadcastTracker) Update(pf *ts.PresentFollowing, now time.Time) (bool,
 	return change.started, change.ended
 }
 
+// UpdateDelayed は、テストから broadcastTracker.update を呼ぶために公開する。予約した番組が、まだ放送中にならないまま、
+// 次の番組として読めるようになったか (遅れて待ち始めたか) を返す。
+func (b *BroadcastTracker) UpdateDelayed(pf *ts.PresentFollowing, now time.Time) bool {
+	return b.tracker.update(pf, now).delayed
+}
+
 // End は、テストから broadcastTracker.end を呼ぶために公開する。
 func (b *BroadcastTracker) End(planned, now time.Time, margin, step time.Duration, limit time.Time) (time.Time, bool) {
 	return b.tracker.end(planned, now, margin, step, limit)

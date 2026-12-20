@@ -1713,6 +1713,11 @@ func (t *endTracker) observeBroadcast(ctx context.Context, now time.Time) {
 		r.logger.InfoContext(ctx, "the program left the air; recording the end margin",
 			slog.String("recording_id", t.recordingID.String()), slog.Duration("margin", t.endMargin))
 	}
+	if change.delayed {
+		// 予定の終わりを過ぎても、放送中になるか延長の上限が来るまで録り続ける。
+		r.logger.InfoContext(ctx, "the program is following on EIT[p/f]; waiting for it to start",
+			slog.String("recording_id", t.recordingID.String()))
+	}
 	if change.resumed {
 		if err := q.ClearRecordingBroadcastEnded(ctx, sqlc.ClearRecordingBroadcastEndedParams{Now: now, ID: t.recordingID}); err != nil {
 			t.pendingBroadcast = true

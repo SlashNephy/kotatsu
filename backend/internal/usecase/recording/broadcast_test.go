@@ -214,3 +214,48 @@ func TestBroadcastTracker(t *testing.T) {
 		})
 	}
 }
+
+// TestBroadcastTrackerDelayed は、予約した番組がまだ放送中にならないまま、EIT[p/f] の次の番組として読めるようになったときだけ、
+// 遅れて待ち始めたと通知することを確認する (#640、#2975)。予約した番組の eventId は 100。
+func TestBroadcastTrackerDelayed(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 10, 15, 12, 0, 0, 0, time.UTC)
+	ours, other, next := new(uint16(100)), new(uint16(200)), new(uint16(300))
+	pf := func(present, following *uint16, sections int) *ts.PresentFollowing {
+		return &ts.PresentFollowing{Present: present, Following: following, PresentSeen: true, FollowingSeen: true, Sections: sections}
+	}
+	tests := []struct {
+		name  string
+		steps []*ts.PresentFollowing
+		want  []bool
+	}{
+		{
+			name:  "次の番組として初めて読めたときに通知し、次の番組のままなら繰り返さない",
+			steps: []*ts.PresentFollowing{pf(other, next, 1), pf(other, ours, 2), pf(other, ours, 3)},
+			want:  []bool{false, true, false},
+		},
+		{
+			name:  "放送中と次の番組の両方に出たら、放送中になったとみなし、通知しない",
+			steps: []*ts.PresentFollowing{pf(ours, ours, 1)},
+			want:  []bool{false},
+		},
+		{
+			name:  "一度放送中になった後に、割り込まれて次の番組に戻っても、通知しない",
+			steps: []*ts.PresentFollowing{pf(ours, next, 1), pf(other, ours, 2)},
+			want:  []bool{false, false},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tracker := recording.NewBroadcastTracker(100)
+			got := make([]bool, 0, len(tt.steps))
+			for _, step := range tt.steps {
+				got = append(got, tracker.UpdateDelayed(step, now))
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

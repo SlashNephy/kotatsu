@@ -181,11 +181,15 @@ func TestRecorderMarksNotBroadcastWhenFollowingUntilLimit(t *testing.T) {
 	f := newFixture(t)
 	reservationID := f.reserve(t, 0)
 	stream := newDrainedStream(eitPFPackets(0x0400, 99, 6))
-	recorder, _ := f.newRecorder(t, stream, nil)
+	logs := newMessageRecorder()
+	recorder, _ := f.newRecorderWithLogger(t, stream, nil, nil, slog.New(logs))
 	_, done := f.session(t, recorder, reservationID)
 
 	f.clock.Advance(plannedStart().Sub(f.clock.Now()))
 	stream.wait(t)
+	// ストリームを読み終えても、録画がまだ EIT[p/f] を読んでいないことがある。次の番組だと分かる前に時計を進めると、
+	// 予定の終わりで止めてしまうので、分かったと記録するまで待つ (#2975)。
+	logs.waitForMessage(t, "the program is following on EIT[p/f]")
 
 	// 予定の終わりを過ぎても、次の番組にいるので待つ (繰り下げ)。
 	plannedEnd := programStart().Add(30*time.Minute + domain.DefaultMarginSeconds*time.Second)
