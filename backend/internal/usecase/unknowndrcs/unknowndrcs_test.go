@@ -121,6 +121,28 @@ func TestRecordAndList(t *testing.T) {
 	assert.Equal(t, []string{c.MD5}, md5s(collected))
 }
 
+// TestRecordSkipsInvalidAndDuplicates は、字幕の文の取り出しで読んだ外字のうち、決まりに合わないものを集めず、同じ外字は 1 回と数えることを
+// 確認する。
+func TestRecordSkipsInvalidAndDuplicates(t *testing.T) {
+	t.Parallel()
+
+	db := newDB(t)
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	ok := glyph(t, 0x00, 0x01)
+	glyphs := []unknowndrcs.Glyph{
+		ok, ok,
+		// 16 階調の外字と、幅のない外字は集めない。
+		{MD5: "00000000000000000000000000000001", Width: 4, Height: 4, Depth: 16, Pattern: make([]byte, 8)},
+		{MD5: "00000000000000000000000000000002", Width: 0, Height: 4, Depth: 2, Pattern: []byte{}},
+	}
+	require.NoError(t, unknowndrcs.Record(t.Context(), db, glyphs, nil, map[string]string{}, now))
+
+	collected, err := unknowndrcs.List(t.Context(), db, map[string]string{})
+	require.NoError(t, err)
+	assert.Equal(t, []string{ok.MD5}, md5s(collected))
+	assert.Equal(t, int64(1), collected[0].Occurrences, "the same glyph is counted once per call")
+}
+
 // TestRecordPrunes は、集めた外字を、録画で見つけたものと画面で出ただけのもののそれぞれで、最後に出た日時の新しいものから
 // MaxStored 件までにすることを確認する。画面から多く送られても、録画で見つけた外字は押し出さない。
 func TestRecordPrunes(t *testing.T) {

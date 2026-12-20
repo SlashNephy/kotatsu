@@ -90,6 +90,12 @@ describe('reportDRCS (#2926)', () => {
     expect(takeReports(20)).toHaveLength(2);
     expect(takeReports(20)).toEqual([]);
   });
+
+  test('サーバーが受け付けない外字 (16 階調、大きすぎるもの) は送らない', () => {
+    reportDRCS([{ ...glyph([0x01]), depth: 4 }, { ...glyph([0x02]), width: 65 }, glyph([0x03])]);
+
+    expect(takeReports(20).map((item) => new Uint8Array(item.binary)[0])).toEqual([0x03]);
+  });
 });
 
 describe('drcsReplacements', () => {

@@ -9,7 +9,7 @@ ON CONFLICT (md5) DO UPDATE SET
 -- name: PruneUnknownDRCS :execrows
 -- 録画で見つけた外字と、画面で出ただけの外字のそれぞれで、最後に出た日時の新しいものから keep 件だけを残す。
 -- 分けるのは、画面から多く送られても、録画で見つけた外字を押し出さないためである。
--- 行ごとに並べ直さないよう、窓関数で 1 回だけ並べる。
+-- 行ごとに並べ直さないよう、row_number で 1 回だけ順位を付ける。
 WITH ranked AS (
   SELECT md5, row_number() OVER (PARTITION BY first_recording_id IS NULL ORDER BY last_seen_at DESC, md5) AS rank
   FROM unknown_drcs

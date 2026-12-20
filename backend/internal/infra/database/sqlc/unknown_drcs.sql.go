@@ -66,7 +66,7 @@ DELETE FROM unknown_drcs u USING ranked r WHERE u.md5 = r.md5 AND r.rank > $1::b
 
 // 録画で見つけた外字と、画面で出ただけの外字のそれぞれで、最後に出た日時の新しいものから keep 件だけを残す。
 // 分けるのは、画面から多く送られても、録画で見つけた外字を押し出さないためである。
-// 行ごとに並べ直さないよう、窓関数で 1 回だけ並べる。
+// 行ごとに並べ直さないよう、row_number で 1 回だけ順位を付ける。
 func (q *Queries) PruneUnknownDRCS(ctx context.Context, keep int64) (int64, error) {
 	result, err := q.db.Exec(ctx, pruneUnknownDRCS, keep)
 	if err != nil {

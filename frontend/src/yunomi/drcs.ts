@@ -280,11 +280,29 @@ const pendingReports = new Map<string, DRCSGlyph>();
 // maxPendingReports は、送れずに保持しておく外字の数の上限。送れない間に膨らみすぎないようにする。
 const maxPendingReports = 100;
 
+// maxReportedSize は、サーバーに送る外字の幅と高さの上限 (画素)。サーバーが受け付ける大きさと同じにする。
+const maxReportedSize = 64;
+
+// reportable は、サーバーが受け付ける外字かを返す。幅と高さが 1〜64 画素で、1 画素あたり 1 か 2 ビット (2 階調か 4 階調) のものだけを送る。
+// 受け付けない外字を混ぜると、一緒に送ったほかの外字まで拒まれる。
+function reportable(glyph: Omit<DRCSGlyph, 'md5'>): boolean {
+  return (
+    glyph.width >= 1 &&
+    glyph.width <= maxReportedSize &&
+    glyph.height >= 1 &&
+    glyph.height <= maxReportedSize &&
+    (glyph.depth === 1 || glyph.depth === 2)
+  );
+}
+
 // reportDRCS は、字幕と文字スーパーの部品のうち、テーブルで置き換えられなかった外字を、サーバーに送るものとして保持する (#2926)。
 // 管理者が /admin/captions でまとめて登録できるよう、サーバーが集める。字幕の履歴の一覧 (recordDRCS) と違い、文字スーパーの外字も送る。
 export function reportDRCS(tokens: readonly unknown[]) {
   for (const token of tokens) {
     if (!isDRCSToken(token)) {
+      continue;
+    }
+    if (!reportable(token)) {
       continue;
     }
     const key = md5(token.binary);
