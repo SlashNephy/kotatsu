@@ -133,9 +133,14 @@ func (c *episodeRecheck) observeData(at time.Time) {
 		return
 	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.firstData.IsZero() {
+	first := c.firstData.IsZero()
+	if first {
 		c.firstData = at
+	}
+	c.mu.Unlock()
+	if first {
+		c.recorder.logger.Debug("received the first data; waiting for the episode on EIT[p/f]",
+			slog.String("recording_id", c.tracker.recordingID.String()), slog.Duration("timeout", EpisodeRecheckTimeout))
 	}
 }
 
