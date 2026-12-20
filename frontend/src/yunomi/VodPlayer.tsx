@@ -123,7 +123,7 @@ export type VodSource = {
   autoCaptionsControl?: AutoCaptionsControl | null;
   // menuItems は、見出しの横の三点のメニューに足す、再生元ごとの項目 (Menu.Item)。
   menuItems?: ReactNode;
-  // guide は、録画の局と放送の時間。渡されたときだけ、放送当時の同じ局の番組表のタブを足す。録画の再生だけが渡す。
+  // guide は、録画の局と放送の時間。渡されたときだけ、放送当時の同じ局の番組表のタブを足す。録画とライブラリのファイルの再生が渡す。
   guide?: (GuideRecording & { serviceId: string }) | null;
   artwork: string | null;
   // previewUrl は、シークバー用のプレビュー画像。なければ null。

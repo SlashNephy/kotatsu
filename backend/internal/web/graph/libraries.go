@@ -319,7 +319,7 @@ func (r *Resolver) generateLibraryCaptions(ctx context.Context, globalID string)
 func (r *Resolver) libraryBroadcast(ctx context.Context, b *filelib.Broadcast) (*model.LibraryBroadcast, error) {
 	out := &model.LibraryBroadcast{
 		NetworkID: nil, ServiceID: int(b.ServiceID), ServiceName: b.ServiceName, Service: nil, JikkyoChannelID: nil,
-		RecordedFrom: b.RecordedFrom, RecordedUntil: b.RecordedUntil, Program: nil,
+		RecordedFrom: b.RecordedFrom, RecordedUntil: b.RecordedUntil, Program: nil, GuideAvailable: false,
 	}
 	if b.NetworkID != nil {
 		out.NetworkID = new(int(*b.NetworkID))
@@ -331,6 +331,9 @@ func (r *Resolver) libraryBroadcast(ctx context.Context, b *filelib.Broadcast) (
 		}
 		if len(rows) > 0 {
 			out.Service = toService(&rows[0])
+			if out.GuideAvailable, err = r.libraryGuideAvailable(ctx, rows[0].ID, b); err != nil {
+				return nil, err
+			}
 		}
 		// 実況のチャンネルは、Kotatsu のサービスがなくても、ネットワークとサービス ID で取得する。
 		out.JikkyoChannelID = r.jikkyoChannelID(ctx, int64(*b.NetworkID), int64(b.ServiceID))
@@ -349,6 +352,21 @@ func (r *Resolver) libraryBroadcast(ctx context.Context, b *filelib.Broadcast) (
 	}
 
 	return out, nil
+}
+
+// libraryGuideAvailable は、ファイルの再生で、放送当時の同じ局の番組表を出せるかどうかを返す (#2933)。
+// 録った範囲に重なる番組が、番組表か過去の番組にあるときだけ出す。過去の番組の保持期間より前のファイルや、
+// Kotatsu を入れる前のファイルで、空の番組表を出さないためである。録った範囲が分からなければ出さない。
+func (r *Resolver) libraryGuideAvailable(ctx context.Context, serviceID int64, b *filelib.Broadcast) (bool, error) {
+	if b.RecordedFrom == nil || b.RecordedUntil == nil {
+		return false, nil
+	}
+	found, err := r.queries.HasProgramsInRange(ctx, serviceID, *b.RecordedFrom, *b.RecordedUntil)
+	if err != nil {
+		return false, fmt.Errorf("failed to look up the programs of the library file: %w", err)
+	}
+
+	return found, nil
 }
 
 // probeLibraryVideo は、インデックスの記録にまだ映像の形式がなければ、ファイルの先頭から読む。読めなければ filelib.ErrNoVideo を返す。

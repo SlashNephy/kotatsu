@@ -209,6 +209,11 @@ func (q *Queries) ListArchivedProgramsInRange(ctx context.Context, arg ListProgr
 	return out, nil
 }
 
+// HasProgramsInRange は、サービスに、期間に重なる番組が、番組表か過去の番組にあるかどうかを返す (#2933)。
+func (q *Queries) HasProgramsInRange(ctx context.Context, serviceID int64, from, to time.Time) (bool, error) {
+	return sqlc.New(q.pool).HasProgramsInRange(ctx, sqlc.HasProgramsInRangeParams{ServiceID: serviceID, FromAt: from, ToAt: to})
+}
+
 // GetOldestArchivedProgramStartAt は、最も古い、放送が終わった番組の開始時刻を返す。なければ pgx.ErrNoRows を返す。
 func (q *Queries) GetOldestArchivedProgramStartAt(ctx context.Context) (time.Time, error) {
 	return sqlc.New(q.pool).GetOldestArchivedProgramStartAt(ctx)
