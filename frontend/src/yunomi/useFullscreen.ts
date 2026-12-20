@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore, type RefObject } from 'react';
 
 import { loadFullscreenLandscape, lockLandscape, unlockOrientation } from './landscapeLock';
 import { browserStorage } from './volume';
+import { usePlayerTile } from './playerTile';
 import { useWatchMini } from './WatchHost';
 
 // useFullscreen は、プレイヤーを全画面にする。映像だけでなく、操作バーや重ねたものも一緒に出す。
@@ -77,15 +78,20 @@ export function useFullscreen(
 } {
   // 全画面かは、文書から読む。局を替えて作り直したプレイヤーも、全画面のまま描き始め、描いてから見張り始めるまでの変化も取りこぼさない。
   // 全画面の API のないブラウザ (iPhone の Safari など) では、fullscreenElement が undefined になる。
+  // 並べた画面 (#2925) では、全画面か広げているのが、このプレイヤーを含む要素のときだけ、全画面とみなす。
+  // ほかの枚を全画面にしている間も、この枚は重ねて描く表示 (操作バーなど) を全画面のものにしない。
+  const scoped = usePlayerTile() !== null;
+  const owns = (element: Element | null | undefined) =>
+    element != null && (!scoped || (boxRef.current !== null && element.contains(boxRef.current)));
   const fullscreen = useSyncExternalStore(
     (onChange) => {
       doc.addEventListener('fullscreenchange', onChange);
 
       return () => doc.removeEventListener('fullscreenchange', onChange);
     },
-    () => doc.fullscreenElement != null,
+    () => owns(doc.fullscreenElement),
   );
-  const filled = useSyncExternalStore(subscribeWindowFill, () => windowFill !== null);
+  const filled = useSyncExternalStore(subscribeWindowFill, () => owns(windowFill?.element));
   const mini = useWatchMini();
 
   useEffect(() => {
@@ -125,14 +131,16 @@ export function useFullscreen(
   return {
     active: fullscreen || filled,
     toggle: () => {
-      if (windowFill !== null) {
+      if (windowFill !== null && owns(windowFill.element)) {
         unfillWindow();
 
         return;
       }
+      // 並べた画面で、ほかの枚を広げていれば、その枚を戻してから、この枚を広げる。
+      unfillWindow();
       const box = boxRef.current;
       const doc = box?.ownerDocument ?? document;
-      if (doc.fullscreenElement == null) {
+      if (doc.fullscreenElement == null || (scoped && !owns(doc.fullscreenElement))) {
         const element =
           box != null && target !== null && target.ownerDocument === doc && target.contains(box)
             ? target

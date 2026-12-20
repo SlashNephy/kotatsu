@@ -18,6 +18,7 @@ import {
 } from './autoQuality';
 import { detectCapabilities } from './capabilities';
 import { audioOnlyBitrate, audioStep, type Step } from './networkQuality';
+import { usePlayerTile } from './playerTile';
 import { loadQuality, saveQuality } from './quality';
 import {
   chooseRoute,
@@ -71,6 +72,9 @@ export function usePlaybackRoute(
 } {
   // 端末の能力は、画面を開いている間は変わらないので、最初に一度だけ確認する。
   const [capabilities] = useState(() => detectCapabilities());
+  // 並べた画面 (#2925) の枚は、画質と、回線とデコードのために下げた上限を、その枚の中だけで持ち、端末やタブに残さない。
+  // 何枚も並べて回線やデコードが足りなくなっても、1 つの局を見るときの画質まで下げないためである。
+  const tile = usePlayerTile() !== null;
   const [requested, setRequested] = useState(() => loadQuality(browserStorage()));
   const [cap, setCap] = useState(() => (inheritCap ? loadDecodeCap() : null));
   const [networkCap, setNetworkCap] = useState(() => loadNetworkCap());
@@ -136,7 +140,9 @@ export function usePlaybackRoute(
     networkLadder,
     setQuality: (quality) => {
       setRequested(quality);
-      saveQuality(browserStorage(), quality);
+      if (!tile) {
+        saveQuality(browserStorage(), quality);
+      }
     },
     stepDownForDecode: () => {
       if (manual || current === null) {
@@ -146,8 +152,12 @@ export function usePlaybackRoute(
       if (next === null) {
         return null;
       }
-      lowerDecodeCap(next.height);
-      setCap(loadDecodeCap());
+      if (tile) {
+        setCap((current) => (current === null ? next.height : Math.min(current, next.height)));
+      } else {
+        lowerDecodeCap(next.height);
+        setCap(loadDecodeCap());
+      }
 
       return next.name;
     },
@@ -161,7 +171,9 @@ export function usePlaybackRoute(
       }
       // 動かしてよい段階の一番上 (自動で選ぶ経路か、デコードの上限) まで上げたら、上限を外す。
       const next = ceiling !== null && height >= ceiling ? null : height;
-      saveNetworkCap(next);
+      if (!tile) {
+        saveNetworkCap(next);
+      }
       setNetworkCap(next);
     },
     abandonDecode: () => {
@@ -170,7 +182,9 @@ export function usePlaybackRoute(
       if (route.kind !== 'decode' || fallback.kind === 'unavailable') {
         return false;
       }
-      abandonDecodeInTab();
+      if (!tile) {
+        abandonDecodeInTab();
+      }
       setDecodeAbandoned(true);
 
       return true;

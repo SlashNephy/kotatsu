@@ -1,7 +1,9 @@
 import { act, renderHook } from '@testing-library/react';
+import { createElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { saveFullscreenLandscape } from './landscapeLock';
+import { PlayerTileContext } from './playerTile';
 import { useFullscreen } from './useFullscreen';
 
 const lock = vi.fn((_orientation: string) => Promise.resolve());
@@ -204,5 +206,55 @@ describe('useFullscreen の全画面の代わり (#2775)', () => {
     second.unmount();
     await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
     expect(frame.style.position).toBe('');
+  });
+});
+
+describe('useFullscreen の並べた画面 (#2925)', () => {
+  // tile は、並べた画面の 1 枚の全画面を描く。
+  function tile() {
+    const box = document.createElement('div');
+    document.body.append(box);
+    box.requestFullscreen = vi.fn(() => {
+      setFullscreen(box);
+
+      return Promise.resolve();
+    });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(
+        PlayerTileContext.Provider,
+        { value: { active: true, tune: () => {} } },
+        children,
+      );
+
+    return renderHook(() => useFullscreen({ current: box }), { wrapper });
+  }
+
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  test('ほかの枚を全画面にしている間、この枚は全画面とみなさない', async () => {
+    const first = tile();
+    const second = tile();
+
+    await act(async () => first.result.current.toggle());
+    expect(first.result.current.active).toBe(true);
+    expect(second.result.current.active).toBe(false);
+  });
+
+  test('ほかの枚を広げている間に押したら、その枚を戻して、この枚を広げる', async () => {
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: false });
+    const first = tile();
+    const second = tile();
+
+    await act(async () => first.result.current.toggle());
+    expect(first.result.current.active).toBe(true);
+    expect(second.result.current.active).toBe(false);
+    await act(async () => second.result.current.toggle());
+    expect(first.result.current.active).toBe(false);
+    expect(second.result.current.active).toBe(true);
+    await act(async () => second.result.current.toggle());
+    expect(second.result.current.active).toBe(false);
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
   });
 });

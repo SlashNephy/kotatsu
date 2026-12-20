@@ -38,6 +38,7 @@ import { Route as AdminUsersRouteImport } from './routes/admin/users'
 import { Route as GuideIndexRouteImport } from './routes/guide/index'
 import { Route as LibraryIndexRouteImport } from './routes/library/index'
 import { Route as LiveIndexRouteImport } from './routes/live/index'
+import { Route as LiveMultiRouteImport } from './routes/live/multi'
 import { Route as LoginIndexRouteImport } from './routes/login/index'
 import { Route as LoginEnrollRouteImport } from './routes/login/enroll'
 import { Route as LoginSecondFactorRouteImport } from './routes/login/second-factor'
@@ -210,6 +211,11 @@ const LiveIndexRoute = LiveIndexRouteImport.update({
   path: '/live/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LiveMultiRoute = LiveMultiRouteImport.update({
+  id: '/live/multi',
+  path: '/live/multi',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LoginIndexRoute = LoginIndexRouteImport.update({
   id: '/login/',
   path: '/login/',
@@ -370,6 +376,7 @@ export interface FileRoutesByFullPath {
   '/admin/system': typeof AdminSystemRoute
   '/admin/timeshift': typeof AdminTimeshiftRoute
   '/admin/users': typeof AdminUsersRoute
+  '/live/multi': typeof LiveMultiRoute
   '/login/enroll': typeof LoginEnrollRoute
   '/login/second-factor': typeof LoginSecondFactorRoute
   '/play/library': typeof PlayLibraryRoute
@@ -427,6 +434,7 @@ export interface FileRoutesByTo {
   '/admin/system': typeof AdminSystemRoute
   '/admin/timeshift': typeof AdminTimeshiftRoute
   '/admin/users': typeof AdminUsersRoute
+  '/live/multi': typeof LiveMultiRoute
   '/login/enroll': typeof LoginEnrollRoute
   '/login/second-factor': typeof LoginSecondFactorRoute
   '/play/library': typeof PlayLibraryRoute
@@ -485,6 +493,7 @@ export interface FileRoutesById {
   '/admin/system': typeof AdminSystemRoute
   '/admin/timeshift': typeof AdminTimeshiftRoute
   '/admin/users': typeof AdminUsersRoute
+  '/live/multi': typeof LiveMultiRoute
   '/login/enroll': typeof LoginEnrollRoute
   '/login/second-factor': typeof LoginSecondFactorRoute
   '/play/library': typeof PlayLibraryRoute
@@ -544,6 +553,7 @@ export interface FileRouteTypes {
     | '/admin/system'
     | '/admin/timeshift'
     | '/admin/users'
+    | '/live/multi'
     | '/login/enroll'
     | '/login/second-factor'
     | '/play/library'
@@ -601,6 +611,7 @@ export interface FileRouteTypes {
     | '/admin/system'
     | '/admin/timeshift'
     | '/admin/users'
+    | '/live/multi'
     | '/login/enroll'
     | '/login/second-factor'
     | '/play/library'
@@ -658,6 +669,7 @@ export interface FileRouteTypes {
     | '/admin/system'
     | '/admin/timeshift'
     | '/admin/users'
+    | '/live/multi'
     | '/login/enroll'
     | '/login/second-factor'
     | '/play/library'
@@ -716,6 +728,7 @@ export interface RootRouteChildren {
   AdminSystemRoute: typeof AdminSystemRoute
   AdminTimeshiftRoute: typeof AdminTimeshiftRoute
   AdminUsersRoute: typeof AdminUsersRoute
+  LiveMultiRoute: typeof LiveMultiRoute
   LoginEnrollRoute: typeof LoginEnrollRoute
   LoginSecondFactorRoute: typeof LoginSecondFactorRoute
   PlayLibraryRoute: typeof PlayLibraryRoute
@@ -952,6 +965,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LiveIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/live/multi': {
+      id: '/live/multi'
+      path: '/live/multi'
+      fullPath: '/live/multi'
+      preLoaderRoute: typeof LiveMultiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/login/': {
       id: '/login/'
       path: '/login'
@@ -1164,6 +1184,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminSystemRoute: AdminSystemRoute,
   AdminTimeshiftRoute: AdminTimeshiftRoute,
   AdminUsersRoute: AdminUsersRoute,
+  LiveMultiRoute: LiveMultiRoute,
   LoginEnrollRoute: LoginEnrollRoute,
   LoginSecondFactorRoute: LoginSecondFactorRoute,
   PlayLibraryRoute: PlayLibraryRoute,

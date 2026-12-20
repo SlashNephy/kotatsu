@@ -8,7 +8,7 @@ import {
   type SimpleCommandId,
 } from './commands';
 import { browserStorage } from './volume';
-import { useWatchMini } from './WatchHost';
+import { usePlayerInputsSuspended } from './playerTile';
 import { preferenceChanged } from '../settings/syncedPreferences';
 
 // Gamepad API でのプレイヤーの操作 (#810、設計書 7.5)。テレビにつないだ PC で、ゲームパッドをリモコンの代わりに使う。
@@ -272,7 +272,8 @@ export function usePlayerGamepad(commands: PlayerCommands): void {
     commandsRef.current = commands;
   });
   // 小さなプレイヤー (#1602) で描いている間は、ほかの画面の操作に譲り、何もしない。
-  const mini = useWatchMini();
+  // 並べた画面でアクティブでない枚も、アクティブな枚の操作に譲る (#2925)。
+  const mini = usePlayerInputsSuspended();
   const miniRef = useRef(mini);
   // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
   useInsertionEffect(() => {

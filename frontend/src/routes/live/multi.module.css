@@ -1,0 +1,6 @@
+/* 並べた画面 (#2925) の格子。カラムの数は、並べる枚数から決める (--multi-columns)。 */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(var(--multi-columns, 2), minmax(0, 1fr));
+  gap: var(--mantine-spacing-xs);
+}
