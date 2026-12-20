@@ -1833,6 +1833,36 @@ CREATE TABLE recording_anime_episodes (
 -- 視聴管理の画面 (#1231) で、作品 (TID) の録画を検索する。
 CREATE INDEX recording_anime_episodes_syobocal_tid_idx ON recording_anime_episodes (syobocal_tid) WHERE (syobocal_tid IS NOT NULL);
 
+-- ライブラリのファイル (設計書 5.8) の放送の、番組の結びつき (#2930)。ファイルを開いて見た区間を送ったとき、番組の結びつきがなければ、
+-- nekonote のジョブが、ファイルの放送のサービスと開始時刻で照合して書く。行があれば、照合したことを表す。
+-- ライブラリのファイルは DB に行を持たないので、放送 (サービスと開始時刻) で指す。同じ放送のファイルが複数あっても、照合は 1 回で済む。
+-- 番組の結びつき (program_anime_matches) と違い、番組表と過去の番組から番組が消えても残す。古い放送のファイルを開くたびに照合し直さないためである。
+-- Kotatsu のサービスがない局 (引っ越す前の地域の局など) のファイルもあるので、サービスは参照しない (サービス ID は network_id * 100000 + sid)。
+CREATE TABLE library_anime_matches (
+  service_id bigint NOT NULL,
+  start_at timestamptz NOT NULL,
+  matched_at timestamptz NOT NULL,
+  PRIMARY KEY (service_id, start_at)
+);
+
+-- ライブラリのファイルの放送に結びついた話 (#2930)。カラムは program_anime_episodes と同じ。
+CREATE TABLE library_anime_episodes (
+  service_id bigint NOT NULL,
+  start_at timestamptz NOT NULL,
+  position smallint NOT NULL,
+  source text NOT NULL CHECK (source IN ('syobocal', 'title')),
+  syobocal_tid integer,
+  syobocal_pid integer,
+  count_start double precision,
+  count_end double precision,
+  subtitle text,
+  is_first boolean NOT NULL,
+  is_last boolean NOT NULL,
+  is_rerun boolean NOT NULL DEFAULT false,
+  PRIMARY KEY (service_id, start_at, position),
+  FOREIGN KEY (service_id, start_at) REFERENCES library_anime_matches (service_id, start_at) ON DELETE CASCADE
+);
+
 -- 管理者が Annict と AniList に登録したアプリ (#927)。利用者は、このアプリで認可して、見たアニメを記録させる。
 -- クライアントシークレットは、アプリの秘密キーで暗号化する (設計書 8.4)。行がなければ、その記録先には繋げない。
 CREATE TABLE anime_record_apps (

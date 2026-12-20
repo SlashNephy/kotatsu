@@ -141,6 +141,8 @@ func reachedThreshold(played int64, length time.Duration, percent int) bool {
 type Target struct {
 	ServiceID   *int64
 	RecordingID *uuid.UUID
+	// Library は、ライブラリのファイル (設計書 5.8) の放送 (#2930)。画面はファイルを指し、リゾルバがファイルの中から読んだ放送の情報にする。
+	Library *anime.LibraryBroadcast
 }
 
 // program は、見た区間を足す番組。
@@ -180,12 +182,18 @@ func (s *Service) Report(ctx context.Context, db Database, inserter Inserter, us
 	if len(spans) == 0 {
 		return true, nil
 	}
-	programs, err := s.programs(ctx, db, target, spans)
+	userSettings, err := LoadSettings(ctx, db, userID)
 	if err != nil {
 		return false, err
 	}
-	userSettings, err := LoadSettings(ctx, db, userID)
-	if err != nil {
+	var programs []*program
+	if target.Library != nil {
+		// 照合したかと結びついた話は 1 回だけ読む。2 回読むと、間に照合し終えたとき、どちらにも区間を足さずに落とす。
+		var pending bool
+		if programs, pending, err = s.libraryPrograms(ctx, db, inserter, userID, target.Library, spans, userSettings.ThresholdPercent); err != nil || pending {
+			return err == nil, err
+		}
+	} else if programs, err = s.programs(ctx, db, target, spans); err != nil {
 		return false, err
 	}
 	for _, p := range programs {
@@ -221,7 +229,7 @@ func validSpansAt(intervals []*Interval, now time.Time) ([]span, error) {
 }
 
 // programs は、見た区間 spans に重なる、話に結びついた番組を返す。
-// ライブ視聴は、サービスの番組のうち区間に重なるものを、録画の再生は、録画した番組を返す。
+// ライブ視聴は、サービスの番組のうち区間に重なるものを、録画の再生は、録画した番組を返す。ライブラリのファイルは libraryPrograms が扱う。
 func (s *Service) programs(ctx context.Context, db sqlc.DBTX, target *Target, spans []span) ([]*program, error) {
 	q := sqlc.New(db)
 	candidates := []*program{}
@@ -256,6 +264,12 @@ func (s *Service) programs(ctx context.Context, db sqlc.DBTX, target *Target, sp
 	default:
 		return nil, fmt.Errorf("%w: no target", ErrInvalidReport)
 	}
+
+	return linkedPrograms(candidates), nil
+}
+
+// linkedPrograms は、candidates のうち、作品 (TID) の決まった話に結びついた番組を返す。
+func linkedPrograms(candidates []*program) []*program {
 	programs := []*program{}
 	for _, candidate := range candidates {
 		if slices.ContainsFunc(candidate.episodes, func(episode *anime.LinkedEpisode) bool { return episode.TID != nil }) {
@@ -263,7 +277,33 @@ func (s *Service) programs(ctx context.Context, db sqlc.DBTX, target *Target, sp
 		}
 	}
 
-	return programs, nil
+	return programs
+}
+
+// libraryPrograms は、ライブラリのファイルの放送 b を照合していれば、話に結びついた番組として返す (#2930)。
+// まだ照合していなければ、照合するジョブを入れ、見た区間 spans だけを足して、pending を true にする。照合し終えるまでに見た区間も、
+// 照合し終えた後の報告で、割合に届いたかを判定するのに数える。
+func (s *Service) libraryPrograms(
+	ctx context.Context, db Database, inserter Inserter, userID uuid.UUID, b *anime.LibraryBroadcast, spans []span, percent int,
+) ([]*program, bool, error) {
+	episodes, matched, err := anime.LibraryEpisodes(ctx, db, b.ServiceID, b.StartAt)
+	if err != nil {
+		return nil, false, err
+	}
+	if matched {
+		return linkedPrograms([]*program{{serviceID: b.ServiceID, startAt: b.StartAt, endAt: b.EndAt, name: b.Name, episodes: episodes}}), false, nil
+	}
+	if inserter == nil {
+		return nil, false, errNoInserter
+	}
+
+	return nil, true, pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		if _, err := addPlayed(ctx, tx, userID, b.ServiceID, b.StartAt, b.EndAt, spans, percent, s.clock.Now()); err != nil {
+			return err
+		}
+
+		return anime.EnqueueLibraryMatchTx(ctx, tx, inserter, b)
+	})
 }
 
 // add は、番組 p に、見た区間 spans を足す。割合に届いたら、記録先ごとに記録を作り、記録するジョブを入れる。

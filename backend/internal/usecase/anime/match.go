@@ -105,6 +105,8 @@ type target struct {
 	fetchedAfter time.Time
 	// recordingID は、EPGStation から取り込んだ録画を照合するときの録画。番組を照合するときは uuid.Nil()。
 	recordingID uuid.UUID
+	// library は、ライブラリのファイルの放送を照合するかどうか (#2930)。
+	library bool
 }
 
 // Episode は、番組に結びついた話 1 つ。
@@ -258,7 +260,7 @@ func (m *Matcher) Finalize(ctx context.Context) (*MatchResult, error) {
 	for _, row := range rows {
 		targets = append(targets, &target{
 			serviceID: row.ServiceID, eventID: row.EventID, startAt: row.StartAt, endAt: row.EndAt, name: row.Name,
-			series: seriesOf(row.SeriesEpisode, row.SeriesRepeat), channelID: channels[row.ServiceID], fetchedAfter: row.EndAt, recordingID: uuid.Nil(),
+			series: seriesOf(row.SeriesEpisode, row.SeriesRepeat), channelID: channels[row.ServiceID], fetchedAfter: row.EndAt, recordingID: uuid.Nil(), library: false,
 		})
 	}
 	if err := m.match(ctx, targets, true, result); err != nil {
@@ -335,7 +337,7 @@ func (m *Matcher) MatchImported(ctx context.Context) (*MatchResult, error) {
 		}
 		targets = append(targets, &target{
 			serviceID: row.ServiceID, eventID: 0, startAt: row.StartAt, endAt: row.EndAt, name: row.Name,
-			series: nil, channelID: channelID, fetchedAfter: row.EndAt, recordingID: row.ID,
+			series: nil, channelID: channelID, fetchedAfter: row.EndAt, recordingID: row.ID, library: false,
 		})
 	}
 	// 放送の終わった録画なので、確定させるときと同じく、問い合わせられなかった録画は照合したことにせず、次の機会に回す。
@@ -407,7 +409,7 @@ func (m *Matcher) programs(
 		}
 		targets = append(targets, &target{
 			serviceID: row.ServiceID, eventID: row.EventID, startAt: row.StartAt, endAt: row.EndAt, name: row.Name,
-			series: seriesOf(row.SeriesEpisode, row.SeriesRepeat), channelID: channels[row.ServiceID], fetchedAfter: fetchedAfter, recordingID: uuid.Nil(),
+			series: seriesOf(row.SeriesEpisode, row.SeriesRepeat), channelID: channels[row.ServiceID], fetchedAfter: fetchedAfter, recordingID: uuid.Nil(), library: false,
 		})
 	}
 
@@ -462,24 +464,31 @@ func (m *Matcher) match(ctx context.Context, targets []*target, finalize bool, r
 		if err != nil {
 			return err
 		}
-		if t.recordingID != uuid.Nil() {
-			err = m.writeRecording(ctx, t.recordingID, episodes, now)
-		} else {
-			err = m.write(ctx, t, episodes, finalize, now)
-		}
-		if err != nil {
+		if err := m.writeTarget(ctx, t, episodes, finalize, now); err != nil {
 			return err
 		}
 		result.Programs++
 		if len(episodes) > 0 {
 			result.Linked++
 		}
-		if finalize && t.recordingID == uuid.Nil() {
+		if finalize && t.recordingID == uuid.Nil() && !t.library {
 			result.Finalized++
 		}
 	}
 
 	return nil
+}
+
+// writeTarget は、照合した t の結びつきを、照合したもの (番組、録画、ライブラリのファイルの放送) に応じて書く。
+func (m *Matcher) writeTarget(ctx context.Context, t *target, episodes []*Episode, finalize bool, now time.Time) error {
+	switch {
+	case t.library:
+		return m.writeLibrary(ctx, t.serviceID, t.startAt, episodes, now)
+	case t.recordingID != uuid.Nil():
+		return m.writeRecording(ctx, t.recordingID, episodes, now)
+	default:
+		return m.write(ctx, t, episodes, finalize, now)
+	}
 }
 
 // span は、しょぼいカレンダーに 1 回で問い合わせる期間 (日本時間の日の始まりから、終わりの日の次の日の始まりまで)。

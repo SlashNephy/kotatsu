@@ -237,6 +237,28 @@ func (x *Indexer) Read(ref Ref, entry *medialib.Entry) (*Index, error) {
 	return src.index(entries, complete), nil
 }
 
+// ErrNoBroadcast は、ライブラリのファイルの放送の情報を、まだ読んでいないか、読めなかったことを表す。
+var ErrNoBroadcast = errors.New("the broadcast of the library file is not known")
+
+// ReadBroadcast は、ファイル ref の放送の情報だけを、インデックスを読まずに返す。記録がないか、別のファイルの記録か、
+// まだ読み直していない古い録り始めの記録 (Read と同じ) か、放送の情報を読めなかったなら、ErrNoBroadcast を返す。
+// 再生した区間の報告 (#2930) が、報告のたびに読む。ファイルの大きさと更新日時は確認しない。確認するにはファイルの情報を取得する必要があり、
+// Google Drive では報告のたびに Drive に問い合わせることになるためである。書き換えたファイルは、次に開いたときに記録を作り直す。
+func (x *Indexer) ReadBroadcast(ref Ref) (*Broadcast, error) {
+	src, err := x.readSource(ref)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, ErrNoBroadcast
+	}
+	if err != nil {
+		return nil, err
+	}
+	if (Ref{Library: src.Library, Path: src.Path}) != x.identify(ref) || src.Version == rawTOTVersion || src.Broadcast == nil {
+		return nil, ErrNoBroadcast
+	}
+
+	return src.Broadcast, nil
+}
+
 // Ensure は、ファイル ref (大きさと更新日時は entry) のインデックスを作り終えていなければ、裏で作り始める。
 // 同じ tenban で作っている途中か、別の tenban が作っている途中 (書きかけのインデックスが伸び続けている) なら、作り始めない。
 // 作る処理は、ctx (リクエスト) が終わっても、Run が終わるまで続ける。
