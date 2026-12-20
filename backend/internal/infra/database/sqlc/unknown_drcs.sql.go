@@ -57,11 +57,17 @@ func (q *Queries) ListUnknownDRCS(ctx context.Context) ([]UnknownDrc, error) {
 }
 
 const pruneUnknownDRCS = `-- name: PruneUnknownDRCS :execrows
-DELETE FROM unknown_drcs WHERE md5 NOT IN (SELECT md5 FROM unknown_drcs ORDER BY last_seen_at DESC, md5 LIMIT $1)
+WITH ranked AS (
+  SELECT md5, row_number() OVER (PARTITION BY first_recording_id IS NULL ORDER BY last_seen_at DESC, md5) AS rank
+  FROM unknown_drcs
+)
+DELETE FROM unknown_drcs u USING ranked r WHERE u.md5 = r.md5 AND r.rank > $1::bigint
 `
 
-// 最後に出た日時の新しいものから keep 件だけを残す。
-func (q *Queries) PruneUnknownDRCS(ctx context.Context, keep int32) (int64, error) {
+// 録画で見つけた外字と、画面で出ただけの外字のそれぞれで、最後に出た日時の新しいものから keep 件だけを残す。
+// 分けるのは、画面から多く送られても、録画で見つけた外字を押し出さないためである。
+// 行ごとに並べ直さないよう、窓関数で 1 回だけ並べる。
+func (q *Queries) PruneUnknownDRCS(ctx context.Context, keep int64) (int64, error) {
 	result, err := q.db.Exec(ctx, pruneUnknownDRCS, keep)
 	if err != nil {
 		return 0, err

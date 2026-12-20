@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
@@ -120,14 +121,26 @@ func TestRecordAndList(t *testing.T) {
 	assert.Equal(t, []string{c.MD5}, md5s(collected))
 }
 
-// TestRecordPrunes は、集めた外字を、最後に出た日時の新しいものから MaxStored 件までにすることを確認する。
+// TestRecordPrunes は、集めた外字を、録画で見つけたものと画面で出ただけのもののそれぞれで、最後に出た日時の新しいものから
+// MaxStored 件までにすることを確認する。画面から多く送られても、録画で見つけた外字は押し出さない。
 func TestRecordPrunes(t *testing.T) {
 	t.Parallel()
 
 	db := newDB(t)
 	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
-	oldest := glyph(t, 0xFF, 0xFF)
-	require.NoError(t, unknowndrcs.Record(t.Context(), db, []unknowndrcs.Glyph{oldest}, nil, map[string]string{}, now))
+	recordingID := uuid.MustParse("0192f000-0000-7000-8000-000000000001")
+	_, err := db.Exec(t.Context(), `INSERT INTO channel_types (type, display_name, sort_order, enabled) VALUES ('GR', '地上波', 0, true)
+		ON CONFLICT DO NOTHING`)
+	require.NoError(t, err)
+	_, err = db.Exec(t.Context(), `INSERT INTO services (id, network_id, sid, name, name_normalized, service_type, channel_type, channel, created_at, updated_at)
+		VALUES (1, 1, 1, 'テスト', 'テスト', 1, 'GR', '1', now(), now())`)
+	require.NoError(t, err)
+	_, err = db.Exec(t.Context(), `INSERT INTO recordings (id, service_id, name, description, start_at, end_at, state, recorded_from, created_at, updated_at)
+		VALUES ($1, 1, 'テスト', '', $2, $2, 'completed', $2, $2, $2)`, recordingID, now)
+	require.NoError(t, err)
+	fromRecording, oldestReported := glyph(t, 0xFF, 0xFE), glyph(t, 0xFF, 0xFF)
+	require.NoError(t, unknowndrcs.Record(t.Context(), db, []unknowndrcs.Glyph{fromRecording}, &recordingID, map[string]string{}, now))
+	require.NoError(t, unknowndrcs.Record(t.Context(), db, []unknowndrcs.Glyph{oldestReported}, nil, map[string]string{}, now))
 	newer := make([]unknowndrcs.Glyph, 0, unknowndrcs.MaxStored)
 	for i := range unknowndrcs.MaxStored {
 		g, err := unknowndrcs.NewGlyph(4, 4, 2, []byte{byte(i >> 8), byte(i)})
@@ -138,6 +151,7 @@ func TestRecordPrunes(t *testing.T) {
 
 	collected, err := unknowndrcs.List(t.Context(), db, map[string]string{})
 	require.NoError(t, err)
-	assert.Len(t, collected, unknowndrcs.MaxStored)
-	assert.NotContains(t, md5s(collected), oldest.MD5)
+	assert.Len(t, collected, unknowndrcs.MaxStored+1)
+	assert.Contains(t, md5s(collected), fromRecording.MD5, "glyphs found in recordings are not pushed out by reports")
+	assert.NotContains(t, md5s(collected), oldestReported.MD5)
 }
