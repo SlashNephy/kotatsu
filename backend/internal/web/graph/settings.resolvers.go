@@ -77,6 +77,10 @@ func (r *mutationResolver) UpdateSystemSettings(ctx context.Context, input model
 	if err != nil {
 		return nil, settingsError(err)
 	}
+	// 登録した外字は、集めた外字の一覧から消す (#2926)。
+	if err := r.forgetRegisteredDRCS(ctx, replacements); err != nil {
+		return nil, err
+	}
 	// 実況のチャンネルの対応を変えたら、このインスタンスでは、キャッシュした対応を待たずに使う。ほかのインスタンスは、少しの間で読み直す。
 	if jikkyoChannels != nil && r.jikkyoTable != nil {
 		r.jikkyoTable.Invalidate()

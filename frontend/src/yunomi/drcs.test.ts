@@ -10,8 +10,11 @@ import {
   drcsTextReplacements,
   prepareDRCS,
   recordDRCS,
+  reportDRCS,
   resetDRCSForTest,
+  returnReports,
   setDRCSReplacements,
+  takeReports,
   useUnknownDRCS,
   validDRCSText,
 } from './drcs';
@@ -70,6 +73,22 @@ describe('recordDRCS', () => {
     act(() => setDRCSReplacements([{ md5: '55A54008AD1BA589AA210D2629C1DF41', text: '♪' }]));
     expect(drcsReplacements.get('55a54008ad1ba589aa210d2629c1df41')).toBe('♪');
     expect(result.current.map((item) => item.md5)).toEqual(['9e688c58a5487b8eaf69c9e1005ad0bf']);
+  });
+});
+
+describe('reportDRCS (#2926)', () => {
+  test('テーブルに無い外字を、ページを開いている間に 1 回だけ、出た順に送るものとして保持する', () => {
+    // 0x01 の外字 (MD5 は 55a5…) は、テーブルにあるので送らない。
+    act(() => setDRCSReplacements([{ md5: '55a54008ad1ba589aa210d2629c1df41', text: '♪' }]));
+    reportDRCS([{ tag: 'Character' }, glyph([0x01]), glyph([0x02]), glyph([0x01])]);
+    reportDRCS([glyph([0x02]), glyph([0x03])]);
+
+    const first = takeReports(2);
+    expect(first.map((item) => new Uint8Array(item.binary)[0])).toEqual([0x02, 0x03]);
+    // 送れなかったら戻し、次に送る。
+    returnReports(first);
+    expect(takeReports(20)).toHaveLength(2);
+    expect(takeReports(20)).toEqual([]);
   });
 });
 

@@ -3,6 +3,7 @@ package ts
 import (
 	"bytes"
 	"io"
+	"slices"
 )
 
 // 字幕の文を、録画の TS から取り出す (#2216、設計書 7.4)。
@@ -70,8 +71,11 @@ type CaptionScanner struct {
 	// managementGroup は、最後に読んだ字幕管理のグループ (0 か captionGroupB)。まだ読んでいなければ -1。
 	managementGroup int
 	captions        []Caption
-	carry           [PacketSize]byte
-	carryLen        int
+	// unknownDRCS は、置き換える文字を引けなかった外字 (#2926)。MD5 ごとに、初めて出た順に 1 つずつ持つ。
+	unknownDRCS []DRCSGlyph
+	seenDRCS    map[string]bool
+	carry       [PacketSize]byte
+	carryLen    int
 }
 
 // NewCaptionScanner は、サービス serviceID (program_number) の字幕文を集める CaptionScanner を返す。
@@ -82,7 +86,7 @@ func NewCaptionScanner(serviceID uint16, replaceDRCS func(md5 string) (string, b
 		serviceID: serviceID, programs: newProgramTable(), sections: map[uint16]*sectionAssembler{},
 		generation: -1, pid: NullPID, pes: []byte{}, assembling: false, continuity: 0,
 		lastCC: -1, lastPUSI: false, lastPayload: []byte{}, duplicated: false,
-		replaceDRCS: replaceDRCS, managementGroup: -1, captions: []Caption{},
+		replaceDRCS: replaceDRCS, managementGroup: -1, captions: []Caption{}, unknownDRCS: []DRCSGlyph{}, seenDRCS: map[string]bool{},
 		carry: [PacketSize]byte{}, carryLen: 0,
 	}
 }
@@ -125,6 +129,12 @@ func (s *CaptionScanner) Captions() []Caption {
 	s.flush()
 
 	return s.captions
+}
+
+// UnknownDRCS は、字幕に出た外字のうち、置き換える文字を引けなかったものを、初めて出た順に返す (#2926)。
+// 管理者が登録できるよう、置き換えられなかった外字の一覧に集める。1 つの TS から maxUnknownDRCS 個までにする。
+func (s *CaptionScanner) UnknownDRCS() []DRCSGlyph {
+	return slices.Clone(s.unknownDRCS)
 }
 
 func (s *CaptionScanner) handle(b []byte) {
@@ -249,10 +259,22 @@ func (s *CaptionScanner) readDataGroup(data []byte, pts int64) {
 	s.readDataUnits(group[offset:offset+loopLength], pts)
 }
 
+// addUnknownDRCS は、置き換える文字を引けなかった外字 glyph を、まだ持っていなければ足す。
+func (s *CaptionScanner) addUnknownDRCS(glyph DRCSGlyph) {
+	if s.seenDRCS[glyph.MD5] || len(s.unknownDRCS) >= maxUnknownDRCS {
+		return
+	}
+	s.seenDRCS[glyph.MD5] = true
+	s.unknownDRCS = append(s.unknownDRCS, glyph)
+}
+
+// maxUnknownDRCS は、1 つの TS から集める、置き換えられなかった外字の数の上限。
+const maxUnknownDRCS = 100
+
 // readDataUnits は、データユニットの並びを送られた順に読む (aribb24.js と同じ)。本文より後で定義した外字は、その本文では使わない。
 // aribb24.js と同じく、文字の指示と外字は字幕文ごとに初めの状態から読み、外字は同じ字幕文で送られたものだけを使う。
 func (s *CaptionScanner) readDataUnits(units []byte, pts int64) {
-	decoder := newCaptionDecoder(s.replaceDRCS)
+	decoder := newCaptionDecoder(s.replaceDRCS, s.addUnknownDRCS)
 	caption := Caption{PTS: pts, Text: "", Cleared: false}
 	found := false
 	for offset := 0; offset+5 <= len(units); {
