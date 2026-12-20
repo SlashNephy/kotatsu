@@ -57,6 +57,10 @@ registerRoute(
   ({ url }) => url.origin === self.location.origin && broadcastFontPattern.test(url.pathname),
   new CacheFirst({
     cacheName: broadcastFontCache,
+    // 字幕を描く FontFace は Origin を付けて読み、端末に保存するときの fetch は付けずに読む。応答に Vary: Origin があると
+    // (開発用のサーバーや、前に置いたプロキシ)、Origin の違いで当たらず、オフラインでは字幕をほかのフォントで描いてしまう (#2958)。
+    // フォントは Origin によって変わらないので、Vary を見ずに照らす。
+    matchOptions: { ignoreVary: true },
     plugins: [
       {
         cacheDidUpdate: async ({ cacheName, request }) => {
