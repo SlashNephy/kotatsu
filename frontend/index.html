@@ -6,6 +6,9 @@
     <!-- theme-color は、表示中のテーマに合わせて useThemeColor が書き換える (#425)。 -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#ff7407" />
+    <!-- iPadOS と iOS のホーム画面に追加したアプリは、ステータスバーを隠せないので、透明にしてページを下まで描く (#2775)。 -->
+    <!-- 全画面の代わりに広げたプレイヤーの黒い背景が、ステータスバーの下まで届く。ヘッダーは env(safe-area-inset-top) の分だけ下げてある。 -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
     <!-- iOS 27 は、URL で指したアイコンをホーム画面に使えないので、ビルド時に data: URL を埋め込む (#582、vite.config.ts)。 -->
     <link rel="apple-touch-icon" sizes="180x180" href="__KOTATSU_APPLE_TOUCH_ICON__" />
