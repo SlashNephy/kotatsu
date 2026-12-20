@@ -84,6 +84,28 @@ type fakeInserter struct {
 	scheduled []time.Time
 	// duplicate は、同じ引数のジョブが既にあるとして、記録のジョブを入れなかったことにするかどうか。
 	duplicate bool
+	// unique は、River と同じく、同じ引数の記録のジョブが残っている間は入れないかどうか。active は、残っているジョブの ID。
+	unique bool
+	active map[animerecord.RecordArgs]int64
+	nextID int64
+	// deleted は、消したジョブの ID。
+	deleted []int64
+}
+
+var _ animerecord.JobDeleter = new(fakeInserter)
+
+// JobDelete は、River の JobDelete と同じく、ジョブを消す。
+func (f *fakeInserter) JobDelete(_ context.Context, id int64) (*rivertype.JobRow, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for args, active := range f.active {
+		if active == id {
+			delete(f.active, args)
+		}
+	}
+	f.deleted = append(f.deleted, id)
+
+	return &rivertype.JobRow{ID: id}, nil
 }
 
 func (f *fakeInserter) InsertManyTx(_ context.Context, _ pgx.Tx, params []river.InsertManyParams) ([]*rivertype.JobInsertResult, error) {
@@ -94,10 +116,18 @@ func (f *fakeInserter) InsertManyTx(_ context.Context, _ pgx.Tx, params []river.
 		results = append(results, &rivertype.JobInsertResult{Job: nil, UniqueSkippedAsDuplicate: false})
 		switch args := param.Args.(type) {
 		case animerecord.RecordArgs:
-			if f.duplicate {
+			if _, ok := f.active[args]; f.duplicate || (f.unique && ok) {
 				results[len(results)-1].UniqueSkippedAsDuplicate = true
 
 				continue
+			}
+			f.nextID++
+			results[len(results)-1].Job = &rivertype.JobRow{ID: f.nextID}
+			if f.unique {
+				if f.active == nil {
+					f.active = map[animerecord.RecordArgs]int64{}
+				}
+				f.active[args] = f.nextID
 			}
 			f.jobs = append(f.jobs, args)
 			var scheduledAt time.Time

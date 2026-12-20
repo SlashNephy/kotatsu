@@ -54,7 +54,9 @@ export function RecordAnimeButton({
     );
   };
   const onClick = () => {
+    // 前の結果は、記録し直した結果で置き換える。失敗したときに、前の結果と並べて出さない。
     setFailure(null);
+    setDestinations(null);
     record({
       variables: { input },
       onCompleted: (response, errors) => {

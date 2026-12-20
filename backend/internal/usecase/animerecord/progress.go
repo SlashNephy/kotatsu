@@ -388,6 +388,8 @@ type recordBatch struct {
 	ids []uuid.UUID
 	// duplicate は、同じ番組と記録先のジョブが既にあり、新しいジョブを入れなかったかどうか。そのジョブが、作った行も送る。
 	duplicate bool
+	// jobID は、入れたジョブの ID。分からなければ 0。
+	jobID int64
 }
 
 // insertRecordBatches は、insertRecords と同じく行を作ってジョブを入れ、記録先ごとに、作った行とジョブを返す。
@@ -403,7 +405,7 @@ func (s *Service) insertRecordBatches(
 		if len(ids) > 0 {
 			batches = append(batches, &recordBatch{
 				args: RecordArgs{UserID: userID, ServiceID: p.serviceID, StartAt: p.startAt, Destination: connection.Destination},
-				ids:  ids, duplicate: false,
+				ids:  ids, duplicate: false, jobID: 0,
 			})
 		}
 	}
@@ -425,8 +427,12 @@ func (s *Service) insertRecordBatches(
 		return nil, fmt.Errorf("failed to enqueue the anime record: %w", err)
 	}
 	for i, result := range results {
-		if i < len(batches) && result != nil {
-			batches[i].duplicate = result.UniqueSkippedAsDuplicate
+		if i >= len(batches) || result == nil {
+			continue
+		}
+		batches[i].duplicate = result.UniqueSkippedAsDuplicate
+		if !result.UniqueSkippedAsDuplicate && result.Job != nil {
+			batches[i].jobID = result.Job.ID
 		}
 	}
 

@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"slices"
 	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
@@ -175,16 +178,73 @@ func (s *Service) RecordManuallyNow(
 		if err != nil {
 			return nil, err
 		}
+		if destination.Queued == 0 {
+			// 送り直す話がなければ、遅らせて入れたジョブを消す。残すと、5 分の間、記録し直しやプレイヤーの報告のジョブが重ならずに待たされる。
+			if err := s.dropManualJob(context.WithoutCancel(ctx), db, inserter, batch); err != nil {
+				return nil, err
+			}
+		}
 		result.Destinations = append(result.Destinations, destination)
 	}
 
 	return result, nil
 }
 
+// JobDeleter は、ジョブを消す。River のクライアントが満たす。
+type JobDeleter interface {
+	JobDelete(ctx context.Context, id int64) (*rivertype.JobRow, error)
+}
+
+// deleteJob は、ジョブ id を消せたかどうかを返す。消せなければログに残す。
+func (s *Service) deleteJob(ctx context.Context, deleter JobDeleter, id int64) bool {
+	if _, err := deleter.JobDelete(ctx, id); err != nil {
+		s.logger.WarnContext(ctx, "failed to delete the delayed anime record job", slog.Int64("job_id", id), slog.Any("error", err))
+
+		return false
+	}
+
+	return true
+}
+
+// dropManualJob は、手で記録したときに遅らせて入れたジョブを消す。消す前に、同じ番組と記録先の話がプレイヤーの報告などで増え、
+// そのジョブに任されていたら、すぐに始まるジョブを入れ直して送らせる。消せなければ、ジョブを残す (時間が来れば、送る話がなく終わる)。
+func (s *Service) dropManualJob(ctx context.Context, db Database, inserter Inserter, batch *recordBatch) error {
+	deleter, ok := inserter.(JobDeleter)
+	if !ok || batch.jobID == 0 {
+		return nil
+	}
+	if !s.deleteJob(ctx, deleter, batch.jobID) {
+		return nil
+	}
+
+	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		pending, err := sqlc.New(tx).ListPendingAnimeRecords(ctx, sqlc.ListPendingAnimeRecordsParams{
+			UserID: batch.args.UserID, ServiceID: batch.args.ServiceID, StartAt: batch.args.StartAt, Destination: batch.args.Destination,
+		})
+		if err != nil {
+			return fmt.Errorf("failed to list the pending anime records: %w", err)
+		}
+		if len(pending) == 0 {
+			return nil
+		}
+		if _, err := inserter.InsertManyTx(ctx, tx, []river.InsertManyParams{{Args: batch.args, InsertOpts: nil}}); err != nil {
+			return fmt.Errorf("failed to enqueue the anime record: %w", err)
+		}
+
+		return nil
+	})
+}
+
+// expired は、ctx の期限が過ぎたか、取り消されたかどうかを返す。
+func expired(ctx context.Context) bool {
+	return ctx.Err() != nil
+}
+
 // sendManually は、batch で作った記録の行を、その場で記録先に送る。
 func (s *Service) sendManually(ctx context.Context, db Database, batch *recordBatch) (*ManualDestinationResult, error) {
 	result := &ManualDestinationResult{Destination: batch.args.Destination, Recorded: 0, Failed: 0, Queued: len(batch.ids), URL: "", Reason: ""}
-	if batch.duplicate {
+	// 先の記録先で送るのを待つ上限を使い切ったら、この記録先は送らず、遅らせて入れたジョブに任せる。
+	if batch.duplicate || expired(ctx) {
 		return result, nil
 	}
 	destination, err := s.destination(batch.args.Destination)

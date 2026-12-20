@@ -264,10 +264,12 @@ func TestRecordManuallyNow(t *testing.T) {
 }
 
 // TestRecordManuallyNowRetriesFailed は、記録できなかった話を手で記録し直すと、もう一度送ることを確認する (#2920)。
+// 送り直す話がなければ、遅らせて入れたジョブを消すので、続けて記録し直しても、残ったジョブに止められない。
 func TestRecordManuallyNowRetriesFailed(t *testing.T) {
 	t.Parallel()
 	f := newRecordFixture(t)
 	f.connect(t, f.alice, animerecord.DestinationAnnict)
+	f.inserter.unique = true
 	program := &animerecord.ManualTarget{
 		Program: &animerecord.ManualProgram{ServiceID: serviceID(), StartAt: at(12, 0), Name: "テスト"}, RecordingID: nil, Work: nil,
 	}
@@ -291,6 +293,37 @@ func TestRecordManuallyNowRetriesFailed(t *testing.T) {
 	// 記録できた話は、もう一度頼んでも送らない。
 	_, err = f.service.RecordManuallyNow(t.Context(), f.pool, f.inserter, f.alice.UserID, program)
 	require.ErrorIs(t, err, animerecord.ErrAlreadyRecorded)
+	f.inserter.mu.Lock()
+	defer f.inserter.mu.Unlock()
+	assert.Equal(t, []int64{1, 2}, f.inserter.deleted, "the delayed jobs are deleted after sending")
+	assert.Empty(t, f.inserter.active)
+}
+
+// TestRecordManuallyNowHandsOverReported は、その場で送る間にプレイヤーの報告で同じ番組の話が増えたら、
+// 遅らせて入れたジョブを消した後に、すぐ始まるジョブを入れ直して送らせることを確認する (#2920)。
+func TestRecordManuallyNowHandsOverReported(t *testing.T) {
+	t.Parallel()
+	f := newRecordFixture(t)
+	f.connect(t, f.alice, animerecord.DestinationAnnict)
+	f.inserter.unique = true
+	// 番組には第 3 話と第 4 話が結びついている。第 3 話を送る間に、第 4 話の行がほかから作られたことにする。
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO anime_records (id, user_id, service_id, start_at, destination, syobocal_tid, episode_number,
+		is_first, is_last, program_name, state, created_at, updated_at)
+		VALUES ('0192f000-0000-7000-8000-0000000000aa', $1, $2, $3, 'annict', 6776, 4, $4, $4, 'テスト', 'pending', now(), now())`,
+		f.alice.UserID, serviceID(), at(12, 0), false)
+	require.NoError(t, err)
+	program := &animerecord.ManualTarget{
+		Program: &animerecord.ManualProgram{ServiceID: serviceID(), StartAt: at(12, 0), Name: "テスト"}, RecordingID: nil, Work: nil,
+	}
+	result, err := f.service.RecordManuallyNow(t.Context(), f.pool, f.inserter, f.alice.UserID, program)
+	require.NoError(t, err)
+	require.Len(t, result.Destinations, 1)
+	assert.Equal(t, 1, result.Destinations[0].Recorded, "only the episode created by this request is sent")
+	assert.Equal(t, []string{annictThirdRecorded, annictFourthPending}, pendingRecords(t, f, f.alice.UserID))
+	f.inserter.mu.Lock()
+	defer f.inserter.mu.Unlock()
+	require.Len(t, f.inserter.scheduled, 2)
+	assert.True(t, f.inserter.scheduled[1].IsZero(), "the job for the other episode starts at once")
 }
 
 // nonNilStrings は、nil を空のスライスにそろえる。
