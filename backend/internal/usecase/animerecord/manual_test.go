@@ -1,6 +1,7 @@
 package animerecord_test
 
 import (
+	"net/http"
 	"testing"
 	"time"
 	"uuid"
@@ -177,4 +178,136 @@ func TestRecordManuallyRecording(t *testing.T) {
 	target := &animerecord.ManualTarget{Program: nil, RecordingID: &recordingID, Work: nil}
 	require.NoError(t, f.service.RecordManually(t.Context(), f.pool, f.inserter, f.alice.UserID, target))
 	assert.Equal(t, []string{annictThirdPending}, pendingRecords(t, f, f.alice.UserID))
+}
+
+// TestRecordManuallyNow は、手で記録した話を、その場で記録先に送って結果を返すことを確認する (#2920)。
+// 送れなかったときに送り直すジョブは、その場で送る間に動かないよう、遅らせて入れる。結果は画面に返すので、通知しない。
+func TestRecordManuallyNow(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// prepare は、頼む前に記録先や Inserter に起こすこと。
+		prepare func(f *recordFixture)
+		want    animerecord.ManualDestinationResult
+		// wantRecords は、頼んだ後の記録の行。wantSent は、Annict に送った記録。
+		wantRecords []string
+		wantSent    []string
+	}{
+		{
+			name:        "recorded",
+			want:        animerecord.ManualDestinationResult{Destination: animerecord.DestinationAnnict, Recorded: 1, Failed: 0, Queued: 0},
+			wantRecords: []string{annictThirdRecorded},
+			wantSent:    []string{"E3"},
+		},
+		{
+			name: "not on Annict",
+			prepare: func(f *recordFixture) {
+				f.annict.works[annictWorkID].Episodes = []fakeEpisode{{ID: "E4", AnnictID: 104, Number: new(4)}}
+			},
+			want:        animerecord.ManualDestinationResult{Destination: animerecord.DestinationAnnict, Recorded: 0, Failed: 1, Queued: 0},
+			wantRecords: []string{annictThirdFailed},
+			wantSent:    []string{},
+		},
+		{
+			// 記録先の 5xx は、行を pending のまま残し、遅らせたジョブに送り直させる。
+			name:        "temporary failure",
+			prepare:     func(f *recordFixture) { f.annict.failNext(opCreateRecord, http.StatusInternalServerError, 1) },
+			want:        animerecord.ManualDestinationResult{Destination: animerecord.DestinationAnnict, Recorded: 0, Failed: 0, Queued: 1},
+			wantRecords: []string{annictThirdPending},
+			wantSent:    []string{},
+		},
+		{
+			// 同じ番組と記録先のジョブが既にあれば、そのジョブが送るので、その場では送らない。
+			name:        "job already queued",
+			prepare:     func(f *recordFixture) { f.inserter.duplicate = true },
+			want:        animerecord.ManualDestinationResult{Destination: animerecord.DestinationAnnict, Recorded: 0, Failed: 0, Queued: 1},
+			wantRecords: []string{annictThirdPending},
+			wantSent:    []string{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newRecordFixture(t)
+			f.connect(t, f.alice, animerecord.DestinationAnnict)
+			if tt.prepare != nil {
+				tt.prepare(f)
+			}
+			target := &animerecord.ManualTarget{Program: nil, RecordingID: nil, Work: &animerecord.ManualWork{TID: testTID, Number: 3, Title: titleA}}
+			result, err := f.service.RecordManuallyNow(t.Context(), f.pool, f.inserter, f.alice.UserID, target)
+			require.NoError(t, err)
+			require.Len(t, result.Destinations, 1)
+			got := *result.Destinations[0]
+			got.URL, got.Reason = "", ""
+			assert.Equal(t, tt.want, got)
+			if tt.want.Failed > 0 {
+				assert.Contains(t, result.Destinations[0].Reason, "not on Annict")
+			}
+			assert.Equal(t, tt.wantRecords, pendingRecords(t, f, f.alice.UserID))
+			records, _, _ := f.annict.snapshot()
+			assert.Equal(t, tt.wantSent, nonNilStrings(records))
+			assert.Zero(t, notificationCount(t, f), "the result is shown on the screen, so it is not notified")
+
+			f.inserter.mu.Lock()
+			defer f.inserter.mu.Unlock()
+			if f.inserter.duplicate {
+				assert.Empty(t, f.inserter.scheduled)
+
+				return
+			}
+			require.Len(t, f.inserter.scheduled, 1)
+			assert.True(t, f.inserter.scheduled[0].After(f.clock.Now().Add(time.Minute)),
+				"the job starts after the request has stopped sending, so that the same episode is not sent twice")
+		})
+	}
+}
+
+// TestRecordManuallyNowRetriesFailed は、記録できなかった話を手で記録し直すと、もう一度送ることを確認する (#2920)。
+func TestRecordManuallyNowRetriesFailed(t *testing.T) {
+	t.Parallel()
+	f := newRecordFixture(t)
+	f.connect(t, f.alice, animerecord.DestinationAnnict)
+	program := &animerecord.ManualTarget{
+		Program: &animerecord.ManualProgram{ServiceID: serviceID(), StartAt: at(12, 0), Name: "テスト"}, RecordingID: nil, Work: nil,
+	}
+	// Annict に第 3 話がまだなく、記録できない。後から第 3 話が足される。
+	episodes := f.annict.works[annictWorkID].Episodes
+	f.annict.works[annictWorkID].Episodes = []fakeEpisode{{ID: "E4", AnnictID: 104, Number: new(4)}}
+	first, err := f.service.RecordManuallyNow(t.Context(), f.pool, f.inserter, f.alice.UserID, program)
+	require.NoError(t, err)
+	require.Len(t, first.Destinations, 1)
+	// 番組には第 3 話と第 4 話が結びついている。
+	require.Equal(t, 1, first.Destinations[0].Failed)
+	require.Equal(t, []string{annictThirdFailed, annictFourthRecorded}, pendingRecords(t, f, f.alice.UserID))
+
+	f.annict.works[annictWorkID].Episodes = episodes
+	again, err := f.service.RecordManuallyNow(t.Context(), f.pool, f.inserter, f.alice.UserID, program)
+	require.NoError(t, err)
+	require.Len(t, again.Destinations, 1)
+	assert.Equal(t, 1, again.Destinations[0].Recorded, "only the failed episode is sent again")
+	assert.Equal(t, []string{annictThirdRecorded, annictFourthRecorded}, pendingRecords(t, f, f.alice.UserID))
+
+	// 記録できた話は、もう一度頼んでも送らない。
+	_, err = f.service.RecordManuallyNow(t.Context(), f.pool, f.inserter, f.alice.UserID, program)
+	require.ErrorIs(t, err, animerecord.ErrAlreadyRecorded)
+}
+
+// nonNilStrings は、nil を空のスライスにそろえる。
+func nonNilStrings(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+
+	return values
+}
+
+// notificationCount は、出した通知の数を返す。
+func notificationCount(t *testing.T, f *recordFixture) int {
+	t.Helper()
+
+	var n int
+	require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT count(*) FROM notification_events`).Scan(&n))
+
+	return n
 }

@@ -213,6 +213,19 @@ type ComplexityRoot struct {
 		Title            func(childComplexity int) int
 	}
 
+	AnimeManualRecordDestination struct {
+		Destination func(childComplexity int) int
+		Failed      func(childComplexity int) int
+		Queued      func(childComplexity int) int
+		Reason      func(childComplexity int) int
+		Recorded    func(childComplexity int) int
+		URL         func(childComplexity int) int
+	}
+
+	AnimeManualRecordResult struct {
+		Destinations func(childComplexity int) int
+	}
+
 	AnimeRecordApp struct {
 		ClientID    func(childComplexity int) int
 		Configured  func(childComplexity int) int
@@ -1051,6 +1064,7 @@ type ComplexityRoot struct {
 		PromoteTimeshiftProgram          func(childComplexity int, serviceID string, startAt time.Time) int
 		ReanalyzeRecording               func(childComplexity int, id string) int
 		RecordAnimeEpisodes              func(childComplexity int, input model.RecordAnimeEpisodesInput) int
+		RecordAnimeEpisodesNow           func(childComplexity int, input model.RecordAnimeEpisodesInput) int
 		RefreshAnimeFollowingViewings    func(childComplexity int, tid int) int
 		RefreshAnimeWishlist             func(childComplexity int, force bool) int
 		RegenerateRecordingImages        func(childComplexity int, id string) int
@@ -2241,6 +2255,7 @@ type MutationResolver interface {
 	UpdateAnimeRecordSettings(ctx context.Context, input model.AnimeRecordSettingsInput) (*model.AnimeRecordSettings, error)
 	ReportAnimePlayback(ctx context.Context, serviceID *string, recordingID *string, intervals []*model.PlaybackIntervalInput, anime bool, drama bool) (bool, error)
 	RecordAnimeEpisodes(ctx context.Context, input model.RecordAnimeEpisodesInput) (bool, error)
+	RecordAnimeEpisodesNow(ctx context.Context, input model.RecordAnimeEpisodesInput) (*model.AnimeManualRecordResult, error)
 	RefreshAnimeWishlist(ctx context.Context, force bool) (bool, error)
 	CreateAnimeWishlistRule(ctx context.Context, tid int) (*model.Rule, error)
 	CreateAPIToken(ctx context.Context, name string) (*model.CreatedAPIToken, error)
@@ -3176,6 +3191,50 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.AnimeLibraryWork.Title(childComplexity), true
+
+	case "AnimeManualRecordDestination.destination":
+		if e.ComplexityRoot.AnimeManualRecordDestination.Destination == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnimeManualRecordDestination.Destination(childComplexity), true
+	case "AnimeManualRecordDestination.failed":
+		if e.ComplexityRoot.AnimeManualRecordDestination.Failed == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnimeManualRecordDestination.Failed(childComplexity), true
+	case "AnimeManualRecordDestination.queued":
+		if e.ComplexityRoot.AnimeManualRecordDestination.Queued == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnimeManualRecordDestination.Queued(childComplexity), true
+	case "AnimeManualRecordDestination.reason":
+		if e.ComplexityRoot.AnimeManualRecordDestination.Reason == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnimeManualRecordDestination.Reason(childComplexity), true
+	case "AnimeManualRecordDestination.recorded":
+		if e.ComplexityRoot.AnimeManualRecordDestination.Recorded == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnimeManualRecordDestination.Recorded(childComplexity), true
+	case "AnimeManualRecordDestination.url":
+		if e.ComplexityRoot.AnimeManualRecordDestination.URL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnimeManualRecordDestination.URL(childComplexity), true
+
+	case "AnimeManualRecordResult.destinations":
+		if e.ComplexityRoot.AnimeManualRecordResult.Destinations == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnimeManualRecordResult.Destinations(childComplexity), true
 
 	case "AnimeRecordApp.clientId":
 		if e.ComplexityRoot.AnimeRecordApp.ClientID == nil {
@@ -6672,6 +6731,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.RecordAnimeEpisodes(childComplexity, args["input"].(model.RecordAnimeEpisodesInput)), true
+	case "Mutation.recordAnimeEpisodesNow":
+		if e.ComplexityRoot.Mutation.RecordAnimeEpisodesNow == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_recordAnimeEpisodesNow_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.RecordAnimeEpisodesNow(childComplexity, args["input"].(model.RecordAnimeEpisodesInput)), true
 	case "Mutation.refreshAnimeFollowingViewings":
 		if e.ComplexityRoot.Mutation.RefreshAnimeFollowingViewings == nil {
 			break
@@ -13085,6 +13155,36 @@ extend type Mutation {
   すべて記録済みなら CONFLICT を返す。
   """
   recordAnimeEpisodes(input: RecordAnimeEpisodesInput!): Boolean!
+  """
+  ログイン中のユーザーが手で選んだ話を、連携した記録先ごとに、その場で記録して結果を返す (#2920)。結果を返すので、通知はしない。
+  記録先が一時的に答えない (5xx、429、届かない) か、送るのに 1 分を超えた話は、5 分後に始まるジョブで送り直し、結果を通知する。
+  同じ番組と記録先のジョブが既にあれば、その場では送らず、そのジョブで送る。記録できなかった話を記録し直すと、もう一度送る。視聴者も使える。
+  管理者が連携を無効にしていれば FORBIDDEN を、連携していなければ NOT_FOUND を、記録できる話がなければ BAD_USER_INPUT を、
+  すべて記録済みなら CONFLICT を返す。
+  """
+  recordAnimeEpisodesNow(input: RecordAnimeEpisodesInput!): AnimeManualRecordResult!
+}
+
+"手で記録した話を、その場で送った結果 (#2920)。"
+type AnimeManualRecordResult {
+  "記録先ごとの結果。この操作で記録の行を作った記録先だけを並べる。"
+  destinations: [AnimeManualRecordDestination!]!
+}
+
+"1 つの記録先に、手で記録した話を送った結果。"
+type AnimeManualRecordDestination {
+  "記録先の名前 (annict、anilist)。"
+  destination: String!
+  "記録できた話の数。"
+  recorded: Int!
+  "記録できなかった話の数。送り直しても記録できないもの (話が記録先にない、連携が使えないなど)。"
+  failed: Int!
+  "その場で送れず、ジョブで送り直す話の数。結果は通知する。"
+  queued: Int!
+  "最初に記録した作品かエピソードのページ。なければ null。"
+  url: String
+  "最初に記録できなかった理由。なければ null。"
+  reason: String
 }
 `, BuiltIn: false},
 	{Name: "../schema/anime_wishlist.graphqls", Input: `"""
@@ -18688,6 +18788,32 @@ func (ec *executionContext) childFields_AnimeLibraryWork(ctx context.Context, fi
 	return nil, fmt.Errorf("no field named %q was found under type AnimeLibraryWork", field.Name)
 }
 
+func (ec *executionContext) childFields_AnimeManualRecordDestination(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "destination":
+		return ec.fieldContext_AnimeManualRecordDestination_destination(ctx, field)
+	case "recorded":
+		return ec.fieldContext_AnimeManualRecordDestination_recorded(ctx, field)
+	case "failed":
+		return ec.fieldContext_AnimeManualRecordDestination_failed(ctx, field)
+	case "queued":
+		return ec.fieldContext_AnimeManualRecordDestination_queued(ctx, field)
+	case "url":
+		return ec.fieldContext_AnimeManualRecordDestination_url(ctx, field)
+	case "reason":
+		return ec.fieldContext_AnimeManualRecordDestination_reason(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type AnimeManualRecordDestination", field.Name)
+}
+
+func (ec *executionContext) childFields_AnimeManualRecordResult(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "destinations":
+		return ec.fieldContext_AnimeManualRecordResult_destinations(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type AnimeManualRecordResult", field.Name)
+}
+
 func (ec *executionContext) childFields_AnimeRecordApp(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "destination":
@@ -23073,6 +23199,20 @@ func (ec *executionContext) field_Mutation_reanalyzeRecording_args(ctx context.C
 		return nil, err
 	}
 	args["id"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_recordAnimeEpisodesNow_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (model.RecordAnimeEpisodesInput, error) {
+			return ec.unmarshalNRecordAnimeEpisodesInput2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐRecordAnimeEpisodesInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg0
 	return args, nil
 }
 
@@ -27513,6 +27653,176 @@ func (ec *executionContext) _AnimeLibraryWork_recentMaxEpisode(ctx context.Conte
 }
 func (ec *executionContext) fieldContext_AnimeLibraryWork_recentMaxEpisode(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("AnimeLibraryWork", field, false, false, "Float")
+}
+
+func (ec *executionContext) _AnimeManualRecordDestination_destination(ctx context.Context, field graphql.CollectedField, obj *model.AnimeManualRecordDestination) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnimeManualRecordDestination_destination(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Destination, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AnimeManualRecordDestination_destination(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AnimeManualRecordDestination", field, false, false, "String")
+}
+
+func (ec *executionContext) _AnimeManualRecordDestination_recorded(ctx context.Context, field graphql.CollectedField, obj *model.AnimeManualRecordDestination) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnimeManualRecordDestination_recorded(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Recorded, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AnimeManualRecordDestination_recorded(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AnimeManualRecordDestination", field, false, false, "Int")
+}
+
+func (ec *executionContext) _AnimeManualRecordDestination_failed(ctx context.Context, field graphql.CollectedField, obj *model.AnimeManualRecordDestination) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnimeManualRecordDestination_failed(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Failed, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AnimeManualRecordDestination_failed(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AnimeManualRecordDestination", field, false, false, "Int")
+}
+
+func (ec *executionContext) _AnimeManualRecordDestination_queued(ctx context.Context, field graphql.CollectedField, obj *model.AnimeManualRecordDestination) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnimeManualRecordDestination_queued(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Queued, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AnimeManualRecordDestination_queued(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AnimeManualRecordDestination", field, false, false, "Int")
+}
+
+func (ec *executionContext) _AnimeManualRecordDestination_url(ctx context.Context, field graphql.CollectedField, obj *model.AnimeManualRecordDestination) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnimeManualRecordDestination_url(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.URL, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_AnimeManualRecordDestination_url(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AnimeManualRecordDestination", field, false, false, "String")
+}
+
+func (ec *executionContext) _AnimeManualRecordDestination_reason(ctx context.Context, field graphql.CollectedField, obj *model.AnimeManualRecordDestination) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnimeManualRecordDestination_reason(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Reason, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_AnimeManualRecordDestination_reason(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AnimeManualRecordDestination", field, false, false, "String")
+}
+
+func (ec *executionContext) _AnimeManualRecordResult_destinations(ctx context.Context, field graphql.CollectedField, obj *model.AnimeManualRecordResult) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnimeManualRecordResult_destinations(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Destinations, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.AnimeManualRecordDestination) graphql.Marshaler {
+			return ec.marshalNAnimeManualRecordDestination2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐAnimeManualRecordDestinationᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AnimeManualRecordResult_destinations(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AnimeManualRecordResult",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AnimeManualRecordDestination(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _AnimeRecordApp_destination(ctx context.Context, field graphql.CollectedField, obj *model.AnimeRecordApp) (ret graphql.Marshaler) {
@@ -39209,6 +39519,50 @@ func (ec *executionContext) fieldContext_Mutation_recordAnimeEpisodes(ctx contex
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_recordAnimeEpisodes_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_recordAnimeEpisodesNow(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_recordAnimeEpisodesNow(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().RecordAnimeEpisodesNow(ctx, fc.Args["input"].(model.RecordAnimeEpisodesInput))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.AnimeManualRecordResult) graphql.Marshaler {
+			return ec.marshalNAnimeManualRecordResult2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐAnimeManualRecordResult(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_recordAnimeEpisodesNow(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AnimeManualRecordResult(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_recordAnimeEpisodesNow_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -69687,6 +70041,97 @@ func (ec *executionContext) _AnimeLibraryWork(ctx context.Context, sel ast.Selec
 	return out
 }
 
+var animeManualRecordDestinationImplementors = []string{"AnimeManualRecordDestination"}
+
+func (ec *executionContext) _AnimeManualRecordDestination(ctx context.Context, sel ast.SelectionSet, obj *model.AnimeManualRecordDestination) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, animeManualRecordDestinationImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("AnimeManualRecordDestination")
+		case "destination":
+			out.Values[i] = ec._AnimeManualRecordDestination_destination(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "recorded":
+			out.Values[i] = ec._AnimeManualRecordDestination_recorded(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "failed":
+			out.Values[i] = ec._AnimeManualRecordDestination_failed(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "queued":
+			out.Values[i] = ec._AnimeManualRecordDestination_queued(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "url":
+			out.Values[i] = ec._AnimeManualRecordDestination_url(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "reason":
+			out.Values[i] = ec._AnimeManualRecordDestination_reason(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var animeManualRecordResultImplementors = []string{"AnimeManualRecordResult"}
+
+func (ec *executionContext) _AnimeManualRecordResult(ctx context.Context, sel ast.SelectionSet, obj *model.AnimeManualRecordResult) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, animeManualRecordResultImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("AnimeManualRecordResult")
+		case "destinations":
+			out.Values[i] = ec._AnimeManualRecordResult_destinations(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var animeRecordAppImplementors = []string{"AnimeRecordApp"}
 
 func (ec *executionContext) _AnimeRecordApp(ctx context.Context, sel ast.SelectionSet, obj *model.AnimeRecordApp) graphql.Marshaler {
@@ -75027,6 +75472,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "recordAnimeEpisodes":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_recordAnimeEpisodes(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "recordAnimeEpisodesNow":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_recordAnimeEpisodesNow(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -83661,6 +84113,38 @@ func (ec *executionContext) marshalNAnimeLibraryWork2ᚖgithubᚗcomᚋSlashNeph
 		return graphql.Null
 	}
 	return ec._AnimeLibraryWork(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNAnimeManualRecordDestination2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐAnimeManualRecordDestinationᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.AnimeManualRecordDestination) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNAnimeManualRecordDestination2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐAnimeManualRecordDestination(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNAnimeManualRecordDestination2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐAnimeManualRecordDestination(ctx context.Context, sel ast.SelectionSet, v *model.AnimeManualRecordDestination) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "AnimeManualRecordDestination!")
+		return graphql.Null
+	}
+	return ec._AnimeManualRecordDestination(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNAnimeManualRecordResult2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐAnimeManualRecordResult(ctx context.Context, sel ast.SelectionSet, v *model.AnimeManualRecordResult) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "AnimeManualRecordResult!")
+		return graphql.Null
+	}
+	return ec._AnimeManualRecordResult(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNAnimeRecordApp2ᚕᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐAnimeRecordAppᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.AnimeRecordApp) graphql.Marshaler {

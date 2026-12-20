@@ -191,6 +191,44 @@ func (r *Resolver) recordAnimeEpisodes(ctx context.Context, input *model.RecordA
 	return true, nil
 }
 
+// recordAnimeEpisodesNow は、ログイン中のユーザーが手で選んだ話を、連携した記録先ごとに、その場で記録して結果を返す (#2920)。
+// recordAnimeEpisodes と違い、管理者が連携を無効にしていれば、記録済みと見分けられるよう、FORBIDDEN を返す。
+func (r *Resolver) recordAnimeEpisodesNow(ctx context.Context, input *model.RecordAnimeEpisodesInput) (*model.AnimeManualRecordResult, error) {
+	principal, err := viewer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	target, err := r.manualTarget(ctx, input)
+	if err != nil {
+		return nil, err
+	}
+	if r.animeRecords == nil {
+		return nil, NewError(CodeForbidden, "anime records are not available")
+	}
+	result, err := r.animeRecords.RecordManuallyNow(ctx, r.db, r.jobs, principal.UserID, target)
+	if err != nil {
+		switch {
+		case errors.Is(err, animerecord.ErrNothingToRecord):
+			return nil, NewError(CodeBadUserInput, err.Error())
+		case errors.Is(err, animerecord.ErrAlreadyRecorded):
+			return nil, NewError(CodeConflict, err.Error())
+		case errors.Is(err, animerecord.ErrUnavailable):
+			return nil, NewError(CodeForbidden, "anime records are not available; ask an administrator to enable them")
+		default:
+			return nil, animeRecordError(err)
+		}
+	}
+	destinations := make([]*model.AnimeManualRecordDestination, 0, len(result.Destinations))
+	for _, d := range result.Destinations {
+		destinations = append(destinations, &model.AnimeManualRecordDestination{
+			Destination: d.Destination, Recorded: d.Recorded, Failed: d.Failed, Queued: d.Queued,
+			URL: nonEmpty(d.URL), Reason: nonEmpty(d.Reason),
+		})
+	}
+
+	return &model.AnimeManualRecordResult{Destinations: destinations}, nil
+}
+
 // manualTarget は、手で記録する話の入力を、usecase の形にする。番組、録画、作品のどれか 1 つを受け付ける。
 func (r *Resolver) manualTarget(ctx context.Context, input *model.RecordAnimeEpisodesInput) (*animerecord.ManualTarget, error) {
 	given := 0

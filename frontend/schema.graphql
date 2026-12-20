@@ -514,6 +514,44 @@ type AnimeLibraryWork {
   recentMaxEpisode: Float
 }
 """
+1 つの記録先に、手で記録した話を送った結果。
+"""
+type AnimeManualRecordDestination {
+  """
+  記録先の名前 (annict、anilist)。
+  """
+  destination: String!
+  """
+  記録できた話の数。
+  """
+  recorded: Int!
+  """
+  記録できなかった話の数。送り直しても記録できないもの (話が記録先にない、連携が使えないなど)。
+  """
+  failed: Int!
+  """
+  その場で送れず、ジョブで送り直す話の数。結果は通知する。
+  """
+  queued: Int!
+  """
+  最初に記録した作品かエピソードのページ。なければ null。
+  """
+  url: String
+  """
+  最初に記録できなかった理由。なければ null。
+  """
+  reason: String
+}
+"""
+手で記録した話を、その場で送った結果 (#2920)。
+"""
+type AnimeManualRecordResult {
+  """
+  記録先ごとの結果。この操作で記録の行を作った記録先だけを並べる。
+  """
+  destinations: [AnimeManualRecordDestination!]!
+}
+"""
 管理者が記録先に登録したアプリ (#927)。クライアントシークレットは返さない。
 """
 type AnimeRecordApp {
@@ -3142,6 +3180,14 @@ type Mutation {
   すべて記録済みなら CONFLICT を返す。
   """
   recordAnimeEpisodes(input: RecordAnimeEpisodesInput!): Boolean!
+  """
+  ログイン中のユーザーが手で選んだ話を、連携した記録先ごとに、その場で記録して結果を返す (#2920)。結果を返すので、通知はしない。
+  記録先が一時的に答えない (5xx、429、届かない) か、送るのに 1 分を超えた話は、5 分後に始まるジョブで送り直し、結果を通知する。
+  同じ番組と記録先のジョブが既にあれば、その場では送らず、そのジョブで送る。記録できなかった話を記録し直すと、もう一度送る。視聴者も使える。
+  管理者が連携を無効にしていれば FORBIDDEN を、連携していなければ NOT_FOUND を、記録できる話がなければ BAD_USER_INPUT を、
+  すべて記録済みなら CONFLICT を返す。
+  """
+  recordAnimeEpisodesNow(input: RecordAnimeEpisodesInput!): AnimeManualRecordResult!
   """
   ログイン中のユーザーの見たいリストを、定期的な取り込みを待たずに取り込み直す (#928)。取り込みはジョブで行うので、終わるのを待たない。
   視聴者も使える。管理者が連携を無効にしていれば CONFLICT を返す。

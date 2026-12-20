@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 	"uuid"
 
@@ -58,26 +59,9 @@ type ManualWork struct {
 // 管理者が連携を無効にしていれば ErrUnavailable を、どの記録先とも連携していなければ ErrNotConnected を、
 // 記録できる話がなければ ErrNothingToRecord を、すべて記録済みなら ErrAlreadyRecorded を返す。
 func (s *Service) RecordManually(ctx context.Context, db Database, inserter Inserter, userID uuid.UUID, target *ManualTarget) error {
-	system, err := settings.Load(ctx, db)
+	connections, p, err := s.manualRecords(ctx, db, userID, target)
 	if err != nil {
 		return err
-	}
-	if !system.AnimeLinkingEnabled {
-		return ErrUnavailable
-	}
-	connections, err := s.Connections(ctx, db, userID)
-	if err != nil {
-		return err
-	}
-	if len(connections) == 0 {
-		return ErrNotConnected
-	}
-	p, err := s.manualProgram(ctx, db, target)
-	if err != nil {
-		return err
-	}
-	if !hasRecordableEpisode(p) {
-		return ErrNothingToRecord
 	}
 
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
@@ -95,6 +79,140 @@ func (s *Service) RecordManually(ctx context.Context, db Database, inserter Inse
 
 		return nil
 	})
+}
+
+// manualRecords は、手で記録できるかを確認し、連携した記録先と、記録する番組を返す。
+func (s *Service) manualRecords(ctx context.Context, db Database, userID uuid.UUID, target *ManualTarget) ([]*Connection, *program, error) {
+	system, err := settings.Load(ctx, db)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !system.AnimeLinkingEnabled {
+		return nil, nil, ErrUnavailable
+	}
+	connections, err := s.Connections(ctx, db, userID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(connections) == 0 {
+		return nil, nil, ErrNotConnected
+	}
+	p, err := s.manualProgram(ctx, db, target)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !hasRecordableEpisode(p) {
+		return nil, nil, ErrNothingToRecord
+	}
+
+	return connections, p, nil
+}
+
+const (
+	// manualSendTimeout は、手で記録するときに、その場で記録先へ送るのを待つ上限。
+	manualSendTimeout = time.Minute
+	// manualJobDelay は、手で記録するときに、その場で送れなかった話を送り直すジョブを始めるまでの時間。
+	// その場で送る間 (manualSendTimeout) にジョブが同じ話を送ると、Annict の記録が二重になるので、それより長くする。
+	manualJobDelay = 5 * time.Minute
+)
+
+// ManualResult は、手で記録した話を、記録先ごとにその場で送った結果。
+type ManualResult struct {
+	Destinations []*ManualDestinationResult
+}
+
+// ManualDestinationResult は、1 つの記録先に送った結果。
+type ManualDestinationResult struct {
+	Destination string
+	// Recorded、Failed、Queued は、記録できた話、記録できなかった話、その場で送れずにジョブで送り直す話の数。
+	Recorded int
+	Failed   int
+	Queued   int
+	// URL は、最初に記録した作品かエピソードのページ。Reason は、最初に記録できなかった理由。
+	URL    string
+	Reason string
+}
+
+// RecordManuallyNow は、RecordManually と同じく記録の行を作り、記録先へその場で送って、結果を返す (#2920)。
+// 利用者が押して頼んだ操作なので、ジョブを待たずに結果を見せる。結果を画面に返すので、通知はしない。
+// 一時的に送れなかった話 (記録先の 5xx、429、届かない、送るのを待つ上限を過ぎた) は、manualJobDelay の後に始まるジョブで送り直し、
+// 結果を、プレイヤーで見た割合から記録するときと同じく通知する。ジョブは記録の行と同じトランザクションで入れるので、送る前に
+// tenban が止まっても、話は送られないまま残らない。同じ番組と記録先のジョブが既にあれば、そのジョブが作った行も送るので、その場では送らない。
+// 記録できなかった話を手で記録し直すと、もう一度送る。エラーは RecordManually と同じ。
+func (s *Service) RecordManuallyNow(
+	ctx context.Context, db Database, inserter Inserter, userID uuid.UUID, target *ManualTarget,
+) (*ManualResult, error) {
+	connections, p, err := s.manualRecords(ctx, db, userID, target)
+	if err != nil {
+		return nil, err
+	}
+	var batches []*recordBatch
+	if err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		// 二度押しやほかのタブから同時に頼まれても、同じ話の記録を二重に作らない。
+		if err := sqlc.New(tx).LockManualAnimeRecords(ctx, userID.String()); err != nil {
+			return fmt.Errorf("failed to lock the manual anime records: %w", err)
+		}
+		opts := &recordInsertOptions{ScheduledAt: s.clock.Now().Add(manualJobDelay), RetryFailed: true}
+		batches, err = s.insertRecordBatches(ctx, tx, inserter, userID, p, connections, opts)
+		if err != nil {
+			return err
+		}
+		if len(batches) == 0 {
+			return ErrAlreadyRecorded
+		}
+
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	// 画面を閉じても、送れた話を記録済みにできるよう、リクエストで取り消さない context で送る。
+	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), manualSendTimeout)
+	defer cancel()
+	result := &ManualResult{Destinations: make([]*ManualDestinationResult, 0, len(batches))}
+	for _, batch := range batches {
+		destination, err := s.sendManually(sendCtx, db, batch)
+		if err != nil {
+			return nil, err
+		}
+		result.Destinations = append(result.Destinations, destination)
+	}
+
+	return result, nil
+}
+
+// sendManually は、batch で作った記録の行を、その場で記録先に送る。
+func (s *Service) sendManually(ctx context.Context, db Database, batch *recordBatch) (*ManualDestinationResult, error) {
+	result := &ManualDestinationResult{Destination: batch.args.Destination, Recorded: 0, Failed: 0, Queued: len(batch.ids), URL: "", Reason: ""}
+	if batch.duplicate {
+		return result, nil
+	}
+	destination, err := s.destination(batch.args.Destination)
+	if err != nil {
+		return nil, err
+	}
+	pending, err := sqlc.New(db).ListPendingAnimeRecords(ctx, sqlc.ListPendingAnimeRecordsParams{
+		UserID: batch.args.UserID, ServiceID: batch.args.ServiceID, StartAt: batch.args.StartAt, Destination: batch.args.Destination,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the pending anime records: %w", err)
+	}
+	rows := slices.DeleteFunc(pending, func(row sqlc.AnimeRecord) bool { return !slices.Contains(batch.ids, row.ID) })
+	outcome := &recordOutcome{recorded: []*sqlc.AnimeRecord{}, failed: []*sqlc.AnimeRecord{}, url: "", reason: ""}
+	// 一時的に送れなかった話は、行を pending のまま残し、後で始まるジョブに送り直させる。
+	if err := s.send(ctx, db, destination, &batch.args, rows, false, outcome); err != nil && !s.retryable(err) {
+		return nil, err
+	}
+	result.Recorded, result.Failed = len(outcome.recorded), len(outcome.failed)
+	result.Queued = len(rows) - result.Recorded - result.Failed
+	result.URL, result.Reason = outcome.url, outcome.reason
+
+	return result, nil
+}
+
+// retryable は、send が返したエラーが、ジョブで送り直せばよい一時的なものかどうかを返す。DB に書けないなどは、利用者に返す。
+func (s *Service) retryable(err error) bool {
+	return !errors.Is(err, errFinish)
 }
 
 // manualProgram は、手で記録する話を、記録の行を作る番組の形にする。

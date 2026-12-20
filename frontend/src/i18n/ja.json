@@ -3002,7 +3002,11 @@
       "requested": "記録を頼みました。結果は通知します",
       "already": "記録済みです",
       "notConnected": "AnnictかAniListと連携していません",
-      "failed": "記録を頼めませんでした"
+      "unavailable": "管理者が記録先との連携を無効にしています",
+      "failed": "記録できませんでした",
+      "recorded": "{{destination}}に記録しました",
+      "rejected": "{{destination}}に記録できませんでした（{{reason}}）",
+      "queued": "{{destination}}にまだ送れていません。後で送り直し、結果は通知します"
     },
     "streaming": {
       "search": "配信で探す",
