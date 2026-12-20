@@ -65,6 +65,7 @@ func includedTables() []string {
 		"recording_cm_materials",
 		"recording_auto_captions",
 		"recording_arib_captions",
+		"unknown_drcs",
 		"caption_models",
 		"tags",
 		"recording_tags",

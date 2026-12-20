@@ -34,6 +34,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/notification"
 	"github.com/SlashNephy/kotatsu/internal/usecase/segjoin"
 	"github.com/SlashNephy/kotatsu/internal/usecase/settings"
+	"github.com/SlashNephy/kotatsu/internal/usecase/unknowndrcs"
 )
 
 const (
@@ -218,17 +219,40 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[Args]) error {
 		return err
 	}
 	cues := []Cue{}
+	unknown := []ts.DRCSGlyph{}
 	for _, s := range segments {
-		found, err := w.scan(ctx, s, serviceID(sid), replacements, s.startedAt.Sub(recording.RecordedFrom))
+		found, glyphs, err := w.scan(ctx, s, serviceID(sid), replacements, s.startedAt.Sub(recording.RecordedFrom))
 		if err != nil {
 			return err
 		}
 		cues = append(cues, found...)
+		unknown = append(unknown, glyphs...)
 	}
 	// 引き継ぎで重ねて録ったセグメントでは、同じ字幕が両方に入るが、どちらも残す。並びだけを始まりの順にそろえる。
 	slices.SortStableFunc(cues, func(a, b Cue) int { return cmp.Compare(a.Start, b.Start) })
+	if err := w.record(ctx, recording.ID, segments, cues); err != nil {
+		return err
+	}
+	// 置き換えられなかった外字を、管理者がまとめて登録できるよう集める (#2926)。集められなくても、字幕の文は書けたので、ジョブは失敗にしない。
+	if err := unknowndrcs.Record(ctx, w.db, uniqueGlyphs(unknown), &recording.ID, replacements, w.clock.Now()); err != nil {
+		w.logger.WarnContext(ctx, "failed to collect the unknown DRCS glyphs", slog.String("recording_id", recording.ID.String()), slog.Any("error", err))
+	}
 
-	return w.record(ctx, recording.ID, segments, cues)
+	return nil
+}
+
+// uniqueGlyphs は、glyphs から、同じ MD5 の外字を 1 つにまとめる。引き継ぎで重ねて録ったセグメントでは、同じ外字が両方に出る。
+func uniqueGlyphs(glyphs []ts.DRCSGlyph) []ts.DRCSGlyph {
+	seen := map[string]bool{}
+	unique := []ts.DRCSGlyph{}
+	for _, glyph := range glyphs {
+		if !seen[glyph.MD5] {
+			seen[glyph.MD5] = true
+			unique = append(unique, glyph)
+		}
+	}
+
+	return unique
 }
 
 // load は、録画と、録画したサービスのサービス ID と、TS のセグメントを読む。
@@ -314,12 +338,12 @@ func (w *Worker) replacements(ctx context.Context) (map[string]string, error) {
 	return drcstable.Merge(defaults, system.DRCSReplacements), nil
 }
 
-// scan は、セグメント s を読み、字幕の区間を返す。offset は、録画を始めた日時からのセグメントの始まり。
+// scan は、セグメント s を読み、字幕の区間と、置き換える文字を引けなかった外字を返す。offset は、録画を始めた日時からのセグメントの始まり。
 // 時刻の基準 (最初の I フレーム) は、字幕と同じ TS を ts.CueScanner に読ませて求める。
-func (w *Worker) scan(ctx context.Context, s segment, sid uint16, replacements map[string]string, offset time.Duration) ([]Cue, error) {
+func (w *Worker) scan(ctx context.Context, s segment, sid uint16, replacements map[string]string, offset time.Duration) ([]Cue, []ts.DRCSGlyph, error) {
 	file, err := os.Open(s.path)
 	if err != nil {
-		return nil, fmt.Errorf("failed to open the segment: %w", err)
+		return nil, nil, fmt.Errorf("failed to open the segment: %w", err)
 	}
 	defer file.Close()
 	captions := ts.NewCaptionScanner(sid, func(md5 string) (string, bool) {
@@ -329,14 +353,14 @@ func (w *Worker) scan(ctx context.Context, s segment, sid uint16, replacements m
 	})
 	timing := ts.NewCueScanner(sid)
 	if err := copyWithContext(ctx, io.MultiWriter(captions, timing), file); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	found := captions.Captions()
 	if len(found) == 0 {
-		return []Cue{}, nil
+		return []Cue{}, captions.UnknownDRCS(), nil
 	}
 
-	return buildCues(found, timingBase(timing.Cues(), found[0].PTS), timing.Cues().LastVideoPTS, offset), nil
+	return buildCues(found, timingBase(timing.Cues(), found[0].PTS), timing.Cues().LastVideoPTS, offset), captions.UnknownDRCS(), nil
 }
 
 // timingBase は、再生の時間の 0 にする PTS を返す。字幕の自動生成と同じく、最初の I フレーム、なければ最初の映像の PES、

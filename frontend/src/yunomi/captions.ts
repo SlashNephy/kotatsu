@@ -14,6 +14,7 @@ import {
   drcsTextReplacements,
   prepareDRCS,
   recordDRCS,
+  reportDRCS,
 } from './drcs';
 import type { PlayerMedia } from './playerMedia';
 
@@ -149,6 +150,8 @@ export function fontAwareRenderer(
       const text = (args[1] ?? [])
         .map((token) => (token.tag === 'Character' ? token.character : ''))
         .join('');
+      // 置き換えられなかった外字は、字幕も文字スーパーも、管理者がまとめて登録できるようサーバーに送る (#2926)。
+      reportDRCS(args[1] ?? []);
       const draw = () => {
         prepareDRCS(args[0].fontsize, args[1] ?? []);
         super.render(...args);

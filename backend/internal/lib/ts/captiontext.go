@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"math"
 	"math/bits"
+	"slices"
 	"strings"
 
 	"golang.org/x/text/unicode/norm"
@@ -70,11 +71,30 @@ type drcsKey struct {
 	code  uint16
 }
 
+// DRCSGlyph は、字幕で送られた外字の画像 (#2926)。Pattern は、画素の並び (1 画素あたり、階調の数の 2 を底とする対数のビットを、
+// 左上から行の順に詰めたもの) で、MD5 は外字を置き換えるテーブルを検索する MD5 (drcsDigest)。Depth は階調の数。
+type DRCSGlyph struct {
+	MD5     string
+	Width   int
+	Height  int
+	Depth   int
+	Pattern []byte
+}
+
+// drcsDefinition は、字幕で送られた外字。
+type drcsDefinition struct {
+	// digests は、外字の画像の MD5 (小文字の 16 進)。先頭は送られた画像の MD5 で、続けて、少し変形した画像の MD5 を、
+	// 置き換えのテーブルを検索する順に持つ (drcsVariantDigests)。
+	digests []string
+	glyph   DRCSGlyph
+}
+
 // captionState は、字幕文 1 つを読む状態。
 type captionState struct {
-	// drcs は、字幕で送られた外字の画像の MD5 (小文字の 16 進)。先頭は送られた画像の MD5 で、続けて、少し変形した画像の MD5 を、
-	// 置き換えのテーブルを検索する順に持つ (drcsVariantDigests)。
-	drcs map[drcsKey][]string
+	// drcs は、字幕で送られた外字。
+	drcs map[drcsKey]*drcsDefinition
+	// onUnknownDRCS は、置き換える文字を引けなかった外字を書くたびに呼ぶ (#2926)。nil なら呼ばない。
+	onUnknownDRCS func(DRCSGlyph)
 	// replaceDRCS は、外字の画像の MD5 から、置き換える文字を検索する。nil なら、外字はすべて「〓」にする。
 	replaceDRCS func(md5 string) (string, bool)
 	// layout は、文字を書く位置と、位置の計算に使う大きさ。
@@ -91,7 +111,8 @@ type captionState struct {
 }
 
 // newCaptionDecoder は、字幕の文を読むデコーダーを返す。replaceDRCS は、外字の画像の MD5 から置き換える文字を検索する。
-func newCaptionDecoder(replaceDRCS func(md5 string) (string, bool)) *aribDecoder {
+// onUnknownDRCS は、置き換える文字を引けなかった外字を書くたびに呼ぶ。nil なら呼ばない。
+func newCaptionDecoder(replaceDRCS func(md5 string) (string, bool), onUnknownDRCS func(DRCSGlyph)) *aribDecoder {
 	return &aribDecoder{
 		g: [4]aribGraphicSet{
 			{set: aribSetKanji, bytes: 2, final: 0},
@@ -101,7 +122,7 @@ func newCaptionDecoder(replaceDRCS func(md5 string) (string, bool)) *aribDecoder
 		},
 		gl: 0, gr: 2, single: -1, middle: false, small: false,
 		caption: &captionState{
-			drcs: map[drcsKey][]string{}, replaceDRCS: replaceDRCS, layout: newCaptionLayout(),
+			drcs: map[drcsKey]*drcsDefinition{}, onUnknownDRCS: onUnknownDRCS, replaceDRCS: replaceDRCS, layout: newCaptionLayout(),
 			lastY: 0, written: false, cleared: false, waited: false, macroDepth: 0,
 		},
 		out: strings.Builder{},
@@ -148,14 +169,14 @@ func (d *aribDecoder) captionCharacter(g aribGraphicSet, code uint16) {
 
 		return
 	}
-	digests, ok := d.caption.drcs[drcsKey{final: g.final, code: code}]
+	definition, ok := d.caption.drcs[drcsKey{final: g.final, code: code}]
 	if !ok {
 		// 送られていない外字は、aribb24.js と同じく書かない。
 		return
 	}
 	if d.caption.replaceDRCS != nil {
 		// 送られた画像の MD5 で当たらなければ、少し変形した画像の MD5 でも検索する (#2608)。
-		for _, digest := range digests {
+		for _, digest := range definition.digests {
 			if text, ok := d.caption.replaceDRCS(digest); ok && text != "" {
 				d.write(text)
 
@@ -164,6 +185,9 @@ func (d *aribDecoder) captionCharacter(g aribGraphicSet, code uint16) {
 		}
 	}
 	d.write(captionUnknownDRCS)
+	if d.caption.onUnknownDRCS != nil {
+		d.caption.onUnknownDRCS(definition.glyph)
+	}
 }
 
 // captionC0 は、字幕でだけ読む C0 の制御符号を読み、読んだバイト数と true を返す。字幕で読まない符号なら false を返す。
@@ -240,16 +264,37 @@ func (d *aribDecoder) defineDRCS(b []byte, twoBytes bool) {
 			if offset+length > len(b) {
 				return
 			}
-			digest := md5.Sum(b[offset : offset+pixelBits/8]) //nolint:gosec // G401: 理由は import のとおり。
-			digests := append([]string{hex.EncodeToString(digest[:])}, drcsVariantDigests(b[offset:offset+length], width, height, depth)...)
+			pattern := b[offset : offset+length]
+			glyph := DRCSGlyph{MD5: drcsDigest(pattern, width, height, depth), Width: width, Height: height, Depth: depth, Pattern: slices.Clone(pattern)}
+			digests := append([]string{glyph.MD5}, drcsVariantDigests(pattern, width, height, depth)...)
 			offset += length
 			key := drcsKey{final: 0x40, code: characterCode & 0x7F7F}
 			if !twoBytes {
 				key = drcsKey{final: byte(characterCode >> 8), code: characterCode & 0x7F}
 			}
-			d.caption.drcs[key] = digests
+			d.caption.drcs[key] = &drcsDefinition{digests: digests, glyph: glyph}
 		}
 	}
+}
+
+// drcsDigest は、外字の画像の MD5 (小文字の 16 進) を返す。aribb24.js と同じく、画素のビット数がバイトの区切りにそろわないときは、
+// 端数のバイトを除いて MD5 を取る。管理者が登録する外字の MD5 は、ブラウザが取ったものだからである。
+func drcsDigest(pattern []byte, width, height, depth int) string {
+	pixelBits := width * height * bits.Len(uint(depth-1))
+	digest := md5.Sum(pattern[:min(len(pattern), pixelBits/8)]) //nolint:gosec // G401: 理由は import のとおり。
+
+	return hex.EncodeToString(digest[:])
+}
+
+// DRCSDigests は、外字の画像の MD5 と、少し変形した画像の MD5 を、置き換えのテーブルを検索する順に返す (#2608)。
+// 字幕の文の取り出しと同じく検索する。画面が送った外字 (#2926) が、テーブルで置き換えられるかの判定に使う。
+func DRCSDigests(pattern []byte, width, height, depth int) []string {
+	return append([]string{drcsDigest(pattern, width, height, depth)}, drcsVariantDigests(pattern, width, height, depth)...)
+}
+
+// DRCSPatternLength は、幅 width、高さ height、階調の数 depth の外字の画像の、画素の並びのバイト数を返す。
+func DRCSPatternLength(width, height, depth int) int {
+	return (width*height*bits.Len(uint(depth-1)) + 7) / 8
 }
 
 // narrowCaption は、中型の文字を、aribb24.js の TextRenderer と同じく半角にする。濁点と半濁点の付いたカタカナは、半角の文字と
