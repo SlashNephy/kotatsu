@@ -14,11 +14,12 @@ import (
 // libraryProgramName は、照合する放送の番組名。しょぼいカレンダーで引ける放送は、番組名を使わない。
 const libraryProgramName = "テスト"
 
-// libraryEpisodes は、ライブラリのファイルの放送に結びついた話の TID と話数を、放送の順に返す。照合していなければ matched は false。
+// libraryEpisodes は、ライブラリのファイルの放送に結びついた話の TID と話数を、放送の順に返す。ファイルの放送を照合していなければ、
+// matched は false。
 func libraryEpisodes(t *testing.T, db *pgxpool.Pool, serviceID int64, start time.Time) ([][2]float64, bool) {
 	t.Helper()
 
-	episodes, matched, err := anime.LibraryEpisodes(t.Context(), db, serviceID, start)
+	episodes, match, err := anime.LibraryEpisodes(t.Context(), db, serviceID, start)
 	require.NoError(t, err)
 	result := make([][2]float64, 0, len(episodes))
 	for _, episode := range episodes {
@@ -32,7 +33,7 @@ func libraryEpisodes(t *testing.T, db *pgxpool.Pool, serviceID int64, start time
 		result = append(result, [2]float64{tid, count})
 	}
 
-	return result, matched
+	return result, match == anime.LibraryMatched
 }
 
 // TestMatchLibrary は、ライブラリのファイルの放送を照合し、番組表と過去の番組にない放送でも結びつきを残すことを確認する (#2930)。
