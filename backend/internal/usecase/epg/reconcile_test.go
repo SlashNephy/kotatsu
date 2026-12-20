@@ -1203,7 +1203,9 @@ func TestSyncAllKeepsEndedPrograms(t *testing.T) {
 		name string
 		// eventID は、上流で変える番組。2 は 11:30〜12:00 で放送が終わり、3 は 12:00〜12:30 で放送中 (testNow は 12:10)。
 		eventID int
-		change  func(f *faketuner.Server, id int64) error
+		// undecided は、最初に照合する前に、番組の終わりを未定にしておくかどうか。
+		undecided bool
+		change    func(f *faketuner.Server, id int64) error
 		// wantName と wantEndAt は、照合した後の DB の番組名と終わり。
 		wantName  string
 		wantEndAt time.Time
@@ -1249,12 +1251,36 @@ func TestSyncAllKeepsEndedPrograms(t *testing.T) {
 			wantName:  "こたつテスト1 テスト番組 3",
 			wantEndAt: programStart(3).Add(5 * time.Minute),
 		},
+		{
+			// 終わりが未定の番組は、放送の後に決まった終わりを受ける。
+			name:      "deciding the end of an undecided program is applied",
+			eventID:   2,
+			undecided: true,
+			change: func(f *faketuner.Server, id int64) error {
+				return f.RescheduleProgram(id, programStart(2), 20*time.Minute)
+			},
+			wantName:  endedName,
+			wantEndAt: programStart(2).Add(20 * time.Minute),
+		},
+		{
+			// Mirakurun は、終了時刻が未定の番組の長さを 1 ミリ秒で返す。
+			name:    "making an ended program undecided is applied",
+			eventID: 2,
+			change: func(f *faketuner.Server, id int64) error {
+				return f.RescheduleProgram(id, programStart(2), time.Millisecond)
+			},
+			wantName:  endedName,
+			wantEndAt: programStart(2).Add(time.Millisecond),
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			f := newFixture(t, nil)
+			if tt.undecided {
+				require.NoError(t, f.fake.RescheduleProgram(programID(tt.eventID), programStart(tt.eventID), time.Millisecond))
+			}
 			_, err := f.reconciler.SyncAll(t.Context())
 			require.NoError(t, err)
 			require.NoError(t, tt.change(f.fake, programID(tt.eventID)))
