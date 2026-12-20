@@ -114,6 +114,7 @@ import { useChannelNumberKeys } from './useChannelNumberKeys';
 import { useDataBroadcastFeature } from './useDataBroadcastFeature';
 import { useEventRelay } from './useEventRelay';
 import { useRefreshOnMissing } from './useRefreshOnMissing';
+import { usePlayerTile } from './playerTile';
 import { useWatchMini } from './WatchHost';
 import { EventRelayAlert, EventRelayOverlay } from './EventRelayNotice';
 
@@ -243,8 +244,13 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const neighbors = neighborServices(data.services, serviceId);
+  // tile は、並べた画面 (#2925) のプレイヤーなら、その枚の状態。並べた画面では、局を替えても画面を移らず、その枚の局を替える。
+  const tile = usePlayerTile();
+  const activeTile = tile === null || tile.active;
   const tune = (id: string) =>
-    void navigate({ to: '/play/live/$serviceId', params: { serviceId: id } });
+    tile === null
+      ? void navigate({ to: '/play/live/$serviceId', params: { serviceId: id } })
+      : tile.tune(id);
   // lastService は、この局の前に見ていた局 (#816)。局を変えると画面ごと作り直すので、開いたときの履歴から決める。
   const [recent] = useState(() => loadRecentChannels(browserStorage()));
   const lastService =
@@ -253,11 +259,15 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       serviceId,
       new Set(data.services.map((service) => service.id)),
     )[0] ?? null;
-  // 開いた局を、履歴の先頭に置く。
+  // 開いた局を、履歴の先頭に置く。並べた画面の枚は、1 つの局を見るときの「前に見ていた局」を変えないよう、履歴に入れない。
+  const inTile = tile !== null;
   useEffect(() => {
+    if (inTile) {
+      return;
+    }
     const storage = browserStorage();
     saveRecentChannels(storage, recordChannel(loadRecentChannels(storage), serviceId));
-  }, [serviceId]);
+  }, [serviceId, inTile]);
   // shell は、再生元によらないプレイヤーの外側 (#2244)。別のウィンドウに出している間は、このページが隠れても、
   // 実況のコメントなどを描き続ける (設計書 7.5)。
   const shell = usePlayerShell();
@@ -313,8 +323,11 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     serviceId,
   );
   // 実際に再生した区間を送り、見たアニメを記録させる (#927)。バッファを再生している間は、その位置の放送時刻を使う。
-  usePlaybackReporter(data.node?.__typename === 'Service' ? { serviceId } : null, media, () =>
-    timeshift.behind ? timeshift.clockAt(timeshift.currentPosition()) : Date.now(),
+  // 並べた画面では、アクティブな枚 (音を出している枚) だけが送る (#2925)。並べただけの枚を、見たものとして記録しないためである。
+  usePlaybackReporter(
+    data.node?.__typename === 'Service' && activeTile ? { serviceId } : null,
+    media,
+    () => (timeshift.behind ? timeshift.clockAt(timeshift.currentPosition()) : Date.now()),
   );
   // seeking は、シークバーを動かしている間の位置。
   const [seeking, setSeeking] = useState<number | null>(null);
@@ -577,7 +590,8 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       data.node?.__typename === 'Service' ? (data.node.timeshiftBuffer?.from ?? null) : null,
     refreshAt: range.now,
     behind: timeshift.behind,
-    mini,
+    // 並べた画面の枚は、引き継ぎ先へ自動では移らない。移ると、並べた画面を離れるからである。
+    mini: mini || tile !== null,
     clock: () => (timeshift.behind ? timeshift.clockAt(timeshift.currentPosition()) : Date.now()),
   });
   // イベントリレーで移ってきた画面で、再生が始まらずに切れたら (すぐのつなぎ直しでも戻れなかったら)、元のサービスへ戻る。
@@ -682,7 +696,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   // データ放送を出している間は、読み込んでいる途中も含めて、数字キーをデータ放送のリモコンの数字に譲る (#441)。
   const currentService = data.services.find((candidate) => candidate.id === serviceId);
   useChannelNumberKeys({
-    enabled: !mini && currentService !== undefined && !dataBroadcastEnabled,
+    enabled: !mini && activeTile && currentService !== undefined && !dataBroadcastEnabled,
     terrestrial: isTerrestrial(currentService?.channelType.type ?? ''),
     resetKey: serviceId,
     onInput: (digits) => showFlash(t('player.flash.channelNumber', { number: digits })),
@@ -733,7 +747,8 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       showFlash(t('player.flash.restarted'));
     },
     selectAudio: audio.remote.select,
-    stop: () => void navigate({ to: '/live' }),
+    // 並べた画面では、止める操作 (スリープタイマー) で画面を離れない。
+    ...(tile === null ? { stop: () => void navigate({ to: '/live' }) } : {}),
     // 同じ種別の前後の局へ移る (#493)。移る先がなければ、使えない。
     ...(neighbors.previous === null ? {} : { previousChannel: () => tune(neighbors.previous!.id) }),
     ...(neighbors.next === null ? {} : { nextChannel: () => tune(neighbors.next!.id) }),
@@ -1195,32 +1210,49 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     </PlayerBox>
   );
 
+  // tuneRequestModal は、データ放送の文書が局を替えようとしたときに、移るかを確認する (#440)。
+  const tuneRequestModal = (
+    <Modal
+      opened={tuneRequest !== null}
+      onClose={() => setTuneRequest(null)}
+      title={t('live.tuneRequest.title')}
+    >
+      <Stack>
+        <Text size="sm">{t('live.tuneRequest.body', { name: tuneRequest?.name ?? '' })}</Text>
+        <Group justify="flex-end">
+          <Button variant="default" onClick={() => setTuneRequest(null)}>
+            {t('live.tuneRequest.stay')}
+          </Button>
+          <Button
+            onClick={() => {
+              if (tuneRequest !== null) {
+                tune(tuneRequest.id);
+              }
+              setTuneRequest(null);
+            }}
+          >
+            {t('live.tuneRequest.go')}
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+  // 並べた画面 (#2925) の枚は、映像と、映像に重ねるもの (字幕、実況のコメント、データ放送、操作バー) だけを描く。
+  // 番組の情報、番組表、局の一覧は出さない。枚を並べる場所を、映像に使うためである。
+  if (tile !== null) {
+    return (
+      <>
+        {tuneRequestModal}
+        <PlayerFrame shell={shell} route={route}>
+          {playerBox}
+        </PlayerFrame>
+      </>
+    );
+  }
+
   return (
     <>
-      <Modal
-        opened={tuneRequest !== null}
-        onClose={() => setTuneRequest(null)}
-        title={t('live.tuneRequest.title')}
-      >
-        <Stack>
-          <Text size="sm">{t('live.tuneRequest.body', { name: tuneRequest?.name ?? '' })}</Text>
-          <Group justify="flex-end">
-            <Button variant="default" onClick={() => setTuneRequest(null)}>
-              {t('live.tuneRequest.stay')}
-            </Button>
-            <Button
-              onClick={() => {
-                if (tuneRequest !== null) {
-                  tune(tuneRequest.id);
-                }
-                setTuneRequest(null);
-              }}
-            >
-              {t('live.tuneRequest.go')}
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
+      {tuneRequestModal}
       {/* 放送中の番組の詳細。番組表と同じく、録画予約やルールの作成をここからできる (#826)。 */}
       <ProgramDetail
         programId={detailOpen && program !== null ? program.id : undefined}

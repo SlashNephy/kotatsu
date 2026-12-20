@@ -1,6 +1,13 @@
 import { Stack } from '@mantine/core';
 import { useMergedRef } from '@mantine/hooks';
-import { type ReactNode, type RefObject, useRef, useState, useInsertionEffect } from 'react';
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+  useInsertionEffect,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useDocumentTitle } from '../futon';
@@ -56,9 +63,10 @@ import { useExclusiveAudio, useMuteOtherTabs } from './exclusiveAudio';
 import { useVideoState, type VideoState } from './useVideoState';
 import { useVisible } from './useVisible';
 import { useWakeLock } from './useWakeLock';
-import { stepVolume } from './volume';
+import { browserStorage, loadVolume, stepVolume } from './volume';
 import { currentVolume } from './volumeBoost';
 import { useVolumeNormalizer } from './volumeNormalize';
+import { type PlayerTile, usePlayerTile } from './playerTile';
 import { useWatchFullscreenTarget, useWatchMedia, useWatchMini } from './WatchHost';
 
 // 視聴の画面 (ライブ視聴、タイムシフト、録画、ライブラリのファイル、端末に保存した録画の再生) で、再生元によらない
@@ -113,6 +121,29 @@ export type PlayerShell = {
   }) => PlayerCommands;
 };
 
+// useTileAudio は、並べた画面 (#2925) で、アクティブな枚だけから音を出す。アクティブでない枚は、この端末のミュートとして保存せずに
+// 消音し、アクティブになったら、保存してあるミュートに戻す。つなぎ直して映像を作り直したときも、保存した音量を当てた後に消音し直す。
+function useTileAudio(
+  media: PlayerMedia | null,
+  tile: PlayerTile | null,
+  setMutedQuietly: (muted: boolean) => void,
+) {
+  const inTile = tile !== null;
+  const active = tile === null || tile.active;
+  // setMutedQuietly は描くたびに作り直されるので、最新のものを ref から呼ぶ。
+  const setMutedRef = useRef(setMutedQuietly);
+  // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
+  useInsertionEffect(() => {
+    setMutedRef.current = setMutedQuietly;
+  });
+  useEffect(() => {
+    if (media === null || !inTile) {
+      return;
+    }
+    setMutedRef.current(active ? loadVolume(browserStorage()).muted : true);
+  }, [media, active, inTile]);
+}
+
 // usePlayerShell は、プレイヤーの外側の状態を用意する。再生元ごとの画面の先頭で呼ぶ。
 export function usePlayerShell(): PlayerShell {
   const { t } = useTranslation();
@@ -124,16 +155,20 @@ export function usePlayerShell(): PlayerShell {
   const visible = inPage || pip.container !== null;
   const playerBoxRef = useRef<HTMLDivElement | null>(null);
   const [media, setMedia] = useState<PlayerMedia | null>(null);
-  // 小さなプレイヤーは、この経路で再生中かを確認し、再生と一時停止を操作する。
-  useWatchMedia(media);
+  // tile は、並べた画面 (#2925) のプレイヤーなら、その枚の状態。
+  const tile = usePlayerTile();
+  // 小さなプレイヤーは、この経路で再生中かを確認し、再生と一時停止を操作する。並べた画面の枚は、小さなプレイヤーにしない。
+  useWatchMedia(tile === null ? media : null);
   const videoState = useVideoState(media);
   // ブラウザに音ありの自動再生を拒否されたら、映像の真ん中に再生ボタンを出す。
   const autoplay = useAutoplayBlocked(media);
   const videoLoading = useVideoLoading(media);
   // プレイヤーを別のウィンドウに移している間は、そのウィンドウの全画面を見る。
+  // 並べた画面の枚は、視聴の画面の外枠でなく、その枚を全画面にする。
+  const hostFullscreenTarget = useWatchFullscreenTarget();
   const fullscreen = useFullscreen(
     playerBoxRef,
-    useWatchFullscreenTarget(),
+    tile === null ? hostFullscreenTarget : null,
     pip.window?.document ?? document,
   );
   const overlaid = fullscreen.active || pip.container !== null;
@@ -151,12 +186,14 @@ export function usePlayerShell(): PlayerShell {
   const [flash, showFlash] = usePlayerFlash();
   // 同じブラウザのほかのタブで再生を始めたら、このプレイヤーを消音する (#2924)。
   const [muteOtherTabs] = useMuteOtherTabs();
+  // 並べた画面では、アクティブな枚だけがほかのタブと音を譲り合う。同じ画面のほかの枚とは、下の useTileAudio で譲り合う。
   useExclusiveAudio({
     media,
-    enabled: muteOtherTabs,
+    enabled: muteOtherTabs && (tile === null || tile.active),
     setMutedQuietly: videoState.setMutedQuietly,
     onMuted: () => showFlash(t('player.flash.mutedByOtherTab')),
   });
+  useTileAudio(media, tile, videoState.setMutedQuietly);
 
   const togglePlay = () => {
     const current = mediaRef.current;
@@ -551,12 +588,16 @@ export function usePlayerPresence(
   const events = usePlayerEvents(player);
   // 小さなプレイヤーで描いている間は、開いている別の画面のタイトルを変えない (#1731)。
   const mini = useWatchMini();
-  useDocumentTitle(documentTitle(player), !mini);
+  // 並べた画面 (#2925) では、アクティブな枚だけがタブの題名と OS のメディア操作に通知する。ほかの端末には、どの枚も通知しない。
+  // ほかの端末から開かせると、並べた画面を離れるからである。
+  const tile = usePlayerTile();
+  const inactiveTile = tile !== null && !tile.active;
+  useDocumentTitle(documentTitle(player), !mini && !inactiveTile);
   const [autoPictureInPicture] = useAutoPictureInPicture();
   // 設定で選んでいれば、タブを切り替えたときに、別のウィンドウに出す (#492)。
-  useMediaSession(player, commands, autoPictureInPicture);
+  useMediaSession(player, commands, autoPictureInPicture, !inactiveTile);
   const openRemote = useRemoteOpen();
-  useRemotePlayer(remote, events, commands, undefined, openRemote);
+  useRemotePlayer(tile === null ? remote : null, events, commands, undefined, openRemote);
 
   return events;
 }

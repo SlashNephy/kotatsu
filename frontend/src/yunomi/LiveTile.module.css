@@ -1,0 +1,30 @@
+/* 並べた画面 (#2925) の 1 枚。アクティブな枚 (音を出している枚) は、枠の色で示す。 */
+.tile {
+  position: relative;
+  min-width: 0;
+  border: 2px solid transparent;
+  border-radius: var(--mantine-radius-sm);
+}
+
+.tile[data-active] {
+  border-color: var(--mantine-primary-color-filled);
+}
+
+.toolbar {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 2;
+}
+
+.badge {
+  position: absolute;
+  top: 6px;
+  left: 8px;
+  z-index: 2;
+  padding: 0 6px;
+  border-radius: var(--mantine-radius-xs);
+  background: var(--mantine-primary-color-filled);
+  color: var(--mantine-primary-color-contrast);
+  pointer-events: none;
+}
