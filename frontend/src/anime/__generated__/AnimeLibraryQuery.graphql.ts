@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<8070ef7e3765631570531ecf8f1c3987>>
- * @relayHash 9a45f84cd3c431062990cf2b9576beb3
+ * @generated SignedSource<<713161ba4362204f3aa497d0338618b0>>
+ * @relayHash c2eefd50ac0eb9ffd5251a550b9bdc7a
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 9127b7cdc59db132e3156129534faa1529c486d86fb88aeb7fe9245859ffc429
+// @relayRequestID c52ed8faad1d8e93ad0ff01de794d82d0e23f1cc0294d46fdb7f4dbd9a2e5a99
 
 import { ConcreteRequest } from 'relay-runtime';
 export type AnimeRecordDestination = "ANILIST" | "ANNICT" | "%future added value";
@@ -58,6 +58,7 @@ export type AnimeLibraryQuery$data = {
       } | null | undefined;
       readonly progress: number | null | undefined;
       readonly recentBroadcasts: ReadonlyArray<{
+        readonly countEnd: number | null | undefined;
         readonly last: boolean;
         readonly rerun: boolean;
         readonly startAt: string;
@@ -370,6 +371,7 @@ v25 = {
   "plural": true,
   "selections": [
     (v20/*:: as any*/),
+    (v16/*:: as any*/),
     (v17/*:: as any*/),
     (v18/*:: as any*/)
   ],
@@ -765,7 +767,7 @@ return {
     ]
   },
   "params": {
-    "id": "9127b7cdc59db132e3156129534faa1529c486d86fb88aeb7fe9245859ffc429",
+    "id": "c52ed8faad1d8e93ad0ff01de794d82d0e23f1cc0294d46fdb7f4dbd9a2e5a99",
     "metadata": {},
     "name": "AnimeLibraryQuery",
     "operationKind": "query",
@@ -774,6 +776,6 @@ return {
 };
 })();
 
-(node as any).hash = "3134a2483abb84b54d72a2aa51fefb5c";
+(node as any).hash = "51474c757267532920dcc54772347b8b";
 
 export default node;

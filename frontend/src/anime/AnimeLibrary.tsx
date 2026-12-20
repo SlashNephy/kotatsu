@@ -145,6 +145,7 @@ export function AnimeLibrary({
             recentMaxEpisode
             recentBroadcasts {
               startAt
+              countEnd
               rerun
               last
             }

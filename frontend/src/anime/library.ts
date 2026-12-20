@@ -28,6 +28,8 @@ export type LibraryBroadcast = {
 // PastBroadcast は、作品の始まった放送。
 export type PastBroadcast = {
   readonly startAt: string;
+  // countEnd は、話数の範囲の終わり。話数のない放送 (特番など) なら null。
+  readonly countEnd?: number | null | undefined;
   readonly rerun: boolean;
   readonly last: boolean;
 };
@@ -74,9 +76,18 @@ export function recentBroadcastOf(
   return work.recentBroadcasts.find((b) => !excludeReruns || !b.rerun);
 }
 
+// unwatched は、放送が見終えた話より後の話の放送かどうかを返す。見終えた話数や放送の話数が分からなければ、後の話とする。
+function unwatched(
+  broadcast: { readonly countEnd?: number | null | undefined },
+  progress: number | null | undefined,
+): boolean {
+  return progress == null || broadcast.countEnd == null || broadcast.countEnd > progress;
+}
+
 // periodOf は、作品の放送の時期を返す。日の区切りは、番組表と同じ放送日 (4 時から翌 4 時) にする。
 // 今日に始まる (始まった) 放送があれば「今日」、なければ、昨日に始まった放送があれば「昨日」、明日に始まる放送があれば「明日」、
 // 最も新しい放送が最終話で、これからの放送がなければ「終了」、これからの放送があれば「それより後」、どれもなければ「未定」にする。
+// 「今日」「昨日」「明日」は見終えた話の放送を除いて決める。局によって放送が遅れ、見終えた話を遅れて放送することがあるため。
 export function periodOf<B extends LibraryBroadcast>(
   work: LibraryWorkTiming<B>,
   now: number,
@@ -84,23 +95,28 @@ export function periodOf<B extends LibraryBroadcast>(
 ): Period {
   const next = nextBroadcastOf(work, excludeReruns);
   const recent = recentBroadcastOf(work, excludeReruns);
+  const upcoming = next !== undefined && unwatched(next, work.progress) ? next : undefined;
+  const fresh = work.recentBroadcasts.find(
+    (b) => (!excludeReruns || !b.rerun) && unwatched(b, work.progress),
+  );
   const today = broadcastDay(now);
   const yesterday = broadcastDay(today.from - 1);
   const tomorrow = broadcastDay(today.to);
   const within = (time: number, day: { from: number; to: number }) =>
     time >= day.from && time < day.to;
   const nextStart = next === undefined ? undefined : Date.parse(next.program.startAt);
-  const recentStart = recent === undefined ? undefined : Date.parse(recent.startAt);
+  const upcomingStart = upcoming === undefined ? undefined : Date.parse(upcoming.program.startAt);
+  const freshStart = fresh === undefined ? undefined : Date.parse(fresh.startAt);
   if (
-    (nextStart !== undefined && nextStart < today.to) ||
-    (recentStart !== undefined && within(recentStart, today))
+    (upcomingStart !== undefined && upcomingStart < today.to) ||
+    (freshStart !== undefined && within(freshStart, today))
   ) {
     return 'today';
   }
-  if (recentStart !== undefined && within(recentStart, yesterday)) {
+  if (freshStart !== undefined && within(freshStart, yesterday)) {
     return 'yesterday';
   }
-  if (nextStart !== undefined && within(nextStart, tomorrow)) {
+  if (upcomingStart !== undefined && within(upcomingStart, tomorrow)) {
     return 'tomorrow';
   }
   if (nextStart === undefined && recent?.last === true) {
