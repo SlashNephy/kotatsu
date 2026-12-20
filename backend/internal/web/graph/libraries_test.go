@@ -654,7 +654,6 @@ func TestLibraryFileGuideAvailable(t *testing.T) {
 						  to_jsonb(moved) || jsonb_build_object('archived_at', now()))).* FROM moved`, serviceID)
 					require.NoError(t, err)
 				}
-				require.NoError(t, err)
 			}
 
 			require.Empty(t, f.query(t, guideQuery, variables, &got))

@@ -361,7 +361,12 @@ func (r *Resolver) libraryGuideAvailable(ctx context.Context, serviceID int64, b
 	if b.RecordedFrom == nil || b.RecordedUntil == nil {
 		return false, nil
 	}
-	found, err := r.queries.HasProgramsInRange(ctx, serviceID, *b.RecordedFrom, *b.RecordedUntil)
+	// 短いファイルでは TOT を 1 度しか読めず、録り終わりが録り始めより後にならないことがある。範囲を空にせず、録り始めの時点の番組を探す。
+	from, until := *b.RecordedFrom, *b.RecordedUntil
+	if !until.After(from) {
+		until = from.Add(time.Millisecond)
+	}
+	found, err := r.queries.HasProgramsInRange(ctx, serviceID, from, until)
 	if err != nil {
 		return false, fmt.Errorf("failed to look up the programs of the library file: %w", err)
 	}

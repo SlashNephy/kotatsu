@@ -380,7 +380,10 @@ function Player({
       ? {
           serviceId: broadcast.service.id,
           startAt: recordedFrom,
-          endAt: recordedUntil,
+          // 短いファイルでは、終わりの TOT が録り始めより後にならないことがあるので、インデックスから分かる長さの終わりと遅い方にする。
+          endAt: new Date(
+            Math.max(Date.parse(recordedUntil), Date.parse(recordedFrom) + duration * 1000),
+          ).toISOString(),
           eventId: program?.eventId ?? null,
         }
       : null;
