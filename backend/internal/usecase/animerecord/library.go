@@ -44,7 +44,7 @@ type LibraryWork struct {
 	NextBroadcast *LibraryBroadcast
 	// RecordedEpisodes は、録画のある話。話数の順に並べる。
 	RecordedEpisodes []*LibraryRecordedEpisode
-	// RecentBroadcasts は、この 1 週間に始まった放送のうち、本放送と再放送それぞれの最も新しいもの (#1233)。新しい順に並べる。
+	// RecentBroadcasts は、この 1 週間に始まった放送 (#1233)。新しい順に並べる。
 	RecentBroadcasts []*LibraryPastBroadcast
 	// RecentMaxEpisode は、この 1 週間に始まった放送の話数のうち最も大きいもの (#2630)。局によって放送が遅れるので、
 	// 最も新しい放送ではなく、すべての放送から求める。話数のある放送がなければ nil。
@@ -61,9 +61,11 @@ type LibraryImage struct {
 	URL         string
 }
 
-// LibraryPastBroadcast は、作品の始まった放送。番組はアーカイブに移っていることがあるので、開始時刻とマークだけを持つ。
+// LibraryPastBroadcast は、作品の始まった放送。番組はアーカイブに移っていることがあるので、開始時刻と話数とマークだけを持つ。
 type LibraryPastBroadcast struct {
 	StartAt time.Time
+	// CountEnd は、放送の話数の範囲の終わり。話数のない放送 (特番など) なら nil。
+	CountEnd *float64
 	// Rerun は再放送かどうか、Last は最終話 ([終]) かどうか。
 	Rerun bool
 	Last  bool
@@ -338,13 +340,15 @@ func arrangeLibrary(
 	for i := range recent {
 		row := &recent[i]
 		if work, ok := byTID[row.SyobocalTid]; ok {
-			work.RecentBroadcasts = append(work.RecentBroadcasts, &LibraryPastBroadcast{StartAt: row.StartAt, Rerun: row.IsRerun, Last: row.IsLast})
+			work.RecentBroadcasts = append(work.RecentBroadcasts, &LibraryPastBroadcast{
+				StartAt: row.StartAt, CountEnd: count(row.CountEnd), Rerun: row.IsRerun, Last: row.IsLast,
+			})
 			// どの行も、TID ごとの同じ値を持つ。
 			work.RecentMaxEpisode = count(row.MaxCountEnd)
 		}
 	}
 	for _, work := range works {
-		slices.SortFunc(work.RecentBroadcasts, func(a, b *LibraryPastBroadcast) int { return b.StartAt.Compare(a.StartAt) })
+		slices.SortStableFunc(work.RecentBroadcasts, func(a, b *LibraryPastBroadcast) int { return b.StartAt.Compare(a.StartAt) })
 		work.NextBroadcast = nextBroadcast(work)
 	}
 	slices.SortStableFunc(works, func(a, b *LibraryWork) int {

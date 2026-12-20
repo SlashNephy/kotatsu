@@ -220,9 +220,11 @@ type AnimeLibraryEpisode struct {
 	Title *string `json:"title,omitempty"`
 }
 
-// 作品の始まった放送 (#1233)。番組は、放送が終わってしばらくするとアーカイブに移るので、開始時刻とマークだけを返す。
+// 作品の始まった放送 (#1233)。番組は、放送が終わってしばらくするとアーカイブに移るので、開始時刻と話数とマークだけを返す。
 type AnimeLibraryPastBroadcast struct {
 	StartAt time.Time `json:"startAt"`
+	// 話数の範囲の終わり。話数のない放送 (特番など) なら null。見終えた話の放送を、放送の時期のバッジから除くのに使う。
+	CountEnd *float64 `json:"countEnd,omitempty"`
 	// 再放送かどうか。
 	Rerun bool `json:"rerun"`
 	// 最終話 ([終]) かどうか。
@@ -288,7 +290,7 @@ type AnimeLibraryWork struct {
 	Broadcasts []*AnimeLibraryBroadcast `json:"broadcasts"`
 	// 録画のある話。話数の順に並べる。
 	RecordedEpisodes []*AnimeLibraryRecordedEpisode `json:"recordedEpisodes"`
-	// この 1 週間に始まった放送のうち、本放送と再放送それぞれの最も新しいもの (#1233)。新しい順に並べる。
+	// この 1 週間に始まった放送 (#1233)。新しい順に並べる。
 	RecentBroadcasts []*AnimeLibraryPastBroadcast `json:"recentBroadcasts"`
 	// この 1 週間に始まった放送の話数のうち最も大きいもの (#2630)。次の話が放送されたかを決めるのに使う。局によって放送が遅れるので、
 	// 最も新しい放送ではなく、すべての放送から求める。話数のある放送がなければ null。

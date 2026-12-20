@@ -296,12 +296,14 @@ func (q *Queries) ListAnimeLibraryPrograms(ctx context.Context, arg ListAnimeLib
 }
 
 const listAnimeLibraryRecentBroadcasts = `-- name: ListAnimeLibraryRecentBroadcasts :many
-SELECT DISTINCT ON (e.syobocal_tid, e.is_rerun)
-  e.syobocal_tid::integer AS syobocal_tid, e.start_at, e.is_rerun, e.is_last,
-  COALESCE(max(e.count_end) OVER (PARTITION BY e.syobocal_tid), -1)::double precision AS max_count_end
+SELECT e.syobocal_tid::integer AS syobocal_tid, e.start_at,
+  COALESCE(max(e.count_end), -1)::double precision AS count_end,
+  bool_or(e.is_rerun)::boolean AS is_rerun, bool_or(e.is_last)::boolean AS is_last,
+  COALESCE(max(max(e.count_end)) OVER (PARTITION BY e.syobocal_tid), -1)::double precision AS max_count_end
 FROM program_anime_episodes e
 WHERE e.syobocal_tid = ANY($1::integer[]) AND e.start_at >= $2 AND e.start_at < $3
-ORDER BY e.syobocal_tid, e.is_rerun, e.start_at DESC, e.position DESC
+GROUP BY e.syobocal_tid, e.service_id, e.start_at
+ORDER BY e.syobocal_tid, e.start_at DESC, e.service_id
 `
 
 type ListAnimeLibraryRecentBroadcastsParams struct {
@@ -313,14 +315,17 @@ type ListAnimeLibraryRecentBroadcastsParams struct {
 type ListAnimeLibraryRecentBroadcastsRow struct {
 	SyobocalTid int32
 	StartAt     time.Time
+	CountEnd    float64
 	IsRerun     bool
 	IsLast      bool
 	MaxCountEnd float64
 }
 
-// 視聴管理の画面 (#1233) の、TID ごとの、since から now までに始まった最も新しい放送を返す。「昨日」「終了」のバッジに使う。
-// 過去の番組は、放送が終わってしばらくするとアーカイブに移るので、番組ではなく、番組の結びつきの開始時刻とマークだけを読む。
-// 再放送を除いて見るときのため、本放送の最も新しい放送も別に返す。
+// 視聴管理の画面 (#1233) の、TID ごとの、since から now までに始まった放送を、新しい順に返す。「今日」「昨日」「終了」のバッジに使う。
+// 過去の番組は、放送が終わってしばらくするとアーカイブに移るので、番組ではなく、番組の結びつきの開始時刻と話数とマークだけを読む。
+// 画面は見終えた話の放送を除いて「今日」「昨日」を決めるので、放送ごとに話数を返す。局によって放送が遅れ、見終えた話を遅れて
+// 放送することがあるため。2 話連続の放送のように、1 つの放送が同じ TID の話に何度も結びついたら、話数の範囲をまとめて 1 行にする。
+// 話数のない放送 (特番など) の話数は、-1 にする。再放送と最終話のマークは、結びついた話のどれかに付いていれば付ける。
 // max_count_end は、TID ごとの、since から now までに始まった放送の話数のうち最も大きいもの。次の話が放送されたかを決めるのに使う (#2630)。
 // 局によって放送が遅れるので、最も新しい放送ではなく、すべての放送から求める。話数のある放送がなければ -1 を返す。
 func (q *Queries) ListAnimeLibraryRecentBroadcasts(ctx context.Context, arg ListAnimeLibraryRecentBroadcastsParams) ([]ListAnimeLibraryRecentBroadcastsRow, error) {
@@ -335,6 +340,7 @@ func (q *Queries) ListAnimeLibraryRecentBroadcasts(ctx context.Context, arg List
 		if err := rows.Scan(
 			&i.SyobocalTid,
 			&i.StartAt,
+			&i.CountEnd,
 			&i.IsRerun,
 			&i.IsLast,
 			&i.MaxCountEnd,

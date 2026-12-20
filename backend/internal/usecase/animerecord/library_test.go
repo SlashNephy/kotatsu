@@ -173,7 +173,7 @@ func describeLibraryWork(work *animerecord.LibraryWork) string {
 	return fmt.Sprintf("%s|%s|%s|progress=%s|next=%s|broadcast=%s|%s", tid, work.Title, status, progress, next, broadcast, strings.Join(episodes, ","))
 }
 
-// TestLibraryBroadcastMarks は、放送の再放送と最終話のマークと、この 1 週間に始まった本放送と再放送の最も新しい放送を返すことを確認する (#1233)。
+// TestLibraryBroadcastMarks は、放送の再放送と最終話のマークと、この 1 週間に始まった放送を、話数とともに新しい順に返すことを確認する (#1233)。
 func TestLibraryBroadcastMarks(t *testing.T) {
 	t.Parallel()
 	f := newRecordFixture(t)
@@ -198,9 +198,10 @@ VALUES ($1, 'annict', $2, 'watching', '作品A', now())`, f.alice.UserID, annict
 	assert.Equal(t, []string{"12:00 rerun=false last=false", "13:00 rerun=false last=true"}, broadcasts, "only broadcasts not yet ended are upcoming")
 	recent := make([]string, 0, len(work.RecentBroadcasts))
 	for _, past := range work.RecentBroadcasts {
-		recent = append(recent, fmt.Sprintf("%s rerun=%t", past.StartAt.UTC().Format("15:04"), past.Rerun))
+		recent = append(recent, fmt.Sprintf("%s rerun=%t", pastBroadcastLabel(past), past.Rerun))
 	}
-	assert.Equal(t, []string{"12:00 rerun=false", "11:00 rerun=true"}, recent, "the latest broadcast and the latest rerun, newest first")
+	// 12:00 の番組は第 3 話と第 4 話に結びつくので、話数の範囲をまとめて 1 行にする。
+	assert.Equal(t, []string{"12:00 ep=4 rerun=false", "11:00 ep=2 rerun=true"}, recent, "every started broadcast, newest first")
 }
 
 // TestLibraryRecentMaxEpisode は、この 1 週間に始まった放送の話数のうち最も大きいものを、最も新しい放送ではなく、
@@ -213,9 +214,11 @@ func TestLibraryRecentMaxEpisode(t *testing.T) {
 		// special なら、12:00 の番組 (第 3 話と第 4 話) を、話数のない放送にする。
 		special bool
 		want    *float64
+		// wantRecent は、この 1 週間に始まった放送の、開始時刻と話数の範囲の終わり。画面が見終えた話の放送を除けるよう、すべて返す。
+		wantRecent []string
 	}{
-		{name: "an earlier broadcast on a faster service has the larger episode", special: false, want: new(5.0)},
-		{name: "an unnumbered latest broadcast does not hide the earlier episode", special: true, want: new(5.0)},
+		{name: "an earlier broadcast on a faster service has the larger episode", special: false, want: new(5.0), wantRecent: []string{"12:00 ep=4", "11:00 ep=5"}},
+		{name: "an unnumbered latest broadcast does not hide the earlier episode", special: true, want: new(5.0), wantRecent: []string{"12:00 ep=none", "11:00 ep=5"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -236,8 +239,22 @@ VALUES ($1, 'annict', $2, 'watching', '作品A', now())`, f.alice.UserID, annict
 			require.NoError(t, err)
 			require.Len(t, library.Works, 1)
 			assert.Equal(t, tt.want, library.Works[0].RecentMaxEpisode)
+			recent := make([]string, 0, len(library.Works[0].RecentBroadcasts))
+			for _, past := range library.Works[0].RecentBroadcasts {
+				recent = append(recent, pastBroadcastLabel(past))
+			}
+			assert.Equal(t, tt.wantRecent, recent, "every started broadcast, newest first")
 		})
 	}
+}
+
+// pastBroadcastLabel は、始まった放送を、開始時刻 (UTC) と話数の範囲の終わりで表す。話数のない放送は ep=none にする。
+func pastBroadcastLabel(past *animerecord.LibraryPastBroadcast) string {
+	if past.CountEnd == nil {
+		return past.StartAt.UTC().Format("15:04") + " ep=none"
+	}
+
+	return fmt.Sprintf("%s ep=%g", past.StartAt.UTC().Format("15:04"), *past.CountEnd)
 }
 
 // TestLibraryImage は、作品の画像に AniList の画像を先に選び、AniList に画像がなければ Annict の画像を使うことを確認する (#1235)。
