@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 直前のリリースの画面のクエリを、今の GraphQL のスキーマで実行できるかを確認する (#2865、設計書 11.4)。
 # ローリング更新の間と、更新の前から開いている画面は、直前のリリースのクエリの ID を送る。スキーマから消えたフィールドがあると、実行できない。
+# クエリの変数が使う入力の型も、直前のリリースのスキーマと比較する (#2871)。必須のフィールドを足すなどすると、本文が同じでも変数の値の検証で失敗する。
 #
 # 使い方: check-previous-queries.sh [タグ]
 #   タグを省くと、origin にある最新のリリース (vYYYY.M.N) を使う。リポジトリのどこで実行してもよい。
@@ -29,8 +30,10 @@ if ! git rev-parse --quiet --verify "refs/tags/${tag}^{commit}" >/dev/null; then
 fi
 
 queries="$(mktemp)"
-trap 'rm -f "$queries"' EXIT
+schema="$(mktemp)"
+trap 'rm -f "$queries" "$schema"' EXIT
 git show "refs/tags/${tag}:backend/internal/web/graph/persisted/queries.json" > "$queries"
+git show "refs/tags/${tag}:frontend/schema.graphql" > "$schema"
 
 echo "checking the queries of $tag"
-go -C backend run ./internal/cmd/checkqueries "$queries"
+go -C backend run ./internal/cmd/checkqueries "$queries" "$schema"
