@@ -79,7 +79,7 @@ func check(w io.Writer, previous, schema *ast.Schema, queries map[string]string)
 		errs = append(errs, fmt.Errorf("%d of %d queries cannot be executed with the current schema:\n%s", len(failures), len(queries), strings.Join(failures, "\n")))
 	}
 	if inputs := checkInputs(previous, schema, queries); len(inputs) > 0 {
-		errs = append(errs, fmt.Errorf("%d input types no longer accept the variables of the queries:\n%s", len(inputs), strings.Join(inputs, "\n")))
+		errs = append(errs, fmt.Errorf("%d changes of the input types no longer accept the variables of the queries:\n%s", len(inputs), strings.Join(inputs, "\n")))
 	}
 	if len(errs) > 0 {
 		return fmt.Errorf("%w\nkeep the fields, arguments, input fields and enum values that the previous release uses, and remove them after the next release (docs/spec.v1.md 11.4)", errors.Join(errs...))

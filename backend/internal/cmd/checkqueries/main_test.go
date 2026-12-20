@@ -57,7 +57,8 @@ func TestCheckInputs(t *testing.T) {
 
 	const previous = `type Query { name: String! }
 type Mutation { save(input: SettingsInput!): Boolean! }
-input SettingsInput { muted: [String!]! nested: NestedInput kind: Kind limit: Int }
+input SettingsInput { muted: [String!]! nested: NestedInput kind: Kind limit: Int filter: Filter required: Int! = 1 }
+input Filter { and: [Filter!] value: Int }
 input NestedInput { grace: Int }
 enum Kind { A B }
 input UnusedInput { value: Int }`
@@ -70,15 +71,15 @@ input UnusedInput { value: Int }`
 		{name: "unchanged", current: previous},
 		{
 			name:    "optional field and enum value added",
-			current: strings.Replace(strings.Replace(previous, "limit: Int }", "limit: Int extra: Boolean defaulted: Int! = 1 }", 1), "enum Kind { A B }", "enum Kind { A B C }", 1),
+			current: strings.Replace(strings.Replace(previous, "required: Int! = 1 }", "required: Int! = 1 extra: Boolean defaulted: Int! = 1 }", 1), "enum Kind { A B }", "enum Kind { A B C }", 1),
 		},
 		{
 			name:    "field made optional or wrapped in a list",
-			current: strings.Replace(strings.Replace(previous, "muted: [String!]!", "muted: [String!]", 1), "limit: Int }", "limit: [Int] }", 1),
+			current: strings.Replace(strings.Replace(previous, "muted: [String!]!", "muted: [String!]", 1), "limit: Int filter", "limit: [Int] filter", 1),
 		},
 		{
 			name:    "required field added",
-			current: strings.Replace(previous, "limit: Int }", "limit: Int mixOther: Boolean! }", 1),
+			current: strings.Replace(previous, "required: Int! = 1 }", "required: Int! = 1 mixOther: Boolean! }", 1),
 			wantErr: []string{"input_object SettingsInput: required field mixOther (Boolean!) was added without a default value (used by SaveMutation)"},
 		},
 		{
@@ -93,13 +94,37 @@ input UnusedInput { value: Int }`
 		},
 		{
 			name:    "field made required or changed",
-			current: strings.Replace(previous, "kind: Kind limit: Int }", "kind: Kind! limit: String }", 1),
+			current: strings.Replace(previous, "kind: Kind limit: Int filter", "kind: Kind! limit: String filter", 1),
 			wantErr: []string{"field kind changed from Kind to Kind!", "field limit changed from Int to String"},
 		},
 		{
 			name:    "list made a single value",
 			current: strings.Replace(previous, "muted: [String!]!", "muted: String!", 1),
 			wantErr: []string{"field muted changed from [String!]! to String!"},
+		},
+		{
+			name:    "default value of a required field removed",
+			current: strings.Replace(previous, "required: Int! = 1", "required: Int!", 1),
+			wantErr: []string{"default value of required field required (Int!) was removed"},
+		},
+		{
+			name:    "nullable field widened to a list",
+			current: strings.Replace(previous, "limit: Int filter", "limit: [Int!] filter", 1),
+		},
+		{
+			name:    "nullable field widened to a required list",
+			current: strings.Replace(previous, "limit: Int filter", "limit: [Int]! filter", 1),
+			wantErr: []string{"field limit changed from Int to [Int]!"},
+		},
+		{
+			name:    "field of a recursive input removed",
+			current: strings.Replace(previous, "input Filter { and: [Filter!] value: Int }", "input Filter { and: [Filter!] }", 1),
+			wantErr: []string{"input_object Filter: field value was removed"},
+		},
+		{
+			name:    "enum removed",
+			current: strings.Replace(strings.Replace(previous, "enum Kind { A B }", "", 1), "kind: Kind", "kind: String", 1),
+			wantErr: []string{"enum Kind: removed", "field kind changed from Kind to String"},
 		},
 		{
 			name:    "input type not used by the queries changed",

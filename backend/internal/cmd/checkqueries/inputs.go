@@ -15,6 +15,7 @@ import (
 // クエリの本文が同じでも、入力の型が変わると、更新の前から開いている画面の操作は、変数の値の検証で失敗するからである。
 // 返すのは、次の変更である。
 //   - 既定値のない必須のフィールドを足す
+//   - 必須のフィールドの既定値を消す
 //   - フィールドか列挙の値を消す
 //   - フィールドの型を、前の値を受け付けない型に変える
 func checkInputs(previous, current *ast.Schema, queries map[string]string) []string {
@@ -93,6 +94,9 @@ func inputChanges(before, after *ast.Definition) []string {
 			problems = append(problems, fmt.Sprintf("field %s was removed", field.Name))
 		case !accepts(changed.Type, field.Type):
 			problems = append(problems, fmt.Sprintf("field %s changed from %s to %s", field.Name, field.Type, changed.Type))
+		case field.DefaultValue != nil && changed.Type.NonNull && changed.DefaultValue == nil:
+			// 前の画面は、既定値のある必須のフィールドを省いて送ることがある。
+			problems = append(problems, fmt.Sprintf("default value of required field %s (%s) was removed", field.Name, changed.Type))
 		}
 	}
 	for _, field := range after.Fields {
@@ -116,7 +120,11 @@ func accepts(after, before *ast.Type) bool {
 	case before.Elem != nil:
 		return false
 	case after.Elem != nil:
-		return accepts(after.Elem, before)
+		// null は外側のリストで受けたので、リストの要素になる値は null でない。
+		element := *before
+		element.NonNull = true
+
+		return accepts(after.Elem, &element)
 	default:
 		return after.NamedType == before.NamedType
 	}
