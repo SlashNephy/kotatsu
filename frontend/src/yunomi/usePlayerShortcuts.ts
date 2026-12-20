@@ -2,7 +2,7 @@ import { useEffect, useRef, useInsertionEffect } from 'react';
 
 import { runCommand, type PlayerCommands } from './commands';
 import { listenKeyDown, shortcutFor, useKeymap } from './shortcuts';
-import { useWatchMini } from './WatchHost';
+import { usePlayerInputsSuspended } from './playerTile';
 
 // usePlayerShortcuts は、キーボードで、プレイヤーを操作できるようにする (設計書 7.5)。今使えない操作のキーは、何もしない。
 // キーは、この端末の割り当て (#810) で検索する。小さなプレイヤー (#1602) で描いている間は、ほかの画面の操作に譲り、何もしない。
@@ -16,7 +16,8 @@ export function usePlayerShortcuts(
   useInsertionEffect(() => {
     commandsRef.current = commands;
   });
-  const mini = useWatchMini();
+  // 小さなプレイヤーと、並べた画面でアクティブでない枚では、ほかの画面やほかの枚の操作に譲る (#1602、#2925)。
+  const mini = usePlayerInputsSuspended();
   const miniRef = useRef(mini);
   // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
   useInsertionEffect(() => {

@@ -1,5 +1,5 @@
-import { Alert, Anchor, Stack, Title } from '@mantine/core';
-import { Tv } from 'lucide-react';
+import { Alert, Anchor, Button, Group, Stack, Title } from '@mantine/core';
+import { LayoutGrid, Tv } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { startTransition, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -38,7 +38,19 @@ function LivePage() {
 
   return (
     <Stack gap="sm">
-      <Title order={2}>{t('live.title')}</Title>
+      <Group justify="space-between">
+        <Title order={2}>{t('live.title')}</Title>
+        {/* 複数の局を 1 つの画面に並べて見る (#2925)。 */}
+        <Button
+          component={Link}
+          to="/live/multi"
+          variant="default"
+          size="xs"
+          leftSection={<LayoutGrid size={14} />}
+        >
+          {t('live.multi.open')}
+        </Button>
+      </Group>
       <ErrorBoundary
         fallback={(error) =>
           isUnauthenticated(error) ? (

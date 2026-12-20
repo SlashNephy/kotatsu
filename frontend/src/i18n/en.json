@@ -2110,6 +2110,19 @@
       "switching": "Switching from {{from}} to follow the program",
       "unavailable": "Playback did not start on {{to}}, where the program continues, so you are back on the original channel",
       "switchNow": "Switch to {{to}}"
+    },
+    "multi": {
+      "title": "Multiview",
+      "back": "Back to live channels",
+      "open": "Multiview",
+      "add": "Channel to add",
+      "addPlaceholder": "Choose a channel",
+      "addButton": "Add",
+      "remove": "Remove this tile",
+      "active": "Playing sound",
+      "empty": "No channels are shown",
+      "emptyHint": "Choose a channel above and add it. There is no limit on how many you show.",
+      "help": "Sound and keyboard controls follow the tile you tap. Captions, live comments, and data broadcasting appear on every tile."
     }
   },
   "timeshift": {
