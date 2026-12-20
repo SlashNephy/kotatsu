@@ -147,3 +147,62 @@ describe('useFullscreen の別のウィンドウ (#2812)', () => {
     expect(result.current.active).toBe(true);
   });
 });
+
+describe('useFullscreen の全画面の代わり (#2775)', () => {
+  test('全画面の API が使えなければ、ウィンドウいっぱいに広げ、もう一度押すか Esc で戻す', async () => {
+    // 外枠が画面から外れたら戻すので、文書に入れておく。
+    const box = document.createElement('div');
+    document.body.append(box);
+    box.style.cssText = 'color: red;';
+    const { result } = renderHook(() => useFullscreen({ current: box }));
+
+    await act(async () => result.current.toggle());
+    expect(result.current.active).toBe(true);
+    expect(box.style.position).toBe('fixed');
+
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    expect(result.current.active).toBe(false);
+    expect(box.style.cssText).toBe('color: red;');
+
+    await act(async () => result.current.toggle());
+    await act(async () => result.current.toggle());
+    expect(result.current.active).toBe(false);
+    expect(box.style.position).toBe('');
+  });
+
+  test('全画面を拒まれたら、理由をコンソールに出し、ウィンドウいっぱいに広げる', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const box = document.createElement('div');
+    document.body.append(box);
+    box.requestFullscreen = vi.fn(() => Promise.reject(new TypeError('not allowed')));
+    const { result } = renderHook(() => useFullscreen({ current: box }));
+
+    await act(async () => result.current.toggle());
+    expect(warn).toHaveBeenCalledOnce();
+    expect(result.current.active).toBe(true);
+    expect(box.style.position).toBe('fixed');
+    warn.mockRestore();
+    await act(async () => result.current.toggle());
+    expect(box.style.position).toBe('');
+  });
+
+  test('広げたままプレイヤーを作り直しても (局を替えたとき)、広げたままにし、外枠が外れたら戻す', async () => {
+    const frame = document.createElement('div');
+    document.body.append(frame);
+    const first = renderHook(() => useFullscreen({ current: frame }));
+    await act(async () => first.result.current.toggle());
+    first.unmount();
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+
+    const second = renderHook(() => useFullscreen({ current: frame }));
+    expect(second.result.current.active).toBe(true);
+    expect(frame.style.position).toBe('fixed');
+
+    frame.remove();
+    second.unmount();
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(frame.style.position).toBe('');
+  });
+});

@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore, type RefObject } from 'react';
 
 import { loadFullscreenLandscape, lockLandscape, unlockOrientation } from './landscapeLock';
 import { browserStorage } from './volume';
+import { useWatchMini } from './WatchHost';
 
 // useFullscreen は、プレイヤーを全画面にする。映像だけでなく、操作バーや重ねたものも一緒に出す。
 // 全画面にするのは、視聴の画面の外枠 (target) にする。プレイヤーの要素 (box) を全画面にすると、局を替えてプレイヤーを作り直したときに
@@ -9,6 +10,63 @@ import { browserStorage } from './volume';
 // 移しているとき (外枠と文書が違う) は、プレイヤーの要素を全画面にする。
 // 端末の設定で選んでいれば、全画面にしたら横向きに固定し、全画面を抜けたら戻す (#1599)。
 // doc は、プレイヤーがある文書。プレイヤーを別のウィンドウに移している間は、そのウィンドウの文書を渡す。
+// 全画面の API が使えないとき (iPadOS のホーム画面に追加したアプリなど) と、全画面を拒まれたときは、プレイヤーをウィンドウいっぱいに
+// 広げて、全画面の代わりにする (#2775)。拒まれた理由は、コンソールに出す。
+// windowFill は、全画面の代わりに、ウィンドウいっぱいに広げている要素 (#2775)。全画面の要素 (document.fullscreenElement) と同じく、
+// プレイヤーの外に持つ。ライブ視聴で局を替えてプレイヤーを作り直しても、外枠を広げたまま残すためである (#2812)。
+let windowFill: { element: HTMLElement; style: string } | null = null;
+const windowFillListeners = new Set<() => void>();
+
+function notifyWindowFill() {
+  for (const listener of windowFillListeners) {
+    listener();
+  }
+}
+
+// onWindowFillKey は、広げている間の Esc で、全画面と同じく戻す。
+function onWindowFillKey(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    unfillWindow();
+  }
+}
+
+// fillWindow は、element をウィンドウいっぱいに広げる。全画面の API と違ってブラウザの枠は消えないが、映像と操作バーを大きく出せる。
+// すでに広げていれば、何もしない (広げる前の style を上書きしない)。
+function fillWindow(element: HTMLElement) {
+  if (windowFill !== null) {
+    return;
+  }
+  windowFill = { element, style: element.style.cssText };
+  Object.assign(element.style, {
+    position: 'fixed',
+    inset: '0',
+    width: '100vw',
+    height: '100dvh',
+    zIndex: '1000',
+    background: 'black',
+  });
+  element.ownerDocument.addEventListener('keydown', onWindowFillKey);
+  notifyWindowFill();
+}
+
+// unfillWindow は、広げた要素を、広げる前の style に戻す。
+function unfillWindow() {
+  if (windowFill === null) {
+    return;
+  }
+  const { element, style } = windowFill;
+  windowFill = null;
+  element.style.cssText = style;
+  element.ownerDocument.removeEventListener('keydown', onWindowFillKey);
+  notifyWindowFill();
+}
+
+function subscribeWindowFill(onChange: () => void): () => void {
+  windowFillListeners.add(onChange);
+
+  return () => windowFillListeners.delete(onChange);
+}
+
 export function useFullscreen(
   boxRef: RefObject<HTMLElement | null>,
   target: HTMLElement | null = null,
@@ -18,7 +76,8 @@ export function useFullscreen(
   toggle: () => void;
 } {
   // 全画面かは、文書から読む。局を替えて作り直したプレイヤーも、全画面のまま描き始め、描いてから見張り始めるまでの変化も取りこぼさない。
-  const active = useSyncExternalStore(
+  // 全画面の API のないブラウザ (iPhone の Safari など) では、fullscreenElement が undefined になる。
+  const fullscreen = useSyncExternalStore(
     (onChange) => {
       doc.addEventListener('fullscreenchange', onChange);
 
@@ -26,6 +85,15 @@ export function useFullscreen(
     },
     () => doc.fullscreenElement != null,
   );
+  const filled = useSyncExternalStore(subscribeWindowFill, () => windowFill !== null);
+  const mini = useWatchMini();
+
+  useEffect(() => {
+    // 小さなプレイヤーに移ったら、全画面と同じく、広げた表示を戻す。
+    if (mini) {
+      unfillWindow();
+    }
+  }, [mini]);
 
   useEffect(() => {
     // 戻るボタンや Esc で抜けたときも、固定した向きを戻す。
@@ -44,28 +112,54 @@ export function useFullscreen(
       if (element == null || !element.isConnected) {
         unlockOrientation();
       }
+      // 広げた外枠が画面から外れたら (視聴の画面を離れたら)、戻す。局を替えるときは外枠が残るので、広げたままにする。
+      // 外枠を外すのは、プレイヤーを外した後なので、少し待ってから確認する。
+      setTimeout(() => {
+        if (windowFill !== null && !windowFill.element.isConnected) {
+          unfillWindow();
+        }
+      }, 0);
     };
   }, [doc]);
 
   return {
-    active,
+    active: fullscreen || filled,
     toggle: () => {
+      if (windowFill !== null) {
+        unfillWindow();
+
+        return;
+      }
       const box = boxRef.current;
       const doc = box?.ownerDocument ?? document;
-      if (doc.fullscreenElement === null) {
+      if (doc.fullscreenElement == null) {
         const element =
           box != null && target !== null && target.ownerDocument === doc && target.contains(box)
             ? target
             : box;
+        if (element == null) {
+          return;
+        }
+        if (doc.fullscreenEnabled === false || typeof element.requestFullscreen !== 'function') {
+          fillWindow(element);
+
+          return;
+        }
         void element
-          ?.requestFullscreen()
+          .requestFullscreen()
           .then(() => {
             if (loadFullscreenLandscape(browserStorage())) {
               lockLandscape();
             }
           })
-          .catch(() => {});
-      } else {
+          .catch((error: unknown) => {
+            console.warn(
+              'the browser refused to enter fullscreen; filling the window instead',
+              error,
+            );
+            fillWindow(element);
+          });
+      } else if (typeof doc.exitFullscreen === 'function') {
         void doc.exitFullscreen().catch(() => {});
       }
     },
