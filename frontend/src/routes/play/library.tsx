@@ -498,7 +498,8 @@ function Player({
         descriptionHeader,
         autoCaptionsControl,
         menuItems,
-        artwork: null,
+        // 録画と同じく、代表画像を OS のメディアの表示に出す。作り終えるまでは null で、読み直したら替わる。
+        artwork: file.thumbnailUrl ?? null,
         previewUrl: file.previewUrl ?? null,
         // 録画と同じく、ブラウザの中で変換するか、kyusu の仮想 HLS で再生する (設計書 7.1)。
         transcoding,
