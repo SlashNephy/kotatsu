@@ -92,6 +92,8 @@ func TestReplacedProgramName(t *testing.T) {
 		{name: "囲み文字だけが違う", reserved: new("アニメ　第1話[新]"), recorded: "アニメ　第1話", want: nil},
 		{name: "全角と半角だけが違う", reserved: new("ＡＢＣ　ニュース"), recorded: "ABC ニュース", want: nil},
 		{name: "予約を作ったときの番組名がない", reserved: nil, recorded: replacedNews, want: nil},
+		{name: "予約を作ったときの番組名が空", reserved: new(""), recorded: replacedNews, want: nil},
+		{name: "予約を作ったときの番組名が囲み文字だけ", reserved: new("[新]"), recorded: replacedNews, want: nil},
 		{name: "放送されなかった録画", reserved: new("ドキュメンタリー"), recorded: replacedNews, notBroadcast: true, want: nil},
 	}
 	for _, tt := range tests {

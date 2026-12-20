@@ -69,6 +69,11 @@ func TestMessage(t *testing.T) {
 			payload: map[string]any{keyNotBroadcast: true}, want: "予約した番組は、予定の時間に放送されませんでした",
 		},
 		{
+			name: "予約した番組が差し替わり、スクランブルされたまま録れた録画の完了", kind: domain.NotificationKindRecordingCompleted, location: tokyo,
+			payload: map[string]any{keyName: programName, "replacedProgramName": "ドキュメンタリー", "scrambleWarning": true},
+			want:    "「こたつ特集」の録画が終わりましたが、映像と音声がスクランブルされたままです。予約していた「ドキュメンタリー」は録画されていません",
+		},
+		{
 			name: "予約した番組が差し替わった録画の完了 (#2908)", kind: domain.NotificationKindRecordingCompleted, location: tokyo,
 			payload: map[string]any{keyName: programName, "replacedProgramName": "ドキュメンタリー"},
 			want:    "「こたつ特集」の録画が終わりました。予約していた「ドキュメンタリー」は録画されていません",

@@ -362,15 +362,15 @@ func recordingCompletedMessage(payload map[string]any, name string, field func(s
 		return text
 	}
 
-	if replaced := field("replacedProgramName"); replaced != "" {
-		// 予約した番組が別の番組に差し替わり、本来の番組は録画されなかった (#2908)。
-		return withName(fmt.Sprintf("録画が終わりました。予約していた「%s」は録画されていません", replaced))
-	}
-
+	text := "録画が終わりました"
 	if warning, _ := payload["scrambleWarning"].(bool); warning {
 		// スクランブルされたまま録れた録画は、失敗にしないので、完了の通知に警告を添える (#1517)。
-		return withName("録画が終わりましたが、映像と音声がスクランブルされたままです")
+		text = "録画が終わりましたが、映像と音声がスクランブルされたままです"
+	}
+	if replaced := field("replacedProgramName"); replaced != "" {
+		// 予約した番組が別の番組に差し替わり、本来の番組は録画されなかった (#2908)。
+		text += fmt.Sprintf("。予約していた「%s」は録画されていません", replaced)
 	}
 
-	return withName("録画が終わりました")
+	return withName(text)
 }
