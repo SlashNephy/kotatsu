@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -80,7 +81,7 @@ func TestLibraryHandler(t *testing.T) {
 		wantStart  string
 		wantFrom   int64
 	}{
-		{name: "from the beginning", method: http.MethodGet, id: ref.Encode(), query: "", wantStatus: http.StatusOK, wantStart: "0.000", wantFrom: 0},
+		{name: "from the beginning", method: http.MethodGet, id: ref.Encode(), query: "?start=0", wantStatus: http.StatusOK, wantStart: "0.000", wantFrom: 0},
 		// 2 つ目の I フレーム (0.5005 秒) と 3 つ目の間を求めたら、2 つ目から流す。
 		{name: "seek", method: http.MethodGet, id: ref.Encode(), query: "?start=0.7", wantStatus: http.StatusOK, wantStart: "0.500", wantFrom: secondKeyframe.Offset},
 		{name: "head", method: http.MethodHead, id: ref.Encode(), query: "?start=0.7", wantStatus: http.StatusOK, wantStart: "0.500", wantFrom: -1},
@@ -88,6 +89,34 @@ func TestLibraryHandler(t *testing.T) {
 		{name: "outside", method: http.MethodGet, id: filelib.Ref{Library: libraryName, Path: "../show.ts"}.Encode(), wantStatus: http.StatusBadRequest},
 		{name: "missing", method: http.MethodGet, id: filelib.Ref{Library: libraryName, Path: "missing.ts"}.Encode(), wantStatus: http.StatusNotFound},
 		{name: "invalid start", method: http.MethodGet, id: ref.Encode(), query: "?start=-1", wantStatus: http.StatusBadRequest},
+	}
+	// 位置を指定しなければ、ファイル全体を長さの決まった 1 本として返し、Range に答える (#2837)。端末への保存が、止まったところから読み直す。
+	wholeTests := []struct {
+		name       string
+		rangeValue string
+		wantStatus int
+		want       []byte
+	}{
+		{name: "whole file", rangeValue: "", wantStatus: http.StatusOK, want: data},
+		{name: "resume from the middle", rangeValue: "bytes=1000-", wantStatus: http.StatusPartialContent, want: data[1000:]},
+	}
+	for _, tt := range wholeTests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/internal/streams/library/"+ref.Encode(), nil)
+			require.NoError(t, err)
+			if tt.rangeValue != "" {
+				req.Header.Set("Range", tt.rangeValue)
+			}
+			resp, err := httpclienttest.New(t).Do(req)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.Equal(t, tt.wantStatus, resp.StatusCode)
+			assert.Equal(t, strconv.Itoa(len(tt.want)), resp.Header.Get("Content-Length"))
+			assert.Equal(t, tt.want, body)
+		})
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

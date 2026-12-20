@@ -2,6 +2,7 @@ import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { broadcastExtendedFontUrl, broadcastFontUrl } from '../yunomi/broadcastFont';
+import { finishBackgroundSave } from './backgroundFinish';
 import type { OfflineMeta } from './offline';
 import type { SaveSource } from './store';
 
@@ -25,33 +26,40 @@ class FakeFile {
     }
     const text = this.content;
 
-    return { text: async () => text };
+    return { text: async () => text, size: text.length };
   }
 
-  async createWritable() {
+  // createWritable は、OPFS と同じく、閉じるまで書いた内容を反映しない。keepExistingData なら、今の内容から書き始め、seek で位置を移せる。
+  async createWritable(options?: { keepExistingData?: boolean }) {
     if (this.parent.removed) {
       throw notFound();
     }
-    const parts: string[] = [];
+    let buffer = options?.keepExistingData ? this.content : '';
+    let position = 0;
     const decoder = new TextDecoder();
+    const put = (text: string) => {
+      buffer = buffer.slice(0, position) + text + buffer.slice(position + text.length);
+      position += text.length;
+    };
     const commit = () => {
       if (this.parent.removed) {
         throw notFound();
       }
-      this.content = parts.join('');
+      this.content = buffer;
     };
     const stream = new WritableStream<Uint8Array>({
-      write: (chunk) => {
-        parts.push(decoder.decode(chunk));
-      },
+      write: (chunk) => put(decoder.decode(chunk)),
       close: commit,
     });
 
     return Object.assign(stream, {
-      write: async (text: string) => {
-        parts.push(text);
+      write: async (data: string | Uint8Array) =>
+        put(typeof data === 'string' ? data : decoder.decode(data)),
+      seek: async (offset: number) => {
+        position = offset;
       },
       close: async () => commit(),
+      abort: async () => {},
     });
   }
 }
@@ -139,15 +147,26 @@ class FakeLocks {
 
   async request<T>(
     name: string,
-    options: { ifAvailable?: boolean },
-    callback: (lock: { name: string } | null) => Promise<T> | T,
+    optionsOrCallback:
+      | { ifAvailable?: boolean }
+      | ((lock: { name: string } | null) => Promise<T> | T),
+    maybeCallback?: (lock: { name: string } | null) => Promise<T> | T,
   ): Promise<T> {
+    const options = typeof optionsOrCallback === 'function' ? {} : optionsOrCallback;
+    const callback = typeof optionsOrCallback === 'function' ? optionsOrCallback : maybeCallback!;
     if (this.held.has(name)) {
-      if (!options.ifAvailable) {
-        throw new Error('waiting for a lock is not supported');
+      if (options.ifAvailable) {
+        return callback(null);
       }
-
-      return callback(null);
+      // ifAvailable でなければ、放されるまで待つ。
+      await vi.waitFor(
+        () => {
+          if (this.held.has(name)) {
+            throw new Error('still held');
+          }
+        },
+        { timeout: 1000, interval: 5 },
+      );
     }
     this.held.add(name);
     try {
@@ -405,4 +424,306 @@ describe('refreshOfflineRecordings', () => {
 
     expect(recordings.children.has('a')).toBe(true);
   });
+});
+
+// pendingOf は、保存の途中の記録 (pending.json) を作る。
+function pendingOf(total: number | null, startedAt = new Date().toISOString()): string {
+  return JSON.stringify({
+    version: 1,
+    mode: 'direct',
+    meta: {
+      version: 1,
+      id: 'rec-1',
+      name: '番組',
+      serviceName: '局',
+      startAt: '2026-10-31T12:00:00Z',
+      endAt: '2026-10-31T12:30:00Z',
+      recordedFrom: '2026-10-31T11:59:30Z',
+      recordedUntil: '2026-10-31T12:30:10Z',
+      gaps: [],
+      timeZone: 'Asia/Tokyo',
+    },
+    streamUrl,
+    jikkyoCommentsUrl: null,
+    total,
+    files: [],
+    startedAt,
+  });
+}
+
+// stubStream は、録画の配信を、全体が whole の内容のファイルとして返す。Range を付けたら、その位置からを 206 で返す。
+function stubStream(whole: string, requests: (string | null)[] = []) {
+  vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+    if (input === streamUrl) {
+      const range = new Headers(init?.headers).get('Range');
+      requests.push(range);
+      const from = Number(/^bytes=(\d+)-$/.exec(range ?? '')?.[1] ?? 0);
+      const body = new TextEncoder().encode(whole.slice(from));
+
+      return Promise.resolve(
+        from > 0
+          ? new Response(body, {
+              status: 206,
+              headers: { 'Content-Range': `bytes ${from}-${whole.length - 1}/${whole.length}` },
+            })
+          : new Response(body, { headers: { 'Content-Length': String(whole.length) } }),
+      );
+    }
+    if (fontUrls.includes(input)) {
+      return fetchFont(init);
+    }
+
+    return Promise.reject(new Error(`unexpected fetch: ${input}`));
+  });
+}
+
+describe('続きからの保存 (#2837)', () => {
+  test('止まったところから Range で続きを読み、保存し終える', async () => {
+    const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+    directory.put('pending.json', pendingOf(10));
+    directory.put('video.m2ts', 'abcde');
+    const requests: (string | null)[] = [];
+    stubStream('abcdefghij', requests);
+
+    const unfinished = await store.resumeUnfinishedSaves();
+    expect(unfinished.map((save) => save.id)).toEqual(['rec-1']);
+    expect(await unfinished[0]!.saving).toEqual({ kind: 'saved', size: 10 });
+
+    expect(requests).toEqual(['bytes=5-']);
+    await expect(
+      (await (await directory.getFileHandle('video.m2ts')).getFile()).text(),
+    ).resolves.toBe('abcdefghij');
+    expect(directory.children.has('pending.json')).toBe(false);
+    expect(store.savedOfflineRecordings().map((meta) => meta.size)).toEqual([10]);
+  });
+
+  test('録画の長さが変わっていたら、最初から読み直す', async () => {
+    const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+    directory.put('pending.json', pendingOf(10));
+    directory.put('video.m2ts', 'abcde');
+    const requests: (string | null)[] = [];
+    stubStream('ABCDEFGHIJKL', requests);
+
+    const [save] = await store.resumeUnfinishedSaves();
+    expect(await save!.saving).toEqual({ kind: 'saved', size: 12 });
+
+    expect(requests).toEqual(['bytes=5-', null]);
+    await expect(
+      (await (await directory.getFileHandle('video.m2ts')).getFile()).text(),
+    ).resolves.toBe('ABCDEFGHIJKL');
+  });
+
+  test('受け取る途中で回線が切れたら、書いた分と途中の記録を残し、一覧を読み直しても消さない', async () => {
+    vi.stubGlobal('fetch', (input: string) => {
+      if (input === streamUrl) {
+        // 1 回目の読み取りで 3 バイトを渡し、2 回目で回線が切れる。
+        let pulls = 0;
+        const body = new ReadableStream<Uint8Array>({
+          pull(controller) {
+            pulls += 1;
+            if (pulls === 1) {
+              controller.enqueue(new TextEncoder().encode('abc'));
+            } else {
+              controller.error(new TypeError('network error'));
+            }
+          },
+        });
+
+        return Promise.resolve(new Response(body, { headers: { 'Content-Length': '10' } }));
+      }
+
+      return Promise.reject(new Error(`unexpected fetch: ${input}`));
+    });
+
+    expect(await store.saveRecording(source)).toEqual({ kind: 'error', reason: 'interrupted' });
+
+    const directory = await recordings.getDirectoryHandle('rec-1');
+    await expect(
+      (await (await directory.getFileHandle('video.m2ts')).getFile()).text(),
+    ).resolves.toBe('abc');
+    expect(directory.children.has('pending.json')).toBe(true);
+    await store.refreshOfflineRecordings();
+    expect(recordings.children.has('rec-1')).toBe(true);
+  });
+
+  test('7 日より前に始めたまま放っておいた保存の途中のものは、一覧を読み直すときに消す', async () => {
+    const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+    directory.put(
+      'pending.json',
+      pendingOf(10, new Date(Date.now() - 8 * 24 * 3_600_000).toISOString()),
+    );
+    directory.put('video.m2ts', 'abcde');
+
+    await store.refreshOfflineRecordings();
+
+    expect(recordings.children.has('rec-1')).toBe(false);
+  });
+});
+
+describe('続きからの保存の失敗と競合 (#2837)', () => {
+  test('続きを読めなければ (オフラインに戻ったなど)、書いた分と途中の記録を残す', async () => {
+    const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+    directory.put('pending.json', pendingOf(10));
+    directory.put('video.m2ts', 'abcde');
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('network error')));
+
+    const [save] = await store.resumeUnfinishedSaves();
+    expect(await save!.saving).toEqual({ kind: 'error', reason: 'interrupted' });
+
+    expect(recordings.children.has('rec-1')).toBe(true);
+    expect(directory.children.has('pending.json')).toBe(true);
+    await expect(
+      (await (await directory.getFileHandle('video.m2ts')).getFile()).text(),
+    ).resolves.toBe('abcde');
+  });
+
+  test('ほかのタブが続きを保存している途中なら、終わるのを待ち、保存し終えていれば何もしない', async () => {
+    const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+    directory.put('pending.json', pendingOf(10));
+    directory.put('video.m2ts', 'abcde');
+    locks.held.add('kotatsu-offline-recording:rec-1');
+    const onStart = vi.fn();
+    const requests: (string | null)[] = [];
+    stubStream('abcdefghij', requests);
+
+    const [save] = await store.resumeUnfinishedSaves(onStart);
+    // ほかのタブが保存し終え、ロックを放す。
+    directory.put('meta.json', metaOf('rec-1'));
+    await directory.removeEntry('pending.json');
+    locks.held.delete('kotatsu-offline-recording:rec-1');
+
+    expect(await save!.saving).toEqual({ kind: 'running' });
+    expect(onStart).not.toHaveBeenCalled();
+    expect(requests).toEqual([]);
+  });
+
+  test('読み直す前のページがロックを放していなくても、放した後に続きから保存する', async () => {
+    const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+    directory.put('pending.json', pendingOf(10));
+    directory.put('video.m2ts', 'abcde');
+    locks.held.add('kotatsu-offline-recording:rec-1');
+    const onStart = vi.fn();
+    const requests: (string | null)[] = [];
+    stubStream('abcdefghij', requests);
+
+    const [save] = await store.resumeUnfinishedSaves(onStart);
+    locks.held.delete('kotatsu-offline-recording:rec-1');
+
+    expect(await save!.saving).toEqual({ kind: 'saved', size: 10 });
+    expect(onStart).toHaveBeenCalledWith({ id: 'rec-1', name: '番組' });
+    expect(requests).toEqual(['bytes=5-']);
+  });
+
+  test('映像を書き終えてから止まったものは、映像を読み直さずに保存し終える', async () => {
+    const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+    directory.put('pending.json', pendingOf(10));
+    directory.put('video.m2ts', 'abcdefghij');
+    const requests: (string | null)[] = [];
+    stubStream('abcdefghij', requests);
+
+    const [save] = await store.resumeUnfinishedSaves();
+    expect(await save!.saving).toEqual({ kind: 'saved', size: 10 });
+    expect(requests).toEqual([]);
+  });
+});
+
+describe('finishBackgroundSave (#2837)', () => {
+  const base = 'https://kotatsu.test/sw.js';
+  const record = (url: string, response: Response | Promise<Response>) => ({
+    url: new URL(url, base).href,
+    response: Promise.resolve(response),
+  });
+
+  test('実況の過去ログを受け取れなくても、映像を受け取れていれば保存する', async () => {
+    const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+    directory.put(
+      'pending.json',
+      JSON.stringify({
+        ...JSON.parse(pendingOf(null)),
+        mode: 'background',
+        jikkyoCommentsUrl: '/jikkyo',
+      }),
+    );
+
+    const message = await finishBackgroundSave(
+      recordings as unknown as FileSystemDirectoryHandle,
+      'rec-1',
+      [
+        record(streamUrl, new Response('abc')),
+        record('/jikkyo', new Response('', { status: 404 })),
+      ],
+      base,
+      new Date('2026-11-01T00:00:00Z'),
+    );
+
+    expect(message).toEqual({ kind: 'saved', id: 'rec-1', size: 3 });
+    expect(directory.children.has('pending.json')).toBe(false);
+    expect(directory.children.has('jikkyo.json')).toBe(false);
+    const meta = JSON.parse(
+      await (await (await directory.getFileHandle('meta.json')).getFile()).text(),
+    );
+    expect(meta).toMatchObject({
+      id: 'rec-1',
+      size: 3,
+      jikkyo: false,
+      savedAt: '2026-11-01T00:00:00.000Z',
+    });
+  });
+
+  test.each([
+    ['映像を受け取れなかった', [record(streamUrl, new Response('', { status: 500 }))], true],
+    ['保存の途中の記録がない', [record(streamUrl, new Response('abc'))], false],
+  ])('%s なら、ディレクトリを消して失敗を返す', async (_, records, withPending) => {
+    const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+    if (withPending) {
+      directory.put(
+        'pending.json',
+        JSON.stringify({ ...JSON.parse(pendingOf(null)), mode: 'background' }),
+      );
+    }
+
+    const message = await finishBackgroundSave(
+      recordings as unknown as FileSystemDirectoryHandle,
+      'rec-1',
+      records,
+      base,
+      new Date(),
+    );
+
+    expect(message).toEqual({ kind: 'failed', id: 'rec-1' });
+    expect(recordings.children.has('rec-1')).toBe(false);
+  });
+});
+
+describe('removeAllOfflineRecordings (#2837)', () => {
+  test('保存し終えたものも、続きから保存する途中のものも消す', async () => {
+    (await recordings.getDirectoryHandle('rec-2', { create: true })).put(
+      'meta.json',
+      metaOf('rec-2'),
+    );
+    const pending = await recordings.getDirectoryHandle('rec-1', { create: true });
+    pending.put('pending.json', pendingOf(10));
+    pending.put('video.m2ts', 'abcde');
+    await store.refreshOfflineRecordings();
+
+    await store.removeAllOfflineRecordings();
+
+    expect([...recordings.children.keys()]).toEqual([]);
+    expect(store.savedOfflineRecordings()).toEqual([]);
+  });
+
+  test('このタブで保存している途中のものは止める', async () => {
+    const saving = store.saveRecording(source);
+
+    await store.removeAllOfflineRecordings();
+
+    expect(await saving).toEqual({ kind: 'canceled' });
+    expect(recordings.children.has('rec-1')).toBe(false);
+  });
+});
+
+test('保存の永続化の答えが返らなくても (Firefox が尋ねている間)、保存し終える (#2837)', async () => {
+  Object.assign(navigator.storage, { persist: () => new Promise<boolean>(() => {}) });
+
+  expect(await store.saveRecording(source)).toEqual({ kind: 'saved', size: 3 });
 });

@@ -416,7 +416,7 @@ function Player({
           streamUrl: file.streamUrl,
           // 実況のチャンネルのない局では、過去ログを読まない (設計書 7.4)。
           jikkyoCommentsUrl: channelId === null ? null : file.jikkyoCommentsUrl,
-          // 配信は Content-Length を返さないので、ファイルの大きさで空きを見積もる。
+          // 配信が Content-Length を返す前に空きを見積もれるよう、ファイルの大きさを渡す。
           files: [{ kind: 'SEGMENT', size: file.size }],
         }
       : null;
