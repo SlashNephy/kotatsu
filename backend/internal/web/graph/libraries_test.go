@@ -577,3 +577,88 @@ func TestContinueWatchingLibraryFiles(t *testing.T) {
 	assert.Equal(t, "Recording", got[0].Typename)
 	assert.Equal(t, []string{codeBadUserInput}, f.query(t, clearLibrary, map[string]any{varFileID: "../etc"}, nil))
 }
+
+// TestLibraryFileGuideAvailable は、放送当時の番組表を出せるかを、Kotatsu のサービスと、録った範囲に重なる番組の有無で決めることを確認する (#2933)。
+func TestLibraryFileGuideAvailable(t *testing.T) {
+	t.Parallel()
+
+	// serviceID は、テストの TS のサービス (ネットワーク 0x7FE0、サービス ID 0x0400) の Kotatsu のサービスの ID。
+	const serviceID = 0x7FE0*100_000 + 0x0400
+	const guideQuery = `query($library: String!, $path: String!) { libraryFile(library: $library, path: $path) {
+		index { complete } broadcast { recordedFrom recordedUntil service { name } guideAvailable } } }`
+	type result struct {
+		LibraryFile struct {
+			Index     struct{ Complete bool } `json:"index"`
+			Broadcast *struct {
+				RecordedFrom   *time.Time             `json:"recordedFrom"`
+				RecordedUntil  *time.Time             `json:"recordedUntil"`
+				Service        *struct{ Name string } `json:"service"`
+				GuideAvailable bool                   `json:"guideAvailable"`
+			} `json:"broadcast"`
+		} `json:"libraryFile"`
+	}
+
+	tests := []struct {
+		name string
+		// service は、Kotatsu にテストの TS のサービスを置くかどうか。
+		service bool
+		// program は、録った範囲に重なる番組を置くかどうか。archived なら、過去の番組 (program_archives) に置く。
+		program  bool
+		archived bool
+		// offset は、置く番組の始まりを、録った範囲の始まりからずらす時間。
+		offset time.Duration
+		want   bool
+	}{
+		{name: "service not received", service: false, want: false},
+		{name: "no programs", service: true, want: false},
+		{name: "program in the guide", service: true, program: true, want: true},
+		{name: "program in the archive", service: true, program: true, archived: true, want: true},
+		{name: "program outside the recorded range", service: true, program: true, archived: true, offset: 24 * time.Hour, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f, _ := newLibraryFixture(t)
+			variables := map[string]any{varLibrary: animeLibrary, varPath: episodePath}
+			var got result
+			require.Eventually(t, func() bool {
+				require.Empty(t, f.query(t, guideQuery, variables, &got))
+
+				return got.LibraryFile.Index.Complete
+			}, 10*time.Second, 20*time.Millisecond)
+			require.NotNil(t, got.LibraryFile.Broadcast)
+			from, until := got.LibraryFile.Broadcast.RecordedFrom, got.LibraryFile.Broadcast.RecordedUntil
+			require.NotNil(t, from)
+			require.NotNil(t, until)
+
+			if tt.service {
+				_, err := f.pool.Exec(t.Context(), `INSERT INTO channel_types (type, display_name, sort_order, enabled)
+					VALUES ('GR', '地上波', 0, true) ON CONFLICT DO NOTHING`)
+				require.NoError(t, err)
+				_, err = f.pool.Exec(t.Context(), `INSERT INTO services (id, network_id, sid, name, name_normalized, service_type, channel_type, channel,
+					created_at, updated_at) VALUES ($1, $2, $3, 'こたつテスト1', 'こたつテスト1', 1, 'GR', '27', now(), now())`, serviceID, 0x7FE0, 0x0400)
+				require.NoError(t, err)
+			}
+			if tt.program {
+				start := from.Add(tt.offset)
+				// 過去の番組は、アーカイブへ移した日時 (archived_at) も持つ。programs にはないカラムなので、programs に入れてから移す。
+				_, err := f.pool.Exec(t.Context(), `INSERT INTO programs (service_id, event_id, mirakurun_id, start_at, end_at, end_undecided, is_free,
+					name, description, name_normalized, description_normalized, extended, genres, related_items, created_at, updated_at)
+					VALUES ($1, 1, 0, $2, $3, false, true, 'テスト番組', '', 'テスト番組', '', '{}', '[]', '[]', now(), now())`,
+					serviceID, start, start.Add(until.Sub(*from)+time.Minute))
+				require.NoError(t, err)
+				if tt.archived {
+					_, err = f.pool.Exec(t.Context(), `WITH moved AS (DELETE FROM programs WHERE service_id = $1 RETURNING *)
+						INSERT INTO program_archives SELECT (jsonb_populate_record(NULL::program_archives,
+						  to_jsonb(moved) || jsonb_build_object('archived_at', now()))).* FROM moved`, serviceID)
+					require.NoError(t, err)
+				}
+			}
+
+			require.Empty(t, f.query(t, guideQuery, variables, &got))
+			assert.Equal(t, tt.service, got.LibraryFile.Broadcast.Service != nil)
+			assert.Equal(t, tt.want, got.LibraryFile.Broadcast.GuideAvailable)
+		})
+	}
+}

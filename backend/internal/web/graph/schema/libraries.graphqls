@@ -155,6 +155,11 @@ type LibraryBroadcast {
   recordedUntil: Time
   "録った範囲に最も長く重なる番組。読めなければ null。"
   program: LibraryProgram
+  """
+  放送当時の同じ局の番組表を出せるかどうか (#2933)。Kotatsu のサービスがあり、録った範囲が分かり、
+  その範囲に重なる番組が番組表か過去の番組にあるときだけ true。
+  """
+  guideAvailable: Boolean!
 }
 
 "ライブラリのファイルの、EIT[p/f] で読んだ番組。"

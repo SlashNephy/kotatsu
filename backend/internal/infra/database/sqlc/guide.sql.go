@@ -137,6 +137,31 @@ func (q *Queries) GetPresentVideoResolution(ctx context.Context, arg GetPresentV
 	return video_resolution, err
 }
 
+const hasProgramsInRange = `-- name: HasProgramsInRange :one
+SELECT (
+  EXISTS (SELECT 1 FROM programs p WHERE p.service_id = $1::bigint AND p.end_at > $2::timestamptz AND p.start_at < $3::timestamptz)
+  OR EXISTS (
+    SELECT 1 FROM program_archives a
+    WHERE a.service_id = $1::bigint AND a.end_at > $2::timestamptz AND a.start_at < $3::timestamptz
+  )
+)::boolean AS found
+`
+
+type HasProgramsInRangeParams struct {
+	ServiceID int64
+	FromAt    time.Time
+	ToAt      time.Time
+}
+
+// サービスに、時間帯 [from, to) に重なる番組が、番組表 (programs) か過去の番組 (program_archives) にあるかどうか。
+// ライブラリのファイルの再生で、放送当時の番組表のタブを出すかを決める (#2933)。
+func (q *Queries) HasProgramsInRange(ctx context.Context, arg HasProgramsInRangeParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasProgramsInRange, arg.ServiceID, arg.FromAt, arg.ToAt)
+	var found bool
+	err := row.Scan(&found)
+	return found, err
+}
+
 const listArchivedProgramsInRange = `-- name: ListArchivedProgramsInRange :many
 SELECT service_id, event_id, start_at, end_at, end_undecided, is_free, name, description, extended, genres, audios,
   related_items

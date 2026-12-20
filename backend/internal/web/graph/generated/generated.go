@@ -839,6 +839,7 @@ type ComplexityRoot struct {
 	}
 
 	LibraryBroadcast struct {
+		GuideAvailable  func(childComplexity int) int
 		JikkyoChannelID func(childComplexity int) int
 		NetworkID       func(childComplexity int) int
 		Program         func(childComplexity int) int
@@ -5413,6 +5414,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.LibraryAutoCaption.Text(childComplexity), true
 
+	case "LibraryBroadcast.guideAvailable":
+		if e.ComplexityRoot.LibraryBroadcast.GuideAvailable == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LibraryBroadcast.GuideAvailable(childComplexity), true
 	case "LibraryBroadcast.jikkyoChannelId":
 		if e.ComplexityRoot.LibraryBroadcast.JikkyoChannelID == nil {
 			break
@@ -14801,6 +14808,11 @@ type LibraryBroadcast {
   recordedUntil: Time
   "録った範囲に最も長く重なる番組。読めなければ null。"
   program: LibraryProgram
+  """
+  放送当時の同じ局の番組表を出せるかどうか (#2933)。Kotatsu のサービスがあり、録った範囲が分かり、
+  その範囲に重なる番組が番組表か過去の番組にあるときだけ true。
+  """
+  guideAvailable: Boolean!
 }
 
 "ライブラリのファイルの、EIT[p/f] で読んだ番組。"
@@ -19920,6 +19932,8 @@ func (ec *executionContext) childFields_LibraryBroadcast(ctx context.Context, fi
 		return ec.fieldContext_LibraryBroadcast_recordedUntil(ctx, field)
 	case "program":
 		return ec.fieldContext_LibraryBroadcast_program(ctx, field)
+	case "guideAvailable":
+		return ec.fieldContext_LibraryBroadcast_guideAvailable(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type LibraryBroadcast", field.Name)
 }
@@ -36475,6 +36489,29 @@ func (ec *executionContext) fieldContext_LibraryBroadcast_program(_ context.Cont
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _LibraryBroadcast_guideAvailable(ctx context.Context, field graphql.CollectedField, obj *model.LibraryBroadcast) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LibraryBroadcast_guideAvailable(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.GuideAvailable, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LibraryBroadcast_guideAvailable(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LibraryBroadcast", field, false, false, "Boolean")
 }
 
 func (ec *executionContext) _LibraryCMSection_startSeconds(ctx context.Context, field graphql.CollectedField, obj *model.LibraryCMSection) (ret graphql.Marshaler) {
@@ -73985,6 +74022,11 @@ func (ec *executionContext) _LibraryBroadcast(ctx context.Context, sel ast.Selec
 		case "program":
 			out.Values[i] = ec._LibraryBroadcast_program(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "guideAvailable":
+			out.Values[i] = ec._LibraryBroadcast_guideAvailable(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
 		default:

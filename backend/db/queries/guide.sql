@@ -52,6 +52,17 @@ FROM program_archives
 WHERE service_id = ANY(@service_ids::bigint[]) AND end_at > @from_at AND start_at < @to_at
 ORDER BY service_id, start_at, event_id;
 
+-- name: HasProgramsInRange :one
+-- サービスに、時間帯 [from, to) に重なる番組が、番組表 (programs) か過去の番組 (program_archives) にあるかどうか。
+-- ライブラリのファイルの再生で、放送当時の番組表のタブを出すかを決める (#2933)。
+SELECT (
+  EXISTS (SELECT 1 FROM programs p WHERE p.service_id = @service_id::bigint AND p.end_at > @from_at::timestamptz AND p.start_at < @to_at::timestamptz)
+  OR EXISTS (
+    SELECT 1 FROM program_archives a
+    WHERE a.service_id = @service_id::bigint AND a.end_at > @from_at::timestamptz AND a.start_at < @to_at::timestamptz
+  )
+)::boolean AS found;
+
 -- name: GetOldestArchivedProgramStartAt :one
 -- 最も古い、放送が終わった番組の開始時刻。過去の番組表で、どこまで遡れるかを示す (#1121)。なければ行を返さない。
 SELECT start_at FROM program_archives ORDER BY start_at LIMIT 1;

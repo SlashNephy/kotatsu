@@ -182,10 +182,13 @@ const playQuery = graphql`
         recordedFrom
         recordedUntil
         service {
+          id
           name
           logoUrl
         }
+        guideAvailable
         program {
+          eventId
           name
           description
           extended {
@@ -367,6 +370,23 @@ function Player({
     recordedFrom != null &&
     recordedUntil != null &&
     new Date(recordedUntil).getTime() > new Date(recordedFrom).getTime();
+  // guide は、右の枠に出す放送当時の同じ局の番組表 (#2933)。録画と同じく、録った範囲を放送の時間とし、番組が分かればイベント ID で帯を付ける。
+  // Kotatsu にない局のファイルや、録った範囲の番組が番組表にも過去の番組にもないファイルでは、空の番組表になるので出さない。
+  const guide =
+    broadcast?.service != null &&
+    broadcast.guideAvailable &&
+    recordedFrom != null &&
+    recordedUntil != null
+      ? {
+          serviceId: broadcast.service.id,
+          startAt: recordedFrom,
+          // 短いファイルでは、終わりの TOT が録り始めより後にならないことがあるので、インデックスから分かる長さの終わりと遅い方にする。
+          endAt: new Date(
+            Math.max(Date.parse(recordedUntil), Date.parse(recordedFrom) + duration * 1000),
+          ).toISOString(),
+          eventId: program?.eventId ?? null,
+        }
+      : null;
   const backToFolder = () =>
     void navigate({
       to: '/library',
@@ -489,6 +509,7 @@ function Player({
         title: program === null ? file.name : <ProgramTitle name={program.name} />,
         serviceName,
         serviceLogoUrl: broadcast?.service?.logoUrl ?? null,
+        guide,
         time:
           program?.startAt != null && program.endAt != null
             ? { startAt: program.startAt, endAt: program.endAt }
