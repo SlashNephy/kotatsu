@@ -25,8 +25,9 @@ export type VideoState = Volume & {
 export function useVideoState(media: PlayerMedia | null): VideoState {
   const [paused, setPaused] = useState(true);
   const [volume, setVolumeState] = useState(() => loadVolume(browserStorage()));
-  // quiet は、次の volumechange を保存しないかどうか。setMutedQuietly で変えたときに立てる。
-  const quiet = useRef(false);
+  // quietMuted は、setMutedQuietly で消音しているかどうか。その間は、消音をこの端末のミュートとして保存しない。
+  // volumechange は非同期に届き、音量を変えたときにも届くので、1 回だけ保存を止めるのでなく、消音している間を状態として持つ。
+  const quietMuted = useRef(false);
 
   useEffect(() => {
     if (media === null) {
@@ -46,12 +47,14 @@ export function useVideoState(media: PlayerMedia | null): VideoState {
       lowerBoost(media);
       const next = { volume: currentVolume(media), muted: media.muted };
       setVolumeState(next);
-      if (quiet.current) {
-        quiet.current = false;
-
-        return;
+      if (!media.muted) {
+        quietMuted.current = false;
       }
-      saveVolume(browserStorage(), next);
+      // 自動で消音している間は、保存してあるミュートを変えずに、音量だけを保存する。
+      saveVolume(
+        browserStorage(),
+        quietMuted.current ? { ...next, muted: loadVolume(browserStorage()).muted } : next,
+      );
     };
     // 100% を超える音量を保存していても、ユーザーが操作するまでは WebAudio を動かせないので、最初の操作で上げる (#453)。
     const onActivate = () => resumePendingBoost(media);
@@ -63,6 +66,7 @@ export function useVideoState(media: PlayerMedia | null): VideoState {
     window.addEventListener('keydown', onActivate, { once: true });
 
     return () => {
+      quietMuted.current = false;
       window.removeEventListener('pointerdown', onActivate);
       window.removeEventListener('keydown', onActivate);
       media.removeEventListener('play', sync);
@@ -98,10 +102,18 @@ export function useVideoState(media: PlayerMedia | null): VideoState {
       }
       // 100% を超えたところで変えても、media.volume は 1 のままで volumechange が届かないので、ここで保存する。
       const state = { volume: currentVolume(media), muted: media.muted };
+      if (!media.muted) {
+        quietMuted.current = false;
+      }
       setVolumeState(state);
-      saveVolume(browserStorage(), state);
+      saveVolume(
+        browserStorage(),
+        quietMuted.current ? { ...state, muted: loadVolume(browserStorage()).muted } : state,
+      );
     },
     toggleMute: () => {
+      // 利用者が切り替えたら、自動の消音ではなくなる。
+      quietMuted.current = false;
       if (media !== null) {
         // oxlint-disable-next-line react/immutability -- DOM の要素は書き換えて使うもので、effect や操作の処理の中で書き換えているため (#2626)
         media.muted = !media.muted;
@@ -111,7 +123,7 @@ export function useVideoState(media: PlayerMedia | null): VideoState {
       if (media === null || media.muted === muted) {
         return;
       }
-      quiet.current = true;
+      quietMuted.current = muted;
       // oxlint-disable-next-line react/immutability -- DOM の要素は書き換えて使うもので、effect や操作の処理の中で書き換えているため (#2626)
       media.muted = muted;
     },

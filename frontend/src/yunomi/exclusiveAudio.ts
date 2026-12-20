@@ -66,6 +66,14 @@ export function useMuteOtherTabs(): [boolean, (enabled: boolean) => void] {
   ];
 }
 
+// playerId は、通知を送ったプレイヤーを見分ける値を作る。crypto.randomUUID は安全なコンテキスト (HTTPS か localhost) にしかないので、
+// LAN の中の HTTP で開いても動くよう、どこでも使える crypto.getRandomValues で作る。
+export function playerId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
+}
+
 // useExclusiveAudio は、media のプレイヤーを、ほかのタブのプレイヤーと音を譲り合わせる。
 // media が再生を始めたときと、ミュートを外したときに、ほかのタブへ音を出すことを通知する。
 // ほかのタブが音を出すことにしたら、鳴っていれば setMutedQuietly(true) で消音し、onMuted を呼ぶ。
@@ -93,7 +101,7 @@ export function useExclusiveAudio({
     if (media === null || !enabled || typeof BroadcastChannel === 'undefined') {
       return;
     }
-    const id = crypto.randomUUID();
+    const id = playerId();
     const channel = new BroadcastChannel(channelName);
     // autoMuted は、ほかのタブのために、このプレイヤーを消音したかどうか。
     let autoMuted = false;
@@ -114,16 +122,22 @@ export function useExclusiveAudio({
       }
     };
     const onVolumeChange = () => {
-      // 利用者がミュートを外したら (自動で外したときも)、このプレイヤーが音を出す。
-      if (wasMuted && !media.muted && !media.paused) {
-        claim();
+      if (!media.muted) {
+        // ミュートを外したら、自動で消音したことは忘れる。止めている間に外した後、自分で消音したのを、再生で外さないためである。
+        autoMuted = false;
+        // 鳴らしている間にミュートを外したら (自動で外したときも)、このプレイヤーが音を出す。
+        if (wasMuted && !media.paused) {
+          claim();
+        }
       }
       wasMuted = media.muted;
     };
     channel.onmessage = (event: MessageEvent<AudioClaim>) => {
+      // 止めているか、消音しているプレイヤーは、音を出していないので、そのままにする。
       if (
         event.data?.type !== 'claim' ||
         event.data.id === id ||
+        media.paused ||
         media.muted ||
         !isNewer(event.data, claimed)
       ) {

@@ -106,6 +106,43 @@ describe('useExclusiveAudio', () => {
   });
 });
 
+describe('useExclusiveAudio の止めているプレイヤー', () => {
+  test('止めているプレイヤーは、音を出していないので消音しない', async () => {
+    const first = new FakeMedia();
+    const second = new FakeMedia();
+    const a = openPlayer(first);
+    const b = openPlayer(second);
+
+    second.play();
+    await later();
+    expect(first.muted).toBe(false);
+    expect(a.onMuted).not.toHaveBeenCalled();
+    a.unmount();
+    b.unmount();
+  });
+
+  test('止めている間にミュートを外してから自分で消音したら、再生を始めても消音のまま', async () => {
+    const first = new FakeMedia();
+    const second = new FakeMedia();
+    const a = openPlayer(first);
+    const b = openPlayer(second);
+
+    first.play();
+    await later();
+    second.play();
+    await waitFor(() => expect(first.muted).toBe(true));
+    first.paused = true;
+    first.muted = false;
+    first.muted = true;
+    first.play();
+    await later();
+    expect(first.muted).toBe(true);
+    expect(second.muted).toBe(false);
+    a.unmount();
+    b.unmount();
+  });
+});
+
 describe('isNewer', () => {
   test.each([
     { name: 'まだ音を出していなければ従う', own: null, want: true },
