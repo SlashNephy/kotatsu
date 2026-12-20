@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 )
@@ -23,48 +24,67 @@ type LibraryBroadcast struct {
 	Name string `json:"name"`
 }
 
-// LibraryEpisodes は、ライブラリのファイルの放送 (serviceID, startAt) に結びついた話を、放送の順に返す (#2930)。
-// 同じ放送の番組を照合していれば、その結びつきを、なければファイルの放送を照合した結びつきを返す。
-// どちらもまだ照合していなければ、matched を false にする。照合して結びつく話がなければ、空と true を返す。
-func LibraryEpisodes(ctx context.Context, db sqlc.DBTX, serviceID int64, startAt time.Time) ([]*LinkedEpisode, bool, error) {
-	q := sqlc.New(db)
-	program, err := q.ProgramAnimeMatchExists(ctx, sqlc.ProgramAnimeMatchExistsParams{ServiceID: serviceID, StartAt: startAt})
-	if err != nil {
-		return nil, false, fmt.Errorf("failed to read the anime match of the program: %w", err)
-	}
-	if program {
-		episodes, err := ProgramEpisodes(ctx, db, serviceID, startAt)
+// LibraryMatch は、ライブラリのファイルの放送を照合したか (#2930)。
+type LibraryMatch int
 
-		return episodes, err == nil, err
-	}
+const (
+	// LibraryUnmatched は、まだ照合していないことを表す。
+	LibraryUnmatched LibraryMatch = iota
+	// LibraryProgramMatched は、ファイルの放送は照合していないが、同じ放送の番組を照合していることを表す。番組の結びつきは、番組が
+	// 番組表と過去の番組から消えると消えるので、ファイルの放送の結びつきにコピーしておく。
+	LibraryProgramMatched
+	// LibraryMatched は、ファイルの放送を照合したことを表す。
+	LibraryMatched
+)
+
+// LibraryEpisodes は、ライブラリのファイルの放送 (serviceID, startAt) に結びついた話を、放送の順に返す (#2930)。
+// ファイルの放送を照合していれば、その結びつきを、なければ同じ放送の番組の結びつきを返す。どちらもなければ、空と LibraryUnmatched を返す。
+func LibraryEpisodes(ctx context.Context, db sqlc.DBTX, serviceID int64, startAt time.Time) ([]*LinkedEpisode, LibraryMatch, error) {
+	q := sqlc.New(db)
 	library, err := q.LibraryAnimeMatchExists(ctx, sqlc.LibraryAnimeMatchExistsParams{ServiceID: serviceID, StartAt: startAt})
 	if err != nil {
-		return nil, false, fmt.Errorf("failed to read the anime match of the library broadcast: %w", err)
+		return nil, LibraryUnmatched, fmt.Errorf("failed to read the anime match of the library broadcast: %w", err)
 	}
-	if !library {
-		return []*LinkedEpisode{}, false, nil
-	}
-	rows, err := q.ListLibraryAnimeEpisodes(ctx, sqlc.ListLibraryAnimeEpisodesParams{ServiceID: serviceID, StartAt: startAt})
-	if err != nil {
-		return nil, false, fmt.Errorf("failed to list the anime episodes of the library broadcast: %w", err)
-	}
-	episodes := make([]*Episode, 0, len(rows))
-	for _, row := range rows {
-		episodes = append(episodes, &Episode{
-			Source: row.Source, TID: row.SyobocalTid, PID: row.SyobocalPid, CountStart: row.CountStart, CountEnd: row.CountEnd,
-			Subtitle: row.Subtitle, First: row.IsFirst, Last: row.IsLast, Rerun: row.IsRerun,
-		})
-	}
-	linkedEpisodes, err := linked(ctx, db, episodes)
+	if library {
+		rows, err := q.ListLibraryAnimeEpisodes(ctx, sqlc.ListLibraryAnimeEpisodesParams{ServiceID: serviceID, StartAt: startAt})
+		if err != nil {
+			return nil, LibraryUnmatched, fmt.Errorf("failed to list the anime episodes of the library broadcast: %w", err)
+		}
+		episodes := make([]*Episode, 0, len(rows))
+		for _, row := range rows {
+			episodes = append(episodes, &Episode{
+				Source: row.Source, TID: row.SyobocalTid, PID: row.SyobocalPid, CountStart: row.CountStart, CountEnd: row.CountEnd,
+				Subtitle: row.Subtitle, First: row.IsFirst, Last: row.IsLast, Rerun: row.IsRerun,
+			})
+		}
+		linkedEpisodes, err := linked(ctx, db, episodes)
 
-	return linkedEpisodes, err == nil, err
+		return linkedEpisodes, LibraryMatched, err
+	}
+	program, err := q.ProgramAnimeMatchExists(ctx, sqlc.ProgramAnimeMatchExistsParams{ServiceID: serviceID, StartAt: startAt})
+	if err != nil {
+		return nil, LibraryUnmatched, fmt.Errorf("failed to read the anime match of the program: %w", err)
+	}
+	if !program {
+		return []*LinkedEpisode{}, LibraryUnmatched, nil
+	}
+	episodes, err := ProgramEpisodes(ctx, db, serviceID, startAt)
+
+	return episodes, LibraryProgramMatched, err
 }
 
+// libraryMatchPeriod は、ライブラリのファイルの放送を照合し直す間隔。しょぼいカレンダーに問い合わせられなかった放送を、
+// 再生した区間の報告 (30 秒ごと) のたびに照合し直さないようにする。
+const libraryMatchPeriod = time.Hour
+
 // EnqueueLibraryMatchTx は、tx の中で、ライブラリのファイルの放送 broadcast を照合するジョブを入れる (#2930)。
-// 同じ放送のジョブが待っているか動いていれば、入れない。
+// 同じ放送のジョブは、終えたものも含めて、1 時間に 1 回までにする。照合できずに終えたジョブの後も、1 時間は入れない。
 func EnqueueLibraryMatchTx(ctx context.Context, tx pgx.Tx, inserter Inserter, broadcast *LibraryBroadcast) error {
 	args := MatchArgs{Mode: MatchModeLibrary, Library: broadcast}
-	if _, err := inserter.InsertManyTx(ctx, tx, []river.InsertManyParams{{Args: args, InsertOpts: nil}}); err != nil {
+	opts := &river.InsertOpts{UniqueOpts: river.UniqueOpts{
+		ByArgs: true, ByPeriod: libraryMatchPeriod, ByState: rivertype.UniqueOptsByStateDefault(),
+	}}
+	if _, err := inserter.InsertManyTx(ctx, tx, []river.InsertManyParams{{Args: args, InsertOpts: opts}}); err != nil {
 		return fmt.Errorf("failed to enqueue the anime match of the library broadcast: %w", err)
 	}
 
@@ -75,7 +95,7 @@ func EnqueueLibraryMatchTx(ctx context.Context, tx pgx.Tx, inserter Inserter, br
 // 同じ放送の番組を照合していれば、その結びつきをコピーする。番組が番組表と過去の番組から消えても、結びつきを残すためである。
 // なければ、取り込んだ録画 (MatchImported) と同じく、放送のサービスと開始時刻で照合する。Kotatsu のサービスがない局や、
 // しょぼいカレンダーの ChID に対応しないサービスの放送は、番組名を解析して結びつける。
-// しょぼいカレンダーに問い合わせられなければ、照合したことにせず、次にファイルを開いたときに回す。
+// しょぼいカレンダーに問い合わせられなければ、照合したことにせず、1 時間たった後の報告に回す (EnqueueLibraryMatchTx)。
 func (m *Matcher) MatchLibrary(ctx context.Context, broadcast *LibraryBroadcast) (*MatchResult, error) {
 	result := new(MatchResult)
 	enabled, err := m.enabled(ctx)

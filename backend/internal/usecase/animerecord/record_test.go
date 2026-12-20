@@ -628,7 +628,8 @@ func TestReportLibrary(t *testing.T) {
 				live := &animerecord.Target{ServiceID: new(serviceID()), RecordingID: nil, Library: nil}
 				_, err := f.service.Report(t.Context(), f.pool, f.inserter, f.alice.UserID, library, []*animerecord.Interval{interval(12, 0, 12, 3)})
 				require.NoError(t, err)
-				assert.Empty(t, f.inserter.libraries, "the program's match is used without a lookup")
+				// 番組の結びつきは、番組が番組表と過去の番組から消えると消えるので、ファイルの放送にコピーするジョブを入れる。
+				assert.Equal(t, []*anime.LibraryBroadcast{known}, f.inserter.libraries, "the program's match is copied")
 				_, err = f.service.Report(t.Context(), f.pool, f.inserter, f.alice.UserID, live, []*animerecord.Interval{interval(12, 3, 12, 6)})
 				require.NoError(t, err)
 				_, err = f.service.Report(t.Context(), f.pool, f.inserter, f.alice.UserID, library, []*animerecord.Interval{interval(12, 0, 12, 30)})
@@ -646,6 +647,35 @@ func TestReportLibrary(t *testing.T) {
 			tt.run(t, f)
 		})
 	}
+}
+
+// TestReportLibraryThrottlesMatch は、照合できなかった放送を、報告のたびに照合し直さず、1 時間に 1 回までにすることを確認する (#2930)。
+func TestReportLibraryThrottlesMatch(t *testing.T) {
+	t.Parallel()
+	f := newRecordFixture(t)
+	f.connect(t, f.alice, animerecord.DestinationAnnict)
+	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
+	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
+	require.NoError(t, err)
+	library := &animerecord.Target{ServiceID: nil, RecordingID: nil, Library: &anime.LibraryBroadcast{
+		ServiceID: serviceID(), StartAt: at(9, 0), EndAt: at(9, 30), Name: libraryProgramName,
+	}}
+	count := func() int {
+		var n int
+		require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT count(*) FROM river_job WHERE kind = 'anime_match'`).Scan(&n))
+
+		return n
+	}
+
+	_, err = f.service.Report(t.Context(), f.pool, client, f.alice.UserID, library, []*animerecord.Interval{interval(9, 0, 9, 1)})
+	require.NoError(t, err)
+	require.Equal(t, 1, count())
+	// しょぼいカレンダーに問い合わせられず、照合したことにしないまま、ジョブを終えた。
+	_, err = f.pool.Exec(t.Context(), `UPDATE river_job SET state = 'completed', finalized_at = now() WHERE kind = 'anime_match'`)
+	require.NoError(t, err)
+	_, err = f.service.Report(t.Context(), f.pool, client, f.alice.UserID, library, []*animerecord.Interval{interval(9, 1, 9, 2)})
+	require.NoError(t, err)
+	assert.Equal(t, 1, count(), "the broadcast is not matched again within an hour")
 }
 
 // TestRecord は、記録のジョブが、話を 1 話ずつ送り、送れた話は送り直さず、送れなかった話だけを再試行で送ることを確認する (#927)。
