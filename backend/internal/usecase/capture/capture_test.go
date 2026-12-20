@@ -107,13 +107,13 @@ func (f *fixture) files(t *testing.T) []string {
 	return files
 }
 
-// TestSave は、画像をデータディレクトリの「captures/ユーザーの ID/キャプチャの ID.png」に書き、撮った場面の情報を残すことを確認する。
 // testLibrary と testFileID は、テストでキャプチャを撮ったことにするライブラリの名前と、ファイルの ID。
 const (
 	testLibrary = "anime"
 	testFileID  = "abc"
 )
 
+// TestSave は、画像をデータディレクトリの「captures/ユーザーの ID/キャプチャの ID.png」に書き、撮った場面の情報を残すことを確認する。
 func TestSave(t *testing.T) {
 	t.Parallel()
 
@@ -188,6 +188,14 @@ func TestSaveRejects(t *testing.T) {
 	}{
 		{name: "PNG でない画像", modify: func(_ *fixture, u *capture.Upload) { u.Image = []byte("GIF89a....") }, want: capture.ErrInvalidImage},
 		{name: "空の画像", modify: func(_ *fixture, u *capture.Upload) { u.Image = []byte{} }, want: capture.ErrInvalidImage},
+		{
+			name: "録画とライブラリのファイルの両方",
+			modify: func(f *fixture, u *capture.Upload) {
+				u.RecordingID = &f.recordingID
+				u.LibraryFile = &domain.CaptureLibraryFile{Library: testLibrary, Path: "show/ep1.ts", FileID: testFileID}
+			},
+			want: capture.ErrInvalidMetadata,
+		},
 		{
 			name: "パスのないライブラリのファイル",
 			modify: func(_ *fixture, u *capture.Upload) {

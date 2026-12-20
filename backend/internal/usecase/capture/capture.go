@@ -246,7 +246,6 @@ func (c *Captures) checkFreeSpace(ctx context.Context, db sqlc.DBTX, size int) e
 	return nil
 }
 
-// validate は、残すキャプチャの情報と画像を確認する。
 // validLibraryFile は、キャプチャを撮ったライブラリのファイルの項目が、どれも空でなく、長すぎない文字列かどうかを返す。nil なら true。
 func validLibraryFile(file *domain.CaptureLibraryFile) bool {
 	if file == nil {
@@ -261,6 +260,7 @@ func validLibraryFile(file *domain.CaptureLibraryFile) bool {
 	return true
 }
 
+// validate は、残すキャプチャの情報と画像を確認する。
 func (c *Captures) validate(upload *Upload) error {
 	if len(upload.Image) > c.maxImageBytes {
 		return fmt.Errorf("%w: %d bytes (at most %d)", ErrTooLarge, len(upload.Image), c.maxImageBytes)
@@ -292,6 +292,9 @@ func (c *Captures) validate(upload *Upload) error {
 	}
 	if upload.Position != nil && (*upload.Position < 0 || (upload.RecordingID == nil && upload.LibraryFile == nil)) {
 		return fmt.Errorf("%w: the position must be non-negative and comes with a recording or a library file", ErrInvalidMetadata)
+	}
+	if upload.RecordingID != nil && upload.LibraryFile != nil {
+		return fmt.Errorf("%w: a capture comes with either a recording or a library file", ErrInvalidMetadata)
 	}
 	if !validLibraryFile(upload.LibraryFile) {
 		return fmt.Errorf("%w: the library file is too long or not valid text", ErrInvalidMetadata)
