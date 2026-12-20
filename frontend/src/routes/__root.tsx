@@ -39,6 +39,7 @@ import classes from './__root.module.css';
 import { LineupBanner } from '../notifications/LineupBanner';
 import { WatchHost, WatchHostProvider } from '../yunomi/WatchHost';
 import { UnknownDRCSReporter } from '../yunomi/UnknownDRCSReporter';
+import { OfflineResumer } from '../offline/OfflineResumer';
 
 declare module '@tanstack/react-router' {
   interface StaticDataRouteOption {
@@ -219,6 +220,9 @@ function RootLayout() {
               </Stack>
             </SignedIn>
           </AppShell.Navbar>
+          {/* 閉じる前に始めた端末への保存を、続きから保存するか、進み具合を出す (#2837)。オフラインで開くと、自分のユーザーを
+              読めずログインしていない扱いになるので、ログインの内側に置かない。 */}
+          <OfflineResumer />
           <AppShell.Main id="main" tabIndex={-1} className={classes.shellMain}>
             <div
               className={classes.content}

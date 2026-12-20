@@ -12,7 +12,7 @@ import { formatVersion } from './version';
 import { mutate } from '../settings/mutate';
 import {
   refreshOfflineRecordings,
-  removeOfflineRecording,
+  removeAllOfflineRecordings,
   savedOfflineRecordings,
 } from '../offline/store';
 import type { UserMenuQuery } from './__generated__/UserMenuQuery.graphql';
@@ -65,9 +65,8 @@ export function UserMenu() {
       ),
     );
     if (removeOffline) {
-      await Promise.allSettled(
-        savedOfflineRecordings().map((meta) => removeOfflineRecording(meta.id)),
-      );
+      // 保存している途中のものも止めて消す (#2837)。
+      await removeAllOfflineRecordings().catch(() => {});
     }
     // ログアウトに失敗しても (セッションが切れているときなど)、ログインの画面へ移す。
     void authApi.logout().finally(() => window.location.assign(`${import.meta.env.BASE_URL}login`));

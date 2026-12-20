@@ -1,6 +1,16 @@
 /// <reference lib="webworker" />
 import { cleanupOutdatedCaches, matchPrecache, precacheAndRoute } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
+
+import { dropBackgroundSave, finishBackgroundSave } from './offline/backgroundFinish';
+import {
+  changesChannelName,
+  lockName,
+  recordingIdOf,
+  rootName,
+  saveChannelName,
+  type SaveMessage,
+} from './offline/pending';
 import { CacheFirst, NetworkOnly } from 'workbox-strategies';
 
 import { notificationPath } from './notifications/link';
@@ -11,7 +21,7 @@ declare const self: ServiceWorkerGlobalScope;
 // Service Worker は、アプリの外枠 (HTML、JS、CSS、アイコン、ブラウザの中で変換する経路とデコードする経路の WebAssembly) を
 // キャッシュする (設計書 10.1)。
 // 番組データと映像はキャッシュしない。API は Service Worker を通さずに、そのままサーバーに届く。
-// 端末に保存した録画 (#480) は、画面が OPFS に書いて読むので、Service Worker は関わらない。
+// 端末に保存した録画 (#480) は、画面が OPFS に書いて読む。Background Fetch で受け取ったものだけは、Service Worker が書く (#2837、下)。
 
 // 画面の移動は、まずサーバーに取りに行く。index.html には、リクエストごとの CSP の nonce が入るからである。
 // オフラインのときだけ、プリキャッシュした外枠を返す。
@@ -119,4 +129,76 @@ function parsePush(data: PushMessageData | null): PushPayload | null {
   } catch {
     return null;
   }
+}
+
+// 端末への保存 (#2837、設計書 7.8)。ブラウザが録画を受け取り終えたら、端末 (OPFS) に書き、保存し終えたことをページに通知する。
+// タブを閉じていても、Service Worker が書く。受け取ったものは、書き終えたらブラウザが消す。実況の過去ログを受け取れずに失敗したときも、
+// 映像を受け取れていれば保存するので、失敗したときも書いてみる。
+self.addEventListener('backgroundfetchsuccess', (event) => {
+  const id = recordingIdOf(event.registration.id);
+  if (id !== null) {
+    event.waitUntil(finishBackground(event, id));
+  }
+});
+self.addEventListener('backgroundfetchfail', (event) => {
+  const id = recordingIdOf(event.registration.id);
+  if (id !== null) {
+    event.waitUntil(finishBackground(event, id));
+  }
+});
+
+// 中止したら、書きかけのディレクトリを消す。
+self.addEventListener('backgroundfetchabort', (event) => {
+  const id = recordingIdOf(event.registration.id);
+  if (id !== null) {
+    event.waitUntil(
+      withRecordingLock(id, async (root) => {
+        await dropBackgroundSave(root, id);
+        postSaveMessage({ kind: 'canceled', id });
+      }),
+    );
+  }
+});
+
+// ブラウザが出す進み具合を押したら、保存した録画の一覧を開く。
+self.addEventListener('backgroundfetchclick', (event) => {
+  if (recordingIdOf(event.registration.id) !== null) {
+    event.waitUntil(self.clients.openWindow(new URL('offline', self.registration.scope).href));
+  }
+});
+
+// postSaveMessage は、保存の結果を、開いているページに通知する。
+// 保存した録画の一覧が変わったことも、保存を追っていないタブに通知し、一覧を読み直させる。
+function postSaveMessage(message: SaveMessage) {
+  const channel = new BroadcastChannel(saveChannelName);
+  channel.postMessage(message);
+  channel.close();
+  const changes = new BroadcastChannel(changesChannelName);
+  changes.postMessage('changed');
+  changes.close();
+}
+
+// withRecordingLock は、録画 id のロックを持って write を流す。書いている間に、ページが書きかけの残りとして消さないようにする。
+async function withRecordingLock(
+  id: string,
+  write: (root: FileSystemDirectoryHandle) => Promise<void>,
+) {
+  const root = await (
+    await navigator.storage.getDirectory()
+  ).getDirectoryHandle(rootName, { create: true });
+  await navigator.locks.request(lockName(id), () => write(root));
+}
+
+async function finishBackground(event: BackgroundFetchUpdateUIEvent, id: string) {
+  await withRecordingLock(id, async (root) => {
+    const records = (await event.registration.matchAll()).map((record) => ({
+      url: record.request.url,
+      response: record.responseReady,
+    }));
+    const message = await finishBackgroundSave(root, id, records, self.location.href, new Date());
+    postSaveMessage(message);
+    if (message.kind === 'saved' && event.type === 'backgroundfetchsuccess') {
+      await event.updateUI().catch(() => {});
+    }
+  });
 }

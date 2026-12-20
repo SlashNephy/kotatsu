@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import '../i18n';
 import { authApi } from '../auth/api';
 import { unsubscribeDevicePush } from '../auth/logout';
-import { removeOfflineRecording, savedOfflineRecordings } from '../offline/store';
+import { removeAllOfflineRecordings } from '../offline/store';
 import { DeleteAccount } from './DeleteAccount';
 import { mutate } from './mutate';
 import type { ReauthRun } from './useReauthGate';
@@ -18,8 +18,7 @@ vi.mock('./mutate', () => ({ mutate: vi.fn() }));
 vi.mock('../auth/logout', () => ({ unsubscribeDevicePush: vi.fn() }));
 vi.mock('../offline/store', () => ({
   refreshOfflineRecordings: vi.fn(() => Promise.resolve()),
-  removeOfflineRecording: vi.fn(() => Promise.resolve()),
-  savedOfflineRecordings: vi.fn(() => []),
+  removeAllOfflineRecordings: vi.fn(() => Promise.resolve()),
 }));
 
 const username = 'mikan';
@@ -72,7 +71,6 @@ describe('DeleteAccount (#1382)', () => {
 
   test('消した後に、この端末の購読と保存した録画を片付けて、ログアウトする', async () => {
     vi.mocked(mutate).mockResolvedValue({ deleteAccount: true } as never);
-    vi.mocked(savedOfflineRecordings).mockReturnValue([{ id: 'Recording:1' }] as never);
     await openConfirmation(vi.fn());
     typeUsername(username);
 
@@ -80,7 +78,7 @@ describe('DeleteAccount (#1382)', () => {
 
     await waitFor(() => expect(authApi.logout).toHaveBeenCalledOnce());
     expect(unsubscribeDevicePush).toHaveBeenCalledOnce();
-    expect(removeOfflineRecording).toHaveBeenCalledWith('Recording:1');
+    expect(removeAllOfflineRecordings).toHaveBeenCalledOnce();
   });
 
   test('消せなければ、端末のものは片付けず、エラーを伝える', async () => {

@@ -5,11 +5,7 @@ import { graphql, useRelayEnvironment } from 'react-relay';
 
 import { authApi } from '../auth/api';
 import { unsubscribeDevicePush } from '../auth/logout';
-import {
-  refreshOfflineRecordings,
-  removeOfflineRecording,
-  savedOfflineRecordings,
-} from '../offline/store';
+import { refreshOfflineRecordings, removeAllOfflineRecordings } from '../offline/store';
 import { mutate } from './mutate';
 import type { useReauthGate } from './useReauthGate';
 import type { DeleteAccountMutation } from './__generated__/DeleteAccountMutation.graphql';
@@ -19,7 +15,8 @@ import type { DeleteAccountMutation } from './__generated__/DeleteAccountMutatio
 async function finishDeletion(): Promise<void> {
   await unsubscribeDevicePush(() => Promise.resolve());
   await refreshOfflineRecordings().catch(() => {});
-  await Promise.allSettled(savedOfflineRecordings().map((meta) => removeOfflineRecording(meta.id)));
+  // 保存している途中のものも止めて消す (#2837)。
+  await removeAllOfflineRecordings().catch(() => {});
   // セッションはもう消えているので、ログアウトに失敗しても、ログインの画面へ移す。
   void authApi.logout().finally(() => window.location.assign(`${import.meta.env.BASE_URL}login`));
 }
