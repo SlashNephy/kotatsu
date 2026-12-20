@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<4467225b8723fcf00eb544ab70d8b73a>>
- * @relayHash c6e6468c2de80e5e815e86e7186e5546
+ * @generated SignedSource<<af6f05865b6a7349d550d7135637556c>>
+ * @relayHash 06f17ffbc93a8eb37d4358c554ce3d2b
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 15ba69d3084b6389fa1e67ba736e9a6b861478652f0affb588da6f378cd3f37f
+// @relayRequestID bc2211b453b19edd3d6b194a63134d06d7a4d4e519a9837e609f6ae5fe81dfc4
 
 import { ConcreteRequest } from 'relay-runtime';
 export type VideoCodec = "H264" | "HEVC" | "%future added value";
@@ -73,6 +73,7 @@ export type ServiceIdLiveQuery$data = {
     readonly id: string;
     readonly name: string;
     readonly networkId: number;
+    readonly remoteControlKeyId: number | null | undefined;
     readonly serviceId: number;
   }>;
   readonly systemSettings: {
@@ -489,6 +490,13 @@ v14 = {
     {
       "alias": null,
       "args": null,
+      "kind": "ScalarField",
+      "name": "remoteControlKeyId",
+      "storageKey": null
+    },
+    {
+      "alias": null,
+      "args": null,
       "concreteType": "ChannelType",
       "kind": "LinkedField",
       "name": "channelType",
@@ -570,7 +578,7 @@ return {
     ]
   },
   "params": {
-    "id": "15ba69d3084b6389fa1e67ba736e9a6b861478652f0affb588da6f378cd3f37f",
+    "id": "bc2211b453b19edd3d6b194a63134d06d7a4d4e519a9837e609f6ae5fe81dfc4",
     "metadata": {},
     "name": "ServiceIdLiveQuery",
     "operationKind": "query",
@@ -579,6 +587,6 @@ return {
 };
 })();
 
-(node as any).hash = "540956389f4bd8d3a8c7f6105e0adfc1";
+(node as any).hash = "823cb8751ec37295cddee6ec3986ae3c";
 
 export default node;

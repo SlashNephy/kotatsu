@@ -1866,6 +1866,7 @@
     "shortcuts": {
       "title": "Keyboard shortcuts",
       "dataBroadcastTitle": "While data broadcasting is shown",
+      "channelNumber": "Select a channel by number (live)",
       "dataBroadcast": {
         "arrows": "Arrows",
         "enter": "Enter",
@@ -1878,6 +1879,8 @@
       "volume": "Volume {{percent}}%",
       "brightness": "Brightness {{percent}}%",
       "muted": "Muted",
+      "channelNumber": "Channel {{number}}",
+      "channelNotFound": "No channel {{number}}",
       "unmuted": "Unmuted",
       "seekBackward": "-10 s",
       "seekForward": "+10 s",
