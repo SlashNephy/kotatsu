@@ -180,6 +180,26 @@ func TestSourceIndexesOnOpen(t *testing.T) {
 	assert.Equal(t, file.Index.Entries, rebuilt.Index.Entries)
 }
 
+// TestSourceBroadcast は、再生した区間の報告 (#2930) が、インデックスの記録から放送の情報だけを読むことを確認する。
+// 開く前のファイルと、ないライブラリは、放送の情報を返さない。
+func TestSourceBroadcast(t *testing.T) {
+	t.Parallel()
+
+	source, _ := newFixture(t)
+	ref := filelib.Ref{Library: testLibrary, Path: showTS}
+	_, err := source.Broadcast(t.Context(), ref)
+	require.ErrorIs(t, err, filelib.ErrNoBroadcast, "the broadcast is not known before the file is opened")
+	_, err = source.Broadcast(t.Context(), filelib.Ref{Library: "missing", Path: showTS})
+	require.ErrorIs(t, err, medialib.ErrNotFound)
+
+	file := waitComplete(t, source, ref)
+	broadcast, err := source.Broadcast(t.Context(), ref)
+	require.NoError(t, err)
+	assert.Equal(t, file.Index.Broadcast, broadcast)
+	_, err = source.Broadcast(t.Context(), filelib.Ref{Library: testLibrary, Path: "other.ts"})
+	require.ErrorIs(t, err, filelib.ErrNoBroadcast, "another file has no record")
+}
+
 func TestSourceOpenErrors(t *testing.T) {
 	t.Parallel()
 

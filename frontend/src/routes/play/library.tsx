@@ -23,6 +23,8 @@ import {
 import type { libraryPlayGenerateCaptionsMutation } from './__generated__/libraryPlayGenerateCaptionsMutation.graphql';
 import { browserStorage } from '../../yunomi/volume';
 import { useStartSeek } from '../../yunomi/useStartSeek';
+import { usePlaybackReporter } from '../../animeRecords/usePlaybackReporter';
+import type { PlayerMedia } from '../../yunomi/playerMedia';
 import { playableStart } from '../../yunomi/reconnect';
 import { parseStartSeconds } from '../../yunomi/shareUrl';
 import { useLibraryPositionSaver } from '../../yunomi/useWatchPositionSaver';
@@ -591,10 +593,12 @@ function Player({
       {/* 再生位置を、録画と同じく、ユーザーごとに保存する。 */}
       {(api) => (
         <>
-          <LibraryPositionSaver
+          <LibraryPlaybackTracker
             fileId={file.id}
+            media={api.media}
             currentPosition={api.currentPosition}
             playing={!api.paused}
+            clockAt={clockAt}
           />
           {/* 小さなプレイヤーのまま同じファイルの別の場面を開いたら、その場面へ移る (#2931、録画と同じ。#2393)。 */}
           <StartSeek
@@ -609,17 +613,23 @@ function Player({
   );
 }
 
-// LibraryPositionSaver は、ライブラリのファイルの再生位置を、ユーザーごとに保存する。
-function LibraryPositionSaver({
+// LibraryPlaybackTracker は、ライブラリのファイルの再生位置を、ユーザーごとに保存し、実際に再生した区間を送って、
+// 見たアニメとドラマを記録させる (#2930)。録り始めの放送時刻が分からないファイルは、区間を放送の時刻にできないので送らない。
+function LibraryPlaybackTracker({
   fileId,
+  media,
   currentPosition,
   playing,
+  clockAt,
 }: {
   fileId: string;
+  media: PlayerMedia | null;
   currentPosition: () => number;
   playing: boolean;
+  clockAt: (seconds: number) => number | null;
 }) {
   useLibraryPositionSaver(fileId, currentPosition, playing);
+  usePlaybackReporter({ libraryFileId: fileId }, media, () => clockAt(currentPosition()));
 
   return null;
 }
