@@ -1190,3 +1190,125 @@ func TestSyncAllRestoresVanishedProgramOnAir(t *testing.T) {
 		})
 	}
 }
+
+// TestSyncAllKeepsEndedPrograms は、放送の終わった番組を、上流が後から返す値で書き換えないことを確認する (設計書 3.3、#2909)。
+// 書き換える前の終わりか、新しい終わりが今より後なら、放送中の更新として、今までどおり書き換える。
+func TestSyncAllKeepsEndedPrograms(t *testing.T) {
+	t.Parallel()
+
+	// endedName は、eventId 2 の番組の番組名。faketuner の DefaultOptions は、番組名を「<サービス名> テスト番組 <eventId>」にする。
+	const endedName = "こたつテスト1 テスト番組 2"
+
+	tests := []struct {
+		name string
+		// eventID は、上流で変える番組。2 は 11:30〜12:00 で放送が終わり、3 は 12:00〜12:30 で放送中 (testNow は 12:10)。
+		eventID int
+		change  func(f *faketuner.Server, id int64) error
+		// wantName と wantEndAt は、照合した後の DB の番組名と終わり。
+		wantName  string
+		wantEndAt time.Time
+	}{
+		{
+			name:      "renaming an ended program is ignored",
+			eventID:   2,
+			change:    func(f *faketuner.Server, id int64) error { return f.RenameProgram(id, "訂正した番組") },
+			wantName:  endedName,
+			wantEndAt: programStart(3),
+		},
+		{
+			name:    "moving an ended program within the past is ignored",
+			eventID: 2,
+			change: func(f *faketuner.Server, id int64) error {
+				return f.RescheduleProgram(id, programStart(2), 20*time.Minute)
+			},
+			wantName:  endedName,
+			wantEndAt: programStart(3),
+		},
+		{
+			name:    "extending an ended program into the future is applied",
+			eventID: 2,
+			change: func(f *faketuner.Server, id int64) error {
+				return f.RescheduleProgram(id, programStart(2), 45*time.Minute)
+			},
+			wantName:  endedName,
+			wantEndAt: programStart(2).Add(45 * time.Minute),
+		},
+		{
+			name:      "renaming a program on air is applied",
+			eventID:   3,
+			change:    func(f *faketuner.Server, id int64) error { return f.RenameProgram(id, "ニュース") },
+			wantName:  "ニュース",
+			wantEndAt: programStart(4),
+		},
+		{
+			name:    "shortening a program on air into the past is applied",
+			eventID: 3,
+			change: func(f *faketuner.Server, id int64) error {
+				return f.RescheduleProgram(id, programStart(3), 5*time.Minute)
+			},
+			wantName:  "こたつテスト1 テスト番組 3",
+			wantEndAt: programStart(3).Add(5 * time.Minute),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t, nil)
+			_, err := f.reconciler.SyncAll(t.Context())
+			require.NoError(t, err)
+			require.NoError(t, tt.change(f.fake, programID(tt.eventID)))
+			_, err = f.reconciler.SyncAll(t.Context())
+			require.NoError(t, err)
+
+			var name string
+			var endAt time.Time
+			require.NoError(t, f.pool.QueryRow(t.Context(),
+				"SELECT name, end_at FROM programs WHERE service_id = $1 AND event_id = $2", serviceID(), tt.eventID).
+				Scan(&name, &endAt))
+			assert.Equal(t, tt.wantName, name)
+			assert.Equal(t, tt.wantEndAt, endAt.UTC())
+		})
+	}
+}
+
+// TestSyncAllKeepsReplacedProgramAfterBroadcast は、局が差し替えて終わった番組を、
+// 上流が後から予定の番組名と時刻で入れ直しても、差し替えた後の値のまま残すことを確認する (#2909 の 2026年12月18日の放送)。
+func TestSyncAllKeepsReplacedProgramAfterBroadcast(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, nil)
+	_, err := f.reconciler.SyncAll(t.Context())
+	require.NoError(t, err)
+	scheduled := f.fake.AiringProgram(grNetworkID, grServiceID, testNow())
+	require.NotNil(t, scheduled)
+	require.Equal(t, programID(3), scheduled.ID)
+
+	// 局が、放送中の番組の番組名をニュースに変え、終わりを未定にする。
+	require.NoError(t, f.fake.RenameProgram(programID(3), "ニュース"))
+	require.NoError(t, f.fake.RescheduleProgram(programID(3), programStart(3), time.Millisecond))
+	_, err = f.reconciler.SyncAll(t.Context())
+	require.NoError(t, err)
+	// 番組が放送中から外れ、上流から消えたので、消えたと分かった時刻で終わらせる (#2607)。
+	require.NoError(t, f.fake.ForgetProgram(programID(3)))
+	ended, err := f.reconciler.SyncAll(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, 1, ended.ProgramsEnded)
+
+	// 後から、上流が予定の情報で、元の番組名と時刻の番組を入れ直す。
+	f.clock.Advance(time.Hour)
+	f.fake.AddProgram(scheduled)
+	result, err := f.reconciler.SyncAll(t.Context())
+	require.NoError(t, err)
+	assert.Zero(t, result.ProgramsUpserted)
+
+	var name string
+	var endAt time.Time
+	var undecided bool
+	require.NoError(t, f.pool.QueryRow(t.Context(),
+		"SELECT name, end_at, end_undecided FROM programs WHERE service_id = $1 AND event_id = 3", serviceID()).
+		Scan(&name, &endAt, &undecided))
+	assert.Equal(t, "ニュース", name)
+	assert.Equal(t, testNow(), endAt.UTC())
+	assert.False(t, undecided)
+}
