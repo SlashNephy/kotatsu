@@ -472,18 +472,21 @@ export function PlayerErrorOverlay({
 // PlayerToolButtons は、操作バーの右端に並べる、キャプチャ、別のウィンドウ、全画面のボタン。
 // キーボードショートカットの一覧は、ここでは開くボタンを置かず、描くだけにする。設定のメニューと ? キーから開く (#2671)。
 // captureOptional は、狭い画面でキャプチャのボタンを外すか。dataBroadcast は、ショートカットの一覧にデータ放送の操作を出すか。
+// channelNumbers は、ショートカットの一覧に数字キーで局を選ぶことを出すか (#2923)。
 export function PlayerToolButtons({
   shell,
   commands,
   capture,
   captureOptional = true,
   dataBroadcast = false,
+  channelNumbers = false,
 }: {
   shell: PlayerShell;
   commands: PlayerCommands;
   capture: Capture;
   captureOptional?: boolean;
   dataBroadcast?: boolean;
+  channelNumbers?: boolean;
 }) {
   return (
     <>
@@ -495,6 +498,7 @@ export function PlayerToolButtons({
         commands={commands}
         target={shell.playerBoxRef}
         dataBroadcast={dataBroadcast}
+        channelNumbers={channelNumbers}
       />
       <PipButton pip={shell.pip} />
       <FullscreenButton active={shell.fullscreen.active} commands={commands} />

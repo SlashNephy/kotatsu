@@ -1796,6 +1796,7 @@
     "shortcuts": {
       "title": "キーボードショートカット",
       "dataBroadcastTitle": "データ放送を出している間",
+      "channelNumber": "番号で局を選ぶ（ライブ視聴）",
       "dataBroadcast": {
         "arrows": "矢印",
         "enter": "決定",

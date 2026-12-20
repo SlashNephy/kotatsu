@@ -1866,6 +1866,7 @@
     "shortcuts": {
       "title": "Keyboard shortcuts",
       "dataBroadcastTitle": "While data broadcasting is shown",
+      "channelNumber": "Select a channel by number (live)",
       "dataBroadcast": {
         "arrows": "Arrows",
         "enter": "Enter",

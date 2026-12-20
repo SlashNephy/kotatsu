@@ -684,6 +684,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   useChannelNumberKeys({
     enabled: !mini && currentService !== undefined && !dataBroadcastEnabled,
     terrestrial: isTerrestrial(currentService?.channelType.type ?? ''),
+    resetKey: serviceId,
     onInput: (digits) => showFlash(t('player.flash.channelNumber', { number: digits })),
     onSelect: (number) => {
       const target = serviceByNumber(data.services, serviceId, number);
@@ -934,6 +935,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
             capture={capture}
             captureOptional={false}
             dataBroadcast
+            channelNumbers
           />
         </>
       }

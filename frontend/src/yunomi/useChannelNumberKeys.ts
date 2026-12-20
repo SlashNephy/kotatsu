@@ -16,8 +16,11 @@ export function useChannelNumberKeys({
   onInput,
   onSelect,
   pipWindow = null,
+  resetKey,
 }: {
   enabled: boolean;
+  // resetKey は、見ている局。変わったら、入力の途中の番号を破棄する。
+  resetKey: string;
   terrestrial: boolean;
   onInput: (digits: string) => void;
   onSelect: (number: number) => void;
@@ -76,5 +79,6 @@ export function useChannelNumberKeys({
       remove();
       clearTimeout(timer);
     };
-  }, [enabled, pipWindow]);
+    // 局か種別が変わったら、入力の途中の番号を破棄し、待つのをやめる。前の局の番号のまま選ばないためである。
+  }, [enabled, pipWindow, terrestrial, resetKey]);
 }
