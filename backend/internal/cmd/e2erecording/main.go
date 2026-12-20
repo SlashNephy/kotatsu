@@ -89,7 +89,7 @@ func run() int {
 	flag.StringVar(&opts.databaseURL, "database-url", os.Getenv("KOTATSU_DATABASE_URL"), "PostgreSQL URL where the test may create databases")
 	flag.StringVar(&opts.tsPath, "ts", "backend/testdata/ts/test.ts", "TS file the fake tuner server streams")
 	flag.StringVar(&scenarios, "scenario",
-		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program",
+		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program",
 		"comma-separated scenarios to run")
 	flag.StringVar(&opts.work, "work", "", "directory for the logs and the recordings (a temporary directory when empty)")
 	flag.Parse()
@@ -160,6 +160,8 @@ func scenarioOf(name string) (func(ctx context.Context, s *stack) error, bool) {
 		return handoverBeforeStart, true
 	case "vanished-program":
 		return vanishedProgram, true
+	case "replaced-program":
+		return replacedProgram, true
 	default:
 		return nil, false
 	}
@@ -464,7 +466,9 @@ func handoverBeforeStart(ctx context.Context, s *stack) error {
 // vanishedEventID と replacingEventID は、vanished-program で、録る番組と、放送中に差し替える番組の EID。
 // モックのチューナーサーバーが合成する番組の EID (1 から 14) と重ならないようにする。
 const (
-	vanishedEventID  = 40000
+	vanishedEventID = 40000
+	// replacedEventID は、replaced-program で録画中に番組名を変える番組の eventId。
+	replacedEventID  = 40002
 	replacingEventID = 40001
 	// serviceIDBase は、Mirakurun のサービス ID を組み立てる基数 (networkId × 100000 + serviceId)。
 	serviceIDBase = 100_000
@@ -531,6 +535,77 @@ func vanishedProgram(ctx context.Context, s *stack) error {
 	}
 
 	return s.checkLostRecording(ctx, rec, endAt)
+}
+
+// replacedProgram は、録画中に局が同じイベント ID のまま番組名を変えて別の番組に差し替えたら、録画は差し替わった番組を録り終え、
+// 予約を作ったときの番組名を残して、完了の通知で本来の番組が録画されなかったことを伝えることを確認する (#2908)。
+func replacedProgram(ctx context.Context, s *stack) error {
+	if err := s.migrate(ctx, s.opts.kotatsu); err != nil {
+		return err
+	}
+	if _, err := s.start(ctx, s.opts.kotatsu, "neko"); err != nil {
+		return err
+	}
+	mikan, err := s.start(ctx, s.opts.kotatsu, "mikan")
+	if err != nil {
+		return err
+	}
+	if err := s.waitForAlive(ctx, mikan); err != nil {
+		return err
+	}
+	serviceID, err := s.firstService(ctx)
+	if err != nil {
+		return err
+	}
+	network, service := int(serviceID/serviceIDBase), int(serviceID%serviceIDBase)
+	startAt := time.Now().Add(leadTime).Truncate(time.Second)
+	const reservedName, replacedName = "E2E のドキュメンタリー", "E2E のニュース"
+	program := &faketuner.Program{
+		ID: faketuner.ProgramID(network, service, replacedEventID), EventID: replacedEventID, ServiceID: service, NetworkID: network,
+		StartAt: startAt.UnixMilli(), Duration: recordFor.Milliseconds(), IsFree: true,
+		Name: reservedName, Description: "", Extended: nil, Audios: nil, Video: nil, Series: nil,
+		RelatedItems: []*faketuner.RelatedItem{},
+	}
+	rec, err := s.recordProgram(ctx, serviceID, program)
+	if err != nil {
+		return err
+	}
+	// 放送が始まってから少し録った後に、局が同じイベント ID のまま番組名をニュースに変える。
+	if err := sleep(ctx, time.Until(startAt.Add(20*time.Second))); err != nil {
+		return err
+	}
+	if err := s.fake.RenameProgram(program.ID, replacedName); err != nil {
+		return err
+	}
+	// 予約の追従が、予約と録画の番組名を書き換えても、予約を作ったときの番組名は残す。
+	err = s.eventually(ctx, "the recording follows the new name", stepTimeout, func(ctx context.Context) (bool, error) {
+		var name string
+		var reserved *string
+		err := s.pool.QueryRow(ctx, "SELECT name, reserved_name FROM recordings WHERE reservation_id = $1", rec.reservationID).Scan(&name, &reserved)
+
+		return name == replacedName && reserved != nil && *reserved == reservedName, err
+	})
+	if err != nil {
+		return err
+	}
+	if err := s.waitForEnd(ctx, rec, []string{stateCompleted, stateCompletedWithErrors}, 1); err != nil {
+		return err
+	}
+	var replaced *string
+	err = s.pool.QueryRow(ctx, `SELECT e.payload->>'replacedProgramName' FROM notification_events e
+		JOIN recordings r ON e.payload->>'recordingId' = r.id::text
+		WHERE e.kind = 'recording_completed' AND r.reservation_id = $1 ORDER BY e.occurred_at DESC LIMIT 1`, rec.reservationID).Scan(&replaced)
+	if err != nil {
+		return fmt.Errorf("failed to read the completion notification: %w", err)
+	}
+	if replaced == nil {
+		return fmt.Errorf("the completion notification does not say the replaced program; want %q", reservedName)
+	}
+	if *replaced != reservedName {
+		return fmt.Errorf("the completion notification says the replaced program is %q; want %q", *replaced, reservedName)
+	}
+
+	return nil
 }
 
 // recordProgram は、番組 program をモックのチューナーサーバーに足し、番組表に取り込まれたら番組の予約を作り、録画が始まるまで待つ。

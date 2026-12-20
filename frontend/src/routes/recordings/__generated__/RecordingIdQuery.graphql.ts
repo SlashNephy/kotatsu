@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<fcfa8ddc2654e5461272ffc7bf403a74>>
- * @relayHash 021b7b4c2fb77d01b6d50417093a3328
+ * @generated SignedSource<<8f2b23b8c7fd9006e1d568094a625201>>
+ * @relayHash 87e9e440bc238ea9bbb9e9e5d3b6f023
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 54db91daa1f51dafa9746c8fc31081b854eebf464cc3b08bb140b3baa94b1960
+// @relayRequestID ab83a72838aaa80aa02c2a711d98e542bc7aecf8eb465581fae92fba791335d8
 
 import { ConcreteRequest } from 'relay-runtime';
 export type DramaSeriesSource = "OVERRIDE" | "SEARCH" | "%future added value";
@@ -138,6 +138,7 @@ export type RecordingIdQuery$data = {
     readonly protected: boolean;
     readonly recordedFrom: string;
     readonly recordedUntil: string | null | undefined;
+    readonly replacedProgramName: string | null | undefined;
     readonly rule: {
       readonly id: string;
     } | null | undefined;
@@ -958,6 +959,13 @@ v41 = {
 v42 = {
   "alias": null,
   "args": null,
+  "kind": "ScalarField",
+  "name": "replacedProgramName",
+  "storageKey": null
+},
+v43 = {
+  "alias": null,
+  "args": null,
   "concreteType": "Genre",
   "kind": "LinkedField",
   "name": "genres",
@@ -980,14 +988,14 @@ v42 = {
   ],
   "storageKey": null
 },
-v43 = {
+v44 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "url",
   "storageKey": null
 },
-v44 = {
+v45 = {
   "alias": null,
   "args": null,
   "concreteType": "DramaEpisode",
@@ -1018,7 +1026,7 @@ v44 = {
           "name": "originalName",
           "storageKey": null
         },
-        (v43/*:: as any*/),
+        (v44/*:: as any*/),
         {
           "alias": null,
           "args": null,
@@ -1057,12 +1065,12 @@ v44 = {
       "name": "episodeName",
       "storageKey": null
     },
-    (v43/*:: as any*/),
+    (v44/*:: as any*/),
     (v15/*:: as any*/)
   ],
   "storageKey": null
 },
-v45 = {
+v46 = {
   "alias": null,
   "args": null,
   "concreteType": "AnimeEpisode",
@@ -1161,90 +1169,90 @@ v45 = {
   ],
   "storageKey": null
 },
-v46 = [
+v47 = [
   (v6/*:: as any*/)
 ],
-v47 = {
+v48 = {
   "alias": null,
   "args": null,
   "concreteType": "Rule",
   "kind": "LinkedField",
   "name": "rule",
   "plural": false,
-  "selections": (v46/*:: as any*/),
-  "storageKey": null
-},
-v48 = {
-  "alias": null,
-  "args": null,
-  "kind": "ScalarField",
-  "name": "ruleName",
+  "selections": (v47/*:: as any*/),
   "storageKey": null
 },
 v49 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "thumbnailUrl",
+  "name": "ruleName",
   "storageKey": null
 },
 v50 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "previewUrl",
+  "name": "thumbnailUrl",
   "storageKey": null
 },
 v51 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "watchPositionMs",
+  "name": "previewUrl",
   "storageKey": null
 },
 v52 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "streamUrl",
+  "name": "watchPositionMs",
   "storageKey": null
 },
 v53 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "videoFormat",
+  "name": "streamUrl",
   "storageKey": null
 },
 v54 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "jikkyoCommentsUrl",
+  "name": "videoFormat",
   "storageKey": null
 },
 v55 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "tvtplayChapterUrl",
+  "name": "jikkyoCommentsUrl",
   "storageKey": null
 },
 v56 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "recordedFrom",
+  "name": "tvtplayChapterUrl",
   "storageKey": null
 },
 v57 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "recordedUntil",
+  "name": "recordedFrom",
   "storageKey": null
 },
 v58 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "recordedUntil",
+  "storageKey": null
+},
+v59 = {
   "alias": null,
   "args": null,
   "concreteType": "RecordingLiveStats",
@@ -1262,14 +1270,14 @@ v58 = {
   ],
   "storageKey": null
 },
-v59 = {
+v60 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "logoUrl",
   "storageKey": null
 },
-v60 = {
+v61 = {
   "alias": null,
   "args": null,
   "concreteType": "Service",
@@ -1297,7 +1305,7 @@ v60 = {
       ],
       "storageKey": null
     },
-    (v59/*:: as any*/),
+    (v60/*:: as any*/),
     {
       "alias": null,
       "args": null,
@@ -1305,13 +1313,13 @@ v60 = {
       "kind": "LinkedField",
       "name": "jikkyo",
       "plural": false,
-      "selections": (v46/*:: as any*/),
+      "selections": (v47/*:: as any*/),
       "storageKey": null
     }
   ],
   "storageKey": null
 },
-v61 = {
+v62 = {
   "alias": null,
   "args": null,
   "concreteType": "Program",
@@ -1339,14 +1347,14 @@ v61 = {
       "selections": [
         (v6/*:: as any*/),
         (v3/*:: as any*/),
-        (v59/*:: as any*/)
+        (v60/*:: as any*/)
       ],
       "storageKey": null
     }
   ],
   "storageKey": null
 },
-v62 = {
+v63 = {
   "alias": null,
   "args": null,
   "concreteType": "Tag",
@@ -1359,7 +1367,7 @@ v62 = {
   ],
   "storageKey": null
 },
-v63 = {
+v64 = {
   "alias": null,
   "args": null,
   "concreteType": "RecordingFile",
@@ -1382,7 +1390,7 @@ v63 = {
       "name": "size",
       "storageKey": null
     },
-    (v43/*:: as any*/),
+    (v44/*:: as any*/),
     {
       "alias": null,
       "args": null,
@@ -1529,9 +1537,9 @@ return {
               (v40/*:: as any*/),
               (v41/*:: as any*/),
               (v42/*:: as any*/),
-              (v44/*:: as any*/),
+              (v43/*:: as any*/),
               (v45/*:: as any*/),
-              (v47/*:: as any*/),
+              (v46/*:: as any*/),
               (v48/*:: as any*/),
               (v49/*:: as any*/),
               (v50/*:: as any*/),
@@ -1543,10 +1551,11 @@ return {
               (v56/*:: as any*/),
               (v57/*:: as any*/),
               (v58/*:: as any*/),
-              (v60/*:: as any*/),
+              (v59/*:: as any*/),
               (v61/*:: as any*/),
               (v62/*:: as any*/),
-              (v63/*:: as any*/)
+              (v63/*:: as any*/),
+              (v64/*:: as any*/)
             ],
             "type": "Recording",
             "abstractKey": null
@@ -1630,9 +1639,9 @@ return {
               (v40/*:: as any*/),
               (v41/*:: as any*/),
               (v42/*:: as any*/),
-              (v44/*:: as any*/),
+              (v43/*:: as any*/),
               (v45/*:: as any*/),
-              (v47/*:: as any*/),
+              (v46/*:: as any*/),
               (v48/*:: as any*/),
               (v49/*:: as any*/),
               (v50/*:: as any*/),
@@ -1644,10 +1653,11 @@ return {
               (v56/*:: as any*/),
               (v57/*:: as any*/),
               (v58/*:: as any*/),
-              (v60/*:: as any*/),
+              (v59/*:: as any*/),
               (v61/*:: as any*/),
               (v62/*:: as any*/),
-              (v63/*:: as any*/)
+              (v63/*:: as any*/),
+              (v64/*:: as any*/)
             ],
             "type": "Recording",
             "abstractKey": null
@@ -1658,7 +1668,7 @@ return {
     ]
   },
   "params": {
-    "id": "54db91daa1f51dafa9746c8fc31081b854eebf464cc3b08bb140b3baa94b1960",
+    "id": "ab83a72838aaa80aa02c2a711d98e542bc7aecf8eb465581fae92fba791335d8",
     "metadata": {},
     "name": "RecordingIdQuery",
     "operationKind": "query",
@@ -1667,6 +1677,6 @@ return {
 };
 })();
 
-(node as any).hash = "b880ae67bbfc022f5cc85cf35ebe1aff";
+(node as any).hash = "9c97676fa03c0c21c1571ff9d2ddcfb8";
 
 export default node;

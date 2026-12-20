@@ -113,6 +113,7 @@ const query = graphql`
           errors
           scrambled
           scrambleWarning
+          replacedProgramName
           cmDetectionNote
           cmVideoMissingSeconds
           recordedFrom

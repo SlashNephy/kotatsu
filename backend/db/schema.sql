@@ -810,6 +810,9 @@ CREATE TABLE reservations (
   end_at timestamptz NOT NULL,
   -- 番組情報のコピー。時刻予約では、ユーザーが付けた名前だけを持つ。
   name text NOT NULL,
+  -- 予約を作ったときの番組名 (#2908)。予約の追従で name が変わっても書き換えない。録り終えたときの番組名と比較し、
+  -- 番組が別の番組に差し替わって、本来の番組が録画されなかったことを見分けるのに使う。時刻予約と、足す前に作った予約は NULL。
+  reserved_name text,
   description text NOT NULL,
   extended jsonb NOT NULL,
   genres jsonb NOT NULL,
@@ -1016,6 +1019,9 @@ CREATE TABLE recordings (
   event_id bigint,
   -- 番組情報。録画を始めたときの予約からコピーし、放送後に確定したものに置き換える。
   name text NOT NULL,
+  -- 録画を始めたときの予約の reserved_name (#2908)。録り終えたときの name と違えば、本来の番組が録画されなかったとみなす。
+  -- 時刻予約の録画、取り込んだ録画、足す前の録画は NULL。
+  reserved_name text,
   description text NOT NULL,
   -- 番組の詳細 (見出しから本文への対応の JSON)。番組情報と同じく、予約からコピーし、確定したものに置き換える (#1646)。
   -- カラムを足す前の録画は、予約が残っていれば予約からコピーする。

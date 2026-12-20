@@ -15,14 +15,14 @@ import (
 
 const insertRelayedReservation = `-- name: InsertRelayedReservation :one
 INSERT INTO reservations (
-  id, kind, service_id, event_id, start_at, end_at, name, description, extended, genres,
+  id, kind, service_id, event_id, start_at, end_at, name, reserved_name, description, extended, genres,
   enabled, follow_event_relay, settings, created_at, created_by, updated_at, updated_by, relayed_from
 )
 SELECT $1, 'program', p.service_id, p.event_id, p.start_at,
   CASE WHEN p.end_undecided OR p.end_at <= p.start_at
     THEN p.start_at + make_interval(secs => $2::double precision)
     ELSE p.end_at END,
-  p.name, p.description, p.extended, p.genres,
+  p.name, p.name, p.description, p.extended, p.genres,
   true, true, $3, $4, NULL, $4, NULL, $5
 FROM programs p
 WHERE p.service_id = $6 AND p.event_id = $7

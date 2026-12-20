@@ -142,7 +142,7 @@ func (q *Queries) GetProgramForReservation(ctx context.Context, arg GetProgramFo
 }
 
 const getReservation = `-- name: GetReservation :one
-SELECT id, kind, service_id, event_id, start_at, end_at, name, description, extended, genres, enabled, follow_event_relay, settings, created_at, created_by, updated_at, updated_by, assignment_state, assigned_tuner, planned_start_at, planned_end_at, assignment_peers, relayed_from, disabled_reason, disabled_service_id, episode_recheck_waived FROM reservations WHERE id = $1
+SELECT id, kind, service_id, event_id, start_at, end_at, name, reserved_name, description, extended, genres, enabled, follow_event_relay, settings, created_at, created_by, updated_at, updated_by, assignment_state, assigned_tuner, planned_start_at, planned_end_at, assignment_peers, relayed_from, disabled_reason, disabled_service_id, episode_recheck_waived FROM reservations WHERE id = $1
 `
 
 func (q *Queries) GetReservation(ctx context.Context, id uuid.UUID) (Reservation, error) {
@@ -156,6 +156,7 @@ func (q *Queries) GetReservation(ctx context.Context, id uuid.UUID) (Reservation
 		&i.StartAt,
 		&i.EndAt,
 		&i.Name,
+		&i.ReservedName,
 		&i.Description,
 		&i.Extended,
 		&i.Genres,
@@ -180,7 +181,7 @@ func (q *Queries) GetReservation(ctx context.Context, id uuid.UUID) (Reservation
 }
 
 const getReservationByProgram = `-- name: GetReservationByProgram :one
-SELECT id, kind, service_id, event_id, start_at, end_at, name, description, extended, genres, enabled, follow_event_relay, settings, created_at, created_by, updated_at, updated_by, assignment_state, assigned_tuner, planned_start_at, planned_end_at, assignment_peers, relayed_from, disabled_reason, disabled_service_id, episode_recheck_waived FROM reservations WHERE service_id = $1 AND event_id = $2
+SELECT id, kind, service_id, event_id, start_at, end_at, name, reserved_name, description, extended, genres, enabled, follow_event_relay, settings, created_at, created_by, updated_at, updated_by, assignment_state, assigned_tuner, planned_start_at, planned_end_at, assignment_peers, relayed_from, disabled_reason, disabled_service_id, episode_recheck_waived FROM reservations WHERE service_id = $1 AND event_id = $2
 `
 
 type GetReservationByProgramParams struct {
@@ -199,6 +200,7 @@ func (q *Queries) GetReservationByProgram(ctx context.Context, arg GetReservatio
 		&i.StartAt,
 		&i.EndAt,
 		&i.Name,
+		&i.ReservedName,
 		&i.Description,
 		&i.Extended,
 		&i.Genres,
@@ -224,11 +226,11 @@ func (q *Queries) GetReservationByProgram(ctx context.Context, arg GetReservatio
 
 const insertProgramReservation = `-- name: InsertProgramReservation :one
 INSERT INTO reservations (
-  id, kind, service_id, event_id, start_at, end_at, name, description, extended, genres,
+  id, kind, service_id, event_id, start_at, end_at, name, reserved_name, description, extended, genres,
   enabled, follow_event_relay, settings, created_at, created_by, updated_at, updated_by
 )
 VALUES (
-  $1, 'program', $2, $3, $4, $5, $6, $7, $8, $9,
+  $1, 'program', $2, $3, $4, $5, $6, $6, $7, $8, $9,
   true, $10, $11, $12, $13, $12, $13
 )
 ON CONFLICT (service_id, event_id) WHERE event_id IS NOT NULL DO NOTHING
@@ -275,10 +277,10 @@ func (q *Queries) InsertProgramReservation(ctx context.Context, arg InsertProgra
 
 const insertRuleReservation = `-- name: InsertRuleReservation :one
 INSERT INTO reservations (
-  id, kind, service_id, event_id, start_at, end_at, name, description, extended, genres,
+  id, kind, service_id, event_id, start_at, end_at, name, reserved_name, description, extended, genres,
   enabled, follow_event_relay, settings, created_at, created_by, updated_at, updated_by
 )
-SELECT $1, 'rule', p.service_id, p.event_id, p.start_at, p.end_at, p.name, p.description, p.extended, p.genres,
+SELECT $1, 'rule', p.service_id, p.event_id, p.start_at, p.end_at, p.name, p.name, p.description, p.extended, p.genres,
   true, $2, '{}', $3, NULL, $3, NULL
 FROM programs p
 WHERE p.service_id = $4 AND p.event_id = $5
@@ -386,7 +388,7 @@ func (q *Queries) ListReservationRules(ctx context.Context, reservationIds []uui
 }
 
 const listReservations = `-- name: ListReservations :many
-SELECT id, kind, service_id, event_id, start_at, end_at, name, description, extended, genres, enabled, follow_event_relay, settings, created_at, created_by, updated_at, updated_by, assignment_state, assigned_tuner, planned_start_at, planned_end_at, assignment_peers, relayed_from, disabled_reason, disabled_service_id, episode_recheck_waived FROM reservations
+SELECT id, kind, service_id, event_id, start_at, end_at, name, reserved_name, description, extended, genres, enabled, follow_event_relay, settings, created_at, created_by, updated_at, updated_by, assignment_state, assigned_tuner, planned_start_at, planned_end_at, assignment_peers, relayed_from, disabled_reason, disabled_service_id, episode_recheck_waived FROM reservations
 WHERE end_at > $1 AND start_at < $2
   AND (cardinality($3::text[]) = 0 OR assignment_state = ANY($3::text[]))
   AND (cardinality($4::text[]) = 0 OR kind = ANY($4::text[]))
@@ -441,6 +443,7 @@ func (q *Queries) ListReservations(ctx context.Context, arg ListReservationsPara
 			&i.StartAt,
 			&i.EndAt,
 			&i.Name,
+			&i.ReservedName,
 			&i.Description,
 			&i.Extended,
 			&i.Genres,
@@ -472,7 +475,7 @@ func (q *Queries) ListReservations(ctx context.Context, arg ListReservationsPara
 }
 
 const listReservationsByIDs = `-- name: ListReservationsByIDs :many
-SELECT id, kind, service_id, event_id, start_at, end_at, name, description, extended, genres, enabled, follow_event_relay, settings, created_at, created_by, updated_at, updated_by, assignment_state, assigned_tuner, planned_start_at, planned_end_at, assignment_peers, relayed_from, disabled_reason, disabled_service_id, episode_recheck_waived FROM reservations WHERE id = ANY($1::uuid[])
+SELECT id, kind, service_id, event_id, start_at, end_at, name, reserved_name, description, extended, genres, enabled, follow_event_relay, settings, created_at, created_by, updated_at, updated_by, assignment_state, assigned_tuner, planned_start_at, planned_end_at, assignment_peers, relayed_from, disabled_reason, disabled_service_id, episode_recheck_waived FROM reservations WHERE id = ANY($1::uuid[])
 `
 
 func (q *Queries) ListReservationsByIDs(ctx context.Context, ids []uuid.UUID) ([]Reservation, error) {
@@ -492,6 +495,7 @@ func (q *Queries) ListReservationsByIDs(ctx context.Context, ids []uuid.UUID) ([
 			&i.StartAt,
 			&i.EndAt,
 			&i.Name,
+			&i.ReservedName,
 			&i.Description,
 			&i.Extended,
 			&i.Genres,
@@ -523,7 +527,7 @@ func (q *Queries) ListReservationsByIDs(ctx context.Context, ids []uuid.UUID) ([
 }
 
 const listReservationsByPrograms = `-- name: ListReservationsByPrograms :many
-SELECT id, kind, service_id, event_id, start_at, end_at, name, description, extended, genres, enabled, follow_event_relay, settings, created_at, created_by, updated_at, updated_by, assignment_state, assigned_tuner, planned_start_at, planned_end_at, assignment_peers, relayed_from, disabled_reason, disabled_service_id, episode_recheck_waived FROM reservations
+SELECT id, kind, service_id, event_id, start_at, end_at, name, reserved_name, description, extended, genres, enabled, follow_event_relay, settings, created_at, created_by, updated_at, updated_by, assignment_state, assigned_tuner, planned_start_at, planned_end_at, assignment_peers, relayed_from, disabled_reason, disabled_service_id, episode_recheck_waived FROM reservations
 WHERE (service_id, event_id) IN (SELECT unnest($1::bigint[]), unnest($2::bigint[]))
 `
 
@@ -550,6 +554,7 @@ func (q *Queries) ListReservationsByPrograms(ctx context.Context, arg ListReserv
 			&i.StartAt,
 			&i.EndAt,
 			&i.Name,
+			&i.ReservedName,
 			&i.Description,
 			&i.Extended,
 			&i.Genres,

@@ -788,6 +788,7 @@ type Recording struct {
 	ServiceID             int64
 	EventID               *int64
 	Name                  string
+	ReservedName          *string
 	Description           string
 	Extended              []byte
 	NameNormalized        *string
@@ -995,6 +996,7 @@ type Reservation struct {
 	StartAt              time.Time
 	EndAt                time.Time
 	Name                 string
+	ReservedName         *string
 	Description          string
 	Extended             []byte
 	Genres               []byte
