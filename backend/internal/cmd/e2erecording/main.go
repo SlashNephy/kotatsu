@@ -598,8 +598,11 @@ func replacedProgram(ctx context.Context, s *stack) error {
 	if err != nil {
 		return fmt.Errorf("failed to read the completion notification: %w", err)
 	}
-	if replaced == nil || *replaced != reservedName {
-		return fmt.Errorf("the completion notification says the replaced program is %v; want %q", replaced, reservedName)
+	if replaced == nil {
+		return fmt.Errorf("the completion notification does not say the replaced program; want %q", reservedName)
+	}
+	if *replaced != reservedName {
+		return fmt.Errorf("the completion notification says the replaced program is %q; want %q", *replaced, reservedName)
 	}
 
 	return nil
