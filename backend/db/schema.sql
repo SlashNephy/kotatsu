@@ -1273,7 +1273,8 @@ CREATE INDEX recording_arib_captions_search_grams_idx ON recording_arib_captions
 
 -- 置き換える文字を引けなかった字幕と文字スーパーの外字 (設計書 7.4、#2926)。管理者が /admin/captions でまとめて登録できるよう、
 -- 字幕の文の取り出しと、視聴の画面が送ったものを集める。外字は画像の MD5 で見分ける。誰の画面で出たかは持たない。
--- 登録した外字の行は、登録したときに消す。最後に出た日時の新しいものから 2,000 件までにする。
+-- 登録した外字の行は、登録したときに消す。録画で見つけたものと、画面で出ただけのもののそれぞれで、最後に出た日時の新しいものから
+-- 2,000 件までにする。画面から多く送られても、録画で見つけた外字を押し出さないためである。
 CREATE TABLE unknown_drcs (
   md5 text PRIMARY KEY CHECK (md5 ~ '^[0-9a-f]{32}$'),
   width smallint NOT NULL,
