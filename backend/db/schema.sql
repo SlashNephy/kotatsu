@@ -1475,7 +1475,15 @@ CREATE TABLE captures (
   -- 録画で撮ったときの録画。録画を消してもキャプチャは残すので、NULL にする。ライブとタイムシフトで撮ったものも NULL。
   recording_id uuid REFERENCES recordings (id) ON DELETE SET NULL,
   -- 録画で撮ったときの、録画の始まりからの再生位置 (ミリ秒)。撮った場面から再生するのに使う。
+  -- ライブラリのファイルで撮ったときは、ファイルの再生の 0 秒からの位置 (#2931)。
   position_ms bigint CHECK (position_ms >= 0),
+  -- ライブラリのファイルで撮ったときの、ライブラリの名前、ライブラリの中のパス、撮ったときのファイルの ID (#2931、設計書 5.8)。
+  -- ファイルの ID は大きさと更新日時から作るので、ファイルを書き換えたら変わる。変わっていたら、撮った場面へのリンクを出さない。
+  -- 録画やライブで撮ったものは、どれも NULL。
+  library_name text,
+  library_path text,
+  library_file_id text,
+  CHECK ((library_name IS NULL) = (library_path IS NULL) AND (library_name IS NULL) = (library_file_id IS NULL)),
   service_name text NOT NULL,
   -- 番組名。番組が分からなければ NULL。
   program_name text,

@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/query"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
@@ -54,6 +55,8 @@ type Metadata struct {
 	// RecordingID は、録画で撮ったときの録画の ID (GraphQL の ID)。Position は、そのときの録画の始まりからの再生位置 (秒)。
 	RecordingID *string  `json:"recordingId"`
 	Position    *float64 `json:"position"`
+	// LibraryFile は、ライブラリのファイルで撮ったときのファイル (GraphQL の ID、#2931)。Position は、ファイルの再生の 0 秒からの位置。
+	LibraryFile *string `json:"libraryFile"`
 	// BroadcastAt は、撮った場面の放送時刻。TakenAt は、撮った時刻 (端末の時計)。どちらも RFC 3339。
 	BroadcastAt time.Time `json:"broadcastAt"`
 	TakenAt     time.Time `json:"takenAt"`
@@ -201,6 +204,7 @@ func uploadOf(metadata *Metadata, image []byte) (*capture.Upload, error) {
 		Caption:     metadata.Caption,
 		RecordingID: nil,
 		Position:    nil,
+		LibraryFile: nil,
 		BroadcastAt: metadata.BroadcastAt,
 		TakenAt:     metadata.TakenAt,
 		Image:       image,
@@ -211,6 +215,13 @@ func uploadOf(metadata *Metadata, image []byte) (*capture.Upload, error) {
 			return nil, errInvalidRecordingID
 		}
 		upload.RecordingID = &recordingID
+	}
+	if metadata.LibraryFile != nil {
+		fileID, ref, err := graph.ParseLibraryFileID(*metadata.LibraryFile)
+		if err != nil {
+			return nil, err
+		}
+		upload.LibraryFile = &domain.CaptureLibraryFile{Library: ref.Library, Path: ref.Path, FileID: fileID}
 	}
 	if metadata.Position != nil {
 		upload.Position = new(time.Duration(*metadata.Position * float64(time.Second)))

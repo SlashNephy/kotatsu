@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 	"uuid"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/query"
 	"github.com/SlashNephy/kotatsu/internal/usecase/capture"
+	"github.com/SlashNephy/kotatsu/internal/usecase/filelib"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
 
@@ -30,6 +32,25 @@ func CaptureID(captureID uuid.UUID) string {
 func ParseRecordingID(globalID string) (uuid.UUID, error) {
 	return parseTypedID(globalID, recordingType, "invalid recording ID")
 }
+
+// ParseLibraryFileID は、ライブラリのファイルのグローバル ID を、ファイルの ID とライブラリのファイルの参照にする (#2931)。
+// キャプチャを残すとき (captureapi) に、撮ったファイルを読むのに使う。
+func ParseLibraryFileID(globalID string) (string, filelib.Ref, error) {
+	typeName, raw, err := ParseGlobalID(globalID)
+	if err != nil || typeName != libraryFileType {
+		return "", filelib.Ref{}, errInvalidLibraryFileID
+	}
+	fileID, encoded, _ := strings.Cut(raw, libraryFileIDSeparator)
+	ref, ok := filelib.DecodeRef(encoded)
+	if !ok || fileID == "" {
+		return "", filelib.Ref{}, errInvalidLibraryFileID
+	}
+
+	return fileID, ref, nil
+}
+
+// errInvalidLibraryFileID は、ライブラリのファイルのグローバル ID として読めないことを表す。
+var errInvalidLibraryFileID = errors.New("invalid library file ID")
 
 // captureCursor は、キャプチャのページを送るカーソル。最後に返したキャプチャを残した日時と ID。
 type captureCursor struct {
@@ -122,6 +143,10 @@ func captureOf(c *domain.Capture) *model.Capture {
 	if c.Position != nil {
 		position = new(c.Position.Seconds())
 	}
+	var libraryFile *model.CaptureLibraryFile
+	if f := c.LibraryFile; f != nil {
+		libraryFile = &model.CaptureLibraryFile{Library: f.Library, Path: f.Path, FileID: f.FileID}
+	}
 
 	return &model.Capture{
 		ID:          CaptureID(c.ID),
@@ -131,10 +156,26 @@ func captureOf(c *domain.Capture) *model.Capture {
 		Caption:     c.Caption,
 		RecordingID: recordingID,
 		Position:    position,
+		LibraryFile: libraryFile,
 		BroadcastAt: c.BroadcastAt,
 		TakenAt:     c.TakenAt,
 		Size:        c.Size,
 	}
+}
+
+// captureLibraryFileCurrent は、キャプチャを撮ったライブラリのファイルを、今も同じファイルとして再生できるかを返す (#2931)。
+// ファイルの大きさと更新日時だけを読み、ファイルを開いてインデックスを作り始めることはしない (Identify)。
+// ライブラリを読めない、ファイルがない、書き換えたなど、どれも撮った場面へは移れないので、エラーにせず false を返す。
+func (r *Resolver) captureLibraryFileCurrent(ctx context.Context, file *model.CaptureLibraryFile) bool {
+	if r.librarySource == nil {
+		return false
+	}
+	fileID, err := r.librarySource.Identify(ctx, filelib.Ref{Library: file.Library, Path: file.Path})
+	if err != nil {
+		return false
+	}
+
+	return fileID == file.FileID
 }
 
 // captureUsage は、ユーザー user が残したキャプチャの使用量を返す (#2826)。キャプチャは撮ったユーザーだけのものなので、

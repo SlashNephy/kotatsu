@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -107,18 +108,30 @@ func (f *fixture) files(t *testing.T) []string {
 }
 
 // TestSave は、画像をデータディレクトリの「captures/ユーザーの ID/キャプチャの ID.png」に書き、撮った場面の情報を残すことを確認する。
+// testLibrary と testFileID は、テストでキャプチャを撮ったことにするライブラリの名前と、ファイルの ID。
+const (
+	testLibrary = "anime"
+	testFileID  = "abc"
+)
+
 func TestSave(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name        string
 		recordingID func(f *fixture) *uuid.UUID
+		// libraryFile は、ライブラリのファイルで撮ったときのファイル (#2931)。
+		libraryFile *domain.CaptureLibraryFile
 		// wantRecording は、残したキャプチャが、録画と再生位置を持つかどうか。
 		wantRecording bool
 	}{
 		{name: "ライブで撮ったもの", recordingID: func(*fixture) *uuid.UUID { return nil }, wantRecording: false},
 		{name: "録画で撮ったもの", recordingID: func(f *fixture) *uuid.UUID { return &f.recordingID }, wantRecording: true},
 		{name: "撮った後に消された録画", recordingID: func(*fixture) *uuid.UUID { return new(id.New()) }, wantRecording: false},
+		{
+			name: "ライブラリのファイルで撮ったもの", recordingID: func(*fixture) *uuid.UUID { return nil },
+			libraryFile: &domain.CaptureLibraryFile{Library: testLibrary, Path: "show/ep1.ts", FileID: testFileID},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -127,7 +140,8 @@ func TestSave(t *testing.T) {
 			f := newFixture(t)
 			upload := f.upload()
 			upload.RecordingID = tt.recordingID(f)
-			if upload.RecordingID != nil {
+			upload.LibraryFile = tt.libraryFile
+			if upload.RecordingID != nil || upload.LibraryFile != nil {
 				upload.Position = new(90 * time.Second)
 			}
 			saved, err := f.captures.Save(t.Context(), f.pool, f.users["alice"], upload)
@@ -146,10 +160,16 @@ func TestSave(t *testing.T) {
 			assert.Equal(t, new("こんにちは"), got.Caption)
 			assert.Equal(t, int64(len(pngImage)), got.Size)
 			assert.True(t, upload.BroadcastAt.Equal(got.BroadcastAt))
-			if tt.wantRecording {
+			assert.Equal(t, tt.libraryFile, got.LibraryFile)
+			switch {
+			case tt.wantRecording:
 				assert.Equal(t, &f.recordingID, got.RecordingID)
 				assert.Equal(t, new(90*time.Second), got.Position)
-			} else {
+			case tt.libraryFile != nil:
+				// ライブラリのファイルの位置は、録画がなくても残す。
+				assert.Nil(t, got.RecordingID)
+				assert.Equal(t, new(90*time.Second), got.Position)
+			default:
 				assert.Nil(t, got.RecordingID)
 				assert.Nil(t, got.Position)
 			}
@@ -168,6 +188,20 @@ func TestSaveRejects(t *testing.T) {
 	}{
 		{name: "PNG でない画像", modify: func(_ *fixture, u *capture.Upload) { u.Image = []byte("GIF89a....") }, want: capture.ErrInvalidImage},
 		{name: "空の画像", modify: func(_ *fixture, u *capture.Upload) { u.Image = []byte{} }, want: capture.ErrInvalidImage},
+		{
+			name: "パスのないライブラリのファイル",
+			modify: func(_ *fixture, u *capture.Upload) {
+				u.LibraryFile = &domain.CaptureLibraryFile{Library: testLibrary, Path: "", FileID: testFileID}
+			},
+			want: capture.ErrInvalidMetadata,
+		},
+		{
+			name: "長すぎるライブラリのパス",
+			modify: func(_ *fixture, u *capture.Upload) {
+				u.LibraryFile = &domain.CaptureLibraryFile{Library: testLibrary, Path: strings.Repeat("a", 4097), FileID: testFileID}
+			},
+			want: capture.ErrInvalidMetadata,
+		},
 		{
 			name: "大きすぎる画像",
 			modify: func(_ *fixture, u *capture.Upload) {

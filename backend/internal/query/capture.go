@@ -68,11 +68,17 @@ func CaptureFromRow(row *sqlc.Capture) *domain.Capture {
 		position = new(time.Duration(*row.PositionMs) * time.Millisecond)
 	}
 
+	var libraryFile *domain.CaptureLibraryFile
+	if row.LibraryName != nil && row.LibraryPath != nil && row.LibraryFileID != nil {
+		libraryFile = &domain.CaptureLibraryFile{Library: *row.LibraryName, Path: *row.LibraryPath, FileID: *row.LibraryFileID}
+	}
+
 	return &domain.Capture{
 		ID:          row.ID,
 		UserID:      row.UserID,
 		RecordingID: row.RecordingID,
 		Position:    position,
+		LibraryFile: libraryFile,
 		ServiceName: row.ServiceName,
 		ProgramName: row.ProgramName,
 		Caption:     row.Caption,

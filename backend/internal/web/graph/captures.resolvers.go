@@ -3,8 +3,14 @@ package graph
 import (
 	"context"
 
+	"github.com/SlashNephy/kotatsu/internal/web/graph/generated"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
+
+// Current is the resolver for the current field.
+func (r *captureLibraryFileResolver) Current(ctx context.Context, obj *model.CaptureLibraryFile) (bool, error) {
+	return r.captureLibraryFileCurrent(ctx, obj), nil
+}
 
 // DeleteCapture is the resolver for the deleteCapture field.
 func (r *mutationResolver) DeleteCapture(ctx context.Context, id string) (string, error) {
@@ -25,3 +31,10 @@ func (r *queryResolver) CapturesAvailable(ctx context.Context) (bool, error) {
 func (r *userResolver) CaptureUsage(ctx context.Context, obj *model.User) (*model.CaptureUsage, error) {
 	return r.captureUsage(ctx, obj)
 }
+
+// CaptureLibraryFile returns generated.CaptureLibraryFileResolver implementation.
+func (r *Resolver) CaptureLibraryFile() generated.CaptureLibraryFileResolver {
+	return &captureLibraryFileResolver{r}
+}
+
+type captureLibraryFileResolver struct{ *Resolver }

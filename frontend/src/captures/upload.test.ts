@@ -22,12 +22,17 @@ describe('captureMetadata', () => {
     {
       name: 'ライブでは、録画と再生位置を送らない',
       info: { ...live, position: 12 },
-      want: { recordingId: null, position: null },
+      want: { recordingId: null, libraryFile: null, position: null },
     },
     {
       name: '録画では、録画と再生位置を送る',
       info: { ...live, recordingId: 'UmVjb3JkaW5nOjE', position: 12.5 },
-      want: { recordingId: 'UmVjb3JkaW5nOjE', position: 12.5 },
+      want: { recordingId: 'UmVjb3JkaW5nOjE', libraryFile: null, position: 12.5 },
+    },
+    {
+      name: 'ライブラリのファイルでは、ファイルと再生位置を送る (#2931)',
+      info: { ...live, libraryFile: 'TGlicmFyeUZpbGU6MQ', position: 30 },
+      want: { recordingId: null, libraryFile: 'TGlicmFyeUZpbGU6MQ', position: 30 },
     },
   ])('$name', ({ info, want }) => {
     expect(captureMetadata(info)).toEqual({
