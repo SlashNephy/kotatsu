@@ -14,7 +14,9 @@ type Recording struct {
 	ServiceID     int64
 	EventID       *int64
 	Name          string
-	Description   string
+	// ReservedName は、録画を始めたときの予約の、予約を作ったときの番組名 (#2908)。分からなければ nil。
+	ReservedName *string
+	Description  string
 	// Extended は、番組の詳細を、番組表の JSON (見出しから本文への対応) のまま持つ (#1646)。
 	Extended []byte
 	// NameNormalized と DescriptionNormalized は、NFKC で正規化した番組名と概要 (設計書 3.5)。録画の検索に使う。

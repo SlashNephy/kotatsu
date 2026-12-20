@@ -3,9 +3,11 @@
 -- 番組の音声の構成と映像の解像度は、始めたときの番組からコピーする。続けるときは、最初にコピーしたものを残す。
 -- ジャンルと、一致したルール (最も古いもの) とその名前も、予約からコピーする。予約やルールを消しても、録画を絞れるようにする (#468)。
 -- 番組の詳細も予約からコピーする。予約を消しても、録画の画面で番組の詳細を出せるようにする (#1646)。
+-- 予約を作ったときの番組名 (reserved_name) もコピーし、録り終えたときに、本来の番組が録画されたかを見分ける (#2908)。
 -- recorded_from は、録画ファイルに書き始める時刻。チューニングのために早く開いたストリームは、予定の開始まで破棄するので (#847)、now より後になることがある。
 INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, name_normalized, description_normalized,
-  start_at, end_at, state, failure_reason, protected, drops, errors, scrambled, audios, video_resolution, genres, extended, rule_id, rule_name, recorded_from, recorded_until, created_at, updated_at)
+  start_at, end_at, state, failure_reason, protected, drops, errors, scrambled, audios, video_resolution, genres, extended, rule_id, rule_name, recorded_from, recorded_until, created_at, updated_at,
+  reserved_name)
 SELECT @id, @reservation_id, @service_id, @event_id, @name, @description, @name_normalized, @description_normalized,
   @start_at, @end_at, 'recording', NULL,
   false, 0, 0, 0,
@@ -14,7 +16,8 @@ SELECT @id, @reservation_id, @service_id, @event_id, @name, @description, @name_
   COALESCE((SELECT r.genres FROM reservations r WHERE r.id = @reservation_id), '[]'::jsonb),
   COALESCE((SELECT r.extended FROM reservations r WHERE r.id = @reservation_id), '{}'::jsonb),
   m.id, m.name,
-  @recorded_from, NULL, @now, @now
+  @recorded_from, NULL, @now, @now,
+  (SELECT r.reserved_name FROM reservations r WHERE r.id = @reservation_id)
 FROM (SELECT 1) AS one
 LEFT JOIN LATERAL (
   SELECT ru.id, ru.name FROM reservation_rules rr JOIN rules ru ON ru.id = rr.rule_id

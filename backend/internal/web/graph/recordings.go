@@ -23,6 +23,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/autocaption"
 	"github.com/SlashNephy/kotatsu/internal/usecase/cmdetect"
 	"github.com/SlashNephy/kotatsu/internal/usecase/library"
+	"github.com/SlashNephy/kotatsu/internal/usecase/rule"
 	"github.com/SlashNephy/kotatsu/internal/usecase/thumbnail"
 	"github.com/SlashNephy/kotatsu/internal/usecase/tvtplay"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
@@ -460,7 +461,8 @@ func recordingModel(row *domain.Recording) (*model.Recording, error) {
 		Audios: audios, Genres: genres, RuleName: row.RuleName, RuleKey: row.RuleID, ImageSegmentID: uuid.Nil(),
 		ProgramLost: row.ProgramLost, RecordedFrom: row.RecordedFrom, RecordedUntil: row.RecordedUntil,
 		BroadcastStartedAt: row.BroadcastStartedAt, BroadcastEndedAt: row.BroadcastEndedAt, NotBroadcast: row.NotBroadcast,
-		Tags: []*model.Tag{}, Files: []*model.RecordingFile{}, WatchPositionMs: nil, Watched: false, ThumbnailURL: nil, PreviewURL: nil,
+		ReplacedProgramName: rule.ReplacedProgramName(row.ReservedName, row.Name, row.NotBroadcast),
+		Tags:                []*model.Tag{}, Files: []*model.RecordingFile{}, WatchPositionMs: nil, Watched: false, ThumbnailURL: nil, PreviewURL: nil,
 		StreamURL:                "/internal/streams/recordings/" + row.ID.String(),
 		JikkyoCommentsURL:        "/internal/media/recordings/" + row.ID.String() + "/" + jikkyoapi.CommentsFileName,
 		JikkyoOtherCommentsURL:   "/internal/media/recordings/" + row.ID.String() + "/" + jikkyoapi.OtherCommentsFileName,

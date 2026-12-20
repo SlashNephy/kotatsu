@@ -36,6 +36,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/lineup"
 	"github.com/SlashNephy/kotatsu/internal/usecase/notification"
 	"github.com/SlashNephy/kotatsu/internal/usecase/reserve"
+	"github.com/SlashNephy/kotatsu/internal/usecase/rule"
 	"github.com/SlashNephy/kotatsu/internal/usecase/scramble"
 	"github.com/SlashNephy/kotatsu/internal/usecase/segjoin"
 	"github.com/SlashNephy/kotatsu/internal/usecase/servicelogo"
@@ -2304,6 +2305,10 @@ func (r *Recorder) complete(
 		// 空なら、見分けるときの全体の設定に従う (#1505)。
 		payload["cmDetector"] = settings.CMDetector
 		addNotBroadcast(ctx, q, &recording, payload)
+		// 予約した番組が別の番組に差し替わっていたら、本来の番組が録画されなかったことを、完了の通知でも伝える (#2908)。
+		if replaced := rule.ReplacedProgramName(recording.ReservedName, recording.Name, recording.NotBroadcast); replaced != nil {
+			payload["replacedProgramName"] = *replaced
+		}
 
 		return notification.EmitTo(ctx, tx, r.clock, domain.NotificationKindRecordingCompleted, payload, target.Audience)
 	})

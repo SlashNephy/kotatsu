@@ -40,6 +40,8 @@ export type RecordingCardData = {
   scrambled?: unknown;
   // scrambleWarning は、スクランブルされたまま録れたという警告のマーク (#1517)。
   scrambleWarning?: boolean | null;
+  // replacedProgramName は、予約した番組が別の番組に差し替わって録画されなかったときの、本来の番組名 (#2908)。あればマークを出す。
+  replacedProgramName?: string | null;
   // cmDetectionNote は、CM の見分けで、いつもの見分け方で決められなかった理由 (#1508)。あればマークを出す。
   cmDetectionNote?: string | null;
   // cmVideoMissingSeconds は、CM の見分けで計測した映像の欠けの長さの合計の秒 (#1508)。
@@ -205,6 +207,17 @@ export function RecordingCard({
                 <RecordingStateBadge state={recording.state} size="xs" />
               )}
             {recording.scrambleWarning === true && <ScrambleBadge size="xs" />}
+            {recording.replacedProgramName != null && (
+              <Tooltip
+                label={t('recordings.replacedProgram', { name: recording.replacedProgramName })}
+                multiline
+                maw={320}
+              >
+                <Badge size="xs" variant="light" color="amber">
+                  {t('recordings.replaced')}
+                </Badge>
+              </Tooltip>
+            )}
             {/* CM の見分けで、いつもの見分け方で決められなかったか、映像の欠けが長ければ、マークを出す (#1508)。 */}
             {recording.cmDetectionNote != null && recording.cmDetectionNote !== '' && (
               <Tooltip
