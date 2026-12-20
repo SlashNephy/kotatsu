@@ -95,7 +95,10 @@ export function periodOf<B extends LibraryBroadcast>(
 ): Period {
   const next = nextBroadcastOf(work, excludeReruns);
   const recent = recentBroadcastOf(work, excludeReruns);
-  const upcoming = next !== undefined && unwatched(next, work.progress) ? next : undefined;
+  // 話数のない放送 (特番など) もこれからの放送と始まった放送で同じく数える。
+  const upcoming = work.broadcasts.find(
+    (b) => (!excludeReruns || !b.rerun) && unwatched(b, work.progress),
+  );
   const fresh = work.recentBroadcasts.find(
     (b) => (!excludeReruns || !b.rerun) && unwatched(b, work.progress),
   );

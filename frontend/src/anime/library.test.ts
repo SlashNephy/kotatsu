@@ -112,6 +112,28 @@ describe('periodOf', () => {
       'today',
     ],
     [
+      '明日、見終えた話を遅れて放送し、次の話の放送は分からない',
+      [broadcast(jst(3, 23), 4)],
+      [],
+      false,
+      'later',
+    ],
+    [
+      '今夜、見終えた話を遅れて放送し、明日、特番を放送する',
+      [broadcast(jst(2, 23), 4), broadcast(jst(3, 23), null)],
+      [],
+      false,
+      'tomorrow',
+    ],
+    [
+      '今夜、特番を放送し、次の話は来週',
+      [broadcast(jst(2, 23), null), broadcast(jst(9, 23), 5)],
+      [],
+      false,
+      'today',
+    ],
+    ['今朝、見終えた最終話を放送した', [], [past(jst(2, 8), false, true, 4)], false, 'ended'],
+    [
       '今朝、見終えた話を遅れて放送し、昨日、見ていない話を放送した',
       [broadcast(jst(9, 23), 6)],
       [past(jst(2, 8), false, false, 4), past(jst(1, 23), false, false, 5)],
@@ -127,6 +149,20 @@ describe('periodOf', () => {
     ],
   ])('%s', (_, broadcasts, recentBroadcasts, excludeReruns, want) => {
     expect(periodOf({ progress: 4, broadcasts, recentBroadcasts }, now, excludeReruns)).toBe(want);
+  });
+
+  test('見終えた話数が分からなければ、話数のある放送も数える', () => {
+    expect(
+      periodOf(
+        {
+          progress: null,
+          broadcasts: [broadcast(jst(9, 23), 5)],
+          recentBroadcasts: [past(jst(2, 8), false, false, 4)],
+        },
+        now,
+        false,
+      ),
+    ).toBe('today');
   });
 });
 

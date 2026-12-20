@@ -61,7 +61,7 @@ type LibraryImage struct {
 	URL         string
 }
 
-// LibraryPastBroadcast は、作品の始まった放送。番組はアーカイブに移っていることがあるので、開始時刻とマークだけを持つ。
+// LibraryPastBroadcast は、作品の始まった放送。番組はアーカイブに移っていることがあるので、開始時刻と話数とマークだけを持つ。
 type LibraryPastBroadcast struct {
 	StartAt time.Time
 	// CountEnd は、放送の話数の範囲の終わり。話数のない放送 (特番など) なら nil。
@@ -348,7 +348,7 @@ func arrangeLibrary(
 		}
 	}
 	for _, work := range works {
-		slices.SortFunc(work.RecentBroadcasts, func(a, b *LibraryPastBroadcast) int { return b.StartAt.Compare(a.StartAt) })
+		slices.SortStableFunc(work.RecentBroadcasts, func(a, b *LibraryPastBroadcast) int { return b.StartAt.Compare(a.StartAt) })
 		work.NextBroadcast = nextBroadcast(work)
 	}
 	slices.SortStableFunc(works, func(a, b *LibraryWork) int {

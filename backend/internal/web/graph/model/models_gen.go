@@ -220,7 +220,7 @@ type AnimeLibraryEpisode struct {
 	Title *string `json:"title,omitempty"`
 }
 
-// 作品の始まった放送 (#1233)。番組は、放送が終わってしばらくするとアーカイブに移るので、開始時刻とマークだけを返す。
+// 作品の始まった放送 (#1233)。番組は、放送が終わってしばらくするとアーカイブに移るので、開始時刻と話数とマークだけを返す。
 type AnimeLibraryPastBroadcast struct {
 	StartAt time.Time `json:"startAt"`
 	// 話数の範囲の終わり。話数のない放送 (特番など) なら null。見終えた話の放送を、放送の時期のバッジから除くのに使う。

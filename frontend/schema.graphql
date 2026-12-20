@@ -385,7 +385,7 @@ type AnimeLibraryEpisode {
   title: String
 }
 """
-作品の始まった放送 (#1233)。番組は、放送が終わってしばらくするとアーカイブに移るので、開始時刻とマークだけを返す。
+作品の始まった放送 (#1233)。番組は、放送が終わってしばらくするとアーカイブに移るので、開始時刻と話数とマークだけを返す。
 """
 type AnimeLibraryPastBroadcast {
   startAt: Time!
