@@ -1,12 +1,15 @@
 -- name: InsertCapture :one
 -- キャプチャを記録する (設計書 7.5)。録画が見つからなければ (撮った後に消されたなど)、録画の参照と再生位置を NULL にする。
+-- ライブラリのファイルで撮ったときは、ライブラリの名前、パス、ファイルの ID と、ファイルの中の再生位置を残す (#2931)。
 INSERT INTO captures (
   id, user_id, recording_id, position_ms, service_name, program_name, service_name_normalized, program_name_normalized,
-  caption, caption_normalized, broadcast_at, taken_at, size, created_at
+  caption, caption_normalized, broadcast_at, taken_at, size, created_at, library_name, library_path, library_file_id
 )
-SELECT @id, @user_id, r.id, CASE WHEN r.id IS NULL THEN NULL ELSE sqlc.narg(position_ms)::bigint END,
+SELECT @id, @user_id, r.id,
+  CASE WHEN r.id IS NOT NULL OR sqlc.narg(library_file_id)::text IS NOT NULL THEN sqlc.narg(position_ms)::bigint END,
   @service_name, sqlc.narg(program_name), @service_name_normalized, @program_name_normalized,
-  sqlc.narg(caption), @caption_normalized, @broadcast_at, @taken_at, @size, @now
+  sqlc.narg(caption), @caption_normalized, @broadcast_at, @taken_at, @size, @now,
+  sqlc.narg(library_name)::text, sqlc.narg(library_path)::text, sqlc.narg(library_file_id)::text
 FROM (SELECT 1) AS one
 LEFT JOIN recordings r ON r.id = sqlc.narg(recording_id)::uuid
 RETURNING *;

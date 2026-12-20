@@ -376,6 +376,12 @@ models:
     fields:
       service:
         resolver: true
+  # 今も同じファイルかは、要るときにだけ、ファイルの情報を読んで決める (#2931)。
+  CaptureLibraryFile:
+    model: github.com/SlashNephy/kotatsu/internal/web/graph/model.CaptureLibraryFile
+    fields:
+      current:
+        resolver: true
   TimeshiftBuffer:
     model: github.com/SlashNephy/kotatsu/internal/web/graph/model.TimeshiftBuffer
   TimeshiftChannel:
