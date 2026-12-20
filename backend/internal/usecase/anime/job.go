@@ -2,6 +2,7 @@ package anime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -106,6 +107,8 @@ const (
 	MatchModeBroadcasts = "broadcasts"
 	// MatchModeImported は、EPGStation から取り込んだ録画を照合する。
 	MatchModeImported = "imported"
+	// MatchModeLibrary は、ライブラリのファイルの放送 (MatchArgs.Library) を照合する (#2930)。
+	MatchModeLibrary = "library"
 )
 
 const (
@@ -125,6 +128,8 @@ const (
 type MatchArgs struct {
 	// Mode は、照合の種類 (MatchModeChanges など)。
 	Mode string `json:"mode"`
+	// Library は、MatchModeLibrary で照合する、ライブラリのファイルの放送。
+	Library *LibraryBroadcast `json:"library,omitempty"`
 }
 
 var _ river.JobArgsWithInsertOpts = new(MatchArgs)
@@ -168,6 +173,11 @@ func (w *MatchWorker) Work(ctx context.Context, job *river.Job[MatchArgs]) error
 		result, err = w.matcher.MatchImported(ctx)
 	case MatchModeBroadcasts:
 		result, err = w.matcher.CollectBroadcasts(ctx)
+	case MatchModeLibrary:
+		if job.Args.Library == nil {
+			return river.JobCancel(errors.New("no library broadcast to match"))
+		}
+		result, err = w.matcher.MatchLibrary(ctx, job.Args.Library)
 	default:
 		return river.JobCancel(fmt.Errorf("unknown anime match mode %q", job.Args.Mode))
 	}
@@ -189,7 +199,7 @@ func MatchPeriodicJobs() []*river.PeriodicJob {
 		return river.NewPeriodicJob(
 			river.PeriodicInterval(interval),
 			func() (river.JobArgs, *river.InsertOpts) {
-				return MatchArgs{Mode: mode}, nil
+				return MatchArgs{Mode: mode, Library: nil}, nil
 			},
 			&river.PeriodicJobOpts{ID: "anime_match_" + mode, RunOnStart: true},
 		)
@@ -206,7 +216,7 @@ func MatchPeriodicJobs() []*river.PeriodicJob {
 
 // EnqueueMatchTx は、tx の中で、これから 1 週間の番組を照合し直すジョブを入れる。チャンネルの対応が変わったときに使う。
 func EnqueueMatchTx(ctx context.Context, tx pgx.Tx, inserter Inserter) error {
-	if _, err := inserter.InsertManyTx(ctx, tx, []river.InsertManyParams{{Args: MatchArgs{Mode: MatchModeHorizon}, InsertOpts: nil}}); err != nil {
+	if _, err := inserter.InsertManyTx(ctx, tx, []river.InsertManyParams{{Args: MatchArgs{Mode: MatchModeHorizon, Library: nil}, InsertOpts: nil}}); err != nil {
 		return fmt.Errorf("failed to enqueue the anime match: %w", err)
 	}
 

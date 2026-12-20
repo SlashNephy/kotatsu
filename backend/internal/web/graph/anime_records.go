@@ -8,9 +8,12 @@ import (
 	"unicode/utf8"
 	"uuid"
 
+	"github.com/SlashNephy/kotatsu/internal/infra/medialib"
 	"github.com/SlashNephy/kotatsu/internal/lib/clientinfo"
 	"github.com/SlashNephy/kotatsu/internal/lib/secretbox"
+	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
 	"github.com/SlashNephy/kotatsu/internal/usecase/animerecord"
+	"github.com/SlashNephy/kotatsu/internal/usecase/filelib"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
 
@@ -107,25 +110,63 @@ func (r *Resolver) animeRecordSettings(ctx context.Context, userID uuid.UUID) (*
 	}, nil
 }
 
-// toPlaybackTarget は、プレイヤーの報告の対象を、usecase の形にする。サービスか録画の、どちらか 1 つだけを受け付ける。
-func toPlaybackTarget(serviceID, recordingID *string) (*animerecord.Target, error) {
-	if (serviceID == nil) == (recordingID == nil) {
-		return nil, NewError(CodeBadUserInput, "exactly one of serviceId and recordingId is required")
+// errNotRecordable は、再生したものが記録の対象にならないことを表す。リゾルバは、エラーにせず false を返す。
+var errNotRecordable = errors.New("the playback is not recordable")
+
+// playbackTarget は、プレイヤーの報告の対象を、usecase の形にする。サービス、録画、ライブラリのファイルの、どれか 1 つだけを受け付ける。
+// ライブラリのファイルは、ファイルの中から読んだ放送にする (#2930)。ファイルがないか、記録に使える放送の情報がなければ errNotRecordable を返す。
+func (r *Resolver) playbackTarget(ctx context.Context, serviceID, recordingID, libraryFileID *string) (*animerecord.Target, error) {
+	given := 0
+	for _, id := range []*string{serviceID, recordingID, libraryFileID} {
+		if id != nil {
+			given++
+		}
 	}
-	if serviceID != nil {
+	if given != 1 {
+		return nil, NewError(CodeBadUserInput, "exactly one of serviceId, recordingId and libraryFileId is required")
+	}
+	switch {
+	case serviceID != nil:
 		id, err := parseServiceGlobalID(*serviceID)
 		if err != nil {
 			return nil, err
 		}
 
-		return &animerecord.Target{ServiceID: new(id), RecordingID: nil}, nil
+		return &animerecord.Target{ServiceID: new(id), RecordingID: nil, Library: nil}, nil
+	case recordingID != nil:
+		id, err := parseRecordingID(*recordingID)
+		if err != nil {
+			return nil, err
+		}
+
+		return &animerecord.Target{ServiceID: nil, RecordingID: new(id), Library: nil}, nil
+	default:
+		return r.libraryPlaybackTarget(ctx, *libraryFileID)
 	}
-	id, err := parseRecordingID(*recordingID)
+}
+
+// libraryPlaybackTarget は、ライブラリのファイル globalID の放送を、報告の対象にする (#2930)。ネットワークか、放送時間の決まった番組を
+// 読めなかったファイルは、記録の対象にせず errNotRecordable を返す。ファイルが消えたときも、プレイヤーに送るのをやめさせるため同じにする。
+func (r *Resolver) libraryPlaybackTarget(ctx context.Context, globalID string) (*animerecord.Target, error) {
+	_, ref, err := ParseLibraryFileID(globalID)
+	if err != nil {
+		return nil, NewError(CodeBadUserInput, err.Error())
+	}
+	b, err := r.librarySource.Broadcast(ctx, ref)
+	if errors.Is(err, medialib.ErrNotFound) || errors.Is(err, filelib.ErrNotAFile) || errors.Is(err, filelib.ErrNoBroadcast) {
+		return nil, errNotRecordable
+	}
 	if err != nil {
 		return nil, err
 	}
+	if b.NetworkID == nil || b.Program == nil || b.Program.Start == nil || b.Program.Duration == nil || *b.Program.Duration <= 0 {
+		return nil, errNotRecordable
+	}
 
-	return &animerecord.Target{ServiceID: nil, RecordingID: new(id)}, nil
+	return &animerecord.Target{ServiceID: nil, RecordingID: nil, Library: &anime.LibraryBroadcast{
+		ServiceID: int64(*b.NetworkID)*serviceIDBase + int64(b.ServiceID),
+		StartAt:   *b.Program.Start, EndAt: b.Program.Start.Add(*b.Program.Duration), Name: b.Program.Name,
+	}}, nil
 }
 
 // toIntervals は、プレイヤーが送った区間を、usecase の形にする。

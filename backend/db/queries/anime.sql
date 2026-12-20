@@ -297,6 +297,39 @@ VALUES (
 -- name: ListRecordingAnimeEpisodes :many
 SELECT * FROM recording_anime_episodes WHERE recording_id = @recording_id ORDER BY position;
 
+-- name: LibraryAnimeMatchExists :one
+-- ライブラリのファイルの放送 (サービスと開始時刻) を照合したかを返す (#2930)。
+SELECT EXISTS (SELECT 1 FROM library_anime_matches WHERE service_id = @service_id AND start_at = @start_at);
+
+-- name: UpsertLibraryAnimeMatch :exec
+INSERT INTO library_anime_matches (service_id, start_at, matched_at) VALUES (@service_id, @start_at, @now)
+ON CONFLICT (service_id, start_at) DO UPDATE SET matched_at = excluded.matched_at;
+
+-- name: DeleteLibraryAnimeEpisodes :exec
+DELETE FROM library_anime_episodes WHERE service_id = @service_id AND start_at = @start_at;
+
+-- name: InsertLibraryAnimeEpisode :exec
+INSERT INTO library_anime_episodes (
+  service_id, start_at, position, source, syobocal_tid, syobocal_pid, count_start, count_end, subtitle, is_first, is_last, is_rerun
+)
+VALUES (
+  @service_id, @start_at, @position, @source, sqlc.narg(syobocal_tid), sqlc.narg(syobocal_pid),
+  sqlc.narg(count_start), sqlc.narg(count_end), sqlc.narg(subtitle), @is_first, @is_last, @is_rerun
+);
+
+-- name: CopyProgramAnimeEpisodesToLibrary :exec
+-- 同じ放送の番組の結びつきを、ライブラリのファイルの放送の結びつきにコピーする (#2930)。番組が番組表と過去の番組から消えても残すためである。
+INSERT INTO library_anime_episodes (
+  service_id, start_at, position, source, syobocal_tid, syobocal_pid, count_start, count_end, subtitle, is_first, is_last, is_rerun
+)
+SELECT e.service_id, e.start_at, e.position, e.source, e.syobocal_tid, e.syobocal_pid, e.count_start, e.count_end, e.subtitle,
+  e.is_first, e.is_last, e.is_rerun
+FROM program_anime_episodes e
+WHERE e.service_id = @service_id AND e.start_at = @start_at;
+
+-- name: ListLibraryAnimeEpisodes :many
+SELECT * FROM library_anime_episodes WHERE service_id = @service_id AND start_at = @start_at ORDER BY position;
+
 -- name: ListRecordingsToMatch :many
 -- まだ照合していない録画を、古い順に max_count 件返す。EPGStation から取り込んだ録画と、番組を録った Kotatsu の録画が対象 (#1658)。
 -- Kotatsu の録画のうち、時刻予約の録画 (event_id が NULL) は、番組と対応しないので返さない。

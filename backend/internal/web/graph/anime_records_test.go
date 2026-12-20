@@ -9,6 +9,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
+	"github.com/SlashNephy/kotatsu/internal/usecase/filelib"
 	"github.com/SlashNephy/kotatsu/internal/web/graph"
 )
 
@@ -129,8 +130,8 @@ func TestAnimeRecordSettings(t *testing.T) {
 	input["thresholdPercent"] = 0
 	assert.Equal(t, []string{codeBadUserInput}, viewer.query(t, update, map[string]any{varInput: input}, nil))
 
-	const report = `mutation($service: ID, $recording: ID, $intervals: [PlaybackIntervalInput!]!) {
-		reportAnimePlayback(serviceId: $service, recordingId: $recording, intervals: $intervals) }`
+	const report = `mutation($service: ID, $recording: ID, $library: ID, $intervals: [PlaybackIntervalInput!]!) {
+		reportAnimePlayback(serviceId: $service, recordingId: $recording, libraryFileId: $library, intervals: $intervals) }`
 	intervals := []map[string]any{{"from": "2026-10-10T12:00:00Z", "to": "2026-10-10T12:05:00Z"}}
 	var reported struct {
 		ReportAnimePlayback bool `json:"reportAnimePlayback"`
@@ -138,6 +139,14 @@ func TestAnimeRecordSettings(t *testing.T) {
 	require.Empty(t, viewer.query(t, report, map[string]any{"service": graph.GlobalID("Service", "3273601024"), "intervals": intervals}, &reported))
 	assert.False(t, reported.ReportAnimePlayback, "nothing is recorded before connecting")
 	assert.Equal(t, []string{codeBadUserInput}, viewer.query(t, report, map[string]any{"intervals": intervals}, nil), "a target is required")
+	// ライブラリのファイル (#2930) も、ほかの対象と一緒には指せない。ないファイルは、エラーにせず、記録の対象にしない。
+	missing := graph.GlobalID("LibraryFile", "0."+filelib.Ref{Library: "anime", Path: "missing.ts"}.Encode())
+	assert.Equal(t, []string{codeBadUserInput}, viewer.query(t, report, map[string]any{
+		varService: graph.GlobalID("Service", "3273601024"), "library": missing, varIntervals: intervals,
+	}, nil), "only one target is allowed")
+	reported.ReportAnimePlayback = true
+	require.Empty(t, viewer.query(t, report, map[string]any{"library": missing, varIntervals: intervals}, &reported))
+	assert.False(t, reported.ReportAnimePlayback, "a missing library file is not recorded")
 
 	// 手で記録するときは、番組、録画、作品のどれか 1 つを指し、連携していなければ NOT_FOUND を返す (#1232)。
 	assert.Equal(t, []string{codeBadUserInput}, viewer.query(t, record, map[string]any{varInput: map[string]any{}}, nil), "a target is required")
