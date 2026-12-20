@@ -1,4 +1,5 @@
 import { Button, Stack, Text } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
 import { Check } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -65,7 +66,24 @@ export function RecordAnimeButton({
 
           return;
         }
-        setDestinations(response.recordAnimeEpisodesNow.destinations);
+        const result = response.recordAnimeEpisodesNow.destinations;
+        setDestinations(result);
+        // 記録した話が進むと、視聴管理のカードは次の話のボタンに作り直すので、結果を画面の通知にも出す。
+        notifications.show({
+          message: (
+            <Stack gap={0}>
+              {result.map((d) => (
+                <DestinationResult key={d.destination} destination={d} />
+              ))}
+            </Stack>
+          ),
+          color: result.some((d) => d.failed > 0)
+            ? 'red'
+            : result.some((d) => d.queued > 0)
+              ? 'gray'
+              : 'teal',
+          role: result.some((d) => d.failed > 0) ? 'alert' : 'status',
+        });
       },
       onError: onFailed,
     });
