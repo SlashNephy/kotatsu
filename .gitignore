@@ -14,3 +14,6 @@
 
 # Go のテストのカバレッジ (mise run //backend:test:coverage)
 /backend/coverage.*
+
+# 性質ベースのテスト (rapid) が、失敗した入力を残すファイル
+/backend/**/testdata/rapid/
