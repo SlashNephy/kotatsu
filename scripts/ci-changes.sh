@@ -10,12 +10,12 @@
 set -euo pipefail
 
 go=false generate=false web=false deploy=false mpeg2toh264=false mpeg2_decoder=false ffmpeg=false
-image=false pnpm_audit=false kube_linter=false
+image=false pnpm_audit=false kube_linter=false mutation=false
 codeql_actions=false codeql_go=false codeql_js=false codeql_python=false codeql_cpp=false
 
 all() {
   go=true generate=true web=true deploy=true mpeg2toh264=true mpeg2_decoder=true ffmpeg=true
-  image=true pnpm_audit=true kube_linter=true
+  image=true pnpm_audit=true kube_linter=true mutation=true
   codeql_actions=true codeql_go=true codeql_js=true codeql_python=true codeql_cpp=true
 }
 
@@ -34,6 +34,12 @@ else
       # Trivy と kube-linter のバージョンは、イメージとマニフェストの検査に関わる。
       mise.scan.toml | mise.scan.lock)
         image=true kube_linter=true
+        continue
+        ;;
+      # ミューテーションテストのツールとスクリプトは、そのジョブだけに関わる。
+      backend/mise.mutation.toml | mise.mutation.lock | scripts/list-surviving-mutants.py)
+        mutation=true
+        [[ "$file" == *.py ]] && codeql_python=true
         continue
         ;;
       # 文書と、開発の道具の設定は、どのジョブにも関わらない。
@@ -96,6 +102,11 @@ else
       frontend/package.json | frontend/pnpm-lock.yaml | frontend/pnpm-workspace.yaml) pnpm_audit=true ;;
     esac
 
+    # ミューテーションテスト。対象は、scripts/list-surviving-mutants.py の TARGETS と揃える。
+    case "$file" in
+      backend/internal/domain/*.go | backend/internal/usecase/assign/*.go | backend/internal/usecase/rule/*.go) mutation=true ;;
+    esac
+
     # CodeQL で解析する言語。
     case "$file" in
       .github/*) codeql_actions=true ;;
@@ -133,4 +144,5 @@ echo "ffmpeg=$ffmpeg"
 echo "image=$image"
 echo "pnpm-audit=$pnpm_audit"
 echo "kube-linter=$kube_linter"
+echo "mutation=$mutation"
 echo "codeql=[$(IFS=,; echo "${codeql[*]}")]"
