@@ -609,7 +609,7 @@ func rejudgeState(
 	if err != nil {
 		return "", fmt.Errorf("failed to encode the gaps: %w", err)
 	}
-	if err := q.SetImportedRecordingGaps(ctx, sqlc.SetImportedRecordingGapsParams{Gaps: encoded, Now: now, ID: recordingID}); err != nil {
+	if err := q.SetRecordingGaps(ctx, sqlc.SetRecordingGapsParams{Gaps: encoded, Now: now, ID: recordingID}); err != nil {
 		return "", fmt.Errorf("failed to record the gaps: %w", err)
 	}
 

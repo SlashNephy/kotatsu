@@ -143,7 +143,7 @@ WHERE recordings.id = @id;
 SELECT * FROM recording_files WHERE recording_id = @recording_id AND ended_at IS NULL ORDER BY started_at, id;
 
 -- name: SetRecordingGaps :exec
--- 録画を終えるときに、セグメントの時間の範囲から求めた途切れた区間を記録する。
+-- 録画の途切れた区間を記録する。録画を終えるときは、セグメントの時間の範囲から求める。取り込んだ録画では、解析して求める (#2680)。
 UPDATE recordings SET gaps = @gaps, updated_at = @now WHERE id = @id;
 
 -- name: LockRecordingState :one
@@ -160,10 +160,6 @@ SELECT judged_drops FROM recordings WHERE id = @id;
 UPDATE recordings SET drops = @drops, judged_drops = @judged_drops, errors = @errors, scrambled = @scrambled,
   state = @state, updated_at = @now
 WHERE id = @id;
-
--- name: SetImportedRecordingGaps :exec
--- 取り込んだ録画を解析して求めた、途切れた区間を記録する (#2680)。状態は SetRecordingStats で決め直す。
-UPDATE recordings SET gaps = @gaps, updated_at = @now WHERE id = @id;
 
 -- name: GetRecordingJikkyoSource :one
 -- 実況の過去ログを取得するための、録画した時間帯とサービス (設計書 7.4)。

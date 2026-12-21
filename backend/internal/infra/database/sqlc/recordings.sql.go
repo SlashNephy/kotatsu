@@ -1826,22 +1826,6 @@ func (q *Queries) ResetRecordingLiveStats(ctx context.Context, arg ResetRecordin
 	return err
 }
 
-const setImportedRecordingGaps = `-- name: SetImportedRecordingGaps :exec
-UPDATE recordings SET gaps = $1, updated_at = $2 WHERE id = $3
-`
-
-type SetImportedRecordingGapsParams struct {
-	Gaps []byte
-	Now  time.Time
-	ID   uuid.UUID
-}
-
-// 取り込んだ録画を解析して求めた、途切れた区間を記録する (#2680)。状態は SetRecordingStats で決め直す。
-func (q *Queries) SetImportedRecordingGaps(ctx context.Context, arg SetImportedRecordingGapsParams) error {
-	_, err := q.db.Exec(ctx, setImportedRecordingGaps, arg.Gaps, arg.Now, arg.ID)
-	return err
-}
-
 const setJoinedRecordingFile = `-- name: SetJoinedRecordingFile :execrows
 UPDATE recording_files SET size = $1, ended_at = $2 WHERE id = $3
 `
@@ -1984,7 +1968,7 @@ type SetRecordingGapsParams struct {
 	ID   uuid.UUID
 }
 
-// 録画を終えるときに、セグメントの時間の範囲から求めた途切れた区間を記録する。
+// 録画の途切れた区間を記録する。録画を終えるときは、セグメントの時間の範囲から求める。取り込んだ録画では、解析して求める (#2680)。
 func (q *Queries) SetRecordingGaps(ctx context.Context, arg SetRecordingGapsParams) error {
 	_, err := q.db.Exec(ctx, setRecordingGaps, arg.Gaps, arg.Now, arg.ID)
 	return err
