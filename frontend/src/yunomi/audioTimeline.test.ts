@@ -62,6 +62,18 @@ describe('AudioTimeline', () => {
     expect(timeline.ptsAt(30.1 + chunkSeconds / 2)).toBeCloseTo(2 * chunk + chunk / 2);
   });
 
+  test('鳴らし始める前と、鳴らし終えた後は、速さを 0 にし、続く音が鳴り始めたら戻す', () => {
+    const timeline = new AudioTimeline({ lead: 0.1 });
+    timeline.schedule(0, chunk, 0);
+
+    expect(timeline.rateAt(0.05)).toBe(0);
+    expect(timeline.rateAt(0.1 + chunkSeconds / 2)).toBe(1);
+    expect(timeline.rateAt(30)).toBe(0);
+    timeline.schedule(chunk, chunk, 30);
+    expect(timeline.rateAt(30.05)).toBe(0);
+    expect(timeline.rateAt(30.1 + chunkSeconds / 2)).toBe(1);
+  });
+
   test('reset したら、次の音から鳴らし始め直す', () => {
     const timeline = new AudioTimeline({ lead: 0.1 });
     timeline.schedule(0, chunk, 0);

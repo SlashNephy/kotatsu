@@ -79,9 +79,17 @@ export class AudioTimeline {
     return this.end === null ? pts : Math.min(pts, this.end);
   }
 
-  // rateAt は、Web Audio の時刻 time に鳴っている音の速さを返す。まだ鳴らし始めていなければ 1。
+  // rateAt は、Web Audio の時刻 time に、ptsAt の返す PTS が進む速さを返す。まだ鳴らし始めていなければ 1。
+  // ptsAt が PTS を止めている間 (予約した音を鳴らし終えた後と、鳴らし始める前) は 0。止まった PTS を音の速さで進めると、
+  // 受け取った側の時計が、進んでは戻るのを繰り返す。
   rateAt(time: number): number {
-    return this.segmentAt(time)?.rate ?? 1;
+    const segment = this.segmentAt(time);
+    if (segment === null) {
+      return 1;
+    }
+    const ended = this.end !== null && time >= this.timeOf(this.end);
+
+    return time < segment.time || ended ? 0 : segment.rate;
   }
 
   // timeAt は、pts を鳴らす Web Audio の時刻を返す。まだ鳴らし始めていなければ null。

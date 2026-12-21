@@ -289,6 +289,15 @@ self.onmessage = (event: MessageEvent<ToDecodeWorker>) => {
       break;
     case 'clock':
       if (loading?.load === message.load) {
+        // 配信を読み終え、音をすべて鳴らし終えたら、時計を音の終わりで止めずに進める。止めると、音より長い映像の残りを
+        // 映せず、映し終えたことも分からないので、ended を送れない。
+        if (message.rate === 0 && loading.eof && audioFed(loading)) {
+          // 読み終える前に音が尽きて止まっていたら、止まった位置から進め直す。
+          if (clock.rate === 0) {
+            clock.observe(message.pts, message.perf, playbackRate);
+          }
+          break;
+        }
         const started = clock.at(mainNow()) === null;
         clock.observe(message.pts, message.perf, message.rate);
         // 時計が動き出したときは、映す時刻が飛ぶ。追いつくまでの間は、間に合っているかを数えない。
@@ -1092,6 +1101,20 @@ function feedAudio(current: Loading, now: number | null): void {
   }
 }
 
+// audioFed は届いた音をすべて渡し終えたかを返す。鳴らす音声がなければ true。
+function audioFed(current: Loading): boolean {
+  if (current.cutting !== null) {
+    return false;
+  }
+  const es = current.audioPid === null ? undefined : current.audios.get(current.audioPid);
+  const last = es?.frames.at(-1);
+  if (last === undefined) {
+    return true;
+  }
+
+  return current.audioCursor !== null && last.pts + last.duration / 2 <= current.audioCursor;
+}
+
 // decodable は、フレームを今のデコーダでデコードできるかどうか。デュアルモノのフレームは、PCE を読んだ後か、PCE を持つものだけ。
 function decodable(current: Loading, frame: CompressedAudio): boolean {
   return frame.channels !== 0 || current.pceSeen || startsWithPce(frame.data);
@@ -1449,7 +1472,8 @@ function judgeTick(current: Loading): void {
   current.droppedSeen = queue.dropped;
   // 1 フレームの長さは、デコードしたフレームで数える (組み直した 24p のフレームの間隔ではない)。
   // 速く再生している間は、1 フレームに使える時間が速さの分だけ短くなる (#2884)。
-  const rate = clock.rate;
+  // 音が止まっている間は時計の速さが 0 になるので、選んだ速さで数える。
+  const rate = clock.rate || playbackRate;
   const duration = current.telecine.duration;
   const frameMs = duration === null ? null : duration / 90 / rate;
   for (const verdict of judge.tick(performance.now(), frameMs)) {

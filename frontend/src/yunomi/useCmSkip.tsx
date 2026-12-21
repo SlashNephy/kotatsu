@@ -63,6 +63,13 @@ export type CmSkip = {
   button: (position: number, raised: boolean) => ReactNode;
 };
 
+// stopped は、映像が止まっているかどうか。終わりまで再生した後も含める。<video> は終わりまで再生すると paused になるが、
+// この端末でデコードする経路 (DecodeMedia) はならない。CM の区間が終わりまで続くファイルで、止まった最後のフレームから、
+// もう一度同じ終わりへ飛ぶのを防ぐ。
+function stopped(media: PlayerMedia): boolean {
+  return media.paused || media.ended;
+}
+
 // useCmSkip は、CM の帯と、飛ばすボタンと、自動で飛ばす判定を用意する。
 export function useCmSkip({
   sections,
@@ -97,7 +104,7 @@ export function useCmSkip({
       new CmAutoSkipper({
         enabled: () => live.current.cmAutoSkip,
         scrubbing: () => live.current.scrubbing,
-        paused: () => mediaRef.current?.paused ?? true,
+        paused: () => mediaRef.current === null || stopped(mediaRef.current),
         lastSeek: () => lastSeek.current,
         sections: () => live.current.spans,
         cover: (kind) => coverRef.current?.show(kind),
@@ -132,7 +139,7 @@ export function useCmSkip({
     skipper.frame({
       position: framePosition(mediaTime ?? media.currentTime),
       seeking: media.seeking,
-      paused: media.paused,
+      paused: stopped(media),
       presented,
     });
   });

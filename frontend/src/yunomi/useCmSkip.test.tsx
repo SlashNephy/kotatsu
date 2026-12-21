@@ -90,4 +90,29 @@ describe('useCmSkip', () => {
 
     expect(got).toBe(false);
   });
+
+  test.each([
+    { name: '再生していて CM に入ったら飛ぶ', ended: false, jumps: 1 },
+    { name: '終わりまで再生して止まったら、CM の中でも飛ばない', ended: true, jumps: 0 },
+  ])('$name', ({ ended, jumps }) => {
+    // この端末でデコードする経路は終わりまで再生しても paused にならない。
+    const target = Object.assign(new EventTarget(), {
+      currentTime: 129,
+      seeking: false,
+      paused: false,
+      ended,
+    });
+    const media = target as unknown as PlayerMedia;
+    const { jumpTo } = renderCmSkip(129, {
+      media,
+      mediaRef: { current: media },
+      framePosition: (time) => time,
+    });
+
+    act(() => {
+      target.dispatchEvent(new Event('timeupdate'));
+    });
+
+    expect(jumpTo).toHaveBeenCalledTimes(jumps);
+  });
 });

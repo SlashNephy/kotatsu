@@ -30,6 +30,7 @@ export class DecodeClock {
   constructor(private readonly params: DecodeClockParams = defaultDecodeClockParams) {}
 
   // observe は、メインスレッドから届いた組で合わせる。rate は、その組を送ったときの再生の速さ。速さが変わったら、合わせ直す。
+  // 音が止まっている間は 0 で、時計も止める。
   observe(pts: number, perf: number, rate = 1): void {
     if (this.anchor === null || this.anchor.rate !== rate) {
       this.anchor = { pts, perf, rate };
@@ -52,7 +53,7 @@ export class DecodeClock {
     return this.anchor === null ? null : this.ptsOf(this.anchor, perf);
   }
 
-  // rate は、今の再生の速さ。まだ組が届いていなければ 1。
+  // rate は、今の再生の速さ。音が止まっている間は 0。まだ組が届いていなければ 1。
   get rate(): number {
     return this.anchor?.rate ?? 1;
   }
