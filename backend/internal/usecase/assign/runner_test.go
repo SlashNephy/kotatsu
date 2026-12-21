@@ -456,3 +456,26 @@ func TestRunOnceEDCB(t *testing.T) {
 		})
 	}
 }
+
+// TestRunOnceEDCBKeepsOtherRecording は、EDCB の予約が録画中のチューナーをふさいでも、もう 1 本のチューナーで録画中の予約を
+// 競合にしないことを、DB を通して確認する (#2991)。地上波のチューナーは 2 本ある。
+func TestRunOnceEDCBKeepsOtherRecording(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	first, second := f.reserve(t, 0, nil), f.reserve(t, 1, nil)
+	f.runOnce(t)
+	before := f.stored(t, second)
+	require.Equal(t, string(domain.AssignmentStateOK), before.state)
+
+	// 2 件の 13:30 の番組を録画している 13:35 に、1 件目のチューナーを、EDCB の予約が 13:45 からふさぐ。
+	f.clock.Advance(85 * time.Minute)
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO tuner_occupancies (tuner_index, start_at, end_at)
+		SELECT assigned_tuner, $2, $3 FROM reservations WHERE id = $1`, first, testNow().Add(95*time.Minute), testNow().Add(3*time.Hour))
+	require.NoError(t, err)
+
+	result := f.runOnce(t)
+	assert.Empty(t, result.NewConflicts)
+	assert.Equal(t, before, f.stored(t, second))
+	assert.Equal(t, string(domain.AssignmentStatePartial), f.stored(t, first).state)
+}
