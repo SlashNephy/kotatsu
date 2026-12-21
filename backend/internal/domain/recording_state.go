@@ -7,6 +7,35 @@ package domain
 // ENUM(recording, completed, completed_with_errors, partial, failed)
 type RecordingState string
 
+// FinishedRecordingState は、何か録れた録画を終えるときの状態を返す (設計書 5.5)。gaps は、途切れた区間があるかどうか、
+// judgedDrops は、判定に数えるドロップ (映像と音声の PID のドロップ)。
+func FinishedRecordingState(gaps bool, judgedDrops int64) RecordingState {
+	switch {
+	case gaps:
+		return RecordingStatePartial
+	case judgedDrops > 0:
+		return RecordingStateCompletedWithErrors
+	default:
+		return RecordingStateCompleted
+	}
+}
+
+// RejudgeRecordingState は、状態が current の録画を解析し直したときの状態を返す (設計書 5.5)。録画中と失敗の録画は変えない。
+// gaps は、解析で求めた、途切れた区間があるかどうか。求めなければ nil を渡し、録画を終えたときの判断を残す。
+func RejudgeRecordingState(current RecordingState, gaps *bool, judgedDrops int64) RecordingState {
+	switch current {
+	case RecordingStateRecording, RecordingStateFailed:
+		return current
+	case RecordingStateCompleted, RecordingStateCompletedWithErrors, RecordingStatePartial:
+	}
+	interrupted := current == RecordingStatePartial
+	if gaps != nil {
+		interrupted = *gaps
+	}
+
+	return FinishedRecordingState(interrupted, judgedDrops)
+}
+
 // RecordingFailureReason は、録画に失敗した理由 (設計書 5.5)。
 //
 // ENUM(

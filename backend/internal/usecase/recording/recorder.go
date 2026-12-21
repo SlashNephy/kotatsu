@@ -785,7 +785,7 @@ func (r *Recorder) pastResumeLimit(tracker *endTracker) bool {
 	return end == nil || !r.clock.Now().Before(end.Add(ResumeAfterEndLimit))
 }
 
-// finishBare は、録画の状態だけを記録して録画を終える (#2199)。録画のセグメントから、何か録れたか、途切れた区間があるかで状態を決める。
+// finishBare は、録画の状態だけを記録して録画を終える (#2199)。状態は、録画のセグメントと、判定に数えるドロップから、finishOnce と同じ決まりで決める。
 // 途切れた区間の記録、通知、録画履歴、スクランブルの判定はしない。録画を終える記録がそのどれかで失敗し続けたときに使う。
 // staleBefore より前から書き込みのない書きかけのファイルは、落ちた mikan のものとして閉じる。
 func (r *Recorder) finishBare(
@@ -795,25 +795,10 @@ func (r *Recorder) finishBare(
 	return r.untilDatabase(ctx, logger, "finish the recording with its state only", func(ctx context.Context) error {
 		state, reason, detail := domain.RecordingStateFailed, domain.RecordingFailureReasonCancelled, ""
 		if end != endCancelled {
-			// 落ちた mikan が残した書きかけのセグメントを閉じる。閉じられなくても、状態の記録は止めない。
-			if err := r.closeStaleFiles(ctx, recording.ID, staleBefore); err != nil {
-				logger.WarnContext(ctx, "failed to close the abandoned recording files", slog.Any("error", err))
-			}
-			files, err := sqlc.New(r.pool).ListRecordingFiles(ctx, recording.ID)
+			var err error
+			state, reason, detail, err = r.bareState(ctx, logger, recording.ID, result, disconnected, now, staleBefore)
 			if err != nil {
-				return fmt.Errorf("failed to list the recording files: %w", err)
-			}
-			gaps, recorded := gapsOf(files, nil, now, disconnected)
-			switch {
-			case !recorded:
-				reason, detail = result.lastFailure, result.lastError
-				if reason == "" {
-					reason, detail = domain.RecordingFailureReasonStreamInterrupted, ""
-				}
-			case len(gaps) > 0:
-				state, reason = domain.RecordingStatePartial, ""
-			default:
-				state, reason = domain.RecordingStateCompleted, ""
+				return err
 			}
 		}
 		err := r.finishBareOnce(ctx, assignment, recording.ID, state, reason, detail, now)
@@ -826,6 +811,35 @@ func (r *Recorder) finishBare(
 
 		return err
 	})
+}
+
+// bareState は、finishBare で終える録画の状態と、失敗にするときの理由とエラーの本文を返す。
+func (r *Recorder) bareState(
+	ctx context.Context, logger *slog.Logger, recordingID uuid.UUID, result *sessionResult, disconnected bool, now, staleBefore time.Time,
+) (domain.RecordingState, domain.RecordingFailureReason, string, error) {
+	// 落ちた mikan が残した書きかけのセグメントを閉じる。閉じられなくても、状態の記録は止めない。
+	if err := r.closeStaleFiles(ctx, recordingID, staleBefore); err != nil {
+		logger.WarnContext(ctx, "failed to close the abandoned recording files", slog.Any("error", err))
+	}
+	q := sqlc.New(r.pool)
+	files, err := q.ListRecordingFiles(ctx, recordingID)
+	if err != nil {
+		return "", "", "", fmt.Errorf("failed to list the recording files: %w", err)
+	}
+	gaps, recorded := gapsOf(files, nil, now, disconnected)
+	if !recorded {
+		if result.lastFailure == "" {
+			return domain.RecordingStateFailed, domain.RecordingFailureReasonStreamInterrupted, "", nil
+		}
+
+		return domain.RecordingStateFailed, result.lastFailure, result.lastError, nil
+	}
+	drops, err := q.GetRecordingJudgedDrops(ctx, recordingID)
+	if err != nil {
+		return "", "", "", fmt.Errorf("failed to get the drops of the recording: %w", err)
+	}
+
+	return domain.FinishedRecordingState(len(gaps) > 0, drops), "", "", nil
 }
 
 // finishBareOnce は、今の世代の mikan なら、録画のセグメントの名前を確定させ (#2449)、録画を state で終える。
@@ -913,13 +927,7 @@ func (r *Recorder) finishOnce(
 	if err != nil {
 		return fmt.Errorf("failed to get the recording: %w", err)
 	}
-	finalState := domain.RecordingStateCompleted
-	switch {
-	case len(gaps) > 0:
-		finalState = domain.RecordingStatePartial
-	case finished.JudgedDrops > 0:
-		finalState = domain.RecordingStateCompletedWithErrors
-	}
+	finalState := domain.FinishedRecordingState(len(gaps) > 0, finished.JudgedDrops)
 	if err := r.complete(ctx, assignment, recording.ID, finalState, "", "", now); err != nil {
 		return err
 	}

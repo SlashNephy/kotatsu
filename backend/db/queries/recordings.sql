@@ -143,27 +143,22 @@ WHERE recordings.id = @id;
 SELECT * FROM recording_files WHERE recording_id = @recording_id AND ended_at IS NULL ORDER BY started_at, id;
 
 -- name: SetRecordingGaps :exec
--- 録画を終えるときに、セグメントの時間の範囲から求めた途切れた区間を記録する。
+-- 録画の途切れた区間を記録する。録画を終えるときは、セグメントの時間の範囲から求める。取り込んだ録画では、解析して求める (#2680)。
 UPDATE recordings SET gaps = @gaps, updated_at = @now WHERE id = @id;
+
+-- name: LockRecordingState :one
+-- 録画の状態を決め直す前に、今の状態を読む。書き換えるまでに状態が変わらないよう、行をロックする。
+SELECT state FROM recordings WHERE id = @id FOR UPDATE;
+
+-- name: GetRecordingJudgedDrops :one
+-- 録画の状態を決めるための、判定に数えるドロップ。古いバイナリが読めないカラムがあっても録画を終えられるよう (#2195)、使うカラムだけを読む。
+SELECT judged_drops FROM recordings WHERE id = @id;
 
 -- name: SetRecordingStats :exec
 -- 録画を終えた後に解析したドロップ、エラー、スクランブルで、録画の集計を置き換える。
--- 完了した録画は、判定に数えるドロップの有無で、完了とエラーありの完了を決め直す (設計書 5.5)。
+-- 状態は、LockRecordingState で読んだものから domain.RejudgeRecordingState で決め直したものを渡す。
 UPDATE recordings SET drops = @drops, judged_drops = @judged_drops, errors = @errors, scrambled = @scrambled,
-  state = CASE WHEN state IN ('completed', 'completed_with_errors')
-    THEN CASE WHEN @judged_drops::bigint > 0 THEN 'completed_with_errors' ELSE 'completed' END
-    ELSE state END,
-  updated_at = @now
-WHERE id = @id;
-
--- name: SetImportedRecordingGaps :exec
--- 取り込んだ録画を解析して求めた、途切れた区間を記録する (#2680)。録画を終えた録画は、区間があれば一部のみの録画にし、
--- なければ、判定に数えるドロップの有無で、完了とエラーありの完了を決め直す (設計書 5.5)。SetRecordingStats の後に呼ぶ。
-UPDATE recordings SET gaps = @gaps,
-  state = CASE WHEN state IN ('completed', 'completed_with_errors', 'partial')
-    THEN CASE WHEN jsonb_array_length(@gaps::jsonb) > 0 THEN 'partial' WHEN judged_drops > 0 THEN 'completed_with_errors' ELSE 'completed' END
-    ELSE state END,
-  updated_at = @now
+  state = @state, updated_at = @now
 WHERE id = @id;
 
 -- name: GetRecordingJikkyoSource :one
