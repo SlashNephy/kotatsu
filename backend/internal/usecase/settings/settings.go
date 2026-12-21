@@ -246,6 +246,7 @@ func defaultRuleDefaults() *RuleDefaults {
 // Changes は、変える項目。nil の項目は変えない。
 type Changes struct {
 	// Recording は、録画設定の既定値の変える項目。項目を既定値に戻すときは、既定値と同じ値を渡す。
+	// Recording の CMDetector は変えられない。全体の見分け方は、この構造体の CMDetector で変える。
 	Recording                    *domain.RecordingOverrides
 	ArchiveRetentionDays         *int
 	NotificationRetentionDays    *int
@@ -386,6 +387,31 @@ func resolveRetention(current *System, changes *Changes) (resolvedRetention, err
 	return result, nil
 }
 
+// validate は、変える項目を、DB に触れる前に確認する。
+func validate(changes *Changes) error {
+	if changes == nil {
+		return fmt.Errorf("%w: changes is nil", ErrInvalidSettings)
+	}
+	if err := validateRecordingChanges(changes.Recording); err != nil {
+		return err
+	}
+	if err := validateRetentionChanges(changes); err != nil {
+		return err
+	}
+
+	return validateRuleChanges(changes.Rule)
+}
+
+// validateRecordingChanges は、録画設定の既定値として変えられない項目を拒む。項目の値は、重ねた後に reserve.EncodeOverrides で確認する。
+// CM の区間の見分け方の全体の設定は Changes.CMDetector で変えるので、録画設定の既定値には持たない (#1505)。
+func validateRecordingChanges(changes *domain.RecordingOverrides) error {
+	if changes != nil && changes.CMDetector != nil {
+		return fmt.Errorf("%w: cmDetector cannot be set in the recording defaults; use the top-level cmDetector", ErrInvalidSettings)
+	}
+
+	return nil
+}
+
 // validateRetentionChanges は、変える保持期間を確認する。
 func validateRetentionChanges(changes *Changes) error {
 	for _, field := range []struct {
@@ -493,13 +519,7 @@ func captionThreads(threads int) (int32, error) {
 
 // Update は、changes の項目を変え、変えた後の設定を返す。
 func (s *Store) Update(ctx context.Context, db Database, actor *audit.Actor, changes *Changes) (*System, error) {
-	if changes == nil {
-		return nil, fmt.Errorf("%w: changes is nil", ErrInvalidSettings)
-	}
-	if err := validateRetentionChanges(changes); err != nil {
-		return nil, err
-	}
-	if err := validateRuleChanges(changes.Rule); err != nil {
+	if err := validate(changes); err != nil {
 		return nil, err
 	}
 
@@ -679,7 +699,7 @@ func valueOr[T any](change *T, current T) T {
 	return current
 }
 
-// merge は、base に changes の nil でない項目を重ねる。
+// merge は、base に changes の nil でない項目を重ねる。CMDetector は、validateRecordingChanges で拒むので重ねない。
 func merge(base, changes *domain.RecordingOverrides) *domain.RecordingOverrides {
 	merged := *base
 	if changes == nil {

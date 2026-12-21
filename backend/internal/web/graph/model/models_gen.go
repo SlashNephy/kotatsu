@@ -2929,7 +2929,7 @@ type SystemSettings struct {
 
 // 全体の設定の変える項目。省いた項目は変えない。
 type SystemSettingsInput struct {
-	// 録画設定の既定値の変える項目。省いた項目は変えない。
+	// 録画設定の既定値の変える項目。省いた項目は変えない。cmDetector は入れられない (BAD_USER_INPUT)。全体の見分け方は、この入力の cmDetector で変える。
 	RecordingDefaults            *RecordingSettingsOverridesInput `json:"recordingDefaults,omitempty"`
 	ArchiveRetentionDays         *int                             `json:"archiveRetentionDays,omitempty"`
 	NotificationRetentionDays    *int                             `json:"notificationRetentionDays,omitempty"`
