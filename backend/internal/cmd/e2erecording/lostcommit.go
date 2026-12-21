@@ -95,10 +95,10 @@ func (s *stack) checkFinishedOnce(ctx context.Context, rec *recording) error {
 	return nil
 }
 
-// commitProxy は、PostgreSQL への接続を中継し、marker を含む問い合わせをしたトランザクションの COMMIT を届けた後、
+// commitProxy は、PostgreSQL への接続をプロキシし、marker を含む問い合わせをしたトランザクションの COMMIT を届けた後、
 // 応答を返さずに接続を切る。切るのは 1 回だけ。
 type commitProxy struct {
-	// url は、中継を通して DB につなぐ URL。
+	// url は、プロキシを通して DB につなぐ URL。
 	url    string
 	target string
 	marker []byte
@@ -108,7 +108,7 @@ type commitProxy struct {
 	listener net.Listener
 }
 
-// newCommitProxy は、dbURL の DB への中継を、空いているポートで始める。
+// newCommitProxy は、dbURL の DB へのプロキシを、空いているポートで始める。
 func newCommitProxy(ctx context.Context, logger *slog.Logger, dbURL, marker string) (*commitProxy, error) {
 	u, err := url.Parse(dbURL)
 	if err != nil {
@@ -122,7 +122,7 @@ func newCommitProxy(ctx context.Context, logger *slog.Logger, dbURL, marker stri
 	if err != nil {
 		return nil, fmt.Errorf("failed to listen for the database proxy: %w", err)
 	}
-	// 中継は平文の通信の内容を見て切るので、TLS は使わせない。
+	// プロキシは平文の通信の内容を見て切るので、TLS は使わせない。
 	u.Host = listener.Addr().String()
 	query := u.Query()
 	query.Set("sslmode", "disable")
@@ -147,7 +147,7 @@ func (p *commitProxy) serve(ctx context.Context) {
 	}
 }
 
-// relay は、1 つの接続を中継する。
+// relay は、1 つの接続をプロキシする。
 func (p *commitProxy) relay(ctx context.Context, client net.Conn) {
 	defer client.Close()
 	server, err := new(net.Dialer).DialContext(ctx, "tcp", p.target)
