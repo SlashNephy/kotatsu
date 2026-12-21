@@ -48,6 +48,14 @@ export class DecodeClock {
     this.anchor = { pts: predicted + diff * this.params.blend, perf, rate };
   }
 
+  // continuePast は、鳴らし終えた音の終わり pts より先へ、rate の速さで時計を進める。もう進めていれば、そのまま続ける。
+  continuePast(pts: number, perf: number, rate: number): void {
+    if (this.anchor?.rate === rate) {
+      return;
+    }
+    this.anchor = { pts: Math.max(pts, this.at(perf) ?? pts), perf, rate };
+  }
+
   // at は、performance の時刻 perf の PTS を返す。まだ組が届いていなければ null。
   at(perf: number): number | null {
     return this.anchor === null ? null : this.ptsOf(this.anchor, perf);

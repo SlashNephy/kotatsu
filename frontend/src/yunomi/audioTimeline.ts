@@ -87,9 +87,13 @@ export class AudioTimeline {
     if (segment === null) {
       return 1;
     }
-    const ended = this.end !== null && time >= this.timeOf(this.end);
 
-    return time < segment.time || ended ? 0 : segment.rate;
+    return time < segment.time || this.finishedAt(time) ? 0 : segment.rate;
+  }
+
+  // finishedAt は、Web Audio の時刻 time に、予約した音を鳴らし終えているかを返す。鳴らし始める前は false。
+  finishedAt(time: number): boolean {
+    return this.segments.length > 0 && this.end !== null && time >= this.timeOf(this.end);
   }
 
   // timeAt は、pts を鳴らす Web Audio の時刻を返す。まだ鳴らし始めていなければ null。

@@ -25,8 +25,15 @@ export type ToDecodeWorker =
   // stop は、読み込みを止め、待っているものを破棄する。
   | { type: 'stop' }
   // clock は、いま耳に届いている音の PTS と、その時の performance の時刻の組。rate は、その時の再生の速さ (#2884)。
-  // 音が止まっている間は 0。
-  | { type: 'clock'; load: number; pts: number; perf: number; rate: number }
+  // 音が止まっている間は 0。finished は、予約した音を鳴らし終えて止まっているか。
+  | {
+      type: 'clock';
+      load: number;
+      pts: number;
+      perf: number;
+      rate: number;
+      finished: boolean;
+    }
   // vsync は、映しているウィンドウの画面が切り替わった時刻 (requestAnimationFrame の時刻)。
   | { type: 'vsync'; time: number }
   // visible は、映像が見えているか。見えていない間は、映像をデコードしない。

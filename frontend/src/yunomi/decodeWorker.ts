@@ -289,17 +289,14 @@ self.onmessage = (event: MessageEvent<ToDecodeWorker>) => {
       break;
     case 'clock':
       if (loading?.load === message.load) {
+        const started = clock.at(mainNow()) === null;
         // 配信を読み終え、音をすべて鳴らし終えたら、時計を音の終わりで止めずに進める。止めると、音より長い映像の残りを
         // 映せず、映し終えたことも分からないので、ended を送れない。
-        if (message.rate === 0 && loading.eof && audioFed(loading)) {
-          // 読み終える前に音が尽きて止まっていたら、止まった位置から進め直す。
-          if (clock.rate === 0) {
-            clock.observe(message.pts, message.perf, playbackRate);
-          }
-          break;
+        if (message.finished && loading.eof && audioFed(loading)) {
+          clock.continuePast(message.pts, message.perf, playbackRate);
+        } else {
+          clock.observe(message.pts, message.perf, message.rate);
         }
-        const started = clock.at(mainNow()) === null;
-        clock.observe(message.pts, message.perf, message.rate);
         // 時計が動き出したときは、映す時刻が飛ぶ。追いつくまでの間は、間に合っているかを数えない。
         // 合わせ直したときは数える。間に合わない端末では、音が途切れて合わせ直しが続き、数えないままになるため。
         if (started) {

@@ -67,10 +67,13 @@ describe('AudioTimeline', () => {
     timeline.schedule(0, chunk, 0);
 
     expect(timeline.rateAt(0.05)).toBe(0);
+    expect(timeline.finishedAt(0.05)).toBe(false);
     expect(timeline.rateAt(0.1 + chunkSeconds / 2)).toBe(1);
     expect(timeline.rateAt(30)).toBe(0);
+    expect(timeline.finishedAt(30)).toBe(true);
     timeline.schedule(chunk, chunk, 30);
     expect(timeline.rateAt(30.05)).toBe(0);
+    expect(timeline.finishedAt(30.05)).toBe(false);
     expect(timeline.rateAt(30.1 + chunkSeconds / 2)).toBe(1);
   });
 
