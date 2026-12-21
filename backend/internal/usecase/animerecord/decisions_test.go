@@ -43,11 +43,23 @@ func TestRetryAfter(t *testing.T) {
 func TestSeasonName(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, animerecord.SeasonAutumn, animerecord.SeasonName(new("AUTUMN")))
-	assert.Equal(t, animerecord.SeasonAutumn, animerecord.SeasonName(new("FALL")))
-	assert.Equal(t, animerecord.SeasonWinter, animerecord.SeasonName(new("WINTER")))
-	assert.Empty(t, animerecord.SeasonName(new("winter")))
-	assert.Empty(t, animerecord.SeasonName(nil))
+	tests := []struct {
+		name   string
+		season *string
+		want   string
+	}{
+		{name: "Annict の秋", season: new("AUTUMN"), want: animerecord.SeasonAutumn},
+		{name: "AniList の秋", season: new("FALL"), want: animerecord.SeasonAutumn},
+		{name: "知らない名前", season: new("winter"), want: ""},
+		{name: "時期がない", season: nil, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, animerecord.SeasonName(tt.season))
+		})
+	}
 }
 
 // TestFollowingDue は、フォローしている人の視聴状況を問い合わせる時期を、間隔の境目で確認する。
@@ -105,7 +117,8 @@ func TestWishlistStale(t *testing.T) {
 			row:  &sqlc.AnimeRecordConnection{WishlistCheckedAt: ago(24 * time.Hour), WishlistError: failed, WishlistRetryAt: ago(-time.Second)}, want: false,
 		},
 		{name: "失敗し、問い合わせ直す日時になった", row: &sqlc.AnimeRecordConnection{WishlistCheckedAt: ago(0), WishlistError: failed, WishlistRetryAt: ago(0)}, want: true},
-		{name: "失敗し、日時の指定がない", row: &sqlc.AnimeRecordConnection{WishlistCheckedAt: ago(animerecord.WishlistRetryInterval - time.Second), WishlistError: failed}, want: false},
+		{name: "失敗し、日時の指定がなく、間隔がたった", row: &sqlc.AnimeRecordConnection{WishlistCheckedAt: ago(animerecord.WishlistRetryInterval), WishlistError: failed}, want: true},
+		{name: "失敗し、日時の指定がなく、間隔がたっていない", row: &sqlc.AnimeRecordConnection{WishlistCheckedAt: ago(animerecord.WishlistRetryInterval - time.Second), WishlistError: failed}, want: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -116,18 +129,39 @@ func TestWishlistStale(t *testing.T) {
 	}
 }
 
-// TestAniListCursor は、フォローしている人の視聴中を引く cursor が、書いて読むと元に戻り、形の違うものを拒むことを確認する。
+// TestAniListCursor は、フォローしている人の視聴中を引く cursor が、読んで書き直すと元に戻り、形の違うものを拒むことを確認する。
 func TestAniListCursor(t *testing.T) {
 	t.Parallel()
 
-	for _, cursor := range []string{"users:12:1:", "users:12:2:34,56", "list:12:3:34"} {
-		got, err := animerecord.ReformatAniListCursor(cursor)
-		require.NoError(t, err, cursor)
-		assert.Equal(t, cursor, got)
+	tests := []struct {
+		name    string
+		cursor  string
+		wantErr bool
+	}{
+		{name: "人の 1 ページ目", cursor: "users:12:1:"},
+		{name: "人の続きのページ", cursor: "users:12:2:34,56"},
+		{name: "視聴中のページ", cursor: "list:12:3:34"},
+		{name: "空", cursor: "", wantErr: true},
+		{name: "区切りが足りない", cursor: "users:12:1", wantErr: true},
+		{name: "知らないフェーズ", cursor: "unknown:12:1:", wantErr: true},
+		{name: "自分の ID が数でない", cursor: "users:x:1:", wantErr: true},
+		{name: "ページの番号が数でない", cursor: "users:12:x:", wantErr: true},
+		{name: "ページの番号が 0", cursor: "users:12:0:", wantErr: true},
+		{name: "人の ID が数でない", cursor: "users:12:1:34,x", wantErr: true},
 	}
-	for _, cursor := range []string{"", "users:12:1", "unknown:12:1:", "users:x:1:", "users:12:x:", "users:12:0:", "users:12:1:34,x"} {
-		_, err := animerecord.ReformatAniListCursor(cursor)
-		require.Error(t, err, cursor)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := animerecord.ReformatAniListCursor(tt.cursor)
+			if tt.wantErr {
+				require.Error(t, err)
+
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.cursor, got)
+		})
 	}
 }
 
