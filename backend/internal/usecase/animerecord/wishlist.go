@@ -482,11 +482,11 @@ func (s *Service) Wishlist(ctx context.Context, db sqlc.DBTX, userID uuid.UUID) 
 	if err != nil {
 		return nil, err
 	}
-	sources, err := wishlistSources(ctx, q, rows)
+	mappings, err := wishlistMappings(ctx, q, rows)
 	if err != nil {
 		return nil, err
 	}
-	works, err := s.candidateWorks(ctx, q, sources)
+	works, err := s.candidateWorks(ctx, q, groupWishlistSources(rows, mappings))
 	if err != nil {
 		return nil, err
 	}
@@ -519,28 +519,35 @@ func (s *Service) candidateWorks(ctx context.Context, q *sqlc.Queries, sources m
 	return pickWishlistWorks(sources, programs, reserved, rules), nil
 }
 
-// wishlistSources は、見たいリストの作品を、TID ごとにまとめる。対応のない作品は外す。
-func wishlistSources(ctx context.Context, q *sqlc.Queries, rows []sqlc.AnimeWishlistEntry) (map[int32][]*WishlistSource, error) {
-	annict, anilist := []int32{}, []int32{}
-	byKey := map[string]*sqlc.AnimeWishlistEntry{}
-	for i := range rows {
-		row := &rows[i]
-		switch row.Destination {
-		case DestinationAnnict:
-			annict = append(annict, row.WorkID)
-		case DestinationAniList:
-			anilist = append(anilist, row.WorkID)
-		}
-		byKey[wishlistKey(row.Destination, row.WorkID)] = row
-	}
-	sources := map[int32][]*WishlistSource{}
+// wishlistMappings は、見たいリストの作品 rows の、作品 ID と TID の対応を返す。
+func wishlistMappings(ctx context.Context, q *sqlc.Queries, rows []sqlc.AnimeWishlistEntry) ([]sqlc.ListAnimeWorksByExternalIDsRow, error) {
 	if len(rows) == 0 {
-		return sources, nil
+		return []sqlc.ListAnimeWorksByExternalIDsRow{}, nil
 	}
-	works, err := q.ListAnimeWorksByExternalIDs(ctx, sqlc.ListAnimeWorksByExternalIDsParams{AnnictWorkIds: annict, AnilistIds: anilist})
+	annict, anilist := []int32{}, []int32{}
+	for i := range rows {
+		switch rows[i].Destination {
+		case DestinationAnnict:
+			annict = append(annict, rows[i].WorkID)
+		case DestinationAniList:
+			anilist = append(anilist, rows[i].WorkID)
+		}
+	}
+	mappings, err := q.ListAnimeWorksByExternalIDs(ctx, sqlc.ListAnimeWorksByExternalIDsParams{AnnictWorkIds: annict, AnilistIds: anilist})
 	if err != nil {
 		return nil, fmt.Errorf("failed to list the anime works of the wishlist: %w", err)
 	}
+
+	return mappings, nil
+}
+
+// groupWishlistSources は、見たいリストの作品 rows を、作品 ID の対応 mappings で TID ごとにまとめる。対応のない作品は外す。
+func groupWishlistSources(rows []sqlc.AnimeWishlistEntry, mappings []sqlc.ListAnimeWorksByExternalIDsRow) map[int32][]*WishlistSource {
+	byKey := map[string]*sqlc.AnimeWishlistEntry{}
+	for i := range rows {
+		byKey[wishlistKey(rows[i].Destination, rows[i].WorkID)] = &rows[i]
+	}
+	sources := map[int32][]*WishlistSource{}
 	add := func(tid int32, destination string, id *int32) {
 		if id == nil {
 			return
@@ -555,9 +562,9 @@ func wishlistSources(ctx context.Context, q *sqlc.Queries, rows []sqlc.AnimeWish
 		}
 		sources[tid] = append(sources[tid], &WishlistSource{Destination: destination, WorkID: *id, Status: row.Status, Title: row.Title})
 	}
-	for i := range works {
-		add(works[i].SyobocalTid, DestinationAnnict, works[i].AnnictWorkID)
-		add(works[i].SyobocalTid, DestinationAniList, works[i].AnilistID)
+	for i := range mappings {
+		add(mappings[i].SyobocalTid, DestinationAnnict, mappings[i].AnnictWorkID)
+		add(mappings[i].SyobocalTid, DestinationAniList, mappings[i].AnilistID)
 	}
 	for _, list := range sources {
 		slices.SortFunc(list, func(a, b *WishlistSource) int {
@@ -565,7 +572,7 @@ func wishlistSources(ctx context.Context, q *sqlc.Queries, rows []sqlc.AnimeWish
 		})
 	}
 
-	return sources, nil
+	return sources
 }
 
 func wishlistKey(destination string, workID int32) string {

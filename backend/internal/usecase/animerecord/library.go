@@ -125,10 +125,11 @@ func (s *Service) Library(ctx context.Context, db sqlc.DBTX, userID uuid.UUID) (
 	if err != nil {
 		return nil, err
 	}
-	works, err := libraryWorks(ctx, q, rows)
+	mappings, err := wishlistMappings(ctx, q, rows)
 	if err != nil {
 		return nil, err
 	}
+	works := groupLibraryWorks(rows, mappings)
 	tids := make([]int32, 0, len(works))
 	for _, work := range works {
 		if work.TID != nil {
@@ -175,25 +176,9 @@ func wishlistImports(ctx context.Context, q *sqlc.Queries, userID uuid.UUID, row
 	return imports, nil
 }
 
-// libraryWorks は、見たいリストの作品を、TID ごとにまとめる。TID に対応しない作品は、記録先の作品ごとに 1 つにする。
+// groupLibraryWorks は、見たいリストの作品 rows を、作品 ID の対応 mappings で TID ごとにまとめる。TID に対応しない作品は、記録先の作品ごとに 1 つにする。
 // 分割して登録された作品のように、1 つの記録先の作品が複数の TID に対応すれば、TID ごとのどの作品にも入れる。
-func libraryWorks(ctx context.Context, q *sqlc.Queries, rows []sqlc.AnimeWishlistEntry) ([]*LibraryWork, error) {
-	if len(rows) == 0 {
-		return []*LibraryWork{}, nil
-	}
-	annict, anilist := []int32{}, []int32{}
-	for i := range rows {
-		switch rows[i].Destination {
-		case DestinationAnnict:
-			annict = append(annict, rows[i].WorkID)
-		case DestinationAniList:
-			anilist = append(anilist, rows[i].WorkID)
-		}
-	}
-	mappings, err := q.ListAnimeWorksByExternalIDs(ctx, sqlc.ListAnimeWorksByExternalIDsParams{AnnictWorkIds: annict, AnilistIds: anilist})
-	if err != nil {
-		return nil, fmt.Errorf("failed to list the anime works of the wishlist: %w", err)
-	}
+func groupLibraryWorks(rows []sqlc.AnimeWishlistEntry, mappings []sqlc.ListAnimeWorksByExternalIDsRow) []*LibraryWork {
 	tidsOf := map[string][]int32{}
 	addTID := func(destination string, id *int32, tid int32) {
 		if id == nil {
@@ -234,7 +219,7 @@ func libraryWorks(ctx context.Context, q *sqlc.Queries, rows []sqlc.AnimeWishlis
 		finishLibraryWork(work)
 	}
 
-	return works, nil
+	return works
 }
 
 // newLibraryWork は、記録先をまだ持たない作品を返す。
