@@ -831,6 +831,7 @@ jobs:
   # PR で増えた lint の抑制とテストのスキップ、検査の設定の変更を、ジョブの要約と PR のコメントに一覧で出す (#2962、scripts/list-suppressions.py)。
   # 一覧に出すだけで、見つけても失敗にしない。main への push では走らせない。
   suppressions:
+    needs: changes
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -850,6 +851,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: scripts/update-pr-comment.sh list-suppressions "$RUNNER_TEMP/comment.md"
+      # 対象のコードの変更を取り消して mutation のジョブが走らなくなったら、前に書いたコメントを消す。
+      - if: github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.mutation != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: scripts/update-pr-comment.sh list-surviving-mutants /dev/null
 
   # PR で変えた Go のコードに小さな変異を加え、テストが落ちなかったものを、ジョブの要約と PR のコメントに一覧で出す
   # (#2963、scripts/list-surviving-mutants.py)。一覧に出すだけで、見つけても、時間切れでも、失敗にしない。
@@ -888,7 +895,8 @@ jobs:
       - uses: $/.github/actions/go-cache
         with:
           name: ${{ github.job }}
-      - run: mise run //backend:test:mutation HEAD^1 "$RUNNER_TEMP/comment.md"
+      - run: ../scripts/list-surviving-mutants.py HEAD^1 "$RUNNER_TEMP/comment.md"
+        working-directory: backend
       # フォークからの PR ではトークンに書き込みの権限がないので、ジョブの要約だけにする。
       - if: github.event.pull_request.head.repo.full_name == github.repository
         env:

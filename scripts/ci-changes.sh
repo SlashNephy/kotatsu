@@ -37,7 +37,7 @@ else
         continue
         ;;
       # ミューテーションテストのツールとスクリプトは、そのジョブだけに関わる。
-      backend/mise.mutation.toml | mise.mutation.lock | scripts/list-surviving-mutants.py)
+      backend/mise.mutation.toml | mise.mutation.lock | scripts/list-surviving-mutants.py | scripts/update-pr-comment.sh)
         mutation=true
         [[ "$file" == *.py ]] && codeql_python=true
         continue
@@ -102,8 +102,9 @@ else
       frontend/package.json | frontend/pnpm-lock.yaml | frontend/pnpm-workspace.yaml) pnpm_audit=true ;;
     esac
 
-    # ミューテーションテスト。対象は、scripts/list-surviving-mutants.py の TARGETS と揃える。
+    # ミューテーションテスト。対象は scripts/list-surviving-mutants.py の TARGETS と揃える。
     case "$file" in
+      *_test.go | *_enum.go | *_gen.go) ;;
       backend/internal/domain/*.go | backend/internal/usecase/assign/*.go | backend/internal/usecase/rule/*.go) mutation=true ;;
     esac
 

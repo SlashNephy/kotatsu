@@ -4,7 +4,8 @@
 使い方: scripts/list-surviving-mutants.py <比較の元のコミット> [コメントの出力先]
 
 変異を加えてテストを流すのは gremlins で、比較の元のコミットから HEAD までに変えた行だけを対象にする。
-対象のパッケージは TARGETS の、DB に依存しない判断のコードに絞る。変異の数だけテストを流すので、広げると終わらない。
+対象は、判断のコードを持つ TARGETS のパッケージに絞る。変異の数だけテストを流すので、広げると終わらない。
+同じパッケージに DB を使うテストもあるので、KOTATSU_TEST_DATABASE_URL に PostgreSQL の接続先を渡す。
 一覧は標準出力に出し、GITHUB_STEP_SUMMARY があればジョブの要約にも書く。
 出力先を渡すと、PR に書くコメントの本文を短くまとめ、そのファイルに書く。一覧が空なら、空のファイルにする。
 
@@ -27,6 +28,8 @@ TARGETS = ("internal/domain/", "internal/usecase/assign/", "internal/usecase/rul
 GENERATED = re.compile(r"(_test|_enum|_gen)\.go$")
 # 全体の時間の上限 (秒)。超えたら、そこまでに見つけたものを出す
 TIME_LIMIT = 10 * 60
+# 同時に流すテストの数の上限。DB の接続の上限に当たって落ちたテストを、変異を検出したと数えないよう、//backend:test と揃える
+MAX_WORKERS = 4
 # PR のコメントに出す件数の上限。全件はジョブの要約に出す
 MAX_COMMENT_MUTANTS = 10
 
@@ -54,7 +57,7 @@ def changed_packages(base: str) -> list[str]:
 def run_gremlins(base: str, packages: list[str]) -> tuple[str, str]:
     """gremlins の出力と、最後まで流せなかった理由 (流せたら空) を返す。"""
     command = [
-        "gremlins", "unleash", *packages, "--diff", base, "--workers", str(os.cpu_count() or 1),
+        "gremlins", "unleash", *packages, "--diff", base, "--workers", str(min(os.cpu_count() or 1, MAX_WORKERS)),
         # 変えた行を通るテストだけを流す。終わらなくなる変異を、テストの長さの下限で打ち切る
         "--test-selection", "--timeout-min", "30s",
         "--invert-logical", "--invert-loopctrl", "--invert-assignments", "--remove-self-assignments",
@@ -63,24 +66,36 @@ def run_gremlins(base: str, packages: list[str]) -> tuple[str, str]:
     # gremlins は go.work.sum を書き換えるので、手元で流しても作業ツリーが変わらないよう、終わったら戻す
     go_work_sum = ROOT / "go.work.sum"
     original = go_work_sum.read_bytes()
-    with tempfile.TemporaryFile("w+", encoding="utf-8") as output:
-        process = subprocess.Popen(command, cwd=ROOT / "backend", stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+    with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as output:
+        process = subprocess.Popen(command, cwd=ROOT / "backend", stdout=output, stderr=subprocess.STDOUT, start_new_session=True,
+                                   env={**os.environ, "NO_COLOR": "1"})
         reason = ""
         try:
             if code := process.wait(timeout=TIME_LIMIT):
                 reason = f"gremlins が終了コード {code} で失敗しました。"
         except subprocess.TimeoutExpired:
             reason = f"{TIME_LIMIT // 60} 分で終わらなかったので、途中で止めました。"
-            os.killpg(process.pid, signal.SIGINT)
-            try:
-                process.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
-                process.wait()
         finally:
+            # Ctrl-C で止めたときも、gremlins とテストを残さない
+            stop(process)
             go_work_sum.write_bytes(original)
         output.seek(0)
         return output.read(), reason
+
+
+def stop(process: subprocess.Popen) -> None:
+    """動いていれば、テストのプロセスも含めて止める。"""
+    if process.poll() is not None:
+        return
+    os.killpg(process.pid, signal.SIGINT)
+    try:
+        process.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        pass
+    finally:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
 
 
 def parse(output: str) -> list[Mutant]:
@@ -112,7 +127,8 @@ def code(text: str) -> str:
 
 
 def items(mutants: list[Mutant]) -> list[str]:
-    return [f"- {code(f'{m.path}:{m.line}')} {code(m.before)} → {code(m.after)}" for m in mutants]
+    # 途中で止めると、変異の前後の行が出ていないことがある
+    return [f"- {code(f'{m.path}:{m.line}')}" + (f" {code(m.before)} → {code(m.after)}" if m.before and m.after else "") for m in mutants]
 
 
 def summarize(mutants: list[Mutant], reason: str) -> str:

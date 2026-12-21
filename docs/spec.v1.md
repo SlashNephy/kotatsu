@@ -3467,7 +3467,7 @@ Kotatsuは公開リポジトリなので、実際の放送のTSをテスト用�
 - PRで足した行と書き換えた行に、使わない語の一覧（`.yomiyasu-words/`）の語があれば、`words`のジョブを失敗にします（`scripts/check-words.py`、#2131）。書き方は`docs/writing.md`にあります。
 - PRで増えたlintの抑制（`//nolint`、`oxlint-disable`、`@ts-expect-error`など）とテストのスキップ（`t.Skip`、`test.skip`など）を、`suppressions`のジョブの要約に一覧で出します（`scripts/list-suppressions.py`、#2962）。CIのworkflowやlintの設定など、検査の対象と規則を決めるファイルの変更も、消した行を含めて同じ一覧に出します。検査を弱める変更かどうかは判定せず、見つけても失敗にしません。生成物と、バージョンだけの変更は出しません。PRには、短くまとめたコメントを1件だけ書き、pushのたびに書き換えます。一覧が空ならコメントを書かず、前のコメントを消します。フォークからのPRには、書き込みの権限がないのでコメントを書きません。
 - PRで変えたGoのコードに小さな変異（比較の演算子を替えるなど）を加え、テストが落ちなかったものを、`mutation`のジョブの要約とPRのコメントに一覧で出します（`scripts/list-surviving-mutants.py`、#2963）。カバレッジでは、その行を実行したことしか分からず、アサーションが足りているかは分からないためです。
-  - 変異の数だけテストを流すので、対象はDBに依存しない判断のコード（`internal/domain`、`usecase/assign`、`usecase/rule`）の、PRで変えた行に絞ります。10分で終わらなければ止め、そこまでの一覧と、途中で止めたことを出します。
+  - 変異の数だけテストを流すので、対象は判断のコードを持つパッケージ（`internal/domain`、`usecase/assign`、`usecase/rule`）の、PRで変えた行に絞ります。同じパッケージのDBを使うテストも流します。10分で終わらなければ止め、そこまでの一覧と、途中で止めたことを出します。
   - 動きの変わらない変異もあるので、割合を合格の条件にはしません。落ちなかった変異があっても、途中で止まっても、ジョブは失敗にしません。
   - 変異を加えてテストを流すのは[gremlins](https://github.com/go-gremlins/gremlins)で、`backend/mise.mutation.toml`でバージョンを固定します（`MISE_ENV=mutation`のときだけ読みます）。
 - PRとmainへのpushで走るジョブは、1つのworkflow（`.github/workflows/ci.yml`）にまとめます（#1939）。必須のチェック（Ruleset）は、ジョブの結果をまとめる`ci`だけにします。`ci`は、アーカイブを確認するジョブ（WindowsとmacOS）のほかのすべてのジョブを待ち、失敗か取り消しのジョブがあれば落とします。飛ばしたジョブは通ったとみなします。ジョブを足したら、`ci`が待つジョブにも足します。同じ手順は、composite action（`.github/actions/`）とreusable workflow（イメージの`image.yml`）にまとめ、CI、定期の検査、リリースから呼びます。
