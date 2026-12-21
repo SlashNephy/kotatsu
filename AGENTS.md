@@ -40,6 +40,18 @@
 - `backend/` と `frontend/` のタスクは、`mise run //backend:test` や `mise run //frontend:check` のように呼びます。ルートのタスクは `mise run build` のように呼びます。
 - `mise install` は、そのディレクトリの `mise.toml` のツールだけを入れます。`backend/` のツールは `mise -C backend install` で入れます。
 
+## テスト
+
+テストの書き方は設計書 11.6 にあります。
+
+判断のコード（`backend/internal/domain`、`backend/internal/usecase/assign`、`backend/internal/usecase/rule` など）のテストは、次の順で書きます。実装を読んでから期待値を決めると、実装に誤りがあっても、その誤りを正しいとするテストができるためです。
+
+1. 設計書の該当するセクションと、関数の名前、引数、戻り値の型だけから、テストを書きます。空の入力、境界の値、終わった状態も含めます。
+2. その後で実装と呼び出し側を読み、足りない場合を補います。
+3. テストと実装が食い違ったら、設計書に照らして、どちらが誤りかを確認します。
+
+不具合を直すときは、直す前に、その不具合を再現して落ちるテストを書きます。
+
 ## フロントエンド
 
 - 画面の色、文字、余白、部品の決まり（デザインシステム futon）は [docs/design-system/](docs/design-system/README.md) にまとめています。画面を変える前に読みます。
