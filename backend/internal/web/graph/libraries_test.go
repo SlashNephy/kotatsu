@@ -159,7 +159,6 @@ func newLibraryFixture(t *testing.T) (*fixture, *libraryParts) {
 	images := new(fakeImages)
 
 	f := newFixture(t, &graph.Options{Libraries: libraries, LibrarySource: filelib.NewSource(libraries, indexer), LibraryJobs: images})
-	// 字幕の自動生成の状態は、River のジョブのテーブルから読む。
 
 	return f, &libraryParts{dir: libraryDir, images: images, indexer: indexer, dataDir: dataDir}
 }

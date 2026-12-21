@@ -55,7 +55,6 @@ func TestFileOperationsDoNotRequireRecentAuthentication(t *testing.T) {
 			t.Parallel()
 
 			f, dir := newRecordingFixture(t)
-			// DB にないファイルを消すと、River のジョブを入れるので、River のテーブルを作っておく。
 			admin := f.as(t, adminName, domain.RoleAdmin)
 			missing := f.addRecording(t, dir, missingRecordingName, "completed", 2*time.Hour)
 			require.NoError(t, os.Remove(filepath.Join(dir, missingRecordingName+".m2ts")))

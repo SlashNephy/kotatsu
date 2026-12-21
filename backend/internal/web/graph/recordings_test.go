@@ -639,7 +639,6 @@ func TestRecordingCMReport(t *testing.T) {
 	dir := t.TempDir()
 	f := newFixture(t, &graph.Options{Pools: map[string]string{poolMain: dir}})
 	f.syncEPG(t)
-	// 録画の詳細の見分けの状態は、River のテーブルからジョブを取得するので、テーブルを作っておく。
 	noted := f.addRecording(t, dir, "注記あり", "completed", 3*time.Hour)
 	clean := f.addRecording(t, dir, "注記なし", "completed", 2*time.Hour)
 	undetected := f.addRecording(t, dir, "見分けていない", "completed", time.Hour)
@@ -917,7 +916,6 @@ func TestRecordingAutoCaptions(t *testing.T) {
 	t.Parallel()
 
 	f, dir := newRecordingFixture(t)
-	// 状態は、River のジョブのテーブルも読む。
 	f.addRecording(t, dir, episode1, "completed", time.Hour)
 	var rawID string
 	var recordedFrom time.Time

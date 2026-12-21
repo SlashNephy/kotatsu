@@ -70,7 +70,6 @@ func newFixture(t *testing.T) *fixture {
 	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	// 録画を終えるときに、つないだファイルへの置き換えが残っていないかを River のテーブルで確認する (#2449)。
 
 	// 録画のテストのため、本物の TS を流す。
 	stream, err := os.ReadFile("../../../testdata/ts/test.ts")

@@ -115,8 +115,11 @@ func migrate(ctx context.Context, adminURL, name string) error {
 	defer pool.Close()
 
 	logger := slog.New(slog.DiscardHandler)
+	if err := database.Migrate(ctx, logger, new(clock.Real), pool); err != nil {
+		return err
+	}
 
-	return errors.Join(database.Migrate(ctx, logger, new(clock.Real), pool), jobs.Migrate(ctx, logger, pool))
+	return jobs.Migrate(ctx, logger, pool)
 }
 
 // templateName は、テンプレートのデータベースの名前を返す。

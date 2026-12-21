@@ -79,7 +79,6 @@ func newApplyFixture(t *testing.T) *applyFixture {
 		ID: userID, Username: "mikan", DisplayName: mikan, Role: "admin", PasswordHash: nil, CreatedAt: clk.Now(),
 	}))
 
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
 	inserter, err := jobs.NewClient(pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 

@@ -53,7 +53,6 @@ func newFixture(t *testing.T) *fixture {
 	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	// ファイル名の付け直しと DB にないファイルの探索は、セグメントをつなぐジョブ (River) を見る。
 	clk := clocktest.NewFake(time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC))
 	_, err = pool.Exec(t.Context(), "INSERT INTO channel_types (type, display_name, sort_order) VALUES ('GR', '地上波', 10)")
 	require.NoError(t, err)
