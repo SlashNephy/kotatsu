@@ -473,14 +473,7 @@ func (r *Recorder) completePromoted(
 	if err != nil {
 		return "", fmt.Errorf("failed to get the recording: %w", err)
 	}
-	state := domain.RecordingStateCompleted
-	switch {
-	case len(gaps) > 0:
-		state = domain.RecordingStatePartial
-	// 映像と音声の PID にドロップがなければ、エラーありにしない (設計書 5.5)。
-	case recording.JudgedDrops > 0:
-		state = domain.RecordingStateCompletedWithErrors
-	}
+	state := domain.FinishedRecordingState(len(gaps) > 0, recording.JudgedDrops)
 	// 録画した時間の終わりは、書いたセグメントの終わりにする (設計書 5.5)。
 	err = q.FinishRecording(ctx, sqlc.FinishRecordingParams{
 		State: state, FailureReason: nil, FailureDetail: nil, Now: &recordedUntil, ID: recordingID,

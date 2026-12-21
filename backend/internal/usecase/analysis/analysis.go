@@ -23,6 +23,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
@@ -296,16 +297,14 @@ func (w *AnalyzeWorker) work(ctx context.Context, job *river.Job[AnalyzeArgs]) e
 
 	// EPGStation から取り込んだ録画は、ファイルの中の時刻から、途切れた区間を求める (#2680)。
 	// Kotatsu が録った録画は、録画を終えるときにセグメントの範囲から区間を記録しているので、書き換えない。
-	var gaps []byte
+	var gaps []gap
 	imported, err := q.IsEPGStationRecording(ctx, job.Args.RecordingID)
 	if err != nil {
 		return fmt.Errorf("failed to check the import source: %w", err)
 	}
 	if imported {
 		if found, ok := importedGaps(&recording, results); ok {
-			if gaps, err = json.Marshal(found); err != nil {
-				return fmt.Errorf("failed to encode the gaps: %w", err)
-			}
+			gaps = found
 		}
 	}
 
@@ -530,15 +529,19 @@ func indexChanged(indexPath, tmpPath string) (bool, error) {
 }
 
 // record は、集計を記録し、regenerate なら、同じトランザクションで、代表画像とプレビュー画像を作るジョブを投入する。
-// audios は、TS から読んだ音声の構成の JSON。読めなければ nil。gaps は、取り込んだ録画の、途切れた区間の JSON。決めなければ nil。
+// audios は、TS から読んだ音声の構成の JSON。読めなければ nil。gaps は、取り込んだ録画の、途切れた区間。求めなければ nil。
 // structure は、ストリームの構成の JSON。読めなければ nil で、前に記録した構成を残す。
 func (w *AnalyzeWorker) record(
-	ctx context.Context, recordingID uuid.UUID, priority int, results []*analyzed, total *ts.PIDStats, judgedDrops int64, audios, gaps, structure []byte,
-	regenerate bool,
+	ctx context.Context, recordingID uuid.UUID, priority int, results []*analyzed, total *ts.PIDStats, judgedDrops int64, audios []byte, gaps []gap,
+	structure []byte, regenerate bool,
 ) error {
 	now := w.clock.Now()
 	err := pgx.BeginFunc(ctx, w.db, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
+		state, err := rejudgeState(ctx, q, recordingID, gaps, judgedDrops, now)
+		if err != nil {
+			return err
+		}
 		for _, result := range results {
 			if err := q.SetRecordingFilePIDStats(ctx, sqlc.SetRecordingFilePIDStatsParams{PIDStats: result.pidStats, ID: result.segment.ID}); err != nil {
 				return fmt.Errorf("failed to record the PID stats: %w", err)
@@ -547,16 +550,11 @@ func (w *AnalyzeWorker) record(
 				return err
 			}
 		}
-		err := q.SetRecordingStats(ctx, sqlc.SetRecordingStatsParams{
-			Drops: total.Drops, JudgedDrops: judgedDrops, Errors: total.Errors, Scrambled: total.Scrambled, Now: now, ID: recordingID,
+		err = q.SetRecordingStats(ctx, sqlc.SetRecordingStatsParams{
+			Drops: total.Drops, JudgedDrops: judgedDrops, Errors: total.Errors, Scrambled: total.Scrambled, State: state, Now: now, ID: recordingID,
 		})
 		if err != nil {
 			return fmt.Errorf("failed to record the stats: %w", err)
-		}
-		if gaps != nil {
-			if err := q.SetImportedRecordingGaps(ctx, sqlc.SetImportedRecordingGapsParams{Gaps: gaps, Now: now, ID: recordingID}); err != nil {
-				return fmt.Errorf("failed to record the gaps: %w", err)
-			}
 		}
 		// 解析し直した内訳で、スクランブルされたまま録れたかも決め直す (#1517)。録画を終えたときに通知したので、通知は送らず、
 		// 管理者に通知するための、続いた録画の数も進めない。警告が変わったら、録画履歴も合わせて直す (設計書 4.4)。
@@ -585,11 +583,37 @@ func (w *AnalyzeWorker) record(
 
 		return nil
 	})
-	if pgErr := (*pgconn.PgError)(nil); errors.As(err, &pgErr) && pgErr.Code == foreignKeyViolation {
+	if pgErr := (*pgconn.PgError)(nil); errors.Is(err, errRecordingNotFound) || errors.As(err, &pgErr) && pgErr.Code == foreignKeyViolation {
 		return river.JobCancel(errRecordingNotFound)
 	}
 
 	return err
+}
+
+// rejudgeState は、録画の行をロックして、解析の結果で決め直した状態を返す (設計書 5.5)。gaps は、取り込んだ録画の、途切れた区間で、
+// 求めていれば記録する。録画がなければ errRecordingNotFound を返す。
+func rejudgeState(
+	ctx context.Context, q *sqlc.Queries, recordingID uuid.UUID, gaps []gap, judgedDrops int64, now time.Time,
+) (domain.RecordingState, error) {
+	current, err := q.LockRecordingState(ctx, recordingID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", errRecordingNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("failed to lock the recording: %w", err)
+	}
+	if gaps == nil {
+		return domain.RejudgeRecordingState(current, nil, judgedDrops), nil
+	}
+	encoded, err := json.Marshal(gaps)
+	if err != nil {
+		return "", fmt.Errorf("failed to encode the gaps: %w", err)
+	}
+	if err := q.SetImportedRecordingGaps(ctx, sqlc.SetImportedRecordingGapsParams{Gaps: encoded, Now: now, ID: recordingID}); err != nil {
+		return "", fmt.Errorf("failed to record the gaps: %w", err)
+	}
+
+	return domain.RejudgeRecordingState(current, new(len(gaps) > 0), judgedDrops), nil
 }
 
 // recordStreamInfo は、TS から読んだ音声の構成 audios と、ストリームの構成 structure を記録する。nil のものは書かない。

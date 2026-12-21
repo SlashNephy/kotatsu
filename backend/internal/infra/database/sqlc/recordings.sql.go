@@ -626,6 +626,18 @@ func (q *Queries) GetRecordingJoinShift(ctx context.Context, fileID uuid.UUID) (
 	return i, err
 }
 
+const getRecordingJudgedDrops = `-- name: GetRecordingJudgedDrops :one
+SELECT judged_drops FROM recordings WHERE id = $1
+`
+
+// 録画の状態を決めるための、判定に数えるドロップ。古いバイナリが読めないカラムがあっても録画を終えられるよう (#2195)、使うカラムだけを読む。
+func (q *Queries) GetRecordingJudgedDrops(ctx context.Context, id uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, getRecordingJudgedDrops, id)
+	var judged_drops int64
+	err := row.Scan(&judged_drops)
+	return judged_drops, err
+}
+
 const getRecordingLiveStats = `-- name: GetRecordingLiveStats :one
 SELECT l.recording_id, l.bytes, l.drops, l.errors, l.scrambled, l.bitrate, l.updated_at FROM recording_live_stats l JOIN recordings r ON r.id = l.recording_id
 WHERE l.recording_id = $1 AND r.state = 'recording' AND l.updated_at > $2
@@ -1710,6 +1722,18 @@ func (q *Queries) LockRecordingFinish(ctx context.Context, id uuid.UUID) (LockRe
 	return i, err
 }
 
+const lockRecordingState = `-- name: LockRecordingState :one
+SELECT state FROM recordings WHERE id = $1 FOR UPDATE
+`
+
+// 録画の状態を決め直す前に、今の状態を読む。書き換えるまでに状態が変わらないよう、行をロックする。
+func (q *Queries) LockRecordingState(ctx context.Context, id uuid.UUID) (domain.RecordingState, error) {
+	row := q.db.QueryRow(ctx, lockRecordingState, id)
+	var state domain.RecordingState
+	err := row.Scan(&state)
+	return state, err
+}
+
 const markRecordingNotBroadcast = `-- name: MarkRecordingNotBroadcast :exec
 UPDATE recordings SET not_broadcast = true, aired_event_id = $1, updated_at = $2 WHERE id = $3
 `
@@ -1803,12 +1827,7 @@ func (q *Queries) ResetRecordingLiveStats(ctx context.Context, arg ResetRecordin
 }
 
 const setImportedRecordingGaps = `-- name: SetImportedRecordingGaps :exec
-UPDATE recordings SET gaps = $1,
-  state = CASE WHEN state IN ('completed', 'completed_with_errors', 'partial')
-    THEN CASE WHEN jsonb_array_length($1::jsonb) > 0 THEN 'partial' WHEN judged_drops > 0 THEN 'completed_with_errors' ELSE 'completed' END
-    ELSE state END,
-  updated_at = $2
-WHERE id = $3
+UPDATE recordings SET gaps = $1, updated_at = $2 WHERE id = $3
 `
 
 type SetImportedRecordingGapsParams struct {
@@ -1817,8 +1836,7 @@ type SetImportedRecordingGapsParams struct {
 	ID   uuid.UUID
 }
 
-// 取り込んだ録画を解析して求めた、途切れた区間を記録する (#2680)。録画を終えた録画は、区間があれば一部のみの録画にし、
-// なければ、判定に数えるドロップの有無で、完了とエラーありの完了を決め直す (設計書 5.5)。SetRecordingStats の後に呼ぶ。
+// 取り込んだ録画を解析して求めた、途切れた区間を記録する (#2680)。状態は SetRecordingStats で決め直す。
 func (q *Queries) SetImportedRecordingGaps(ctx context.Context, arg SetImportedRecordingGapsParams) error {
 	_, err := q.db.Exec(ctx, setImportedRecordingGaps, arg.Gaps, arg.Now, arg.ID)
 	return err
@@ -2015,11 +2033,8 @@ func (q *Queries) SetRecordingScramble(ctx context.Context, arg SetRecordingScra
 
 const setRecordingStats = `-- name: SetRecordingStats :exec
 UPDATE recordings SET drops = $1, judged_drops = $2, errors = $3, scrambled = $4,
-  state = CASE WHEN state IN ('completed', 'completed_with_errors')
-    THEN CASE WHEN $2::bigint > 0 THEN 'completed_with_errors' ELSE 'completed' END
-    ELSE state END,
-  updated_at = $5
-WHERE id = $6
+  state = $5, updated_at = $6
+WHERE id = $7
 `
 
 type SetRecordingStatsParams struct {
@@ -2027,18 +2042,20 @@ type SetRecordingStatsParams struct {
 	JudgedDrops int64
 	Errors      int64
 	Scrambled   int64
+	State       domain.RecordingState
 	Now         time.Time
 	ID          uuid.UUID
 }
 
 // 録画を終えた後に解析したドロップ、エラー、スクランブルで、録画の集計を置き換える。
-// 完了した録画は、判定に数えるドロップの有無で、完了とエラーありの完了を決め直す (設計書 5.5)。
+// 状態は、LockRecordingState で読んだものから domain.RejudgeRecordingState で決め直したものを渡す。
 func (q *Queries) SetRecordingStats(ctx context.Context, arg SetRecordingStatsParams) error {
 	_, err := q.db.Exec(ctx, setRecordingStats,
 		arg.Drops,
 		arg.JudgedDrops,
 		arg.Errors,
 		arg.Scrambled,
+		arg.State,
 		arg.Now,
 		arg.ID,
 	)

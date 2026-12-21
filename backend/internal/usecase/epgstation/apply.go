@@ -611,11 +611,8 @@ func dropAndState(drop *DropLog) (*DropLog, domain.RecordingState) {
 	if drop == nil {
 		drop = &DropLog{ErrorCount: 0, DropCount: 0, ScramblingCount: 0}
 	}
-	if drop.DropCount > 0 {
-		return drop, domain.RecordingStateCompletedWithErrors
-	}
-
-	return drop, domain.RecordingStateCompleted
+	// 途切れた区間は、取り込んだ後に解析して求める。
+	return drop, domain.FinishedRecordingState(false, drop.DropCount)
 }
 
 // encodeProgramInfo は、録画の詳細とジャンルを、Kotatsu の録画の extended と genres の JSON にする。
