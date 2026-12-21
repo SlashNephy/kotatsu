@@ -828,6 +828,18 @@ jobs:
           git -C "$RUNNER_TEMP/yomiyasu" checkout -q --detach FETCH_HEAD
           python3 scripts/check-words.py "$RUNNER_TEMP/yomiyasu/skills/yomiyasu" HEAD^1
 
+  # 設計書への参照が実在する章を指しているかを確認する (#2971、scripts/check-spec-references.py)。
+  # 参照は文書にもコードにもあり、章を消すと変更していない行の参照も切れるので、変わったファイルで絞らず、いつも全体を見る。
+  spec-references:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/check-spec-references.py
+
   # PR で増えた lint の抑制とテストのスキップ、検査の設定の変更を、ジョブの要約と PR のコメントに一覧で出す (#2962、scripts/list-suppressions.py)。
   # 一覧に出すだけで、見つけても失敗にしない。main への push では走らせない。
   suppressions:
@@ -952,6 +964,7 @@ jobs:
       - kube-linter
       - screenshots
       - words
+      - spec-references
       - suppressions
       - mutation
       - actions-lock
