@@ -112,10 +112,11 @@ func TestUpdate(t *testing.T) {
 }
 
 // TestUpdateRejectsInvalidSettings は、正しくない値を保存しないことを確認する。
+// 項目ごとの範囲は、TestValidateChanges で確認する。
 func TestUpdateRejectsInvalidSettings(t *testing.T) {
 	t.Parallel()
 
-	negative, tooLong, badTemplate := -1, 3651, "{{.Unknown}}"
+	negative, badTemplate := -1, "{{.Unknown}}"
 	tests := []struct {
 		name    string
 		changes *settings.Changes
@@ -123,24 +124,7 @@ func TestUpdateRejectsInvalidSettings(t *testing.T) {
 	}{
 		{name: "nil", changes: nil, wantErr: settings.ErrInvalidSettings},
 		{name: "negative retention", changes: &settings.Changes{Recording: nil, ArchiveRetentionDays: &negative}, wantErr: settings.ErrInvalidSettings},
-		{name: "too long retention", changes: &settings.Changes{Recording: nil, ArchiveRetentionDays: &tooLong}, wantErr: settings.ErrInvalidSettings},
-		{name: "too short timeshift retention", changes: &settings.Changes{TimeshiftWhileWatchingRetentionSeconds: new(599)}, wantErr: settings.ErrInvalidSettings},
-		{name: "too long timeshift retention", changes: &settings.Changes{TimeshiftWhileWatchingRetentionSeconds: new(86401)}, wantErr: settings.ErrInvalidSettings},
-		{name: "unknown CM detector", changes: &settings.Changes{CMDetector: new("join_logo_scp")}, wantErr: settings.ErrInvalidSettings},
-		{name: "negative history max drops", changes: &settings.Changes{HistoryMaxDrops: new(-1)}, wantErr: settings.ErrInvalidSettings},
-		{name: "too many history max drops", changes: &settings.Changes{HistoryMaxDrops: new(1001)}, wantErr: settings.ErrInvalidSettings},
-		// 監査ログは、ほかの保持期間と違い、無期限 (0) にできない (#1869)。
-		{name: "unlimited audit retention", changes: &settings.Changes{AuditRetentionDays: new(0)}, wantErr: settings.ErrInvalidSettings},
-		{name: "too long audit retention", changes: &settings.Changes{AuditRetentionDays: new(3651)}, wantErr: settings.ErrInvalidSettings},
-		{name: "unlimited audit client info retention", changes: &settings.Changes{AuditClientInfoRetentionDays: new(0)}, wantErr: settings.ErrInvalidSettings},
-		{name: "web push subject without a scheme", changes: &settings.Changes{WebPushSubject: new("admin@kotatsu.example")}, wantErr: settings.ErrInvalidSettings},
-		{name: "web push subject over http", changes: &settings.Changes{WebPushSubject: new("http://kotatsu.example")}, wantErr: settings.ErrInvalidSettings},
-		{name: "web push subject with a space", changes: &settings.Changes{WebPushSubject: new("mailto:admin @kotatsu.example")}, wantErr: settings.ErrInvalidSettings},
-		{name: "web push subject with a no-break space", changes: &settings.Changes{WebPushSubject: new("mailto:admin\u00a0@kotatsu.example")}, wantErr: settings.ErrInvalidSettings},
-		{name: "web push subject with only the scheme", changes: &settings.Changes{WebPushSubject: new("mailto:")}, wantErr: settings.ErrInvalidSettings},
-		{name: "negative caption threads", changes: &settings.Changes{CaptionThreads: new(-1)}, wantErr: settings.ErrInvalidSettings},
-		{name: "negative capture free space", changes: &settings.Changes{CaptureMinFreeBytes: new(int64(-1))}, wantErr: settings.ErrInvalidSettings},
-		{name: "too many caption threads", changes: &settings.Changes{CaptionThreads: new(257)}, wantErr: settings.ErrInvalidSettings},
+		{name: "zero duplicate window", changes: &settings.Changes{Rule: &settings.RuleChanges{DuplicateWindowDays: new(0)}}, wantErr: settings.ErrInvalidSettings},
 		{
 			name: "negative margin", wantErr: reserve.ErrInvalidSettings,
 			changes: &settings.Changes{
@@ -301,63 +285,23 @@ func TestUpdateWebPushSubjectBackToDefault(t *testing.T) {
 	assert.Equal(t, settings.DefaultWebPushSubject, updated.WebPushSubjectOrDefault())
 }
 
-// TestUpdateJikkyoChannels は、実況のチャンネルの対応を、書いたサービスだけ変え、10 進のキーにそろえ、正しくない対応を拒むことを確認する (#1869)。
+// TestUpdateJikkyoChannels は、実況のチャンネルの対応を続けて変えると、前の対応に重ねて保存し、正しくない対応は保存しないことを確認する (#1869)。
+// 対応の変え方は、TestEncodeJikkyoChannels で確認する。
 func TestUpdateJikkyoChannels(t *testing.T) {
 	t.Parallel()
 
-	// terrestrialKey は、地上波のサービスの、10 進のキー。
-	const terrestrialKey = "32736:1024"
-	// bsKey は、BS のサービスのキー。
-	const bsKey = "4:101"
-
-	tests := []struct {
-		name    string
-		changes []map[string]*string
-		want    map[string]string
-		wantErr error
-	}{
-		{
-			name:    "足して、書いていないサービスは変えない",
-			changes: []map[string]*string{{bsKey: new("jk101")}, {terrestrialKey: new("jk1")}},
-			want:    map[string]string{bsKey: "jk101", terrestrialKey: "jk1"},
-		},
-		{
-			name:    "nil で消す",
-			changes: []map[string]*string{{bsKey: new("jk101"), "4:103": new("jk103")}, {bsKey: nil}},
-			want:    map[string]string{"4:103": "jk103"},
-		},
-		{
-			name:    "16 進のキーは 10 進にそろえる",
-			changes: []map[string]*string{{"0x7FE0:0x400": new("jk1")}},
-			want:    map[string]string{terrestrialKey: "jk1"},
-		},
-		{name: "キーの区切りがない", changes: []map[string]*string{{"4-101": new("jk101")}}, wantErr: settings.ErrInvalidSettings},
-		{name: "ID が範囲の外", changes: []map[string]*string{{"65536:101": new("jk101")}}, wantErr: settings.ErrInvalidSettings},
-		{name: "チャンネルが jk で始まらない", changes: []map[string]*string{{bsKey: new("101")}}, wantErr: settings.ErrInvalidSettings},
+	db := newDB(t)
+	store := newStore()
+	for _, changes := range []map[string]*string{{bsKey: new(bsChannel)}, {terrestrialKey: new(terrestrialChannel)}} {
+		_, err := store.Update(t.Context(), db, audit.System("test"), &settings.Changes{JikkyoChannels: changes})
+		require.NoError(t, err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+	_, err := store.Update(t.Context(), db, audit.System("test"), &settings.Changes{JikkyoChannels: map[string]*string{bsOtherKey: new("103")}})
+	require.ErrorIs(t, err, settings.ErrInvalidSettings)
 
-			db := newDB(t)
-			var err error
-			for _, changes := range tt.changes {
-				if _, err = newStore().Update(t.Context(), db, audit.System("test"), &settings.Changes{JikkyoChannels: changes}); err != nil {
-					break
-				}
-			}
-			loaded, loadErr := settings.Load(t.Context(), db)
-			require.NoError(t, loadErr)
-			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
-				assert.Empty(t, loaded.JikkyoChannels, "rejected changes are not saved")
-
-				return
-			}
-			require.NoError(t, err)
-			assert.Equal(t, tt.want, loaded.JikkyoChannels)
-		})
-	}
+	loaded, err := settings.Load(t.Context(), db)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{bsKey: bsChannel, terrestrialKey: terrestrialChannel}, loaded.JikkyoChannels)
 }
 
 // TestUpdateConcurrently は、違う項目を同時に変えても、どちらの変更も失わないことを確認する。
@@ -385,77 +329,23 @@ func TestUpdateConcurrently(t *testing.T) {
 	assert.Equal(t, end, loaded.Recording.EndMarginSeconds)
 }
 
-// TestUpdateRuleDefaults は、ルールを作るときの既定値を、変えた項目だけ重ねて保存することを確認する (#470)。
+// TestUpdateRuleDefaults は、ルールの既定値を続けて変えると、前の変更に重ねて保存することを確認する。
+// 項目の重ね方は、TestApplyRuleChanges で確認する。
 func TestUpdateRuleDefaults(t *testing.T) {
 	t.Parallel()
 
-	days, zero, tooLong := 30, 0, 3651
-	tests := []struct {
-		name    string
-		changes []*settings.RuleChanges
-		want    *settings.RuleDefaults
-		wantErr bool
-	}{
-		{
-			name:    "変えていなければ、イベントリレーへの追従と同じ回の束ねだけが有効",
-			changes: nil,
-			want:    &settings.RuleDefaults{AvoidDuplicates: false, DuplicateWindowDays: nil, FollowEventRelay: true, BundleSameEpisodes: true},
-		},
-		{
-			name: "変えた項目だけを重ねる",
-			changes: []*settings.RuleChanges{
-				{AvoidDuplicates: new(true), DuplicateWindowDays: &days, ClearDuplicateWindowDays: false, FollowEventRelay: nil},
-				{AvoidDuplicates: nil, DuplicateWindowDays: nil, ClearDuplicateWindowDays: false, FollowEventRelay: new(false)},
-				{BundleSameEpisodes: new(false)},
-			},
-			want: &settings.RuleDefaults{AvoidDuplicates: true, DuplicateWindowDays: &days, FollowEventRelay: false, BundleSameEpisodes: false},
-		},
-		{
-			name: "期間を区切らないように戻せる",
-			changes: []*settings.RuleChanges{
-				{AvoidDuplicates: new(true), DuplicateWindowDays: &days, ClearDuplicateWindowDays: false, FollowEventRelay: nil},
-				{AvoidDuplicates: nil, DuplicateWindowDays: nil, ClearDuplicateWindowDays: true, FollowEventRelay: nil},
-			},
-			want: &settings.RuleDefaults{AvoidDuplicates: true, DuplicateWindowDays: nil, FollowEventRelay: true, BundleSameEpisodes: true},
-		},
-		{
-			name:    "期間は 1 日から",
-			changes: []*settings.RuleChanges{{AvoidDuplicates: nil, DuplicateWindowDays: &zero, ClearDuplicateWindowDays: false, FollowEventRelay: nil}},
-			wantErr: true,
-		},
-		{
-			name:    "期間は 3650 日まで",
-			changes: []*settings.RuleChanges{{AvoidDuplicates: nil, DuplicateWindowDays: &tooLong, ClearDuplicateWindowDays: false, FollowEventRelay: nil}},
-			wantErr: true,
-		},
-		{
-			name:    "期間を入れながら区切らないようにはできない",
-			changes: []*settings.RuleChanges{{AvoidDuplicates: nil, DuplicateWindowDays: &days, ClearDuplicateWindowDays: true, FollowEventRelay: nil}},
-			wantErr: true,
-		},
+	db := newDB(t)
+	store := newStore()
+	for _, changes := range []*settings.RuleChanges{
+		{AvoidDuplicates: new(true), DuplicateWindowDays: new(30)},
+		{FollowEventRelay: new(false)},
+	} {
+		_, err := store.Update(t.Context(), db, audit.System("test"), &settings.Changes{Rule: changes})
+		require.NoError(t, err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			db := newDB(t)
-			store := newStore()
-			for _, changes := range tt.changes {
-				_, err := store.Update(t.Context(), db, audit.System("test"), &settings.Changes{
-					Recording: nil, ArchiveRetentionDays: nil, NotificationRetentionDays: nil, Rule: changes,
-				})
-				if tt.wantErr {
-					require.ErrorIs(t, err, settings.ErrInvalidSettings)
-
-					return
-				}
-				require.NoError(t, err)
-			}
-			loaded, err := settings.Load(t.Context(), db)
-			require.NoError(t, err)
-			assert.Equal(t, tt.want, loaded.Rule)
-		})
-	}
+	loaded, err := settings.Load(t.Context(), db)
+	require.NoError(t, err)
+	assert.Equal(t, &settings.RuleDefaults{AvoidDuplicates: true, DuplicateWindowDays: new(30), FollowEventRelay: false, BundleSameEpisodes: true}, loaded.Rule)
 }
 
 // TestUpdateNetworkActivity は、外部との通信の記録を有効にした日時を残し、無効に戻すと記録を消すことを確認する (#1369)。
