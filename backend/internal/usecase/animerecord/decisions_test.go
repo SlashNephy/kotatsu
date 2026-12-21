@@ -129,7 +129,7 @@ func TestWishlistStale(t *testing.T) {
 	}
 }
 
-// TestAniListCursor は、フォローしている人の視聴中を引く cursor が、読んで書き直すと元に戻り、形の違うものを拒むことを確認する。
+// TestAniListCursor は、フォローしている人の視聴中の作品を取得する cursor が、読んで書き直すと元に戻り、形の違うものを拒むことを確認する。
 func TestAniListCursor(t *testing.T) {
 	t.Parallel()
 

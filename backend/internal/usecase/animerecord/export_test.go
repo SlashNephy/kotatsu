@@ -91,7 +91,7 @@ func WishlistStale(row *sqlc.AnimeRecordConnection, now time.Time) bool {
 	return wishlistStale(row, now)
 }
 
-// ReformatAniListCursor は、フォロー中の人の視聴中を引く cursor を読み、書き直したものを返す。
+// ReformatAniListCursor は、フォロー中の人の視聴中の作品を取得する cursor を読み、書き直したものを返す。
 func ReformatAniListCursor(cursor string) (string, error) {
 	c, err := parseAniListFollowingWatchingCursor(cursor)
 	if err != nil {
