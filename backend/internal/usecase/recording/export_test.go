@@ -6,6 +6,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/lib/ts"
 )
 
@@ -85,4 +86,21 @@ func WriteBroadcastSkew(ctx context.Context, r *Recorder) {
 // ChangedExtended は、テストから changedExtended を呼ぶために公開する。
 func ChangedExtended(items []*ts.ExtendedItem, current []byte) ([]byte, error) {
 	return changedExtended(items, current)
+}
+
+// ExtendEnd は、テストから extendEnd を呼ぶために公開する。
+func ExtendEnd(program sqlc.GetProgramEndRow, end, extendedUntil, limit, now time.Time, margin time.Duration) (time.Time, time.Time) {
+	return extendEnd(program, end, extendedUntil, limit, now, margin)
+}
+
+// StoppedTime は、テストから stoppedTime を呼ぶために公開する。
+func StoppedTime(waitedFrom, end, now time.Time) time.Time {
+	return stoppedTime(waitedFrom, end, now)
+}
+
+// RecordedBefore は、テストから recordedBefore を呼ぶために公開する。
+func RecordedBefore(
+	r *sqlc.Recording, source *sqlc.GetRecordingEpisodeSourceRow, info *ts.EventInfo, rows []sqlc.ListEarlierRecordedEpisodesRow,
+) (bool, *int64) {
+	return recordedBefore(r, source, info, rows)
 }
