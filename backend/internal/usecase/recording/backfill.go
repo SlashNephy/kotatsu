@@ -207,7 +207,7 @@ func (r *Recorder) backfillRun(
 		// 書いているセグメントの様子 (#829) は、ライブのセグメントのものなので、0 に戻さない。
 		return addSegmentStats(dbCtx, q, recording.ID, seg, stats, end)
 	})
-	err = database.ResolveCommit(ctx, err, func(ctx context.Context) (bool, error) {
+	err = database.ResolveCommit(ctx, r.commitTimeout(), err, func(ctx context.Context) (bool, error) {
 		return r.segmentCommitted(ctx, recording.ID, seg.fileID)
 	})
 	// 確定したかどうかを確認できなければ、録画のファイルかもしれないので消さない (#2968)。

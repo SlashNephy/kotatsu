@@ -38,7 +38,7 @@ func TestResolveCommit(t *testing.T) {
 			var unknown *database.CommitUnknownError
 			require.ErrorAs(t, err, &unknown)
 
-			err = database.ResolveCommit(t.Context(), err, func(ctx context.Context) (bool, error) {
+			err = database.ResolveCommit(t.Context(), database.ResolveCommitTimeout, err, func(ctx context.Context) (bool, error) {
 				var item string
 				err := pool.QueryRow(ctx, "SELECT name FROM items WHERE id = 1 FOR UPDATE").Scan(&item)
 
@@ -94,7 +94,7 @@ func TestBeginFuncKnowsTheOutcome(t *testing.T) {
 			tt.want(t, err)
 			var unknown *database.CommitUnknownError
 			assert.NotErrorAs(t, err, &unknown)
-			assert.Equal(t, err, database.ResolveCommit(t.Context(), err, func(context.Context) (bool, error) {
+			assert.Equal(t, err, database.ResolveCommit(t.Context(), database.ResolveCommitTimeout, err, func(context.Context) (bool, error) {
 				assert.Fail(t, "the outcome is already known")
 
 				return false, nil

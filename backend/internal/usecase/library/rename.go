@@ -418,7 +418,7 @@ func (l *Library) resolveRename(ctx context.Context, db Database, moved []*Renam
 	if cause == nil || len(moved) == 0 {
 		return cause
 	}
-	err := database.ResolveCommit(ctx, cause, func(ctx context.Context) (bool, error) {
+	err := database.ResolveCommit(ctx, database.ResolveCommitTimeout, cause, func(ctx context.Context) (bool, error) {
 		return segjoin.PathCommitted(ctx, db, moved[0].FileID, moved[0].To)
 	})
 	switch _, unknown := errors.AsType[*database.CommitUnknownError](err); {

@@ -16,6 +16,8 @@ import (
 type LostCommit struct {
 	// Pool は、marker を含む問い合わせをしたトランザクションの、最初の COMMIT で接続が切れるプール。切れるのは 1 回だけ。
 	Pool *pgxpool.Pool
+	// OnLost は、接続を切った直後に呼ぶ関数。続けて DB に届かなくするのに使う。nil なら何もしない。使い始める前に設定する。
+	OnLost func()
 
 	marker    []byte
 	delivered bool
@@ -28,7 +30,7 @@ type LostCommit struct {
 func NewLostCommit(tb testing.TB, pool *pgxpool.Pool, marker string, delivered bool) *LostCommit {
 	tb.Helper()
 
-	l := &LostCommit{Pool: nil, marker: []byte(marker), delivered: delivered, lost: atomic.Bool{}}
+	l := &LostCommit{Pool: nil, OnLost: nil, marker: []byte(marker), delivered: delivered, lost: atomic.Bool{}}
 	cfg := pool.Config().Copy()
 	dial := cfg.ConnConfig.DialFunc
 	cfg.ConnConfig.DialFunc = func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -69,6 +71,9 @@ func (c *lostCommitConn) Write(b []byte) (int, error) {
 	}
 	if !c.marked.Load() || !bytes.Contains(b, []byte("commit\x00")) || c.owner.lost.Swap(true) {
 		return c.Conn.Write(b)
+	}
+	if c.owner.OnLost != nil {
+		defer c.owner.OnLost()
 	}
 	c.cut.Store(true)
 	if !c.owner.delivered {

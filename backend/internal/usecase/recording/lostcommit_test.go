@@ -50,7 +50,12 @@ func TestRecorderFinishesOnceWhenCommitResponseIsLost(t *testing.T) {
 		segments int
 		// delivered なら、確定した後に応答だけが失われる。そうでなければ、確定する前に切れる。
 		delivered bool
+		// outage なら、切れた後もしばらく DB に届かず、確定したかどうかを確認できないまま、終える処理をやり直す。
+		outage bool
 	}{
+		{name: "確定した後に、しばらく DB に届かない", segments: 1, delivered: true, outage: true},
+		{name: "確定する前に切れて、しばらく DB に届かない", segments: 1, delivered: false, outage: true},
+		{name: "つなぐ録画で、確定した後に、しばらく DB に届かない", segments: 2, delivered: true, outage: true},
 		{name: "確定した後に応答が失われた", segments: 1, delivered: true},
 		{name: "確定する前に切れた", segments: 1, delivered: false},
 		{name: "つなぐ録画で、確定した後に応答が失われた", segments: 2, delivered: true},
@@ -68,12 +73,22 @@ func TestRecorderFinishesOnceWhenCommitResponseIsLost(t *testing.T) {
 			if tt.segments == 2 {
 				stream = flakyStream{head: data[:188*1000], data: data, opened: new(atomic.Int32), reopen: func() { f.clock.Advance(time.Second) }}
 			}
-			lossy := databasetest.NewLostCommit(t, f.pool, "name: FinishRecording ", tt.delivered)
-			recorder, dir := f.newRecorderOn(t, lossy.Pool, stream, nil, nil, slog.New(slog.DiscardHandler))
+			logs := newMessageRecorder()
+			db := databasetest.NewSwitch(t, f.pool)
+			lossy := databasetest.NewLostCommit(t, db.Pool, "name: FinishRecording ", tt.delivered)
+			if tt.outage {
+				lossy.OnLost = db.Down
+			}
+			recorder, dir := f.newRecorderOn(t, lossy.Pool, stream, nil, nil, slog.New(logs))
 			_, done := f.session(t, recorder, reservationID)
 			f.clock.Advance(plannedStart().Sub(f.clock.Now()))
 			require.Eventually(t, func() bool { return f.segments(t, reservationID) == tt.segments }, waitTimeout, 10*time.Millisecond)
 			f.clock.Advance(time.Hour)
+			if tt.outage {
+				// 確認するのを諦めて、終える処理をやり直し始めたら、DB に届くようにする。
+				logs.waitForMessage(t, "the database operation failed; retrying")
+				db.Up()
+			}
 			require.NoError(t, wait(t, done))
 			require.True(t, lossy.Lost())
 
@@ -98,22 +113,37 @@ func TestRecorderFinishesOnceWhenCommitResponseIsLost(t *testing.T) {
 func TestPromoteWorkerKeepsFilesWhenCommitResponseIsLost(t *testing.T) {
 	t.Parallel()
 
-	for name, delivered := range map[string]bool{"確定した後に応答が失われた": true, "確定する前に切れた": false} {
-		t.Run(name, func(t *testing.T) {
+	from, to := programStart().Add(-time.Minute), programStart().Add(10*time.Minute)
+	// whole は、書き込む範囲を通して録れたチャンク。split は、穴が空いて 2 つのセグメントに分かれるチャンク。
+	// 1 つのセグメントなら、昇格を終えるときに名前を確定させ、2 つなら、つなぐジョブが後で確定させる。
+	whole := []chunk{{start: from.Add(-time.Minute), end: new(to.Add(time.Minute))}}
+	split := []chunk{{start: from.Add(-time.Minute), end: new(from.Add(4 * time.Minute))}, {start: from.Add(6 * time.Minute), end: new(to.Add(time.Minute))}}
+	tests := []struct {
+		name      string
+		chunks    []chunk
+		delivered bool
+		wantState domain.RecordingState
+	}{
+		{name: "確定した後に応答が失われた", chunks: whole, delivered: true, wantState: domain.RecordingStateCompleted},
+		{name: "確定する前に切れた", chunks: whole, delivered: false, wantState: domain.RecordingStateCompleted},
+		{name: "つなぐ録画で、確定した後に応答が失われた", chunks: split, delivered: true, wantState: domain.RecordingStatePartial},
+		{name: "つなぐ録画で、確定する前に切れた", chunks: split, delivered: false, wantState: domain.RecordingStatePartial},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			data, err := os.ReadFile("../../../testdata/ts/test.ts")
 			require.NoError(t, err)
 			f := newFixture(t)
-			lossy := databasetest.NewLostCommit(t, f.pool, "name: DeleteTimeshiftPromotion ", delivered)
+			lossy := databasetest.NewLostCommit(t, f.pool, "name: DeleteTimeshiftPromotion ", tt.delivered)
 			dir := t.TempDir()
 			timeshift := &timeshiftStore{store: nil, dir: t.TempDir()}
 			timeshift.store = kago.New(map[string]string{poolID: dir}, func(string) (uint64, error) { return 1 << 40, nil }).
 				WithDataDir(t.TempDir()).WithTimeshiftDir(timeshift.dir)
-			// 穴を空けて、2 つのセグメントに分ける。つなぐジョブが後で名前を確定させるので、昇格では名前を確定させない。
-			from, to := programStart().Add(-time.Minute), programStart().Add(10*time.Minute)
-			f.addChunk(t, timeshift, grService(0), chunk{start: from.Add(-time.Minute), end: new(from.Add(4 * time.Minute))}, data)
-			f.addChunk(t, timeshift, grService(0), chunk{start: from.Add(6 * time.Minute), end: new(to.Add(time.Minute))}, data)
+			for _, c := range tt.chunks {
+				f.addChunk(t, timeshift, grService(0), c, data)
+			}
 			recordingID := f.insertPromotion(t)
 			worker := recording.NewPromoteWorker(lossy.Pool, f.clock, timeshift.store, nil, time.UTC, slog.New(slog.DiscardHandler))
 			work := func() error {
@@ -124,7 +154,7 @@ func TestPromoteWorkerKeepsFilesWhenCommitResponseIsLost(t *testing.T) {
 
 			err = work()
 			require.True(t, lossy.Lost())
-			if !delivered {
+			if !tt.delivered {
 				require.Error(t, err)
 				files, globErr := filepath.Glob(filepath.Join(dir, "*"))
 				require.NoError(t, globErr)
@@ -132,8 +162,8 @@ func TestPromoteWorkerKeepsFilesWhenCommitResponseIsLost(t *testing.T) {
 				err = work()
 			}
 			require.NoError(t, err)
-			assert.Equal(t, string(domain.RecordingStatePartial), f.promotedOf(t, recordingID).state)
-			assert.Equal(t, 2, f.assertSegmentsExist(t, dir, recordingID))
+			assert.Equal(t, string(tt.wantState), f.promotedOf(t, recordingID).state)
+			assert.Equal(t, len(tt.chunks), f.assertSegmentsExist(t, dir, recordingID))
 		})
 	}
 }

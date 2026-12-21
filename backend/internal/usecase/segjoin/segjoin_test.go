@@ -793,3 +793,53 @@ func TestSettleWorkerWhenCommitResponseIsLost(t *testing.T) {
 		})
 	}
 }
+
+// TestSettleWorkerAdoptsFileAlreadySettled は、名前を移した後、記録を書き換える前に mikan が落ちたときのように、ファイルだけが
+// 確定した名前になっていれば、記録を合わせることを確認する (#2968)。ほかの録画のものかもしれないファイルには合わせない。
+func TestSettleWorkerAdoptsFileAlreadySettled(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// prepare は、確定した名前 (プール内のパス) にあるファイルを変える。
+		prepare   func(t *testing.T, f *fixture, settled string)
+		wantAdopt bool
+	}{
+		{name: "書き終えたときの大きさと同じ", prepare: func(*testing.T, *fixture, string) {}, wantAdopt: true},
+		{
+			name: "大きさが違う",
+			prepare: func(t *testing.T, f *fixture, settled string) {
+				t.Helper()
+				require.NoError(t, os.WriteFile(filepath.Join(f.dir, settled), []byte("other"), 0o600))
+			},
+		},
+		{
+			name: "ほかの記録が使っている",
+			prepare: func(t *testing.T, f *fixture, settled string) {
+				t.Helper()
+				_, err := f.pool.Exec(t.Context(), `INSERT INTO recording_files (id, recording_id, kind, pool_id, path, size, started_at, created_at)
+					SELECT $1, recording_id, 'other', pool_id, $2, size, started_at + interval '1 hour', created_at FROM recording_files`, id.New(), settled)
+				require.NoError(t, err)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordingID, paths := f.recording(t, []segment{{data: f.original, start: 0, end: time.Minute}})
+			settled := kago.TrimPart(paths[0])
+			require.NoError(t, os.Rename(filepath.Join(f.dir, paths[0]), filepath.Join(f.dir, settled)))
+			tt.prepare(t, f, settled)
+
+			worker := segjoin.NewSettleWorker(f.pool, f.store, slog.New(slog.DiscardHandler))
+			require.NoError(t, worker.Work(t.Context(), &river.Job[segjoin.SettleArgs]{JobRow: new(rivertype.JobRow), Args: segjoin.SettleArgs{RecordingID: recordingID}}))
+			want := paths[0]
+			if tt.wantAdopt {
+				want = settled
+			}
+			assert.Contains(t, f.files(t, recordingID)[0], " "+want+" ")
+		})
+	}
+}

@@ -388,16 +388,15 @@ func (r *Recorder) finishPromotion(
 		})
 	})
 	// セグメントの名前を確定させていないとき (つなぐとき) も確認できるよう、記録したセグメントの行があるかで確認する。
-	resolved := database.ResolveCommit(ctx, err, func(ctx context.Context) (bool, error) {
+	resolved := database.ResolveCommit(ctx, r.commitTimeout(), err, func(ctx context.Context) (bool, error) {
 		return r.segmentCommitted(ctx, recording.ID, written[0].segment.fileID)
 	})
 	if err != nil && resolved == nil {
 		logger.WarnContext(ctx, "the promotion was committed although the commit returned an error", slog.Any("error", err))
-
-		return nil
 	}
+	settlement.Conclude(ctx, logger, resolved)
 
-	return settlement.Resolve(ctx, r.pool, logger, resolved)
+	return resolved
 }
 
 // segmentCommitted は、録画のセグメント fileID を記録したトランザクションが確定したかどうかを返す (#2968)。

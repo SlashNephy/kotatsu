@@ -59,6 +59,11 @@ UPDATE recording_failure_counts c SET count = c.count + 1, last_failed_at = @now
 FROM finished, prev
 WHERE finished.state = 'failed' AND prev.state <> 'failed' AND c.reason = finished.failure_reason;
 
+-- name: LockRecordingFinish :one
+-- 録画を終えるときに、すでに終えているかを確認する (#2968)。録画を終えるトランザクションがまだ終わっていなければ、終わるのを待つ。
+-- 古いバイナリが読めないカラムがあっても終えられるよう (#2195)、使うカラムだけを読む。
+SELECT state, recorded_until FROM recordings WHERE id = @id FOR UPDATE;
+
 -- name: GetRecording :one
 SELECT * FROM recordings WHERE id = @id;
 

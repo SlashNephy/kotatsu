@@ -10,8 +10,8 @@ import (
 )
 
 const (
-	// resolveCommitTimeout は、コミットの結果を ResolveCommit で確認する時間の上限。
-	resolveCommitTimeout = 30 * time.Second
+	// ResolveCommitTimeout は、コミットの結果を ResolveCommit で確認する時間の上限。
+	ResolveCommitTimeout = 30 * time.Second
 	// resolveCommitInterval は、確認できなかったときに、確認し直すまで待つ時間。
 	resolveCommitInterval = time.Second
 )
@@ -58,18 +58,18 @@ func BeginFunc(ctx context.Context, db interface {
 }
 
 // ResolveCommit は、BeginFunc が返したエラー err が CommitUnknownError なら、確定したかどうかを committed で確認する。
-// 確定していれば nil を、していなければコミットが返したエラーを返す。DB に届かずに確認できないままなら、err をそのまま返す。
+// 確定していれば nil を、していなければコミットが返したエラーを返す。timeout の間、DB に届かずに確認できなければ、err をそのまま返す。
 // ほかのエラーと nil は、そのまま返す。
 //
 // committed は、トランザクションが書き換えた行を、ロックして (FOR UPDATE) 読まなければならない。
 // 接続が切れても、サーバーではコミットの途中のことがある。ロックせずに読むと、確定する前の値を読む。
-func ResolveCommit(ctx context.Context, err error, committed func(ctx context.Context) (bool, error)) error {
+func ResolveCommit(ctx context.Context, timeout time.Duration, err error, committed func(ctx context.Context) (bool, error)) error {
 	unknown, ok := errors.AsType[*CommitUnknownError](err)
 	if !ok {
 		return err
 	}
 	// 要求が取り消されてコミットが失敗したときも確認できるよう、取り消しを引き継がない。
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), resolveCommitTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
 	for {
 		done, checkErr := committed(ctx)

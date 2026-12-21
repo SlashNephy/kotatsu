@@ -27,6 +27,7 @@ func TestIsUnavailable(t *testing.T) {
 	}{
 		{name: "nil", err: nil, want: false},
 		{name: "connection refused", err: fmt.Errorf("failed to renew: %w", refused), want: true},
+		{name: "connection already closed", err: fmt.Errorf("failed to commit: %w", pgconn.ErrConnClosed), want: true},
 		{name: "connection lost in the middle", err: fmt.Errorf("failed to read: %w", io.ErrUnexpectedEOF), want: true},
 		{name: "server shutting down", err: &pgconn.PgError{Code: "57P01"}, want: true},
 		{name: "server starting up", err: &pgconn.PgError{Code: "57P03"}, want: true},
