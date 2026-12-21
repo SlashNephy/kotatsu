@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 
+	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
@@ -96,7 +97,7 @@ func (w *SettleWorker) Work(ctx context.Context, job *river.Job[SettleArgs]) err
 	return err
 }
 
-// Settlement は、名前を確定させて移したファイルの記録。確定させたトランザクションが失敗したら、Undo で元の名前に戻す。
+// Settlement は、名前を確定させて移したファイルの記録。確定させたトランザクションの結果を Conclude に渡し、失敗していれば元の名前に戻す。
 type Settlement struct {
 	store *kago.Store
 	moved []*settled
@@ -104,6 +105,7 @@ type Settlement struct {
 
 // settled は、名前を確定させて移したファイル。
 type settled struct {
+	fileID   uuid.UUID
 	poolID   string
 	from, to string
 }
@@ -112,7 +114,7 @@ type settled struct {
 // (設計書 5.2、#2449)。録画のファイルを読むジョブと同じ録画ごとのロックを、トランザクションの終わりまで取る。取れないときと、
 // つなぐ途中で、つないだファイルへの置き換えが終わっていないときは、何も移さずにエラーを返す。置き換えのジョブか、
 // 確定させるジョブ (SettleArgs) が確定させる。名前を確定させるファイルが見つからなければ、ログに残して飛ばす。
-// エラーを返しても、それまでに移したファイルは Settlement に残すので、tx を終えられなければ Undo で元に戻す。
+// エラーを返しても、それまでに移したファイルは Settlement に残すので、tx の結果を Conclude に渡す。
 func SettleInTx(ctx context.Context, tx pgx.Tx, store *kago.Store, logger *slog.Logger, recordingID uuid.UUID) (*Settlement, error) {
 	settlement := &Settlement{store: store, moved: []*settled{}}
 	locked, err := sqlc.New(tx).TryLockRecordingJoinXact(ctx, recordingID.String())
@@ -137,23 +139,60 @@ func SettleInTx(ctx context.Context, tx pgx.Tx, store *kago.Store, logger *slog.
 // 確定できなければ、移したファイルを元に戻す。
 func settle(ctx context.Context, pool txBeginner, store *kago.Store, logger *slog.Logger, recordingID uuid.UUID) error {
 	settlement := &Settlement{store: store, moved: []*settled{}}
-	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+	err := database.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		return settlement.settle(ctx, tx, logger, recordingID)
 	})
-	if err != nil {
-		settlement.Undo(ctx, logger)
-
-		return err
+	if len(settlement.moved) > 0 {
+		moved := settlement.moved[0]
+		err = database.ResolveCommit(ctx, database.ResolveCommitTimeout, err, func(ctx context.Context) (bool, error) {
+			return PathCommitted(ctx, pool, moved.fileID, moved.to)
+		})
 	}
+	settlement.Conclude(ctx, logger, err)
 
-	return nil
+	return err
 }
 
-// Undo は、記録を書き換えられなかったファイルを、元の名前に戻す。戻せなければ、ログに残す。
-func (s *Settlement) Undo(ctx context.Context, logger *slog.Logger) {
-	if s == nil {
+// Conclude は、名前を確定させたトランザクションの結果 err (database.ResolveCommit が返したもの) を受け取り、
+// 確定していなければ、移したファイルを元の名前に戻す。
+//
+// 確定したかどうかが分からないまま (database.CommitUnknownError) なら、戻さずに残す (#2968)。確定しているのに戻すと、
+// 記録は確定した名前なのに、ファイルは元の名前になり、録画を開けなくなる。確定していなければ、次に確定させるときに、
+// 移した先のファイルを見つけて記録を合わせる (adopt)。
+func (s *Settlement) Conclude(ctx context.Context, logger *slog.Logger, err error) {
+	if err == nil || s == nil || len(s.moved) == 0 {
 		return
 	}
+	if _, unknown := errors.AsType[*database.CommitUnknownError](err); unknown {
+		logger.ErrorContext(ctx, "failed to check whether the recording file names were settled; keeping the settled names", slog.Any("error", err))
+
+		return
+	}
+	s.undo(ctx, logger)
+}
+
+// PathCommitted は、ファイル fileID の記録のパスが path になっているかどうかを返す。記録がなければ false を返す。
+// 書き換えたトランザクションがまだ終わっていなければ、終わるのを待つ。
+func PathCommitted(ctx context.Context, db txBeginner, fileID uuid.UUID, path string) (bool, error) {
+	recorded := ""
+	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		var err error
+		recorded, err = sqlc.New(tx).LockRecordingFilePath(ctx, fileID)
+
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("failed to read the path of the recording file: %w", err)
+	}
+
+	return recorded == path, nil
+}
+
+// undo は、記録を書き換えられなかったファイルを、元の名前に戻す。戻せなければ、ログに残す。
+func (s *Settlement) undo(ctx context.Context, logger *slog.Logger) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleUndoTimeout)
 	defer cancel()
 	for _, file := range s.moved {
@@ -179,6 +218,13 @@ func (s *Settlement) settle(ctx context.Context, tx pgx.Tx, logger *slog.Logger,
 		}
 		to, err := s.store.Settle(file.PoolID, file.Path)
 		if errors.Is(err, os.ErrNotExist) {
+			adopted, err := s.adopt(ctx, q, logger, file)
+			if err != nil {
+				return err
+			}
+			if adopted {
+				continue
+			}
 			logger.WarnContext(ctx, "the recording file to settle was not found",
 				slog.String("recording_id", recordingID.String()), slog.String("path", file.Path))
 
@@ -187,13 +233,44 @@ func (s *Settlement) settle(ctx context.Context, tx pgx.Tx, logger *slog.Logger,
 		if err != nil {
 			return err
 		}
-		s.moved = append(s.moved, &settled{poolID: file.PoolID, from: file.Path, to: to})
+		s.moved = append(s.moved, &settled{fileID: file.ID, poolID: file.PoolID, from: file.Path, to: to})
 		if err := q.SetRecordingFilePath(ctx, sqlc.SetRecordingFilePathParams{Path: to, ID: file.ID}); err != nil {
 			return fmt.Errorf("failed to record the settled path: %w", err)
 		}
 	}
 
 	return nil
+}
+
+// adopt は、ファイル file が記録のパスになく、確定した名前にあれば、記録をその名前に合わせ、合わせたかどうかを返す。
+// 名前を移した後、記録を書き換える前に mikan が落ちるか、確定したかどうかを確認できないと、この状態で残る (#2968)。
+// ほかの録画のファイルを取らないよう、どの記録も使っていない名前で、書き終えたときの大きさと同じファイルだけを合わせる。
+func (s *Settlement) adopt(ctx context.Context, q *sqlc.Queries, logger *slog.Logger, file *sqlc.RecordingFile) (bool, error) {
+	to := kago.TrimPart(file.Path)
+	info, err := s.store.Stat(file.PoolID, to)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("failed to look for the settled file: %w", err)
+	}
+	if file.Size == 0 || info.Size() != file.Size {
+		return false, nil
+	}
+	_, err = q.GetRecordingFileOwner(ctx, sqlc.GetRecordingFileOwnerParams{PoolID: file.PoolID, Path: to})
+	if err == nil {
+		return false, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return false, fmt.Errorf("failed to look up the owner of the settled file: %w", err)
+	}
+	if err := q.SetRecordingFilePath(ctx, sqlc.SetRecordingFilePathParams{Path: to, ID: file.ID}); err != nil {
+		return false, fmt.Errorf("failed to record the settled path: %w", err)
+	}
+	logger.InfoContext(ctx, "matched the record to the recording file already settled",
+		slog.String("recording_id", file.RecordingID.String()), slog.String("path", to))
+
+	return true, nil
 }
 
 const (

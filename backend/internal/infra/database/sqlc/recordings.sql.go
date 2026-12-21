@@ -1679,6 +1679,37 @@ func (q *Queries) ListTuningOutcomes(ctx context.Context, since time.Time) ([]Li
 	return items, nil
 }
 
+const lockRecordingFilePath = `-- name: LockRecordingFilePath :one
+SELECT path FROM recording_files WHERE id = $1 FOR UPDATE
+`
+
+// ファイルの記録をロックして、パスを読む。コミットの結果が分からないときに、確定したかどうかを確認する (#2968)。
+// 名前を移したトランザクションがまだ終わっていなければ、終わるのを待つ。
+func (q *Queries) LockRecordingFilePath(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, lockRecordingFilePath, id)
+	var path string
+	err := row.Scan(&path)
+	return path, err
+}
+
+const lockRecordingFinish = `-- name: LockRecordingFinish :one
+SELECT state, recorded_until FROM recordings WHERE id = $1 FOR UPDATE
+`
+
+type LockRecordingFinishRow struct {
+	State         domain.RecordingState
+	RecordedUntil *time.Time
+}
+
+// 録画を終えるときに、すでに終えているかを確認する (#2968)。録画を終えるトランザクションがまだ終わっていなければ、終わるのを待つ。
+// 古いバイナリが読めないカラムがあっても終えられるよう (#2195)、使うカラムだけを読む。
+func (q *Queries) LockRecordingFinish(ctx context.Context, id uuid.UUID) (LockRecordingFinishRow, error) {
+	row := q.db.QueryRow(ctx, lockRecordingFinish, id)
+	var i LockRecordingFinishRow
+	err := row.Scan(&i.State, &i.RecordedUntil)
+	return i, err
+}
+
 const markRecordingNotBroadcast = `-- name: MarkRecordingNotBroadcast :exec
 UPDATE recordings SET not_broadcast = true, aired_event_id = $1, updated_at = $2 WHERE id = $3
 `

@@ -14,6 +14,7 @@
 //     ほかの mikan が割り振りを取った時点で、引き継ぎを待つ時間の上限を待たずに止まり、ほかの mikan が録る。
 //   - vanished-program: 番組の予約で録っている番組を、放送中に上流が別のイベントに差し替える (設計書 3.3)。番組表では古い番組を
 //     消えた時刻で終わらせるが、予約の終わりは縮めず、録画は予定の終わりまで録って、番組を見失ったと記録する (設計書 5.1)。
+//   - lost-commit: 録画の完了を確定した直後に、応答を受け取る前に DB との接続が切れる。録画を 1 度だけ終え、記録のパスにファイルが残る。
 //
 // 開発と検証にだけ使うエントリーポイントなので、配布するものには入れない (設計書 11.5)。
 package main
@@ -89,7 +90,7 @@ func run() int {
 	flag.StringVar(&opts.databaseURL, "database-url", os.Getenv("KOTATSU_DATABASE_URL"), "PostgreSQL URL where the test may create databases")
 	flag.StringVar(&opts.tsPath, "ts", "backend/testdata/ts/test.ts", "TS file the fake tuner server streams")
 	flag.StringVar(&scenarios, "scenario",
-		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program",
+		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,lost-commit",
 		"comma-separated scenarios to run")
 	flag.StringVar(&opts.work, "work", "", "directory for the logs and the recordings (a temporary directory when empty)")
 	flag.Parse()
@@ -162,6 +163,8 @@ func scenarioOf(name string) (func(ctx context.Context, s *stack) error, bool) {
 		return vanishedProgram, true
 	case "replaced-program":
 		return replacedProgram, true
+	case "lost-commit":
+		return lostCommit, true
 	default:
 		return nil, false
 	}
@@ -843,6 +846,11 @@ type process struct {
 
 // start は、binary の role を、空いているポートで待ち受けさせて起動する。
 func (s *stack) start(ctx context.Context, binary, role string) (*process, error) {
+	return s.startOn(ctx, binary, role, s.url)
+}
+
+// startOn は、start と同じく起動し、DB には dbURL でつながせる。
+func (s *stack) startOn(ctx context.Context, binary, role, dbURL string) (*process, error) {
 	address, err := freeAddress(ctx)
 	if err != nil {
 		return nil, err
@@ -854,7 +862,8 @@ func (s *stack) start(ctx context.Context, binary, role string) (*process, error
 	}
 	// 止めるのは、SIGTERM を送る terminate か、場面を終えるときの kill である。ctx が終わったら (割り込み)、止める。
 	cmd := exec.CommandContext(ctx, binary, role)
-	cmd.Env = s.env(address)
+	// 同じ名前の環境変数は、後に書いたものが使われる。
+	cmd.Env = append(s.env(address), "KOTATSU_DATABASE_URL="+dbURL)
 	cmd.Stdout, cmd.Stderr = log, log
 	if err := cmd.Start(); err != nil {
 		_ = log.Close()

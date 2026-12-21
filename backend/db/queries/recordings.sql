@@ -59,6 +59,11 @@ UPDATE recording_failure_counts c SET count = c.count + 1, last_failed_at = @now
 FROM finished, prev
 WHERE finished.state = 'failed' AND prev.state <> 'failed' AND c.reason = finished.failure_reason;
 
+-- name: LockRecordingFinish :one
+-- 録画を終えるときに、すでに終えているかを確認する (#2968)。録画を終えるトランザクションがまだ終わっていなければ、終わるのを待つ。
+-- 古いバイナリが読めないカラムがあっても終えられるよう (#2195)、使うカラムだけを読む。
+SELECT state, recorded_until FROM recordings WHERE id = @id FOR UPDATE;
+
 -- name: GetRecording :one
 SELECT * FROM recordings WHERE id = @id;
 
@@ -237,6 +242,11 @@ ORDER BY r.recorded_from DESC, r.id;
 
 -- name: SetRecordingFilePath :exec
 UPDATE recording_files SET path = @path WHERE id = @id;
+
+-- name: LockRecordingFilePath :one
+-- ファイルの記録をロックして、パスを読む。コミットの結果が分からないときに、確定したかどうかを確認する (#2968)。
+-- 名前を移したトランザクションがまだ終わっていなければ、終わるのを待つ。
+SELECT path FROM recording_files WHERE id = @id FOR UPDATE;
 
 -- name: SetRecordingBroadcastStarted :exec
 -- 予約した番組が放送中になった日時を、最初の一度だけ記録する。

@@ -835,15 +835,11 @@ func (r *Recorder) finishBareOnce(
 	detail string, now time.Time,
 ) error {
 	var settlement *segjoin.Settlement
-	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+	err := database.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		generation, err := q.LockRecordingAssignmentGeneration(ctx, assignment.ID)
-		switch {
-		case errors.Is(err, pgx.ErrNoRows):
-		case err != nil:
-			return fmt.Errorf("failed to lock the recording assignment: %w", err)
-		case generation != assignment.Generation:
-			return errSuperseded
+		finished, err := lockToFinish(ctx, q, assignment, recordingID, now)
+		if err != nil || finished {
+			return err
 		}
 		// 通知しないので、つなぐジョブも、名前を確定させるジョブも投入されない。ここで確定させる。確定できなければ、
 		// 名前が確定しないまま残った録画を探す定期ジョブ (segjoin.SweepArgs) が確定させる。
@@ -864,11 +860,8 @@ func (r *Recorder) finishBareOnce(
 
 		return err
 	})
-	if err != nil {
-		settlement.Undo(ctx, r.logger)
-	}
 
-	return err
+	return r.resolveFinish(ctx, settlement, recordingID, now, err)
 }
 
 // finishOnce は、finish を 1 度だけ試す。staleBefore より前から書き込みのない書きかけのファイルは、落ちた mikan のものとして閉じる。
@@ -2240,17 +2233,13 @@ func (r *Recorder) complete(
 	// 録画設定は、トランザクションの外で先に読む。トランザクションの中でプールから別の接続を借りると、接続が足りないときに詰まる。
 	settings := r.completionSettings(ctx, assignment)
 	var settlement *segjoin.Settlement
-	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+	err := database.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		// 引き継ぎの最中に予定の終わりが来ると、古い mikan と新しい mikan の両方が録画を終えようとする。
 		// 録画を終えるのは、今の世代の mikan だけにする。
-		generation, err := q.LockRecordingAssignmentGeneration(ctx, assignment.ID)
-		switch {
-		case errors.Is(err, pgx.ErrNoRows):
-		case err != nil:
-			return fmt.Errorf("failed to lock the recording assignment: %w", err)
-		case generation != assignment.Generation:
-			return errSuperseded
+		finished, err := lockToFinish(ctx, q, assignment, recordingID, at)
+		if err != nil || finished {
+			return err
 		}
 		// 名前は、今の世代と確認してから確定させる。引き継いだ mikan が書いている途中のセグメントの名前を、確定させないためである。
 		// 完了の通知に、確定させた名前を載せるため、通知より先に確定させる。
@@ -2319,9 +2308,7 @@ func (r *Recorder) complete(
 
 		return notification.EmitTo(ctx, tx, r.clock, domain.NotificationKindRecordingCompleted, payload, target.Audience)
 	})
-	if err != nil {
-		settlement.Undo(ctx, r.logger)
-	}
+	err = r.resolveFinish(ctx, settlement, recordingID, at, err)
 	if errors.Is(err, errSuperseded) {
 		r.logger.InfoContext(ctx, "another mikan took over the recording; leaving it to finish", slog.String("recording_id", recordingID.String()))
 
@@ -2334,11 +2321,71 @@ func (r *Recorder) complete(
 	return nil
 }
 
+// commitTimeout は、コミットの結果が分からないときに、確定したかどうかを確認する時間の上限。untilDatabase の 1 回の試みと同じにする。
+func (r *Recorder) commitTimeout() time.Duration {
+	return attemptTimeouts * r.opts.DatabaseTimeout
+}
+
+// lockToFinish は、録画を終える前に、割り振りをロックして、今の世代の mikan かを確認する。今の世代でなければ errSuperseded を返す。
+// 時刻 at で終えたことがすでに記録されていれば、true を返す。
+func lockToFinish(ctx context.Context, q *sqlc.Queries, assignment *Assignment, recordingID uuid.UUID, at time.Time) (bool, error) {
+	generation, err := q.LockRecordingAssignmentGeneration(ctx, assignment.ID)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return false, fmt.Errorf("failed to lock the recording assignment: %w", err)
+	case generation != assignment.Generation:
+		return false, errSuperseded
+	}
+
+	return alreadyFinished(ctx, q, recordingID, at)
+}
+
+// alreadyFinished は、録画 recordingID を時刻 at で終えたことが、すでに記録されているかどうかを返す (#2968)。
+// 録画を終えるコミットの応答だけが失われ、確定したかどうかを確認できないままやり直すと、終えた録画をもう一度終え、
+// 完了を二重に通知する。neko が先に失敗にした録画は、終えた時刻が違うので、終えたとみなさない。
+func alreadyFinished(ctx context.Context, q *sqlc.Queries, recordingID uuid.UUID, at time.Time) (bool, error) {
+	row, err := q.LockRecordingFinish(ctx, recordingID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// 終えている間に録画を消された。
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("failed to check whether the recording is already finished: %w", err)
+	}
+
+	// DB の時刻はマイクロ秒までなので、そろえて比較する。
+	return row.State != domain.RecordingStateRecording && row.RecordedUntil != nil && row.RecordedUntil.Equal(at.Truncate(time.Microsecond)), nil
+}
+
+// resolveFinish は、録画 recordingID を時刻 at で終えたトランザクションが返したエラー err (database.BeginFunc のもの) を受け取り、
+// 確定していなければ、確定させた名前を元に戻す。返すのは、確定していれば nil、していなければその原因。
+func (r *Recorder) resolveFinish(ctx context.Context, settlement *segjoin.Settlement, recordingID uuid.UUID, at time.Time, err error) error {
+	resolved := database.ResolveCommit(ctx, r.commitTimeout(), err, func(ctx context.Context) (bool, error) {
+		finished := false
+		err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+			var err error
+			finished, err = alreadyFinished(ctx, sqlc.New(tx), recordingID, at)
+
+			return err
+		})
+
+		return finished, err
+	})
+	if err != nil && resolved == nil {
+		r.logger.WarnContext(ctx, "the recording was finished although the commit returned an error",
+			slog.String("recording_id", recordingID.String()), slog.Any("error", err))
+	}
+	settlement.Conclude(ctx, r.logger, resolved)
+
+	return resolved
+}
+
 // settleFiles は、録画を終えるトランザクション tx の中で、録画のセグメントの名前を確定させる (設計書 5.2、#2449)。
 // join (完了した録画で、録画設定がつなぐ) で、書いたもののあるセグメントが 2 つ以上あれば、つないだファイルへの置き換えのジョブが
 // 確定させるので、何もしない。ほかのジョブがファイルを読んでいるなどで確定できなくても、録画は終える。録画の完了と失敗のイベントで
 // 投入する、名前を確定させるジョブ (segjoin.SettleArgs) が確定させる。DB のエラーで tx を続けられなければ、エラーを返す。
-// tx を終えられなかったら、返した Settlement の Undo で、移したファイルを元に戻す。
+// 返した Settlement の Conclude に tx の結果を渡すと、終えられなかったときに、移したファイルを元に戻す。
 func (r *Recorder) settleFiles(ctx context.Context, tx pgx.Tx, recordingID uuid.UUID, join bool) (*segjoin.Settlement, error) {
 	if join {
 		segments, err := sqlc.New(tx).ListRecordingSegments(ctx, recordingID)

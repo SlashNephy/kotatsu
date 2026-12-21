@@ -756,3 +756,90 @@ func TestJoinWaitsForUnmountedPoolToSettle(t *testing.T) {
 	assert.FileExists(t, filepath.Join(f.dir, paths[0]))
 	assert.NotContains(t, f.jobs(t), kindThumbnail)
 }
+
+// TestSettleWorkerWhenCommitResponseIsLost は、名前を確定させるコミットの直後に接続が切れても、ファイルと記録のパスが食い違わず、
+// 確定していなければ、やり直して確定できることを確認する (#2968)。
+func TestSettleWorkerWhenCommitResponseIsLost(t *testing.T) {
+	t.Parallel()
+
+	for name, delivered := range map[string]bool{"確定した後に応答が失われた": true, "確定する前に切れた": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordingID, paths := f.recording(t, overlapping(f.original))
+			before := f.files(t, recordingID)
+			lossy := databasetest.NewLostCommit(t, f.pool, "name: SetRecordingFilePath ", delivered)
+			worker := segjoin.NewSettleWorker(lossy.Pool, f.store, slog.New(slog.DiscardHandler))
+			work := func() error {
+				return worker.Work(t.Context(), &river.Job[segjoin.SettleArgs]{JobRow: new(rivertype.JobRow), Args: segjoin.SettleArgs{RecordingID: recordingID}})
+			}
+
+			err := work()
+			require.True(t, lossy.Lost())
+			if !delivered {
+				require.Error(t, err)
+				assert.Equal(t, before, f.files(t, recordingID))
+				for _, path := range paths {
+					assert.FileExists(t, filepath.Join(f.dir, path), "the file is moved back to the recorded path")
+				}
+				err = work()
+			}
+			require.NoError(t, err)
+			for i, path := range paths {
+				assert.Contains(t, f.files(t, recordingID)[i], " "+kago.TrimPart(path)+" ")
+				assert.FileExists(t, filepath.Join(f.dir, kago.TrimPart(path)))
+			}
+		})
+	}
+}
+
+// TestSettleWorkerAdoptsFileAlreadySettled は、名前を移した後、記録を書き換える前に mikan が落ちたときのように、ファイルだけが
+// 確定した名前になっていれば、記録を合わせることを確認する (#2968)。ほかの録画のものかもしれないファイルには合わせない。
+func TestSettleWorkerAdoptsFileAlreadySettled(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// prepare は、確定した名前 (プール内のパス) にあるファイルを変える。
+		prepare   func(t *testing.T, f *fixture, settled string)
+		wantAdopt bool
+	}{
+		{name: "書き終えたときの大きさと同じ", prepare: func(*testing.T, *fixture, string) {}, wantAdopt: true},
+		{
+			name: "大きさが違う",
+			prepare: func(t *testing.T, f *fixture, settled string) {
+				t.Helper()
+				require.NoError(t, os.WriteFile(filepath.Join(f.dir, settled), []byte("other"), 0o600))
+			},
+		},
+		{
+			name: "ほかの記録が使っている",
+			prepare: func(t *testing.T, f *fixture, settled string) {
+				t.Helper()
+				_, err := f.pool.Exec(t.Context(), `INSERT INTO recording_files (id, recording_id, kind, pool_id, path, size, started_at, created_at)
+					SELECT $1, recording_id, 'other', pool_id, $2, size, started_at + interval '1 hour', created_at FROM recording_files`, id.New(), settled)
+				require.NoError(t, err)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordingID, paths := f.recording(t, []segment{{data: f.original, start: 0, end: time.Minute}})
+			settled := kago.TrimPart(paths[0])
+			require.NoError(t, os.Rename(filepath.Join(f.dir, paths[0]), filepath.Join(f.dir, settled)))
+			tt.prepare(t, f, settled)
+
+			worker := segjoin.NewSettleWorker(f.pool, f.store, slog.New(slog.DiscardHandler))
+			require.NoError(t, worker.Work(t.Context(), &river.Job[segjoin.SettleArgs]{JobRow: new(rivertype.JobRow), Args: segjoin.SettleArgs{RecordingID: recordingID}}))
+			want := paths[0]
+			if tt.wantAdopt {
+				want = settled
+			}
+			assert.Contains(t, f.files(t, recordingID)[0], " "+want+" ")
+		})
+	}
+}
