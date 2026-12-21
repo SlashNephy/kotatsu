@@ -9,7 +9,9 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -348,7 +350,17 @@ func TestRatesClientPicksTheRelayedKyusu(t *testing.T) {
 
 	for _, preset := range kyusu.Presets() {
 		for _, service := range []int64{3273601024, 3273601025, 3273601026} {
-			before := [2]int{len(first.requests()), len(second.requests())}
+			// cancel の直前に送ったリクエストは、次の組を確認している間に届くことがある。ほかの組のものを数えないよう、組ごとに分けて数える。
+			session := "/" + strconv.FormatInt(service, 10) + "/" + preset.Name + "/2/"
+			requests := func(suffix string) [2]int {
+				count := func(k *ratesKyusu) int {
+					return len(slices.DeleteFunc(k.requests(), func(path string) bool {
+						return !strings.HasSuffix(path, session+suffix)
+					}))
+				}
+
+				return [2]int{count(first), count(second)}
+			}
 			ctx, cancel := context.WithCancel(t.Context())
 			rates, err := client.Watch(ctx, service, preset.Name, "2")
 			require.NoError(t, err)
@@ -356,13 +368,12 @@ func TestRatesClientPicksTheRelayedKyusu(t *testing.T) {
 			cancel()
 			for range rates {
 			}
-			polled := [2]int{len(first.requests()) - before[0], len(second.requests()) - before[1]}
+			polled := requests(kyusu.RatesName)
 			require.True(t, polled[0] == 0 || polled[1] == 0, "the rates come from a single kyusu")
 
-			before = [2]int{len(first.requests()), len(second.requests())}
 			segment := "/internal/streams/services/" + strconv.FormatInt(service, 10) + "/hls/" + preset.Name + "/2/segment00000.ts"
 			require.Equal(t, http.StatusOK, fetch(t, relay.URL+segment).status)
-			relayed := [2]int{len(first.requests()) - before[0], len(second.requests()) - before[1]}
+			relayed := requests("segment00000.ts")
 			assert.Equal(t, polled[0] > 0, relayed[0] > 0, "the relay and the rates reach the same kyusu")
 		}
 	}
