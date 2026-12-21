@@ -751,6 +751,7 @@ func TestSyncKeepsProgramsWhenOnlyOnAirProgramsRemain(t *testing.T) {
 // TestSyncInfersSharedEventsWithoutDescriptor は、同じ TS のサブチャンネルで、イベント共有の記述子がなくても、
 // 開始、長さ、番組名が同じ番組を、イベント共有として取り込むことを確認する (#1024)。
 // 放送の EIT には、event_id が違い、event_group_descriptor もない同じ番組がある (2026 年 10 月に NHK 総合 1 と 2 で確認した)。
+// 同じ番組とみなす条件は、TestInferSharedEvents で確認する。
 func TestSyncInfersSharedEventsWithoutDescriptor(t *testing.T) {
 	t.Parallel()
 
@@ -806,16 +807,6 @@ func TestSyncInfersSharedEventsWithoutDescriptor(t *testing.T) {
 			wantSub:  shared(grServiceID, mainEventID),
 		},
 		{
-			name: "番組名が違えば、足さない",
-			programs: []*faketuner.Program{
-				newProgram(grNetworkID, grServiceID, mainEventID, name, nil),
-				newProgram(grNetworkID, subServiceID, subEventID, "この時間はメインチャンネルをご覧ください", nil),
-			},
-			sync:     syncAll,
-			wantMain: "[]",
-			wantSub:  "[]",
-		},
-		{
 			name: "記述子があれば、上流のとおりにする",
 			programs: []*faketuner.Program{
 				newProgram(grNetworkID, grServiceID, mainEventID, name, nil),
@@ -858,41 +849,6 @@ func TestSyncInfersSharedEventsWithoutDescriptor(t *testing.T) {
 			assert.Zero(t, result.ProgramsUpserted)
 		})
 	}
-}
-
-// TestSyncDoesNotInferSharedEventsAcrossChannels は、別のチャンネルの番組は、開始、長さ、番組名が同じでも、
-// イベント共有とみなさないことを確認する (#1024)。同じネットワークの別のチャンネル (中継局など) も、同じ TS ではないのでまとめない。
-func TestSyncDoesNotInferSharedEventsAcrossChannels(t *testing.T) {
-	t.Parallel()
-
-	f := newFixture(t, nil)
-	services, err := f.client.Services(t.Context())
-	require.NoError(t, err)
-	main := services[slices.IndexFunc(services, func(s *tunerserver.Service) bool { return s.ID == serviceID() })]
-	relayServiceID := grServiceID + 2
-	relay := &tunerserver.Service{
-		ID: faketuner.ServiceItemID(grNetworkID, relayServiceID), ServiceID: relayServiceID, NetworkID: grNetworkID,
-		Name: "中継局", Type: main.Type, LogoID: nil, RemoteControlKeyID: nil,
-		Channel: &tunerserver.ChannelRef{Type: main.Channel.Type, Channel: "28"},
-	}
-	start := programStart(6).Add(10 * time.Minute)
-	for _, p := range []struct{ networkID, serviceID, eventID int }{
-		{grNetworkID, grServiceID, 2410},
-		// 別のネットワークの別のチャンネル。
-		{grNetworkID + 1, 0x0408, 2538},
-		// 同じネットワークの別のチャンネル。
-		{grNetworkID, relayServiceID, 2539},
-	} {
-		f.fake.AddProgram(&faketuner.Program{
-			ID: faketuner.ProgramID(p.networkID, p.serviceID, p.eventID), EventID: p.eventID, ServiceID: p.serviceID, NetworkID: p.networkID,
-			StartAt: start.UnixMilli(), Duration: (3 * time.Minute).Milliseconds(), IsFree: true, Name: "同じ番組名",
-		})
-	}
-	reconciler := epg.NewReconciler(f.pool, &extraServiceUpstream{Client: f.client, extra: relay}, clocktest.NewFake(testNow()),
-		func(context.Context, pgx.Tx) error { return nil })
-	_, err = reconciler.SyncAll(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, 3, f.count(t, "SELECT count(*) FROM programs WHERE name = '同じ番組名' AND related_items = '[]'::jsonb"))
 }
 
 func syncAll(t *testing.T, r *epg.Reconciler) {

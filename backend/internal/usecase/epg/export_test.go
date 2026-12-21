@@ -25,3 +25,24 @@ func ChannelTypeParams(channelType string) sqlc.EnsureChannelTypeParams {
 
 	return sqlc.EnsureChannelTypeParams{Type: channelType, DisplayName: defaults.displayName, SortOrder: defaults.sortOrder}
 }
+
+// InferSharedEvents は、上流のサービスが upstream、DB のサービスが stored のときに、inferSharedEvents が返す番組を返す。
+func InferSharedEvents(programs []*tunerserver.Program, upstream []*tunerserver.Service, stored []sqlc.ListServicesRow) []*tunerserver.Program {
+	byService := streams{}
+	byService.addUpstream(upstream)
+	byService.addRows(stored)
+
+	return inferSharedEvents(programs, byService)
+}
+
+// ServiceRow は、serviceRow をテストから使う。
+func ServiceRow(service *tunerserver.Service) sqlc.ListServicesRow {
+	return serviceRow(service)
+}
+
+// DiffServices は、diffServices が決めた、書くサービスと、上流にあるサービスの ID (消えたかどうかを決めないなら nil) を返す。
+func DiffServices(upstream []*tunerserver.Service, current []sqlc.ListServicesRow) ([]*tunerserver.Service, []int64) {
+	diff := diffServices(upstream, current)
+
+	return diff.upserts, diff.present
+}
