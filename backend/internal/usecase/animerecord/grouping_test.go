@@ -163,6 +163,21 @@ func TestGroupLibraryWorks(t *testing.T) {
 			},
 		},
 		{
+			name: "先に来た Annict の時期と AniList の画像は、後から来た値で上書きしない",
+			rows: []sqlc.AnimeWishlistEntry{
+				aniListEntry(2, image("https://anilist.example/b.png")),
+				annictEntry(season(2026, animerecord.SeasonSpring), image("https://annict.example/a.png")),
+				aniListEntry(3, season(2025, animerecord.SeasonWinter)),
+			},
+			mappings: []sqlc.ListAnimeWorksByExternalIDsRow{mapping(firstTID, 1, 2), mapping(firstTID, 0, 3)},
+			check: func(t *testing.T, works []*animerecord.LibraryWork) {
+				t.Helper()
+				require.Len(t, works, 1)
+				assert.EqualValues(t, 2026, *works[0].SeasonYear)
+				assert.Equal(t, "https://anilist.example/b.png", works[0].Image.URL)
+			},
+		},
+		{
 			name: "画像は、先に来た Annict より AniList の画像を選ぶ",
 			rows: []sqlc.AnimeWishlistEntry{annictEntry(image("https://annict.example/a.png")), aniListEntry(2, image("https://anilist.example/b.png"))}, mappings: both,
 			check: func(t *testing.T, works []*animerecord.LibraryWork) {
@@ -199,6 +214,13 @@ func TestGroupWishlistSources(t *testing.T) {
 			want:     map[int32][]*animerecord.WishlistSource{firstTID: {annict, aniList}},
 		},
 		{
+			name: "同じ記録先の作品は、作品 ID の順に並べる", rows: []sqlc.AnimeWishlistEntry{aniListEntry(9), aniListEntry(2)},
+			mappings: []sqlc.ListAnimeWorksByExternalIDsRow{mapping(firstTID, 0, 9), mapping(firstTID, 0, 2)},
+			want: map[int32][]*animerecord.WishlistSource{firstTID: {
+				aniList, {Destination: animerecord.DestinationAniList, WorkID: 9, Status: animerecord.WishlistWatching, Title: titleFromAniList},
+			}},
+		},
+		{
 			name: "対応のない作品と、見たいリストにない対応は外す", rows: []sqlc.AnimeWishlistEntry{annictEntry(), aniListEntry(9)},
 			mappings: []sqlc.ListAnimeWorksByExternalIDsRow{mapping(firstTID, 1, 2)},
 			want:     map[int32][]*animerecord.WishlistSource{firstTID: {annict}},
@@ -229,51 +251,92 @@ func TestArrangeLibrary(t *testing.T) {
 	broadcast := func(tid int32, hours int, episode float64) sqlc.ListAnimeLibraryProgramsRow {
 		return sqlc.ListAnimeLibraryProgramsRow{SyobocalTid: tid, StartAt: start.Add(time.Duration(hours) * time.Hour), CountStart: episode, CountEnd: episode}
 	}
+	ids := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
+	recordings := []sqlc.ListAnimeLibraryRecordingsRow{
+		{SyobocalTid: firstTID, CountStart: 1, CountEnd: 1, RecordingID: ids[0]},
+		{SyobocalTid: firstTID, CountStart: 1, CountEnd: 1, RecordingID: ids[1]},
+		{SyobocalTid: firstTID, CountStart: 1, CountEnd: 2, RecordingID: ids[2]},
+	}
 
-	t.Run("見終えた話の放送を飛ばして次の放送を選び、早い順に並べる", func(t *testing.T) {
-		t.Parallel()
+	tests := []struct {
+		name       string
+		works      []*animerecord.LibraryWork
+		programs   []sqlc.ListAnimeLibraryProgramsRow
+		recordings []sqlc.ListAnimeLibraryRecordingsRow
+		recent     []sqlc.ListAnimeLibraryRecentBroadcastsRow
+		check      func(t *testing.T, works []*animerecord.LibraryWork)
+	}{
+		{
+			name: "見終えた話の放送を飛ばして次の放送を選び、早い順に並べる",
+			works: []*animerecord.LibraryWork{
+				{Title: "い 対応なし"}, {Title: "あ 対応なし"}, work(firstTID, "後に放送", new(int32(3))), work(secondTID, "先に放送", nil),
+			},
+			// 話数のない放送は、クエリが -1 で返す。
+			programs: []sqlc.ListAnimeLibraryProgramsRow{
+				broadcast(firstTID, 0, 3), broadcast(firstTID, 1, -1), broadcast(secondTID, 2, 1), broadcast(firstTID, 3, 4), broadcast(999, 0, 1),
+			},
+			check: func(t *testing.T, works []*animerecord.LibraryWork) {
+				t.Helper()
+				titles := make([]string, 0, len(works))
+				for _, w := range works {
+					titles = append(titles, w.Title)
+				}
+				assert.Equal(t, []string{"先に放送", "後に放送", "あ 対応なし", "い 対応なし"}, titles)
+				assert.Equal(t, start.Add(3*time.Hour), works[1].NextBroadcast.StartAt)
+				assert.Nil(t, works[1].Broadcasts[1].CountEnd)
+			},
+		},
+		{
+			name:     "見終えた話の放送しかなければ、最も早い放送を選ぶ",
+			works:    []*animerecord.LibraryWork{work(firstTID, titleA, new(int32(9)))},
+			programs: []sqlc.ListAnimeLibraryProgramsRow{broadcast(firstTID, 1, 3), broadcast(firstTID, 2, 4)},
+			check: func(t *testing.T, works []*animerecord.LibraryWork) {
+				t.Helper()
+				assert.Equal(t, start.Add(time.Hour), works[0].NextBroadcast.StartAt)
+			},
+		},
+		{
+			name:       "同じ話の録画をまとめ、見終えた話数までの話を見終えたことにする",
+			works:      []*animerecord.LibraryWork{work(firstTID, titleA, new(int32(1)))},
+			recordings: recordings,
+			check: func(t *testing.T, works []*animerecord.LibraryWork) {
+				t.Helper()
+				require.Len(t, works[0].RecordedEpisodes, 2)
+				assert.Equal(t, ids[:2], works[0].RecordedEpisodes[0].RecordingIDs)
+				assert.Equal(t, new(true), works[0].RecordedEpisodes[0].Watched)
+				assert.Equal(t, new(false), works[0].RecordedEpisodes[1].Watched, "the range ends after the watched episode")
+			},
+		},
+		{
+			name:       "見終えた話数が分からなければ、見終えたかどうかも分からない",
+			works:      []*animerecord.LibraryWork{work(firstTID, titleA, nil)},
+			recordings: recordings,
+			check: func(t *testing.T, works []*animerecord.LibraryWork) {
+				t.Helper()
+				assert.Nil(t, works[0].RecordedEpisodes[0].Watched)
+			},
+		},
+		{
+			name:  "始まった放送を新しい順に並べ、話数のない放送があっても最も大きい話数を返す",
+			works: []*animerecord.LibraryWork{work(firstTID, titleA, nil)},
+			recent: []sqlc.ListAnimeLibraryRecentBroadcastsRow{
+				{SyobocalTid: firstTID, StartAt: start, CountEnd: 5, MaxCountEnd: 5},
+				{SyobocalTid: firstTID, StartAt: start.Add(time.Hour), CountEnd: -1, MaxCountEnd: 5},
+			},
+			check: func(t *testing.T, works []*animerecord.LibraryWork) {
+				t.Helper()
+				assert.Equal(t, []*animerecord.LibraryPastBroadcast{
+					{StartAt: start.Add(time.Hour), CountEnd: nil}, {StartAt: start, CountEnd: new(5.0)},
+				}, works[0].RecentBroadcasts)
+				assert.Equal(t, new(5.0), works[0].RecentMaxEpisode)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-		works := []*animerecord.LibraryWork{
-			{Title: "い 対応なし"}, {Title: "あ 対応なし"}, work(firstTID, "後に放送", new(int32(3))), work(secondTID, "先に放送", nil),
-		}
-		// 話数のない放送は、クエリが -1 で返す。
-		got := animerecord.ArrangeLibrary(works, []sqlc.ListAnimeLibraryProgramsRow{
-			broadcast(firstTID, 0, 3), broadcast(firstTID, 1, -1), broadcast(secondTID, 2, 1), broadcast(firstTID, 3, 4), broadcast(999, 0, 1),
-		}, nil, nil)
-
-		titles := make([]string, 0, len(got))
-		for _, w := range got {
-			titles = append(titles, w.Title)
-		}
-		assert.Equal(t, []string{"先に放送", "後に放送", "あ 対応なし", "い 対応なし"}, titles)
-		assert.Equal(t, start.Add(3*time.Hour), got[1].NextBroadcast.StartAt)
-		assert.Nil(t, got[1].Broadcasts[1].CountEnd)
-	})
-
-	t.Run("見終えた話の放送しかなければ、最も早い放送を選ぶ", func(t *testing.T) {
-		t.Parallel()
-
-		got := animerecord.ArrangeLibrary([]*animerecord.LibraryWork{work(firstTID, "作品", new(int32(9)))},
-			[]sqlc.ListAnimeLibraryProgramsRow{broadcast(firstTID, 1, 3), broadcast(firstTID, 2, 4)}, nil, nil)
-		assert.Equal(t, start.Add(time.Hour), got[0].NextBroadcast.StartAt)
-	})
-
-	t.Run("同じ話の録画をまとめ、見終えた話数までの話を見終えたことにする", func(t *testing.T) {
-		t.Parallel()
-
-		ids := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
-		recordings := []sqlc.ListAnimeLibraryRecordingsRow{
-			{SyobocalTid: firstTID, CountStart: 1, CountEnd: 1, RecordingID: ids[0]},
-			{SyobocalTid: firstTID, CountStart: 1, CountEnd: 1, RecordingID: ids[1]},
-			{SyobocalTid: firstTID, CountStart: 1, CountEnd: 2, RecordingID: ids[2]},
-		}
-		episodes := animerecord.ArrangeLibrary([]*animerecord.LibraryWork{work(firstTID, "作品", new(int32(1)))}, nil, recordings, nil)[0].RecordedEpisodes
-		require.Len(t, episodes, 2)
-		assert.Equal(t, ids[:2], episodes[0].RecordingIDs)
-		assert.Equal(t, new(true), episodes[0].Watched)
-		assert.Equal(t, new(false), episodes[1].Watched, "the range ends after the watched episode")
-
-		unknown := animerecord.ArrangeLibrary([]*animerecord.LibraryWork{work(firstTID, "作品", nil)}, nil, recordings, nil)[0].RecordedEpisodes
-		assert.Nil(t, unknown[0].Watched)
-	})
+			tt.check(t, animerecord.ArrangeLibrary(tt.works, tt.programs, tt.recordings, tt.recent))
+		})
+	}
 }
