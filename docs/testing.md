@@ -54,13 +54,13 @@ DBを使うテストは、本物のPostgreSQLで実行します。
 
 ## E2Eテスト
 
-PlaywrightによるE2Eテストは3種類あります。
+E2Eテストは3種類あります。
 
 | 種類 | 立てるもの | 場所とコマンド |
 |---|---|---|
 | ビルドしたSPAだけで確認するもの | ビルドしたSPA | `frontend/e2e/mock` |
 | 主な流れを確認するもの | PostgreSQL、モックのチューナーサーバー、モックのOIDCのIdP（`internal/cmd/fakeidp`）、Kotatsu（`all`） | `frontend/e2e/stack`、`mise run e2e:stack` |
-| 録画中の場面を確認するもの（#2195） | nekoとmikan（別のプロセス） | `internal/cmd/e2erecording`、`mise run e2e:recording` |
+| 録画中の場面を確認するもの（#2195） | PostgreSQL、モックのチューナーサーバー、nekoと複数のmikan（別のプロセス） | `internal/cmd/e2erecording`、`mise run e2e:recording` |
 
 ### 主な流れ
 
