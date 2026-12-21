@@ -895,6 +895,9 @@ jobs:
       - uses: $/.github/actions/go-cache
         with:
           name: ${{ github.job }}
+      # 対象のコードを変えない PR (ツールのバージョンだけを上げる PR など) でも、ツールが動くことを確認する。
+      - run: gremlins --version
+        working-directory: backend
       - run: ../scripts/list-surviving-mutants.py HEAD^1 "$RUNNER_TEMP/comment.md"
         working-directory: backend
       # フォークからの PR ではトークンに書き込みの権限がないので、ジョブの要約だけにする。
