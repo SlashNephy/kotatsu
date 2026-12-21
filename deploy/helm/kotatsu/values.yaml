@@ -254,6 +254,19 @@ metrics:
     storagePoolLow:
       for: 15m
       severity: warning
+    # storageCheckStalled は、保存先プールの空きの計測 (5 分ごと) が thresholdSeconds の間終わっていないこと。
+    storageCheckStalled:
+      thresholdSeconds: 1800
+      for: 0m
+      severity: warning
+    # reservationConflict は、競合している予約があること。
+    reservationConflict:
+      for: 0m
+      severity: critical
+    # tunerFault は、故障の状態のチューナーがあること。
+    tunerFault:
+      for: 0m
+      severity: critical
   # otlp は、メトリクスを OTLP で送る設定 (KOTATSU_TELEMETRY_OTLP_METRICS_*)。endpoint が空なら送らない。
   # 空の項目は渡さず、Kotatsu の既定値 (protocol は grpc、intervalSeconds は 60) を使う。
   # DB から読む値は、neko のリースを持つ Pod だけが送り、Pod の ID を付けない。ほかの値は、各 Pod が Pod の ID とロールを付けて送る。

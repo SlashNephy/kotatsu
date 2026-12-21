@@ -331,6 +331,9 @@ OpenTelemetryのトレースを送るときは、`telemetry.otlp_endpoint`を設
 | 予約の録画を録っているmikanが、60秒を超えてDBに書き込めていない | `kotatsu_mikan_database_unreachable_seconds{kind="recording"} > 60` | なし | warning |
 | 予約の録画を録っているmikanが、240秒を超えてDBに書き込めていない | `kotatsu_mikan_database_unreachable_seconds{kind="recording"} > 240` | なし | critical |
 | 保存先プールの空き容量が、閾値を下回ったままになっている | `max by (pool) (kotatsu_storage_pool_bytes{kind="available"}) < max by (pool) (kotatsu_storage_pool_threshold_bytes)` | 15分 | warning |
+| 保存先プールの空き容量を、30分を超えて計測できていない | `max by (pool) (kotatsu_storage_pool_measurement_age_seconds) > 1800` | なし | warning |
+| 競合している予約がある | `max(kotatsu_reservations{state="conflict"}) > 0` | なし | critical |
+| 故障の状態のチューナーがある | `max(kotatsu_tuners{state="fault"}) > 0` | なし | critical |
 
 - 録画の失敗の通知は最後の失敗から10分続きます。`cancelled`は、ユーザーが取り消した録画です。
 - EPGの全量の同期は既定では30分ごとに行います。起動した直後は、まだ一度も同期していないので条件を満たします。待つ時間は、最初の同期が終わるまでの時間より長くしてください。

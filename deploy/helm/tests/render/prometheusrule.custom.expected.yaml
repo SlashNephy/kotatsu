@@ -71,4 +71,34 @@ spec:
           annotations:
             summary: 保存先プールの空き容量が足りません
             description: 保存先プール{{ $labels.pool }}の空き容量が、閾値を下回ったままです（空きは{{ $value | humanize1024 }}B）。古い録画を消しても空けられていません。
+        - alert: KotatsuStorageCheckStalled
+          expr: |-
+            max by (namespace, pool) (kotatsu_storage_pool_measurement_age_seconds{job="media/kotatsu"}) > 3600
+          for: 5m
+          labels:
+            severity: critical
+            release: kotatsu
+          annotations:
+            summary: 保存先プールの空き容量を検査できていません
+            description: 保存先プール{{ $labels.pool }}の空き容量を、{{ $value | humanizeDuration }}の間検査できていません。空きが足りなくなっても、古い録画を消せません。nekonoteのログを確認してください。
+        - alert: KotatsuReservationConflict
+          expr: |-
+            max by (namespace) (kotatsu_reservations{job="media/kotatsu", state="conflict"}) > 0
+          for: 10m
+          labels:
+            severity: warning
+            release: kotatsu
+          annotations:
+            summary: 予約が競合しています
+            description: チューナーが足りず、録画できないおそれのある予約が{{ $value }}件あります。予約の一覧で、競合している予約を確認してください。
+        - alert: KotatsuTunerFault
+          expr: |-
+            max by (namespace) (kotatsu_tuners{job="media/kotatsu", state="fault"}) > 0
+          for: 10m
+          labels:
+            severity: warning
+            release: kotatsu
+          annotations:
+            summary: 故障したチューナーがあります
+            description: 故障の状態のチューナーが{{ $value }}台あります。チューナーサーバーの状態を確認してください。
 

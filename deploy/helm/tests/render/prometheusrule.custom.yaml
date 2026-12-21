@@ -20,3 +20,13 @@ metrics:
     storagePoolLow:
       for: 1h
       severity: critical
+    storageCheckStalled:
+      thresholdSeconds: 3600
+      for: 5m
+      severity: critical
+    reservationConflict:
+      for: 10m
+      severity: warning
+    tunerFault:
+      for: 10m
+      severity: warning
