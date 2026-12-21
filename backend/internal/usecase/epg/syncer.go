@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	// DefaultFullSyncInterval は、全量を照合する間隔 (設計書の付録 A の初期値)。
+	// DefaultFullSyncInterval は、全量を照合する間隔 (設計書 付録 A の初期値)。
 	DefaultFullSyncInterval = 30 * time.Minute
 	// 以下は、設計書 3.3 の「下限」「バックオフ」「1〜2 秒分をまとめる」を具体化した値で、付録 A には無い。
 	// DefaultMinFullSyncInterval は、全量の照合の間隔の下限。再接続が続いても、これより短い間隔では照合しない。

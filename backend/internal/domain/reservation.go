@@ -101,7 +101,7 @@ type ProgramKey struct {
 }
 
 const (
-	// DefaultMarginSeconds は、録画の開始と終了のマージンの既定値 (設計書の付録 A の初期値)。
+	// DefaultMarginSeconds は、録画の開始と終了のマージンの既定値 (設計書 付録 A の初期値)。
 	DefaultMarginSeconds = 15
 	// DefaultFileNameTemplate は、ファイル名のテンプレートの既定値。設計書に定めはないので、日時、サービス名、番組名を並べる。
 	DefaultFileNameTemplate = `{{.StartAt.Format "2006-01-02 1504"}} {{.ServiceName}} {{.Name}}`

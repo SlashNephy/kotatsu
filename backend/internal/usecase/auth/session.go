@@ -28,7 +28,7 @@ const (
 	// CookieName は、セッションのトークンを入れる Cookie の名前。
 	CookieName = "kotatsu_session"
 
-	// DefaultIdleTimeout と DefaultAbsoluteTimeout は、設計書の付録 A の初期値。
+	// DefaultIdleTimeout と DefaultAbsoluteTimeout は、設計書 付録 A の初期値。
 	DefaultIdleTimeout     = 30 * 24 * time.Hour
 	DefaultAbsoluteTimeout = 90 * 24 * time.Hour
 	// touchInterval は、最後に使われた日時を更新する最短の間隔。リクエストのたびに DB へ書かないようにする。

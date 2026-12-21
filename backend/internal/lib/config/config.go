@@ -468,7 +468,7 @@ type HIBP struct {
 // MinSecretKeyLength は、アプリの秘密キーの長さ (バイト) の下限。
 const MinSecretKeyLength = 32
 
-// DefaultTimeZone は、表示のタイムゾーンの既定値 (設計書の付録 A)。
+// DefaultTimeZone は、表示のタイムゾーンの既定値 (設計書 付録 A)。
 const DefaultTimeZone = "Asia/Tokyo"
 
 // Location は、表示のタイムゾーンを返す。タイムゾーンのデータは、バイナリに埋め込む (time/tzdata)。

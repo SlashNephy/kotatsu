@@ -18,7 +18,7 @@ import (
 const (
 	// pgUniqueViolation は、一意制約の違反を表す PostgreSQL のエラーコード。
 	pgUniqueViolation = "23505"
-	// MaxGuideViewsPerUser は、1 ユーザーが持てる番組表ビューの数の上限 (設計書 付録A)。
+	// MaxGuideViewsPerUser は、1 ユーザーが持てる番組表ビューの数の上限 (設計書 付録 A)。
 	// 閲覧だけのユーザーも作れるので、DB を埋めたり、ページを分けずに返す一覧を重くしたりしないよう、数を区切る。
 	MaxGuideViewsPerUser = 50
 )

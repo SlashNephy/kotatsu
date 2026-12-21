@@ -1,7 +1,7 @@
 // 回線の側の兆候で画質の「自動」の段階を下げ、プローブのデータや受け取りの速さで余裕を確認してから上げる (#1513、設計書 7.1、7.5)。
 // video の要素にも React にも触れず、時刻と計測した値を渡されて決めるだけにする。要素を読んで渡すのは useNetworkQuality。
 
-// NetworkParams は、制御の値。秒の値は秒、時間の値はミリ秒、速さは bps で持つ。既定値は設計書の付録 A。
+// NetworkParams は、制御の値。秒の値は秒、時間の値はミリ秒、速さは bps で持つ。既定値は設計書 付録 A。
 export type NetworkParams = {
   // tickMs は、回線の側の兆候を見る間隔 (回線の判定の間隔)。
   tickMs: number;
@@ -73,7 +73,7 @@ export type NetworkParams = {
   defaultTopBitrate: number;
 };
 
-// defaultNetworkParams は、既定値。どれも初期値で、実機で計測して決め直す (設計書の付録 A)。
+// defaultNetworkParams は、既定値。どれも初期値で、実機で計測して決め直す (設計書 付録 A)。
 export const defaultNetworkParams: NetworkParams = {
   tickMs: 500,
   // 低遅延モードの目標量 (初期 1 秒、上限 5 秒) を貯め、kyusu の経路で最初のセグメントが映るまでより長くする。
