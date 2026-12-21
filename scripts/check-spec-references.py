@@ -40,7 +40,7 @@ NUMBER = re.compile(r"(\d+\.\d+)(?!\.?\d)|(\d+) 章|(付録 [A-Z])(?![A-Za-z])")
 # 「、」で並べた続き。Issue の番号は読み飛ばす
 ISSUE = re.compile(r"、#\d+")
 # 並べた続きのうち、NUMBER の形でないもの
-LOOSE_NEXT = re.compile(r"、\s*(?:\d+\s*章|付録\s*[A-ZＡ-Ｚ])")
+LOOSE_NEXT = re.compile(r"、\s*(?:\d+\.\d|\d+\s*[章)）、]|付録\s*[A-ZＡ-Ｚ])")
 
 LINK_IN_SPEC = re.compile(r"\]\(#([^)\s]*)\)")
 LINK_TO_SPEC = re.compile(r"spec\.v1\.md#([^)\s\"'`<>、。]*)")
