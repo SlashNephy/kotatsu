@@ -10,6 +10,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/ts"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
@@ -34,7 +35,7 @@ func TestCheckerIdleServices(t *testing.T) {
 	pool, err := database.Open(t.Context(), databasetest.New(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	q := sqlc.New(pool)
 	start := time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC)
 	clk := clocktest.NewFake(start)
@@ -84,7 +85,7 @@ func TestCheckerIdleRegisteredService(t *testing.T) {
 	pool, err := database.Open(t.Context(), databasetest.New(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	q := sqlc.New(pool)
 	start := time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC)
 	clk := clocktest.NewFake(start)
@@ -111,7 +112,7 @@ func TestActivityCollectorRevert(t *testing.T) {
 	pool, err := database.Open(t.Context(), databasetest.New(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	q := sqlc.New(pool)
 	clk := clocktest.NewFake(time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC))
 	collector := lineup.NewActivityCollector(clk, slog.New(slog.DiscardHandler))

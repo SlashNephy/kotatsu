@@ -14,6 +14,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
 	"github.com/SlashNephy/kotatsu/internal/web/graph"
@@ -52,7 +53,7 @@ func TestReadToolsFitComplexityLimit(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 	logger := slog.New(slog.DiscardHandler)
-	require.NoError(t, database.Migrate(t.Context(), logger, pool))
+	require.NoError(t, database.Migrate(t.Context(), logger, new(clock.Real), pool))
 	handler := graph.NewHandlers(&graph.Options{DB: pool, Logger: logger}).Internal
 	principal := &auth.Principal{UserID: uuid.New(), Role: domain.RoleAdmin}
 

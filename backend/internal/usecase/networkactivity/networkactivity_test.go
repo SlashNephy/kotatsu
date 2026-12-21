@@ -10,6 +10,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/netactivity"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
@@ -46,7 +47,7 @@ func TestSaveAddsOnlyWhileEnabled(t *testing.T) {
 			pool, err := database.Open(t.Context(), databasetest.New(t))
 			require.NoError(t, err)
 			t.Cleanup(pool.Close)
-			require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+			require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 			_, err = pool.Exec(t.Context(), `INSERT INTO system_settings (id, recording_defaults, archive_retention_days, updated_at, network_activity_enabled)
 				VALUES (1, '{}', 90, now(), $1)`, tt.enabled)
 			require.NoError(t, err)
@@ -78,7 +79,7 @@ func TestPruneDeletesPastRetention(t *testing.T) {
 	pool, err := database.Open(t.Context(), databasetest.New(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	const retention = 30 * 24 * time.Hour
 	for _, age := range []time.Duration{retention + time.Hour, retention - time.Hour} {
 		_, err = pool.Exec(t.Context(), `INSERT INTO network_activity (hour, purpose, host, initiator, success, count, sent_bytes, received_bytes)

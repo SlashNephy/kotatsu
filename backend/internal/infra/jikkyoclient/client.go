@@ -109,10 +109,10 @@ type Client struct {
 	// attemptedAt と fetchErr は、最後に取得を試みた時刻と、そのときのエラー。
 	attemptedAt time.Time
 	fetchErr    error
-	// refreshing は、一覧を取得している最中かどうか。waitUntil は、その取得を待つ期限。
-	// 期限は取得ごとに 1 つにし、取得の最中に続けて来た要求が、それぞれ staleWait ずつ待たないようにする。
+	// refreshing は、一覧を取得している最中かどうか。waitOver は、その取得を待つのをやめるときに閉じる。
+	// 待つ長さは取得ごとに数え、取得の最中に続けて来た要求が、それぞれ staleWait ずつ待たないようにする。
 	refreshing bool
-	waitUntil  time.Time
+	waitOver   chan struct{}
 }
 
 // NewHTTPClient は、実況の通信を recorder に記録する HTTP クライアントを返す。
@@ -146,7 +146,7 @@ func NewClient(opts *ClientOptions) *Client {
 	return &Client{
 		nxJikkyoURL: o.NXJikkyoURL, kakologURL: o.KakologURL, http: o.HTTPClient, clock: o.Clock, liveRetryDelays: o.LiveRetryDelays,
 		refreshes: singleflight.Group{}, mu: sync.Mutex{}, channels: nil, fetchedAt: time.Time{}, attemptedAt: time.Time{}, fetchErr: nil,
-		refreshing: false, waitUntil: time.Time{},
+		refreshing: false, waitOver: nil,
 	}
 }
 
@@ -165,10 +165,11 @@ func (c *Client) Channel(ctx context.Context, id string) (*Channel, error) {
 	channels, fetchErr := c.channels, c.fetchErr
 	refresh := stale && retry
 	if refresh && !c.refreshing {
-		// 待つのは実際の時間のタイマーなので、期限も実際の時刻で決める。
-		c.refreshing, c.waitUntil = true, time.Now().Add(staleWait) //nolint:forbidigo // 理由は上のとおり。
+		over := make(chan struct{})
+		time.AfterFunc(staleWait, func() { close(over) })
+		c.refreshing, c.waitOver = true, over
 	}
-	waitUntil := c.waitUntil
+	waitOver := c.waitOver
 	c.mu.Unlock()
 
 	var refreshed <-chan singleflight.Result
@@ -177,7 +178,7 @@ func (c *Client) Channel(ctx context.Context, id string) (*Channel, error) {
 	}
 	// 直前の取得に失敗していれば、再取得は裏で進め、待たずに返す。
 	if refreshed != nil && fetchErr == nil {
-		fresh, err := awaitRefresh(ctx, refreshed, time.Until(waitUntil))
+		fresh, err := awaitRefresh(ctx, refreshed, waitOver)
 		if err == nil {
 			return fresh[id], nil
 		}
@@ -192,14 +193,12 @@ func (c *Client) Channel(ctx context.Context, id string) (*Channel, error) {
 	return channels[id], nil
 }
 
-// awaitRefresh は、再取得した一覧を wait まで待つ。間に合わなければ ErrChannelsPending を返す。
-func awaitRefresh(ctx context.Context, refreshed <-chan singleflight.Result, wait time.Duration) (map[string]*Channel, error) {
-	timer := time.NewTimer(max(wait, 0))
-	defer timer.Stop()
+// awaitRefresh は、再取得した一覧を、over が閉じるまで待つ。間に合わなければ ErrChannelsPending を返す。
+func awaitRefresh(ctx context.Context, refreshed <-chan singleflight.Result, over <-chan struct{}) (map[string]*Channel, error) {
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
-	case <-timer.C:
+	case <-over:
 		return nil, ErrChannelsPending
 	case result := <-refreshed:
 		if result.Err != nil {

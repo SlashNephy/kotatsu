@@ -121,7 +121,7 @@ type Options struct {
 	// CheckSchema は、ロールを起動する前に、DB のスキーマでこのバイナリが動けるかを確認する。
 	CheckSchema func(ctx context.Context, pool *pgxpool.Pool) error
 	// Migrate は kotatsu migrate の本体。
-	Migrate func(ctx context.Context, logger *slog.Logger, pool *pgxpool.Pool) error
+	Migrate func(ctx context.Context, logger *slog.Logger, clk clock.Clock, pool *pgxpool.Pool) error
 	// RunRegistry は、ctx が終わるまで roles のインスタンスを登録簿に載せておく。
 	// listenAddr は API の HTTP サーバーが実際に待ち受けているアドレス。
 	RunRegistry func(ctx context.Context, logger *slog.Logger, deps *Deps, roles []string, listenAddr string) error
@@ -329,9 +329,9 @@ func warnIgnoredSettings(ctx context.Context, logger *slog.Logger, ignored []con
 
 // migrate は、Kotatsu のスキーマと River のテーブルのマイグレーションを適用し、番組名から計算して保存したキーを作り直す (keyrebuild)。
 // 同時に実行されても安全なよう、どれもマイグレーションのロックの中で行う。
-func migrate(ctx context.Context, logger *slog.Logger, pool *pgxpool.Pool) error {
+func migrate(ctx context.Context, logger *slog.Logger, clk clock.Clock, pool *pgxpool.Pool) error {
 	return database.WithMigrationLock(ctx, logger, pool, func(ctx context.Context) error {
-		if err := database.Migrate(ctx, logger, pool); err != nil {
+		if err := database.Migrate(ctx, logger, clk, pool); err != nil {
 			return err
 		}
 		if err := keyrebuild.Run(ctx, logger, pool); err != nil {
@@ -578,7 +578,7 @@ func newMigrateCommand(opts *Options, connect func(ctx context.Context) (*config
 				return migrateUpTo(cmd.Context(), opts.Logger, pool, migrateTo)
 			}
 
-			return opts.Migrate(cmd.Context(), opts.Logger, pool)
+			return opts.Migrate(cmd.Context(), opts.Logger, opts.Clock, pool)
 		},
 	}
 	migrateCmd.Flags().Int64Var(&migrateTo, "to", 0, "apply the migrations of Kotatsu only up to this version (the River tables are always migrated to the latest)")

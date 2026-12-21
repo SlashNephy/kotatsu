@@ -10,6 +10,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/sleep"
@@ -23,7 +24,7 @@ func TestDBSource(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 	logger := slog.New(slog.DiscardHandler)
-	require.NoError(t, database.Migrate(t.Context(), logger, pool))
+	require.NoError(t, database.Migrate(t.Context(), logger, new(clock.Real), pool))
 	require.NoError(t, jobs.Migrate(t.Context(), logger, pool))
 	now := time.Date(2026, 11, 12, 3, 0, 0, 0, time.UTC)
 	exec := func(sql string, args ...any) {

@@ -171,7 +171,7 @@ func migratedPool(t *testing.T) *pgxpool.Pool {
 	pool, err := database.Open(t.Context(), databasetest.New(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	return pool
 }
@@ -267,7 +267,7 @@ func TestLoopRetriesFirstPoll(t *testing.T) {
 	}
 
 	// DB が使えるようになれば、見張り始める。
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	select {
 	case <-ran:
 	case <-time.After(waitTimeout):

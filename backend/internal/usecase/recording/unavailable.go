@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 )
 
 // attemptTimeouts は、untilDatabase の 1 回の試みが、DatabaseTimeout の何倍まで DB を待つか。録画の完了のように、いくつも問い合わせる試みがある。
@@ -27,8 +28,8 @@ const DefaultPersistentErrorRetry = 5 * time.Minute
 // ログは、失敗し始めたときと、通るようになったときに 1 度ずつ出す。
 func (r *Recorder) untilDatabase(stop context.Context, logger *slog.Logger, operation string, fn func(ctx context.Context) error) error {
 	var since time.Time
-	// failingSince は、DB に届いた後のエラーが続き始めた時刻。上限は、時計を進めるテストでも過ぎるよう、実際の時間で数える。
-	var failingSince time.Time
+	// failing は、DB に届いた後のエラーが続き始めてからの経過時間。続いていなければ nil。
+	var failing clock.Stopwatch
 	for {
 		attemptCtx, cancel := context.WithTimeout(stop, attemptTimeouts*r.opts.DatabaseTimeout)
 		err := fn(attemptCtx)
@@ -42,15 +43,15 @@ func (r *Recorder) untilDatabase(stop context.Context, logger *slog.Logger, oper
 			return err
 		}
 		if !database.IsUnavailable(err) {
-			if failingSince.IsZero() {
-				failingSince = time.Now() //nolint:forbidigo // 理由は failingSince のとおり。
-			} else if time.Since(failingSince) >= r.opts.PersistentErrorRetry {
+			if failing == nil {
+				failing = r.clock.StartStopwatch()
+			} else if failing.Elapsed() >= r.opts.PersistentErrorRetry {
 				logger.ErrorContext(stop, "the database operation kept failing; giving up", slog.String("operation", operation), slog.Any("error", err))
 
 				return err
 			}
 		} else {
-			failingSince = time.Time{}
+			failing = nil
 		}
 		if since.IsZero() {
 			since = r.clock.Now()

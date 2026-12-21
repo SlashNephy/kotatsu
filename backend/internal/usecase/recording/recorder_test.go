@@ -2862,9 +2862,10 @@ func TestRecorderFlushesLowBitrateStreams(t *testing.T) {
 		return len(f.files(t, reservationID)) == 1
 	}, waitTimeout, 10*time.Millisecond)
 
-	// ストリームを閉じる前に、書いた分がファイルに出る。
+	// ストリームを閉じる前に、時計を進めると、書いた分がファイルに出る。
 	segmentPath := f.files(t, reservationID)[0].path
 	require.Eventually(t, func() bool {
+		f.clock.Advance(time.Second)
 		info, err := os.Stat(filepath.Join(dir, segmentPath))
 
 		return err == nil && info.Size() == int64(188*50)

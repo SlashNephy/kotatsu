@@ -21,6 +21,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/cli"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/config"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 )
@@ -109,7 +110,7 @@ func TestServeSendsMetricsOverOTLP(t *testing.T) {
 			return nil, err
 		}
 
-		return pool, database.Migrate(ctx, slog.New(slog.DiscardHandler), pool)
+		return pool, database.Migrate(ctx, slog.New(slog.DiscardHandler), new(clock.Real), pool)
 	}
 	cmd := cli.NewCommand(opts)
 	cmd.SetArgs([]string{allCommand})

@@ -30,7 +30,7 @@ func TestLeaderSyncsEPGAndMatchesRules(t *testing.T) {
 	pool, err := database.Open(t.Context(), databasetest.New(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	options := faketuner.DefaultOptions(time.Now(), nil)
 	server := httptest.NewServer(faketuner.New(options))
@@ -92,7 +92,7 @@ func TestLeaderSyncsEPGFromEPGSource(t *testing.T) {
 	pool, err := database.Open(t.Context(), databasetest.New(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	options := faketuner.DefaultOptions(time.Now(), nil)
 	server := httptest.NewServer(faketuner.New(options))

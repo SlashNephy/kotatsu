@@ -392,7 +392,7 @@ func waitEDCBStreams(ctx context.Context, logger *slog.Logger, deps *Deps) {
 
 // newEDCBClient は、EpgTimerSrv の CtrlCmd のクライアントを返す。
 func newEDCBClient(deps *Deps) (*edcb.Client, error) {
-	client, err := edcb.New(&edcb.Options{Address: deps.Config.Tuner.EDCB.Address, DialTimeout: 0, RequestTimeout: 0, Dial: nil, StreamIdleTimeout: 0})
+	client, err := edcb.New(&edcb.Options{Address: deps.Config.Tuner.EDCB.Address, DialTimeout: 0, RequestTimeout: 0, Dial: nil, StreamIdleTimeout: 0, Clock: deps.Clock})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create the EDCB client: %w", err)
 	}

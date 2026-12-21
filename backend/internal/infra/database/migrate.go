@@ -23,6 +23,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain/episode"
 	"github.com/SlashNephy/kotatsu/internal/domain/match"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 )
 
 // CompatibleSince は、このバイナリの最新のスキーマで動かしてよいバイナリの下限。
@@ -45,7 +46,7 @@ var (
 
 // Migrate は、埋め込んだマイグレーションのうち未適用のものを適用する。
 // 適用済みなら何もしない。
-func Migrate(ctx context.Context, logger *slog.Logger, pool *pgxpool.Pool) error {
+func Migrate(ctx context.Context, logger *slog.Logger, clk clock.Clock, pool *pgxpool.Pool) error {
 	// マイグレーションは、大きなテーブルの書き換えで長くかかることがあるので、問い合わせの時間の上限を外した接続で流す (#527)。
 	migrationPool, err := withoutStatementTimeout(ctx, pool)
 	if err != nil {
@@ -91,7 +92,7 @@ func Migrate(ctx context.Context, logger *slog.Logger, pool *pgxpool.Pool) error
 
 	if err := sqlc.New(pool).RaiseMinBinaryVersion(ctx, sqlc.RaiseMinBinaryVersionParams{
 		MinBinaryVersion: CompatibleSince,
-		UpdatedAt:        time.Now(), //nolint:forbidigo // 記録に残すだけの日時で、処理の結果を変えない。
+		UpdatedAt:        clk.Now(),
 	}); err != nil {
 		return fmt.Errorf("failed to record the compatible binary version: %w", err)
 	}

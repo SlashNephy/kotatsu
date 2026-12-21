@@ -12,6 +12,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/domain/match"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
@@ -30,7 +31,7 @@ func migratedPool(tb testing.TB) *pgxpool.Pool {
 	pool, err := database.Open(tb.Context(), databasetest.New(tb))
 	require.NoError(tb, err)
 	tb.Cleanup(pool.Close)
-	require.NoError(tb, database.Migrate(tb.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(tb, database.Migrate(tb.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	return pool
 }

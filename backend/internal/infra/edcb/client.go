@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 )
 
 // コマンド (EDCB の Common/CtrlCmdDef.h)。
@@ -108,6 +109,8 @@ type Options struct {
 	Dial func(ctx context.Context, network, address string) (net.Conn, error)
 	// StreamIdleTimeout は、TS の中継 (RelayStream) で、データが届かないまま待つ時間の上限。0 なら DefaultStreamIdleTimeout。
 	StreamIdleTimeout time.Duration
+	// Clock は、接続の期限を決める時計。nil なら OS の時計。期限は OS の時計で切れるので、止まっている時計は渡さない。
+	Clock clock.Clock
 }
 
 // Client は、EpgTimerSrv の CtrlCmd を呼ぶ。複数の goroutine から使ってよい。
@@ -116,6 +119,7 @@ type Client struct {
 	requestTimeout time.Duration
 	idleTimeout    time.Duration
 	dial           func(ctx context.Context, network, address string) (net.Conn, error)
+	clock          clock.Clock
 }
 
 // New は Client を作る。
@@ -143,7 +147,12 @@ func New(opts *Options) (*Client, error) {
 		idleTimeout = DefaultStreamIdleTimeout
 	}
 
-	return &Client{address: address, requestTimeout: requestTimeout, idleTimeout: idleTimeout, dial: dial}, nil
+	clk := opts.Clock
+	if clk == nil {
+		clk = new(clock.Real)
+	}
+
+	return &Client{address: address, requestTimeout: requestTimeout, idleTimeout: idleTimeout, dial: dial, clock: clk}, nil
 }
 
 // normalizeAddress は、host:port の形にする。ポートがなければ DefaultPort を足す。
@@ -354,7 +363,7 @@ func (c *Client) RelayStream(ctx context.Context, processID int32) (io.ReadClose
 
 		return nil, contextError(ctx, err)
 	}
-	if err := conn.SetDeadline(time.Now().Add(c.requestTimeout)); err != nil { //nolint:forbidigo // 接続の期限は OS の時計で決まる。
+	if err := conn.SetDeadline(c.clock.Now().Add(c.requestTimeout)); err != nil {
 		return fail(fmt.Errorf("failed to set the deadline: %w", err))
 	}
 	var e encoder
@@ -374,7 +383,7 @@ func (c *Client) RelayStream(ctx context.Context, processID int32) (io.ReadClose
 		return fail(fmt.Errorf("failed to clear the deadline: %w", err))
 	}
 
-	return &relayStream{Conn: conn, stop: stop, idleTimeout: c.idleTimeout}, nil
+	return &relayStream{Conn: conn, stop: stop, idleTimeout: c.idleTimeout, clock: c.clock}, nil
 }
 
 // relayStream は、TS を受け取っている接続。閉じたら、ctx を見張るのもやめる。
@@ -383,13 +392,14 @@ type relayStream struct {
 
 	stop        func() bool
 	idleTimeout time.Duration
+	clock       clock.Clock
 }
 
 var _ io.ReadCloser = (*relayStream)(nil)
 
 // Read は、TS を読む。データが idleTimeout の間届かなければ、tunerserver.ErrStreamStalled を返す。
 func (s *relayStream) Read(p []byte) (int, error) {
-	if err := s.SetReadDeadline(time.Now().Add(s.idleTimeout)); err != nil { //nolint:forbidigo // 接続の期限は OS の時計で決まる。
+	if err := s.SetReadDeadline(s.clock.Now().Add(s.idleTimeout)); err != nil {
 		return 0, fmt.Errorf("failed to set the read deadline: %w", err)
 	}
 	n, err := s.Conn.Read(p)
