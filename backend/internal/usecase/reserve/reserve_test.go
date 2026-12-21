@@ -2,7 +2,6 @@ package reserve_test
 
 import (
 	"context"
-	"log/slog"
 	"net/http/httptest"
 	"sync"
 	"testing"
@@ -17,7 +16,6 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/mirakurun"
-	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/query"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
@@ -57,10 +55,9 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	fake := faketuner.New(faketuner.DefaultOptions(testNow(), nil))
 	server := httptest.NewServer(fake)

@@ -359,7 +359,6 @@ func TestRegenerateRecordingImages(t *testing.T) {
 	dir := t.TempDir()
 	f := newFixture(t, &graph.Options{Pools: map[string]string{poolMain: dir}, Jobs: inserter})
 	f.syncEPG(t)
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	inserter.client = client
@@ -462,7 +461,6 @@ func TestReanalyzeRecording(t *testing.T) {
 	dir := t.TempDir()
 	f := newFixture(t, &graph.Options{Pools: map[string]string{poolMain: dir}, Jobs: inserter})
 	f.syncEPG(t)
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	inserter.client = client
@@ -505,7 +503,6 @@ func TestDetectRecordingCM(t *testing.T) {
 	dir := t.TempDir()
 	f := newFixture(t, &graph.Options{Pools: map[string]string{poolMain: dir}, Jobs: inserter})
 	f.syncEPG(t)
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	inserter.client = client
@@ -565,7 +562,6 @@ func TestRecordingCMDetection(t *testing.T) {
 	dir := t.TempDir()
 	f := newFixture(t, &graph.Options{Pools: map[string]string{poolMain: dir}, Jobs: inserter})
 	f.syncEPG(t)
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	inserter.client = client
@@ -643,8 +639,6 @@ func TestRecordingCMReport(t *testing.T) {
 	dir := t.TempDir()
 	f := newFixture(t, &graph.Options{Pools: map[string]string{poolMain: dir}})
 	f.syncEPG(t)
-	// 録画の詳細の見分けの状態は、River のテーブルからジョブを取得するので、テーブルを作っておく。
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	noted := f.addRecording(t, dir, "注記あり", "completed", 3*time.Hour)
 	clean := f.addRecording(t, dir, "注記なし", "completed", 2*time.Hour)
 	undetected := f.addRecording(t, dir, "見分けていない", "completed", time.Hour)
@@ -860,7 +854,6 @@ func TestGenerateRecordingCaptions(t *testing.T) {
 	dir := t.TempDir()
 	f := newFixture(t, &graph.Options{Pools: map[string]string{poolMain: dir}, Jobs: inserter})
 	f.syncEPG(t)
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	inserter.client = client
@@ -923,8 +916,6 @@ func TestRecordingAutoCaptions(t *testing.T) {
 	t.Parallel()
 
 	f, dir := newRecordingFixture(t)
-	// 状態は、River のジョブのテーブルも読む。
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	f.addRecording(t, dir, episode1, "completed", time.Hour)
 	var rawID string
 	var recordedFrom time.Time

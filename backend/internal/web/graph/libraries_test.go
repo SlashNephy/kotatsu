@@ -21,7 +21,6 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/googledrive"
-	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/infra/medialib"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/googletest"
@@ -160,8 +159,6 @@ func newLibraryFixture(t *testing.T) (*fixture, *libraryParts) {
 	images := new(fakeImages)
 
 	f := newFixture(t, &graph.Options{Libraries: libraries, LibrarySource: filelib.NewSource(libraries, indexer), LibraryJobs: images})
-	// 字幕の自動生成の状態は、River のジョブのテーブルから読む。
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 
 	return f, &libraryParts{dir: libraryDir, images: images, indexer: indexer, dataDir: dataDir}
 }

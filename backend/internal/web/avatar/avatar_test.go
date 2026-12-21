@@ -18,7 +18,6 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
-	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/publicnet"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
@@ -41,10 +40,9 @@ func pngImage(t *testing.T) []byte {
 func newPool(t *testing.T, picture string) (*pgxpool.Pool, uuid.UUID) {
 	t.Helper()
 
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	now := time.Date(2026, 10, 18, 12, 0, 0, 0, time.UTC)
 	user, err := auth.NewUsers(clocktest.NewFake(now)).Create(t.Context(), pool, &auth.NewUser{
 		Username: "kotatsu", DisplayName: "こたつ", Role: domain.RoleViewer, PasswordHash: nil,

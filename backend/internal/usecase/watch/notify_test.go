@@ -3,7 +3,6 @@ package watch_test
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -17,7 +16,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/usecase/watch"
 )
 
@@ -42,7 +40,6 @@ func TestNotifyWorkerRecordsOutput(t *testing.T) {
 	t.Parallel()
 
 	f := newFixture(t)
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	// 12:25 には、alice の 12:30 の番組 (既定の 5 分前) と、bob の 12:30 の番組 (30 分前) を通知する。
 	// alice の 13:30 の番組はまだ通知しない。EPG から消した 13:00 の番組は片付ける。
 	f.reserve(t, "alice", 4)
