@@ -17,17 +17,26 @@ const (
 	subSID  = 1025
 	// relaySID は、同じネットワークの別のチャンネル (中継局など) のサービスの ID。
 	relaySID = 1026
+	// radioSID は、同じ TS の音声のサービスの ID。
+	radioSID = 1027
 	// bsNetwork は、BS のネットワーク ID。
 	bsNetwork = 4
 	// digitalTV は、テレビのサービスの種別。
 	digitalTV = 0x01
+	// digitalRadio は、音声のサービスの種別。
+	digitalRadio = 0x02
 )
 
 // newService は、チャンネル channel のテレビのサービスを返す。
 func newService(networkID, sid int, channel string) *tunerserver.Service {
+	channelType := "GR"
+	if networkID == bsNetwork {
+		channelType = "BS"
+	}
+
 	return &tunerserver.Service{
 		ID: int64(networkID)*epg.ServiceIDBase + int64(sid), ServiceID: sid, NetworkID: networkID, Name: "こたつテスト", Type: digitalTV,
-		LogoID: nil, RemoteControlKeyID: nil, Channel: &tunerserver.ChannelRef{Type: "GR", Channel: channel},
+		LogoID: nil, RemoteControlKeyID: nil, Channel: &tunerserver.ChannelRef{Type: channelType, Channel: channel},
 	}
 }
 
@@ -50,7 +59,11 @@ func TestInferSharedEvents(t *testing.T) {
 		return &domain.RelatedItem{Type: "shared", NetworkID: 0, ServiceID: sid, EventID: eventID}
 	}
 	relay := &domain.RelatedItem{Type: "relay", NetworkID: 0, ServiceID: relaySID, EventID: 9}
+	// radio は、メインチャンネルと同じ TS の、種別の違うサービス。
+	radio := newService(grNetworkID, radioSID, "27")
+	radio.Type = digitalRadio
 	services := []*tunerserver.Service{
+		radio, newService(grNetworkID+1, mainSID, "27"),
 		newService(grNetworkID, mainSID, "27"), newService(grNetworkID, subSID, "27"), newService(grNetworkID, relaySID, "28"),
 		newService(bsNetwork, 101, "BS15_0"), newService(bsNetwork, 102, "BS15_0"),
 	}
@@ -105,6 +118,16 @@ func TestInferSharedEvents(t *testing.T) {
 		{
 			name:     "同じネットワークの別のチャンネル",
 			programs: []*tunerserver.Program{program(grNetworkID, mainSID, 1), program(grNetworkID, relaySID, 2)},
+			want:     [][]*domain.RelatedItem{{}, {}},
+		},
+		{
+			name:     "同じ番号のチャンネルでも、ネットワークが違う",
+			programs: []*tunerserver.Program{program(grNetworkID, mainSID, 1), program(grNetworkID+1, mainSID, 2)},
+			want:     [][]*domain.RelatedItem{{}, {}},
+		},
+		{
+			name:     "同じ TS でも、サービスの種別が違う",
+			programs: []*tunerserver.Program{program(grNetworkID, mainSID, 1), program(grNetworkID, radioSID, 2)},
 			want:     [][]*domain.RelatedItem{{}, {}},
 		},
 		{
@@ -203,6 +226,8 @@ func TestDiffServices(t *testing.T) {
 	}{
 		{name: "新しいサービスだけを書く", upstream: []*tunerserver.Service{first, second}, current: []*tunerserver.Service{first}, wantUpserts: []*tunerserver.Service{second}, wantPresent: []int64{first.ID, second.ID}},
 		{name: "同じなら書かない", upstream: []*tunerserver.Service{first}, current: []*tunerserver.Service{first}, wantUpserts: []*tunerserver.Service{}, wantPresent: []int64{first.ID}},
+		// 行はポインタのカラムを持つので、別に読んだ同じ値を、変わったとみなさないことを確認する。
+		{name: "ロゴの ID が同じなら書かない", upstream: []*tunerserver.Service{withLogo}, current: []*tunerserver.Service{withLogo}, wantUpserts: []*tunerserver.Service{}, wantPresent: []int64{first.ID}},
 		{name: "チャンネルが変わった", upstream: []*tunerserver.Service{moved}, current: []*tunerserver.Service{first}, wantUpserts: []*tunerserver.Service{moved}, wantPresent: []int64{first.ID}},
 		{name: "ロゴの ID が決まった", upstream: []*tunerserver.Service{withLogo}, current: []*tunerserver.Service{first}, wantUpserts: []*tunerserver.Service{withLogo}, wantPresent: []int64{first.ID}},
 		{name: "上流から消えたサービスは、上流にあるサービスに入れない", upstream: []*tunerserver.Service{second}, current: []*tunerserver.Service{first, second}, wantUpserts: []*tunerserver.Service{}, wantPresent: []int64{second.ID}},
