@@ -1617,12 +1617,13 @@ func (t *endTracker) check(ctx context.Context) endReason {
 	if !t.unreachable && t.recheck.check(ctx, now) {
 		return endSameEpisode
 	}
-	stoppedAt := now
+	// waitedFrom は、DB に届かずに待たされたなら、待ち始めた時刻。待たされていなければ今。
+	waitedFrom := now
 	if t.unreachable {
-		stoppedAt = checkedAt
+		waitedFrom = checkedAt
 	}
 	if reservation.PlannedEndAt == nil {
-		t.stoppedAt = stoppedAt
+		t.stoppedAt = waitedFrom
 
 		return endPlanned
 	}
@@ -1640,18 +1641,13 @@ func (t *endTracker) check(ctx context.Context) endReason {
 			}
 		case t.broadcast.leftAir():
 			// EIT[p/f] で放送の終わりを検知したら、終わりは broadcastEnd で決める。EPG で終了時刻が未定のままでも延ばさない (#643)。
-		case program.EndUndecided:
-			// 延長中は、終わりが来るたびに延ばす。
-			if !now.Before(end) && !now.Before(t.extendedUntil) {
-				t.extendedUntil = minTime(now.Add(ExtensionStep), t.limit)
+		default:
+			extended, until := extendEnd(program, end, t.extendedUntil, t.limit, now, t.endMargin)
+			if !until.Equal(t.extendedUntil) {
 				r.logger.InfoContext(ctx, "the program end is undecided; extending the recording",
-					slog.String("recording_id", t.recordingID.String()), slog.Time("until", t.extendedUntil))
+					slog.String("recording_id", t.recordingID.String()), slog.Time("until", until))
 			}
-			end = maxTime(end, t.extendedUntil)
-		case !t.extendedUntil.IsZero():
-			// 延長の後に終了時刻が決まったら、決まった終わりと後ろのマージンまで録る (#512)。
-			// 予定の終わりは、過ぎると割り当ての対象から外れて更新されないので、番組の終わりから求める。
-			end = maxTime(end, minTime(program.EndAt.Add(t.endMargin), t.limit))
+			end, t.extendedUntil = extended, until
 		}
 	}
 	end, notBroadcast := t.broadcastEnd(end, now)
@@ -1659,14 +1655,39 @@ func (t *endTracker) check(ctx context.Context) endReason {
 		if notBroadcast {
 			t.markNotBroadcast(ctx)
 		}
-		// 予定の終わりより前に DB を待ち始め、待つ間に終わりを過ぎたなら、止めたのは予定の終わりとする (#1549)。
-		// 待ち始めた時刻のままにすると、終わりより前に止めたことになり、録った時間が短く記録される。
-		t.stoppedAt = minTime(now, maxTime(stoppedAt, end))
+		t.stoppedAt = stoppedTime(waitedFrom, end, now)
 
 		return endPlanned
 	}
 
 	return endNone
+}
+
+// extendEnd は、番組表の番組 program の終わりで、録画の終わり end を延ばし、延ばした後の終わりと、延長中に延ばした終わりを返す。
+// extendedUntil は、これまでの延長中に延ばした終わりで、延ばしていなければゼロ値。limit は、延ばせる終わりの上限。
+//   - 終了時刻が未定なら、終わりが来るたびに ExtensionStep ずつ延ばす。
+//   - 延長の後に終了時刻が決まったら、決まった終わりと後ろのマージン margin まで録る (#512)。
+//     予定の終わりは、過ぎると割り当ての対象から外れて更新されないので、番組の終わりから求める。
+func extendEnd(program sqlc.GetProgramEndRow, end, extendedUntil, limit, now time.Time, margin time.Duration) (time.Time, time.Time) {
+	switch {
+	case program.EndUndecided:
+		if !now.Before(end) && !now.Before(extendedUntil) {
+			extendedUntil = minTime(now.Add(ExtensionStep), limit)
+		}
+
+		return maxTime(end, extendedUntil), extendedUntil
+	case !extendedUntil.IsZero():
+		return maxTime(end, minTime(program.EndAt.Add(margin), limit)), extendedUntil
+	default:
+		return end, extendedUntil
+	}
+}
+
+// stoppedTime は、終わり end を過ぎて now に止めると決めた録画の、止めた時刻を返す。waitedFrom は、DB を待ち始めた時刻で、待っていなければ now。
+// 終わりより前に DB を待ち始め、待つ間に終わりを過ぎたなら、止めたのは終わりとする (#1549)。
+// 待ち始めた時刻のままにすると、終わりより前に止めたことになり、録った時間が短く記録される。
+func stoppedTime(waitedFrom, end, now time.Time) time.Time {
+	return minTime(now, maxTime(waitedFrom, end))
 }
 
 // errNoProgramYet は、DB に届かず、番組の終わりをまだ一度も読めていないこと。

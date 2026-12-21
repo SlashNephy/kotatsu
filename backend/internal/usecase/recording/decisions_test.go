@@ -1,0 +1,161 @@
+package recording_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
+	"github.com/SlashNephy/kotatsu/internal/lib/ts"
+	"github.com/SlashNephy/kotatsu/internal/usecase/recording"
+)
+
+// TestExtendEnd は、番組の終了時刻が未定の間と、決まった後の、録画の終わりの延ばし方を確認する (設計書 5.1)。
+func TestExtendEnd(t *testing.T) {
+	t.Parallel()
+
+	planned := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	limit := planned.Add(recording.MaxExtension)
+	const margin = 10 * time.Second
+	at := planned.Add
+	tests := []struct {
+		name string
+		// undecided は終了時刻が未定か、programEnd は番組表の番組の終わり。
+		undecided             bool
+		programEnd            time.Time
+		extendedUntil, now    time.Time
+		wantEnd, wantExtended time.Time
+	}{
+		{name: "延長していなければ、番組が短くなっても長くなっても変えない", programEnd: at(time.Hour), now: planned, wantEnd: planned},
+		{name: "未定でも、終わりが来るまでは延ばさない", undecided: true, now: at(-time.Second), wantEnd: planned},
+		{
+			name: "未定のまま終わりが来たら延ばす", undecided: true, now: planned,
+			wantEnd: at(recording.ExtensionStep), wantExtended: at(recording.ExtensionStep),
+		},
+		{
+			name: "延ばした終わりが来るまでは、重ねて延ばさない", undecided: true, extendedUntil: at(5 * time.Minute), now: at(5*time.Minute - time.Second),
+			wantEnd: at(5 * time.Minute), wantExtended: at(5 * time.Minute),
+		},
+		{
+			name: "延ばした終わりが来たら、また延ばす", undecided: true, extendedUntil: at(5 * time.Minute), now: at(5 * time.Minute),
+			wantEnd: at(5*time.Minute + recording.ExtensionStep), wantExtended: at(5*time.Minute + recording.ExtensionStep),
+		},
+		{
+			name: "上限を超えて延ばさない", undecided: true, extendedUntil: limit.Add(-time.Minute), now: limit.Add(-time.Minute),
+			wantEnd: limit, wantExtended: limit,
+		},
+		{
+			name: "延長の後に決まったら、番組の終わりとマージンまで録る", programEnd: at(7 * time.Minute), extendedUntil: at(10 * time.Minute), now: at(6 * time.Minute),
+			wantEnd: at(7*time.Minute + margin), wantExtended: at(10 * time.Minute),
+		},
+		{
+			name: "決まった終わりが予定の終わりより前なら、予定の終わりにする", programEnd: at(-time.Minute), extendedUntil: at(5 * time.Minute), now: at(time.Minute),
+			wantEnd: planned, wantExtended: at(5 * time.Minute),
+		},
+		{
+			name: "決まった終わりも、上限を超えない", programEnd: limit, extendedUntil: limit.Add(-time.Minute), now: limit.Add(-2 * time.Minute),
+			wantEnd: limit, wantExtended: limit.Add(-time.Minute),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			end, extended := recording.ExtendEnd(
+				sqlc.GetProgramEndRow{EndAt: tt.programEnd, EndUndecided: tt.undecided}, planned, tt.extendedUntil, limit, tt.now, margin,
+			)
+			assert.Equal(t, tt.wantEnd, end)
+			assert.Equal(t, tt.wantExtended, extended)
+		})
+	}
+}
+
+// TestStoppedTime は、DB を待つ間に終わりを過ぎても、待った分だけ録画の終わりが遅れたり、早まったりしないことを確認する (#1073、#1549)。
+func TestStoppedTime(t *testing.T) {
+	t.Parallel()
+
+	end := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name                  string
+		waitedFrom, now, want time.Time
+	}{
+		{name: "待っていなければ、今にする", waitedFrom: end.Add(time.Second), now: end.Add(time.Second), want: end.Add(time.Second)},
+		{name: "終わりの後に待ち始めたら、待ち始めた時刻にする", waitedFrom: end.Add(time.Second), now: end.Add(5 * time.Second), want: end.Add(time.Second)},
+		{name: "終わりの前に待ち始めたら、終わりにする", waitedFrom: end.Add(-time.Second), now: end.Add(4 * time.Second), want: end},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, recording.StoppedTime(tt.waitedFrom, end, tt.now))
+		})
+	}
+}
+
+// TestRecordedBefore は、録り始めに EIT[p/f] で読んだ番組の情報で、同じ回を録画済みかを決めることを確認する (#1500)。
+func TestRecordedBefore(t *testing.T) {
+	t.Parallel()
+
+	const service, otherService = int64(3273601024), int64(400101)
+	const third, fourth = "作品 #3", "作品 #4"
+	row := func(name string, episode *int32) sqlc.ListEarlierRecordedEpisodesRow {
+		return sqlc.ListEarlierRecordedEpisodesRow{
+			ServiceID: otherService, Name: name, Description: "", SeriesEpisode: episode, SyobocalTid: nil, AnimeCount: nil,
+		}
+	}
+	info := func(name string, series *ts.EventSeries) *ts.EventInfo {
+		return &ts.EventInfo{Name: name, Description: "", Extended: []*ts.ExtendedItem{}, Series: series}
+	}
+	tests := []struct {
+		name string
+		// epgName は番組表から読んだ番組名。epgEpisode は番組表の話数。
+		epgName    string
+		epgEpisode *int32
+		info       *ts.EventInfo
+		rows       []sqlc.ListEarlierRecordedEpisodesRow
+		want       bool
+	}{
+		{name: "録画がない", epgName: third, info: info("", nil), rows: []sqlc.ListEarlierRecordedEpisodesRow{}, want: false},
+		{name: "番組表の番組名で同じ回", epgName: third, info: info("", nil), rows: []sqlc.ListEarlierRecordedEpisodesRow{row(third, nil)}, want: true},
+		{name: "違う回", epgName: fourth, info: info("", nil), rows: []sqlc.ListEarlierRecordedEpisodesRow{row(third, nil)}, want: false},
+		{
+			name: "放送の番組名を、番組表の番組名より優先する", epgName: fourth, info: info(third, nil),
+			rows: []sqlc.ListEarlierRecordedEpisodesRow{row(third, nil)}, want: true,
+		},
+		{
+			name: "放送の番組名で違う回と分かる", epgName: third, info: info(fourth, nil),
+			rows: []sqlc.ListEarlierRecordedEpisodesRow{row(third, nil)}, want: false,
+		},
+		{
+			name: "放送のシリーズの話数を使う", epgName: "作品", epgEpisode: new(int32(4)), info: info("", &ts.EventSeries{Episode: 3}),
+			rows: []sqlc.ListEarlierRecordedEpisodesRow{row("作品", new(int32(3)))}, want: true,
+		},
+		{
+			name: "放送のシリーズの話数が 0 なら、番組表の話数も使わない", epgName: "作品", epgEpisode: new(int32(3)), info: info("", &ts.EventSeries{Episode: 0}),
+			rows: []sqlc.ListEarlierRecordedEpisodesRow{row("作品", new(int32(3)))}, want: false,
+		},
+		{
+			name: "放送にシリーズの記述子がなければ、番組表の話数を使う", epgName: "作品", epgEpisode: new(int32(3)), info: info("", nil),
+			rows: []sqlc.ListEarlierRecordedEpisodesRow{row("作品", new(int32(3)))}, want: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			start := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+			matched, matchedService := recording.RecordedBefore(
+				&sqlc.Recording{ServiceID: service, EventID: new(int64(1)), Name: tt.epgName, StartAt: start, EndAt: start.Add(30 * time.Minute)},
+				&sqlc.GetRecordingEpisodeSourceRow{SeriesEpisode: tt.epgEpisode, ChannelType: "GR", SyobocalTid: nil, AnimeCount: nil},
+				tt.info, tt.rows,
+			)
+			assert.Equal(t, tt.want, matched)
+			if tt.want {
+				assert.Equal(t, new(otherService), matchedService)
+			} else {
+				assert.Nil(t, matchedService)
+			}
+		})
+	}
+}

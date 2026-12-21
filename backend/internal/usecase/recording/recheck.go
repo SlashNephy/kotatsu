@@ -411,7 +411,7 @@ func changedExtended(items []*ts.ExtendedItem, current []byte) ([]byte, error) {
 	return extended, nil
 }
 
-// judge は、この録画を、同じ回をまとめる判定 (#1498) の候補 1 本として、先に録り始めた録画と、録画履歴と比較する。
+// judge は、先に録り始めた録画と録画履歴を DB から読み、この録画と同じ回があるかを recordedBefore で確認する。
 // 同じ回を録画済みなら true と、その録画のサービスを返す。
 func (c *episodeRecheck) judge(ctx context.Context) (bool, *int64, error) {
 	r := c.recorder
@@ -431,6 +431,16 @@ func (c *episodeRecheck) judge(ctx context.Context) (bool, *int64, error) {
 	if err != nil {
 		return false, nil, fmt.Errorf("failed to list the recorded episodes: %w", err)
 	}
+	matched, service := recordedBefore(&recording, &source, c.info, rows)
+
+	return matched, service, nil
+}
+
+// recordedBefore は、録画 recording を、同じ回をまとめる判定 (#1498) の候補 1 本として、先に録り始めた録画と録画履歴 rows と比較する。
+// source は番組表から読んだ回の情報、info は EIT[p/f] で読んだ番組の情報。同じ回があれば true と、その録画のサービスを返す。
+func recordedBefore(
+	recording *sqlc.Recording, source *sqlc.GetRecordingEpisodeSourceRow, info *ts.EventInfo, rows []sqlc.ListEarlierRecordedEpisodesRow,
+) (bool, *int64) {
 	recorded := make([]*episode.Recorded, 0, len(rows))
 	services := make(map[*episode.Recorded]int64, len(rows))
 	for _, row := range rows {
@@ -447,21 +457,21 @@ func (c *episodeRecheck) judge(ctx context.Context) (bool, *int64, error) {
 
 	// 回を読む項目は、EIT[p/f] の値が空でなければ、それを使う。書き直せなかったときも、読んだ値で比較する。
 	name, description := recording.Name, recording.Description
-	if c.info.Name != "" {
-		name = c.info.Name
+	if info.Name != "" {
+		name = info.Name
 	}
-	if c.info.Description != "" {
-		description = c.info.Description
+	if info.Description != "" {
+		description = info.Description
 	}
 	extended := ""
-	if _, normalized, err := encodeExtended(c.info.Extended); err == nil && normalized != nil {
+	if _, normalized, err := encodeExtended(info.Extended); err == nil && normalized != nil {
 		extended = *normalized
 	}
 	seriesEpisode := source.SeriesEpisode
-	if c.info.Series != nil {
+	if info.Series != nil {
 		seriesEpisode = nil
-		if c.info.Series.Episode > 0 {
-			seriesEpisode = new(int32(c.info.Series.Episode))
+		if info.Series.Episode > 0 {
+			seriesEpisode = new(int32(info.Series.Episode))
 		}
 	}
 	var anime *episode.Anime
@@ -477,14 +487,14 @@ func (c *episodeRecheck) judge(ctx context.Context) (bool, *int64, error) {
 	}
 	decision := episode.Resolve([]*episode.Broadcast{candidate}, recorded)[0]
 	if decision.Recorded == nil {
-		return false, nil, nil
+		return false, nil
 	}
 	service, ok := services[decision.Recorded]
 	if !ok {
-		return true, nil, nil
+		return true, nil
 	}
 
-	return true, &service, nil
+	return true, &service
 }
 
 // notifyStarted は、確認し直した録画の開始を、まだ通知していなければ通知する (設計書 6.2)。c が nil か、録画をやめたなら何もしない。
