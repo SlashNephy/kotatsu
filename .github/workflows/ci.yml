@@ -827,6 +827,21 @@ jobs:
           git -C "$RUNNER_TEMP/yomiyasu" checkout -q --detach FETCH_HEAD
           python3 scripts/check-words.py "$RUNNER_TEMP/yomiyasu/skills/yomiyasu" HEAD^1
 
+  # PR で増えた lint の抑制とテストのスキップ、検査の設定の変更を、ジョブの要約に一覧で出す (#2962、scripts/list-suppressions.py)。
+  # 一覧に出すだけで、見つけても失敗にしない。main への push では走らせない。
+  suppressions:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          # PR では、main とのマージコミットを取り出すので、1 つ前の親 (main) との差分が PR の変更になる。
+          fetch-depth: 2
+          persist-credentials: false
+      - run: python3 scripts/list-suppressions.py HEAD^1
+
   # workflow が使う actions が、.github/workflows/actions.lock に固定した commit と合っているかを確認する (#790)。
   # actions は、uses: にタグで書き、commit はロックファイルで固定する。Renovate が actions を上げるときに、ロックファイルも作り直す。
   actions-lock:
@@ -872,6 +887,7 @@ jobs:
       - kube-linter
       - screenshots
       - words
+      - suppressions
       - actions-lock
     runs-on: ubuntu-latest
     permissions: {}
