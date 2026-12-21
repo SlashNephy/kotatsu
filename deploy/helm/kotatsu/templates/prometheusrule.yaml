@@ -37,31 +37,39 @@ spec:
             description: 録画に失敗しました（理由は{{ "{{ $labels.reason }}" }}）。録画の一覧で、失敗した録画を確認してください。
         # リーダーでなくなった neko は古い時刻を残すので、最も新しい時刻を使う。まだ照合していなければ 0 なので、起動してから
         # 一度も照合できないときにも通知する。起動した直後に通知しないよう、for で待つ。
+        {{- range $severity, $threshold := dict "warning" .epgSyncStalled.warningSeconds "critical" .epgSyncStalled.criticalSeconds }}
+        {{- if $threshold }}
         - alert: KotatsuEPGSyncStalled
           expr: |-
-            time() - max by (namespace) (kotatsu_epg_last_full_sync_timestamp_seconds{ {{- $selector -}} }) > {{ int64 .epgSyncStalled.thresholdSeconds }}
-          {{- with .epgSyncStalled.for }}
+            time() - max by (namespace) (kotatsu_epg_last_full_sync_timestamp_seconds{ {{- $selector -}} }) > {{ int64 $threshold }}
+          {{- with $.Values.metrics.prometheusRule.epgSyncStalled.for }}
           for: {{ . }}
           {{- end }}
           labels:
-            severity: {{ .epgSyncStalled.severity }}
+            severity: {{ $severity }}
             release: {{ $.Release.Name }}
           annotations:
             summary: EPGの同期が止まっています
             description: EPGの全量の同期が長い間終わっていません。番組の変更が予約に反映されないおそれがあります。チューナーサーバーとnekoのログを確認してください。
-        # Pod ごとの値なので、まとめない。録画かタイムシフトを録っている間だけ増える。
+        {{- end }}
+        {{- end }}
+        # Pod ごとの値なので、まとめない。予約の録画を録っている間だけ増える。タイムシフトは除く。
+        {{- range $severity, $threshold := dict "warning" .databaseUnreachable.warningSeconds "critical" .databaseUnreachable.criticalSeconds }}
+        {{- if $threshold }}
         - alert: KotatsuDatabaseUnreachable
           expr: |-
-            kotatsu_mikan_database_unreachable_seconds{ {{- $selector -}} } > {{ int64 .databaseUnreachable.thresholdSeconds }}
-          {{- with .databaseUnreachable.for }}
+            kotatsu_mikan_database_unreachable_seconds{ {{- $selector }}, kind="recording"} > {{ int64 $threshold }}
+          {{- with $.Values.metrics.prometheusRule.databaseUnreachable.for }}
           for: {{ . }}
           {{- end }}
           labels:
-            severity: {{ .databaseUnreachable.severity }}
+            severity: {{ $severity }}
             release: {{ $.Release.Name }}
           annotations:
             summary: mikanがDBに届いていません
-            description: mikan（{{ "{{ $labels.pod }}" }}、{{ "{{ $labels.kind }}" }}）が{{ "{{ $value | humanizeDuration }}" }}の間、DBに届かないか、DBのエラーで書き込めていません。録っている番組の録画は続けています。DBの状態を確認してください。
+            description: mikan（{{ "{{ $labels.pod }}" }}）が{{ "{{ $value | humanizeDuration }}" }}の間、DBに届かないか、DBのエラーで書き込めていません。録っている番組の録画は続けています。DBの状態を確認してください。
+        {{- end }}
+        {{- end }}
         # 閾値が 0 のプールは、空き容量が 0 を下回らないので通知しない。
         - alert: KotatsuStoragePoolLow
           expr: |-

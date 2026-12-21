@@ -3252,13 +3252,15 @@ EPGStationのように、秘密情報を平文の設定ファイルに書く必�
 - `/metrics`は、別の待ち受けアドレス（既定は`127.0.0.1:9090`）で公開します。認証も送信元の制限もかけないので、既定ではループバックで待ち受け、同じホストからしか読めないようにします（#2379）。ほかのホストから読むときは、`:9090`のように全アドレスで待ち受けるよう設定します。Helm Chartは`:9090`を渡し、読める相手はNetworkPolicy（`networkPolicy.metricsFrom`）で絞ります。著名なHelm Chartの多くも、`/metrics`を全アドレスで認証なしに出し、送信元の制限をNetworkPolicyに任せています。送信元は制限しませんが、`Host`は確認し、DNSリバインディングで外部のサイトに読ませないようにします（[9.5](#95-セッションと防御)、#2829）。`server.allowed_hosts`を設定したときは、一覧のホスト名、IPアドレス、`localhost`のほかを拒みます。空のときも、ループバックで待ち受けるなら、IPアドレスと`localhost`のほかを拒みます。空で、ほかのホストに公開しているときは拒みません。Serviceの名前で読みに来るPrometheusを、設定を足さずに通すためです。メトリクスのラベルには、番組名のように視聴の傾向が分かる情報を入れません。
 - プロセスの中を調査するときのために、`metrics.pprof`（`KOTATSU_METRICS_PPROF`、Helm Chartでは`metrics.pprof`）を`true`にすると、同じ待ち受けで、Goのpprofのプロファイル（`/debug/pprof/`）も返します（#1959）。既定では返しません。認証をかけず、ゴルーチンのスタックやコマンドラインの引数が読めるので、APIの待ち受けには載せず、`/metrics`の待ち受けにだけ置きます。`Host`も`/metrics`と同じく確認します。計測の時間には上限を設けません。既定では無効で、調査する人が長さを決めるためです。
 - Helm Chartで入れたときは、`metrics.podMonitor.enabled`で、Prometheus OperatorのPodMonitorを作れます。どのロールのPodも`metrics`のポートで待ち受けるので、PodMonitorで全ロールのPodを直接読みます。ロールを分けた構成では、ServiceがtenbanのPodしか選ばないので、ServiceMonitorではnekoやkyusuの値を読めないためです。Podの`app.kubernetes.io/component`（`all`かロールの名前）は、`role`のラベルにします。DBから読まない値（`kotatsu_neko_leader`、`kotatsu_kyusu_sessions`、`kotatsu_tenban_streams`、`kotatsu_tenban_database_fallbacks_total`、`kotatsu_mikan_database_unreachable_seconds`）が、どのロールのものかを見分けるためです。間隔、ラベル、relabelingはvaluesで変えられます。
-- `metrics.prometheusRule.enabled`で、Prometheus OperatorのPrometheusRuleを作れます（#2970）。利用者に影響が出たことを表す、次の4つの条件で通知します。閾値、待つ時間、`severity`のラベルはvaluesで変えられます。Prometheus Operatorを使わない構成のために、同じ条件を[運用](operations.md#通知する条件)にも書きます。
+- `metrics.prometheusRule.enabled`で、Prometheus OperatorのPrometheusRuleを作れます（#2970）。利用者に影響が出たことを表す、次の条件で通知します。閾値と待つ時間はvaluesで変えられます。Prometheus Operatorを使わない構成のために、同じ条件を[運用](operations.md#通知する条件)にも書きます。
 
   | アラート | 条件（既定値） | 待つ時間 | `severity` |
   |---|---|---|---|
-  | `KotatsuRecordingFailed` | 最後に録画が失敗してから1時間以内 | なし | `warning` |
-  | `KotatsuEPGSyncStalled` | 最後にEPGの全量を照合してから2時間を超えた | 15分 | `warning` |
-  | `KotatsuDatabaseUnreachable` | 録っているmikanが、割り振りのリースを5分を超えて延長できていない | なし | `critical` |
+  | `KotatsuRecordingFailed` | 最後に録画が失敗してから10分以内 | なし | `critical` |
+  | `KotatsuEPGSyncStalled` | 最後にEPGの全量を照合してから1時間を超えた | 5分 | `warning` |
+  | `KotatsuEPGSyncStalled` | 最後にEPGの全量を照合してから2時間を超えた | 5分 | `critical` |
+  | `KotatsuDatabaseUnreachable` | 予約の録画を録っているmikanが、割り振りのリースを60秒を超えて延長できていない | なし | `warning` |
+  | `KotatsuDatabaseUnreachable` | 予約の録画を録っているmikanが、割り振りのリースを240秒を超えて延長できていない | なし | `critical` |
   | `KotatsuStoragePoolLow` | 保存先プールの空き容量が、プールの閾値を下回っている | 15分 | `warning` |
 
   - 録画の失敗は、累計（`kotatsu_recording_failures_total`）の`increase()`ではなく、最後に失敗した時刻で判定します。失敗を数える前後ですべてのPodが入れ替わると（Podが1つの`all`の構成で、録画中にPodが落ちたときなど）、新しいPodの系列は失敗を数えた後の値から始まり、`increase()`では増加を検出できないためです。理由が`cancelled`の失敗は、ユーザーが取り消した録画なので通知しません。
@@ -3917,7 +3919,7 @@ macOSとWindowsの実機では、まだ動きを確認していません。CIで
 | 保持時間を過ぎたタイムシフトのチャンクを破棄する間隔 | 1分 | 初期値 |
 | 遅れて始めた録画の冒頭をバッファから補うとき、書いている途中のチャンクの大きさを計測するまで、ライブのストリームで書き始めてから待つ時間（[5.7](#57-タイムシフト)） | 5秒 | 初期値 |
 | OTLPでメトリクスを送る間隔（[11.3](#113-監視)） | 60秒 | 初期値 |
-| アラートの閾値と待つ時間（[11.3](#113-監視)、#2970） | 録画の失敗は最後の失敗から1時間、EPGの同期は2時間と待つ時間15分、DBは5分、保存先プールは待つ時間15分 | 初期値 |
+| アラートの閾値と待つ時間（[11.3](#113-監視)、#2970） | 録画の失敗は最後の失敗から10分、EPGの同期は1時間（`warning`）と2時間（`critical`）で待つ時間5分、DBは60秒（`warning`）と240秒（`critical`）、保存先プールは待つ時間15分 | 初期値 |
 | OTLPでメトリクスを送る方法 | gRPC | 初期値 |
 | 保存先プールの容量の閾値 | 0（録画を消さない。プールごとに画面から設定する） | 初期値 |
 | 通知するイベントを配信する間隔 | 10秒 | 初期値 |

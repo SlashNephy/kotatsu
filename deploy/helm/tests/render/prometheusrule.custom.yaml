@@ -1,4 +1,4 @@
-# ラベル、セレクター、閾値、待つ時間を変えて描く。待つ時間が空なら for を書かない。大きな数を指数の表記にしないことも見る。
+# ラベル、セレクター、閾値、待つ時間を変えて描く。待つ時間が空なら for を書かず、秒数が 0 の severity は描かない。大きな数を指数の表記にしないことも見る。
 metrics:
   prometheusRule:
     enabled: true
@@ -8,15 +8,15 @@ metrics:
     recordingFailed:
       windowSeconds: 1209600
       for: 1m
-      severity: critical
-    epgSyncStalled:
-      thresholdSeconds: 10800
-      for: 30m
-      severity: critical
-    databaseUnreachable:
-      thresholdSeconds: 600
-      for: ""
       severity: warning
+    epgSyncStalled:
+      warningSeconds: 10800
+      criticalSeconds: 0
+      for: 30m
+    databaseUnreachable:
+      warningSeconds: 120
+      criticalSeconds: 600
+      for: ""
     storagePoolLow:
       for: 1h
       severity: critical

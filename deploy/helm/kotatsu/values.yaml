@@ -225,6 +225,7 @@ metrics:
     metricRelabelings: []
   # prometheusRule は、利用者に影響が出たことを通知する、Prometheus Operator の PrometheusRule。podMonitor と同じ理由で、既定では作らない。
   # どの項目も、for は条件を満たしてから通知するまで待つ時間 (空なら待たない)、severity は通知に付けるラベル。
+  # warningSeconds と criticalSeconds は、severity が warning と critical の通知を出す秒数。0 なら、その severity では通知しない。
   prometheusRule:
     enabled: false
     # labels は、PrometheusRule に足すラベル。Prometheus の ruleSelector に合わせる。例: {release: kube-prometheus-stack}
@@ -234,19 +235,20 @@ metrics:
     selector: ""
     # recordingFailed は、録画の失敗。最後の失敗から windowSeconds の間、通知を続ける。利用者が取り消した録画は除く。
     recordingFailed:
-      windowSeconds: 3600
-      for: 0m
-      severity: warning
-    # epgSyncStalled は、EPG の全量の照合 (既定では 30 分ごと) が thresholdSeconds の間終わっていないこと。
-    epgSyncStalled:
-      thresholdSeconds: 7200
-      for: 15m
-      severity: warning
-    # databaseUnreachable は、録画している mikan が DB に届かない時間が thresholdSeconds を超えたこと。
-    databaseUnreachable:
-      thresholdSeconds: 300
+      windowSeconds: 600
       for: 0m
       severity: critical
+    # epgSyncStalled は、EPG の全量の照合 (既定では 30 分ごと) が長い間終わっていないこと。
+    # 起動した直後は、まだ一度も照合していないので条件を満たす。for は、最初の照合が終わるまでの時間より長くする。
+    epgSyncStalled:
+      warningSeconds: 3600
+      criticalSeconds: 7200
+      for: 5m
+    # databaseUnreachable は、予約の録画を録っている mikan が、DB に長い間届かないこと。
+    databaseUnreachable:
+      warningSeconds: 60
+      criticalSeconds: 240
+      for: 0m
     # storagePoolLow は、保存先プールの空きが、管理の「保存先」の画面で決めた閾値を下回ったままのこと。
     # 空きは 5 分ごとに計測するので、for はそれより長くする。
     storagePoolLow:
