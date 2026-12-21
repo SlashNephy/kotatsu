@@ -1,7 +1,6 @@
 package rule_test
 
 import (
-	"log/slog"
 	"testing"
 	"time"
 
@@ -12,7 +11,6 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/domain/match"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
-	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
@@ -28,10 +26,9 @@ func testNow() time.Time {
 func migratedPool(tb testing.TB) *pgxpool.Pool {
 	tb.Helper()
 
-	pool, err := database.Open(tb.Context(), databasetest.New(tb))
+	pool, err := database.Open(tb.Context(), databasetest.NewMigrated(tb))
 	require.NoError(tb, err)
 	tb.Cleanup(pool.Close)
-	require.NoError(tb, database.Migrate(tb.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	return pool
 }

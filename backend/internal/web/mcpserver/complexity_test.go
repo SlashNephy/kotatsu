@@ -14,7 +14,6 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
-	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
 	"github.com/SlashNephy/kotatsu/internal/web/graph"
@@ -49,11 +48,10 @@ func TestReadToolsFitComplexityLimit(t *testing.T) {
 		toolGetRule:          {"id": graph.GlobalID("Rule", uuid.New().String())},
 		toolSearchRecordings: {"filter": map[string]any{"keywords": keyword}, varFirst: 200},
 	}
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 	logger := slog.New(slog.DiscardHandler)
-	require.NoError(t, database.Migrate(t.Context(), logger, new(clock.Real), pool))
 	handler := graph.NewHandlers(&graph.Options{DB: pool, Logger: logger}).Internal
 	principal := &auth.Principal{UserID: uuid.New(), Role: domain.RoleAdmin}
 

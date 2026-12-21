@@ -79,7 +79,6 @@ func TestJobs(t *testing.T) {
 	dir := t.TempDir()
 	f := newFixture(t, &graph.Options{Pools: map[string]string{poolMain: dir}, JobAdmin: admin})
 	f.syncEPG(t)
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	admin.client = client
@@ -169,7 +168,6 @@ func TestJobChangeRollsBackWhenAuditFails(t *testing.T) {
 
 	admin := &lateJobAdmin{client: nil}
 	f := newFixture(t, &graph.Options{JobAdmin: admin, Recorder: failingRecorder{}})
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	admin.client = client
@@ -227,7 +225,6 @@ func TestJobProgress(t *testing.T) {
 
 	admin := &lateJobAdmin{client: nil}
 	f := newFixture(t, &graph.Options{Pools: map[string]string{poolMain: t.TempDir()}, JobAdmin: admin})
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	admin.client = client

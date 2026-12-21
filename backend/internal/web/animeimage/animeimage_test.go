@@ -90,10 +90,9 @@ func TestHandler(t *testing.T) {
 			if tt.imagePath != "" {
 				imageURL = upstream.URL + tt.imagePath
 			}
-			pool, err := database.Open(t.Context(), databasetest.New(t))
+			pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 			require.NoError(t, err)
 			t.Cleanup(pool.Close)
-			require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 			user, err := auth.NewUsers(clocktest.NewFake(time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC))).Create(t.Context(), pool, &auth.NewUser{
 				Username: "kotatsu", DisplayName: "こたつ", Role: domain.RoleViewer, PasswordHash: nil,
 			})
@@ -154,10 +153,9 @@ func TestServeFollowingAvatar(t *testing.T) {
 				_, _ = w.Write(pngImage(t))
 			}))
 			t.Cleanup(upstream.Close)
-			pool, err := database.Open(t.Context(), databasetest.New(t))
+			pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 			require.NoError(t, err)
 			t.Cleanup(pool.Close)
-			require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 			user, err := auth.NewUsers(clocktest.NewFake(time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC))).Create(t.Context(), pool, &auth.NewUser{
 				Username: "kotatsu", DisplayName: "こたつ", Role: domain.RoleViewer, PasswordHash: nil,
 			})

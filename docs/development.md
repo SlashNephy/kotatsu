@@ -185,8 +185,9 @@ mise run //backend:test:db
 `postgres-test`は、Composeのprofileの`test`に入れてあるので、`mise run dev`では起動しません。
 
 テストは、テストごとに一時的なDB（`kotatsu_test_*`）を作り、終わると消します。
+マイグレーションを適用したテンプレートのDB（`kotatsu_template_*`）は消さずに残し、次のテストでも複製して使います。マイグレーションの内容が変われば、別のテンプレートを作ります。
 `postgres-test`は、データをメモリ（tmpfs）に置き、ディスクへの書き込みを待ちません。
-テストが途中で止まって`kotatsu_test_*`が残ったときは、次のコマンドで再起動すると消えます。
+テストが途中で止まって`kotatsu_test_*`が残ったときや、古いテンプレートが増えたときは、次のコマンドで再起動すると消えます。
 
 ```bash
 docker compose restart postgres-test

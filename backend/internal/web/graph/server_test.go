@@ -24,7 +24,6 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/notify"
 	"github.com/SlashNephy/kotatsu/internal/lib/clientinfo"
-	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/netactivity"
 	"github.com/SlashNephy/kotatsu/internal/lib/password"
 	"github.com/SlashNephy/kotatsu/internal/lib/publicnet"
@@ -136,10 +135,9 @@ func startChanges(tb testing.TB, pool *pgxpool.Pool) *notify.Broadcaster {
 func newFixtureWith(tb testing.TB, opts *graph.Options, watchChanges bool) *fixture {
 	tb.Helper()
 
-	pool, err := database.Open(tb.Context(), databasetest.New(tb))
+	pool, err := database.Open(tb.Context(), databasetest.NewMigrated(tb))
 	require.NoError(tb, err)
 	tb.Cleanup(pool.Close)
-	require.NoError(tb, database.Migrate(tb.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	clk := clocktest.NewFake(testNow())
 	user, err := auth.NewUsers(clk).Create(tb.Context(), pool, &auth.NewUser{

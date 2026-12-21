@@ -2,7 +2,6 @@ package postprocess_test
 
 import (
 	"context"
-	"log/slog"
 	"testing"
 	"time"
 
@@ -13,7 +12,6 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain/jobwindow"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
-	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
@@ -30,10 +28,9 @@ func TestWindowMiddleware(t *testing.T) {
 	require.NoError(t, err)
 	// 12:00 (日本時間)。変換は 22:00〜6:00 に決め、CM の見分けは 9:00〜17:00 に決める。字幕の自動生成は決めない。
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, tokyo)
-	pool, err := database.Open(t.Context(), databasetest.New(t))
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	clk := clocktest.NewFake(now)
 	changes := new(settings.Changes)
 	changes.PostProcessingWindows = map[jobwindow.Kind]*jobwindow.Window{

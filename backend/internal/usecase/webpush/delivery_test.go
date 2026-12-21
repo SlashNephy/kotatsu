@@ -133,8 +133,6 @@ func TestEnqueuerQueuesDeliveries(t *testing.T) {
 	_, err = f.pool.Exec(t.Context(), "UPDATE users SET disabled_at = now() WHERE username = 'sudachi'")
 	require.NoError(t, err)
 	eventID := f.emit(t, domain.NotificationKindRecordingFailed, map[string]any{nameKey: "こたつ特集"})
-
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	inserter, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	n, err := notification.NewDispatcher(f.pool, f.clock, webpush.NewEnqueuer(inserter)).DispatchOnce(t.Context())

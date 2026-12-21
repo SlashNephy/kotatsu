@@ -122,8 +122,6 @@ func TestEnqueuerQueuesDeliveries(t *testing.T) {
 	f.createWebhook(t, "https://b.example/hook", domain.WebhookFormatJSON, failed, false)
 	f.createWebhook(t, "https://c.example/hook", domain.WebhookFormatJSON, []domain.NotificationKind{domain.NotificationKindStorageLow}, true)
 	eventID := f.emit(t, domain.NotificationKindRecordingFailed, nil)
-
-	require.NoError(t, jobs.Migrate(t.Context(), slog.New(slog.DiscardHandler), f.pool))
 	inserter, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
 	require.NoError(t, err)
 	// 画面内の通知を受け取るユーザーがいなくても、Webhook には送る。
