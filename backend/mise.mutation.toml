@@ -1,7 +1,7 @@
 # テストの見逃しを探すミューテーションテストのツール (設計書 11.6、#2963)。CI の mutation のジョブで使う。
 # ほかの作業で入れずに済むよう、MISE_ENV=mutation のときだけ読む。
 [tools]
-"github:go-gremlins/gremlins" = "0.8.0"
+"github:go-gremlins/gremlins" = "v0.9.0"
 
 # 比較の元のコミットから変えた範囲に小さな変異を加え、テストが落ちなかったものを一覧に出す。コミットした変更だけを見る。
 #   MISE_ENV=mutation mise run //backend:test:mutation origin/main
