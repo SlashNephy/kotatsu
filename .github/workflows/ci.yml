@@ -39,6 +39,7 @@ jobs:
       pnpm-audit: ${{ steps.changes.outputs.pnpm-audit }}
       kube-linter: ${{ steps.changes.outputs.kube-linter }}
       codeql: ${{ steps.changes.outputs.codeql }}
+      mutation: ${{ steps.changes.outputs.mutation }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -830,6 +831,7 @@ jobs:
   # PR で増えた lint の抑制とテストのスキップ、検査の設定の変更を、ジョブの要約と PR のコメントに一覧で出す (#2962、scripts/list-suppressions.py)。
   # 一覧に出すだけで、見つけても失敗にしない。main への push では走らせない。
   suppressions:
+    needs: changes
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -848,19 +850,62 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          comments="repos/$GITHUB_REPOSITORY/issues"
-          ids="$(gh api --paginate "$comments/$PR_NUMBER/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- list-suppressions -->"))) | .id')"
-          id="${ids%%$'\n'*}"
-          if [ -s "$RUNNER_TEMP/comment.md" ]; then
-            if [ -n "$id" ]; then
-              gh api --silent -X PATCH "$comments/comments/$id" -F body=@"$RUNNER_TEMP/comment.md"
-            else
-              gh api --silent "$comments/$PR_NUMBER/comments" -F body=@"$RUNNER_TEMP/comment.md"
-            fi
-          elif [ -n "$id" ]; then
-            gh api --silent -X DELETE "$comments/comments/$id"
-          fi
+        run: scripts/update-pr-comment.sh list-suppressions "$RUNNER_TEMP/comment.md"
+      # 対象のコードの変更を取り消して mutation のジョブが走らなくなったら、前に書いたコメントを消す。
+      - if: github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.mutation != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: scripts/update-pr-comment.sh list-surviving-mutants /dev/null
+
+  # PR で変えた Go のコードに小さな変異を加え、テストが落ちなかったものを、ジョブの要約と PR のコメントに一覧で出す
+  # (#2963、scripts/list-surviving-mutants.py)。一覧に出すだけで、見つけても、時間切れでも、失敗にしない。
+  mutation:
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.mutation == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    services:
+      postgres:
+        image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e # renovate: latest
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      MISE_ENV: mutation
+      KOTATSU_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          # PR では、main とのマージコミットを取り出すので、1 つ前の親 (main) との差分が PR の変更になる。
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: jdx/mise-action@v5.6.1
+        with:
+          working_directory: backend
+          install_args: go github:go-gremlins/gremlins
+      - uses: $/.github/actions/go-cache
+        with:
+          name: ${{ github.job }}
+      # 対象のコードを変えない PR (ツールのバージョンだけを上げる PR など) でも、ツールが動くことを確認する。
+      - run: gremlins --version
+        working-directory: backend
+      - run: ../scripts/list-surviving-mutants.py HEAD^1 "$RUNNER_TEMP/comment.md"
+        working-directory: backend
+      # フォークからの PR ではトークンに書き込みの権限がないので、ジョブの要約だけにする。
+      - if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: scripts/update-pr-comment.sh list-surviving-mutants "$RUNNER_TEMP/comment.md"
 
   # workflow が使う actions が、.github/workflows/actions.lock に固定した commit と合っているかを確認する (#790)。
   # actions は、uses: にタグで書き、commit はロックファイルで固定する。Renovate が actions を上げるときに、ロックファイルも作り直す。
@@ -908,6 +953,7 @@ jobs:
       - screenshots
       - words
       - suppressions
+      - mutation
       - actions-lock
     runs-on: ubuntu-latest
     permissions: {}

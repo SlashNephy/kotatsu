@@ -53,8 +53,8 @@ RULES = [
 CONFIG = re.compile(
     r"^\.github/workflows/(ci|image|scan)\.yml$"
     r"|^\.github/(actions|scan)/"
-    r"|^scripts/(ci-changes\.sh|ci-smoke-archive\.sh|check-[^/]+|list-suppressions\.py)$"
-    r"|^((backend|frontend)/)?mise\.toml$|^mise\.scan\.toml$|^frontend/mise\.mpeg2toh264\.toml$"
+    r"|^scripts/(ci-changes\.sh|ci-smoke-archive\.sh|check-[^/]+|list-suppressions\.py|list-surviving-mutants\.py|update-pr-comment\.sh)$"
+    r"|^((backend|frontend)/)?mise\.toml$|^mise\.scan\.toml$|^backend/mise\.mutation\.toml$|^frontend/mise\.mpeg2toh264\.toml$"
     r"|^backend/\.golangci\.yaml$|^backend/lint/"
     r"|^frontend/(vite\.config|playwright\.config)\.ts$|^frontend/tsconfig\.json$"
     r"|(^|/)\.(trivyignore|kube-linter)[^/]*$"
