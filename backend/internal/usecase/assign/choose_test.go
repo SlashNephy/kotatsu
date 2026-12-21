@@ -1,10 +1,13 @@
 package assign_test
 
 import (
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"pgregory.net/rapid"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/usecase/assign"
@@ -189,6 +192,121 @@ func TestAssignKeepsRecordingTuner(t *testing.T) {
 			tuners:       grTuners(1),
 			want:         []*assign.Assignment{planned(1, domain.AssignmentStateOK, 5, 0, 60, -margin, margin)},
 		},
+		{
+			// チューナー 1 では番組 2 を録画中なので、移すと番組 2 を録れなくなる (#2991)。
+			name: "not to a tuner that is recording another program",
+			reservations: []*assign.Reservation{
+				recordingOn(program(1, "27", 0, 60), 0), recordingOn(program(2, "26", 10, 30), 1),
+			},
+			tuners: []*assign.Tuner{grTuner(0, block(50, 90)), grTuner(1)},
+			want: []*assign.Assignment{
+				planned(1, domain.AssignmentStatePartial, 0, 0, 50, -margin, 0), planned(2, domain.AssignmentStateOK, 1, 10, 40, -margin, margin),
+			},
+		},
+		{
+			name: "to a free tuner rather than one that is recording another program",
+			reservations: []*assign.Reservation{
+				recordingOn(program(1, "27", 0, 60), 0), recordingOn(program(2, "26", 10, 30), 1),
+			},
+			tuners: []*assign.Tuner{grTuner(0, block(50, 90)), grTuner(1), grTuner(2)},
+			want: []*assign.Assignment{
+				planned(1, domain.AssignmentStateOK, 2, 0, 60, -margin, margin), planned(2, domain.AssignmentStateOK, 1, 10, 40, -margin, margin),
+			},
+		},
+		{
+			// 同じ物理チャンネルでも、EDCB では別のサービスとチューナーを共有できない。
+			name: "not to a tuner that is recording another service on the same channel",
+			reservations: []*assign.Reservation{
+				onService(recordingOn(program(1, "27", 0, 60), 0), 1), onService(recordingOn(program(2, "27", 10, 30), 1), 2),
+			},
+			tuners: []*assign.Tuner{grTuner(0, block(50, 90)), grTuner(1)},
+			want: []*assign.Assignment{
+				planned(1, domain.AssignmentStatePartial, 0, 0, 50, -margin, 0), planned(2, domain.AssignmentStateOK, 1, 10, 40, -margin, margin),
+			},
+		},
+		{
+			// 番組 1 は開始マージンを録っていて、番組 2 の本編はまだ終わっていない。番組 2 は開始が早いので、先に置かれている。
+			name: "not to a tuner that is finishing another program placed earlier",
+			reservations: []*assign.Reservation{
+				recordingOn(program(1, "27", 0, 60), 0), recordingOn(program(2, "26", -30, 30), 1),
+			},
+			tuners: []*assign.Tuner{grTuner(0, block(50, 90)), grTuner(1)},
+			want: []*assign.Assignment{
+				planned(1, domain.AssignmentStatePartial, 0, 0, 50, -margin, 0), planned(2, domain.AssignmentStateOK, 1, -30, 0, -margin, margin),
+			},
+		},
+		{
+			name: "not to a tuner that is finishing another program placed later",
+			reservations: []*assign.Reservation{
+				withPriority(recordingOn(program(1, "27", 0, 60), 0), 1), recordingOn(program(2, "26", -30, 30), 1),
+			},
+			tuners: []*assign.Tuner{grTuner(0, block(50, 90)), grTuner(1)},
+			want: []*assign.Assignment{
+				planned(1, domain.AssignmentStatePartial, 0, 0, 50, -margin, 0), planned(2, domain.AssignmentStateOK, 1, -30, 0, -margin, margin),
+			},
+		},
+		{
+			// 番組 2 は本編が終わり、終了マージンだけを録っている。終了マージンは後の録画に譲るので、移してよい。
+			// 番組 1 の録画は、本編の始まりの 20 秒からマージンの 15 秒をさかのぼった、5 秒に始まっている。
+			name: "to a tuner whose recording has only its end margin left",
+			reservations: []*assign.Reservation{
+				withPriority(startingLater(recordingOn(program(1, "27", 0, 60), 0), 20*time.Second), 1), recordingOn(program(2, "26", -30, 30), 1),
+			},
+			tuners: []*assign.Tuner{grTuner(0, block(50, 90)), grTuner(1)},
+			want: []*assign.Assignment{
+				planned(1, domain.AssignmentStateOK, 1, 0, 60, 5*time.Second, margin), planned(2, domain.AssignmentStateOK, 1, -30, 0, -margin, 5*time.Second),
+			},
+		},
+		{
+			// 番組 3 は、番組 2 に続く同じチャンネルの番組で、まだ録画が始まっていない。番組 1 の移動を妨げず、自身の順番で置く。
+			name: "to a tuner whose next program has not started recording",
+			reservations: []*assign.Reservation{
+				withPriority(startingLater(recordingOn(program(1, "27", 0, 60), 0), 20*time.Second), 1), recordingOn(program(2, "26", -30, 30), 1),
+				program(3, "26", 0, 60),
+			},
+			tuners: []*assign.Tuner{grTuner(0, block(50, 90)), grTuner(1)},
+			want: []*assign.Assignment{
+				planned(1, domain.AssignmentStateOK, 1, 0, 60, 5*time.Second, margin), planned(2, domain.AssignmentStateOK, 1, -30, 0, -margin, 5*time.Second),
+				planned(3, domain.AssignmentStatePartial, 0, 0, 50, -margin, 0),
+			},
+		},
+	})
+}
+
+// TestAssignKeepsOtherRecordings は、EDCB の予約がチューナーをふさぎ、録画中の予約を別のチューナーに移すときも、
+// EDCB の予約と重ならないほかの録画中の予約を、動かしも削りもしないことを、どんな入力でも確認する (#2991)。
+func TestAssignKeepsOtherRecordings(t *testing.T) {
+	t.Parallel()
+
+	rapid.Check(t, func(t *rapid.T) {
+		tuners := []*assign.Tuner{}
+		reservations := []*assign.Reservation{}
+		for i := range rapid.IntRange(1, 4).Draw(t, "tuners") {
+			tuner := grTuner(i)
+			if rapid.Bool().Draw(t, "blocked") {
+				start := rapid.IntRange(0, 60).Draw(t, "blockStart")
+				tuner.Blocks = append(tuner.Blocks, block(start, start+rapid.IntRange(1, 60).Draw(t, "blockMinutes")))
+			}
+			tuners = append(tuners, tuner)
+			if !rapid.Bool().Draw(t, "recording") {
+				continue
+			}
+			// 今は 0 分とし、どの録画も 0 分より前に始まり、本編はまだ終わっていない。開始マージンを録っている途中のものも混ぜる。
+			before := rapid.SampledFrom([]int{0, 0, 1, 30, 60}).Draw(t, "before")
+			r := recordingOn(program(i+1, strconv.Itoa(i), -before, before+rapid.IntRange(1, 90).Draw(t, "rest")), i)
+			if before == 0 {
+				r = startingLater(r, time.Duration(rapid.IntRange(0, int(margin/time.Second)).Draw(t, "seconds"))*time.Second)
+			}
+			reservations = append(reservations, withPriority(r, rapid.IntRange(0, 2).Draw(t, "priority")))
+		}
+
+		for i, a := range assign.Assign(reservations, tuners) {
+			r := reservations[i]
+			blocked := slices.ContainsFunc(tuners[r.Tuner].Blocks, func(b assign.Block) bool { return b.Start.Before(r.EndAt) })
+			if !blocked && (a.State != domain.AssignmentStateOK || a.Tuner != r.Tuner) {
+				t.Fatalf("recording reservation %s was moved or cut although no block overlaps it: %+v", r.ID, a)
+			}
+		}
 	})
 }
 

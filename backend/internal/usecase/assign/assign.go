@@ -214,7 +214,7 @@ func Assign(reservations []*Reservation, tuners []*Tuner) []*Assignment {
 				}
 			}
 		}
-		tuner, lost, ok := choose(d, tuners, byTuner)
+		tuner, lost, ok := choose(d, tuners, byTuner, queue)
 		if !ok {
 			for _, r := range d.reservations {
 				results[r.ID] = conflictOf(r)
@@ -339,9 +339,10 @@ func group(reservations []*Reservation) []*demand {
 }
 
 // choose は、需要を置くチューナーと、そこで本編をすべて削られる予約を返す。置けるチューナーがなければ false を返す。
-func choose(d *demand, tuners []*Tuner, byTuner map[int][]*placed) (int, []*Reservation, bool) {
+// queue は、まだ置いていない需要。
+func choose(d *demand, tuners []*Tuner, byTuner map[int][]*placed, queue []*demand) (int, []*Reservation, bool) {
 	if d.recording {
-		return keepRecording(d, tuners, byTuner), []*Reservation{}, true
+		return keepRecording(d, tuners, byTuner, queue), []*Reservation{}, true
 	}
 
 	type candidate struct {
@@ -407,24 +408,48 @@ func compareBool(a, b bool) int {
 // ただし、Kotatsu の外の予約 (EDCB の予約) がそのチューナーをふさぎ、本編を削られるなら、本編を削られずに置ける別のチューナーへ移す (#1536)。
 // EDCB では、NetworkTV がどのチューナーを使うかは EpgTimerSrv が選ぶので、割り当てたチューナーの番号は本数を見込むためのものである。
 // ふさぐ時間帯は EDCB にしかないので、Mirakurun 互換のサーバーでは動かさない。
-func keepRecording(d *demand, tuners []*Tuner, byTuner map[int][]*placed) int {
+// 別の予約を録画しているチューナーには移さない。録画が始まった需要は順に置くので、まだ置いていない需要 (queue) の録画も見る (#2991)。
+func keepRecording(d *demand, tuners []*Tuner, byTuner map[int][]*placed, queue []*demand) int {
 	current := slices.IndexFunc(tuners, func(t *Tuner) bool { return t.Index == d.tuner })
 	if current < 0 || !blocks(tuners[current], d) {
 		return d.tuner
 	}
-	if coreCut, _, _, ok := lossOn(d, byTuner[d.tuner]); ok && coreCut == 0 {
+	if !occupied(d.tuner, d, byTuner, queue) {
 		return d.tuner
 	}
 	for _, tuner := range tuners {
 		if tuner.Index == d.tuner || !slices.Contains(tuner.Types, d.channel.channelType) {
 			continue
 		}
-		if coreCut, _, _, ok := lossOn(d, byTuner[tuner.Index]); ok && coreCut == 0 {
+		if !occupied(tuner.Index, d, byTuner, queue) {
 			return tuner.Index
 		}
 	}
 
 	return d.tuner
+}
+
+// occupied は、録画が始まった需要 d の、録画の始まりから本編の終わりまでが、チューナー tuner を使う別のチャンネルの予約の
+// 譲れない区間と重なるかを返す。置いてある予約 (byTuner) と、まだ置いていない需要 (queue) のうち録画が始まった予約を見る。
+func occupied(tuner int, d *demand, byTuner map[int][]*placed, queue []*demand) bool {
+	others := slices.Clone(byTuner[tuner])
+	for _, other := range queue {
+		if !other.recording || other.tuner != tuner {
+			continue
+		}
+		for _, r := range other.reservations {
+			// 録画が始まった予約と同じ需要にまとまっている、録画が始まっていない予約は、自身の順番で置くので見ない。
+			if r.Recording {
+				others = append(others, newPlaced(r, 0))
+			}
+		}
+	}
+
+	return slices.ContainsFunc(others, func(p *placed) bool {
+		return p.reservation.channel() != d.channel && slices.ContainsFunc(d.reservations, func(r *Reservation) bool {
+			return overlap(r.fullStart(), r.EndAt, p.hardStart(), p.hardEnd()) > 0
+		})
+	})
 }
 
 // blocks は、Kotatsu の外の予約がチューナーをふさぐ時間帯が、需要の予約の区間 (マージン込み) と重なるかを返す。
