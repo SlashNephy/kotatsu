@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 	"uuid"
@@ -74,6 +75,9 @@ func NewEnqueuer(inserter Inserter) *Enqueuer {
 }
 
 func (e *Enqueuer) OnEvent(ctx context.Context, tx pgx.Tx, event *notification.Event) error {
+	if !slices.Contains(domain.UserNotificationKinds(), event.Kind) {
+		return nil
+	}
 	subscriptions, err := sqlc.New(tx).ListWebPushSubscriptionsForKind(ctx, sqlc.ListWebPushSubscriptionsForKindParams{
 		Kind: event.Kind, Audience: event.Audience.UserIDs, ByRule: event.Audience.ByRule,
 	})
@@ -267,7 +271,7 @@ func urgency(kind domain.NotificationKind) string {
 	switch kind {
 	case domain.NotificationKindRecordingFailed, domain.NotificationKindStorageLow, domain.NotificationKindTunerServerUnreachable:
 		return "high"
-	case domain.NotificationKindRecordingStarted, domain.NotificationKindRecordingCompleted, domain.NotificationKindReservationConflict,
+	case domain.NotificationKindRecordingStarted, domain.NotificationKindRecordingCompleted, domain.NotificationKindRecordingStopped, domain.NotificationKindReservationConflict,
 		domain.NotificationKindWatchReminder, domain.NotificationKindAnimeRecorded, domain.NotificationKindAnimeRecordFailed,
 		domain.NotificationKindDramaRecorded, domain.NotificationKindDramaRecordFailed, domain.NotificationKindScrambledRecordings, domain.NotificationKindLineupChanged:
 		return "normal"

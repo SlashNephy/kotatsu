@@ -55,6 +55,7 @@ export const CardStates: Story = {
       card({ state: 'RECORDING', recordedUntil: null }),
       card({ state: 'COMPLETED_WITH_ERRORS', drops: 128, errors: 12 }),
       partial,
+      card({ state: 'STOPPED' }),
       card({
         state: 'FAILED',
         recordedUntil: null,

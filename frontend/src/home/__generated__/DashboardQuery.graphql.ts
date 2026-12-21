@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<43c026adec1b6148c34a47750d5774e5>>
+ * @generated SignedSource<<e497e23a91628abcc78cd11621d4fb97>>
  * @relayHash 5984ab9ae4584d41eaeb137268a0c36d
  * @lightSyntaxTransform
  */
@@ -12,7 +12,7 @@
 
 import { ConcreteRequest } from 'relay-runtime';
 export type AssignmentState = "CONFLICT" | "OK" | "PARTIAL" | "PENDING" | "%future added value";
-export type RecordingState = "COMPLETED" | "COMPLETED_WITH_ERRORS" | "FAILED" | "PARTIAL" | "RECORDING" | "%future added value";
+export type RecordingState = "COMPLETED" | "COMPLETED_WITH_ERRORS" | "FAILED" | "PARTIAL" | "RECORDING" | "STOPPED" | "%future added value";
 export type Role = "ADMIN" | "MEMBER" | "VIEWER" | "%future added value";
 export type DashboardQuery$variables = {
   from: string;

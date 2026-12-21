@@ -690,7 +690,7 @@ FROM k
 WHERE EXISTS (
   SELECT 1 FROM recordings r
   WHERE r.service_id = k.service_id AND r.event_id = k.event_id AND r.start_at < k.end_at AND r.end_at > k.start_at
-    AND r.state <> 'failed'
+    AND r.state NOT IN ('stopped', 'failed')
 )
 `
 
@@ -707,7 +707,7 @@ type ListRecordedProgramsRow struct {
 	StartAt   time.Time
 }
 
-// 番組 (サービス, eventId, 放送時間) のうち、録画のあるものを返す (#1278)。失敗した録画は数えない。
+// 番組 (サービス, eventId, 放送時間) のうち、録画のあるものを返す (#1278)。中止した録画と失敗した録画は数えない。
 // eventId は使い回されるので、ListProgramRecordings と同じく、放送時間に重なる録画だけを数える。
 func (q *Queries) ListRecordedPrograms(ctx context.Context, arg ListRecordedProgramsParams) ([]ListRecordedProgramsRow, error) {
 	rows, err := q.db.Query(ctx, listRecordedPrograms,

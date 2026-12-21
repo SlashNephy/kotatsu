@@ -21,6 +21,7 @@ import {
   CalendarX,
   CirclePause,
   CirclePlay,
+  CircleStop,
   Clock,
   EllipsisVertical,
   ListChecks,
@@ -50,6 +51,7 @@ import {
 } from '../futon';
 import { broadcastDay, dateOf } from '../guide/layout';
 import { RecordingStateBadge } from '../recordings/RecordingStateBadge';
+import { StopRecordingDialog } from '../recordings/StopRecordingDialog';
 import { groupByDay, needsAttention } from '../reservations/timeline';
 import type { reservationsDeleteManyMutation } from './__generated__/reservationsDeleteManyMutation.graphql';
 import type { reservationsDeleteMutation } from './__generated__/reservationsDeleteMutation.graphql';
@@ -572,6 +574,7 @@ function Reservations({
       onChanged={(enabled) => setEnabled(reservation.id, enabled)}
       onRescheduled={reload}
       onDelete={() => setDeleting(reservation)}
+      onRemoved={() => setRemoved((current) => new Set(current).add(reservation.id))}
       selection={
         selecting
           ? {
@@ -815,6 +818,8 @@ type RowProps = {
   // onRescheduled は、時刻予約の時刻を変えたときに呼ぶ。並びと割り当てが変わるので、一覧を読み直す。
   onRescheduled: () => void;
   onDelete: () => void;
+  // onRemoved は、録画を中止して予約が消えたときに呼ぶ。
+  onRemoved: () => void;
   // selection は、まとめて操作する予約を選んでいるときの、この行の選択 (#471)。選んでいなければ undefined。
   selection?: { checked: boolean; onToggle: () => void };
 };
@@ -844,6 +849,7 @@ function ReservationRow({
   onChanged,
   onRescheduled,
   onDelete,
+  onRemoved,
   selection,
 }: RowProps) {
   const { t } = useTranslation();
@@ -857,6 +863,8 @@ function ReservationRow({
   `);
   const [toggleError, setToggleError] = useState(false);
   const [editing, setEditing] = useState(false);
+  // stopping は、録画中の録画を中止する確認を出しているかどうか。
+  const [stopping, setStopping] = useState(false);
   // editingTime は、時刻予約の時刻と名前を変えるダイアログを出しているかどうか。
   const [editingTime, setEditingTime] = useState(false);
   const state = reservation.assignment.state;
@@ -1001,20 +1009,32 @@ function ReservationRow({
                   {t('reservations.time.edit')}
                 </Menu.Item>
               )}
-              <Menu.Item
-                leftSection={
-                  reservation.enabled ? (
-                    <CirclePause size={14} aria-hidden />
-                  ) : (
-                    <CirclePlay size={14} aria-hidden />
-                  )
-                }
-                onClick={toggle}
-              >
-                {t(reservation.enabled ? 'reservations.disable' : 'reservations.enable')}
-              </Menu.Item>
+              {/* 録画中の予約は、無効にするか消すと録画が止まるので、「録画を中止」にまとめて、確認してから止める。 */}
+              {recording && (
+                <Menu.Item
+                  color="red"
+                  leftSection={<CircleStop size={14} aria-hidden />}
+                  onClick={() => setStopping(true)}
+                >
+                  {t('recordings.stop.title')}
+                </Menu.Item>
+              )}
+              {!recording && (
+                <Menu.Item
+                  leftSection={
+                    reservation.enabled ? (
+                      <CirclePause size={14} aria-hidden />
+                    ) : (
+                      <CirclePlay size={14} aria-hidden />
+                    )
+                  }
+                  onClick={toggle}
+                >
+                  {t(reservation.enabled ? 'reservations.disable' : 'reservations.enable')}
+                </Menu.Item>
+              )}
               {/* ルール予約は、消しても次の照合でまた作られるので、消さずに無効にする (設計書 4.3)。 */}
-              {reservation.kind !== 'RULE' && (
+              {!recording && reservation.kind !== 'RULE' && (
                 <Menu.Item
                   color="red"
                   leftSection={<Trash2 size={14} aria-hidden />}
@@ -1052,6 +1072,22 @@ function ReservationRow({
       )}
       {editing && (
         <ReservationSettingsDialog id={reservation.id} onClose={() => setEditing(false)} />
+      )}
+      {stopping && (
+        <StopRecordingDialog
+          reservationId={reservation.id}
+          byRule={reservation.kind === 'RULE'}
+          name={reservation.name}
+          onClose={() => setStopping(false)}
+          onStopped={(kept) => {
+            setStopping(false);
+            if (kept) {
+              onChanged(false);
+            } else {
+              onRemoved();
+            }
+          }}
+        />
       )}
       {editingTime && (
         <TimeReservationDialog

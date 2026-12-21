@@ -14,6 +14,8 @@
 //     ほかの mikan が割り振りを取った時点で、引き継ぎを待つ時間の上限を待たずに止まり、ほかの mikan が録る。
 //   - vanished-program: 番組の予約で録っている番組を、放送中に上流が別のイベントに差し替える (設計書 3.3)。番組表では古い番組を
 //     消えた時刻で終わらせるが、予約の終わりは縮めず、録画は予定の終わりまで録って、番組を見失ったと記録する (設計書 5.1)。
+//   - stop-recording: 録画中に予約を消して、録画を中止する。予定の終わりを待たずに止まり、中止になって、録れたファイルが確定した名前で残る。
+//     失敗には数えず、失敗の通知も出さない (設計書 5.5)。
 //   - lost-commit: 録画の完了を確定した直後に、応答を受け取る前に DB との接続が切れる。録画を 1 度だけ終え、記録のパスにファイルが残る。
 //
 // 開発と検証にだけ使うエントリーポイントなので、配布するものには入れない (設計書 11.5)。
@@ -90,7 +92,7 @@ func run() int {
 	flag.StringVar(&opts.databaseURL, "database-url", os.Getenv("KOTATSU_DATABASE_URL"), "PostgreSQL URL where the test may create databases")
 	flag.StringVar(&opts.tsPath, "ts", "backend/testdata/ts/test.ts", "TS file the fake tuner server streams")
 	flag.StringVar(&scenarios, "scenario",
-		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,lost-commit",
+		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,lost-commit,stop-recording",
 		"comma-separated scenarios to run")
 	flag.StringVar(&opts.work, "work", "", "directory for the logs and the recordings (a temporary directory when empty)")
 	flag.Parse()
@@ -163,6 +165,8 @@ func scenarioOf(name string) (func(ctx context.Context, s *stack) error, bool) {
 		return vanishedProgram, true
 	case "replaced-program":
 		return replacedProgram, true
+	case "stop-recording":
+		return stopRecording, true
 	case "lost-commit":
 		return lostCommit, true
 	default:

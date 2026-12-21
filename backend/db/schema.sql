@@ -434,7 +434,7 @@ CREATE TABLE system_settings (
 CREATE TABLE notification_events (
   id uuid PRIMARY KEY,
   kind text NOT NULL CHECK (kind IN (
-    'recording_started', 'recording_completed', 'recording_failed',
+    'recording_started', 'recording_completed', 'recording_stopped', 'recording_failed',
     'reservation_conflict', 'storage_low', 'tuner_server_unreachable',
     'watch_reminder', 'anime_recorded', 'anime_record_failed', 'drama_recorded', 'drama_record_failed', 'scrambled_recordings',
     'lineup_changed'
@@ -475,7 +475,7 @@ CREATE INDEX notifications_event_id_idx ON notifications (event_id);
 CREATE TABLE notification_preferences (
   user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
   kind text NOT NULL CHECK (kind IN (
-    'recording_started', 'recording_completed', 'recording_failed',
+    'recording_started', 'recording_completed', 'recording_stopped', 'recording_failed',
     'reservation_conflict', 'storage_low', 'tuner_server_unreachable',
     'watch_reminder', 'anime_recorded', 'anime_record_failed', 'drama_recorded', 'drama_record_failed', 'scrambled_recordings',
     'lineup_changed'
@@ -1032,8 +1032,8 @@ CREATE TABLE recordings (
   description_normalized text,
   start_at timestamptz NOT NULL,
   end_at timestamptz NOT NULL,
-  -- 状態は、録画中 (recording)、完了 (completed)、エラーあり完了 (completed_with_errors)、一部のみ (partial)、失敗 (failed) のどれか。
-  state text NOT NULL CHECK (state IN ('recording', 'completed', 'completed_with_errors', 'partial', 'failed')),
+  -- 状態は、録画中 (recording)、完了 (completed)、エラーあり完了 (completed_with_errors)、一部のみ (partial)、中止 (stopped)、失敗 (failed) のどれか。
+  state text NOT NULL CHECK (state IN ('recording', 'completed', 'completed_with_errors', 'partial', 'stopped', 'failed')),
   -- 失敗の理由 (設計書 5.5)。失敗していなければ NULL。
   failure_reason text CHECK (failure_reason IN (
     'tuner_unavailable', 'tuner_server_unreachable', 'stream_interrupted', 'storage_unavailable',

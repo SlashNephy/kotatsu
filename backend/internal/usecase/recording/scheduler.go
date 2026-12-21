@@ -147,6 +147,9 @@ func (s *Scheduler) RunOnce(ctx context.Context) (*ScheduleResult, error) {
 		if result.Failed, err = s.failStuck(ctx, tx, now); err != nil {
 			return err
 		}
+		if _, err := q.StopCancelledRecordings(ctx, now); err != nil {
+			return fmt.Errorf("failed to turn cancelled recordings into stopped ones: %w", err)
+		}
 		reprioritized, err := q.UpdateWaitingRecordingPriorities(ctx, sqlc.UpdateWaitingRecordingPrioritiesParams{
 			ConflictPriority: ConflictPriority, Priority: Priority, Now: now,
 		})
@@ -180,7 +183,7 @@ func (s *Scheduler) RunOnce(ctx context.Context) (*ScheduleResult, error) {
 
 // failStuck は、番組の終わりから StuckGrace が過ぎても「録画中」のままで、録画している割り振りもない録画を失敗にし、
 // 録画の失敗を通知する (#516)。録画していた mikan がいなくなったか、予約を消して割り振りが消えたもので、ほかに録画を終える人がいない。
-// 失敗にした録画の数を返す。
+// 予約を消したか無効にした録画は、失敗ではなく中止にする。終えた録画の数を返す。
 func (s *Scheduler) failStuck(ctx context.Context, tx pgx.Tx, now time.Time) (int, error) {
 	rows, err := sqlc.New(tx).FailStuckRecordings(ctx, sqlc.FailStuckRecordingsParams{Now: now, Before: now.Add(-StuckGrace)})
 	if err != nil {
@@ -192,15 +195,21 @@ func (s *Scheduler) failStuck(ctx context.Context, tx pgx.Tx, now time.Time) (in
 		}
 	}
 	for _, row := range rows {
-		s.logger.WarnContext(ctx, "failed a recording left recording without a mikan", slog.String("recording_id", row.ID.String()))
+		s.logger.WarnContext(ctx, "finished a recording left recording without a mikan",
+			slog.String("recording_id", row.ID.String()), slog.String("state", row.State))
 		payload := recordingPayload(row.ID, row.Name, row.ServiceName, row.StartAt, row.EndAt)
-		payload["state"] = string(domain.RecordingStateFailed)
-		// 通知の理由は失敗にした理由と同じにする。手放した mikan が残した理由があれば、その理由になる (#524、#2312)。
-		reason := domain.RecordingFailureReasonStreamInterrupted
-		if row.FailureReason != nil {
-			reason = domain.RecordingFailureReason(*row.FailureReason)
+		payload["state"] = row.State
+		kind := domain.NotificationKindRecordingFailed
+		if row.State == string(domain.RecordingStateStopped) {
+			kind = domain.NotificationKindRecordingStopped
+			if payload["files"], err = recordingFiles(ctx, sqlc.New(tx), row.ID); err != nil {
+				return 0, err
+			}
 		}
-		payload["reason"] = string(reason)
+		// 通知の理由は失敗にした理由と同じにする。手放した mikan が残した理由があれば、その理由になる (#524、#2312)。
+		if row.FailureReason != nil {
+			payload["reason"] = *row.FailureReason
+		}
 		var audience *notification.Audience
 		if row.ReservationID != nil {
 			target, err := notification.LoadReservationContext(ctx, tx, *row.ReservationID)
@@ -210,7 +219,7 @@ func (s *Scheduler) failStuck(ctx context.Context, tx pgx.Tx, now time.Time) (in
 			target.AddTo(payload)
 			audience = target.Audience
 		}
-		if err := notification.EmitTo(ctx, tx, s.clock, domain.NotificationKindRecordingFailed, payload, audience); err != nil {
+		if err := notification.EmitTo(ctx, tx, s.clock, kind, payload, audience); err != nil {
 			return 0, err
 		}
 	}

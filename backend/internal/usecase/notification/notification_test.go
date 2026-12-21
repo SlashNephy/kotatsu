@@ -320,8 +320,8 @@ func TestPreferences(t *testing.T) {
 	t.Parallel()
 
 	defaults := func() []*domain.NotificationPreference {
-		preferences := make([]*domain.NotificationPreference, 0, len(domain.NotificationKindValues()))
-		for _, kind := range domain.NotificationKindValues() {
+		preferences := make([]*domain.NotificationPreference, 0, len(domain.UserNotificationKinds()))
+		for _, kind := range domain.UserNotificationKinds() {
 			preferences = append(preferences, &domain.NotificationPreference{Kind: kind, InApp: true, WebPush: true, RuleReservations: true})
 		}
 
@@ -446,4 +446,22 @@ func TestChangesArePublished(t *testing.T) {
 	_, err = f.inbox.MarkAllRead(t.Context(), f.pool, alice)
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), version())
+}
+
+// TestDispatchOnceKeepsStoppedFromUsers は、録画の中止を、やめた本人が知っているので、ユーザーには届けず、フック (後処理と Webhook) には渡すことを確認する。
+func TestDispatchOnceKeepsStoppedFromUsers(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.user(t, "alice")
+	hook := &recordingHook{events: []*notification.Event{}, fail: false}
+	require.NoError(t, notification.Emit(t.Context(), f.pool, f.clock, domain.NotificationKindRecordingStopped, map[string]any{"name": "番組"}))
+	n, err := notification.NewDispatcher(f.pool, f.clock, hook).DispatchOnce(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	var delivered int
+	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT count(*) FROM notifications").Scan(&delivered))
+	assert.Zero(t, delivered)
+	require.Len(t, hook.events, 1)
+	assert.True(t, hook.events[0].RecordingKept())
 }

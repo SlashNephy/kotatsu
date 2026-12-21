@@ -366,7 +366,7 @@ LEFT JOIN (
     row_number() OVER (ORDER BY ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_id NULLS LAST, s.id) AS rank
   FROM services s JOIN channel_types ct ON ct.type = s.channel_type
 ) so ON so.service_id = r.service_id
-WHERE e.syobocal_tid = ANY($1::integer[]) AND e.count_start IS NOT NULL AND e.count_end IS NOT NULL AND r.state <> 'failed'
+WHERE e.syobocal_tid = ANY($1::integer[]) AND e.count_start IS NOT NULL AND e.count_end IS NOT NULL AND r.state NOT IN ('stopped', 'failed')
 ORDER BY e.syobocal_tid, e.count_start, e.count_end, so.rank NULLS LAST, r.service_id, r.recorded_from DESC, r.id
 `
 
@@ -378,7 +378,7 @@ type ListAnimeLibraryRecordingsRow struct {
 	RecordingID uuid.UUID
 }
 
-// 視聴管理の画面 (#1231) の、TID に結びついた話の録画を返す。話数のない録画と、録れなかった録画は返さない。
+// 視聴管理の画面 (#1231) の、TID に結びついた話の録画を返す。話数のない録画と、録れなかった録画、中止した録画は返さない。
 // 同じ話の録画はサービスの並び順で並べ、同じサービスの中では新しく録ったものを先に並べる。
 func (q *Queries) ListAnimeLibraryRecordings(ctx context.Context, syobocalTids []int32) ([]ListAnimeLibraryRecordingsRow, error) {
 	rows, err := q.db.Query(ctx, listAnimeLibraryRecordings, syobocalTids)

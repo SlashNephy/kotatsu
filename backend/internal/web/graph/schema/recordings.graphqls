@@ -10,6 +10,8 @@ enum RecordingState {
   COMPLETED_WITH_ERRORS
   "途切れた区間のある一部のみ"
   PARTIAL
+  "録画中にユーザーが中止した。それまでに録れたファイルは残る。"
+  STOPPED
   "失敗"
   FAILED
 }
@@ -213,6 +215,8 @@ type Tag {
 type Recording implements Node {
   id: ID!
   service: Service!
+  "録画した予約の ID。録画中なら、deleteReservation に渡すと録画を中止できる。予約を消していれば null。"
+  reservationId: ID
   "番組の eventId。時刻予約の録画では null。"
   eventId: Int
   name: String!

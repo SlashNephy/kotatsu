@@ -87,13 +87,13 @@ WHERE m.tmdb_series_id = ANY(@tmdb_series_ids::integer[]) AND m.start_at >= @sin
 ORDER BY m.tmdb_series_id, m.start_at DESC, m.service_id;
 
 -- name: ListDramaLibraryRecordings :many
--- 視聴管理の画面 (#1652) の、作品の話に結びついた録画を返す。話のない録画と、録れなかった録画は返さない。
+-- 視聴管理の画面 (#1652) の、作品の話に結びついた録画を返す。話のない録画と、録れなかった録画、中止した録画は返さない。
 -- 同じ話の録画は、新しく録ったものを先に並べる。
 SELECT m.tmdb_series_id::integer AS tmdb_series_id, m.season_number::integer AS season_number,
   m.episode_number::integer AS episode_number, r.id AS recording_id
 FROM recording_drama_matches m
 JOIN recordings r ON r.id = m.recording_id
-WHERE m.tmdb_series_id = ANY(@tmdb_series_ids::integer[]) AND m.episode_number IS NOT NULL AND r.state <> 'failed'
+WHERE m.tmdb_series_id = ANY(@tmdb_series_ids::integer[]) AND m.episode_number IS NOT NULL AND r.state NOT IN ('stopped', 'failed')
 ORDER BY m.tmdb_series_id, m.season_number, m.episode_number, r.recorded_from DESC, r.id;
 
 -- name: ListTMDBSeasonsOf :many
