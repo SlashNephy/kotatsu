@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
@@ -360,7 +361,7 @@ func notifyRenamed(ctx context.Context, tx pgx.Tx, recordingID uuid.UUID, moved 
 
 func (l *Library) Rename(ctx context.Context, db Database, actor *audit.Actor, plan *RenamePlan, hooks ...RenamedHook) error {
 	moved := []*RenameFile{}
-	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+	err := database.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		recording, err := lock(ctx, q, plan.RecordingID)
 		if err != nil {
@@ -404,24 +405,46 @@ func (l *Library) Rename(ctx context.Context, db Database, actor *audit.Actor, p
 
 		return l.record(ctx, tx, actor, "recording.renamed", &recording, map[string]any{"files": renamed})
 	})
-	if err != nil {
-		// 記録を書き換えられなかったので、移したファイルを元に戻す。
-		// 元の名前は、今の整え方で使えない文字を含むことがあるので (#917)、整え直さずに戻す。
-		for _, file := range slices.Backward(moved) {
-			undoErr := l.store.Restore(file.PoolID, file.To, file.From)
-			if undoErr == nil {
-				continue
-			}
-			l.logger.ErrorContext(ctx, "failed to undo a renamed recording file",
-				slog.String("from", file.To), slog.String("to", file.From), slog.Any("error", undoErr))
-			// 戻せなければ、ファイルは移した先にあるので、記録をそこに合わせる。
-			// 合わせないと、記録が元のパスを指したまま、ファイルが見つからなくなる。
-			// 要求が取り消されて失敗したときも合わせるよう、取り消しを引き継がない ctx で書く。
-			l.recordUnrestoredPath(ctx, db, file)
-		}
+
+	return l.resolveRename(ctx, db, moved, err)
+}
+
+// resolveRename は、名前を付け直したトランザクションが返したエラー cause (database.BeginFunc のもの) を受け取り、
+// 確定していなければ、移したファイル moved を元の名前に戻す。返すのは、確定していれば nil、していなければその原因。
+//
+// コミットを送った後に接続が切れたときは、記録が書き換わっていることがある。確認せずに戻すと、記録と食い違って、
+// ファイルが見つからなくなる (#2968)。確認もできなければ、戻さずに残す。
+func (l *Library) resolveRename(ctx context.Context, db Database, moved []*RenameFile, cause error) error {
+	if cause == nil || len(moved) == 0 {
+		return cause
+	}
+	err := database.ResolveCommit(ctx, cause, func(ctx context.Context) (bool, error) {
+		return segjoin.PathCommitted(ctx, db, moved[0].FileID, moved[0].To)
+	})
+	switch _, unknown := errors.AsType[*database.CommitUnknownError](err); {
+	case err == nil:
+		l.logger.WarnContext(ctx, "the recording files were renamed although the commit returned an error", slog.Any("error", cause))
+
+		return nil
+	case unknown:
+		l.logger.ErrorContext(ctx, "failed to check whether the recording files were renamed; keeping the new names", slog.Any("error", cause))
 
 		return err
 	}
+	// 記録を書き換えられなかったので、移したファイルを元に戻す。
+	// 元の名前は、今の整え方で使えない文字を含むことがあるので (#917)、整え直さずに戻す。
+	for _, file := range slices.Backward(moved) {
+		undoErr := l.store.Restore(file.PoolID, file.To, file.From)
+		if undoErr == nil {
+			continue
+		}
+		l.logger.ErrorContext(ctx, "failed to undo a renamed recording file",
+			slog.String("from", file.To), slog.String("to", file.From), slog.Any("error", undoErr))
+		// 戻せなければ、ファイルは移した先にあるので、記録をそこに合わせる。
+		// 合わせないと、記録が元のパスを指したまま、ファイルが見つからなくなる。
+		// 要求が取り消されて失敗したときも合わせるよう、取り消しを引き継がない ctx で書く。
+		l.recordUnrestoredPath(ctx, db, file)
+	}
 
-	return nil
+	return err
 }

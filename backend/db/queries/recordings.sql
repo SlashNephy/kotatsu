@@ -238,6 +238,11 @@ ORDER BY r.recorded_from DESC, r.id;
 -- name: SetRecordingFilePath :exec
 UPDATE recording_files SET path = @path WHERE id = @id;
 
+-- name: LockRecordingFilePath :one
+-- ファイルの記録をロックして、パスを読む。コミットの結果が分からないときに、確定したかどうかを確認する (#2968)。
+-- 名前を移したトランザクションがまだ終わっていなければ、終わるのを待つ。
+SELECT path FROM recording_files WHERE id = @id FOR UPDATE;
+
 -- name: SetRecordingBroadcastStarted :exec
 -- 予約した番組が放送中になった日時を、最初の一度だけ記録する。
 UPDATE recordings SET broadcast_started_at = @at, updated_at = @at WHERE id = @id AND broadcast_started_at IS NULL;

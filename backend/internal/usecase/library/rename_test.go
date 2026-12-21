@@ -16,6 +16,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
+	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/library"
 	"github.com/SlashNephy/kotatsu/internal/usecase/segjoin"
@@ -556,4 +557,37 @@ func (f *fixture) segmentPathsUnchecked(t *testing.T, recordingID uuid.UUID) []s
 	require.NoError(t, err)
 
 	return paths
+}
+
+// TestRenameWhenCommitResponseIsLost は、付け直しのコミットの直後に接続が切れても、ファイルと記録のパスが食い違わないことを確認する (#2968)。
+func TestRenameWhenCommitResponseIsLost(t *testing.T) {
+	t.Parallel()
+
+	const before = "古い名前.m2ts"
+	for name, delivered := range map[string]bool{"確定していれば、付け直したことにする": true, "確定していなければ、元の名前に戻す": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordingID := f.segmented(t, time.Hour, false, segment{pool: poolID, path: before, exists: true})
+			plans, err := f.library.PlanRenames(t.Context(), f.pool, nil, time.UTC)
+			require.NoError(t, err)
+			require.Len(t, plans, 1)
+			lossy := databasetest.NewLostCommit(t, f.pool, "name: SetRecordingFilePath ", delivered)
+
+			err = f.library.Rename(t.Context(), lossy.Pool, audit.User(f.userID), plans[0])
+			require.True(t, lossy.Lost())
+			// segmentPaths は、記録のパスにファイルがあることも確認する。
+			paths := f.segmentPaths(t, recordingID)
+			assert.Equal(t, paths, f.poolFiles(t))
+			if delivered {
+				require.NoError(t, err)
+				assert.NotEqual(t, []string{before}, paths)
+
+				return
+			}
+			require.Error(t, err)
+			assert.Equal(t, []string{before}, paths)
+		})
+	}
 }

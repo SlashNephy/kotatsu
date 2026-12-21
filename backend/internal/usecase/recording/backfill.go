@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/usecase/stream"
@@ -194,7 +195,7 @@ func (r *Recorder) backfillRun(
 	stats := seg.analyzer.Stats()
 	dbCtx, cancel := context.WithTimeout(ctx, r.opts.DatabaseTimeout)
 	defer cancel()
-	err = pgx.BeginFunc(dbCtx, r.pool, func(tx pgx.Tx) error {
+	err = database.BeginFunc(dbCtx, r.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		if err := insertSegment(seg)(dbCtx, q, recording.ID); err != nil {
 			return err
@@ -206,13 +207,15 @@ func (r *Recorder) backfillRun(
 		// 書いているセグメントの様子 (#829) は、ライブのセグメントのものなので、0 に戻さない。
 		return addSegmentStats(dbCtx, q, recording.ID, seg, stats, end)
 	})
-	if err != nil {
+	err = database.ResolveCommit(ctx, err, func(ctx context.Context) (bool, error) {
+		return r.segmentCommitted(ctx, recording.ID, seg.fileID)
+	})
+	// 確定したかどうかを確認できなければ、録画のファイルかもしれないので消さない (#2968)。
+	if _, unknown := errors.AsType[*database.CommitUnknownError](err); err != nil && !unknown {
 		r.removeBackfilled(logger, seg)
-
-		return err
 	}
 
-	return nil
+	return err
 }
 
 // removeBackfilled は、記録しなかったセグメントのファイルとインデックスを消す。消せなくても、ログに残すだけにする。

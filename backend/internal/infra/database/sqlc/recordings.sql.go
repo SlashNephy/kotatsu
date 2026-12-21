@@ -1679,6 +1679,19 @@ func (q *Queries) ListTuningOutcomes(ctx context.Context, since time.Time) ([]Li
 	return items, nil
 }
 
+const lockRecordingFilePath = `-- name: LockRecordingFilePath :one
+SELECT path FROM recording_files WHERE id = $1 FOR UPDATE
+`
+
+// ファイルの記録をロックして、パスを読む。コミットの結果が分からないときに、確定したかどうかを確認する (#2968)。
+// 名前を移したトランザクションがまだ終わっていなければ、終わるのを待つ。
+func (q *Queries) LockRecordingFilePath(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, lockRecordingFilePath, id)
+	var path string
+	err := row.Scan(&path)
+	return path, err
+}
+
 const markRecordingNotBroadcast = `-- name: MarkRecordingNotBroadcast :exec
 UPDATE recordings SET not_broadcast = true, aired_event_id = $1, updated_at = $2 WHERE id = $3
 `
