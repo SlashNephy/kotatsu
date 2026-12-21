@@ -750,7 +750,8 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
     this.visibilityTimer = setInterval(() => {
       check();
       // 見えていない間は requestAnimationFrame が走らないので、代わりにここで時計を送り、再生の位置を進める。
-      if (performance.now() - this.lastSync >= visibilityInterval) {
+      // タイマーは少し早く来ることがあるので、間隔の半分より空いていれば送る。
+      if (performance.now() - this.lastSync >= visibilityInterval / 2) {
         this.syncClock();
       }
     }, visibilityInterval);

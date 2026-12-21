@@ -195,6 +195,8 @@ describe('DecodeMedia の鳴らし始め', () => {
     await media.play();
     origin();
     audio();
+    // 読み始めたときに送る timeupdate を済ませ、その後の分だけを記録する。
+    await vi.advanceTimersByTimeAsync(1);
     const positions: number[] = [];
     media.addEventListener('timeupdate', () => positions.push(media.currentTime));
 

@@ -308,7 +308,7 @@ self.onmessage = (event: MessageEvent<ToDecodeWorker>) => {
         }
         // 時計が動き出したときは、映す時刻が飛ぶ。追いつくまでの間は、間に合っているかを数えない。
         // 合わせ直したときは数える。間に合わない端末では、音が途切れて合わせ直しが続き、数えないままになるため。
-        if (started) {
+        if (started && visible) {
           judge.resume(performance.now());
         }
       }
@@ -457,6 +457,9 @@ function load(load: number, url: string, serviceId: number | null): void {
   };
   loading = current;
   judge.start(performance.now());
+  if (!visible) {
+    judge.hide();
+  }
   statsTimer = setInterval(() => {
     sendStats(current);
     judgeTick(current);
