@@ -145,7 +145,7 @@ func (f *fixture) newService(t *testing.T) *dramarecord.Service {
 	t.Helper()
 	service, err := dramarecord.NewService(&dramarecord.Options{
 		Clock: f.clock, Recorder: audit.NewRecorder(f.clock), AppSecret: strings.Repeat("k", 32),
-		Destinations: []dramarecord.Destination{dramarecord.NewSimkl(dramarecord.NewHTTPClient(nil, netactivity.PurposeDramaRecord), f.simkl.URL())},
+		Destinations: []dramarecord.Destination{dramarecord.NewSimkl(dramarecord.NewHTTPClient(nil, netactivity.PurposeDramaRecord), f.clock, f.simkl.URL())},
 		Logger:       slog.New(slog.DiscardHandler), Inserter: f.inserter, RequestInterval: 0,
 	})
 	require.NoError(t, err)

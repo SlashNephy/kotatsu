@@ -146,6 +146,9 @@ linters:
         # context を渡さないログの呼び出しを禁止する
         - pattern: ^slog\.(Debug|Info|Warn|Error)$
         - pattern: ^\(\*log/slog\.Logger\)\.(Debug|Info|Warn|Error)$
+        # テストで時刻を固定できるよう、現在時刻は clock.Clock から受け取る (#2961)
+        - pattern: ^time\.Now$
+          msg: use clock.Clock instead of time.Now
       analyze-types: true
     recvcheck:
       # sql.Scanner の Scan はポインタのレシーバーを求めるので、既定で除く UnmarshalText などと同じく除く (#1609)。
@@ -164,6 +167,11 @@ linters:
       - path: _test\.go
         linters:
           - exhaustruct_v5
+      # 時計の実装、配布しない開発用のエントリーポイント、テストは、time.Now を直接呼んでよい
+      - path: (_test\.go|internal/lib/clock/|internal/cmd/)
+        linters:
+          - forbidigo
+        text: use clock\.Clock instead of time\.Now
       # 内部の通信 (チューナーサーバー、kyusu の中継) と、記録を差し込む側は、外部との通信の記録の対象にしない
       - path: (_test\.go|internal/lib/netactivity/|internal/infra/mirakurun/|internal/usecase/kyusu/|internal/testutil/)
         linters:

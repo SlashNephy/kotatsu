@@ -3454,6 +3454,7 @@ Kotatsuは公開リポジトリなので、実際の放送のTSをテスト用�
 テスト用のTSは、FFmpegで作ったテストパターンの映像（MPEG-2とAAC）に、TSDuckで合成したSIを載せて作ります。
 
 - Goのテストはtable-drivenで書き、testifyで検証します。時刻はclockのinterfaceで差し替えます。
+- 製品のコードは現在時刻を`clock.Clock`（`backend/internal/lib/clock`）から受け取ります。`time.Now`を直接使うと、golangci-lintのforbidigoが検出します（#2961）。時計の実装、`backend/internal/cmd/`、テストのコードは対象にしません。接続の期限のようにOSの時計で決まるものや、実際の時間で待つタイマーと組で使うもの、記録に残すだけの日時には、理由を書いた`//nolint`を付けて`time.Now`を使います。
 - interfaceの偽物は、mockgen（`go.uber.org/mock`、`backend/go.mod`の`tool`）で生成します（#1608）。生成は、interfaceのそばに書いた`go:generate`で、`-typed`を付け、テストのパッケージ（`_test`）の`mock_<interface>_test.go`に出力します。製品のコードには入れません。手で書いた偽物は、まとめて置き換えず、そのテストを直すときに置き換えます。モックのチューナーサーバーのように、HTTPの振る舞いごと真似るものは、そのまま使います。
 - チューナー割り当てのアルゴリズムには、性質ベースのテストも加えます（同じ入力から常に同じ結果が出ること、録画が始まった予約を動かさないこと、など）。
 - DBを使うテストは、本物のPostgreSQLで実行します。手元では、開発用のComposeの、テスト専用の`postgres-test`（`mise run //backend:test:db`）に向けます。開発用のスタックの`postgres`には向けません。テストを並べて流すと接続の上限に当たり、スタックの接続まで拒否されるためです。`postgres-test`は、データをtmpfsに置き、`fsync`などを切って速くします。テストが途中で止まって残ったDBは、再起動で消えます（#1915）。CIでは、ジョブごとにPostgreSQLを立てます。

@@ -91,7 +91,7 @@ func Migrate(ctx context.Context, logger *slog.Logger, pool *pgxpool.Pool) error
 
 	if err := sqlc.New(pool).RaiseMinBinaryVersion(ctx, sqlc.RaiseMinBinaryVersionParams{
 		MinBinaryVersion: CompatibleSince,
-		UpdatedAt:        time.Now(),
+		UpdatedAt:        time.Now(), //nolint:forbidigo // 記録に残すだけの日時で、処理の結果を変えない。
 	}); err != nil {
 		return fmt.Errorf("failed to record the compatible binary version: %w", err)
 	}

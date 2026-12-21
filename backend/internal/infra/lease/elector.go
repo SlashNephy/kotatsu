@@ -86,7 +86,7 @@ func (e *Elector) lead(ctx context.Context, generation int64, lead Lead, ticker 
 	deadline := time.NewTimer(gracePeriod)
 	defer deadline.Stop()
 	// deadline が切れる時刻。延長の上限に使う。clock.Real の Now は単調時計の読みを落とすので、time.Now で数える。
-	deadlineAt := time.Now().Add(gracePeriod)
+	deadlineAt := time.Now().Add(gracePeriod) //nolint:forbidigo // context の期限とタイマーに合わせ、実際の時刻で計測する。
 
 	stop := func(reason string) error {
 		cancel()
@@ -115,7 +115,7 @@ func (e *Elector) lead(ctx context.Context, generation int64, lead Lead, ticker 
 			if errors.Is(err, ErrLost) {
 				return stop("lease lost")
 			}
-			if err != nil && ctx.Err() == nil && !time.Now().Before(deadlineAt) {
+			if err != nil && ctx.Err() == nil && !time.Now().Before(deadlineAt) { //nolint:forbidigo // context の期限とタイマーに合わせ、実際の時刻で計測する。
 				// 延長が DB で詰まったまま、deadline を過ぎた。ticker.C も溜まっているので、continue すると、
 				// deadline.C より先に延長を選び直すことがある。
 				return stop("could not renew the lease in time")
@@ -129,7 +129,7 @@ func (e *Elector) lead(ctx context.Context, generation int64, lead Lead, ticker 
 			// 延長の要求を出した時刻から数え直す。DB の期限も同じ時刻から数えている。
 			remaining := gracePeriod - e.clock.Now().Sub(renewedAt)
 			deadline.Reset(remaining)
-			deadlineAt = time.Now().Add(remaining)
+			deadlineAt = time.Now().Add(remaining) //nolint:forbidigo // context の期限とタイマーに合わせ、実際の時刻で計測する。
 		}
 	}
 }

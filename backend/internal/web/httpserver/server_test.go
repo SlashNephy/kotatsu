@@ -15,6 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
+	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/httpclienttest"
 	"github.com/SlashNephy/kotatsu/internal/web/httpserver"
@@ -48,7 +50,7 @@ func TestHealthEndpoints(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			mux := httpserver.NewAPIRouter(slog.New(slog.DiscardHandler), httpserver.HealthHandlers(slog.New(slog.DiscardHandler), &fakePinger{err: tt.pingErr}, time.Minute), nil, nil)
+			mux := httpserver.NewAPIRouter(slog.New(slog.DiscardHandler), httpserver.HealthHandlers(slog.New(slog.DiscardHandler), new(clock.Real), &fakePinger{err: tt.pingErr}, time.Minute), nil, nil)
 
 			rec := httptest.NewRecorder()
 			mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, tt.path, nil))
@@ -65,7 +67,7 @@ func TestReadyzWithRealDatabase(t *testing.T) {
 	pool, err := database.Open(t.Context(), databasetest.New(t))
 	require.NoError(t, err)
 
-	mux := httpserver.NewAPIRouter(slog.New(slog.DiscardHandler), httpserver.HealthHandlers(slog.New(slog.DiscardHandler), pool, 0), nil, nil)
+	mux := httpserver.NewAPIRouter(slog.New(slog.DiscardHandler), httpserver.HealthHandlers(slog.New(slog.DiscardHandler), new(clock.Real), pool, 0), nil, nil)
 
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/readyz", nil))
@@ -84,17 +86,20 @@ func TestReadyzStaysReadyWithinGrace(t *testing.T) {
 	tests := []struct {
 		name       string
 		grace      time.Duration
+		elapsed    time.Duration
 		wantStatus int
 	}{
-		{name: "within the grace period", grace: time.Hour, wantStatus: http.StatusOK},
-		{name: "without a grace period", grace: 0, wantStatus: http.StatusServiceUnavailable},
+		{name: "within the grace period", grace: time.Hour, elapsed: time.Hour - time.Second, wantStatus: http.StatusOK},
+		{name: "after the grace period", grace: time.Hour, elapsed: time.Hour, wantStatus: http.StatusServiceUnavailable},
+		{name: "without a grace period", grace: 0, elapsed: 0, wantStatus: http.StatusServiceUnavailable},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			clk := clocktest.NewFake(time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC))
 			pinger := &fakePinger{err: nil}
-			mux := httpserver.NewAPIRouter(slog.New(slog.DiscardHandler), httpserver.HealthHandlers(slog.New(slog.DiscardHandler), pinger, tt.grace), nil, nil)
+			mux := httpserver.NewAPIRouter(slog.New(slog.DiscardHandler), httpserver.HealthHandlers(slog.New(slog.DiscardHandler), clk, pinger, tt.grace), nil, nil)
 			readyz := func() int {
 				rec := httptest.NewRecorder()
 				mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/readyz", nil))
@@ -104,6 +109,7 @@ func TestReadyzStaysReadyWithinGrace(t *testing.T) {
 			require.Equal(t, http.StatusOK, readyz())
 
 			pinger.err = errors.New("down")
+			clk.Advance(tt.elapsed)
 			assert.Equal(t, tt.wantStatus, readyz())
 		})
 	}

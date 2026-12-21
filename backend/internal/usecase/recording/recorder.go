@@ -554,7 +554,7 @@ func (r *Recorder) release(ctx context.Context, recording *sqlc.Recording, reaso
 func (r *Recorder) excludeOverlap(ctx context.Context, logger *slog.Logger, recording *sqlc.Recording, seg *segment, stats *ts.Stats) {
 	end := r.clock.Now()
 	// 新しい mikan は、ストリームを開いたと記録してから、セグメントを作る。その間に止められたときのために、少し待つ。
-	deadline := time.Now().Add(successorWait)
+	deadline := time.Now().Add(successorWait) //nolint:forbidigo // 実際の時間で待つので、期限も実際の時刻で決める。
 	for {
 		takenOver, err := r.successorStart(ctx, recording, seg)
 		if err != nil {
@@ -567,7 +567,7 @@ func (r *Recorder) excludeOverlap(ctx context.Context, logger *slog.Logger, reco
 
 			return
 		}
-		if time.Now().After(deadline) {
+		if time.Now().After(deadline) { //nolint:forbidigo // 理由は deadline のとおり。
 			return
 		}
 		time.Sleep(successorPoll)
@@ -1369,7 +1369,7 @@ func (r *Recorder) copyUntilEnd(ctx context.Context, tracker *endTracker, stream
 		}
 	}()
 
-	writer := &flushingWriter{mu: sync.Mutex{}, buffer: seg.buffer, last: time.Now()}
+	writer := &flushingWriter{mu: sync.Mutex{}, buffer: seg.buffer, last: time.Now()} //nolint:forbidigo // flushIfStaleLocked と同じ時計で計測する。
 	sampleDone := make(chan struct{})
 	go func() {
 		defer close(sampleDone)

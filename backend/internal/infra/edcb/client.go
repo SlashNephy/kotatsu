@@ -354,7 +354,7 @@ func (c *Client) RelayStream(ctx context.Context, processID int32) (io.ReadClose
 
 		return nil, contextError(ctx, err)
 	}
-	if err := conn.SetDeadline(time.Now().Add(c.requestTimeout)); err != nil {
+	if err := conn.SetDeadline(time.Now().Add(c.requestTimeout)); err != nil { //nolint:forbidigo // 接続の期限は OS の時計で決まる。
 		return fail(fmt.Errorf("failed to set the deadline: %w", err))
 	}
 	var e encoder
@@ -389,7 +389,7 @@ var _ io.ReadCloser = (*relayStream)(nil)
 
 // Read は、TS を読む。データが idleTimeout の間届かなければ、tunerserver.ErrStreamStalled を返す。
 func (s *relayStream) Read(p []byte) (int, error) {
-	if err := s.SetReadDeadline(time.Now().Add(s.idleTimeout)); err != nil {
+	if err := s.SetReadDeadline(time.Now().Add(s.idleTimeout)); err != nil { //nolint:forbidigo // 接続の期限は OS の時計で決まる。
 		return 0, fmt.Errorf("failed to set the read deadline: %w", err)
 	}
 	n, err := s.Conn.Read(p)

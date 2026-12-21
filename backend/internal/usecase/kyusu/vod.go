@@ -946,13 +946,13 @@ func (l *lookaheadWriter) Write(p []byte) (int, error) {
 func fileClock(dir string) time.Time {
 	file, err := os.CreateTemp(dir, ".clock-")
 	if err != nil {
-		return time.Now()
+		return time.Now() //nolint:forbidigo // ファイルの更新時刻と比較するので、OS の時計を使う。
 	}
 	defer os.Remove(file.Name())
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return time.Now()
+		return time.Now() //nolint:forbidigo // ファイルの更新時刻と比較するので、OS の時計を使う。
 	}
 
 	return info.ModTime()

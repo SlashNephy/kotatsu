@@ -195,7 +195,7 @@ func newRecordFixture(t *testing.T) *recordFixture {
 	f.service, err = animerecord.NewService(&animerecord.Options{
 		Clock: clk, Recorder: audit.NewRecorder(clk), AppSecret: strings.Repeat("k", 32),
 		Destinations: []animerecord.Destination{
-			animerecord.NewAnnict(httpClient, f.annict.server.URL), animerecord.NewAniList(httpClient, f.anilist.server.URL),
+			animerecord.NewAnnict(httpClient, clk, f.annict.server.URL), animerecord.NewAniList(httpClient, clk, f.anilist.server.URL),
 		},
 		Logger: slog.New(slog.DiscardHandler), Inserter: f.inserter, WishlistInterval: 0,
 	})

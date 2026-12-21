@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/SlashNephy/kotatsu/internal/lib/buildinfo"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/netactivity"
 )
 
@@ -94,6 +95,8 @@ type Options struct {
 	URL        string
 	// Interval は、問い合わせの間隔の下限。
 	Interval time.Duration
+	// Clock が nil なら、OS の時計を使う。
+	Clock clock.Clock
 }
 
 // Client は、しょぼいカレンダーに問い合わせる。問い合わせは、同じ Client を使う間、Interval 以上の間隔を空ける。
@@ -101,15 +104,17 @@ type Client struct {
 	http     *http.Client
 	url      string
 	interval time.Duration
+	clock    clock.Clock
 
 	// mu は、問い合わせを 1 つずつにし、間隔を空ける。
-	mu   sync.Mutex
-	last time.Time
+	mu sync.Mutex
+	// last は、前の問い合わせを終えてからの経過時間。まだ問い合わせていなければ nil。
+	last clock.Stopwatch
 }
 
 // NewClient は Client を返す。opts が nil なら既定値を使う。
 func NewClient(opts *Options) *Client {
-	c := &Client{http: netactivity.NewClient(nil, netactivity.PurposeAnimeProgramSync, netactivity.ClientOptions{Transport: nil, Timeout: 0, CheckRedirect: nil}), url: DefaultURL, interval: DefaultInterval, mu: sync.Mutex{}, last: time.Time{}}
+	c := &Client{http: netactivity.NewClient(nil, netactivity.PurposeAnimeProgramSync, netactivity.ClientOptions{Transport: nil, Timeout: 0, CheckRedirect: nil}), url: DefaultURL, interval: DefaultInterval, clock: new(clock.Real), mu: sync.Mutex{}, last: nil}
 	if opts == nil {
 		return c
 	}
@@ -121,6 +126,9 @@ func NewClient(opts *Options) *Client {
 	}
 	if opts.Interval > 0 {
 		c.interval = opts.Interval
+	}
+	if opts.Clock != nil {
+		c.clock = opts.Clock
 	}
 
 	return c
@@ -226,7 +234,11 @@ func (c *Client) TitleLookup(ctx context.Context, since time.Time) ([]*Title, er
 func (c *Client) get(ctx context.Context, query url.Values, v any) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if wait := c.interval - time.Since(c.last); !c.last.IsZero() && wait > 0 {
+	wait := time.Duration(0)
+	if c.last != nil {
+		wait = c.interval - c.last.Elapsed()
+	}
+	if wait > 0 {
 		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
@@ -236,7 +248,7 @@ func (c *Client) get(ctx context.Context, query url.Values, v any) error {
 		case <-timer.C:
 		}
 	}
-	defer func() { c.last = time.Now() }()
+	defer func() { c.last = c.clock.StartStopwatch() }()
 
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()

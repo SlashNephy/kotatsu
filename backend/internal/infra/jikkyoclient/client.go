@@ -165,7 +165,8 @@ func (c *Client) Channel(ctx context.Context, id string) (*Channel, error) {
 	channels, fetchErr := c.channels, c.fetchErr
 	refresh := stale && retry
 	if refresh && !c.refreshing {
-		c.refreshing, c.waitUntil = true, time.Now().Add(staleWait)
+		// 待つのは実際の時間のタイマーなので、期限も実際の時刻で決める。
+		c.refreshing, c.waitUntil = true, time.Now().Add(staleWait) //nolint:forbidigo // 理由は上のとおり。
 	}
 	waitUntil := c.waitUntil
 	c.mu.Unlock()

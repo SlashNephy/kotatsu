@@ -41,7 +41,7 @@ func TestCallbackHandler(t *testing.T) {
 	fake.SetNow(clk.Now)
 	service, err := dramarecord.NewService(&dramarecord.Options{
 		Clock: clk, Recorder: audit.NewRecorder(clk), AppSecret: strings.Repeat("k", 32),
-		Destinations: []dramarecord.Destination{dramarecord.NewSimkl(dramarecord.NewHTTPClient(nil, netactivity.PurposeDramaLink), fake.URL())},
+		Destinations: []dramarecord.Destination{dramarecord.NewSimkl(dramarecord.NewHTTPClient(nil, netactivity.PurposeDramaLink), clk, fake.URL())},
 		Logger:       slog.New(slog.DiscardHandler), Inserter: nil, RequestInterval: 0,
 	})
 	require.NoError(t, err)

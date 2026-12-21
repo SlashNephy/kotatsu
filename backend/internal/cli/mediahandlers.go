@@ -46,7 +46,7 @@ func newAvatarHandler(deps *Deps, pool *pgxpool.Pool, logger *slog.Logger) *avat
 // newAnimeImageHandler は、見たいリストの作品の画像と、フォロー中のユーザーのアバターを、記録先が示した URL から取って
 // プロキシするハンドラーを作る (#1235、#1372)。
 func newAnimeImageHandler(deps *Deps, pool *pgxpool.Pool, logger *slog.Logger) *animeimage.Handler {
-	return animeimage.NewHandler(pool, deps.PublicNetwork, logger.With(slog.String("component", "anime_image")), deps.Network)
+	return animeimage.NewHandler(pool, deps.Clock, deps.PublicNetwork, logger.With(slog.String("component", "anime_image")), deps.Network)
 }
 
 // newThumbnailImageHandler は、録画の代表画像とプレビュー画像を配信するハンドラーを作る。

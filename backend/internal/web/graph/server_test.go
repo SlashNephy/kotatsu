@@ -178,8 +178,8 @@ func newFixtureWith(tb testing.TB, opts *graph.Options, watchChanges bool) *fixt
 		opts.AnimeRecords, err = animerecord.NewService(&animerecord.Options{
 			Clock: clk, Recorder: audit.NewRecorder(clk), AppSecret: applicationKey,
 			Destinations: []animerecord.Destination{
-				animerecord.NewAnnict(animerecord.NewHTTPClient(nil, netactivity.PurposeAnimeLink), "http://127.0.0.1:9"),
-				animerecord.NewAniList(animerecord.NewHTTPClient(nil, netactivity.PurposeAnimeLink), "http://127.0.0.1:9"),
+				animerecord.NewAnnict(animerecord.NewHTTPClient(nil, netactivity.PurposeAnimeLink), clk, "http://127.0.0.1:9"),
+				animerecord.NewAniList(animerecord.NewHTTPClient(nil, netactivity.PurposeAnimeLink), clk, "http://127.0.0.1:9"),
 			},
 			Logger: slog.New(slog.DiscardHandler),
 		})
@@ -189,7 +189,7 @@ func newFixtureWith(tb testing.TB, opts *graph.Options, watchChanges bool) *fixt
 		opts.DramaRecords, err = dramarecord.NewService(&dramarecord.Options{
 			Clock: clk, Recorder: audit.NewRecorder(clk), AppSecret: applicationKey,
 			Destinations: []dramarecord.Destination{
-				dramarecord.NewSimkl(dramarecord.NewHTTPClient(nil, netactivity.PurposeDramaLink), "http://127.0.0.1:9"),
+				dramarecord.NewSimkl(dramarecord.NewHTTPClient(nil, netactivity.PurposeDramaLink), clk, "http://127.0.0.1:9"),
 			},
 			Logger: slog.New(slog.DiscardHandler), Inserter: nil, RequestInterval: 0,
 		})

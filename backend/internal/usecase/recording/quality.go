@@ -114,7 +114,7 @@ func (w *flushingWriter) flushIfStale() error {
 }
 
 func (w *flushingWriter) flushIfStaleLocked() error {
-	now := time.Now()
+	now := time.Now() //nolint:forbidigo // 止まっている時計を渡すテストでも、書いた分をファイルに出す。
 	if now.Sub(w.last) < flushInterval || w.buffer.Buffered() == 0 {
 		return nil
 	}

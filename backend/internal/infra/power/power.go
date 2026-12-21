@@ -17,6 +17,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
+
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 )
 
 // ErrUnsupported は、この OS ではスリープを扱わないことを表す。
@@ -45,6 +47,8 @@ type Options struct {
 	DataDir string
 	// Logger は、続けられる失敗を警告する先。nil なら出さない。
 	Logger *slog.Logger
+	// Clock は、macOS で、置いた予約の時刻を過ぎたかを決める時計。nil なら OS の時計。
+	Clock clock.Clock
 	// TaskTimeLimit は、Windows の起こすタスクの実行の上限。0 なら DefaultTaskTimeLimit にする。
 	TaskTimeLimit time.Duration
 }

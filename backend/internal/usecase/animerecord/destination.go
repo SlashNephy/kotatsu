@@ -20,6 +20,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/SlashNephy/kotatsu/internal/lib/buildinfo"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/netactivity"
 	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
 )
@@ -308,7 +309,7 @@ type graphQLResponse struct {
 // postGraphQL は、トークン token で、GraphQL の query を送り、data を out に読み込む。
 // 401 と 403、ほかの 4xx、GraphQL のエラーは送り直しても変わらないので、ErrPermanent を包んで返す。
 // 429 (ErrRateLimited を包む) と 5xx、届かないときは、送り直すエラーを返す。エラーには、トークンも応答の本文も入れない。
-func postGraphQL(ctx context.Context, client *http.Client, endpoint, token, query string, variables map[string]any, out any) error {
+func postGraphQL(ctx context.Context, client *http.Client, clk clock.Clock, endpoint, token, query string, variables map[string]any, out any) error {
 	body, err := json.Marshal(map[string]any{"query": query, "variables": variables})
 	if err != nil {
 		return fmt.Errorf("failed to encode the GraphQL request: %w", err)
@@ -335,7 +336,7 @@ func postGraphQL(ctx context.Context, client *http.Client, endpoint, token, quer
 	}
 	switch {
 	case res.StatusCode == http.StatusTooManyRequests:
-		return &RateLimitError{RetryAfter: retryAfter(res.Header.Get("Retry-After"), time.Now())}
+		return &RateLimitError{RetryAfter: retryAfter(res.Header.Get("Retry-After"), clk.Now())}
 	case res.StatusCode >= http.StatusInternalServerError:
 		return fmt.Errorf("the GraphQL endpoint returned %d", res.StatusCode)
 	case res.StatusCode >= http.StatusBadRequest:

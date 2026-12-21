@@ -34,7 +34,7 @@ func TestCallbackHandler(t *testing.T) {
 	clk := clocktest.NewFake(time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC))
 	service, err := animerecord.NewService(&animerecord.Options{
 		Clock: clk, Recorder: audit.NewRecorder(clk), AppSecret: strings.Repeat("k", 32),
-		Destinations: []animerecord.Destination{animerecord.NewAnnict(animerecord.NewHTTPClient(nil, netactivity.PurposeAnimeLink), "http://127.0.0.1:9")},
+		Destinations: []animerecord.Destination{animerecord.NewAnnict(animerecord.NewHTTPClient(nil, netactivity.PurposeAnimeLink), clk, "http://127.0.0.1:9")},
 		Logger:       slog.New(slog.DiscardHandler),
 	})
 	require.NoError(t, err)

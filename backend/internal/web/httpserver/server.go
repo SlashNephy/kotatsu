@@ -66,7 +66,7 @@ func StopOnShutdown(next http.Handler) http.Handler {
 			select {
 			case <-returned:
 			case <-timer.C:
-				_ = controller.SetWriteDeadline(time.Now())
+				_ = controller.SetWriteDeadline(time.Now()) //nolint:forbidigo // 接続の期限は OS の時計で決まる。
 			}
 		}()
 		next.ServeHTTP(w, r.WithContext(ctx))
@@ -191,7 +191,7 @@ func StopWhenRevoked(w http.ResponseWriter, r *http.Request, next http.Handler, 
 			select {
 			case <-returned:
 			case <-timer.C:
-				_ = controller.SetWriteDeadline(time.Now())
+				_ = controller.SetWriteDeadline(time.Now()) //nolint:forbidigo // 接続の期限は OS の時計で決まる。
 			}
 
 			return

@@ -43,7 +43,7 @@ func (r *Recorder) untilDatabase(stop context.Context, logger *slog.Logger, oper
 		}
 		if !database.IsUnavailable(err) {
 			if failingSince.IsZero() {
-				failingSince = time.Now()
+				failingSince = time.Now() //nolint:forbidigo // 理由は failingSince のとおり。
 			} else if time.Since(failingSince) >= r.opts.PersistentErrorRetry {
 				logger.ErrorContext(stop, "the database operation kept failing; giving up", slog.String("operation", operation), slog.Any("error", err))
 

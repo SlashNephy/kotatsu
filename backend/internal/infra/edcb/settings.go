@@ -114,7 +114,7 @@ type timerSettingsCache struct {
 func (s *TunerServer) timerSettings(ctx context.Context) (*TimerSettings, error) {
 	s.settings.mu.Lock()
 	defer s.settings.mu.Unlock()
-	if s.settings.settings != nil && s.now().Sub(s.settings.loadedAt) < timerSettingsTTL {
+	if s.settings.settings != nil && s.clock.Now().Sub(s.settings.loadedAt) < timerSettingsTTL {
 		return s.settings.settings, nil
 	}
 	files, err := s.client.Files(ctx, []string{timerSettingsFile})
@@ -129,7 +129,7 @@ func (s *TunerServer) timerSettings(ctx context.Context) (*TimerSettings, error)
 	if len(files) > 0 && len(files[0].Data) > 0 {
 		settings = ParseTimerSettings(files[0].Data)
 	}
-	s.settings.settings, s.settings.loadedAt = settings, s.now()
+	s.settings.settings, s.settings.loadedAt = settings, s.clock.Now()
 
 	return settings, nil
 }

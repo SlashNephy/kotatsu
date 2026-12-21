@@ -3,6 +3,7 @@ package animerecord_test
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -701,8 +702,7 @@ func TestWishlistRetryAfter(t *testing.T) {
 			f := newRecordFixture(t)
 			f.connect(t, f.alice, animerecord.DestinationAnnict)
 			f.annict.setList([]fakeListEntry{{ID: 10, Title: titleA, Status: stateWannaWatch}}, 0)
-			// HTTP の日時は、壁の時計で読むので、テストの時計ではなく、今の時刻から作る。
-			f.annict.rateLimitWith(opLibrary, tt.retryAfter(time.Now()))
+			f.annict.rateLimitWith(opLibrary, tt.retryAfter(f.clock.Now()))
 
 			require.NoError(t, f.service.ImportDueWishlists(t.Context(), f.pool))
 			_, _, reason := f.importState(t, f.alice.UserID, animerecord.DestinationAnnict)
@@ -1033,7 +1033,9 @@ func TestImportStaleUserWishlistsAfterRateLimit(t *testing.T) {
 	f := newRecordFixture(t)
 	f.connect(t, f.alice, animerecord.DestinationAnnict)
 	f.annict.setList([]fakeListEntry{{ID: 10, Title: titleA, Status: stateWannaWatch}}, 0)
-	f.annict.rateLimitWith(opFollowingWatching, "1")
+	// 見たいリストを取り込み直す時期が来てから、さらに 1 分待たせる。
+	wait := animerecord.WishlistOpenInterval + time.Minute
+	f.annict.rateLimitWith(opFollowingWatching, strconv.Itoa(int(wait/time.Second)))
 
 	_, err := f.service.ImportStaleUserWishlists(t.Context(), f.pool, f.alice.UserID)
 	require.NoError(t, err)
@@ -1041,8 +1043,7 @@ func TestImportStaleUserWishlistsAfterRateLimit(t *testing.T) {
 	asked, err := f.service.ImportStaleUserWishlists(t.Context(), f.pool, f.alice.UserID)
 	require.NoError(t, err)
 	assert.False(t, asked, "not asked before Retry-After")
-	// 待つ期限は壁の時計で計測するので、実際に待つ。
-	time.Sleep(1100 * time.Millisecond)
+	f.clock.Advance(time.Minute)
 	asked, err = f.service.ImportStaleUserWishlists(t.Context(), f.pool, f.alice.UserID)
 	require.NoError(t, err)
 	assert.True(t, asked, "asked after Retry-After")

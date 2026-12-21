@@ -286,8 +286,8 @@ func newAnimeRecords(deps *Deps, logger *slog.Logger, inserter anime.Inserter, p
 	return animerecord.NewService(&animerecord.Options{
 		Clock: deps.Clock, Recorder: audit.NewRecorder(deps.Clock), AppSecret: deps.Config.Auth.SecretKey.Value(),
 		Destinations: []animerecord.Destination{
-			animerecord.NewAnnict(client, deps.Config.AnimeRecords.AnnictURL),
-			animerecord.NewAniList(client, deps.Config.AnimeRecords.AniListURL),
+			animerecord.NewAnnict(client, deps.Clock, deps.Config.AnimeRecords.AnnictURL),
+			animerecord.NewAniList(client, deps.Clock, deps.Config.AnimeRecords.AniListURL),
 		},
 		Logger:           logger.With(slog.String("component", "anime_record")),
 		Inserter:         inserter,
@@ -657,7 +657,7 @@ func serve(ctx context.Context, opts *Options, deps *Deps, roles []*Role, all bo
 	}
 
 	// DB が止まっても、キャッシュした結果で視聴を続けられる間は、Service から外さない (#1084)。
-	health := httpserver.HealthHandlers(logger, deps.DB, database.FallbackTTL)
+	health := httpserver.HealthHandlers(logger, deps.Clock, deps.DB, database.FallbackTTL)
 	// kyusu と nabe は、パスの先頭の下を受け持つ。
 	subtrees := map[string]http.Handler{}
 	var app http.Handler
