@@ -827,20 +827,40 @@ jobs:
           git -C "$RUNNER_TEMP/yomiyasu" checkout -q --detach FETCH_HEAD
           python3 scripts/check-words.py "$RUNNER_TEMP/yomiyasu/skills/yomiyasu" HEAD^1
 
-  # PR で増えた lint の抑制とテストのスキップ、検査の設定の変更を、ジョブの要約に一覧で出す (#2962、scripts/list-suppressions.py)。
+  # PR で増えた lint の抑制とテストのスキップ、検査の設定の変更を、ジョブの要約と PR のコメントに一覧で出す (#2962、scripts/list-suppressions.py)。
   # 一覧に出すだけで、見つけても失敗にしない。main への push では走らせない。
   suppressions:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           # PR では、main とのマージコミットを取り出すので、1 つ前の親 (main) との差分が PR の変更になる。
           fetch-depth: 2
           persist-credentials: false
-      - run: python3 scripts/list-suppressions.py HEAD^1
+      - run: python3 scripts/list-suppressions.py HEAD^1 "$RUNNER_TEMP/comment.md"
+      # コメントは PR に 1 件だけ書き、次からは同じコメントを書き換える。一覧が空なら書かず、前のコメントがあれば消す。
+      # フォークからの PR ではトークンに書き込みの権限がないので、ジョブの要約だけにする。
+      - if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          comments="repos/$GITHUB_REPOSITORY/issues"
+          ids="$(gh api --paginate "$comments/$PR_NUMBER/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- list-suppressions -->"))) | .id')"
+          id="${ids%%$'\n'*}"
+          if [ -s "$RUNNER_TEMP/comment.md" ]; then
+            if [ -n "$id" ]; then
+              gh api --silent -X PATCH "$comments/comments/$id" -F body=@"$RUNNER_TEMP/comment.md"
+            else
+              gh api --silent "$comments/$PR_NUMBER/comments" -F body=@"$RUNNER_TEMP/comment.md"
+            fi
+          elif [ -n "$id" ]; then
+            gh api --silent -X DELETE "$comments/comments/$id"
+          fi
 
   # workflow が使う actions が、.github/workflows/actions.lock に固定した commit と合っているかを確認する (#790)。
   # actions は、uses: にタグで書き、commit はロックファイルで固定する。Renovate が actions を上げるときに、ロックファイルも作り直す。

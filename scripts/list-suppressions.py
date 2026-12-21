@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """PR で増えた lint の抑制とテストのスキップ、検査の設定の変更を一覧に出す (#2962、設計書 11.6)。
 
-使い方: scripts/list-suppressions.py <比較の元のコミット>
+使い方: scripts/list-suppressions.py <比較の元のコミット> [コメントの出力先]
 
 比較の元のコミットから HEAD までの差分だけを見る。コミットしていない変更は見ない。
 一覧は標準出力に出し、GITHUB_STEP_SUMMARY があればジョブの要約にも書く。抑制とスキップには GitHub Actions の注釈も付ける。
+出力先を渡すと、PR に書くコメントの本文を短くまとめ、そのファイルに書く。一覧が空なら、空のファイルにする。
 見つけても終了コードは 0 のままにする。終了コードが 0 以外になるのは、差分を読めなかったときだけ。
 
 - 抑制とスキップは、足した行と書き換えた行から探す。同じ変更箇所 (hunk) で同じ抑制を消していれば、
@@ -36,7 +37,7 @@ TEST = "test skip"
 RULES = [
     (LINT, re.compile(r"\.go$"), re.compile(r"//\s*nolint\b(?::[\w,-]+)?|//lint:(?:file-)?ignore\s+\S+|#nosec\b(?:\s+G\d+)*")),
     (TEST, re.compile(r"_test\.go$|^backend/internal/testutil/.*\.go$"),
-     re.compile(r"(?:\b(?:t|b|f|tb)|\.T\(\))\.Skip(?:f|Now)?\(")),
+     re.compile(r"\b(?:t|b|f|tb|\w+\.T\(\))\.Skip(?:f|Now)?\(")),
     (LINT, re.compile(r"\.[cm]?[jt]sx?$"),
      re.compile(r"\b(?:oxlint|eslint)-disable(?:-next-line|-line)?\b(?:(?!\s--|\*/).)*|@ts-(?:expect-error|ignore|nocheck)\b")),
     (TEST, re.compile(r"\.[cm]?[jt]sx?$"),
@@ -61,6 +62,9 @@ CONFIG = re.compile(
 VERSION = re.compile(r"sha(?:256|512):[0-9a-f]+|@v?\d[\w.-]*|\bv?\d+(?:\.\d+)+[\w.-]*")
 # 行全体のコメント。* で始まる行はシェルの case の条件のことがあり、/* と */ は間の設定を無効にできるので、コメントとみなさない
 COMMENT = re.compile(r"^\s*(?:#(?!!)|//)")
+# PR のコメントに出す抑制とスキップの件数と、1 件の文字数の上限。全件はジョブの要約に出す
+MAX_COMMENT_FINDINGS = 10
+MAX_COMMENT_TEXT = 100
 # 1 つのファイルの設定の変更を、要約に出す行数の上限
 MAX_CONFIG_LINES = 100
 
@@ -77,6 +81,8 @@ class Finding(NamedTuple):
     path: str
     line: int
     text: str
+    # 行のうち、抑制の書き方から後ろ。理由のコメントも入る
+    directive: str
 
 
 def read_diff(base: str) -> tuple[dict[str, list[Hunk]], dict[str, str]]:
@@ -141,13 +147,14 @@ def find_suppressions(path: str, hunks: list[Hunk]) -> list[Finding]:
                 for m in pattern.finditer(text):
                     kept += rules_of(m.group())
             for number, text in hunk.added:
-                increased = False
+                directive = None
                 for m in pattern.finditer(text):
                     rules = rules_of(m.group())
-                    increased = increased or not rules <= kept
+                    if directive is None and not rules <= kept:
+                        directive = text[m.start():].strip()
                     kept -= rules
-                if increased:
-                    findings.append(Finding(kind, path, number, text.strip()))
+                if directive is not None:
+                    findings.append(Finding(kind, path, number, text.strip(), directive))
     return sorted(findings, key=lambda f: f.line)
 
 
@@ -192,8 +199,27 @@ def summarize(findings: list[Finding], configs: dict[str, list[str]]) -> str:
     return "\n".join(out) + "\n"
 
 
+def comment(findings: list[Finding], configs: dict[str, list[str]]) -> str:
+    """PR に書くコメントの本文を返す。1 行目の HTML のコメントは、書いたコメントを次の実行で探すのに使う。"""
+    if not findings and not configs:
+        return ""
+    out = ["<!-- list-suppressions -->", "検査を弱める可能性のある変更があります。", ""]
+    labels = {LINT: "lint の抑制", TEST: "テストのスキップ"}
+    for f in findings[:MAX_COMMENT_FINDINGS]:
+        text = f.directive if len(f.directive) <= MAX_COMMENT_TEXT else f.directive[:MAX_COMMENT_TEXT] + "…"
+        out.append(f"- {labels[f.kind]}: {code(f'{f.path}:{f.line}')} {code(text)}")
+    if len(findings) > MAX_COMMENT_FINDINGS:
+        out.append(f"- ほかに抑制とスキップが {len(findings) - MAX_COMMENT_FINDINGS} 件")
+    if configs:
+        out.append(f"- 検査の設定の変更: {', '.join(code(path) for path in configs)}")
+    if run_id := os.environ.get("GITHUB_RUN_ID"):
+        url = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run_id}"
+        out += ["", f"[詳細]({url})"]
+    return "\n".join(out) + "\n"
+
+
 def main() -> int:
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         print(__doc__.strip().split("\n")[2], file=sys.stderr)
         return 2
     findings: list[Finding] = []
@@ -220,6 +246,9 @@ def main() -> int:
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as file:
             file.write(summarize(findings, configs))
+    if len(sys.argv) == 3:
+        with open(sys.argv[2], "w", encoding="utf-8") as file:
+            file.write(comment(findings, configs))
     return 0
 
 
