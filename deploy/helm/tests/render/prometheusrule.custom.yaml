@@ -1,4 +1,4 @@
-# ラベル、セレクター、閾値、待つ時間を変えて描く。大きな数を指数の表記にしないことも見る。
+# ラベル、セレクター、閾値、待つ時間を変えて描く。待つ時間が空なら for を書かない。大きな数を指数の表記にしないことも見る。
 metrics:
   prometheusRule:
     enabled: true
@@ -15,7 +15,7 @@ metrics:
       severity: critical
     databaseUnreachable:
       thresholdSeconds: 600
-      for: 2m
+      for: ""
       severity: warning
     storagePoolLow:
       for: 1h

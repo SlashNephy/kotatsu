@@ -15,14 +15,15 @@ spec:
   groups:
     - name: kotatsu
       rules:
-        # 累計の increase() は、録画していた Pod が落ちて入れ替わると、失敗を数える前の値がなく、増加を検出できない。
-        # DB に残る最後の失敗の時刻で判定する。cancelled は利用者が取り消した録画なので、通知しない。
+        # 累計の increase() は、失敗を数える前後ですべての Pod が入れ替わると (Pod が 1 つの all など)、前の値を持つ系列がなく、
+        # 増加を検出できない。DB に残る最後の失敗の時刻で判定する。cancelled は利用者が取り消した録画なので、通知しない。
         - alert: KotatsuRecordingFailed
           expr: |-
             time() - max by (namespace, reason) (kotatsu_recording_last_failure_timestamp_seconds{namespace="default", reason!="cancelled"}) < 3600
           for: 0m
           labels:
             severity: warning
+            release: kotatsu
           annotations:
             summary: 録画に失敗しました
             description: 録画に失敗しました（理由は{{ $labels.reason }}）。録画の一覧で、失敗した録画を確認してください。
@@ -34,6 +35,7 @@ spec:
           for: 15m
           labels:
             severity: warning
+            release: kotatsu
           annotations:
             summary: EPGの同期が止まっています
             description: EPGの全量の同期が長い間終わっていません。番組の変更が予約に反映されないおそれがあります。チューナーサーバーとnekoのログを確認してください。
@@ -44,6 +46,7 @@ spec:
           for: 0m
           labels:
             severity: critical
+            release: kotatsu
           annotations:
             summary: mikanがDBに届いていません
             description: mikan（{{ $labels.pod }}、{{ $labels.kind }}）が{{ $value | humanizeDuration }}の間、DBに届かないか、DBのエラーで書き込めていません。録っている番組の録画は続けています。DBの状態を確認してください。
@@ -55,6 +58,7 @@ spec:
           for: 15m
           labels:
             severity: warning
+            release: kotatsu
           annotations:
             summary: 保存先プールの空き容量が足りません
             description: 保存先プール{{ $labels.pool }}の空き容量が、閾値を下回ったままです（空きは{{ $value | humanize1024 }}B）。古い録画を消しても空けられていません。

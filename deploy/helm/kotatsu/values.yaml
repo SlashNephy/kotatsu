@@ -224,7 +224,7 @@ metrics:
     relabelings: []
     metricRelabelings: []
   # prometheusRule は、利用者に影響が出たことを通知する、Prometheus Operator の PrometheusRule。podMonitor と同じ理由で、既定では作らない。
-  # どの項目も、for は条件を満たしてから通知するまで待つ時間、severity は通知に付けるラベル。
+  # どの項目も、for は条件を満たしてから通知するまで待つ時間 (空なら待たない)、severity は通知に付けるラベル。
   prometheusRule:
     enabled: false
     # labels は、PrometheusRule に足すラベル。Prometheus の ruleSelector に合わせる。例: {release: kube-prometheus-stack}

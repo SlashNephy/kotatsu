@@ -354,7 +354,7 @@ metrics:
 
 OTLPで送る監視先に、今の時刻を返す関数（PromQLの`time()`）がないときは、上の2つの代わりに次の条件を使ってください。
 
-- 録画の失敗は`kotatsu_recording_failures_total`の増加で判定します。`reason`が`cancelled`のものは除きます。
+- 録画の失敗は`kotatsu_recording_failures_total`の増加で判定します。`reason`が`cancelled`のものは除きます。ただし、録画中にすべてのプロセスが落ちたときの失敗は、検出できないことがあります。
 - EPGの同期は`kotatsu_epg_full_sync_age_seconds`が7200を超えたかで判定します。起動してから一度も同期していない間は、この値が出ません。
 
 ## 不具合の報告

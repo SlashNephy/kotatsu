@@ -3261,9 +3261,9 @@ EPGStationのように、秘密情報を平文の設定ファイルに書く必�
   | `KotatsuDatabaseUnreachable` | 録っているmikanが、割り振りのリースを5分を超えて延長できていない | なし | `critical` |
   | `KotatsuStoragePoolLow` | 保存先プールの空き容量が、プールの閾値を下回っている | 15分 | `warning` |
 
-  - 録画の失敗は、累計（`kotatsu_recording_failures_total`）の`increase()`ではなく、最後に失敗した時刻で判定します。録画中のPodが落ちて入れ替わると、新しいPodの系列は失敗を数えた後の値から始まり、`increase()`では増加を検出できないためです。理由が`cancelled`の失敗は、ユーザーが取り消した録画なので通知しません。
+  - 録画の失敗は、累計（`kotatsu_recording_failures_total`）の`increase()`ではなく、最後に失敗した時刻で判定します。失敗を数える前後ですべてのPodが入れ替わると（Podが1つの`all`の構成で、録画中にPodが落ちたときなど）、新しいPodの系列は失敗を数えた後の値から始まり、`increase()`では増加を検出できないためです。理由が`cancelled`の失敗は、ユーザーが取り消した録画なので通知しません。
   - EPGの同期は、経った秒数ではなく、最後に照合した時刻のうち最も新しいもので判定します。リーダーでなくなったnekoは古い時刻を残し、起動してから一度も照合していないnekoは経った秒数を出さないためです。
-  - 通知の対象はChartを入れたnamespaceのメトリクスです。`metrics.prometheusRule.selector`で変えられます。
+  - 通知の対象はChartを入れたnamespaceのメトリクスです。`metrics.prometheusRule.selector`で変えられます。同じnamespaceに2つ入れても見分けられるよう、通知にはリリース名を`release`のラベルで付けます。
 - Helm Chartで入れたときは、`metrics.service.enabled`で、`metrics`のポートを出すService（`<fullname>-metrics`）も作れます（#2296）。Prometheus OperatorのCRDがないクラスターで、ほかのPod（Jobなど）から`/metrics`を読むためです。DBから読む値はどのロールでも同じなので、ロールを分けた構成ではtenban、`all`ではallのPodに向けます。ロールごとの値を読むなら、PodMonitorを使います。画面のServiceとは分け、`type`を`ClusterIP`に固定します。`service.type`を`LoadBalancer`や`NodePort`にしても、`metrics`のポートがクラスターの外に出ないようにするためです。既定では作りません。
 - 主なメトリクスは、録画中の件数、失敗の件数、ドロップの数、予約の割り当ての状態、チューナーの使用状況、保存先プールの空き容量、EPGの同期の遅れ、nekoのリースを持っているインスタンス、Riverのキューの長さ、kyusuのセッション数、tenbanの配信の本数です。名前は次のとおりです。
 
