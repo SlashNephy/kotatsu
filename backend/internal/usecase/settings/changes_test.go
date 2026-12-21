@@ -23,7 +23,10 @@ func TestValidateChanges(t *testing.T) {
 		changes *settings.Changes
 		wantErr bool
 	}{
+		{name: "nil", changes: nil, wantErr: true},
 		{name: "何も変えない", changes: new(settings.Changes)},
+		{name: "録画設定の既定値では、見分け方を変えられない", changes: &settings.Changes{Recording: &domain.RecordingOverrides{CMDetector: new(settings.CMDetectorLogo)}}, wantErr: true},
+		{name: "録画設定の既定値のほかの項目", changes: &settings.Changes{Recording: &domain.RecordingOverrides{DetectCM: new(true)}}},
 		{name: "過去の番組は無期限 (0 日) にできる", changes: &settings.Changes{ArchiveRetentionDays: new(0)}},
 		{name: "過去の番組は 3650 日まで", changes: &settings.Changes{ArchiveRetentionDays: new(3650)}},
 		{name: "過去の番組が負", changes: &settings.Changes{ArchiveRetentionDays: new(-1)}, wantErr: true},
@@ -92,7 +95,7 @@ func TestMerge(t *testing.T) {
 	for i := range fields.NumField() {
 		field := fields.Field(i)
 		if field.Name == "CMDetector" {
-			// 全体の見分け方は、録画設定ではなく Changes.CMDetector で変える (#1505)。
+			// 全体の見分け方は Changes.CMDetector で変えるので、録画設定に入れたものは検証で拒む (#1505)。
 			continue
 		}
 		t.Run(field.Name, func(t *testing.T) {

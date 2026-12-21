@@ -5,13 +5,9 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain/jobwindow"
 )
 
-// ValidateChanges は、DB に触れる前に行う検証 (validateRetentionChanges と validateRuleChanges) をテストから使う。
+// ValidateChanges は、validate をテストから使う。
 func ValidateChanges(changes *Changes) error {
-	if err := validateRetentionChanges(changes); err != nil {
-		return err
-	}
-
-	return validateRuleChanges(changes.Rule)
+	return validate(changes)
 }
 
 // Merge は、merge をテストから使う。
