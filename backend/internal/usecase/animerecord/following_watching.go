@@ -465,10 +465,11 @@ func (s *Service) followingWatchingCandidates(ctx context.Context, db sqlc.DBTX,
 			SeasonYear: nil, SeasonName: nil, ImageURL: nil, FetchedAt: time.Time{},
 		})
 	}
-	sources, err := wishlistSources(ctx, q, entries)
+	mappings, err := wishlistMappings(ctx, q, entries)
 	if err != nil {
 		return nil, nil, err
 	}
+	sources := groupWishlistSources(entries, mappings)
 	watchers := map[int32][]*FollowingWatcher{}
 	for tid, list := range sources {
 		// 1 つの TID に、同じ記録先の作品が複数対応すると、同じ人が何度も出るので、記録先とユーザー名で 1 人にする。
