@@ -25,12 +25,7 @@ func skipEarlierEpisodes(
 	ctx context.Context, tx pgx.Tx, now time.Time, matched map[programKey]*desiredProgram, skipped, bundled map[programKey]*skippedProgram,
 	removed map[programKey]bool,
 ) error {
-	keys := []programKey{}
-	for key, d := range matched {
-		if slices.ContainsFunc(d.rules, func(r *compiledRule) bool { return r.SkipEarlierEpisodes }) {
-			keys = append(keys, key)
-		}
-	}
+	keys := programsWithRule(matched, func(r *compiledRule) bool { return r.SkipEarlierEpisodes })
 	if len(keys) == 0 {
 		return nil
 	}
@@ -43,7 +38,6 @@ func skipEarlierEpisodes(
 	if len(keys) == 0 {
 		return nil
 	}
-	slices.SortFunc(keys, compareKeys)
 
 	candidates := make(map[programKey]*episode.Aired, len(keys))
 	series := map[string]bool{}
@@ -64,21 +58,24 @@ func skipEarlierEpisodes(
 		return err
 	}
 
-	for _, key := range keys {
-		target := candidates[key]
+	dropEarlierEpisodes(matched, candidates, opponents, skipped, bundled)
+
+	return nil
+}
+
+// dropEarlierEpisodes は、候補の放送 candidates のうち、同じシリーズの相手 opponents (シリーズ名ごと) より前の回から、
+// 前の回を録らないルールを外す。matched、skipped、bundled の扱いは skipEarlierEpisodes と同じ。
+func dropEarlierEpisodes(
+	matched map[programKey]*desiredProgram, candidates map[programKey]*episode.Aired, opponents map[string][]*episode.Aired,
+	skipped, bundled map[programKey]*skippedProgram,
+) {
+	for key, target := range candidates {
 		later := episode.LaterEpisode(target, opponents[target.Episode.Series])
 		if later == 0 {
 			continue
 		}
 		d := matched[key]
-		removed := []*compiledRule{}
-		d.rules = slices.DeleteFunc(d.rules, func(r *compiledRule) bool {
-			if r.SkipEarlierEpisodes {
-				removed = append(removed, r)
-			}
-
-			return r.SkipEarlierEpisodes
-		})
+		dropped := d.dropRules(func(r *compiledRule) bool { return r.SkipEarlierEpisodes })
 		if len(d.rules) > 0 {
 			// この設定を入れていない別のルールも一致していれば、そのルールが受け持って予約する。
 			continue
@@ -88,18 +85,16 @@ func skipEarlierEpisodes(
 			continue
 		}
 		if s := bundled[key]; s != nil {
-			s.rules = append(s.rules, removed...)
+			s.rules = append(s.rules, dropped...)
 			skipped[key] = s
 
 			continue
 		}
 		skipped[key] = &skippedProgram{
-			row: d.row, rules: removed, reason: SkipReasonEarlierEpisode, lastRecorded: nil, recorded: nil, instead: nil,
+			row: d.row, rules: dropped, reason: SkipReasonEarlierEpisode, lastRecorded: nil, recorded: nil, instead: nil,
 			laterEpisode: later,
 		}
 	}
-
-	return nil
 }
 
 // listEarlierOpponents は、前の回かどうかを比較する相手を、シリーズ名ごとに返す。

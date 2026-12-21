@@ -341,6 +341,34 @@ func (d *desiredProgram) followEventRelay() bool {
 	return slices.ContainsFunc(d.rules, func(r *compiledRule) bool { return r.FollowEventRelay })
 }
 
+// dropRules は、一致したルールのうち drop が true のものを外し、外したルールを返す。
+func (d *desiredProgram) dropRules(drop func(r *compiledRule) bool) []*compiledRule {
+	dropped := []*compiledRule{}
+	d.rules = slices.DeleteFunc(d.rules, func(r *compiledRule) bool {
+		if !drop(r) {
+			return false
+		}
+		dropped = append(dropped, r)
+
+		return true
+	})
+
+	return dropped
+}
+
+// programsWithRule は、一致したルールのどれかが has を満たす番組を、サービスとイベントの順に返す。
+func programsWithRule(matched map[programKey]*desiredProgram, has func(r *compiledRule) bool) []programKey {
+	keys := []programKey{}
+	for key, d := range matched {
+		if slices.ContainsFunc(d.rules, has) {
+			keys = append(keys, key)
+		}
+	}
+	slices.SortFunc(keys, compareKeys)
+
+	return keys
+}
+
 type compiledRule struct {
 	*Rule
 
@@ -438,10 +466,8 @@ func (e *Engine) avoidDuplicates(
 	ctx context.Context, tx pgx.Tx, now time.Time, matched map[programKey]*desiredProgram, skipped map[programKey]*skippedProgram,
 ) error {
 	titleKeys := map[programKey]string{}
-	for key, d := range matched {
-		if slices.ContainsFunc(d.rules, func(r *compiledRule) bool { return r.AvoidDuplicates }) {
-			titleKeys[key] = TitleKey(d.row.Name)
-		}
+	for _, key := range programsWithRule(matched, func(r *compiledRule) bool { return r.AvoidDuplicates }) {
+		titleKeys[key] = TitleKey(matched[key].row.Name)
 	}
 	if len(titleKeys) == 0 {
 		return nil
@@ -451,46 +477,47 @@ func (e *Engine) avoidDuplicates(
 	if err != nil {
 		return fmt.Errorf("failed to read the recording history: %w", err)
 	}
-	type historyKey struct {
-		titleKey  string
-		serviceID int64
-	}
 	lastRecorded := map[historyKey]time.Time{}
 	for _, row := range rows {
 		lastRecorded[historyKey{titleKey: row.TitleKey, serviceID: row.ServiceID}] = row.LastEndAt
 	}
+	dropDuplicateTitles(now, matched, titleKeys, lastRecorded, skipped)
 
+	return nil
+}
+
+// historyKey は、録画履歴を番組名で照合する単位 (番組名のキーとサービス)。
+type historyKey struct {
+	titleKey  string
+	serviceID int64
+}
+
+// dropDuplicateTitles は、titleKeys の番組のうち、同じ番組名を期間内に録画済み (lastRecorded は最後に録った録画の終わり) のものから、
+// 重複を避けるルールを外す。matched と skipped の扱いは avoidDuplicates と同じ。
+func dropDuplicateTitles(
+	now time.Time, matched map[programKey]*desiredProgram, titleKeys map[programKey]string, lastRecorded map[historyKey]time.Time,
+	skipped map[programKey]*skippedProgram,
+) {
 	for key, titleKey := range titleKeys {
 		last, ok := lastRecorded[historyKey{titleKey: titleKey, serviceID: key.serviceID}]
 		if !ok {
 			continue
 		}
 		d := matched[key]
-		removed := []*compiledRule{}
-		d.rules = slices.DeleteFunc(d.rules, func(r *compiledRule) bool {
-			if !r.AvoidDuplicates {
-				return false
-			}
-			if r.DuplicateWindowDays == nil || !last.Before(now.Add(-time.Duration(*r.DuplicateWindowDays)*day)) {
-				removed = append(removed, r)
-
-				return true
-			}
-
-			return false
+		dropped := d.dropRules(func(r *compiledRule) bool {
+			return r.AvoidDuplicates && (r.DuplicateWindowDays == nil || !last.Before(now.Add(-time.Duration(*r.DuplicateWindowDays)*day)))
 		})
-		if len(d.rules) == 0 {
-			delete(matched, key)
-			if skipped != nil {
-				skipped[key] = &skippedProgram{
-					row: d.row, rules: removed, reason: SkipReasonDuplicateTitle, lastRecorded: new(last), recorded: nil, instead: nil,
-					laterEpisode: 0,
-				}
+		if len(d.rules) > 0 {
+			continue
+		}
+		delete(matched, key)
+		if skipped != nil {
+			skipped[key] = &skippedProgram{
+				row: d.row, rules: dropped, reason: SkipReasonDuplicateTitle, lastRecorded: new(last), recorded: nil, instead: nil,
+				laterEpisode: 0,
 			}
 		}
 	}
-
-	return nil
 }
 
 // CancelledBroadcastTolerance は、人が取り消した予約と同じ放送とみなす、開始の差の最大 (付録 A、#1504)。

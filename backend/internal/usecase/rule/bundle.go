@@ -40,12 +40,7 @@ func bundleSameEpisodes(
 	ctx context.Context, tx pgx.Tx, now time.Time, matched map[programKey]*desiredProgram,
 	skipped, partial map[programKey]*skippedProgram,
 ) error {
-	keys := []programKey{}
-	for key, d := range matched {
-		if slices.ContainsFunc(d.rules, func(r *compiledRule) bool { return r.BundleSameEpisodes }) {
-			keys = append(keys, key)
-		}
-	}
+	keys := programsWithRule(matched, func(r *compiledRule) bool { return r.BundleSameEpisodes })
 	if len(keys) == 0 {
 		return nil
 	}
@@ -58,7 +53,6 @@ func bundleSameEpisodes(
 	if len(keys) == 0 {
 		return nil
 	}
-	slices.SortFunc(keys, compareKeys)
 
 	broadcasts, err := listBundledBroadcasts(ctx, tx, now, matched, keys)
 	if err != nil {
@@ -68,35 +62,34 @@ func bundleSameEpisodes(
 	if err != nil {
 		return err
 	}
-	index := make(map[*episode.Broadcast]programKey, len(broadcasts))
-	for i, b := range broadcasts {
-		index[b] = keys[i]
-	}
+	dropBundledBroadcasts(matched, broadcasts, recorded, refs, skipped, partial)
 
+	return nil
+}
+
+// dropBundledBroadcasts は、まとめる候補の放送 broadcasts を、録った回 recorded と合わせて同じ回でまとめ、
+// 選ばなかった放送から、同じ回をまとめるルールを外す。refs は、録った回の録画。
+// matched、skipped、partial の扱いは bundleSameEpisodes と同じ。
+func dropBundledBroadcasts(
+	matched map[programKey]*desiredProgram, broadcasts []*episode.Broadcast, recorded []*episode.Recorded,
+	refs map[*episode.Recorded]*recordedEpisode, skipped, partial map[programKey]*skippedProgram,
+) {
 	for i, decision := range episode.Resolve(broadcasts, recorded) {
 		if decision.Recorded == nil && decision.Instead == nil {
 			continue
 		}
-		key := keys[i]
+		key := broadcastKey(broadcasts[i])
 		d := matched[key]
-		removed := []*compiledRule{}
-		d.rules = slices.DeleteFunc(d.rules, func(r *compiledRule) bool {
-			if r.BundleSameEpisodes {
-				removed = append(removed, r)
-			}
-
-			return r.BundleSameEpisodes
-		})
 		s := &skippedProgram{
-			row: d.row, rules: removed, reason: SkipReasonOtherBroadcast, lastRecorded: nil, recorded: nil, instead: nil,
-			laterEpisode: 0,
+			row: d.row, rules: d.dropRules(func(r *compiledRule) bool { return r.BundleSameEpisodes }), reason: SkipReasonOtherBroadcast,
+			lastRecorded: nil, recorded: nil, instead: nil, laterEpisode: 0,
 		}
 		if decision.Recorded != nil {
 			s.reason = SkipReasonRecordedEpisode
 			s.recorded = refs[decision.Recorded]
 			s.lastRecorded = new(s.recorded.endAt)
 		} else {
-			s.instead = new(index[decision.Instead])
+			s.instead = new(broadcastKey(decision.Instead))
 		}
 		if len(d.rules) > 0 {
 			// この設定を入れていない別のルールも一致していれば、そのルールが受け持って予約する。
@@ -109,8 +102,11 @@ func bundleSameEpisodes(
 			skipped[key] = s
 		}
 	}
+}
 
-	return nil
+// broadcastKey は、まとめる候補の放送の番組を返す。
+func broadcastKey(b *episode.Broadcast) programKey {
+	return programKey{serviceID: b.ServiceID, eventID: b.EventID}
 }
 
 // cancelledPrograms は、人が取り消した (無効にした) 予約のある、まだ終わっていない番組を返す (#1504)。
