@@ -25,7 +25,7 @@ SKIP = re.compile(
     r"(^|/)(generated|testdata|node_modules|__generated__)/"
     r"|\.gen\.|_gen\.go$|_enum\.go$|/sqlc/"
     r"|(^|/)mock_\w+_test\.go$"
-    r"|^frontend/(public|vendor/[^/]+/dist)/"
+    r"|^frontend/(public|vendor/.+/dist)/"
 )
 
 LINT = "lint suppression"
@@ -51,15 +51,16 @@ RULES = [
 # 検査の対象、規則、必須のチェックを決めるファイル
 CONFIG = re.compile(
     r"^\.github/workflows/(ci|image|scan)\.yml$"
-    r"|^\.github/actions/"
-    r"|^scripts/(ci-changes\.sh|check-[^/]+|list-suppressions\.py)$"
-    r"|^((backend|frontend)/)?mise\.toml$|^mise\.scan\.toml$"
+    r"|^\.github/(actions|scan)/"
+    r"|^scripts/(ci-changes\.sh|ci-smoke-archive\.sh|check-[^/]+|list-suppressions\.py)$"
+    r"|^((backend|frontend)/)?mise\.toml$|^mise\.scan\.toml$|^frontend/mise\.mpeg2toh264\.toml$"
     r"|^backend/\.golangci\.yaml$|^backend/lint/"
     r"|^frontend/(vite\.config|playwright\.config)\.ts$|^frontend/tsconfig\.json$"
     r"|(^|/)\.(trivyignore|kube-linter)[^/]*$"
 )
 VERSION = re.compile(r"sha(?:256|512):[0-9a-f]+|@v?\d[\w.-]*|\bv?\d+(?:\.\d+)+[\w.-]*")
-COMMENT = re.compile(r"^\s*(?:#(?!!)|//|/?\*)")
+# 行全体のコメント。* で始まる行はシェルの case の条件のことがあり、/* と */ は間の設定を無効にできるので、コメントとみなさない
+COMMENT = re.compile(r"^\s*(?:#(?!!)|//)")
 # 1 つのファイルの設定の変更を、要約に出す行数の上限
 MAX_CONFIG_LINES = 100
 
@@ -78,8 +79,11 @@ class Finding(NamedTuple):
     text: str
 
 
-def read_diff(base: str) -> dict[str, list[Hunk]]:
-    """base から HEAD までの変更箇所を、ファイルごとに返す。消したファイルは元のパスで返す。"""
+def read_diff(base: str) -> tuple[dict[str, list[Hunk]], dict[str, str]]:
+    """base から HEAD までの変更箇所をファイルごとに返し、名前を変えたファイルの元のパスと新しいパスの組も返す。
+
+    消したファイルの変更箇所は元のパスで返す。
+    """
     # 手元の git の設定 (パスの引用、接頭辞、外部の diff) で、差分の形が変わらないようにする。
     # ファイルを移しただけの変更で中の抑制を数えないよう、名前の変更を検出する
     out = subprocess.run(
@@ -88,13 +92,18 @@ def read_diff(base: str) -> dict[str, list[Hunk]]:
         check=True, stdout=subprocess.PIPE,
     ).stdout.decode("utf-8", errors="replace")
     result: dict[str, list[Hunk]] = {}
-    path = ""
+    renames: dict[str, str] = {}
+    path = renamed_from = ""
     in_header = False
     old = new = 0
     for line in out.split("\n"):
         # ファイルの見出しは diff --git から最初の @@ までの間だけにある。内容の行が「++ 」で始まっても、見出しと取り違えない
         if line.startswith("diff --git "):
-            in_header = True
+            in_header, path = True, ""
+        elif in_header and line.startswith("rename from "):
+            renamed_from = line.removeprefix("rename from ")
+        elif in_header and line.startswith("rename to "):
+            renames[renamed_from] = line.removeprefix("rename to ")
         elif in_header and line.startswith(("--- a/", "+++ b/")):
             # 空白を含むパスには、git が末尾にタブを付ける
             path = line[6:].rstrip("\t")
@@ -110,7 +119,13 @@ def read_diff(base: str) -> dict[str, list[Hunk]]:
         elif line.startswith("+"):
             result[path][-1].added.append((new, line[1:].rstrip("\r")))
             new += 1
-    return result
+    return result, renames
+
+
+def rules_of(directive: str) -> Counter[str]:
+    """抑制の書き方を、種類と規則の名前に分ける。規則を書かない抑制は、すべての規則を抑制するので * とする。"""
+    parts = [p for p in re.split(r"[\s,:=()]+", re.sub(r"^//\s+", "//", directive)) if p]
+    return Counter(parts if len(parts) > 1 else [*parts, "*"])
 
 
 def find_suppressions(path: str, hunks: list[Hunk]) -> list[Finding]:
@@ -120,15 +135,17 @@ def find_suppressions(path: str, hunks: list[Hunk]) -> list[Finding]:
         if not target.search(path):
             continue
         for hunk in hunks:
-            kept = Counter(" ".join(m.group().split()) for _, text in hunk.removed for m in pattern.finditer(text))
+            # 規則を減らしただけの抑制を数えないよう、規則ごとに比較する
+            kept: Counter[str] = Counter()
+            for _, text in hunk.removed:
+                for m in pattern.finditer(text):
+                    kept += rules_of(m.group())
             for number, text in hunk.added:
                 increased = False
                 for m in pattern.finditer(text):
-                    key = " ".join(m.group().split())
-                    if kept[key]:
-                        kept[key] -= 1
-                    else:
-                        increased = True
+                    rules = rules_of(m.group())
+                    increased = increased or not rules <= kept
+                    kept -= rules
                 if increased:
                     findings.append(Finding(kind, path, number, text.strip()))
     return sorted(findings, key=lambda f: f.line)
@@ -181,12 +198,17 @@ def main() -> int:
         return 2
     findings: list[Finding] = []
     configs: dict[str, list[str]] = {}
-    for path, hunks in sorted(read_diff(sys.argv[1]).items()):
+    changes, renames = read_diff(sys.argv[1])
+    for path, hunks in sorted(changes.items()):
         if SKIP.search(path):
             continue
         findings += find_suppressions(path, hunks)
         if CONFIG.search(path) and (lines := config_changes(hunks)):
             configs[path] = lines
+    # 検査の設定を別の名前に変えると、検査に使われなくなることがある
+    for old, new in sorted(renames.items()):
+        if CONFIG.search(old):
+            configs[old] = [f"-{old}", f"+{new}", *configs.pop(new, [])]
 
     for f in findings:
         print(f"::warning file={escape(f.path, is_property=True)},line={f.line},title=Added {f.kind}::{escape(f.text)}")
