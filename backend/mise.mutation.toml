@@ -1,4 +1,4 @@
-# テストの見逃しを探すミューテーションテストのツール (設計書 11.6、#2963)。CI の mutation のジョブで使う。
+# テストの見逃しを探すミューテーションテストのツール (docs/testing.md、#2963)。CI の mutation のジョブで使う。
 # ほかの作業で入れずに済むよう、MISE_ENV=mutation のときだけ読む。
 [tools]
 "github:go-gremlins/gremlins" = "v0.9.0"

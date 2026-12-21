@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# モックのチューナーサーバー、モックの OIDC の IdP と Kotatsu (全ロール) を立て、frontend/e2e/stack の E2E テストを流す (#508、#1525、設計書 11.6)。
+# モックのチューナーサーバー、モックの OIDC の IdP と Kotatsu (全ロール) を立て、frontend/e2e/stack の E2E テストを流す (#508、#1525、docs/testing.md)。
 # Kotatsu は、ローカルのログインと OIDC を併用する。
 #
 # 使い方: KOTATSU_DATABASE_URL=postgres://.../空のDB scripts/e2e-stack.sh [playwright test の引数...]

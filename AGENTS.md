@@ -42,7 +42,7 @@
 
 ## テスト
 
-テストの書き方は設計書 11.6 にあります。
+テストの書き方と、CI で実行する検査は [docs/testing.md](docs/testing.md) にまとめています。テストを書く前に読みます。テストの書き方や CI の検査を変える変更では、同じ PR でこの文書も修正します。
 
 判断のコード（`backend/internal/domain`、`backend/internal/usecase/assign`、`backend/internal/usecase/rule` など）のテストは、次の順で書きます。実装を読んでから期待値を決めると、実装に誤りがあっても、その誤りを正しいとするテストができるためです。
 

@@ -16,6 +16,7 @@ Kotatsuでスコープ外としている機能に関する提案および変更�
 ## 開発の準備
 
 手元で動かす手順は、[開発](../docs/development.md)にまとめています。
+テストの書き方と、CIで実行する検査は[テスト](../docs/testing.md)にまとめています。
 ツールは[mise](https://mise.jdx.dev/)で入れます。
 
 ```bash
