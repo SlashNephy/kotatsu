@@ -542,6 +542,9 @@ function Player({
         // シークできる所 (インデックスのできた所) より先へは移らない。インデックスを作っている途中は、長さが見込みなので、
         // 途中で切れたかを見分けない。
         clampSeek: (seconds) => clampSeek(seconds, file.index),
+        // 録画と同じく、終わりの直前からは読まない。CM の区間が終わりまで続くと、CM を飛ばした先が終わりになる (#1576)。
+        restartFrom: (seconds) =>
+          file.index.complete ? playableStart(seconds, duration) : seconds,
         endKnown: !indexing,
         growing: false,
         clockAt,

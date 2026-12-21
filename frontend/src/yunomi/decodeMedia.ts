@@ -671,6 +671,7 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
           pts,
           perf: stamp.performanceTime!,
           rate: this.timeline.rateAt(stamp.contextTime!),
+          finished: this.timeline.finishedAt(stamp.contextTime!),
         } satisfies ToDecodeWorker);
       }
       this.worker.postMessage({ type: 'vsync', time } satisfies ToDecodeWorker);
