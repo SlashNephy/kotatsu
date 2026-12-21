@@ -369,11 +369,12 @@ func TestRatesClientPicksTheRelayedKyusu(t *testing.T) {
 			for range rates {
 			}
 			polled := requests(kyusu.RatesName)
-			require.True(t, polled[0] == 0 || polled[1] == 0, "the rates come from a single kyusu")
+			require.NotEqual(t, polled[0] > 0, polled[1] > 0, "the rates come from a single kyusu")
 
 			segment := "/internal/streams/services/" + strconv.FormatInt(service, 10) + "/hls/" + preset.Name + "/2/segment00000.ts"
 			require.Equal(t, http.StatusOK, fetch(t, relay.URL+segment).status)
 			relayed := requests("segment00000.ts")
+			require.NotEqual(t, relayed[0] > 0, relayed[1] > 0, "the relay reaches a single kyusu")
 			assert.Equal(t, polled[0] > 0, relayed[0] > 0, "the relay and the rates reach the same kyusu")
 		}
 	}
