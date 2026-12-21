@@ -414,14 +414,14 @@ func keepRecording(d *demand, tuners []*Tuner, byTuner map[int][]*placed, queue 
 	if current < 0 || !blocks(tuners[current], d) {
 		return d.tuner
 	}
-	if coreCut, _, _, ok := lossOn(d, byTuner[d.tuner]); ok && coreCut == 0 {
+	if !occupied(d.tuner, d, byTuner, queue) {
 		return d.tuner
 	}
 	for _, tuner := range tuners {
-		if tuner.Index == d.tuner || !slices.Contains(tuner.Types, d.channel.channelType) || recordingOthers(tuner.Index, d, queue) {
+		if tuner.Index == d.tuner || !slices.Contains(tuner.Types, d.channel.channelType) {
 			continue
 		}
-		if coreCut, _, _, ok := lossOn(d, byTuner[tuner.Index]); ok && coreCut == 0 {
+		if !occupied(tuner.Index, d, byTuner, queue) {
 			return tuner.Index
 		}
 	}
@@ -429,24 +429,27 @@ func keepRecording(d *demand, tuners []*Tuner, byTuner map[int][]*placed, queue 
 	return d.tuner
 }
 
-// recordingOthers は、まだ置いていない需要 queue のうち、別のチャンネルの録画が始まった需要が、チューナー tuner を使っていて、
-// 他の予約に譲れない区間が需要 d の予約と重なるかを返す。
-func recordingOthers(tuner int, d *demand, queue []*demand) bool {
+// occupied は、録画が始まった需要 d の、録画の始まりから本編の終わりまでが、チューナー tuner を使う別のチャンネルの予約の
+// 譲れない区間と重なるかを返す。置いてある予約 (byTuner) と、まだ置いていない需要 (queue) のうち録画が始まった予約を見る。
+func occupied(tuner int, d *demand, byTuner map[int][]*placed, queue []*demand) bool {
+	others := slices.Clone(byTuner[tuner])
 	for _, other := range queue {
-		if !other.recording || other.tuner != tuner || other.channel == d.channel {
+		if !other.recording || other.tuner != tuner {
 			continue
 		}
-		for _, o := range other.reservations {
-			p := newPlaced(o, 0)
-			for _, r := range d.reservations {
-				if overlap(r.fullStart(), r.EndAt, p.hardStart(), p.hardEnd()) > 0 {
-					return true
-				}
+		for _, r := range other.reservations {
+			// 録画が始まった予約と同じ需要にまとまっている、録画が始まっていない予約は、自身の順番で置くので見ない。
+			if r.Recording {
+				others = append(others, newPlaced(r, 0))
 			}
 		}
 	}
 
-	return false
+	return slices.ContainsFunc(others, func(p *placed) bool {
+		return p.reservation.channel() != d.channel && slices.ContainsFunc(d.reservations, func(r *Reservation) bool {
+			return overlap(r.fullStart(), r.EndAt, p.hardStart(), p.hardEnd()) > 0
+		})
+	})
 }
 
 // blocks は、Kotatsu の外の予約がチューナーをふさぐ時間帯が、需要の予約の区間 (マージン込み) と重なるかを返す。
