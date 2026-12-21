@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 )
 
 const (
@@ -126,7 +128,7 @@ func New(clientID, clientSecret string) *Server {
 			},
 		},
 		drives: []*Drive{}, faults: []Fault{}, requests: []string{}, ranges: []string{},
-		refreshN: 0, revoked: []string{}, now: time.Now,
+		refreshN: 0, revoked: []string{}, now: new(clock.Real).Now,
 	}
 }
 

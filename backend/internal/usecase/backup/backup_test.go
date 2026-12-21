@@ -23,6 +23,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/infra/notify"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/backup"
@@ -52,7 +53,7 @@ func newDB(t *testing.T) *pgxpool.Pool {
 
 	pool := newEmptyDB(t)
 	logger := slog.New(slog.DiscardHandler)
-	require.NoError(t, database.Migrate(t.Context(), logger, pool))
+	require.NoError(t, database.Migrate(t.Context(), logger, new(clock.Real), pool))
 	require.NoError(t, jobs.Migrate(t.Context(), logger, pool))
 
 	return pool
@@ -75,7 +76,7 @@ func writeOptions(pool *pgxpool.Pool, store *kago.Store) *backup.WriteOptions {
 
 func restoreOptions(pool *pgxpool.Pool, store *kago.Store) *backup.RestoreOptions {
 	return &backup.RestoreOptions{
-		DB: pool, Store: store, Logger: slog.New(slog.DiscardHandler),
+		DB: pool, Store: store, Logger: slog.New(slog.DiscardHandler), Clock: new(clock.Real),
 		CheckSecretKey: func(secretKey string) error {
 			if secretKey != testSecretKey {
 				return errors.New("unexpected secret key")

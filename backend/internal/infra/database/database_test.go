@@ -16,6 +16,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/config"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
@@ -36,11 +37,11 @@ func TestMigrateAppliesToEmptyDatabase(t *testing.T) {
 
 	require.ErrorIs(t, database.CheckSchema(t.Context(), pool), database.ErrSchemaOutdated, "an empty database must be rejected")
 
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	require.NoError(t, database.CheckSchema(t.Context(), pool))
 
 	// 2 回目は何も適用しない。
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	require.NoError(t, database.CheckSchema(t.Context(), pool))
 
 	var applied int
@@ -67,7 +68,7 @@ func TestMigrateTo(t *testing.T) {
 			name: "rejects a version older than the database",
 			prepare: func(t *testing.T, pool *pgxpool.Pool) {
 				t.Helper()
-				require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+				require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 			},
 			version: middle, wantErr: true,
 		},
@@ -90,7 +91,7 @@ func TestMigrateTo(t *testing.T) {
 			assert.Equal(t, tt.version, current)
 			require.ErrorIs(t, database.CheckSchema(t.Context(), pool), database.ErrSchemaOutdated)
 
-			require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+			require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 			require.NoError(t, database.CheckSchema(t.Context(), pool))
 		})
 	}
@@ -103,7 +104,7 @@ func TestMigrateRenormalizesDashVariants(t *testing.T) {
 	t.Parallel()
 
 	pool := open(t, databasetest.New(t))
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	now := time.Now()
 	exec := func(query string, args ...any) {
 		t.Helper()
@@ -152,7 +153,7 @@ func TestMigrateRenormalizesDashVariants(t *testing.T) {
 	exec(`INSERT INTO recordings (id, service_id, name, description, name_normalized, description_normalized, start_at, end_at, state, recorded_from, created_at, updated_at)
 		VALUES ($1, 3273601024, '作品名〜副題〜', '', '作品名〜副題〜', '', $2, $2, 'completed', $2, $2, $2)`, recordingID, now)
 
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	var serviceName string
 	require.NoError(t, pool.QueryRow(t.Context(), "SELECT name_normalized FROM services").Scan(&serviceName))
@@ -209,7 +210,7 @@ func TestMigrateConcurrently(t *testing.T) {
 		pool := open(t, cfg)
 		go func() {
 			errs <- database.WithMigrationLock(t.Context(), slog.New(slog.DiscardHandler), pool, func(ctx context.Context) error {
-				return database.Migrate(ctx, slog.New(slog.DiscardHandler), pool)
+				return database.Migrate(ctx, slog.New(slog.DiscardHandler), new(clock.Real), pool)
 			})
 		}()
 	}
@@ -278,7 +279,7 @@ func TestCheckSchema(t *testing.T) {
 			t.Parallel()
 
 			pool := open(t, databasetest.New(t))
-			require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+			require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 			tt.setup(t, pool)
 
 			err := database.CheckSchema(t.Context(), pool)
@@ -296,12 +297,12 @@ func TestMigrateDoesNotLowerMinBinaryVersion(t *testing.T) {
 	t.Parallel()
 
 	pool := open(t, databasetest.New(t))
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	// 新しいバイナリが下限を上げたあとに、古いバイナリで migrate を実行した場合を再現する。
 	raised := database.CompatibleSince + 1
 	raiseMinBinaryVersion(t, pool, raised)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	got, err := sqlc.New(pool).GetMinBinaryVersion(t.Context())
 	require.NoError(t, err)
@@ -314,7 +315,7 @@ func TestMigrateFillsRecordingsNormalized(t *testing.T) {
 	t.Parallel()
 
 	pool := open(t, databasetest.New(t))
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	now := time.Now()
 	_, err := pool.Exec(t.Context(), "INSERT INTO channel_types (type, display_name, sort_order) VALUES ('GR', '地上波', 10)")
@@ -358,7 +359,7 @@ func TestMigrateFillsRecordingsNormalized(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	var remaining int
 	require.NoError(t, pool.QueryRow(t.Context(),
@@ -386,7 +387,7 @@ func TestMigrateFillsCapturesNormalized(t *testing.T) {
 	t.Parallel()
 
 	pool := open(t, databasetest.New(t))
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	now := time.Now()
 	userID := id.New()
@@ -417,7 +418,7 @@ func TestMigrateFillsCapturesNormalized(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	var remaining int
 	require.NoError(t, pool.QueryRow(t.Context(), "SELECT count(*) FROM captures WHERE caption_normalized IS NULL").Scan(&remaining))
@@ -442,7 +443,7 @@ func TestMigrateFillsAutoCaptionSearchGrams(t *testing.T) {
 	t.Parallel()
 
 	pool := open(t, databasetest.New(t))
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	now := time.Now().Truncate(time.Microsecond)
 	earlier := now.Add(-time.Hour)
@@ -498,7 +499,7 @@ func TestMigrateFillsAutoCaptionSearchGrams(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	var remaining int
 	require.NoError(t, pool.QueryRow(t.Context(),
@@ -527,7 +528,7 @@ func TestMigrateFillsRecordingHistorySeries(t *testing.T) {
 	const filled = "書き換えない"
 
 	pool := open(t, databasetest.New(t))
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	now := time.Now()
 	_, err := pool.Exec(t.Context(), "INSERT INTO channel_types (type, display_name, sort_order) VALUES ('GR', '地上波', 10)")
@@ -558,7 +559,7 @@ func TestMigrateFillsRecordingHistorySeries(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	var remaining int
 	require.NoError(t, pool.QueryRow(t.Context(), "SELECT count(*) FROM recording_history WHERE series IS NULL").Scan(&remaining))
@@ -759,7 +760,7 @@ func TestMigrateRereadsSeriesWithDashVariants(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 
 	for i, h := range histories {
 		t.Run(h.name, func(t *testing.T) {

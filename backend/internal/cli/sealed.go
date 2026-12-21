@@ -77,7 +77,7 @@ func newDramaRecords(deps *Deps, logger *slog.Logger, inserter anime.Inserter, p
 
 	return dramarecord.NewService(&dramarecord.Options{
 		Clock: deps.Clock, Recorder: audit.NewRecorder(deps.Clock), AppSecret: deps.Config.Auth.SecretKey.Value(),
-		Destinations:    []dramarecord.Destination{dramarecord.NewSimkl(client, deps.Config.Simkl.URL)},
+		Destinations:    []dramarecord.Destination{dramarecord.NewSimkl(client, deps.Clock, deps.Config.Simkl.URL)},
 		Logger:          logger.With(slog.String("component", "drama_record")),
 		Inserter:        inserter,
 		RequestInterval: dramarecord.DefaultRequestInterval,

@@ -20,6 +20,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain/match"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/notify"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/rule"
@@ -288,7 +289,7 @@ func (s *Service) fetchWishlist(ctx context.Context, destination Destination, to
 			return nil, err
 		}
 		page, err := destination.Wishlist(ctx, token, cursor)
-		s.wishlistLast[destination.Name()] = time.Now()
+		s.wishlistLast[destination.Name()] = s.clock.StartStopwatch()
 		if err != nil {
 			return nil, err
 		}
@@ -306,13 +307,13 @@ func (s *Service) fetchWishlist(ctx context.Context, destination Destination, to
 }
 
 // waitWishlistTurn は、記録先 name への前の問い合わせから、wishlistInterval が過ぎるまで待つ。wishlistMu を取ってから呼ぶ。
-// 間を空けるのは実際の時間なので、テストのための時計ではなく、壁の時計で計測する。
+// 待つのは実際の時間のタイマーなので、止まっている時計を渡すテストでも、wishlistInterval だけ待って返る。
 func (s *Service) waitWishlistTurn(ctx context.Context, name string) error {
 	last, ok := s.wishlistLast[name]
 	if !ok || s.wishlistInterval <= 0 {
 		return nil
 	}
-	wait := time.Until(last.Add(s.wishlistInterval))
+	wait := s.wishlistInterval - last.Elapsed()
 	if wait <= 0 {
 		return nil
 	}
@@ -439,7 +440,23 @@ func (s *Service) destinationLimited(name string) bool {
 	s.wishlistMu.Lock()
 	defer s.wishlistMu.Unlock()
 
-	return time.Now().Before(s.followingLimited[name])
+	return s.limitedForLocked(name) > 0
+}
+
+// rateLimit は、記録先が 429 を返してからの経過時間と、問い合わせずに待つ長さ。
+type rateLimit struct {
+	since clock.Stopwatch
+	wait  time.Duration
+}
+
+// limitedForLocked は、記録先 name に問い合わせられるまでの残りの長さを返す。問い合わせてよければ 0 以下を返す。wishlistMu を取ってから呼ぶ。
+func (s *Service) limitedForLocked(name string) time.Duration {
+	limit := s.followingLimited[name]
+	if limit == nil {
+		return 0
+	}
+
+	return limit.wait - limit.since.Elapsed()
 }
 
 // shortenError は、取り込めなかった理由を、画面に出せる長さにする。トークンや応答の本文は、もともとエラーに入れない。

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 )
 
 const (
@@ -26,11 +27,12 @@ func logoTypePreference() []int {
 	return []int{5, 2, 4, 1, 3, 0}
 }
 
-// logoMap は、読んだロゴの ID の対応と、読んだ時刻。
+// logoMap は、読んだロゴの ID の対応と、読んでからの経過時間。
 type logoMap struct {
-	mu       sync.Mutex
-	ids      map[ServiceKey]int
-	loadedAt time.Time
+	mu  sync.Mutex
+	ids map[ServiceKey]int
+	// age は、ids を読んでからの経過時間。まだ読んでいなければ nil。
+	age clock.Stopwatch
 }
 
 // ServiceLogo は、EDCB が集めたサービスのロゴの PNG を返す (#1537、設計書 3.1)。
@@ -79,7 +81,7 @@ func (s *TunerServer) ServiceLogo(ctx context.Context, id int64) ([]byte, error)
 func (s *TunerServer) logoIDs(ctx context.Context) (map[ServiceKey]int, error) {
 	s.logos.mu.Lock()
 	defer s.logos.mu.Unlock()
-	if s.logos.ids != nil && time.Since(s.logos.loadedAt) < logoMapTTL {
+	if s.logos.ids != nil && s.logos.age.Elapsed() < logoMapTTL {
 		return s.logos.ids, nil
 	}
 	files, err := s.client.Files(ctx, []string{logoMapFile})
@@ -90,7 +92,7 @@ func (s *TunerServer) logoIDs(ctx context.Context) (map[ServiceKey]int, error) {
 	if len(files) > 0 {
 		data = files[0].Data
 	}
-	s.logos.ids, s.logos.loadedAt = ParseLogoMap(data), time.Now()
+	s.logos.ids, s.logos.age = ParseLogoMap(data), s.clock.StartStopwatch()
 
 	return s.logos.ids, nil
 }

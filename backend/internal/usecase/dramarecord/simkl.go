@@ -17,6 +17,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/SlashNephy/kotatsu/internal/lib/buildinfo"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 )
 
 const (
@@ -37,6 +38,7 @@ const (
 // Simkl は、Simkl への記録先 (#1649)。Simkl の AUTH V2 (OAuth 2.0 と PKCE) で連携し、見た話は /sync/history に送る。
 type Simkl struct {
 	client *http.Client
+	clock  clock.Clock
 	webURL string
 	apiURL string
 }
@@ -44,14 +46,14 @@ type Simkl struct {
 var _ Destination = new(Simkl)
 
 // NewSimkl は Simkl を返す。baseURL が空でなければ、画面と API のすべての問い合わせをそのオリジンへ向ける (検証用)。
-func NewSimkl(client *http.Client, baseURL string) *Simkl {
+func NewSimkl(client *http.Client, clk clock.Clock, baseURL string) *Simkl {
 	if baseURL != "" {
 		base := strings.TrimRight(baseURL, "/")
 
-		return &Simkl{client: client, webURL: base, apiURL: base}
+		return &Simkl{client: client, clock: clk, webURL: base, apiURL: base}
 	}
 
-	return &Simkl{client: client, webURL: simklWebURL, apiURL: simklAPIURL}
+	return &Simkl{client: client, clock: clk, webURL: simklWebURL, apiURL: simklAPIURL}
 }
 
 func (s *Simkl) Name() string { return DestinationSimkl }
@@ -330,7 +332,7 @@ func (s *Simkl) token(ctx context.Context, app *App, form url.Values) (*Token, e
 	_ = json.Unmarshal(raw, &decoded)
 	switch {
 	case res.StatusCode == http.StatusTooManyRequests:
-		return nil, &RateLimitError{RetryAfter: retryAfter(res.Header.Get("Retry-After"), time.Now())}
+		return nil, &RateLimitError{RetryAfter: retryAfter(res.Header.Get("Retry-After"), s.clock.Now())}
 	case res.StatusCode >= http.StatusInternalServerError:
 		return nil, fmt.Errorf("the token endpoint returned %d", res.StatusCode)
 	case res.StatusCode >= http.StatusBadRequest:
@@ -453,7 +455,7 @@ func (s *Simkl) call(ctx context.Context, app *App, accessToken, method, path st
 	case res.StatusCode == http.StatusUnauthorized:
 		return fmt.Errorf("%w: %s returned 401", ErrUnauthorized, path)
 	case res.StatusCode == http.StatusTooManyRequests:
-		return &RateLimitError{RetryAfter: retryAfter(res.Header.Get("Retry-After"), time.Now())}
+		return &RateLimitError{RetryAfter: retryAfter(res.Header.Get("Retry-After"), s.clock.Now())}
 	case res.StatusCode >= http.StatusInternalServerError:
 		return fmt.Errorf("%s returned %d", path, res.StatusCode)
 	case res.StatusCode >= http.StatusBadRequest:

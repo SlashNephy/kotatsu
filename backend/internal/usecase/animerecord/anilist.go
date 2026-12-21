@@ -10,6 +10,7 @@ import (
 
 	"golang.org/x/oauth2"
 
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
 )
 
@@ -27,6 +28,7 @@ const (
 // AniList は、AniList への記録先。エピソードごとではなく、何話まで見たか (progress) を持つ。
 type AniList struct {
 	client    *http.Client
+	clock     clock.Clock
 	endpoints *Endpoints
 	webURL    string
 }
@@ -34,7 +36,7 @@ type AniList struct {
 var _ Destination = new(AniList)
 
 // NewAniList は AniList を返す。baseURL が空でなければ、すべての問い合わせをそのオリジンへ向ける (検証用)。
-func NewAniList(client *http.Client, baseURL string) *AniList {
+func NewAniList(client *http.Client, clk clock.Clock, baseURL string) *AniList {
 	endpoints := &Endpoints{
 		AuthURL: aniListWebURL + "/api/v2/oauth/authorize", TokenURL: aniListWebURL + "/api/v2/oauth/token",
 		RevokeURL: "", GraphQLURL: aniListGraphQLURL,
@@ -48,7 +50,7 @@ func NewAniList(client *http.Client, baseURL string) *AniList {
 		webURL = base
 	}
 
-	return &AniList{client: client, endpoints: endpoints, webURL: webURL}
+	return &AniList{client: client, clock: clk, endpoints: endpoints, webURL: webURL}
 }
 
 func (a *AniList) Name() string { return DestinationAniList }
@@ -67,7 +69,7 @@ func (a *AniList) AccountName(ctx context.Context, token string) (string, error)
 			Name string `json:"name"`
 		} `json:"Viewer"`
 	}
-	if err := postGraphQL(ctx, a.client, a.endpoints.GraphQLURL, token, `query { Viewer { name } }`, map[string]any{}, &data); err != nil {
+	if err := postGraphQL(ctx, a.client, a.clock, a.endpoints.GraphQLURL, token, `query { Viewer { name } }`, map[string]any{}, &data); err != nil {
 		return "", err
 	}
 	if data.Viewer == nil {
@@ -115,7 +117,7 @@ func (a *AniList) RecordEpisode(ctx context.Context, token string, workIDs []int
 		Media *aniListMedia `json:"Media"`
 	}
 	const query = `query ($id: Int) { Media(id: $id, type: ANIME) { id siteUrl episodes mediaListEntry { progress status } } }`
-	if err := postGraphQL(ctx, a.client, a.endpoints.GraphQLURL, token, query, map[string]any{"id": workIDs[0]}, &data); err != nil {
+	if err := postGraphQL(ctx, a.client, a.clock, a.endpoints.GraphQLURL, token, query, map[string]any{"id": workIDs[0]}, &data); err != nil {
 		return nil, err
 	}
 	media := data.Media
@@ -190,7 +192,7 @@ func (a *AniList) Wishlist(ctx context.Context, token, cursor string) (*Wishlist
 		} `json:"MediaListCollection"`
 	}
 	variables := map[string]any{"userId": userID, "chunk": chunk, "perChunk": aniListWishlistChunk}
-	if err := postGraphQL(ctx, a.client, a.endpoints.GraphQLURL, token, query, variables, &data); err != nil {
+	if err := postGraphQL(ctx, a.client, a.clock, a.endpoints.GraphQLURL, token, query, variables, &data); err != nil {
 		return nil, err
 	}
 	page := &WishlistPage{Entries: []*WishlistEntry{}, Next: ""}
@@ -380,7 +382,7 @@ func (a *AniList) FollowingViewings(ctx context.Context, token string, workIDs [
 		} `json:"Page"`
 	}
 	variables := map[string]any{"mediaId": workIDs[work], "page": number, "perPage": aniListFollowingPage}
-	if err := postGraphQL(ctx, a.client, a.endpoints.GraphQLURL, token, query, variables, &data); err != nil {
+	if err := postGraphQL(ctx, a.client, a.clock, a.endpoints.GraphQLURL, token, query, variables, &data); err != nil {
 		return nil, err
 	}
 	hasNext := false
@@ -410,7 +412,7 @@ func (a *AniList) wishlistCursor(ctx context.Context, token, cursor string) (int
 				ID int64 `json:"id"`
 			} `json:"Viewer"`
 		}
-		if err := postGraphQL(ctx, a.client, a.endpoints.GraphQLURL, token, `query { Viewer { id } }`, map[string]any{}, &viewer); err != nil {
+		if err := postGraphQL(ctx, a.client, a.clock, a.endpoints.GraphQLURL, token, `query { Viewer { id } }`, map[string]any{}, &viewer); err != nil {
 			return 0, 0, err
 		}
 		if viewer.Viewer == nil {
@@ -444,7 +446,7 @@ func (a *AniList) save(ctx context.Context, token string, variables map[string]a
 			ID int64 `json:"id"`
 		} `json:"SaveMediaListEntry"`
 	}
-	if err := postGraphQL(ctx, a.client, a.endpoints.GraphQLURL, token, query, variables, &data); err != nil {
+	if err := postGraphQL(ctx, a.client, a.clock, a.endpoints.GraphQLURL, token, query, variables, &data); err != nil {
 		return err
 	}
 	if data.SaveMediaListEntry == nil {

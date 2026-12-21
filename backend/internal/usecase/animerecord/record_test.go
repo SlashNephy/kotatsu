@@ -25,6 +25,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/infra/mirakurun"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/netactivity"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
@@ -178,7 +179,7 @@ func newRecordFixture(t *testing.T) *recordFixture {
 	pool, err := database.Open(t.Context(), databasetest.New(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	clk := clocktest.NewFake(testNow())
 	tuner := httptest.NewServer(faketuner.New(faketuner.DefaultOptions(testNow(), nil)))
 	t.Cleanup(tuner.Close)
@@ -195,7 +196,7 @@ func newRecordFixture(t *testing.T) *recordFixture {
 	f.service, err = animerecord.NewService(&animerecord.Options{
 		Clock: clk, Recorder: audit.NewRecorder(clk), AppSecret: strings.Repeat("k", 32),
 		Destinations: []animerecord.Destination{
-			animerecord.NewAnnict(httpClient, f.annict.server.URL), animerecord.NewAniList(httpClient, f.anilist.server.URL),
+			animerecord.NewAnnict(httpClient, clk, f.annict.server.URL), animerecord.NewAniList(httpClient, clk, f.anilist.server.URL),
 		},
 		Logger: slog.New(slog.DiscardHandler), Inserter: f.inserter, WishlistInterval: 0,
 	})

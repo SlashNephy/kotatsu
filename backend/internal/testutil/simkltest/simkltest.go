@@ -21,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 )
 
 // 応答の項目の名前。
@@ -132,7 +134,7 @@ func newServer(clientID, clientSecret string, redirectURIs []string) *Server {
 		ClientID: clientID, ClientSecret: clientSecret, Account: "simkl-user", mu: sync.Mutex{}, Scope: "", Items: []*Item{},
 		Activity: "2026-01-01T00:00:00Z", RemovedActivity: "2026-01-01T00:00:00Z", UnknownSeries: []string{}, UnknownEpisodes: []string{},
 		FailNext: 0, RejectRefresh: false, History: []*Watched{}, Requests: []string{}, Revoked: []string{}, Refreshes: 0, OnRefresh: nil,
-		redirectURIs: redirectURIs, now: time.Now, server: nil, codes: map[string]*grant{}, access: map[string]*token{}, refresh: map[string]string{}, sequence: 0,
+		redirectURIs: redirectURIs, now: new(clock.Real).Now, server: nil, codes: map[string]*grant{}, access: map[string]*token{}, refresh: map[string]string{}, sequence: 0,
 	}
 }
 

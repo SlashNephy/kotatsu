@@ -17,6 +17,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/httpclienttest"
@@ -56,7 +57,7 @@ func TestAuthorizer(t *testing.T) {
 	pool, err := database.Open(t.Context(), databasetest.New(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	users := auth.NewUsers(clk)
 	viewer, err := users.Create(t.Context(), pool, &auth.NewUser{Username: "mikan", DisplayName: "みかん", Role: domain.RoleViewer, PasswordHash: nil})
 	require.NoError(t, err)
@@ -127,7 +128,7 @@ func TestAuthorizerWhileDatabaseIsUnreachable(t *testing.T) {
 	pool, err := database.Open(t.Context(), databasetest.New(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	users := auth.NewUsers(clk)
 	viewer, err := users.Create(t.Context(), pool, &auth.NewUser{Username: "mikan", DisplayName: "みかん", Role: domain.RoleViewer, PasswordHash: nil})
 	require.NoError(t, err)
@@ -211,7 +212,7 @@ func TestAuthorizerFollowsExternalPlayerURLsSetting(t *testing.T) {
 	pool, err := database.Open(t.Context(), databasetest.New(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	viewer, err := auth.NewUsers(clk).Create(t.Context(), pool, &auth.NewUser{Username: "yuzu", DisplayName: "ゆず", Role: domain.RoleViewer, PasswordHash: nil})
 	require.NoError(t, err)
 
@@ -291,7 +292,7 @@ func TestAuthorizerStopsOpenStreams(t *testing.T) {
 			pool, err := database.Open(t.Context(), databasetest.New(t))
 			require.NoError(t, err)
 			t.Cleanup(pool.Close)
-			require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+			require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 			viewer, err := auth.NewUsers(clk).Create(t.Context(), pool, &auth.NewUser{Username: "kinkan", DisplayName: "きんかん", Role: domain.RoleViewer, PasswordHash: nil})
 			require.NoError(t, err)
 			setExternalPlayerURLsEnabled(t, pool, clk, true)
@@ -365,7 +366,7 @@ func TestAuthorizerStopsSessionStreams(t *testing.T) {
 			pool, err := database.Open(t.Context(), databasetest.New(t))
 			require.NoError(t, err)
 			t.Cleanup(pool.Close)
-			require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+			require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 			viewer, err := auth.NewUsers(clk).Create(t.Context(), pool, &auth.NewUser{Username: "sudachi", DisplayName: "すだち", Role: domain.RoleViewer, PasswordHash: nil})
 			require.NoError(t, err)
 			sessions := auth.NewSessions(&auth.SessionsOptions{IdleTimeout: 0, AbsoluteTimeout: 0, IsSecure: nil, Clock: clk, Logger: nil})

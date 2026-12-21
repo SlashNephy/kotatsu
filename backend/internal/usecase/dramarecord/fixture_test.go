@@ -24,6 +24,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/mirakurun"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/netactivity"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
@@ -113,7 +114,7 @@ func newFixture(t *testing.T) *fixture {
 	pool, err := database.Open(t.Context(), databasetest.New(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+	require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 	clk := clocktest.NewFake(testNow())
 	tuner := httptest.NewServer(faketuner.New(faketuner.DefaultOptions(testNow(), nil)))
 	t.Cleanup(tuner.Close)
@@ -145,7 +146,7 @@ func (f *fixture) newService(t *testing.T) *dramarecord.Service {
 	t.Helper()
 	service, err := dramarecord.NewService(&dramarecord.Options{
 		Clock: f.clock, Recorder: audit.NewRecorder(f.clock), AppSecret: strings.Repeat("k", 32),
-		Destinations: []dramarecord.Destination{dramarecord.NewSimkl(dramarecord.NewHTTPClient(nil, netactivity.PurposeDramaRecord), f.simkl.URL())},
+		Destinations: []dramarecord.Destination{dramarecord.NewSimkl(dramarecord.NewHTTPClient(nil, netactivity.PurposeDramaRecord), f.clock, f.simkl.URL())},
 		Logger:       slog.New(slog.DiscardHandler), Inserter: f.inserter, RequestInterval: 0,
 	})
 	require.NoError(t, err)

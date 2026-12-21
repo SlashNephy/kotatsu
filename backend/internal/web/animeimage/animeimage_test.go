@@ -18,6 +18,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
@@ -92,7 +93,7 @@ func TestHandler(t *testing.T) {
 			pool, err := database.Open(t.Context(), databasetest.New(t))
 			require.NoError(t, err)
 			t.Cleanup(pool.Close)
-			require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+			require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 			user, err := auth.NewUsers(clocktest.NewFake(time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC))).Create(t.Context(), pool, &auth.NewUser{
 				Username: "kotatsu", DisplayName: "こたつ", Role: domain.RoleViewer, PasswordHash: nil,
 			})
@@ -103,7 +104,7 @@ func TestHandler(t *testing.T) {
 			_, err = pool.Exec(t.Context(), `INSERT INTO anime_wishlist_entries (user_id, destination, work_id, status, title, image_url, fetched_at)
 				VALUES ($1, 'anilist', 10, 'watching', '作品', $2, now())`, user.ID, imageURL)
 			require.NoError(t, err)
-			handler := animeimage.NewHandlerWithClient(pool, slog.New(slog.DiscardHandler), upstream.Client())
+			handler := animeimage.NewHandlerWithClient(pool, new(clock.Real), slog.New(slog.DiscardHandler), upstream.Client())
 			mux := http.NewServeMux()
 			mux.Handle("GET /internal/media/anime-works/{destination}/{workId}/image", handler)
 
@@ -156,7 +157,7 @@ func TestServeFollowingAvatar(t *testing.T) {
 			pool, err := database.Open(t.Context(), databasetest.New(t))
 			require.NoError(t, err)
 			t.Cleanup(pool.Close)
-			require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), pool))
+			require.NoError(t, database.Migrate(t.Context(), slog.New(slog.DiscardHandler), new(clock.Real), pool))
 			user, err := auth.NewUsers(clocktest.NewFake(time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC))).Create(t.Context(), pool, &auth.NewUser{
 				Username: "kotatsu", DisplayName: "こたつ", Role: domain.RoleViewer, PasswordHash: nil,
 			})
@@ -180,7 +181,7 @@ func TestServeFollowingAvatar(t *testing.T) {
 			_, err = pool.Exec(t.Context(), `INSERT INTO anime_following_watching (user_id, destination, username, name, avatar_url, work_id, title, fetched_at)
 				VALUES ($1, 'annict', 'watcher', '人', $2, 10, '作品', now())`, user.ID, upstream.URL+imagePath)
 			require.NoError(t, err)
-			handler := animeimage.NewHandlerWithClient(pool, slog.New(slog.DiscardHandler), upstream.Client())
+			handler := animeimage.NewHandlerWithClient(pool, new(clock.Real), slog.New(slog.DiscardHandler), upstream.Client())
 			mux := http.NewServeMux()
 			mux.HandleFunc("GET /internal/media/anime-following/{destination}/{username}/avatar", handler.ServeFollowingAvatar)
 

@@ -32,8 +32,8 @@ type TunerServer struct {
 	share *sharedStreams
 	// settings は、EpgTimerSrv.ini の EPG の取得の時刻と、予約のマージン (#1536)。
 	settings *timerSettingsCache
-	// now は、今の時刻を返す。EPG の取得の前後かを決めるのに使う。
-	now func() time.Time
+	// clock は、EPG の取得の前後かと、キャッシュの期限が切れたかを決めるのに使う。
+	clock clock.Clock
 	// stopped は、プロセスが止まり始めたら閉じる (#1850)。nil なら閉じない。
 	stopped <-chan struct{}
 	// handoverGrace は、止まるときに、最後の持ち主だった NetworkTV を、ほかのインスタンスが引き継ぐのを待つ時間 (#1850)。
@@ -56,7 +56,7 @@ type TunerServerOptions struct {
 	// SubscriberBufferSize は、同じサービスのストリームを分け合う受け手ごとにバッファできるバイト数 (#1535)。
 	// 読むのが遅く、これを超えた受け手は切る。0 なら DefaultSubscriberBufferSize。
 	SubscriberBufferSize int
-	// Clock は、EPG の取得の前後かを決めるのに使う時計 (#1536)。nil なら OS の時計。
+	// Clock は、EPG の取得の前後か (#1536) と、キャッシュの期限が切れたかを決めるのに使う時計。nil なら OS の時計。
 	Clock clock.Clock
 	// Stopped は、プロセスが止まり始めたら閉じるチャネル (#1850)。閉じた後に閉じるストリームは、最後の持ち主でも NetworkTV をすぐには閉じず、
 	// ほかのインスタンスが加わるのを HandoverGrace だけ待つ。nil なら待たない。
@@ -76,16 +76,16 @@ func NewTunerServer(client *Client, opts *TunerServerOptions) *TunerServer {
 	for _, name := range opts.BonDrivers {
 		bonDrivers[strings.ToLower(name)] = true
 	}
-	now := time.Now
-	if opts.Clock != nil {
-		now = opts.Clock.Now
+	clk := opts.Clock
+	if clk == nil {
+		clk = new(clock.Real)
 	}
 
 	server := &TunerServer{
 		client: client, text: newTextReplacer(), bonDrivers: bonDrivers, ids: opts.NetworkTVIDs,
 		preemptionCheckInterval: positiveOr(opts.PreemptionCheckInterval, defaultPreemptionCheckInterval),
-		logos:                   &logoMap{mu: sync.Mutex{}, ids: nil, loadedAt: time.Time{}}, share: nil,
-		settings: &timerSettingsCache{mu: sync.Mutex{}, settings: nil, loadedAt: time.Time{}}, now: now,
+		logos:                   &logoMap{mu: sync.Mutex{}, ids: nil, age: nil}, share: nil,
+		settings: &timerSettingsCache{mu: sync.Mutex{}, settings: nil, loadedAt: time.Time{}}, clock: clk,
 		stopped: opts.Stopped, handoverGrace: positiveOr(opts.HandoverGrace, DefaultHandoverGrace),
 		releaseRetryInterval: positiveOr(opts.ReleaseRetryInterval, DefaultReleaseRetryInterval), streams: newOpenStreams(),
 	}

@@ -941,18 +941,18 @@ func (l *lookaheadWriter) Write(p []byte) (int, error) {
 }
 
 // fileClock は、dir のファイルシステムが今書いたファイルに付ける更新時刻を返す。
-// 更新時刻はカーネルの粗い時計で付くので、time.Now() と比較すると、直後に書いたファイルが前に書いたように見えることがある。
-// 測れなければ time.Now() を返す。
-func fileClock(dir string) time.Time {
+// 更新時刻はカーネルの粗い時計で付くので、clk の時刻と比較すると、直後に書いたファイルが前に書いたように見えることがある。
+// 測れなければ clk の時刻を返す。
+func fileClock(dir string, clk clock.Clock) time.Time {
 	file, err := os.CreateTemp(dir, ".clock-")
 	if err != nil {
-		return time.Now()
+		return clk.Now()
 	}
 	defer os.Remove(file.Name())
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return time.Now()
+		return clk.Now()
 	}
 
 	return info.ModTime()
@@ -976,7 +976,7 @@ func (v *VOD) start(ctx context.Context, s *vodSession, preset *Preset, number i
 	pos := recording.Seek(max(at-seekMargin, 0))
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	run := &vodRun{
-		start: number, startedAt: fileClock(s.dir), lastUsed: time.Time{}, replaced: false, waiters: 0, wanted: atomic.Int64{},
+		start: number, startedAt: fileClock(s.dir, v.clock), lastUsed: time.Time{}, replaced: false, waiters: 0, wanted: atomic.Int64{},
 		nextMu: sync.Mutex{}, next: number, writing: atomic.Int64{}, cancel: cancel, done: make(chan struct{}), err: nil,
 	}
 	run.wanted.Store(int64(number))

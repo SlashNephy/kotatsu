@@ -43,7 +43,7 @@ func animeLoggerOf(logger *slog.Logger) animeLogger {
 func newSyobocalClient(deps *Deps) *syobocal.Client {
 	return syobocal.NewClient(&syobocal.Options{
 		HTTPClient: netactivity.NewClient(deps.Network, netactivity.PurposeAnimeProgramSync, netactivity.ClientOptions{Transport: nil, Timeout: 0, CheckRedirect: nil}),
-		URL:        "", Interval: 0,
+		URL:        "", Interval: 0, Clock: deps.Clock,
 	})
 }
 
@@ -55,7 +55,7 @@ func newDramaMatcher(deps *Deps, logger *slog.Logger) (*drama.Matcher, error) {
 	if err != nil {
 		return nil, err
 	}
-	client := tmdb.NewClient(&tmdb.Options{HTTPClient: tmdb.NewHTTPClient(deps.Network), URL: deps.Config.TMDB.URL, Interval: 0})
+	client := tmdb.NewClient(&tmdb.Options{HTTPClient: tmdb.NewHTTPClient(deps.Network), URL: deps.Config.TMDB.URL, Interval: 0, Clock: deps.Clock})
 
 	return drama.NewMatcher(deps.DB, deps.Clock, client, tokens, logger.With(slog.String("component", "drama")), 0), nil
 }

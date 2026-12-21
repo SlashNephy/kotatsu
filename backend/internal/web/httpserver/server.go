@@ -29,6 +29,11 @@ const (
 // shutdownKey は、停止を始めたら閉じるチャネルを、リクエストの context に入れるキー。
 type shutdownKey struct{}
 
+// expiredDeadline は、必ず過ぎている期限を返す。書き込みの期限にすると、止まっている書き込みがすぐに失敗する。
+func expiredDeadline() time.Time {
+	return time.Unix(1, 0)
+}
+
 // StopOnShutdown は、サーバーが停止を始めたら、リクエストの context を取りやめ、書き込みも打ち切るミドルウェアを返す。
 // ライブ視聴や録画の配信のような、終わらないストリームを包む。包まないリクエストは、停止の間も終わるまで待つ。
 //
@@ -66,7 +71,7 @@ func StopOnShutdown(next http.Handler) http.Handler {
 			select {
 			case <-returned:
 			case <-timer.C:
-				_ = controller.SetWriteDeadline(time.Now())
+				_ = controller.SetWriteDeadline(expiredDeadline())
 			}
 		}()
 		next.ServeHTTP(w, r.WithContext(ctx))
@@ -191,7 +196,7 @@ func StopWhenRevoked(w http.ResponseWriter, r *http.Request, next http.Handler, 
 			select {
 			case <-returned:
 			case <-timer.C:
-				_ = controller.SetWriteDeadline(time.Now())
+				_ = controller.SetWriteDeadline(expiredDeadline())
 			}
 
 			return

@@ -363,7 +363,7 @@ func TestMigrateRunsMigrationWithoutStartingRoles(t *testing.T) {
 	}
 
 	opts := testOptions(slog.New(slog.DiscardHandler), roles, validEnv)
-	opts.Migrate = func(context.Context, *slog.Logger, *pgxpool.Pool) error {
+	opts.Migrate = func(context.Context, *slog.Logger, clock.Clock, *pgxpool.Pool) error {
 		migrated.Store(true)
 
 		return nil
@@ -435,7 +435,7 @@ func testOptions(logger *slog.Logger, roles []*cli.Role, lookupEnv config.Lookup
 			return nil, nil
 		},
 		CheckSchema: func(context.Context, *pgxpool.Pool) error { return nil },
-		Migrate:     func(context.Context, *slog.Logger, *pgxpool.Pool) error { return nil },
+		Migrate:     func(context.Context, *slog.Logger, clock.Clock, *pgxpool.Pool) error { return nil },
 		RunRegistry: func(ctx context.Context, _ *slog.Logger, _ *cli.Deps, _ []string, _ string) error {
 			<-ctx.Done()
 

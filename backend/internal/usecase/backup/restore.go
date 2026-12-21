@@ -21,6 +21,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/usecase/keyrebuild"
 )
 
@@ -30,6 +31,7 @@ type RestoreOptions struct {
 	// Store は、キャプチャの画像を書くデータディレクトリを持つ Store。バックアップにキャプチャがなければ、データディレクトリがなくてもよい。
 	Store  *kago.Store
 	Logger *slog.Logger
+	Clock  clock.Clock
 	// CheckSecretKey は、バックアップに入っているアプリの秘密キーを受け取る。DB を変える前に呼ぶ。誤りを返せば、戻さない。
 	CheckSecretKey func(secretKey string) error
 }
@@ -76,7 +78,7 @@ func Restore(ctx context.Context, opts *RestoreOptions, r io.Reader, identities 
 			return err
 		}
 		// 戻した行を、最新のスキーマに合わせる。正規化したカラムを埋める処理も、ここで戻した行に効く。
-		if err := database.Migrate(ctx, opts.Logger, opts.DB); err != nil {
+		if err := database.Migrate(ctx, opts.Logger, opts.Clock, opts.DB); err != nil {
 			return err
 		}
 		// 戻した行のキーも、kotatsu migrate と同じく、今のバイナリの計算に合わせる。

@@ -20,6 +20,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
 	"github.com/SlashNephy/kotatsu/internal/infra/mirakurun"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/innertoken"
 	"github.com/SlashNephy/kotatsu/internal/lib/logattr"
 	"github.com/SlashNephy/kotatsu/internal/usecase/nabe"
@@ -33,6 +34,7 @@ const streamBufferSize = 188 * 348
 type Server struct {
 	source  tunerserver.Client
 	version string
+	clock   clock.Clock
 	logger  *slog.Logger
 	router  http.Handler
 }
@@ -41,8 +43,8 @@ var _ http.Handler = new(Server)
 
 // NewServer は、source を公開する Server を返す。version は /api/version で名乗るバージョン。
 // ルートは echo で受ける (#2016)。http.ServeMux で受けていたときと同じく、崩れたパスはリダイレクトし、当たらないパスには素の 404 を返す。
-func NewServer(source tunerserver.Client, version string, logger *slog.Logger) *Server {
-	s := &Server{source: source, version: version, logger: logger, router: nil}
+func NewServer(source tunerserver.Client, clk clock.Clock, version string, logger *slog.Logger) *Server {
+	s := &Server{source: source, version: version, clock: clk, logger: logger, router: nil}
 	router := httpserver.NewRouter(logger, http.NotFoundHandler())
 	router.Pre(httpserver.CanonicalPath())
 	for path, handler := range map[string]http.HandlerFunc{
@@ -65,8 +67,8 @@ func NewServer(source tunerserver.Client, version string, logger *slog.Logger) *
 
 // NabeHandler は、source を Mirakurun 互換の API として、nabe.PathPrefix の下に公開するハンドラーを返す (#1535)。
 // token を付けたリクエストだけ受け付ける。トークンは、ルートを探す前に確認する。
-func NabeHandler(source tunerserver.Client, token *innertoken.Token, version string, logger *slog.Logger) http.Handler {
-	return token.Middleware(http.StripPrefix(strings.TrimSuffix(nabe.PathPrefix, "/"), NewServer(source, version, logger)))
+func NabeHandler(source tunerserver.Client, token *innertoken.Token, clk clock.Clock, version string, logger *slog.Logger) http.Handler {
+	return token.Middleware(http.StripPrefix(strings.TrimSuffix(nabe.PathPrefix, "/"), NewServer(source, clk, version, logger)))
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -250,7 +252,7 @@ func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return
 		}
-		data, err := mirakurun.MarshalEvent(event, time.Now())
+		data, err := mirakurun.MarshalEvent(event, s.clock.Now())
 		if err != nil {
 			return
 		}

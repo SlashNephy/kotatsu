@@ -24,6 +24,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/SlashNephy/kotatsu/internal/lib/buildinfo"
+	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 	"github.com/SlashNephy/kotatsu/internal/lib/netactivity"
 	"github.com/SlashNephy/kotatsu/internal/lib/publicnet"
 	"github.com/SlashNephy/kotatsu/internal/query"
@@ -66,6 +67,7 @@ func Path(destination string, workID int32, imageURL string) string {
 // LAN の中のサーバーへリクエストを送らせないためである。
 type Handler struct {
 	queries *query.Queries
+	clock   clock.Clock
 	logger  *slog.Logger
 	client  *http.Client
 	cache   *cache
@@ -74,10 +76,10 @@ type Handler struct {
 var _ http.Handler = new(Handler)
 
 // NewHandler は Handler を返す。
-func NewHandler(pool *pgxpool.Pool, guard *publicnet.Guard, logger *slog.Logger, recorder *netactivity.Recorder) *Handler {
+func NewHandler(pool *pgxpool.Pool, clk clock.Clock, guard *publicnet.Guard, logger *slog.Logger, recorder *netactivity.Recorder) *Handler {
 	dialer := &net.Dialer{Timeout: fetchTimeout, Control: guard.Control}
 
-	return newHandler(pool, logger, netactivity.NewClient(recorder, netactivity.PurposeAnimeImage, netactivity.ClientOptions{
+	return newHandler(pool, clk, logger, netactivity.NewClient(recorder, netactivity.PurposeAnimeImage, netactivity.ClientOptions{
 		Transport:     &http.Transport{Proxy: nil, DialContext: dialer.DialContext, ForceAttemptHTTP2: true, TLSHandshakeTimeout: fetchTimeout},
 		Timeout:       fetchTimeout,
 		CheckRedirect: checkRedirect,
@@ -97,8 +99,8 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-func newHandler(pool *pgxpool.Pool, logger *slog.Logger, client *http.Client) *Handler {
-	return &Handler{queries: query.New(pool), logger: logger, client: client, cache: newCache(maxCacheBytes)}
+func newHandler(pool *pgxpool.Pool, clk clock.Clock, logger *slog.Logger, client *http.Client) *Handler {
+	return &Handler{queries: query.New(pool), clock: clk, logger: logger, client: client, cache: newCache(maxCacheBytes)}
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -138,7 +140,7 @@ func (h *Handler) ServeFollowingAvatar(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
-	imageURL, err := h.queries.GetAnimeFollowingAvatarURL(r.Context(), principal.UserID, r.PathValue("destination"), r.PathValue("username"), time.Now().Add(-animerecord.FollowingRetention))
+	imageURL, err := h.queries.GetAnimeFollowingAvatarURL(r.Context(), principal.UserID, r.PathValue("destination"), r.PathValue("username"), h.clock.Now().Add(-animerecord.FollowingRetention))
 	h.serve(w, r, imageURL, err)
 }
 

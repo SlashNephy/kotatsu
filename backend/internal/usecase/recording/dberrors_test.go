@@ -154,7 +154,10 @@ func TestRecorderResumesWhenFinishKeepsFailing(t *testing.T) {
 			f.renameColumn(t, tt.table, tt.column, tt.column+"_renamed")
 			f.clock.Advance(plannedEnd.Add(tt.afterEnd).Sub(f.clock.Now()))
 
+			// やり直しの上限は時計で数えるので、Session が返るまで少しずつ進める。
+			stopAdvancing := f.keepAdvancing(50 * time.Millisecond)
 			err = wait(t, done)
+			stopAdvancing()
 			if tt.wantResume {
 				require.ErrorIs(t, err, recording.ErrResumeLater)
 			} else {
@@ -207,4 +210,27 @@ func TestRecorderTakesOverWithoutListingFiles(t *testing.T) {
 	require.NoError(t, wait(t, newDone))
 	got, _ := f.recording(t, reservationID)
 	assert.Equal(t, string(domain.RecordingStateCompleted), got.state)
+}
+
+// keepAdvancing は、返した関数を呼ぶまで、時計を 10 ミリ秒ごとに step だけ進める。
+func (f *fixture) keepAdvancing(step time.Duration) func() {
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		ticker := time.NewTicker(10 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				f.clock.Advance(step)
+			}
+		}
+	}()
+
+	return func() {
+		close(stop)
+		<-stopped
+	}
 }
