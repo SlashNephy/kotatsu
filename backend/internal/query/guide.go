@@ -309,16 +309,6 @@ func (q *Queries) GetPresentVideoResolution(ctx context.Context, arg GetPresentV
 	return result, nil
 }
 
-// ServiceExists は、サービスがあるかを返す。
-func (q *Queries) ServiceExists(ctx context.Context, id int64) (bool, error) {
-	result, err := sqlc.New(q.pool).ServiceExists(ctx, id)
-	if err != nil {
-		return false, err
-	}
-
-	return result, nil
-}
-
 // GetGuideView は、ユーザーの番組表ビューを 1 つ返す。なければ pgx.ErrNoRows を返す。
 func (q *Queries) GetGuideView(ctx context.Context, arg GetGuideViewParams) (domain.GuideView, error) {
 	result, err := sqlc.New(q.pool).GetGuideView(ctx, sqlc.GetGuideViewParams(arg))
