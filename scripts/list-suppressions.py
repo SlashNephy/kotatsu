@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PR で増えた lint の抑制とテストのスキップ、検査の設定の変更を一覧に出す (#2962、設計書 11.6)。
+"""PR で増えた lint の抑制とテストのスキップ、検査の設定の変更を一覧に出す (#2962、docs/testing.md)。
 
 使い方: scripts/list-suppressions.py <比較の元のコミット> [コメントの出力先]
 

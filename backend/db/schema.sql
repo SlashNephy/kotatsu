@@ -2114,7 +2114,7 @@ CREATE TABLE anime_following_watching (
   FOREIGN KEY (user_id, destination) REFERENCES anime_record_connections (user_id, destination) ON DELETE CASCADE
 );
 
--- 外部との通信の、1 時間ごとの集計 (#1369、設計書 11.6)。URL のパスやヘッダー、ユーザー、番組は持たない。
+-- 外部との通信の、1 時間ごとの集計 (#1369、設計書 11.8)。URL のパスやヘッダー、ユーザー、番組は持たない。
 CREATE TABLE network_activity (
   -- 通信した時間帯の始まり。
   hour timestamptz NOT NULL,

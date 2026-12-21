@@ -1,4 +1,4 @@
-// モックの OIDC の IdP (backend/internal/cmd/fakeidp) で、OIDC のログインを通しで確認する (#1525、設計書 9.4、9.5、11.6)。
+// モックの OIDC の IdP (backend/internal/cmd/fakeidp) で、OIDC のログインを通しで確認する (#1525、設計書 9.4、9.5、docs/testing.md)。
 // scripts/e2e-stack.sh から流す。初回セットアップの管理者 (flows.spec.ts) がいる前提なので、stack の後に流す。
 //
 // ログインのボタンからの流れはブラウザで、拒否する場面は、素の HTTP のクライアントで確認する。ログインの流れでは、

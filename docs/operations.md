@@ -318,6 +318,50 @@ Docker Composeの例は、mikanが1つの`all`の構成です。
 各プロセスは、最後の8000行をメモリにも持ち、管理者は`/admin/logs`の画面で読めます。
 OpenTelemetryのトレースを送るときは、`telemetry.otlp_endpoint`を設定してください。
 
+### 通知する条件
+
+録画の失敗のように、利用者に影響が出たことを通知するには、次の条件を監視先に設定してください。
+閾値と待つ時間は目安です。運用に合わせて変えてください。
+
+| 通知すること | PromQLの式 | 待つ時間 | 重大度 |
+| --- | --- | --- | --- |
+| 録画に失敗した | `time() - max by (reason) (kotatsu_recording_last_failure_timestamp_seconds{reason!="cancelled"}) < 600` | なし | critical |
+| EPGの全量の同期が1時間を超えて終わっていない | `time() - max(kotatsu_epg_last_full_sync_timestamp_seconds) > 3600` | 5分 | warning |
+| EPGの全量の同期が2時間を超えて終わっていない | `time() - max(kotatsu_epg_last_full_sync_timestamp_seconds) > 7200` | 5分 | critical |
+| 予約の録画を録っているmikanが、60秒を超えてDBに書き込めていない | `kotatsu_mikan_database_unreachable_seconds{kind="recording"} > 60` | なし | warning |
+| 予約の録画を録っているmikanが、240秒を超えてDBに書き込めていない | `kotatsu_mikan_database_unreachable_seconds{kind="recording"} > 240` | なし | critical |
+| 保存先プールの空き容量が、閾値を下回ったままになっている | `max by (pool) (kotatsu_storage_pool_bytes{kind="available"}) < max by (pool) (kotatsu_storage_pool_threshold_bytes)` | 15分 | warning |
+| 保存先プールの空き容量を、30分を超えて計測できていない | `max by (pool) (kotatsu_storage_pool_measurement_age_seconds) > 1800` | なし | warning |
+| 競合している予約がある | `max(kotatsu_reservations{state="conflict"}) > 0` | なし | critical |
+| 故障の状態のチューナーがある | `max(kotatsu_tuners{state="fault"}) > 0` | なし | critical |
+
+- 録画の失敗の通知は最後の失敗から10分続きます。`cancelled`は、ユーザーが取り消した録画です。
+- EPGの全量の同期は既定では30分ごとに行います。起動した直後は、まだ一度も同期していないので条件を満たします。待つ時間は、最初の同期が終わるまでの時間より長くしてください。
+- 保存先プールの閾値は管理の「保存先」の画面で決めます。閾値が0のプールは通知しません。空き容量は5分ごとに計測するので、待つ時間はそれより長くしてください。
+
+Prometheus Operatorのあるクラスターでは、Helm Chartの`metrics.prometheusRule.enabled`を`true`にすると、この条件のPrometheusRuleを作れます。
+メトリクスは`metrics.podMonitor.enabled`で読み取ります。
+Prometheusが`ruleSelector`でルールをラベルで選んでいるときは、`metrics.prometheusRule.labels`にそのラベルを足してください。
+
+```yaml
+metrics:
+  podMonitor:
+    enabled: true
+    labels:
+      release: kube-prometheus-stack
+  prometheusRule:
+    enabled: true
+    labels:
+      release: kube-prometheus-stack
+```
+
+閾値と待つ時間も`metrics.prometheusRule`の下の値で変えられます。
+
+OTLPで送る監視先に、今の時刻を返す関数（PromQLの`time()`）がないときは、録画の失敗とEPGの同期の代わりに次の条件を使ってください。
+
+- 録画の失敗は`kotatsu_recording_failures_total`の増加で判定します。`reason`が`cancelled`のものは除きます。ただし、録画中にすべてのプロセスが落ちたときの失敗は、検出できないことがあります。
+- EPGの同期は`kotatsu_epg_full_sync_age_seconds`が3600（warning）か7200（critical）を超えたかで判定します。起動してから一度も同期していない間は、この値が出ません。
+
 ## 不具合の報告
 
 1. 管理者で`/admin/logs`を開きます。直近のログと、チューナーサーバーのログが並びます。「警告とエラーだけ」と検索で、起きたときの行を確認できます。

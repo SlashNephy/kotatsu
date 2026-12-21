@@ -223,6 +223,50 @@ metrics:
     # relabelings と metricRelabelings は、Prometheus Operator の RelabelConfig の形。relabelings は、role のラベルの後に足す。
     relabelings: []
     metricRelabelings: []
+  # prometheusRule は、利用者に影響が出たことを通知する、Prometheus Operator の PrometheusRule。podMonitor と同じ理由で、既定では作らない。
+  # どの項目も、for は条件を満たしてから通知するまで待つ時間 (空なら待たない)、severity は通知に付けるラベル。
+  # warningSeconds と criticalSeconds は、severity が warning と critical の通知を出す秒数。0 なら、その severity では通知しない。
+  prometheusRule:
+    enabled: false
+    # labels は、PrometheusRule に足すラベル。Prometheus の ruleSelector に合わせる。例: {release: kube-prometheus-stack}
+    labels: {}
+    # selector は、この Kotatsu のメトリクスを選ぶ PromQL のラベルの条件。空なら namespace="<入れた先の namespace>"。
+    # 同じ namespace に 2 つ入れたときや、namespace のラベルが付かないときに変える。例: job="media/kotatsu"
+    selector: ""
+    # recordingFailed は、録画の失敗。最後の失敗から windowSeconds の間、通知を続ける。利用者が取り消した録画は除く。
+    recordingFailed:
+      windowSeconds: 600
+      for: 0m
+      severity: critical
+    # epgSyncStalled は、EPG の全量の照合 (既定では 30 分ごと) が長い間終わっていないこと。
+    # 起動した直後は、まだ一度も照合していないので条件を満たす。for は、最初の照合が終わるまでの時間より長くする。
+    epgSyncStalled:
+      warningSeconds: 3600
+      criticalSeconds: 7200
+      for: 5m
+    # databaseUnreachable は、予約の録画を録っている mikan が、DB に長い間届かないこと。
+    databaseUnreachable:
+      warningSeconds: 60
+      criticalSeconds: 240
+      for: 0m
+    # storagePoolLow は、保存先プールの空きが、管理の「保存先」の画面で決めた閾値を下回ったままのこと。
+    # 空きは 5 分ごとに計測するので、for はそれより長くする。
+    storagePoolLow:
+      for: 15m
+      severity: warning
+    # storageCheckStalled は、保存先プールの空きの計測 (5 分ごと) が thresholdSeconds の間終わっていないこと。
+    storageCheckStalled:
+      thresholdSeconds: 1800
+      for: 0m
+      severity: warning
+    # reservationConflict は、競合している予約があること。
+    reservationConflict:
+      for: 0m
+      severity: critical
+    # tunerFault は、故障の状態のチューナーがあること。
+    tunerFault:
+      for: 0m
+      severity: critical
   # otlp は、メトリクスを OTLP で送る設定 (KOTATSU_TELEMETRY_OTLP_METRICS_*)。endpoint が空なら送らない。
   # 空の項目は渡さず、Kotatsu の既定値 (protocol は grpc、intervalSeconds は 60) を使う。
   # DB から読む値は、neko のリースを持つ Pod だけが送り、Pod の ID を付けない。ほかの値は、各 Pod が Pod の ID とロールを付けて送る。
