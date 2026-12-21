@@ -1,6 +1,6 @@
 name: CI
 
-# PR と main への push で走るものを、この workflow にまとめる (#1939、設計書 11.6)。
+# PR と main への push で走るものを、この workflow にまとめる (#1939、docs/testing.md)。
 # テスト、lint、生成物の確認、E2E、イメージ (image.yml)、CodeQL、依存の脆弱性、マニフェストの設定、スクリーンショットを確認する。
 # 走らせるかどうかは changes のジョブで決め、workflow の paths では絞らない。必須のチェックは、結果をまとめる ci のジョブだけにする。
 # 定期の検査 (公開済みのイメージ、毎日の依存とマニフェスト、毎週の CodeQL) は scan.yml、リリースは release.yml が動かす。
@@ -416,7 +416,7 @@ jobs:
         working-directory: frontend
       - run: mise run //frontend:e2e
 
-  # モックのチューナーサーバーと Kotatsu を立てて、主な流れを E2E で確認する (#508、設計書 11.6)。
+  # モックのチューナーサーバーと Kotatsu を立てて、主な流れを E2E で確認する (#508、docs/testing.md)。
   # 画面と Go のどちらが変わっても流す。web のジョブと並べて走らせ、CI の待ち時間を延ばさない。
   e2e-stack:
     needs: changes
@@ -458,7 +458,7 @@ jobs:
           path: frontend/test-results/
           retention-days: 7
 
-  # 録画中に mikan を入れ替える場面を、neko と複数の mikan を別のプロセスで立てて確認する (#2195、設計書 11.6)。
+  # 録画中に mikan を入れ替える場面を、neko と複数の mikan を別のプロセスで立てて確認する (#2195、docs/testing.md)。
   # 画面は使わないので、Go が変わったときだけ流す。
   e2e-recording:
     needs: changes
@@ -519,7 +519,7 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
-  # 配布するアーカイブを Windows と macOS のランナーで開き、バイナリが起動して、画面と埋め込んだファイルを返すことを確認する (#1523、設計書 11.6)。
+  # 配布するアーカイブを Windows と macOS のランナーで開き、バイナリが起動して、画面と埋め込んだファイルを返すことを確認する (#1523、docs/testing.md)。
   # macOS のランナーは混むと長く待たされ、空きがないと取り消されるので、まとめの ci の needs に入れず、PR を止めない。
   # 失敗したら、その OS で壊れたということなので、見て直す。
   # macOS では、Go を変えたときに、DB を使わないテスト (test-os と同じもの) もこのジョブで流す (#1691)。
@@ -737,7 +737,7 @@ jobs:
           install_args: aqua:stackrox/kube-linter
       - run: kube-linter lint deploy/kubernetes/all.yaml deploy/kubernetes/split.yaml
 
-  # README のスクリーンショット (docs/screenshots) を、静的なデモから撮り直す (#621、設計書 11.6)。
+  # README のスクリーンショット (docs/screenshots) を、静的なデモから撮り直す (#621、docs/testing.md)。
   # PR では、撮れることだけを確認し、撮った画像を artifact に置く。
   # 撮影は docs/screenshots と比較し、許容差を超えて変わった画像だけを書き換える (frontend/playwright.screenshots.config.ts)。
   # main への push では、docs/screenshots と差があれば、bot が画像を差し替える PR を作り (あれば更新し)、auto-merge を有効にする。

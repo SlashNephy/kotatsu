@@ -1,4 +1,4 @@
-// モックのチューナーサーバーと Kotatsu を立てて、主な流れを順に確認する (#508、設計書 11.6)。scripts/e2e-stack.sh から流す。
+// モックのチューナーサーバーと Kotatsu を立てて、主な流れを順に確認する (#508、docs/testing.md)。scripts/e2e-stack.sh から流す。
 // 初回セットアップで作った管理者でログインしたまま、1 つのページで順に進める。
 import { devices, expect, test, type Page } from '@playwright/test';
 
