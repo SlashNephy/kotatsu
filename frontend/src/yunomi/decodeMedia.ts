@@ -99,6 +99,8 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
   private animationView: Window | null = null;
   private disposed = false;
   private lastTimeupdate = 0;
+  // lastSync は、最後に時計を worker へ送った時刻。
+  private lastSync = 0;
   // stopped は、止めたときに読み込みも止めたか。再開したら、放送の今から読み直す。
   private stopped = false;
   private readonly resume: () => boolean;
@@ -396,6 +398,7 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
     switch (message.type) {
       case 'origin':
         this.origin = message.pts;
+        this.becomeReady();
         break;
       case 'picture':
         this.width = message.width;
@@ -464,6 +467,7 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
     if (!this.audioBuffered) {
       return;
     }
+    this.loadHidden();
     if (!this.loaded && this.visible !== false && this.frameWait !== 'gaveUp') {
       this.frameWait ??= {
         timer: setTimeout(() => {
@@ -487,6 +491,19 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
     if (!this.stateValue.paused) {
       this.startAudio();
     }
+  }
+
+  // loadHidden は、見えていない間に読み始めたとき、最初のフレームの代わりに、音が貯まって起点が決まったところで loadeddata を送る。
+  // 送らないと、呼んだ側が位置を数え始められず、終わりまで再生しても、途中で切れたとみなして読み直す。
+  // 続けて timeupdate を送り、鳴らし始める前の時刻を、位置の基準にさせる。
+  private loadHidden(): void {
+    if (this.visible !== false || this.loaded || this.origin === null) {
+      return;
+    }
+    this.loaded = true;
+    this.stateValue.readyState = Math.max(this.stateValue.readyState, readyStates.currentData);
+    this.fire('loadeddata');
+    this.fire('timeupdate');
   }
 
   // clearFrameWait は、最初のフレームを待つのをやめる。
@@ -656,33 +673,40 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
       this.animationView = null;
       // 別のウィンドウの requestAnimationFrame の時刻は、そのウィンドウの timeOrigin から数える。worker と同じ、このウィンドウの物差しに直す。
       const time = frameTime + view.performance.timeOrigin - performance.timeOrigin;
-      const stamp = this.context.getOutputTimestamp();
-      // 動き出した直後は、まだ鳴らした位置がなく、0 を返すブラウザがある。そのときは時計を送らない。
-      const stamped =
-        stamp.contextTime !== undefined &&
-        stamp.contextTime > 0 &&
-        stamp.performanceTime !== undefined &&
-        stamp.performanceTime > 0;
-      const pts = stamped ? this.timeline.ptsAt(stamp.contextTime!) : null;
-      if (pts !== null && !this.stateValue.paused) {
-        this.worker.postMessage({
-          type: 'clock',
-          load: this.load,
-          pts,
-          perf: stamp.performanceTime!,
-          rate: this.timeline.rateAt(stamp.contextTime!),
-          finished: this.timeline.finishedAt(stamp.contextTime!),
-        } satisfies ToDecodeWorker);
-      }
+      this.syncClock();
       this.worker.postMessage({ type: 'vsync', time } satisfies ToDecodeWorker);
-      if (!this.stateValue.paused && time - this.lastTimeupdate >= timeupdateInterval) {
-        this.lastTimeupdate = time;
-        this.fire('timeupdate');
-      }
       this.loop();
     };
     this.animation = view.requestAnimationFrame(tick);
     this.animationView = view;
+  }
+
+  // syncClock は、いま耳に届いている音の PTS を worker へ送り、間隔が空いていれば timeupdate を送る。
+  private syncClock(): void {
+    const now = performance.now();
+    this.lastSync = now;
+    const stamp = this.context.getOutputTimestamp();
+    // 動き出した直後は、まだ鳴らした位置がなく、0 を返すブラウザがある。そのときは時計を送らない。
+    const stamped =
+      stamp.contextTime !== undefined &&
+      stamp.contextTime > 0 &&
+      stamp.performanceTime !== undefined &&
+      stamp.performanceTime > 0;
+    const pts = stamped ? this.timeline.ptsAt(stamp.contextTime!) : null;
+    if (pts !== null && !this.stateValue.paused) {
+      this.worker.postMessage({
+        type: 'clock',
+        load: this.load,
+        pts,
+        perf: stamp.performanceTime!,
+        rate: this.timeline.rateAt(stamp.contextTime!),
+        finished: this.timeline.finishedAt(stamp.contextTime!),
+      } satisfies ToDecodeWorker);
+    }
+    if (!this.stateValue.paused && now - this.lastTimeupdate >= timeupdateInterval) {
+      this.lastTimeupdate = now;
+      this.fire('timeupdate');
+    }
   }
 
   // cancelLoop は、予約したウィンドウで requestAnimationFrame を取り消す。
@@ -723,7 +747,14 @@ export class DecodeMedia extends EventTarget implements PlayerMedia {
       }
     };
     check();
-    this.visibilityTimer = setInterval(check, visibilityInterval);
+    this.visibilityTimer = setInterval(() => {
+      check();
+      // 見えていない間は requestAnimationFrame が走らないので、代わりにここで時計を送り、再生の位置を進める。
+      // タイマーは少し早く来ることがあるので、間隔の半分より空いていれば送る。
+      if (performance.now() - this.lastSync >= visibilityInterval / 2) {
+        this.syncClock();
+      }
+    }, visibilityInterval);
   }
 
   // fire は、<video> と同じく、イベントをタスクとして送る (呼んだ処理の中では送らない)。

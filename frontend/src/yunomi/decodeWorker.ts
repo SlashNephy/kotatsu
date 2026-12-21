@@ -151,6 +151,8 @@ type Loading = {
   audioStart: number | null;
   // lastVideoPts は、最後に届いた映像の PES の PTS。時刻を持たない文字スーパーの時刻に使う。
   lastVideoPts: number | null;
+  // firstVideoPts は、最初の I フレームの PTS。時計が動く前に、どれだけ先まで読んだかを数える起点にする。
+  firstVideoPts: number | null;
   // nextPts は、PTS のないフレームに当てる時刻。
   nextPts: number | null;
   telecine: Telecine;
@@ -238,6 +240,9 @@ const shownWindow = 5;
 const decodeTimes: number[] = [];
 const judge = new DecodeJudge();
 let statsTimer: ReturnType<typeof setInterval> | null = null;
+// supplyInterval は、画面の書き換えを待たずに、音を渡して続きを読ませる間隔 (ミリ秒)。先に渡しておく音 (audioAhead) より短くする。
+const supplyInterval = 250;
+let supplyTimer: ReturnType<typeof setInterval> | null = null;
 
 // primeTicks は、音を渡し直すときに、デコーダを慣らすために手前からデコードし直す量 (PTS の単位)。AAC の 1 フレーム
 // (48kHz で約 21ms) より長くする。
@@ -294,12 +299,16 @@ self.onmessage = (event: MessageEvent<ToDecodeWorker>) => {
         // 映せず、映し終えたことも分からないので、ended を送れない。
         if (message.finished && loading.eof && audioFed(loading)) {
           clock.continuePast(message.pts, message.perf, playbackRate);
+          // 見えていない間は映像を映さないので、音を鳴らし終えたら終わりとする。
+          if (!visible) {
+            sendEnded(loading);
+          }
         } else {
           clock.observe(message.pts, message.perf, message.rate);
         }
         // 時計が動き出したときは、映す時刻が飛ぶ。追いつくまでの間は、間に合っているかを数えない。
         // 合わせ直したときは数える。間に合わない端末では、音が途切れて合わせ直しが続き、数えないままになるため。
-        if (started) {
+        if (started && visible) {
           judge.resume(performance.now());
         }
       }
@@ -417,6 +426,7 @@ function load(load: number, url: string, serviceId: number | null): void {
     audioPid: null,
     audioStart: null,
     lastVideoPts: null,
+    firstVideoPts: null,
     demuxer: new TsDemuxer({
       serviceId,
       onProgram: (program) => {
@@ -447,10 +457,14 @@ function load(load: number, url: string, serviceId: number | null): void {
   };
   loading = current;
   judge.start(performance.now());
+  if (!visible) {
+    judge.hide();
+  }
   statsTimer = setInterval(() => {
     sendStats(current);
     judgeTick(current);
   }, 1_000);
+  supplyTimer = setInterval(() => supply(current), supplyInterval);
   void read(current, url);
 }
 
@@ -458,6 +472,10 @@ function stop(): void {
   if (statsTimer !== null) {
     clearInterval(statsTimer);
     statsTimer = null;
+  }
+  if (supplyTimer !== null) {
+    clearInterval(supplyTimer);
+    supplyTimer = null;
   }
   if (loading !== null) {
     loading.abort.abort();
@@ -521,12 +539,8 @@ async function read(current: Loading, url: string): Promise<void> {
       postReceived(current);
     }
     current.demuxer.flush();
-    // 読み終えたら、読んだ分を映し終えたときに ended を送る (onVsync)。見えていない間は映さないので、すぐ送る。
+    // 読み終えたら、読んだ分を映し終えたとき (onVsync) か、見えていない間は音を鳴らし終えたときに ended を送る。
     current.eof = true;
-    if (!visible && loading === current) {
-      current.endedSent = true;
-      post({ type: 'ended', load: current.load });
-    }
   } catch (error) {
     if (!current.abort.signal.aborted) {
       post({ type: 'error', load: current.load, message: errorMessage(error) });
@@ -534,10 +548,38 @@ async function read(current: Loading, url: string): Promise<void> {
   }
 }
 
+// sendEnded は、終わりまで再生したことを 1 度だけ通知する。
+function sendEnded(current: Loading): void {
+  if (!current.endedSent) {
+    current.endedSent = true;
+    post({ type: 'ended', load: current.load });
+  }
+}
+
+// supply は、音を先読みの分まで渡し、先読みが減っていれば続きを読ませる。見えていない間は画面の書き換え (onVsync) が
+// 来ないので、これだけが再生を続けさせる。
+function supply(current: Loading): void {
+  if (loading !== current) {
+    return;
+  }
+  feedAudio(current, clock.at(mainNow()));
+  if (current.drained !== null && readAheadOf(current) <= params.readAhead) {
+    wakeReader(current);
+  }
+}
+
+// setOrigin は、画面の時刻 0 に当たる PTS を決めて通知する。
+function setOrigin(current: Loading, pts: number): void {
+  if (current.origin === null) {
+    current.origin = pts;
+    post({ type: 'origin', load: current.load, pts });
+  }
+}
+
 // readAheadOf は、映している位置より先に読んである映像の長さ (PTS の単位)。時計が動く前は、最初の映像から数える。
 function readAheadOf(current: Loading): number {
   const newest = current.video.at(-1)?.pts ?? null;
-  const now = clock.at(mainNow()) ?? current.video[0]?.pts ?? null;
+  const now = clock.at(mainNow()) ?? current.firstVideoPts;
 
   return newest === null || now === null ? 0 : newest - now;
 }
@@ -564,6 +606,11 @@ function onPes(current: Loading, pes: TsPes): void {
       }
       if (pts !== null) {
         current.lastVideoPts = pts;
+        current.firstVideoPts ??= pts;
+        // 見えていない間はデコードしないので、最初の I フレームの時刻を起点にする。起点がないと、再生の位置を数えられない。
+        if (!visible) {
+          setOrigin(current, current.firstVideoPts);
+        }
       }
       judge.onVideo(performance.now());
       current.video.push({ pts, data: pes.data, keyframe });
@@ -718,16 +765,28 @@ function postAudioTracks(current: Loading): void {
   });
 }
 
-// trimVideo は、デコードしていない映像が上限を超えたら、古い GOP から破棄する。見えていない間は、最新の GOP だけを残す。
+// resumeKeyframe は、見えたときにデコードし直す I フレームの、待っている映像の中での番号を返す。今の位置より前で最も新しい
+// I フレームにする。録画は位置より先まで読んであるので、最新の I フレームから映すと、その時刻まで映像が止まる。
+// 今の位置より前になければ最初の I フレーム、1 つもなければ -1。
+function resumeKeyframe(current: Loading): number {
+  const now = clock.at(mainNow());
+  const latest =
+    now === null
+      ? -1
+      : current.video.findLastIndex(
+          (item) => item.keyframe && (item.pts === null || item.pts <= now),
+        );
+
+  return latest >= 0 ? latest : current.video.findIndex((item) => item.keyframe);
+}
+
+// trimVideo は、デコードしていない映像が上限を超えたら、古い GOP から破棄する。見えていない間は、今の位置の GOP より前も破棄する。
 function trimVideo(current: Loading): void {
   if (!visible) {
-    // 時刻を見ずに、最新の I フレームより前を破棄する (PTS のない PES があってもバッファし続けない)。
-    const keyframe = current.video.findLastIndex((item) => item.keyframe);
+    const keyframe = resumeKeyframe(current);
     if (keyframe > 0) {
       current.video.splice(0, keyframe);
     }
-
-    return;
   }
   const newest = current.video.at(-1)?.pts ?? null;
   const limit = params.maxCompressed;
@@ -836,10 +895,7 @@ function receivePictures(current: Loading): void {
       heap,
       luma: planes[0],
     })) {
-      if (current.origin === null) {
-        current.origin = item.pts;
-        post({ type: 'origin', load: current.load, pts: item.pts });
-      }
+      setOrigin(current, item.pts);
       if (!current.presented && clock.at(mainNow()) === null) {
         // 時計が動く前 (音を貯めている間) は、最初のフレームを出して待つ。
         present(current, item.pts);
@@ -1135,10 +1191,7 @@ function onVsync(time: number): void {
   // 配信を読み終えていれば、映し終えたので ended を送る。
   if (current.video.length === 0 && (engine.queue.newest ?? -Infinity) + hold < target) {
     if (current.eof) {
-      if (!current.endedSent) {
-        current.endedSent = true;
-        post({ type: 'ended', load: current.load });
-      }
+      sendEnded(current);
 
       return;
     }
@@ -1383,13 +1436,16 @@ function setVisible(next: boolean): void {
     current.shownUntil = null;
     clearQueue(engine);
     trimVideo(current);
+    if (current.firstVideoPts !== null) {
+      setOrigin(current, current.firstVideoPts);
+    }
 
     return;
   }
-  // 見えたら、最新の I フレームからデコードし直す。再生の情報には、飛び直しとして数える。
+  // 見えたら、今の位置の I フレームからデコードし直す。再生の情報には、飛び直しとして数える。
   current.lag.jumps += 1;
   engine.video.reset();
-  const keyframe = current.video.findLastIndex((item) => item.keyframe);
+  const keyframe = resumeKeyframe(current);
   if (keyframe > 0) {
     current.video.splice(0, keyframe);
   } else if (keyframe < 0) {

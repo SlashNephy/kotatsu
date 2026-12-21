@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import type { FromDecodeWorker } from './decodeProtocol';
+import type { FromDecodeWorker, ToDecodeWorker } from './decodeProtocol';
 
 // FakeAudioContext は、jsdom にない AudioContext の代わり。DecodeMedia が作るときと、鳴らし始める前に使うものだけを持つ。
+// outputTime は、鳴らした位置 (秒)。0 なら、まだ鳴らしていない。
+let outputTime = 0;
 class FakeAudioContext extends EventTarget {
   readonly state = 'running';
   readonly currentTime = 0;
@@ -11,13 +13,22 @@ class FakeAudioContext extends EventTarget {
     return { gain: { value: 1 }, connect: () => {}, disconnect: () => {} };
   }
   getOutputTimestamp() {
-    return { contextTime: 0, performanceTime: 0 };
+    return { contextTime: outputTime, performanceTime: outputTime * 1_000 };
+  }
+  createBuffer() {
+    return { copyToChannel: () => {} };
+  }
+  createBufferSource() {
+    return { connect: () => {}, disconnect: () => {}, start: () => {}, stop: () => {} };
   }
 }
 
-// FakeWorker は、worker の代わり。送ったメッセージは破棄し、届けるメッセージは deliver で流す。
+// FakeWorker は、worker の代わり。送ったメッセージの種類を sent に記録し、届けるメッセージは deliver で流す。
 class FakeWorker extends EventTarget {
-  postMessage() {}
+  readonly sent: string[] = [];
+  postMessage(message: ToDecodeWorker) {
+    this.sent.push(message.type);
+  }
   deliver(data: FromDecodeWorker) {
     this.dispatchEvent(new MessageEvent('message', { data }));
   }
@@ -28,6 +39,7 @@ const sampleRate = 48_000;
 const startSamples = 0.3 * sampleRate;
 
 beforeEach(() => {
+  outputTime = 0;
   vi.useFakeTimers();
   vi.stubGlobal('AudioContext', FakeAudioContext);
   vi.stubGlobal('requestAnimationFrame', () => 0);
@@ -55,6 +67,7 @@ async function open() {
   }
   media.open('https://example.test/stream', null);
   const presented = () => worker.deliver({ type: 'presented', load: media.currentLoad });
+  const origin = () => worker.deliver({ type: 'origin', load: media.currentLoad, pts: 0 });
   // audio は、鳴らし始めの量 (0.3 秒) の音を届ける。
   const audio = () =>
     worker.deliver({
@@ -67,7 +80,7 @@ async function open() {
       right: new Float32Array(startSamples),
     });
 
-  return { media, events, presented, audio };
+  return { media, worker, events, presented, origin, audio };
 }
 
 describe('DecodeMedia の鳴らし始め', () => {
@@ -153,6 +166,46 @@ describe('DecodeMedia の鳴らし始め', () => {
     await vi.advanceTimersByTimeAsync(1);
 
     expect(events).toEqual(['canplay']);
+    media.dispose();
+  });
+
+  // 見えていない間はフレームを映さないので、送らないと、呼んだ側が位置を数え始められず、終わりで「途中で切れた」とみなす。
+  test.each([
+    { name: '起点が先に届く', order: ['origin', 'audio'] as const },
+    { name: '音が先に貯まる', order: ['audio', 'origin'] as const },
+  ])(
+    'ページが見えていなければ、フレームを映さなくても loadeddata を送る ($name)',
+    async ({ order }) => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      const opened = await open();
+
+      for (const step of order) {
+        opened[step]();
+      }
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(opened.events.toSorted()).toEqual(['canplay', 'loadeddata']);
+      opened.media.dispose();
+    },
+  );
+
+  test('画面の書き換えが来なくても、時計を送り、再生の位置を進める', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const { media, worker, origin, audio } = await open();
+    await media.play();
+    origin();
+    audio();
+    // 読み始めたときに送る timeupdate を済ませ、その後の分だけを記録する。
+    await vi.advanceTimersByTimeAsync(1);
+    const positions: number[] = [];
+    media.addEventListener('timeupdate', () => positions.push(media.currentTime));
+
+    // 鳴らし始めは 0.1 秒後なので、0.2 秒まで鳴らした時点の位置は 0.1 秒。
+    outputTime = 0.2;
+    await vi.advanceTimersByTimeAsync(1_001);
+
+    expect(worker.sent).toContain('clock');
+    expect(positions.at(-1)).toBeCloseTo(0.1);
     media.dispose();
   });
 
