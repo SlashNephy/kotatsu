@@ -1,6 +1,7 @@
 package rule
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -124,6 +125,40 @@ func TestDropDuplicateTitles(t *testing.T) {
 			assert.Empty(t, matched)
 		})
 	}
+}
+
+// TestDropDuplicateTitlesChecksEveryProgram は、外さない番組や、ほかのルールが残る番組が混ざっていても、残りの番組も確認することを確認する。
+// 番組を確認する順は毎回変わるので、途中で打ち切る誤りを見つけられるよう、番組を多くする。
+func TestDropDuplicateTitlesChecksEveryProgram(t *testing.T) {
+	t.Parallel()
+
+	const count = 30
+	now := slotBase()
+	programs := []decisionProgram{}
+	titleKeys, lastRecorded := map[programKey]string{}, map[historyKey]time.Time{}
+	want := map[programKey][]string{}
+	add := func(serviceID, eventID int64, recorded bool, rules, remaining []string) {
+		key := programKey{serviceID: serviceID, eventID: eventID}
+		title := fmt.Sprintf("番組 %d-%d", serviceID, eventID)
+		programs = append(programs, decisionProgram{key: key, row: matchableProgram{Name: title}, rules: rules})
+		titleKeys[key] = title
+		if recorded {
+			lastRecorded[historyKey{titleKey: title, serviceID: serviceID}] = now.Add(-time.Hour)
+		}
+		if remaining != nil {
+			want[key] = remaining
+		}
+	}
+	for i := range int64(count) {
+		add(1, i, false, []string{ruleAvoid}, []string{ruleAvoid})
+		add(2, i, true, []string{ruleAvoid, rulePlain}, []string{rulePlain})
+		add(3, i, true, []string{ruleAvoid}, nil)
+	}
+
+	matched, skipped := matchedOf(programs), map[programKey]*skippedProgram{}
+	dropDuplicateTitles(now, matched, titleKeys, lastRecorded, skipped)
+	assert.Equal(t, want, remainingRules(matched))
+	assert.Len(t, skipped, count)
 }
 
 // TestDropBundledBroadcasts は、同じ回をまとめて外した放送から、まとめるルールだけを外し、理由を分けて残すことを確認する (#1498)。
