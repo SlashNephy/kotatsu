@@ -793,16 +793,20 @@ func (r *Recorder) finishBare(
 	now, staleBefore time.Time,
 ) error {
 	return r.untilDatabase(ctx, logger, "finish the recording with its state only", func(ctx context.Context) error {
-		state, reason, detail, err := r.bareState(ctx, logger, recording.ID, result, disconnected, now, staleBefore)
-		if err != nil {
-			return err
+		// 落ちた mikan が残した書きかけのセグメントを閉じる。閉じられなくても、状態の記録は止めない。
+		if err := r.closeStaleFiles(ctx, recording.ID, staleBefore); err != nil {
+			logger.WarnContext(ctx, "failed to close the abandoned recording files", slog.Any("error", err))
 		}
 		stopped, err := r.stopRequested(ctx, assignment, end)
 		if err != nil {
 			return err
 		}
-		if stopped {
-			state, reason, detail = domain.RecordingStateStopped, "", ""
+		state, reason, detail := domain.RecordingStateStopped, domain.RecordingFailureReason(""), ""
+		if !stopped {
+			state, reason, detail, err = r.bareState(ctx, recording.ID, result, disconnected, now)
+			if err != nil {
+				return err
+			}
 		}
 		err = r.finishBareOnce(ctx, assignment, recording.ID, state, reason, detail, now)
 		if errors.Is(err, errSuperseded) {
@@ -818,12 +822,8 @@ func (r *Recorder) finishBare(
 
 // bareState は、finishBare で終える録画の状態と、失敗にするときの理由とエラーの本文を返す。
 func (r *Recorder) bareState(
-	ctx context.Context, logger *slog.Logger, recordingID uuid.UUID, result *sessionResult, disconnected bool, now, staleBefore time.Time,
+	ctx context.Context, recordingID uuid.UUID, result *sessionResult, disconnected bool, now time.Time,
 ) (domain.RecordingState, domain.RecordingFailureReason, string, error) {
-	// 落ちた mikan が残した書きかけのセグメントを閉じる。閉じられなくても、状態の記録は止めない。
-	if err := r.closeStaleFiles(ctx, recordingID, staleBefore); err != nil {
-		logger.WarnContext(ctx, "failed to close the abandoned recording files", slog.Any("error", err))
-	}
 	q := sqlc.New(r.pool)
 	files, err := q.ListRecordingFiles(ctx, recordingID)
 	if err != nil {
@@ -2150,7 +2150,8 @@ func (r *Recorder) start(
 		if _, err := notify.Publish(ctx, tx, r.clock, notify.RecordingsChannel); err != nil {
 			return err
 		}
-		if deferStarted {
+		// 記録するまでに予約を消されていれば、届ける相手が分からず、中止した録画なので、開始を通知しない。
+		if deferStarted || recording.ReservationID == nil {
 			return nil
 		}
 
@@ -2219,8 +2220,9 @@ func (r *Recorder) closeAndCount(ctx context.Context, assignment *Assignment, re
 // DB が予定の終わりをまたいで止まり、戻った直後にこの mikan が割り振りを取ると、録り終えた前の mikan は録画を完了にできない
 // (世代番号が進んでいるので)。前の mikan が、DB に届かずに持っていた記録を書く間、少し待ってから終える。
 // 落ちた mikan の代わりなら、録れなかった終わりの部分は、途切れた区間になる。
+// 前の mikan が録っている間に予約を無効にされていれば、予定の終わりを待たずに、中止として終える (設計書 5.5)。
 func (r *Recorder) finishLeftOver(ctx context.Context, assignment *Assignment, reservation *sqlc.GetReservationForRecordingRow) error {
-	if !reservation.Enabled || reservation.PlannedStartAt == nil || reservation.PlannedEndAt == nil || r.clock.Now().Before(*reservation.PlannedEndAt) {
+	if reservation.Enabled && (reservation.PlannedStartAt == nil || reservation.PlannedEndAt == nil || r.clock.Now().Before(*reservation.PlannedEndAt)) {
 		return nil
 	}
 	recording, err := sqlc.New(r.pool).GetRecordingInProgressByReservation(ctx, &reservation.ID)
@@ -2231,7 +2233,7 @@ func (r *Recorder) finishLeftOver(ctx context.Context, assignment *Assignment, r
 		return fmt.Errorf("failed to get the recording in progress: %w", err)
 	}
 	logger := r.logger.With(slog.String("reservation_id", reservation.ID.String()), slog.String("recording_id", recording.ID.String()))
-	logger.InfoContext(ctx, "finishing the recording left in progress after the planned end")
+	logger.InfoContext(ctx, "finishing the recording left in progress", slog.Bool("stopped", !reservation.Enabled))
 	timer := time.NewTimer(leftOverGrace * r.opts.RetryInterval)
 	select {
 	case <-ctx.Done():
@@ -2240,11 +2242,17 @@ func (r *Recorder) finishLeftOver(ctx context.Context, assignment *Assignment, r
 		return context.Cause(ctx)
 	case <-timer.C:
 	}
+	end, finishedAt := endPlanned, reservation.PlannedEndAt
+	if !reservation.Enabled {
+		// 無効にした予約は、割り当てを消されて、予定の時刻がないことがある。中止した時刻は分からないので、今と番組の終わりの早いほうにする。
+		end, finishedAt = endStopped, new(minTime(r.clock.Now(), recording.EndAt))
+		reservation.PlannedStartAt, reservation.PlannedEndAt = &recording.StartAt, &recording.EndAt
+	}
 	tracker := newEndTracker(r, &recording, reservation, 0, 0)
 	tracker.pending.recording = &recording
 	tracker.leftOver = true
 
-	return r.finish(ctx, logger, assignment, &recording, endPlanned, &sessionResult{lastFailure: "", lastError: ""}, true, *reservation.PlannedEndAt, tracker)
+	return r.finish(ctx, logger, assignment, &recording, end, &sessionResult{lastFailure: "", lastError: ""}, end == endPlanned, *finishedAt, tracker)
 }
 
 // startOrDefer は、録画を始めたことを記録し、新しく始めたかどうか (inserted) も返す。DB に届かなければ、仮の録画を返し、

@@ -11,6 +11,7 @@ ALTER TABLE "recordings" DROP CONSTRAINT "recordings_state_check", ADD CONSTRAIN
 UPDATE "recordings" SET "state" = 'failed', "failure_reason" = 'cancelled' WHERE "state" = 'stopped';
 DELETE FROM "notification_events" WHERE "kind" = 'recording_stopped';
 DELETE FROM "notification_preferences" WHERE "kind" = 'recording_stopped';
+UPDATE "webhooks" SET "kinds" = array_remove("kinds", 'recording_stopped') WHERE 'recording_stopped' = ANY("kinds");
 -- reverse: modify "recordings" table
 ALTER TABLE "recordings" DROP CONSTRAINT "recordings_state_check", ADD CONSTRAINT "recordings_state_check" CHECK (state = ANY (ARRAY['recording'::text, 'completed'::text, 'completed_with_errors'::text, 'partial'::text, 'failed'::text]));
 -- reverse: modify "notification_preferences" table

@@ -206,6 +206,43 @@ func TestRecorderKeepsFileWhenStoppedBeforeSaving(t *testing.T) {
 	var recordingID uuid.UUID
 	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT id FROM recordings").Scan(&recordingID))
 	f.assertStopped(t, dir, recordingID, 1)
+	// 予約がないので届ける相手が分からない。開始を通知すると、全員に届く。
+	for _, e := range f.events(t) {
+		assert.NotEqual(t, string(domain.NotificationKindRecordingStarted), e.Kind)
+	}
+}
+
+// TestRecorderStopsRecordingLeftByCrashedMikan は、録っていた mikan が落ちて、予約を無効にされた後に割り振りを取った mikan が、
+// 予定の終わりを待たずに、残った書きかけのファイルを閉じて中止にすることを確認する。
+func TestRecorderStopsRecordingLeftByCrashedMikan(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	reservationID := f.reserve(t, 0)
+	f.insertRecording(t.Context(), t, reservationID)
+	recordingID := f.recordingIDOf(t, reservationID)
+	start, end := programStart(), programStart().Add(30*time.Minute)
+	_, err := f.pool.Exec(t.Context(), `UPDATE recordings SET state = 'recording', recorded_until = NULL, recorded_from = $2, start_at = $2, end_at = $3
+		WHERE id = $1`, recordingID, start, end)
+	require.NoError(t, err)
+	recorder, dir := f.newRecorder(t, f.tuner, nil)
+	lastWrite := start.Add(5 * time.Minute)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "left.m2ts.part"), make([]byte, 5000), 0o600))
+	require.NoError(t, os.Chtimes(filepath.Join(dir, "left.m2ts.part"), lastWrite, lastWrite))
+	_, err = f.pool.Exec(t.Context(), `INSERT INTO recording_files (id, recording_id, kind, pool_id, path, size, started_at, ended_at, created_at)
+		VALUES ($1, $2, 'segment', $3, 'left.m2ts.part', 188, $4, NULL, $4)`, id.New(), recordingID, poolID, start)
+	require.NoError(t, err)
+	stoppings()[1].stop(t, f, reservationID)
+	takenAt := start.Add(6 * time.Minute)
+	f.clock.Advance(takenAt.Sub(f.clock.Now()))
+
+	_, done := f.session(t, recorder, reservationID)
+	require.NoError(t, wait(t, done))
+
+	f.assertStopped(t, dir, recordingID, 1)
+	var until time.Time
+	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT recorded_until FROM recordings WHERE id = $1", recordingID).Scan(&until))
+	assert.True(t, until.Equal(takenAt), "recorded until %s", until)
 }
 
 // TestSchedulerStopsStuckRecordings は、録画していた mikan がいなくなったまま、予約を消したか無効にした録画を、
