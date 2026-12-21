@@ -25,7 +25,7 @@ const trialsPerProgram = 5
 func textFragments() []string {
 	return []string{
 		"猫", "島", "の", "か", "\u3099", "ｶ", "ﾞ",
-		"a", "A", "ａ", "Ａ", "k", "K", "\u212A", "s", "S", "ſ", "σ", "ς", "Σ", "ß", "ẞ", "к", "ᲀ",
+		"a", "A", "ａ", "Ａ", "k", "K", "\u212A", "s", "S", "ſ", "σ", "ς", "Σ", "ß", "ẞ", "в", "ᲀ",
 		"1", "１", "#", " ", "　", "\n", "~", "～", "〜", "-", "－", "—", "ー",
 		"🈟", "[新]", "［新］", "【再】", "(字)",
 	}
@@ -61,7 +61,7 @@ func drawKeywordText(t *rapid.T, label string, p *match.Program) string {
 	return part
 }
 
-// drawPattern は、番組 p に当たることのある正規表現を、depth 段までの入れ子で組み立てる。
+// drawPattern は、番組 p に当たることのある正規表現を組み立てる。入れ子の深さは depth までにする。
 func drawPattern(t *rapid.T, p *match.Program, depth int) string {
 	// quoted は、文字どおりの文字列。番組に当たりやすくするため、多めに出す。
 	const quoted = "quoted"
