@@ -34,7 +34,7 @@ import (
 const (
 	// LeaseName は neko のリーダー選出に使うリースの名前。
 	LeaseName = "neko"
-	// LeaseTTL と RenewInterval は、設計書の付録 A の初期値。
+	// LeaseTTL と RenewInterval は、設計書 付録 A の初期値。
 	LeaseTTL      = 15 * time.Second
 	RenewInterval = 5 * time.Second
 )

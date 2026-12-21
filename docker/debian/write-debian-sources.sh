@@ -1,6 +1,6 @@
 #!/bin/sh
 # 入れた Debian のパッケージと、そのソースパッケージの名前とバージョンを、タブ区切りで $1 に出力する。
-# GPL のソースの入手先として、バージョンを固定して取得できる snapshot.debian.org の URL を添える (設計書の付録 B)。
+# GPL のソースの入手先として、バージョンを固定して取得できる snapshot.debian.org の URL を添える (設計書 付録 B)。
 #
 #   write-debian-sources.sh <出力先> [<status.d>]
 #

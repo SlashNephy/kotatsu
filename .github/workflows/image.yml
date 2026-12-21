@@ -96,7 +96,7 @@ jobs:
             # 字幕の自動生成に使う whisper.cpp (#1682)。静的にリンクしたものが、共有ライブラリなしで起動できればよい。
             docker run --rm --read-only --entrypoint whisper-cli kotatsu:smoke --help
             docker run --rm --read-only --entrypoint whisper-vad-speech-segments kotatsu:smoke --help
-            # ライセンス文書とソースの入手先 (設計書の付録 B)。イメージに test がないので、ランナーに取り出して test する。
+            # ライセンス文書とソースの入手先 (設計書 付録 B)。イメージに test がないので、ランナーに取り出して test する。
             container="$(docker create kotatsu:smoke)"
             docker cp "$container:/usr/share/doc/kotatsu/third-party" "$RUNNER_TEMP/third-party"
             docker rm "$container"

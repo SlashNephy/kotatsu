@@ -123,7 +123,7 @@ export type DataEntryNotes = {
   inImage: string;
 };
 
-// bundledData は、パッケージの情報を持たない同梱物 (フォントとデータのテーブル) を返す。設計書の付録 B のテーブルと合わせる。
+// bundledData は、パッケージの情報を持たない同梱物 (フォントとデータのテーブル) を返す。設計書 付録 B のテーブルと合わせる。
 // libaribcaption のテーブルの著作権表示は、public/licenses/libaribcaption.txt に置いてあり、画面と同じオリジンから読む。
 export function bundledData(
   libaribcaptionNotice: string | null,
