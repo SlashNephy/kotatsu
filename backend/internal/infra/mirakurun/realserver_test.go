@@ -16,6 +16,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
 	"github.com/SlashNephy/kotatsu/internal/infra/mirakurun"
+	"github.com/SlashNephy/kotatsu/internal/lib/ts"
 )
 
 // このファイルは、実物のチューナーサーバーにクライアントを向けるテスト (#2966、docs/testing.md)。
@@ -174,6 +175,7 @@ func testRealExtension(t *testing.T, client *mirakurun.Client, extendURL string)
 	// 録画と同じく、サービスストリームを受信しながら待つ。Mirakurun は、流れている TS の EIT から番組を更新する。
 	stream, err := client.OpenServiceStream(ctx, realService, nil)
 	require.NoError(t, err)
+	readPresentFollowing(t, stream)
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)
@@ -210,6 +212,25 @@ func testRealExtension(t *testing.T, client *mirakurun.Client, extendURL string)
 		if program := airingProgram(ctx, t, client); program != nil && program.Duration == extended.Duration.Milliseconds() {
 			t.Logf("the extension arrived in %s", time.Since(started).Round(100*time.Millisecond))
 
+			return
+		}
+	}
+}
+
+// readPresentFollowing は、放送中と次の番組のセクションが 2 回ずつ届くまで、ストリームを読む。
+// Mirakurun は、開いたストリームで最初に読んだ EIT では登録済みの番組の長さを変えず、その後に EIT のバージョンが変わったときに変える。
+// 開いてすぐ延長すると、延長した後の EIT が最初の EIT になることがあり、そのときは延長が反映されない (4.3.0 で確認)。
+func readPresentFollowing(t *testing.T, stream io.Reader) {
+	t.Helper()
+
+	analyzer := ts.NewAnalyzer(nil)
+	buf := make([]byte, 100*tsPacketSize)
+	for {
+		n, err := io.ReadFull(stream, buf)
+		require.NoError(t, err, "EIT[p/f] did not arrive")
+		_, err = analyzer.Write(buf[:n])
+		require.NoError(t, err)
+		if pf := analyzer.PresentFollowing(realServiceID); pf != nil && pf.PresentSeen && pf.FollowingSeen && pf.Sections >= 4 {
 			return
 		}
 	}

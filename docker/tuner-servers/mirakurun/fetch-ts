@@ -3,7 +3,7 @@
 require("http")
   .get(process.argv[2], (res) => {
     if (res.statusCode !== 200) {
-      console.error(`unexpected status: ${res.statusCode}`);
+      console.error("the antenna did not return 200");
       process.exit(1);
     }
     res.pipe(process.stdout);
