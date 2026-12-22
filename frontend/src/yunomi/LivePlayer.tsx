@@ -667,6 +667,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     captureTime: () =>
       timeshift.behind ? timeshift.clockAt(timeshift.currentPosition()) : Date.now(),
     caption: () => currentCaption.current,
+    showFlash,
   });
   const saveCapture = async () => {
     if ((await capture.capture('save')) === 'saved') {

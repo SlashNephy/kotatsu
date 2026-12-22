@@ -27,6 +27,7 @@ import {
   playerControlsClasses,
   PlayerFlash,
   PlayerLoading,
+  type ShowFlash,
   usePlayerFlash,
 } from './PlayerControls';
 import { usePlayerContextMenu } from './PlayerContextMenu';
@@ -101,7 +102,7 @@ export type PlayerShell = {
   setShortcutsOpen: (open: boolean) => void;
   // flash は、キーで操作した結果。映像の上に短く出す (#448)。
   flash: string | null;
-  showFlash: (text: string) => void;
+  showFlash: ShowFlash;
   // crop は、L 字放送の切り抜きと表示の比率 (#496、#824)。shownCrop は、全画面の比率に合わせて映す切り抜き (#1599)。
   crop: Crop;
   setCrop: (crop: Crop) => void;

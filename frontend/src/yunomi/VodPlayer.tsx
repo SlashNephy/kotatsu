@@ -569,6 +569,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
       : { position: currentPosition }),
     caption: captionHistory.currentCaption,
     upload: !local,
+    showFlash,
   });
   const saveCapture = async () => {
     if ((await capture.capture('save')) === 'saved') {
