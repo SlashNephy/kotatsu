@@ -1529,12 +1529,10 @@ function judgeTick(current: Loading): void {
   const rate = clock.rate || playbackRate;
   const duration = current.telecine.duration;
   const frameMs = duration === null ? null : duration / 90 / rate;
-  for (const verdict of judge.tick(performance.now(), frameMs)) {
-    // 低遅延モードで寄せる速さ (1.1 倍) より速い間 (倍速、早回し) は、ほかの経路へ移さない。速いと、遅くない端末でも
-    // 間に合わなくなるので、変換の経路と同じく判定しない (設計書 7.2)。B フレームを省くかは、速さに合わせて切り替える。
-    if (verdict.type === 'fallback' && verdict.reason === 'slow' && rate > fastRateLimit) {
-      continue;
-    }
+  // 低遅延モードで寄せる速さ (1.1 倍) より速い間 (倍速、早回し) は、ほかの経路へ移さない。速いと、遅くない端末でも
+  // 間に合わなくなるので、変換の経路と同じく判定しない (設計書 7.2)。B フレームを省くかは、速さに合わせて切り替える。
+  const movable = rate <= fastRateLimit;
+  for (const verdict of judge.tick(performance.now(), frameMs, movable)) {
     applyVerdict(current, verdict, video);
   }
 }

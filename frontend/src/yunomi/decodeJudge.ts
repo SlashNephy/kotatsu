@@ -190,7 +190,9 @@ export class DecodeJudge {
   }
 
   // tick は、定期的に呼び、worker がすることを返す。frameMs は 1 フレームの長さ (分からなければ null)。
-  tick(now: number, frameMs: number | null): Verdict[] {
+  // movable が false の間は、デコードが間に合わなくてもほかの経路へ移さず、B フレームを省くかだけを決める。
+  // その間のウィンドウは悪いと数えず、true に戻したら数え直す。
+  tick(now: number, frameMs: number | null, movable = true): Verdict[] {
     if (this.fallen) {
       return [];
     }
@@ -205,7 +207,7 @@ export class DecodeJudge {
       this.restartWindow(now);
     } else if (now - this.windowStart >= this.params.windowMs - tickToleranceMs) {
       // 終わったウィンドウは、B フレームを省くのを戻す前に判定する (そのウィンドウの間の、省いていたかどうかで見る)。
-      const fallback = this.closeWindow(now, frameMs, verdicts);
+      const fallback = this.closeWindow(now, frameMs, movable, verdicts);
       if (fallback !== null) {
         return [fallback];
       }
@@ -219,7 +221,12 @@ export class DecodeJudge {
     return verdicts;
   }
 
-  private closeWindow(now: number, frameMs: number | null, verdicts: Verdict[]): Verdict | null {
+  private closeWindow(
+    now: number,
+    frameMs: number | null,
+    movable: boolean,
+    verdicts: Verdict[],
+  ): Verdict | null {
     // 数えない時間に少しでも掛かったウィンドウは数えない。
     const counted =
       !this.starved &&
@@ -227,7 +234,7 @@ export class DecodeJudge {
       this.windowStart! >= this.ignoreUntil &&
       this.frames >= this.params.minFrames;
     if (counted) {
-      if (this.isBad(frameMs)) {
+      if (movable && this.isBad(frameMs)) {
         this.bad += 1;
       } else {
         this.bad = 0;
