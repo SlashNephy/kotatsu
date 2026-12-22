@@ -3460,7 +3460,7 @@ Docker Composeの例は、停止の猶予（`stop_grace_period`）を、Helm Cha
 | `go.work` | Goのワークスペース。Goのモジュールを並べます |
 | `backend/` | Goのモジュール（`github.com/SlashNephy/kotatsu`） |
 | `backend/cmd/kotatsu/` | エントリポイント（配布するのはこれだけです） |
-| `backend/internal/cmd/` | 配布しない開発用・検証用のエントリーポイント（モックのチューナーサーバーの`faketuner/`、モックのOIDCのIdPの`fakeidp/`、生成物を出力する`printschema/`、`printenclosed/`、`printlicenses/`など） |
+| `backend/internal/cmd/` | 配布しない開発用・検証用のエントリーポイント（モックのチューナーサーバーの`faketuner/`、モックのOIDCのIdPの`fakeidp/`、実物のチューナーサーバーに合成したTSを流すモックのアンテナの`fakeantenna/`、生成物を出力する`printschema/`、`printenclosed/`、`printlicenses/`など） |
 | `backend/internal/cli/` | ロールの組み立てとサブコマンド |
 | `backend/internal/usecase/` | ビジネスロジック（`reserve/`、`rule/`、`assign/`、`epg/`、`auth/`など）と、各ロールの中心の処理（`neko/`のリーダー選出、`kyusu/`のトランスコード、`recording/`のmikanの録画、`stream/`のtenbanの配信の元、`nabe/`のEDCBのストリームの配信） |
 | `backend/internal/query/` | トランザクションの外の読み取り。DBのプールだけを持ち、`domain`の型を返します |
@@ -3473,7 +3473,7 @@ Docker Composeの例は、停止の猶予（`stop_grace_period`）を、Helm Cha
 | `frontend/` | フロントエンド（futonとyunomiを含みます） |
 | `deploy/helm/kotatsu/` | Helm Chart |
 | `deploy/kubernetes/`、`deploy/compose/` | Helm Chartから生成したKubernetesのマニフェストと、Docker Composeの例 |
-| `docker/` | 開発用のComposeと、コンテナイメージのビルドで使う設定とスクリプト |
+| `docker/` | 開発用のComposeと、コンテナイメージのビルドで使う設定とスクリプト。実物のチューナーサーバーに向けるテストのComposeと設定（`tuner-servers/`） |
 | `docs/` | ドキュメント |
 
 `backend/internal/`の層は、次の向きにだけimportします。
@@ -3638,6 +3638,7 @@ macOSとWindowsの実機では、まだ動きを確認していません。CIで
 | EIT[p/f]が届くまでの時間 | 録画の最初のデータから、予約のイベントIDがEIT[p/f]の「いま」か「次」に出るまで、局と種別ごとに何秒かかるか（#1500） | 待つ上限を延ばします。延ばすと開始マージンを超えるなら、やめるのが本編に入ってからになることを受け入れます。 | 2026年11月に、Mahironの無料の局（地上波9局、BS9局、BS4K6局）で、最初のデータから、予約に見立てた次の番組がEIT[p/f]の「次」に出るまでを120回計測しました。地上波は最長0.95秒（中央値0.53秒）、BSは最長3.04秒（中央値1.34秒）、BS4Kは最長0.71秒（中央値0.09秒）で、どれも出ました。これを基に、p/fを待つ上限を10秒にしました（付録A）。CSは有料の局しかないので計測していません。番組表の時点では回が分からずEIT[p/f]で読めるようになる番組の数と、nekoに番組の更新が届くまでの遅れは、計測していません（#1500）。 |
 | ブラウザ内でのデコードと変換の比較 | ブラウザ内でのデコード（[7.2](#72-ブラウザ内での変換)）が、変換より端末のCPUを使わず、フレームを落とさないか。持っている端末（Pixel 10 Pro XL、iPad mini、開発機のChromeとFirefox）で確認します（#2164） | 変換の方がよい端末を、画質の「自動」の候補から外します。 | 2026-12-18に計測した端末では、どれもデコードの方がよかったので、外す端末はありません（#2164）。MacのChromeとSafariは計測していません。実際の地上波のライブ視聴を、変換、デコード（独自実装）、デコード（FFmpeg）の順に2回ずつ、30秒再生して比較しました。CPUは1コアを100%とした値の中央値です。Pixel 10 Pro XLのChrome 159では、変換が218〜224%で30秒に10フレーム落とし、デコードは145〜146%で落としたのは0〜1フレームでした。LinuxのChrome 159（RTX 3080）では、変換が70〜71%で10〜46フレーム落とし、デコードは41〜43%で0フレームでした。LinuxのFirefox 162では、変換が350〜362%、デコードが253〜266%で、どちらも落としませんでした。独自実装とFFmpegのCPUの差は、どの端末でも0〜5ポイントでした。iPad miniのSafari 27.3はCPUを取れないので、製品の画面では計測せず、HTTPで（機能フラグ「Enable EnhancedSecurity Heuristics」を無効にした状態で）計測の道具（`frontend/bench/wasm-decode`）で合成の1080iの速さを比較しました。GPUへのアップロードを除いた1フレームのデコードの平均は、独自実装が1.6〜2.1 ms（450〜549フレーム/秒）、FFmpegは2.0〜2.5 ms（371〜461フレーム/秒）、変換は161〜193フレーム/秒でした。 |
 | ブラウザのHEVCの対応 | 主要なブラウザ（Chrome、Safari、Firefox、Edge）が、BS4Kの映像（HEVC Main10、2160p、59.94p）を、変換せずにMSEで再生できるか | 再生できないブラウザでは、kyusuでH.264に変換します。 | LinuxのChrome 155（NVIDIAのGPU）は、HEVCをMainとMain10のどちらも復号できません（2026-10-19）。Safari、Firefox、WindowsとmacOSのChromeとEdgeは、まだ確認していません。 |
+| チューナーサーバーの新しいバージョンとの互換性 | Kotatsuが使うAPIの振る舞いが、チューナーサーバーの新しいバージョンでも変わらないか | クライアントを新しい振る舞いに合わせます。 | Mirakurun、mirakc、Mahironは、バージョンを上げるPRのCIで、実物のサーバーを起動して確認します（[テスト](testing.md#実物のチューナーサーバー)、#2966）。次のものはCIで確認できないので、チューナーサーバーのバージョンを上げるときに手で確認します。EDCBは、番組表の取得、ライブ視聴、録画、番組の更新の通知を確認します。Mahironの優先度を変えるAPIは、リリース済みの5.3.4にないので、APIを持つビルドで、録画中のストリームの優先度が変わることを確認します（#2753）。局のロゴは、テストに使う合成したTSに載せていないので、画面に出ることを確認します。 |
 
 ## 付録 A. 既定値の一覧
 
