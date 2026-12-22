@@ -1006,9 +1006,9 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       {!timeshift.behind && dataBroadcast.layer}
       {!timeshift.behind && jikkyo.overlay}
       {/* 番組名は映像の下に出すので、操作バーと一緒に重ねるのは、映像の下が見えない別のウィンドウでだけにする。
-          選局したときと番組が変わったときは、どこでも数秒だけ重ねる。 */}
+          選局したときと番組が変わったときは、どこでも数秒だけ重ねる。バッファを再生している間は、映像の番組と違うので重ねない。 */}
       <ProgramOverlay
-        visible={osd || (pip.container !== null && controls.visible)}
+        visible={osd || (pip.container !== null && controls.visible && !timeshift.behind)}
         serviceName={serviceName}
         current={program}
         next={nextProgram}

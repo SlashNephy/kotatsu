@@ -9,7 +9,12 @@ import { createDemoEnvironment, createTestEnvironment, renderRoute } from '../te
 import { slideSeekHoldMs, slideSeekThreshold } from './slideSeek';
 
 // device は、テストごとに変える状態。decode は、この端末でデコードする経路を使えるか。dataBroadcast は、データ放送を出しているか。
-const device = vi.hoisted(() => ({ decode: false, dataBroadcast: false }));
+// pip は、プレイヤーを出している別のウィンドウの中の要素。出していなければ null。
+const device = vi.hoisted(() => ({
+  decode: false,
+  dataBroadcast: false,
+  pip: null as HTMLElement | null,
+}));
 
 // 端末の能力は、既定では、ブラウザの中で変換する経路だけを使えるものにする。
 vi.mock('./capabilities', () => ({
@@ -61,6 +66,23 @@ vi.mock('./useDataBroadcastFeature', () => ({
     enabled: device.dataBroadcast,
     commands: {},
   }),
+}));
+
+// jsdom には Document Picture-in-Picture がないので、このページに置いた要素を、別のウィンドウの中の要素の代わりにする。
+vi.mock('./useDocumentPictureInPicture', () => ({
+  useDocumentPictureInPicture: () => ({
+    supported: false,
+    container: device.pip,
+    window: null,
+    open: () => Promise.resolve(),
+    close: () => undefined,
+  }),
+}));
+
+// 番組の情報は、重ねているかどうかだけを示す。
+vi.mock('./ProgramOverlay', () => ({
+  ProgramOverlay: ({ visible }: { visible: boolean }) =>
+    visible ? <p>番組の情報を重ねている</p> : null,
 }));
 
 const signedOut = 'ログインしていません。ログインしてから開いてください';
@@ -161,6 +183,8 @@ afterEach(() => {
   localStorage.clear();
   device.decode = false;
   device.dataBroadcast = false;
+  device.pip?.remove();
+  device.pip = null;
 });
 
 describe('LivePlayer のつなぎ直し', () => {
@@ -302,5 +326,20 @@ describe('LivePlayer のシーク', () => {
     const start = loadedBuffer()?.start;
     expect(start).toBeGreaterThan(1_800 - 25);
     expect(start).toBeLessThan(1_800 - 24 + 60);
+  });
+});
+
+describe('LivePlayer を別のウィンドウに出しているとき', () => {
+  test('放送中の番組の情報を操作バーと一緒に重ね、バッファを再生している間は重ねない (#438)', async () => {
+    device.decode = true;
+    device.pip = document.createElement('div');
+    document.body.append(device.pip);
+    await openBuffered();
+    expect(screen.getByText('番組の情報を重ねている')).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+
+    expect(loadedBuffer()?.loads).toBe(1);
+    expect(screen.queryByText('番組の情報を重ねている')).toBeNull();
   });
 });
