@@ -210,6 +210,8 @@ func (s *Scheduler) failStuck(ctx context.Context, tx pgx.Tx, now time.Time) (in
 		if row.FailureReason != nil {
 			payload["reason"] = *row.FailureReason
 		}
+		// 予約を消した録画には予約がないので、mikan が中止にしたときと同じく、予約の種類は載せず、もとになったルールは空にする。
+		payload["rules"] = []notification.ReservationRule{}
 		var audience *notification.Audience
 		if row.ReservationID != nil {
 			target, err := notification.LoadReservationContext(ctx, tx, *row.ReservationID)
