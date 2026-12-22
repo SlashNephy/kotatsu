@@ -17,9 +17,18 @@ import {
 
 // pc は、HEVC の 2160p の 10 ビットを復号できない PC (Linux の Chrome など)。
 // GPU があり、ブラウザの中で MPEG-2 をデコードできる (#1516)。
-const pc: Capabilities = { convert: true, hls: true, hevc: true, hevcUhd: false, decode: true };
+const pc: Capabilities = {
+  convert: true,
+  hls: true,
+  hevc: true,
+  hevcUhd: false,
+  decode: true,
+  desktop: true,
+};
 // uhdPC は、BS4K の映像をそのまま再生できる PC。
-const uhdPC: Capabilities = { convert: true, hls: true, hevc: true, hevcUhd: true, decode: false };
+const uhdPC: Capabilities = { ...pc, hevcUhd: true, decode: false };
+// smartphone は、HEVC の 2160p の 10 ビットを復号できないスマートフォン。ブラウザの中での変換は、PC と同じく使える (#1256)。
+const smartphone: Capabilities = { ...pc, desktop: false };
 // iPhone は MediaSource を持たず、ManagedMediaSource で hls.js を動かす。HEVC は再生できる。
 const iphone: Capabilities = {
   convert: false,
@@ -27,6 +36,7 @@ const iphone: Capabilities = {
   hevc: true,
   hevcUhd: true,
   decode: false,
+  desktop: false,
 };
 const noHevc: Capabilities = {
   convert: false,
@@ -34,6 +44,7 @@ const noHevc: Capabilities = {
   hevc: false,
   hevcUhd: false,
   decode: false,
+  desktop: false,
 };
 const nothing: Capabilities = {
   convert: false,
@@ -41,6 +52,7 @@ const nothing: Capabilities = {
   hevc: false,
   hevcUhd: false,
   decode: false,
+  desktop: false,
 };
 
 const presets = [
@@ -164,8 +176,8 @@ describe('chooseRoute', () => {
       want: { kind: 'kyusu', preset: '1080p' },
     },
     {
-      name: 'BS4K の映像をそのまま再生できないスマートフォンでは、既定の画質に変換する',
-      capabilities: noHevc,
+      name: 'BS4K の映像をそのまま再生できないスマートフォンでは、ブラウザの中で変換できても、720p に変換する',
+      capabilities: smartphone,
       transcoding: withKyusu,
       requested: undefined,
       format: 'UHD' as const,
