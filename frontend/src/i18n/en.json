@@ -300,7 +300,7 @@
     },
     "shortcutKeys": {
       "title": "Key, gamepad, and mouse bindings",
-      "description": "Change the keys and gamepad buttons bound to player actions on this device. Press \"Add key\" or \"Add button\", then press the key or button you want to bind (press Esc to cancel a key). Anything already bound to another action is removed from it. Remotes that appear as keyboards can also be used once bound here. A gamepad becomes available after you press any of its buttons once.",
+      "description": "Change the keys and gamepad buttons bound to player actions. Press \"Add key\" or \"Add button\", then press the key or button you want to bind (press Esc to cancel a key). Anything already bound to another action is removed from it. Remotes that appear as keyboards can also be used once bound here. A gamepad becomes available after you press any of its buttons once.",
       "add": "Add key",
       "waiting": "Press a key",
       "remove": "Remove {{key}}",
@@ -1973,7 +1973,7 @@
     "audio": "Audio",
     "audioLanguage": {
       "label": "Preferred language",
-      "description": "If audio in this language is available, it plays until you choose another audio track (remembered on this device).",
+      "description": "If audio in this language is available, it plays until you choose another audio track (synced across devices).",
       "none": "None (main audio)"
     },
     "audioMain": "Main audio",

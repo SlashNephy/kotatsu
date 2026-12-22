@@ -33,7 +33,7 @@ import {
 import { assignKey, eventKey, keysFor, removeKey, useKeymap } from '../yunomi/shortcuts';
 import { keyLabels, splitKey } from '../yunomi/ShortcutsHelp';
 
-// ShortcutKeysCard は、プレイヤーのキーの割り当てを、この端末で変える設定 (#810、設計書 7.5)。
+// ShortcutKeysCard は、プレイヤーのキーの割り当てを変える設定 (#810、設計書 7.5)。端末をまたいで同期する (#1862)。
 // 「キーを足す」を押してから押したキーを、その操作に足す。ほかの操作に割り当てていたキーは、そちらから外す。
 // 割り当てを変えたら、ほかの設定と同じ形式で通知する (#1740)。
 export function ShortcutKeysCard() {
