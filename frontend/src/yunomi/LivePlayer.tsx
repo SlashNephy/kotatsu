@@ -1,6 +1,7 @@
 import {
   ActionIcon,
   Alert,
+  Anchor,
   Box,
   Button,
   Group,
@@ -81,6 +82,7 @@ import { DecodePlayer } from './DecodePlayer';
 import { usePlaybackRoute } from './usePlaybackRoute';
 import { useAdaptiveQuality } from './useAdaptiveQuality';
 import { usePlayerSettings } from './usePlayerSettings';
+import { isUnauthenticated } from '../relay/environment';
 import { ExternalStreamURL } from '../streams/ExternalStreamURL';
 import { runCommand, type PlayerCommands } from './commands';
 import { copyPageUrl } from './shareUrl';
@@ -196,20 +198,28 @@ export type LiveSource = {
 };
 
 // Disconnection は、視聴が切れたことと、つなぎ直すまでの秒と、切れた理由とみなす録画。
-// scrambled は、スクランブルされたまま届くと決まって切れたかどうか (#1517)。つなぎ直しても映らないので、自動ではつなぎ直さない。
+// stopped は、自動ではつなぎ直さない理由。つなぎ直しても映らないときに入れ、つなぎ直すなら null にする。
+// scrambled は、スクランブルされたまま届くと決まったとき (#1517)。signedOut は、ログインが切れていたとき (#3031)。
 type Disconnection = {
   at: number;
   retryIn: number;
   recordings: { name: string; serviceName: string }[];
-  scrambled: boolean;
+  stopped: 'scrambled' | 'signedOut' | null;
 };
 
 // DisconnectionReason は、視聴が切れた理由と、つなぎ直すまでの秒を示す。ページの通知と、映像に重ねる通知で使う。
 function DisconnectionReason({ disconnection }: { disconnection: Disconnection }) {
   const { t } = useTranslation();
 
-  if (disconnection.scrambled) {
+  if (disconnection.stopped === 'scrambled') {
     return <Text size="sm">{t('live.scrambled')}</Text>;
+  }
+  if (disconnection.stopped === 'signedOut') {
+    return (
+      <Anchor component={Link} to="/login" size="sm">
+        {t('guide.signedOut')}
+      </Anchor>
+    );
   }
 
   return (
@@ -411,7 +421,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     // 録画にチューナーを使われて切れた後は、録画が続いている間はつなぎ直せない。
     const retried = attempt.current > 0 && preempted.current;
     const delay = reconnectDelay(attempt.current);
-    setDisconnection({ at, retryIn: delay, recordings: [], scrambled: false });
+    setDisconnection({ at, retryIn: delay, recordings: [], stopped: null });
     void source
       .fetchRecordings()
       .then((result) => {
@@ -424,13 +434,19 @@ export function LivePlayer({ source }: { source: LiveSource }) {
         }
         setDisconnection((prev) => (prev?.at === at ? { ...prev, recordings } : prev));
       })
-      // 理由を調査できなくても、つなぎ直しは続ける。
-      .catch(() => {});
+      .catch((error: unknown) => {
+        // ログインが切れていたら、つなぎ直しても拒否されるので、やめて理由を出す (#3031)。
+        // ほかの失敗なら、理由を調査できなくても、つなぎ直しは続ける。
+        if (isUnauthenticated(error)) {
+          setDisconnection((prev) => (prev?.at === at ? { ...prev, stopped: 'signedOut' } : prev));
+        }
+      });
   };
 
   // reconnectNow は、数え終わるのを待たずに、すぐにつなぎ直す。スクランブルされたまま届いて止めたときも、カードや契約を確認した後に試せる。
+  // ログインが切れて止めたときも、ほかのタブでログインし直した後に試せる。
   const reconnectNow = () =>
-    setDisconnection((prev) => (prev === null ? null : { ...prev, retryIn: 0, scrambled: false }));
+    setDisconnection((prev) => (prev === null ? null : { ...prev, retryIn: 0, stopped: null }));
 
   // スクランブルされたまま届くと決まったら、つなぎ直すのをやめて、理由を出す (#1517)。
   // バッファの再生 (タイムシフト) は数えないので、ライブを流している間だけ扱う。
@@ -439,13 +455,13 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       return;
     }
     retryingImmediately.current = false;
-    setDisconnection({ at: Date.now(), retryIn: 0, recordings: [], scrambled: true });
+    setDisconnection({ at: Date.now(), retryIn: 0, recordings: [], stopped: 'scrambled' });
   });
 
   // つなぎ直すまでを数える。数え終えたら、タイマーの処理の中でつなぎ直す (#2626)。
   // 残りが 0 で始まったら、待たずにつなぎ直す。
   useEffect(() => {
-    if (disconnection === null || disconnection.scrambled) {
+    if (disconnection === null || disconnection.stopped !== null) {
       return;
     }
     const { retryIn } = disconnection;
