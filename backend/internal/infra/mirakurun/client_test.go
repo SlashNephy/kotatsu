@@ -186,6 +186,7 @@ func TestClientProgramsFiltersWhenTheServerIgnoresTheQuery(t *testing.T) {
 		faketuner.ProgramID(0x7FE0, 0x0400, 2),
 		faketuner.ProgramID(0x7FE0, 0x0401, 1),
 		faketuner.ProgramID(0x7FE1, 0x0400, 1),
+		0, // null の要素
 	}
 	tests := []struct {
 		name  string
@@ -197,6 +198,8 @@ func TestClientProgramsFiltersWhenTheServerIgnoresTheQuery(t *testing.T) {
 		{name: "one network", query: &tunerserver.ProgramsQuery{NetworkID: 0x7FE0}, want: all[:3]},
 		{name: "one service", query: &tunerserver.ProgramsQuery{NetworkID: 0x7FE0, ServiceID: 0x0400}, want: all[:2]},
 		{name: "one event", query: &tunerserver.ProgramsQuery{NetworkID: 0x7FE0, ServiceID: 0x0400, EventID: 2}, want: all[1:2]},
+		{name: "service of any network", query: &tunerserver.ProgramsQuery{ServiceID: 0x0401}, want: all[2:3]},
+		{name: "event of any service", query: &tunerserver.ProgramsQuery{EventID: 2}, want: all[1:2]},
 		{name: "no match", query: &tunerserver.ProgramsQuery{NetworkID: 0x7FE0, ServiceID: 0x0402}, want: []int64{}},
 	}
 	for _, tt := range tests {
@@ -208,7 +211,8 @@ func TestClientProgramsFiltersWhenTheServerIgnoresTheQuery(t *testing.T) {
 					{"id": 327360102400001, "networkId": 32736, "serviceId": 1024, "eventId": 1},
 					{"id": 327360102400002, "networkId": 32736, "serviceId": 1024, "eventId": 2},
 					{"id": 327360102500001, "networkId": 32736, "serviceId": 1025, "eventId": 1},
-					{"id": 327370102400001, "networkId": 32737, "serviceId": 1024, "eventId": 1}
+					{"id": 327370102400001, "networkId": 32737, "serviceId": 1024, "eventId": 1},
+					null
 				]`)
 			}))
 			t.Cleanup(server.Close)
@@ -219,7 +223,11 @@ func TestClientProgramsFiltersWhenTheServerIgnoresTheQuery(t *testing.T) {
 			require.NoError(t, err)
 			got := make([]int64, 0, len(programs))
 			for _, p := range programs {
-				got = append(got, p.ID)
+				var id int64
+				if p != nil {
+					id = p.ID
+				}
+				got = append(got, id)
 			}
 			assert.Equal(t, tt.want, got)
 		})

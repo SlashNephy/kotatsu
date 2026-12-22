@@ -292,13 +292,14 @@ func (c *Client) Programs(ctx context.Context, query *tunerserver.ProgramsQuery)
 	return programs, nil
 }
 
-// matchProgram は、番組が query の条件に合うかどうかを返す。query が nil なら、どの番組も合う。
+// matchProgram は、番組が query の条件に合うかどうかを返す。query が nil か、条件が 1 つもなければ、どの番組も合う。
 func matchProgram(query *tunerserver.ProgramsQuery, p *program) bool {
-	if query == nil || p == nil {
-		return query == nil
+	if query == nil || *query == (tunerserver.ProgramsQuery{NetworkID: 0, ServiceID: 0, EventID: 0}) {
+		return true
 	}
 
-	return (query.NetworkID == 0 || query.NetworkID == p.NetworkID) &&
+	return p != nil &&
+		(query.NetworkID == 0 || query.NetworkID == p.NetworkID) &&
 		(query.ServiceID == 0 || query.ServiceID == p.ServiceID) &&
 		(query.EventID == 0 || query.EventID == p.EventID)
 }
