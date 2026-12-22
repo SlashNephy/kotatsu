@@ -20,7 +20,7 @@ WITH target AS (
     -- 自分が録っている割り振りは取らない。DB が止まっていた間にリースの期限が切れても、取得し直すと世代番号が進み、録画が止まる (#1073)。
     AND NOT (a.id = ANY($4::uuid[]))
     AND (
-      NOT ((a.state = 'waiting' AND a.holder IS NULL) OR a.state = 'handover')
+      NOT ((a.state = 'waiting' AND a.holder IS NULL AND a.generation = 0) OR a.state = 'handover')
       OR a.updated_at <= $5::timestamptz
       OR EXISTS (
         SELECT 1 FROM recording_assignments r JOIN reservations res ON res.id = r.reservation_id
@@ -69,6 +69,7 @@ type AcquireTimeshiftAssignmentRow struct {
 // @deferred_after より後に書いたものを取らずに待つ。録画を取った mikan が取り、同じ mikan が 1 本のストリームを分け合うためである
 // (設計書 5.7、#2664)。引き継ぎでは、録画が先に移り、タイムシフトが後を追う。録っている途中で手放した割り振りと、落ちた mikan の
 // 割り振りは、待つ間に録れない時間ができるので、待たずに取る。リースの切れた録画の割り振りは、落ちた mikan のものなので、待たない。
+// 世代番号は取るたびに進むので、0 なら、まだ誰も取っていない。
 func (q *Queries) AcquireTimeshiftAssignment(ctx context.Context, arg AcquireTimeshiftAssignmentParams) (AcquireTimeshiftAssignmentRow, error) {
 	row := q.db.QueryRow(ctx, acquireTimeshiftAssignment,
 		arg.Holder,
@@ -1314,7 +1315,7 @@ func (q *Queries) ReleaseUnrecordableTimeshiftAssignment(ctx context.Context, ar
 }
 
 const renewTimeshiftAssignment = `-- name: RenewTimeshiftAssignment :execrows
-UPDATE timeshift_assignments SET lease_expires_at = $1, updated_at = $2
+UPDATE timeshift_assignments SET lease_expires_at = $1, updated_at = CASE WHEN state = 'handover' THEN updated_at ELSE $2::timestamptz END
 WHERE id = $3 AND generation = $4 AND holder = $5 AND state IN ('recording', 'handover')
 `
 
@@ -1328,6 +1329,7 @@ type RenewTimeshiftAssignmentParams struct {
 
 // 割り振りのリースを延長する。世代番号が進んでいたら、ほかの mikan が取ったので、延長しない。引き継ぎ待ちの間も延長する。
 // 期限が切れていても、世代番号が進んでいなければ誰も取っていないので、延長する。DB が止まっていた間に期限が切れても、録り続けるため (#1073)。
+// 引き継ぎ待ちの間は updated_at を進めない。AcquireTimeshiftAssignment が、引き継ぎ待ちにした時刻からの時間で、ほかの mikan に任せるのをやめるためである。
 func (q *Queries) RenewTimeshiftAssignment(ctx context.Context, arg RenewTimeshiftAssignmentParams) (int64, error) {
 	result, err := q.db.Exec(ctx, renewTimeshiftAssignment,
 		arg.ExpiresAt,

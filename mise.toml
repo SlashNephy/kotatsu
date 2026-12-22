@@ -69,6 +69,10 @@ run = ["go -C backend run ./internal/cmd/printlicenses -o internal/web/licenses/
 [tasks."e2e:recording"]
 run = ["go build -trimpath -o ./bin/ ./backend/cmd/kotatsu", "scripts/e2e-recording.sh"]
 
+# 実物のチューナーサーバー (Mirakurun、mirakc、Mahiron) を Docker で起動し、クライアントのテストを向ける (#2966)。
+[tasks."test:tuner-servers"]
+run = "scripts/test-tuner-servers.sh"
+
 # 設計書への参照が実在する章を指しているかを確認する (#2971)。CI の spec-references のジョブと同じコマンドを流す。
 [tasks."check:spec-references"]
 run = "python3 scripts/check-spec-references.py"

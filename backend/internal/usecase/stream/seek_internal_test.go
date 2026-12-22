@@ -44,6 +44,38 @@ func TestRecordingSeekBefore(t *testing.T) {
 	}
 }
 
+// TestRecordingSeekSkipsPartialGOP は、GOP の途中から始まるチャンクを、起点の位置によらず、最初の I フレームから流すことを確認する (設計書 5.7)。
+// 起点より前のチャンクを破棄した後は、起点が、残った最初のチャンクの始まりより前になる。
+func TestRecordingSeekSkipsPartialGOP(t *testing.T) {
+	t.Parallel()
+
+	const firstKeyframe = 700
+	index := []ts.IndexEntry{{Offset: firstKeyframe, PTS: 0}, {Offset: 1700, PTS: 45045}}
+	origin := time.Date(2026, 10, 29, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name   string
+		skip   time.Duration
+		start  time.Duration
+		wantAt time.Duration
+	}{
+		{name: "起点がチャンクの始まり", skip: 0, start: 0, wantAt: 0},
+		{name: "起点がチャンクの始まりより前", skip: -30 * time.Second, start: 0, wantAt: 30 * time.Second},
+		{name: "シークした位置もチャンクの始まりより前", skip: -30 * time.Second, start: 10 * time.Second, wantAt: 30 * time.Second},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			segments := []*segment{{startedAt: origin, endedAt: new(origin.Add(time.Minute)), index: index}}
+			r := &Recording{streamer: nil, timeline: nil, InProgress: true, segments: segments, skip: tt.skip}
+			pos := r.Seek(tt.start)
+			assert.Equal(t, tt.wantAt, pos.At)
+			assert.Zero(t, pos.Before)
+			assert.Equal(t, int64(firstKeyframe), pos.pieces[0].from)
+		})
+	}
+}
+
 // TestRecordingDuration は、録画の再生の時間を、最後の I フレームの後に 1 間隔を足して求め、インデックスのないセグメントがあれば
 // 求めないことを確認する。録画の変換の進み具合の見込みに使う (#1511)。
 func TestRecordingDuration(t *testing.T) {

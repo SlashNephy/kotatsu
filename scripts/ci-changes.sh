@@ -10,12 +10,12 @@
 set -euo pipefail
 
 go=false generate=false web=false deploy=false mpeg2toh264=false mpeg2_decoder=false ffmpeg=false
-image=false pnpm_audit=false kube_linter=false mutation=false
+image=false pnpm_audit=false kube_linter=false mutation=false tuner_servers=false
 codeql_actions=false codeql_go=false codeql_js=false codeql_python=false codeql_cpp=false
 
 all() {
   go=true generate=true web=true deploy=true mpeg2toh264=true mpeg2_decoder=true ffmpeg=true
-  image=true pnpm_audit=true kube_linter=true mutation=true
+  image=true pnpm_audit=true kube_linter=true mutation=true tuner_servers=true
   codeql_actions=true codeql_go=true codeql_js=true codeql_python=true codeql_cpp=true
 }
 
@@ -40,6 +40,11 @@ else
       backend/mise.mutation.toml | mise.mutation.lock | scripts/list-surviving-mutants.py | scripts/update-pr-comment.sh)
         mutation=true
         [[ "$file" == *.py ]] && codeql_python=true
+        continue
+        ;;
+      # 実物のチューナーサーバーの構成とスクリプトは、それを使うテストだけに関わる。
+      docker/tuner-servers/* | scripts/test-tuner-servers.sh)
+        tuner_servers=true
         continue
         ;;
       # 文書と、開発の道具の設定は、どのジョブにも関わらない。
@@ -108,6 +113,12 @@ else
       backend/internal/domain/*.go | backend/internal/usecase/assign/*.go | backend/internal/usecase/rule/*.go) mutation=true ;;
     esac
 
+    # 実物のチューナーサーバーに向けるテスト (#2966)。クライアントと、放送波の代わりの TS を流すモックのアンテナに関わる。
+    case "$file" in
+      backend/internal/infra/mirakurun/* | backend/internal/domain/tunerserver/* | backend/internal/cmd/fakeantenna/* | \
+        backend/scripts/testts/* | backend/testdata/ts/test.ts) tuner_servers=true ;;
+    esac
+
     # CodeQL で解析する言語。
     case "$file" in
       .github/*) codeql_actions=true ;;
@@ -146,4 +157,5 @@ echo "image=$image"
 echo "pnpm-audit=$pnpm_audit"
 echo "kube-linter=$kube_linter"
 echo "mutation=$mutation"
+echo "tuner-servers=$tuner_servers"
 echo "codeql=[$(IFS=,; echo "${codeql[*]}")]"

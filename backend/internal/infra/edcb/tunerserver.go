@@ -120,6 +120,7 @@ func newTextReplacer() *strings.Replacer {
 
 // Services は、サービスを返す。一覧は、チャンネルスキャンで拾った全サービス (ChSet5.txt) から作る。
 // ENUM_SERVICE は EPG を読み込んだサービスしか返さないので、リモコンキー ID を補うのにだけ使う。
+// ロゴの ID は LogoData.ini の対応から補う (#1537)。対応を読めなくてもサービスの同期は止めず、ロゴの ID を持たせずに返す。
 // EpgTimerSrv が EPG のデータを読み込み終えていなければ ErrBusy を返す。空の一覧として扱うと、DB のサービスを消してしまう。
 func (s *TunerServer) Services(ctx context.Context) ([]*tunerserver.Service, error) {
 	entries, err := s.channelEntries(ctx)
@@ -134,9 +135,11 @@ func (s *TunerServer) Services(ctx context.Context) ([]*tunerserver.Service, err
 	for _, service := range loaded {
 		remoteKeys[service.ServiceKey] = service.RemoteControlKeyID
 	}
+	// 読めなければ nil になり、どのサービスにもロゴの ID を持たせない。
+	logoIDs, _ := s.logoIDs(ctx)
 	services := make([]*tunerserver.Service, 0, len(entries))
 	for _, entry := range entries {
-		services = append(services, s.toService(entry, remoteKeys[entry.ServiceKey]))
+		services = append(services, s.toService(entry, remoteKeys[entry.ServiceKey], logoIDs))
 	}
 
 	return services, nil
@@ -284,11 +287,16 @@ func serviceID(key ServiceKey) int64 {
 	return int64(key.ONID)*100000 + int64(key.SID)
 }
 
-func (s *TunerServer) toService(entry *ChannelEntry, remoteKey uint8) *tunerserver.Service {
-	var remote *int
+// toService は、チャンネルの設定のサービスを、チューナーサーバーの型にする。logoIDs は、サービスとロゴの ID の対応 (ParseLogoMap)。
+func (s *TunerServer) toService(entry *ChannelEntry, remoteKey uint8, logoIDs map[ServiceKey]int) *tunerserver.Service {
+	var remote, logo *int
 	// EDCB は、リモコンキー ID の「無い」を 0 で表す。
 	if remoteKey != 0 {
 		remote = new(int(remoteKey))
+	}
+	// 対応のキーは TSID を持たない。
+	if logoID, ok := logoIDs[ServiceKey{ONID: entry.ONID, TSID: 0, SID: entry.SID}]; ok {
+		logo = new(logoID)
 	}
 
 	return &tunerserver.Service{
@@ -297,7 +305,7 @@ func (s *TunerServer) toService(entry *ChannelEntry, remoteKey uint8) *tunerserv
 		NetworkID:          int(entry.ONID),
 		Name:               s.text.Replace(entry.Name),
 		Type:               entry.Type,
-		LogoID:             nil,
+		LogoID:             logo,
 		RemoteControlKeyID: remote,
 		Channel:            &tunerserver.ChannelRef{Type: ChannelType(entry.ONID), Channel: strconv.Itoa(int(entry.TSID))},
 	}
