@@ -2842,7 +2842,7 @@
     },
     "retention": {
       "title": "Retention",
-      "summary": "Change how many days to keep programs that have finished airing and in-app notifications"
+      "summary": "Change how many days to keep programs that have finished airing, in-app notifications, recording watch positions, the network activity record, and the audit log"
     },
     "backup": {
       "title": "Backup",
