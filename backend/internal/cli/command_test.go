@@ -219,7 +219,7 @@ func TestRegistryLogsDisplayNames(t *testing.T) {
 	}
 	cmd := cli.NewCommand(opts)
 	// DB を使わないロールで確認する。
-	cmd.SetArgs([]string{"recorder"})
+	cmd.SetArgs([]string{mikanCommand})
 
 	require.ErrorIs(t, cmd.ExecuteContext(t.Context()), errRegistry)
 	mu.Lock()
