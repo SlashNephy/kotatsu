@@ -162,6 +162,14 @@ ORDER BY i.tmdb_series_id;
 UPDATE drama_watchlist_imports SET applied = true
 WHERE user_id = @user_id AND destination = @destination AND tmdb_series_id = @tmdb_series_id;
 
--- name: DeleteDramaWatchlistEntryIfStatus :execrows
--- 見ている作品を、状態が status のままのときだけ外す。Simkl からコピーした後に、Kotatsu で状態を変えた作品は外さない。
-DELETE FROM drama_watchlist_entries WHERE user_id = @user_id AND tmdb_series_id = @tmdb_series_id AND status = @status;
+-- name: ImportDramaWatchlistEntry :exec
+-- Simkl のウォッチリストの作品を、見ている作品に足す。Kotatsu で先に足してあれば、状態だけを変え、Kotatsu で足した作品のまま残す。
+INSERT INTO drama_watchlist_entries (user_id, tmdb_series_id, status, created_at, updated_at, imported)
+VALUES (@user_id, @tmdb_series_id, @status, @now, @now, true)
+ON CONFLICT (user_id, tmdb_series_id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at;
+
+-- name: DeleteImportedDramaWatchlistEntry :execrows
+-- Simkl から足した見ている作品を、状態が status のままのときだけ外す。Kotatsu で先に足していた作品と、
+-- Simkl からコピーした後に Kotatsu で状態を変えた作品は外さない。
+DELETE FROM drama_watchlist_entries
+WHERE user_id = @user_id AND tmdb_series_id = @tmdb_series_id AND status = @status AND imported;

@@ -172,6 +172,35 @@ func TestImportWatchlist(t *testing.T) {
 			},
 			want: []string{seriesWatching},
 		},
+		{
+			name: "a work added in Kotatsu first is kept when Simkl finishes it after watching",
+			steps: []func(t *testing.T, f *fixture){
+				func(t *testing.T, f *fixture) {
+					t.Helper()
+					require.NoError(t, dramalibrary.SetStatus(t.Context(), f.pool, f.alice.UserID, series, dramalibrary.StatusWatching, f.clock.Now()))
+					f.setItems([]*simklItem{{SimklID: 1, TMDBID: series, Status: dramarecord.StatusWatching}}, false)
+				},
+				func(_ *testing.T, f *fixture) {
+					f.setItems([]*simklItem{{SimklID: 1, TMDBID: series, Status: dramarecord.StatusCompleted}}, false)
+				},
+			},
+			want: []string{seriesWatching},
+		},
+		{
+			name: "a work added in Kotatsu first is kept when it is removed from the Simkl watchlist",
+			steps: []func(t *testing.T, f *fixture){
+				func(t *testing.T, f *fixture) {
+					t.Helper()
+					require.NoError(t, dramalibrary.SetStatus(t.Context(), f.pool, f.alice.UserID, series, dramalibrary.StatusWannaWatch, f.clock.Now()))
+					f.setItems([]*simklItem{{SimklID: 1, TMDBID: series, Status: dramarecord.StatusWatching}}, false)
+				},
+				func(_ *testing.T, f *fixture) {
+					f.setItems([]*simklItem{}, true)
+				},
+			},
+			// Simkl の状態はコピーするが、Kotatsu で足した作品のまま残す。
+			want: []string{seriesWatching},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

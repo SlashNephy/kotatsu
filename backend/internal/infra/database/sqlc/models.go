@@ -420,6 +420,7 @@ type DramaWatchlistEntry struct {
 	Status       string
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+	Imported     bool
 }
 
 type DramaWatchlistImport struct {

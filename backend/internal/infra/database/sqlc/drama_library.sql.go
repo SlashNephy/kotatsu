@@ -411,7 +411,7 @@ func (q *Queries) ListDramaWatchedEpisodesOf(ctx context.Context, arg ListDramaW
 }
 
 const listDramaWatchlistEntries = `-- name: ListDramaWatchlistEntries :many
-SELECT user_id, tmdb_series_id, status, created_at, updated_at FROM drama_watchlist_entries WHERE user_id = $1 AND status <> 'completed' ORDER BY created_at, tmdb_series_id
+SELECT user_id, tmdb_series_id, status, created_at, updated_at, imported FROM drama_watchlist_entries WHERE user_id = $1 AND status <> 'completed' ORDER BY created_at, tmdb_series_id
 `
 
 // ユーザーの見ている作品と見たい作品 (#1652) を、足した順に返す。見た作品は視聴管理の画面に並べないので返さない。
@@ -430,6 +430,7 @@ func (q *Queries) ListDramaWatchlistEntries(ctx context.Context, userID uuid.UUI
 			&i.Status,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Imported,
 		); err != nil {
 			return nil, err
 		}
