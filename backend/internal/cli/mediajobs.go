@@ -92,8 +92,8 @@ func newJoinWorker(pool *pgxpool.Pool, store *kago.Store, inserter *jobs.Client,
 }
 
 // newFinalizeWorker は、つないだファイルを、元のセグメントと置き換える Worker を作る (#1719)。
-func newFinalizeWorker(pool *pgxpool.Pool, store *kago.Store, inserter *jobs.Client, logger *slog.Logger) *segjoin.FinalizeWorker {
-	return segjoin.NewFinalizeWorker(pool, store, inserter, logger.With(slog.String("component", "segjoin")))
+func newFinalizeWorker(pool *pgxpool.Pool, store *kago.Store, inserter *jobs.Client, clk clock.Clock, logger *slog.Logger) *segjoin.FinalizeWorker {
+	return segjoin.NewFinalizeWorker(pool, store, inserter, logger.With(slog.String("component", "segjoin")), clk.Now)
 }
 
 // newSettleSweepWorker は、名前が確定しないまま残った録画を探して、確定させるジョブを投入する Worker を作る (#2449)。

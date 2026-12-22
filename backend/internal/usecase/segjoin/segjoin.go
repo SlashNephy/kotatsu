@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"time"
 	"uuid"
@@ -44,8 +45,14 @@ const (
 	// maxAttempts は、ジョブを試す回数。
 	maxAttempts = 3
 	// finalizeMaxAttempts は、つないだファイルに置き換えるジョブを試す回数。DB はつないだ後の内容で確定しているので、
-	// ファイルを置き換えるまで、NFS などが止まっていても諦めずにやり直す (#514)。River の既定の間隔では、3 週間ほどにわたる。
-	finalizeMaxAttempts = 25
+	// ファイルを置き換えるまで、NFS などが止まっていても諦めずにやり直す (#514)。破棄すると、つなぐ前のセグメントが
+	// DB にないファイルとして扱われ、消されて録画の後半を失うので、River が記録できる最大の回数にして破棄させない (#3030)。
+	finalizeMaxAttempts = math.MaxInt16
+	// finalizeMaxRetryInterval は、置き換えをやり直す間隔の上限。River の既定の間隔は、失敗するたびに延び続ける。
+	finalizeMaxRetryInterval = 24 * time.Hour
+	// finalizeTimeout は、置き換えるジョブと、名前を確定させるジョブの時間の上限 (#3029)。ファイルの改名と削除だけだが、
+	// 数十 GB のファイルの削除に時間のかかる保存先があるので、River の既定の 1 分より長くとる。
+	finalizeTimeout = 10 * time.Minute
 	// unmountedSnooze は、プールがマウントされていないときに、置き換えをやり直すまで待つ時間。
 	unmountedSnooze = 5 * time.Minute
 	// lockedSnooze は、同じ録画をほかでつないでいるときに、やり直すまで待つ時間。
@@ -541,19 +548,35 @@ type FinalizeWorker struct {
 	store    *kago.Store
 	inserter Inserter
 	logger   *slog.Logger
+	clock    func() time.Time
 }
 
 var _ river.Worker[FinalizeArgs] = new(FinalizeWorker)
 
-// NewFinalizeWorker は FinalizeWorker を返す。
+// NewFinalizeWorker は FinalizeWorker を返す。now は、今の時刻を返す。やり直す間隔に使う River の既定の間隔は実際の時計から数えるので、
+// now も実際の時計に合わせる。
 func NewFinalizeWorker(db interface {
 	txBeginner
 	connAcquirer
-}, store *kago.Store, inserter Inserter, logger *slog.Logger,
+}, store *kago.Store, inserter Inserter, logger *slog.Logger, now func() time.Time,
 ) *FinalizeWorker {
 	return &FinalizeWorker{
-		WorkerDefaults: river.WorkerDefaults[FinalizeArgs]{}, pool: db, conns: db, store: store, inserter: inserter, logger: logger,
+		WorkerDefaults: river.WorkerDefaults[FinalizeArgs]{}, pool: db, conns: db, store: store, inserter: inserter, logger: logger, clock: now,
 	}
+}
+
+func (w *FinalizeWorker) Timeout(*river.Job[FinalizeArgs]) time.Duration {
+	return finalizeTimeout
+}
+
+// NextRetry は、次にやり直す時刻を返す。River の既定の間隔で延ばし、finalizeMaxRetryInterval で頭打ちにする (#3030)。
+func (w *FinalizeWorker) NextRetry(job *river.Job[FinalizeArgs]) time.Time {
+	next := new(river.DefaultClientRetryPolicy).NextRetry(job.JobRow)
+	if limit := w.clock().Add(finalizeMaxRetryInterval); next.After(limit) {
+		return limit
+	}
+
+	return next
 }
 
 // Work は、録画ごとの advisory lock を取ってから、つないだファイルに置き換える。

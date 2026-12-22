@@ -35,8 +35,8 @@ var _ river.JobArgsWithInsertOpts = new(SettleArgs)
 func (SettleArgs) Kind() string { return "recording_settle" }
 
 func (SettleArgs) InsertOpts() river.InsertOpts {
-	// 確定するまで、名前に .part が付いたままになるので、つないだファイルへの置き換えと同じく、諦めずにやり直す。
-	return river.InsertOpts{Queue: jobs.QueueMedia, MaxAttempts: finalizeMaxAttempts, UniqueOpts: river.UniqueOpts{ByArgs: true}}
+	// 回数を使い切っても、名前が確定していなければ、定期ジョブ (SweepWorker) が投入し直す。
+	return river.InsertOpts{Queue: jobs.QueueMedia, MaxAttempts: settleMaxAttempts, UniqueOpts: river.UniqueOpts{ByArgs: true}}
 }
 
 // SettleWorker は、録画のセグメントの名前を確定させる。
@@ -58,6 +58,10 @@ func NewSettleWorker(db interface {
 }, store *kago.Store, logger *slog.Logger,
 ) *SettleWorker {
 	return &SettleWorker{WorkerDefaults: river.WorkerDefaults[SettleArgs]{}, pool: db, conns: db, store: store, logger: logger}
+}
+
+func (w *SettleWorker) Timeout(*river.Job[SettleArgs]) time.Duration {
+	return finalizeTimeout
 }
 
 // Work は、録画ごとの advisory lock を取ってから、名前を確定させる。ほかのジョブが録画のファイルを読んでいる間と、
@@ -274,6 +278,8 @@ func (s *Settlement) adopt(ctx context.Context, q *sqlc.Queries, logger *slog.Lo
 }
 
 const (
+	// settleMaxAttempts は、名前を確定させるジョブを試す回数。
+	settleMaxAttempts = 25
 	// SweepInterval は、名前が確定しないまま残った録画を探す間隔。
 	SweepInterval = time.Hour
 	// sweepAfter は、録画を終えてから、名前が確定しないまま残ったとみなすまでの時間。録画の完了のイベントを配信して、
