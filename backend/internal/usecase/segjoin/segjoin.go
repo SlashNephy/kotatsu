@@ -44,7 +44,7 @@ const (
 	// maxAttempts は、ジョブを試す回数。
 	maxAttempts = 3
 	// finalizeMaxAttempts は、つないだファイルに置き換えるジョブを試す回数。DB はつないだ後の内容で確定しているので、
-	// ファイルを置き換えるまで、NFS などが止まっていても諦めずにやり直す (#514)。River の既定の間隔では、2 週間ほどにわたる。
+	// ファイルを置き換えるまで、NFS などが止まっていても諦めずにやり直す (#514)。River の既定の間隔では、3 週間ほどにわたる。
 	finalizeMaxAttempts = 25
 	// unmountedSnooze は、プールがマウントされていないときに、置き換えをやり直すまで待つ時間。
 	unmountedSnooze = 5 * time.Minute
