@@ -2,15 +2,17 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"encoding/xml"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sync"
 	"time"
@@ -29,10 +31,14 @@ const (
 	eitTimeLayout = "2006-01-02 15:04:05"
 	// tspTimeLayout は、tsp の引数に渡す時刻の形。
 	tspTimeLayout = "2006/01/02:15:04:05"
+
+	// chunkSize は、受け手に 1 度に渡す長さ。TS のパケットの長さの倍数にし、受け手がパケットの途中から受け取らないようにする。
+	chunkSize = 32 * 188
+	// receiverBuffer は、受け手ごとのバッファに入るチャンクの数。約 8 秒分。
+	receiverBuffer = 256
 )
 
-// namePattern は、チューナーサーバーごとに分ける名前の形。ファイルの名前にも使う。
-var namePattern = regexp.MustCompile(`^[a-z]+$`)
+var errTSPExited = errors.New("tsp stopped")
 
 //go:embed tables/*.xml
 var tables embed.FS
@@ -45,17 +51,50 @@ type program struct {
 	Duration time.Duration `json:"duration"`
 }
 
-// antenna は、今の時刻の SI を載せた TS を流すアンテナ。
-type antenna struct {
+// channel は、1 つのチューナーサーバーに向けた放送。1 つの tsp を動かし続け、受け手の全員に同じ TS を渡す。
+// 接続ごとに tsp を起動すると、EIT のバージョン番号が毎回同じ値から始まり、選局し直したサーバーが番組の変更に気づかない。
+// 実際の放送では、受信していない間も番号が進む。
+type channel struct {
 	logger *slog.Logger
 	tsPath string
-	// dir には、差し込む SI のテーブルと、名前ごとの EIT を置く。
-	dir   string
-	start time.Time
+	// tablesDir には、差し込む SI のテーブルを置く。
+	tablesDir string
+	// eventsPath は、番組表を書いた EIT の XML。書き換えると、流している途中の TS の EIT も変わる。
+	eventsPath string
 
 	mu sync.Mutex
-	// programs は、名前ごとの番組表。最初の番組が放送中である。
-	programs map[string][]*program
+	// programs は、番組表。最初の番組が放送中である。
+	programs  []*program
+	receivers map[chan []byte]struct{}
+}
+
+func newChannel(logger *slog.Logger, tsPath, dir, name string, now time.Time) (*channel, error) {
+	// サーバーによって英数字の全角と半角が替わるので、番組の名前には英数字を使わない。
+	titles := []string{"一番目の番組", "二番目の番組", "三番目の番組", "四番目の番組", "五番目の番組", "六番目の番組"}
+	start := now.Truncate(time.Minute).Add(-elapsed)
+	programs := make([]*program, 0, len(titles))
+	for i, title := range titles {
+		programs = append(programs, &program{
+			EventID:  i + 1,
+			Name:     title,
+			StartAt:  start.Add(time.Duration(i) * programDuration),
+			Duration: programDuration,
+		})
+	}
+	eventsPath := filepath.Join(dir, "events-"+name+".xml")
+	if err := writeEvents(eventsPath, programs); err != nil {
+		return nil, err
+	}
+
+	return &channel{
+		logger:     logger.With(slog.String("channel", name)),
+		tsPath:     tsPath,
+		tablesDir:  filepath.Join(dir, "tables"),
+		eventsPath: eventsPath,
+		mu:         sync.Mutex{},
+		programs:   programs,
+		receivers:  map[chan []byte]struct{}{},
+	}, nil
 }
 
 // inJST は、SI に書く日本時間にした時刻を返す。
@@ -63,44 +102,13 @@ func inJST(t time.Time) time.Time {
 	return t.In(time.FixedZone("JST", 9*60*60))
 }
 
-func newAntenna(logger *slog.Logger, tsPath, dir string, now time.Time) (*antenna, error) {
-	if err := os.CopyFS(dir, tables); err != nil {
-		return nil, fmt.Errorf("failed to write the SI tables: %w", err)
-	}
+// extend は、放送中の番組を by だけ延長し、後の番組を同じだけ繰り下げる。延長した番組を返す。
+func (c *channel) extend(by time.Duration) (*program, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 
-	return &antenna{
-		logger:   logger,
-		tsPath:   tsPath,
-		dir:      dir,
-		start:    now.Truncate(time.Minute).Add(-elapsed),
-		mu:       sync.Mutex{},
-		programs: map[string][]*program{},
-	}, nil
-}
-
-// eventsFile は、name の番組表を書いた EIT の XML のパスを返す。初めての名前なら、番組表を作る。
-func (a *antenna) eventsFile(name string) (string, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-
-	if _, err := a.schedule(name); err != nil {
-		return "", err
-	}
-
-	return a.path(name), nil
-}
-
-// extend は、name の放送中の番組を by だけ延長し、後の番組を同じだけ繰り下げる。延長した番組を返す。
-func (a *antenna) extend(name string, by time.Duration) (*program, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-
-	current, err := a.schedule(name)
-	if err != nil {
-		return nil, err
-	}
-	extended := make([]*program, 0, len(current))
-	for i, p := range current {
+	extended := make([]*program, 0, len(c.programs))
+	for i, p := range c.programs {
 		moved := *p
 		if i == 0 {
 			moved.Duration += by
@@ -109,68 +117,91 @@ func (a *antenna) extend(name string, by time.Duration) (*program, error) {
 		}
 		extended = append(extended, &moved)
 	}
-	if err := writeEvents(a.path(name), extended); err != nil {
+	if err := writeEvents(c.eventsPath, extended); err != nil {
 		return nil, err
 	}
-	a.programs[name] = extended
+	c.programs = extended
 
 	return extended[0], nil
 }
 
-// schedule は、name の番組表を返す。初めての名前なら、番組表を作って EIT の XML に書く。mu を取ってから呼ぶ。
-func (a *antenna) schedule(name string) ([]*program, error) {
-	if !namePattern.MatchString(name) {
-		return nil, fmt.Errorf("invalid antenna name: %q", name)
-	}
-	if programs, ok := a.programs[name]; ok {
-		return programs, nil
-	}
-
-	// サーバーによって英数字の全角と半角が替わるので、番組の名前には英数字を使わない。
-	titles := []string{"一番目の番組", "二番目の番組", "三番目の番組", "四番目の番組", "五番目の番組", "六番目の番組"}
-	programs := make([]*program, 0, len(titles))
-	for i, title := range titles {
-		programs = append(programs, &program{
-			EventID:  i + 1,
-			Name:     title,
-			StartAt:  a.start.Add(time.Duration(i) * programDuration),
-			Duration: programDuration,
-		})
-	}
-	if err := writeEvents(a.path(name), programs); err != nil {
-		return nil, err
-	}
-	a.programs[name] = programs
-
-	return programs, nil
-}
-
-func (a *antenna) path(name string) string {
-	return filepath.Join(a.dir, "events-"+name+".xml")
-}
-
-// stream は、events の番組表を載せた TS を、接続が切れるまで流す。
-func (a *antenna) stream(w http.ResponseWriter, r *http.Request, events string) {
-	ctx := r.Context()
+// broadcast は、ctx が終わるまで tsp を動かし、TS を受け手に渡す。tsp は自分では終わらないので、終わったらエラーを返す。
+func (c *channel) broadcast(ctx context.Context) error {
 	stderr := new(bytes.Buffer)
-	cmd := exec.CommandContext(ctx, "tsp", tspArgs(a.tsPath, a.dir, events, time.Now())...) //nolint:gosec // 引数は、起動時の設定と、namePattern に合う名前から組み立てる
-	cmd.Stdout = w
+	cmd := exec.CommandContext(ctx, "tsp", tspArgs(c.tsPath, c.tablesDir, c.eventsPath, time.Now())...) //nolint:gosec // 引数は、起動時の設定だけから組み立てる
 	cmd.Stderr = stderr
-	w.Header().Set("Content-Type", "video/MP2T")
-	a.logger.InfoContext(ctx, "started streaming", slog.String("events", filepath.Base(events)))
-	err := cmd.Run()
-	// 受け手が接続を切って終わるのがふつうで、そのときの tsp の失敗は記録しない。
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return fmt.Errorf("failed to open the output of tsp: %w", err)
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("failed to start tsp: %w", err)
+	}
+	for {
+		chunk := make([]byte, chunkSize)
+		if _, err := io.ReadFull(stdout, chunk); err != nil {
+			break
+		}
+		c.send(chunk)
+	}
+	err = cmd.Wait()
 	if ctx.Err() == nil {
-		a.logger.ErrorContext(ctx, "tsp exited while streaming", slog.Any("error", err), slog.String("stderr", stderr.String()))
+		return fmt.Errorf("tsp exited while broadcasting: %w: %s", errors.Join(errTSPExited, err), stderr.String())
+	}
+
+	return nil
+}
+
+// send は、chunk を受け手の全員に渡す。受け取りの遅い受け手には渡さずに進み、ほかの受け手を待たせない。
+func (c *channel) send(chunk []byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	for receiver := range c.receivers {
+		select {
+		case receiver <- chunk:
+		default:
+			c.logger.Warn("dropped a chunk for a slow receiver")
+		}
+	}
+}
+
+// stream は、放送中の TS を、接続が切れるまで書く。
+func (c *channel) stream(w http.ResponseWriter, r *http.Request) {
+	receiver := make(chan []byte, receiverBuffer)
+	c.mu.Lock()
+	c.receivers[receiver] = struct{}{}
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		delete(c.receivers, receiver)
+		c.mu.Unlock()
+	}()
+
+	c.logger.InfoContext(r.Context(), "started streaming")
+	w.Header().Set("Content-Type", "video/MP2T")
+	controller := http.NewResponseController(w)
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case chunk := <-receiver:
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+			if err := controller.Flush(); err != nil {
+				return
+			}
+		}
 	}
 }
 
 // tspArgs は、now から始まる SI を載せて、TS を標準出力に流す tsp の引数を返す。
-func tspArgs(tsPath, dir, events string, now time.Time) []string {
+func tspArgs(tsPath, tablesDir, events string, now time.Time) []string {
 	start := inJST(now).Format(tspTimeLayout)
 	// inject は、テーブルを PID に繰り返し差し込む引数を返す。
 	inject := func(pid, name string) []string {
-		return []string{"-P", "inject", "--pid", pid, "--bitrate=3000", filepath.Join(dir, "tables", name)}
+		return []string{"-P", "inject", "--pid", pid, "--bitrate=3000", filepath.Join(tablesDir, name)}
 	}
 
 	return slices.Concat(
