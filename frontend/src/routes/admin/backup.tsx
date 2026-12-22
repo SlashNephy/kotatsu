@@ -194,7 +194,7 @@ function BackupSettings() {
           ) : (
             // 狭い画面でも失敗の理由とファイル名を全文読めるよう、Alert の本文を縮められるようにし、折り返す (#2539)。
             <Alert
-              color={latestRun.error == null ? 'green' : 'red'}
+              color={latestRun.error == null ? 'teal' : 'red'}
               p="xs"
               styles={{ body: { minWidth: 0 } }}
             >
