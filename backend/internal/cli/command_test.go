@@ -63,7 +63,7 @@ func TestSubcommandAcceptsCodenameAndAlias(t *testing.T) {
 	}{
 		{codename: "tenban", alias: "server"},
 		{codename: "neko", alias: "scheduler"},
-		{codename: "mikan", alias: "recorder"},
+		{codename: mikanCommand, alias: "recorder"},
 		{codename: roleNekonote, alias: "worker"},
 		{codename: roleKyusu, alias: "transcoder"},
 	}
@@ -212,7 +212,7 @@ func TestRegistryLogsDisplayNames(t *testing.T) {
 	)
 	opts := testOptions(slog.New(slog.NewJSONHandler(&lockedWriter{mu: &mu, w: &buf}, nil)), cli.DefaultRoles(), validEnv)
 	opts.RunRegistry = func(ctx context.Context, logger *slog.Logger, _ *cli.Deps, roles []string, _ string) error {
-		assert.Equal(t, []string{"mikan"}, roles)
+		assert.Equal(t, []string{mikanCommand}, roles)
 		logger.InfoContext(ctx, "registered")
 
 		return errRegistry
@@ -425,7 +425,7 @@ func TestTenbanRegistersPersistedQueriesBeforeStarting(t *testing.T) {
 	}{
 		{name: "tenban は、登録してから起動する", command: roleTenban, registerErr: nil, wantRegistered: true, wantErr: errStarted},
 		{name: "tenban は、登録できなければ起動しない", command: roleTenban, registerErr: errRegister, wantRegistered: true, wantErr: errRegister},
-		{name: "ほかのロールは、登録しない", command: "mikan", registerErr: errRegister, wantRegistered: false, wantErr: errStarted},
+		{name: "ほかのロールは、登録しない", command: mikanCommand, registerErr: errRegister, wantRegistered: false, wantErr: errStarted},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -524,6 +524,9 @@ const anyLocalPort = "127.0.0.1:0"
 
 // allCommand は、全ロールを 1 つのプロセスで動かすサブコマンド。
 const allCommand = "all"
+
+// mikanCommand は、録画のロール (mikan) だけを動かすサブコマンドの名前。
+const mikanCommand = "mikan"
 
 var _ io.Writer = new(lockedWriter)
 
