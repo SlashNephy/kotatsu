@@ -25,7 +25,7 @@ var errBusy = errors.New("the recording files are in use")
 const settleUndoTimeout = 30 * time.Second
 
 // SettleArgs は、録画のセグメントの名前を確定させる (kago.PartSuffix を外す) ジョブの引数 (設計書 5.2、#2449)。
-// 録画を終えた mikan が確定できなかったときと、失敗にした録画のために、録画の完了と失敗のイベントで投入する。
+// 録画を終えた mikan が確定できなかったときと、失敗にした録画のために、録画の完了、中止、失敗のイベントで投入する。
 type SettleArgs struct {
 	RecordingID uuid.UUID `json:"recordingId"`
 }

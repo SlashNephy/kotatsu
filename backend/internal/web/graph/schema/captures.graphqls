@@ -63,7 +63,7 @@ type CaptureConnection {
 extend type Query {
   """
   ログイン中のユーザーのキャプチャを、残した新しい順に first 件まで返す。
-  keyword を渡すと、空白で区切ったすべての語を、番組名かサービス名に含むものだけを返す。全角と半角、大文字と小文字は区別しない。
+  keyword を渡すと、空白で区切ったすべての語を、番組名、サービス名、撮ったときに出ていた字幕の文のどれかに含むものだけを返す。全角と半角、大文字と小文字は区別しない。
   """
   captures(first: Int! = 50, after: String, keyword: String): CaptureConnection!
   "このサーバーでキャプチャを残せるか。データディレクトリ (storage.data_dir) を設定していなければ false。"

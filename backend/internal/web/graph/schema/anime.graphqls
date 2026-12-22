@@ -14,7 +14,7 @@ type AnimeChannel {
   syobocalChannelIdOverride: Int
   "管理者が上書きした、Annict のチャンネルの ID。上書きしていなければ null。"
   annictChannelIdOverride: Int
-  "使う、しょぼいカレンダーの ChID。上書きがあれば上書きを、なければ取り込んだ対応を使う。null なら、このサービスの番組は照合しない。"
+  "使う、しょぼいカレンダーの ChID。上書きがあれば上書きを、なければ取り込んだ対応を使う。null なら、しょぼいカレンダーには問い合わせず、番組名の解析だけで結びつける。"
   syobocalChannelId: Int
   "使う、Annict のチャンネルの ID。"
   annictChannelId: Int

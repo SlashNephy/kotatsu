@@ -2,7 +2,7 @@
 
 # Kotatsu のコンテナイメージ (設計書 2.4、11.1、付録 B)。
 #
-#   - static: distroless の static イメージ。tenban、neko、mikan 向け。
+#   - static: distroless の static イメージ。tenban、neko、mikan、nabe 向け。
 #   - ffmpeg: distroless の base-nossl に、FFmpeg と tsreadex と whisper.cpp と、それらが使う Debian のライブラリを足したイメージ。
 #     kyusu、nekonote、all 向け。
 #

@@ -885,7 +885,7 @@ func TestGuideArchivedPrograms(t *testing.T) {
 	}
 	pastStart := testNow().Add(-5 * 24 * time.Hour).Truncate(time.Hour)
 	archive(9000, "過去の番組", pastStart)
-	// 放送が終わってから猶予の間は、同じ番組が programs にも残っている。
+	// 過去の番組へ移した後に、上流が同じ番組を返して programs に戻ることがある。
 	var current time.Time
 	require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT start_at FROM programs WHERE event_id = 3
 		AND service_id = (SELECT id FROM services WHERE name = 'こたつテスト1')`).Scan(&current))

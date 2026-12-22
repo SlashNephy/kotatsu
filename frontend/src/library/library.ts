@@ -24,7 +24,8 @@ export function parseLibrarySearch(search: Record<string, unknown>): LibrarySear
 export type Crumb = { name: string; path: string };
 
 // breadcrumbs は、ディレクトリ path (根元は空) の、根元から自分までのパンくずを返す。根元の名前はライブラリの名前にする。
-// names は、サーバーが返した階層ごとの名前 (LibraryDirectory.names)。Google Drive ではパスの階層が ID なので、名前はこれで出す。
+// names は、サーバーが返した階層ごとの名前 (LibraryDirectory.names)。Google Drive では、パスに使えない文字を
+// 置き換える前の名前なので、名前はこれで出す。
 // 足りなければ、階層をそのまま名前にする。
 export function breadcrumbs(library: string, path: string, names: readonly string[] = []): Crumb[] {
   const crumbs: Crumb[] = [{ name: library, path: '' }];

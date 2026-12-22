@@ -1541,7 +1541,7 @@ CREATE INDEX captures_recording_id_idx ON captures (recording_id);
 -- 取り込みを何度実行しても、同じデータを二重に取り込まないために使う。
 -- 取り込んだ後に Kotatsu で消した行も、取り込み直さないよう、対応は残す。そのため target_id には外部キーを付けない。
 CREATE TABLE import_sources (
-  -- 取り込み元のソフト。今は epgstation だけ。
+  -- 取り込み元。epgstation、edcb、files (プールにある TS) のどれか。
   source text NOT NULL,
   -- 取り込み元のデータの種類 (rule、reserve、recorded、recorded_history)。
   kind text NOT NULL,

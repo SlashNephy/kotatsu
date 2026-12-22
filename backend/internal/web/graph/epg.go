@@ -221,7 +221,7 @@ func (r *Resolver) loadServices(ctx context.Context, keys []int64) ([]*model.Ser
 }
 
 // addArchivedPrograms は、時間帯 [from, to) に重なる過去の番組を、サービスごとの番組に足す (#1121、設計書 3.4)。
-// 放送が終わってから猶予の間は、同じ番組が programs にも残っているので、programs にある番組 (サービス, eventId, 開始時刻) は足さない。
+// 過去の番組へ移した後に、上流が同じ番組を返して programs に戻ることがあるので、programs にある番組 (サービス, eventId, 開始時刻) は足さない。
 // 足した後は、開始時刻の順に並べ直す。
 func (r *Resolver) addArchivedPrograms(ctx context.Context, byService map[int64]*model.GuideRow, serviceIDs []int64, from, to time.Time) error {
 	archives, err := r.queries.ListArchivedProgramsInRange(ctx, query.ListProgramsInRangeParams{ServiceIDs: serviceIDs, FromAt: from, ToAt: to})

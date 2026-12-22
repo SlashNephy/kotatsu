@@ -28,7 +28,7 @@ type Props = {
   commands: PlayerCommands;
   // target は、一覧を描く要素。全画面や別のウィンドウでも見えるよう、プレイヤーの中に描く。
   target: RefObject<HTMLElement | null>;
-  // dataBroadcast は、データ放送を出している間に使えるキーも並べるかどうか。ライブ視聴だけで使う (#441)。
+  // dataBroadcast は、データ放送を出している間に使えるキーも並べるかどうか (#441、#2270)。
   dataBroadcast?: boolean;
   // channelNumbers は、数字キーで局を選ぶこと (#2923) も並べるかどうか。ライブ視聴だけで使う。割り当ては変えられない。
   channelNumbers?: boolean;
