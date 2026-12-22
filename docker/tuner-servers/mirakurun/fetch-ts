@@ -1,7 +1,13 @@
 #!/usr/local/bin/node
 // アンテナの TS を標準出力に流す。Mirakurun のイメージには curl がないので、node で受け取る。
 require("http")
-  .get(process.argv[2], (res) => res.pipe(process.stdout))
+  .get(process.argv[2], (res) => {
+    if (res.statusCode !== 200) {
+      console.error(`unexpected status: ${res.statusCode}`);
+      process.exit(1);
+    }
+    res.pipe(process.stdout);
+  })
   .on("error", (e) => {
     console.error(e.message);
     process.exit(1);

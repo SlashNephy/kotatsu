@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"embed"
 	"encoding/xml"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -32,7 +31,7 @@ const (
 	tspTimeLayout = "2006/01/02:15:04:05"
 )
 
-// namePattern は、チューナーサーバーごとに分ける名前の形。フォルダの名前にも使う。
+// namePattern は、チューナーサーバーごとに分ける名前の形。ファイルの名前にも使う。
 var namePattern = regexp.MustCompile(`^[a-z]+$`)
 
 //go:embed tables/*.xml
@@ -264,7 +263,7 @@ func writeEvents(path string, programs []*program) error {
 	// 流している tsp が書きかけを読まないよう、別の名前で書いてから置き換える。
 	temporary := path + ".tmp"
 	if err := os.WriteFile(temporary, append([]byte(xml.Header), data...), 0o600); err != nil {
-		return errors.Join(errors.New("failed to write the EIT"), err)
+		return fmt.Errorf("failed to write the EIT: %w", err)
 	}
 	if err := os.Rename(temporary, path); err != nil {
 		return fmt.Errorf("failed to replace the EIT: %w", err)

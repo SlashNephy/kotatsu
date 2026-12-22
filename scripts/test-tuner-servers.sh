@@ -30,7 +30,9 @@ CGO_ENABLED=0 GOOS=linux go -C backend build -trimpath -o "$FAKEANTENNA" ./inter
 
 # 手元のほかのサーバーと重ならないよう、ポートは Docker に選ばせる。
 url() {
-  echo "http://$("${compose[@]}" port "$1" "$2")"
+  local address
+  address="$("${compose[@]}" port "$1" "$2")"
+  echo "http://$address"
 }
 KOTATSU_TEST_ANTENNA_URL="$(url antenna 8000)"
 KOTATSU_TEST_MIRAKURUN_URL="$(url mirakurun 40772)"

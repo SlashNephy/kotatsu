@@ -147,14 +147,17 @@ func testRealStream(t *testing.T, client *mirakurun.Client) {
 	identifier, ok := stream.(tunerserver.TunerUserIdentifier)
 	require.True(t, ok)
 	require.NotEmpty(t, identifier.TunerUserID())
-	user := findTunerUser(t, client, identifier.TunerUserID())
-	require.NotNil(t, user)
-	assert.Equal(t, priority, user.Priority)
+	users, err := tunerUsers(t.Context(), client)
+	require.NoError(t, err)
+	require.Contains(t, users, identifier.TunerUserID())
+	assert.Equal(t, priority, users[identifier.TunerUserID()].Priority)
 
 	// 接続を閉じたら、チューナーの利用者から消える。
 	require.NoError(t, stream.Close())
-	require.Eventually(t, func() bool {
-		return findTunerUser(t, client, identifier.TunerUserID()) == nil
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		remaining, err := tunerUsers(t.Context(), client)
+		require.NoError(c, err)
+		require.NotContains(c, remaining, identifier.TunerUserID())
 	}, 10*time.Second, realPollInterval)
 
 	_, err = client.OpenServiceStream(t.Context(), realService+1, nil)
@@ -248,20 +251,20 @@ func airingProgram(ctx context.Context, t *testing.T, client *mirakurun.Client) 
 	return programs[0]
 }
 
-func findTunerUser(t *testing.T, client *mirakurun.Client, id string) *tunerserver.TunerUser {
-	t.Helper()
-
-	tuners, err := client.Tuners(t.Context())
-	require.NoError(t, err)
+// tunerUsers は、チューナーの利用者を ID ごとに返す。
+func tunerUsers(ctx context.Context, client *mirakurun.Client) (map[string]*tunerserver.TunerUser, error) {
+	tuners, err := client.Tuners(ctx)
+	if err != nil {
+		return nil, err
+	}
+	users := map[string]*tunerserver.TunerUser{}
 	for _, tuner := range tuners {
 		for _, user := range tuner.Users {
-			if user.ID == id {
-				return user
-			}
+			users[user.ID] = user
 		}
 	}
 
-	return nil
+	return users, nil
 }
 
 // requireEnv は、環境変数の値を返す。接続先がないまま通ったことにならないよう、なければ飛ばさずに失敗にする。
