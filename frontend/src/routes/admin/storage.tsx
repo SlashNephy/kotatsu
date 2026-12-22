@@ -159,7 +159,8 @@ function PoolUsage({ free, total, minFree }: { free: number; total: number; minF
   // 空き容量がこれを下回ると、古い録画から消す。バーの上では、使用量がこの位置を超えたところ。
   const threshold =
     minFree > 0 ? Math.max(0, Math.min(100, ((total - minFree) / total) * 100)) : null;
-  const color = free < minFree ? 'red' : percent >= 90 ? 'orange' : 'blue';
+  // ふだんは、警告の琥珀色と見分けやすい灰色にする。閾値を下回ると古い録画を消し始めるので、問題が起きたときの赤にする (設計書 10.2)。
+  const color = free < minFree ? 'red' : percent >= 90 ? 'amber' : 'gray';
 
   return (
     <Stack gap={2}>
