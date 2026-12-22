@@ -46,6 +46,8 @@ describe('seasonAt', () => {
   });
 
   test('知らないタイムゾーンでは、端末の時刻で決める', () => {
-    expect(() => seasonAt(new Date('2026-12-22T00:00:00Z'), 'Nowhere/Unknown')).not.toThrow();
+    // 月の半ばなら、端末のタイムゾーンがどこでも同じ月になる。
+    expect(seasonAt(new Date('2026-12-15T12:00:00Z'), 'Nowhere/Unknown')).toBe('winter');
+    expect(seasonAt(new Date('2026-07-15T12:00:00Z'), 'Nowhere/Unknown')).toBeNull();
   });
 });

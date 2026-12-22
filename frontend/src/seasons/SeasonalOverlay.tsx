@@ -67,8 +67,8 @@ export function SeasonalOverlay() {
 // snowField は、降っている雪と積もった雪。配色を切り替えても、視聴の画面を開いて戻っても、積もった雪を残すよう、
 // コンポーネントの外に持つ。画面を読み込み直すと、積もり直す。
 let snowField: SnowField | null = null;
-// ledgeByElement は、カードごとの、上の辺に積もった雪。カードが画面からなくなったら消す。
-const ledgeByElement = new Map<Element, Ledge>();
+// ledgeByElement は、カードごとの、上の辺に積もった雪。雪を出していない間も要素を抱え続けないよう、弱い参照で持つ。カードが画面からなくなったら、雪も一緒に消える。
+const ledgeByElement = new WeakMap<Element, Ledge>();
 
 // remeasure は、次のフレームでカードの位置を読み直すかどうか。スクロールしたときと、画面を移ったときに立てる。
 let remeasure = true;
@@ -87,9 +87,7 @@ function measure(canvas: HTMLCanvasElement): Surroundings {
   const view = canvas.ownerDocument;
   const floor = canvas.clientHeight;
   const ledges: Ledge[] = [];
-  const found = new Set<Element>();
   for (const element of view.querySelectorAll(ledgeSelector)) {
-    found.add(element);
     const rect = element.getBoundingClientRect();
     const width = Math.round(rect.width);
     if (width < minLedgeWidth || rect.height === 0 || rect.top < 0 || rect.top > floor) {
@@ -117,11 +115,6 @@ function measure(canvas: HTMLCanvasElement): Surroundings {
     ledge.radius = radius;
     ledgeByElement.set(element, ledge);
     ledges.push(ledge);
-  }
-  for (const element of ledgeByElement.keys()) {
-    if (!found.has(element)) {
-      ledgeByElement.delete(element);
-    }
   }
   const videos = [...view.querySelectorAll('video')].map((video) => {
     const { left, top, width, height } = video.getBoundingClientRect();
@@ -214,6 +207,8 @@ function Snow() {
         snowField === null
           ? createSnowField(width, height)
           : resizeSnowField(snowField, width, height);
+      // 幅が変わるとカードも動くので、次のフレームで位置を読み直す。
+      remeasure = true;
     };
     fit();
     const observer = new ResizeObserver(fit);
