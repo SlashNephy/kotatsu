@@ -19,12 +19,28 @@ vi.mock('../../../yunomi/TsPlayer', () => ({
   ),
 }));
 
+// device は、テストごとに変える端末の能力。decode は、この端末でデコードする経路を使えるか。
+const device = vi.hoisted(() => ({ decode: false }));
+
 // jsdom には MediaSource がないので、ブラウザの中で変換できる端末として振る舞う。
 vi.mock('../../../yunomi/capabilities', () => ({
-  detectCapabilities: () => ({ convert: true, hls: true, hevc: true, hevcUhd: false }),
+  detectCapabilities: () => ({
+    convert: true,
+    hls: true,
+    hevc: true,
+    hevcUhd: false,
+    decode: device.decode,
+  }),
+}));
+// この端末でデコードするプレイヤーは、CM を飛ぶ間の蓋を出し入れする口を受け取ったかだけを示す。
+vi.mock('../../../yunomi/DecodePlayer', () => ({
+  DecodePlayer: ({ coverRef }: { coverRef?: unknown }) => (
+    <p>{coverRef === undefined ? '蓋を受け取っていない' : '蓋を受け取った'}</p>
+  ),
 }));
 
 afterEach(() => {
+  device.decode = false;
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -57,6 +73,30 @@ describe('timeshift PlayPage', { timeout: 15_000 }, () => {
 
     await screen.findByRole('radiogroup', { name: '右側に出す一覧' });
     expect(screen.queryByRole('radio', { name: '番組表' })).toBeNull();
+  });
+
+  test('この端末でデコードする経路にも、CM を飛ぶ間の蓋を出させる (#1512)', async () => {
+    device.decode = true;
+    const environment = createDemoEnvironment({
+      timeshiftProgram: () => ({
+        name: '番組',
+        startAt,
+        endAt: '2026-11-11T01:00:00+09:00',
+        playableFrom: startAt,
+        gaps: [],
+        streamUrl: '/stream.m2ts',
+        hlsUrl: '/stream.m3u8',
+        service: { id: 'Service:1', name: 'サービス', logoUrl: null, videoFormat: 'HD' },
+      }),
+    });
+    await renderRoute(
+      Route,
+      '/play/timeshift/$serviceId',
+      `/play/timeshift/Service:1?program=${encodeURIComponent(startAt)}`,
+      environment,
+    );
+
+    expect(await screen.findByText('蓋を受け取った')).toBeTruthy();
   });
 
   test('スリープタイマーの時間が来たら、プレイヤーを閉じてライブ視聴の画面へ戻る (#1426)', async () => {

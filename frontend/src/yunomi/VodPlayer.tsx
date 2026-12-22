@@ -796,12 +796,18 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
       }
     />
   );
-  const overlay = (
+  // underlay は、CM を飛ぶ間の蓋 (#1512) より下に重ねるもの。データ放送を出すと、映像はデータ放送の層の中へ移るので、
+  // 蓋をその層より上に重ねて、小さなウィンドウの中の映像も隠す。自動生成の字幕も、放送の字幕と同じく、蓋を出している間は見せない。
+  const underlay = (
     <>
       {autoCaptionsShown && (
         <PositionedAutoCaptionOverlay captions={source.autoCaptions} clock={currentPosition} />
       )}
       {dataBroadcast.layer}
+    </>
+  );
+  const overlay = (
+    <>
       {jikkyo.overlay}
       <PlayerFeedback
         shell={shell}
@@ -866,6 +872,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
             adaptive.network.onReading(reading);
           }}
           audio={audio.playerAudio}
+          underlay={underlay}
           overlay={overlay}
           coverRef={cm.coverRef}
         />
@@ -891,7 +898,9 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
           onResume={() => restartAt(positionRef.current)}
           onAudio={audio.onAudio}
           audio={audio.playerAudio}
+          underlay={underlay}
           overlay={overlay}
+          coverRef={cm.coverRef}
         />
       )}
       {route.kind === 'kyusu' && (
@@ -918,6 +927,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
           onCaptionText={captionHistory.onCaptionText}
           live={false}
           startPosition={hlsStream.start}
+          underlay={underlay}
           overlay={overlay}
           onLoaded={timeline.onHlsLoaded}
           onError={timeline.onError}
