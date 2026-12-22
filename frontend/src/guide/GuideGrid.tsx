@@ -267,6 +267,8 @@ export function GuideGrid({
     <Box
       ref={scroller}
       data-testid="guide-scroller"
+      // 冬の雪 (SeasonalOverlay) を、番組表の枠の上に積もらせる。
+      data-snow-ledge
       style={{
         overflow: 'auto',
         // ヘッダーと、テーブルの上の操作 (116px) を除いた高さにする。ヘッダーは、ステータスバーの下まで描くと高くなる (#425)。

@@ -3,17 +3,18 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 
 import { useDocumentTitle, PageBreadcrumbs } from '../../futon';
+import { SeasonalEffectsSettings } from '../../seasons/SeasonalEffectsSettings';
 import { AppIconSettings } from '../../settings/AppIconSettings';
 
-export const Route = createFileRoute('/settings/icon')({
+export const Route = createFileRoute('/settings/appearance')({
   staticData: { narrow: true, settingsNav: true },
-  component: IconSettingsPage,
+  component: AppearanceSettingsPage,
 });
 
-// IconSettingsPage は、ブラウザのタブとヘッダーに出すアイコンの設定 (設計書 10.3、#1665)。
-function IconSettingsPage() {
+// AppearanceSettingsPage は、外観の設定。ヘッダーに出すアイコン (設計書 10.3、#1665) と、季節の飾りを選ぶ。
+function AppearanceSettingsPage() {
   const { t } = useTranslation();
-  useDocumentTitle([t('settings.pages.icon.title')]);
+  useDocumentTitle([t('settings.pages.appearance.title')]);
 
   return (
     <Stack gap="md">
@@ -22,11 +23,12 @@ function IconSettingsPage() {
         hiddenFrom="md"
         items={[
           { label: t('nav.settings'), renderRoot: (props) => <Link {...props} to="/settings" /> },
-          { label: t('settings.pages.icon.title') },
+          { label: t('settings.pages.appearance.title') },
         ]}
       />
-      <Title order={2}>{t('settings.pages.icon.title')}</Title>
+      <Title order={2}>{t('settings.pages.appearance.title')}</Title>
       <AppIconSettings />
+      <SeasonalEffectsSettings />
     </Stack>
   );
 }
