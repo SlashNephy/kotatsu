@@ -102,30 +102,31 @@ func (s *TunerServer) OpenChannelStream(ctx context.Context, channelType, channe
 
 // openShared は、service のストリームを、分け合う NetworkTV から受け取る。
 // ライブ視聴、kyusu、タイムシフトが新しく NetworkTV を開くときは、EPG の取得のためにチューナーを空けておくかを先に確認する (#1536)。
-// すでに開いている NetworkTV に加わるだけなら、チューナーを増やさないので確認しない。
+// すでに開いている NetworkTV に加わるだけなら、チューナーを増やさないので拒否しない (sharedStreams の start)。
 func (s *TunerServer) openShared(ctx context.Context, service ServiceKey, opts *tunerserver.StreamOptions) (io.ReadCloser, error) {
-	if viewing(opts) && !s.share.active(service) && s.keepsTunerForEPG(ctx) {
-		return nil, errEPGCapture
-	}
-
-	return s.share.open(ctx, service)
+	return s.share.open(ctx, service, viewing(opts))
 }
 
 // openNetworkTV は、service の NetworkTV を開く。ほかのインスタンスが開いている NetworkTV に加わったのに、中継に空きがなければ
 // (止まったはずの持ち主の中継が切れていないなど)、自分で別の ID を取って開き直す (#1850)。
-func (s *TunerServer) openNetworkTV(ctx context.Context, service ServiceKey) (io.ReadCloser, error) {
+// joinOnly なら、ほかのインスタンスが開いている NetworkTV に加わるだけにする。加われなければ、新しく開かずに errEPGCapture を返す。
+func (s *TunerServer) openNetworkTV(ctx context.Context, service ServiceKey, joinOnly bool) (io.ReadCloser, error) {
 	if s.ids == nil {
 		return nil, errors.New("NetworkTV IDs are not configured")
 	}
-	stream, err := s.openNetworkTVID(ctx, service, false)
+	stream, err := s.openNetworkTVID(ctx, service, false, joinOnly)
 	if errors.Is(err, errRelayBusy) {
-		return s.openNetworkTVID(ctx, service, true)
+		if joinOnly {
+			return nil, fmt.Errorf("%w: %w", errEPGCapture, err)
+		}
+
+		return s.openNetworkTVID(ctx, service, true, false)
 	}
 
 	return stream, err
 }
 
-func (s *TunerServer) openNetworkTVID(ctx context.Context, service ServiceKey, exclusive bool) (io.ReadCloser, error) {
+func (s *TunerServer) openNetworkTVID(ctx context.Context, service ServiceKey, exclusive, joinOnly bool) (io.ReadCloser, error) {
 	id, shared, err := s.ids.Acquire(ctx, service, exclusive)
 	if errors.Is(err, ErrNoNetworkTVID) {
 		return nil, fmt.Errorf("%w: %w", tunerserver.ErrTunerUnavailable, err)
@@ -136,6 +137,13 @@ func (s *TunerServer) openNetworkTVID(ctx context.Context, service ServiceKey, e
 	stream := &networkTVStream{
 		ReadCloser: nil, server: s, id: id, once: sync.Once{}, closeErr: nil,
 		pat: nil, preempted: atomic.Bool{}, stopCheck: func() {}, checkDone: nil,
+	}
+	if joinOnly {
+		if err := s.requireOpen(ctx, id, shared); err != nil {
+			_ = stream.release(context.WithoutCancel(ctx), false)
+
+			return nil, err
+		}
 	}
 	// 開いている ID に、同じサービスで NWTV_ID_SET_CH を送ると、EDCB は選局し直さずに、同じプロセスを返す。
 	processID, err := s.client.OpenNetworkTV(ctx, id, service)
@@ -166,6 +174,24 @@ func (s *TunerServer) openNetworkTVID(ctx context.Context, service ServiceKey, e
 	s.streams.add()
 
 	return stream, nil
+}
+
+// requireOpen は、取った ID の NetworkTV を、ほかのインスタンスが開いていなければ errEPGCapture を返す。
+// ID に加わった (shared) だけでは、開いているとは限らない。持ち主がこれから開くところか、開かずに ID を返すところかもしれず、
+// 開いていない ID に NWTV_ID_SET_CH を送ると、新しくチューナーを使ってしまう。そこで EpgTimerSrv に問い合わせる。
+func (s *TunerServer) requireOpen(ctx context.Context, id int32, shared bool) error {
+	if !shared {
+		return errEPGCapture
+	}
+	_, open, err := s.client.NetworkTVProcess(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !open {
+		return errEPGCapture
+	}
+
+	return nil
 }
 
 // relay は、TS を受け取れるようになるまで RELAY_VIEW_STREAM をやり直す。返すストリームは、ctx が終わると閉じる。
