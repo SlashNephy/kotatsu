@@ -178,7 +178,7 @@ export function bundledData(
       name: 'KonomiTV（実況チャンネルの対応表）',
       version: null,
       license: 'MIT',
-      url: sourceURL('backend/internal/usecase/jikkyo/table.go', revision),
+      url: sourceURL('backend/internal/usecase/jikkyo/konomitv/LICENSE', revision),
       licenses: [],
       note: notes.inRepository,
     },
