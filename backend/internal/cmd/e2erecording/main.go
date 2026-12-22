@@ -146,6 +146,11 @@ func runAll(ctx context.Context, logger *slog.Logger, opts *options) error {
 			return fmt.Errorf("%s: %w (logs in %s)", name, err, env.dir)
 		}
 		logger.InfoContext(ctx, "the scenario passed")
+		// 録画は大きいので、通った場面の録画は消し、後の場面が保存先の空きを見込めるようにする。ログは残す。
+		// 終わりの未定な番組の録画は、予定の終わりまでの分 (1 時間で約 11GB) の空きを見込む。
+		if err := os.RemoveAll(filepath.Join(env.dir, "recordings")); err != nil {
+			return fmt.Errorf("%s: failed to remove the recordings: %w", name, err)
+		}
 	}
 
 	return nil
