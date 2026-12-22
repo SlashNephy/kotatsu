@@ -107,7 +107,7 @@ EDCBは予約エンジンの完成度が高い一方で、状態を単一のプ�
 | kyusu | 0〜N | サーバー側でのその場トランスコード（任意。GPUノード向け） | 読む |
 | nabe | 0〜2 | EDCBのNetworkTVのTSを、サービスごとに1本開いて、ほかのロールにMirakurun互換のAPIで配信する（任意。EDCBのときだけ。[3.1](#31-接続先)） | 使わない |
 
-管理用のサブコマンドとして、`kotatsu migrate`、`kotatsu import epgstation`、`kotatsu import edcb`、`kotatsu import files`、`kotatsu admin setup-token`、`kotatsu admin reanalyze`、`kotatsu admin redetect-cm`、`kotatsu admin extract-arib-captions`、`kotatsu admin backup`、`kotatsu admin restore`を持ちます。
+管理用のサブコマンドとして、`kotatsu migrate`、`kotatsu import epgstation`、`kotatsu import edcb`、`kotatsu import files`、`kotatsu user set-password`、`kotatsu user link-oidc`、`kotatsu admin setup-token`、`kotatsu admin reanalyze`、`kotatsu admin redetect-cm`、`kotatsu admin extract-arib-captions`、`kotatsu admin backup`、`kotatsu admin restore`を持ちます。
 
 ビルドのときに、バージョンとコミットを`2026.10.0+<コミット>`の形でバイナリに埋め込みます（リリースはタグのバージョン、mainのイメージは`edge`）。`-ffmpeg`のイメージにも、イメージのタグの接尾辞を付けない同じバージョンを埋め込みます。
 埋め込まないビルドは`dev`とし、コミットはGoが埋め込むVCSの情報から取ります。
@@ -291,7 +291,7 @@ EDCB自身の予約とは、EDCBが勝つ前提で、その予約がチューナ
 | ログ | log/slog（JSON形式） | |
 | 可観測性 | OpenTelemetryとPrometheus形式の`/metrics` | OTLPの送信先を設定したときだけ、トレースとメトリクスを送ります。メトリクスは`/metrics`と同じものです。 |
 | 設定 | YAMLと環境変数 | 場所の基準は[11.2](#112-設定の場所)で定めます。 |
-| 認証 | go-webauthn、pquerna/otp、coreos/go-oidc、x/crypto/argon2、webpush-go | |
+| 認証 | go-webauthn、coreos/go-oidc、x/crypto/argon2、Goの標準ライブラリ | 標準ライブラリで書くのは、TOTP（[9.3](#93-ローカルアカウント)）と、Web Push（[6.2](#62-通知)）の本文の暗号化とVAPIDの署名です。方式は[暗号](cryptography.md)にまとめています。 |
 | OSの電源管理 | WindowsはSetThreadExecutionStateとschtasks、macOSはIOKitをpuregoで呼びます | `CGO_ENABLED=0`のままクロスコンパイルできるよう、cgoを使わずに、実行時にOSのライブラリを読み込みます（[11.7](#117-対応するos)、#1522）。 |
 | ARIBの処理 | tsreadexを子プロセスとして使います | GoにはARIBの文字符号を扱える成熟したライブラリがありません。番組情報はMirakurunがJSONで返し、字幕とデータ放送はブラウザで描画します。KotatsuがARIBの文字符号を解くのは、EIT[p/f]の番組情報（#1500）と、字幕の文で録画を探すための字幕の文（[7.4](#74-字幕データ放送実況)、#2216）を読むときだけです。どちらも文だけを読み、描画はしません。 |
 
