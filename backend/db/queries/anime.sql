@@ -262,8 +262,9 @@ WHERE recording_id = @recording_id AND position = @position AND source = 'title'
 
 -- name: ListProgramRecordingIDs :many
 -- 番組 (サービスと開始時刻の組) を録った録画を返す。EPGStation から取り込んだ録画は、自分で照合するので除く。
+-- 時刻予約の録画 (event_id が NULL) は、番組と対応しないので除く。
 SELECT r.id FROM recordings r
-WHERE r.service_id = @service_id AND r.start_at = @start_at
+WHERE r.service_id = @service_id AND r.start_at = @start_at AND r.event_id IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM import_sources s WHERE s.kind = 'recorded' AND s.target_id = r.id);
 
 -- name: DeleteRecordingAnimeEpisodes :exec
