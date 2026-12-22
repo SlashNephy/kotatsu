@@ -10,14 +10,7 @@ import type { Capabilities, Preset, Transcoding } from './route';
 import { usePlaybackRoute } from './usePlaybackRoute';
 
 const capabilities = vi.hoisted(() => ({
-  value: {
-    convert: true,
-    hls: true,
-    hevc: true,
-    hevcUhd: false,
-    decode: true,
-    desktop: true,
-  } as Capabilities,
+  value: { convert: true, hls: true, hevc: true, hevcUhd: false, decode: true } as Capabilities,
 }));
 vi.mock('./capabilities', () => ({ detectCapabilities: () => capabilities.value }));
 
@@ -34,14 +27,7 @@ beforeEach(() => {
   resetDecodeCapForTest();
   resetNetworkCapForTest();
   resetDecodeAbandonedForTest();
-  capabilities.value = {
-    convert: true,
-    hls: true,
-    hevc: true,
-    hevcUhd: false,
-    decode: true,
-    desktop: true,
-  };
+  capabilities.value = { convert: true, hls: true, hevc: true, hevcUhd: false, decode: true };
 });
 afterEach(() => {
   localStorage.clear();
@@ -89,7 +75,7 @@ describe('「自動」でブラウザの中でデコードする経路を選ぶ 
   });
 
   test('移す先の経路が無ければ、デコードをやめない', () => {
-    capabilities.value = { ...capabilities.value, convert: false, hevc: false };
+    capabilities.value = { convert: false, hls: true, hevc: false, hevcUhd: false, decode: true };
     const { result } = renderHook(() => usePlaybackRoute({ available: false, presets: [] }, 'HD'));
 
     act(() => {

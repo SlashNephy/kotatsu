@@ -23,29 +23,7 @@ export function detectCapabilities(scope: typeof globalThis = globalThis): Capab
     hevc: anySource?.isTypeSupported(hevc) ?? false,
     hevcUhd: anySource?.isTypeSupported(hevcUhd) ?? false,
     decode: canDecode(scope),
-    desktop: isDesktop((scope as { navigator?: NavigatorLike }).navigator),
   };
-}
-
-// NavigatorLike は、端末の種類を見分けるのに読む navigator の一部。
-type NavigatorLike = {
-  userAgent: string;
-  maxTouchPoints: number;
-  userAgentData?: { mobile: boolean } | undefined;
-};
-
-// isDesktop は、端末が PC かどうか (スマートフォンでもタブレットでもないか) を返す。
-// userAgentData の mobile は、Android のタブレットでは false になるので、User-Agent も見る。
-// iPad は Mac の User-Agent を名乗るので、タッチできる Mac を iPad とみなす (Mac には、タッチできる画面がない)。
-export function isDesktop(navigator: NavigatorLike | undefined): boolean {
-  if (navigator === undefined || navigator.userAgentData?.mobile === true) {
-    return false;
-  }
-  if (/Android|iPhone|iPad|iPod|Mobile/.test(navigator.userAgent)) {
-    return false;
-  }
-
-  return !(/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 }
 
 // simdModule は、v128 の命令を 1 つだけ持つ WebAssembly のモジュール。WASM の SIMD が使えるかを、これを検証して確認する。

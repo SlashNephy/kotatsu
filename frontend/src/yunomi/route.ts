@@ -16,8 +16,6 @@ export type Capabilities = {
   // decode は、ブラウザの中で MPEG-2 をデコードして再生できるかどうか (#1516)。WASM の SIMD、worker の OffscreenCanvas、
   // GPU で描く WebGL2、AudioContext が要る。
   decode: boolean;
-  // desktop は、端末が PC かどうか。BS4K の番組の既定の画質を決めるのに使う。
-  desktop: boolean;
 };
 
 // passthrough は、映像を変換しない (BS4K の HEVC をそのまま送る) 画質かどうか。
@@ -56,9 +54,10 @@ export type PlaybackRoute =
 
 // defaultPreset は、kyusu の経路を選んだときの既定の画質。スマートフォンの回線を想定して控えめにする。
 const defaultPreset = '720p';
-// uhdDesktopPreset は、BS4K の映像をそのまま再生できない PC で、kyusu の経路を選んだときの既定の画質。
+// uhdConvertPreset は、BS4K の映像をそのまま再生できず、ブラウザの中での変換を使える端末 (PC のほか、スマートフォンとタブレットも含む) で、
+// kyusu の経路を選んだときの既定の画質。
 // 2K の番組ではブラウザの中で変換した元の画質で見られるので、4K の番組でも画質を落としすぎない。
-const uhdDesktopPreset = '1080p';
+const uhdConvertPreset = '1080p';
 
 // qualities は、画質のメニューに出す選択肢を返す。HD の番組では、先頭が、ブラウザの中での変換 (オリジナル)。
 // BS4K の映像は MPEG-2 でないので、ブラウザの中では変換できず、kyusu の画質だけを出す。映像を変換しない画質は、BS4K の番組で、
@@ -130,7 +129,7 @@ export function chooseRoute(
   }
   // ブラウザの中での変換とデコードは kyusu の画質でないので、kyusu の画質だけから選ぶ。
   const presets = choices.filter((choice) => choice !== original && choice !== decoded);
-  const preferred = format === 'UHD' && capabilities.desktop ? uhdDesktopPreset : defaultPreset;
+  const preferred = format === 'UHD' && capabilities.convert ? uhdConvertPreset : defaultPreset;
   const preset = presets.includes(preferred) ? preferred : presets[0];
   if (preset !== undefined) {
     return { kind: 'kyusu', preset };
