@@ -85,7 +85,6 @@
     "permissionDenied": "Notifications from this site are blocked in this browser. Allow them in the browser's site settings to subscribe.",
     "permissionDismissed": "Web Push was not subscribed because notifications were not allowed. Allow them when asked to subscribe.",
     "unsubscribeError": "Could not unsubscribe from Web Push. Please try again later.",
-    "preferenceError": "Could not change the notification settings. Please try again later.",
     "preferenceNote": "Web Push is delivered only to subscribed devices. Subscribe on each device where you want to receive notifications.",
     "ruleReservations": "Rule reservations",
     "recipientsNote": "Recording and conflict notifications go to the person who made the reservation for manual reservations, and to the person who created the rule for rule reservations. Turn off \"Rule reservations\" to stop receiving those for rule reservations.",
