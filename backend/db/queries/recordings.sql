@@ -4,11 +4,12 @@
 -- ジャンルと、一致したルール (最も古いもの) とその名前も、予約からコピーする。予約やルールを消しても、録画を絞れるようにする (#468)。
 -- 番組の詳細も予約からコピーする。予約を消しても、録画の画面で番組の詳細を出せるようにする (#1646)。
 -- 予約を作ったときの番組名 (reserved_name) もコピーし、録り終えたときに、本来の番組が録画されたかを見分ける (#2908)。
+-- DB に届かずに始めた録画を記録するまでに予約を消されていれば、予約のない録画にする。録れたファイルを残すためである。
 -- recorded_from は、録画ファイルに書き始める時刻。チューニングのために早く開いたストリームは、予定の開始まで破棄するので (#847)、now より後になることがある。
 INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, name_normalized, description_normalized,
   start_at, end_at, state, failure_reason, protected, drops, errors, scrambled, audios, video_resolution, genres, extended, rule_id, rule_name, recorded_from, recorded_until, created_at, updated_at,
   reserved_name)
-SELECT @id, @reservation_id, @service_id, @event_id, @name, @description, @name_normalized, @description_normalized,
+SELECT @id, (SELECT res.id FROM reservations res WHERE res.id = @reservation_id), @service_id, @event_id, @name, @description, @name_normalized, @description_normalized,
   @start_at, @end_at, 'recording', NULL,
   false, 0, 0, 0,
   COALESCE((SELECT p.audios FROM programs p WHERE p.service_id = @service_id AND p.event_id = sqlc.narg(event_id)), '[]'::jsonb),
@@ -58,6 +59,17 @@ WITH prev AS (
 UPDATE recording_failure_counts c SET count = c.count + 1, last_failed_at = @now
 FROM finished, prev
 WHERE finished.state = 'failed' AND prev.state <> 'failed' AND c.reason = finished.failure_reason;
+
+-- name: IsRecordingStopRequested :one
+-- 録画を終えるときに、ユーザーが録画を中止したか (予約を消したか、無効にしたか) を確認する (設計書 5.5)。
+-- 古いバイナリが読めないカラムがあっても終えられるよう (#2195)、使うカラムだけを読む。
+SELECT (NOT EXISTS (SELECT 1 FROM reservations WHERE id = @reservation_id AND enabled))::boolean AS stopped;
+
+-- name: StopCancelledRecordings :execrows
+-- 「中止」の状態を足す前のバイナリが、録画の取り消しを失敗 (cancelled) として書いた録画を、中止に直す。
+-- マイグレーションで直すと、更新の途中で動いている古いバイナリが書いたものが残る。失敗の累計は変えない。
+UPDATE recordings SET state = 'stopped', failure_reason = NULL, failure_detail = NULL, updated_at = @now
+WHERE state = 'failed' AND failure_reason = 'cancelled';
 
 -- name: LockRecordingFinish :one
 -- 録画を終えるときに、すでに終えているかを確認する (#2968)。録画を終えるトランザクションがまだ終わっていなければ、終わるのを待つ。
@@ -313,11 +325,14 @@ SELECT coalesce((SELECT min_free_bytes FROM storage_pools WHERE id = @id), 0)::b
 -- 録画していた mikan がいなくなったか、予約を消して割り振りが消えたもので、ほかに録画を終える人がいない (#516)。
 -- 録画した時間の終わりは、書いたセグメントの終わりにする。失敗にした録画は、同じ文で失敗の累計に足す (#960)。
 -- 失敗にした理由も返し、失敗の通知に使う (#2312)。
+-- 予約を消したか無効にした録画は、ユーザーが中止したものなので、失敗ではなく中止にする (設計書 5.5)。失敗の累計には足さない。
 WITH failed AS (
   UPDATE recordings r SET
-    state = 'failed',
+    state = CASE WHEN EXISTS (SELECT 1 FROM reservations res WHERE res.id = r.reservation_id AND res.enabled) THEN 'failed' ELSE 'stopped' END,
+    failure_detail = CASE WHEN EXISTS (SELECT 1 FROM reservations res WHERE res.id = r.reservation_id AND res.enabled) THEN r.failure_detail END,
     -- 録画できずに割り振りを手放した mikan が理由を残していれば、それを使う (#524)。エラーの本文 (#1467) も、残したものをそのまま使う。
-    failure_reason = coalesce(r.failure_reason, 'stream_interrupted'),
+    failure_reason = CASE WHEN EXISTS (SELECT 1 FROM reservations res WHERE res.id = r.reservation_id AND res.enabled)
+      THEN coalesce(r.failure_reason, 'stream_interrupted') END,
     recorded_until = coalesce(
       (SELECT max(coalesce(f.ended_at, f.started_at)) FROM recording_files f WHERE f.recording_id = r.id AND f.kind = 'segment'),
       r.recorded_from
@@ -332,13 +347,13 @@ WITH failed AS (
     )
     -- タイムシフトのバッファから昇格している録画は、nekonote のジョブが終える (#1057)。
     AND NOT EXISTS (SELECT 1 FROM timeshift_promotions p WHERE p.recording_id = r.id)
-  RETURNING r.id, r.reservation_id, r.name, r.start_at, r.end_at, s.name AS service_name, r.failure_reason
+  RETURNING r.id, r.reservation_id, r.name, r.start_at, r.end_at, s.name AS service_name, r.state, r.failure_reason
 ), counted AS (
   UPDATE recording_failure_counts c SET count = c.count + f.n, last_failed_at = @now
-  FROM (SELECT failure_reason, count(*) AS n FROM failed GROUP BY failure_reason) AS f
+  FROM (SELECT failure_reason, count(*) AS n FROM failed WHERE state = 'failed' GROUP BY failure_reason) AS f
   WHERE c.reason = f.failure_reason
 )
-SELECT id, reservation_id, name, start_at, end_at, service_name, failure_reason FROM failed;
+SELECT id, reservation_id, name, start_at, end_at, service_name, state, failure_reason FROM failed;
 
 -- name: InsertMissedRecording :execrows
 -- 録り始めなかった予約の録画を、失敗として記録する。mikan が取らなかった割り振り (#517、recorder_unavailable) と、
@@ -552,7 +567,7 @@ UPDATE scramble_alerts SET notified_at = @now, updated_at = @now WHERE id;
 
 -- name: ListTuningOutcomes :many
 -- 続けて選局できないチャンネルの判定 (#1519) の材料に、since より後に始めた録画のうち、受信できたもの (完了、エラーあり完了、一部のみ) と、
--- 選局を拒否されて失敗したもの (tuning_refused) を、始めた順で返す。ほかの理由の失敗 (チューナーの空きがないなど) は数えない。
+-- 選局を拒否されて失敗したもの (tuning_refused) を、始めた順で返す。中止した録画と、ほかの理由の失敗 (チューナーの空きがないなど) は数えない。
 -- 消した録画も、録画履歴 (設計書 4.4) に残っていれば、受信できたものに数える。消した録画を抜くと、その前後の失敗が続いて見えるため。
 SELECT outcomes.channel_type::text AS channel_type, outcomes.channel::text AS channel,
   outcomes.recorded_from::timestamptz AS recorded_from, outcomes.received::boolean AS received

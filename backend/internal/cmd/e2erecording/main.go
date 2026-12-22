@@ -19,6 +19,8 @@
 //     vanished-program と同じく消えた時刻で終わらせ、録画は予定の終わりまで録って、番組を見失ったと記録する。
 //   - cancelled-after-start: 終わりの未定なニュースを番組の予約で録っている間に、局がニュースの間の番組を取り消し、ニュースの後の番組を
 //     別のイベントで出し直す (#2910)。ニュースの終わりは出し直した番組の開始とし、予約もそこで終え、取り消した番組は番組表から消す。
+//   - stop-recording: 録画中に予約を消して、録画を中止する。予定の終わりを待たずに止まり、中止になって、録れたファイルが確定した名前で残る。
+//     失敗には数えず、失敗の通知も出さない (設計書 5.5)。
 //   - lost-commit: 録画の完了を確定した直後に、応答を受け取る前に DB との接続が切れる。録画を 1 度だけ終え、記録のパスにファイルが残る。
 //
 // 開発と検証にだけ使うエントリーポイントなので、配布するものには入れない (設計書 11.5)。
@@ -95,7 +97,7 @@ func run() int {
 	flag.StringVar(&opts.databaseURL, "database-url", os.Getenv("KOTATSU_DATABASE_URL"), "PostgreSQL URL where the test may create databases")
 	flag.StringVar(&opts.tsPath, "ts", "backend/testdata/ts/test.ts", "TS file the fake tuner server streams")
 	flag.StringVar(&scenarios, "scenario",
-		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,replaced-from-start,cancelled-after-start,lost-commit",
+		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,replaced-from-start,cancelled-after-start,lost-commit,stop-recording",
 		"comma-separated scenarios to run")
 	flag.StringVar(&opts.work, "work", "", "directory for the logs and the recordings (a temporary directory when empty)")
 	flag.Parse()
@@ -177,6 +179,8 @@ func scenarioOf(name string) (func(ctx context.Context, s *stack) error, bool) {
 		return replacedFromStart, true
 	case "cancelled-after-start":
 		return cancelledAfterStart, true
+	case "stop-recording":
+		return stopRecording, true
 	case "lost-commit":
 		return lostCommit, true
 	default:

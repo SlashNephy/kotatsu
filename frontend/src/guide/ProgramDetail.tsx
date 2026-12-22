@@ -16,6 +16,7 @@ import {
   CalendarCheck,
   CalendarPlus,
   CalendarX2,
+  CircleStop,
   ChevronDown,
   Film,
   History,
@@ -43,6 +44,7 @@ import type { ProgramDetailQuery } from './__generated__/ProgramDetailQuery.grap
 import type { ProgramDetailReserveMutation } from './__generated__/ProgramDetailReserveMutation.graphql';
 import { ConflictCompareLink } from '../reservations/ConflictCompareLink';
 import { ReservationPeers } from '../reservations/ReservationPeers';
+import { StopRecordingDialog } from '../recordings/StopRecordingDialog';
 import { ReservationSettingsDialog } from '../reservations/ReservationSettingsDialog';
 import { TitleMenu } from './TitleMenu';
 import { ServiceLabel } from './ServiceLabel';
@@ -242,8 +244,8 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
     }
   `);
   const [result, setResult] = useState<'error' | null>(null);
-  // cancelling は、録画予約を取り消す確認を出しているかどうか。
-  const [cancelling, setCancelling] = useState(false);
+  // cancelling は、録画予約を取り消す確認 (cancel) か、録画中の録画を中止する確認 (stop) を出しているかどうか。
+  const [cancelling, setCancelling] = useState<'cancel' | 'stop' | null>(null);
   // editing は、予約の録画の設定を変えるダイアログを出しているかどうか。
   const [editing, setEditing] = useState(false);
   // configuring は、録画の設定をしてから予約するダイアログを出しているかどうか。
@@ -295,6 +297,8 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
   const reserved = program.reservation?.enabled === true;
   // 放送中なら、その場でライブ視聴を開けるようにする。
   const onAir = !program.archived && !ended && start <= now;
+  // recordingNow は、いま録画しているかどうか。競合した予約は録れていないので、予約の取り消しとして扱う。
+  const recordingNow = onAir && reserved && program.reservation?.assignment.state !== 'CONFLICT';
   // 視聴予約は、放送が始まる前の番組にだけ付けられる。付けてある番組では、外せるようにボタンを出し続ける。
   const canWatchReserve = !program.archived && (start > now || program.watchReserved);
   // canRecord は、録画予約のボタンを出すかどうか。検索から開いた、放送の終わった番組は予約できない。
@@ -495,10 +499,18 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
                       <Menu.Divider />
                       <Menu.Item
                         color="red"
-                        leftSection={<CalendarX2 size={16} aria-hidden />}
-                        onClick={() => setCancelling(true)}
+                        leftSection={
+                          recordingNow ? (
+                            <CircleStop size={16} aria-hidden />
+                          ) : (
+                            <CalendarX2 size={16} aria-hidden />
+                          )
+                        }
+                        onClick={() => setCancelling(recordingNow ? 'stop' : 'cancel')}
                       >
-                        {t('guide.detail.cancelReservation')}
+                        {recordingNow
+                          ? t('recordings.stop.title')
+                          : t('guide.detail.cancelReservation')}
                       </Menu.Item>
                     </>
                   ) : (
@@ -578,12 +590,22 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
       {editing && program.reservation != null && (
         <ReservationSettingsDialog id={program.reservation.id} onClose={() => setEditing(false)} />
       )}
-      {cancelling && program.reservation != null && (
+      {cancelling === 'stop' && program.reservation != null && (
+        <StopRecordingDialog
+          reservationId={program.reservation.id}
+          byRule={program.reservation.kind === 'RULE'}
+          name={program.name}
+          forget
+          onClose={() => setCancelling(null)}
+          onStopped={() => setCancelling(null)}
+        />
+      )}
+      {cancelling === 'cancel' && program.reservation != null && (
         <CancelDialog
           reservationId={program.reservation.id}
           byRule={program.reservation.kind === 'RULE'}
           programName={program.name}
-          onClose={() => setCancelling(false)}
+          onClose={() => setCancelling(null)}
         />
       )}
       {result === 'error' && (

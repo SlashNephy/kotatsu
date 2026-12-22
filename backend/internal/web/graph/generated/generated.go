@@ -1514,6 +1514,7 @@ type ComplexityRoot struct {
 		RecordedFrom             func(childComplexity int) int
 		RecordedUntil            func(childComplexity int) int
 		ReplacedProgramName      func(childComplexity int) int
+		ReservationID            func(childComplexity int) int
 		Rule                     func(childComplexity int) int
 		RuleName                 func(childComplexity int) int
 		ScrambleWarning          func(childComplexity int) int
@@ -9385,6 +9386,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Recording.ReplacedProgramName(childComplexity), true
+	case "Recording.reservationId":
+		if e.ComplexityRoot.Recording.ReservationID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Recording.ReservationID(childComplexity), true
 	case "Recording.rule":
 		if e.ComplexityRoot.Recording.Rule == nil {
 			break
@@ -15432,6 +15439,8 @@ enum NotificationKind {
   RECORDING_STARTED
   "録画の完了"
   RECORDING_COMPLETED
+  "録画の中止。Webhook でだけ送り、ユーザーには届けない。"
+  RECORDING_STOPPED
   "録画の失敗"
   RECORDING_FAILED
   "新たな競合の発生"
@@ -16051,6 +16060,8 @@ enum RecordingState {
   COMPLETED_WITH_ERRORS
   "途切れた区間のある一部のみ"
   PARTIAL
+  "録画中にユーザーが中止した。それまでに録れたファイルは残る。"
+  STOPPED
   "失敗"
   FAILED
 }
@@ -16254,6 +16265,8 @@ type Tag {
 type Recording implements Node {
   id: ID!
   service: Service!
+  "録画した予約の ID。録画中なら、deleteReservation に渡すと録画を中止できる。予約を消していれば null。"
+  reservationId: ID
   "番組の eventId。時刻予約の録画では null。"
   eventId: Int
   name: String!
@@ -21037,6 +21050,8 @@ func (ec *executionContext) childFields_Recording(ctx context.Context, field gra
 		return ec.fieldContext_Recording_id(ctx, field)
 	case "service":
 		return ec.fieldContext_Recording_service(ctx, field)
+	case "reservationId":
+		return ec.fieldContext_Recording_reservationId(ctx, field)
 	case "eventId":
 		return ec.fieldContext_Recording_eventId(ctx, field)
 	case "name":
@@ -52197,6 +52212,29 @@ func (ec *executionContext) fieldContext_Recording_service(_ context.Context, fi
 	return fc, nil
 }
 
+func (ec *executionContext) _Recording_reservationId(ctx context.Context, field graphql.CollectedField, obj *model.Recording) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Recording_reservationId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ReservationID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOID2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Recording_reservationId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Recording", field, false, false, "ID")
+}
+
 func (ec *executionContext) _Recording_eventId(ctx context.Context, field graphql.CollectedField, obj *model.Recording) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -79343,6 +79381,11 @@ func (ec *executionContext) _Recording(ctx context.Context, sel ast.SelectionSet
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Recording_service(ctx, field, obj)
 				})
+		case "reservationId":
+			out.Values[i] = ec._Recording_reservationId(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
 		case "eventId":
 			out.Values[i] = ec._Recording_eventId(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
@@ -87386,6 +87429,7 @@ var (
 	unmarshalNNotificationKind2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐNotificationKind = map[string]domain.NotificationKind{
 		"RECORDING_STARTED":        domain.NotificationKindRecordingStarted,
 		"RECORDING_COMPLETED":      domain.NotificationKindRecordingCompleted,
+		"RECORDING_STOPPED":        domain.NotificationKindRecordingStopped,
 		"RECORDING_FAILED":         domain.NotificationKindRecordingFailed,
 		"RESERVATION_CONFLICT":     domain.NotificationKindReservationConflict,
 		"STORAGE_LOW":              domain.NotificationKindStorageLow,
@@ -87401,6 +87445,7 @@ var (
 	marshalNNotificationKind2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐNotificationKind = map[domain.NotificationKind]string{
 		domain.NotificationKindRecordingStarted:       "RECORDING_STARTED",
 		domain.NotificationKindRecordingCompleted:     "RECORDING_COMPLETED",
+		domain.NotificationKindRecordingStopped:       "RECORDING_STOPPED",
 		domain.NotificationKindRecordingFailed:        "RECORDING_FAILED",
 		domain.NotificationKindReservationConflict:    "RESERVATION_CONFLICT",
 		domain.NotificationKindStorageLow:             "STORAGE_LOW",
@@ -88385,6 +88430,7 @@ var (
 		"COMPLETED":             domain.RecordingStateCompleted,
 		"COMPLETED_WITH_ERRORS": domain.RecordingStateCompletedWithErrors,
 		"PARTIAL":               domain.RecordingStatePartial,
+		"STOPPED":               domain.RecordingStateStopped,
 		"FAILED":                domain.RecordingStateFailed,
 	}
 	marshalNRecordingState2githubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋdomainᚐRecordingState = map[domain.RecordingState]string{
@@ -88392,6 +88438,7 @@ var (
 		domain.RecordingStateCompleted:           "COMPLETED",
 		domain.RecordingStateCompletedWithErrors: "COMPLETED_WITH_ERRORS",
 		domain.RecordingStatePartial:             "PARTIAL",
+		domain.RecordingStateStopped:             "STOPPED",
 		domain.RecordingStateFailed:              "FAILED",
 	}
 )

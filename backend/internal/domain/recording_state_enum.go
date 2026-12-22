@@ -108,7 +108,8 @@ const (
 	RecordingFailureReasonStorageUnavailable     RecordingFailureReason = "storage_unavailable"
 	RecordingFailureReasonStorageFull            RecordingFailureReason = "storage_full"
 	RecordingFailureReasonProgramNotFound        RecordingFailureReason = "program_not_found"
-	RecordingFailureReasonCancelled              RecordingFailureReason = "cancelled"
+	// ユーザーが録画をやめたこと。今は、失敗ではなく中止 (RecordingStateStopped) にするので、書かない。古いバイナリが書いたものは、neko が中止に直す。
+	RecordingFailureReasonCancelled RecordingFailureReason = "cancelled"
 	// 録画を始める時刻に、割り振りを取る mikan がいなかったこと (#517)。
 	RecordingFailureReasonRecorderUnavailable RecordingFailureReason = "recorder_unavailable"
 	// 録画中に、チューナーサーバー (EDCB) の予約にチューナーを取られ、つなぎ直せなかったこと (#1534)。
@@ -213,6 +214,7 @@ const (
 	RecordingStateCompleted           RecordingState = "completed"
 	RecordingStateCompletedWithErrors RecordingState = "completed_with_errors"
 	RecordingStatePartial             RecordingState = "partial"
+	RecordingStateStopped             RecordingState = "stopped"
 	RecordingStateFailed              RecordingState = "failed"
 )
 
@@ -225,6 +227,7 @@ func RecordingStateValues() []RecordingState {
 		RecordingStateCompleted,
 		RecordingStateCompletedWithErrors,
 		RecordingStatePartial,
+		RecordingStateStopped,
 		RecordingStateFailed,
 	}
 }
@@ -246,6 +249,7 @@ var _RecordingStateValue = map[string]RecordingState{
 	"completed":             RecordingStateCompleted,
 	"completed_with_errors": RecordingStateCompletedWithErrors,
 	"partial":               RecordingStatePartial,
+	"stopped":               RecordingStateStopped,
 	"failed":                RecordingStateFailed,
 }
 

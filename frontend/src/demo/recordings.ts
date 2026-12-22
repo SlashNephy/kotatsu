@@ -227,6 +227,7 @@ export function createRecordings(options: {
       startAt: program.startAt,
       endAt: program.endAt,
       state: recording.state,
+      reservationId: null,
       failureReason: null,
       failureDetail: null,
       protected: recording.protected,

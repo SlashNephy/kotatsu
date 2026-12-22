@@ -1169,59 +1169,6 @@ func TestRecorderDecidesStateFromWholeRecording(t *testing.T) {
 	}
 }
 
-// TestRecorderCancelsWhenDisabled は、録画中に予約を無効にしたら、録画を取り消しとして失敗にすることを確認する。
-func TestRecorderCancelsWhenDisabled(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		// cancel は、録画中の予約を取り消す。
-		cancel func(t *testing.T, f *fixture, reservationID uuid.UUID)
-	}{
-		{name: "無効にする", cancel: func(t *testing.T, f *fixture, reservationID uuid.UUID) {
-			t.Helper()
-
-			_, err := f.reservations.Update(t.Context(), f.pool, audit.System("test"), reservationID, &reserve.Update{Enabled: new(false)})
-			require.NoError(t, err)
-		}},
-		{name: "消す (#304)", cancel: func(t *testing.T, f *fixture, reservationID uuid.UUID) {
-			t.Helper()
-
-			require.NoError(t, f.reservations.Delete(t.Context(), f.pool, audit.System("test"), reservationID))
-		}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			f := newFixture(t)
-			reservationID := f.reserve(t, 0)
-			recorder, _ := f.newRecorder(t, f.tuner, nil)
-			_, done := f.session(t, recorder, reservationID)
-			f.clock.Advance(plannedStart().Sub(f.clock.Now()))
-			require.Eventually(t, func() bool {
-				return len(f.files(t, reservationID)) == 1
-			}, waitTimeout, 10*time.Millisecond)
-			// 予約を消すと、録画の reservation_id は NULL になるので、録画の ID で追う。
-			var recordingID uuid.UUID
-			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT id FROM recordings WHERE reservation_id = $1", reservationID).Scan(&recordingID))
-
-			tt.cancel(t, f, reservationID)
-			require.NoError(t, wait(t, done))
-			var state string
-			var failureReason *string
-			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT state, failure_reason FROM recordings WHERE id = $1", recordingID).
-				Scan(&state, &failureReason))
-			assert.Equal(t, string(domain.RecordingStateFailed), state)
-			assert.Equal(t, new(string(domain.RecordingFailureReasonCancelled)), failureReason)
-			var open int
-			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT count(*) FROM recording_files WHERE recording_id = $1 AND ended_at IS NULL",
-				recordingID).Scan(&open))
-			assert.Zero(t, open, "all files are closed")
-		})
-	}
-}
-
 // TestRecorderFailsOnUnmountedPool は、録画設定のプールがこのインスタンスにマウントされておらず、ほかに mikan もいなければ、
 // 予定の終わりまでやり直し、保存先がないとして失敗にすることを確認する。
 func TestRecorderFailsOnUnmountedPool(t *testing.T) {

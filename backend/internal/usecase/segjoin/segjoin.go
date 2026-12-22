@@ -126,7 +126,7 @@ func NewEnqueuer(inserter Inserter) *Enqueuer {
 }
 
 func (e *Enqueuer) OnEvent(ctx context.Context, tx pgx.Tx, event *notification.Event) error {
-	if event.Kind != domain.NotificationKindRecordingCompleted && event.Kind != domain.NotificationKindRecordingFailed {
+	if !event.RecordingKept() && event.Kind != domain.NotificationKindRecordingFailed {
 		return nil
 	}
 	recordingID, ok := recordingIDOf(event.Payload)
@@ -136,7 +136,8 @@ func (e *Enqueuer) OnEvent(ctx context.Context, tx pgx.Tx, event *notification.E
 	}
 	// 失敗した録画はつながないので、セグメントの名前を確定させる (#2449)。録画を失敗にした neko は、プールをマウントしていないことがある。
 	params := []river.InsertManyParams{{Args: SettleArgs{RecordingID: recordingID}, InsertOpts: nil}}
-	if event.Kind == domain.NotificationKindRecordingCompleted {
+	// 何も録れないうちに中止した録画では、画像を作れない。
+	if event.RecordingKept() && segmentCount(event.Payload) > 0 {
 		// つなぐときは、つないだファイルへの置き換えのジョブが名前を確定させる。つながないときは、録画を終えた mikan が確定させているが、
 		// 確定できなかったときのために、確定させるジョブも投入する。
 		params = append(params, river.InsertManyParams{

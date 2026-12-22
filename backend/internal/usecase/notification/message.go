@@ -47,6 +47,8 @@ func MessageEscaped(kind domain.NotificationKind, payload map[string]any, locati
 		return withName("録画を始めました")
 	case domain.NotificationKindRecordingCompleted:
 		return recordingCompletedMessage(payload, name, field, withName)
+	case domain.NotificationKindRecordingStopped:
+		return withName("録画を中止しました")
 	case domain.NotificationKindRecordingFailed:
 		return withName("録画に失敗しました")
 	case domain.NotificationKindReservationConflict:

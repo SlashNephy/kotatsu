@@ -137,6 +137,11 @@ export const Partial: Story = {
   },
 };
 
+// 途中で中止した録画。録れた分は再生できる。
+export const Stopped: Story = {
+  args: { overrides: recordingsWith({ ...ended(), state: 'STOPPED' }) },
+};
+
 // 失敗した理由ごとの表示。
 const failureReasons = [
   'TUNER_UNAVAILABLE',

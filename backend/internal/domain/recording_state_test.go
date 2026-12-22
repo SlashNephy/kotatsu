@@ -55,6 +55,7 @@ func TestRejudgeRecordingState(t *testing.T) {
 		{name: "途切れた区間がなくなり、ドロップがある", current: partial, gaps: new(false), judgedDrops: 1, want: withErrors},
 		{name: "途切れた区間がなくなり、ドロップもない", current: partial, gaps: new(false), judgedDrops: 0, want: completed},
 		{name: "録画中は変えない", current: recording, gaps: new(true), judgedDrops: 1, want: recording},
+		{name: "中止は変えない", current: domain.RecordingStateStopped, gaps: new(true), judgedDrops: 1, want: domain.RecordingStateStopped},
 		{name: "失敗は変えない", current: failed, gaps: new(true), judgedDrops: 1, want: failed},
 	}
 	for _, tt := range tests {
