@@ -168,7 +168,7 @@ func (f *fixture) finalize(t *testing.T, args json.RawMessage) error {
 
 	var finalize segjoin.FinalizeArgs
 	require.NoError(t, json.Unmarshal(args, &finalize))
-	worker := segjoin.NewFinalizeWorker(f.pool, f.store, f.inserter, slog.New(slog.DiscardHandler))
+	worker := segjoin.NewFinalizeWorker(f.pool, f.store, f.inserter, slog.New(slog.DiscardHandler), time.Now)
 
 	return worker.Work(t.Context(), &river.Job[segjoin.FinalizeArgs]{JobRow: new(rivertype.JobRow), Args: finalize})
 }
@@ -468,7 +468,7 @@ func TestFinalizeWaitsForUnmountedPool(t *testing.T) {
 	var args segjoin.FinalizeArgs
 	require.NoError(t, json.Unmarshal(queued[kindFinalize], &args))
 
-	unmounted := segjoin.NewFinalizeWorker(f.pool, kago.New(map[string]string{}, nil), f.inserter, slog.New(slog.DiscardHandler))
+	unmounted := segjoin.NewFinalizeWorker(f.pool, kago.New(map[string]string{}, nil), f.inserter, slog.New(slog.DiscardHandler), time.Now)
 	err := unmounted.Work(t.Context(), &river.Job[segjoin.FinalizeArgs]{JobRow: new(rivertype.JobRow), Args: args})
 	var snooze *river.JobSnoozeError
 	require.ErrorAs(t, err, &snooze)
@@ -528,6 +528,74 @@ func TestFinalizeWaitsForReaders(t *testing.T) {
 	require.NoError(t, f.finalize(t, queued[kindFinalize]))
 	assert.NoFileExists(t, filepath.Join(f.dir, paths[0]+".joining"))
 	assert.NoFileExists(t, filepath.Join(f.dir, paths[1]))
+}
+
+// TestFinalizeIsNotDiscarded は、置き換えに失敗し続けても、River がジョブを破棄せず、置き換えが終わっていないとみなし続けることを確認する (#3030)。
+// 破棄すると、つなぐ前のセグメントが DB にないファイルとして扱われ、消されて録画の後半を失う。
+func TestFinalizeIsNotDiscarded(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recordingID, paths := f.recording(t, overlapping(f.original))
+	require.NoError(t, f.join(t, recordingID))
+	// 最初のセグメントの名前に、空でないディレクトリを置き、置き換えを失敗させる。
+	first := filepath.Join(f.dir, paths[0])
+	require.NoError(t, os.Remove(first))
+	require.NoError(t, os.MkdirAll(filepath.Join(first, "blocker"), 0o755))
+	// River の既定の回数 (25 回) の最後の 1 回にする。
+	_, err := f.pool.Exec(t.Context(), "UPDATE river_job SET attempt = 24 WHERE kind = $1", kindFinalize)
+	require.NoError(t, err)
+
+	workers := river.NewWorkers()
+	river.AddWorker(workers, segjoin.NewFinalizeWorker(f.pool, f.store, f.inserter, slog.New(slog.DiscardHandler), time.Now))
+	client, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: workers, PeriodicJobs: nil})
+	require.NoError(t, err)
+	require.NoError(t, client.Start(t.Context()))
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 10*time.Second)
+		defer cancel()
+		assert.NoError(t, client.Stop(ctx))
+	})
+
+	state := ""
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		require.NoError(c, f.pool.QueryRow(t.Context(),
+			"SELECT state FROM river_job WHERE kind = $1 AND attempt >= 25 AND state <> 'running'", kindFinalize).Scan(&state))
+	}, 30*time.Second, 100*time.Millisecond)
+	assert.NotEqual(t, string(rivertype.JobStateDiscarded), state)
+	pending, err := segjoin.FinalizePending(t.Context(), f.pool, recordingID)
+	require.NoError(t, err)
+	assert.True(t, pending)
+	assert.FileExists(t, filepath.Join(f.dir, paths[1]))
+}
+
+// TestFinalizeNextRetry は、やり直す間隔が、失敗するたびに延び、1 日で頭打ちになることを確認する (#3030)。
+func TestFinalizeNextRetry(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		errors int
+		// min と max は、次にやり直すまでの時間の範囲。River の既定の間隔は、前後に 10% 揺れる。
+		min, max time.Duration
+	}{
+		{name: "最初の失敗の後は、すぐにやり直す", errors: 0, min: 0, max: 2 * time.Second},
+		{name: "失敗が続くと、間隔を延ばす", errors: 9, min: 2 * time.Hour, max: 4 * time.Hour},
+		{name: "1 日より長くは空けない", errors: 24, min: 24 * time.Hour, max: 24 * time.Hour},
+		{name: "River の既定の間隔があふれる回数でも、1 日で頭打ちにする", errors: 1000, min: 24 * time.Hour, max: 24 * time.Hour},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			worker := segjoin.NewFinalizeWorker(nil, nil, nil, slog.New(slog.DiscardHandler), time.Now)
+			before := time.Now()
+			next := worker.NextRetry(&river.Job[segjoin.FinalizeArgs]{JobRow: &rivertype.JobRow{Errors: make([]rivertype.AttemptError, tt.errors)}})
+			after := time.Now()
+			assert.False(t, next.Before(before.Add(tt.min)), "next retry: %s", next.Sub(before))
+			assert.False(t, next.After(after.Add(tt.max)), "next retry: %s", next.Sub(after))
+		})
+	}
 }
 
 // TestJoinSnoozesWhileAnotherJoinRuns は、同じ録画をほかでつないでいる間は、つながずに後でやり直すことを確認する (#515)。

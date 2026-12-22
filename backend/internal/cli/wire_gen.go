@@ -249,7 +249,7 @@ func newMediaJobParts(deps *Deps, logger *slog.Logger, inserter *jobs.Client) *m
 	liveWorker := newLiveThumbnailWorker(pool, inserter, clock)
 	analyzeWorker := newAnalyzeWorker(pool, store, clock, inserter)
 	joinWorker := newJoinWorker(pool, store, inserter, logger)
-	finalizeWorker := newFinalizeWorker(pool, store, inserter, logger)
+	finalizeWorker := newFinalizeWorker(pool, store, inserter, clock, logger)
 	settleWorker := newSettleWorker(pool, store, logger)
 	sweepWorker := newSettleSweepWorker(pool, inserter, clock)
 	lowerer := newLowerer(logger)
