@@ -183,12 +183,30 @@ export function bundledData(
       note: notes.inRepository,
     },
     {
+      name: 'saya-definitions（チャンネルの対応の定義）',
+      version: null,
+      license: 'MIT',
+      url: sourceURL('backend/internal/infra/animedata/channels.LICENSE', revision),
+      licenses: [],
+      note: notes.inRepository,
+    },
+    {
       name: 'aribb24.js（ARIBの追加漢字と追加記号の表）',
       version: null,
       license: 'MIT',
       url: sourceURL('backend/internal/lib/ts/aribsymbols.go', revision),
       licenses: [],
       note: notes.inRepository,
+    },
+    {
+      // EDCB は OSS のライセンスでなく独自の条件で公開しているので、条件を書いた文書へリンクする。
+      // 対応表 (backend/internal/infra/edcb/gaiji.go) は、e6e3c61 の GaijiTable の一部から作った。
+      name: 'EDCB（番組名の外字を戻す対応表）',
+      version: null,
+      license: '独自の条件',
+      url: 'https://github.com/xtne6f/EDCB/blob/e6e3c61/Document/Readme.txt',
+      licenses: [],
+      note: null,
     },
   ];
 }

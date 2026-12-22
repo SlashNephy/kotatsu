@@ -80,6 +80,10 @@ describe('bundledData', () => {
   const notes = { inRepository: 'リンク先のファイル', inImage: 'イメージの中' };
   const entries = bundledData(null, null, notes);
 
+  it.each(['saya-definitions', 'EDCB'])('本体に埋め込んだ %s のデータを並べる', (name) => {
+    expect(entries.map((e) => e.name)).toContainEqual(expect.stringContaining(name));
+  });
+
   it.each(
     entries
       .filter((e) => e.note === notes.inRepository)
