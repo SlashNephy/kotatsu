@@ -377,6 +377,8 @@ kubectl logs -l app.kubernetes.io/component=neko --tail=1000
 kubectl logs -l app.kubernetes.io/component=mikan --tail=1000
 kubectl logs -l app.kubernetes.io/component=nekonote --tail=1000
 kubectl logs -l app.kubernetes.io/component=kyusu --tail=1000
+# チューナーサーバーにEDCBを使い、nabeを動かしているとき
+kubectl logs -l app.kubernetes.io/component=nabe --tail=1000
 ```
 
 ## アカウントの復旧

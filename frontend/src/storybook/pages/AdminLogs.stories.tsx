@@ -60,7 +60,7 @@ const source = (kind: string, lines: Line[], patch: object = {}) => ({
   ...patch,
 });
 
-const allRoles = ['tenban', 'neko', 'mikan', 'nekonote', 'kyusu'];
+const allRoles = ['tenban', 'neko', 'mikan', 'nekonote', 'kyusu', 'nabe'];
 
 const withReport = (sources: object[], roles: string[] = allRoles) => ({
   version: () => ({ version: 'v2026.11.0', revision: null, modified: false, latestRelease: null }),
@@ -110,6 +110,11 @@ export const Split: Story = {
       ['tenban', 'neko'],
     ),
   },
+};
+
+// チューナーサーバーが EDCB で、ロールを分けた構成のとき。nabe のログも案内する。
+export const SplitEDCB: Story = {
+  args: { overrides: withReport([source('KOTATSU', kotatsuLines)], ['tenban']) },
 };
 
 // ソースのログを取れなかったとき (取れなかった理由ごと)。

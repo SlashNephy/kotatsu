@@ -200,7 +200,11 @@ function LogsView({ refresh }: { refresh: () => void }) {
     change();
     setShown(pageSize);
   };
-  const others = otherRoles(report.roles);
+  const others = otherRoles({
+    sources: report.sources,
+    roles: report.roles,
+    tuners: data.systemStatus.tuners,
+  });
   const environment = environmentText({
     sources: report.sources,
     roles: report.roles,
