@@ -152,6 +152,13 @@ WHERE p.service_id = v.service_id AND p.event_id = v.event_id AND p.start_at <= 
   )
 RETURNING p.service_id, p.event_id;
 
+-- name: MarkVanishedPrograms :batchexec
+-- 放送されなかったとみなしたが、予約か録画があって消さなかった、放送の終わった番組に、消えた時刻 (vanished_at) を残す (設計書 3.3、#2910)。
+-- 終わりは変えない。消えた時刻と終わりが違うので、予約の追従と録画は、今までどおり番組表にある番組として読む。
+-- 照合は、消えた時刻を残した番組を、後に始まる番組が放送されたかの判断に使わない。
+UPDATE programs SET vanished_at = @now::timestamptz, updated_at = @now::timestamptz
+WHERE service_id = @service_id AND event_id = @event_id AND vanished_at IS NULL AND NOT end_undecided AND end_at <= @now::timestamptz;
+
 -- name: EndVanishedPrograms :batchexec
 -- 放送中の番組を上流が消したら、終わったものとする (設計書 3.3)。
 -- 上流は、終了時刻が未定の番組が終わったことを、終了時刻を決めずに番組表から消して表す (ARIB TR-B14、#2607)。その番組の終わり (@end_at) は、上流の番組から推し量る (#2910)。

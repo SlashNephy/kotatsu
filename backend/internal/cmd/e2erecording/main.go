@@ -644,13 +644,14 @@ func cancelledAfterStart(ctx context.Context, s *stack) error {
 	if err := sleep(ctx, time.Until(startAt.Add(50*time.Second))); err != nil {
 		return err
 	}
+	// 消したと届いたときに出し直した番組が上流にあるよう、先に足す。
+	s.fake.AddProgram(newProgram(resumedEventID, "E2E の出し直した番組", resumedAt, recordFor))
 	if err := s.fake.RemoveProgram(cancelled.ID); err != nil {
 		return err
 	}
 	if err := s.fake.RemoveProgram(news.ID); err != nil {
 		return err
 	}
-	s.fake.AddProgram(newProgram(resumedEventID, "E2E の出し直した番組", resumedAt, recordFor))
 	err = s.eventually(ctx, "the news ends when the resumed program starts", stepTimeout, func(ctx context.Context) (bool, error) {
 		var programEnd time.Time
 		var undecided bool

@@ -1,6 +1,7 @@
 package epg
 
 import (
+	"cmp"
 	"slices"
 	"time"
 )
@@ -34,7 +35,7 @@ func inferEnd(start time.Time, upstream []slot, now time.Time) time.Time {
 		for {
 			previous := false
 			for _, s := range upstream {
-				if !s.Undecided && s.End.Equal(first) && s.Start.After(start) {
+				if !s.Undecided && s.End.Equal(first) && s.Start.After(start) && s.Start.Before(first) {
 					first, previous = s.Start, true
 
 					break
@@ -103,23 +104,26 @@ func planVanished(vanished []*program, upstream map[int64][]slot, now time.Time)
 	}
 
 	for serviceID, programs := range byService {
+		// 早く始まった番組から判断し、放送されなかったとみなした番組は、後の番組の判断に使わない。
+		// notBroadcast は DB にだけ残る番組のうち先に始まったものだけを見るので、この順で決まる。
+		slices.SortFunc(programs, func(a, b *program) int {
+			return cmp.Or(a.StartAt.Compare(b.StartAt), compareKeys(a.key(), b.key()))
+		})
+		stored := []slot{}
 		for _, p := range programs {
-			stored := []slot{}
-			for _, other := range programs {
-				switch {
-				case other == p:
-					continue
-				case other.EndUndecided:
-					stored = append(stored, slot{Start: other.StartAt, End: plan.ends[other.key()], Undecided: false})
-				case other.Vanished || other.EndAt.After(now):
-					// 消えた時刻で終わらせた (これから終わらせる) 番組の終わりは、放送の終わりとは限らない。
-					continue
-				default:
-					stored = append(stored, other.slot())
-				}
-			}
 			if notBroadcast(p.StartAt, upstream[serviceID], stored) {
 				plan.notBroadcast = append(plan.notBroadcast, p)
+
+				continue
+			}
+			switch {
+			case p.EndUndecided:
+				stored = append(stored, slot{Start: p.StartAt, End: plan.ends[p.key()], Undecided: false})
+			case p.Vanished || p.EndAt.After(now):
+				// 消えた時刻を残した番組 (消えた時刻で終わらせた番組と、予約があって消さなかった、放送されなかった番組) と、
+				// これから消えた時刻で終わらせる番組の終わりは、放送の終わりとは限らない。
+			default:
+				stored = append(stored, p.slot())
 			}
 		}
 	}

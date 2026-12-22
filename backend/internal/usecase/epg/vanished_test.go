@@ -269,3 +269,43 @@ func TestInferEndStaysInBroadcast(t *testing.T) {
 		}
 	})
 }
+
+// TestPlanVanished は、同じ照合で上流から消えた番組どうしで、放送されなかったとみなした番組や、消えた時刻を残した番組が、
+// ほかの番組の判断に使われないことを確認する (設計書 3.3、#2910)。上流は番組を返さず、今は 16:40。
+func TestPlanVanished(t *testing.T) {
+	t.Parallel()
+
+	news := epg.VanishedProgram{Slot: span(at(11, 30, 0), at(12, 15, 0)), Vanished: false}
+	cancelled := epg.VanishedProgram{Slot: span(at(12, 0, 0), at(12, 30, 0)), Vanished: false}
+	resumed := epg.VanishedProgram{Slot: span(at(12, 15, 0), at(12, 45, 0)), Vanished: false}
+	tests := []struct {
+		name     string
+		vanished []epg.VanishedProgram
+		want     []int
+	}{
+		{
+			// 取り消した番組は、出し直した番組と時間が重なる。出し直した番組は放送されたので残す。
+			name:     "a program not broadcast does not remove a later program",
+			vanished: []epg.VanishedProgram{news, cancelled, resumed},
+			want:     []int{1},
+		},
+		{
+			name:     "the order of the programs does not matter",
+			vanished: []epg.VanishedProgram{resumed, cancelled, news},
+			want:     []int{1},
+		},
+		{
+			// 予約があって消さなかった、放送されなかった番組。ニュースがアーカイブへ移った後も、出し直した番組の判断に使わない。
+			name:     "a vanished program kept for a reservation does not remove a later program",
+			vanished: []epg.VanishedProgram{{Slot: cancelled.Slot, Vanished: true}, resumed},
+			want:     []int{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.ElementsMatch(t, tt.want, epg.PlanVanished(tt.vanished, []epg.Slot{}, at(16, 40, 0)))
+		})
+	}
+}

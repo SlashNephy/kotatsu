@@ -130,6 +130,61 @@ func (b *EndVanishedProgramsBatchResults) Close() error {
 	return b.br.Close()
 }
 
+const markVanishedPrograms = `-- name: MarkVanishedPrograms :batchexec
+UPDATE programs SET vanished_at = $1::timestamptz, updated_at = $1::timestamptz
+WHERE service_id = $2 AND event_id = $3 AND vanished_at IS NULL AND NOT end_undecided AND end_at <= $1::timestamptz
+`
+
+type MarkVanishedProgramsBatchResults struct {
+	br     pgx.BatchResults
+	tot    int
+	closed bool
+}
+
+type MarkVanishedProgramsParams struct {
+	Now       time.Time
+	ServiceID int64
+	EventID   int64
+}
+
+// 放送されなかったとみなしたが、予約か録画があって消さなかった、放送の終わった番組に、消えた時刻 (vanished_at) を残す (設計書 3.3、#2910)。
+// 終わりは変えない。消えた時刻と終わりが違うので、予約の追従と録画は、今までどおり番組表にある番組として読む。
+// 照合は、消えた時刻を残した番組を、後に始まる番組が放送されたかの判断に使わない。
+func (q *Queries) MarkVanishedPrograms(ctx context.Context, arg []MarkVanishedProgramsParams) *MarkVanishedProgramsBatchResults {
+	batch := &pgx.Batch{}
+	for _, a := range arg {
+		vals := []interface{}{
+			a.Now,
+			a.ServiceID,
+			a.EventID,
+		}
+		batch.Queue(markVanishedPrograms, vals...)
+	}
+	br := q.db.SendBatch(ctx, batch)
+	return &MarkVanishedProgramsBatchResults{br, len(arg), false}
+}
+
+func (b *MarkVanishedProgramsBatchResults) Exec(f func(int, error)) {
+	defer b.br.Close()
+	for t := 0; t < b.tot; t++ {
+		if b.closed {
+			if f != nil {
+				f(t, ErrBatchAlreadyClosed)
+			}
+			continue
+		}
+		_, err := b.br.Exec()
+		if f != nil {
+			f(t, err)
+		}
+	}
+}
+
+func (b *MarkVanishedProgramsBatchResults) Close() error {
+	b.closed = true
+	return b.br.Close()
+}
+
 const setCaptureNormalized = `-- name: SetCaptureNormalized :batchexec
 UPDATE captures SET caption_normalized = $1 WHERE id = $2
 `

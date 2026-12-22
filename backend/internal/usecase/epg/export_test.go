@@ -61,3 +61,27 @@ func DiffServices(upstream []*tunerserver.Service, current []sqlc.ListServicesRo
 
 	return diff.upserts, diff.present
 }
+
+// VanishedProgram は、上流から消えた番組の放送時間と、消えた時刻 (vanished_at) を残しているかどうか。
+type VanishedProgram struct {
+	Slot
+
+	Vanished bool
+}
+
+// PlanVanished は、同じサービスの番組 vanished が上流から消えたときに、planVanished が放送されなかったとみなす番組の添字を返す。
+func PlanVanished(vanished []VanishedProgram, upstream []Slot, now time.Time) []int {
+	programs := make([]*program, 0, len(vanished))
+	for i, v := range vanished {
+		programs = append(programs, &program{
+			ServiceID: 1, EventID: int64(i), StartAt: v.Start, EndAt: v.End, EndUndecided: v.Undecided, Vanished: v.Vanished,
+		})
+	}
+	plan := planVanished(programs, map[int64][]slot{1: upstream}, now)
+	indices := make([]int, 0, len(plan.notBroadcast))
+	for _, p := range plan.notBroadcast {
+		indices = append(indices, int(p.EventID))
+	}
+
+	return indices
+}
