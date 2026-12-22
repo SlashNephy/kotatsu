@@ -17,6 +17,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
+	"github.com/SlashNephy/kotatsu/internal/infra/power"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/autocaption"
 	"github.com/SlashNephy/kotatsu/internal/usecase/segjoin"
@@ -217,10 +218,17 @@ func (l *Library) usedFiles(ctx context.Context, db sqlc.DBTX) (*usedFiles, erro
 		used.add(uuid.Nil(), location.PoolID, location.Path)
 	}
 	// 字幕の自動生成のモデルは、データディレクトリの既定の場所 (whisper/) に置く (#1682)。管理者が画面から置いたものも、手で置いたものも、
-	// 使っているとみなす。ダウンロードの途中で止まった .part は、DB にないファイルとして出す。
-	for _, path := range []string{autocaption.DefaultModelPath, autocaption.DefaultVADModelPath} {
+	// 使っているとみなす。設定でデータディレクトリの下に置いた whisper.cpp のコマンドとモデルも、同じく扱う。
+	// ダウンロードの途中で止まった .part は、DB にないファイルとして出す。データディレクトリがマウントされていなければ、走査もしないので、パスは空でよい。
+	dataDir, err := l.store.Path(kago.DataPoolID, ".")
+	if err != nil && !errors.Is(err, kago.ErrPoolNotMounted) {
+		return nil, err
+	}
+	for _, path := range autocaption.DataFiles(l.captions, dataDir) {
 		used.add(uuid.Nil(), kago.DataPoolID, path)
 	}
+	// macOS でスリープから起こす予約を置いた時刻のファイル。消すと、置いた予約を取り消せなくなる (設計書 11.7)。
+	used.add(uuid.Nil(), kago.DataPoolID, power.WakeFileName)
 	// つないだ後は、DB の記録はつないだファイルに置き換わるが、つなぐ元のファイルは、置き換えるジョブが消すまで残る。
 	// ジョブは、マウントが戻るまで何日もやり直すことがあるので、終わっていないジョブのファイルは使っているとみなす。
 	jobs, err := db.Query(ctx, `SELECT args FROM river_job WHERE kind = $1 AND state NOT IN ('completed', 'cancelled', 'discarded')`,

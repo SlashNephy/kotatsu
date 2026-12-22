@@ -376,6 +376,7 @@ nekonoteが、録画の音声から字幕を自動生成するときの設定で
 | `captions.vad_model` | `KOTATSU_CAPTIONS_VAD_MODEL` | データディレクトリの`whisper/ggml-silero-vad.bin` | Silero VADのモデル（ggmlの形式）のパス（任意） |
 
 `whisper-cli`とモデルは、ジョブごとに探します。置き直したら、nekonoteを再起動しなくても、次のジョブから使えます。
+データディレクトリの下に置いたコマンドとモデルは、保存先の画面の「DBにないファイル」に出しません。これもtenbanの設定で判断します。
 音声を取り出した一時ファイル（1時間の録画で約115 MB）は、`kyusu.work_dir`（空ならOSの一時ディレクトリ）に置き、ジョブを終えたら消します。
 
 ### kyusu
