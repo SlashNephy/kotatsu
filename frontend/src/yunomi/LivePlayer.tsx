@@ -673,9 +673,10 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       showFlash(t('player.flash.captured'));
     }
   };
-  // skip は、今の位置から seconds 秒だけ進むか戻る。ライブなら、ライブの端から数える。
-  const skip = (seconds: number) =>
-    timeshift.seekTo((timeshift.behind ? timeshift.currentPosition() : timeshift.edge) + seconds);
+  // playingAt は、シークの起点にする今の位置。ライブならライブの端にする。timeshift.currentPosition は、バッファを再生している間しか使えない。
+  const playingAt = () => (timeshift.behind ? timeshift.currentPosition() : timeshift.edge);
+  // skip は、今の位置から seconds 秒だけ進むか戻る。
+  const skip = (seconds: number) => timeshift.seekTo(playingAt() + seconds);
   const service = data.node?.__typename === 'Service' ? data.node : null;
   // dataBroadcast は、データ放送 (設計書 7.4)。データ放送のない映像 (HD でないもの) では、出し入れできない。
   // 視聴が切れている間と、映像が見えていない間は、データ放送の TS も読まない。
@@ -781,9 +782,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     slideSeek: {
       enabled: timeshift.available,
       range: () =>
-        timeshift.available
-          ? { position: timeshift.currentPosition(), duration: timeshift.edge }
-          : null,
+        timeshift.available ? { position: playingAt(), duration: timeshift.edge } : null,
       onScrub: setSeeking,
       onCommit: (target) => {
         setSeeking(null);

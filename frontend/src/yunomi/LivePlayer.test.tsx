@@ -286,4 +286,21 @@ describe('LivePlayer のシーク', () => {
     expect(screen.queryByText(clock)).toBeNull();
     expect(loadedBuffer()?.start).toBeCloseTo(before!.start - 24, 0);
   });
+
+  test('放送中の位置から長押しして滑らせると、ライブの端から数えた位置へ移る (#1601)', async () => {
+    await openBuffered();
+    const box = player().parentElement!;
+    vi.spyOn(box, 'getBoundingClientRect').mockReturnValue({ width: 1_000 } as DOMRect);
+
+    pointer(box, 'pointerdown', 500);
+    await advance(slideSeekHoldMs);
+    pointer(box, 'pointermove', 500 - slideSeekThreshold);
+    pointer(box, 'pointermove', 300 - slideSeekThreshold);
+    pointer(box, 'pointerup', 300 - slideSeekThreshold);
+
+    // バッファは 30 分 (1,800 秒) あり、24 秒戻る。画面を開くまでにかかった時間の分だけ、ライブの端は進む。
+    const start = loadedBuffer()?.start;
+    expect(start).toBeGreaterThan(1_800 - 25);
+    expect(start).toBeLessThan(1_800 - 24 + 60);
+  });
 });
