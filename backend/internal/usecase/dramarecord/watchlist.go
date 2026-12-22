@@ -92,10 +92,16 @@ func (w *WatchlistWorker) Work(ctx context.Context, job *river.Job[WatchlistArgs
 	return w.service.ImportWatchlist(ctx, w.db, job.Args.UserID, job.Args.Destination)
 }
 
-// EnqueueWatchlistImport は、ユーザー userID の記録先 name のウォッチリストを取り込むジョブを tx で入れる。inserter が nil なら何もしない。
-func EnqueueWatchlistImport(ctx context.Context, tx pgx.Tx, inserter anime.Inserter, userID uuid.UUID, name string) error {
+// EnqueueWatchlistImport は、ユーザー userID の記録先 name のウォッチリストを取り込むジョブを tx で入れ、now に問い合わせたものとして
+// 連携に残す。画面を開いたときに、前に問い合わせてから 30 分たったかを、この日時から数える。inserter が nil なら何もしない。
+func EnqueueWatchlistImport(ctx context.Context, tx pgx.Tx, inserter anime.Inserter, userID uuid.UUID, name string, now time.Time) error {
 	if inserter == nil {
 		return nil
+	}
+	if _, err := sqlc.New(tx).ClaimDramaWatchlistImport(ctx, sqlc.ClaimDramaWatchlistImportParams{
+		Now: &now, UserID: userID, Destination: name,
+	}); err != nil {
+		return fmt.Errorf("failed to claim the drama watchlist import: %w", err)
 	}
 	if _, err := inserter.InsertManyTx(ctx, tx, []river.InsertManyParams{
 		{Args: WatchlistArgs{UserID: userID, Destination: name}, InsertOpts: nil},
@@ -121,8 +127,7 @@ func (s *Service) RequestWatchlistImport(ctx context.Context, db Database, inser
 	}
 	enqueued := false
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		q := sqlc.New(tx)
-		rows, err := q.ListDramaRecordConnections(ctx, userID)
+		rows, err := sqlc.New(tx).ListDramaRecordConnections(ctx, userID)
 		if err != nil {
 			return fmt.Errorf("failed to list the drama record connections: %w", err)
 		}
@@ -131,12 +136,7 @@ func (s *Service) RequestWatchlistImport(ctx context.Context, db Database, inser
 			if !watchlistDue(&rows[i], now, force) {
 				continue
 			}
-			if _, err := q.ClaimDramaWatchlistImport(ctx, sqlc.ClaimDramaWatchlistImportParams{
-				Now: &now, UserID: userID, Destination: rows[i].Destination,
-			}); err != nil {
-				return fmt.Errorf("failed to claim the drama watchlist import: %w", err)
-			}
-			if err := EnqueueWatchlistImport(ctx, tx, inserter, userID, rows[i].Destination); err != nil {
+			if err := EnqueueWatchlistImport(ctx, tx, inserter, userID, rows[i].Destination, now); err != nil {
 				return err
 			}
 			enqueued = true

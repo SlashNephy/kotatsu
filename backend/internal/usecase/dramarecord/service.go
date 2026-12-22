@@ -437,7 +437,7 @@ func (s *Service) Complete(ctx context.Context, db Database, principal *auth.Pri
 			return err
 		}
 		// 連携したら、画面を開くのを待たずに、ウォッチリストを取り込む。
-		if err := EnqueueWatchlistImport(ctx, tx, s.inserter, principal.UserID, name); err != nil {
+		if err := EnqueueWatchlistImport(ctx, tx, s.inserter, principal.UserID, name, s.clock.Now()); err != nil {
 			return err
 		}
 
