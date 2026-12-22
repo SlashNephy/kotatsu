@@ -194,8 +194,8 @@ func TestRenameDriveLibraryKeepsFiles(t *testing.T) {
 			VALUES ($1, $2, 1000, now(), $3, 'a.ts', 'a.ts')`, f.admin.UserID, fileID, library)
 		require.NoError(t, err)
 		_, err = f.pool.Exec(t.Context(), `INSERT INTO captures (id, user_id, position_ms, service_name, service_name_normalized, program_name_normalized,
-			broadcast_at, taken_at, size, created_at, library_name, library_path, library_file_id)
-			VALUES ($1, $2, 1000, '局A', '局A', '', now(), now(), 1, now(), $3, 'a.ts', $4)`, uuid.New(), f.admin.UserID, library, fileID)
+			broadcast_at, size, taken_at, library_name, created_at, library_path, library_file_id)
+			VALUES ($1, $2, 1000, '局A', '局A', '', now(), 1, now(), $3, now(), 'a.ts', $4)`, uuid.New(), f.admin.UserID, library, fileID)
 		require.NoError(t, err)
 	}
 

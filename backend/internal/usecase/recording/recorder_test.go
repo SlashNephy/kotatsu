@@ -553,7 +553,7 @@ func TestRecorderFailsWhileDatabaseIsUnreachable(t *testing.T) {
 	f := newFixture(t)
 	// 番組に結びつかない時刻予約で録る。番組の予約では、番組の始まりから 30 秒の後に開き直すと EIT[p/f] を読み、
 	// テストの TS には予約した番組が出ないので、遅れた番組として待ち、失敗の理由が変わる (#1046)。
-	reservationID := f.reserveTime(t, 0)
+	reservationID := f.reserveTime(t)
 	db := databasetest.NewSwitch(t, f.pool)
 	full := func(string) (uint64, error) { return 0, nil }
 	logs := newMessageRecorder()
@@ -951,7 +951,7 @@ func TestRecorderRecordsFailures(t *testing.T) {
 			f := newFixture(t)
 			// 番組に結びつかない時刻予約で録る。番組の予約では、ストリームを開けたまま保存先に書けずにやり直すと、
 			// 予定の終わりを過ぎてから遅れた番組として待ち、失敗の理由が program_not_found に変わることがある (#2235)。
-			reservationID := f.reserveTime(t, 0)
+			reservationID := f.reserveTime(t)
 			logs := newMessageRecorder()
 			recorder, _ := f.newRecorderWithLogger(t, tt.tuner(f), tt.freeSpace, nil, slog.New(logs))
 			_, done := f.session(t, recorder, reservationID)
@@ -1177,7 +1177,7 @@ func TestRecorderFailsOnUnmountedPool(t *testing.T) {
 	f := newFixture(t)
 	// 番組に結びつかない時刻予約で録る。番組の予約では grace の後にやり直して開き直すと、EIT[p/f] を読む前に
 	// 予定の終わりを過ぎたときに遅れた番組として待ち、失敗の理由が program_not_found に変わる (#1046、#2235)。
-	reservationID := f.reserveTime(t, 0)
+	reservationID := f.reserveTime(t)
 	_, err := f.pool.Exec(t.Context(), `UPDATE reservations SET settings = '{"poolId": "elsewhere"}' WHERE id = $1`, reservationID)
 	require.NoError(t, err)
 	logs := newMessageRecorder()
@@ -1753,7 +1753,7 @@ func TestRecorderCopiesProgramLinks(t *testing.T) {
 		{name: "番組と同じ時刻に始まる時刻予約", reserve: func(t *testing.T, f *fixture) uuid.UUID {
 			t.Helper()
 
-			return f.reserveTime(t, 0)
+			return f.reserveTime(t)
 		}, want: false},
 	}
 	for _, tt := range tests {

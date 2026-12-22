@@ -111,7 +111,7 @@ func TestRecordOnce(t *testing.T) {
 	f.watch(t, f.alice, 0, at(12, 3))
 	assert.Empty(t, f.inserter.takeRecords(), "3 minutes do not reach 20%")
 	f.watch(t, f.alice, 3, at(12, 7))
-	f.runRecords(t, false)
+	f.runRecords(t)
 	f.watch(t, f.alice, 7, at(12, 10))
 	f.watch(t, f.alice, 0, at(12, 10))
 	assert.Empty(t, f.inserter.takeRecords(), "watching more does not record again")
@@ -160,7 +160,7 @@ func TestRecordRefreshesTokens(t *testing.T) {
 			f.simkl.Lock()
 			f.simkl.RejectRefresh = tt.rejectRefresh
 			f.simkl.Unlock()
-			f.runRecords(t, false)
+			f.runRecords(t)
 			assert.Equal(t, tt.wantRecords, f.records(t, f.alice.UserID))
 			f.simkl.Lock()
 			refreshes := f.simkl.Refreshes
@@ -212,7 +212,7 @@ func TestRecordedSeriesIsNotImported(t *testing.T) {
 			}
 			f.clock.Advance(time.Minute)
 			f.watch(t, f.alice, 0, at(12, 7))
-			f.runRecords(t, false)
+			f.runRecords(t)
 			// Simkl は、記録した作品を「見ている」に入れる。
 			f.setItems([]*simklItem{{SimklID: 1, TMDBID: series, Status: dramarecord.StatusWatching}}, false)
 			f.importOnce(t)
@@ -231,7 +231,7 @@ func TestRecordedSeriesIsKept(t *testing.T) {
 	f.connect(t, f.alice)
 	require.NoError(t, dramalibrary.SetStatus(t.Context(), f.pool, f.alice.UserID, series, dramalibrary.StatusWatching, f.clock.Now()))
 	f.watch(t, f.alice, 0, at(12, 7))
-	f.runRecords(t, false)
+	f.runRecords(t)
 	f.setItems([]*simklItem{{SimklID: 1, TMDBID: series, Status: dramarecord.StatusCompleted}}, false)
 	f.importOnce(t)
 	assert.Equal(t, []string{seriesWatching}, f.entries(t, f.alice.UserID))

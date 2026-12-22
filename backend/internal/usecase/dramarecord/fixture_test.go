@@ -292,9 +292,9 @@ func (f *fixture) entries(t *testing.T, userID uuid.UUID) []string {
 }
 
 // runRecords は、入れた記録のジョブを、すべて 1 回ずつ実行する。
-func (f *fixture) runRecords(t *testing.T, last bool) {
+func (f *fixture) runRecords(t *testing.T) {
 	t.Helper()
 	for _, args := range f.inserter.takeRecords() {
-		require.NoError(t, f.service.Record(t.Context(), f.pool, &args, last))
+		require.NoError(t, f.service.Record(t.Context(), f.pool, &args, false))
 	}
 }
