@@ -21,6 +21,8 @@
 //     別のイベントで出し直す (#2910)。ニュースの終わりは出し直した番組の開始とし、予約もそこで終え、取り消した番組は番組表から消す。
 //   - stop-recording: 録画中に予約を消して、録画を中止する。予定の終わりを待たずに止まり、中止になって、録れたファイルが確定した名前で残る。
 //     失敗には数えず、失敗の通知も出さない (設計書 5.5)。
+//   - stop-without-mikan: 録っている mikan が落ちた後に予約を消す。録画を終える mikan がいないので、neko が録画を中止にする。
+//     失敗には数えず、中止の通知の rules は、mikan が中止にしたときと同じく空の配列にする (設計書 5.5、6.2)。
 //   - lost-commit: 録画の完了を確定した直後に、応答を受け取る前に DB との接続が切れる。録画を 1 度だけ終え、記録のパスにファイルが残る。
 //
 // 開発と検証にだけ使うエントリーポイントなので、配布するものには入れない (設計書 11.5)。
@@ -62,6 +64,8 @@ const (
 	recordFor = 2 * time.Minute
 	// pollInterval は、DB の状態を読み直す間隔。
 	pollInterval = 200 * time.Millisecond
+	// stateRecording は、録画中の状態。
+	stateRecording = "recording"
 	// stateCompleted と stateCompletedWithErrors は、録画を終えたと見なす状態。
 	stateCompleted           = "completed"
 	stateCompletedWithErrors = "completed_with_errors"
@@ -97,7 +101,7 @@ func run() int {
 	flag.StringVar(&opts.databaseURL, "database-url", os.Getenv("KOTATSU_DATABASE_URL"), "PostgreSQL URL where the test may create databases")
 	flag.StringVar(&opts.tsPath, "ts", "backend/testdata/ts/test.ts", "TS file the fake tuner server streams")
 	flag.StringVar(&scenarios, "scenario",
-		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,replaced-from-start,cancelled-after-start,lost-commit,stop-recording",
+		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,replaced-from-start,cancelled-after-start,lost-commit,stop-recording,stop-without-mikan",
 		"comma-separated scenarios to run")
 	flag.StringVar(&opts.work, "work", "", "directory for the logs and the recordings (a temporary directory when empty)")
 	flag.Parse()
@@ -181,6 +185,8 @@ func scenarioOf(name string) (func(ctx context.Context, s *stack) error, bool) {
 		return cancelledAfterStart, true
 	case "stop-recording":
 		return stopRecording, true
+	case "stop-without-mikan":
+		return stopWithoutMikan, true
 	case "lost-commit":
 		return lostCommit, true
 	default:
@@ -1315,7 +1321,7 @@ func (s *stack) waitForEnd(ctx context.Context, rec *recording, states []string,
 		}
 		final = state
 
-		return state.state != "recording", nil
+		return state.state != stateRecording, nil
 	})
 	if err != nil {
 		return err
