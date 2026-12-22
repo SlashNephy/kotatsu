@@ -35,7 +35,7 @@
 ### 0.1 Kotatsu とは
 
 Kotatsuは、日本のテレビ放送を予約、録画、視聴するためのWebアプリケーションです。
-チューナーサーバーにはMirakurun、mirakc、Mahironを使います。
+チューナーサーバーにはMirakurun、mirakc、Mahiron、EDCBを使います。
 l3tnun/EPGStationの後継として、録画予約から再生までを一つのアプリケーションで扱います。
 
 名前は、こたつに入ってテレビや録画をゆったり楽しむ情景から取りました。
@@ -57,7 +57,7 @@ EDCBは予約エンジンの完成度が高い一方で、状態を単一のプ�
 
 ### 0.3 ゴール
 
-- Mirakurun、mirakc、Mahironの上で、番組表、予約（ルール予約を含む）、録画、録画の再生、ライブ視聴を一つのアプリケーションで扱えるようにします。
+- Mirakurun、mirakc、Mahiron、EDCBの上で、番組表、予約（ルール予約を含む）、録画、録画の再生、ライブ視聴を一つのアプリケーションで扱えるようにします。
 - KonomiTVと同じ水準の視聴体験を提供します。対象は、ニコニコ実況のコメント、ARIB字幕、データ放送、mpeg2toh264によるブラウザ内での変換です。BS4K（ISDB-S3）の番組も、ブラウザで見られるようにします（#806）。
 - 低スペック機1台からKubernetesのマルチレプリカ構成まで、同じバイナリで動かせるようにします。
 - 何も設定しなくても安全な状態で動くようにします。認証は必須で、第二要素も必須です。既定ではプライベートネットワークからしか接続できません。外部のサービスへ問い合わせる機能（ニコニコ実況、アニメの連携、ドラマの連携）は、既定では使いません。
@@ -67,7 +67,7 @@ EDCBは予約エンジンの完成度が高い一方で、状態を単一のプ�
 ### 0.4 コンポーネント名
 
 コンポーネントには、こたつにちなんだ名前を付けます。
-名前はCLIのサブコマンド、KubernetesのDeployment名、Goのパッケージ名まで統一して使います。
+名前はCLIのサブコマンド、KubernetesのDeployment名、そのコンポーネントだけの処理を置くGoのパッケージ名（`neko`、`nabe`、`kyusu`、`kago`）で統一して使います。
 サブコマンドは役割名でも受け付けます（`kotatsu neko`と`kotatsu scheduler`は同じ意味です）。
 `--help`とログには、`neko (scheduler)`のように役割名を必ず併記します。
 
@@ -100,17 +100,17 @@ EDCBは予約エンジンの完成度が高い一方で、状態を単一のプ�
 
 | ロール | 台数 | 担当 | 共有ファイルシステム |
 |---|---|---|---|
-| tenban | N | GraphQL API、SPAの配信、ライブTSの中継、録画ファイルの配信、kyusuへの中継 | 読む |
+| tenban | N | GraphQL API、SPAの配信、ライブTSの中継、録画ファイルの配信、kyusuへの中継、録画のファイルの削除と名前の付け直し、キャプチャの保存 | 読み書き |
 | neko | アクティブは1 | EPGの同期、ルールの照合、チューナーの割り当て、録画の割り振り、番組のアーカイブ | 使わない |
 | mikan | N | Mirakurunから受け取ったTSのファイルへの書き込みと、書き込み中の解析 | 書く |
-| nekonote | N | Riverのジョブ（サムネイル、容量の管理、取り込んだ録画の解析、通知の配信、アニメの番組と作品の結びつき、定期のバックアップ） | 読み書き |
+| nekonote | N | Riverのジョブ（サムネイル、セグメントのつなぎ、CMの区間の見分け、字幕の自動生成、録画の変換、容量の管理、取り込んだ録画の解析、通知の配信、アニメとドラマの番組と作品の結びつき、定期のバックアップなど） | 読み書き |
 | kyusu | 0〜N | サーバー側でのその場トランスコード（任意。GPUノード向け） | 読む |
 | nabe | 0〜2 | EDCBのNetworkTVのTSを、サービスごとに1本開いて、ほかのロールにMirakurun互換のAPIで配信する（任意。EDCBのときだけ。[3.1](#31-接続先)） | 使わない |
 
 管理用のサブコマンドとして、`kotatsu migrate`、`kotatsu import epgstation`、`kotatsu import edcb`、`kotatsu import files`、`kotatsu admin setup-token`、`kotatsu admin reanalyze`、`kotatsu admin redetect-cm`、`kotatsu admin extract-arib-captions`、`kotatsu admin backup`、`kotatsu admin restore`を持ちます。
 
 ビルドのときに、バージョンとコミットを`2026.10.0+<コミット>`の形でバイナリに埋め込みます（リリースはタグのバージョン、mainのイメージは`edge`）。`-ffmpeg`のイメージにも、イメージのタグの接尾辞を付けない同じバージョンを埋め込みます。
-埋め込まないビルドは`dev`とし、コミットはGoが埋め込むVCSの情報から取ります。
+埋め込まないビルドは`dev`（`go install`で入れたときは、モジュールのバージョン）とし、コミットはGoが埋め込むVCSの情報から取ります。
 バージョンは`kotatsu --version`、起動時のログ、GraphQLの`version`（ログインしたユーザーだけ）で確認でき、画面ではユーザーのメニューに出します。
 
 ### 1.2 構成図
@@ -166,7 +166,15 @@ flowchart LR
 | アニメの番組と、しょぼいカレンダーの作品と話の照合（[3.8](#38-アニメの番組と作品の結びつき)） | nekonote |
 | 見たアニメの、AnnictとAniListへの記録（[3.8](#38-アニメの番組と作品の結びつき)）。連携、プレイヤーの報告の受け付け、手で記録した話の送信はtenbanが行います | nekonote |
 | Annict、AniListでフォローしている人の、作品の視聴状況の取得（[3.8](#38-アニメの番組と作品の結びつき)、#1372）。取得の依頼の受け付けとアバターの中継はtenbanが行います | nekonote |
+| 録画のセグメントのつなぎと、ファイルの名前の確定（[5.4](#54-引き継ぎと再起動)） | nekonote |
+| 録画の変換とチャプターの書き込み（[6.1](#61-後処理のジョブ)） | nekonote |
+| 録画の字幕の自動生成、ARIB字幕の文の取り出し、字幕のモデルのダウンロード（[6.1](#61-後処理のジョブ)） | nekonote |
+| タイムシフトの番組の、録画への昇格（[5.7](#57-タイムシフト)） | nekonote |
+| 見たいリストの取り込み（[3.8](#38-アニメの番組と作品の結びつき)） | nekonote |
+| ドラマの番組と作品の照合、見たドラマの記録（[3.9](#39-ドラマの番組と作品の結びつき)） | nekonote |
+| 保持期間を過ぎた監査ログ、セッション、通知などの削除 | nekonote |
 | EPGStationからの移行 | `kotatsu import epgstation`（管理用のサブコマンド） |
+| EDCBからの移行 | `kotatsu import edcb`（管理用のサブコマンド） |
 | プールにあるTSの取り込み（[6.5](#65-プールにある-ts-の取り込み)） | `kotatsu import files`（管理用のサブコマンド） |
 | DBとキャプチャの画像のバックアップと、空のDBへの戻し（[11.4](#114-バックアップと更新)） | `kotatsu admin backup`、`kotatsu admin restore`（管理用のサブコマンド） |
 | ライブラリのファイル（録画として登録していないTS）のシーク用のインデックスの作成（[5.8](#58-ライブラリのファイルの再生)） | tenban |
@@ -189,7 +197,7 @@ Redisなどの追加の依存は持ちません。
 - **nekoのリーダー選出**：DBのリーステーブルで行います。KubernetesのLeaseと違って、Docker Composeや1台構成でも同じ仕組みで動きます。リースには世代番号を持たせ、古いリーダーの書き込みを世代番号で拒否します。リーダーの書き込みのトランザクションはリースの行をロック（`FOR KEY SHARE`）し、ほかのインスタンスはリースを取る前に行を`FOR UPDATE`でロックするので、書き込みの途中でリーダーは入れ替わりません。延長の`UPDATE`はこのロックとぶつからないので、長い書き込みの間もリースを延ばせます（#729）。リースを取る、延ばす、手放すときは、ロックを待つ時間に上限（付録Aの既定値は2秒）を設けます。固まったトランザクションが残っても、待ち続けずにあきらめ、後でやり直します。リーダーは延長できないまま、リースの期限より延長の間隔だけ前の時刻を過ぎたら、リースを失ったものとして処理を止めます。新しいリーダーが動き始める前に止めるためです。延長の問い合わせはその時刻で打ち切るので、DBへの接続が応答のないまま詰まっても、止めるのは遅れません（#2313）。リーダーの処理が失敗したとき（DBの瞬断など）は、プロセスを終えずにリースを手放し、次の延長の間隔で取得し直します。全ロールを1つのプロセスで動かす構成で、一時的な失敗で録画中のmikanごと止まらないようにするためです。
 - **DBの接続**：トランザクションの中で何もしない時間と、1つの問い合わせの時間に上限を設けます（付録A）。固まったトランザクションや問い合わせが、リースを取れないまま残らないようにするためです。マイグレーションは長くかかることがあるので、問い合わせの時間の上限は付けません。PgBouncerなどのトランザクションプーリングを経由するときは、接続の開始のパラメーターを渡せないので、プーラーの側で設定します。
 - **ジョブ**：Riverを使います。
-- **変更の通知**：PostgreSQLのLISTEN/NOTIFYを使います。PgBouncerなどのトランザクションプーリングを経由するとLISTENが使えないので、ポーリングも併用します。見張り始めるときの最初の問い合わせが失敗しても、間を空けてやり直します。tenbanは、何が変わったかをGraphQLのsubscriptionでブラウザに送ります。
+- **変更の通知**：PostgreSQLのLISTEN/NOTIFYを使います。PgBouncerなどのトランザクションプーリングを経由するとLISTENが使えないので、ポーリングも併用します。見張り始めるときの最初の問い合わせが失敗しても、nekoとmikanは間を空けてやり直します。tenbanは起動を失敗にし、プロセスの再起動に任せます。tenbanは、何が変わったかをGraphQLのsubscriptionでブラウザに送ります。
 - **インスタンスの登録簿**：各ロールのインスタンスは、自分のアドレスとハートビートをDBに書きます。tenbanは、この登録簿を引いてkyusuのセッションへリクエストをプロキシします。
 
 ライブ視聴の中継（mpeg2toh264の経路）には協調が要りません。
@@ -261,6 +269,7 @@ Mirakurunは、チューナーの利用者を「IP:ポート」で区別しま�
 | 視聴（ライブ視聴、kyusu） | 0 |
 | 視聴している間だけ録るタイムシフトのうち、配信を流しているサービスのもの（[5.7](#視聴している間だけ録る)、#2664） | 0 |
 | そのほかのタイムシフト（[5.7](#57-タイムシフト)） | -1 |
+| システムの状態の画面での、チャンネルのTSの調査（[10.3](#103-画面の構成)、#830） | -1 |
 
 EPGの収集は、Mirakurunの内部でpriority -1として動きます。
 常に録るタイムシフトは、録画にも視聴にも譲ります。
@@ -293,10 +302,10 @@ EDCB自身の予約とは、EDCBが勝つ前提で、その予約がチューナ
 | 設定 | YAMLと環境変数 | 場所の基準は[11.2](#112-設定の場所)で定めます。 |
 | 認証 | go-webauthn、pquerna/otp、coreos/go-oidc、x/crypto/argon2、webpush-go | |
 | OSの電源管理 | WindowsはSetThreadExecutionStateとschtasks、macOSはIOKitをpuregoで呼びます | `CGO_ENABLED=0`のままクロスコンパイルできるよう、cgoを使わずに、実行時にOSのライブラリを読み込みます（[11.7](#117-対応するos)、#1522）。 |
-| ARIBの処理 | tsreadexを子プロセスとして使います | GoにはARIBの文字符号を扱える成熟したライブラリがありません。番組情報はMirakurunがJSONで返し、字幕とデータ放送はブラウザで描画します。KotatsuがARIBの文字符号を解くのは、EIT[p/f]の番組情報（#1500）と、字幕の文で録画を探すための字幕の文（[7.4](#74-字幕データ放送実況)、#2216）を読むときだけです。どちらも文だけを読み、描画はしません。 |
+| ARIBの処理 | tsreadexを子プロセスとして使います | GoにはARIBの文字符号を扱える成熟したライブラリがありません。番組情報はMirakurunがJSONで返し、字幕とデータ放送はブラウザで描画します。KotatsuがARIBの文字符号を解くのは、EIT[p/f]の番組情報（#1500）、字幕の文で録画を探すための字幕の文（[7.4](#74-字幕データ放送実況)、#2216）、NIT、SDT、BITのネットワークと事業者とサービスの名前（[5.3](#53-書き込みながら行う解析)、#2790）を読むときだけです。どれも文だけを読み、描画はしません。 |
 
-Kotatsuの中でTSを解析するのは、パケット単位の処理（ドロップの集計、PATとPMT、Iフレームの位置）と、番組情報と字幕の文の読み取りです。
-パケット単位の処理はARIBの知識を必要としないので、Goで直接書きます。番組情報と字幕の文も、文だけを読むので、Goで書きます。
+Kotatsuの中でTSを解析するのは、パケット単位の処理（ドロップの集計、PATとPMT、Iフレームの位置）と、番組情報、字幕の文、サービスなどの名前の読み取りです。
+パケット単位の処理はARIBの知識を必要としないので、Goで直接書きます。番組情報、字幕の文、サービスなどの名前も、文だけを読むので、Goで書きます。
 CDTで送られるサービスのロゴ（[3.1](#31-接続先)）もPNGのバイナリなので、ARIBの文字符号を解かずに、Goで直接読みます（#1308）。
 
 PostgreSQL以外のDBを使いたい利用者には、SupabaseなどのマネージドなPostgreSQLを勧めます。
@@ -325,7 +334,7 @@ Goに移植されたzxcvbnは、どれも更新が止まっています（truste
 | バイナリサイズ | gojaで約9 MB、gzipで圧縮した辞書バンドルで約0.9 MB増える見込みです（後述の対処で約1.8 MBになりました）。 |
 
 この結果から、VMはパスワードの設定時と変更時にだけ作って破棄します。
-入力の長さに上限を設け、`vm.Interrupt`でタイムアウトさせ、判定APIの呼び出し回数を制限します。
+入力の長さに上限を設け、`vm.Interrupt`でタイムアウトさせ、同時に動かす判定を2つまでに抑えます。
 
 ただし、上の速度は短いパスワードでの値です。
 zxcvbn-tsの4.2までは、数字や記号の多い長いパスワードでl33tの照合が遅くなりました。
@@ -362,7 +371,7 @@ Next.jsの利点はSSRとRSCですが、そのためには本番でNode.jsのプ
 
 | イメージ | ベース | 用途 |
 |---|---|---|
-| `ghcr.io/slashnephy/kotatsu:<バージョン>` | `gcr.io/distroless/static-debian13:nonroot` | tenban、neko、mikan |
+| `ghcr.io/slashnephy/kotatsu:<バージョン>` | `gcr.io/distroless/static-debian13:nonroot` | tenban、neko、mikan、nabe |
 | `ghcr.io/slashnephy/kotatsu:<バージョン>-ffmpeg` | `gcr.io/distroless/base-nossl-debian13:nonroot`に、ソースからビルドしたFFmpegと、tsreadexと、whisper.cppの`whisper-cli`と`whisper-vad-speech-segments`を載せ、それらとVAAPI・QSVのドライバが使うDebianのパッケージを足します | kyusu、nekonote、`all` |
 
 FFmpeg（VAAPIやQSVのドライバを含む）とtsreadexは共有ライブラリを必要とするので、staticのイメージには入りません。
@@ -3569,7 +3578,7 @@ macOSとWindowsの実機では、まだ動きを確認していません。CIで
 | 処理 | 始める条件 | 打ち切る条件 | 打ち切った後の動き | 詳しい説明 |
 |---|---|---|---|---|
 | nekoのリーダーを選び直す | リーダーが、リースを延長できないまま、期限（15秒）より延長の間隔（5秒）だけ前の時刻を過ぎた。または、リーダーの処理が失敗した | 打ち切りません。どのnekoも、延長の間隔ごとにリースを取りにいきます | なし | [1.4](#14-協調の仕組み) |
-| 変更の通知を受け直す | LISTENの接続が切れた。または、見張り始めるときの最初の問い合わせが失敗した | 打ち切りません。つなぎ直すまでの間も、ポーリングで変更を読みます | なし | [1.4](#14-協調の仕組み) |
+| 変更の通知を受け直す | LISTENの接続が切れた。または、見張り始めるときの最初の問い合わせが失敗した | 打ち切りません。つなぎ直すまでの間も、ポーリングで変更を読みます。tenbanは、最初の問い合わせが失敗したときだけ、起動を失敗にします | なし | [1.4](#14-協調の仕組み) |
 | 失敗したジョブを、Riverが間隔を延ばしながら再試行する | nekonoteのジョブが失敗した | ジョブごとの回数（付録A。録画の後処理は3回）を使い切った。ロックを取れない、プールがマウントされていないなどで後に回すときは、回数を使いません | ジョブを破棄します。破棄したことは通知しません。管理者は、ジョブの画面から再試行できます。ジョブごとの動きは、下の行に書きます | [6.1](#61-後処理のジョブ) |
 | 止まったジョブを、Riverが救出する | ワーカーが落ちて、ジョブが実行中のまま3時間が過ぎた。ジョブの時間の上限が3時間より長ければ（変換と字幕の自動生成は6時間）、その上限が過ぎた | 上の行と同じ回数を使い切った | 上の行と同じです | [1.5](#15-録画の受け渡し)、[5.4](#54-引き継ぎと再起動) |
 | 落ちたmikanの録画を、ほかのmikanが引き継ぐ | mikanのリース（10秒）が切れた | 打ち切りません。動いているmikanがなければ、mikanが起動するまで録画が途切れます | 番組の終わりから10分が過ぎてもだれも録っていなければ、nekoが録画を失敗にします（「nekoが、「録画中」のまま残った録画を失敗にする」の行） | [1.5](#15-録画の受け渡し)、[5.4](#54-引き継ぎと再起動) |
@@ -3699,7 +3708,7 @@ macOSとWindowsの実機では、まだ動きを確認していません。CIで
 | ライブ視聴で、見ていた番組が終わった後も、イベントリレーの引き継ぎ先の番組がEPGに出るのを待つ時間（[7.1](#71-再生経路)、#2791） | 10分 | 初期値 |
 | ライブ視聴で、イベントリレーの引き継ぎ先へ移ってから、再生が始まるのを待つ時間（[7.1](#71-再生経路)、#2791） | 15秒（EDCBでは、チューナーを開いてからTSを受け取れるまでに数秒かかることがあります） | 初期値 |
 | 録画のストリームが切れたときに開き直すまでの間隔 | 2秒（開いてから2秒以上録れていれば、待たずに開き直す。予定の終わりまで開き直す） | 初期値 |
-| Mirakurunに渡す優先度 | 録画2、競合した録画1、視聴0、視聴している間だけ録るタイムシフトのうち配信を流しているサービスのもの0、そのほかのタイムシフト-1 | 合意 |
+| Mirakurunに渡す優先度 | 録画2、競合した録画1、視聴0、視聴している間だけ録るタイムシフトのうち配信を流しているサービスのもの0、そのほかのタイムシフト-1、チャンネルのTSの調査-1 | 合意 |
 | kyusuのセッションを止めるまでの無リクエストの時間 | 10秒 | 合意 |
 | ライブを一時停止している間に、kyusuのセッションを残すよう求める間隔と、求め続ける時間（#2524） | 4秒（無リクエストの時間10秒の間に2回届くよう置きます）、60秒 | 初期値 |
 | tenbanが、kyusuの数えた放送の内訳を取得する間隔と、1回の取得にかける時間の上限（[7.5](#75-その他のプレイヤー機能)、#2665） | 1秒（画面に送る間隔と同じ）、5秒 | 初期値 |
@@ -3868,6 +3877,7 @@ macOSとWindowsの実機では、まだ動きを確認していません。CIで
 | パスワードの強度の閾値 | zxcvbn-tsのスコア2以上（試行回数を制限したオンラインの攻撃に耐える強さ。第二要素が必須なので、これで足ります） | 初期値 |
 | zxcvbn-tsに渡すパスワードの長さの上限 | 128文字（これより長いパスワードは判定せずに十分強いとみなします） | 初期値 |
 | zxcvbn-tsの1回の判定の時間の上限 | 5秒 | 初期値 |
+| zxcvbn-tsの判定を同時に動かす数の上限 | 2 | 初期値 |
 | 番組の検索の1回の時間の上限 | 15秒（候補を最後まで照合するので、これで守ります。超えたら条件を絞ってもらいます） | 初期値 |
 | ログインの試行回数の制限 | パスワードと第二要素の失敗を、アカウントとIPの組と、IP単位で数えます。第二要素の失敗は、IPを問わずアカウント単位でも数えます。IPv6アドレスは/64にまとめます。組とアカウント単位の第二要素は5回、IP単位は20回の失敗までは待たせず、それを超えると1秒から倍々に延ばし、15分で頭打ちにします。最後の失敗から24時間で数え直します。第二要素まで確認し終えたら、その組とアカウント単位の第二要素の回数を数え直します。同じ組かIPの試行を確認している間に来た試行は、1秒待たせます | 初期値 |
 | パスワードを同時に確認する数 | CPUの数と、DBの接続の上限の半分の小さいほう（少なくとも1）まで。順番を3秒待っても空かなければ、確認せずに1秒待たせます（Argon2idは1回で約19 MiBのメモリを使うため。確認している間はDBの接続を持つので、ほかの処理に半分を残します。#2377） | 初期値 |
@@ -4085,6 +4095,7 @@ Kotatsu本体はApache License 2.0で公開します。
 | ARIBの追加漢字と追加記号のテーブル（aribb24.jsの`symbol-unicode.ts`から作成） | MIT | 本体に埋め込み、出典と著作権表示を`backend/internal/lib/ts/aribsymbols.go`に残します。EIT[p/f]の番組情報を読むのに使います（[5.1](#51-録画に使うストリーム)、#1500）。 |
 | zxcvbn-ts（`@zxcvbn-ts/core`と言語の辞書） | MIT | フロントエンドに同梱し、gojaで動かすバンドルを本体にも埋め込みます。 |
 | goja | MIT | 本体にリンクします。 |
+| go-sql-driver/mysql | MPL-2.0 | 本体にリンクします。EPGStationからの移行で、EPGStationのDBを読むのに使います（[6.3](#63-epgstation-からの移行)）。改変せずに使います。 |
 | age（`filippo.io/age`） | BSD-3-Clause | 本体にリンクします。バックアップの暗号化に使います（[11.4](#114-バックアップと更新)）。 |
 | purego | Apache-2.0 | 本体にリンクします。macOSで、IOKitとCoreFoundationを実行時に読み込んで呼ぶのに使います（[11.7](#117-対応するos)）。 |
 | パスワードのブロックリスト（SecListsの`xato-net-10-million-passwords-100000.txt`から作成） | MIT | 本体に埋め込み、ライセンスと出典を`backend/internal/lib/password/`に残します。 |
@@ -4103,7 +4114,7 @@ Kotatsu本体はApache License 2.0で公開します。
 
 同梱するソフトウェアとデータのライセンスの文書は、「このアプリについて」の画面（`/about`、[10.3](#103-画面の構成)、#1604）で示します。
 
-- 画面に同梱するパッケージ（`dependencies`とその依存、`vendor/`のmpeg2toh264とデコーダ）は、画面のビルドで`licenses.json`に出力します。RustからビルドしたWebAssemblyに入るライブラリ（Rustの標準ライブラリ、wasm-bindgenなど）のライセンスは、パッケージの`LICENSE-third-party`に書き、同じ一覧に出します。ライセンスの文書がないパッケージがあれば、ビルドを止めます。文書を持たずに公開されているパッケージは、`vite.config.ts`で名前を挙げたものに限り、`package.json`が宣言するMITの文に著作者を入れて示します。
+- 画面に同梱するパッケージ（`dependencies`とその依存、`vendor/`のmpeg2toh264、デコーダ、音の伸び縮み）は、画面のビルドで`licenses.json`に出力します。RustからビルドしたWebAssemblyに入るライブラリ（Rustの標準ライブラリ、wasm-bindgenなど）のライセンスは、パッケージの`LICENSE-third-party`に書き、同じ一覧に出します。ライセンスの文書がないパッケージがあれば、ビルドを止めます。文書を持たずに公開されているパッケージは、`vite.config.ts`で名前を挙げたものに限り、`package.json`が宣言するMITの文に著作者を入れて示します。
 - 本体に組み込むGoのモジュールとGoの標準ライブラリは、本体のビルドの前に`printlicenses`で出力し、本体に埋め込みます。配布するすべてのOSの分を合わせて出力し、動いているバイナリが、自分に組み込まれたモジュールに絞って返します。バージョンは古いバージョンの脆弱性を狙う手がかりになるので、GraphQLで、ログインしたユーザーにだけ返します。ライセンスの文書がないモジュールがあれば、出力を止めます。
 - どちらの一覧も、依存を上げるたびに変わるので、リポジトリには置かず、ビルドのたびに作ります。一覧を出力しないビルド（開発用のビルド）では、画面に「一覧が含まれていない」と出します。
 - フォントとデータのテーブル、`-ffmpeg`イメージに同梱するプログラムは、画面に並べる一覧を手で保ちます（`frontend/src/about/licenses.ts`）。このテーブルに行を足したときは、そちらにも足します。
@@ -4129,17 +4140,17 @@ Kotatsu本体はApache License 2.0で公開します。
 | [kawaiioverflow/arm](https://github.com/kawaiioverflow/arm) | MIT（`package.json`） | [`a3e9f60`](https://github.com/kawaiioverflow/arm/commit/a3e9f60) | しょぼいカレンダーのTIDと、Annict、AniList、MyAnimeListの作品IDの対応 |
 | [l3tnun/EPGStation](https://github.com/l3tnun/EPGStation) | MIT | [`8b0cc6f`](https://github.com/l3tnun/EPGStation/commit/8b0cc6f) | 予約に番組情報のコピーを持たせる設計、録画履歴による重複の回避、優先度をMirakurunに渡す役割分担、空の変更通知でクライアントに取得し直させる方式。避けるべき設計（メモリ上だけにある状態、全件の入れ替え、チャンネル種別ごとのカラム）。v3ブランチの`.kiro/specs`（MIT）は、要件の洗い出しのチェックリストとして使えます。 |
 | [mirakc/mirakc](https://github.com/mirakc/mirakc) | Apache-2.0またはMIT | [`2a5343f`](https://github.com/mirakc/mirakc/commit/2a5343f) | SSEのイベント、onairのAPI、ARIBの処理を外部コマンドに任せる構成 |
-| [monyone/aribb24.js](https://github.com/monyone/aribb24.js) | MIT | [`61ad6d8`](https://github.com/monyone/aribb24.js/commit/61ad6d8) | 共通固定色のテーブル（MIT）。ロゴのパレットを補う実装を、テーブルと照らして確認しました（#1308）。テーブルはコピーせず、規則から作っています。字幕の文の読み方（字幕文ごとの初めの状態、ルビと半角の扱い、改行の入れ方、外字のMD5の取り方）は、フロントエンドが使うバージョン（npmの2.0.34）のTextRendererに合わせました（[7.4](#74-字幕データ放送実況)、#2216）。 |
+| [monyone/aribb24.js](https://github.com/monyone/aribb24.js) | MIT | [`61ad6d8`](https://github.com/monyone/aribb24.js/commit/61ad6d8) | 共通固定色のテーブル（MIT）。ロゴのパレットを補う実装を、テーブルと照らして確認しました（#1308）。テーブルはコピーせず、規則から作っています。字幕の文の読み方（字幕文ごとの初めの状態、ルビと半角の扱い、改行の入れ方、外字のMD5の取り方）は、npmの2.0.34のTextRendererに合わせました（[7.4](#74-字幕データ放送実況)、#2216）。 |
 | [MorpheApp/morphe-patches](https://github.com/MorpheApp/morphe-patches) | GPL-3.0（`NOTICE`の追加の条件つき） | [`49488bb`](https://github.com/MorpheApp/morphe-patches/commit/49488bb) | YouTubeアプリのプレイヤーの操作。左右の縦スワイプで音量と明るさを変える領域の分け方と、ほかのタッチの操作との分け方（#1598）、全画面で映像を画面いっぱいに広げ、横向きに固定する作り（#1599）、ライブで見ていた位置を保存して戻す作り（#1600）。GPL-3.0なので、考え方だけを参考にし、コードはコピーしません。 |
 | [rokoucha/Mahiron](https://github.com/rokoucha/Mahiron) | Apache-2.0 | [`ef05fcb`](https://github.com/rokoucha/Mahiron/commit/ef05fcb) | 任意の文字列のチャンネル種別、データ放送のAPI |
 | [SlashNephy/annict-tracker](https://github.com/SlashNephy/annict-tracker) | MIT | [`09092de`](https://github.com/SlashNephy/annict-tracker/commit/09092de) | 見たいリストの作品を、次の話と次の放送とともにカードで並べる視聴管理の画面（#1229）、作品の高画質の画像をAniListの`extraLarge`とJikanから引く選び方（#1315）、放送の時期のバッジと絞り込み、配信サービスで作品を探すリンクのURLの形 |
 | [SlashNephy/saya-definitions](https://github.com/SlashNephy/saya-definitions) | MIT | [`00d8dab`](https://github.com/SlashNephy/saya-definitions/commit/00d8dab) | サービスと、しょぼいカレンダーのチャンネル、Annictのチャンネルの対応。`definitions.json`をもとにした定義を埋め込みます（#1589） |
 | [SlashNephy/TVTestAnnictRecorder](https://github.com/SlashNephy/TVTestAnnictRecorder) | MIT | [`d39ca57`](https://github.com/SlashNephy/TVTestAnnictRecorder/commit/d39ca57) | アニメの番組と作品の照合の流れ（しょぼいカレンダー → arm → Annict）、話数とサブタイトルによるエピソードの特定、`[新]`と`[終]`による作品の状態の変更、番組名からの作品名と話数の解析（[3.8](#38-アニメの番組と作品の結びつき)） |
-| soraneoumi/mpeg2toh264 | MIT（`packages/yadif`はLGPL-2.1-or-later） | [`ee8e1da`](https://github.com/tsukumijima/mpeg2toh264/commit/ee8e1da) | ブラウザ内でデコードする経路のMPEG-2のデコーダ（#2287）。デコードする部分のソースを取り込みました。リポジトリはGitHubで見られなくなったので、リンクはフォーク元のものです |
+| soraneoumi/mpeg2toh264 | MIT（`packages/yadif`はLGPL-2.1-or-later） | [`ee8e1da`](https://github.com/tsukumijima/mpeg2toh264/commit/ee8e1da) | ブラウザ内でデコードする経路のMPEG-2のデコーダ（#2287）と、音の伸び縮み（WSOLA）。デコードする部分と、音の処理のソースを取り込みました。リポジトリはGitHubで見られなくなったので、リンクはフォーク元のものです |
 | [tsukumijima/jikkyo-api](https://github.com/tsukumijima/jikkyo-api) | MIT | [`46c5672`](https://github.com/tsukumijima/jikkyo-api/commit/46c5672) | ニコニコ実況とNX-Jikkyoの過去ログのAPI |
 | [tsukumijima/KonomiTV](https://github.com/tsukumijima/KonomiTV) | MIT | [`0a30259`](https://github.com/tsukumijima/KonomiTV/commit/0a30259) | tsreadexによる入力の正規化とID3による字幕の運搬、仮想HLSとオンデマンドのエンコード、機能ごとに分けたプレイヤーの構成、Document Picture-in-Picture |
 | [tsukumijima/mpeg2toh264](https://github.com/tsukumijima/mpeg2toh264) | MIT（`packages/yadif`はLGPL-2.1-or-later） | [`a8e857d`](https://github.com/tsukumijima/mpeg2toh264/commit/a8e857d) | ブラウザ内でのMPEG-2からH.264への変換。[otya128/mpeg2toh264](https://github.com/otya128/mpeg2toh264)のフォークです（#2523） |
 | [tsukumijima/NX-Jikkyo](https://github.com/tsukumijima/NX-Jikkyo) | MIT | [`0010a3d`](https://github.com/tsukumijima/NX-Jikkyo/commit/0010a3d) | ニコニコ実況のコメントのWebSocket API |
 | [tsukumijima/TVRemotePlus](https://github.com/tsukumijima/TVRemotePlus) | MIT | [`57076a8`](https://github.com/tsukumijima/TVRemotePlus/commit/57076a8) | ライブ視聴、ファイル再生、実況コメントを1つのWebアプリにまとめる構成 |
 | [xqq/libaribcaption](https://github.com/xqq/libaribcaption) | MIT | [`1072b48`](https://github.com/xqq/libaribcaption/commit/1072b48) | 字幕のPESのデータグループ、データユニット、外字の定義の読み方を、字幕の文の取り出し（[7.4](#74-字幕データ放送実況)、#2216）と照らして確認しました。既定のマクロ文のテーブル（ARIB STD-B24の規格の値）は、このプロジェクトとaribb24.jsのテーブルと同じ値です。外字の画像を少し変形して置き換えのテーブルを検索する方法（#2608）は、このプロジェクトと同じ結果になるよう実装し、同じ画像をこのプロジェクトの関数に渡して求めたMD5でテストしています。 |
-| [xtne6f/EDCB](https://github.com/xtne6f/EDCB) | 独自（`Document/Readme.txt`） | [`a7418d4`](https://github.com/xtne6f/EDCB/commit/a7418d4) | 何度実行しても同じ結果になる自動予約の照合と無効化、毎回すべて計算し直すチューナー割り当て、一意な順序のキー、延長への追従と上限、失敗の理由の列挙。EDCBはOSSのライセンスではなく独自の条件で公開されています（`Document/Readme.txt`。フリーソフトへの組み込みと改変は認めていますが、許可のない商用・シェアウェアへの組み込みは認めていません）。考え方だけを参考にし、コードやテーブルはコピーしません。 |
+| [xtne6f/EDCB](https://github.com/xtne6f/EDCB) | 独自（`Document/Readme.txt`） | [`a7418d4`](https://github.com/xtne6f/EDCB/commit/a7418d4) | 何度実行しても同じ結果になる自動予約の照合と無効化、毎回すべて計算し直すチューナー割り当て、一意な順序のキー、延長への追従と上限、失敗の理由の列挙。EDCBはOSSのライセンスではなく独自の条件で公開されています（`Document/Readme.txt`。フリーソフトへの組み込みと改変は認めていますが、許可のない商用・シェアウェアへの組み込みは認めていません）。予約エンジンは考え方だけを参考にし、コードはコピーしません。CtrlCmdのプロトコルの定義と、外字のテーブルの一部の扱いは、[付録B](#付録-b-ライセンスの境界)で定めます。 |
