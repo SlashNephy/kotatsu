@@ -170,3 +170,46 @@ func TestLeasesTimeshiftFollowsRecording(t *testing.T) {
 		})
 	}
 }
+
+// TestLeasesHandoverIgnoresRenewals は、止まる mikan が引き継ぎ待ちの割り振りのリースを延長し続けていても、引き継ぎ待ちにしてから
+// PeerPreferenceWait が過ぎたら、同じサービスを録画していない mikan も取れることを確認する (設計書 5.7、#2664)。
+func TestLeasesHandoverIgnoresRenewals(t *testing.T) {
+	t.Parallel()
+
+	e := newEnv(t)
+	e.reserve(t, 0)
+	reservationID, start := e.plannedStart(t, 0)
+	marked := start.Add(-time.Minute)
+	require.NoError(t, e.q.InsertRecordingAssignment(t.Context(), sqlc.InsertRecordingAssignmentParams{
+		ID: id.New(), ReservationID: reservationID, Priority: 2, Now: marked,
+	}))
+	require.NoError(t, e.q.InsertTimeshiftAssignment(t.Context(), sqlc.InsertTimeshiftAssignmentParams{
+		ID: id.New(), ServiceID: grService(0), Priority: timeshift.Priority, Now: marked.Add(-2 * time.Hour),
+	}))
+	recordingLeases, timeshiftLeases := recording.NewRecordingLeases(e.pool), timeshift.NewLeases(e.pool)
+	old, peer, other := id.New(), id.New(), id.New()
+	// 止まる mikan がタイムシフトを録っていて、引き継ぎ待ちにする。録画は、タイムシフトを取れない peer が録っている。
+	shift, ok, err := timeshiftLeases.Acquire(t.Context(), old, marked.Add(-time.Hour), marked.Add(time.Hour), []uuid.UUID{})
+	require.NoError(t, err)
+	require.True(t, ok)
+	handover, err := timeshiftLeases.MarkHandover(t.Context(), clocktest.NewFake(marked), shift, old)
+	require.NoError(t, err)
+	require.True(t, handover)
+	_, ok, err = recordingLeases.Acquire(t.Context(), peer, marked, marked.Add(time.Hour), []uuid.UUID{})
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	for elapsed := time.Duration(0); elapsed < recording.PeerPreferenceWait; elapsed += recording.DefaultRenewInterval {
+		now := marked.Add(elapsed)
+		n, err := timeshiftLeases.Renew(t.Context(), shift, old, now, now.Add(time.Hour))
+		require.NoError(t, err)
+		require.EqualValues(t, 1, n)
+		_, ok, err = timeshiftLeases.Acquire(t.Context(), other, now, now.Add(10*time.Second), []uuid.UUID{})
+		require.NoError(t, err)
+		require.False(t, ok, "acquired %s after the handover", elapsed)
+	}
+	now := marked.Add(recording.PeerPreferenceWait)
+	_, ok, err = timeshiftLeases.Acquire(t.Context(), other, now, now.Add(10*time.Second), []uuid.UUID{})
+	require.NoError(t, err)
+	assert.True(t, ok, "another mikan should acquire the timeshift after the wait")
+}

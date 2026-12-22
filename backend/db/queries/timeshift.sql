@@ -165,7 +165,8 @@ RETURNING a.id, a.service_id, a.priority, a.generation, target.previous_state, t
 -- name: RenewTimeshiftAssignment :execrows
 -- 割り振りのリースを延長する。世代番号が進んでいたら、ほかの mikan が取ったので、延長しない。引き継ぎ待ちの間も延長する。
 -- 期限が切れていても、世代番号が進んでいなければ誰も取っていないので、延長する。DB が止まっていた間に期限が切れても、録り続けるため (#1073)。
-UPDATE timeshift_assignments SET lease_expires_at = @expires_at, updated_at = @now
+-- 引き継ぎ待ちの間は updated_at を進めない。AcquireTimeshiftAssignment が、引き継ぎ待ちにした時刻からの時間で、ほかの mikan に任せるのをやめるためである。
+UPDATE timeshift_assignments SET lease_expires_at = @expires_at, updated_at = CASE WHEN state = 'handover' THEN updated_at ELSE @now::timestamptz END
 WHERE id = @id AND generation = @generation AND holder = @holder AND state IN ('recording', 'handover');
 
 -- name: TimeshiftAssignmentExists :one

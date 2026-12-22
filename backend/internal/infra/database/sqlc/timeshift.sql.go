@@ -1314,7 +1314,7 @@ func (q *Queries) ReleaseUnrecordableTimeshiftAssignment(ctx context.Context, ar
 }
 
 const renewTimeshiftAssignment = `-- name: RenewTimeshiftAssignment :execrows
-UPDATE timeshift_assignments SET lease_expires_at = $1, updated_at = $2
+UPDATE timeshift_assignments SET lease_expires_at = $1, updated_at = CASE WHEN state = 'handover' THEN updated_at ELSE $2::timestamptz END
 WHERE id = $3 AND generation = $4 AND holder = $5 AND state IN ('recording', 'handover')
 `
 
@@ -1328,6 +1328,7 @@ type RenewTimeshiftAssignmentParams struct {
 
 // 割り振りのリースを延長する。世代番号が進んでいたら、ほかの mikan が取ったので、延長しない。引き継ぎ待ちの間も延長する。
 // 期限が切れていても、世代番号が進んでいなければ誰も取っていないので、延長する。DB が止まっていた間に期限が切れても、録り続けるため (#1073)。
+// 引き継ぎ待ちの間は updated_at を進めない。AcquireTimeshiftAssignment が、引き継ぎ待ちにした時刻からの時間で、ほかの mikan に任せるのをやめるためである。
 func (q *Queries) RenewTimeshiftAssignment(ctx context.Context, arg RenewTimeshiftAssignmentParams) (int64, error) {
 	result, err := q.db.Exec(ctx, renewTimeshiftAssignment,
 		arg.ExpiresAt,
