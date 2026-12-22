@@ -41,7 +41,9 @@ function NotificationSettingsPage() {
 
   return (
     <Stack gap="sm">
+      {/* 広い画面では左の設定の一覧で移れるので、パンくずは隠す。 */}
       <PageBreadcrumbs
+        hiddenFrom="md"
         items={[
           {
             label: t('nav.notifications'),
