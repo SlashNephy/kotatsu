@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/SlashNephy/kotatsu/internal/lib/ffprogress"
 	"github.com/SlashNephy/kotatsu/internal/usecase/cmdetect"
 	"github.com/SlashNephy/kotatsu/internal/usecase/cmdetect/logo"
 )
@@ -343,6 +345,54 @@ func TestLogoDetectorRedetectsTooMuchCM(t *testing.T) {
 			} else {
 				assert.NotContains(t, report.Note, "the redetected result was dropped")
 			}
+		})
+	}
+}
+
+// TestLogoDetectorProgressEnd は、全フレームを読み終えたときの終わりのまとまり (progress=end) を、ロゴで決めたときだけ渡すことを確認する。
+// ロゴの結果を使わずに見分け直すときは、読み直す間に進み具合が 100% のまま止まって見えないよう、見分け直しの終わりのまとまりだけを渡す。
+func TestLogoDetectorProgressEnd(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// hideFrom と hideTo は、40 秒の合成の TS で、ロゴを消す区間 (秒)。
+		hideFrom, hideTo int
+		redetected       bool
+	}{
+		{name: "ロゴで決める", hideFrom: 15, hideTo: 30, redetected: false},
+		// ロゴで決めた CM の割合が 6 割になるので、今の見分け方で見分け直す。
+		{name: "見分け直す", hideFrom: 10, hideTo: 34, redetected: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fallback := NewMockDetector(gomock.NewController(t))
+			detector, err := cmdetect.NewLogoDetectorWith(fallback)
+			if errors.Is(err, cmdetect.ErrFFmpegNotFound) {
+				t.Skip("FFmpeg is not installed")
+			}
+			require.NoError(t, err)
+			ends := []bool{}
+			progress := func(b *ffprogress.Block, _ int64) { ends = append(ends, b.End) }
+			// endsBefore は、見分け直しを始めるまでに渡されたまとまりが、終わりのものかどうか。
+			endsBefore := []bool{}
+			if tt.redetected {
+				fallback.EXPECT().Detect(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, input *cmdetect.Input) ([]cmdetect.Section, error) {
+					endsBefore = slices.Clone(ends)
+					input.Progress(&ffprogress.Block{Frame: 1, TotalSize: -1, DropFrames: -1, Bitrate: "", Speed: "", End: true}, 1)
+
+					return []cmdetect.Section{{Start: 10 * time.Second, End: 25 * time.Second}}, nil
+				})
+			}
+
+			_, err = detector.Detect(t.Context(), &cmdetect.Input{Path: writeLogoTS(t, tt.hideFrom, tt.hideTo), ServiceID: 0, Progress: progress, Program: nil})
+			require.NoError(t, err)
+			assert.NotContains(t, endsBefore, true, "the end is passed before the redetection")
+			require.NotEmpty(t, ends)
+			assert.True(t, ends[len(ends)-1])
+			assert.NotContains(t, ends[:len(ends)-1], true, "the end is passed only once")
 		})
 	}
 }
