@@ -127,6 +127,9 @@ func TestChapterHandler(t *testing.T) {
 	recording := f.recording(t, 0, `[]`)
 	f.segment(t, recording, "録画中.m2ts")
 	noSegment := f.recording(t, 30*time.Minute, `[]`)
+	unsettled := f.recording(t, 30*time.Minute, `[]`)
+	f.segment(t, unsettled, "番組/foo.m2ts.part")
+	f.detected(t, unsettled, [2]time.Duration{10 * time.Minute, 11 * time.Minute})
 	enabled := gate{enabled: true, err: nil}
 
 	tests := []struct {
@@ -141,6 +144,10 @@ func TestChapterHandler(t *testing.T) {
 			name: "CM の区間を、途切れた区間を詰めた位置にし、TS の名前の .chapter で返す", gate: enabled, recordingID: finished.String(),
 			wantStatus: http.StatusOK, wantBody: "\xef\xbb\xbfc-10000cix-40000cox-570000cix-630000cox-c",
 			wantDisposition: "attachment; filename*=utf-8''%E3%81%93%E3%81%9F%E3%81%A4%E7%89%B9%E9%9B%86.chapter",
+		},
+		{
+			name: "名前が確定する前でも、確定した後の TS の名前の .chapter で返す", gate: enabled, recordingID: unsettled.String(),
+			wantStatus: http.StatusOK, wantBody: "\xef\xbb\xbfc-600000cix-660000cox-c", wantDisposition: "attachment; filename=foo.chapter",
 		},
 		{name: "録画中の録画は拒否する", gate: enabled, recordingID: recording.String(), wantStatus: http.StatusConflict},
 		{name: "セグメントのない録画は見つからない", gate: enabled, recordingID: noSegment.String(), wantStatus: http.StatusNotFound},

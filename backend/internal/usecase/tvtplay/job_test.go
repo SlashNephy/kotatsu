@@ -3,6 +3,7 @@ package tvtplay_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
+	"github.com/SlashNephy/kotatsu/internal/usecase/segjoin"
 	"github.com/SlashNephy/kotatsu/internal/usecase/tvtplay"
 )
 
@@ -80,8 +82,16 @@ func (f *chapterFixture) otherFiles(t *testing.T, recordingID uuid.UUID) []strin
 func (f *chapterFixture) work(t *testing.T, dir string, recordingID uuid.UUID) {
 	t.Helper()
 
+	require.NoError(t, f.tryWork(t, dir, recordingID))
+}
+
+// tryWork は、チャプターのファイルを書くジョブを 1 回動かし、その結果を返す。
+func (f *chapterFixture) tryWork(t *testing.T, dir string, recordingID uuid.UUID) error {
+	t.Helper()
+
 	worker := tvtplay.NewWriteWorker(f.pool, kago.New(map[string]string{"main": dir}, nil), clocktest.NewFake(f.startedAt.Add(time.Hour)))
-	require.NoError(t, worker.Work(t.Context(), &river.Job[tvtplay.WriteArgs]{Args: tvtplay.WriteArgs{RecordingID: recordingID}}))
+
+	return worker.Work(t.Context(), &river.Job[tvtplay.WriteArgs]{Args: tvtplay.WriteArgs{RecordingID: recordingID}})
 }
 
 func readFile(t *testing.T, path string) string {
@@ -118,6 +128,33 @@ func TestWriteWorker(t *testing.T) {
 	assert.Equal(t, "\xef\xbb\xbfc-0cix-11000cox-c", readFile(t, filepath.Join(dir, "番組", "chapters", "こたつ特集-2.chapter")))
 	assert.NoDirExists(t, filepath.Join(dir, "古い名前"))
 	assert.Equal(t, []string{"番組/chapters/こたつ特集-2.chapter", "番組/chapters/こたつ特集.chapter"}, f.otherFiles(t, recordingID))
+}
+
+// TestWriteWorkerWaitsForSettledName は、セグメントの名前が確定するまで (.part が付いている間) は書かずに後でやり直し、
+// 確定した後に、確定した名前から作った名前で書くことを確認する。
+func TestWriteWorkerWaitsForSettledName(t *testing.T) {
+	t.Parallel()
+
+	f := newChapterFixture(t)
+	f.enable(t, true)
+	dir := t.TempDir()
+	recordingID := f.recording(t, time.Minute, `[]`)
+	f.segmentAt(t, recordingID, "番組/foo.m2ts.part", 0, time.Minute)
+	f.detected(t, recordingID, [2]time.Duration{10 * time.Second, 20 * time.Second})
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "番組"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "番組", "foo.m2ts.part"), []byte("ts"), 0o600))
+
+	var snooze *river.JobSnoozeError
+	require.ErrorAs(t, f.tryWork(t, dir, recordingID), &snooze)
+	assert.NoDirExists(t, filepath.Join(dir, "番組", "chapters"))
+	assert.Empty(t, f.otherFiles(t, recordingID))
+
+	settle := segjoin.NewSettleWorker(f.pool, kago.New(map[string]string{"main": dir}, nil), slog.New(slog.DiscardHandler))
+	require.NoError(t, settle.Work(t.Context(), &river.Job[segjoin.SettleArgs]{Args: segjoin.SettleArgs{RecordingID: recordingID}}))
+	f.work(t, dir, recordingID)
+
+	assert.Equal(t, "\xef\xbb\xbfc-10000cix-20000cox-c", readFile(t, filepath.Join(dir, "番組", "chapters", "foo.chapter")))
+	assert.Equal(t, []string{"番組/chapters/foo.chapter"}, f.otherFiles(t, recordingID))
 }
 
 // TestWriteWorkerKeepsForeignFiles は、記録のないチャプターのファイル (comskip-tvtplay が書いたものなど) を上書きせず、

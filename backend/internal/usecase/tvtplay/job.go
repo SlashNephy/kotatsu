@@ -31,6 +31,8 @@ const (
 	writeMaxAttempts = 3
 	// writeTimeout は、チャプターのファイルを書くジョブの時間の上限。小さなファイルを書くだけなので、短くする。
 	writeTimeout = time.Minute
+	// settlingSnooze は、セグメントの名前が確定していないときに、やり直すまで待つ時間。
+	settlingSnooze = time.Minute
 	// chaptersDir は、チャプターのファイルを置くフォルダーの名前。TvtPlay は、TS のあるフォルダーにこの名前のフォルダーがあれば、
 	// そこの .chapter を最初に読む。参考にした comskip-tvtplay も、ここに書く。
 	chaptersDir = "chapters"
@@ -166,6 +168,12 @@ func (w *WriteWorker) work(ctx context.Context, recordingID uuid.UUID) error {
 	files, err := q.ListRecordingFiles(ctx, recordingID)
 	if err != nil {
 		return fmt.Errorf("failed to list the recording files: %w", err)
+	}
+	// ファイルの名前はセグメントの名前から作り、TvtPlay もセグメントの名前で探すので、名前が確定するまで待つ (設計書 5.2)。
+	if pending, err := segjoin.SettlePending(ctx, w.db, w.store, files); err != nil {
+		return err
+	} else if pending {
+		return river.JobSnooze(settlingSnooze)
 	}
 	sections, err := cmdetect.RecordingSections(ctx, w.db, recordingID)
 	if err != nil {
