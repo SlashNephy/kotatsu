@@ -50,7 +50,7 @@ type piece struct {
 // 後のセグメントは、最初の I フレームから配信する。前のセグメントに P 以上の I フレームがなければ、前のセグメントは終わりまで配信する。
 //
 // start は、最も近い手前の I フレームに丸める。時間は、途切れた区間を含めない再生の時間 (walk) で表す。
-// start より手前に I フレームがなければ、最初から配信する。
+// start より手前に I フレームがなければ、最初の I フレームから配信する。
 func plan(segments []*segment, start time.Duration) ([]*piece, time.Duration) {
 	pieces := trim(segments)
 	if len(pieces) == 0 {
@@ -116,13 +116,17 @@ func trim(segments []*segment) []*piece {
 
 // seek は、再生の時間で start の位置に最も近い手前の I フレームを探し、その範囲の添え字と、バイト位置と、時間を返す。
 // 配信しない範囲 (切り詰めた区間) の I フレームは使わない。インデックスのないセグメントには、始まりからしか入れない。
+// start より手前に I フレームがなければ、最初の I フレームを返す。タイムシフトのチャンクは GOP の途中から始まることがあるので、
+// ファイルの先頭から流すと、最初の I フレームまでを復号できない。
 func seek(pieces []*piece, start time.Duration) (int, int64, time.Duration) {
 	best, bestOffset := 0, pieces[0].from
 	var bestAt time.Duration
+	first := true
 	walk(pieces, func(i int, offset int64, at time.Duration, _ int64) {
 		// 時間は増えていくので、start までのうち最後のものが、最も近い手前の I フレーム。
-		if at <= start {
+		if first || at <= start {
 			best, bestOffset, bestAt = i, offset, at
+			first = false
 		}
 	})
 
