@@ -279,6 +279,54 @@ func TestWorkerWaitsForJoinedFile(t *testing.T) {
 	assert.Equal(t, []string{preset720p}, encoder.presets)
 }
 
+// TestWorkerWaitsForSettledName は、最初のセグメントの名前が確定するまで (.part が付いている間) は、変換せずに後でやり直し、
+// 確定した後に、確定した名前から作った名前で MP4 を書くことを確認する。
+func TestWorkerWaitsForSettledName(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	content := tsPackets(10)
+	recordingID := f.recording(t, content)
+	f.unsettle(t, recordingID)
+	encoder := new(copyEncoder)
+
+	var snooze *river.JobSnoozeError
+	require.ErrorAs(t, work(t, f, encoder, recordingID, preset720p), &snooze)
+	assert.Empty(t, encoder.presets, "nothing is encoded before the segment name is settled")
+
+	settle := segjoin.NewSettleWorker(f.pool, f.store, slog.New(slog.DiscardHandler))
+	require.NoError(t, settle.Work(t.Context(), &river.Job[segjoin.SettleArgs]{JobRow: new(rivertype.JobRow), Args: segjoin.SettleArgs{RecordingID: recordingID}}))
+	require.NoError(t, work(t, f, encoder, recordingID, preset720p))
+	assert.Equal(t, []otherFile{{path: outputName, size: int64(len(content))}}, f.otherFiles(t, recordingID))
+	assert.FileExists(t, filepath.Join(f.dir, outputName))
+}
+
+// TestWorkerDoesNotWaitForLostSegment は、セグメントのファイルがなく、名前がいつまでも確定しない録画では、待ち続けずに失敗することを確認する。
+func TestWorkerDoesNotWaitForLostSegment(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recordingID := f.recording(t, tsPackets(10))
+	f.unsettle(t, recordingID)
+	require.NoError(t, os.Remove(filepath.Join(f.dir, segmentName+kago.PartSuffix)))
+
+	err := work(t, f, new(copyEncoder), recordingID, preset720p)
+
+	require.Error(t, err)
+	var snooze *river.JobSnoozeError
+	assert.NotErrorAs(t, err, &snooze)
+	assert.Empty(t, f.otherFiles(t, recordingID))
+}
+
+// unsettle は、録画 recordingID のセグメントを、名前が確定する前の、.part の付いた名前にする。
+func (f *fixture) unsettle(t *testing.T, recordingID uuid.UUID) {
+	t.Helper()
+
+	require.NoError(t, os.Rename(filepath.Join(f.dir, segmentName), filepath.Join(f.dir, segmentName+kago.PartSuffix)))
+	_, err := f.pool.Exec(t.Context(), "UPDATE recording_files SET path = $2 WHERE recording_id = $1 AND kind = 'segment'", recordingID, segmentName+kago.PartSuffix)
+	require.NoError(t, err)
+}
+
 // enqueueFinalize は、録画 recordingID の、つないだファイルに置き換えるジョブを投入し、その ID を返す。
 func enqueueFinalize(t *testing.T, pool *pgxpool.Pool, inserter *jobs.Client, recordingID uuid.UUID) int64 {
 	t.Helper()

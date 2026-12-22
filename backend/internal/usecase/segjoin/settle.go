@@ -246,12 +246,28 @@ func (s *Settlement) settle(ctx context.Context, tx pgx.Tx, logger *slog.Logger,
 	return nil
 }
 
-// adopt は、ファイル file が記録のパスになく、確定した名前にあれば、記録をその名前に合わせ、合わせたかどうかを返す。
-// 名前を移した後、記録を書き換える前に mikan が落ちるか、確定したかどうかを確認できないと、この状態で残る (#2968)。
-// ほかの録画のファイルを取らないよう、どの記録も使っていない名前で、書き終えたときの大きさと同じファイルだけを合わせる。
+// adopt は、ファイル file が記録のパスになく、確定した名前にあれば (adoptable)、記録をその名前に合わせ、合わせたかどうかを返す。
 func (s *Settlement) adopt(ctx context.Context, q *sqlc.Queries, logger *slog.Logger, file *sqlc.RecordingFile) (bool, error) {
+	ok, err := adoptable(ctx, q, s.store, file)
+	if err != nil || !ok {
+		return false, err
+	}
 	to := kago.TrimPart(file.Path)
-	info, err := s.store.Stat(file.PoolID, to)
+	if err := q.SetRecordingFilePath(ctx, sqlc.SetRecordingFilePathParams{Path: to, ID: file.ID}); err != nil {
+		return false, fmt.Errorf("failed to record the settled path: %w", err)
+	}
+	logger.InfoContext(ctx, "matched the record to the recording file already settled",
+		slog.String("recording_id", file.RecordingID.String()), slog.String("path", to))
+
+	return true, nil
+}
+
+// adoptable は、記録のパスにないファイル file が、確定した名前にあるかどうかを返す。
+// 名前を移した後、記録を書き換える前に mikan が落ちるか、確定したかどうかを確認できないと、この状態で残る (#2968)。
+// ほかの録画のファイルを取らないよう、どの記録も使っていない名前で、書き終えたときの大きさと同じファイルだけを、そのファイルとみなす。
+func adoptable(ctx context.Context, q *sqlc.Queries, store *kago.Store, file *sqlc.RecordingFile) (bool, error) {
+	to := kago.TrimPart(file.Path)
+	info, err := store.Stat(file.PoolID, to)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
@@ -268,13 +284,34 @@ func (s *Settlement) adopt(ctx context.Context, q *sqlc.Queries, logger *slog.Lo
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return false, fmt.Errorf("failed to look up the owner of the settled file: %w", err)
 	}
-	if err := q.SetRecordingFilePath(ctx, sqlc.SetRecordingFilePathParams{Path: to, ID: file.ID}); err != nil {
-		return false, fmt.Errorf("failed to record the settled path: %w", err)
-	}
-	logger.InfoContext(ctx, "matched the record to the recording file already settled",
-		slog.String("recording_id", file.RecordingID.String()), slog.String("path", to))
 
 	return true, nil
+}
+
+// SettlePending は、録画のファイル files に、これから名前を確定させるセグメントがあるかどうかを返す (設計書 5.2)。
+// 確定させると、連番が付いて名前が変わることもあるので、セグメントの名前からほかのファイルの名前を作るジョブは、録画ごとのロックを
+// 取ったあとでこれを確認し、あれば後でやり直す。確定させるジョブが残っていなければ、定期ジョブ (SweepWorker) が投入する。
+// ファイルが見つからないセグメントは、確定させるジョブが飛ばして .part のまま残すので、いつまでも待たないよう、数えない。
+// マウントされていないプールのセグメントも、マウントされるまで確定しないので、数えない。
+func SettlePending(ctx context.Context, db sqlc.DBTX, store *kago.Store, files []sqlc.RecordingFile) (bool, error) {
+	for i := range files {
+		file := &files[i]
+		if file.Kind != kindSegment || !kago.IsPart(file.Path) {
+			continue
+		}
+		pending, err := store.Exists(file.PoolID, file.Path)
+		if err == nil && !pending {
+			pending, err = adoptable(ctx, sqlc.New(db), store, file)
+		}
+		if err != nil && !errors.Is(err, kago.ErrPoolNotMounted) {
+			return false, fmt.Errorf("failed to check whether the recording file is settled: %w", err)
+		}
+		if pending {
+			return true, nil
+		}
+	}
+
+	return false, nil
 }
 
 const (

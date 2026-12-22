@@ -47,7 +47,8 @@ const (
 	timeout = 6 * time.Hour
 	// lockedSnooze は、同じ録画のファイルをほかでつないでいるときに、やり直すまで待つ時間。
 	lockedSnooze = 10 * time.Minute
-	// finalizingSnooze は、つないだファイルへの置き換えが終わっていないときに、やり直すまで待つ時間。置き換えはすぐ終わるので、短くする (#1719)。
+	// finalizingSnooze は、つないだファイルへの置き換えが終わっていないか、セグメントの名前が確定していないときに、やり直すまで待つ時間。
+	// 置き換えはすぐ終わるので、短くする (#1719)。
 	finalizingSnooze = time.Minute
 	// partialSuffix は、書いている途中の MP4 に付ける拡張子。書き終えたら外す。
 	partialSuffix = ".part"
@@ -266,12 +267,7 @@ func (w *Worker) work(ctx context.Context, encoder Encoder, job *river.Job[Args]
 	if len(segments) == 0 {
 		return river.JobCancel(errNoSegment)
 	}
-	poolID, rel := segments[0].PoolID, domain.TranscodedPath(segments[0].Path, preset.Name)
-	out, err := w.store.Path(poolID, rel)
-	if err != nil {
-		return river.JobCancel(fmt.Errorf("%w: %w", errNoSegment, err))
-	}
-	ours, err := checkOutput(ctx, q, recordingID, poolID, rel, out)
+	out, err := w.output(ctx, q, recordingID, segments, preset.Name)
 	if err != nil {
 		return err
 	}
@@ -286,7 +282,7 @@ func (w *Worker) work(ctx context.Context, encoder Encoder, job *river.Job[Args]
 		return fmt.Errorf("failed to open the recording: %w", err)
 	}
 	// 書いている途中のファイルは、ジョブごとに重ならない名前で、ここで作る (ほかのファイルを書き換えない)。
-	partialFile, err := os.CreateTemp(filepath.Dir(out), filepath.Base(out)+".*"+partialSuffix)
+	partialFile, err := os.CreateTemp(filepath.Dir(out.path), filepath.Base(out.path)+".*"+partialSuffix)
 	if err != nil {
 		return fmt.Errorf("failed to create the transcoded file: %w", err)
 	}
@@ -297,18 +293,18 @@ func (w *Worker) work(ctx context.Context, encoder Encoder, job *river.Job[Args]
 	if err := w.encode(ctx, encoder, opened, preset, plan.fields, partial, w.reporter(ctx, logger, job, est)); err != nil {
 		return err
 	}
-	created, err := place(partial, out, ours)
+	created, err := place(partial, out.path, out.ours)
 	if err != nil {
 		return err
 	}
-	info, err := os.Stat(out)
+	info, err := os.Stat(out.path)
 	if err != nil {
 		return fmt.Errorf("failed to stat the transcoded file: %w", err)
 	}
 	var upserted int64
 	err = pgx.BeginFunc(ctx, w.db, func(tx pgx.Tx) error {
 		upserted, err = sqlc.New(tx).UpsertTranscodedRecordingFile(ctx, sqlc.UpsertTranscodedRecordingFileParams{
-			ID: id.New(), RecordingID: recordingID, PoolID: poolID, Path: rel, Size: info.Size(),
+			ID: id.New(), RecordingID: recordingID, PoolID: out.poolID, Path: out.rel, Size: info.Size(),
 			StartedAt: recording.RecordedFrom, EndedAt: recording.RecordedUntil, TranscodeFrameRate: plan.recordedRate(), Now: w.clock.Now(),
 		})
 		if err != nil || upserted == 0 {
@@ -320,16 +316,47 @@ func (w *Worker) work(ctx context.Context, encoder Encoder, job *river.Job[Args]
 	if err != nil || upserted == 0 {
 		// 変換している間に録画が消されたり、ほかのファイルがそのパスを使い始めたりしたら、ここで置いたファイルだけを消す。
 		if created {
-			_ = os.Remove(out)
+			_ = os.Remove(out.path)
 		}
 		if err != nil {
 			return fmt.Errorf("failed to record the transcoded file: %w", err)
 		}
 
-		return river.JobCancel(fmt.Errorf("%w: %s/%s", errPathTaken, poolID, rel))
+		return river.JobCancel(fmt.Errorf("%w: %s/%s", errPathTaken, out.poolID, out.rel))
 	}
 
 	return nil
+}
+
+// outputFile は、変換した MP4 を書く場所。
+type outputFile struct {
+	// poolID と rel は、プールと、プールの中のパス。path は、ファイルシステムのパス。
+	poolID, rel, path string
+	// ours は、この録画を前に変換した MP4 が、その場所にあるかどうか。
+	ours bool
+}
+
+// output は、録画のセグメント segments の最初のものの名前から、画質 preset の MP4 を書く場所を決め、書いてよいかを確認する。
+// 変換した MP4 は、後から同じ作り方の名前で探すので (transcodedFiles)、セグメントの名前が確定していなければ、確定するまで待つ (設計書 5.2)。
+func (w *Worker) output(ctx context.Context, q *sqlc.Queries, recordingID uuid.UUID, segments []sqlc.RecordingFile, preset string) (*outputFile, error) {
+	poolID, rel := segments[0].PoolID, domain.TranscodedPath(segments[0].Path, preset)
+	out, err := w.store.Path(poolID, rel)
+	if err != nil {
+		return nil, river.JobCancel(fmt.Errorf("%w: %w", errNoSegment, err))
+	}
+	pending, err := segjoin.SettlePending(ctx, w.db, w.store, segments)
+	if err != nil {
+		return nil, err
+	}
+	if pending {
+		return nil, river.JobSnooze(finalizingSnooze)
+	}
+	ours, err := checkOutput(ctx, q, recordingID, poolID, rel, out)
+	if err != nil {
+		return nil, err
+	}
+
+	return &outputFile{poolID: poolID, rel: rel, path: out, ours: ours}, nil
 }
 
 // enqueueChapters は、録画の CM の区間を見分けてあれば、変換した MP4 にチャプターを書くジョブを投入する (#1510)。
