@@ -1,12 +1,27 @@
 package epg
 
 import (
+	"time"
+
 	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 )
 
 // ServiceIDBase は serviceIDBase をテストから使う。
 const ServiceIDBase = serviceIDBase
+
+// Slot は slot をテストから使う。
+type Slot = slot
+
+// InferEnd は inferEnd をテストから使う。
+func InferEnd(start time.Time, upstream []Slot, now time.Time) time.Time {
+	return inferEnd(start, upstream, now)
+}
+
+// NotBroadcast は notBroadcast をテストから使う。
+func NotBroadcast(start time.Time, upstream, stored []Slot) bool {
+	return notBroadcast(start, upstream, stored)
+}
 
 // BatchEvents は、events をまとめたときに、番組を照合するサービスと、サービスの一覧を照合するかどうかと、
 // 全量を照合するかどうかを返す。

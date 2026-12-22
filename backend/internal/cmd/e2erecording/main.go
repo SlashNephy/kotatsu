@@ -14,6 +14,11 @@
 //     ほかの mikan が割り振りを取った時点で、引き継ぎを待つ時間の上限を待たずに止まり、ほかの mikan が録る。
 //   - vanished-program: 番組の予約で録っている番組を、放送中に上流が別のイベントに差し替える (設計書 3.3)。番組表では古い番組を
 //     消えた時刻で終わらせるが、予約の終わりは縮めず、録画は予定の終わりまで録って、番組を見失ったと記録する (設計書 5.1)。
+//   - replaced-from-start: 番組の予約で録っている番組を、放送中に上流がその番組の開始から始まる別のイベントに差し替える (#2910)。
+//     差し替えた番組が予定の開始を占めるので、予約がなければ放送されなかったとみなして消すが、予約のある番組は消さず、
+//     vanished-program と同じく消えた時刻で終わらせ、録画は予定の終わりまで録って、番組を見失ったと記録する。
+//   - cancelled-after-start: 終わりの未定なニュースを番組の予約で録っている間に、局がニュースの間の番組を取り消し、ニュースの後の番組を
+//     別のイベントで出し直す (#2910)。ニュースの終わりは出し直した番組の開始とし、予約もそこで終え、取り消した番組は番組表から消す。
 //   - lost-commit: 録画の完了を確定した直後に、応答を受け取る前に DB との接続が切れる。録画を 1 度だけ終え、記録のパスにファイルが残る。
 //
 // 開発と検証にだけ使うエントリーポイントなので、配布するものには入れない (設計書 11.5)。
@@ -90,7 +95,7 @@ func run() int {
 	flag.StringVar(&opts.databaseURL, "database-url", os.Getenv("KOTATSU_DATABASE_URL"), "PostgreSQL URL where the test may create databases")
 	flag.StringVar(&opts.tsPath, "ts", "backend/testdata/ts/test.ts", "TS file the fake tuner server streams")
 	flag.StringVar(&scenarios, "scenario",
-		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,lost-commit",
+		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,replaced-from-start,cancelled-after-start,lost-commit",
 		"comma-separated scenarios to run")
 	flag.StringVar(&opts.work, "work", "", "directory for the logs and the recordings (a temporary directory when empty)")
 	flag.Parse()
@@ -163,6 +168,10 @@ func scenarioOf(name string) (func(ctx context.Context, s *stack) error, bool) {
 		return vanishedProgram, true
 	case "replaced-program":
 		return replacedProgram, true
+	case "replaced-from-start":
+		return replacedFromStart, true
+	case "cancelled-after-start":
+		return cancelledAfterStart, true
 	case "lost-commit":
 		return lostCommit, true
 	default:
@@ -473,6 +482,14 @@ const (
 	// replacedEventID は、replaced-program で録画中に番組名を変える番組の eventId。
 	replacedEventID  = 40002
 	replacingEventID = 40001
+	// replacedFromStartEventID と replacingFromStartEventID は、replaced-from-start で、録る番組と、その開始から差し替える番組の eventId。
+	replacedFromStartEventID  = 40003
+	replacingFromStartEventID = 40004
+	// newsEventID、cancelledEventID、resumedEventID は、cancelled-after-start で、終わりの未定なニュース、ニュースの間に取り消す番組、
+	// ニュースの後に出し直す番組の eventId。
+	newsEventID      = 40005
+	cancelledEventID = 40006
+	resumedEventID   = 40007
 	// serviceIDBase は、Mirakurun のサービス ID を組み立てる基数 (networkId × 100000 + serviceId)。
 	serviceIDBase = 100_000
 )
@@ -538,6 +555,154 @@ func vanishedProgram(ctx context.Context, s *stack) error {
 	}
 
 	return s.checkLostRecording(ctx, rec, endAt)
+}
+
+// replacedFromStart は、番組の予約で録っている番組を、放送中に上流がその番組の開始から始まる別のイベントに差し替えても、
+// 予約のある番組を消さず、消えた時刻で終わらせ、録画が予定の終わりまで録って、番組を見失ったと記録することを確認する (設計書 3.3、#2910)。
+func replacedFromStart(ctx context.Context, s *stack) error {
+	serviceID, err := s.startRecordingStack(ctx)
+	if err != nil {
+		return err
+	}
+	network, service := int(serviceID/serviceIDBase), int(serviceID%serviceIDBase)
+	startAt := time.Now().Add(leadTime).Truncate(time.Second)
+	program := &faketuner.Program{
+		ID: faketuner.ProgramID(network, service, replacedFromStartEventID), EventID: replacedFromStartEventID, ServiceID: service, NetworkID: network,
+		StartAt: startAt.UnixMilli(), Duration: recordFor.Milliseconds(), IsFree: true,
+		Name: "E2E の開始から差し替えられる番組", Description: "", Extended: nil, Audios: nil, Video: nil, Series: nil,
+		RelatedItems: []*faketuner.RelatedItem{},
+	}
+	rec, err := s.recordProgram(ctx, serviceID, program)
+	if err != nil {
+		return err
+	}
+	if err := sleep(ctx, time.Until(startAt.Add(20*time.Second))); err != nil {
+		return err
+	}
+	// 上流が番組を同じ開始と終わりの別のイベントに差し替える。差し替えた番組が予定の開始を占める。
+	if err := s.fake.RemoveProgram(program.ID); err != nil {
+		return err
+	}
+	replacement := *program
+	replacement.ID = faketuner.ProgramID(network, service, replacingFromStartEventID)
+	replacement.EventID = replacingFromStartEventID
+	replacement.Name = "E2E の開始から差し替えた番組"
+	s.fake.AddProgram(&replacement)
+	endAt := startAt.Add(recordFor)
+	err = s.eventually(ctx, "the reserved program is ended, not deleted", stepTimeout, func(ctx context.Context) (bool, error) {
+		var programEnd time.Time
+		var vanished *time.Time
+		err := s.pool.QueryRow(ctx, "SELECT end_at, vanished_at FROM programs WHERE service_id = $1 AND event_id = $2",
+			serviceID, replacedFromStartEventID).Scan(&programEnd, &vanished)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, errors.New("the reserved program was deleted")
+		}
+		if err != nil {
+			return false, err
+		}
+
+		return vanished != nil && programEnd.Equal(*vanished) && programEnd.Before(endAt), nil
+	})
+	if err != nil {
+		return err
+	}
+	if err := s.waitForEnd(ctx, rec, []string{stateCompleted, stateCompletedWithErrors}, 1); err != nil {
+		return err
+	}
+
+	return s.checkLostRecording(ctx, rec, endAt)
+}
+
+// cancelledAfterStart は、終わりの未定なニュースを番組の予約で録っている間に、局がニュースの間の番組を取り消し、ニュースの後の番組を
+// 別のイベントで出し直したら、ニュースの終わりを出し直した番組の開始とし、予約と録画もそこで終え、取り消した番組を番組表から消すことを確認する
+// (設計書 3.3、4.6、#2910)。
+func cancelledAfterStart(ctx context.Context, s *stack) error {
+	serviceID, err := s.startRecordingStack(ctx)
+	if err != nil {
+		return err
+	}
+	network, service := int(serviceID/serviceIDBase), int(serviceID%serviceIDBase)
+	startAt := time.Now().Add(leadTime).Truncate(time.Second)
+	newProgram := func(eventID int, name string, startAt time.Time, duration time.Duration) *faketuner.Program {
+		return &faketuner.Program{
+			ID: faketuner.ProgramID(network, service, eventID), EventID: eventID, ServiceID: service, NetworkID: network,
+			StartAt: startAt.UnixMilli(), Duration: duration.Milliseconds(), IsFree: true,
+			Name: name, Description: "", Extended: nil, Audios: nil, Video: nil, Series: nil,
+			RelatedItems: []*faketuner.RelatedItem{},
+		}
+	}
+	// Mirakurun は、終了時刻が未定の番組の長さを 1 ミリ秒で返す。
+	news := newProgram(newsEventID, "E2E の臨時ニュース", startAt, time.Millisecond)
+	cancelled := newProgram(cancelledEventID, "E2E の取り消される番組", startAt.Add(20*time.Second), 20*time.Second)
+	s.fake.AddProgram(cancelled)
+	rec, err := s.recordProgram(ctx, serviceID, news)
+	if err != nil {
+		return err
+	}
+	// ニュースは 45 秒で終わり、局は番組表を組み直す。上流は、取り消した番組とニュースを消し、ニュースの後の番組を出し直す。
+	resumedAt := startAt.Add(45 * time.Second)
+	if err := sleep(ctx, time.Until(startAt.Add(50*time.Second))); err != nil {
+		return err
+	}
+	if err := s.fake.RemoveProgram(cancelled.ID); err != nil {
+		return err
+	}
+	if err := s.fake.RemoveProgram(news.ID); err != nil {
+		return err
+	}
+	s.fake.AddProgram(newProgram(resumedEventID, "E2E の出し直した番組", resumedAt, recordFor))
+	err = s.eventually(ctx, "the news ends when the resumed program starts", stepTimeout, func(ctx context.Context) (bool, error) {
+		var programEnd time.Time
+		var undecided bool
+		var vanished *time.Time
+		err := s.pool.QueryRow(ctx, "SELECT end_at, end_undecided, vanished_at FROM programs WHERE service_id = $1 AND event_id = $2",
+			serviceID, newsEventID).Scan(&programEnd, &undecided, &vanished)
+		if err != nil {
+			return false, err
+		}
+
+		return !undecided && vanished == nil && programEnd.Equal(resumedAt), nil
+	})
+	if err != nil {
+		return err
+	}
+	var n int
+	if err := s.pool.QueryRow(ctx, "SELECT count(*) FROM programs WHERE service_id = $1 AND event_id = $2", serviceID, cancelledEventID).Scan(&n); err != nil {
+		return err
+	}
+	if n != 0 {
+		return errors.New("the cancelled program is still in the guide")
+	}
+	err = s.eventually(ctx, "the reservation ends when the news ends", stepTimeout, func(ctx context.Context) (bool, error) {
+		var end time.Time
+		err := s.pool.QueryRow(ctx, "SELECT end_at FROM reservations WHERE id = $1", rec.reservationID).Scan(&end)
+
+		return end.Equal(resumedAt), err
+	})
+	if err != nil {
+		return err
+	}
+
+	return s.waitForEnd(ctx, rec, []string{stateCompleted, stateCompletedWithErrors}, 1)
+}
+
+// startRecordingStack は、マイグレーションを流し、neko と mikan を 1 つ立て、番組表を取り込んだ最初のサービスの ID を返す。
+func (s *stack) startRecordingStack(ctx context.Context) (int64, error) {
+	if err := s.migrate(ctx, s.opts.kotatsu); err != nil {
+		return 0, err
+	}
+	if _, err := s.start(ctx, s.opts.kotatsu, "neko"); err != nil {
+		return 0, err
+	}
+	mikan, err := s.start(ctx, s.opts.kotatsu, "mikan")
+	if err != nil {
+		return 0, err
+	}
+	if err := s.waitForAlive(ctx, mikan); err != nil {
+		return 0, err
+	}
+
+	return s.firstService(ctx)
 }
 
 // replacedProgram は、録画中に局が同じイベント ID のまま番組名を変えて別の番組に差し替えたら、録画は差し替わった番組を録り終え、

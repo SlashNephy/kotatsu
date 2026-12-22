@@ -139,12 +139,26 @@ WHERE service_id = @service_id AND event_id = @event_id AND start_at = @start_at
 -- 放送が始まった番組は、アーカイブに移すまで残す (設計書 3.3、3.4)。
 DELETE FROM programs WHERE service_id = @service_id AND event_id = @event_id AND start_at > @now;
 
+-- name: DeleteNotBroadcastPrograms :many
+-- 放送が始まった後に上流から消え、放送されなかったとみなした番組を消し、消した番組を返す (設計書 3.3、#2910)。
+-- 予約か録画のある番組は消さない。予約の追従、録画、イベントリレーの引き継ぎは番組の行を読むので、EndVanishedPrograms で終わらせる。
+DELETE FROM programs p
+USING (SELECT unnest(@service_ids::bigint[]) AS service_id, unnest(@event_ids::bigint[]) AS event_id) v
+WHERE p.service_id = v.service_id AND p.event_id = v.event_id AND p.start_at <= @now
+  AND NOT EXISTS (SELECT 1 FROM reservations r WHERE r.service_id = p.service_id AND r.event_id = p.event_id)
+  AND NOT EXISTS (
+    SELECT 1 FROM recordings rec
+    WHERE rec.service_id = p.service_id AND (rec.event_id = p.event_id OR rec.aired_event_id = p.event_id)
+  )
+RETURNING p.service_id, p.event_id;
+
 -- name: EndVanishedPrograms :batchexec
--- 放送中の番組を上流が消したら、消えたと分かった時刻 (@now) に終わったものとする (設計書 3.3)。
--- 上流は、終了時刻が未定の番組が終わったことを、終了時刻を決めずに番組表から消して表す (ARIB TR-B14、#2607)。
--- 終了時刻の決まった番組は、局が番組表を組み直したとき (別の番組への差し替えや、別の時刻への移動) に消す。その番組には消えた時刻 (vanished_at) を残し、予約の追従が予約の終わりを縮めないようにする。
+-- 放送中の番組を上流が消したら、終わったものとする (設計書 3.3)。
+-- 上流は、終了時刻が未定の番組が終わったことを、終了時刻を決めずに番組表から消して表す (ARIB TR-B14、#2607)。その番組の終わり (@end_at) は、上流の番組から推し量る (#2910)。
+-- 終了時刻の決まった番組は、局が番組表を組み直したとき (別の番組への差し替えや、別の時刻への移動) に消す。その番組は消えたと分かった時刻 (@now、@end_at と同じ) に終わらせ、
+-- 消えた時刻 (vanished_at) を残し、予約の追従が予約の終わりを縮めないようにする。
 -- 放送が終わった番組は、アーカイブへ移すまでそのまま残す。
-UPDATE programs SET end_at = @now, end_undecided = false, vanished_at = CASE WHEN end_undecided THEN NULL ELSE @now END, updated_at = @now
+UPDATE programs SET end_at = @end_at, end_undecided = false, vanished_at = CASE WHEN end_undecided THEN NULL ELSE @now END, updated_at = @now
 WHERE service_id = @service_id AND event_id = @event_id AND start_at <= @now AND (end_undecided OR end_at > @now);
 
 -- name: InsertEPGChange :exec

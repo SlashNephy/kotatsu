@@ -72,6 +72,51 @@ func (q *Queries) ArchivePrograms(ctx context.Context, arg ArchiveProgramsParams
 	return result.RowsAffected(), nil
 }
 
+const deleteNotBroadcastPrograms = `-- name: DeleteNotBroadcastPrograms :many
+DELETE FROM programs p
+USING (SELECT unnest($1::bigint[]) AS service_id, unnest($2::bigint[]) AS event_id) v
+WHERE p.service_id = v.service_id AND p.event_id = v.event_id AND p.start_at <= $3
+  AND NOT EXISTS (SELECT 1 FROM reservations r WHERE r.service_id = p.service_id AND r.event_id = p.event_id)
+  AND NOT EXISTS (
+    SELECT 1 FROM recordings rec
+    WHERE rec.service_id = p.service_id AND (rec.event_id = p.event_id OR rec.aired_event_id = p.event_id)
+  )
+RETURNING p.service_id, p.event_id
+`
+
+type DeleteNotBroadcastProgramsParams struct {
+	ServiceIds []int64
+	EventIds   []int64
+	Now        time.Time
+}
+
+type DeleteNotBroadcastProgramsRow struct {
+	ServiceID int64
+	EventID   int64
+}
+
+// 放送が始まった後に上流から消え、放送されなかったとみなした番組を消し、消した番組を返す (設計書 3.3、#2910)。
+// 予約か録画のある番組は消さない。予約の追従、録画、イベントリレーの引き継ぎは番組の行を読むので、EndVanishedPrograms で終わらせる。
+func (q *Queries) DeleteNotBroadcastPrograms(ctx context.Context, arg DeleteNotBroadcastProgramsParams) ([]DeleteNotBroadcastProgramsRow, error) {
+	rows, err := q.db.Query(ctx, deleteNotBroadcastPrograms, arg.ServiceIds, arg.EventIds, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeleteNotBroadcastProgramsRow{}
+	for rows.Next() {
+		var i DeleteNotBroadcastProgramsRow
+		if err := rows.Scan(&i.ServiceID, &i.EventID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const ensureChannelType = `-- name: EnsureChannelType :exec
 INSERT INTO channel_types (type, display_name, sort_order)
 SELECT $1, $2, COALESCE(

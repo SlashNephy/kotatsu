@@ -72,8 +72,8 @@ func (b *DeleteProgramsBatchResults) Close() error {
 }
 
 const endVanishedPrograms = `-- name: EndVanishedPrograms :batchexec
-UPDATE programs SET end_at = $1, end_undecided = false, vanished_at = CASE WHEN end_undecided THEN NULL ELSE $1 END, updated_at = $1
-WHERE service_id = $2 AND event_id = $3 AND start_at <= $1 AND (end_undecided OR end_at > $1)
+UPDATE programs SET end_at = $1, end_undecided = false, vanished_at = CASE WHEN end_undecided THEN NULL ELSE $2 END, updated_at = $2
+WHERE service_id = $3 AND event_id = $4 AND start_at <= $2 AND (end_undecided OR end_at > $2)
 `
 
 type EndVanishedProgramsBatchResults struct {
@@ -83,19 +83,22 @@ type EndVanishedProgramsBatchResults struct {
 }
 
 type EndVanishedProgramsParams struct {
+	EndAt     time.Time
 	Now       time.Time
 	ServiceID int64
 	EventID   int64
 }
 
-// 放送中の番組を上流が消したら、消えたと分かった時刻 (@now) に終わったものとする (設計書 3.3)。
-// 上流は、終了時刻が未定の番組が終わったことを、終了時刻を決めずに番組表から消して表す (ARIB TR-B14、#2607)。
-// 終了時刻の決まった番組は、局が番組表を組み直したとき (別の番組への差し替えや、別の時刻への移動) に消す。その番組には消えた時刻 (vanished_at) を残し、予約の追従が予約の終わりを縮めないようにする。
+// 放送中の番組を上流が消したら、終わったものとする (設計書 3.3)。
+// 上流は、終了時刻が未定の番組が終わったことを、終了時刻を決めずに番組表から消して表す (ARIB TR-B14、#2607)。その番組の終わり (@end_at) は、上流の番組から推し量る (#2910)。
+// 終了時刻の決まった番組は、局が番組表を組み直したとき (別の番組への差し替えや、別の時刻への移動) に消す。その番組は消えたと分かった時刻 (@now、@end_at と同じ) に終わらせ、
+// 消えた時刻 (vanished_at) を残し、予約の追従が予約の終わりを縮めないようにする。
 // 放送が終わった番組は、アーカイブへ移すまでそのまま残す。
 func (q *Queries) EndVanishedPrograms(ctx context.Context, arg []EndVanishedProgramsParams) *EndVanishedProgramsBatchResults {
 	batch := &pgx.Batch{}
 	for _, a := range arg {
 		vals := []interface{}{
+			a.EndAt,
 			a.Now,
 			a.ServiceID,
 			a.EventID,
