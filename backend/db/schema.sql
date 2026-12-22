@@ -2330,9 +2330,6 @@ CREATE TABLE drama_watchlist_entries (
   status text NOT NULL CHECK (status IN ('watching', 'wanna_watch', 'completed')),
   created_at timestamptz NOT NULL,
   updated_at timestamptz NOT NULL,
-  -- Simkl のウォッチリストから足したかどうか。Simkl で外したときに一緒に外すのは、これが true の作品だけ。
-  -- この値がないころに足した作品は、どちらで足したか分からないので、外さないよう false にする。
-  imported boolean NOT NULL DEFAULT false,
   PRIMARY KEY (user_id, tmdb_series_id)
 );
 CREATE INDEX drama_watchlist_entries_tmdb_series_id_idx ON drama_watchlist_entries (tmdb_series_id);

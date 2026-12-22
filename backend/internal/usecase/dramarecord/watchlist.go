@@ -362,13 +362,14 @@ func (s *Service) mergeRemovals(ctx context.Context, tx pgx.Tx, row *sqlc.DramaR
 }
 
 // releaseEntry は、取り込んだ状態 previous からコピーした見ている作品を、Simkl で状態が変わったか外したので、外す。
-// コピーした後に Kotatsu で状態を変えた作品と、Kotatsu で先に足していた作品は外さない。外した数を返す。
+// ウォッチリストは Simkl を正とするので、Kotatsu で先に足していた作品も、Simkl の状態をコピーした後は外す。
+// コピーした後に Kotatsu で状態を変えた作品と、まだコピーしていない作品は外さない。外した数を返す。
 func (s *Service) releaseEntry(ctx context.Context, q *sqlc.Queries, userID uuid.UUID, previous *sqlc.DramaWatchlistImport) (int, error) {
 	status := entryStatus(previous.Status)
 	if !previous.Applied || status == "" {
 		return 0, nil
 	}
-	n, err := q.DeleteImportedDramaWatchlistEntry(ctx, sqlc.DeleteImportedDramaWatchlistEntryParams{
+	n, err := q.DeleteDramaWatchlistEntryIfStatus(ctx, sqlc.DeleteDramaWatchlistEntryIfStatusParams{
 		UserID: userID, TmdbSeriesID: previous.TmdbSeriesID, Status: status,
 	})
 	if err != nil {
@@ -395,7 +396,7 @@ func (s *Service) applyWatchlist(ctx context.Context, tx pgx.Tx, userID uuid.UUI
 			if !item.Linked {
 				continue
 			}
-			if err := q.ImportDramaWatchlistEntry(ctx, sqlc.ImportDramaWatchlistEntryParams{
+			if err := q.UpsertDramaWatchlistEntry(ctx, sqlc.UpsertDramaWatchlistEntryParams{
 				UserID: userID, TmdbSeriesID: item.TmdbSeriesID, Status: status, Now: now,
 			}); err != nil {
 				return 0, fmt.Errorf("failed to save the drama watchlist: %w", err)

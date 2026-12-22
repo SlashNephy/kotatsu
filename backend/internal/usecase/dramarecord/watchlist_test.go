@@ -173,7 +173,7 @@ func TestImportWatchlist(t *testing.T) {
 			want: []string{seriesWatching},
 		},
 		{
-			name: "a work added in Kotatsu first is kept when Simkl finishes it after watching",
+			name: "a work added in Kotatsu first follows Simkl when it finishes after being watched",
 			steps: []func(t *testing.T, f *fixture){
 				func(t *testing.T, f *fixture) {
 					t.Helper()
@@ -184,10 +184,10 @@ func TestImportWatchlist(t *testing.T) {
 					f.setItems([]*simklItem{{SimklID: 1, TMDBID: series, Status: dramarecord.StatusCompleted}}, false)
 				},
 			},
-			want: []string{seriesWatching},
+			want: []string{},
 		},
 		{
-			name: "a work added in Kotatsu first is kept when it is removed from the Simkl watchlist",
+			name: "a work added in Kotatsu first is removed when it is removed from the Simkl watchlist",
 			steps: []func(t *testing.T, f *fixture){
 				func(t *testing.T, f *fixture) {
 					t.Helper()
@@ -198,8 +198,7 @@ func TestImportWatchlist(t *testing.T) {
 					f.setItems([]*simklItem{}, true)
 				},
 			},
-			// Simkl の状態はコピーするが、Kotatsu で足した作品のまま残す。
-			want: []string{seriesWatching},
+			want: []string{},
 		},
 	}
 	for _, tt := range tests {

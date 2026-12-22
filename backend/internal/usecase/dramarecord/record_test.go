@@ -221,9 +221,9 @@ func TestRecordedSeriesIsNotImported(t *testing.T) {
 	}
 }
 
-// TestRecordedSeriesIsKept は、Kotatsu で見ている作品にした作品を、見て記録した後に Simkl で見終えても、見ている作品から
-// 外さないことを確認する (設計書 3.9)。
-func TestRecordedSeriesIsKept(t *testing.T) {
+// TestRecordedSeriesFollowsSimkl は、Kotatsu で見ている作品にした作品でも、見て記録した後に Simkl で見終えたら、見ている作品から
+// 外すことを確認する (設計書 3.9。ウォッチリストは Simkl を正とする)。
+func TestRecordedSeriesFollowsSimkl(t *testing.T) {
 	t.Parallel()
 
 	f := newFixture(t)
@@ -234,5 +234,5 @@ func TestRecordedSeriesIsKept(t *testing.T) {
 	f.runRecords(t)
 	f.setItems([]*simklItem{{SimklID: 1, TMDBID: series, Status: dramarecord.StatusCompleted}}, false)
 	f.importOnce(t)
-	assert.Equal(t, []string{seriesWatching}, f.entries(t, f.alice.UserID))
+	assert.Empty(t, f.entries(t, f.alice.UserID))
 }

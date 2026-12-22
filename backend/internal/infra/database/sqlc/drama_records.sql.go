@@ -110,6 +110,25 @@ func (q *Queries) DeleteDramaRecordConnection(ctx context.Context, arg DeleteDra
 	return i, err
 }
 
+const deleteDramaWatchlistEntryIfStatus = `-- name: DeleteDramaWatchlistEntryIfStatus :execrows
+DELETE FROM drama_watchlist_entries WHERE user_id = $1 AND tmdb_series_id = $2 AND status = $3
+`
+
+type DeleteDramaWatchlistEntryIfStatusParams struct {
+	UserID       uuid.UUID
+	TmdbSeriesID int32
+	Status       string
+}
+
+// 見ている作品を、状態が status のままのときだけ外す。Simkl からコピーした後に、Kotatsu で状態を変えた作品は外さない。
+func (q *Queries) DeleteDramaWatchlistEntryIfStatus(ctx context.Context, arg DeleteDramaWatchlistEntryIfStatusParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteDramaWatchlistEntryIfStatus, arg.UserID, arg.TmdbSeriesID, arg.Status)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteDramaWatchlistImport = `-- name: DeleteDramaWatchlistImport :exec
 DELETE FROM drama_watchlist_imports WHERE user_id = $1 AND destination = $2 AND tmdb_series_id = $3
 `
@@ -131,27 +150,6 @@ DELETE FROM drama_record_authorizations WHERE expires_at <= $1
 
 func (q *Queries) DeleteExpiredDramaRecordAuthorizations(ctx context.Context, now time.Time) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteExpiredDramaRecordAuthorizations, now)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const deleteImportedDramaWatchlistEntry = `-- name: DeleteImportedDramaWatchlistEntry :execrows
-DELETE FROM drama_watchlist_entries
-WHERE user_id = $1 AND tmdb_series_id = $2 AND status = $3 AND imported
-`
-
-type DeleteImportedDramaWatchlistEntryParams struct {
-	UserID       uuid.UUID
-	TmdbSeriesID int32
-	Status       string
-}
-
-// Simkl から足した見ている作品を、状態が status のままのときだけ外す。Kotatsu で先に足していた作品と、
-// Simkl からコピーした後に Kotatsu で状態を変えた作品は外さない。
-func (q *Queries) DeleteImportedDramaWatchlistEntry(ctx context.Context, arg DeleteImportedDramaWatchlistEntryParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteImportedDramaWatchlistEntry, arg.UserID, arg.TmdbSeriesID, arg.Status)
 	if err != nil {
 		return 0, err
 	}
@@ -301,30 +299,6 @@ func (q *Queries) GetDramaWatchlistImport(ctx context.Context, arg GetDramaWatch
 		&i.UpdatedAt,
 	)
 	return i, err
-}
-
-const importDramaWatchlistEntry = `-- name: ImportDramaWatchlistEntry :exec
-INSERT INTO drama_watchlist_entries (user_id, tmdb_series_id, status, created_at, updated_at, imported)
-VALUES ($1, $2, $3, $4, $4, true)
-ON CONFLICT (user_id, tmdb_series_id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at
-`
-
-type ImportDramaWatchlistEntryParams struct {
-	UserID       uuid.UUID
-	TmdbSeriesID int32
-	Status       string
-	Now          time.Time
-}
-
-// Simkl のウォッチリストの作品を、見ている作品に足す。Kotatsu で先に足してあれば、状態だけを変え、Kotatsu で足した作品のまま残す。
-func (q *Queries) ImportDramaWatchlistEntry(ctx context.Context, arg ImportDramaWatchlistEntryParams) error {
-	_, err := q.db.Exec(ctx, importDramaWatchlistEntry,
-		arg.UserID,
-		arg.TmdbSeriesID,
-		arg.Status,
-		arg.Now,
-	)
-	return err
 }
 
 const insertDramaRecord = `-- name: InsertDramaRecord :execrows
