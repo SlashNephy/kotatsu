@@ -267,6 +267,7 @@ func (c *Client) Services(ctx context.Context) ([]*tunerserver.Service, error) {
 }
 
 // Programs は /api/programs を取得する。query が nil なら全件を取得する。
+// mirakc はクエリを無視してすべての番組を返すので、受け取った番組も query で絞り込む。
 func (c *Client) Programs(ctx context.Context, query *tunerserver.ProgramsQuery) ([]*tunerserver.Program, error) {
 	values := url.Values{}
 	if query != nil {
@@ -280,13 +281,26 @@ func (c *Client) Programs(ctx context.Context, query *tunerserver.ProgramsQuery)
 	// 全量の同期では数万件になるので、配列を 1 件ずつ読み、読んだそばから変換する (#2226)。
 	programs := []*tunerserver.Program{}
 	err := getJSONArray(ctx, c, "api/programs", values, func(p *program) {
-		programs = append(programs, p.toTunerServer())
+		if matchProgram(query, p) {
+			programs = append(programs, p.toTunerServer())
+		}
 	})
 	if err != nil {
 		return nil, err
 	}
 
 	return programs, nil
+}
+
+// matchProgram は、番組が query の条件に合うかどうかを返す。query が nil なら、どの番組も合う。
+func matchProgram(query *tunerserver.ProgramsQuery, p *program) bool {
+	if query == nil || p == nil {
+		return query == nil
+	}
+
+	return (query.NetworkID == 0 || query.NetworkID == p.NetworkID) &&
+		(query.ServiceID == 0 || query.ServiceID == p.ServiceID) &&
+		(query.EventID == 0 || query.EventID == p.EventID)
 }
 
 // OnAirPrograms は、mirakc の /api/onair を取得する (設計書 5.1)。

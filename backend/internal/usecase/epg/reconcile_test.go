@@ -3,6 +3,7 @@ package epg_test
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"testing"
@@ -540,6 +541,41 @@ func TestSyncReflectsOnAirPrograms(t *testing.T) {
 			assert.Equal(t, tt.wantOther, f.count(t, "SELECT count(*) FROM programs WHERE service_id = $1 AND event_id = 901", otherService))
 		})
 	}
+}
+
+// TestSyncServicesKeepsOnAirProgramsOfOtherServices は、上流が番組の絞り込みを無視してすべての番組を返しても (mirakc)、
+// SyncServices が、指定していないサービスの延長した番組を、番組表 (EIT[schedule]) の時刻に戻さないことを確認する (設計書 3.3)。
+func TestSyncServicesKeepsOnAirProgramsOfOtherServices(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, nil)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.URL.RawQuery = ""
+		f.fake.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	client, err := mirakurun.New(&mirakurun.Options{URL: server.URL})
+	require.NoError(t, err)
+
+	otherService := faketuner.ServiceItemID(grNetworkID+1, 0x0408)
+	extendedEnd := programStart(4).Add(15 * time.Minute)
+	upstream := &onAirUpstream{Client: client, onair: []*tunerserver.OnAirProgram{{
+		ServiceID: otherService,
+		Current: &tunerserver.Program{
+			ID: faketuner.ProgramID(grNetworkID+1, 0x0408, 3), EventID: 3, ServiceID: 0x0408, NetworkID: grNetworkID + 1,
+			StartAt: programStart(3).UnixMilli(), Duration: extendedEnd.Sub(programStart(3)).Milliseconds(), IsFree: true, Name: "延長した番組",
+		},
+		Next: nil,
+	}}}
+	reconciler := epg.NewReconciler(f.pool, upstream, clocktest.NewFake(testNow()), func(context.Context, pgx.Tx) error { return nil })
+	_, err = reconciler.SyncAll(t.Context())
+	require.NoError(t, err)
+
+	result, err := reconciler.SyncServices(t.Context(), []int64{serviceID()})
+	require.NoError(t, err)
+
+	assert.Equal(t, 0, result.ProgramsUpserted)
+	assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM programs WHERE service_id = $1 AND event_id = 3 AND end_at = $2", otherService, extendedEnd))
 }
 
 // extraServiceUpstream は、faketuner のサービスに、サービスを 1 つ足した上流。

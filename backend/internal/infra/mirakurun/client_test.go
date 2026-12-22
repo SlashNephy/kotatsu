@@ -177,6 +177,55 @@ func TestClientPrograms(t *testing.T) {
 	}
 }
 
+// mirakc の /api/programs はクエリを無視し、すべての番組を返す。
+func TestClientProgramsFiltersWhenTheServerIgnoresTheQuery(t *testing.T) {
+	t.Parallel()
+
+	all := []int64{
+		faketuner.ProgramID(0x7FE0, 0x0400, 1),
+		faketuner.ProgramID(0x7FE0, 0x0400, 2),
+		faketuner.ProgramID(0x7FE0, 0x0401, 1),
+		faketuner.ProgramID(0x7FE1, 0x0400, 1),
+	}
+	tests := []struct {
+		name  string
+		query *tunerserver.ProgramsQuery
+		want  []int64
+	}{
+		{name: "all", query: nil, want: all},
+		{name: "no condition", query: &tunerserver.ProgramsQuery{}, want: all},
+		{name: "one network", query: &tunerserver.ProgramsQuery{NetworkID: 0x7FE0}, want: all[:3]},
+		{name: "one service", query: &tunerserver.ProgramsQuery{NetworkID: 0x7FE0, ServiceID: 0x0400}, want: all[:2]},
+		{name: "one event", query: &tunerserver.ProgramsQuery{NetworkID: 0x7FE0, ServiceID: 0x0400, EventID: 2}, want: all[1:2]},
+		{name: "no match", query: &tunerserver.ProgramsQuery{NetworkID: 0x7FE0, ServiceID: 0x0402}, want: []int64{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `[
+					{"id": 327360102400001, "networkId": 32736, "serviceId": 1024, "eventId": 1},
+					{"id": 327360102400002, "networkId": 32736, "serviceId": 1024, "eventId": 2},
+					{"id": 327360102500001, "networkId": 32736, "serviceId": 1025, "eventId": 1},
+					{"id": 327370102400001, "networkId": 32737, "serviceId": 1024, "eventId": 1}
+				]`)
+			}))
+			t.Cleanup(server.Close)
+			client, err := mirakurun.New(&mirakurun.Options{URL: server.URL})
+			require.NoError(t, err)
+
+			programs, err := client.Programs(t.Context(), tt.query)
+			require.NoError(t, err)
+			got := make([]int64, 0, len(programs))
+			for _, p := range programs {
+				got = append(got, p.ID)
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func TestClientOpenServiceStream(t *testing.T) {
 	t.Parallel()
 
