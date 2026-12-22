@@ -15,14 +15,14 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/timeshift"
 )
 
-// plannedStart は、サービス service の予約の予定の開始を返す。
-func (e *env) plannedStart(t *testing.T, service int) (uuid.UUID, time.Time) {
+// plannedStart は、最初のサービス (grService(0)) の予約と、その予定の開始を返す。
+func (e *env) plannedStart(t *testing.T) (uuid.UUID, time.Time) {
 	t.Helper()
 
 	var reservationID uuid.UUID
 	var start time.Time
 	require.NoError(t, e.pool.QueryRow(t.Context(),
-		"SELECT id, coalesce(planned_start_at, start_at) FROM reservations WHERE service_id = $1", grService(service)).Scan(&reservationID, &start))
+		"SELECT id, coalesce(planned_start_at, start_at) FROM reservations WHERE service_id = $1", grService(0)).Scan(&reservationID, &start))
 
 	return reservationID, start
 }
@@ -62,7 +62,7 @@ func TestLeasesPreferPeerOfSameService(t *testing.T) {
 
 			e := newEnv(t)
 			e.reserve(t, 0)
-			reservationID, start := e.plannedStart(t, 0)
+			reservationID, start := e.plannedStart(t)
 			written := start.Add(-tt.startsIn).Add(-tt.elapsed)
 			peer, other := id.New(), id.New()
 			// peer のリースは、切れていなければ、ほかの mikan が取りに行く時刻より後まで続く。
@@ -126,7 +126,7 @@ func TestLeasesTimeshiftFollowsRecording(t *testing.T) {
 
 			e := newEnv(t)
 			e.reserve(t, 0)
-			reservationID, start := e.plannedStart(t, 0)
+			reservationID, start := e.plannedStart(t)
 			written := start.Add(-time.Minute)
 			require.NoError(t, e.q.InsertRecordingAssignment(t.Context(), sqlc.InsertRecordingAssignmentParams{
 				ID: id.New(), ReservationID: reservationID, Priority: 2, Now: written,
@@ -178,7 +178,7 @@ func TestLeasesHandoverIgnoresRenewals(t *testing.T) {
 
 	e := newEnv(t)
 	e.reserve(t, 0)
-	reservationID, start := e.plannedStart(t, 0)
+	reservationID, start := e.plannedStart(t)
 	marked := start.Add(-time.Minute)
 	require.NoError(t, e.q.InsertRecordingAssignment(t.Context(), sqlc.InsertRecordingAssignmentParams{
 		ID: id.New(), ReservationID: reservationID, Priority: 2, Now: marked,
@@ -221,7 +221,7 @@ func TestLeasesAcquireUnrecordableAtOnce(t *testing.T) {
 
 	e := newEnv(t)
 	e.reserve(t, 0)
-	reservationID, start := e.plannedStart(t, 0)
+	reservationID, start := e.plannedStart(t)
 	now := start.Add(-time.Minute)
 	require.NoError(t, e.q.InsertRecordingAssignment(t.Context(), sqlc.InsertRecordingAssignmentParams{
 		ID: id.New(), ReservationID: reservationID, Priority: 2, Now: now,
