@@ -215,8 +215,9 @@ function DisconnectionReason({ disconnection }: { disconnection: Disconnection }
     return <Text size="sm">{t('live.scrambled')}</Text>;
   }
   if (disconnection.stopped === 'signedOut') {
+    // 映像に重ねる通知は黒い地なので、リンクの色を使わず、周りの文字の色と下線で示す。
     return (
-      <Anchor component={Link} to="/login" size="sm">
+      <Anchor component={Link} to="/login" size="sm" c="inherit" underline="always">
         {t('guide.signedOut')}
       </Anchor>
     );
