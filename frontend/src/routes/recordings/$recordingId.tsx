@@ -35,6 +35,7 @@ import {
   Captions,
   Check,
   ChevronDown,
+  CircleStop,
   Download,
   EllipsisVertical,
   ExternalLink,
@@ -102,6 +103,7 @@ import { useSaveOffline } from '../../offline/SaveOffline';
 import { useOfflineRecordings, type SaveSource } from '../../offline/store';
 import { readableParams } from '../../futon/readableId';
 import { NextEpisodes } from '../../recordings/NextEpisodes';
+import { StopRecordingDialog } from '../../recordings/StopRecordingDialog';
 
 export const Route = createFileRoute('/recordings/$recordingId')({
   // URL には素の ID を出し、画面には GraphQL の ID を渡す (#1346)。
@@ -255,6 +257,7 @@ function Recording({ recordingId }: { recordingId: string }) {
             startAt
             endAt
             state
+            reservationId
             failureReason
             failureDetail
             protected
@@ -551,6 +554,8 @@ function Recording({ recordingId }: { recordingId: string }) {
   // editedTags は、編集中のタグ。編集していなければ null で、サーバーのタグをそのまま出す。
   const [editedTags, setEditedTags] = useState<string[] | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // stopping は、録画中の録画を中止する確認を出しているかどうか。
+  const [stopping, setStopping] = useState(false);
   const [unwatching, setUnwatching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useDocumentTitle([node?.__typename === 'Recording' ? toHalfWidth(node.name) : null]);
@@ -776,6 +781,16 @@ function Recording({ recordingId }: { recordingId: string }) {
                 saveSource={saveSource}
                 videoFormat={recording.videoFormat}
               />
+              {/* 録画中は、ここまでに録れた分を残して止められる。予約のない録画 (タイムシフトからの昇格など) には出さない。 */}
+              {canEdit && recording.state === 'RECORDING' && recording.reservationId != null && (
+                <Button
+                  variant="default"
+                  leftSection={<CircleStop size={16} aria-hidden />}
+                  onClick={() => setStopping(true)}
+                >
+                  {t('recordings.stop.title')}
+                </Button>
+              )}
               {/* 作り直しや解析のような、たまにしか使わない操作は、「再生」の右の三点のメニューにまとめる。 */}
               {canEdit && recording.state !== 'RECORDING' && (
                 <Menu position="bottom-end" withinPortal>
@@ -1075,6 +1090,11 @@ function Recording({ recordingId }: { recordingId: string }) {
               {recording.replacedProgramName != null && (
                 <Text size="sm" c="amber">
                   {t('recordings.replacedProgram', { name: recording.replacedProgramName })}
+                </Text>
+              )}
+              {recording.state === 'STOPPED' && (
+                <Text size="sm" c="dimmed">
+                  {t('recordings.stop.stopped')}
                 </Text>
               )}
               {/* 失敗の理由とスクランブルの警告は、品質と同じく録画の結果なので、品質のカードの末尾に出す。 */}
@@ -1380,6 +1400,15 @@ function Recording({ recordingId }: { recordingId: string }) {
             </Group>
           </Stack>
         </Modal>
+      )}
+      {stopping && recording.reservationId != null && (
+        <StopRecordingDialog
+          reservationId={recording.reservationId}
+          byRule={recording.ruleName != null}
+          name={recording.name}
+          onClose={() => setStopping(false)}
+          onStopped={() => setStopping(false)}
+        />
       )}
       {deleting && (
         <Modal opened onClose={() => setDeleting(false)} title={t('recordings.deleteTitle')}>

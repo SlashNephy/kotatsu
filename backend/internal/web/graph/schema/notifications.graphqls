@@ -6,6 +6,8 @@ enum NotificationKind {
   RECORDING_STARTED
   "録画の完了"
   RECORDING_COMPLETED
+  "録画の中止。Webhook でだけ送り、ユーザーには届けない。"
+  RECORDING_STOPPED
   "録画の失敗"
   RECORDING_FAILED
   "新たな競合の発生"

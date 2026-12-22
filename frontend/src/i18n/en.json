@@ -92,6 +92,7 @@
     "kind": {
       "RECORDING_STARTED": "Recording started",
       "RECORDING_COMPLETED": "Recording completed",
+      "RECORDING_STOPPED": "Recording stopped",
       "RECORDING_FAILED": "Recording failed",
       "RESERVATION_CONFLICT": "Reservation conflict",
       "STORAGE_LOW": "Low storage space",
@@ -1559,9 +1560,18 @@
       "COMPLETED": "Completed",
       "COMPLETED_WITH_ERRORS": "With drops",
       "PARTIAL": "Partial",
+      "STOPPED": "Stopped",
       "FAILED": "Failed"
     },
     "notFound": "Recording not found",
+    "stop": {
+      "title": "Stop recording",
+      "description": "Recording stops now. What has been recorded so far is kept.",
+      "ruleDescription": "Recording stops now. What has been recorded so far is kept, and so is the rule.",
+      "confirm": "Stop",
+      "error": "Could not stop the recording. Please try again later",
+      "stopped": "This recording was stopped partway"
+    },
     "failure": {
       "TUNER_UNAVAILABLE": "Could not acquire a tuner",
       "TUNER_SERVER_UNREACHABLE": "Could not connect to the tuner server",

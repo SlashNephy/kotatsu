@@ -454,7 +454,7 @@ func recordingModel(row *domain.Recording) (*model.Recording, error) {
 		return nil, fmt.Errorf("failed to decode the recording extended: %w", err)
 	}
 	recording := &model.Recording{
-		ID: GlobalID(recordingType, row.ID.String()), EventID: nil, Name: row.Name, Description: row.Description, Extended: extended,
+		ID: GlobalID(recordingType, row.ID.String()), ReservationID: nil, EventID: nil, Name: row.Name, Description: row.Description, Extended: extended,
 		StartAt: row.StartAt, EndAt: row.EndAt, State: row.State, FailureReason: row.FailureReason,
 		Protected: row.Protected, Drops: row.Drops, Errors: row.Errors, Scrambled: row.Scrambled, Gaps: orEmpty(gaps),
 		ScrambleWarning: row.ScrambleWarning, ScrambledRatio: row.ScrambledRatio,
@@ -475,6 +475,9 @@ func recordingModel(row *domain.Recording) (*model.Recording, error) {
 	}
 	if row.EventID != nil {
 		recording.EventID = new(int(*row.EventID))
+	}
+	if row.ReservationID != nil {
+		recording.ReservationID = new(GlobalID(reservationType, row.ReservationID.String()))
 	}
 
 	return recording, nil

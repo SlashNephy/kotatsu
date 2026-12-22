@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<78181649807308abe489b6b10aab0609>>
+ * @generated SignedSource<<5b12bce5f9260281f1b7480649f500e4>>
  * @lightSyntaxTransform
  */
 
@@ -9,7 +9,7 @@
 
 import { ReaderFragment } from 'relay-runtime';
 export type AssignmentState = "CONFLICT" | "OK" | "PARTIAL" | "PENDING" | "%future added value";
-export type RecordingState = "COMPLETED" | "COMPLETED_WITH_ERRORS" | "FAILED" | "PARTIAL" | "RECORDING" | "%future added value";
+export type RecordingState = "COMPLETED" | "COMPLETED_WITH_ERRORS" | "FAILED" | "PARTIAL" | "RECORDING" | "STOPPED" | "%future added value";
 import { FragmentRefs } from "relay-runtime";
 export type SiteSearchResults_search$data = {
   readonly programs: {

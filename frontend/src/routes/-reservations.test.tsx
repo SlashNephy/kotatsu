@@ -42,6 +42,48 @@ describe('予約の一覧', () => {
     expect(screen.queryByText(/^同じ回を.+で録画済みなので録画しない$/)).toBeNull();
   });
 
+  test('録画中の予約のメニューには、無効と削除の代わりに中止を出し、確認してから中止する', async () => {
+    const now = Date.now();
+    const executor = createExecutor(createRootValue(createEventHub(), now));
+    await executor.execute(
+      'mutation ($input: TimeReservationInput!) { createTimeReservation(input: $input) { id } }',
+      {
+        input: {
+          service: 'Service:1024',
+          name: '録画中の検証',
+          startAt: new Date(now - 10 * 60_000).toISOString(),
+          endAt: new Date(now + 50 * 60_000).toISOString(),
+        },
+      },
+    );
+    const environment = new Environment({
+      network: Network.create(
+        async (request, variables) =>
+          (await executor.execute(documentText(request), variables)) as GraphQLResponse,
+      ),
+      store: new Store(new RecordSource()),
+    });
+    await renderRoute(Route, '/reservations', '/reservations', environment);
+    const row = (await screen.findByText('録画中の検証')).closest<HTMLElement>('[data-state]')!;
+    const actions = within(row).getByRole('button', { name: '予約の操作' });
+
+    fireEvent.click(actions);
+    const stop = await screen.findByRole('menuitem', { name: '録画を中止' });
+    expect(screen.queryByRole('menuitem', { name: '無効にする' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: '削除' })).toBeNull();
+    fireEvent.click(stop);
+
+    const dialog = await screen.findByRole('dialog', { name: '録画を中止' });
+    expect(within(dialog).getByText(/ここまでに録れた分は残ります/)).toBeDefined();
+    // 確認するまでは、録画中のままにする。
+    expect(within(row).getByText('録画中')).toBeDefined();
+    fireEvent.click(within(dialog).getByRole('button', { name: '中止する' }));
+
+    // 手動の予約は消えるので、一覧からも消す。
+    await waitFor(() => expect(screen.queryByText('録画中の検証')).toBeNull());
+    expect(screen.queryByRole('dialog', { name: '録画を中止' })).toBeNull();
+  });
+
   test('行を個別に無効にした後に、まとめて有効にすると、その行も有効の表示になる (#1425)', async () => {
     await renderRoute(Route, '/reservations', '/reservations', createDemoEnvironment());
     const actions = await screen.findAllByRole('button', { name: '予約の操作' });

@@ -297,7 +297,7 @@ SELECT m.tmdb_series_id::integer AS tmdb_series_id, m.season_number::integer AS 
   m.episode_number::integer AS episode_number, r.id AS recording_id
 FROM recording_drama_matches m
 JOIN recordings r ON r.id = m.recording_id
-WHERE m.tmdb_series_id = ANY($1::integer[]) AND m.episode_number IS NOT NULL AND r.state <> 'failed'
+WHERE m.tmdb_series_id = ANY($1::integer[]) AND m.episode_number IS NOT NULL AND r.state NOT IN ('stopped', 'failed')
 ORDER BY m.tmdb_series_id, m.season_number, m.episode_number, r.recorded_from DESC, r.id
 `
 
@@ -308,7 +308,7 @@ type ListDramaLibraryRecordingsRow struct {
 	RecordingID   uuid.UUID
 }
 
-// 視聴管理の画面 (#1652) の、作品の話に結びついた録画を返す。話のない録画と、録れなかった録画は返さない。
+// 視聴管理の画面 (#1652) の、作品の話に結びついた録画を返す。話のない録画と、録れなかった録画、中止した録画は返さない。
 // 同じ話の録画は、新しく録ったものを先に並べる。
 func (q *Queries) ListDramaLibraryRecordings(ctx context.Context, tmdbSeriesIds []int32) ([]ListDramaLibraryRecordingsRow, error) {
 	rows, err := q.db.Query(ctx, listDramaLibraryRecordings, tmdbSeriesIds)

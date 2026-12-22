@@ -333,6 +333,14 @@ func TestEnqueuer(t *testing.T) {
 			payload: map[string]any{joinKey: true, filesKey: twoFiles}, want: []string{kindSettle},
 		},
 		{
+			name: "中止した録画は、完了した録画と同じくつなぐ", kind: domain.NotificationKindRecordingStopped,
+			payload: map[string]any{joinKey: true, filesKey: twoFiles}, want: []string{kindRecordingJoin},
+		},
+		{
+			name: "何も録れないうちに中止した録画では、画像を作らない", kind: domain.NotificationKindRecordingStopped,
+			payload: map[string]any{joinKey: true, filesKey: []map[string]string{}}, want: []string{kindSettle},
+		},
+		{
 			name: "ほかの通知では、何もしない", kind: domain.NotificationKindRecordingStarted,
 			payload: map[string]any{joinKey: true, filesKey: twoFiles}, want: []string{},
 		},

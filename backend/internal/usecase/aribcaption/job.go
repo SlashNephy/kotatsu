@@ -109,7 +109,7 @@ func NewEnqueuer(inserter Inserter) *Enqueuer {
 }
 
 func (e *Enqueuer) OnEvent(ctx context.Context, tx pgx.Tx, event *notification.Event) error {
-	if event.Kind != domain.NotificationKindRecordingCompleted {
+	if !event.RecordingKept() {
 		return nil
 	}
 	recordingID, ok := recordingIDOf(event.Payload)

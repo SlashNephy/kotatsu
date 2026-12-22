@@ -90,6 +90,7 @@
     "kind": {
       "RECORDING_STARTED": "録画を始めた",
       "RECORDING_COMPLETED": "録画が終わった",
+      "RECORDING_STOPPED": "録画を中止した",
       "RECORDING_FAILED": "録画に失敗した",
       "RESERVATION_CONFLICT": "予約が競合した",
       "STORAGE_LOW": "保存先の空き容量が足りない",
@@ -1511,7 +1512,16 @@
       "COMPLETED": "完了",
       "COMPLETED_WITH_ERRORS": "ドロップあり",
       "PARTIAL": "一部のみ",
+      "STOPPED": "中止",
       "FAILED": "失敗"
+    },
+    "stop": {
+      "title": "録画を中止",
+      "description": "録画をここで止めます。ここまでに録れた分は残ります。",
+      "ruleDescription": "録画をここで止めます。ここまでに録れた分は残ります。ルールも残ります。",
+      "confirm": "中止する",
+      "error": "中止できませんでした。時間をおいてやり直してください",
+      "stopped": "途中で中止した録画です"
     },
     "notFound": "録画が見つかりませんでした",
     "failure": {

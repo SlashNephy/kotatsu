@@ -110,7 +110,7 @@ func NewEnqueuer(inserter Inserter) *Enqueuer {
 // 変換するかどうかは、録画を終えるときに、全体の既定値に、ルールと予約の上書きを重ねて求めてある。
 // 画質のないイベント (足す前のバージョンの mikan が出したもの) は、既定に合わせて変換しない。出すフレームレートのないイベントは、既定値で出す。
 func (e *Enqueuer) OnEvent(ctx context.Context, tx pgx.Tx, event *notification.Event) error {
-	if event.Kind != domain.NotificationKindRecordingCompleted {
+	if !event.RecordingKept() {
 		return nil
 	}
 	preset, _ := event.Payload[presetKey].(string)

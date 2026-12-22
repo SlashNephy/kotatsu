@@ -114,7 +114,7 @@ GROUP BY e.syobocal_tid, p.service_id, p.event_id, p.start_at, so.rank
 ORDER BY p.start_at, so.rank NULLS LAST, p.service_id, e.syobocal_tid;
 
 -- name: ListAnimeLibraryRecordings :many
--- 視聴管理の画面 (#1231) の、TID に結びついた話の録画を返す。話数のない録画と、録れなかった録画は返さない。
+-- 視聴管理の画面 (#1231) の、TID に結びついた話の録画を返す。話数のない録画と、録れなかった録画、中止した録画は返さない。
 -- 同じ話の録画はサービスの並び順で並べ、同じサービスの中では新しく録ったものを先に並べる。
 SELECT e.syobocal_tid::integer AS syobocal_tid, e.count_start::double precision AS count_start,
   e.count_end::double precision AS count_end, e.subtitle, r.id AS recording_id
@@ -126,7 +126,7 @@ LEFT JOIN (
     row_number() OVER (ORDER BY ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_id NULLS LAST, s.id) AS rank
   FROM services s JOIN channel_types ct ON ct.type = s.channel_type
 ) so ON so.service_id = r.service_id
-WHERE e.syobocal_tid = ANY(@syobocal_tids::integer[]) AND e.count_start IS NOT NULL AND e.count_end IS NOT NULL AND r.state <> 'failed'
+WHERE e.syobocal_tid = ANY(@syobocal_tids::integer[]) AND e.count_start IS NOT NULL AND e.count_end IS NOT NULL AND r.state NOT IN ('stopped', 'failed')
 ORDER BY e.syobocal_tid, e.count_start, e.count_end, so.rank NULLS LAST, r.service_id, r.recorded_from DESC, r.id;
 
 -- name: ListAnimeLibraryRecentBroadcasts :many
