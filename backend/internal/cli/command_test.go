@@ -201,6 +201,32 @@ func TestRoleLogsDisplayNameUntilCanceled(t *testing.T) {
 	assert.NotContains(t, buf.String(), "hunter2")
 }
 
+// TestRegistryLogsDisplayNames は、登録簿に載せる処理のログに、役割名を併記したロールの名前を残すことを確認する (設計書 0.4)。
+func TestRegistryLogsDisplayNames(t *testing.T) {
+	t.Parallel()
+
+	errRegistry := errors.New("the registry failed")
+	var (
+		mu  sync.Mutex
+		buf bytes.Buffer
+	)
+	opts := testOptions(slog.New(slog.NewJSONHandler(&lockedWriter{mu: &mu, w: &buf}, nil)), cli.DefaultRoles(), validEnv)
+	opts.RunRegistry = func(ctx context.Context, logger *slog.Logger, _ *cli.Deps, roles []string, _ string) error {
+		assert.Equal(t, []string{"mikan"}, roles)
+		logger.InfoContext(ctx, "registered")
+
+		return errRegistry
+	}
+	cmd := cli.NewCommand(opts)
+	// DB を使わないロールで確認する。
+	cmd.SetArgs([]string{"recorder"})
+
+	require.ErrorIs(t, cmd.ExecuteContext(t.Context()), errRegistry)
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Contains(t, buf.String(), `"roles":["mikan (recorder)"]`)
+}
+
 func TestUnknownSubcommandFails(t *testing.T) {
 	t.Parallel()
 
