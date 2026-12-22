@@ -132,6 +132,7 @@ DELETE FROM timeshift_assignments WHERE service_id = @service_id;
 -- @deferred_after より後に書いたものを取らずに待つ。録画を取った mikan が取り、同じ mikan が 1 本のストリームを分け合うためである
 -- (設計書 5.7、#2664)。引き継ぎでは、録画が先に移り、タイムシフトが後を追う。録っている途中で手放した割り振りと、落ちた mikan の
 -- 割り振りは、待つ間に録れない時間ができるので、待たずに取る。リースの切れた録画の割り振りは、落ちた mikan のものなので、待たない。
+-- 世代番号は取るたびに進むので、0 なら、まだ誰も取っていない。
 WITH target AS (
   SELECT a.id, a.state AS previous_state, a.lease_expires_at AS previous_lease_expires_at FROM timeshift_assignments a
   WHERE ((a.state IN ('waiting', 'recording') AND (a.holder IS NULL OR a.lease_expires_at <= @now::timestamptz))
@@ -139,7 +140,7 @@ WITH target AS (
     -- 自分が録っている割り振りは取らない。DB が止まっていた間にリースの期限が切れても、取得し直すと世代番号が進み、録画が止まる (#1073)。
     AND NOT (a.id = ANY(@active::uuid[]))
     AND (
-      NOT ((a.state = 'waiting' AND a.holder IS NULL) OR a.state = 'handover')
+      NOT ((a.state = 'waiting' AND a.holder IS NULL AND a.generation = 0) OR a.state = 'handover')
       OR a.updated_at <= @deferred_after::timestamptz
       OR EXISTS (
         SELECT 1 FROM recording_assignments r JOIN reservations res ON res.id = r.reservation_id

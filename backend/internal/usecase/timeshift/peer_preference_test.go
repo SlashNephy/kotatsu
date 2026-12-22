@@ -213,3 +213,34 @@ func TestLeasesHandoverIgnoresRenewals(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, ok, "another mikan should acquire the timeshift after the wait")
 }
+
+// TestLeasesAcquireUnrecordableAtOnce は、録画している mikan がチャンクを作れずに手放したタイムシフトの割り振りを、ほかの mikan が
+// 待たずに取ることを確認する (設計書 5.7)。手放した割り振りは、まだ誰も取っていない割り振りと違って、録画している mikan に任せない。
+func TestLeasesAcquireUnrecordableAtOnce(t *testing.T) {
+	t.Parallel()
+
+	e := newEnv(t)
+	e.reserve(t, 0)
+	reservationID, start := e.plannedStart(t, 0)
+	now := start.Add(-time.Minute)
+	require.NoError(t, e.q.InsertRecordingAssignment(t.Context(), sqlc.InsertRecordingAssignmentParams{
+		ID: id.New(), ReservationID: reservationID, Priority: 2, Now: now,
+	}))
+	recordingLeases, timeshiftLeases := recording.NewRecordingLeases(e.pool), timeshift.NewLeases(e.pool)
+	peer, other := id.New(), id.New()
+	_, ok, err := recordingLeases.Acquire(t.Context(), peer, now, now.Add(time.Hour), []uuid.UUID{})
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.NoError(t, e.q.InsertTimeshiftAssignment(t.Context(), sqlc.InsertTimeshiftAssignmentParams{
+		ID: id.New(), ServiceID: grService(0), Priority: timeshift.Priority, Now: now,
+	}))
+	shift, ok, err := timeshiftLeases.Acquire(t.Context(), peer, now, now.Add(10*time.Second), []uuid.UUID{})
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	require.NoError(t, timeshiftLeases.ReleaseUnrecordable(t.Context(), now, shift, peer))
+
+	_, ok, err = timeshiftLeases.Acquire(t.Context(), other, now, now.Add(10*time.Second), []uuid.UUID{})
+	require.NoError(t, err)
+	assert.True(t, ok, "another mikan should acquire the released timeshift at once")
+}
