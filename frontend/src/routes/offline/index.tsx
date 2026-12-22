@@ -105,7 +105,7 @@ function OfflinePage() {
                       />
                     )}
                   >
-                    {t('recordings.play')}
+                    {t('offline.playSaved')}
                   </Button>
                   <Button
                     variant="default"
