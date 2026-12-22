@@ -360,6 +360,11 @@
         "hachiware": "Tuxedo"
       }
     },
+    "seasonalEffects": {
+      "title": "Seasonal effects",
+      "label": "Show seasonal effects",
+      "help": "In winter, snow falls and piles up on the screen. Saved on this device only. Not shown on devices set to reduce motion or on the playback screen."
+    },
     "pages": {
       "player": {
         "title": "Player",
@@ -369,9 +374,9 @@
         "title": "Guide",
         "summary": "Change the guide's density and genre colors"
       },
-      "icon": {
-        "title": "Icon",
-        "summary": "Choose the cat shown in the header logo"
+      "appearance": {
+        "title": "Appearance",
+        "summary": "Change how the app looks"
       },
       "security": {
         "title": "Security",

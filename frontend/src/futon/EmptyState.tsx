@@ -13,7 +13,8 @@ type Props = {
 // EmptyState は、一覧が空のときに出す表示。見出しと手がかりの 2 行にし、何の一覧かが分かるアイコンを添える。
 export function EmptyState({ icon: Icon, title, hint }: Props) {
   return (
-    <Alert color="gray" icon={<Icon size={20} aria-hidden />} title={title}>
+    // 冬の雪 (SeasonalOverlay) を、枠の上に積もらせる。
+    <Alert color="gray" icon={<Icon size={20} aria-hidden />} title={title} data-snow-ledge>
       {hint !== undefined && (
         <Text size="sm" c="dimmed">
           {hint}

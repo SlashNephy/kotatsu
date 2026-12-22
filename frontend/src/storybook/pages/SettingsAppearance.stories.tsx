@@ -4,11 +4,11 @@ import { userEvent } from 'storybook/test';
 import { withStorage } from '../conditions';
 import { holdAll, PageStory } from '../PageStory';
 
-// アイコンの設定 (/settings/icon) の画面 (#2056)。既定のアイコン、この端末で選んだアイコン、選んで保存を通知したときを並べる。
+// 外観の設定 (/settings/appearance) の画面 (#2056)。既定のアイコン、この端末で選んだアイコン、選んで保存を通知したときを並べる。
 const meta = {
-  title: 'ページ/設定/アイコン',
+  title: 'ページ/設定/外観',
   component: PageStory,
-  args: { url: '/settings/icon' },
+  args: { url: '/settings/appearance' },
   parameters: { layout: 'fullscreen' },
 } satisfies Meta<typeof PageStory>;
 
