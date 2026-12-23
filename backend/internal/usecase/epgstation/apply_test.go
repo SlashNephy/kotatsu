@@ -236,7 +236,7 @@ func TestApplyRules(t *testing.T) {
 					{Weekdays: []int{1, 2, 3, 4, 5}, StartMinute: 1200, DurationMinutes: 180},
 					{Weekdays: []int{0, 6}, StartMinute: 0, DurationMinutes: 1440},
 				}
-				r.Memo = "EPGStation のルール #1 から取り込みました。\n取り込めなかった項目: 曜日のない時刻の条件"
+				r.Memo = "EPGStation のルール #1 からインポートしました。\nインポートできなかった項目: 曜日のない時刻の条件"
 			},
 		},
 		{
@@ -247,7 +247,7 @@ func TestApplyRules(t *testing.T) {
 			},
 			want: func(r *importedRule) {
 				r.Conditions.TimeRanges = []*match.TimeRange{{Weekdays: []int{0}, StartMinute: 1290, DurationMinutes: 30}}
-				r.Memo = "EPGStation のルール #1 から取り込みました。\n取り込めなかった項目: 時刻指定 (番組の時刻の条件として取り込んだ)"
+				r.Memo = "EPGStation のルール #1 からインポートしました。\nインポートできなかった項目: 時刻指定 (番組の時刻の条件としてインポートした)"
 			},
 		},
 		{
@@ -260,7 +260,7 @@ func TestApplyRules(t *testing.T) {
 			},
 			want: func(r *importedRule) {
 				r.ValidFrom, r.ValidUntil = new(start), new(start.AddDate(0, 2, 0))
-				r.Memo = "EPGStation のルール #1 から取り込みました。\n取り込めなかった項目: 複数の期間 (最初から最後までの 1 つの期間にまとめた)"
+				r.Memo = "EPGStation のルール #1 からインポートしました。\nインポートできなかった項目: 複数の期間 (最初から最後までの 1 つの期間にまとめた)"
 			},
 		},
 		{
@@ -315,7 +315,7 @@ func TestApplyRules(t *testing.T) {
 				r.AllowEndLack = true
 			},
 			want: func(r *importedRule) {
-				r.Memo = "EPGStation のルール #1 から取り込みました。\n取り込めなかった項目: 保存先 anime (プールを対応付けていない)、" +
+				r.Memo = "EPGStation のルール #1 からインポートしました。\nインポートできなかった項目: 保存先 anime (プールを対応付けていない)、" +
 					"録画に付けるタグ、保存先のサブディレクトリ こたつ、ファイル名の形式 %TITLE%"
 			},
 		},
@@ -337,7 +337,7 @@ func TestApplyRules(t *testing.T) {
 			created, err := rule.NewRules(f.clock, audit.NewRecorder(f.clock)).Get(t.Context(), f.pool, f.targetOf(t, epgstation.KindRule, 1))
 			require.NoError(t, err)
 			want := &importedRule{
-				Name: "EPGStation #1", Memo: "EPGStation のルール #1 から取り込みました。", Enabled: true,
+				Name: "EPGStation #1", Memo: "EPGStation のルール #1 からインポートしました。", Enabled: true,
 				Conditions: baseConditions(), Overrides: noOverrides(),
 				ValidFrom: nil, ValidUntil: nil, AvoidDuplicates: false, DuplicateWindowDays: nil,
 			}
