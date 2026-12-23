@@ -382,7 +382,7 @@ jobs:
       # 生成物や未生成のマイグレーションがあれば、新しいファイルも含めて差分として検出する。
       - run: git add -N . && git diff --exit-code
 
-  # フロントエンド (設計書 10.1)。整形、lint、型検査、Vitest、Storybook のビルド、E2E テストを行う。
+  # フロントエンド (設計書 10.1)。整形、lint、型検査、Vitest、Storybook のビルドと表示の検査、E2E テストを行う。
   # ルーティングと Relay の定義はビルドで生成するので、コミットしたものと食い違っていないかも確認する。
   web:
     needs: changes
@@ -407,7 +407,6 @@ jobs:
           name: frontend-coverage
           path: frontend/coverage/
           retention-days: 7
-      - run: mise run //frontend:storybook
       - run: mise run //frontend:build
       # デモ (#832) も、スキーマや画面の変更でビルドが通らなくなっていないかを確認する。
       - run: mise run //frontend:demo
@@ -415,6 +414,8 @@ jobs:
       # Playwright のブラウザは、frontend/package.json で固定した @playwright/test のバージョンに合わせて入れる。
       - run: pnpm exec playwright install --with-deps chromium
         working-directory: frontend
+      # Storybook をビルドし、長い文字列でも部品がはみ出さず重ならないことを検査する (#2967)。
+      - run: mise run //frontend:storybook:layout
       - run: mise run //frontend:e2e
 
   # モックのチューナーサーバーと Kotatsu を立てて、主な流れを E2E で確認する (#508、docs/testing.md)。

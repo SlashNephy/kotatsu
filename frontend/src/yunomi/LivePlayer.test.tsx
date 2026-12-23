@@ -88,10 +88,15 @@ vi.mock('./ProgramOverlay', () => ({
 const signedOut = 'ログインしていません。ログインしてから開いてください';
 const streamEnded = 'チューナーサーバーとの接続が切れました';
 
+// openedAt は、ライブ視聴の画面を開く時刻。デモの録画が始まる時刻の前後 3 分に開くと、録画にチューナーを使われて切れたとみなし、
+// 理由の文が変わる。流す時刻で結果が変わらないよう、録画の途中の時刻に固定する。
+const openedAt = Date.parse('2026-12-23T18:15:00+09:00');
+
 // openLive は、ライブ視聴の画面を開く。failure を入れると、視聴が切れた理由の読み込みを、そのエラーで失敗させる。
 // failed は失敗させた回数。
 async function openLive() {
   const recordings: { failure: Error | null; failed: number } = { failure: null, failed: 0 };
+  vi.useFakeTimers({ now: openedAt, toFake: ['Date'] });
   const demo = createDemoEnvironment();
   const environment = createTestEnvironment((request, variables) => {
     if (recordings.failure !== null && request.name === 'ServiceIdRecordingsQuery') {
@@ -108,8 +113,8 @@ async function openLive() {
   });
   await renderRoute(Route, '/play/live/$serviceId', '/play/live/Service:1024', environment);
   await screen.findByRole('button', { name: '読んでいる' });
-  // つなぎ直すまでの秒を早送りする。画面を開き終えるまでは、本物の時計で待つ。
-  vi.useFakeTimers({ shouldAdvanceTime: true });
+  // つなぎ直すまでの秒を早送りする。画面を開き終えるまでは、本物のタイマーで待つ。
+  vi.useFakeTimers({ now: openedAt, shouldAdvanceTime: true });
 
   return recordings;
 }
