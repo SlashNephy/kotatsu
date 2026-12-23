@@ -196,6 +196,18 @@ mod wasm {
             let excess = v128_and(v128_and(up, v128_xor(first, second)), u8x16_splat(1));
             Self(u8x16_sub(u8x16_avgr(first, second), excess))
         }
+
+        /// The sum of the absolute differences of all lanes.
+        #[inline(always)]
+        pub fn distance(self, other: Self) -> u32 {
+            let difference = v128_or(
+                u8x16_sub_sat(self.0, other.0),
+                u8x16_sub_sat(other.0, self.0),
+            );
+            let sums = u32x4_extadd_pairwise_u16x8(u16x8_extadd_pairwise_u8x16(difference));
+            let sums = i32x4_add(sums, i64x2_shuffle::<1, 0>(sums, sums));
+            i32x4_extract_lane::<0>(sums) as u32 + i32x4_extract_lane::<1>(sums) as u32
+        }
     }
 }
 
@@ -354,6 +366,13 @@ mod array {
                 let sum = [a, b, c, d].map(|v| u16::from(v.0[i])).iter().sum::<u16>();
                 ((sum + 2) >> 2) as u8
             }))
+        }
+
+        /// The sum of the absolute differences of all lanes.
+        #[inline(always)]
+        pub fn distance(self, other: Self) -> u32 {
+            let pairs = self.0.iter().zip(other.0);
+            pairs.map(|(a, b)| u32::from(a.abs_diff(b))).sum()
         }
     }
 }

@@ -5,6 +5,8 @@
 //! frames the picture is predicted from, and writes only to its macroblock
 //! row. So rows can be decoded in any order, or at the same time.
 
+use std::ops::Range;
+
 use super::frame::Band;
 use super::idct::{idct_add, idct_put, Block};
 use super::predict::{motion_type, predict, Motion, Scene, BACKWARD, FORWARD};
@@ -61,12 +63,36 @@ impl<'a> Context<'a> {
     }
 }
 
-/// What is known of a macroblock once its row has been decoded.
-#[derive(Clone, Copy, Default)]
-pub(crate) struct Macroblock {
-    /// Whether it came out of a slice whole. If not, its samples are anything
-    /// and it is to be concealed.
-    pub whole: bool,
+/// What became of a macroblock once its row has been decoded.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum Macroblock {
+    /// No slice reached it.
+    #[default]
+    Missing,
+    /// It was read, but there is nothing to predict it from.
+    Unpredicted,
+    /// Read out of a slice that broke off after it, and perhaps out of the
+    /// wrong bits.
+    Doubtful,
+    Whole,
+    /// Whole, and out of a slice that is known to be right up to where it was
+    /// cut short.
+    Sure,
+}
+
+impl Macroblock {
+    /// Whether its samples are those that were encoded, as far as can be told.
+    pub fn is_trusted(self) -> bool {
+        matches!(self, Self::Whole | Self::Sure)
+    }
+
+    fn predicted(done: bool) -> Self {
+        if done {
+            Self::Whole
+        } else {
+            Self::Unpredicted
+        }
+    }
 }
 
 /// A slice cannot be read on from here: a code that is none, a value that is
@@ -89,7 +115,8 @@ struct State {
 }
 
 /// Decode `slice`, which is of macroblock row `row`, into `band` and `line`.
-/// A slice that breaks off leaves the macroblocks before that point.
+/// A slice that breaks off leaves the macroblocks before that point, in doubt
+/// unless it is known where its data ends.
 pub(crate) fn decode_slice(
     context: &Context<'_>,
     slice: &Slice,
@@ -97,6 +124,31 @@ pub(crate) fn decode_slice(
     band: &mut Band<'_>,
     line: &mut [Macroblock],
     block: &mut Block,
+) -> Read<()> {
+    let mut decoded = 0..0;
+    let result = macroblocks(context, slice, row, band, line, block, &mut decoded);
+    let whole = line[decoded].iter_mut();
+    for mb in whole.filter(|mb| **mb == Macroblock::Whole) {
+        if slice.truncated {
+            *mb = Macroblock::Sure;
+        } else if result.is_err() {
+            *mb = Macroblock::Doubtful;
+        }
+    }
+    result
+}
+
+/// The macroblocks of [`decode_slice`], which are noted in `decoded`.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn macroblocks(
+    context: &Context<'_>,
+    slice: &Slice,
+    row: usize,
+    band: &mut Band<'_>,
+    line: &mut [Macroblock],
+    block: &mut Block,
+    decoded: &mut Range<usize>,
 ) -> Read<()> {
     let end = slice.data_end_bit.unwrap_or(context.data.len() * 8);
     let mut r = BitReader::at_bit(context.data, slice.data_start_bit);
@@ -123,11 +175,15 @@ pub(crate) fn decode_slice(
             Ok(macroblock) if r.bit_pos() <= end => macroblock,
             _ => {
                 *block = Block::EMPTY;
-                line[column].whole = false;
+                line[column] = Macroblock::Missing;
                 return Err(Broken);
             }
         };
         line[column] = macroblock;
+        if decoded.start == decoded.end {
+            decoded.start = column;
+        }
+        decoded.end = column + 1;
         let Some(increment) = address_increment(context.tables, &mut r)? else {
             return Ok(());
         };
@@ -137,9 +193,8 @@ pub(crate) fn decode_slice(
         if increment > 1 {
             let motion = context.skip(&mut state)?;
             for column in column + 1..column + increment {
-                line[column] = Macroblock {
-                    whole: predict(&context.scene, &motion, column, row, band),
-                };
+                let done = predict(&context.scene, &motion, column, row, band);
+                line[column] = Macroblock::predicted(done);
             }
         }
         column += increment;
@@ -251,7 +306,7 @@ fn macroblock(
             let (component, at, stride) = place(band, column, index, field_dct);
             idct_put(block, band.planes[component], at, stride);
         }
-        return Ok(Macroblock { whole: true });
+        return Ok(Macroblock::Whole);
     }
 
     let motion = if directions != 0 {
@@ -272,7 +327,7 @@ fn macroblock(
     }
     // Even when it cannot be predicted its blocks are read, so that the slice
     // stays in step.
-    let whole = predict(scene, &motion, column, row, band);
+    let done = predict(scene, &motion, column, row, band);
     if pattern != 0 {
         let weights = context.weights.of(false, state.scale_code);
         for index in 0..6 {
@@ -283,7 +338,7 @@ fn macroblock(
             }
         }
     }
-    Ok(Macroblock { whole })
+    Ok(Macroblock::predicted(done))
 }
 
 /// The plane block `index` is in, where it starts and how far apart its lines
@@ -526,6 +581,7 @@ mod tests {
     /// What the samples hold before a slice is decoded.
     const UNTOUCHED: u8 = 7;
     const COLUMNS: usize = testing::WIDTH / 16;
+    use Macroblock::{Doubtful, Missing, Sure, Unpredicted, Whole};
 
     /// A frame picture of `kind` with nothing but defaults for the
     /// macroblock layer.
@@ -553,7 +609,7 @@ mod tests {
 
     struct Decoded {
         result: Read<()>,
-        whole: [bool; COLUMNS],
+        line: [Macroblock; COLUMNS],
         frame: FrameBuffer,
     }
 
@@ -572,13 +628,23 @@ mod tests {
         text: &str,
         end: Option<usize>,
     ) -> Decoded {
+        decode_marked(picture, reference, text, end, false)
+    }
+
+    fn decode_marked(
+        picture: &Picture,
+        reference: Option<&FrameBuffer>,
+        text: &str,
+        end: Option<usize>,
+        truncated: bool,
+    ) -> Decoded {
         let (data, length) = bytes(text);
         let slice = Slice {
             vertical_position: 1,
             quantiser_scale_code: 1,
             data_start_bit: 0,
             data_end_bit: Some(end.unwrap_or(length + 23)),
-            truncated: false,
+            truncated,
         };
         let mut weights = Weights::new();
         weights.update([&[16; 64], &[16; 64]], &QUANTISER_SCALE[0], false);
@@ -601,7 +667,7 @@ mod tests {
         assert!(block.values == [0; 64] && block.positions == 0 && block.parity == 0);
         Decoded {
             result,
-            whole: line.map(|mb| mb.whole),
+            line,
             frame,
         }
     }
@@ -616,7 +682,7 @@ mod tests {
         let text = format!("011 1 {BLANK} 1 1 {BLANK}");
         let decoded = decode(&picture(PictureType::I), None, &text, None);
         assert!(decoded.result.is_ok());
-        assert_eq!(decoded.whole, [false, true, true, false]);
+        assert_eq!(decoded.line, [Missing, Whole, Whole, Missing]);
         assert_eq!(decoded.corners(), [UNTOUCHED, 128, 128, UNTOUCHED]);
     }
 
@@ -625,7 +691,7 @@ mod tests {
         let text = format!("1 1 {BLANK}").repeat(COLUMNS + 1);
         let decoded = decode(&picture(PictureType::I), None, &text, None);
         assert!(decoded.result.is_err());
-        assert_eq!(decoded.whole, [true; COLUMNS]);
+        assert_eq!(decoded.line, [Doubtful; COLUMNS]);
         // The row below is still what it was.
         assert_eq!(decoded.frame.planes[0][16 * testing::WIDTH], UNTOUCHED);
     }
@@ -637,14 +703,24 @@ mod tests {
         let one = format!("1 1 {BLANK}");
         let length = bytes(&one).1;
         let text = one.repeat(3);
-        for (end, whole) in [
-            (2 * length + 1, [true, true, false, false]),
-            (2 * length - 1, [true, false, false, false]),
+        for (end, line) in [
+            (2 * length + 1, [Doubtful, Doubtful, Missing, Missing]),
+            (2 * length - 1, [Doubtful, Missing, Missing, Missing]),
         ] {
             let decoded = decode(&picture(PictureType::I), None, &text, Some(end));
             assert!(decoded.result.is_err());
-            assert_eq!(decoded.whole, whole, "ending at bit {end}");
+            assert_eq!(decoded.line, line, "ending at bit {end}");
         }
+    }
+
+    /// Where a loss is marked, what is in front of it is right.
+    #[test]
+    fn a_slice_marked_as_cut_short_leaves_no_doubt() {
+        let text = format!("1 1 {BLANK}").repeat(2);
+        let picture = picture(PictureType::I);
+        let decoded = decode_marked(&picture, None, &text, Some(bytes(&text).1 - 1), true);
+        assert!(decoded.result.is_err());
+        assert_eq!(decoded.line, [Sure, Missing, Missing, Missing]);
     }
 
     #[test]
@@ -652,7 +728,7 @@ mod tests {
         let text = format!("1 1 {BLANK} 1 1 10010 100 000000 000000 1");
         let decoded = decode(&picture(PictureType::I), None, &text, None);
         assert!(decoded.result.is_err());
-        assert_eq!(decoded.whole, [true, false, false, false]);
+        assert_eq!(decoded.line, [Doubtful, Missing, Missing, Missing]);
     }
 
     /// 7.2.1: the DC is predicted from the block before, starts from the
@@ -683,7 +759,7 @@ mod tests {
         let text = format!("1 1 0 {ONE} {ZERO} 1 {BLANK}").repeat(2);
         let decoded = decode(&picture, None, &text, None);
         assert!(decoded.result.is_ok());
-        assert_eq!(decoded.whole, [true, true, false, false]);
+        assert_eq!(decoded.line, [Whole, Whole, Missing, Missing]);
     }
 
     /// 7.6.3.1 and 7.6.6.2: a vector is coded as the difference to the one
@@ -695,7 +771,7 @@ mod tests {
         let text = format!("{coded} {coded} 011 001 {ONE} {ZERO}");
         let decoded = decode(&picture(PictureType::P), Some(&slope()), &text, None);
         assert!(decoded.result.is_ok());
-        assert_eq!(decoded.whole, [true; COLUMNS]);
+        assert_eq!(decoded.line, [Whole; COLUMNS]);
         assert_eq!(decoded.corners(), [1, 32 + 2, 64, 96 + 1]);
     }
 
@@ -712,7 +788,7 @@ mod tests {
         let text = format!("1 00011 {BLANK} 011 0010 {ZERO} {ZERO}");
         let decoded = decode(&picture(PictureType::B), Some(&slope()), &text, None);
         assert!(decoded.result.is_err());
-        assert_eq!(decoded.whole, [true, false, false, false]);
+        assert_eq!(decoded.line, [Doubtful, Missing, Missing, Missing]);
     }
 
     /// A slice whose reference is absent is read to its end all the same.
@@ -721,6 +797,6 @@ mod tests {
         let text = format!("1 001 {ZERO} {ZERO} 1 00011 {BLANK}");
         let decoded = decode(&picture(PictureType::P), None, &text, None);
         assert!(decoded.result.is_ok());
-        assert_eq!(decoded.whole, [false, true, false, false]);
+        assert_eq!(decoded.line, [Unpredicted, Whole, Missing, Missing]);
     }
 }

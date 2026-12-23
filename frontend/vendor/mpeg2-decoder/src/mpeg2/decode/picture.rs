@@ -1,7 +1,7 @@
 //! Decoding one coded picture into a frame: its slices by macroblock row, then
 //! concealment of what they left out.
 
-use super::conceal::conceal;
+use super::conceal::{conceal, Kept};
 use super::frame::{Band, FrameBuffer};
 use super::idct::Block;
 use super::slice::{decode_slice, Context, Macroblock};
@@ -12,6 +12,7 @@ use crate::mpeg2::headers::Slice;
 pub(crate) struct Work {
     macroblocks: Vec<Macroblock>,
     slices: Vec<Slice>,
+    kept: Kept,
 }
 
 /// One macroblock row and what is to be decoded into it.
@@ -69,6 +70,12 @@ impl Work {
         for mut row in rows {
             row.decode(context, &mut block);
         }
-        conceal(&context.scene, &self.macroblocks, context.columns, target)
+        conceal(
+            &context.scene,
+            &mut self.macroblocks,
+            context.columns,
+            target,
+            &mut self.kept,
+        )
     }
 }
