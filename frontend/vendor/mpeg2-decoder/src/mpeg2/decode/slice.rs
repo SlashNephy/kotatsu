@@ -197,6 +197,7 @@ fn macroblocks(
                 let done = predict(&context.scene, &motion, column, row, band);
                 line[column] = Macroblock::predicted(done);
             }
+            decoded.end = column + increment;
         }
         column += increment;
     }
@@ -738,6 +739,19 @@ mod tests {
         let decoded = decode_marked(&picture, None, &text, Some(bytes(&text).1 - 1), true);
         assert!(decoded.result.is_err());
         assert_eq!(decoded.line, [Sure, Missing, Missing, Missing]);
+    }
+
+    /// Skipped macroblocks are as good as the ones around them.
+    #[test]
+    fn skipped_macroblocks_share_the_doubt_about_their_slice() {
+        // The second and third are skipped, and the fourth is of no type.
+        let text = format!("1 001 {ZERO} {ZERO} 010 000000");
+        let picture = picture(PictureType::P);
+        for (truncated, read) in [(false, Doubtful), (true, Sure)] {
+            let decoded = decode_marked(&picture, Some(&slope()), &text, None, truncated);
+            assert!(decoded.result.is_err());
+            assert_eq!(decoded.line, [read, read, read, Missing]);
+        }
     }
 
     #[test]
