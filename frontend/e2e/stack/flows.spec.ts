@@ -95,6 +95,21 @@ test('ライブ視聴を始めると、偽のチューナーサーバーの映�
       timeout: 30_000,
     })
     .toBeGreaterThan(1);
+
+  // マウスで押したボタンにフォーカスが残ったままキーを押しても、マウスを映像の上へ戻したら、操作バーは隠れる (#3058)。
+  // CSS の :focus-visible も関わるので、ブラウザで確認する。
+  const player = page.locator('[data-controls-visible]');
+  const bar = player.locator('[data-player-controls][data-visible]');
+  await player.hover({ position: { x: 200, y: 60 } });
+  const captions = bar.getByRole('button', { name: '字幕', exact: true });
+  // 後のテストに字幕の表示を持ち越さないよう、2 回押して元に戻す。
+  await captions.click();
+  await captions.click();
+  await page.keyboard.press('Shift');
+  await expect(captions).toBeFocused();
+  await player.hover({ position: { x: 220, y: 70 } });
+  await expect(bar).toHaveCSS('opacity', '1');
+  await expect(bar).toHaveCSS('opacity', '0', { timeout: 10_000 });
 });
 
 test('ライブ視聴の画質の「自動」では、デコードできるブラウザで、デコードの経路の映像が流れる (#2164)', async () => {
