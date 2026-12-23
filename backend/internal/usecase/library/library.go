@@ -23,6 +23,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/infra/notify"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
+	"github.com/SlashNephy/kotatsu/internal/lib/config"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 )
@@ -67,11 +68,20 @@ type Library struct {
 	recorder audit.Recorder
 	store    *kago.Store
 	logger   *slog.Logger
+	// captions は、字幕の自動生成の設定。DB にないファイルを探すときに、使っているコマンドとモデルを除くのに使う。nil なら、既定の場所のモデルだけを除く。
+	captions *config.Captions
 }
 
 // New は Library を返す。store は、録画ファイルを消すのに使う、このインスタンスにマウントされたプール。
 func New(clk clock.Clock, recorder audit.Recorder, store *kago.Store, logger *slog.Logger) *Library {
-	return &Library{clock: clk, recorder: recorder, store: store, logger: logger}
+	return &Library{clock: clk, recorder: recorder, store: store, logger: logger, captions: nil}
+}
+
+// WithCaptions は、字幕の自動生成の設定 cfg で、データディレクトリの下に置いたコマンドとモデルを、DB にないファイルとして扱わないようにした l を返す。
+func (l *Library) WithCaptions(cfg *config.Captions) *Library {
+	l.captions = cfg
+
+	return l
 }
 
 // Delete は、録画を DB から消し、監査ログに残してから、録画ファイルと生成物を消す。録画履歴は残す。

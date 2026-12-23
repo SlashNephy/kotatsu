@@ -32,9 +32,9 @@ const (
 	DefaultTaskTimeLimit = time.Minute
 	// WakeTaskName は、Windows のタスク スケジューラに登録する、起こすタスクの名前。
 	WakeTaskName = `\Kotatsu\Wake`
-	// wakeFileName は、macOS で置いた予約の時刻を書く、データディレクトリの下のファイルの名前。
-	wakeFileName = "sleep-wake"
-	// wakeTempFileSuffix は、wakeFileName を書くときの一時ファイルの名前に足す末尾。
+	// WakeFileName は、macOS で置いた予約の時刻を書く、データディレクトリの下のファイルの名前。
+	WakeFileName = "sleep-wake"
+	// wakeTempFileSuffix は、WakeFileName を書くときの一時ファイルの名前に足す末尾。
 	wakeTempFileSuffix = ".tmp"
 )
 
@@ -73,7 +73,7 @@ func newWakeFile(dataDir string) *wakeFile {
 		return &wakeFile{path: ""}
 	}
 
-	return &wakeFile{path: filepath.Join(dataDir, wakeFileName)}
+	return &wakeFile{path: filepath.Join(dataDir, WakeFileName)}
 }
 
 // read は、書いた時刻を返す。ファイルがなければ、ゼロと nil を返す。内容を時刻として読めなければ、errInvalidWakeFile を包んで返す。

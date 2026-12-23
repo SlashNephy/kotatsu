@@ -121,7 +121,8 @@ type Options struct {
 	LibraryJobs filelib.JobInserter
 	// TimeshiftDir は、タイムシフトのバッファを置くディレクトリ。空なら、タイムシフトのチャンネルを設定できない。
 	TimeshiftDir string
-	// Captions は、字幕の自動生成の設定 (#1682)。モデルの場所を書いているかを、モデルの画面に出す。nil なら書いていないとみなす。
+	// Captions は、字幕の自動生成の設定 (#1682)。モデルの場所を書いているかを、モデルの画面に出す。DB にないファイルを探すときは、
+	// データディレクトリの下に置いたコマンドとモデルを除く。nil なら書いていないとみなす。
 	Captions *config.Captions
 	// FreeSpace は、保存先プールの空き容量を取得する。nil なら、ファイルシステムに問い合わせる。
 	FreeSpace kago.FreeSpaceFunc
@@ -270,7 +271,7 @@ func NewHandlers(opts *Options) *Handlers {
 		jobAdmin:         o.JobAdmin,
 		totalSpace:       o.TotalSpace,
 		store:            kago.New(o.Pools, o.FreeSpace).WithDataDir(o.DataDir).WithTimeshiftDir(o.TimeshiftDir),
-		library:          library.New(o.Clock, o.Recorder, kago.New(o.Pools, o.FreeSpace).WithDataDir(o.DataDir), o.Logger),
+		library:          library.New(o.Clock, o.Recorder, kago.New(o.Pools, o.FreeSpace).WithDataDir(o.DataDir), o.Logger).WithCaptions(o.Captions),
 		captures:         capture.New(kago.New(o.Pools, o.FreeSpace).WithDataDir(o.DataDir), o.Clock, o.Logger, 0),
 		updates:          o.Updates,
 		drain:            o.Drain,

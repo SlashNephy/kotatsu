@@ -15,6 +15,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
+	"github.com/SlashNephy/kotatsu/internal/lib/config"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/capture"
@@ -234,6 +235,39 @@ func TestFindOrphansCaptionModels(t *testing.T) {
 	}
 	for _, tt := range tests {
 		require.NoError(t, os.WriteFile(filepath.Join(f.dataRoot, filepath.FromSlash(tt.path)), []byte("model"), 0o600))
+	}
+	// 書いてから時間が経ったものにする。
+	f.clock.Advance(2 * time.Hour)
+
+	found := f.orphans(t)
+	for _, tt := range tests {
+		assert.Equal(t, tt.orphan, slices.Contains(found, orphan{pool: kago.DataPoolID, path: tt.path, segmentDir: false}), tt.name)
+	}
+}
+
+// TestFindOrphansFilesUsedByKotatsu は、データディレクトリにある、Kotatsu が使うファイルを返さないことを確認する。
+// スリープから起こす予約の時刻のファイル (sleep-wake) と、設定でデータディレクトリの下に置いた whisper.cpp のコマンドとモデルが当たる。
+func TestFindOrphansFilesUsedByKotatsu(t *testing.T) {
+	t.Parallel()
+
+	f := orphanFixture(t)
+	require.NoError(t, os.MkdirAll(filepath.Join(f.dataRoot, "whisper"), 0o755))
+	f.library.WithCaptions(&config.Captions{
+		WhisperCommand: filepath.Join(f.dataRoot, "whisper", "whisper-cli"), WhisperModel: filepath.Join(f.dataRoot, "whisper", "custom.bin"),
+		VADCommand: "", VADModel: "",
+	})
+	tests := []struct {
+		name   string
+		path   string
+		orphan bool
+	}{
+		{name: "スリープから起こす予約の時刻", path: "sleep-wake", orphan: false},
+		{name: "設定に書いた whisper-cli", path: "whisper/whisper-cli", orphan: false},
+		{name: "設定に書いたモデル", path: "whisper/custom.bin", orphan: false},
+		{name: "設定に書いていないファイル", path: "whisper/unused.bin", orphan: true},
+	}
+	for _, tt := range tests {
+		require.NoError(t, os.WriteFile(filepath.Join(f.dataRoot, filepath.FromSlash(tt.path)), []byte("data"), 0o600))
 	}
 	// 書いてから時間が経ったものにする。
 	f.clock.Advance(2 * time.Hour)

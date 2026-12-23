@@ -919,3 +919,66 @@ func TestSettleWorkerAdoptsFileAlreadySettled(t *testing.T) {
 		})
 	}
 }
+
+// TestSettlePending は、これから名前を確定させるセグメントがあれば真を返し、確定させるジョブを動かしても .part のまま残るセグメントでは、
+// 呼ぶ側がいつまでも待たないよう、偽を返すことを確認する。
+func TestSettlePending(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// prepare は、セグメントのファイル path (プール内のパス) の状態を変える。
+		prepare func(t *testing.T, f *fixture, recordingID uuid.UUID, path string)
+		// unmounted は、プールをマウントしていないかどうか。
+		unmounted bool
+		want      bool
+	}{
+		{name: "確定していない", prepare: func(*testing.T, *fixture, uuid.UUID, string) {}, unmounted: false, want: true},
+		{
+			name: "確定した",
+			prepare: func(t *testing.T, f *fixture, recordingID uuid.UUID, _ string) {
+				t.Helper()
+				worker := segjoin.NewSettleWorker(f.pool, f.store, slog.New(slog.DiscardHandler))
+				require.NoError(t, worker.Work(t.Context(), &river.Job[segjoin.SettleArgs]{JobRow: new(rivertype.JobRow), Args: segjoin.SettleArgs{RecordingID: recordingID}}))
+			},
+			unmounted: false, want: false,
+		},
+		{
+			name: "記録を書き換える前に止まり、ファイルだけが確定した名前になっている",
+			prepare: func(t *testing.T, f *fixture, _ uuid.UUID, path string) {
+				t.Helper()
+				require.NoError(t, os.Rename(filepath.Join(f.dir, path), filepath.Join(f.dir, kago.TrimPart(path))))
+			},
+			unmounted: false, want: true,
+		},
+		{
+			name: "ファイルがない",
+			prepare: func(t *testing.T, f *fixture, _ uuid.UUID, path string) {
+				t.Helper()
+				require.NoError(t, os.Remove(filepath.Join(f.dir, path)))
+			},
+			unmounted: false, want: false,
+		},
+		{name: "プールがマウントされていない", prepare: func(*testing.T, *fixture, uuid.UUID, string) {}, unmounted: true, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordingID, paths := f.recording(t, []segment{{data: f.original, start: 0, end: time.Minute}})
+			tt.prepare(t, f, recordingID, paths[0])
+			store := f.store
+			if tt.unmounted {
+				store = kago.New(map[string]string{}, nil)
+			}
+			files, err := sqlc.New(f.pool).ListRecordingFiles(t.Context(), recordingID)
+			require.NoError(t, err)
+
+			pending, err := segjoin.SettlePending(t.Context(), f.pool, store, files)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, pending)
+		})
+	}
+}

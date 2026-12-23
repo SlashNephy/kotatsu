@@ -59,7 +59,7 @@ func stopRecording(ctx context.Context, s *stack) error {
 	err = s.eventually(ctx, "the recording stops", stepTimeout, func(ctx context.Context) (bool, error) {
 		err := s.pool.QueryRow(ctx, "SELECT state FROM recordings WHERE id = $1", recordingID).Scan(&state)
 
-		return state != "recording", err
+		return state != stateRecording, err
 	})
 	if err != nil {
 		return err

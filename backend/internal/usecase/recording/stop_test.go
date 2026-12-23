@@ -272,6 +272,10 @@ func TestSchedulerStopsStuckRecordings(t *testing.T) {
 			var detail *string
 			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT failure_detail FROM recordings WHERE id = $1", recordingID).Scan(&detail))
 			assert.Nil(t, detail)
+			// 予約を消した録画でも、もとになったルールを空の配列で載せる。
+			events := f.events(t)
+			require.NotEmpty(t, events)
+			assert.Equal(t, []any{}, events[len(events)-1].Payload["rules"])
 		})
 	}
 }
