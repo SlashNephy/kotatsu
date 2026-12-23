@@ -260,7 +260,7 @@ describe('切り替えと選ぶ項目は、変えたらすぐ保存する (#1740
     });
     await renderRoute(Route, '/admin/recording', '/admin/recording', environment);
     const bundle = await screen.findByRole('switch', {
-      name: '局をまたいで同じ回をまとめ、最初の放送だけを予約する',
+      name: '放送局をまたいで同じエピソードをまとめ、最初の放送だけを予約する',
     });
     expect(bundle).toHaveProperty('checked', true);
 
@@ -327,7 +327,7 @@ describe('切り替えと選ぶ項目は、変えたらすぐ保存する (#1740
     const detectCm = await screen.findByRole('switch', {
       name: /^録画が終わったらCMの区間を解析する/,
     });
-    const joinSegments = screen.getByRole('switch', { name: /^分かれた録画のファイルを/ });
+    const joinSegments = screen.getByRole('switch', { name: /^分かれた録画ファイルを/ });
 
     await act(async () => fireEvent.click(detectCm));
     await act(async () => fireEvent.click(joinSegments));

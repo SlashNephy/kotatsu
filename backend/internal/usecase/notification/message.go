@@ -255,7 +255,7 @@ func lineupChangedMessage(kind, channel string, payload map[string]any, escape f
 	// 局を並べたら、項目の中の「、」と見分けられるよう、項目を「／」でつなぐ。
 	separator := "、"
 	for _, item := range []struct{ key, servicesKey, label string }{
-		{"added", "addedServices", "新しい局"}, {"removed", "removedServices", "終わった局"},
+		{"added", "addedServices", "新しい放送局"}, {"removed", "removedServices", "終わった放送局"},
 	} {
 		if services := texts(payload[item.servicesKey]); len(services) > 0 {
 			counts = append(counts, item.label+": "+lineupServices(services, escape))
@@ -274,7 +274,7 @@ func lineupChangedMessage(kind, channel string, payload map[string]any, escape f
 			where = "地上波の " + channel + "ch"
 		}
 
-		return where + " で受かる局が、チューナーサーバーの登録と食い違っています" + detail + "。再スキャンすれば、新しい局を選べるようになります"
+		return where + " で受かる放送局が、チューナーサーバーの登録と食い違っています" + detail + "。再スキャンすれば、新しい放送局を選べるようになります"
 	}
 	where := "衛星"
 	if kind != "" {

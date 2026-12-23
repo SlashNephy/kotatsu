@@ -351,7 +351,7 @@ func ruleConditions(r *Rule) (*match.Conditions, []string) {
 		conditions.TimeRanges = append(conditions.TimeRanges, timeRange)
 	}
 	if r.IsTimeSpecification {
-		notes = append(notes, "時刻指定 (番組の時刻の条件として取り込んだ)")
+		notes = append(notes, "時刻指定 (番組の時刻の条件としてインポートした)")
 	}
 
 	return conditions, notes
@@ -444,11 +444,11 @@ func droppedFields(tagIDs []int64, directory, recordedFormat string) []string {
 	return notes
 }
 
-// memo は、取り込み元と、取り込めなかった項目をメモにする。
+// memo は、インポート元と、インポートできなかった項目をメモにする。
 func memo(kind string, sourceID int64, notes []string) string {
-	text := fmt.Sprintf("EPGStation の%s #%d から取り込みました。", kind, sourceID)
+	text := fmt.Sprintf("EPGStation の%s #%d からインポートしました。", kind, sourceID)
 	if len(notes) > 0 {
-		text += "\n取り込めなかった項目: " + strings.Join(notes, "、")
+		text += "\nインポートできなかった項目: " + strings.Join(notes, "、")
 	}
 
 	return text

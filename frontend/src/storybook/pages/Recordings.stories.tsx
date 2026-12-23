@@ -37,7 +37,7 @@ export const Empty: Story = { args: { overrides: { recordings: emptyRecordings }
 
 export const Error: Story = { args: { overrides: { recordings: failing() } } };
 
-// カードのマークの出し分け。新しい順に、録画中、ドロップあり、一部のみ、失敗、スクランブル、CM の見分けの注記、サムネイルなし、
+// カードのマークの出し分け。新しい順に、録画中、ドロップあり、途切れあり、失敗、スクランブル、CM の見分けの注記、サムネイルなし、
 // 見かけ (続きから見る位置あり) の録画を並べる。
 // card は、カードのマークを 1 つだけ見せるよう、デモの録画が持つマーク (ドロップ、保護、続きの位置) を外してから patch を当てる。
 const card = (patch: Record<string, unknown>) => ({

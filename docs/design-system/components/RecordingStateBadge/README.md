@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 録画中 | みかん色、赤い点の明滅 | `primary-light`、`primary-light-color`、`recording-dot` |
 | 完了、中止 | 灰色 | `neutral-light`、`neutral-light-color` |
-| ドロップあり、一部のみ | 琥珀色 | `warning-light`、`warning-light-color` |
+| ドロップあり、途切れあり | 琥珀色 | `warning-light`、`warning-light-color` |
 | 失敗、知らない状態 | 赤 | `danger-light`、`danger-light-color` |
 
 - 赤は、録画の失敗のように問題が起きたときだけ使います。警告は琥珀色にします。

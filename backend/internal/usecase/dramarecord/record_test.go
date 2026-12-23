@@ -43,12 +43,12 @@ func TestRecord(t *testing.T) {
 		{
 			name: "an episode unknown to Simkl fails without retrying", prepare: func(s *simkltest.Server) { s.UnknownEpisodes = []string{"S1E3"} },
 			wantRecords: []string{thirdFailed}, wantHistory: 0,
-			wantNotified: []string{"drama_record_failed:シーズン1 第3話:Simkl に話が見つかりません"},
+			wantNotified: []string{"drama_record_failed:シーズン1 第3話:Simkl にエピソードが見つかりません"},
 		},
 		{
 			name: "a series unknown to Simkl fails without retrying", prepare: func(s *simkltest.Server) { s.UnknownSeries = []string{"9001"} },
 			wantRecords: []string{thirdFailed}, wantHistory: 0,
-			wantNotified: []string{"drama_record_failed:シーズン1 第3話:Simkl に話が見つかりません"},
+			wantNotified: []string{"drama_record_failed:シーズン1 第3話:Simkl にエピソードが見つかりません"},
 		},
 		{
 			name: "a server error is retried", prepare: func(s *simkltest.Server) { s.FailNext = http.StatusInternalServerError },
