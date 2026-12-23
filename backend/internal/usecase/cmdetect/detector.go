@@ -21,7 +21,7 @@ type Section struct {
 	End   time.Duration
 }
 
-// Input は、Detector に渡す録画のファイル。
+// Input は、Detector に渡す録画ファイル。
 type Input struct {
 	// Path は、TS のファイルのパス。
 	Path string
@@ -82,7 +82,7 @@ func (in *Input) open() (io.ReadCloser, error) {
 
 //go:generate go tool mockgen -typed -destination=mock_detector_test.go -package=cmdetect_test . Detector
 
-// Detector は、録画のファイルから CM の区間を見分ける。
+// Detector は、録画ファイルから CM の区間を見分ける。
 type Detector interface {
 	// Name は、DB に残す、見分け方の名前。
 	Name() string
