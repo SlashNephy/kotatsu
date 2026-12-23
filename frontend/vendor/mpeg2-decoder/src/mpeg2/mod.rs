@@ -4,6 +4,4 @@
 pub mod constants;
 pub mod decode;
 pub mod headers;
-pub mod macroblock;
-pub mod vlc;
 pub mod vlc_tables;

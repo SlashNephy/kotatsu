@@ -6,6 +6,7 @@
 
 use crate::error::{bail, Result};
 
+#[derive(Clone, Copy)]
 pub struct BitReader<'a> {
     pub data: &'a [u8],
     /// Index of the first byte of `data` that `reservoir` has not been
@@ -79,18 +80,6 @@ impl<'a> BitReader<'a> {
         self.reservoir_bits += bytes * 8;
     }
 
-    /// A copy of the reader at its present position. Syntax that reads in a
-    /// loop works on a copy, which stays in registers, and hands it back.
-    #[inline(always)]
-    pub(crate) fn snapshot(&self) -> Self {
-        Self {
-            data: self.data,
-            next: self.next,
-            reservoir: self.reservoir,
-            reservoir_bits: self.reservoir_bits,
-        }
-    }
-
     /// Have at least `n` bits (n <= 56) in the reservoir, for syntax that
     /// then reads them through [`Self::window`] without asking again.
     #[inline(always)]
@@ -113,6 +102,14 @@ impl<'a> BitReader<'a> {
         debug_assert!(n <= self.reservoir_bits);
         self.reservoir <<= n;
         self.reservoir_bits -= n;
+    }
+
+    /// Read `n` bits (1 to 32) that the reservoir holds.
+    #[inline(always)]
+    pub(crate) fn take(&mut self, n: u32) -> u32 {
+        let value = (self.reservoir >> (64 - n)) as u32;
+        self.consume(n);
+        value
     }
 
     /// Read `n` bits (n <= 32) MSB-first as an unsigned integer.

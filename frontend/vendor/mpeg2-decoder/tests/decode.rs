@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use kotatsu_mpeg2_decoder::mpeg2::constants::{PictureStructure, PictureType};
 use kotatsu_mpeg2_decoder::mpeg2::decode::{DecodedFrame, Decoder, DisplayOrder};
-use kotatsu_mpeg2_decoder::mpeg2::headers::{parse_elementary_stream, Slice};
+use kotatsu_mpeg2_decoder::mpeg2::headers::{parse_elementary_stream, Picture, Slice};
 use kotatsu_mpeg2_decoder::{ShownFrame, VideoDecoder};
 
 fn read_fixture(name: &str) -> Vec<u8> {
@@ -104,6 +104,27 @@ fn packet_size_does_not_change_the_output() {
     let whole = decode_stream(&data, data.len());
     for chunk in [1, 7, 188, 4096] {
         assert_eq!(decode_stream(&data, chunk), whole, "packets of {chunk}");
+    }
+}
+
+/// Macroblock rows depend on nothing of each other.
+#[test]
+fn the_order_of_the_rows_does_not_change_the_output() {
+    for name in ["ip.m2v", "hd1080i.m2v"] {
+        let data = read_fixture(name);
+        let decode = |reversed: bool| -> Vec<Vec<u8>> {
+            let mut decoder = Decoder::new();
+            let pictures = parse_elementary_stream(&data).expect("the fixture parses");
+            let decode = |mut picture: Picture| {
+                if reversed {
+                    picture.slices.reverse();
+                }
+                let frame = decoder.decode_frame(&data, &picture, None);
+                samples(&frame.expect("a frame"))
+            };
+            pictures.into_iter().map(decode).collect()
+        };
+        assert!(decode(true) == decode(false), "{name}");
     }
 }
 

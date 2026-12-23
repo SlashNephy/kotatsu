@@ -18,16 +18,24 @@
 //! field conceals the whole of the missing field the same way. Each frame
 //! reports how many of its macroblocks were concealed.
 //!
-//! Prediction, inverse quantisation and the inverse DCT are kept out of line
-//! (`#[inline(never)]`). Inlined into the macroblock loop they make one
-//! function large enough that WebAssembly engines compile it markedly worse.
+//! A picture is decoded by macroblock row. A row takes its slices, the
+//! frames predicted from and its own band of the frame, and nothing from the
+//! other rows, so the rows can be decoded in any order.
+//!
+//! Prediction and the inverse DCT are kept out of line (`#[inline(never)]`).
+//! Inlined into the macroblock loop they make one function large enough that
+//! WebAssembly engines compile it markedly worse.
 
+mod conceal;
 mod frame;
-pub(crate) mod idct;
+mod idct;
 mod motion;
 mod order;
 mod picture;
-pub(crate) mod quant;
+mod predict;
+mod simd;
+mod slice;
+mod tables;
 
 use std::sync::Arc;
 
@@ -39,7 +47,10 @@ pub use frame::{DecodedFrame, FrameInfo, Plane};
 pub use order::{DisplayOrder, Reorderable};
 
 use frame::FrameBuffer;
-use picture::{conceal, Params, References, Work};
+use picture::Work;
+use predict::{References, Scene};
+use slice::Context;
+use tables::Weights;
 
 /// Largest picture accepted: High level (Table 8-11).
 const MAX_WIDTH: u32 = 1920;
@@ -54,6 +65,9 @@ pub struct Decoder {
     /// Every frame buffer the decoder owns. One is free for reuse when the
     /// pool holds its only handle.
     pool: Vec<Arc<FrameBuffer>>,
+    /// The first field of a P frame while the second one is decoded.
+    first_field: Option<FrameBuffer>,
+    weights: Box<Weights>,
     work: Work,
 }
 
@@ -69,7 +83,9 @@ impl Decoder {
             past: None,
             future: None,
             pool: Vec::new(),
-            work: Work::new(),
+            first_field: None,
+            weights: Box::new(Weights::new()),
+            work: Work::default(),
         }
     }
 
@@ -159,6 +175,7 @@ impl Decoder {
         let references = References {
             past: self.past.as_deref(),
             future: self.future.as_deref(),
+            first_field: None,
         };
         let target = Arc::get_mut(&mut self.pool[index]).expect("acquired frames are unshared");
         target.info = info;
@@ -173,24 +190,49 @@ impl Decoder {
             PictureStructure::BottomField => Some(1),
             _ => None,
         };
-        let params = picture_params(picture, first_parity, false, mb_width, mb_rows);
-        let mut concealed = self.work.decode(data, picture, &params, references, target);
-        if let Some(parity) = first_parity {
-            let params = Params {
-                parity: Some(1 - parity),
-                second_field: true,
-                ..params
+        let mut decode = |target: &mut FrameBuffer, picture: &Picture, parity, first_field| {
+            let quant = &picture.quant;
+            self.weights.update(
+                // 4:2:0 uses the same matrix for luma and chroma (Table 7-5).
+                [&quant.non_intra, &quant.intra],
+                &QUANTISER_SCALE[picture.coding.q_scale_type],
+                picture.coding.alternate_scan,
+            );
+            let scene = Scene {
+                picture_type: picture.header.picture_coding_type,
+                parity,
+                top_field_first: picture.coding.top_field_first,
+                references: References {
+                    first_field,
+                    ..references
+                },
             };
+            let context = Context::new(data, picture, scene, &self.weights, mb_width, mb_rows);
+            self.work.decode(&context, &picture.slices, target)
+        };
+        let mut concealed = decode(target, picture, first_parity, None);
+        if let Some(parity) = first_parity {
+            let first_field = second_field
+                .filter(|second| second.header.picture_coding_type == PictureType::P)
+                .map(|_| {
+                    let copy = self
+                        .first_field
+                        .take_if(|copy| (copy.width, copy.height) == (coded_width, coded_height))
+                        .unwrap_or_else(|| FrameBuffer::new(coded_width, coded_height, info));
+                    let copy = self.first_field.insert(copy);
+                    copy.copy_field(target, parity);
+                    &*copy
+                });
             match second_field {
                 Some(second) => {
-                    let params = picture_params(second, Some(1 - parity), true, mb_width, mb_rows);
-                    concealed += self.work.decode(data, second, &params, references, target);
+                    concealed += decode(target, second, Some(1 - parity), first_field);
                 }
                 None => {
-                    for address in 0..mb_width * mb_rows {
-                        conceal(&params, address, references, target);
-                    }
-                    concealed += mb_width * mb_rows;
+                    let nothing = Picture {
+                        slices: Vec::new(),
+                        ..picture.clone()
+                    };
+                    concealed += decode(target, &nothing, Some(1 - parity), None);
                 }
             }
         }
@@ -220,28 +262,6 @@ impl Decoder {
                 self.pool.len() - 1
             }
         }
-    }
-}
-
-fn picture_params(
-    picture: &Picture,
-    parity: Option<usize>,
-    second_field: bool,
-    mb_width: usize,
-    mb_rows: usize,
-) -> Params<'_> {
-    Params {
-        picture_type: picture.header.picture_coding_type,
-        parity,
-        second_field,
-        mb_width,
-        mb_rows,
-        top_field_first: picture.coding.top_field_first,
-        // Table 7-4.
-        intra_dc_mult: 8 >> picture.coding.intra_dc_precision,
-        quantiser_scale: &QUANTISER_SCALE[picture.coding.q_scale_type],
-        intra_matrix: &picture.quant.intra,
-        non_intra_matrix: &picture.quant.non_intra,
     }
 }
 
