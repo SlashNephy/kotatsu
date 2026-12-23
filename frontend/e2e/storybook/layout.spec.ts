@@ -52,6 +52,18 @@ for (const viewport of [
   });
 }
 
+test('1 行で省略する番組名は、マークが収まらなくても 1 行の高さのままにする', async ({ page }) => {
+  await page.goto('/iframe.html?id=futon-programtitle--truncated&viewMode=story');
+  const title = page.getByTestId('truncated-title');
+  await expect(title).toContainText('KOTATSU');
+
+  const { height, lineHeight } = await title.evaluate((element) => ({
+    height: element.getBoundingClientRect().height,
+    lineHeight: Number.parseFloat(getComputedStyle(element).lineHeight),
+  }));
+  expect(Math.abs(height - lineHeight)).toBeLessThanOrEqual(1);
+});
+
 // 検査の関数が崩れを見つけ、意図した表示を崩れとしないことを確認する。
 test.describe('はみ出しと重なりの検出', () => {
   const word = 'KOTATSU'.repeat(10);
@@ -76,6 +88,21 @@ test.describe('はみ出しと重なりの検出', () => {
       name: '省略で文字が読めない幅まで縮んだ要素を見つける',
       html: '<div data-part style="width: 16px; font-size: 16px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis">再放送</div>',
       want: [/^unreadable: <div> "再放送"/],
+    },
+    {
+      name: '余白を除くと文字が読めない幅の要素を見つける',
+      html: '<div data-part style="box-sizing: border-box; width: 40px; padding: 0 12px; font-size: 16px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis">再放送</div>',
+      want: [/^unreadable: <div> "再放送"/],
+    },
+    {
+      name: '切り取らない要素の省略の指定は効かないので、はみ出しを見つける',
+      html: `<div data-part style="width: 100px; white-space: nowrap; text-overflow: ellipsis">${word}</div>`,
+      want: [/^overflow: <div>/],
+    },
+    {
+      name: '横だけを切り取る要素では、縦の重なりを見つける',
+      html: '<div data-part><p style="margin: 0; height: 20px; line-height: 20px; overflow-x: clip">番組名<br>2 行目</p><p style="margin: 0; line-height: 20px">サービス名</p></div>',
+      want: [/^overlap: <p> "番組名2 行目" and <p> "サービス名"/],
     },
     {
       name: '横にスクロールする要素は、はみ出しとしない',

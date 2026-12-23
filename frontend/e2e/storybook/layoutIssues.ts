@@ -25,9 +25,17 @@ export function findLayoutIssues(roots: Element[]): string[] {
     let visible = rect;
     for (let element: Element | null = parent; element !== null; element = element.parentElement) {
       const style = getComputedStyle(element);
-      // インラインの要素には overflow が効かない。
-      if (style.display !== 'inline' && style.overflowX !== 'visible') {
-        visible = intersect(visible, element.getBoundingClientRect());
+      // インラインの要素には overflow が効かない。clip は片方の向きだけを切り取れるので、横と縦を分けて見る。
+      if (style.display !== 'inline') {
+        const box = element.getBoundingClientRect();
+        const clipsX = style.overflowX !== 'visible';
+        const clipsY = style.overflowY !== 'visible';
+        visible = intersect(visible, {
+          left: clipsX ? box.left : -Infinity,
+          top: clipsY ? box.top : -Infinity,
+          right: clipsX ? box.right : Infinity,
+          bottom: clipsY ? box.bottom : Infinity,
+        });
       }
       if (element === root) {
         break;
@@ -71,9 +79,15 @@ export function findLayoutIssues(roots: Element[]): string[] {
         continue;
       }
       const label = `${describe(element)} scrollWidth=${element.scrollWidth} clientWidth=${element.clientWidth}`;
-      if (style.textOverflow !== 'ellipsis') {
+      // contentWidth は、clientWidth から左右の余白を除いた、文字に使える幅。
+      const contentWidth =
+        element.clientWidth -
+        Number.parseFloat(style.paddingLeft) -
+        Number.parseFloat(style.paddingRight);
+      // text-overflow は、overflow が visible の要素では効かない。
+      if (style.textOverflow !== 'ellipsis' || style.overflowX === 'visible') {
         issues.push(`overflow: ${label}`);
-      } else if (element.clientWidth < 2 * Number.parseFloat(style.fontSize)) {
+      } else if (contentWidth < 2 * Number.parseFloat(style.fontSize)) {
         // 省略の表示を意図した要素でも、2 文字分の幅がなければ、省略記号のほかに何も読めない。
         issues.push(`unreadable: ${label}`);
       }

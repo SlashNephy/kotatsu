@@ -19,6 +19,11 @@
   flex-shrink: 0;
 }
 
+/* 1 行で省略する行 (Text の truncate) では折り返さず、行の高さを広げない。収まらないマークは、行の端で切れる。 */
+:global([data-truncate]) .marks {
+  flex-wrap: nowrap;
+}
+
 /* 検索のキーワードに当たった所 (#966)。文字の色は変えず、背景だけを付ける。 */
 .highlight {
   color: inherit;
