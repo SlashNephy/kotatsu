@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,33 +17,21 @@ import (
 	"github.com/riverqueue/river/rivertype"
 
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
+	"github.com/SlashNephy/kotatsu/internal/usecase/jobadmin"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
 
-const (
-	// maxJobs は、ジョブの一覧で一度に返す数の上限。
-	maxJobs = 200
-	// targetJob は、ジョブの操作の監査ログの対象の種類。
-	targetJob = "job"
-	// actionJobRetry と actionJobCancel は、ジョブの操作の監査ログの種類。
-	actionJobRetry  = "job.retry"
-	actionJobCancel = "job.cancel"
-)
-
-// uncancellableKinds は、画面から取り消させないジョブの種類 (#1279)。取り消すと、録画を失ったり、録画のファイルを壊したりしうる。
-func uncancellableKinds() []string {
-	return []string{"timeshift_promote", "recording_join", "recording_join_finalize"}
-}
+// maxJobs は、ジョブの一覧で一度に返す数の上限。
+const maxJobs = 200
 
 // errJobsUnavailable は、ジョブを扱う設定がないことを表す。
 var errJobsUnavailable = errors.New("jobs are not configured")
 
 // JobAdmin は、River のジョブを読み、再試行し、取り消す。*jobs.Client (river.Client) が満たす。
 type JobAdmin interface {
+	jobadmin.Client
+
 	JobList(ctx context.Context, params *river.JobListParams) (*river.JobListResult, error)
-	JobGet(ctx context.Context, id int64) (*rivertype.JobRow, error)
-	JobRetryTx(ctx context.Context, tx pgx.Tx, id int64) (*rivertype.JobRow, error)
-	JobCancelTx(ctx context.Context, tx pgx.Tx, id int64) (*rivertype.JobRow, error)
 }
 
 var _ JobAdmin = new(river.Client[pgx.Tx])
@@ -114,8 +101,13 @@ func (r *Resolver) jobCounts(ctx context.Context) ([]*model.JobStateCount, error
 	return result, nil
 }
 
-// changeJob は、ジョブ id を、操作 action (再試行か取り消し) で変え、監査ログに残す (#1279)。監査ログに残せなければ、ジョブも変えない。
-func (r *Resolver) changeJob(ctx context.Context, id, action string) (*model.Job, error) {
+// jobChange は、ジョブを再試行するか取り消す操作 (jobadmin.Retry か jobadmin.Cancel)。
+type jobChange func(
+	ctx context.Context, db jobadmin.Beginner, client jobadmin.Client, recorder audit.Recorder, actor *audit.Actor, id int64,
+) (*rivertype.JobRow, error)
+
+// changeJob は、ジョブ id を、操作 change で変える (#1279)。
+func (r *Resolver) changeJob(ctx context.Context, id string, change jobChange) (*model.Job, error) {
 	_, actor, err := r.administratorActor(ctx, "only administrators can change jobs")
 	if err != nil {
 		return nil, err
@@ -127,40 +119,13 @@ func (r *Resolver) changeJob(ctx context.Context, id, action string) (*model.Job
 	if err != nil {
 		return nil, NewError(CodeBadUserInput, "invalid job ID")
 	}
-	current, err := r.jobAdmin.JobGet(ctx, jobID)
-	if errors.Is(err, river.ErrNotFound) {
+	changed, err := change(ctx, r.db, r.jobAdmin, r.recorder, actor, jobID)
+	switch {
+	case errors.Is(err, jobadmin.ErrNotFound):
 		return nil, NewError(CodeNotFound, "job not found")
-	}
-	if err != nil {
-		return nil, fmt.Errorf("failed to get the job: %w", err)
-	}
-	var change func(ctx context.Context, tx pgx.Tx, id int64) (*rivertype.JobRow, error)
-	switch action {
-	case actionJobRetry:
-		if !retryable(current) {
-			return nil, NewError(CodeBadUserInput, "a running job cannot be retried")
-		}
-		change = r.jobAdmin.JobRetryTx
-	default:
-		if !cancellable(current) {
-			return nil, NewError(CodeBadUserInput, "this job cannot be cancelled")
-		}
-		change = r.jobAdmin.JobCancelTx
-	}
-	var changed *rivertype.JobRow
-	err = pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
-		job, err := change(ctx, tx, jobID)
-		if err != nil {
-			return fmt.Errorf("failed to change the job: %w", err)
-		}
-		changed = job
-
-		return r.recorder.Record(ctx, tx, &audit.Event{
-			Actor: actor, Action: action, TargetType: targetJob, TargetID: id,
-			Summary: map[string]string{"kind": current.Kind, "state": string(current.State)}, SourceIP: netip.Addr{}, UserAgent: "",
-		})
-	})
-	if err != nil {
+	case errors.Is(err, jobadmin.ErrNotRetryable), errors.Is(err, jobadmin.ErrNotCancellable):
+		return nil, NewError(CodeBadUserInput, err.Error())
+	case err != nil:
 		return nil, err
 	}
 
@@ -170,20 +135,6 @@ func (r *Resolver) changeJob(ctx context.Context, id, action string) (*model.Job
 	}
 
 	return jobs[0], nil
-}
-
-// retryable は、ジョブを画面から再試行できるかを返す。動いているジョブは再試行できない。
-func retryable(job *rivertype.JobRow) bool {
-	return job.State != rivertype.JobStateRunning
-}
-
-// cancellable は、ジョブを画面から取り消せるかを返す。終えたジョブと、取り消すと録画を失いうるジョブは取り消せない。
-func cancellable(job *rivertype.JobRow) bool {
-	if slices.Contains(uncancellableKinds(), job.Kind) {
-		return false
-	}
-
-	return !slices.Contains([]rivertype.JobState{rivertype.JobStateCompleted, rivertype.JobStateCancelled, rivertype.JobStateDiscarded}, job.State)
 }
 
 // jobModels は、River のジョブを GraphQL の形にする。引数の JSON は返さず、録画を対象にするジョブなら、その録画を取得する。
@@ -273,7 +224,7 @@ func jobModel(row *rivertype.JobRow) *model.Job {
 		ID: strconv.FormatInt(row.ID, 10), Kind: row.Kind, State: model.JobState(strings.ToUpper(string(row.State))),
 		Queue: row.Queue, Attempt: row.Attempt, MaxAttempts: row.MaxAttempts, CreatedAt: row.CreatedAt,
 		ScheduledAt: row.ScheduledAt, AttemptedAt: row.AttemptedAt, FinalizedAt: row.FinalizedAt, Errors: errs,
-		Recording: nil, Retryable: retryable(row), Cancellable: cancellable(row), Progress: nil,
+		Recording: nil, Retryable: jobadmin.Retryable(row), Cancellable: jobadmin.Cancellable(row), Progress: nil,
 	}
 }
 

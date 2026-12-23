@@ -44,7 +44,7 @@ const (
 	// 遅い機械でも打ち切られないよう、録画の長さと同じだけ許す。
 	timeLimitPerRecording = 1.0
 	// MaxTimeLimit は、CM の区間を見分けるジョブの時間の上限の上限。River が実行中のまま止まったとみなす時間 (3 時間) より短くし、
-	// 動いているジョブを、ほかの nekonote に二重に動かさせない (#515)。
+	// nekonote が落ちて止まったジョブを、3 時間で救出させる (#515、#3028)。
 	MaxTimeLimit = 150 * time.Minute
 	// lockedSnooze は、同じ録画のファイルをほかでつないでいるときに、やり直すまで待つ時間。
 	lockedSnooze = 10 * time.Minute

@@ -17,7 +17,8 @@ spec:
     - name: kotatsu
       rules:
         # 累計の increase() は、失敗を数える前後ですべての Pod が入れ替わると (Pod が 1 つの all など)、前の値を持つ系列がなく、
-        # 増加を検出できない。DB に残る最後の失敗の時刻で判定する。cancelled は利用者が取り消した録画なので、通知しない。
+        # 増加を検出できない。DB に残る最後の失敗の時刻で判定する。cancelled は、取り消した録画を「中止」にする前のバージョンが、
+        # 失敗に数えたものなので、通知しない。
         - alert: KotatsuRecordingFailed
           expr: |-
             time() - max by (namespace, reason) (kotatsu_recording_last_failure_timestamp_seconds{job="media/kotatsu", reason!="cancelled"}) < 1209600

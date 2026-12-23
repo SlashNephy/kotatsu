@@ -472,7 +472,7 @@ function Player({
         </Text>
       )}
       <Text size="sm" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
-        {/* Google Drive のパスは ID をつないだものなので、名前を出す (#1902)。 */}
+        {/* Google Drive では、ファイルの名前だけを出す (#1902)。 */}
         {file.library.kind === 'GOOGLE_DRIVE' ? file.name : path} · {formatBytes(Number(file.size))}
       </Text>
       {offline.supported && offline.storedSize !== null && (

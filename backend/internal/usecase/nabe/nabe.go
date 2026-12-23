@@ -1,7 +1,7 @@
 // Package nabe は、EDCB の NetworkTV の TS を、ほかのロールに配信する役 (nabe) を扱う (#1535、設計書 1.1、3.1)。
 //
 // EDCB は、同じ局でも NetworkTV ごとにチューナーを使い、1 本の TS を受け取れるのも 2 つまでである。ロールを分けた構成で、
-// mikan と tenban がそれぞれ NetworkTV を開くと、同じサービスでもチューナーを 2 本使う。そこで、nabe だけが NetworkTV を開き、
+// 同じサービスを見るプロセスが 3 つになると、チューナーをもう 1 本使う (#1850)。そこで、nabe だけが NetworkTV を開き、
 // サービスごとに 1 本の TS を、Mirakurun 互換の API (web/mirakurunapi) でほかのロールに配信する。
 //
 // ほかのロールは、インスタンスの登録簿で nabe を引き、サービスのストリームだけを nabe から受け取る (Streams)。
