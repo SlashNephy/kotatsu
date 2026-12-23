@@ -1,11 +1,19 @@
 import { useEffect, useRef } from 'react';
-import { fetchQuery, graphql, useMutation, useRelayEnvironment } from 'react-relay';
-import type { RecordSourceSelectorProxy } from 'relay-runtime';
+import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
+import {
+  applyOptimisticMutation,
+  commitMutation,
+  type Environment,
+  type RecordSourceSelectorProxy,
+} from 'relay-runtime';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { isKeywordMuteMatch } from '../jikkyo/comments';
 
 import { useDataChanges } from '../changes/DataChanges';
-import type { usePlayerSettingsMutation } from './__generated__/usePlayerSettingsMutation.graphql';
+import type {
+  PlayerSettingsInput,
+  usePlayerSettingsMutation,
+} from './__generated__/usePlayerSettingsMutation.graphql';
 import type { usePlayerSettingsQuery } from './__generated__/usePlayerSettingsQuery.graphql';
 import type { CommentSettings, KeywordMuteMatch } from '../jikkyo/comments';
 import type { SaveCallbacks } from '../settings/useAutoSave';
@@ -64,6 +72,35 @@ const settingsQuery = graphql`
   }
 `;
 
+const settingsMutation = graphql`
+  mutation usePlayerSettingsMutation($input: PlayerSettingsInput!) {
+    updatePlayerSettings(input: $input) {
+      jikkyoEnabled
+      commentSources
+      captionsEnabled
+      comments {
+        opacity
+        speed
+        scale
+        showAll
+        mutedKeywords {
+          text
+          match
+        }
+        mutedUsers
+        mutedCommands
+        mixOtherBroadcasts
+      }
+      captions {
+        superimposeLive
+        superimposeRecorded
+        stroke
+        backgroundOpacity
+      }
+    }
+  }
+`;
+
 // linkUpdatedPlayerSettings は、playerSettings を、mutation が返した設定につなぎ替える。この mutation は、端末をまたいで同期する設定
 // (preferences、#1862) を返さないので、つなぎ替える前の設定のものを引き継ぐ。引き継がないと、同期する設定を読む PreferencesSync が
 // 読めなくなり、その後の変更をサーバーへ送らなくなる。
@@ -78,6 +115,49 @@ export function linkUpdatedPlayerSettings(store: RecordSourceSelectorProxy): voi
     updated.setLinkedRecords(preferences, 'preferences');
   }
   root.setLinkedRecord(updated, 'playerSettings');
+}
+
+// saves は、Relay の環境ごとの、最後に受け取った保存。次の保存は、これを待ってから送る。設定の画面のカードが、それぞれこのフックを
+// 使うので、フックごとでなく環境ごとに持つ。
+const saves = new WeakMap<Environment, Promise<void>>();
+
+// commitPlayerSettings は、設定の変更 input を、受け取った順に 1 つずつ送って保存し、結果を callbacks に渡す (設計書 10.2)。
+// 実況のコメントの設定と字幕の設定はまるごと置き換えるので、重ねて送ると、後から着いた古い値で上書きしかねないため。
+// 前の保存を待つ間も、変えた設定は optimisticResponse と optimisticUpdater ですぐに画面に出し、失敗したら元に戻す。
+function commitPlayerSettings(
+  environment: Environment,
+  input: PlayerSettingsInput,
+  optimistic: {
+    optimisticResponse: usePlayerSettingsMutation['response'];
+    optimisticUpdater: (store: RecordSourceSelectorProxy) => void;
+  },
+  callbacks: SaveCallbacks | undefined,
+): void {
+  const shown = applyOptimisticMutation(environment, {
+    mutation: settingsMutation,
+    variables: { input },
+    ...optimistic,
+  });
+  const { onCompleted, onError } = settled(callbacks);
+  const send = () =>
+    new Promise<void>((resolve) => {
+      commitMutation<usePlayerSettingsMutation>(environment, {
+        mutation: settingsMutation,
+        variables: { input },
+        updater: linkUpdatedPlayerSettings,
+        onCompleted: (response, errors) => {
+          shown.dispose();
+          resolve();
+          onCompleted(response, errors);
+        },
+        onError: (error) => {
+          shown.dispose();
+          resolve();
+          onError(error);
+        },
+      });
+    });
+  saves.set(environment, (saves.get(environment) ?? Promise.resolve()).then(send));
 }
 
 // CommentSource は、実況のコメントのソース (#1405)。
@@ -137,34 +217,6 @@ export function usePlayerSettings(): Settings & {
     {},
     { fetchPolicy: 'store-or-network' },
   );
-  const [commit] = useMutation<usePlayerSettingsMutation>(graphql`
-    mutation usePlayerSettingsMutation($input: PlayerSettingsInput!) {
-      updatePlayerSettings(input: $input) {
-        jikkyoEnabled
-        commentSources
-        captionsEnabled
-        comments {
-          opacity
-          speed
-          scale
-          showAll
-          mutedKeywords {
-            text
-            match
-          }
-          mutedUsers
-          mutedCommands
-          mixOtherBroadcasts
-        }
-        captions {
-          superimposeLive
-          superimposeRecorded
-          stroke
-          backgroundOpacity
-        }
-      }
-    }
-  `);
   // ほかの端末で変えたら、読み直す。購読はヘッダーの DataChangesSubscriber が 1 本だけ持つ (#503)。
   // 開いたときは useLazyLoadQuery が読むので、開いた後に変わったときだけ読み直す。
   const changes = useDataChanges(['VIEWER_SETTINGS']);
@@ -186,53 +238,59 @@ export function usePlayerSettings(): Settings & {
 
   const settings = data.playerSettings;
   const update = (input: Partial<Settings>, callbacks?: SaveCallbacks) => {
-    const next = {
-      ...settings,
-      ...input,
-      comments: settings.comments,
-      captions: settings.captions,
-    };
-    commit({
-      variables: { input },
-      ...settled(callbacks),
-      // 切り替えはすぐに画面に出し、失敗したら元に戻す。
-      optimisticResponse: { updatePlayerSettings: next },
-      // 続けて切り替えたときに、前の切り替えを上書きしないよう、変えた項目だけを書く。
-      optimisticUpdater: (store) => {
-        const record = store.getRoot().getLinkedRecord('playerSettings');
-        if (input.jikkyoEnabled !== undefined) {
-          record?.setValue(input.jikkyoEnabled, 'jikkyoEnabled');
-        }
-        if (input.commentSources !== undefined) {
-          record?.setValue([...input.commentSources], 'commentSources');
-          record?.setValue(input.commentSources.includes('NX_JIKKYO'), 'jikkyoEnabled');
-        }
-        if (input.captionsEnabled !== undefined) {
-          record?.setValue(input.captionsEnabled, 'captionsEnabled');
-        }
+    commitPlayerSettings(
+      environment,
+      input,
+      {
+        optimisticResponse: {
+          updatePlayerSettings: {
+            ...settings,
+            ...input,
+            comments: settings.comments,
+            captions: settings.captions,
+          },
+        },
+        // 続けて切り替えたときに、前の切り替えを上書きしないよう、変えた項目だけを書く。
+        optimisticUpdater: (store) => {
+          const record = store.getRoot().getLinkedRecord('playerSettings');
+          if (input.jikkyoEnabled !== undefined) {
+            record?.setValue(input.jikkyoEnabled, 'jikkyoEnabled');
+          }
+          if (input.commentSources !== undefined) {
+            record?.setValue([...input.commentSources], 'commentSources');
+            record?.setValue(input.commentSources.includes('NX_JIKKYO'), 'jikkyoEnabled');
+          }
+          if (input.captionsEnabled !== undefined) {
+            record?.setValue(input.captionsEnabled, 'captionsEnabled');
+          }
+        },
       },
-      updater: linkUpdatedPlayerSettings,
-    });
+      callbacks,
+    );
   };
 
   const setComments = (comments: CommentSettingsInput, callbacks?: SaveCallbacks) => {
-    commit({
-      variables: { input: { comments } },
-      // 変えた設定はすぐに画面に出し、失敗したら元に戻す。
-      optimisticResponse: { updatePlayerSettings: { ...settings, comments } },
-      ...settled(callbacks),
-      updater: linkUpdatedPlayerSettings,
-    });
+    commitPlayerSettings(
+      environment,
+      { comments },
+      {
+        optimisticResponse: { updatePlayerSettings: { ...settings, comments } },
+        optimisticUpdater: linkUpdatedPlayerSettings,
+      },
+      callbacks,
+    );
   };
 
   const setCaptions = (captions: CaptionSettings, callbacks?: SaveCallbacks) => {
-    commit({
-      variables: { input: { captions } },
-      // 変えた設定はすぐに画面に出し、失敗したら元に戻す。
-      optimisticResponse: { updatePlayerSettings: { ...settings, captions } },
-      ...settled(callbacks),
-      updater: linkUpdatedPlayerSettings,
-    });
+    commitPlayerSettings(
+      environment,
+      { captions },
+      {
+        optimisticResponse: { updatePlayerSettings: { ...settings, captions } },
+        optimisticUpdater: linkUpdatedPlayerSettings,
+      },
+      callbacks,
+    );
   };
 
   const muteUser = (userId: string) => {

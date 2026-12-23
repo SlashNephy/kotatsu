@@ -762,10 +762,8 @@ async function writeDirect(
       await writeText(
         directory,
         pendingName,
-        JSON.stringify({
-          ...pendingOf(source, 'direct', full),
-          ...(previous === null ? {} : { startedAt: previous.startedAt }),
-        }),
+        // 途中の記録は、続きを受け取り始めるたびに書き直し、放っておいたとみなすまでの時間を数え直す。
+        JSON.stringify(pendingOf(source, 'direct', full)),
       );
       setState(source.id, { kind: 'saving', received: offset, total, mode: 'direct' });
 

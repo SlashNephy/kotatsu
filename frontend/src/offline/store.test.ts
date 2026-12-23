@@ -558,6 +558,49 @@ describe('続きからの保存 (#2837)', () => {
 
     expect(recordings.children.has('rec-1')).toBe(false);
   });
+
+  test('続きを受け取り始めたら、7 日を数え直す', async () => {
+    const day = 24 * 3_600_000;
+    const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+    // 6 日前に始め、まだ書き終えていない保存。
+    directory.put('pending.json', pendingOf(10, new Date(Date.now() - 6 * day).toISOString()));
+    directory.put('video.m2ts', 'abcde');
+    // 続きを少し受け取ったところで、また回線が切れる。
+    vi.stubGlobal('fetch', () => {
+      let pulls = 0;
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          pulls += 1;
+          if (pulls === 1) {
+            controller.enqueue(new TextEncoder().encode('fgh'));
+          } else {
+            controller.error(new TypeError('network error'));
+          }
+        },
+      });
+
+      return Promise.resolve(
+        new Response(body, { status: 206, headers: { 'Content-Range': 'bytes 5-9/10' } }),
+      );
+    });
+    const [save] = await store.resumeUnfinishedSaves();
+    expect(await save!.saving).toEqual({ kind: 'error', reason: 'interrupted' });
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      // 最初に始めてから 8 日、続きを受け取り始めてから 2 日。
+      vi.setSystemTime(Date.now() + 2 * day);
+      await store.refreshOfflineRecordings();
+      expect(recordings.children.has('rec-1')).toBe(true);
+
+      // 続きを受け取り始めてから 8 日。
+      vi.setSystemTime(Date.now() + 6 * day);
+      await store.refreshOfflineRecordings();
+      expect(recordings.children.has('rec-1')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('続きからの保存の失敗と競合 (#2837)', () => {

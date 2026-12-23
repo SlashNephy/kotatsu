@@ -48,7 +48,7 @@ export function EventRelayAlert({ relay, notice }: { relay: EventRelay; notice: 
 
   return (
     <Alert
-      color={notice.kind === 'unavailable' ? 'amber' : 'blue'}
+      color={notice.kind === 'unavailable' ? 'amber' : 'gray'}
       role="status"
       withCloseButton={notice.kind !== 'switching'}
       closeButtonLabel={t('app.close')}

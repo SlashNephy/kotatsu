@@ -1,4 +1,4 @@
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { createTestEnvironment, renderRoute } from '../test/route';
@@ -18,5 +18,16 @@ describe('NetworkActivityPage', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(
       '読み込めませんでした。時間をおいてやり直してください',
     );
+  });
+
+  test('設定のメニューへ戻るパンくずを置き、設定の一覧が左に出る広い画面では隠す', async () => {
+    const environment = createTestEnvironment(() => undefined);
+    await renderRoute(Route, '/network-activity', '/network-activity', environment);
+
+    // jsdom の画面の幅は「広い画面」に入り、隠れているものは役割の名前では探せないので、ラベルで探す。
+    const nav = screen.getByLabelText('パンくずリスト');
+    const link = within(nav).getByRole('link', { name: '設定', hidden: true });
+    expect(link.getAttribute('href')).toBe('/settings');
+    expect(nav.className).toContain('mantine-hidden-from-md');
   });
 });

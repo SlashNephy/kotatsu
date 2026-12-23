@@ -18,11 +18,35 @@ const tuner = {
 };
 
 describe('otherRoles', () => {
+  const all = ['tenban', 'neko', 'mikan', 'nekonote', 'kyusu', 'nabe'];
+  const tuners = [{ name: 'PX-Q3PE', types: ['GR'] }];
+
   test.each([
-    { roles: ['tenban', 'neko', 'mikan', 'nekonote', 'kyusu'], want: [] },
-    { roles: ['tenban'], want: ['neko', 'mikan', 'nekonote', 'kyusu'] },
-  ])('$roles', ({ roles, want }) => {
-    expect(otherRoles(roles)).toEqual(want);
+    { name: 'all の構成', sources: [kotatsu, tuner], roles: all, tuners, want: [] },
+    {
+      name: 'ロールを分けた構成では、nabe のほかのロール',
+      sources: [kotatsu, tuner],
+      roles: ['tenban'],
+      tuners,
+      want: ['neko', 'mikan', 'nekonote', 'kyusu'],
+    },
+    { name: 'EDCB で all の構成', sources: [kotatsu], roles: all, tuners, want: [] },
+    {
+      name: 'EDCB でロールを分けた構成では、nabe も',
+      sources: [kotatsu],
+      roles: ['tenban'],
+      tuners,
+      want: ['neko', 'mikan', 'nekonote', 'kyusu', 'nabe'],
+    },
+    {
+      name: 'チューナーサーバーを設定していなければ、nabe のほかのロール',
+      sources: [kotatsu],
+      roles: ['tenban'],
+      tuners: [],
+      want: ['neko', 'mikan', 'nekonote', 'kyusu'],
+    },
+  ])('$name', ({ sources, roles, tuners: found, want }) => {
+    expect(otherRoles({ sources, roles, tuners: found })).toEqual(want);
   });
 });
 
@@ -31,7 +55,7 @@ describe('environmentText', () => {
     expect(
       environmentText({
         sources: [kotatsu, tuner],
-        roles: ['tenban', 'neko', 'mikan', 'nekonote', 'kyusu'],
+        roles: ['tenban', 'neko', 'mikan', 'nekonote', 'kyusu', 'nabe'],
         tuners: [
           { name: 'PX-Q3PE', types: ['GR'] },
           { name: 'PX-Q3PE', types: ['GR'] },

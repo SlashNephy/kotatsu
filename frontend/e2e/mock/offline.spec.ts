@@ -61,7 +61,7 @@ test('端末に保存した録画を、オフラインで一覧して再生で�
   // オフラインでは自分のユーザーを読めないので、ヘッダーには、保存した録画へのリンクだけが出る。
   await page.getByRole('link', { name: '端末の録画' }).click();
   await expect(page.getByText('オフラインの番組')).toBeVisible();
-  await page.getByRole('link', { name: '再生' }).click();
+  await page.getByRole('link', { name: 'オフライン再生' }).click();
 
   // 変換のプレイヤーは、保存したファイルを Range で読むので、ファイル全体の長さが video の長さになる。
   const video = page.locator('video');

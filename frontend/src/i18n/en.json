@@ -85,7 +85,6 @@
     "permissionDenied": "Notifications from this site are blocked in this browser. Allow them in the browser's site settings to subscribe.",
     "permissionDismissed": "Web Push was not subscribed because notifications were not allowed. Allow them when asked to subscribe.",
     "unsubscribeError": "Could not unsubscribe from Web Push. Please try again later.",
-    "preferenceError": "Could not change the notification settings. Please try again later.",
     "preferenceNote": "Web Push is delivered only to subscribed devices. Subscribe on each device where you want to receive notifications.",
     "ruleReservations": "Rule reservations",
     "recipientsNote": "Recording and conflict notifications go to the person who made the reservation for manual reservations, and to the person who created the rule for rule reservations. Turn off \"Rule reservations\" to stop receiving those for rule reservations.",
@@ -300,7 +299,7 @@
     },
     "shortcutKeys": {
       "title": "Key, gamepad, and mouse bindings",
-      "description": "Change the keys and gamepad buttons bound to player actions on this device. Press \"Add key\" or \"Add button\", then press the key or button you want to bind (press Esc to cancel a key). Anything already bound to another action is removed from it. Remotes that appear as keyboards can also be used once bound here. A gamepad becomes available after you press any of its buttons once.",
+      "description": "Change the keys and gamepad buttons bound to player actions. Press \"Add key\" or \"Add button\", then press the key or button you want to bind (press Esc to cancel a key). Anything already bound to another action is removed from it. Remotes that appear as keyboards can also be used once bound here. A gamepad becomes available after you press any of its buttons once.",
       "add": "Add key",
       "waiting": "Press a key",
       "remove": "Remove {{key}}",
@@ -1973,7 +1972,7 @@
     "audio": "Audio",
     "audioLanguage": {
       "label": "Preferred language",
-      "description": "If audio in this language is available, it plays until you choose another audio track (remembered on this device).",
+      "description": "If audio in this language is available, it plays until you choose another audio track (synced across devices).",
       "none": "None (main audio)"
     },
     "audioMain": "Main audio",
@@ -2496,11 +2495,19 @@
       },
       "kinds": {
         "anime_import": "Import integration data",
+        "anime_following_import": "Import watch status of the people you follow",
         "anime_match": "Match anime programs",
+        "anime_nicolog": "Find screening comments",
         "anime_record": "Record watched anime",
         "anime_watch_progress_prune": "Prune anime watch progress",
         "anime_wishlist_import": "Import wishlists",
         "audit_prune": "Prune audit log",
+        "backup": "Backup",
+        "drama_match": "Match drama programs",
+        "drama_record": "Record watched dramas",
+        "drama_record_prune": "Prune unfinished drama connections",
+        "drama_watchlist_import": "Import drama watchlists",
+        "network_activity_prune": "Prune network activity record",
         "notification_dispatch": "Dispatch notifications",
         "notification_prune": "Prune notifications",
         "oauth_prune": "Prune MCP tokens",
@@ -2511,7 +2518,10 @@
         "recording_cm_detect": "Commercial sections",
         "recording_join": "Join segments",
         "recording_join_finalize": "Clean up after joining",
+        "recording_settle": "Finalize recording file names",
+        "recording_settle_sweep": "Find recording files without a final name",
         "recording_transcode": "Transcode recording",
+        "recording_tvtplay_chapters": "TvtPlay chapter file",
         "session_prune": "Prune sessions",
         "storage_capacity_check": "Manage capacity",
         "thumbnail_generate": "Thumbnail",
@@ -2520,6 +2530,7 @@
         "timeshift_promote_reap": "Clean up timeshift promotions",
         "timeshift_prune": "Discard timeshift",
         "watch_notify": "Watch reservation notification",
+        "watch_progress_prune": "Prune recording watch positions",
         "web_push_deliver": "Deliver Web Push",
         "webhook_deliver": "Deliver webhook",
         "caption_model_download": "Download caption model",
@@ -2831,7 +2842,7 @@
     },
     "retention": {
       "title": "Retention",
-      "summary": "Change how many days to keep programs that have finished airing and in-app notifications"
+      "summary": "Change how many days to keep programs that have finished airing, in-app notifications, recording watch positions, the network activity record, and the audit log"
     },
     "backup": {
       "title": "Backup",

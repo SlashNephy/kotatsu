@@ -98,7 +98,7 @@ function RootLayout() {
     select: (matches) => matches.some((match) => match.staticData.settingsNav),
   });
   useThemeColor();
-  // ヘッダーのロゴは、この端末で選んだアイコンにする (#1665)。
+  // ヘッダーのロゴは、外観の設定で選んだアイコンにする (#1665)。
   const [appIcon] = useAppIcon();
   // アプリのアイコンと名前は、押すとホームを開く。アイコンは飾りなので、読み上げない。
   const brand = (
