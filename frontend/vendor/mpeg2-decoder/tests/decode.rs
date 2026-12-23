@@ -21,17 +21,18 @@ fn fnv1a(data: &[u8]) -> u64 {
 }
 
 /// Frames output and FNV-1a of their visible Y, Cb and Cr samples, in
-/// display order. The values were taken from a decode that matched ffmpeg
-/// to at least 63 dB on every frame; they pin the
-/// output so that any change to it has to be explained.
+/// display order. The values were taken from a decode within 1 of the
+/// reference decoder's on every sample (`conformance.mjs` in
+/// `frontend/bench/mpeg2-decoder` compares the two); they pin the output so
+/// that any change to it has to be explained.
 const GOLDEN: [(&str, usize, u64); 7] = [
-    ("altscan.m2v", 8, 0x4a7a_d267_899b_700a),
-    ("escape.m2v", 6, 0x707d_f006_a63f_afd6),
-    ("hd1080i.m2v", 15, 0xc8a1_21eb_f049_3534),
-    ("i_only.m2v", 3, 0x886f_90c2_0a6c_41b0),
-    ("ibbp.m2v", 15, 0x75eb_af27_4b04_d2da),
-    ("ip.m2v", 10, 0xb34e_aec8_1c31_5f8c),
-    ("open_gop_leading_bb.m2v", 46, 0x72d9_13ed_b55d_9364),
+    ("altscan.m2v", 8, 0x48e4_4ac3_ec63_bffc),
+    ("escape.m2v", 6, 0x5652_e359_e560_01ce),
+    ("hd1080i.m2v", 15, 0x5ab7_6c37_0587_67d8),
+    ("i_only.m2v", 3, 0xf582_7121_55c2_9a8a),
+    ("ibbp.m2v", 15, 0x9358_2b61_167e_ea31),
+    ("ip.m2v", 10, 0xeb78_cfb6_bddd_55e9),
+    ("open_gop_leading_bb.m2v", 46, 0x982f_4e96_12da_6644),
 ];
 
 /// Visible samples of a frame, plane after plane.

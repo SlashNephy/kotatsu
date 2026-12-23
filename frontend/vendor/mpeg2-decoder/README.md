@@ -11,6 +11,7 @@ PES を 1 つずつ渡すと、ピクチャに分けてデコードし、表示�
 取り込んだ範囲を書いたのは、otyaさん、SoraneOumiさん、libratechwさん、tsukumiさんです（フォークのコミットの履歴から）。
 フォークのリポジトリは見られなくなったので、上流は追わず、ここのソースを直接修正します。
 取り込んだ後に、動きベクトルを持つイントラのマクロブロック（`concealment_motion_vectors`）の読み方と、壊れたスライスで後回しにしたマクロブロックの扱いを修正しました。
+逆DCT（`src/mpeg2/decode/idct.rs`）は、誤差が積もらないように単精度の浮動小数点で書き直しました。closed GOPの先頭のBフレームも出すようにしました。
 ピクチャへの分割と PTS の対応付け（`src/access_unit.rs`）、ストリームのデコード（`src/video.rs`）、JavaScript の API（`src/bindings.rs`）は、Kotatsu で書いたものです。
 
 ## ビルド
