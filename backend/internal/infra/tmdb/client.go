@@ -28,7 +28,7 @@ const (
 	DefaultURL = "https://api.themoviedb.org"
 	// DefaultInterval は、問い合わせの間隔の下限 (付録 A)。TMDB は上限を公開していないが、控えめにする。
 	DefaultInterval = 250 * time.Millisecond
-	// Language は、作品名と話の名前を取得する言語。日本の放送の番組名と照合するので、日本語で取得する。
+	// Language は、作品名とエピソードの名前を取得する言語。日本の放送の番組名と照合するので、日本語で取得する。
 	Language = "ja-JP"
 	// requestTimeout は、1 回の問い合わせの時間の上限。
 	requestTimeout = 30 * time.Second
@@ -84,7 +84,7 @@ type Series struct {
 	Seasons      []*Season
 }
 
-// Episode は、シーズンの話 1 つ。
+// Episode は、シーズンのエピソード 1 つ。
 type Episode struct {
 	EpisodeNumber int32  `json:"episodeNumber"`
 	AirDate       string `json:"airDate"`
@@ -217,7 +217,7 @@ type seasonResponse struct {
 	} `json:"episodes"`
 }
 
-// Season は、作品 id のシーズン number の話の一覧を返す。シーズンがなければ ErrNotFound を返す。
+// Season は、作品 id のシーズン number のエピソードの一覧を返す。シーズンがなければ ErrNotFound を返す。
 func (c *Client) Season(ctx context.Context, token string, id, number int32) ([]*Episode, error) {
 	var res seasonResponse
 	if err := c.get(ctx, token, fmt.Sprintf("/3/tv/%d/season/%d", id, number), url.Values{}, &res); err != nil {

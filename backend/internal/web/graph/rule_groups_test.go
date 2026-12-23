@@ -180,7 +180,7 @@ func TestSetRulesGroup(t *testing.T) {
 	assert.Equal(t, animeLabel, f.groupOf(t, ids[1]))
 }
 
-// TestRuleGroupErrors は、視聴者がグループを変えられず、読めることと、正しくない入力のエラーコードを確認する。
+// TestRuleGroupErrors は、視聴者ロールのユーザーがグループを変えられず、読めることと、正しくない入力のエラーコードを確認する。
 func TestRuleGroupErrors(t *testing.T) {
 	t.Parallel()
 

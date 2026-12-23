@@ -45,7 +45,7 @@ export type DemoProgram = {
   genres: Genre[];
   audios: { componentType: number; isMain: boolean; languages: string[]; samplingRate: number }[];
   sharedFrom: null;
-  // relayedTo は、イベントリレーの引き継ぎ先。デモではどの番組も引き継がない。
+  // relayedTo は、リレー先。デモではどの番組もリレーしない。
   relayedTo: never[];
   // start と end は、照合や並べ替えに使う、ミリ秒の時刻。
   start: number;

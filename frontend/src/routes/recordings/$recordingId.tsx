@@ -381,7 +381,7 @@ function Recording({ recordingId }: { recordingId: string }) {
               lv1
               lv2
             }
-            # 録画を始めたときにコピーした、TMDB で結びつけた作品と話 (#1651、設計書 3.9)。
+            # 録画を始めたときにコピーした、TMDB で結びつけた作品とエピソード (#1651、設計書 3.9)。
             dramaEpisode {
               series {
                 tmdbId
@@ -397,7 +397,7 @@ function Recording({ recordingId }: { recordingId: string }) {
               url
               watched
             }
-            # 録画を始めたときにコピーした、しょぼいカレンダーで結びつけた話 (設計書 3.8)。
+            # 録画を始めたときにコピーした、しょぼいカレンダーで結びつけたエピソード (設計書 3.8)。
             animeEpisodes {
               syobocalTid
               syobocalUrl
@@ -579,7 +579,7 @@ function Recording({ recordingId }: { recordingId: string }) {
   const tagsChanged = JSON.stringify(tags) !== JSON.stringify(savedTags);
   const segments = recording.files.filter((file) => file.kind === 'SEGMENT');
   const size = segments.reduce((sum, file) => sum + Number(file.size), 0);
-  // others は、EPGStation から取り込んだ、エンコード済みの MP4 のような TS 以外のファイル (設計書 6.3)。
+  // others は、EPGStation からインポートした、エンコード済みの MP4 のような TS 以外のファイル (設計書 6.3)。
   const others = recording.files.filter((file) => file.kind === 'OTHER' && file.url != null);
   const failed = (errors: readonly unknown[] | null | undefined) =>
     errors != null && errors.length > 0;
@@ -608,7 +608,7 @@ function Recording({ recordingId }: { recordingId: string }) {
     data.systemSettings.recordingDownloadsEnabled &&
     recording.cmSections.length > 0;
   // 前に CM の区間を解析したことがあれば、カードの三点のメニューからやり直しを頼む。
-  // まだなら、カードの本文のボタンから頼む。視聴者には、どちらも出さない。
+  // まだなら、カードの本文のボタンから頼む。視聴者ロールのユーザーには、どちらも出さない。
   const cmDetected = recording.cmDetection.detectedAt != null;
   const canRedetectCm = canEdit && cmDetected;
   const canDetectCm = canEdit && !cmDetected && !cmDetectionActive(recording.cmDetection.state);
@@ -630,7 +630,7 @@ function Recording({ recordingId }: { recordingId: string }) {
     });
 
   // 前に字幕を生成したことがあれば、字幕のカードの三点のメニューから生成し直しを頼む。
-  // まだなら、カードの本文のボタンから頼む。視聴者には、どちらも出さない。
+  // まだなら、カードの本文のボタンから頼む。視聴者ロールのユーザーには、どちらも出さない。
   const captionsGenerated = recording.autoCaptionsStatus.generatedAt != null;
   const canRegenerateCaptions = canEdit && captionsGenerated;
   const canGenerateCaptions =
@@ -681,7 +681,7 @@ function Recording({ recordingId }: { recordingId: string }) {
               }
             />
             {/* 視聴済みは終わりの近くまで見ると付く (#2183)。録画の一覧のカードと同じく、サムネイルの右下にマークを出す。
-                マークを押すと、確認してから視聴済みの記録を消す。自分だけの記録なので、視聴者も消せる。
+                マークを押すと、確認してから視聴済みの記録を消す。自分だけの記録なので、視聴者ロールのユーザーも消せる。
                 手で視聴済みにするのは、録画の一覧のカードのボタンから。 */}
             {recording.watched && (
               <Badge
@@ -828,7 +828,7 @@ function Recording({ recordingId }: { recordingId: string }) {
                     >
                       {t('recordings.regenerateImages')}
                     </Menu.Item>
-                    {/* インデックスとドロップなどの集計を、録画のファイルから作り直す。終われば画像も作り直す (#476)。 */}
+                    {/* インデックスとドロップなどの集計を、録画ファイルから作り直す。終われば画像も作り直す (#476)。 */}
                     <Menu.Item
                       leftSection={<ScanSearch size={14} aria-hidden />}
                       onClick={() =>
@@ -869,7 +869,7 @@ function Recording({ recordingId }: { recordingId: string }) {
               )}
             </Text>
           )}
-          {/* 外部プレイヤー用の URL は、TS のセグメントを流す。セグメントのない取り込んだ録画では、「再生」ごと出さない。
+          {/* 外部プレイヤー用の URL は、TS のセグメントを流す。セグメントのない、インポートした録画では、「再生」ごと出さない。
               発行した URL はボタンの並びを押し下げないよう、ダイアログで出す。 */}
           <Modal opened={streamURL.shown} onClose={streamURL.hide} title={t('streamURL.label')}>
             <ExternalStreamURLResult issued={streamURL.issued} error={streamURL.error} />
@@ -890,7 +890,7 @@ function Recording({ recordingId }: { recordingId: string }) {
               service={recording.service}
               label={canEdit ? t('recordings.titleMenu') : undefined}
             >
-              {/* 視聴者には削除の操作を出さない。項目がなく、探すサイトもなければ、メニューごと出さない。 */}
+              {/* 視聴者ロールのユーザーには削除の操作を出さない。項目がなく、探すサイトもなければ、メニューごと出さない。 */}
               {canEdit ? (
                 <Menu.Item
                   color="red"

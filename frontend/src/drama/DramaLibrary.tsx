@@ -31,7 +31,7 @@ import { episodeLabel } from './DramaEpisode';
 import { DramaWatchedButton, DramaWatchStatusMenu, watchStatusOf } from './DramaWatchControls';
 import { dramaPeriodOf, matchesDramaFilters, type DramaFilters } from './library';
 
-// maxRecordedEpisodes は、カードに並べる、録画のある話の数の上限。残りは数だけを示す。
+// maxRecordedEpisodes は、カードに並べる、録画のあるエピソードの数の上限。残りは数だけを示す。
 const maxRecordedEpisodes = 6;
 
 type Work = DramaLibraryQuery$data['dramaLibrary']['works'][number];
@@ -45,8 +45,8 @@ const periodColors: Partial<Record<Period, string>> = {
   ended: 'gray',
 };
 
-// DramaLibrary は、ログイン中のユーザーが「見ている」「見たい」にしたドラマの作品を、作品ごとに、次に見る話、次の放送、
-// まだ見ていない録画と並べる (ドラマの視聴管理の画面。設計書 3.9、10.3、#1652)。予約はアニメの画面と同じく、視聴者には出さない。
+// DramaLibrary は、ログイン中のユーザーが「見ている」「見たい」にしたドラマの作品を、作品ごとに、次に見るエピソード、次の放送、
+// まだ見ていない録画と並べる (ドラマの視聴管理の画面。設計書 3.9、10.3、#1652)。予約はアニメの画面と同じく、視聴者ロールのユーザーには出さない。
 export function DramaLibrary({ filters }: { filters: DramaFilters }) {
   const { t } = useTranslation();
   // 予約や録画、番組表が変わったときと、Simkl のウォッチリストを取り込んで作品が変わったとき (#1649) に、読み直す。
@@ -232,7 +232,7 @@ function WorkCard({
   const broadcast = work.nextBroadcast;
   const next = work.nextEpisode;
   const last = work.lastWatched;
-  // 見た話が分かれば、まだ見ていない話の録画だけを並べる。分からなければ、見たかを示さずにすべて並べる。
+  // 見たエピソードが分かれば、まだ見ていないエピソードの録画だけを並べる。分からなければ、見たかを示さずにすべて並べる。
   const recorded = work.recordedEpisodes.filter((episode) => episode.watched !== true);
   const shown = recorded.slice(0, maxRecordedEpisodes);
 
@@ -307,7 +307,7 @@ function WorkCard({
         )}
         {next != null && (
           <Group gap="xs">
-            {/* 次の話が進んだら、ボタンを作り直す。 */}
+            {/* 次のエピソードが進んだら、ボタンを作り直す。 */}
             <DramaWatchedButton
               key={`${next.seasonNumber}:${next.episodeNumber}`}
               episode={{

@@ -113,7 +113,7 @@ function sameWatchRule(a: WatchRuleForm, b: WatchRuleForm) {
 }
 
 // WatchRuleEditor は、視聴ルールを編集するフォームと、条件に一致する番組のプレビュー (設計書 4.8)。
-// 条件の入力とプレビューは、録画のルールの編集の画面と同じものを使う。
+// 条件の入力とプレビューは、録画ルールの編集の画面と同じものを使う。
 export function WatchRuleEditor({ watchRuleId, initial, channelTypes, services }: Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();

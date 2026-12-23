@@ -96,7 +96,7 @@ type DeleteNotBroadcastProgramsRow struct {
 }
 
 // 放送が始まった後に上流から消え、放送されなかったとみなした番組を消し、消した番組を返す (設計書 3.3、#2910)。
-// 予約か録画のある番組は消さない。予約の追従、録画、イベントリレーの引き継ぎは番組の行を読むので、EndVanishedPrograms で終わらせる。
+// 予約か録画のある番組は消さない。予約の追従、録画、イベントリレーへの追従は番組の行を読むので、EndVanishedPrograms で終わらせる。
 func (q *Queries) DeleteNotBroadcastPrograms(ctx context.Context, arg DeleteNotBroadcastProgramsParams) ([]DeleteNotBroadcastProgramsRow, error) {
 	rows, err := q.db.Query(ctx, deleteNotBroadcastPrograms, arg.ServiceIds, arg.EventIds, arg.Now)
 	if err != nil {
@@ -484,7 +484,7 @@ type ListServiceProgramNamesLikeParams struct {
 }
 
 // サービスの番組表の番組のうち、正規化した番組名が pattern (LIKE のパターン) に当たるものの、正規化した番組名 (#2041)。
-// 番組からルールを作るとき、同じ作品のほかの回を探して、回ごとに変わるサブタイトルをキーワードから除くのに使う。event_id の番組は除く。
+// 番組からルールを作るとき、同じ作品のほかのエピソードを探して、エピソードごとに変わるサブタイトルをキーワードから除くのに使う。event_id の番組は除く。
 func (q *Queries) ListServiceProgramNamesLike(ctx context.Context, arg ListServiceProgramNamesLikeParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, listServiceProgramNamesLike, arg.ServiceID, arg.EventID, arg.Pattern)
 	if err != nil {

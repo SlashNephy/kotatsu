@@ -6,6 +6,6 @@ package domain
 //
 // ENUM(
 // user // ユーザーの操作。
-// system // システムのロールの操作 (neko による自動予約など)。
+// system // システムのロールの操作 (neko によるルール予約など)。
 // )
 type AuditActorType string

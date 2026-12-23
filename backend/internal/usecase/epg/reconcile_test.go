@@ -1488,7 +1488,7 @@ func (f *fixture) record(t *testing.T, eventID int) {
 	require.NoError(t, err)
 }
 
-// reserve は、番組 eventID の手動の予約を入れる。
+// reserve は、番組 eventID の手動予約を入れる。
 func (f *fixture) reserve(t *testing.T, eventID int) {
 	t.Helper()
 

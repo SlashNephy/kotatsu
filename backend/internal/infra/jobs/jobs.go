@@ -28,7 +28,7 @@ const (
 	// maxWorkers は、nekonote が既定のキューで同時に実行するジョブの数の上限。
 	maxWorkers = 10
 	// QueueMedia は、FFmpeg で動画を読むような重いジョブのキュー。
-	// EPGStation から多くの録画を取り込んだときも、CPU とディスクを使い切らないよう、1 つずつ実行する。
+	// EPGStation から多くの録画をインポートしたときも、CPU とディスクを使い切らないよう、1 つずつ実行する。
 	QueueMedia = "media"
 	// QueueCM は、録画の CM の区間を見分けるジョブのキュー (#479)。録画を読み通して FFmpeg を動かすので、1 つずつ実行する。
 	// 代表画像やセグメントをつなぐジョブ (QueueMedia) を、見分け終わるまで待たせないよう、別のキューにする。
@@ -43,8 +43,8 @@ const (
 	QueueCaptions = "captions"
 	// QueueBackup は、バックアップするジョブのキュー (#1926)。定期のものと頼まれたものを、1 つずつバックアップする。
 	QueueBackup = "backup"
-	// PriorityImported は、取り込んだ録画のためのジョブの優先度 (River の 1〜4 のうち、最も低い 4)。
-	// 大量に取り込んでも、新しく録った録画の解析やサムネイルが、取り込んだ分の後ろで待たないようにする (#551)。
+	// PriorityImported は、インポートした録画のためのジョブの優先度 (River の 1〜4 のうち、最も低い 4)。
+	// 大量にインポートしても、新しく録った録画の解析やサムネイルが、インポートした分の後ろで待たないようにする (#551)。
 	PriorityImported = 4
 	// PriorityDefault は、River の既定の優先度 (最も高い 1)。既定で低い優先度のジョブを、頼まれて動かすときに使う。
 	PriorityDefault = 1

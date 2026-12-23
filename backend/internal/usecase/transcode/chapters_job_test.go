@@ -341,7 +341,7 @@ func TestChaptersWorkerFails(t *testing.T) {
 }
 
 // TestChaptersWorkerSkips は、Kotatsu が変換した MP4 のない録画では、何もコピーせずに終えることを確認する (#1510)。
-// EPGStation から取り込んだ MP4 のように、変換した名前でないその他のファイルは書き換えない。
+// EPGStation からインポートした MP4 のように、変換した名前でないその他のファイルは書き換えない。
 func TestChaptersWorkerSkips(t *testing.T) {
 	t.Parallel()
 

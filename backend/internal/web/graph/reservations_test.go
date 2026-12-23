@@ -378,7 +378,7 @@ func TestReservationErrors(t *testing.T) {
 		})
 	}
 
-	// 視聴者も予約の一覧は見られる。
+	// 視聴者ロールのユーザーも予約の一覧は見られる。
 	t.Run("viewer can read", func(t *testing.T) {
 		t.Parallel()
 

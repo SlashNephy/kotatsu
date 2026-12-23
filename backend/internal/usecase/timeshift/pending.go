@@ -29,9 +29,9 @@ type pendingWrites struct {
 	writes []pendingWrite
 	// flushing は、書いているところを 1 つにする。同じ書き込みを、2 つの goroutine で重ねて書かない。
 	flushing sync.Mutex
-	// assignment は、録っている割り振り。書く前に、ほかの mikan が取っていないかを、世代番号で確認する。
+	// assignment は、録っている担当。書く前に、ほかの mikan が取っていないかを、世代番号で確認する。
 	assignment *recording.Assignment
-	// unreachable は、割り振りを確認しようとして DB に届かなかったかどうか。ログを、届かなくなったときと戻ったときに 1 度ずつ出す。
+	// unreachable は、担当の行を確認しようとして DB に届かなかったかどうか。ログを、届かなくなったときと戻ったときに 1 度ずつ出す。
 	unreachable atomic.Bool
 }
 
@@ -43,7 +43,7 @@ type pendingWrite struct {
 	discard func()
 }
 
-// newPendingWrites は、割り振り assignment を録る間の pendingWrites を返す。
+// newPendingWrites は、担当 assignment で録る間の pendingWrites を返す。
 func newPendingWrites(assignment *recording.Assignment) *pendingWrites {
 	return &pendingWrites{mu: sync.Mutex{}, writes: nil, flushing: sync.Mutex{}, assignment: assignment, unreachable: atomic.Bool{}}
 }
@@ -140,7 +140,7 @@ func (r *Recorder) writeOrDefer(
 }
 
 // flushPending は、積んだ書き込みを書く。書き終えたら、そのことをログに残す。
-// 書く前に、割り振りがまだこの mikan のものかを確認する。DB が戻った直後にほかの mikan が取っていたら、
+// 書く前に、担当がまだこの mikan のものかを確認する。DB が戻った直後にほかの mikan が取っていたら、
 // その mikan の記録を古い記録で上書きしないよう、書かずに破棄する (#1073)。
 func (r *Recorder) flushPending(ctx context.Context, logger *slog.Logger, pending *pendingWrites) {
 	if !pending.waiting() {

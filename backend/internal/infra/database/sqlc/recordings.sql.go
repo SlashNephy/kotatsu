@@ -27,7 +27,7 @@ type AddRecordingStatsParams struct {
 	ID          uuid.UUID
 }
 
-// 書き終えたセグメントのドロップ、エラー、スクランブルを、録画の集計に足す。judged_drops は、判定に数えるドロップ (設計書 5.3)。
+// 書き終えたセグメントのドロップ、エラー、スクランブルを、録画の集計に足す。judged_drops は、判定対象のドロップ (設計書 5.3)。
 func (q *Queries) AddRecordingStats(ctx context.Context, arg AddRecordingStatsParams) error {
 	_, err := q.db.Exec(ctx, addRecordingStats,
 		arg.Drops,
@@ -173,7 +173,7 @@ type DeleteRecordingFilesParams struct {
 	Ids         []uuid.UUID
 }
 
-// 録画のファイルの記録を消す。セグメントを 1 つにつないだあとで、つないだ元のセグメントとインデックスの記録を消すのに使う。
+// 録画ファイルの記録を消す。セグメントを 1 つにつないだあとで、つないだ元のセグメントとインデックスの記録を消すのに使う。
 func (q *Queries) DeleteRecordingFiles(ctx context.Context, arg DeleteRecordingFilesParams) error {
 	_, err := q.db.Exec(ctx, deleteRecordingFiles, arg.RecordingID, arg.Ids)
 	return err
@@ -228,7 +228,7 @@ WITH failed AS (
   UPDATE recordings r SET
     state = CASE WHEN EXISTS (SELECT 1 FROM reservations res WHERE res.id = r.reservation_id AND res.enabled) THEN 'failed' ELSE 'stopped' END,
     failure_detail = CASE WHEN EXISTS (SELECT 1 FROM reservations res WHERE res.id = r.reservation_id AND res.enabled) THEN r.failure_detail END,
-    -- 録画できずに割り振りを手放した mikan が理由を残していれば、それを使う (#524)。エラーの本文 (#1467) も、残したものをそのまま使う。
+    -- 録画できずに担当を手放した mikan が理由を残していれば、それを使う (#524)。エラーの本文 (#1467) も、残したものをそのまま使う。
     failure_reason = CASE WHEN EXISTS (SELECT 1 FROM reservations res WHERE res.id = r.reservation_id AND res.enabled)
       THEN coalesce(r.failure_reason, 'stream_interrupted') END,
     recorded_until = coalesce(
@@ -270,8 +270,8 @@ type FailStuckRecordingsRow struct {
 	FailureReason *string
 }
 
-// 番組の終わりが before より前に過ぎても「録画中」のままで、録画している割り振り (終わっていないもの) もない録画を、失敗にする。
-// 録画していた mikan がいなくなったか、予約を消して割り振りが消えたもので、ほかに録画を終える人がいない (#516)。
+// 番組の終わりが before より前に過ぎても「録画中」のままで、録画している担当 (終わっていないもの) もない録画を、失敗にする。
+// 録画していた mikan がいなくなったか、予約を消して担当の行が消えたもので、ほかに録画を終える人がいない (#516)。
 // 録画した時間の終わりは、書いたセグメントの終わりにする。失敗にした録画は、同じ文で失敗の累計に足す (#960)。
 // 失敗にした理由も返し、失敗の通知に使う (#2312)。
 // 予約を消したか無効にした録画は、ユーザーが中止したものなので、失敗ではなく中止にする (設計書 5.5)。失敗の累計には足さない。
@@ -327,7 +327,7 @@ type FinishRecordingParams struct {
 }
 
 // 録画を state で終える。失敗のエラーの本文 (#1467) は、失敗でなければ NULL を渡して消す。失敗に変わったときは、同じ文で失敗の累計に足す (#960)。すでに失敗の録画を、もう一度失敗で終えても足さない。
-// prev には FOR UPDATE を付けない。付けると、同じ文の UPDATE がその行を飛ばす。同じ録画を同時に終えないことは、呼び出し側が割り振りの世代のロックで守る。
+// prev には FOR UPDATE を付けない。付けると、同じ文の UPDATE がその行を飛ばす。同じ録画を同時に終えないことは、呼び出し側が担当の世代のロックで守る。
 func (q *Queries) FinishRecording(ctx context.Context, arg FinishRecordingParams) error {
 	_, err := q.db.Exec(ctx, finishRecording,
 		arg.Now,
@@ -510,7 +510,7 @@ type GetRecordingFileOwnerRow struct {
 	Kind        string
 }
 
-// プールの中のパスを使っている録画のファイルの、録画と種類を取得する。録画を変換した MP4 を書く前に、ほかのファイルを上書きしないか確認する (#1253)。
+// プールの中のパスを使っている録画ファイルの、録画と種類を取得する。録画を変換した MP4 を書く前に、ほかのファイルを上書きしないか確認する (#1253)。
 func (q *Queries) GetRecordingFileOwner(ctx context.Context, arg GetRecordingFileOwnerParams) (GetRecordingFileOwnerRow, error) {
 	row := q.db.QueryRow(ctx, getRecordingFileOwner, arg.PoolID, arg.Path)
 	var i GetRecordingFileOwnerRow
@@ -522,7 +522,7 @@ const getRecordingInProgressByReservation = `-- name: GetRecordingInProgressByRe
 SELECT id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at FROM recordings WHERE reservation_id = $1 AND state = 'recording'
 `
 
-// 予約の、録画中のままの録画。予定の終わりの後に割り振りを取った mikan が、前の mikan の録画を終えるのに使う (#1073)。
+// 予約の、録画中のままの録画。予定の終わりの後に担当を取った mikan が、前の mikan の録画を終えるのに使う (#1073)。
 func (q *Queries) GetRecordingInProgressByReservation(ctx context.Context, reservationID *uuid.UUID) (Recording, error) {
 	row := q.db.QueryRow(ctx, getRecordingInProgressByReservation, reservationID)
 	var i Recording
@@ -635,7 +635,7 @@ const getRecordingJudgedDrops = `-- name: GetRecordingJudgedDrops :one
 SELECT judged_drops FROM recordings WHERE id = $1
 `
 
-// 録画の状態を決めるための、判定に数えるドロップ。古いバイナリが読めないカラムがあっても録画を終えられるよう (#2195)、使うカラムだけを読む。
+// 録画の状態を決めるための、判定対象のドロップ。古いバイナリが読めないカラムがあっても録画を終えられるよう (#2195)、使うカラムだけを読む。
 func (q *Queries) GetRecordingJudgedDrops(ctx context.Context, id uuid.UUID) (int64, error) {
 	row := q.db.QueryRow(ctx, getRecordingJudgedDrops, id)
 	var judged_drops int64
@@ -788,7 +788,7 @@ type InsertMissedRecordingParams struct {
 	RecordedFrom          time.Time
 }
 
-// 録り始めなかった予約の録画を、失敗として記録する。mikan が取らなかった割り振り (#517、recorder_unavailable) と、
+// 録り始めなかった予約の録画を、失敗として記録する。mikan が取らなかった担当 (#517、recorder_unavailable) と、
 // チューナーを奪えない EDCB で録りに行かなかった競合した予約 (#1536、tuner_unavailable) に使う。
 // 録画した時間はないので、始まりと終わりを予定の開始にする。
 // 同じ予約の録画がすでにあれば何もせず、0 を返す。記録したときは、同じ文で失敗の累計に足す (#960)。
@@ -982,7 +982,7 @@ type InsertRecordingHistoryParams struct {
 	Now       time.Time
 }
 
-// ほかの録画ソフトから引き継いだ録画履歴を記録する (設計書 4.4)。番組名しか持たないので、概要は空にし、録画は NULL にする。
+// ほかの録画ソフトからインポートした録画履歴を記録する (設計書 4.4)。番組名しか持たないので、概要は空にし、録画は NULL にする。
 // series は、番組名から読んだシリーズ名 (#1499)。
 func (q *Queries) InsertRecordingHistory(ctx context.Context, arg InsertRecordingHistoryParams) error {
 	_, err := q.db.Exec(ctx, insertRecordingHistory,
@@ -1031,10 +1031,10 @@ type InsertRecordingHistoryFromRecordingParams struct {
 }
 
 // 重複の回避に使う録画履歴を、録り終えた録画から記録する (設計書 4.4)。録画を削除しても残す。
-// 同じ回をまとめる (#1498) ときに回を読めるよう、概要と、番組のシリーズの記述子の話数と、1 つの話に結びついたときの TID と話数もコピーする。
+// 同じエピソードをまとめる (#1498) ときにエピソードを読み取れるよう、概要と、番組のシリーズの記述子の話数と、1 つのエピソードに結びついたときの TID と話数もコピーする。
 // 解析し直してスクランブルの警告が変わったときに直せるよう、録画も持つ (#1517)。
-// series は、録画の番組名から読んだシリーズ名。前の回を録らない (#1499) ときに、シリーズ名で検索するのに使う。
-// ドラマの続きの放送 (#1564) で録った話を外せるよう、録画が結びついた TMDB の作品とシーズンと話の番号もコピーする。
+// series は、録画の番組名から読んだシリーズ名。前のエピソードを録らない (#1499) ときに、シリーズ名で検索するのに使う。
+// ドラマの続きの放送 (#1564) で録画済みのエピソードを外せるよう、録画が結びついた TMDB の作品とシーズンとエピソードの番号もコピーする。
 func (q *Queries) InsertRecordingHistoryFromRecording(ctx context.Context, arg InsertRecordingHistoryFromRecordingParams) error {
 	_, err := q.db.Exec(ctx, insertRecordingHistoryFromRecording,
 		arg.ID,
@@ -1092,7 +1092,7 @@ type ListAnalyzableRecordingSegmentsRow struct {
 }
 
 // 録画中でない録画の、書いたもののあるセグメントを、録画を始めた日時の新しい順、セグメントの始まりの順に返す。
-// 生成物のない録画を探して、解析し直すのに使う (#897)。imported は、EPGStation から取り込んだ録画かどうか (#2680)。
+// 生成ファイルのない録画を探して、解析し直すのに使う (#897)。imported は、EPGStation からインポートした録画かどうか (#2680)。
 func (q *Queries) ListAnalyzableRecordingSegments(ctx context.Context) ([]ListAnalyzableRecordingSegmentsRow, error) {
 	rows, err := q.db.Query(ctx, listAnalyzableRecordingSegments)
 	if err != nil {
@@ -1681,7 +1681,7 @@ type ListTuningOutcomesRow struct {
 	Received     bool
 }
 
-// 続けて選局できないチャンネルの判定 (#1519) の材料に、since より後に始めた録画のうち、受信できたもの (完了、エラーあり完了、一部のみ) と、
+// 続けて選局できないチャンネルの判定 (#1519) の材料に、since より後に始めた録画のうち、受信できたもの (完了、ドロップあり、途切れあり) と、
 // 選局を拒否されて失敗したもの (tuning_refused) を、始めた順で返す。中止した録画と、ほかの理由の失敗 (チューナーの空きがないなど) は数えない。
 // 消した録画も、録画履歴 (設計書 4.4) に残っていれば、受信できたものに数える。消した録画を抜くと、その前後の失敗が続いて見えるため。
 func (q *Queries) ListTuningOutcomes(ctx context.Context, since time.Time) ([]ListTuningOutcomesRow, error) {
@@ -1921,7 +1921,7 @@ type SetRecordingFailureHintParams struct {
 	ID            uuid.UUID
 }
 
-// 録画中の録画に、録画できなかった理由とエラーの本文 (#1467) を残す。割り振りを手放した後、ほかの mikan も録れなければ、この理由で失敗にする (#524)。
+// 録画中の録画に、録画できなかった理由とエラーの本文 (#1467) を残す。担当を手放した後、ほかの mikan も録れなければ、この理由で失敗にする (#524)。
 func (q *Queries) SetRecordingFailureHint(ctx context.Context, arg SetRecordingFailureHintParams) error {
 	_, err := q.db.Exec(ctx, setRecordingFailureHint,
 		arg.FailureReason,
@@ -1986,7 +1986,7 @@ type SetRecordingGapsParams struct {
 	ID   uuid.UUID
 }
 
-// 録画の途切れた区間を記録する。録画を終えるときは、セグメントの時間の範囲から求める。取り込んだ録画では、解析して求める (#2680)。
+// 録画の途切れた区間を記録する。録画を終えるときは、セグメントの時間の範囲から求める。インポートした録画では、解析して求める (#2680)。
 func (q *Queries) SetRecordingGaps(ctx context.Context, arg SetRecordingGapsParams) error {
 	_, err := q.db.Exec(ctx, setRecordingGaps, arg.Gaps, arg.Now, arg.ID)
 	return err

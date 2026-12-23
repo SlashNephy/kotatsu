@@ -126,7 +126,7 @@ func TestApply(t *testing.T) {
 	f := newFixture(t)
 	s := snapshot(f.clock.Now())
 
-	// dry run では、取り込んだ数を数えるが、書き込まない。
+	// dry run では、インポートした数を数えるが、書き込まない。
 	plan, err := f.importer.Apply(t.Context(), f.pool, s, &edcbimport.ApplyOptions{UserID: uuid.Nil(), DryRun: true})
 	require.NoError(t, err)
 	assert.Equal(t, map[string]int{edcbimport.KindRecordedHistory: 2, edcbimport.KindRule: 1, edcbimport.KindReserve: 1}, plan.Imported)
@@ -151,7 +151,7 @@ func TestApply(t *testing.T) {
 	assert.Equal(t, 1, f.count(t, "reservations"))
 	assert.Equal(t, 2, f.count(t, "recording_history"))
 
-	// もう一度取り込んでも、二重に作らない。
+	// もう一度インポートしても、二重に作らない。
 	again, err := f.importer.Apply(t.Context(), f.pool, s, &edcbimport.ApplyOptions{UserID: f.userID, DryRun: false})
 	require.NoError(t, err)
 	assert.Empty(t, again.Imported)

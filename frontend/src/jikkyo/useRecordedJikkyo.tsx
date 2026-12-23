@@ -87,7 +87,7 @@ export function useRecordedJikkyo(
   drawing: boolean,
   live: RecordedJikkyoLive | null = null,
   settings: CommentSettings = defaultCommentSettings,
-  // othersUrl は、同じ話の別の放送の過去ログの URL (#1361)。設定で有効にしていて、録画を終えているときだけ読む。
+  // othersUrl は、同じエピソードの別の放送の過去ログの URL (#1361)。設定で有効にしていて、録画を終えているときだけ読む。
   othersUrl: string | null = null,
   // nicolog は、上映会のコメント (NICOLOG) の URL と、録画の CM の区間 (#1363)。ソースをオプトインしていれば渡す。
   nicolog: { url: string; cmSections: readonly CmSection[] } | null = null,

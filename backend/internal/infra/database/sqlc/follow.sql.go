@@ -40,7 +40,7 @@ type InsertRelayedReservationParams struct {
 	EventID          int64
 }
 
-// イベントリレーの引き継ぎ先の番組予約を、番組情報をコピーして作る。引き継ぎ先の予約がすでにあれば何もせず、行を返さない。
+// リレー予約を、リレー先の番組の情報をコピーして作る。リレー先の予約がすでにあれば何もせず、行を返さない。
 // 番組の終了時刻が未定なら、予約の終わりを、始まりから undecided_seconds 秒後にしておく。決まったら追従で直す (#521)。
 func (q *Queries) InsertRelayedReservation(ctx context.Context, arg InsertRelayedReservationParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, insertRelayedReservation,
@@ -67,7 +67,7 @@ ORDER BY r.id
 `
 
 // 放送が終わって before より前に録画の予定の終わりが過ぎ、録画も終わった予約。
-// 割り振りが終わっていないか、録画中の録画があれば、引き継ぎや延長の途中なので含めない。
+// 担当が終わっていないか、録画中の録画があれば、引き継ぎや延長の途中なので含めない。
 // 割り当ての後に放送が延びると、予定の終わりより番組の終わりが後になるので、遅いほうで比較する。
 func (q *Queries) ListFinishedReservations(ctx context.Context, before time.Time) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listFinishedReservations, before)
@@ -130,7 +130,7 @@ type ListReservationsToFollowRow struct {
 // 番組を指定した予約のうち、予約か番組の終わりがまだ来ていないものと、その番組の今の EPG。
 // 予約の終わりが過ぎた後は、同じ放送の終わりが延びたとき (番組が予約の終わりより前に始まる) だけ追従する。
 // 番組が予約の終わりより後に始まるなら、EID が別の番組に再利用されたものとみなし、古い予約を書き換えない (#510)。
-// イベントリレーの引き継ぎは、ListReservationsToRelay で別に追う。
+// イベントリレーは、ListReservationsToRelay で別に追う。
 func (q *Queries) ListReservationsToFollow(ctx context.Context, now time.Time) ([]ListReservationsToFollowRow, error) {
 	rows, err := q.db.Query(ctx, listReservationsToFollow, now)
 	if err != nil {
@@ -197,7 +197,7 @@ type ListReservationsToRelayRow struct {
 	ProgramRelatedItems []byte
 }
 
-// イベントリレーで別のサービスに引き継ぐ番組の、有効で追従する予約と、その番組の関連。
+// イベントリレーで別のサービスに続く番組の、有効で追従する予約と、その番組の関連。
 // 延長で臨時のサブチャンネルへ移るときは、移る先の番組が、移った時点で初めて EPG に出ることがあるので、
 // 予約の終わりが過ぎても、終わりが since より後の予約は追う (#639)。EID が再利用された番組 (予約の終わりより後に始まる) は除く。
 func (q *Queries) ListReservationsToRelay(ctx context.Context, since time.Time) ([]ListReservationsToRelayRow, error) {

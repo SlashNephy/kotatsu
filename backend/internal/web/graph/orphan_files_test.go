@@ -15,13 +15,13 @@ import (
 const (
 	orphanFilesQuery = `{ orphanFiles { poolId path segmentDir size } }`
 	orphanFileName   = "消し忘れ.m2ts"
-	// orphanSegmentDir は、持ち主のセグメントのファイルが DB にない、データディレクトリの生成物のディレクトリ。
+	// orphanSegmentDir は、持ち主のセグメントのファイルが DB にない、データディレクトリの生成ファイルのディレクトリ。
 	orphanSegmentDir     = "0199f0a0-0000-7000-8000-00000000dead"
 	deleteOrphanMutation = `mutation($files: [OrphanFileInput!]!) { deleteOrphanFiles(files: $files) { deleted skipped } }`
 	varFiles             = "files"
 )
 
-// TestOrphanFiles は、管理者が、DB にないファイルを探して消せ、録画のファイルは消さず、ほかのロールは使えないことを確認する。
+// TestOrphanFiles は、管理者が、DB にないファイルを探して消せ、録画ファイルは消さず、ほかのロールは使えないことを確認する。
 func TestOrphanFiles(t *testing.T) {
 	t.Parallel()
 

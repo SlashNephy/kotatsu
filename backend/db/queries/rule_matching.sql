@@ -1,7 +1,7 @@
 -- name: ListCancelledBroadcasts :many
--- 人が取り消した (無効にした) 番組の予約のうち、まだ終わっていない、番組名のあるものの放送 (#1504、設計書 4.3)。
+-- 人が無効にした番組の予約のうち、まだ終わっていない、番組名のあるものの放送 (#1504、設計書 4.3)。
 -- 照合で、同じ放送が別のイベント ID で送り直されても、予約し直さないために使う。
--- 録り始めに同じ回と分かって Kotatsu が無効にした予約 (#1500) も、同じ放送をもう一度予約しないよう、人が取り消したものと同じに扱う。
+-- 録り始めに同じエピソードと分かって Kotatsu が無効にした予約 (#1500) も、同じ放送をもう一度予約しないよう、人が無効にしたものと同じに扱う。
 SELECT r.service_id, r.event_id, r.name, r.start_at, s.channel_type, s.channel
 FROM reservations r
 JOIN services s ON s.id = r.service_id
@@ -16,8 +16,8 @@ WHERE title_key = ANY(@title_keys::text[])
 GROUP BY title_key, service_id;
 
 -- name: ListProgramAnimeEpisodesForBundling :many
--- 局をまたいで同じ回をまとめる (#1498) 番組のうち、1 つの話に結びついたものの、しょぼいカレンダーの TID と話数 (設計書 3.8)。
--- 2 話連続の放送のように、複数の話に結びついた番組は返さない。
+-- 局をまたいで同じエピソードをまとめる (#1498) 番組のうち、1 つのエピソードに結びついたものの、しょぼいカレンダーの TID と話数 (設計書 3.8)。
+-- 2 話連続の放送のように、複数のエピソードに結びついた番組は返さない。
 SELECT e.service_id, e.start_at, min(e.syobocal_tid)::integer AS syobocal_tid, min(e.count_start)::double precision AS count
 FROM program_anime_episodes e
 WHERE (e.service_id, e.start_at) IN (SELECT unnest(@service_ids::bigint[]), unnest(@start_ats::timestamptz[]))
@@ -25,17 +25,17 @@ GROUP BY e.service_id, e.start_at
 HAVING count(*) = 1 AND min(e.syobocal_tid) IS NOT NULL AND min(e.count_start) IS NOT NULL AND min(e.count_start) = min(e.count_end);
 
 -- name: ListConflictingReservedPrograms :many
--- 割り当ての結果が競合の、これから放送する番組の予約 (設計書 4.5)。同じ回をまとめるときに、録れない見込みの放送として扱う (#1498)。
+-- 割り当ての結果が競合の、これから放送する番組の予約 (設計書 4.5)。同じエピソードをまとめるときに、録れない見込みの放送として扱う (#1498)。
 SELECT service_id, event_id::bigint AS event_id
 FROM reservations
 WHERE assignment_state = 'conflict' AND event_id IS NOT NULL AND start_at > @now;
 
 -- name: ListRecordedEpisodes :many
--- 局をまたいで同じ回をまとめる (#1498) ときの「録った回」。録画履歴のうち、@since より後に始まった録画と、
--- ほかの録画ソフトから引き継いだもの (期間で切らない)、それに録画中の録画。
+-- 局をまたいで同じエピソードをまとめる (#1498) ときの「録画済みのエピソード」。録画履歴のうち、@since より後に始まった録画と、
+-- ほかの録画ソフトからインポートしたもの (期間で切らない)、それに録画中の録画。
 -- 録画履歴は、正常に終了し、ドロップが閾値以下の録画だけを持つ (設計書 4.4)。消した録画も、履歴は残る。
--- 同じ回の録画が複数あれば、照合は最初に一致したものを取得するので、終わりが新しい順に決まった順で返す (#1985)。
--- recording_id は、見送りの理由から録った録画を開くのに使う (#2559)。録画を消した履歴と、引き継いだ履歴では NULL。
+-- 同じエピソードの録画が複数あれば、照合は最初に一致したものを取得するので、終わりが新しい順に決まった順で返す (#1985)。
+-- recording_id は、スキップの理由から録った録画を開くのに使う (#2559)。録画を消した履歴と、インポートした履歴では NULL。
 SELECT h.service_id, h.name, h.description, h.series_episode, h.syobocal_tid, h.anime_count, h.end_at, h.recording_id
 FROM recording_history h
 WHERE h.imported OR h.start_at >= @since
@@ -53,9 +53,9 @@ WHERE rec.state = 'recording'
 ORDER BY end_at DESC, service_id, name, description;
 
 -- name: ListRecordedEpisodesBySeries :many
--- 前の回を録らない (#1499) ときの「録った回」。録画履歴のうち、シリーズ名が @series のどれかのものの全部 (期間で切らない) と、録画中の録画。
+-- 前のエピソードを録らない (#1499) ときの「録画済みのエピソード」。録画履歴のうち、シリーズ名が @series のどれかのものの全部 (期間で切らない) と、録画中の録画。
 -- 録画履歴は、正常に終了し、ドロップが閾値以下の録画だけを持つ (設計書 4.4) ので、失敗した録画は含まない。消した録画も、履歴は残る。
--- 引き継いだ履歴も、録画履歴に入っている。シリーズ名は Go で読み直して比較するので、ここでは候補を絞るだけに使う。
+-- インポートした履歴も、録画履歴に入っている。シリーズ名は Go で読み直して比較するので、ここでは候補を絞るだけに使う。
 -- シリーズ名がまだ埋まっていない (カラムを知らない古いバイナリが書いた) 履歴は、読み落とさないよう、すべて返す。
 SELECT h.service_id, h.name, h.description, h.series_episode, h.start_at
 FROM recording_history h
@@ -67,8 +67,8 @@ LEFT JOIN programs p ON p.service_id = rec.service_id AND p.event_id = rec.event
 WHERE rec.state = 'recording';
 
 -- name: ListReservedEpisodes :many
--- 前の回を録らない (#1499) ときの「予約してある回」。録画しない状態 (無効) でも競合でもなく、まだ録り始めておらず、
--- 終わりが @now より後の予約。手動の予約も含む。回は、番組名と概要と、番組のシリーズの記述子の話数から読む。
+-- 前のエピソードを録らない (#1499) ときの「予約してあるエピソード」。録画しない状態 (無効) でも競合でもなく、まだ録り始めておらず、
+-- 終わりが @now より後の予約。手動予約とリレー予約も含む。エピソードは、番組名と概要と、番組のシリーズの記述子の話数から読み取る。
 -- 同じ照合で消えるルール予約を照合の側で除くので、番組も返す (#1724)。
 SELECT r.service_id, r.name, r.description, p.series_episode, r.start_at, r.event_id
 FROM reservations r
@@ -105,8 +105,8 @@ WHERE r.event_id IS NOT NULL AND r.start_at > @now
   AND NOT EXISTS (SELECT 1 FROM programs p WHERE p.service_id = r.service_id AND p.event_id = r.event_id AND p.start_at <= @now);
 
 -- name: ListUnlistedManualProgramReservations :many
--- 番組が EPG から消えた、有効な手動の予約のうち、終わっていないもの。録画中のものも含める (#1903、#2717)。
--- 手動の予約は、番組を見失っても予定の終わりまで録るので、録り始めた後もその枠に収まる差し替え先をルールで予約しない。
+-- 番組が EPG から消えた、有効な手動予約とリレー予約のうち、終わっていないもの。録画中のものも含める (#1903、#2717)。
+-- 手動予約とリレー予約は、番組を見失っても予定の終わりまで録るので、録り始めた後もその枠に収まる差し替え先をルールで予約しない。
 -- 放送中に上流から消え、消えた時刻で終わらせた番組 (vanished_at、設計書 3.3) も、EPG から消えたものとする。
 SELECT r.service_id, r.start_at, r.end_at
 FROM reservations r

@@ -70,7 +70,7 @@ export function FileNameTemplateField({
   const [program, setProgram] = useState(sampleProgram);
   // 候補から消えた番組を選んだままにしない。
   const programId = programs.some((p) => p.id === program) ? program : null;
-  // 変えられない利用者 (閲覧者) は、プレビューを使えないので求めない。
+  // 変えられない利用者 (視聴者ロールのユーザー) は、プレビューを使えないので求めない。
   const template = value === '' ? (fallback ?? '') : value;
   const preview = usePreview(template, programId, !disabled);
   // テンプレートの構文の誤りは入力のエラーとして結び付ける (#2552)。保存できない理由があれば、そちらを先に出す。
@@ -112,7 +112,7 @@ export function FileNameTemplateField({
         disabled={disabled}
       />
       <Group gap="xs" align="center" wrap="nowrap">
-        {/* 変えられない利用者 (閲覧者) は、プレビューを使えないので出さない。 */}
+        {/* 変えられない利用者 (視聴者ロールのユーザー) は、プレビューを使えないので出さない。 */}
         {!disabled && (
           <Preview
             result={preview.result}

@@ -8,7 +8,7 @@ afterEach(() => {
   cleanup();
 });
 
-// program は、見送った番組か、代わりに録る放送。
+// program は、スキップした番組か、代わりに録る放送。
 function program(id: string, name: string, serviceName: string, startAt: string) {
   return {
     id,

@@ -29,8 +29,8 @@ type AdvanceAnimeWishlistProgressParams struct {
 	WorkIds       []int32
 }
 
-// kotatsu が記録先に話を記録できたら、次に取り込むまでの間も画面が古くならないよう、見たいリストの進み具合を進める (#1230)。
-// 進み具合は戻さない。記録した話数以下の「次に見る話」は、もう次ではないので消し、次に取り込むときに引き直す。
+// kotatsu が記録先にエピソードを記録できたら、次に取り込むまでの間も画面が古くならないよう、見たいリストの進み具合を進める (#1230)。
+// 進み具合は戻さない。記録した話数以下の「次に見るエピソード」は、もう次ではないので消し、次に取り込むときに引き直す。
 func (q *Queries) AdvanceAnimeWishlistProgress(ctx context.Context, arg AdvanceAnimeWishlistProgressParams) error {
 	_, err := q.db.Exec(ctx, advanceAnimeWishlistProgress,
 		arg.EpisodeNumber,
@@ -263,9 +263,9 @@ type ListAnimeLibraryProgramsRow struct {
 }
 
 // 視聴管理の画面 (#1231) の、TID に結びついた番組のうち、until より前に始まり、now より後に終わる番組を返す。放送中の番組も次の放送とする。
-// 2 話連続の放送のように、1 つの番組が同じ TID の話に何度も結びついたら、話数の範囲をまとめて 1 行にする。
+// 2 話連続の放送のように、1 つの番組が同じ TID のエピソードに何度も結びついたら、話数の範囲をまとめて 1 行にする。
 // 話数のない放送 (特番など) の話数は、-1 にする。
-// 再放送と最終話のマークは、結びついた話のどれかに付いていれば付ける。
+// 再放送と最終話のマークは、結びついたエピソードのどれかに付いていれば付ける。
 func (q *Queries) ListAnimeLibraryPrograms(ctx context.Context, arg ListAnimeLibraryProgramsParams) ([]ListAnimeLibraryProgramsRow, error) {
 	rows, err := q.db.Query(ctx, listAnimeLibraryPrograms, arg.SyobocalTids, arg.Now, arg.Until)
 	if err != nil {
@@ -323,10 +323,10 @@ type ListAnimeLibraryRecentBroadcastsRow struct {
 
 // 視聴管理の画面 (#1233) の、TID ごとの、since から now までに始まった放送を、新しい順に返す。「今日」「昨日」「終了」のバッジに使う。
 // 過去の番組は、放送が終わってしばらくするとアーカイブに移るので、番組ではなく、番組の結びつきの開始時刻と話数とマークだけを読む。
-// 画面は見終えた話の放送を除いて「今日」「昨日」を決めるので、放送ごとに話数を返す。局によって放送が遅れ、見終えた話を遅れて
-// 放送することがあるため。2 話連続の放送のように、1 つの放送が同じ TID の話に何度も結びついたら、話数の範囲をまとめて 1 行にする。
-// 話数のない放送 (特番など) の話数は、-1 にする。再放送と最終話のマークは、結びついた話のどれかに付いていれば付ける。
-// max_count_end は、TID ごとの、since から now までに始まった放送の話数のうち最も大きいもの。次の話が放送されたかを決めるのに使う (#2630)。
+// 画面は見終えたエピソードの放送を除いて「今日」「昨日」を決めるので、放送ごとに話数を返す。局によって放送が遅れ、見終えたエピソードを遅れて
+// 放送することがあるため。2 話連続の放送のように、1 つの放送が同じ TID のエピソードに何度も結びついたら、話数の範囲をまとめて 1 行にする。
+// 話数のない放送 (特番など) の話数は、-1 にする。再放送と最終話のマークは、結びついたエピソードのどれかに付いていれば付ける。
+// max_count_end は、TID ごとの、since から now までに始まった放送の話数のうち最も大きいもの。次のエピソードが放送されたかを決めるのに使う (#2630)。
 // 局によって放送が遅れるので、最も新しい放送ではなく、すべての放送から求める。話数のある放送がなければ -1 を返す。
 func (q *Queries) ListAnimeLibraryRecentBroadcasts(ctx context.Context, arg ListAnimeLibraryRecentBroadcastsParams) ([]ListAnimeLibraryRecentBroadcastsRow, error) {
 	rows, err := q.db.Query(ctx, listAnimeLibraryRecentBroadcasts, arg.SyobocalTids, arg.Since, arg.Now)
@@ -378,8 +378,8 @@ type ListAnimeLibraryRecordingsRow struct {
 	RecordingID uuid.UUID
 }
 
-// 視聴管理の画面 (#1231) の、TID に結びついた話の録画を返す。話数のない録画と、録れなかった録画、中止した録画は返さない。
-// 同じ話の録画はサービスの並び順で並べ、同じサービスの中では新しく録ったものを先に並べる。
+// 視聴管理の画面 (#1231) の、TID に結びついたエピソードの録画を返す。話数のない録画と、録れなかった録画、中止した録画は返さない。
+// 同じエピソードの録画はサービスの並び順で並べ、同じサービスの中では新しく録ったものを先に並べる。
 func (q *Queries) ListAnimeLibraryRecordings(ctx context.Context, syobocalTids []int32) ([]ListAnimeLibraryRecordingsRow, error) {
 	rows, err := q.db.Query(ctx, listAnimeLibraryRecordings, syobocalTids)
 	if err != nil {
@@ -482,7 +482,7 @@ type ListAnimeWishlistProgramsRow struct {
 }
 
 // TID に結びついた番組のうち、since から until までに始まる、終了時刻の決まった番組を返す (#928)。
-// 2 話連続の放送のように、1 つの番組が同じ TID の話に何度も結びついても、1 行にする。
+// 2 話連続の放送のように、1 つの番組が同じ TID のエピソードに何度も結びついても、1 行にする。
 func (q *Queries) ListAnimeWishlistPrograms(ctx context.Context, arg ListAnimeWishlistProgramsParams) ([]ListAnimeWishlistProgramsRow, error) {
 	rows, err := q.db.Query(ctx, listAnimeWishlistPrograms, arg.SyobocalTids, arg.Since, arg.Until)
 	if err != nil {

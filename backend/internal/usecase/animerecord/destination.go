@@ -1,7 +1,7 @@
 // Package animerecord は、Kotatsu で見たアニメを、Annict と AniList に記録する (#927)。
 //
 // 管理者が記録先に登録したアプリで、利用者が自分のアカウントを OAuth で繋ぐ。プレイヤーが実際に再生した区間を送り、
-// 番組の長さの一定の割合を見たら、番組に結びついた話 (設計書 3.8) を、River のジョブで記録先に送る。
+// 番組の長さの一定の割合を見たら、番組に結びついたエピソード (設計書 3.8) を、River のジョブで記録先に送る。
 // 記録先は Destination の裏に置き、MyAnimeList なども後から足せるようにする。
 package animerecord
 
@@ -74,7 +74,7 @@ type StatusRules struct {
 // )
 type WorkStatus int
 
-// NextStatus は、話を見たときに変える作品の状態を返す。変えなければ false を返す。
+// NextStatus は、エピソードを見たときに変える作品の状態を返す。変えなければ false を返す。
 // 最終話なら「見た」に、第 1 話か最終話以外なら「見てる」にする。すでに「見た」の作品は「見てる」に戻さないが、
 // 第 1 話 ([新]) なら戻す (分割 2 クールなど)。TVTestAnnictRecorder と同じ。
 func NextStatus(rules *StatusRules, first, last bool, current WorkStatus) (WorkStatus, bool) {
@@ -160,7 +160,7 @@ type WishlistEntry struct {
 	Status string
 	// Title は、記録先の作品名。
 	Title string
-	// NextEpisode は、次に見る話 (#1230)。記録先が示さなければ (AniList、見終えた作品など) nil。
+	// NextEpisode は、次に見るエピソード (#1230)。記録先が示さなければ (AniList、見終えた作品など) nil。
 	NextEpisode *WishlistEpisode
 	// Progress は、見終えた話数。分からなければ nil。
 	Progress *int32
@@ -173,7 +173,7 @@ type WishlistEntry struct {
 	ImageURL string
 }
 
-// WishlistEpisode は、見たいリストの作品の、次に見る話。
+// WishlistEpisode は、見たいリストの作品の、次に見るエピソード。
 type WishlistEpisode struct {
 	// ID は、記録先のエピソードの ID。Annict ではグローバル ID。
 	ID string

@@ -52,7 +52,7 @@ type RenameFile struct {
 	Segment uuid.UUID
 }
 
-// RenamePlan は、録画のファイルの付け直し。名前が変わるセグメントと、それに合わせて移す変換した MP4 だけを持つ。
+// RenamePlan は、録画ファイルの名前の付け直し。名前が変わるセグメントと、それに合わせて移す変換した MP4 だけを持つ。
 type RenamePlan struct {
 	RecordingID uuid.UUID
 	Files       []*RenameFile
@@ -153,13 +153,13 @@ func (l *Library) plan(
 	taken := map[string]bool{}
 	n := 0
 	for i := range files {
-		// プールにあった TS を取り込んだファイルは、Kotatsu が名前を付けたものではないので、付け直さない (#1734)。
+		// プールにあった TS をインポートしたファイルは、Kotatsu が名前を付けたものではないので、付け直さない (#1734)。
 		// 名前が確定していないファイル (#2449) も、確定させる処理が名前を決めるので、付け直さない。
 		if files[i].Kind != segmentKind || files[i].External || kago.IsPart(files[i].Path) {
 			continue
 		}
 		n++
-		// 取り込んだ録画の .ts のような拡張子は、そのまま残す。
+		// インポートした録画の .ts のような拡張子は、そのまま残す。
 		ext := filepath.Ext(files[i].Path)
 		if ext == "" || len(ext) > 16 {
 			ext = ".m2ts"
@@ -186,7 +186,7 @@ func (l *Library) plan(
 
 // transcodedRenames は、最初のセグメントを移すとき、その名前から作った名前の変換した MP4 を、移した先の名前に合わせて移す計画を返す (#1720)。
 // 変換した MP4 の記録は最初のセグメントの名前で探すので (transcode.ChaptersWorker)、移さないと、CM のチャプターを書けなくなる。
-// 取り込んだ MP4 のような、ほかの名前のファイルは移さない。
+// インポートした MP4 のような、ほかの名前のファイルは移さない。
 func transcodedRenames(files []sqlc.RecordingFile, segments []*RenameFile) []*RenameFile {
 	first := slices.IndexFunc(files, func(f sqlc.RecordingFile) bool { return f.Kind == segmentKind })
 	if first < 0 {
@@ -336,7 +336,7 @@ func (l *Library) taken(poolID, from, to string) (bool, error) {
 }
 
 // Rename は、計画 plan のとおりに、録画のセグメントのファイルを移し、記録のパスを書き換える。
-// 生成物は、セグメントのファイルの ID で置くので移さない。
+// 生成ファイルは、セグメントのファイルの ID で置くので移さない。
 // 移す先に同じ名前があれば連番を付ける。録画中と、セグメントをつないでいる途中の録画は移さない。監査ログに残す。
 // 記録を書き換えられなければ、移したファイルを元に戻す。同じプールの中だけで移す。
 // RenamedHook は、名前を付け直した記録を書いたトランザクションの中で、付け直したことを受け取る。

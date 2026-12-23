@@ -3,13 +3,13 @@
 SELECT * FROM drama_watchlist_entries WHERE user_id = @user_id AND status <> 'completed' ORDER BY created_at, tmdb_series_id;
 
 -- name: UpdateDramaWatchlistStatus :execrows
--- 作品の状態が from なら、to に変える。最後の話まで見たら見た作品にし、最後の話を見たことを外したら見ている作品に戻すのに使う。
+-- 作品の状態が from なら、to に変える。最後のエピソードまで見たら見た作品にし、最後のエピソードを見たことを外したら見ている作品に戻すのに使う。
 UPDATE drama_watchlist_entries SET status = @to_status, updated_at = @now
 WHERE user_id = @user_id AND tmdb_series_id = @tmdb_series_id AND status = @from_status;
 
 -- name: DramaHasLaterBroadcast :one
--- 作品の、now より後に始まる番組のうち、話 (season, episode) より後の話か、話の分からない番組があるかどうか。
--- 放送中の作品は、TMDB の話の一覧が放送に合わせて足されるので、これからの放送が残る間は見終えたとしないのに使う。
+-- 作品の、now より後に始まる番組のうち、エピソード (season, episode) より後のエピソードか、エピソードの分からない番組があるかどうか。
+-- 放送中の作品は、TMDB のエピソードの一覧が放送に合わせて足されるので、これからの放送が残る間は見終えたとしないのに使う。
 SELECT EXISTS (
   SELECT 1 FROM program_drama_matches m
   WHERE m.tmdb_series_id = @tmdb_series_id::integer AND m.start_at > @now
@@ -18,7 +18,7 @@ SELECT EXISTS (
 ) AS later;
 
 -- name: ListDramaWatchedEpisodesOf :many
--- ユーザーが見た、作品 tmdb_series_id の話を返す。
+-- ユーザーが見た、作品 tmdb_series_id のエピソードを返す。
 SELECT season_number, episode_number FROM drama_watched_episodes
 WHERE user_id = @user_id AND tmdb_series_id = @tmdb_series_id
 ORDER BY season_number, episode_number;
@@ -41,7 +41,7 @@ SELECT (EXISTS (SELECT 1 FROM program_drama_matches p WHERE p.tmdb_series_id = @
   OR EXISTS (SELECT 1 FROM recording_drama_matches r WHERE r.tmdb_series_id = @series_id::integer))::boolean AS linked;
 
 -- name: InsertDramaWatchedEpisode :execrows
--- 見た話を足す。もう見た話なら、何もしない (見た日時とソースは、最初に足したものを残す)。
+-- 見たエピソードを足す。もう見たエピソードなら、何もしない (見た日時とソースは、最初に足したものを残す)。
 INSERT INTO drama_watched_episodes (user_id, tmdb_series_id, season_number, episode_number, source, watched_at)
 VALUES (@user_id, @tmdb_series_id, @season_number, @episode_number, @source, @now)
 ON CONFLICT (user_id, tmdb_series_id, season_number, episode_number) DO NOTHING;
@@ -57,7 +57,7 @@ SELECT EXISTS (
 ) AS watched;
 
 -- name: ListDramaWatchedEpisodes :many
--- ユーザーが見た、作品 tmdb_series_ids の話を返す。
+-- ユーザーが見た、作品 tmdb_series_ids のエピソードを返す。
 SELECT tmdb_series_id, season_number, episode_number FROM drama_watched_episodes
 WHERE user_id = @user_id AND tmdb_series_id = ANY(@tmdb_series_ids::integer[])
 ORDER BY tmdb_series_id, season_number, episode_number;
@@ -79,7 +79,7 @@ ORDER BY p.start_at, so.rank NULLS LAST, p.service_id;
 
 -- name: ListDramaLibraryRecentBroadcasts :many
 -- 視聴管理の画面 (#1652) の、作品ごとの、since から now までに始まった最も新しい放送を返す。「昨日」「終了」のバッジに使う。
--- 過去の番組は、放送が終わってしばらくするとアーカイブに移るので、番組ではなく、番組の結びつきの開始時刻と話だけを読む。
+-- 過去の番組は、放送が終わってしばらくするとアーカイブに移るので、番組ではなく、番組の結びつきの開始時刻とエピソードだけを読む。
 SELECT DISTINCT ON (m.tmdb_series_id)
   m.tmdb_series_id::integer AS tmdb_series_id, m.start_at, m.season_number, m.episode_number
 FROM program_drama_matches m
@@ -87,8 +87,8 @@ WHERE m.tmdb_series_id = ANY(@tmdb_series_ids::integer[]) AND m.start_at >= @sin
 ORDER BY m.tmdb_series_id, m.start_at DESC, m.service_id;
 
 -- name: ListDramaLibraryRecordings :many
--- 視聴管理の画面 (#1652) の、作品の話に結びついた録画を返す。話のない録画と、録れなかった録画、中止した録画は返さない。
--- 同じ話の録画は、新しく録ったものを先に並べる。
+-- 視聴管理の画面 (#1652) の、作品のエピソードに結びついた録画を返す。エピソードのない録画と、録れなかった録画、中止した録画は返さない。
+-- 同じエピソードの録画は、新しく録ったものを先に並べる。
 SELECT m.tmdb_series_id::integer AS tmdb_series_id, m.season_number::integer AS season_number,
   m.episode_number::integer AS episode_number, r.id AS recording_id
 FROM recording_drama_matches m

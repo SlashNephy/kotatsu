@@ -103,7 +103,7 @@ type Resolver struct {
 	jikkyoTable      *jikkyo.Table
 	jikkyoClient     *jikkyoclient.Client
 	logger           *slog.Logger
-	// store は、録画のファイルと生成物を読むための、このインスタンスにマウントしたプール。
+	// store は、録画ファイルと生成ファイルを読むための、このインスタンスにマウントしたプール。
 	store   *kago.Store
 	library *library.Library
 	// captures は、ユーザーのキャプチャを消す (設計書 7.5)。

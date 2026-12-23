@@ -15,7 +15,7 @@ import (
 
 // newReanalyzeCommand は kotatsu admin reanalyze を作る (#897)。
 // インデックスか代表画像のない録画を探し、解析し直すジョブをまとめて投入する。解析が終われば、画像も作り直す。
-// --imported では、EPGStation から取り込んだ録画も解析し直し、途切れた区間を記録する (#2680)。
+// --imported では、EPGStation からインポートした録画も解析し直し、途切れた区間を記録する (#2680)。
 func newReanalyzeCommand(opts *Options, connect func(ctx context.Context) (*config.Config, *pgxpool.Pool, error)) *cobra.Command {
 	var all, imported, dryRun bool
 	cmd := &cobra.Command{

@@ -195,7 +195,7 @@ func TestDispatchOnceAudience(t *testing.T) {
 			want:     func(alice, bob, carol uuid.UUID) []uuid.UUID { return []uuid.UUID{alice, bob, carol} },
 		},
 		{
-			name: "手動の予約は、予約したユーザーにだけ配る",
+			name: "手動予約は、予約したユーザーにだけ届ける",
 			audience: func(alice, _ uuid.UUID) *notification.Audience {
 				return &notification.Audience{UserIDs: []uuid.UUID{alice}, ByRule: false}
 			},

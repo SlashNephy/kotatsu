@@ -10,9 +10,9 @@ import (
 )
 
 const (
-	// auditTarget は、ライブラリのファイルの生成物を片付けたときの、監査ログの対象の種類。対象の ID は持たない。
+	// auditTarget は、ライブラリのファイルの生成ファイルを片付けたときの、監査ログの対象の種類。対象の ID は持たない。
 	auditTarget = "library_artifacts"
-	// actionClear は、ライブラリのファイルの生成物を片付けたときの、監査ログの種類 (#1896)。
+	// actionClear は、ライブラリのファイルの生成ファイルを片付けたときの、監査ログの種類 (#1896)。
 	actionClear = "library_artifacts.clear"
 )
 
@@ -21,7 +21,7 @@ type Beginner interface {
 	Begin(ctx context.Context) (pgx.Tx, error)
 }
 
-// ClearArtifactsWithAudit は、ClearArtifacts で生成物の保存先を移し、まだ動いていないライブラリのジョブの行を消して、
+// ClearArtifactsWithAudit は、ClearArtifacts で生成ファイルの保存先を移し、まだ動いていないライブラリのジョブの行を消して、
 // actor の操作として監査ログに残す (設計書 5.8、#1896)。監査ログを書けなければ消さない。
 // 移した保存先は消さないので、呼んだ側が PurgeDetached で消す。
 func (x *Indexer) ClearArtifactsWithAudit(ctx context.Context, db Beginner, recorder audit.Recorder, actor *audit.Actor) (*Usage, error) {

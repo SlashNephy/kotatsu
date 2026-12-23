@@ -37,7 +37,7 @@ func (c *countingDB) QueryRow(ctx context.Context, sql string, args ...any) pgx.
 	return c.Pool.QueryRow(ctx, sql, args...)
 }
 
-// TestListEpisodes は、番組と録画に結びついた作品と話を、件数によらず結びつき、作品、シーズンの 1 回ずつの問い合わせで読み、
+// TestListEpisodes は、番組と録画に結びついた作品とエピソードを、件数によらず結びつき、作品、シーズンの 1 回ずつの問い合わせで読み、
 // 渡した順に分けることを確認する (#2828)。
 func TestListEpisodes(t *testing.T) {
 	t.Parallel()
@@ -54,7 +54,7 @@ func TestListEpisodes(t *testing.T) {
 	for _, at := range starts {
 		recordings = append(recordings, insertRecording(t, pool, grService, at, at.Add(time.Hour)))
 	}
-	// 1 件目と 2 件目は同じシーズンの別の話、3 件目はキャッシュのない作品、4 件目は話の決まらない番組、5 件目は作品に結びつかない番組。
+	// 1 件目と 2 件目は同じシーズンの別のエピソード、3 件目はキャッシュのない作品、4 件目はエピソードの決まらない番組、5 件目は作品に結びつかない番組。
 	for i, columns := range [][]any{
 		{new(cached), new(int32(1)), new(int32(1)), new(drama.SeriesSourceSearch), new(drama.EpisodeSourceAirDate)},
 		{new(cached), new(int32(1)), new(int32(2)), new(drama.SeriesSourceSearch), new(drama.EpisodeSourceAirDate)},
@@ -103,7 +103,7 @@ func TestListEpisodes(t *testing.T) {
 			name:    "結びつき、作品、シーズンを 1 回ずつ問い合わせて、渡した順に分ける",
 			indexes: []int{4, 2, 1, -1, 0, 3}, want: []*drama.LinkedEpisode{nil, unnamed, second, nil, first, seriesOnly}, wantQueries: 3,
 		},
-		{name: "話が決まっていなければ、シーズンを問い合わせない", indexes: []int{3}, want: []*drama.LinkedEpisode{seriesOnly}, wantQueries: 2},
+		{name: "エピソードが決まっていなければ、シーズンを問い合わせない", indexes: []int{3}, want: []*drama.LinkedEpisode{seriesOnly}, wantQueries: 2},
 		{name: "作品に結びつかなければ、作品を問い合わせない", indexes: []int{4, -1}, want: []*drama.LinkedEpisode{nil, nil}, wantQueries: 1},
 		{name: "空なら問い合わせない", indexes: []int{}, want: []*drama.LinkedEpisode{}, wantQueries: 0},
 	}

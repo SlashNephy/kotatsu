@@ -47,7 +47,7 @@ import (
 const (
 	// DefaultTuningTime は、チューニングにかかる時間の見込み (付録 A)。予定の開始よりこれだけ早くストリームを開く。
 	DefaultTuningTime = 5 * time.Second
-	// DefaultReleaseAfter は、チューナーサーバーにつながらないまま、割り振りを手放すまでの時間 (付録 A)。
+	// DefaultReleaseAfter は、チューナーサーバーにつながらないまま、担当を手放すまでの時間 (付録 A)。
 	// チューナーサーバーの再起動は、すべての mikan に同時に起きるので、一度つながらないだけでは手放さない。
 	DefaultReleaseAfter = 30 * time.Second
 	// successorWait と successorPoll は、引き継いで止める古い mikan が、新しい mikan のセグメントができるのを待つ時間と、確認する間隔 (#525)。
@@ -82,7 +82,7 @@ const (
 	minEstimatedDuration = time.Minute
 	// segmentExt は、録画ファイルの拡張子。
 	segmentExt = ".m2ts"
-	// fileKindSegment は、録画のファイルの種類 (recording_files.kind)。
+	// fileKindSegment は、録画ファイルの種類 (recording_files.kind)。
 	fileKindSegment = "segment"
 )
 
@@ -115,9 +115,9 @@ type RecorderOptions struct {
 	TuningTime    time.Duration
 	Tick          time.Duration
 	RetryInterval time.Duration
-	// ReleaseAfter は、チューナーサーバーにつながらないまま、割り振りを手放すまでの時間 (#524)。0 なら DefaultReleaseAfter にする。
+	// ReleaseAfter は、チューナーサーバーにつながらないまま、担当を手放すまでの時間 (#524)。0 なら DefaultReleaseAfter にする。
 	ReleaseAfter time.Duration
-	// Peers は、ほかに動いている mikan の数を返す。nil なら、ほかの mikan はいないとみなし、割り振りを手放さない。
+	// Peers は、ほかに動いている mikan の数を返す。nil なら、ほかの mikan はいないとみなし、担当を手放さない。
 	Peers PeersFunc
 	// DatabaseTimeout は、録画中に DB を待つ上限。DB への接続が応答のないまま詰まっても、録画を止めない (#1073)。0 なら DefaultDatabaseTimeout にする。
 	DatabaseTimeout time.Duration
@@ -129,10 +129,10 @@ type RecorderOptions struct {
 type PeersFunc func(ctx context.Context) (int, error)
 
 // ErrRecorderUnavailable は、録画できない理由がこの mikan にある (プールがマウントされていない、チューナーサーバーにつながらない) ので、
-// 割り振りを手放して、ほかの mikan に録画させること (#524)。
+// 担当を手放して、ほかの mikan に録画させること (#524)。
 var ErrRecorderUnavailable = errors.New("this mikan is unable to record")
 
-// Recorder は、割り振りの録画を行う Session を提供する (設計書 5.1、5.2、5.3)。
+// Recorder は、担当の録画を行う Session を提供する (設計書 5.1、5.2、5.3)。
 // 予定の開始からチューニングにかかる時間を差し引いた時刻にサービスストリームを開き、予定の開始までに届いたデータは読み飛ばし (#847)、
 // その後に届いたデータをすべて最終的な保存先に書き込む。
 // 書きながら TS を解析し、ドロップを数え、インデックスを作る。予定の終わりは、録画しながら予約を読み直して決める。
@@ -206,10 +206,10 @@ func (r *Recorder) observeTOT(at time.Time) {
 	r.broadcastSkew.Store(&broadcastSkew{skew: now.Sub(at), at: now})
 }
 
-// record は、割り振りの予約を録画する。録画しなくてよくなったときと、録画を終えたときに nil を返す。
-// 録画の失敗は、録画の状態と理由に記録し、割り振りは終わったことにする。
+// record は、担当の予約を録画する。録画しなくてよくなったときと、録画を終えたときに nil を返す。
+// 録画の失敗は、録画の状態と理由に記録し、担当は終わったことにする。
 func (r *Recorder) record(ctx context.Context, assignment *Assignment) (err error) {
-	// plannedEnd は、録画の予定の終わりを返す。その前に録画をやめたか、その後に録画を終えられなかったら、割り振りを手放させて、
+	// plannedEnd は、録画の予定の終わりを返す。その前に録画をやめたか、その後に録画を終えられなかったら、担当を手放させて、
 	// 続きを録らせるか、録画を終えさせる (#2195)。録画中に予定の終わりが動けば、最後に読めた予約の終わりにする。
 	plannedEnd := func() *time.Time { return nil }
 	defer func() { err = r.resumable(ctx, err, plannedEnd()) }()
@@ -224,7 +224,7 @@ func (r *Recorder) record(ctx context.Context, assignment *Assignment) (err erro
 	logger := r.logger.With(slog.String("reservation_id", reservation.ID.String()), slog.String("name", reservation.Name))
 
 	startedAt := r.clock.Now()
-	// 録り始めに EIT[p/f] で同じ回かを確認し直す録画では、録画の開始の通知を、確認し終えてから送る (#1500)。
+	// 録り始めに EIT[p/f] で同じエピソードかを確認し直す録画では、録画の開始の通知を、確認し終えてから送る (#1500)。
 	recheck := r.newEpisodeRecheck(ctx, logger, &reservation)
 	// pendingStart は、DB に届かずに録画を記録できていないかどうか。届くようになったら記録する (#1073)。
 	recording, inserted, pendingStart, err := r.startOrDefer(ctx, logger, &reservation, startedAt, recheck != nil)
@@ -339,14 +339,14 @@ func (r *Recorder) record(ctx context.Context, assignment *Assignment) (err erro
 	}
 }
 
-// ResumeAfterEndLimit は、予定の終わりの後に録画を終えられなかったとき、割り振りを手放して、ほかの mikan に録画を終えさせる時間の上限 (#2195)。
+// ResumeAfterEndLimit は、予定の終わりの後に録画を終えられなかったとき、担当を手放して、ほかの mikan に録画を終えさせる時間の上限 (#2195)。
 // ローリング更新で、古いバイナリが新しいスキーマで録画を終えようとして失敗しても、新しいバイナリの mikan が終えられる。
-// 上限を過ぎたら、ほかの mikan に任せず、録画の状態だけを記録して終える (finishBare、#2199)。それもできなければ、割り振りを
+// 上限を過ぎたら、ほかの mikan に任せず、録画の状態だけを記録して終える (finishBare、#2199)。それもできなければ、担当を
 // 終わったことにし、neko が録画を失敗にする。手放し続けると、録画が録画中のまま残る。
 const ResumeAfterEndLimit = time.Hour
 
 // resumable は、録画のエラーで Session を終えるとき、予定の終わり plannedEnd の前か、予定の終わりから ResumeAfterEndLimit までなら、
-// err を ErrResumeLater で包む (#2195)。Worker は、割り振りを終わったことにせず手放すので、ほかの mikan か、この mikan が続きを録るか、
+// err を ErrResumeLater で包む (#2195)。Worker は、担当を終わったことにせず手放すので、ほかの mikan か、この mikan が続きを録るか、
 // 録画を終える (finishLeftOver)。止めるとき (ctx が終わった) と、この mikan では録画できないとき (ErrRecorderUnavailable) は、包まない。
 func (r *Recorder) resumable(ctx context.Context, err error, plannedEnd *time.Time) error {
 	if err == nil || ctx.Err() != nil || errors.Is(err, ErrRecorderUnavailable) || plannedEnd == nil ||
@@ -384,7 +384,7 @@ func (r *Recorder) openStream(
 	if err != nil {
 		logger.WarnContext(ctx, "failed to record that the stream was opened", slog.Any("error", err))
 	}
-	// 同じ回かを確認し直す録画では、読み飛ばす分の EIT[p/f] も読む。書き始める前に、やめるかを決められる (#1500)。
+	// 同じエピソードかを確認し直す録画では、読み飛ばす分の EIT[p/f] も読む。書き始める前に、やめるかを決められる (#1500)。
 	var tee io.Writer
 	if tracker.recheck != nil {
 		tee = tracker.recheck
@@ -428,7 +428,7 @@ func (r *Recorder) findTuner(ctx context.Context, logger *slog.Logger, stream io
 }
 
 // openForWriting は、ストリームを開き、書き始めるストリームと、その最初のデータを読んだ時刻を返す。
-// 開けなければ、開き直すか、録画を終えるか、割り振りを手放す (retryOpen)。created は録画のセグメントの数、wrote はこの mikan が作った数。
+// 開けなければ、開き直すか、録画を終えるか、担当を手放す (retryOpen)。created は録画のセグメントの数、wrote はこの mikan が作った数。
 // 遅れた番組を待つときは、放送中になるまで書かずに待ち、バッファした直近の分から書く (#1046)。
 func (r *Recorder) openForWriting(
 	ctx context.Context, logger *slog.Logger, assignment *Assignment, recording *sqlc.Recording, reservation *sqlc.GetReservationForRecordingRow,
@@ -442,7 +442,7 @@ func (r *Recorder) openForWriting(
 	}
 	*unreachableSince = time.Time{}
 	// 読み飛ばさずに書き始めるときは、最初のデータを読んだときに、EIT[p/f] を待つ上限を数え始める (#1500)。
-	// 開いただけでは数えない。データが遅れて届くと、同じ回かを確認する前に確認し終えてしまう (#2383)。
+	// 開いただけでは数えない。データが遅れて届くと、同じエピソードかを確認する前に確認し終えてしまう (#2383)。
 	stream = tracker.recheck.observe(stream)
 	outcome := r.waitBeforeWriting(ctx, logger, assignment, recording, tracker, result, stream, created)
 	outcome.tuner = tuner
@@ -450,9 +450,9 @@ func (r *Recorder) openForWriting(
 	return outcome
 }
 
-// retryOpen は、ストリームを開けなかったときに、開き直すか、録画を終えるか、割り振りを手放すかを決める。録画を終えたか手放したら true を返す。
+// retryOpen は、ストリームを開けなかったときに、開き直すか、録画を終えるか、担当を手放すかを決める。録画を終えたか手放したら true を返す。
 // チューナーが空くか、チューナーサーバーにつながるまで、予定の終わりまで開き直す。この mikan がまだ何も書いていない (wrote が 0) のに、
-// チューナーサーバーにつながらないまま ReleaseAfter が過ぎ、ほかに mikan がいれば、割り振りを手放す (#524)。
+// チューナーサーバーにつながらないまま ReleaseAfter が過ぎ、ほかに mikan がいれば、担当を手放す (#524)。
 func (r *Recorder) retryOpen(
 	ctx context.Context, logger *slog.Logger, assignment *Assignment, recording *sqlc.Recording, tracker *endTracker, result *sessionResult,
 	wrote int, unreachableSince *time.Time, err error,
@@ -471,7 +471,7 @@ func (r *Recorder) retryOpen(
 	return r.waitToReopen(ctx, logger, assignment, recording, tracker, result, r.opts.RetryInterval)
 }
 
-// retryCreate は、セグメントを作れなかったときに、割り振りを手放すか、やり直すかを決める。録画を終えたか手放したら true を返す。
+// retryCreate は、セグメントを作れなかったときに、担当を手放すか、やり直すかを決める。録画を終えたか手放したら true を返す。
 // まだ何も作っていなくても、その場では失敗にせず、作れるようになるまで、予定の終わりまでやり直す (#519、#2195)。
 // 引き継ぎの瞬間の一時的なエラーで、録画を失わないためである。予定の終わりまで何も録れなければ、finish が、最後に作れなかった理由で失敗にする。
 func (r *Recorder) retryCreate(
@@ -487,7 +487,7 @@ func (r *Recorder) retryCreate(
 		logger.WarnContext(ctx, "the storage pool is not mounted on this mikan; releasing the assignment", slog.Any("error", err))
 
 		// DB に届かずに録画を記録できていなければ、届くのを待って記録してから、理由を残す (#1073)。
-		// 理由を残せなくても、割り振りは手放す。やり直すと、その間はどの mikan も録らない (#2195)。
+		// 理由を残せなくても、担当は手放す。やり直すと、その間はどの mikan も録らない (#2195)。
 		if saveErr := r.untilDatabase(ctx, logger, "save the recording before releasing it", func(ctx context.Context) error {
 			return tracker.pending.save(ctx, r, tracker)
 		}); saveErr != nil {
@@ -535,7 +535,7 @@ func (r *Recorder) unreachableTooLong(ctx context.Context, reason domain.Recordi
 	return now.Sub(*since) >= r.opts.ReleaseAfter && r.hasPeers(ctx)
 }
 
-// release は、録画できなかった理由を録画の行に残し、割り振りを手放させるために ErrRecorderUnavailable を返す (#524)。
+// release は、録画できなかった理由を録画の行に残し、担当を手放させるために ErrRecorderUnavailable を返す (#524)。
 // ほかの mikan も録れなければ、neko がこの理由で録画を失敗にする。
 func (r *Recorder) release(ctx context.Context, recording *sqlc.Recording, reason domain.RecordingFailureReason, detail string) error {
 	err := sqlc.New(r.pool).SetRecordingFailureHint(ctx, sqlc.SetRecordingFailureHintParams{
@@ -785,7 +785,7 @@ func (r *Recorder) pastResumeLimit(tracker *endTracker) bool {
 	return end == nil || !r.clock.Now().Before(end.Add(ResumeAfterEndLimit))
 }
 
-// finishBare は、録画の状態だけを記録して録画を終える (#2199)。状態は、録画のセグメントと、判定に数えるドロップから、finishOnce と同じ決まりで決める。
+// finishBare は、録画の状態だけを記録して録画を終える (#2199)。状態は、録画のセグメントと、判定対象のドロップから、finishOnce と同じ決まりで決める。
 // 途切れた区間の記録、通知、録画履歴、スクランブルの判定はしない。録画を終える記録がそのどれかで失敗し続けたときに使う。
 // staleBefore より前から書き込みのない書きかけのファイルは、落ちた mikan のものとして閉じる。
 func (r *Recorder) finishBare(
@@ -943,7 +943,7 @@ func (r *Recorder) finishOnce(
 	}
 
 	// 引き継ぎや再開で、前のセグメントにドロップがあることもあるので、録画全体の集計で決める。
-	// 映像と音声の PID にドロップがなければ、エラーありにしない (設計書 5.5)。
+	// 映像と音声の PID にドロップがなければ、「ドロップあり」にしない (設計書 5.5)。
 	finished, err := sqlc.New(r.pool).GetRecording(ctx, recording.ID)
 	if err != nil {
 		return fmt.Errorf("failed to get the recording: %w", err)
@@ -1055,7 +1055,7 @@ func (r *Recorder) waitUntilOpen(ctx context.Context, assignment *Assignment) (s
 			// 待つ間は Tick ごとに読み直すので、ログには出さない。
 			reservation = cache.reservation
 		case err != nil:
-			// 一時的に読めなくても諦めない。諦めると割り振りが終わったことになり、録画されない (#516)。
+			// 一時的に読めなくても諦めない。諦めると担当が終わったことになり、録画されない (#516)。
 			if ctx.Err() == nil {
 				r.logger.WarnContext(ctx, "failed to get the reservation; retrying", slog.Any("error", err))
 			}
@@ -1333,7 +1333,7 @@ const (
 	endStopped
 	// endDelayed は、予約した番組が遅れて始まるので、書いているセグメントを消して待つことを表す (#1046)。
 	endDelayed
-	// endSameEpisode は、録り始めに EIT[p/f] で同じ回を録画済みと分かったので、録画をやめることを表す (#1500)。
+	// endSameEpisode は、録り始めに EIT[p/f] で同じエピソードを録画済みと分かったので、録画をやめることを表す (#1500)。
 	endSameEpisode
 )
 
@@ -1459,7 +1459,7 @@ type endTracker struct {
 	endMargin time.Duration
 	// notBroadcast は、放送されなかったことを記録したかどうか。
 	notBroadcast bool
-	// leftOver は、予定の終わりの後に割り振りを取り、前の mikan が録画中のまま残した録画を終えるかどうか (#2719)。
+	// leftOver は、予定の終わりの後に担当を取り、前の mikan が録画中のまま残した録画を終えるかどうか (#2719)。
 	leftOver bool
 	// expectedOnAir は、予約した番組が放送中になるはずの時刻 (#1046)。実際に録画を始めた時刻と予定の開始の早いほうに、開始マージンを足す。
 	// 録り始めた後に EPG で予約の開始が後ろに動いても、録画を始めた時刻で決めるので、変えない。録画を始めるのが遅れても、予定の開始で決める。
@@ -1490,7 +1490,7 @@ type endTracker struct {
 	// backfill は、遅れて始めた録画に、予定の開始からの分をタイムシフトのバッファからコピーする処理 (#826)。コピーしていなければ nil。
 	// 録画を終える前に、コピーし終えるのを待つ。
 	backfill *backfill
-	// recheck は、録り始めに EIT[p/f] で同じ回かを確認し直す状態 (#1500)。確認し直さない録画では nil。
+	// recheck は、録り始めに EIT[p/f] で同じエピソードかを確認し直す状態 (#1500)。確認し直さない録画では nil。
 	recheck *episodeRecheck
 	// disconnected は、最後に閉じたセグメントに、何も書けなかったかどうか。
 	disconnected bool
@@ -1637,7 +1637,7 @@ func (t *endTracker) check(ctx context.Context) endReason {
 		return endStopped
 	}
 	now := r.clock.Now()
-	// 録り始めに同じ回を録画済みと分かったら、録画をやめる (#1500)。DB に届かない間は確認しない。
+	// 録り始めに同じエピソードを録画済みと分かったら、録画をやめる (#1500)。DB に届かない間は確認しない。
 	if !t.unreachable && t.recheck.check(ctx, now) {
 		return endSameEpisode
 	}
@@ -1788,7 +1788,7 @@ func (t *endTracker) broadcastEnd(end, now time.Time) (time.Time, bool) {
 
 // stalledEnd は、ストリームが届かないまま now に止めた録画の、終わりとする時刻を返す。
 // 予定の終わりまでに EIT[p/f] が届かなくなると、番組が延長したかは分からない。延長に備えて待った分を途切れた区間にすると、
-// 番組を最後まで録れていても一部のみになるので、番組の終わりか、最後に書いた時刻の遅いほうで終わったことにする。
+// 番組を最後まで録れていても途切れありになるので、番組の終わりか、最後に書いた時刻の遅いほうで終わったことにする。
 // 番組の終わりの前に切れていれば、番組の終わりまでが途切れた区間になる。延長していたと分かるときは、now をそのまま返す。
 func (t *endTracker) stalledEnd(now time.Time) time.Time {
 	planned := t.last.PlannedEndAt
@@ -2103,7 +2103,7 @@ func addSegmentStats(ctx context.Context, q *sqlc.Queries, recordingID uuid.UUID
 	return nil
 }
 
-// fail は、録画を失敗にし、理由とエラーの本文 (#1467) を記録する。割り振りは終わったことにするので、nil を返す。at は、録画を止めた時刻。
+// fail は、録画を失敗にし、理由とエラーの本文 (#1467) を記録する。担当は終わったことにするので、nil を返す。at は、録画を止めた時刻。
 func (r *Recorder) fail(ctx context.Context, assignment *Assignment, recording *sqlc.Recording, reason domain.RecordingFailureReason, detail string, at time.Time) error {
 	return r.complete(ctx, assignment, recording.ID, domain.RecordingStateFailed, reason, detail, at)
 }
@@ -2119,7 +2119,7 @@ func nonEmpty(s string) *string {
 
 // start は、予約の録画を始め、新しく始めたときは、録画の開始を通知する (設計書 6.2)。引き継ぎや再開で続きを録るときは通知しない。
 // at は、録画を始めた時刻。DB に届かずに記録が遅れても、この時刻で記録する (#1073)。
-// deferStarted なら、録画の開始は通知しない。録り始めに同じ回かを確認し直してから通知する (#1500)。新しく始めたかどうかも返す。
+// deferStarted なら、録画の開始は通知しない。録り始めに同じエピソードかを確認し直してから通知する (#1500)。新しく始めたかどうかも返す。
 func (r *Recorder) start(
 	ctx context.Context, reservation *sqlc.GetReservationForRecordingRow, at time.Time, deferStarted bool,
 ) (sqlc.Recording, bool, error) {
@@ -2147,7 +2147,7 @@ func (r *Recorder) start(
 			if err := anime.CopyToRecording(ctx, tx, recording.ID, recording.ServiceID, recording.StartAt, at); err != nil {
 				return err
 			}
-			// ドラマの番組と TMDB の作品と話の結びつきも、同じくコピーする (#1651、設計書 3.9)。
+			// ドラマの番組と TMDB の作品とエピソードの結びつきも、同じくコピーする (#1651、設計書 3.9)。
 			if err := drama.CopyToRecording(ctx, tx, recording.ID, recording.ServiceID, recording.StartAt, at); err != nil {
 				return err
 			}
@@ -2221,8 +2221,8 @@ func (r *Recorder) closeAndCount(ctx context.Context, assignment *Assignment, re
 	return r.countSegments(ctx, recordingID)
 }
 
-// finishLeftOver は、予定の終わりの後に割り振りを取ったとき、前の mikan が録画中のまま残した録画を、予定の終わりで終える (#1073)。
-// DB が予定の終わりをまたいで止まり、戻った直後にこの mikan が割り振りを取ると、録り終えた前の mikan は録画を完了にできない
+// finishLeftOver は、予定の終わりの後に担当を取ったとき、前の mikan が録画中のまま残した録画を、予定の終わりで終える (#1073)。
+// DB が予定の終わりをまたいで止まり、戻った直後にこの mikan が担当を取ると、録り終えた前の mikan は録画を完了にできない
 // (世代番号が進んでいるので)。前の mikan が、DB に届かずに持っていた記録を書く間、少し待ってから終える。
 // 落ちた mikan の代わりなら、録れなかった終わりの部分は、途切れた区間になる。
 // 前の mikan が録っている間に予約を無効にされていれば、予定の終わりを待たずに、中止として終える (設計書 5.5)。
@@ -2404,7 +2404,7 @@ func (r *Recorder) commitTimeout() time.Duration {
 	return attemptTimeouts * r.opts.DatabaseTimeout
 }
 
-// lockToFinish は、録画を終える前に、割り振りをロックして、今の世代の mikan かを確認する。今の世代でなければ errSuperseded を返す。
+// lockToFinish は、録画を終える前に、担当の行をロックして、今の世代の mikan かを確認する。今の世代でなければ errSuperseded を返す。
 // 時刻 at で終えたことがすでに記録されていれば、true を返す。
 func lockToFinish(ctx context.Context, q *sqlc.Queries, assignment *Assignment, recordingID uuid.UUID, at time.Time) (bool, error) {
 	generation, err := q.LockRecordingAssignmentGeneration(ctx, assignment.ID)
@@ -2549,7 +2549,7 @@ func addNotBroadcast(ctx context.Context, q *sqlc.Queries, recording *sqlc.Recor
 	}
 }
 
-// errSuperseded は、ほかの mikan が割り振りを取ったので、録画を終えないことを表す。
+// errSuperseded は、ほかの mikan が担当を取ったので、録画を終えないことを表す。
 var errSuperseded = errors.New("the recording assignment was taken over")
 
 // settings は、予約の録画設定を、全体の既定値に、ルール予約ならルールの上書き、さらに予約自体の上書きを重ねて求める。
@@ -2702,7 +2702,7 @@ func (w *liveStatsWriter) writeBroadcastSkew(ctx context.Context) {
 	}
 }
 
-// useRecheck は、録り始めに同じ回かを確認し直す状態 recheck を使う (#1500)。recheck が nil なら何もしない。
+// useRecheck は、録り始めに同じエピソードかを確認し直す状態 recheck を使う (#1500)。recheck が nil なら何もしない。
 // 確認し直すのは、まだ何も書いていない録画 (created が 0) を、新しく始める (inserted) ときだけ。引き継ぎや再開で続きを録るときは、
 // もう読んであるので読まない。DB に届かずに録画を記録できていなければ (pendingStart)、確認できないので、確認せずに録る。
 func (t *endTracker) useRecheck(recheck *episodeRecheck, inserted, pendingStart bool, created int) {

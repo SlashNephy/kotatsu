@@ -105,7 +105,7 @@ const (
 	MatchModeFinalize = "finalize"
 	// MatchModeBroadcasts は、録画に結びついた作品の、ほかの放送を取得する (#1361)。
 	MatchModeBroadcasts = "broadcasts"
-	// MatchModeImported は、EPGStation から取り込んだ録画を照合する。
+	// MatchModeImported は、EPGStation からインポートした録画を照合する。
 	MatchModeImported = "imported"
 	// MatchModeLibrary は、ライブラリのファイルの放送 (MatchArgs.Library) を照合する (#2930)。
 	MatchModeLibrary = "library"
@@ -120,7 +120,7 @@ const (
 	finalizeInterval = time.Hour
 	// collectBroadcastsInterval は、録画に結びついた作品の、ほかの放送を取得する間隔 (付録 A)。
 	collectBroadcastsInterval = time.Hour
-	// matchImportedInterval は、EPGStation から取り込んだ録画を照合する間隔 (付録 A)。少しずつ照合し、しょぼいカレンダーへの問い合わせを散らす。
+	// matchImportedInterval は、EPGStation からインポートした録画を照合する間隔 (付録 A)。少しずつ照合し、しょぼいカレンダーへの問い合わせを散らす。
 	matchImportedInterval = 10 * time.Minute
 )
 
@@ -193,7 +193,7 @@ func (w *MatchWorker) Work(ctx context.Context, job *river.Job[MatchArgs]) error
 
 // MatchPeriodicJobs は、アニメの番組を照合する定期ジョブを返す。
 // EPG の変更の記録は 1 分ごとに、これから 1 週間の番組は 6 時間ごとに、放送が終わった番組の確定は 1 時間ごとに、
-// EPGStation から取り込んだ録画は 10 分ごとに照合する。
+// EPGStation からインポートした録画は 10 分ごとに照合する。
 func MatchPeriodicJobs() []*river.PeriodicJob {
 	periodic := func(mode string, interval time.Duration) *river.PeriodicJob {
 		return river.NewPeriodicJob(

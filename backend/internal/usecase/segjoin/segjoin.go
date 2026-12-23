@@ -1,4 +1,4 @@
-// Package segjoin は、引き継ぎや再起動で分かれた録画のファイル (セグメント) を、録画が終わったら 1 つにつなぐ (設計書 5.4)。
+// Package segjoin は、引き継ぎや再起動で分かれた録画ファイル (セグメント) を、録画が終わったら 1 つにつなぐ (設計書 5.4)。
 //
 // つなぐのは 2 つのジョブに分ける。
 // JoinWorker は、つないだものを一時ファイルに書き、DB のファイルの記録を置き換えて、FinalizeWorker のジョブを同じトランザクションで投入する。
@@ -57,7 +57,7 @@ const (
 	unmountedSnooze = 5 * time.Minute
 	// lockedSnooze は、同じ録画をほかでつないでいるときに、やり直すまで待つ時間。
 	lockedSnooze = 10 * time.Minute
-	// finalizeLockedSnooze は、ほかのジョブが録画のファイルを読んでいるときに、置き換えをやり直すまで待つ時間。
+	// finalizeLockedSnooze は、ほかのジョブが録画ファイルを読んでいるときに、置き換えをやり直すまで待つ時間。
 	// 置き換えを待つ間は、変換、CM の見分け、解析も進まないので、短くする (#1719)。
 	finalizeLockedSnooze = time.Minute
 	// foreignKeyViolation は、外部キーの制約に反したときの PostgreSQL のエラーコード。
@@ -85,7 +85,7 @@ func (JoinArgs) Kind() string { return "recording_join" }
 
 func (JoinArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{
-		// インデックスやサムネイルのジョブと同じキューで、1 つずつ動かす。録画のファイルを読み書きするのが重いため。
+		// インデックスやサムネイルのジョブと同じキューで、1 つずつ動かす。録画ファイルを読み書きするのが重いため。
 		Queue:       jobs.QueueMedia,
 		MaxAttempts: maxAttempts,
 		UniqueOpts:  river.UniqueOpts{ByArgs: true},
@@ -100,11 +100,11 @@ type FinalizeArgs struct {
 	// PoolID と Path は、つないだファイルの保存先 (最初のセグメントの保存先)。一時ファイルは Path に tempSuffix を付けたもの。
 	PoolID string `json:"poolId"`
 	Path   string `json:"path"`
-	// Removed は、消す、つないだ元のセグメント。生成物のディレクトリも一緒に消す。
+	// Removed は、消す、つないだ元のセグメント。生成ファイルのディレクトリも一緒に消す。
 	Removed []File `json:"removed"`
 }
 
-// File は、プールとプール内の相対パスで表すファイル。ID は、生成物のディレクトリを探すのに使う recording_files.id。
+// File は、プールとプール内の相対パスで表すファイル。ID は、生成ファイルのディレクトリを探すのに使う recording_files.id。
 type File struct {
 	ID     uuid.UUID `json:"id"`
 	PoolID string    `json:"poolId"`
@@ -119,7 +119,7 @@ func (FinalizeArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{Queue: jobs.QueueMedia, MaxAttempts: finalizeMaxAttempts}
 }
 
-// Enqueuer は、録画の完了のイベントを配信するときに、録画のファイルを 1 つにつなぐジョブか、画像を作るジョブを投入する。
+// Enqueuer は、録画の完了のイベントを配信するときに、録画ファイルを 1 つにつなぐジョブか、画像を作るジョブを投入する。
 // つなぐときは、つないだあとでインデックスと画像を作り直すので、画像のジョブはここでは投入しない。
 type Enqueuer struct {
 	inserter Inserter
@@ -478,7 +478,7 @@ func overlaps(prev, next *sqlc.RecordingFile) bool {
 	return prev.EndedAt != nil && next.StartedAt.Before(*prev.EndedAt)
 }
 
-// split は、録画のファイルから、書いたものがあるセグメントを、始まりの順に選ぶ。
+// split は、録画ファイルから、書いたものがあるセグメントを、始まりの順に選ぶ。
 func split(files []sqlc.RecordingFile) []*sqlc.RecordingFile {
 	segments := []*sqlc.RecordingFile{}
 	for i := range files {
@@ -523,7 +523,7 @@ type rowQuerier interface {
 
 // FinalizePending は、録画 recordingID の、つないだファイルへの置き換えが終わっていないかを返す。
 // 終わっていなければ、DB の記録はつないだ後の 1 本でも、ディスクの最初のセグメントはまだつなぐ前のままである。
-// 録画のファイルを読むジョブは、録画ごとのロックを取ったあとでこれを確認し、終わっていなければ後でやり直す (#1719)。
+// 録画ファイルを読むジョブは、録画ごとのロックを取ったあとでこれを確認し、終わっていなければ後でやり直す (#1719)。
 func FinalizePending(ctx context.Context, db rowQuerier, recordingID uuid.UUID) (bool, error) {
 	// River のテーブルは sqlc のスキーマにないので、直接引く。
 	var pending bool
@@ -580,7 +580,7 @@ func (w *FinalizeWorker) NextRetry(job *river.Job[FinalizeArgs]) time.Time {
 }
 
 // Work は、録画ごとの advisory lock を取ってから、つないだファイルに置き換える。
-// 録画のファイルを読むジョブ (変換、CM の見分け、解析) が読んでいる間に、ファイルを置き換えたりインデックスを消したりしないよう、
+// 録画ファイルを読むジョブ (変換、CM の見分け、解析) が読んでいる間に、ファイルを置き換えたりインデックスを消したりしないよう、
 // ロックが取れなければ、後でやり直す (#1719)。
 func (w *FinalizeWorker) Work(ctx context.Context, job *river.Job[FinalizeArgs]) error {
 	conn, err := w.conns.Acquire(ctx)
@@ -648,7 +648,7 @@ func (w *FinalizeWorker) work(ctx context.Context, job *river.Job[FinalizeArgs])
 
 	// つないだファイルのインデックスと集計、画像を作り直す。解析のジョブが、終わったら画像のジョブを投入する。
 	return pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
-		// 新しく録った録画なので、取り込んだ録画の解析より先に回す。解析の後の画像も、同じ優先度で作る。
+		// 新しく録った録画なので、インポートした録画の解析より先に回す。解析の後の画像も、同じ優先度で作る。
 		params := []river.InsertManyParams{{
 			Args:       analysis.AnalyzeArgs{RecordingID: job.Args.RecordingID},
 			InsertOpts: &river.InsertOpts{Priority: jobs.PriorityDefault},

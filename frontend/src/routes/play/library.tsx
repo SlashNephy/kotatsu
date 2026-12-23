@@ -472,7 +472,7 @@ function Player({
     </>
   );
   // autoCaptionsControl は、字幕の自動生成の状態と、生成を頼む操作 (設計書 5.8)。
-  // 音声を取り出すサービスが分からないファイルには作れないので、出さない。視聴者には、生成を頼ませない。
+  // 音声を取り出すサービスが分からないファイルには作れないので、出さない。視聴者ロールのユーザーには、生成を頼ませない。
   const autoCaptionsControl: AutoCaptionsControl | null =
     broadcast === null
       ? null

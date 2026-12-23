@@ -90,7 +90,7 @@
 .actions {
   position: relative;
   z-index: 1;
-  /* 操作のない行 (視聴者) でも、カラムの幅を揃える。 */
+  /* 操作のない行 (視聴者ロール) でも、カラムの幅を揃える。 */
   min-width: 28px;
 }
 

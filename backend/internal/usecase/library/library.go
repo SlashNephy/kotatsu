@@ -39,7 +39,7 @@ const (
 	// stateRecording は、録画中の録画の状態。
 	stateRecording = "recording"
 	segmentKind    = "segment"
-	// otherKind は、録画ファイルのうち、取り込んだ MP4 のような TS 以外のファイルの種類。
+	// otherKind は、録画ファイルのうち、インポートした MP4 のような TS 以外のファイルの種類。
 	otherKind = "other"
 )
 
@@ -84,8 +84,8 @@ func (l *Library) WithCaptions(cfg *config.Captions) *Library {
 	return l
 }
 
-// Delete は、録画を DB から消し、監査ログに残してから、録画ファイルと生成物を消す。録画履歴は残す。
-// プールにあった TS を取り込んだファイル (kotatsu import files) は消さずに残し、生成物だけを消す (#1734)。
+// Delete は、録画を DB から消し、監査ログに残してから、録画ファイルと生成ファイルを消す。録画履歴は残す。
+// プールにあった TS をインポートしたファイル (kotatsu import files) は消さずに残し、生成ファイルだけを消す (#1734)。
 // 保護した録画は ErrProtected を、録画中の録画は ErrRecording を返して消さない。reason は、監査ログに残す消した理由。
 // ファイルを先に消すと、DB を書けなかったときに、ファイルのない録画が残るので、DB を先に書く。
 func (l *Library) Delete(ctx context.Context, db Database, actor *audit.Actor, recordingID uuid.UUID, reason string) error {
@@ -115,11 +115,11 @@ func (l *Library) Delete(ctx context.Context, db Database, actor *audit.Actor, r
 		return err
 	}
 	for i := range files {
-		// インデックスや画像は、セグメントのファイルの ID の生成物のディレクトリにあり、録画ファイルと一緒に消す。
+		// インデックスや画像は、セグメントのファイルの ID の生成ファイルのディレクトリにあり、録画ファイルと一緒に消す。
 		if files[i].Kind != segmentKind && files[i].Kind != otherKind {
 			continue
 		}
-		// プールにあった TS を取り込んだファイルは、Kotatsu が書いたものではないので残し、生成物だけを消す (#1734)。
+		// プールにあった TS をインポートしたファイルは、Kotatsu が書いたものではないので残し、生成ファイルだけを消す (#1734)。
 		if files[i].External {
 			if err := l.store.RemoveSegmentDir(files[i].ID); err != nil {
 				l.logger.WarnContext(ctx, "failed to remove the derived files of an imported file", slog.String("path", files[i].Path), slog.Any("error", err))

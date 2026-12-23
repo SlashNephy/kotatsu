@@ -14,7 +14,7 @@ import (
 // tmdbWebURL は、TMDB の作品のページのオリジン。
 const tmdbWebURL = "https://www.themoviedb.org"
 
-// dramaEpisodeOf は、結びついた TMDB の作品と話を GraphQL の形にする。
+// dramaEpisodeOf は、結びついた TMDB の作品とエピソードを GraphQL の形にする。
 func dramaEpisodeOf(episode *drama.LinkedEpisode) *model.DramaEpisode {
 	seriesURL := fmt.Sprintf("%s/tv/%d", tmdbWebURL, episode.SeriesID)
 	result := &model.DramaEpisode{

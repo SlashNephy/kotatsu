@@ -1,5 +1,5 @@
 """
-録画のファイルの付け直し (設計書 4.7)。ファイル名のテンプレートを変えた後に、既存の録画のファイルを今のテンプレートの名前にする。
+録画ファイルの名前の付け直し (設計書 4.7)。ファイル名のテンプレートを変えた後に、既存の録画ファイルを今のテンプレートの名前にする。
 """
 type RecordingRename {
   recording: Recording!
@@ -15,7 +15,7 @@ type RecordingFileRename {
 }
 
 """
-録画のファイルを付け直した結果。
+録画ファイルの名前を付け直した結果。
 """
 type RenameRecordingFilesPayload {
   "付け直した録画の数。"
@@ -37,7 +37,7 @@ extend type Query {
 extend type Mutation {
   """
   録画 ids のセグメントのファイルを、今のテンプレートの名前に付け直し、記録のパスを書き換える。
-  生成物は、データディレクトリにセグメントのファイルの ID で置くので移さない。
+  生成ファイルは、データディレクトリにセグメントのファイルの ID で置くので移さない。
   管理者だけが使え、一度に 100 件まで。同じプールの中だけで移す。監査ログに残す。
   """
   renameRecordingFiles(ids: [ID!]!): RenameRecordingFilesPayload!

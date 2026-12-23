@@ -383,7 +383,7 @@ func TestRemoveDoesNotFollowSymlinksOutOfThePool(t *testing.T) {
 	}
 }
 
-// TestRemoveWithoutPoolDirectory は、プールのディレクトリがなくても、ファイルがないものとして、生成物のディレクトリを消すことを確認する。
+// TestRemoveWithoutPoolDirectory は、プールのディレクトリがなくても、ファイルがないものとして、生成ファイルのディレクトリを消すことを確認する。
 func TestRemoveWithoutPoolDirectory(t *testing.T) {
 	t.Parallel()
 
@@ -398,8 +398,8 @@ func TestRemoveWithoutPoolDirectory(t *testing.T) {
 	assert.ErrorIs(t, err, os.ErrNotExist)
 }
 
-// TestRemoveKeepsDirectoriesInTheSegmentDir は、生成物のディレクトリの中にディレクトリがあれば、
-// 生成物のディレクトリではないとみなし、内容ごと消さないことを確認する。
+// TestRemoveKeepsDirectoriesInTheSegmentDir は、生成ファイルのディレクトリの中にディレクトリがあれば、
+// 生成ファイルのディレクトリではないとみなし、内容ごと消さないことを確認する。
 func TestRemoveKeepsDirectoriesInTheSegmentDir(t *testing.T) {
 	t.Parallel()
 
@@ -418,7 +418,7 @@ func TestRemoveKeepsDirectoriesInTheSegmentDir(t *testing.T) {
 	assert.NoError(t, err)
 }
 
-// TestRemoveDoesNotFollowSymlinksInTheSegmentDir は、生成物のディレクトリの中のシンボリックリンクをたどらず、リンクだけを消すことを確認する。
+// TestRemoveDoesNotFollowSymlinksInTheSegmentDir は、生成ファイルのディレクトリの中のシンボリックリンクをたどらず、リンクだけを消すことを確認する。
 func TestRemoveDoesNotFollowSymlinksInTheSegmentDir(t *testing.T) {
 	t.Parallel()
 

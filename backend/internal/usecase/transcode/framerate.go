@@ -26,7 +26,7 @@ const (
 type frameRatePlan struct {
 	// fields は、インターレースをフィールドごとに 1 フレームにして、59.94 fps で出すかどうか。
 	fields bool
-	// rate は、録画のファイルの記録に残すフレームレート。分からなければ 0 (記録しない)。
+	// rate は、録画ファイルの記録に残すフレームレート。分からなければ 0 (記録しない)。
 	rate int32
 	// sourceRate は、最初のセグメントの映像のフレームレート。分からなければ 0。進み具合の見込みに使う。
 	sourceRate float64
@@ -41,7 +41,7 @@ func (p *frameRatePlan) outputRate() float64 {
 	return p.sourceRate
 }
 
-// recordedRate は、録画のファイルの記録に残すフレームレートを返す。分からなければ nil を返す。
+// recordedRate は、録画ファイルの記録に残すフレームレートを返す。分からなければ nil を返す。
 func (p *frameRatePlan) recordedRate() *int32 {
 	if p.rate <= 0 {
 		return nil

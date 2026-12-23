@@ -20,7 +20,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/jikkyo"
 )
 
-// segmentKind は、録画のファイルのうち、TS のセグメントの種類。
+// segmentKind は、録画ファイルのうち、TS のセグメントの種類。
 const segmentKind = "segment"
 
 // CommentsFileName は、過去ログの URL の末尾のファイル名。

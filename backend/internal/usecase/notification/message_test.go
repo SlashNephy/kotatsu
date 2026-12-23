@@ -220,7 +220,7 @@ func TestMessage(t *testing.T) {
 			want:    "「アニメ #03」をAnnictに記録しました",
 		},
 		{
-			name: "作品名に残った話数が、記録した話の一部なら、話数を書く", kind: domain.NotificationKindAnimeRecorded, location: tokyo,
+			name: "作品名に残った話数が、記録したエピソードの話数の一部なら、話数を書く", kind: domain.NotificationKindAnimeRecorded, location: tokyo,
 			payload: map[string]any{keyName: "アニメ　＃３", keyDestination: annict, keyEpisodes: "#3、#4"},
 			want:    "「アニメ #3」の#3、#4をAnnictに記録しました",
 		},
@@ -245,7 +245,7 @@ func TestMessage(t *testing.T) {
 			want:    "「こたつ特集」の#3をAniListに記録できませんでした（連携していません）",
 		},
 		{
-			name: "見たドラマの記録は、番組名から読んだ作品名とシーズンと話を書く", kind: domain.NotificationKindDramaRecorded, location: tokyo,
+			name: "見たドラマの記録は、番組名から読んだ作品名とシーズンとエピソードを書く", kind: domain.NotificationKindDramaRecorded, location: tokyo,
 			payload: map[string]any{keyName: "土曜ドラマ「こたつの家」　＃３「冬支度」", keyDestination: simkl, keyEpisodes: "シーズン1 第3話"},
 			want:    "「こたつの家」のシーズン1 第3話をSimklに記録しました",
 		},

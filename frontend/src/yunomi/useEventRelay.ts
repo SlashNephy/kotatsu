@@ -17,17 +17,17 @@ import type { useEventRelayQuery } from './__generated__/useEventRelayQuery.grap
 
 declare module '@tanstack/react-router' {
   interface HistoryState {
-    // liveRelayFrom は、イベントリレーで切り替える前に見ていたサービスと、引き継いだ番組 (#2791)。
+    // liveRelayFrom は、イベントリレーで切り替える前に見ていたサービスと、リレー元の番組 (#2791)。
     // 切り替えた先の画面で、再生が始まるかを見届け、始まらなければ元のサービスへ戻る。始まったら、元のサービスへ戻るボタンを出す。
     liveRelayFrom?: RelayFrom;
-    // liveRelayDismissed は、引き継ぎ先から元のサービスへ戻ったときの、引き継いだ番組。もう一度は切り替えない。
+    // liveRelayDismissed は、リレー先から元のサービスへ戻ったときの、リレー元の番組。もう一度は切り替えない。
     liveRelayDismissed?: string;
-    // liveRelayFailed は、引き継ぎ先で再生が始まらずに戻ってきたときの、引き継ぎ先のサービス。元のサービスで通知を出す。
+    // liveRelayFailed は、リレー先で再生が始まらずに戻ってきたときの、リレー先のサービス。元のサービスで通知を出す。
     liveRelayFailed?: { id: string; name: string };
   }
 }
 
-// RelayFrom は、イベントリレーで切り替える前に見ていたサービスと、引き継いだ番組。
+// RelayFrom は、イベントリレーで切り替える前に見ていたサービスと、リレー元の番組。
 type RelayFrom = { readonly id: string; readonly name: string; readonly programId: string };
 
 const relayQuery = graphql`
@@ -54,14 +54,14 @@ const relayQuery = graphql`
 
 // relayTickMs は、見ている時刻が番組の終わりを過ぎたかを確認する間隔。
 const relayTickMs = 1_000;
-// followedNoticeMs は、引き継ぎ先へ切り替えたことを出しておく時間。
+// followedNoticeMs は、リレー先へ切り替えたことを出しておく時間。
 export const followedNoticeMs = 30_000;
 
 // RelayNotice は、イベントリレーの追従で、利用者に出す通知。
-//   - waiting: 見ていた番組が終わり、引き継ぎ先の番組が EPG に出るのを待っている。
-//   - switching: 引き継ぎ先へ移り、再生が始まるのを待っている。from は、元のサービス。
-//   - followed: 引き継ぎ先で再生が始まった。from は、元のサービス。
-//   - unavailable: 引き継ぎ先で再生が始まらなかったので、元のサービスへ戻った。to は、引き継ぎ先のサービス。
+//   - waiting: 見ていた番組が終わり、リレー先の番組が EPG に出るのを待っている。
+//   - switching: リレー先へ移り、再生が始まるのを待っている。from は、元のサービス。
+//   - followed: リレー先で再生が始まった。from は、元のサービス。
+//   - unavailable: リレー先で再生が始まらなかったので、元のサービスへ戻った。to は、リレー先のサービス。
 export type RelayNotice =
   | { readonly kind: 'waiting'; readonly programId: string; readonly target: RelayTarget }
   | { readonly kind: 'switching' | 'followed'; readonly from: RelayFrom }
@@ -70,7 +70,7 @@ export type RelayNotice =
 // EventRelay は、イベントリレーの追従の状態と操作。
 export type EventRelay = {
   notice: RelayNotice | null;
-  // switchTo は、通知の引き継ぎ先へ切り替える。利用者がボタンで選んだときに使う。
+  // switchTo は、通知のリレー先へ切り替える。利用者がボタンで選んだときに使う。
   switchTo: () => void;
   // goBack は、切り替える前に見ていたサービスへ戻る。
   goBack: () => void;
@@ -80,13 +80,13 @@ export type EventRelay = {
   failed: () => void;
 };
 
-// useEventRelay は、見ている番組がイベントリレーで別のサービスへ引き継がれたら、引き継ぎ先へ切り替える (設計書 7.1、#2791)。
+// useEventRelay は、見ている番組がイベントリレーで別のサービスに移ったら、リレー先へ切り替える (設計書 7.1、#2791)。
 //   - ライブの端を見ている間は、元のサービスで番組が終わった時点で切り替える。
-//   - タイムシフトのバッファを見ている間は、再生している位置が番組の終わりに届いた時点で切り替える。引き継ぎ先のバッファに
-//     同じ時刻があればその位置から続け、なければ引き継ぎ先のライブの端から見せる。
-//   - 先に引き継ぎ先へ移り、再生が始まらなければ (切れるか、relayStartTimeoutMs を過ぎたら)、元のサービスへ戻って通知を出す。
-//     元のサービスのまま引き継ぎ先を開いて確認すると、チューナーが埋まっているときに、元のサービスのチューナーを放せば受信できる
-//     引き継ぎ先まで、受信できないと決めてしまうからである。
+//   - タイムシフトのバッファを見ている間は、再生している位置が番組の終わりに届いた時点で切り替える。リレー先のバッファに
+//     同じ時刻があればその位置から続け、なければリレー先のライブの端から見せる。
+//   - 先にリレー先へ移り、再生が始まらなければ (切れるか、relayStartTimeoutMs を過ぎたら)、元のサービスへ戻って通知を出す。
+//     元のサービスのままリレー先を開いて確認すると、チューナーが埋まっているときに、元のサービスのチューナーを放せば受信できる
+//     リレー先まで、受信できないと決めてしまうからである。
 //   - 小さなプレイヤー (#1602) で見ている間は切り替えない。切り替えると、ほかの画面にいる利用者を視聴の画面へ引き戻すからである。
 //     視聴の画面に戻ったときに、待つ時間の内なら切り替える。
 // clock は、見ている放送時刻 (Unix ミリ秒)。bufferFrom は、タイムシフトのバッファの始まり。refreshAt が変わるたびに番組を読み直す。
@@ -138,7 +138,7 @@ export function useEventRelay({
   });
 
   // 見ているサービスの、バッファの始まり (なければ待つ時間の分だけ前) から今までの番組を読む。番組が終わったときと EPG が変わったときに
-  // 読み直す。引き継ぎ先の番組は、移った時点で初めて EPG に出ることがあるので、EPG の変化で追いかける。
+  // 読み直す。リレー先の番組は、移った時点で初めて EPG に出ることがあるので、EPG の変化で追いかける。
   useEffect(() => {
     const now = Date.now();
     const from = Math.min(bufferFrom === null ? now : Date.parse(bufferFrom), now - relayWaitMs);
@@ -181,7 +181,7 @@ export function useEventRelay({
     tuneRef.current = tune;
   });
 
-  // 引き継ぎ先は、番組の終わり際に EPG に出ることがあるので、引き継ぎ先の有無によらず、見ていた番組を記録し続ける。
+  // リレー先は、番組の終わり際に EPG に出ることがあるので、リレー先の有無によらず、見ていた番組を記録し続ける。
   useEffect(() => {
     const tick = () => {
       const now = clockRef.current();
@@ -219,8 +219,8 @@ export function useEventRelay({
     return () => clearInterval(timer);
   }, [programs]);
 
-  // giveUp は、引き継ぎ先で再生が始まらなかったので、元のサービスへ戻る。小さなプレイヤーで見ていたら、ほかの画面から引き戻さず、
-  // 引き継ぎ先のまま、ふだんの切断の通知に任せる。
+  // giveUp は、リレー先で再生が始まらなかったので、元のサービスへ戻る。小さなプレイヤーで見ていたら、ほかの画面から引き戻さず、
+  // リレー先のまま、ふだんの切断の通知に任せる。
   const giveUp = () => {
     if (notice?.kind !== 'switching') {
       return;
@@ -243,7 +243,7 @@ export function useEventRelay({
   useEffect(() => {
     giveUpRef.current = giveUp;
   });
-  // 引き継ぎ先へ移ってから relayStartTimeoutMs のうちに再生が始まらなければ、元のサービスへ戻る。
+  // リレー先へ移ってから relayStartTimeoutMs のうちに再生が始まらなければ、元のサービスへ戻る。
   const switching = notice?.kind === 'switching';
   useEffect(() => {
     if (!switching) {

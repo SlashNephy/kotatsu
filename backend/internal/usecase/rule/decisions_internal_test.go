@@ -161,12 +161,12 @@ func TestDropDuplicateTitlesChecksEveryProgram(t *testing.T) {
 	assert.Len(t, skipped, count)
 }
 
-// TestDropBundledBroadcasts は、同じ回をまとめて外した放送から、まとめるルールだけを外し、理由を分けて残すことを確認する (#1498)。
+// TestDropBundledBroadcasts は、同じエピソードをまとめて外した放送から、まとめるルールだけを外し、理由を分けて残すことを確認する (#1498)。
 func TestDropBundledBroadcasts(t *testing.T) {
 	t.Parallel()
 
 	first, second := programKey{serviceID: 1, eventID: 10}, programKey{serviceID: 2, eventID: 20}
-	// 同じ話だと確実に分かるよう、しょぼいカレンダーの話で結びつける。
+	// 同じエピソードだと確実に分かるよう、しょぼいカレンダーのエピソードで結びつける。
 	episodeOf := func(count float64) *episode.Episode {
 		return episode.Parse(&episode.Source{Name: "こたつ物語", Description: "", Extended: "", SeriesEpisode: nil, Anime: &episode.Anime{TID: 1, Count: count}})
 	}
@@ -182,19 +182,19 @@ func TestDropBundledBroadcasts(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// rules は、後の放送 second に一致したルール。先の放送 first には、同じ回をまとめるルールだけが一致する。
+		// rules は、後の放送 second に一致したルール。先の放送 first には、同じエピソードをまとめるルールだけが一致する。
 		rules []string
-		// secondCount は、後の放送の話数。先の放送は第 1 話。recordedCount は、録った回の話数。0 なら録っていない。
+		// secondCount は、後の放送の話数。先の放送は第 1 話。recordedCount は、録画済みのエピソードの話数。0 なら録っていない。
 		secondCount, recordedCount float64
 		want                       map[programKey][]string
 		wantSkipped, wantPartial   map[programKey]SkipReason
 	}{
 		{
-			name: "違う回は外さない", rules: []string{ruleBundle}, secondCount: 2,
+			name: "違うエピソードは外さない", rules: []string{ruleBundle}, secondCount: 2,
 			want: map[programKey][]string{first: {ruleBundle}, second: {ruleBundle}},
 		},
 		{
-			name: "同じ回は 1 本だけを残す", rules: []string{ruleBundle}, secondCount: 1,
+			name: "同じエピソードは 1 本だけを残す", rules: []string{ruleBundle}, secondCount: 1,
 			want: map[programKey][]string{first: {ruleBundle}}, wantSkipped: map[programKey]SkipReason{second: SkipReasonOtherBroadcast},
 		},
 		{
@@ -202,7 +202,7 @@ func TestDropBundledBroadcasts(t *testing.T) {
 			want: map[programKey][]string{first: {ruleBundle}, second: {rulePlain}}, wantPartial: map[programKey]SkipReason{second: SkipReasonOtherBroadcast},
 		},
 		{
-			name: "録った回は、どの放送も外す", rules: []string{ruleBundle}, secondCount: 1, recordedCount: 1,
+			name: "録画済みのエピソードは、どの放送も外す", rules: []string{ruleBundle}, secondCount: 1, recordedCount: 1,
 			want: map[programKey][]string{}, wantSkipped: map[programKey]SkipReason{first: SkipReasonRecordedEpisode, second: SkipReasonRecordedEpisode},
 		},
 	}
@@ -242,7 +242,7 @@ func TestDropBundledBroadcasts(t *testing.T) {
 	}
 }
 
-// TestDropEarlierEpisodes は、録った回か予約した回より前の話の放送から、前の回を録らないルールだけを外すことを確認する (#1499)。
+// TestDropEarlierEpisodes は、録画済みのエピソードか予約したエピソードより前のエピソードの放送から、前のエピソードを録らないルールだけを外すことを確認する (#1499)。
 func TestDropEarlierEpisodes(t *testing.T) {
 	t.Parallel()
 
@@ -258,7 +258,7 @@ func TestDropEarlierEpisodes(t *testing.T) {
 		name     string
 		rules    []string
 		opponent *episode.Aired
-		// bundled は、同じ回をまとめたときに、一部のルールを外した理由。
+		// bundled は、同じエピソードをまとめたときに、一部のルールを外した理由。
 		bundled map[programKey]*skippedProgram
 		want    map[programKey][]string
 		// wantReason は、予約しなかった理由。空なら予約する。wantRules は、そのときに外したルール。
@@ -266,9 +266,9 @@ func TestDropEarlierEpisodes(t *testing.T) {
 		wantRules  []string
 		wantLater  int
 	}{
-		{name: "前に後の話を録った", rules: []string{ruleEarlier}, opponent: aired("こたつ物語 第5話", -1), wantReason: SkipReasonEarlierEpisode, wantRules: []string{ruleEarlier}, wantLater: 5},
-		{name: "前に録ったのが前の話", rules: []string{ruleEarlier}, opponent: aired("こたつ物語 第2話", -1), want: map[programKey][]string{key: {ruleEarlier}}},
-		{name: "後の話の放送が、この放送より後", rules: []string{ruleEarlier}, opponent: aired("こたつ物語 第5話", 1), want: map[programKey][]string{key: {ruleEarlier}}},
+		{name: "前に後のエピソードを録った", rules: []string{ruleEarlier}, opponent: aired("こたつ物語 第5話", -1), wantReason: SkipReasonEarlierEpisode, wantRules: []string{ruleEarlier}, wantLater: 5},
+		{name: "前に録ったのが前のエピソード", rules: []string{ruleEarlier}, opponent: aired("こたつ物語 第2話", -1), want: map[programKey][]string{key: {ruleEarlier}}},
+		{name: "後のエピソードの放送が、この放送より後", rules: []string{ruleEarlier}, opponent: aired("こたつ物語 第5話", 1), want: map[programKey][]string{key: {ruleEarlier}}},
 		{name: "別のシリーズ", rules: []string{ruleEarlier}, opponent: aired("みかん物語 第5話", -1), want: map[programKey][]string{key: {ruleEarlier}}},
 		{name: "ほかのルールが残れば予約する", rules: []string{ruleEarlier, rulePlain}, opponent: aired("こたつ物語 第5話", -1), want: map[programKey][]string{key: {rulePlain}}},
 		{

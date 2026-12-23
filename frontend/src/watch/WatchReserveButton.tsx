@@ -14,7 +14,7 @@ type Props = {
 };
 
 // WatchReserveButton は、番組の視聴予約を付け外しするベルのボタン (設計書 4.8)。
-// 録画はせず、放送の少し前に、押したユーザーだけに通知する。閲覧だけのユーザーも使える。
+// 録画はせず、放送の少し前に、押したユーザーだけに通知する。視聴者ロールのユーザーも使える。
 export function WatchReserveButton({ programId, reserved, size = 'lg' }: Props) {
   const { t } = useTranslation();
   const [error, setError] = useState(false);

@@ -45,7 +45,7 @@ const (
 	maxAttempts = 3
 	// timeout は、変換のジョブの時間の上限。CPU でエンコードすると、録画の長さと同じくらいかかることがある。
 	timeout = 6 * time.Hour
-	// lockedSnooze は、同じ録画のファイルをほかでつないでいるときに、やり直すまで待つ時間。
+	// lockedSnooze は、同じ録画の録画ファイルをほかでつないでいるときに、やり直すまで待つ時間。
 	lockedSnooze = 10 * time.Minute
 	// finalizingSnooze は、つないだファイルへの置き換えが終わっていないか、セグメントの名前が確定していないときに、やり直すまで待つ時間。
 	// 置き換えはすぐ終わるので、短くする (#1719)。

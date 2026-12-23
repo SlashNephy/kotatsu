@@ -15,7 +15,7 @@ const (
 	StreamKindLive StreamKind = "live"
 	// 視聴や再生と並べて開く、データ放送の描画に要るパケットだけのストリーム。映像のストリーム 1 本ごとに開くので、同じ種類に入れると、1 つの視聴を 2 本と数えてしまう。
 	StreamKindDataBroadcast StreamKind = "data_broadcast"
-	// 録画の再生と、取り込んだ録画の TS 以外のファイル。
+	// 録画の再生と、インポートした録画の TS 以外のファイル。
 	StreamKindRecording StreamKind = "recording"
 	// タイムシフトのバッファの再生。
 	StreamKindTimeshift StreamKind = "timeshift"

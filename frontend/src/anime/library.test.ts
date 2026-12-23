@@ -61,7 +61,7 @@ describe('nextBroadcastOf', () => {
     recentBroadcasts: [],
   };
 
-  test('見終えた話の放送を飛ばす', () => {
+  test('見終えたエピソードの放送を飛ばす', () => {
     expect(nextBroadcastOf(work, false)?.program.startAt).toBe(iso(jst(2, 12)));
   });
 
@@ -82,51 +82,51 @@ describe('periodOf', () => {
     ['最終話が終わった', [], [past(jst(1, 0) - 2 * 86_400_000, false, true)], false, 'ended'],
     ['来週の放送', [broadcast(jst(9, 23), 5)], [], false, 'later'],
     ['放送の予定がない', [], [], false, 'unknown'],
-    // 見終えた話数は 4。局によって放送が遅れ、見終えた話を遅れて放送することがある。次の話の放送で決める。
+    // 見終えた話数は 4。局によって放送が遅れ、見終えたエピソードを遅れて放送することがある。次のエピソードの放送で決める。
     [
-      '今朝、見終えた話を遅れて放送し、次の話は来週',
+      '今朝、見終えたエピソードを遅れて放送し、次のエピソードは来週',
       [broadcast(jst(9, 23), 5)],
       [past(jst(2, 8), false, false, 4)],
       false,
       'later',
     ],
     [
-      '昨日、見終えた話を遅れて放送し、次の話は明日',
+      '昨日、見終えたエピソードを遅れて放送し、次のエピソードは明日',
       [broadcast(jst(3, 23), 5)],
       [past(jst(1, 23), false, false, 4)],
       false,
       'tomorrow',
     ],
     [
-      '今夜、見終えた話を遅れて放送し、次の話の放送は分からない',
+      '今夜、見終えたエピソードを遅れて放送し、次のエピソードの放送は分からない',
       [broadcast(jst(2, 23), 4)],
       [],
       false,
       'later',
     ],
     [
-      '今朝、見ていない話を放送した',
+      '今朝、見ていないエピソードを放送した',
       [broadcast(jst(9, 23), 6)],
       [past(jst(2, 8), false, false, 5)],
       false,
       'today',
     ],
     [
-      '明日、見終えた話を遅れて放送し、次の話の放送は分からない',
+      '明日、見終えたエピソードを遅れて放送し、次のエピソードの放送は分からない',
       [broadcast(jst(3, 23), 4)],
       [],
       false,
       'later',
     ],
     [
-      '今夜、見終えた話を遅れて放送し、明日、特番を放送する',
+      '今夜、見終えたエピソードを遅れて放送し、明日、特番を放送する',
       [broadcast(jst(2, 23), 4), broadcast(jst(3, 23), null)],
       [],
       false,
       'tomorrow',
     ],
     [
-      '今夜、特番を放送し、次の話は来週',
+      '今夜、特番を放送し、次のエピソードは来週',
       [broadcast(jst(2, 23), null), broadcast(jst(9, 23), 5)],
       [],
       false,
@@ -134,7 +134,7 @@ describe('periodOf', () => {
     ],
     ['今朝、見終えた最終話を放送した', [], [past(jst(2, 8), false, true, 4)], false, 'ended'],
     [
-      '今朝、見終えた話を遅れて放送し、昨日、見ていない話を放送した',
+      '今朝、見終えたエピソードを遅れて放送し、昨日、見ていないエピソードを放送した',
       [broadcast(jst(9, 23), 6)],
       [past(jst(2, 8), false, false, 4), past(jst(1, 23), false, false, 5)],
       false,

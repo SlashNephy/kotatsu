@@ -697,7 +697,7 @@ function trackBackgroundFetch(
 const flushBytes = 64 * 1024 * 1024;
 
 // writeDirect は、このタブで録画を受け取って書く。保存し終えるか、止めるか、失敗するまで待ち、結果を返す。
-// resume なら、前に書いたところから続きを読む (#2837)。続きは Range で読み、録画の長さが変わっていたら (録画のファイルを
+// resume なら、前に書いたところから続きを読む (#2837)。続きは Range で読み、録画の長さが変わっていたら (録画ファイルを
 // つなぎ直したなど)、最初から読み直す。回線が切れて失敗したときは、書いた分と保存の途中の記録を残し、次に開いたときに続きから保存する。
 async function writeDirect(
   source: SaveSource,

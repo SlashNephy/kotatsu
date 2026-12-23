@@ -138,7 +138,7 @@ type SetInstanceAcquirePausedUntilParams struct {
 	Role        string
 }
 
-// 録画できずに割り振りを手放した mikan が、割り振りを取らずにいる期限を書く (#2200)。
+// 録画できずに担当を手放した mikan が、担当を取らずにいる期限を書く (#2200)。
 func (q *Queries) SetInstanceAcquirePausedUntil(ctx context.Context, arg SetInstanceAcquirePausedUntilParams) error {
 	_, err := q.db.Exec(ctx, setInstanceAcquirePausedUntil, arg.PausedUntil, arg.ID, arg.Role)
 	return err

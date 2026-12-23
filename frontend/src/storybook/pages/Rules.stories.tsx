@@ -101,7 +101,7 @@ export const SignedOut: Story = { args: { hold: signedOut('rulesListQuery') } };
 // 無効のルールと、有効期間の外のルール (#464) があるとき。メモも出す。
 export const States: Story = { args: { overrides: withStates } };
 
-// 視聴者から見たとき。作成、選ぶ、グループのボタンと、有効のスイッチを出さない。
+// 視聴者ロールのユーザーから見たとき。作成、選ぶ、グループのボタンと、有効のスイッチを出さない。
 export const AsViewer: Story = {
   args: { overrides: merge(withStates, withGroups, asViewer('VIEWER')) },
 };

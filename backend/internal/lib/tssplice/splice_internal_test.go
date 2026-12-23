@@ -208,7 +208,7 @@ func TestSplicerFallsBack(t *testing.T) {
 }
 
 // TestSplicerDoesNotSpliceAfterClose は、つなぎ目を探している間に閉じたら、新しいストリームへ移らず、
-// バッファに読み込んだ分を返さないことを確認する (#2664)。見張りは、タイムアウト、割り振りの削除、停止のときに閉じる。
+// バッファに読み込んだ分を返さないことを確認する (#2664)。見張りは、タイムアウト、担当の行の削除、停止のときに閉じる。
 // 移ると、つなぎ目を探していた間のバッファが、閉じるチャンクの末尾に書かれる。
 func TestSplicerDoesNotSpliceAfterClose(t *testing.T) {
 	t.Parallel()

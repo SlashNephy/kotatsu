@@ -106,7 +106,7 @@ func (s *stack) linkProgram(ctx context.Context, serviceID int64, startAt time.T
 		series_source, episode_source, matched_at) VALUES ($1, $2, $3, 'e2e', 1, 1, 1, 'search', 'title', now())`, serviceID, startAt, linkedEventID)
 }
 
-// checkLinks は、録画 rec の、アニメの話とドラマの作品への結びつきの数が、どちらも want であることを確認する。
+// checkLinks は、録画 rec の、アニメのエピソードとドラマの作品への結びつきの数が、どちらも want であることを確認する。
 func (s *stack) checkLinks(ctx context.Context, rec *recording, want int) error {
 	var kind string
 	var anime, drama int

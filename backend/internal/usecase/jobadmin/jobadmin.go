@@ -89,7 +89,7 @@ func Cancellable(job *rivertype.JobRow) bool {
 	return !slices.Contains([]rivertype.JobState{rivertype.JobStateCompleted, rivertype.JobStateCancelled, rivertype.JobStateDiscarded}, job.State)
 }
 
-// uncancellableKinds は、画面から取り消させないジョブの種類。取り消すと、録画を失ったり、録画のファイルを壊したりしうる。
+// uncancellableKinds は、画面から取り消させないジョブの種類。取り消すと、録画を失ったり、録画ファイルを壊したりしうる。
 func uncancellableKinds() []string {
 	return []string{"timeshift_promote", "recording_join", "recording_join_finalize"}
 }

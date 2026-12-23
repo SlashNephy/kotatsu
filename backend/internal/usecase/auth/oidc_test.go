@@ -115,7 +115,7 @@ func (f *oidcFixture) linkedUser(t *testing.T) *auth.User {
 	return user
 }
 
-// autoCreateGroups は、管理者、メンバー、閲覧者のグループを 1 つずつ決めた自動作成の設定。
+// autoCreateGroups は、管理者、メンバー、視聴者ロールのグループを 1 つずつ決めた自動作成の設定。
 func autoCreateGroups() auth.OIDCAutoCreate {
 	return auth.OIDCAutoCreate{
 		Enabled: true, GroupsClaim: groupsClaim,

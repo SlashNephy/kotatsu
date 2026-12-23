@@ -20,7 +20,7 @@ const (
 	stateCompleted = "completed"
 )
 
-// TestLibrary は、視聴管理の画面の作品を、TID ごとにまとめ、次の話、次の放送、録画のある話を求めることを確認する (#1231)。
+// TestLibrary は、視聴管理の画面の作品を、TID ごとにまとめ、次のエピソード、次の放送、録画のあるエピソードを求めることを確認する (#1231)。
 func TestLibrary(t *testing.T) {
 	t.Parallel()
 	// unmapped は、作品 ID の対応のない作品。番組も録画も引けないので、後ろに回る。
@@ -214,7 +214,7 @@ func TestLibraryRecentMaxEpisode(t *testing.T) {
 		// special なら、12:00 の番組 (第 3 話と第 4 話) を、話数のない放送にする。
 		special bool
 		want    *float64
-		// wantRecent は、この 1 週間に始まった放送の、開始時刻と話数の範囲の終わり。画面が見終えた話の放送を除けるよう、すべて返す。
+		// wantRecent は、この 1 週間に始まった放送の、開始時刻と話数の範囲の終わり。画面が見終えたエピソードの放送を除けるよう、すべて返す。
 		wantRecent []string
 	}{
 		{name: "an earlier broadcast on a faster service has the larger episode", special: false, want: new(5.0), wantRecent: []string{"12:00 ep=4", "11:00 ep=5"}},

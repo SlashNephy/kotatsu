@@ -59,7 +59,7 @@ export type Pending = {
   // total は、配信が返した映像の全体の長さ (Content-Length)。続きから読むときに、録画が変わっていないかの確認に使う。
   // 分からなければ null。
   total: number | null;
-  // files は、映像の大きさを見積もるのに使う、録画のファイルの大きさ。
+  // files は、映像の大きさを見積もるのに使う、録画ファイルの大きさ。
   files: { kind: string; size: number | string }[];
   // startedAt は、受け取り始めた時刻。続きから保存するときは、続きを受け取り始めた時刻に書き直す (expired が使う)。
   startedAt: string;

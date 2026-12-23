@@ -251,7 +251,7 @@ describe('字幕の自動生成のスレッドの数 (#1869)', () => {
 });
 
 describe('切り替えと選ぶ項目は、変えたらすぐ保存する (#1740)', () => {
-  test('同じ回をまとめる設定を切ったら、その項目だけをすぐ保存する (#1498)', async () => {
+  test('同じエピソードをまとめる設定を切ったら、その項目だけをすぐ保存する (#1498)', async () => {
     const sent: unknown[] = [];
     const environment = respondWith((input) => {
       sent.push(input);

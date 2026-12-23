@@ -46,7 +46,7 @@ const (
 	// MaxTimeLimit は、CM の区間を見分けるジョブの時間の上限の上限。River が実行中のまま止まったとみなす時間 (3 時間) より短くし、
 	// nekonote が落ちて止まったジョブを、3 時間で救出させる (#515、#3028)。
 	MaxTimeLimit = 150 * time.Minute
-	// lockedSnooze は、同じ録画のファイルをほかでつないでいるときに、やり直すまで待つ時間。
+	// lockedSnooze は、同じ録画の録画ファイルをほかでつないでいるときに、やり直すまで待つ時間。
 	lockedSnooze = 10 * time.Minute
 	// finalizingSnooze は、つないだファイルへの置き換えが終わっていないときに、やり直すまで待つ時間。置き換えはすぐ終わるので、短くする (#1719)。
 	finalizingSnooze = time.Minute
@@ -751,7 +751,7 @@ type segment struct {
 	size int64
 }
 
-// segments は、録画のファイルから TS のセグメントを、始まりの順に選ぶ。
+// segments は、録画ファイルから TS のセグメントを、始まりの順に選ぶ。
 // 一部のセグメントだけで見分けると、残りの CM が抜けたまま記録されるので、マウントされていないプールのセグメントがあれば、取りやめる。
 func (w *DetectWorker) segments(files []sqlc.RecordingFile) ([]segment, error) {
 	segments := []segment{}

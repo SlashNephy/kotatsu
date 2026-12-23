@@ -78,7 +78,7 @@ RETURNING *;
 SELECT access_token_encrypted, refresh_token_encrypted FROM drama_record_connections ORDER BY user_id, destination;
 
 -- name: InsertDramaRecord :execrows
--- 同じユーザー、番組、話、記録先の組は、1 回だけ記録する。既にあれば何もしない。
+-- 同じユーザー、番組、エピソード、記録先の組は、1 回だけ記録する。既にあれば何もしない。
 INSERT INTO drama_records (
   id, user_id, service_id, start_at, destination, tmdb_series_id, season_number, episode_number, program_name, watched_at,
   state, created_at, updated_at

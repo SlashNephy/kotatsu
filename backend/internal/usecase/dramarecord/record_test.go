@@ -20,7 +20,7 @@ const (
 	thirdPending  = "1:3:pending"
 )
 
-// TestRecord は、ドラマの番組を、見たと判定する割合まで見たら、結びついた話を Simkl の /sync/history に TMDB の ID で送り、
+// TestRecord は、ドラマの番組を、見たと判定する割合まで見たら、結びついたエピソードを Simkl の /sync/history に TMDB の ID で送り、
 // 結果を見たユーザーに通知することを確認する (#1649)。
 func TestRecord(t *testing.T) {
 	t.Parallel()
@@ -97,7 +97,7 @@ func TestRecord(t *testing.T) {
 	}
 }
 
-// TestRecordOnce は、同じユーザー、番組、話、記録先の組を 1 回だけ記録することを確認する。見続けても、見直しても送り直さない。
+// TestRecordOnce は、同じユーザー、番組、エピソード、記録先の組を 1 回だけ記録することを確認する。見続けても、見直しても送り直さない。
 // 連携していないユーザーの番組は、記録しない。
 func TestRecordOnce(t *testing.T) {
 	t.Parallel()
@@ -178,7 +178,7 @@ func TestRecordRefreshesTokens(t *testing.T) {
 }
 
 // TestRecordedSeriesIsNotImported は、Kotatsu から記録したことで Simkl が作品を「見ている」に入れても、次の取り込みで、
-// 見ただけの作品を見ている作品に足さないことを確認する (設計書 3.9 の、見ている作品に入れていない作品の話も見た話にする決まり)。
+// 見ただけの作品を見ている作品に足さないことを確認する (設計書 3.9 の、見ている作品に入れていない作品のエピソードも見たエピソードにする決まり)。
 // Simkl の「見たい」からコピーして、そのまま残っている作品は、「見ている」に変える。
 func TestRecordedSeriesIsNotImported(t *testing.T) {
 	t.Parallel()

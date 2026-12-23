@@ -113,7 +113,7 @@ func TestImportTitles(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// TestMatchTitleFallback は、しょぼいカレンダーで引けない番組を、番組名を解析して話に結びつけることを確認する。
+// TestMatchTitleFallback は、しょぼいカレンダーで引けない番組を、番組名を解析してエピソードに結びつけることを確認する。
 // ChID のないサービスの番組 (アニメ専門チャンネルのリピート放送など) も、しょぼいカレンダーに問い合わせずに結びつける。
 // 作品名が 1 つのタイトルだけに一致すれば TID を付け、複数に一致すれば付けない。
 func TestMatchTitleFallback(t *testing.T) {
@@ -144,7 +144,7 @@ func TestMatchTitleFallback(t *testing.T) {
 	assert.Equal(t, anime.SourceTitle, source)
 }
 
-// TestMatchSeriesFallback は、番組名に話数がなければ、シリーズの記述子の話数で話に結びつけることを確認する (#1311)。
+// TestMatchSeriesFallback は、番組名に話数がなければ、シリーズの記述子の話数でエピソードに結びつけることを確認する (#1311)。
 // 記述子の再放送のマークも読む。番組名に話数があれば、記述子の話数と食い違っても、番組名の話数を使う。
 func TestMatchSeriesFallback(t *testing.T) {
 	t.Parallel()
@@ -186,7 +186,7 @@ func insertNamedProgram(t *testing.T, db *pgxpool.Pool, serviceID, eventID int64
 }
 
 // insertRecording は、録画を足す。同じサービスと開始時刻の番組が番組表にあれば、そのイベント ID を持たせて番組の録画にし、
-// なければ、時刻予約の録画と同じくイベント ID を持たせない。imported なら、EPGStation から取り込んだ録画にする。
+// なければ、時刻予約の録画と同じくイベント ID を持たせない。imported なら、EPGStation からインポートした録画にする。
 func insertRecording(t *testing.T, db *pgxpool.Pool, serviceID int64, start, end time.Time, imported bool) uuid.UUID {
 	t.Helper()
 
@@ -204,7 +204,7 @@ func insertRecording(t *testing.T, db *pgxpool.Pool, serviceID int64, start, end
 	return id
 }
 
-// recordingEpisodes は、録画に結びついた話の、話数の始まりを並べて返す。照合していなければ nil を返す。
+// recordingEpisodes は、録画に結びついたエピソードの、話数の始まりを並べて返す。照合していなければ nil を返す。
 func recordingEpisodes(t *testing.T, db *pgxpool.Pool, recordingID uuid.UUID) []float64 {
 	t.Helper()
 
@@ -266,7 +266,7 @@ func TestCopyToRecording(t *testing.T) {
 	assert.Nil(t, recordingEpisodes(t, db, timeRecording), "the link is not copied to the time-reservation recording")
 }
 
-// TestMatchImported は、EPGStation から取り込んだ録画を、録画のサービスと開始時刻で照合し、照合した録画は照合し直さないことを確認する。
+// TestMatchImported は、EPGStation からインポートした録画を、録画のサービスと開始時刻で照合し、照合した録画は照合し直さないことを確認する。
 // 番組を照合していれば、しょぼいカレンダーに問い合わせずにコピーする。
 func TestMatchImported(t *testing.T) {
 	t.Parallel()
@@ -305,7 +305,7 @@ func TestMatchImported(t *testing.T) {
 	assert.Empty(t, client.takeCalls())
 }
 
-// TestMatchImportedLongRecording は、それだけで問い合わせの上限 (14 の ChID と日の組) を超える、15 日以上にまたがる取り込み録画が
+// TestMatchImportedLongRecording は、それだけで問い合わせの上限 (14 の ChID と日の組) を超える、インポートした 15 日以上にまたがる録画が
 // 古い順の先頭にあっても、後の録画の照合を続けることを確認する (#1417)。そのような録画は、しょぼいカレンダーに問い合わせず、
 // 番組名の解析で照合する。終わりが遠い未来の録画でも、問い合わせる日を並べない。
 func TestMatchImportedLongRecording(t *testing.T) {

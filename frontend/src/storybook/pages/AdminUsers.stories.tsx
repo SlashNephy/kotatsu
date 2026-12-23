@@ -18,7 +18,7 @@ type Story = StoryObj<typeof meta>;
 
 type Context = Parameters<NonNullable<Story['play']>>[0];
 
-// users は、自分 (管理者) と、メンバーと、無効にした視聴者。
+// users は、自分 (管理者) と、メンバーと、無効にした視聴者ロールのユーザー。
 const users = {
   users: () => [
     {

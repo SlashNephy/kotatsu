@@ -204,9 +204,9 @@ type InsertAnimeRecordParams struct {
 	Now           time.Time
 }
 
-// 同じユーザー、番組、話、記録先の組は、1 回だけ記録する。既にあれば何もしない。
-// 番組によらず手で記録した話 (service_id が 0。#1232) と同じ話は、記録できなかったもののほかにあれば、番組を見ても記録しない。
-// 手で記録するときも、同じ話の記録があれば記録しない。
+// 同じユーザー、番組、エピソード、記録先の組は、1 回だけ記録する。既にあれば何もしない。
+// 番組によらず手で記録したエピソード (service_id が 0。#1232) と同じエピソードは、記録できなかったもののほかにあれば、番組を見ても記録しない。
+// 手で記録するときも、同じエピソードの記録があれば記録しない。
 func (q *Queries) InsertAnimeRecord(ctx context.Context, arg InsertAnimeRecordParams) (int64, error) {
 	result, err := q.db.Exec(ctx, insertAnimeRecord,
 		arg.ID,
@@ -503,7 +503,7 @@ UPDATE anime_records f SET state = 'pending', url = NULL, error = NULL, updated_
 WHERE f.user_id = $2 AND f.service_id = $3 AND f.start_at = $4 AND f.destination = $5
   AND f.syobocal_tid = $6 AND f.episode_number IS NOT DISTINCT FROM $7::double precision
   AND f.state = 'failed'
-  -- InsertAnimeRecord と同じく、番組によらず手で記録した同じ話が記録済みか送る途中なら、戻さない。
+  -- InsertAnimeRecord と同じく、番組によらず手で記録した同じエピソードが記録済みか送る途中なら、戻さない。
   AND NOT EXISTS (
     SELECT 1 FROM anime_records r
     WHERE r.user_id = $2 AND r.destination = $5 AND r.syobocal_tid = $6
@@ -523,7 +523,7 @@ type RetryFailedAnimeRecordParams struct {
 	EpisodeNumber *float64
 }
 
-// 記録できなかった (failed の) 同じユーザー、番組、話、記録先の記録を、もう一度送る記録 (pending) に戻す。手で記録し直すときに使う (#2920)。
+// 記録できなかった (failed の) 同じユーザー、番組、エピソード、記録先の記録を、もう一度送る記録 (pending) に戻す。手で記録し直すときに使う (#2920)。
 func (q *Queries) RetryFailedAnimeRecord(ctx context.Context, arg RetryFailedAnimeRecordParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, retryFailedAnimeRecord,
 		arg.Now,

@@ -63,9 +63,9 @@ type Rule struct {
 	// DuplicateWindowDays は、重複を避ける期間 (日)。nil なら期間を区切らない。
 	DuplicateWindowDays *int
 	FollowEventRelay    bool
-	// BundleSameEpisodes は、局をまたいで同じ回をまとめ、最初の放送だけを予約するかどうか (設計書 4.4、#1498)。
+	// BundleSameEpisodes は、局をまたいで同じエピソードをまとめ、最初の放送だけを予約するかどうか (設計書 4.4、#1498)。
 	BundleSameEpisodes bool
-	// SkipEarlierEpisodes は、追っているシリーズの前の回 (録った回や予約した回より話数の小さい回) を予約しないかどうか
+	// SkipEarlierEpisodes は、追っているシリーズの前のエピソード (録画済みのエピソードや予約したエピソードより話数の小さいエピソード) を予約しないかどうか
 	// (設計書 4.4、#1499)。
 	SkipEarlierEpisodes bool
 	// GroupID は、ルールが入るグループ (#1493)。nil ならどのグループにも入らない (一覧の「その他」)。

@@ -197,7 +197,7 @@ func (f *fixture) login(t *testing.T, name string, role domain.Role) *auth.Princ
 	return &auth.Principal{UserID: user.ID, Role: role, SessionID: session.ID, AuthenticatedAt: session.CreatedAt, OAuthClientID: ""}
 }
 
-// link は、hour 時 minute 分からの番組を、作品 seriesID のシーズン 1 の話 episode に結びつける。
+// link は、hour 時 minute 分からの番組を、作品 seriesID のシーズン 1 のエピソード episode に結びつける。
 func (f *fixture) link(t *testing.T, hour, minute int, seriesID, episode int32) {
 	t.Helper()
 	f.exec(t, `INSERT INTO program_drama_matches (service_id, start_at, event_id, title_key, tmdb_series_id, season_number, episode_number,
@@ -255,7 +255,7 @@ func (f *fixture) watch(t *testing.T, principal *auth.Principal, minute int, to 
 	assert.True(t, ok)
 }
 
-// records は、ユーザー userID の記録を「シーズン:話:状態」の形で返す。
+// records は、ユーザー userID の記録を「シーズン:エピソード:状態」の形で返す。
 func (f *fixture) records(t *testing.T, userID uuid.UUID) []string {
 	t.Helper()
 	rows, err := f.pool.Query(t.Context(), `SELECT season_number || ':' || episode_number || ':' || state FROM drama_records

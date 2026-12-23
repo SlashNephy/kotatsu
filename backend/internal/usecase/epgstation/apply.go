@@ -30,7 +30,7 @@ import (
 )
 
 const (
-	// importSource は、import_sources に記録する取り込み元のソフトの名前。
+	// importSource は、import_sources に記録するインポート元のソフトの名前。
 	importSource = "epgstation"
 	// mirakurunIDBase は、Mirakurun の ID の桁の区切り。番組の ID は「サービスの ID × 100000 + eventId」になる。
 	mirakurunIDBase = 100000
@@ -44,7 +44,7 @@ const (
 
 //go:generate go tool go-enum --values --nocomments
 
-// Kind は、取り込むデータの種類。import_sources の kind に記録する。
+// Kind は、インポートするデータの種類。import_sources の kind に記録する。
 //
 // ENUM(
 // rule // ルール。
@@ -54,32 +54,32 @@ const (
 // )
 type Kind string
 
-// ApplyOptions は、取り込みの条件。
+// ApplyOptions は、インポートの条件。
 type ApplyOptions struct {
 	// Pools は、EPGStation の録画の保存先ディレクトリの名前から、Kotatsu のプール ID への対応。
 	Pools map[string]string
-	// UserID は、取り込んだルールと予約を作ったことにするユーザー。
+	// UserID は、インポートしたルールと予約を作ったことにするユーザー。
 	UserID uuid.UUID
 }
 
-// Result は取り込みの結果。
+// Result はインポートの結果。
 type Result struct {
-	// Imported は、種類ごとの、取り込んだ数。
+	// Imported は、種類ごとの、インポートした数。
 	Imported map[Kind]int
-	// AlreadyImported は、種類ごとの、前に取り込んでいたので飛ばした数。
+	// AlreadyImported は、種類ごとの、前にインポートしていたので飛ばした数。
 	AlreadyImported map[Kind]int
-	// Skipped は、取り込めなかったデータと、その理由。
+	// Skipped は、インポートできなかったデータと、その理由。
 	Skipped []*Skipped
 }
 
-// Skipped は、取り込めなかったデータ。
+// Skipped は、インポートできなかったデータ。
 type Skipped struct {
 	Kind     Kind
 	SourceID int64
 	Reason   string
 }
 
-// skipError は、そのデータを取り込まずに次へ進むことを表す。Error は飛ばした理由を返す。
+// skipError は、そのデータをインポートせずに次へ進むことを表す。Error は飛ばした理由を返す。
 type skipError struct {
 	reason string
 }
@@ -102,22 +102,22 @@ type Importer struct {
 	inserter     analysis.Inserter
 }
 
-// NewImporter は Importer を作る。inserter は、取り込んだ録画を解析するジョブを投入する。
+// NewImporter は Importer を作る。inserter は、インポートした録画を解析するジョブを投入する。
 func NewImporter(clk clock.Clock, recorder audit.Recorder, inserter analysis.Inserter) *Importer {
 	return &Importer{
 		clock: clk, rules: rule.NewRules(clk, recorder), reservations: reserve.NewReservations(clk, recorder), inserter: inserter,
 	}
 }
 
-// Database は、取り込みに使う DB。*pgxpool.Pool が満たす。
+// Database は、インポートに使う DB。*pgxpool.Pool が満たす。
 type Database interface {
 	sqlc.DBTX
 	Begin(ctx context.Context) (pgx.Tx, error)
 }
 
-// Apply は、snapshot を Kotatsu に取り込む。
-// データごとに 1 つのトランザクションで書き込み、取り込んだことを import_sources に記録する。
-// 前に取り込んだデータは飛ばすので、何度実行しても同じものを二重に作らない。
+// Apply は、snapshot を Kotatsu にインポートする。
+// データごとに 1 つのトランザクションで書き込み、インポートしたことを import_sources に記録する。
+// 前にインポートしたデータは飛ばすので、何度実行しても同じものを二重に作らない。
 func (im *Importer) Apply(ctx context.Context, db Database, snapshot *Snapshot, opts *ApplyOptions) (*Result, error) {
 	serviceIDs, err := sqlc.New(db).ListServiceIDs(ctx)
 	if err != nil {
@@ -163,7 +163,7 @@ func (im *Importer) Apply(ctx context.Context, db Database, snapshot *Snapshot, 
 	return a.result, nil
 }
 
-// applier は、1 回の取り込みの状態を持つ。
+// applier は、1 回のインポートの状態を持つ。
 type applier struct {
 	importer *Importer
 	db       Database
@@ -176,10 +176,10 @@ type applier struct {
 	result *Result
 }
 
-// errAlreadyImported は、前に取り込んだデータであることを表す。トランザクションを巻き戻すのに使う。
+// errAlreadyImported は、前にインポートしたデータであることを表す。トランザクションを巻き戻すのに使う。
 var errAlreadyImported = errors.New("already imported")
 
-// apply は、1 つのデータを 1 つのトランザクションで取り込む。create が作った行の ID を import_sources に記録する。
+// apply は、1 つのデータを 1 つのトランザクションでインポートする。create が作った行の ID を import_sources に記録する。
 // create が skipError を返したら、巻き戻して理由を結果に残し、次へ進む。
 func (a *applier) apply(ctx context.Context, kind Kind, sourceID int64, create func(tx pgx.Tx) (uuid.UUID, error)) error {
 	err := pgx.BeginFunc(ctx, a.db, func(tx pgx.Tx) error {
@@ -219,8 +219,8 @@ func (a *applier) apply(ctx context.Context, kind Kind, sourceID int64, create f
 	return nil
 }
 
-// isSkip は、err が、そのデータだけを取り込まずに済ませてよいエラーかどうかを返す。
-// Kotatsu の検証に通らないデータや、EPG にない番組の予約は、取り込みを止めずに飛ばす。
+// isSkip は、err が、そのデータだけをインポートせずに済ませてよいエラーかどうかを返す。
+// Kotatsu の検証に通らないデータや、EPG にない番組の予約は、インポートを止めずに飛ばす。
 func isSkip(err error) bool {
 	if pgErr := (*pgconn.PgError)(nil); errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolation {
 		return true
@@ -303,11 +303,11 @@ func (a *applier) ruleInput(r *Rule) *rule.Input {
 		AvoidDuplicates:     r.AvoidDuplicate,
 		DuplicateWindowDays: window,
 		FollowEventRelay:    false,
-		// 「重複を避ける」を付けていたルールは、局をまたいだ同じ回も 1 本だけ録る (#1498)。
+		// 「重複を避ける」を付けていたルールは、局をまたいだ同じエピソードも 1 本だけ録る (#1498)。
 		BundleSameEpisodes: r.AvoidDuplicate,
-		// EPGStation に前の回を録らない設定はないので、切で取り込む (#1499)。
+		// EPGStation に前のエピソードを録らない設定はないので、切でインポートする (#1499)。
 		SkipEarlierEpisodes: false,
-		// 取り込んだルールや見たいリストから作るルールは、どのグループにも入れない (#1493)。
+		// インポートしたルールや見たいリストから作るルールは、どのグループにも入れない (#1493)。
 		GroupID:   nil,
 		KeepGroup: false,
 	}
@@ -427,7 +427,7 @@ func ruleName(r *Rule) string {
 	return name
 }
 
-// droppedFields は、Kotatsu に取り込まない録画の設定のうち、値が入っているものの説明を返す。
+// droppedFields は、Kotatsu にインポートしない録画の設定のうち、値が入っているものの説明を返す。
 // 末尾の欠けの許容 (allowEndLack) は、EPGStation の既定で有効なので、メモに残すと、ほとんどのルールに同じ注記が付く。そのため残さない。
 func droppedFields(tagIDs []int64, directory, recordedFormat string) []string {
 	notes := []string{}
@@ -454,7 +454,7 @@ func memo(kind string, sourceID int64, notes []string) string {
 	return text
 }
 
-// reserve は、EPGStation の手動予約から Kotatsu の予約を作る。開始済みの予約は取り込まない。
+// reserve は、EPGStation の手動予約から Kotatsu の予約を作る。開始済みの予約はインポートしない。
 func (a *applier) reserve(ctx context.Context, tx pgx.Tx, r *Reserve) (uuid.UUID, error) {
 	if !r.StartAt.After(a.importer.clock.Now()) {
 		return uuid.Nil(), skip("the reservation has already started")
@@ -483,7 +483,7 @@ func (a *applier) reserve(ctx context.Context, tx pgx.Tx, r *Reserve) (uuid.UUID
 	return created.ID, nil
 }
 
-// createReservation は、時刻予約か番組予約を作る。番組予約の番組がすでに予約されていれば、取り込まない。
+// createReservation は、時刻予約か番組予約を作る。番組予約の番組がすでに予約されていれば、インポートしない。
 func (a *applier) createReservation(ctx context.Context, tx pgx.Tx, r *Reserve, overrides *domain.RecordingOverrides) (*domain.Reservation, error) {
 	if r.IsTimeSpecified {
 		return a.importer.reservations.CreateTime(ctx, tx, a.actor, &reserve.TimeInput{
@@ -507,7 +507,7 @@ func (a *applier) createReservation(ctx context.Context, tx pgx.Tx, r *Reserve, 
 	return reservation, nil
 }
 
-// recordingAndPublish は、録画を取り込み、録画の変更を通知する (#868)。
+// recordingAndPublish は、録画をインポートし、録画の変更を通知する (#868)。
 func (a *applier) recordingAndPublish(ctx context.Context, tx pgx.Tx, r *Recording) (uuid.UUID, error) {
 	recordingID, err := a.recording(ctx, tx, r)
 	if err != nil || recordingID == uuid.Nil() {
@@ -521,7 +521,7 @@ func (a *applier) recordingAndPublish(ctx context.Context, tx pgx.Tx, r *Recordi
 }
 
 // recording は、EPGStation の録画済みの番組と、そのファイルを Kotatsu の録画として記録する。
-// 録画中の番組と、プールを対応付けたディレクトリにファイルがない録画は取り込まない。
+// 録画中の番組と、プールを対応付けたディレクトリにファイルがない録画はインポートしない。
 func (a *applier) recording(ctx context.Context, tx pgx.Tx, r *Recording) (uuid.UUID, error) {
 	if r.IsRecording {
 		return uuid.Nil(), skip("the program is still being recorded")
@@ -606,12 +606,12 @@ func (a *applier) recording(ctx context.Context, tx pgx.Tx, r *Recording) (uuid.
 }
 
 // dropAndState は、ドロップの集計と、録画の状態を返す。集計がなければ、どれも 0 にする。
-// Kotatsu の録画と同じく、ドロップがあればエラーありの完了にする。
+// Kotatsu の録画と同じく、ドロップがあれば、録画の状態をドロップありにする。
 func dropAndState(drop *DropLog) (*DropLog, domain.RecordingState) {
 	if drop == nil {
 		drop = &DropLog{ErrorCount: 0, DropCount: 0, ScramblingCount: 0}
 	}
-	// 途切れた区間は、取り込んだ後に解析して求める。
+	// 途切れた区間は、インポートした後に解析して求める。
 	return drop, domain.FinishedRecordingState(false, drop.DropCount)
 }
 

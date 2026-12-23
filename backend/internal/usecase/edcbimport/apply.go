@@ -26,9 +26,9 @@ import (
 )
 
 const (
-	// importSource は、import_sources の取り込み元の名前。
+	// importSource は、import_sources のインポート元の名前。
 	importSource = "edcb"
-	// autoAddCommentPrefix は、EDCB がキーワード予約から作った予約のコメントの先頭。ルールから作り直すので取り込まない。
+	// autoAddCommentPrefix は、EDCB がキーワード予約から作った予約のコメントの先頭。ルールから作り直すのでインポートしない。
 	autoAddCommentPrefix = "EPG自動予約"
 	// timeOnlyEventID は、番組に結び付かない時刻だけの予約のイベント ID。
 	timeOnlyEventID = 0xFFFF
@@ -36,7 +36,7 @@ const (
 	pgUniqueViolation = "23505"
 )
 
-// 取り込むデータの種類 (import_sources.kind)。
+// インポートするデータの種類 (import_sources.kind)。
 const (
 	KindRule            = "rule"
 	KindReserve         = "reserve"
@@ -79,7 +79,7 @@ const (
 	DefaultBusyRetries = 12
 )
 
-// Read は、3 つの一覧を、取り込みを始める前に全部読む。どれかを読めなければ、その理由を返す。
+// Read は、3 つの一覧を、インポートを始める前に全部読む。どれかを読めなければ、その理由を返す。
 func Read(ctx context.Context, reader Reader, logger *slog.Logger, opts *ReadOptions) (*Snapshot, error) {
 	wait, retries := DefaultBusyWait, DefaultBusyRetries
 	if opts != nil {
@@ -128,32 +128,32 @@ func withBusyRetry[T any](ctx context.Context, logger *slog.Logger, wait time.Du
 	}
 }
 
-// ApplyOptions は、取り込みの条件。
+// ApplyOptions は、インポートの条件。
 type ApplyOptions struct {
-	// UserID は、取り込んだルールと予約を作ったことにするユーザー。dry run でユーザーを指定しなければ、零値でよい。
+	// UserID は、インポートしたルールと予約を作ったことにするユーザー。dry run でユーザーを指定しなければ、零値でよい。
 	UserID uuid.UUID
-	// DryRun なら、取り込みを試すだけで、書き込みは巻き戻す。何が取り込まれるかを見るのに使う。
+	// DryRun なら、インポートを試すだけで、書き込みは巻き戻す。何がインポートされるかを見るのに使う。
 	DryRun bool
 }
 
-// Result は取り込みの結果。
+// Result はインポートの結果。
 type Result struct {
 	Imported        map[string]int
 	AlreadyImported map[string]int
-	// Skipped は、取り込めなかったデータと、その理由。
+	// Skipped は、インポートできなかったデータと、その理由。
 	Skipped []*Skipped
 	// SkippedAutoReserves は、キーワード予約から作られた予約で、ルールから作り直すので飛ばした数。
 	SkippedAutoReserves int
 }
 
-// Skipped は、取り込めなかったデータ。
+// Skipped は、インポートできなかったデータ。
 type Skipped struct {
 	Kind     string
 	SourceID int64
 	Reason   string
 }
 
-// skipError は、そのデータを取り込まずに次へ進むことを表す。
+// skipError は、そのデータをインポートせずに次へ進むことを表す。
 type skipError struct {
 	reason string
 }
@@ -169,10 +169,10 @@ func skip(format string, args ...any) error {
 // errDryRun は、dry run で書き込みを巻き戻すのに使う。
 var errDryRun = errors.New("dry run")
 
-// errAlreadyImported は、前に取り込んだデータであることを表す。
+// errAlreadyImported は、前にインポートしたデータであることを表す。
 var errAlreadyImported = errors.New("already imported")
 
-// Database は、取り込みに使う DB。*pgxpool.Pool が満たす。
+// Database は、インポートに使う DB。*pgxpool.Pool が満たす。
 type Database interface {
 	sqlc.DBTX
 	Begin(ctx context.Context) (pgx.Tx, error)
@@ -190,9 +190,9 @@ func NewImporter(clk clock.Clock, recorder audit.Recorder) *Importer {
 	return &Importer{clock: clk, rules: rule.NewRules(clk, recorder), reservations: reserve.NewReservations(clk, recorder)}
 }
 
-// Apply は、snapshot を Kotatsu に取り込む。データごとに 1 つのトランザクションで書き込み、取り込んだことを import_sources に記録する。
-// 前に取り込んだデータは飛ばすので、何度実行しても同じものを二重に作らない。
-// 取り込む順は、録画の履歴、ルール、手動の予約。録画済みの回を、ルールが動き出した時点で予約してしまわないためである。
+// Apply は、snapshot を Kotatsu にインポートする。データごとに 1 つのトランザクションで書き込み、インポートしたことを import_sources に記録する。
+// 前にインポートしたデータは飛ばすので、何度実行しても同じものを二重に作らない。
+// インポートする順は、録画の履歴、ルール、手動予約。録画済みのエピソードを、ルールが動き出した時点で予約してしまわないためである。
 func (im *Importer) Apply(ctx context.Context, db Database, snapshot *Snapshot, opts *ApplyOptions) (*Result, error) {
 	serviceIDs, err := sqlc.New(db).ListServiceIDs(ctx)
 	if err != nil {
@@ -213,7 +213,7 @@ func (im *Importer) Apply(ctx context.Context, db Database, snapshot *Snapshot, 
 
 	seen := map[historyKey]bool{}
 	for _, f := range snapshot.Recorded {
-		// 同じキーが一覧の中に 2 回出れば、録画の履歴にするもののうち、先のものだけを使う。下見と取り込みで件数が食い違わないようにするためである。
+		// 同じキーが一覧の中に 2 回出れば、録画の履歴にするもののうち、先のものだけを使う。下見とインポートで件数が食い違わないようにするためである。
 		// 録れていない記録は、キーをふさがない。先に失敗した記録があっても、後の正常に録れた記録を履歴にする (#1725)。
 		key := keyOf(f)
 		if seen[key] {
@@ -245,7 +245,7 @@ func (im *Importer) Apply(ctx context.Context, db Database, snapshot *Snapshot, 
 	return a.result, nil
 }
 
-// historyKey は、録画の履歴を二重に取り込まないためのキー。局と、予約したときの開始 (なければ開始)。
+// historyKey は、録画の履歴を二重にインポートしないためのキー。局と、予約したときの開始 (なければ開始)。
 type historyKey struct {
 	edcb.ServiceKey
 
@@ -271,7 +271,7 @@ func historyCandidate(f *edcb.RecordedFile) bool {
 	return strings.TrimSpace(f.Title) != "" && recordedNormally(f)
 }
 
-// applier は、1 回の取り込みの状態を持つ。
+// applier は、1 回のインポートの状態を持つ。
 type applier struct {
 	importer *Importer
 	db       Database
@@ -281,7 +281,7 @@ type applier struct {
 	result   *Result
 }
 
-// apply は、1 つのデータを 1 つのトランザクションで取り込み、create が作った行の ID を import_sources に記録する。
+// apply は、1 つのデータを 1 つのトランザクションでインポートし、create が作った行の ID を import_sources に記録する。
 // dry run なら、最後に巻き戻す。create が飛ばすエラーを返したら、理由を結果に残して次へ進む。
 func (a *applier) apply(ctx context.Context, kind string, sourceID int64, create func(tx pgx.Tx) (uuid.UUID, error)) error {
 	err := pgx.BeginFunc(ctx, a.db, func(tx pgx.Tx) error {
@@ -322,7 +322,7 @@ func (a *applier) apply(ctx context.Context, kind string, sourceID int64, create
 	return nil
 }
 
-// isSkip は、err が、そのデータだけを取り込まずに済ませてよいエラーかどうかを返す。
+// isSkip は、err が、そのデータだけをインポートせずに済ませてよいエラーかどうかを返す。
 func isSkip(err error) bool {
 	if pgErr := (*pgconn.PgError)(nil); errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolation {
 		return true
@@ -353,7 +353,7 @@ func (a *applier) rule(ctx context.Context, tx pgx.Tx, r *edcb.AutoAdd) (uuid.UU
 	return created.ID, nil
 }
 
-// reserve は、EDCB の手動の予約から Kotatsu の番組予約を作る。終わりが過ぎたもの、録らないもの、時刻だけの予約は取り込まない。
+// reserve は、EDCB の手動予約から Kotatsu の番組予約を作る。終わりが過ぎたもの、録らないもの、時刻だけの予約はインポートしない。
 // 番組は (ONID, SID, イベント ID) で引き、Kotatsu の番組表になければ飛ばす。番組表が埋まってから、もう一度実行してもらう。
 func (a *applier) reserve(ctx context.Context, tx pgx.Tx, r *edcb.Reserve) (uuid.UUID, error) {
 	if !r.Start.Add(r.Duration).After(a.importer.clock.Now()) {

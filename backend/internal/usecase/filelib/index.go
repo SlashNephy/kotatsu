@@ -70,7 +70,7 @@ type source struct {
 	Quality *Quality `json:"quality"`
 }
 
-// Broadcast は、ライブラリのファイルの、TS の中から読んだ放送の情報 (#1734)。録画の取り込み (設計書 6.5) と同じく読む。
+// Broadcast は、ライブラリのファイルの、TS の中から読んだ放送の情報 (#1734)。録画のインポート (設計書 6.5) と同じく読む。
 type Broadcast struct {
 	// NetworkID は、SDT[actual] の original_network_id。読めなければ nil。
 	NetworkID *uint16 `json:"networkId"`
@@ -531,7 +531,7 @@ func (x *Indexer) probeBroadcast(ctx context.Context, ref Ref, file io.ReaderAt,
 	return broadcast
 }
 
-// readBroadcast は、ファイルの先頭と終わりを読んで、放送の情報を返す。録画の取り込み (fileimport.ReadProbe) と同じく読み、
+// readBroadcast は、ファイルの先頭と終わりを読んで、放送の情報を返す。録画のインポート (fileimport.ReadProbe) と同じく読み、
 // 映像を持つ最初のサービスと、録った範囲に最も長く重なる番組を選ぶ。映像を持つサービスがなければ ErrNoVideo を返す。
 func readBroadcast(file io.ReaderAt, size int64) (*Broadcast, error) {
 	probe, err := fileimport.ReadProbe(file, size)

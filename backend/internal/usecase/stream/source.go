@@ -177,7 +177,7 @@ func (r *Recording) KeyframePoints() []Keyframe {
 	return shifted
 }
 
-// Indexed は、インデックスのあるセグメントがあるかどうかを返す。取り込んだ直後の録画は、解析するまでインデックスがない。
+// Indexed は、インデックスのあるセグメントがあるかどうかを返す。インポートした直後の録画は、解析するまでインデックスがない。
 func (r *Recording) Indexed() bool {
 	return slices.ContainsFunc(r.segments, func(seg *segment) bool { return len(seg.index) > 0 })
 }

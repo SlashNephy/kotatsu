@@ -10,8 +10,8 @@
 //   - crashed-mikan: 録っている mikan が、引き継がずに落ちる (SIGKILL)。ほかの mikan が、リースが切れてから取り、続きを録る。
 //     落ちてから取るまでの間は、途切れた区間になる。
 //   - database-error-at-end: 予定の終わりをまたいで、録画を終える記録が DB のエラーで書けない。録画を失敗にせず、書けるようになってから終える。
-//   - handover-before-start: 予定の開始の前で待っている (ストリームをまだ開いていない) 割り振りを持つ mikan を止める。止めた mikan は、
-//     ほかの mikan が割り振りを取った時点で、引き継ぎを待つ時間の上限を待たずに止まり、ほかの mikan が録る。
+//   - handover-before-start: 予定の開始の前で待っている (ストリームをまだ開いていない) 担当の mikan を止める。止めた mikan は、
+//     ほかの mikan が担当を取った時点で、引き継ぎを待つ時間の上限を待たずに止まり、ほかの mikan が録る。
 //   - vanished-program: 番組の予約で録っている番組を、放送中に上流が別のイベントに差し替える (設計書 3.3)。番組表では古い番組を
 //     消えた時刻で終わらせるが、予約の終わりは縮めず、録画は予定の終わりまで録って、番組を見失ったと記録する (設計書 5.1)。
 //   - replaced-from-start: 番組の予約で録っている番組を、放送中に上流がその番組の開始から始まる別のイベントに差し替える (#2910)。
@@ -60,7 +60,7 @@ import (
 )
 
 const (
-	// leadTime は、予約を作ってから録画の予定の開始までの時間。neko が番組表を取り込み、割り振りを書く間を見込む。
+	// leadTime は、予約を作ってから録画の予定の開始までの時間。neko が番組表を取り込み、担当の行を書く間を見込む。
 	leadTime = 20 * time.Second
 	// recordFor は、予約の長さ。引き継ぎの前後に録る分と、引き継ぎを待つ時間の上限 (20 秒) を収める。
 	recordFor = 2 * time.Minute
@@ -73,8 +73,8 @@ const (
 	stateCompletedWithErrors = "completed_with_errors"
 	// stepTimeout は、1 つの段階が済むのを待つ時間の上限。
 	stepTimeout = time.Minute
-	// pendingLeadTime は、handover-before-start で、予約を作ってから予定の開始までの時間。割り振りを書くのは予定の開始の 2 分前からなので、
-	// mikan はすぐに割り振りを取り、ストリームを開くまで (予定の開始の前のマージンとチューニングの時間の分だけ前) 待つ。
+	// pendingLeadTime は、handover-before-start で、予約を作ってから予定の開始までの時間。担当の行を書くのは予定の開始の 2 分前からなので、
+	// mikan はすぐに担当を取り、ストリームを開くまで (予定の開始の前のマージンとチューニングの時間の分だけ前) 待つ。
 	pendingLeadTime = time.Minute
 	// pendingRecordFor は、handover-before-start の予約の長さ。引き継いだ mikan が録画を終えることを見るだけなので、短くする。
 	pendingRecordFor = 30 * time.Second
@@ -317,7 +317,7 @@ func outdatedMikan(ctx context.Context, s *stack) error {
 	if err := s.waitForTakeOverBy(ctx, rec, before, upToDate, outdated); err != nil {
 		return err
 	}
-	// 引き継いだ後も、古いバイナリの mikan が割り振りを取らないことを見る。
+	// 引き継いだ後も、古いバイナリの mikan が担当を取らないことを見る。
 	if err := s.ensureNotHeldBy(ctx, rec, outdated, 5*time.Second); err != nil {
 		return err
 	}
@@ -329,7 +329,7 @@ func outdatedMikan(ctx context.Context, s *stack) error {
 }
 
 // crashedMikan は、録っている mikan が引き継がずに落ちても、ほかの mikan がリースが切れてから取り、続きを録ることを確認する。
-// 落ちてから取るまでの間は途切れた区間になるので、録画は一部のみ (partial) になる。
+// 落ちてから取るまでの間は途切れた区間になるので、録画は途切れあり (partial) になる。
 func crashedMikan(ctx context.Context, s *stack) error {
 	if err := s.migrate(ctx, s.opts.kotatsu); err != nil {
 		return err
@@ -410,8 +410,8 @@ func databaseErrorAtEnd(ctx context.Context, s *stack) error {
 	return s.waitForEnd(ctx, rec, []string{stateCompleted, stateCompletedWithErrors}, 1)
 }
 
-// handoverBeforeStart は、予定の開始の前で待っている (ストリームをまだ開いていない) 割り振りを持つ mikan を止めたとき、
-// ほかの mikan が割り振りを取った時点で、止めた mikan が引き継ぎを待つ時間の上限を待たずに止まり、ほかの mikan が録ることを確認する。
+// handoverBeforeStart は、予定の開始の前で待っている (ストリームをまだ開いていない) 担当の mikan を止めたとき、
+// ほかの mikan が担当を取った時点で、止めた mikan が引き継ぎを待つ時間の上限を待たずに止まり、ほかの mikan が録ることを確認する。
 func handoverBeforeStart(ctx context.Context, s *stack) error {
 	if err := s.migrate(ctx, s.opts.kotatsu); err != nil {
 		return err
@@ -450,7 +450,7 @@ func handoverBeforeStart(ctx context.Context, s *stack) error {
 	if holderAddress == second.address {
 		holder, other = second, first
 	}
-	// 割り振りを取った mikan が、まだ録り始めていない (ストリームを開いていない) ことを確認してから止める。
+	// 担当を取った mikan が、まだ録り始めていない (ストリームを開いていない) ことを確認してから止める。
 	state, err := s.state(ctx, rec)
 	if err != nil {
 		return err
@@ -478,7 +478,7 @@ func handoverBeforeStart(ctx context.Context, s *stack) error {
 	if !strings.Contains(string(log), "another mikan took over the recording") {
 		return fmt.Errorf("%s stopped without handing over the assignment", holder.name)
 	}
-	// ほかの mikan が割り振りを持ち、予定の開始に録り始めるまで待つ。
+	// ほかの mikan が担当を取り、予定の開始に録り始めるまで待つ。
 	err = s.eventually(ctx, other.name+" starts recording", pendingLeadTime+stepTimeout, func(ctx context.Context) (bool, error) {
 		state, err := s.state(ctx, rec)
 		if err != nil {
@@ -1195,7 +1195,7 @@ func (s *stack) reserve(ctx context.Context, lead, length time.Duration) (*recor
 	return &recording{reservationID: reservation.ID, endAt: startAt.Add(length), holder: ""}, nil
 }
 
-// assignmentHolder は、予約の割り振りを持つ mikan の、登録簿のアドレスを返す。割り振りがないか、誰も持っていなければ空。
+// assignmentHolder は、予約の録画を担当する mikan の、登録簿のアドレスを返す。担当の行がないか、誰も担当を持っていなければ空。
 func (s *stack) assignmentHolder(ctx context.Context, rec *recording) (string, error) {
 	var address string
 	err := s.pool.QueryRow(ctx, `SELECT coalesce((SELECT i.address FROM recording_assignments a JOIN instances i ON i.id = a.holder AND i.role = 'mikan'
@@ -1207,14 +1207,14 @@ func (s *stack) assignmentHolder(ctx context.Context, rec *recording) (string, e
 	return address, nil
 }
 
-// recordingState は、録画と割り振りの状態。
+// recordingState は、録画と担当の状態。
 type recordingState struct {
 	state         string
 	failureReason string
 	segments      int
-	// drops と judgedDrops は、録画のドロップの数と、判定に数えるドロップ (映像と音声) の数。bytes は、セグメントの大きさの合計。
+	// drops と judgedDrops は、録画のドロップの数と、判定対象のドロップ (映像と音声) の数。bytes は、セグメントの大きさの合計。
 	drops, judgedDrops, bytes int64
-	// holder は、割り振りを持つ mikan の登録簿のアドレス。誰も持っていなければ空。
+	// holder は、担当の mikan の登録簿のアドレス。誰も担当を持っていなければ空。
 	holder string
 }
 
@@ -1266,7 +1266,7 @@ func (s *stack) waitForTakeOver(ctx context.Context, rec *recording, before int,
 	return s.waitForTakeOverBy(ctx, rec, before, to, nil)
 }
 
-// waitForTakeOverBy は、waitForTakeOver と同じく待つ。待つ間に、mikan not (nil でなければ) が割り振りを取ったら、失敗にする。
+// waitForTakeOverBy は、waitForTakeOver と同じく待つ。待つ間に、mikan not (nil でなければ) が担当を取ったら、失敗にする。
 func (s *stack) waitForTakeOverBy(ctx context.Context, rec *recording, before int, to, not *process) error {
 	err := s.eventually(ctx, to.name+" takes over the recording", stepTimeout, func(ctx context.Context) (bool, error) {
 		state, err := s.state(ctx, rec)
@@ -1290,7 +1290,7 @@ func (s *stack) waitForTakeOverBy(ctx context.Context, rec *recording, before in
 	return nil
 }
 
-// ensureNotHeldBy は、d の間、mikan p が録画の割り振りを取らないことを確認する。
+// ensureNotHeldBy は、d の間、mikan p が録画の担当を取らないことを確認する。
 func (s *stack) ensureNotHeldBy(ctx context.Context, rec *recording, p *process, d time.Duration) error {
 	deadline := time.Now().Add(d)
 	for time.Now().Before(deadline) {

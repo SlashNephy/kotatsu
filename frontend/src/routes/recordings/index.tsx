@@ -702,7 +702,7 @@ function RecordingGrid({
           <EmptyState
             icon={Clapperboard}
             title={t('recordings.empty')}
-            // 視聴者は予約もルールも作れないので、作成を勧めない (#2546)。
+            // 視聴者ロールのユーザーは予約もルールも作れないので、作成を勧めない (#2546)。
             hint={t(canEdit ? 'recordings.emptyHint' : 'recordings.emptyHintViewer')}
           />
         ) : (
@@ -712,7 +712,7 @@ function RecordingGrid({
             hint={t('recordings.noMatchHint')}
           />
         ))}
-      {/* 視聴者でなければ、録画を選んでまとめて消せる。保護した録画と録画中の録画は選べない (#471)。 */}
+      {/* 視聴者ロールでなければ、録画を選んでまとめて消せる。保護した録画と録画中の録画は選べない (#471)。 */}
       {canEdit && recordings.length > 0 && (
         <Group gap="xs">
           <Button
@@ -764,7 +764,7 @@ function RecordingGrid({
                     listSearch={listSearch}
                   />
                 </Box>
-                {/* 視聴済みは、カードの右上のボタンで切り替える (#2183)。視聴者も使える。選んでいる間は出さない。 */}
+                {/* 視聴済みは、カードの右上のボタンで切り替える (#2183)。視聴者ロールのユーザーも使える。選んでいる間は出さない。 */}
                 {!selecting && (
                   <WatchedToggle
                     recording={recording}

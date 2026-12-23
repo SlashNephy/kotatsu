@@ -32,10 +32,10 @@ import (
 // 録画の開始マージンの既定 (15 秒) より短い 10 秒にする。
 const EpisodeRecheckTimeout = 10 * time.Second
 
-// terrestrialChannelType は、地上波のチャンネル種別。これ以外の局の放送を、同じ回のまとめでいう「衛星」とする。
+// terrestrialChannelType は、地上波のチャンネル種別。これ以外の局の放送を、同じエピソードのまとめでいう「衛星」とする。
 const terrestrialChannelType = "GR"
 
-// episodeRecheck は、ルール予約の録画の録り始めに、EIT[p/f] で番組情報を書き直し、同じ回をもう録画済みかを確認し直す状態 (#1500)。
+// episodeRecheck は、ルール予約の録画の録り始めに、EIT[p/f] で番組情報を書き直し、同じエピソードをもう録画済みかを確認し直す状態 (#1500)。
 // 予定の開始まで読み飛ばす分も Write で受け取り、EIT[p/f] を読む。
 type episodeRecheck struct {
 	recorder      *Recorder
@@ -53,7 +53,7 @@ type episodeRecheck struct {
 	firstData time.Time
 	// info は、最後に読んで書き直した、予約した番組の EIT[p/f] の情報。まだ読んでいなければ nil。
 	info *ts.EventInfo
-	// done は、確認し終えたかどうか。matched は、同じ回を録画済みと分かったかどうかと、その録画のサービス (分からなければ nil)。
+	// done は、確認し終えたかどうか。matched は、同じエピソードを録画済みと分かったかどうかと、その録画のサービス (分からなければ nil)。
 	done           bool
 	matched        bool
 	matchedService *int64
@@ -63,7 +63,7 @@ type episodeRecheck struct {
 
 var _ interface{ Write(p []byte) (int, error) } = new(episodeRecheck)
 
-// newEpisodeRecheck は、予約 reservation の録画を、録り始めに同じ回かを確認し直す対象なら、その状態を返す。対象でなければ nil を返す。
+// newEpisodeRecheck は、予約 reservation の録画を、録り始めに同じエピソードかを確認し直す対象なら、その状態を返す。対象でなければ nil を返す。
 // イベント ID の無い録画 (時刻予約など) と、DB に届かずに対象かを決められない録画は、確認せずに録る。
 func (r *Recorder) newEpisodeRecheck(ctx context.Context, logger *slog.Logger, reservation *sqlc.GetReservationForRecordingRow) *episodeRecheck {
 	sid, ok := ts.BroadcastServiceID(reservation.ServiceID)
@@ -158,8 +158,8 @@ func (c *episodeRecheck) eventInfo() *ts.EventInfo {
 	return nil
 }
 
-// check は、録画をやめるかを確認する。同じ回を録画済みと分かったら true を返す。c が nil か、確認し終えていれば false を返す。
-//   - 予約のイベント ID が EIT[p/f] の放送中か次の番組に出たら、番組表の番組と録画を書き直し、同じ回を録画済みかを確認する。
+// check は、録画をやめるかを確認する。同じエピソードを録画済みと分かったら true を返す。c が nil か、確認し終えていれば false を返す。
+//   - 予約のイベント ID が EIT[p/f] の放送中か次の番組に出たら、番組表の番組と録画を書き直し、同じエピソードを録画済みかを確認する。
 //   - 録画済みでなくても、待つ上限まで確認し直す。同時に録り始めた先の録画が、後から番組情報を書き直すことがあるからである。
 //   - 待つ上限が来たら、確認し終え、録画の開始を通知する。EIT[p/f] が届かなければ、番組表の情報のまま録り続ける。
 func (c *episodeRecheck) check(ctx context.Context, now time.Time) bool {
@@ -219,7 +219,7 @@ func (c *episodeRecheck) check(ctx context.Context, now time.Time) bool {
 	return false
 }
 
-// decided は、同じ回を録画済みと分かって、録画をやめると決めたかどうかを返す。
+// decided は、同じエピソードを録画済みと分かって、録画をやめると決めたかどうかを返す。
 func (c *episodeRecheck) decided() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -301,7 +301,7 @@ func foldWaveDash(s string) string {
 }
 
 // rewriteProgram は、番組表の番組 (serviceID, eventID) を、EIT[p/f] の値で書き直す。変わったら、EPG の変更として記録して通知し、
-// ルールの照合をやり直させる。後から来る別の局の同じ回を、この録画と照合できる。番組表に番組がなければ、何もしない。
+// ルールの照合をやり直させる。後から来る別の局の同じエピソードを、この録画と照合できる。番組表に番組がなければ、何もしない。
 func rewriteProgram(ctx context.Context, tx pgx.Tx, r *Recorder, info *ts.EventInfo, serviceID, eventID int64, now time.Time) error {
 	q := sqlc.New(tx)
 	current, err := q.GetProgramForRecheck(ctx, sqlc.GetProgramForRecheckParams{ServiceID: serviceID, EventID: eventID})
@@ -411,8 +411,8 @@ func changedExtended(items []*ts.ExtendedItem, current []byte) ([]byte, error) {
 	return extended, nil
 }
 
-// judge は、先に録り始めた録画と録画履歴を DB から読み、この録画と同じ回があるかを recordedBefore で確認する。
-// 同じ回を録画済みなら true と、その録画のサービスを返す。
+// judge は、先に録り始めた録画と録画履歴を DB から読み、この録画と同じエピソードがあるかを recordedBefore で確認する。
+// 同じエピソードを録画済みなら true と、その録画のサービスを返す。
 func (c *episodeRecheck) judge(ctx context.Context) (bool, *int64, error) {
 	r := c.recorder
 	t := c.tracker
@@ -436,8 +436,8 @@ func (c *episodeRecheck) judge(ctx context.Context) (bool, *int64, error) {
 	return matched, service, nil
 }
 
-// recordedBefore は、録画 recording を、同じ回をまとめる判定 (#1498) の候補 1 本として、先に録り始めた録画と録画履歴 rows と比較する。
-// source は番組表から読んだ回の情報、info は EIT[p/f] で読んだ番組の情報。同じ回があれば true と、その録画のサービスを返す。
+// recordedBefore は、録画 recording を、同じエピソードをまとめる判定 (#1498) の候補 1 本として、先に録り始めた録画と録画履歴 rows と比較する。
+// source は番組表から読んだエピソードの情報、info は EIT[p/f] で読んだ番組の情報。同じエピソードがあれば true と、その録画のサービスを返す。
 func recordedBefore(
 	recording *sqlc.Recording, source *sqlc.GetRecordingEpisodeSourceRow, info *ts.EventInfo, rows []sqlc.ListEarlierRecordedEpisodesRow,
 ) (bool, *int64) {
@@ -455,7 +455,7 @@ func recordedBefore(
 		services[e] = row.ServiceID
 	}
 
-	// 回を読む項目は、EIT[p/f] の値が空でなければ、それを使う。書き直せなかったときも、読んだ値で比較する。
+	// エピソードを読む項目は、EIT[p/f] の値が空でなければ、それを使う。書き直せなかったときも、読んだ値で比較する。
 	name, description := recording.Name, recording.Description
 	if info.Name != "" {
 		name = info.Name
@@ -527,9 +527,9 @@ func (c *episodeRecheck) notifyStarted(ctx context.Context) error {
 	return nil
 }
 
-// abandon は、同じ回を録画済みと分かった録画をやめる (#1500)。書いたファイルと録画の記録を消し、予約は理由を付けて無効にする。
+// abandon は、同じエピソードを録画済みと分かった録画をやめる (#1500)。書いたファイルと録画の記録を消し、予約は理由を付けて無効にする。
 // 録らないと決めたものが、録画の一覧に失敗として並ばないよう、失敗にはしない。予約を有効のまま残すと、スケジューラがまた録り始める。
-// 割り振りは、録画の行がないので、Worker が消す (有効に戻せば、また書ける)。
+// 担当の行は、録画の行がないので、Worker が消す (有効に戻せば、また書ける)。
 func (r *Recorder) abandon(ctx context.Context, logger *slog.Logger, assignment *Assignment, recording *sqlc.Recording, tracker *endTracker) error {
 	tracker.backfill.stop()
 	tracker.backfill = nil

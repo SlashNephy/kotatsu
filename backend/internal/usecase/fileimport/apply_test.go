@@ -30,7 +30,7 @@ const (
 	// otherServiceID は、同じネットワークの、テストの TS にないサービス。
 	otherServiceID = 3273601025
 	importDir      = "import"
-	// fileA は、取り込むテストの TS の、プールの中のパス。
+	// fileA は、インポートするテストの TS の、プールの中のパス。
 	fileA = "import/a.ts"
 	// countRecordings は、録画の数を数える。
 	countRecordings = "SELECT count(*) FROM recordings"
@@ -109,7 +109,7 @@ func (f *applyFixture) count(t *testing.T, query string) int {
 	return n
 }
 
-// TestApply は、プールのディレクトリの TS のうち、Kotatsu にあるサービスのものを取り込み、取り込めないものは理由を付けて飛ばすことを確認する (#1734)。
+// TestApply は、プールのディレクトリの TS のうち、Kotatsu にあるサービスのものをインポートし、インポートできないものは理由を付けて飛ばすことを確認する (#1734)。
 func TestApply(t *testing.T) {
 	t.Parallel()
 
@@ -188,7 +188,7 @@ func TestApply(t *testing.T) {
 	}
 }
 
-// TestApplyRecording は、取り込んだ録画に、TS から読んだ番組と録った時刻を記録し、ファイルを Kotatsu が書いていないものとして記録し、
+// TestApplyRecording は、インポートした録画に、TS から読んだ番組と録った時刻を記録し、ファイルを Kotatsu が書いていないものとして記録し、
 // 解析するジョブを投入して、監査ログに残すことを確認する (#1734)。
 func TestApplyRecording(t *testing.T) {
 	t.Parallel()
@@ -237,8 +237,8 @@ func TestApplyRecording(t *testing.T) {
 	assert.Equal(t, f.userID, actorUserID)
 }
 
-// TestApplyIdempotent は、同じファイルを二重に取り込まず、Kotatsu が録った録画のファイルも取り込まないことを確認する (#1734)。
-// 取り込んだ録画を消しても、取り込んだ記録が残るので、取り込み直さない。
+// TestApplyIdempotent は、同じファイルを二重にインポートせず、Kotatsu が録った録画ファイルもインポートしないことを確認する (#1734)。
+// インポートした録画を消しても、インポートした記録が残るので、インポートし直さない。
 func TestApplyIdempotent(t *testing.T) {
 	t.Parallel()
 
@@ -271,7 +271,7 @@ func TestApplyIdempotent(t *testing.T) {
 	assert.Equal(t, 1, third.AlreadyImported)
 }
 
-// TestApplyDryRun は、dry run では取り込む計画を返し、DB に何も書かないことを確認する (#1734)。
+// TestApplyDryRun は、dry run ではインポートする計画を返し、DB に何も書かないことを確認する (#1734)。
 func TestApplyDryRun(t *testing.T) {
 	t.Parallel()
 
@@ -288,7 +288,7 @@ func TestApplyDryRun(t *testing.T) {
 		assert.Zero(t, f.count(t, query), query)
 	}
 
-	// 取り込めば、dry run の計画どおりに取り込む。
+	// インポートすれば、dry run の計画どおりにインポートする。
 	assert.Len(t, f.apply(t, false).Imported, 1)
 }
 

@@ -97,8 +97,8 @@ type DramaHasLaterBroadcastParams struct {
 	EpisodeNumber int32
 }
 
-// 作品の、now より後に始まる番組のうち、話 (season, episode) より後の話か、話の分からない番組があるかどうか。
-// 放送中の作品は、TMDB の話の一覧が放送に合わせて足されるので、これからの放送が残る間は見終えたとしないのに使う。
+// 作品の、now より後に始まる番組のうち、エピソード (season, episode) より後のエピソードか、エピソードの分からない番組があるかどうか。
+// 放送中の作品は、TMDB のエピソードの一覧が放送に合わせて足されるので、これからの放送が残る間は見終えたとしないのに使う。
 func (q *Queries) DramaHasLaterBroadcast(ctx context.Context, arg DramaHasLaterBroadcastParams) (bool, error) {
 	row := q.db.QueryRow(ctx, dramaHasLaterBroadcast,
 		arg.TmdbSeriesID,
@@ -166,7 +166,7 @@ type InsertDramaWatchedEpisodeParams struct {
 	Now           time.Time
 }
 
-// 見た話を足す。もう見た話なら、何もしない (見た日時とソースは、最初に足したものを残す)。
+// 見たエピソードを足す。もう見たエピソードなら、何もしない (見た日時とソースは、最初に足したものを残す)。
 func (q *Queries) InsertDramaWatchedEpisode(ctx context.Context, arg InsertDramaWatchedEpisodeParams) (int64, error) {
 	result, err := q.db.Exec(ctx, insertDramaWatchedEpisode,
 		arg.UserID,
@@ -266,7 +266,7 @@ type ListDramaLibraryRecentBroadcastsRow struct {
 }
 
 // 視聴管理の画面 (#1652) の、作品ごとの、since から now までに始まった最も新しい放送を返す。「昨日」「終了」のバッジに使う。
-// 過去の番組は、放送が終わってしばらくするとアーカイブに移るので、番組ではなく、番組の結びつきの開始時刻と話だけを読む。
+// 過去の番組は、放送が終わってしばらくするとアーカイブに移るので、番組ではなく、番組の結びつきの開始時刻とエピソードだけを読む。
 func (q *Queries) ListDramaLibraryRecentBroadcasts(ctx context.Context, arg ListDramaLibraryRecentBroadcastsParams) ([]ListDramaLibraryRecentBroadcastsRow, error) {
 	rows, err := q.db.Query(ctx, listDramaLibraryRecentBroadcasts, arg.TmdbSeriesIds, arg.Since, arg.Now)
 	if err != nil {
@@ -308,8 +308,8 @@ type ListDramaLibraryRecordingsRow struct {
 	RecordingID   uuid.UUID
 }
 
-// 視聴管理の画面 (#1652) の、作品の話に結びついた録画を返す。話のない録画と、録れなかった録画、中止した録画は返さない。
-// 同じ話の録画は、新しく録ったものを先に並べる。
+// 視聴管理の画面 (#1652) の、作品のエピソードに結びついた録画を返す。エピソードのない録画と、録れなかった録画、中止した録画は返さない。
+// 同じエピソードの録画は、新しく録ったものを先に並べる。
 func (q *Queries) ListDramaLibraryRecordings(ctx context.Context, tmdbSeriesIds []int32) ([]ListDramaLibraryRecordingsRow, error) {
 	rows, err := q.db.Query(ctx, listDramaLibraryRecordings, tmdbSeriesIds)
 	if err != nil {
@@ -352,7 +352,7 @@ type ListDramaWatchedEpisodesRow struct {
 	EpisodeNumber int32
 }
 
-// ユーザーが見た、作品 tmdb_series_ids の話を返す。
+// ユーザーが見た、作品 tmdb_series_ids のエピソードを返す。
 func (q *Queries) ListDramaWatchedEpisodes(ctx context.Context, arg ListDramaWatchedEpisodesParams) ([]ListDramaWatchedEpisodesRow, error) {
 	rows, err := q.db.Query(ctx, listDramaWatchedEpisodes, arg.UserID, arg.TmdbSeriesIds)
 	if err != nil {
@@ -389,7 +389,7 @@ type ListDramaWatchedEpisodesOfRow struct {
 	EpisodeNumber int32
 }
 
-// ユーザーが見た、作品 tmdb_series_id の話を返す。
+// ユーザーが見た、作品 tmdb_series_id のエピソードを返す。
 func (q *Queries) ListDramaWatchedEpisodesOf(ctx context.Context, arg ListDramaWatchedEpisodesOfParams) ([]ListDramaWatchedEpisodesOfRow, error) {
 	rows, err := q.db.Query(ctx, listDramaWatchedEpisodesOf, arg.UserID, arg.TmdbSeriesID)
 	if err != nil {
@@ -484,7 +484,7 @@ type UpdateDramaWatchlistStatusParams struct {
 	FromStatus   string
 }
 
-// 作品の状態が from なら、to に変える。最後の話まで見たら見た作品にし、最後の話を見たことを外したら見ている作品に戻すのに使う。
+// 作品の状態が from なら、to に変える。最後のエピソードまで見たら見た作品にし、最後のエピソードを見たことを外したら見ている作品に戻すのに使う。
 func (q *Queries) UpdateDramaWatchlistStatus(ctx context.Context, arg UpdateDramaWatchlistStatusParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateDramaWatchlistStatus,
 		arg.ToStatus,

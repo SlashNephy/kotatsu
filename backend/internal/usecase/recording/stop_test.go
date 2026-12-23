@@ -27,7 +27,7 @@ type stopping struct {
 	stop func(t *testing.T, f *fixture, reservationID uuid.UUID)
 }
 
-// stoppings は、手動の予約を消す操作と、予約を無効にする操作 (ルール予約の削除も、無効にする) を返す。
+// stoppings は、手動予約を消す操作と、予約を無効にする操作 (ルール予約の削除も、無効にする) を返す。
 func stoppings() []stopping {
 	return []stopping{
 		{name: "予約を消す", stop: func(t *testing.T, f *fixture, reservationID uuid.UUID) {
@@ -212,7 +212,7 @@ func TestRecorderKeepsFileWhenStoppedBeforeSaving(t *testing.T) {
 	}
 }
 
-// TestRecorderStopsRecordingLeftByCrashedMikan は、録っていた mikan が落ちて、予約を無効にされた後に割り振りを取った mikan が、
+// TestRecorderStopsRecordingLeftByCrashedMikan は、録っていた mikan が落ちて、予約を無効にされた後に担当を取った mikan が、
 // 予定の終わりを待たずに、残った書きかけのファイルを閉じて中止にすることを確認する。
 func TestRecorderStopsRecordingLeftByCrashedMikan(t *testing.T) {
 	t.Parallel()

@@ -50,7 +50,7 @@ export function currentSeason(now: number): { year: number; season: AnimeSeason 
   return { year, season: seasonByQuarter[Math.floor((month - 1) / 3)] ?? 'WINTER' };
 }
 
-// nextBroadcastOf は、次の放送を返す。見終えた話数より後の話の放送のうち最も早いものを選び、なければ最も早い放送を選ぶ。
+// nextBroadcastOf は、次の放送を返す。見終えた話数より後のエピソードの放送のうち最も早いものを選び、なければ最も早い放送を選ぶ。
 // excludeReruns なら、再放送を除いて選ぶ。放送がなければ undefined を返す。
 export function nextBroadcastOf<B extends LibraryBroadcast>(
   work: LibraryWorkTiming<B>,
@@ -76,7 +76,7 @@ export function recentBroadcastOf(
   return work.recentBroadcasts.find((b) => !excludeReruns || !b.rerun);
 }
 
-// unwatched は、放送が見終えた話より後の話の放送かどうかを返す。見終えた話数や放送の話数が分からなければ、後の話とする。
+// unwatched は、放送が見終えたエピソードより後のエピソードの放送かどうかを返す。見終えた話数や放送の話数が分からなければ、後のエピソードとする。
 function unwatched(
   broadcast: { readonly countEnd?: number | null | undefined },
   progress: number | null | undefined,
@@ -87,7 +87,7 @@ function unwatched(
 // periodOf は、作品の放送の時期を返す。日の区切りは、番組表と同じ放送日 (4 時から翌 4 時) にする。
 // 今日に始まる (始まった) 放送があれば「今日」、なければ、昨日に始まった放送があれば「昨日」、明日に始まる放送があれば「明日」、
 // 最も新しい放送が最終話で、これからの放送がなければ「終了」、これからの放送があれば「それより後」、どれもなければ「未定」にする。
-// 「今日」「昨日」「明日」は見終えた話の放送を除いて決める。局によって放送が遅れ、見終えた話を遅れて放送することがあるため。
+// 「今日」「昨日」「明日」は見終えたエピソードの放送を除いて決める。局によって放送が遅れ、見終えたエピソードを遅れて放送することがあるため。
 export function periodOf<B extends LibraryBroadcast>(
   work: LibraryWorkTiming<B>,
   now: number,
@@ -168,7 +168,7 @@ export function sortWorks<
   });
 }
 
-// EpisodeTiming は、話が放送されたかを決めるのに使う作品の項目。
+// EpisodeTiming は、エピソードが放送されたかを決めるのに使う作品の項目。
 export type EpisodeTiming = {
   readonly recordedEpisodes: readonly {
     readonly countStart: number | null | undefined;
@@ -183,9 +183,9 @@ export type EpisodeTiming = {
   readonly recentMaxEpisode?: number | null | undefined;
 };
 
-// episodeAired は、話 episode の放送が始まったかどうかを返す (#2630)。録画があるか、その話の放送が始まっていれば始まったとする。
-// この 1 週間に始まった放送がその話か、それより後の話なら、ほかの局でこれから放送するとしても、始まったとする。
-// その話の放送がこれから始まることだけが分かっていれば、始まっていないとする。どちらも分からなければ (番組表の外の放送や、
+// episodeAired は、第 episode 話の放送が始まったかどうかを返す (#2630)。録画があるか、そのエピソードの放送が始まっていれば始まったとする。
+// この 1 週間に始まった放送がそのエピソードか、それより後のエピソードなら、ほかの局でこれから放送するとしても、始まったとする。
+// そのエピソードの放送がこれから始まることだけが分かっていれば、始まっていないとする。どちらも分からなければ (番組表の外の放送や、
 // 配信で見る作品)、見たことを記録できるよう、始まったとする。
 export function episodeAired(work: EpisodeTiming, episode: number, now: number): boolean {
   const covers = (item: {

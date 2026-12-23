@@ -237,7 +237,7 @@ func jobWorkers(deps *Deps, logger *slog.Logger) (*river.Workers, []*river.Perio
 	// 字幕の自動生成も、録画と同じ部品で、頼まれたときに生成する。
 	river.AddWorker(workers, newLibraryCaptionsWorker(deps, libraryParts, libraryLowerer))
 	// 管理者が連携を有効にしていれば、アニメの番組と作品を結びつけるための連携先の情報を、1 日ごとに取り込む (設計書 3.8)。
-	// 番組を、しょぼいカレンダーで作品と話に結びつけ、上映会のコメント (NICOLOG) とも結びつける。見たアニメは、ユーザーが連携した
+	// 番組を、しょぼいカレンダーで作品とエピソードに結びつけ、上映会のコメント (NICOLOG) とも結びつける。見たアニメは、ユーザーが連携した
 	// Annict と AniList に記録する (#927)。
 	animeJobs, err := newAnimeJobParts(deps, logger, inserter)
 	if err != nil {
@@ -252,7 +252,7 @@ func jobWorkers(deps *Deps, logger *slog.Logger) (*river.Workers, []*river.Perio
 	river.AddWorker(workers, animerecord.NewWishlistWorker(animeJobs.records, deps.DB))
 	// フォロー中のユーザーの視聴状況を、画面を開いたときに、記録の連携のトークンで取得する (#1372)。
 	river.AddWorker(workers, animerecord.NewFollowingWorker(animeJobs.records, deps.DB))
-	// 管理者が連携を有効にし、連携の画面で TMDB のトークンを入れていれば、ドラマの番組を TMDB の作品と話に結びつける (#1651、設計書 3.9)。
+	// 管理者が連携を有効にし、連携の画面で TMDB のトークンを入れていれば、ドラマの番組を TMDB の作品とエピソードに結びつける (#1651、設計書 3.9)。
 	dramaMatcher, err := newDramaMatcher(deps, logger)
 	if err != nil {
 		return nil, nil, err
@@ -1256,7 +1256,7 @@ func newStreamRoutes(
 		streams.Count(streamapi.StreamKindDataBroadcast, streamapi.NewVODDataBroadcastHandler(streamapi.NewTimeshiftHandler(deps.DB, storeOf(deps.Config), streamLogger, 0))))))
 	// 画質を上げる前に回線の余裕を確認する、プローブのデータ (設計書 7.3、#1513)。配信ではないので、streams に数えない。
 	routes.add(http.MethodGet, streamapi.ProbePath, authorizer.SessionStream(streamapi.NewProbeHandler(deps.Clock)))
-	// 取り込んだ録画の、TS 以外のファイルも、このインスタンスにマウントしたプールのものだけ流せる (設計書 6.3)。
+	// インポートした録画の、TS 以外のファイルも、このインスタンスにマウントしたプールのものだけ流せる (設計書 6.3)。
 	routes.add(http.MethodGet, "/internal/streams/recordings/:id/files/:file", httpserver.StopOnShutdown(authorizer.SessionStream(
 		streams.Count(streamapi.StreamKindRecording, streamapi.NewOtherFileHandler(deps.DB, storeOf(deps.Config), streamLogger)))))
 
@@ -1348,7 +1348,7 @@ func newMediaRoutes(
 	// ライブラリのファイルの代表画像とプレビュー画像も、データディレクトリから配信する (設計書 5.8)。
 	routes.add(http.MethodGet, "/internal/media/library/:id/:file",
 		authorizer.Session(filelib.NewImageHandler(libraries.source, libraries.indexer, streamLogger)))
-	// 同じ話の別の放送の過去ログも、過去ログ API から取ってプロキシする (#1361)。
+	// 同じエピソードの別の放送の過去ログも、過去ログ API から取ってプロキシする (#1361)。
 	// 上映会のコメント (NICOLOG) も、tenban が取得してプロキシする (#1363)。
 	routes.add(http.MethodGet, "/internal/media/recordings/:id/"+jikkyoapi.NicologCommentsFileName, authorizer.Session(jikkyoapi.NewNicologCommentsHandler(jikkyoComments,
 		nicolog.NewClient(&nicolog.Options{HTTPClient: nicolog.NewHTTPClient(deps.Network), URL: ""}))))

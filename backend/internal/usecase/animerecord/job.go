@@ -26,7 +26,7 @@ const (
 	// recordMaxAttempts は、記録を送る回数の上限。River の間隔で、1 時間ほど送り直してから諦める。
 	recordMaxAttempts = 8
 	// recordTimeout は、記録を送るジョブの時間の上限。1 話ごとに、作品とエピソードの一覧 (10 ページまで)、記録、作品の状態の
-	// 十数回の問い合わせ (1 回 20 秒まで) をするので、River の既定の 1 分では足りない。途中で切れても、送れた話は残る。
+	// 十数回の問い合わせ (1 回 20 秒まで) をするので、River の既定の 1 分では足りない。途中で切れても、送れたエピソードは残る。
 	recordTimeout = 15 * time.Minute
 	// pruneInterval は、見た区間の古い記録を消す間隔。
 	pruneInterval = 24 * time.Hour
@@ -40,7 +40,7 @@ const (
 	stateFailed   = "failed"
 )
 
-// RecordArgs は、ユーザーが見た番組の話を、1 つの記録先に記録するジョブの引数。トークンは載せず、ジョブが DB から引く。
+// RecordArgs は、ユーザーが見た番組のエピソードを、1 つの記録先に記録するジョブの引数。トークンは載せず、ジョブが DB から引く。
 type RecordArgs struct {
 	UserID      uuid.UUID `json:"userId"`
 	ServiceID   int64     `json:"serviceId"`
@@ -53,7 +53,7 @@ var _ river.JobArgsWithInsertOpts = new(RecordArgs)
 func (RecordArgs) Kind() string { return "anime_record" }
 
 // InsertOpts は、同じ番組と記録先のジョブを、終わるまでは 1 つにする (River は、動いているジョブも重ねない)。
-// 動いている間に、照合し直しなどで同じ番組と記録先の話が増えると、ジョブは入らない。そこで、ジョブは、送る話がなくなるまで引き直す (Record)。
+// 動いている間に、照合し直しなどで同じ番組と記録先のエピソードが増えると、ジョブは入らない。そこで、ジョブは、送るエピソードがなくなるまで引き直す (Record)。
 func (RecordArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{MaxAttempts: recordMaxAttempts, UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobState{
 		rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRetryable, rivertype.JobStateRunning, rivertype.JobStateScheduled,
@@ -84,10 +84,10 @@ func (w *RecordWorker) Work(ctx context.Context, job *river.Job[RecordArgs]) err
 	return w.service.Record(ctx, w.db, &job.Args, job.Attempt >= job.MaxAttempts)
 }
 
-// Record は、args の番組の、まだ送っていない話を、記録先に 1 話ずつ送る。送れた話は recorded にし、送り直しても送らない。
-// 送り直しても記録できない話 (エピソードが見つからない、トークンが使えないなど) は failed にする。
-// ほかのエラーは、River の再試行に任せる。last なら、最後の試行なので、送れなかった話を failed にする。
-// 結果は、送れた話と送れなかった話に分けて、ユーザーに通知する。
+// Record は、args の番組の、まだ送っていないエピソードを、記録先に 1 話ずつ送る。送れたエピソードは recorded にし、送り直しても送らない。
+// 送り直しても記録できないもの (エピソードが見つからない、トークンが使えないなど) は failed にする。
+// ほかのエラーは、River の再試行に任せる。last なら、最後の試行なので、送れなかったエピソードを failed にする。
+// 結果は、送れたエピソードと送れなかったエピソードに分けて、ユーザーに通知する。
 func (s *Service) Record(ctx context.Context, db Database, args *RecordArgs, last bool) error {
 	destination, err := s.destination(args.Destination)
 	if err != nil {
@@ -111,7 +111,7 @@ func (s *Service) Record(ctx context.Context, db Database, args *RecordArgs, las
 			retry = err
 		}
 	}
-	// 通知は、ジョブの期限が来ても、送れた話を通知できるよう、期限で取り消さない context で書く。
+	// 通知は、ジョブの期限が来ても、送れたエピソードを通知できるよう、期限で取り消さない context で書く。
 	if err := s.notify(context.WithoutCancel(ctx), db, args, outcome); err != nil {
 		return err
 	}
@@ -139,7 +139,7 @@ func (s *Service) untried(ctx context.Context, db sqlc.DBTX, args *RecordArgs, a
 	return untried, nil
 }
 
-// recordOutcome は、1 回のジョブで送れた話と、諦めた話。
+// recordOutcome は、1 回のジョブで送れたエピソードと、諦めたエピソード。
 type recordOutcome struct {
 	recorded []*sqlc.AnimeRecord
 	failed   []*sqlc.AnimeRecord
@@ -149,11 +149,11 @@ type recordOutcome struct {
 	reason string
 }
 
-// send は、話を 1 話ずつ送る。送り直すエラーがあれば、それを返す。
+// send は、エピソードを 1 話ずつ送る。送り直すエラーがあれば、それを返す。
 func (s *Service) send(
 	ctx context.Context, db Database, destination Destination, args *RecordArgs, rows []sqlc.AnimeRecord, last bool, outcome *recordOutcome,
 ) error {
-	// giveUp は、送る前に失敗したとき、諦めるべき失敗か最後の試行なら、どの話も記録できなかったことにする。
+	// giveUp は、送る前に失敗したとき、諦めるべき失敗か最後の試行なら、どのエピソードも記録できなかったことにする。
 	// そうでなければ、再試行に回す。最後の試行で諦めないと、記録が pending のまま残り、見直しでも救われない (#1416)。
 	giveUp := func(err error) error {
 		if !errors.Is(err, ErrPermanent) && !last {
@@ -225,7 +225,7 @@ func (s *Service) followUp(ctx context.Context, args *RecordArgs, recorded *Reco
 }
 
 // advanceWishlist は、記録先 name に話数 number を記録できたら、見たいリストの作品 workIDs の進み具合を、その話数まで進める (#1230)。
-// 次に取り込むまでの間も、見たいリストが古くならないようにする。話数のない話 (映画など) と、整数でない話数 (総集編の 12.5 話など) では
+// 次に取り込むまでの間も、見たいリストが古くならないようにする。話数のないエピソード (映画など) と、整数でない話数 (総集編の 12.5 話など) では
 // 進めない。できたらよい操作なので、失敗してもログに残すだけにし、記録は付け直さない。
 func (s *Service) advanceWishlist(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, name string, workIDs []int32, number *float64) {
 	if number == nil || *number < 0 || *number != math.Trunc(*number) || *number > math.MaxInt32 || len(workIDs) == 0 {
@@ -296,7 +296,7 @@ func failureReason(err error) string {
 	}
 }
 
-// notify は、送れた話と諦めた話を、それぞれ 1 件の通知にして、ユーザーだけに届ける。
+// notify は、送れたエピソードと諦めたエピソードを、それぞれ 1 件の通知にして、ユーザーだけに届ける。
 func (s *Service) notify(ctx context.Context, db Database, args *RecordArgs, outcome *recordOutcome) error {
 	if len(outcome.recorded) == 0 && len(outcome.failed) == 0 {
 		return nil

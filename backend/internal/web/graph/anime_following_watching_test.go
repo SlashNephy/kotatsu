@@ -68,7 +68,7 @@ func TestAnimeFollowingWatching(t *testing.T) {
 	assert.Equal(t, []string{codeConflict}, f.query(t, createAnimeFollowingWatchingRule, tid, nil))
 	require.Empty(t, admin.query(t, enableAnimeLinking, nil, nil))
 
-	// 視聴者も、自分の分は見られる。
+	// 視聴者ロールのユーザーも、自分の分は見られる。
 	require.Empty(t, viewer.query(t, animeFollowingWatchingQuery, nil, &got))
 	require.True(t, got.AnimeFollowingWatching.Enabled)
 	require.Len(t, got.AnimeFollowingWatching.Works, 1)
@@ -82,7 +82,7 @@ func TestAnimeFollowingWatching(t *testing.T) {
 	require.Len(t, work.Broadcasts, 1)
 	assert.Equal(t, "作品A #5「話」", work.Broadcasts[0].Program.Name)
 
-	// ほかのユーザーには見えず、視聴者はルールを作れない。
+	// ほかのユーザーには見えず、視聴者ロールのユーザーはルールを作れない。
 	var others animeFollowingWatchingResult
 	require.Empty(t, other.query(t, animeFollowingWatchingQuery, nil, &others))
 	assert.Empty(t, others.AnimeFollowingWatching.Works)

@@ -23,7 +23,7 @@ type AnimeLibrarySource {
 }
 
 """
-作品の次に見る話 (#1231)。
+作品の次に見るエピソード (#1231)。
 """
 type AnimeLibraryEpisode {
   "話数。分からなければ null。"
@@ -53,7 +53,7 @@ type AnimeLibraryBroadcast {
 """
 type AnimeLibraryPastBroadcast {
   startAt: Time!
-  "話数の範囲の終わり。話数のない放送 (特番など) なら null。見終えた話の放送を、放送の時期のバッジから除くのに使う。"
+  "話数の範囲の終わり。話数のない放送 (特番など) なら null。見終えたエピソードの放送を、放送の時期のバッジから除くのに使う。"
   countEnd: Float
   "再放送かどうか。"
   rerun: Boolean!
@@ -62,20 +62,20 @@ type AnimeLibraryPastBroadcast {
 }
 
 """
-作品の、録画のある話 (#1231)。
+作品の、録画のあるエピソード (#1231)。
 """
 type AnimeLibraryRecordedEpisode {
   "話数の範囲。1 話だけなら同じ値。"
   countStart: Float!
   countEnd: Float!
   subtitle: String
-  "その話の録画のうち、最も新しく録ったもの。"
+  "そのエピソードの録画のうち、最も新しく録ったもの。"
   recording: Recording!
-  "その話の録画の数。2 局で録ったときなどは 2 以上になる。"
+  "そのエピソードの録画の数。2 局で録ったときなどは 2 以上になる。"
   recordingCount: Int!
-  "その話の録画を局ごとに最も新しく録ったもの 1 件ずつにしたもの。番組表と同じサービスの並び順で並べる。"
+  "そのエピソードの録画を局ごとに最も新しく録ったもの 1 件ずつにしたもの。番組表と同じサービスの並び順で並べる。"
   recordings: [Recording!]!
-  "見終えた話数までの話かどうか。見終えた話数が分からなければ null。"
+  "見終えた話数までのエピソードかどうか。見終えた話数が分からなければ null。"
   watched: Boolean
 }
 
@@ -105,21 +105,21 @@ type AnimeLibraryWork {
   seasonYear: Int
   "放送のシーズン。分からなければ null。"
   season: AnimeSeason
-  "次に見る話。Annict が示した次の話があればそれを、なければ見終えた話数の次の話数だけを返す。分からなければ null。"
+  "次に見るエピソード。Annict が示した次のエピソードがあればそれを、なければ見終えた話数の次の話数だけを返す。分からなければ null。"
   nextEpisode: AnimeLibraryEpisode
   """
-  次の放送 (放送中を含む)。これから 1 週間の放送のうち、見終えた話数より後の話の放送で最も早いもの。なければ、最も早い放送。
+  次の放送 (放送中を含む)。これから 1 週間の放送のうち、見終えた話数より後のエピソードの放送で最も早いもの。なければ、最も早い放送。
   放送がなければ null。
   """
   nextBroadcast: AnimeLibraryBroadcast
   "これから 1 週間の放送 (放送中を含む)。放送の早い順に並べる。"
   broadcasts: [AnimeLibraryBroadcast!]!
-  "録画のある話。話数の順に並べる。"
+  "録画のあるエピソード。話数の順に並べる。"
   recordedEpisodes: [AnimeLibraryRecordedEpisode!]!
   "この 1 週間に始まった放送 (#1233)。新しい順に並べる。"
   recentBroadcasts: [AnimeLibraryPastBroadcast!]!
   """
-  この 1 週間に始まった放送の話数のうち最も大きいもの (#2630)。次の話が放送されたかを決めるのに使う。局によって放送が遅れるので、
+  この 1 週間に始まった放送の話数のうち最も大きいもの (#2630)。次のエピソードが放送されたかを決めるのに使う。局によって放送が遅れるので、
   最も新しい放送ではなく、すべての放送から求める。話数のある放送がなければ null。
   """
   recentMaxEpisode: Float
@@ -138,6 +138,6 @@ type AnimeLibrary {
 }
 
 extend type Query {
-  "ログイン中のユーザーの見たいリストの作品を、次の話と次の放送と録画と並べて返す (#1231)。ほかのユーザーの見たいリストは見えない。視聴者も使える。"
+  "ログイン中のユーザーの見たいリストの作品を、次のエピソードと次の放送と録画と並べて返す (#1231)。ほかのユーザーの見たいリストは見えない。視聴者ロールのユーザーも使える。"
   animeLibrary: AnimeLibrary!
 }

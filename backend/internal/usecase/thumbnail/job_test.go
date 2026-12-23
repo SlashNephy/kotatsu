@@ -36,7 +36,7 @@ const (
 	serviceID = 3273601024
 	// segmentName は、テストの録画の最初のセグメントの、プール内の相対パス。
 	segmentName = "録画.m2ts"
-	// indexName は、生成物のディレクトリの、インデックスのファイルの名前。
+	// indexName は、生成ファイルのディレクトリの、インデックスのファイルの名前。
 	indexName = "index"
 	// kindSegment は、recording_files の、セグメントの種類。
 	kindSegment = "segment"
@@ -144,7 +144,7 @@ func fake() (thumbnail.Extractor, error) {
 	return &fakeExtractor{broken: nil}, nil
 }
 
-// TestGenerateWorker は、録画の最初のセグメントの生成物のディレクトリに、代表画像とプレビュー画像を置き、
+// TestGenerateWorker は、録画の最初のセグメントの生成ファイルのディレクトリに、代表画像とプレビュー画像を置き、
 // DB には記録しないことを確認する (設計書 5.6、6.1)。作り直しても、ファイルは増えない。
 func TestGenerateWorker(t *testing.T) {
 	t.Parallel()
@@ -152,7 +152,7 @@ func TestGenerateWorker(t *testing.T) {
 	tests := []struct {
 		name    string
 		preview bool
-		// wantFiles は、生成物のディレクトリにできるファイル。
+		// wantFiles は、生成ファイルのディレクトリにできるファイル。
 		wantFiles []string
 	}{
 		{name: "プレビュー画像も作る", preview: true, wantFiles: []string{indexName, "preview.jpg", "preview.json", "thumbnail.jpg"}},
@@ -193,8 +193,8 @@ func TestGenerateWorker(t *testing.T) {
 	}
 }
 
-// TestGenerateWorkerPairsIndexesByPath は、始まりが同じセグメントが 2 つあっても、それぞれのファイルの ID の生成物のディレクトリのインデックスを使うことを確認する。
-// EPGStation から取り込んだ録画では、どのファイルも番組の始まりを始まりとして記録する。
+// TestGenerateWorkerPairsIndexesByPath は、始まりが同じセグメントが 2 つあっても、それぞれのファイルの ID の生成ファイルのディレクトリのインデックスを使うことを確認する。
+// EPGStation からインポートした録画では、どのファイルも番組の始まりを始まりとして記録する。
 func TestGenerateWorkerPairsIndexesByPath(t *testing.T) {
 	t.Parallel()
 

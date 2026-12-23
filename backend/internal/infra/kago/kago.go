@@ -111,8 +111,8 @@ func (s *Store) WithTotalSpace(totalSpace TotalSpaceFunc) *Store {
 	return &Store{mounts: s.mounts, order: s.order, freeSpace: s.freeSpace, totalSpace: totalSpace, dataDir: s.dataDir, timeshiftDir: s.timeshiftDir}
 }
 
-// WithDataDir は、セグメントの生成物を、dir の中の「セグメントのファイルの ID/」に置く Store を返す (設計書 5.6)。
-// dir が空なら、s をそのまま返す。そのときは、生成物を作れない。
+// WithDataDir は、セグメントの生成ファイルを、dir の中の「セグメントのファイルの ID/」に置く Store を返す (設計書 5.6)。
+// dir が空なら、s をそのまま返す。そのときは、生成ファイルを作れない。
 func (s *Store) WithDataDir(dir string) *Store {
 	if dir == "" {
 		return s
@@ -141,7 +141,7 @@ func (s *Store) HasTimeshiftDir() bool {
 	return s.timeshiftDir != ""
 }
 
-// SegmentDir は、セグメントのファイル fileID (recording_files.id) の生成物のディレクトリの場所を返す。
+// SegmentDir は、セグメントのファイル fileID (recording_files.id) の生成ファイルのディレクトリの場所を返す。
 func SegmentDir(fileID uuid.UUID) *Location {
 	return &Location{PoolID: DataPoolID, Path: fileID.String()}
 }
@@ -157,7 +157,7 @@ func IndexLocation(fileID uuid.UUID) *Location {
 }
 
 // CapturesDir は、データディレクトリの、キャプチャの画像を置くディレクトリ (設計書 5.6、7.5)。
-// 中に「ユーザーの ID/キャプチャの ID.png」の形で置く。セグメントのファイルの ID の名前ではないので、生成物のディレクトリとはみなさない。
+// 中に「ユーザーの ID/キャプチャの ID.png」の形で置く。セグメントのファイルの ID の名前ではないので、生成ファイルのディレクトリとはみなさない。
 const CapturesDir = "captures"
 
 // LibraryIndexDir は、データディレクトリの、ライブラリのファイル (録画として登録していない TS) のインデックスを置くディレクトリ (設計書 5.6、5.8)。
@@ -329,10 +329,10 @@ func (s *Store) Select(pools []*Pool, estimated uint64) (*Pool, error) {
 	return nil, errors.Join(append([]error{fmt.Errorf("%w: estimated %d bytes", ErrNoPoolFits, estimated)}, errs...)...)
 }
 
-// IndexFileName は、生成物のディレクトリに置く、セグメントのインデックスのファイルの名前 (設計書 5.6)。
+// IndexFileName は、生成ファイルのディレクトリに置く、セグメントのインデックスのファイルの名前 (設計書 5.6)。
 const IndexFileName = "index"
 
-// CreateSegmentDir は、セグメントのファイル fileID の生成物 (インデックスやサムネイル) を置くディレクトリを作り、その場所を返す。
+// CreateSegmentDir は、セグメントのファイル fileID の生成ファイル (インデックスやサムネイル) を置くディレクトリを作り、その場所を返す。
 // すでにあれば、そのまま使う。
 func (s *Store) CreateSegmentDir(fileID uuid.UUID) (*Location, error) {
 	target := SegmentDir(fileID)
@@ -346,7 +346,7 @@ func (s *Store) CreateSegmentDir(fileID uuid.UUID) (*Location, error) {
 	}
 	defer root.Close()
 	if err := root.MkdirAll(target.Path, 0o755); err != nil {
-		// 同じ名前のディレクトリでないものがあれば、生成物を置けない。
+		// 同じ名前のディレクトリでないものがあれば、生成ファイルを置けない。
 		if info, statErr := root.Lstat(target.Path); statErr == nil && !info.IsDir() {
 			return nil, fmt.Errorf("%w: %q exists and is not a directory", ErrInvalidPath, target.Path)
 		}
@@ -400,14 +400,14 @@ func (s *Store) PoolTotalSpace(poolID string) (uint64, error) {
 	return total, nil
 }
 
-// Remove は、プールの録画ファイル rel と、そのファイル fileID (recording_files.id) の生成物のディレクトリを消す。
-// どちらもなければ、何もしない。fileID が uuid.Nil() なら、生成物のディレクトリは消さない。
+// Remove は、プールの録画ファイル rel と、そのファイル fileID (recording_files.id) の生成ファイルのディレクトリを消す。
+// どちらもなければ、何もしない。fileID が uuid.Nil() なら、生成ファイルのディレクトリは消さない。
 // プールの中に限って消すので、シンボリックリンクをたどってプールの外を消すことはない (#2721)。
 func (s *Store) Remove(poolID, rel string, fileID uuid.UUID) error {
 	root, err := s.openPool(poolID, rel)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		// プールのディレクトリがなければ、消すファイルもない。生成物のディレクトリは消す。
+		// プールのディレクトリがなければ、消すファイルもない。生成ファイルのディレクトリは消す。
 		root = nil
 	case err != nil:
 		return err
@@ -423,7 +423,7 @@ func (s *Store) Remove(poolID, rel string, fileID uuid.UUID) error {
 		}
 	}
 	// ファイル名のテンプレートで掘ったディレクトリが空になれば、プールの直下まで遡って消す。
-	// 消せなければ (空でないか、ほかの理由で)、そこで止める。録画のファイルは消せているので、エラーにはしない。
+	// 消せなければ (空でないか、ほかの理由で)、そこで止める。録画ファイルは消せているので、エラーにはしない。
 	if root != nil {
 		removeEmptyParents(root, rel)
 	}
@@ -550,8 +550,8 @@ func removeEmptyParents(root *os.Root, rel string) {
 	}
 }
 
-// removeSegmentDir は、生成物のディレクトリ dir (プール内の相対パス) と、その中のファイルを消す。
-// 中にディレクトリがあれば、生成物のディレクトリではない (ほかの録画を置いたディレクトリと重なった) とみなし、内容ごとは消さない。
+// removeSegmentDir は、生成ファイルのディレクトリ dir (プール内の相対パス) と、その中のファイルを消す。
+// 中にディレクトリがあれば、生成ファイルのディレクトリではない (ほかの録画を置いたディレクトリと重なった) とみなし、内容ごとは消さない。
 // プールの中に限って消すので、シンボリックリンクをたどってプールの外を消すことはない (リンクそのものは消す)。
 func (s *Store) removeSegmentDir(poolID, dir string) error {
 	mount, ok := s.mounts[poolID]

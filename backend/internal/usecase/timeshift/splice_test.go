@@ -147,7 +147,7 @@ func assertLiveTimeline(t *testing.T, data []byte) {
 	}
 }
 
-// TestTimeshiftRecorderSplicesWhenPriorityChanges は、neko が割り振りの優先度を変えたら、新しい優先度でストリームをもう 1 つ開き、
+// TestTimeshiftRecorderSplicesWhenPriorityChanges は、neko が担当の優先度を変えたら、新しい優先度でストリームをもう 1 つ開き、
 // バッファに穴を開けずにつなぎ替えることを確認する (設計書 5.7、#2664)。チャンクを閉じず、前のストリームは閉じる。
 func TestTimeshiftRecorderSplicesWhenPriorityChanges(t *testing.T) {
 	t.Parallel()
@@ -314,7 +314,7 @@ func TestTimeshiftRecorderSharesStreamWithRecording(t *testing.T) {
 	broadcastUntil(func() bool { return tuner.stream(0).closed.Load() }, "the stream with the timeshift priority was not closed")
 
 	e.setPriority(t, timeshift.WatchPriority)
-	// 優先度の変更は、割り振りを DB から読み直してから伝わる。伝わる前に録画が去ると、上流は前の優先度で開き直す。
+	// 優先度の変更は、担当の行を DB から読み直してから伝わる。伝わる前に録画が去ると、上流は前の優先度で開き直す。
 	broadcastUntil(func() bool {
 		applied := observer.applied.Load()
 
@@ -405,7 +405,7 @@ func (c *inPlaceClient) changed() []string {
 	return append([]string{}, c.changes...)
 }
 
-// TestTimeshiftRecorderChangesPriorityInPlace は、チューナーサーバーが開いているストリームの優先度を変えられれば、neko が割り振りの
+// TestTimeshiftRecorderChangesPriorityInPlace は、チューナーサーバーが開いているストリームの優先度を変えられれば、neko が担当の
 // 優先度を変えたときに、ストリームを開き直さずに、その優先度を変えることを確認する (設計書 5.7、#2753)。チャンクを閉じず、録った TS は
 // 途切れも重なりもない。
 func TestTimeshiftRecorderChangesPriorityInPlace(t *testing.T) {

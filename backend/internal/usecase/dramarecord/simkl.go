@@ -27,7 +27,7 @@ const (
 	simklAPIURL = "https://api.simkl.com"
 	// simklAppName は、Simkl がすべての問い合わせに求める app-name。
 	simklAppName = "kotatsu"
-	// simklScope は、求める権限。見た話を記録するので、書き込みの権限 (media:write) が要る。
+	// simklScope は、求める権限。見たエピソードを記録するので、書き込みの権限 (media:write) が要る。
 	simklScope = "media:read media:write"
 	// simklWriteScope は、書き込みの権限。トークンの応答の scope に、これがあることを確認する。
 	simklWriteScope = "media:write"
@@ -35,7 +35,7 @@ const (
 	paramClientID = "client_id"
 )
 
-// Simkl は、Simkl への記録先 (#1649)。Simkl の AUTH V2 (OAuth 2.0 と PKCE) で連携し、見た話は /sync/history に送る。
+// Simkl は、Simkl への記録先 (#1649)。Simkl の AUTH V2 (OAuth 2.0 と PKCE) で連携し、見たエピソードは /sync/history に送る。
 type Simkl struct {
 	client *http.Client
 	clock  clock.Clock
@@ -138,7 +138,7 @@ func (s *Simkl) Revoke(ctx context.Context, app *App, token string) error {
 	return nil
 }
 
-// historyEpisode と historySeason は、/sync/history に送る話とシーズン。
+// historyEpisode と historySeason は、/sync/history に送るエピソードとシーズン。
 type historyEpisode struct {
 	Number    int32  `json:"number"`
 	WatchedAt string `json:"watched_at"`
@@ -208,7 +208,7 @@ func (s *Simkl) RecordEpisodes(ctx context.Context, app *App, accessToken string
 			recorded.NotFound = append(recorded.NotFound, EpisodeKey{Season: *missing.Season, Number: *number})
 		}
 	}
-	// 話が見つからなかったと示したのに、どの話かを読めなければ、送ったすべての話を見つからなかったものとする。
+	// エピソードが見つからなかったと示したのに、どのエピソードかを読めなければ、送ったすべてのエピソードを見つからなかったものとする。
 	if len(decoded.NotFound.Episodes) > 0 && len(recorded.NotFound) == 0 {
 		for _, episode := range episodes {
 			recorded.NotFound = append(recorded.NotFound, EpisodeKey{Season: episode.Season, Number: episode.Number})

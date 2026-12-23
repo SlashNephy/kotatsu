@@ -17,7 +17,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/query"
 )
 
-// kindOther は、EPGStation から取り込んだ TS 以外のファイルと、録画を終えた後に変換した MP4 (#1253) の種類 (設計書 6.3)。
+// kindOther は、EPGStation からインポートした TS 以外のファイルと、録画を終えた後に変換した MP4 (#1253) の種類 (設計書 6.3)。
 const kindOther = "other"
 
 // videoContentTypeOf は、拡張子 ext の動画の種類を返す。動画でなければ false を返す。
@@ -44,7 +44,7 @@ func OtherFileURL(recordingID, fileID uuid.UUID) string {
 	return "/internal/streams/recordings/" + recordingID.String() + "/files/" + fileID.String()
 }
 
-// OtherFileHandler は、EPGStation から取り込んだ、エンコード済みの MP4 のような TS 以外のファイルを、そのまま流す
+// OtherFileHandler は、EPGStation からインポートした、エンコード済みの MP4 のような TS 以外のファイルを、そのまま流す
 // (GET /internal/streams/recordings/{id}/files/{file}、設計書 6.3)。ブラウザがそのコーデックに対応していれば、そのまま再生できる。
 // ファイルは、このインスタンスにマウントしたプールから読む。
 type OtherFileHandler struct {

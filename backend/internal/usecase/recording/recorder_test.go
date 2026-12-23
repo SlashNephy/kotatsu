@@ -234,7 +234,7 @@ func (f *fixture) files(t *testing.T, reservationID uuid.UUID) []recordedFile {
 	return files
 }
 
-// session は、Recorder の Session を、割り振りを取ったものとして、別の goroutine で動かす。
+// session は、Recorder の Session を、担当を取ったものとして、別の goroutine で動かす。
 func (f *fixture) session(t *testing.T, recorder *recording.Recorder, reservationID uuid.UUID) (context.CancelCauseFunc, <-chan error) {
 	t.Helper()
 
@@ -243,7 +243,7 @@ func (f *fixture) session(t *testing.T, recorder *recording.Recorder, reservatio
 	})
 }
 
-// sessionWith は、Recorder の Session を、割り振り assignment を取ったものとして、別の goroutine で動かす。
+// sessionWith は、Recorder の Session を、担当 assignment を取ったものとして、別の goroutine で動かす。
 func (f *fixture) sessionWith(t *testing.T, recorder *recording.Recorder, assignment *recording.Assignment) (context.CancelCauseFunc, <-chan error) {
 	t.Helper()
 
@@ -476,7 +476,7 @@ func TestRecorderStartsWhileDatabaseIsUnreachable(t *testing.T) {
 	db := databasetest.NewSwitch(t, f.pool)
 	recorder, dir := f.newRecorderOn(t, db.Pool, f.tuner, nil, nil, slog.New(slog.DiscardHandler))
 	_, done := f.session(t, recorder, reservationID)
-	// 割り振りを取った mikan は、予約を一度読んでから、開始まで待つ。
+	// 担当を取った mikan は、予約を一度読んでから、開始まで待つ。
 	waitForQueries(t, db)
 	db.Down()
 	f.clock.Advance(plannedStart().Sub(f.clock.Now()))
@@ -587,9 +587,9 @@ func waitForQueries(t *testing.T, db *databasetest.Switch) {
 	}, waitTimeout, 10*time.Millisecond)
 }
 
-// TestRecorderFinishesRecordingLeftAfterPlannedEnd は、予定の終わりの後に割り振りを取った mikan が、前の mikan が録り終えたまま
+// TestRecorderFinishesRecordingLeftAfterPlannedEnd は、予定の終わりの後に担当を取った mikan が、前の mikan が録り終えたまま
 // 録画中で残した録画を、予定の終わりで完了にすることを確認する (#1073)。DB が予定の終わりをまたいで止まり、戻った直後に
-// ほかの mikan が割り振りを取ると、前の mikan は録画を完了にできない。
+// ほかの mikan が担当を取ると、前の mikan は録画を完了にできない。
 func TestRecorderFinishesRecordingLeftAfterPlannedEnd(t *testing.T) {
 	t.Parallel()
 
@@ -619,7 +619,7 @@ func TestRecorderFinishesRecordingLeftAfterPlannedEnd(t *testing.T) {
 }
 
 // TestRecorderClosesSegmentLeftOpenJustBeforePlannedEnd は、予定の終わりの間際まで書いて落ちた mikan の録画を、予定の終わりの後に
-// 割り振りを取った mikan が終えるとき、書きかけのセグメントを閉じることを確認する (#2719)。閉じなければ、セグメントは書いている途中の
+// 担当を取った mikan が終えるとき、書きかけのセグメントを閉じることを確認する (#2719)。閉じなければ、セグメントは書いている途中の
 // まま残り、録れなかった終わりの部分を途切れた区間にしない。
 func TestRecorderClosesSegmentLeftOpenJustBeforePlannedEnd(t *testing.T) {
 	t.Parallel()
@@ -769,7 +769,7 @@ func TestRecorderSkipsDisabledReservations(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// cancel は、録画を始める前に予約を取り消す。
+		// cancel は、録画を始める前に予約を無効にするか消す。
 		cancel func(t *testing.T, f *fixture, reservationID uuid.UUID)
 	}{
 		{name: "無効にする", cancel: func(t *testing.T, f *fixture, reservationID uuid.UUID) {
@@ -1116,7 +1116,7 @@ func TestRecorderDecidesStateFromWholeRecording(t *testing.T) {
 	require.NoError(t, err)
 	tests := []struct {
 		name string
-		// earlierDrops は、引き継ぐ前のセグメントで数えたドロップ。earlierJudgedDrops は、そのうち判定に数えるもの。
+		// earlierDrops は、引き継ぐ前のセグメントで数えたドロップ。earlierJudgedDrops は、そのうち判定対象のもの。
 		earlierDrops       int64
 		earlierJudgedDrops int64
 		// maxDrops は、全体の設定の、録画済みとみなすドロップの上限。nil なら設定の行を作らず、既定値 (0 件) に従う。
@@ -1126,10 +1126,10 @@ func TestRecorderDecidesStateFromWholeRecording(t *testing.T) {
 	}{
 		{name: "どのセグメントにもドロップがない", earlierDrops: 0, earlierJudgedDrops: 0, maxDrops: nil, want: domain.RecordingStateCompleted, wantHistory: true},
 		// 既定では、映像か音声に 1 件でもドロップがあれば、録画履歴に記録しない (付録 A)。
-		{name: "既定の上限で、判定に数えるドロップが 1 件", earlierDrops: 1, earlierJudgedDrops: 1, maxDrops: nil, want: domain.RecordingStateCompletedWithErrors, wantHistory: false},
+		{name: "既定の上限で、判定対象のドロップが 1 件", earlierDrops: 1, earlierJudgedDrops: 1, maxDrops: nil, want: domain.RecordingStateCompletedWithErrors, wantHistory: false},
 		{name: "設定した上限ちょうど", earlierDrops: 4, earlierJudgedDrops: 4, maxDrops: new(4), want: domain.RecordingStateCompletedWithErrors, wantHistory: true},
 		{name: "設定した上限を超える", earlierDrops: 5, earlierJudgedDrops: 5, maxDrops: new(4), want: domain.RecordingStateCompletedWithErrors, wantHistory: false},
-		// 映像と音声のほかの PID のドロップは、判定に数えない (設計書 5.5)。
+		// 映像と音声のほかの PID のドロップは、判定対象にしない (設計書 5.5)。
 		{name: "前のセグメントのドロップが映像と音声のほかの PID だけ", earlierDrops: 6, earlierJudgedDrops: 0, maxDrops: nil, want: domain.RecordingStateCompleted, wantHistory: true},
 	}
 	for _, tt := range tests {
@@ -1505,7 +1505,7 @@ func (r *tickingReader) Close() error {
 }
 
 // TestRecorderReconnects は、予定の終わりの前にストリームが切れたら、開き直して新しいセグメントに書き、
-// 途切れた区間を記録して、録画を一部のみにすることを確認する (設計書 5.2、5.5)。
+// 途切れた区間を記録して、録画を途切れありにすることを確認する (設計書 5.2、5.5)。
 // 分かれたセグメントの名前は、つなぐなら、つないだファイルへの置き換えのジョブが確定させるので、.part を付けたまま残し、
 // つながないなら、録画を終えるときに確定させる (#2449)。
 func TestRecorderReconnects(t *testing.T) {
@@ -1865,7 +1865,7 @@ func TestRecorderRecordsGapOnResume(t *testing.T) {
 
 	got, _ := f.recording(t, reservationID)
 	assert.Equal(t, string(domain.RecordingStatePartial), got.state)
-	// 続きを録るときは、録画の開始を通知し直さない。一部のみの録画は、録画履歴に記録しない。
+	// 続きを録るときは、録画の開始を通知し直さない。途切れありの録画は、録画履歴に記録しない。
 	events := f.events(t)
 	kinds := make([]string, 0, len(events))
 	for _, e := range events {
@@ -1909,9 +1909,9 @@ func TestRecorderIgnoresEmptyEarlierSegments(t *testing.T) {
 	assert.Equal(t, recorded{state: string(domain.RecordingStateFailed), failureReason: new(string(domain.RecordingFailureReasonTunerServerUnreachable)), drops: 0}, got)
 }
 
-// TestRecorderCopiesEpisodeToHistory は、録り終えた録画の録画履歴に、回を読むための概要と、番組のシリーズの記述子の話数と、
+// TestRecorderCopiesEpisodeToHistory は、録り終えた録画の録画履歴に、エピソードを読むための概要と、番組のシリーズの記述子の話数と、
 // 番組名から読んだシリーズ名をコピーすることを確認する (#1498、#1499)。
-// 録画を消しても、同じ回を録ったことを、番組名だけでなく概要と話数から見分けられるようにするためである。
+// 録画を消しても、同じエピソードを録ったことを、番組名だけでなく概要と話数から見分けられるようにするためである。
 func TestRecorderCopiesEpisodeToHistory(t *testing.T) {
 	t.Parallel()
 
@@ -1941,7 +1941,7 @@ func TestRecorderCopiesEpisodeToHistory(t *testing.T) {
 	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT name, series, description, series_episode, imported FROM recording_history").
 		Scan(&name, &series, &description, &seriesEpisode, &imported))
 	assert.Equal(t, wantDescription, description)
-	// 前の回を録らない (#1499) ときにシリーズ名で引けるよう、番組名から読んだシリーズ名も書く。
+	// 前のエピソードを録らない (#1499) ときにシリーズ名で検索できるよう、番組名から読んだシリーズ名も書く。
 	assert.Equal(t, new(episode.SeriesOf(name)), series)
 	assert.NotEmpty(t, *series)
 	assert.Equal(t, new(int32(7)), seriesEpisode)
@@ -2041,7 +2041,7 @@ func TestRecorderEmitsEvents(t *testing.T) {
 			case string(domain.RecordingStateFailed):
 				assert.Equal(t, string(domain.RecordingFailureReasonTunerServerUnreachable), last["reason"])
 			default:
-				// Webhook で録画のファイルを示せるよう、完了の通知にはセグメントのプール内のパスを載せる。
+				// Webhook で録画ファイルを示せるよう、完了の通知にはセグメントのプール内のパスを載せる。
 				files, ok := last["files"].([]any)
 				require.True(t, ok)
 				require.Len(t, files, 1)
@@ -2525,7 +2525,7 @@ func TestRecorderHandoverEdgeCases(t *testing.T) {
 	}
 }
 
-// TestRecorderLeavesFinishingToCurrentGeneration は、ほかの mikan が割り振りを取った後に予定の終わりが来ても、
+// TestRecorderLeavesFinishingToCurrentGeneration は、ほかの mikan が担当を取った後に予定の終わりが来ても、
 // 古い世代の mikan は録画を終えず、今の世代の mikan に任せることを確認する。
 func TestRecorderLeavesFinishingToCurrentGeneration(t *testing.T) {
 	t.Parallel()
@@ -2601,7 +2601,7 @@ func (s cutThenFail) OpenServiceStream(ctx context.Context, serviceID int64, opt
 }
 
 // TestRecorderWaitsThroughDatabaseErrors は、録画を始めるのを待つ間に、予約を一時的に読めなくても、録画を諦めないことを確認する (#516)。
-// 諦めると、割り振りが終わったことになり、録画されない。
+// 諦めると、担当が終わったことになり、録画されない。
 func TestRecorderWaitsThroughDatabaseErrors(t *testing.T) {
 	t.Parallel()
 
@@ -2630,7 +2630,7 @@ func TestRecorderWaitsThroughDatabaseErrors(t *testing.T) {
 }
 
 // TestRecorderRecordsLateStartAsGap は、録画を始めるのが予定の開始より 30 秒を超えて遅れたら、冒頭の欠けを途切れた区間にし、
-// 一部のみ (partial) にすることを確認する (#517)。完了にすると録画履歴に載り、重複の回避で再放送も録らなくなる。
+// 途切れあり (partial) にすることを確認する (#517)。完了にすると録画履歴に載り、重複の回避で再放送も録らなくなる。
 func TestRecorderRecordsLateStartAsGap(t *testing.T) {
 	t.Parallel()
 
@@ -2638,7 +2638,7 @@ func TestRecorderRecordsLateStartAsGap(t *testing.T) {
 	require.NoError(t, err)
 	tests := []struct {
 		name string
-		// late は、予定の開始から、mikan が割り振りを取るまでの遅れ。
+		// late は、予定の開始から、mikan が担当を取るまでの遅れ。
 		late      time.Duration
 		wantState domain.RecordingState
 		wantGaps  int
@@ -2778,7 +2778,7 @@ func TestRecorderRetriesSegmentOnResume(t *testing.T) {
 }
 
 // TestRecorderReleasesWhenUnableToRecord は、録画できない理由がこの mikan にあり、ほかに mikan が動いていれば、
-// 録画を失敗にせず、ErrRecorderUnavailable を返して割り振りを手放させることを確認する (#524)。
+// 録画を失敗にせず、ErrRecorderUnavailable を返して担当を手放させることを確認する (#524)。
 // 理由は、ほかの mikan も録れなかったときのために、録画の行に残す。ほかに mikan がいなければ、今までどおり自分で扱う。
 func TestRecorderReleasesWhenUnableToRecord(t *testing.T) {
 	t.Parallel()

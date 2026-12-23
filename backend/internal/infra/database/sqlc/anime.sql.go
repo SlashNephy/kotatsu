@@ -49,7 +49,7 @@ type CopyProgramAnimeEpisodesToRecordingParams struct {
 	StartAt     time.Time
 }
 
-// 番組 (サービスと開始時刻の組) に結びついた話を、録画にコピーする。呼ぶ前に、録画の照合した記録を書き、前にコピーした話を消す。
+// 番組 (サービスと開始時刻の組) に結びついたエピソードを、録画にコピーする。呼ぶ前に、録画の照合した記録を書き、前にコピーしたエピソードを消す。
 func (q *Queries) CopyProgramAnimeEpisodesToRecording(ctx context.Context, arg CopyProgramAnimeEpisodesToRecordingParams) (int64, error) {
 	result, err := q.db.Exec(ctx, copyProgramAnimeEpisodesToRecording, arg.RecordingID, arg.ServiceID, arg.StartAt)
 	if err != nil {
@@ -589,7 +589,7 @@ type LinkProgramTitleEpisodeParams struct {
 	Position    int16
 }
 
-// 番組名の解析で結びつけた話に、TID と、ずらした話数を付ける。照合し直しと同時に書き換えないよう、TID がまだないときだけ書く。
+// 番組名の解析で結びつけたエピソードに、TID と、ずらした話数を付ける。照合し直しと同時に書き換えないよう、TID がまだないときだけ書く。
 func (q *Queries) LinkProgramTitleEpisode(ctx context.Context, arg LinkProgramTitleEpisodeParams) (int64, error) {
 	result, err := q.db.Exec(ctx, linkProgramTitleEpisode,
 		arg.SyobocalTid,
@@ -881,8 +881,8 @@ type ListAnimeTitleAliasSourcesRow struct {
 	SeriesEpisode *int32
 }
 
-// 作品名の対応 (anime_title_aliases) を作るための、しょぼいカレンダーで 1 つの話だけに結びついた、番組表と過去の番組の番組を返す。
-// 2 話連続のような複数の話に結びついた番組は、番組名の話数と、どの話が対応するかを決められないので除く。
+// 作品名の対応 (anime_title_aliases) を作るための、しょぼいカレンダーで 1 つのエピソードだけに結びついた、番組表と過去の番組の番組を返す。
+// 2 話連続のような複数のエピソードに結びついた番組は、番組名の話数と、どのエピソードが対応するかを決められないので除く。
 // しょぼいカレンダーの登録は放送の直前まで変わる (延期、話数の訂正) ので、結びつきを確定させた番組だけを使う。
 func (q *Queries) ListAnimeTitleAliasSources(ctx context.Context) ([]ListAnimeTitleAliasSourcesRow, error) {
 	rows, err := q.db.Query(ctx, listAnimeTitleAliasSources)
@@ -1090,7 +1090,7 @@ type ListOtherAnimeBroadcastsRow struct {
 	JikkyoChannelID int32
 }
 
-// 同じ話の、放送が終わった放送を、実況のチャンネルがあるものだけ、古い順に返す (#1361)。
+// 同じエピソードの、放送が終わった放送を、実況のチャンネルがあるものだけ、古い順に返す (#1361)。
 func (q *Queries) ListOtherAnimeBroadcasts(ctx context.Context, arg ListOtherAnimeBroadcastsParams) ([]ListOtherAnimeBroadcastsRow, error) {
 	rows, err := q.db.Query(ctx, listOtherAnimeBroadcasts, arg.Tid, arg.EpisodeCount, arg.Now)
 	if err != nil {
@@ -1128,7 +1128,7 @@ type ListProgramAnimeEpisodesParams struct {
 	StartAts   []time.Time
 }
 
-// 番組 (サービスと開始時刻の組) に結びついた話を、番組ごとに並びの順で返す。
+// 番組 (サービスと開始時刻の組) に結びついたエピソードを、番組ごとに並びの順で返す。
 func (q *Queries) ListProgramAnimeEpisodes(ctx context.Context, arg ListProgramAnimeEpisodesParams) ([]ProgramAnimeEpisode, error) {
 	rows, err := q.db.Query(ctx, listProgramAnimeEpisodes, arg.ServiceIds, arg.StartAts)
 	if err != nil {
@@ -1173,7 +1173,7 @@ type ListProgramRecordingIDsParams struct {
 	StartAt   time.Time
 }
 
-// 番組 (サービスと開始時刻の組) を録った録画を返す。EPGStation から取り込んだ録画は、自分で照合するので除く。
+// 番組 (サービスと開始時刻の組) を録った録画を返す。EPGStation からインポートした録画は、自分で照合するので除く。
 // 時刻予約の録画 (event_id が NULL) は、番組と対応しないので除く。
 func (q *Queries) ListProgramRecordingIDs(ctx context.Context, arg ListProgramRecordingIDsParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listProgramRecordingIDs, arg.ServiceID, arg.StartAt)
@@ -1242,7 +1242,7 @@ type ListRecordingEpisodesForBroadcastsRow struct {
 	CountEnd    *float64
 }
 
-// 録画に結びついた話 (#1361)。TID と話数のない話も返す。呼ぶ側で、1 話だけの録画に絞る。
+// 録画に結びついたエピソード (#1361)。TID と話数のないエピソードも返す。呼ぶ側で、1 話だけの録画に絞る。
 func (q *Queries) ListRecordingEpisodesForBroadcasts(ctx context.Context, recordingID uuid.UUID) ([]ListRecordingEpisodesForBroadcastsRow, error) {
 	rows, err := q.db.Query(ctx, listRecordingEpisodesForBroadcasts, recordingID)
 	if err != nil {
@@ -1328,9 +1328,9 @@ type ListRecordingsToMatchRow struct {
 	Name      string
 }
 
-// まだ照合していない録画を、古い順に max_count 件返す。EPGStation から取り込んだ録画と、番組を録った Kotatsu の録画が対象 (#1658)。
+// まだ照合していない録画を、古い順に max_count 件返す。EPGStation からインポートした録画と、番組を録った Kotatsu の録画が対象 (#1658)。
 // Kotatsu の録画のうち、時刻予約の録画 (event_id が NULL) は、番組と対応しないので返さない。
-// 取り込んだ録画はジャンルを持たないことがあるので、ジャンルのない録画も返す。アニメと特撮でないジャンルを持つ録画は返さない。
+// インポートした録画はジャンルを持たないことがあるので、ジャンルのない録画も返す。アニメと特撮でないジャンルを持つ録画は返さない。
 func (q *Queries) ListRecordingsToMatch(ctx context.Context, maxCount int32) ([]ListRecordingsToMatchRow, error) {
 	rows, err := q.db.Query(ctx, listRecordingsToMatch, maxCount)
 	if err != nil {
@@ -1558,7 +1558,7 @@ type ListUnlinkedProgramTitleEpisodesRow struct {
 	Name       string
 }
 
-// 番組名の解析で結びつけ、TID の付かなかった、番組表と過去の番組の番組の話を返す。
+// 番組名の解析で結びつけ、TID の付かなかった、番組表と過去の番組の番組のエピソードを返す。
 func (q *Queries) ListUnlinkedProgramTitleEpisodes(ctx context.Context) ([]ListUnlinkedProgramTitleEpisodesRow, error) {
 	rows, err := q.db.Query(ctx, listUnlinkedProgramTitleEpisodes)
 	if err != nil {
@@ -1602,7 +1602,7 @@ type ListUnlinkedRecordingTitleEpisodesRow struct {
 	Name        string
 }
 
-// 番組名の解析で結びつけ、TID の付かなかった、録画の話を返す。
+// 番組名の解析で結びつけ、TID の付かなかった、録画のエピソードを返す。
 func (q *Queries) ListUnlinkedRecordingTitleEpisodes(ctx context.Context) ([]ListUnlinkedRecordingTitleEpisodesRow, error) {
 	rows, err := q.db.Query(ctx, listUnlinkedRecordingTitleEpisodes)
 	if err != nil {

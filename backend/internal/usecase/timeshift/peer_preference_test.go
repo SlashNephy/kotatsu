@@ -27,21 +27,21 @@ func (e *env) plannedStart(t *testing.T) (uuid.UUID, time.Time) {
 	return reservationID, start
 }
 
-// TestLeasesPreferPeerOfSameService は、まだ誰も取っていない割り振りを、同じサービスの録画かタイムシフトを録っている生きている
+// TestLeasesPreferPeerOfSameService は、まだ誰も取っていない担当を、同じサービスの録画かタイムシフトを録っている生きている
 // ほかの mikan に、PeerPreferenceWait の間だけ任せることを確認する (設計書 5.7、#2664)。同じ mikan が 1 本のストリームを分け合うためである。
-// 引き継ぎ待ちのタイムシフトの割り振りも同じく任せる。引き継ぎ待ちの録画の割り振りは、任せずに取る。
+// 引き継ぎ待ちのタイムシフトの担当も同じく任せる。引き継ぎ待ちの録画の担当は、任せずに取る。
 func TestLeasesPreferPeerOfSameService(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		// timeshiftFirst が真なら、peer がタイムシフトを先に録っていて、録画の割り振りを取る。偽なら、録画を先に録っていて、タイムシフトを取る。
+		// timeshiftFirst が真なら、peer がタイムシフトを先に録っていて、録画の担当を取る。偽なら、録画を先に録っていて、タイムシフトを取る。
 		timeshiftFirst bool
-		// elapsed は、割り振りを書いてから、ほかの mikan が取りに行くまでの時間。
+		// elapsed は、担当の行を書いてから、ほかの mikan が取りに行くまでの時間。
 		elapsed time.Duration
 		// peerExpired は、peer のリースが切れていること。落ちた mikan には任せない。
 		peerExpired bool
-		// startsIn は、録画の割り振りを取りに行く時刻から、予定の開始までの時間。
+		// startsIn は、録画の担当を取りに行く時刻から、予定の開始までの時間。
 		startsIn time.Duration
 		// wantOther は、ほかの mikan が取れること。
 		wantOther bool
@@ -81,7 +81,7 @@ func TestLeasesPreferPeerOfSameService(t *testing.T) {
 					ID: id.New(), ServiceID: grService(0), Priority: timeshift.Priority, Now: written,
 				}))
 			}
-			// peer が先に録っている割り振りを取り、もう一方の割り振りを書く。
+			// peer が先に録っている担当を取り、もう一方の担当の行を書く。
 			peerLeases, wantedLeases := recordingLeases, timeshiftLeases
 			first, second := insertRecording, insertTimeshift
 			if tt.timeshiftFirst {
@@ -107,14 +107,14 @@ func TestLeasesPreferPeerOfSameService(t *testing.T) {
 	}
 }
 
-// TestLeasesTimeshiftFollowsRecording は、同じサービスの録画の割り振りをまだ誰も取っていないか、引き継ぎ待ちなら、タイムシフトの割り振りを
+// TestLeasesTimeshiftFollowsRecording は、同じサービスの録画の担当をまだ誰も取っていないか、引き継ぎ待ちなら、タイムシフトの担当を
 // 取らずに待ち、録画を取った mikan が取ることを確認する (設計書 5.7、#2664)。引き継ぎでは、録画が先に移り、タイムシフトが後を追う。
 func TestLeasesTimeshiftFollowsRecording(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		// handover なら、録画とタイムシフトの割り振りを、古い mikan が引き継ぎ待ちにする。偽なら、どちらもまだ誰も取っていない。
+		// handover なら、録画とタイムシフトの担当を、古い mikan が引き継ぎ待ちにする。偽なら、どちらもまだ誰も取っていない。
 		handover bool
 	}{
 		{name: "まだ誰も取っていない", handover: false},
@@ -171,7 +171,7 @@ func TestLeasesTimeshiftFollowsRecording(t *testing.T) {
 	}
 }
 
-// TestLeasesHandoverIgnoresRenewals は、止まる mikan が引き継ぎ待ちの割り振りのリースを延長し続けていても、引き継ぎ待ちにしてから
+// TestLeasesHandoverIgnoresRenewals は、止まる mikan が引き継ぎ待ちの担当のリースを延長し続けていても、引き継ぎ待ちにしてから
 // PeerPreferenceWait が過ぎたら、同じサービスを録画していない mikan も取れることを確認する (設計書 5.7、#2664)。
 func TestLeasesHandoverIgnoresRenewals(t *testing.T) {
 	t.Parallel()
@@ -214,8 +214,8 @@ func TestLeasesHandoverIgnoresRenewals(t *testing.T) {
 	assert.True(t, ok, "another mikan should acquire the timeshift after the wait")
 }
 
-// TestLeasesAcquireUnrecordableAtOnce は、録画している mikan がチャンクを作れずに手放したタイムシフトの割り振りを、ほかの mikan が
-// 待たずに取ることを確認する (設計書 5.7)。手放した割り振りは、まだ誰も取っていない割り振りと違って、録画している mikan に任せない。
+// TestLeasesAcquireUnrecordableAtOnce は、録画している mikan がチャンクを作れずに手放したタイムシフトの担当を、ほかの mikan が
+// 待たずに取ることを確認する (設計書 5.7)。手放した担当は、まだ誰も取っていない担当と違って、録画している mikan に任せない。
 func TestLeasesAcquireUnrecordableAtOnce(t *testing.T) {
 	t.Parallel()
 

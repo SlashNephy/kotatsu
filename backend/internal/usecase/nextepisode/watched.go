@@ -14,33 +14,33 @@ import (
 )
 
 const (
-	// WatchedWindow は、ホームの「続きの放送」で、見た回に数える期間 (付録 A)。この間に再生した録画だけを見た回とする。
+	// WatchedWindow は、ホームの「続きの放送」で、見たエピソードに数える期間 (付録 A)。この間に再生した録画だけを見たエピソードとする。
 	// 昔に 1 話だけ見たシリーズを、薦め続けないためである。
 	WatchedWindow = 30 * 24 * time.Hour
-	// WatchedRatio は、録画の長さのうち、ここまで再生したら見た回とみなす割合 (付録 A)。
+	// WatchedRatio は、録画の長さのうち、ここまで再生したら見たエピソードとみなす割合 (付録 A)。
 	// アニメの記録の「見たとみなす割合」(既定 20%) は、記録先に送るための値で、連携を無効にすると変えられないので使わない。
 	WatchedRatio = 0.5
 	// MaxSeries は、ホームの「続きの放送」に出すシリーズの最大の数 (付録 A)。
 	MaxSeries = 10
-	// maxWatched は、見た回として読む録画の最大の数。最後に見た新しい順に読む。
+	// maxWatched は、見たエピソードとして読む録画の最大の数。最後に見た新しい順に読む。
 	maxWatched = 200
 )
 
 // Suggestion は、ホームの「続きの放送」の 1 行。ユーザーが見たシリーズの、次の放送。
 type Suggestion struct {
-	// RecordingID は、シリーズの見た回のうち、話数の最も大きい録画。
+	// RecordingID は、シリーズの見たエピソードのうち、話数の最も大きい録画。
 	RecordingID uuid.UUID
 	// Broadcast は、シリーズの続きの放送のうち、最も早い放送。
 	Broadcast *Broadcast
 }
 
-// watchedSeries は、見た回をシリーズでまとめたもの。key は、シリーズの見た回のうち、話数の最も大きい回のキー。
+// watchedSeries は、見たエピソードをシリーズでまとめたもの。key は、シリーズの見たエピソードのうち、話数の最も大きいもののキー。
 type watchedSeries struct {
 	key         *Key
 	recordingID uuid.UUID
-	// stem は、シリーズ名で探すシリーズの見た回の番組名が「作品名 サブタイトル #N」の形のときの、サブタイトルを除いた作品名 (episode.Stem)。
+	// stem は、シリーズ名で探すシリーズの見たエピソードの番組名が「作品名 サブタイトル #N」の形のときの、サブタイトルを除いた作品名 (episode.Stem)。
 	stem string
-	// family なら、シリーズ名が key.Series で始まり、番組名から作品名 key.Series を読める (familyOf) 番組も、同じシリーズの回とする (#2023)。
+	// family なら、シリーズ名が key.Series で始まり、番組名から作品名 key.Series を読める (familyOf) 番組も、同じシリーズのエピソードとする (#2023)。
 	family bool
 }
 
@@ -106,7 +106,7 @@ func (k *Key) number() float64 {
 // FindForUser は、ユーザー userID が見たシリーズごとに、now から Horizon までに始まる続きの放送のうち最も早い 1 件を、
 // 放送の早い順に MaxSeries 件まで返す (#1564、ホームの「続きの放送」)。
 //
-// 見た回は、WatchedWindow の間に、録画の長さの WatchedRatio 以上まで再生した録画である。シリーズごとに、見た回の最大の話数より
+// 見たエピソードは、WatchedWindow の間に、録画の長さの WatchedRatio 以上まで再生した録画である。シリーズごとに、見たエピソードの最大の話数より
 // 後の放送を、録画の続きの放送 (Find) と同じ決まりで選ぶ。シリーズの数によらず、決まった数のクエリで取得する。
 func FindForUser(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, now time.Time) ([]*Suggestion, error) {
 	q := sqlc.New(db)
@@ -169,8 +169,8 @@ func FindForUser(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, now time.T
 	return suggestions, nil
 }
 
-// groupWatched は、見た回をシリーズでまとめ、シリーズごとに話数の最も大きい回を残す。シリーズも話数も読めない回は外す。
-// 返す順は、強いキー (TID、シリーズ名、TMDB の作品の順) で探すシリーズを先に、それぞれシリーズの回を最初に読んだ順 (最後に見た新しい順) である。
+// groupWatched は、見たエピソードをシリーズでまとめ、シリーズごとに話数の最も大きいものを残す。シリーズも話数も読めないものは外す。
+// 返す順は、強いキー (TID、シリーズ名、TMDB の作品の順) で探すシリーズを先に、それぞれシリーズのエピソードを最初に読んだ順 (最後に見た新しい順) である。
 func groupWatched(rows []sqlc.ListWatchedNextEpisodeSourcesRow) []*watchedSeries {
 	series := []*watchedSeries{}
 	index := map[string]int{}
@@ -208,12 +208,12 @@ func groupWatched(rows []sqlc.ListWatchedNextEpisodeSourcesRow) []*watchedSeries
 	return series
 }
 
-// mergeFamilies は、番組名にサブタイトルが入ってシリーズ名が回ごとに変わった見た回を、サブタイトルを除いた作品名のシリーズにまとめる (#2023)。
+// mergeFamilies は、番組名にサブタイトルが入ってシリーズ名がエピソードごとに変わったとき、見たエピソードを、サブタイトルを除いた作品名のシリーズにまとめる (#2023)。
 //
-// 「作品名 サブタイトル #N」の番組名は、サブタイトルまでをシリーズ名に読むので、回ごとに別のシリーズになる。番組名だけでは、最後の語がサブタイトルか
-// 作品名の一部かを決められないので、サブタイトルのない回 (「作品名 #N」) が、見た回、番組表、録画履歴のどれかにあるときだけ、まとめる。
-// まとめたシリーズは、見た回の最大の話数を持ち、作品名のシリーズ名の番組に加えて、番組名の作品名が同じ番組も続きの候補にする。
-// 見た回の再放送 (サブタイトルのない番組名のことがある) を、見た回より前の回として外し、次の回 (サブタイトルのある番組名) を出すためである。
+// 「作品名 サブタイトル #N」の番組名は、サブタイトルまでをシリーズ名に読むので、エピソードごとに別のシリーズになる。番組名だけでは、最後の語がサブタイトルか
+// 作品名の一部かを決められないので、サブタイトルのないエピソード (「作品名 #N」) が、見たエピソード、番組表、録画履歴のどれかにあるときだけ、まとめる。
+// まとめたシリーズは、見たエピソードの最大の話数を持ち、作品名のシリーズ名の番組に加えて、番組名の作品名が同じ番組も続きの候補にする。
+// 見たエピソードの再放送 (サブタイトルのない番組名のことがある) を、見たエピソードより前のものとして外し、次のエピソード (サブタイトルのある番組名) を出すためである。
 func mergeFamilies(ctx context.Context, q *sqlc.Queries, series []*watchedSeries) ([]*watchedSeries, error) {
 	stems := []string{}
 	for _, s := range series {
@@ -248,7 +248,7 @@ func mergeFamilies(ctx context.Context, q *sqlc.Queries, series []*watchedSeries
 		case s.stem != "" && known[s.stem]:
 			b = base(resolve(s.stem))
 		case slices.Contains(stems, s.key.Series):
-			// サブタイトルのない回 (シリーズ名が作品名) のシリーズ。
+			// サブタイトルのないエピソード (シリーズ名が作品名) のシリーズ。
 			b = base(s.key.Series)
 		}
 		if b == nil {
@@ -265,8 +265,8 @@ func mergeFamilies(ctx context.Context, q *sqlc.Queries, series []*watchedSeries
 	return merged, nil
 }
 
-// knownStems は、サブタイトルのない回があると分かった作品名 (見たシリーズ名か、話数のある番組表の番組か、録画履歴のシリーズ名) の集合と、
-// 作品名をさらにサブタイトルを除ける限りたどる関数を返す (#2023)。stems は、見た回から読んだ作品名。
+// knownStems は、サブタイトルのないエピソードがあると分かった作品名 (見たシリーズ名か、話数のある番組表の番組か、録画履歴のシリーズ名) の集合と、
+// 作品名をさらにサブタイトルを除ける限りたどる関数を返す (#2023)。stems は、見たエピソードから読んだ作品名。
 func knownStems(
 	ctx context.Context, q *sqlc.Queries, series []*watchedSeries, stems []string,
 ) (map[string]bool, func(string) string, error) {
@@ -304,7 +304,7 @@ func knownStems(
 	return known, resolve, nil
 }
 
-// listCandidatesOf は、シリーズごとの続きの放送の候補と、録画履歴にある録った回の話数を、シリーズの id ごとに返す。
+// listCandidatesOf は、シリーズごとの続きの放送の候補と、録画履歴にある録画済みのエピソードの話数を、シリーズの id ごとに返す。
 // TID で探すシリーズと、シリーズ名で探すシリーズを、それぞれ 1 つのクエリでまとめて引く。
 func listCandidatesOf(
 	ctx context.Context, q *sqlc.Queries, series []*watchedSeries, now time.Time,
@@ -374,7 +374,7 @@ func listCandidatesOf(
 	return candidates, recorded, nil
 }
 
-// listSeriesCandidatesOf は、シリーズ名 names[i] ごとに、話数が numbers[i] より大きい続きの放送の候補と、録画履歴にある録った回の話数を、
+// listSeriesCandidatesOf は、シリーズ名 names[i] ごとに、話数が numbers[i] より大きい続きの放送の候補と、録画履歴にある録画済みのエピソードの話数を、
 // candidates と recorded に足す。候補の番組と録画履歴は、それぞれまとめて引く。
 func listSeriesCandidatesOf(
 	ctx context.Context, q *sqlc.Queries, names []string, numbers []int64, now time.Time,
@@ -409,8 +409,8 @@ func listSeriesCandidatesOf(
 	return nil
 }
 
-// listFamilyCandidatesOf は、まとめたシリーズ (mergeFamilies) の作品名 stems[i] ごとに、番組名にサブタイトルが入った回の、話数が numbers[i] より
-// 大きい続きの放送の候補と、録画履歴にある録った回の話数を、candidates と recorded に足す (#2023)。
+// listFamilyCandidatesOf は、まとめたシリーズ (mergeFamilies) の作品名 stems[i] ごとに、番組名にサブタイトルが入ったエピソードの、話数が numbers[i] より
+// 大きい続きの放送の候補と、録画履歴にある録画済みのエピソードの話数を、candidates と recorded に足す (#2023)。
 // シリーズ名が作品名で始まるだけの別の番組を拾わないよう、番組名から読み直した作品名 (familyOf) が同じものだけを使う。
 func listFamilyCandidatesOf(
 	ctx context.Context, q *sqlc.Queries, stems []string, numbers []int64, now time.Time,
@@ -460,9 +460,9 @@ func listFamilyCandidatesOf(
 	return nil
 }
 
-// familyOf は、作品名 stems のうち、番組名 name の回をまとめるシリーズの作品名を返す。どれにも当たらなければ空を返す (#2323)。
+// familyOf は、作品名 stems のうち、番組名 name のエピソードをまとめるシリーズの作品名を返す。どれにも当たらなければ空を返す (#2323)。
 // サブタイトルに空白が入る番組名 (「作品名 サブタイトル その三 #6」) もあるので、話数の前の語を後ろから 1 つずつ除いた作品名 (episode.Stems) と照合する。
-// 複数の作品名に当たれば、最も長いものを返す。短い作品名は長い作品名の一部まで除いたものなので、長い方の作品の回とみなす。
+// 複数の作品名に当たれば、最も長いものを返す。短い作品名は長い作品名の一部まで除いたものなので、長い方の作品のエピソードとみなす。
 func familyOf(name string, stems []string) string {
 	for _, stem := range episode.Stems(name) {
 		if slices.Contains(stems, stem) {
@@ -473,9 +473,9 @@ func familyOf(name string, stems []string) string {
 	return ""
 }
 
-// listDramaCandidatesOf は、TMDB の作品のシーズン dramas ごとの続きの放送の候補と、録画履歴にある録った話の番号を、
+// listDramaCandidatesOf は、TMDB の作品のシーズン dramas ごとの続きの放送の候補と、録画履歴にある録画済みのエピソードの番号を、
 // シリーズの id ごとに candidates と recorded に足す。候補の番組と録画履歴は、それぞれまとめて引く。
-// 録画の続きの放送 (listDramaCandidates) と同じく、今のシーズンの後の話がこれから放送されないシリーズは、次のシーズンの第 1 話を候補にする。
+// 録画の続きの放送 (listDramaCandidates) と同じく、今のシーズンの後のエピソードがこれから放送されないシリーズは、次のシーズンの第 1 話を候補にする。
 func listDramaCandidatesOf(
 	ctx context.Context, q *sqlc.Queries, dramas []*Drama, now time.Time,
 	candidates map[string][]*Candidate, recorded map[string]map[float64]bool,
@@ -484,7 +484,7 @@ func listDramaCandidatesOf(
 	if err != nil {
 		return err
 	}
-	// seasonOf は、シリーズの id ごとの、候補を出すシーズン。録った話を、このシーズンの録画履歴から検索する。
+	// seasonOf は、シリーズの id ごとの、候補を出すシーズン。録画済みのエピソードを、このシーズンの録画履歴から検索する。
 	seasonOf := map[string]*Drama{}
 	nexts := []*Drama{}
 	for _, d := range dramas {
@@ -535,7 +535,7 @@ func listDramaCandidatesOf(
 	return nil
 }
 
-// listDramaProgramsOf は、TMDB の作品のシーズン dramas ごとに、話の番号が Episode より大きい話の、now から Horizon までに始まる放送を、
+// listDramaProgramsOf は、TMDB の作品のシーズン dramas ごとに、番号が Episode より大きいエピソードの、now から Horizon までに始まる放送を、
 // 作品とシーズンの id ごとに返す。1 つのクエリでまとめて引く。
 func listDramaProgramsOf(ctx context.Context, q *sqlc.Queries, dramas []*Drama, now time.Time) (map[string][]*Candidate, error) {
 	seriesIDs, seasons, episodes := make([]int32, 0, len(dramas)), make([]int32, 0, len(dramas)), make([]int32, 0, len(dramas))

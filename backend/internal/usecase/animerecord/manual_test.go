@@ -12,7 +12,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/animerecord"
 )
 
-// TestRecordManually は、手で選んだ話の記録を、番組、録画、作品の話のどれからも作り、同じ話を二重に記録しないことを確認する (#1232)。
+// TestRecordManually は、手で選んだエピソードの記録を、番組、録画、作品の 1 話のどれからも作り、同じエピソードを二重に記録しないことを確認する (#1232)。
 func TestRecordManually(t *testing.T) {
 	t.Parallel()
 
@@ -31,20 +31,20 @@ func TestRecordManually(t *testing.T) {
 		wantJobs int
 	}{
 		{
-			name: "番組に結びついた話をすべて記録し、二度は記録しない", targets: []*animerecord.ManualTarget{program, program},
+			name: "番組に結びついたエピソードをすべて記録し、二度は記録しない", targets: []*animerecord.ManualTarget{program, program},
 			wantErrs: []error{nil, animerecord.ErrAlreadyRecorded}, want: []string{annictThirdPending, annictFourthPending}, wantJobs: 1,
 		},
 		{
-			name: "作品の話を記録し、同じ話は二度記録しない", targets: []*animerecord.ManualTarget{work(5), work(5), work(6)},
+			name: "作品のエピソードを記録し、同じエピソードは二度記録しない", targets: []*animerecord.ManualTarget{work(5), work(5), work(6)},
 			wantErrs: []error{nil, animerecord.ErrAlreadyRecorded, nil}, want: []string{"annict:5:pending", "annict:6:pending"}, wantJobs: 2,
 		},
 		{
-			name: "作品の話を手で記録したら、その話の番組を見ても記録しない", targets: []*animerecord.ManualTarget{work(3), program},
+			name: "作品のエピソードを手で記録したら、そのエピソードの番組を見ても記録しない", targets: []*animerecord.ManualTarget{work(3), program},
 			// 番組の第 4 話だけを記録する。
 			wantErrs: []error{nil, nil}, want: []string{annictThirdPending, annictFourthPending}, wantJobs: 2,
 		},
 		{
-			name: "番組で記録した話は、作品の話としても記録しない", targets: []*animerecord.ManualTarget{program, work(4)},
+			name: "番組で記録したエピソードは、作品のエピソードとしても記録しない", targets: []*animerecord.ManualTarget{program, work(4)},
 			wantErrs: []error{nil, animerecord.ErrAlreadyRecorded}, want: []string{annictThirdPending, annictFourthPending}, wantJobs: 1,
 		},
 	}
@@ -67,7 +67,7 @@ func TestRecordManually(t *testing.T) {
 	}
 }
 
-// TestRecordManuallyRejects は、連携が無効なとき、連携していないとき、記録できる話がないときに、記録を作らないことを確認する。
+// TestRecordManuallyRejects は、連携が無効なとき、連携していないとき、記録できるエピソードがないときに、記録を作らないことを確認する。
 func TestRecordManuallyRejects(t *testing.T) {
 	t.Parallel()
 
@@ -83,7 +83,7 @@ func TestRecordManuallyRejects(t *testing.T) {
 			wantErr: animerecord.ErrNotConnected,
 		},
 		{
-			name: "話に結びついていない番組", prepare: func(t *testing.T, f *recordFixture) {
+			name: "エピソードに結びついていない番組", prepare: func(t *testing.T, f *recordFixture) {
 				t.Helper()
 				f.connect(t, f.alice, animerecord.DestinationAnnict)
 			},
@@ -113,7 +113,7 @@ func TestRecordManuallyRejects(t *testing.T) {
 	}
 }
 
-// TestRecordManuallySends は、作品の話を手で記録したら、プレイヤーで見たときと同じジョブで記録先に送ることを確認する (#1232)。
+// TestRecordManuallySends は、作品のエピソードを手で記録したら、プレイヤーで見たときと同じジョブで記録先に送ることを確認する (#1232)。
 func TestRecordManuallySends(t *testing.T) {
 	t.Parallel()
 	f := newRecordFixture(t)
@@ -130,7 +130,7 @@ func TestRecordManuallySends(t *testing.T) {
 	assert.Equal(t, []string{annictThirdRecorded}, pendingRecords(t, f, f.alice.UserID))
 }
 
-// TestRecordManuallyConcurrently は、同じ作品の話を同時に記録しても、1 回だけ記録することを確認する (#1232)。
+// TestRecordManuallyConcurrently は、同じ作品のエピソードを同時に記録しても、1 回だけ記録することを確認する (#1232)。
 func TestRecordManuallyConcurrently(t *testing.T) {
 	t.Parallel()
 	f := newRecordFixture(t)
@@ -160,7 +160,7 @@ func TestRecordManuallyConcurrently(t *testing.T) {
 	assert.Equal(t, []string{"annict:7:pending"}, pendingRecords(t, f, f.alice.UserID))
 }
 
-// TestRecordManuallyRecording は、録画から、録画にコピーした結びつきの話を記録することを確認する (#1232)。
+// TestRecordManuallyRecording は、録画から、録画にコピーした結びつきのエピソードを記録することを確認する (#1232)。
 func TestRecordManuallyRecording(t *testing.T) {
 	t.Parallel()
 	f := newRecordFixture(t)
@@ -180,7 +180,7 @@ func TestRecordManuallyRecording(t *testing.T) {
 	assert.Equal(t, []string{annictThirdPending}, pendingRecords(t, f, f.alice.UserID))
 }
 
-// TestRecordManuallyNow は、手で記録した話を、その場で記録先に送って結果を返すことを確認する (#2920)。
+// TestRecordManuallyNow は、手で記録したエピソードを、その場で記録先に送って結果を返すことを確認する (#2920)。
 // 送れなかったときに送り直すジョブは、その場で送る間に動かないよう、遅らせて入れる。結果は画面に返すので、通知しない。
 func TestRecordManuallyNow(t *testing.T) {
 	t.Parallel()
@@ -263,8 +263,8 @@ func TestRecordManuallyNow(t *testing.T) {
 	}
 }
 
-// TestRecordManuallyNowRetriesFailed は、記録できなかった話を手で記録し直すと、もう一度送ることを確認する (#2920)。
-// 送り直す話がなければ、遅らせて入れたジョブを消すので、続けて記録し直しても、残ったジョブに止められない。
+// TestRecordManuallyNowRetriesFailed は、記録できなかったエピソードを手で記録し直すと、もう一度送ることを確認する (#2920)。
+// 送り直すエピソードがなければ、遅らせて入れたジョブを消すので、続けて記録し直しても、残ったジョブに止められない。
 func TestRecordManuallyNowRetriesFailed(t *testing.T) {
 	t.Parallel()
 	f := newRecordFixture(t)
@@ -290,7 +290,7 @@ func TestRecordManuallyNowRetriesFailed(t *testing.T) {
 	assert.Equal(t, 1, again.Destinations[0].Recorded, "only the failed episode is sent again")
 	assert.Equal(t, []string{annictThirdRecorded, annictFourthRecorded}, pendingRecords(t, f, f.alice.UserID))
 
-	// 記録できた話は、もう一度頼んでも送らない。
+	// 記録できたエピソードは、もう一度頼んでも送らない。
 	_, err = f.service.RecordManuallyNow(t.Context(), f.pool, f.inserter, f.alice.UserID, program)
 	require.ErrorIs(t, err, animerecord.ErrAlreadyRecorded)
 	f.inserter.mu.Lock()
@@ -299,7 +299,7 @@ func TestRecordManuallyNowRetriesFailed(t *testing.T) {
 	assert.Empty(t, f.inserter.active)
 }
 
-// TestRecordManuallyNowHandsOverReported は、その場で送る間にプレイヤーの報告で同じ番組の話が増えたら、
+// TestRecordManuallyNowHandsOverReported は、その場で送る間にプレイヤーの報告で同じ番組のエピソードが増えたら、
 // 遅らせて入れたジョブを消した後に、すぐ始まるジョブを入れ直して送らせることを確認する (#2920)。
 func TestRecordManuallyNowHandsOverReported(t *testing.T) {
 	t.Parallel()

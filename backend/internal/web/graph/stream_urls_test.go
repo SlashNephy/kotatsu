@@ -62,7 +62,7 @@ func TestManageIssuedStreamURLs(t *testing.T) {
 		as   *fixture
 		want []string
 	}{
-		{name: "視聴者は取り消せない", as: viewer, want: []string{codeForbidden}},
+		{name: "視聴者ロールのユーザーは取り消せない", as: viewer, want: []string{codeForbidden}},
 		{name: "管理者が取り消す", as: admin, want: nil},
 		{name: "取り消した URL", as: admin, want: []string{codeNotFound}},
 	}

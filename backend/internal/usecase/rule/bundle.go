@@ -13,28 +13,28 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 )
 
-// RecordedEpisodeWindow は、自分で録った録画を「録った回」として見る期間 (付録 A、#1498)。
-// 同じ回の再放送が来るまでの間隔の分布を、Kotatsu の番組表と録画で計測する前に置いた初期値である。
+// RecordedEpisodeWindow は、自分で録った録画を「録画済みのエピソード」として見る期間 (付録 A、#1498)。
+// 同じエピソードの再放送が来るまでの間隔の分布を、Kotatsu の番組表と録画で計測する前に置いた初期値である。
 // アニメやドラマの再放送は、数か月から 1 年ほど後に来ることが多いと見込んで 1 年にする。短すぎると、少し間を空けた再放送をもう一度録る。
-// 長すぎると、録画が増えるほど照合が重くなる。ほかの録画ソフトから引き継いだ履歴は、この期間で切らない。
+// 長すぎると、録画が増えるほど照合が重くなる。ほかの録画ソフトからインポートした履歴は、この期間で切らない。
 const RecordedEpisodeWindow = 365 * day
 
 // terrestrialChannelType は、地上波のチャンネル種別。これ以外の局の放送を、束から 1 本を選ぶときの「衛星」とする。
 const terrestrialChannelType = "GR"
 
-// recordedEpisode は、「録った回」の録画。まとめた放送を録画済みとして外した理由に添える。
+// recordedEpisode は、「録画済みのエピソード」の録画。まとめた放送を録画済みとして外した理由に添える。
 type recordedEpisode struct {
 	serviceID int64
 	name      string
 	endAt     time.Time
-	// recordingID は、録った録画の ID。録画を消したか、引き継いだ履歴なら nil (#2559)。
+	// recordingID は、録った録画の ID。録画を消したか、インポートした履歴なら nil (#2559)。
 	recordingID *uuid.UUID
 }
 
-// bundleSameEpisodes は、同じ回をまとめるルールに一致した放送を、局をまたいで同じ回でまとめ、束ごとに 1 本だけを残す (設計書 4.4、#1498)。
-// 束から外した放送からは、同じ回をまとめるルールだけを外す。どのルールにも一致しなくなった放送は、予約すべき集合から除き、
-// skipped が nil でなければ、外したルールと理由と一緒に入れる。手動の予約は、比較する相手に入れない。
-// 別のルールが残った放送は、外したルールと理由を partial に入れる。後で前の回を録らない (#1499) 設定で外れたときに、
+// bundleSameEpisodes は、同じエピソードをまとめるルールに一致した放送を、局をまたいで同じエピソードでまとめ、束ごとに 1 本だけを残す (設計書 4.4、#1498)。
+// 束から外した放送からは、同じエピソードをまとめるルールだけを外す。どのルールにも一致しなくなった放送は、予約すべき集合から除き、
+// skipped が nil でなければ、外したルールと理由と一緒に入れる。手動予約とリレー予約は、比較する相手に入れない。
+// 別のルールが残った放送は、外したルールと理由を partial に入れる。後で前のエピソードを録らない (#1499) 設定で外れたときに、
 // まとめた理由を優先して出すためである。
 func bundleSameEpisodes(
 	ctx context.Context, tx pgx.Tx, now time.Time, matched map[programKey]*desiredProgram,
@@ -44,7 +44,7 @@ func bundleSameEpisodes(
 	if len(keys) == 0 {
 		return nil
 	}
-	// 人が取り消した (無効にした) 予約の番組は、まとめる前に外す。選ぶと、無効の予約のまま、ほかの放送も外してしまう。
+	// 人が無効にした予約の番組は、まとめる前に外す。選ぶと、無効の予約のまま、ほかの放送も外してしまう。
 	cancelled, err := cancelledPrograms(ctx, tx, now)
 	if err != nil {
 		return err
@@ -67,8 +67,8 @@ func bundleSameEpisodes(
 	return nil
 }
 
-// dropBundledBroadcasts は、まとめる候補の放送 broadcasts を、録った回 recorded と合わせて同じ回でまとめ、
-// 選ばなかった放送から、同じ回をまとめるルールを外す。refs は、録った回の録画。
+// dropBundledBroadcasts は、まとめる候補の放送 broadcasts を、録画済みのエピソード recorded と合わせて同じエピソードでまとめ、
+// 選ばなかった放送から、同じエピソードをまとめるルールを外す。refs は、録画済みのエピソードの録画。
 // matched、skipped、partial の扱いは bundleSameEpisodes と同じ。
 func dropBundledBroadcasts(
 	matched map[programKey]*desiredProgram, broadcasts []*episode.Broadcast, recorded []*episode.Recorded,
@@ -109,7 +109,7 @@ func broadcastKey(b *episode.Broadcast) programKey {
 	return programKey{serviceID: b.ServiceID, eventID: b.EventID}
 }
 
-// cancelledPrograms は、人が取り消した (無効にした) 予約のある、まだ終わっていない番組を返す (#1504)。
+// cancelledPrograms は、人が無効にした予約のある、まだ終わっていない番組を返す (#1504)。
 func cancelledPrograms(ctx context.Context, tx pgx.Tx, now time.Time) (map[programKey]bool, error) {
 	rows, err := sqlc.New(tx).ListCancelledBroadcasts(ctx, now)
 	if err != nil {
@@ -173,7 +173,7 @@ func listBundledBroadcasts(
 	return broadcasts, nil
 }
 
-// programSource は、照合する番組から、回を読む元を作る。しょぼいカレンダーの話は入れない。
+// programSource は、照合する番組から、エピソードを読む元を作る。しょぼいカレンダーのエピソードは入れない。
 func programSource(row *matchableProgram) *episode.Source {
 	extended := ""
 	if row.ExtendedNormalized != nil {
@@ -199,7 +199,7 @@ func conflictingPrograms(ctx context.Context, tx pgx.Tx, now time.Time) (map[pro
 	return rejected, nil
 }
 
-// listRecordedEpisodes は、「録った回」を読む。録画履歴 (録った回を見る期間の内に始まったものと、引き継いだもの) と、録画中の録画。
+// listRecordedEpisodes は、「録画済みのエピソード」を読む。録画履歴 (録画済みのエピソードを見る期間の内に始まったものと、インポートしたもの) と、録画中の録画。
 func listRecordedEpisodes(ctx context.Context, tx pgx.Tx, now time.Time) ([]*episode.Recorded, map[*episode.Recorded]*recordedEpisode, error) {
 	rows, err := sqlc.New(tx).ListRecordedEpisodes(ctx, now.Add(-RecordedEpisodeWindow))
 	if err != nil {
@@ -227,8 +227,8 @@ func listRecordedEpisodes(ctx context.Context, tx pgx.Tx, now time.Time) ([]*epi
 //
 // ENUM(
 // duplicate_title // 同じ番組名を期間内に録画済みなので、重複の回避で外したこと (設計書 4.4)。
-// recorded_episode // 同じ回を録画済み (録画中を含む) なので外したこと (#1498)。
-// other_broadcast // 同じ回を別の放送で録るので外したこと (#1498)。
-// earlier_episode // 追っているシリーズの前の回なので外したこと (#1499)。
+// recorded_episode // 同じエピソードを録画済み (録画中を含む) なので外したこと (#1498)。
+// other_broadcast // 同じエピソードを別の放送で録るので外したこと (#1498)。
+// earlier_episode // 追っているシリーズの前のエピソードなので外したこと (#1499)。
 // )
 type SkipReason string

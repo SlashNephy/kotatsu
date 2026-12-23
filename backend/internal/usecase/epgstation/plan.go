@@ -6,23 +6,23 @@ import (
 	"time"
 )
 
-// PlanOptions は、取り込みの計画の条件。
+// PlanOptions は、インポートの計画の条件。
 type PlanOptions struct {
-	// Now は今の時刻。開始済みの手動予約は取り込まない。
+	// Now は今の時刻。開始済みの手動予約はインポートしない。
 	Now time.Time
 	// Pools は、EPGStation の録画の保存先ディレクトリの名前から、Kotatsu のプール ID への対応。
 	Pools map[string]string
 }
 
-// Plan は取り込みの計画。dry run で表示する。
+// Plan はインポートの計画。dry run で表示する。
 type Plan struct {
-	// Rules は取り込むルールの数。条件なしのルールは含まない。
+	// Rules はインポートするルールの数。条件なしのルールは含まない。
 	Rules           int
 	ProgramReserves int
 	TimeReserves    int
-	// Recordings は取り込む録画の数。録画中のものは含まない。
+	// Recordings はインポートする録画の数。録画中のものは含まない。
 	Recordings int
-	// TSFiles と OtherFiles は、取り込む録画のファイルのうち、プールが対応付けられているものの数。
+	// TSFiles と OtherFiles は、インポートする録画ファイルのうち、プールが対応付けられているものの数。
 	// エンコード済みの MP4 のような TS 以外のファイルは、「その他のファイル」として登録する。
 	TSFiles    int
 	OtherFiles int
@@ -30,12 +30,12 @@ type Plan struct {
 	Histories  int
 	Tags       int
 
-	// UnconditionedRules は、番組を選ぶ条件がない (時間帯と曜日だけなど) ので取り込まないルールの数 (#1501)。
-	// 取り込むと、その時間の全局を録るので、Kotatsu はそうしたルールを保存させない。
+	// UnconditionedRules は、番組を選ぶ条件がない (時間帯と曜日だけなど) のでインポートしないルールの数 (#1501)。
+	// インポートすると、その時間の全局を録るので、Kotatsu はそうしたルールを保存させない。
 	UnconditionedRules int
-	// StartedReserves は、開始済みなので取り込まない手動予約の数。
+	// StartedReserves は、開始済みなのでインポートしない手動予約の数。
 	StartedReserves int
-	// RecordingsInProgress は、録画中なので取り込まない録画の数。
+	// RecordingsInProgress は、録画中なのでインポートしない録画の数。
 	RecordingsInProgress int
 
 	// UnmappedDirectories は、プールが対応付けられていない録画の保存先ディレクトリ。名前の順に並べる。
@@ -50,7 +50,7 @@ type UnmappedDirectory struct {
 	Reserves int
 }
 
-// NewPlan は、読み取ったデータから取り込みの計画を作る。
+// NewPlan は、読み取ったデータからインポートの計画を作る。
 func NewPlan(snapshot *Snapshot, opts *PlanOptions) *Plan {
 	p := &planner{
 		opts: opts,
@@ -91,7 +91,7 @@ func NewPlan(snapshot *Snapshot, opts *PlanOptions) *Plan {
 	return p.plan
 }
 
-// planner は、取り込みの計画を数えながら組み立てる。
+// planner は、インポートの計画を数えながら組み立てる。
 type planner struct {
 	opts     *PlanOptions
 	plan     *Plan
@@ -115,7 +115,7 @@ func (p *planner) lookup(name string) *UnmappedDirectory {
 // addRule はルールを数える。ルールと予約でディレクトリの名前が空なら、EPGStation の既定の保存先を使うので、
 // 対応付けを求めない。
 func (p *planner) addRule(rule *Rule) {
-	// 取り込みの適用 (ruleInput) と同じ変換で確認し、dry run と実際の取り込みをそろえる。
+	// インポートの適用 (ruleInput) と同じ変換で確認し、dry run と実際のインポートをそろえる。
 	if conditions, _ := ruleConditions(rule); !conditions.HasTarget() {
 		p.plan.UnconditionedRules++
 
@@ -130,7 +130,7 @@ func (p *planner) addRule(rule *Rule) {
 	}
 }
 
-// addReserve は手動予約を数える。開始済みのものは取り込まない。
+// addReserve は手動予約を数える。開始済みのものはインポートしない。
 func (p *planner) addReserve(reserve *Reserve) {
 	if !reserve.StartAt.After(p.opts.Now) {
 		p.plan.StartedReserves++
@@ -150,7 +150,7 @@ func (p *planner) addReserve(reserve *Reserve) {
 	}
 }
 
-// addRecording は録画とそのファイルを数える。録画中のものは取り込まない。
+// addRecording は録画とそのファイルを数える。録画中のものはインポートしない。
 func (p *planner) addRecording(recording *Recording) {
 	if recording.IsRecording {
 		p.plan.RecordingsInProgress++

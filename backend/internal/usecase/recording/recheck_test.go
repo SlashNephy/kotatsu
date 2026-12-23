@@ -27,13 +27,13 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/rule"
 )
 
-// 同じ回かを確認し直す (#1500) テストの番組。番組表 (数日前の EIT[schedule]) の番組名と概要には話数がなく、
+// 同じエピソードかを確認し直す (#1500) テストの番組。番組表 (数日前の EIT[schedule]) の番組名と概要には話数がなく、
 // 放送の直前の EIT[p/f] の概要にだけ話数とサブタイトルが載る局を真似る。
 const (
 	recheckName        = "こたつ探偵"
 	recheckSynopsis    = "こたつから一歩も出ない探偵が、近所の謎を解きます。"
 	recheckDescription = "第６話「消えたみかん」　" + recheckSynopsis
-	// recheckOther は、別の回 (第５話) の概要。
+	// recheckOther は、別のエピソード (第５話) の概要。
 	recheckOther = "第５話「迷子のこたつ」　" + recheckSynopsis
 )
 
@@ -147,7 +147,7 @@ func loopablePF(t *testing.T, sid uint16, present, following pfEvent) []byte {
 }
 
 // reserveBundled は、地上波の service 番目のサービスの 13:30 の番組 (eventId 6) を、ルール予約にする。bundles の要素ごとに、
-// 予約に一致したルールを作り、要素が true なら、同じ回をまとめるルール (#1498) にする。番組表と予約の番組名と概要は、話数のないものにする。
+// 予約に一致したルールを作り、要素が true なら、同じエピソードをまとめるルール (#1498) にする。番組表と予約の番組名と概要は、話数のないものにする。
 func (f *fixture) reserveBundled(t *testing.T, service int, bundles ...bool) uuid.UUID {
 	t.Helper()
 
@@ -171,7 +171,7 @@ func (f *fixture) reserveBundled(t *testing.T, service int, bundles ...bool) uui
 	return reservationID
 }
 
-// recordHistory は、予約した局とは別の、地上波の 1 番目のサービスで、1 日前に録った回を、録画履歴に入れる。
+// recordHistory は、予約した局とは別の、地上波の 1 番目のサービスで、1 日前に録ったエピソードを、録画履歴に入れる。
 func (f *fixture) recordHistory(t *testing.T, description string) {
 	t.Helper()
 
@@ -237,11 +237,11 @@ func newFakeTunerStream(t *testing.T, data []byte) recording.StreamOpener {
 	return client
 }
 
-// TestRecorderRechecksEpisodeFromPresentFollowing は、同じ回をまとめるルールの予約の録画で、録り始めに EIT[p/f] の概要にだけ載る話数を読み、
-// 先に録った同じ回があれば録画をやめ、無ければ録り続けることを確認する (#1500)。モックのチューナーサーバーで、EIT[p/f] を流す。
+// TestRecorderRechecksEpisodeFromPresentFollowing は、同じエピソードをまとめるルールの予約の録画で、録り始めに EIT[p/f] の概要にだけ載る話数を読み、
+// 先に録った同じエピソードがあれば録画をやめ、無ければ録り続けることを確認する (#1500)。モックのチューナーサーバーで、EIT[p/f] を流す。
 //   - やめた録画は、記録もファイルも消し、予約を理由と先に録った局を付けて無効にする。録画の開始は通知しない。
 //   - 録り続ける録画は、番組表の番組と録画の概要を EIT[p/f] のもので書き直し、待つ上限が来てから、録画の開始を通知する。
-//   - 同じ回をまとめないルールの予約は、確認せずに録り、すぐに録画の開始を通知する。
+//   - 同じエピソードをまとめないルールの予約は、確認せずに録り、すぐに録画の開始を通知する。
 //
 // モックのチューナーサーバーは同じ TS を繰り返すので、予約した番組は次の番組のまま放送中にならない。録り続けるのを確認したら、録画を止める。
 func TestRecorderRechecksEpisodeFromPresentFollowing(t *testing.T) {
@@ -249,17 +249,17 @@ func TestRecorderRechecksEpisodeFromPresentFollowing(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// history は、別の局で 1 日前に録った回の概要。空なら録画履歴に入れない。
+		// history は、別の局で 1 日前に録ったエピソードの概要。空なら録画履歴に入れない。
 		history string
-		// bundles は、予約に一致したルールが、同じ回をまとめるかどうか。
+		// bundles は、予約に一致したルールが、同じエピソードをまとめるかどうか。
 		bundles []bool
 		// wantStopped は、録画をやめるかどうか。
 		wantStopped bool
 	}{
-		{name: "先に録った同じ回があれば、やめる", history: recheckDescription, bundles: []bool{true}, wantStopped: true},
-		{name: "先に録った回が別の回なら、録る", history: recheckOther, bundles: []bool{true}, wantStopped: false},
-		{name: "先に録った回が無ければ、録る", history: "", bundles: []bool{true}, wantStopped: false},
-		{name: "同じ回を束ねないルールの予約は、確かめずに録る", history: recheckDescription, bundles: []bool{false}, wantStopped: false},
+		{name: "先に録った同じエピソードがあれば、やめる", history: recheckDescription, bundles: []bool{true}, wantStopped: true},
+		{name: "先に録ったエピソードが別のエピソードなら、録る", history: recheckOther, bundles: []bool{true}, wantStopped: false},
+		{name: "先に録ったエピソードが無ければ、録る", history: "", bundles: []bool{true}, wantStopped: false},
+		{name: "同じエピソードをまとめないルールの予約は、確認せずに録る", history: recheckDescription, bundles: []bool{false}, wantStopped: false},
 		{
 			name: "束ねない有効なルールも一致すれば、そのルールが受け持つので、確かめずに録る", history: recheckDescription,
 			bundles: []bool{true, false}, wantStopped: false,
@@ -358,19 +358,19 @@ func TestRecorderKeepsRecordingWithoutPresentFollowing(t *testing.T) {
 
 // TestRecorderCountsRecheckTimeoutFromFirstData は、ストリームを開いても TS が届かない間は、待つ上限を数えず、
 // 最初の TS が届いてから数えることを確認する (#2383)。開いただけで数え始めると、TS が遅れて届く録画で、
-// 同じ回かを確認する前に確認し終え、録画の開始を通知してしまう。
+// 同じエピソードかを確認する前に確認し終え、録画の開始を通知してしまう。
 func TestRecorderCountsRecheckTimeoutFromFirstData(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		// history は、別の局で 1 日前に録った回の概要。空なら録画履歴に入れない。
+		// history は、別の局で 1 日前に録ったエピソードの概要。空なら録画履歴に入れない。
 		history string
 		// wantStopped は、録画をやめるかどうか。
 		wantStopped bool
 	}{
-		{name: "先に録った同じ回があれば、TS が遅れて届いてもやめる", history: recheckDescription, wantStopped: true},
-		{name: "先に録った回が無ければ、TS が届いてから待つ上限が来たら通知する", history: "", wantStopped: false},
+		{name: "先に録った同じエピソードがあれば、TS が遅れて届いてもやめる", history: recheckDescription, wantStopped: true},
+		{name: "先に録ったエピソードが無ければ、TS が届いてから待つ上限が来たら通知する", history: "", wantStopped: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -420,7 +420,7 @@ func TestRecorderCountsRecheckTimeoutFromFirstData(t *testing.T) {
 	}
 }
 
-// TestRecorderStopsOnlyLaterOfSimultaneousEpisodes は、同時刻に始まる 2 局の同じ回の録画が、両方は止まらず、
+// TestRecorderStopsOnlyLaterOfSimultaneousEpisodes は、同時刻に始まる 2 局の同じエピソードの録画が、両方は止まらず、
 // 後に録り始めた方だけが止まることを確認する (#1500)。EIT[p/f] が届く順は、どちらが先でもよい。
 // 後の録画に先に届いたときは、先の録画がまだ書き直していないので、待つ上限まで確認し直して止まる。
 func TestRecorderStopsOnlyLaterOfSimultaneousEpisodes(t *testing.T) {
@@ -458,7 +458,7 @@ func TestRecorderStopsOnlyLaterOfSimultaneousEpisodes(t *testing.T) {
 			}
 			if tt.laterFirst {
 				laterStream.next(t, recheckPF(t, 0x0408))
-				// 先の録画はまだ書き直していないので、同じ回とは分からない。
+				// 先の録画はまだ書き直していないので、同じエピソードとは分からない。
 				require.Eventually(t, rechecked(laterLogs), waitTimeout, 10*time.Millisecond)
 				earlierStream.next(t, recheckPF(t, 0x0400))
 				require.Eventually(t, rechecked(earlierLogs), waitTimeout, 10*time.Millisecond)
@@ -491,7 +491,7 @@ func TestRecorderStopsOnlyLaterOfSimultaneousEpisodes(t *testing.T) {
 	}
 }
 
-// TestStoppedReservationIsNotRecordedAgain は、同じ回と分かって録画をやめた予約を、スケジューラがもう一度録り始めないことと、
+// TestStoppedReservationIsNotRecordedAgain は、同じエピソードと分かって録画をやめた予約を、スケジューラがもう一度録り始めないことと、
 // 人が有効に戻せば、理由を消し、もう確認し直さずに録ることを確認する (#1500)。
 func TestStoppedReservationIsNotRecordedAgain(t *testing.T) {
 	t.Parallel()
@@ -500,11 +500,11 @@ func TestStoppedReservationIsNotRecordedAgain(t *testing.T) {
 	reservationID := f.reserveBundled(t, 0, true)
 	f.recordHistory(t, recheckDescription)
 	recorder, _ := f.newRecorder(t, newFakeTunerStream(t, recheckPF(t, 0x0400)), nil)
-	// 割り振りを書いて、録画を始める予定の時刻まで進める。
+	// 担当の行を書いて、録画を始める予定の時刻まで進める。
 	f.clock.Advance(plannedStart().Add(-time.Minute).Sub(f.clock.Now()))
 	f.schedule(t)
 	require.Contains(t, f.assigned(t), reservationID)
-	// mikan と同じく、割り振りを取ってから録る。
+	// mikan と同じく、担当を取ってから録る。
 	q := sqlc.New(f.pool)
 	holder := id.New()
 	acquired, err := q.AcquireRecordingAssignment(t.Context(), sqlc.AcquireRecordingAssignmentParams{
@@ -520,7 +520,7 @@ func TestStoppedReservationIsNotRecordedAgain(t *testing.T) {
 	f.clock.Advance(plannedStart().Sub(f.clock.Now()))
 	require.NoError(t, wait(t, done))
 	require.False(t, f.disabledState(t, reservationID).enabled)
-	// 録画の行を消したので、Worker と同じく、録画を始めなかった割り振りとして消せる (#523)。
+	// 録画の行を消したので、Worker と同じく、録画を始めなかった担当の行として消せる (#523)。
 	deleted, err := q.DeleteUnrecordedRecordingAssignment(t.Context(), sqlc.DeleteUnrecordedRecordingAssignmentParams{
 		ID: acquired.ID, Generation: acquired.Generation, Holder: &holder,
 	})
@@ -533,7 +533,7 @@ func TestStoppedReservationIsNotRecordedAgain(t *testing.T) {
 	f.schedule(t)
 	assert.NotContains(t, f.assigned(t), reservationID)
 
-	// 人が有効に戻すと、理由を消し、また割り振る。録り始めに確認し直さないので、録画の開始をすぐに通知する。
+	// 人が有効に戻すと、理由を消し、また担当の行を書く。録り始めに確認し直さないので、録画の開始をすぐに通知する。
 	_, err = f.reservations.Update(t.Context(), f.pool, audit.System("test"), reservationID, &reserve.Update{Enabled: new(true)})
 	require.NoError(t, err)
 	assert.Equal(t, disabledState{enabled: true, reason: nil, service: nil}, f.disabledState(t, reservationID))
@@ -552,7 +552,7 @@ func TestStoppedReservationIsNotRecordedAgain(t *testing.T) {
 }
 
 // TestRecorderRecordsHistoryFromRewrittenName は、EIT[p/f] で番組名を書き直した録画を録り終えたら、録画履歴の番組名のキーと、
-// 前の回を録らない (#1499) ときに引くシリーズ名を、書き直した後の番組名から作ることを確認する (#1500)。
+// 前のエピソードを録らない (#1499) ときに検索するシリーズ名を、書き直した後の番組名から作ることを確認する (#1500)。
 // 数日前の番組表では、番組名が枠の名前だけの局を真似る。
 func TestRecorderRecordsHistoryFromRewrittenName(t *testing.T) {
 	t.Parallel()

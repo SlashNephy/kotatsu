@@ -134,7 +134,7 @@ func TestGroupLibraryWorks(t *testing.T) {
 			},
 		},
 		{
-			name: "見終えた話数は大きいほう。Annict の次の話が見終えた話なら、続きの話数だけを持つ",
+			name: "見終えた話数は大きいほう。Annict の次のエピソードが見終えたものなら、続きの話数だけを持つ",
 			rows: []sqlc.AnimeWishlistEntry{annictEntry(progress(2), next("E3", 3)), aniListEntry(2, progress(3))}, mappings: both,
 			check: func(t *testing.T, works []*animerecord.LibraryWork) {
 				t.Helper()
@@ -143,7 +143,7 @@ func TestGroupLibraryWorks(t *testing.T) {
 			},
 		},
 		{
-			name: "全話を見終えていれば、次の話はない",
+			name: "すべてのエピソードを見終えていれば、次のエピソードはない",
 			rows: []sqlc.AnimeWishlistEntry{aniListEntry(2, progress(12), func(e *sqlc.AnimeWishlistEntry) { e.EpisodesCount = new(int32(12)) })}, mappings: both,
 			check: func(t *testing.T, works []*animerecord.LibraryWork) {
 				t.Helper()
@@ -240,7 +240,7 @@ func TestGroupWishlistSources(t *testing.T) {
 	}
 }
 
-// TestArrangeLibrary は、放送と録画を作品に足し、次に見る話の放送を選び、次の放送の早い順に並べることを確認する (#1231)。
+// TestArrangeLibrary は、放送と録画を作品に足し、次に見るエピソードの放送を選び、次の放送の早い順に並べることを確認する (#1231)。
 func TestArrangeLibrary(t *testing.T) {
 	t.Parallel()
 
@@ -267,7 +267,7 @@ func TestArrangeLibrary(t *testing.T) {
 		check      func(t *testing.T, works []*animerecord.LibraryWork)
 	}{
 		{
-			name: "見終えた話の放送を飛ばして次の放送を選び、早い順に並べる",
+			name: "見終えたエピソードの放送を飛ばして次の放送を選び、早い順に並べる",
 			works: []*animerecord.LibraryWork{
 				{Title: "い 対応なし"}, {Title: "あ 対応なし"}, work(firstTID, "後に放送", new(int32(3))), work(secondTID, "先に放送", nil),
 			},
@@ -287,7 +287,7 @@ func TestArrangeLibrary(t *testing.T) {
 			},
 		},
 		{
-			name:     "見終えた話の放送しかなければ、最も早い放送を選ぶ",
+			name:     "見終えたエピソードの放送しかなければ、最も早い放送を選ぶ",
 			works:    []*animerecord.LibraryWork{work(firstTID, titleA, new(int32(9)))},
 			programs: []sqlc.ListAnimeLibraryProgramsRow{broadcast(firstTID, 1, 3), broadcast(firstTID, 2, 4)},
 			check: func(t *testing.T, works []*animerecord.LibraryWork) {
@@ -296,7 +296,7 @@ func TestArrangeLibrary(t *testing.T) {
 			},
 		},
 		{
-			name:       "同じ話の録画をまとめ、見終えた話数までの話を見終えたことにする",
+			name:       "同じエピソードの録画をまとめ、見終えた話数までのエピソードを見終えたことにする",
 			works:      []*animerecord.LibraryWork{work(firstTID, titleA, new(int32(1)))},
 			recordings: recordings,
 			check: func(t *testing.T, works []*animerecord.LibraryWork) {

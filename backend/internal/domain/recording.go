@@ -33,7 +33,7 @@ type Recording struct {
 	Drops         int64
 	Errors        int64
 	Scrambled     int64
-	// JudgedDrops は、録画の状態と重複の回避の判定に数えるドロップ。映像と音声の PID のドロップだけを数える (設計書 5.3)。
+	// JudgedDrops は、録画の状態と重複の回避の判定に使う、判定対象のドロップ。映像と音声の PID のドロップだけを数える (設計書 5.3)。
 	JudgedDrops int64
 	// ScrambledRatio は、ES の PID だけで出した、スクランブルされていたパケットの割合 (#1517)。判定しなかった録画では nil。
 	ScrambledRatio *float64
@@ -72,7 +72,7 @@ type RecordingLiveStats struct {
 	UpdatedAt time.Time
 }
 
-// RecordingFile は、録画のファイル (録画ファイル、生成物)。
+// RecordingFile は、録画に属するファイル (セグメントとその他のファイル)。
 type RecordingFile struct {
 	ID          uuid.UUID
 	RecordingID uuid.UUID
@@ -90,7 +90,7 @@ type RecordingFile struct {
 	TunerName  *string
 	// TranscodeFrameRate は、Kotatsu が録画を変換した MP4 のフレームレート (#1509)。ほかのファイルと、記録する前に変換した MP4 では nil。
 	TranscodeFrameRate *int32
-	// External は、Kotatsu が書いていない、プールにあった TS を取り込んだファイルかどうか (#1734)。録画を消しても残す。
+	// External は、Kotatsu が書いていない、プールにあった TS をインポートしたファイルかどうか (#1734)。録画を消しても残す。
 	External  bool
 	CreatedAt time.Time
 }
@@ -209,7 +209,7 @@ type RecordingJikkyoSource struct {
 	Sid           int64
 }
 
-// OtherAnimeBroadcast は、録画と同じ話の、別の放送 (#1361)。StartAt と EndAt を OffsetSeconds だけずらしたものが、実際の放送の時間帯。
+// OtherAnimeBroadcast は、録画と同じエピソードの、別の放送 (#1361)。StartAt と EndAt を OffsetSeconds だけずらしたものが、実際の放送の時間帯。
 type OtherAnimeBroadcast struct {
 	PID             int32
 	StartAt         time.Time

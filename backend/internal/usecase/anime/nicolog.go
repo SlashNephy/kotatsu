@@ -118,7 +118,7 @@ func (m *NicologMatcher) Match(ctx context.Context) (*MatchResult, error) {
 	return result, nil
 }
 
-// find は、作品 title の話 count のファイルのパスを返す。見つからなければ nil と errNicologFileNotFound を返す。作品名は、正規化して完全に一致するものだけを使う。
+// find は、作品 title の第 count 話のファイルのパスを返す。見つからなければ nil と errNicologFileNotFound を返す。作品名は、正規化して完全に一致するものだけを使う。
 func (m *NicologMatcher) find(ctx context.Context, folders map[string]string, listings map[string][]*nicolog.Entry, title string, count float64, result *MatchResult) (*string, error) {
 	folder, ok := folders[TitleKey(title)]
 	if !ok || count != float64(int(count)) {

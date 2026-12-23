@@ -45,12 +45,12 @@ type Reservation struct {
 	Enabled  bool
 	// DisabledReason は、Kotatsu が予約を無効にした理由 (#1500)。人が無効にした予約と、有効な予約では空。
 	DisabledReason ReservationDisabledReason
-	// DisabledServiceID は、DisabledReason が ReservationDisabledReasonRecordedEpisode のときの、先に同じ回を録った録画のサービス。分からなければ nil。
+	// DisabledServiceID は、DisabledReason が ReservationDisabledReasonRecordedEpisode のときの、先に同じエピソードを録った録画のサービス。分からなければ nil。
 	DisabledServiceID *int64
 	FollowEventRelay  bool
 	// Overrides は、この予約の録画設定の上書き。
 	Overrides *RecordingOverrides
-	// RelayedFrom は、イベントリレーで引き継いだ予約の、引き継ぎ元の予約。引き継いだ予約でなければ nil。
+	// RelayedFrom は、リレー予約の、リレー元の予約。リレー予約でなければ nil。
 	RelayedFrom *uuid.UUID
 	// Assignment は、neko が計算したチューナーの割り当ての結果 (設計書 4.5)。
 	Assignment *Assignment
@@ -63,7 +63,7 @@ type Reservation struct {
 // ReservationDisabledReason は、Kotatsu が予約を無効にした理由 (#1500)。人が無効にした予約 (#1504) と見分ける。
 //
 // ENUM(
-// recorded_episode // ルール予約の録画の録り始めに、EIT[p/f] で同じ回を録画済みと分かったので、録画をやめたこと。
+// recorded_episode // ルール予約の録画の録り始めに、EIT[p/f] で同じエピソードを録画済みと分かったので、録画をやめたこと。
 // )
 type ReservationDisabledReason string
 
@@ -121,7 +121,7 @@ type RecordingSettings struct {
 	EndMarginSeconds   int
 	// Priority は予約の優先度。チューナーが足りないときは、高い予約から割り当てる。
 	Priority int
-	// JoinSegments は、引き継ぎや再起動で分かれた録画のファイルを、録画が終わったら 1 つにつなぐかどうか (設計書 5.4)。
+	// JoinSegments は、引き継ぎや再起動で分かれた録画ファイルを、録画が終わったら 1 つにつなぐかどうか (設計書 5.4)。
 	JoinSegments bool
 	// DetectCM は、録画が終わったら、CM とみなす区間を見分けるかどうか (設計書 6.1)。既定では見分けない。
 	DetectCM bool

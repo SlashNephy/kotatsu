@@ -20,7 +20,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/metrics"
 )
 
-// TestDBCollector は、DB の録画、予約、割り振り、チューナー、保存先プール、ジョブの状態を、メトリクスとして返すことを確認する (設計書 11.3)。
+// TestDBCollector は、DB の録画、予約、担当、チューナー、保存先プール、ジョブの状態を、メトリクスとして返すことを確認する (設計書 11.3)。
 func TestDBCollector(t *testing.T) {
 	t.Parallel()
 

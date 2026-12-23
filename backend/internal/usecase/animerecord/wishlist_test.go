@@ -212,8 +212,8 @@ func TestPickWishlistWorks(t *testing.T) {
 	}
 }
 
-// TestWishlistRuleInput は、候補の作品から作るルールが、最初の放送の作品名とサービスで、ほかの話にも一致することを確認する (#928)。
-// 番組名の話数までキーワードに入れると、その話にしか一致しないので、話数は入れない。
+// TestWishlistRuleInput は、候補の作品から作るルールが、最初の放送の作品名とサービスで、ほかのエピソードにも一致することを確認する (#928)。
+// 番組名の話数までキーワードに入れると、そのエピソードにしか一致しないので、話数は入れない。
 func TestWishlistRuleInput(t *testing.T) {
 	t.Parallel()
 
@@ -471,7 +471,7 @@ func TestImportAniListWishlistSpacing(t *testing.T) {
 	}
 }
 
-// TestImportWishlistDetails は、見たいリストの取り込みで、次に見る話、見終えた話数、全話数、放送の時期、画像も取り込むことを確認する (#1230)。
+// TestImportWishlistDetails は、見たいリストの取り込みで、次に見るエピソード、見終えた話数、全話数、放送の時期、画像も取り込むことを確認する (#1230)。
 func TestImportWishlistDetails(t *testing.T) {
 	t.Parallel()
 
@@ -490,7 +490,7 @@ func TestImportWishlistDetails(t *testing.T) {
 					Next:     &fakeEpisode{ID: "RXBpc29kZS0x", AnnictID: 104, Number: new(4), NumberText: new("第4話"), Title: new("サブタイトル")},
 					Episodes: new(12), Season: "AUTUMN", SeasonYear: 2026, Image: "https://example.com/a.jpg",
 				},
-				// 見たいだけの作品は、次に見る話を持たず、全話数が 0 なら分からないとする。
+				// 見たいだけの作品は、次に見るエピソードを持たず、全話数が 0 なら分からないとする。
 				{ID: 11, Title: titleB, Status: stateWannaWatch, Episodes: new(0)},
 			},
 			want: []string{

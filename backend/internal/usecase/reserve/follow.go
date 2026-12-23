@@ -26,7 +26,7 @@ const (
 	DefaultFollowInterval = 5 * time.Minute
 	// DefaultFinishedGrace は、録画の予定の終わりが過ぎてから、終わった予約を消すまでの猶予。
 	DefaultFinishedGrace = time.Hour
-	// RelayWindow は、予約の終わりが過ぎてからも、イベントリレーの引き継ぎ先が EPG に出るのを待つ時間 (#639)。
+	// RelayWindow は、予約の終わりが過ぎてからも、リレー先が EPG に出るのを待つ時間 (#639)。
 	// 終わった予約は DefaultFinishedGrace で消えるので、それより長くしない。
 	RelayWindow = DefaultFinishedGrace
 )
@@ -48,7 +48,7 @@ type FollowerOptions struct {
 // Follower は、番組の変更に予約を追従させる (設計書 4.6)。
 //
 //   - EPG で放送時間や番組情報が変わったら、予約の番組情報と時刻を更新する。予約が変わると、割り当ても計算し直される。
-//   - イベントリレーで別のサービスに引き継がれる番組では、予約で追従が有効なら、引き継ぎ先の番組予約を作る。
+//   - イベントリレーで別のサービスに続く番組では、予約で追従が有効なら、リレー先の番組予約を作る。
 //   - 放送が終わって猶予が過ぎ、録画も終わった予約を消す。EID が別の番組に再利用されても、その番組を予約できるようにする (#510)。
 type Follower struct {
 	pool         *pgxpool.Pool
@@ -110,7 +110,7 @@ func (f *Follower) Run(ctx context.Context) error {
 type FollowResult struct {
 	// Updated は、番組情報か時刻を更新した予約の数。
 	Updated int
-	// Relayed は、イベントリレーの引き継ぎ先に作った予約の数。
+	// Relayed は、リレー先に作った予約の数。
 	Relayed int
 	// Removed は、放送が終わったので消した予約の数。
 	Removed int
@@ -150,7 +150,7 @@ func (f *Follower) RunOnce(ctx context.Context) (*FollowResult, error) {
 			}
 		}
 
-		// 無効にした予約と、追従しない予約は、引き継ぎ先に予約を作って録り直さない。
+		// 無効にした予約と、追従しない予約は、リレー先に予約を作って録り直さない。
 		relaying, err := q.ListReservationsToRelay(ctx, now.Add(-RelayWindow))
 		if err != nil {
 			return fmt.Errorf("failed to list reservations to relay: %w", err)
@@ -230,8 +230,8 @@ func (f *Follower) update(ctx context.Context, tx pgx.Tx, row *sqlc.ListReservat
 	return true, f.reservations.record(ctx, tx, followerActor(), "reservation.update", reservation, summary)
 }
 
-// relay は、番組のイベントリレーの引き継ぎ先に、番組予約を作る。引き継ぎ先の番組が EPG にまだ無ければ、次の追従を待つ。
-// 引き継ぎ先の予約は、元の予約の録画設定を引き継ぎ、元の予約と関連付ける。
+// relay は、番組のリレー先に、番組予約を作る。リレー先の番組が EPG にまだ無ければ、次の追従を待つ。
+// リレー予約は、リレー元の予約の録画設定を引き継ぎ、リレー元の予約と関連付ける。
 // ルール予約からは、一致したルールの上書きに予約ごとの上書きを重ねた録画設定を、割り当てと同じく引き継ぐ (#2303)。
 func (f *Follower) relay(ctx context.Context, tx pgx.Tx, row *sqlc.ListReservationsToRelayRow, now time.Time) (int, error) {
 	targets, err := domain.RelayedPrograms(row.ServiceID, row.ProgramRelatedItems)
@@ -243,7 +243,7 @@ func (f *Follower) relay(ctx context.Context, tx pgx.Tx, row *sqlc.ListReservati
 	if row.Kind == domain.ReservationKindRule && row.RuleSettings != nil {
 		merged, err := domain.MergeOverrides(row.RuleSettings, row.Settings)
 		if err != nil {
-			// 引き継ぎ先を作れなくても、ほかの予約の追従は止めない (#521)。
+			// リレー予約を作れなくても、ほかの予約の追従は止めない (#521)。
 			f.logger.WarnContext(ctx, "failed to merge the recording settings to relay", slog.String("reservation_id", row.ID.String()), slog.Any("error", err))
 
 			return 0, nil
@@ -264,11 +264,11 @@ func (f *Follower) relay(ctx context.Context, tx pgx.Tx, row *sqlc.ListReservati
 			EventID:          target.EventID,
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
-			// 引き継ぎ先の予約がすでにあるか、引き継ぎ先の番組が EPG にまだ無い。
+			// リレー先の予約がすでにあるか、リレー先の番組が EPG にまだ無い。
 			continue
 		}
 		if err != nil {
-			// 1 件の引き継ぎ先を作れなくても、ほかの予約の追従は止めない (#521)。
+			// 1 件のリレー予約を作れなくても、ほかの予約の追従は止めない (#521)。
 			f.logger.WarnContext(ctx, "failed to create a relayed reservation", slog.String("reservation_id", row.ID.String()), slog.Any("error", err))
 
 			continue
@@ -320,7 +320,7 @@ func (f *Follower) removeFinished(ctx context.Context, tx pgx.Tx, now time.Time)
 	return removed, nil
 }
 
-// insertRelayed は、引き継ぎ先の予約を、セーブポイントの中で作る。失敗しても、追従のトランザクションは続けられる。
+// insertRelayed は、リレー予約を、セーブポイントの中で作る。失敗しても、追従のトランザクションは続けられる。
 func insertRelayed(ctx context.Context, tx pgx.Tx, params *sqlc.InsertRelayedReservationParams) (uuid.UUID, error) {
 	var reservationID uuid.UUID
 	err := pgx.BeginFunc(ctx, tx, func(sp pgx.Tx) error {

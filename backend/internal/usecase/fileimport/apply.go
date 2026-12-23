@@ -32,11 +32,11 @@ import (
 )
 
 const (
-	// importSource は、import_sources に記録する取り込み元の名前。
+	// importSource は、import_sources に記録するインポート元の名前。
 	importSource = "files"
-	// kindRecorded は、import_sources の kind。EPGStation から取り込んだ録画と同じく、アニメの作品との結びつきの対象にする (設計書 3.8)。
+	// kindRecorded は、import_sources の kind。EPGStation からインポートした録画と同じく、アニメの作品との結びつきの対象にする (設計書 3.8)。
 	kindRecorded = "recorded"
-	// DefaultMinAge は、取り込むファイルの、最後に書いてから空ける時間の既定値。書いている途中のファイルを取り込まないためである。
+	// DefaultMinAge は、インポートするファイルの、最後に書いてから空ける時間の既定値。書いている途中のファイルをインポートしないためである。
 	DefaultMinAge = 10 * time.Minute
 	// serviceIDBase は、Kotatsu のサービス ID (network_id * 100000 + service_id) の桁の区切り。
 	serviceIDBase = 100000
@@ -53,17 +53,17 @@ var (
 	errDryRun = errors.New("dry run")
 )
 
-// extensions は、取り込む TS の拡張子 (小文字)。
+// extensions は、インポートする TS の拡張子 (小文字)。
 func extensions() []string {
 	return []string{".ts", ".m2ts"}
 }
 
-// Options は、取り込みの条件。
+// Options は、インポートの条件。
 type Options struct {
-	// PoolID と Dir は、取り込むファイルを探すプールと、プールの中のディレクトリ (/ 区切り)。空か . ならプールの全体。
+	// PoolID と Dir は、インポートするファイルを探すプールと、プールの中のディレクトリ (/ 区切り)。空か . ならプールの全体。
 	PoolID string
 	Dir    string
-	// UserID は、監査ログに残す、取り込んだユーザー。dry run では uuid.Nil() でよい。
+	// UserID は、監査ログに残す、インポートしたユーザー。dry run では uuid.Nil() でよい。
 	UserID uuid.UUID
 	// MinAge は、最後に書いてからこれだけたっていないファイルを、書いている途中とみなして飛ばす時間。
 	MinAge time.Duration
@@ -71,19 +71,19 @@ type Options struct {
 	DryRun bool
 }
 
-// Result は、取り込みの結果。
+// Result は、インポートの結果。
 type Result struct {
-	// Imported は、取り込んだ (dry run では取り込む) ファイル。
+	// Imported は、インポートした (dry run ではインポートする) ファイル。
 	Imported []*Imported
-	// AlreadyImported は、前に取り込んだので飛ばしたファイルの数。
+	// AlreadyImported は、前にインポートしたので飛ばしたファイルの数。
 	AlreadyImported int
-	// AlreadyRecorded は、もう録画のファイルとして記録されているので飛ばしたファイル (Kotatsu が録った録画など) の数。
+	// AlreadyRecorded は、もう録画ファイルとして記録されているので飛ばしたファイル (Kotatsu が録った録画など) の数。
 	AlreadyRecorded int
-	// Skipped は、取り込めなかったファイルと、その理由。
+	// Skipped は、インポートできなかったファイルと、その理由。
 	Skipped []*Skipped
 }
 
-// Imported は、取り込んだファイルと、録画にした番組。
+// Imported は、インポートしたファイルと、録画にした番組。
 type Imported struct {
 	Path        string
 	ServiceName string
@@ -91,13 +91,13 @@ type Imported struct {
 	StartAt     time.Time
 }
 
-// Skipped は、取り込めなかったファイル。
+// Skipped は、インポートできなかったファイル。
 type Skipped struct {
 	Path   string
 	Reason string
 }
 
-// skipError は、そのファイルを取り込まずに次へ進むことを表す。Error は飛ばした理由を返す。
+// skipError は、そのファイルをインポートせずに次へ進むことを表す。Error は飛ばした理由を返す。
 type skipError struct {
 	reason string
 }
@@ -112,13 +112,13 @@ func skip(format string, args ...any) error {
 	return &skipError{reason: fmt.Sprintf(format, args...)}
 }
 
-// Database は、取り込みに使う DB。*pgxpool.Pool が満たす。
+// Database は、インポートに使う DB。*pgxpool.Pool が満たす。
 type Database interface {
 	sqlc.DBTX
 	Begin(ctx context.Context) (pgx.Tx, error)
 }
 
-// Importer は、プールにある TS を録画として取り込む。
+// Importer は、プールにある TS を録画としてインポートする。
 type Importer struct {
 	clock    clock.Clock
 	recorder audit.Recorder
@@ -126,14 +126,14 @@ type Importer struct {
 	store    *kago.Store
 }
 
-// NewImporter は Importer を返す。inserter は、取り込んだ録画を解析するジョブを投入する。store は、このインスタンスにマウントされたプール。
+// NewImporter は Importer を返す。inserter は、インポートした録画を解析するジョブを投入する。store は、このインスタンスにマウントされたプール。
 func NewImporter(clk clock.Clock, recorder audit.Recorder, inserter analysis.Inserter, store *kago.Store) *Importer {
 	return &Importer{clock: clk, recorder: recorder, inserter: inserter, store: store}
 }
 
-// Apply は、プール opts.PoolID のディレクトリ opts.Dir の中の TS を、ファイルごとに 1 つのトランザクションで録画として取り込む。
-// 取り込んだことを import_sources に、プールとパス、大きさ、更新日時から作った ID で記録するので、何度実行しても二重に取り込まない。
-// もう録画のファイルとして記録されているファイルも取り込まない。
+// Apply は、プール opts.PoolID のディレクトリ opts.Dir の中の TS を、ファイルごとに 1 つのトランザクションで録画としてインポートする。
+// インポートしたことを import_sources に、プールとパス、大きさ、更新日時から作った ID で記録するので、何度実行しても二重にインポートしない。
+// もう録画ファイルとして記録されているファイルもインポートしない。
 func (im *Importer) Apply(ctx context.Context, db Database, opts *Options) (*Result, error) {
 	dir, err := cleanDir(opts.Dir)
 	if err != nil {
@@ -153,7 +153,7 @@ func (im *Importer) Apply(ctx context.Context, db Database, opts *Options) (*Res
 	}
 	actor := audit.User(opts.UserID)
 	if opts.UserID == uuid.Nil() {
-		// dry run では、ユーザーを指定しなくてよい。書き込みは巻き戻すので、取り込んだ人は残らない。
+		// dry run では、ユーザーを指定しなくてよい。書き込みは巻き戻すので、インポートした人は残らない。
 		actor = audit.System(importSource)
 	}
 
@@ -198,7 +198,7 @@ func inDir(rel, dir string) bool {
 }
 
 // sourceID は、プールのファイルの、import_sources の ID を返す。プールとパス、大きさ、更新日時の SHA-256 の先頭の 8 バイト。
-// ファイルを書き換えれば、別のファイルとして取り込み直せる。
+// ファイルを書き換えれば、別のファイルとしてインポートし直せる。
 func sourceID(poolID string, entry *kago.Entry) int64 {
 	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%d\x00%d", poolID, entry.Path, entry.Size, entry.ModifiedAt.UnixNano()))
 	var id int64
@@ -208,7 +208,7 @@ func sourceID(poolID string, entry *kago.Entry) int64 {
 	return id
 }
 
-// applier は、1 回の取り込みの状態を持つ。
+// applier は、1 回のインポートの状態を持つ。
 type applier struct {
 	importer *Importer
 	db       Database
@@ -219,7 +219,7 @@ type applier struct {
 	result   *Result
 }
 
-// apply は、1 つのファイルを取り込む。取り込めないファイルは、理由を結果に残して nil を返す。
+// apply は、1 つのファイルをインポートする。インポートできないファイルは、理由を結果に残して nil を返す。
 func (a *applier) apply(ctx context.Context, entry *kago.Entry) error {
 	q := sqlc.New(a.db)
 	source := sourceID(a.opts.PoolID, entry)
@@ -264,7 +264,7 @@ func (a *applier) apply(ctx context.Context, entry *kago.Entry) error {
 		return nil
 	})
 	if pgErr := (*pgconn.PgError)(nil); errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolation {
-		// 確認してから書くまでの間に、ほかで取り込んだか記録した。
+		// 確認してから書くまでの間に、ほかでインポートしたか記録した。
 		a.result.AlreadyImported++
 
 		return nil
@@ -279,7 +279,7 @@ func (a *applier) apply(ctx context.Context, entry *kago.Entry) error {
 	return nil
 }
 
-// recording は、ファイルから求めた、取り込む録画。
+// recording は、ファイルから求めた、インポートする録画。
 type recording struct {
 	serviceID    int64
 	event        *Event
@@ -292,7 +292,7 @@ type recording struct {
 	recordedUntil time.Time
 }
 
-// read は、ファイルの先頭と終わりを読み、取り込む録画を求める。取り込めなければ skipError を返す。
+// read は、ファイルの先頭と終わりを読み、インポートする録画を求める。インポートできなければ skipError を返す。
 func (a *applier) read(entry *kago.Entry) (*recording, error) {
 	f, err := a.importer.store.Open(a.opts.PoolID, entry.Path)
 	if err != nil {
@@ -389,7 +389,7 @@ func describeService(networkID *uint16, s *Service) string {
 	return fmt.Sprintf("%s, service %d %q", network, s.ServiceID, s.Name)
 }
 
-// insert は、録画と、そのセグメントのファイルを記録し、取り込んだことを import_sources と監査ログに残し、解析するジョブを投入する。
+// insert は、録画と、そのセグメントのファイルを記録し、インポートしたことを import_sources と監査ログに残し、解析するジョブを投入する。
 func (a *applier) insert(ctx context.Context, tx pgx.Tx, entry *kago.Entry, source int64, r *recording) error {
 	q := sqlc.New(tx)
 	now := a.importer.clock.Now()

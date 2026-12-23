@@ -20,7 +20,7 @@ const maxAvatars = 8;
 
 // AnimeFollowingWatchingList は、ログイン中のユーザーが Annict と AniList でフォローしている人が「見てる」にした作品の、
 // これからの放送 (設計書 3.8、#1968)。見ている人の多い順に並べる。見たいリストの候補 (AnimeWishlistList) と同じく、
-// ルールは、予約できるユーザーが押したときだけ作る。視聴者は、見られるが、ルールも予約も作れない (設計書 9.7)。
+// ルールは、予約できるユーザーが押したときだけ作る。視聴者ロールのユーザーは、見られるが、ルールも予約も作れない (設計書 9.7)。
 export function AnimeFollowingWatchingList() {
   const { t } = useTranslation();
   // 予約やルールが変わったとき (作ったルールの照合で予約ができたときを含む) と、フォロー中の人が見ている作品を

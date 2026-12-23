@@ -12,11 +12,11 @@ SET
 
 -- name: GetAcquireCompatibility :one
 -- 動かしてよいバイナリの下限と、下限を満たすバイナリで動いている、holder のほかの role のインスタンスの数を返す (#2195)。
--- 下限より古い mikan は、下限を満たす mikan がほかにいれば、割り振りを取らずに任せる。
+-- 下限より古い mikan は、下限を満たす mikan がほかにいれば、担当を取らずに任せる。
 SELECT c.min_binary_version, (
   SELECT count(*) FROM instances i
   WHERE i.role = @role AND i.heartbeat_at > @alive_since AND i.id <> @holder AND i.schema_version >= c.min_binary_version
-    -- 割り振りを取らずにいる mikan は、任せる先に数えない (#2200)。
+    -- 担当を取らずにいる mikan は、任せる先に数えない (#2200)。
     AND (i.acquire_paused_until IS NULL OR i.acquire_paused_until <= @now::timestamptz)
 )::bigint AS compatible_peers
 FROM schema_compatibility c WHERE c.id;

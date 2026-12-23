@@ -164,7 +164,7 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
               lv1
               lv2
             }
-            # TMDB で結びつけた作品と話 (#1651、設計書 3.9)。詳細でだけ引く。
+            # TMDB で結びつけた作品とエピソード (#1651、設計書 3.9)。詳細でだけ引く。
             dramaEpisode {
               series {
                 tmdbId
@@ -180,7 +180,7 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
               url
               watched
             }
-            # しょぼいカレンダーで結びつけた話 (設計書 3.8)。詳細でだけ引く。
+            # しょぼいカレンダーで結びつけたエピソード (設計書 3.8)。詳細でだけ引く。
             animeEpisodes {
               syobocalTid
               syobocalUrl
@@ -316,7 +316,7 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
       )
     : undefined;
   // createRule は、番組名から読んだ作品名とサービスを条件に引き継いで、ルールの作成画面を開く。番組検索の「この条件でルールを作成」と
-  // 同じ画面。話数やサブタイトルまで入れると、その話にしか一致しないため、作品名だけにする (#1240)。
+  // 同じ画面。話数やサブタイトルまで入れると、そのエピソードにしか一致しないため、作品名だけにする (#1240)。
   const createRule = () =>
     void navigate({
       to: '/rules/$ruleId',
@@ -534,7 +534,7 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
               </Menu>
             </Button.Group>
           )}
-          {/* 放送の終わった番組は予約できないが、同じ番組名のこれからの回を録るルールは作れる。 */}
+          {/* 放送の終わった番組は予約できないが、同じ番組名のこれからのエピソードを録るルールは作れる。 */}
           {!canRecord && canCreateRule && (
             <Button
               variant="default"

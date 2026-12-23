@@ -205,7 +205,7 @@ func animeRecordError(err error) error {
 // maxRecordTitleRunes は、手で記録するときに受け取る作品名の長さの上限。
 const maxRecordTitleRunes = 200
 
-// recordAnimeEpisodes は、ログイン中のユーザーが手で選んだ話を、連携した記録先ごとに記録するジョブを入れる (#1232)。
+// recordAnimeEpisodes は、ログイン中のユーザーが手で選んだエピソードを、連携した記録先ごとに記録するジョブを入れる (#1232)。
 func (r *Resolver) recordAnimeEpisodes(ctx context.Context, input *model.RecordAnimeEpisodesInput) (bool, error) {
 	principal, err := viewer(ctx)
 	if err != nil {
@@ -232,7 +232,7 @@ func (r *Resolver) recordAnimeEpisodes(ctx context.Context, input *model.RecordA
 	return true, nil
 }
 
-// recordAnimeEpisodesNow は、ログイン中のユーザーが手で選んだ話を、連携した記録先ごとに、その場で記録して結果を返す (#2920)。
+// recordAnimeEpisodesNow は、ログイン中のユーザーが手で選んだエピソードを、連携した記録先ごとに、その場で記録して結果を返す (#2920)。
 // recordAnimeEpisodes と違い、管理者が連携を無効にしていれば、記録済みと見分けられるよう、FORBIDDEN を返す。
 func (r *Resolver) recordAnimeEpisodesNow(ctx context.Context, input *model.RecordAnimeEpisodesInput) (*model.AnimeManualRecordResult, error) {
 	principal, err := viewer(ctx)
@@ -270,7 +270,7 @@ func (r *Resolver) recordAnimeEpisodesNow(ctx context.Context, input *model.Reco
 	return &model.AnimeManualRecordResult{Destinations: destinations}, nil
 }
 
-// manualTarget は、手で記録する話の入力を、usecase の形にする。番組、録画、作品のどれか 1 つを受け付ける。
+// manualTarget は、手で記録するエピソードの入力を、usecase の形にする。番組、録画、作品のどれか 1 つを受け付ける。
 func (r *Resolver) manualTarget(ctx context.Context, input *model.RecordAnimeEpisodesInput) (*animerecord.ManualTarget, error) {
 	given := 0
 	for _, set := range []bool{input.Program != nil, input.Recording != nil, input.Tid != nil} {

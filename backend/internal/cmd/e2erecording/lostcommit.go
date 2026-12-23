@@ -54,7 +54,7 @@ func lostCommit(ctx context.Context, s *stack) error {
 	if !proxy.lost.Load() {
 		return errors.New("the connection was not cut on the commit that finishes the recording")
 	}
-	// mikan が、コミットのエラーを受け取って後始末を終えるのを待つ。終えた割り振りは、手放さずに終わったことにする。
+	// mikan が、コミットのエラーを受け取って後始末を終えるのを待つ。終えた担当は、手放さずに終わったことにする。
 	err = s.eventually(ctx, "the assignment finishes", stepTimeout, func(ctx context.Context) (bool, error) {
 		var state string
 		err := s.pool.QueryRow(ctx, "SELECT state FROM recording_assignments WHERE reservation_id = $1", rec.reservationID).Scan(&state)

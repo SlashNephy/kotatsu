@@ -22,7 +22,7 @@ type CountRecordingAssignmentsByStateRow struct {
 	Count int64
 }
 
-// /metrics に出す、状態ごとの録画の割り振りの数。
+// /metrics に出す、状態ごとの録画の担当の数。
 func (q *Queries) CountRecordingAssignmentsByState(ctx context.Context) ([]CountRecordingAssignmentsByStateRow, error) {
 	rows, err := q.db.Query(ctx, countRecordingAssignmentsByState)
 	if err != nil {

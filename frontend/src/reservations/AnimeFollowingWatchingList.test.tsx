@@ -72,7 +72,7 @@ describe('フォロー中の人が見ている作品 (#1968)', () => {
     expect(screen.getByRole('button', { name: '予約する' })).toBeTruthy();
   });
 
-  test('視聴者には、ルールと予約のボタンを出さない', async () => {
+  test('視聴者ロールのユーザーには、ルールと予約のボタンを出さない', async () => {
     const environment = createTestEnvironment(() => ({
       data: {
         viewer: { id: 'User:1', role: 'VIEWER' },

@@ -59,9 +59,9 @@ type ListCancelledBroadcastsRow struct {
 	Channel     string
 }
 
-// 人が取り消した (無効にした) 番組の予約のうち、まだ終わっていない、番組名のあるものの放送 (#1504、設計書 4.3)。
+// 人が無効にした番組の予約のうち、まだ終わっていない、番組名のあるものの放送 (#1504、設計書 4.3)。
 // 照合で、同じ放送が別のイベント ID で送り直されても、予約し直さないために使う。
-// 録り始めに同じ回と分かって Kotatsu が無効にした予約 (#1500) も、同じ放送をもう一度予約しないよう、人が取り消したものと同じに扱う。
+// 録り始めに同じエピソードと分かって Kotatsu が無効にした予約 (#1500) も、同じ放送をもう一度予約しないよう、人が無効にしたものと同じに扱う。
 func (q *Queries) ListCancelledBroadcasts(ctx context.Context, now time.Time) ([]ListCancelledBroadcastsRow, error) {
 	rows, err := q.db.Query(ctx, listCancelledBroadcasts, now)
 	if err != nil {
@@ -100,7 +100,7 @@ type ListConflictingReservedProgramsRow struct {
 	EventID   int64
 }
 
-// 割り当ての結果が競合の、これから放送する番組の予約 (設計書 4.5)。同じ回をまとめるときに、録れない見込みの放送として扱う (#1498)。
+// 割り当ての結果が競合の、これから放送する番組の予約 (設計書 4.5)。同じエピソードをまとめるときに、録れない見込みの放送として扱う (#1498)。
 func (q *Queries) ListConflictingReservedPrograms(ctx context.Context, now time.Time) ([]ListConflictingReservedProgramsRow, error) {
 	rows, err := q.db.Query(ctx, listConflictingReservedPrograms, now)
 	if err != nil {
@@ -281,8 +281,8 @@ type ListProgramAnimeEpisodesForBundlingRow struct {
 	Count       float64
 }
 
-// 局をまたいで同じ回をまとめる (#1498) 番組のうち、1 つの話に結びついたものの、しょぼいカレンダーの TID と話数 (設計書 3.8)。
-// 2 話連続の放送のように、複数の話に結びついた番組は返さない。
+// 局をまたいで同じエピソードをまとめる (#1498) 番組のうち、1 つのエピソードに結びついたものの、しょぼいカレンダーの TID と話数 (設計書 3.8)。
+// 2 話連続の放送のように、複数のエピソードに結びついた番組は返さない。
 func (q *Queries) ListProgramAnimeEpisodesForBundling(ctx context.Context, arg ListProgramAnimeEpisodesForBundlingParams) ([]ListProgramAnimeEpisodesForBundlingRow, error) {
 	rows, err := q.db.Query(ctx, listProgramAnimeEpisodesForBundling, arg.ServiceIds, arg.StartAts)
 	if err != nil {
@@ -337,11 +337,11 @@ type ListRecordedEpisodesRow struct {
 	RecordingID   *uuid.UUID
 }
 
-// 局をまたいで同じ回をまとめる (#1498) ときの「録った回」。録画履歴のうち、@since より後に始まった録画と、
-// ほかの録画ソフトから引き継いだもの (期間で切らない)、それに録画中の録画。
+// 局をまたいで同じエピソードをまとめる (#1498) ときの「録画済みのエピソード」。録画履歴のうち、@since より後に始まった録画と、
+// ほかの録画ソフトからインポートしたもの (期間で切らない)、それに録画中の録画。
 // 録画履歴は、正常に終了し、ドロップが閾値以下の録画だけを持つ (設計書 4.4)。消した録画も、履歴は残る。
-// 同じ回の録画が複数あれば、照合は最初に一致したものを取得するので、終わりが新しい順に決まった順で返す (#1985)。
-// recording_id は、見送りの理由から録った録画を開くのに使う (#2559)。録画を消した履歴と、引き継いだ履歴では NULL。
+// 同じエピソードの録画が複数あれば、照合は最初に一致したものを取得するので、終わりが新しい順に決まった順で返す (#1985)。
+// recording_id は、スキップの理由から録った録画を開くのに使う (#2559)。録画を消した履歴と、インポートした履歴では NULL。
 func (q *Queries) ListRecordedEpisodes(ctx context.Context, since time.Time) ([]ListRecordedEpisodesRow, error) {
 	rows, err := q.db.Query(ctx, listRecordedEpisodes, since)
 	if err != nil {
@@ -390,9 +390,9 @@ type ListRecordedEpisodesBySeriesRow struct {
 	StartAt       time.Time
 }
 
-// 前の回を録らない (#1499) ときの「録った回」。録画履歴のうち、シリーズ名が @series のどれかのものの全部 (期間で切らない) と、録画中の録画。
+// 前のエピソードを録らない (#1499) ときの「録画済みのエピソード」。録画履歴のうち、シリーズ名が @series のどれかのものの全部 (期間で切らない) と、録画中の録画。
 // 録画履歴は、正常に終了し、ドロップが閾値以下の録画だけを持つ (設計書 4.4) ので、失敗した録画は含まない。消した録画も、履歴は残る。
-// 引き継いだ履歴も、録画履歴に入っている。シリーズ名は Go で読み直して比較するので、ここでは候補を絞るだけに使う。
+// インポートした履歴も、録画履歴に入っている。シリーズ名は Go で読み直して比較するので、ここでは候補を絞るだけに使う。
 // シリーズ名がまだ埋まっていない (カラムを知らない古いバイナリが書いた) 履歴は、読み落とさないよう、すべて返す。
 func (q *Queries) ListRecordedEpisodesBySeries(ctx context.Context, series []string) ([]ListRecordedEpisodesBySeriesRow, error) {
 	rows, err := q.db.Query(ctx, listRecordedEpisodesBySeries, series)
@@ -437,8 +437,8 @@ type ListReservedEpisodesRow struct {
 	EventID       *int64
 }
 
-// 前の回を録らない (#1499) ときの「予約してある回」。録画しない状態 (無効) でも競合でもなく、まだ録り始めておらず、
-// 終わりが @now より後の予約。手動の予約も含む。回は、番組名と概要と、番組のシリーズの記述子の話数から読む。
+// 前のエピソードを録らない (#1499) ときの「予約してあるエピソード」。録画しない状態 (無効) でも競合でもなく、まだ録り始めておらず、
+// 終わりが @now より後の予約。手動予約とリレー予約も含む。エピソードは、番組名と概要と、番組のシリーズの記述子の話数から読み取る。
 // 同じ照合で消えるルール予約を照合の側で除くので、番組も返す (#1724)。
 func (q *Queries) ListReservedEpisodes(ctx context.Context, now time.Time) ([]ListReservedEpisodesRow, error) {
 	rows, err := q.db.Query(ctx, listReservedEpisodes, now)
@@ -483,8 +483,8 @@ type ListUnlistedManualProgramReservationsRow struct {
 	EndAt     time.Time
 }
 
-// 番組が EPG から消えた、有効な手動の予約のうち、終わっていないもの。録画中のものも含める (#1903、#2717)。
-// 手動の予約は、番組を見失っても予定の終わりまで録るので、録り始めた後もその枠に収まる差し替え先をルールで予約しない。
+// 番組が EPG から消えた、有効な手動予約とリレー予約のうち、終わっていないもの。録画中のものも含める (#1903、#2717)。
+// 手動予約とリレー予約は、番組を見失っても予定の終わりまで録るので、録り始めた後もその枠に収まる差し替え先をルールで予約しない。
 // 放送中に上流から消え、消えた時刻で終わらせた番組 (vanished_at、設計書 3.3) も、EPG から消えたものとする。
 func (q *Queries) ListUnlistedManualProgramReservations(ctx context.Context, now time.Time) ([]ListUnlistedManualProgramReservationsRow, error) {
 	rows, err := q.db.Query(ctx, listUnlistedManualProgramReservations, now)

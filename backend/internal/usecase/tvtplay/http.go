@@ -23,7 +23,7 @@ import (
 // ChapterFileName は、.chapter ファイルを返す URL の末尾のファイル名。
 const ChapterFileName = "tvtplay.chapter"
 
-// segmentKind は、録画のファイルのうち、TS のセグメントの種類。
+// segmentKind は、録画ファイルのうち、TS のセグメントの種類。
 const segmentKind = "segment"
 
 // DownloadGate は、管理者が録画のダウンロードを有効にしているかを返す (#1762)。*settings.URLGate が満たす。

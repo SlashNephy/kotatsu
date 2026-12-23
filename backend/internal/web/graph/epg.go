@@ -299,13 +299,13 @@ func (r *Resolver) programRecorded(ctx context.Context, program *model.Program) 
 	return recorded, nil
 }
 
-// programRelayedTo は、番組のイベントリレーの引き継ぎ先を返す (#2791)。
-// 引き継ぐ番組は少ないので、引き継ぐ先がある番組でだけ、サービスと番組を取得する。
+// programRelayedTo は、番組のイベントリレーのリレー先を返す (#2791)。
+// イベントリレーのある番組は少ないので、リレー先がある番組でだけ、サービスと番組を取得する。
 func (r *Resolver) programRelayedTo(ctx context.Context, obj *model.Program) ([]*model.ProgramRelay, error) {
 	relays := make([]*model.ProgramRelay, 0, len(obj.RelayedToKeys))
 	for _, key := range obj.RelayedToKeys {
 		service, err := loadersFrom(ctx).Services.Load(ctx, key.ServiceID)()
-		// 引き継ぐ先のサービスがまだ同期されていなければ、その項目を除く。
+		// リレー先のサービスがまだ同期されていなければ、その項目を除く。
 		if e, ok := errors.AsType[*Error](err); ok && e.Code == CodeNotFound {
 			continue
 		}
@@ -326,8 +326,8 @@ func (r *Resolver) programRelayedTo(ctx context.Context, obj *model.Program) ([]
 	return relays, nil
 }
 
-// relayedProgram は、番組 obj を引き継ぐ先の番組を返す。見つからなければ found が false になる。
-// 引き継ぐ先の番組は移った時点で初めて EPG に出ることがあるので、まだ無いことがある。
+// relayedProgram は、番組 obj のリレー先の番組を返す。見つからなければ found が false になる。
+// リレー先の番組は移った時点で初めて EPG に出ることがあるので、まだ無いことがある。
 // 放送が終わってから猶予を過ぎた番組は programs から消えるので、過去の番組から、obj の終わりの時刻に放送していたものを探す。
 // タイムシフトのバッファで、前に放送した番組を見ているときに使う。
 func (r *Resolver) relayedProgram(ctx context.Context, obj *model.Program, key *domain.RelayedProgram) (*model.Program, bool, error) {

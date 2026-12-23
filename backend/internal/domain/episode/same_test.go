@@ -37,7 +37,7 @@ func TestSame(t *testing.T) {
 			want: false,
 		},
 		{
-			// 期を書かない番組名は 1 期の回かもしれないので、同じとみない。
+			// 期を書かない番組名は 1 期のエピソードかもしれないので、同じとみない。
 			name: "one station writes the season",
 			a:    &episode.Source{Name: work + " 第2期 #3"}, b: &episode.Source{Name: ep3},
 			want: false,
@@ -59,7 +59,7 @@ func TestSame(t *testing.T) {
 			want: false,
 		},
 		{
-			// 曜日ごとの枠は同じ番組紹介を持つので、シリーズ名が違えば、概要が一致しても同じ回とみない。
+			// 曜日ごとの枠は同じ番組紹介を持つので、シリーズ名が違えば、概要が一致しても同じエピソードとみない。
 			name: "weekday slots with the same summary",
 			a:    &episode.Source{Name: work + " 月曜 #4", Description: longSummary},
 			b:    &episode.Source{Name: work + " 火曜 #4", Description: longSummary},
@@ -99,7 +99,7 @@ func TestSame(t *testing.T) {
 			want: true,
 		},
 		{
-			// 片方だけが話に結びついた、話数もサブタイトルも読めない放送は、シリーズが同じだけでは同じ回としない。
+			// 片方だけがエピソードに結びついた、話数もサブタイトルも読めない放送は、シリーズが同じだけでは同じエピソードとしない。
 			name: "an anime episode without a title episode against one without the anime",
 			a:    &episode.Source{Name: work, Anime: &episode.Anime{TID: 100, Count: 3}},
 			b:    &episode.Source{Name: work + "「霧笛」"},

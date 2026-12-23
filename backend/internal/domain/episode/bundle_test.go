@@ -62,7 +62,7 @@ func TestResolve(t *testing.T) {
 			want: []outcome{{instead: 1}, keep, keep},
 		},
 		{
-			// 書き方の違う 3 局 (編とサブタイトル、編だけ、どちらも無し) は、どの 2 つも互いに同じ回と判定されるので、1 つにまとめる。
+			// 書き方の違う 3 局 (編とサブタイトル、編だけ、どちらも無し) は、どの 2 つも互いに同じエピソードと判定されるので、1 つにまとめる。
 			name: "three stations writing differently",
 			broadcasts: []broadcast{
 				{name: work + " 霧の港編 #3「霧笛」", serviceID: 1, startHour: 0},
@@ -72,7 +72,7 @@ func TestResolve(t *testing.T) {
 			want: []outcome{keep, {instead: 0}, {instead: 0}},
 		},
 		{
-			// 編を書かない回は、2 つの違う編のどちらとも同じ回と判定されるが、2 つの編どうしは違う回なので、どれもまとめない。
+			// 編を書かないエピソードは、2 つの違う編のどちらとも同じエピソードと判定されるが、2 つの編どうしは違うエピソードなので、どれもまとめない。
 			name: "a group that is not mutually the same is not bundled",
 			broadcasts: []broadcast{
 				{name: ep3, serviceID: 1, startHour: 0},
@@ -92,7 +92,7 @@ func TestResolve(t *testing.T) {
 			want:     []outcome{{recorded: true, instead: -1}, {recorded: true, instead: -1}, keep},
 		},
 		{
-			// 話数を載せない局の同時放送は、作品名が一致する回の束に入れる。
+			// 話数を載せない局の同時放送は、作品名が一致するエピソードの束に入れる。
 			name: "a simulcast without an episode joins the bundle",
 			broadcasts: []broadcast{
 				{name: work, serviceID: 1, startHour: 0},
@@ -143,7 +143,7 @@ func TestResolve(t *testing.T) {
 			want: []outcome{keep, keep},
 		},
 		{
-			// 間の放送を介してつながるだけで、重ならない放送どうしは同じ回と言えない。まとめずに、どれも録る。
+			// 間の放送を介してつながるだけで、重ならない放送どうしは同じエピソードと言えない。まとめずに、どれも録る。
 			name: "unknown episodes chained through an overlapping one",
 			broadcasts: []broadcast{
 				{name: news, serviceID: 1, startHour: 0},

@@ -90,7 +90,7 @@ type WishlistBroadcast struct {
 	Name      string
 	// Preferred は、録るのに選ぶサービスの放送かどうか。作品の最初の放送のサービスを選ぶ。
 	// 予約のある作品 (WishlistWork.Covered) では、どの放送も選ばない。録る放送は、もう決まっているため。
-	// 重複の回避 (設計書 4.4) を付けたルールで録ると、最初に録った放送のほかは、同じ番組名を録画済みとして見送るため。
+	// 重複の回避 (設計書 4.4) を付けたルールで録ると、最初に録った放送のほかは、同じ番組名を録画済みとしてスキップするため。
 	Preferred bool
 }
 
@@ -105,7 +105,7 @@ type WishlistWork struct {
 	Broadcasts []*WishlistBroadcast
 	// ReservedBroadcasts は、予約のある放送の数。候補からは外す。
 	ReservedBroadcasts int
-	// Covered は、これからの放送のどれかに予約 (ルール予約か手動の予約) があるか、放送のどれかから作るルールと同じ
+	// Covered は、これからの放送のどれかに予約 (ルール予約、番組予約、リレー予約) があるか、放送のどれかから作るルールと同じ
 	// キーワードとサービスのルール (無効なものも含む) がもうあるかどうか。予約済みの作品からは、ルールを作らせない。
 	// 同じ作品のルールを二重に作らないため。ルールの照合が予約を作る前や、重複の回避で予約しなかった放送でも、ルールで見分ける。
 	Covered bool
@@ -630,7 +630,7 @@ func reservedWishlistPrograms(ctx context.Context, q *sqlc.Queries, programs []s
 //   - 同じイベントを共有する番組 (メインチャンネルとサブチャンネルなど) が並んだら、ルールの照合 (設計書 4.4) と同じく、
 //     サービス ID の最も小さい 1 つだけを残す。
 //   - 放送の早い順 (同じ時刻なら番組表と同じサービスの並び順。#2501) に並べ、最初の放送のサービスを、録るのに選ぶサービスにする。
-//     重複の回避を付けたルールは、最初に録った放送のほかを、同じ番組名を録画済みとして見送るため。
+//     重複の回避を付けたルールは、最初に録った放送のほかを、同じ番組名を録画済みとしてスキップするため。
 //   - 予約のある放送が 1 つでもある作品と、放送のどれかから作るルールと同じキーワードとサービスのルールが rules にある作品は、
 //     予約済み (Covered) とし、録るサービスを選ばない。録る放送は、もう決まっているため。
 //   - 予約していない放送のない作品は、候補にしない。
@@ -726,7 +726,7 @@ func workTitle(sources []*WishlistSource, first *WishlistBroadcast) string {
 var bracketedMarks = regexp.MustCompile(`\[[^\[\]]{1,3}\]`)
 
 // ruleKeyword は、ルールのキーワードにする作品名を、番組名から読む。話数の前を作品名にし (設計書 3.8 の番組名の解析)、
-// 話数が書かれていなければ、マークを除いた番組名をそのまま使う。話数まで入れると、その話にしか一致しないので、話数は入れない。
+// 話数が書かれていなければ、マークを除いた番組名をそのまま使う。話数まで入れると、そのエピソードにしか一致しないので、話数は入れない。
 //
 // マークを除いた番組名が、正規化した番組名のひと続きの部分でなければ (途中にマークがある、空白が続くなど)、元の番組に一致しないので、
 // 正規化した番組名をマークで区切った、最初の空でない部分を使う (#1984)。ひと続きの部分になるときは、作ったルールとの照合
@@ -831,7 +831,7 @@ func (s *Service) CreateWishlistRule(
 
 // RuleCandidate は、候補 wishlist から、ルールを作る TID tid の作品を返す。
 // 候補になければ ErrWishlistWorkNotFound を、放送のどれかに予約があれば ErrWishlistWorkCovered を返す。
-// 予約済みの作品 (WishlistWork.Covered) には、ルールか手動の予約で録る放送が決まっているので、ルールを重ねて作らせない。
+// 予約済みの作品 (WishlistWork.Covered) には、ルールか予約で録る放送が決まっているので、ルールを重ねて作らせない。
 func RuleCandidate(wishlist *Wishlist, tid int32) (*WishlistWork, error) {
 	for _, work := range wishlist.Works {
 		if work.TID != tid {
@@ -850,7 +850,7 @@ func RuleCandidate(wishlist *Wishlist, tid int32) (*WishlistWork, error) {
 // WishlistRuleInput は、候補の作品 work を録るルールの入力を作る (#928)。条件は、最初の放送から決める。
 //
 // ルールは作品 (TID) では照合できない (ルールの条件は番組の項目だけを見る。設計書 4.2) ので、最初の放送の番組名から読んだ作品名を
-// 番組名のキーワードにし、最初の放送のサービスに限る。重複の回避、その期間、イベントリレーへの追従、同じ回をまとめるかどうかは、
+// 番組名のキーワードにし、最初の放送のサービスに限る。重複の回避、その期間、イベントリレーへの追従、同じエピソードをまとめるかどうかは、
 // ルールを作るときの既定値 (設計書 4.2) に従う。時間帯は、放送の延期や特番で外れると録り逃すので、条件に入れない。
 func WishlistRuleInput(work *WishlistWork, defaults *settings.RuleDefaults) *rule.Input {
 	first := work.Broadcasts[0]
@@ -867,9 +867,9 @@ func WishlistRuleInput(work *WishlistWork, defaults *settings.RuleDefaults) *rul
 		ValidFrom: nil, ValidUntil: nil,
 		AvoidDuplicates: defaults.AvoidDuplicates, DuplicateWindowDays: defaults.DuplicateWindowDays, FollowEventRelay: defaults.FollowEventRelay,
 		BundleSameEpisodes: defaults.BundleSameEpisodes,
-		// 前の回を録らない設定は、ルールを作るときの既定値に持たず、切で作る (#1499)。
+		// 前のエピソードを録らない設定は、ルールを作るときの既定値に持たず、切で作る (#1499)。
 		SkipEarlierEpisodes: false,
-		// 取り込んだルールや見たいリストから作るルールは、どのグループにも入れない (#1493)。
+		// インポートしたルールや見たいリストから作るルールは、どのグループにも入れない (#1493)。
 		GroupID:   nil,
 		KeepGroup: false,
 	}

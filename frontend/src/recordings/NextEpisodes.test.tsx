@@ -110,7 +110,7 @@ describe('続きの放送 (#1564)', () => {
     expect(conditions.services).toEqual(['Service:こたつテスト1']);
   });
 
-  test('視聴者には、予約とルールのボタンを出さない', async () => {
+  test('視聴者ロールのユーザーには、予約とルールのボタンを出さない', async () => {
     await renderWithRouter(
       <NextEpisodes episodes={episodes} serviceId="Service:こたつテスト1" canEdit={false} />,
       createTestEnvironment(() => undefined),

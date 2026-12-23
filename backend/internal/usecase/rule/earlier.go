@@ -13,12 +13,12 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 )
 
-// skipEarlierEpisodes は、前の回を録らないルールに一致した放送のうち、追っているシリーズの前の回を外す (設計書 4.4、#1499)。
+// skipEarlierEpisodes は、前のエピソードを録らないルールに一致した放送のうち、追っているシリーズの前のエピソードを外す (設計書 4.4、#1499)。
 //
-// 比較する相手は、録った回 (シリーズ名が一致する録画履歴の全部と、録画中の録画)、予約してある回、弾かれていない候補の放送である。
+// 比較する相手は、録画済みのエピソード (シリーズ名が一致する録画履歴の全部と、録画中の録画)、予約してあるエピソード、弾かれていない候補の放送である。
 // 相手のうち、シリーズ名が完全に一致し、開始がその放送より前で、話数がその放送より大きいものが 1 つでもあれば外す。
 // 外した放送からは、この設定を入れたルールだけを外す。どのルールにも一致しなくなった放送は、予約すべき集合から除き、
-// skipped が nil でなければ、外したルールと理由と一緒に入れる。bundled にある (同じ回をまとめて一部のルールを外した) 放送は、
+// skipped が nil でなければ、外したルールと理由と一緒に入れる。bundled にある (同じエピソードをまとめて一部のルールを外した) 放送は、
 // まとめた理由を優先して出す。
 // removed は、この照合で消えるルール予約の番組。消える予約は、比較する相手にしない (#1724)。
 func skipEarlierEpisodes(
@@ -29,7 +29,7 @@ func skipEarlierEpisodes(
 	if len(keys) == 0 {
 		return nil
 	}
-	// 人が取り消した (無効にした) 予約の番組は、外しもせず、比較する相手にもしない。外すと取り消しの記録 (無効の予約) を消してしまう。
+	// 人が無効にした予約の番組は、外しもせず、比較する相手にもしない。外すと無効にした記録 (無効の予約) を消してしまう。
 	cancelled, err := cancelledPrograms(ctx, tx, now)
 	if err != nil {
 		return err
@@ -63,8 +63,8 @@ func skipEarlierEpisodes(
 	return nil
 }
 
-// dropEarlierEpisodes は、候補の放送 candidates のうち、同じシリーズの相手 opponents (シリーズ名ごと) より前の回から、
-// 前の回を録らないルールを外す。matched、skipped、bundled の扱いは skipEarlierEpisodes と同じ。
+// dropEarlierEpisodes は、候補の放送 candidates のうち、同じシリーズの相手 opponents (シリーズ名ごと) より前のエピソードから、
+// 前のエピソードを録らないルールを外す。matched、skipped、bundled の扱いは skipEarlierEpisodes と同じ。
 func dropEarlierEpisodes(
 	matched map[programKey]*desiredProgram, candidates map[programKey]*episode.Aired, opponents map[string][]*episode.Aired,
 	skipped, bundled map[programKey]*skippedProgram,
@@ -97,8 +97,8 @@ func dropEarlierEpisodes(
 	}
 }
 
-// listEarlierOpponents は、前の回かどうかを比較する相手を、シリーズ名ごとに返す。
-// 相手は、弾かれていない (競合でない) 候補の放送、シリーズ名が series のどれかの録った回、予約してある回である。
+// listEarlierOpponents は、前のエピソードかどうかを比較する相手を、シリーズ名ごとに返す。
+// 相手は、弾かれていない (競合でない) 候補の放送、シリーズ名が series のどれかの録画済みのエピソード、予約してあるエピソードである。
 func listEarlierOpponents(
 	ctx context.Context, tx pgx.Tx, now time.Time, candidates map[programKey]*episode.Aired, series []string,
 	removed map[programKey]bool,
@@ -140,7 +140,7 @@ func listEarlierOpponents(
 	return opponents, nil
 }
 
-// airedOf は、録画か予約の番組名、概要、記述子の話数から回を読む。
+// airedOf は、録画か予約の番組名、概要、記述子の話数からエピソードを読む。
 func airedOf(name, description string, seriesEpisode *int32, startAt time.Time) *episode.Aired {
 	src := &episode.Source{Name: name, Description: description, Extended: "", SeriesEpisode: seriesEpisode, Anime: nil}
 
