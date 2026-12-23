@@ -133,12 +133,12 @@ func (c *Checker) checkSatellites(ctx context.Context, q *sqlc.Queries, known []
 	if err != nil {
 		return fmt.Errorf("failed to load the broadcast lineups: %w", err)
 	}
-	idle, err := LoadIdle(ctx, q)
+	activities, err := LoadActivities(ctx, q)
 	if err != nil {
-		return fmt.Errorf("failed to load the idle services: %w", err)
+		return fmt.Errorf("failed to load the service activities: %w", err)
 	}
 	for _, loaded := range observations {
-		obs := WithoutIdle(loaded, idle, known)
+		obs := WithoutUnconfirmed(loaded, activities, known)
 		change, ok := c.comparer.Observe(obs, known)
 		if !ok {
 			continue
