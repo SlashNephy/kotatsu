@@ -14,8 +14,14 @@
 #   build-mpeg2-decoder.sh [出力先 [cargo build の引数...]]
 set -euo pipefail
 
-out="${1:+$(realpath -m "$1")}"
-shift $(($# > 0 ? 1 : 0))
+out=""
+if (($# > 0)); then
+  case "$1" in
+    /*) out="$1" ;;
+    *) out="$PWD/$1" ;;
+  esac
+  shift
+fi
 
 frontend="$(cd "$(dirname "$0")/.." && pwd)"
 crate="$frontend/vendor/mpeg2-decoder"

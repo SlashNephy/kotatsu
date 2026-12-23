@@ -78,6 +78,7 @@ function readReference(directory, index) {
   }
 }
 
+const results = {};
 const directory = mkdtempSync(join(work, 'reference-'));
 try {
   // -f はフレームのまま書く。-r は倍精度の IDCT を使う。
@@ -88,7 +89,6 @@ try {
       timeout: 60_000,
     });
   }
-  const results = {};
   for (const name of decoders) {
     try {
       results[name] = await check(name, directory);
@@ -96,7 +96,8 @@ try {
       results[name] = { error: String(error?.message ?? error).slice(0, 200) };
     }
   }
-  parentPort.postMessage({ expected: expected.length, results });
 } finally {
   rmSync(directory, { recursive: true, force: true });
 }
+// 受け取った側は worker を止めるので、片付けてから渡す。
+parentPort.postMessage({ expected: expected.length, results });

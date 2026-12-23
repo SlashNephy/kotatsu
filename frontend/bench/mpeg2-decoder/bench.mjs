@@ -25,10 +25,11 @@ const { values: options } = parseArgs({
     json: { type: 'boolean', default: false },
   },
 });
+const seeds = (count) => Array.from({ length: count }, (_, index) => index + 1);
 // 割合が低いと欠けるパケットが少なく、ぶれるので、多くの種で計測する。
 const losses = [
-  { rate: 0.0001, seeds: [1, 2, 3, 4, 5, 6, 7, 8] },
-  { rate: 0.001, seeds: [1, 2, 3] },
+  { rate: 0.0001, seeds: seeds(24) },
+  { rate: 0.001, seeds: seeds(9) },
 ];
 // 長い録画でも 1 分ほどで終わるよう、先頭のピクチャだけを使う。
 const speedPictures = 300;
@@ -102,8 +103,12 @@ const loss = lossResults.map((result, index) => {
 // 適合性は、配信するものと、組んだものを分けて流す (known.json は、配信するものの話なので、ここでは合格の数だけを見る)。
 const conformance = [];
 if (options.file.length === 0) {
+  const shipped = await runConformance({ decoders: ['builtin', 'ffmpeg'] });
   for (const { label, decoder, build } of targets) {
-    const rows = await runConformance({ decoders: [decoder], build });
+    const rows =
+      build === undefined
+        ? shipped.filter((row) => row.decoder === decoder)
+        : await runConformance({ decoders: [decoder], build });
     const mpeg2 = rows.filter((row) => !row.mpeg1);
     conformance.push({
       label,

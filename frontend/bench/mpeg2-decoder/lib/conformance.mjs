@@ -21,7 +21,15 @@ function problems(result, expected, limits) {
     return [result.error];
   }
   const found = [];
-  if (limits.frames !== false) {
+  if (limits.frames !== undefined) {
+    // フレームが欠けると属性もずれるので、数だけを見る。
+    if (result.frames !== limits.frames) {
+      found.push(`${result.frames} frames, not ${limits.frames}`);
+    }
+    if (result.missing > 0) {
+      found.push(`${result.missing} frames not comparable`);
+    }
+  } else {
     if (result.frames !== expected) {
       found.push(`${result.frames}/${expected} frames`);
     }
@@ -47,6 +55,9 @@ function problems(result, expected, limits) {
 //   surprise  known.json と食い違うところ。なければ null
 export async function runConformance({ decoders, build, only = '' }) {
   const streams = allStreams().filter((stream) => stream.name.includes(only));
+  if (streams.length === 0) {
+    throw new Error(`no stream matches ${only}`);
+  }
   const outcomes = await runJobs(
     new URL('./conformance-worker.mjs', import.meta.url),
     streams.map((stream) => ({ stream, decoders, build })),

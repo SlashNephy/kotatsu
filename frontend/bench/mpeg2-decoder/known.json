@@ -47,8 +47,6 @@
         "ibbp",
         "ip",
         "open_gop_leading_bb",
-        "terrestrial",
-        "satellite",
         "resize",
         "rejoin"
       ]
@@ -74,16 +72,25 @@
       "allow": {
         "maxDifference": 3,
         "minPsnr": 62,
-        "frames": false
+        "frames": 58
       },
-      "streams": ["sony-ct1", "sony-ct2"]
+      "streams": ["sony-ct1"]
+    },
+    {
+      "reason": "closed GOP の先頭の B フレームを、参照するフレームが 2 枚そろわないとして出さない",
+      "allow": {
+        "maxDifference": 3,
+        "minPsnr": 62,
+        "frames": 22
+      },
+      "streams": ["sony-ct2"]
     },
     {
       "reason": "MPEG-1 には対応しない",
       "allow": {
         "maxDifference": 0,
         "minPsnr": 80,
-        "frames": false
+        "frames": 0
       },
       "streams": [
         "ccm1",

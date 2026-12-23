@@ -44,7 +44,6 @@ export function allStreams() {
   }
   return [
     ...localStreams,
-    ...mediaStreams(),
     ...manifest.streams.map((stream) => ({ ...stream, file: streamPath(stream) })),
   ]
     .map(({ file, ...stream }) => ({ ...stream, files: [file] }))

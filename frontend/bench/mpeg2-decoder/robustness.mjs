@@ -25,6 +25,9 @@ const { values: options } = parseArgs({
 const streams = allStreams().filter(
   (stream) => !stream.mpeg1 && stream.name.includes(options.only),
 );
+if (streams.length === 0) {
+  throw new Error(`no stream matches ${options.only}`);
+}
 const outcomes = await runJobs(
   new URL('./lib/robustness-worker.mjs', import.meta.url),
   streams.map((stream) => ({

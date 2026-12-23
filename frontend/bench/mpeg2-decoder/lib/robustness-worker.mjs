@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { parentPort, workerData } from 'node:worker_threads';
 
 import { createRandom, damages } from './damage.mjs';
-import { copyPlane, frames, openDecoder } from './decoders.mjs';
+import { copyPlane, frames, openDecoder, planeSizes } from './decoders.mjs';
 
 const { stream, rounds, seed, build, maxMemoryBytes, maxBytes } = workerData;
 
@@ -27,9 +27,11 @@ function digest(data, size) {
   for (const frame of frames(decoder, split(data, size))) {
     count++;
     hash.update(`${frame.width}x${frame.height} ${frame.interlaced} ${frame.topFieldFirst};`);
-    for (const { pointer, stride } of frame.planes) {
-      if (pointer <= 0 || stride <= 0 || pointer >= frame.heap.length) {
-        throw new Error(`plane at ${pointer} with stride ${stride} is outside the memory`);
+    for (const [component, [width, height]] of planeSizes(frame).entries()) {
+      const { pointer, stride } = frame.planes[component];
+      const end = pointer + (height - 1) * stride + width;
+      if (width <= 0 || height <= 0 || pointer <= 0 || stride < width || end > frame.heap.length) {
+        throw new Error(`${width}x${height} plane at ${pointer} with stride ${stride} is invalid`);
       }
     }
     for (let component = 0; component < 3; component++) {

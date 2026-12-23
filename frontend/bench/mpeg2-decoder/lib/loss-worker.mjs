@@ -43,12 +43,13 @@ for (const seed of seeds) {
     if (want === undefined) {
       continue;
     }
-    if (output.has(pts)) {
+    // 壊れたヘッダーで大きさの変わったフレームは、出なかったものとして数える。
+    if (output.get(pts)?.length === want.length) {
       last = output.get(pts);
     } else {
       missing++;
     }
-    if (last === null) {
+    if (last?.length !== want.length) {
       continue;
     }
     const difference = new Difference();

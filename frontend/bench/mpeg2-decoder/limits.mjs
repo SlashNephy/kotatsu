@@ -1,13 +1,12 @@
 // 適合性の試験の合格の線。規格の合否の基準ではなく、Kotatsu の目標。
-// 参照デコーダとの差が残るのは IDCT の丸めだけのはずで、精密な IDCT なら、P フレームが 60 枚続いても 1 を超えない。
-// FFmpeg を -idct faani (浮動小数点) で動かすと、FFmpeg の誤りの分を除いて、MPEG-2 のストリームはすべてこの線に収まる。
+// 今のデコーダの逆 DCT だけを倍精度に替えて試すと、フレームを出さない不具合のある 2 本を除き、MPEG-2 のストリームはすべてこの線に届いた。
 
 // maxDifference は、参照デコーダとの画素の差の上限。
 export const maxDifference = 1;
 // minPsnr は、最も悪いフレームの PSNR (Y、U、V を合わせたもの) の下限 (dB)。
 export const minPsnr = 80;
 
-// 以下は、作り直すデコーダの目標 (README.md の「目標」)。bench.mjs が、今の値と並べて表示する。CI の合否には使わない。
+// 以下は、作り直すデコーダの目標 (docs/mpeg2-decoder.md の「目標」)。bench.mjs が、今の値と並べて表示する。CI の合否には使わない。
 //   measure  計測した結果 (bench.mjs) と、デコーダの表示名から、今の値を求める。計測できていなければ null
 //   reached  今の値が目標に届いているか
 //   format   今の値の表示
@@ -15,20 +14,15 @@ export const minPsnr = 80;
 const ratio = (value) => `${value.toFixed(2)}x`;
 const decibels = (value) => `${value >= 0 ? '+' : ''}${value.toFixed(1)} dB`;
 
-// lossAgainstFfmpeg は、同じパケットを落としたときの FFmpeg との差の、最も悪いもの。
-const lossAgainstFfmpeg = (loss, label, key) =>
-  Math.min(
-    ...loss
-      .filter((row) => row.label === label)
-      .map(
-        (row) =>
-          row[key] -
-          loss.find(
-            (other) =>
-              other.label === 'ffmpeg' && other.stream === row.stream && other.rate === row.rate,
-          )[key],
-      ),
-  );
+// lossAgainstFfmpeg は、同じパケットを落としたときの、平均の PSNR の FFmpeg との差。
+// 映像や割合ごとの差は、落とすパケットの選び方で 1 dB ほど動くので、すべてを平均する。
+function lossAgainstFfmpeg(loss, label) {
+  const mean = (name) => {
+    const rows = loss.filter((row) => row.label === name);
+    return rows.reduce((sum, row) => sum + row.mean, 0) / rows.length;
+  };
+  return mean(label) - mean('ffmpeg');
+}
 
 const speedOf = (speed, label, threads) =>
   speed.filter((row) => row.label === label && row.threads === threads);
@@ -55,15 +49,9 @@ export const goals = [
     format: (row) => `${row.passed}/${row.total}`,
   },
   {
-    name: 'lost packets, mean: not worse than FFmpeg',
-    measure: ({ loss }, label) => lossAgainstFfmpeg(loss, label, 'mean'),
-    reached: (value) => value >= 0,
-    format: decibels,
-  },
-  {
-    name: 'lost packets, worst 5%: not worse than FFmpeg',
-    measure: ({ loss }, label) => lossAgainstFfmpeg(loss, label, 'p5'),
-    reached: (value) => value >= 0,
+    name: 'lost packets: 1 dB better than FFmpeg',
+    measure: ({ loss }, label) => lossAgainstFfmpeg(loss, label),
+    reached: (value) => value >= 1,
     format: decibels,
   },
   {

@@ -81,7 +81,10 @@ export const damages = {
   packets: (data, random) => dropPackets(data, 0.002 + random() * 0.05, random),
   bits: (data, random) => flipBits(data, 1 + below(random, Math.max(1, data.length >> 10)), random),
   headers: (data, random) => corruptHeaders(data, 1 + below(random, 24), random),
-  cut: (data, random) => data.subarray(below(random, data.length), below(random, data.length) + 1),
+  cut: (data, random) => {
+    const [a, b] = [below(random, data.length), below(random, data.length)];
+    return data.subarray(Math.min(a, b), Math.max(a, b) + 1);
+  },
   splice,
   noise: (data, random) =>
     Buffer.concat([data.subarray(0, below(random, data.length)), noise(random), data]),
