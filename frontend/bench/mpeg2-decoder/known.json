@@ -1,0 +1,101 @@
+{
+  "builtin": [
+    {
+      "reason": "IDCT の誤差が、参照するフレームを通して積もる",
+      "allow": {
+        "maxDifference": 4,
+        "minPsnr": 53.5
+      },
+      "streams": [
+        "chroma_dct_type-1",
+        "gi4",
+        "gi6",
+        "gi7",
+        "gi_9",
+        "gi_from_tape",
+        "hhi_burst_long",
+        "hhi_burst_short",
+        "ibm-bw-v3",
+        "bits_conf_lep_11",
+        "mei.2conftest.4f",
+        "mei.2conftest.60f.new",
+        "nokia6_dual",
+        "nokia6_dual_60",
+        "nokia_7",
+        "ntr_skipped_v3",
+        "sony-ct3",
+        "sony-ct4",
+        "tceh_conf2",
+        "tcela-10-killer",
+        "tcela-14",
+        "tcela-14.short",
+        "tcela-17-dots",
+        "tcela-6-slices",
+        "tcela-7-slices",
+        "tcela-8-fp-dp",
+        "tcela-9-fp-dp",
+        "Tek-5-long",
+        "Tek-5.2",
+        "TI_cl_2",
+        "toshiba_DPall-0",
+        "MEI.stream17.long",
+        "MEI2.stream17",
+        "altscan",
+        "escape",
+        "hd1080i",
+        "i_only",
+        "ibbp",
+        "ip",
+        "open_gop_leading_bb",
+        "terrestrial",
+        "satellite",
+        "resize",
+        "rejoin"
+      ]
+    },
+    {
+      "reason": "IDCT の誤差が、参照するフレームを通して積もる",
+      "allow": {
+        "maxDifference": 5,
+        "minPsnr": 48.9
+      },
+      "streams": ["att_mismatch"]
+    },
+    {
+      "reason": "IDCT の誤差が、参照するフレームを通して積もる",
+      "allow": {
+        "maxDifference": 32,
+        "minPsnr": 65.5
+      },
+      "streams": ["teracom_vlc4"]
+    },
+    {
+      "reason": "closed GOP の先頭の B フレームを、参照するフレームが 2 枚そろわないとして出さない",
+      "allow": {
+        "maxDifference": 3,
+        "minPsnr": 62,
+        "frames": false
+      },
+      "streams": ["sony-ct1", "sony-ct2"]
+    },
+    {
+      "reason": "MPEG-1 には対応しない",
+      "allow": {
+        "maxDifference": 0,
+        "minPsnr": 80,
+        "frames": false
+      },
+      "streams": [
+        "ccm1",
+        "MEI.stream16.long",
+        "MEI.stream16v2",
+        "tcela-16-matrices",
+        "tcela-18-d-pict",
+        "tcela-19-wide",
+        "anonymous",
+        "tcela-11v2",
+        "tcela-12"
+      ]
+    }
+  ]
+}
