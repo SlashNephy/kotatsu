@@ -338,12 +338,15 @@ fn macroblock(
     let done = predict(scene, &motion, column, row, band);
     if pattern != 0 {
         let weights = context.weights.of(false, state.scale_code);
-        for index in 0..6 {
-            if pattern & (32 >> index) != 0 {
-                non_intra_block(context, r, weights, block)?;
-                let (component, at, stride) = place(band, column, index, field_dct);
-                idct_add(block, band.planes[component], at, stride);
-            }
+        // One pass for each coded block and none for the others: how many there
+        // are is easier for a processor to foresee than which ones.
+        let mut left = (pattern as u32) << 26;
+        while left != 0 {
+            let index = left.leading_zeros() as usize;
+            left &= !(0x8000_0000 >> index);
+            non_intra_block(context, r, weights, block)?;
+            let (component, at, stride) = place(band, column, index, field_dct);
+            idct_add(block, band.planes[component], at, stride);
         }
     }
     Ok(Macroblock::predicted(done))
@@ -476,17 +479,16 @@ fn intra_block(
         .find(r.window())
         .ok_or(Broken)?;
     r.consume(length);
-    if size != 0 {
-        let bits = r.take(size as u32) as i32;
-        // Without a leading one it is negative (7.2.1).
-        let negative = bits >> (size - 1) == 0;
-        state.dc[component] += bits - if negative { (1 << size) - 1 } else { 0 };
-    }
+    let bits = r.take(size as u32) as i32;
+    // Without a leading one it is negative (7.2.1).
+    let negative = 2 * bits < 1 << size;
+    state.dc[component] += bits - if negative { (1 << size) - 1 } else { 0 };
     // A predictor out of its range, which only damage causes, saturates here
     // and is not let run away.
     let dc = &mut state.dc[component];
     *dc = (*dc).clamp(-4096, 4095);
     block.put(0, (*dc << context.intra_dc_shift).clamp(-2048, 2047));
+    r.refill();
     coefficients(r, context.intra, true, weights, context.scan, 0, block)
 }
 
@@ -500,22 +502,16 @@ fn non_intra_block(
     // The first coefficient has a code of its own for run 0 and level 1: `1`
     // instead of `11`, which leaves `10` free to be a coefficient there and
     // the end of the block everywhere else (Table B.14, note 2).
-    r.ensure(2);
-    let head = r.window() >> 62;
-    let mut position = u32::MAX;
-    if head >= 2 {
-        r.consume(2);
-        let factor = if head == 2 { 3 } else { -3 };
-        block.put(context.scan[0], dequantise(factor, weights[0]));
-        position = 0;
-    }
+    // Read as `11` there, it is a code like any other.
+    r.refill();
+    r.double_one();
     coefficients(
         r,
         &context.tables.non_intra,
         false,
         weights,
         context.scan,
-        position,
+        u32::MAX,
         block,
     )
 }
@@ -533,42 +529,47 @@ fn coefficients(
     block: &mut Block,
 ) -> Read<()> {
     let mut bits = *r;
-    let result = loop {
-        // An escape is 24 bits, the longest other code 17.
-        bits.ensure(24);
-        let entry = table.short(bits.window());
-        let mut factor = entry.factor();
-        let mut next = position.wrapping_add(entry.step());
-        bits.consume(entry.length());
-        if next > 63 {
-            match entry.step() {
-                Entry::END => break Ok(()),
-                Entry::ESCAPE => {
-                    let run = bits.take(6);
-                    let level = (bits.take(12) << 20) as i32 >> 20;
-                    factor = 2 * level + if intra { 0 } else { level.signum() };
-                    next = position.wrapping_add(run + 1);
-                }
-                Entry::LONG => {
-                    let Some(entry) = table.long(bits.window()) else {
-                        break Err(Broken);
-                    };
-                    bits.consume(entry.length());
-                    factor = entry.factor();
-                    next = position.wrapping_add(entry.step());
-                }
-                _ => {}
-            }
+    let result = 'block: loop {
+        // An escape is 24 bits and the longest other code 21, with the end of the
+        // block. Two fit into what a refill leaves, and refilling whether it is
+        // needed or not costs less than a branch nobody can foresee.
+        for _ in 0..2 {
+            let mut entry = table.short(bits.window());
+            let mut factor = entry.factor();
+            let mut next = position.wrapping_add(entry.step());
+            bits.consume(entry.length());
             if next > 63 {
-                break Err(Broken);
+                match entry.step() {
+                    Entry::END => break 'block Ok(()),
+                    Entry::ESCAPE => {
+                        let run = bits.take(6);
+                        let level = (bits.take(12) << 20) as i32 >> 20;
+                        factor = 2 * level + if intra { 0 } else { level.signum() };
+                        next = position.wrapping_add(run + 1);
+                    }
+                    Entry::LONG => {
+                        let Some(long) = table.long(bits.window()) else {
+                            break 'block Err(Broken);
+                        };
+                        entry = long;
+                        bits.consume(entry.length());
+                        factor = entry.factor();
+                        next = position.wrapping_add(entry.step());
+                    }
+                    _ => {}
+                }
+                if next > 63 {
+                    break 'block Err(Broken);
+                }
+            }
+            position = next;
+            let at = position as usize & 63;
+            block.put(scan[at], dequantise(factor, weights[at]));
+            if entry.is_last() {
+                break 'block Ok(());
             }
         }
-        position = next;
-        let at = position as usize & 63;
-        block.put(scan[at], dequantise(factor, weights[at]));
-        if entry.is_last() {
-            break Ok(());
-        }
+        bits.refill();
     };
     *r = bits;
     result

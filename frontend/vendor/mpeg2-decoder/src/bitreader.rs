@@ -66,7 +66,7 @@ impl<'a> BitReader<'a> {
     /// start code, and the last one in a buffer simply stops. MPEG-2 fields
     /// are at most 32 bits, so one refill always satisfies the next read.
     #[inline]
-    fn refill(&mut self) {
+    pub(crate) fn refill(&mut self) {
         let word = match self.data.get(self.next..) {
             Some(rest) if rest.len() >= 8 => big_endian(rest.first_chunk().expect("eight bytes")),
             _ => tail_word(self.data, self.next),
@@ -100,6 +100,15 @@ impl<'a> BitReader<'a> {
         debug_assert!(n <= self.reservoir_bits);
         self.reservoir <<= n;
         self.reservoir_bits -= n;
+    }
+
+    /// Read a leading `1` twice, for a code that is shorter by one there than
+    /// elsewhere. What follows has to consume it before the next refill.
+    #[inline(always)]
+    pub(crate) fn double_one(&mut self) {
+        let one = (self.reservoir >> 63) as u32;
+        self.reservoir = (self.reservoir as i64 >> one) as u64;
+        self.reservoir_bits += one;
     }
 
     /// Read `n` bits (at most 32) that the reservoir holds.
@@ -299,6 +308,19 @@ mod tests {
         reader.ensure(8);
         assert_eq!((reader.take(0), reader.bit_pos()), (0, 0));
         assert_eq!((reader.take(8), reader.bit_pos()), (0xff, 8));
+    }
+
+    #[test]
+    fn only_a_leading_one_is_doubled() {
+        for (data, doubled) in [(0b1011_0010, 0b1101_1001), (0b0111_0010, 0b0111_0010)] {
+            let bytes = [data, 0xa5, 0x5a];
+            let mut reader = BitReader::at_bit(&bytes, 0);
+            reader.double_one();
+            assert_eq!(reader.take(8), doubled);
+            let doubled = usize::from(data >> 7);
+            assert_eq!(reader.bit_pos(), 8 - doubled);
+            assert_eq!(reader.u(8 + doubled as u32) & 0xff, 0xa5);
+        }
     }
 
     #[test]
