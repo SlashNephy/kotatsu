@@ -651,6 +651,8 @@ function GuideColumnView({
                 : undefined,
               fontSize: 'var(--mantine-font-size-xs)',
               lineHeight: 1.35,
+              // 切れ目のない英字の番組名も、枠の幅で折り返す (#2967)。
+              overflowWrap: 'anywhere',
             }}
           >
             {!program.shared && (
@@ -698,7 +700,13 @@ function ServiceHeader({ column }: { column: GuideColumn }) {
   const name = toHalfWidth(column.name);
 
   return (
-    <Group gap={0} wrap="nowrap" h={headerHeight} className={classes.serviceHeader}>
+    <Group
+      gap={0}
+      wrap="nowrap"
+      h={headerHeight}
+      className={classes.serviceHeader}
+      data-testid="guide-service-header"
+    >
       <Anchor
         size="sm"
         fw={700}

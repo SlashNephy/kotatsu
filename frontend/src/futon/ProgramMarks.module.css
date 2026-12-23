@@ -1,13 +1,22 @@
-/* 番組名の後ろに並べるマーク。1 行分の高さの箱の中で、上下の真ん中に置く。 */
+/* 番組名の後ろに並べるマーク。1 行に収まれば 1 行分の高さの箱になり、マークを上下の真ん中に置く。 */
 /* 字面の中央は行の中央とほぼ同じなので、番組名の文字の大きさによらず、マークが文字の中央に揃う。 */
-/* マークが行より高くても、行の高さは広げない (箱からはみ出して描く)。 */
+/* マークが行より高くても、上下の負の余白で差を打ち消し、行の高さは広げない (箱からはみ出して描く)。 */
+/* 幅に収まらない数のマークは、縮めずに折り返す (#2967)。縮めると、枠の中の文字が潰れて読めない。 */
 .marks {
+  /* Mantine の Badge の md の高さ (--badge-height-md)。 */
+  --mark-height: calc(1.25rem * var(--mantine-scale));
+
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  height: 1lh;
+  margin-block: calc((1lh - var(--mark-height)) / 2);
   margin-inline-start: 4px;
   vertical-align: top;
+}
+
+.marks > * {
+  flex-shrink: 0;
 }
 
 /* 検索のキーワードに当たった所 (#966)。文字の色は変えず、背景だけを付ける。 */

@@ -176,7 +176,8 @@ export function RecordingCard({
         )}
       </Box>
       {/* カードは並びの行の高さまで伸びる。伸びた分は日時の行に足し、隣で日時とバッジが 2 行に折り返しても、サービスの行を揃える。 */}
-      <Stack gap={0} p="xs" flex={1}>
+      {/* 切れ目のない英字の番組名、局名、タグも、カードの幅で折り返す (#2967)。 */}
+      <Stack gap={0} p="xs" flex={1} style={{ overflowWrap: 'anywhere' }}>
         {/* 番組名は 2 行までにし、1 行でも 2 行分の高さを取って、並んだカードの日時やサービスの行を揃える。 */}
         <Text size="sm" lineClamp={2} mih="2lh">
           <ProgramTitle name={recording.name} highlights={highlights} />
