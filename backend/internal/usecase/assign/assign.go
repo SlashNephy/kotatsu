@@ -190,6 +190,8 @@ func (p *placed) hardEnd() time.Time   { return p.coreEnd }
 //
 // 戻り値は、予約と同じ順に並べる。
 func Assign(reservations []*Reservation, tuners []*Tuner) []*Assignment {
+	// 候補のチューナーを番号の順に見て、渡された並び順で結果が変わらないようにする。
+	tuners = slices.SortedFunc(slices.Values(tuners), func(a, b *Tuner) int { return cmp.Compare(a.Index, b.Index) })
 	queue := group(reservations)
 	slices.SortStableFunc(queue, compareDemands)
 
