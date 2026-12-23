@@ -1,16 +1,14 @@
 //! 8x8 inverse DCT (H.262 Annex A) in single precision.
 //!
-//! Separable: a horizontal pass over the rows that hold coefficients, then a
-//! vertical pass over all eight columns at once. Each 1-D transform uses the
-//! even/odd split of the inverse DCT matrix: the even inputs go through a
-//! 4-point transform (two butterflies and one rotation), the odd inputs
-//! through the 4x4 matrix of odd cosines, and the outputs are their sum and
-//! difference. That is 22 multiplications per 1-D transform.
+//! Separable: a horizontal pass, a transposition, a vertical pass, each on
+//! four lines or columns at once. A 1-D transform splits the inverse DCT
+//! matrix into its even and odd half, and leaves out the inputs from 4 on
+//! where the block has none: most blocks have coefficients only among the
+//! four lowest frequencies.
 //!
-//! F[7][7] does not go through the separable passes. Mismatch control
-//! (7.4.4) sets it to +-1 in most blocks, which would otherwise force the
-//! full transform on every row and column; its basis function is instead
-//! added once from a table before the final rounding.
+//! F[7][7] does not go through the passes when mismatch control (7.4.4) made
+//! it 1 from 0, as it does in half of the blocks. Its basis function is added
+//! from a table before the final rounding.
 //!
 //! Accuracy: P pictures are predicted from P pictures, so whatever this
 //! rounds differently from the encoder adds up until the next I picture.
@@ -23,7 +21,9 @@
 //! fuses a multiplication with an addition, so every build gives the same
 //! samples.
 
-use std::ops::{Add, Mul, Sub};
+use std::sync::LazyLock;
+
+use super::simd::{F32x4, I16x8};
 
 /// `cos(k * pi / 16) / 2` at `[k]`; `[0]` is unused.
 #[rustfmt::skip]
@@ -45,497 +45,259 @@ const LAST_BASIS: [[f32; 8]; 8] = [
     [-0.009515058, 0.027096594, -0.040552918, 0.04783543, -0.04783543, 0.040552918, -0.027096594, 0.009515058],
 ];
 
-/// 1.5 * 2^23. Adding it to a value under 2^22 in magnitude leaves no
-/// bits for a fraction: the sum is rounded to the nearest integer, and that
-/// integer is what its bits are over those of `ROUND` itself. On WebAssembly
-/// this is two operations where a conversion that handles every float takes
-/// many more.
-const ROUND: f32 = 12_582_912.0;
-
-/// Dequantised coefficients of one block, ready for [`idct_put`] or
-/// [`idct_add`].
+/// The dequantised coefficients of one block, column by column: F[v][u] is at
+/// `u * 8 + v`, which is what the horizontal pass takes four lines at once
+/// from.
 ///
-/// Every value must lie in [-2048, 2048], which saturation (7.4.3) and
-/// mismatch control guarantee. The 1-D gain is at most 2.65, so with that
-/// bound the residual, F[7][7] included, stays under 2^14 in magnitude.
+/// Every value must lie in [-2048, 2047], which saturation (7.4.3)
+/// guarantees and mismatch control keeps. The 1-D gain is at most 2.65, so
+/// with that bound the residual stays under 2^14 in magnitude.
+#[repr(align(16))]
 pub(crate) struct Block {
-    /// Raster order. Index 63 is zero once the block is sealed: F[7][7] is
-    /// `last`.
-    pub values: [i32; 64],
-    /// Bit `v` set when row `v` of `values` may be non-zero.
-    pub rows: u8,
-    /// Bit `u` set when column `u` of `values` may be non-zero in any row.
-    pub columns: u8,
-    /// F[7][7].
-    pub last: i32,
-    /// Bit `p` set for every raster position of `values` that holds a
-    /// coefficient and has to be cleared again.
-    pub written: u64,
+    pub values: [i16; 64],
+    /// The positions of the coefficients, all ORed together.
+    pub positions: u32,
+    /// The coefficients XORed together. Only the lowest bit matters.
+    pub parity: i32,
 }
+
+/// A position with this bit has a vertical frequency of at least 4.
+const HIGH_V: u32 = 4;
+/// A position with this bit has a horizontal frequency of at least 4.
+const HIGH_U: u32 = 32;
 
 impl Block {
-    pub fn new() -> Self {
-        Self {
-            values: [0; 64],
-            rows: 0,
-            columns: 0,
-            last: 0,
-            written: 0,
+    pub const EMPTY: Self = Self {
+        values: [0; 64],
+        positions: 0,
+        parity: 0,
+    };
+
+    /// Store the coefficient at `position`, which must not have one yet.
+    #[inline(always)]
+    pub fn put(&mut self, position: u8, value: i32) {
+        self.values[usize::from(position & 63)] = value as i16;
+        self.positions |= u32::from(position);
+        self.parity ^= value;
+    }
+
+    /// Mismatch control (7.4.4): where the coefficients add up to an even
+    /// number, the lowest bit of F[7][7] is toggled. Returns whether F[7][7]
+    /// is 1 because of that and is not in `values`.
+    #[inline(always)]
+    fn control_mismatch(&mut self) -> bool {
+        if self.parity & 1 != 0 {
+            return false;
         }
-    }
-
-    /// Complete a block whose coefficients were stored into `values` at the
-    /// raster positions `written` names, position 63 included, and whose
-    /// values XOR to `parity`: take F[7][7] out of `values`, apply mismatch
-    /// control (7.4.4), which toggles its least significant bit when the sum
-    /// of all coefficients is even, and note which rows and columns are in
-    /// use.
-    ///
-    /// The row and column sets come from the position mask in a few
-    /// operations here rather than two more per coefficient where it is
-    /// stored.
-    #[inline(always)]
-    pub fn seal(&mut self, written: u64, parity: i32) {
-        const LOW_SEVEN: u64 = 0x7f7f_7f7f_7f7f_7f7f;
-        let mut last = 0;
-        if written >> 63 != 0 {
-            last = self.values[63];
-            self.values[63] = 0;
+        if self.values[63] == 0 {
+            return true;
         }
-        if parity & 1 == 0 {
-            last ^= 1;
-        }
-        let body = written & !(1 << 63);
-        // Bit 7 of each byte, set where the byte (a row) is not zero ...
-        let used = ((body & LOW_SEVEN) + LOW_SEVEN) | body;
-        // ... gathered into one byte: bit 8v + 7 times 2^(49 - 7v) is bit
-        // 56 + v, and no two of the 64 partial products share a bit.
-        self.rows =
-            (((used >> 7) & 0x0101_0101_0101_0101).wrapping_mul(0x0102_0408_1020_4080) >> 56) as u8;
-        let folded = body | (body >> 32);
-        let folded = folded | (folded >> 16);
-        self.columns = (folded | (folded >> 8)) as u8;
-        self.last = last;
-        self.written = body;
-    }
-
-    /// Zero the positions that were written, so that the next block starts
-    /// from nothing without a pass over all sixty-four.
-    #[inline]
-    pub fn clear(&mut self) {
-        let mut mask = self.written;
-        while mask != 0 {
-            self.values[mask.trailing_zeros() as usize] = 0;
-            mask &= mask - 1;
-        }
-        self.rows = 0;
-        self.columns = 0;
-        self.last = 0;
-        self.written = 0;
+        self.values[63] ^= 1;
+        false
     }
 }
 
-/// The arithmetic a 1-D transform needs, for one value or eight in parallel.
-trait Lane: Copy + Add<Output = Self> + Sub<Output = Self> + Mul<f32, Output = Self> {}
-
-impl Lane for f32 {}
-
-/// Eight columns side by side, so the vertical pass is written once and
-/// works on all of them together.
-///
-/// There are two of these with the same arithmetic. The first is an array,
-/// which the compiler turns into vector instructions where the target has
-/// them. On WebAssembly it leaves most of the vertical pass in single
-/// values, which made the transform the slowest part of decoding there, so
-/// the second states the two four-lane vectors outright. The decode tests
-/// that run the WebAssembly build compare its pictures with this crate's
-/// native ones sample for sample.
-#[cfg(not(target_arch = "wasm32"))]
-#[derive(Clone, Copy)]
-struct Lanes([f32; 8]);
-
-#[cfg(not(target_arch = "wasm32"))]
-impl Lanes {
-    const ZERO: Self = Self([0.0; 8]);
-
-    #[inline(always)]
-    fn new(values: [f32; 8]) -> Self {
-        Self(values)
-    }
-
-    #[inline(always)]
-    fn splat(value: f32) -> Self {
-        Self([value; 8])
-    }
-
-    /// The value of column 0.
-    #[inline(always)]
-    fn first(self) -> f32 {
-        self.0[0]
-    }
-
-    /// Round line `y` of the vertical pass to line `y` of the residual, with
-    /// F[7][7], which is `last`, added where the block has one.
-    #[inline(always)]
-    fn rounded(self, whole: i32, last: i32, y: usize) -> Residual {
-        let line = if last == 0 {
-            self
-        } else {
-            self + Self(LAST_BASIS[y]) * last as f32
-        };
-        Residual(
-            line.0
-                .map(|value| (value + ROUND).to_bits() as i32 - ROUND.to_bits() as i32 + whole),
-        )
-    }
-}
-
-/// A line of the residual.
-#[cfg(not(target_arch = "wasm32"))]
-#[derive(Clone, Copy)]
-struct Residual([i32; 8]);
-
-#[cfg(not(target_arch = "wasm32"))]
-impl Residual {
-    /// Store a line of residual as samples, saturated to [0, 255].
-    #[inline(always)]
-    fn put(self, line: &mut [u8; 8]) {
-        for x in 0..8 {
-            line[x] = self.0[x].clamp(0, 255) as u8;
-        }
-    }
-
-    /// Add a line of residual to the samples in `line` and saturate.
-    #[inline(always)]
-    fn add_to(self, line: &mut [u8; 8]) {
-        for x in 0..8 {
-            line[x] = (line[x] as i32 + self.0[x]).clamp(0, 255) as u8;
-        }
-    }
-
-    #[cfg(test)]
-    fn values(self) -> [i32; 8] {
-        self.0
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl Add for Lanes {
-    type Output = Self;
-    #[inline(always)]
-    fn add(self, other: Self) -> Self {
-        Self(std::array::from_fn(|i| self.0[i] + other.0[i]))
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl Sub for Lanes {
-    type Output = Self;
-    #[inline(always)]
-    fn sub(self, other: Self) -> Self {
-        Self(std::array::from_fn(|i| self.0[i] - other.0[i]))
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl Mul<f32> for Lanes {
-    type Output = Self;
-    #[inline(always)]
-    fn mul(self, k: f32) -> Self {
-        Self(std::array::from_fn(|i| self.0[i] * k))
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-use std::arch::wasm32::{
-    f32x4, f32x4_add, f32x4_extract_lane, f32x4_mul, f32x4_splat, f32x4_sub, i16x8_add,
-    i16x8_narrow_i32x4, i32x4_splat, i32x4_sub, i64x2, i64x2_extract_lane, u16x8_extend_low_u8x16,
-    u8x16_narrow_i16x8, v128,
-};
-
-/// Columns 0 to 3 and 4 to 7.
-#[cfg(target_arch = "wasm32")]
-#[derive(Clone, Copy)]
-struct Lanes(v128, v128);
-
-#[cfg(target_arch = "wasm32")]
-impl Lanes {
-    const ZERO: Self = Self(f32x4(0.0, 0.0, 0.0, 0.0), f32x4(0.0, 0.0, 0.0, 0.0));
-
-    #[inline(always)]
-    fn new(values: [f32; 8]) -> Self {
-        Self(
-            f32x4(values[0], values[1], values[2], values[3]),
-            f32x4(values[4], values[5], values[6], values[7]),
-        )
-    }
-
-    #[inline(always)]
-    fn splat(value: f32) -> Self {
-        Self(f32x4_splat(value), f32x4_splat(value))
-    }
-
-    /// The value of column 0.
-    #[inline(always)]
-    fn first(self) -> f32 {
-        f32x4_extract_lane::<0>(self.0)
-    }
-
-    /// Round line `y` of the vertical pass to line `y` of the residual, with
-    /// F[7][7], which is `last`, added where the block has one.
-    #[inline(always)]
-    fn rounded(self, whole: i32, last: i32, y: usize) -> Residual {
-        let line = if last == 0 {
-            self
-        } else {
-            self + Self::new(LAST_BASIS[y]) * last as f32
-        };
-        let line = line + Self::splat(ROUND);
-        let base = i32x4_splat(ROUND.to_bits() as i32 - whole);
-        // The residual is under 2^14 in magnitude (see [`Block`]), so the
-        // narrowing saturates nothing.
-        Residual(i16x8_narrow_i32x4(
-            i32x4_sub(line.0, base),
-            i32x4_sub(line.1, base),
-        ))
-    }
-}
-
-/// A line of the residual, in sixteen-bit lanes.
-#[cfg(target_arch = "wasm32")]
-#[derive(Clone, Copy)]
-struct Residual(v128);
-
-#[cfg(target_arch = "wasm32")]
-impl Residual {
-    /// Store a line of residual as samples, saturated to [0, 255].
-    #[inline(always)]
-    fn put(self, line: &mut [u8; 8]) {
-        let samples = u8x16_narrow_i16x8(self.0, self.0);
-        *line = i64x2_extract_lane::<0>(samples).to_le_bytes();
-    }
-
-    /// Add a line of residual to the samples in `line` and saturate. A
-    /// sample and a residual add up to less than 2^15 in magnitude, and the
-    /// narrowing to samples saturates to [0, 255].
-    #[inline(always)]
-    fn add_to(self, line: &mut [u8; 8]) {
-        let prediction = u16x8_extend_low_u8x16(i64x2(i64::from_le_bytes(*line), 0));
-        let sum = i16x8_add(prediction, self.0);
-        let samples = u8x16_narrow_i16x8(sum, sum);
-        *line = i64x2_extract_lane::<0>(samples).to_le_bytes();
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-impl Add for Lanes {
-    type Output = Self;
-    #[inline(always)]
-    fn add(self, other: Self) -> Self {
-        Self(f32x4_add(self.0, other.0), f32x4_add(self.1, other.1))
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-impl Sub for Lanes {
-    type Output = Self;
-    #[inline(always)]
-    fn sub(self, other: Self) -> Self {
-        Self(f32x4_sub(self.0, other.0), f32x4_sub(self.1, other.1))
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-impl Mul<f32> for Lanes {
-    type Output = Self;
-    #[inline(always)]
-    fn mul(self, k: f32) -> Self {
-        let k = f32x4_splat(k);
-        Self(f32x4_mul(self.0, k), f32x4_mul(self.1, k))
-    }
-}
-
-impl Lane for Lanes {}
-
-/// `y[n] = sum_k c(k) x[k] cos((2n + 1) k pi / 16) / 2` with c(0) = 1/sqrt(2)
-/// and c(k) = 1 otherwise. With `HALF`, x[4..8] are taken as zero and not
-/// read.
+/// A 1-D transform of four lines at once. `FEW` says that inputs 4 to 7 are
+/// zero.
 #[inline(always)]
-fn idct_1d<T: Lane, const HALF: bool>(x: [T; 8]) -> [T; 8] {
-    let (e0, e1, e2, e3, o0, o1, o2, o3);
-    if HALF {
-        let t0 = x[0] * K[4];
-        let t2 = x[2] * K[2];
-        let t3 = x[2] * K[6];
-        e0 = t0 + t2;
-        e3 = t0 - t2;
-        e1 = t0 + t3;
-        e2 = t0 - t3;
-        o0 = x[1] * K[1] + x[3] * K[3];
-        o1 = x[1] * K[3] - x[3] * K[7];
-        o2 = x[1] * K[5] - x[3] * K[1];
-        o3 = x[1] * K[7] - x[3] * K[5];
-    } else {
-        let t0 = (x[0] + x[4]) * K[4];
-        let t1 = (x[0] - x[4]) * K[4];
-        let t2 = x[2] * K[2] + x[6] * K[6];
-        let t3 = x[2] * K[6] - x[6] * K[2];
-        e0 = t0 + t2;
-        e3 = t0 - t2;
-        e1 = t1 + t3;
-        e2 = t1 - t3;
-        o0 = x[1] * K[1] + x[3] * K[3] + x[5] * K[5] + x[7] * K[7];
-        o1 = x[1] * K[3] - x[3] * K[7] - x[5] * K[1] - x[7] * K[5];
-        o2 = x[1] * K[5] - x[3] * K[1] + x[5] * K[7] + x[7] * K[3];
-        o3 = x[1] * K[7] - x[3] * K[5] + x[5] * K[3] - x[7] * K[1];
+fn transform<const FEW: bool>(x: [F32x4; 8]) -> [F32x4; 8] {
+    let [x0, x1, x2, x3, x4, x5, x6, x7] = x;
+    let mut a = x0 * K[4];
+    let mut b = a;
+    let mut c = x2 * K[2];
+    let mut d = x2 * K[6];
+    let mut odd = [
+        x1 * K[1] + x3 * K[3],
+        x1 * K[3] - x3 * K[7],
+        x1 * K[5] - x3 * K[1],
+        x1 * K[7] - x3 * K[5],
+    ];
+    if !FEW {
+        let e = x4 * K[4];
+        a = a + e;
+        b = b - e;
+        c = c + x6 * K[6];
+        d = d - x6 * K[2];
+        odd[0] = odd[0] + (x5 * K[5] + x7 * K[7]);
+        odd[1] = odd[1] - (x5 * K[1] + x7 * K[5]);
+        odd[2] = odd[2] + (x5 * K[7] + x7 * K[3]);
+        odd[3] = odd[3] + (x5 * K[3] - x7 * K[1]);
     }
+    let even = [a + c, b + d, b - d, a - c];
     [
-        e0 + o0,
-        e1 + o1,
-        e2 + o2,
-        e3 + o3,
-        e3 - o3,
-        e2 - o2,
-        e1 - o1,
-        e0 - o0,
+        even[0] + odd[0],
+        even[1] + odd[1],
+        even[2] + odd[2],
+        even[3] + odd[3],
+        even[3] - odd[3],
+        even[2] - odd[2],
+        even[1] - odd[1],
+        even[0] - odd[0],
     ]
 }
 
-/// The whole transform, handing each output row to `emit`.
-///
-/// The rows are not saturated to [-256, 255] (7.5): both users saturate the
-/// sum with a prediction in [0, 255] to [0, 255] (7.6.8), which gives the
-/// same samples whether or not the residual was saturated first.
+/// Rounded lines of residual.
+type Residual = [I16x8; 8];
+
+/// `FEW_U` and `FEW_V` say that no horizontal or vertical frequency from 4 on
+/// is in use.
 #[inline(always)]
-fn transform(block: &Block, mut emit: impl FnMut(usize, Residual)) {
-    // An intra block has a DC far larger than the rest, and with it the
-    // passes would round everything as coarsely as that. A multiple of 8 in
-    // F[0][0] adds the same whole number to every sample, so only what
-    // is left goes through them.
-    let whole = block.values[0] >> 3;
-    let dc = block.values[0] & 7;
-
-    // DC alone, which is half of all blocks: flat but for F[7][7], which
-    // mismatch control sets in most of them.
-    if block.rows <= 1 && block.columns <= 1 {
-        let flat = Lanes::splat(dc as f32 * 0.125);
-        if block.last == 0 {
-            let line = flat.rounded(whole, 0, 0);
-            for y in 0..8 {
-                emit(y, line);
-            }
-        } else {
-            for y in 0..8 {
-                emit(y, flat.rounded(whole, block.last, y));
-            }
-        }
-        return;
-    }
-
-    // Horizontal pass, only over rows that hold coefficients; the others stay
-    // zero. A row with nothing past its DC is constant.
-    let mut rows = [Lanes::ZERO; 8];
-    let columns = block.columns;
-    for v in 0..8 {
-        if block.rows & (1 << v) == 0 {
-            continue;
-        }
-        let mut x: [i32; 8] = block.values[v * 8..v * 8 + 8].try_into().expect("eight");
-        if v == 0 {
-            x[0] = dc;
-        }
-        rows[v] = if columns == 1 {
-            Lanes::splat(x[0] as f32 * K[4])
-        } else if columns & 0xf0 == 0 {
-            Lanes::new(idct_1d::<f32, true>(x.map(|value| value as f32)))
-        } else {
-            Lanes::new(idct_1d::<f32, false>(x.map(|value| value as f32)))
-        };
-    }
-
-    // Vertical pass on all eight columns together. Where only column 0 had
-    // coefficients every row is constant, and one column is enough.
-    let columns_out = if block.rows <= 1 {
-        [rows[0] * K[4]; 8]
-    } else if columns == 1 {
-        let column: [f32; 8] = std::array::from_fn(|v| rows[v].first());
-        let out = if block.rows & 0xf0 == 0 {
-            idct_1d::<f32, true>(column)
-        } else {
-            idct_1d::<f32, false>(column)
-        };
-        out.map(Lanes::splat)
-    } else if block.rows & 0xf0 == 0 {
-        idct_1d::<Lanes, true>(rows)
-    } else {
-        idct_1d::<Lanes, false>(rows)
+fn inverse<const FEW_U: bool, const FEW_V: bool>(block: &Block, last: bool) -> Residual {
+    // The part of the DC that is a multiple of 8 adds the same integer to
+    // every sample. Kept out of the passes, it takes no precision from them.
+    let whole = i32::from(block.values[0] >> 3);
+    let column = |u: usize| -> &[i16; 8] {
+        block.values[u * 8..]
+            .first_chunk()
+            .expect("a column of the block")
     };
-
-    let last = block.last;
-    for (y, column) in columns_out.iter().enumerate() {
-        emit(y, column.rounded(whole, last, y));
+    let zero = F32x4::splat(0.0);
+    // Lines 0 to 3 and 4 to 7 side by side.
+    let mut low = [zero; 8];
+    let mut high = [zero; 8];
+    let used = if FEW_U { 4 } else { 8 };
+    for u in 0..used {
+        let values = I16x8::load(column(u));
+        low[u] = values.low_to_f32();
+        if !FEW_V {
+            high[u] = values.high_to_f32();
+        }
     }
+    low[0] = low[0] - F32x4::first(whole as f32 * 8.0);
+
+    let turn = |lines: [F32x4; 8]| -> ([F32x4; 4], [F32x4; 4]) {
+        let [a, b, c, d, e, f, g, h] = lines;
+        (
+            F32x4::transpose([a, b, c, d]),
+            F32x4::transpose([e, f, g, h]),
+        )
+    };
+    let mut left = [zero; 8];
+    let mut right = [zero; 8];
+    let (l, r) = turn(transform::<FEW_U>(low));
+    left[..4].copy_from_slice(&l);
+    right[..4].copy_from_slice(&r);
+    if !FEW_V {
+        let (l, r) = turn(transform::<FEW_U>(high));
+        left[4..].copy_from_slice(&l);
+        right[4..].copy_from_slice(&r);
+    }
+    let left = transform::<FEW_V>(left);
+    let right = transform::<FEW_V>(right);
+    std::array::from_fn(|y| {
+        let (mut l, mut r) = (left[y], right[y]);
+        if last {
+            let [a, b, c, d, e, f, g, h] = LAST_BASIS[y];
+            l = l + F32x4::new([a, b, c, d]);
+            r = r + F32x4::new([e, f, g, h]);
+        }
+        I16x8::rounded(l, r, whole)
+    })
+}
+
+/// What a DC of 0 to 7 alone gives, without and with F[7][7] set to 1.
+static FLAT: LazyLock<[[[[i16; 8]; 8]; 8]; 2]> = LazyLock::new(|| {
+    [false, true].map(|last| {
+        std::array::from_fn(|dc| {
+            let mut block = Block::EMPTY;
+            block.values[0] = dc as i16;
+            inverse::<true, true>(&block, last).map(I16x8::to_array)
+        })
+    })
+});
+
+/// Transform `block`, hand every line of the result to `emit`, and empty the
+/// block.
+#[inline(always)]
+fn each_line(block: &mut Block, mut emit: impl FnMut(usize, I16x8)) {
+    let last = block.control_mismatch();
+    let positions = block.positions;
+    if positions == 0 {
+        let dc = block.values[0];
+        let whole = I16x8::splat(dc >> 3);
+        let flat = &FLAT[usize::from(last)][usize::from(dc as u16 & 7)];
+        for y in 0..8 {
+            emit(y, I16x8::load(&flat[y]) + whole);
+        }
+        block.values[0] = 0;
+    } else {
+        let residual = match (positions & HIGH_U != 0, positions & HIGH_V != 0) {
+            (false, false) => inverse::<true, true>(block, last),
+            (false, true) => inverse::<true, false>(block, last),
+            (true, false) => inverse::<false, true>(block, last),
+            (true, true) => inverse::<false, false>(block, last),
+        };
+        for y in 0..8 {
+            emit(y, residual[y]);
+        }
+        block.values = [0; 64];
+        block.positions = 0;
+    }
+    block.parity = 0;
 }
 
 /// Intra blocks: store the transform, saturated to [0, 255] (7.6.8 with a
-/// zero prediction), as eight rows of eight starting at `offset`.
+/// zero prediction), as eight lines starting at `offset`. Empties the block.
 #[inline(never)]
-pub(crate) fn idct_put(block: &Block, dst: &mut [u8], offset: usize, stride: usize) {
-    transform(block, |y, row| {
-        row.put(
-            dst[offset + y * stride..]
+pub(crate) fn idct_put(block: &mut Block, plane: &mut [u8], offset: usize, stride: usize) {
+    let lines = &mut plane[offset..offset + 7 * stride + 8];
+    each_line(block, |y, residual| {
+        residual.store_saturated(
+            lines[y * stride..]
                 .first_chunk_mut()
                 .expect("a line of the block"),
         );
     });
 }
 
-/// Non-intra blocks: add the transform to the prediction already in `dst`
-/// and saturate (7.6.8).
+/// Non-intra blocks: add the transform to the prediction already in `plane`
+/// and saturate (7.6.8). Empties the block.
 #[inline(never)]
-pub(crate) fn idct_add(block: &Block, dst: &mut [u8], offset: usize, stride: usize) {
-    transform(block, |y, row| {
-        row.add_to(
-            dst[offset + y * stride..]
-                .first_chunk_mut()
-                .expect("a line of the block"),
-        );
+pub(crate) fn idct_add(block: &mut Block, plane: &mut [u8], offset: usize, stride: usize) {
+    let lines = &mut plane[offset..offset + 7 * stride + 8];
+    each_line(block, |y, residual| {
+        let line = lines[y * stride..]
+            .first_chunk_mut()
+            .expect("a line of the block");
+        (I16x8::from_samples(line) + residual).store_saturated(line);
     });
-}
-
-/// The transform saturated to [-256, 255] as 7.5 defines it.
-#[cfg(test)]
-pub(crate) fn idct_values(block: &Block) -> [i32; 64] {
-    let mut out = [0i32; 64];
-    transform(block, |y, row| {
-        let row = row.values();
-        for x in 0..8 {
-            out[y * 8 + x] = row[x].clamp(-256, 255);
-        }
-    });
-    out
-}
-
-/// A block from 64 raster-order coefficients, with the masks filled in.
-#[cfg(test)]
-pub(crate) fn block_from(coefficients: &[i32; 64]) -> Block {
-    let mut block = Block::new();
-    for (p, &value) in coefficients.iter().enumerate() {
-        if p == 63 {
-            block.last = value;
-        } else if value != 0 {
-            block.values[p] = value;
-            block.rows |= 1 << (p / 8);
-            block.columns |= 1 << (p % 8);
-        }
-    }
-    block
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::f64::consts::PI;
+
+    /// The transform saturated to [-256, 255] as 7.5 defines it, of a block
+    /// in raster order whose mismatch control has been done.
+    fn idct_values(coefficients: &[i32; 64]) -> [i32; 64] {
+        let mut block = Block::EMPTY;
+        for (p, &value) in coefficients.iter().enumerate() {
+            if value != 0 {
+                block.put((p % 8 * 8 + p / 8) as u8, value);
+            }
+        }
+        // Mismatch control turns the F[7][7] this leaves out back into 1.
+        if coefficients[63] == 1 && block.parity & 1 == 1 {
+            let rest = Block::EMPTY;
+            block = rest;
+            for (p, &value) in coefficients[..63].iter().enumerate() {
+                if value != 0 {
+                    block.put((p % 8 * 8 + p / 8) as u8, value);
+                }
+            }
+        } else {
+            block.parity = 1;
+        }
+        let mut out = [0; 64];
+        each_line(&mut block, |y, line| {
+            for (x, value) in line.to_array().into_iter().enumerate() {
+                out[y * 8 + x] = i32::from(value).clamp(-256, 255);
+            }
+        });
+        assert!(block.values == [0; 64] && block.positions == 0 && block.parity == 0);
+        out
+    }
 
     #[test]
     fn constants_are_the_rounded_cosines() {
@@ -549,6 +311,26 @@ mod tests {
                     / 4.0;
                 assert_eq!(LAST_BASIS[y][x], exact as f32, "({x}, {y})");
             }
+        }
+    }
+
+    /// 7.4.4 with F[7][7] absent, even and odd.
+    #[test]
+    fn mismatch_control_toggles_the_last_coefficient() {
+        for (dc, last, in_table, stored) in [
+            (4, 0, true, 0),
+            (5, 0, false, 0),
+            (4, 2, false, 3),
+            (5, 3, false, 2),
+            (4, 3, false, 3),
+        ] {
+            let mut block = Block::EMPTY;
+            block.put(0, dc);
+            if last != 0 {
+                block.put(63, last);
+            }
+            assert_eq!(block.control_mismatch(), in_table, "{dc} and {last}");
+            assert_eq!(block.values[63], stored, "{dc} and {last}");
         }
     }
 
@@ -639,7 +421,7 @@ mod tests {
                 forward_dct(&samples).map(|value| (value.round() as i32).clamp(-2048, 2047));
             let reference =
                 reference_idct(&coefficients).map(|value| (value.round() as i32).clamp(-256, 255));
-            let tested = idct_values(&block_from(&coefficients));
+            let tested = idct_values(&coefficients);
             for p in 0..64 {
                 let error = tested[p] - reference[p];
                 peak = peak.max(error.abs());
@@ -686,36 +468,42 @@ mod tests {
     /// IEEE 1180 also requires zero output for zero input.
     #[test]
     fn zero_in_zero_out() {
-        assert_eq!(idct_values(&block_from(&[0; 64])), [0; 64]);
+        assert_eq!(idct_values(&[0; 64]), [0; 64]);
     }
 
     /// Every path (DC only, low half, F[7][7] alone or added to others) gives
     /// the reference rounded to the nearest integer, wherever that is not
     /// within 2^-10 of a tie, with every coefficient up to the full range
-    /// [-2048, 2048] for the sparse shapes and up to [-300, 300] where all 64
+    /// [-2047, 2047] for the sparse shapes and up to [-300, 300] where all 64
     /// are set.
     #[test]
     fn sparse_blocks_match_the_reference() {
         let mut random = Ieee1180Random::new();
-        let shapes: [(u64, i32); 7] = [
-            (1, 2048),
-            (1 << 63, 2048),
-            (1 | 1 << 63, 2048),
-            (0x0f0f_0f0f, 2048),
-            (0x0f0f_0f0f | 1 << 63, 2048),
-            (0xff, 2048),
+        let shapes: [(u64, i32); 9] = [
+            (1, 2047),
+            (1 << 63, 2047),
+            (1 | 1 << 63, 2047),
+            (0x0f0f_0f0f, 2047),
+            (0x0f0f_0f0f | 1 << 63, 2047),
+            (0xff, 2047),
+            (0xffff_ffff, 1000),
+            (0x0f0f_0f0f_0f0f_0f0f, 1000),
             (u64::MAX, 300),
         ];
         for &(shape, range) in &shapes {
-            for _ in 0..2000 {
+            for round in 0..2000 {
                 let mut coefficients = [0i32; 64];
                 for p in 0..64 {
                     if shape & (1 << p) != 0 {
                         coefficients[p] = random.next(range, range);
                     }
                 }
+                if round % 2 == 1 && shape >> 63 != 0 {
+                    // What mismatch control leaves in half of the blocks.
+                    coefficients[63] = 1;
+                }
                 let reference = reference_idct(&coefficients);
-                let tested = idct_values(&block_from(&coefficients));
+                let tested = idct_values(&coefficients);
                 for p in 0..64 {
                     let exact = reference[p];
                     if (exact - exact.floor() - 0.5).abs() < 1.0 / 1024.0 {
