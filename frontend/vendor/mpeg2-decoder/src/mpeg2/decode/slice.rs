@@ -126,7 +126,8 @@ pub(crate) fn decode_slice(
     block: &mut Block,
 ) -> Read<()> {
     let mut decoded = 0..0;
-    let result = macroblocks(context, slice, row, band, line, block, &mut decoded);
+    let target = Target { row, band, line };
+    let result = macroblocks(context, slice, target, block, &mut decoded);
     let whole = line[decoded].iter_mut();
     for mb in whole.filter(|mb| **mb == Macroblock::Whole) {
         if slice.truncated {
@@ -138,18 +139,23 @@ pub(crate) fn decode_slice(
     result
 }
 
+/// The macroblock row that a slice is decoded into.
+struct Target<'a, 'b> {
+    row: usize,
+    band: &'a mut Band<'b>,
+    line: &'a mut [Macroblock],
+}
+
 /// The macroblocks of [`decode_slice`], which are noted in `decoded`.
 #[inline(always)]
-#[allow(clippy::too_many_arguments)]
 fn macroblocks(
     context: &Context<'_>,
     slice: &Slice,
-    row: usize,
-    band: &mut Band<'_>,
-    line: &mut [Macroblock],
+    target: Target<'_, '_>,
     block: &mut Block,
     decoded: &mut Range<usize>,
 ) -> Read<()> {
+    let Target { row, band, line } = target;
     let end = slice.data_end_bit.unwrap_or(context.data.len() * 8);
     let mut r = BitReader::at_bit(context.data, slice.data_start_bit);
     let mut state = State {
@@ -165,7 +171,8 @@ fn macroblocks(
     };
     let mut column = increment - 1;
     loop {
-        if column >= context.columns {
+        // Every macroblock takes at least one bit.
+        if r.bit_pos() >= end || column >= context.columns {
             return Err(Broken);
         }
         let read = macroblock(context, &mut r, &mut state, column, row, band, block);
@@ -187,7 +194,7 @@ fn macroblocks(
         let Some(increment) = address_increment(context.tables, &mut r)? else {
             return Ok(());
         };
-        if r.bit_pos() > end || column + increment >= context.columns {
+        if r.bit_pos() >= end || column + increment >= context.columns {
             return Err(Broken);
         }
         if increment > 1 {
@@ -196,6 +203,7 @@ fn macroblocks(
                 let done = predict(&context.scene, &motion, column, row, band);
                 line[column] = Macroblock::predicted(done);
             }
+            decoded.end = column + increment;
         }
         column += increment;
     }
@@ -716,6 +724,32 @@ mod tests {
         }
     }
 
+    /// Another slice may have had that macroblock right.
+    #[test]
+    fn a_slice_that_ends_in_front_of_a_macroblock_leaves_it_alone() {
+        let text = format!("1 1 {BLANK}").repeat(2);
+        for (end, blank) in [(1, 0), (bytes(&text).1 / 2 + 1, 1)] {
+            let decoded = decode(&picture(PictureType::I), None, &text, Some(end));
+            assert!(decoded.result.is_err());
+            let corners = decoded.corners();
+            let touched = corners.iter().filter(|corner| **corner != UNTOUCHED);
+            assert_eq!(touched.count(), blank, "ending at bit {end}");
+        }
+    }
+
+    /// Skipped macroblocks lie between two that are coded (6.3.17). Without the
+    /// second, the bits that skip them are none.
+    #[test]
+    fn a_slice_that_ends_after_an_address_skips_nothing() {
+        // The second is skipped, and the third is not there.
+        let text = format!("1 001 {ZERO} {ZERO} 011");
+        let picture = picture(PictureType::P);
+        let decoded = decode(&picture, Some(&slope()), &text, Some(bytes(&text).1));
+        assert!(decoded.result.is_err());
+        assert_eq!(decoded.line, [Doubtful, Missing, Missing, Missing]);
+        assert_eq!(decoded.corners()[1], UNTOUCHED);
+    }
+
     /// Where a loss is marked, what is in front of it is right.
     #[test]
     fn a_slice_marked_as_cut_short_leaves_no_doubt() {
@@ -726,12 +760,41 @@ mod tests {
         assert_eq!(decoded.line, [Sure, Missing, Missing, Missing]);
     }
 
+    /// Skipped macroblocks are as good as the ones around them.
+    #[test]
+    fn skipped_macroblocks_share_the_doubt_about_their_slice() {
+        // The second and third are skipped, and the fourth is of no type.
+        let text = format!("1 001 {ZERO} {ZERO} 010 000000");
+        let picture = picture(PictureType::P);
+        for (truncated, read) in [(false, Doubtful), (true, Sure)] {
+            let decoded = decode_marked(&picture, Some(&slope()), &text, None, truncated);
+            assert!(decoded.result.is_err());
+            assert_eq!(decoded.line, [read, read, read, Missing]);
+        }
+    }
+
     #[test]
     fn a_code_that_is_none_breaks_the_slice() {
         let text = format!("1 1 {BLANK} 1 1 10010 100 000000 000000 1");
         let decoded = decode(&picture(PictureType::I), None, &text, None);
         assert!(decoded.result.is_err());
         assert_eq!(decoded.line, [Doubtful, Missing, Missing, Missing]);
+    }
+
+    /// A block has 64 coefficients, also when the end comes right after one
+    /// too many.
+    #[test]
+    fn a_coefficient_past_the_last_breaks_the_slice() {
+        // Escaped, with levels of 1, runs of 31 and 30 fill the block after
+        // the DC. The shortest coefficient is read together with the end.
+        let run = "000001 011111 000000000001";
+        for (last, whole) in [("", true), ("110", false)] {
+            let rest = "10010 10010 10010 0010 0010";
+            let runs = format!("{run} 000001 011110 000000000001");
+            let text = format!("1 1 100 {runs} {last} 10 {rest}");
+            let decoded = decode(&picture(PictureType::I), None, &text, None);
+            assert_eq!(decoded.result.is_ok(), whole, "{last}");
+        }
     }
 
     /// 7.2.1: the DC is predicted from the block before, starts from the

@@ -340,8 +340,9 @@ mod tests {
         ] {
             let (end, _) = codes.iter().find(|(_, value)| *value == EOB).unwrap();
             let mut taken = 0;
-            for (code, _) in codes.iter().filter(|(_, v)| *v != EOB && *v != ESCAPE) {
-                let text = format!("{code}1{end}");
+            let coded = codes.iter().filter(|(_, v)| *v != EOB && *v != ESCAPE);
+            for ((code, _), sign) in coded.flat_map(|code| [(code, 0), (code, 1)]) {
+                let text = format!("{code}{sign}{end}");
                 let bits = u64::from_str_radix(&text, 2).unwrap() << (64 - text.len());
                 let entry = table.short(bits);
                 if entry.step() == Entry::LONG {

@@ -292,6 +292,15 @@ mod tests {
         assert_eq!(reader.u(13), reference(&data, 111, 13));
     }
 
+    /// What a motion vector without a residual takes.
+    #[test]
+    fn taking_no_bits_gives_zero_and_stays_in_place() {
+        let mut reader = BitReader::at_bit(&[0xff; 8], 0);
+        reader.ensure(8);
+        assert_eq!((reader.take(0), reader.bit_pos()), (0, 0));
+        assert_eq!((reader.take(8), reader.bit_pos()), (0xff, 8));
+    }
+
     #[test]
     fn reading_past_the_input_still_supplies_zero_bits() {
         let mut reader = BitReader::at_bit(&[0b1010_0000], 4);

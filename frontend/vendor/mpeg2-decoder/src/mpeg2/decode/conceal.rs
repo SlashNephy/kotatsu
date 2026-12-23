@@ -84,9 +84,10 @@ fn doubt_what_ends_early(line: &mut [Macroblock]) {
     for mb in line.iter_mut().rev() {
         match mb {
             Macroblock::Missing => gap = true,
-            Macroblock::Sure | Macroblock::Unpredicted => gap = false,
             Macroblock::Whole if gap => *mb = Macroblock::Doubtful,
-            Macroblock::Whole | Macroblock::Doubtful => {}
+            Macroblock::Whole => {}
+            // The slice that broke off here explains the gap.
+            _ => gap = false,
         }
     }
 }
@@ -225,7 +226,9 @@ impl Picture<'_> {
         let found = sources
             .map(|source| (source, self.search(source, &borders)))
             .min_by_key(|(_, (_, error))| *error);
-        self.searches = self.searches.saturating_sub(1);
+        if !borders.is_empty() {
+            self.searches = self.searches.saturating_sub(1);
+        }
         match found {
             Some((source, (vector, error))) if error <= self.limit(column, row, &borders) => {
                 self.copy(source, vector, column, row);
@@ -567,6 +570,67 @@ mod tests {
                 let line = y * WIDTH..y * WIDTH + 32;
                 assert_eq!(target.planes[0][line.clone()], now.planes[0][line]);
             }
+        }
+    }
+
+    /// A slice that reaches the next one has lost nothing, whatever became of
+    /// that.
+    #[test]
+    fn only_the_slice_in_front_of_a_gap_is_in_doubt() {
+        use Macroblock::{Doubtful, Missing, Whole};
+        for (mut line, expected) in [
+            ([Whole, Doubtful, Missing], [Whole, Doubtful, Missing]),
+            ([Whole, Missing, Doubtful], [Doubtful, Missing, Doubtful]),
+        ] {
+            doubt_what_ends_early(&mut line);
+            assert_eq!(line, expected);
+        }
+    }
+
+    /// The middle of a large gap touches nothing that could be searched for,
+    /// and does not use up the searches of its lower edge.
+    #[test]
+    fn the_lower_edge_of_a_large_gap_is_searched_for() {
+        const LOST: usize = 20;
+        let (columns, rows) = (SEARCHES / 16, LOST + 2);
+        let seen_from = |dx: i32| {
+            let info = testing::noise(&mut Random(1)).info;
+            let mut frame = FrameBuffer::new(columns * 16, rows * 16, info);
+            let stride = frame.stride(0);
+            for (at, sample) in frame.planes[0].iter_mut().enumerate() {
+                *sample = landscape(0, (at % stride) as i32 + dx, (at / stride) as i32);
+            }
+            frame
+        };
+        // A place the coarse steps of the search come by.
+        let (before, now, mut target) = (seen_from(0), seen_from(16), seen_from(16));
+        let mut macroblocks = vec![Macroblock::Missing; columns * LOST];
+        macroblocks.resize(columns * rows, Macroblock::Whole);
+        target.planes[0][..columns * LOST * 256].fill(0);
+        let scene = scene(Some(&before), None);
+        let kept = &mut Kept::default();
+        conceal(&scene, &mut macroblocks, columns, &mut target, kept);
+        // The rightmost, and what they border on, come from outside the
+        // reference.
+        let line = (LOST * 16 - 1) * target.stride(0);
+        let edge = line..line + (columns - 2) * 16;
+        assert_eq!(target.planes[0][edge.clone()], now.planes[0][edge]);
+    }
+
+    /// B pictures lie between two frames, and may be nearer to either.
+    #[test]
+    fn a_b_picture_is_filled_from_the_nearer_frame() {
+        let (alike, other) = (seen_from(12, -4), testing::frame(|_, _, _| 10));
+        for (past, future) in [(&alike, &other), (&other, &alike)] {
+            let mut target = seen_from(12, -4);
+            let mut macroblocks = [Macroblock::Whole; COLUMNS * HEIGHT / 16];
+            macroblocks[COLUMNS + 1] = Macroblock::Missing;
+            spoil(&mut target, None, 1, 1, 0);
+            let mut scene = scene(Some(future), None);
+            scene.picture_type = PictureType::B;
+            scene.references.past = Some(past);
+            assert_eq!(run(&scene, &mut macroblocks, &mut target), 1);
+            assert_eq!(worst(&target, &alike), 0);
         }
     }
 
