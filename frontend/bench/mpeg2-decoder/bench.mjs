@@ -1,9 +1,10 @@
 // デコーダの速さ、精度、パケットが欠けたときの画質、大きさを、FFmpeg の WASM と並べて 1 度に計測し、目標 (limits.mjs) と比較する。
 // 速さと精度を一緒に出すのは、精度を落として速くしたものが良く見えないようにするため。
 //
-// 使い方: node bench.mjs [--build 組んだものの出力先] [--file 録画.ts] [--rounds 5] [--json]
-//   --build  scripts/build-mpeg2-decoder.sh に出力先を渡して組んだものも、並べて計測する
-//   --file   合成の映像の代わりに、手元の映像 (.ts、.m2v) を計測する。何度でも渡せる。適合性の試験は省く
+// 使い方: node bench.mjs [--build 組んだものの出力先] [--threaded 組んだものの出力先] [--file 録画.ts] [--rounds 5] [--json]
+//   --build     scripts/build-mpeg2-decoder.sh に出力先を渡して組んだものも、並べて計測する
+//   --threaded  --threads を付けて組んだものも、4 スレッドで計測する
+//   --file      合成の映像の代わりに、手元の映像 (.ts、.m2v) を計測する。何度でも渡せる。適合性の試験は省く
 import { existsSync, readFileSync } from 'node:fs';
 import { availableParallelism, cpus } from 'node:os';
 import { basename } from 'node:path';
@@ -20,6 +21,7 @@ import { goals } from './limits.mjs';
 const { values: options } = parseArgs({
   options: {
     build: { type: 'string' },
+    threaded: { type: 'string' },
     file: { type: 'string', multiple: true, default: [] },
     rounds: { type: 'string', default: '5' },
     json: { type: 'boolean', default: false },
@@ -36,11 +38,16 @@ const speedPictures = 300;
 const lossPictures = 150;
 
 const targets = [
-  { label: 'builtin', decoder: 'builtin' },
-  { label: 'ffmpeg', decoder: 'ffmpeg' },
+  { label: 'builtin', decoder: 'builtin', threads: 1 },
+  { label: 'ffmpeg', decoder: 'ffmpeg', threads: 1 },
 ];
+// 目標は、作り直すデコーダのもの。組んだものがあればそれを、なければ配信するものを見る。
+const subject = options.build === undefined ? 'builtin' : 'build';
 if (options.build !== undefined) {
-  targets.push({ label: 'build', decoder: 'builtin', build: options.build });
+  targets.push({ label: subject, decoder: 'builtin', build: options.build, threads: 1 });
+}
+if (options.threaded !== undefined) {
+  targets.push({ label: subject, decoder: 'builtin', build: options.threaded, threads: 4 });
 }
 for (const file of options.file) {
   if (!existsSync(file)) {
@@ -84,12 +91,14 @@ for (const stream of streams) {
     [{ stream, targets, rounds: Number(options.rounds), limit: speedPictures }],
     { concurrency: 1 },
   );
-  speed.push(...ok(result).map((row) => ({ stream: stream.name, threads: 1, ...row })));
+  speed.push(...ok(result).map((row) => ({ stream: stream.name, ...row })));
 }
 
+// スレッドの数で出力は変わらない (robustness.mjs で確認する) ので、画質は 1 スレッドのものだけを計測する。
+const singles = targets.filter((target) => target.threads === 1);
 const lossJobs = streams.flatMap((stream) =>
   losses.flatMap(({ rate, seeds }) =>
-    targets.map((target) => ({ stream, target, rate, seeds, limit: lossPictures })),
+    singles.map((target) => ({ stream, target, rate, seeds, limit: lossPictures })),
   ),
 );
 // 1 本で数百 MB を使うので、並べる数を絞る。
@@ -125,14 +134,15 @@ const loss = lossResults.map((result, index) => {
 const conformance = [];
 if (options.file.length === 0) {
   const shipped = await runConformance({ decoders: ['builtin', 'ffmpeg'] });
-  for (const { label, decoder, build } of targets) {
+  for (const { label, decoder, build, threads } of targets) {
     const rows =
       build === undefined
         ? shipped.filter((row) => row.decoder === decoder)
-        : await runConformance({ decoders: [decoder], build });
+        : await runConformance({ decoders: [decoder], build, threads });
     const mpeg2 = rows.filter((row) => !row.mpeg1);
     conformance.push({
       label,
+      threads,
       passed: mpeg2.filter((row) => row.found.length === 0).length,
       total: mpeg2.length,
       maxDifference: Math.max(...mpeg2.map((row) => row.max ?? Number.POSITIVE_INFINITY)),
@@ -143,17 +153,14 @@ if (options.file.length === 0) {
   }
 }
 
-const size = targets.map(({ label, decoder, build }) => {
+const size = targets.map(({ label, decoder, build, threads }) => {
   const wasm = readFileSync(wasmPath(decoder, build));
-  return { label, bytes: wasm.length, brotli: brotliCompressSync(wasm).length };
+  return { label, threads, bytes: wasm.length, brotli: brotliCompressSync(wasm).length };
 });
 
-const relative = (stream, label) => {
-  const find = (name) => speed.find((row) => row.stream === stream && row.label === name);
-  return find('ffmpeg').msPerFrame / find(label).msPerFrame;
-};
 for (const row of speed) {
-  row.relative = relative(row.stream, row.label);
+  const ffmpeg = speed.find((other) => other.stream === row.stream && other.label === 'ffmpeg');
+  row.relative = ffmpeg.msPerFrame / row.msPerFrame;
 }
 
 if (options.json) {
@@ -207,9 +214,10 @@ function print() {
   );
   if (conformance.length > 0) {
     table(
-      ['decoder', 'MPEG-2', 'max difference', 'worst frame', 'MPEG-1'],
+      ['decoder', 'threads', 'MPEG-2', 'max difference', 'worst frame', 'MPEG-1'],
       conformance.map((row) => [
         row.label,
+        row.threads,
         `${row.passed}/${row.total}`,
         row.maxDifference,
         `${formatPsnr(row.worstPsnr)} dB`,
@@ -218,14 +226,13 @@ function print() {
     );
   }
   table(
-    ['decoder', 'wasm', 'brotli'],
+    ['decoder', 'threads', 'wasm', 'brotli'],
     size.map((row) => [
       row.label,
+      row.threads,
       ...[row.bytes, row.brotli].map((n) => `${(n / 1024).toFixed(0)} KiB`),
     ]),
   );
-  // 目標は、作り直すデコーダのもの。組んだものがあればそれを、なければ配信するものを見る。
-  const subject = options.build === undefined ? 'builtin' : 'build';
   table(
     ['goal', 'now', ''],
     goals

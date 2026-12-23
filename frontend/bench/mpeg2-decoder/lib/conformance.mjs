@@ -47,14 +47,15 @@ function problems(result, expected, limits) {
 // runConformance は、ストリームとデコーダの組み合わせごとの結果を返す。
 //   found     合格の線に届かない理由。空なら合格
 //   surprise  known.json と食い違うところ。なければ null
-export async function runConformance({ decoders, build, only = '' }) {
+export async function runConformance({ decoders, build, threads = 1, only = '' }) {
   const streams = allStreams().filter((stream) => stream.name.includes(only));
   if (streams.length === 0) {
     throw new Error(`no stream matches ${only}`);
   }
   const outcomes = await runJobs(
     new URL('./conformance-worker.mjs', import.meta.url),
-    streams.map((stream) => ({ stream, decoders, build })),
+    streams.map((stream) => ({ stream, decoders, build, threads })),
+    { threads },
   );
 
   return streams.flatMap((stream, index) =>

@@ -359,6 +359,10 @@ jobs:
       - run: mise run //frontend:mpeg2-bench:robustness
       - run: mise run //frontend:mpeg2-bench:checked
       - run: mise run //frontend:mpeg2-bench:robustness --rounds 4 --build bench/mpeg2-decoder/.work/checked
+      # 複数のスレッドでデコードするもの。画面ではまだ使わないので、リポジトリには置かず、ここで組んで検査する。
+      - run: mise run //frontend:mpeg2-bench:threaded
+      - run: mise run //frontend:mpeg2-bench:conformance --decoder builtin --build bench/mpeg2-decoder/.work/threaded --threads 4
+      - run: mise run //frontend:mpeg2-bench:robustness --rounds 4 --build bench/mpeg2-decoder/.work/threaded --threads 4
 
   # ブラウザ内でデコードする経路の WASM の FFmpeg を、固定したバージョンと emscripten のイメージで組み直し、
   # リポジトリに置いたものと差分がないことを確認する (設計書 7.2、#1516)。組むのは Docker の中で行う。

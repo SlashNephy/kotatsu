@@ -57,12 +57,13 @@ for (let round = 0; round < rounds; round++) {
 
 const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
 parentPort.postMessage(
-  opened.map(({ label, decoder }, index) => {
+  opened.map(({ label, threads, decoder }, index) => {
     const times = [...best[index]];
     const ofType = (type) => times.filter((_, i) => pictures[i].info.type === type);
     const total = times.reduce((sum, time) => sum + time, 0);
     return {
       label,
+      threads,
       frames: frames[index],
       msPerFrame: total / frames[index],
       // p95 は、フレームのうち遅い方から 5% の境の時間。フィールドで符号化したフレームは 2 つに分かれる。

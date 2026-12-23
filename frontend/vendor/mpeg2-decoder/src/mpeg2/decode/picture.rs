@@ -1,9 +1,12 @@
-//! Decoding one coded picture into a frame: its slices by macroblock row, then
-//! concealment of what they left out.
+//! Decoding one coded picture into a frame: its slices by macroblock row, on
+//! as many threads as there are, then concealment of what they left out.
+
+use std::sync::Mutex;
 
 use super::conceal::{conceal, Kept};
 use super::frame::{Band, FrameBuffer};
 use super::idct::Block;
+use super::pool;
 use super::slice::{decode_slice, Context, Macroblock};
 use crate::mpeg2::headers::Slice;
 
@@ -51,6 +54,19 @@ impl Work {
         // A stable sort: the slices of a row stay in the order of the stream.
         self.slices.sort_by_key(|slice| slice.vertical_position);
 
+        self.decode_rows(context, target);
+        // Concealment looks at the rows around, so it waits for all of them.
+        conceal(
+            &context.scene,
+            &mut self.macroblocks,
+            context.columns,
+            target,
+            &mut self.kept,
+        )
+    }
+
+    /// Decode every row of the picture, on this thread and those that help.
+    fn decode_rows(&mut self, context: &Context<'_>, target: &mut FrameBuffer) {
         let mut rest = &self.slices[..];
         let bands = target.bands(context.scene.parity);
         let lines = self.macroblocks.chunks_exact_mut(context.columns);
@@ -66,16 +82,16 @@ impl Work {
                 slices,
             }
         });
-        let mut block = Block::EMPTY;
-        for mut row in rows {
-            row.decode(context, &mut block);
-        }
-        conceal(
-            &context.scene,
-            &mut self.macroblocks,
-            context.columns,
-            target,
-            &mut self.kept,
-        )
+        // Rows differ a lot in how long they take, so each thread fetches one
+        // whenever it is done with the last.
+        let rows = Mutex::new(rows);
+        pool::run(&|| {
+            let mut block = Block::EMPTY;
+            loop {
+                let row = rows.lock().expect("nothing panics under the lock").next();
+                let Some(mut row) = row else { break };
+                row.decode(context, &mut block);
+            }
+        });
     }
 }

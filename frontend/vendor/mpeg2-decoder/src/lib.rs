@@ -18,4 +18,5 @@ pub mod mpeg2;
 mod video;
 
 pub use error::{Error, Result};
+pub use mpeg2::decode::help_decoding;
 pub use video::{ShownFrame, VideoDecoder};

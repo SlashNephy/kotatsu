@@ -4,6 +4,15 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::video::{ShownFrame, VideoDecoder};
 
+/// Lend a thread to the decoder: call this on a worker that was initialized
+/// with the module and the memory of the decoder's. It never returns; the
+/// worker has to be terminated.
+#[cfg(target_feature = "atomics")]
+#[wasm_bindgen(js_name = helpDecoding)]
+pub fn help_decoding() {
+    crate::help_decoding()
+}
+
 /// `matrix_coefficients` of a stream without a colour description.
 const MATRIX_UNSPECIFIED: u8 = 2;
 

@@ -12,7 +12,7 @@ import { referencePath, work } from './streams.mjs';
 const attributes = ['width', 'height', 'interlaced', 'topFieldFirst', 'pts', 'matrixCoefficients'];
 const planeNames = ['Y', 'U', 'V'];
 
-const { stream, decoders, build } = workerData;
+const { stream, decoders, build, threads } = workerData;
 
 // 参照デコーダは途中で大きさが変わるストリームを扱えないので、つなぐ前のファイルごとに流す。
 const packets = [];
@@ -28,7 +28,7 @@ const parts = stream.files.map((file) => {
 
 // check は、name のデコーダの出力を、期待する属性と、参照デコーダが directory に書いた画素と比較する。
 async function check(name, directory) {
-  const decoder = await openDecoder(name, { build });
+  const decoder = await openDecoder(name, { build, threads });
   const difference = new Difference();
   const wrong = {};
   let count = 0;

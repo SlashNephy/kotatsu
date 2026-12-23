@@ -8,9 +8,11 @@
 //   memoryBytes()    WASM のメモリの大きさ
 //
 // WASM は worker (スレッド) ごとに 1 つだけ開く。wasm-bindgen のグルーが、モジュールに 1 つのインスタンスしか持たないため。
+import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
 
 const frontend = resolve(import.meta.dirname, '..', '..', '..');
 
@@ -37,11 +39,30 @@ const buildPaths = (directory) => ({
 export const wasmPath = (name, build) =>
   (name === 'builtin' && build !== undefined ? buildPaths(build) : paths[name]).wasm;
 
-async function openBuiltin({ build }) {
+// startHelpers は、デコードを手伝うスレッドを count 本立て、手伝える状態になるまで待つ。
+async function startHelpers(count, workerData) {
+  const workers = Array.from({ length: count }, () => {
+    const worker = new Worker(new URL('./helper-worker.mjs', import.meta.url), { workerData });
+    // 手伝うスレッドは終わらないので、残っていてもプロセスを終えられるようにする。
+    worker.unref();
+    return worker;
+  });
+  await Promise.all(workers.map((worker) => once(worker, 'message')));
+}
+
+async function openBuiltin({ build, threads = 1 }) {
   const { glue, wasm } = build === undefined ? paths.builtin : buildPaths(build);
-  const { default: init, Mpeg2Decoder } = await import(pathToFileURL(glue).href);
-  const { memory } = await init({ module_or_path: readFileSync(wasm) });
+  const url = pathToFileURL(glue).href;
+  const { default: init, Mpeg2Decoder } = await import(url);
+  const module = new WebAssembly.Module(readFileSync(wasm));
+  const { memory } = await init({ module_or_path: module });
   const decoder = new Mpeg2Decoder();
+  if (threads > 1) {
+    if (!(memory.buffer instanceof SharedArrayBuffer)) {
+      throw new Error(`${wasm} is not built with --threads`);
+    }
+    await startHelpers(threads - 1, { glue: url, module, memory });
+  }
   const plane = (component) => ({
     pointer: decoder.planePointer(component),
     stride: decoder.planeStride(component),
@@ -163,7 +184,9 @@ async function openFFmpeg() {
   };
 }
 
-// openDecoder は、name のデコーダを開く。build に組んだものの出力先を渡すと、配信するものの代わりに使う (builtin だけ)。
+// openDecoder は、name のデコーダを開く。builtin には、次のものを渡せる。
+//   build    組んだものの出力先。配信するものの代わりに使う
+//   threads  デコードするスレッドの数。2 以上にするには、--threads を付けて組んだものが要る
 export const openDecoder = (name, options = {}) => {
   switch (name) {
     case 'builtin':
