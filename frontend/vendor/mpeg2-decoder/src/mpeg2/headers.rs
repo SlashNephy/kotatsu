@@ -423,6 +423,10 @@ impl HeaderParser {
                 self.quant = matrices;
                 self.seq_ext = None;
                 self.matrix_coefficients = None;
+                // A group header follows the sequence header (6.2.2), so one
+                // seen before it was for a picture that has been lost.
+                saw_gop_header = false;
+                closed_gop = false;
             } else if sc.code == start_code::EXTENSION {
                 let id = r.u(4);
                 if id == extension::SEQUENCE {

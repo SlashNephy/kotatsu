@@ -600,6 +600,20 @@ fn a_stream_can_begin_with_the_b_pictures_of_a_closed_group() {
     assert_eq!(shown_small(&group(true, true)), whole[2..]);
 }
 
+/// What a group header says is about the picture after it, not about one
+/// after another sequence header.
+#[test]
+fn a_group_header_does_not_reach_past_a_sequence_header() {
+    let data = [
+        small_group(true, false),
+        small_sequence(),
+        small_picture(PictureType::I, 2, BACKWARD),
+    ]
+    .concat();
+    let pictures = parse_elementary_stream(&data).expect("parses");
+    assert!(!pictures[0].starts_gop && !pictures[0].closed_gop);
+}
+
 /// With one reference, only what is predicted from it can be shown: not a B
 /// picture that comes after the I picture, whose other reference was lost,
 /// nor one that is predicted from before a group said to be closed.
