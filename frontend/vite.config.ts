@@ -7,7 +7,7 @@ import babel from '@rolldown/plugin-babel';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
-import { defineConfig, lazyPlugins, type Plugin, type ProxyOptions } from 'vite-plus';
+import { defineConfig, lazyPlugins, type Connect, type Plugin, type ProxyOptions } from 'vite-plus';
 
 import { demoStream } from './demo/plugin';
 
@@ -255,14 +255,27 @@ function mpeg2toh264Sources(): Plugin {
 // そのころにブラウザが 1 年の間キャッシュしたスクリプトには COEP がなく、同じ URL のまま使うと、ブラウザが worker を起動しない (設計書 10.4)。
 const workerDirectory = 'assets/workers';
 
-// isolationHeaders は、画面を crossOriginIsolated にするヘッダー (設計書 10.4)。tenban が返すものと合わせ、開発サーバーと vp preview でも返す。
-const isolationHeaders = {
-  'Cross-Origin-Embedder-Policy': 'require-corp',
-  'Cross-Origin-Opener-Policy': 'same-origin',
-};
+// crossOriginIsolation は、画面を crossOriginIsolated にするヘッダー (設計書 10.4) を、開発サーバーと vp preview でも返す。
+// tenban (internal/web/spa) と同じく、ポップアップで開かれることのある認可とログインの画面には、COOP を付けない。
+function crossOriginIsolation(): Plugin {
+  const setHeaders: Connect.NextHandleFunction = (req, res, next) => {
+    res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+    if (!/^\/(authorize|login)(\/|\?|$)/.test(req.url ?? '')) {
+      res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    }
+    next();
+  };
+
+  return {
+    name: 'kotatsu:cross-origin-isolation',
+    configureServer: ({ middlewares }) => void middlewares.use(setHeaders),
+    configurePreviewServer: ({ middlewares }) => void middlewares.use(setHeaders),
+  };
+}
 
 export default defineConfig(({ mode }) => ({
   plugins: lazyPlugins(() => [
+    crossOriginIsolation(),
     // Relay のコンパイラが routes/ に生成する __generated__ は、ルートではない。
     tanstackRouter({
       target: 'react',
@@ -343,10 +356,8 @@ export default defineConfig(({ mode }) => ({
       },
     },
   },
-  preview: { headers: isolationHeaders },
   server: {
     https: devServerHttps,
-    headers: isolationHeaders,
     // デモは、画面のクエリの本文を、Go のバイナリに埋め込む対応表から読む (src/demo/documents.ts)。frontend/ の外にあるので、許可しておく。
     fs: { allow: ['.', '../backend/internal/web/graph/persisted'] },
     // 開発中は、API を手元の tenban にプロキシする。compose.yaml と同じく、KOTATSU_DEV_PORT でポートを変えられる。
