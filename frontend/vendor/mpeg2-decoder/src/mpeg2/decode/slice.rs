@@ -165,7 +165,8 @@ fn macroblocks(
     };
     let mut column = increment - 1;
     loop {
-        if column >= context.columns {
+        // Every macroblock takes at least one bit.
+        if r.bit_pos() >= end || column >= context.columns {
             return Err(Broken);
         }
         let read = macroblock(context, &mut r, &mut state, column, row, band, block);
@@ -713,6 +714,19 @@ mod tests {
             let decoded = decode(&picture(PictureType::I), None, &text, Some(end));
             assert!(decoded.result.is_err());
             assert_eq!(decoded.line, line, "ending at bit {end}");
+        }
+    }
+
+    /// Another slice may have had that macroblock right.
+    #[test]
+    fn a_slice_that_ends_in_front_of_a_macroblock_leaves_it_alone() {
+        let text = format!("1 1 {BLANK}").repeat(2);
+        for (end, blank) in [(1, 0), (bytes(&text).1 / 2 + 1, 1)] {
+            let decoded = decode(&picture(PictureType::I), None, &text, Some(end));
+            assert!(decoded.result.is_err());
+            let corners = decoded.corners();
+            let touched = corners.iter().filter(|corner| **corner != UNTOUCHED);
+            assert_eq!(touched.count(), blank, "ending at bit {end}");
         }
     }
 
