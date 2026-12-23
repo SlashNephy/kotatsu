@@ -139,42 +139,60 @@ func TestAniListIDsByMAL(t *testing.T) {
 	]}}}`)
 	client := workids.NewClient(&workids.Options{HTTPClient: httpclienttest.New(t), AnnictBaseURL: "", AniListBaseURL: server.URL})
 
-	found, err := client.AniListIDsByMAL(t.Context(), []int32{318, 5114, 7})
+	found, err := client.AniListIDsByMAL(t.Context(), []int32{318, 5114, 7}, 1)
 	require.NoError(t, err)
 	// 1 つの MyAnimeList の作品に複数の作品が対応すれば、小さい ID を使い、見つからない ID は含めない。
-	assert.Equal(t, map[int32]int32{318: 318, 5114: 5114}, found)
+	assert.Equal(t, &workids.AniListPage{IDs: map[int32]int32{318: 318, 5114: 5114}, HasNext: false}, found)
 	assert.Empty(t, headers.Get("Authorization"))
 	assert.Equal(t, []any{float64(318), float64(5114), float64(7)}, received.Variables["ids"])
 }
 
-// TestAniListIDsByMALPages は、対応する作品が 1 ページに収まらなければ、続きのページも引くことを確認する。
+// TestAniListIDsByMALPages は、1 回の呼び出しで 1 ページだけを引き、続きのページがあるかを返すことを確認する。
+// 続きのページも間を空けて引けるよう、呼ぶ側に任せるためである。
 func TestAniListIDsByMALPages(t *testing.T) {
 	t.Parallel()
 
-	pages := []string{
-		`{"data":{"Page":{"media":[{"id":1,"idMal":10}],"pageInfo":{"hasNextPage":true}}}}`,
-		`{"data":{"Page":{"media":[{"id":2,"idMal":20}],"pageInfo":{"hasNextPage":false}}}}`,
+	tests := []struct {
+		name string
+		page int
+		body string
+		want *workids.AniListPage
+	}{
+		{
+			name: "続きがある", page: 1, body: `{"data":{"Page":{"media":[{"id":1,"idMal":10}],"pageInfo":{"hasNextPage":true}}}}`,
+			want: &workids.AniListPage{IDs: map[int32]int32{10: 1}, HasNext: true},
+		},
+		{
+			name: "最後のページ", page: 2, body: `{"data":{"Page":{"media":[{"id":2,"idMal":20}],"pageInfo":{"hasNextPage":false}}}}`,
+			want: &workids.AniListPage{IDs: map[int32]int32{20: 2}, HasNext: false},
+		},
 	}
-	requested := []any{}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var request graphQLRequest
-		assert.NoError(t, json.NewDecoder(r.Body).Decode(&request))
-		requested = append(requested, request.Variables["page"])
-		_, _ = w.Write([]byte(pages[len(requested)-1]))
-	}))
-	t.Cleanup(server.Close)
-	client := workids.NewClient(&workids.Options{HTTPClient: httpclienttest.New(t), AnnictBaseURL: "", AniListBaseURL: server.URL})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	found, err := client.AniListIDsByMAL(t.Context(), []int32{10, 20})
-	require.NoError(t, err)
-	assert.Equal(t, map[int32]int32{10: 1, 20: 2}, found)
-	assert.Equal(t, []any{float64(1), float64(2)}, requested)
+			requested := []any{}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var request graphQLRequest
+				assert.NoError(t, json.NewDecoder(r.Body).Decode(&request))
+				requested = append(requested, request.Variables["page"])
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			t.Cleanup(server.Close)
+			client := workids.NewClient(&workids.Options{HTTPClient: httpclienttest.New(t), AnnictBaseURL: "", AniListBaseURL: server.URL})
+
+			found, err := client.AniListIDsByMAL(t.Context(), []int32{10, 20}, tt.page)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, found)
+			assert.Equal(t, []any{float64(tt.page)}, requested)
+		})
+	}
 }
 
 func TestAniListIDsByMALTooMany(t *testing.T) {
 	t.Parallel()
 
 	client := workids.NewClient(&workids.Options{HTTPClient: httpclienttest.New(t), AnnictBaseURL: "", AniListBaseURL: "http://127.0.0.1:1"})
-	_, err := client.AniListIDsByMAL(t.Context(), make([]int32, workids.AniListBatchSize+1))
+	_, err := client.AniListIDsByMAL(t.Context(), make([]int32, workids.AniListBatchSize+1), 1)
 	require.Error(t, err)
 }

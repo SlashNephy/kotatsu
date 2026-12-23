@@ -157,7 +157,8 @@ func (s *Service) AddDriveFolder(ctx context.Context, db Database, actor *audit.
 }
 
 // RenameDriveFolder は、フォルダ folderID のライブラリの名前を libraryName に変える。見せるものは変わらないので、再認証は求めない。
-// 再生位置とインデックスは、Drive のファイルの ID で検索するので、名前を変えても引き継ぐ。
+// 再生位置とインデックスは、Drive のファイルの ID で検索するので、名前を変えても引き継ぐ。ホームの「続きから見る」とキャプチャの
+// 一覧は、保存したライブラリの名前とパスでファイルを開き直すので、保存した名前も一緒に変える。
 func (s *Service) RenameDriveFolder(ctx context.Context, db Database, actor *audit.Actor, folderID, libraryName string) error {
 	libraryName = strings.TrimSpace(libraryName)
 	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
@@ -174,6 +175,12 @@ func (s *Service) RenameDriveFolder(ctx context.Context, db Database, actor *aud
 		}
 		if previous == libraryName {
 			return nil
+		}
+		if err := q.RenameLibraryWatchProgress(ctx, sqlc.RenameLibraryWatchProgressParams{LibraryName: libraryName, PreviousName: previous}); err != nil {
+			return fmt.Errorf("failed to rename the library of the watch progress: %w", err)
+		}
+		if err := q.RenameLibraryCaptures(ctx, sqlc.RenameLibraryCapturesParams{LibraryName: libraryName, PreviousName: previous}); err != nil {
+			return fmt.Errorf("failed to rename the library of the captures: %w", err)
 		}
 
 		return s.recorder.Record(ctx, tx, &audit.Event{

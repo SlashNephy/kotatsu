@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/testutil/simkltest"
+	"github.com/SlashNephy/kotatsu/internal/usecase/dramalibrary"
 	"github.com/SlashNephy/kotatsu/internal/usecase/dramarecord"
 )
 
@@ -110,7 +111,7 @@ func TestRecordOnce(t *testing.T) {
 	f.watch(t, f.alice, 0, at(12, 3))
 	assert.Empty(t, f.inserter.takeRecords(), "3 minutes do not reach 20%")
 	f.watch(t, f.alice, 3, at(12, 7))
-	f.runRecords(t, false)
+	f.runRecords(t)
 	f.watch(t, f.alice, 7, at(12, 10))
 	f.watch(t, f.alice, 0, at(12, 10))
 	assert.Empty(t, f.inserter.takeRecords(), "watching more does not record again")
@@ -159,7 +160,7 @@ func TestRecordRefreshesTokens(t *testing.T) {
 			f.simkl.Lock()
 			f.simkl.RejectRefresh = tt.rejectRefresh
 			f.simkl.Unlock()
-			f.runRecords(t, false)
+			f.runRecords(t)
 			assert.Equal(t, tt.wantRecords, f.records(t, f.alice.UserID))
 			f.simkl.Lock()
 			refreshes := f.simkl.Refreshes
@@ -178,17 +179,60 @@ func TestRecordRefreshesTokens(t *testing.T) {
 
 // TestRecordedSeriesIsNotImported は、Kotatsu から記録したことで Simkl が作品を「見ている」に入れても、次の取り込みで、
 // 見ただけの作品を見ている作品に足さないことを確認する (設計書 3.9 の、見ている作品に入れていない作品の話も見た話にする決まり)。
+// Simkl の「見たい」からコピーして、そのまま残っている作品は、「見ている」に変える。
 func TestRecordedSeriesIsNotImported(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// status は、記録する前の Simkl のウォッチリストの状態。空なら、ウォッチリストに入れていない。
+		status string
+		// remove なら、記録する前に、Kotatsu で見ている作品から外す。
+		remove bool
+		want   []string
+	}{
+		{name: "a work not on the Simkl watchlist", want: []string{}},
+		{name: "a work on hold on Simkl", status: dramarecord.StatusHold, want: []string{}},
+		{name: "a work dropped on Simkl", status: dramarecord.StatusDropped, want: []string{}},
+		{name: "a planned work removed in Kotatsu", status: dramarecord.StatusPlanToWatch, remove: true, want: []string{}},
+		{name: "a planned work still in Kotatsu starts being watched", status: dramarecord.StatusPlanToWatch, want: []string{seriesWatching}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.link(t, 12, 0, series, 3)
+			f.connect(t, f.alice)
+			if tt.status != "" {
+				f.setItems([]*simklItem{{SimklID: 1, TMDBID: series, Status: tt.status}}, false)
+			}
+			f.importOnce(t)
+			if tt.remove {
+				require.NoError(t, dramalibrary.SetStatus(t.Context(), f.pool, f.alice.UserID, series, "", f.clock.Now()))
+			}
+			f.clock.Advance(time.Minute)
+			f.watch(t, f.alice, 0, at(12, 7))
+			f.runRecords(t)
+			// Simkl は、記録した作品を「見ている」に入れる。
+			f.setItems([]*simklItem{{SimklID: 1, TMDBID: series, Status: dramarecord.StatusWatching}}, false)
+			f.importOnce(t)
+			assert.Equal(t, tt.want, f.entries(t, f.alice.UserID))
+		})
+	}
+}
+
+// TestRecordedSeriesFollowsSimkl は、Kotatsu で見ている作品にした作品でも、見て記録した後に Simkl で見終えたら、見ている作品から
+// 外すことを確認する (設計書 3.9。ウォッチリストは Simkl を正とする)。
+func TestRecordedSeriesFollowsSimkl(t *testing.T) {
 	t.Parallel()
 
 	f := newFixture(t)
 	f.link(t, 12, 0, series, 3)
 	f.connect(t, f.alice)
-	require.NoError(t, f.service.ImportWatchlist(t.Context(), f.pool, f.alice.UserID, dramarecord.DestinationSimkl))
-	f.clock.Advance(time.Minute)
+	require.NoError(t, dramalibrary.SetStatus(t.Context(), f.pool, f.alice.UserID, series, dramalibrary.StatusWatching, f.clock.Now()))
 	f.watch(t, f.alice, 0, at(12, 7))
-	f.runRecords(t, false)
-	f.clock.Advance(time.Minute)
-	require.NoError(t, f.service.ImportWatchlist(t.Context(), f.pool, f.alice.UserID, dramarecord.DestinationSimkl))
+	f.runRecords(t)
+	f.setItems([]*simklItem{{SimklID: 1, TMDBID: series, Status: dramarecord.StatusCompleted}}, false)
+	f.importOnce(t)
 	assert.Empty(t, f.entries(t, f.alice.UserID))
 }

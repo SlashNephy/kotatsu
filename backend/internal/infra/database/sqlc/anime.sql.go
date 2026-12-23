@@ -1164,7 +1164,7 @@ func (q *Queries) ListProgramAnimeEpisodes(ctx context.Context, arg ListProgramA
 
 const listProgramRecordingIDs = `-- name: ListProgramRecordingIDs :many
 SELECT r.id FROM recordings r
-WHERE r.service_id = $1 AND r.start_at = $2
+WHERE r.service_id = $1 AND r.start_at = $2 AND r.event_id IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM import_sources s WHERE s.kind = 'recorded' AND s.target_id = r.id)
 `
 
@@ -1174,6 +1174,7 @@ type ListProgramRecordingIDsParams struct {
 }
 
 // 番組 (サービスと開始時刻の組) を録った録画を返す。EPGStation から取り込んだ録画は、自分で照合するので除く。
+// 時刻予約の録画 (event_id が NULL) は、番組と対応しないので除く。
 func (q *Queries) ListProgramRecordingIDs(ctx context.Context, arg ListProgramRecordingIDsParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listProgramRecordingIDs, arg.ServiceID, arg.StartAt)
 	if err != nil {

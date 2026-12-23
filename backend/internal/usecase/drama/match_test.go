@@ -125,13 +125,14 @@ func insertProgram(t *testing.T, db *pgxpool.Pool, serviceID, eventID int64, sta
 	require.NoError(t, err)
 }
 
-// insertRecording は、番組 (serviceID, start) を録った録画を足す。
+// insertRecording は、番組 (serviceID, start) を録った録画を足す。番組が番組表になければ、イベント ID を持たせない。
 func insertRecording(t *testing.T, db *pgxpool.Pool, serviceID int64, start, end time.Time) uuid.UUID {
 	t.Helper()
 
 	id := uuid.New()
-	_, err := db.Exec(t.Context(), `INSERT INTO recordings (id, service_id, name, description, start_at, end_at, state, recorded_from, created_at, updated_at)
-		VALUES ($1, $2, 'テスト', '', $3, $4, 'recording', $3, now(), now())`, id, serviceID, start, end)
+	_, err := db.Exec(t.Context(), `INSERT INTO recordings (id, service_id, event_id, name, description, start_at, end_at, state, recorded_from, created_at, updated_at)
+		VALUES ($1, $2, (SELECT event_id FROM programs WHERE service_id = $2 AND start_at = $3), 'テスト', '', $3, $4, 'recording', $3, now(), now())`,
+		id, serviceID, start, end)
 	require.NoError(t, err)
 
 	return id
@@ -476,6 +477,10 @@ func TestMatchHorizon(t *testing.T) {
 		insertProgram(t, f.db, p.serviceID, int64(i+1), p.start, p.end, p.title, p.genres)
 	}
 	recordingID := insertRecording(t, f.db, grService, jst(15, 22, 15), jst(15, 23, 9))
+	// 番組と同じ時刻に始まる、時刻予約の録画。
+	timeRecordingID := insertRecording(t, f.db, grService, jst(15, 22, 15), jst(15, 23, 9))
+	_, err := f.db.Exec(t.Context(), `UPDATE recordings SET event_id = NULL WHERE id = $1`, timeRecordingID)
+	require.NoError(t, err)
 
 	result, err := f.matcher.MatchHorizon(t.Context())
 	require.NoError(t, err)
@@ -498,13 +503,13 @@ func TestMatchHorizon(t *testing.T) {
 	assert.NotContains(t, requests, "/3/search/tv?夜ドラ", "promotions are not looked up")
 	assert.Contains(t, requests, "/3/search/tv?晩酌の流儀5~秋冬篇~", "the full title is tried first")
 
-	// 録画にも、番組の結びつきをコピーする。
-	episodes, err := drama.ListRecordingEpisodes(t.Context(), f.db, []uuid.UUID{recordingID})
+	// 録画にも、番組の結びつきをコピーする。時刻予約の録画にはコピーしない。
+	episodes, err := drama.ListRecordingEpisodes(t.Context(), f.db, []uuid.UUID{recordingID, timeRecordingID})
 	require.NoError(t, err)
 	assert.Equal(t, []*drama.LinkedEpisode{{
 		SeriesID: moPapa, SeriesName: new("もうパパ！"), SeriesOriginalName: new("もうパパ！"), SeasonNumber: new(int32(1)), EpisodeNumber: new(int32(7)),
 		EpisodeName: new("第7話の名前"), SeriesSource: drama.SeriesSourceSearch, EpisodeSource: drama.EpisodeSourceAirDate,
-	}}, episodes)
+	}, nil}, episodes)
 
 	// キャッシュが新しい間は、問い合わせ直さない。
 	f.clk.Advance(time.Hour)

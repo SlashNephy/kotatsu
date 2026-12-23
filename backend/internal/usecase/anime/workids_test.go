@@ -35,12 +35,16 @@ type fakeWorkIDs struct {
 	pages map[string]*workids.AnnictPage
 	// aniList は、MyAnimeList の ID から AniList の ID へのテーブル。
 	aniList map[int32]int32
+	// aniListPages があれば、aniList の代わりに、AniList の作品をページごとに返す。
+	aniListPages []map[int32]int32
 	// fail なら、Annict への問い合わせに失敗する。
 	fail bool
 	// seasons と cursors は、Annict に問い合わせた時期と cursor。malBatches は、AniList に問い合わせた ID。
 	seasons    [][]string
 	cursors    []string
 	malBatches [][]int32
+	// aniListAt は、AniList に問い合わせた時刻。間を空けるのは OS の時計で待つので、OS の時計で記録する。
+	aniListAt []time.Time
 }
 
 var _ anime.WorkIDFetcher = new(fakeWorkIDs)
@@ -64,11 +68,13 @@ func newFakeWorkIDs() *fakeWorkIDs {
 				{AnnictID: 102, SyobocalTID: new(int32(7001)), MALAnimeID: new(int32(799))},
 			}, Next: ""},
 		},
-		aniList:    map[int32]int32{318: 318, 700: 70000},
-		fail:       false,
-		seasons:    [][]string{},
-		cursors:    []string{},
-		malBatches: [][]int32{},
+		aniList:      map[int32]int32{318: 318, 700: 70000},
+		aniListPages: nil,
+		fail:         false,
+		seasons:      [][]string{},
+		cursors:      []string{},
+		malBatches:   [][]int32{},
+		aniListAt:    []time.Time{},
 	}
 }
 
@@ -91,18 +97,23 @@ func (f *fakeWorkIDs) AnnictWorks(_ context.Context, token string, seasons []str
 	return f.pages[cursor], nil
 }
 
-func (f *fakeWorkIDs) AniListIDsByMAL(_ context.Context, malIDs []int32) (map[int32]int32, error) {
+func (f *fakeWorkIDs) AniListIDsByMAL(_ context.Context, malIDs []int32, page int) (*workids.AniListPage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.malBatches = append(f.malBatches, slices.Sorted(slices.Values(malIDs)))
+	f.aniListAt = append(f.aniListAt, time.Now())
+	aniList, hasNext := f.aniList, false
+	if f.aniListPages != nil {
+		aniList, hasNext = f.aniListPages[page-1], page < len(f.aniListPages)
+	}
 	found := map[int32]int32{}
 	for _, id := range malIDs {
-		if anilist, ok := f.aniList[id]; ok {
+		if anilist, ok := aniList[id]; ok {
 			found[id] = anilist
 		}
 	}
 
-	return found, nil
+	return &workids.AniListPage{IDs: found, HasNext: hasNext}, nil
 }
 
 func (f *fakeWorkIDs) calls() (int, int, int) {
@@ -206,6 +217,76 @@ func TestImportAnnictWorks(t *testing.T) {
 	works, err = anime.ListWorks(t.Context(), db, []int32{7000})
 	require.NoError(t, err)
 	assert.Empty(t, works)
+}
+
+// TestImportAnnictWorksAniListPages は、AniList の続きのページも間を空けて引き、ページをまたいで対応する作品には、小さい ID を使うことを
+// 確認する (設計書 3.8)。
+func TestImportAnnictWorksAniListPages(t *testing.T) {
+	t.Parallel()
+
+	const interval = 100 * time.Millisecond
+	db := newDB(t)
+	clk := clocktest.NewFake(testNow())
+	enable(t, db, clk)
+	fetcher := newFakeWorkIDs()
+	fetcher.aniListPages = []map[int32]int32{{318: 9000}, {318: 318, 700: 70000}}
+	importer := anime.NewImporter(db, clk, newFakeFetcher(), newFakeTitles(t), nil, slog.New(slog.DiscardHandler)).
+		WithWorkIDs(&anime.WorkIDOptions{Fetcher: fetcher, Tokens: tokensReturning(t, annictToken), AnnictInterval: 0, AniListInterval: interval})
+
+	_, err := importer.Import(t.Context(), false)
+	require.NoError(t, err)
+	assert.Equal(t, [][]int32{{318, 700, 799}, {318, 700, 799}}, fetcher.malBatches, "both pages of the batch are fetched")
+	require.Len(t, fetcher.aniListAt, 2)
+	assert.GreaterOrEqual(t, fetcher.aniListAt[1].Sub(fetcher.aniListAt[0]), interval)
+	works, err := anime.ListWorks(t.Context(), db, []int32{7000})
+	require.NoError(t, err)
+	assert.Equal(t, map[int32][]*anime.Work{
+		7000: {{AnnictWorkID: new(int32(100)), AniListID: new(int32(70000)), MALID: new(int32(700))}},
+	}, works)
+	works, err = anime.ListWorks(t.Context(), db, []int32{274})
+	require.NoError(t, err)
+	require.Len(t, works[274], 2)
+	assert.Equal(t, new(int32(318)), works[274][0].AniListID)
+}
+
+// TestImportAnnictWorksAniListLimit は、続きのページも数えて、1 回の取り込みで AniList に 20 回まで問い合わせ、
+// 取得し終えていない作品は、次の取り込みで取得することを確認する (設計書 3.8)。
+func TestImportAnnictWorksAniListLimit(t *testing.T) {
+	t.Parallel()
+
+	const works = 7 * workids.AniListBatchSize
+	db := newDB(t)
+	clk := clocktest.NewFake(testNow())
+	enable(t, db, clk)
+	fetcher := newFakeWorkIDs()
+	fetcher.seasonal = make([]*workids.AnnictWork, 0, works)
+	for id := range int32(works) {
+		fetcher.seasonal = append(fetcher.seasonal, &workids.AnnictWork{AnnictID: id + 1, SyobocalTID: new(id + 1), MALAnimeID: new(id + 1)})
+	}
+	fetcher.pages = map[string]*workids.AnnictPage{"": {Works: []*workids.AnnictWork{}, Next: ""}}
+	// どの 50 件も、3 ページに分かれる。
+	fetcher.aniListPages = []map[int32]int32{{}, {}, {}}
+	importer := anime.NewImporter(db, clk, newFakeFetcher(), newFakeTitles(t), nil, slog.New(slog.DiscardHandler)).
+		WithWorkIDs(&anime.WorkIDOptions{Fetcher: fetcher, Tokens: tokensReturning(t, annictToken), AnnictInterval: 0, AniListInterval: 0})
+	resolved := func() int {
+		var count int
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM annict_works WHERE anilist_checked_at IS NOT NULL`).Scan(&count))
+
+		return count
+	}
+
+	_, err := importer.Import(t.Context(), false)
+	require.NoError(t, err)
+	_, _, requests := fetcher.calls()
+	assert.Equal(t, 20, requests)
+	assert.Equal(t, 6*workids.AniListBatchSize, resolved(), "the batch cut by the limit is not saved")
+
+	clk.Advance(time.Hour)
+	_, err = importer.Import(t.Context(), false)
+	require.NoError(t, err)
+	_, _, requests = fetcher.calls()
+	assert.Equal(t, 23, requests)
+	assert.Equal(t, works, resolved())
 }
 
 // TestImportAnnictWorksFailure は、Annict に問い合わせられなければ、理由を残し、ほかの取り込み元は取り込み、

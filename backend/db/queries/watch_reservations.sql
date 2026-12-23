@@ -91,6 +91,8 @@ ORDER BY user_id;
 -- 同じ話を複数の局で放送するときは、最も早い放送 (同じ時刻ならサービス ID の小さい局) だけにし、二度通知しない。
 -- 最も早い放送が始まったら、その話の後の放送は返さない。始まっていない放送の中で選び直すと、最も早い放送が始まった後の照合で、
 -- 後の局の放送でもう一度通知するため (#2385)。始まった放送は過去の番組 (program_archives) へ移した後も探す。
+-- 視聴予約を付けた後に終了時刻が未定になった番組は、一時的なことがあるので (#518)、除かない。除くと、視聴予約を消し、同じ話の後の放送に
+-- 付け直してしまう。通知を送ったか手で外した番組 (watch_rule_dismissals) も除かない。
 SELECT DISTINCT ON (e.syobocal_tid, e.count_start) p.service_id, p.event_id
 FROM anime_wishlist_entries w
 JOIN anime_works aw ON ((w.destination = 'annict' AND aw.annict_work_id = w.work_id) OR (w.destination = 'anilist' AND aw.anilist_id = w.work_id))
@@ -99,7 +101,12 @@ JOIN anime_works aw ON ((w.destination = 'annict' AND aw.annict_work_id = w.work
 JOIN program_anime_episodes e ON e.syobocal_tid = aw.syobocal_tid AND NOT e.is_rerun AND e.count_start IS NOT NULL
 JOIN program_anime_matches m ON m.service_id = e.service_id AND m.start_at = e.start_at
 JOIN programs p ON p.service_id = m.service_id AND p.event_id = m.event_id AND p.start_at = m.start_at
-WHERE w.user_id = @user_id AND p.start_at > @now AND NOT p.end_undecided
+WHERE w.user_id = @user_id AND p.start_at > @now
+  AND (
+    NOT p.end_undecided
+    OR EXISTS (SELECT 1 FROM watch_reservations r WHERE r.user_id = w.user_id AND r.service_id = p.service_id AND r.event_id = p.event_id)
+    OR EXISTS (SELECT 1 FROM watch_rule_dismissals d WHERE d.user_id = w.user_id AND d.service_id = p.service_id AND d.event_id = p.event_id)
+  )
   AND (w.progress IS NULL OR e.count_end > w.progress)
   AND NOT EXISTS (
     SELECT 1
@@ -111,7 +118,12 @@ WHERE w.user_id = @user_id AND p.start_at > @now AND NOT p.end_undecided
       AND (
         EXISTS (
           SELECT 1 FROM programs sp
-          WHERE sp.service_id = sm.service_id AND sp.event_id = sm.event_id AND sp.start_at = sm.start_at AND NOT sp.end_undecided
+          WHERE sp.service_id = sm.service_id AND sp.event_id = sm.event_id AND sp.start_at = sm.start_at
+            AND (
+              NOT sp.end_undecided
+              OR EXISTS (SELECT 1 FROM watch_reservations r WHERE r.user_id = w.user_id AND r.service_id = sp.service_id AND r.event_id = sp.event_id)
+              OR EXISTS (SELECT 1 FROM watch_rule_dismissals d WHERE d.user_id = w.user_id AND d.service_id = sp.service_id AND d.event_id = sp.event_id)
+            )
         )
         OR EXISTS (
           SELECT 1 FROM program_archives sa

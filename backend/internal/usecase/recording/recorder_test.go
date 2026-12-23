@@ -553,7 +553,7 @@ func TestRecorderFailsWhileDatabaseIsUnreachable(t *testing.T) {
 	f := newFixture(t)
 	// 番組に結びつかない時刻予約で録る。番組の予約では、番組の始まりから 30 秒の後に開き直すと EIT[p/f] を読み、
 	// テストの TS には予約した番組が出ないので、遅れた番組として待ち、失敗の理由が変わる (#1046)。
-	reservationID := f.reserveTime(t, 0)
+	reservationID := f.reserveTime(t)
 	db := databasetest.NewSwitch(t, f.pool)
 	full := func(string) (uint64, error) { return 0, nil }
 	logs := newMessageRecorder()
@@ -951,7 +951,7 @@ func TestRecorderRecordsFailures(t *testing.T) {
 			f := newFixture(t)
 			// 番組に結びつかない時刻予約で録る。番組の予約では、ストリームを開けたまま保存先に書けずにやり直すと、
 			// 予定の終わりを過ぎてから遅れた番組として待ち、失敗の理由が program_not_found に変わることがある (#2235)。
-			reservationID := f.reserveTime(t, 0)
+			reservationID := f.reserveTime(t)
 			logs := newMessageRecorder()
 			recorder, _ := f.newRecorderWithLogger(t, tt.tuner(f), tt.freeSpace, nil, slog.New(logs))
 			_, done := f.session(t, recorder, reservationID)
@@ -1177,7 +1177,7 @@ func TestRecorderFailsOnUnmountedPool(t *testing.T) {
 	f := newFixture(t)
 	// 番組に結びつかない時刻予約で録る。番組の予約では grace の後にやり直して開き直すと、EIT[p/f] を読む前に
 	// 予定の終わりを過ぎたときに遅れた番組として待ち、失敗の理由が program_not_found に変わる (#1046、#2235)。
-	reservationID := f.reserveTime(t, 0)
+	reservationID := f.reserveTime(t)
 	_, err := f.pool.Exec(t.Context(), `UPDATE reservations SET settings = '{"poolId": "elsewhere"}' WHERE id = $1`, reservationID)
 	require.NoError(t, err)
 	logs := newMessageRecorder()
@@ -1732,6 +1732,64 @@ func TestRecorderCopiesProgramAudios(t *testing.T) {
 	require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT f.video FROM recording_files f JOIN recordings r ON r.id = f.recording_id
 		WHERE r.reservation_id = $1`, reservationID).Scan(&video))
 	assert.JSONEq(t, `{"codec":"mpeg2","width":720,"height":480,"interlaced":false,"frameRate":29.97002997002997}`, string(video))
+}
+
+// TestRecorderCopiesProgramLinks は、録画を始めたときに、番組とアニメの作品、番組と TMDB の作品の結びつきを録画にコピーし、
+// 時刻予約の録画には、番組と同じ時刻に始まってもコピーしないことを確認する (設計書 3.8、3.9)。
+func TestRecorderCopiesProgramLinks(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// reserve は、番組 (eventId 6) と同じ時刻に始まる予約を作る。
+		reserve func(t *testing.T, f *fixture) uuid.UUID
+		want    bool
+	}{
+		{name: "番組予約", reserve: func(t *testing.T, f *fixture) uuid.UUID {
+			t.Helper()
+
+			return f.reserve(t, 0)
+		}, want: true},
+		{name: "番組と同じ時刻に始まる時刻予約", reserve: func(t *testing.T, f *fixture) uuid.UUID {
+			t.Helper()
+
+			return f.reserveTime(t)
+		}, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			for _, query := range []string{
+				`INSERT INTO program_anime_matches (service_id, start_at, event_id, matched_at) VALUES ($1, $2, 6, now())`,
+				`INSERT INTO program_anime_episodes (service_id, start_at, position, source, syobocal_tid, count_start, count_end, is_first, is_last)
+					VALUES ($1, $2, 0, 'syobocal', 10, 1, 1, false, false)`,
+				`INSERT INTO program_drama_matches (service_id, start_at, event_id, title_key, tmdb_series_id, series_source, matched_at)
+					VALUES ($1, $2, 6, 'key', 100, 'search', now())`,
+			} {
+				_, err := f.pool.Exec(t.Context(), query, grService(0), programStart())
+				require.NoError(t, err)
+			}
+			reservationID := tt.reserve(t, f)
+			recorder, _ := f.newRecorder(t, f.tuner, nil)
+			cancel, done := f.session(t, recorder, reservationID)
+			f.clock.Advance(plannedStart().Sub(f.clock.Now()))
+			require.Eventually(t, func() bool {
+				return len(f.files(t, reservationID)) == 1
+			}, waitTimeout, 10*time.Millisecond)
+			cancel(recording.ErrLeaseLost)
+			require.ErrorIs(t, wait(t, done), recording.ErrLeaseLost)
+
+			var animeCopied, dramaCopied bool
+			require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT
+				EXISTS (SELECT 1 FROM recording_anime_episodes e WHERE e.recording_id = r.id AND e.syobocal_tid = 10),
+				EXISTS (SELECT 1 FROM recording_drama_matches m WHERE m.recording_id = r.id AND m.tmdb_series_id = 100)
+				FROM recordings r WHERE r.reservation_id = $1`, reservationID).Scan(&animeCopied, &dramaCopied))
+			assert.Equal(t, tt.want, animeCopied, "anime")
+			assert.Equal(t, tt.want, dramaCopied, "drama")
+		})
+	}
 }
 
 // TestRecorderCopiesRuleAndGenres は、録画を始めたときに、予約のジャンルと番組の詳細と、一致したルールのうち最も古いものとその名前を、

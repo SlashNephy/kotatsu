@@ -32,7 +32,7 @@ func (c *Client) AniListCoversByMAL(ctx context.Context, malIDs []int32) (map[in
     pageInfo { hasNextPage }
   } }`
 	result := map[int32]string{}
-	for page := 1; page <= maxAniListPages; page++ {
+	for page := 1; page <= MaxAniListPages; page++ {
 		var data struct {
 			Page *struct {
 				Media []*struct {

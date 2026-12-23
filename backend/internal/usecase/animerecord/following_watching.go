@@ -182,7 +182,7 @@ func parseAniListFollowingWatchingCursor(cursor string) (*aniListFollowingWatchi
 func (a *AniList) FollowingWatching(ctx context.Context, token, cursor string) (*FollowingWatchingPage, error) {
 	page := &FollowingWatchingPage{Entries: []*FollowingWatchingEntry{}, Next: ""}
 	if cursor == "" {
-		viewer, _, err := a.wishlistCursor(ctx, token, "")
+		viewer, err := a.viewerID(ctx, token)
 		if err != nil {
 			return nil, err
 		}
