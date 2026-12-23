@@ -572,7 +572,7 @@ func (r *Recorder) abandon(ctx context.Context, logger *slog.Logger, assignment 
 		})
 	})
 	if errors.Is(err, errSuperseded) {
-		logger.InfoContext(ctx, "another mikan took over the recording; leaving it")
+		logger.InfoContext(ctx, "another mikan took over the recording; leaving it", domain.InvariantStaleGenerationRejected.Attr())
 
 		return nil
 	}

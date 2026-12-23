@@ -606,80 +606,113 @@ func byID(assignments []*assign.Assignment) map[uuid.UUID]*assign.Assignment {
 	return result
 }
 
-// TestAssignProperties は、どんな入力でも成り立つべき性質を確認する。
+// TestAssignProperties は、どんな入力でも成り立つべき性質を確認する。守る条件 (設計書 0.7) は、その名前のテストにする。
 func TestAssignProperties(t *testing.T) {
 	t.Parallel()
 
-	rapid.Check(t, func(t *rapid.T) {
-		reservations, tuners := genInput(t)
-		assignments := assign.Assign(reservations, tuners)
-		got := byID(assignments)
-		if len(got) != len(reservations) {
-			t.Fatalf("got %d assignments for %d reservations", len(got), len(reservations))
-		}
+	tests := []struct {
+		name string
+		// edcb は、EDCB の予約がチューナーをふさぐ入力にするかどうか。
+		edcb  bool
+		check func(t *rapid.T, reservations []*assign.Reservation, tuners []*assign.Tuner, got map[uuid.UUID]*assign.Assignment)
+	}{
+		{name: string(domain.InvariantOneChannelPerTuner), edcb: false, check: checkOneChannelPerTuner},
+		{name: string(domain.InvariantRecordingFirst), edcb: false, check: checkRecordingFirst},
+		{name: string(domain.InvariantOrderIndependent), edcb: false, check: checkOrderIndependent},
+		{name: string(domain.InvariantOrderIndependent) + " on edcb", edcb: true, check: checkOrderIndependent},
+		{name: "planned time and state are consistent", edcb: false, check: checkPlanned},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-		// 同じ入力からは、並びが違っても同じ結果が出る。
-		shuffled := rapid.Permutation(reservations).Draw(t, "shuffled")
-		if again := byID(assign.Assign(shuffled, tuners)); !assert.ObjectsAreEqual(got, again) {
-			t.Fatalf("the result depends on the order of the input")
-		}
-
-		for _, r := range reservations {
-			checkAssignment(t, r, got, reservations, tuners)
-		}
-	})
+			rapid.Check(t, func(t *rapid.T) {
+				reservations, tuners := genInput(t)
+				if tt.edcb {
+					blockTuners(t, reservations, tuners)
+				}
+				got := byID(assign.Assign(reservations, tuners))
+				if len(got) != len(reservations) {
+					t.Fatalf("got %d assignments for %d reservations", len(got), len(reservations))
+				}
+				tt.check(t, reservations, tuners, got)
+			})
+		})
+	}
 }
 
-// checkAssignment は、予約 r の割り当てが、どんな入力でも成り立つべき性質を満たすかを確認する。
-func checkAssignment(t *rapid.T, r *assign.Reservation, got map[uuid.UUID]*assign.Assignment, reservations []*assign.Reservation, tuners []*assign.Tuner) {
-	a := got[r.ID]
-	checkRecording(t, r, a)
-	// 予定の時刻は、マージンを含めた区間からはみ出さない。
-	if a.PlannedStart.Before(r.StartAt.Add(-r.StartMargin)) || a.PlannedEnd.After(r.EndAt.Add(r.EndMargin)) {
-		t.Fatalf("planned time of %s exceeds its margins: %+v", r.ID, a)
-	}
-	// 正常なら、本編をすべて録る。
-	if a.State == domain.AssignmentStateOK && (a.PlannedStart.After(r.StartAt) || a.PlannedEnd.Before(r.EndAt)) {
-		t.Fatalf("reservation %s is ok but its core is cut: %+v", r.ID, a)
-	}
-	if a.State == domain.AssignmentStateConflict {
-		return
-	}
-	// 一部のみでも、本編の一部は録る。マージンだけを録る予約は、競合にする (#1718)。
-	if !a.PlannedStart.Before(r.EndAt) || !a.PlannedEnd.After(r.StartAt) {
-		t.Fatalf("reservation %s is %s but records none of its core: %+v", r.ID, a.State, a)
-	}
-	// 割り当てたチューナーは、そのチャンネルの種別を受信できる。
-	tuner := tuners[slices.IndexFunc(tuners, func(tuner *assign.Tuner) bool { return tuner.Index == a.Tuner })]
-	if !slices.Contains(tuner.Types, r.ChannelType) {
-		t.Fatalf("reservation %s is assigned to tuner %d that cannot receive %s", r.ID, a.Tuner, r.ChannelType)
-	}
-	// 同じチューナーで別のチャンネルを録る時間は重ならない。
-	for _, other := range reservations {
-		b := got[other.ID]
-		if other.ID == r.ID || b.Tuner != a.Tuner || other.Channel == r.Channel {
+// checkOneChannelPerTuner は、同じチューナーで別のチャンネルを録る時間が重ならないことを確認する。
+func checkOneChannelPerTuner(t *rapid.T, reservations []*assign.Reservation, _ []*assign.Tuner, got map[uuid.UUID]*assign.Assignment) {
+	for _, r := range reservations {
+		a := got[r.ID]
+		if a.State == domain.AssignmentStateConflict {
 			continue
 		}
-		if a.PlannedStart.Before(b.PlannedEnd) && b.PlannedStart.Before(a.PlannedEnd) {
-			t.Fatalf("reservations %s and %s overlap on tuner %d: %+v %+v", r.ID, other.ID, a.Tuner, a, b)
+		for _, other := range reservations {
+			b := got[other.ID]
+			if other.ID == r.ID || b.Tuner != a.Tuner || other.Channel == r.Channel {
+				continue
+			}
+			if a.PlannedStart.Before(b.PlannedEnd) && b.PlannedStart.Before(a.PlannedEnd) {
+				t.Fatalf("reservations %s and %s overlap on tuner %d: %+v %+v", r.ID, other.ID, a.Tuner, a, b)
+			}
 		}
 	}
 }
 
-// checkRecording は、録画が始まった予約を、そのチューナーから動かさず、削りもしないことを確認する。
+// checkRecordingFirst は、録画が始まった予約を、そのチューナーから動かさず、削りもしないことを確認する。
 // 一部のみの予定で録り始めた予約は、前の予定の終わりより後ろを削ることがあるが、前の予定の終わりまでは削らない (#2300)。
-func checkRecording(t *rapid.T, r *assign.Reservation, a *assign.Assignment) {
-	if !r.Recording {
-		return
+func checkRecordingFirst(t *rapid.T, reservations []*assign.Reservation, _ []*assign.Tuner, got map[uuid.UUID]*assign.Assignment) {
+	for _, r := range reservations {
+		if !r.Recording {
+			continue
+		}
+		a := got[r.ID]
+		partial := r.PlannedEnd.After(r.StartAt) && r.PlannedEnd.Before(r.EndAt)
+		switch {
+		case a.Tuner != r.Tuner:
+			t.Fatalf("recording reservation %s was moved: %+v", r.ID, a)
+		case !partial && a.State != domain.AssignmentStateOK:
+			t.Fatalf("recording reservation %s was cut: %+v", r.ID, a)
+		case partial && (a.State == domain.AssignmentStateConflict || a.PlannedEnd.Before(r.PlannedEnd)):
+			t.Fatalf("partially recording reservation %s was cut before its previous planned end: %+v", r.ID, a)
+		}
 	}
-	partial := r.PlannedEnd.After(r.StartAt) && r.PlannedEnd.Before(r.EndAt)
-	switch {
-	case a.Tuner != r.Tuner:
-		t.Fatalf("recording reservation %s was moved: %+v", r.ID, a)
-	case !partial && a.State != domain.AssignmentStateOK:
-		t.Fatalf("recording reservation %s was cut: %+v", r.ID, a)
-	case partial && (a.State == domain.AssignmentStateConflict || a.PlannedEnd.Before(r.PlannedEnd)):
-		t.Fatalf("partially recording reservation %s was cut before its previous planned end: %+v", r.ID, a)
+}
+
+// checkOrderIndependent は、予約とチューナーの並びが違っても、同じ結果が出ることを確認する。
+func checkOrderIndependent(t *rapid.T, reservations []*assign.Reservation, tuners []*assign.Tuner, got map[uuid.UUID]*assign.Assignment) {
+	shuffledReservations := rapid.Permutation(reservations).Draw(t, "shuffledReservations")
+	shuffledTuners := rapid.Permutation(tuners).Draw(t, "shuffledTuners")
+	if again := byID(assign.Assign(shuffledReservations, shuffledTuners)); !assert.ObjectsAreEqual(got, again) {
+		t.Fatalf("the result depends on the order of the input")
+	}
+}
+
+// checkPlanned は、予定の時刻が、マージンを含めた区間に収まり、状態と合い、チューナーがそのチャンネルの種別を受信できることを確認する。
+func checkPlanned(t *rapid.T, reservations []*assign.Reservation, tuners []*assign.Tuner, got map[uuid.UUID]*assign.Assignment) {
+	for _, r := range reservations {
+		a := got[r.ID]
+		// 予定の時刻は、マージンを含めた区間からはみ出さない。
+		if a.PlannedStart.Before(r.StartAt.Add(-r.StartMargin)) || a.PlannedEnd.After(r.EndAt.Add(r.EndMargin)) {
+			t.Fatalf("planned time of %s exceeds its margins: %+v", r.ID, a)
+		}
+		// 正常なら、本編をすべて録る。
+		if a.State == domain.AssignmentStateOK && (a.PlannedStart.After(r.StartAt) || a.PlannedEnd.Before(r.EndAt)) {
+			t.Fatalf("reservation %s is ok but its core is cut: %+v", r.ID, a)
+		}
+		if a.State == domain.AssignmentStateConflict {
+			continue
+		}
+		// 一部のみでも、本編の一部は録る。マージンだけを録る予約は、競合にする (#1718)。
+		if !a.PlannedStart.Before(r.EndAt) || !a.PlannedEnd.After(r.StartAt) {
+			t.Fatalf("reservation %s is %s but records none of its core: %+v", r.ID, a.State, a)
+		}
+		// 割り当てたチューナーは、そのチャンネルの種別を受信できる。
+		tuner := tuners[slices.IndexFunc(tuners, func(tuner *assign.Tuner) bool { return tuner.Index == a.Tuner })]
+		if !slices.Contains(tuner.Types, r.ChannelType) {
+			t.Fatalf("reservation %s is assigned to tuner %d that cannot receive %s", r.ID, a.Tuner, r.ChannelType)
+		}
 	}
 }
 
