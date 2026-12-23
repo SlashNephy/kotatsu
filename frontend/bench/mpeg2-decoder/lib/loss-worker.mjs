@@ -26,6 +26,7 @@ for (const { pts, luma } of shown(pictures.map(({ data }, pts) => ({ data, pts }
   clean.set(pts, luma);
 }
 
+// values は、種ごとに、フレームの順に並べる。比較できないフレームは null にし、デコーダが違っても同じ位置が同じフレームになるようにする。
 const values = [];
 let missing = 0;
 for (const seed of seeds) {
@@ -41,6 +42,7 @@ for (const seed of seeds) {
   for (const pts of order) {
     const want = clean.get(pts);
     if (want === undefined) {
+      values.push(null);
       continue;
     }
     // 壊れたヘッダーで大きさの変わったフレームは、出なかったものとして数える。
@@ -50,6 +52,7 @@ for (const seed of seeds) {
       missing++;
     }
     if (last?.length !== want.length) {
+      values.push(null);
       continue;
     }
     const difference = new Difference();

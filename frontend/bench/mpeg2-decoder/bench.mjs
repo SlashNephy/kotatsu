@@ -29,7 +29,7 @@ const seeds = (count) => Array.from({ length: count }, (_, index) => index + 1);
 // 割合が低いと欠けるパケットが少なく、ぶれるので、多くの種で計測する。
 const losses = [
   { rate: 0.0001, seeds: seeds(24) },
-  { rate: 0.001, seeds: seeds(9) },
+  { rate: 0.001, seeds: seeds(12) },
 ];
 // 長い録画でも 1 分ほどで終わるよう、先頭のピクチャだけを使う。
 const speedPictures = 300;
@@ -62,6 +62,17 @@ const ok = (result) => {
   }
   return result;
 };
+// damagedDifference は、どちらかのデコーダで壊れたフレームだけで求めた、PSNR の差の平均。
+// 壊れなかったフレームを入れると、差が薄まる。それぞれが壊したフレームだけで平均すると、完全に直したフレームが平均から抜けて、良くしたのに値が下がる。
+function damagedDifference(values, reference) {
+  const differences = values.flatMap((value, index) => {
+    const other = reference[index];
+    return value === null || other === null || (value >= 99 && other >= 99) ? [] : [value - other];
+  });
+  return differences.length === 0
+    ? 0
+    : differences.reduce((sum, value) => sum + value, 0) / differences.length;
+}
 const quantile = (values, q) =>
   values.toSorted((a, b) => a - b)[Math.min(values.length - 1, Math.floor(values.length * q))];
 
@@ -85,10 +96,19 @@ const lossJobs = streams.flatMap((stream) =>
 const lossResults = await runJobs(new URL('./lib/loss-worker.mjs', import.meta.url), lossJobs, {
   concurrency: Math.max(1, Math.min(6, availableParallelism() >> 1)),
 });
+// lossValues は、index 番目の仕事の、フレームごとの PSNR。壊れなかったフレームは 100 dB とする。
+const lossValues = (index) =>
+  ok(lossResults[index]).values.map((value) => (value === null ? null : Math.min(value, 100)));
 const loss = lossResults.map((result, index) => {
-  const { values, missing } = ok(result);
+  const { missing } = ok(result);
   const { stream, target, rate } = lossJobs[index];
-  const finite = values.map((value) => Math.min(value, 100));
+  const values = lossValues(index);
+  const finite = values.filter((value) => value !== null);
+  const reference = lossValues(
+    lossJobs.findIndex(
+      (job) => job.stream === stream && job.rate === rate && job.target.label === 'ffmpeg',
+    ),
+  );
   return {
     stream: stream.name,
     label: target.label,
@@ -96,6 +116,7 @@ const loss = lossResults.map((result, index) => {
     median: quantile(finite, 0.5),
     mean: finite.reduce((sum, value) => sum + value, 0) / finite.length,
     p5: quantile(finite, 0.05),
+    againstFfmpeg: damagedDifference(values, reference),
     missing,
   };
 });
@@ -166,12 +187,21 @@ function print() {
     ]),
   );
   table(
-    ['stream', 'lost packets', 'decoder', 'median', 'mean', 'worst 5%', 'missing frames'],
+    [
+      'stream',
+      'lost packets',
+      'decoder',
+      'median',
+      'mean',
+      'worst 5%',
+      'damaged vs ffmpeg',
+      'missing frames',
+    ],
     loss.map((row) => [
       row.stream,
       `${row.rate * 100}%`,
       row.label,
-      ...[row.median, row.mean, row.p5].map((value) => `${value.toFixed(1)} dB`),
+      ...[row.median, row.mean, row.p5, row.againstFfmpeg].map((value) => `${value.toFixed(1)} dB`),
       row.missing,
     ]),
   );

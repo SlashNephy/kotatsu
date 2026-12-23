@@ -14,15 +14,16 @@ export const minPsnr = 80;
 const ratio = (value) => `${value.toFixed(2)}x`;
 const decibels = (value) => `${value >= 0 ? '+' : ''}${value.toFixed(1)} dB`;
 
-// lossAgainstFfmpeg は、同じパケットを落としたときの、平均の PSNR の FFmpeg との差。
-// 映像や割合ごとの差は、落とすパケットの選び方で 1 dB ほど動くので、すべてを平均する。
-function lossAgainstFfmpeg(loss, label) {
-  const mean = (name) => {
-    const rows = loss.filter((row) => row.label === name);
-    return rows.reduce((sum, row) => sum + row.mean, 0) / rows.length;
-  };
-  return mean(label) - mean('ffmpeg');
+// lossByStream は、同じパケットを落としたときの、壊れたフレームの PSNR の FFmpeg との差を、映像ごとに平均したもの。
+// 割合ごとの差は、落とすパケットの選び方で 1 dB ほど動くので、映像の中では平均する。
+function lossByStream(loss, label) {
+  const rows = loss.filter((row) => row.label === label);
+  return [...new Set(rows.map((row) => row.stream))].map((stream) =>
+    average(rows.filter((row) => row.stream === stream).map((row) => row.againstFfmpeg)),
+  );
 }
+
+const average = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
 
 const speedOf = (speed, label, threads) =>
   speed.filter((row) => row.label === label && row.threads === threads);
@@ -49,21 +50,27 @@ export const goals = [
     format: (row) => `${row.passed}/${row.total}`,
   },
   {
-    name: 'lost packets: 1 dB better than FFmpeg',
-    measure: ({ loss }, label) => lossAgainstFfmpeg(loss, label),
+    name: 'lost packets, damaged frames: 1 dB better than FFmpeg',
+    measure: ({ loss }, label) => average(lossByStream(loss, label)),
     reached: (value) => value >= 1,
     format: decibels,
   },
   {
-    name: '1 thread: 1.5x as fast as FFmpeg',
+    name: 'lost packets, worst stream: no worse than FFmpeg',
+    measure: ({ loss }, label) => Math.min(...lossByStream(loss, label)),
+    reached: (value) => value >= 0,
+    format: decibels,
+  },
+  {
+    name: '1 thread: 1.7x as fast as FFmpeg',
     measure: ({ speed }, label) => Math.min(...speedOf(speed, label, 1).map((row) => row.relative)),
-    reached: (value) => value >= 1.5,
+    reached: (value) => value >= 1.7,
     format: ratio,
   },
   {
-    name: '4 threads: 2.5x as fast as 1 thread',
+    name: '4 threads: 3x as fast as 1 thread',
     measure: ({ speed }, label) => scaling(speed, label, 4),
-    reached: (value) => value >= 2.5,
+    reached: (value) => value >= 3,
     format: ratio,
   },
   {
