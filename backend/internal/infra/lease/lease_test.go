@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/lease"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
@@ -171,7 +172,9 @@ func TestGuardRejectsWritesFromOldGeneration(t *testing.T) {
 
 		return err
 	})
-	require.ErrorIs(t, err, lease.ErrLost)
+	require.ErrorIs(t, err, lease.ErrLost, domain.InvariantStaleGenerationRejected)
+	// 呼び出し側はエラーをそのままログに出すので、エラーの文に守る条件の名前が要る。
+	require.ErrorContains(t, err, string(domain.InvariantStaleGenerationRejected))
 
 	err = pgx.BeginFunc(t.Context(), pool, func(tx pgx.Tx) error {
 		if err := b.Guard(t.Context(), tx, genB); err != nil {
@@ -187,7 +190,7 @@ func TestGuardRejectsWritesFromOldGeneration(t *testing.T) {
 	require.NoError(t, err)
 	writers, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	require.NoError(t, err)
-	assert.Equal(t, []string{"A", "B"}, writers)
+	assert.Equal(t, []string{"A", "B"}, writers, domain.InvariantStaleGenerationRejected)
 }
 
 func TestElectorsKeepASingleLeader(t *testing.T) {

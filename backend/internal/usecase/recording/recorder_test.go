@@ -2553,8 +2553,8 @@ func TestRecorderLeavesFinishingToCurrentGeneration(t *testing.T) {
 	require.NoError(t, wait(t, done))
 
 	got, _ := f.recording(t, reservationID)
-	assert.Equal(t, string(domain.RecordingStateRecording), got.state, "the current generation finishes the recording")
-	assert.Empty(t, f.events(t)[1:], "the old generation does not notify the completion")
+	assert.Equal(t, string(domain.RecordingStateRecording), got.state, domain.InvariantStaleGenerationRejected)
+	assert.Empty(t, f.events(t)[1:], domain.InvariantStaleGenerationRejected)
 }
 
 // TestRecorderRecordsTrailingGap は、ストリームが切れたまま開き直せずに予定の終わりが来たら、

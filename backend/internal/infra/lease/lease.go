@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 )
@@ -122,6 +123,7 @@ func (m *Manager) Release(ctx context.Context, generation int64) error {
 
 // Guard は、リーダーの書き込みのトランザクション tx の中で、まだ generation の世代のリースを持っていることを確認する。
 // 持っていなければ ErrLost を返すので、呼び出し側はトランザクションをロールバックする。
+// エラーの文には呼び出し側のログから探せるよう、守る条件の名前 (「古い世代の拒否」、設計書 0.7) を入れる。
 //
 // リースの行を FOR KEY SHARE でロックし、TryAcquire は取る前に FOR UPDATE で待つので、tx が終わるまで他のインスタンスはリースを取れない。
 // 確認してからコミットするまでの間にリーダーが入れ替わり、古いリーダーの書き込みが通ってしまうことはない。
@@ -134,7 +136,7 @@ func (m *Manager) Guard(ctx context.Context, tx pgx.Tx, generation int64) error 
 		Now:        m.clock.Now(),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return fmt.Errorf("%w: %s (generation %d)", ErrLost, m.name, generation)
+		return fmt.Errorf("%s: %w: %s (generation %d)", domain.InvariantStaleGenerationRejected, ErrLost, m.name, generation)
 	}
 	if err != nil {
 		return fmt.Errorf("failed to check the lease %s: %w", m.name, err)

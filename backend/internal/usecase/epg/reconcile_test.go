@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/lease"
@@ -389,9 +390,9 @@ func TestSyncRejectsWritesFromOldLeader(t *testing.T) {
 	require.True(t, acquired)
 
 	_, err = f.reconciler.SyncAll(t.Context())
-	require.ErrorIs(t, err, lease.ErrLost)
-	assert.Zero(t, f.count(t, "SELECT count(*) FROM programs"))
-	assert.Zero(t, f.count(t, "SELECT count(*) FROM services"))
+	require.ErrorIs(t, err, lease.ErrLost, domain.InvariantStaleGenerationRejected)
+	assert.Zero(t, f.count(t, "SELECT count(*) FROM programs"), domain.InvariantStaleGenerationRejected)
+	assert.Zero(t, f.count(t, "SELECT count(*) FROM services"), domain.InvariantStaleGenerationRejected)
 }
 
 // TestSyncAllMarksUndecidedEnd は、終了時刻が未定の番組を、上流ごとの表し方によらず未定として記録することを確認する。

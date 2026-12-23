@@ -165,7 +165,7 @@ func TestWorkersShareAssignment(t *testing.T) {
 	assert.Equal(t, int64(1), got.Generation)
 	// もう 1 台の mikan も何度か探す間、待っても、2 台目は取らない。
 	time.Sleep(300 * time.Millisecond)
-	assert.Equal(t, int32(1), sessions.Load())
+	assert.Equal(t, int32(1), sessions.Load(), domain.InvariantSingleHolder)
 	row := f.assignment(t, reservationID)
 	assert.Equal(t, string(domain.RecordingAssignmentStateRecording), row.state)
 	require.NotNil(t, row.holder)
@@ -207,7 +207,7 @@ func TestWorkerStopsWhenLeaseIsLost(t *testing.T) {
 		t.Fatal("the old mikan kept recording after losing the lease")
 	}
 	assert.Equal(t, assignmentRow{state: string(domain.RecordingAssignmentStateRecording), generation: 2, holder: &successor}, f.assignment(t, reservationID),
-		"the old mikan does not finish the assignment")
+		domain.InvariantStaleGenerationRejected)
 }
 
 // flakyLeases は、down の間はリースの延長を接続のエラーで失敗させ、broken の間は DB に届いた後のエラーで失敗させ、
