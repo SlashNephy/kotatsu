@@ -86,12 +86,19 @@ afterEach(() => {
 const players: HTMLVideoElement[] = [];
 
 // Harness は、TsPlayer と同じく、映像の要素 (.media) の中に video を置き、データ放送の層を重ねる。
-function Harness({ shown = true, receive = true }: { shown?: boolean; receive?: boolean }) {
+// url は、データ放送を受け取る先。変えると、録画をシークしたときと同じく、文書を作り直す。
+function Harness({
+  shown = true,
+  receive = true,
+  url = '/internal/streams/services/3273601024/data-broadcast',
+}: {
+  shown?: boolean;
+  receive?: boolean;
+  url?: string;
+}) {
   const mediaRef = useRef<PlayerMedia | null>(null);
   const { layer, state, receiving, press } = useDataBroadcast(
-    receive
-      ? { url: '/internal/streams/services/3273601024/data-broadcast', serviceId: 1024 }
-      : null,
+    receive ? { url, serviceId: 1024 } : null,
     mediaRef,
     shown,
     false,
@@ -154,6 +161,39 @@ describe('useDataBroadcast', () => {
       });
 
       expect(browser?.pressed).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('受け取る先が変わって片付けた文書が、後から読み込みを終えても、映像を取らせない (#3057)', () => {
+    vi.useFakeTimers();
+    try {
+      const { getByTestId, rerender } = render(<Harness url="/recordings/1?start=0" />);
+      const old = fake.FakeBrowser.instances[0];
+      act(() => {
+        old?.dispatchEvent(load);
+      });
+      // 録画をシークすると、受け取る先が変わる。
+      rerender(<Harness url="/recordings/1?start=60" />);
+      const current = fake.FakeBrowser.instances[1];
+      expect(current).toBeDefined();
+      act(() => {
+        old?.dispatchEvent(load);
+        old?.dispatchEvent(new CustomEvent('invisible', { detail: true }));
+        old?.dispatchEvent(new CustomEvent('invisible', { detail: false }));
+        vi.advanceTimersByTime(5000);
+      });
+
+      const video = players.at(-1) ?? null;
+      expect(getByTestId('media').contains(video)).toBe(true);
+      expect(old?.pressed).toEqual([]);
+
+      // 新しい文書を読んだら、映像はその中へ移る。
+      act(() => {
+        current?.dispatchEvent(load);
+      });
+      expect(current?.mediaElement.contains(video)).toBe(true);
     } finally {
       vi.useRealTimers();
     }

@@ -270,6 +270,10 @@ export function useDataBroadcast(
       ...(ipEnabled ? { ip: createDataBroadcastIP() } : {}),
     });
     browserRef.current = browser;
+    // disposed は、このブラウザを片付けたこと。web-bml は、片付けた後も、途中だった文書の読み込みを終えて load などを通知する。
+    // 受け取ると、映像を、画面から外した文書の中へ移してしまう (#3057)。
+    const disposed = new AbortController();
+    const { signal } = disposed;
     // restore は、データ放送の中へ移した映像を、プレイヤーへ戻す。移していなければ null。
     let restore: (() => void) | null = null;
     const putBack = () => {
@@ -403,43 +407,55 @@ export function useDataBroadcast(
       tries = 0;
       place();
     };
-    browser.addEventListener('load', (event) => {
-      attempt.current = 0;
-      setResolution(event.detail.resolution);
-      setState('shown');
-      loaded = true;
-      justLoaded = true;
-      if (gaveUp) {
-        gaveUp = false;
-        entering = 'idle';
-        tries = 0;
-      }
-      place();
-      enter();
-      checkStandbyLater();
-    });
-    browser.addEventListener('usedkeylistchanged', (event) => {
-      setKeyGroups(usedKeyGroups(event.detail.usedKeyList));
-    });
+    browser.addEventListener(
+      'load',
+      (event) => {
+        attempt.current = 0;
+        setResolution(event.detail.resolution);
+        setState('shown');
+        loaded = true;
+        justLoaded = true;
+        if (gaveUp) {
+          gaveUp = false;
+          entering = 'idle';
+          tries = 0;
+        }
+        place();
+        enter();
+        checkStandbyLater();
+      },
+      { signal },
+    );
+    browser.addEventListener(
+      'usedkeylistchanged',
+      (event) => {
+        setKeyGroups(usedKeyGroups(event.detail.usedKeyList));
+      },
+      { signal },
+    );
     const invisibility = createSettler<boolean>(false, (value) => {
       shownHidden = value;
       setInvisible(value);
       place();
     });
-    browser.addEventListener('invisible', (event) => {
-      hidden = event.detail;
-      if (!hidden) {
-        stopEntering();
-      }
-      // 最初の文書を読む前と、文書を読んだ直後の最初の通知は、待たずに反映する。web-bml は、読んだ文書が見えるかを
-      // load の直後に通知するので、待つと、隠れた文書のときに、一度データ放送の中へ移してから戻すことになり、かえってちらつく。
-      if (loaded && !justLoaded) {
-        invisibility.set(event.detail);
-      } else {
-        invisibility.now(event.detail);
-      }
-      justLoaded = false;
-    });
+    browser.addEventListener(
+      'invisible',
+      (event) => {
+        hidden = event.detail;
+        if (!hidden) {
+          stopEntering();
+        }
+        // 最初の文書を読む前と、文書を読んだ直後の最初の通知は、待たずに反映する。web-bml は、読んだ文書が見えるかを
+        // load の直後に通知するので、待つと、隠れた文書のときに、一度データ放送の中へ移してから戻すことになり、かえってちらつく。
+        if (loaded && !justLoaded) {
+          invisibility.set(event.detail);
+        } else {
+          invisibility.now(event.detail);
+        }
+        justLoaded = false;
+      },
+      { signal },
+    );
 
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     const worker = new Worker(new URL('./dataBroadcastWorker.ts', import.meta.url), {
@@ -493,6 +509,7 @@ export function useDataBroadcast(
       : null;
 
     return () => {
+      disposed.abort();
       if (elapsedTimer !== null) {
         clearInterval(elapsedTimer);
       }
