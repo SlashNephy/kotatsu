@@ -180,6 +180,11 @@ func TestCheckerUnconfirmedServices(t *testing.T) {
 			activity: map[uint16]bool{}, wantAdded: []any{"BS1 のサービス 222"}, wantRemoved: []any{},
 		},
 		{
+			name:    "局が登録されていないトランスポートストリームの局も、番組がなければ通知しない",
+			streams: []lineup.Stream{registered, unregistered}, tuner: []*tunerserver.Service{bsTV(101)},
+			activity: map[uint16]bool{222: false}, wantAdded: nil, wantRemoved: nil,
+		},
+		{
 			name: "保留した局があっても、終わった局は通知する", streams: []lineup.Stream{registered},
 			tuner: []*tunerserver.Service{bsTV(101), bsTV(191)}, activity: map[uint16]bool{},
 			wantAdded: []any{}, wantRemoved: []any{"BS（サービス 191）"},
@@ -221,4 +226,38 @@ func TestCheckerUnconfirmedServices(t *testing.T) {
 			assert.Equal(t, tt.wantRemoved, got[0]["removedServices"])
 		})
 	}
+}
+
+// TestCheckerUnconfirmedServiceConfirmed は、保留した局に番組があると読んだら、NIT の version が同じでも比較し直して通知することを確認する。
+func TestCheckerUnconfirmedServiceConfirmed(t *testing.T) {
+	t.Parallel()
+
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	q := sqlc.New(pool)
+	start := time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC)
+	clk := clocktest.NewFake(start)
+	createAdmin(t, pool, clk)
+	tuner := new(fakeServices)
+	tuner.set(bsTV(101))
+	checker := lineup.NewChecker(pool, tuner, clk, slog.New(slog.DiscardHandler), 0)
+
+	// 番組の有無を読むまでは、何度読んでも通知しない。
+	for i := range 3 {
+		writeLineup(t, q, start.Add(time.Duration(i)*lineup.DefaultRecheckInterval), 101, 103)
+		require.NoError(t, checker.Check(t.Context()))
+	}
+	assert.Empty(t, lineupNotifications(t, pool))
+
+	collector := lineup.NewActivityCollector(clk, slog.New(slog.DiscardHandler))
+	observePresentFollowing(collector, 103, true)
+	collector.Flush(t.Context(), q)
+	for i := 3; i < 5; i++ {
+		writeLineup(t, q, start.Add(time.Duration(i)*lineup.DefaultRecheckInterval), 101, 103)
+		require.NoError(t, checker.Check(t.Context()))
+	}
+	got := lineupNotifications(t, pool)
+	require.Len(t, got, 1)
+	assert.Equal(t, []any{addedLabel103}, got[0]["addedServices"])
 }
