@@ -1,7 +1,7 @@
 //! Forming the prediction of a macroblock (H.262 7.6).
 
 use super::frame::{Band, FrameBuffer};
-use super::motion;
+use super::motion::{self, Target};
 use crate::mpeg2::constants::{mb_flag, PictureType};
 
 /// `frame_motion_type` / `field_motion_type` values (Tables 6-17, 6-18).
@@ -327,6 +327,7 @@ impl Place<'_, '_> {
         }
     }
 
+    #[inline(always)]
     fn form_with<const AVERAGE: bool>(
         &mut self,
         source: &FrameBuffer,
@@ -341,27 +342,32 @@ impl Place<'_, '_> {
         } = self.lines;
         let x = (self.column * 16) as i32;
         let stride = self.band.stride[0];
-        motion::predict::<16, AVERAGE>(
+        let offset = self.band.origin(0, self.column) + first * stride;
+        let chroma_stride = self.band.stride[1];
+        let chroma_offset = self.band.origin(1, self.column) + chroma_first * chroma_stride;
+        let [luma, cb, cr] = &mut self.band.planes;
+        motion::predict::<1, AVERAGE>(
             source.view(0, parity),
             (x, self.y),
             (vx, vy),
             count,
-            self.band.planes[0],
-            self.band.origin(0, self.column) + first * stride,
-            stride * step,
+            Target {
+                data: [luma],
+                offset,
+                stride: stride * step,
+            },
         );
-        for component in 1..3 {
-            let stride = self.band.stride[component];
-            motion::predict::<8, AVERAGE>(
-                source.view(component, parity),
-                (x / 2, self.y / 2),
-                (vx / 2, vy / 2),
-                count / 2,
-                self.band.planes[component],
-                self.band.origin(component, self.column) + chroma_first * stride,
-                stride * step,
-            );
-        }
+        motion::predict::<2, AVERAGE>(
+            source.chroma(parity),
+            (x / 2, self.y / 2),
+            (vx / 2, vy / 2),
+            count / 2,
+            Target {
+                data: [cb, cr],
+                offset: chroma_offset,
+                stride: chroma_stride * step,
+            },
+        );
     }
 }
 

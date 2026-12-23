@@ -68,9 +68,7 @@ impl<'a> BitReader<'a> {
     #[inline]
     fn refill(&mut self) {
         let word = match self.data.get(self.next..) {
-            Some(rest) if rest.len() >= 8 => {
-                u64::from_be_bytes(rest[..8].try_into().expect("eight bytes"))
-            }
+            Some(rest) if rest.len() >= 8 => big_endian(rest.first_chunk().expect("eight bytes")),
             _ => tail_word(self.data, self.next),
         };
         self.reservoir |= word >> self.reservoir_bits;
@@ -104,10 +102,11 @@ impl<'a> BitReader<'a> {
         self.reservoir_bits -= n;
     }
 
-    /// Read `n` bits (1 to 32) that the reservoir holds.
+    /// Read `n` bits (at most 32) that the reservoir holds.
     #[inline(always)]
     pub(crate) fn take(&mut self, n: u32) -> u32 {
-        let value = (self.reservoir >> (64 - n)) as u32;
+        // In two steps, because no shift by 64 gives zero.
+        let value = (self.reservoir >> 1 >> (63 - n)) as u32;
         self.consume(n);
         value
     }
@@ -164,6 +163,23 @@ impl<'a> BitReader<'a> {
     pub fn align_to_byte(&mut self) {
         self.set_bit_pos((self.bit_pos() + 7) & !7);
     }
+}
+
+/// WebAssembly has no instruction that reverses the bytes of an integer.
+/// Moving the lanes of a vector takes one where shifts and masks take fifteen.
+#[cfg(target_arch = "wasm32")]
+#[inline(always)]
+fn big_endian(bytes: &[u8; 8]) -> u64 {
+    use std::arch::wasm32::*;
+    let word = u64x2_splat(u64::from_le_bytes(*bytes));
+    let reversed = u8x16_shuffle::<7, 6, 5, 4, 3, 2, 1, 0, 7, 6, 5, 4, 3, 2, 1, 0>(word, word);
+    u64x2_extract_lane::<0>(reversed)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[inline(always)]
+fn big_endian(bytes: &[u8; 8]) -> u64 {
+    u64::from_be_bytes(*bytes)
 }
 
 /// The eight bytes of `data` from `next`, zero beyond its end.

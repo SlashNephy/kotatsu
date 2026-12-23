@@ -395,7 +395,9 @@ fn motion_vectors(
             continue;
         }
         for v in 0..if two { 2 } else { 1 } {
-            r.ensure(1);
+            // At most a bit for the field, and for each component a code of 11
+            // bits, 8 of residual and 2 of `dmvector`.
+            r.ensure(43);
             if field_format && !dual_prime {
                 motion.field_select[v * 2 + s] = r.take(1) as u8;
             }
@@ -412,7 +414,6 @@ fn motion_vectors(
                 state.predictors[at] = vector << halved;
                 motion.mv[at] = vector as i16;
                 if dual_prime {
-                    r.ensure(2);
                     let (value, length) = context.tables.dmvector.find(r.window()).ok_or(Broken)?;
                     r.consume(length);
                     motion.dmvector[t] = value as i8;
@@ -428,22 +429,21 @@ fn motion_vectors(
     Ok(motion)
 }
 
-/// `motion_code` and `motion_residual` of one component (7.6.3.1).
+/// `motion_code` and `motion_residual` of one component (7.6.3.1), at most 19
+/// bits, which `r` must hold.
 #[inline(always)]
 fn motion_delta(context: &Context<'_>, r: &mut BitReader<'_>, f_code: u32) -> Read<i32> {
     // The largest f_code of any level is 9; 15 says there are no vectors.
     if !(1..=9).contains(&f_code) {
         return Err(Broken);
     }
-    r.ensure(20);
     let (code, length) = context.tables.motion.find(r.window()).ok_or(Broken)?;
     r.consume(length);
-    let r_size = f_code - 1;
-    if code == 0 || r_size == 0 {
-        return Ok(code);
-    }
+    // Whether a component changes, and which way, cannot be foreseen, so
+    // neither can a branch on it.
+    let r_size = if code == 0 { 0 } else { f_code - 1 };
     let magnitude = ((code.abs() - 1) << r_size) + r.take(r_size) as i32 + 1;
-    Ok(if code < 0 { -magnitude } else { magnitude })
+    Ok(magnitude * code.signum())
 }
 
 /// Bring a vector component into the range of `f_code`, [-16f, 16f).
@@ -558,6 +558,9 @@ fn coefficients(
         position = next;
         let at = position as usize & 63;
         block.put(scan[at], dequantise(factor, weights[at]));
+        if entry.is_last() {
+            break Ok(());
+        }
     };
     *r = bits;
     result

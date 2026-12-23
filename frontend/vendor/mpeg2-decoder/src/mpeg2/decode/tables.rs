@@ -46,10 +46,12 @@ fn fill<T: Copy + Default + PartialEq>(entries: &mut [T], bits: u32, code: &str,
     }
 }
 
-/// One entry of [`Coefficients`]. The low byte is the length of the code with
-/// its sign, the next one how far it moves the scan position (the run and the
-/// coefficient itself), and the high half what inverse quantisation multiplies
-/// by (7.4.2.3): `2 * level`, plus the sign of the level outside intra blocks.
+/// One entry of [`Coefficients`]. The low five bits are the length of the code
+/// with its sign, and the sixth says that the end of the block follows it and
+/// is part of that length. The next byte is how far it moves the scan position
+/// (the run and the coefficient itself), and the high half what inverse
+/// quantisation multiplies by (7.4.2.3): `2 * level`, plus the sign of the
+/// level outside intra blocks.
 #[derive(Clone, Copy, Default, PartialEq)]
 pub(crate) struct Entry(u32);
 
@@ -70,6 +72,12 @@ impl Entry {
         self.0 & 31
     }
 
+    /// Whether the end of the block has been read along with it.
+    #[inline(always)]
+    pub fn is_last(self) -> bool {
+        self.0 & 32 != 0
+    }
+
     #[inline(always)]
     pub fn step(self) -> u32 {
         self.0 >> 8 & 0xff
@@ -83,18 +91,30 @@ impl Entry {
 
 /// Table B.14 or B.15 with the sign folded into the codes. No code of up to
 /// nine bits starts with six zeros, and all of the longer ones do.
+///
+/// Every block ends with a code of its own, and most have only a few
+/// coefficients. Where that code still fits into the index, the last
+/// coefficient and it are one entry.
 pub(crate) struct Coefficients {
-    short: [Entry; 512],
+    short: [Entry; 1 << SHORT],
     long: [Entry; 2048],
 }
+
+/// Bits that index [`Coefficients::short`].
+const SHORT: u32 = 10;
 
 impl Coefficients {
     fn new(codes: &[(&str, i32)], intra: bool) -> Self {
         let mut table = Self {
-            short: [Entry::default(); 512],
+            short: [Entry::default(); 1 << SHORT],
             long: [Entry::default(); 2048],
         };
-        fill(&mut table.short, 9, "000000", Entry::new(0, Entry::LONG, 0));
+        fill(
+            &mut table.short,
+            SHORT,
+            "000000",
+            Entry::new(0, Entry::LONG, 0),
+        );
         for &(code, value) in codes {
             if value == EOB || value == ESCAPE {
                 let step = if value == EOB {
@@ -102,7 +122,12 @@ impl Coefficients {
                 } else {
                     Entry::ESCAPE
                 };
-                fill(&mut table.short, 9, code, Entry::new(code.len(), step, 0));
+                fill(
+                    &mut table.short,
+                    SHORT,
+                    code,
+                    Entry::new(code.len(), step, 0),
+                );
                 continue;
             }
             let (run, level) = (value as u32 >> 8, value & 0xff);
@@ -112,8 +137,20 @@ impl Coefficients {
                 let entry = Entry::new(code.len(), run + 1, factor);
                 match code.strip_prefix("000000") {
                     Some(rest) => fill(&mut table.long, 11, rest, entry),
-                    None => fill(&mut table.short, 9, &code, entry),
+                    None => fill(&mut table.short, SHORT, &code, entry),
                 }
+            }
+        }
+        let (end, _) = codes
+            .iter()
+            .find(|(_, value)| *value == EOB)
+            .expect("an end");
+        for (index, entry) in table.short.iter_mut().enumerate() {
+            let code = format!("{index:0width$b}", width = SHORT as usize);
+            let length = entry.length() as usize;
+            let is_coefficient = entry.step() < Entry::END && length != 0;
+            if is_coefficient && code[length..].starts_with(end) {
+                entry.0 += end.len() as u32 | 32;
             }
         }
         table
@@ -121,7 +158,7 @@ impl Coefficients {
 
     #[inline(always)]
     pub fn short(&self, window: u64) -> Entry {
-        self.short[(window >> 55) as usize & 511]
+        self.short[(window >> (64 - SHORT)) as usize & ((1 << SHORT) - 1)]
     }
 
     /// The entry for a `window` that starts with six zeros.
@@ -289,6 +326,36 @@ mod tests {
                     assert_eq!(entry.factor(), 2 * level * sign + odd, "{code}");
                 }
             }
+        }
+    }
+
+    /// The end of the block belongs to the entry of the coefficient in front
+    /// of it as long as both fit, and is left to be read otherwise.
+    #[test]
+    fn the_last_coefficient_takes_the_end_with_it() {
+        for (table, codes) in [
+            (&TABLES.non_intra, DCT_COEFF_TABLE0),
+            (&TABLES.intra[0], DCT_COEFF_TABLE0),
+            (&TABLES.intra[1], DCT_COEFF_TABLE1),
+        ] {
+            let (end, _) = codes.iter().find(|(_, value)| *value == EOB).unwrap();
+            let mut taken = 0;
+            for (code, _) in codes.iter().filter(|(_, v)| *v != EOB && *v != ESCAPE) {
+                let text = format!("{code}1{end}");
+                let bits = u64::from_str_radix(&text, 2).unwrap() << (64 - text.len());
+                let entry = table.short(bits);
+                if entry.step() == Entry::LONG {
+                    assert!(!table.long(bits).unwrap().is_last(), "{code}");
+                } else if text.len() <= SHORT as usize {
+                    assert!(entry.is_last(), "{code}");
+                    assert_eq!(entry.length(), text.len() as u32, "{code}");
+                    taken += 1;
+                } else {
+                    assert!(!entry.is_last(), "{code}");
+                    assert_eq!(entry.length(), code.len() as u32 + 1, "{code}");
+                }
+            }
+            assert_ne!(taken, 0);
         }
     }
 

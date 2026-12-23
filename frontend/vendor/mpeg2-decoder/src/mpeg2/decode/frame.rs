@@ -97,30 +97,22 @@ impl FrameBuffer {
     }
 
     /// Plane `component` as a frame, or as the field of `parity` (0 = top).
-    #[inline]
-    pub fn view(&self, component: usize, parity: Option<usize>) -> View<'_> {
-        let stride = self.stride(component);
-        let height = if component == 0 {
-            self.height
-        } else {
-            self.height / 2
-        };
-        match parity {
-            None => View {
-                data: &self.planes[component],
-                offset: 0,
-                stride,
-                width: stride as i32,
-                height: height as i32,
-            },
-            Some(parity) => View {
-                data: &self.planes[component],
-                offset: parity * stride,
-                stride: stride * 2,
-                width: stride as i32,
-                height: (height / 2) as i32,
-            },
-        }
+    #[inline(always)]
+    pub fn view(&self, component: usize, parity: Option<usize>) -> View<'_, 1> {
+        let halved = usize::from(component != 0);
+        View::new(
+            [&self.planes[component]],
+            self.width >> halved,
+            self.height >> halved,
+            parity,
+        )
+    }
+
+    /// Both chroma planes at once, as [`Self::view`].
+    #[inline(always)]
+    pub fn chroma(&self, parity: Option<usize>) -> View<'_, 2> {
+        let planes = [&self.planes[1][..], &self.planes[2]];
+        View::new(planes, self.width / 2, self.height / 2, parity)
     }
 }
 
