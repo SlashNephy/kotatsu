@@ -230,6 +230,19 @@ CHECK = Check("No leftover files are added", run, needs=frozenset({Input.DIFF}),
 - 同じフォルダの`test_<ファイル名>.py`に、検査のテストを添えます。使い捨てのgitリポジトリは`checklib.testing`の`RepositoryTestCase`が作ります。テストは`mise run check:test`で流します。
 - Pythonの標準ライブラリだけを使います。
 
+次の検査は`AGENTS.md`とPRのテンプレートの決まりを確認します。
+
+| 検査 | 確認する決まり | 見つけたとき |
+|---|---|---|
+| `one-migration` | 1つのPRで足すマイグレーションのファイルは1つまで。改名しただけのファイルは数えない | 失敗 |
+| `manual-memo` | `useMemo`と`useCallback`を新しく書かない。今ある呼び出しの書き換えと、同じ行のままの移動は数えない | 失敗 |
+| `shipped-entrypoints` | `backend/cmd/`には、配布するもの（`.goreleaser.yaml`の`main`）だけを置く | 失敗 |
+| `pr-template` | PRの本文に、テンプレートの見出し、内容、チェックリストの項目がある。チェックの付いていない項目は失敗にしない | 失敗 |
+| `privacy-document` | 外部との通信を増やす変更では、`docs/privacy.md`も修正する | 警告だけ |
+
+- `pr-template`は、ボットのPRでは飛ばします。本文を修正しただけではCIは動かないので、修正した後に`checks`のジョブを流し直します。
+- `privacy-document`は、通信の用途（`netactivity.Purpose`）を足した行と、`docs/privacy.md`にないホストのURLを足した行をGoのコードから探します。リンクのように通信しないURLにも当たります。今ある接続先に送る内容を増やした変更と、画面からの通信は見つけられません。
+
 ### lintの抑制とテストのスキップ
 
 PRで増えたlintの抑制（`//nolint`、`oxlint-disable`、`@ts-expect-error`など）とテストのスキップ（`t.Skip`、`test.skip`など）を、`checks`のジョブの要約に一覧で出します（`scripts/checks/list_suppressions.py`、#2962）。
