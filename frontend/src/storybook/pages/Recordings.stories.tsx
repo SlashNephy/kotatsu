@@ -4,6 +4,13 @@ import { expect, userEvent, within } from 'storybook/test';
 import type { DemoRoot } from '../../demo';
 import { paginate } from '../../demo/data';
 import { asViewer, call, recordingsWith } from '../conditions';
+import {
+  cycle,
+  longProgramNames,
+  longProgramNamesWithoutMarks,
+  longServiceNames,
+  longTagNames,
+} from '../longText';
 import { failing, holdAll, PageStory } from '../PageStory';
 
 // 録画の一覧 (/recordings) の画面 (#2056)。録画のカードの状態のマーク、ルールで絞った一覧、まとめて消す操作などを並べる。
@@ -130,5 +137,60 @@ export const Deleted: Story = {
     const dialog = await within(document.body).findByRole('dialog');
     await userEvent.click(await within(dialog).findByRole('button', { name: '選んだ1件を削除' }));
     await expect(await canvas.findByRole('status')).toBeVisible();
+  },
+};
+
+// withLongService は、録画の局を、名前の長い別の局にする。ID も変え、同じ局のほかの録画の名前で上書きされないようにする。
+const withLongService = (
+  recording: Record<string, unknown>,
+  index: number,
+  patch: Record<string, unknown> = {},
+) => ({
+  service: {
+    ...(recording['service'] as object),
+    id: `Service:long-${index}`,
+    name: cycle(longServiceNames, index),
+    ...patch,
+  },
+});
+
+// 番組名、局名、タグが長く、カードのマークがすべて付くとき。CI で、はみ出しと重なりを検査する (#2967、e2e/storybook/layout.spec.ts)。
+export const LongText: Story = {
+  args: {
+    overrides: recordingsWith(
+      ...Array.from({ length: 6 }, (_, index) => (recording: Record<string, unknown>) => ({
+        name: cycle(longProgramNames, index),
+        ...withLongService(recording, index),
+        tags: longTagNames.map((name) => ({ id: `Tag:${name}`, name })),
+        state: 'PARTIAL',
+        drops: 128,
+        errors: 12,
+        scrambled: 900_000,
+        scrambleWarning: true,
+        scrambledRatio: 0.9,
+        replacedProgramName: cycle(longProgramNames, index + 1),
+        cmDetectionNote: '映像のない区間がありました',
+        cmVideoMissingSeconds: 30,
+        watchPositionMs: 20 * 60_000,
+        watched: true,
+      })),
+    ),
+  },
+};
+
+// 番組名と局名が長く、サムネイル、ロゴ、タグ、マークがないとき。LongText と同じく CI で検査する。
+export const LongTextWithoutOptions: Story = {
+  args: {
+    overrides: recordingsWith(
+      ...Array.from({ length: 6 }, (_, index) => (recording: Record<string, unknown>) => ({
+        ...card({ state: 'COMPLETED' }),
+        name: cycle(longProgramNamesWithoutMarks, index),
+        ...withLongService(recording, index, { logoUrl: null }),
+        tags: [],
+        thumbnailUrl: null,
+        previewUrl: null,
+        watchFrame: null,
+      })),
+    ),
   },
 };

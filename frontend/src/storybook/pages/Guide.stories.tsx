@@ -6,6 +6,12 @@ import type { Executor } from '../../demo/executor';
 import { broadcastDay, dateOf } from '../../guide/layout';
 import { GraphQLRequestError } from '../../relay/environment';
 import { call, merge, withStorage } from '../conditions';
+import {
+  cycle,
+  longProgramNames,
+  longProgramNamesWithoutMarks,
+  longServiceNames,
+} from '../longText';
 import { failing, holdAll, PageStory } from '../PageStory';
 
 // 番組表 (/guide) の画面 (#2056)。日付の移動、種別とピン留めのタブ、番組表ビュー、枠のマーク (録画予約、視聴予約、録画、
@@ -314,6 +320,49 @@ export const NoLogos: Story = {
   args: {
     overrides: patchGuide((rows) =>
       rows.map((row) => ({ ...row, service: { ...row.service, logoUrl: null } })),
+    ),
+  },
+};
+
+// 番組名と局名が長く、枠のマークがすべて付くとき。CI で、はみ出しと重なりを検査する (#2967、e2e/storybook/layout.spec.ts)。
+const withLongText = patchGuide((rows) =>
+  rows.map((row, rowIndex) => ({
+    ...row,
+    service: { ...row.service, name: cycle(longServiceNames, rowIndex) },
+    programs: row.programs.map((program, index) => ({
+      ...program,
+      name: cycle(longProgramNames, rowIndex + index),
+      watchReserved: true,
+      recorded: true,
+    })),
+  })),
+);
+
+export const LongText: Story = { args: { overrides: withLongText } };
+
+// 番組名と局名が長く、カラムの幅がいちばん狭いとき。LongText と同じく CI で検査する。
+export const LongTextCompact: Story = {
+  args: { overrides: withLongText },
+  beforeEach: () =>
+    withStorage({ 'kotatsu.guide.appearance': JSON.stringify({ density: 'compact' }) }),
+};
+
+// 番組名と局名が長く、ロゴ、ジャンル、マークがないとき。LongText と同じく CI で検査する。
+export const LongTextWithoutOptions: Story = {
+  args: {
+    overrides: patchGuide((rows) =>
+      rows.map((row, rowIndex) => ({
+        ...row,
+        service: { ...row.service, name: cycle(longServiceNames, rowIndex), logoUrl: null },
+        programs: row.programs.map((program, index) => ({
+          ...program,
+          name: cycle(longProgramNamesWithoutMarks, rowIndex + index),
+          genres: [],
+          reservation: null,
+          watchReserved: false,
+          recorded: false,
+        })),
+      })),
     ),
   },
 };

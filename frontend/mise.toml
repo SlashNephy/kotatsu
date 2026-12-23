@@ -103,6 +103,12 @@ run = "pnpm exec vp test run --coverage --testTimeout=20000"
 depends = ["relay"]
 run = "pnpm exec storybook build --quiet"
 
+# 長い文字列の Story を開き、部品がはみ出さず、中の要素が重ならないことを検査する (#2967)。
+# Chromium は、e2e と同じものを使う。
+[tasks."storybook:layout"]
+depends = ["storybook"]
+run = "pnpm exec playwright test -c playwright.storybook.config.ts"
+
 # E2E テスト。ビルド済みの SPA を vp preview で配信して確認する。
 # Chromium は pnpm exec playwright install chromium で入れるか、KOTATSU_E2E_CHROMIUM に手元のものを指定する。
 [tasks.e2e]

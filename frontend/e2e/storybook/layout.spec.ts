@@ -1,0 +1,118 @@
+import { expect, test } from '@playwright/test';
+
+import { findLayoutIssues } from './layoutIssues';
+
+// 長い文字列と、省いてよい項目のない場合の Story を開き、部品がはみ出さず、中の要素が重ならないことを検査する (#2967)。
+
+// デモのデータは、開いた時刻を基準に作られるので、時刻を固定する。
+const fixedTime = new Date('2026-04-01T20:30:00+09:00');
+
+const programs = '[data-program-id]';
+const serviceHeaders = '[data-testid="guide-service-header"]';
+const recordings = '[data-recording-id]';
+
+// programNames と serviceNames は、差し替えた文字列 (src/storybook/longText.ts) の一部。画面に届いたことを確認するのに使う。
+const programNames = ['KOTATSUKOTATSU', '冬の夜長のこたつ会議'];
+const serviceNames = ['KOTATSUKOTATSU', 'こたつテレビジョン放送'];
+
+// targets は、検査する Story と部品。texts は、部品のどれかに出ているはずの文字列。
+const targets = [
+  ...['long-text', 'long-text-compact', 'long-text-without-options'].flatMap((story) => [
+    { story: `ページ-番組表--${story}`, selector: programs, texts: programNames },
+    { story: `ページ-番組表--${story}`, selector: serviceHeaders, texts: serviceNames },
+  ]),
+  ...['long-text', 'long-text-without-options'].map((story) => ({
+    story: `ページ-録画--${story}`,
+    selector: recordings,
+    texts: [...programNames, ...serviceNames],
+  })),
+];
+
+// 録画のカードが横に 2 つ並ぶスマートフォンの幅と、パソコンの幅で検査する。
+for (const viewport of [
+  { width: 375, height: 812 },
+  { width: 1280, height: 800 },
+]) {
+  test.describe(`幅 ${viewport.width}px`, () => {
+    test.use({ viewport });
+
+    for (const { story, selector, texts } of targets) {
+      test(`${story} の ${selector} がはみ出さず重ならない`, async ({ page }) => {
+        await page.clock.setFixedTime(fixedTime);
+        await page.goto(`/iframe.html?id=${encodeURIComponent(story)}&viewMode=story`);
+        const parts = page.locator(selector);
+        for (const text of texts) {
+          await expect(parts.filter({ hasText: text }).first()).toBeVisible();
+        }
+        await page.evaluate(() => document.fonts.ready);
+
+        expect(await parts.evaluateAll(findLayoutIssues)).toEqual([]);
+      });
+    }
+  });
+}
+
+// 検査の関数が崩れを見つけ、意図した表示を崩れとしないことを確認する。
+test.describe('はみ出しと重なりの検出', () => {
+  const word = 'KOTATSU'.repeat(10);
+
+  for (const { name, html, want } of [
+    {
+      name: '折り返せない文字列のはみ出しを見つける',
+      html: `<div data-part style="width: 100px; overflow: hidden">${word}</div>`,
+      want: [/^overflow: <div>/],
+    },
+    {
+      name: '折り返す文字列は、はみ出しとしない',
+      html: `<div data-part style="width: 100px; overflow-wrap: anywhere">${word}</div>`,
+      want: [],
+    },
+    {
+      name: '省略の表示は、はみ出しとしない',
+      html: `<div data-part style="width: 100px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis">${word}</div>`,
+      want: [],
+    },
+    {
+      name: '省略で文字が読めない幅まで縮んだ要素を見つける',
+      html: '<div data-part style="width: 16px; font-size: 16px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis">再放送</div>',
+      want: [/^unreadable: <div> "再放送"/],
+    },
+    {
+      name: '横にスクロールする要素は、はみ出しとしない',
+      html: `<div data-part style="width: 100px; overflow-x: auto">${word}</div>`,
+      want: [],
+    },
+    {
+      name: '部品の中の文字の重なりを見つける',
+      html: '<div data-part><p style="margin: 0">番組名</p><p style="margin: -12px 0 0">サービス名</p></div>',
+      want: [/^overlap: <p> "番組名" and <p> "サービス名"/],
+    },
+    {
+      name: '切り取られて見えない文字は、重なりとしない',
+      html: '<div data-part><p style="margin: 0; height: 20px; line-height: 20px; overflow: hidden">番組名<br>2 行目</p><p style="margin: 0">サービス名</p></div>',
+      want: [],
+    },
+    {
+      name: '絶対配置で重ねた要素は、重なりとしない',
+      html: '<div data-part style="position: relative">番組名<span style="position: absolute; left: 0">視聴済み</span></div>',
+      want: [],
+    },
+    {
+      name: '並んだ部品の重なりを見つける',
+      html: '<div data-part style="height: 40px">一つ目</div><div data-part style="height: 40px; margin-top: -10px">二つ目</div>',
+      want: [/^overlap: <div> "一つ目" and <div> "二つ目"/],
+    },
+    {
+      name: '接しているだけの部品は、重なりとしない',
+      html: '<div data-part style="height: 40px">一つ目</div><div data-part style="height: 40px">二つ目</div>',
+      want: [],
+    },
+  ]) {
+    test(name, async ({ page }) => {
+      await page.setContent(html);
+      const issues = await page.locator('[data-part]').evaluateAll(findLayoutIssues);
+
+      expect(issues).toEqual(want.map((pattern) => expect.stringMatching(pattern)));
+    });
+  }
+});
