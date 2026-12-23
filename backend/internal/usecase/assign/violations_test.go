@@ -131,6 +131,18 @@ func TestViolations(t *testing.T) {
 			want:         cut,
 		},
 		{
+			// 録画が始まっていない予約と、守られた予約があっても、その後の予約の違反を見つける。
+			name: "a recording reservation is moved after others that are fine",
+			reservations: []*assign.Reservation{
+				program(1, "27", 0, 30), recordingUntil(program(2, "27", 0, 30), 30), recordingUntil(program(3, "27", 0, 30), 30),
+			},
+			tuners:      grTuners(2),
+			assignments: []*assign.Assignment{assigned(1, 0, 0, 30), assigned(2, 0, 0, 30), assigned(3, 1, 0, 30)},
+			want: []*assign.Violation{{
+				Invariant: domain.InvariantRecordingFirst, ReservationID: reservationID(3), OtherID: uuid.Nil(), Tuner: 0,
+			}},
+		},
+		{
 			name:         "the core of a recording reservation is cut",
 			reservations: []*assign.Reservation{recordingUntil(program(1, "27", 0, 30), 30)},
 			tuners:       grTuners(1),
