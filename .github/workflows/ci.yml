@@ -830,23 +830,11 @@ jobs:
           git -C "$RUNNER_TEMP/yomiyasu" checkout -q --detach FETCH_HEAD
           python3 scripts/check-words.py "$RUNNER_TEMP/yomiyasu/skills/yomiyasu" HEAD^1
 
-  # 設計書への参照が実在する章を指しているかを確認する (#2971、scripts/check-spec-references.py)。
-  # 参照は文書にもコードにもあり、章を消すと変更していない行の参照も切れるので、変わったファイルで絞らず、いつも全体を見る。
-  spec-references:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - run: python3 scripts/check-spec-references.py
-
-  # PR で増えた lint の抑制とテストのスキップ、検査の設定の変更を、ジョブの要約と PR のコメントに一覧で出す (#2962、scripts/list-suppressions.py)。
-  # 一覧に出すだけで、見つけても失敗にしない。main への push では走らせない。
-  suppressions:
+  # リポジトリの決まりの検査 (scripts/checks/) をまとめて流す (#2979、scripts/check.py、docs/testing.md)。
+  # 検査を足すときは scripts/checks/ にファイルを置くだけでよく、このジョブは変えない。
+  # 検査の対象は文書にもコードにもあるので、変わったファイルで絞らず、いつも走らせる。main への push では、差分と PR の本文が要る検査を飛ばす。
+  checks:
     needs: changes
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -857,16 +845,40 @@ jobs:
           # PR では、main とのマージコミットを取り出すので、1 つ前の親 (main) との差分が PR の変更になる。
           fetch-depth: 2
           persist-credentials: false
-      - run: python3 scripts/list-suppressions.py HEAD^1 "$RUNNER_TEMP/comment.md"
-      # コメントは PR に 1 件だけ書き、次からは同じコメントを書き換える。一覧が空なら書かず、前のコメントがあれば消す。
-      # フォークからの PR ではトークンに書き込みの権限がないので、ジョブの要約だけにする。
-      - if: github.event.pull_request.head.repo.full_name == github.repository
+      - name: Test the checks
+        run: python3 -m unittest discover -s scripts -t scripts
+      # PR の本文は、修正してからジョブを流し直せば通るよう、イベントの内容ではなく今のものを読む。
+      # ボットの PR (Renovate など) はテンプレートを使わないので、本文を渡さず、本文の検査を飛ばす。
+      - if: github.event_name == 'pull_request' && github.event.pull_request.user.type != 'Bot'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: scripts/update-pr-comment.sh list-suppressions "$RUNNER_TEMP/comment.md"
+        run: gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
+      - name: Run the checks
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          args=(--no-base)
+          if [ "$EVENT_NAME" = pull_request ]; then
+            args=(--base HEAD^1 --comment-dir "$RUNNER_TEMP/comments")
+          fi
+          if [ -f "$RUNNER_TEMP/pr-body.md" ]; then
+            args+=(--pr-body "$RUNNER_TEMP/pr-body.md")
+          fi
+          python3 scripts/check.py "${args[@]}"
+      # コメントは、検査ごとに PR に 1 件だけ書き、次からは同じコメントを書き換える。本文が空なら書かず、前のコメントがあれば消す。
+      # フォークからの PR ではトークンに書き込みの権限がないので、ジョブの要約だけにする。検査が落ちたときも書く。
+      - if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          shopt -s nullglob
+          for body in "$RUNNER_TEMP"/comments/*.md; do
+            scripts/update-pr-comment.sh "$(basename "$body" .md)" "$body"
+          done
       # 対象のコードの変更を取り消して mutation のジョブが走らなくなったら、前に書いたコメントを消す。
-      - if: github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.mutation != 'true'
+      - if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.mutation != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -989,8 +1001,7 @@ jobs:
       - kube-linter
       - screenshots
       - words
-      - spec-references
-      - suppressions
+      - checks
       - mutation
       - tuner-servers
       - actions-lock

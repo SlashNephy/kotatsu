@@ -1,7 +1,4 @@
-#!/usr/bin/env python3
 """設計書 (docs/spec.v1.md) への参照が実在する章を指しているかを確認する (#2971、docs/writing.md)。
-
-使い方: scripts/check-spec-references.py
 
 git が管理するファイルと、まだ追跡していないファイル (.gitignore の対象を除く) のすべてを見る。
 章を消すと、変更していない行の参照も切れるため、差分だけでなく全体を見る。確認するのは次の 3 つ。
@@ -10,20 +7,17 @@ git が管理するファイルと、まだ追跡していないファイル (.g
 - 設計書の中のリンク (#アンカー) が実在する見出しを指すこと
 - ほかの文書から設計書へのリンク (spec.v1.md の後に #アンカーを続けたもの) が実在する見出しを指すこと
 
-切れた参照か、形の違う参照があれば、GitHub Actions の注釈の形で出して、終了コード 1 で終わる。
 番号とアンカーの組み合わせは見ない。章を入れ替えて番号がずれても、ずれた先の章が実在すれば気づけない。
 """
 
-import os
 import re
-import subprocess
-import sys
 import unicodedata
 from collections import Counter
 from collections.abc import Iterator
 from urllib.parse import unquote
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from checklib import Check, Context, Finding
+
 SPEC = "docs/spec.v1.md"
 
 HEADING = re.compile(r"#{1,6} +(.+?)(?: +#+)? *$")
@@ -109,40 +103,18 @@ def check_line(path: str, line: str, numbers: set[str], anchors: set[str]) -> It
             yield f'anchor "#{anchor}" does not exist in {SPEC}'
 
 
-def read(path: str) -> str | None:
-    """ファイルの内容。消したファイル、サブモジュール、テキストでないファイルなら None を返す。"""
-    try:
-        with open(os.path.join(ROOT, path), encoding="utf-8") as f:
-            return f.read()
-    except (FileNotFoundError, IsADirectoryError, UnicodeDecodeError):
-        return None
-
-
-def main() -> int:
-    numbers, anchors = parse_spec(read(SPEC) or "")
+def run(context: Context) -> Iterator[Finding]:
+    numbers, anchors = parse_spec(context.read(SPEC) or "")
     if not numbers:
-        print(f"::error file={SPEC}::no numbered sections found")
-        return 1
-    files = subprocess.run(
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-        check=True, capture_output=True, text=True, encoding="utf-8", cwd=ROOT,
-    ).stdout.split("\0")
-    found = 0
-    for path in sorted(set(filter(None, files))):
-        text = read(path)
+        yield Finding("no numbered sections found", SPEC)
+        return
+    for path in context.files:
+        text = context.read(path)
         if text is None or not ("設計書" in text or "spec.v1.md" in text):
             continue
         for i, line in enumerate(text.split("\n"), 1):
             for message in check_line(path, line, numbers, anchors):
-                found += 1
-                message = message.replace("%", "%25").replace("\r", "%0D")
-                print(f"::error file={path},line={i}::{message}")
-                print(f"{path}:{i}: {line.strip()[:200]}")
-    if found:
-        print(f"\n{found} broken or misformatted reference(s) to {SPEC}. See docs/writing.md.")
-        return 1
-    return 0
+                yield Finding(message, path, i, line.strip()[:200])
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+CHECK = Check(f"References to {SPEC} point to existing sections", run, docs="docs/writing.md")

@@ -17,3 +17,6 @@
 
 # 性質ベースのテスト (rapid) が、失敗した入力を残すファイル
 /backend/**/testdata/rapid/
+
+# Python のスクリプト (scripts/) を流したときのバイトコード
+__pycache__/

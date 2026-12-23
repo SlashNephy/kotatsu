@@ -189,9 +189,50 @@ PRで変えたGoのコードに小さな変異（比較の演算子を替える�
 - 動きの変わらない変異もあるので、割合を合格の条件にはしません。落ちなかった変異があっても、途中で止まっても、ジョブは失敗にしません。
 - 変異を加えてテストを流すのは[gremlins](https://github.com/go-gremlins/gremlins)で、`backend/mise.mutation.toml`でバージョンを固定します（`MISE_ENV=mutation`のときだけ読みます）。
 
+### 決まりの検査
+
+リポジトリの決まりのうち、ビルドもテストもせずに数秒で判定できるものは、`checks`のジョブで1つにまとめて検査します（`scripts/check.py`、`mise run check`、#2979）。
+
+- `scripts/checks/`に置いた検査を順に流します。1つが落ちても残りを流し、最後に落ちた決まりをまとめて出します。
+- 手元では`origin/main`から分かれた後のコミットを見ます。比較の元は`--base`で変えられます。差分を見る検査は、コミットしていない変更を見ません。
+- PRの本文を見る検査は、本文を書いたファイルを`--pr-body`で渡したときだけ流します。
+- 要る入力がない検査は飛ばし、飛ばしたことを結果に出します。mainへのpushでは、差分かPRの本文が要る検査を飛ばします。
+
+```bash
+mise run check                          # すべての検査を流す
+mise run check spec-references          # 名前を渡した検査だけを流す
+mise run check -- --list                # 検査の一覧を出す
+mise run check -- --pr-body body.md     # PRの本文も検査する
+```
+
+検査を足すときは、`scripts/checks/`にファイルを1つ置きます。自動で見つけるので、`ci.yml`は変えません。検査の名前は、ファイル名の`_`を`-`に替えたものです。
+
+```python
+"""何を確認するか、何を確認できないかを書く。"""
+
+from collections.abc import Iterator
+
+from checklib import Check, Context, Finding, Input
+
+
+def run(context: Context) -> Iterator[Finding]:
+    for path in context.diff.added_files:
+        if path.endswith(".orig"):
+            yield Finding("Remove the leftover file", path)
+
+
+CHECK = Check("No leftover files are added", run, needs=frozenset({Input.DIFF}), docs="AGENTS.md")
+```
+
+- `needs`には要る入力（差分は`Input.DIFF`、PRの本文は`Input.PR_BODY`）を書きます。全体を見る検査は、書かずに`context.files`と`context.read`を使います。
+- 誤りの出やすい検査は`report_only=True`にし、CIを落とさず警告だけを出します。
+- 指摘のほかにジョブの要約も書く検査は、`Finding`の並びの代わりに`Result`を返します。`comments=True`も付けると、`Result`の`comment`をPRのコメントに書きます。
+- 同じフォルダの`test_<ファイル名>.py`に、検査のテストを添えます。使い捨てのgitリポジトリは`checklib.testing`の`RepositoryTestCase`が作ります。テストは`mise run check:test`で流します。
+- Pythonの標準ライブラリだけを使います。
+
 ### lintの抑制とテストのスキップ
 
-PRで増えたlintの抑制（`//nolint`、`oxlint-disable`、`@ts-expect-error`など）とテストのスキップ（`t.Skip`、`test.skip`など）を、`suppressions`のジョブの要約に一覧で出します（`scripts/list-suppressions.py`、#2962）。
+PRで増えたlintの抑制（`//nolint`、`oxlint-disable`、`@ts-expect-error`など）とテストのスキップ（`t.Skip`、`test.skip`など）を、`checks`のジョブの要約に一覧で出します（`scripts/checks/list_suppressions.py`、#2962）。
 
 - CIのworkflowやlintの設定など、検査の対象と規則を決めるファイルの変更も、消した行を含めて同じ一覧に出します。
 - 検査を弱める変更かどうかは判定せず、見つけても失敗にしません。
@@ -221,7 +262,7 @@ PRで足した行と書き換えた行に、使わない語の一覧（`.yomiyas
 
 ### 設計書への参照
 
-設計書への参照が実在する章を指しているかを、`spec-references`のジョブで確認し、切れていれば失敗にします（`scripts/check-spec-references.py`、`mise run check:spec-references`、#2971）。
+設計書への参照が実在する章を指しているかを、`checks`のジョブで確認し、切れていれば失敗にします（`scripts/checks/spec_references.py`、`mise run check spec-references`、#2971）。
 
 - コードのコメントと文書にある章の番号での参照、設計書の中のリンク、ほかの文書から設計書へのリンクを確認します。
 - 章を消すと、PRで変えていない行の参照も切れるので、いつもリポジトリの全体を見ます。
