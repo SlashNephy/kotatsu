@@ -438,3 +438,188 @@ fn two_fields_make_one_frame() {
         ]
     );
 }
+
+/// Writes fields most significant bit first, as H.262 codes them.
+#[derive(Default)]
+struct BitWriter {
+    bytes: Vec<u8>,
+    free: u32,
+}
+
+impl BitWriter {
+    fn put(&mut self, value: u32, bits: u32) {
+        for bit in (0..bits).rev() {
+            if self.free == 0 {
+                self.bytes.push(0);
+                self.free = 8;
+            }
+            self.free -= 1;
+            *self.bytes.last_mut().expect("pushed") |= ((value >> bit & 1) as u8) << self.free;
+        }
+    }
+
+    fn start_code(&mut self, code: u8) {
+        self.free = 0;
+        self.bytes.extend([0, 0, 1, code]);
+    }
+}
+
+/// A sequence header and extension (6.2.2.1, 6.2.2.3) for one macroblock.
+fn small_sequence() -> Vec<u8> {
+    let mut w = BitWriter::default();
+    w.start_code(0xb3);
+    w.put(16, 12); // horizontal_size_value
+    w.put(16, 12); // vertical_size_value
+    w.put(1, 4); // aspect_ratio_information
+    w.put(4, 4); // frame_rate_code
+    w.put(1000, 18); // bit_rate_value
+    w.put(1, 1); // marker_bit
+    w.put(10, 10); // vbv_buffer_size_value
+    w.put(0, 3); // no constrained parameters, no matrices
+    w.start_code(0xb5);
+    w.put(1, 4); // sequence_extension_id
+    w.put(0x48, 8); // Main profile at Main level
+    w.put(1, 1); // progressive_sequence
+    w.put(1, 2); // chroma_format
+    w.put(0, 16); // size and bit rate extensions
+    w.put(1, 1); // marker_bit
+    w.put(0, 16); // vbv_buffer_size, low_delay, frame rate extensions
+    w.bytes
+}
+
+/// A group of pictures header (6.2.2.6).
+fn small_group(closed_gop: bool, broken_link: bool) -> Vec<u8> {
+    let mut w = BitWriter::default();
+    w.start_code(0xb8);
+    w.put(1 << 12, 25); // time_code, with its marker_bit
+    w.put(closed_gop.into(), 1);
+    w.put(broken_link.into(), 1);
+    w.bytes
+}
+
+/// A picture of one macroblock without coefficients: intra, or predicted
+/// with zero vectors. B pictures say which way with `macroblock_type`
+/// (Table B.4), given as its value and length.
+fn small_picture(kind: PictureType, temporal_reference: u32, b_type: (u32, u32)) -> Vec<u8> {
+    let mut w = BitWriter::default();
+    w.start_code(0x00);
+    w.put(temporal_reference, 10);
+    let code = match kind {
+        PictureType::I => 1,
+        PictureType::P => 2,
+        _ => 3,
+    };
+    w.put(code, 3);
+    w.put(0xffff, 16); // vbv_delay
+    if code >= 2 {
+        w.put(7, 4); // full_pel_forward_vector, forward_f_code
+    }
+    if code == 3 {
+        w.put(7, 4); // full_pel_backward_vector, backward_f_code
+    }
+    w.put(0, 1); // extra_bit_picture
+    w.start_code(0xb5);
+    w.put(8, 4); // picture_coding_extension_id
+    w.put(if code >= 2 { 0x11 } else { 0xff }, 8); // forward f_code
+    w.put(if code == 3 { 0x11 } else { 0xff }, 8); // backward f_code
+    w.put(0, 2); // intra_dc_precision
+    w.put(3, 2); // picture_structure
+    w.put(0, 1); // top_field_first
+    w.put(1, 1); // frame_pred_frame_dct
+    w.put(0, 5); // no concealment vectors, linear scale, zigzag, table 0
+    w.put(1, 1); // chroma_420_type
+    w.put(1, 1); // progressive_frame
+    w.put(0, 1); // composite_display_flag
+    w.start_code(0x01);
+    w.put(1, 5); // quantiser_scale_code
+    w.put(0, 1); // extra_bit_slice
+    w.put(1, 1); // macroblock_address_increment 1
+    match kind {
+        PictureType::I => {
+            w.put(1, 1); // macroblock_type: intra
+            for block in 0..6 {
+                // dct_dc_size 0, then end of block.
+                if block < 4 {
+                    w.put(0b100, 3);
+                } else {
+                    w.put(0b00, 2);
+                }
+                w.put(0b10, 2);
+            }
+        }
+        PictureType::P => {
+            w.put(0b001, 3); // macroblock_type: motion, not coded
+            w.put(0b11, 2); // both components 0
+        }
+        _ => {
+            w.put(b_type.0, b_type.1);
+            let vectors = if b_type == INTERPOLATED { 2 } else { 1 };
+            w.put((1 << (2 * vectors)) - 1, 2 * vectors);
+        }
+    }
+    w.bytes
+}
+
+const BACKWARD: (u32, u32) = (0b010, 3);
+const FORWARD: (u32, u32) = (0b0010, 4);
+const INTERPOLATED: (u32, u32) = (0b10, 2);
+
+/// `temporal_reference` and concealed macroblocks of what `units` show.
+fn shown_small(units: &[Vec<u8>]) -> Vec<(u32, usize)> {
+    shown_frames(&mut VideoDecoder::default(), &units.concat(), 4096)
+        .iter()
+        .map(|shown| {
+            let info = shown.frame.info();
+            (info.temporal_reference, info.concealed_macroblocks)
+        })
+        .collect()
+}
+
+/// The B pictures shown before the I picture of a closed group are predicted
+/// from that picture alone (6.3.8), so a stream can begin with them.
+#[test]
+fn a_stream_can_begin_with_the_b_pictures_of_a_closed_group() {
+    use PictureType::{B, I, P};
+    let group = |closed, broken| {
+        [
+            small_sequence(),
+            small_group(closed, broken),
+            small_picture(I, 2, BACKWARD),
+            small_picture(B, 0, BACKWARD),
+            small_picture(B, 1, BACKWARD),
+            small_picture(P, 4, BACKWARD),
+            small_picture(B, 3, INTERPOLATED),
+        ]
+    };
+    let whole = [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0)];
+    assert_eq!(shown_small(&group(true, false)), whole);
+    // Those of an open group, or of one cut off from what it was predicted
+    // from, need the group before.
+    assert_eq!(shown_small(&group(false, false)), whole[2..]);
+    assert_eq!(shown_small(&group(true, true)), whole[2..]);
+}
+
+/// With one reference, only what is predicted from it can be shown: not a B
+/// picture that comes after the I picture, whose other reference was lost,
+/// nor one that is predicted from before a group said to be closed.
+#[test]
+fn b_pictures_without_their_reference_are_not_shown() {
+    use PictureType::{B, I, P};
+    let lost_reference = [
+        small_sequence(),
+        small_group(true, false),
+        small_picture(I, 0, BACKWARD),
+        // The P picture 2 was here.
+        small_picture(B, 1, BACKWARD),
+        small_picture(P, 4, BACKWARD),
+    ];
+    assert_eq!(shown_small(&lost_reference), [(0, 0), (4, 0)]);
+    let not_closed = [
+        small_sequence(),
+        small_group(true, false),
+        small_picture(I, 2, BACKWARD),
+        small_picture(B, 0, FORWARD),
+        small_picture(B, 1, INTERPOLATED),
+    ];
+    assert_eq!(shown_small(&not_closed), [(2, 0)]);
+}

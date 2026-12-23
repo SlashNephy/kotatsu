@@ -48,7 +48,9 @@
         "ip",
         "open_gop_leading_bb",
         "resize",
-        "rejoin"
+        "rejoin",
+        "sony-ct1",
+        "sony-ct2"
       ]
     },
     {
@@ -66,24 +68,6 @@
         "minPsnr": 65.5
       },
       "streams": ["teracom_vlc4"]
-    },
-    {
-      "reason": "closed GOP の先頭の B フレームを、参照するフレームが 2 枚そろわないとして出さない",
-      "allow": {
-        "maxDifference": 3,
-        "minPsnr": 62,
-        "frames": 58
-      },
-      "streams": ["sony-ct1"]
-    },
-    {
-      "reason": "closed GOP の先頭の B フレームを、参照するフレームが 2 枚そろわないとして出さない",
-      "allow": {
-        "maxDifference": 3,
-        "minPsnr": 62,
-        "frames": 22
-      },
-      "streams": ["sony-ct2"]
     },
     {
       "reason": "MPEG-1 には対応しない",
