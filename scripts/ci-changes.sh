@@ -42,6 +42,11 @@ else
         [[ "$file" == *.py ]] && codeql_python=true
         continue
         ;;
+      # 決まりの検査は、いつも走る checks のジョブだけが使う。
+      scripts/check.py | scripts/test_check.py | scripts/checklib/* | scripts/checks/*)
+        [[ "$file" == *.py ]] && codeql_python=true
+        continue
+        ;;
       # 実物のチューナーサーバーの構成とスクリプトは、それを使うテストだけに関わる。
       docker/tuner-servers/* | scripts/test-tuner-servers.sh)
         tuner_servers=true

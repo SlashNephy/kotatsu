@@ -40,6 +40,8 @@
 - `backend/` と `frontend/` のタスクは、`mise run //backend:test` や `mise run //frontend:check` のように呼びます。ルートのタスクは `mise run build` のように呼びます。
 - `mise install` は、そのディレクトリの `mise.toml` のツールだけを入れます。`backend/` のツールは `mise -C backend install` で入れます。
 
+- リポジトリの決まりの検査は、`mise run check` でまとめて流せます。コミットした変更を `origin/main` と比較します。機械で判定できる決まりを増やすときは、`scripts/checks/` に検査を足します（[docs/testing.md](docs/testing.md) の「決まりの検査」）。
+
 ## テスト
 
 テストの書き方と、CI で実行する検査は [docs/testing.md](docs/testing.md) にまとめています。テストを書く前に読みます。テストの書き方や CI の検査を変える変更では、同じ PR でこの文書も修正します。
