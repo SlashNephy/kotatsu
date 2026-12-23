@@ -323,6 +323,28 @@ mod tests {
         }
     }
 
+    /// The most a refill leaves is 63 bits, and the one more fills the
+    /// reservoir to its end.
+    #[test]
+    fn doubling_loses_nothing_of_a_full_reservoir() {
+        let data: Vec<u8> = (0..24).map(|i| (i * 37 + 0x91) as u8 | 0x80).collect();
+        let mut reader = BitReader::new(&data);
+        // From here a refill has seven whole bytes to add to seven bits.
+        reader.consume(reader.reservoir_bits - 7);
+        let at = reader.bit_pos();
+        reader.refill();
+        assert_eq!(reader.reservoir_bits, 63);
+        assert_eq!(reader.window() >> 63, 1);
+        reader.double_one();
+        reader.consume(2);
+        let mut pos = at + 1;
+        assert_eq!(reader.bit_pos(), pos);
+        for width in [30, 29, 32, 17] {
+            assert_eq!(reader.u(width), reference(&data, pos, width));
+            pos += width as usize;
+        }
+    }
+
     #[test]
     fn reading_past_the_input_still_supplies_zero_bits() {
         let mut reader = BitReader::at_bit(&[0b1010_0000], 4);

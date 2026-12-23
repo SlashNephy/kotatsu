@@ -530,9 +530,9 @@ fn coefficients(
 ) -> Read<()> {
     let mut bits = *r;
     let result = 'block: loop {
-        // An escape is 24 bits and the longest other code 21, with the end of the
-        // block. Two fit into what a refill leaves, and refilling whether it is
-        // needed or not costs less than a branch nobody can foresee.
+        // An escape is 24 bits and the longest other entry 17. Two fit into what
+        // a refill leaves, and refilling whether it is needed or not costs less
+        // than a branch nobody can foresee.
         for _ in 0..2 {
             let mut entry = table.short(bits.window());
             let mut factor = entry.factor();
@@ -811,6 +811,50 @@ mod tests {
             let decoded = decode(&picture, None, &text, None);
             assert!(decoded.result.is_ok());
             assert_eq!(decoded.corners()[..2], corners, "precision {precision}");
+        }
+    }
+
+    /// 7.2.1: a difference that does not start with a one is negative.
+    #[test]
+    fn dc_differences_go_down_as_well() {
+        let down = "101 011 10 10010 10010 10010 0010 0010";
+        // The second starts from the last luma block of the first.
+        let text = format!("1 1 {down} 1 1 {down}");
+        let decoded = decode(&picture(PictureType::I), None, &text, None);
+        assert!(decoded.result.is_ok());
+        assert_eq!(decoded.corners()[..2], [124, 120]);
+    }
+
+    /// 7.2.2.1 and Table B.14: at the start of a block that is not intra, `1`
+    /// is a run of 0 and a level of 1, and `coded_block_pattern` says which
+    /// blocks follow. With a scale of 62 its coefficient is 93, which adds 12
+    /// to every sample.
+    #[test]
+    fn coded_blocks_are_added_where_the_pattern_says() {
+        const UP: &str = "10 10";
+        const DOWN: &str = "11 10";
+        // A level of 8, a code of [`Coefficients::long`]: 527, or 66 a sample.
+        const FAR_UP: &str = "0000000111010 10";
+        let all = [UP, DOWN, DOWN, UP, FAR_UP, DOWN].concat();
+        for (pattern, blocks, expected) in [
+            ("001100", all, [112, 88, 88, 112, 166, 88]),
+            (
+                "001110",
+                [FAR_UP, DOWN].concat(),
+                [166, 100, 100, 88, 100, 100],
+            ),
+            ("01011", UP.to_owned(), [100, 100, 100, 100, 100, 112]),
+        ] {
+            let reference = testing::frame(|_, _, _| 100);
+            // The macroblock after it shows that nothing is left unread.
+            let text = format!("1 00001 11111 {pattern} {blocks} 1 001 {ZERO} {ZERO}");
+            let decoded = decode(&picture(PictureType::P), Some(&reference), &text, None);
+            assert!(decoded.result.is_ok(), "{pattern}");
+            assert_eq!(decoded.line, [Whole, Whole, Missing, Missing], "{pattern}");
+            let [luma, cb, cr] = &decoded.frame.planes;
+            let below = 8 * testing::WIDTH;
+            let samples = [luma[0], luma[8], luma[below], luma[below + 8], cb[0], cr[0]];
+            assert_eq!(samples, expected, "{pattern}");
         }
     }
 
