@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/stretchr/testify/assert"
 	"pgregory.net/rapid"
@@ -40,7 +41,7 @@ func TestViolations(t *testing.T) {
 		}}
 	}
 	cut := []*assign.Violation{{
-		Invariant: domain.InvariantRecordingFirst, ReservationID: reservationID(1), OtherID: reservationID(0), Tuner: 0,
+		Invariant: domain.InvariantRecordingFirst, ReservationID: reservationID(1), OtherID: uuid.Nil(), Tuner: 0,
 	}}
 
 	tests := []struct {
@@ -135,6 +136,20 @@ func TestViolations(t *testing.T) {
 			tuners:       grTuners(1),
 			assignments:  []*assign.Assignment{assigned(1, 0, 0, 29)},
 			want:         cut,
+		},
+		{
+			name:         "the start of a recording reservation is cut",
+			reservations: []*assign.Reservation{recordingUntil(program(1, "27", 0, 30), 30)},
+			tuners:       grTuners(1),
+			assignments:  []*assign.Assignment{assigned(1, 0, 1, 30)},
+			want:         cut,
+		},
+		{
+			name:         "a recording reservation is cut and still overlaps another channel",
+			reservations: []*assign.Reservation{recordingUntil(program(1, "27", 0, 30), 30), program(2, "26", 20, 30)},
+			tuners:       grTuners(1),
+			assignments:  []*assign.Assignment{assigned(1, 0, 0, 25), assigned(2, 0, 20, 50)},
+			want:         append(overlap(1, 2), cut...),
 		},
 		{
 			// 終了マージンは、録画が始まった後も、後の録画に譲る。

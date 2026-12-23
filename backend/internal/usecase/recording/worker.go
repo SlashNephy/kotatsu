@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/notify"
@@ -511,7 +512,7 @@ func (w *Worker) record(sessionCtx context.Context, active *activeSession) {
 	<-renewDone
 	switch cause := context.Cause(sessionCtx); {
 	case errors.Is(cause, ErrLeaseLost):
-		logger.WarnContext(ctx, "stopped recording; another mikan took over the assignment")
+		logger.WarnContext(ctx, "stopped recording; another mikan took over the assignment", domain.InvariantStaleGenerationRejected.Attr())
 
 		return
 	case errors.Is(cause, ErrHandedOver), errors.Is(cause, ErrStopped):
@@ -551,7 +552,7 @@ func (w *Worker) record(sessionCtx context.Context, active *activeSession) {
 		return
 	}
 	if n == 0 && !w.assignmentDeleted(ctx, assignment.ID, logger) {
-		logger.WarnContext(ctx, "the assignment was taken over before it finished")
+		logger.WarnContext(ctx, "the assignment was taken over before it finished", domain.InvariantStaleGenerationRejected.Attr())
 	}
 }
 

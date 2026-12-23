@@ -810,7 +810,7 @@ func (r *Recorder) finishBare(
 		}
 		err = r.finishBareOnce(ctx, assignment, recording.ID, state, reason, detail, now)
 		if errors.Is(err, errSuperseded) {
-			logger.InfoContext(ctx, "another mikan took over the recording; leaving it to finish", domain.InvariantStaleGenerationRejected.Attr())
+			logger.InfoContext(ctx, "did not finish the recording with its state only; it was taken over", domain.InvariantStaleGenerationRejected.Attr())
 
 			return nil
 		}
