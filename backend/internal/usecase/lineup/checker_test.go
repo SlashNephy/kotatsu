@@ -26,6 +26,9 @@ import (
 // systemURL は、通知の payload の、押したときに開くシステムの状態の画面のパス。
 const systemURL = "/admin/system"
 
+// addedLabel103 は、BS-1 の中継器の新しい局 103 を、通知の payload に書く形。
+const addedLabel103 = "BS1 のサービス 103"
+
 // keyKind は、通知の payload の、種別のキー。
 const keyKind = "kind"
 
@@ -118,6 +121,11 @@ func TestChecker(t *testing.T) {
 	createAdmin(t, pool, clk)
 	tuner := new(fakeServices)
 	checker := lineup.NewChecker(pool, tuner, clk, slog.New(slog.DiscardHandler), 0)
+	// 新しい局 (103、222) に番組があることを読んでおく。
+	collector := lineup.NewActivityCollector(clk, slog.New(slog.DiscardHandler))
+	observePresentFollowing(collector, 103, true)
+	observePresentFollowing(collector, 222, true)
+	collector.Flush(t.Context(), q)
 
 	// チューナーサーバーが空の一覧を返したら、比較しない。
 	writeLineup(t, q, start, 101, 103, 222)
@@ -140,7 +148,7 @@ func TestChecker(t *testing.T) {
 	require.Len(t, got, 1)
 	assert.Equal(t, map[string]any{
 		keyKind: "BS", "networkId": float64(4), "added": float64(2), "removed": float64(1), "url": systemURL,
-		"addedServices": []any{"BS1 のサービス 103", "BS1 のサービス 222"}, "removedServices": []any{"BS（サービス 191）"},
+		"addedServices": []any{addedLabel103, "BS1 のサービス 222"}, "removedServices": []any{"BS（サービス 191）"},
 	}, got[0])
 
 	// 続いている間は、同じ通知を繰り返さない。
