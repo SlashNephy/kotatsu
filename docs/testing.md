@@ -155,6 +155,16 @@ KotatsuがFFmpegを使う経路のテスト（代表画像、CMの区間の見�
 
 `-ffmpeg`イメージと同じFFmpegなので、使い始めたフィルターなどを部品の一覧（[設計書 2.4](spec.v1.md#24-コンテナイメージ)）に書き忘れたら、そのテストがマージの前に落ちます。WindowsとmacOSのランナーで入れるFFmpegはすべての部品を持つので、この書き忘れは見つからないからです。
 
+### ブラウザ内でデコードする経路のデコーダ
+
+MPEG-2のデコーダ（`frontend/vendor/mpeg2-decoder`）は、配信するWebAssemblyのまま、Node.jsで検査します（`mpeg2-decoder`のジョブ）。
+
+- 適合性の試験では、ISO/IEC 13818-4のストリームなどをデコードし、参照デコーダの出力と画素ごとに比較します。まだ合格しないストリームは`known.json`に理由を書き、新しく落ちたときと、直ったのに消し忘れたときに落とします。
+- 壊れた入力の検査では、ストリームを種から決まる乱数で壊し、異常終了しないこと、データの区切り方で出力が変わらないこと、`reset`の後に影響が残らないことを確認します。整数のオーバーフローを検出するビルドでも流します。
+- ストリームと参照デコーダは、ISOの配布元から取得してキャッシュします。リポジトリには置きません。
+
+速さは、ランナーの混み具合で変わるので、CIでは確認しません。手元で計測する方法と目標は、[frontend/bench/mpeg2-decoder/README.md](../frontend/bench/mpeg2-decoder/README.md)と[mpeg2-decoder.md](mpeg2-decoder.md)にあります。
+
 ### 実物のチューナーサーバー
 
 実物のMirakurun、mirakc、MahironをDockerで起動し、Kotatsuのクライアント（`internal/infra/mirakurun`）のテストを向けます（`tuner-servers`のジョブ、`mise run test:tuner-servers`、#2966）。

@@ -347,6 +347,18 @@ jobs:
       - run: mise run //frontend:mpeg2-decoder:check
       - run: mise run //frontend:mpeg2-decoder
       - run: git add -N frontend/vendor/mpeg2-decoder frontend/public/mpeg2-decoder && git diff --exit-code frontend/vendor/mpeg2-decoder frontend/public/mpeg2-decoder
+      # 適合性の試験と、壊れた入力の検査 (frontend/bench/mpeg2-decoder/README.md)。ISO の配布元に毎回取りに行かないよう、キャッシュする。
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            frontend/bench/mpeg2-decoder/.work/streams
+            frontend/bench/mpeg2-decoder/.work/mpeg2decode.bin
+          key: mpeg2-conformance-${{ runner.os }}-${{ hashFiles('frontend/bench/mpeg2-decoder/streams.json', 'frontend/bench/mpeg2-decoder/fetch.mjs') }}
+      - run: mise run //frontend:mpeg2-bench:fetch
+      - run: mise run //frontend:mpeg2-bench:conformance --decoder builtin
+      - run: mise run //frontend:mpeg2-bench:robustness
+      - run: mise run //frontend:mpeg2-bench:checked
+      - run: mise run //frontend:mpeg2-bench:robustness --rounds 4 --build bench/mpeg2-decoder/.work/checked
 
   # ブラウザ内でデコードする経路の WASM の FFmpeg を、固定したバージョンと emscripten のイメージで組み直し、
   # リポジトリに置いたものと差分がないことを確認する (設計書 7.2、#1516)。組むのは Docker の中で行う。
