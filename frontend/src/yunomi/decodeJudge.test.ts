@@ -19,7 +19,8 @@ const params: Partial<JudgeParams> = {
 type Window = { decodeMs?: number; frames?: number; dropped?: number; lagMs?: number };
 
 // feed は、1 ウィンドウ分のデコードの様子を渡し、ウィンドウの終わりの tick の結果を返す。音と映像は届いている。
-function feed(judge: DecodeJudge, now: number, window: Window) {
+// movable は、ほかの経路へ移してよいか。速く再生している間は false にする。
+function feed(judge: DecodeJudge, now: number, window: Window, movable = true) {
   const { decodeMs = 10, frames = 30, dropped = 0, lagMs = 0 } = window;
   judge.onVideo(now);
   judge.onAudio();
@@ -30,7 +31,7 @@ function feed(judge: DecodeJudge, now: number, window: Window) {
   judge.onDropped(dropped);
   judge.onLag(lagMs);
 
-  return judge.tick(now, frameMs);
+  return judge.tick(now, frameMs, movable);
 }
 
 // started は、読み始めて、数えない時間が過ぎ、最初のウィンドウが始まった判定を返す。
@@ -231,6 +232,43 @@ describe('DecodeJudge', () => {
     now += 1_000;
 
     expect(feed(judge, now, { decodeMs: 30 })).toEqual([]);
+  });
+
+  test('速く再生している間は B フレームを省くかだけを切り替え、等速に戻したら数え直してほかの経路へ移す (#2884)', () => {
+    let { judge, now } = started();
+    const fast = [];
+    for (let i = 0; i < 6; i++) {
+      now += 1_000;
+      fast.push(...feed(judge, now, { lagMs: 600 }, false));
+    }
+    // 省き始めてから 5 秒 (skipInitialMs) が過ぎたら戻す。
+    expect(fast).toEqual([
+      { type: 'skipB', on: true },
+      { type: 'skipB', on: false },
+    ]);
+
+    const normal = [];
+    for (let i = 0; i < 3; i++) {
+      now += 1_000;
+      normal.push(feed(judge, now, { lagMs: 600 }));
+    }
+    expect(normal).toEqual([
+      [{ type: 'skipB', on: true }],
+      [],
+      [{ type: 'fallback', reason: 'slow' }],
+    ]);
+  });
+
+  test('速く再生している間も、音が来なければほかの経路へ移す', () => {
+    let { judge, now } = started();
+    const verdicts = [];
+    while (now < 14_000) {
+      now += 1_000;
+      judge.onVideo(now);
+      verdicts.push(...judge.tick(now, frameMs, false));
+    }
+
+    expect(verdicts).toEqual([{ type: 'fallback', reason: 'audio' }]);
   });
 
   test('B フレームを省いてフレームが 3 分の 1 になっても、既定の値でウィンドウを数える', () => {

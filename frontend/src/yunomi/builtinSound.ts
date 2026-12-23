@@ -1,5 +1,6 @@
 import { broadcastGain } from './dataBroadcastAudio';
 import type { PlayerMedia } from './playerMedia';
+import { existingAudioContext, sharedAudioContext } from './sharedAudioContext';
 
 // 字幕と文字スーパーが指示する内蔵音 (速報チャイムなど) を鳴らす (#2922、設計書 7.4)。
 // 番号の割り当ては、ARIB TR-B14 の受信機の内蔵音の割り当て (第三編 第2部 3.3.5) による。0〜4 は速報チャイム 1〜5、5〜12 は
@@ -174,41 +175,46 @@ export type BuiltinSoundPlayer = {
 // createBuiltinSoundPlayer は、内蔵音を、media の音量とミュートに合わせて鳴らす部品を作る。データ放送の効果音 (#439) と同じく、
 // ミュートしていれば鳴らさない。ブラウザの自動再生の制限で、AudioContext は利用者の操作の中でしか動き出さないので、
 // ページでの最初のクリックかキーの押下で作って動かす。内蔵音は字幕の時刻に届き、操作の中ではないからである。
+// 字幕の部品は、選局したりつなぎ直したりするたびに作り直すので、動かした AudioContext は、プレイヤーの音と同じものを使い回す。
+// 利用者がもう操作したページで作ったときは、次の操作を待たずに動かす。
 // 動いていない間に届いた内蔵音は、後でまとめて鳴らないよう、残さずに破棄する。Web Audio API のない環境では、何も鳴らさない。
 export function createBuiltinSoundPlayer(
   media: Pick<PlayerMedia, 'volume' | 'muted'>,
 ): BuiltinSoundPlayer {
-  let context: AudioContext | null = null;
+  // output は、この部品が鳴らす音の出口。片付けるときに切り離し、鳴っている途中の音を止める。
+  let output: GainNode | null = null;
   const unlock = () => {
     if (typeof AudioContext === 'undefined') {
       return;
     }
-    context ??= new AudioContext();
+    const context = sharedAudioContext();
     if (context.state !== 'running') {
       void context.resume().catch(() => {});
     }
   };
   window.addEventListener('pointerdown', unlock, true);
   window.addEventListener('keydown', unlock, true);
+  if (navigator.userActivation?.hasBeenActive === true) {
+    unlock();
+  }
 
   return {
     play: (sound) => {
+      const context = existingAudioContext();
       if (context === null || context.state !== 'running') {
         return;
       }
-      scheduleBuiltinSound(
-        context,
-        context.destination,
-        sound,
-        context.currentTime,
-        broadcastGain(media),
-      );
+      if (output === null) {
+        output = context.createGain();
+        output.connect(context.destination);
+      }
+      scheduleBuiltinSound(context, output, sound, context.currentTime, broadcastGain(media));
     },
     close: () => {
       window.removeEventListener('pointerdown', unlock, true);
       window.removeEventListener('keydown', unlock, true);
-      void context?.close().catch(() => {});
-      context = null;
+      output?.disconnect();
+      output = null;
     },
   };
 }

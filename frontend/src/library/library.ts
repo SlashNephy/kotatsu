@@ -1,6 +1,9 @@
 // ライブラリ (録画として登録していない TS のフォルダ) のファイラーと再生の画面で使う計算 (設計書 5.8)。
 
+import { cmSectionAt, type CmSection } from '../yunomi/cmSkip';
+import { playableStart } from '../yunomi/reconnect';
 import { resumePosition } from '../yunomi/resume';
+import type { CmOpening } from '../yunomi/useCmSkip';
 
 // LibrarySearch は、ファイラーと再生の画面の URL のクエリ。library はライブラリの名前、path はライブラリの中の / 区切りのパス。
 // ファイラーでは、library を省くとライブラリの一覧を、path を省くとライブラリの根元を出す。q は、path の下を名前で探す語 (#1902)。
@@ -105,4 +108,27 @@ export function libraryResumePosition(savedMs: number | null, index: FileIndex):
   }
 
   return clampSeek(resumePosition(savedMs, duration), index);
+}
+
+// libraryOpening は、再生を始める位置を決める。start は URL で渡された位置 (秒) で、なければ保存した再生位置 savedMs (ミリ秒) から始める。
+// cmSpans は、自動で飛ばす CM の区間 (続いた区間をまとめたもの)。自動で飛ばさない設定なら空にする。
+// 録画と同じく、URL で位置を渡されずに開いた位置が CM の中なら、最初から CM の終わりを求める (#1512)。
+export function libraryOpening(
+  start: number | undefined,
+  savedMs: number | null,
+  index: FileIndex,
+  cmSpans: readonly CmSection[],
+): CmOpening {
+  const opened =
+    start === undefined ? libraryResumePosition(savedMs, index) : clampSeek(start, index);
+  const span = start === undefined ? cmSectionAt(cmSpans, opened) : null;
+  const at = span === null ? opened : clampSeek(span.to, index);
+
+  return {
+    // 終わりの直前から読むと、映像のフレームが届かずに失敗するので、映像が入るだけ手前から始める (#1576)。
+    at: index.complete ? playableStart(at, fileDuration(index)) : at,
+    skipped: span !== null,
+    // 続きから開いたかは、CM の終わりを求める前の位置で決める。保存した位置があっても、始まりか終わりの近くなら先頭から開く。
+    resumed: start === undefined && opened > 0,
+  };
 }

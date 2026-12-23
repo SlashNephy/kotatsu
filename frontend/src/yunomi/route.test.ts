@@ -156,7 +156,7 @@ describe('chooseRoute', () => {
       want: { kind: 'kyusu', preset: 'source' },
     },
     {
-      name: 'BS4K の映像をそのまま再生できない PC では、1080p に変換する',
+      name: 'BS4K の映像をそのまま再生できず、ブラウザの中での変換を使える端末では、1080p に変換する',
       capabilities: pc,
       transcoding: withKyusu,
       requested: undefined,
@@ -164,7 +164,7 @@ describe('chooseRoute', () => {
       want: { kind: 'kyusu', preset: '1080p' },
     },
     {
-      name: 'BS4K の映像をそのまま再生できないスマートフォンでは、既定の画質に変換する',
+      name: 'BS4K の映像をそのまま再生できず、ブラウザの中での変換も使えない端末では、720p に変換する',
       capabilities: noHevc,
       transcoding: withKyusu,
       requested: undefined,

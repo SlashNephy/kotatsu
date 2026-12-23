@@ -1,6 +1,23 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { builtinSoundNotes, scheduleBuiltinSound } from './builtinSound';
+import {
+  builtinSoundNotes,
+  createBuiltinSoundPlayer,
+  scheduleBuiltinSound,
+  type BuiltinSoundPlayer,
+} from './builtinSound';
+
+// shared は、プレイヤーの音と同じ AudioContext。作るまでは null。create は、テストごとに決める、その作り方。
+const shared = vi.hoisted(() => ({
+  context: null as AudioContext | null,
+  create: (): AudioContext => {
+    throw new Error('not prepared');
+  },
+}));
+vi.mock('./sharedAudioContext', () => ({
+  sharedAudioContext: () => (shared.context ??= shared.create()),
+  existingAudioContext: () => shared.context,
+}));
 
 // end は、音の並び notes が鳴り終わる時刻 (秒) を返す。
 function end(notes: ReturnType<typeof builtinSoundNotes>): number {
@@ -98,5 +115,95 @@ describe('scheduleBuiltinSound', () => {
 
     expect(scheduleBuiltinSound(context, {} as AudioNode, 0, 0, 0.5)).toBe(true);
     expect(oscillators.length).toBeGreaterThan(0);
+  });
+});
+
+describe('createBuiltinSoundPlayer', () => {
+  // oscillators は、鳴らすために作った発振器の数。
+  let oscillators = 0;
+  const players: BuiltinSoundPlayer[] = [];
+
+  // open は、内蔵音を鳴らす部品を作る。
+  const open = () => {
+    const player = createBuiltinSoundPlayer({ volume: 1, muted: false });
+    players.push(player);
+
+    return player;
+  };
+  // sounds は、速報チャイムを鳴らそうとして、実際に鳴らしたかを返す。
+  const sounds = (player: BuiltinSoundPlayer) => {
+    const before = oscillators;
+    player.play(0);
+
+    return oscillators > before;
+  };
+  // activate は、利用者がページをもう操作したことにする。
+  const activate = () =>
+    Object.defineProperty(navigator, 'userActivation', {
+      configurable: true,
+      value: { hasBeenActive: true, isActive: false },
+    });
+
+  beforeEach(() => {
+    oscillators = 0;
+    vi.stubGlobal('AudioContext', class {});
+    shared.context = null;
+    // 止まったまま作り、resume を呼ぶと動く AudioContext にする。
+    shared.create = () => {
+      const param = () => ({
+        value: 0,
+        setValueAtTime: () => {},
+        linearRampToValueAtTime: () => {},
+        exponentialRampToValueAtTime: () => {},
+      });
+      const context = {
+        state: 'suspended',
+        currentTime: 0,
+        destination: {},
+        resume: () => {
+          context.state = 'running';
+
+          return Promise.resolve();
+        },
+        createGain: () => ({ gain: param(), connect: () => {}, disconnect: () => {} }),
+        createOscillator: () => {
+          oscillators++;
+
+          return { frequency: param(), connect: () => {}, start: () => {}, stop: () => {} };
+        },
+      };
+
+      return context as unknown as AudioContext;
+    };
+  });
+  afterEach(() => {
+    for (const player of players.splice(0)) {
+      player.close();
+    }
+    Reflect.deleteProperty(navigator, 'userActivation');
+    vi.unstubAllGlobals();
+  });
+
+  test('利用者がページを操作するまでは鳴らさず、操作したら鳴らす', () => {
+    const player = open();
+    expect(sounds(player)).toBe(false);
+
+    window.dispatchEvent(new Event('pointerdown'));
+
+    expect(sounds(player)).toBe(true);
+  });
+
+  test('一度操作したページでは、部品を作り直しても、次の操作を待たずに鳴らす', () => {
+    const first = open();
+    window.dispatchEvent(new Event('pointerdown'));
+    first.close();
+
+    expect(sounds(open())).toBe(true);
+  });
+
+  test('ほかの画面で操作してから開いたときも、次の操作を待たずに鳴らす', () => {
+    activate();
+
+    expect(sounds(open())).toBe(true);
   });
 });

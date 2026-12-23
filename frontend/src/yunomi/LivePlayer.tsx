@@ -11,6 +11,7 @@ import {
   Stack,
   Text,
 } from '@mantine/core';
+import type { PlayerState } from '@mpeg2toh264/player';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
   Captions,
@@ -486,20 +487,18 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   // 一時停止したら、放送から遅れる。ブラウザ内での変換では、長く止めていたら再開するときに読み直す。
   // kyusu の経路は、プレイヤーが読み直す (設計書 7.3)。どちらの経路でも、遅れている間は「ライブに戻る」で読み直せる (#449)。
   const reload = () => setSession((n) => n + 1);
+  // reloadHere は、プレイヤーを読み直す。バッファを再生している間は、放送中の位置へ戻さず、今の位置から読み直す。
+  // バッファの URL は session を含まないので、reload では読み直せない。
+  const reloadHere = () => {
+    if (timeshift.behind) {
+      timeshift.restart(timeshift.currentPosition());
+    } else {
+      reload();
+    }
+  };
   // 別のウィンドウから戻した映像は、フレームの通知が止まったままになるので、読み直す (#2611)。
   // 読み直すと再生を始めるので、一時停止している間は待ち、再生を始めたところで読み直す。
-  // バッファを再生している間は、放送中の位置へ戻さず、それまでの位置から読み直す。
-  usePictureInPictureReturn(
-    pip.container !== null,
-    () => {
-      if (timeshift.behind) {
-        timeshift.restart(timeshift.currentPosition());
-      } else {
-        reload();
-      }
-    },
-    media,
-  );
+  usePictureInPictureReturn(pip.container !== null, reloadHere, media);
   // tenban が止まる前に通知してきたら、ブラウザ内での変換では、新しい接続を張ってから切り替える (#1085)。
   // kyusu の経路は、セグメントごとに読むので、止まる tenban を避けて次のセグメントを読む。つなぎ直さなくてよい。
   const drains = useStreamsDrains();
@@ -668,15 +667,17 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     captureTime: () =>
       timeshift.behind ? timeshift.clockAt(timeshift.currentPosition()) : Date.now(),
     caption: () => currentCaption.current,
+    showFlash,
   });
   const saveCapture = async () => {
     if ((await capture.capture('save')) === 'saved') {
       showFlash(t('player.flash.captured'));
     }
   };
-  // skip は、今の位置から seconds 秒だけ進むか戻る。ライブなら、ライブの端から数える。
-  const skip = (seconds: number) =>
-    timeshift.seekTo((timeshift.behind ? timeshift.currentPosition() : timeshift.edge) + seconds);
+  // playingAt は、シークの起点にする今の位置。ライブならライブの端にする。timeshift.currentPosition は、バッファを再生している間しか使えない。
+  const playingAt = () => (timeshift.behind ? timeshift.currentPosition() : timeshift.edge);
+  // skip は、今の位置から seconds 秒だけ進むか戻る。
+  const skip = (seconds: number) => timeshift.seekTo(playingAt() + seconds);
   const service = data.node?.__typename === 'Service' ? data.node : null;
   // dataBroadcast は、データ放送 (設計書 7.4)。データ放送のない映像 (HD でないもの) では、出し入れできない。
   // 視聴が切れている間と、映像が見えていない間は、データ放送の TS も読まない。
@@ -733,8 +734,9 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   // commands は、この画面で今使える操作 (#809)。キー、OS のメディア操作、ほかの端末からの操作は、どれもここから呼ぶ。
   const commands: PlayerCommands = {
     ...shell.commands,
-    // バッファへシークできるなら、録画と同じく、← と → で戻ったり進んだりする。データ放送を出している間は、データ放送の操作に譲る。
-    ...(timeshift.available && !dataBroadcastEnabled
+    // バッファへシークできるなら、録画と同じく、← と → で戻ったり進んだりする。データ放送の矢印は ⌥ と一緒に押すので、
+    // データ放送を出している間も使える。
+    ...(timeshift.available
       ? {
           seekBackward: () => {
             skip(-10);
@@ -760,7 +762,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     ...dataBroadcast.commands,
     // r で読み直す。映像が止まったり乱れたりしたときに、ページを読み直さずに直す (#499)。
     restart: () => {
-      reload();
+      reloadHere();
       showFlash(t('player.flash.restarted'));
     },
     selectAudio: audio.remote.select,
@@ -781,9 +783,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     slideSeek: {
       enabled: timeshift.available,
       range: () =>
-        timeshift.available
-          ? { position: timeshift.currentPosition(), duration: timeshift.edge }
-          : null,
+        timeshift.available ? { position: playingAt(), duration: timeshift.edge } : null,
       onScrub: setSeeking,
       onCommit: (target) => {
         setSeeking(null);
@@ -1000,6 +1000,46 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     </>
   );
 
+  // videoOverlay は、映像に重ねるもの。どの経路のプレイヤーにも、同じものを渡す。
+  const videoOverlay = (
+    <>
+      {/* データ放送と実況のコメントは、ライブのものなので、バッファを再生している間は重ねない。 */}
+      {!timeshift.behind && dataBroadcast.layer}
+      {!timeshift.behind && jikkyo.overlay}
+      {/* 番組名は映像の下に出すので、操作バーと一緒に重ねるのは、映像の下が見えない別のウィンドウでだけにする。
+          選局したときと番組が変わったときは、どこでも数秒だけ重ねる。バッファを再生している間は、映像の番組と違うので重ねない。 */}
+      <ProgramOverlay
+        visible={osd || (pip.container !== null && controls.visible && !timeshift.behind)}
+        serviceName={serviceName}
+        current={program}
+        next={nextProgram}
+      />
+      <PlayerFeedback
+        shell={shell}
+        flash={flash}
+        notice={adaptive.notice}
+        scrub={
+          scrub === null ? null : { seconds: scrub, label: seekLabel(scrub), previewUrl: null }
+        }
+        receiving={
+          dataBroadcast.receiving && (
+            <PlayerNotice loading>{t('player.dataBroadcastReceiving')}</PlayerNotice>
+          )
+        }
+        loadingHidden={disconnection !== null}
+      />
+      {overlays}
+    </>
+  );
+  // onStreamLost は、配信が切れたときに呼ぶ。バッファを再生している間は今の位置から読み直し、ライブならつなぎ直す。
+  const onStreamLost = timeshift.behind ? resumeBehind : disconnected;
+  // ライブのストリームもバッファも終わらないので、読み終えたのは、切れたということ。
+  const onStreamState = (state: PlayerState) => {
+    if (state === 'completed' || state === 'error') {
+      onStreamLost();
+    }
+  };
+
   const playerBox = (
     // マウスで映像を押しても、再生と一時停止は切り替えない。データ放送を出している間は、ダブルクリックをデータ放送の操作に譲る。
     <PlayerBox
@@ -1036,49 +1076,9 @@ export function LivePlayer({ source }: { source: LiveSource }) {
             }
             onLoaded();
           }}
-          overlay={
-            <>
-              {/* データ放送と実況のコメントは、ライブのものなので、バッファを再生している間は重ねない。 */}
-              {!timeshift.behind && dataBroadcast.layer}
-              {!timeshift.behind && jikkyo.overlay}
-              {/* 番組名は映像の下に出すので、操作バーと一緒に重ねるのは、映像の下が見えない別のウィンドウでだけにする。
-                  選局したときと番組が変わったときは、どこでも数秒だけ重ねる。 */}
-              <ProgramOverlay
-                visible={osd || (pip.container !== null && controls.visible)}
-                serviceName={serviceName}
-                current={program}
-                next={nextProgram}
-              />
-              <PlayerFeedback
-                shell={shell}
-                flash={flash}
-                notice={adaptive.notice}
-                scrub={
-                  scrub === null
-                    ? null
-                    : { seconds: scrub, label: seekLabel(scrub), previewUrl: null }
-                }
-                receiving={
-                  dataBroadcast.receiving && (
-                    <PlayerNotice loading>{t('player.dataBroadcastReceiving')}</PlayerNotice>
-                  )
-                }
-                loadingHidden={disconnection !== null}
-              />
-              {overlays}
-            </>
-          }
-          onState={(state) => {
-            // ライブのストリームもバッファも終わらないので、読み終えたのは、切れたということ。
-            if (state === 'completed' || state === 'error') {
-              if (timeshift.behind) {
-                resumeBehind();
-              } else {
-                disconnected();
-              }
-            }
-          }}
-          onError={timeshift.behind ? resumeBehind : disconnected}
+          overlay={videoOverlay}
+          onState={onStreamState}
+          onError={onStreamLost}
           onAudio={audio.onAudio}
           onReading={(reading) => {
             streamMeter.onReading(reading);
@@ -1125,39 +1125,9 @@ export function LivePlayer({ source }: { source: LiveSource }) {
           onReading={streamMeter.onReading}
           onAudio={audio.onAudio}
           audio={audio.playerAudio}
-          overlay={
-            <>
-              {/* データ放送と実況のコメントは、ライブのものなので、バッファを再生している間は重ねない。 */}
-              {!timeshift.behind && dataBroadcast.layer}
-              {!timeshift.behind && jikkyo.overlay}
-              <ProgramOverlay
-                visible={osd || (pip.container !== null && controls.visible)}
-                serviceName={serviceName}
-                current={program}
-                next={nextProgram}
-              />
-              <PlayerFeedback
-                shell={shell}
-                flash={flash}
-                notice={adaptive.notice}
-                scrub={null}
-                receiving={
-                  dataBroadcast.receiving && (
-                    <PlayerNotice loading>{t('player.dataBroadcastReceiving')}</PlayerNotice>
-                  )
-                }
-                loadingHidden={disconnection !== null}
-              />
-              {overlays}
-            </>
-          }
-          onState={(state) => {
-            // ライブのストリームは終わらないので、読み終えたのは、切れたということ。
-            if (state === 'completed' || state === 'error') {
-              disconnected();
-            }
-          }}
-          onError={disconnected}
+          overlay={videoOverlay}
+          onState={onStreamState}
+          onError={onStreamLost}
         />
       )}
       {route.kind === 'kyusu' && (
@@ -1188,40 +1158,9 @@ export function LivePlayer({ source }: { source: LiveSource }) {
           live={!timeshift.behind}
           startPosition={timeshift.hlsStart}
           onLoaded={onLoaded}
-          overlay={
-            <>
-              {/* データ放送と実況のコメントは、ライブのものなので、バッファを再生している間は重ねない。 */}
-              {!timeshift.behind && dataBroadcast.layer}
-              {!timeshift.behind && jikkyo.overlay}
-              {/* 番組名は映像の下に出すので、操作バーと一緒に重ねるのは、映像の下が見えない別のウィンドウでだけにする。
-                  選局したときと番組が変わったときは、どこでも数秒だけ重ねる。 */}
-              <ProgramOverlay
-                visible={osd || (pip.container !== null && controls.visible)}
-                serviceName={serviceName}
-                current={program}
-                next={nextProgram}
-              />
-              <PlayerFeedback
-                shell={shell}
-                flash={flash}
-                notice={adaptive.notice}
-                scrub={
-                  scrub === null
-                    ? null
-                    : { seconds: scrub, label: seekLabel(scrub), previewUrl: null }
-                }
-                receiving={
-                  dataBroadcast.receiving && (
-                    <PlayerNotice loading>{t('player.dataBroadcastReceiving')}</PlayerNotice>
-                  )
-                }
-                loadingHidden={disconnection !== null}
-              />
-              {overlays}
-            </>
-          }
+          overlay={videoOverlay}
           // チューナーを使われて切れると、hls.js が読み直しを諦めたところで、致命的なエラーになる。
-          onError={timeshift.behind ? resumeBehind : disconnected}
+          onError={onStreamLost}
         />
       )}
     </PlayerBox>
