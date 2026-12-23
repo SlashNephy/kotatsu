@@ -20,7 +20,7 @@ const (
 )
 
 // ruleInput は、EDCB のキーワード予約を Kotatsu のルールの内容にする。services は、Kotatsu にあるサービスの ID の集合。
-// 変換できない条件があれば、取り込まずに飛ばす理由を返す。変換できたが破棄した項目は、メモに残す。
+// 変換できない条件があれば、インポートせずに飛ばす理由を返す。変換できたが破棄した項目は、メモに残す。
 func ruleInput(a *edcb.AutoAdd, services map[int64]bool) (*rule.Input, error) {
 	notes := []string{}
 	and := parseAndKey(a.Search.AndKey)
@@ -91,13 +91,13 @@ func ruleInput(a *edcb.AutoAdd, services map[int64]bool) (*rule.Input, error) {
 		Conditions: conditions,
 		Overrides:  new(domain.RecordingOverrides),
 		ValidFrom:  nil, ValidUntil: nil,
-		// 録画済みかのチェックは、録画履歴による重複の回避と、同じ回のまとめにする (#1498)。期間はコピーしない。
+		// 録画済みかのチェックは、録画履歴による重複の回避と、エピソードのグループ化にする (#1498)。期間はコピーしない。
 		AvoidDuplicates:     a.Search.CheckRecorded,
 		DuplicateWindowDays: nil,
 		FollowEventRelay:    false,
 		BundleSameEpisodes:  a.Search.CheckRecorded,
 		SkipEarlierEpisodes: false,
-		// 取り込んだルールや見たいリストから作るルールは、どのグループにも入れない (#1493)。
+		// インポートしたルールや見たいリストから作るルールは、どのグループにも入れない (#1493)。
 		GroupID:   nil,
 		KeepGroup: false,
 	}, nil

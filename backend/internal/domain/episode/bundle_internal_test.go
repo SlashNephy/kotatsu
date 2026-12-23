@@ -74,7 +74,7 @@ func BenchmarkResolve(b *testing.B) {
 }
 
 // manyBroadcasts は、全局に当たる広いルールに一致した 1 週間ぶんほどの候補を n 本作る。
-// 40 局が 30 分ごとに流し、半分は話数の分かる回、半分は回の分からない番組にする。
+// 40 局が 30 分ごとに流し、半分は話数の分かるエピソード、半分はエピソードの分からない番組にする。
 func manyBroadcasts(n int) []*Broadcast {
 	broadcasts := make([]*Broadcast, 0, n)
 	for i := range n {
@@ -156,8 +156,8 @@ func (r *numbers) IntN(n int) int {
 	return int(((r.state >> 33) & (1<<30 - 1)) % int64(n))
 }
 
-// randomCandidates は、同じ回の判定の分かれ道に当たるよう、少ない種類の値を組み合わせた候補を作る。
-// 番組名から読まずに回を直に作り、作品名の包含、芯、毎週同じ概要、しょぼいカレンダーの話、長さが 0 以下の放送も混ぜる。
+// randomCandidates は、同じエピソードの判定の分かれ道に当たるよう、少ない種類の値を組み合わせた候補を作る。
+// 番組名から読まずにエピソードを直に作り、作品名の包含、芯、毎週同じ概要、しょぼいカレンダーのエピソード、長さが 0 以下の放送も混ぜる。
 func randomCandidates(r *numbers) ([]*Broadcast, []*Recorded) {
 	pickString := func(values ...string) string { return values[r.IntN(len(values))] }
 	animes := []*Anime{{TID: 1, Count: 1}, {TID: 1, Count: 2}, {TID: 2, Count: 1}}

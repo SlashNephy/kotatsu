@@ -50,7 +50,7 @@ func (f *fixture) generate(t *testing.T, segmentID uuid.UUID, name string) {
 }
 
 // TestCandidates は、録画中でない、書いたもののあるセグメントを持つ録画を、新しい順に返し、
-// インデックスか代表画像がデータディレクトリにない録画を Missing に、EPGStation から取り込んだ録画を Imported にすることを確認する (#897、#2680)。
+// インデックスか代表画像がデータディレクトリにない録画を Missing に、EPGStation からインポートした録画を Imported にすることを確認する (#897、#2680)。
 func TestCandidates(t *testing.T) {
 	t.Parallel()
 

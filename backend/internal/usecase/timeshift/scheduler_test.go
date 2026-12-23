@@ -73,7 +73,7 @@ func assignedServices(t *testing.T, pool *pgxpool.Pool) []int64 {
 	return got
 }
 
-// assignedPriorities は、割り振りのあるサービスの ID から、割り振りの優先度への対応を返す。
+// assignedPriorities は、担当の行のあるサービスの ID から、担当の優先度への対応を返す。
 func assignedPriorities(t *testing.T, pool *pgxpool.Pool) map[int64]int32 {
 	t.Helper()
 
@@ -102,7 +102,7 @@ func newEnv(t *testing.T) *env {
 	return newEnvWith(t, nil)
 }
 
-// newEnvWith は、タイムシフトの割り振りの設定を opts にした env を返す。
+// newEnvWith は、タイムシフトの担当の設定を opts にした env を返す。
 func newEnvWith(t *testing.T, opts *timeshift.SchedulerOptions) *env {
 	t.Helper()
 
@@ -195,7 +195,7 @@ func TestSchedulerRunOnce(t *testing.T) {
 	// タイムシフトで録らない地上波のチャンネルが残るうちは、番組表の取得にチューナーを 1 本残す。
 	runSteps(t, e, []step{
 		{
-			name:        "チャンネルを設定すると、番組表の取得に 1 本残して、割り振りを書く",
+			name:        "チャンネルを設定すると、番組表の取得に 1 本残して、担当の行を書く",
 			prepare:     func() { e.configure(t, 0); e.configure(t, 1) },
 			wantCreated: 1, wantDeleted: 0, wantChanged: true,
 			want: []int64{grService(0)},
@@ -207,21 +207,21 @@ func TestSchedulerRunOnce(t *testing.T) {
 			want: []int64{grService(0)},
 		},
 		{
-			name:        "予約が割り振りの前に入るまでは、割り振りを消さない",
+			name:        "予約が先回りの時間に入るまでは、担当の行を消さない",
 			prepare:     func() { e.reserve(t, 2) },
 			wantCreated: 0, wantDeleted: 0, wantChanged: false,
 			want: []int64{grService(0)},
 		},
 		{
-			// 録画の割り振りを書く 2 分前に、見直しの間隔の分だけ余裕を持たせて、先に外す。
+			// 録画の担当の行を書く 2 分前に、見直しの間隔の分だけ余裕を持たせて、先に外す。
 			// 予約が 1 本を使い、残る 1 本は、録らない 2 番目のチャンネルの番組表の取得に残す。
-			name:        "予約の開始が録画の割り振りの時刻の間隔の分前に入ると、割り振りを消す",
+			name:        "予約の開始が録画の担当の行を書く時刻より見直しの間隔の分だけ前に入ると、担当の行を消す",
 			prepare:     func() { e.clk.Set(time.Date(2026, 10, 10, 13, 27, 55, 0, time.UTC)) },
 			wantCreated: 0, wantDeleted: 1, wantChanged: true,
 			want: []int64{},
 		},
 		{
-			name:        "予約の録画が始まってからも、チューナーは使われているので、外した割り振りを戻さない",
+			name:        "予約の録画が始まってからも、チューナーは使われているので、外した担当を戻さない",
 			prepare:     func() { e.clk.Set(time.Date(2026, 10, 10, 13, 35, 0, 0, time.UTC)) },
 			wantCreated: 0, wantDeleted: 0, wantChanged: false,
 			want: []int64{},
@@ -233,7 +233,7 @@ func TestSchedulerRunOnce(t *testing.T) {
 			want: []int64{grService(0)},
 		},
 		{
-			name: "チャンネルを設定から外すと割り振りを消し、空いたチューナーで残りのチャンネルを録る",
+			name: "チャンネルを設定から外すと担当の行を消し、空いたチューナーで残りのチャンネルを録る",
 			prepare: func() {
 				rows, err := e.q.DeleteTimeshiftChannel(t.Context(), grService(0))
 				require.NoError(t, err)
@@ -282,7 +282,7 @@ func TestSchedulerIgnoresConflictedReservation(t *testing.T) {
 	e := newEnv(t)
 	runSteps(t, e, []step{
 		{
-			name:        "チャンネルを設定すると、番組表の取得に 1 本残して、割り振りを書く",
+			name:        "チャンネルを設定すると、番組表の取得に 1 本残して、担当の行を書く",
 			prepare:     func() { e.configure(t, 0); e.configure(t, 1) },
 			wantCreated: 1, wantDeleted: 0, wantChanged: true,
 			want: []int64{grService(0)},
@@ -290,7 +290,7 @@ func TestSchedulerIgnoresConflictedReservation(t *testing.T) {
 		{
 			// チューナーが割り当てられなかった予約は、チューナーを使わないので、タイムシフトを外さない。
 			// 競合した予約は、チューナーサーバーで優先度により空きチューナーかタイムシフトのチューナーを取る (設計書 5.7)。
-			name: "競合した予約が割り振りの時間に入っても、割り振りを消さない",
+			name: "競合した予約が先回りの時間に入っても、担当の行を消さない",
 			prepare: func() {
 				e.reserve(t, 2)
 				tag, err := e.pool.Exec(t.Context(), "UPDATE reservations SET assigned_tuner = NULL, assignment_state = 'conflict'")
@@ -318,7 +318,7 @@ func TestSchedulerSkipsOccupiedTuners(t *testing.T) {
 	}
 	runSteps(t, e, []step{
 		{
-			name:        "1 本を番組表の取得に残して、割り振りを書く",
+			name:        "1 本を番組表の取得に残して、担当の行を書く",
 			prepare:     func() { e.configure(t, 0) },
 			wantCreated: 1, wantDeleted: 0, wantChanged: true,
 			want: []int64{grService(0)},
@@ -339,14 +339,14 @@ func TestSchedulerSkipsOccupiedTuners(t *testing.T) {
 	})
 }
 
-// TestSchedulerReplacesFinishedAssignment は、終わったことになったタイムシフトの割り振りを、ないものとして扱うことを確認する。
-// 終わった割り振りはどの mikan も取らないので、残すとそのチャンネルを録れなくなる (#1055)。
+// TestSchedulerReplacesFinishedAssignment は、終わったことになったタイムシフトの担当の行を、ないものとして扱うことを確認する。
+// 終わった担当の行はどの mikan も取らないので、残すとそのチャンネルを録れなくなる (#1055)。
 func TestSchedulerReplacesFinishedAssignment(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		// configured は、終わった割り振りのチャンネルを、タイムシフトで録るよう設定しておくかどうか。
+		// configured は、終わった担当のチャンネルを、タイムシフトで録るよう設定しておくかどうか。
 		configured  bool
 		wantCreated int
 		wantDeleted int
@@ -417,7 +417,7 @@ func unknownCapture() *fakeCapture {
 	return &fakeCapture{known: false, from: time.Time{}, to: time.Time{}, bonDrivers: map[string]tunerserver.EPGCaptureBonDriver{}, err: nil}
 }
 
-// edcbOptions は、EDCB のときのタイムシフトの割り振りの設定 (#1856)。
+// edcbOptions は、EDCB のときのタイムシフトの担当の設定 (#1856)。
 func edcbOptions(capture tunerserver.EPGCaptureReporter) *timeshift.SchedulerOptions {
 	return &timeshift.SchedulerOptions{Interval: 0, Lead: 0, PollOnly: false, PollInterval: 0, ShareByService: true, EPGCapture: capture}
 }

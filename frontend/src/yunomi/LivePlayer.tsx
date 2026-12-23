@@ -572,7 +572,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       ? null
       : (programs.find((candidate) => Date.parse(candidate.startAt) >= Date.parse(program.endAt)) ??
         null);
-  // 放送中の番組がなければ、EPG が変わったときにも読み直す。イベントリレーの引き継ぎ先の番組は、移った時点で初めて EPG に出ることがあり、
+  // 放送中の番組がなければ、EPG が変わったときにも読み直す。リレー先の番組は、移った時点で初めて EPG に出ることがあり、
   // 切り替えた直後に読んだ番組には、まだないからである (#2791)。
   // 放送中の番組がなくなったときも、すぐに読み直す。ほかの画面が読み直した番組で、放送中の番組の終了時刻が縮むことがある。その変化は
   // EPG の変化より後に届くので、EPG の変化のときにはまだ番組があり、読み直さずに 1 分待っていた (#2813)。
@@ -597,7 +597,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   );
   // mini は、小さなプレイヤー (#1602) で見ているか。
   const mini = useWatchMini();
-  // 見ている番組がイベントリレーで別のサービスへ引き継がれたら、引き継ぎ先へ切り替える (#2791)。
+  // 見ている番組がイベントリレーで別のサービスに移ったら、リレー先へ切り替える (#2791)。
   // バッファを再生している間は、再生している位置の放送時刻で、番組が終わったかを決める。
   const relay = useEventRelay({
     serviceId,
@@ -606,7 +606,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       data.node?.__typename === 'Service' ? (data.node.timeshiftBuffer?.from ?? null) : null,
     refreshAt: range.now,
     behind: timeshift.behind,
-    // 並べた画面の枚は、引き継ぎ先へ自動では移らない。移ると、並べた画面を離れるからである。
+    // 並べた画面の枚は、リレー先へ自動では移らない。移ると、並べた画面を離れるからである。
     mini: mini || tile !== null,
     clock: () => (timeshift.behind ? timeshift.clockAt(timeshift.currentPosition()) : Date.now()),
   });

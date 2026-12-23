@@ -381,7 +381,7 @@ function Settings() {
   );
 }
 
-// reservationKinds は、予約にまつわる通知の種類。手動の予約は予約したユーザーに、ルール予約はルールを作ったユーザーに届き、
+// reservationKinds は、予約にまつわる通知の種類。手動予約は予約したユーザーに、ルール予約はルールを作ったユーザーに届き、
 // ルール予約の分を受け取るかどうかを切り替えられる (設計書 6.2)。
 const reservationKinds = new Set<string>([
   'RECORDING_STARTED',

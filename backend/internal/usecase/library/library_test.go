@@ -101,7 +101,7 @@ func (f *fixture) recording(t *testing.T, state string, protected bool) uuid.UUI
 	index := kago.IndexLocation(f.segmentID)
 	require.NoError(t, os.Mkdir(filepath.Join(f.dataRoot, f.segmentID.String()), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(f.dataRoot, index.Path), []byte("index"), 0o600))
-	// EPGStation から取り込んだ録画には、エンコード済みの MP4 のような、その他のファイルもある。
+	// EPGStation からインポートした録画には、エンコード済みの MP4 のような、その他のファイルもある。
 	require.NoError(t, os.WriteFile(filepath.Join(f.dir, name+".mp4"), []byte("mp4"), 0o600))
 	for _, file := range []struct {
 		id               uuid.UUID
@@ -142,7 +142,7 @@ func (f *fixture) count(t *testing.T, query string) int {
 	return n
 }
 
-// TestDelete は、録画を消すと、録画ファイルと生成物が消え、録画履歴は残り、監査ログに残ることを確認する (設計書 4.4、9.7)。
+// TestDelete は、録画を消すと、録画ファイルと生成ファイルが消え、録画履歴は残り、監査ログに残ることを確認する (設計書 4.4、9.7)。
 // 保護した録画と、録画中の録画は消さない。
 func TestDelete(t *testing.T) {
 	t.Parallel()
@@ -197,8 +197,8 @@ func TestDelete(t *testing.T) {
 	}
 }
 
-// TestDeleteKeepsExternalFiles は、プールにあった TS を取り込んだファイル (external) は、録画を消しても残し、
-// 生成物と、Kotatsu が作ったほかのファイルは消すことを確認する (#1734)。
+// TestDeleteKeepsExternalFiles は、プールにあった TS をインポートしたファイル (external) は、録画を消しても残し、
+// 生成ファイルと、Kotatsu が作ったほかのファイルは消すことを確認する (#1734)。
 func TestDeleteKeepsExternalFiles(t *testing.T) {
 	t.Parallel()
 

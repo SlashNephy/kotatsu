@@ -34,7 +34,7 @@ CREATE TABLE instances (
   -- このインスタンスのバイナリが知っている、最新のマイグレーションのバージョン (#2195)。DB のスキーマで動かしてよい mikan が
   -- ほかにいるかを確認するのに使う。これを書く前のバイナリは NULL にする。
   schema_version bigint,
-  -- 録画できずに割り振りを手放した mikan が、割り振りを取らずにいる期限 (#2200)。ほかの mikan が、割り振りを任せる先に数えないのに使う。
+  -- 録画できずに担当を手放した mikan が、担当を取らずにいる期限 (#2200)。ほかの mikan が、担当を任せる先に数えないのに使う。
   acquire_paused_until timestamptz,
   PRIMARY KEY (id, role)
 );
@@ -394,7 +394,7 @@ CREATE TABLE system_settings (
   drama_linking_enabled boolean NOT NULL DEFAULT false,
   -- 管理者がオプトインした実況のコメントのソース (#1405、設計書 7.4)。外部へ問い合わせるので、既定では空にする (設計書 0.3)。
   comment_sources text[] NOT NULL DEFAULT '{}',
-  -- ルールを作るときの既定値 (重複の回避と期間、イベントリレーへの追従、同じ回をまとめるか。#470、#1498)。変えた項目だけを持ち、Go の既定値に重ねる。
+  -- ルールを作るときの既定値 (重複の回避と期間、イベントリレーへの追従、同じエピソードをまとめるか。#470、#1498)。変えた項目だけを持ち、Go の既定値に重ねる。
   rule_defaults jsonb NOT NULL DEFAULT '{}',
   -- 字幕の外字 (DRCS) を文字に置き換えるテーブル (#825)。{"外字の画像の MD5 (小文字の 16 進)": "文字"} の形。
   drcs_replacements jsonb NOT NULL DEFAULT '{}',
@@ -402,7 +402,7 @@ CREATE TABLE system_settings (
   timeshift_while_watching boolean NOT NULL DEFAULT false,
   -- 視聴している間だけ録るサービスの保持時間 (秒)。範囲は timeshift_channels の保持時間と同じ。
   timeshift_while_watching_retention_seconds integer NOT NULL DEFAULT 3600 CHECK (timeshift_while_watching_retention_seconds BETWEEN 600 AND 86400),
-  -- 重複の回避で「録画済み」とみなす、判定に数えるドロップ (映像と音声の PID のもの) の数の上限 (設計書 4.4、付録 A)。
+  -- 重複の回避で「録画済み」とみなす、判定対象のドロップ (映像と音声の PID のもの) の数の上限 (設計書 4.4、付録 A)。
   -- 0 なら、映像か音声に 1 件でもドロップのある録画は録画済みとみなさず、再放送で録り直す。
   history_max_drops integer NOT NULL DEFAULT 0 CHECK (history_max_drops BETWEEN 0 AND 1000),
   -- 監査ログの保持期間 (日。設計書 8.5)。これを過ぎた記録は、nekonote が 1 日ごとに消す (#1869 で設定ファイルから移した)。
@@ -444,7 +444,7 @@ CREATE TABLE notification_events (
   payload jsonb NOT NULL,
   -- ユーザーごとの通知に配信した日時。まだ配信していなければ NULL。
   dispatched_at timestamptz,
-  -- 受け取るユーザー。NULL なら、有効なユーザー全員に届ける。手動の予約の録画は、予約したユーザーだけに届ける (設計書 6.2)。
+  -- 受け取るユーザー。NULL なら、有効なユーザー全員に届ける。手動予約の録画は、予約したユーザーだけに届ける (設計書 6.2)。
   audience uuid[],
   -- ルール予約の録画の通知かどうか。ルール予約の録画の通知を受け取らない設定のユーザーには届けない。
   by_rule boolean NOT NULL DEFAULT false
@@ -713,10 +713,10 @@ CREATE TABLE programs (
   -- 映像の解像度 (2160p、4320p など、Mirakurun の video.resolution)。上流が返さなければ NULL。BS4K と 8K を見分けるのに使う (#806)。
   video_resolution text,
   -- シリーズの記述子の話数 (Mirakurun の series.episode) と、再放送かどうか (series.repeat が 0 でない) (#1311)。
-  -- 番組名から話数を読めないときに、アニメの話を結びつけるのに使う。記述子がないか、話数が 0 なら NULL。
+  -- 番組名から話数を読めないときに、アニメのエピソードを結びつけるのに使う。記述子がないか、話数が 0 なら NULL。
   series_episode integer,
   series_repeat boolean,
-  -- 回の読み方 (設計書 4.4、episode.Parse) で番組名から読んだシリーズ名と、番組名、概要、記述子から読んだ話数 (#1564)。
+  -- エピソードの読み方 (設計書 4.4、episode.Parse) で番組名から読んだシリーズ名と、番組名、概要、記述子から読んだ話数 (#1564)。
   -- 録画の詳細に、続きの放送を出すときに引く。シリーズ名を読めない番組は空、話数を読めない番組は NULL。
   -- Go で読むので SQL では埋めない。このカラムを足す前に書いた番組 (NULL) は、全量の照合が埋める。
   series text,
@@ -817,7 +817,7 @@ CREATE TABLE reservations (
   extended jsonb NOT NULL,
   genres jsonb NOT NULL,
   enabled boolean NOT NULL DEFAULT true,
-  -- イベントリレーで引き継がれた番組を、引き継ぎ先でも自動で予約するかどうか (設計書 4.6)。
+  -- イベントリレーがあるときに、リレー先の番組も自動で予約するかどうか (設計書 4.6)。
   follow_event_relay boolean NOT NULL DEFAULT true,
   -- 録画設定の上書き (設計書 4.7)。指定のない項目は全体の既定値を使う。
   settings jsonb NOT NULL,
@@ -836,23 +836,23 @@ CREATE TABLE reservations (
   -- チューナーを取り合っている相手の予約 (#1502、設計書 4.5)。競合か一部のみの予約にだけ入り、録画する予定の始まりの早い順に並べる。
   -- 相手の予約が消えても、次に割り当てを計算し直すまで残るので、参照の制約は付けない。
   assignment_peers uuid[] NOT NULL DEFAULT '{}',
-  -- イベントリレーで引き継いだ予約の、引き継ぎ元の予約 (設計書 4.6)。
+  -- リレー予約の、リレー元の予約 (設計書 4.6)。
   relayed_from uuid REFERENCES reservations (id) ON DELETE SET NULL,
   -- 予約を Kotatsu が無効にした理由 (#1500)。人が無効にした予約 (#1504) と見分けるのに使う。人が無効にした予約と、有効な予約は NULL。
   -- 有効に戻すときに消す。このカラムを知らない古いバイナリが有効に戻すと残るので、理由は無効な予約でだけ読み、enabled との CHECK は付けない。
-  -- recorded_episode は、ルール予約の録画の録り始めに、EIT[p/f] で同じ回を録画済みと分かったので、録画をやめたこと。
+  -- recorded_episode は、ルール予約の録画の録り始めに、EIT[p/f] で同じエピソードを録画済みと分かったので、録画をやめたこと。
   disabled_reason text CHECK (disabled_reason IN ('recorded_episode')),
-  -- disabled_reason が recorded_episode のとき、先に録った同じ回の録画のサービス。画面に局名を出すのに使う。分からなければ NULL。
+  -- disabled_reason が recorded_episode のとき、先に録った同じエピソードの録画のサービス。画面に局名を出すのに使う。分からなければ NULL。
   -- 録画履歴のサービスは消えていることがあるので、参照の制約は付けない。
   disabled_service_id bigint,
-  -- 録り始めに同じ回かを確認し直すのを、やめるかどうか (#1500)。同じ回と分かって無効にした予約を、人が有効に戻したら立てる。
-  -- 立てないと、録り始めにまた同じ回と分かって、録画をやめてしまう。
+  -- 録り始めに同じエピソードかを確認し直すのを、やめるかどうか (#1500)。同じエピソードと分かって無効にした予約を、人が有効に戻したら立てる。
+  -- 立てないと、録り始めにまた同じエピソードと分かって、録画をやめてしまう。
   episode_recheck_waived boolean NOT NULL DEFAULT false,
   CONSTRAINT reservations_event_check CHECK ((kind = 'time') = (event_id IS NULL)),
   CONSTRAINT reservations_time_check CHECK (start_at < end_at)
 );
 
--- 録画の mikan への割り振り (設計書 1.5)。neko が録画開始の少し前に書き、mikan が行をロックして取り、リースを延長しながら録画する。
+-- 録画の担当 (設計書 1.5)。neko が録画開始の少し前に行を書き、mikan が行をロックして取り、リースを延長しながら録画する。
 CREATE TABLE recording_assignments (
   id uuid PRIMARY KEY,
   reservation_id uuid NOT NULL UNIQUE REFERENCES reservations (id) ON DELETE CASCADE,
@@ -860,7 +860,7 @@ CREATE TABLE recording_assignments (
   priority integer NOT NULL,
   -- 状態は、mikan を待つ (waiting)、録画中 (recording)、引き継ぎ待ち (handover)、終わった (finished) のどれか。
   state text NOT NULL CHECK (state IN ('waiting', 'recording', 'handover', 'finished')),
-  -- mikan が取るたびに上げる世代番号。古い mikan は、リースの延長に失敗した時点で書き込みをやめる。
+  -- mikan が取るたびに上げる世代番号。古い mikan は、リースを延長できないだけでは書き込みをやめず、延長で世代番号が進んでいた (ほかの mikan が取った) と分かったらやめる (設計書 1.5)。
   generation bigint NOT NULL,
   -- 担当の mikan のインスタンスと、リースの期限。誰も取っていなければ NULL。
   holder uuid,
@@ -876,7 +876,7 @@ CREATE TABLE recording_assignments (
 -- 放送が終わって録画も終わった予約は、neko の追従 (設計書 4.6) が猶予の後に消し、EID の再利用で新しい番組を予約できなくならないようにする (#510)。
 CREATE UNIQUE INDEX reservations_program_idx ON reservations (service_id, event_id) WHERE event_id IS NOT NULL;
 CREATE INDEX reservations_start_at_idx ON reservations (start_at);
--- 引き継ぎ元の予約を消すときに、引き継いだ予約を探すのに使う。
+-- リレー元の予約を消すときに、リレー予約を探すのに使う。
 CREATE INDEX reservations_relayed_from_idx ON reservations (relayed_from) WHERE relayed_from IS NOT NULL;
 
 -- チューナーの構成 (設計書 3.6)。neko が、チューナーサーバーから定期的に、またイベントで取得して更新する。
@@ -950,11 +950,11 @@ CREATE TABLE rules (
   -- 重複の回避 (設計書 4.4)。同じ番組名を duplicate_window_days 日以内に録画済みなら予約しない。日数が NULL なら期間を区切らない。
   avoid_duplicates boolean NOT NULL,
   duplicate_window_days integer,
-  -- ルール予約で、イベントリレーの引き継ぎ先も予約するかどうか (設計書 4.6)。
+  -- ルール予約で、リレー先の番組も予約するかどうか (設計書 4.6)。
   follow_event_relay boolean NOT NULL,
-  -- 局をまたいで同じ回をまとめ、最初の放送だけを予約するかどうか (設計書 4.4、#1498)。このカラムを足す前からあるルールは false。
+  -- 局をまたいで同じエピソードをまとめ、最初の放送だけを予約するかどうか (設計書 4.4、#1498)。このカラムを足す前からあるルールは false。
   bundle_same_episodes boolean NOT NULL DEFAULT false,
-  -- 追っているシリーズの前の回 (録った回や予約した回より話数の小さい回) を予約しないかどうか (設計書 4.4、#1499)。
+  -- 追っているシリーズの前のエピソード (録画済みや予約済みのエピソードより話数の小さいもの) を予約しないかどうか (設計書 4.4、#1499)。
   -- 番組名を変えずに 1 話から数え直すシリーズを黙って飛ばさないよう、既定は false。このカラムを足す前からあるルールも false。
   skip_earlier_episodes boolean NOT NULL DEFAULT false,
   -- ルールが入るグループ (#1493)。グループを消すと NULL (一覧の「その他」) に戻る。
@@ -1010,7 +1010,7 @@ CREATE INDEX pinned_services_service_id_idx ON pinned_services (service_id);
 -- 録画 (設計書 5.5、8.2)。1 つの予約の録画は、引き継ぎや再接続でファイルが分かれても、1 つの録画にまとめる。
 CREATE TABLE recordings (
   id uuid PRIMARY KEY,
-  -- EPGStation 互換の API (#431、設計書 9.8) で使う整数の ID。EPGStation から取り込んだ録画は、取り込み元の ID を引き継ぐ。
+  -- EPGStation 互換の API (#431、設計書 9.8) で使う整数の ID。EPGStation からインポートした録画は、インポート元の ID を引き継ぐ。
   api_id bigint NOT NULL GENERATED BY DEFAULT AS IDENTITY UNIQUE,
   -- 録画した予約。予約を消しても録画は残すので、NULL にする。
   reservation_id uuid UNIQUE REFERENCES reservations (id) ON DELETE SET NULL,
@@ -1020,7 +1020,7 @@ CREATE TABLE recordings (
   -- 番組情報。録画を始めたときの予約からコピーし、放送後に確定したものに置き換える。
   name text NOT NULL,
   -- 録画を始めたときの予約の reserved_name (#2908)。録り終えたときの name と違えば、本来の番組が録画されなかったとみなす。
-  -- 時刻予約の録画、取り込んだ録画、足す前の録画は NULL。
+  -- 時刻予約の録画、インポートした録画、足す前の録画は NULL。
   reserved_name text,
   description text NOT NULL,
   -- 番組の詳細 (見出しから本文への対応の JSON)。番組情報と同じく、予約からコピーし、確定したものに置き換える (#1646)。
@@ -1032,7 +1032,7 @@ CREATE TABLE recordings (
   description_normalized text,
   start_at timestamptz NOT NULL,
   end_at timestamptz NOT NULL,
-  -- 状態は、録画中 (recording)、完了 (completed)、エラーあり完了 (completed_with_errors)、一部のみ (partial)、中止 (stopped)、失敗 (failed) のどれか。
+  -- 状態は、録画中 (recording)、完了 (completed)、ドロップあり (completed_with_errors)、途切れあり (partial)、中止 (stopped)、失敗 (failed) のどれか。
   state text NOT NULL CHECK (state IN ('recording', 'completed', 'completed_with_errors', 'partial', 'stopped', 'failed')),
   -- 失敗の理由 (設計書 5.5)。失敗していなければ NULL。
   failure_reason text CHECK (failure_reason IN (
@@ -1048,7 +1048,7 @@ CREATE TABLE recordings (
   drops bigint NOT NULL DEFAULT 0,
   errors bigint NOT NULL DEFAULT 0,
   scrambled bigint NOT NULL DEFAULT 0,
-  -- 録画の状態と重複の回避の判定に数えるドロップ (設計書 5.3、5.5)。映像と音声の PID のドロップだけを数える。
+  -- 判定対象のドロップ (設計書 5.3、5.5)。録画の状態と重複の回避の判定に使う。映像と音声の PID のドロップだけを数える。
   judged_drops bigint NOT NULL DEFAULT 0,
   -- ES の PID だけで出した、スクランブルされていたパケットの割合 (設計書 5.3、5.5、#1517)。録画を終えたときと、解析し直したときに書く。
   -- ES のパケットが少なくて判定しなかった録画と、判定する前の録画は NULL。
@@ -1125,13 +1125,13 @@ CREATE TABLE live_scramble_verdicts (
   decided_at timestamptz NOT NULL
 );
 
--- 録画のファイル (設計書 5.2、5.6、8.2)。セグメントは、ストリームを開き直すたびに作る。
--- インデックス、代表画像、プレビュー画像のような生成物は記録しない。データディレクトリの、セグメントのファイルの ID のディレクトリに置く。
+-- 録画ファイル (設計書 5.2、5.6、8.2)。セグメントは、ストリームを開き直すたびに作る。
+-- インデックス、代表画像、プレビュー画像のような生成ファイルは記録しない。データディレクトリの、セグメントのファイルの ID のディレクトリに置く。
 CREATE TABLE recording_files (
   id uuid PRIMARY KEY,
   recording_id uuid NOT NULL REFERENCES recordings (id) ON DELETE CASCADE,
   -- 種類は、TS のセグメント (segment) か、その他のファイル (other)。
-  -- その他のファイルは、EPGStation から取り込んだ、エンコード済みの MP4 のような TS 以外のファイル (設計書 6.3) と、
+  -- その他のファイルは、EPGStation からインポートした、エンコード済みの MP4 のような TS 以外のファイル (設計書 6.3) と、
   -- 録画を終えた後に Kotatsu が変換した MP4 (#1253)。
   kind text NOT NULL CHECK (kind IN ('segment', 'other')),
   -- 保存先プールの ID と、プール内の相対パス (設計書 5.6)。
@@ -1154,10 +1154,10 @@ CREATE TABLE recording_files (
   tuner_name text,
   -- Kotatsu が録画を変換した MP4 (#1253) のフレームレート (#1509)。インターレースをフィールドごとに 1 フレームにしたら 60、
   -- フレームごとに解除したら 30。プログレッシブの映像は、元のフレームレートを丸めた値。変換を終えたときに書く。
-  -- セグメントと、EPGStation から取り込んだファイルと、これを足す前に変換した MP4 は NULL。
+  -- セグメントと、EPGStation からインポートしたファイルと、これを足す前に変換した MP4 は NULL。
   transcode_frame_rate integer,
-  -- Kotatsu が書いていない、プールにあった TS を取り込んだファイルかどうか (kotatsu import files、#1734)。
-  -- 録画を消しても、ファイルは消さずに残し (生成物は消す)、容量の管理で消す対象にも、ファイル名の付け直しの対象にもしない。
+  -- Kotatsu が書いていない、プールにあった TS をインポートしたファイルかどうか (kotatsu import files、#1734)。
+  -- 録画を消しても、ファイルは消さずに残し (生成ファイルは消す)、容量の管理で消す対象にも、ファイル名の付け直しの対象にもしない。
   external boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL,
   UNIQUE (pool_id, path)
@@ -1392,29 +1392,29 @@ CREATE TABLE recording_history (
   title_key text NOT NULL,
   -- 画面に出す、元の番組名。
   name text NOT NULL,
-  -- 局をまたいで同じ回をまとめる (#1498) ときに、回を読むのに使う、録画の概要と、番組のシリーズの記述子の話数。
-  -- カラムを足す前の履歴と、ほかの録画ソフトから引き継いだ履歴は、概要が空で、話数が NULL。
+  -- 局をまたいで同じエピソードをまとめる (#1498) ときに、エピソードを読み取るのに使う、録画の概要と、番組のシリーズの記述子の話数。
+  -- カラムを足す前の履歴と、ほかの録画ソフトからインポートした履歴は、概要が空で、話数が NULL。
   description text NOT NULL DEFAULT '',
   series_episode integer,
-  -- 録画が 1 つの話に結びついたときの、しょぼいカレンダーの TID と話数 (設計書 3.8)。なければ NULL。
+  -- 録画が 1 つのエピソードに結びついたときの、しょぼいカレンダーの TID と話数 (設計書 3.8)。なければ NULL。
   syobocal_tid integer,
   anime_count double precision,
-  -- 録画が TMDB の話に結びついたときの、作品の ID とシーズンと話の番号 (設計書 3.9)。なければ NULL。
-  -- ドラマの続きの放送 (#1564) で、録った話を外すのに使う。録画を消すと録画の結びつきも消えるので、履歴にコピーして残す。
+  -- 録画が TMDB のエピソードに結びついたときの、作品の ID とシーズンとエピソードの番号 (設計書 3.9)。なければ NULL。
+  -- ドラマの続きの放送 (#1564) で、録画済みのエピソードを外すのに使う。録画を消すと録画の結びつきも消えるので、履歴にコピーして残す。
   tmdb_series_id integer,
   tmdb_season_number integer,
   tmdb_episode_number integer,
-  -- ほかの録画ソフトから引き継いだ履歴かどうか。引き継いだ履歴は、録った回を見る期間で切らない (#1498)。
+  -- ほかの録画ソフトからインポートした履歴かどうか。インポートした履歴は、録画済みのエピソードを見る期間で切らない (#1498)。
   imported boolean NOT NULL DEFAULT false,
   -- 番組名から読んだシリーズ名 (作品名と編と期。半角に寄せ、小文字にし、空白を除いたもの。設計書 4.4)。
-  -- 前の回を録らない (#1499) ときに、候補の放送のシリーズ名で履歴を検索するのに使う。回の読み方は Go で書くので、Go で書き込む。
+  -- 前のエピソードを録らない (#1499) ときに、候補の放送のシリーズ名で履歴を検索するのに使う。エピソードの読み方は Go で書くので、Go で書き込む。
   -- カラムを足す前の履歴と、カラムを知らない古いバイナリが書いた履歴は NULL で、kotatsu migrate が埋める。
   series text,
   start_at timestamptz NOT NULL,
   end_at timestamptz NOT NULL,
   created_at timestamptz NOT NULL,
   -- 記録した Kotatsu の録画 (#1517)。解析し直して、スクランブルの警告が変わったときに、履歴を合わせて直すのに使う。
-  -- 録画を消しても履歴は残すので、NULL にする。EPGStation から取り込んだ履歴と、これを足す前に記録した履歴も NULL。
+  -- 録画を消しても履歴は残すので、NULL にする。EPGStation からインポートした履歴と、これを足す前に記録した履歴も NULL。
   recording_id uuid REFERENCES recordings (id) ON DELETE SET NULL
 );
 
@@ -1425,10 +1425,10 @@ CREATE INDEX recording_history_recording_id_idx ON recording_history (recording_
 -- EPGStation では、このインデックスがないために照合が全件を走査し、利用者が手でインデックスを足していた。
 CREATE INDEX recording_history_title_key_service_id_end_at_idx ON recording_history (title_key, service_id, end_at);
 
--- 前の回を録らない (#1499) 照合で、候補の放送のシリーズ名で履歴を検索する。期間で切らないので、インデックスがなければ全件を読む。
+-- 前のエピソードを録らない (#1499) 照合で、候補の放送のシリーズ名で履歴を検索する。期間で切らないので、インデックスがなければ全件を読む。
 CREATE INDEX recording_history_series_idx ON recording_history (series);
 
--- ドラマの続きの放送 (#1564) で、録った話を TMDB の作品で検索する。
+-- ドラマの続きの放送 (#1564) で、録画済みのエピソードを TMDB の作品で検索する。
 CREATE INDEX recording_history_tmdb_series_id_idx ON recording_history (tmdb_series_id) WHERE (tmdb_series_id IS NOT NULL);
 
 -- 番組表ビュー (設計書 10.3)。番組表に適用する条件を、ユーザーごとに名前を付けて保存する。
@@ -1447,8 +1447,8 @@ CREATE TABLE guide_views (
 CREATE UNIQUE INDEX guide_views_user_id_name_idx ON guide_views (user_id, name);
 
 -- 視聴ルール (設計書 4.8)。条件に一致する番組に、ルールの持ち主の視聴予約を自動で付ける。
--- 録画のルール (rules) は家族で共有するが、視聴ルールはユーザーごとの個人のものなので、分けて持つ。
--- 条件は、録画のルールと同じ形 (型付きの JSONB) で持ち、同じ照合関数で照合する。
+-- 録画ルール (rules) は家族で共有するが、視聴ルールはユーザーごとの個人のものなので、分けて持つ。
+-- 条件は、録画ルールと同じ形 (型付きの JSONB) で持ち、同じ照合関数で照合する。
 CREATE TABLE watch_rules (
   id uuid PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -1463,7 +1463,7 @@ CREATE TABLE watch_rules (
 CREATE INDEX watch_rules_user_id_created_at_idx ON watch_rules (user_id, created_at, id);
 
 -- 視聴予約 (設計書 4.8)。録画はせず、放送の少し前に、予約したユーザーだけに通知する。
--- 録画の予約と違ってチューナーを使わない個人のものなので、reservations とは分ける。
+-- 録画予約と違ってチューナーを使わない個人のものなので、reservations とは分ける。
 -- 番組は (サービス, eventId) で持ち、放送時間が変わっても通知の時刻が付いていく。番組が EPG から消えたら消す。
 CREATE TABLE watch_reservations (
   user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -1537,17 +1537,17 @@ CREATE INDEX captures_user_id_created_at_idx ON captures (user_id, created_at DE
 -- 録画を消したときに、録画の参照を NULL にするのに使う。
 CREATE INDEX captures_recording_id_idx ON captures (recording_id);
 
--- ほかの録画ソフトから取り込んだデータの、取り込み元の ID と、取り込んで作った行の対応 (設計書 6.3)。
--- 取り込みを何度実行しても、同じデータを二重に取り込まないために使う。
--- 取り込んだ後に Kotatsu で消した行も、取り込み直さないよう、対応は残す。そのため target_id には外部キーを付けない。
+-- ほかの録画ソフトからインポートしたデータの、インポート元の ID と、インポートで作った行の対応 (設計書 6.3)。
+-- インポートを何度実行しても、同じデータを二重にインポートしないために使う。
+-- インポートした後に Kotatsu で消した行も、インポートし直さないよう、対応は残す。そのため target_id には外部キーを付けない。
 CREATE TABLE import_sources (
-  -- 取り込み元。epgstation、edcb、files (プールにある TS) のどれか。
+  -- インポート元。epgstation、edcb、files (プールにある TS) のどれか。
   source text NOT NULL,
-  -- 取り込み元のデータの種類 (rule、reserve、recorded、recorded_history)。
+  -- インポート元のデータの種類 (rule、reserve、recorded、recorded_history)。
   kind text NOT NULL,
-  -- 取り込み元での ID。
+  -- インポート元での ID。
   source_id bigint NOT NULL,
-  -- 取り込んで作った行の ID。種類によって、ルール、予約、録画、録画履歴のどれかを指す。
+  -- インポートで作った行の ID。種類によって、ルール、予約、録画、録画履歴のどれかを指す。
   target_id uuid NOT NULL,
   created_at timestamptz NOT NULL,
   PRIMARY KEY (source, kind, source_id)
@@ -1581,7 +1581,7 @@ CREATE TABLE timeshift_viewers (
   PRIMARY KEY (service_id, holder)
 );
 
--- タイムシフトの mikan への割り振り (設計書 5.7)。recording_assignments と同じ仕組みで、neko がチューナーの空きを見て書き、mikan が行をロックして取り、リースを延長しながら録る。
+-- タイムシフトの担当 (設計書 5.7)。recording_assignments と同じ仕組みで、neko がチューナーの空きを見て行を書き、mikan が行をロックして取り、リースを延長しながら録る。
 -- 録画と違って終わりがないので、行は予約ではなくサービスに紐づく。録るのをやめるときは、neko が行を消す。
 CREATE TABLE timeshift_assignments (
   id uuid PRIMARY KEY,
@@ -1590,7 +1590,7 @@ CREATE TABLE timeshift_assignments (
   priority integer NOT NULL,
   -- 状態は、mikan を待つ (waiting)、録っている (recording)、引き継ぎ待ち (handover)、終わった (finished) のどれか。
   state text NOT NULL CHECK (state IN ('waiting', 'recording', 'handover', 'finished')),
-  -- mikan が取るたびに上げる世代番号。古い mikan は、リースの延長に失敗した時点で書き込みをやめる。
+  -- mikan が取るたびに上げる世代番号。古い mikan は、リースを延長できないだけでは書き込みをやめず、延長で世代番号が進んでいた (ほかの mikan が取った) と分かったらやめる (設計書 1.5)。
   generation bigint NOT NULL,
   -- 担当の mikan のインスタンスと、リースの期限。誰も取っていなければ NULL。
   holder uuid,
@@ -1781,7 +1781,7 @@ CREATE TABLE syobocal_lookups (
   PRIMARY KEY (channel_id, day_start)
 );
 
--- 番組を照合した記録 (設計書 3.8)。どの話にも結びつかなかった番組も、照合したことを残す。
+-- 番組を照合した記録 (設計書 3.8)。どのエピソードにも結びつかなかった番組も、照合したことを残す。
 -- programs の主キーの EID は使い回され、番組はアーカイブへも移るので、programs とは別に、サービスと開始時刻で持つ。
 -- アーカイブへ移す処理には手を入れずに、過去の番組の結びつきも残る。
 CREATE TABLE program_anime_matches (
@@ -1796,7 +1796,7 @@ CREATE TABLE program_anime_matches (
 );
 CREATE INDEX program_anime_matches_service_id_event_id_idx ON program_anime_matches (service_id, event_id);
 
--- 番組に結びついた話 (設計書 3.8)。2 話連続の放送のように、1 つの番組が複数の話に結びつくので、番組と話は 1 対多にする。
+-- 番組に結びついたエピソード (設計書 3.8)。2 話連続の放送のように、1 つの番組が複数のエピソードに結びつくので、番組とエピソードは 1 対多にする。
 -- Annict や AniList の作品 ID は持たず、TID から作品 ID の対応 (anime_works) を検索する。arm が後から直っても、過去の番組まで直る。
 CREATE TABLE program_anime_episodes (
   service_id bigint NOT NULL,
@@ -1830,13 +1830,13 @@ CREATE TABLE anime_match_cursor (
 );
 
 -- 録画にコピーした、番組の結びつき (設計書 3.8)。解像度と同じく (設計書 3.3)、録画を始めたときの番組の結びつきをコピーする。
--- EPGStation から取り込んだ録画は、nekonote のジョブが、サービスと開始時刻から照合して書く。行があれば、照合したかコピーしたことを表す。
+-- EPGStation からインポートした録画は、nekonote のジョブが、サービスと開始時刻から照合して書く。行があれば、照合したかコピーしたことを表す。
 CREATE TABLE recording_anime_matches (
   recording_id uuid PRIMARY KEY REFERENCES recordings (id) ON DELETE CASCADE,
   matched_at timestamptz NOT NULL
 );
 
--- 録画に結びついた話 (設計書 3.8)。カラムは program_anime_episodes と同じ。
+-- 録画に結びついたエピソード (設計書 3.8)。カラムは program_anime_episodes と同じ。
 CREATE TABLE recording_anime_episodes (
   recording_id uuid NOT NULL REFERENCES recording_anime_matches (recording_id) ON DELETE CASCADE,
   position smallint NOT NULL,
@@ -1866,7 +1866,7 @@ CREATE TABLE library_anime_matches (
   PRIMARY KEY (service_id, start_at)
 );
 
--- ライブラリのファイルの放送に結びついた話 (#2930)。カラムは program_anime_episodes と同じ。
+-- ライブラリのファイルの放送に結びついたエピソード (#2930)。カラムは program_anime_episodes と同じ。
 CREATE TABLE library_anime_episodes (
   service_id bigint NOT NULL,
   start_at timestamptz NOT NULL,
@@ -1990,12 +1990,12 @@ CREATE TABLE anime_watch_progress (
 );
 CREATE INDEX anime_watch_progress_updated_at_idx ON anime_watch_progress (updated_at);
 
--- 記録先に送る、1 話ごとの記録 (#927)。同じユーザー、番組、話、記録先の組は 1 回だけ記録する。
+-- 記録先に送る、1 話ごとの記録 (#927)。同じユーザー、番組、エピソード、記録先の組は 1 回だけ記録する。
 -- 送れたら recorded にし、見直しても送り直さない。送れなければ、River の再試行で送り直し、諦めたら failed にする。
 CREATE TABLE anime_records (
   id uuid PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-  -- 見た番組。番組によらず、視聴管理の画面から手で記録した話 (#1232) では、service_id を 0 に、start_at を記録を頼んだ日時にする。
+  -- 見た番組。番組によらず、視聴管理の画面から手で記録したエピソード (#1232) では、service_id を 0 に、start_at を記録を頼んだ日時にする。
   service_id bigint NOT NULL,
   start_at timestamptz NOT NULL,
   destination text NOT NULL CHECK (destination IN ('annict', 'anilist')),
@@ -2038,13 +2038,13 @@ CREATE TABLE anime_wishlist_entries (
   status text NOT NULL CHECK (status IN ('wanna_watch', 'watching')),
   -- 記録先の作品名。候補の見出しと、作るルールの名前に使う。
   title text NOT NULL,
-  -- 次に見る話 (#1230)。Annict の nextEpisode から取り込む。AniList は話を持たないので、どれも NULL。
+  -- 次に見るエピソード (#1230)。Annict の nextEpisode から取り込む。AniList はエピソードを持たないので、どれも NULL。
   -- next_episode_id は、Annict のエピソードのグローバル ID (createRecord に渡すもの)。
   next_episode_id text,
   next_episode_number integer,
   next_episode_number_text text,
   next_episode_title text,
-  -- 見終えた話数 (#1230)。AniList は progress を、Annict は次に見る話の話数の 1 つ前を持つ。分からなければ NULL。
+  -- 見終えた話数 (#1230)。AniList は progress を、Annict は次に見るエピソードの話数の 1 つ前を持つ。分からなければ NULL。
   -- 取り込みの間に kotatsu が記録を送れたら、その話数まで進める。
   progress integer CHECK (progress >= 0),
   -- 作品の全話数。分からなければ NULL。
@@ -2190,17 +2190,17 @@ CREATE TABLE tmdb_series (
   fetched_at timestamptz NOT NULL
 );
 
--- TMDB のシーズンの話の一覧 (#1651、設計書 3.9)。引いてから 180 日たった行は消す。
+-- TMDB のシーズンのエピソードの一覧 (#1651、設計書 3.9)。引いてから 180 日たった行は消す。
 CREATE TABLE tmdb_seasons (
   series_id integer NOT NULL,
   season_number integer NOT NULL CHECK (season_number >= 0),
-  -- 話の一覧。[{"episodeNumber": 1, "airDate": "2026-10-04", "name": ""}] の形。
+  -- エピソードの一覧。[{"episodeNumber": 1, "airDate": "2026-10-04", "name": ""}] の形。
   episodes jsonb NOT NULL,
   fetched_at timestamptz NOT NULL,
   PRIMARY KEY (series_id, season_number)
 );
 
--- ドラマの番組と、TMDB の作品と話の結びつき (#1651、設計書 3.9)。アニメの結びつき (program_anime_matches) と同じく、
+-- ドラマの番組と、TMDB の作品とエピソードの結びつき (#1651、設計書 3.9)。アニメの結びつき (program_anime_matches) と同じく、
 -- programs の主キーの EID は使い回されるので、サービスと開始時刻で持ち、アーカイブへ移した番組の結びつきも残す。
 -- どの作品にも結びつかなかった番組の行も残し、照合したことを表す。持つのは TMDB の ID と番号だけで、名前はキャッシュから引く。
 CREATE TABLE program_drama_matches (
@@ -2215,7 +2215,7 @@ CREATE TABLE program_drama_matches (
   episode_number integer CHECK (episode_number > 0),
   -- 作品を決めたソース。search は TMDB の検索、override は管理者の上書き。作品に結びつかなければ NULL。
   series_source text CHECK (series_source IN ('search', 'override')),
-  -- 話を決めたソース。air_date は TMDB の話の放送日、title は番組名の話数。話を決められなければ NULL。
+  -- エピソードを決めたソース。air_date は TMDB のエピソードの放送日、title は番組名の話数。エピソードを決められなければ NULL。
   episode_source text CHECK (episode_source IN ('air_date', 'title')),
   matched_at timestamptz NOT NULL,
   -- 放送が終わった後に照合し直し、結びつきを確定させた日時。確定させた番組は、それからは照合し直さない。
@@ -2237,7 +2237,7 @@ CREATE TABLE drama_match_cursor (
   updated_at timestamptz NOT NULL
 );
 
--- 録画にコピーした、番組と TMDB の作品と話の結びつき (#1651、設計書 3.9)。アニメと同じく、録画を始めたときの番組の結びつきをコピーし、
+-- 録画にコピーした、番組と TMDB の作品とエピソードの結びつき (#1651、設計書 3.9)。アニメと同じく、録画を始めたときの番組の結びつきをコピーし、
 -- 放送が終わるまでに照合し直したらコピーし直す。番組がアーカイブから消えても、録画の結びつきは残る。カラムは program_drama_matches と同じ。
 CREATE TABLE recording_drama_matches (
   recording_id uuid PRIMARY KEY REFERENCES recordings (id) ON DELETE CASCADE,
@@ -2326,7 +2326,7 @@ CREATE TABLE drama_watchlist_entries (
   user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
   tmdb_series_id integer NOT NULL CHECK (tmdb_series_id > 0),
   -- 見ている (watching) か、見たい (wanna_watch) か、見た (completed) か。見た作品は視聴管理の画面に並べない。
-  -- 見ている作品は、最後のシーズンの最後の話まで見たら、見た作品にする。
+  -- 見ている作品は、最後のシーズンの最後のエピソードまで見たら、見た作品にする。
   status text NOT NULL CHECK (status IN ('watching', 'wanna_watch', 'completed')),
   created_at timestamptz NOT NULL,
   updated_at timestamptz NOT NULL,
@@ -2334,9 +2334,9 @@ CREATE TABLE drama_watchlist_entries (
 );
 CREATE INDEX drama_watchlist_entries_tmdb_series_id_idx ON drama_watchlist_entries (tmdb_series_id);
 
--- ユーザーが見た TMDB の話 (#1652、設計書 3.9)。同じユーザーと話は 1 行だけ持つ。
+-- ユーザーが見た TMDB のエピソード (#1652、設計書 3.9)。同じユーザーとエピソードは 1 行だけ持つ。
 -- プレイヤーで見た割合 (アニメの記録と同じ判定) から作るか (playback)、番組や録画の詳細、視聴管理の画面から手で付ける (manual)。
--- 見た区間 (anime_watch_progress) は 90 日で消すが、見た話は、ユーザーが取り消すまで残す。
+-- 見た区間 (anime_watch_progress) は 90 日で消すが、見たエピソードは、ユーザーが取り消すまで残す。
 CREATE TABLE drama_watched_episodes (
   user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
   tmdb_series_id integer NOT NULL CHECK (tmdb_series_id > 0),
@@ -2401,7 +2401,7 @@ CREATE TABLE drama_record_connections (
   PRIMARY KEY (user_id, destination)
 );
 
--- ドラマの記録先に送る、1 話ごとの記録 (#1649)。アニメの記録 (anime_records) と同じく、同じユーザー、番組、話、記録先の組は 1 回だけ記録する。
+-- ドラマの記録先に送る、1 話ごとの記録 (#1649)。アニメの記録 (anime_records) と同じく、同じユーザー、番組、エピソード、記録先の組は 1 回だけ記録する。
 CREATE TABLE drama_records (
   id uuid PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -2446,10 +2446,10 @@ CREATE TABLE drama_watchlist_imports (
 CREATE INDEX drama_watchlist_imports_pending_idx ON drama_watchlist_imports (user_id, destination) WHERE NOT applied;
 
 -- ユーザーごとの、見たドラマの記録の設定 (#1649)。行がなければ既定値を使う。
--- 見たアニメを記録する割合 (anime_record_settings) とは分ける。アニメの連携がなくても、ドラマの見た話と Simkl への記録に効くため。
+-- 見たアニメを記録する割合 (anime_record_settings) とは分ける。アニメの連携がなくても、ドラマの見たエピソードと Simkl への記録に効くため。
 CREATE TABLE drama_record_settings (
   user_id uuid PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
-  -- 番組の長さのうち、何 % を見たら、見た話にするか。
+  -- 番組の長さのうち、何 % を見たら、見たエピソードにするか。
   threshold_percent smallint NOT NULL DEFAULT 20 CHECK (threshold_percent BETWEEN 1 AND 100),
   updated_at timestamptz NOT NULL
 );

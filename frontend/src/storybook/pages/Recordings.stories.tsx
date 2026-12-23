@@ -104,7 +104,7 @@ export const HasMore: Story = {
   },
 };
 
-// 視聴者 (録画を消せない) から見たとき。まとめて消すボタンを出さない。
+// 視聴者ロールのユーザー (録画を消せない) から見たとき。まとめて消すボタンを出さない。
 export const AsViewer: Story = { args: { overrides: asViewer('VIEWER') } };
 
 // まとめて消す録画を選んでいるとき。

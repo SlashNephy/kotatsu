@@ -51,11 +51,11 @@ func TestRename(t *testing.T) {
 	for _, file := range plans[0].Files {
 		got = append(got, [2]string{file.From, file.To})
 	}
-	// 取り込んだ録画の .ts のような拡張子は残す。
+	// インポートした録画の .ts のような拡張子は残す。
 	assert.Equal(t, [][2]string{{oldName, want1}, {"古い名前 (2).ts", "2026-10-10 1100 こたつテスト1 録画 (2).ts"}}, got)
 
 	require.NoError(t, f.library.Rename(t.Context(), f.pool, audit.User(f.userID), plans[0]))
-	// 生成物は、セグメントのファイルの ID で置くので、名前を変えても動かない。
+	// 生成ファイルは、セグメントのファイルの ID で置くので、名前を変えても動かない。
 	after, err := os.ReadDir(f.dataRoot)
 	require.NoError(t, err)
 	assert.Equal(t, before, after)
@@ -76,7 +76,7 @@ func TestRename(t *testing.T) {
 	assert.Empty(t, plans)
 }
 
-// TestRenameSkipsExternalFiles は、プールにあった TS を取り込んだファイル (external) は、Kotatsu が名前を付けたものではないので、
+// TestRenameSkipsExternalFiles は、プールにあった TS をインポートしたファイル (external) は、Kotatsu が名前を付けたものではないので、
 // 付け直さないことを確認する (#1734)。
 func TestRenameSkipsExternalFiles(t *testing.T) {
 	t.Parallel()
@@ -92,7 +92,7 @@ func TestRenameSkipsExternalFiles(t *testing.T) {
 }
 
 // TestRenameMovesTranscodedFiles は、最初のセグメントを付け直すとき、その名前から作った名前の変換した MP4 も、
-// 付け直した名前に合わせて移すことを確認する (#1720)。取り込んだ MP4 のような、ほかの名前のファイルは移さない。
+// 付け直した名前に合わせて移すことを確認する (#1720)。インポートした MP4 のような、ほかの名前のファイルは移さない。
 // 移す先がふさがっていれば、変換した MP4 は移さず、セグメントだけを付け直す。
 func TestRenameMovesTranscodedFiles(t *testing.T) {
 	t.Parallel()

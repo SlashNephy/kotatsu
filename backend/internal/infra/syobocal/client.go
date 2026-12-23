@@ -75,7 +75,7 @@ type Program struct {
 	Count string
 	// SubTitle は、放送時間データのサブタイトル。複数話をまとめて放送するときは "#1～#2" のように書かれる。
 	SubTitle string
-	// STSubTitle は、タイトルのサブタイトルのテーブルから引いた、その話のサブタイトル (JOIN=SubTitles)。
+	// STSubTitle は、タイトルのサブタイトルのテーブルから取得した、そのエピソードのサブタイトル (JOIN=SubTitles)。
 	STSubTitle string
 	Flag       int32
 	Deleted    bool

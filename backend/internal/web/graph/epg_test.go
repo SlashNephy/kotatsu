@@ -542,13 +542,13 @@ func TestProgramRelayedTo(t *testing.T) {
 			want:  []relay{{Service: subServiceName, EventID: -1, Program: "{sub}"}},
 		},
 		{
-			// 引き継ぐ先の番組は移った時点で初めて EPG に出ることがある。
+			// リレー先の番組は移った時点で初めて EPG に出ることがある。
 			name:  "relayed to a program not in the guide yet",
 			items: fmt.Sprintf(`[{"type":"relay","networkId":%d,"serviceId":1025,"eventId":%d}]`, 0x7FE0, missingEventID),
 			want:  []relay{{Service: subServiceName, EventID: missingEventID, Program: ""}},
 		},
 		{
-			// 放送が終わってから猶予を過ぎた引き継ぎ先は、過去の番組から探す。
+			// 放送が終わってから猶予を過ぎたリレー先は、過去の番組から探す。
 			name:     "relayed to an archived program",
 			items:    fmt.Sprintf(`[{"type":"relay","serviceId":1025,"eventId":%d}]`, missingEventID),
 			archived: "過去の続きの番組",

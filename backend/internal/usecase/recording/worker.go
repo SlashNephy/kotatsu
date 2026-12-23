@@ -22,38 +22,38 @@ import (
 )
 
 const (
-	// DefaultLeaseTTL と DefaultRenewInterval は、mikan の割り振りのリースの有効期間と延長の間隔 (付録 A)。
+	// DefaultLeaseTTL と DefaultRenewInterval は、mikan の担当のリースの有効期間と延長の間隔 (付録 A)。
 	DefaultLeaseTTL      = 10 * time.Second
 	DefaultRenewInterval = 3 * time.Second
-	// DefaultAcquireInterval は、変更の通知がなくても、取れる割り振りを探す間隔。リースの切れた割り振りに気づくのに使う。
+	// DefaultAcquireInterval は、変更の通知がなくても、取れる担当を探す間隔。リースの切れた担当に気づくのに使う。
 	DefaultAcquireInterval = 5 * time.Second
 	// DefaultHandoverTimeout は、止まる mikan が、ほかの mikan がストリームを開くのを待つ時間の上限 (設計書 5.4)。
 	// Kubernetes の既定の猶予 (30 秒) に収まるようにする。
 	DefaultHandoverTimeout = 20 * time.Second
-	// DefaultReleaseCooldown は、録画できずに割り振りを手放した mikan が、割り振りを取らずに待つ時間 (付録 A、#524)。
-	// 待たないと、手放した割り振りを、自分ですぐに取得し直してしまう。
+	// DefaultReleaseCooldown は、録画できずに担当を手放した mikan が、担当を取らずに待つ時間 (付録 A、#524)。
+	// 待たないと、手放した担当を、自分ですぐに取得し直してしまう。
 	DefaultReleaseCooldown = time.Minute
 	// mikanRole は、録画のロールの名前。引き継ぐ mikan がいるかを、インスタンスの登録簿で検索するのに使う。
 	mikanRole = "mikan"
 )
 
 var (
-	// ErrLeaseLost は、割り振りのリースを失ったことを表す。ほかの mikan が録画を引き継いだので、書き込みをやめる。
+	// ErrLeaseLost は、担当のリースを失ったことを表す。ほかの mikan が録画を引き継いだので、書き込みをやめる。
 	ErrLeaseLost = errors.New("the recording assignment lease was lost")
 	// ErrHandedOver は、止まる mikan が、ほかの mikan にストリームを開いてもらい、録画を引き継いだことを表す (設計書 5.4)。
 	ErrHandedOver = errors.New("the recording was handed over to another mikan")
 	// ErrStopped は、mikan を止めるので、録画をやめたことを表す。引き継ぐ mikan がいなかったか、引き継ぎを待ちきれなかった。
 	ErrStopped = errors.New("the mikan is stopping")
-	// ErrResumeLater は、Session が予定の終わりの前に録画をやめたか、録画を終えられなかったので、割り振りを終わったことにせず、
+	// ErrResumeLater は、Session が予定の終わりの前に録画をやめたか、録画を終えられなかったので、担当を終わったことにせず、
 	// 続きを録らせるか、録画を終えさせることを表す (#2195)。
 	ErrResumeLater = errors.New("the recording stopped before it was finished; resume it later")
 )
 
-// Assignment は、mikan が取った割り振り。
+// Assignment は、mikan が取った担当。
 type Assignment struct {
 	ID            uuid.UUID
 	ReservationID uuid.UUID
-	// ServiceID は、タイムシフトの割り振りのサービス。録画の割り振りでは 0。
+	// ServiceID は、タイムシフトの担当のサービス。録画の担当では 0。
 	ServiceID int64
 	// Priority は、チューナーサーバーに渡す優先度。
 	Priority int
@@ -63,17 +63,17 @@ type Assignment struct {
 	HandedOver bool
 	// PreviousLeaseExpiresAt は、前の mikan のリースの期限。落ちた mikan の代わりに取ったとき、途切れた区間の始まりを見積もるのに使う。
 	PreviousLeaseExpiresAt *time.Time
-	// opening は、Session がこの割り振りのストリームを開き始めたかどうか。引き継ぐストリームがあるかの判断に使う (設計書 5.4)。
+	// opening は、Session がこの担当のストリームを開き始めたかどうか。引き継ぐストリームがあるかの判断に使う (設計書 5.4)。
 	opening atomic.Bool
 }
 
-// MarkOpening は、Session がこの割り振りのサービスストリームを開く前に呼ぶ。呼んだ後に止まる mikan は、ほかの mikan がストリームを開くまで待つ。
-// 呼ぶ前 (予定の開始の前で待っている間) に止まる mikan は、引き継ぐストリームがないので、ほかの mikan が割り振りを取った時点で止まる。
+// MarkOpening は、Session がこの担当のサービスストリームを開く前に呼ぶ。呼んだ後に止まる mikan は、ほかの mikan がストリームを開くまで待つ。
+// 呼ぶ前 (予定の開始の前で待っている間) に止まる mikan は、引き継ぐストリームがないので、ほかの mikan が担当を取った時点で止まる。
 func (a *Assignment) MarkOpening() {
 	a.opening.Store(true)
 }
 
-// Session は、1 つの割り振りの録画を行い、録画を終えたら返る。
+// Session は、1 つの担当の録画を行い、録画を終えたら返る。
 // ctx は、リースを失ったとき (原因は ErrLeaseLost) と、mikan を止めるときに終わる。そのときは、書き込みをやめてすぐに返す。
 type Session func(ctx context.Context, assignment *Assignment) error
 
@@ -83,7 +83,7 @@ type WorkerOptions struct {
 	RenewInterval   time.Duration
 	AcquireInterval time.Duration
 	HandoverTimeout time.Duration
-	// ReleaseCooldown は、録画できずに割り振りを手放した後、割り振りを取らずに待つ時間。
+	// ReleaseCooldown は、録画できずに担当を手放した後、担当を取らずに待つ時間。
 	ReleaseCooldown time.Duration
 	// DatabaseClock は、リースの期限を、mikan の時計ではなく DB の時刻で決めるかどうか (#526)。
 	// mikan を複数のマシンで動かすと、時計がずれる。テストで時計を動かすときは false にする。
@@ -91,18 +91,18 @@ type WorkerOptions struct {
 	// PollOnly は、変更の通知を LISTEN で受けずに、ポーリングだけで知るかどうか。
 	PollOnly     bool
 	PollInterval time.Duration
-	// DeferAcquire は、割り振りを取らずに、ほかの mikan に任せるかどうかを返す (#2195)。nil なら、いつも取る。
+	// DeferAcquire は、担当を取らずに、ほかの mikan に任せるかどうかを返す (#2195)。nil なら、いつも取る。
 	DeferAcquire DeferFunc
-	// OnCooldown は、録画できずに割り振りを手放し、until まで割り振りを取らずにいるときに呼ぶ (#2200)。nil なら呼ばない。
-	// ほかの mikan が、取らずにいる mikan を、割り振りを任せる先に数えないよう、登録簿に書くのに使う。
+	// OnCooldown は、録画できずに担当を手放し、until まで担当を取らずにいるときに呼ぶ (#2200)。nil なら呼ばない。
+	// ほかの mikan が、取らずにいる mikan を、担当を任せる先に数えないよう、登録簿に書くのに使う。
 	OnCooldown func(ctx context.Context, until time.Time) error
 }
 
-// DeferFunc は、割り振りを取らずに、ほかの mikan に任せるかどうかを返す。
+// DeferFunc は、担当を取らずに、ほかの mikan に任せるかどうかを返す。
 type DeferFunc func(ctx context.Context) (bool, error)
 
-// Worker は、mikan で、割り振りを取り、リースを延長しながら Session で録画する (設計書 1.5)。
-// 複数の mikan が動いていても、1 つの割り振りを取れるのは 1 台だけである。
+// Worker は、mikan で、担当を取り、リースを延長しながら Session で録画する (設計書 1.5)。
+// 複数の mikan が動いていても、1 つの担当を取れるのは 1 台だけである。
 type Worker struct {
 	pool    *pgxpool.Pool
 	leases  LeaseStore
@@ -114,12 +114,12 @@ type Worker struct {
 
 	mu     sync.Mutex
 	active map[uuid.UUID]*activeSession
-	// cooldownUntil は、録画できずに割り振りを手放したので、割り振りを取らない期限 (#524)。
+	// cooldownUntil は、録画できずに担当を手放したので、担当を取らない期限 (#524)。
 	cooldownUntil atomic.Pointer[time.Time]
-	// cooldownMu は、期限を確認して割り振りを取る間と、期限を決めて割り振りを手放す間を、互いに待たせる。
-	// 取る側が期限を確認した後に手放されると、手放したばかりの割り振りを、期限の前に取得し直してしまう。
+	// cooldownMu は、期限を確認して担当を取る間と、期限を決めて担当を手放す間を、互いに待たせる。
+	// 取る側が期限を確認した後に手放されると、手放したばかりの担当を、期限の前に取得し直してしまう。
 	cooldownMu sync.Mutex
-	// deferring は、DeferAcquire で、割り振りを取らずにいるかどうか。変わったときだけログに出す。
+	// deferring は、DeferAcquire で、担当を取らずにいるかどうか。変わったときだけログに出す。
 	deferring atomic.Bool
 }
 
@@ -152,7 +152,7 @@ func NewWorker(pool *pgxpool.Pool, clk clock.Clock, holder uuid.UUID, logger *sl
 	}
 }
 
-// activeSession は、録画している割り振りと、その Session を止める関数。
+// activeSession は、録画している担当と、その Session を止める関数。
 type activeSession struct {
 	assignment *Assignment
 	cancel     context.CancelCauseFunc
@@ -164,11 +164,11 @@ type activeSession struct {
 	unreachableSince atomic.Pointer[time.Time]
 }
 
-// Run は、ctx が終わるまで、割り振りが変わったときと AcquireInterval ごとに、取れる割り振りをすべて取って録画する。
+// Run は、ctx が終わるまで、担当の行が変わったときと AcquireInterval ごとに、取れる担当をすべて取って録画する。
 //
-// ctx が終わったら、録画を引き継ぐ (設計書 5.4)。ほかの mikan が動いていれば、割り振りに引き継ぎ待ちのフラグを立て、
-// ほかの mikan がストリームを開くまで録り続けてから止める。いなければ、割り振りを手放してすぐに止め、再起動した mikan に続きを任せる。
-// どちらも、割り振りは終わったことにしない。Session がすべて返るまで待つ。
+// ctx が終わったら、録画を引き継ぐ (設計書 5.4)。ほかの mikan が動いていれば、担当に引き継ぎ待ちのフラグを立て、
+// ほかの mikan がストリームを開くまで録り続けてから止める。いなければ、担当を手放してすぐに止め、再起動した mikan に続きを任せる。
+// どちらも、担当は終わったことにしない。Session がすべて返るまで待つ。
 func (w *Worker) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	// Session は、ctx が終わっても、引き継ぎを終えるまで録り続けるので、ctx とは別に止める。
@@ -193,7 +193,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			if !ok {
 				return
 			}
-			// 止めるときに引き継ぎから漏れないよう、Session を始める前に、録画している割り振りに載せる。
+			// 止めるときに引き継ぎから漏れないよう、Session を始める前に、録画している担当に載せる。
 			active, sessionCtx := w.register(sessionsCtx, assignment)
 			wg.Go(func() {
 				w.record(sessionCtx, active)
@@ -206,7 +206,7 @@ func (w *Worker) Run(ctx context.Context) error {
 	return err
 }
 
-// DatabaseUnreachableFor は、録っている割り振りのうち、リースの延長がいちばん長く DB に届いていないものの、届かなくなってからの時間を返す。
+// DatabaseUnreachableFor は、録っている担当のうち、リースの延長がいちばん長く DB に届いていないものの、届かなくなってからの時間を返す。
 // どれも届いていれば 0 を返す (#1073)。
 func (w *Worker) DatabaseUnreachableFor() time.Duration {
 	now := w.clock.Now()
@@ -222,7 +222,7 @@ func (w *Worker) DatabaseUnreachableFor() time.Duration {
 	return longest
 }
 
-// acquireUnlessCoolingDown は、録画できずに割り振りを手放した後のしばらくの間でなければ、割り振りを取る (#524)。
+// acquireUnlessCoolingDown は、録画できずに担当を手放した後のしばらくの間でなければ、担当を取る (#524)。
 // 手放している途中に取らないよう、期限を確認してから取り終えるまで、手放す側を待たせる。
 func (w *Worker) acquireUnlessCoolingDown(ctx context.Context) (*Assignment, bool, error) {
 	w.cooldownMu.Lock()
@@ -237,8 +237,8 @@ func (w *Worker) acquireUnlessCoolingDown(ctx context.Context) (*Assignment, boo
 	return w.acquire(ctx)
 }
 
-// deferAcquire は、DeferAcquire で、割り振りを取らずにほかの mikan に任せるかを決める (#2195)。
-// 決められなければ、取る。取らないと、どの mikan も録らないことがある。録っている割り振りは手放さない。
+// deferAcquire は、DeferAcquire で、担当を取らずにほかの mikan に任せるかを決める (#2195)。
+// 決められなければ、取る。取らないと、どの mikan も録らないことがある。録っている担当は手放さない。
 func (w *Worker) deferAcquire(ctx context.Context) bool {
 	if w.opts.DeferAcquire == nil {
 		return false
@@ -263,7 +263,7 @@ func (w *Worker) deferAcquire(ctx context.Context) bool {
 	return deferring
 }
 
-// handOverAll は、録画しているすべての割り振りを、ほかの mikan に引き継ぐか、手放す。
+// handOverAll は、録画しているすべての担当を、ほかの mikan に引き継ぐか、手放す。
 func (w *Worker) handOverAll(ctx context.Context, wg *sync.WaitGroup) {
 	w.mu.Lock()
 	sessions := make([]*activeSession, 0, len(w.active))
@@ -291,10 +291,10 @@ func (w *Worker) peers(ctx context.Context) (int, error) {
 }
 
 // DeferToCompatiblePeers は、このバイナリが知る最新のマイグレーションのバージョン latest が、DB に記録した動かしてよいバイナリの下限より古く、
-// 下限を満たすバイナリの mikan がほかに動いていれば、割り振りを取らずに任せる DeferFunc を返す (#2195、設計書 11.4)。
+// 下限を満たすバイナリの mikan がほかに動いていれば、担当を取らずに任せる DeferFunc を返す (#2195、設計書 11.4)。
 // ローリング更新で、古いバイナリが新しいスキーマで録画を引き継ぐと、消えたカラムを読んで失敗することがある。
 // 下限を満たす mikan がいなければ、取る。任せる先がなければ、古いバイナリでも録るほうがよい。
-// 録画できずに割り振りを手放し、割り振りを取らずにいる mikan も、任せる先に数えない (#2200)。
+// 録画できずに担当を手放し、担当を取らずにいる mikan も、任せる先に数えない (#2200)。
 func DeferToCompatiblePeers(pool *pgxpool.Pool, clk clock.Clock, holder uuid.UUID, latest int64) DeferFunc {
 	return func(ctx context.Context) (bool, error) {
 		now := clk.Now()
@@ -312,7 +312,7 @@ func DeferToCompatiblePeers(pool *pgxpool.Pool, clk clock.Clock, holder uuid.UUI
 	}
 }
 
-// PauseAcquiring は、mikan holder が until まで割り振りを取らずにいることを、登録簿に書く関数を返す (#2200)。
+// PauseAcquiring は、mikan holder が until まで担当を取らずにいることを、登録簿に書く関数を返す (#2200)。
 // WorkerOptions.OnCooldown に渡す。
 func PauseAcquiring(pool *pgxpool.Pool, holder uuid.UUID) func(ctx context.Context, until time.Time) error {
 	return func(ctx context.Context, until time.Time) error {
@@ -346,12 +346,12 @@ func AlivePeers(pool *pgxpool.Pool, clk clock.Clock, holder uuid.UUID) PeersFunc
 	}
 }
 
-// handOver は、1 つの割り振りを、ほかの mikan に引き継ぐ。引き継げなければ、割り振りを手放して止める。
+// handOver は、1 つの担当を、ほかの mikan に引き継ぐ。引き継げなければ、担当を手放して止める。
 func (w *Worker) handOver(ctx context.Context, active *activeSession, hasPeers bool) {
 	a := active.assignment
 	logger := w.logger.With(slog.String("assignment_id", a.ID.String()), slog.Int64("generation", a.Generation))
 	if hasPeers {
-		// フラグを立てたら、ほかの mikan はすぐに割り振りを取り、世代を進める。フラグを立ててから引き継ぎ待ちにすると、その間のリースの延長が
+		// フラグを立てたら、ほかの mikan はすぐに担当を取り、世代を進める。フラグを立ててから引き継ぎ待ちにすると、その間のリースの延長が
 		// 世代が進んだのを見て、リースを失ったものとして録画を止めてしまうので、先に引き継ぎ待ちにする (#1673)。
 		active.handingOver.Store(true)
 		marked, err := w.markHandover(ctx, a)
@@ -370,7 +370,7 @@ func (w *Worker) handOver(ctx context.Context, active *activeSession, hasPeers b
 			logger.WarnContext(ctx, "no mikan took over the recording in time")
 		}
 	}
-	// 引き継ぐ mikan がいなければ、録画を止め、再起動した mikan がすぐに取れるよう、割り振りを手放す。
+	// 引き継ぐ mikan がいなければ、録画を止め、再起動した mikan がすぐに取れるよう、担当を手放す。
 	// 先に手放すと、止めるまでの間にリースの延長に失敗し、リースを失ったものとして止まるので、止めてから手放す。
 	active.cancel(ErrStopped)
 	<-active.done
@@ -380,14 +380,14 @@ func (w *Worker) handOver(ctx context.Context, active *activeSession, hasPeers b
 	}
 }
 
-// markHandover は、割り振りに引き継ぎ待ちのフラグを立て、ほかの mikan に通知する。
+// markHandover は、担当に引き継ぎ待ちのフラグを立て、ほかの mikan に通知する。
 func (w *Worker) markHandover(ctx context.Context, a *Assignment) (bool, error) {
 	return w.leases.MarkHandover(ctx, w.clock, a, w.holder)
 }
 
-// waitForSuccessor は、ほかの mikan が割り振りを取ってストリームを開くまで、HandoverTimeout の間待つ。開いたら true を返す。
+// waitForSuccessor は、ほかの mikan が担当を取ってストリームを開くまで、HandoverTimeout の間待つ。開いたら true を返す。
 // 待つ間に録画を終えたら、引き継ぐものがないので true を返す。
-// この mikan がストリームを開き始めていなければ (予定の開始の前で待っている)、ほかの mikan が割り振りを取った時点で true を返す。
+// この mikan がストリームを開き始めていなければ (予定の開始の前で待っている)、ほかの mikan が担当を取った時点で true を返す。
 // 引き継ぐストリームがないので、待っても欠けは防げない。ほかの mikan も予定の開始まで開かないので、待つと上限まで止まれない。
 func (w *Worker) waitForSuccessor(ctx context.Context, active *activeSession) bool {
 	a := active.assignment
@@ -420,7 +420,7 @@ func (w *Worker) waitForSuccessor(ctx context.Context, active *activeSession) bo
 	}
 }
 
-// leaseNow は、割り振りのリースの期限を決める時刻を返す。DatabaseClock なら DB の時刻、そうでなければこの mikan の時計 (#526)。
+// leaseNow は、担当のリースの期限を決める時刻を返す。DatabaseClock なら DB の時刻、そうでなければこの mikan の時計 (#526)。
 func (w *Worker) leaseNow(ctx context.Context) (time.Time, error) {
 	if !w.opts.DatabaseClock {
 		return w.clock.Now(), nil
@@ -433,7 +433,7 @@ func (w *Worker) leaseNow(ctx context.Context) (time.Time, error) {
 	return now, nil
 }
 
-// renewLease は、割り振りのリースを、leaseNow から LeaseTTL 後まで延ばす。延ばせた行の数を返す。
+// renewLease は、担当のリースを、leaseNow から LeaseTTL 後まで延ばす。延ばせた行の数を返す。
 // DB への接続が応答のないまま詰まっても、延長のループが止まらないよう、RenewInterval で打ち切る。
 func (w *Worker) renewLease(ctx context.Context, assignment *Assignment) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, w.opts.RenewInterval)
@@ -446,7 +446,7 @@ func (w *Worker) renewLease(ctx context.Context, assignment *Assignment) (int64,
 	return w.leases.Renew(ctx, assignment, w.holder, now, now.Add(w.opts.LeaseTTL))
 }
 
-// acquire は、取れる割り振りを 1 つ取る。なければ false を返す。
+// acquire は、取れる担当を 1 つ取る。なければ false を返す。
 func (w *Worker) acquire(ctx context.Context) (*Assignment, bool, error) {
 	now, err := w.leaseNow(ctx)
 	if err != nil {
@@ -456,7 +456,7 @@ func (w *Worker) acquire(ctx context.Context) (*Assignment, bool, error) {
 	return w.leases.Acquire(ctx, w.holder, now, now.Add(w.opts.LeaseTTL), w.activeIDs())
 }
 
-// activeIDs は、この mikan が録っている割り振りの ID を返す。
+// activeIDs は、この mikan が録っている担当の ID を返す。
 func (w *Worker) activeIDs() []uuid.UUID {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -468,7 +468,7 @@ func (w *Worker) activeIDs() []uuid.UUID {
 	return ids
 }
 
-// register は、割り振りを、録画している割り振りに載せ、その Session の context を返す。
+// register は、担当を、録画している担当に載せ、その Session の context を返す。
 func (w *Worker) register(ctx context.Context, assignment *Assignment) (*activeSession, context.Context) {
 	sessionCtx, cancel := context.WithCancelCause(ctx)
 	active := &activeSession{
@@ -481,14 +481,14 @@ func (w *Worker) register(ctx context.Context, assignment *Assignment) (*activeS
 	return active, sessionCtx
 }
 
-// record は、リースを延長しながら Session で録画し、録画を終えたら割り振りを終わったことにする。
+// record は、リースを延長しながら Session で録画し、録画を終えたら担当を終わったことにする。
 // sessionCtx は、register が返した Session の context。
 func (w *Worker) record(sessionCtx context.Context, active *activeSession) {
 	assignment, cancel := active.assignment, active.cancel
-	// Session を止めた後も、割り振りを終わったことにするため、止まらない context を使う。
+	// Session を止めた後も、担当を終わったことにするため、止まらない context を使う。
 	ctx := context.WithoutCancel(sessionCtx)
 	logger := w.logger.With(slog.String("assignment_id", assignment.ID.String()), slog.Int64("generation", assignment.Generation))
-	// 同じ Worker で、録画とタイムシフトの割り振りを録る。録画は予約、タイムシフトはサービスに紐づく。
+	// 同じ Worker で、録画の担当でも、タイムシフトの担当でも録る。録画は予約、タイムシフトはサービスに紐づく。
 	if assignment.ServiceID != 0 {
 		logger = logger.With(slog.Int64("service_id", assignment.ServiceID))
 	} else {
@@ -516,14 +516,14 @@ func (w *Worker) record(sessionCtx context.Context, active *activeSession) {
 
 		return
 	case errors.Is(cause, ErrHandedOver), errors.Is(cause, ErrStopped):
-		// 止めるときは、割り振りを残し、ほかの mikan か、再起動した mikan に続きを任せる (設計書 5.4)。
+		// 止めるときは、担当の行を残し、ほかの mikan か、再起動した mikan に続きを任せる (設計書 5.4)。
 		return
 	case errors.Is(err, ErrRecorderUnavailable):
 		w.release(ctx, assignment, logger, err)
 
 		return
 	case errors.Is(err, ErrResumeLater):
-		// 録画をやめたか、終えられなかったので、終わったことにせず、割り振りを手放して、ほかの mikan か、この mikan が続きを録るか、
+		// 録画をやめたか、終えられなかったので、終わったことにせず、担当を手放して、ほかの mikan か、この mikan が続きを録るか、
 		// 録画を終える (#2195)。終わったことにすると、録画は録画中のまま残り、neko が失敗にする。
 		logger.WarnContext(ctx, "recording session failed before the recording was finished; releasing the assignment to resume", slog.Any("error", err))
 		if err := w.leases.Release(ctx, w.clock.Now(), assignment, w.holder); err != nil {
@@ -556,7 +556,7 @@ func (w *Worker) record(sessionCtx context.Context, active *activeSession) {
 	}
 }
 
-// release は、録画できない理由がこの mikan にあるので、割り振りを手放し、しばらく割り振りを取らない (#524)。
+// release は、録画できない理由がこの mikan にあるので、担当を手放し、しばらく担当を取らない (#524)。
 // ほかの mikan が取って録画する。ほかの mikan がいなければ、待った後に自分で取得し直す。
 func (w *Worker) release(ctx context.Context, assignment *Assignment, logger *slog.Logger, cause error) {
 	logger.WarnContext(ctx, "released the assignment; this mikan is unable to record", slog.Any("error", cause))
@@ -564,7 +564,7 @@ func (w *Worker) release(ctx context.Context, assignment *Assignment, logger *sl
 	defer w.cooldownMu.Unlock()
 	until := w.clock.Now().Add(w.opts.ReleaseCooldown)
 	w.cooldownUntil.Store(&until)
-	// 手放す前に、取らずにいる期限を書く。手放した割り振りを、古いバイナリの mikan がこの mikan に任せて取らずにいないようにする (#2200)。
+	// 手放す前に、取らずにいる期限を書く。手放した担当を、古いバイナリの mikan がこの mikan に任せて取らずにいないようにする (#2200)。
 	if w.opts.OnCooldown != nil {
 		if err := w.opts.OnCooldown(ctx, until); err != nil {
 			logger.WarnContext(ctx, "failed to record that this mikan is not acquiring assignments", slog.Any("error", err))
@@ -578,7 +578,7 @@ func (w *Worker) release(ctx context.Context, assignment *Assignment, logger *sl
 
 // renew は、ctx が終わるまで、RenewInterval ごとにリースを延長する。
 // ほかの mikan が取ったと分かったら、ErrLeaseLost で録画を止める。
-// 延長できない間は、リースの期限が過ぎても録画を止めない。ほかの mikan が割り振りを取れば世代番号が進むので、
+// 延長できない間は、リースの期限が過ぎても録画を止めない。ほかの mikan が担当を取れば世代番号が進むので、
 // 延長できるようになってから、取られたかどうかが分かる (設計書 1.5、#1073)。DB に届いた後のエラー (ロックの待ちの打ち切り、
 // ローリング更新で古いバイナリと新しいスキーマが重なったときのエラーなど) でも同じにする (#2195)。期限で止めると、
 // ほかの mikan が取るまでの間が欠け、どの mikan も延長できなければ、録画を失う。
@@ -624,8 +624,8 @@ func (w *Worker) renew(ctx context.Context, active *activeSession, logger *slog.
 			// 引き継ぎ待ちの間に世代が進んだのは、ほかの mikan が取ったからである。ストリームを開くまで録り続ける。
 			return
 		case n == 0 && w.assignmentDeleted(ctx, assignment.ID, logger):
-			// 録画中に予約が消され、割り振りも一緒に消えた。録画は、予約を読み直したときに取り消しとして終える。
-			// タイムシフトでは、neko が割り振りを消した。Session が、割り振りを確認して止まる。
+			// 録画中に予約が消され、担当の行も一緒に消えた。録画は、予約を読み直したときに中止として終える。
+			// タイムシフトでは、neko が担当の行を消した。Session が、担当の行を確認して止まる。
 			logger.InfoContext(ctx, "the assignment was deleted")
 
 			return
@@ -645,7 +645,7 @@ func (w *Worker) renew(ctx context.Context, active *activeSession, logger *slog.
 	}
 }
 
-// assignmentDeleted は、割り振りが DB から消えたかどうかを返す。確認できなければ、消えていないとみなす。
+// assignmentDeleted は、担当の行が DB から消えたかどうかを返す。確認できなければ、消えていないとみなす。
 func (w *Worker) assignmentDeleted(ctx context.Context, id uuid.UUID, logger *slog.Logger) bool {
 	exists, err := w.leases.Exists(ctx, id)
 	if err != nil {

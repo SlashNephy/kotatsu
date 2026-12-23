@@ -1,5 +1,5 @@
-// Package dramalibrary は、ユーザーが見ているドラマの作品と見た話を持ち、ドラマの視聴管理の画面 (/drama) に並べる
-// (#1652、設計書 3.9)。作品と話は、番組と録画に結びついた TMDB の作品と話 (#1651) を使う。
+// Package dramalibrary は、ユーザーが見ているドラマの作品と見たエピソードを持ち、ドラマの視聴管理の画面 (/drama) に並べる
+// (#1652、設計書 3.9)。作品とエピソードは、番組と録画に結びついた TMDB の作品とエピソード (#1651) を使う。
 package dramalibrary
 
 import (
@@ -26,7 +26,7 @@ const (
 	StatusWannaWatch = "wanna_watch"
 	StatusCompleted  = "completed"
 
-	// SourcePlayback は、プレイヤーで見た割合から付けた見た話。SourceManual は、ユーザーが手で付けた見た話。
+	// SourcePlayback は、プレイヤーで見た割合から付けた見たエピソード。SourceManual は、ユーザーが手で付けた見たエピソード。
 	SourcePlayback = "playback"
 	SourceManual   = "manual"
 )
@@ -36,7 +36,7 @@ var (
 	ErrUnavailable = errors.New("drama linking is disabled")
 	// ErrNotLinked は、作品が、どの番組にも録画にも結びついていないことを表す。
 	ErrNotLinked = errors.New("the TMDB series is not linked to any program or recording")
-	// ErrInvalidEpisode は、作品、シーズン、話の番号が正しくないことを表す。
+	// ErrInvalidEpisode は、作品、シーズン、エピソードの番号が正しくないことを表す。
 	ErrInvalidEpisode = errors.New("invalid TMDB series, season or episode number")
 	// ErrInvalidStatus は、見ている作品の状態が正しくないことを表す。
 	ErrInvalidStatus = errors.New("invalid drama watch status")
@@ -125,21 +125,21 @@ func SeriesName(ctx context.Context, db sqlc.DBTX, seriesID int32) (*string, *st
 	return nonEmpty(series.Name), nonEmpty(series.OriginalName), nil
 }
 
-// Episode は、TMDB の作品の 1 話。
+// Episode は、TMDB の作品のエピソード 1 つ。
 type Episode struct {
 	SeriesID int32
 	Season   int32
 	Number   int32
 }
 
-// valid は、作品、シーズン、話の番号が、結びつきと同じ範囲にあるかどうかを返す。
+// valid は、作品、シーズン、エピソードの番号が、結びつきと同じ範囲にあるかどうかを返す。
 func (e *Episode) valid() bool {
 	return e.SeriesID > 0 && e.Season >= 0 && e.Number > 0
 }
 
-// SetWatched は、ユーザー userID が、話 episode を見たことを手で付けるか (watched が true)、外す (false)。
-// 見たことにした話は、後からプレイヤーで見ても、付け直さない。付けられるのは、番組か録画に結びついた作品の話だけにする
-// (配信で見た話も付けられるよう、話そのものの結びつきは求めない)。外すのは、結びつきがなくてもできる。
+// SetWatched は、ユーザー userID が、エピソード episode を見たことを手で付けるか (watched が true)、外す (false)。
+// 見たことにしたエピソードは、後からプレイヤーで見ても、付け直さない。付けられるのは、番組か録画に結びついた作品のエピソードだけにする
+// (配信で見たエピソードも付けられるよう、エピソードそのものの結びつきは求めない)。外すのは、結びつきがなくてもできる。
 // 管理者が連携を無効にしていれば ErrUnavailable を、番号が正しくなければ ErrInvalidEpisode を、結びつきのない作品なら ErrNotLinked を返す。
 func SetWatched(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, episode *Episode, watched bool, now time.Time) error {
 	if !episode.valid() {
@@ -179,10 +179,10 @@ func SetWatched(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, episode *Ep
 	return completeIfFinished(ctx, q, userID, episode.SeriesID, now)
 }
 
-// finished は、ユーザー userID が、作品 seriesID の最後のシーズンの最後の話まで見たかどうかを返す。
-// 視聴管理の画面で次に見る話がなくなるときと同じ決まり (見た話のうち特別編を除く最も後の話が、TMDB のキャッシュにある最後のシーズンの
-// 最後の話) にする。最後の話が分からないシーズンでは、見終えたとしない。
-// 放送中の作品は、TMDB の話の一覧が放送に合わせて足されるので、その話より後の話か、話の分からない番組がこれから放送されるなら、
+// finished は、ユーザー userID が、作品 seriesID の最後のシーズンの最後のエピソードまで見たかどうかを返す。
+// 視聴管理の画面で次に見るエピソードがなくなるときと同じ決まり (見たエピソードのうち特別編を除く最も後のエピソードが、TMDB のキャッシュにある最後のシーズンの
+// 最後のエピソード) にする。最後のエピソードが分からないシーズンでは、見終えたとしない。
+// 放送中の作品は、TMDB のエピソードの一覧が放送に合わせて足されるので、そのエピソードより後のエピソードか、エピソードの分からない番組がこれから放送されるなら、
 // 見終えたとしない。
 func finished(ctx context.Context, q *sqlc.Queries, userID uuid.UUID, seriesID int32, now time.Time) (bool, error) {
 	rows, err := q.ListDramaWatchedEpisodesOf(ctx, sqlc.ListDramaWatchedEpisodesOfParams{UserID: userID, TmdbSeriesID: seriesID})
@@ -191,7 +191,7 @@ func finished(ctx context.Context, q *sqlc.Queries, userID uuid.UUID, seriesID i
 	}
 	var last *sqlc.ListDramaWatchedEpisodesOfRow
 	for i := range rows {
-		// 行はシーズンと話の順に並ぶので、特別編を除く最後の行が最も後の話になる。
+		// 行はシーズンとエピソードの順に並ぶので、特別編を除く最後の行が最も後のエピソードになる。
 		if rows[i].SeasonNumber > 0 {
 			last = &rows[i]
 		}
@@ -217,7 +217,7 @@ func finished(ctx context.Context, q *sqlc.Queries, userID uuid.UUID, seriesID i
 	return !later, nil
 }
 
-// completeIfFinished は、見ている作品 seriesID を、最後のシーズンの最後の話まで見ていれば、見た作品にする。
+// completeIfFinished は、見ている作品 seriesID を、最後のシーズンの最後のエピソードまで見ていれば、見た作品にする。
 // 見たい作品と、見ている作品に入れていない作品は変えない。
 func completeIfFinished(ctx context.Context, q *sqlc.Queries, userID uuid.UUID, seriesID int32, now time.Time) error {
 	done, err := finished(ctx, q, userID, seriesID, now)
@@ -233,8 +233,8 @@ func completeIfFinished(ctx context.Context, q *sqlc.Queries, userID uuid.UUID, 
 	return nil
 }
 
-// reopenIfUnfinished は、見た作品 seriesID を、最後の話まで見ていなければ、見ている作品に戻す。見たことを外す前に見終えていたとき
-// (wasFinished) だけ戻す。手で「見た」にした作品は、見終えていない話の取り消しでは戻さない。
+// reopenIfUnfinished は、見た作品 seriesID を、最後のエピソードまで見ていなければ、見ている作品に戻す。見たことを外す前に見終えていたとき
+// (wasFinished) だけ戻す。手で「見た」にした作品は、見終えていないエピソードの取り消しでは戻さない。
 func reopenIfUnfinished(ctx context.Context, q *sqlc.Queries, userID uuid.UUID, seriesID int32, wasFinished bool, now time.Time) error {
 	if !wasFinished {
 		return nil
@@ -252,7 +252,7 @@ func reopenIfUnfinished(ctx context.Context, q *sqlc.Queries, userID uuid.UUID, 
 	return nil
 }
 
-// Watched は、ユーザー userID が、話 episode を見たかどうかを返す。
+// Watched は、ユーザー userID が、エピソード episode を見たかどうかを返す。
 func Watched(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, episode *Episode) (bool, error) {
 	watched, err := sqlc.New(db).DramaEpisodeWatched(ctx, sqlc.DramaEpisodeWatchedParams{
 		UserID: userID, TmdbSeriesID: episode.SeriesID, SeasonNumber: episode.Season, EpisodeNumber: episode.Number,
@@ -264,7 +264,7 @@ func Watched(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, episode *Episo
 	return watched, nil
 }
 
-// watchedProgram は、見た区間を足す、TMDB の話に結びついた番組。
+// watchedProgram は、見た区間を足す、TMDB のエピソードに結びついた番組。
 type watchedProgram struct {
 	serviceID int64
 	startAt   time.Time
@@ -273,11 +273,11 @@ type watchedProgram struct {
 	episode   *Episode
 }
 
-// Report は、ユーザー userID のプレイヤーが、target を実際に再生した区間 intervals を、話に結びついたドラマの番組ごとに足す。
-// 番組の長さのうち、ユーザーが決めた割合 (見たドラマの記録の設定。既定は 20%。アニメの割合とは別。#1649) を見たら、番組に結びついた話を、
-// 見た話にする (設計書 3.9)。
-// 見た区間は、アニメの記録と同じ行に持ち、同じ判定 (設計書 3.8) で決める。見ている作品に入れていない作品の話も、見た話にする。
-// 見た話にした番組は、ユーザーが連携した Simkl などの記録先に、番組と話と記録先の組で 1 回だけ記録する (#1649)。記録は inserter で入れる
+// Report は、ユーザー userID のプレイヤーが、target を実際に再生した区間 intervals を、エピソードに結びついたドラマの番組ごとに足す。
+// 番組の長さのうち、ユーザーが決めた割合 (見たドラマの記録の設定。既定は 20%。アニメの割合とは別。#1649) を見たら、番組に結びついたエピソードを、
+// 見たエピソードにする (設計書 3.9)。
+// 見た区間は、アニメの記録と同じ行に持ち、同じ判定 (設計書 3.8) で決める。見ている作品に入れていない作品のエピソードも、見たエピソードにする。
+// 見たエピソードにした番組は、ユーザーが連携した Simkl などの記録先に、番組とエピソードと記録先の組で 1 回だけ記録する (#1649)。記録は inserter で入れる
 // ジョブで送る。管理者が連携を無効にしていれば、何もせずに false を返す。
 func Report(
 	ctx context.Context, db Database, inserter anime.Inserter, userID uuid.UUID, target *animerecord.Target, intervals []*animerecord.Interval,
@@ -337,7 +337,7 @@ func Report(
 	return true, nil
 }
 
-// watchedPrograms は、見た区間 spans に重なる、TMDB の話に結びついた番組を返す。
+// watchedPrograms は、見た区間 spans に重なる、TMDB のエピソードに結びついた番組を返す。
 // ライブ視聴は、サービスの番組のうち区間に重なるものを、録画の再生は、録画した番組 (録画にコピーした結びつき) を、
 // ライブラリのファイルの再生は、同じ放送の番組を返す。
 func watchedPrograms(ctx context.Context, db sqlc.DBTX, target *animerecord.Target, spans *animerecord.PlayedSpans) ([]*watchedProgram, error) {
@@ -396,7 +396,7 @@ func watchedPrograms(ctx context.Context, db sqlc.DBTX, target *animerecord.Targ
 	return programs, nil
 }
 
-// episodeOf は、結びついた作品と話を、話にする。結びついていないか、話まで決まっていなければ nil を返す。
+// episodeOf は、結びついた作品とエピソードを、Episode にする。結びついていないか、エピソードまで決まっていなければ nil を返す。
 func episodeOf(linked *drama.LinkedEpisode) *Episode {
 	if linked == nil || linked.SeasonNumber == nil || linked.EpisodeNumber == nil {
 		return nil

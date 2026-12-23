@@ -122,7 +122,7 @@ const unsafeFileNameChars = /[\\/:*?"<>|\p{Cc}]/gu;
 const pad2 = (value: number) => String(value).padStart(2, '0');
 
 // captureFileNameItems は、キャプチャのファイル名のテンプレートの書き方 (#500、#1707)。
-// 録画のファイル名のテンプレート (設計書 4.7) と同じ、Go のテンプレートの書き方のうち、キャプチャで分かる項目だけを受け付ける。
+// 録画ファイルの名前のテンプレート (設計書 4.7) と同じ、Go のテンプレートの書き方のうち、キャプチャで分かる項目だけを受け付ける。
 // .StartAt は撮った場面の時刻で、端末のローカル時刻で書く。番組名は、囲み文字を外す。
 export const captureFileNameItems = [
   '{{.Name}}',

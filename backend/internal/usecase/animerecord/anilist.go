@@ -248,7 +248,7 @@ type aniListWishlistMedia struct {
 	} `json:"coverImage"`
 }
 
-// aniListWishlistEntry は、AniList のリストの作品を、見たいリストの作品にする。AniList は次に見る話を持たない。
+// aniListWishlistEntry は、AniList のリストの作品を、見たいリストの作品にする。AniList は次に見るエピソードを持たない。
 func aniListWishlistEntry(media *aniListWishlistMedia, status string, progress *int32) *WishlistEntry {
 	entry := &WishlistEntry{
 		WorkID: media.ID, Status: status, Title: aniListTitle(media.Title), NextEpisode: nil, Progress: nil,
@@ -481,7 +481,7 @@ func aniListEpisode(media *aniListMedia, episode *Episode) (int, error) {
 
 		return 0, fmt.Errorf("%w: the episode number is unknown", ErrPermanent)
 	}
-	// 総集編の 12.5 話のような話は、その前の話までを見たことにする。
+	// 総集編の 12.5 話のようなエピソードは、その前のエピソードまでを見たことにする。
 	watched := int(math.Floor(*episode.Number))
 	if watched < 1 {
 		return 0, fmt.Errorf("%w: the episode number is out of range", ErrPermanent)

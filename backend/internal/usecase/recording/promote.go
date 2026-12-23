@@ -277,7 +277,7 @@ func (r *Recorder) promote(ctx context.Context, logger *slog.Logger, recordingID
 	}
 	if err := r.finishPromotion(ctx, logger, recording, promotion, settings, written); err != nil {
 		if _, ok := errors.AsType[*database.CommitUnknownError](err); ok {
-			// 確定したかどうかを確認できなければ、録画のファイルかもしれないので消さない (#2968)。
+			// 確定したかどうかを確認できなければ、録画ファイルかもしれないので消さない (#2968)。
 			logger.ErrorContext(ctx, "failed to check whether the promotion was committed; keeping the written files", slog.Any("error", err))
 
 			return domain.RecordingFailureReasonStorageUnavailable, err
@@ -544,7 +544,7 @@ func (r *Recorder) notifyPromotion(
 	return emit(payload)
 }
 
-// audienceOf は、昇格した録画の通知を受け取るユーザーを返す。手動の予約と同じく、昇格したユーザーにだけ届ける (設計書 6.2)。
+// audienceOf は、昇格した録画の通知を受け取るユーザーを返す。手動予約と同じく、昇格したユーザーにだけ届ける (設計書 6.2)。
 // ユーザーを消していれば、全員に届ける。
 func audienceOf(createdBy *uuid.UUID) *notification.Audience {
 	if createdBy == nil {

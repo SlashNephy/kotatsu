@@ -28,7 +28,7 @@ import (
 // required:"true" を付けた項目は、どこからも値が与えられなければ起動を止める。
 type Config struct {
 	// TimeZone は、表示のタイムゾーン (設計書 8.1)。IANA の名前 (Asia/Tokyo など) で書く。
-	// 番組表の放送日、ルールの曜日と時間帯、録画のファイル名、通知の文の時刻を、このタイムゾーンで決める。
+	// 番組表の放送日、ルールの曜日と時間帯、録画ファイルの名前、通知の文の時刻を、このタイムゾーンで決める。
 	TimeZone  string    `yaml:"time_zone"`
 	Server    Server    `yaml:"server"`
 	Metrics   Metrics   `yaml:"metrics"`
@@ -44,7 +44,7 @@ type Config struct {
 	AnimeLinking AnimeLinking `yaml:"anime_linking"`
 	// AnimeRecords は、見たアニメを Annict と AniList に記録する設定 (#927)。
 	AnimeRecords AnimeRecords `yaml:"anime_records"`
-	// TMDB は、ドラマの番組を TMDB の作品と話に結びつける連携の設定 (#1651、設計書 3.9)。
+	// TMDB は、ドラマの番組を TMDB の作品とエピソードに結びつける連携の設定 (#1651、設計書 3.9)。
 	TMDB TMDB `yaml:"tmdb"`
 	// Simkl は、見たドラマを Simkl に記録する連携の設定 (#1649、設計書 3.9)。
 	Simkl Simkl `yaml:"simkl"`
@@ -195,7 +195,7 @@ type Storage struct {
 	// PoolOrder は、Pools を書いた順のプール ID。優先順位が同じプールは、この順に選ぶ (設計書 5.6)。
 	// 対応 (map) では順が失われるので、読み込むときに設定ファイルか環境変数から求める。
 	PoolOrder []string `yaml:"-"`
-	// DataDir は、録画の生成物 (インデックス、代表画像、プレビュー画像) を、セグメントのファイルの ID ごとに置くディレクトリ (設計書 5.6)。
+	// DataDir は、録画の生成ファイル (インデックス、代表画像、プレビュー画像) を、セグメントのファイルの ID ごとに置くディレクトリ (設計書 5.6)。
 	// プールを設定するロールでは必ず設定する。プールをマウントするロール (mikan、nekonote、tenban、kyusu) で、同じディレクトリをマウントする。
 	DataDir string `yaml:"data_dir"`
 	// TimeshiftDir は、タイムシフトのバッファ (放送を一定時間だけ残すチャンクのファイル) を置くディレクトリ。
@@ -353,7 +353,7 @@ type AnimeLinking struct {
 	ArmURL Secret `yaml:"arm_url"`
 }
 
-// TMDB は、ドラマの番組を TMDB の作品と話に結びつける連携の設定 (#1651、設計書 3.9)。
+// TMDB は、ドラマの番組を TMDB の作品とエピソードに結びつける連携の設定 (#1651、設計書 3.9)。
 // 連携するかどうかと、TMDB の API の読み取りアクセストークンは、管理者が連携の画面で決める。
 type TMDB struct {
 	// URL は、TMDB の API を向ける先のオリジン。空なら https://api.themoviedb.org にする。
@@ -709,7 +709,7 @@ func (c *Config) validateBackupDir() error {
 	return nil
 }
 
-// validateDataDir は、データディレクトリを検査する。プールを設定するロールでは、生成物を置くので必ず要る。
+// validateDataDir は、データディレクトリを検査する。プールを設定するロールでは、生成ファイルを置くので必ず要る。
 func (s *Storage) validateDataDir() error {
 	switch {
 	case s.DataDir == "" && len(s.Pools) > 0:

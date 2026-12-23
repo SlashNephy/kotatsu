@@ -328,7 +328,7 @@ function Player({ recordingId, start }: { recordingId: string; start: number | u
     return { from: at, to: at, label: t('player.gapMark', { duration: formatDuration(length) }) };
   });
   // autoCaptionsControl は、字幕の自動生成の状態と、生成を頼む操作。録画の詳細と同じく、音声を取り出せるのは TS のセグメントだけで、
-  // 録画中は頼めない。視聴者には、生成を頼ませない。
+  // 録画中は頼めない。視聴者ロールのユーザーには、生成を頼ませない。
   const autoCaptionsControl: AutoCaptionsControl | null =
     stillRecording || !recording.files.some((file) => file.kind === 'SEGMENT')
       ? null
@@ -392,7 +392,7 @@ function Player({ recordingId, start }: { recordingId: string; start: number | u
         initialSeek: start === undefined ? null : resumeAt,
         initial: resumeAt,
         // 終わりの直前から読むと、映像のフレームが届かずに失敗するので、映像が入るだけ手前から読む (#1576)。
-        // CM の区間が録画の終わりまで続く回で、CM を飛ばすと、ここに来る。
+        // CM の区間が終わりまで続く録画で、CM を飛ばすと、ここに来る。
         restartFrom: (seconds) => playableStart(seconds, duration),
         growing: stillRecording,
         clockAt: (seconds) => broadcastTime(recordedFrom, gaps, seconds),

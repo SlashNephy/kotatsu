@@ -93,7 +93,7 @@ func TestStoppedTime(t *testing.T) {
 	}
 }
 
-// TestRecordedBefore は、録り始めに EIT[p/f] で読んだ番組の情報で、同じ回を録画済みかを決めることを確認する (#1500)。
+// TestRecordedBefore は、録り始めに EIT[p/f] で読んだ番組の情報で、同じエピソードを録画済みかを決めることを確認する (#1500)。
 func TestRecordedBefore(t *testing.T) {
 	t.Parallel()
 
@@ -117,14 +117,14 @@ func TestRecordedBefore(t *testing.T) {
 		want       bool
 	}{
 		{name: "録画がない", epgName: third, info: info("", nil), rows: []sqlc.ListEarlierRecordedEpisodesRow{}, want: false},
-		{name: "番組表の番組名で同じ回", epgName: third, info: info("", nil), rows: []sqlc.ListEarlierRecordedEpisodesRow{row(third, nil)}, want: true},
-		{name: "違う回", epgName: fourth, info: info("", nil), rows: []sqlc.ListEarlierRecordedEpisodesRow{row(third, nil)}, want: false},
+		{name: "番組表の番組名で同じエピソード", epgName: third, info: info("", nil), rows: []sqlc.ListEarlierRecordedEpisodesRow{row(third, nil)}, want: true},
+		{name: "違うエピソード", epgName: fourth, info: info("", nil), rows: []sqlc.ListEarlierRecordedEpisodesRow{row(third, nil)}, want: false},
 		{
 			name: "放送の番組名を、番組表の番組名より優先する", epgName: fourth, info: info(third, nil),
 			rows: []sqlc.ListEarlierRecordedEpisodesRow{row(third, nil)}, want: true,
 		},
 		{
-			name: "放送の番組名で違う回と分かる", epgName: third, info: info(fourth, nil),
+			name: "放送の番組名で違うエピソードと分かる", epgName: third, info: info(fourth, nil),
 			rows: []sqlc.ListEarlierRecordedEpisodesRow{row(third, nil)}, want: false,
 		},
 		{

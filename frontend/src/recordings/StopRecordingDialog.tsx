@@ -14,11 +14,11 @@ type Props = {
   // forget なら、消えた予約を Relay のストアからも消す。予約を番組に結び付けて出している画面で使う。
   forget?: boolean;
   onClose: () => void;
-  // onStopped は、中止したら呼ぶ。kept は、予約を消さずに無効にしたかどうか (ルール予約と、引き継いだ予約)。
+  // onStopped は、中止したら呼ぶ。kept は、予約を消さずに無効にしたかどうか (ルール予約とリレー予約)。
   onStopped: (kept: boolean) => void;
 };
 
-// StopRecordingDialog は、録画中の録画を中止する前に確認する。手動の予約は消し、ルール予約は無効にする (deleteReservation) と、
+// StopRecordingDialog は、録画中の録画を中止する前に確認する。手動予約は消し、ルール予約は無効にする (deleteReservation) と、
 // mikan がその時点で録画を止め、それまでに録れたファイルを残す (設計書 5.5)。
 export function StopRecordingDialog({
   reservationId,

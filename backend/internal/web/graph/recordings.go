@@ -45,7 +45,7 @@ type recordingCursor struct {
 	ID           uuid.UUID `json:"id"`
 }
 
-// librarian は、録画を消し、保護し、タグを付ける操作者を返す。視聴者には許さない (設計書 9.7)。
+// librarian は、録画を消し、保護し、タグを付ける操作者を返す。視聴者ロールのユーザーには許さない (設計書 9.7)。
 func librarian(ctx context.Context) (*audit.Actor, error) {
 	principal, err := viewer(ctx)
 	if err != nil {
@@ -627,12 +627,12 @@ func (r *Resolver) reanalyzeRecording(ctx context.Context, globalID string) (boo
 		return false, NewError(CodeConflict, "the recording is still being recorded")
 	}
 
-	// 頼まれてやり直すので、取り込んだ録画の解析より先に回す。
+	// 頼まれてやり直すので、インポートした録画の解析より先に回す。
 	return analysis.EnqueuePriority(ctx, r.db, r.jobs, recordingID)
 }
 
 // detectRecordingCM は、録画の CM の区間を見分けるジョブを入れる (設計書 6.1)。同じ録画のジョブを待っていれば、入れずに false を返す。
-// 全体や予約の設定にかかわらず見分ける。画像の作り直しや解析のやり直しと同じく、視聴者には許さない (設計書 9.7)。
+// 全体や予約の設定にかかわらず見分ける。画像の作り直しや解析のやり直しと同じく、視聴者ロールのユーザーには許さない (設計書 9.7)。
 func (r *Resolver) detectRecordingCM(ctx context.Context, globalID string) (bool, error) {
 	if _, err := librarian(ctx); err != nil {
 		return false, err
@@ -654,7 +654,7 @@ func (r *Resolver) detectRecordingCM(ctx context.Context, globalID string) (bool
 	if recording.State == dbStateRecording {
 		return false, NewError(CodeConflict, "the recording is still being recorded")
 	}
-	// 見分けるのは TS のセグメントだけ。EPGStation から取り込んだ MP4 のような、TS のない録画は見分けられない。
+	// 見分けるのは TS のセグメントだけ。EPGStation からインポートした MP4 のような、TS のない録画は見分けられない。
 	files, err := r.queries.ListRecordingFilesByRecordings(ctx, []uuid.UUID{recordingID})
 	if err != nil {
 		return false, fmt.Errorf("failed to list the recording files: %w", err)
@@ -667,7 +667,7 @@ func (r *Resolver) detectRecordingCM(ctx context.Context, globalID string) (bool
 }
 
 // generateRecordingCaptions は、録画の音声から字幕を自動生成するジョブを入れる (設計書 6.1、#1682)。同じ録画のジョブを待っていれば、入れずに false を返す。
-// 全体や予約の設定にかかわらず生成する。CM の区間の見分けと同じく、視聴者には許さない (設計書 9.7)。
+// 全体や予約の設定にかかわらず生成する。CM の区間の見分けと同じく、視聴者ロールのユーザーには許さない (設計書 9.7)。
 // whisper-cli とモデルがあるかは、ジョブを動かす nekonote でしか分からないので、ここでは確認しない。
 func (r *Resolver) generateRecordingCaptions(ctx context.Context, globalID string) (bool, error) {
 	if _, err := librarian(ctx); err != nil {
@@ -689,7 +689,7 @@ func (r *Resolver) generateRecordingCaptions(ctx context.Context, globalID strin
 	if recording.State == dbStateRecording {
 		return false, NewError(CodeConflict, "the recording is still being recorded")
 	}
-	// 音声を取り出すのは TS のセグメントだけ。EPGStation から取り込んだ MP4 のような、TS のない録画には作れない。
+	// 音声を取り出すのは TS のセグメントだけ。EPGStation からインポートした MP4 のような、TS のない録画には作れない。
 	files, err := r.queries.ListRecordingFilesByRecordings(ctx, []uuid.UUID{recordingID})
 	if err != nil {
 		return false, fmt.Errorf("failed to list the recording files: %w", err)

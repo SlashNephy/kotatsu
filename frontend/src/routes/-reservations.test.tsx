@@ -27,9 +27,9 @@ function firstRow(): HTMLElement {
 }
 
 describe('予約の一覧', () => {
-  test('Kotatsu が同じ回を録画済みと分かって無効にした予約は、理由と先に録った局を出し、有効に戻すと理由を消す (#1500)', async () => {
+  test('Kotatsu が同じエピソードを録画済みと分かって無効にした予約は、理由と先に録った局を出し、有効に戻すと理由を消す (#1500)', async () => {
     await renderRoute(Route, '/reservations', '/reservations', createDemoEnvironment());
-    // デモでは、地上波の「こたつ探偵」の予約を、BS の局で先に録った同じ回と分かったものとして置いている。
+    // デモでは、地上波の「こたつ探偵」の予約を、BS の局で先に録ったものと同じエピソードと分かったものとして置いている。
     const reason = await screen.findByText(/^同じエピソードを.+で録画済みなので録画しない$/);
     const row = rowOf(reason);
     expect(row.dataset.disabled).toBe('true');
@@ -79,7 +79,7 @@ describe('予約の一覧', () => {
     expect(within(row).getByText('録画中')).toBeDefined();
     fireEvent.click(within(dialog).getByRole('button', { name: '中止する' }));
 
-    // 手動の予約は消えるので、一覧からも消す。
+    // 手動予約は消えるので、一覧からも消す。
     await waitFor(() => expect(screen.queryByText('録画中の検証')).toBeNull());
     expect(screen.queryByRole('dialog', { name: '録画を中止' })).toBeNull();
   });

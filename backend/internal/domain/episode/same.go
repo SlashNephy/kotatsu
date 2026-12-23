@@ -14,8 +14,8 @@ func digitSequence(s string) string {
 	return strings.Join(digitsPattern.FindAllString(s, -1), ",")
 }
 
-// SameSeries は、2 つの回のシリーズが同じかどうかを返す。
-// 期を持つ側と、編を書かない側は同じとみない。期を書かない番組名は 1 期の回かもしれないので、2 期を録り逃すより 1 本多く録る。
+// SameSeries は、2 つのエピソードのシリーズが同じかどうかを返す。
+// 期を持つ側と、編を書かない側は同じとみない。期を書かない番組名は 1 期のエピソードかもしれないので、2 期を録り逃すより 1 本多く録る。
 func SameSeries(a, b *Episode) bool {
 	if a.Series == b.Series {
 		return true
@@ -29,7 +29,7 @@ func subtitlesConflict(a, b *Episode) bool {
 	return a.Subtitle != "" && b.Subtitle != "" && !a.UncertainSubtitle && !b.UncertainSubtitle && a.Subtitle != b.Subtitle
 }
 
-// summaryMatches は、2 つの回の概要が一致するかどうかを返す。
+// summaryMatches は、2 つのエピソードの概要が一致するかどうかを返す。
 func summaryMatches(a, b *Episode) bool {
 	switch {
 	case a.Number == 0 || a.Number != b.Number:
@@ -46,7 +46,7 @@ func summaryMatches(a, b *Episode) bool {
 	return SameSeries(a, b) || (a.Series != "" && b.Series != "" && (strings.Contains(a.Series, b.Series) || strings.Contains(b.Series, a.Series)))
 }
 
-// sameAnime は、両方にしょぼいカレンダーの作品と話数があれば、それで同じ回かを決める。2 つ目の値は、決まったかどうか。
+// sameAnime は、両方にしょぼいカレンダーの作品と話数があれば、それで同じエピソードかを決める。2 つ目の値は、決まったかどうか。
 func sameAnime(a, b *Episode) (bool, bool) {
 	if a.Anime == nil || b.Anime == nil {
 		return false, false
@@ -55,13 +55,13 @@ func sameAnime(a, b *Episode) (bool, bool) {
 	return *a.Anime == *b.Anime, true
 }
 
-// Same は、2 つの回が同じ回かどうかを返す。
+// Same は、2 つのエピソードが同じかどうかを返す。
 func Same(a, b *Episode) bool {
 	if same, decided := sameAnime(a, b); decided {
 		return same
 	}
-	// 片方だけがしょぼいカレンダーの話に結びついたときは、番組名で回が分かる側どうしだけを比較する。
-	// 話数もサブタイトルも読めない側を番組名の規則で比較すると、シリーズが同じだけで、どの回とも同じ回になる。
+	// 片方だけがしょぼいカレンダーのエピソードに結びついたときは、番組名でエピソードが分かる側どうしだけを比較する。
+	// 話数もサブタイトルも読めない側を番組名の規則で比較すると、シリーズが同じだけで、どのエピソードとも同じになる。
 	if !a.knownByTitle() || !b.knownByTitle() {
 		return false
 	}
@@ -80,7 +80,7 @@ func Same(a, b *Episode) bool {
 		return true
 	}
 
-	// サブタイトルが一致してシリーズ名が違うときは、片方の芯がもう片方のシリーズ名に含まれれば同じ回とする。
+	// サブタイトルが一致してシリーズ名が違うときは、片方の芯がもう片方のシリーズ名に含まれれば同じエピソードとする。
 	return coreContained(a, b) || coreContained(b, a)
 }
 
@@ -88,13 +88,13 @@ func coreContained(a, b *Episode) bool {
 	return utf8.RuneCountInString(a.Core) >= MinCoreLength && strings.Contains(b.Series, a.Core)
 }
 
-// certainlySame は、2 つの回が確かに同じ回かどうかを返す。まとめ方の最初に、推移的につなぐのに使う。
+// certainlySame は、2 つのエピソードが確かに同じかどうかを返す。まとめ方の最初に、推移的につなぐのに使う。
 func certainlySame(a, b *Episode) bool {
 	if same, decided := sameAnime(a, b); decided {
 		return same
 	}
-	// 片方だけがしょぼいカレンダーの話に結びついたときは、番組名で回が分かる側どうしだけを比較する。
-	// 話数もサブタイトルも読めない側を番組名の規則で比較すると、シリーズが同じだけで、どの回とも同じ回になる。
+	// 片方だけがしょぼいカレンダーのエピソードに結びついたときは、番組名でエピソードが分かる側どうしだけを比較する。
+	// 話数もサブタイトルも読めない側を番組名の規則で比較すると、シリーズが同じだけで、どのエピソードとも同じになる。
 	if !a.knownByTitle() || !b.knownByTitle() {
 		return false
 	}
@@ -120,8 +120,8 @@ func weeklyKey(fingerprint string) string {
 	return digitsPattern.ReplaceAllString(fingerprint, "#")
 }
 
-// SuppressWeeklySummaries は、毎週同じ概要 (番組紹介) を、関わる回の概要の指紋から除く。
-// 同じキーの中で話数が 2 種類以上あれば、その概要は回を見分けないので使わない。episodes の指紋を書き換える。
+// SuppressWeeklySummaries は、毎週同じ概要 (番組紹介) を、関わるエピソードの概要の指紋から除く。
+// 同じキーの中で話数が 2 種類以上あれば、その概要はエピソードを見分けないので使わない。episodes の指紋を書き換える。
 func SuppressWeeklySummaries(episodes []*Episode) {
 	numbers := map[string]map[int]bool{}
 	for _, ep := range episodes {

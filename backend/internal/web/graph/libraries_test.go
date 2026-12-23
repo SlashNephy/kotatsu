@@ -175,7 +175,7 @@ func TestLibraries(t *testing.T) {
 			Kind string `json:"kind"`
 		} `json:"libraries"`
 	}
-	require.Empty(t, viewer.query(t, librariesQuery, map[string]any{}, &libraries), "視聴者も使える")
+	require.Empty(t, viewer.query(t, librariesQuery, map[string]any{}, &libraries), "視聴者ロールのユーザーも使える")
 	require.Len(t, libraries.Libraries, 2)
 	assert.Equal(t, poolMain, libraries.Libraries[0].Name)
 	assert.Equal(t, "POOL", libraries.Libraries[0].Kind)
@@ -358,7 +358,7 @@ func TestLibraryFile(t *testing.T) {
 	assert.InDelta(t, 1.5, made.LibraryFile.CMSections[0].StartSeconds, 1e-9)
 	assert.InDelta(t, 16.5, made.LibraryFile.CMSections[0].EndSeconds, 1e-9)
 
-	// 字幕の自動生成は、頼まれたときだけ。視聴者は頼めない。
+	// 字幕の自動生成は、頼まれたときだけ。視聴者ロールのユーザーは頼めない。
 	assert.Empty(t, made.LibraryFile.AutoCaptions)
 	assert.Equal(t, "NOT_GENERATED", made.LibraryFile.AutoCaptionsStatus.State)
 	assert.Equal(t, []string{codeForbidden},

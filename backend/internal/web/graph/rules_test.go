@@ -273,7 +273,7 @@ func TestRuleErrors(t *testing.T) {
 		})
 	}
 
-	// 視聴者も、ルールの一覧とプレビューは見られる。
+	// 視聴者ロールのユーザーも、ルールの一覧とプレビューは見られる。
 	t.Run("viewer can read", func(t *testing.T) {
 		t.Parallel()
 

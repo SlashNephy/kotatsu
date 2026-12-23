@@ -2,7 +2,7 @@
 //
 // Mirakurun 互換の API を持ち、合成した EPG とイベントを返し、testdata/ts/test.ts を繰り返し流す。
 // --demo-interval を指定すると、その間隔で放送中の番組を延長し、番組の update イベントを発生させる。
-// --demo-relay を指定すると、その間隔で、最初のサービスの放送中の番組を 2 分後に終わらせ、--demo-relay-to のサービスへイベントリレーで引き継ぐ。
+// --demo-relay を指定すると、その間隔で、最初のサービスの放送中の番組を 2 分後に終わらせ、--demo-relay-to のサービスへイベントリレーで続ける。
 // --control を指定すると、E2E テストが EPG を変える制御用のエンドポイントを、そのアドレスで開く (controlHandler)。
 package main
 
@@ -56,7 +56,7 @@ func run() int {
 type demoOptions struct {
 	// interval は、放送中の番組を延長する間隔。
 	interval time.Duration
-	// relay は、最初のサービスの番組をイベントリレーで引き継がせる間隔。relayTo は、引き継ぐ先の Mirakurun のサービス ID。
+	// relay は、最初のサービスの番組をイベントリレーで続けさせる間隔。relayTo は、リレー先のサービスの、Mirakurun のサービス ID。
 	relay   time.Duration
 	relayTo int64
 }
@@ -200,14 +200,14 @@ func extendAiringProgram(ctx context.Context, logger *slog.Logger, server *faket
 const (
 	// serviceIDBase は、Mirakurun のサービス ID を組み立てる基数 (networkId × 100000 + serviceId)。
 	serviceIDBase = 100_000
-	// relayLead は、デモで番組を終わらせて引き継ぐまでの時間。
+	// relayLead は、デモで番組を終わらせてリレー先へ移るまでの時間。
 	relayLead = 2 * time.Minute
-	// relayEventIDBase は、デモで引き継ぐ先に足す番組の EID の始まり。
+	// relayEventIDBase は、デモで足すリレー先の番組の EID の始まり。
 	relayEventIDBase = 60000
 )
 
-// relayAiringProgram は、interval ごとに、サービスの放送中の番組を relayLead 後に終わらせ、サービス to へイベントリレーで引き継ぐ (#2791)。
-// 実際の放送と同じく、引き継ぐ先の番組は、移った時点で初めて EPG に出す。引き継ぐ先でその時刻に放送している番組は、その時刻で終わらせる。
+// relayAiringProgram は、interval ごとに、サービスの放送中の番組を relayLead 後に終わらせ、サービス to へイベントリレーで続ける (#2791)。
+// 実際の放送と同じく、リレー先の番組は、移った時点で初めて EPG に出す。リレー先のサービスでその時刻に放送している番組は、その時刻で終わらせる。
 func relayAiringProgram(ctx context.Context, logger *slog.Logger, server *faketuner.Server, networkID, serviceID int, to int64, interval time.Duration) {
 	toNetwork, toService := int(to/serviceIDBase), int(to%serviceIDBase)
 	for n := 0; ; n++ {
@@ -234,7 +234,7 @@ func relayAiringProgram(ctx context.Context, logger *slog.Logger, server *faketu
 	}
 }
 
-// announceRelay は、サービスの放送中の番組を時刻 at に終わらせ、引き継ぐ先を EPG に載せる。
+// announceRelay は、サービスの放送中の番組を時刻 at に終わらせ、リレー先を EPG に載せる。
 // 元のサービスでも、at からは次の番組を放送する。
 func announceRelay(server *faketuner.Server, networkID, serviceID, toNetwork, toService, eventID int, at time.Time) (*faketuner.Program, error) {
 	program := server.AiringProgram(networkID, serviceID, time.Now())
@@ -243,7 +243,7 @@ func announceRelay(server *faketuner.Server, networkID, serviceID, toNetwork, to
 	}
 	start := time.UnixMilli(program.StartAt)
 	end := start.Add(time.Duration(program.Duration) * time.Millisecond)
-	// 引き継ぐ時刻より前に終わる番組は、延ばさずに次の回へ回す。次の番組の長さが負にならないようにする。
+	// リレー先へ移る時刻より前に終わる番組は、延ばさずに次の回へ回す。次の番組の長さが負にならないようにする。
 	if end.Before(at) {
 		return nil, errors.New("the airing program ends before the relay")
 	}
@@ -263,7 +263,7 @@ func announceRelay(server *faketuner.Server, networkID, serviceID, toNetwork, to
 	return program, nil
 }
 
-// addRelayedProgram は、引き継ぐ先に、from の続きの番組を時刻 at から足す。
+// addRelayedProgram は、リレー先のサービスに、from の続きの番組を時刻 at から足す。
 func addRelayedProgram(ctx context.Context, logger *slog.Logger, server *faketuner.Server, from *faketuner.Program, network, service, eventID int, at time.Time) {
 	end := at.Add(30 * time.Minute)
 	if airing := server.AiringProgram(network, service, at); airing != nil {

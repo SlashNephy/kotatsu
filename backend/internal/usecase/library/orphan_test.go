@@ -25,12 +25,12 @@ import (
 
 const (
 	orphanName = "消し忘れ.m2ts"
-	// orphanSegmentDir は、持ち主のセグメントのファイルが DB にない、生成物のディレクトリ。
+	// orphanSegmentDir は、持ち主のセグメントのファイルが DB にない、生成ファイルのディレクトリ。
 	orphanSegmentDir = "0199f0a0-0000-7000-8000-00000000dead"
 	removedByJoin    = "つなぐ元.m2ts"
 	// timeshiftChunk は、タイムシフトのディレクトリにある、DB にないチャンクのファイル。
 	timeshiftChunk = "1/chunk.m2ts"
-	// removedByJoinSegmentDir は、つなぐ元のセグメントの生成物のディレクトリ。
+	// removedByJoinSegmentDir は、つなぐ元のセグメントの生成ファイルのディレクトリ。
 	removedByJoinSegmentDir = "0199f0a0-0000-7000-8000-00000000beef"
 )
 
@@ -91,8 +91,8 @@ func (f *fixture) orphans(t *testing.T) []orphan {
 	return result
 }
 
-// TestFindOrphans は、DB にないファイルと、持ち主のない生成物のディレクトリだけを返し、
-// 録画のファイルとその生成物、つないでいる途中のファイルとつなぐ元のファイルとその生成物、書いたばかりのファイル、
+// TestFindOrphans は、DB にないファイルと、持ち主のない生成ファイルのディレクトリだけを返し、
+// 録画ファイルとその生成ファイル、つないでいる途中のファイルとつなぐ元のファイルとその生成ファイル、書いたばかりのファイル、
 // 隠しファイルと lost+found は返さないことを確認する。データディレクトリにある、ID の名前でないものは、ファイルとして返す。
 func TestFindOrphans(t *testing.T) {
 	t.Parallel()
@@ -317,17 +317,17 @@ func TestDeleteOrphans(t *testing.T) {
 		deleted    bool
 	}{
 		{name: "DB にないファイルを消す", pool: poolID, path: orphanName, segmentDir: false, deleted: true},
-		{name: "持ち主のない生成物のディレクトリを消す", pool: kago.DataPoolID, path: orphanSegmentDir, segmentDir: true, deleted: true},
-		{name: "録画のファイルは消さない", pool: poolID, path: recordingName + ".m2ts", segmentDir: false, deleted: false},
-		{name: "録画の生成物のディレクトリは消さない", pool: kago.DataPoolID, path: "", segmentDir: true, deleted: false},
-		{name: "生成物のディレクトリの中は消さない", pool: kago.DataPoolID, path: orphanSegmentDir + "/thumbnail.jpg", segmentDir: false, deleted: false},
-		{name: "プールの中は生成物のディレクトリとしては消さない", pool: poolID, path: orphanSegmentDir, segmentDir: true, deleted: false},
+		{name: "持ち主のない生成ファイルのディレクトリを消す", pool: kago.DataPoolID, path: orphanSegmentDir, segmentDir: true, deleted: true},
+		{name: "録画ファイルは消さない", pool: poolID, path: recordingName + ".m2ts", segmentDir: false, deleted: false},
+		{name: "録画の生成ファイルのディレクトリは消さない", pool: kago.DataPoolID, path: "", segmentDir: true, deleted: false},
+		{name: "生成ファイルのディレクトリの中は消さない", pool: kago.DataPoolID, path: orphanSegmentDir + "/thumbnail.jpg", segmentDir: false, deleted: false},
+		{name: "プールの中は生成ファイルのディレクトリとしては消さない", pool: poolID, path: orphanSegmentDir, segmentDir: true, deleted: false},
 		{name: "つないでいる途中のファイルは消さない", pool: poolID, path: recordingName + ".m2ts.joining", segmentDir: false, deleted: false},
 		{name: "つなぐ元のファイルは消さない", pool: poolID, path: removedByJoin, segmentDir: false, deleted: false},
-		{name: "つなぐ元の生成物のディレクトリは消さない", pool: kago.DataPoolID, path: removedByJoinSegmentDir, segmentDir: true, deleted: false},
+		{name: "つなぐ元の生成ファイルのディレクトリは消さない", pool: kago.DataPoolID, path: removedByJoinSegmentDir, segmentDir: true, deleted: false},
 		{name: "書いたばかりのファイルは消さない", pool: poolID, path: "録画中.m2ts", segmentDir: false, deleted: false},
 		{name: "隠しファイルは消さない", pool: poolID, path: ".DS_Store", segmentDir: false, deleted: false},
-		{name: "ファイルを生成物のディレクトリとしては消さない", pool: poolID, path: orphanName, segmentDir: true, deleted: false},
+		{name: "ファイルを生成ファイルのディレクトリとしては消さない", pool: poolID, path: orphanName, segmentDir: true, deleted: false},
 		{name: "プールの外は消さない", pool: poolID, path: "../" + orphanName, segmentDir: false, deleted: false},
 		{name: "タイムシフトのバッファは消さない", pool: kago.TimeshiftPoolID, path: timeshiftChunk, segmentDir: false, deleted: false},
 		{name: "ないファイル", pool: poolID, path: "ない.m2ts", segmentDir: false, deleted: false},
@@ -339,7 +339,7 @@ func TestDeleteOrphans(t *testing.T) {
 			f := orphanFixture(t)
 			path := tt.path
 			if path == "" {
-				// 録画の生成物のディレクトリ。ID は fixture を作るまで分からない。
+				// 録画の生成ファイルのディレクトリ。ID は fixture を作るまで分からない。
 				path = f.segmentID.String()
 			}
 			result, err := f.library.DeleteOrphans(t.Context(), f.pool, audit.User(f.userID),

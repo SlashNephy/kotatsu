@@ -98,7 +98,7 @@ func nameKeywords(words ...string) []keywordInput {
 	return keywords
 }
 
-// TestSiteSearch は、ヘッダーの検索が、番組、録画、録画のルール、視聴ルール、録画予約、視聴予約を、同じ語でまとめて探すことを確認する。
+// TestSiteSearch は、ヘッダーの検索が、番組、録画、録画ルール、視聴ルール、録画予約、視聴予約を、同じ語でまとめて探すことを確認する。
 // 番組と録画は、それぞれの画面に、語ごとに番組名のキーワードを渡したときと同じものを返す (設計書 10.3)。
 func TestSiteSearch(t *testing.T) {
 	t.Parallel()

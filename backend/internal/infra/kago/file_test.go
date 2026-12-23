@@ -157,8 +157,8 @@ func TestWriteFileUnknownPool(t *testing.T) {
 	require.ErrorIs(t, store.WriteFile(poolUnmounted, "index", []byte("written")), kago.ErrPoolNotMounted)
 }
 
-// TestWriteFileDataLocation は、生成物を録画のプールでなく、データディレクトリの「セグメントのファイルの ID/名前」に書き、
-// 別のファイルの ID の生成物と混ぜないことを確認する (設計書 5.6、#2350)。
+// TestWriteFileDataLocation は、生成ファイルを録画のプールでなく、データディレクトリの「セグメントのファイルの ID/名前」に書き、
+// 別のファイルの ID の生成ファイルと混ぜないことを確認する (設計書 5.6、#2350)。
 func TestWriteFileDataLocation(t *testing.T) {
 	t.Parallel()
 
@@ -178,7 +178,7 @@ func TestWriteFileDataLocation(t *testing.T) {
 	entries, err := os.ReadDir(mount)
 	require.NoError(t, err)
 	assert.Empty(t, entries)
-	// データディレクトリがなければ、生成物を書かない。
+	// データディレクトリがなければ、生成ファイルを書かない。
 	loc := kago.DataLocation(first, kago.IndexFileName)
 	require.ErrorIs(t, kago.New(map[string]string{poolMain: mount}, nil).WriteFile(loc.PoolID, loc.Path, []byte("i")), kago.ErrPoolNotMounted)
 }

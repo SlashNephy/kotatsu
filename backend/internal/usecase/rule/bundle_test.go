@@ -16,7 +16,7 @@ const (
 	// bsNetworkID と bsServiceID は、faketuner.DefaultOptions の BS のサービス (こたつ BS)。
 	bsNetworkID = 4
 	bsServiceID = 101
-	// episodeName は、同じ回をまとめるテストの番組名。
+	// episodeName は、同じエピソードをまとめるテストの番組名。
 	episodeName = "灯台の地図 #3「霧笛」"
 )
 
@@ -33,7 +33,7 @@ func episodeProgram(networkID, serviceID, eventID int, offset time.Duration, nam
 	}
 }
 
-// earlyAndLateEpisodes は、同じ回を、地上波で 5 時間後 (eventId 300) と、BS で 29 時間後 (eventId 400) に流す番組。
+// earlyAndLateEpisodes は、同じエピソードを、地上波で 5 時間後 (eventId 300) と、BS で 29 時間後 (eventId 400) に流す番組。
 func earlyAndLateEpisodes() []*faketuner.Program {
 	return []*faketuner.Program{
 		episodeProgram(grNetworkID, grServiceID, 300, 5*time.Hour, episodeName),
@@ -72,14 +72,14 @@ func (f *engineFixture) reservedEpisodes(t *testing.T) map[int64]bool {
 	return reserved
 }
 
-// TestEngineBundlesSameEpisodes は、同じ回をまとめるルールが、局をまたいだ同じ回のうち、最初の放送だけを予約することを確認する (#1498)。
+// TestEngineBundlesSameEpisodes は、同じエピソードをまとめるルールが、局をまたいだ同じエピソードのうち、最初の放送だけを予約することを確認する (#1498)。
 func TestEngineBundlesSameEpisodes(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name   string
 		bundle bool
-		// otherRule は、同じ回をまとめないルールにも、BS の放送を一致させるかどうか。
+		// otherRule は、同じエピソードをまとめないルールにも、BS の放送を一致させるかどうか。
 		otherRule bool
 		want      map[int64]bool
 	}{
@@ -103,14 +103,14 @@ func TestEngineBundlesSameEpisodes(t *testing.T) {
 	}
 }
 
-// TestEngineSkipsRecordedEpisodes は、同じ回を「録った回を見る期間」の内に録っていれば、どの放送も予約しないことを確認する (#1498)。
-// 録画履歴は、自分で録ったものを期間で切り、ほかの録画ソフトから引き継いだものは切らない。録画中の録画も数える。
+// TestEngineSkipsRecordedEpisodes は、同じエピソードを「録画済みのエピソードを見る期間」の内に録っていれば、どの放送も予約しないことを確認する (#1498)。
+// 録画履歴は、自分で録ったものを期間で切り、ほかの録画ソフトからインポートしたものは切らない。録画中の録画も数える。
 func TestEngineSkipsRecordedEpisodes(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		// started は、録った回の録画が始まった、testNow からの時間。
+		// started は、録画済みのエピソードの録画が始まった、testNow からの時間。
 		started  time.Duration
 		imported bool
 		// recording は、録画履歴でなく、録画中の録画として入れるかどうか。
@@ -119,7 +119,7 @@ func TestEngineSkipsRecordedEpisodes(t *testing.T) {
 	}{
 		{name: "期間の内に録った", started: -rule.RecordedEpisodeWindow + time.Minute, want: map[int64]bool{}},
 		{name: "期間より前に録った", started: -rule.RecordedEpisodeWindow - time.Minute, want: map[int64]bool{300: true}},
-		{name: "引き継いだ履歴は期間で切らない", started: -rule.RecordedEpisodeWindow - time.Minute, imported: true, want: map[int64]bool{}},
+		{name: "インポートした履歴は期間で切らない", started: -rule.RecordedEpisodeWindow - time.Minute, imported: true, want: map[int64]bool{}},
 		{name: "録画中の録画も数える", started: -10 * time.Minute, recording: true, want: map[int64]bool{}},
 	}
 	for _, tt := range tests {
@@ -128,7 +128,7 @@ func TestEngineSkipsRecordedEpisodes(t *testing.T) {
 
 			f := newEngineFixture(t, earlyAndLateEpisodes()...)
 			start := testNow().Add(tt.started)
-			// 録った回は、別の局で、サブタイトルを書かずに流れた同じ回とする。
+			// 録画済みのエピソードは、別の局で、サブタイトルを書かずに流れた同じエピソードとする。
 			const recordedName = "灯台の地図 #3"
 			var err error
 			if tt.recording {
@@ -168,8 +168,8 @@ func TestEngineKeepsNextEpisodeWhenConflicting(t *testing.T) {
 	assert.Equal(t, map[int64]bool{300: true, 400: true}, f.reservedEpisodes(t))
 }
 
-// TestEngineSkipsCancelledEpisodeInBundle は、人が取り消した最初の放送をまとめる前に外し、次の放送を予約することを確認する (#1498、#1504)。
-// 取り消した放送を選ぶと、無効の予約のまま、ほかの放送も外してしまい、同じ回をどこでも録らなくなる。
+// TestEngineSkipsCancelledEpisodeInBundle は、人が予約を無効にした最初の放送をまとめる前に外し、次の放送を予約することを確認する (#1498、#1504)。
+// 予約を無効にした放送を選ぶと、無効の予約のまま、ほかの放送も外してしまい、同じエピソードをどこでも録らなくなる。
 func TestEngineSkipsCancelledEpisodeInBundle(t *testing.T) {
 	t.Parallel()
 
@@ -182,7 +182,7 @@ func TestEngineSkipsCancelledEpisodeInBundle(t *testing.T) {
 	assert.Equal(t, map[int64]bool{300: false, 400: true}, f.reservedEpisodes(t))
 }
 
-// TestEngineRemovesBundledReservations は、予約した後に同じ回の早い放送が番組表に入ったときと、同じ回を録り終えたときに、
+// TestEngineRemovesBundledReservations は、予約した後に同じエピソードの早い放送が番組表に入ったときと、同じエピソードを録り終えたときに、
 // 外れた予約を引っ込めることを確認する (#1498)。
 func TestEngineRemovesBundledReservations(t *testing.T) {
 	t.Parallel()
@@ -221,7 +221,7 @@ func TestEngineRemovesBundledReservations(t *testing.T) {
 	}
 }
 
-// TestFindSkippedEpisodes は、同じ回のまとめで予約しなかった番組を、理由と一緒に返すことを確認する (#1498)。
+// TestFindSkippedEpisodes は、同じエピソードのまとめで予約しなかった番組を、理由と一緒に返すことを確認する (#1498)。
 func TestFindSkippedEpisodes(t *testing.T) {
 	t.Parallel()
 
@@ -245,7 +245,7 @@ func TestFindSkippedEpisodes(t *testing.T) {
 		}, skipped[0])
 	})
 
-	t.Run("同じ回を録画済み", func(t *testing.T) {
+	t.Run("同じエピソードを録画済み", func(t *testing.T) {
 		t.Parallel()
 
 		f := newEngineFixture(t, earlyAndLateEpisodes()...)
@@ -269,7 +269,7 @@ func TestFindSkippedEpisodes(t *testing.T) {
 		}
 	})
 
-	t.Run("同じ回を複数録画済みなら、終わりが新しい録画を引く", func(t *testing.T) {
+	t.Run("同じエピソードを複数録画済みなら、終わりが新しい録画を返す", func(t *testing.T) {
 		t.Parallel()
 
 		// 入れた順に返ると古い録画を選ぶので、古い録画を先に入れる (#1985)。
@@ -294,8 +294,8 @@ func TestFindSkippedEpisodes(t *testing.T) {
 	})
 }
 
-// TestEngineBundlesAnimeEpisodes は、番組名の書き方が揃わなくても、しょぼいカレンダーの同じ話に結びついた放送をまとめ、
-// 同じ話に結びついた録画中の録画があれば、どれも予約しないことを確認する (#1498、設計書 3.8)。
+// TestEngineBundlesAnimeEpisodes は、番組名の書き方が揃わなくても、しょぼいカレンダーの同じエピソードに結びついた放送をまとめ、
+// 同じエピソードに結びついた録画中の録画があれば、どれも予約しないことを確認する (#1498、設計書 3.8)。
 func TestEngineBundlesAnimeEpisodes(t *testing.T) {
 	t.Parallel()
 
@@ -304,8 +304,8 @@ func TestEngineBundlesAnimeEpisodes(t *testing.T) {
 		recording bool
 		want      map[int64]bool
 	}{
-		{name: "同じ話の放送は、最初の放送だけを予約する", recording: false, want: map[int64]bool{300: true}},
-		{name: "同じ話を録画中なら、どれも予約しない", recording: true, want: map[int64]bool{}},
+		{name: "同じエピソードの放送は、最初の放送だけを予約する", recording: false, want: map[int64]bool{300: true}},
+		{name: "同じエピソードを録画中なら、どれも予約しない", recording: true, want: map[int64]bool{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

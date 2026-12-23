@@ -33,7 +33,7 @@ import (
 const (
 	// DefaultChunkDuration は、タイムシフトのチャンクの長さ (付録 A)。
 	DefaultChunkDuration = 5 * time.Minute
-	// DefaultTick は、つなぎ直すまで待つ間に時計を確認する間隔と、割り振りが消えていないか、優先度が変わっていないかを確認する間隔 (付録 A)。
+	// DefaultTick は、つなぎ直すまで待つ間に時計を確認する間隔と、担当の行が消えていないか、優先度が変わっていないかを確認する間隔 (付録 A)。
 	DefaultTick = time.Second
 	// chunkTimeLayout は、チャンクのファイル名にする、チャンクの開始の UTC の書式。
 	chunkTimeLayout = "20060102T150405Z"
@@ -55,9 +55,9 @@ type RecorderOptions struct {
 	ChunkDuration time.Duration
 	// Backoff は、開き直すまでの間隔の並び。空なら DefaultBackoff にする。
 	Backoff []time.Duration
-	// Tick は、時計と割り振りを確認する間隔。
+	// Tick は、時計と担当の行を確認する間隔。
 	Tick time.Duration
-	// Peers は、ほかに動いている mikan の数を返す。nil なら、ほかの mikan はいないとみなし、割り振りを手放さない。
+	// Peers は、ほかに動いている mikan の数を返す。nil なら、ほかの mikan はいないとみなし、担当を手放さない。
 	Peers recording.PeersFunc
 	// SpliceTimeout は、優先度を変えて開いたストリームへのつなぎ目を探す長さ。
 	SpliceTimeout time.Duration
@@ -68,12 +68,12 @@ var (
 	errChunkStorage = errors.New("failed to create a timeshift chunk file")
 	// errSessionPanicked は、タイムシフトの Session が panic したこと。
 	errSessionPanicked = errors.New("the timeshift session panicked")
-	// errReprioritized は、割り振りの優先度が変わったが、新しい優先度のストリームへつなぎ替えられず、ストリームを閉じたこと。
+	// errReprioritized は、担当の優先度が変わったが、新しい優先度のストリームへつなぎ替えられず、ストリームを閉じたこと。
 	// 新しい優先度で、待たずに開き直す。
 	errReprioritized = errors.New("the priority of the timeshift assignment changed")
 )
 
-// Recorder は、タイムシフトの割り振りのサービスを、ChunkDuration ごとのチャンクに分けて録り続ける Session を提供する (設計書 5.7)。
+// Recorder は、タイムシフトの担当のサービスを、ChunkDuration ごとのチャンクに分けて録り続ける Session を提供する (設計書 5.7)。
 // チャンクごとに、通常の録画と同じインデックスを書き、EIT[p/f] で放送中の番組が替わった時刻を記録する。
 type Recorder struct {
 	pool   *pgxpool.Pool
@@ -116,7 +116,7 @@ func NewRecorder(pool *pgxpool.Pool, clk clock.Clock, tuner recording.StreamOpen
 
 // Session は、Worker に渡す Session を返す。
 // Session の中で panic したら、拾ってスタックをログに残し、エラーとして返す。タイムシフトのせいで、録画ごと mikan を落とさないためである。
-// 書いていたチャンクは、panic で戻る途中に閉じる。Worker は、エラーで終えた割り振りを消し、neko が次の見直しで書き直す。
+// 書いていたチャンクは、panic で戻る途中に閉じる。Worker は、エラーで終えた担当の行を消し、neko が次の見直しで書き直す。
 func (r *Recorder) Session() recording.Session {
 	return func(ctx context.Context, assignment *recording.Assignment) (err error) {
 		defer func() {
@@ -132,10 +132,10 @@ func (r *Recorder) Session() recording.Session {
 	}
 }
 
-// record は、割り振りのサービスを録り続ける。neko が割り振りを消したら、チャンクと番組を閉じて nil を返す。
+// record は、担当のサービスを録り続ける。neko が担当の行を消したら、チャンクと番組を閉じて nil を返す。
 // ctx が終わったら (リースを失ったか、mikan を止めるとき)、チャンクを閉じて返る。番組は放送中のままなので閉じない。
 // ストリームが切れたら、チャンクを閉じ、Backoff の間隔で開き直す。開いてから ChunkDuration 以上録れたら、間隔を最初に戻す。
-// neko が割り振りの優先度を変えたら、新しい優先度でストリームをもう 1 つ開き、途切れさせずにつなぎ替える。チャンクも番組も閉じない
+// neko が担当の優先度を変えたら、新しい優先度でストリームをもう 1 つ開き、途切れさせずにつなぎ替える。チャンクも番組も閉じない
 // (設計書 5.7、#2664)。つなぎ替えられなければ、チャンクを閉じ、新しい優先度で待たずに開き直す。
 // 開き直すのを待っている間に変えたときも、待つのをやめて、間隔を最初に戻し、新しい優先度で開き直す。
 func (r *Recorder) record(ctx context.Context, assignment *recording.Assignment) error {
@@ -211,7 +211,7 @@ func (r *Recorder) record(ctx context.Context, assignment *recording.Assignment)
 	}
 }
 
-// sessionState は、1 つの割り振りを録る間の状態。
+// sessionState は、1 つの担当で録る間の状態。
 type sessionState struct {
 	serviceID int64
 	programs  *programTracker
@@ -223,7 +223,7 @@ type sessionState struct {
 	lastChunkEnd time.Time
 	// lastChunkStart は、この Session で最後に作ったチャンクの始まり。まだ作っていなければ zero。
 	lastChunkStart time.Time
-	// priority は、最後に確認した、割り振りの優先度 (設計書 1.6)。ストリームをこの優先度で開く。
+	// priority は、最後に確認した、担当の優先度 (設計書 1.6)。ストリームをこの優先度で開く。
 	// 見張りの goroutine が書くので、atomic にする。
 	priority atomic.Int64
 	// openedAt は、最後にストリームを開いた時刻。優先度を変えたストリームを開いたら、見張りの goroutine が進める。
@@ -251,7 +251,7 @@ func (r *Recorder) unavailable(ctx context.Context, state *sessionState, err err
 // closeStale は、落ちた mikan が残した、書きかけのチャンクと、放送中のままの番組を閉じる。
 // 落ちてから今までは録れていないので、バッファの穴にする (設計書 5.7)。チャンクは、ファイルの大きさと、最後に書き込んだ時刻で閉じる。
 // 番組は、サービスのチャンクの最後の終わりで閉じる。チャンクがなければ、番組の始まりで閉じる。
-// 落ちた mikan の割り振りを取った mikan と、録る mikan のいない、外したチャンネルのものを破棄するジョブが使う。
+// 落ちた mikan の担当を取った mikan と、録る mikan のいない、外したチャンネルのものを破棄するジョブが使う。
 func closeStale(ctx context.Context, q *sqlc.Queries, store *kago.Store, serviceID int64) error {
 	chunks, err := q.ListOpenTimeshiftChunks(ctx, serviceID)
 	if err != nil {
@@ -296,7 +296,7 @@ func closeStale(ctx context.Context, q *sqlc.Queries, store *kago.Store, service
 	return nil
 }
 
-// stopDeleted は、neko が割り振りを消したので、放送中の番組を閉じて録るのをやめる。録る mikan がいなくなる。
+// stopDeleted は、neko が担当の行を消したので、放送中の番組を閉じて録るのをやめる。録る mikan がいなくなる。
 // 番組は、録れていた最後の時刻 (最後に閉じたチャンクの終わり) で閉じる。ストリームが切れて開き直せない間に消えたとき、
 // 今で閉じると、録れていない時間まで番組に含め、再生の長さが延びるためである (#1414)。書いていたチャンクは、ここに来る前に、
 // 今で閉じてある。この Session でチャンクを書いていなければ、落ちた mikan の後始末と同じく、サービスのチャンクの最後の終わりで閉じる。
@@ -319,8 +319,8 @@ type waitWindow struct {
 	until time.Time
 }
 
-// waitUntil は、時計が window.until になるまで待つ。その間に割り振りが消えたら true を返す。ctx が終わったら、その原因を返す。
-// 割り振りの優先度が opened から変わったら、until を待たずに、window.floor になったら返る。
+// waitUntil は、時計が window.until になるまで待つ。その間に担当の行が消えたら true を返す。ctx が終わったら、その原因を返す。
+// 担当の優先度が opened から変わったら、until を待たずに、window.floor になったら返る。
 // 新しい優先度なら、チューナーを確保できるかもしれないためである (#2664)。
 // 待つ間も、DB に届かずに記録できなかった書き込み (pending) を、届くようになったら書く。
 func (r *Recorder) waitUntil(
@@ -346,8 +346,8 @@ func (r *Recorder) waitUntil(
 	return false, nil
 }
 
-// deleted は、割り振りが DB から消えたかどうかを返す。確認できなければ、消えていないとみなす。
-// 残っていれば、割り振りの今の優先度を state に記録する。確認できなければ、前に確認した優先度のままにする。
+// deleted は、担当の行が DB から消えたかどうかを返す。確認できなければ、消えていないとみなす。
+// 残っていれば、担当の今の優先度を state に記録する。確認できなければ、前に確認した優先度のままにする。
 // DB への問い合わせが詰まっても、見張りを止めないよう、databaseTimeout で打ち切る (#1073)。
 // DB に届かないことのログは、届かなくなったときに 1 度だけ出す。DB が止まっている間も録り続けるので、毎回出すとあふれる。
 func (r *Recorder) deleted(ctx context.Context, assignment *recording.Assignment, state *sessionState) bool {
@@ -384,7 +384,7 @@ func (r *Recorder) deleted(ctx context.Context, assignment *recording.Assignment
 }
 
 // recordStream は、サービスストリームを、優先度 priority で開き、切れるまでチャンクに書く。
-// 割り振りが消えて止めたなら true を返す。書くのをやめた理由のエラーも返す。優先度が priority から変わって止めたなら errReprioritized を返す。
+// 担当の行が消えて止めたなら true を返す。書くのをやめた理由のエラーも返す。優先度が priority から変わって止めたなら errReprioritized を返す。
 func (r *Recorder) recordStream(
 	ctx context.Context, logger *slog.Logger, assignment *recording.Assignment, state *sessionState, priority int64,
 ) (bool, error) {
@@ -408,7 +408,7 @@ func (r *Recorder) recordStream(
 		logger.WarnContext(ctx, "failed to record that the stream was opened", slog.Any("error", err))
 	}
 
-	// ctx が終わるか、割り振りが消えるか、優先度を変えたストリームへつなぎ替えられなかったら、ストリームを閉じて、読み込みを止める。
+	// ctx が終わるか、担当の行が消えるか、優先度を変えたストリームへつなぎ替えられなかったら、ストリームを閉じて、読み込みを止める。
 	spliced := tssplice.New(stream, nil)
 	var deleted, reprioritized atomic.Bool
 	watchCtx, stopWatch := context.WithCancel(ctx)
@@ -449,9 +449,9 @@ func (r *Recorder) recordStream(
 
 // watchResult は、見張りがストリームを閉じた理由。
 type watchResult struct {
-	// deleted は、割り振りが消えたこと。
+	// deleted は、担当の行が消えたこと。
 	deleted *atomic.Bool
-	// reprioritized は、割り振りの優先度が変わったが、新しい優先度のストリームへ SpliceTimeout のうちにつなぎ替えられなかったこと。
+	// reprioritized は、担当の優先度が変わったが、新しい優先度のストリームへ SpliceTimeout のうちにつなぎ替えられなかったこと。
 	reprioritized *atomic.Bool
 }
 
@@ -463,8 +463,8 @@ type watchStreams struct {
 	current io.ReadCloser
 }
 
-// watch は、ctx が終わるか、割り振りが消えるまで待ち、ストリームを閉じる。閉じた理由を result に立てる。
-// 割り振りの優先度が、開いたストリームのものから変わったら、ストリームの優先度を開き直さずに変える (tunerserver.StreamPrioritizer、#2753)。
+// watch は、ctx が終わるか、担当の行が消えるまで待ち、ストリームを閉じる。閉じた理由を result に立てる。
+// 担当の優先度が、開いたストリームのものから変わったら、ストリームの優先度を開き直さずに変える (tunerserver.StreamPrioritizer、#2753)。
 // 変えられなければ、新しい優先度でストリームを開き、spliced につなぎ替えさせる (#2664)。
 // 開くストリームは ctx で開く。読み込みが止まって見張りを止めるときに、開くのを待たずに抜けるためである。つなぎ替えた後のストリームも、
 // 見張りを止めるときに閉じるので、ctx で開いてよい。開けなければ、次の確認で開き直す。開けないことのログは、優先度が変わるごとに 1 度だけ出す。

@@ -206,7 +206,7 @@ func recordMessage(kind domain.NotificationKind, payload map[string]any, escape 
 }
 
 // dramaRecordMessage は、見たドラマの記録を「「作品名」のシーズン1 第3話を Simkl に記録しました」の形にする (#1649)。
-// payload の name は番組名なので、話数やサブタイトルを除いた作品名にしてから書く (#1925 と同じ)。話は、シーズンと話の番号で書く。
+// payload の name は番組名なので、話数やサブタイトルを除いた作品名にしてから書く (#1925 と同じ)。エピソードは、シーズンと話数で書く。
 // 記録できなかったときは、理由を添える。
 func dramaRecordMessage(kind domain.NotificationKind, escape func(string) string, payload map[string]any) string {
 	destination := "Simkl"

@@ -141,7 +141,7 @@ type annictEpisode struct {
 	Title      *string `json:"title"`
 }
 
-// RecordEpisode は、話を Annict に記録する。エピソードのない作品 (映画など) は、作品を「見た」にする。
+// RecordEpisode は、エピソードを Annict に記録する。エピソードのない作品 (映画など) は、作品を「見た」にする。
 // エピソードは、ユーザーのトークンで引き、話数、話数の文字列 (第1話、#1)、サブタイトルの順で照合する。
 // 作品が複数あれば、エピソードが見つかった最初の作品に記録する。
 func (a *Annict) RecordEpisode(ctx context.Context, token string, workIDs []int32, episode *Episode, rules *StatusRules) (*Recorded, error) {
@@ -268,7 +268,7 @@ type annictWishlistWork struct {
 	} `json:"image"`
 }
 
-// annictNextEpisode は、ライブラリーの作品の、次に見る話。
+// annictNextEpisode は、ライブラリーの作品の、次に見るエピソード。
 type annictNextEpisode struct {
 	ID         string  `json:"id"`
 	Number     *int32  `json:"number"`
@@ -277,7 +277,7 @@ type annictNextEpisode struct {
 }
 
 // annictWishlistEntry は、Annict のライブラリーの作品を、見たいリストの作品にする。
-// Annict は見終えた話数を持たないので、次に見る話の話数の 1 つ前を見終えた話数とする。
+// Annict は見終えた話数を持たないので、次に見るエピソードの話数の 1 つ前を見終えた話数とする。
 func annictWishlistEntry(work *annictWishlistWork, status string, next *annictNextEpisode) *WishlistEntry {
 	entry := &WishlistEntry{
 		WorkID: work.AnnictID, Status: status, Title: work.Title, NextEpisode: nil, Progress: nil,
@@ -496,7 +496,7 @@ func (a *Annict) episodes(ctx context.Context, token string, workID int32) ([]*a
 	return episodes, nil
 }
 
-// findAnnictEpisode は、Annict のエピソードから、話 episode に当たるものを探す。なければ nil を返す。
+// findAnnictEpisode は、Annict のエピソードから、記録するエピソード episode に当たるものを探す。なければ nil を返す。
 // 話数、話数の文字列 (第1話、#1。Annict には、まれに number だけがないデータがある)、サブタイトルの順に照合する。
 func findAnnictEpisode(episodes []*annictEpisode, episode *Episode) *annictEpisode {
 	if episode.Number != nil {

@@ -20,22 +20,22 @@ type Broadcast struct {
 	Rejected bool
 }
 
-// Recorded は、録った回 (録画履歴か、録画中の録画)。
+// Recorded は、録画済みのエピソード (録画履歴か、録画中の録画)。
 type Recorded struct {
 	Episode *Episode
 }
 
 // Decision は、放送 1 本の扱い。どちらも nil なら、予約する。
 type Decision struct {
-	// Recorded は、録った回と同じ回なので外したときの、その録画。
+	// Recorded は、録画済みのエピソードと同じなので外したときの、その録画。
 	Recorded *Recorded
-	// Instead は、同じ回を別の放送で録るので外したときの、その放送。
+	// Instead は、同じエピソードを別の放送で録るので外したときの、その放送。
 	Instead *Broadcast
 }
 
-// Resolve は、候補の放送を局をまたいで同じ回でまとめ、グループごとに 1 本だけを残す (設計書 4.4)。
+// Resolve は、候補の放送を局をまたいで同じエピソードでまとめ、グループごとに 1 本だけを残す (設計書 4.4)。
 // 返す値は broadcasts と同じ並びで、それぞれの扱いを表す。
-// 毎週同じ概要は、候補と録った回を合わせて見分けるので、broadcasts と recorded の回の指紋を書き換える。
+// 毎週同じ概要は、候補と録画済みのエピソードを合わせて見分けるので、broadcasts と recorded のエピソードの指紋を書き換える。
 func Resolve(broadcasts []*Broadcast, recorded []*Recorded) []*Decision {
 	episodes := make([]*Episode, 0, len(broadcasts)+len(recorded))
 	for _, b := range broadcasts {
@@ -69,13 +69,13 @@ func Resolve(broadcasts []*Broadcast, recorded []*Recorded) []*Decision {
 	return decisions
 }
 
-// bundle は、同じ回の放送の束。members は broadcasts の添字。
+// bundle は、同じエピソードの放送の束。members は broadcasts の添字。
 type bundle struct {
 	members []int
 }
 
-// bundleKnown は、回の分かる放送をまとめ、グループと、回の分からない放送の添字を返す。
-// 同じ回と判定されうる組 (forEachCandidatePair) だけを比較し、候補の数の 2 乗の大きさのものを作らない (#2397)。
+// bundleKnown は、エピソードの分かる放送をまとめ、グループと、エピソードの分からない放送の添字を返す。
+// 同じエピソードと判定されうる組 (forEachCandidatePair) だけを比較し、候補の数の 2 乗の大きさのものを作らない (#2397)。
 func bundleKnown(broadcasts []*Broadcast) ([]*bundle, []int) {
 	known, unknown := []int{}, []int{}
 	for i, b := range broadcasts {
@@ -101,7 +101,7 @@ func bundleKnown(broadcasts []*Broadcast) ([]*bundle, []int) {
 		}
 	}
 
-	// どれか 1 組でも同じ回と判定される束どうしを相手とし、互いにつながる束の集まりが、どの 2 つも互いに相手のときだけまとめる。
+	// どれか 1 組でも同じエピソードと判定される束どうしを相手とし、互いにつながる束の集まりが、どの 2 つも互いに相手のときだけまとめる。
 	// 1 組でも相手でなければ、取り違えて録り逃すより 1 本多く録るほうを選び、どれもまとめない。
 	// 相手の組は見つかった組だけを持つ。
 	adjacent := map[[2]int]struct{}{}
@@ -148,10 +148,10 @@ func bundleKnown(broadcasts []*Broadcast) ([]*bundle, []int) {
 	return bundles, unknown
 }
 
-// forEachCandidatePair は、回の分かる放送 known のうち、Same か certainlySame で同じ回と判定されうる組を、1 組につき 1 回ずつ f に渡す。
-// どちらの判定も、両方にしょぼいカレンダーの話があれば、その話が等しい組だけを同じ回とする。
-// そうでなければ、両方が番組名で回が分かり、話数が等しく、概要の指紋 (空でない)、シリーズ名、作品名 (空でない)、
-// サブタイトル (空でない) のどれかが等しい組だけを同じ回とする。それぞれの値で放送を分け、同じ分け先の組だけを渡す。
+// forEachCandidatePair は、エピソードの分かる放送 known のうち、Same か certainlySame で同じエピソードと判定されうる組を、1 組につき 1 回ずつ f に渡す。
+// どちらの判定も、両方にしょぼいカレンダーのエピソードがあれば、そのエピソードが等しい組だけを同じエピソードとする。
+// そうでなければ、両方が番組名でエピソードが分かり、話数が等しく、概要の指紋 (空でない)、シリーズ名、作品名 (空でない)、
+// サブタイトル (空でない) のどれかが等しい組だけを同じエピソードとする。それぞれの値で放送を分け、同じ分け先の組だけを渡す。
 func forEachCandidatePair(broadcasts []*Broadcast, known []int, f func(i, j int)) {
 	byAnime := map[Anime][]int{}
 	type titleKey struct {
@@ -183,7 +183,7 @@ func forEachCandidatePair(broadcasts []*Broadcast, known []int, f func(i, j int)
 		forEachPair(members, func(i, j int) {
 			a, b := broadcasts[i].Episode, broadcasts[j].Episode
 			if a.Anime != nil && b.Anime != nil {
-				// しょぼいカレンダーの話で決まる組は、上で渡した。
+				// しょぼいカレンダーのエピソードで決まる組は、上で渡した。
 				return
 			}
 			// 前の値でも同じ分け先に入る組は、そちらで渡したので、1 組を 2 回渡さない。
@@ -198,7 +198,7 @@ func forEachCandidatePair(broadcasts []*Broadcast, known []int, f func(i, j int)
 	}
 }
 
-// titleFields は、番組名で回の分かる放送を分ける値 (概要の指紋、シリーズ名、作品名、サブタイトル) を返す。空なら分けない値は nil にする。
+// titleFields は、番組名でエピソードの分かる放送を分ける値 (概要の指紋、シリーズ名、作品名、サブタイトル) を返す。空なら分けない値は nil にする。
 func titleFields(ep *Episode) [4]*string {
 	nonEmpty := func(s *string) *string {
 		if *s == "" {
@@ -220,11 +220,11 @@ func forEachPair(members []int, f func(i, j int)) {
 	}
 }
 
-// attachUnknown は、回の分からない放送を、時間が重なり、作品名が完全に一致する放送を持つ束が 1 つだけなら、その束に入れる。
-// 番組名にも概要にも話数を載せずに、別の局が話数を付けて流す回と同じ時刻に流す局があるからである。
+// attachUnknown は、エピソードの分からない放送を、時間が重なり、作品名が完全に一致する放送を持つ束が 1 つだけなら、その束に入れる。
+// 番組名にも概要にも話数を載せずに、別の局が話数を付けて流すエピソードと同じ時刻に流す局があるからである。
 // どの束にも入れなかった放送の添字を返す。
 func attachUnknown(broadcasts []*Broadcast, bundles []*bundle, unknown []int) []int {
-	// 入れる先になりうる放送を、作品名で分けておく。束に入れる放送は回が分からないので、入れる先にはならない。
+	// 入れる先になりうる放送を、作品名で分けておく。束に入れる放送はエピソードが分からないので、入れる先にはならない。
 	type member struct {
 		bundle *bundle
 		index  int
@@ -267,9 +267,9 @@ func attachable(u, b *Broadcast) bool {
 	return b.Episode.Known() && !b.Episode.Special && b.Episode.Work == u.Episode.Work && overlaps(u, b)
 }
 
-// bundleUnknown は、残った回の分からない放送を、飾りのマークを除いて揃えた番組名ごとに分け、時間が重なるものだけをまとめる。
+// bundleUnknown は、残ったエピソードの分からない放送を、飾りのマークを除いて揃えた番組名ごとに分け、時間が重なるものだけをまとめる。
 // 時刻をまたいではまとめない。まとめると、毎日の「ニュース」が初回しか録れなくなる。2 本以上のグループだけを返す。
-// 間の放送を介してつながるだけで、どれかの組が重ならないグループは、まとめない。回が分からないので、どれも録る。
+// 間の放送を介してつながるだけで、どれかの組が重ならないグループは、まとめない。エピソードが分からないので、どれも録る。
 func bundleUnknown(broadcasts []*Broadcast, unknown []int) [][]int {
 	byKey := map[string][]int{}
 	for _, i := range unknown {
@@ -320,7 +320,7 @@ func overlaps(a, b *Broadcast) bool {
 	return a.StartAt.Before(b.EndAt) && b.StartAt.Before(a.EndAt)
 }
 
-// findRecorded は、束の回の分かる放送のどれかと同じ回の、録った回を返す。無ければ nil。
+// findRecorded は、束のエピソードの分かる放送のどれかと同じ、録画済みのエピソードを返す。無ければ nil。
 func findRecorded(broadcasts []*Broadcast, members []int, recorded []*Recorded) *Recorded {
 	for _, i := range members {
 		ep := broadcasts[i].Episode

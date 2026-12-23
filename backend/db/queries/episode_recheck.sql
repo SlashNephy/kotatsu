@@ -1,7 +1,7 @@
--- 録り始めに EIT[p/f] で同じ回かを確認し直す (#1500、設計書 5.1)。
+-- 録り始めに EIT[p/f] で同じエピソードかを確認し直す (#1500、設計書 5.1)。
 
 -- name: IsEpisodeRecheckTarget :one
--- 予約の録画を、録り始めに同じ回かを確認し直す対象かどうか。同じ回をまとめる設定 (#1498) を入れた有効なルールが作ったルール予約で、
+-- 予約の録画を、録り始めに同じエピソードかを確認し直す対象かどうか。同じエピソードをまとめる設定 (#1498) を入れた有効なルールが作ったルール予約で、
 -- 結び付いた有効なルールのどれもがその設定を入れているものだけを対象にする。設定を入れていない有効なルールも一致していれば、
 -- そのルールが受け持って録るので、見直さない。人が有効に戻した予約 (episode_recheck_waived) も見直さない。
 SELECT (r.kind = 'rule' AND r.event_id IS NOT NULL AND NOT r.episode_recheck_waived
@@ -17,12 +17,12 @@ FROM reservations r
 WHERE r.id = @id;
 
 -- name: ListEarlierRecordedEpisodes :many
--- 録り始めた録画 (api_id) と比較する「録った回」(#1500)。録画履歴のうち @since より後に始まったものと、ほかの録画ソフトから
--- 引き継いだもの (期間で切らない)、それに、この録画より先に作った録画中の録画。録画履歴は、正常に終了し、ドロップが閾値以下で、
--- スクランブルの警告のない録画だけを持つ (設計書 4.4)。同じ番組の録画 (取り消して戻した続きなど) は除く。
--- 先に作った録画に限るのは、同時に始まった同じ回の録画が、互いを録画済みとみなして両方やめないためである。api_id は録画を作るときに
--- 振る番号で、EPGStation から取り込んだ録画は取り込み元の ID を引き継ぐが、取り込むのは録り終えた録画だけなので、録画中の録画では作った順になる。
--- 同じ回の録画が複数あれば、最初に一致したものを取得するので、決まった順で返す (#1985)。
+-- 録り始めた録画 (api_id) と比較する「録画済みのエピソード」(#1500)。録画履歴のうち @since より後に始まったものと、ほかの録画ソフトから
+-- インポートしたもの (期間で切らない)、それに、この録画より先に作った録画中の録画。録画履歴は、正常に終了し、ドロップが閾値以下で、
+-- スクランブルの警告のない録画だけを持つ (設計書 4.4)。同じ番組の録画 (無効にしてから有効に戻した続きなど) は除く。
+-- 先に作った録画に限るのは、同時に始まった同じエピソードの録画が、互いを録画済みとみなして両方やめないためである。api_id は録画を作るときに
+-- 振る番号で、EPGStation からインポートした録画はインポート元の ID を引き継ぐが、インポートするのは録り終えた録画だけなので、録画中の録画では作った順になる。
+-- 同じエピソードの録画が複数あれば、最初に一致したものを取得するので、決まった順で返す (#1985)。
 SELECT h.service_id, h.name, h.description, h.series_episode, h.syobocal_tid, h.anime_count
 FROM recording_history h
 LEFT JOIN recordings hr ON hr.id = h.recording_id
@@ -43,12 +43,12 @@ WHERE rec.state = 'recording' AND rec.api_id < @api_id AND rec.start_at >= @sinc
 ORDER BY service_id, name, description;
 
 -- name: GetRecordingEpisodeSource :one
--- 録画の回を読むための、番組のシリーズの記述子の話数と、録画が 1 つの話に結びついたときの TID と話数。
+-- 録画のエピソードを読み取るための、番組のシリーズの記述子の話数と、録画が 1 つのエピソードに結びついたときの TID と話数。
 SELECT p.series_episode, s.channel_type, e.syobocal_tid, e.count_start AS anime_count
 FROM recordings rec
 JOIN services s ON s.id = rec.service_id
 LEFT JOIN programs p ON p.service_id = rec.service_id AND p.event_id = rec.event_id
--- 録画の話が 1 つだけで、1 話分のときに限る (ListRecordedEpisodes とそろえる)。
+-- 録画のエピソードが 1 つだけで、1 話分のときに限る (ListRecordedEpisodes とそろえる)。
 LEFT JOIN recording_anime_episodes e ON e.recording_id = rec.id AND e.count_start = e.count_end
   AND NOT EXISTS (SELECT 1 FROM recording_anime_episodes o WHERE o.recording_id = rec.id AND o.position <> e.position)
 WHERE rec.id = @id;
@@ -93,7 +93,7 @@ UPDATE programs SET
 WHERE service_id = @service_id AND event_id = @event_id;
 
 -- name: DisableReservationForRecordedEpisode :execrows
--- 録り始めに同じ回を録画済みと分かった予約を、理由を付けて無効にする (#1500)。有効なままのときだけ変える。
+-- 録り始めに同じエピソードを録画済みと分かった予約を、理由を付けて無効にする (#1500)。有効なままのときだけ変える。
 -- 録画の行を消しても、予約を有効のまま残すと、スケジューラがまた録り始めるからである。
 UPDATE reservations SET enabled = false, disabled_reason = 'recorded_episode', disabled_service_id = sqlc.narg(service_id)::bigint, updated_at = @now
 WHERE id = @id AND enabled;

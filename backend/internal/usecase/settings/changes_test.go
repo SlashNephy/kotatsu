@@ -128,7 +128,7 @@ func TestApplyRuleChanges(t *testing.T) {
 		want    *settings.RuleDefaults
 	}{
 		{
-			name: "変えていなければ、イベントリレーへの追従と同じ回をまとめることだけが有効",
+			name: "変えていなければ、イベントリレーへの追従と同じエピソードをまとめることだけが有効",
 			want: &settings.RuleDefaults{AvoidDuplicates: false, DuplicateWindowDays: nil, FollowEventRelay: true, BundleSameEpisodes: true},
 		},
 		{

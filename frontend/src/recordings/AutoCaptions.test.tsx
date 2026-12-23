@@ -189,7 +189,7 @@ describe('AutoCaptionsHeader', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
-  test('視聴者には、状態だけを出す', () => {
+  test('視聴者ロールのユーザーには、状態だけを出す', () => {
     renderHeader(status({}), null);
 
     expect(screen.getByRole('status').textContent).toBe('まだ生成していません');

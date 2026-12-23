@@ -28,7 +28,7 @@ async function run<T>(executor: Executor, query: string, variables = {}): Promis
 
 // setup は、デモのルール (こたつ探偵、縁側の午後) に、ルールを 1 つ足し、グループ「アニメ」と「空のグループ」を作った環境を作る。
 // こたつ探偵と終わったアニメはアニメに入れ、縁側の午後はどのグループにも入れない。
-// role を VIEWER にすると、視聴者として開く。
+// role を VIEWER にすると、視聴者ロールのユーザーとして開く。
 async function setup(role: 'ADMIN' | 'VIEWER' = 'ADMIN') {
   const executor = createExecutor(createRootValue(createEventHub(), Date.now()));
   const { createRuleGroup: anime } = await run<{ createRuleGroup: { id: string } }>(
@@ -295,7 +295,7 @@ describe('ルールの一覧のグループ (#1493)', () => {
     ).toBeDefined();
   });
 
-  test('視聴者には、グループを作る、変える、移す操作を出さない', async () => {
+  test('視聴者ロールのユーザーには、グループを作る、変える、移す操作を出さない', async () => {
     const { environment } = await setup('VIEWER');
     await renderRoute(Route, '/rules/', '/rules', environment);
     await waitFor(() => expect(layout()).toHaveLength(3));

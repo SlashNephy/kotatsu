@@ -14,22 +14,22 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
 )
 
-// skippedProgram は、ルールに一致したが、重複の回避か、同じ回をまとめたか、前の回を録らない設定で予約しなかった番組。
+// skippedProgram は、ルールに一致したが、重複の回避か、同じエピソードをまとめたか、前のエピソードを録らない設定で予約しなかった番組。
 type skippedProgram struct {
 	row    matchableProgram
 	rules  []*compiledRule
 	reason SkipReason
 	// lastRecorded は、前に録った録画の終わり。別の放送で録るときは nil。
 	lastRecorded *time.Time
-	// recorded は、同じ回を録画済みのときの、その録画。
+	// recorded は、同じエピソードを録画済みのときの、その録画。
 	recorded *recordedEpisode
-	// instead は、同じ回を別の放送で録るときの、その放送。
+	// instead は、同じエピソードを別の放送で録るときの、その放送。
 	instead *programKey
-	// laterEpisode は、前の回として外したときの、比較した相手の一番大きい話数。ほかの理由では 0。
+	// laterEpisode は、前のエピソードとして外したときの、比較した相手の一番大きい話数。ほかの理由では 0。
 	laterEpisode int
 }
 
-// SkippedDuplicate は、ルールに一致したが、同じ番組名か同じ回を録画済みか、同じ回を別の放送で録るので予約しなかった番組
+// SkippedDuplicate は、ルールに一致したが、同じ番組名か同じエピソードを録画済みか、同じエピソードを別の放送で録るので予約しなかった番組
 // (設計書 4.4、#469、#1498)。
 type SkippedDuplicate struct {
 	ServiceID int64
@@ -41,24 +41,24 @@ type SkippedDuplicate struct {
 	// LastRecordedAt は、前に録った録画の終わり。同じ番組名で外したときは、同じサービスで最後に録った録画の終わり。
 	// 別の放送で録るので外したときは nil。
 	LastRecordedAt *time.Time
-	// Recorded は、同じ回を録画済みなので外したときの、その録画。ほかの理由では nil。
+	// Recorded は、同じエピソードを録画済みなので外したときの、その録画。ほかの理由では nil。
 	Recorded *SkippedRecording
-	// Instead は、同じ回を別の放送で録るので外したときの、その放送。ほかの理由では nil。
+	// Instead は、同じエピソードを別の放送で録るので外したときの、その放送。ほかの理由では nil。
 	Instead *SkippedInstead
-	// LaterEpisode は、前の回として外したときの、録った回、予約してある回、候補の放送のうち、一番大きい話数。ほかの理由では nil。
+	// LaterEpisode は、前のエピソードとして外したときの、録画済みのエピソード、予約してあるエピソード、候補の放送のうち、一番大きい話数。ほかの理由では nil。
 	LaterEpisode *int
 }
 
-// SkippedRecording は、同じ回を録った録画 (録画履歴か、録画中の録画)。
+// SkippedRecording は、同じエピソードを録った録画 (録画履歴か、録画中の録画)。
 type SkippedRecording struct {
 	ServiceID int64
 	Name      string
 	EndAt     time.Time
-	// RecordingID は、録った録画の ID。録画を消したか、ほかの録画ソフトから引き継いだ履歴なら nil (#2559)。
+	// RecordingID は、録った録画の ID。録画を消したか、ほかの録画ソフトからインポートした履歴なら nil (#2559)。
 	RecordingID *uuid.UUID
 }
 
-// SkippedInstead は、同じ回を代わりに録る放送。
+// SkippedInstead は、同じエピソードを代わりに録る放送。
 type SkippedInstead struct {
 	ServiceID int64
 	EventID   int64
@@ -70,7 +70,7 @@ type SkippedRule struct {
 	Name string
 }
 
-// FindSkippedDuplicates は、照合と同じ計算で、重複の回避と同じ回のまとめで予約しなかった番組を、放送の早い順に返す。DB には書かない。
+// FindSkippedDuplicates は、照合と同じ計算で、重複の回避と同じエピソードのまとめで予約しなかった番組を、放送の早い順に返す。DB には書かない。
 // すでに予約のある番組 (利用者が手動で予約したものなど) は返さない。
 func FindSkippedDuplicates(ctx context.Context, db Beginner, clk clock.Clock, location *time.Location) ([]*SkippedDuplicate, error) {
 	e := &Engine{pool: nil, clock: clk, location: location, guard: nil, reservations: nil, batchSize: defaultMatchBatchSize}
@@ -116,7 +116,7 @@ func FindSkippedDuplicates(ctx context.Context, db Beginner, clk clock.Clock, lo
 	return result, nil
 }
 
-// public は、見送った番組を、外に返す形にする。
+// public は、スキップした番組を、外に返す形にする。
 func (s *skippedProgram) public(key programKey, rules []*SkippedRule) *SkippedDuplicate {
 	skipped := &SkippedDuplicate{
 		ServiceID: key.serviceID, EventID: key.eventID, Rules: rules, Reason: s.reason, LastRecordedAt: s.lastRecorded,

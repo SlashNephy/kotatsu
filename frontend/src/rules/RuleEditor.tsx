@@ -65,7 +65,7 @@ type Props = {
   defaultPoolId: string | null;
   // groups は、ルールを入れられるグループ (#1493)。一覧で並べる順に渡す。
   groups: readonly { readonly id: string; readonly name: string }[];
-  // readOnly は、視聴者のように、ルールを変えられないかどうか。
+  // readOnly は、視聴者ロールのユーザーのように、ルールを変えられないかどうか。
   readOnly: boolean;
   // authorship は、ルールを誰がいつ作り、変えたか。新しいルールなら undefined。
   authorship?: ComponentProps<typeof Authorship>;
@@ -223,7 +223,7 @@ export function RuleEditor({
     }
   `);
   const input = toInput(form);
-  // 録画のルールは、番組を選ぶ条件がなければ保存させない (#1501)。絞り込みの条件だけなら、プレビューに「条件なし」と示す。
+  // 録画ルールは、番組を選ぶ条件がなければ保存させない (#1501)。絞り込みの条件だけなら、プレビューに「条件なし」と示す。
   const conditionsGiven = hasRuleTargets(form);
   const onlyFilters = !conditionsGiven && hasConditions(form);
   // 有効期間は、開始が終了より前でなければ保存できない。tenban も同じ条件で拒む。

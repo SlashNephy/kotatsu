@@ -41,8 +41,8 @@ const (
 	// minTimeshiftRetentionSeconds と maxTimeshiftRetentionSeconds は、タイムシフトの保持時間の下限と上限。DB の制約と同じ。
 	minTimeshiftRetentionSeconds = 600
 	maxTimeshiftRetentionSeconds = 86400
-	// DefaultHistoryMaxDrops は、重複の回避で「録画済み」とみなす、判定に数えるドロップの数の上限の既定値 (付録 A)。
-	// 判定に数えるのは映像と音声の PID のドロップだけなので、1 件でもあれば見たときに乱れる。既定では録画済みとみなさない。
+	// DefaultHistoryMaxDrops は、重複の回避で「録画済み」とみなす、判定対象のドロップの数の上限の既定値 (付録 A)。
+	// 判定対象にするのは映像と音声の PID のドロップだけなので、1 件でもあれば見たときに乱れる。既定では録画済みとみなさない。
 	DefaultHistoryMaxDrops = 0
 	// maxHistoryMaxDrops は、その上限の上限。DB の制約と同じ。
 	maxHistoryMaxDrops = 1000
@@ -131,7 +131,7 @@ type System struct {
 	TimeshiftWhileWatching bool
 	// TimeshiftWhileWatchingRetentionSeconds は、視聴している間だけ録るサービスの保持時間 (秒)。
 	TimeshiftWhileWatchingRetentionSeconds int
-	// HistoryMaxDrops は、重複の回避で「録画済み」とみなす、判定に数えるドロップ (映像と音声の PID のもの) の数の上限 (設計書 4.4)。
+	// HistoryMaxDrops は、重複の回避で「録画済み」とみなす、判定対象のドロップ (映像と音声の PID のもの) の数の上限 (設計書 4.4)。
 	HistoryMaxDrops int
 	// AuditRetentionDays は、監査ログの保持期間 (日。設計書 8.5)。1 以上。
 	AuditRetentionDays int
@@ -214,7 +214,7 @@ type RuleDefaults struct {
 	DuplicateWindowDays *int
 	// FollowEventRelay は、イベントリレーで続く番組も予約するかどうか。既定は true。
 	FollowEventRelay bool
-	// BundleSameEpisodes は、局をまたいで同じ回をまとめ、最初の放送だけを予約するかどうか (設計書 4.4、#1498)。既定は true。
+	// BundleSameEpisodes は、局をまたいで同じエピソードをまとめ、最初の放送だけを予約するかどうか (設計書 4.4、#1498)。既定は true。
 	BundleSameEpisodes bool
 }
 
@@ -237,7 +237,7 @@ type RuleChanges struct {
 }
 
 // defaultRuleDefaults は、ルールの既定値の既定値。ルールの入力の既定値 (設計書 4.2) と同じ。
-// 同じ回をまとめるかどうかは、ルールの入力の既定値 (false) と違い、画面で新しく作るルールでは入にする (#1498)。
+// 同じエピソードをまとめるかどうかは、ルールの入力の既定値 (false) と違い、画面で新しく作るルールでは入にする (#1498)。
 // 入力の既定値を false にしておくのは、設定を足す前からある API の呼び出しの動きを変えないためである。
 func defaultRuleDefaults() *RuleDefaults {
 	return &RuleDefaults{AvoidDuplicates: false, DuplicateWindowDays: nil, FollowEventRelay: true, BundleSameEpisodes: true}

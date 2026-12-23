@@ -6,7 +6,7 @@ enum DramaWatchStatus {
   WATCHING
   "見たい"
   WANNA_WATCH
-  "見た。見ている作品は、最後のシーズンの最後の話まで見たら、見たにする (その話より後の放送が残る間は除く)。視聴管理の画面には並べない。"
+  "見た。見ている作品は、最後のシーズンの最後のエピソードまで見たら、見たにする (そのエピソードより後の放送が残る間は除く)。視聴管理の画面には並べない。"
   COMPLETED
 }
 
@@ -16,11 +16,11 @@ enum DramaWatchStatus {
 type DramaLibraryEpisode {
   "TMDB のシーズンの番号。0 は特別編。"
   seasonNumber: Int!
-  "シーズンの中の話の番号。"
+  "シーズンの中のエピソードの番号。"
   episodeNumber: Int!
-  "話の名前。TMDB のキャッシュになければ null。"
+  "エピソードの名前。TMDB のキャッシュになければ null。"
   name: String
-  "TMDB の話のページ。"
+  "TMDB のエピソードのページ。"
   url: String!
 }
 
@@ -29,13 +29,13 @@ type DramaLibraryEpisode {
 """
 type DramaLibraryBroadcast {
   program: Program!
-  "放送する話のシーズン。話を決められなかった放送では null。"
+  "放送するエピソードのシーズン。エピソードを決められなかった放送では null。"
   seasonNumber: Int
-  "放送する話の番号。話を決められなかった放送では null。"
+  "放送するエピソードの番号。エピソードを決められなかった放送では null。"
   episodeNumber: Int
   "再放送かどうか。"
   rerun: Boolean!
-  "TMDB のシーズンの最後の話かどうか。最後の話が分からなければ false。"
+  "TMDB のシーズンの最後のエピソードかどうか。最後のエピソードが分からなければ false。"
   last: Boolean!
 }
 
@@ -44,23 +44,23 @@ type DramaLibraryBroadcast {
 """
 type DramaLibraryPastBroadcast {
   startAt: Time!
-  "TMDB のシーズンの最後の話かどうか。"
+  "TMDB のシーズンの最後のエピソードかどうか。"
   last: Boolean!
 }
 
 """
-ドラマの作品の、録画のある話 (#1652)。
+ドラマの作品の、録画のあるエピソード (#1652)。
 """
 type DramaLibraryRecordedEpisode {
   seasonNumber: Int!
   episodeNumber: Int!
-  "話の名前。TMDB のキャッシュになければ null。"
+  "エピソードの名前。TMDB のキャッシュになければ null。"
   name: String
-  "その話の録画のうち、最も新しく録ったもの。"
+  "そのエピソードの録画のうち、最も新しく録ったもの。"
   recording: Recording!
-  "その話の録画の数。2 局で録ったときなどは 2 以上になる。"
+  "そのエピソードの録画の数。2 局で録ったときなどは 2 以上になる。"
   recordingCount: Int!
-  "見た話かどうか。見た話か、最後に見た話より前の話なら true。見た話がひとつもない作品では null。"
+  "見たエピソードかどうか。見たエピソードか、最後に見たエピソードより前のものなら true。見たエピソードがひとつもない作品では null。"
   watched: Boolean
 }
 
@@ -74,15 +74,15 @@ type DramaLibraryWork {
   status: DramaWatchStatus!
   "見ている作品に足した日時。"
   addedAt: Time!
-  "見た話のうち、最も後の話 (特別編を除く)。見た話がなければ null。"
+  "見たエピソードのうち、最も後のもの (特別編を除く)。見たエピソードがなければ null。"
   lastWatched: DramaLibraryEpisode
   """
-  次に見る話。最後に見た話の次の話で、シーズンの最後の話なら、次のシーズンの最初の話。
-  見た話がないか、最後のシーズンの最後の話まで見ていれば null。
+  次に見るエピソード。最後に見たエピソードの次のもので、最後に見たのがシーズンの最後のエピソードなら、次のシーズンの最初のもの。
+  見たエピソードがないか、最後のシーズンの最後のエピソードまで見ていれば null。
   """
   nextEpisode: DramaLibraryEpisode
   """
-  次の放送 (放送中を含む)。これから 1 週間の放送のうち、最後に見た話より後の話の放送で最も早いもの。なければ、最も早い放送。
+  次の放送 (放送中を含む)。これから 1 週間の放送のうち、最後に見たエピソードより後のエピソードの放送で最も早いもの。なければ、最も早い放送。
   放送がなければ null。
   """
   nextBroadcast: DramaLibraryBroadcast
@@ -90,7 +90,7 @@ type DramaLibraryWork {
   broadcasts: [DramaLibraryBroadcast!]!
   "この 1 週間に始まった最も新しい放送。なければ null。"
   recentBroadcast: DramaLibraryPastBroadcast
-  "録画のある話。シーズンと話の順に並べる。"
+  "録画のあるエピソード。シーズンとエピソードの順に並べる。"
   recordedEpisodes: [DramaLibraryRecordedEpisode!]!
 }
 
@@ -110,19 +110,19 @@ extend type DramaSeries {
 }
 
 extend type DramaEpisode {
-  "ログイン中のユーザーが、この話を見たかどうか (#1652)。話を決められなければ false。"
+  "ログイン中のユーザーが、このエピソードを見たかどうか (#1652)。エピソードを決められなければ false。"
   watched: Boolean!
 }
 
 extend type Query {
   """
-  ログイン中のユーザーが見ているドラマの作品を、次の話と次の放送と録画と並べて返す (#1652)。ほかのユーザーの作品は見えない。
-  視聴者も使える。TMDB には問い合わせない。
+  ログイン中のユーザーが見ているドラマの作品を、次のエピソードと次の放送と録画と並べて返す (#1652)。ほかのユーザーの作品は見えない。
+  視聴者ロールのユーザーも使える。TMDB には問い合わせない。
   """
   dramaLibrary: DramaLibrary!
   """
   ログイン中のユーザーの、TMDB の作品 seriesId の状態を返す。見ている作品に入れていなければ null。
-  話を見たことにすると、最後の話なら作品の状態が「見た」に変わるので、画面が読み直すのに使う。
+  エピソードを見たことにすると、それが最後のエピソードなら作品の状態が「見た」に変わるので、画面が読み直すのに使う。
   """
   dramaWatchStatus(seriesId: Int!): DramaWatchStatus
 }
@@ -130,13 +130,13 @@ extend type Query {
 extend type Mutation {
   """
   ログイン中のユーザーの見ている作品に、TMDB の作品 seriesId を状態 status で足すか、状態を変える。status が null なら外す (#1652)。
-  視聴者も使える。足せるのは、番組か録画に結びついた作品だけで、結びつきがなければ NOT_FOUND を返す。
+  視聴者ロールのユーザーも使える。足せるのは、番組か録画に結びついた作品だけで、結びつきがなければ NOT_FOUND を返す。
   管理者が TMDB との連携を無効にしていれば CONFLICT を返す。変えた後の作品を返す。
   """
   setDramaWatchStatus(seriesId: Int!, status: DramaWatchStatus): DramaSeries!
   """
-  ログイン中のユーザーが、TMDB の作品 seriesId のシーズン seasonNumber の話 episodeNumber を見たことを、手で付けるか外す (#1652)。
-  視聴者も使える。番号が正しくなければ BAD_USER_INPUT を、管理者が TMDB との連携を無効にしていれば CONFLICT を返す。
+  ログイン中のユーザーが、TMDB の作品 seriesId のシーズン seasonNumber のエピソード episodeNumber を見たことを、手で付けるか外す (#1652)。
+  視聴者ロールのユーザーも使える。番号が正しくなければ BAD_USER_INPUT を、管理者が TMDB との連携を無効にしていれば CONFLICT を返す。
   変えた後に、見たかどうかを返す。
   """
   setDramaEpisodeWatched(seriesId: Int!, seasonNumber: Int!, episodeNumber: Int!, watched: Boolean!): Boolean!

@@ -176,7 +176,7 @@ func TestPlan(t *testing.T) {
 			want:        []int64{},
 		},
 		{
-			name:        "予約の割り振りの時間に入ったチューナーは使わず、残る 2 本のうち 1 本を番組表の取得に残す",
+			name:        "先回りの時間までに予約が使うチューナーは使わず、残る 2 本のうち 1 本を番組表の取得に残す",
 			channels:    grChannels(3),
 			multiplexes: grMultiplexes(3),
 			tuners:      tuners(3, "GR"),

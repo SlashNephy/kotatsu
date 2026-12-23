@@ -61,7 +61,7 @@ import type { rulesSetManyEnabledMutation } from './__generated__/rulesSetManyEn
 import type { rulesSetManyGroupMutation } from './__generated__/rulesSetManyGroupMutation.graphql';
 
 type RulesSearch = RuleListSearch & {
-  // watch は、録画のルールの代わりに、自分の視聴ルールの一覧を出すかどうか (設計書 4.8)。
+  // watch は、録画ルールの代わりに、自分の視聴ルールの一覧を出すかどうか (設計書 4.8)。
   watch?: boolean;
 };
 
@@ -85,7 +85,7 @@ function RulesPage() {
   return (
     <Stack gap="sm">
       <Title order={2}>{t('rules.title')}</Title>
-      {/* 録画のルールは家族で共有し、視聴ルールはユーザーごとのものなので、タブで分ける (設計書 4.8)。 */}
+      {/* 録画ルールは家族で共有し、視聴ルールはユーザーごとのものなので、タブで分ける (設計書 4.8)。 */}
       <Tabs
         value={tab}
         onChange={(value) => void navigate({ search: value === 'watch' ? { watch: true } : {} })}
@@ -669,7 +669,7 @@ function Rules() {
       {data.rules.length === 0 && (
         <EmptyState
           icon={ListChecks}
-          title={t('rules.empty')} // 視聴者はルールを作れないので、作成を勧めず、作るのは管理者かメンバーであることを伝える (#2546)。
+          title={t('rules.empty')} // 視聴者ロールのユーザーはルールを作れないので、作成を勧めず、作るのは管理者かメンバーであることを伝える (#2546)。
           hint={t(canEdit ? 'rules.emptyHint' : 'rules.emptyHintViewer')}
         />
       )}

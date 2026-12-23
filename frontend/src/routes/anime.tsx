@@ -36,7 +36,7 @@ export const Route = createFileRoute('/anime')({
   component: AnimePage,
 });
 
-// AnimePage は、視聴管理の画面 (設計書 10.3、#1231)。見たいリストの作品を、作品ごとに、次の話と次の放送と、まだ見ていない録画と並べる。
+// AnimePage は、視聴管理の画面 (設計書 10.3、#1231)。見たいリストの作品を、作品ごとに、次に見るエピソードと次の放送と、まだ見ていない録画と並べる。
 function AnimePage() {
   const { t } = useTranslation();
   useDocumentTitle([t('anime.title')]);

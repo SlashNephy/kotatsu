@@ -8,7 +8,7 @@ package domain
 type RecordingState string
 
 // FinishedRecordingState は、何か録れた録画を終えるときの状態を返す (設計書 5.5)。gaps は、途切れた区間があるかどうか、
-// judgedDrops は、判定に数えるドロップ (映像と音声の PID のドロップ)。
+// judgedDrops は、判定対象のドロップ (映像と音声の PID のドロップ)。
 func FinishedRecordingState(gaps bool, judgedDrops int64) RecordingState {
 	switch {
 	case gaps:
@@ -46,18 +46,18 @@ func RejudgeRecordingState(current RecordingState, gaps *bool, judgedDrops int64
 // storage_full
 // program_not_found
 // cancelled // ユーザーが録画をやめたこと。今は、失敗ではなく中止 (RecordingStateStopped) にするので、書かない。古いバイナリが書いたものは、neko が中止に直す。
-// recorder_unavailable // 録画を始める時刻に、割り振りを取る mikan がいなかったこと (#517)。
+// recorder_unavailable // 録画を始める時刻に、担当を取る mikan がいなかったこと (#517)。
 // tuner_preempted // 録画中に、チューナーサーバー (EDCB) の予約にチューナーを取られ、つなぎ直せなかったこと (#1534)。
 // tuning_refused // チューナーサーバーが選局を拒否したこと (サービスかチャンネルがない 404 か、選局に失敗した 500、#1519)。
 // )
 type RecordingFailureReason string
 
-// RecordingAssignmentState は、mikan への割り振りの状態 (recording_assignments.state と timeshift_assignments.state)。
+// RecordingAssignmentState は、担当の状態 (recording_assignments.state と timeshift_assignments.state)。
 //
 // ENUM(
-// waiting // まだ mikan が取っていない割り振り。
-// recording // mikan が取って録画している割り振り。
-// handover // 止まる mikan が、引き継ぎを待っている割り振り (設計書 5.4)。
-// finished // 録画を終えた割り振り。
+// waiting // まだ mikan が取っていない担当。
+// recording // mikan が取って録画している担当。
+// handover // 止まる mikan が、引き継ぎを待っている担当 (設計書 5.4)。
+// finished // 録画を終えた担当。
 // )
 type RecordingAssignmentState string

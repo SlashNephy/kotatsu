@@ -116,7 +116,7 @@ func TestTimeshiftChannels(t *testing.T) {
 	assert.True(t, got[0].BufferedFrom.Equal(now.Add(-time.Hour)), got[0].BufferedFrom)
 	assert.True(t, got[0].BufferedUntil.Equal(now), got[0].BufferedUntil)
 
-	// mikan が割り振りを持ち、リースが切れていなければ、録っている。リースが切れていれば、録っていない。
+	// 担当の mikan がいて、リースが切れていなければ、録っている。リースが切れていれば、録っていない。
 	holder := id.New()
 	exec(`INSERT INTO timeshift_assignments (id, service_id, priority, state, generation, holder, lease_expires_at, created_at, updated_at)
 		VALUES ($1, $2, 0, 'recording', 1, $3, $4, $5, $5)`, id.New(), timeshiftServiceKey, holder, now.Add(time.Minute), now)
@@ -182,7 +182,7 @@ func TestSetTimeshiftChannelRejectsInvalidInput(t *testing.T) {
 }
 
 // TestTimeshiftUnavailable は、タイムシフトのディレクトリを設定していない tenban では、使えないことを返し、
-// チャンネルを足させないことを確認する。neko は、足されたチャンネルを割り振るので、ここで止める。
+// チャンネルを足させないことを確認する。neko は、足されたチャンネルの担当の行を作るので、ここで止める。
 func TestTimeshiftUnavailable(t *testing.T) {
 	t.Parallel()
 

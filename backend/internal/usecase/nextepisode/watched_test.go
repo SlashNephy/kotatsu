@@ -56,15 +56,15 @@ func suggestionsOf(got []*nextepisode.Suggestion) []suggestion {
 	return out
 }
 
-// TestFindForUser は、ユーザーが見たシリーズごとに、見た回の最大の話数より後の最も早い放送を 1 件ずつ、放送の早い順に返し、
-// 見た割合の足りない回、期間より前に見た回、話数を読めない回、録画中の回、ほかのユーザーが見た回を、見た回に数えないことを確認する (#1564)。
+// TestFindForUser は、ユーザーが見たシリーズごとに、見たエピソードの最大の話数より後の最も早い放送を 1 件ずつ、放送の早い順に返し、
+// 見た割合の足りないもの、期間より前に見たもの、話数を読めないもの、録画中のもの、ほかのユーザーが見たものを、見たエピソードに数えないことを確認する (#1564)。
 func TestFindForUser(t *testing.T) {
 	t.Parallel()
 
 	f := newFindFixture(t, []*faketuner.Program{
 		fakeProgram(fakeGRNetwork, fakeGRService, 500, 2*time.Hour, "霧笛の港 #4"),
 		fakeProgram(fakeBSNetwork, fakeBSService, 501, 3*time.Hour, "霧笛の港 #5"),
-		// 見た回 (#3) より前の回は出さない。
+		// 見たエピソード (#3) より前のエピソードは出さない。
 		fakeProgram(fakeGRNetwork, fakeGRService, 502, 30*time.Minute, "霧笛の港 #3"),
 		fakeProgram(fakeGRNetwork, fakeGRService, 510, time.Hour, "灯台の地図 #3"),
 		fakeProgram(fakeGRNetwork, fakeGRService, 520, 4*time.Hour, "銀の鈴 #2"),
@@ -103,8 +103,8 @@ func TestFindForUser(t *testing.T) {
 			user: user,
 			want: []suggestion{{recording: map2, eventID: 510}, {recording: harbor3, eventID: 500}, {recording: hill1, eventID: 542}},
 		},
-		{name: "ほかのユーザーの見た回は数えない", user: other, want: []suggestion{{recording: bell1, eventID: 520}}},
-		{name: "見た回がなければ空", user: nobody, want: []suggestion{}},
+		{name: "ほかのユーザーの見たエピソードは数えない", user: other, want: []suggestion{{recording: bell1, eventID: 520}}},
+		{name: "見たエピソードがなければ空", user: nobody, want: []suggestion{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -117,16 +117,16 @@ func TestFindForUser(t *testing.T) {
 	}
 }
 
-// TestFindForUserByAnime は、しょぼいカレンダーの話に結びついた見た回では TID と話数で探し、同じ番組がシリーズ名で探した
+// TestFindForUserByAnime は、見たエピソードがしょぼいカレンダーのエピソードに結びついていれば TID と話数で探し、同じ番組がシリーズ名で探した
 // 別のシリーズにも当たったら、1 行にすることを確認する (#1564)。
 func TestFindForUserByAnime(t *testing.T) {
 	t.Parallel()
 
 	f := newFindFixture(t, []*faketuner.Program{
 		fakeProgram(fakeGRNetwork, fakeGRService, 600, 2*time.Hour, "灯台の地図 #2"),
-		// 録った話数は外す。
+		// 録画済みの話数は外す。
 		fakeProgram(fakeGRNetwork, fakeGRService, 601, time.Hour, "灯台の地図 #3"),
-		// 同じ作品の後の回は、シリーズ名で探したシリーズからも出さない。
+		// 同じ作品の後のエピソードは、シリーズ名で探したシリーズからも出さない。
 		fakeProgram(fakeGRNetwork, fakeGRService, 602, 3*time.Hour, "灯台の地図 #4"),
 	})
 	serviceID := faketuner.ServiceItemID(fakeGRNetwork, fakeGRService)
@@ -144,7 +144,7 @@ func TestFindForUserByAnime(t *testing.T) {
 	f.exec(t, `INSERT INTO recording_anime_matches (recording_id, matched_at) VALUES ($1, $2)`, anime, findNow())
 	f.exec(t, `INSERT INTO recording_anime_episodes (recording_id, position, source, syobocal_tid, count_start, count_end, is_first, is_last)
 		VALUES ($1, 0, 'syobocal', $2, 1, 1, false, false)`, anime, animeTID)
-	// 結びつきのない録画は、シリーズ名で探す。#3 は録画履歴のシリーズ名でも録った回なので、#2 に当たる。
+	// 結びつきのない録画は、シリーズ名で探す。#3 は録画履歴のシリーズ名でも録画済みのエピソードなので、#2 に当たる。
 	f.addWatched(t, user, "灯台の地図 #1", 1, time.Hour)
 
 	got, err := nextepisode.FindForUser(t.Context(), f.pool, user, findNow())
@@ -153,15 +153,15 @@ func TestFindForUserByAnime(t *testing.T) {
 	assert.Equal(t, []suggestion{{recording: anime, eventID: 600}}, suggestionsOf(got))
 }
 
-// TestFindForUserByDrama は、番組名から話数を読めないドラマの見た回では、TMDB の作品とシーズンと話の番号で探し、
-// 見た話の最大の番号より後の、録っていない話の放送を出すことと、同じ番組がシリーズ名で探したシリーズにも当たったら、
+// TestFindForUserByDrama は、番組名から話数を読めないドラマの見たエピソードでは、TMDB の作品とシーズンとエピソードの番号で探し、
+// 見たエピソードの最大の番号より後の、録画済みでないエピソードの放送を出すことと、同じ番組がシリーズ名で探したシリーズにも当たったら、
 // シリーズ名で探した方の 1 行にすることを確認する (#1564)。
 func TestFindForUserByDrama(t *testing.T) {
 	t.Parallel()
 
 	f := newFindFixture(t, []*faketuner.Program{
 		fakeProgram(fakeGRNetwork, fakeGRService, 800, time.Hour, "夜明けの診療所"),
-		// 録った話 (第 5 話) は外す。
+		// 録画済みのエピソード (第 5 話) は外す。
 		fakeProgram(fakeGRNetwork, fakeGRService, 801, 2*time.Hour, "夜明けの診療所"),
 		fakeProgram(fakeGRNetwork, fakeGRService, 802, 4*time.Hour, "夜明けの診療所"),
 		fakeProgram(fakeGRNetwork, fakeGRService, 810, 3*time.Hour, "灯台の町 #5"),
@@ -189,9 +189,9 @@ func TestFindForUserByDrama(t *testing.T) {
 	assert.Equal(t, []suggestion{{recording: town4, eventID: 810}, {recording: clinic4, eventID: 802}}, suggestionsOf(got))
 }
 
-// TestFindForUserByDramaNextSeason は、ホームの続きの放送でも、TMDB の作品で探すシリーズの今のシーズンの後の話が
+// TestFindForUserByDramaNextSeason は、ホームの続きの放送でも、TMDB の作品で探すシリーズの今のシーズンの後のエピソードが
 // これから放送されないときだけ、次のシーズンの第 1 話を出すことを確認する (#1564)。
-// 見た回は、作品 dramaSeries のシーズン 1 の第 10 話と、作品 otherDramaSeries のシーズン 1 の第 4 話。
+// 見たエピソードは、作品 dramaSeries のシーズン 1 の第 10 話と、作品 otherDramaSeries のシーズン 1 の第 4 話。
 func TestFindForUserByDramaNextSeason(t *testing.T) {
 	t.Parallel()
 
@@ -206,11 +206,11 @@ func TestFindForUserByDramaNextSeason(t *testing.T) {
 		name          string
 		broadcasts    []broadcast
 		recordedFirst bool
-		// want は、作品 dramaSeries と otherDramaSeries の見た回の順の、続きの放送の eventId。0 なら、その作品の行を出さない。
+		// want は、作品 dramaSeries と otherDramaSeries の見たエピソードの順の、続きの放送の eventId。0 なら、その作品の行を出さない。
 		want [2]int64
 	}{
 		{
-			name: "今のシーズンの後の話がない作品だけ、次のシーズンの第 1 話を出す",
+			name: "今のシーズンの後のエピソードがない作品だけ、次のシーズンの第 1 話を出す",
 			broadcasts: []broadcast{
 				{800, 2 * time.Hour, dramaSeries, 2, 2},
 				{801, 3 * time.Hour, dramaSeries, 2, 1},
@@ -263,8 +263,8 @@ func TestFindForUserByDramaNextSeason(t *testing.T) {
 	}
 }
 
-// TestFindForUserMergesSubtitledSeries は、番組名にサブタイトルが入ってシリーズ名が回ごとに変わる作品でも、サブタイトルのない回があれば
-// 1 つのシリーズにまとめ、見た回の再放送を出さず、次の回を出すことを確認する (#2023)。
+// TestFindForUserMergesSubtitledSeries は、番組名にサブタイトルが入ってシリーズ名がエピソードごとに変わる作品でも、サブタイトルのないエピソードがあれば
+// 1 つのシリーズにまとめ、見たエピソードの再放送を出さず、次のエピソードを出すことを確認する (#2023)。
 func TestFindForUserMergesSubtitledSeries(t *testing.T) {
 	t.Parallel()
 
@@ -274,9 +274,9 @@ func TestFindForUserMergesSubtitledSeries(t *testing.T) {
 		fakeProgram(fakeGRNetwork, fakeGRService, 601, 5*time.Hour, "港町の灯　六つ目の嵐　＃０６🈑🈓"),
 		// シリーズ名が作品名で始まるだけの別の番組は、作品名を読み直して外す。
 		fakeProgram(fakeGRNetwork, fakeGRService, 602, 90*time.Minute, "港町の灯台　＃０９"),
-		// 枠の名前の後ろに作品名を書く番組は、サブタイトルのない回がなければまとめない。見た「霧の駅」の続きに、別の作品を出さない。
+		// 枠の名前の後ろに作品名を書く番組は、サブタイトルのないエピソードがなければまとめない。見た「霧の駅」の続きに、別の作品を出さない。
 		fakeProgram(fakeGRNetwork, fakeGRService, 611, 3*time.Hour, "連続劇場　雪の峠　＃５"),
-		// 作品名の後ろの語が期 (数字) なら、サブタイトルのない回があってもまとめない。
+		// 作品名の後ろの語が期 (数字) なら、サブタイトルのないエピソードがあってもまとめない。
 		fakeProgram(fakeGRNetwork, fakeGRService, 620, 4*time.Hour, "灯台守　＃３"),
 		fakeProgram(fakeGRNetwork, fakeGRService, 621, 6*time.Hour, "灯台守　４　＃１６"),
 	}
@@ -294,7 +294,7 @@ func TestFindForUserMergesSubtitledSeries(t *testing.T) {
 		return ep5
 	}
 
-	t.Run("見た回の再放送を出さず、副題のある次の回を出す", func(t *testing.T) {
+	t.Run("見たエピソードの再放送を出さず、サブタイトルのある次のエピソードを出す", func(t *testing.T) {
 		t.Parallel()
 
 		f := newFindFixture(t, programs)
@@ -305,7 +305,7 @@ func TestFindForUserMergesSubtitledSeries(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []suggestion{{recording: ep5, eventID: 601}}, suggestionsOf(got))
 	})
-	t.Run("次の回に予約があれば出さない", func(t *testing.T) {
+	t.Run("次のエピソードに予約があれば出さない", func(t *testing.T) {
 		t.Parallel()
 
 		f := newFindFixture(t, programs)
@@ -317,7 +317,7 @@ func TestFindForUserMergesSubtitledSeries(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
-	t.Run("副題のある回だけを見ても、番組表に副題のない回があればまとめる", func(t *testing.T) {
+	t.Run("サブタイトルのあるエピソードだけを見ても、番組表にサブタイトルのないエピソードがあればまとめる", func(t *testing.T) {
 		t.Parallel()
 
 		f := newFindFixture(t, programs)
@@ -329,7 +329,7 @@ func TestFindForUserMergesSubtitledSeries(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []suggestion{{recording: ep5, eventID: 601}}, suggestionsOf(got))
 	})
-	t.Run("副題に空白が入っても、副題のない回のシリーズまでたどってまとめる", func(t *testing.T) {
+	t.Run("サブタイトルに空白が入っても、サブタイトルのないエピソードのシリーズまでたどってまとめる", func(t *testing.T) {
 		t.Parallel()
 
 		f := newFindFixture(t, programs)
@@ -342,7 +342,7 @@ func TestFindForUserMergesSubtitledSeries(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []suggestion{{recording: ep5, eventID: 601}}, suggestionsOf(got))
 	})
-	t.Run("副題のある回を録画済みなら出さない", func(t *testing.T) {
+	t.Run("サブタイトルのあるエピソードを録画済みなら出さない", func(t *testing.T) {
 		t.Parallel()
 
 		f := newFindFixture(t, programs)
@@ -356,8 +356,8 @@ func TestFindForUserMergesSubtitledSeries(t *testing.T) {
 	})
 }
 
-// TestFindForUserIgnoresReusedEvent は、ホームの続きの放送でも、見た回の番組の eventId が別の番組に使い回されたら、
-// その番組のシリーズの記述子の話数を、見た回の話数に使わないことを確認する (#2381)。
+// TestFindForUserIgnoresReusedEvent は、ホームの続きの放送でも、見たエピソードの番組の eventId が別の番組に使い回されたら、
+// その番組のシリーズの記述子の話数を、見たエピソードの話数に使わないことを確認する (#2381)。
 func TestFindForUserIgnoresReusedEvent(t *testing.T) {
 	t.Parallel()
 
@@ -392,8 +392,8 @@ func TestFindForUserIgnoresReusedEvent(t *testing.T) {
 	}
 }
 
-// TestFindForUserMergesMultiWordSubtitles は、ホームの続きの放送でも、候補と録画履歴の番組名のサブタイトルに空白が入った回を、
-// サブタイトルを除いた作品名のシリーズの回とみなすことを確認する (#2323)。
+// TestFindForUserMergesMultiWordSubtitles は、ホームの続きの放送でも、候補と録画履歴の番組名のサブタイトルに空白が入ったエピソードを、
+// サブタイトルを除いた作品名のシリーズのエピソードとみなすことを確認する (#2323)。
 func TestFindForUserMergesMultiWordSubtitles(t *testing.T) {
 	t.Parallel()
 
@@ -418,7 +418,7 @@ func TestFindForUserMergesMultiWordSubtitles(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []suggestion{{recording: ep5, eventID: 640}}, suggestionsOf(got))
 	})
-	t.Run("サブタイトルに空白が入った回を録画済みなら、同じ話数の放送を出さない", func(t *testing.T) {
+	t.Run("サブタイトルに空白が入ったエピソードを録画済みなら、同じ話数の放送を出さない", func(t *testing.T) {
 		t.Parallel()
 
 		f := newFindFixture(t, []*faketuner.Program{
@@ -432,13 +432,13 @@ func TestFindForUserMergesMultiWordSubtitles(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
-	t.Run("まとめた作品名の両方から読める回は、長い作品名のシリーズだけの回とする", func(t *testing.T) {
+	t.Run("まとめた作品名の両方から読めるエピソードは、長い作品名のシリーズだけのエピソードとする", func(t *testing.T) {
 		t.Parallel()
 
 		f := newFindFixture(t, []*faketuner.Program{
-			// 「港町の灯　嵐の夜」は、サブタイトルのない回を持つ、別の作品。
+			// 「港町の灯　嵐の夜」は、サブタイトルのないエピソードを持つ、別の作品。
 			fakeProgram(fakeGRNetwork, fakeGRService, 643, 6*time.Hour, "港町の灯　嵐の夜　＃０３"),
-			// 「港町の灯　嵐の夜」と「港町の灯」の両方を作品名に読めるので、長い方の回とする。
+			// 「港町の灯　嵐の夜」と「港町の灯」の両方を作品名に読めるので、長い方のエピソードとする。
 			fakeProgram(fakeGRNetwork, fakeGRService, 644, 5*time.Hour, "港町の灯　嵐の夜　その三　＃０５"),
 			fakeProgram(fakeGRNetwork, fakeGRService, 645, 7*time.Hour, "港町の灯　七つ目の朝　＃０７"),
 		})

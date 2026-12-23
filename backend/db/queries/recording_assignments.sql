@@ -1,5 +1,5 @@
 -- name: ListDueReservations :many
--- 割り振りを書く予約。有効で、チューナーの割り当てを計算済みで、予定の開始が due_before までに来て、まだ終わっておらず、割り振りのないもの。
+-- 担当の行を書く予約。有効で、チューナーの割り当てを計算済みで、予定の開始が due_before までに来て、まだ終わっておらず、担当の行のないもの。
 SELECT r.id, r.assignment_state
 FROM reservations r
 WHERE r.enabled
@@ -14,7 +14,7 @@ INSERT INTO recording_assignments (id, reservation_id, priority, state, generati
 VALUES (@id, @reservation_id, @priority, 'waiting', 0, NULL, NULL, @now, @now);
 
 -- name: DeleteStaleRecordingAssignments :execrows
--- まだ mikan が取っていない割り振りのうち、録画しなくなった予約のものを消す。
+-- まだ mikan が取っていない担当の行のうち、録画しなくなった予約のものを消す。
 -- 予約を無効にしたか、割り当てを計算し直す前の状態に戻ったか、予定の開始が due_before より後に動いたか、
 -- mikan が取らないまま予定の終わりが過ぎたもの。
 DELETE FROM recording_assignments a
@@ -27,7 +27,7 @@ WHERE a.reservation_id = r.id
   );
 
 -- name: UpdateWaitingRecordingPriorities :execrows
--- まだ mikan が取っていない割り振りの優先度を、予約の今の割り当ての状態に合わせる。
+-- まだ mikan が取っていない担当の優先度を、予約の今の割り当ての状態に合わせる。
 UPDATE recording_assignments a
 SET priority = CASE WHEN r.assignment_state = 'conflict' THEN @conflict_priority::integer ELSE @priority::integer END, updated_at = @now
 FROM reservations r
@@ -39,20 +39,20 @@ WHERE a.reservation_id = r.id
 SELECT * FROM recording_assignments ORDER BY created_at, id;
 
 -- name: AcquireRecordingAssignment :one
--- mikan が、誰も持っていないか、リースの切れた割り振りを 1 つ取る。ほかの mikan が同時に取ろうとしている行は飛ばす。
+-- mikan が、誰も持っていないか、リースの切れた担当を 1 つ取る。ほかの mikan が同時に取ろうとしている行は飛ばす。
 -- 取るたびに世代番号を上げ、古い mikan のリースの延長を失敗させる。優先度の高い録画から取る。
--- 引き継ぎ待ちの割り振りは、リースが切れていなくても、ほかの mikan が取る (設計書 5.4)。
+-- 引き継ぎ待ちの担当は、リースが切れていなくても、ほかの mikan が取る (設計書 5.4)。
 -- 取る前の状態と、リースの期限も返す。引き継ぎか、落ちた mikan の代わりかで、途切れた区間の扱いが変わる。
--- まだ誰も取っていない割り振りは、同じサービスのタイムシフトを録っている生きているほかの mikan があれば、@deferred_after より後に
+-- まだ誰も取っていない担当は、同じサービスのタイムシフトを録っている生きているほかの mikan があれば、@deferred_after より後に
 -- 書いたものを取らずに、その mikan に任せる。同じ mikan が 1 本のストリームを分け合うためである (設計書 5.7、#2664)。
--- 任せるのは、予定の開始が @starts_after より後のものだけにする。開始の間際に書いた割り振りを待たせて、録れない時間を作らないためである。
--- 引き継ぎ待ちの割り振りは待たずに取る。タイムシフトの割り振りが、録画を取った mikan を待つ。
+-- 任せるのは、予定の開始が @starts_after より後のものだけにする。開始の間際に書いた担当の行を待たせて、録れない時間を作らないためである。
+-- 引き継ぎ待ちの担当は待たずに取る。タイムシフトの担当のほうが、録画を取った mikan を待つ。
 WITH target AS (
   SELECT a.id, a.state AS previous_state, a.lease_expires_at AS previous_lease_expires_at FROM recording_assignments a
   JOIN reservations res ON res.id = a.reservation_id
   WHERE ((a.state IN ('waiting', 'recording') AND (a.holder IS NULL OR a.lease_expires_at <= @now::timestamptz))
     OR (a.state = 'handover' AND a.holder IS DISTINCT FROM @holder::uuid))
-    -- 自分が録っている割り振りは取らない。DB が止まっていた間にリースの期限が切れても、取得し直すと世代番号が進み、録画が止まる (#1073)。
+    -- 自分が録っている録画の担当は取らない。DB が止まっていた間にリースの期限が切れても、取得し直すと世代番号が進み、録画が止まる (#1073)。
     AND NOT (a.id = ANY(@active::uuid[]))
     AND (
       NOT (a.state = 'waiting' AND a.holder IS NULL AND COALESCE(res.planned_start_at, res.start_at) > @starts_after::timestamptz)
@@ -78,27 +78,27 @@ WHERE a.id = target.id
 RETURNING a.id, a.reservation_id, a.priority, a.generation, target.previous_state, target.previous_lease_expires_at;
 
 -- name: RenewRecordingAssignment :execrows
--- 割り振りのリースを延長する。世代番号が進んでいたら、ほかの mikan が取ったので、延長しない。引き継ぎ待ちの間も延長する。
+-- 担当のリースを延長する。世代番号が進んでいたら、ほかの mikan が取ったので、延長しない。引き継ぎ待ちの間も延長する。
 -- 期限が切れていても、世代番号が進んでいなければ誰も取っていないので、延長する。DB が止まっていた間に期限が切れても、録り続けるため (#1073)。
 UPDATE recording_assignments SET lease_expires_at = @expires_at, updated_at = @now
 WHERE id = @id AND generation = @generation AND holder = @holder AND state IN ('recording', 'handover');
 
 -- name: RecordingAssignmentExists :one
--- 割り振りが残っているかどうか。予約を消すと、割り振りも一緒に消える。
+-- 担当の行が残っているかどうか。予約を消すと、担当の行も一緒に消える。
 SELECT EXISTS (SELECT 1 FROM recording_assignments WHERE id = @id);
 
 -- name: MarkRecordingHandover :execrows
--- 止まる mikan が、割り振りに引き継ぎ待ちのマークを付ける (設計書 5.4)。
+-- 止まる mikan が、担当に引き継ぎ待ちのマークを付ける (設計書 5.4)。
 UPDATE recording_assignments SET state = 'handover', updated_at = @now
 WHERE id = @id AND generation = @generation AND holder = @holder AND state = 'recording';
 
 -- name: ReleaseRecordingAssignment :exec
--- 止まる mikan が、引き継ぐ mikan がいないときに、割り振りを手放す。再起動した mikan が、リースが切れるのを待たずに取れる。
+-- 止まる mikan が、引き継ぐ mikan がいないときに、担当を手放す。再起動した mikan が、リースが切れるのを待たずに取れる。
 UPDATE recording_assignments SET state = 'recording', holder = NULL, lease_expires_at = NULL, updated_at = @now
 WHERE id = @id AND generation = @generation AND holder = @holder AND state IN ('recording', 'handover');
 
 -- name: MarkRecordingStreamOpened :exec
--- 割り振りを取った mikan が、ストリームを開いたことを記録する。
+-- 担当を取った mikan が、ストリームを開いたことを記録する。
 UPDATE recording_assignments SET stream_generation = @generation, updated_at = @now
 WHERE id = @id AND generation = @generation AND stream_generation < @generation;
 
@@ -106,7 +106,7 @@ WHERE id = @id AND generation = @generation AND stream_generation < @generation;
 SELECT generation, stream_generation FROM recording_assignments WHERE id = @id;
 
 -- name: FinishRecordingAssignment :execrows
--- 録画を終えた割り振りを、終わったことにする。世代番号が進んでいたら、何もしない。引き継ぎ待ちの間に予定の終わりが来ても終える。
+-- 録画を終えた担当の行を、終わったことにする。世代番号が進んでいたら、何もしない。引き継ぎ待ちの間に予定の終わりが来ても終える。
 UPDATE recording_assignments SET state = 'finished', holder = NULL, lease_expires_at = NULL, updated_at = @now
 WHERE id = @id AND generation = @generation AND holder = @holder AND state IN ('recording', 'handover');
 
@@ -119,11 +119,11 @@ JOIN services s ON s.id = r.service_id
 WHERE r.id = @id;
 
 -- name: LockRecordingAssignmentGeneration :one
--- 録画を終える前に、割り振りをロックして、今の世代番号を読む。ほかの mikan が取っていたら、録画を終えない。
+-- 録画を終える前に、担当の行をロックして、今の世代番号を読む。ほかの mikan が取っていたら、録画を終えない。
 SELECT generation FROM recording_assignments WHERE id = @id FOR UPDATE;
 
 -- name: ListMissedRecordingAssignments :many
--- mikan が 1 台も取らないまま、予定の終わりが過ぎた割り振りの予約。録画の行がまだなければ、失敗として記録する (#517)。
+-- mikan が 1 台も担当を取らないまま、予定の終わりが過ぎた予約。録画の行がまだなければ、失敗として記録する (#517)。
 SELECT r.id, r.service_id, r.event_id, r.name, r.description, r.extended, r.start_at, r.end_at, r.planned_start_at, s.name AS service_name
 FROM recording_assignments a
 JOIN reservations r ON r.id = a.reservation_id
@@ -135,7 +135,7 @@ WHERE a.state = 'waiting'
 ORDER BY r.id;
 
 -- name: ListSkippedConflictReservations :many
--- チューナーを奪えない EDCB で録りに行かない、競合した予約のうち、予定の開始が過ぎ、録画の行も割り振りもないもの (#1536)。
+-- チューナーを奪えない EDCB で録りに行かない、競合した予約のうち、予定の開始が過ぎ、録画の行も担当の行もないもの (#1536)。
 -- 録画の失敗として記録する。
 SELECT r.id, r.service_id, r.event_id, r.name, r.description, r.extended, r.start_at, r.end_at, r.planned_start_at, s.name AS service_name
 FROM reservations r
@@ -148,18 +148,18 @@ WHERE r.enabled
 ORDER BY r.id;
 
 -- name: DeleteUnrecordedRecordingAssignment :execrows
--- 録画の行を作らずに終えた割り振り (録画を始める前に予約を無効にした、など) を消す。世代番号が進んでいたら、何もしない。
--- 終わったことにして残すと、予約を有効に戻しても、割り振りを書き直せない (#523)。
+-- 録画の行を作らずに終えた担当の行 (録画を始める前に予約を無効にした、など) を消す。世代番号が進んでいたら、何もしない。
+-- 終わったことにして残すと、予約を有効に戻しても、担当の行を書き直せない (#523)。
 DELETE FROM recording_assignments a
 WHERE a.id = @id AND a.generation = @generation AND a.holder = @holder AND a.state IN ('recording', 'handover')
   AND NOT EXISTS (SELECT 1 FROM recordings rec WHERE rec.reservation_id = a.reservation_id);
 
 -- name: ReleaseUnrecordableRecordingAssignment :exec
--- 録画できない理由がこの mikan にあるので、割り振りを手放し、まだ取っていない状態に戻す (#524)。ほかの mikan が取る。
+-- 録画できない理由がこの mikan にあるので、担当を手放し、まだ取っていない状態に戻す (#524)。ほかの mikan が取る。
 -- まだ何も録っていないので、続きとしてではなく、初めから録る。予定の終わりまで誰も取らなければ、neko が消す。
 UPDATE recording_assignments SET state = 'waiting', holder = NULL, lease_expires_at = NULL, updated_at = @now
 WHERE id = @id AND generation = @generation AND holder = @holder AND state = 'recording';
 
 -- name: GetDatabaseNow :one
--- DB の今の時刻。mikan の時計がずれていても、割り振りのリースの期限を同じ時刻で比較するのに使う (#526)。
+-- DB の今の時刻。mikan の時計がずれていても、担当のリースの期限を同じ時刻で比較するのに使う (#526)。
 SELECT clock_timestamp()::timestamptz AS now;

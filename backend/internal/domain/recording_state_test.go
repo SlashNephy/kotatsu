@@ -49,8 +49,8 @@ func TestRejudgeRecordingState(t *testing.T) {
 		want        domain.RecordingState
 	}{
 		{name: "完了の録画にドロップが見つかった", current: completed, gaps: nil, judgedDrops: 1, want: withErrors},
-		{name: "エラーありの録画のドロップがなくなった", current: withErrors, gaps: nil, judgedDrops: 0, want: completed},
-		{name: "一部のみの録画は、途切れた区間を求めなければ変えない", current: partial, gaps: nil, judgedDrops: 1, want: partial},
+		{name: "ドロップありの録画で、判定対象のドロップがなくなった", current: withErrors, gaps: nil, judgedDrops: 0, want: completed},
+		{name: "途切れありの録画は、途切れた区間を求めなければ変えない", current: partial, gaps: nil, judgedDrops: 1, want: partial},
 		{name: "途切れた区間が見つかった", current: completed, gaps: new(true), judgedDrops: 1, want: partial},
 		{name: "途切れた区間がなくなり、ドロップがある", current: partial, gaps: new(false), judgedDrops: 1, want: withErrors},
 		{name: "途切れた区間がなくなり、ドロップもない", current: partial, gaps: new(false), judgedDrops: 0, want: completed},

@@ -15,7 +15,7 @@ import type { WatchRuleListQuery } from './__generated__/WatchRuleListQuery.grap
 export const maxWatchRules = 50;
 
 // WatchRuleList は、ログイン中のユーザーの視聴ルールの一覧 (設計書 4.8、10.3)。
-// 視聴ルールは自分だけのものなので、閲覧だけのユーザーも作り、変えられる。
+// 視聴ルールは自分だけのものなので、視聴者ロールのユーザーも作り、変えられる。
 export function WatchRuleList() {
   const { t } = useTranslation();
   // ほかの端末で視聴ルールを変えたら、ユーザーの設定の変更として知らされるので、読み直す。

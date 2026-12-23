@@ -141,7 +141,7 @@ DELETE FROM programs WHERE service_id = @service_id AND event_id = @event_id AND
 
 -- name: DeleteNotBroadcastPrograms :many
 -- 放送が始まった後に上流から消え、放送されなかったとみなした番組を消し、消した番組を返す (設計書 3.3、#2910)。
--- 予約か録画のある番組は消さない。予約の追従、録画、イベントリレーの引き継ぎは番組の行を読むので、EndVanishedPrograms で終わらせる。
+-- 予約か録画のある番組は消さない。予約の追従、録画、イベントリレーへの追従は番組の行を読むので、EndVanishedPrograms で終わらせる。
 DELETE FROM programs p
 USING (SELECT unnest(@service_ids::bigint[]) AS service_id, unnest(@event_ids::bigint[]) AS event_id) v
 WHERE p.service_id = v.service_id AND p.event_id = v.event_id AND p.start_at <= @now
@@ -238,7 +238,7 @@ WHERE (service_id, event_id, start_at) IN (
 
 -- name: ListServiceProgramNamesLike :many
 -- サービスの番組表の番組のうち、正規化した番組名が pattern (LIKE のパターン) に当たるものの、正規化した番組名 (#2041)。
--- 番組からルールを作るとき、同じ作品のほかの回を探して、回ごとに変わるサブタイトルをキーワードから除くのに使う。event_id の番組は除く。
+-- 番組からルールを作るとき、同じ作品のほかのエピソードを探して、エピソードごとに変わるサブタイトルをキーワードから除くのに使う。event_id の番組は除く。
 SELECT name_normalized FROM programs
 WHERE service_id = @service_id AND event_id <> @event_id AND name_normalized LIKE @pattern
 ORDER BY start_at

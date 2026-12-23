@@ -12,13 +12,13 @@ import (
 )
 
 const (
-	// まだ mikan が取っていない割り振り。
+	// まだ mikan が取っていない担当。
 	RecordingAssignmentStateWaiting RecordingAssignmentState = "waiting"
-	// mikan が取って録画している割り振り。
+	// mikan が取って録画している担当。
 	RecordingAssignmentStateRecording RecordingAssignmentState = "recording"
-	// 止まる mikan が、引き継ぎを待っている割り振り (設計書 5.4)。
+	// 止まる mikan が、引き継ぎを待っている担当 (設計書 5.4)。
 	RecordingAssignmentStateHandover RecordingAssignmentState = "handover"
-	// 録画を終えた割り振り。
+	// 録画を終えた担当。
 	RecordingAssignmentStateFinished RecordingAssignmentState = "finished"
 )
 
@@ -110,7 +110,7 @@ const (
 	RecordingFailureReasonProgramNotFound        RecordingFailureReason = "program_not_found"
 	// ユーザーが録画をやめたこと。今は、失敗ではなく中止 (RecordingStateStopped) にするので、書かない。古いバイナリが書いたものは、neko が中止に直す。
 	RecordingFailureReasonCancelled RecordingFailureReason = "cancelled"
-	// 録画を始める時刻に、割り振りを取る mikan がいなかったこと (#517)。
+	// 録画を始める時刻に、担当を取る mikan がいなかったこと (#517)。
 	RecordingFailureReasonRecorderUnavailable RecordingFailureReason = "recorder_unavailable"
 	// 録画中に、チューナーサーバー (EDCB) の予約にチューナーを取られ、つなぎ直せなかったこと (#1534)。
 	RecordingFailureReasonTunerPreempted RecordingFailureReason = "tuner_preempted"

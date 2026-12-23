@@ -73,7 +73,7 @@ type Reservation = {
   end: number;
   name: string;
   enabled: boolean;
-  // disabledReason と disabledService は、Kotatsu が予約を無効にした理由と、先に同じ回を録った局 (#1500)。
+  // disabledReason と disabledService は、Kotatsu が予約を無効にした理由と、先に同じエピソードを録った局 (#1500)。
   // 人が無効にした予約と、有効な予約では null。有効に戻すと消す。
   disabledReason: 'RECORDED_EPISODE' | null;
   disabledService: DemoService | null;
@@ -492,7 +492,7 @@ export function createScheduler(options: {
       channelTypes: ['GR'],
     },
   });
-  // 地上波の「こたつ探偵」の 2 つ目の予約は、BS で先に録った同じ回と分かって、録り始めにやめたものとして見せる (#1500)。
+  // 地上波の「こたつ探偵」の 2 つ目の予約は、BS で先に録ったものと同じエピソードと分かって、録り始めにやめたものとして見せる (#1500)。
   // 一覧の先頭の行は、ほかの画面の検証で無効にして使うので、避ける。
   const recordedOn = services.find((service) => service.serviceId === 181) ?? null;
   const stopped = [...reservations.values()]

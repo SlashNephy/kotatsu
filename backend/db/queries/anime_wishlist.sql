@@ -36,8 +36,8 @@ FROM (
 ON CONFLICT (user_id, destination, work_id) DO NOTHING;
 
 -- name: AdvanceAnimeWishlistProgress :exec
--- kotatsu が記録先に話を記録できたら、次に取り込むまでの間も画面が古くならないよう、見たいリストの進み具合を進める (#1230)。
--- 進み具合は戻さない。記録した話数以下の「次に見る話」は、もう次ではないので消し、次に取り込むときに引き直す。
+-- kotatsu が記録先にエピソードを記録できたら、次に取り込むまでの間も画面が古くならないよう、見たいリストの進み具合を進める (#1230)。
+-- 進み具合は戻さない。記録した話数以下の「次に見るエピソード」は、もう次ではないので消し、次に取り込むときに引き直す。
 UPDATE anime_wishlist_entries SET
   progress = GREATEST(COALESCE(progress, 0), @episode_number::integer),
   next_episode_id = CASE WHEN next_episode_number <= @episode_number::integer THEN NULL ELSE next_episode_id END,
@@ -71,7 +71,7 @@ ORDER BY w.syobocal_tid, w.position;
 
 -- name: ListAnimeWishlistPrograms :many
 -- TID に結びついた番組のうち、since から until までに始まる、終了時刻の決まった番組を返す (#928)。
--- 2 話連続の放送のように、1 つの番組が同じ TID の話に何度も結びついても、1 行にする。
+-- 2 話連続の放送のように、1 つの番組が同じ TID のエピソードに何度も結びついても、1 行にする。
 SELECT DISTINCT ON (p.service_id, p.event_id, e.syobocal_tid)
   e.syobocal_tid::integer AS syobocal_tid, p.service_id, p.event_id, p.start_at, p.end_at, p.name, p.related_items,
   COALESCE(so.rank, 9223372036854775807)::bigint AS service_rank
@@ -94,9 +94,9 @@ SELECT pg_advisory_xact_lock(hashtext('kotatsu.anime_wishlist_rule'), @syobocal_
 
 -- name: ListAnimeLibraryPrograms :many
 -- 視聴管理の画面 (#1231) の、TID に結びついた番組のうち、until より前に始まり、now より後に終わる番組を返す。放送中の番組も次の放送とする。
--- 2 話連続の放送のように、1 つの番組が同じ TID の話に何度も結びついたら、話数の範囲をまとめて 1 行にする。
+-- 2 話連続の放送のように、1 つの番組が同じ TID のエピソードに何度も結びついたら、話数の範囲をまとめて 1 行にする。
 -- 話数のない放送 (特番など) の話数は、-1 にする。
--- 再放送と最終話のマークは、結びついた話のどれかに付いていれば付ける。
+-- 再放送と最終話のマークは、結びついたエピソードのどれかに付いていれば付ける。
 SELECT e.syobocal_tid::integer AS syobocal_tid, p.service_id, p.event_id, p.start_at,
   COALESCE(min(e.count_start), -1)::double precision AS count_start, COALESCE(max(e.count_end), -1)::double precision AS count_end,
   bool_or(e.is_rerun)::boolean AS is_rerun, bool_or(e.is_last)::boolean AS is_last
@@ -114,8 +114,8 @@ GROUP BY e.syobocal_tid, p.service_id, p.event_id, p.start_at, so.rank
 ORDER BY p.start_at, so.rank NULLS LAST, p.service_id, e.syobocal_tid;
 
 -- name: ListAnimeLibraryRecordings :many
--- 視聴管理の画面 (#1231) の、TID に結びついた話の録画を返す。話数のない録画と、録れなかった録画、中止した録画は返さない。
--- 同じ話の録画はサービスの並び順で並べ、同じサービスの中では新しく録ったものを先に並べる。
+-- 視聴管理の画面 (#1231) の、TID に結びついたエピソードの録画を返す。話数のない録画と、録れなかった録画、中止した録画は返さない。
+-- 同じエピソードの録画はサービスの並び順で並べ、同じサービスの中では新しく録ったものを先に並べる。
 SELECT e.syobocal_tid::integer AS syobocal_tid, e.count_start::double precision AS count_start,
   e.count_end::double precision AS count_end, e.subtitle, r.id AS recording_id
 FROM recording_anime_episodes e
@@ -132,10 +132,10 @@ ORDER BY e.syobocal_tid, e.count_start, e.count_end, so.rank NULLS LAST, r.servi
 -- name: ListAnimeLibraryRecentBroadcasts :many
 -- 視聴管理の画面 (#1233) の、TID ごとの、since から now までに始まった放送を、新しい順に返す。「今日」「昨日」「終了」のバッジに使う。
 -- 過去の番組は、放送が終わってしばらくするとアーカイブに移るので、番組ではなく、番組の結びつきの開始時刻と話数とマークだけを読む。
--- 画面は見終えた話の放送を除いて「今日」「昨日」を決めるので、放送ごとに話数を返す。局によって放送が遅れ、見終えた話を遅れて
--- 放送することがあるため。2 話連続の放送のように、1 つの放送が同じ TID の話に何度も結びついたら、話数の範囲をまとめて 1 行にする。
--- 話数のない放送 (特番など) の話数は、-1 にする。再放送と最終話のマークは、結びついた話のどれかに付いていれば付ける。
--- max_count_end は、TID ごとの、since から now までに始まった放送の話数のうち最も大きいもの。次の話が放送されたかを決めるのに使う (#2630)。
+-- 画面は見終えたエピソードの放送を除いて「今日」「昨日」を決めるので、放送ごとに話数を返す。局によって放送が遅れ、見終えたエピソードを遅れて
+-- 放送することがあるため。2 話連続の放送のように、1 つの放送が同じ TID のエピソードに何度も結びついたら、話数の範囲をまとめて 1 行にする。
+-- 話数のない放送 (特番など) の話数は、-1 にする。再放送と最終話のマークは、結びついたエピソードのどれかに付いていれば付ける。
+-- max_count_end は、TID ごとの、since から now までに始まった放送の話数のうち最も大きいもの。次のエピソードが放送されたかを決めるのに使う (#2630)。
 -- 局によって放送が遅れるので、最も新しい放送ではなく、すべての放送から求める。話数のある放送がなければ -1 を返す。
 SELECT e.syobocal_tid::integer AS syobocal_tid, e.start_at,
   COALESCE(max(e.count_end), -1)::double precision AS count_end,

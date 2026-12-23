@@ -121,7 +121,7 @@ func (r *Resolver) startAnimeLinking(ctx context.Context) {
 	}
 }
 
-// animeEpisodesOf は、結びついた話を GraphQL の形にする。
+// animeEpisodesOf は、結びついたエピソードを GraphQL の形にする。
 func animeEpisodesOf(episodes []*anime.LinkedEpisode) []*model.AnimeEpisode {
 	result := make([]*model.AnimeEpisode, 0, len(episodes))
 	for _, episode := range episodes {

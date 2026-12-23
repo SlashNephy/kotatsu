@@ -257,7 +257,7 @@ export const ReservedByDeletedRule: Story = {
   play: openMore,
 };
 
-// 予約が無効になっている番組 (同じ回を録画済みと分かって Kotatsu が無効にしたなど)。予約していないものとして、予約のボタンを出す。
+// 予約が無効になっている番組 (同じエピソードを録画済みと分かって Kotatsu が無効にしたなど)。予約していないものとして、予約のボタンを出す。
 export const DisabledReservation: Story = { args: { url: programPath(reservedBy('RULE', false)) } };
 
 // 一部のみ録画する予約。録れる予定の時刻と、チューナーを取り合っている相手を出す。
@@ -323,10 +323,10 @@ export const SearchSameName: Story = {
   },
 };
 
-// 視聴者から見たとき。録画予約とルールのボタンを出さず、視聴予約のボタンだけを出す。
+// 視聴者ロールのユーザーから見たとき。録画予約とルールのボタンを出さず、視聴予約のボタンだけを出す。
 export const AsViewer: Story = { args: { overrides: asViewer('VIEWER') } };
 
-// 視聴者から、放送の終わった番組を見たとき。操作のボタンの行を出さない。
+// 視聴者ロールのユーザーから、放送の終わった番組を見たとき。操作のボタンの行を出さない。
 export const AsViewerEnded: Story = {
   args: { url: programPath(ended), overrides: asViewer('VIEWER') },
 };
@@ -343,7 +343,7 @@ export const PaidUndecidedNoDescription: Story = {
   },
 };
 
-// アニメの番組。番組名から読んだ話を、作品の欄に出す (設計書 3.8)。
+// アニメの番組。番組名から読んだエピソードを、作品の欄に出す (設計書 3.8)。
 export const Anime: Story = {
   args: {
     url: programPath(
@@ -409,7 +409,7 @@ export const NotFound: Story = {
   args: { url: () => Promise.resolve('/guide?program=Program:missing') },
 };
 
-// 視聴者に、予約がある番組を見せたとき。
+// 視聴者ロールのユーザーに、予約がある番組を見せたとき。
 export const AsViewerReserved: Story = {
   args: { url: programPath(reservedBy('RULE')), overrides: asViewer('VIEWER') },
 };

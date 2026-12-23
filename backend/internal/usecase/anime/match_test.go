@@ -140,7 +140,7 @@ func insertProgram(t *testing.T, db *pgxpool.Pool, serviceID, eventID int64, sta
 	require.NoError(t, err)
 }
 
-// episodeRow は、番組に結びついた話の行。
+// episodeRow は、番組に結びついたエピソードの行。
 type episodeRow struct {
 	Position   int16
 	TID        *int32
@@ -208,7 +208,7 @@ func newMatchFixture(t *testing.T) (*pgxpool.Pool, *clocktest.Fake, *fakeSyoboca
 	return db, clk, client, anime.NewMatcher(db, clk, client, slog.New(slog.DiscardHandler))
 }
 
-// TestMatchHorizon は、これから放送されるアニメの番組を、しょぼいカレンダーの放送時間データで話に結びつけることを確認する。
+// TestMatchHorizon は、これから放送されるアニメの番組を、しょぼいカレンダーの放送時間データでエピソードに結びつけることを確認する。
 // 同じ期間の ChID は 1 回の問い合わせにまとめ、引いた放送時間データは 6 時間使い回す。
 func TestMatchHorizon(t *testing.T) {
 	t.Parallel()

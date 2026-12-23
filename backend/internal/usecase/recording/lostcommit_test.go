@@ -39,7 +39,7 @@ func (f *fixture) assertSegmentsExist(t *testing.T, dir string, recordingID uuid
 	return n
 }
 
-// TestRecorderFinishesOnceWhenCommitResponseIsLost は、録画を終えるコミットの直後に接続が切れても、録画のファイルと記録のパスが
+// TestRecorderFinishesOnceWhenCommitResponseIsLost は、録画を終えるコミットの直後に接続が切れても、録画ファイルと記録のパスが
 // 食い違わず、完了を 1 度だけ通知することを確認する (#2968)。食い違うと、完了した録画を開けない。
 func TestRecorderFinishesOnceWhenCommitResponseIsLost(t *testing.T) {
 	t.Parallel()
@@ -108,7 +108,7 @@ func TestRecorderFinishesOnceWhenCommitResponseIsLost(t *testing.T) {
 	}
 }
 
-// TestPromoteWorkerKeepsFilesWhenCommitResponseIsLost は、昇格を終えるコミットの直後に接続が切れても、確定した録画のファイルを消さず、
+// TestPromoteWorkerKeepsFilesWhenCommitResponseIsLost は、昇格を終えるコミットの直後に接続が切れても、確定した録画ファイルを消さず、
 // 確定していなければ消してやり直せることを確認する (#2968)。
 func TestPromoteWorkerKeepsFilesWhenCommitResponseIsLost(t *testing.T) {
 	t.Parallel()

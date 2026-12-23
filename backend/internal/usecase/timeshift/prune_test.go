@@ -144,12 +144,12 @@ func TestPruneWithoutTimeshiftDir(t *testing.T) {
 }
 
 // TestPruneClosesAbandonedChunks は、タイムシフトから外したチャンネルに、録る mikan のいない書きかけのチャンクと放送中のままの番組が
-// 残っていたら、閉じてから消すことを確認する。割り振りのあるサービスは、mikan が書いているかもしれないので触らない (#1055)。
+// 残っていたら、閉じてから消すことを確認する。担当の行のあるサービスは、mikan が書いているかもしれないので触らない (#1055)。
 func TestPruneClosesAbandonedChunks(t *testing.T) {
 	t.Parallel()
 
 	e := newRecorderEnv(t)
-	// 0 番目のサービスだけ設定する。2 番目のサービスは、設定はないが割り振りが残っている (neko が消す前)。
+	// 0 番目のサービスだけ設定する。2 番目のサービスは、設定はないが担当の行が残っている (neko が消す前)。
 	e.configure(t, 0)
 	now := e.clk.Now()
 	require.NoError(t, e.q.InsertTimeshiftAssignment(t.Context(), sqlc.InsertTimeshiftAssignmentParams{
@@ -166,7 +166,7 @@ func TestPruneClosesAbandonedChunks(t *testing.T) {
 		{name: "設定のあるサービスの書きかけ", service: 0, startedAgo: 3 * time.Minute, noFile: false, kept: true},
 		{name: "外したチャンネルの書きかけ", service: 1, startedAgo: 2 * time.Hour, noFile: false, kept: false},
 		{name: "外したチャンネルのファイルのない書きかけ", service: 1, startedAgo: time.Hour, noFile: true, kept: false},
-		{name: "割り振りの残るサービスの書きかけ", service: 2, startedAgo: 3 * time.Minute, noFile: false, kept: true},
+		{name: "担当の行の残るサービスの書きかけ", service: 2, startedAgo: 3 * time.Minute, noFile: false, kept: true},
 	}
 	ids := make([]uuid.UUID, len(tests))
 	paths := make([]string, len(tests))
@@ -235,7 +235,7 @@ func TestPruneProgramsOfServicesWithoutChunks(t *testing.T) {
 		wantRow bool
 	}{
 		{name: "終わった番組の行は消す", ended: true, wantRow: false},
-		{name: "放送中のままで、割り振りのあるサービスの行は残す", ended: false, wantRow: true},
+		{name: "放送中のままで、担当の行のあるサービスの行は残す", ended: false, wantRow: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -243,7 +243,7 @@ func TestPruneProgramsOfServicesWithoutChunks(t *testing.T) {
 
 			e := newRecorderEnv(t)
 			now := e.clk.Now()
-			// 1 番目のサービスは、設定もチャンクもない。放送中のままの番組は、割り振りを残して、破棄のジョブに閉じさせない。
+			// 1 番目のサービスは、設定もチャンクもない。放送中のままの番組は、担当の行を残して、破棄のジョブに閉じさせない。
 			require.NoError(t, e.q.InsertTimeshiftAssignment(t.Context(), sqlc.InsertTimeshiftAssignmentParams{
 				ID: id.New(), ServiceID: grService(1), Priority: timeshift.Priority, Now: now,
 			}))

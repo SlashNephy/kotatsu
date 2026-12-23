@@ -37,7 +37,7 @@ const (
 	LibraryMatched
 )
 
-// LibraryEpisodes は、ライブラリのファイルの放送 (serviceID, startAt) に結びついた話を、放送の順に返す (#2930)。
+// LibraryEpisodes は、ライブラリのファイルの放送 (serviceID, startAt) に結びついたエピソードを、放送の順に返す (#2930)。
 // ファイルの放送を照合していれば、その結びつきを、なければ同じ放送の番組の結びつきを返す。どちらもなければ、空と LibraryUnmatched を返す。
 func LibraryEpisodes(ctx context.Context, db sqlc.DBTX, serviceID int64, startAt time.Time) ([]*LinkedEpisode, LibraryMatch, error) {
 	q := sqlc.New(db)
@@ -93,7 +93,7 @@ func EnqueueLibraryMatchTx(ctx context.Context, tx pgx.Tx, inserter Inserter, br
 
 // MatchLibrary は、ライブラリのファイルの放送 broadcast を照合し、結びつきを書く (#2930)。
 // 同じ放送の番組を照合していれば、その結びつきをコピーする。番組が番組表と過去の番組から消えても、結びつきを残すためである。
-// なければ、取り込んだ録画 (MatchImported) と同じく、放送のサービスと開始時刻で照合する。Kotatsu のサービスがない局や、
+// なければ、インポートした録画 (MatchImported) と同じく、放送のサービスと開始時刻で照合する。Kotatsu のサービスがない局や、
 // しょぼいカレンダーの ChID に対応しないサービスの放送は、番組名を解析して結びつける。
 // しょぼいカレンダーに問い合わせられなければ、照合したことにせず、1 時間たった後の報告に回す (EnqueueLibraryMatchTx)。
 func (m *Matcher) MatchLibrary(ctx context.Context, broadcast *LibraryBroadcast) (*MatchResult, error) {
@@ -130,7 +130,7 @@ func (m *Matcher) MatchLibrary(ctx context.Context, broadcast *LibraryBroadcast)
 		return nil, err
 	}
 	channelID := channels[broadcast.ServiceID]
-	// 終わりが壊れていて、問い合わせる日が多すぎるファイルは、取り込んだ録画と同じく、番組名の解析で照合する (#1417)。
+	// 終わりが壊れていて、問い合わせる日が多すぎるファイルは、インポートした録画と同じく、番組名の解析で照合する (#1417)。
 	if channelID != 0 && dayCount(broadcast.StartAt, broadcast.EndAt) > maxImportedDays {
 		channelID = 0
 	}
@@ -193,7 +193,7 @@ func (m *Matcher) writeLibrary(ctx context.Context, serviceID int64, startAt tim
 	})
 }
 
-// resetLibrary は、ライブラリのファイルの放送を照合したことを記録し、前の結びつきの話を消す。
+// resetLibrary は、ライブラリのファイルの放送を照合したことを記録し、前の結びつきのエピソードを消す。
 func (m *Matcher) resetLibrary(ctx context.Context, q *sqlc.Queries, serviceID int64, startAt, now time.Time) error {
 	if err := q.UpsertLibraryAnimeMatch(ctx, sqlc.UpsertLibraryAnimeMatchParams{ServiceID: serviceID, StartAt: startAt, Now: now}); err != nil {
 		return fmt.Errorf("failed to save the library anime match: %w", err)

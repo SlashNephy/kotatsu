@@ -118,7 +118,7 @@ func (f *recordingFixture) recording(t *testing.T, state string) uuid.UUID {
 	return recordingID
 }
 
-// segment は、data のセグメントと、ts.Analyzer で作ったインデックスを、録画のファイルとして置く。
+// segment は、data のセグメントと、ts.Analyzer で作ったインデックスを、録画ファイルとして置く。
 // セグメントの始まりは、録画の始まりから offset 後にする。open なら、書いている途中のセグメントにする。
 func (f *recordingFixture) segment(t *testing.T, recordingID uuid.UUID, name string, data []byte, offset time.Duration, open bool) uuid.UUID {
 	t.Helper()

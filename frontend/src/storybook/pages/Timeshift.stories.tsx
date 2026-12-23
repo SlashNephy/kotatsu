@@ -73,7 +73,7 @@ export const Loading: Story = { args: { hold: holdAll } };
 // バッファに番組があるとき。放送中、先頭から録れていない、名前のない、録画として出力している途中の番組を含む。
 export const Programs: Story = { args: { overrides: withPrograms(programs) } };
 
-// 視聴者 (予約を作れない) のとき。「録画に残す」を出さない。
+// 視聴者ロールのユーザー (予約を作れない) のとき。「録画に残す」を出さない。
 export const AsViewer: Story = {
   args: { overrides: merge(withPrograms(programs), asViewer('VIEWER')) },
 };

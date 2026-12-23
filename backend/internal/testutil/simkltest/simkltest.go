@@ -72,13 +72,13 @@ type Server struct {
 	RemovedActivity string
 	// UnknownSeries は、/sync/history で見つからないものとする TMDB の作品の ID。
 	UnknownSeries []string
-	// UnknownEpisodes は、/sync/history で見つからないものとする話 ("S1E3" の形)。
+	// UnknownEpisodes は、/sync/history で見つからないものとするエピソード ("S1E3" の形)。
 	UnknownEpisodes []string
 	// FailNext は、次の API の問い合わせ (認可とトークンを除く) に返す状態コード。0 なら返さない。1 回だけ使う。
 	FailNext int
 	// RejectRefresh なら、トークンの更新を invalid_grant で拒否する。
 	RejectRefresh bool
-	// History は、受け取った見た話。
+	// History は、受け取った、見たエピソード。
 	History []*Watched
 	// Requests は、受け取った API の問い合わせのパス (認可とトークンを含む)。
 	Requests []string

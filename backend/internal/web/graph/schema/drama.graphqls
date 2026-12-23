@@ -9,10 +9,10 @@ enum DramaSeriesSource {
 }
 
 """
-番組や録画に結びついた TMDB の話を、どこから決めたか (#1651、設計書 3.9)。
+番組や録画に結びついた TMDB のエピソードを、どこから決めたか (#1651、設計書 3.9)。
 """
 enum DramaEpisodeSource {
-  "TMDB の話の放送日と、番組の放送日が一致した"
+  "TMDB のエピソードの放送日と、番組の放送日が一致した"
   AIR_DATE
   "番組名の話数 (#7、第7話、(4)) で選んだ"
   TITLE
@@ -33,19 +33,19 @@ type DramaSeries {
 }
 
 """
-番組や録画に結びついた TMDB の作品と話 (#1651、設計書 3.9)。話を決められなければ、作品だけを持つ。
+番組や録画に結びついた TMDB の作品とエピソード (#1651、設計書 3.9)。エピソードを決められなければ、作品だけを持つ。
 """
 type DramaEpisode {
   series: DramaSeries!
   seriesSource: DramaSeriesSource!
-  "TMDB のシーズンの番号。0 は特別編。話を決められなければ null。"
+  "TMDB のシーズンの番号。0 は特別編。エピソードを決められなければ null。"
   seasonNumber: Int
-  "シーズンの中の話の番号。話を決められなければ null。"
+  "シーズンの中のエピソードの番号。エピソードを決められなければ null。"
   episodeNumber: Int
-  "話の名前。キャッシュがなければ null。"
+  "エピソードの名前。キャッシュがなければ null。"
   episodeName: String
   episodeSource: DramaEpisodeSource
-  "TMDB の話のページ。話を決められなければ、作品のページ。"
+  "TMDB のエピソードのページ。エピソードを決められなければ、作品のページ。"
   url: String!
 }
 
@@ -89,14 +89,14 @@ input DramaTitleOverrideInput {
 }
 
 extend type Program {
-  "結びついた TMDB の作品と話 (#1651、設計書 3.9)。照合していないか、作品に結びつかなければ null。番組の詳細で使う。"
+  "結びついた TMDB の作品とエピソード (#1651、設計書 3.9)。照合していないか、作品に結びつかなければ null。番組の詳細で使う。"
   dramaEpisode: DramaEpisode
   "番組名から読んだ、TMDB で作品を探す作品名のキー (#1651)。管理者が上書きするのに使う。"
   dramaTitleKey: String!
 }
 
 extend type Recording {
-  "結びついた TMDB の作品と話 (#1651、設計書 3.9)。録画を始めたときの番組の結びつきをコピーしたもの。録画の詳細で使う。"
+  "結びついた TMDB の作品とエピソード (#1651、設計書 3.9)。録画を始めたときの番組の結びつきをコピーしたもの。録画の詳細で使う。"
   dramaEpisode: DramaEpisode
   "番組名から読んだ、TMDB で作品を探す作品名のキー (#1651)。管理者が上書きするのに使う。"
   dramaTitleKey: String!

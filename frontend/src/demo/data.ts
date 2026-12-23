@@ -743,7 +743,7 @@ export function createRootValue(
     ruleWarnings: () => [],
     previewRule: (args: { input: RuleInput; first: number; after?: string | null }) =>
       paginate(scheduler.previewRule(args).map(program), args.first, args.after),
-    // 重複の回避で見送った番組は、録画の履歴から求める。デモには録画の履歴がないので、ない。
+    // 重複の回避でスキップした番組は、録画の履歴から求める。デモには録画の履歴がないので、ない。
     skippedDuplicates: () => [],
     reservationConflict: ({
       reservation,

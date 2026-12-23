@@ -28,13 +28,13 @@ import (
 )
 
 var (
-	// errImportUserRequired は、取り込みに --user が要ることを表す。
+	// errImportUserRequired は、インポートに --user が要ることを表す。
 	errImportUserRequired = errors.New("--user is required to import; run with --dry-run to only see the plan")
 	// errNoServices は、Kotatsu がまだチャンネルを同期していないことを表す。
 	errNoServices = errors.New("kotatsu has no services yet; start kotatsu and let it sync the channels from the tuner server before importing")
 	// errInvalidPoolMapping は、--pool の値が正しくないことを表す。
 	errInvalidPoolMapping = errors.New("invalid --pool")
-	// errSourcePassword は、取り込み元の DB のパスワードの渡し方が正しくないことを表す。
+	// errSourcePassword は、インポート元の DB のパスワードの渡し方が正しくないことを表す。
 	errSourcePassword = errors.New("invalid source password")
 	// errInvalidPoolDirectory は、kotatsu import files の POOL:DIR が正しくないことを表す。
 	errInvalidPoolDirectory = errors.New("invalid POOL:DIR")
@@ -182,8 +182,8 @@ func newImportEDCBCommand(opts *Options, connect func(ctx context.Context) (*con
 	return cmd
 }
 
-// newImportFilesCommand は kotatsu import files を作る (#1734)。保存先プールにある TS を、録画として取り込む。
-// dry run でも、サービスと取り込んだ記録を取得するので DB に接続する。書き込みは巻き戻すので、DB は変わらない。
+// newImportFilesCommand は kotatsu import files を作る (#1734)。保存先プールにある TS を、録画としてインポートする。
+// dry run でも、サービスとインポートした記録を取得するので DB に接続する。書き込みは巻き戻すので、DB は変わらない。
 func newImportFilesCommand(opts *Options, connect func(ctx context.Context) (*config.Config, *pgxpool.Pool, error)) *cobra.Command {
 	var (
 		dryRun   bool
@@ -250,7 +250,7 @@ func newImportFilesCommand(opts *Options, connect func(ctx context.Context) (*co
 	return cmd
 }
 
-// printFilesImportResult は、プールの TS の取り込みの結果をテーブルにして w に書く。
+// printFilesImportResult は、プールの TS のインポートの結果をテーブルにして w に書く。
 func printFilesImportResult(w io.Writer, result *fileimport.Result, dryRun bool) error {
 	title, verb := "TS file import result", "Imported"
 	if dryRun {
@@ -289,7 +289,7 @@ func printFilesImportResult(w io.Writer, result *fileimport.Result, dryRun bool)
 	return nil
 }
 
-// printEDCBImportResult は、EDCB からの取り込みの結果をテーブルにして w に書く。
+// printEDCBImportResult は、EDCB からのインポートの結果をテーブルにして w に書く。
 func printEDCBImportResult(w io.Writer, result *edcbimport.Result, dryRun bool) error {
 	skipped := map[string]int{}
 	for _, s := range result.Skipped {
@@ -332,7 +332,7 @@ func printEDCBImportResult(w io.Writer, result *edcbimport.Result, dryRun bool) 
 	return nil
 }
 
-// sourceAuthEnv は、取り込み元の DB のパスワードを渡す環境変数。
+// sourceAuthEnv は、インポート元の DB のパスワードを渡す環境変数。
 // パスワードを URL に書くと、記号をエスケープする必要があり、プロセスの一覧にも見えるので、環境変数でも渡せるようにする。
 const sourceAuthEnv = "KOTATSU_IMPORT_SOURCE_PASSWORD"
 
@@ -362,7 +362,7 @@ func sourceWithPassword(source string, lookupEnv config.LookupEnv) (string, erro
 	return u.String(), nil
 }
 
-// readEPGStation は、EPGStation の DB を読み取り専用で開き、取り込むデータを読む。
+// readEPGStation は、EPGStation の DB を読み取り専用で開き、インポートするデータを読む。
 func readEPGStation(ctx context.Context, source string) (*epgstation.Snapshot, error) {
 	src, err := epgstation.Open(ctx, source)
 	if err != nil {
@@ -375,8 +375,8 @@ func readEPGStation(ctx context.Context, source string) (*epgstation.Snapshot, e
 	return src.Read(ctx)
 }
 
-// importEPGStation は、snapshot を Kotatsu に取り込む。チャンネルを同期する前は、どのデータも取り込めないので拒む。
-// 取り込んだ録画を解析するジョブは、nekonote が実行する。
+// importEPGStation は、snapshot を Kotatsu にインポートする。チャンネルを同期する前は、どのデータもインポートできないので拒む。
+// インポートした録画を解析するジョブは、nekonote が実行する。
 func importEPGStation(
 	ctx context.Context, opts *Options, db *config.Database, pool *pgxpool.Pool,
 	snapshot *epgstation.Snapshot, poolMap map[string]string, username string,
@@ -424,7 +424,7 @@ func parsePoolMappings(values []string, configured map[string]string) (map[strin
 	return mappings, nil
 }
 
-// printImportPlan は、取り込みの計画をテーブルにして w に書く。
+// printImportPlan は、インポートの計画をテーブルにして w に書く。
 func printImportPlan(w io.Writer, plan *epgstation.Plan) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	lines := []string{
@@ -468,7 +468,7 @@ func printImportPlan(w io.Writer, plan *epgstation.Plan) error {
 	return nil
 }
 
-// importKinds は、取り込みの結果に出すデータの種類と、その見出し。取り込む順に並べる。
+// importKinds は、インポートの結果に出すデータの種類と、その見出し。インポートする順に並べる。
 func importKinds() []struct {
 	kind  epgstation.Kind
 	label string
@@ -484,7 +484,7 @@ func importKinds() []struct {
 	}
 }
 
-// printImportResult は、取り込みの結果をテーブルにして w に書く。
+// printImportResult は、インポートの結果をテーブルにして w に書く。
 func printImportResult(w io.Writer, result *epgstation.Result) error {
 	skipped := map[epgstation.Kind]int{}
 	for _, s := range result.Skipped {

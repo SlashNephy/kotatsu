@@ -20,7 +20,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
 )
 
-// epgstationSeed は、2026-10-10 21:00 (JST) を今として、取り込む物と取り込まない物を一通り入れる。
+// epgstationSeed は、2026-10-10 21:00 (JST) を今として、インポートする物とインポートしない物を一通り入れる。
 func epgstationSeed() []string {
 	return []string{
 		`INSERT INTO recorded_tag (id, name, halfWidthName, color) VALUES (1, 'アニメ', 'アニメ', '#ff0000')`,
@@ -166,7 +166,7 @@ func TestImportEPGStationRequiresUser(t *testing.T) {
 	require.EqualError(t, cmd.ExecuteContext(t.Context()), "--user is required to import; run with --dry-run to only see the plan")
 }
 
-// TestImportEPGStation は、取り込みの結果をテーブルにして出し、2 度目の取り込みでは前に取り込んだものを飛ばすことを確認する。
+// TestImportEPGStation は、インポートの結果をテーブルにして出し、2 度目のインポートでは前にインポートしたものを飛ばすことを確認する。
 func TestImportEPGStation(t *testing.T) {
 	t.Parallel()
 
@@ -241,7 +241,7 @@ Skipped
 				out, err := run()
 				require.NoError(t, err)
 				assert.Equal(t, want, out)
-				// 2 度目の取り込みでも、取り込んだ記録は増えない。
+				// 2 度目のインポートでも、インポートした記録は増えない。
 				var imported int
 				require.NoError(t, pool.QueryRow(t.Context(), "SELECT count(*) FROM import_sources").Scan(&imported))
 				assert.Equal(t, 4, imported)
@@ -314,7 +314,7 @@ func TestSourceWithPassword(t *testing.T) {
 		envName = "KOTATSU_IMPORT_SOURCE_PASSWORD"
 		mariadb = "mysql://epgstation@mariadb:3306/epgstation"
 	)
-	// withUserinfo は、URL の userinfo にパスワードを持つ取り込み元を作る。
+	// withUserinfo は、URL の userinfo にパスワードを持つインポート元を作る。
 	withUserinfo := (&url.URL{Scheme: "mysql", User: url.UserPassword("epgstation", "old"), Host: "mariadb:3306", Path: "/epgstation"}).String()
 
 	tests := []struct {
@@ -366,7 +366,7 @@ func TestSourceWithPassword(t *testing.T) {
 	}
 }
 
-// TestImportFilesArguments は、kotatsu import files が、取り込むときに --user を求め、POOL:DIR の形でない引数を拒むことを確認する (#1734)。
+// TestImportFilesArguments は、kotatsu import files が、インポートするときに --user を求め、POOL:DIR の形でない引数を拒むことを確認する (#1734)。
 func TestImportFilesArguments(t *testing.T) {
 	t.Parallel()
 

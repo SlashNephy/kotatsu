@@ -45,7 +45,7 @@ func (f *fixture) segmented(t *testing.T, ago time.Duration, protected bool, seg
 			require.NoError(t, os.WriteFile(filepath.Join(f.dir, s.path), []byte("ts"), 0o600))
 		}
 		started := at.Add(time.Duration(i) * time.Minute)
-		// 生成物は、セグメントのファイルがなくても、データディレクトリに残っている。
+		// 生成ファイルは、セグメントのファイルがなくても、データディレクトリに残っている。
 		segmentID := id.New()
 		require.NoError(t, os.MkdirAll(filepath.Join(f.dataRoot, segmentID.String()), 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(f.dataRoot, kago.IndexLocation(segmentID).Path), []byte("index"), 0o600))
@@ -139,7 +139,7 @@ func TestCleanUpMissing(t *testing.T) {
 			}
 			assert.Equal(t, tt.wantFiles, f.files(t, recordingID))
 			assert.Equal(t, tt.wantActions, f.actions(t, recordingID))
-			// 記録が残るセグメントの生成物だけが、データディレクトリに残る。
+			// 記録が残るセグメントの生成ファイルだけが、データディレクトリに残る。
 			entries, err := os.ReadDir(f.dataRoot)
 			require.NoError(t, err)
 			assert.Len(t, entries, tt.wantFiles)

@@ -19,7 +19,7 @@ const programFile = "番組/録画.m2ts"
 // indexBody は、テストのインデックスのファイルの内容。
 const indexBody = "index"
 
-// segmentDirID は、テストの生成物のディレクトリの持ち主の、セグメントのファイルの ID。
+// segmentDirID は、テストの生成ファイルのディレクトリの持ち主の、セグメントのファイルの ID。
 const segmentDirID = "0199f0a0-0000-7000-8000-000000000001"
 
 // TestSegmentDirOwner は、データディレクトリの直下の、ID の名前のディレクトリから、持ち主の ID を求められることを確認する。
@@ -34,7 +34,7 @@ func TestSegmentDirOwner(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "ID の名前のディレクトリ", poolID: kago.DataPoolID, dir: segmentDirID, want: uuid.MustParse(segmentDirID)},
-		{name: "プールの中は生成物のディレクトリでない", poolID: poolMain, dir: segmentDirID, wantErr: true},
+		{name: "プールの中は生成ファイルのディレクトリでない", poolID: poolMain, dir: segmentDirID, wantErr: true},
 		{name: "ID の下のディレクトリ", poolID: kago.DataPoolID, dir: segmentDirID + "/中", wantErr: true},
 		{name: "ID でない名前", poolID: kago.DataPoolID, dir: "main", wantErr: true},
 		{name: "正規の形でない ID", poolID: kago.DataPoolID, dir: "{" + segmentDirID + "}", wantErr: true},
@@ -55,8 +55,8 @@ func TestSegmentDirOwner(t *testing.T) {
 	}
 }
 
-// TestScan は、ファイルと生成物のディレクトリを返し、隠しファイル、lost+found、シンボリックリンク、
-// 中にディレクトリのある生成物のディレクトリは返さないことを確認する。ID の名前でないディレクトリの中は、ファイルとして返す。
+// TestScan は、ファイルと生成ファイルのディレクトリを返し、隠しファイル、lost+found、シンボリックリンク、
+// 中にディレクトリのある生成ファイルのディレクトリは返さないことを確認する。ID の名前でないディレクトリの中は、ファイルとして返す。
 func TestScan(t *testing.T) {
 	t.Parallel()
 

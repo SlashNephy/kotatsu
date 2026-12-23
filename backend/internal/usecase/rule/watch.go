@@ -40,7 +40,7 @@ func (e *Engine) enabledWatchRules(ctx context.Context, tx pgx.Tx, result *Resul
 	rules := []*compiledWatchRule{}
 	skippedUsers := map[uuid.UUID]bool{}
 	for _, row := range rows {
-		// 録画のルールと同じく、条件を読めない視聴ルールは飛ばし、ほかの視聴ルールの照合を続ける (#529)。
+		// 録画ルールと同じく、条件を読めない視聴ルールは飛ばし、ほかの視聴ルールの照合を続ける (#529)。
 		r, err := watch.DecodeRule(row)
 		if err != nil {
 			result.WatchSkipped[row.ID] = err
@@ -186,7 +186,7 @@ func (e *Engine) removeUnmatchedWatch(
 }
 
 // watchProgramsByUser は、視聴ルールに一致した番組を、視聴ルールの持ち主ごとに分ける。
-// 同じイベントを複数のサービスで放送している番組は、録画のルールと同じく、1 つだけを残す。二度通知しないためである。
+// 同じイベントを複数のサービスで放送している番組は、録画ルールと同じく、1 つだけを残す。二度通知しないためである。
 func watchProgramsByUser(matched map[programKey]*watchProgram) map[uuid.UUID]map[programKey]*watchProgram {
 	byUser := map[uuid.UUID]map[programKey]*watchProgram{}
 	for _, key := range slices.SortedFunc(maps.Keys(matched), compareKeys) {

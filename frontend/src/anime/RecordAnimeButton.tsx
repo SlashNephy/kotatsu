@@ -18,7 +18,7 @@ type Failure = 'already' | 'notConnected' | 'unavailable' | 'failed';
 type Destinations = RecordAnimeButtonMutation$data['recordAnimeEpisodesNow']['destinations'];
 
 // RecordAnimeButton は、見たアニメを、連携した Annict と AniList に手で記録するボタン (設計書 3.8、#1232)。
-// 押したらその場で記録先へ送り、記録先ごとの結果を出す (#2920)。その場で送れなかった話は、後で送り直して結果を通知する。視聴者も使える。
+// 押したらその場で記録先へ送り、記録先ごとの結果を出す (#2920)。その場で送れなかったエピソードは、後で送り直して結果を通知する。視聴者ロールのユーザーも使える。
 export function RecordAnimeButton({
   input,
   label,
@@ -68,7 +68,7 @@ export function RecordAnimeButton({
         }
         const result = response.recordAnimeEpisodesNow.destinations;
         setDestinations(result);
-        // 記録した話が進むと、視聴管理のカードは次の話のボタンに作り直すので、結果を画面の通知にも出す。
+        // 記録したエピソードが進むと、視聴管理のカードは次のエピソードのボタンに作り直すので、結果を画面の通知にも出す。
         notifications.show({
           message: (
             <Stack gap={0}>
@@ -89,7 +89,7 @@ export function RecordAnimeButton({
     });
   };
 
-  // 記録できなかった話があれば、もう一度押して記録し直せるよう、ボタンを残す。
+  // 記録できなかったエピソードがあれば、もう一度押して記録し直せるよう、ボタンを残す。
   const retryable = destinations === null || destinations.some((d) => d.failed > 0);
 
   return (
@@ -115,7 +115,7 @@ export function RecordAnimeButton({
   );
 }
 
-// DestinationResult は、1 つの記録先の結果を出す。記録できなかった話があればその理由を、送り直す話があればそのことを、それ以外は記録したことを出す。
+// DestinationResult は、1 つの記録先の結果を出す。記録できなかったエピソードがあればその理由を、送り直すエピソードがあればそのことを、それ以外は記録したことを出す。
 function DestinationResult({ destination }: { destination: Destinations[number] }) {
   const { t } = useTranslation();
   const name =

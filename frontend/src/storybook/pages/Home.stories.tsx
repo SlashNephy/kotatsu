@@ -104,7 +104,7 @@ function withNextEpisodes(root: DemoRoot) {
 // 見たシリーズの続きの放送があるとき。
 export const NextEpisodes: Story = { args: { overrides: withNextEpisodes } };
 
-// 視聴者 (予約やルールを変えられない) で、続きの放送があるとき。予約のボタンを出さない。
+// 視聴者ロールのユーザー (予約やルールを変えられない) で、続きの放送があるとき。予約のボタンを出さない。
 export const NextEpisodesAsViewer: Story = {
   args: { overrides: merge(withNextEpisodes, asViewer('VIEWER')) },
 };

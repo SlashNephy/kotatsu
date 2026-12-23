@@ -21,7 +21,7 @@ const ruleType = "Rule"
 
 type userAgentKey struct{}
 
-// scheduler は、ルールと予約を変える操作者を返す。視聴者には許さない (設計書 9.7)。
+// scheduler は、ルールと予約を変える操作者を返す。視聴者ロールのユーザーには許さない (設計書 9.7)。
 // 監査ログに残すため、送信元の IP アドレスと User-Agent も持たせる。
 func scheduler(ctx context.Context) (*audit.Actor, error) {
 	principal, err := viewer(ctx)

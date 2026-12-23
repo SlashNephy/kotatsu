@@ -15,7 +15,7 @@ import (
 // 遅れると、落ちた mikan のものとみなして早すぎる時刻で閉じ、実際にはない途切れを記録してしまう。
 const flushInterval = time.Second
 
-// qualityCounts は、録画の品質の集計 (ドロップ、エラー、スクランブル)。JudgedDrops は、判定に数えるドロップ (ts.JudgedDrops)。
+// qualityCounts は、録画の品質の集計 (ドロップ、エラー、スクランブル)。JudgedDrops は、判定対象のドロップ (ts.JudgedDrops)。
 type qualityCounts struct {
 	Drops       int64
 	JudgedDrops int64

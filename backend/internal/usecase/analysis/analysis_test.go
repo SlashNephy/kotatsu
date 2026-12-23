@@ -102,9 +102,9 @@ func segmentNames() []string {
 	return []string{segmentName, "anime/録画-2.m2ts"}
 }
 
-// recording は、EPGStation から取り込んだときと同じく、インデックスのないセグメントの録画を作る。セグメントの内容は segments の順に置く。
-// 録画の集計は、EPGStation から取り込んだ値 (ドロップ 2、エラー 1、スクランブル 3) にする。
-// EPGStation から取り込んだ録画では、どのセグメントも番組の始まりを始まりとして記録する。
+// recording は、EPGStation からインポートしたときと同じく、インデックスのないセグメントの録画を作る。セグメントの内容は segments の順に置く。
+// 録画の集計は、EPGStation からインポートした値 (ドロップ 2、エラー 1、スクランブル 3) にする。
+// EPGStation からインポートした録画では、どのセグメントも番組の始まりを始まりとして記録する。
 func (f *fixture) recording(t *testing.T, state string, segments ...[]byte) uuid.UUID {
 	t.Helper()
 
@@ -127,7 +127,7 @@ func (f *fixture) recording(t *testing.T, state string, segments ...[]byte) uuid
 	return recordingID
 }
 
-// analyze は、取り込んだ録画の解析として (優先度 4)、録画 recordingID を解析する。
+// analyze は、インポートした録画の解析として (優先度 4)、録画 recordingID を解析する。
 func (f *fixture) analyze(t *testing.T, recordingID uuid.UUID) error {
 	t.Helper()
 
@@ -301,7 +301,7 @@ func transportError(packet []byte) { packet[1] |= 0x80 }
 // scrambled は、パケットの transport_scrambling_control を 0 以外にする。
 func scrambled(packet []byte) { packet[3] |= 0x80 }
 
-// TestAnalyzeWorker は、取り込んだ録画のセグメントを読み直し、生成物のディレクトリにインデックスを作り、
+// TestAnalyzeWorker は、インポートした録画のセグメントを読み直し、生成ファイルのディレクトリにインデックスを作り、
 // ドロップ、エラー、スクランブルを数え直して状態を決め直すことを確認する (設計書 6.1)。
 // 何度実行しても、インデックスの行は増えない。
 func TestAnalyzeWorker(t *testing.T) {
@@ -326,7 +326,7 @@ func TestAnalyzeWorker(t *testing.T) {
 			want: stats{State: completed, Drops: 0, JudgedDrops: 0, Errors: 0, Scrambled: 0},
 		},
 		{
-			name: "映像のパケットが抜けていれば、ドロップを数え、エラーありの完了にする", state: completed,
+			name: "映像のパケットが抜けていれば、ドロップを数え、「ドロップあり」にする", state: completed,
 			data: func(t *testing.T) [][]byte {
 				t.Helper()
 
@@ -356,7 +356,7 @@ func TestAnalyzeWorker(t *testing.T) {
 		},
 		{
 			// BS4K の録画は、番組の境目で字幕の PID だけにドロップが出る。映像と音声は欠けていないので、完了にする (設計書 5.5)。
-			name: "字幕の PID だけのドロップは、判定に数えず、完了にする", state: completedWithErrors,
+			name: "字幕の PID だけのドロップは、判定対象にせず、完了にする", state: completedWithErrors,
 			data: func(t *testing.T) [][]byte {
 				t.Helper()
 
@@ -402,7 +402,7 @@ func TestAnalyzeWorker(t *testing.T) {
 			}
 
 			// 代表画像とプレビュー画像を作るジョブを、重いジョブのキューに 1 つだけ投入する。
-			// 取り込んだ録画の解析なので、画像も同じく優先度を下げる (#551)。
+			// インポートした録画の解析なので、画像も同じく優先度を下げる (#551)。
 			rows, err := f.pool.Query(t.Context(),
 				"SELECT queue || ' ' || priority || ' ' || (args->>'recordingId') FROM river_job WHERE kind = 'thumbnail_generate'")
 			require.NoError(t, err)
@@ -427,7 +427,7 @@ func TestAnalyzeWorkerExcludesHandoverOverlap(t *testing.T) {
 	}{
 		// 前のセグメントの 100 番目 (重なりの前) と、後のセグメントの 300 番目のドロップだけを数える。
 		{name: "引き継ぎで重なった区間は、前のセグメントでは数えない", handover: true, wantDrops: 2},
-		// 取り込んだ録画のように、どのセグメントも同じ時刻に始まったなら、重なりとはせず、すべて数える。
+		// インポートした録画のように、どのセグメントも同じ時刻に始まったなら、重なりとはせず、すべて数える。
 		{name: "同じ時刻に始まったセグメントは、重なりとしない", handover: false, wantDrops: 3},
 	}
 	for _, tt := range tests {
@@ -600,7 +600,7 @@ func TestAnalyzeWorkerCancels(t *testing.T) {
 	}
 }
 
-// TestAnalyzeWorkerStopsWhenCancelled は、nekonote を止めたら、取り込んだ集計を残したまま何も記録せず、送り直しに任せることを確認する。
+// TestAnalyzeWorkerStopsWhenCancelled は、nekonote を止めたら、インポートした集計を残したまま何も記録せず、送り直しに任せることを確認する。
 func TestAnalyzeWorkerStopsWhenCancelled(t *testing.T) {
 	t.Parallel()
 
@@ -625,7 +625,7 @@ func TestAnalyzeWorkerStopsWhenCancelled(t *testing.T) {
 }
 
 // TestAnalyzeWorkerQueuesThumbnailAtJobPriority は、解析の後に作る画像を、解析のジョブと同じ優先度で投入することを確認する。
-// 頼まれてやり直す録画と、セグメントをつないだ録画の画像は、取り込んだ録画の画像の後ろで待たせない。
+// 頼まれてやり直す録画と、セグメントをつないだ録画の画像は、インポートした録画の画像の後ろで待たせない。
 func TestAnalyzeWorkerQueuesThumbnailAtJobPriority(t *testing.T) {
 	t.Parallel()
 
@@ -633,7 +633,7 @@ func TestAnalyzeWorkerQueuesThumbnailAtJobPriority(t *testing.T) {
 		name     string
 		priority int
 	}{
-		{name: "取り込んだ録画", priority: jobs.PriorityImported},
+		{name: "インポートした録画", priority: jobs.PriorityImported},
 		{name: "頼まれてやり直す録画と、セグメントをつないだ録画", priority: jobs.PriorityDefault},
 	}
 	for _, tt := range tests {
@@ -690,7 +690,7 @@ func TestAnalyzeWorkerJudgesScramble(t *testing.T) {
 }
 
 // TestAnalyzeWorkerResyncsHistory は、解析し直してスクランブルの警告が変わったら、録画履歴を合わせて直すことを確認する (設計書 4.4、#1517)。
-// 警告が変わらなければ、取り込んだ録画のように終えたときに記録しなかった録画を、解析だけで記録し始めない。
+// 警告が変わらなければ、インポートした録画のように終えたときに記録しなかった録画を、解析だけで記録し始めない。
 func TestAnalyzeWorkerResyncsHistory(t *testing.T) {
 	t.Parallel()
 
@@ -717,7 +717,7 @@ func TestAnalyzeWorkerResyncsHistory(t *testing.T) {
 			ctx := t.Context()
 			_, err := f.pool.Exec(ctx, "UPDATE recordings SET scramble_warning = $1 WHERE id = $2", tt.warned, recordingID)
 			require.NoError(t, err)
-			// EPGStation から取り込んだ履歴のように、録画と結びつかない履歴は、警告で消さない。
+			// EPGStation からインポートした履歴のように、録画と結びつかない履歴は、警告で消さない。
 			_, err = f.pool.Exec(ctx, `INSERT INTO recording_history (id, service_id, title_key, name, start_at, end_at, created_at)
 				VALUES ($1, $2, '録画', '録画', $3, $3, $3)`, id.New(), serviceID, f.clock.Now())
 			require.NoError(t, err)
@@ -901,8 +901,8 @@ func withoutTOT(t *testing.T, data []byte) []byte {
 	return out
 }
 
-// TestAnalyzeWorkerRecordsImportedGaps は、EPGStation から取り込んだ録画の解析で、ファイルの中の時刻 (TOT) が
-// 録った範囲の端に届いていなければ、その間を途切れた区間に記録し、一部のみの録画にすることを確認する (#2680)。
+// TestAnalyzeWorkerRecordsImportedGaps は、EPGStation からインポートした録画の解析で、ファイルの中の時刻 (TOT) が
+// 録った範囲の端に届いていなければ、その間を途切れた区間に記録し、途切れありの録画にすることを確認する (#2680)。
 // テスト用の TS の TOT は、2026-01-01 00:00:00 JST だけ。
 func TestAnalyzeWorkerRecordsImportedGaps(t *testing.T) {
 	t.Parallel()
@@ -912,7 +912,7 @@ func TestAnalyzeWorkerRecordsImportedGaps(t *testing.T) {
 	stale := `[{"from": "2025-12-31T15:10:00Z", "to": "2025-12-31T15:20:00Z"}]`
 	tests := []struct {
 		name string
-		// imported は、EPGStation から取り込んだ録画かどうか。
+		// imported は、EPGStation からインポートした録画かどうか。
 		imported bool
 		// from と until は、録った範囲。ゼロ値なら、fixture の範囲 (TOT と重ならない) のままにする。
 		from, until time.Time
@@ -946,7 +946,7 @@ func TestAnalyzeWorkerRecordsImportedGaps(t *testing.T) {
 			wantState: completed, wantGaps: "[]",
 		},
 		{
-			name: "区間が空になった録画に、判定に数えるドロップがあれば、エラーありの完了に戻す", imported: true,
+			name: "区間が空になった録画に、判定対象のドロップがあれば、「ドロップあり」に戻す", imported: true,
 			from: tot.Add(-10 * time.Second), until: tot.Add(10 * time.Second), state: partial, gaps: stale,
 			data: func(t *testing.T) [][]byte {
 				t.Helper()

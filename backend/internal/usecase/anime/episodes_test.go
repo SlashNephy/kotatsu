@@ -36,7 +36,7 @@ func (c *countingDB) QueryRow(ctx context.Context, sql string, args ...any) pgx.
 	return c.Pool.QueryRow(ctx, sql, args...)
 }
 
-// TestListProgramEpisodes は、番組ごとの結びついた話を、番組の数によらず話と作品で 1 回ずつの問い合わせで返し、
+// TestListProgramEpisodes は、番組ごとの結びついたエピソードを、番組の数によらずエピソードと作品で 1 回ずつの問い合わせで返し、
 // 番組ごとに正しく分けることを確認する (設計書 3.8)。番組表の番組ごとに問い合わせると、番組の数だけ DB の接続を使う。
 func TestListProgramEpisodes(t *testing.T) {
 	t.Parallel()

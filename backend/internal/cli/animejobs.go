@@ -47,7 +47,7 @@ func newSyobocalClient(deps *Deps) *syobocal.Client {
 	})
 }
 
-// newDramaMatcher は、ドラマの番組を、TMDB の作品と話に結びつける部品を作る (#1651、設計書 3.9)。
+// newDramaMatcher は、ドラマの番組を、TMDB の作品とエピソードに結びつける部品を作る (#1651、設計書 3.9)。
 // 問い合わせの間隔は、このプロセスの照合のジョブすべてで共有するので、1 つだけ作る。
 // TMDB のトークンは、管理者が連携の画面で入れたものを、照合のたびに DB から読む。
 func newDramaMatcher(deps *Deps, logger *slog.Logger) (*drama.Matcher, error) {
@@ -84,7 +84,7 @@ func newAnimeImporter(
 	})
 }
 
-// newAnimeMatcher は、アニメと特撮の番組を、しょぼいカレンダーで作品と話に結びつける部品を作る。
+// newAnimeMatcher は、アニメと特撮の番組を、しょぼいカレンダーで作品とエピソードに結びつける部品を作る。
 func newAnimeMatcher(pool *pgxpool.Pool, clk clock.Clock, syobocalClient *syobocal.Client, logger animeLogger) *anime.Matcher {
 	return anime.NewMatcher(pool, clk, syobocalClient, logger.Logger)
 }

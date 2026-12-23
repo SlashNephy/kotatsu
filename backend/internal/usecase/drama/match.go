@@ -1,4 +1,4 @@
-// Package drama は、ドラマの番組を、TMDB の作品 (TV) とシーズン、話に結びつける (#1651、設計書 3.9)。
+// Package drama は、ドラマの番組を、TMDB の作品 (TV) とシーズン、エピソードに結びつける (#1651、設計書 3.9)。
 //
 // アニメの結びつき (設計書 3.8) と同じく、nekonote のジョブが EPG の同期の後に照合し、結果を DB に持つ。
 // TMDB に問い合わせるのは nekonote のジョブだけで、tenban は DB を読むだけにする。
@@ -33,8 +33,8 @@ const (
 	MatchHorizon = 7 * 24 * time.Hour
 	// SearchMaxAge は、TMDB の検索の結果を引き直すまでの間隔 (付録 A)。始まったばかりの作品が載るのを待つ。
 	SearchMaxAge = 3 * 24 * time.Hour
-	// DetailMaxAge は、TMDB の作品のシーズンの一覧と、シーズンの話の一覧を引き直すまでの間隔 (付録 A)。
-	// 話の放送日は、放送の直前まで足されたり直されたりする。
+	// DetailMaxAge は、TMDB の作品のシーズンの一覧と、シーズンのエピソードの一覧を引き直すまでの間隔 (付録 A)。
+	// エピソードの放送日は、放送の直前まで足されたり直されたりする。
 	DetailMaxAge = 24 * time.Hour
 	// CacheRetention は、TMDB から引いた情報を持つ期間 (付録 A)。TMDB の利用規約は 6 か月を超えて持つことを禁じている。
 	CacheRetention = 180 * 24 * time.Hour
@@ -54,7 +54,7 @@ const (
 	maxCorroborations = 3
 	// minPrefixRunes は、作品名の前方一致で候補にする、短いほうの作品名の長さの下限 (文字)。
 	minPrefixRunes = 3
-	// recentSeason は、番組名の話数で話を選ぶとき、今のシーズンとみなす、シーズンの始まりからの長さ。
+	// recentSeason は、番組名の話数でエピソードを選ぶとき、今のシーズンとみなす、シーズンの始まりからの長さ。
 	recentSeason = 365 * 24 * time.Hour
 	// upcomingSeries は、作品の放送開始が番組の放送より後でも、候補に残す長さ (TMDB の放送開始日のずれを見込む)。
 	upcomingSeries = 30 * 24 * time.Hour
@@ -68,7 +68,7 @@ const (
 	genreAnimation = 16
 )
 
-// 作品と話を決めた根拠 (program_drama_matches.series_source と episode_source)。
+// 作品とエピソードを決めた根拠 (program_drama_matches.series_source と episode_source)。
 const (
 	SeriesSourceSearch   = "search"
 	SeriesSourceOverride = "override"
@@ -103,7 +103,7 @@ var (
 	errUnauthorized = errors.New("stop matching until the token is fixed")
 )
 
-// Matcher は、ドラマの番組を、TMDB の作品と話に結びつける。
+// Matcher は、ドラマの番組を、TMDB の作品とエピソードに結びつける。
 type Matcher struct {
 	db          Database
 	clock       clock.Clock
@@ -140,7 +140,7 @@ func NewMatcher(db Database, clk clock.Clock, client Client, tokens TokenSource,
 type MatchResult struct {
 	// Disabled は、連携が無効か、トークンを設定していないので、何もしなかったかどうか。
 	Disabled bool `json:"disabled"`
-	// Programs は、照合した番組の数。Linked は、そのうち作品に結びついた番組の数。Episodes は、話まで決まった番組の数。
+	// Programs は、照合した番組の数。Linked は、そのうち作品に結びついた番組の数。Episodes は、エピソードまで決まった番組の数。
 	Programs int `json:"programs"`
 	Linked   int `json:"linked"`
 	Episodes int `json:"episodes"`
@@ -174,17 +174,17 @@ type target struct {
 	seriesRepeat  bool
 }
 
-// Link は、番組に結びついた TMDB の作品と話。作品に結びつかなければ SeriesID が nil。
+// Link は、番組に結びついた TMDB の作品とエピソード。作品に結びつかなければ SeriesID が nil。
 type Link struct {
 	// TitleKey は、番組名から読んだ作品名のキー。管理者の上書きを取得するのに使う。
 	TitleKey string
 	SeriesID *int32
 	// SeriesSource は、作品を決めた根拠 (SeriesSourceSearch か SeriesSourceOverride)。
 	SeriesSource *string
-	// SeasonNumber と EpisodeNumber は、話を決められたときだけ持つ。
+	// SeasonNumber と EpisodeNumber は、エピソードを決められたときだけ持つ。
 	SeasonNumber  *int32
 	EpisodeNumber *int32
-	// EpisodeSource は、話を決めた根拠 (EpisodeSourceAirDate か EpisodeSourceTitle)。
+	// EpisodeSource は、エピソードを決めた根拠 (EpisodeSourceAirDate か EpisodeSourceTitle)。
 	EpisodeSource *string
 }
 
@@ -460,7 +460,7 @@ func (m *Matcher) overrides(ctx context.Context) (map[string]*int32, error) {
 	return overrides, nil
 }
 
-// resolve は、番組 t に結びつける作品と話を決める。
+// resolve は、番組 t に結びつける作品とエピソードを決める。
 func (m *Matcher) resolve(ctx context.Context, r *run, t *target) (*Link, error) {
 	title := WorkTitle(t.name)
 	link := &Link{TitleKey: TitleKey(title), SeriesID: nil, SeriesSource: nil, SeasonNumber: nil, EpisodeNumber: nil, EpisodeSource: nil}
@@ -495,7 +495,7 @@ func (m *Matcher) resolve(ctx context.Context, r *run, t *target) (*Link, error)
 }
 
 // broadcastDates は、番組の放送日の候補を返す。日本時間の暦の日と、深夜の番組なら前の日 (放送日の数え方) の順。
-// TMDB の話の放送日は、日本の作品では暦の日で書かれていることが多いが、放送日の数え方で書かれた作品もある。
+// TMDB のエピソードの放送日は、日本の作品では暦の日で書かれていることが多いが、放送日の数え方で書かれた作品もある。
 func broadcastDates(startAt time.Time) []string {
 	dates := []string{startAt.In(tokyo()).Format(time.DateOnly)}
 	if shifted := startAt.Add(-broadcastDayShift).In(tokyo()).Format(time.DateOnly); shifted != dates[0] {
@@ -513,7 +513,7 @@ func tokyo() *time.Location {
 // findSeries は、作品名 title で TMDB を探し、番組の作品を決める。決められなければ 0 を返す。
 // 誤った作品に結びつけるより、結びつけないほうを選ぶ。作品名 (NFKC で正規化し、空白と記号を除いたもの) が一致する候補だけを、
 // そのまま結びつける。一致する候補が複数あれば、放送の時期で選ぶ。一致する候補がなく、作品名の前方が一致する候補だけがあれば、
-// その作品に番組の放送日の話があるかで確認し、1 つだけに絞れたら結びつける。
+// その作品に番組の放送日のエピソードがあるかで確認し、1 つだけに絞れたら結びつける。
 func (m *Matcher) findSeries(ctx context.Context, r *run, title string, dates []string) (int32, error) {
 	queries := SearchQueries(title)
 	partial := []*tmdb.SearchResult{}
@@ -559,7 +559,7 @@ func (m *Matcher) findSeries(ctx context.Context, r *run, title string, dates []
 			continue
 		}
 		if corroborated != 0 {
-			// 2 つ以上の候補に放送日の話があれば、どれか決められない。
+			// 2 つ以上の候補に放送日のエピソードがあれば、どれか決められない。
 			return 0, nil
 		}
 		corroborated = candidate.ID
@@ -569,7 +569,7 @@ func (m *Matcher) findSeries(ctx context.Context, r *run, title string, dates []
 }
 
 // headCandidates は、空白の後ろにサブタイトルが付いた番組名を、最初の空白より前 (HeadQuery) でも探し、作品名の先頭が一致する候補を partial に足す。
-// 頭と同じ名前の作品も、別の作品かもしれないので、作品名が一致する候補としては扱わず、放送日の話で確認させる。
+// 頭と同じ名前の作品も、別の作品かもしれないので、作品名が一致する候補としては扱わず、放送日のエピソードで確認させる。
 func (m *Matcher) headCandidates(
 	ctx context.Context, r *run, title string, queries []string, partial []*tmdb.SearchResult,
 ) ([]*tmdb.SearchResult, error) {
@@ -638,10 +638,10 @@ func shiftDate(date string, d time.Duration) string {
 	return parsed.Add(d).Format(time.DateOnly)
 }
 
-// findEpisode は、作品 seriesID の、番組 t の話を決める。決められなければ episode が 0。
-//   - 再放送でなければ、TMDB の話の放送日と番組の放送日が一致する話を選ぶ。シーズンの番号は番組名の数字と合わないことがある
+// findEpisode は、作品 seriesID の、番組 t のエピソードを決める。決められなければ episode が 0。
+//   - 再放送でなければ、TMDB のエピソードの放送日と番組の放送日が一致するエピソードを選ぶ。シーズンの番号は番組名の数字と合わないことがある
 //     (晩酌の流儀5 は TMDB ではシーズン 7) ので、番組名からは読まない。
-//   - 放送日で選べなければ (遅れて放送する局や、TMDB にまだ放送日のない話)、番組名の話数で、今放送しているシーズンの話を選ぶ。
+//   - 放送日で選べなければ (遅れて放送する局や、TMDB にまだ放送日のないエピソード)、番組名の話数で、今放送しているシーズンのエピソードを選ぶ。
 //   - 再放送は、放送日では選べないので、番組名の話数で選ぶ。シーズンがいくつもある作品は、どのシーズンか決められないので、作品だけに結びつける。
 //     再放送のマークがなくても、今放送しているシーズンがなければ (昔の作品や海外ドラマ)、再放送と同じく選ぶ。
 func (m *Matcher) findEpisode(ctx context.Context, r *run, seriesID int32, t *target, dates []string) (int32, int32, string, error) {
@@ -694,8 +694,8 @@ func (m *Matcher) findEpisode(ctx context.Context, r *run, seriesID int32, t *ta
 	return m.titleEpisode(ctx, r, seriesID, current.SeasonNumber, number, dates[0])
 }
 
-// airDateEpisode は、放送日 dates の話を探す。番組の放送日より前に始まった、新しいほうの 2 つのシーズンと、特別編 (シーズン 0) から探す。
-// 同じ日に複数の話があれば (2 話連続の放送など)、番組名の話数 number の話を、なければ最初の話を選ぶ。
+// airDateEpisode は、放送日 dates のエピソードを探す。番組の放送日より前に始まった、新しいほうの 2 つのシーズンと、特別編 (シーズン 0) から探す。
+// 同じ日に複数のエピソードがあれば (2 話連続の放送など)、番組名の話数 number のエピソードを、なければ最初のエピソードを選ぶ。
 func (m *Matcher) airDateEpisode(
 	ctx context.Context, r *run, series *tmdb.Series, regular []*tmdb.Season, number int32, dates []string,
 ) (int32, int32, error) {
@@ -714,7 +714,7 @@ func (m *Matcher) airDateEpisode(
 	return 0, 0, nil
 }
 
-// seasonsBefore は、放送日 date の話を探すシーズンを返す。date より前に始まった、新しいほうの 2 つのシーズンと、特別編 (シーズン 0)。
+// seasonsBefore は、放送日 date のエピソードを探すシーズンを返す。date より前に始まった、新しいほうの 2 つのシーズンと、特別編 (シーズン 0)。
 func seasonsBefore(series *tmdb.Series, regular []*tmdb.Season, date string) []int32 {
 	candidates := []int32{}
 	for i := len(regular) - 1; i >= 0 && len(candidates) < 2; i-- {
@@ -731,10 +731,10 @@ func seasonsBefore(series *tmdb.Series, regular []*tmdb.Season, date string) []i
 	return candidates
 }
 
-// episodeOn は、episodes のうち、放送日が date の話の番号を返す。同じ日に複数の話があれば、番組名の話数 number の話を、
-// なければ最初の話を選ぶ。なければ 0 を返す。
-// 番組名に話数があり (number > 0)、その日の話のどれとも食い違えば、0 を返す。1 週遅れて放送する局では、その日に次の話が当たるので、
-// 誤った話に結びつけるより、番組名の話数で選び直す。
+// episodeOn は、episodes のうち、放送日が date のエピソードの番号を返す。同じ日に複数のエピソードがあれば、番組名の話数 number のエピソードを、
+// なければ最初のエピソードを選ぶ。なければ 0 を返す。
+// 番組名に話数があり (number > 0)、その日のエピソードのどれとも食い違えば、0 を返す。1 週遅れて放送する局では、その日に次のエピソードが当たるので、
+// 誤ったエピソードに結びつけるより、番組名の話数で選び直す。
 func episodeOn(episodes []*tmdb.Episode, date string, number int32) int32 {
 	pick := int32(0)
 	for _, e := range episodes {
@@ -755,8 +755,8 @@ func episodeOn(episodes []*tmdb.Episode, date string, number int32) int32 {
 	return pick
 }
 
-// titleEpisode は、作品 seriesID のシーズン seasonNumber に、番組名の話数 number の話があれば返す。
-// notAfter が空でなければ、その日より後に放送する話は選ばない (話数の書き誤りや、別のシーズンの話を選ばないため)。
+// titleEpisode は、作品 seriesID のシーズン seasonNumber に、番組名の話数 number のエピソードがあれば返す。
+// notAfter が空でなければ、その日より後に放送するエピソードは選ばない (話数の書き誤りや、別のシーズンのエピソードを選ばないため)。
 func (m *Matcher) titleEpisode(
 	ctx context.Context, r *run, seriesID, seasonNumber, number int32, notAfter string,
 ) (int32, int32, string, error) {
@@ -778,7 +778,7 @@ func (m *Matcher) titleEpisode(
 	return 0, 0, "", nil
 }
 
-// airedOn は、作品 seriesID に、放送日 dates の話があるかを返す。
+// airedOn は、作品 seriesID に、放送日 dates のエピソードがあるかを返す。
 func (m *Matcher) airedOn(ctx context.Context, r *run, seriesID int32, dates []string) (bool, error) {
 	series, err := m.seriesDetail(ctx, r, seriesID)
 	if err != nil {
@@ -942,7 +942,7 @@ func (m *Matcher) fetchSeries(ctx context.Context, r *run, id int32) (*tmdb.Seri
 	return series, nil
 }
 
-// seasonEpisodes は、作品 seriesID のシーズン number の話の一覧を返す。DetailMaxAge より新しいキャッシュがあれば、問い合わせない。
+// seasonEpisodes は、作品 seriesID のシーズン number のエピソードの一覧を返す。DetailMaxAge より新しいキャッシュがあれば、問い合わせない。
 // TMDB にシーズンがなければ、空の一覧を返す。
 func (m *Matcher) seasonEpisodes(ctx context.Context, r *run, seriesID, number int32) ([]*tmdb.Episode, error) {
 	key := seasonKey{seriesID: seriesID, number: number}
@@ -1056,7 +1056,7 @@ func (m *Matcher) prune(ctx context.Context, now time.Time) (int64, error) {
 }
 
 // refreshLinked は、番組か録画に結びついた作品とシーズンのうち、引いてから linkedRefreshAge がたったものを引き直す。
-// 6 か月で消す前に引き直し、何か月も前の録画にも、作品と話の名前を出し続ける。
+// 6 か月で消す前に引き直し、何か月も前の録画にも、作品とエピソードの名前を出し続ける。
 func (m *Matcher) refreshLinked(ctx context.Context, token string, result *MatchResult, now time.Time) error {
 	q := sqlc.New(m.db)
 	r := &run{

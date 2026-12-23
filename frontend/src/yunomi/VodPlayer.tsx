@@ -167,7 +167,7 @@ export type VodSource = {
     url: string | null;
     // live は、録画中の追っかけ再生で流すリアルタイムのコメント (#667)。
     live: RecordedJikkyoLive | null;
-    // others は、同じ話の別の放送の過去ログ (#1361)。
+    // others は、同じエピソードの別の放送の過去ログ (#1361)。
     others: string | null;
     // nicolog は、上映会のコメント (#1363)。設定でオプトインしていれば読む。
     nicolog: { url: string; cmSections: readonly CmSection[] } | null;

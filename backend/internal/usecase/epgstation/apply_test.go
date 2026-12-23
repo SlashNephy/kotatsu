@@ -46,7 +46,7 @@ const (
 	regexpKeyword  = "^こたつ (特集|入門)"
 	encodedFile    = "こたつ特集.mp4"
 	cleanFile      = "clean.m2ts"
-	// segmentKind は、TS のセグメントを表す録画のファイルの種類。
+	// segmentKind は、TS のセグメントを表す録画ファイルの種類。
 	segmentKind = "segment"
 )
 
@@ -97,7 +97,7 @@ func (f *applyFixture) apply(t *testing.T, snapshot *epgstation.Snapshot) *epgst
 	return result
 }
 
-// targetOf は、取り込んだデータから作った行の ID を返す。
+// targetOf は、インポートしたデータから作った行の ID を返す。
 func (f *applyFixture) targetOf(t *testing.T, kind epgstation.Kind, sourceID int64) uuid.UUID {
 	t.Helper()
 
@@ -117,7 +117,7 @@ func emptySnapshot() *epgstation.Snapshot {
 	}
 }
 
-// importedRule は、取り込んだルールのうち、EPGStation のルールから決まる項目。
+// importedRule は、インポートしたルールのうち、EPGStation のルールから決まる項目。
 type importedRule struct {
 	Name                string
 	Memo                string
@@ -132,7 +132,7 @@ type importedRule struct {
 }
 
 // baseRule は、チャンネル種別の地上波のほかは、どの項目も空の EPGStation のルール。
-// 番組を選ぶ条件がないルールは取り込まない (#1501) ので、チャンネル種別だけを入れておく。
+// 番組を選ぶ条件がないルールはインポートしない (#1501) ので、チャンネル種別だけを入れておく。
 func baseRule() *epgstation.Rule {
 	return &epgstation.Rule{
 		ID: 1, Enabled: true,
@@ -143,7 +143,7 @@ func baseRule() *epgstation.Rule {
 	}
 }
 
-// baseConditions は、baseRule を取り込んだときの条件。
+// baseConditions は、baseRule をインポートしたときの条件。
 func baseConditions() *match.Conditions {
 	return &match.Conditions{
 		Keywords: []*match.Keyword{}, KeywordMatch: match.KeywordMatchAll, ExcludeKeywords: []*match.Keyword{}, ChannelTypes: []string{"GR"}, ServiceIDs: []int64{},
@@ -306,7 +306,7 @@ func TestApplyRules(t *testing.T) {
 			},
 		},
 		{
-			name: "対応付けていない保存先と、取り込まない録画の設定は、末尾の欠けの許容を除いてメモに残す",
+			name: "対応付けていない保存先と、インポートしない録画の設定は、末尾の欠けの許容を除いてメモに残す",
 			modify: func(r *epgstation.Rule) {
 				r.ParentDirectoryName = animeDirectory
 				r.TagIDs = []int64{1}
@@ -353,7 +353,7 @@ func TestApplyRules(t *testing.T) {
 	}
 }
 
-// TestApplyRuleSkipsInvalidRule は、Kotatsu で使えない正規表現のルールを飛ばし、残りのルールを取り込むことを確認する。
+// TestApplyRuleSkipsInvalidRule は、Kotatsu で使えない正規表現のルールを飛ばし、残りのルールをインポートすることを確認する。
 func TestApplyRuleSkipsInvalidRule(t *testing.T) {
 	t.Parallel()
 
@@ -377,8 +377,8 @@ func TestApplyRuleSkipsInvalidRule(t *testing.T) {
 	assert.Equal(t, 1, rules)
 }
 
-// TestApplyRuleSkipsUnconditionedRule は、時間帯と曜日だけのルールを、取り込まずに理由を残すことを確認する (#1501)。
-// 取り込むと、その時間の全局を録ってディスクを埋める。チャンネル種別だけのルールは取り込む。
+// TestApplyRuleSkipsUnconditionedRule は、時間帯と曜日だけのルールを、インポートせずに理由を残すことを確認する (#1501)。
+// インポートすると、その時間の全局を録ってディスクを埋める。チャンネル種別だけのルールはインポートする。
 func TestApplyRuleSkipsUnconditionedRule(t *testing.T) {
 	t.Parallel()
 
@@ -402,7 +402,7 @@ func TestApplyRuleSkipsUnconditionedRule(t *testing.T) {
 	assert.Contains(t, result.Skipped[0].Reason, "conditions must include a keyword")
 }
 
-// TestApplyRuleIsMatched は、取り込んだルールが、Kotatsu のルールの照合で番組に一致し、ルール予約を作ることを確認する。
+// TestApplyRuleIsMatched は、インポートしたルールが、Kotatsu のルールの照合で番組に一致し、ルール予約を作ることを確認する。
 func TestApplyRuleIsMatched(t *testing.T) {
 	t.Parallel()
 
@@ -432,7 +432,7 @@ func TestApplyRuleIsMatched(t *testing.T) {
 	assert.Equal(t, f.targetOf(t, epgstation.KindRule, 1), ruleID)
 }
 
-// importedReservation は、取り込んだ予約のうち、EPGStation の予約から決まる項目。
+// importedReservation は、インポートした予約のうち、EPGStation の予約から決まる項目。
 type importedReservation struct {
 	Kind             domain.ReservationKind
 	ServiceID        int64
@@ -444,7 +444,7 @@ type importedReservation struct {
 	Overrides        *domain.RecordingOverrides
 }
 
-// TestApplyReserves は、手動予約を番組予約か時刻予約として取り込み、取り込めないものを理由と一緒に飛ばすことを確認する。
+// TestApplyReserves は、手動予約を番組予約か時刻予約としてインポートし、インポートできないものを理由と一緒に飛ばすことを確認する。
 func TestApplyReserves(t *testing.T) {
 	t.Parallel()
 
@@ -557,7 +557,7 @@ func TestApplyReserves(t *testing.T) {
 	}
 }
 
-// importedFile は、取り込んだ録画のファイル。
+// importedFile は、インポートした録画ファイル。
 type importedFile struct {
 	Kind   string
 	PoolID string
@@ -565,7 +565,7 @@ type importedFile struct {
 	Size   int64
 }
 
-// TestApplyRecordings は、録画済みの番組を、プールを対応付けたディレクトリのファイルと一緒に取り込むことを確認する。
+// TestApplyRecordings は、録画済みの番組を、プールを対応付けたディレクトリのファイルと一緒にインポートすることを確認する。
 func TestApplyRecordings(t *testing.T) {
 	t.Parallel()
 
@@ -590,7 +590,7 @@ func TestApplyRecordings(t *testing.T) {
 	// 小分類のないジャンルは、Mirakurun が lv2 を返さなかった番組と同じく、小分類を 0 にする。
 	full.Genres = []*epgstation.Genre{{Genre: 7, SubGenre: new(1)}, {Genre: 5, SubGenre: nil}}
 	full.Drop = &epgstation.DropLog{ErrorCount: 1, DropCount: 2, ScramblingCount: 3}
-	// 同じタグを 2 度付けても、Kotatsu では 1 つのタグにまとめ、取り込みを止めない。存在しないタグ 4 は付けない。
+	// 同じタグを 2 度付けても、Kotatsu では 1 つのタグにまとめ、インポートを止めない。存在しないタグ 4 は付けない。
 	full.TagIDs = []int64{1, 1, 2, 3, 4}
 	full.Files = []*epgstation.VideoFile{
 		{ID: 1, ParentDirectoryName: recordedDirectory, FilePath: "こたつ特集.m2ts", Type: epgstation.VideoFileTypeTS, Name: "TS", Size: 100},
@@ -612,7 +612,7 @@ func TestApplyRecordings(t *testing.T) {
 	noDrops := recording(7)
 	noDrops.Files[0].FilePath = "no-drops.m2ts"
 	noDrops.Drop = &epgstation.DropLog{ErrorCount: 1, DropCount: 0, ScramblingCount: 1}
-	// エンコード済みのファイルしかない録画は、取り込むが、解析するものがない。
+	// エンコード済みのファイルしかない録画は、インポートするが、解析するものがない。
 	encodedOnly := recording(8)
 	encodedOnly.Files[0] = &epgstation.VideoFile{
 		ID: 8, ParentDirectoryName: encodedDirectory, FilePath: "encoded-only.mp4", Type: epgstation.VideoFileTypeEncoded, Name: encodeName, Size: 1,
@@ -674,7 +674,7 @@ func TestApplyRecordings(t *testing.T) {
 		tags     []string
 	}{
 		{
-			name: "ドロップのある録画は、エラーありの完了にする", sourceID: 1,
+			name: "ドロップのある録画は、状態をドロップありにする", sourceID: 1,
 			want: &importedRecording{
 				ServiceID: channelID, EventID: new(int64(eventID)), Name: programName, Description: mikan,
 				StartAt: recordedAt, EndAt: recordedAt.Add(30 * time.Minute), State: "completed_with_errors", Protected: true,
@@ -739,7 +739,7 @@ func TestApplyRecordings(t *testing.T) {
 	}
 }
 
-// TestApplyHistories は、録画履歴を、正規化した番組名と一緒に取り込むことを確認する。
+// TestApplyHistories は、録画履歴を、正規化した番組名と一緒にインポートすることを確認する。
 func TestApplyHistories(t *testing.T) {
 	t.Parallel()
 
@@ -761,7 +761,7 @@ func TestApplyHistories(t *testing.T) {
 		ServiceID int64
 		TitleKey  string
 		Name      string
-		// Series は、前の回を録らない (#1499) ときに引く、番組名から読んだシリーズ名。
+		// Series は、前のエピソードを録らない (#1499) ときに引く、番組名から読んだシリーズ名。
 		Series  *string
 		StartAt time.Time
 		EndAt   time.Time
@@ -776,7 +776,7 @@ func TestApplyHistories(t *testing.T) {
 	}, got)
 }
 
-// TestApplyIsIdempotent は、同じデータを 2 度取り込んでも、前に取り込んだものを作り直さないことを確認する。
+// TestApplyIsIdempotent は、同じデータを 2 度インポートしても、前にインポートしたものを作り直さないことを確認する。
 func TestApplyIsIdempotent(t *testing.T) {
 	t.Parallel()
 
@@ -809,7 +809,7 @@ func TestApplyIsIdempotent(t *testing.T) {
 	require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM rules), (SELECT count(*) FROM reservations),
 		(SELECT count(*) FROM recordings), (SELECT count(*) FROM recording_history)`).Scan(&counts[0], &counts[1], &counts[2], &counts[3]))
 	assert.Equal(t, [4]int{1, 1, 1, 1}, counts)
-	// 録画を解析するジョブも、2 度目の取り込みでは投入しない。
+	// 録画を解析するジョブも、2 度目のインポートでは投入しない。
 	var analyses int
 	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT count(*) FROM river_job WHERE kind = 'recording_analyze'").Scan(&analyses))
 	assert.Equal(t, 1, analyses)

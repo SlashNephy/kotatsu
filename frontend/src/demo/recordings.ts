@@ -4,7 +4,7 @@ import { demoStreamURL } from './streamURL';
 import { demoCommentsPath } from './jikkyo';
 
 // デモの録画 (#857)。放送が終わった番組から、ルールに当てはまるものなどを録画済みとして置く。
-// 録画のファイルはなく、映像は、どの録画もデモの映像 (demoStreamURL) を流す。
+// 録画ファイルはなく、映像は、どの録画もデモの映像 (demoStreamURL) を流す。
 
 // RecordingRule は、録画を作ったルール。録画の最初の状態を作るときに、番組がどのルールに当てはまるかを見る。
 export type RecordingRule = {
@@ -91,7 +91,7 @@ export function createRecordings(options: {
   programs: DemoProgram[];
   now: number;
   rules: RecordingRule[];
-  // ruleView は、録画のルールを返す。ルールを消していれば null。
+  // ruleView は、録画を作ったルールを返す。ルールを消していれば null。
   ruleView: (id: string) => object | null;
   // changed は、録画が変わったことを画面に通知する。CM の区間を見分け終えたときに使う。
   changed?: (channels: string[]) => void;

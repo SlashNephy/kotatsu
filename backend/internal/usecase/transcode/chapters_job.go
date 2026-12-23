@@ -98,8 +98,8 @@ func insertChapters(ctx context.Context, inserter Inserter, tx pgx.Tx, recording
 	return nil
 }
 
-// transcodedFiles は、録画のファイル files から、Kotatsu が変換した MP4 を返す。最初のセグメントの名前から、画質ごとに作る名前 (domain.TranscodedPath) の
-// その他のファイルだけを選ぶ。EPGStation から取り込んだ MP4 は、録画の時間軸とそろっているか分からないので、書き換えない。
+// transcodedFiles は、録画ファイル files から、Kotatsu が変換した MP4 を返す。最初のセグメントの名前から、画質ごとに作る名前 (domain.TranscodedPath) の
+// その他のファイルだけを選ぶ。EPGStation からインポートした MP4 は、録画の時間軸とそろっているか分からないので、書き換えない。
 func transcodedFiles(files []sqlc.RecordingFile) []sqlc.RecordingFile {
 	first := slices.IndexFunc(files, func(f sqlc.RecordingFile) bool { return f.Kind == kindSegment })
 	if first < 0 {

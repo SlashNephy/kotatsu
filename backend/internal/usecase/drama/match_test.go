@@ -264,7 +264,7 @@ func seriesJSON(id int, title, firstAirDate string, seasons ...string) string {
 	return mustJSON(seriesBody{ID: id, Name: title, OriginalName: title, FirstAirDate: firstAirDate, Seasons: list})
 }
 
-// episodesJSON は、話の一覧を JSON にする。airDates は、1 話から順の放送日。
+// episodesJSON は、エピソードの一覧を JSON にする。airDates は、最初のエピソードから順の放送日。
 func episodesJSON(airDates ...string) string {
 	list := make([]string, 0, len(airDates))
 	for i, airDate := range airDates {
@@ -281,7 +281,7 @@ func episodesJSON(airDates ...string) string {
 //   - スケバン刑事II 少女鉄仮面伝説：シーズンが 1 つだけの昔の作品。
 //   - 真田十勇士 SHADOWS OF THE TEN NINJA：作品名の一部 (真田十勇士) で探すと、アニメの BRAVE 10 と並んで出る。第 5 話が 11 月 20 日。
 //   - 南田南弁護士は天才肌：番組名には空白の後ろにサブタイトルが付き、そのままでは見つからない。第 5 話が 11 月 16 日。
-//   - 名探偵：番組名の先頭と同じ名前の、昔の別の作品。11 月の放送日の話はない。
+//   - 名探偵：番組名の先頭と同じ名前の、昔の別の作品。11 月の放送日のエピソードはない。
 func newFakeTMDB() *fakeTMDB {
 	hagureSeasons := []string{}
 	for i := 1; i <= 18; i++ {
@@ -386,7 +386,7 @@ func newFixture(t *testing.T, maxRequests int) *fixture {
 	return &fixture{db: db, clk: clk, fake: fake, matcher: drama.NewMatcher(db, clk, newClient(t, fake), tokens, slog.New(slog.DiscardHandler), maxRequests)}
 }
 
-// TestMatchHorizon は、ドラマの番組を、TMDB の作品と話に結びつけることを確認する (#1651)。
+// TestMatchHorizon は、ドラマの番組を、TMDB の作品とエピソードに結びつけることを確認する (#1651)。
 func TestMatchHorizon(t *testing.T) {
 	t.Parallel()
 
@@ -411,7 +411,7 @@ func TestMatchHorizon(t *testing.T) {
 			want: new(linkedTo(banshaku, 7, 7, drama.EpisodeSourceTitle)),
 		},
 		{
-			// 1 週遅れて放送する局では、TMDB の放送日に次の話 (第 8 話) が当たる。番組名の話数と食い違うので、番組名の話数で選ぶ。
+			// 1 週遅れて放送する局では、TMDB の放送日に次のエピソード (第 8 話) が当たる。番組名の話数と食い違うので、番組名の話数で選ぶ。
 			name: "delayed by a week", serviceID: bsService, start: jst(21, 2, 0), end: jst(21, 2, 30),
 			title: banshakuEpisode7, genres: genreDrama,
 			want: new(linkedTo(banshaku, 7, 7, drama.EpisodeSourceTitle)),
@@ -423,7 +423,7 @@ func TestMatchHorizon(t *testing.T) {
 			want: new(linkedTo(banshaku, 7, 8, drama.EpisodeSourceAirDate)),
 		},
 		{
-			// 再放送は放送日では選べない。シーズンがいくつもある作品は、どのシーズンの話か決められないので、作品だけに結びつける。
+			// 再放送は放送日では選べない。シーズンがいくつもある作品は、どのシーズンのエピソードか決められないので、作品だけに結びつける。
 			name: "rerun of a series with many seasons", serviceID: grService, start: jst(16, 12, 0), end: jst(16, 13, 0),
 			title: "懐ドラ「はぐれ刑事純情派２」　＃３🈞", genres: genreDrama,
 			want: new(seriesOnly(hagure)),
@@ -440,19 +440,19 @@ func TestMatchHorizon(t *testing.T) {
 			want: new(linkedTo(sukeban, 1, 27, drama.EpisodeSourceTitle)),
 		},
 		{
-			// 作品名の一部で探すと、作品名の一致しない候補しか出ない。放送日の話がある候補だけに結びつけ、アニメは候補にしない。
+			// 作品名の一部で探すと、作品名の一致しない候補しか出ない。放送日のエピソードがある候補だけに結びつけ、アニメは候補にしない。
 			name: "partial title confirmed by the air date", serviceID: grService, start: jst(20, 23, 0), end: jst(20, 23, 54),
 			title: "真田十勇士　＃５", genres: genreDrama,
 			want: new(linkedTo(sanada, 1, 5, drama.EpisodeSourceAirDate)),
 		},
 		{
-			// 空白の後ろにサブタイトルが付いた番組名は、そのままでは見つからない。先頭 (南田南弁護士は天才肌) で探し、放送日の話で確認して結びつける。
+			// 空白の後ろにサブタイトルが付いた番組名は、そのままでは見つからない。先頭 (南田南弁護士は天才肌) で探し、放送日のエピソードで確認して結びつける。
 			name: "subtitle after a space", serviceID: grService, start: jst(16, 22, 0), end: jst(16, 22, 54),
 			title: "南田南弁護士は天才肌　嘘をつくのは悪いことです！　＃０５🈑🈓", genres: genreDrama,
 			want: new(linkedTo(minamida, 1, 5, drama.EpisodeSourceAirDate)),
 		},
 		{
-			// 頭と同じ名前の作品でも、放送日の話がなければ、別の作品とみなして結びつけない。
+			// 頭と同じ名前の作品でも、放送日のエピソードがなければ、別の作品とみなして結びつけない。
 			name: "head that names another series", serviceID: grService, start: jst(18, 22, 0), end: jst(18, 22, 54),
 			title: "名探偵　消えた時計の謎　＃３", genres: genreDrama,
 			want: &matchRow{SeriesID: nil, Season: nil, Episode: nil, SeriesSource: nil, EpisodeSource: nil, Finalized: false},

@@ -95,7 +95,7 @@ type segment struct {
 	start, end time.Duration
 }
 
-// recording は、segments を持つ、完了した録画を作る。各セグメントには、生成物のディレクトリにインデックスの記録も作る。
+// recording は、segments を持つ、完了した録画を作る。各セグメントには、生成ファイルのディレクトリにインデックスの記録も作る。
 // セグメントは、mikan が書くのと同じく、名前が確定する前の .part の付いた名前で置く (#2449)。
 func (f *fixture) recording(t *testing.T, segments []segment) (uuid.UUID, []string) {
 	t.Helper()
@@ -125,7 +125,7 @@ func (f *fixture) recording(t *testing.T, segments []segment) (uuid.UUID, []stri
 	return recordingID, paths
 }
 
-// files は、録画のファイルの記録を、種類とプール内の相対パスと大きさで返す。
+// files は、録画ファイルの記録を、種類とプール内の相対パスと大きさで返す。
 func (f *fixture) files(t *testing.T, recordingID uuid.UUID) []string {
 	t.Helper()
 
@@ -283,11 +283,11 @@ func TestJoin(t *testing.T) {
 			require.NoError(t, err)
 			assert.True(t, bytes.Equal(want, got), "the joined file differs from the expected stream")
 			assert.NoFileExists(t, filepath.Join(f.dir, paths[0]+".joining"))
-			// つないだ元のセグメントは、生成物のディレクトリごと消える。
+			// つないだ元のセグメントは、生成ファイルのディレクトリごと消える。
 			assert.NoFileExists(t, filepath.Join(f.dir, paths[1]))
 			assert.NoDirExists(t, filepath.Join(f.dataRoot, f.segmentIDs[paths[1]].String()))
 			// 置き換えた最初のセグメントのインデックスは合わなくなるので消え、解析のジョブが作り直す。
-			// 新しく録った録画なので、取り込んだ録画の解析 (優先度 4) の後ろで待たせない。
+			// 新しく録った録画なので、インポートした録画の解析 (優先度 4) の後ろで待たせない。
 			assert.NoFileExists(t, filepath.Join(f.dataRoot, kago.IndexLocation(f.segmentIDs[paths[0]]).Path))
 			assert.Contains(t, f.jobs(t), kindAnalyze)
 			var priority int
@@ -498,7 +498,7 @@ func TestFinalizeCleansUpDeletedRecording(t *testing.T) {
 	assert.NotContains(t, f.jobs(t), kindAnalyze)
 }
 
-// TestFinalizeWaitsForReaders は、録画のファイルをほかのジョブが読んでいる (録画ごとのロックを持っている) 間は、置き換えずに後でやり直すことを確認する (#1719)。
+// TestFinalizeWaitsForReaders は、録画ファイルをほかのジョブが読んでいる (録画ごとのロックを持っている) 間は、置き換えずに後でやり直すことを確認する (#1719)。
 // 置き換えが終わるまでは、置き換えのジョブが残っていることを、ファイルを読むジョブに通知する。
 func TestFinalizeWaitsForReaders(t *testing.T) {
 	t.Parallel()
@@ -656,7 +656,7 @@ func TestJoinKeepsSplitWithoutRoom(t *testing.T) {
 	assert.NotContains(t, queued, kindFinalize)
 }
 
-// TestSettleWorker は、名前を確定させるジョブが、セグメントの .part を外して記録を書き換え、ほかのジョブが録画のファイルを
+// TestSettleWorker は、名前を確定させるジョブが、セグメントの .part を外して記録を書き換え、ほかのジョブが録画ファイルを
 // 使っている間とプールがマウントされていない間は、後でやり直すことを確認する (#2449)。
 func TestSettleWorker(t *testing.T) {
 	t.Parallel()

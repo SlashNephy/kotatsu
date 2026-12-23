@@ -144,15 +144,15 @@ const query = graphql`
 `;
 
 type ReservationsSearch = {
-  // watch は、録画の予約の代わりに、視聴予約の一覧を出すかどうか (設計書 4.8)。
+  // watch は、録画予約の代わりに、視聴予約の一覧を出すかどうか (設計書 4.8)。
   watch?: boolean;
-  // skipped は、録画の予約の代わりに、重複の回避で予約しなかった番組の一覧を出すかどうか (設計書 4.4、#469)。
+  // skipped は、録画予約の代わりに、重複の回避で予約しなかった番組の一覧を出すかどうか (設計書 4.4、#469)。
   skipped?: boolean;
-  // wishlist は、録画の予約の代わりに、見たいリストの作品の放送の候補を出すかどうか (設計書 3.8、#928)。
+  // wishlist は、録画予約の代わりに、見たいリストの作品の放送の候補を出すかどうか (設計書 3.8、#928)。
   wishlist?: boolean;
-  // following は、録画の予約の代わりに、フォロー中の人が見ている作品の放送の候補を出すかどうか (設計書 3.8、#1968)。
+  // following は、録画予約の代わりに、フォロー中の人が見ている作品の放送の候補を出すかどうか (設計書 3.8、#1968)。
   following?: boolean;
-  // time は、録画の予約のうち、時刻予約だけを、期間を区切らずに出すかどうか (#2558)。
+  // time は、録画予約のうち、時刻予約だけを、期間を区切らずに出すかどうか (#2558)。
   time?: boolean;
   // problems は、録画が欠ける見込みの予約だけを出すかどうか。
   problems?: boolean;
@@ -213,7 +213,7 @@ const timeFormat = zonedFormat({
   hourCycle: 'h23',
 });
 
-// kinds は、予約の種類ごとの、行の先頭のアイコンと名前。ルール予約と手動の予約を見分けられるようにする。
+// kinds は、予約の種類ごとの、行の先頭のアイコンと名前。ルール予約とそれ以外の予約を見分けられるようにする。
 // ルール予約は、ルールの画面と同じアイコンにする。
 const kinds: Record<
   string,
@@ -277,7 +277,7 @@ function ReservationsPage() {
   return (
     <Stack gap="sm">
       <Title order={2}>{t('reservations.title')}</Title>
-      {/* 録画の予約は家族で共有し、視聴予約はユーザーごとのものなので、タブで分ける (設計書 4.8)。 */}
+      {/* 録画予約は家族で共有し、視聴予約はユーザーごとのものなので、タブで分ける (設計書 4.8)。 */}
       <Tabs
         value={tab}
         onChange={(value) =>
@@ -364,7 +364,7 @@ function WishlistTab() {
   );
 }
 
-// Reservations は、録画の予約の一覧。kinds を渡すと、その種類の予約だけを出す (時刻予約のタブ。#2558)。
+// Reservations は、録画予約の一覧。kinds を渡すと、その種類の予約だけを出す (時刻予約のタブ。#2558)。
 function Reservations({
   range,
   kinds,
@@ -753,7 +753,7 @@ function Reservations({
                 ? t('reservations.empty')
                 : t('reservations.timeEmpty')
           }
-          // 視聴者は予約を作れないので、作成を勧めない (#2546)。
+          // 視聴者ロールのユーザーは予約を作れないので、作成を勧めない (#2546)。
           hint={
             problems
               ? undefined
@@ -1055,7 +1055,7 @@ function ReservationRow({
       {reservation.enabled && attention && (
         <ConflictCompareLink reservationId={reservation.id} className={classes.peers} />
       )}
-      {/* 録り始めに同じ回を録画済みと分かって、Kotatsu が無効にした予約は、理由を番組名の下に出す (#1500)。 */}
+      {/* 録り始めに同じエピソードを録画済みと分かって、Kotatsu が無効にした予約は、理由を番組名の下に出す (#1500)。 */}
       {!reservation.enabled && reservation.disabledReason === 'RECORDED_EPISODE' && (
         <Text size="xs" c="dimmed" className={classes.reason}>
           {reservation.disabledService == null

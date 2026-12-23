@@ -6,8 +6,8 @@ import { GraphQLRequestError } from '../../relay/requestError';
 import { asViewer, merge } from '../conditions';
 import { failing, holdAll, PageStory } from '../PageStory';
 
-// 視聴管理のドラマ (/drama) の画面 (#2056)。作品がないとき、作品のカード (放送の時期、再放送、作品名の分からない作品、見た話、
-// 次の話、見終えた作品、録画のある話)、視聴者のとき、絞り込みで当たらないとき、操作に失敗したときの表示を並べる。
+// 視聴管理のドラマ (/drama) の画面 (#2056)。作品がないとき、作品のカード (放送の時期、再放送、作品名の分からない作品、見たエピソード、
+// 次に見るエピソード、見終えた作品、録画のあるエピソード)、視聴者ロールのとき、絞り込みで当たらないとき、操作に失敗したときの表示を並べる。
 // デモは TMDB と連携しないので、既定は連携を無効にした画面になる。
 const meta = {
   title: 'ページ/ドラマ',
@@ -79,7 +79,7 @@ const worksAt = (now: number) => {
   const yesterday = broadcastDay(today.from - 1);
 
   return [
-    // 今日 (放送中)。見た話と次の話がある。予約済み。まだ見ていない録画が 6 話を超えるので、残りを数で示す。2 回録った話もある。
+    // 今日 (放送中)。見たエピソードと次に見るエピソードがある。予約済み。まだ見ていない録画が 6 話を超えるので、残りを数で示す。2 回録ったエピソードもある。
     {
       ...base,
       id: 'DramaWork:1',
@@ -96,7 +96,7 @@ const worksAt = (now: number) => {
       }),
       recordedEpisodes: [...recorded(4, 4, false, 2), ...recorded(5, 10, false)],
     },
-    // 明日。日本語の作品名がないので、原題で出す。まだ見ていない。次の放送は再放送で、話が分からない。予約を無効にしている。
+    // 明日。日本語の作品名がないので、原題で出す。まだ見ていない。次の放送は再放送で、エピソードが分からない。予約を無効にしている。
     // 見たかが分からない録画 (見たかを示さない)。
     {
       ...base,
@@ -122,7 +122,7 @@ const worksAt = (now: number) => {
         episodeNumber: 1,
       }),
     },
-    // 昨日。これからの放送がない。見終えた (次の話がない)。
+    // 昨日。これからの放送がない。見終えた (次に見るエピソードがない)。
     {
       ...base,
       id: 'DramaWork:4',
@@ -130,7 +130,7 @@ const worksAt = (now: number) => {
       lastWatched: { seasonNumber: 1, episodeNumber: 10, name: null },
       recentBroadcast: { startAt: at(yesterday.from + hour), last: false },
     },
-    // 終了 (最も新しい放送が最終話)。見たいリストの作品で、見た話も次の話も分からない。
+    // 終了 (最も新しい放送が最終話)。見たいリストの作品で、見たエピソードも次に見るエピソードも分からない。
     {
       ...base,
       id: 'DramaWork:5',
@@ -190,7 +190,7 @@ export const NoMatch: Story = {
   args: { url: '/drama?period=unknown', overrides: { dramaLibrary: library } },
 };
 
-// 視聴者 (予約できない) のとき。予約のボタンを出さない。
+// 視聴者ロールのユーザー (予約できない) のとき。予約のボタンを出さない。
 export const AsViewer: Story = {
   args: { overrides: merge(() => ({ dramaLibrary: library }), asViewer('VIEWER')) },
 };

@@ -43,7 +43,7 @@ func (f *fixture) startWorkerWithHandoverTimeout(t *testing.T, holder uuid.UUID,
 	return stop
 }
 
-// startWorkerWith は、割り振りを leases で読み書きし、リースの期間を leaseTTL にして、mikan を動かす。
+// startWorkerWith は、担当の行を leases で読み書きし、リースの期間を leaseTTL にして、mikan を動かす。
 func (f *fixture) startWorkerWith(t *testing.T, holder uuid.UUID, leases recording.LeaseStore, leaseTTL, handoverTimeout time.Duration,
 	session recording.Session,
 ) (*recording.Worker, func()) {
@@ -56,7 +56,7 @@ func (f *fixture) startWorkerWith(t *testing.T, holder uuid.UUID, leases recordi
 	}, session)
 }
 
-// startWorkerWithOptions は、割り振りを leases で読み書きし、設定を opts にして、mikan を動かす。
+// startWorkerWithOptions は、担当の行を leases で読み書きし、設定を opts にして、mikan を動かす。
 func (f *fixture) startWorkerWithOptions(t *testing.T, holder uuid.UUID, leases recording.LeaseStore, opts *recording.WorkerOptions,
 	session recording.Session,
 ) (*recording.Worker, func()) {
@@ -82,7 +82,7 @@ func (f *fixture) startWorkerWithOptions(t *testing.T, holder uuid.UUID, leases 
 	return worker, stop
 }
 
-// assignOne は、1 つの予約を、割り振りを書く時刻まで進めて割り振る。
+// assignOne は、担当の行を書く時刻まで進めて、1 つの予約の担当の行を書く。
 func (f *fixture) assignOne(t *testing.T) uuid.UUID {
 	t.Helper()
 
@@ -128,7 +128,7 @@ func (f *fixture) assignment(t *testing.T, reservationID uuid.UUID) assignmentRo
 	return row
 }
 
-// TestWorkersShareAssignment は、1 つの割り振りを、複数の mikan のうち 1 台だけが取り、録画を終えたら終わったことにすることを確認する。
+// TestWorkersShareAssignment は、1 つの担当を、複数の mikan のうち 1 台だけが取り、録画を終えたら終わったことにすることを確認する。
 func TestWorkersShareAssignment(t *testing.T) {
 	t.Parallel()
 
@@ -178,8 +178,8 @@ func TestWorkersShareAssignment(t *testing.T) {
 	assert.Equal(t, assignmentRow{state: string(domain.RecordingAssignmentStateFinished), generation: 1, holder: nil}, f.assignment(t, reservationID))
 }
 
-// TestWorkerStopsWhenLeaseIsLost は、ほかの mikan が世代を進めて割り振りを取ると、古い mikan が書き込みをやめ、
-// 割り振りを終わったことにしないことを確認する。
+// TestWorkerStopsWhenLeaseIsLost は、ほかの mikan が世代を進めて担当を取ると、古い mikan が書き込みをやめ、
+// 担当を終わったことにしないことを確認する。
 func TestWorkerStopsWhenLeaseIsLost(t *testing.T) {
 	t.Parallel()
 
@@ -415,7 +415,7 @@ func TestWorkerWaitsForSuccessorAfterOutage(t *testing.T) {
 	}
 }
 
-// TestWorkerReportsDatabaseUnreachable は、録っている割り振りのリースを延長できない間、DB に届かなくなってからの時間を返し、
+// TestWorkerReportsDatabaseUnreachable は、録っている担当のリースを延長できない間、DB に届かなくなってからの時間を返し、
 // 延長できるようになったら 0 に戻すことを確認する (#1073)。メトリクスに出す。
 func TestWorkerReportsDatabaseUnreachable(t *testing.T) {
 	t.Parallel()
@@ -444,7 +444,7 @@ func TestWorkerReportsDatabaseUnreachable(t *testing.T) {
 	}, waitTimeout, 20*time.Millisecond)
 }
 
-// TestWorkerKeepsSessionWhenAssignmentDeleted は、録画中に予約が消され、割り振りも消えたとき、
+// TestWorkerKeepsSessionWhenAssignmentDeleted は、録画中に予約が消され、担当の行も消えたとき、
 // ほかの mikan が取ったとは扱わず、録画を終えるのを Session に任せることを確認する (#304)。
 func TestWorkerKeepsSessionWhenAssignmentDeleted(t *testing.T) {
 	t.Parallel()
@@ -477,7 +477,7 @@ func TestWorkerKeepsSessionWhenAssignmentDeleted(t *testing.T) {
 	close(release)
 }
 
-// TestWorkerTakesOverExpiredLease は、リースが切れたまま延長されない割り振りを、別の mikan が世代を進めて取ることを確認する (設計書 1.5)。
+// TestWorkerTakesOverExpiredLease は、リースが切れたまま延長されない担当を、別の mikan が世代を進めて取ることを確認する (設計書 1.5)。
 func TestWorkerTakesOverExpiredLease(t *testing.T) {
 	t.Parallel()
 
@@ -528,7 +528,7 @@ func (f *fixture) streamOpened(ctx context.Context, t *testing.T, assignment *re
 }
 
 // TestWorkerHandsOver は、止まる mikan が、ほかの mikan がストリームを開くまで録り続けてから止まり、
-// 割り振りを終わったことにしないことを確認する (設計書 5.4)。
+// 担当を終わったことにしないことを確認する (設計書 5.4)。
 func TestWorkerHandsOver(t *testing.T) {
 	t.Parallel()
 
@@ -622,7 +622,7 @@ func TestWorkerHandsOver(t *testing.T) {
 	}
 }
 
-// TestWorkerStopsWithoutWaitingBeforeStreamOpened は、止まる mikan がストリームをまだ開いていない (予定の開始の前で待っている) 割り振りを
+// TestWorkerStopsWithoutWaitingBeforeStreamOpened は、止まる mikan がストリームをまだ開いていない (予定の開始の前で待っている) 担当を
 // ほかの mikan に取られたら、ほかの mikan がストリームを開くのを待たずに止まることを確認する。引き継ぐストリームがないので、待っても欠けを防げない。
 // ほかの mikan も予定の開始まで開かないので、待つと、引き継ぎを待つ時間の上限まで止まれない。
 func TestWorkerStopsWithoutWaitingBeforeStreamOpened(t *testing.T) {
@@ -630,7 +630,7 @@ func TestWorkerStopsWithoutWaitingBeforeStreamOpened(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// takeOver は、古い mikan が録っている割り振りを、ほかの mikan に取らせる。
+		// takeOver は、古い mikan が録っている担当を、ほかの mikan に取らせる。
 		takeOver func(t *testing.T, f *fixture, leases *flakyLeases, stopOld func(), reservationID uuid.UUID)
 		want     error
 	}{
@@ -705,7 +705,7 @@ func TestWorkerStopsWithoutWaitingBeforeStreamOpened(t *testing.T) {
 	}
 }
 
-// TestWorkerReleasesWithoutSuccessor は、引き継ぐ mikan がいないか、引き継ぎを待ちきれなければ、割り振りを手放して止まり、
+// TestWorkerReleasesWithoutSuccessor は、引き継ぐ mikan がいないか、引き継ぎを待ちきれなければ、担当を手放して止まり、
 // 再起動した mikan が、リースが切れるのを待たずに続きを録れることを確認する (設計書 5.4)。
 func TestWorkerReleasesWithoutSuccessor(t *testing.T) {
 	t.Parallel()
@@ -804,7 +804,7 @@ func TestWorkerTreatsCrashDuringHandoverAsCrash(t *testing.T) {
 	}
 }
 
-// TestWorkerFinishesDuringHandover は、引き継ぎを待つ間に予定の終わりが来て録画を終えたら、割り振りを終わったことにし、
+// TestWorkerFinishesDuringHandover は、引き継ぎを待つ間に予定の終わりが来て録画を終えたら、担当を終わったことにし、
 // 引き継ぎを待たずに止まることを確認する。
 func TestWorkerFinishesDuringHandover(t *testing.T) {
 	t.Parallel()
@@ -849,15 +849,15 @@ func TestWorkerFinishesDuringHandover(t *testing.T) {
 	assert.Equal(t, assignmentRow{state: string(domain.RecordingAssignmentStateFinished), generation: 1, holder: nil}, f.assignment(t, reservationID))
 }
 
-// TestWorkerDeletesAssignmentsEndedWithoutRecording は、録画の行を作らずに終えた割り振り (録画を始める前に予約を無効にした、など) を、
-// 終わったことにせず消すことを確認する (#523)。終わった割り振りが残ると、予約を有効に戻しても、割り振りを書き直せなかった。
+// TestWorkerDeletesAssignmentsEndedWithoutRecording は、録画の行を作らずに終えた担当の行 (録画を始める前に予約を無効にした、など) を、
+// 終わったことにせず消すことを確認する (#523)。終わった担当の行が残ると、予約を有効に戻しても、担当の行を書き直せなかった。
 func TestWorkerDeletesAssignmentsEndedWithoutRecording(t *testing.T) {
 	t.Parallel()
 
 	f := newFixture(t)
 	reservationID := f.assignOne(t)
 	ended := make(chan struct{})
-	// 最後の見直しで書き直した割り振りも、同じ mikan が取って Session を始めることがある (#613)。
+	// 最後の見直しで書き直した担当の行も、同じ mikan が取って Session を始めることがある (#613)。
 	endOnce := sync.OnceFunc(func() { close(ended) })
 	f.startWorker(t, id.New(), func(context.Context, *recording.Assignment) error {
 		endOnce()
@@ -873,12 +873,12 @@ func TestWorkerDeletesAssignmentsEndedWithoutRecording(t *testing.T) {
 		return f.count(t, "SELECT count(*) FROM recording_assignments WHERE reservation_id = $1", reservationID) == 0
 	}, waitTimeout, 20*time.Millisecond)
 
-	// 割り振りが消えたので、次の見直しで書き直せる。
+	// 担当の行が消えたので、次の見直しで書き直せる。
 	assert.Equal(t, 1, f.schedule(t).Created)
 }
 
-// TestWorkerReleasesUnrecordableAssignment は、Session が ErrRecorderUnavailable を返したら、割り振りを手放して
-// しばらく取らず、ほかの mikan に録画させることを確認する (#524)。手放さないと、録画できない mikan が割り振りを抱え込む。
+// TestWorkerReleasesUnrecordableAssignment は、Session が ErrRecorderUnavailable を返したら、担当を手放して
+// しばらく取らず、ほかの mikan に録画させることを確認する (#524)。手放さないと、録画できない mikan が担当を抱え込む。
 func TestWorkerReleasesUnrecordableAssignment(t *testing.T) {
 	t.Parallel()
 
@@ -918,7 +918,7 @@ func TestWorkerReleasesUnrecordableAssignment(t *testing.T) {
 }
 
 // TestWorkerUsesDatabaseClockForLeases は、リースが切れたかを DB の時刻で決めることを確認する (#526)。
-// mikan の時計で決めると、時計の進んだ mikan が、ほかの mikan の録画中の割り振りを、リースが切れたとみなして取る。
+// mikan の時計で決めると、時計の進んだ mikan が、ほかの mikan の録画中の担当を、リースが切れたとみなして取る。
 func TestWorkerUsesDatabaseClockForLeases(t *testing.T) {
 	t.Parallel()
 

@@ -2,10 +2,10 @@ package epgstation
 
 import "time"
 
-// Snapshot は、EPGStation の DB から読み取った、取り込みの対象のデータ。
+// Snapshot は、EPGStation の DB から読み取った、インポートの対象のデータ。
 type Snapshot struct {
 	Rules []*Rule
-	// ManualReserves は手動予約。ルール予約は、取り込んだルールから作り直すので読まない。
+	// ManualReserves は手動予約。ルール予約は、インポートしたルールから作り直すので読まない。
 	ManualReserves []*Reserve
 	Recordings     []*Recording
 	Histories      []*RecordedHistory
@@ -45,7 +45,7 @@ type Period struct {
 	EndAt   time.Time
 }
 
-// Rule は EPGStation のルール。エンコードの設定は取り込まないので読まない。
+// Rule は EPGStation のルール。エンコードの設定はインポートしないので読まない。
 type Rule struct {
 	ID                  int64
 	Enabled             bool

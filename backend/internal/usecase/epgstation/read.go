@@ -32,7 +32,7 @@ const (
 	selectTags          = `SELECT id, name, color FROM recorded_tag ORDER BY id`
 )
 
-// Read は、取り込みの対象のデータを、一つの読み取り専用のトランザクションで読む。
+// Read は、インポートの対象のデータを、一つの読み取り専用のトランザクションで読む。
 func (s *Source) Read(ctx context.Context) (*Snapshot, error) {
 	snapshot := &Snapshot{
 		Rules:          []*Rule{},

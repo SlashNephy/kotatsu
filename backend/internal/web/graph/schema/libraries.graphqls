@@ -132,7 +132,7 @@ type LibraryFile {
   hlsUrl: String!
 }
 
-"ライブラリのファイルの、TS の中から読んだ放送の情報 (設計書 5.8)。録画の取り込み (設計書 6.5) と同じく読む。"
+"ライブラリのファイルの、TS の中から読んだ放送の情報 (設計書 5.8)。録画のインポート (設計書 6.5) と同じく読む。"
 type LibraryBroadcast {
   "SDT[actual] の original_network_id。読めなければ null。"
   networkId: Int
@@ -259,7 +259,7 @@ extend type Mutation {
   """
   saveLibraryWatchPosition(id: ID!, positionMs: Int64!): LibraryFile!
   """
-  ライブラリのファイル id (LibraryFile.id) の音声から字幕を自動生成するジョブを入れる (設計書 5.8)。視聴者は使えない。
+  ライブラリのファイル id (LibraryFile.id) の音声から字幕を自動生成するジョブを入れる (設計書 5.8)。視聴者ロールのユーザーは使えない。
   録画と同じく、前に生成した字幕は、生成し終えたら置き換える。同じファイルのジョブを待っていれば、重ねて入れない。
   id を取得した後にファイルを書き換えていたら CONFLICT にする。書いている途中か、音声を取得するサービスが分からないファイルも CONFLICT にする。
   """

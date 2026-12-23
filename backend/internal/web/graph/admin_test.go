@@ -277,7 +277,7 @@ func TestSystemStatusBeforeChecks(t *testing.T) {
 	assert.Empty(t, got.SystemStatus.Pools)
 }
 
-// TestStoragePoolNames は、保存先プールの名前を、閲覧だけのユーザーも読めることと、
+// TestStoragePoolNames は、保存先プールの名前を、視聴者ロールのユーザーも読めることと、
 // このインスタンスにマウントしたプールと、設定を保存したプールを合わせて返すことを確認する (#463)。
 func TestStoragePoolNames(t *testing.T) {
 	t.Parallel()

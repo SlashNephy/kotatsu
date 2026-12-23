@@ -345,7 +345,7 @@ export const NoThumbnail: Story = {
   },
 };
 
-// 視聴者 (録画を消したり、タグを付けたりできない) から見たとき。
+// 視聴者ロールのユーザー (録画を消したり、タグを付けたりできない) から見たとき。
 export const AsViewer: Story = {
   args: {
     overrides: merge(recordingsWith({ ...ended(), state: 'COMPLETED' }), asViewer('VIEWER')),

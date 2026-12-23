@@ -210,7 +210,7 @@ func (r *Recorder) backfillRun(
 	err = database.ResolveCommit(ctx, r.commitTimeout(), err, func(ctx context.Context) (bool, error) {
 		return r.segmentCommitted(ctx, recording.ID, seg.fileID)
 	})
-	// 確定したかどうかを確認できなければ、録画のファイルかもしれないので消さない (#2968)。
+	// 確定したかどうかを確認できなければ、録画ファイルかもしれないので消さない (#2968)。
 	if _, unknown := errors.AsType[*database.CommitUnknownError](err); err != nil && !unknown {
 		r.removeBackfilled(logger, seg)
 	}

@@ -60,7 +60,7 @@ func newFixtureWithFreeSpace(t *testing.T, dataDir string, freeBytes uint64) *fi
 	sessions := auth.NewSessions(&auth.SessionsOptions{IdleTimeout: 0, AbsoluteTimeout: 0, IsSecure: nil, Clock: clk})
 	tokens := map[string]string{}
 	for _, name := range []string{alice, bob} {
-		// 視聴者も、自分のキャプチャを残せる。
+		// 視聴者ロールのユーザーも、自分のキャプチャを残せる。
 		user, err := auth.NewUsers(clk).Create(t.Context(), pool, &auth.NewUser{
 			Username: name, DisplayName: name, Role: domain.RoleViewer, PasswordHash: nil,
 		})

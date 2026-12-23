@@ -53,8 +53,8 @@ type Guard func(ctx context.Context, tx pgx.Tx) error
 //     ただし、同じ枠にルールに一致する別のイベントの番組が出ていれば、差し替えられたとみなして消す (#518、#1875)。
 //     終了時刻が未定になった番組の予約は、延長などの一時的なことなので残す (#518)。
 //   - 手動の番組予約がある番組は、手動の設定を優先する。一致したルールの関係だけを残す。
-//     番組が EPG から消えた有効な手動の予約の時刻 (マージンを含めない) に収まる番組には、ルール予約を作らない。
-//     手動の予約がその番組を録るからである。はみ出す番組は、録り逃さないよう予約する (#1903)。
+//     番組が EPG から消えた有効な手動予約とリレー予約の時刻 (マージンを含めない) に収まる番組には、ルール予約を作らない。
+//     これらの予約でその番組を録るからである。はみ出す番組は、録り逃さないよう予約する (#1903)。
 //
 // あわせて、ユーザーごとの視聴ルールも同じ番組に照合し、一致した番組に視聴予約を付ける (設計書 4.8)。
 type Engine struct {
@@ -127,12 +127,12 @@ func (e *Engine) Run(ctx context.Context) (*Result, error) {
 		if err != nil {
 			return err
 		}
-		// 番組を照合する形にするのは重いので、録画のルールと視聴ルールを、1 回の走査でまとめて照合する。
+		// 番組を照合する形にするのは重いので、録画ルールと視聴ルールを、1 回の走査でまとめて照合する。
 		matched, watchMatched, matchable, err := e.matchAllPrograms(ctx, tx, now, rules, watchRules)
 		if err != nil {
 			return err
 		}
-		// 前の回を比較する相手を選ぶのにも、apply と同じ残し方を使うので、絞り込む前に作る。
+		// 前のエピソードを比較する相手を選ぶのにも、apply と同じ残し方を使うので、絞り込む前に作る。
 		keep := newKeepPolicy(rules, matched)
 		desired, err := e.narrow(ctx, tx, now, matched, nil, keep, result)
 		if err != nil {
@@ -173,9 +173,9 @@ func (e *Engine) desired(
 	return e.narrow(ctx, tx, now, matched, skipped, keep, result)
 }
 
-// narrow は、ルールに一致した番組を、人が取り消した放送、重複の回避、イベント共有、同じ回のまとめ、前の回を録らない設定で絞り込み、
-// 予約すべき番組にする。skipped を渡せば、重複の回避、同じ回のまとめ、前の回を録らない設定で予約すべき集合から外した番組を、そこに入れる。
-// keep と result は、apply と同じく、どのルールにも一致しなくなったルール予約を残すかを決める。前の回を比較する相手から、
+// narrow は、ルールに一致した番組を、人が予約を無効にした放送、重複の回避、イベント共有、同じエピソードのまとめ、前のエピソードを録らない設定で絞り込み、
+// 予約すべき番組にする。skipped を渡せば、重複の回避、同じエピソードのまとめ、前のエピソードを録らない設定で予約すべき集合から外した番組を、そこに入れる。
+// keep と result は、apply と同じく、どのルールにも一致しなくなったルール予約を残すかを決める。前のエピソードを比較する相手から、
 // この照合で消える予約を除くのに使う。
 func (e *Engine) narrow(
 	ctx context.Context, tx pgx.Tx, now time.Time, matched map[programKey]*desiredProgram, skipped map[programKey]*skippedProgram,
@@ -189,17 +189,17 @@ func (e *Engine) narrow(
 	}
 	pickSharedEvents(matched, func(d *desiredProgram) []byte { return d.row.RelatedItems })
 	// イベント共有で残した側の放送を見る。先に外すと、落とした側の放送が残って、同じ放送を別のサービスで録る。
-	// まとめる前に外すのは、手動で予約した同じ回を、まとめる相手に入れないのと揃えるためである (設計書 4.4)。
+	// まとめる前に外すのは、手動予約とリレー予約の同じエピソードを、まとめる相手に入れないのと揃えるためである (設計書 4.4)。
 	if err := excludeManuallyReservedSlots(ctx, tx, now, matched, keep); err != nil {
 		return nil, err
 	}
 	// イベント共有で落とした側の放送を除いてからまとめる。
-	// まとめた後に前の回を外す。両方に当たる放送は、まとめた理由 (別の放送で録る、録画済み) を優先して出す (#1499)。
+	// まとめた後に前のエピソードを外す。両方に当たる放送は、まとめた理由 (別の放送で録る、録画済み) を優先して出す (#1499)。
 	bundled := map[programKey]*skippedProgram{}
 	if err := bundleSameEpisodes(ctx, tx, now, matched, skipped, bundled); err != nil {
 		return nil, err
 	}
-	// この照合で消えるルール予約は、前の回を比較する相手にしない。消える予約を理由に若い回を外すと、両方の予約が消える (#1724)。
+	// この照合で消えるルール予約は、前のエピソードを比較する相手にしない。消える予約を理由に話数の小さいエピソードを外すと、両方の予約が消える (#1724)。
 	removed, err := removedRuleReservations(ctx, tx, now, matched, keep, result)
 	if err != nil {
 		return nil, err
@@ -520,14 +520,14 @@ func dropDuplicateTitles(
 	}
 }
 
-// CancelledBroadcastTolerance は、人が取り消した予約と同じ放送とみなす、開始の差の最大 (付録 A、#1504)。
+// CancelledBroadcastTolerance は、人が無効にした予約と同じ放送とみなす、開始の差の最大 (付録 A、#1504)。
 // イベント ID が変わる経路 (局の送り直しと、枝番の局のまとめが一時的に外れたとき) では、開始はほとんど動かない。
-// 延長や繰り下げで開始が動いても、イベント ID が同じなら、取り消した予約そのものが番組を追う。
+// 延長や繰り下げで開始が動いても、イベント ID が同じなら、無効にした予約そのものが番組を追う。
 // 一方、本番の番組表では、同じ局で同じ番組名の放送が 15 分未満の間隔で並ぶことがある (多くは穴埋めの番組)。
-// そうした別の回まで録らなくならないよう、短くする。
+// そうした別の放送まで録らなくならないよう、短くする。
 const CancelledBroadcastTolerance = 10 * time.Minute
 
-// cancelledBroadcast は、人が取り消した予約の放送。
+// cancelledBroadcast は、人が無効にした予約の放送。
 type cancelledBroadcast struct {
 	program programKey
 	name    string
@@ -540,9 +540,9 @@ type broadcastChannel struct {
 	channel     string
 }
 
-// excludeCancelledBroadcasts は、人が取り消した (無効にした) 予約と同じ放送の番組を、予約すべき集合から外す (#1504、設計書 4.3)。
+// excludeCancelledBroadcasts は、人が無効にした予約と同じ放送の番組を、予約すべき集合から外す (#1504、設計書 4.3)。
 // 同じ放送とは、物理チャンネルが同じで、番組名が完全に一致し、開始の差が CancelledBroadcastTolerance の内の番組である。
-// 局が同じ番組を別のイベント ID で送り直しても、取り消した回を予約し直さない。取り消した予約の番組そのものは、
+// 局が同じ番組を別のイベント ID で送り直しても、無効にした予約の放送を予約し直さない。無効にした予約の番組そのものは、
 // 無効の予約が残っているので、ここでは外さない。
 func excludeCancelledBroadcasts(ctx context.Context, tx pgx.Tx, now time.Time, matched map[programKey]*desiredProgram) error {
 	rows, err := sqlc.New(tx).ListCancelledBroadcasts(ctx, now)
@@ -608,9 +608,9 @@ type keepPolicy struct {
 	// enabled は、照合した (有効で、条件を読めた) ルール。無効にしたか消したルールは含まない。
 	enabled map[uuid.UUID]*compiledRule
 	// slots は、サービスごとの、有効なルールのどれかに一致した、EPG にある番組の放送の枠 (#1875)。
-	// 絞り込む前の一致で作るので、apply と、前の回を比較する相手を選ぶ removedRuleReservations で同じものを見る。
+	// 絞り込む前の一致で作るので、apply と、前のエピソードを比較する相手を選ぶ removedRuleReservations で同じものを見る。
 	slots map[int64][]broadcastSlot
-	// manuallyReserved は、EPG から消えた番組の有効な手動の予約の時刻に収まるので、予約すべき集合から外した番組 (#1903)。
+	// manuallyReserved は、EPG から消えた番組の有効な手動予約とリレー予約の時刻に収まるので、予約すべき集合から外した番組 (#1903)。
 	// 絞り込みの中で excludeManuallyReservedSlots が入れる。
 	manuallyReserved map[programKey]bool
 }
@@ -622,7 +622,7 @@ type broadcastSlot struct {
 }
 
 // overlaps は、2 つの放送が同じ枠かどうかを返す。重なりが短い方の長さの半分を超えるときだけ、同じ枠とみなす。
-// 前後の回が少し重なっただけで、同じ枠とみなさないためである (#1875)。
+// 前後の放送が少し重なっただけで、同じ枠とみなさないためである (#1875)。
 func (s broadcastSlot) overlaps(other broadcastSlot) bool {
 	start := latest(s.startAt, other.startAt)
 	end := earliest(s.endAt, other.endAt)
@@ -633,7 +633,7 @@ func (s broadcastSlot) overlaps(other broadcastSlot) bool {
 
 // replaced は、EPG から消えた番組の予約 row の枠に、ルールに一致した別の番組が出ているかを返す (#1875)。
 // 局が番組を別のイベント ID で出し直して差し替えると、古いイベントは EPG から消え、同じ枠に新しいイベントが入る。
-// 一時的に消えた回の予約を、前後の回が少し重なっただけで消さないよう、同じ枠かは overlaps で見る。
+// 一時的に消えた番組の予約を、前後の番組が少し重なっただけで消さないよう、同じ枠かは overlaps で見る。
 func (k *keepPolicy) replaced(row *sqlc.ListFutureProgramReservationsRow) bool {
 	return slices.ContainsFunc(k.slots[row.ServiceID], broadcastSlot{startAt: row.StartAt, endAt: row.EndAt}.overlaps)
 }
@@ -727,13 +727,13 @@ func (s broadcastSlot) contains(other broadcastSlot) bool {
 	return !other.startAt.Before(s.startAt) && !other.endAt.After(s.endAt)
 }
 
-// excludeManuallyReservedSlots は、番組が EPG から消えた有効な手動の予約の時刻 (開始から終了) に収まる、
+// excludeManuallyReservedSlots は、番組が EPG から消えた有効な手動予約とリレー予約の時刻 (開始から終了) に収まる、
 // 同じサービスの番組を、予約すべき集合 matched から外し、keep に保存する (#1903)。
-// 局が番組を別のイベント ID で出し直して差し替えると、古いイベントは EPG から消え、同じ枠に新しいイベントが入る。手動の予約は、
+// 局が番組を別のイベント ID で出し直して差し替えると、古いイベントは EPG から消え、同じ枠に新しいイベントが入る。これらの予約は、
 // 手動を優先して消さず (#1875)、番組を見失っても予定の終わりまで録る (設計書 5.1) ので、新しいイベントをルールで予約すると 2 本録る。
-// 新しいイベントが予約の時刻からはみ出すとき (遅れる、延びるなど) は、手動の予約では録り逃すので外さない。2 本録るほうを選ぶ。
-// マージンは、割り当てで隣の録画と重なると削られることがあるので、含めない。無効の手動の予約は録らないので見ない。
-// 録り始めた手動の予約も予定の終わりまで録るので見る (#2717)。
+// 新しいイベントが予約の時刻からはみ出すとき (遅れる、延びるなど) は、これらの予約では録り逃すので外さない。2 本録るほうを選ぶ。
+// マージンは、割り当てで隣の録画と重なると削られることがあるので、含めない。無効の予約は録らないので見ない。
+// 録り始めた予約も予定の終わりまで録るので見る (#2717)。
 func excludeManuallyReservedSlots(
 	ctx context.Context, tx pgx.Tx, now time.Time, matched map[programKey]*desiredProgram, keep *keepPolicy,
 ) error {
@@ -883,14 +883,14 @@ func (e *Engine) reconcile(
 
 		return nil
 	case d == nil:
-		// 手動の予約は残し、ルールとの関係だけを除く。
+		// 手動予約とリレー予約は残し、ルールとの関係だけを除く。
 		return e.link(ctx, q, row.ID, have, map[uuid.UUID]bool{}, result)
 	}
 
 	if err := e.link(ctx, q, row.ID, have, d.ruleIDs(), result); err != nil {
 		return err
 	}
-	// ルール予約のイベントリレーへの追従は、一致したルールに合わせる。手動の予約は手動の設定を優先する。
+	// ルール予約のイベントリレーへの追従は、一致したルールに合わせる。手動予約とリレー予約は、予約の設定を優先する。
 	if !isRule || row.FollowEventRelay == d.followEventRelay() {
 		return nil
 	}
@@ -957,10 +957,10 @@ func keepsUnmatched(
 		return true, nil
 	case row.Enabled && !row.Listed && keep.replaced(row):
 		// 番組が EPG から消え、同じ枠に、ルールに一致する別のイベントの番組が出た。局が番組を出し直して差し替えたので、
-		// 残すと同じ放送を 2 本録る (#1875)。無効の予約は録らず、取り消しの記録 (#1504) にもなるので残す。
+		// 残すと同じ放送を 2 本録る (#1875)。無効の予約は録らず、無効にした記録 (#1504) にもなるので残す。
 		return false, nil
 	case row.Enabled && keep.manuallyReserved[programKey{serviceID: row.ServiceID, eventID: *row.EventID}]:
-		// 番組の全体を、EPG から消えた番組の手動の予約が録る。残すと同じ放送を 2 本録るので消す (#1903)。
+		// 番組の全体を、EPG から消えた番組の手動予約かリレー予約が録る。残すと同じ放送を 2 本録るので消す (#1903)。
 		return false, nil
 	case !row.Enabled && len(have) > 0:
 		// ユーザーが無効にした予約は、ルールがある間は残す。消すと、また一致したときに有効な予約として作り直してしまう (#518)。

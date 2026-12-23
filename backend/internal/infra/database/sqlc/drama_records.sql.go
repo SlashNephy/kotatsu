@@ -326,7 +326,7 @@ type InsertDramaRecordParams struct {
 	Now           time.Time
 }
 
-// 同じユーザー、番組、話、記録先の組は、1 回だけ記録する。既にあれば何もしない。
+// 同じユーザー、番組、エピソード、記録先の組は、1 回だけ記録する。既にあれば何もしない。
 func (q *Queries) InsertDramaRecord(ctx context.Context, arg InsertDramaRecordParams) (int64, error) {
 	result, err := q.db.Exec(ctx, insertDramaRecord,
 		arg.ID,

@@ -18,7 +18,7 @@ func (r *mutationResolver) UpdateSystemSettings(ctx context.Context, input model
 	if err != nil {
 		return nil, err
 	}
-	// neko は、この設定のままサービスを割り振るので、設定していない構成で、録れない割り振りを作らないようにする。
+	// neko は、この設定のままサービスの担当の行を作るので、設定していない構成で、録れない担当の行を作らないようにする。
 	if input.TimeshiftWhileWatching != nil && *input.TimeshiftWhileWatching && !r.store.HasTimeshiftDir() {
 		return nil, NewError(CodeConflict, "timeshift is not configured on this instance; set storage.timeshift_dir")
 	}

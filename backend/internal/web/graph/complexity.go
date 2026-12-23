@@ -63,7 +63,7 @@ func setHeavyFieldComplexity(c *generated.ComplexityRoot) {
 
 		return listComplexity(1, childComplexity, first)
 	}
-	// 重複で見送った番組は、照合と同じ計算を、これから放送する番組の全体に走らせる (#2368)。
+	// 重複でスキップした番組は、照合と同じ計算を、これから放送する番組の全体に走らせる (#2368)。
 	c.Query.SkippedDuplicates = func(childComplexity int) int {
 		return listComplexity(heavyFieldComplexity, childComplexity, unpagedListItems)
 	}

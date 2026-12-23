@@ -18,7 +18,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 )
 
-// errBusy は、録画のファイルをほかのジョブが読んでいるか、つないでいる途中で、名前を確定できないことを表す。
+// errBusy は、録画ファイルをほかのジョブが読んでいるか、つないでいる途中で、名前を確定できないことを表す。
 var errBusy = errors.New("the recording files are in use")
 
 // settleUndoTimeout は、名前を確定できなかったときに、移したファイルを元に戻すまでの時間の上限。
@@ -64,7 +64,7 @@ func (w *SettleWorker) Timeout(*river.Job[SettleArgs]) time.Duration {
 	return finalizeTimeout
 }
 
-// Work は、録画ごとの advisory lock を取ってから、名前を確定させる。ほかのジョブが録画のファイルを読んでいる間と、
+// Work は、録画ごとの advisory lock を取ってから、名前を確定させる。ほかのジョブが録画ファイルを読んでいる間と、
 // つないでいる途中は、後でやり直す。つなぐときは、つないだファイルへの置き換えのジョブが確定させる。
 func (w *SettleWorker) Work(ctx context.Context, job *river.Job[SettleArgs]) error {
 	conn, err := w.conns.Acquire(ctx)
@@ -115,7 +115,7 @@ type settled struct {
 }
 
 // SettleInTx は、トランザクション tx の中で、録画 recordingID のセグメントの名前から kago.PartSuffix を外し、記録のパスを書き換える
-// (設計書 5.2、#2449)。録画のファイルを読むジョブと同じ録画ごとのロックを、トランザクションの終わりまで取る。取れないときと、
+// (設計書 5.2、#2449)。録画ファイルを読むジョブと同じ録画ごとのロックを、トランザクションの終わりまで取る。取れないときと、
 // つなぐ途中で、つないだファイルへの置き換えが終わっていないときは、何も移さずにエラーを返す。置き換えのジョブか、
 // 確定させるジョブ (SettleArgs) が確定させる。名前を確定させるファイルが見つからなければ、ログに残して飛ばす。
 // エラーを返しても、それまでに移したファイルは Settlement に残すので、tx の結果を Conclude に渡す。
@@ -288,7 +288,7 @@ func adoptable(ctx context.Context, q *sqlc.Queries, store *kago.Store, file *sq
 	return true, nil
 }
 
-// SettlePending は、録画のファイル files に、これから名前を確定させるセグメントがあるかどうかを返す (設計書 5.2)。
+// SettlePending は、録画ファイル files に、これから名前を確定させるセグメントがあるかどうかを返す (設計書 5.2)。
 // 確定させると、連番が付いて名前が変わることもあるので、セグメントの名前からほかのファイルの名前を作るジョブは、録画ごとのロックを
 // 取ったあとでこれを確認し、あれば後でやり直す。確定させるジョブが残っていなければ、定期ジョブ (SweepWorker) が投入する。
 // ファイルが見つからないセグメントは、確定させるジョブが飛ばして .part のまま残すので、いつまでも待たないよう、数えない。

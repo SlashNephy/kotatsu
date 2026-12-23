@@ -153,7 +153,7 @@ export function CaptionModelsLink() {
 export type AutoCaptionsControl = {
   status: AutoCaptionsValue;
   settingsLink?: ReactNode;
-  // onGenerate は、生成を頼む。頼めない利用者 (視聴者) では null。
+  // onGenerate は、生成を頼む。頼めない利用者 (視聴者ロール) では null。
   onGenerate: (() => void) | null;
   // requesting は、生成を頼んで返事を待っている間。
   requesting: boolean;
@@ -190,7 +190,7 @@ export function AutoCaptionsMenuItem({ control }: { control: AutoCaptionsControl
 }
 
 // AutoCaptionsHeader は、再生の画面の字幕の履歴の先頭に出す、自動生成の字幕の状態 (#2835)。生成は、見出しの横の三点のメニューから頼む。
-// 視聴者と、待っている間と生成している間は、メニューを出さない。
+// 視聴者ロールのユーザーと、待っている間と生成している間は、メニューを出さない。
 export function AutoCaptionsHeader({ control }: { control: AutoCaptionsControl }) {
   const { t } = useTranslation();
   const { status, settingsLink, onGenerate } = control;

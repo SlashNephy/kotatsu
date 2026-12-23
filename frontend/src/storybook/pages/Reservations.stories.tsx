@@ -7,7 +7,7 @@ import { GraphQLRequestError } from '../../relay/environment';
 import { asViewer, call, merge } from '../conditions';
 import { failing, holdAll, PageStory } from '../PageStory';
 
-// 予約の一覧 (/reservations) の画面 (#2056)。録画予約、視聴予約、重複で見送った番組、見たいリストのタブと、
+// 予約の一覧 (/reservations) の画面 (#2056)。録画予約、視聴予約、重複でスキップした番組、見たいリストのタブと、
 // 予約の行の状態 (放送中、競合、一部のみ、無効)、まとめての操作、行のメニューとダイアログを、Story ごとに並べる。
 const meta = {
   title: 'ページ/予約',
@@ -200,7 +200,7 @@ export const FilteredByMissingRule: Story = { args: { url: '/reservations?rule=R
 // 放送中の予約があるとき。見出しの前にまとめ、録画中のバッジを出す。名前のない時刻予約は「名前なし」と出す。
 export const OnAir: Story = { args: { overrides: withOnAir } };
 
-// 同じ回を録画済みと分かって Kotatsu が無効にした予約で、先に録った局が分からないとき (#1500)。
+// 同じエピソードを録画済みと分かって Kotatsu が無効にした予約で、先に録った局が分からないとき (#1500)。
 export const RecordedEpisodeUnknownService: Story = {
   args: {
     overrides: patchReservations((node) =>
@@ -209,7 +209,7 @@ export const RecordedEpisodeUnknownService: Story = {
   },
 };
 
-// 視聴者から見たとき。選ぶボタン、時刻予約のボタン、行のメニューを出さない。
+// 視聴者ロールのユーザーから見たとき。選ぶボタン、時刻予約のボタン、行のメニューを出さない。
 export const AsViewer: Story = { args: { overrides: asViewer('VIEWER') } };
 
 // まとめて操作する予約を選んでいるとき。録画中の予約は選べない。
@@ -408,10 +408,10 @@ export const WatchReservationError: Story = {
   },
 };
 
-// 重複で見送った番組のタブ。見送った番組がないとき。
+// 重複でスキップした番組のタブ。スキップした番組がないとき。
 export const SkippedEmpty: Story = { args: { url: '/reservations?skipped=true' } };
 
-// withSkipped は、見送った理由ごとの番組を並べる (#469、#1498、#1499)。
+// withSkipped は、スキップした理由ごとの番組を並べる (#469、#1498、#1499)。
 function withSkipped(root: DemoRoot) {
   const programs = upcomingPrograms(root);
   const services = call<Node[]>(root, 'services');
@@ -423,15 +423,15 @@ function withSkipped(root: DemoRoot) {
     { reason: 'DUPLICATE_TITLE', lastRecordedAt: earlier },
     // 同じ番組名を録画済みだが、録画の日が分からない。
     { reason: 'DUPLICATE_TITLE', lastRecordedAt: null },
-    // 同じ回を、ほかの局で録画済み。
+    // 同じエピソードを、ほかの局で録画済み。
     { reason: 'RECORDED_EPISODE', recorded: { service: services[7], name: '', endAt: earlier } },
-    // 同じ回を録画済みだが、録った局が分からない。
+    // 同じエピソードを録画済みだが、録った局が分からない。
     { reason: 'RECORDED_EPISODE', recorded: { service: null, name: '', endAt: earlier } },
-    // 同じ回を、別の放送で録る。
+    // 同じエピソードを、別の放送で録る。
     { reason: 'OTHER_BROADCAST', instead: at(10) },
-    // 同じ回を別の放送で録るが、その放送が分からない。
+    // 同じエピソードを別の放送で録るが、その放送が分からない。
     { reason: 'OTHER_BROADCAST', instead: null },
-    // 追っているシリーズの、前の回。
+    // 追っているシリーズの、前のエピソード。
     { reason: 'EARLIER_EPISODE', laterEpisode: 5 },
   ];
 
@@ -449,12 +449,12 @@ function withSkipped(root: DemoRoot) {
   };
 }
 
-// 重複で見送った番組のタブ。理由ごとの説明を出す。
+// 重複でスキップした番組のタブ。理由ごとの説明を出す。
 export const Skipped: Story = {
   args: { url: '/reservations?skipped=true', overrides: withSkipped },
 };
 
-// 見送った番組を予約できなかったとき。
+// スキップした番組を予約できなかったとき。
 export const SkippedReserveError: Story = {
   args: {
     url: '/reservations?skipped=true',
@@ -559,7 +559,7 @@ export const Wishlist: Story = {
   args: { url: '/reservations?wishlist=true', overrides: wishlistWith(fullWishlist) },
 };
 
-// 見たいリストのタブを、視聴者から見たとき。ルールも予約も作れないと伝え、ボタンを出さない。
+// 見たいリストのタブを、視聴者ロールのユーザーから見たとき。ルールも予約も作れないと伝え、ボタンを出さない。
 export const WishlistAsViewer: Story = {
   args: {
     url: '/reservations?wishlist=true',

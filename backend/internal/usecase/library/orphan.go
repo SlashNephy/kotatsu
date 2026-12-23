@@ -34,7 +34,7 @@ const (
 // ErrNotOrphan は、消そうとしたファイルが、DB にあるか、録画やつなぐ処理で使っているか、書いたばかりであることを表す。
 var ErrNotOrphan = errors.New("the file is in use or recently written")
 
-// OrphanFile は、プールにあるのに DB に記録のないファイルか、持ち主の録画ファイルが DB にない生成物のディレクトリ (設計書 5.6)。
+// OrphanFile は、プールにあるのに DB に記録のないファイルか、持ち主の録画ファイルが DB にない生成ファイルのディレクトリ (設計書 5.6)。
 type OrphanFile struct {
 	PoolID string
 	Entry  *kago.Entry
@@ -66,7 +66,7 @@ func (l *Library) FindOrphans(ctx context.Context, db sqlc.DBTX) ([]*OrphanFile,
 	return result, nil
 }
 
-// OrphanTarget は、消す、DB にないファイルか生成物のディレクトリ。FindOrphans が返したものを渡す。
+// OrphanTarget は、消す、DB にないファイルか生成ファイルのディレクトリ。FindOrphans が返したものを渡す。
 type OrphanTarget struct {
 	PoolID     string
 	Path       string
@@ -81,7 +81,7 @@ type DeleteOrphansResult struct {
 	Skipped int
 }
 
-// DeleteOrphans は、FindOrphans が返したファイルか生成物のディレクトリを、確認し直して消し、1 つずつ監査ログに残す。
+// DeleteOrphans は、FindOrphans が返したファイルか生成ファイルのディレクトリを、確認し直して消し、1 つずつ監査ログに残す。
 func (l *Library) DeleteOrphans(ctx context.Context, db Database, actor *audit.Actor, targets []*OrphanTarget) (*DeleteOrphansResult, error) {
 	result := &DeleteOrphansResult{Deleted: 0, Skipped: 0}
 	used, err := l.usedFiles(ctx, db)
@@ -147,7 +147,7 @@ func (l *Library) deleteOrphan(ctx context.Context, db Database, actor *audit.Ac
 }
 
 // usedFiles は、DB にある録画ファイルと、つなぐ処理が使っているファイルのパスと ID。
-// ID は、生成物のディレクトリの持ち主を確認するのに使う。
+// ID は、生成ファイルのディレクトリの持ち主を確認するのに使う。
 type usedFiles struct {
 	locations map[kago.Location]struct{}
 	// folded は、パスを foldPath で揃えた場所から、DB の場所を検索する。走査した名前が DB と一致しないときに、同じファイルの候補を探すのに使う。
@@ -259,7 +259,7 @@ func (l *Library) usedFiles(ctx context.Context, db sqlc.DBTX) (*usedFiles, erro
 }
 
 // orphan は、プール poolID の entry が、DB にも、つなぐ処理にもなく、書くか名前を変えてから orphanGrace が過ぎたかを返す。
-// 録画のファイル名を付け直すときは、ファイルを移してから記録を書き換えるので、移したばかりのファイルは DB にないことがある。
+// 録画ファイルの名前を付け直すときは、ファイルを移してから記録を書き換えるので、移したばかりのファイルは DB にないことがある。
 func (u *usedFiles) orphan(checker *kago.Checker, poolID string, entry *kago.Entry, now time.Time) bool {
 	if now.Sub(entry.ChangedAt) < orphanGrace {
 		return false

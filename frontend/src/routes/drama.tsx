@@ -18,7 +18,7 @@ export const Route = createFileRoute('/drama')({
 
 const weekdays = [1, 2, 3, 4, 5, 6, 0] as const;
 
-// DramaPage は、ドラマの視聴管理の画面 (設計書 3.9、10.3、#1652)。見ている作品を、作品ごとに、次の話と次の放送と、
+// DramaPage は、ドラマの視聴管理の画面 (設計書 3.9、10.3、#1652)。見ている作品を、作品ごとに、次に見るエピソードと次の放送と、
 // まだ見ていない録画と並べる。
 function DramaPage() {
   const { t } = useTranslation();
