@@ -27,7 +27,7 @@ function Harness({
       <div data-testid="video" />
       <div data-testid="controls" data-visible={visible} {...{ [controlsAttribute]: '' }}>
         <button type="button">play</button>
-        <button type="button" aria-expanded={menuOpened}>
+        <button type="button" aria-haspopup="menu" aria-expanded={menuOpened}>
           settings
         </button>
         {menuOpened && <div role="menu" />}
@@ -204,6 +204,10 @@ describe('useControlsVisibility', () => {
     advance(controlsHideDelayMs + 100);
     expect(visible()).toBe(false);
 
+    // 修飾キーだけでは、何も操作していないので出さない。
+    fireEvent.keyDown(play, { key: 'Shift' });
+    expect(visible()).toBe(false);
+
     fireEvent.keyDown(play, { key: 'Enter' });
     expect(visible()).toBe(true);
     advance(controlsHideDelayMs + 100);
@@ -218,6 +222,17 @@ describe('useControlsVisibility', () => {
     act(() => screen.getByRole('button', { name: 'play' }).focus());
     advance(controlsHideDelayMs * 2);
     expect(visible()).toBe(true);
+  });
+
+  test('キーボードのフォーカスを操作バーの外へ移したら、待ってから隠す', () => {
+    render(<Harness playing overlay={<button type="button">outside</button>} />);
+    act(() => screen.getByRole('button', { name: 'play' }).focus());
+    advance(controlsHideDelayMs * 2);
+    act(() => screen.getByRole('button', { name: 'outside' }).focus());
+    expect(visible()).toBe(true);
+    advance(controlsHideDelayMs + 100);
+
+    expect(visible()).toBe(false);
   });
 
   test('フォーカスのある部品が画面から消えたら、待ってから隠す', () => {

@@ -13,6 +13,9 @@ import { controlsHideDelayMs, shouldHoldControls } from './controlsVisibility';
 // controlsAttribute は、操作バーの要素に付けるマーク。タップが操作バーの中かどうかを見分けるのに使う。
 export const controlsAttribute = 'data-player-controls';
 
+// modifierKeys は、ほかのキーと組み合わせて使い、それだけでは何も操作しないキー。
+const modifierKeys = new Set(['Shift', 'Control', 'Alt', 'Meta']);
+
 // controlsOf は、target を含む操作バーの要素を返す。操作バーの外なら null。
 // 別のウィンドウ (Document Picture-in-Picture) に移した後に React が作った要素は、そのウィンドウの Element なので、
 // instanceof Element では見分けられない。
@@ -67,6 +70,8 @@ export function useControlsVisibility({ playing }: { playing: boolean }): Contro
   const hoveredControls = useRef<Element | null>(null);
   // pressingControls は、操作バーの中を押したままか。
   const pressingControls = useRef(false);
+  // stopWaiting は、押したものを離すのを待つのをやめる関数。待っていなければ null。
+  const stopWaiting = useRef<(() => void) | null>(null);
   // keyboardFocus は、キーボードで操作バーへフォーカスを移し、その後でマウスやタッチを使っていないこと。
   const keyboardFocus = useRef(false);
   // pointerLeftRef は、pointerLeft を、隠す時間の判定から読むためのコピー。
@@ -112,10 +117,8 @@ export function useControlsVisibility({ playing }: { playing: boolean }): Contro
     return () => clearTimeout(timer);
   }, [generation, forceVisible]);
 
-  // releaseControls は、押すのをやめたことにする。同じ関数を何度登録しても 1 つになるよう、最初に描いたときに 1 度だけ作る。
-  const [releaseControls] = useState(() => () => {
-    pressingControls.current = false;
-  });
+  // 押している間に画面を離れたら、離すのを待つのをやめる。
+  useEffect(() => () => stopWaiting.current?.(), []);
 
   const visible = forceVisible || (!timedOut && !pointerLeft);
   const activate = () => {
@@ -141,9 +144,21 @@ export function useControlsVisibility({ playing }: { playing: boolean }): Contro
         pressingControls.current = controlsOf(event.target) !== null;
         // 操作バーの外で離しても、押していないことにする。プレイヤーを別のウィンドウに移している間は、
         // 離したことがそのウィンドウにだけ届くので、押した要素のあるウィンドウで待つ。
+        stopWaiting.current?.();
         const view = event.currentTarget.ownerDocument.defaultView;
-        view?.addEventListener('pointerup', releaseControls, { once: true });
-        view?.addEventListener('pointercancel', releaseControls, { once: true });
+        if (pressingControls.current && view !== null) {
+          const release = () => {
+            pressingControls.current = false;
+            stopWaiting.current?.();
+          };
+          view.addEventListener('pointerup', release);
+          view.addEventListener('pointercancel', release);
+          stopWaiting.current = () => {
+            view.removeEventListener('pointerup', release);
+            view.removeEventListener('pointercancel', release);
+            stopWaiting.current = null;
+          };
+        }
         keyboardFocus.current = false;
         if (event.pointerType === 'mouse') {
           activate();
@@ -196,7 +211,7 @@ export function useControlsVisibility({ playing }: { playing: boolean }): Contro
       // マウスを動かして隠した後も、操作バーのボタンにはフォーカスが残る。そのままキーで操作したら、操作している先が
       // 見えるように出す。マウスで押したボタンにフォーカスが残っているだけのこともあるので、出し続けはしない。
       onKeyDownCapture: (event) => {
-        if (controlsOf(event.target) !== null) {
+        if (!modifierKeys.has(event.key) && controlsOf(event.target) !== null) {
           container.current = event.currentTarget;
           activate();
         }

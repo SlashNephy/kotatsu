@@ -102,6 +102,8 @@ test('ライブ視聴を始めると、偽のチューナーサーバーの映�
   const bar = player.locator('[data-player-controls][data-visible]');
   await player.hover({ position: { x: 200, y: 60 } });
   const captions = bar.getByRole('button', { name: '字幕', exact: true });
+  // 後のテストに字幕の表示を持ち越さないよう、2 回押して元に戻す。
+  await captions.click();
   await captions.click();
   await page.keyboard.press('Shift');
   await expect(captions).toBeFocused();
