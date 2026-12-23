@@ -41,6 +41,7 @@ import { Route as LiveIndexRouteImport } from './routes/live/index'
 import { Route as LiveMultiRouteImport } from './routes/live/multi'
 import { Route as LoginIndexRouteImport } from './routes/login/index'
 import { Route as LoginEnrollRouteImport } from './routes/login/enroll'
+import { Route as LoginReturnRouteImport } from './routes/login/return'
 import { Route as LoginSecondFactorRouteImport } from './routes/login/second-factor'
 import { Route as OfflineIndexRouteImport } from './routes/offline/index'
 import { Route as PlayLibraryRouteImport } from './routes/play/library'
@@ -226,6 +227,11 @@ const LoginEnrollRoute = LoginEnrollRouteImport.update({
   path: '/login/enroll',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LoginReturnRoute = LoginReturnRouteImport.update({
+  id: '/login/return',
+  path: '/login/return',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LoginSecondFactorRoute = LoginSecondFactorRouteImport.update({
   id: '/login/second-factor',
   path: '/login/second-factor',
@@ -378,6 +384,7 @@ export interface FileRoutesByFullPath {
   '/admin/users': typeof AdminUsersRoute
   '/live/multi': typeof LiveMultiRoute
   '/login/enroll': typeof LoginEnrollRoute
+  '/login/return': typeof LoginReturnRoute
   '/login/second-factor': typeof LoginSecondFactorRoute
   '/play/library': typeof PlayLibraryRoute
   '/recordings/$recordingId': typeof RecordingsRecordingIdRoute
@@ -436,6 +443,7 @@ export interface FileRoutesByTo {
   '/admin/users': typeof AdminUsersRoute
   '/live/multi': typeof LiveMultiRoute
   '/login/enroll': typeof LoginEnrollRoute
+  '/login/return': typeof LoginReturnRoute
   '/login/second-factor': typeof LoginSecondFactorRoute
   '/play/library': typeof PlayLibraryRoute
   '/recordings/$recordingId': typeof RecordingsRecordingIdRoute
@@ -495,6 +503,7 @@ export interface FileRoutesById {
   '/admin/users': typeof AdminUsersRoute
   '/live/multi': typeof LiveMultiRoute
   '/login/enroll': typeof LoginEnrollRoute
+  '/login/return': typeof LoginReturnRoute
   '/login/second-factor': typeof LoginSecondFactorRoute
   '/play/library': typeof PlayLibraryRoute
   '/recordings/$recordingId': typeof RecordingsRecordingIdRoute
@@ -555,6 +564,7 @@ export interface FileRouteTypes {
     | '/admin/users'
     | '/live/multi'
     | '/login/enroll'
+    | '/login/return'
     | '/login/second-factor'
     | '/play/library'
     | '/recordings/$recordingId'
@@ -613,6 +623,7 @@ export interface FileRouteTypes {
     | '/admin/users'
     | '/live/multi'
     | '/login/enroll'
+    | '/login/return'
     | '/login/second-factor'
     | '/play/library'
     | '/recordings/$recordingId'
@@ -671,6 +682,7 @@ export interface FileRouteTypes {
     | '/admin/users'
     | '/live/multi'
     | '/login/enroll'
+    | '/login/return'
     | '/login/second-factor'
     | '/play/library'
     | '/recordings/$recordingId'
@@ -730,6 +742,7 @@ export interface RootRouteChildren {
   AdminUsersRoute: typeof AdminUsersRoute
   LiveMultiRoute: typeof LiveMultiRoute
   LoginEnrollRoute: typeof LoginEnrollRoute
+  LoginReturnRoute: typeof LoginReturnRoute
   LoginSecondFactorRoute: typeof LoginSecondFactorRoute
   PlayLibraryRoute: typeof PlayLibraryRoute
   RecordingsRecordingIdRoute: typeof RecordingsRecordingIdRoute
@@ -986,6 +999,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginEnrollRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/login/return': {
+      id: '/login/return'
+      path: '/login/return'
+      fullPath: '/login/return'
+      preLoaderRoute: typeof LoginReturnRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/login/second-factor': {
       id: '/login/second-factor'
       path: '/login/second-factor'
@@ -1186,6 +1206,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminUsersRoute: AdminUsersRoute,
   LiveMultiRoute: LiveMultiRoute,
   LoginEnrollRoute: LoginEnrollRoute,
+  LoginReturnRoute: LoginReturnRoute,
   LoginSecondFactorRoute: LoginSecondFactorRoute,
   PlayLibraryRoute: PlayLibraryRoute,
   RecordingsRecordingIdRoute: RecordingsRecordingIdRoute,

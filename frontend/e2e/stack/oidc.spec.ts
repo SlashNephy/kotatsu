@@ -181,6 +181,32 @@ test('ログインのボタンから、IdP を通ってログインする', asyn
   await page.getByRole('button', { name: 'E2E の IdPでログイン' }).click();
   await page.waitForURL((url) => url.pathname === '/');
   await expect(page.getByRole('button', { name: 'ブラウザの OIDC ユーザー' })).toBeVisible();
+  // ログインした後の画面は、映像を複数のスレッドでデコードできる (設計書 10.4)。
+  expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
+});
+
+test('別のサイトがポップアップで開いた認可の画面は、OIDC でログインしても、開いた側とのつながりを残す', async ({
+  page,
+}) => {
+  await nextIdentity({
+    subject: 'e2e-oidc-browser',
+    username: 'e2e-oidc-browser',
+    name: 'ブラウザの OIDC ユーザー',
+    groups: ['kotatsu-members'],
+  });
+  // MCP のクライアントのサイトの代わりに、何もない画面から開く。
+  await page.route('http://client.localhost/', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<title>client</title>' }),
+  );
+  await page.goto('http://client.localhost/');
+  const [popup] = await Promise.all([
+    page.waitForEvent('popup'),
+    page.evaluate((url) => void window.open(url), `${baseURL}/authorize?client_id=e2e`),
+  ]);
+  // ログインしていないので、ログインの画面へ移る。
+  await popup.getByRole('button', { name: 'E2E の IdPでログイン' }).click();
+  await popup.waitForURL((url) => url.pathname === '/authorize');
+  expect(await popup.evaluate(() => window.opener !== null)).toBe(true);
 });
 
 test('ログインの始まりで、PKCE と state と nonce を付けて IdP へ送り、途中の控えを Cookie に入れる', async () => {
@@ -196,7 +222,7 @@ test('ログインの始まりで、PKCE と state と nonce を付けて IdP �
   expect(client.cookies.has('kotatsu_oidc')).toBe(true);
 });
 
-test('IdP から戻ると、セッションの Cookie を付けて / へ戻し、途中の控えを消す', async () => {
+test('IdP から戻ると、セッションの Cookie を付けて /login/return へ戻し、途中の控えを消す', async () => {
   const client = new Client();
   const location = await login(client, {
     subject: 'e2e-oidc-member',
@@ -204,7 +230,7 @@ test('IdP から戻ると、セッションの Cookie を付けて / へ戻し�
     name: 'OIDC のメンバー',
     groups: ['kotatsu-members'],
   });
-  expect(location).toBe('/');
+  expect(location).toBe('/login/return');
   expect(client.cookies.has('kotatsu_session')).toBe(true);
   expect(client.cookies.has('kotatsu_oidc')).toBe(false);
   const { viewer } = await client.graphql<{ viewer: { username: string; role: string } }>(
@@ -251,7 +277,7 @@ test('自動で作るユーザーには、当たったグループのうち強�
       name: 'OIDC の管理者',
       groups: ['kotatsu-viewers', 'kotatsu-admins', 'kotatsu-members'],
     }),
-  ).toBe('/');
+  ).toBe('/login/return');
   const { viewer } = await client.graphql<{ viewer: { role: string } }>('RootViewerQuery');
   expect(viewer.role).toBe('ADMIN');
 });
@@ -301,7 +327,7 @@ test('無効にしたユーザーは、IdP で通っても拒否する', async (
     groups: ['kotatsu-members'],
   };
   const user = new Client();
-  expect(await login(user, target)).toBe('/');
+  expect(await login(user, target)).toBe('/login/return');
   const { viewer } = await user.graphql<{ viewer: { id: string } }>('RootViewerQuery');
 
   // 自動で作った管理者で、ログインした直後 (直近 10 分以内の認証) に無効にする。
@@ -394,7 +420,7 @@ test('設定の画面からの紐付けは、ほかのユーザーと紐付い�
       name: 'ローカルの IdP',
       groups: [],
     }),
-  ).toBe('/');
+  ).toBe('/login/return');
   const { viewer } = await viaIdP.graphql<{ viewer: { username: string } }>('RootViewerQuery');
   expect(viewer.username).toBe('e2e-local');
 });

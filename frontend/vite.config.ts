@@ -251,6 +251,16 @@ function mpeg2toh264Sources(): Plugin {
   };
 }
 
+// workerDirectory は、worker のスクリプトを置くディレクトリ。画面が COEP を返すようになる前は assets/ の直下に置いていた。
+// そのころにブラウザが 1 年の間キャッシュしたスクリプトには COEP がなく、同じ URL のまま使うと、ブラウザが worker を起動しない (設計書 10.4)。
+const workerDirectory = 'assets/workers';
+
+// isolationHeaders は、画面を crossOriginIsolated にするヘッダー (設計書 10.4)。tenban が返すものと合わせ、開発サーバーと vp preview でも返す。
+const isolationHeaders = {
+  'Cross-Origin-Embedder-Policy': 'require-corp',
+  'Cross-Origin-Opener-Policy': 'same-origin',
+};
+
 export default defineConfig(({ mode }) => ({
   plugins: lazyPlugins(() => [
     // Relay のコンパイラが routes/ に生成する __generated__ は、ルートではない。
@@ -309,6 +319,13 @@ export default defineConfig(({ mode }) => ({
       },
     }),
   ]),
+  worker: {
+    rollupOptions: {
+      output: {
+        entryFileNames: `${workerDirectory}/[name]-[hash].js`,
+      },
+    },
+  },
   html: {
     // tenban が index.html を配信するたびに、リクエストごとの nonce に置き換える (設計書 10.4)。
     cspNonce: '__KOTATSU_CSP_NONCE__',
@@ -318,9 +335,18 @@ export default defineConfig(({ mode }) => ({
     emptyOutDir: true,
     // CSP の font-src は 'self' だけなので、小さいフォントも data: URL にせず、ファイルのまま配信する。
     assetsInlineLimit: (file) => (/\.(woff2?|ttf|otf)$/.test(file) ? false : undefined),
+    rollupOptions: {
+      output: {
+        // vendor/mpeg2toh264 の worker はビルド済みなので、Vite は worker ではなくファイルとして扱う。
+        assetFileNames: ({ names }) =>
+          `${names.some((name) => /^worker-.*\.js$/.test(name)) ? workerDirectory : 'assets'}/[name]-[hash][extname]`,
+      },
+    },
   },
+  preview: { headers: isolationHeaders },
   server: {
     https: devServerHttps,
+    headers: isolationHeaders,
     // デモは、画面のクエリの本文を、Go のバイナリに埋め込む対応表から読む (src/demo/documents.ts)。frontend/ の外にあるので、許可しておく。
     fs: { allow: ['.', '../backend/internal/web/graph/persisted'] },
     // 開発中は、API を手元の tenban にプロキシする。compose.yaml と同じく、KOTATSU_DEV_PORT でポートを変えられる。
