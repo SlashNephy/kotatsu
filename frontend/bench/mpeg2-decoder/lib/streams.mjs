@@ -3,12 +3,13 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { demux } from '../../wasm-decode/page/ts.js';
+import manifest from '../streams.json' with { type: 'json' };
 
 const bench = resolve(import.meta.dirname, '..');
 const testdata = resolve(bench, '..', '..', 'vendor', 'mpeg2-decoder', 'testdata');
 
 export const work = join(bench, '.work');
-export const manifest = JSON.parse(readFileSync(join(bench, 'streams.json'), 'utf8'));
+export { manifest };
 // referencePath は、ISO の参照デコーダの実行ファイル。
 export const referencePath = join(work, 'mpeg2decode.bin');
 export const streamPath = (stream) => join(work, 'streams', `${stream.name}.m2v`);

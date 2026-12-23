@@ -1,15 +1,9 @@
 // 適合性の試験の実行と判定。
-import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-
+import known from '../known.json' with { type: 'json' };
 import { maxDifference, minPsnr } from '../limits.mjs';
 import { formatPsnr } from './compare.mjs';
 import { runJobs } from './pool.mjs';
 import { allStreams } from './streams.mjs';
-
-const known = JSON.parse(
-  readFileSync(join(resolve(import.meta.dirname, '..'), 'known.json'), 'utf8'),
-);
 
 // knownFailure は、known.json にある、name のデコーダが stream で合格しない理由と、そのとき許す線。
 const knownFailure = (name, stream) =>
