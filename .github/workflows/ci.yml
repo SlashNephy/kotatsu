@@ -121,7 +121,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       # mise install は、そのディレクトリの config root のツールだけを入れる。backend/ のツール (golangci-lint、sqlc、atlas) も入れるよう、backend/ で動かす。
-      - uses: jdx/mise-action@v5.6.1
+      - uses: jdx/mise-action@v5.6.2
         with:
           working_directory: backend
       - uses: $/.github/actions/go-cache
@@ -253,7 +253,7 @@ jobs:
         with:
           persist-credentials: false
       # テストには Go だけを使う。golangci-lint、sqlc、atlas は入れない。
-      - uses: jdx/mise-action@v5.6.1
+      - uses: jdx/mise-action@v5.6.2
         with:
           working_directory: backend
           install_args: go
@@ -273,7 +273,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.6.1
+      - uses: jdx/mise-action@v5.6.2
         with:
           working_directory: backend
       - uses: $/.github/actions/go-cache
@@ -300,7 +300,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@v5.6.1
+      - uses: jdx/mise-action@v5.6.2
       - run: mise run deploy:manifests
       - run: mise run deploy:test
       - run: git diff --exit-code deploy/
@@ -321,7 +321,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@v5.6.1
+      - uses: jdx/mise-action@v5.6.2
         with:
           working_directory: frontend
       - run: mise run //frontend:mpeg2toh264
@@ -341,7 +341,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@v5.6.1
+      - uses: jdx/mise-action@v5.6.2
         with:
           working_directory: frontend
       - run: mise run //frontend:mpeg2-decoder:check
@@ -371,7 +371,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.6.1
+      - uses: jdx/mise-action@v5.6.2
         with:
           working_directory: backend
       - uses: $/.github/actions/go-cache
@@ -392,7 +392,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.6.1
+      - uses: jdx/mise-action@v5.6.2
       - uses: $/.github/actions/pnpm-cache
       - run: mise run //frontend:check
       # Vitest はカバレッジを計測して流す。合計はジョブの要約に、HTML の報告は成果物に残す。
@@ -442,7 +442,7 @@ jobs:
       KOTATSU_DATABASE_URL: postgres://postgres:postgres@localhost:5432/kotatsu?sslmode=disable
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.6.1
+      - uses: jdx/mise-action@v5.6.2
       - uses: $/.github/actions/pnpm-cache
       - uses: $/.github/actions/go-cache
         with:
@@ -483,7 +483,7 @@ jobs:
       KOTATSU_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.6.1
+      - uses: jdx/mise-action@v5.6.2
       - uses: $/.github/actions/go-cache
         with:
           name: ${{ github.job }}
@@ -502,7 +502,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@v5.6.1
+      - uses: jdx/mise-action@v5.6.2
       - run: mise run release:snapshot
       # 埋め込んだ画面の中で、返せることを確認するファイル (字幕のフォントと、ブラウザ内での変換の WebAssembly) のパス。
       - name: List the embedded files to check
@@ -551,7 +551,7 @@ jobs:
         with:
           persist-credentials: false
       # モックのチューナーサーバーを立てるのに、Go だけを使う。
-      - uses: jdx/mise-action@v5.6.1
+      - uses: jdx/mise-action@v5.6.2
         with:
           install_args: go
       - uses: actions/download-artifact@v8.0.2
@@ -669,7 +669,7 @@ jobs:
           persist-credentials: false
       # Go は、ビルドを見て解析する。go.mod より古い Go で autobuild がバージョンを落としに行かないよう、mise で同じバージョンを入れる。
       - if: matrix.language == 'go'
-        uses: jdx/mise-action@v5.6.1
+        uses: jdx/mise-action@v5.6.2
         with:
           working_directory: backend
           install_args: go
@@ -694,7 +694,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@v5.6.1
+      - uses: jdx/mise-action@v5.6.2
         with:
           working_directory: backend
           install_args: go
@@ -714,7 +714,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@v5.6.1
+      - uses: jdx/mise-action@v5.6.2
         with:
           install_args: node pnpm
       - run: pnpm audit --audit-level high
@@ -733,7 +733,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@v5.6.1
+      - uses: jdx/mise-action@v5.6.2
         with:
           install_args: aqua:stackrox/kube-linter
       - run: kube-linter lint deploy/kubernetes/all.yaml deploy/kubernetes/split.yaml
@@ -753,7 +753,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@v5.6.1
+      - uses: jdx/mise-action@v5.6.2
       - uses: $/.github/actions/pnpm-cache
       # 日本語のフォント。撮るたびに同じ PNG になるよう、ランナーに入れたものに揃える。
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-noto-cjk
@@ -901,7 +901,7 @@ jobs:
           # PR では、main とのマージコミットを取り出すので、1 つ前の親 (main) との差分が PR の変更になる。
           fetch-depth: 2
           persist-credentials: false
-      - uses: jdx/mise-action@v5.6.1
+      - uses: jdx/mise-action@v5.6.2
         with:
           working_directory: backend
           install_args: go github:go-gremlins/gremlins
@@ -934,7 +934,7 @@ jobs:
         with:
           persist-credentials: false
       # テストには Go だけを使う。golangci-lint、sqlc、atlas は入れない。
-      - uses: jdx/mise-action@v5.6.1
+      - uses: jdx/mise-action@v5.6.2
         with:
           working_directory: backend
           install_args: go
