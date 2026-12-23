@@ -188,7 +188,7 @@ fn macroblocks(
         let Some(increment) = address_increment(context.tables, &mut r)? else {
             return Ok(());
         };
-        if r.bit_pos() > end || column + increment >= context.columns {
+        if r.bit_pos() >= end || column + increment >= context.columns {
             return Err(Broken);
         }
         if increment > 1 {
@@ -729,6 +729,19 @@ mod tests {
             let touched = corners.iter().filter(|corner| **corner != UNTOUCHED);
             assert_eq!(touched.count(), blank, "ending at bit {end}");
         }
+    }
+
+    /// Skipped macroblocks lie between two that are coded (6.3.17). Without the
+    /// second, the bits that skip them are none.
+    #[test]
+    fn a_slice_that_ends_after_an_address_skips_nothing() {
+        // The second is skipped, and the third is not there.
+        let text = format!("1 001 {ZERO} {ZERO} 011");
+        let picture = picture(PictureType::P);
+        let decoded = decode(&picture, Some(&slope()), &text, Some(bytes(&text).1));
+        assert!(decoded.result.is_err());
+        assert_eq!(decoded.line, [Doubtful, Missing, Missing, Missing]);
+        assert_eq!(decoded.corners()[1], UNTOUCHED);
     }
 
     /// Where a loss is marked, what is in front of it is right.
