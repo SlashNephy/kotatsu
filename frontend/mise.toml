@@ -61,6 +61,29 @@ run = "./bench/wasm-decode/make-media.sh"
 [tasks."wasm-decode:serve"]
 run = "node ./bench/wasm-decode/serve.mjs"
 
+# ブラウザ内でデコードする経路の MPEG-2 のデコーダの検査とベンチマーク (bench/mpeg2-decoder/README.md)。
+# 速さ、精度、パケットが欠けたときの画質、大きさを計測し、目標と比較する。
+[tasks.mpeg2-bench]
+run = "node ./bench/mpeg2-decoder/bench.mjs"
+
+# ISO の適合性の試験のストリームと参照デコーダを取得する。
+[tasks."mpeg2-bench:fetch"]
+run = "node ./bench/mpeg2-decoder/fetch.mjs"
+
+# 計測に使う合成の 1080i を作る。FFmpeg を使うので、MISE_ENV=wasm-decode-bench を付けて実行する。
+[tasks."mpeg2-bench:media"]
+run = "./bench/mpeg2-decoder/make-media.sh"
+
+[tasks."mpeg2-bench:conformance"]
+run = "node ./bench/mpeg2-decoder/conformance.mjs"
+
+[tasks."mpeg2-bench:robustness"]
+run = "node ./bench/mpeg2-decoder/robustness.mjs"
+
+# 整数のオーバーフローを検出するデコーダを .work/checked に組む。MISE_ENV=mpeg2toh264 を付けて実行する。
+[tasks."mpeg2-bench:checked"]
+run = "./scripts/build-mpeg2-decoder.sh bench/mpeg2-decoder/.work/checked --config profile.release.overflow-checks=true --config profile.release.debug-assertions=true"
+
 # GraphQL のクエリから、Relay の型とアーティファクト (__generated__) を生成する。
 # watchman があれば使おうとするが、使わなくても足りるので切る。
 # relay-compiler は、生成したファイルを git add もする。CI の git diff が食い違いを見逃すので、relay.config.json の noSourceControl で切る (#2862)。

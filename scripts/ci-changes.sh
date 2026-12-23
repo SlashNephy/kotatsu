@@ -99,7 +99,7 @@ else
 
     # ブラウザ内でデコードする経路の MPEG-2 のデコーダのテストとビルド。
     case "$file" in
-      frontend/vendor/mpeg2-decoder/* | frontend/public/mpeg2-decoder/* | frontend/scripts/build-mpeg2-decoder.sh | frontend/mise.toml | frontend/mise.mpeg2toh264.toml | mise.mpeg2toh264.lock) mpeg2_decoder=true ;;
+      frontend/vendor/mpeg2-decoder/* | frontend/public/mpeg2-decoder/* | frontend/bench/mpeg2-decoder/* | frontend/bench/wasm-decode/page/ts.js | frontend/scripts/build-mpeg2-decoder.sh | frontend/mise.toml | frontend/mise.mpeg2toh264.toml | mise.mpeg2toh264.lock) mpeg2_decoder=true ;;
     esac
 
     # ブラウザ内でデコードする経路の WASM の FFmpeg のビルド。

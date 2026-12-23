@@ -8,7 +8,20 @@
 # 置くもの:
 #   frontend/vendor/mpeg2-decoder/dist/decoder.js、decoder.d.ts  wasm-bindgen が作る、WASM を読み込む JS とその型
 #   frontend/public/mpeg2-decoder/decoder.wasm            デコーダの WebAssembly。明示的な URL で配信する
+#
+# 引数に出力先を渡すと、リポジトリに置いたものは変えず、decoder.js と decoder.wasm をそこに出力する (bench/mpeg2-decoder で比較するため)。
+# 出力先の後の引数は、cargo build に渡す。
+#   build-mpeg2-decoder.sh [出力先 [cargo build の引数...]]
 set -euo pipefail
+
+out=""
+if (($# > 0)); then
+  case "$1" in
+    /*) out="$1" ;;
+    *) out="$PWD/$1" ;;
+  esac
+  shift
+fi
 
 frontend="$(cd "$(dirname "$0")/.." && pwd)"
 crate="$frontend/vendor/mpeg2-decoder"
@@ -33,12 +46,19 @@ cargo_home="${CARGO_HOME:-$HOME/.cargo}"
 unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
 (
   cd "$crate"
-  cargo build --locked --release --lib --target wasm32-unknown-unknown --target-dir "$work/target" \
+  cargo build --locked --release --lib --target wasm32-unknown-unknown --target-dir "$work/target" "$@" \
     --config "target.wasm32-unknown-unknown.rustflags=[\"--remap-path-prefix=$crate=/mpeg2-decoder\", \"--remap-path-prefix=$cargo_home=/cargo\"]"
 )
 # WASM は明示的な URL で読み込むので、JS の隣にあるものとして読み込む既定の処理は出させない。
 wasm-bindgen --target web --omit-default-module-path --out-name decoder --out-dir "$work/out" \
   "$work/target/wasm32-unknown-unknown/release/kotatsu_mpeg2_decoder.wasm"
+
+if [[ -n "$out" ]]; then
+  mkdir -p "$out"
+  cp "$work/out/decoder.js" "$out/decoder.js"
+  cp "$work/out/decoder_bg.wasm" "$out/decoder.wasm"
+  exit
+fi
 
 mkdir -p "$crate/dist" "$public"
 cp "$work/out/decoder.js" "$work/out/decoder.d.ts" "$crate/dist/"

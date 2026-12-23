@@ -1,0 +1,258 @@
+{
+  "base": "https://standards.iso.org/ittf/PubliclyAvailableStandards/ISO_IEC_13818-4_2004_Conformance_Testing/Video/",
+  "reference": {
+    "path": "verifier/mpeg2decode_960109.tar.gz",
+    "sha256": "9f1c7894ed5abc3e7c8dc2b3adbe18dea9cbb6b851d6003087665665239457c1"
+  },
+  "streams": [
+    {
+      "name": "att_mismatch",
+      "path": "bitstreams/main-profile/att/att_mismatch/att.bits.gz",
+      "sha256": "f8de5936751e6e5ef3185711842272daa21b78429aa6c59c98205c9fbdc4b433"
+    },
+    {
+      "name": "mcp10ccett",
+      "path": "bitstreams/main-profile/ccett/mcp10ccett/mcp10ccett.bits.gz",
+      "sha256": "cdc51c00b19034fc79f5a986c593ead4d3eaf96fc9c381da098c2761dedadf48"
+    },
+    {
+      "name": "chroma_dct_type-1",
+      "path": "bitstreams/main-profile/chromatic/chroma_dct_type-1/test.mpg.gz",
+      "sha256": "5b4a7163372d632849d9c1518d6dce2185ea53020f8e9864eccf086473dee7c7"
+    },
+    {
+      "name": "ccm1",
+      "path": "bitstreams/main-profile/compcore/ccm1/ccm1.mpg.gz",
+      "sha256": "f77017bac02207bff0d12f6e134ce1e46d71502a5b5a74756766c7255fb98171",
+      "mpeg1": true
+    },
+    {
+      "name": "gi4",
+      "path": "bitstreams/main-profile/gi/gi4/video.bits.gz",
+      "sha256": "4a6e527e6bc614f604cd2cd9e9f2e7d8627931264a9ec520f24465d2e2f62738"
+    },
+    {
+      "name": "gi6",
+      "path": "bitstreams/main-profile/gi/gi6/bit_stream.gz",
+      "sha256": "07ef17a09d9b74669443407de61575eb8751eaf5b5a2e718a34e1e3eda9444cc"
+    },
+    {
+      "name": "gi7",
+      "path": "bitstreams/main-profile/gi/gi7/bit_stream.gz",
+      "sha256": "6572c09b2729f77b8133d42bb0180eecd2d9c09f09c494348dc633d61020ba79"
+    },
+    {
+      "name": "gi_9",
+      "path": "bitstreams/main-profile/gi/gi_9/bit_stream.gz",
+      "sha256": "064fd0d8526cb82d9518ac30ab847ae27239569aab25774b9ea15b04baf1ffff"
+    },
+    {
+      "name": "gi_from_tape",
+      "path": "bitstreams/main-profile/gi/gi_from_tape/gi_stream.gz",
+      "sha256": "c5db08d62f47fee7901de4dcde288812fd757d947a6db6b605a50bf72bc704d1"
+    },
+    {
+      "name": "hhi_burst_long",
+      "path": "bitstreams/main-profile/hhi/hhi_burst_long/hhi_burst_long.bits.gz",
+      "sha256": "694b0d06a30ae529ec9b73f86fd2ee2dd973d06e893c0c33e7a796f9252d2d80"
+    },
+    {
+      "name": "hhi_burst_short",
+      "path": "bitstreams/main-profile/hhi/hhi_burst_short/hhi_burst_short.bits.gz",
+      "sha256": "d5f80f1a9eebe81aa101ce1439d72e06cdbfd5e480199a5739614698bf006ed0"
+    },
+    {
+      "name": "ibm-bw-v3",
+      "path": "bitstreams/main-profile/ibm/ibm-bw-v3/ibm-bw.BITS.gz",
+      "sha256": "012492e74a4e4aff1a506d40b7263bd329fec762bd04ea62ab0c0bfbd487f4a4"
+    },
+    {
+      "name": "bits_conf_lep_11",
+      "path": "bitstreams/main-profile/lep/bits_conf_lep_11/bits_conf_lep_11.bits.gz",
+      "sha256": "35899277e8787d88090d9fefcb8587d9bb69c62789014751d51b2f5b4620db00"
+    },
+    {
+      "name": "MEI.stream16.long",
+      "path": "bitstreams/main-profile/mei/MEI.stream16.long/MEI.stream16.long.gz",
+      "sha256": "2ac3e6f52122f9254daf9c6f6d42ba76c684c03de73bb69f380b89576627b286",
+      "mpeg1": true
+    },
+    {
+      "name": "MEI.stream16v2",
+      "path": "bitstreams/main-profile/mei/MEI.stream16v2/MEI.stream16v2.gz",
+      "sha256": "2ec7ebe1d24ded68f6dba58c4fe7d4390f1960b4d68c94e7aa0f741a578c48b4",
+      "mpeg1": true
+    },
+    {
+      "name": "mei.2conftest.4f",
+      "path": "bitstreams/main-profile/mei/mei.2conftest.4f/mei_2stream.4f.gz",
+      "sha256": "7a372ef5a31c670bcbdbc1d752eac33f31e8f884d543bd5a474ff5fabbafd6a5"
+    },
+    {
+      "name": "mei.2conftest.60f.new",
+      "path": "bitstreams/main-profile/mei/mei.2conftest.60f.new/mei_2stream.60f.new.gz",
+      "sha256": "3072de7b36fb3ac5d3f7b62d06b8a6f596804e2d48575cd3eb61e73b74e346b4"
+    },
+    {
+      "name": "nokia6_dual",
+      "path": "bitstreams/main-profile/nokia/nokia6/nokia6_dual.bit.gz",
+      "sha256": "b2fadfaf5624ae6b0d8e74ea893bf113ebc3a9e805103dfebb2a4ab8251b555e"
+    },
+    {
+      "name": "nokia6_dual_60",
+      "path": "bitstreams/main-profile/nokia/nokia6/nokia6_dual_60.bit.gz",
+      "sha256": "3f64d9d94a9584c9cad31ba22b1dfa7fae91e19b742c4841e1ed083b6a12412f"
+    },
+    {
+      "name": "nokia_7",
+      "path": "bitstreams/main-profile/nokia/nokia_7/nokia7_dual.bit.gz",
+      "sha256": "eb2a0a639381b04297047d9472dfdf051ab78f305b1cb648c292b2e87b37c903"
+    },
+    {
+      "name": "ntr_skipped_v3",
+      "path": "bitstreams/main-profile/ntr/ntr_skipped_v3/ntr_skipped_v3.bits.gz",
+      "sha256": "e45c896505d825f0cec303bd5508aad562e97dbcec45a1bce76065e66e1305e7"
+    },
+    {
+      "name": "sony-ct1",
+      "path": "bitstreams/main-profile/sony/sony-ct1/sony-ct1.bits.gz",
+      "sha256": "eee9550f69ff0f098b22c3f6db16415d03abeb0fc644b38b719727d9a2663735"
+    },
+    {
+      "name": "sony-ct2",
+      "path": "bitstreams/main-profile/sony/sony-ct2/sony-ct2.bits.gz",
+      "sha256": "856218873231d9e2c7d75c2d5cb3dc43445719baab83b25a320c77f4ed7508d9"
+    },
+    {
+      "name": "sony-ct3",
+      "path": "bitstreams/main-profile/sony/sony-ct3/sony-ct3.bs.gz",
+      "sha256": "bc27cc9903965a439149839cc69abf5595a20191c2bbf889a8eccae4b699313f"
+    },
+    {
+      "name": "sony-ct4",
+      "path": "bitstreams/main-profile/sony/sony-ct4/sony-ct4.bs.gz",
+      "sha256": "ea6a72fe41373aa076034ae44f7ee32a86a80bf701b89757499d24a53914876f"
+    },
+    {
+      "name": "tceh_conf2",
+      "path": "bitstreams/main-profile/tceh/tceh_conf2/conf2.bits.gz",
+      "sha256": "ef16f4f801e8a762e076594026b8f2972eab06ac3082aadc60a152d3d84eaa20"
+    },
+    {
+      "name": "tcela-10-killer",
+      "path": "bitstreams/main-profile/tcela/tcela-10-killer/tcela-10.bits.gz",
+      "sha256": "a59cf1b6709a298dcd20afcc9b95893db81aceee05d3e5cbbbd40ceba31fad41"
+    },
+    {
+      "name": "tcela-14",
+      "path": "bitstreams/main-profile/tcela/tcela-14-bff-dp/tcela-14.bits.gz",
+      "sha256": "be32c1b1f0b24d079632be13857fbc250c8cb14959f6155acf2b3cd8c168b99a"
+    },
+    {
+      "name": "tcela-14.short",
+      "path": "bitstreams/main-profile/tcela/tcela-14-bff-dp/tcela-14.short.bits.gz",
+      "sha256": "38e8fc5da33d8c7a2b50d28aecc4ccbf702fadfc62af13c9eb868b4f90b6669c"
+    },
+    {
+      "name": "tcela-15-stuffing",
+      "path": "bitstreams/main-profile/tcela/tcela-15-stuffing/tcela-15.bits.gz",
+      "sha256": "e77fe7fb91a4a1c736924e2819dee8cafb5b1ff23c84d44d59471a786e78ffe9"
+    },
+    {
+      "name": "tcela-16-matrices",
+      "path": "bitstreams/main-profile/tcela/tcela-16-matrices/tcela-16.bits.gz",
+      "sha256": "621d741ce27486aed6114f8965d9008ee77b8aed930a1ba2a13333d9b90c782a",
+      "mpeg1": true
+    },
+    {
+      "name": "tcela-17-dots",
+      "path": "bitstreams/main-profile/tcela/tcela-17-dots/tcela-17.bits.gz",
+      "sha256": "b5a0affce5cbfb8d4812b8a60d7d3b35fc5edd32301f8c3aa0dc37d6085ea227"
+    },
+    {
+      "name": "tcela-18-d-pict",
+      "path": "bitstreams/main-profile/tcela/tcela-18-d-pict/tcela-18.bits.gz",
+      "sha256": "bacb27db672465b50b92e0d5280c06bd19d304b9281c2fcec0bdbb761ab81310",
+      "mpeg1": true
+    },
+    {
+      "name": "tcela-19-wide",
+      "path": "bitstreams/main-profile/tcela/tcela-19-wide/tcela-19.bits.gz",
+      "sha256": "c427efd0d453f97f9348b7760d96ba41fe688bc47887b86709dfcfe2ab6137e0",
+      "mpeg1": true
+    },
+    {
+      "name": "tcela-6-slices",
+      "path": "bitstreams/main-profile/tcela/tcela-6-slices/tcela-6.bits.gz",
+      "sha256": "2bb5b0e9938ee90bb940ec87f693f419ad8bf83ac9d72504ff2a689905f1bf2a"
+    },
+    {
+      "name": "tcela-7-slices",
+      "path": "bitstreams/main-profile/tcela/tcela-7-slices/tcela-7.bits.gz",
+      "sha256": "550fb4479f549277373658b483b975cb5fe268980588a8b43bab015956348118"
+    },
+    {
+      "name": "tcela-8-fp-dp",
+      "path": "bitstreams/main-profile/tcela/tcela-8-fp-dp/tcela-8.bits.gz",
+      "sha256": "ed06f656e6acf46be394e4350cf8e9aea1b9b5256966b7f014f607dda3e74d7e"
+    },
+    {
+      "name": "tcela-9-fp-dp",
+      "path": "bitstreams/main-profile/tcela/tcela-9-fp-dp/tcela-9.bits.gz",
+      "sha256": "30a2d1f612b6c2b7d58726b242eb9012cfcbcb5ba8fb31d9d09aadb39ef44e4b"
+    },
+    {
+      "name": "Tek-5-long",
+      "path": "bitstreams/main-profile/tek/Tek-5-long/conf4.bit.gz",
+      "sha256": "8d6d7277eaf9be6d64f6d30cc1ef872d573064fef00261bfb426a76aad1bcc35"
+    },
+    {
+      "name": "Tek-5.2",
+      "path": "bitstreams/main-profile/tek/Tek-5.2/conf4.bit.gz",
+      "sha256": "b4ffeab3f780018d8690ce62480e50121072c1a75f7c8010f6b21bc1620938c4"
+    },
+    {
+      "name": "teracom_vlc4",
+      "path": "bitstreams/main-profile/teracom/teracom_vlc4/teracom_vlc4.bin.gz",
+      "sha256": "523682f4b95965f73233e95e2488312b8fe605241e70abd9ff6f9f7dd59d87d1"
+    },
+    {
+      "name": "TI_cl_2",
+      "path": "bitstreams/main-profile/ti/TI_cl_2/TI_c1_2.bits.gz",
+      "sha256": "1f0b22c927c389f99c0d729de234d22733c2a7a0ee6571172a473a74830f5b87"
+    },
+    {
+      "name": "toshiba_DPall-0",
+      "path": "bitstreams/main-profile/toshiba/toshiba_DPall-0/toshiba_DPall-0.mpg.gz",
+      "sha256": "7c39e595792fc5e2fbb4bb6fca4bf27599ecd69da8160bf8f492d56204f2c21c"
+    },
+    {
+      "name": "anonymous",
+      "path": "bitstreams/main-profile/twilight_zone/anonymous/mpeg_target_practice.mpg.gz",
+      "sha256": "4cf646ad8225236470f35cdd076a7deb8ddf3297ba9b7abca6fa5c8a2e830214",
+      "mpeg1": true
+    },
+    {
+      "name": "MEI.stream17.long",
+      "path": "bitstreams/main-profile/twilight_zone/mei/MEI.stream17.long/MEI.stream17.long.gz",
+      "sha256": "af6aabebcdbd8c74fac3477d658c897397fec7aefcf2ced728e59b091f3e72b2"
+    },
+    {
+      "name": "MEI2.stream17",
+      "path": "bitstreams/main-profile/twilight_zone/mei/MEI2.stream17/MEI2.stream17.gz",
+      "sha256": "73c58b2a7f731bc4b18a772e239429af196d7695fba8c843df19ff551048e6d6"
+    },
+    {
+      "name": "tcela-11v2",
+      "path": "bitstreams/main-profile/twilight_zone/tcela/tcela-11v2/tcela-11v2.bits.gz",
+      "sha256": "b3335ae98f5bb4b48dbad2c03261e288da7fc79cfa9268d8aaeebe30a9396d53",
+      "mpeg1": true
+    },
+    {
+      "name": "tcela-12",
+      "path": "bitstreams/main-profile/twilight_zone/tcela/tcela-12/tcela-12.bits.gz",
+      "sha256": "c68af04f9a0f29e5cbb4d2a8c675dbf2d1a31142f26464fc61dd73078343c245",
+      "mpeg1": true
+    }
+  ]
+}
