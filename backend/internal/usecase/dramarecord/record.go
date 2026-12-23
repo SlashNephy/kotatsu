@@ -353,7 +353,7 @@ func failureReason(err error) string {
 	case errors.Is(err, ErrReauthorizationRequired):
 		return "連携し直してください"
 	case errors.Is(err, errEpisodeNotFound):
-		return "Simkl に話が見つかりません"
+		return "Simkl にエピソードが見つかりません"
 	default:
 		return shorten(strings.TrimPrefix(err.Error(), ErrPermanent.Error()+": "))
 	}

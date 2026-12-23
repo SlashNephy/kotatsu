@@ -114,7 +114,7 @@ describe('LiveServicePage', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '前の番組' }));
 
-    expect(await screen.findByText('サービスが見つかりませんでした')).toBeTruthy();
+    expect(await screen.findByText('放送局が見つかりませんでした')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '前の番組' })).toBeNull();
   });
 

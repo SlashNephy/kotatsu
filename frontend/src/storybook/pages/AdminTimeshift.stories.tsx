@@ -95,7 +95,7 @@ export const ConfirmRemove: Story = {
 export const ServiceSelected: Story = {
   args: { overrides: available },
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByLabelText('サービス'));
+    await userEvent.click(await canvas.findByLabelText('放送局'));
     const [option] = await within(document.body).findAllByRole('option');
     if (option === undefined) {
       throw new Error('the story could not find option');

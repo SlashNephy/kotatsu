@@ -213,8 +213,8 @@ describe('DramaEpisode の視聴管理 (#1652)', () => {
     expect(await screen.findByRole('button', { name: '見ている' })).toBeDefined();
 
     await user.click(screen.getByRole('button', { name: '見たことにする' }));
-    expect(await screen.findByRole('button', { name: 'この話は見た' })).toBeDefined();
-    await user.click(screen.getByRole('button', { name: 'この話は見た' }));
+    expect(await screen.findByRole('button', { name: 'このエピソードは見た' })).toBeDefined();
+    await user.click(screen.getByRole('button', { name: 'このエピソードは見た' }));
     expect(await screen.findByRole('button', { name: '見たことにする' })).toBeDefined();
 
     const episodeKey = { seriesId: 331304, seasonNumber: 1, episodeNumber: 7 };

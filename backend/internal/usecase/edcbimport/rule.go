@@ -125,7 +125,7 @@ func applyServices(conditions *match.Conditions, packed []uint64, services map[i
 		return unsupported("none of the services are in Kotatsu")
 	}
 	if len(missing) > 0 {
-		*notes = append(*notes, "Kotatsu にない局 "+strings.Join(missing, "、"))
+		*notes = append(*notes, "Kotatsu にない放送局 "+strings.Join(missing, "、"))
 	}
 
 	return nil

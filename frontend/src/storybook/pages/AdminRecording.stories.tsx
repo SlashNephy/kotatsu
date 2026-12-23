@@ -134,7 +134,7 @@ export const SaveFailed: Story = {
   args: { overrides: { ...pools, updateSystemSettings: failing() } },
   play: async ({ canvas }) => {
     const [first] = await canvas.findAllByRole('switch', {
-      name: /^分かれた録画のファイルを1つにつなぐ/,
+      name: /^分かれた録画ファイルを1つにつなぐ/,
     });
     if (first === undefined) {
       throw new Error('the story could not find first');

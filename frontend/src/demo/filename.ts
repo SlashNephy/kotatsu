@@ -17,8 +17,8 @@ export const defaultFileNameTemplate =
 export const fileNameTemplateItems: { snippet: string; description: string }[] = [
   { snippet: '{{.Name}}', description: '番組名' },
   { snippet: '{{half .Name}}', description: '番組名 (英数字と空白を半角にする)' },
-  { snippet: '{{.ServiceName}}', description: 'サービス名' },
-  { snippet: '{{half .ServiceName}}', description: 'サービス名 (英数字と空白を半角にする)' },
+  { snippet: '{{.ServiceName}}', description: '放送局名' },
+  { snippet: '{{half .ServiceName}}', description: '放送局名 (英数字と空白を半角にする)' },
   { snippet: '{{.ChannelType}}', description: '放送波 (GR、BS、CS など)' },
   { snippet: '{{.Channel}}', description: 'チャンネル' },
   { snippet: '{{.EventID}}', description: '番組の eventId (時刻予約では 0)' },
