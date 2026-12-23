@@ -119,7 +119,7 @@ type Recording struct {
 
 //go:generate go tool go-enum --values --nocomments
 
-// VideoFileType は録画のファイルの種類。
+// VideoFileType は録画ファイルの種類。
 //
 // ENUM(
 // TS = ts // 録画した TS。
@@ -127,7 +127,7 @@ type Recording struct {
 // )
 type VideoFileType string
 
-// VideoFile は録画のファイル。
+// VideoFile は録画ファイル。
 type VideoFile struct {
 	ID int64
 	// ParentDirectoryName は、EPGStation の設定の録画の保存先ディレクトリの名前。

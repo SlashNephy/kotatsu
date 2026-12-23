@@ -1,6 +1,6 @@
 // Package edcbimport は、EDCB (EpgTimerSrv) のキーワード予約、予約、録画済みの一覧を Kotatsu にインポートする (#1503、設計書 6.3)。
 //
-// EpgTimerSrv からは、EpgTimerNW と同じ TCP の CtrlCmd で読む。録画のファイルは移せない (CtrlCmd にファイルを送るコマンドはない)。
+// EpgTimerSrv からは、EpgTimerNW と同じ TCP の CtrlCmd で読む。録画ファイルは移せない (CtrlCmd にファイルを送るコマンドはない)。
 package edcbimport
 
 import (

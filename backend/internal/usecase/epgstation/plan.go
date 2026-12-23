@@ -22,7 +22,7 @@ type Plan struct {
 	TimeReserves    int
 	// Recordings はインポートする録画の数。録画中のものは含まない。
 	Recordings int
-	// TSFiles と OtherFiles は、インポートする録画のファイルのうち、プールが対応付けられているものの数。
+	// TSFiles と OtherFiles は、インポートする録画ファイルのうち、プールが対応付けられているものの数。
 	// エンコード済みの MP4 のような TS 以外のファイルは、「その他のファイル」として登録する。
 	TSFiles    int
 	OtherFiles int

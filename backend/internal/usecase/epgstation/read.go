@@ -246,7 +246,7 @@ func readRecordings(ctx context.Context, tx *sql.Tx) ([]*Recording, error) {
 	return recordings, nil
 }
 
-// readVideoFiles は、録画のファイルを読んで、byID の録画に持たせる。録画が消えて残ったファイルの行は破棄する。
+// readVideoFiles は、録画ファイルを読んで、byID の録画に持たせる。録画が消えて残ったファイルの行は破棄する。
 func readVideoFiles(ctx context.Context, tx *sql.Tx, byID map[int64]*Recording) error {
 	type row struct {
 		recordedID int64
