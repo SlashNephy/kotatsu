@@ -80,7 +80,7 @@ KOTATSU_DEV_PORT=18080 mise run dev
 KOTATSU_DEV_TUNER_URL=http://192.0.2.10:40772/ KOTATSU_DEV_DB=real mise run dev
 ```
 
-`KOTATSU_DEV_DB=real`なら、DBは`kotatsu-dev_postgres-real`、録画は`kotatsu-dev_recordings-real`のボリュームに置きます。生成物とタイムシフトのバッファも、同じく名前を分けます。
+`KOTATSU_DEV_DB=real`なら、DBは`kotatsu-dev_postgres-real`、録画は`kotatsu-dev_recordings-real`のボリュームに置きます。生成ファイルとタイムシフトのバッファも、同じく名前を分けます。
 渡さなければ、`kotatsu-dev_postgres`と`kotatsu-dev_recordings`を使います。
 モックのチューナーサーバーの番組表と、実際の番組表が混ざらないようにするためです。
 モックのチューナーサーバーのサービスには、実際のサービスと同じIDのものもあります。
