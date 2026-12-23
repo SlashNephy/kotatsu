@@ -133,41 +133,38 @@ fn predict_from_edge<const PLANES: usize, const AVERAGE: bool>(
     interpolate::<PLANES, AVERAGE>(source, h, target);
 }
 
-/// The samples from `at` on in each plane.
+const LINE: &str = "a line of the block";
+
+/// The samples from `at` on in a line of each plane.
 #[inline(always)]
-fn load<const PLANES: usize>(planes: [&[u8]; PLANES], at: usize) -> U8x16 {
-    const LINE: &str = "a line of the block";
+fn load<const PLANES: usize>(line: [&[u8]; PLANES], at: usize) -> U8x16 {
     if PLANES == 1 {
-        U8x16::load(planes[0][at..].first_chunk().expect(LINE))
+        U8x16::load(line[0][at..].first_chunk().expect(LINE))
     } else {
         U8x16::load_halves(
-            planes[0][at..].first_chunk().expect(LINE),
-            planes[1][at..].first_chunk().expect(LINE),
+            line[0][at..].first_chunk().expect(LINE),
+            line[1][at..].first_chunk().expect(LINE),
         )
     }
 }
 
-/// Store `samples` from `at` on in each plane, or average them into what is
+/// Store `samples` into a line of each plane, or average them into what is
 /// there with rounding up.
 #[inline(always)]
-fn store<const PLANES: usize, const AVERAGE: bool>(
-    samples: U8x16,
-    planes: &mut [&mut [u8]; PLANES],
-    at: usize,
-) {
-    const LINE: &str = "a line of the block";
+fn store<const PLANES: usize, const AVERAGE: bool>(samples: U8x16, line: [&mut [u8]; PLANES]) {
     let samples = if AVERAGE {
-        load::<PLANES>(planes.each_ref().map(|plane| &**plane), at).average(samples)
+        load::<PLANES>(line.each_ref().map(|line| &**line), 0).average(samples)
     } else {
         samples
     };
+    let mut line = line.into_iter();
+    let mut next = || line.next().expect(LINE);
     if PLANES == 1 {
-        samples.store(planes[0][at..].first_chunk_mut().expect(LINE));
+        samples.store(next().first_chunk_mut().expect(LINE));
     } else {
-        let (low, high) = planes.split_at_mut(1);
         samples.store_halves(
-            low[0][at..].first_chunk_mut().expect(LINE),
-            high[0][at..].first_chunk_mut().expect(LINE),
+            next().first_chunk_mut().expect(LINE),
+            next().first_chunk_mut().expect(LINE),
         );
     }
 }
@@ -181,52 +178,76 @@ fn interpolate<const PLANES: usize, const AVERAGE: bool>(
     target: Target<'_, PLANES>,
 ) {
     let Source {
+        data,
         start,
         stride,
         half_x,
         half_y,
-        ..
     } = source;
     let width = 16 / PLANES;
-    let read = (h + half_y - 1) * stride + width + half_x;
-    let src = source.data.map(|plane| &plane[start..start + read]);
-    let written = (h - 1) * target.stride + width;
-    let mut dst = target
+    let wide = width + half_x;
+    assert!(stride >= wide && target.stride >= width);
+    // Cut into lines of a whole stride, whose length is checked once and not
+    // line by line. Only the last line may end with the plane. Iterators and
+    // last lines are arrays of their own, because arrays of pairs stay in
+    // memory where these end up in registers.
+    let above = (h + half_y - 1) * stride;
+    let from = data.map(|plane| plane[start..start + above + wide].split_at(above));
+    let last = from.map(|(_, last)| last);
+    let mut from = from.map(|(lines, _)| lines.chunks_exact(stride));
+    let above = (h - 1) * target.stride;
+    let into = target
         .data
-        .map(|plane| &mut plane[target.offset..target.offset + written]);
-    let at = |y: usize| load(src, y * stride);
-    let beside = |y: usize| load(src, y * stride + 1);
-    let mut put = |y: usize, samples| {
-        store::<PLANES, AVERAGE>(samples, &mut dst, y * target.stride);
+        .map(|plane| plane[target.offset..target.offset + above + width].split_at_mut(above));
+    let mut end = [const { None }; PLANES];
+    let mut plane = 0;
+    let mut into = into.map(|(lines, last)| {
+        end[plane] = Some(last);
+        plane += 1;
+        lines.chunks_exact_mut(target.stride)
+    });
+    let end = end.map(|line| line.expect(LINE));
+    let mut read = || from.each_mut().map(|lines| lines.next().expect(LINE));
+    let mut put = |samples| {
+        let line = into.each_mut().map(|lines| lines.next().expect(LINE));
+        store::<PLANES, AVERAGE>(samples, line);
     };
-    match (half_x, half_y) {
+    let samples = match (half_x, half_y) {
         (0, 0) => {
-            for y in 0..h {
-                put(y, at(y));
+            for _ in 1..h {
+                put(load(read(), 0));
             }
+            load(last, 0)
         }
         (1, 0) => {
-            for y in 0..h {
-                put(y, at(y).average(beside(y)));
+            let across = |line| load(line, 0).average(load(line, 1));
+            for _ in 1..h {
+                put(across(read()));
             }
+            across(last)
         }
         (0, _) => {
-            let mut upper = at(0);
-            for y in 0..h {
-                let lower = at(y + 1);
-                put(y, upper.average(lower));
+            let mut upper = load(read(), 0);
+            for _ in 1..h {
+                let lower = load(read(), 0);
+                put(upper.average(lower));
                 upper = lower;
             }
+            upper.average(load(last, 0))
         }
         _ => {
-            let mut upper = (at(0), beside(0));
-            for y in 0..h {
-                let lower = (at(y + 1), beside(y + 1));
-                put(y, U8x16::average4(upper.0, upper.1, lower.0, lower.1));
+            let both = |line| (load(line, 0), load(line, 1));
+            let mut upper = both(read());
+            for _ in 1..h {
+                let lower = both(read());
+                put(U8x16::average4(upper.0, upper.1, lower.0, lower.1));
                 upper = lower;
             }
+            let lower = both(last);
+            U8x16::average4(upper.0, upper.1, lower.0, lower.1)
         }
-    }
+    };
+    store::<PLANES, AVERAGE>(samples, end);
 }
 
 #[cfg(test)]
@@ -342,6 +363,34 @@ mod tests {
                     check(view(&luma, Some(parity)), (16, 8), (vx, vy), 8);
                     check(view(&chroma, Some(parity)), (8, 4), (vx, vy), 4);
                 }
+            }
+        }
+    }
+
+    /// The last line of the block is the last of the plane, and a line of the
+    /// block a whole line of the picture.
+    #[test]
+    fn blocks_that_end_with_the_plane_are_predicted() {
+        let luma = [noise(16 * 32, 1)];
+        let chroma = [noise(8 * 16, 2), noise(8 * 16, 3)];
+        for vector in [(0, 0), (0, -1), (1, 0), (1, -1)] {
+            for parity in [None, Some(0), Some(1)] {
+                let lines = if parity.is_some() { 8 } else { 16 };
+                let planes = luma.each_ref().map(|plane| &plane[..]);
+                check(
+                    View::new(planes, 16, 32, parity),
+                    (0, lines),
+                    vector,
+                    lines as usize,
+                );
+                let planes = chroma.each_ref().map(|plane| &plane[..]);
+                let lines = lines / 2;
+                check(
+                    View::new(planes, 8, 16, parity),
+                    (0, lines),
+                    vector,
+                    lines as usize,
+                );
             }
         }
     }

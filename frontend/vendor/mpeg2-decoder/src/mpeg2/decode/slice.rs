@@ -338,12 +338,15 @@ fn macroblock(
     let done = predict(scene, &motion, column, row, band);
     if pattern != 0 {
         let weights = context.weights.of(false, state.scale_code);
-        for index in 0..6 {
-            if pattern & (32 >> index) != 0 {
-                non_intra_block(context, r, weights, block)?;
-                let (component, at, stride) = place(band, column, index, field_dct);
-                idct_add(block, band.planes[component], at, stride);
-            }
+        // One pass for each coded block and none for the others: how many there
+        // are is easier for a processor to foresee than which ones.
+        let mut left = (pattern as u32) << 26;
+        while left != 0 {
+            let index = left.leading_zeros() as usize;
+            left &= !(0x8000_0000 >> index);
+            non_intra_block(context, r, weights, block)?;
+            let (component, at, stride) = place(band, column, index, field_dct);
+            idct_add(block, band.planes[component], at, stride);
         }
     }
     Ok(Macroblock::predicted(done))
@@ -476,17 +479,16 @@ fn intra_block(
         .find(r.window())
         .ok_or(Broken)?;
     r.consume(length);
-    if size != 0 {
-        let bits = r.take(size as u32) as i32;
-        // Without a leading one it is negative (7.2.1).
-        let negative = bits >> (size - 1) == 0;
-        state.dc[component] += bits - if negative { (1 << size) - 1 } else { 0 };
-    }
+    let bits = r.take(size as u32) as i32;
+    // Without a leading one it is negative (7.2.1).
+    let negative = 2 * bits < 1 << size;
+    state.dc[component] += bits - if negative { (1 << size) - 1 } else { 0 };
     // A predictor out of its range, which only damage causes, saturates here
     // and is not let run away.
     let dc = &mut state.dc[component];
     *dc = (*dc).clamp(-4096, 4095);
     block.put(0, (*dc << context.intra_dc_shift).clamp(-2048, 2047));
+    r.refill();
     coefficients(r, context.intra, true, weights, context.scan, 0, block)
 }
 
@@ -500,22 +502,16 @@ fn non_intra_block(
     // The first coefficient has a code of its own for run 0 and level 1: `1`
     // instead of `11`, which leaves `10` free to be a coefficient there and
     // the end of the block everywhere else (Table B.14, note 2).
-    r.ensure(2);
-    let head = r.window() >> 62;
-    let mut position = u32::MAX;
-    if head >= 2 {
-        r.consume(2);
-        let factor = if head == 2 { 3 } else { -3 };
-        block.put(context.scan[0], dequantise(factor, weights[0]));
-        position = 0;
-    }
+    // Read as `11` there, it is a code like any other.
+    r.refill();
+    r.double_one();
     coefficients(
         r,
         &context.tables.non_intra,
         false,
         weights,
         context.scan,
-        position,
+        u32::MAX,
         block,
     )
 }
@@ -533,42 +529,47 @@ fn coefficients(
     block: &mut Block,
 ) -> Read<()> {
     let mut bits = *r;
-    let result = loop {
-        // An escape is 24 bits, the longest other code 17.
-        bits.ensure(24);
-        let entry = table.short(bits.window());
-        let mut factor = entry.factor();
-        let mut next = position.wrapping_add(entry.step());
-        bits.consume(entry.length());
-        if next > 63 {
-            match entry.step() {
-                Entry::END => break Ok(()),
-                Entry::ESCAPE => {
-                    let run = bits.take(6);
-                    let level = (bits.take(12) << 20) as i32 >> 20;
-                    factor = 2 * level + if intra { 0 } else { level.signum() };
-                    next = position.wrapping_add(run + 1);
-                }
-                Entry::LONG => {
-                    let Some(entry) = table.long(bits.window()) else {
-                        break Err(Broken);
-                    };
-                    bits.consume(entry.length());
-                    factor = entry.factor();
-                    next = position.wrapping_add(entry.step());
-                }
-                _ => {}
-            }
+    let result = 'block: loop {
+        // An escape is 24 bits and the longest other entry 17. Two fit into what
+        // a refill leaves, and refilling whether it is needed or not costs less
+        // than a branch nobody can foresee.
+        for _ in 0..2 {
+            let mut entry = table.short(bits.window());
+            let mut factor = entry.factor();
+            let mut next = position.wrapping_add(entry.step());
+            bits.consume(entry.length());
             if next > 63 {
-                break Err(Broken);
+                match entry.step() {
+                    Entry::END => break 'block Ok(()),
+                    Entry::ESCAPE => {
+                        let run = bits.take(6);
+                        let level = (bits.take(12) << 20) as i32 >> 20;
+                        factor = 2 * level + if intra { 0 } else { level.signum() };
+                        next = position.wrapping_add(run + 1);
+                    }
+                    Entry::LONG => {
+                        let Some(long) = table.long(bits.window()) else {
+                            break 'block Err(Broken);
+                        };
+                        entry = long;
+                        bits.consume(entry.length());
+                        factor = entry.factor();
+                        next = position.wrapping_add(entry.step());
+                    }
+                    _ => {}
+                }
+                if next > 63 {
+                    break 'block Err(Broken);
+                }
+            }
+            position = next;
+            let at = position as usize & 63;
+            block.put(scan[at], dequantise(factor, weights[at]));
+            if entry.is_last() {
+                break 'block Ok(());
             }
         }
-        position = next;
-        let at = position as usize & 63;
-        block.put(scan[at], dequantise(factor, weights[at]));
-        if entry.is_last() {
-            break Ok(());
-        }
+        bits.refill();
     };
     *r = bits;
     result
@@ -810,6 +811,50 @@ mod tests {
             let decoded = decode(&picture, None, &text, None);
             assert!(decoded.result.is_ok());
             assert_eq!(decoded.corners()[..2], corners, "precision {precision}");
+        }
+    }
+
+    /// 7.2.1: a difference that does not start with a one is negative.
+    #[test]
+    fn dc_differences_go_down_as_well() {
+        let down = "101 011 10 10010 10010 10010 0010 0010";
+        // The second starts from the last luma block of the first.
+        let text = format!("1 1 {down} 1 1 {down}");
+        let decoded = decode(&picture(PictureType::I), None, &text, None);
+        assert!(decoded.result.is_ok());
+        assert_eq!(decoded.corners()[..2], [124, 120]);
+    }
+
+    /// 7.2.2.1 and Table B.14: at the start of a block that is not intra, `1`
+    /// is a run of 0 and a level of 1, and `coded_block_pattern` says which
+    /// blocks follow. With a scale of 62 its coefficient is 93, which adds 12
+    /// to every sample.
+    #[test]
+    fn coded_blocks_are_added_where_the_pattern_says() {
+        const UP: &str = "10 10";
+        const DOWN: &str = "11 10";
+        // A level of 8, a code of [`Coefficients::long`]: 527, or 66 a sample.
+        const FAR_UP: &str = "0000000111010 10";
+        let all = [UP, DOWN, DOWN, UP, FAR_UP, DOWN].concat();
+        for (pattern, blocks, expected) in [
+            ("001100", all, [112, 88, 88, 112, 166, 88]),
+            (
+                "001110",
+                [FAR_UP, DOWN].concat(),
+                [166, 100, 100, 88, 100, 100],
+            ),
+            ("01011", UP.to_owned(), [100, 100, 100, 100, 100, 112]),
+        ] {
+            let reference = testing::frame(|_, _, _| 100);
+            // The macroblock after it shows that nothing is left unread.
+            let text = format!("1 00001 11111 {pattern} {blocks} 1 001 {ZERO} {ZERO}");
+            let decoded = decode(&picture(PictureType::P), Some(&reference), &text, None);
+            assert!(decoded.result.is_ok(), "{pattern}");
+            assert_eq!(decoded.line, [Whole, Whole, Missing, Missing], "{pattern}");
+            let [luma, cb, cr] = &decoded.frame.planes;
+            let below = 8 * testing::WIDTH;
+            let samples = [luma[0], luma[8], luma[below], luma[below + 8], cb[0], cr[0]];
+            assert_eq!(samples, expected, "{pattern}");
         }
     }
 

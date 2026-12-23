@@ -94,7 +94,7 @@ impl Entry {
 ///
 /// Every block ends with a code of its own, and most have only a few
 /// coefficients. Where that code still fits into the index, the last
-/// coefficient and it are one entry.
+/// coefficient and it are one entry, in both tables.
 pub(crate) struct Coefficients {
     short: [Entry; 1 << SHORT],
     long: [Entry; 2048],
@@ -145,8 +145,10 @@ impl Coefficients {
             .iter()
             .find(|(_, value)| *value == EOB)
             .expect("an end");
-        for (index, entry) in table.short.iter_mut().enumerate() {
-            let code = format!("{index:0width$b}", width = SHORT as usize);
+        let short = (0..).map(|index| format!("{index:0width$b}", width = SHORT as usize));
+        let long = (0..).map(|index| format!("000000{index:011b}"));
+        let entries = short.zip(&mut table.short).chain(long.zip(&mut table.long));
+        for (code, entry) in entries {
             let length = entry.length() as usize;
             let is_coefficient = entry.step() < Entry::END && length != 0;
             if is_coefficient && code[length..].starts_with(end) {
@@ -344,10 +346,11 @@ mod tests {
             for ((code, _), sign) in coded.flat_map(|code| [(code, 0), (code, 1)]) {
                 let text = format!("{code}{sign}{end}");
                 let bits = u64::from_str_radix(&text, 2).unwrap() << (64 - text.len());
-                let entry = table.short(bits);
-                if entry.step() == Entry::LONG {
-                    assert!(!table.long(bits).unwrap().is_last(), "{code}");
-                } else if text.len() <= SHORT as usize {
+                let (entry, fits) = match table.short(bits) {
+                    entry if entry.step() == Entry::LONG => (table.long(bits).unwrap(), 17),
+                    entry => (entry, SHORT as usize),
+                };
+                if text.len() <= fits {
                     assert!(entry.is_last(), "{code}");
                     assert_eq!(entry.length(), text.len() as u32, "{code}");
                     taken += 1;
