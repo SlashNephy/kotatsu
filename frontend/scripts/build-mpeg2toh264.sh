@@ -47,10 +47,14 @@ fi
 # RUSTFLAGS で渡すと、上流の .cargo/config.toml の rustflags (simd128 など) が使われなくなるので、
 # 親のディレクトリの設定に書き、上流の設定と合わせて使わせる。
 cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+# 標準ライブラリのソース (rust-src) があると、rustc は標準ライブラリのパスを、手元のソースのパスに書き換える。
+# 組む端末によらず同じものになるよう、ソースがないときのパスに戻す。
+sysroot="$(rustc --print sysroot)"
+rust_commit="$(rustc -vV | sed -n 's/^commit-hash: //p')"
 mkdir -p "$work/.cargo"
 cat >"$work/.cargo/config.toml" <<EOF
 [target.wasm32-unknown-unknown]
-rustflags = ["--remap-path-prefix=$src=/mpeg2toh264", "--remap-path-prefix=$cargo_home=/cargo"]
+rustflags = ["--remap-path-prefix=$src=/mpeg2toh264", "--remap-path-prefix=$cargo_home=/cargo", "--remap-path-prefix=$sysroot/lib/rustlib/src/rust=/rustc/$rust_commit"]
 EOF
 unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
 (
