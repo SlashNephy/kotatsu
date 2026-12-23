@@ -617,6 +617,23 @@ mod tests {
         assert_eq!(target.planes[0][edge.clone()], now.planes[0][edge]);
     }
 
+    /// B pictures lie between two frames, and may be nearer to either.
+    #[test]
+    fn a_b_picture_is_filled_from_the_nearer_frame() {
+        let (alike, other) = (seen_from(12, -4), testing::frame(|_, _, _| 10));
+        for (past, future) in [(&alike, &other), (&other, &alike)] {
+            let mut target = seen_from(12, -4);
+            let mut macroblocks = [Macroblock::Whole; COLUMNS * HEIGHT / 16];
+            macroblocks[COLUMNS + 1] = Macroblock::Missing;
+            spoil(&mut target, None, 1, 1, 0);
+            let mut scene = scene(Some(future), None);
+            scene.picture_type = PictureType::B;
+            scene.references.past = Some(past);
+            assert_eq!(run(&scene, &mut macroblocks, &mut target), 1);
+            assert_eq!(worst(&target, &alike), 0);
+        }
+    }
+
     /// The smallest picture there is leaves a match no room to move in.
     #[test]
     fn a_single_column_is_searched_without_leaving_it() {

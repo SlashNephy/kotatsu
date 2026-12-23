@@ -145,9 +145,17 @@ pub(crate) fn predict(
     } {
         return false;
     }
-    let mut form = |s: usize, average: bool| match scene.parity {
-        None => frame_picture(scene, motion, s, column, row, band, average),
-        Some(parity) => field_picture(scene, motion, s, parity, column, row, band, average),
+    let mut form = |s: usize, average: bool| {
+        let place = Place {
+            column,
+            y: (row * 16) as i32,
+            lines: Lines::WHOLE,
+            band,
+        };
+        match scene.parity {
+            None => frame_picture(scene, motion, s, place, average),
+            Some(parity) => field_picture(scene, motion, s, parity, place, average),
+        }
     };
     // The second direction is averaged into the first.
     (!forward || form(0, false)) && (!backward || form(1, forward))
@@ -178,26 +186,18 @@ fn frame_picture(
     scene: &Scene<'_>,
     motion: &Motion,
     s: usize,
-    column: usize,
-    row: usize,
-    band: &mut Band<'_>,
+    mut place: Place<'_, '_>,
     average: bool,
 ) -> bool {
     let Some(source) = source(scene, s) else {
         return false;
-    };
-    let mut place = Place {
-        column,
-        y: (row * 16) as i32,
-        lines: Lines::WHOLE,
-        band,
     };
     match motion.motion_type {
         motion_type::FRAME_OR_16X8 => place.form(source, None, motion.vector(0, s), average),
         motion_type::FIELD => {
             // One prediction per field of the macroblock, each from the
             // reference field motion_vertical_field_select names.
-            place.y = (row * 8) as i32;
+            place.y /= 2;
             for r in 0..2 {
                 let parity = usize::from(motion.field_select[r * 2 + s] & 1);
                 place.lines = Lines::field(r);
@@ -209,7 +209,7 @@ fn frame_picture(
             // field of the same parity, with the decoded vector, and the one
             // of the opposite parity, with that vector scaled by the field
             // distance m and moved by e (Tables 7-11 and 7-12).
-            place.y = (row * 8) as i32;
+            place.y /= 2;
             for r in 0..2 {
                 let m = if (r == 0) == scene.top_field_first {
                     1
@@ -225,24 +225,14 @@ fn frame_picture(
     true
 }
 
-#[allow(clippy::too_many_arguments)]
 fn field_picture(
     scene: &Scene<'_>,
     motion: &Motion,
     s: usize,
     parity: usize,
-    column: usize,
-    row: usize,
-    band: &mut Band<'_>,
+    mut place: Place<'_, '_>,
     average: bool,
 ) -> bool {
-    let y = (row * 16) as i32;
-    let mut place = Place {
-        column,
-        y,
-        lines: Lines::WHOLE,
-        band,
-    };
     match motion.motion_type {
         motion_type::FIELD => {
             let selected = usize::from(motion.field_select[s] & 1);
@@ -254,6 +244,7 @@ fn field_picture(
         motion_type::FRAME_OR_16X8 => {
             // 16x8: the upper and lower halves each have a vector and a
             // reference field of their own (7.6.7.3).
+            let y = place.y;
             for r in 0..2 {
                 let selected = usize::from(motion.field_select[r * 2 + s] & 1);
                 let Some(source) = field_source(scene, s, selected) else {

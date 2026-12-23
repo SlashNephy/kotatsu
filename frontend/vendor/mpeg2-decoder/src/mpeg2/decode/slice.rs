@@ -126,7 +126,8 @@ pub(crate) fn decode_slice(
     block: &mut Block,
 ) -> Read<()> {
     let mut decoded = 0..0;
-    let result = macroblocks(context, slice, row, band, line, block, &mut decoded);
+    let target = Target { row, band, line };
+    let result = macroblocks(context, slice, target, block, &mut decoded);
     let whole = line[decoded].iter_mut();
     for mb in whole.filter(|mb| **mb == Macroblock::Whole) {
         if slice.truncated {
@@ -138,18 +139,23 @@ pub(crate) fn decode_slice(
     result
 }
 
+/// The macroblock row that a slice is decoded into.
+struct Target<'a, 'b> {
+    row: usize,
+    band: &'a mut Band<'b>,
+    line: &'a mut [Macroblock],
+}
+
 /// The macroblocks of [`decode_slice`], which are noted in `decoded`.
 #[inline(always)]
-#[allow(clippy::too_many_arguments)]
 fn macroblocks(
     context: &Context<'_>,
     slice: &Slice,
-    row: usize,
-    band: &mut Band<'_>,
-    line: &mut [Macroblock],
+    target: Target<'_, '_>,
     block: &mut Block,
     decoded: &mut Range<usize>,
 ) -> Read<()> {
+    let Target { row, band, line } = target;
     let end = slice.data_end_bit.unwrap_or(context.data.len() * 8);
     let mut r = BitReader::at_bit(context.data, slice.data_start_bit);
     let mut state = State {
@@ -773,6 +779,22 @@ mod tests {
         let decoded = decode(&picture(PictureType::I), None, &text, None);
         assert!(decoded.result.is_err());
         assert_eq!(decoded.line, [Doubtful, Missing, Missing, Missing]);
+    }
+
+    /// A block has 64 coefficients, also when the end comes right after one
+    /// too many.
+    #[test]
+    fn a_coefficient_past_the_last_breaks_the_slice() {
+        // Escaped, with levels of 1, runs of 31 and 30 fill the block after
+        // the DC. The shortest coefficient is read together with the end.
+        let run = "000001 011111 000000000001";
+        for (last, whole) in [("", true), ("110", false)] {
+            let rest = "10010 10010 10010 0010 0010";
+            let runs = format!("{run} 000001 011110 000000000001");
+            let text = format!("1 1 100 {runs} {last} 10 {rest}");
+            let decoded = decode(&picture(PictureType::I), None, &text, None);
+            assert_eq!(decoded.result.is_ok(), whole, "{last}");
+        }
     }
 
     /// 7.2.1: the DC is predicted from the block before, starts from the
