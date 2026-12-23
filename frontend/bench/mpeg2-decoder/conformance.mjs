@@ -3,7 +3,7 @@
 // 合格の線は limits.mjs にある。まだ届かないものは、理由と、今より悪くならないための線 (allow) を known.json に書く。
 // 書いていないものが落ちたとき、書いた線より悪くなったとき、書いてあるものが通ったときに、失敗にする。
 //
-// 使い方: node conformance.mjs [--decoder builtin] [--only 名前の一部] [--build 組んだものの出力先] [--json]
+// 使い方: node conformance.mjs [--decoder builtin] [--only 名前の一部] [--build 組んだものの出力先 [--threads 4]] [--json]
 import { parseArgs } from 'node:util';
 
 import { formatPsnr } from './lib/compare.mjs';
@@ -15,12 +15,14 @@ const { values: options } = parseArgs({
     decoder: { type: 'string', multiple: true, default: decoderNames },
     only: { type: 'string' },
     build: { type: 'string' },
+    threads: { type: 'string', default: '1' },
     json: { type: 'boolean', default: false },
   },
 });
 const rows = await runConformance({
   decoders: options.decoder,
   build: options.build,
+  threads: Number(options.threads),
   only: options.only,
 });
 

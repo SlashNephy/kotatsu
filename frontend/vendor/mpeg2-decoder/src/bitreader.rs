@@ -208,31 +208,57 @@ pub struct StartCode {
 /// practice that one up-front pass is simpler than incremental scanning, and it
 /// lets the header/slice parsers work on known-bounded ranges.
 pub fn find_start_codes(data: &[u8]) -> Vec<StartCode> {
-    let mut out = Vec::new();
-    if data.len() < 4 {
-        return out;
-    }
-    // The third byte decides: above zero it rules out a prefix starting at
-    // this byte and at the next two, and only a zero can start one at the
-    // next byte, so most of the stream is passed three bytes at a time.
-    let mut i = 0;
-    while i < data.len() - 3 {
-        match data[i + 2] {
-            0 => i += 1,
-            1 => {
-                if data[i] == 0 && data[i + 1] == 0 {
-                    out.push(StartCode {
-                        code: data[i + 3],
-                        offset: i,
-                        payload_offset: i + 4,
-                    });
-                }
-                i += 3;
+    let mut from = 0;
+    std::iter::from_fn(|| {
+        let offset = next_start_code(data, from)?;
+        from = offset + 3;
+        Some(StartCode {
+            code: data[from],
+            offset,
+            payload_offset: from + 1,
+        })
+    })
+    .collect()
+}
+
+/// Where the first start code at or after `from` begins, if all four of its
+/// bytes are there.
+pub fn next_start_code(data: &[u8], from: usize) -> Option<usize> {
+    let end = data.len().saturating_sub(3);
+    let mut at = from;
+    while at < end {
+        // Eight places at once. Coded data hardly ever comes this close to a
+        // prefix, so that the look at each byte below is rare.
+        if let Some(bytes) = data.get(at..at + 10) {
+            let word = |i: usize| {
+                bytes[i..]
+                    .first_chunk()
+                    .map_or(0, |w| u64::from_ne_bytes(*w))
+            };
+            let (first, second, third) = (word(0), word(1), word(2));
+            if !has_zero(first | second | third & !ONES) {
+                at += 8;
+                continue;
             }
-            _ => i += 3,
+        }
+        for _ in 0..8 {
+            if at < end && data[at..at + 3] == [0, 0, 1] {
+                return Some(at);
+            }
+            at += 1;
         }
     }
-    out
+    None
+}
+
+/// One in every byte.
+const ONES: u64 = u64::MAX / 0xff;
+
+/// Whether any byte of `word` is zero.
+fn has_zero(word: u64) -> bool {
+    // Taking one from every byte turns on the top bit of the lowest zero, and
+    // otherwise only that of bytes above it or that had it on already.
+    word.wrapping_sub(ONES) & !word & (ONES << 7) != 0
 }
 
 #[cfg(test)]
@@ -289,5 +315,23 @@ mod tests {
         assert!(expected.len() > 100);
         assert_eq!(found, expected);
         assert!(find_start_codes(&data[..3]).is_empty());
+    }
+
+    /// Most of a stream has no zeros around a start code, at any distance
+    /// from where the search began.
+    #[test]
+    fn a_lone_start_code_is_found_at_any_distance() {
+        for length in 4..40 {
+            for offset in 0..=length - 4 {
+                for filler in [1, 2, 0x80, 0xff] {
+                    let mut data = vec![filler; length];
+                    data[offset..offset + 3].copy_from_slice(&[0, 0, 1]);
+                    for from in 0..length + 4 {
+                        let expected = (from <= offset).then_some(offset);
+                        assert_eq!(next_start_code(&data, from), expected);
+                    }
+                }
+            }
+        }
     }
 }

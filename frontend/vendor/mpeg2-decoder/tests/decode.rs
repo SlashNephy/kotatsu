@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use kotatsu_mpeg2_decoder::mpeg2::constants::{PictureStructure, PictureType};
 use kotatsu_mpeg2_decoder::mpeg2::decode::{DecodedFrame, Decoder, DisplayOrder};
 use kotatsu_mpeg2_decoder::mpeg2::headers::{parse_elementary_stream, Picture, Slice};
-use kotatsu_mpeg2_decoder::{ShownFrame, VideoDecoder};
+use kotatsu_mpeg2_decoder::{help_decoding, ShownFrame, VideoDecoder};
 
 fn read_fixture(name: &str) -> Vec<u8> {
     std::fs::read(format!("{}/testdata/{name}", env!("CARGO_MANIFEST_DIR")))
@@ -107,24 +107,27 @@ fn packet_size_does_not_change_the_output() {
     }
 }
 
-/// Macroblock rows depend on nothing of each other.
+/// Which thread decodes a row, and when, does not matter.
 #[test]
-fn the_order_of_the_rows_does_not_change_the_output() {
-    for name in ["ip.m2v", "hd1080i.m2v"] {
+fn helping_threads_do_not_change_the_output() {
+    let mut random = Random(0x9e37_79b9_7f4a_7c15);
+    let mut streams = Vec::new();
+    for (name, ..) in GOLDEN {
         let data = read_fixture(name);
-        let decode = |reversed: bool| -> Vec<Vec<u8>> {
-            let mut decoder = Decoder::new();
-            let pictures = parse_elementary_stream(&data).expect("the fixture parses");
-            let decode = |mut picture: Picture| {
-                if reversed {
-                    picture.slices.reverse();
-                }
-                let frame = decoder.decode_frame(&data, &picture, None);
-                samples(&frame.expect("a frame"))
-            };
-            pictures.into_iter().map(decode).collect()
-        };
-        assert!(decode(true) == decode(false), "{name}");
+        let mut damaged = data.clone();
+        for _ in 0..20 {
+            let at = random.below(damaged.len());
+            damaged[at] = random.next() as u8;
+        }
+        streams.extend([(name, data), (name, damaged)]);
+    }
+    let decode = |(_, data): &(&str, Vec<u8>)| decode_stream(data, 1 << 16);
+    let alone: Vec<_> = streams.iter().map(decode).collect();
+    for helpers in 1..=3 {
+        std::thread::spawn(|| help_decoding());
+        for (stream, alone) in streams.iter().zip(&alone) {
+            assert!(decode(stream) == *alone, "{} with {helpers}", stream.0);
+        }
     }
 }
 

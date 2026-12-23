@@ -42,9 +42,10 @@ function scaling(speed, label, threads) {
 export const goals = [
   {
     name: 'MPEG-2 conformance: all streams',
+    // 複数のスレッドのものも計測したときは、合格の少ない方。
     measure({ conformance }, label) {
-      const row = conformance.find((result) => result.label === label);
-      return row === undefined ? null : row;
+      const rows = conformance.filter((result) => result.label === label);
+      return rows.toSorted((a, b) => a.passed - b.passed)[0] ?? null;
     },
     reached: (row) => row.passed === row.total,
     format: (row) => `${row.passed}/${row.total}`,
@@ -75,7 +76,8 @@ export const goals = [
   },
   {
     name: 'wasm: 80 KiB or less with brotli',
-    measure: ({ size }, label) => size.find((row) => row.label === label).brotli,
+    measure: ({ size }, label) =>
+      Math.max(...size.filter((row) => row.label === label).map((row) => row.brotli)),
     reached: (bytes) => bytes <= 80 * 1024,
     format: (bytes) => `${(bytes / 1024).toFixed(0)} KiB`,
   },

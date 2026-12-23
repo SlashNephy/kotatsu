@@ -21,7 +21,9 @@
 //!
 //! A picture is decoded by macroblock row. A row takes its slices, the
 //! frames predicted from and its own band of the frame, and nothing from the
-//! other rows, so the rows can be decoded in any order.
+//! other rows, so the rows can be decoded in any order, or at the same time
+//! by the threads that called [`help_decoding`]. How many these are never
+//! changes a sample.
 //!
 //! Prediction and the inverse DCT are kept out of line (`#[inline(never)]`).
 //! Inlined into the macroblock loop they make one function large enough that
@@ -33,6 +35,7 @@ mod idct;
 mod motion;
 mod order;
 mod picture;
+mod pool;
 mod predict;
 mod simd;
 mod slice;
@@ -46,6 +49,7 @@ use crate::mpeg2::headers::Picture;
 
 pub use frame::{DecodedFrame, FrameInfo, Plane};
 pub use order::{DisplayOrder, Reorderable};
+pub use pool::help_decoding;
 
 use frame::FrameBuffer;
 use picture::Work;

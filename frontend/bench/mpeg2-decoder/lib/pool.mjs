@@ -3,10 +3,12 @@ import { availableParallelism } from 'node:os';
 import { Worker } from 'node:worker_threads';
 
 // runJobs は、jobs を url の worker で並べて処理し、結果を jobs の順に返す。timeoutMs を過ぎた worker は止め、error を結果にする。
-export async function runJobs(url, jobs, { concurrency, timeoutMs = 120_000 } = {}) {
+// threads は、1 つの仕事が使うスレッドの数。多いほど、並べる数を減らす。
+export async function runJobs(url, jobs, { concurrency, threads = 1, timeoutMs = 120_000 } = {}) {
   const results = Array.from({ length: jobs.length });
   const queue = jobs.keys();
-  const width = concurrency ?? Math.max(1, Math.min(12, availableParallelism() - 2));
+  const width =
+    concurrency ?? Math.max(1, Math.floor(Math.min(12, availableParallelism() - 2) / threads));
   await Promise.all(
     Array.from({ length: width }, async () => {
       for (const index of queue) {

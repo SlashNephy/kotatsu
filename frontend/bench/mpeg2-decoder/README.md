@@ -55,6 +55,16 @@ MISE_ENV=mpeg2toh264 mise run //frontend:mpeg2-decoder bench/mpeg2-decoder/.work
 mise run //frontend:mpeg2-bench --build bench/mpeg2-decoder/.work/build
 ```
 
+複数のスレッドでデコードするものは、組んでから渡します。4スレッドで計測し、配信するもの（1スレッド）との比を出します。
+
+```bash
+MISE_ENV=mpeg2toh264 mise run //frontend:mpeg2-bench:threaded
+```
+
+```bash
+mise run //frontend:mpeg2-bench --threaded bench/mpeg2-decoder/.work/threaded
+```
+
 ## 適合性の試験
 
 ```bash
@@ -88,4 +98,17 @@ MISE_ENV=mpeg2toh264 mise run //frontend:mpeg2-bench:checked
 
 ```bash
 mise run //frontend:mpeg2-bench:robustness --build bench/mpeg2-decoder/.work/checked
+```
+
+## 複数のスレッドでの検査
+
+適合性の試験と壊れた入力の検査は、どちらも`--threads`でスレッドの数を渡せます。`--threads`を付けて組んだもの（`mpeg2-bench:threaded`）が要ります。
+壊れた入力の検査では、配信するもの（1スレッド）と出力が1ビットも違わないことも確認します。
+
+```bash
+mise run //frontend:mpeg2-bench:conformance --decoder builtin --build bench/mpeg2-decoder/.work/threaded --threads 4
+```
+
+```bash
+mise run //frontend:mpeg2-bench:robustness --build bench/mpeg2-decoder/.work/threaded --threads 4
 ```
