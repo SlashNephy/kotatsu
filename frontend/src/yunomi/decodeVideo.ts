@@ -1,8 +1,11 @@
 // ブラウザの中でデコードする経路 (設計書 7.2) の、映像のデコーダ。利用者が選んだもの (videoDecoder.ts) を、worker が同じ形で扱えるようにする。
 import initBuiltin, { Mpeg2Decoder } from '@kotatsu/mpeg2-decoder';
+import initThreaded, { Mpeg2Decoder as ThreadedMpeg2Decoder } from '@kotatsu/mpeg2-decoder/threads';
 import type { DecoderModule as FFmpegModule } from '@kotatsu/ffmpeg-decoder';
 
+import type { DecodeHelp } from './decodeHelpers';
 import type { PlanePointer } from './pictureRenderer';
+import type { VideoDecoderName } from './videoDecoder';
 
 // DecodedVideo は、デコードしたフレーム。面は WASM のメモリを指すので、次に VideoDecoder を呼ぶまで使える。
 export type DecodedVideo = {
@@ -22,6 +25,8 @@ export type DecodedVideo = {
 };
 
 export type VideoDecoder = {
+  // name は、開いたデコーダ。
+  readonly name: VideoDecoderName;
   // push は、PES を 1 つ渡す。渡したら、next が null を返すまで呼ぶ。
   push(data: Uint8Array, pts: number | null): void;
   // next は、次に映すフレームを、表示の順に 1 つ返す。次の PES が要るなら null。
@@ -32,16 +37,65 @@ export type VideoDecoder = {
   reset(): void;
 };
 
-// openBuiltinVideo は、Kotatsu で保守するデコーダ (vendor/mpeg2-decoder) を開く。
-export async function openBuiltinVideo(wasmUrl: string): Promise<VideoDecoder> {
-  const { memory } = await initBuiltin({ module_or_path: wasmUrl });
-  const decoder = new Mpeg2Decoder();
+// maxDecodeThreads は、独自実装のデコーダに使うスレッドの数の上限 (設計書 付録 A)。
+const maxDecodeThreads = 4;
+
+// decodeThreads は、独自実装のデコーダに使うスレッドの数を決める。スレッドの間でメモリを共有できるのは crossOriginIsolated の画面だけなので、
+// ほかの画面では 1 本にする。映像の描画や音の処理が遅れないよう、CPU の論理コアの半分までにする。
+export function decodeThreads(isolated: boolean, cores: number): number {
+  return isolated ? Math.min(maxDecodeThreads, Math.max(1, Math.floor(cores / 2))) : 1;
+}
+
+// BuiltinURLs は、独自実装のデコーダの WASM の URL。threaded は、複数のスレッドでデコードするもの。
+export type BuiltinURLs = { single: string; threaded: string };
+
+// openBuiltinVideo は、Kotatsu で保守するデコーダ (vendor/mpeg2-decoder) を、threads 本のスレッドで開く。
+// 1 本より多ければ、残りの分の手伝う worker を callHelpers で頼む。
+// 共有メモリを確保できないなど、複数のスレッドで開けなければ、1 本で開き直す。
+export async function openBuiltinVideo(
+  urls: BuiltinURLs,
+  threads: number,
+  callHelpers: (help: DecodeHelp) => void,
+): Promise<VideoDecoder> {
+  if (threads > 1) {
+    try {
+      return await openThreadedVideo(urls.threaded, threads, callHelpers);
+    } catch (error) {
+      console.warn('decoding with threads is unavailable; using a single thread', error);
+    }
+  }
+  const { memory } = await initBuiltin({ module_or_path: urls.single });
+
+  return builtinVideo(new Mpeg2Decoder(), memory);
+}
+
+// openThreadedVideo は、複数のスレッドでデコードするデコーダを開き、手伝う worker を頼む。
+// デコーダは、手伝う worker がいなければ自分だけでデコードするので、用意ができるのを待たずに使い始める。
+async function openThreadedVideo(
+  wasmUrl: string,
+  threads: number,
+  callHelpers: (help: DecodeHelp) => void,
+): Promise<VideoDecoder> {
+  const module = await WebAssembly.compileStreaming(fetch(wasmUrl));
+  const { memory } = await initThreaded({ module_or_path: module });
+  const decoder = new ThreadedMpeg2Decoder();
+  callHelpers({ count: threads - 1, module, memory });
+
+  return builtinVideo(decoder, memory);
+}
+
+// builtinVideo は、独自実装のデコーダを VideoDecoder の形にする。
+function builtinVideo(
+  decoder: Mpeg2Decoder | ThreadedMpeg2Decoder,
+  memory: WebAssembly.Memory,
+): VideoDecoder {
   const plane = (component: number): PlanePointer => ({
     pointer: decoder.planePointer(component),
     stride: decoder.planeStride(component),
   });
 
   return {
+    name: 'builtin',
     push: (data, pts) => decoder.push(data, pts),
     next: () =>
       decoder.next()
@@ -107,6 +161,7 @@ export function openFFmpegVideo(module: FFmpegModule): VideoDecoder {
   };
 
   return {
+    name: 'ffmpeg',
     push: (data, pts) => {
       if (input.size < data.length) {
         if (input.pointer !== 0) {

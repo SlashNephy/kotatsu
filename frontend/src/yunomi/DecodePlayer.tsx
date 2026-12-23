@@ -7,6 +7,7 @@ import { type CaptionStyle, type Captions, createCaptions } from './captions';
 import { type Crop, cropStyle, isCropped, noCrop, scales } from './crop';
 import type { FallbackReason } from './decodeJudge';
 import { DecodeMedia } from './decodeMedia';
+import { startDecodeHelpers } from './decodeHelpers';
 import { decodeReading } from './decodeReading';
 import { useInterpolation, useInterpolationRate } from './frameInterpolation';
 import { useHDRDisplay, useHDROutput } from './hdr';
@@ -268,8 +269,16 @@ export function DecodePlayer({
     };
     // rates は、今の読み込みで最後に届いた放送の内訳。TS の異常の数を、読み込みの様子に入れる。
     let rates: { load: number; snapshot: BroadcastRatesSnapshot } | null = null;
+    let stopHelpers: (() => void) | null = null;
     const onMessage = (event: MessageEvent<FromDecodeWorker>) => {
       const message = event.data;
+      if (message.type === 'help') {
+        stopHelpers = startDecodeHelpers(message.help, () =>
+          worker.postMessage({ type: 'helping' } satisfies ToDecodeWorker),
+        );
+
+        return;
+      }
       if (message.type === 'rates') {
         if (message.load === media.currentLoad) {
           rates = { load: message.load, snapshot: message.rates };
@@ -393,6 +402,7 @@ export function DecodePlayer({
       renderer.destroy();
       media.dispose();
       worker.terminate();
+      stopHelpers?.();
       engineRef.current = null;
       mediaRef.current = null;
       handlers.current.onMedia?.(null);

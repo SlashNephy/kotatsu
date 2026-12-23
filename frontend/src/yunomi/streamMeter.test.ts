@@ -336,6 +336,7 @@ describe('StreamMeter', () => {
       notUpscaled: null,
       hdr: false,
     },
+    decoder: null,
   });
 
   test('変換の経路の読みから、ビットレートと TS の異常と放送の映像を溜める', () => {

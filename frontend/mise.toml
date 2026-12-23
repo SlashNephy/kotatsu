@@ -23,6 +23,10 @@ run = "./scripts/build-mpeg2toh264.sh"
 [tasks.mpeg2-decoder]
 run = "./scripts/build-mpeg2-decoder.sh"
 
+# 同じソースから、複数のスレッドでデコードするものをビルドし直す。ソースを変えたら、どちらも流す。
+[tasks."mpeg2-decoder:threads"]
+run = "./scripts/build-mpeg2-decoder.sh --threads"
+
 # デコーダの lint とテスト。テストは、デコードした映像をハッシュで確認する。
 [tasks."mpeg2-decoder:check"]
 dir = "{{config_root}}/vendor/mpeg2-decoder"
@@ -83,10 +87,6 @@ run = "node ./bench/mpeg2-decoder/robustness.mjs"
 # 整数のオーバーフローを検出するデコーダを .work/checked に組む。MISE_ENV=mpeg2toh264 を付けて実行する。
 [tasks."mpeg2-bench:checked"]
 run = "./scripts/build-mpeg2-decoder.sh bench/mpeg2-decoder/.work/checked --config profile.release.overflow-checks=true --config profile.release.debug-assertions=true"
-
-# 複数のスレッドでデコードするものを .work/threaded に組む。MISE_ENV=mpeg2toh264 を付けて実行する。
-[tasks."mpeg2-bench:threaded"]
-run = "./scripts/build-mpeg2-decoder.sh --threads bench/mpeg2-decoder/.work/threaded"
 
 # GraphQL のクエリから、Relay の型とアーティファクト (__generated__) を生成する。
 # watchman があれば使おうとするが、使わなくても足りるので切る。

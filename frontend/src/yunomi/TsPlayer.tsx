@@ -635,6 +635,7 @@ export function TsPlayer({
                   scrambled: slot.stats.scrambled,
                 },
           source: sourcePicture(player, slot),
+          decoder: null,
         });
       }
     };

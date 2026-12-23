@@ -3,7 +3,8 @@
 ブラウザ内でデコードする経路（設計書 7.2）で使う、放送の映像（MPEG-2）のデコーダです。Rust で書き、WebAssembly にビルドして使います。
 
 PES を 1 つずつ渡すと、ピクチャに分けてデコードし、表示の順にフレームを返します。
-受け付けるのは Main Profile の 4:2:0 だけです（大きさは 1920×1152 まで）。スレッドは使いません（`crossOriginIsolated`が要らないようにするため）。
+受け付けるのは Main Profile の 4:2:0 だけです（大きさは 1920×1152 まで）。
+同じソースから、1 スレッドのものと、複数のスレッドでデコードするものの 2 つをビルドします。複数のスレッドのものは、`crossOriginIsolated`の画面だけで使えます。
 
 ## ソースの取り込み元
 
@@ -25,6 +26,10 @@ MISE_ENV=mpeg2toh264 mise run //frontend:mpeg2-decoder:check
 MISE_ENV=mpeg2toh264 mise run //frontend:mpeg2-decoder
 ```
 
+```bash
+MISE_ENV=mpeg2toh264 mise run //frontend:mpeg2-decoder:threads
+```
+
 同じソースからは同じファイルができるので、CI はビルドし直したものとここのファイルに差分がないことを確認します。
 
 | ファイル | 内容 |
@@ -33,4 +38,6 @@ MISE_ENV=mpeg2toh264 mise run //frontend:mpeg2-decoder
 | `LICENSE` | 取り込んだコードのライセンス（MIT） |
 | `LICENSE-third-party` | WebAssembly に入る、Rust の標準ライブラリなどのライセンス |
 | `dist/` | `@kotatsu/mpeg2-decoder`。WebAssembly を読み込む JavaScript と、その型（wasm-bindgen が作ります） |
+| `dist/threads/` | `@kotatsu/mpeg2-decoder/threads`。複数のスレッドでデコードするもの |
 | `../../public/mpeg2-decoder/decoder.wasm` | デコーダの WebAssembly。明示的な URL で配信します |
+| `../../public/mpeg2-decoder/threads/decoder.wasm` | 複数のスレッドでデコードするものの WebAssembly |

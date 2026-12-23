@@ -3,7 +3,7 @@
 //
 // 使い方: node bench.mjs [--build 組んだものの出力先] [--threaded 組んだものの出力先] [--file 録画.ts] [--rounds 5] [--json]
 //   --build     scripts/build-mpeg2-decoder.sh に出力先を渡して組んだものも、並べて計測する
-//   --threaded  --threads を付けて組んだものも、4 スレッドで計測する
+//   --threaded  scripts/build-mpeg2-decoder.sh に --threads と出力先を渡して組んだものも、4 スレッドで計測する
 //   --file      合成の映像の代わりに、手元の映像 (.ts、.m2v) を計測する。何度でも渡せる。適合性の試験は省く
 import { existsSync, readFileSync } from 'node:fs';
 import { availableParallelism, cpus } from 'node:os';
@@ -39,6 +39,7 @@ const lossPictures = 150;
 
 const targets = [
   { label: 'builtin', decoder: 'builtin', threads: 1 },
+  { label: 'builtin', decoder: 'builtin', threads: 4 },
   { label: 'ffmpeg', decoder: 'ffmpeg', threads: 1 },
 ];
 // 目標は、作り直すデコーダのもの。組んだものがあればそれを、なければ配信するものを見る。
@@ -133,10 +134,11 @@ const loss = lossResults.map((result, index) => {
 // 適合性は、配信するものと、組んだものを分けて流す (known.json は、配信するものの話なので、ここでは合格の数だけを見る)。
 const conformance = [];
 if (options.file.length === 0) {
+  // 配信する 2 つのデコーダは、まとめて流す方が早い。
   const shipped = await runConformance({ decoders: ['builtin', 'ffmpeg'] });
   for (const { label, decoder, build, threads } of targets) {
     const rows =
-      build === undefined
+      build === undefined && threads === 1
         ? shipped.filter((row) => row.decoder === decoder)
         : await runConformance({ decoders: [decoder], build, threads });
     const mpeg2 = rows.filter((row) => !row.mpeg1);
@@ -154,7 +156,7 @@ if (options.file.length === 0) {
 }
 
 const size = targets.map(({ label, decoder, build, threads }) => {
-  const wasm = readFileSync(wasmPath(decoder, build));
+  const wasm = readFileSync(wasmPath(decoder, { build, threads }));
   return { label, threads, bytes: wasm.length, brotli: brotliCompressSync(wasm).length };
 });
 

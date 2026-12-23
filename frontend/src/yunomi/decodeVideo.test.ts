@@ -2,9 +2,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import createFFmpegModule from '@kotatsu/ffmpeg-decoder';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { openBuiltinVideo, openFFmpegVideo, type VideoDecoder } from './decodeVideo';
+import { decodeThreads, openBuiltinVideo, openFFmpegVideo, type VideoDecoder } from './decodeVideo';
 
 const root = join(import.meta.dirname, '..', '..');
 
@@ -23,8 +23,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const builtinURLs = {
+  single: 'mpeg2-decoder/decoder.wasm',
+  threaded: 'mpeg2-decoder/threads/decoder.wasm',
+};
+
 const open = {
-  builtin: () => openBuiltinVideo('mpeg2-decoder/decoder.wasm'),
+  builtin: () => openBuiltinVideo(builtinURLs, 1, () => {}),
   ffmpeg: async () =>
     openFFmpegVideo(await createFFmpegModule({ locateFile: () => 'ffmpeg/decoder.wasm' })),
 };
@@ -102,3 +107,35 @@ test.each(['builtin', 'ffmpeg'] as const)(
     expect(play(decoder).map((frame) => frame.info.pts)).toEqual(all);
   },
 );
+
+test.each([
+  { name: 'メモリを共有できない画面では 1 本', isolated: false, cores: 16, want: 1 },
+  { name: '論理コアの半分まで', isolated: true, cores: 4, want: 2 },
+  { name: '奇数なら切り捨てる', isolated: true, cores: 7, want: 3 },
+  { name: '多くても 4 本', isolated: true, cores: 32, want: 4 },
+  { name: '論理コアが 1 つでも 1 本は使う', isolated: true, cores: 1, want: 1 },
+])('デコードするスレッドの数: $name', ({ isolated, cores, want }) => {
+  expect(decodeThreads(isolated, cores)).toBe(want);
+});
+
+describe('複数のスレッドで開く', () => {
+  test('手伝う worker を頼み、いなくても 1 スレッド用と同じフレームが出る', async () => {
+    const callHelpers = vi.fn();
+    const decoder = await openBuiltinVideo(builtinURLs, 4, callHelpers);
+
+    expect(callHelpers).toHaveBeenCalledOnce();
+    expect(callHelpers).toHaveBeenCalledWith(expect.objectContaining({ count: 3 }));
+    expect(play(decoder)).toEqual(play(await open.builtin()));
+  });
+
+  test('開けなければ、手伝う worker を頼まずに、1 スレッド用で開き直す', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const callHelpers = vi.fn();
+    const urls = { ...builtinURLs, threaded: 'missing.wasm' };
+    const decoder = await openBuiltinVideo(urls, 4, callHelpers);
+
+    expect(warn).toHaveBeenCalledOnce();
+    expect(callHelpers).not.toHaveBeenCalled();
+    expect(play(decoder)).toEqual(play(await open.builtin()));
+  });
+});

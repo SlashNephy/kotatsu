@@ -1815,6 +1815,12 @@
       "now": "Now",
       "secondsAgo": "{{seconds}} s ago",
       "source": "Broadcast video",
+      "decoder": "Video decoder",
+      "decoders": {
+        "builtin_one": "Built-in ({{count}} thread)",
+        "builtin_other": "Built-in ({{count}} threads)",
+        "ffmpeg": "FFmpeg"
+      },
       "film": "{{picture}} (pulldown detected, shown at 24p)",
       "unfiltered": "{{picture}} (not deinterlaced: WebGL2 is unavailable)",
       "fieldRateDropped": "{{picture}} (shown per frame: the display could not keep up)",

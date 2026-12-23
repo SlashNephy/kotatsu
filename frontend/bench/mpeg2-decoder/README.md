@@ -55,10 +55,10 @@ MISE_ENV=mpeg2toh264 mise run //frontend:mpeg2-decoder bench/mpeg2-decoder/.work
 mise run //frontend:mpeg2-bench --build bench/mpeg2-decoder/.work/build
 ```
 
-複数のスレッドでデコードするものは、組んでから渡します。4スレッドで計測し、配信するもの（1スレッド）との比を出します。
+複数のスレッドでデコードするものも、同じように組んで`--threaded`で渡します。どちらも4スレッドで計測し、1スレッドとの比を出します。
 
 ```bash
-MISE_ENV=mpeg2toh264 mise run //frontend:mpeg2-bench:threaded
+MISE_ENV=mpeg2toh264 mise run //frontend:mpeg2-decoder:threads bench/mpeg2-decoder/.work/threaded
 ```
 
 ```bash
@@ -102,13 +102,13 @@ mise run //frontend:mpeg2-bench:robustness --build bench/mpeg2-decoder/.work/che
 
 ## 複数のスレッドでの検査
 
-適合性の試験と壊れた入力の検査は、どちらも`--threads`でスレッドの数を渡せます。`--threads`を付けて組んだもの（`mpeg2-bench:threaded`）が要ります。
+適合性の試験と壊れた入力の検査は、どちらも`--threads`でスレッドの数を渡せます。2以上を渡すと、配信するもののうち、複数のスレッド用を使います。
 壊れた入力の検査では、配信するもの（1スレッド）と出力が1ビットも違わないことも確認します。
 
 ```bash
-mise run //frontend:mpeg2-bench:conformance --decoder builtin --build bench/mpeg2-decoder/.work/threaded --threads 4
+mise run //frontend:mpeg2-bench:conformance --decoder builtin --threads 4
 ```
 
 ```bash
-mise run //frontend:mpeg2-bench:robustness --build bench/mpeg2-decoder/.work/threaded --threads 4
+mise run //frontend:mpeg2-bench:robustness --threads 4
 ```
