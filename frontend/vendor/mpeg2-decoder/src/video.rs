@@ -37,8 +37,9 @@ struct PendingField {
 /// Decodes an elementary stream given one PES packet at a time.
 ///
 /// Nothing is decoded at the start, after [`Self::reset`], or after an I or P
-/// picture that failed, until an I picture arrives; a B picture is decoded
-/// only with two references.
+/// picture that failed, until an I picture arrives. A B picture needs two
+/// references, except one that leads a closed group of pictures: it is
+/// predicted from the I picture after it alone.
 #[derive(Default)]
 pub struct VideoDecoder {
     splitter: AccessUnitSplitter,
@@ -51,6 +52,9 @@ pub struct VideoDecoder {
     /// Whether the references are good to predict from.
     has_intra: bool,
     skip_b: bool,
+    /// `temporal_reference` of the newest reference, if that is the I picture
+    /// that opened a closed group. The B pictures before it need no other.
+    closed_until: Option<u32>,
 }
 
 impl VideoDecoder {
@@ -100,6 +104,7 @@ impl VideoDecoder {
         self.field = None;
         self.due.clear();
         self.has_intra = false;
+        self.closed_until = None;
     }
 
     fn decode_unit(&mut self, unit: AccessUnit) {
@@ -144,12 +149,29 @@ impl VideoDecoder {
         if !self.has_intra && kind != PictureType::I {
             return;
         }
-        if kind == PictureType::B && (self.skip_b || self.decoder.references() < 2) {
+        let leads_closed_gop = self
+            .closed_until
+            .is_some_and(|end| picture.header.temporal_reference < end);
+        let has_references = self.decoder.references() == 2 || leads_closed_gop;
+        if kind == PictureType::B && (self.skip_b || !has_references) {
             return;
         }
         match self.decoder.decode_frame(data, picture, second_field) {
             Ok(frame) => {
+                // A group said to be closed that was not, or damage. There is
+                // no earlier frame to conceal it with.
+                let info = frame.info();
+                if kind == PictureType::B
+                    && info.missing_reference
+                    && info.concealed_macroblocks > 0
+                {
+                    return;
+                }
                 self.has_intra = true;
+                if kind != PictureType::B {
+                    self.closed_until = (kind == PictureType::I && picture.closed_gop)
+                        .then_some(picture.header.temporal_reference);
+                }
                 self.due.extend(self.display.push(ShownFrame {
                     frame,
                     pts,
@@ -167,6 +189,7 @@ impl VideoDecoder {
     fn lose_references(&mut self) {
         self.decoder.reset();
         self.has_intra = false;
+        self.closed_until = None;
     }
 }
 
