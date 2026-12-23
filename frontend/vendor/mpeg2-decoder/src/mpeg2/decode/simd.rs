@@ -94,6 +94,11 @@ mod wasm {
         }
 
         #[inline(always)]
+        pub fn store(self, v: &mut [i16; 8]) {
+            *v = self.to_array();
+        }
+
+        #[inline(always)]
         pub fn splat(value: i16) -> Self {
             Self(i16x8_splat(value))
         }
@@ -120,11 +125,13 @@ mod wasm {
         #[inline(always)]
         pub fn rounded(low: F32x4, high: F32x4, whole: i32) -> Self {
             let round = f32x4_splat(ROUND);
-            let base = i32x4_splat(ROUND.to_bits() as i32 - whole);
-            Self(i16x8_narrow_i32x4(
-                i32x4_sub(f32x4_add(low.0, round), base),
-                i32x4_sub(f32x4_add(high.0, round), base),
-            ))
+            // The lower half of `ROUND` is zero, so that of each sum is the
+            // integer already.
+            let nearest = i16x8_shuffle::<0, 2, 4, 6, 8, 10, 12, 14>(
+                f32x4_add(low.0, round),
+                f32x4_add(high.0, round),
+            );
+            Self(i16x8_add(nearest, i16x8_splat(whole as i16)))
         }
 
         #[inline(always)]
@@ -153,16 +160,13 @@ mod wasm {
     impl U8x16 {
         #[inline(always)]
         pub fn load(v: &[u8; 16]) -> Self {
-            Self(u8x16(
-                v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11], v[12],
-                v[13], v[14], v[15],
-            ))
+            let bits = u128::from_le_bytes(*v);
+            Self(u64x2(bits as u64, (bits >> 64) as u64))
         }
 
-        /// Eight samples, in the lower half.
         #[inline(always)]
-        pub fn load_half(v: &[u8; 8]) -> Self {
-            Self(i64x2(i64::from_le_bytes(*v), 0))
+        pub fn load_halves(low: &[u8; 8], high: &[u8; 8]) -> Self {
+            Self(u64x2(u64::from_le_bytes(*low), u64::from_le_bytes(*high)))
         }
 
         #[inline(always)]
@@ -173,8 +177,9 @@ mod wasm {
         }
 
         #[inline(always)]
-        pub fn store_half(self, line: &mut [u8; 8]) {
-            *line = i64x2_extract_lane::<0>(self.0).to_le_bytes();
+        pub fn store_halves(self, low: &mut [u8; 8], high: &mut [u8; 8]) {
+            *low = u64x2_extract_lane::<0>(self.0).to_le_bytes();
+            *high = u64x2_extract_lane::<1>(self.0).to_le_bytes();
         }
 
         /// `(a + b + 1) >> 1` in every lane.
@@ -277,6 +282,11 @@ mod array {
         }
 
         #[inline(always)]
+        pub fn store(self, v: &mut [i16; 8]) {
+            *v = self.0;
+        }
+
+        #[inline(always)]
         pub fn splat(value: i16) -> Self {
             Self([value; 8])
         }
@@ -335,10 +345,9 @@ mod array {
             Self(*v)
         }
 
-        /// Eight samples, in the lower half.
         #[inline(always)]
-        pub fn load_half(v: &[u8; 8]) -> Self {
-            Self(from_fn(|i| if i < 8 { v[i] } else { 0 }))
+        pub fn load_halves(low: &[u8; 8], high: &[u8; 8]) -> Self {
+            Self(from_fn(|i| if i < 8 { low[i] } else { high[i - 8] }))
         }
 
         #[inline(always)]
@@ -347,8 +356,9 @@ mod array {
         }
 
         #[inline(always)]
-        pub fn store_half(self, line: &mut [u8; 8]) {
-            *line = from_fn(|i| self.0[i]);
+        pub fn store_halves(self, low: &mut [u8; 8], high: &mut [u8; 8]) {
+            *low = from_fn(|i| self.0[i]);
+            *high = from_fn(|i| self.0[i + 8]);
         }
 
         /// `(a + b + 1) >> 1` in every lane.

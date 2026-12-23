@@ -153,7 +153,7 @@ impl Picture<'_> {
     fn line(&self, component: usize, column: usize, y: usize) -> &[u8] {
         let view = self.target.view(component, self.scene.parity);
         let at = view.offset + y * view.stride + column * size(component);
-        &view.data[at..at + size(component)]
+        &view.data[0][at..at + size(component)]
     }
 
     /// Keep the first of the doubtful macroblocks `run` and conceal the rest.
@@ -381,8 +381,8 @@ struct Run {
 }
 
 struct Matcher<'a> {
-    target: View<'a>,
-    source: View<'a>,
+    target: View<'a, 1>,
+    source: View<'a, 1>,
     borders: &'a [Run],
     fields: i32,
 }
@@ -393,9 +393,9 @@ impl Matcher<'_> {
     fn error(&self, (vx, vy): Vector, limit: u32) -> u32 {
         let (x, y) = (vx >> 1, (vy >> 1) * self.fields);
         let (right, down) = (vx & 1, (vy & 1) * self.fields);
-        let load = |view: &View<'_>, x: i32, y: i32| {
+        let load = |view: &View<'_, 1>, x: i32, y: i32| {
             let at = view.offset + y as usize * view.stride + x as usize;
-            U8x16::load(view.data[at..].first_chunk().expect("a run"))
+            U8x16::load(view.data[0][at..].first_chunk().expect("a run"))
         };
         let (last_x, last_y) = (self.source.width - 16, self.source.height - self.fields);
         let mut sum = 0;

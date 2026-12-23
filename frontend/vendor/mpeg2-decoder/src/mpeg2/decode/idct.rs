@@ -34,7 +34,7 @@ const K: [f32; 8] = [
 /// `cos(7 (2x + 1) pi / 16) * cos(7 (2y + 1) pi / 16) / 4` at `[y][x]`: the
 /// output of a unit F[7][7].
 #[rustfmt::skip]
-const LAST_BASIS: [[f32; 8]; 8] = [
+static LAST_BASIS: [[[f32; 8]; 8]; 2] = [[[0.0; 8]; 8], [
     [0.009515058, -0.027096594, 0.040552918, -0.04783543, 0.04783543, -0.040552918, 0.027096594, -0.009515058],
     [-0.027096594, 0.07716457, -0.11548494, 0.13622378, -0.13622378, 0.11548494, -0.07716457, 0.027096594],
     [0.040552918, -0.11548494, 0.17283542, -0.20387329, 0.20387329, -0.17283542, 0.11548494, -0.040552918],
@@ -43,7 +43,7 @@ const LAST_BASIS: [[f32; 8]; 8] = [
     [-0.040552918, 0.11548494, -0.17283542, 0.20387329, -0.20387329, 0.17283542, -0.11548494, 0.040552918],
     [0.027096594, -0.07716457, 0.11548494, -0.13622378, 0.13622378, -0.11548494, 0.07716457, -0.027096594],
     [-0.009515058, 0.027096594, -0.040552918, 0.04783543, -0.04783543, 0.040552918, -0.027096594, 0.009515058],
-];
+]];
 
 /// The dequantised coefficients of one block, column by column: F[v][u] is at
 /// `u * 8 + v`, which is what the horizontal pass takes four lines at once
@@ -86,13 +86,11 @@ impl Block {
     /// is 1 because of that and is not in `values`.
     #[inline(always)]
     fn control_mismatch(&mut self) -> bool {
-        if self.parity & 1 != 0 {
-            return false;
-        }
+        let even = self.parity & 1 == 0;
         if self.values[63] == 0 {
-            return true;
+            return even;
         }
-        self.values[63] ^= 1;
+        self.values[63] ^= i16::from(even);
         false
     }
 }
@@ -139,25 +137,26 @@ fn transform<const FEW: bool>(x: [F32x4; 8]) -> [F32x4; 8] {
 /// Rounded lines of residual.
 type Residual = [I16x8; 8];
 
-/// `FEW_U` and `FEW_V` say that no horizontal or vertical frequency from 4 on
-/// is in use.
+/// Transform the coefficients and take them out of the block. `FEW_U` and
+/// `FEW_V` say that no horizontal or vertical frequency from 4 on is in use.
 #[inline(always)]
-fn inverse<const FEW_U: bool, const FEW_V: bool>(block: &Block, last: bool) -> Residual {
+fn inverse<const FEW_U: bool, const FEW_V: bool>(block: &mut Block, last: bool) -> Residual {
     // The part of the DC that is a multiple of 8 adds the same integer to
     // every sample. Kept out of the passes, it takes no precision from them.
     let whole = i32::from(block.values[0] >> 3);
-    let column = |u: usize| -> &[i16; 8] {
-        block.values[u * 8..]
-            .first_chunk()
-            .expect("a column of the block")
-    };
     let zero = F32x4::splat(0.0);
     // Lines 0 to 3 and 4 to 7 side by side.
     let mut low = [zero; 8];
     let mut high = [zero; 8];
     let used = if FEW_U { 4 } else { 8 };
     for u in 0..used {
-        let values = I16x8::load(column(u));
+        let column = block.values[u * 8..]
+            .first_chunk_mut()
+            .expect("a column of the block");
+        let values = I16x8::load(column);
+        // Emptied one at a time: for the whole block the compiler would call
+        // out of WebAssembly.
+        I16x8::splat(0).store(column);
         low[u] = values.low_to_f32();
         if !FEW_V {
             high[u] = values.high_to_f32();
@@ -184,15 +183,18 @@ fn inverse<const FEW_U: bool, const FEW_V: bool>(block: &Block, last: bool) -> R
     }
     let left = transform::<FEW_V>(left);
     let right = transform::<FEW_V>(right);
-    std::array::from_fn(|y| {
-        let (mut l, mut r) = (left[y], right[y]);
-        if last {
-            let [a, b, c, d, e, f, g, h] = LAST_BASIS[y];
-            l = l + F32x4::new([a, b, c, d]);
-            r = r + F32x4::new([e, f, g, h]);
-        }
-        I16x8::rounded(l, r, whole)
-    })
+    let mut residual = [I16x8::splat(0); 8];
+    for (y, line) in residual.iter_mut().enumerate() {
+        // One block in two has it, with nothing to foresee it by: adding
+        // zeros costs less than a branch.
+        let [a, b, c, d, e, f, g, h] = LAST_BASIS[usize::from(last)][y];
+        *line = I16x8::rounded(
+            left[y] + F32x4::new([a, b, c, d]),
+            right[y] + F32x4::new([e, f, g, h]),
+            whole,
+        );
+    }
+    residual
 }
 
 /// What a DC of 0 to 7 alone gives, without and with F[7][7] set to 1.
@@ -201,7 +203,7 @@ static FLAT: LazyLock<[[[[i16; 8]; 8]; 8]; 2]> = LazyLock::new(|| {
         std::array::from_fn(|dc| {
             let mut block = Block::EMPTY;
             block.values[0] = dc as i16;
-            inverse::<true, true>(&block, last).map(I16x8::to_array)
+            inverse::<true, true>(&mut block, last).map(I16x8::to_array)
         })
     })
 });
@@ -230,7 +232,6 @@ fn each_line(block: &mut Block, mut emit: impl FnMut(usize, I16x8)) {
         for y in 0..8 {
             emit(y, residual[y]);
         }
-        block.values = [0; 64];
         block.positions = 0;
     }
     block.parity = 0;
@@ -309,7 +310,7 @@ mod tests {
                 let exact = (7.0 * (2 * x + 1) as f64 * PI / 16.0).cos()
                     * (7.0 * (2 * y + 1) as f64 * PI / 16.0).cos()
                     / 4.0;
-                assert_eq!(LAST_BASIS[y][x], exact as f32, "({x}, {y})");
+                assert_eq!(LAST_BASIS[1][y][x], exact as f32, "({x}, {y})");
             }
         }
     }
