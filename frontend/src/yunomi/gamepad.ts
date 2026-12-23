@@ -158,7 +158,7 @@ function subscribe(onChange: () => void): () => void {
   };
 }
 
-// useGamepadMap は、この端末の割り当てと、それを変える関数を返す。null を渡すと、既定に戻す。
+// useGamepadMap は、今の割り当てと、それを変える関数を返す。null を渡すと、既定に戻す。
 export function useGamepadMap(): [GamepadMap, (map: GamepadMap | null) => void] {
   // 文字列で購読し、描くたびに別の割り当てを作らないようにする。
   const raw = useSyncExternalStore(subscribe, loadRaw);

@@ -172,6 +172,34 @@ func TestImportWatchlist(t *testing.T) {
 			},
 			want: []string{seriesWatching},
 		},
+		{
+			name: "a work added in Kotatsu first follows Simkl when it finishes after being watched",
+			steps: []func(t *testing.T, f *fixture){
+				func(t *testing.T, f *fixture) {
+					t.Helper()
+					require.NoError(t, dramalibrary.SetStatus(t.Context(), f.pool, f.alice.UserID, series, dramalibrary.StatusWatching, f.clock.Now()))
+					f.setItems([]*simklItem{{SimklID: 1, TMDBID: series, Status: dramarecord.StatusWatching}}, false)
+				},
+				func(_ *testing.T, f *fixture) {
+					f.setItems([]*simklItem{{SimklID: 1, TMDBID: series, Status: dramarecord.StatusCompleted}}, false)
+				},
+			},
+			want: []string{},
+		},
+		{
+			name: "a work added in Kotatsu first is removed when it is removed from the Simkl watchlist",
+			steps: []func(t *testing.T, f *fixture){
+				func(t *testing.T, f *fixture) {
+					t.Helper()
+					require.NoError(t, dramalibrary.SetStatus(t.Context(), f.pool, f.alice.UserID, series, dramalibrary.StatusWannaWatch, f.clock.Now()))
+					f.setItems([]*simklItem{{SimklID: 1, TMDBID: series, Status: dramarecord.StatusWatching}}, false)
+				},
+				func(_ *testing.T, f *fixture) {
+					f.setItems([]*simklItem{}, true)
+				},
+			},
+			want: []string{},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -248,7 +276,8 @@ func TestImportWatchlistFailure(t *testing.T) {
 }
 
 // TestRequestWatchlistImport は、画面を開いたときは、前に問い合わせてから 30 分たったときだけ取り込み、取り込み直しを押したときは
-// 待たずに取り込むことを確認する。Simkl は、タイマーで問い合わせ続けることを認めていない。
+// 待たずに取り込むことを確認する。連携したときの取り込みも、前の問い合わせに数える。
+// Simkl は、タイマーで問い合わせ続けることを認めていない。
 func TestRequestWatchlistImport(t *testing.T) {
 	t.Parallel()
 
@@ -270,9 +299,11 @@ func TestRequestWatchlistImport(t *testing.T) {
 			require.NoError(t, err)
 			assert.False(t, enqueued, "not connected")
 			f.connect(t, f.alice)
-			enqueued, err = f.service.RequestWatchlistImport(t.Context(), f.pool, f.inserter, f.alice.UserID, false)
+			connections, err := f.service.Connections(t.Context(), f.pool, f.alice.UserID)
 			require.NoError(t, err)
-			assert.True(t, enqueued, "never checked")
+			require.Len(t, connections, 1)
+			require.NotNil(t, connections[0].WatchlistCheckedAt)
+			assert.Equal(t, f.clock.Now(), connections[0].WatchlistCheckedAt.UTC(), "connecting checks the watchlist")
 			f.clock.Advance(tt.advance)
 			enqueued, err = f.service.RequestWatchlistImport(t.Context(), f.pool, f.inserter, f.alice.UserID, tt.force)
 			require.NoError(t, err)

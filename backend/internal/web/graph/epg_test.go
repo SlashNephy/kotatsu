@@ -320,6 +320,18 @@ func TestGuide(t *testing.T) {
 	}
 }
 
+// TestGuideRangeMessage は、番組表の時間帯が長すぎるときのエラーの文面が、判定の上限 (domain.MaxGuideRange) と同じ長さを示すことを確認する。
+func TestGuideRangeMessage(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t, 8*24*time.Hour+time.Hour, domain.MaxGuideRange)
+	from := time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)
+	_, err := new(graph.Resolver).Query().Guide(t.Context(), from, from.Add(domain.MaxGuideRange+time.Second), nil, nil)
+	var got *graph.Error
+	require.ErrorAs(t, err, &got)
+	assert.Contains(t, got.Message, "at most 8 days and 1 hour")
+}
+
 func TestNode(t *testing.T) {
 	t.Parallel()
 
@@ -885,7 +897,7 @@ func TestGuideArchivedPrograms(t *testing.T) {
 	}
 	pastStart := testNow().Add(-5 * 24 * time.Hour).Truncate(time.Hour)
 	archive(9000, "過去の番組", pastStart)
-	// 放送が終わってから猶予の間は、同じ番組が programs にも残っている。
+	// 過去の番組へ移した後に、上流が同じ番組を返して programs に戻ることがある。
 	var current time.Time
 	require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT start_at FROM programs WHERE event_id = 3
 		AND service_id = (SELECT id FROM services WHERE name = 'こたつテスト1')`).Scan(&current))

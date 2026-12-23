@@ -17,7 +17,7 @@ var ErrInvalidCaptureLimit = errors.New("the capture limit must be at least 1")
 
 // CaptureListQuery は、キャプチャの一覧の条件。
 type CaptureListQuery struct {
-	// Keyword は、探す言葉。空白で区切ると、すべての語を、番組名かサービス名に含むものだけを返す。空なら絞らない。
+	// Keyword は、探す言葉。空白で区切ると、すべての語を、番組名、サービス名、撮ったときに出ていた字幕の文のどれかに含むものだけを返す。空なら絞らない。
 	Keyword string
 	// Before は、これより前 (古い) のキャプチャだけを返すためのカーソル。nil なら最も新しいものから返す。
 	Before *domain.CapturePosition

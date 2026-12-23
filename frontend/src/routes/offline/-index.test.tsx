@@ -56,4 +56,17 @@ describe('OfflinePage', () => {
     expect(screen.getByText(/2026\/11\/27\(金\) 12:00/)).toBeTruthy();
     expect(timeZone()).toBe('America/New_York');
   });
+
+  test('録画ごとに「オフライン再生」と「端末から削除」を置く', async () => {
+    vi.mocked(useOfflineRecordings).mockReturnValue({
+      saved: [saved('Recording:1', 'みかんの時間', '2026-11-28T12:00:00Z', 'Asia/Tokyo')],
+      states: new Map(),
+      persisted: true,
+    });
+
+    await renderRoute(Route, '/offline/', '/offline', createDemoEnvironment());
+
+    expect(screen.getByRole('link', { name: 'オフライン再生' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'みかんの時間を端末から削除' })).toBeTruthy();
+  });
 });

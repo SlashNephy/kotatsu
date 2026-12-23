@@ -133,7 +133,8 @@ type Destination interface {
 	// 記録とは別に送るものがあれば、Recorded.FollowUp に入れて返す。送り直しで二重にならないよう、記録を付けた後には失敗を返さない。
 	RecordEpisode(ctx context.Context, token string, workIDs []int32, episode *Episode, rules *StatusRules) (*Recorded, error)
 	// Wishlist は、トークンの持ち主が「見たい」「見てる」にした作品の 1 ページを返す (#928)。cursor が空なら、最初のページを返す。
-	// 続きがなければ、WishlistPage.Next は空。問い合わせの間隔は、呼ぶ側で空ける。
+	// 続きがなければ、WishlistPage.Next は空。作品がなくても、続きがあることもある。
+	// 1 回の呼び出しで 1 回だけ問い合わせる。問い合わせの間隔は、呼ぶ側で空ける。
 	Wishlist(ctx context.Context, token, cursor string) (*WishlistPage, error)
 	// FollowingViewings は、トークンの持ち主がフォローしている人のうち、作品 workIDs に状態を付けた人の 1 ページを返す (#1372)。
 	// cursor が空なら、最初のページを返す。続きがなければ、FollowingPage.Next は空。問い合わせの間隔は、呼ぶ側で空ける。

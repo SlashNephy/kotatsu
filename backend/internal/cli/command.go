@@ -772,7 +772,7 @@ func serve(ctx context.Context, opts *Options, deps *Deps, roles []*Role, all bo
 	eg.Go(func() error {
 		names := registeredRoles(deps, roles, live)
 
-		return opts.RunRegistry(ctx, logger, deps, names, apiListener.Addr().String())
+		return opts.RunRegistry(ctx, logger.With(slog.Any("roles", displayNames(roles, names))), deps, names, apiListener.Addr().String())
 	})
 	eg.Go(func() error {
 		return httpserver.Serve(ctx, metricsLogger, metricsListener, metricsHandler)
@@ -806,6 +806,18 @@ func registeredRoles(deps *Deps, roles []*Role, live *kyusu.Live) []string {
 	}
 
 	return names
+}
+
+// displayNames は、roles のうち names にあるロールの、ログに出す名前を返す。
+func displayNames(roles []*Role, names []string) []string {
+	result := make([]string, 0, len(names))
+	for _, role := range roles {
+		if slices.Contains(names, role.Name) {
+			result = append(result, role.DisplayName())
+		}
+	}
+
+	return result
 }
 
 // newAPI は、tenban の API と SPA のハンドラーを返す。

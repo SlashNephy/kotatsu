@@ -204,7 +204,7 @@ DBにないファイルは、`kotatsu import files`で取り込み直せます�
 CloudNativePGのバックアップや`pg_dump`でDBを残すこともできます。
 その場合は、アプリの秘密キーとキャプチャの画像を、別に残してください。
 アプリの秘密キーをなくすと、DBを戻しても、暗号化して保存した値を読めません。
-その場合は、全員のTOTPとWeb Pushの設定し直しと、Webhookの作り直しが必要です。
+その場合は、全員のTOTPとWeb Pushの設定し直し、Webhookの作り直し、外部の連携のやり直し（Annict、AniList、Simkl、Googleのアプリの登録とアカウントの連携、AnnictとTMDBのトークンの登録）が必要です。
 
 ### 生成物を作り直す
 
@@ -317,6 +317,7 @@ Docker Composeの例は、mikanが1つの`all`の構成です。
 ログは、JSON形式で標準出力に書きます。
 各プロセスは、最後の8000行をメモリにも持ち、管理者は`/admin/logs`の画面で読めます。
 OpenTelemetryのトレースを送るときは、`telemetry.otlp_endpoint`を設定してください。
+メトリクスをOTLPで送るときは、`telemetry.otlp_metrics_endpoint`を設定してください（[telemetryの設定](configuration.md#telemetry)）。
 
 ### 通知する条件
 
@@ -335,7 +336,7 @@ OpenTelemetryのトレースを送るときは、`telemetry.otlp_endpoint`を設
 | 競合している予約がある | `max(kotatsu_reservations{state="conflict"}) > 0` | なし | critical |
 | 故障の状態のチューナーがある | `max(kotatsu_tuners{state="fault"}) > 0` | なし | critical |
 
-- 録画の失敗の通知は最後の失敗から10分続きます。`cancelled`は、ユーザーが取り消した録画です。
+- 録画の失敗の通知は最後の失敗から10分続きます。`cancelled`は、「中止」の状態を足す前のバージョンで、ユーザーが取り消した録画です。今は「中止」にするので、新しくは増えません。
 - EPGの全量の同期は既定では30分ごとに行います。起動した直後は、まだ一度も同期していないので条件を満たします。待つ時間は、最初の同期が終わるまでの時間より長くしてください。
 - 保存先プールの閾値は管理の「保存先」の画面で決めます。閾値が0のプールは通知しません。空き容量は5分ごとに計測するので、待つ時間はそれより長くしてください。
 
@@ -377,6 +378,8 @@ kubectl logs -l app.kubernetes.io/component=neko --tail=1000
 kubectl logs -l app.kubernetes.io/component=mikan --tail=1000
 kubectl logs -l app.kubernetes.io/component=nekonote --tail=1000
 kubectl logs -l app.kubernetes.io/component=kyusu --tail=1000
+# チューナーサーバーにEDCBを使い、nabeを動かしているとき
+kubectl logs -l app.kubernetes.io/component=nabe --tail=1000
 ```
 
 ## アカウントの復旧

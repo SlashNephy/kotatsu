@@ -2,6 +2,7 @@ import { Card, Group, Radio, SimpleGrid, Stack, Text, Title, VisuallyHidden } fr
 import { useTranslation } from 'react-i18next';
 
 import { appIconIds, appIconUrl, useAppIcon, type AppIconId } from './appIcon';
+import { SyncedMark } from './SyncedMark';
 import { useDeviceSave } from './useAutoSave';
 
 // AppIconSettings は、ヘッダーのロゴに出すアイコンを選ぶ設定 (#1665)。端末をまたいで同期する (#1862)。
@@ -19,6 +20,8 @@ export function AppIconSettings() {
           <Title order={3} size="h5">
             {t('settings.appIcon.title')}
           </Title>
+          {/* 選んだロゴは端末をまたいで同期する (#1862)。この端末だけの季節の飾りと同じ画面に並ぶので、同期のアイコンを付ける (#2571)。 */}
+          <SyncedMark />
         </Group>
         <Text size="sm" c="dimmed">
           {t('settings.appIcon.help')}

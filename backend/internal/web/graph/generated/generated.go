@@ -12744,7 +12744,7 @@ type AnimeChannel {
   syobocalChannelIdOverride: Int
   "管理者が上書きした、Annict のチャンネルの ID。上書きしていなければ null。"
   annictChannelIdOverride: Int
-  "使う、しょぼいカレンダーの ChID。上書きがあれば上書きを、なければ取り込んだ対応を使う。null なら、このサービスの番組は照合しない。"
+  "使う、しょぼいカレンダーの ChID。上書きがあれば上書きを、なければ取り込んだ対応を使う。null なら、しょぼいカレンダーには問い合わせず、番組名の解析だけで結びつける。"
   syobocalChannelId: Int
   "使う、Annict のチャンネルの ID。"
   annictChannelId: Int
@@ -13814,7 +13814,7 @@ type CaptureConnection {
 extend type Query {
   """
   ログイン中のユーザーのキャプチャを、残した新しい順に first 件まで返す。
-  keyword を渡すと、空白で区切ったすべての語を、番組名かサービス名に含むものだけを返す。全角と半角、大文字と小文字は区別しない。
+  keyword を渡すと、空白で区切ったすべての語を、番組名、サービス名、撮ったときに出ていた字幕の文のどれかに含むものだけを返す。全角と半角、大文字と小文字は区別しない。
   """
   captures(first: Int! = 50, after: String, keyword: String): CaptureConnection!
   "このサーバーでキャプチャを残せるか。データディレクトリ (storage.data_dir) を設定していなければ false。"
@@ -13878,7 +13878,7 @@ type ViewerEvent {
   streamsDraining: Boolean
   """
   ライブのサービスが、スクランブルされたまま届くと決めたという通知 (設計書 7.1、#1517)。購読を始めた後に決めたものだけを送る。
-  決めるのは、ブラウザ内での変換のストリームを配信する tenban と、kyusu で、決めたらストリームを閉じる。どの tenban や kyusu で決めても届く。
+  決めるのは、ブラウザ内での変換とデコードのストリームを配信する tenban と、kyusu で、決めたらストリームを閉じる。どの tenban や kyusu で決めても届く。
   ライブを流しているプレイヤーは、自分のサービスなら、つなぎ直すのをやめて、理由を出す。接続を増やさないよう、ここに載せる。
   """
   liveStreamScrambled: LiveStreamScrambled
@@ -14924,8 +14924,8 @@ enum LibraryKind {
   "設定 (storage.libraries) で足したフォルダ。"
   FOLDER
   """
-  管理者が接続した Google Drive (#1902)。接続しているときだけ出す。パスは、名前でなく、マイドライブ (root) か共有ドライブの ID と、
-  フォルダとファイルの ID を / でつないだもの。
+  管理者が接続した Google Drive (#1902)。接続しているときだけ、管理者が選んだフォルダごとに 1 つ出す。
+  パスは、選んだフォルダから下の、フォルダとファイルの名前を / でつないだもの。
   """
   GOOGLE_DRIVE
 }
@@ -14962,7 +14962,7 @@ type LibraryDirectory {
   path: String!
   """
   パスの階層ごとの、画面に出す名前。パンくずに使う。フォルダのライブラリでは階層そのもの、Google Drive ではフォルダの名前
-  (マイドライブの根元は "My Drive")。根元なら空。
+  (パスに使えない文字を置き換える前のもの)。根元なら空。
   """
   names: [String!]!
   """
@@ -15067,7 +15067,7 @@ type LibraryBroadcast {
   """
   jikkyoChannelId: String
   """
-  頭で最初に読んだ TOT の時刻。再生の 0 秒をこの時刻とみなす (取り込んだ録画と同じく、数秒ずれることがある)。読めなければ null。
+  再生の 0 秒の放送時刻。頭で読んだ TOT の時刻から求める (設計書 5.8)。読めなければ null。
   """
   recordedFrom: Time
   "終わりで最後に読んだ TOT の時刻。読めなければ null。"
@@ -15101,7 +15101,7 @@ type LibraryFileQuality {
 }
 
 extend type Query {
-  "このインスタンスから読めるライブラリを、保存先プール (設定の順)、フォルダ (名前の順) の順に返す。"
+  "このインスタンスから読めるライブラリを、保存先プール (設定の順)、フォルダ (名前の順)、Google Drive (選んだ順) の順に返す。"
   libraries: [Library!]!
   """
   ライブラリ library の、ディレクトリ path (根元は空) の内容を返す。
@@ -15134,7 +15134,7 @@ type LibrarySearchHit {
   entry: LibraryEntry!
   """
   ファイルのあるフォルダの、根元からの階層ごとの名前。同じ名前のファイルを見分けるのに使う。根元の直下なら空。
-  Google Drive では、フォルダの名前 (パスの階層は ID)。
+  Google Drive では、パスに使えない文字を置き換える前の、フォルダの名前。
   """
   folderNames: [String!]!
 }

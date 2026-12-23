@@ -153,7 +153,7 @@ func (r *Registry) Run(ctx context.Context, logger *slog.Logger, roles []string,
 			return err
 		}
 	}
-	logger.InfoContext(ctx, "registered the instance", slog.String("instance_id", r.id.String()), slog.Any("roles", roles), slog.String("address", address))
+	logger.InfoContext(ctx, "registered the instance", slog.String("instance_id", r.id.String()), slog.String("address", address))
 
 	ticker := time.NewTicker(HeartbeatInterval)
 	defer ticker.Stop()

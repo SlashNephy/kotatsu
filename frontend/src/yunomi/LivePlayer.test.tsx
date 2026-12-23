@@ -1,28 +1,88 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
+import type { DemoRoot } from '../demo';
 import { GraphQLRequestError } from '../relay/requestError';
 import { Route } from '../routes/play/live/$serviceId';
 import { createDemoEnvironment, createTestEnvironment, renderRoute } from '../test/route';
+import { slideSeekHoldMs, slideSeekThreshold } from './slideSeek';
 
-// 端末の能力は、ブラウザの中で変換する経路だけを使えるものにする。
+// device は、テストごとに変える状態。decode は、この端末でデコードする経路を使えるか。dataBroadcast は、データ放送を出しているか。
+// pip は、プレイヤーを出している別のウィンドウの中の要素。出していなければ null。
+const device = vi.hoisted(() => ({
+  decode: false,
+  dataBroadcast: false,
+  pip: null as HTMLElement | null,
+}));
+
+// 端末の能力は、既定では、ブラウザの中で変換する経路だけを使えるものにする。
 vi.mock('./capabilities', () => ({
   detectCapabilities: () => ({
     convert: true,
     hls: false,
     hevc: false,
     hevcUhd: false,
-    decode: false,
+    decode: device.decode,
   }),
 }));
 
-// 映像のプレイヤーは、読んでいるかどうかだけを示し、押すと接続が切れたことを通知するものに替える。
+// 映像のプレイヤーは、読んでいるかどうかだけを示し、押すと接続が切れたことを通知するものに替える。読む URL は data-url に出す。
 vi.mock('./TsPlayer', () => ({
   TsPlayer: ({ url, onError }: { url: string | null; onError: () => void }) => (
-    <button type="button" onClick={onError}>
+    <button type="button" data-url={url ?? ''} onClick={onError}>
       {url === null ? '読んでいない' : '読んでいる'}
     </button>
   ),
+}));
+// この端末でデコードするプレイヤーは、映像に重ねるものも描く。
+vi.mock('./DecodePlayer', () => ({
+  DecodePlayer: ({
+    url,
+    onError,
+    overlay,
+  }: {
+    url: string | null;
+    onError: () => void;
+    overlay: ReactNode;
+  }) => (
+    <>
+      <button type="button" data-url={url ?? ''} onClick={onError}>
+        {url === null ? '読んでいない' : '読んでいる'}
+      </button>
+      {overlay}
+    </>
+  ),
+}));
+
+// データ放送の文書は Worker で受け取るので、出しているかどうかだけを決めるものに替える。
+vi.mock('./useDataBroadcastFeature', () => ({
+  useDataBroadcastFeature: () => ({
+    layer: null,
+    state: device.dataBroadcast ? 'shown' : 'off',
+    receiving: false,
+    keyGroups: new Set(),
+    press: () => undefined,
+    enabled: device.dataBroadcast,
+    commands: {},
+  }),
+}));
+
+// jsdom には Document Picture-in-Picture がないので、このページに置いた要素を、別のウィンドウの中の要素の代わりにする。
+vi.mock('./useDocumentPictureInPicture', () => ({
+  useDocumentPictureInPicture: () => ({
+    supported: false,
+    container: device.pip,
+    window: null,
+    open: () => Promise.resolve(),
+    close: () => undefined,
+  }),
+}));
+
+// 番組の情報は、重ねているかどうかだけを示す。
+vi.mock('./ProgramOverlay', () => ({
+  ProgramOverlay: ({ visible }: { visible: boolean }) =>
+    visible ? <p>番組の情報を重ねている</p> : null,
 }));
 
 const signedOut = 'ログインしていません。ログインしてから開いてください';
@@ -72,9 +132,59 @@ async function advanceSeconds(seconds: number) {
   }
 }
 
+// openBuffered は、30 分前から録っているタイムシフトのバッファがあるサービスの、ライブ視聴の画面を開く。
+async function openBuffered() {
+  const environment = createDemoEnvironment((root: DemoRoot) => ({
+    node: (args: { id: string }) => {
+      const service = (root['node'] as (args: { id: string }) => object | null)(args);
+
+      return service === null
+        ? null
+        : {
+            ...service,
+            // 実況のコメントは canvas に描くので、出さない。
+            jikkyoChannelId: null,
+            timeshiftBuffer: {
+              from: new Date(Date.now() - 30 * 60_000).toISOString(),
+              gaps: [],
+              streamUrl: '/internal/streams/timeshift/1?from=x',
+              hlsUrl: '/internal/streams/timeshift/1-0',
+            },
+          };
+    },
+  }));
+  await renderRoute(Route, '/play/live/$serviceId', '/play/live/Service:1024', environment);
+  await screen.findByRole('button', { name: '読んでいる' });
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+}
+
+const player = () => screen.getByRole('button', { name: '読んでいる' });
+
+// loadedBuffer は、読んでいるバッファの、読み始めた位置 (秒) と、読み直した回数。バッファを読んでいなければ null。
+function loadedBuffer(): { start: number; loads: number } | null {
+  const match = /\/timeshift\/1\?from=x&start=([\d.]+)#(\d+)$/.exec(player().dataset['url'] ?? '');
+
+  return match === null ? null : { start: Number(match[1]), loads: Number(match[2]) };
+}
+
+// pointer は、映像を包む要素に、指のイベントを送る。jsdom の PointerEvent の有無によらないよう、MouseEvent に足す。
+function pointer(box: HTMLElement, type: string, x: number) {
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: 0 });
+  Object.assign(event, { pointerId: 1, pointerType: 'touch', isPrimary: true });
+  act(() => {
+    box.dispatchEvent(event);
+  });
+}
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  device.decode = false;
+  device.dataBroadcast = false;
+  device.pip?.remove();
+  device.pip = null;
 });
 
 describe('LivePlayer のつなぎ直し', () => {
@@ -119,5 +229,117 @@ describe('LivePlayer のつなぎ直し', () => {
     await advanceSeconds(6);
 
     expect(screen.getByRole('button', { name: '読んでいる' })).toBeTruthy();
+  });
+});
+
+// routes は、バッファの TS をブラウザが読む経路。
+const routes = [
+  { name: 'ブラウザの中で変換する経路', decode: false },
+  { name: 'この端末でデコードする経路', decode: true },
+];
+
+describe('LivePlayer のバッファの再生', () => {
+  test.each(routes)('$name で配信が切れたら、今の位置から読み直す', async ({ decode }) => {
+    device.decode = decode;
+    await openBuffered();
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    const before = loadedBuffer();
+    expect(before?.loads).toBe(1);
+
+    fireEvent.click(player());
+    await advance(0);
+
+    expect(loadedBuffer()?.loads).toBe(2);
+    expect(loadedBuffer()?.start).toBeCloseTo(before!.start, 0);
+    expect(screen.queryByText(streamEnded)).toBeNull();
+
+    // 続けて切れたら、ライブに戻る。
+    fireEvent.click(player());
+    await advance(0);
+
+    expect(loadedBuffer()).toBeNull();
+    expect(player().dataset['url']).toContain('session=');
+  });
+
+  test.each(routes)('$name で r を押すと、今の位置から読み直す', async ({ decode }) => {
+    device.decode = decode;
+    await openBuffered();
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    const before = loadedBuffer();
+    expect(before?.loads).toBe(1);
+
+    fireEvent.keyDown(window, { key: 'r' });
+    await advance(0);
+
+    expect(loadedBuffer()?.loads).toBe(2);
+    expect(loadedBuffer()?.start).toBeCloseTo(before!.start, 0);
+  });
+});
+
+describe('LivePlayer のシーク', () => {
+  test('データ放送を出していても、← でバッファへ戻る', async () => {
+    device.dataBroadcast = true;
+    await openBuffered();
+    expect(loadedBuffer()).toBeNull();
+
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+
+    expect(loadedBuffer()?.loads).toBe(1);
+  });
+
+  test('この端末でデコードする経路でも、長押しして滑らせている間は、行き先の放送時刻を映像の上に出す (#1601)', async () => {
+    device.decode = true;
+    await openBuffered();
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    const before = loadedBuffer();
+    const box = player().parentElement!;
+    vi.spyOn(box, 'getBoundingClientRect').mockReturnValue({ width: 1_000 } as DOMRect);
+    const clock = /^\d{2}:\d{2}:\d{2}$/;
+    expect(screen.queryByText(clock)).toBeNull();
+
+    pointer(box, 'pointerdown', 500);
+    await advance(slideSeekHoldMs);
+    pointer(box, 'pointermove', 500 - slideSeekThreshold);
+    // プレイヤーの幅の 5 分の 1 を滑らせると、24 秒戻る。
+    pointer(box, 'pointermove', 300 - slideSeekThreshold);
+
+    expect(screen.getByText(clock)).toBeTruthy();
+
+    pointer(box, 'pointerup', 300 - slideSeekThreshold);
+
+    expect(screen.queryByText(clock)).toBeNull();
+    expect(loadedBuffer()?.start).toBeCloseTo(before!.start - 24, 0);
+  });
+
+  test('放送中の位置から長押しして滑らせると、ライブの端から数えた位置へ移る (#1601)', async () => {
+    await openBuffered();
+    const box = player().parentElement!;
+    vi.spyOn(box, 'getBoundingClientRect').mockReturnValue({ width: 1_000 } as DOMRect);
+
+    pointer(box, 'pointerdown', 500);
+    await advance(slideSeekHoldMs);
+    pointer(box, 'pointermove', 500 - slideSeekThreshold);
+    pointer(box, 'pointermove', 300 - slideSeekThreshold);
+    pointer(box, 'pointerup', 300 - slideSeekThreshold);
+
+    // バッファは 30 分 (1,800 秒) あり、24 秒戻る。画面を開くまでにかかった時間の分だけ、ライブの端は進む。
+    const start = loadedBuffer()?.start;
+    expect(start).toBeGreaterThan(1_800 - 25);
+    expect(start).toBeLessThan(1_800 - 24 + 60);
+  });
+});
+
+describe('LivePlayer を別のウィンドウに出しているとき', () => {
+  test('放送中の番組の情報を操作バーと一緒に重ね、バッファを再生している間は重ねない (#438)', async () => {
+    device.decode = true;
+    device.pip = document.createElement('div');
+    document.body.append(device.pip);
+    await openBuffered();
+    expect(screen.getByText('番組の情報を重ねている')).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+
+    expect(loadedBuffer()?.loads).toBe(1);
+    expect(screen.queryByText('番組の情報を重ねている')).toBeNull();
   });
 });

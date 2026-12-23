@@ -398,9 +398,12 @@ func (r *Recorder) recordStream(
 		return false, err
 	}
 	// 引き継ぎ待ちの古い mikan は、ストリームを開いたことを見て、自分のストリームを閉じる (設計書 5.4)。
-	err = sqlc.New(r.pool).MarkTimeshiftStreamOpened(ctx, sqlc.MarkTimeshiftStreamOpenedParams{
+	// DB への接続が応答のないまま詰まっても、開いたストリームを読み始められるよう、databaseTimeout で打ち切る。
+	markCtx, cancel := context.WithTimeout(ctx, databaseTimeout)
+	err = sqlc.New(r.pool).MarkTimeshiftStreamOpened(markCtx, sqlc.MarkTimeshiftStreamOpenedParams{
 		Generation: assignment.Generation, Now: r.clock.Now(), ID: assignment.ID,
 	})
+	cancel()
 	if err != nil {
 		logger.WarnContext(ctx, "failed to record that the stream was opened", slog.Any("error", err))
 	}

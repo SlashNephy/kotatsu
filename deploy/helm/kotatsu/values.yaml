@@ -23,7 +23,7 @@ secrets:
   databaseURL:
     name: kotatsu
     key: database-url
-  # secretKey は、アプリの秘密キー (32 バイト以上)。なくすと、TOTP と Web Push の設定し直しと、Webhook の作り直しが必要になる。
+  # secretKey は、アプリの秘密キー (32 バイト以上)。なくすと、TOTP と Web Push の設定し直し、Webhook の作り直し、外部の連携のやり直しが必要になる。
   secretKey:
     name: kotatsu
     key: secret-key
@@ -90,11 +90,11 @@ priorityClassName: ""
 # secrets にない秘密の設定を、Secret から渡すのに使う。
 # 例:
 #   extraEnv:
-#     - name: KOTATSU_WEBPUSH_SUBJECT
+#     - name: KOTATSU_ANIME_LINKING_ARM_URL
 #       valueFrom:
 #         secretKeyRef:
 #           name: kotatsu
-#           key: webpush-subject
+#           key: arm-url
 extraEnv: []
 extraEnvFrom: []
 

@@ -783,6 +783,38 @@ func (q *Queries) UpdateDramaRecordTokens(ctx context.Context, arg UpdateDramaRe
 	return result.RowsAffected(), nil
 }
 
+const updateDramaWatchlistImportAfterRecord = `-- name: UpdateDramaWatchlistImportAfterRecord :exec
+UPDATE drama_watchlist_imports i SET status = $1, updated_at = $2
+WHERE i.user_id = $3 AND i.destination = $4 AND i.tmdb_series_id = $5 AND i.applied
+  AND NOT EXISTS (
+    SELECT 1 FROM drama_watchlist_entries e
+    WHERE e.user_id = i.user_id AND e.tmdb_series_id = i.tmdb_series_id
+      AND e.status = CASE i.status WHEN 'watching' THEN 'watching' WHEN 'plantowatch' THEN 'wanna_watch' END
+  )
+`
+
+type UpdateDramaWatchlistImportAfterRecordParams struct {
+	Status       string
+	Now          time.Time
+	UserID       uuid.UUID
+	Destination  string
+	TmdbSeriesID int32
+}
+
+// Kotatsu から記録して、もう取り込んだ作品の状態を Simkl が変えたとき (中断した作品を「見ている」に戻すなど)、変わった状態を
+// 読んだことにする。次の取り込みで、見ただけの作品を、見ている作品に足さないため。
+// 見ている作品にコピーしたまま残っている作品と、まだコピーしていない作品は変えず、次の取り込みで、変わった状態をコピーする。
+func (q *Queries) UpdateDramaWatchlistImportAfterRecord(ctx context.Context, arg UpdateDramaWatchlistImportAfterRecordParams) error {
+	_, err := q.db.Exec(ctx, updateDramaWatchlistImportAfterRecord,
+		arg.Status,
+		arg.Now,
+		arg.UserID,
+		arg.Destination,
+		arg.TmdbSeriesID,
+	)
+	return err
+}
+
 const upsertDramaRecordApp = `-- name: UpsertDramaRecordApp :exec
 INSERT INTO drama_record_apps (destination, client_id, client_secret_encrypted, updated_at)
 VALUES ($1, $2, $3, $4)

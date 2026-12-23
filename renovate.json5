@@ -182,12 +182,13 @@
     },
     {
       // CI で確認する DB のバージョン。oldest と latest の 2 つのバージョンを、matrix の値として書いている。
+      // services の image: に直に書いたイメージは github-actions のマネージャーが検出するので、ここでは matrix の値だけを検出する。
       customType: 'regex',
       managerFilePatterns: [
         '/^\\.github/workflows/ci\\.yml$/',
       ],
       matchStrings: [
-        '(?<depName>docker\\.io/library/[a-z]+):(?<currentValue>[^@\\s]+)(?:@(?<currentDigest>sha256:[0-9a-f]{64}))? # renovate: (?<depType>oldest|latest)',
+        '(?:postgres|mysql|mariadb): (?<depName>[a-z]+):(?<currentValue>[^@\\s]+)(?:@(?<currentDigest>sha256:[0-9a-f]{64}))? # renovate: (?<depType>oldest|latest)',
       ],
       datasourceTemplate: 'docker',
     },

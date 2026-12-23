@@ -12,7 +12,7 @@ import { graphQLErrorDetails, isUnauthenticated } from '../../relay/environment'
 import { broadcastTime, formatDuration } from '../../yunomi/position';
 import { toVideoFormat } from '../../yunomi/route';
 import { loadCmAutoSkip } from '../../yunomi/cmAutoSkip';
-import { cmMergeGap, cmSectionAt, mergeCmSections } from '../../yunomi/cmSkip';
+import { cmMergeGap, mergeCmSections } from '../../yunomi/cmSkip';
 import { useSaveOffline } from '../../offline/SaveOffline';
 import type { SaveSource } from '../../offline/store';
 import {
@@ -33,7 +33,7 @@ import { WatchPage } from '../../yunomi/WatchLayout';
 import {
   clampSeek,
   fileDuration,
-  libraryResumePosition,
+  libraryOpening,
   parentPath,
   seekLimit,
 } from '../../library/library';
@@ -336,25 +336,14 @@ function Player({
   // opening は、再生を始める位置 (秒)。URL で位置を渡されたらそこから、なければ前回の続きから (設計書 7.5)。
   // CM を自動で飛ばす設定で、URL で位置を渡されずに開いた位置が CM の中なら、録画と同じく、最初から CM の終わりを求める (#1512)。
   // Int64 は Relay の型では any になるので、数に直す。
-  const [opening] = useState(() => {
-    const savedMs = file.watchPositionMs == null ? null : Number(file.watchPositionMs);
-    let at =
-      start === undefined
-        ? libraryResumePosition(savedMs, file.index)
-        : clampSeek(start, file.index);
-    const span =
-      start === undefined && loadCmAutoSkip(browserStorage()) ? cmSectionAt(cmSpans, at) : null;
-    if (span !== null) {
-      at = clampSeek(span.to, file.index);
-    }
-
-    // 終わりの直前から読むと、映像のフレームが届かずに失敗するので、映像が入るだけ手前から始める (#1576)。
-    return {
-      at: file.index.complete ? playableStart(at, duration) : at,
-      skipped: span !== null,
-      resumed: savedMs !== null,
-    };
-  });
+  const [opening] = useState(() =>
+    libraryOpening(
+      start,
+      file.watchPositionMs == null ? null : Number(file.watchPositionMs),
+      file.index,
+      loadCmAutoSkip(browserStorage()) ? cmSpans : [],
+    ),
+  );
   const initialPosition = opening.at;
   // broadcast は、TS の中の SDT、EIT[p/f]、TOT から読んだ放送の情報 (設計書 5.8)。再生の 0 秒を、録り始め (recordedFrom) の放送時刻とみなす。
   // ファイルは 1 本なので、途切れた区間は数えない。
@@ -472,7 +461,7 @@ function Player({
         </Text>
       )}
       <Text size="sm" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
-        {/* Google Drive のパスは ID をつないだものなので、名前を出す (#1902)。 */}
+        {/* Google Drive では、ファイルの名前だけを出す (#1902)。 */}
         {file.library.kind === 'GOOGLE_DRIVE' ? file.name : path} · {formatBytes(Number(file.size))}
       </Text>
       {offline.supported && offline.storedSize !== null && (

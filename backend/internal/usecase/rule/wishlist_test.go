@@ -233,6 +233,35 @@ func TestEngineWishlistWatchLaterBroadcast(t *testing.T) {
 	}
 }
 
+// TestEngineWishlistWatchUndecidedEnd は、視聴予約を付けた後に終了時刻が未定になっても、視聴予約を消さず、同じ話の後の放送にも
+// 付けないことを確認する。通知を送った後と、放送が始まった後も、同じ話を二度通知しないよう、後の放送に付けない。
+// eventId 6 (13:30〜) を、第 4 話の再放送から第 3 話の後の放送に変える。
+func TestEngineWishlistWatchUndecidedEnd(t *testing.T) {
+	t.Parallel()
+	f := newWatchFixture(t)
+	f.enableWishlistWatch(t, f.alice, nil)
+	f.linkEpisode(t, 6, 3, false)
+	f.setNotifyWishlist(t, f.alice, true)
+	f.run(t)
+	require.Equal(t, []int64{4, 5}, f.wishlistReserved(t, f.alice))
+
+	_, err := f.pool.Exec(t.Context(), `UPDATE programs SET end_undecided = true WHERE service_id = $1 AND event_id = 4`, serviceID())
+	require.NoError(t, err)
+	result := f.run(t)
+	assert.Zero(t, result.WishlistDeleted)
+	assert.Equal(t, []int64{4, 5}, f.wishlistReserved(t, f.alice), "the reservation is kept")
+
+	f.clock.Set(time.Date(2026, 10, 10, 12, 25, 0, 0, time.UTC))
+	_, _, err = watch.NewNotifier(f.pool, f.clock, func(int64) string { return "" }).Notify(t.Context())
+	require.NoError(t, err)
+	f.run(t)
+	assert.Equal(t, []int64{5}, f.wishlistReserved(t, f.alice), "after the notification")
+
+	f.clock.Set(time.Date(2026, 10, 10, 12, 31, 0, 0, time.UTC))
+	f.run(t)
+	assert.Equal(t, []int64{5}, f.wishlistReserved(t, f.alice), "after the broadcast started")
+}
+
 // linkEpisode は、eventId の番組に結びついた話を、第 episode 話 (rerun なら再放送) に変える。
 func (f *watchFixture) linkEpisode(t *testing.T, eventID int64, episode float64, rerun bool) {
 	t.Helper()

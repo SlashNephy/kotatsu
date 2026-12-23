@@ -23,6 +23,8 @@
 //     失敗には数えず、失敗の通知も出さない (設計書 5.5)。
 //   - stop-without-mikan: 録っている mikan が落ちた後に予約を消す。録画を終える mikan がいないので、neko が録画を中止にする。
 //     失敗には数えず、中止の通知の rules は、mikan が中止にしたときと同じく空の配列にする (設計書 5.5、6.2)。
+//   - time-reservation-links: アニメとドラマの作品に結びついた番組と、同じ時刻に始まる時刻予約を並べて録る。番組の予約の録画には
+//     結びつきをコピーし、時刻予約の録画にはコピーしない (設計書 3.8、3.9)。
 //   - lost-commit: 録画の完了を確定した直後に、応答を受け取る前に DB との接続が切れる。録画を 1 度だけ終え、記録のパスにファイルが残る。
 //
 // 開発と検証にだけ使うエントリーポイントなので、配布するものには入れない (設計書 11.5)。
@@ -101,7 +103,7 @@ func run() int {
 	flag.StringVar(&opts.databaseURL, "database-url", os.Getenv("KOTATSU_DATABASE_URL"), "PostgreSQL URL where the test may create databases")
 	flag.StringVar(&opts.tsPath, "ts", "backend/testdata/ts/test.ts", "TS file the fake tuner server streams")
 	flag.StringVar(&scenarios, "scenario",
-		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,replaced-from-start,cancelled-after-start,lost-commit,stop-recording,stop-without-mikan",
+		"unreadable-settings,outdated-mikan,crashed-mikan,database-error-at-end,handover-before-start,vanished-program,replaced-program,replaced-from-start,cancelled-after-start,lost-commit,stop-recording,stop-without-mikan,time-reservation-links",
 		"comma-separated scenarios to run")
 	flag.StringVar(&opts.work, "work", "", "directory for the logs and the recordings (a temporary directory when empty)")
 	flag.Parse()
@@ -187,6 +189,8 @@ func scenarioOf(name string) (func(ctx context.Context, s *stack) error, bool) {
 		return stopRecording, true
 	case "stop-without-mikan":
 		return stopWithoutMikan, true
+	case "time-reservation-links":
+		return timeReservationLinks, true
 	case "lost-commit":
 		return lostCommit, true
 	default:

@@ -39,6 +39,7 @@ type logoMap struct {
 //   - サービスとロゴの ID の対応は、LogoData.ini の [LogoIDMap] から読む (キーは ONID と SID を 4 桁ずつの 16 進、値はロゴの ID)。
 //   - 画像は、LogoData\{ONID}_{ロゴの ID}_000_{種類}.png を FILE_COPY2 で取る (BonCtrl/BonCtrl.cpp)。
 //   - EDCB がロゴを集めていなければ tunerserver.ErrLogoUnavailable を返す。tenban は、録画とタイムシフトの TS から集めたロゴを返す。
+//     集めたロゴはサービスのロゴの ID で探すので、対応があり、画像だけがないときに限る (Services)。
 //     EDCB は、ロゴを集める設定を有効にしていないと、LogoData.ini を書かない。
 //
 // TSID はロゴの ID の対応に含まれないので、サービス ID (ONID × 100000 + SID) から引ける。
@@ -78,6 +79,8 @@ func (s *TunerServer) ServiceLogo(ctx context.Context, id int64) ([]byte, error)
 }
 
 // logoIDs は、サービスとロゴの ID の対応を返す。logoMapTTL の間は、前に読んだものを使う。
+// 読み直せなければ (EDCB に届かないなど)、前に読んだものがあれば使い続ける。一時的に届かないだけで、
+// サービスのロゴの ID を消し、ロゴを出さなくなるのを避ける。
 func (s *TunerServer) logoIDs(ctx context.Context) (map[ServiceKey]int, error) {
 	s.logos.mu.Lock()
 	defer s.logos.mu.Unlock()
@@ -86,6 +89,10 @@ func (s *TunerServer) logoIDs(ctx context.Context) (map[ServiceKey]int, error) {
 	}
 	files, err := s.client.Files(ctx, []string{logoMapFile})
 	if err != nil {
+		if s.logos.ids != nil {
+			return s.logos.ids, nil
+		}
+
 		return nil, err
 	}
 	data := []byte{}

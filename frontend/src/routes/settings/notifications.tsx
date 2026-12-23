@@ -1,11 +1,16 @@
 import { Alert, Anchor, Card, Group, Stack, Switch, Table, Text, Title } from '@mantine/core';
 import { notifySaveFailed, useSaveNotice } from '../../settings/saveNotice';
+import { useAutoSave } from '../../settings/useAutoSave';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { graphql, useMutation } from 'react-relay';
+import { graphql, useMutation, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
-import type { PayloadError, RecordSourceSelectorProxy } from 'relay-runtime';
+import {
+  applyOptimisticMutation,
+  type PayloadError,
+  type RecordSourceSelectorProxy,
+} from 'relay-runtime';
 
 import {
   ErrorBoundary,
@@ -41,7 +46,9 @@ function NotificationSettingsPage() {
 
   return (
     <Stack gap="sm">
+      {/* 広い画面では左の設定の一覧で移れるので、パンくずは隠す。 */}
       <PageBreadcrumbs
+        hiddenFrom="md"
         items={[
           {
             label: t('nav.notifications'),
@@ -72,6 +79,17 @@ function NotificationSettingsPage() {
   );
 }
 
+const preferenceMutation = graphql`
+  mutation notificationsPreferenceMutation($input: NotificationPreferenceInput!) {
+    updateNotificationPreference(input: $input) {
+      kind
+      inApp
+      webPush
+      ruleReservations
+    }
+  }
+`;
+
 function Settings() {
   const { t } = useTranslation();
   const [fetchKey, setFetchKey] = useState(0);
@@ -101,16 +119,8 @@ function Settings() {
     {},
     { fetchKey: `${fetchKey}:${viewerChanges}`, fetchPolicy: 'store-and-network' },
   );
-  const [updatePreference] = useMutation<notificationsPreferenceMutation>(graphql`
-    mutation notificationsPreferenceMutation($input: NotificationPreferenceInput!) {
-      updateNotificationPreference(input: $input) {
-        kind
-        inApp
-        webPush
-        ruleReservations
-      }
-    }
-  `);
+  const environment = useRelayEnvironment();
+  const [updatePreference] = useMutation<notificationsPreferenceMutation>(preferenceMutation);
   const [subscribePush] = useMutation<notificationsSubscribeMutation>(graphql`
     mutation notificationsSubscribeMutation($input: WebPushSubscriptionInput!) {
       subscribeWebPush(input: $input) {
@@ -128,6 +138,7 @@ function Settings() {
   const [busy, setBusy] = useState(false);
   // 変えたら、ほかの設定と同じ通知で伝える (#1740)。
   const notice = useSaveNotice();
+  const { save } = useAutoSave();
   const supported = pushSupported();
   // permission は、このサイトの通知の許可。拒否していれば、購読できないので、スイッチの近くに許可し直す方法を出す (#2563)。
   const [permission, setPermission] = useState<NotificationPermission | null>(() =>
@@ -299,28 +310,29 @@ function Settings() {
                 row?.setValue(input.webPush, 'webPush');
                 row?.setValue(input.ruleReservations, 'ruleReservations');
               };
-              updatePreference({
-                variables: { input: { kind: preference.kind, ...input } },
+              const variables = { input: { kind: preference.kind, ...input } };
+              // 種類ごとに 3 つの値をまるごと送るので、前の保存を待ってから送る (設計書 10.2)。待つ間も、変えた値をすぐに画面に出し、
+              // 続けて変えたときは、その値に足して送る。
+              const shown = applyOptimisticMutation(environment, {
+                mutation: preferenceMutation,
+                variables,
                 optimisticUpdater: write,
-                updater: write,
-                onCompleted: (_response, errors) => {
-                  if (errors != null && errors.length > 0) {
-                    notifySaveFailed(
-                      t('settings.autosave.failed'),
-                      t('notifications.preferenceError'),
-                    );
-                    refresh();
-
-                    return;
-                  }
-                  notice.saved();
-                },
-                onError: () =>
-                  notifySaveFailed(
-                    t('settings.autosave.failed'),
-                    t('notifications.preferenceError'),
-                  ),
               });
+              void save(
+                () =>
+                  new Promise<void>((resolve, reject) =>
+                    updatePreference({
+                      variables,
+                      updater: write,
+                      onCompleted: settle(resolve, (error) => {
+                        // サーバーが拒否したときも updater は値を書くので、読み直して戻す。
+                        refresh();
+                        reject(error);
+                      }),
+                      onError: reject,
+                    }),
+                  ),
+              ).then(() => shown.dispose());
             };
 
             return (
@@ -382,7 +394,9 @@ const reservationKinds = new Set<string>([
 function settle(resolve: () => void, reject: (error: Error) => void) {
   return (_response: unknown, errors: readonly PayloadError[] | null | undefined) => {
     if (errors != null && errors.length > 0) {
-      reject(new Error(errors[0]?.message ?? 'GraphQL error'));
+      reject(
+        Object.assign(new Error(errors[0]?.message ?? 'GraphQL error'), { source: { errors } }),
+      );
 
       return;
     }

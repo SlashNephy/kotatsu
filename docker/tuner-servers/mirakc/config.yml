@@ -1,0 +1,26 @@
+server:
+  addrs:
+    - http: 0.0.0.0:40772
+epg:
+  cache-dir: /var/lib/mirakc/epg
+channels:
+  - name: kotatsu-test
+    type: GR
+    channel: "27"
+tuners:
+  - name: antenna
+    types:
+      - GR
+    command: curl -fsSN http://antenna:8000/mirakc/stream
+  # /api/onair と onair.program-changed のイベントを使うには、放送中の番組を追うための専用のチューナーが要る。
+  - name: onair
+    types:
+      - GR
+    command: curl -fsSN http://antenna:8000/mirakc/stream
+onair-program-trackers:
+  gr:
+    local:
+      channel-types:
+        - GR
+      uses:
+        tuner: onair

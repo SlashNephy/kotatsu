@@ -26,7 +26,7 @@ import { useDeviceSave } from '../settings/useAutoSave';
 
 const swatch = (color: string) => `var(--mantine-color-${color}-light)`;
 
-// GuideAppearanceSettings は、番組表の見た目 (密度、通販番組のグレー、ジャンルの色) を、この端末で変える設定 (#483)。
+// GuideAppearanceSettings は、番組表の見た目 (密度、通販番組のグレー、ジャンルの色) を変える設定 (#483)。端末をまたいで同期する (#1862)。
 export function GuideAppearanceSettings() {
   const { t } = useTranslation();
   const [appearance, setAppearance] = useGuideAppearance();
@@ -40,12 +40,9 @@ export function GuideAppearanceSettings() {
   return (
     <Card withBorder>
       <Stack gap="sm">
-        <Group gap={6}>
-          <Title order={3} size="h5">
-            {t('settings.guide.title')}
-          </Title>
-          {/* アカウントの設定と並ぶので、この端末だけの設定であることを示す。 */}
-        </Group>
+        <Title order={3} size="h5">
+          {t('settings.guide.title')}
+        </Title>
         <Stack gap={4}>
           <Text size="sm" fw={500}>
             {t('settings.guide.density')}

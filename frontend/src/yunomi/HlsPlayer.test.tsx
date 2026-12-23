@@ -3,6 +3,7 @@ import { createRef, type RefObject } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { HlsPlayer } from './HlsPlayer';
+import type { PlayerCover } from './playerCover';
 import type { PlayerMedia } from './playerMedia';
 
 // FakeHls は、hls.js の代わり。作られたものを instances に残し、読み込みを止めたか、読み直したかを数える。
@@ -476,5 +477,26 @@ describe('HlsPlayer', () => {
       );
     }
     expect(onError).toHaveBeenCalledTimes(want);
+  });
+
+  // データ放送を出すと、映像はデータ放送の層の中へ移る。蓋がその層より下にあると、CM のフレームを隠せない。
+  test('CM を飛ぶ間の蓋は、データ放送の層より上、実況のコメントより下に重ねる', () => {
+    const coverRef = createRef<PlayerCover | null>();
+    render(
+      <HlsPlayer
+        url={null}
+        mediaRef={createRef<PlayerMedia | null>()}
+        live={false}
+        captions={false}
+        underlay={<p>データ放送</p>}
+        overlay={<p>コメント</p>}
+        coverRef={coverRef}
+      />,
+    );
+    act(() => coverRef.current?.show('black'));
+
+    expect(
+      Array.from(document.querySelectorAll('p, [data-cm-cover]'), (element) => element.textContent),
+    ).toEqual(['データ放送', '', 'コメント']);
   });
 });

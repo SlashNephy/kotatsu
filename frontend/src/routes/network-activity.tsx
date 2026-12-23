@@ -10,12 +10,19 @@ import {
   Text,
   Title,
 } from '@mantine/core';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
 
-import { ErrorBoundary, formatBytes, PageLoader, useDocumentTitle, zonedFormat } from '../futon';
+import {
+  ErrorBoundary,
+  formatBytes,
+  PageBreadcrumbs,
+  PageLoader,
+  useDocumentTitle,
+  zonedFormat,
+} from '../futon';
 import { useDataChanges } from '../changes/DataChanges';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { settingsErrorMessage } from '../settings/errors';
@@ -79,6 +86,14 @@ function NetworkActivityPage() {
 
   return (
     <Stack gap="md">
+      {/* 広い画面では左の設定の一覧で移れるので、パンくずは隠す。 */}
+      <PageBreadcrumbs
+        hiddenFrom="md"
+        items={[
+          { label: t('nav.settings'), renderRoot: (props) => <Link {...props} to="/settings" /> },
+          { label: t('networkActivity.title') },
+        ]}
+      />
       <Title order={2}>{t('networkActivity.title')}</Title>
       <Text c="dimmed" size="sm">
         {t('networkActivity.description')}

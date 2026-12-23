@@ -2,6 +2,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import type { PlayerCover } from './playerCover';
 import type { PlayerMedia } from './playerMedia';
 import { TsPlayer } from './TsPlayer';
 
@@ -184,5 +185,26 @@ describe('TsPlayer', () => {
 
     expect(onError).toHaveBeenCalledTimes(1);
     expect(onError).toHaveBeenCalledWith(new Error('the stream stalled'));
+  });
+
+  // データ放送を出すと、映像はデータ放送の層の中へ移る。蓋がその層より下にあると、CM のフレームを隠せない。
+  test('CM を飛ぶ間の蓋は、データ放送の層より上、実況のコメントより下に重ねる', async () => {
+    const coverRef = createRef<PlayerCover | null>();
+    render(
+      <TsPlayer
+        url="/stream.ts"
+        mediaRef={createRef<PlayerMedia | null>()}
+        captions={false}
+        underlay={<p>データ放送</p>}
+        overlay={<p>コメント</p>}
+        coverRef={coverRef}
+      />,
+    );
+    await vi.waitFor(() => expect(fake.FakePlayer.instances).toHaveLength(1));
+    act(() => coverRef.current?.show('black'));
+
+    expect(
+      Array.from(document.querySelectorAll('p, [data-cm-cover]'), (element) => element.textContent),
+    ).toEqual(['データ放送', '', 'コメント']);
   });
 });

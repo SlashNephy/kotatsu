@@ -2,8 +2,10 @@ package animerecord_test
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain/match"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
+	"github.com/SlashNephy/kotatsu/internal/lib/netactivity"
 	"github.com/SlashNephy/kotatsu/internal/testutil/faketuner"
 	"github.com/SlashNephy/kotatsu/internal/usecase/animerecord"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
@@ -427,6 +430,44 @@ func TestImportWishlist(t *testing.T) {
 			assert.NotNil(t, imported)
 			assert.Equal(t, tt.wantError, reason != nil)
 		})
+	}
+}
+
+// TestImportAniListWishlistSpacing は、AniList の見たいリストを取り込むとき、ユーザーの ID の問い合わせも含めて、どの問い合わせの間も
+// 空けることを確認する (設計書 3.8)。
+func TestImportAniListWishlistSpacing(t *testing.T) {
+	t.Parallel()
+
+	const interval = 100 * time.Millisecond
+	f := newRecordFixture(t)
+	f.connect(t, f.alice, animerecord.DestinationAniList)
+	f.anilist.setList([]fakeListEntry{{ID: 600, Title: titleA, Status: listPlanning}, {ID: 601, Title: titleB, Status: listCurrent}}, 1)
+	// 間を空けるのは OS の時計で待つので、OS の時計で記録する。
+	operations, requestedAt := []string{}, []time.Time{}
+	f.anilist.mu.Lock()
+	for _, operation := range []string{opAniListViewer, opMediaLists, opFollowingUsers} {
+		f.anilist.hooks[operation] = func() {
+			operations, requestedAt = append(operations, operation), append(requestedAt, time.Now())
+		}
+	}
+	f.anilist.mu.Unlock()
+	service, err := animerecord.NewService(&animerecord.Options{
+		Clock: f.clock, Recorder: audit.NewRecorder(f.clock), AppSecret: strings.Repeat("k", 32),
+		Destinations: []animerecord.Destination{
+			animerecord.NewAniList(animerecord.NewHTTPClient(nil, netactivity.PurposeAnimeRecord), f.clock, f.anilist.server.URL),
+		},
+		Logger: slog.New(slog.DiscardHandler), Inserter: f.inserter, WishlistInterval: interval,
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, service.ImportWishlist(t.Context(), f.pool, f.alice.UserID, animerecord.DestinationAniList))
+	assert.Equal(t, []string{"anilist:600:wanna_watch:作品A", "anilist:601:watching:作品B"}, f.wishlistRows(t, f.alice.UserID))
+	f.anilist.mu.Lock()
+	defer f.anilist.mu.Unlock()
+	// 見たいリストの 2 つのチャンクの後に、フォローしている人が見ている作品も引く (#1968)。
+	require.Equal(t, []string{opAniListViewer, opMediaLists, opMediaLists, opAniListViewer, opFollowingUsers}, operations)
+	for i := range requestedAt[1:] {
+		assert.GreaterOrEqual(t, requestedAt[i+1].Sub(requestedAt[i]), interval)
 	}
 }
 

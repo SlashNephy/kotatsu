@@ -263,6 +263,36 @@ func (q *Queries) RenameGoogleDriveFolder(ctx context.Context, arg RenameGoogleD
 	return library_name, err
 }
 
+const renameLibraryCaptures = `-- name: RenameLibraryCaptures :exec
+UPDATE captures SET library_name = $1::text WHERE library_name = $2::text
+`
+
+type RenameLibraryCapturesParams struct {
+	LibraryName  string
+	PreviousName string
+}
+
+// ライブラリのファイルで撮ったキャプチャの、ライブラリの名前を変える。撮った場面を開き直すのに使うため (#2931)。
+func (q *Queries) RenameLibraryCaptures(ctx context.Context, arg RenameLibraryCapturesParams) error {
+	_, err := q.db.Exec(ctx, renameLibraryCaptures, arg.LibraryName, arg.PreviousName)
+	return err
+}
+
+const renameLibraryWatchProgress = `-- name: RenameLibraryWatchProgress :exec
+UPDATE library_watch_progress SET library = $1::text WHERE library = $2::text
+`
+
+type RenameLibraryWatchProgressParams struct {
+	LibraryName  string
+	PreviousName string
+}
+
+// ライブラリのファイルの再生位置の、ライブラリの名前を変える。続きから見るで、ファイルを開き直すのに使うため (#2297)。
+func (q *Queries) RenameLibraryWatchProgress(ctx context.Context, arg RenameLibraryWatchProgressParams) error {
+	_, err := q.db.Exec(ctx, renameLibraryWatchProgress, arg.LibraryName, arg.PreviousName)
+	return err
+}
+
 const takeGoogleAuthorization = `-- name: TakeGoogleAuthorization :one
 DELETE FROM google_authorizations WHERE state_hash = $1 AND expires_at > $2
 RETURNING id, state_hash, session_id, user_id, purpose, code_verifier, redirect_uri, created_at, expires_at

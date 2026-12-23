@@ -111,7 +111,7 @@ func (r *Role) DisplayName() string {
 }
 
 // DefaultRoles は全ロールを返す。呼び出しのたびに新しい値を返すので、呼び出し側で書き換えてよい。
-// neko 以外のロールの本体は未実装で、起動ログを出して終了を待つだけである。
+// tenban と kyusu の本体は serve が組み立てるので、ここの Run は、起動ログを出して終了を待つだけである。
 func DefaultRoles() []*Role {
 	return []*Role{
 		{

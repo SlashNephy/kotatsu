@@ -47,6 +47,12 @@ describe('AppIconSettings', () => {
     expect(logo()).toBe('/icons/icon.svg');
   });
 
+  test('見出しに、端末間で同期することを示すアイコンを付ける (#2571)', () => {
+    renderSettings();
+
+    expect(screen.getByRole('img', { name: '端末間で同期します' })).toBeTruthy();
+  });
+
   test('選ぶと、すぐロゴを替え、端末に覚える', () => {
     renderSettings();
 

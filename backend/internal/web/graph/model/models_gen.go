@@ -56,7 +56,7 @@ type AnimeChannel struct {
 	SyobocalChannelIDOverride *int `json:"syobocalChannelIdOverride,omitempty"`
 	// 管理者が上書きした、Annict のチャンネルの ID。上書きしていなければ null。
 	AnnictChannelIDOverride *int `json:"annictChannelIdOverride,omitempty"`
-	// 使う、しょぼいカレンダーの ChID。上書きがあれば上書きを、なければ取り込んだ対応を使う。null なら、このサービスの番組は照合しない。
+	// 使う、しょぼいカレンダーの ChID。上書きがあれば上書きを、なければ取り込んだ対応を使う。null なら、しょぼいカレンダーには問い合わせず、番組名の解析だけで結びつける。
 	SyobocalChannelID *int `json:"syobocalChannelId,omitempty"`
 	// 使う、Annict のチャンネルの ID。
 	AnnictChannelID *int `json:"annictChannelId,omitempty"`
@@ -1474,7 +1474,7 @@ type LibraryBroadcast struct {
 	// 同梱の対応表で引いた実況のチャンネルの ID。Kotatsu のサービスがなくても引く。
 	// 対応するチャンネルがないか、全体の設定で実況を切っていれば null。
 	JikkyoChannelID *string `json:"jikkyoChannelId,omitempty"`
-	// 頭で最初に読んだ TOT の時刻。再生の 0 秒をこの時刻とみなす (取り込んだ録画と同じく、数秒ずれることがある)。読めなければ null。
+	// 再生の 0 秒の放送時刻。頭で読んだ TOT の時刻から求める (設計書 5.8)。読めなければ null。
 	RecordedFrom *time.Time `json:"recordedFrom,omitempty"`
 	// 終わりで最後に読んだ TOT の時刻。読めなければ null。
 	RecordedUntil *time.Time `json:"recordedUntil,omitempty"`
@@ -1497,7 +1497,7 @@ type LibraryDirectory struct {
 	// ライブラリの中の / 区切りの相対パス。根元は空。
 	Path string `json:"path"`
 	// パスの階層ごとの、画面に出す名前。パンくずに使う。フォルダのライブラリでは階層そのもの、Google Drive ではフォルダの名前
-	// (マイドライブの根元は "My Drive")。根元なら空。
+	// (パスに使えない文字を置き換える前のもの)。根元なら空。
 	Names []string `json:"names"`
 	// 中のディレクトリと、再生できるファイルを、ディレクトリ、ファイルの順に、それぞれ名前の順に返す。
 	// 隠しファイル、再生できないファイル、ライブラリの外を指すシンボリックリンクは返さない。
@@ -1603,7 +1603,7 @@ type LibraryProgram struct {
 type LibrarySearchHit struct {
 	Entry *LibraryEntry `json:"entry"`
 	// ファイルのあるフォルダの、根元からの階層ごとの名前。同じ名前のファイルを見分けるのに使う。根元の直下なら空。
-	// Google Drive では、フォルダの名前 (パスの階層は ID)。
+	// Google Drive では、パスに使えない文字を置き換える前の、フォルダの名前。
 	FolderNames []string `json:"folderNames"`
 }
 
@@ -3191,7 +3191,7 @@ type ViewerEvent struct {
 	// 届くときは常に true。届いてから一定の時間 (20 秒) が過ぎると、この tenban は、残ったストリームを打ち切る。
 	StreamsDraining *bool `json:"streamsDraining,omitempty"`
 	// ライブのサービスが、スクランブルされたまま届くと決めたという通知 (設計書 7.1、#1517)。購読を始めた後に決めたものだけを送る。
-	// 決めるのは、ブラウザ内での変換のストリームを配信する tenban と、kyusu で、決めたらストリームを閉じる。どの tenban や kyusu で決めても届く。
+	// 決めるのは、ブラウザ内での変換とデコードのストリームを配信する tenban と、kyusu で、決めたらストリームを閉じる。どの tenban や kyusu で決めても届く。
 	// ライブを流しているプレイヤーは、自分のサービスなら、つなぎ直すのをやめて、理由を出す。接続を増やさないよう、ここに載せる。
 	LiveStreamScrambled *LiveStreamScrambled `json:"liveStreamScrambled,omitempty"`
 }
@@ -4264,8 +4264,8 @@ const (
 	LibraryKindPool LibraryKind = "POOL"
 	// 設定 (storage.libraries) で足したフォルダ。
 	LibraryKindFolder LibraryKind = "FOLDER"
-	// 管理者が接続した Google Drive (#1902)。接続しているときだけ出す。パスは、名前でなく、マイドライブ (root) か共有ドライブの ID と、
-	// フォルダとファイルの ID を / でつないだもの。
+	// 管理者が接続した Google Drive (#1902)。接続しているときだけ、管理者が選んだフォルダごとに 1 つ出す。
+	// パスは、選んだフォルダから下の、フォルダとファイルの名前を / でつないだもの。
 	LibraryKindGoogleDrive LibraryKind = "GOOGLE_DRIVE"
 )
 

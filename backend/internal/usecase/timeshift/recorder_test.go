@@ -507,6 +507,28 @@ func TestTimeshiftRecorderRotatesChunksWhileDatabaseIsUnreachable(t *testing.T) 
 	}
 }
 
+// TestTimeshiftRecorderReadsWhileMarkingHangs は、ストリームを開いたことの記録が、DB の応答のないまま詰まっても、
+// 開いたストリームを読み始め、チャンクに書くことを確認する (設計書 5.7、#1073)。
+func TestTimeshiftRecorderReadsWhileMarkingHangs(t *testing.T) {
+	t.Parallel()
+
+	e := newRecorderEnv(t)
+	db := databasetest.NewSwitch(t, e.pool)
+	tuner := newFakeTuner(e.clk, false)
+	// 録り始める前の DB の読み書きを済ませるため、1 回目はストリームを開かせない。
+	tuner.down.Store(true)
+	session(t, e.newRecorderOn(db.Pool, tuner, nil), e.assign(t, false))
+	require.Eventually(t, func() bool { return len(tuner.openTimes()) == 1 }, waitTimeout, time.Millisecond)
+
+	db.Hang()
+	tuner.down.Store(false)
+	e.clk.Advance(5 * time.Second)
+
+	tuner.next(t, nullPackets(10))
+	assert.Len(t, chunkFiles(t, e), 1)
+	db.Up()
+}
+
 // TestTimeshiftRecorderReconnectBackoff は、開いてすぐ切れ続けると、開き直す間隔を、Backoff の間隔で延ばしていくことを確認する。
 func TestTimeshiftRecorderReconnectBackoff(t *testing.T) {
 	t.Parallel()

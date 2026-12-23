@@ -40,6 +40,7 @@ jobs:
       kube-linter: ${{ steps.changes.outputs.kube-linter }}
       codeql: ${{ steps.changes.outputs.codeql }}
       mutation: ${{ steps.changes.outputs.mutation }}
+      tuner-servers: ${{ steps.changes.outputs.tuner-servers }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -77,7 +78,7 @@ jobs:
           - db: latest
             postgres: postgres:18@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42 # renovate: latest
             mysql: mysql:26.10@sha256:3819b2b23835c4a73c8b022fafc33c8095c0f81c929a8b7a84613d2fba6c52f5 # renovate: latest
-            mariadb: mariadb:13.0@sha256:54f493ea0d60b621a5bff84e5b20100f8b86b6efa6b79158e04756c5194a5e4d # renovate: latest
+            mariadb: mariadb:13.1@sha256:396c449ce655b679f6abca2ecbcf7c2dfe1df233b3f22d83f2db17d5fcd1006c # renovate: latest
     services:
       postgres:
         image: ${{ matrix.postgres }}
@@ -159,7 +160,7 @@ jobs:
       contents: read
     services:
       postgres:
-        image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e # renovate: latest
+        image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -426,7 +427,7 @@ jobs:
       contents: read
     services:
       postgres:
-        image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e # renovate: latest
+        image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: kotatsu
@@ -468,7 +469,7 @@ jobs:
       contents: read
     services:
       postgres:
-        image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e # renovate: latest
+        image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -881,7 +882,7 @@ jobs:
       pull-requests: write
     services:
       postgres:
-        image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e # renovate: latest
+        image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -918,6 +919,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: scripts/update-pr-comment.sh list-surviving-mutants "$RUNNER_TEMP/comment.md"
+
+  # 実物のチューナーサーバー (Mirakurun、mirakc、Mahiron) を起動し、クライアントのテストを向ける (#2966、docs/testing.md)。
+  # Renovate がサーバーのイメージを上げる PR では、このジョブで互換性を確認する。
+  tuner-servers:
+    needs: changes
+    if: needs.changes.outputs.tuner-servers == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # テストには Go だけを使う。golangci-lint、sqlc、atlas は入れない。
+      - uses: jdx/mise-action@v5.6.1
+        with:
+          working_directory: backend
+          install_args: go
+      - uses: $/.github/actions/go-cache
+        with:
+          name: ${{ github.job }}
+      - run: scripts/test-tuner-servers.sh
 
   # workflow が使う actions が、.github/workflows/actions.lock に固定した commit と合っているかを確認する (#790)。
   # actions は、uses: にタグで書き、commit はロックファイルで固定する。Renovate が actions を上げるときに、ロックファイルも作り直す。
@@ -967,6 +991,7 @@ jobs:
       - spec-references
       - suppressions
       - mutation
+      - tuner-servers
       - actions-lock
     runs-on: ubuntu-latest
     permissions: {}

@@ -298,9 +298,19 @@ func (s *Service) finishSent(ctx context.Context, db sqlc.DBTX, args *RecordArgs
 	if status == "" {
 		status = StatusWatching
 	}
-	if err := sqlc.New(db).InsertDramaWatchlistImportIfAbsent(ctx, sqlc.InsertDramaWatchlistImportIfAbsentParams{
-		UserID: args.UserID, Destination: args.Destination, TmdbSeriesID: group[0].TmdbSeriesID, Status: status, Now: s.clock.Now(),
-	}); err != nil {
+	q := sqlc.New(db)
+	now := s.clock.Now()
+	err := q.InsertDramaWatchlistImportIfAbsent(ctx, sqlc.InsertDramaWatchlistImportIfAbsentParams{
+		UserID: args.UserID, Destination: args.Destination, TmdbSeriesID: group[0].TmdbSeriesID, Status: status, Now: now,
+	})
+	// もう取り込んだ作品 (中断した作品など) は、記録先が状態を返したときだけ書き換える。推し量った状態にすると、次の取り込みで、
+	// 状態が変わったものとみなすため。
+	if err == nil && recorded.Status != "" {
+		err = q.UpdateDramaWatchlistImportAfterRecord(ctx, sqlc.UpdateDramaWatchlistImportAfterRecordParams{
+			Status: recorded.Status, Now: now, UserID: args.UserID, Destination: args.Destination, TmdbSeriesID: group[0].TmdbSeriesID,
+		})
+	}
+	if err != nil {
 		// できたらよい操作なので、失敗してもログに残すだけにし、記録は付け直さない。
 		s.logger.WarnContext(ctx, "failed to note the watchlist status after recording", slog.String("destination", args.Destination), slog.Any("error", err))
 	}

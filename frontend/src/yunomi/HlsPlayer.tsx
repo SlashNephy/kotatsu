@@ -52,7 +52,9 @@ type Props = {
   onError?: (error: Error) => void;
   // onLoaded は、プレイリストを読み、再生を始められるようになったときに呼ぶ。
   onLoaded?: () => void;
-  // overlay は、映像の上に重ねるもの (実況のコメント)。
+  // underlay は、映像の上で、蓋 (coverRef) の下に重ねるもの (録画のデータ放送の層)。
+  underlay?: ReactNode;
+  // overlay は、映像と蓋の上に重ねるもの (実況のコメント)。
   overlay?: ReactNode;
   // controls は、映像の上に重ねる操作バー。重ねたもの (overlay) より上に置き、操作を受ける。
   controls?: ReactNode;
@@ -117,6 +119,7 @@ export function HlsPlayer({
   startPosition,
   onError,
   onLoaded,
+  underlay,
   overlay,
   controls,
   onMedia,
@@ -547,10 +550,12 @@ export function HlsPlayer({
           className={classes.media}
           style={{ ...cropStyle(crop), ...brightnessStyle(brightness) }}
         />
-        {/* 蓋 (#1512) は、切り抜きの外に置き、映像が実際に出ている矩形に合わせて置く。 */}
-        <div ref={coverElementRef} className={classes.cover} hidden>
-          <canvas />
-        </div>
+      </div>
+      {underlay !== undefined && <div className={classes.overlay}>{underlay}</div>}
+      {/* 蓋 (#1512) は、切り抜きの外に置き、映像が実際に出ている矩形に合わせて置く。データ放送を出している間は、
+          映像がデータ放送の層 (underlay) の中へ移るので、その層より上に重ねる (#2270)。 */}
+      <div ref={coverElementRef} className={classes.cover} hidden>
+        <canvas />
       </div>
       {overlay !== undefined && <div className={classes.overlay}>{overlay}</div>}
       {controls}

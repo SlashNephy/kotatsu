@@ -2139,13 +2139,16 @@ func (r *Recorder) start(
 			return nil
 		}
 		inserted = true
-		// 解像度と同じく、録画を始めたときの番組とアニメの作品の結びつきをコピーする (設計書 3.8)。
-		if err := anime.CopyToRecording(ctx, tx, recording.ID, recording.ServiceID, recording.StartAt, at); err != nil {
-			return err
-		}
-		// ドラマの番組と TMDB の作品と話の結びつきも、同じくコピーする (#1651、設計書 3.9)。
-		if err := drama.CopyToRecording(ctx, tx, recording.ID, recording.ServiceID, recording.StartAt, at); err != nil {
-			return err
+		// 時刻予約の録画は番組と対応しないので、番組と同じ時刻に始まっても、番組の結びつきをコピーしない。
+		if recording.EventID != nil {
+			// 解像度と同じく、録画を始めたときの番組とアニメの作品の結びつきをコピーする (設計書 3.8)。
+			if err := anime.CopyToRecording(ctx, tx, recording.ID, recording.ServiceID, recording.StartAt, at); err != nil {
+				return err
+			}
+			// ドラマの番組と TMDB の作品と話の結びつきも、同じくコピーする (#1651、設計書 3.9)。
+			if err := drama.CopyToRecording(ctx, tx, recording.ID, recording.ServiceID, recording.StartAt, at); err != nil {
+				return err
+			}
 		}
 		if _, err := notify.Publish(ctx, tx, r.clock, notify.RecordingsChannel); err != nil {
 			return err

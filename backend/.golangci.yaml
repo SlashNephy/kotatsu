@@ -2,6 +2,9 @@ version: "2"
 
 run:
   modules-download-mode: readonly
+  # 実物のチューナーサーバーに向けるテスト (internal/infra/mirakurun/realserver_test.go) も検査する
+  build-tags:
+    - tunerserver
 
 linters:
   default: all
