@@ -235,6 +235,12 @@ export function useDataBroadcast(
     // 効果音は、プレイヤーの音量とミュートに合わせて鳴らす (#439)。
     const audio = createDataBroadcastAudio(() => mediaRef.current);
     audioRef.current = audio;
+    // disposed は、このブラウザを片付けたこと。web-bml は、片付けた後も、途中だった文書の読み込みを終えて load などを通知する。
+    // 受け取ると、映像を、画面から外した文書の中へ移してしまう (#3057)。片付けた文書からの選局と音声の切り替えも受け付けない。
+    const disposed = new AbortController();
+    const { signal } = disposed;
+    const tune = (networkId: number, _transportStreamId: number, serviceId: number) =>
+      !signal.aborted && (handlersRef.current.onTune?.(networkId, serviceId) ?? false);
     const browser = new BMLBrowser({
       ...(audio !== null ? { audioNodeProvider: audio } : {}),
       // web-bml が localStorage に書くキーを、Kotatsu 自身のキーと分ける。
@@ -258,22 +264,16 @@ export function useDataBroadcast(
       },
       // 文書からの選局と音声の切り替えを、視聴の画面に任せる (#440)。transport_stream_id とコンポーネントは使わない。
       epg: {
-        tune: (networkId, _transportStreamId, serviceId) =>
-          handlersRef.current.onTune?.(networkId, serviceId) ?? false,
-        tuneToComponent: (networkId, _transportStreamId, serviceId) =>
-          handlersRef.current.onTune?.(networkId, serviceId) ?? false,
+        tune,
+        tuneToComponent: tune,
       },
       setMainAudioStreamCallback: (componentId, channelId) =>
-        handlersRef.current.onSelectAudio?.(componentId, channelId) ?? false,
+        !signal.aborted && (handlersRef.current.onSelectAudio?.(componentId, channelId) ?? false),
       // 文書の双方向の通信 (投票やプレゼントの応募など) は、管理者が有効にしたときだけ、tenban に中継させる (#501)。
       // 渡さなければ、web-bml は、受信機がインターネットにつながっていないものとして文書に答える。
       ...(ipEnabled ? { ip: createDataBroadcastIP() } : {}),
     });
     browserRef.current = browser;
-    // disposed は、このブラウザを片付けたこと。web-bml は、片付けた後も、途中だった文書の読み込みを終えて load などを通知する。
-    // 受け取ると、映像を、画面から外した文書の中へ移してしまう (#3057)。
-    const disposed = new AbortController();
-    const { signal } = disposed;
     // restore は、データ放送の中へ移した映像を、プレイヤーへ戻す。移していなければ null。
     let restore: (() => void) | null = null;
     const putBack = () => {

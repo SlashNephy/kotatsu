@@ -777,6 +777,22 @@ describe('データ放送の文書からの選局と音声の切り替え', () =
     expect(browser.options.epg?.tune?.(32736, 32736, 1024)).toBe(false);
     expect(second).toHaveBeenCalledWith(32736, 1024);
   });
+
+  test('片付けた文書からの選局と音声の切り替えは、受け付けない (#3057)', () => {
+    const tune = vi.fn(() => true);
+    const selectAudio = vi.fn(() => true);
+    const { unmount } = render(<TuneHarness onTune={tune} onSelectAudio={selectAudio} />);
+    const [browser] = fake.FakeBrowser.instances;
+    if (browser === undefined) {
+      throw new Error('BMLBrowser is not created');
+    }
+    unmount();
+
+    expect(browser.options.epg?.tune?.(32736, 32736, 1025)).toBe(false);
+    expect(browser.options.setMainAudioStreamCallback?.(0x11, 2)).toBe(false);
+    expect(tune).not.toHaveBeenCalled();
+    expect(selectAudio).not.toHaveBeenCalled();
+  });
 });
 
 // IPHarness は、データ放送の文書の通信を中継させるかを切り替える (#501)。
