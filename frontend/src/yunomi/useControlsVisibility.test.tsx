@@ -1,18 +1,24 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { controlsHideDelayMs } from './controlsVisibility';
 import { controlsAttribute, useControlsVisibility } from './useControlsVisibility';
 
 // popupOpened は、設定のポップアップ (Mantine の Popover は role="dialog") を開いていること。
+// extra は操作バーの中に、overlay は操作バーの外に足す部品。
 function Harness({
   playing,
   menuOpened = false,
   popupOpened = false,
+  extra,
+  overlay,
 }: {
   playing: boolean;
   menuOpened?: boolean;
   popupOpened?: boolean;
+  extra?: ReactNode;
+  overlay?: ReactNode;
 }) {
   const { visible, containerProps } = useControlsVisibility({ playing });
 
@@ -26,7 +32,9 @@ function Harness({
         </button>
         {menuOpened && <div role="menu" />}
         {popupOpened && <div role="dialog" />}
+        {extra}
       </div>
+      {overlay}
     </div>
   );
 }
@@ -175,5 +183,115 @@ describe('useControlsVisibility', () => {
     advance(controlsHideDelayMs * 2);
 
     expect(visible()).toBe(true);
+  });
+
+  test('キーボードでフォーカスを移した後でも、マウスで映像の上へ動かしたら、待ってから隠す', () => {
+    render(<Harness playing />);
+    act(() => screen.getByRole('button', { name: 'play' }).focus());
+    advance(controlsHideDelayMs * 2);
+    expect(visible()).toBe(true);
+
+    fireEvent.pointerMove(screen.getByTestId('video'), { pointerType: 'mouse' });
+    advance(controlsHideDelayMs + 100);
+    expect(visible()).toBe(false);
+  });
+
+  test('隠した後に、フォーカスの残る操作バーのボタンでキーを押したら、また出して待ってから隠す', () => {
+    render(<Harness playing />);
+    const play = screen.getByRole('button', { name: 'play' });
+    act(() => play.focus());
+    fireEvent.pointerMove(screen.getByTestId('video'), { pointerType: 'mouse' });
+    advance(controlsHideDelayMs + 100);
+    expect(visible()).toBe(false);
+
+    fireEvent.keyDown(play, { key: 'Enter' });
+    expect(visible()).toBe(true);
+    advance(controlsHideDelayMs + 100);
+    expect(visible()).toBe(false);
+  });
+
+  test('マウスを外へ出した後でも、キーボードで操作バーへフォーカスを移したら出す', () => {
+    render(<Harness playing />);
+    fireEvent.pointerLeave(screen.getByTestId('container'), { pointerType: 'mouse' });
+    expect(visible()).toBe(false);
+
+    act(() => screen.getByRole('button', { name: 'play' }).focus());
+    advance(controlsHideDelayMs * 2);
+    expect(visible()).toBe(true);
+  });
+
+  test('フォーカスのある部品が画面から消えたら、待ってから隠す', () => {
+    const { rerender } = render(<Harness playing extra={<button type="button">extra</button>} />);
+    act(() => screen.getByRole('button', { name: 'extra' }).focus());
+    rerender(<Harness playing />);
+    advance(controlsHideDelayMs * 2);
+
+    expect(visible()).toBe(false);
+  });
+
+  test('マウスの下の部品が画面から消えたら、待ってから隠す', () => {
+    const skip = (
+      <button type="button" {...{ [controlsAttribute]: '' }}>
+        skip
+      </button>
+    );
+    const { rerender } = render(<Harness playing overlay={skip} />);
+    fireEvent.pointerMove(screen.getByRole('button', { name: 'skip' }), { pointerType: 'mouse' });
+    rerender(<Harness playing />);
+    advance(controlsHideDelayMs * 2);
+
+    expect(visible()).toBe(false);
+  });
+
+  test('操作バーの外 (データ放送など) にフォーカスがあっても、待ってから隠す', () => {
+    render(<Harness playing overlay={<button type="button">outside</button>} />);
+    act(() => screen.getByRole('button', { name: 'outside' }).focus());
+    advance(controlsHideDelayMs + 100);
+
+    expect(visible()).toBe(false);
+  });
+
+  test('データ放送のリモコンを開いていても、待ってから隠す', () => {
+    const remote = (
+      <div {...{ [controlsAttribute]: '' }}>
+        <button type="button" aria-expanded>
+          remote
+        </button>
+      </div>
+    );
+    render(<Harness playing overlay={remote} />);
+    fireEvent.pointerMove(screen.getByTestId('video'), { pointerType: 'mouse' });
+    advance(controlsHideDelayMs + 100);
+
+    expect(visible()).toBe(false);
+  });
+
+  test('別のウィンドウに移したプレイヤーでも、押したボタンを離したら、待ってから隠す', () => {
+    const frame = document.createElement('iframe');
+    document.body.append(frame);
+    const other = frame.contentDocument;
+    if (other === null) {
+      throw new Error('iframe has no document');
+    }
+    // PipHost と同じく、このページで作った要素を、別の文書へ移す。
+    const container = document.createElement('div');
+    other.body.append(container);
+    try {
+      render(<Harness playing />, { container });
+      const view = within(container);
+      const isVisible = () => view.getByTestId('controls').dataset.visible === 'true';
+      const play = view.getByRole('button', { name: 'play' });
+      fireEvent.pointerDown(play, { pointerType: 'mouse' });
+      advance(controlsHideDelayMs * 2);
+      expect(isVisible()).toBe(true);
+
+      fireEvent.pointerUp(play, { pointerType: 'mouse' });
+      fireEvent.pointerMove(view.getByTestId('video'), { pointerType: 'mouse' });
+      advance(controlsHideDelayMs + 100);
+      expect(isVisible()).toBe(false);
+    } finally {
+      cleanup();
+      frame.remove();
+    }
   });
 });
