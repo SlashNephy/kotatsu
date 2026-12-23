@@ -45,7 +45,7 @@ const builtinPaths = ({ build, threads = 1 }) =>
   build === undefined ? (threads > 1 ? paths.threaded : paths.builtin) : buildPaths(build);
 
 // wasmPath は、デコーダの WASM のファイル。options は openDecoder と同じ。
-export const wasmPath = (name, options) =>
+export const wasmPath = (name, options = {}) =>
   (name === 'builtin' ? builtinPaths(options) : paths[name]).wasm;
 
 // startHelpers は、デコードを手伝うスレッドを count 本立て、手伝える状態になるまで待つ。

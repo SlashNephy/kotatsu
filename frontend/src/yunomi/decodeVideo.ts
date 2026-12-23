@@ -27,6 +27,8 @@ export type DecodedVideo = {
 export type VideoDecoder = {
   // name は、開いたデコーダ。
   readonly name: VideoDecoderName;
+  // help は、デコードを手伝う worker の頼み。1 スレッドでデコードするなら null。
+  readonly help: DecodeHelp | null;
   // push は、PES を 1 つ渡す。渡したら、next が null を返すまで呼ぶ。
   push(data: Uint8Array, pts: number | null): void;
   // next は、次に映すフレームを、表示の順に 1 つ返す。次の PES が要るなら null。
@@ -50,44 +52,35 @@ export function decodeThreads(isolated: boolean, cores: number): number {
 export type BuiltinURLs = { single: string; threaded: string };
 
 // openBuiltinVideo は、Kotatsu で保守するデコーダ (vendor/mpeg2-decoder) を、threads 本のスレッドで開く。
-// 1 本より多ければ、残りの分の手伝う worker を callHelpers で頼む。
+// 1 本より多ければ、残りの分の手伝う worker を help で頼む。
 // 共有メモリを確保できないなど、複数のスレッドで開けなければ、1 本で開き直す。
-export async function openBuiltinVideo(
-  urls: BuiltinURLs,
-  threads: number,
-  callHelpers: (help: DecodeHelp) => void,
-): Promise<VideoDecoder> {
+export async function openBuiltinVideo(urls: BuiltinURLs, threads: number): Promise<VideoDecoder> {
   if (threads > 1) {
     try {
-      return await openThreadedVideo(urls.threaded, threads, callHelpers);
+      return await openThreadedVideo(urls.threaded, threads);
     } catch (error) {
       console.warn('decoding with threads is unavailable; using a single thread', error);
     }
   }
   const { memory } = await initBuiltin({ module_or_path: urls.single });
 
-  return builtinVideo(new Mpeg2Decoder(), memory);
+  return builtinVideo(new Mpeg2Decoder(), memory, null);
 }
 
 // openThreadedVideo は、複数のスレッドでデコードするデコーダを開き、手伝う worker を頼む。
 // デコーダは、手伝う worker がいなければ自分だけでデコードするので、用意ができるのを待たずに使い始める。
-async function openThreadedVideo(
-  wasmUrl: string,
-  threads: number,
-  callHelpers: (help: DecodeHelp) => void,
-): Promise<VideoDecoder> {
+async function openThreadedVideo(wasmUrl: string, threads: number): Promise<VideoDecoder> {
   const module = await WebAssembly.compileStreaming(fetch(wasmUrl));
   const { memory } = await initThreaded({ module_or_path: module });
-  const decoder = new ThreadedMpeg2Decoder();
-  callHelpers({ count: threads - 1, module, memory });
 
-  return builtinVideo(decoder, memory);
+  return builtinVideo(new ThreadedMpeg2Decoder(), memory, { count: threads - 1, module, memory });
 }
 
 // builtinVideo は、独自実装のデコーダを VideoDecoder の形にする。
 function builtinVideo(
   decoder: Mpeg2Decoder | ThreadedMpeg2Decoder,
   memory: WebAssembly.Memory,
+  help: DecodeHelp | null,
 ): VideoDecoder {
   const plane = (component: number): PlanePointer => ({
     pointer: decoder.planePointer(component),
@@ -96,6 +89,7 @@ function builtinVideo(
 
   return {
     name: 'builtin',
+    help,
     push: (data, pts) => decoder.push(data, pts),
     next: () =>
       decoder.next()
@@ -162,6 +156,7 @@ export function openFFmpegVideo(module: FFmpegModule): VideoDecoder {
 
   return {
     name: 'ffmpeg',
+    help: null,
     push: (data, pts) => {
       if (input.size < data.length) {
         if (input.pointer !== 0) {

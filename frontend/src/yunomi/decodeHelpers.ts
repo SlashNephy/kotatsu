@@ -18,7 +18,8 @@ export function startDecodeHelpers(help: DecodeHelp, onReady: () => void): () =>
     helper.onmessage = onReady;
     // 手伝う worker が欠けても、デコーダは残りのスレッドでデコードする。
     helper.onerror = (event) => {
-      console.warn('a decoding helper failed to start', event.message);
+      console.warn('a decoding helper failed', event.message);
+      helper.terminate();
     };
     helper.postMessage(help);
 

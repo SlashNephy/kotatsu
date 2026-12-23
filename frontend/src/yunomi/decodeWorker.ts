@@ -357,7 +357,6 @@ async function start(canvas: OffscreenCanvas, videoDecoder: VideoDecoderName): P
         : openBuiltinVideo(
             wasmURLs.builtin,
             decodeThreads(self.crossOriginIsolated, navigator.hardwareConcurrency),
-            (help) => post({ type: 'help', help }),
           ),
       ffmpeg,
     ]);
@@ -397,6 +396,10 @@ async function start(canvas: OffscreenCanvas, videoDecoder: VideoDecoderName): P
     };
     // 用意している間に届いた設定を当てる。
     applyDisplay();
+    // 音声のデコーダか WebGL を用意できずに終わるときは、手伝う worker を立てない。
+    if (video.help !== null) {
+      post({ type: 'help', help: video.help });
+    }
     post({ type: 'ready' });
   } catch (error) {
     console.error('failed to start the decoder', error);

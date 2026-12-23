@@ -1,9 +1,9 @@
 // デコーダの速さ、精度、パケットが欠けたときの画質、大きさを、FFmpeg の WASM と並べて 1 度に計測し、目標 (limits.mjs) と比較する。
 // 速さと精度を一緒に出すのは、精度を落として速くしたものが良く見えないようにするため。
 //
-// 使い方: node bench.mjs [--build 組んだものの出力先] [--threaded 組んだものの出力先] [--file 録画.ts] [--rounds 5] [--json]
+// 使い方: node bench.mjs [--build 組んだものの出力先 [--threaded 組んだものの出力先]] [--file 録画.ts] [--rounds 5] [--json]
 //   --build     scripts/build-mpeg2-decoder.sh に出力先を渡して組んだものも、並べて計測する
-//   --threaded  scripts/build-mpeg2-decoder.sh に --threads と出力先を渡して組んだものも、4 スレッドで計測する
+//   --threaded  scripts/build-mpeg2-decoder.sh に --threads と出力先を渡して組んだものも、4 スレッドで計測する。1 スレッドとの比を出すので、--build と一緒に渡す
 //   --file      合成の映像の代わりに、手元の映像 (.ts、.m2v) を計測する。何度でも渡せる。適合性の試験は省く
 import { existsSync, readFileSync } from 'node:fs';
 import { availableParallelism, cpus } from 'node:os';
@@ -36,6 +36,10 @@ const losses = [
 // 長い録画でも 1 分ほどで終わるよう、先頭のピクチャだけを使う。
 const speedPictures = 300;
 const lossPictures = 150;
+
+if (options.threaded !== undefined && options.build === undefined) {
+  throw new Error('--threaded needs --build');
+}
 
 const targets = [
   { label: 'builtin', decoder: 'builtin', threads: 1 },

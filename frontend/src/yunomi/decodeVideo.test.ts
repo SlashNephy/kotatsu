@@ -29,7 +29,7 @@ const builtinURLs = {
 };
 
 const open = {
-  builtin: () => openBuiltinVideo(builtinURLs, 1, () => {}),
+  builtin: () => openBuiltinVideo(builtinURLs, 1),
   ffmpeg: async () =>
     openFFmpegVideo(await createFFmpegModule({ locateFile: () => 'ffmpeg/decoder.wasm' })),
 };
@@ -120,22 +120,21 @@ test.each([
 
 describe('複数のスレッドで開く', () => {
   test('手伝う worker を頼み、いなくても 1 スレッド用と同じフレームが出る', async () => {
-    const callHelpers = vi.fn();
-    const decoder = await openBuiltinVideo(builtinURLs, 4, callHelpers);
+    const decoder = await openBuiltinVideo(builtinURLs, 4);
+    const single = await open.builtin();
 
-    expect(callHelpers).toHaveBeenCalledOnce();
-    expect(callHelpers).toHaveBeenCalledWith(expect.objectContaining({ count: 3 }));
-    expect(play(decoder)).toEqual(play(await open.builtin()));
+    expect(decoder.help).toMatchObject({ count: 3 });
+    expect(single.help).toBeNull();
+    expect(play(decoder)).toEqual(play(single));
   });
 
   test('開けなければ、手伝う worker を頼まずに、1 スレッド用で開き直す', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const callHelpers = vi.fn();
     const urls = { ...builtinURLs, threaded: 'missing.wasm' };
-    const decoder = await openBuiltinVideo(urls, 4, callHelpers);
+    const decoder = await openBuiltinVideo(urls, 4);
 
     expect(warn).toHaveBeenCalledOnce();
-    expect(callHelpers).not.toHaveBeenCalled();
+    expect(decoder.help).toBeNull();
     expect(play(decoder)).toEqual(play(await open.builtin()));
   });
 });

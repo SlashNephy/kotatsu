@@ -49,5 +49,9 @@ for (const { name, isolated, shown } of [
     await page.getByText('情報', { exact: true }).click();
 
     await expect(page.getByText(shown)).toBeVisible();
+    // 放送の映像は、デコードした絵から読む。デコードできなければ「-」のままになる。
+    await expect(page.locator('dt', { hasText: '放送の映像' }).locator('+ dd')).toHaveText(
+      /\d+[^\d]+\d+/,
+    );
   });
 }
