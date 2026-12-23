@@ -10,13 +10,14 @@
 //! arrives.
 //!
 //! Damaged input never stops decoding. A macroblock is concealed when its
-//! slice failed to parse before reaching it, when no slice covered it, when
-//! its prediction needs a reference frame that is absent, or when its
-//! prediction mode is invalid for the picture. A concealed macroblock takes
-//! the co-located samples of the most recently decoded reference frame, or
-//! mid-grey when there is none. A field picture decoded without its second
-//! field conceals the whole of the missing field the same way. Each frame
-//! reports how many of its macroblocks were concealed.
+//! slice failed to parse before reaching it or shortly after, when no slice
+//! covered it, when its prediction needs a reference frame that is absent, or
+//! when its prediction mode is invalid for the picture. A concealed macroblock
+//! takes the samples of the most recently decoded reference frame that go
+//! best with the rows around it, or lies between these rows when none do. A
+//! field picture decoded without its second field conceals the whole of the
+//! missing field the same way. Each frame reports how many of its macroblocks
+//! were concealed.
 //!
 //! A picture is decoded by macroblock row. A row takes its slices, the
 //! frames predicted from and its own band of the frame, and nothing from the
