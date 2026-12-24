@@ -82,6 +82,16 @@ func (q *Queries) InsertBackupRun(ctx context.Context, arg InsertBackupRunParams
 	return err
 }
 
+const lockBackupSettings = `-- name: LockBackupSettings :exec
+SELECT pg_advisory_xact_lock(hashtext('kotatsu.backup_settings'))
+`
+
+// 設定を読んでから書き終えるまでに、ほかの変更が割り込んで、互いの変更を消さないようにする。一度も変えていなければ行がないので、行のロックは使えない。
+func (q *Queries) LockBackupSettings(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockBackupSettings)
+	return err
+}
+
 const pruneBackupRuns = `-- name: PruneBackupRuns :exec
 DELETE FROM backup_runs WHERE id NOT IN (SELECT id FROM backup_runs ORDER BY started_at DESC, id DESC LIMIT $1::integer)
 `

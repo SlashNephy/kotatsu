@@ -90,21 +90,6 @@ export const ValidKey: Story = {
   },
 };
 
-// 公開鍵の一覧を保存している途中。読み直すまで、足すのと消すのを止める。
-export const SavingKeys: Story = {
-  args: {
-    overrides: withRun(succeeded),
-    hold: ({ name }) => name === 'backupMutation',
-  },
-  play: async ({ canvas }) => {
-    const [remove] = await canvas.findAllByRole('button', { name: '削除' });
-    if (remove !== undefined) {
-      await userEvent.click(remove);
-      await confirmDialog('削除');
-    }
-  },
-};
-
 // 設定を保存できなかったとき (デモはバックアップの設定を変えさせない)。
 export const SaveFailed: Story = {
   args: { overrides: withRun(succeeded) },

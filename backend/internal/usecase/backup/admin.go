@@ -3,12 +3,16 @@ package backup
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 )
 
@@ -43,11 +47,7 @@ type SettingsUpdate struct {
 // UpdateSettings は、定期のバックアップの設定を変え、actor の操作として監査ログに残す (#1926)。
 // 値が正しくなければ、ErrInvalidSettings を包んだエラーを返す。
 func UpdateSettings(ctx context.Context, db Beginner, recorder audit.Recorder, actor *audit.Actor, now time.Time, update *SettingsUpdate) error {
-	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		settings, err := LoadSettings(ctx, tx)
-		if err != nil {
-			return err
-		}
+	return changeSettings(ctx, db, recorder, actor, now, func(settings *Settings) bool {
 		if update.Recipients != nil {
 			settings.Recipients = update.Recipients
 		}
@@ -56,6 +56,56 @@ func UpdateSettings(ctx context.Context, db Beginner, recorder audit.Recorder, a
 		}
 		if update.Generations != nil {
 			settings.Generations = *update.Generations
+		}
+
+		return true
+	})
+}
+
+// AddRecipient は、暗号化する公開鍵に recipient を足し、actor の操作として監査ログに残す。登録済みなら何もしない。
+// 公開鍵として読めなければ、ErrInvalidSettings を包んだエラーを返す。
+func AddRecipient(ctx context.Context, db Beginner, recorder audit.Recorder, actor *audit.Actor, now time.Time, recipient string) error {
+	recipient = strings.TrimSpace(recipient)
+	// SaveSettings は空の公開鍵を誤りにせずに除くので、ここで拒む。
+	if recipient == "" {
+		return fmt.Errorf("%w: the public key is empty", ErrInvalidSettings)
+	}
+
+	return changeSettings(ctx, db, recorder, actor, now, func(settings *Settings) bool {
+		if slices.Contains(settings.Recipients, recipient) {
+			return false
+		}
+		settings.Recipients = append(settings.Recipients, recipient)
+
+		return true
+	})
+}
+
+// RemoveRecipient は、暗号化する公開鍵から recipient を消し、actor の操作として監査ログに残す。登録していなければ何もしない。
+func RemoveRecipient(ctx context.Context, db Beginner, recorder audit.Recorder, actor *audit.Actor, now time.Time, recipient string) error {
+	recipient = strings.TrimSpace(recipient)
+
+	return changeSettings(ctx, db, recorder, actor, now, func(settings *Settings) bool {
+		before := len(settings.Recipients)
+		settings.Recipients = slices.DeleteFunc(settings.Recipients, func(registered string) bool { return registered == recipient })
+
+		return len(settings.Recipients) != before
+	})
+}
+
+// changeSettings は、今の設定を change で変えて保存し、監査ログに残す。change が false を返したら、何も保存しない。
+// 同時に変える操作は 1 つずつ行い、互いの変更を消さないようにする。
+func changeSettings(ctx context.Context, db Beginner, recorder audit.Recorder, actor *audit.Actor, now time.Time, change func(*Settings) bool) error {
+	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		if err := sqlc.New(tx).LockBackupSettings(ctx); err != nil {
+			return fmt.Errorf("failed to lock the backup settings: %w", err)
+		}
+		settings, err := LoadSettings(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if !change(settings) {
+			return nil
 		}
 		if err := SaveSettings(ctx, tx, now, settings); err != nil {
 			return err

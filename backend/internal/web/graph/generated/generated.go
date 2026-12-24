@@ -1005,6 +1005,7 @@ type ComplexityRoot struct {
 	}
 
 	Mutation struct {
+		AddBackupRecipient               func(childComplexity int, recipient string) int
 		AddGoogleDriveFolder             func(childComplexity int, id string, libraryName string) int
 		ApproveOAuthAuthorization        func(childComplexity int, query string, scopes []string) int
 		BeginAnimeRecordConnection       func(childComplexity int, destination model.AnimeRecordDestination) int
@@ -1079,6 +1080,7 @@ type ComplexityRoot struct {
 		RegenerateRecordingImages        func(childComplexity int, id string) int
 		RegenerateRecoveryCodes          func(childComplexity int) int
 		RegisterPlayer                   func(childComplexity int, state model.PlayerStateInput, key *string) int
+		RemoveBackupRecipient            func(childComplexity int, recipient string) int
 		RemoveGoogleDriveFolder          func(childComplexity int, id string) int
 		RemoveTimeshiftChannel           func(childComplexity int, serviceID string) int
 		RenameGoogleDriveFolder          func(childComplexity int, id string, libraryName string) int
@@ -2290,6 +2292,8 @@ type MutationResolver interface {
 	DeleteAPIToken(ctx context.Context, id string) (string, error)
 	ExtractARIBCaptions(ctx context.Context) (int, error)
 	UpdateBackupSettings(ctx context.Context, input model.BackupSettingsInput) (*model.BackupStatus, error)
+	AddBackupRecipient(ctx context.Context, recipient string) (*model.BackupStatus, error)
+	RemoveBackupRecipient(ctx context.Context, recipient string) (*model.BackupStatus, error)
 	RunBackup(ctx context.Context) (*model.BackupStatus, error)
 	CreateCalendarFeed(ctx context.Context) (*model.CreatedCalendarFeed, error)
 	DeleteCalendarFeed(ctx context.Context) (bool, error)
@@ -6109,6 +6113,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.MissingRecording.Segments(childComplexity), true
 
+	case "Mutation.addBackupRecipient":
+		if e.ComplexityRoot.Mutation.AddBackupRecipient == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_addBackupRecipient_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.AddBackupRecipient(childComplexity, args["recipient"].(string)), true
 	case "Mutation.addGoogleDriveFolder":
 		if e.ComplexityRoot.Mutation.AddGoogleDriveFolder == nil {
 			break
@@ -6853,6 +6868,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.RegisterPlayer(childComplexity, args["state"].(model.PlayerStateInput), args["key"].(*string)), true
+	case "Mutation.removeBackupRecipient":
+		if e.ComplexityRoot.Mutation.RemoveBackupRecipient == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_removeBackupRecipient_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.RemoveBackupRecipient(childComplexity, args["recipient"].(string)), true
 	case "Mutation.removeGoogleDriveFolder":
 		if e.ComplexityRoot.Mutation.RemoveGoogleDriveFolder == nil {
 			break
@@ -13539,7 +13565,10 @@ type BackupRun {
 定期のバックアップの設定を変える (#1926)。省いた項目は変えない。
 """
 input BackupSettingsInput {
-  "暗号化する age の公開鍵。渡すと、登録してある公開鍵をすべて置き換える。"
+  """
+  暗号化する age の公開鍵。渡すと、登録してある公開鍵をすべて置き換える。画面は addBackupRecipient と removeBackupRecipient で
+  1 つずつ変えるので、使わない。更新の前から開いている画面のために残す (設計書 11.4)。
+  """
   recipients: [String!]
   "バックアップする間隔 (1〜720 時間)。"
   intervalHours: Int
@@ -13566,6 +13595,13 @@ extend type Mutation {
   定期のバックアップの設定を変える (#1926)。管理者だけが使える。公開鍵が age の公開鍵として読めなければ BAD_USER_INPUT にする。
   """
   updateBackupSettings(input: BackupSettingsInput!): BackupStatus!
+  """
+  暗号化する age の公開鍵に recipient を足す。管理者だけが使える。登録済みなら何もしない。
+  age の公開鍵として読めないか、登録できる数を超えれば BAD_USER_INPUT にする。
+  """
+  addBackupRecipient(recipient: String!): BackupStatus!
+  "暗号化する age の公開鍵から recipient を消す。管理者だけが使える。登録していなければ何もしない。"
+  removeBackupRecipient(recipient: String!): BackupStatus!
   """
   今すぐバックアップを作成するジョブを入れる (#1926)。管理者だけが使える。バックアップは nekonote が行う。
   公開鍵を登録していなければ BAD_USER_INPUT に、頼んだバックアップを待っているか動かしていれば CONFLICT にする。
@@ -22682,6 +22718,20 @@ func (ec *executionContext) childFields___Type(ctx context.Context, field graphq
 
 // region    ***************************** args.gotpl *****************************
 
+func (ec *executionContext) field_Mutation_addBackupRecipient_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "recipient",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["recipient"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_addGoogleDriveFolder_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -23559,6 +23609,20 @@ func (ec *executionContext) field_Mutation_registerPlayer_args(ctx context.Conte
 		return nil, err
 	}
 	args["key"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_removeBackupRecipient_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "recipient",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["recipient"] = arg0
 	return args, nil
 }
 
@@ -40220,6 +40284,94 @@ func (ec *executionContext) fieldContext_Mutation_updateBackupSettings(ctx conte
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_updateBackupSettings_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_addBackupRecipient(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_addBackupRecipient(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().AddBackupRecipient(ctx, fc.Args["recipient"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.BackupStatus) graphql.Marshaler {
+			return ec.marshalNBackupStatus2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐBackupStatus(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_addBackupRecipient(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_BackupStatus(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_addBackupRecipient_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_removeBackupRecipient(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_removeBackupRecipient(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().RemoveBackupRecipient(ctx, fc.Args["recipient"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.BackupStatus) graphql.Marshaler {
+			return ec.marshalNBackupStatus2ᚖgithubᚗcomᚋSlashNephyᚋkotatsuᚋinternalᚋwebᚋgraphᚋmodelᚐBackupStatus(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_removeBackupRecipient(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_BackupStatus(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_removeBackupRecipient_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -76381,6 +76533,20 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "updateBackupSettings":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_updateBackupSettings(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "addBackupRecipient":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_addBackupRecipient(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "removeBackupRecipient":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_removeBackupRecipient(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++

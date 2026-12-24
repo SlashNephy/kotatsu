@@ -25,33 +25,43 @@ type Run = {
 };
 
 // serve は、サーバーのバックアップの設定を持ち、保存されたら送った項目を当てる環境を作る。sent は、送った mutation の変数。
-// frozen なら、保存しても、読み直した設定を変えない (読み直しが保存より遅れて届く場面)。
-function serve(recipients: string[], latestRun: Run | null, frozen = false) {
+function serve(recipients: string[], latestRun: Run | null) {
   let settings = { recipients, intervalHours: 24, generations: 7 };
-  // replace は、次に読み直したときの公開鍵の一覧を、ほかの管理者が変えたものにする。
-  const replace = (next: string[]) => {
-    settings = { ...settings, recipients: next };
-  };
   const sent: { name: string; variables: Variables }[] = [];
+  const answer = (name: string, field: string, variables: Variables) => {
+    sent.push({ name, variables });
+
+    return { data: { [field]: { settings: { updatedAt: '2026-11-17T00:00:01Z' } } } };
+  };
   const environment = createTestEnvironment((request, variables) => {
-    if (request.name === 'backupMutation' || request.name === 'backupRunMutation') {
-      sent.push({ name: request.name, variables });
-      if (!frozen) {
+    switch (request.name) {
+      case 'backupMutation':
         settings = { ...settings, ...(variables.input as Partial<typeof settings>) };
-      }
-      const field = request.name === 'backupMutation' ? 'updateBackupSettings' : 'runBackup';
 
-      return { data: { [field]: { settings: { updatedAt: '2026-11-17T00:00:01Z' } } } };
+        return answer(request.name, 'updateBackupSettings', variables);
+      case 'backupAddRecipientMutation':
+        settings = { ...settings, recipients: [...settings.recipients, variables.recipient] };
+
+        return answer(request.name, 'addBackupRecipient', variables);
+      case 'backupRemoveRecipientMutation':
+        settings = {
+          ...settings,
+          recipients: settings.recipients.filter((key) => key !== variables.recipient),
+        };
+
+        return answer(request.name, 'removeBackupRecipient', variables);
+      case 'backupRunMutation':
+        return answer(request.name, 'runBackup', variables);
+      default:
+        return {
+          data: {
+            backup: { settings: { ...settings, updatedAt: '2026-11-17T00:00:00Z' }, latestRun },
+          },
+        };
     }
-
-    return {
-      data: {
-        backup: { settings: { ...settings, updatedAt: '2026-11-17T00:00:00Z' }, latestRun },
-      },
-    };
   });
 
-  return { environment, sent, replace };
+  return { environment, sent };
 }
 
 // confirmRemove は、一覧の最初の「削除」を押し、確認のダイアログで確定する。
@@ -86,7 +96,7 @@ describe('バックアップの設定 (#1926)', () => {
     expect(run.hasAttribute('disabled') || run.getAttribute('data-disabled') === 'true').toBe(true);
   });
 
-  test('公開鍵は、足したらすぐ、消すときは確認してから、鍵の一覧を保存する', async () => {
+  test('公開鍵は、足したらすぐ、消すときは確認してから、その鍵だけを送る', async () => {
     const { environment, sent } = serve([keyA], null);
     await renderRoute(Route, '/admin/backup', '/admin/backup', environment);
     await screen.findByText(keyA);
@@ -97,11 +107,17 @@ describe('バックアップの設定 (#1926)', () => {
     fireEvent.change(input, { target: { value: keyB } });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: '追加' })));
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]!.variables).toEqual({ input: { recipients: [keyA, keyB] } });
+    expect(sent[0]).toEqual({ name: 'backupAddRecipientMutation', variables: { recipient: keyB } });
+    await screen.findByText(keyB);
 
     await confirmRemove();
     await waitFor(() => expect(sent).toHaveLength(2));
-    expect(sent[1]!.variables).toEqual({ input: { recipients: [keyB] } });
+    expect(sent[1]).toEqual({
+      name: 'backupRemoveRecipientMutation',
+      variables: { recipient: keyA },
+    });
+    await waitFor(() => expect(screen.queryByText(keyA)).toBeNull());
+    expect(screen.getByText(keyB)).toBeDefined();
   });
 
   test('耐量子の公開鍵 (age1pq1...) も足せる', async () => {
@@ -116,7 +132,7 @@ describe('バックアップの設定 (#1926)', () => {
     expect(screen.queryByText('age1で始まる公開鍵を入れてください')).toBeNull();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: '追加' })));
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]!.variables).toEqual({ input: { recipients: [keyA, pqKey] } });
+    expect(sent[0]!.variables).toEqual({ recipient: pqKey });
     // 2000 字ほどの公開鍵は、一覧では先頭と末尾だけを出す。
     expect(await screen.findByText(`${pqKey.slice(0, 32)}…${pqKey.slice(-16)}`)).toBeDefined();
   });
@@ -130,37 +146,5 @@ describe('バックアップの設定 (#1926)', () => {
     );
     await waitFor(() => expect(sent.map((s) => s.name)).toEqual(['backupRunMutation']));
     expect(await screen.findByText(/バックアップを頼みました/)).toBeDefined();
-  });
-
-  test('保存した公開鍵の一覧を読み直すまで、続けて消せない', async () => {
-    const { environment, sent } = serve([keyA, keyB], null, true);
-    await renderRoute(Route, '/admin/backup', '/admin/backup', environment);
-    await screen.findByText(keyA);
-
-    await confirmRemove();
-    await waitFor(() => expect(sent).toHaveLength(1));
-    // 古い一覧のまま keyB を消すと、keyA を戻してしまうので、押せない。
-    const removes = screen.getAllByRole('button', { name: '削除' });
-    expect(removes.every((button) => button.hasAttribute('disabled'))).toBe(true);
-  });
-
-  test('読み直した一覧が、送ったものと違っても、変わったら続けて操作できる', async () => {
-    const { environment, sent, replace } = serve([keyA, keyB], null, true);
-    await renderRoute(Route, '/admin/backup', '/admin/backup', environment);
-    await screen.findByText(keyA);
-
-    await confirmRemove();
-    await waitFor(() => expect(sent).toHaveLength(1));
-    expect(
-      screen.getAllByRole('button', { name: '削除' }).every((b) => b.hasAttribute('disabled')),
-    ).toBe(true);
-
-    // ほかの管理者が、keyB だけの一覧にした。読み直したら、また消せる。
-    replace([keyB]);
-    const interval = screen.getByRole('textbox', { name: 'バックアップの間隔（時間）' });
-    fireEvent.change(interval, { target: { value: '12' } });
-    await act(async () => fireEvent.blur(interval));
-    await waitFor(() => expect(screen.queryByText(keyA)).toBeNull());
-    expect(screen.getByRole('button', { name: '削除' }).hasAttribute('disabled')).toBe(false);
   });
 });

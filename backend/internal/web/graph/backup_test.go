@@ -16,6 +16,8 @@ import (
 const (
 	backupQuery          = `{ backup { settings { recipients intervalHours generations updatedAt } latestRun { manual fileName error } } }`
 	updateBackupSettings = `mutation($input: BackupSettingsInput!) { updateBackupSettings(input: $input) { settings { recipients intervalHours generations } } }`
+	addBackupRecipient   = `mutation($recipient: String!) { addBackupRecipient(recipient: $recipient) { settings { recipients } } }`
+	removeRecipient      = `mutation($recipient: String!) { removeBackupRecipient(recipient: $recipient) { settings { recipients } } }`
 	runBackup            = `mutation { runBackup { settings { recipients } } }`
 	keyRecipients        = "recipients"
 )
@@ -114,4 +116,52 @@ func TestBackup(t *testing.T) {
 	}
 	require.NoError(t, rows.Err())
 	assert.Equal(t, []string{"backup.settings.update", "backup.run"}, actions)
+}
+
+// TestBackupRecipients は、公開鍵を 1 つずつ足し、消せることを確認する。ほかの公開鍵は、送らなくても変わらない。
+func TestBackupRecipients(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, nil)
+	admin := f.as(t, adminName, domain.RoleAdmin)
+	member := f.as(t, "member", domain.RoleMember)
+	firstIdentity, err := age.GenerateHybridIdentity()
+	require.NoError(t, err)
+	secondIdentity, err := age.GenerateHybridIdentity()
+	require.NoError(t, err)
+	first, second := firstIdentity.Recipient().String(), secondIdentity.Recipient().String()
+
+	// 上から順に流す。wantRecipients は、流した後に登録してある公開鍵。
+	steps := []struct {
+		name           string
+		by             *fixture
+		mutation       string
+		recipient      string
+		want           []string
+		wantRecipients []string
+	}{
+		{name: "add a key with spaces", by: admin, mutation: addBackupRecipient, recipient: " " + first + " ", want: []string{}, wantRecipients: []string{first}},
+		{name: "add another key", by: admin, mutation: addBackupRecipient, recipient: second, want: []string{}, wantRecipients: []string{first, second}},
+		{name: "add a registered key", by: admin, mutation: addBackupRecipient, recipient: first, want: []string{}, wantRecipients: []string{first, second}},
+		{name: "add an empty key", by: admin, mutation: addBackupRecipient, recipient: " ", want: []string{codeBadUserInput}, wantRecipients: []string{first, second}},
+		{name: "add a private key", by: admin, mutation: addBackupRecipient, recipient: firstIdentity.String(), want: []string{codeBadUserInput}, wantRecipients: []string{first, second}},
+		{name: "add as a member", by: member, mutation: addBackupRecipient, recipient: first, want: []string{codeForbidden}, wantRecipients: []string{first, second}},
+		{name: "remove as a member", by: member, mutation: removeRecipient, recipient: first, want: []string{codeForbidden}, wantRecipients: []string{first, second}},
+		{name: "remove a key", by: admin, mutation: removeRecipient, recipient: first, want: []string{}, wantRecipients: []string{second}},
+		{name: "remove a key that is already removed", by: admin, mutation: removeRecipient, recipient: first, want: []string{}, wantRecipients: []string{second}},
+		{name: "remove the last key", by: admin, mutation: removeRecipient, recipient: second, want: []string{}, wantRecipients: []string{}},
+	}
+	for _, step := range steps {
+		assert.Equal(t, step.want, step.by.query(t, step.mutation, map[string]any{"recipient": step.recipient}, nil), step.name)
+		var got struct {
+			Backup backupStatus `json:"backup"`
+		}
+		require.Empty(t, admin.query(t, backupQuery, nil, &got))
+		assert.Equal(t, step.wantRecipients, got.Backup.Settings.Recipients, step.name)
+	}
+
+	// 変わらなかった操作は、監査ログに残さない。
+	var events int
+	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT count(*) FROM audit_events WHERE action = 'backup.settings.update'").Scan(&events))
+	assert.Equal(t, 4, events)
 }

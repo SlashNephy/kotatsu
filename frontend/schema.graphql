@@ -994,7 +994,8 @@ type BackupSettings {
 """
 input BackupSettingsInput {
   """
-  暗号化する age の公開鍵。渡すと、登録してある公開鍵をすべて置き換える。
+  暗号化する age の公開鍵。渡すと、登録してある公開鍵をすべて置き換える。画面は addBackupRecipient と removeBackupRecipient で
+  1 つずつ変えるので、使わない。更新の前から開いている画面のために残す (設計書 11.4)。
   """
   recipients: [String!]
   """
@@ -3272,6 +3273,15 @@ type Mutation {
   定期のバックアップの設定を変える (#1926)。管理者だけが使える。公開鍵が age の公開鍵として読めなければ BAD_USER_INPUT にする。
   """
   updateBackupSettings(input: BackupSettingsInput!): BackupStatus!
+  """
+  暗号化する age の公開鍵に recipient を足す。管理者だけが使える。登録済みなら何もしない。
+  age の公開鍵として読めないか、登録できる数を超えれば BAD_USER_INPUT にする。
+  """
+  addBackupRecipient(recipient: String!): BackupStatus!
+  """
+  暗号化する age の公開鍵から recipient を消す。管理者だけが使える。登録していなければ何もしない。
+  """
+  removeBackupRecipient(recipient: String!): BackupStatus!
   """
   今すぐバックアップを作成するジョブを入れる (#1926)。管理者だけが使える。バックアップは nekonote が行う。
   公開鍵を登録していなければ BAD_USER_INPUT に、頼んだバックアップを待っているか動かしていれば CONFLICT にする。
