@@ -71,7 +71,7 @@ type NetworkTVIDs interface {
 //   - 同じサービスをすでに開いていれば、新しく開かずに、その TS を分け合う (#1535)。最後の受け手が閉じたら、NetworkTV を閉じる。
 //     読むのが遅く、バッファできる上限を超えた受け手は、ErrSubscriberTooSlow で切る。
 func (s *TunerServer) OpenServiceStream(ctx context.Context, id int64, opts *tunerserver.StreamOptions) (io.ReadCloser, error) {
-	entries, err := s.channelEntries(ctx)
+	entries, err := s.streamEntries(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -85,15 +85,18 @@ func (s *TunerServer) OpenServiceStream(ctx context.Context, id int64, opts *tun
 }
 
 // OpenChannelStream は、TSID が channel の TS のサービスのうち、チャンネルの設定で最初のものを開く (#1533)。
+// 別の TSID へ移ったサービスの行は、その TSID に残っているサービスがないときだけ使う。
 // EDCB の NetworkTV はサービスで絞った TS しか送らないので、ほかのサービスは含まない。そのサービスのストリームと分け合う (#1535)。
 func (s *TunerServer) OpenChannelStream(ctx context.Context, channelType, channel string, opts *tunerserver.StreamOptions) (io.ReadCloser, error) {
-	entries, err := s.channelSettings(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, entry := range entries {
-		if ChannelType(entry.ONID) == channelType && strconv.Itoa(int(entry.TSID)) == channel {
-			return s.openShared(ctx, entry.ServiceKey, opts)
+	for _, list := range []func(context.Context) ([]*ChannelEntry, error){s.streamEntries, s.channelSettings} {
+		entries, err := list(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range entries {
+			if ChannelType(entry.ONID) == channelType && strconv.Itoa(int(entry.TSID)) == channel {
+				return s.openShared(ctx, entry.ServiceKey, opts)
+			}
 		}
 	}
 

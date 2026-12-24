@@ -285,6 +285,33 @@ func TestTunerServerServicesListsMovedServiceOnce(t *testing.T) {
 	assert.Equal(t, new(2), services[0].RemoteControlKeyID)
 }
 
+// TestTunerServerServicesWhenBusyAfterLoaded は、サービスの一覧を読んだ後に EPG の読み込みが始まり、どちらの TSID か決められなければ、
+// 前の TSID かもしれないサービスを返さず、ErrBusy を返すことを確認する。
+func TestTunerServerServicesWhenBusyAfterLoaded(t *testing.T) {
+	t.Parallel()
+
+	busy := reply{status: 208, payload: nil, stream: nil, hold: false, drop: false}
+	server, s, _ := movedServer(t, movedRows(oldTSID, newTSID), busy)
+	s.replies[1021] = reply{status: 1, payload: vector(), stream: nil, hold: false, drop: false}
+	_, err := server.Services(t.Context())
+	require.ErrorIs(t, err, edcb.ErrBusy)
+}
+
+// TestTunerServerChannelStreamSkipsMovedService は、TSID を指定して開くとき、別の TSID へ移ったサービスの行が先にあっても、
+// その TSID に残っているサービスを開くことを確認する。
+func TestTunerServerChannelStreamSkipsMovedService(t *testing.T) {
+	t.Parallel()
+
+	settings := movedRows(oldTSID, newTSID)
+	settings.payload = append(settings.payload, fmt.Sprintf("こたつBS2\tBS Digital\t4\t%d\t102\t1\t0\t1\t1\r\n", oldTSID)...)
+	server, _, ids := movedServer(t, settings, lastStarts(100, 200))
+	stream, err := server.OpenChannelStream(t.Context(), "BS", strconv.Itoa(oldTSID), nil)
+	require.NoError(t, err)
+	require.NoError(t, stream.Close())
+	acquired, _ := ids.state()
+	assert.Equal(t, []edcb.ServiceKey{{ONID: 4, TSID: oldTSID, SID: 102}}, acquired)
+}
+
 func TestTunerServerServicesWhenBusy(t *testing.T) {
 	t.Parallel()
 
