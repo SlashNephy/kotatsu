@@ -1,6 +1,8 @@
 package sharedfile_test
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -98,15 +100,13 @@ func TestRenameReplacesAnOpenFile(t *testing.T) {
 	assert.Equal(t, "old", string(old))
 }
 
-// TestReadDuringRename は、Rename が置き換えている間に読んでも、置き換える前か後の内容を読めることを確認する。
-func TestReadDuringRename(t *testing.T) {
+// TestReadDuringReplaceAndRemove は、ほかの処理がファイルを置き換えたり消したりしている間に読んでも、内容を読めるか、
+// os.ErrNotExist になることを確認する。Windows では、消えかけのファイルを開くと、アクセスを拒否されたエラーになる。
+func TestReadDuringReplaceAndRemove(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name string
-		read func(path string) ([]byte, error)
-	}{
-		{name: "Open", read: func(path string) ([]byte, error) {
+	reads := map[string]func(path string) ([]byte, error){
+		"Open": func(path string) ([]byte, error) {
 			file, err := sharedfile.Open(path)
 			if err != nil {
 				return nil, err
@@ -114,44 +114,54 @@ func TestReadDuringRename(t *testing.T) {
 			defer file.Close()
 
 			return io.ReadAll(file)
-		}},
-		{name: "ReadFile", read: sharedfile.ReadFile},
+		},
+		"ReadFile": sharedfile.ReadFile,
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+	for name, read := range reads {
+		for _, remove := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/remove=%t", name, remove), func(t *testing.T) {
+				t.Parallel()
 
-			dir := t.TempDir()
-			from, to := filepath.Join(dir, "index.tmp"), filepath.Join(dir, "index")
-			require.NoError(t, os.WriteFile(to, []byte("content"), 0o600))
-			replaced := make(chan error, 1)
-			go func() {
-				for range 2000 {
-					if err := os.WriteFile(from, []byte("content"), 0o600); err != nil {
-						replaced <- err
-
-						return
-					}
-					if err := sharedfile.Rename(from, to); err != nil {
-						replaced <- err
+				dir := t.TempDir()
+				path := filepath.Join(dir, "index")
+				require.NoError(t, os.WriteFile(path, []byte("content"), 0o600))
+				done := make(chan error, 1)
+				go func() { done <- rewrite(path, remove, 500) }()
+				for {
+					select {
+					case err := <-done:
+						require.NoError(t, err)
 
 						return
+					default:
 					}
-				}
-				replaced <- nil
-			}()
-			for {
-				select {
-				case err := <-replaced:
+					data, err := read(path)
+					if remove && errors.Is(err, os.ErrNotExist) {
+						continue
+					}
 					require.NoError(t, err)
-
-					return
-				default:
+					require.Equal(t, "content", string(data))
 				}
-				data, err := tt.read(to)
-				require.NoError(t, err)
-				require.Equal(t, "content", string(data))
-			}
-		})
+			})
+		}
 	}
+}
+
+// rewrite は、path のファイルを times 回置き換える。remove なら、置き換える前に、前のファイルを消す。
+func rewrite(path string, remove bool, times int) error {
+	for range times {
+		if remove {
+			if err := os.Remove(path); err != nil {
+				return err
+			}
+		}
+		if err := os.WriteFile(path+".tmp", []byte("content"), 0o600); err != nil {
+			return err
+		}
+		if err := sharedfile.Rename(path+".tmp", path); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
