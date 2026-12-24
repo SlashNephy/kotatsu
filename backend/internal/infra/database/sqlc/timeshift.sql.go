@@ -631,12 +631,12 @@ func (q *Queries) InsertTimeshiftPromotion(ctx context.Context, arg InsertTimesh
 const isTimeshiftChunkPromoting = `-- name: IsTimeshiftChunkPromoting :one
 SELECT EXISTS (
   SELECT 1 FROM timeshift_chunks c
-  JOIN timeshift_promotions p ON p.service_id = c.service_id AND c.started_at < p.to_at AND c.ended_at > p.from_at
+  JOIN timeshift_promotions p ON p.service_id = c.service_id AND c.ended_at > p.from_at
   WHERE c.id = $1
 )::boolean AS promoting
 `
 
-// チャンクが録画に昇格している番組の範囲と重なるか。破棄のジョブが消す直前に確認し直すのに使う。
+// チャンクが録画に昇格している番組の範囲と重なるか、それより後か。破棄のジョブが消す直前に確認し直すのに使う。
 func (q *Queries) IsTimeshiftChunkPromoting(ctx context.Context, id uuid.UUID) (bool, error) {
 	row := q.db.QueryRow(ctx, isTimeshiftChunkPromoting, id)
 	var promoting bool
@@ -685,9 +685,9 @@ LEFT JOIN timeshift_channels t ON t.service_id = c.service_id
 WHERE c.ended_at IS NOT NULL
   AND (t.service_id IS NULL OR c.ended_at + t.retention_seconds * interval '1 second' < $1::timestamptz)
   -- 録画に昇格している番組の範囲と重なるチャンクは、出力し終えるまで消さない (#1057)。
+  -- 範囲より後のチャンクも、一緒に残す。先に消すと、残ったチャンクの間が抜けて、バッファの再生の位置がずれる。
   AND NOT EXISTS (
-    SELECT 1 FROM timeshift_promotions p
-    WHERE p.service_id = c.service_id AND c.started_at < p.to_at AND c.ended_at > p.from_at
+    SELECT 1 FROM timeshift_promotions p WHERE p.service_id = c.service_id AND c.ended_at > p.from_at
   )
 ORDER BY c.started_at, c.id
 `

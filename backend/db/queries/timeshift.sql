@@ -284,9 +284,9 @@ LEFT JOIN timeshift_channels t ON t.service_id = c.service_id
 WHERE c.ended_at IS NOT NULL
   AND (t.service_id IS NULL OR c.ended_at + t.retention_seconds * interval '1 second' < @now::timestamptz)
   -- 録画に昇格している番組の範囲と重なるチャンクは、出力し終えるまで消さない (#1057)。
+  -- 範囲より後のチャンクも、一緒に残す。先に消すと、残ったチャンクの間が抜けて、バッファの再生の位置がずれる。
   AND NOT EXISTS (
-    SELECT 1 FROM timeshift_promotions p
-    WHERE p.service_id = c.service_id AND c.started_at < p.to_at AND c.ended_at > p.from_at
+    SELECT 1 FROM timeshift_promotions p WHERE p.service_id = c.service_id AND c.ended_at > p.from_at
   )
 ORDER BY c.started_at, c.id;
 
@@ -321,10 +321,10 @@ DELETE FROM timeshift_chunks WHERE id = @id;
 SELECT pg_advisory_xact_lock(hashtext('kotatsu.timeshift_promotion'), hashtext((sqlc.arg(service_id)::bigint)::text));
 
 -- name: IsTimeshiftChunkPromoting :one
--- チャンクが録画に昇格している番組の範囲と重なるか。破棄のジョブが消す直前に確認し直すのに使う。
+-- チャンクが録画に昇格している番組の範囲と重なるか、それより後か。破棄のジョブが消す直前に確認し直すのに使う。
 SELECT EXISTS (
   SELECT 1 FROM timeshift_chunks c
-  JOIN timeshift_promotions p ON p.service_id = c.service_id AND c.started_at < p.to_at AND c.ended_at > p.from_at
+  JOIN timeshift_promotions p ON p.service_id = c.service_id AND c.ended_at > p.from_at
   WHERE c.id = @id
 )::boolean AS promoting;
 

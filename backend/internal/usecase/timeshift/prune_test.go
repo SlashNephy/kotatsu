@@ -318,7 +318,7 @@ func TestPruneKeepsPositionInAnyOrder(t *testing.T) {
 		want time.Duration
 	}{
 		{
-			name: "昇格している番組のチャンクを、後のチャンクより後に破棄する", pruned: [][2]int{{0, 10}, {10, 20}}, last: 25,
+			name: "昇格している番組のチャンクと後のチャンクを、昇格を終えてから破棄する", pruned: [][2]int{{0, 10}, {10, 20}}, last: 25,
 			promoted: [2]int{0, 9}, lateLast: false, from: 0, want: 20 * time.Minute,
 		},
 		{
@@ -378,11 +378,16 @@ func TestPruneKeepsPositionInAnyOrder(t *testing.T) {
 				total += pruned
 			}
 			if tt.promoted != [2]int{} {
-				_, err := e.pool.Exec(t.Context(), "DELETE FROM timeshift_promotions WHERE recording_id = $1", promotion)
+				// 後のチャンクだけを先に破棄すると、残ったチャンクの間が抜け、その間に開いた再生の位置がずれる。
+				recording, err := stream.NewTimeshiftSource(e.pool, e.store, time.Second).Open(t.Context(), grService(0), minutes(tt.from))
+				require.NoError(t, err)
+				keyframes := recording.Keyframes()
+				assert.Equal(t, tt.want, keyframes[len(keyframes)-1])
+
+				_, err = e.pool.Exec(t.Context(), "DELETE FROM timeshift_promotions WHERE recording_id = $1", promotion)
 				require.NoError(t, err)
 				pruned, err := worker.RunOnce(t.Context())
 				require.NoError(t, err)
-				require.Equal(t, 1, pruned)
 				total += pruned
 			}
 			require.Equal(t, len(tt.pruned), total)
