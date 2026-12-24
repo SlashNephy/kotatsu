@@ -36,7 +36,11 @@ describe('パスワードマネージャーの抑止', () => {
       ignored: false,
     },
   ])('$name の入力欄に、抑止の属性が付くか ($ignored)', ({ field, ignored }) => {
-    const { container } = render(<MantineProvider theme={theme}>{field}</MantineProvider>);
+    const { container } = render(
+      <MantineProvider env="test" theme={theme}>
+        {field}
+      </MantineProvider>,
+    );
     // Select は、選択肢の一覧にも同じラベルを付けるので、文字を打つ要素を直に取る。
     const input = container.querySelector('input:not([type="hidden"]), textarea');
     if (input === null) throw new Error('入力欄が見つからない');
@@ -47,7 +51,7 @@ describe('パスワードマネージャーの抑止', () => {
 
   test('CredentialTextInput は、渡した autoComplete をそのまま付ける', () => {
     render(
-      <MantineProvider theme={theme}>
+      <MantineProvider env="test" theme={theme}>
         <CredentialTextInput label="欄" autoComplete="username" />
       </MantineProvider>,
     );

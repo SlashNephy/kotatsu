@@ -41,7 +41,7 @@ function episode(overrides: Partial<DramaEpisodeItem> = {}): DramaEpisodeItem {
 function renderEpisode(item: DramaEpisodeItem | null, canOverride: boolean) {
   return render(
     <RelayEnvironmentProvider environment={createTestEnvironment(() => undefined)}>
-      <MantineProvider>
+      <MantineProvider env="test">
         <DramaEpisode episode={item} programName="もうパパ！　＃７" canOverride={canOverride} />
       </MantineProvider>
     </RelayEnvironmentProvider>,
@@ -187,7 +187,7 @@ describe('DramaEpisode の視聴管理 (#1652)', () => {
           return { data: { setDramaEpisodeWatched: variables['watched'] } };
         })}
       >
-        <MantineProvider>
+        <MantineProvider env="test">
           <DramaEpisode episode={item} programName="もうパパ！　＃７" canOverride={false} />
         </MantineProvider>
       </RelayEnvironmentProvider>,
