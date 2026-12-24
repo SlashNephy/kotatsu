@@ -293,8 +293,9 @@ func TestListRecordingTags(t *testing.T) {
 	t.Parallel()
 
 	f := newFixture(t)
-	ids := []uuid.UUID{}
-	for _, tags := range [][]string{{"b", "a"}, {"b"}, {"b", "c"}, {}} {
+	tagged := [][]string{{"b", "a"}, {"b"}, {"b", "c"}, {}}
+	ids := make([]uuid.UUID, 0, len(tagged))
+	for _, tags := range tagged {
 		recordingID := id.New()
 		_, err := f.pool.Exec(t.Context(), `INSERT INTO recordings (id, service_id, name, description, start_at, end_at, state, recorded_from, created_at, updated_at)
 			VALUES ($1, $2, $3, '', $4, $4, $5, $4, $4, $4)`, recordingID, serviceID, recordingName, f.clock.Now(), completed)
