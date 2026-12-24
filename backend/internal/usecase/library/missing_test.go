@@ -1,6 +1,7 @@
 package library_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -86,6 +87,108 @@ func TestFindMissing(t *testing.T) {
 	}, got)
 	assert.NotContains(t, []uuid.UUID{got[0].RecordingID, got[1].RecordingID}, present)
 	assert.NotContains(t, []uuid.UUID{got[0].RecordingID, got[1].RecordingID}, unmounted)
+}
+
+// TestCleanUpMissingRecordsGaps は、記録を消したセグメントの時間を、録画の途切れた区間に足すことを確認する。
+// 足さないと、その後の CM の区間、字幕、実況の位置が、消したセグメントの長さだけずれる。
+func TestCleanUpMissingRecordsGaps(t *testing.T) {
+	t.Parallel()
+
+	const (
+		partial    = "partial"
+		withErrors = "completed_with_errors"
+	)
+	// span は、録画の始まりからの分。
+	type span struct{ from, to int }
+	type file struct {
+		span
+
+		exists bool
+	}
+	tests := []struct {
+		name      string
+		state     string
+		gaps      []span
+		files     []file
+		want      []span
+		wantState string
+	}{
+		{name: "先頭", state: completed, files: []file{{span{0, 10}, false}, {span{10, 30}, true}}, want: []span{{0, 10}}, wantState: partial},
+		{name: "途中", state: withErrors, files: []file{{span{0, 10}, true}, {span{10, 20}, false}, {span{20, 30}, true}}, want: []span{{10, 20}}, wantState: partial},
+		{name: "末尾", state: completed, files: []file{{span{0, 10}, true}, {span{10, 30}, false}}, want: []span{{10, 30}}, wantState: partial},
+		{
+			name: "前からある途切れた区間とつながる", state: partial, gaps: []span{{10, 12}},
+			files: []file{{span{0, 10}, true}, {span{12, 20}, false}, {span{20, 30}, true}}, want: []span{{10, 20}}, wantState: partial,
+		},
+		{
+			name: "前からある途切れた区間と離れている", state: partial, gaps: []span{{20, 22}},
+			files: []file{{span{0, 5}, false}, {span{5, 20}, true}, {span{22, 30}, true}}, want: []span{{0, 5}, {20, 22}}, wantState: partial,
+		},
+		{
+			name: "引き継ぎで重なった分は残るセグメントにある", state: completed,
+			files: []file{{span{0, 12}, true}, {span{10, 20}, false}, {span{18, 30}, true}}, want: []span{{12, 18}}, wantState: partial,
+		},
+		{
+			name: "残るセグメントに含まれていれば変えない", state: completed,
+			files: []file{{span{0, 30}, true}, {span{10, 20}, false}}, want: []span{}, wantState: completed,
+		},
+		{
+			name: "消した複数のセグメントが重なるか隣り合う", state: completed,
+			files: []file{{span{0, 10}, false}, {span{8, 15}, false}, {span{15, 20}, false}, {span{20, 30}, true}}, want: []span{{0, 20}}, wantState: partial,
+		},
+		{
+			name: "残るセグメントが、消したセグメントの途中にある", state: completed,
+			files: []file{{span{0, 30}, false}, {span{10, 20}, true}}, want: []span{{0, 10}, {20, 30}}, wantState: partial,
+		},
+		{
+			name: "中止した録画の状態は変えない", state: "stopped",
+			files: []file{{span{0, 10}, false}, {span{10, 30}, true}}, want: []span{{0, 10}}, wantState: "stopped",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			from := f.clock.Now().Add(-time.Hour).Truncate(time.Second)
+			at := func(minute int) time.Time { return from.Add(time.Duration(minute) * time.Minute) }
+			type gap struct {
+				From time.Time `json:"from"`
+				To   time.Time `json:"to"`
+			}
+			gapsOf := func(spans []span) []gap {
+				gaps := make([]gap, 0, len(spans))
+				for _, s := range spans {
+					gaps = append(gaps, gap{From: at(s.from).UTC(), To: at(s.to).UTC()})
+				}
+
+				return gaps
+			}
+			segments := make([]segment, 0, len(tt.files))
+			for i, file := range tt.files {
+				segments = append(segments, segment{pool: poolID, path: fmt.Sprintf("%d.m2ts", i), exists: file.exists})
+			}
+			recordingID := f.segmented(t, time.Hour, false, segments...)
+			_, err := f.pool.Exec(t.Context(), "UPDATE recordings SET state = $2, gaps = $3, recorded_from = $4 WHERE id = $1", recordingID, tt.state, gapsOf(tt.gaps), from)
+			require.NoError(t, err)
+			for i, file := range tt.files {
+				_, err := f.pool.Exec(t.Context(), "UPDATE recording_files SET started_at = $3, ended_at = $4 WHERE recording_id = $1 AND path = $2",
+					recordingID, segments[i].path, at(file.from), at(file.to))
+				require.NoError(t, err)
+			}
+
+			_, err = f.library.CleanUpMissing(t.Context(), f.pool, audit.User(f.userID), recordingID)
+			require.NoError(t, err)
+
+			got, state := []gap{}, ""
+			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT gaps, state FROM recordings WHERE id = $1", recordingID).Scan(&got, &state))
+			for i := range got {
+				got[i] = gap{From: got[i].From.UTC(), To: got[i].To.UTC()}
+			}
+			assert.Equal(t, gapsOf(tt.want), got)
+			assert.Equal(t, tt.wantState, state)
+		})
+	}
 }
 
 // TestCleanUpMissing は、セグメントが 1 つも見つからない録画は消し、一部だけなら見つからないセグメントとインデックスの記録だけを消し、

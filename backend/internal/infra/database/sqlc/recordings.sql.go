@@ -1992,6 +1992,28 @@ func (q *Queries) SetRecordingGaps(ctx context.Context, arg SetRecordingGapsPara
 	return err
 }
 
+const setRecordingGapsAndState = `-- name: SetRecordingGapsAndState :exec
+UPDATE recordings SET gaps = $1, state = $2, updated_at = $3 WHERE id = $4
+`
+
+type SetRecordingGapsAndStateParams struct {
+	Gaps  []byte
+	State domain.RecordingState
+	Now   time.Time
+	ID    uuid.UUID
+}
+
+// 録画のセグメントの記録を消したときに、途切れた区間と、それで決め直した状態を記録する。
+func (q *Queries) SetRecordingGapsAndState(ctx context.Context, arg SetRecordingGapsAndStateParams) error {
+	_, err := q.db.Exec(ctx, setRecordingGapsAndState,
+		arg.Gaps,
+		arg.State,
+		arg.Now,
+		arg.ID,
+	)
+	return err
+}
+
 const setRecordingRecordedFrom = `-- name: SetRecordingRecordedFrom :exec
 UPDATE recordings r SET recorded_from = $1, updated_at = $2
 WHERE r.id = $3 AND NOT EXISTS (SELECT 1 FROM recording_files f WHERE f.recording_id = r.id AND f.kind = 'segment')

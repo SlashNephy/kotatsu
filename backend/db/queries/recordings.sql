@@ -158,6 +158,10 @@ SELECT * FROM recording_files WHERE recording_id = @recording_id AND ended_at IS
 -- 録画の途切れた区間を記録する。録画を終えるときは、セグメントの時間の範囲から求める。インポートした録画では、解析して求める (#2680)。
 UPDATE recordings SET gaps = @gaps, updated_at = @now WHERE id = @id;
 
+-- name: SetRecordingGapsAndState :exec
+-- 録画のセグメントの記録を消したときに、途切れた区間と、それで決め直した状態を記録する。
+UPDATE recordings SET gaps = @gaps, state = @state, updated_at = @now WHERE id = @id;
+
 -- name: LockRecordingState :one
 -- 録画の状態を決め直す前に、今の状態を読む。書き換えるまでに状態が変わらないよう、行をロックする。
 SELECT state FROM recordings WHERE id = @id FOR UPDATE;
