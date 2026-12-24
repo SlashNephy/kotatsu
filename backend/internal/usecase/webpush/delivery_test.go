@@ -257,6 +257,38 @@ func TestDeliverWorkerResponses(t *testing.T) {
 	}
 }
 
+// TestDeliverWorkerIgnoresBrokenBody は、プッシュサービスの応答の本文が途中で切れても、状態だけで、終えるか購読を消すかを決めることを確認する。
+func TestDeliverWorkerIgnoresBrokenBody(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		status     int
+		wantCancel bool
+	}{
+		{status: http.StatusCreated, wantCancel: false},
+		{status: http.StatusGone, wantCancel: true},
+	} {
+		t.Run(http.StatusText(tt.status), func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Length", "100")
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte("ok"))
+			}))
+			t.Cleanup(server.Close)
+			subscriptionID := f.subscribe(t, "mikan", server.URL+"/send/mikan", newBrowser(t))
+
+			err := f.deliver(t, server.Client(), subscriptionID, f.emit(t, domain.NotificationKindRecordingStarted, nil))
+			var cancel *rivertype.JobCancelError
+			assert.Equal(t, tt.wantCancel, errors.As(err, &cancel), "%v", err)
+			assert.Equal(t, tt.wantCancel, err != nil, "%v", err)
+			assert.Equal(t, !tt.wantCancel, f.subscriptionExists(t, subscriptionID))
+		})
+	}
+}
+
 // TestDeliverWorkerKeepsResubscription は、送っている間に、同じ端末が新しい公開鍵で購読し直したら、失効が返っても、新しい購読を消さないことを確認する。
 func TestDeliverWorkerKeepsResubscription(t *testing.T) {
 	t.Parallel()

@@ -289,6 +289,22 @@ func TestDeliverWorkerRedactsURL(t *testing.T) {
 	assert.Contains(t, err.Error(), server.URL, "the host is kept for debugging")
 }
 
+// TestDeliverWorkerIgnoresBrokenBody は、受信側が受け付けたのに応答の本文が途中で切れても、送り直さないことを確認する。
+func TestDeliverWorkerIgnoresBrokenBody(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		_, _ = w.Write([]byte("ok"))
+	}))
+	t.Cleanup(server.Close)
+	kinds := []domain.NotificationKind{domain.NotificationKindStorageLow}
+	webhookID, _ := f.createWebhook(t, server.URL, domain.WebhookFormatJSON, kinds, true)
+
+	require.NoError(t, f.deliver(t, webhookID, f.emit(t, domain.NotificationKindStorageLow, nil)))
+}
+
 // TestDeliverWorkerFailures は、送れなければ再試行に任せ、送る理由がなくなれば取りやめることを確認する。
 func TestDeliverWorkerFailures(t *testing.T) {
 	t.Parallel()
