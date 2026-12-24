@@ -30,7 +30,9 @@ test('端末に保存した録画を、オフラインで一覧して再生で�
   // 変換のプレイヤーは、保存したファイルを Range で読むので、ファイル全体の長さが video の長さになる。
   const video = page.locator('video');
   await expect
-    .poll(() => video.evaluate((element: HTMLVideoElement) => element.duration), { timeout: 30_000 })
+    .poll(() => video.evaluate((element: HTMLVideoElement) => element.duration), {
+      timeout: 30_000,
+    })
     .toBeCloseTo(64, 0);
 
   // ブラウザ内でデコードする経路 (#1516) の WebAssembly も、オフラインで読める (#2401)。
