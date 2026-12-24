@@ -201,6 +201,8 @@ export function RuleEditor({
   });
   const [result, setResult] = useState<'saved' | 'error' | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // namingGroup は、新しいグループの名前を入れているかどうか。作る前に保存すると元のグループのままになるので、その間は保存させない。
+  const [namingGroup, setNamingGroup] = useState(false);
   // previewPrograms は、プレビューに出ている番組。ファイル名のテンプレートを当てはめる番組の候補にする。
   const [previewPrograms, setPreviewPrograms] = useState<{ id: string; name: string }[]>([]);
   const [create, creating] = useMutation<RuleEditorCreateMutation>(graphql`
@@ -316,6 +318,7 @@ export function RuleEditor({
                     groups={groups}
                     value={form.groupId}
                     onChange={(groupId) => set({ groupId })}
+                    onNamingChange={setNamingGroup}
                     disabled={readOnly}
                   />
                   {/* 番組の開始時刻が、この期間に入る番組だけを予約する (設計書 4.2)。空なら区切らない。 */}
@@ -628,7 +631,9 @@ export function RuleEditor({
                   <Button
                     type="submit"
                     loading={creating || updating}
-                    disabled={input.name === '' || !conditionsGiven || validityInvalid}
+                    disabled={
+                      input.name === '' || !conditionsGiven || validityInvalid || namingGroup
+                    }
                     leftSection={<Save size={16} aria-hidden />}
                   >
                     {t('rules.save')}

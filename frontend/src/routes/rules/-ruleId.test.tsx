@@ -63,6 +63,9 @@ describe('RulePage', () => {
     fireEvent.change(screen.getByRole('textbox', { name: '新しいグループの名前' }), {
       target: { value: '深夜アニメ' },
     });
+    // グループを作る前に保存すると、選んだように見えても、元のグループのまま保存される。
+    const save = screen.getByRole<HTMLButtonElement>('button', { name: '保存' });
+    expect(save.disabled).toBe(true);
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'グループを作る' })));
     await waitFor(() =>
       expect(screen.getByRole('combobox', { name: 'グループ' })).toHaveProperty(
@@ -70,6 +73,7 @@ describe('RulePage', () => {
         '深夜アニメ',
       ),
     );
+    expect(save.disabled).toBe(false);
     // グループは作った時点で保存し、ルールは保存するまで変えない。
     expect((await rulesOf()).find((rule) => rule.id === target.id)?.group).toBeNull();
 
