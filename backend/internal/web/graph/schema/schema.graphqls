@@ -73,10 +73,3 @@ type Release {
   url: String!
   publishedAt: Time!
 }
-
-type Subscription {
-  """
-  接続を保つために、一定の間隔で届く今の時刻。
-  """
-  heartbeat: Time!
-}

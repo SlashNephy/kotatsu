@@ -2026,7 +2026,6 @@ type ComplexityRoot struct {
 
 	Subscription struct {
 		DataChanged             func(childComplexity int) int
-		Heartbeat               func(childComplexity int) int
 		LiveStreamRates         func(childComplexity int, service string, session *model.LiveStreamSessionInput) int
 		PlayerCommands          func(childComplexity int, id string, after *string) int
 		PlayersChanged          func(childComplexity int) int
@@ -2582,7 +2581,6 @@ type SiteSearchResolver interface {
 	WatchReservations(ctx context.Context, obj *model.SiteSearch, first int) (*model.SiteSearchWatchReservations, error)
 }
 type SubscriptionResolver interface {
-	Heartbeat(ctx context.Context) (<-chan *time.Time, error)
 	ViewerEvents(ctx context.Context) (<-chan *model.ViewerEvent, error)
 	DataChanged(ctx context.Context) (<-chan *model.DataChange, error)
 	UnreadNotificationCount(ctx context.Context) (<-chan int, error)
@@ -11388,12 +11386,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Subscription.DataChanged(childComplexity), true
-	case "Subscription.heartbeat":
-		if e.ComplexityRoot.Subscription.Heartbeat == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Subscription.Heartbeat(childComplexity), true
 	case "Subscription.liveStreamRates":
 		if e.ComplexityRoot.Subscription.LiveStreamRates == nil {
 			break
@@ -13884,7 +13876,7 @@ type ViewerEvent {
   liveStreamScrambled: LiveStreamScrambled
 }
 
-extend type Subscription {
+type Subscription {
   """
   dataChanged、viewerSettingsChanged、unreadNotificationCount を、1 つの接続でまとめて購読する (設計書 9.1)。
   HTTP/1.1 では、ブラウザが同じホストに同時に開く接続は 6 本までなので、画面が開く SSE の数を抑える。
@@ -17379,13 +17371,6 @@ type Release {
   "GitHub のリリースのページの URL。"
   url: String!
   publishedAt: Time!
-}
-
-type Subscription {
-  """
-  接続を保つために、一定の間隔で届く今の時刻。
-  """
-  heartbeat: Time!
 }
 `, BuiltIn: false},
 	{Name: "../schema/search.graphqls", Input: `"""
@@ -61197,29 +61182,6 @@ func (ec *executionContext) fieldContext_StreamURL_expiresAt(_ context.Context, 
 	return graphql.NewScalarFieldContext("StreamURL", field, false, false, "Time")
 }
 
-func (ec *executionContext) _Subscription_heartbeat(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
-	return graphql.ResolveFieldStream(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Subscription_heartbeat(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.Subscription().Heartbeat(ctx)
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
-			return ec.marshalNTime2ᚖtimeᚐTime(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Subscription_heartbeat(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("Subscription", field, true, true, "Time")
-}
-
 func (ec *executionContext) _Subscription_viewerEvents(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
 	return graphql.ResolveFieldStream(
 		ctx,
@@ -82993,8 +82955,6 @@ func (ec *executionContext) _Subscription(ctx context.Context, sel ast.Selection
 	}
 
 	switch fields[0].Name {
-	case "heartbeat":
-		return ec._Subscription_heartbeat(ctx, fields[0])
 	case "viewerEvents":
 		return ec._Subscription_viewerEvents(ctx, fields[0])
 	case "dataChanged":
