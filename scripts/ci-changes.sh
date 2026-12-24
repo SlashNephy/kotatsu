@@ -52,6 +52,11 @@ else
         tuner_servers=true
         continue
         ;;
+      # 設計書の既定値の一覧は、実装の既定値と照合する generate のジョブだけに関わる (#2960)。
+      docs/spec.v1.md)
+        generate=true
+        continue
+        ;;
       # 文書と、開発の道具の設定は、どのジョブにも関わらない。
       # 定期の検査 (.github/workflows/scan.yml) だけが使うものも、CI のジョブには関わらない。
       docs/* | *.md | LICENSE | renovate.json5 | .claude/* | .specstory/* | .github/scan/*)
