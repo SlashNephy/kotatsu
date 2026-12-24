@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { RelayEnvironmentProvider } from 'react-relay';
 import { afterEach, describe, expect, test } from 'vitest';
 
+import { theme } from '../futon';
 import i18next from '../i18n';
 import { createTestEnvironment } from '../test/route';
 import {
@@ -41,7 +42,7 @@ function episode(overrides: Partial<DramaEpisodeItem> = {}): DramaEpisodeItem {
 function renderEpisode(item: DramaEpisodeItem | null, canOverride: boolean) {
   return render(
     <RelayEnvironmentProvider environment={createTestEnvironment(() => undefined)}>
-      <MantineProvider>
+      <MantineProvider theme={theme}>
         <DramaEpisode episode={item} programName="もうパパ！　＃７" canOverride={canOverride} />
       </MantineProvider>
     </RelayEnvironmentProvider>,
@@ -188,7 +189,7 @@ describe('DramaEpisode の視聴管理 (#1652)', () => {
           return { data: { setDramaEpisodeWatched: variables['watched'] } };
         })}
       >
-        <MantineProvider>
+        <MantineProvider theme={theme}>
           <DramaEpisode episode={item} programName="もうパパ！　＃７" canOverride={false} />
         </MantineProvider>
       </RelayEnvironmentProvider>,
