@@ -204,7 +204,39 @@ func (s *TimeshiftSource) open(ctx context.Context, serviceID int64, from, until
 		return nil, ErrNoSegment
 	}
 
-	return &Recording{streamer: s.streamer, timeline: tl, InProgress: true, segments: segments, skip: from.Sub(segments[0].startedAt)}, nil
+	first := segments[0].startedAt
+	skip := from.Sub(first)
+	if skip < 0 {
+		pruned, err := sqlc.New(s.db).ListPrunedTimeshiftChunks(ctx, sqlc.ListPrunedTimeshiftChunksParams{ServiceID: serviceID, Since: from, Until: first})
+		if err != nil {
+			return nil, fmt.Errorf("failed to list the pruned timeshift chunks: %w", err)
+		}
+		skip = -positionAfterPruned(pruned, from, first)
+	}
+
+	return &Recording{streamer: s.streamer, timeline: tl, InProgress: true, segments: segments, skip: skip}, nil
+}
+
+// positionAfterPruned は、from を起点にした、残っている最初のチャンクの始まり first の再生の位置を返す。
+// pruned は、破棄したチャンクのうち、from から first までに録っていたもの (始まりの順)。破棄する前と同じ位置になるように、
+// 途切れた区間は含めず、重なった区間は 1 度だけ数える。起点が途切れの中なら、次に録れているところまでの時間は含める。
+// pruned がなければ、from から first までの時間を返す。
+func positionAfterPruned(pruned []sqlc.ListPrunedTimeshiftChunksRow, from, first time.Time) time.Duration {
+	if len(pruned) == 0 {
+		return first.Sub(from)
+	}
+	// covered は、ここまでに数えた範囲の終わり。
+	covered := maxTime(pruned[0].StartedAt, from)
+	position := covered.Sub(from)
+	for _, chunk := range pruned {
+		start, end := maxTime(chunk.StartedAt, covered), minTime(chunk.EndedAt, first)
+		if end.After(start) {
+			position += end.Sub(start)
+			covered = end
+		}
+	}
+
+	return position
 }
 
 // openRuns は、OpenRuns と同じく並びを開く。サービスをタイムシフトで録っているかは確認しない。
@@ -325,6 +357,14 @@ func (t *snapshotTimeline) inProgress(context.Context) (bool, error) {
 
 func (t *snapshotTimeline) segmentClosed(context.Context, uuid.UUID) (bool, error) {
 	return true, nil
+}
+
+func maxTime(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+
+	return b
 }
 
 func minTime(a, b time.Time) time.Time {
