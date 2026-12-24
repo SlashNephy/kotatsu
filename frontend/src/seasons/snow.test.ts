@@ -432,6 +432,30 @@ describe('sweepSnow', () => {
     expect(total(ledge.pile)).toBe(8 * ledge.pile.length);
   });
 
+  test('時間が進まないまま動いても、粉雪の速さは有限になる', () => {
+    const { field, ledge } = snowyField(8);
+    sweepSnow(field, [ledge], { x: 200, y: 296 }, { x: 400, y: 296 }, 0, seeded(16));
+    expect(field.powder.length).toBeGreaterThan(0);
+    for (const grain of field.powder) {
+      expect(Number.isFinite(grain.vx)).toBe(true);
+      expect(Number.isFinite(grain.vy)).toBe(true);
+    }
+  });
+
+  test('丸い角に積もった雪は、角の丸みの位置で掃ける', () => {
+    const field = createSnowField(800, 600, seeded(17));
+    // 左端から 2px の位置では、土台が辺より 40px 以上下がる。辺の高さからは届かない。
+    const sweepAt = (y: number) => {
+      const ledge = createLedge(100, 300, 400, seeded(18), 60);
+      ledge.pile.fill(4);
+      sweepSnow(field, [ledge], { x: 100, y }, { x: 103, y }, 0.1, seeded(19));
+
+      return ledge.pile[0];
+    };
+    expect(sweepAt(300)).toBe(4);
+    expect(sweepAt(343)).toBeLessThan(4);
+  });
+
   test('1 回で遠くまで動かしても、間の雪を飛ばさずに掃く', () => {
     const { field, ledge } = snowyField(8);
     sweepSnow(field, [ledge], { x: 50, y: 296 }, { x: 550, y: 296 }, 0.016, seeded(7));
