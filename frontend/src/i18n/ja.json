@@ -1041,7 +1041,7 @@
     "disableSelected": "選んだ{{count}}件を無効にする",
     "deleteSelected": "選んだ{{count}}件を削除",
     "deleteSelectedTitle": "予約をまとめて削除",
-    "deleteSelectedConfirm": "選んだ{{count}}件の予約を削除します。ルール予約は、消さずに無効にします",
+    "deleteSelectedConfirm": "選んだ{{count}}件の予約を削除します。ルールに一致した予約は、消さずに無効にします",
     "bulk": {
       "enabled": "{{count}}件の予約を有効にしました",
       "disabled": "{{count}}件の予約を無効にしました",

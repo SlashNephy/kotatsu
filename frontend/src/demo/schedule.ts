@@ -528,9 +528,9 @@ export function createScheduler(options: {
     return reservation;
   };
 
-  // deleteOne は、予約を消す。ルール予約は、消すと次の照合でまた作られるので、消さずに無効にする。
+  // deleteOne は、予約を消す。ルールに一致した予約は、消すと次の照合でまた作られるので、消さずに無効にする。
   const deleteOne = (reservation: Reservation) => {
-    if (reservation.kind === 'RULE') {
+    if (reservation.kind === 'RULE' || matchingRules(reservation).length > 0) {
       reservation.enabled = false;
       reservation.updatedAt = now;
 

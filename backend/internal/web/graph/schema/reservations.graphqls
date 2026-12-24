@@ -139,7 +139,7 @@ input ReservationUpdateInput {
 type DeleteReservationPayload {
   "削除の操作をした予約の ID。"
   id: ID!
-  "ルール予約は、消すと次の照合でまた作られるので、消さずに無効にする (設計書 4.3)。そのときの予約。消したときは null。"
+  "ルール予約、リレー予約、ルールに一致した手動予約は、消すと次の照合や追従でまた作られるので、消さずに無効にする (設計書 4.3、4.6)。そのときの予約。消したときは null。"
   reservation: Reservation
 }
 
@@ -176,7 +176,7 @@ extend type Mutation {
   createTimeReservation(input: TimeReservationInput!): Reservation!
   "予約を変える。視聴者ロールのユーザーは使えない。"
   updateReservation(id: ID!, input: ReservationUpdateInput!): Reservation!
-  "予約を消す。ルール予約は消さずに無効にする。視聴者ロールのユーザーは使えない。"
+  "予約を消す。ルール予約、リレー予約、ルールに一致した手動予約は消さずに無効にする。視聴者ロールのユーザーは使えない。"
   deleteReservation(id: ID!): DeleteReservationPayload!
   """
   予約 ids をまとめて有効か無効にする (#471)。視聴者ロールのユーザーは使えない。監査ログは 1 件ずつ残す。

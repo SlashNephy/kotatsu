@@ -2,7 +2,6 @@ package reserve_test
 
 import (
 	"context"
-	"fmt"
 	"net/http/httptest"
 	"sync"
 	"testing"
@@ -137,34 +136,44 @@ func TestCreateProgramKeepsOneReservationPerProgram(t *testing.T) {
 	assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM audit_events WHERE action = 'reservation.create'"))
 }
 
-// TestCreateProgramOverDisabled は、無効にした予約のある番組をもう一度予約したとき、人の操作でだけ有効に戻すことを確認する。
-func TestCreateProgramOverDisabled(t *testing.T) {
+// TestCreateProgramOverExisting は、手動予約のある番組をもう一度予約したとき、人の操作で、予約が無効だった場合だけ有効に戻すことを確認する。
+func TestCreateProgramOverExisting(t *testing.T) {
 	t.Parallel()
 
-	for _, enable := range []bool{true, false} {
-		t.Run(fmt.Sprintf("EnableExisting=%t", enable), func(t *testing.T) {
+	tests := []struct {
+		name           string
+		enabled        bool
+		enableExisting bool
+		wantEnabled    bool
+		// wantUpdated は、渡した設定に書き直し、監査ログに残すかどうか。
+		wantUpdated bool
+	}{
+		{name: "無効の予約を人が予約し直した", enabled: false, enableExisting: true, wantEnabled: true, wantUpdated: true},
+		{name: "無効の予約のある番組を取り込んだ", enabled: false, enableExisting: false, wantEnabled: false, wantUpdated: false},
+		{name: "有効な予約を人が予約し直した", enabled: true, enableExisting: true, wantEnabled: true, wantUpdated: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			f := newFixture(t)
 			first, _, err := f.reservations.CreateProgram(t.Context(), f.pool, f.user, programInput())
 			require.NoError(t, err)
-			_, err = f.reservations.Update(t.Context(), f.pool, f.user, first.ID, &reserve.Update{Enabled: new(false)})
+			_, err = f.reservations.Update(t.Context(), f.pool, f.user, first.ID, &reserve.Update{Enabled: &tt.enabled})
 			require.NoError(t, err)
+			const updates = "SELECT count(*) FROM audit_events WHERE action = 'reservation.update'"
+			before := f.count(t, updates)
 
 			in := programInput()
-			in.EnableExisting = enable
+			in.EnableExisting = tt.enableExisting
 			in.Overrides = &domain.RecordingOverrides{Priority: new(7)}
 			got, created, err := f.reservations.CreateProgram(t.Context(), f.pool, f.user, in)
 			require.NoError(t, err)
 			assert.False(t, created)
 			assert.Equal(t, first.ID, got.ID)
-			assert.Equal(t, enable, got.Enabled)
-			// 有効に戻すときは、新しく予約したときと同じく、渡した設定で録る。
-			if enable {
-				assert.Equal(t, new(7), got.Overrides.Priority)
-			} else {
-				assert.Nil(t, got.Overrides.Priority)
-			}
+			assert.Equal(t, tt.wantEnabled, got.Enabled)
+			assert.Equal(t, tt.wantUpdated, got.Overrides.Priority != nil)
+			assert.Equal(t, tt.wantUpdated, f.count(t, updates) > before)
 		})
 	}
 }

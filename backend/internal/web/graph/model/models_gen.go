@@ -897,7 +897,7 @@ type DeleteOrphanFilesPayload struct {
 type DeleteReservationPayload struct {
 	// 削除の操作をした予約の ID。
 	ID string `json:"id"`
-	// ルール予約は、消すと次の照合でまた作られるので、消さずに無効にする (設計書 4.3)。そのときの予約。消したときは null。
+	// ルール予約、リレー予約、ルールに一致した手動予約は、消すと次の照合や追従でまた作られるので、消さずに無効にする (設計書 4.3、4.6)。そのときの予約。消したときは null。
 	Reservation *Reservation `json:"reservation,omitempty"`
 }
 

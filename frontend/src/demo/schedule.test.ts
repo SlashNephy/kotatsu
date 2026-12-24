@@ -112,6 +112,15 @@ describe('demo rules', () => {
     expect(result.data).toEqual({
       createProgramReservation: { id: target.id, kind: 'PROGRAM', enabled: true },
     });
+
+    // ルールに一致した手動予約も、消すと次の照合でまた作られるので、取り消したら無効にする。
+    const cancelled = await executor.execute(
+      'mutation ($id: ID!) { deleteReservation(id: $id) { reservation { id enabled } } }',
+      { id: target.id },
+    );
+    expect(cancelled.data).toEqual({
+      deleteReservation: { reservation: { id: target.id, enabled: false } },
+    });
   });
 
   it('previews only programs that have not started', async () => {
