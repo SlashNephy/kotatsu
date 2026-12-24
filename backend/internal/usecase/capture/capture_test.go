@@ -185,29 +185,40 @@ type lossyDB struct {
 	before func()
 	// skipInsert は、INSERT を実行せずに、接続が切れたことにするかどうか。
 	skipInsert bool
-	// lookupErr は、INSERT の後の問い合わせが返すエラー。nil なら、実際に問い合わせる。
-	lookupErr error
-	inserted  bool
+	// commitAfter は、INSERT のトランザクションを、接続が切れた後に確定するまでの時間。0 なら、切れる前に確定する。
+	commitAfter time.Duration
+	// retryErr は、INSERT の後の問い合わせが返すエラー。nil なら、実際に問い合わせる。
+	retryErr error
+	inserted bool
 }
 
 func (db *lossyDB) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
 	switch {
-	case strings.Contains(sql, "INSERT INTO captures"):
+	case !db.inserted && strings.Contains(sql, "INSERT INTO captures"):
 		db.inserted = true
 		if db.before != nil {
 			db.before()
 
 			return db.Pool.QueryRow(ctx, sql, args...)
 		}
-		if !db.skipInsert {
+		if db.commitAfter > 0 {
+			tx, err := db.Begin(ctx)
+			if err != nil {
+				return failedRow{err: err}
+			}
+			if _, err := tx.Exec(ctx, sql, args...); err != nil {
+				return failedRow{err: errors.Join(err, tx.Rollback(ctx))}
+			}
+			time.AfterFunc(db.commitAfter, func() { _ = tx.Commit(context.WithoutCancel(ctx)) })
+		} else if !db.skipInsert {
 			if _, err := db.Exec(ctx, sql, args...); err != nil {
 				return failedRow{err: err}
 			}
 		}
 
 		return failedRow{err: errors.New("connection reset by peer")}
-	case db.inserted && db.lookupErr != nil:
-		return failedRow{err: db.lookupErr}
+	case db.inserted && db.retryErr != nil:
+		return failedRow{err: db.retryErr}
 	default:
 		return db.Pool.QueryRow(ctx, sql, args...)
 	}
@@ -227,18 +238,20 @@ func TestSaveWhenInsertOutcomeIsUnknown(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		skipInsert bool
-		lookupErr  error
-		cancel     bool
-		wantErr    bool
-		wantFiles  int
-		wantRows   int
+		name        string
+		skipInsert  bool
+		commitAfter time.Duration
+		retryErr    error
+		cancel      bool
+		wantErr     bool
+		wantFiles   int
+		wantRows    int
 	}{
 		{name: "記録した後に接続が切れた", wantErr: false, wantFiles: 1, wantRows: 1},
-		{name: "記録する前に接続が切れた", skipInsert: true, wantErr: true, wantFiles: 0, wantRows: 0},
+		{name: "サーバーで記録している途中に接続が切れた", commitAfter: 300 * time.Millisecond, wantErr: false, wantFiles: 1, wantRows: 1},
+		{name: "記録する前に接続が切れた", skipInsert: true, wantErr: false, wantFiles: 1, wantRows: 1},
 		// 画像だけが残っても、管理者が保存先の画面から消せる。
-		{name: "記録したかどうかも確認できない", lookupErr: errors.New("connection refused"), wantErr: true, wantFiles: 1, wantRows: 1},
+		{name: "記録したかどうかも確認できない", retryErr: errors.New("connection refused"), wantErr: true, wantFiles: 1, wantRows: 1},
 		{name: "記録する前に要求が取り消された", cancel: true, wantErr: false, wantFiles: 1, wantRows: 1},
 	}
 	for _, tt := range tests {
@@ -248,7 +261,7 @@ func TestSaveWhenInsertOutcomeIsUnknown(t *testing.T) {
 			f := newFixture(t)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			db := &lossyDB{Pool: f.pool, skipInsert: tt.skipInsert, lookupErr: tt.lookupErr}
+			db := &lossyDB{Pool: f.pool, skipInsert: tt.skipInsert, commitAfter: tt.commitAfter, retryErr: tt.retryErr}
 			if tt.cancel {
 				db.before = cancel
 			}

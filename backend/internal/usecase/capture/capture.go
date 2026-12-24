@@ -17,8 +17,10 @@ import (
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
@@ -63,8 +65,12 @@ var (
 	errInsertUnknown = errors.New("the outcome of the insert is unknown")
 )
 
-// insertTimeout は、キャプチャの行を記録する時間と、記録できたかを確認する時間の、それぞれの上限。
-const insertTimeout = 10 * time.Second
+const (
+	// insertTimeout は、キャプチャの行を 1 回記録する時間の上限。記録し直すときと、記録した行を読むときも、それぞれこの時間で打ち切る。
+	insertTimeout = 10 * time.Second
+	// pgUniqueViolation は、一意制約に反したときの PostgreSQL のエラーコード。
+	pgUniqueViolation = "23505"
+)
 
 // Upload は、残すキャプチャ。
 type Upload struct {
@@ -232,30 +238,46 @@ func (c *Captures) PrepareUserErasure(ctx context.Context, tx pgx.Tx, userID uui
 }
 
 // insert は、キャプチャの行を記録し、記録した行を返す。
-// 記録した後に接続が切れてもエラーになるので、エラーになったら行を読み、記録できていればその行を返す。
-// 記録できたかどうかを確認できなければ、errInsertUnknown を返す。
+// 記録した後に接続が切れてもエラーになるので、結果が分からなければ、同じ ID でもう一度記録する。
+// 行を読んで確認すると、サーバーがまだ記録している途中のときに、記録できていないと取り違える。
+// 記録し直すと、主キーの一意制約が、途中の記録が終わるのを待つ。重複のエラーになれば、記録できている。
+// 2 回とも結果が分からなければ、errInsertUnknown を返す。
 // 要求が取り消されると、サーバーで記録している途中に接続を閉じ、結果が分からなくなるので、取り消しを引き継がない。
 func (c *Captures) insert(ctx context.Context, db sqlc.DBTX, params *sqlc.InsertCaptureParams) (sqlc.Capture, error) {
-	insertCtx, cancelInsert := context.WithTimeout(context.WithoutCancel(ctx), insertTimeout)
-	defer cancelInsert()
-	q := sqlc.New(db)
-	row, err := q.InsertCapture(insertCtx, *params)
-	if err == nil {
-		return row, nil
-	}
-	lookupCtx, cancelLookup := context.WithTimeout(context.WithoutCancel(ctx), insertTimeout)
-	defer cancelLookup()
-	row, lookupErr := q.GetCapture(lookupCtx, sqlc.GetCaptureParams{ID: params.ID, UserID: params.UserID})
-	switch {
-	case lookupErr == nil:
-		c.logger.WarnContext(ctx, "the capture was inserted although the insert returned an error", slog.Any("error", err))
-
-		return row, nil
-	case errors.Is(lookupErr, pgx.ErrNoRows):
+	row, err := tryInsert(ctx, db, params)
+	if err == nil || rejected(err) {
 		return row, err
-	default:
-		return row, fmt.Errorf("%w: %w", errInsertUnknown, errors.Join(err, lookupErr))
 	}
+	c.logger.WarnContext(ctx, "failed to learn the outcome of the capture insert; trying again", slog.Any("error", err))
+	row, retryErr := tryInsert(ctx, db, params)
+	if pgErr, ok := errors.AsType[*pgconn.PgError](retryErr); ok && pgErr.Code == pgUniqueViolation {
+		lookupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), insertTimeout)
+		defer cancel()
+		row, retryErr = sqlc.New(db).GetCapture(lookupCtx, sqlc.GetCaptureParams{ID: params.ID, UserID: params.UserID})
+	} else if rejected(retryErr) {
+		return row, retryErr
+	}
+	if retryErr != nil {
+		return row, fmt.Errorf("%w: %w", errInsertUnknown, errors.Join(err, retryErr))
+	}
+
+	return row, nil
+}
+
+// tryInsert は、キャプチャの行を 1 回だけ記録する。ctx の取り消しは引き継がず、insertTimeout で打ち切る。
+func tryInsert(ctx context.Context, db sqlc.DBTX, params *sqlc.InsertCaptureParams) (sqlc.Capture, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), insertTimeout)
+	defer cancel()
+
+	return sqlc.New(db).InsertCapture(ctx, *params)
+}
+
+// rejected は、INSERT のエラー err が、DB が記録しなかったと分かるものかどうかを返す。
+// DB が止まるときのエラーは、記録した後にも届くので含めない。
+func rejected(err error) bool {
+	_, ok := errors.AsType[*pgconn.PgError](err)
+
+	return ok && !database.IsUnavailable(err)
 }
 
 // checkFreeSpace は、size バイトの画像を書いても、データディレクトリに、全体の設定で決めた空きが残るかを確認する (#2826)。
