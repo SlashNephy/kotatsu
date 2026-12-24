@@ -1,6 +1,6 @@
-import { ActionIcon, Group, Menu, ScrollArea, Text } from '@mantine/core';
+import { ActionIcon, Group, Menu, ScrollArea, Text, VisuallyHidden } from '@mantine/core';
 import { useClipboard } from '@mantine/hooks';
-import { Copy, EllipsisVertical, IdCard, UserX } from 'lucide-react';
+import { Check, Copy, EllipsisVertical, IdCard, UserX } from 'lucide-react';
 import { memo, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -131,18 +131,14 @@ const CommentListRow = memo(function CommentListRow({
       <Group gap="xs" wrap="nowrap" px="xs" py={2}>
         {/* 字幕の履歴 (CaptionHistory) と同じく、コメントが複数の行になっても、時刻は 1 行目の位置に置く。 */}
         <Group gap="xs" wrap="nowrap" align="flex-start" flex={1} miw={0}>
-          <Text size="xs" c="dimmed" ff="monospace" pt={2} style={{ flexShrink: 0 }}>
+          <Text size="xs" c="dimmed" pt={2} style={{ flexShrink: 0 }}>
             {label}
           </Text>
           <Text size="sm" style={{ flex: 1, overflowWrap: 'anywhere' }}>
             {content}
           </Text>
         </Group>
-        {copied && (
-          <Text size="xs" c="dimmed" role="status" style={{ flexShrink: 0 }}>
-            {t('jikkyo.copied')}
-          </Text>
-        )}
+        {copied && <VisuallyHidden role="status">{t('jikkyo.copied')}</VisuallyHidden>}
         <Menu position="bottom-end">
           <Menu.Target>
             <ActionIcon
@@ -151,7 +147,12 @@ const CommentListRow = memo(function CommentListRow({
               color="gray"
               aria-label={t('jikkyo.rowMenu', { content })}
             >
-              <EllipsisVertical size={14} aria-hidden />
+              {/* 字幕の履歴と同じく、コピーした行のアイコンを、しばらくチェックマークに変える。 */}
+              {copied ? (
+                <Check size={14} aria-hidden />
+              ) : (
+                <EllipsisVertical size={14} aria-hidden />
+              )}
             </ActionIcon>
           </Menu.Target>
           <Menu.Dropdown>
