@@ -11,9 +11,11 @@ import { TsPlayer } from './TsPlayer';
 const fake = vi.hoisted(() => {
   class FakePlayer extends EventTarget {
     static instances: FakePlayer[] = [];
+    // onLoad は、読み込みが終わるまでの待ちを返す。既定では終わらない。
+    static onLoad = (): Promise<void> => new Promise<void>(() => {});
     state = 'idle';
     audio = null;
-    load = vi.fn(() => new Promise<void>(() => {}));
+    load = vi.fn(() => FakePlayer.onLoad());
     stop = vi.fn();
     destroy = vi.fn();
     selectAudio = vi.fn();
@@ -63,6 +65,7 @@ vi.mock('./pictureUpscaler', async (importOriginal) => ({
 
 beforeEach(() => {
   fake.FakePlayer.instances = [];
+  fake.FakePlayer.onLoad = () => new Promise<void>(() => {});
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -226,5 +229,95 @@ describe('TsPlayer', () => {
     expect(
       Array.from(document.querySelectorAll('p, [data-cm-cover]'), (element) => element.textContent),
     ).toEqual(['データ放送', '', 'コメント']);
+  });
+});
+
+// 録画の再生で、サーバーの更新などのために、流したまま裏で新しい URL を読み込んで切り替える。
+describe('裏で読み込んでの切り替え', () => {
+  // startHandover は、1 本目を映しているところで URL を変え、2 本目を読み込み始めたところまで進める。
+  async function startHandover(keepPaused: boolean) {
+    const mediaRef = createRef<PlayerMedia | null>();
+    const element = (url: string, audio: string | null) => (
+      <TsPlayer
+        url={url}
+        handover
+        keepPaused={keepPaused}
+        audio={audio}
+        mediaRef={mediaRef}
+        captions={false}
+      />
+    );
+    const { rerender } = render(element('/1.ts', 'stream:0'));
+    await vi.waitFor(() => expect(fake.FakePlayer.instances[0]?.load).toHaveBeenCalled());
+    const [first] = document.querySelectorAll('video');
+    if (first === undefined) {
+      throw new Error('no video');
+    }
+    playing(first, 10, HTMLMediaElement.HAVE_ENOUGH_DATA);
+    Object.defineProperty(first, 'played', { configurable: true, value: { length: 1 } });
+
+    fake.FakePlayer.onLoad = () => Promise.resolve();
+    rerender(element('/2.ts', 'stream:0'));
+    await vi.waitFor(() => expect(fake.FakePlayer.instances[1]?.load).toHaveBeenCalled());
+    const [, second] = document.querySelectorAll('video');
+    if (second === undefined) {
+      throw new Error('no second video');
+    }
+    const pause = vi.spyOn(second, 'pause').mockImplementation(() => {});
+    // showPicture は、2 本目の映像を出し、切り替わるまで待つ。
+    const showPicture = async () => {
+      playing(second, 0, HTMLMediaElement.HAVE_ENOUGH_DATA);
+      act(() => {
+        second.dispatchEvent(new Event('loadeddata'));
+      });
+      await vi.waitFor(() => expect(mediaRef.current?.video).toBe(second));
+    };
+
+    return {
+      first,
+      second,
+      pause,
+      showPicture,
+      chooseAudio: (audio: string) => rerender(element('/2.ts', audio)),
+    };
+  }
+
+  test.each([
+    {
+      name: '録画で一時停止したら、切り替えた後も止めたままにする',
+      keepPaused: true,
+      paused: true,
+      want: 1,
+    },
+    {
+      name: '録画で再生していれば、切り替えた後も再生を続ける',
+      keepPaused: true,
+      paused: false,
+      want: 0,
+    },
+    {
+      name: 'ライブでは、一時停止していても、切り替えたら再生する',
+      keepPaused: false,
+      paused: true,
+      want: 0,
+    },
+  ])('$name', async ({ keepPaused, paused, want }) => {
+    const { first, second, pause, showPicture } = await startHandover(keepPaused);
+
+    Object.defineProperty(first, 'paused', { configurable: true, value: paused });
+    await showPicture();
+
+    expect(pause).toHaveBeenCalledTimes(want);
+    // 止めて引き継いだら、次の読み直しでも止めたままにできるように、自動再生も切る。
+    expect(second.autoplay).toBe(want === 0);
+  });
+
+  test('切り替えを待つ間に音声を選び直したら、裏で読み込んでいるほうにも選ばせる', async () => {
+    const { chooseAudio, showPicture } = await startHandover(true);
+
+    chooseAudio('stream:1');
+    await showPicture();
+
+    expect(fake.FakePlayer.instances[1]?.selectAudio).toHaveBeenLastCalledWith(1);
   });
 });
