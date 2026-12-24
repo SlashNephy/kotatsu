@@ -20,7 +20,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
-	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
@@ -241,7 +240,7 @@ func (c *Captures) PrepareUserErasure(ctx context.Context, tx pgx.Tx, userID uui
 // 記録した後に接続が切れてもエラーになるので、結果が分からなければ、同じ ID でもう一度記録する。
 // 行を読んで確認すると、サーバーがまだ記録している途中のときに、記録できていないと取り違える。
 // 記録し直すと、主キーの一意制約が、途中の記録が終わるのを待つ。重複のエラーになれば、記録できている。
-// 2 回とも結果が分からなければ、errInsertUnknown を返す。
+// やり直しも失敗したら、1 回目が記録したかは分からないままなので、errInsertUnknown を返す。
 // 要求が取り消されると、サーバーで記録している途中に接続を閉じ、結果が分からなくなるので、取り消しを引き継がない。
 func (c *Captures) insert(ctx context.Context, db sqlc.DBTX, params *sqlc.InsertCaptureParams) (sqlc.Capture, error) {
 	row, err := tryInsert(ctx, db, params)
@@ -254,8 +253,6 @@ func (c *Captures) insert(ctx context.Context, db sqlc.DBTX, params *sqlc.Insert
 		lookupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), insertTimeout)
 		defer cancel()
 		row, retryErr = sqlc.New(db).GetCapture(lookupCtx, sqlc.GetCaptureParams{ID: params.ID, UserID: params.UserID})
-	} else if rejected(retryErr) {
-		return row, retryErr
 	}
 	if retryErr != nil {
 		return row, fmt.Errorf("%w: %w", errInsertUnknown, errors.Join(err, retryErr))
@@ -273,11 +270,12 @@ func tryInsert(ctx context.Context, db sqlc.DBTX, params *sqlc.InsertCapturePara
 }
 
 // rejected は、INSERT のエラー err が、DB が記録しなかったと分かるものかどうかを返す。
-// DB が止まるときのエラーは、記録した後にも届くので含めない。
+// 値の誤り (クラス 22)、制約の違反 (23)、文の誤り (42) は、記録する前にだけ起こる。
+// 接続の切断や DB の停止のエラーは、DB や接続プーラーが、記録した後にも返す。
 func rejected(err error) bool {
-	_, ok := errors.AsType[*pgconn.PgError](err)
+	pgErr, ok := errors.AsType[*pgconn.PgError](err)
 
-	return ok && !database.IsUnavailable(err)
+	return ok && (strings.HasPrefix(pgErr.Code, "22") || strings.HasPrefix(pgErr.Code, "23") || strings.HasPrefix(pgErr.Code, "42"))
 }
 
 // checkFreeSpace は、size バイトの画像を書いても、データディレクトリに、全体の設定で決めた空きが残るかを確認する (#2826)。

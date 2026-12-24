@@ -12,6 +12,7 @@ import (
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -187,6 +188,8 @@ type lossyDB struct {
 	skipInsert bool
 	// commitAfter は、INSERT のトランザクションを、接続が切れた後に確定するまでの時間。0 なら、切れる前に確定する。
 	commitAfter time.Duration
+	// insertErr は、INSERT が返すエラー。nil なら、接続が切れたエラーを返す。
+	insertErr error
 	// retryErr は、INSERT の後の問い合わせが返すエラー。nil なら、実際に問い合わせる。
 	retryErr error
 	inserted bool
@@ -216,6 +219,10 @@ func (db *lossyDB) QueryRow(ctx context.Context, sql string, args ...any) pgx.Ro
 			}
 		}
 
+		if db.insertErr != nil {
+			return failedRow{err: db.insertErr}
+		}
+
 		return failedRow{err: errors.New("connection reset by peer")}
 	case db.inserted && db.retryErr != nil:
 		return failedRow{err: db.retryErr}
@@ -229,7 +236,7 @@ type failedRow struct {
 	err error
 }
 
-var _ pgx.Row = failedRow{}
+var _ pgx.Row = new(failedRow)
 
 func (r failedRow) Scan(...any) error { return r.err }
 
@@ -241,6 +248,7 @@ func TestSaveWhenInsertOutcomeIsUnknown(t *testing.T) {
 		name        string
 		skipInsert  bool
 		commitAfter time.Duration
+		insertErr   error
 		retryErr    error
 		cancel      bool
 		wantErr     bool
@@ -252,6 +260,10 @@ func TestSaveWhenInsertOutcomeIsUnknown(t *testing.T) {
 		{name: "記録する前に接続が切れた", skipInsert: true, wantErr: false, wantFiles: 1, wantRows: 1},
 		// 画像だけが残っても、管理者が保存先の画面から消せる。
 		{name: "記録したかどうかも確認できない", retryErr: errors.New("connection refused"), wantErr: true, wantFiles: 1, wantRows: 1},
+		// やり直しが拒否されても、1 回目が記録したかは分からない。
+		{name: "やり直しを DB が打ち切った", retryErr: &pgconn.PgError{Code: "57014"}, wantErr: true, wantFiles: 1, wantRows: 1},
+		{name: "接続プーラーが接続の切断を返した", insertErr: &pgconn.PgError{Code: "08P01"}, wantErr: false, wantFiles: 1, wantRows: 1},
+		{name: "DB が記録を拒否した", skipInsert: true, insertErr: &pgconn.PgError{Code: "23503"}, wantErr: true, wantFiles: 0, wantRows: 0},
 		{name: "記録する前に要求が取り消された", cancel: true, wantErr: false, wantFiles: 1, wantRows: 1},
 	}
 	for _, tt := range tests {
@@ -261,7 +273,7 @@ func TestSaveWhenInsertOutcomeIsUnknown(t *testing.T) {
 			f := newFixture(t)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			db := &lossyDB{Pool: f.pool, skipInsert: tt.skipInsert, commitAfter: tt.commitAfter, retryErr: tt.retryErr}
+			db := &lossyDB{Pool: f.pool, skipInsert: tt.skipInsert, commitAfter: tt.commitAfter, insertErr: tt.insertErr, retryErr: tt.retryErr}
 			if tt.cancel {
 				db.before = cancel
 			}
