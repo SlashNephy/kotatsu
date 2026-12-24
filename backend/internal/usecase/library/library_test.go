@@ -1,6 +1,7 @@
 package library_test
 
 import (
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -285,6 +286,32 @@ func TestSetTags(t *testing.T) {
 			assert.Len(t, f.actions(t, recordingID), 2)
 		})
 	}
+}
+
+// TestListRecordingTags は、指定した録画のタグだけを、録画ごとに名前の順で返し、件数には指定していない録画も数えることを確認する。
+func TestListRecordingTags(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	ids := []uuid.UUID{}
+	for _, tags := range [][]string{{"b", "a"}, {"b"}, {"b", "c"}, {}} {
+		recordingID := id.New()
+		_, err := f.pool.Exec(t.Context(), `INSERT INTO recordings (id, service_id, name, description, start_at, end_at, state, recorded_from, created_at, updated_at)
+			VALUES ($1, $2, $3, '', $4, $4, $5, $4, $4, $4)`, recordingID, serviceID, recordingName, f.clock.Now(), completed)
+		require.NoError(t, err)
+		_, err = f.library.SetTags(t.Context(), f.pool, audit.User(f.userID), recordingID, tags)
+		require.NoError(t, err)
+		ids = append(ids, recordingID)
+	}
+
+	rows, err := sqlc.New(f.pool).ListRecordingTags(t.Context(), []uuid.UUID{ids[0], ids[1], ids[3]})
+	require.NoError(t, err)
+
+	got := map[uuid.UUID][]string{}
+	for _, row := range rows {
+		got[row.RecordingID] = append(got[row.RecordingID], fmt.Sprintf("%s %d", row.Name, row.Recordings))
+	}
+	assert.Equal(t, map[uuid.UUID][]string{ids[0]: {"a 1", "b 3"}, ids[1]: {"b 3"}}, got)
 }
 
 // TestClearProgress は、ユーザーの再生位置を消し、再生位置がなくても失敗しないことを確認する (#1074)。
