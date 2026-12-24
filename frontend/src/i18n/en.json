@@ -2003,7 +2003,8 @@
     "decoded": "Original (decoded on this device)",
     "preset": "{{name}}",
     "presetHevc": "{{name}} (HEVC)",
-    "passthrough": "Original (4K, HEVC)",
+    "remuxed": "Original (4K, HEVC)",
+    "passthrough": "Original (4K, HEVC, kyusu)",
     "auto": "Auto",
     "autoWith": "Auto ({{detail}})",
     "originalShort": "Original",
@@ -2022,7 +2023,7 @@
       "title": "Cannot play on this device",
       "noTranscoder": "This device cannot convert video in the browser, and server-side transcoding is not available. Install FFmpeg and tsreadex on the server to play via kyusu.",
       "noPlayer": "This device's browser does not support Media Source Extensions, so video cannot be played.",
-      "uhdNoTranscoder": "BS4K programs cannot be converted in the browser and require server-side transcoding. Install FFmpeg and tsreadex on the server to play via kyusu.",
+      "uhdNoTranscoder": "This device's browser cannot play BS4K video (HEVC), so server-side transcoding is required. Install FFmpeg and tsreadex on the server to play via kyusu.",
       "shv": "8K programs cannot be played in the browser."
     },
     "languages": {

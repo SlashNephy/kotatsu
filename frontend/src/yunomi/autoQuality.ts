@@ -3,7 +3,7 @@
 // オリジナルの段階は、自動で選ぶ経路に合わせ、デコードできる端末ではデコード、できなければ変換にする (#2164)。
 
 import { audioOnlyBitrate, audioStep } from './networkQuality';
-import { decoded, original, type PlaybackRoute, type Preset } from './route';
+import { decoded, original, type PlaybackRoute, type Preset, remuxed } from './route';
 
 // autoQuality は、画質のメニューの「自動」を表す名前。保存した画質がこれか、保存していなければ、自動で上げ下げする。
 export const autoQuality = 'auto';
@@ -26,9 +26,9 @@ function ladderHeight(name: string): number | null {
 }
 
 // qualityHeight は、画質の高さを返す。段階のテーブルに載らない画質も、名前の先頭の高さで比較する。分からなければ null。
-// 映像を変換しない画質 (source) は BS4K の 2160p。音声だけの画質は audioOnlyHeight。
+// 映像を変換しない画質 (ブラウザの中での詰め替えと、kyusu の source) は BS4K の 2160p。音声だけの画質は audioOnlyHeight。
 export function qualityHeight(name: string): number | null {
-  if (name === 'source') {
+  if (name === remuxed || name === 'source') {
     return 2160;
   }
   if (name === audioStep) {
@@ -89,6 +89,8 @@ export function routeQuality(route: PlaybackRoute): string | null {
       return original;
     case 'decode':
       return decoded;
+    case 'remux':
+      return remuxed;
     case 'kyusu':
       return route.preset;
     default:

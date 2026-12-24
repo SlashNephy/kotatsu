@@ -32,6 +32,7 @@ const healthy: NetworkInput = {
   loadedToEnd: false,
   caughtUp: false,
   waiting: false,
+  bursty: false,
   lowReadyState: false,
   frameAgeMs: 33,
   ahead: 5,
@@ -156,6 +157,23 @@ describe('probeBytes', () => {
   });
 });
 
+describe('まとまって届くストリームの詰まり', () => {
+  const start = params.ignoreAfterSwitchMs;
+  test.each([
+    { name: '一時停止した', skipped: { active: false } },
+    { name: '終わりまで読み込んだ', skipped: { loadedToEnd: true } },
+    { name: '再生が始まる前に戻った', skipped: { started: false } },
+  ])('詰まったまま、$name 後は、前の詰まりを、後の短い詰まりにつなげない', ({ skipped }) => {
+    const sim = new Sim('720p')
+      .run(start, { bursty: true })
+      .run(params.tickMs, { bursty: true, waiting: true })
+      .run(5_000, { bursty: true, ...skipped })
+      .run(params.tickMs, { bursty: true, waiting: true })
+      .run(5_000, { bursty: true });
+    expect(sim.moves()).toEqual([]);
+  });
+});
+
 describe('足りない兆し', () => {
   // 切り替え直後の無視時間がたってから兆候を出し、下げた時刻を確認する。
   const start = params.ignoreAfterSwitchMs;
@@ -166,6 +184,37 @@ describe('足りない兆し', () => {
       input: { waiting: true },
       within: 500,
       want: true,
+    },
+    {
+      name: 'まとまって届くストリームでは、詰まりとみなす時間に満たない 1 回の詰まりを数えない',
+      mode: 'probe' as const,
+      input: (now: number) => ({ bursty: true, waiting: now <= start + params.stallMs }),
+      within: 20_000,
+      want: false,
+    },
+    {
+      name: 'まとまって届くストリームでも、詰まりとみなす時間続いたら数える',
+      mode: 'probe' as const,
+      input: { bursty: true, waiting: true },
+      within: params.stallMs + params.tickMs,
+      want: true,
+    },
+    {
+      name: 'まとまって届くストリームでも、短い詰まりを繰り返したら数える',
+      mode: 'probe' as const,
+      input: (now: number) => ({ bursty: true, waiting: (now - start) % 10_000 === params.tickMs }),
+      within: 10_000 + params.tickMs,
+      want: true,
+    },
+    {
+      name: 'まとまって届くストリームで、短い詰まりの間隔が十分に空いていれば数えない',
+      mode: 'probe' as const,
+      input: (now: number) => ({
+        bursty: true,
+        waiting: (now - start) % (params.stallRepeatMs + 2_000) === params.tickMs,
+      }),
+      within: 2 * params.stallRepeatMs,
+      want: false,
     },
     {
       name: 'readyState の低さは、詰まりとみなす時間に満たなければ数えない',

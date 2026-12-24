@@ -205,7 +205,7 @@ export const UnavailableSHV: Story = {
   args: { overrides: nodeWith(service, { videoFormat: 'SHV' }) },
 };
 
-// BS4K のサービスで、kyusu がいないとき (ブラウザの中では変換できない)。
+// BS4K のサービスで、端末が HEVC を再生できず、kyusu もいないとき。
 export const UnavailableUHDNoTranscoder: Story = {
   args: { overrides: nodeWith(service, { videoFormat: 'UHD' }) },
 };

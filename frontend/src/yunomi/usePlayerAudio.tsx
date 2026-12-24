@@ -60,7 +60,7 @@ export function usePlayerAudio(
   const [pickedSlot, setSlot] = useState<KyusuAudio | null>(null);
   const [language] = useAudioLanguage();
   // playerRoute は、プレイヤーが読んだ番組の音声から選ぶ経路 (ブラウザの中で変換する経路とデコードする経路) かどうか。
-  const playerRoute = route.kind === 'convert' || route.kind === 'decode';
+  const playerRoute = route.kind === 'convert' || route.kind === 'decode' || route.kind === 'remux';
   const playerTracks = playerRoute ? tracks : null;
   const kyusuChoices = kyusuAudioChoices(programAudios);
   const slot = pickedSlot ?? preferredSlot(kyusuChoices, language) ?? 1;

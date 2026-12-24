@@ -146,11 +146,12 @@ function concat(list: Uint8Array[]): Uint8Array {
   return out;
 }
 
-function demux(serviceId: number | null) {
+function demux(serviceId: number | null, videoType?: number) {
   const programs: TsProgram[] = [];
   const pesList: TsPes[] = [];
   const demuxer = new TsDemuxer({
     serviceId,
+    ...(videoType === undefined ? {} : { videoType }),
     onProgram: (program) => programs.push(program),
     onPes: (item) => pesList.push(item),
   });
@@ -201,6 +202,28 @@ describe('TsDemuxer', () => {
         superimpose: { pid: 0x138, streamType: 0x06, componentTag: 0x38 },
       },
     ]);
+  });
+
+  test.each([
+    { name: '既定では MPEG-2 の映像', videoType: undefined, want: 0x100 },
+    { name: '指定すれば HEVC の映像', videoType: streamTypes.hevcVideo, want: 0x101 },
+  ])('$name だけを、映像として扱う', ({ videoType, want }) => {
+    const { demuxer, programs } = demux(null, videoType);
+    demuxer.push(
+      concat([
+        ...packets(0, pat([{ serviceId: 1, pmtPid: 0x1f0 }]), { section: true }),
+        ...packets(
+          0x1f0,
+          pmt(1, [
+            { streamType: streamTypes.mpeg2Video, pid: 0x100 },
+            { streamType: streamTypes.hevcVideo, pid: 0x101 },
+          ]),
+          { section: true },
+        ),
+      ]),
+    );
+
+    expect(programs[0]?.video?.pid).toBe(want);
   });
 
   test('パケットの途中で切れて届いても、同期がずれても、PES を組み立てる', () => {

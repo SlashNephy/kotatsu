@@ -18,7 +18,7 @@ export type TimeshiftBuffer = {
 
 // TimeshiftMode は、バッファを再生する経路。convert はブラウザの中で変換する TS、decode はブラウザの中でデコードする TS (#2885)、
 // hls は kyusu の仮想 HLS (設計書 7.3)。null なら、バッファを再生できない。
-export type TimeshiftMode = 'convert' | 'decode' | 'hls' | null;
+export type TimeshiftMode = 'convert' | 'decode' | 'remux' | 'hls' | null;
 
 // liveThresholdSeconds は、ライブの端からこれより近い位置へシークしたら、バッファでなくライブに戻る秒。
 export const liveThresholdSeconds = 5;
@@ -84,7 +84,7 @@ export function useLiveTimeshift(
     frame?.streamUrl ?? '',
     media,
     0,
-    behind && (mode === 'convert' || mode === 'decode'),
+    behind && (mode === 'convert' || mode === 'decode' || mode === 'remux'),
   );
   const hlsBehind = behind && mode === 'hls';
   const hls = useHlsStream(media, hlsBehind);

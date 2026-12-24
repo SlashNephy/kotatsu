@@ -1932,7 +1932,8 @@
     "decoded": "オリジナル（この端末でデコード）",
     "preset": "{{name}}",
     "presetHevc": "{{name}}（HEVC）",
-    "passthrough": "オリジナル（4K、HEVC）",
+    "remuxed": "オリジナル（4K、HEVC）",
+    "passthrough": "オリジナル（4K、HEVC、kyusu）",
     "auto": "自動",
     "autoWith": "自動（{{detail}}）",
     "originalShort": "オリジナル",
@@ -1951,7 +1952,7 @@
       "title": "この端末では再生できません",
       "noTranscoder": "この端末ではブラウザの中で映像を変換できず、サーバー側でのトランスコードも使えません。サーバーにFFmpegとtsreadexを入れると、kyusuの映像で再生できます",
       "noPlayer": "この端末のブラウザは、Media Source Extensionsに対応していないので、映像を再生できません",
-      "uhdNoTranscoder": "BS4Kの番組は、ブラウザの中で変換できないので、サーバー側でのトランスコードが要ります。サーバーにFFmpegとtsreadexを入れると、kyusuの映像で再生できます",
+      "uhdNoTranscoder": "この端末のブラウザは、BS4Kの映像（HEVC）を再生できないので、サーバー側でのトランスコードが要ります。サーバーにFFmpegとtsreadexを入れると、kyusuの映像で再生できます",
       "shv": "8Kの番組は、ブラウザでは再生できません"
     },
     "languages": {

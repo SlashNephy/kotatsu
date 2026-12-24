@@ -305,6 +305,9 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   const [chasing, setChasing] = useState(false);
   const playback = usePlaybackRoute(data.transcoding, videoFormat, { audioOnly: !chasing });
   const { route, choices, quality, setQuality } = playback;
+  // browserRates は、ブラウザが TS を受け取る経路 (ブラウザの中での変換、詰め替え、デコード) か。
+  const browserRates =
+    route.kind === 'convert' || route.kind === 'remux' || route.kind === 'decode';
   // BS4K と 8K のデータ放送は、BML でなく HTML5 で作られていて、web-bml では描けないので出さない (設計書 7.4)。
   const dataBroadcastAvailable = videoFormat === 'HD';
   const {
@@ -327,7 +330,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   const timeshift = useLiveTimeshift(
     data.node?.__typename === 'Service' ? (data.node.timeshiftBuffer ?? null) : null,
     media,
-    route.kind === 'convert' || route.kind === 'decode'
+    route.kind === 'convert' || route.kind === 'decode' || route.kind === 'remux'
       ? route.kind
       : route.kind === 'kyusu'
         ? 'hls'
@@ -345,7 +348,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   const [seeking, setSeeking] = useState<number | null>(null);
   // 低遅延モードなら、貯める量を止まり方と届き方から決め、再生の速さで寄せて、放送からの遅れを小さくする (#495、#1514)。
   const [lowLatency] = useLowLatency();
-  // kyusu の経路は、hls.js が追いつくので、ブラウザ内で変換する経路とデコードする経路でだけ、再生の速さを変える (#2884)。
+  // kyusu の経路は、hls.js が追いつくので、ブラウザが TS を受け取る経路でだけ、再生の速さを変える (#2884)。
   // バッファを再生している間は追いつかない。
   // 映像だけの遅れを飛び直しで修正し、デコードが追いつかなければ、画質が「自動」の間は段階を下げる (#1513)。
   // 段階を下げるのは、ライブを流している間だけ。バッファの再生でも飛び直しはする。
@@ -370,24 +373,20 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       stepDown: !timeshift.behind,
       network: {
         mode: timeshift.behind ? 'rate' : 'probe',
-        convert: route.kind === 'convert',
+        convert: route.kind === 'convert' || route.kind === 'remux',
         topBitrate: null,
         ends: false,
       },
       pictureInPicture: pip.container !== null,
     },
   );
-  // ライブの追いつきは、ブラウザの中で変換する経路と、デコードする経路 (#2884) で行う。デコードの経路はシークできないので、
+  // ライブの追いつきは、ブラウザの中で変換する経路と、詰め替える経路と、デコードする経路 (#2884) で行う。デコードの経路はシークできないので、
   // 溜まりすぎたら、放送の今から読み直す。
-  const liveCatchUp = useLiveCatchUp(
-    media,
-    lowLatency && (route.kind === 'convert' || route.kind === 'decode') && !timeshift.behind,
-    {
-      pictureInPicture: pip.container !== null,
-      videoLag: adaptive.videoLag,
-      ...(route.kind === 'decode' ? { jump: () => reload() } : {}),
-    },
-  );
+  const liveCatchUp = useLiveCatchUp(media, lowLatency && browserRates && !timeshift.behind, {
+    pictureInPicture: pip.container !== null,
+    videoLag: adaptive.videoLag,
+    ...(route.kind === 'decode' ? { jump: () => reload() } : {}),
+  });
   // session は、つなぎ直すたびに増やし、URL を変えて読み直させる。
   const [session, setSession] = useState(0);
   const attempt = useRef(0);
@@ -500,6 +499,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   // 読み直すと再生を始めるので、一時停止している間は待ち、再生を始めたところで読み直す。
   usePictureInPictureReturn(pip.container !== null, reloadHere, media);
   // tenban が止まる前に通知してきたら、ブラウザ内での変換では、新しい接続を張ってから切り替える (#1085)。
+  // 詰め替えの経路では、裏で読み込まずに、すぐ読み直す (設計書 7.2)。
   // kyusu の経路は、セグメントごとに読むので、止まる tenban を避けて次のセグメントを読む。つなぎ直さなくてよい。
   const drains = useStreamsDrains();
   const seenDrains = useRef(drains);
@@ -508,7 +508,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       return;
     }
     seenDrains.current = drains;
-    if (route.kind === 'convert' && disconnection === null) {
+    if ((route.kind === 'convert' || route.kind === 'remux') && disconnection === null) {
       // oxlint-disable-next-line react/set-state-in-effect -- tenban が止まる通知に応えて、新しい接続を張るため (#2626)
       setSession((n) => n + 1);
     }
@@ -540,7 +540,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   const [tuneRequest, setTuneRequest] = useState<{ id: string; name: string } | null>(null);
   // バッファへシークできるなら、長く止めた後も、止めた位置からバッファで続けるので、読み直さない。
   const behind = useLiveLag(media, {
-    reloadOnResume: route.kind === 'convert' && !timeshift.available,
+    reloadOnResume: (route.kind === 'convert' || route.kind === 'remux') && !timeshift.available,
     onReload: reload,
   });
   // バッファの範囲は、伸びたり、古いチャンクを破棄して縮んだりするので、1 分ごとに読み直す。
@@ -632,9 +632,8 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     route.kind === 'kyusu' && timeshift.behind
       ? () => timeshift.clockAt(timeshift.currentPosition())
       : undefined;
-  // ブラウザが TS を受け取る経路 (ブラウザの中で変換する経路と decode の経路) では、放送の内訳と時計を、ブラウザが受け取った TS から数え、
-  // tenban にストリームを別に開かせない (#2665)。実況のコメントの時刻と比較するため、tenban の時計とのずれを計測する。
-  const browserRates = route.kind === 'convert' || route.kind === 'decode';
+  // ブラウザが TS を受け取る経路では、放送の内訳と時計を、ブラウザが受け取った TS から数え、tenban にストリームを別に開かせない (#2665)。
+  // 実況のコメントの時刻と比較するため、tenban の時計とのずれを計測する。
   const serverOffset = useServerClockOffset(browserRates);
   // 実況のコメントは、ライブの端を見ている間、放送の時計で場面に合わせる (#1515)。kyusu の経路も、ライブのセグメントは放送の PTS のままなので合わせられる。
   const broadcast = useBroadcastClock(
@@ -652,8 +651,10 @@ export function LivePlayer({ source }: { source: LiveSource }) {
     commentSettings,
     broadcast,
   );
-  // 仮想サラウンド (#454)。5.1ch の番組を、ブラウザの中での変換で見ているときだけ使える。
-  const surroundAvailable = route.kind === 'convert' && isSurroundAudio(program?.audios ?? null);
+  // 仮想サラウンド (#454)。5.1ch の番組を、ブラウザの中での変換か詰め替えで見ているときだけ使える。
+  const surroundAvailable =
+    (route.kind === 'convert' || route.kind === 'remux') &&
+    isSurroundAudio(program?.audios ?? null);
   useVirtualSurround(media, surroundAvailable);
   const programName = program?.name ?? null;
   const serviceName = data.node?.__typename === 'Service' ? data.node.name : '';
@@ -1048,8 +1049,10 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       clickToPlay={false}
       doubleClickFullscreen={!dataBroadcastEnabled}
     >
-      {route.kind === 'convert' && (
+      {(route.kind === 'convert' || route.kind === 'remux') && (
         <TsPlayer
+          key={route.kind}
+          engine={route.kind}
           url={
             timeshift.behind
               ? timeshift.stream.url
@@ -1059,7 +1062,8 @@ export function LivePlayer({ source }: { source: LiveSource }) {
           }
           // シークしたときは、すぐに読み直す。ライブのつなぎ直しは、裏で読み込んでから切り替える。
           // バッファからライブに戻るのもシークなので、範囲を分けて、すぐ読み直す (#1729)。
-          handover={!timeshift.behind}
+          // 詰め替える経路では、再生しながら裏でもう 1 本 4K の映像をデコードできない端末があると見込んで、裏で読み込まない。
+          handover={route.kind === 'convert' && !timeshift.behind}
           handoverScope={timeshift.behind ? 'buffer' : 'live'}
           mediaRef={mediaRef}
           onMedia={setMedia}
@@ -1080,6 +1084,8 @@ export function LivePlayer({ source }: { source: LiveSource }) {
           onState={onStreamState}
           onError={onStreamLost}
           onAudio={audio.onAudio}
+          // 詰め替えでは鳴らせない音声なら、鳴らせる kyusu に移す。
+          onUnsupportedAudio={playback.abandonRemux}
           onReading={(reading) => {
             streamMeter.onReading(reading);
             adaptive.network.onReading(reading);

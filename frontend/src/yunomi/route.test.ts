@@ -79,7 +79,7 @@ describe('qualities', () => {
       name: 'BS4K の映像をそのまま再生できる PC',
       capabilities: uhdPC,
       format: 'UHD' as const,
-      want: ['1080p', '720p', '360p', '720p-hevc', 'source'],
+      want: ['remuxed', '1080p', '720p', '360p', '720p-hevc', 'source'],
     },
     {
       name: 'BS4K の映像をそのまま再生できない PC',
@@ -148,12 +148,36 @@ describe('chooseRoute', () => {
 
   test.each([
     {
-      name: 'BS4K の映像をそのまま再生できる端末では、映像を変換しない画質を選ぶ',
+      name: 'BS4K の映像をそのまま再生できる端末では、ブラウザの中での詰め替えを選ぶ',
       capabilities: uhdPC,
       transcoding: withKyusu,
       requested: undefined,
       format: 'UHD' as const,
+      want: { kind: 'remux' },
+    },
+    {
+      name: 'BS4K の映像をそのまま再生できる端末では、kyusu がなくても、ブラウザの中での詰め替えを選ぶ',
+      capabilities: uhdPC,
+      transcoding: withoutKyusu,
+      requested: undefined,
+      format: 'UHD' as const,
+      want: { kind: 'remux' },
+    },
+    {
+      name: 'BS4K の番組で、kyusu の映像を変換しない画質を手で選べる',
+      capabilities: uhdPC,
+      transcoding: withKyusu,
+      requested: 'source',
+      format: 'UHD' as const,
       want: { kind: 'kyusu', preset: 'source' },
+    },
+    {
+      name: 'BS4K の番組で保存した詰め替えは、2K の番組では選べないので既定に戻す',
+      capabilities: uhdPC,
+      transcoding: withKyusu,
+      requested: 'remuxed',
+      format: 'HD' as const,
+      want: { kind: 'convert' },
     },
     {
       name: 'BS4K の映像をそのまま再生できず、ブラウザの中での変換を使える端末では、1080p に変換する',
@@ -180,8 +204,8 @@ describe('chooseRoute', () => {
       want: { kind: 'kyusu', preset: '1080p' },
     },
     {
-      name: 'BS4K の番組は、kyusu がなければ再生できない',
-      capabilities: uhdPC,
+      name: 'BS4K の映像をそのまま再生できない端末では、kyusu がなければ BS4K の番組を再生できない',
+      capabilities: pc,
       transcoding: withoutKyusu,
       requested: undefined,
       format: 'UHD' as const,
@@ -459,6 +483,11 @@ describe('decodeStreamEndpoint', () => {
       name: 'デモの映像の後ろにパスを足したものは読まない',
       url: '/demo/stream.m2ts/../../api',
       want: null,
+    },
+    {
+      name: '4K のデモの映像も読む',
+      url: '/demo/stream-uhd.m2ts?length=1800?start=60.0',
+      want: '/demo/stream-uhd.m2ts?length=1800?start=60.0',
     },
   ])('デモのビルドで、$name', ({ url, want }) => {
     vi.stubEnv('MODE', 'demo');

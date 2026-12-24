@@ -9,6 +9,8 @@ export type NetworkParams = {
   ignoreAfterSwitchMs: number;
   // stallMs は、readyState が HAVE_FUTURE_DATA 未満の状態を、詰まりとみなすまでの時間 (詰まりとみなす時間)。
   stallMs: number;
+  // stallRepeatMs は、まとまって届くストリームで、短い詰まりを繰り返したとみなす間隔 (詰まりの繰り返しとみなす間隔)。
+  stallRepeatMs: number;
   // frameGapMs は、次のフレームが来ないのを、映像だけ止まったとみなすまでの時間 (フレームの途絶とみなす時間)。
   frameGapMs: number;
   // frameGapAheadBelow は、フレームの途絶を回線の兆候に数える、先に読み込んである量の上限 (秒、フレームの途絶を数える先読みの上限)。
@@ -80,6 +82,7 @@ export const defaultNetworkParams: NetworkParams = {
   ignoreAfterSwitchMs: 8_000,
   // 1 フレーム (約 0.033 秒) と、変換の経路の断片の間隔 (約 0.5 秒) より十分長くする。
   stallMs: 1_000,
+  stallRepeatMs: 30_000,
   frameGapMs: 1_500,
   // 変換の経路の断片 (約 0.5 秒) の数個分より多くし、読み込みが追いつかずに途切れたときは数える。
   frameGapAheadBelow: 2.5,
@@ -163,6 +166,8 @@ export type NetworkInput = {
   // caughtUp は、ライブで、送り手がプレイリストに載せたセグメントを、プレイヤーがすべて読み終えているか (kyusu の経路、#2524)。
   // 読み終えた後の詰まりは、送り手が次のセグメントを書くのを待っているので、回線のせいにしない。分からなければ false。
   caughtUp: boolean;
+  // bursty は、放送がまとまって届き、先読みが大きく上下するストリームか (ライブの詰め替え)。
+  bursty: boolean;
   // waiting は、waiting から playing までの間か。自分で起こした詰まり (飛び直し、低遅延モードの飛び) は除いて渡す。
   waiting: boolean;
   // lowReadyState は、readyState が HAVE_FUTURE_DATA 未満か。
@@ -329,6 +334,9 @@ export function createNetworkController(options: NetworkOptions): NetworkControl
   // caughtUpUntil は、送り手を待っているとみなす時刻の終わり。読み終えている間と、その後の詰まりとみなす時間まで。
   // 次のセグメントが載ってから読み終えるまでの一瞬に、詰まりが続いていても回線のせいにしないため。
   let caughtUpUntil = -Infinity;
+  // waitingSince は、今の詰まりが始まった時刻。lastStallEnd は、前の詰まりが終わった時刻。
+  let waitingSince: number | null = null;
+  let lastStallEnd = -Infinity;
   let flags: TimedFlag[] = [];
   // okSince は、足りない兆候が無い状態が始まった時刻。判定していない間 (一時停止など) は null。
   let okSince: number | null = null;
@@ -356,6 +364,8 @@ export function createNetworkController(options: NetworkOptions): NetworkControl
 
   const forgetHistory = () => {
     lowSince = null;
+    waitingSince = null;
+    lastStallEnd = -Infinity;
     aheads = [];
     lags = [];
     backlogs = [];
@@ -370,6 +380,26 @@ export function createNetworkController(options: NetworkOptions): NetworkControl
     (index === 0 ? sufficient.get(step.name) : undefined) ??
     step.bitrate ??
     params.defaultTopBitrate;
+
+  // stalled は、詰まり (waiting) を兆候に数えるか。まとまって届くストリームでは、届くのが少し遅れただけで詰まり、
+  // 詰まった分だけ先読みが増えて収まるので、短い詰まりは、繰り返したときだけ数える。
+  const stalled = (now: number, input: NetworkInput): boolean => {
+    if (!input.waiting) {
+      if (waitingSince !== null) {
+        lastStallEnd = now;
+        waitingSince = null;
+      }
+
+      return false;
+    }
+    waitingSince ??= now;
+
+    return (
+      !input.bursty ||
+      now - waitingSince >= params.stallMs ||
+      waitingSince - lastStallEnd < params.stallRepeatMs
+    );
+  };
 
   // draining は、バッファが見る量より少なく、減少の継続時間のあいだ減り続け、その間の平均の減り方が閾値以上か。
   // チャンクが届くたびに増えるので、ウィンドウの最初と最後の区間の、最小値 (底) どうしと最大値 (山) どうしを比較し、どちらも下がったことを
@@ -451,12 +481,13 @@ export function createNetworkController(options: NetworkOptions): NetworkControl
     const awaitingSender = now <= caughtUpUntil;
     // 送り手を待っている間の詰まりは待ち終えてから数え始める。
     lowSince = input.lowReadyState && !awaitingSender ? (lowSince ?? now) : null;
+    const waitingLong = stalled(now, input);
     // サーバのエンコードが遅れている間は、詰まりもバッファの減少も回線のせいにしない。
     // 送り手が次のセグメントを書くのを待っている間も、詰まりとフレームの途絶を回線のせいにしない (#2524)。
     if (
       !encodeSlow &&
       !awaitingSender &&
-      (input.waiting || (lowSince !== null && now - lowSince >= params.stallMs))
+      (waitingLong || (lowSince !== null && now - lowSince >= params.stallMs))
     ) {
       signals.push('stall');
     }
@@ -619,6 +650,7 @@ export function createNetworkController(options: NetworkOptions): NetworkControl
         lastSignals = [];
         okSince = null;
         lowSince = null;
+        waitingSince = null;
         if (!input.active || input.loadedToEnd) {
           // 止めていた間や、終わりまで読み込んでいた間を挟んで、減り方や伸び方を比較しない。
           forgetHistory();

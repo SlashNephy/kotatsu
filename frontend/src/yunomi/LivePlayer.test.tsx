@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useSyncExternalStore } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import type { DemoRoot } from '../demo';
@@ -9,9 +9,11 @@ import { createDemoEnvironment, createTestEnvironment, renderRoute } from '../te
 import { slideSeekHoldMs, slideSeekThreshold } from './slideSeek';
 
 // device は、テストごとに変える状態。decode は、この端末でデコードする経路を使えるか。dataBroadcast は、データ放送を出しているか。
-// pip は、プレイヤーを出している別のウィンドウの中の要素。出していなければ null。
+// hevcUhd は、BS4K の映像をそのまま再生できるか。pip は、プレイヤーを出している別のウィンドウの中の要素。出していなければ null。
 const device = vi.hoisted(() => ({
   decode: false,
+  hevcUhd: false,
+  hls: false,
   dataBroadcast: false,
   pip: null as HTMLElement | null,
 }));
@@ -20,17 +22,26 @@ const device = vi.hoisted(() => ({
 vi.mock('./capabilities', () => ({
   detectCapabilities: () => ({
     convert: true,
-    hls: false,
+    hls: device.hls,
     hevc: false,
-    hevcUhd: false,
+    hevcUhd: device.hevcUhd,
     decode: device.decode,
   }),
 }));
 
-// 映像のプレイヤーは、読んでいるかどうかだけを示し、押すと接続が切れたことを通知するものに替える。読む URL は data-url に出す。
+// 映像のプレイヤーは、読んでいるかどうかだけを示し、押すと接続が切れたことを、続けて 2 回押すと鳴らせない音声だったことを通知する
+// ものに替える。読む URL は data-url に出す。
 vi.mock('./TsPlayer', () => ({
-  TsPlayer: ({ url, onError }: { url: string | null; onError: () => void }) => (
-    <button type="button" data-url={url ?? ''} onClick={onError}>
+  TsPlayer: ({
+    url,
+    onError,
+    onUnsupportedAudio,
+  }: {
+    url: string | null;
+    onError: () => void;
+    onUnsupportedAudio?: () => void;
+  }) => (
+    <button type="button" data-url={url ?? ''} onClick={onError} onDoubleClick={onUnsupportedAudio}>
       {url === null ? '読んでいない' : '読んでいる'}
     </button>
   ),
@@ -53,6 +64,28 @@ vi.mock('./DecodePlayer', () => ({
       {overlay}
     </>
   ),
+}));
+
+// drains は、tenban が止まる前に通知した回数。notify で 1 回通知する。
+const drains = vi.hoisted(() => {
+  const listeners = new Set<() => void>();
+
+  return {
+    count: 0,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+
+      return () => listeners.delete(listener);
+    },
+    notify() {
+      this.count += 1;
+      listeners.forEach((listener) => listener());
+    },
+  };
+});
+vi.mock('../changes/DataChanges', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../changes/DataChanges')>()),
+  useStreamsDrains: () => useSyncExternalStore(drains.subscribe, () => drains.count),
 }));
 
 // データ放送の文書は Worker で受け取るので、出しているかどうかだけを決めるものに替える。
@@ -94,7 +127,7 @@ const openedAt = Date.parse('2026-12-23T18:15:00+09:00');
 
 // openLive は、ライブ視聴の画面を開く。failure を入れると、視聴が切れた理由の読み込みを、そのエラーで失敗させる。
 // failed は失敗させた回数。
-async function openLive() {
+async function openLive(service = 'Service:1024') {
   const recordings: { failure: Error | null; failed: number } = { failure: null, failed: 0 };
   vi.useFakeTimers({ now: openedAt, toFake: ['Date'] });
   const demo = createDemoEnvironment();
@@ -111,7 +144,7 @@ async function openLive() {
       .toPromise()
       .then((result) => result!);
   });
-  await renderRoute(Route, '/play/live/$serviceId', '/play/live/Service:1024', environment);
+  await renderRoute(Route, '/play/live/$serviceId', `/play/live/${service}`, environment);
   await screen.findByRole('button', { name: '読んでいる' });
   // つなぎ直すまでの秒を早送りする。画面を開き終えるまでは、本物のタイマーで待つ。
   vi.useFakeTimers({ now: openedAt, shouldAdvanceTime: true });
@@ -187,6 +220,8 @@ afterEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
   device.decode = false;
+  device.hevcUhd = false;
+  device.hls = false;
   device.dataBroadcast = false;
   device.pip?.remove();
   device.pip = null;
@@ -234,6 +269,46 @@ describe('LivePlayer のつなぎ直し', () => {
     await advanceSeconds(6);
 
     expect(screen.getByRole('button', { name: '読んでいる' })).toBeTruthy();
+  });
+});
+
+describe('LivePlayer の詰め替え', () => {
+  test.each([
+    { name: 'ブラウザの中で変換する経路', service: 'Service:1024' },
+    { name: 'ブラウザの中で詰め替える経路', service: 'Service:4101' },
+  ])('$name では、tenban が止まる通知で、すぐに読み直す (#1085)', async ({ service }) => {
+    device.hevcUhd = true;
+    await openLive(service);
+    const before = player().dataset['url'];
+
+    act(() => drains.notify());
+
+    expect(player().dataset['url']).not.toBe(before);
+    expect(screen.queryByText(streamEnded)).toBeNull();
+  });
+
+  test('鳴らせない音声なら、kyusu の映像を変換しない画質に移す', async () => {
+    device.hevcUhd = true;
+    device.hls = true;
+    await openLive('Service:4101');
+    fireEvent.click(screen.getByRole('radio', { name: '情報' }));
+    await advance(0);
+
+    fireEvent.doubleClick(player());
+    await advance(0);
+
+    expect(screen.queryByRole('button', { name: '読んでいる' })).toBeNull();
+    expect(screen.getByText('オリジナル（4K、HEVC、kyusu）')).toBeTruthy();
+  });
+
+  test('再生の情報の画質を、メニューと同じ名前で出す', async () => {
+    device.hevcUhd = true;
+    await openLive('Service:4101');
+
+    fireEvent.click(screen.getByRole('radio', { name: '情報' }));
+    await advance(0);
+
+    expect(screen.getByText('オリジナル（4K、HEVC）')).toBeTruthy();
   });
 });
 

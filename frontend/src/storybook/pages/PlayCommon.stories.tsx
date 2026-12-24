@@ -302,7 +302,7 @@ export const KyusuRoute: Story = {
     }),
 };
 
-// BS4K の録画で、kyusu がいないとき (ブラウザの中では変換できない)。
+// BS4K の録画で、端末が HEVC を再生できず、kyusu もいないとき。
 export const UnavailableUHD: Story = {
   args: { overrides: recordingsWith({ ...endedRecording, videoFormat: 'UHD' }) },
 };

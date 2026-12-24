@@ -9,7 +9,7 @@ import { audioLanguages, useAudioLanguage, type AudioLanguage } from './audioLan
 import { audioDelayStepMs, maxAudioDelayMs, useAudioDelay, useResetAudioDelay } from './audioDelay';
 import { sleepMinuteChoices, type SleepChoice, type SleepTimer } from './sleepTimer';
 import { useVirtualSurroundSetting } from './useVirtualSurround';
-import { decoded, original, type KyusuAudio, type PlaybackRoute } from './route';
+import { decoded, original, type KyusuAudio, type PlaybackRoute, remuxed } from './route';
 import { autoQuality } from './autoQuality';
 import { audioStep } from './networkQuality';
 import { playbackRates } from './playbackRate';
@@ -36,6 +36,35 @@ export function qualityHintMessage(t: TFunction, hint: QualityHint): string {
   return hint === 'decode' ? t('player.qualityHeavyManual') : t('player.qualityNetworkManual');
 }
 
+// useQualityName は、「自動」のほかの画質の名前を、画面に出す文に変える関数を返す。kyusu の HEVC の画質は、末尾に -hevc が付く。
+// t を引数で渡すと、i18next の型の展開が深くなりすぎるので、フックの中で閉じ込める。
+export function useQualityName(): (name: string) => string {
+  const { t } = useTranslation();
+
+  return (name) => {
+    if (name === original) {
+      return t('player.original');
+    }
+    if (name === decoded) {
+      return t('player.decoded');
+    }
+    if (name === remuxed) {
+      return t('player.remuxed');
+    }
+    if (name === passthrough) {
+      return t('player.passthrough');
+    }
+    if (name === audioStep) {
+      return t('player.audioOnly');
+    }
+    if (name.endsWith('-hevc')) {
+      return t('player.presetHevc', { name: name.slice(0, -'-hevc'.length) });
+    }
+
+    return t('player.preset', { name });
+  };
+}
+
 // QualitySelect は、画質のメニュー。オリジナルはブラウザの中での変換、それ以外は kyusu の画質 (設計書 7.1)。
 // 「自動」の行には、今の形式と高さを添える (#1513)。
 export function QualitySelect({
@@ -47,28 +76,16 @@ export function QualitySelect({
   onChange,
 }: Props) {
   const { t } = useTranslation();
-  // qualityLabel は、画質の名前を、メニューに出す文に変える。kyusu の HEVC の画質は、末尾に -hevc が付く。
-  // t を引数で渡すと、i18next の型の展開が深くなりすぎるので、ここで閉じ込める。
+  const qualityName = useQualityName();
+  // qualityLabel は、画質の名前を、メニューに出す文に変える。
   const qualityLabel = (name: string): string => {
     if (name === autoQuality) {
       return current === null
         ? t('player.auto')
         : t('player.autoWith', { detail: autoDetail(current) });
     }
-    if (name === original) {
-      return t('player.original');
-    }
-    if (name === decoded) {
-      return t('player.decoded');
-    }
-    if (name === passthrough) {
-      return t('player.passthrough');
-    }
-    if (name.endsWith('-hevc')) {
-      return t('player.presetHevc', { name: name.slice(0, -'-hevc'.length) });
-    }
 
-    return t('player.preset', { name });
+    return qualityName(name);
   };
   // autoDetail は、「自動」の行に添える、今の形式と高さ (例: H.264 540p)。オリジナルは、ブラウザの中で変換するか
   // デコードするかによらず「オリジナル」とだけ添える。「自動」では方式を選んでいないので、括弧を重ねてまで分けない (#2164)。
@@ -76,7 +93,7 @@ export function QualitySelect({
     if (name === original || name === decoded) {
       return t('player.originalShort');
     }
-    if (name === passthrough) {
+    if (name === remuxed || name === passthrough) {
       return 'HEVC 2160p';
     }
     if (name === audioStep) {

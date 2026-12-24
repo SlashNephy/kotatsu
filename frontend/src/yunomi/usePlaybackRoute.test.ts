@@ -118,3 +118,72 @@ describe('「自動」でブラウザの中でデコードする経路を選ぶ 
     expect(result.current.automatic).toBe(false);
   });
 });
+
+describe('BS4K の番組で、ブラウザの中で詰め替える経路を選ぶ', () => {
+  const uhd: Transcoding = {
+    available: true,
+    presets: [
+      ...presets,
+      { name: 'source', codec: 'HEVC', passthrough: true, videoBitrate: 30_000 },
+    ],
+  };
+  beforeEach(() => {
+    capabilities.value = { ...capabilities.value, hevcUhd: true };
+  });
+
+  test('「自動」で詰め替えを選び、回線の段階の一番上にも置く', () => {
+    const { result } = renderHook(() => usePlaybackRoute(uhd, 'UHD'));
+
+    expect(result.current.route).toEqual({ kind: 'remux' });
+    expect(result.current.quality).toBe('auto');
+    expect(result.current.networkLadder[0]).toEqual({ name: 'remuxed', bitrate: 30_128_000 });
+    expect(result.current.networkLadder.map(({ name }) => name)).not.toContain('source');
+  });
+
+  test('回線のために下げてから上げ戻すと、詰め替えに戻る', () => {
+    const { result } = renderHook(() => usePlaybackRoute(uhd, 'UHD'));
+
+    act(() => result.current.setNetworkStep('720p'));
+    expect(result.current.route).toEqual({ kind: 'kyusu', preset: '720p' });
+    act(() => result.current.setNetworkStep('remuxed'));
+    expect(result.current.route).toEqual({ kind: 'remux' });
+  });
+
+  test('詰め替えをやめたら、手で選んでいても、kyusu の映像を変換しない画質に移す', () => {
+    localStorage.setItem('kotatsu.player.quality', 'remuxed');
+    const { result } = renderHook(() => usePlaybackRoute(uhd, 'UHD'));
+
+    act(() => {
+      expect(result.current.abandonRemux()).toBe(true);
+    });
+    expect(result.current.route).toEqual({ kind: 'kyusu', preset: 'source' });
+    expect(result.current.choices).not.toContain('remuxed');
+  });
+
+  test('kyusu がなければ、詰め替えをやめない', () => {
+    const { result } = renderHook(() => usePlaybackRoute({ available: false, presets: [] }, 'UHD'));
+
+    act(() => {
+      expect(result.current.abandonRemux()).toBe(false);
+    });
+    expect(result.current.route).toEqual({ kind: 'remux' });
+  });
+
+  test('端末の処理が追いつかなければ、kyusu の 1080p に下げる', () => {
+    const { result } = renderHook(() => usePlaybackRoute(uhd, 'UHD'));
+
+    act(() => {
+      expect(result.current.stepDownForDecode()).toBe('1080p');
+    });
+    expect(result.current.route).toEqual({ kind: 'kyusu', preset: '1080p' });
+  });
+
+  test('kyusu がなければ、詰め替えだけを使い、下げる段階を出さない', () => {
+    const { result } = renderHook(() => usePlaybackRoute({ available: false, presets: [] }, 'UHD'));
+
+    expect(result.current.route).toEqual({ kind: 'remux' });
+    act(() => {
+      expect(result.current.stepDownForDecode()).toBeNull();
+    });
+  });
+});
