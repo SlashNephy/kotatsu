@@ -383,6 +383,39 @@ func TestRemoveDoesNotFollowSymlinksOutOfThePool(t *testing.T) {
 	}
 }
 
+// TestCheckRemovable は、Remove で消せないファイルを、消す前に見分けることを確認する。
+func TestCheckRemovable(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() <= 0 {
+		t.Skip("the permissions of a directory do not restrict root, and Windows does not have them")
+	}
+	mount := t.TempDir()
+	for name, mode := range map[string]os.FileMode{"writable": 0o755, "read-only": 0o555, "not-searchable": 0o600} {
+		dir := filepath.Join(mount, name)
+		require.NoError(t, os.Mkdir(dir, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "x.m2ts"), []byte("x"), 0o600))
+		require.NoError(t, os.Chmod(dir, mode))
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	}
+	require.NoError(t, os.Symlink(t.TempDir(), filepath.Join(mount, "outside")))
+	store := kago.New(map[string]string{poolMain: mount}, nil)
+
+	tests := []struct {
+		dir     string
+		wantErr bool
+	}{
+		{dir: "writable", wantErr: false},
+		{dir: "read-only", wantErr: true},
+		{dir: "not-searchable", wantErr: true},
+		{dir: "outside", wantErr: true},
+	}
+	for _, tt := range tests {
+		err := store.CheckRemovable(poolMain, tt.dir+"/x.m2ts")
+		assert.Equal(t, tt.wantErr, err != nil, "%s: %v", tt.dir, err)
+	}
+}
+
 // TestRemoveWithoutPoolDirectory は、プールのディレクトリがなくても、ファイルがないものとして、生成ファイルのディレクトリを消すことを確認する。
 func TestRemoveWithoutPoolDirectory(t *testing.T) {
 	t.Parallel()
