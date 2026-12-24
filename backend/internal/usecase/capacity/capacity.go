@@ -8,9 +8,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"math"
 	"os"
+	"path/filepath"
+	"syscall"
 	"time"
 	"uuid"
 
@@ -153,16 +156,23 @@ func (m *Manager) check(ctx context.Context, row *sqlc.StoragePool, mounted []st
 		// ほかのプールのファイルは数えない。数えると、セグメントがプールにまたがる録画を、ほかのプールのファイルごと消してしまう (#2307)。
 		// インポートしたファイル (external) も、録画を消しても残すので数えない。
 		// 続けて上限まで見つからなければ、マウントされていないとみなして、この回はやめる。
-		found, err := m.hasFiles(ctx, candidates[0].ID, row.ID)
+		file, err := m.findFile(ctx, candidates[0].ID, row.ID)
 		if err != nil {
 			return nil, err
 		}
-		if !found {
+		if file == "" {
 			m.logger.WarnContext(ctx, "skipped a recording whose files are not found in the storage pool; the pool may not be mounted",
 				slog.String("recording_id", candidates[0].ID.String()), slog.String("pool_id", row.ID))
 			skipped++
 
 			continue
+		}
+		// 録画の記録を消してからファイルを消すので、ファイルを消せないと、記録だけが消えて空きは増えない。次の回も同じことを繰り返すので、先に確認する。
+		if err := checkRemovable(file); err != nil {
+			m.logger.WarnContext(ctx, "cannot remove files in the storage pool; stopped deleting for now",
+				slog.String("pool_id", row.ID), slog.Any("error", err))
+
+			break
 		}
 		deleted, err := m.delete(ctx, candidates[0].ID, row.ID)
 		if err != nil {
@@ -276,12 +286,12 @@ func CheckPeriodicJob() *river.PeriodicJob {
 	)
 }
 
-// hasFiles は、録画の録画ファイル (セグメントと、TS 以外のファイル) のうち、プール poolID に見つかるものがあるかを返す。
+// findFile は、録画の録画ファイル (セグメントと、TS 以外のファイル) のうち、プール poolID に見つかった最初のもののパスを返す。なければ空にする。
 // 録画を消しても残すインポートしたファイル (external) は数えない。
-func (m *Manager) hasFiles(ctx context.Context, recordingID uuid.UUID, poolID string) (bool, error) {
+func (m *Manager) findFile(ctx context.Context, recordingID uuid.UUID, poolID string) (string, error) {
 	files, err := sqlc.New(m.pool).ListRecordingFiles(ctx, recordingID)
 	if err != nil {
-		return false, fmt.Errorf("failed to list the recording files: %w", err)
+		return "", fmt.Errorf("failed to list the recording files: %w", err)
 	}
 	for i := range files {
 		if files[i].PoolID != poolID || files[i].External || (files[i].Kind != segmentKind && files[i].Kind != otherKind) {
@@ -292,9 +302,23 @@ func (m *Manager) hasFiles(ctx context.Context, recordingID uuid.UUID, poolID st
 			continue
 		}
 		if _, err := os.Stat(path); err == nil {
-			return true, nil
+			return path, nil
 		}
 	}
 
-	return false, nil
+	return "", nil
+}
+
+// checkRemovable は、ファイル path を消せるかを、同じディレクトリに空のファイルを作って確認する。
+// 権限がないか、読み取り専用でマウントしているときだけエラーを返す。空きがなくて作れないときは、消せば空きが増えるので、消せるとみなす。
+func checkRemovable(path string) error {
+	probe, err := os.CreateTemp(filepath.Dir(path), ".kotatsu-*")
+	if err == nil {
+		return errors.Join(probe.Close(), os.Remove(probe.Name()))
+	}
+	if errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS) {
+		return fmt.Errorf("the directory is not writable: %w", err)
+	}
+
+	return nil
 }

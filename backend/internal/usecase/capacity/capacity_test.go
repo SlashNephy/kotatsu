@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 	"uuid"
@@ -444,6 +445,27 @@ func TestRunOnceKeepsRecordingsWithoutFiles(t *testing.T) {
 	require.Len(t, results, 1)
 	assert.Equal(t, &capacity.PoolResult{PoolID: poolID, FreeBytes: diskSize, Deleted: 0, Low: true}, results[0])
 	assert.Equal(t, []string{"古い録画", "後の録画"}, f.names(t))
+}
+
+// TestRunOnceKeepsRecordingsInReadOnlyPool は、ファイルを消せないプールで、録画の記録だけを消し続けないことを確認する。
+func TestRunOnceKeepsRecordingsInReadOnlyPool(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("directory permissions do not prevent removing files")
+	}
+
+	f := newFixtureWithFreeSpace(t, func(string) (uint64, error) { return 1 << 20, nil })
+	f.recording(t, "old", "completed", false)
+	f.recording(t, "new", "completed", false)
+	f.setThreshold(t, 2<<20)
+	before := f.names(t)
+	require.NoError(t, os.Chmod(f.dir, 0o555))
+	t.Cleanup(func() { assert.NoError(t, os.Chmod(f.dir, 0o755)) })
+
+	for range 2 {
+		f.runOnce(t)
+	}
+	assert.Equal(t, before, f.names(t))
 }
 
 // TestRunOnceStopsWhenFreeSpaceDoesNotGrow は、録画を消しても空き容量が増えなければ、その回は消すのをやめることを確認する。
