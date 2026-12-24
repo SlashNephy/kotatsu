@@ -8,6 +8,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
+
+	"github.com/SlashNephy/kotatsu/internal/lib/id"
 )
 
 // Inserter は、ジョブを入れる River のクライアント。*jobs.Client が満たす。
@@ -40,6 +42,9 @@ const (
 type MatchArgs struct {
 	// Mode は、照合の種類 (MatchModeChanges など)。
 	Mode string `json:"mode"`
+	// Request は、上書きを変えるなど、照合の条件が変わって照合し直すときに、頼むたびに変える ID。定期の照合では空にする。
+	// River は、同じ引数のジョブが動いている間は新しいジョブを入れないので、変わる前の条件で動いているジョブと分ける。
+	Request string `json:"request,omitempty"`
 }
 
 var _ river.JobArgsWithInsertOpts = new(MatchArgs)
@@ -109,7 +114,7 @@ func MatchPeriodicJobs() []*river.PeriodicJob {
 		return river.NewPeriodicJob(
 			river.PeriodicInterval(interval),
 			func() (river.JobArgs, *river.InsertOpts) {
-				return MatchArgs{Mode: mode}, nil
+				return MatchArgs{Mode: mode, Request: ""}, nil
 			},
 			&river.PeriodicJobOpts{ID: "drama_match_" + mode, RunOnStart: true},
 		)
@@ -124,10 +129,13 @@ func MatchPeriodicJobs() []*river.PeriodicJob {
 
 // EnqueueMatchTx は、tx の中で、これから 1 週間の番組を照合し直すジョブを入れる。
 // 管理者が連携を有効にしたときと、上書きを変えたときに、6 時間ごとの照合し直しを待たずに照合するのに使う。
+//
+// 前の照合が動いていても、変わる前の条件で照合しているかもしれないので、それとは別に動かす。
 func EnqueueMatchTx(ctx context.Context, tx pgx.Tx, inserter Inserter) error {
+	request := id.New().String()
 	if _, err := inserter.InsertManyTx(ctx, tx, []river.InsertManyParams{
-		{Args: MatchArgs{Mode: MatchModeHorizon}, InsertOpts: nil},
-		{Args: MatchArgs{Mode: MatchModeFinalize}, InsertOpts: nil},
+		{Args: MatchArgs{Mode: MatchModeHorizon, Request: request}, InsertOpts: nil},
+		{Args: MatchArgs{Mode: MatchModeFinalize, Request: request}, InsertOpts: nil},
 	}); err != nil {
 		return fmt.Errorf("failed to enqueue the drama match: %w", err)
 	}

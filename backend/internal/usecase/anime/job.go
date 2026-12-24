@@ -9,6 +9,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
+
+	"github.com/SlashNephy/kotatsu/internal/lib/id"
 )
 
 // importCheckInterval は、取り込み直す時期が来たかを確認する間隔。取り込めなかった取り込み元を、1 時間後に問い合わせ直すのにも使う。
@@ -130,6 +132,9 @@ type MatchArgs struct {
 	Mode string `json:"mode"`
 	// Library は、MatchModeLibrary で照合する、ライブラリのファイルの放送。
 	Library *LibraryBroadcast `json:"library,omitempty"`
+	// Request は、チャンネルの対応を変えるなど、照合の条件が変わって照合し直すときに、頼むたびに変える ID。それ以外では空にする。
+	// River は、同じ引数のジョブが動いている間は新しいジョブを入れないので、変わる前の条件で動いているジョブと分ける。
+	Request string `json:"request,omitempty"`
 }
 
 var _ river.JobArgsWithInsertOpts = new(MatchArgs)
@@ -199,7 +204,7 @@ func MatchPeriodicJobs() []*river.PeriodicJob {
 		return river.NewPeriodicJob(
 			river.PeriodicInterval(interval),
 			func() (river.JobArgs, *river.InsertOpts) {
-				return MatchArgs{Mode: mode, Library: nil}, nil
+				return MatchArgs{Mode: mode, Library: nil, Request: ""}, nil
 			},
 			&river.PeriodicJobOpts{ID: "anime_match_" + mode, RunOnStart: true},
 		)
@@ -215,8 +220,9 @@ func MatchPeriodicJobs() []*river.PeriodicJob {
 }
 
 // EnqueueMatchTx は、tx の中で、これから 1 週間の番組を照合し直すジョブを入れる。チャンネルの対応が変わったときに使う。
+// 前の照合が動いていても、変わる前の対応で照合しているかもしれないので、それとは別に動かす。
 func EnqueueMatchTx(ctx context.Context, tx pgx.Tx, inserter Inserter) error {
-	if _, err := inserter.InsertManyTx(ctx, tx, []river.InsertManyParams{{Args: MatchArgs{Mode: MatchModeHorizon, Library: nil}, InsertOpts: nil}}); err != nil {
+	if _, err := inserter.InsertManyTx(ctx, tx, []river.InsertManyParams{{Args: MatchArgs{Mode: MatchModeHorizon, Library: nil, Request: id.New().String()}, InsertOpts: nil}}); err != nil {
 		return fmt.Errorf("failed to enqueue the anime match: %w", err)
 	}
 
