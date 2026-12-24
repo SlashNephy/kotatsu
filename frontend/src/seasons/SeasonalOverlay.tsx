@@ -14,10 +14,13 @@ import {
   createSnowField,
   maxLedgeHeight,
   ledgeDrop,
+  powderOpacity,
   resizeLedge,
   resizeSnowField,
   stepSnowField,
+  sweepSnow,
   type Ledge,
+  type Point,
   type SnowField,
 } from './snow';
 
@@ -37,8 +40,14 @@ const spriteSize = 64;
 const minDrawnHeight = 0.3;
 // maxStepSeconds は、1 フレームで進める時間の上限。タブを隠して戻ったときに、雪が一度に進まないようにする。
 const maxStepSeconds = 0.05;
+// strokeGap は、ポインタの動きをひと続きとみなす、イベントの間隔の上限 (ミリ秒)。
+// 画面の外へ出て別の場所から戻ったときに、その間の雪を掃かないようにする。
+const strokeGap = 150;
+// frontSelector は、雪より手前に描く要素 (ダイアログ、メニュー、小さなプレイヤー)。この上でポインタを動かしても、後ろの雪は掃かない。
+const frontSelector = '[data-portal], [data-mini]';
 
 // SeasonalOverlay は、季節に合わせた飾りを画面の全体に重ねる。冬は雪を降らせ、画面の下とカードの上に積もらせる。
+// 積もった雪はマウスでなでると掃ける。
 // 設定で切っているとき、動きを減らす設定と強制配色のとき、視聴の画面とマルチビューでは出さない。
 // ほかの画面の中の映像には、その位置だけ雪を描かない。
 export function SeasonalOverlay() {
@@ -222,6 +231,27 @@ function Snow() {
     };
     window.addEventListener('scroll', onScroll, { capture: true, passive: true });
 
+    // マウスでなでた雪を掃く。canvas は操作を通すので、動きは window で受け取り、掃くのは次のフレームで行う。
+    // タッチはスクロールやタップのたびに掃いてしまうので、対象にしない。
+    let pointer: (Point & { at: number }) | null = null;
+    let strokes: { from: Point; to: Point; seconds: number }[] = [];
+    const onPointerMove = (event: PointerEvent) => {
+      if (
+        event.pointerType === 'touch' ||
+        (event.target instanceof Element && event.target.closest(frontSelector) !== null)
+      ) {
+        pointer = null;
+
+        return;
+      }
+      const to = { x: event.clientX, y: event.clientY, at: event.timeStamp };
+      if (pointer !== null && to.at - pointer.at <= strokeGap) {
+        strokes.push({ from: pointer, to, seconds: (to.at - pointer.at) / 1000 });
+      }
+      pointer = to;
+    };
+    window.addEventListener('pointermove', onPointerMove, { capture: true, passive: true });
+
     let last: number | null = null;
     const stop = startFrameLoop(canvas, (now) => {
       const field = snowField;
@@ -235,6 +265,10 @@ function Snow() {
       }
       const seconds = last === null ? 0 : Math.min((now - last) / 1000, maxStepSeconds);
       last = now;
+      for (const stroke of strokes) {
+        sweepSnow(field, around.ledges, stroke.from, stroke.to, stroke.seconds);
+      }
+      strokes = [];
       stepSnowField(field, seconds, Math.random, around.ledges);
       draw(context, field, around, paint);
     });
@@ -243,6 +277,7 @@ function Snow() {
       stop();
       observer.disconnect();
       window.removeEventListener('scroll', onScroll, { capture: true });
+      window.removeEventListener('pointermove', onPointerMove, { capture: true });
     };
     // scheme が変わったら、雪の色を読み直す。
   }, [scheme]);
@@ -322,6 +357,12 @@ function draw(
     const size = flake.radius * 3.4;
     context.globalAlpha = flake.opacity;
     context.drawImage(paint.sprite, flake.x - size / 2, flake.y - size / 2, size, size);
+  }
+  // 掃かれた粉雪は、漂いながら広がって薄れる。
+  for (const grain of field.powder) {
+    const size = grain.radius * (3 + (2.5 * grain.age) / grain.life);
+    context.globalAlpha = powderOpacity(grain);
+    context.drawImage(paint.sprite, grain.x - size / 2, grain.y - size / 2, size, size);
   }
   context.globalAlpha = 1;
 

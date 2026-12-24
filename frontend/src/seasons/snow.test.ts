@@ -7,9 +7,11 @@ import {
   ledgeDrop,
   maxLedgeHeight,
   maxPileHeight,
+  maxPowder,
   resizeLedge,
   resizeSnowField,
   stepSnowField,
+  sweepSnow,
   type Flake,
   type Ledge,
   type SnowField,
@@ -365,5 +367,167 @@ describe('stepSnowField (カードの上)', () => {
     }
     // カードがあっても、画面の下にも積もる。
     expect(total(field.pile)).toBeGreaterThan(0);
+  });
+});
+
+// slope は、隣り合うカラムの高さの差の最大を返す。
+function slope(pile: Float32Array): number {
+  let steepest = 0;
+  for (let column = 1; column < pile.length; column++) {
+    steepest = Math.max(steepest, Math.abs((pile[column] ?? 0) - (pile[column - 1] ?? 0)));
+  }
+
+  return steepest;
+}
+
+// snowyField は、画面の下とカードの上に、height の高さで一様に積もった雪を返す。降っている雪はない。
+function snowyField(height: number): { field: SnowField; ledge: Ledge } {
+  const field = createSnowField(800, 600, seeded(20));
+  field.flakes = [];
+  field.pile.fill(height);
+  const ledge = createLedge(100, 300, 400, seeded(21));
+  ledge.pile.fill(height);
+
+  return { field, ledge };
+}
+
+describe('sweepSnow', () => {
+  test('大きさのない画面では、何も起きない', () => {
+    const field = createSnowField(0, 0, seeded(1));
+    expect(() =>
+      sweepSnow(field, [], { x: 0, y: 0 }, { x: 10, y: 0 }, 0.016, seeded(2)),
+    ).not.toThrow();
+    expect(field.powder).toHaveLength(0);
+  });
+
+  test('なでた範囲のカードの雪が減り、離れた所の雪は変わらない', () => {
+    const { field, ledge } = snowyField(8);
+    sweepSnow(field, [ledge], { x: 200, y: 296 }, { x: 300, y: 296 }, 0.1, seeded(3));
+    // カードの左端は x = 100。なでた範囲の中央は、カードの左端から 150px の位置。
+    expect(ledge.pile[Math.floor(150 / columnWidth)]).toBeLessThan(2);
+    expect(ledge.pile[Math.floor(20 / columnWidth)]).toBe(8);
+    expect(ledge.pile[Math.floor(300 / columnWidth)]).toBe(8);
+    // 画面の下の雪には届かない。
+    expect(total(field.pile)).toBe(8 * field.pile.length);
+  });
+
+  test('画面の下に積もった雪も掃ける', () => {
+    const { field, ledge } = snowyField(8);
+    sweepSnow(field, [ledge], { x: 300, y: 596 }, { x: 400, y: 596 }, 0.1, seeded(4));
+    expect(field.pile[Math.floor(350 / columnWidth)]).toBeLessThan(2);
+    expect(total(ledge.pile)).toBe(8 * ledge.pile.length);
+  });
+
+  test('雪から離れてなでても、雪は減らず、粉雪も舞わない', () => {
+    const { field, ledge } = snowyField(8);
+    sweepSnow(field, [ledge], { x: 100, y: 450 }, { x: 500, y: 450 }, 0.1, seeded(5));
+    expect(total(ledge.pile)).toBe(8 * ledge.pile.length);
+    expect(total(field.pile)).toBe(8 * field.pile.length);
+    expect(field.powder).toHaveLength(0);
+  });
+
+  test('ポインタが動いていなければ、雪は減らない', () => {
+    const { field, ledge } = snowyField(8);
+    sweepSnow(field, [ledge], { x: 300, y: 296 }, { x: 300, y: 296 }, 0.1, seeded(6));
+    expect(total(ledge.pile)).toBe(8 * ledge.pile.length);
+  });
+
+  test('時間が進まないまま動いても、粉雪の速さは有限になる', () => {
+    const { field, ledge } = snowyField(8);
+    sweepSnow(field, [ledge], { x: 200, y: 296 }, { x: 400, y: 296 }, 0, seeded(16));
+    expect(field.powder.length).toBeGreaterThan(0);
+    for (const grain of field.powder) {
+      expect(Number.isFinite(grain.vx)).toBe(true);
+      expect(Number.isFinite(grain.vy)).toBe(true);
+    }
+  });
+
+  test('丸い角に積もった雪は、角の丸みの位置で掃ける', () => {
+    const field = createSnowField(800, 600, seeded(17));
+    // 左端から 2px の位置では、土台が辺より 40px 以上下がる。辺の高さからは届かない。
+    const sweepAt = (y: number) => {
+      const ledge = createLedge(100, 300, 400, seeded(18), 60);
+      ledge.pile.fill(4);
+      sweepSnow(field, [ledge], { x: 100, y }, { x: 103, y }, 0.1, seeded(19));
+
+      return ledge.pile[0];
+    };
+    expect(sweepAt(300)).toBe(4);
+    expect(sweepAt(343)).toBeLessThan(4);
+  });
+
+  test('1 回で遠くまで動かしても、間の雪を飛ばさずに掃く', () => {
+    const { field, ledge } = snowyField(8);
+    sweepSnow(field, [ledge], { x: 50, y: 296 }, { x: 550, y: 296 }, 0.016, seeded(7));
+    expect(Math.max(...ledge.pile)).toBeLessThan(2);
+  });
+
+  test('掃いた跡の端は、段差にならず、なだらかに残る', () => {
+    const { field, ledge } = snowyField(8);
+    sweepSnow(field, [ledge], { x: 250, y: 296 }, { x: 350, y: 296 }, 0.1, seeded(8));
+    // 跡の端は、高さの半分以上が 1 カラムで落ちる崖にならない。
+    expect(slope(ledge.pile)).toBeLessThan(4);
+  });
+
+  test('何度なでても、高さは 0 を下回らず、増えない', () => {
+    const { field, ledge } = snowyField(8);
+    const random = seeded(9);
+    for (let round = 0; round < 50; round++) {
+      sweepSnow(field, [ledge], { x: 100, y: 296 }, { x: 500, y: 290 }, 0.05, random);
+      sweepSnow(field, [ledge], { x: 500, y: 290 }, { x: 100, y: 296 }, 0.05, random);
+    }
+    for (const height of ledge.pile) {
+      expect(height).toBeGreaterThanOrEqual(0);
+      expect(height).toBeLessThanOrEqual(8);
+    }
+  });
+
+  test('掃いた雪は粉雪になって舞い、やがて消える', () => {
+    const { field, ledge } = snowyField(8);
+    const random = seeded(10);
+    sweepSnow(field, [ledge], { x: 200, y: 296 }, { x: 400, y: 296 }, 0.1, random);
+    expect(field.powder.length).toBeGreaterThan(0);
+    run(field, 5, random, [ledge]);
+    expect(field.powder).toHaveLength(0);
+  });
+
+  test('右へ掃くと右へ、左へ掃くと左へ、粉雪が流れる', () => {
+    const drift = (from: number, to: number) => {
+      const { field, ledge } = snowyField(8);
+      sweepSnow(field, [ledge], { x: from, y: 296 }, { x: to, y: 296 }, 0.1, seeded(11));
+
+      return field.powder.reduce((sum, grain) => sum + grain.vx, 0) / field.powder.length;
+    };
+    expect(drift(200, 400)).toBeGreaterThan(0);
+    expect(drift(400, 200)).toBeLessThan(0);
+  });
+
+  test('掃き続けても、粉雪の数に上限がある', () => {
+    const random = seeded(12);
+    const { field, ledge } = snowyField(8);
+    for (let round = 0; round < 100; round++) {
+      field.pile.fill(20);
+      ledge.pile.fill(8);
+      sweepSnow(field, [ledge], { x: 0, y: 590 }, { x: 800, y: 590 }, 0.016, random);
+    }
+    expect(field.powder.length).toBeLessThanOrEqual(maxPowder);
+  });
+
+  test('掃いた所にも、また雪が積もる', () => {
+    const random = seeded(13);
+    const field = createSnowField(800, 600, random);
+    const ledge = createLedge(100, 300, 400, random);
+    ledge.pile.fill(8);
+    sweepSnow(field, [ledge], { x: 50, y: 296 }, { x: 550, y: 296 }, 0.1, random);
+    const swept = total(ledge.pile);
+    run(field, 600, random, [ledge]);
+    expect(total(ledge.pile)).toBeGreaterThan(swept);
+  });
+
+  test('画面の大きさを変えても、舞っている粉雪を残す', () => {
+    const { field, ledge } = snowyField(8);
+    sweepSnow(field, [ledge], { x: 200, y: 296 }, { x: 400, y: 296 }, 0.1, seeded(14));
+    const resized = resizeSnowField(field, 800, 660, seeded(15));
+    expect(resized.powder).toEqual(field.powder);
   });
 });
