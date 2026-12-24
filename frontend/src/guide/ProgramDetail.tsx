@@ -40,7 +40,10 @@ import { defaultArchiveDays, startSearchState } from '../search/searchParams';
 import { ErrorBoundary, LinkifiedText, ProgramTitle, toHalfWidth } from '../futon';
 import { programGenreLabels } from './genreOptions';
 import type { ProgramDetailCancelMutation } from './__generated__/ProgramDetailCancelMutation.graphql';
-import type { ProgramDetailQuery } from './__generated__/ProgramDetailQuery.graphql';
+import type {
+  ProgramDetailQuery,
+  ProgramDetailQuery$data,
+} from './__generated__/ProgramDetailQuery.graphql';
 import type { ProgramDetailReserveMutation } from './__generated__/ProgramDetailReserveMutation.graphql';
 import { ConflictCompareLink } from '../reservations/ConflictCompareLink';
 import { ReservationPeers } from '../reservations/ReservationPeers';
@@ -556,35 +559,9 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
           )}
         </Group>
       )}
-      {/* 一部のみ録画する予約は、録れない範囲が分かるよう、マージンを削った後の予定時刻を出す (#466)。 */}
-      {reserved &&
-        program.reservation?.assignment.state === 'PARTIAL' &&
-        program.reservation.assignment.plannedStartAt != null &&
-        program.reservation.assignment.plannedEndAt != null && (
-          <Alert color="amber" variant="light" icon={<TriangleAlert size={16} aria-hidden />}>
-            {t('guide.detail.partial', {
-              start: timeFormat.format(Date.parse(program.reservation.assignment.plannedStartAt)),
-              end: timeFormat.format(Date.parse(program.reservation.assignment.plannedEndAt)),
-            })}
-          </Alert>
-        )}
-      {/* 競合した予約は録れない見込みであることを、相手がいなくても警告で出す (#2559)。EDCB の予約に押されたときは、相手を出さない (設計書 4.5)。 */}
-      {reserved && program.reservation?.assignment.state === 'CONFLICT' && (
-        <Alert color="red" variant="light" icon={<TriangleAlert size={16} aria-hidden />}>
-          {t('guide.detail.conflict')}
-        </Alert>
-      )}
-      {/* 競合か一部のみの予約は、どの予約を外せば録れるかが分かるよう、チューナーを取り合っている相手を出す (#1502)。 */}
       {reserved && program.reservation != null && (
-        <ReservationPeers assignment={program.reservation.assignment} />
+        <ConflictAlert reservation={program.reservation} />
       )}
-      {/* 取り合っている予約を並べて比較し、優先度を変えたときの割り当てを試算する画面を開く (#2568)。 */}
-      {reserved &&
-        program.reservation != null &&
-        (program.reservation.assignment.state === 'CONFLICT' ||
-          program.reservation.assignment.state === 'PARTIAL') && (
-          <ConflictCompareLink reservationId={program.reservation.id} />
-        )}
       {configuring && !reserved && (
         <ReservationSettingsDialog
           id={program.id}
@@ -642,6 +619,46 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
         </Stack>
       ))}
     </Stack>
+  );
+}
+
+type Reservation = NonNullable<
+  Extract<ProgramDetailQuery$data['node'], { readonly __typename: 'Program' }>['reservation']
+>;
+
+// ConflictAlert は、予約が競合か一部のみになったことと、その相手を、1 つの警告にまとめて出す。
+// 競合した予約は録れない見込みであることを、相手がいなくても出す (#2559)。EDCB の予約に押されたときは、相手を出さない (設計書 4.5)。
+// 一部のみの予約は、録れない範囲が分かるよう、マージンを削った後の予定時刻を出す (#466)。
+function ConflictAlert({ reservation }: { reservation: Reservation }) {
+  const { t } = useTranslation();
+  const { assignment } = reservation;
+  if (assignment.state !== 'CONFLICT' && assignment.state !== 'PARTIAL') {
+    return null;
+  }
+  const conflict = assignment.state === 'CONFLICT';
+
+  return (
+    <Alert
+      color={conflict ? 'red' : 'amber'}
+      variant="light"
+      icon={<TriangleAlert size={16} aria-hidden />}
+    >
+      <Stack gap={6} align="flex-start">
+        {conflict && <Text size="sm">{t('guide.detail.conflict')}</Text>}
+        {!conflict && assignment.plannedStartAt != null && assignment.plannedEndAt != null && (
+          <Text size="sm">
+            {t('guide.detail.partial', {
+              start: timeFormat.format(Date.parse(assignment.plannedStartAt)),
+              end: timeFormat.format(Date.parse(assignment.plannedEndAt)),
+            })}
+          </Text>
+        )}
+        {/* どの予約を外せば録れるかが分かるよう、チューナーを取り合っている相手を出す (#1502)。 */}
+        <ReservationPeers assignment={assignment} c="inherit" />
+        {/* 取り合っている予約を並べて比較し、優先度を変えたときの割り当てを試算する画面を開く (#2568)。 */}
+        <ConflictCompareLink reservationId={reservation.id} c="inherit" underline="always" />
+      </Stack>
+    </Alert>
   );
 }
 
