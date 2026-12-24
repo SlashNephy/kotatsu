@@ -22,6 +22,24 @@ const ledgeTaper = 10;
 const ledgeInset = 0.3;
 // landingRatio は、カードの上に積もる雪 (手前を降る雪) の割合。残りは、カードを通り過ぎて画面の下に積もる。
 const landingRatio = 0.6;
+// broomRadius は、ポインタで雪を掃く範囲の半径。中心から離れるほど弱く掃き、跡の端をなだらかに残す。
+const broomRadius = 22;
+// broomStrength は、ポインタが columnWidth だけ動く間に、範囲の中心で掃く雪の割合。
+const broomStrength = 0.36;
+// maxPowder は、同時に舞わせる粉雪の数の上限。
+export const maxPowder = 220;
+// snowPerPowder は、粉雪 1 つあたりの、掃いた雪の量 (カラムごとの高さの合計)。
+const snowPerPowder = 4;
+// puffRatio は、粉雪のうち、大きく薄い雪煙にする割合。粒だけでは玉が散ったように見えるので、煙を混ぜて柔らかく見せる。
+const puffRatio = 0.35;
+// minSweptHeight は、掃いた後に残す高さの下限。これより薄く残すと細い筋に見えるので、残さず掃く。
+const minSweptHeight = 0.8;
+// maxThrowSpeed は、粉雪を舞わせるときに使う、ポインタの速さの上限 (ピクセル毎秒)。
+const maxThrowSpeed = 900;
+// powderDrag は、粉雪が空気の抵抗で勢いを失う速さ (毎秒)。大きくして、舞い上がった後はゆっくり漂わせる。
+const powderDrag = 3.2;
+// powderFall は、勢いを失った粉雪が落ちる速さ (ピクセル毎秒)。
+const powderFall = 30;
 
 export type Flake = {
   x: number;
@@ -53,6 +71,25 @@ export type Ledge = {
   limit: Float32Array;
 };
 
+// Powder は、掃かれて舞い上がった粉雪。漂いながら薄れて消え、積もらない。
+export type Powder = {
+  x: number;
+  y: number;
+  // vx と vy は、速さ (ピクセル毎秒)。
+  vx: number;
+  vy: number;
+  radius: number;
+  // opacity は、舞い上がった直後の不透明度。
+  opacity: number;
+  // phase は、左右の揺れのずれ。
+  phase: number;
+  // age は、舞い上がってからの秒。life は、消えるまでの秒。
+  age: number;
+  life: number;
+};
+
+export type Point = { x: number; y: number };
+
 export type SnowField = {
   width: number;
   height: number;
@@ -60,6 +97,9 @@ export type SnowField = {
   // pile は、カラムごとの積もった高さ。limit は、カラムごとの積もる高さの上限で、なだらかな起伏を付ける。
   pile: Float32Array;
   limit: Float32Array;
+  // powder は、舞っている粉雪。loose は、掃いた雪のうち、まだ粉雪にしていない量。
+  powder: Powder[];
+  loose: number;
   // time は、降り始めてからの秒。
   time: number;
 };
@@ -111,6 +151,8 @@ export function createSnowField(
       flakes: [],
       pile: new Float32Array(0),
       limit: new Float32Array(0),
+      powder: [],
+      loose: 0,
       time: 0,
     };
   }
@@ -126,6 +168,8 @@ export function createSnowField(
     flakes,
     pile: new Float32Array(columns),
     limit: newLimit(columns, random),
+    powder: [],
+    loose: 0,
     time: 0,
   };
 }
@@ -185,6 +229,8 @@ export function resizeSnowField(
     flakes,
     pile: sameColumns ? field.pile : resample(field.pile, columns),
     limit: sameColumns ? field.limit : resample(field.limit, columns),
+    powder: field.powder,
+    loose: field.loose,
     time: field.time,
   };
 }
@@ -301,6 +347,7 @@ export function stepSnowField(
     return;
   }
   field.time += seconds;
+  stepPowder(field, seconds);
   // 風は、ゆっくり向きと強さを変える。雪の全体が、同じ向きにゆるく流れる。
   const wind = 7 * Math.sin(field.time * 0.11) + 4 * Math.sin(field.time * 0.29 + 1.3);
   for (const flake of field.flakes) {
@@ -322,4 +369,124 @@ export function stepSnowField(
       Object.assign(flake, newFlake(field.width, -flake.radius - random() * 40, random));
     }
   }
+}
+
+// stepPowder は、粉雪を seconds 秒だけ進め、消える時間になったものを除く。
+function stepPowder(field: SnowField, seconds: number): void {
+  const keep = Math.exp(-powderDrag * seconds);
+  for (const grain of field.powder) {
+    grain.age += seconds;
+    grain.vx *= keep;
+    grain.vy = powderFall + (grain.vy - powderFall) * keep;
+    grain.x += (grain.vx + Math.sin(grain.age * 3 + grain.phase) * 9) * seconds;
+    grain.y += grain.vy * seconds;
+  }
+  field.powder = field.powder.filter((grain) => grain.age < grain.life);
+}
+
+// powderOpacity は、粉雪の不透明度を返す。舞い上がった直後から、少しずつ薄れる。
+export function powderOpacity(grain: Pick<Powder, 'age' | 'life' | 'opacity'>): number {
+  const rest = Math.max(0, 1 - grain.age / grain.life);
+
+  return grain.opacity * rest * (2 - rest);
+}
+
+// Pile は、掃く対象になる積もった雪。left は左端、baseOf は、左端からの位置ごとの土台の高さ。
+type Pile = { heights: Float32Array; left: number; baseOf: (offset: number) => number };
+
+// sweepSnow は、ポインタが seconds 秒で from から to へ動いたときに、触れた雪を掃く。画面の下の雪と、ledges の雪が対象。
+// 掃いた雪は減らし、動かした向きへ粉雪として舞わせる。動いていなければ掃かない。
+// 1 度に遠くまで動いても間の雪を飛ばさないよう、カラムの幅ごとに区切って掃く。
+export function sweepSnow(
+  field: SnowField,
+  ledges: readonly Ledge[],
+  from: Point,
+  to: Point,
+  seconds: number,
+  random: () => number = Math.random,
+): void {
+  const distance = Math.hypot(to.x - from.x, to.y - from.y);
+  if (field.width <= 0 || field.height <= 0 || distance === 0) {
+    return;
+  }
+  const piles: Pile[] = [
+    { heights: field.pile, left: 0, baseOf: () => field.height },
+    ...ledges.map((ledge) => ({
+      heights: ledge.pile,
+      left: ledge.left,
+      baseOf: (offset: number) => ledge.top + ledgeDrop(ledge, offset),
+    })),
+  ];
+  const speed = Math.min(maxThrowSpeed, distance / Math.max(seconds, 0.001));
+  const thrown = {
+    x: ((to.x - from.x) / distance) * speed,
+    y: ((to.y - from.y) / distance) * speed,
+  };
+  const steps = Math.ceil(distance / columnWidth);
+  // 区切りの幅が columnWidth より狭いときは、その分だけ弱く掃く。細かく動かしても、同じ距離なら同じだけ減る。
+  const strength = 1 - (1 - broomStrength) ** (distance / steps / columnWidth);
+  for (let step = 1; step <= steps; step++) {
+    const at = {
+      x: from.x + ((to.x - from.x) * step) / steps,
+      y: from.y + ((to.y - from.y) * step) / steps,
+    };
+    for (const pile of piles) {
+      sweepPile(field, pile, at, strength, thrown, random);
+    }
+  }
+}
+
+// sweepPile は、at にあるポインタに触れた雪を、pile から掃く。
+function sweepPile(
+  field: SnowField,
+  { heights, left, baseOf }: Pile,
+  at: Point,
+  strength: number,
+  thrown: Point,
+  random: () => number,
+): void {
+  const first = Math.max(0, Math.floor((at.x - left - broomRadius) / columnWidth));
+  const last = Math.min(heights.length - 1, Math.floor((at.x - left + broomRadius) / columnWidth));
+  for (let column = first; column <= last; column++) {
+    const height = heights[column] ?? 0;
+    if (height <= 0) {
+      continue;
+    }
+    const offset = (column + 0.5) * columnWidth;
+    const base = baseOf(offset);
+    // 雪の柱 (base - height から base まで) の、ポインタに一番近い点までの距離で、掃く強さを決める。
+    const nearest = Math.min(base, Math.max(base - height, at.y));
+    const near = 1 - Math.hypot(left + offset - at.x, nearest - at.y) / broomRadius;
+    if (near <= 0) {
+      continue;
+    }
+    const rest = height * (1 - strength * near * near * (3 - 2 * near));
+    const swept = rest < minSweptHeight ? height : height - rest;
+    heights[column] = height - swept;
+    field.loose += swept;
+    while (field.loose >= snowPerPowder) {
+      field.loose -= snowPerPowder;
+      if (field.powder.length < maxPowder) {
+        field.powder.push(newPowder(left + offset, base - height * random(), thrown, random));
+      }
+    }
+  }
+}
+
+// newPowder は、(x, y) から舞い上がる粉雪を作る。thrown は、ポインタの速さ (ピクセル毎秒)。
+function newPowder(x: number, y: number, thrown: Point, random: () => number): Powder {
+  const puff = random() < puffRatio;
+
+  return {
+    x,
+    y,
+    // ポインタの勢いの一部を受けて流れ、少し上へふわりと浮く。
+    vx: thrown.x * (0.1 + random() * 0.3) + (random() - 0.5) * 50,
+    vy: thrown.y * (0.05 + random() * 0.15) - 25 - random() * 65,
+    radius: puff ? 4 + random() * 5 : 0.6 + random() * 1.3,
+    opacity: puff ? 0.16 + random() * 0.16 : 0.5 + random() * 0.4,
+    phase: random() * Math.PI * 2,
+    age: 0,
+    life: 0.8 + random() * 1,
+  };
 }
