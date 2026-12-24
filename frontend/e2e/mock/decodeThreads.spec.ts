@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect as baseExpect, test } from '@playwright/test';
 
 import { saveRecording } from './savedRecording';
 
@@ -7,6 +7,9 @@ import { saveRecording } from './savedRecording';
 
 // Service Worker が答えると、差し替えたヘッダーが付かない。
 test.use({ serviceWorkers: 'block' });
+
+// CI のランナーは、ほかのテストと並べて流すと、画面の表示とデコードが遅れ、既定の 5 秒を超えることがある。
+const expect = baseExpect.configure({ timeout: 30_000 });
 
 // スレッドの数は論理コアの半分なので、crossOriginIsolated の画面の確認には、論理コアが 4 つ以上の端末が要る。
 for (const { name, isolated, shown } of [
@@ -22,6 +25,7 @@ for (const { name, isolated, shown } of [
   },
 ]) {
   test(name, async ({ page }) => {
+    test.slow();
     await page.route('**/*', async (route) => {
       const response = await route.fetch();
       const headers = response.headers();
