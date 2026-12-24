@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { graphql, type useRelayEnvironment } from 'react-relay';
 
 import type { OAuthGrantsDeleteMutation } from './__generated__/OAuthGrantsDeleteMutation.graphql';
-import { zonedFormat, CardTitle, useConfirm } from '../futon';
+import { EmptyState, zonedFormat, CardTitle, useConfirm } from '../futon';
 import { mutate } from './mutate';
 
 const dateTimeFormat = zonedFormat({
@@ -71,9 +71,7 @@ export function OAuthGrants({ grants, onChanged, run, fail, environment }: Props
           {t('settings.account.oauthGrantsDescription')}
         </Text>
         {grants.length === 0 && (
-          <Text size="sm" c="dimmed">
-            {t('settings.account.noOAuthGrants')}
-          </Text>
+          <EmptyState icon={Blocks} title={t('settings.account.noOAuthGrants')} />
         )}
         {grants.map((grant) => (
           <Group key={grant.id} justify="space-between" wrap="nowrap">

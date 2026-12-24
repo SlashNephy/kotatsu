@@ -16,7 +16,7 @@ import { graphql, type useRelayEnvironment } from 'react-relay';
 
 import type { ApiTokensCreateMutation } from './__generated__/ApiTokensCreateMutation.graphql';
 import type { ApiTokensDeleteMutation } from './__generated__/ApiTokensDeleteMutation.graphql';
-import { zonedFormat, CardTitle, useConfirm } from '../futon';
+import { EmptyState, zonedFormat, CardTitle, useConfirm } from '../futon';
 import { mutate } from './mutate';
 import type { useReauthGate } from './useReauthGate';
 
@@ -101,6 +101,26 @@ export function ApiTokens({ tokens, enabled, onChanged, run, fail, environment }
         <Text size="sm" c="dimmed">
           {t('settings.account.apiTokensDescription')}
         </Text>
+        {!enabled && (
+          <Alert color="gray" role="status">
+            {t('settings.account.apiTokensDisabled')}
+          </Alert>
+        )}
+        {enabled && (
+          <Group gap="xs" align="flex-end">
+            <TextInput
+              size="xs"
+              label={t('settings.account.newApiTokenName')}
+              placeholder={t('settings.account.newApiTokenPlaceholder')}
+              maxLength={64}
+              value={name}
+              onChange={(event) => setName(event.currentTarget.value)}
+            />
+            <Button size="compact-sm" disabled={name.trim() === ''} onClick={create}>
+              {t('settings.account.createApiToken')}
+            </Button>
+          </Group>
+        )}
         {issued !== null && (
           <Alert color="teal" role="status" withCloseButton onClose={() => setIssued(null)}>
             <Stack gap={4}>
@@ -129,9 +149,7 @@ export function ApiTokens({ tokens, enabled, onChanged, run, fail, environment }
           </Alert>
         )}
         {tokens.length === 0 && (
-          <Text size="sm" c="dimmed">
-            {t('settings.account.noApiTokens')}
-          </Text>
+          <EmptyState icon={KeyRound} title={t('settings.account.noApiTokens')} />
         )}
         {tokens.map((token) => (
           <Group key={token.id} justify="space-between" wrap="nowrap">
@@ -167,26 +185,6 @@ export function ApiTokens({ tokens, enabled, onChanged, run, fail, environment }
             </Button>
           </Group>
         ))}
-        {!enabled && (
-          <Alert color="gray" role="status">
-            {t('settings.account.apiTokensDisabled')}
-          </Alert>
-        )}
-        {enabled && (
-          <Group gap="xs" align="flex-end">
-            <TextInput
-              size="xs"
-              label={t('settings.account.newApiTokenName')}
-              placeholder={t('settings.account.newApiTokenPlaceholder')}
-              maxLength={64}
-              value={name}
-              onChange={(event) => setName(event.currentTarget.value)}
-            />
-            <Button size="compact-sm" disabled={name.trim() === ''} onClick={create}>
-              {t('settings.account.createApiToken')}
-            </Button>
-          </Group>
-        )}
       </Stack>
     </Card>
   );

@@ -151,6 +151,9 @@ describe('GoogleDriveSettings (#1902)', () => {
     expect(screen.getByRole('alert').textContent).toMatch(/Google Driveの読み取りを許さなかった/);
     cleanup();
     renderSettings(connected, { connected: true });
-    expect(screen.getByRole('status').textContent).toMatch(/Google Driveを接続しました/);
+    // フォルダを選んでいない間は、空の表示も status になる。
+    expect(
+      screen.getByText(/Google Driveを接続しました/).closest('[role="status"]'),
+    ).not.toBeNull();
   });
 });

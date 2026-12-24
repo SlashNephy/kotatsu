@@ -45,9 +45,10 @@ export const Rows: Story = { args: { overrides: withRows(rows) } };
 export const InvalidText: Story = {
   args: { overrides: withRows(rows) },
   play: async ({ canvas }) => {
-    const [first] = await canvas.findAllByRole('textbox', { name: '置き換える文字' });
-    if (first !== undefined) {
-      await userEvent.clear(first);
+    // 先頭は、足す外字の欄。
+    const [, registered] = await canvas.findAllByRole('textbox', { name: '置き換える文字' });
+    if (registered !== undefined) {
+      await userEvent.clear(registered);
       await userEvent.tab();
     }
   },
@@ -58,8 +59,7 @@ export const NewValid: Story = {
   args: { overrides: withRows(rows) },
   play: async ({ canvas }) => {
     await userEvent.type(await canvas.findByLabelText('MD5'), '00112233445566778899aabbccddeeff');
-    const inputs = await canvas.findAllByRole('textbox', { name: '置き換える文字' });
-    const added = inputs.at(-1);
+    const [added] = await canvas.findAllByRole('textbox', { name: '置き換える文字' });
     if (added !== undefined) {
       await userEvent.type(added, '㊙');
     }
@@ -71,8 +71,7 @@ export const Adding: Story = {
   args: { overrides: withRows(rows), hold: ({ name }) => name === 'captionsMutation' },
   play: async ({ canvas }) => {
     await userEvent.type(await canvas.findByLabelText('MD5'), '00112233445566778899aabbccddeeff');
-    const inputs = await canvas.findAllByRole('textbox', { name: '置き換える文字' });
-    const added = inputs.at(-1);
+    const [added] = await canvas.findAllByRole('textbox', { name: '置き換える文字' });
     if (added !== undefined) {
       await userEvent.type(added, '㊙');
     }

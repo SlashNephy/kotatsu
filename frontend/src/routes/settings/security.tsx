@@ -28,6 +28,7 @@ import { ApiTokens } from '../../settings/ApiTokens';
 import { CalendarFeed } from '../../settings/CalendarFeed';
 import { IptvFeed } from '../../settings/IptvFeed';
 import {
+  EmptyState,
   ErrorBoundary,
   PageLoader,
   useDocumentTitle,
@@ -519,10 +520,26 @@ function Passkeys({
       {modal}
       <Stack gap="xs">
         <CardTitle icon={ScanFace}>{t('settings.account.passkeys')}</CardTitle>
-        {passkeys.length === 0 && (
-          <Text size="sm" c="dimmed">
-            {t('settings.account.noPasskeys')}
+        {available ? (
+          <Group gap="xs" align="flex-end">
+            <TextInput
+              size="xs"
+              label={t('settings.account.newPasskeyName')}
+              placeholder={t('settings.account.newPasskeyPlaceholder')}
+              value={name}
+              onChange={(event) => setName(event.currentTarget.value)}
+            />
+            <Button size="compact-sm" disabled={name.trim() === ''} onClick={add}>
+              {t('settings.account.addPasskey')}
+            </Button>
+          </Group>
+        ) : (
+          <Text size="xs" c="dimmed">
+            {t('settings.account.passkeyUnavailable')}
           </Text>
+        )}
+        {passkeys.length === 0 && (
+          <EmptyState icon={ScanFace} title={t('settings.account.noPasskeys')} />
         )}
         {passkeys.map((passkey) => (
           <Group key={passkey.id} justify="space-between" wrap="nowrap">
@@ -611,24 +628,6 @@ function Passkeys({
             </Group>
           </Group>
         ))}
-        {available ? (
-          <Group gap="xs" align="flex-end">
-            <TextInput
-              size="xs"
-              label={t('settings.account.newPasskeyName')}
-              placeholder={t('settings.account.newPasskeyPlaceholder')}
-              value={name}
-              onChange={(event) => setName(event.currentTarget.value)}
-            />
-            <Button size="compact-sm" disabled={name.trim() === ''} onClick={add}>
-              {t('settings.account.addPasskey')}
-            </Button>
-          </Group>
-        ) : (
-          <Text size="xs" c="dimmed">
-            {t('settings.account.passkeyUnavailable')}
-          </Text>
-        )}
       </Stack>
     </Card>
   );

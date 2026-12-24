@@ -1003,9 +1003,7 @@ function AnimeLinkingSettings({
           onSave={onSave}
         />
         {imports.length === 0 ? (
-          <Text size="sm" c="dimmed">
-            {t('admin.settings.animeNotImported')}
-          </Text>
+          <EmptyState icon={Clapperboard} title={t('admin.settings.animeNotImported')} />
         ) : (
           <Stack gap={4} data-testid="anime-imports">
             {imports.map((item) => (
@@ -1110,42 +1108,6 @@ function DramaLinkingSettings({
         <Text size="xs" c="dimmed">
           {t('admin.settings.dramaOverridesHelp')}
         </Text>
-        {overrides.length === 0 ? (
-          <Text size="sm" c="dimmed">
-            {t('admin.settings.dramaOverridesEmpty')}
-          </Text>
-        ) : (
-          <Stack gap={4} data-testid="drama-overrides">
-            {overrides.map((override) => (
-              <Group key={override.titleKey} gap="xs" wrap="nowrap">
-                <Text size="sm" fw={700} flex={1} miw={0} style={{ wordBreak: 'break-all' }}>
-                  {override.titleKey}
-                </Text>
-                <Text size="sm">
-                  {override.tmdbSeriesId == null ? (
-                    t('admin.settings.dramaOverrideExcluded')
-                  ) : (
-                    <Anchor
-                      href={`https://www.themoviedb.org/tv/${override.tmdbSeriesId}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      {`TMDB ${override.tmdbSeriesId}`}
-                    </Anchor>
-                  )}
-                </Text>
-                <Button
-                  size="compact-xs"
-                  variant="subtle"
-                  disabled={saving}
-                  onClick={() => void run({ titleKey: override.titleKey, reset: true })}
-                >
-                  {t('admin.settings.dramaOverrideReset')}
-                </Button>
-              </Group>
-            ))}
-          </Stack>
-        )}
         <form onSubmit={submit}>
           <Group align="flex-end" gap="xs" wrap="wrap">
             <TextInput
@@ -1182,6 +1144,40 @@ function DramaLinkingSettings({
             </Button>
           </Group>
         </form>
+        {overrides.length === 0 ? (
+          <EmptyState icon={Drama} title={t('admin.settings.dramaOverridesEmpty')} />
+        ) : (
+          <Stack gap={4} data-testid="drama-overrides">
+            {overrides.map((override) => (
+              <Group key={override.titleKey} gap="xs" wrap="nowrap">
+                <Text size="sm" fw={700} flex={1} miw={0} style={{ wordBreak: 'break-all' }}>
+                  {override.titleKey}
+                </Text>
+                <Text size="sm">
+                  {override.tmdbSeriesId == null ? (
+                    t('admin.settings.dramaOverrideExcluded')
+                  ) : (
+                    <Anchor
+                      href={`https://www.themoviedb.org/tv/${override.tmdbSeriesId}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {`TMDB ${override.tmdbSeriesId}`}
+                    </Anchor>
+                  )}
+                </Text>
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  disabled={saving}
+                  onClick={() => void run({ titleKey: override.titleKey, reset: true })}
+                >
+                  {t('admin.settings.dramaOverrideReset')}
+                </Button>
+              </Group>
+            ))}
+          </Stack>
+        )}
       </Stack>
     </Section>
   );

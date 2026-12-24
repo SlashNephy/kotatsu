@@ -14,7 +14,7 @@ import {
   useComputedColorScheme,
 } from '@mantine/core';
 import { Trash2, FileText, ListPlus, Replace } from 'lucide-react';
-import { DataTable, zonedFormat, CardTitle, useConfirm } from '../../futon';
+import { EmptyState, DataTable, zonedFormat, CardTitle, useConfirm } from '../../futon';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { startTransition, useState, useTransition } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -228,10 +228,27 @@ function DRCSReplacements() {
           <Text size="sm" c="dimmed">
             {t('admin.captions.drcsHelp')}
           </Text>
+          <Group gap="xs" align="flex-end">
+            <TextInput
+              size="xs"
+              style={{ flex: '1 1 300px' }}
+              label={t('admin.captions.md5')}
+              value={md5}
+              onChange={(event) => setMD5(event.currentTarget.value.trim())}
+            />
+            <TextInput
+              size="xs"
+              w={100}
+              label={t('admin.captions.text')}
+              value={text}
+              onChange={(event) => setText(event.currentTarget.value)}
+            />
+            <Button size="xs" variant="default" disabled={!newValid || adding} onClick={add}>
+              {t('admin.captions.add')}
+            </Button>
+          </Group>
           {rows.length === 0 ? (
-            <Text size="sm" c="dimmed">
-              {t('admin.captions.empty')}
-            </Text>
+            <EmptyState icon={Replace} title={t('admin.captions.empty')} />
           ) : (
             <DataTable>
               <Table.Thead>
@@ -280,25 +297,6 @@ function DRCSReplacements() {
               </Table.Tbody>
             </DataTable>
           )}
-          <Group gap="xs" align="flex-end">
-            <TextInput
-              size="xs"
-              style={{ flex: '1 1 300px' }}
-              label={t('admin.captions.md5')}
-              value={md5}
-              onChange={(event) => setMD5(event.currentTarget.value.trim())}
-            />
-            <TextInput
-              size="xs"
-              w={100}
-              label={t('admin.captions.text')}
-              value={text}
-              onChange={(event) => setText(event.currentTarget.value)}
-            />
-            <Button size="xs" variant="default" disabled={!newValid || adding} onClick={add}>
-              {t('admin.captions.add')}
-            </Button>
-          </Group>
         </Stack>
       </Card>
 
@@ -411,9 +409,7 @@ function CollectedDRCS() {
           {t('admin.captions.collectedHelp')}
         </Text>
         {glyphs.length === 0 ? (
-          <Text size="sm" c="dimmed">
-            {t('admin.captions.collectedEmpty')}
-          </Text>
+          <EmptyState icon={ListPlus} title={t('admin.captions.collectedEmpty')} />
         ) : (
           // 登録しない外字 (ロゴなど) が溜まっても、画面を押し下げすぎないよう、高さを抑える。
           <Box mah={480} style={{ overflowY: 'auto', overscrollBehavior: 'contain' }}>

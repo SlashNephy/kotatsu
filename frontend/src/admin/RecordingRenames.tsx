@@ -16,7 +16,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 
-import { ProgramTitle, toHalfWidth, DataTable, CardTitle } from '../futon';
+import { EmptyState, ProgramTitle, toHalfWidth, DataTable, CardTitle } from '../futon';
 import { mutate } from '../settings/mutate';
 import type {
   RecordingRenamesQuery,
@@ -161,9 +161,7 @@ export function RecordingRenames() {
           </Stack>
         )}
         {found !== null && found.length === 0 && (
-          <Text size="sm" c="dimmed">
-            {t('admin.rename.none')}
-          </Text>
+          <EmptyState icon={FilePen} title={t('admin.rename.none')} />
         )}
         {found !== null && found.length > 0 && (
           <>

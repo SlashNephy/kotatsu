@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 
-import { formatBytes, zonedFormat, DataTable, CardTitle } from '../futon';
+import { EmptyState, formatBytes, zonedFormat, DataTable, CardTitle } from '../futon';
 import { mutate } from '../settings/mutate';
 import type {
   OrphanFilesQuery,
@@ -146,9 +146,7 @@ export function OrphanFiles() {
           </Alert>
         )}
         {found !== null && found.length === 0 && (
-          <Text size="sm" c="dimmed">
-            {t('admin.orphan.none')}
-          </Text>
+          <EmptyState icon={FileX} title={t('admin.orphan.none')} />
         )}
         {found !== null && found.length > 0 && (
           <>

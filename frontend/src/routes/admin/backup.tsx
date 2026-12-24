@@ -9,7 +9,7 @@ import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { useDataChanges } from '../../changes/DataChanges';
 import { AdminPage } from '../../admin/AdminPage';
 import { UpdatedAt } from '../../admin/UpdatedAt';
-import { formatBytes, zonedFormat, CardTitle, useConfirm } from '../../futon';
+import { EmptyState, formatBytes, zonedFormat, CardTitle, useConfirm } from '../../futon';
 import { AutoSaveNumberInput } from '../../settings/AutoSaveFields';
 import { mutate } from '../../settings/mutate';
 import { useAutoSave } from '../../settings/useAutoSave';
@@ -250,10 +250,34 @@ function BackupSettings() {
           <Text size="sm" c="dimmed">
             {t('admin.backup.recipientsHelp')}
           </Text>
+          <Group gap="xs" align="flex-end">
+            {/* 耐量子の公開鍵は 2000 字ほどあるので、複数の行で見せる。公開鍵に空白はないので、折り返しをコピーした改行は除く。 */}
+            <Textarea
+              size="xs"
+              w={640}
+              maw="100%"
+              rows={3}
+              ff="monospace"
+              label={t('admin.backup.recipientLabel')}
+              placeholder="age1..."
+              value={key}
+              error={
+                key !== '' && !agePublicKey.test(key) ? t('admin.backup.recipientInvalid') : null
+              }
+              onChange={(event) => setKey(event.currentTarget.value.replace(/\s+/g, ''))}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  add();
+                }
+              }}
+            />
+            <Button size="xs" variant="default" disabled={!keyValid} onClick={add}>
+              {t('admin.backup.add')}
+            </Button>
+          </Group>
           {settings.recipients.length === 0 ? (
-            <Text size="sm" c="dimmed">
-              {t('admin.backup.noRecipients')}
-            </Text>
+            <EmptyState icon={KeyRound} title={t('admin.backup.noRecipients')} />
           ) : (
             settings.recipients.map((recipient) => (
               <Group key={recipient} gap="xs" wrap="nowrap">
@@ -283,32 +307,6 @@ function BackupSettings() {
               </Group>
             ))
           )}
-          <Group gap="xs" align="flex-end">
-            {/* 耐量子の公開鍵は 2000 字ほどあるので、複数の行で見せる。公開鍵に空白はないので、折り返しをコピーした改行は除く。 */}
-            <Textarea
-              size="xs"
-              w={640}
-              maw="100%"
-              rows={3}
-              ff="monospace"
-              label={t('admin.backup.recipientLabel')}
-              placeholder="age1..."
-              value={key}
-              error={
-                key !== '' && !agePublicKey.test(key) ? t('admin.backup.recipientInvalid') : null
-              }
-              onChange={(event) => setKey(event.currentTarget.value.replace(/\s+/g, ''))}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  add();
-                }
-              }}
-            />
-            <Button size="xs" variant="default" disabled={!keyValid} onClick={add}>
-              {t('admin.backup.add')}
-            </Button>
-          </Group>
         </Stack>
       </Card>
 

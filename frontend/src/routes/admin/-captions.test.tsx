@@ -139,7 +139,7 @@ describe('字幕の外字の設定 (#1740)', () => {
     await screen.findByDisplayValue('あ');
 
     fireEvent.change(screen.getByRole('textbox', { name: 'MD5' }), { target: { value: md5b } });
-    fireEvent.change(screen.getAllByRole('textbox', { name: '置き換える文字' }).at(-1)!, {
+    fireEvent.change(screen.getAllByRole('textbox', { name: '置き換える文字' })[0]!, {
       target: { value: 'う' },
     });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: '追加' })));

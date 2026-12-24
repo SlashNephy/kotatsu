@@ -19,7 +19,7 @@ import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 
 import { AdminPage } from '../../admin/AdminPage';
 import { Section } from '../../admin/Section';
-import { PageLoader, parseUrlText, useUrlText, LoadMore } from '../../futon';
+import { EmptyState, PageLoader, parseUrlText, useUrlText, LoadMore } from '../../futon';
 import { environmentText, otherRoles } from '../../admin/logs/environment';
 import { IssueDialog } from '../../admin/logs/IssueDialog';
 import { redact } from '../../admin/logs/redact';
@@ -340,9 +340,7 @@ function LogsView({ refresh }: { refresh: () => void }) {
               </Alert>
             ))}
           {filtered.length === 0 ? (
-            <Text size="sm" c="dimmed">
-              {t('admin.logs.empty')}
-            </Text>
+            <EmptyState icon={ScrollText} title={t('admin.logs.empty')} />
           ) : (
             <ScrollArea.Autosize mah="70vh" type="auto" overscrollBehavior="contain">
               <Stack gap={0} data-testid="log-lines">

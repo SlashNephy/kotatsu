@@ -18,7 +18,7 @@ import type { timeshiftSetMutation } from './__generated__/timeshiftSetMutation.
 import type { timeshiftWhileWatchingMutation } from './__generated__/timeshiftWhileWatchingMutation.graphql';
 import { ServiceLabel } from '../../guide/ServiceLabel';
 import { renderServiceOption, serviceGroups } from '../../guide/serviceOption';
-import { zonedFormat, useConfirm } from '../../futon';
+import { EmptyState, zonedFormat, useConfirm } from '../../futon';
 
 // タイムシフトの保持時間は、時間単位で 1〜24 時間から選ぶ。既定は 2 時間。
 const defaultRetentionHours = 2;
@@ -147,7 +147,16 @@ function TimeshiftSettings() {
         <Text size="sm" c="dimmed">
           {t('admin.timeshift.description')}
         </Text>
-        {data.timeshiftChannels.length === 0 && <Text size="sm">{t('admin.timeshift.empty')}</Text>}
+        <TimeshiftServiceAdder
+          services={data.services.filter(
+            (service) =>
+              !data.timeshiftChannels.some((channel) => channel.service.id === service.id),
+          )}
+          onAdd={setTimeshift}
+        />
+        {data.timeshiftChannels.length === 0 && (
+          <EmptyState icon={Tv} title={t('admin.timeshift.empty')} />
+        )}
         {data.timeshiftChannels.map((channel) => (
           <TimeshiftServiceEditor
             key={channel.service.id}
@@ -169,13 +178,6 @@ function TimeshiftSettings() {
             }
           />
         ))}
-        <TimeshiftServiceAdder
-          services={data.services.filter(
-            (service) =>
-              !data.timeshiftChannels.some((channel) => channel.service.id === service.id),
-          )}
-          onAdd={setTimeshift}
-        />
       </Section>
 
       {/* ライブ視聴しているサービスを、視聴している間だけ録るかどうかと、その保持時間 (設計書 5.7、#1408)。 */}

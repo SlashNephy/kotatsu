@@ -1,4 +1,4 @@
-import { MoreMenu, useConfirm, SubTitle } from '../futon';
+import { EmptyState, MoreMenu, useConfirm, SubTitle } from '../futon';
 import {
   Anchor,
   Breadcrumbs,
@@ -62,10 +62,29 @@ export function GoogleDriveFolders({
       <Text size="xs" c="dimmed">
         {t('admin.googleDrive.folders.help')}
       </Text>
+      {choosing ? (
+        <FolderPicker
+          busy={busy}
+          label={label}
+          taken={folders.map((folder) => folder.libraryName)}
+          onCancel={() => setChoosing(false)}
+          onChoose={(id, name) => onAdd(id, name, () => setChoosing(false))}
+        />
+      ) : (
+        <Group>
+          <Button
+            size="xs"
+            variant="default"
+            leftSection={<FolderPlus size={14} aria-hidden />}
+            disabled={busy}
+            onClick={() => setChoosing(true)}
+          >
+            {t('admin.googleDrive.folders.add')}
+          </Button>
+        </Group>
+      )}
       {folders.length === 0 ? (
-        <Text size="sm" c="dimmed">
-          {t('admin.googleDrive.folders.empty')}
-        </Text>
+        <EmptyState icon={Folder} title={t('admin.googleDrive.folders.empty')} />
       ) : (
         <Stack gap={6}>
           {folders.map((folder) => (
@@ -90,27 +109,6 @@ export function GoogleDriveFolders({
             />
           ))}
         </Stack>
-      )}
-      {choosing ? (
-        <FolderPicker
-          busy={busy}
-          label={label}
-          taken={folders.map((folder) => folder.libraryName)}
-          onCancel={() => setChoosing(false)}
-          onChoose={(id, name) => onAdd(id, name, () => setChoosing(false))}
-        />
-      ) : (
-        <Group>
-          <Button
-            size="xs"
-            variant="default"
-            leftSection={<FolderPlus size={14} aria-hidden />}
-            disabled={busy}
-            onClick={() => setChoosing(true)}
-          >
-            {t('admin.googleDrive.folders.add')}
-          </Button>
-        </Group>
       )}
     </Stack>
   );

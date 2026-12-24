@@ -2,7 +2,7 @@ import { Badge, Button, Group, Stack, Text } from '@mantine/core';
 import { Link2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import { zonedFormat, useConfirm } from '../futon';
+import { EmptyState, zonedFormat, useConfirm } from '../futon';
 import { Section } from './Section';
 
 const dateTimeFormat = zonedFormat({
@@ -42,9 +42,7 @@ export function IssuedStreamUrls({ urls, busy, onRevoke }: Props) {
         {t('admin.issuedStreamUrls.description')}
       </Text>
       {urls.length === 0 ? (
-        <Text size="sm" c="dimmed">
-          {t('admin.issuedStreamUrls.empty')}
-        </Text>
+        <EmptyState icon={Link2} title={t('admin.issuedStreamUrls.empty')} />
       ) : (
         <Stack gap="xs">
           {urls.map((url) => (

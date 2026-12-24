@@ -20,7 +20,7 @@ import { RefreshButton, useRefresh } from '../../admin/RefreshButton';
 import { Section } from '../../admin/Section';
 import { AutoSaveNumberInput } from '../../settings/AutoSaveFields';
 import { useAutoSave } from '../../settings/useAutoSave';
-import { formatBytes, useConfirm } from '../../futon';
+import { EmptyState, formatBytes, useConfirm } from '../../futon';
 import classes from './storage.module.css';
 import { mutate } from '../../settings/mutate';
 import { MissingRecordings } from '../../admin/MissingRecordings';
@@ -90,9 +90,7 @@ function StorageSettings() {
 
       <Section icon={HardDrive} title={t('admin.system.pools')}>
         {pools.length === 0 ? (
-          <Text size="sm" c="dimmed">
-            {t('admin.system.noPools')}
-          </Text>
+          <EmptyState icon={HardDrive} title={t('admin.system.noPools')} />
         ) : (
           pools.map((pool) => (
             <PoolEditor

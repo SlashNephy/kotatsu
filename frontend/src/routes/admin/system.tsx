@@ -28,7 +28,7 @@ import type {
   systemQuery$data,
   TunerServerKind,
 } from './__generated__/systemQuery.graphql';
-import { zonedFormat, DataTable, StartLoading, SubTitle } from '../../futon';
+import { EmptyState, zonedFormat, DataTable, StartLoading, SubTitle } from '../../futon';
 
 export const Route = createFileRoute('/admin/system')({
   staticData: { settingsNav: true },
@@ -262,9 +262,7 @@ function SystemStatus() {
 
       <Section icon={Antenna} title={t('admin.system.tuners')}>
         {status.tuners.length === 0 ? (
-          <Text size="sm" c="dimmed">
-            {t('admin.system.noTuners')}
-          </Text>
+          <EmptyState icon={Antenna} title={t('admin.system.noTuners')} />
         ) : (
           <TunerTables tuners={status.tuners} channelTypes={data.channelTypes} />
         )}
