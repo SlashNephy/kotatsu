@@ -249,23 +249,22 @@ WHERE service_id = @service_id
 ORDER BY started_at;
 
 -- name: ListOpenTimeshiftChunks :many
--- 書きかけのチャンク。mikan が落ちるなどして残ったものを、サービスを録り直す前か、外したチャンネルのものを破棄する前に、
+-- 書きかけのチャンク。mikan が落ちるなどして残ったものを、サービスを録り直す前か、破棄のジョブが、
 -- ファイルの大きさと最後に書いた時刻で閉じる。
 SELECT id, path, started_at FROM timeshift_chunks
 WHERE service_id = @service_id AND ended_at IS NULL
 ORDER BY started_at, id;
 
 -- name: ListAbandonedTimeshiftServices :many
--- タイムシフトから外したチャンネルのうち、書きかけのチャンクか、放送中のままの番組が残り、担当の行のないサービス。
--- mikan が強制終了した直後に外すと、閉じる mikan がいなくなるので、破棄のジョブが閉じる。
+-- 書きかけのチャンクか、放送中のままの番組が残り、担当の行のないサービス。タイムシフトから外したチャンネルに限らない。
+-- mikan が強制終了した後に、ほかの mikan が担当を取る前に neko が担当の行を消すと、閉じる mikan がいなくなるので、破棄のジョブが閉じる。
 -- 担当の行が残っていれば、mikan がまだ書いているかもしれないので、含めない。neko が担当の行を消せば、mikan が自分で閉じる。
 SELECT s.service_id FROM (
   SELECT c.service_id FROM timeshift_chunks c WHERE c.ended_at IS NULL
   UNION
   SELECT p.service_id FROM timeshift_programs p WHERE p.ended_at IS NULL
 ) s
-WHERE NOT EXISTS (SELECT 1 FROM timeshift_channels t WHERE t.service_id = s.service_id)
-  AND NOT EXISTS (SELECT 1 FROM timeshift_assignments a WHERE a.service_id = s.service_id)
+WHERE NOT EXISTS (SELECT 1 FROM timeshift_assignments a WHERE a.service_id = s.service_id)
 ORDER BY s.service_id;
 
 -- name: GetLastTimeshiftChunkEnd :one

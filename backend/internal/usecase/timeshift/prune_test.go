@@ -152,9 +152,11 @@ func TestPruneClosesAbandonedChunks(t *testing.T) {
 	// 0 番目のサービスだけ設定する。2 番目のサービスは、設定はないが担当の行が残っている (neko が消す前)。
 	e.configure(t, 0)
 	now := e.clk.Now()
-	require.NoError(t, e.q.InsertTimeshiftAssignment(t.Context(), sqlc.InsertTimeshiftAssignmentParams{
-		ID: id.New(), ServiceID: grService(2), Priority: timeshift.Priority, Now: now,
-	}))
+	for _, service := range []int{0, 2} {
+		require.NoError(t, e.q.InsertTimeshiftAssignment(t.Context(), sqlc.InsertTimeshiftAssignmentParams{
+			ID: id.New(), ServiceID: grService(service), Priority: timeshift.Priority, Now: now,
+		}))
+	}
 
 	tests := []struct {
 		name       string
@@ -163,7 +165,7 @@ func TestPruneClosesAbandonedChunks(t *testing.T) {
 		noFile     bool
 		kept       bool
 	}{
-		{name: "設定のあるサービスの書きかけ", service: 0, startedAgo: 3 * time.Minute, noFile: false, kept: true},
+		{name: "設定も担当の行もあるサービスの書きかけ", service: 0, startedAgo: 3 * time.Minute, noFile: false, kept: true},
 		{name: "外したチャンネルの書きかけ", service: 1, startedAgo: 2 * time.Hour, noFile: false, kept: false},
 		{name: "外したチャンネルのファイルのない書きかけ", service: 1, startedAgo: time.Hour, noFile: true, kept: false},
 		{name: "担当の行の残るサービスの書きかけ", service: 2, startedAgo: 3 * time.Minute, noFile: false, kept: true},
@@ -222,6 +224,121 @@ func TestPruneClosesAbandonedChunks(t *testing.T) {
 	var total int
 	require.NoError(t, e.pool.QueryRow(t.Context(), "SELECT count(*) FROM timeshift_programs").Scan(&total))
 	assert.Equal(t, 2, total)
+}
+
+// TestPruneClosesAbandonedChunksOfConfiguredChannel は、タイムシフトの設定が残っていても、担当の行がなく、しばらく書き込みのない
+// 書きかけのチャンクと放送中のままの番組を、落ちた mikan の担当を取ったときと同じく閉じることを確認する。
+// 閉じないと、次に録り始めるまで、録れていない時間もバッファに含めてしまう (設計書 5.7)。保持時間の内なので、チャンクは消さない。
+func TestPruneClosesAbandonedChunksOfConfiguredChannel(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// writtenAgo は、最後に書き込んでからの時間。0 なら、ファイルがない。
+		writtenAgo time.Duration
+		assigned   bool
+		// wantEndedAgo は、チャンクと番組を閉じる時刻。0 なら、閉じない。
+		wantEndedAgo time.Duration
+		wantSize     int64
+	}{
+		{name: "書き込みが途絶えていれば、最後に書き込んだ時刻で閉じる", writtenAgo: 3 * time.Minute, assigned: false, wantEndedAgo: 3 * time.Minute, wantSize: 4},
+		{name: "ファイルがなければ、始まりの時刻で閉じる", writtenAgo: 0, assigned: false, wantEndedAgo: 5 * time.Minute, wantSize: 0},
+		{name: "書き込んだばかりなら、mikan が閉じている途中かもしれないので触らない", writtenAgo: time.Minute, assigned: false, wantEndedAgo: 0, wantSize: 0},
+		{name: "担当の行があれば触らない", writtenAgo: 3 * time.Minute, assigned: true, wantEndedAgo: 0, wantSize: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := newRecorderEnv(t)
+			e.configure(t, 0)
+			now := e.clk.Now()
+			if tt.assigned {
+				require.NoError(t, e.q.InsertTimeshiftAssignment(t.Context(), sqlc.InsertTimeshiftAssignmentParams{
+					ID: id.New(), ServiceID: grService(0), Priority: timeshift.Priority, Now: now,
+				}))
+			}
+			started := now.Add(-5 * time.Minute)
+			path := chunkPath(grService(0), started)
+			require.NoError(t, e.q.InsertTimeshiftChunk(t.Context(), sqlc.InsertTimeshiftChunkParams{
+				ID: id.New(), ServiceID: grService(0), Path: path, Size: 0, StartedAt: started, Now: started,
+			}))
+			if tt.writtenAgo > 0 {
+				writeUnder(t, e.dir, path)
+				written := now.Add(-tt.writtenAgo)
+				require.NoError(t, os.Chtimes(filepath.Join(e.dir, path), written, written))
+			}
+			_, err := e.pool.Exec(t.Context(), "INSERT INTO timeshift_programs (service_id, started_at, event_id, name, ended_at) VALUES ($1, $2, 1, 'p', NULL)",
+				grService(0), started)
+			require.NoError(t, err)
+
+			pruned, err := timeshift.NewPruneWorker(e.pool, e.clk, e.store, slog.New(slog.DiscardHandler)).RunOnce(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, 0, pruned)
+
+			rows, left := chunks(t, e), programs(t, e)
+			require.Len(t, rows, 1)
+			require.Len(t, left, 1)
+			if tt.wantEndedAgo == 0 {
+				assert.Nil(t, rows[0].endedAt)
+				assert.Nil(t, left[0].endedAt)
+
+				return
+			}
+			want := now.Add(-tt.wantEndedAgo)
+			require.NotNil(t, rows[0].endedAt)
+			assert.WithinDuration(t, want, *rows[0].endedAt, 0)
+			assert.Equal(t, tt.wantSize, rows[0].size)
+			require.NotNil(t, left[0].endedAt)
+			assert.WithinDuration(t, want, *left[0].endedAt, 0)
+		})
+	}
+}
+
+// TestPruneKeepsProgramBetweenChunks は、担当の行も書きかけのチャンクもなくても、チャンクを書き終えたばかりなら、
+// 放送中の番組を閉じないことを確認する。mikan がチャンクを区切って、次のチャンクを書き始めるまでの間かもしれない。
+func TestPruneKeepsProgramBetweenChunks(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		endedAgo time.Duration
+		wantOpen bool
+	}{
+		{name: "書き終えたばかり", endedAgo: time.Second, wantOpen: true},
+		{name: "書き終えてから時間が経っている", endedAgo: 3 * time.Minute, wantOpen: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := newRecorderEnv(t)
+			e.configure(t, 0)
+			now := e.clk.Now()
+			started, ended := now.Add(-10*time.Minute), now.Add(-tt.endedAgo)
+			chunkID := id.New()
+			require.NoError(t, e.q.InsertTimeshiftChunk(t.Context(), sqlc.InsertTimeshiftChunkParams{
+				ID: chunkID, ServiceID: grService(0), Path: chunkPath(grService(0), started), Size: 0, StartedAt: started, Now: started,
+			}))
+			_, err := e.q.CloseTimeshiftChunk(t.Context(), sqlc.CloseTimeshiftChunkParams{ID: chunkID, Size: 4, EndedAt: &ended})
+			require.NoError(t, err)
+			_, err = e.pool.Exec(t.Context(), "INSERT INTO timeshift_programs (service_id, started_at, event_id, name, ended_at) VALUES ($1, $2, 1, 'p', NULL)",
+				grService(0), started)
+			require.NoError(t, err)
+
+			_, err = timeshift.NewPruneWorker(e.pool, e.clk, e.store, slog.New(slog.DiscardHandler)).RunOnce(t.Context())
+			require.NoError(t, err)
+			left := programs(t, e)
+			require.Len(t, left, 1)
+			if tt.wantOpen {
+				assert.Nil(t, left[0].endedAt)
+
+				return
+			}
+			require.NotNil(t, left[0].endedAt)
+			assert.WithinDuration(t, ended, *left[0].endedAt, 0)
+		})
+	}
 }
 
 // TestPruneProgramsOfServicesWithoutChunks は、チャンクの 1 つも残らない、外したチャンネルの終わった番組の行も消すことを確認する。
@@ -351,6 +468,10 @@ func TestPruneKeepsChunksPromotedAfterListing(t *testing.T) {
 	}()
 	waitUntil(t, func() bool { return len(gate.entered) == 1 })
 
+	// 書きかけのチャンクは、mikan が録り続けているものとする。担当の行がなければ、破棄のジョブが閉じて消す。
+	require.NoError(t, sqlc.New(e.pool).InsertTimeshiftAssignment(ctx, sqlc.InsertTimeshiftAssignmentParams{
+		ID: id.New(), ServiceID: grService(0), Priority: timeshift.Priority, Now: e.clk.Now(),
+	}))
 	// 破棄のジョブは保持時間 (2 時間) を過ぎた後に走らせる。
 	type pruneResult struct {
 		pruned int

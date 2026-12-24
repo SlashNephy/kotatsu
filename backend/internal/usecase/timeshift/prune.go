@@ -19,6 +19,10 @@ import (
 // PruneInterval は、保持時間を過ぎたチャンクを破棄する間隔 (付録 A)。
 const PruneInterval = time.Minute
 
+// abandonedAfter は、担当の行のないサービスの書きかけのチャンクを、録る mikan がいないとみなすまでの、書き込みのない時間 (付録 A)。
+// 担当の行が消えたことに気づいた mikan が自分で閉じる間と、次に録り始めた mikan が書いている間は、触らないようにする。
+const abandonedAfter = 2 * time.Minute
+
 // PruneArgs は、保持時間を過ぎたチャンクを破棄するジョブの引数。
 type PruneArgs struct{}
 
@@ -28,7 +32,7 @@ func (PruneArgs) Kind() string { return "timeshift_prune" }
 
 // PruneWorker は、保持時間を過ぎたチャンクを破棄するジョブを実行する。
 // チャンクのファイル、インデックス、DB の行の順に消し、再生できる範囲の外になった番組の行も消す。
-// タイムシフトから外したチャンネルに、録る mikan のいない書きかけのチャンクや放送中のままの番組が残っていれば、先に閉じる。
+// 担当の行のないサービスに、abandonedAfter の間書き込みのない書きかけのチャンクや放送中のままの番組が残っていれば、先に閉じる。
 type PruneWorker struct {
 	river.WorkerDefaults[PruneArgs]
 
@@ -63,18 +67,21 @@ func (w *PruneWorker) RunOnce(ctx context.Context) (int, error) {
 	now := w.clock.Now()
 	q := sqlc.New(w.pool)
 	errs := []error{}
-	// 外したチャンネルの、録る mikan のいない書きかけを先に閉じる。閉じたチャンクは、設定がないので、この回で破棄する。
+	// 録る mikan のいない書きかけを先に閉じる。外したチャンネルのものは、設定がないので、閉じたこの回で破棄する。
 	abandoned, err := q.ListAbandonedTimeshiftServices(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("failed to list abandoned timeshift services: %w", err)
 	}
 	for _, serviceID := range abandoned {
-		if err := closeStale(ctx, q, w.store, serviceID); err != nil {
+		closed, err := closeStale(ctx, q, w.store, serviceID, now.Add(-abandonedAfter))
+		if err != nil {
 			errs = append(errs, fmt.Errorf("service %d: %w", serviceID, err))
 
 			continue
 		}
-		w.logger.InfoContext(ctx, "closed the abandoned timeshift chunks of a removed channel", slog.Int64("service_id", serviceID))
+		if closed {
+			w.logger.InfoContext(ctx, "closed the abandoned timeshift chunks", slog.Int64("service_id", serviceID))
+		}
 	}
 	expired, err := q.ListExpiredTimeshiftChunks(ctx, now)
 	if err != nil {
