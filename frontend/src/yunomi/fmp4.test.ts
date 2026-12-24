@@ -93,7 +93,7 @@ describe('hevcInitSegment', () => {
     };
   };
 
-  // hvcC の期待値は、ISO/IEC 14496-15 の HEVCDecoderConfigurationRecord の並びから書き出したもの。
+  // hvcC の期待値は、ISO/IEC 14496-15 の HEVCDecoderConfigurationRecord のフィールドの順に、手で書いたもの。
   test('大きさ、デコーダの設定、色の表し方を書く', () => {
     const { type, size, children } = entry(sps.color);
     expect(type).toBe('hvc1');

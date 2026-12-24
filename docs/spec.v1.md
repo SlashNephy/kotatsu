@@ -2148,7 +2148,7 @@ distrolessのイメージにはシェルがなく、マルチレプリカ構成�
 | ブラウザ内での変換（mpeg2toh264） | MSEかManagedMediaSourceが使えるブラウザ（iPhoneを含みます。#1256） | 中継だけ | 13〜24 Mbps |
 | サーバー側でのトランスコード（kyusu） | 変換が重い端末、帯域の細い回線 | エンコードあり | 画質に応じて選べます |
 | ブラウザ内でのデコード（WebAssemblyのデコーダ。#1516） | WebAssemblyのSIMD、workerへ渡せるOffscreenCanvas、GPUで描くWebGL2、AudioContextがそろう端末。2Kの番組の既定です（#2164） | 中継だけ | 13〜24 Mbps |
-| ブラウザ内での詰め替え | BS4Kの番組で、HEVC（Main10、2160p）をそのまま復号できる端末 | 中継だけ | 放送のまま（30 Mbps前後） |
+| ブラウザ内での詰め替え | BS4Kの番組で、HEVC（Main10、2160p）をそのまま復号できる端末 | 中継だけ | 放送のまま |
 
 EDCBでは、どちらの経路でも、tenbanとkyusuは、NetworkTVのTSを同じプロセスの中で分け合うか、nabeから受け取ります（[3.1](#31-接続先)、#1535）。
 
