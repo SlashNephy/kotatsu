@@ -549,6 +549,7 @@ func ParseTimeshiftID(id string) (int64, time.Time, bool) {
 //
 // 録画を終えていれば、最後の I フレームを含むセグメントまでを数える。その後に始まる半端なセグメントは、録画が見積もりより早く
 // 終わっていると空になる。空のセグメントを返すと、hls.js は再生を終えずに、最後で止まったまま読み込みを待つ。
+// ただし、I フレームの平均の間隔が 2 秒より長ければ、終わりの数秒を失わないよう、見積もった長さに収まるセグメントも数える。
 func vodTimeline(keyframes []time.Duration, inProgress bool) (time.Duration, int) {
 	interval := VODSegmentDuration
 	if n := len(keyframes); n > 1 {
