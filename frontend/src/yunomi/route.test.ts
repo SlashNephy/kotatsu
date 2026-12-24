@@ -172,7 +172,7 @@ describe('chooseRoute', () => {
       want: { kind: 'kyusu', preset: 'source' },
     },
     {
-      name: 'BS4K の番組で覚えた詰め替えは、2K の番組では選べないので既定に戻す',
+      name: 'BS4K の番組で保存した詰め替えは、2K の番組では選べないので既定に戻す',
       capabilities: uhdPC,
       transcoding: withKyusu,
       requested: 'remuxed',
