@@ -1447,7 +1447,7 @@ type endTracker struct {
 	// extendedUntil は、延長中に延ばした終わり。延ばしていなければゼロ値。
 	extendedUntil time.Time
 	// yields は、同じチューナーの後ろの予約に本編の終わりを削られ、予定の終わりでチューナーを譲るかどうか (recording-first)。
-	// 予定の終わりを過ぎると割り当ては計算し直されないので、過ぎる前に最後に読めた値を使う。読めていなければ譲らない。
+	// 予定の終わりを過ぎると割り当ては計算し直されないので、過ぎる前に最後に読めた値を使う。
 	yields bool
 	// limit は、延ばせる終わりの上限。
 	limit time.Time
@@ -1506,7 +1506,7 @@ func newEndTracker(
 ) *endTracker {
 	t := &endTracker{
 		recorder: r, recordingID: recording.ID, reservationID: reservation.ID, serviceID: reservation.ServiceID, eventID: reservation.EventID,
-		extendedUntil: time.Time{}, yields: false, limit: reservation.PlannedEndAt.Add(MaxExtension), lost: false,
+		extendedUntil: time.Time{}, yields: reservation.YieldsTuner, limit: reservation.PlannedEndAt.Add(MaxExtension), lost: false,
 		broadcast: nil, analyzer: atomic.Pointer[ts.Analyzer]{}, serviceID16: 0,
 		endMargin: endMargin, notBroadcast: false, leftOver: false,
 		expectedOnAir: minTime(recording.RecordedFrom, *reservation.PlannedStartAt).Add(startMargin), startMargin: startMargin, startedBefore: recording.BroadcastStartedAt != nil,
@@ -1661,12 +1661,12 @@ func (t *endTracker) check(ctx context.Context) endReason {
 	t.observeBroadcast(ctx, now)
 	end = t.extend(ctx, q, end, now)
 	end, notBroadcast := t.broadcastEnd(end, now)
-	if t.yields && !now.Before(*reservation.PlannedEndAt) {
-		// 番組が放送中でも、後ろの予約を始まりから録れるように止める。まだ放送中になっていなければ、放送されなかったとする。
+	if t.yields && !now.Before(*reservation.PlannedEndAt) && end.After(*reservation.PlannedEndAt) {
+		// 番組が放送中でも、後ろの予約を始まりから録れるように止める。引き継ぐ前も含めて、まだ放送中になっていなければ、放送されなかったとする。
 		r.logger.InfoContext(ctx, "yielding the tuner to another reservation at the planned end",
 			domain.InvariantRecordingFirst.Attr(), slog.String("recording_id", t.recordingID.String()))
 		end = *reservation.PlannedEndAt
-		notBroadcast = notBroadcast || t.broadcast.pending()
+		notBroadcast = notBroadcast || !t.startedBefore && t.broadcast.pending()
 	}
 	if !now.Before(end) {
 		if notBroadcast {

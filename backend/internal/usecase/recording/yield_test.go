@@ -1,6 +1,8 @@
 package recording_test
 
 import (
+	"context"
+	"io"
 	"log/slog"
 	"net/http/httptest"
 	"testing"
@@ -11,9 +13,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/domain/tunerserver"
 	"github.com/SlashNephy/kotatsu/internal/infra/mirakurun"
 	"github.com/SlashNephy/kotatsu/internal/testutil/faketuner"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
+	"github.com/SlashNephy/kotatsu/internal/usecase/recording"
 	"github.com/SlashNephy/kotatsu/internal/usecase/reserve"
 	"github.com/SlashNephy/kotatsu/internal/usecase/tunerstate"
 )
@@ -43,12 +47,12 @@ func (f *fixture) lengthen(t *testing.T, reservationID uuid.UUID) {
 	require.NoError(t, err)
 }
 
-// setPriority は、予約の優先度を変えて、割り当てを計算し直す。
-func (f *fixture) setPriority(t *testing.T, reservationID uuid.UUID, priority int) {
+// prioritize は、予約の優先度を上げて、割り当てを計算し直す。
+func (f *fixture) prioritize(t *testing.T, reservationID uuid.UUID) {
 	t.Helper()
 
 	_, err := f.reservations.Update(t.Context(), f.pool, audit.System("test"), reservationID, &reserve.Update{
-		Overrides: &domain.RecordingOverrides{Priority: &priority},
+		Overrides: &domain.RecordingOverrides{Priority: new(10)},
 	})
 	require.NoError(t, err)
 	f.assign(t)
@@ -108,7 +112,7 @@ func TestRecorderYieldsTunerToHigherPriority(t *testing.T) {
 			low := f.reserve(t, 0)
 			f.lengthen(t, low)
 			high := f.reserveEvent(t, 1, 7)
-			f.setPriority(t, high, 10)
+			f.prioritize(t, high)
 			cut := f.allocation(t, low)
 			require.Equal(t, domain.AssignmentStatePartial, cut.state)
 			require.Equal(t, domain.AssignmentStateOK, f.allocation(t, high).state)
@@ -136,6 +140,62 @@ func TestRecorderYieldsTunerToHigherPriority(t *testing.T) {
 	}
 }
 
+// slowOpener は、ストリームを開いた後に onOpen を呼び、開くのに時間がかかったことにする。
+type slowOpener struct {
+	recording.StreamOpener
+
+	onOpen func()
+}
+
+func (o *slowOpener) OpenServiceStream(ctx context.Context, serviceID int64, opts *tunerserver.StreamOptions) (io.ReadCloser, error) {
+	stream, err := o.StreamOpener.OpenServiceStream(ctx, serviceID, opts)
+	o.onOpen()
+
+	return stream, err
+}
+
+// TestRecorderYieldsTunerAfterHandover は、予定の終わりの直前に引き継いだ mikan も、予定の終わりでチューナーを譲り、
+// 引き継ぐ前に放送が始まっていれば、番組に割り込みが入っていても、放送されなかったとはしないことを確認する (設計書 5.1、5.4)。
+func TestRecorderYieldsTunerAfterHandover(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	// 臨時ニュースが割り込み、予約した番組 (6) は次の番組に出ている。
+	client := f.singleTuner(t, eitPFPackets(99, 6))
+	low := f.reserve(t, 0)
+	f.lengthen(t, low)
+	f.prioritize(t, f.reserveEvent(t, 1, 7))
+	cut := f.allocation(t, low)
+	require.Equal(t, domain.AssignmentStatePartial, cut.state)
+
+	dir := t.TempDir()
+	assignment := func(generation int64) *recording.Assignment {
+		return &recording.Assignment{
+			ID: low, ReservationID: low, Priority: recording.Priority, Generation: generation, HandedOver: generation > 1, PreviousLeaseExpiresAt: nil,
+		}
+	}
+	first, _ := f.newRecorderIn(t, dir, f.pool, client, nil, nil, slog.New(slog.DiscardHandler), nil)
+	stop, firstDone := f.sessionWith(t, first, assignment(1))
+	f.clock.Advance(plannedStart().Sub(f.clock.Now()))
+	f.waitForSegment(t, low)
+	stop(recording.ErrHandedOver)
+	require.ErrorIs(t, wait(t, firstDone), recording.ErrHandedOver)
+	_, err := f.pool.Exec(t.Context(), "UPDATE recordings SET broadcast_started_at = start_at WHERE reservation_id = $1", low)
+	require.NoError(t, err)
+
+	f.clock.Advance(cut.end.Add(-time.Second).Sub(f.clock.Now()))
+	// ストリームを開く間に予定の終わりを過ぎるので、録り始めてから予定の終わりの前に予約を読み直すことはない。
+	slow := &slowOpener{StreamOpener: client, onOpen: func() { f.clock.Advance(cut.end.Sub(f.clock.Now())) }}
+	second, _ := f.newRecorderIn(t, dir, f.pool, slow, nil, nil, slog.New(slog.DiscardHandler), nil)
+	_, secondDone := f.sessionWith(t, second, assignment(2))
+	require.Eventually(t, func() bool { return f.segments(t, low) == 2 }, waitTimeout, 10*time.Millisecond)
+	f.clock.Advance(time.Second)
+	require.NoError(t, wait(t, secondDone))
+	var notBroadcast bool
+	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT not_broadcast FROM recordings WHERE reservation_id = $1", low).Scan(&notBroadcast))
+	assert.False(t, notBroadcast)
+}
+
 // TestRecorderKeepsExtendingPartialRecording は、本編の終わりを削られていなければ、「一部のみ」の録画も、
 // 番組が放送中なら予定の終わりを過ぎて録り続けることを確認する (設計書 5.1)。
 func TestRecorderKeepsExtendingPartialRecording(t *testing.T) {
@@ -149,13 +209,14 @@ func TestRecorderKeepsExtendingPartialRecording(t *testing.T) {
 		beforeEnd func(t *testing.T, f *fixture, reservationID uuid.UUID)
 	}{
 		{
+			// 予定の終わりは、割り当てを計算し直すまで削られたまま残る。
 			name: "後ろの予約が取り消された",
 			setup: func(t *testing.T, f *fixture) uuid.UUID {
 				t.Helper()
 
 				low := f.reserve(t, 0)
 				f.lengthen(t, low)
-				f.setPriority(t, f.reserveEvent(t, 1, 7), 10)
+				f.prioritize(t, f.reserveEvent(t, 1, 7))
 
 				return low
 			},
@@ -164,7 +225,6 @@ func TestRecorderKeepsExtendingPartialRecording(t *testing.T) {
 
 				_, err := f.pool.Exec(t.Context(), "UPDATE reservations SET enabled = false WHERE event_id = 7")
 				require.NoError(t, err)
-				f.assign(t)
 			},
 		},
 		{
@@ -176,7 +236,7 @@ func TestRecorderKeepsExtendingPartialRecording(t *testing.T) {
 				high := f.reserveEvent(t, 1, 5)
 				_, err := f.pool.Exec(t.Context(), "UPDATE reservations SET end_at = end_at + interval '10 min' WHERE id = $1", high)
 				require.NoError(t, err)
-				f.setPriority(t, high, 10)
+				f.prioritize(t, high)
 
 				return f.reserve(t, 0)
 			},

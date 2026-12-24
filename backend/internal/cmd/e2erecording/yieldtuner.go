@@ -89,6 +89,15 @@ func yieldTuner(ctx context.Context, s *stack) error {
 	if err := s.fake.RescheduleProgram(low.ID, startAt, undecidedDuration); err != nil {
 		return err
 	}
+	err = s.eventually(ctx, "the program end becomes undecided", yieldAfter, func(ctx context.Context) (bool, error) {
+		var undecided bool
+		err := s.pool.QueryRow(ctx, "SELECT end_undecided FROM programs WHERE service_id = $1 AND event_id = $2", firstID, yieldingEventID).Scan(&undecided)
+
+		return undecided, err
+	})
+	if err != nil {
+		return err
+	}
 	if err := s.waitForEnd(ctx, lowRecording, []string{stateCompleted, stateCompletedWithErrors}, 1); err != nil {
 		return fmt.Errorf("the lower recording: %w", err)
 	}
