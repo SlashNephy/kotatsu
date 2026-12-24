@@ -21,14 +21,15 @@ func lostCommit(ctx context.Context, s *stack) error {
 	if err := s.migrate(ctx, s.opts.kotatsu); err != nil {
 		return err
 	}
-	if _, err := s.start(ctx, s.opts.kotatsu, "neko"); err != nil {
-		return err
-	}
+	// プロキシは、選んだポートをすぐに使い始める。プロセスより先に始めて、起動の途中のプロセスに割り当てたポートを使わないようにする。
 	proxy, err := newCommitProxy(ctx, s.logger, s.url, "name: FinishRecording ")
 	if err != nil {
 		return err
 	}
 	defer proxy.close()
+	if _, err := s.start(ctx, s.opts.kotatsu, "neko"); err != nil {
+		return err
+	}
 	mikan, err := s.startOn(ctx, s.opts.kotatsu, "mikan", proxy.url)
 	if err != nil {
 		return err
