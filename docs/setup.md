@@ -590,6 +590,20 @@ HTTPで使うときは、Safariの機能フラグ「Enable EnhancedSecurity Heur
 リバースプロキシを通すときは、そのアドレスを`server.trusted_proxies`に足してください。
 足さないと、Kotatsuは`X-Forwarded-For`を信頼せず、エラーを返します。
 
+## HEVC形式の番組を元の画質で見る
+
+HEVC形式の番組は、ブラウザがHEVC（Main10、2160p）を再生できれば、映像を変換せずに元の画質で見られます。
+再生できるブラウザでは、画質のメニューに「オリジナル（4K、HEVC）」が出ます。画質が「自動」なら、これを使います。
+再生できないブラウザではサーバーでH.264に変換した画質で見ます。
+どちらの場合もサーバーでの変換（kyusu）を動かしておく必要があります。
+
+LinuxのChromeは、NVIDIAのGPUでの映像のデコードを既定では使わないので、「オリジナル（4K、HEVC）」が出ません。
+VA-APIのドライバー（[nvidia-vaapi-driver](https://github.com/elFarto/nvidia-vaapi-driver)）を入れ、Chromeを完全に終了してから、次のオプションを付けて起動してください（Chrome 159で確認しました）。
+
+```bash
+google-chrome --enable-features=VaapiOnNvidiaGPUs
+```
+
 ## EPGStationから移行する
 
 EPGStationからは、`kotatsu import epgstation`で移行できます。
