@@ -315,10 +315,11 @@ func TestWorkerKeepsRecordingWhileDatabaseIsUnreachable(t *testing.T) {
 				t.Helper()
 
 				leases.broken.Store(true)
+				// 延長が DB のエラーで失敗してから、ほかの mikan に取らせる。失敗する前に取らせると、broken を立てる前に始まった延長が、
+				// 取られた後の DB に届き、延長が一度も失敗しないまま録画が止まることがある。
+				require.Eventually(t, func() bool { return leases.failed.Load() > 0 }, waitTimeout, 10*time.Millisecond)
 				_, err := f.pool.Exec(t.Context(), "UPDATE recording_assignments SET generation = 2, holder = $1 WHERE reservation_id = $2", id.New(), reservationID)
 				require.NoError(t, err)
-				// 延長が DB のエラーで失敗してから、延長できるようにする。
-				require.Eventually(t, func() bool { return leases.failed.Load() > 0 }, waitTimeout, 10*time.Millisecond)
 				leases.broken.Store(false)
 			},
 			wantLost: true,
