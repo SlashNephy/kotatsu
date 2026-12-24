@@ -34,9 +34,9 @@ export const remuxParams = {
   segment: 0.25 * ptsTicksPerSecond,
   // maxFill は、空いた所を埋める長さの上限。再生位置の計算が途切れた区間とみなす長さ (position.ts の maxVideoJump) とそろえる。
   maxFill: 5 * ptsTicksPerSecond,
-  // startBuffer は、最初に渡し始めるまでにバッファする映像の長さ。4K の放送は 1 秒ほどずつまとまって届くことがあり、
-  // 届いた分をすぐに映し始めると、次が届く前に尽きて止まる。
-  startBuffer: 1.5 * ptsTicksPerSecond,
+  // startBuffer は、最初に渡し始めるまでにバッファする映像の長さ。放送のデータがまとまって届くときに、
+  // 届いた分をすぐに映し始めると、次が届く前にバッファが空になって止まる。
+  startBuffer: 2 * ptsTicksPerSecond,
   // audioWait は、最初の音声を待つ、映像の長さの上限。超えたら、音声なしで始める。
   audioWait: 2 * ptsTicksPerSecond,
   // audioMissing は、音声が途絶えたとみなす、映像より遅れた長さ。超えたら、audioMargin 手前まで無音で埋める。

@@ -1061,7 +1061,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
           }
           // シークしたときは、すぐに読み直す。ライブのつなぎ直しは、裏で読み込んでから切り替える。
           // バッファからライブに戻るのもシークなので、範囲を分けて、すぐ読み直す (#1729)。
-          // 詰め替える経路では、再生しながら裏でもう 1 本 4K の映像をデコードできない端末があるので、裏で読み込まない。
+          // 詰め替える経路では、再生しながら裏でもう 1 本 4K の映像をデコードできない端末があると見込んで、裏で読み込まない。
           handover={route.kind === 'convert' && !timeshift.behind}
           handoverScope={timeshift.behind ? 'buffer' : 'live'}
           mediaRef={mediaRef}

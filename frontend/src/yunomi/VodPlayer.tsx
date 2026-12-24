@@ -299,7 +299,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
   // decoding は、ブラウザの中でデコードする経路か。この経路の映像の要素は自分でシークできないので、
   // シークしたときと、止めた後に再開するときは、その位置から配信を読み直す (設計書 7.2、#2166)。
   const decoding = route.kind === 'decode';
-  // remuxing は、ブラウザの中で HEVC を詰め替える経路か。再生しながら裏でもう 1 本 4K の映像をデコードできない端末があるので、
+  // remuxing は、ブラウザの中で HEVC を詰め替える経路か。再生しながら裏でもう 1 本 4K の映像をデコードできない端末があると見込んで、
   // 裏で読み込んで切り替えることはしない。
   const remuxing = route.kind === 'remux';
   // selfSeeking は、端末に保存した録画で、映像の要素が自分でシークする経路か。変換のプレイヤーだけが、ファイルの途中から読める。

@@ -321,9 +321,9 @@ describe('HevcRemuxer の映像', () => {
     const { push, remuxer, log, inits } = setup();
     push(
       { type: nalType.idr, at: 0, dts: 0 },
-      ...run(1, 99),
-      { type: nalType.idr, at: 100, dts: 100, sets: smallSets },
-      ...run(101, 2),
+      ...run(1, 149),
+      { type: nalType.idr, at: 150, dts: 150, sets: smallSets },
+      ...run(151, 2),
     );
     remuxer.flush();
     expect(log.filter((entry) => entry !== 'segment:video')).toEqual(['open:video', 'init:video']);
@@ -381,7 +381,7 @@ describe('HevcRemuxer の音声', () => {
     push({ type: nalType.idr, at: 0, dts: 0 }, ...run(1, 60));
     sound(0, 40);
     expect(log).toEqual([]);
-    push(...run(61, 40));
+    push(...run(61, 80));
     expect(log[0]).toBe('open:both');
   });
 

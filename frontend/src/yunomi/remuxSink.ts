@@ -2,7 +2,7 @@
 // 映像と音声を別の SourceBuffer に入れ、再生し終えた分を破棄し、先までバッファしたら読むのを待たせる。
 import type { RemuxInit, RemuxTrack } from './hevcRemuxer';
 
-// remuxSinkParams は、バッファする量。4K の映像は 1 秒で 3〜4 MB になり、SourceBuffer の上限が小さい端末もあるので、短めにする。
+// remuxSinkParams は、バッファする量。4K の映像はデータが大きく、SourceBuffer の上限が小さい端末もあるので、短めにする。
 export const remuxSinkParams = {
   // maxAhead は、再生している位置より先にバッファする長さ (秒)。変換の経路と同じにする。
   maxAhead: 8,
