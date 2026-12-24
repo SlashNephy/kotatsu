@@ -2,7 +2,7 @@ import { Badge, Button, Group, Stack, Text } from '@mantine/core';
 import { Link2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import { zonedFormat } from '../futon';
+import { zonedFormat, useConfirm } from '../futon';
 import { Section } from './Section';
 
 const dateTimeFormat = zonedFormat({
@@ -33,10 +33,12 @@ type Props = {
 // 期限の過ぎていない URL を、新しい順に並べる。取り消すと、その URL は期限の前でも使えなくなり、開いたままの配信も止まる。
 export function IssuedStreamUrls({ urls, busy, onRevoke }: Props) {
   const { t } = useTranslation();
+  const { confirm, modal } = useConfirm();
 
   return (
     <Section icon={Link2} title={t('admin.issuedStreamUrls.title')}>
-      <Text size="xs" c="dimmed">
+      {modal}
+      <Text size="sm" c="dimmed">
         {t('admin.issuedStreamUrls.description')}
       </Text>
       {urls.length === 0 ? (
@@ -82,7 +84,14 @@ export function IssuedStreamUrls({ urls, busy, onRevoke }: Props) {
                 color="red"
                 flex="none"
                 disabled={busy}
-                onClick={() => onRevoke(url.id)}
+                onClick={() =>
+                  confirm({
+                    title: t('admin.issuedStreamUrls.revokeTitle'),
+                    message: t('admin.issuedStreamUrls.revokeConfirm', { name: url.targetName }),
+                    confirmLabel: t('admin.issuedStreamUrls.revoke'),
+                    onConfirm: () => onRevoke(url.id),
+                  })
+                }
               >
                 {t('admin.issuedStreamUrls.revoke')}
               </Button>

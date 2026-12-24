@@ -16,7 +16,7 @@ import { graphql, type useRelayEnvironment } from 'react-relay';
 
 import type { ApiTokensCreateMutation } from './__generated__/ApiTokensCreateMutation.graphql';
 import type { ApiTokensDeleteMutation } from './__generated__/ApiTokensDeleteMutation.graphql';
-import { zonedFormat, CardTitle } from '../futon';
+import { zonedFormat, CardTitle, useConfirm } from '../futon';
 import { mutate } from './mutate';
 import type { useReauthGate } from './useReauthGate';
 
@@ -51,6 +51,7 @@ type Props = {
 // 管理者が API を無効にしている間は発行させない (#1769)。発行済みのトークンがあれば、使えないことを示し、取り消しだけを許す。
 export function ApiTokens({ tokens, enabled, onChanged, run, fail, environment }: Props) {
   const { t } = useTranslation();
+  const { confirm, modal } = useConfirm();
   const [name, setName] = useState('');
   const [issued, setIssued] = useState<string | null>(null);
 
@@ -72,15 +73,32 @@ export function ApiTokens({ tokens, enabled, onChanged, run, fail, environment }
       onChanged();
     }, fail);
 
+  const revoke = (id: string) =>
+    run(async () => {
+      await mutate<ApiTokensDeleteMutation>(
+        environment,
+        graphql`
+          mutation ApiTokensDeleteMutation($id: ID!) {
+            deleteApiToken(id: $id)
+          }
+        `,
+        { id },
+      );
+      // 取り消したトークンを出したままにしない。
+      setIssued(null);
+      onChanged();
+    }, fail);
+
   if (!enabled && tokens.length === 0 && issued === null) {
     return null;
   }
 
   return (
     <Card withBorder>
+      {modal}
       <Stack gap="xs">
         <CardTitle icon={KeyRound}>{t('settings.account.apiTokens')}</CardTitle>
-        <Text size="xs" c="dimmed">
+        <Text size="sm" c="dimmed">
           {t('settings.account.apiTokensDescription')}
         </Text>
         {issued !== null && (
@@ -137,20 +155,12 @@ export function ApiTokens({ tokens, enabled, onChanged, run, fail, environment }
               color="red"
               flex="none"
               onClick={() =>
-                run(async () => {
-                  await mutate<ApiTokensDeleteMutation>(
-                    environment,
-                    graphql`
-                      mutation ApiTokensDeleteMutation($id: ID!) {
-                        deleteApiToken(id: $id)
-                      }
-                    `,
-                    { id: token.id },
-                  );
-                  // 取り消したトークンを出したままにしない。
-                  setIssued(null);
-                  onChanged();
-                }, fail)
+                confirm({
+                  title: t('settings.account.revokeApiTokenTitle'),
+                  message: t('settings.account.revokeApiTokenConfirm', { name: token.name }),
+                  confirmLabel: t('settings.account.revokeApiToken'),
+                  onConfirm: () => revoke(token.id),
+                })
               }
             >
               {t('settings.account.revokeApiToken')}

@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Group, Stack, Table, Text, Title, Skeleton } from '@mantine/core';
+import { Alert, Anchor, Badge, Group, Stack, Table, Text, Skeleton } from '@mantine/core';
 import {
   Antenna,
   Ban,
@@ -19,7 +19,7 @@ import { AdminPage } from '../../admin/AdminPage';
 import { ActiveRecordings } from '../../admin/ActiveRecordings';
 import { ChannelInspector } from '../../admin/ChannelInspector';
 import { FailureCounts } from '../../admin/FailureCounts';
-import { LineupChanges } from '../../admin/LineupChanges';
+import { FirstLineupChanges, LineupChanges } from '../../admin/LineupChanges';
 import { RefreshButton, useRefresh } from '../../admin/RefreshButton';
 import { Section } from '../../admin/Section';
 import { useDataChanges } from '../../changes/DataChanges';
@@ -28,7 +28,7 @@ import type {
   systemQuery$data,
   TunerServerKind,
 } from './__generated__/systemQuery.graphql';
-import { zonedFormat, DataTable } from '../../futon';
+import { zonedFormat, DataTable, StartLoading, SubTitle } from '../../futon';
 
 export const Route = createFileRoute('/admin/system')({
   staticData: { settingsNav: true },
@@ -62,6 +62,9 @@ function SystemPage() {
 
   return (
     <AdminPage title={t('admin.system.title')}>
+      <StartLoading>
+        <FirstLineupChanges />
+      </StartLoading>
       <SystemStatus />
     </AdminPage>
   );
@@ -164,10 +167,9 @@ function SystemStatus() {
         </Alert>
       )}
 
-      {/* 衛星の局のラインナップが、チューナーサーバーと食い違ったという通知 (#1519)。 */}
-      <Suspense fallback={null}>
-        <LineupChanges />
-      </Suspense>
+      {/* 衛星の局のラインナップが、チューナーサーバーと食い違ったという通知 (#1519)。後から入って下の内容を動かさないよう、
+          画面の読み込みと一緒に待つ。 */}
+      <LineupChanges />
 
       <Section icon={Server} title={t('admin.system.tunerServer')}>
         {status.tunerServer == null ? (
@@ -372,9 +374,7 @@ function TunerTables({
         .filter((group) => group.tuners.length > 0)
         .map((group) => (
           <Stack key={group.title} gap="xs">
-            <Title order={4} size="h6">
-              {group.title}
-            </Title>
+            <SubTitle>{group.title}</SubTitle>
             <TunerTable tuners={group.tuners} channelTypes={channelTypes} />
           </Stack>
         ))}

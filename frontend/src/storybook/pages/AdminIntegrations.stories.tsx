@@ -4,7 +4,7 @@ import { userEvent } from 'storybook/test';
 import type { DemoRoot } from '../../demo';
 import { asViewer, call, merge, minutesAgo } from '../conditions';
 import { failing, failingWith, holdAll, PageStory } from '../PageStory';
-import { chooseInMenu } from '../menu';
+import { chooseInMenu, confirmDialog } from '../menu';
 
 // 連携 (/admin/integrations) の画面 (#2056)。開いたときの本人確認、設定の保存 (再認証と失敗)、発行した外部プレイヤーの URL、
 // Web Push の連絡先、アニメとドラマの連携、記録先のアプリ、Google Drive の接続とフォルダの選択、Webhook を並べる。
@@ -236,6 +236,7 @@ export const RevokeFailed: Story = {
     const [revoke] = await canvas.findAllByRole('button', { name: '取り消す' });
     if (revoke !== undefined) {
       await userEvent.click(revoke);
+      await confirmDialog('取り消す');
     }
   },
 };

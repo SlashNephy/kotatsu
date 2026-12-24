@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Card, Fieldset, Group, Stack, Text, Title } from '@mantine/core';
+import { Badge, Button, Card, Fieldset, Group, Stack, Text, Title } from '@mantine/core';
 import { MonitorSmartphone } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense, startTransition, useState } from 'react';
@@ -16,6 +16,7 @@ import {
   clearActionNotice,
   notifyActionDone,
   notifyActionFailed,
+  useConfirm,
 } from '../../futon';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { deviceName } from '../../settings/device';
@@ -99,8 +100,7 @@ function Sessions() {
     {},
     { fetchKey: `${fetchKey}:${viewerChanges}`, fetchPolicy: 'store-and-network' },
   );
-  // confirming は、ほかの端末をまとめてログアウトさせる前に、確認しているかどうか。
-  const [confirming, setConfirming] = useState(false);
+  const { confirm, modal } = useConfirm();
   const others = data.sessions.filter((session) => !session.current).length;
   // running は、ログアウトさせるか、連携を取り消している途中かどうか。続けて押されても、重ねて送らない。
   const [running, setRunning] = useState(false);
@@ -129,7 +129,6 @@ function Sessions() {
     }, fail);
   // revokeOthers は、この端末のほかを、まとめてログアウトさせる。使わなくなった端末で、一覧が長くなったときに使う。
   const revokeOthers = () => {
-    setConfirming(false);
     run(async () => {
       const response = await mutate<sessionsRevokeOthersMutation>(
         environment,
@@ -149,6 +148,7 @@ function Sessions() {
 
   return (
     <Stack gap="md">
+      {modal}
       {/* 操作の途中は、ほかのボタンを押せないようにする。 */}
       <Fieldset variant="unstyled" disabled={running} p={0} m={0} miw={0}>
         <Stack gap="md">
@@ -156,38 +156,24 @@ function Sessions() {
             <Stack gap="xs">
               <Group justify="space-between" wrap="wrap">
                 <CardTitle icon={MonitorSmartphone}>{t('settings.account.sessions')}</CardTitle>
-                {others > 0 && !confirming && (
+                {others > 0 && (
                   <Button
                     size="compact-sm"
                     variant="default"
                     color="red"
-                    onClick={() => setConfirming(true)}
+                    onClick={() =>
+                      confirm({
+                        title: t('settings.account.revokeOthersTitle'),
+                        message: t('settings.account.revokeOthersConfirm', { count: others }),
+                        confirmLabel: t('settings.account.revoke'),
+                        onConfirm: revokeOthers,
+                      })
+                    }
                   >
                     {t('settings.account.revokeOthers')}
                   </Button>
                 )}
               </Group>
-              {confirming && others > 0 && (
-                <Alert color="red" role="alert">
-                  <Stack gap="xs">
-                    <Text size="sm">
-                      {t('settings.account.revokeOthersConfirm', { count: others })}
-                    </Text>
-                    <Group gap="xs">
-                      <Button size="compact-sm" color="red" onClick={revokeOthers}>
-                        {t('settings.account.revokeOthers')}
-                      </Button>
-                      <Button
-                        size="compact-sm"
-                        variant="subtle"
-                        onClick={() => setConfirming(false)}
-                      >
-                        {t('settings.password.cancel')}
-                      </Button>
-                    </Group>
-                  </Stack>
-                </Alert>
-              )}
               {data.sessions.map((session) => (
                 <Group
                   key={session.id}

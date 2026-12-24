@@ -5,7 +5,8 @@
     "newRelease": "A new version {{version}} is available",
     "name": "Kotatsu",
     "close": "Close",
-    "version": "Kotatsu {{version}}"
+    "version": "Kotatsu {{version}}",
+    "cancel": "Cancel"
   },
   "colorScheme": {
     "label": "Theme",
@@ -583,7 +584,18 @@
       "miniPlayer": "Keep playing in a mini player when you leave the page",
       "miniPlayerHelp": "When you move to another page while playing, playback continues in a small player at the bottom right. If playback is paused, the player closes",
       "muteOtherTabs": "Mute players in other tabs",
-      "muteOtherTabsHelp": "When players are open in several tabs or windows of this browser, only the player that started playing or was unmuted last plays sound, and the others are muted. Unmute a muted player or start playing it again to make it play sound"
+      "muteOtherTabsHelp": "When players are open in several tabs or windows of this browser, only the player that started playing or was unmuted last plays sound, and the others are muted. Unmute a muted player or start playing it again to make it play sound",
+      "deletePasskeyTitle": "Delete passkey",
+      "deletePasskeyConfirm": "{{name}} will be deleted. You will no longer be able to log in with this passkey.",
+      "deleteTotpConfirm": "Codes from the authenticator app and your recovery codes will stop working.",
+      "revokeApiTokenTitle": "Revoke token",
+      "revokeApiTokenConfirm": "{{name}} will be revoked. Apps that use this token can no longer use Kotatsu.",
+      "revokeOAuthGrantTitle": "Revoke connection",
+      "revokeOAuthGrantConfirm": "The connection with {{name}} will be revoked. {{name}} can no longer use Kotatsu.",
+      "revokeFeedTitle": "Revoke URL",
+      "revokeFeedConfirm": "The URL for {{name}} will be revoked. Apps that use this URL can no longer load it.",
+      "revokeOthersTitle": "Log out other devices",
+      "dataBroadcastStorageConfirm": "Data that data broadcasting programs have saved on this device will be deleted. This cannot be undone."
     },
     "password": {
       "title": "Change password",
@@ -2350,16 +2362,16 @@
         "occurredAt": "Time",
         "message": "Details"
       },
-      "poolMinFreeConfirm": "Setting the threshold to {{free}} puts free space below it, so the next check (every 5 minutes) starts deleting the oldest recordings. Deleted recordings can't be restored. Save it?",
+      "poolMinFreeConfirm": "If the threshold is {{free}}, free space will be below it, and the next check (every 5 minutes) will start deleting the oldest recordings. Deleted recordings cannot be restored.",
       "poolMinFreeConfirmSave": "Save",
-      "poolMinFreeConfirmCancel": "Cancel",
       "channelTypeEnabled": "Use",
       "channelTypeEnabledOf": "Use {{type}}",
       "channelTypesDescription": "Channels of unused channel types are hidden from the guide, live, program search, and external APIs. EPG sync, rule matching, reservations, and recordings continue.",
       "typeSeparator": ", ",
       "tunerName": "Name",
       "tunerTypes": "Channel types",
-      "tunerPhysical": "Physical"
+      "tunerPhysical": "Physical",
+      "poolMinFreeConfirmTitle": "Change the free space threshold"
     },
     "users": {
       "title": "Users",
@@ -2394,7 +2406,8 @@
       "deleteHelp": "Deletes the account and personal data of {{username}}. Recordings, reservations, rules, and audit logs are kept. This cannot be undone.",
       "deleteConfirm": "To confirm, enter the username ({{username}})",
       "deleted": "Deleted {{username}}",
-      "close": "Close"
+      "close": "Close",
+      "deleteTitle": "Delete user"
     },
     "webhooks": {
       "title": "Webhooks",
@@ -2417,11 +2430,11 @@
       "secret": "Signing secret",
       "secretNote": "This secret is shown only now. The receiver uses it to verify signatures.",
       "edit": "Edit",
-      "cancel": "Cancel",
       "delete": "Delete",
       "deleted": "Deleted {{name}}",
-      "confirmDelete": "Delete {{name}}? Deliveries waiting to be retried will also be canceled.",
-      "close": "Close"
+      "confirmDelete": "{{name}} will be deleted. Deliveries waiting to be retried will also be canceled.",
+      "close": "Close",
+      "deleteTitle": "Delete webhook"
     },
     "audit": {
       "title": "Audit log",
@@ -2559,7 +2572,6 @@
       "replace": "Download and replace",
       "cancel": "Cancel download",
       "delete": "Delete",
-      "keep": "Cancel",
       "deleteTitle": "Delete the model",
       "deleteConfirm": {
         "WHISPER": "Deletes the transcription model. Captions cannot be generated until a model is placed again.",
@@ -2779,11 +2791,11 @@
       "servicePlaceholder": "Select a channel",
       "add": "Add",
       "remove": "Remove",
-      "cancel": "Cancel",
-      "confirmRemove": "Remove {{name}} from time shift. The recorded buffer will be deleted.",
+      "confirmRemove": "{{name}} will be removed from time shift. The recorded buffer will be deleted.",
       "whileWatching": "Channels being watched",
       "whileWatchingLabel": "Record only while watching live",
-      "whileWatchingHelp": "Lets viewers seek back through what was received since they started watching, even on channels not selected above. Recording stops when viewing ends, and the buffer is deleted 5 minutes later. While recording, this uses the time shift directory (about 7.5 GB per hour for terrestrial)."
+      "whileWatchingHelp": "Lets viewers seek back through what was received since they started watching, even on channels not selected above. Recording stops when viewing ends, and the buffer is deleted 5 minutes later. While recording, this uses the time shift directory (about 7.5 GB per hour for terrestrial).",
+      "removeTitle": "Remove from time shift"
     },
     "storage": {
       "title": "Storage",
@@ -2823,7 +2835,9 @@
       "backfillWaiting_other": " ({{count}} of them are waiting for their jobs)",
       "backfillRun": "Queue extraction jobs",
       "backfillQueued_one": "Queued the job for {{count}} recording",
-      "backfillQueued_other": "Queued the jobs for {{count}} recordings"
+      "backfillQueued_other": "Queued the jobs for {{count}} recordings",
+      "removeTitle": "Delete the character replacement",
+      "removeConfirm": "The replacement with \"{{text}}\" will be deleted. Characters in the bundled table go back to that replacement."
     },
     "retention": {
       "title": "Retention",
@@ -2852,13 +2866,21 @@
       "schedule": "Interval and generations",
       "scheduleHelp": "The directory to write to is set by backup.dir (KOTATSU_BACKUP_DIR) in the config of nekonote. After writing a backup, files older than the number of generations are removed",
       "intervalHours": "Interval (hours)",
-      "generations": "Generations to keep"
+      "generations": "Generations to keep",
+      "removeTitle": "Remove public key",
+      "removeConfirm": "{{key}} will be removed. Backups will no longer be encrypted to this key.",
+      "removeLastConfirm": "{{key}} will be removed. With no public key left, scheduled backups will stop."
     },
     "integrations": {
       "title": "Integrations",
       "summary": "Set up integration with MCP clients and webhooks that send notifications to services such as Discord or Slack",
       "register": "Register",
-      "issueLink": "Issue on {{name}}"
+      "issueLink": "Issue on {{name}}",
+      "deleteAppTitle": "Delete the registered client",
+      "deleteApp": "Delete",
+      "deleteAppConfirm": "The registered client for {{name}} will be deleted. To use it again, register the client ID and secret again.",
+      "deleteToken": "Delete",
+      "deleteTokenConfirm": "{{name}} will be deleted. To use it again, register it again."
     },
     "issuedStreamUrls": {
       "title": "Issued external player URLs",
@@ -2868,7 +2890,9 @@
       "recording": "Recording",
       "detail": "{{user}} · Issued {{created}} · Expires {{expires}} · Last used {{lastUsed}}",
       "revoke": "Revoke",
-      "revoked": "The URL was revoked"
+      "revoked": "The URL was revoked",
+      "revokeTitle": "Revoke URL",
+      "revokeConfirm": "The URL for {{name}} will be revoked. Any player that has it open will also stop."
     },
     "animeRecords": {
       "title": "Recording to Annict and AniList",
@@ -2931,8 +2955,12 @@
         "problem": {
           "format": "Use up to 63 lowercase letters, digits, - and _, starting with a letter or a digit",
           "taken": "Another library has this name"
-        }
-      }
+        },
+        "removeTitle": "Remove folder",
+        "removeConfirm": "{{name}} will be removed from the library. The files in Google Drive will not be deleted."
+      },
+      "disconnectConfirm": "Google Drive will be disconnected. The selected folders will also be removed and will no longer be available in the library.",
+      "deleteAppConfirm": "The registered client will be deleted. Google Drive will also be disconnected and the selected folders removed."
     },
     "dramaRecords": {
       "title": "Simkl records",
@@ -3003,7 +3031,9 @@
     "delete": "Delete",
     "openRecording": "Open recording",
     "playFrom": "Play from captured scene",
-    "noMatchHint": "Try a different search term."
+    "noMatchHint": "Try a different search term.",
+    "deleteTitle": "Delete capture",
+    "deleteConfirm": "The capture of {{name}} will be deleted. This cannot be undone."
   },
   "oauth": {
     "title": "App authorization",
@@ -3044,7 +3074,9 @@
     "remove": "Delete from device",
     "savedSize": "Saved on this device ({{size}})",
     "notFound": "This recording is not saved on this device.",
-    "offlineLink": "Open recordings saved on this device"
+    "offlineLink": "Open recordings saved on this device",
+    "removeAction": "Remove",
+    "removeConfirm": "The recording saved on this device will be deleted. The recording on the server will not be deleted."
   },
   "anime": {
     "episode": "Episode {{number}}",
@@ -3193,7 +3225,8 @@
     },
     "notifyTitle": "Wishlist broadcast reminders",
     "notifyWishlist": "Remind me of broadcasts of works on my wishlist",
-    "notifyWishlistHelp": "Adds watch reminders to the earliest first-run broadcast of each episode you have not watched yet. Reruns are skipped. Reminders are removed when a work leaves your wishlist."
+    "notifyWishlistHelp": "Adds watch reminders to the earliest first-run broadcast of each episode you have not watched yet. Reruns are skipped. Reminders are removed when a work leaves your wishlist.",
+    "disconnectConfirm": "{{name}} will be disconnected. Anime you watch will no longer be recorded, and the works imported from {{name}} will be removed."
   },
   "drama": {
     "tmdb": "TMDB",
@@ -3485,7 +3518,8 @@
     "recordOnDevice": "Record dramas watched on this device",
     "recordOnDeviceHelp": "When off, drama episodes watched live or from recordings on this device are not recorded. Anime has its own switch in the anime records section. This setting is kept per device and is not synced to other devices.",
     "threshold": "Share to count as watched",
-    "thresholdHelp": "An episode is marked as watched once the time you actually played reaches this share of the program length. This is separate from the share for anime"
+    "thresholdHelp": "An episode is marked as watched once the time you actually played reaches this share of the program length. This is separate from the share for anime",
+    "disconnectConfirm": "{{name}} will be disconnected. Dramas you watch will no longer be recorded, and the statuses imported from {{name}} will be removed. The dramas you are watching are kept."
   },
   "moreActions": "Actions for {{name}}",
   "showDescription": "About {{name}}"

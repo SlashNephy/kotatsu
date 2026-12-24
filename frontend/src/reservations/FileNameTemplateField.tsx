@@ -51,6 +51,9 @@ type Props = {
   onCommit?: (value: string) => void;
   // error は、欄の下に出す、保存できない理由。
   error?: string;
+  // onInvalidChange は、入力したテンプレートが誤りと分かっているかどうかを伝える。保存のボタンを押せなくするのに使う。
+  // 確認している途中と、確認できなかったときは、誤りとしない。
+  onInvalidChange?: (invalid: boolean) => void;
 };
 
 // FileNameTemplateField は、ファイル名のテンプレートの入力欄 (設計書 4.7)。入力が止まったら、番組を当てはめたファイル名を
@@ -65,6 +68,7 @@ export function FileNameTemplateField({
   disabled = false,
   onCommit,
   error,
+  onInvalidChange,
 }: Props) {
   const { t } = useTranslation();
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -81,6 +85,19 @@ export function FileNameTemplateField({
     value !== '' && preview.result?.kind === 'invalid'
       ? t('fileNameTemplate.invalid', { error: preview.result.error })
       : undefined;
+  const invalid = templateError !== undefined;
+  useEffect(() => {
+    onInvalidChange?.(invalid);
+
+    // 欄がなくなったら、直せない誤りで保存を止めたままにしない。
+    return () => onInvalidChange?.(false);
+  }, [invalid, onInvalidChange]);
+  // commit は、入力を確定する。誤りと分かっているテンプレートは、保存しても拒否されるので、確定しない。
+  const commit = (next: string) => {
+    if (!invalid) {
+      onCommit?.(next);
+    }
+  };
 
   // insert は、カーソルの位置に snippet を差し込む。
   const insert = (snippet: string) => {
@@ -104,16 +121,17 @@ export function FileNameTemplateField({
         ff="monospace"
         value={value}
         onChange={(event) => onChange(event.currentTarget.value)}
-        onBlur={(event) => onCommit?.(event.currentTarget.value)}
+        onBlur={(event) => commit(event.currentTarget.value)}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-            onCommit?.(event.currentTarget.value);
+            commit(event.currentTarget.value);
           }
         }}
         error={error ?? templateError}
         disabled={disabled}
       />
-      <Group gap="xs" align="center" wrap="nowrap">
+      {/* 例を求める間に下の欄がずれないよう、例の 1 行分の高さを空けておく。 */}
+      <Group gap="xs" align="center" wrap="nowrap" mih={disabled ? undefined : 20}>
         {/* 変えられない利用者 (視聴者ロールのユーザー) は、プレビューを使えないので出さない。 */}
         {!disabled && (
           <Preview

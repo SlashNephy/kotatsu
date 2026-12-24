@@ -15,6 +15,7 @@ import {
   MoreMenu,
 } from '../../futon';
 import { progressRatio } from '../../offline/offline';
+import { useConfirmRemove } from '../../offline/useConfirmRemove';
 import { cancelSave, removeOfflineRecording, useOfflineRecordings } from '../../offline/store';
 
 export const Route = createFileRoute('/offline/')({
@@ -39,9 +40,11 @@ function OfflinePage() {
   const { saved, states, persisted } = useOfflineRecordings();
   const estimate = useStorageEstimate(saved);
   const saving = [...states];
+  const { confirmRemove, modal } = useConfirmRemove();
 
   return (
     <Stack>
+      {modal}
       <Title order={2}>{t('offline.title')}</Title>
       <Text size="sm" c="dimmed">
         {t('offline.description')}
@@ -113,7 +116,7 @@ function OfflinePage() {
                     <Menu.Item
                       color="red"
                       leftSection={<Trash2 size={16} aria-hidden />}
-                      onClick={() => void removeOfflineRecording(meta.id)}
+                      onClick={() => confirmRemove(() => void removeOfflineRecording(meta.id))}
                     >
                       {t('offline.remove')}
                     </Menu.Item>

@@ -14,7 +14,7 @@ import {
   useComputedColorScheme,
 } from '@mantine/core';
 import { Trash2, FileText, ListPlus, Replace } from 'lucide-react';
-import { DataTable, zonedFormat, CardTitle } from '../../futon';
+import { DataTable, zonedFormat, CardTitle, useConfirm } from '../../futon';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { startTransition, useState, useTransition } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -188,6 +188,8 @@ function DRCSReplacements() {
   const textError = (value: string) =>
     validDRCSText(value) ? null : t('admin.captions.textInvalid', { max: maxDRCSText });
 
+  const { confirm, modal } = useConfirm();
+
   // saveChange は、外字 1 つの置き換えを保存する。text が null なら、消す。
   const saveChange = (change: { md5: string; text: string | null }) =>
     save(async () => {
@@ -219,6 +221,7 @@ function DRCSReplacements() {
 
   return (
     <Stack gap="md">
+      {modal}
       <Card withBorder>
         <Stack gap="xs">
           <CardTitle icon={Replace}>{t('admin.captions.drcs')}</CardTitle>
@@ -260,7 +263,14 @@ function DRCSReplacements() {
                         variant="subtle"
                         color="red"
                         aria-label={t('admin.captions.remove')}
-                        onClick={() => void saveChange({ md5: row.md5, text: null })}
+                        onClick={() =>
+                          confirm({
+                            title: t('admin.captions.removeTitle'),
+                            message: t('admin.captions.removeConfirm', { text: row.text }),
+                            confirmLabel: t('admin.captions.remove'),
+                            onConfirm: () => void saveChange({ md5: row.md5, text: null }),
+                          })
+                        }
                       >
                         <Trash2 size={18} aria-hidden />
                       </ActionIcon>

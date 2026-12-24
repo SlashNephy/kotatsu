@@ -50,11 +50,9 @@ async function markAllRead(
   } while (unread.length > 0);
 }
 
-// LineupChanges は、衛星の局のラインナップがチューナーサーバーと食い違ったという通知 (チャンネルの変更、#1519) を、新しい順に並べる。
-// 開いたら、まだ読んでいない通知を、一覧に並ばない古いものも含めて既読にし、画面の上のお知らせを消す。通知がなければ、何も出さない。
-export function LineupChanges() {
-  const { t } = useTranslation();
-  const data = useLazyLoadQuery<LineupChangesQuery>(
+// useLineupChanges は、チャンネルの変更の通知を、新しい順に 10 件読む。
+function useLineupChanges() {
+  return useLazyLoadQuery<LineupChangesQuery>(
     graphql`
       query LineupChangesQuery {
         notifications(first: 10, kinds: [LINEUP_CHANGED]) {
@@ -72,6 +70,20 @@ export function LineupChanges() {
     {},
     { fetchPolicy: 'store-and-network' },
   );
+}
+
+// FirstLineupChanges は、画面のデータと同時に、通知を読み始める。何も描かず、LineupChanges が同じ読み込みを使って出す。
+export function FirstLineupChanges() {
+  useLineupChanges();
+
+  return null;
+}
+
+// LineupChanges は、衛星の局のラインナップがチューナーサーバーと食い違ったという通知 (チャンネルの変更、#1519) を、新しい順に並べる。
+// 開いたら、まだ読んでいない通知を、一覧に並ばない古いものも含めて既読にし、画面の上のお知らせを消す。通知がなければ、何も出さない。
+export function LineupChanges() {
+  const { t } = useTranslation();
+  const data = useLineupChanges();
   const [markRead] = useMutation<LineupChangesMarkReadMutation>(graphql`
     mutation LineupChangesMarkReadMutation($ids: [ID!]!) {
       markNotificationsRead(ids: $ids)

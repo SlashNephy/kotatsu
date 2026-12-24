@@ -3,6 +3,7 @@ import { userEvent } from 'storybook/test';
 
 import { asViewer, merge, minutesAgo } from '../conditions';
 import { failingWith, holdAll, PageStory } from '../PageStory';
+import { confirmDialog } from '../menu';
 
 // バックアップ (/admin/backup) の画面 (#2056)。最後の結果 (まだない、バックアップした、失敗した)、公開鍵の有無と入力、
 // 今すぐバックアップするよう頼んだとき、保存の途中と失敗を並べる。
@@ -99,6 +100,7 @@ export const SavingKeys: Story = {
     const [remove] = await canvas.findAllByRole('button', { name: '削除' });
     if (remove !== undefined) {
       await userEvent.click(remove);
+      await confirmDialog('削除');
     }
   },
 };
@@ -110,6 +112,7 @@ export const SaveFailed: Story = {
     const [remove] = await canvas.findAllByRole('button', { name: '削除' });
     if (remove !== undefined) {
       await userEvent.click(remove);
+      await confirmDialog('削除');
     }
   },
 };

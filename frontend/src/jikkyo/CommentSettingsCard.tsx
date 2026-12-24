@@ -13,7 +13,7 @@ import {
   TextInput,
 } from '@mantine/core';
 import { X, MessageSquareText } from 'lucide-react';
-import { CardTitle } from '../futon';
+import { CardTitle, SubTitle } from '../futon';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -187,9 +187,7 @@ export function CommentSettingsCard() {
         />
 
         <Stack gap={4}>
-          <Text size="sm" fw={500}>
-            {t('settings.comments.mutedKeywords')}
-          </Text>
+          <SubTitle>{t('settings.comments.mutedKeywords')}</SubTitle>
           <Group gap="xs" align="flex-start" wrap="nowrap">
             <TextInput
               aria-label={t('settings.comments.keyword')}
@@ -256,9 +254,7 @@ export function CommentSettingsCard() {
         </Stack>
 
         <Stack gap={4}>
-          <Text size="sm" fw={500}>
-            {t('settings.comments.mutedCommands')}
-          </Text>
+          <SubTitle>{t('settings.comments.mutedCommands')}</SubTitle>
           <Text size="xs" c="dimmed">
             {t('settings.comments.mutedCommandsHelp')}
           </Text>
@@ -288,9 +284,7 @@ export function CommentSettingsCard() {
         </Stack>
 
         <Stack gap={4}>
-          <Text size="sm" fw={500}>
-            {t('settings.comments.mutedUsers')}
-          </Text>
+          <SubTitle>{t('settings.comments.mutedUsers')}</SubTitle>
           <Text size="xs" c="dimmed">
             {t('settings.comments.mutedUsersHelp')}
           </Text>

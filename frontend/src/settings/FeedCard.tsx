@@ -2,7 +2,7 @@ import { Alert, Button, Card, Code, CopyButton, Group, Stack, Text } from '@mant
 import { Check, Copy, Plus, RefreshCw, Ban, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import { zonedFormat, CardTitle } from '../futon';
+import { zonedFormat, CardTitle, useConfirm } from '../futon';
 
 const dateTimeFormat = zonedFormat({
   year: 'numeric',
@@ -60,12 +60,14 @@ export function FeedCard({
   onRevoke,
 }: Props) {
   const { t } = useTranslation();
+  const { confirm, modal } = useConfirm();
 
   return (
     <Card withBorder>
+      {modal}
       <Stack gap="xs">
         <CardTitle icon={icon}>{title}</CardTitle>
-        <Text size="xs" c="dimmed">
+        <Text size="sm" c="dimmed">
           {description}
         </Text>
         {issued !== null && (
@@ -144,7 +146,14 @@ export function FeedCard({
               size="compact-sm"
               variant="default"
               color="red"
-              onClick={onRevoke}
+              onClick={() =>
+                confirm({
+                  title: t('settings.account.revokeFeedTitle'),
+                  message: t('settings.account.revokeFeedConfirm', { name: title }),
+                  confirmLabel: t('settings.account.revokeFeed'),
+                  onConfirm: onRevoke,
+                })
+              }
             >
               {t('settings.account.revokeFeed')}
             </Button>

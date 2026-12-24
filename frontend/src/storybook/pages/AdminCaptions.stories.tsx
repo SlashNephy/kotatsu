@@ -4,6 +4,7 @@ import { userEvent } from 'storybook/test';
 import type { DemoRoot } from '../../demo';
 import { asViewer, call, merge, minutesAgo } from '../conditions';
 import { failing, failingWith, holdAll, PageStory } from '../PageStory';
+import { confirmDialog } from '../menu';
 
 // 字幕の外字 (/admin/captions) の画面 (#2056)。置き換えのテーブルの有無、入力の誤り、足している途中、保存の失敗を並べる。
 // 字幕の自動生成のモデル (CaptionModels) は /admin/recording の画面にあるので、そちらの Story で見る。
@@ -88,6 +89,7 @@ export const SaveFailed: Story = {
     const [remove] = await canvas.findAllByRole('button', { name: '削除' });
     if (remove !== undefined) {
       await userEvent.click(remove);
+      await confirmDialog('削除');
     }
   },
 };

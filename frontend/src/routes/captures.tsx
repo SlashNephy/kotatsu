@@ -31,6 +31,7 @@ import {
   zonedFormat,
   LoadMore,
   MoreMenu,
+  useConfirm,
 } from '../futon';
 import { playFromStart } from '../captures/playFrom';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
@@ -285,9 +286,20 @@ function CaptureCard({ capture, onDeleted }: { capture: Capture; onDeleted: () =
       },
       onError: () => setMessage(t('captures.deleteError')),
     });
+  const { confirm, modal } = useConfirm();
+  const requestDelete = () =>
+    confirm({
+      title: t('captures.deleteTitle'),
+      message: t('captures.deleteConfirm', {
+        name: toHalfWidth(capture.programName ?? capture.serviceName),
+      }),
+      confirmLabel: t('captures.delete'),
+      onConfirm: del,
+    });
 
   return (
     <Card withBorder padding="sm">
+      {modal}
       <Card.Section>
         <Image
           src={capture.imageUrl}
@@ -307,7 +319,11 @@ function CaptureCard({ capture, onDeleted }: { capture: Capture; onDeleted: () =
             </Text>
           </Stack>
           <MoreMenu name={capture.programName ?? capture.serviceName} loading={deleting}>
-            <Menu.Item color="red" leftSection={<Trash2 size={16} aria-hidden />} onClick={del}>
+            <Menu.Item
+              color="red"
+              leftSection={<Trash2 size={16} aria-hidden />}
+              onClick={requestDelete}
+            >
               {t('captures.delete')}
             </Menu.Item>
           </MoreMenu>

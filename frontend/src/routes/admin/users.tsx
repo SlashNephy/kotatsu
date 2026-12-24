@@ -36,13 +36,14 @@ import {
   usePasswordStrength,
   zonedFormat,
   CardTitle,
+  ConfirmModal,
 } from '../../futon';
 import { AutoSaveSelect, AutoSaveTextInput } from '../../settings/AutoSaveFields';
 import { notifySaved, useSaveNotice } from '../../settings/saveNotice';
 import { useAutoSave } from '../../settings/useAutoSave';
 import { mutate } from '../../settings/mutate';
 import { reauthMethods, useReauthGate } from '../../settings/useReauthGate';
-import { SudoGate } from '../../settings/SudoGate';
+import { SudoCheck, SudoGate } from '../../settings/SudoGate';
 import type { Role, usersCreateMutation } from './__generated__/usersCreateMutation.graphql';
 import type { usersDeleteMutation } from './__generated__/usersDeleteMutation.graphql';
 import type { usersDisableMutation } from './__generated__/usersDisableMutation.graphql';
@@ -77,9 +78,11 @@ function UsersPage() {
   const { t } = useTranslation();
 
   return (
-    <AdminPage title={t('admin.users.title')}>
-      <Users />
-    </AdminPage>
+    <SudoCheck>
+      <AdminPage title={t('admin.users.title')}>
+        <Users />
+      </AdminPage>
+    </SudoCheck>
   );
 }
 
@@ -198,7 +201,7 @@ function Users() {
                     succeed(t('admin.saved'));
                   }, fail)
                 }
-                onDelete={(onDone) =>
+                onDelete={() =>
                   gate.run(async () => {
                     await mutate<usersDeleteMutation>(
                       environment,
@@ -209,7 +212,6 @@ function Users() {
                       `,
                       { id: user.id },
                     );
-                    onDone();
                     succeed(t('admin.users.deleted', { username: user.username }));
                   }, fail)
                 }
@@ -290,21 +292,27 @@ function UserRow({
   self: boolean;
   onUpdate: (input: UpdateUserInput) => Promise<boolean>;
   onToggle: () => void;
-  onDelete: (onDone: () => void) => void;
+  onDelete: () => void;
   onResetPassword: (password: string, onDone: () => void) => void;
 }) {
   const { t } = useTranslation();
   const roleOptions = useRoleOptions();
-  const [mode, setMode] = useState<'view' | 'edit' | 'password' | 'delete'>('view');
+  const [mode, setMode] = useState<'view' | 'edit' | 'password'>('view');
   const [password, setPassword] = useState('');
   const strength = usePasswordStrength(password, [user.username, user.displayName]);
+  // confirmation は、削除の確認のために入れたユーザー名。
   const [confirmation, setConfirmation] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const closeDelete = () => {
+    setDeleting(false);
+    setConfirmation('');
+  };
   // ボタンの並びと入力のフォームを入れ替えると、押したボタンが消え、フォーカスが body に落ちる (#2549)。
   // 開いたら最初の入力へ、閉じたら開いたボタン (メニューから開いたときはメニューのボタン) へ、フォーカスを移す。
   const row = useRef<HTMLDivElement | null>(null);
-  const openedBy = useRef<'edit' | 'password' | 'delete' | null>(null);
+  const openedBy = useRef<'edit' | 'password' | null>(null);
   const moved = useRef(false);
-  const open = (next: 'edit' | 'password' | 'delete') => {
+  const open = (next: 'edit' | 'password') => {
     openedBy.current = next;
     moved.current = true;
     setMode(next);
@@ -325,7 +333,6 @@ function UserRow({
   // close は、入力を破棄して、行を閉じる。やめたときと、保存したときに使う。
   const close = () => {
     setPassword('');
-    setConfirmation('');
     moved.current = true;
     setMode('view');
   };
@@ -417,7 +424,7 @@ function UserRow({
                   <Menu.Item
                     color="red"
                     leftSection={<Trash2 size={16} aria-hidden />}
-                    onClick={() => open('delete')}
+                    onClick={() => setDeleting(true)}
                   >
                     {t('admin.users.delete')}
                   </Menu.Item>
@@ -454,32 +461,26 @@ function UserRow({
           </Button>
         </Group>
       )}
-      {mode === 'delete' && (
-        <Stack gap={4}>
-          <Text size="sm">{t('admin.users.deleteHelp', { username: user.username })}</Text>
-          <Group gap="xs" align="flex-end">
-            <TextInput
-              size="xs"
-              style={{ flex: '1 1 240px' }}
-              label={t('admin.users.deleteConfirm', { username: user.username })}
-              autoComplete="off"
-              value={confirmation}
-              onChange={(event) => setConfirmation(event.currentTarget.value)}
-            />
-            <Button
-              size="compact-sm"
-              color="red"
-              disabled={confirmation !== user.username}
-              onClick={() => onDelete(close)}
-            >
-              {t('admin.users.delete')}
-            </Button>
-            <Button size="compact-sm" variant="subtle" onClick={close}>
-              {t('admin.users.cancel')}
-            </Button>
-          </Group>
-        </Stack>
-      )}
+      <ConfirmModal
+        opened={deleting}
+        title={t('admin.users.deleteTitle')}
+        message={t('admin.users.deleteHelp', { username: user.username })}
+        confirmLabel={t('admin.users.delete')}
+        disabled={confirmation !== user.username}
+        onConfirm={() => {
+          closeDelete();
+          onDelete();
+        }}
+        onClose={closeDelete}
+      >
+        <TextInput
+          data-autofocus
+          label={t('admin.users.deleteConfirm', { username: user.username })}
+          autoComplete="off"
+          value={confirmation}
+          onChange={(event) => setConfirmation(event.currentTarget.value)}
+        />
+      </ConfirmModal>
       {mode === 'password' && (
         <Stack gap={4}>
           <Group gap="xs" align="flex-end">

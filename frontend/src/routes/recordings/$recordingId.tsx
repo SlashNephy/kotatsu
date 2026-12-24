@@ -1588,49 +1588,57 @@ function SaveButtons({ downloadHref, saveSource, videoFormat }: SaveButtonsProps
     </Menu.Item>
   );
   if (offline.stored && downloadHref === null) {
-    return <MoreMenu name={t('recordings.savedOffline')}>{removeSaved}</MoreMenu>;
+    return (
+      <>
+        <MoreMenu name={t('recordings.savedOffline')}>{removeSaved}</MoreMenu>
+        {offline.removeModal}
+      </>
+    );
   }
 
   return (
-    <Button.Group flex={narrow ? undefined : 1}>
-      {offline.stored ? (
-        downloadButton
-      ) : (
-        <Button
-          variant="default"
-          flex={narrow ? undefined : 1}
-          px={narrow ? 10 : undefined}
-          leftSection={narrow ? undefined : <HardDriveDownload size={16} aria-hidden />}
-          disabled={offline.disabled}
-          onClick={offline.save}
-          aria-label={narrow ? t('offline.save') : undefined}
-        >
-          {narrow ? <HardDriveDownload size={16} aria-hidden /> : t('offline.save')}
-        </Button>
-      )}
-      {downloadHref !== null && (
-        <Menu position="bottom-end" withinPortal>
-          <Menu.Target>
-            <Button variant="default" px={8} aria-label={t('recordings.saveOptions')}>
-              <ChevronDown size={16} aria-hidden />
-            </Button>
-          </Menu.Target>
-          <Menu.Dropdown>
-            {offline.stored ? (
-              removeSaved
-            ) : (
-              <Menu.Item
-                leftSection={<Download size={16} aria-hidden />}
-                component="a"
-                href={downloadHref}
-                download
-              >
-                {t('recordings.download')}
-              </Menu.Item>
-            )}
-          </Menu.Dropdown>
-        </Menu>
-      )}
-    </Button.Group>
+    <>
+      {offline.removeModal}
+      <Button.Group flex={narrow ? undefined : 1}>
+        {offline.stored ? (
+          downloadButton
+        ) : (
+          <Button
+            variant="default"
+            flex={narrow ? undefined : 1}
+            px={narrow ? 10 : undefined}
+            leftSection={narrow ? undefined : <HardDriveDownload size={16} aria-hidden />}
+            disabled={offline.disabled}
+            onClick={offline.save}
+            aria-label={narrow ? t('offline.save') : undefined}
+          >
+            {narrow ? <HardDriveDownload size={16} aria-hidden /> : t('offline.save')}
+          </Button>
+        )}
+        {downloadHref !== null && (
+          <Menu position="bottom-end" withinPortal>
+            <Menu.Target>
+              <Button variant="default" px={8} aria-label={t('recordings.saveOptions')}>
+                <ChevronDown size={16} aria-hidden />
+              </Button>
+            </Menu.Target>
+            <Menu.Dropdown>
+              {offline.stored ? (
+                removeSaved
+              ) : (
+                <Menu.Item
+                  leftSection={<Download size={16} aria-hidden />}
+                  component="a"
+                  href={downloadHref}
+                  download
+                >
+                  {t('recordings.download')}
+                </Menu.Item>
+              )}
+            </Menu.Dropdown>
+          </Menu>
+        )}
+      </Button.Group>
+    </>
   );
 }

@@ -1,10 +1,11 @@
 import { MantineProvider } from '@mantine/core';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { Suspense, use, type ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import '../i18n';
 import { authApi } from '../auth/api';
-import { SudoGate } from './SudoGate';
+import { SudoCheck, SudoGate } from './SudoGate';
 
 const methods = {
   totp: true,
@@ -21,15 +22,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function renderGate() {
-  render(
-    <MantineProvider>
-      <SudoGate methods={methods} returnTo="/settings/security">
-        <p>重要な操作</p>
-      </SudoGate>
-    </MantineProvider>,
+// renderInAct は、use で待つ部品を描く。await した act の中で描かないと、待った後の描き直しが進まない。
+const renderInAct = (node: ReactNode) =>
+  act(async () => void render(<MantineProvider>{node}</MantineProvider>));
+
+const renderGate = () =>
+  renderInAct(
+    <SudoGate methods={methods} returnTo="/settings/security">
+      <p>重要な操作</p>
+    </SudoGate>,
   );
-}
 
 describe('SudoGate (#981)', () => {
   test('直近に認証していれば、そのまま中身を出す', async () => {
@@ -38,7 +40,7 @@ describe('SudoGate (#981)', () => {
       recent: true,
     });
 
-    renderGate();
+    await renderGate();
 
     expect(await screen.findByText('重要な操作')).toBeTruthy();
     expect(screen.queryByText(sudoDescription)).toBeNull();
@@ -50,16 +52,52 @@ describe('SudoGate (#981)', () => {
       recent: false,
     });
 
-    renderGate();
+    await renderGate();
 
     expect(await screen.findByText(sudoDescription)).toBeTruthy();
     expect(screen.queryByText('重要な操作')).toBeNull();
   });
 
+  test('SudoCheck の中では、画面のデータを読む間に問い合わせ、1 つの読み込みで両方を待つ', async () => {
+    let answer: (status: { authenticatedAt: string; recent: boolean }) => void = () => undefined;
+    const status = vi
+      .spyOn(authApi, 'reauthenticationStatus')
+      .mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    let load: (text: string) => void = () => undefined;
+    const data = new Promise<string>((resolve) => (load = resolve));
+    function Page() {
+      const text = use(data);
+
+      return (
+        <SudoGate methods={methods} returnTo="/settings/security">
+          <p>{text}</p>
+        </SudoGate>
+      );
+    }
+    await renderInAct(
+      <SudoCheck>
+        <Suspense fallback={<p>読み込み中</p>}>
+          <Page />
+        </Suspense>
+      </SudoCheck>,
+    );
+    const loading = screen.getByText('読み込み中');
+    expect(status).toHaveBeenCalled();
+
+    await act(async () => load('重要な操作'));
+    // 読み込みの表示を作り直さず、同じものを出し続ける。
+    expect(screen.getByText('読み込み中')).toBe(loading);
+    expect(screen.queryByRole('status')).toBeNull();
+
+    await act(async () => answer({ authenticatedAt: '2026-10-23T03:00:00Z', recent: true }));
+    expect(await screen.findByText('重要な操作')).toBeTruthy();
+    expect(screen.queryByText('読み込み中')).toBeNull();
+  });
+
   test('確かめられなければ、中身を出す (必要なら、操作のときに再認証を求められる)', async () => {
     vi.spyOn(authApi, 'reauthenticationStatus').mockRejectedValue(new Error('offline'));
 
-    renderGate();
+    await renderGate();
 
     expect(await screen.findByText('重要な操作')).toBeTruthy();
   });
@@ -72,15 +110,13 @@ describe('SudoGate (#981)', () => {
     const reauthenticate = vi
       .spyOn(authApi, 'reauthenticate')
       .mockResolvedValue({ authenticatedAt: '2026-10-23T04:00:00Z' });
-    render(
-      <MantineProvider>
-        <SudoGate
-          methods={{ ...methods, totp: false, recoveryCode: true }}
-          returnTo="/settings/security"
-        >
-          <p>重要な操作</p>
-        </SudoGate>
-      </MantineProvider>,
+    await renderInAct(
+      <SudoGate
+        methods={{ ...methods, totp: false, recoveryCode: true }}
+        returnTo="/settings/security"
+      >
+        <p>重要な操作</p>
+      </SudoGate>,
     );
 
     fireEvent.change(await screen.findByLabelText(/いまのパスワード/), {

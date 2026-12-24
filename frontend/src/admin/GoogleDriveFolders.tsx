@@ -1,4 +1,4 @@
-import { MoreMenu } from '../futon';
+import { MoreMenu, useConfirm, SubTitle } from '../futon';
 import {
   Anchor,
   Breadcrumbs,
@@ -51,14 +51,14 @@ export function GoogleDriveFolders({
   onRemove: (id: string) => void;
 }) {
   const { t } = useTranslation();
+  const { confirm, modal } = useConfirm();
   const [choosing, setChoosing] = useState(false);
   const label = (folder: Choice) => (folder.id === myDriveId ? t('library.myDrive') : folder.name);
 
   return (
     <Stack gap="xs">
-      <Text size="sm" fw={700}>
-        {t('admin.googleDrive.folders.title')}
-      </Text>
+      {modal}
+      <SubTitle>{t('admin.googleDrive.folders.title')}</SubTitle>
       <Text size="xs" c="dimmed">
         {t('admin.googleDrive.folders.help')}
       </Text>
@@ -77,7 +77,16 @@ export function GoogleDriveFolders({
                 .filter((other) => other.id !== folder.id)
                 .map((other) => other.libraryName)}
               onRename={(name, onDone) => onRename(folder.id, name, onDone)}
-              onRemove={() => onRemove(folder.id)}
+              onRemove={() =>
+                confirm({
+                  title: t('admin.googleDrive.folders.removeTitle'),
+                  message: t('admin.googleDrive.folders.removeConfirm', {
+                    name: folder.libraryName,
+                  }),
+                  confirmLabel: t('admin.googleDrive.folders.remove'),
+                  onConfirm: () => onRemove(folder.id),
+                })
+              }
             />
           ))}
         </Stack>

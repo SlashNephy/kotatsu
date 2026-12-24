@@ -4,7 +4,7 @@ import { userEvent } from 'storybook/test';
 import { paginate } from '../../demo/data';
 import { GraphQLRequestError } from '../../relay/requestError';
 import { failing, holdAll, PageStory } from '../PageStory';
-import { chooseInMenu } from '../menu';
+import { chooseInMenu, confirmDialog } from '../menu';
 
 // キャプチャの一覧 (/captures) の画面 (#2056)。録画で撮ったもの、ライブで撮ったもの、番組名のないもの、続きの読み込み、
 // 探して当たらないとき、サーバーに残せない設定のとき、操作に失敗したときの表示を並べる。
@@ -132,5 +132,6 @@ export const DeleteFailed: Story = {
   args: { overrides: { captures: listed(captures), deleteCapture: failing() } },
   play: async ({ canvas }) => {
     await chooseInMenu(canvas, /の操作$/, '削除');
+    await confirmDialog('削除');
   },
 };

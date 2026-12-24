@@ -2,12 +2,14 @@ import { Button, Group, Input, Text } from '@mantine/core';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useConfirm } from '../futon';
 import { clearDataBroadcastStorage } from './dataBroadcastStorage';
 import { browserStorage } from './volume';
 
 // DataBroadcastStorageReset は、データ放送の文書がこの端末に保存したデータを消すボタン (#502)。郵便番号は残す。
 export function DataBroadcastStorageReset() {
   const { t } = useTranslation();
+  const { confirm, modal } = useConfirm();
   const [cleared, setCleared] = useState<number | null>(null);
 
   return (
@@ -21,11 +23,19 @@ export function DataBroadcastStorageReset() {
       }
       description={t('settings.account.dataBroadcastStorageHelp')}
     >
+      {modal}
       <Group gap="sm" mt={6}>
         <Button
           variant="default"
           size="xs"
-          onClick={() => setCleared(clearDataBroadcastStorage(browserStorage()))}
+          onClick={() =>
+            confirm({
+              title: t('settings.account.dataBroadcastStorageClear'),
+              message: t('settings.account.dataBroadcastStorageConfirm'),
+              confirmLabel: t('settings.account.delete'),
+              onConfirm: () => setCleared(clearDataBroadcastStorage(browserStorage())),
+            })
+          }
         >
           {t('settings.account.dataBroadcastStorageClear')}
         </Button>

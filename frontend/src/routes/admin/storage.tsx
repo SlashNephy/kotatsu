@@ -1,7 +1,5 @@
 import {
-  Alert,
   Box,
-  Button,
   Group,
   Progress,
   Stack,
@@ -22,7 +20,7 @@ import { RefreshButton, useRefresh } from '../../admin/RefreshButton';
 import { Section } from '../../admin/Section';
 import { AutoSaveNumberInput } from '../../settings/AutoSaveFields';
 import { useAutoSave } from '../../settings/useAutoSave';
-import { formatBytes } from '../../futon';
+import { formatBytes, useConfirm } from '../../futon';
 import classes from './storage.module.css';
 import { mutate } from '../../settings/mutate';
 import { MissingRecordings } from '../../admin/MissingRecordings';
@@ -227,8 +225,7 @@ function PoolEditor({
   onSave: (input: StoragePoolInput) => Promise<boolean>;
 }) {
   const { t } = useTranslation();
-  // confirming は、確認してから保存する閾値 (バイト)。
-  const [confirming, setConfirming] = useState<number | null>(null);
+  const { confirm, modal } = useConfirm();
   // resetKey を変えると、閾値の欄を作り直し、保存してある値に戻す。確認してやめたときに使う。
   const [resetKey, setResetKey] = useState(0);
   const saveMinFree = (gb: number) => {
@@ -239,17 +236,23 @@ function PoolEditor({
       minFreeBytes > pool.minFreeBytes &&
       minFreeBytes > pool.freeBytes
     ) {
-      setConfirming(minFreeBytes);
+      confirm({
+        title: t('admin.system.poolMinFreeConfirmTitle'),
+        message: t('admin.system.poolMinFreeConfirm', { free: formatBytes(minFreeBytes) }),
+        confirmLabel: t('admin.system.poolMinFreeConfirmSave'),
+        onConfirm: () => void onSave({ minFreeBytes }),
+        onCancel: () => setResetKey((key) => key + 1),
+      });
 
       return Promise.resolve(false);
     }
-    setConfirming(null);
 
     return onSave({ minFreeBytes });
   };
 
   return (
     <Stack gap={4} data-pool={pool.id}>
+      {modal}
       <Group gap="xs">
         <Text fw={700}>{pool.id}</Text>
         <Text size="xs" c="dimmed">
@@ -289,37 +292,6 @@ function PoolEditor({
           onSave={saveMinFree}
         />
       </SimpleGrid>
-      {confirming !== null && (
-        <Alert color="red" role="alert">
-          <Stack gap="xs">
-            <Text size="sm">
-              {t('admin.system.poolMinFreeConfirm', { free: formatBytes(confirming) })}
-            </Text>
-            <Group gap="xs">
-              <Button
-                size="compact-sm"
-                color="red"
-                onClick={() => {
-                  setConfirming(null);
-                  void onSave({ minFreeBytes: confirming });
-                }}
-              >
-                {t('admin.system.poolMinFreeConfirmSave')}
-              </Button>
-              <Button
-                size="compact-sm"
-                variant="subtle"
-                onClick={() => {
-                  setConfirming(null);
-                  setResetKey((key) => key + 1);
-                }}
-              >
-                {t('admin.system.poolMinFreeConfirmCancel')}
-              </Button>
-            </Group>
-          </Stack>
-        </Alert>
-      )}
     </Stack>
   );
 }

@@ -36,10 +36,11 @@ import {
   MoreMenu,
   clearActionNotice,
   notifyActionFailed,
+  useConfirm,
 } from '../../futon';
 import { mutate } from '../../settings/mutate';
 import { reauthMethods, useReauthGate } from '../../settings/useReauthGate';
-import { SudoGate } from '../../settings/SudoGate';
+import { SudoCheck, SudoGate } from '../../settings/SudoGate';
 import { DeleteAccount } from '../../settings/DeleteAccount';
 import type { securityBeginTotpMutation } from './__generated__/securityBeginTotpMutation.graphql';
 import type { securityConfirmTotpMutation } from './__generated__/securityConfirmTotpMutation.graphql';
@@ -97,9 +98,11 @@ function SecurityPage() {
       />
       <Title order={2}>{t('settings.pages.security.title')}</Title>
       <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
-        <Suspense fallback={<PageLoader />}>
-          <Security />
-        </Suspense>
+        <SudoCheck>
+          <Suspense fallback={<PageLoader />}>
+            <Security />
+          </Suspense>
+        </SudoCheck>
       </ErrorBoundary>
     </Stack>
   );
@@ -359,6 +362,7 @@ function TwoFactor({
       setCodes(null);
       onChanged();
     }, fail);
+  const { confirm: ask, modal } = useConfirm();
   const regenerate = () =>
     run(async () => {
       const response = await mutate<securityRegenerateMutation>(
@@ -378,6 +382,7 @@ function TwoFactor({
 
   return (
     <Card withBorder>
+      {modal}
       <Stack gap="xs">
         <CardTitle icon={ShieldCheck}>{t('settings.account.twoFactor')}</CardTitle>
         <Text size="sm">
@@ -401,7 +406,14 @@ function TwoFactor({
                 size="compact-sm"
                 variant="default"
                 color="red"
-                onClick={remove}
+                onClick={() =>
+                  ask({
+                    title: t('settings.account.deleteTotp'),
+                    message: t('settings.account.deleteTotpConfirm'),
+                    confirmLabel: t('settings.account.delete'),
+                    onConfirm: remove,
+                  })
+                }
               >
                 {t('settings.account.deleteTotp')}
               </Button>
@@ -470,6 +482,7 @@ function Passkeys({
   const { t } = useTranslation();
   const [name, setName] = useState('');
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
+  const { confirm, modal } = useConfirm();
   const available = passkeyAvailable();
 
   const remove = (id: string) =>
@@ -503,6 +516,7 @@ function Passkeys({
 
   return (
     <Card withBorder>
+      {modal}
       <Stack gap="xs">
         <CardTitle icon={ScanFace}>{t('settings.account.passkeys')}</CardTitle>
         {passkeys.length === 0 && (
@@ -581,7 +595,14 @@ function Passkeys({
                   <Menu.Item
                     color="red"
                     leftSection={<Trash2 size={16} aria-hidden />}
-                    onClick={() => remove(passkey.id)}
+                    onClick={() =>
+                      confirm({
+                        title: t('settings.account.deletePasskeyTitle'),
+                        message: t('settings.account.deletePasskeyConfirm', { name: passkey.name }),
+                        confirmLabel: t('settings.account.delete'),
+                        onConfirm: () => remove(passkey.id),
+                      })
+                    }
                   >
                     {t('settings.account.delete')}
                   </Menu.Item>

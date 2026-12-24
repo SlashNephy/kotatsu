@@ -5,7 +5,8 @@
     "newRelease": "新しいバージョン {{version}} があります",
     "name": "Kotatsu",
     "close": "閉じる",
-    "version": "Kotatsu {{version}}"
+    "version": "Kotatsu {{version}}",
+    "cancel": "キャンセル"
   },
   "colorScheme": {
     "label": "テーマ",
@@ -573,7 +574,18 @@
       "miniPlayer": "画面を移っても、小さなプレイヤーで再生を続ける",
       "miniPlayerHelp": "再生中に視聴の画面から別の画面へ移ったら、画面の右下の小さなプレイヤーで再生を続けます。止めていたら閉じます",
       "muteOtherTabs": "ほかのタブのプレイヤーを消音する",
-      "muteOtherTabsHelp": "このブラウザで複数のタブやウィンドウにプレイヤーを開いているとき、再生を始めたかミュートを外したプレイヤーの音だけを鳴らし、ほかのプレイヤーを消音します。消音したプレイヤーでミュートを外すか再生を始め直すと、そのプレイヤーが音を出します"
+      "muteOtherTabsHelp": "このブラウザで複数のタブやウィンドウにプレイヤーを開いているとき、再生を始めたかミュートを外したプレイヤーの音だけを鳴らし、ほかのプレイヤーを消音します。消音したプレイヤーでミュートを外すか再生を始め直すと、そのプレイヤーが音を出します",
+      "deletePasskeyTitle": "パスキーを削除",
+      "deletePasskeyConfirm": "{{name}}を削除します。このパスキーではログインできなくなります",
+      "deleteTotpConfirm": "認証アプリの確認コードと、リカバリーコードが使えなくなります",
+      "revokeApiTokenTitle": "トークンを取り消す",
+      "revokeApiTokenConfirm": "{{name}}を取り消します。このトークンを使っているアプリは、Kotatsuを使えなくなります",
+      "revokeOAuthGrantTitle": "連携を取り消す",
+      "revokeOAuthGrantConfirm": "{{name}}との連携を取り消します。{{name}}はKotatsuを使えなくなります",
+      "revokeFeedTitle": "URLを取り消す",
+      "revokeFeedConfirm": "{{name}}のURLを取り消します。このURLを登録したアプリでは読み込めなくなります",
+      "revokeOthersTitle": "ほかの端末をログアウトさせる",
+      "dataBroadcastStorageConfirm": "データ放送の番組がこの端末に保存したデータを削除します。元に戻せません"
     },
     "password": {
       "title": "パスワードの変更",
@@ -2259,16 +2271,16 @@
         "occurredAt": "日時",
         "message": "内容"
       },
-      "poolMinFreeConfirm": "閾値を {{free}} にすると、空き容量が閾値を下回るので、次の確認（5 分ごと）で古い録画から消し始めます。消した録画は戻せません。保存しますか",
+      "poolMinFreeConfirm": "閾値を{{free}}にすると、空き容量が閾値を下回るので、次の確認（5分ごと）で古い録画から消し始めます。消した録画は戻せません",
       "poolMinFreeConfirmSave": "保存する",
-      "poolMinFreeConfirmCancel": "キャンセル",
       "channelTypeEnabled": "使う",
       "channelTypeEnabledOf": "{{type}} を使う",
       "channelTypesDescription": "使わない放送波の放送局は、番組表、ライブ、番組の検索、外部向けの API に出しません。EPG の同期と、ルールの照合、予約、録画は続けます。",
       "typeSeparator": "・",
       "tunerName": "名前",
       "tunerTypes": "放送波",
-      "tunerPhysical": "物理"
+      "tunerPhysical": "物理",
+      "poolMinFreeConfirmTitle": "容量の閾値を変更"
     },
     "users": {
       "title": "ユーザー",
@@ -2302,7 +2314,8 @@
       "deleteHelp": "{{username}}のアカウントと個人のデータを消します。録画、予約、ルールと監査ログは残ります。元に戻せません",
       "deleteConfirm": "確認のため、ユーザー名（{{username}}）を入力",
       "deleted": "{{username}}を削除しました",
-      "close": "閉じる"
+      "close": "閉じる",
+      "deleteTitle": "ユーザーを削除"
     },
     "webhooks": {
       "title": "Webhook",
@@ -2325,11 +2338,11 @@
       "secret": "署名用の秘密キー",
       "secretNote": "このキーは、今だけ表示します。受け取る側で、署名を確認するのに使います",
       "edit": "編集",
-      "cancel": "キャンセル",
       "delete": "削除",
       "deleted": "{{name}}を削除しました",
-      "confirmDelete": "{{name}}を削除しますか。送り直しを待っている配信も取りやめます",
-      "close": "閉じる"
+      "confirmDelete": "{{name}}を削除します。送り直しを待っている配信も取りやめます",
+      "close": "閉じる",
+      "deleteTitle": "Webhookを削除"
     },
     "audit": {
       "title": "監査ログ",
@@ -2467,7 +2480,6 @@
       "replace": "ダウンロードして置き換える",
       "cancel": "ダウンロードを中止",
       "delete": "削除",
-      "keep": "キャンセル",
       "deleteTitle": "モデルを削除",
       "deleteConfirm": {
         "WHISPER": "書き起こしのモデルを消します。消すと、置き直すまで字幕を生成できません",
@@ -2687,11 +2699,11 @@
       "servicePlaceholder": "放送局を選択",
       "add": "追加",
       "remove": "削除",
-      "cancel": "キャンセル",
-      "confirmRemove": "{{name}} をタイムシフトから外します。録ったバッファは消えます",
+      "confirmRemove": "{{name}}をタイムシフトから外します。録ったバッファは消えます",
       "whileWatching": "視聴中の放送局",
       "whileWatchingLabel": "ライブ視聴している間だけ録る",
-      "whileWatchingHelp": "上で選んでいない放送局でも、ライブ視聴を始めてから受信した分を遡れるようにします。視聴が終わると録るのをやめ、5分後にバッファを消します。録っている間は、タイムシフト用のディレクトリを使います（地上波は1時間で約7.5GB）"
+      "whileWatchingHelp": "上で選んでいない放送局でも、ライブ視聴を始めてから受信した分を遡れるようにします。視聴が終わると録るのをやめ、5分後にバッファを消します。録っている間は、タイムシフト用のディレクトリを使います（地上波は1時間で約7.5GB）",
+      "removeTitle": "タイムシフトから削除"
     },
     "storage": {
       "title": "保存先",
@@ -2726,7 +2738,9 @@
       "backfillPending_other": "字幕の文を取り出していない録画: {{count}} 本",
       "backfillWaiting_other": "（うち {{count}} 本はジョブを待っています）",
       "backfillRun": "取り出すジョブを入れる",
-      "backfillQueued_other": "{{count}} 本の録画のジョブを入れました"
+      "backfillQueued_other": "{{count}} 本の録画のジョブを入れました",
+      "removeTitle": "外字の登録を削除",
+      "removeConfirm": "「{{text}}」への置き換えを削除します。同梱のテーブルにある外字はその文字に戻ります"
     },
     "retention": {
       "title": "保持期間",
@@ -2755,13 +2769,21 @@
       "schedule": "間隔と世代",
       "scheduleHelp": "バックアップ先のディレクトリは、nekonoteの設定ファイルのbackup.dir（KOTATSU_BACKUP_DIR）で決めます。バックアップしたら、残す世代の数より古いファイルを消します",
       "intervalHours": "バックアップの間隔（時間）",
-      "generations": "残す世代の数"
+      "generations": "残す世代の数",
+      "removeTitle": "公開鍵を削除",
+      "removeConfirm": "{{key}}を削除します。次のバックアップから暗号化に使いません",
+      "removeLastConfirm": "{{key}}を削除します。公開鍵がなくなるので、定期のバックアップは止まります"
     },
     "integrations": {
       "title": "連携",
       "summary": "MCPのクライアントとの連携と、DiscordやSlackなどに通知を送るWebhookを設定します",
       "register": "登録",
-      "issueLink": "{{name}}で発行する"
+      "issueLink": "{{name}}で発行する",
+      "deleteAppTitle": "クライアントの登録を削除",
+      "deleteApp": "削除",
+      "deleteAppConfirm": "{{name}}のクライアントの登録を削除します。もう一度使うには、クライアントIDとシークレットを登録し直してください",
+      "deleteToken": "削除",
+      "deleteTokenConfirm": "{{name}}を削除します。もう一度使うには、登録し直してください"
     },
     "issuedStreamUrls": {
       "title": "発行された外部プレイヤーのURL",
@@ -2771,7 +2793,9 @@
       "recording": "録画",
       "detail": "{{user}} ・ 発行 {{created}} ・ 期限 {{expires}} ・ 最終利用 {{lastUsed}}",
       "revoke": "取り消す",
-      "revoked": "URLを取り消しました"
+      "revoked": "URLを取り消しました",
+      "revokeTitle": "URLを取り消す",
+      "revokeConfirm": "{{name}}のURLを取り消します。開いているプレイヤーの再生も止まります"
     },
     "animeRecords": {
       "title": "Annict、AniListへの記録",
@@ -2834,8 +2858,12 @@
         "problem": {
           "format": "英小文字、数字、-、_ だけの、英小文字か数字で始まる63文字までの名前にしてください",
           "taken": "ほかのライブラリと同じ名前です"
-        }
-      }
+        },
+        "removeTitle": "フォルダの登録を解除",
+        "removeConfirm": "{{name}}をライブラリから外します。Google Driveのファイルは消えません"
+      },
+      "disconnectConfirm": "Google Driveとの接続を解除します。選んだフォルダの登録も解除され、ライブラリから見られなくなります",
+      "deleteAppConfirm": "クライアントの登録を削除します。Google Driveとの接続と、選んだフォルダの登録も解除されます"
     },
     "dramaRecords": {
       "title": "Simklへの記録",
@@ -2906,7 +2934,9 @@
     "delete": "削除",
     "openRecording": "録画を開く",
     "playFrom": "撮った場面から再生",
-    "noMatchHint": "別の語で検索してください"
+    "noMatchHint": "別の語で検索してください",
+    "deleteTitle": "キャプチャを削除",
+    "deleteConfirm": "{{name}}のキャプチャを削除します。元に戻せません"
   },
   "oauth": {
     "title": "アプリの連携",
@@ -2947,7 +2977,9 @@
     "remove": "端末から削除",
     "savedSize": "端末に保存しました（{{size}}）",
     "notFound": "この録画は、端末に保存されていません",
-    "offlineLink": "端末に保存した録画を見る"
+    "offlineLink": "端末に保存した録画を見る",
+    "removeAction": "削除",
+    "removeConfirm": "この端末に保存した録画を削除します。サーバーの録画は消えません"
   },
   "anime": {
     "episode": "第{{number}}話",
@@ -3096,7 +3128,8 @@
     },
     "notifyTitle": "見たいリストの放送の通知",
     "notifyWishlist": "見たいリストの作品の放送を通知する",
-    "notifyWishlistHelp": "見たいリストの作品の、まだ見ていないエピソードの本放送に、エピソードごとに最も早い放送へ視聴予約を付けます。再放送には付けません。作品が見たいリストから外れたら外します。"
+    "notifyWishlistHelp": "見たいリストの作品の、まだ見ていないエピソードの本放送に、エピソードごとに最も早い放送へ視聴予約を付けます。再放送には付けません。作品が見たいリストから外れたら外します。",
+    "disconnectConfirm": "{{name}}との連携を解除します。見たアニメを記録しなくなり、{{name}}から取り込んだ作品も消えます"
   },
   "drama": {
     "tmdb": "TMDB",
@@ -3387,7 +3420,8 @@
     "recordOnDevice": "この端末で見たドラマを記録する",
     "recordOnDeviceHelp": "切ると、この端末のライブ視聴と録画の再生では、見たドラマのエピソードを記録しません。見たアニメは、アニメの記録の欄で別に切り替えます。この設定は端末ごとに保存し、ほかの端末とは同期しません。",
     "threshold": "見たとみなす割合",
-    "thresholdHelp": "番組の長さのうち、実際に再生した長さがこの割合に届いたら、見たエピソードにします。見たアニメを記録する割合とは別です"
+    "thresholdHelp": "番組の長さのうち、実際に再生した長さがこの割合に届いたら、見たエピソードにします。見たアニメを記録する割合とは別です",
+    "disconnectConfirm": "{{name}}との連携を解除します。見たドラマを記録しなくなり、{{name}}から取り込んだ状態も消えます。見ている作品は残ります"
   },
   "moreActions": "{{name}}の操作",
   "showDescription": "{{name}}の説明"

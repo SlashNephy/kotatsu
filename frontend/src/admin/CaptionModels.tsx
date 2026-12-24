@@ -4,7 +4,6 @@ import {
   Button,
   Card,
   Group,
-  Modal,
   Progress,
   Select,
   Stack,
@@ -17,7 +16,7 @@ import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
 
 import { useDataChanges } from '../changes/DataChanges';
-import { formatBytes, zonedFormat, CardTitle, MoreMenu } from '../futon';
+import { formatBytes, zonedFormat, CardTitle, MoreMenu, ConfirmModal, SubTitle } from '../futon';
 import { captionModelsAnchor } from '../recordings/AutoCaptions';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { settingsErrorMessage } from '../settings/errors';
@@ -147,7 +146,7 @@ export function CaptionModels() {
     <Card withBorder id={captionModelsAnchor}>
       <Stack gap="sm">
         <CardTitle icon={Captions}>{t('admin.captionModels.title')}</CardTitle>
-        <Text size="xs" c="dimmed">
+        <Text size="sm" c="dimmed">
           {t('admin.captionModels.description')}
         </Text>
         {data.captionModels.map((slot) => (
@@ -217,9 +216,7 @@ function CaptionModelSlot({ slot, onChanged }: { slot: Slot; onChanged: () => vo
   return (
     <Stack gap={6} data-caption-model={kind}>
       <Group gap="xs">
-        <Text size="sm" fw={700}>
-          {t(`admin.captionModels.kinds.${textKind}`)}
-        </Text>
+        <SubTitle>{t(`admin.captionModels.kinds.${textKind}`)}</SubTitle>
         {/* 配置済みのときは、下の文でモデルの名前と日時を示すので、バッジを重ねない。 */}
         {slot.state !== 'PLACED' && (
           <Badge size="sm" variant="light" color={stateColor(slot.state)}>
@@ -320,28 +317,14 @@ function CaptionModelSlot({ slot, onChanged }: { slot: Slot; onChanged: () => vo
           </MoreMenu>
         )}
       </Group>
-      <Modal
+      <ConfirmModal
         opened={confirming}
-        onClose={() => setConfirming(false)}
         title={t('admin.captionModels.deleteTitle')}
-      >
-        <Stack gap="sm">
-          <Text size="sm">{t(`admin.captionModels.deleteConfirm.${textKind}`)}</Text>
-          <Group justify="flex-end" gap="xs">
-            <Button size="xs" variant="default" onClick={() => setConfirming(false)}>
-              {t('admin.captionModels.keep')}
-            </Button>
-            <Button
-              leftSection={<Trash2 size={14} aria-hidden />}
-              size="xs"
-              color="red"
-              onClick={remove}
-            >
-              {t('admin.captionModels.delete')}
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
+        message={t(`admin.captionModels.deleteConfirm.${textKind}`)}
+        confirmLabel={t('admin.captionModels.delete')}
+        onConfirm={remove}
+        onClose={() => setConfirming(false)}
+      />
     </Stack>
   );
 }

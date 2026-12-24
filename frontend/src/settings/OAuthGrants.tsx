@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { graphql, type useRelayEnvironment } from 'react-relay';
 
 import type { OAuthGrantsDeleteMutation } from './__generated__/OAuthGrantsDeleteMutation.graphql';
-import { zonedFormat, CardTitle } from '../futon';
+import { zonedFormat, CardTitle, useConfirm } from '../futon';
 import { mutate } from './mutate';
 
 const dateTimeFormat = zonedFormat({
@@ -47,12 +47,27 @@ export function clientHost(clientId: string): string {
 // 取り消しは、権限を広げず、乗っ取られた後の被害を抑える操作なので、再認証を求めない。
 export function OAuthGrants({ grants, onChanged, run, fail, environment }: Props) {
   const { t } = useTranslation();
+  const { confirm, modal } = useConfirm();
+  const revoke = (id: string) =>
+    run(async () => {
+      await mutate<OAuthGrantsDeleteMutation>(
+        environment,
+        graphql`
+          mutation OAuthGrantsDeleteMutation($id: ID!) {
+            deleteOAuthGrant(id: $id)
+          }
+        `,
+        { id },
+      );
+      onChanged();
+    }, fail);
 
   return (
     <Card withBorder>
+      {modal}
       <Stack gap="xs">
         <CardTitle icon={Blocks}>{t('settings.account.oauthGrants')}</CardTitle>
-        <Text size="xs" c="dimmed">
+        <Text size="sm" c="dimmed">
           {t('settings.account.oauthGrantsDescription')}
         </Text>
         {grants.length === 0 && (
@@ -94,18 +109,14 @@ export function OAuthGrants({ grants, onChanged, run, fail, environment }: Props
               color="red"
               flex="none"
               onClick={() =>
-                run(async () => {
-                  await mutate<OAuthGrantsDeleteMutation>(
-                    environment,
-                    graphql`
-                      mutation OAuthGrantsDeleteMutation($id: ID!) {
-                        deleteOAuthGrant(id: $id)
-                      }
-                    `,
-                    { id: grant.id },
-                  );
-                  onChanged();
-                }, fail)
+                confirm({
+                  title: t('settings.account.revokeOAuthGrantTitle'),
+                  message: t('settings.account.revokeOAuthGrantConfirm', {
+                    name: grant.clientName,
+                  }),
+                  confirmLabel: t('settings.account.revokeOAuthGrant'),
+                  onConfirm: () => revoke(grant.id),
+                })
               }
             >
               {t('settings.account.revokeOAuthGrant')}

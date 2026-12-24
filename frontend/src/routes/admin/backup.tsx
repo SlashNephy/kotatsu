@@ -9,7 +9,7 @@ import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { useDataChanges } from '../../changes/DataChanges';
 import { AdminPage } from '../../admin/AdminPage';
 import { UpdatedAt } from '../../admin/UpdatedAt';
-import { formatBytes, zonedFormat, CardTitle } from '../../futon';
+import { formatBytes, zonedFormat, CardTitle, useConfirm } from '../../futon';
 import { AutoSaveNumberInput } from '../../settings/AutoSaveFields';
 import { mutate } from '../../settings/mutate';
 import { useAutoSave } from '../../settings/useAutoSave';
@@ -124,6 +124,8 @@ function BackupSettings() {
       reload();
     });
 
+  const { confirm, modal } = useConfirm();
+
   // saveRecipients は、公開鍵の一覧を保存する。保存できなければ、止めていた操作を戻す。
   const saveRecipients = (recipients: string[]) => {
     setSavedFrom(currentRecipients);
@@ -171,6 +173,7 @@ function BackupSettings() {
 
   return (
     <Stack gap="md">
+      {modal}
       <Card withBorder>
         <Stack gap="xs">
           <CardTitle icon={DatabaseBackup}>{t('admin.backup.latest')}</CardTitle>
@@ -250,7 +253,18 @@ function BackupSettings() {
                   aria-label={t('admin.backup.remove')}
                   disabled={editingKeys}
                   onClick={() =>
-                    void saveRecipients(settings.recipients.filter((r) => r !== recipient))
+                    confirm({
+                      title: t('admin.backup.removeTitle'),
+                      message: t(
+                        settings.recipients.length === 1
+                          ? 'admin.backup.removeLastConfirm'
+                          : 'admin.backup.removeConfirm',
+                        { key: shortKey(recipient) },
+                      ),
+                      confirmLabel: t('admin.backup.remove'),
+                      onConfirm: () =>
+                        void saveRecipients(settings.recipients.filter((r) => r !== recipient)),
+                    })
                   }
                 >
                   <Trash2 size={18} aria-hidden />

@@ -3,6 +3,10 @@ export { Authorship } from './Authorship';
 export { ColorSchemeToggle } from './ColorSchemeToggle';
 export { cspNonce } from './nonce';
 export { CardTitle } from './CardTitle';
+export { StartLoading } from './StartLoading';
+export { SubTitle } from './SubTitle';
+export { ConfirmModal } from './ConfirmModal';
+export { useConfirm } from './useConfirm';
 export { EmptyState } from './EmptyState';
 export {
   ErrorBoundary,

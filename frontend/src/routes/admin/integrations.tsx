@@ -14,7 +14,6 @@ import {
   Switch,
   Text,
   TextInput,
-  Title,
   Menu,
 } from '@mantine/core';
 import {
@@ -40,12 +39,13 @@ import {
 import { createFileRoute } from '@tanstack/react-router';
 import { startTransition, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useDataChanges } from '../../changes/DataChanges';
-import { EmptyState, zonedFormat, CardTitle, MoreMenu } from '../../futon';
+import { EmptyState, zonedFormat, CardTitle, MoreMenu, useConfirm, SubTitle } from '../../futon';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 
 import { AdminPage } from '../../admin/AdminPage';
+import { canSaveClientApp } from '../../admin/clientApp';
 import {
   GoogleDriveSettings,
   googleCallbackErrors,
@@ -71,7 +71,7 @@ import { useAutoSave } from '../../settings/useAutoSave';
 import { mutate } from '../../settings/mutate';
 import { reauthMethods, useReauthGate } from '../../settings/useReauthGate';
 import { parseTMDBSeriesId } from '../../drama/DramaEpisode';
-import { SudoGate } from '../../settings/SudoGate';
+import { SudoCheck, SudoGate } from '../../settings/SudoGate';
 import type {
   WebhookFormat,
   integrationsWebhookCreateMutation,
@@ -144,9 +144,11 @@ function IntegrationsPage() {
   const { t } = useTranslation();
 
   return (
-    <AdminPage title={t('admin.integrations.title')}>
-      <Integrations />
-    </AdminPage>
+    <SudoCheck>
+      <AdminPage title={t('admin.integrations.title')}>
+        <Integrations />
+      </AdminPage>
+    </SudoCheck>
   );
 }
 
@@ -1104,8 +1106,8 @@ function DramaLinkingSettings({
           </Alert>
         )}
         {tokenForm}
-        <Title order={5}>{t('admin.settings.dramaOverrides')}</Title>
-        <Text size="sm" c="dimmed">
+        <SubTitle>{t('admin.settings.dramaOverrides')}</SubTitle>
+        <Text size="xs" c="dimmed">
           {t('admin.settings.dramaOverridesHelp')}
         </Text>
         {overrides.length === 0 ? (
@@ -1199,6 +1201,7 @@ function DramaTokenForm({
   onSave: (token: string, onDone: () => void) => void;
 }) {
   const { t } = useTranslation();
+  const { confirm, modal } = useConfirm();
   const [token, setToken] = useState('');
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -1207,11 +1210,10 @@ function DramaTokenForm({
 
   return (
     <form onSubmit={submit}>
+      {modal}
       <Stack gap="xs">
         <Group gap="xs">
-          <Text size="sm" fw={700}>
-            {t('admin.settings.dramaToken')}
-          </Text>
+          <SubTitle>{t('admin.settings.dramaToken')}</SubTitle>
           <Badge
             size="sm"
             variant="light"
@@ -1247,7 +1249,16 @@ function DramaTokenForm({
               <Menu.Item
                 color="red"
                 leftSection={<Trash2 size={16} aria-hidden />}
-                onClick={() => onSave('', () => setToken(''))}
+                onClick={() =>
+                  confirm({
+                    title: t('admin.settings.dramaTokenDelete'),
+                    message: t('admin.integrations.deleteTokenConfirm', {
+                      name: t('admin.settings.dramaToken'),
+                    }),
+                    confirmLabel: t('admin.integrations.deleteToken'),
+                    onConfirm: () => onSave('', () => setToken('')),
+                  })
+                }
               >
                 {t('admin.settings.dramaTokenDelete')}
               </Menu.Item>
@@ -1271,6 +1282,7 @@ function AnimeImportTokenForm({
   onSave: (annictToken: string, onDone: () => void) => void;
 }) {
   const { t } = useTranslation();
+  const { confirm, modal } = useConfirm();
   const [token, setToken] = useState('');
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -1279,11 +1291,10 @@ function AnimeImportTokenForm({
 
   return (
     <form onSubmit={submit}>
+      {modal}
       <Stack gap="xs">
         <Group gap="xs">
-          <Text size="sm" fw={700}>
-            {t('admin.settings.animeToken')}
-          </Text>
+          <SubTitle>{t('admin.settings.animeToken')}</SubTitle>
           <Badge size="sm" variant="light" color={configured ? 'teal' : 'gray'}>
             {configured
               ? t('admin.settings.animeTokenConfigured')
@@ -1312,7 +1323,16 @@ function AnimeImportTokenForm({
               <Menu.Item
                 color="red"
                 leftSection={<Trash2 size={16} aria-hidden />}
-                onClick={() => onSave('', () => setToken(''))}
+                onClick={() =>
+                  confirm({
+                    title: t('admin.settings.animeTokenDelete'),
+                    message: t('admin.integrations.deleteTokenConfirm', {
+                      name: t('admin.settings.animeToken'),
+                    }),
+                    confirmLabel: t('admin.integrations.deleteToken'),
+                    onConfirm: () => onSave('', () => setToken('')),
+                  })
+                }
               >
                 {t('admin.settings.animeTokenDelete')}
               </Menu.Item>
@@ -1352,24 +1372,39 @@ function RecordAppForm({
   const { t } = useTranslation();
   const [clientId, setClientId] = useState(app.clientId ?? '');
   const [clientSecret, setClientSecret] = useState('');
-  const changed = clientId.trim() !== (app.clientId ?? '') || clientSecret !== '';
+  const savable = canSaveClientApp(app, clientId, clientSecret);
+  const { confirm, modal } = useConfirm();
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    onSave(
-      clientSecret === ''
-        ? { clientId: clientId.trim() }
-        : { clientId: clientId.trim(), clientSecret },
-      () => setClientSecret(''),
-    );
+    if (!savable || busy) {
+      return;
+    }
+    const save = () =>
+      onSave(
+        clientSecret === ''
+          ? { clientId: clientId.trim() }
+          : { clientId: clientId.trim(), clientSecret },
+        () => setClientSecret(''),
+      );
+    if (clientId.trim() !== '') {
+      save();
+
+      return;
+    }
+    confirm({
+      title: t('admin.integrations.deleteAppTitle'),
+      message: t('admin.integrations.deleteAppConfirm', { name }),
+      confirmLabel: t('admin.integrations.deleteApp'),
+      onConfirm: save,
+    });
   };
 
   return (
     <form onSubmit={submit}>
+      {modal}
       <Stack gap="xs">
         <Group gap="xs">
-          <Text size="sm" fw={700}>
-            {name}
-          </Text>
+          <SubTitle>{name}</SubTitle>
           <Badge size="sm" variant="light" color={app.configured ? 'teal' : 'gray'}>
             {app.configured
               ? t('admin.animeRecords.configured')
@@ -1390,6 +1425,7 @@ function RecordAppForm({
                     copied ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden />
                   }
                   size="compact-xs"
+                  flex="none"
                   variant="default"
                   onClick={copy}
                 >
@@ -1417,7 +1453,7 @@ function RecordAppForm({
             autoComplete="new-password"
             style={{ flex: '1 1 260px' }}
           />
-          <Button type="submit" size="compact-sm" disabled={!changed || busy}>
+          <Button type="submit" size="compact-sm" disabled={!savable || busy}>
             {t('admin.integrations.register')}
           </Button>
         </Group>
@@ -1452,7 +1488,7 @@ function WebhookRow({
 }) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const { confirm, modal } = useConfirm();
   const knownFormat = formats.find((format) => format === webhook.format);
 
   if (editing) {
@@ -1470,6 +1506,7 @@ function WebhookRow({
 
   return (
     <Stack gap={4} data-webhook={webhook.name}>
+      {modal}
       <Group justify="space-between" wrap="nowrap" align="flex-start">
         <Stack gap={2} miw={0} flex={1}>
           <Group gap="xs">
@@ -1507,35 +1544,20 @@ function WebhookRow({
             <Menu.Item
               color="red"
               leftSection={<Trash2 size={16} aria-hidden />}
-              onClick={() => setConfirming(true)}
+              onClick={() =>
+                confirm({
+                  title: t('admin.webhooks.deleteTitle'),
+                  message: t('admin.webhooks.confirmDelete', { name: webhook.name }),
+                  confirmLabel: t('admin.webhooks.delete'),
+                  onConfirm: onDelete,
+                })
+              }
             >
               {t('admin.webhooks.delete')}
             </Menu.Item>
           </MoreMenu>
         </Group>
       </Group>
-      {confirming && (
-        <Alert color="red" role="alert">
-          <Stack gap="xs">
-            <Text size="sm">{t('admin.webhooks.confirmDelete', { name: webhook.name })}</Text>
-            <Group gap="xs">
-              <Button
-                size="compact-sm"
-                color="red"
-                onClick={() => {
-                  setConfirming(false);
-                  onDelete();
-                }}
-              >
-                {t('admin.webhooks.delete')}
-              </Button>
-              <Button size="compact-sm" variant="subtle" onClick={() => setConfirming(false)}>
-                {t('admin.webhooks.cancel')}
-              </Button>
-            </Group>
-          </Stack>
-        </Alert>
-      )}
     </Stack>
   );
 }
@@ -1734,7 +1756,7 @@ function WebhookForm({
           </Button>
           {onCancel !== undefined && (
             <Button size="compact-sm" variant="subtle" onClick={onCancel}>
-              {t('admin.webhooks.cancel')}
+              {t('app.cancel')}
             </Button>
           )}
         </Group>

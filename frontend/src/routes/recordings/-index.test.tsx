@@ -41,6 +41,26 @@ function recordingsRejectingBadRegexp(args: { filter?: { keywords?: KeywordFilte
 }
 
 describe('RecordingsPage', () => {
+  test('一覧を、絞り込みのフォームのデータを待たずに読み始める', async () => {
+    const listed: unknown[] = [];
+    const environment = createDemoEnvironment(
+      {},
+      {
+        hold: ({ name }, variables) => {
+          if (name === 'recordingsListQuery') {
+            listed.push(variables);
+          }
+
+          return name === 'recordingsTagsQuery';
+        },
+      },
+    );
+    await renderRoute(Route, '/recordings/', '/recordings', environment);
+    await waitFor(() => expect(listed).toHaveLength(1));
+    // フォームのデータが来ないうちは、一覧だけを出さない。
+    expect(screen.queryByRole('button', { name: '絞り込む' })).toBeNull();
+  });
+
   test('読めない正規表現で探しても、絞り込みのフォームを残し、修正して探し直せる (#2391)', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const environment = createDemoEnvironment({ recordings: recordingsRejectingBadRegexp });

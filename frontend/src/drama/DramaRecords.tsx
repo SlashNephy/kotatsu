@@ -10,7 +10,7 @@ import {
   Text,
   Title,
 } from '@mantine/core';
-import { Clapperboard, Unlink } from 'lucide-react';
+import { Clapperboard, Unlink, SlidersHorizontal } from 'lucide-react';
 import { Link } from '@tanstack/react-router';
 import { startTransition, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -19,7 +19,7 @@ import { graphql, useRelayEnvironment } from 'react-relay';
 import { animeRecordCallbackError } from '../animeRecords/destinations';
 import { useRecordOnDevice } from '../animeRecords/recordOnDevice';
 import { useDataChanges } from '../changes/DataChanges';
-import { zonedFormat, CardTitle, MoreMenu } from '../futon';
+import { zonedFormat, CardTitle, MoreMenu, useConfirm } from '../futon';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { mutate } from '../settings/mutate';
 import { AutoSaveNumberInput } from '../settings/AutoSaveFields';
@@ -43,24 +43,12 @@ const dateFormat = zonedFormat({
   hourCycle: 'h23',
 });
 
-// DramaRecords は、アカウントの連携の画面で、見たドラマを記録する Simkl との連携を扱う (#1649、設計書 3.9)。
-// 管理者が TMDB との連携を無効にしているときは、案内だけを出す。connected と error は、Simkl から戻ってきたときの結果で、
-// アニメの記録先と同じ画面に戻るので、ドラマの記録先のもの (simkl、drama_record_) だけを出す。
-export function DramaRecords({
-  connected,
-  error,
-  onDismiss,
-}: {
-  connected: boolean;
-  error: string | undefined;
-  onDismiss: () => void;
-}) {
-  const { t } = useTranslation();
-  const environment = useRelayEnvironment();
-  const [fetchKey, setFetchKey] = useState(0);
-  // ほかの端末で連携を変えたときと、取り込みが終わったときに、読み直す。
-  const changes = useDataChanges(['VIEWER_SETTINGS', 'DRAMA_WATCHLIST']);
-  const data = useLazyLoadQuery<DramaRecordsQuery>(
+// changeKinds は、連携の状態を読み直す変更の種類。
+const changeKinds: Parameters<typeof useDataChanges>[0] = ['VIEWER_SETTINGS', 'DRAMA_WATCHLIST'];
+
+// useDramaRecords は、ドラマの記録の設定と、記録先との連携を読む。
+function useDramaRecords(fetchKey: string) {
+  return useLazyLoadQuery<DramaRecordsQuery>(
     graphql`
       query DramaRecordsQuery {
         dramaRecordSettings {
@@ -81,8 +69,38 @@ export function DramaRecords({
       }
     `,
     {},
-    { fetchKey: `${fetchKey}:${changes}`, fetchPolicy: 'store-and-network' },
+    { fetchKey, fetchPolicy: 'store-and-network' },
   );
+}
+
+// FirstDramaRecords は、アニメの記録の設定と同時に、ドラマの記録の設定を読み始める。何も描かず、DramaRecords が同じ読み込みを使って出す。
+export function FirstDramaRecords() {
+  // 連携が変わった後は、DramaRecords だけが読み直す。
+  const [changes] = useState(useDataChanges(changeKinds));
+  useDramaRecords(`0:${changes}`);
+
+  return null;
+}
+
+// DramaRecords は、アカウントの連携の画面で、見たドラマを記録する Simkl との連携を扱う (#1649、設計書 3.9)。
+// 管理者が TMDB との連携を無効にしているときは、案内だけを出す。connected と error は、Simkl から戻ってきたときの結果で、
+// アニメの記録先と同じ画面に戻るので、ドラマの記録先のもの (simkl、drama_record_) だけを出す。
+export function DramaRecords({
+  connected,
+  error,
+  onDismiss,
+}: {
+  connected: boolean;
+  error: string | undefined;
+  onDismiss: () => void;
+}) {
+  const { t } = useTranslation();
+  const { confirm, modal } = useConfirm();
+  const environment = useRelayEnvironment();
+  const [fetchKey, setFetchKey] = useState(0);
+  // ほかの端末で連携を変えたときと、取り込みが終わったときに、読み直す。
+  const changes = useDataChanges(changeKinds);
+  const data = useDramaRecords(`${fetchKey}:${changes}`);
   const [running, setRunning] = useState(false);
   const [imported, setImported] = useState<boolean | null>(null);
   const notice = useSaveNotice();
@@ -158,6 +176,7 @@ export function DramaRecords({
 
   return (
     <Stack gap="md">
+      {modal}
       <Title order={3} size="h4">
         {t('dramaRecords.title')}
       </Title>
@@ -188,9 +207,7 @@ export function DramaRecords({
           <Card key={status.destination} withBorder>
             <Stack gap="xs">
               <Group justify="space-between" wrap="wrap">
-                <Title order={4} size="h5">
-                  {destinationName}
-                </Title>
+                <CardTitle icon={Clapperboard}>{destinationName}</CardTitle>
                 <Group gap="xs">
                   {/* 連携し直す必要があるときは、連携し直すことも、外すこともできる。 */}
                   {(connection == null || connection.reauthorizationRequired) && (
@@ -203,7 +220,14 @@ export function DramaRecords({
                       <Menu.Item
                         color="red"
                         leftSection={<Unlink size={16} aria-hidden />}
-                        onClick={disconnect}
+                        onClick={() =>
+                          confirm({
+                            title: t('dramaRecords.disconnect'),
+                            message: t('dramaRecords.disconnectConfirm', { name: destinationName }),
+                            confirmLabel: t('dramaRecords.disconnect'),
+                            onConfirm: disconnect,
+                          })
+                        }
                       >
                         {t('dramaRecords.disconnect')}
                       </Menu.Item>
@@ -288,9 +312,7 @@ function DramaRecordSettings({
   return (
     <Card withBorder>
       <Stack gap="sm">
-        <Title order={4} size="h5">
-          {t('dramaRecords.settingsTitle')}
-        </Title>
+        <CardTitle icon={SlidersHorizontal}>{t('dramaRecords.settingsTitle')}</CardTitle>
         <Switch
           label={t('dramaRecords.recordOnDevice')}
           description={t('dramaRecords.recordOnDeviceHelp')}

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Variables } from 'relay-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
@@ -100,6 +100,13 @@ function serve(pending = 0, options: { queued?: number; fail?: boolean } = {}) {
   return { environment, sent, extracted: () => extracted };
 }
 
+// confirmRemove は、一覧の最初の「削除」を押し、確認のダイアログで確定する。
+async function confirmRemove() {
+  await act(async () => fireEvent.click(screen.getAllByRole('button', { name: '削除' })[0]!));
+  const dialog = within(screen.getByRole('dialog'));
+  await act(async () => fireEvent.click(dialog.getByRole('button', { name: '削除' })));
+}
+
 describe('字幕の外字の設定 (#1740)', () => {
   test('置き換える文字は、欄を離れたら、その外字だけを保存する', async () => {
     const { environment, sent } = serve();
@@ -126,7 +133,7 @@ describe('字幕の外字の設定 (#1740)', () => {
     expect(sent).toEqual([]);
   });
 
-  test('足すと消すは、押したらすぐ、その外字だけを保存する', async () => {
+  test('足したらすぐ、消すときは確認してから、その外字だけを保存する', async () => {
     const { environment, sent } = serve();
     await renderRoute(Route, '/admin/captions', '/admin/captions', environment);
     await screen.findByDisplayValue('あ');
@@ -139,7 +146,7 @@ describe('字幕の外字の設定 (#1740)', () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toEqual([{ md5: md5b, text: 'う' }]);
 
-    await act(async () => fireEvent.click(screen.getAllByRole('button', { name: '削除' })[0]!));
+    await confirmRemove();
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]).toEqual([{ md5: md5a, text: null }]);
   });

@@ -24,15 +24,18 @@ import {
 } from '../../animeRecords/destinations';
 import { useRecordOnDevice } from '../../animeRecords/recordOnDevice';
 import { useDataChanges } from '../../changes/DataChanges';
-import { DramaRecords } from '../../drama/DramaRecords';
+import { DramaRecords, FirstDramaRecords } from '../../drama/DramaRecords';
 import {
   ErrorBoundary,
   PageLoader,
+  StartLoading,
   useDocumentTitle,
   zonedFormat,
   PageBreadcrumbs,
   CardTitle,
   MoreMenu,
+  useConfirm,
+  SubTitle,
 } from '../../futon';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { AutoSaveNumberInput } from '../../settings/AutoSaveFields';
@@ -101,17 +104,19 @@ function AccountPage() {
         ]}
       />
       <Title order={2}>{t('settings.pages.account.title')}</Title>
-      <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
-        <Suspense fallback={<PageLoader />}>
+      {/* スピナーを 2 つ並べないよう、アニメとドラマをまとめて待つ。 */}
+      <Suspense fallback={<PageLoader />}>
+        <StartLoading>
+          <FirstDramaRecords />
+        </StartLoading>
+        <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
           <AnimeRecords />
-        </Suspense>
-      </ErrorBoundary>
-      {/* ドラマの記録 (#1649) を読めなくても、アニメの記録の設定は出し続ける。 */}
-      <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
-        <Suspense fallback={<PageLoader />}>
+        </ErrorBoundary>
+        {/* ドラマの記録 (#1649) を読めなくても、アニメの記録の設定は出し続ける。 */}
+        <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
           <DramaRecordsSection />
-        </Suspense>
-      </ErrorBoundary>
+        </ErrorBoundary>
+      </Suspense>
     </Stack>
   );
 }
@@ -153,6 +158,7 @@ const query = graphql`
 
 function AnimeRecords() {
   const { t } = useTranslation();
+  const { confirm, modal } = useConfirm();
   const environment = useRelayEnvironment();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
@@ -244,6 +250,7 @@ function AnimeRecords() {
 
   return (
     <Stack gap="md">
+      {modal}
       <Text size="sm" c="dimmed">
         {t('animeRecords.description')}
       </Text>
@@ -276,7 +283,16 @@ function AnimeRecords() {
                     <Menu.Item
                       color="red"
                       leftSection={<Unlink size={16} aria-hidden />}
-                      onClick={() => disconnect(name)}
+                      onClick={() =>
+                        confirm({
+                          title: t('animeRecords.disconnect'),
+                          message: t('animeRecords.disconnectConfirm', {
+                            name: destinationNames[name],
+                          }),
+                          confirmLabel: t('animeRecords.disconnect'),
+                          onConfirm: () => disconnect(name),
+                        })
+                      }
                     >
                       {t('animeRecords.disconnect')}
                     </Menu.Item>
@@ -424,9 +440,7 @@ function RecordSettings({
           value={initial.thresholdPercent}
           onSave={(thresholdPercent) => change({ thresholdPercent })}
         />
-        <Text size="sm" fw={500}>
-          {t('animeRecords.statusTitle')}
-        </Text>
+        <SubTitle>{t('animeRecords.statusTitle')}</SubTitle>
         <Checkbox
           label={t('animeRecords.watchingOnFirst')}
           checked={input.watchingOnFirst}
@@ -444,9 +458,7 @@ function RecordSettings({
           onChange={(event) => void change({ watchedOnLast: event.currentTarget.checked })}
         />
         {/* 見たいリストの作品の放送を、視聴予約で通知する (#1234)。 */}
-        <Text size="sm" fw={500}>
-          {t('animeRecords.notifyTitle')}
-        </Text>
+        <SubTitle>{t('animeRecords.notifyTitle')}</SubTitle>
         <Checkbox
           label={t('animeRecords.notifyWishlist')}
           description={t('animeRecords.notifyWishlistHelp')}

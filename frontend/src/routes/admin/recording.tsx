@@ -153,7 +153,7 @@ function RecordingSettings() {
       <Card withBorder>
         <Stack gap="xs">
           <CardTitle icon={Video}>{t('admin.settings.recordingDefaults')}</CardTitle>
-          <Text size="xs" c="dimmed">
+          <Text size="sm" c="dimmed">
             {t('admin.settings.recordingDefaultsNote')}
           </Text>
           <AutoSaveSelect
@@ -269,7 +269,7 @@ function RecordingSettings() {
       <Card withBorder>
         <Stack gap="xs">
           <CardTitle icon={SlidersHorizontal}>{t('admin.settings.ruleDefaults')}</CardTitle>
-          <Text size="xs" c="dimmed">
+          <Text size="sm" c="dimmed">
             {t('admin.settings.ruleDefaultsNote')}
           </Text>
           <Group gap="xs" align="flex-end">

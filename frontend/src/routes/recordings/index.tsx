@@ -62,6 +62,7 @@ import {
   useEntryState,
   zonedFormat,
   LoadMore,
+  StartLoading,
 } from '../../futon';
 import { genreKey } from '../../guide/genres';
 import { CaptionMatchList } from '../../recordings/CaptionMatchList';
@@ -214,6 +215,9 @@ function RecordingsPage() {
       </Group>
       <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
+          <StartLoading>
+            <FirstRecordings filter={filter} />
+          </StartLoading>
           <Recordings
             search={search}
             filter={filter}
@@ -221,10 +225,35 @@ function RecordingsPage() {
             filtersOpened={filtersOpened}
             onFiltersClose={() => setFiltersOpened(false)}
           />
+          {/* フォームだけを先に出さないよう、一覧も待つ。 */}
+          <ErrorBoundary fallback={() => null}>
+            <FirstRecordings filter={filter} />
+          </ErrorBoundary>
         </Suspense>
       </ErrorBoundary>
     </Stack>
   );
+}
+
+// useFirstPage は、一覧の最初のページを読む。録画を始めた、終えた、消したなど、録画が変わったら読み直す (#868)。
+function useFirstPage(filter: Filter, changes: number) {
+  return useLazyLoadQuery<recordingsListQuery>(
+    query,
+    { first: pageSize, after: null, filter },
+    { fetchKey: changes, fetchPolicy: 'store-and-network' },
+  );
+}
+
+// FirstRecordings は、開いたときの一覧を、絞り込みのフォームのデータと同時に読み始め、両方がそろうまで画面を待たせる。
+// 一覧をフォームの後に読むと、読み込みのスピナーが 2 度出る。何も描かず、一覧は RecordingGrid が同じ読み込みを使って出す。
+// 読めなかったことも、RecordingGrid が示す。
+function FirstRecordings({ filter }: { filter: Filter }) {
+  // 絞り込みを変えた後や、録画が変わった後は、RecordingGrid だけが読み直す。
+  const [first] = useState(filter);
+  const [changes] = useState(useDataChanges(recordingChannels));
+  useFirstPage(first, changes);
+
+  return null;
 }
 
 // Recordings は、絞り込みのフォーム。結果は、絞り込みを決めてから RecordingGrid で読む。
@@ -590,13 +619,8 @@ function RecordingGrid({
         setError(true);
       },
     });
-  // 録画を始めた、終えた、消したなど、録画が変わったら、最初のページを読み直す (#868)。
   const changes = useDataChanges(recordingChannels);
-  const data = useLazyLoadQuery<recordingsListQuery>(
-    query,
-    { first: pageSize, after: null, filter },
-    { fetchKey: changes, fetchPolicy: 'store-and-network' },
-  );
+  const data = useFirstPage(filter, changes);
   // more は、続きの読み込みで足した録画と、その次のカーソル。changes は、読み込んだときの録画の変更の回数。
   // 録画が変わって最初のページを読み直したら、続きは破棄して、最初のページから出し直す。
   // 続きを残すと、録画が増えて最初のページからこぼれた録画が、どちらにも出なくなる (#868)。

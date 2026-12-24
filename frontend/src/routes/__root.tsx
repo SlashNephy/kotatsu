@@ -36,7 +36,7 @@ import { ConnectionStatus } from '../relay/ConnectionStatus';
 import type { RootNavQuery } from './__generated__/RootNavQuery.graphql';
 import type { RootViewerQuery } from './__generated__/RootViewerQuery.graphql';
 import classes from './__root.module.css';
-import { LineupBanner } from '../notifications/LineupBanner';
+import { LineupBanner, RememberedLineupAlert } from '../notifications/LineupBanner';
 import { WatchHost, WatchHostProvider } from '../yunomi/WatchHost';
 import { UnknownDRCSReporter } from '../yunomi/UnknownDRCSReporter';
 import { OfflineResumer } from '../offline/OfflineResumer';
@@ -234,7 +234,7 @@ function RootLayout() {
               data-narrow={(narrow && !settingsNav) || undefined}
             >
               {/* 衛星の局のラインナップの変化を、管理者に通知する (#1519)。読めなくても、本文は出す。 */}
-              <SignedIn fallback={null}>
+              <SignedIn fallback={null} loading={<RememberedLineupAlert />}>
                 <LineupBanner />
               </SignedIn>
               {settingsNav ? (
@@ -258,12 +258,21 @@ function RootLayout() {
 // 読み込みの間は、ヘッダーが空にならないよう、fallback を出す。
 // 読み込みに一度失敗しても、画面を移ると読み直す。読めている間は、画面を移っても作り直さない。
 // 作り直すと、ヘッダーが描き直されてちらつき、データの変更の購読もつなぎ直すため。
-function SignedIn({ children, fallback }: { children: ReactNode; fallback: ReactNode }) {
+// 読み込みの間だけ別の表示にするときは、loading を渡す。
+function SignedIn({
+  children,
+  fallback,
+  loading = fallback,
+}: {
+  children: ReactNode;
+  fallback: ReactNode;
+  loading?: ReactNode;
+}) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
 
   return (
     <ErrorBoundary resetKey={pathname} fallback={() => fallback}>
-      <Suspense fallback={fallback}>
+      <Suspense fallback={loading}>
         <ViewerGate>{children}</ViewerGate>
       </Suspense>
     </ErrorBoundary>

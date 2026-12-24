@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Variables } from 'relay-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
@@ -54,6 +54,13 @@ function serve(recipients: string[], latestRun: Run | null, frozen = false) {
   return { environment, sent, replace };
 }
 
+// confirmRemove は、一覧の最初の「削除」を押し、確認のダイアログで確定する。
+async function confirmRemove() {
+  await act(async () => fireEvent.click(screen.getAllByRole('button', { name: '削除' })[0]!));
+  const dialog = within(screen.getByRole('dialog'));
+  await act(async () => fireEvent.click(dialog.getByRole('button', { name: '削除' })));
+}
+
 describe('バックアップの設定 (#1926)', () => {
   test('最後のバックアップが失敗していれば、理由を出す', async () => {
     const { environment } = serve([keyA], {
@@ -79,7 +86,7 @@ describe('バックアップの設定 (#1926)', () => {
     expect(run.hasAttribute('disabled') || run.getAttribute('data-disabled') === 'true').toBe(true);
   });
 
-  test('公開鍵を足すと消すは、押したらすぐ、鍵の一覧を保存する', async () => {
+  test('公開鍵は、足したらすぐ、消すときは確認してから、鍵の一覧を保存する', async () => {
     const { environment, sent } = serve([keyA], null);
     await renderRoute(Route, '/admin/backup', '/admin/backup', environment);
     await screen.findByText(keyA);
@@ -92,7 +99,7 @@ describe('バックアップの設定 (#1926)', () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]!.variables).toEqual({ input: { recipients: [keyA, keyB] } });
 
-    await act(async () => fireEvent.click(screen.getAllByRole('button', { name: '削除' })[0]!));
+    await confirmRemove();
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]!.variables).toEqual({ input: { recipients: [keyB] } });
   });
@@ -130,7 +137,7 @@ describe('バックアップの設定 (#1926)', () => {
     await renderRoute(Route, '/admin/backup', '/admin/backup', environment);
     await screen.findByText(keyA);
 
-    await act(async () => fireEvent.click(screen.getAllByRole('button', { name: '削除' })[0]!));
+    await confirmRemove();
     await waitFor(() => expect(sent).toHaveLength(1));
     // 古い一覧のまま keyB を消すと、keyA を戻してしまうので、押せない。
     const removes = screen.getAllByRole('button', { name: '削除' });
@@ -142,7 +149,7 @@ describe('バックアップの設定 (#1926)', () => {
     await renderRoute(Route, '/admin/backup', '/admin/backup', environment);
     await screen.findByText(keyA);
 
-    await act(async () => fireEvent.click(screen.getAllByRole('button', { name: '削除' })[0]!));
+    await confirmRemove();
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(
       screen.getAllByRole('button', { name: '削除' }).every((b) => b.hasAttribute('disabled')),

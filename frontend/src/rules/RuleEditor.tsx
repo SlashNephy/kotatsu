@@ -201,6 +201,7 @@ export function RuleEditor({
   });
   const [result, setResult] = useState<'saved' | 'error' | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [templateInvalid, setTemplateInvalid] = useState(false);
   // previewPrograms は、プレビューに出ている番組。ファイル名のテンプレートを当てはめる番組の候補にする。
   const [previewPrograms, setPreviewPrograms] = useState<{ id: string; name: string }[]>([]);
   const [create, creating] = useMutation<RuleEditorCreateMutation>(graphql`
@@ -230,7 +231,7 @@ export function RuleEditor({
     form.validFrom !== null &&
     form.validUntil !== null &&
     Date.parse(form.validFrom) >= Date.parse(form.validUntil);
-  const invalid = validityInvalid || durationsReversed(form);
+  const invalid = validityInvalid || durationsReversed(form) || templateInvalid;
   const set = (patch: Partial<RuleForm>) => {
     setResult(null);
     setFields(patch);
@@ -404,6 +405,7 @@ export function RuleEditor({
                     }
                     programs={previewPrograms}
                     disabled={readOnly}
+                    onInvalidChange={setTemplateInvalid}
                   />
                   <MarginFields
                     start={form.settings.startMarginSeconds}

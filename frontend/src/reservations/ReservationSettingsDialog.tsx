@@ -216,6 +216,7 @@ function Form({ id, onClose, onReserved }: Props) {
   const [fileNameTemplate, setFileNameTemplate] = useState(
     reservation?.settings.fileNameTemplate ?? '',
   );
+  const [templateInvalid, setTemplateInvalid] = useState(false);
   const [priority, setPriority] = useState<number | null>(reservation?.settings.priority ?? null);
   const [joinSegments, setJoinSegments] = useState<boolean | null>(
     reservation?.settings.joinSegments ?? null,
@@ -267,6 +268,9 @@ function Form({ id, onClose, onReserved }: Props) {
   const detectorLabel = (detector: CMDetector) =>
     t(detector === 'LOGO' ? 'admin.settings.cmDetectorLogo' : 'admin.settings.cmDetectorFfmpeg');
   const save = () => {
+    if (templateInvalid) {
+      return;
+    }
     setError(false);
     const settings = {
       poolId,
@@ -371,6 +375,7 @@ function Form({ id, onClose, onReserved }: Props) {
             onChange={setFileNameTemplate}
             fallback={rule.settings.fileNameTemplate}
             disabled={inFlight}
+            onInvalidChange={setTemplateInvalid}
           />
         ) : (
           <InheritedFileNameTemplateField
@@ -379,6 +384,7 @@ function Form({ id, onClose, onReserved }: Props) {
             value={fileNameTemplate}
             onChange={setFileNameTemplate}
             disabled={inFlight}
+            onInvalidChange={setTemplateInvalid}
           />
         )}
         <NumberInput
@@ -576,7 +582,7 @@ function Form({ id, onClose, onReserved }: Props) {
           <Button variant="default" onClick={onClose}>
             {t('reservations.settings.cancel')}
           </Button>
-          <Button type="submit" loading={inFlight}>
+          <Button type="submit" loading={inFlight} disabled={templateInvalid}>
             {t(program !== null ? 'reservations.settings.reserve' : 'reservations.settings.save')}
           </Button>
         </Group>

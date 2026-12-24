@@ -15,7 +15,8 @@ import { HardDrive, Check, Copy, Unlink, Link2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { MoreMenu, zonedFormat } from '../futon';
+import { MoreMenu, zonedFormat, useConfirm, SubTitle } from '../futon';
+import { canSaveClientApp } from './clientApp';
 import { GoogleDriveFolders, type SelectedFolder } from './GoogleDriveFolders';
 import { IssueLink, issueUrls } from './IssueLink';
 import { Section } from './Section';
@@ -91,11 +92,13 @@ export function GoogleDriveSettings({
   onRemoveFolder: (id: string) => void;
 }) {
   const { t } = useTranslation();
+  const { confirm, modal } = useConfirm();
   const drive = integration.drive ?? null;
   const revokedAt = drive?.revokedAt ?? null;
 
   return (
     <Section icon={HardDrive} title={t('admin.googleDrive.title')}>
+      {modal}
       <Stack gap="md">
         <Text size="sm" c="dimmed">
           {t('admin.googleDrive.help')}
@@ -154,7 +157,14 @@ export function GoogleDriveSettings({
                   <Menu.Item
                     color="red"
                     leftSection={<Unlink size={16} aria-hidden />}
-                    onClick={onDisconnect}
+                    onClick={() =>
+                      confirm({
+                        title: t('admin.googleDrive.disconnect'),
+                        message: t('admin.googleDrive.disconnectConfirm'),
+                        confirmLabel: t('admin.googleDrive.disconnect'),
+                        onConfirm: onDisconnect,
+                      })
+                    }
                   >
                     {t('admin.googleDrive.disconnect')}
                   </Menu.Item>
@@ -192,24 +202,39 @@ function GoogleAppForm({
   const { t } = useTranslation();
   const [clientId, setClientId] = useState(integration.clientId ?? '');
   const [clientSecret, setClientSecret] = useState('');
-  const changed = clientId.trim() !== (integration.clientId ?? '') || clientSecret !== '';
+  const savable = canSaveClientApp(integration, clientId, clientSecret);
+  const { confirm, modal } = useConfirm();
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    onSave(
-      clientSecret === ''
-        ? { clientId: clientId.trim() }
-        : { clientId: clientId.trim(), clientSecret },
-      () => setClientSecret(''),
-    );
+    if (!savable || busy) {
+      return;
+    }
+    const save = () =>
+      onSave(
+        clientSecret === ''
+          ? { clientId: clientId.trim() }
+          : { clientId: clientId.trim(), clientSecret },
+        () => setClientSecret(''),
+      );
+    if (clientId.trim() !== '') {
+      save();
+
+      return;
+    }
+    confirm({
+      title: t('admin.integrations.deleteAppTitle'),
+      message: t('admin.googleDrive.deleteAppConfirm'),
+      confirmLabel: t('admin.integrations.deleteApp'),
+      onConfirm: save,
+    });
   };
 
   return (
     <form onSubmit={submit}>
+      {modal}
       <Stack gap="xs">
         <Group gap="xs">
-          <Text size="sm" fw={700}>
-            {t('admin.googleDrive.clientId')}
-          </Text>
+          <SubTitle>{t('admin.googleDrive.clientId')}</SubTitle>
           <Badge size="sm" variant="light" color={integration.configured ? 'teal' : 'gray'}>
             {integration.configured
               ? t('admin.googleDrive.configured')
@@ -230,6 +255,7 @@ function GoogleAppForm({
                     copied ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden />
                   }
                   size="compact-xs"
+                  flex="none"
                   variant="default"
                   onClick={copy}
                 >
@@ -257,7 +283,7 @@ function GoogleAppForm({
             autoComplete="new-password"
             style={{ flex: '1 1 260px' }}
           />
-          <Button type="submit" size="compact-sm" disabled={!changed || busy}>
+          <Button type="submit" size="compact-sm" disabled={!savable || busy}>
             {t('admin.integrations.register')}
           </Button>
         </Group>

@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { userEvent, within } from 'storybook/test';
+import { userEvent } from 'storybook/test';
 
 import { failing, failingWith, holdAll, PageStory } from '../PageStory';
+import { confirmDialog } from '../menu';
 
 // 保存先 (/admin/storage) の画面 (#2056)。保存先プールの容量と、録画とファイルの片付け (ファイルの見つからない録画、
 // DB にないファイル、ライブラリの生成ファイル、ファイル名の付け直し) の、探した結果と操作の途中を並べる。
@@ -151,12 +152,6 @@ async function clickButton(canvas: Canvas, name: string, index = 0) {
     throw new Error('the story could not find button');
   }
   await userEvent.click(button);
-}
-
-// confirmDialog は、確認のダイアログの name のボタンを押す。
-async function confirmDialog(name: string) {
-  const dialog = await within(document.body).findByRole('dialog');
-  await userEvent.click(within(dialog).getByRole('button', { name }));
 }
 
 const searchMissing = (canvas: Canvas) => clickButton(canvas, '録画を検索');

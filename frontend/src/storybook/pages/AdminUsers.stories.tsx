@@ -118,8 +118,8 @@ export const DeleteConfirmed: Story = {
   args: { overrides: users },
   play: async (context) => {
     await chooseInMenu(context, 'member', '削除');
-    const target = await row(context, 'member');
-    await userEvent.type(target.getByRole('textbox'), 'member');
+    const dialog = within(await within(document.body).findByRole('dialog'));
+    await userEvent.type(dialog.getByRole('textbox'), 'member');
   },
 };
 
