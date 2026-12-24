@@ -4,7 +4,6 @@ import (
 	"path"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -72,8 +71,9 @@ func TestTranscodedPath(t *testing.T) {
 	for _, p := range []string{first, second} {
 		dir, name := path.Split(p)
 		assert.Equal(t, "anime/", dir)
-		assert.Less(t, len(name), 255, "the last character does not fit")
-		assert.True(t, utf8.ValidString(name))
+		// 足す値と拡張子で 24 バイト使うので、残りは 231 バイト。先頭の 1 バイトと、3 バイトの文字 76 個 (229 バイト) まで残す。
+		assert.True(t, strings.HasPrefix(name, "a"+strings.Repeat("あ", 76)+"~"), name)
+		assert.Len(t, name, 253)
 		assert.True(t, strings.HasSuffix(name, ".1080p-hevc.mp4"), name)
 	}
 	assert.Equal(t, first, domain.TranscodedPath(long+" (2).m2ts", "1080p-hevc"))
