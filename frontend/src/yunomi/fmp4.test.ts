@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
-import { aacInitSegment, mediaSegment, type Mp4Sample } from './fmp4';
+import { aacInitSegment, hevcInitSegment, mediaSegment, type Mp4Sample } from './fmp4';
+import type { HevcSps } from './hevcBitstream';
 
 // boxes は、data の from から to までに並ぶボックスを、種類と内容の範囲で返す。
 function boxes(data: Uint8Array, from = 0, to = data.length) {
@@ -44,6 +45,68 @@ describe('mediaSegment', () => {
     const tfdt = boxes(data, traf.start, traf.end).find(({ type }) => type === 'tfdt')!;
     const view = new DataView(data.buffer);
     expect(view.getUint32(tfdt.start + 4) * 2 ** 32 + view.getUint32(tfdt.start + 8)).toBe(time);
+  });
+});
+
+describe('hevcInitSegment', () => {
+  const sps: HevcSps = {
+    width: 3_840,
+    height: 2_160,
+    profileSpace: 0,
+    tier: 0,
+    profileIdc: 2,
+    compatibility: 0x2000_0000,
+    constraints: Uint8Array.of(0x90, 0, 0, 0, 0, 0),
+    level: 153,
+    chromaFormat: 1,
+    bitDepthLuma: 10,
+    bitDepthChroma: 10,
+    temporalLayers: 1,
+    temporalIdNested: true,
+    color: { primaries: 9, transfer: 18, matrix: 9, fullRange: false },
+  };
+  // entry は、hvc1 のサンプルエントリーの、固定長の 78 バイトと、続くボックスを返す。
+  const entry = (color: HevcSps['color']) => {
+    const data = hevcInitSegment(
+      {
+        sps: { ...sps, color },
+        vpsNals: [Uint8Array.of(0x40, 1)],
+        spsNals: [Uint8Array.of(0x42, 1, 2)],
+        ppsNals: [Uint8Array.of(0x44, 1)],
+      },
+      90_000,
+    );
+    let at = { start: 0, end: data.length };
+    for (const type of ['moov', 'trak', 'mdia', 'minf', 'stbl', 'stsd']) {
+      at = boxes(data, at.start, at.end).find((box) => box.type === type)!;
+    }
+    // stsd は、バージョンとフラグ、エントリーの数の 8 バイトの後にエントリーが並ぶ。
+    const hvc1 = boxes(data, at.start + 8, at.end)[0]!;
+    const children = boxes(data, hvc1.start + 78, hvc1.end);
+
+    return {
+      type: hvc1.type,
+      size: [...data.subarray(hvc1.start + 24, hvc1.start + 28)],
+      children: Object.fromEntries(
+        children.map(({ type, start, end }) => [type, [...data.subarray(start, end)]]),
+      ),
+    };
+  };
+
+  // hvcC の期待値は、ISO/IEC 14496-15 の HEVCDecoderConfigurationRecord の並びから書き出したもの。
+  test('大きさ、デコーダの設定、色の表し方を書く', () => {
+    const { type, size, children } = entry(sps.color);
+    expect(type).toBe('hvc1');
+    expect(size).toEqual([0x0f, 0x00, 0x08, 0x70]);
+    expect(children['hvcC']).toEqual([
+      1, 2, 32, 0, 0, 0, 144, 0, 0, 0, 0, 0, 153, 240, 0, 252, 253, 250, 250, 0, 0, 15, 3, 160, 0,
+      1, 0, 2, 64, 1, 161, 0, 1, 0, 3, 66, 1, 2, 162, 0, 1, 0, 2, 68, 1,
+    ]);
+    expect(children['colr']).toEqual([0x6e, 0x63, 0x6c, 0x78, 0, 9, 0, 18, 0, 9, 0]);
+  });
+
+  test('色の表し方が分からなければ、書かない', () => {
+    expect(Object.keys(entry(null).children)).toEqual(['hvcC']);
   });
 });
 

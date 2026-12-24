@@ -73,6 +73,17 @@ describe('RemuxPlayer', () => {
     expect(states).toEqual(['loading', 'converting', 'completed']);
   });
 
+  test('映像を渡し始める前に配信が終わったら、失敗で終える', async () => {
+    const { worker, player, states } = setup();
+    const onError = vi.fn();
+    player.addEventListener('error', onError);
+    const loading = player.load('/stream');
+    worker.receive({ load: 1, type: 'finish' });
+    await expect(loading).rejects.toThrow('ended before');
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(states).toEqual(['loading', 'error']);
+  });
+
   test('読み直したら、前の読み込みを失敗で終え、遅れて届いたものを破棄する', async () => {
     const { worker, player } = setup();
     const first = player.load('/first');

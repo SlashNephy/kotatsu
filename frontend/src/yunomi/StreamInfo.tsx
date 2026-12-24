@@ -20,7 +20,7 @@ import type {
 
 import { readVideoStats, type VideoStats } from './videoStats';
 import { useTimeshiftRates } from './useTimeshiftRates';
-import { languageName } from './QualitySelect';
+import { languageName, useQualityName } from './QualitySelect';
 import {
   StreamMeter,
   audioFormatKey,
@@ -192,6 +192,7 @@ export function StreamInfo({
   height = 240,
 }: Props) {
   const { t } = useTranslation();
+  const qualityName = useQualityName();
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   // clock は、tenban から届いた最新の放送の時計 (#1515)。届いた端末の時刻も添える。
   const clock = useRef<BroadcastClockSample | null>(null);
@@ -446,7 +447,7 @@ export function StreamInfo({
         )}
         <dl className={classes.list}>
           <dt>{t('player.stats.quality')}</dt>
-          <dd>{quality ?? '-'}</dd>
+          <dd>{quality === null ? '-' : qualityName(quality)}</dd>
           {browserTs && (
             <>
               <dt>{t('player.streamInfo.source')}</dt>
@@ -463,7 +464,7 @@ export function StreamInfo({
               </dd>
             </>
           )}
-          {/* 放送からの遅れは、ブラウザが TS を受け取る経路 (変換とデコード) で、tenban から放送の時計が届いたときだけ出す (#1515)。 */}
+          {/* 放送からの遅れは、ブラウザが TS を受け取る経路 (変換、デコード、詰め替え) で、tenban から放送の時計が届いたときだけ出す (#1515)。 */}
           {snapshot?.delay != null && (
             <>
               <dt>{t('player.streamInfo.broadcastDelay')}</dt>

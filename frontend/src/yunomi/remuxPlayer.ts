@@ -127,6 +127,11 @@ export class RemuxPlayer extends EventTarget implements StreamPlayer {
         sink.append(message.track, message.data);
         break;
       case 'finish':
+        // 映像を渡し始める前に終わると、sink にはトラックがなく、終わりを通知できない。
+        if (this.state === 'loading') {
+          this.fail(new Error('the stream ended before the video started'));
+          break;
+        }
         sink.finish();
         break;
       case 'origin':

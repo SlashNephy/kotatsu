@@ -104,6 +104,7 @@ class FakeBuffer extends EventTarget {
   updating = false;
   spans: Span[] = [];
   appended: number[] = [];
+  types: string[] = [];
   removed: Span[] = [];
   quota = false;
   get buffered() {
@@ -115,6 +116,9 @@ class FakeBuffer extends EventTarget {
     }
     this.appended.push(data[0]!);
     this.updating = true;
+  }
+  changeType(mimeType: string) {
+    this.types.push(mimeType);
   }
   remove(from: number, to: number) {
     this.removed.push([from, to]);
@@ -252,6 +256,38 @@ describe('RemuxSink', () => {
     buffer.done();
     expect(buffer.appended).toEqual([100, 1]);
     expect(events.onError).not.toHaveBeenCalled();
+  });
+
+  test('途中の初期化セグメントが上限に当たっても、失敗にせず入れ直す', () => {
+    const { video, sink, source, events } = setup();
+    source.open();
+    sink.open(videoInit, null);
+    const buffer = source.buffers.get('video')!;
+    buffer.done();
+    buffer.quota = true;
+    sink.init('video', { mimeType: 'video2', data: Uint8Array.of(101) });
+    expect(events.onError).not.toHaveBeenCalled();
+    expect(events.onReady).toHaveBeenLastCalledWith(false);
+
+    buffer.spans = [[0, 6]];
+    Object.defineProperty(video, 'currentTime', { value: 3, writable: true });
+    vi.advanceTimersByTime(remuxSinkParams.tickMs);
+    buffer.quota = false;
+    buffer.done();
+    expect(buffer.appended).toEqual([100, 101]);
+    expect(buffer.types).toEqual(['video2']);
+  });
+
+  test('ManagedMediaSource が読み込みを控えてほしい間は、読むのを待たせる', () => {
+    const { sink, source, events } = setup();
+    source.open();
+    sink.open(videoInit, null);
+    Object.assign(source, { streaming: false });
+    vi.advanceTimersByTime(remuxSinkParams.tickMs);
+    expect(events.onReady).toHaveBeenLastCalledWith(false);
+    Object.assign(source, { streaming: true });
+    vi.advanceTimersByTime(remuxSinkParams.tickMs);
+    expect(events.onReady).toHaveBeenLastCalledWith(true);
   });
 
   test('最初の範囲より前で止まっていたら、範囲の始まりへ移る', () => {

@@ -499,6 +499,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
   // 読み直すと再生を始めるので、一時停止している間は待ち、再生を始めたところで読み直す。
   usePictureInPictureReturn(pip.container !== null, reloadHere, media);
   // tenban が止まる前に通知してきたら、ブラウザ内での変換では、新しい接続を張ってから切り替える (#1085)。
+  // 詰め替えの経路では、裏で読み込まずに、すぐ読み直す (設計書 7.2)。
   // kyusu の経路は、セグメントごとに読むので、止まる tenban を避けて次のセグメントを読む。つなぎ直さなくてよい。
   const drains = useStreamsDrains();
   const seenDrains = useRef(drains);
@@ -507,7 +508,7 @@ export function LivePlayer({ source }: { source: LiveSource }) {
       return;
     }
     seenDrains.current = drains;
-    if (route.kind === 'convert' && disconnection === null) {
+    if ((route.kind === 'convert' || route.kind === 'remux') && disconnection === null) {
       // oxlint-disable-next-line react/set-state-in-effect -- tenban が止まる通知に応えて、新しい接続を張るため (#2626)
       setSession((n) => n + 1);
     }

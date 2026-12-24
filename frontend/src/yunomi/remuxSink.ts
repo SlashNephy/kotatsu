@@ -251,18 +251,16 @@ export class RemuxSink {
     if (entry === undefined || this.full) {
       return;
     }
-    if (entry.kind === 'init') {
-      if (entry.init.mimeType !== track.mimeType) {
-        buffer.changeType(entry.init.mimeType);
-        track.mimeType = entry.init.mimeType;
-      }
-      buffer.appendBuffer(entry.init.data as Uint8Array<ArrayBuffer>);
-      queue.shift();
-
-      return;
-    }
     try {
-      buffer.appendBuffer(entry.data);
+      if (entry.kind === 'init') {
+        if (entry.init.mimeType !== track.mimeType) {
+          buffer.changeType(entry.init.mimeType);
+          track.mimeType = entry.init.mimeType;
+        }
+        buffer.appendBuffer(entry.init.data as Uint8Array<ArrayBuffer>);
+      } else {
+        buffer.appendBuffer(entry.data);
+      }
     } catch (error) {
       if (error instanceof DOMException && error.name === 'QuotaExceededError') {
         // 再生が進んで、破棄できる分ができるまで待つ (tick)。
@@ -273,7 +271,9 @@ export class RemuxSink {
       throw error;
     }
     queue.shift();
-    this.queuedBytes -= entry.data.length;
+    if (entry.kind === 'segment') {
+      this.queuedBytes -= entry.data.length;
+    }
   }
 
   private tick(): void {
