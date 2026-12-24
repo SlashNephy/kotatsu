@@ -8,11 +8,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 	"uuid"
@@ -138,8 +138,10 @@ func (m *Manager) check(ctx context.Context, row *sqlc.StoragePool, mounted []st
 		return nil, err
 	}
 	result := &PoolResult{PoolID: row.ID, FreeBytes: free, Deleted: 0, Low: false}
-	// skipped は、録画ファイルが見つからずに飛ばした録画の数。次の候補を読むときに、その分だけずらす。
+	// skipped は、録画ファイルが見つからないか、消せずに飛ばした録画の数。次の候補を読むときに、その分だけずらす。
 	skipped := int32(0)
+	// undeletable は、ファイルを消せないと分かったディレクトリ。同じディレクトリを何度も確認せず、ログも 1 度だけ出す。
+	undeletable := map[string]struct{}{}
 	// 候補を読んでから消すまでに保護されたなどで消せなかったときも、読み直しが続かないよう、試す回数にも上限を設ける。
 	for attempts := 0; free < threshold && attempts < 2*maxDeletionsPerPool && result.Deleted < maxDeletionsPerPool && skipped < maxDeletionsPerPool; attempts++ {
 		candidates, err := sqlc.New(m.pool).ListDeletableRecordings(ctx, sqlc.ListDeletableRecordingsParams{
@@ -168,11 +170,18 @@ func (m *Manager) check(ctx context.Context, row *sqlc.StoragePool, mounted []st
 			continue
 		}
 		// 録画の記録を消してからファイルを消すので、ファイルを消せないと、記録だけが消えて空きは増えない。次の回も同じことを繰り返すので、先に確認する。
-		if err := checkRemovable(file); err != nil {
-			m.logger.WarnContext(ctx, "cannot remove files in the storage pool; stopped deleting for now",
-				slog.String("pool_id", row.ID), slog.Any("error", err))
+		dir := filepath.Dir(file)
+		if _, ok := undeletable[dir]; !ok {
+			if err := checkRemovable(dir); err != nil {
+				m.logger.WarnContext(ctx, "skipped the recordings in a directory whose files cannot be removed",
+					slog.String("pool_id", row.ID), slog.Any("error", err))
+				undeletable[dir] = struct{}{}
+			}
+		}
+		if _, ok := undeletable[dir]; ok {
+			skipped++
 
-			break
+			continue
 		}
 		deleted, err := m.delete(ctx, candidates[0].ID, row.ID)
 		if err != nil {
@@ -309,16 +318,24 @@ func (m *Manager) findFile(ctx context.Context, recordingID uuid.UUID, poolID st
 	return "", nil
 }
 
-// checkRemovable は、ファイル path を消せるかを、同じディレクトリに空のファイルを作って確認する。
-// 権限がないか、読み取り専用でマウントしているときだけエラーを返す。空きがなくて作れないときは、消せば空きが増えるので、消せるとみなす。
-func checkRemovable(path string) error {
-	probe, err := os.CreateTemp(filepath.Dir(path), ".kotatsu-*")
-	if err == nil {
+// checkRemovable は、ディレクトリ dir のファイルを消せるかを、空のファイルを作って消して確認する。
+// 空きがなくて作れないときは、消せば空きが増えるので、消せるとみなす。ほかの理由 (権限がない、読み取り専用など) で作れないときはエラーを返す。
+func checkRemovable(dir string) error {
+	probe, err := os.CreateTemp(dir, ".kotatsu-*")
+	switch {
+	case err == nil:
 		return errors.Join(probe.Close(), os.Remove(probe.Name()))
-	}
-	if errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS) {
+	case isDiskFull(err):
+		return nil
+	default:
 		return fmt.Errorf("the directory is not writable: %w", err)
 	}
+}
 
-	return nil
+// isDiskFull は、err が、空きがないか、容量の割り当てを使い切ったエラーかどうかを返す。
+func isDiskFull(err error) bool {
+	// windowsDiskFull は、Windows の ERROR_DISK_FULL。ほかの OS では、同じ番号が別のエラーを表す。
+	const windowsDiskFull = syscall.Errno(112)
+
+	return errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) || runtime.GOOS == "windows" && errors.Is(err, windowsDiskFull)
 }

@@ -150,6 +150,18 @@ func (f *fixture) recording(t *testing.T, name, state string, protected bool) uu
 	return recordingID
 }
 
+// moveInto は、録画 recordingID のファイルを、プールの中の新しいディレクトリ dir に移す。
+func (f *fixture) moveInto(t *testing.T, recordingID uuid.UUID, dir string) {
+	t.Helper()
+
+	var path string
+	err := f.pool.QueryRow(t.Context(), `UPDATE recording_files f SET path = $2 || '/' || f.path FROM recording_files old
+		WHERE f.recording_id = $1 AND old.id = f.id RETURNING old.path`, recordingID, dir).Scan(&path)
+	require.NoError(t, err)
+	require.NoError(t, os.Mkdir(filepath.Join(f.dir, dir), 0o755))
+	require.NoError(t, os.Rename(filepath.Join(f.dir, path), filepath.Join(f.dir, dir, path)))
+}
+
 // subPoolSegment は、録画 recordingID に、プール subPoolID のセグメントのファイルを足す。セグメントの ID を返す。
 func (f *fixture) subPoolSegment(t *testing.T, recordingID uuid.UUID, name string) uuid.UUID {
 	t.Helper()
@@ -447,25 +459,47 @@ func TestRunOnceKeepsRecordingsWithoutFiles(t *testing.T) {
 	assert.Equal(t, []string{"古い録画", "後の録画"}, f.names(t))
 }
 
-// TestRunOnceKeepsRecordingsInReadOnlyPool は、ファイルを消せないプールで、録画の記録だけを消し続けないことを確認する。
-func TestRunOnceKeepsRecordingsInReadOnlyPool(t *testing.T) {
+// TestRunOnceKeepsUndeletableRecordings は、ファイルを消せないディレクトリの録画の記録だけを消し続けず、消せる録画に進むことを確認する。
+func TestRunOnceKeepsUndeletableRecordings(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("directory permissions do not prevent removing files")
 	}
 
-	f := newFixtureWithFreeSpace(t, func(string) (uint64, error) { return 1 << 20, nil })
-	f.recording(t, "old", "completed", false)
-	f.recording(t, "new", "completed", false)
-	f.setThreshold(t, 2<<20)
-	before := f.names(t)
-	require.NoError(t, os.Chmod(f.dir, 0o555))
-	t.Cleanup(func() { assert.NoError(t, os.Chmod(f.dir, 0o755)) })
-
-	for range 2 {
-		f.runOnce(t)
+	const oldest, middle, newest = "消せない 1", "消せない 2", "新しい番組"
+	tests := []struct {
+		name string
+		// movable は、いちばん新しい録画を、消せるディレクトリに置くかどうか。
+		movable     bool
+		wantDeleted int
+		want        []string
+	}{
+		{name: "どの録画も消せない", movable: false, wantDeleted: 0, want: []string{oldest, middle, newest}},
+		{name: "新しい録画だけを消せる", movable: true, wantDeleted: 1, want: []string{oldest, middle}},
 	}
-	assert.Equal(t, before, f.names(t))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixtureWithFreeSpace(t, func(string) (uint64, error) { return 1 << 20, nil })
+			f.recording(t, oldest, "completed", false)
+			f.recording(t, middle, "completed", false)
+			newestID := f.recording(t, newest, "completed", false)
+			if tt.movable {
+				f.moveInto(t, newestID, "writable")
+			}
+			f.setThreshold(t, 2<<20)
+			require.NoError(t, os.Chmod(f.dir, 0o555))
+			t.Cleanup(func() { assert.NoError(t, os.Chmod(f.dir, 0o755)) })
+
+			results := f.runOnce(t)
+			require.Len(t, results, 1)
+			assert.Equal(t, tt.wantDeleted, results[0].Deleted)
+			assert.True(t, results[0].Low)
+			f.runOnce(t)
+			assert.Equal(t, tt.want, f.names(t))
+		})
+	}
 }
 
 // TestRunOnceStopsWhenFreeSpaceDoesNotGrow は、録画を消しても空き容量が増えなければ、その回は消すのをやめることを確認する。
