@@ -507,7 +507,9 @@ func (r *Recorder) hasPeers(ctx context.Context) bool {
 	if r.opts.Peers == nil {
 		return false
 	}
-	n, err := r.opts.Peers(ctx)
+	peersCtx, cancel := context.WithTimeout(ctx, r.opts.DatabaseTimeout)
+	defer cancel()
+	n, err := r.opts.Peers(peersCtx)
 	if err != nil {
 		r.logger.WarnContext(ctx, "failed to count other mikan instances", slog.Any("error", err))
 
@@ -538,7 +540,9 @@ func (r *Recorder) unreachableTooLong(ctx context.Context, reason domain.Recordi
 // release は、録画できなかった理由を録画の行に残し、担当を手放させるために ErrRecorderUnavailable を返す (#524)。
 // ほかの mikan も録れなければ、neko がこの理由で録画を失敗にする。
 func (r *Recorder) release(ctx context.Context, recording *sqlc.Recording, reason domain.RecordingFailureReason, detail string) error {
-	err := sqlc.New(r.pool).SetRecordingFailureHint(ctx, sqlc.SetRecordingFailureHintParams{
+	hintCtx, cancel := context.WithTimeout(ctx, r.opts.DatabaseTimeout)
+	defer cancel()
+	err := sqlc.New(r.pool).SetRecordingFailureHint(hintCtx, sqlc.SetRecordingFailureHintParams{
 		FailureReason: new(reason), FailureDetail: nonEmpty(detail), Now: r.clock.Now(), ID: recording.ID,
 	})
 	if err != nil {
@@ -578,6 +582,8 @@ func (r *Recorder) excludeOverlap(ctx context.Context, logger *slog.Logger, reco
 
 // successorStart は、引き継いだ新しい mikan のセグメントが始まった時刻を返す。まだなければ nil を返す。
 func (r *Recorder) successorStart(ctx context.Context, recording *sqlc.Recording, seg *segment) (*time.Time, error) {
+	ctx, cancel := context.WithTimeout(ctx, r.opts.DatabaseTimeout)
+	defer cancel()
 	files, err := sqlc.New(r.pool).ListRecordingFiles(ctx, recording.ID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list the recording files: %w", err)
@@ -1045,7 +1051,7 @@ func (r *Recorder) waitUntilOpen(ctx context.Context, assignment *Assignment) (s
 	// cache は、最後に読めた予約と録画設定。開始の前後に DB に届かなくても、これで録画を始める (#1073)。
 	var cache *sessionCache
 	for {
-		reservation, err := sqlc.New(r.pool).GetReservationForRecording(ctx, assignment.ReservationID)
+		reservation, err := r.reservationToRecord(ctx, assignment.ReservationID)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			// 録画を始める前に予約が消された。無効にしたときと同じく、録画せずに終える。
@@ -1092,6 +1098,15 @@ func (r *Recorder) waitUntilOpen(ctx context.Context, assignment *Assignment) (s
 		case <-ticker.C:
 		}
 	}
+}
+
+// reservationToRecord は開始を待つ間に予約を読む。DB への接続が応答のないまま詰まっても、前に読めた予約で録画を始められるよう、
+// DB を待つのは DatabaseTimeout までにする。
+func (r *Recorder) reservationToRecord(ctx context.Context, reservationID uuid.UUID) (sqlc.GetReservationForRecordingRow, error) {
+	ctx, cancel := context.WithTimeout(ctx, r.opts.DatabaseTimeout)
+	defer cancel()
+
+	return sqlc.New(r.pool).GetReservationForRecording(ctx, reservationID)
 }
 
 // segment は、書いている録画ファイルと、そのインデックス。
@@ -1931,16 +1946,7 @@ func (r *Recorder) closeSegment(
 	writes := []pendingWrite{closeFile, r.saveSegmentStats(seg, stats, now), r.saveLogos}
 	if stop.Err() != nil {
 		// リースを失ったか、止めるときは、DB に届くのを待たずに、1 度だけ書いてみる。
-		if err := tracker.pending.save(ctx, r, tracker); err != nil {
-			errs = append(errs, err)
-		}
-		for _, write := range writes {
-			if err := write(ctx, sqlc.New(r.pool), recording.ID); err != nil {
-				errs = append(errs, err)
-			}
-		}
-
-		return false, errors.Join(errs...)
+		return false, errors.Join(append(errs, r.saveOnce(ctx, tracker, recording, writes))...)
 	}
 	// DB に届かなければ、記録は DB に届くようになってからにし、待たずに次のセグメントに進む (#1073)。
 	for _, write := range writes {
@@ -1950,6 +1956,26 @@ func (r *Recorder) closeSegment(
 	}
 
 	return discarded, errors.Join(errs...)
+}
+
+// saveOnce は記録できていないものと writes を、やり直さずに 1 度だけ書く。DB に届かなければ残りも書けないので、書かずに返る。
+// DB への接続が応答のないまま詰まっても、mikan が止まれるよう、1 つを書くのに待つのは DatabaseTimeout までにする。
+func (r *Recorder) saveOnce(ctx context.Context, tracker *endTracker, recording *sqlc.Recording, writes []pendingWrite) error {
+	savePending := func(ctx context.Context, _ *sqlc.Queries, _ uuid.UUID) error {
+		return tracker.pending.save(ctx, r, tracker)
+	}
+	errs := make([]error, 0, len(writes)+1)
+	for _, write := range append([]pendingWrite{savePending}, writes...) {
+		writeCtx, cancel := context.WithTimeout(ctx, r.opts.DatabaseTimeout)
+		err := write(writeCtx, sqlc.New(r.pool), recording.ID)
+		cancel()
+		errs = append(errs, err)
+		if database.IsUnavailable(err) {
+			break
+		}
+	}
+
+	return errors.Join(errs...)
 }
 
 // discardSegmentFile は、何も書かないまま閉じたセグメント seg の記録を消し、録画ファイルとインデックスも消す書き込みを返す。
@@ -2230,7 +2256,9 @@ func (r *Recorder) finishLeftOver(ctx context.Context, assignment *Assignment, r
 	if reservation.Enabled && (reservation.PlannedStartAt == nil || reservation.PlannedEndAt == nil || r.clock.Now().Before(*reservation.PlannedEndAt)) {
 		return nil
 	}
-	recording, err := sqlc.New(r.pool).GetRecordingInProgressByReservation(ctx, &reservation.ID)
+	dbCtx, cancel := context.WithTimeout(ctx, r.opts.DatabaseTimeout)
+	recording, err := sqlc.New(r.pool).GetRecordingInProgressByReservation(dbCtx, &reservation.ID)
+	cancel()
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}

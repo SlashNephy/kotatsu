@@ -49,7 +49,7 @@ func (e *Elector) Run(ctx context.Context, lead Lead) error {
 	defer ticker.Stop()
 
 	for {
-		generation, acquired, err := e.manager.TryAcquire(ctx)
+		generation, acquired, err := e.tryAcquire(ctx)
 		switch {
 		case err != nil && ctx.Err() == nil:
 			e.logger.WarnContext(ctx, "failed to acquire the lease", slog.Any("error", err))
@@ -132,6 +132,15 @@ func (e *Elector) lead(ctx context.Context, generation int64, lead Lead, ticker 
 			sinceReset = e.clock.StartStopwatch()
 		}
 	}
+}
+
+// tryAcquire は renewInterval を上限にリースを取る。DB への接続が応答のないまま詰まっても、次の間隔で取り直せるようにする。
+// 上限がないと、DB が戻った後も取得が返らず、リーダーのいない状態が続く。
+func (e *Elector) tryAcquire(ctx context.Context) (int64, bool, error) {
+	acquireCtx, cancel := context.WithTimeout(ctx, e.renewInterval)
+	defer cancel()
+
+	return e.manager.TryAcquire(acquireCtx)
 }
 
 // renew は generation の世代のリースを延長する。延長が DB で詰まっても timeout で止まるよう、ctx に期限を付ける (#2313)。
