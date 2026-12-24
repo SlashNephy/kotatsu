@@ -990,12 +990,18 @@ func TestAdvanceWishlist(t *testing.T) {
 		name        string
 		destination string
 		number      *float64
-		want        []string
+		// workID は、記録した作品。見たいリストにあるのは 10 だけ。
+		workID int32
+		want   []string
+		// advanced は、進めたことを、開いている画面に通知するかどうか。
+		advanced bool
 	}{
-		{name: "AniList advances the progress", destination: animerecord.DestinationAniList, number: new(5.0), want: []string{annictUnchanged, "anilist:5"}},
-		{name: "Annict advances only its own entry", destination: animerecord.DestinationAnnict, number: new(5.0), want: []string{"annict:5", aniListUnchanged}},
-		{name: "an episode without a number does not advance", destination: animerecord.DestinationAniList, number: nil, want: []string{annictUnchanged, aniListUnchanged}},
-		{name: "a fractional episode does not advance", destination: animerecord.DestinationAniList, number: new(12.5), want: []string{annictUnchanged, aniListUnchanged}},
+		{name: "AniList advances the progress", destination: animerecord.DestinationAniList, number: new(5.0), workID: 10, want: []string{annictUnchanged, "anilist:5"}, advanced: true},
+		{name: "Annict advances only its own entry", destination: animerecord.DestinationAnnict, number: new(5.0), workID: 10, want: []string{"annict:5", aniListUnchanged}, advanced: true},
+		{name: "an episode without a number does not advance", destination: animerecord.DestinationAniList, number: nil, workID: 10, want: []string{annictUnchanged, aniListUnchanged}, advanced: false},
+		{name: "a fractional episode does not advance", destination: animerecord.DestinationAniList, number: new(12.5), workID: 10, want: []string{annictUnchanged, aniListUnchanged}, advanced: false},
+		{name: "an earlier episode does not advance", destination: animerecord.DestinationAniList, number: new(1.0), workID: 10, want: []string{annictUnchanged, aniListUnchanged}, advanced: false},
+		{name: "a work outside the wishlist is not told", destination: animerecord.DestinationAniList, number: new(5.0), workID: 99, want: []string{annictUnchanged, aniListUnchanged}, advanced: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1008,7 +1014,11 @@ VALUES ($1, $2, 10, 'watching', 'title', 2, now())`, f.alice.UserID, destination
 				require.NoError(t, err)
 			}
 
-			f.service.AdvanceWishlist(t.Context(), f.pool, f.alice.UserID, tt.destination, []int32{10}, tt.number)
+			before := f.wishlistVersion(t)
+
+			f.service.AdvanceWishlist(t.Context(), f.pool, f.alice.UserID, tt.destination, []int32{tt.workID}, tt.number)
+
+			assert.Equal(t, tt.advanced, f.wishlistVersion(t) > before, "the open screens are told only when the progress may have changed")
 
 			rows, err := f.pool.Query(t.Context(), `SELECT destination || ':' || progress FROM anime_wishlist_entries ORDER BY destination DESC`)
 			require.NoError(t, err)

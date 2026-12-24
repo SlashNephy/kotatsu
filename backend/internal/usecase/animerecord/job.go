@@ -17,6 +17,7 @@ import (
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
+	"github.com/SlashNephy/kotatsu/internal/infra/notify"
 	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
 	"github.com/SlashNephy/kotatsu/internal/usecase/notification"
 	"github.com/SlashNephy/kotatsu/internal/usecase/settings"
@@ -231,9 +232,14 @@ func (s *Service) advanceWishlist(ctx context.Context, db sqlc.DBTX, userID uuid
 	if number == nil || *number < 0 || *number != math.Trunc(*number) || *number > math.MaxInt32 || len(workIDs) == 0 {
 		return
 	}
-	if err := sqlc.New(db).AdvanceAnimeWishlistProgress(ctx, sqlc.AdvanceAnimeWishlistProgressParams{
+	advanced, err := sqlc.New(db).AdvanceAnimeWishlistProgress(ctx, sqlc.AdvanceAnimeWishlistProgressParams{
 		EpisodeNumber: int32(*number), UserID: userID, Destination: name, WorkIds: workIDs,
-	}); err != nil {
+	})
+	if err == nil && advanced > 0 {
+		// 開いている視聴管理の画面のカードを、次のエピソードに進める。
+		_, err = notify.Publish(ctx, db, s.clock, WishlistNotifyChannel)
+	}
+	if err != nil {
 		s.logger.WarnContext(ctx, "failed to advance the wishlist progress after recording",
 			slog.String("destination", name), slog.Any("error", err))
 	}
