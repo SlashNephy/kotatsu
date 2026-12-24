@@ -58,12 +58,15 @@ type ProgramInput struct {
 	EventID          int64
 	FollowEventRelay bool
 	Overrides        *domain.RecordingOverrides
+	// EnableExisting は、同じ番組の手動予約やリレー予約が無効なら、有効に戻すかどうか。人がこの番組を予約したときに真にする。
+	// 取り込みでは、人が取り消した予約を戻さないよう、偽にする。
+	EnableExisting bool
 }
 
 // CreateProgram は番組予約を作る。番組情報は EPG からコピーする。
 // 同じ番組の予約がすでにあれば、作らずにその予約を返し、created を false にする (設計書 4.1)。
 // すでにあるのがルール予約なら、手動の設定をルールの設定より優先するため、手動の番組予約に切り替える。
-// 無効にした予約なら、有効に戻して手動の設定に置き換える。
+// in.EnableExisting なら、無効にした手動予約とリレー予約も有効に戻し、手動の設定に置き換える。
 func (r *Reservations) CreateProgram(ctx context.Context, db Beginner, actor *audit.Actor, in *ProgramInput) (*domain.Reservation, bool, error) {
 	settings, err := EncodeOverrides(in.Overrides)
 	if err != nil {
@@ -100,10 +103,10 @@ func (r *Reservations) CreateProgram(ctx context.Context, db Beginner, actor *au
 		promoted := int64(0)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
-			// 同じ番組の予約がすでにある。ルール予約か無効にした予約なら、有効な手動の番組予約にする。
+			// 同じ番組の予約がすでにある。ルール予約か、人が予約し直した無効の予約なら、有効な手動の番組予約にする。
 			promoted, err = q.PromoteReservation(ctx, sqlc.PromoteReservationParams{
 				FollowEventRelay: in.FollowEventRelay, Settings: settings, Now: r.clock.Now(), UpdatedBy: userOf(actor),
-				ServiceID: in.ServiceID, EventID: &in.EventID,
+				ServiceID: in.ServiceID, EventID: &in.EventID, EnableExisting: in.EnableExisting,
 			})
 			if err != nil {
 				return fmt.Errorf("failed to turn the reservation into an enabled program reservation: %w", err)

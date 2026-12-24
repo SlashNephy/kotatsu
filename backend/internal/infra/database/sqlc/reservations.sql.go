@@ -629,7 +629,7 @@ const promoteReservation = `-- name: PromoteReservation :execrows
 UPDATE reservations
 SET kind = 'program', enabled = true, disabled_reason = NULL, disabled_service_id = NULL,
   follow_event_relay = $1, settings = $2, updated_at = $3, updated_by = $4
-WHERE service_id = $5 AND event_id = $6 AND (kind = 'rule' OR NOT enabled)
+WHERE service_id = $5 AND event_id = $6 AND (kind = 'rule' OR ($7::boolean AND NOT enabled))
 `
 
 type PromoteReservationParams struct {
@@ -639,9 +639,11 @@ type PromoteReservationParams struct {
 	UpdatedBy        *uuid.UUID
 	ServiceID        int64
 	EventID          *int64
+	EnableExisting   bool
 }
 
-// ルール予約か、無効にした番組予約を、有効な手動の番組予約にし、手動の設定を書き込む (設計書 4.1)。有効な手動の予約は変えない。
+// ルール予約を、有効な手動の番組予約にし、手動の設定を書き込む (設計書 4.1)。有効な手動の予約は変えない。
+// enable_existing なら、無効にした手動予約とリレー予約も、同じく有効に戻す。
 // Kotatsu が無効にした理由も消す (#1500)。一致したルールとの関連は残す。
 func (q *Queries) PromoteReservation(ctx context.Context, arg PromoteReservationParams) (int64, error) {
 	result, err := q.db.Exec(ctx, promoteReservation,
@@ -651,6 +653,7 @@ func (q *Queries) PromoteReservation(ctx context.Context, arg PromoteReservation
 		arg.UpdatedBy,
 		arg.ServiceID,
 		arg.EventID,
+		arg.EnableExisting,
 	)
 	if err != nil {
 		return 0, err

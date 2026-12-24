@@ -107,7 +107,7 @@ func toolList() []*tool {
 			`mutation($id: ID!, $input: ReservationUpdateInput!) { updateReservation(id: $id, input: $input) { `+reservationFields+` } }`),
 		deleteTool("delete_reservation", "予約の削除",
 			"予約を消す。ルールに一致する予約とリレー予約は、消すとまた作られるので、消さずに無効にする。",
-			`mutation($id: ID!) { deleteReservation(id: $id) { id } }`),
+			`mutation($id: ID!) { deleteReservation(id: $id) { id reservation { id enabled } } }`),
 		readTool("list_rules", "ルールの一覧",
 			"録画のルール (条件に合う番組を自動で予約する) の一覧を返す。",
 			`query { rules { `+ruleFields+` } }`),

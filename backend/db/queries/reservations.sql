@@ -76,12 +76,13 @@ ON CONFLICT (service_id, event_id) WHERE event_id IS NOT NULL DO NOTHING
 RETURNING id;
 
 -- name: PromoteReservation :execrows
--- ルール予約か、無効にした番組予約を、有効な手動の番組予約にし、手動の設定を書き込む (設計書 4.1)。有効な手動の予約は変えない。
+-- ルール予約を、有効な手動の番組予約にし、手動の設定を書き込む (設計書 4.1)。有効な手動の予約は変えない。
+-- enable_existing なら、無効にした手動予約とリレー予約も、同じく有効に戻す。
 -- Kotatsu が無効にした理由も消す (#1500)。一致したルールとの関連は残す。
 UPDATE reservations
 SET kind = 'program', enabled = true, disabled_reason = NULL, disabled_service_id = NULL,
   follow_event_relay = @follow_event_relay, settings = @settings, updated_at = @now, updated_by = @updated_by
-WHERE service_id = @service_id AND event_id = @event_id AND (kind = 'rule' OR NOT enabled);
+WHERE service_id = @service_id AND event_id = @event_id AND (kind = 'rule' OR (@enable_existing::boolean AND NOT enabled));
 
 -- name: SetReservationEnabled :execrows
 -- 有効に戻すときは、UpdateReservation と同じく、Kotatsu が無効にした理由を消す (#1500)。
