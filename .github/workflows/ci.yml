@@ -410,7 +410,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: jdx/mise-action@v5.6.2
       - uses: $/.github/actions/pnpm-cache
-      - run: mise run //frontend:check
+      - run: mise run //frontend:lint
       # Vitest はカバレッジを計測して流す。合計はジョブの要約に、HTML の報告は成果物に残す。
       - run: mise run //frontend:test:coverage
       - if: always() && hashFiles('frontend/coverage/coverage-summary.json') != ''
