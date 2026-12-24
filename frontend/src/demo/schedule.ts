@@ -84,7 +84,7 @@ type Reservation = {
 };
 
 // tuners は、放送波ごとのチューナーの台数。番号は放送波をまたいで通しで振る。
-const tuners: Record<string, number[]> = { GR: [0, 1], BS: [2, 3] };
+const tuners: Record<string, number[]> = { GR: [0, 1], BS: [2, 3], BS4K: [4] };
 
 export type Scheduler = ReturnType<typeof createScheduler>;
 

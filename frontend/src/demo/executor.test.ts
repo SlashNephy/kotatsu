@@ -439,7 +439,7 @@ describe('demo guide and search', () => {
     );
     expect(ids[0]).toBe('Service:1032');
     expect(ids.slice(1, 3)).toEqual(['Service:1024', 'Service:1040']);
-    expect(ids).toHaveLength(9);
+    expect(ids).toHaveLength(10);
   });
 
   it('returns search results in the order of broadcast across services', async () => {

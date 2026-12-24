@@ -1,10 +1,10 @@
 import { demoAnimeEpisodes } from './anime';
 import { matchesKeyword, type DemoProgram, type KeywordInput } from './epg';
-import { demoStreamURL } from './streamURL';
+import { demoStreamURL, demoUhdStreamURL } from './streamURL';
 import { demoCommentsPath } from './jikkyo';
 
 // デモの録画 (#857)。放送が終わった番組から、ルールに当てはまるものなどを録画済みとして置く。
-// 録画ファイルはなく、映像は、どの録画もデモの映像 (demoStreamURL) を流す。
+// 録画ファイルはなく、映像は、どの録画もデモの映像 (2K は demoStreamURL、4K は demoUhdStreamURL) を流す。
 
 // RecordingRule は、録画を作ったルール。録画の最初の状態を作るときに、番組がどのルールに当てはまるかを見る。
 export type RecordingRule = {
@@ -150,6 +150,13 @@ export function createRecordings(options: {
   }
   if (finished[3] !== undefined) {
     finished[3].watched = true;
+  }
+  // 4K の録画の再生も試せるよう、4K の局の、放送が終わったばかりの番組を録画済みにする。
+  const uhd = past
+    .filter((item) => item.service.videoFormat === 'UHD')
+    .toSorted((a, b) => b.start - a.start)[0];
+  if (uhd !== undefined) {
+    add(uhd, { tags: ['4K'] });
   }
   // 放送中の番組を 1 つ、録画中にする。ドキュメントがなければ、ほかの番組にする。
   const airing = programs.filter((item) => item.start <= now && item.end > now);
@@ -305,11 +312,14 @@ export function createRecordings(options: {
       // デモでは録画のダウンロードを有効にしないので、チャプターのボタンは出ない。
       tvtplayChapterUrl: `/internal/media/recordings/${recording.id}/tvtplay.chapter`,
       // 録画の長さを、映像を繰り返して流す Service Worker (demo/stream-sw.js) に伝え、録画の終わりで流し終えさせる。
-      // 録画中の録画は、終わりが決まっていないので、終わらずに流す。
+      // 録画中の録画は、終わりが決まっていないので、終わらずに流す。4K の録画は、長さの分のセグメントを HLS のプレイリストに
+      // 並べるので、録画中でも番組の長さを付ける。
       streamUrl:
-        recordedUntil === null
-          ? demoStreamURL
-          : `${demoStreamURL}?length=${(program.end - program.start) / 1000}`,
+        program.service.videoFormat === 'UHD'
+          ? `${demoUhdStreamURL}?length=${(program.end - program.start) / 1000}`
+          : recordedUntil === null
+            ? demoStreamURL
+            : `${demoStreamURL}?length=${(program.end - program.start) / 1000}`,
     };
   };
 

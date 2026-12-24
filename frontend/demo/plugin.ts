@@ -5,16 +5,18 @@ import { readFileSync } from 'node:fs';
 import type { Plugin } from 'vite-plus';
 
 // mode が demo のときは、静的なデモ (#832) をビルドする。`vp build --mode demo` で使う。
-// demoStream は、静的なデモ (#832) のときだけ、合成の映像 (demo/stream.m2ts) と、
-// ライブ視聴と録画の再生で映像を繰り返して流す Service Worker (stream-sw.js と、それが読む demo/stream-loop.js) を出力に加える。
+// demoStream は、静的なデモ (#832) のときだけ、合成の映像 (demo/stream.m2ts と demo/stream-uhd.m2ts) と、ライブ視聴と録画の再生で
+// 映像を繰り返して流す Service Worker (stream-sw.js と、それが読む demo/stream-loop.js、demo/stream-hls.js) を出力に加える。
 // public に置くと、tenban に埋め込む通常のビルドにも入るので、ここで加える。
 // Service Worker は、デモの全体を受け持てるよう、base の直下に置く。
 // Storybook の画面の Story (#2056) も、映像を流すのに使う (.storybook/main.ts)。
 export function demoStream(): Plugin {
   const files = [
     { fileName: 'demo/stream.m2ts', source: './stream.m2ts', type: 'video/mp2t' },
+    { fileName: 'demo/stream-uhd.m2ts', source: './stream-uhd.m2ts', type: 'video/mp2t' },
     { fileName: 'stream-sw.js', source: './stream-sw.js', type: 'text/javascript' },
     { fileName: 'demo/stream-loop.js', source: './stream-loop.js', type: 'text/javascript' },
+    { fileName: 'demo/stream-hls.js', source: './stream-hls.js', type: 'text/javascript' },
   ];
 
   return {
