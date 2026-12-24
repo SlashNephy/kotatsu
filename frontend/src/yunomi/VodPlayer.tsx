@@ -998,10 +998,10 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
             />
             {/* エラーは、説明が長くても気づけるよう、説明のカードの上に出す (#2835)。 */}
             {error !== null && (
-              <Alert color="red" role="alert">
-                <Group justify="space-between" gap="xs">
+              <Alert color="amber" role="alert">
+                <Group justify="space-between" gap="sm" wrap="nowrap">
                   <Text size="sm">{error}</Text>
-                  <Button size="compact-sm" variant="light" color="red" onClick={retry}>
+                  <Button size="xs" variant="default" flex="none" onClick={retry}>
                     {t('player.retry')}
                   </Button>
                 </Group>

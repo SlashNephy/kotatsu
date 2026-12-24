@@ -1297,13 +1297,18 @@ export function LivePlayer({ source }: { source: LiveSource }) {
             />
             {relay.notice !== null && <EventRelayAlert relay={relay} notice={relay.notice} />}
             {disconnection !== null && (
-              <Alert color="amber" role="alert" title={t('live.disconnected')}>
-                <Stack gap="xs" align="flex-start">
-                  <DisconnectionReason disconnection={disconnection} />
-                  <Button size="compact-sm" variant="light" color="amber" onClick={reconnectNow}>
+              <Alert color="amber" role="alert">
+                <Group justify="space-between" gap="sm" wrap="nowrap">
+                  <Stack gap={4} miw={0}>
+                    <Text size="sm" fw={700}>
+                      {t('live.disconnected')}
+                    </Text>
+                    <DisconnectionReason disconnection={disconnection} />
+                  </Stack>
+                  <Button size="xs" variant="default" flex="none" onClick={reconnectNow}>
                     {t('live.reconnectNow')}
                   </Button>
-                </Stack>
+                </Group>
               </Alert>
             )}
             {program !== null && (
