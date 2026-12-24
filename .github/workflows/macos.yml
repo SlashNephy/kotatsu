@@ -1,0 +1,48 @@
+name: macOS
+
+# 配布するアーカイブと Go のテストを、毎日、main で macOS のランナーで確認する (docs/testing.md)。
+# macOS (arm64) のランナーは空きがないと 15 分で取り消されるので、CI (ci.yml) では確認できないまま main に入ることがある。
+# 取り消しは日本時間の夜から朝に多く、昼は少なかった (2026 年 12 月に計測)。そこで、昼に流す。
+# 取り消されたら、手で動かし直すか、次の日の結果を待つ。
+on:
+  schedule:
+    # 毎日 13:17 (JST)。
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+  # この workflow を変えた PR では、マージの前に動きを確認する。
+  pull_request:
+    paths:
+      - .github/workflows/macos.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  archives:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5.6.2
+      - uses: $/.github/actions/archives
+
+  # macOS の最新の 2 つのバージョンで確認する。macos-latest は macOS 26 で、macOS 27 のランナーは xcode-27 の名前だけで選べる (2026 年 12 月)。
+  smoke:
+    needs: archives
+    permissions:
+      contents: read
+    uses: ./.github/workflows/smoke.yml
+    with:
+      go-tests: true
+      include: |
+        [
+          {"os": "macos-latest", "archive": "darwin_arm64.tar.gz", "sleep": "macos"},
+          {"os": "xcode-27", "archive": "darwin_arm64.tar.gz", "sleep": "macos"}
+        ]

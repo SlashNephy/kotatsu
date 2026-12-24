@@ -520,139 +520,23 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@v5.6.2
-      - run: mise run release:snapshot
-      # 埋め込んだ画面の中で、返せることを確認するファイル (字幕のフォントと、ブラウザ内での変換の WebAssembly) のパス。
-      - name: List the embedded files to check
-        run: |
-          (cd backend/internal/web/webui/dist/app && find . -type f \( -name '*.wasm' -o -name 'rounded-mplus-1m-wadalab-mix*' \) | sed 's|^\.||' | sort) > dist/smoke-assets.txt
-          test -s dist/smoke-assets.txt
-          cat dist/smoke-assets.txt
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: archives
-          path: |
-            dist/kotatsu_*_windows_amd64.zip
-            dist/kotatsu_*_darwin_arm64.tar.gz
-            dist/smoke-assets.txt
-          retention-days: 3
-          if-no-files-found: error
+      - uses: $/.github/actions/archives
 
-  # 配布するアーカイブを Windows と macOS のランナーで開き、バイナリが起動して、画面と埋め込んだファイルを返すことを確認する (#1523、docs/testing.md)。
+  # 配布するアーカイブを Windows と macOS のランナーで開いて確認する (smoke.yml)。
   # macOS のランナーは混むと長く待たされ、空きがないと取り消されるので、まとめの ci の needs に入れず、PR を止めない。
-  # 失敗したら、その OS で壊れたということなので、見て直す。
-  # macOS では、Go を変えたときに、DB を使わないテスト (test-os と同じもの) もこのジョブで流す (#1691)。
+  # 失敗したら、その OS で壊れたということなので、見て直す。取り消されて確認できなかった変更は、macos.yml が毎日 main で確認する。
   smoke-os:
     needs: [changes, archives]
-    name: smoke (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            archive: windows_amd64.zip
-            sleep: windows
-          - os: macos-latest
-            archive: darwin_arm64.tar.gz
-            sleep: macos
-    runs-on: ${{ matrix.os }}
-    # 時間の上限は、計測した時間 (ジョブは 1 分半ほど、PostgreSQL の用意は 15 秒まで、起動のステップは 20 秒ほど、macOS のテストは 3 分半ほど) に
-    # ゆとりを足したもの。固まったステップで、ジョブ全体の上限を使い切らないよう、ステップごとにも上限を設ける。
-    timeout-minutes: 30
     permissions:
       contents: read
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      # モックのチューナーサーバーを立てるのに、Go だけを使う。
-      - uses: jdx/mise-action@v5.6.2
-        with:
-          install_args: go
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: archives
-          path: ${{ runner.temp }}/archives
-      # Windows のランナーには、PostgreSQL が入っている (止まっている)。macOS では Homebrew で入れる。
-      - name: Start PostgreSQL (Windows)
-        if: runner.os == 'Windows'
-        timeout-minutes: 5
-        run: |
-          # 管理者の権限で pg_ctl を動かすと拒否されることがあるので、入っているサービスとして起動する。
-          pwsh -NoProfile -Command 'Get-Service -Name "postgresql*" | Set-Service -StartupType Manual -PassThru | Start-Service'
-          pg_bin="$(cygpath "$PGBIN")"
-          for _ in $(seq 1 30); do "$pg_bin/pg_isready" -h 127.0.0.1 && break; sleep 1; done
-          PGPASSWORD=root "$pg_bin/createdb" -h 127.0.0.1 -U postgres kotatsu_smoke
-          echo "KOTATSU_DATABASE_URL=postgres://postgres:root@127.0.0.1:5432/kotatsu_smoke?sslmode=disable" >>"$GITHUB_ENV"
-          echo "KOTATSU_SMOKE_PSQL=$pg_bin/psql" >>"$GITHUB_ENV"
-      - name: Start PostgreSQL (macOS)
-        if: runner.os == 'macOS'
-        timeout-minutes: 5
-        run: |
-          brew install postgresql@17
-          brew services start postgresql@17
-          pg_bin="$(brew --prefix postgresql@17)/bin"
-          for _ in $(seq 1 30); do "$pg_bin/pg_isready" -h 127.0.0.1 && break; sleep 1; done
-          "$pg_bin/createdb" -h 127.0.0.1 kotatsu_smoke
-          echo "KOTATSU_DATABASE_URL=postgres://$(whoami)@127.0.0.1:5432/kotatsu_smoke?sslmode=disable" >>"$GITHUB_ENV"
-          echo "KOTATSU_SMOKE_PSQL=$pg_bin/psql" >>"$GITHUB_ENV"
-      # スリープの抑止と起こす予約が OS に届き、外せることも確認する (#1522、設計書 11.7)。Windows のランナーは管理者で動き、
-      # macOS では Kotatsu を sudo で動かす。どちらも、判定の間隔 (30 秒) の 3 回分まで待つステップが 4 つあるので、上限を延ばす。
-      - name: Start the archive
-        timeout-minutes: 10
-        env:
-          # 起動 (マイグレーションを含む) は、どちらのランナーでも 1 秒で済んだ。混んだランナーの揺れを見込んで、60 秒まで待つ。
-          KOTATSU_SMOKE_START_TIMEOUT: "60"
-          KOTATSU_SMOKE_SLEEP: ${{ matrix.sleep }}
-          ARCHIVES: ${{ runner.temp }}/archives
-          ARCHIVE: ${{ matrix.archive }}
-          EXPECTED_COMMIT: ${{ github.sha }}
-        run: scripts/ci-smoke-archive.sh "$(ls "$ARCHIVES"/kotatsu_*_"$ARCHIVE")" "$ARCHIVES/smoke-assets.txt"
-      # FFmpeg を入れ、Kotatsu が FFmpeg を使う経路 (代表画像、CM の区間の見分け、録画の変換、MP4 のチャプター) のテストを流す (#1523)。
-      # 配布するアーカイブには FFmpeg を同梱しないので、利用者と同じく、OS のパッケージ管理で入れたものを使う。-ffmpeg のイメージの
-      # FFmpeg では test-ffmpeg が流すので、ここは Windows と macOS の FFmpeg で確認する場になる。必須のチェックではないので、
-      # 落ちても PR を止めない。DB を使うテストは、test-os と同じく飛ばす。
-      - name: Install FFmpeg
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-        run: |
-          if [ "$RUNNER_OS" = Windows ]; then
-            choco install ffmpeg --no-progress -y
-            echo "C:\\ProgramData\\chocolatey\\bin" >>"$GITHUB_PATH"
-          else
-            brew install ffmpeg
-          fi
-      - name: Test the FFmpeg paths
-        if: ${{ !cancelled() }}
-        timeout-minutes: 15
-        working-directory: backend
-        env:
-          KOTATSU_TEST_SKIP_DATABASE: "1"
-        run: |
-          ffmpeg -hide_banner -version | head -n 1
-          ffprobe -hide_banner -version | head -n 1
-          # 飛ばしたテストを数え、FFmpeg が見つからずに飛んだテストがあれば落とす。入れたつもりで確認していない、を防ぐ。
-          go test -v ./internal/usecase/thumbnail/... ./internal/usecase/transcode/... ./internal/usecase/cmdetect/... ./internal/usecase/autocaption/... | tee "$RUNNER_TEMP/ffmpeg-tests.log"
-          if grep -n "FFmpeg is not installed" "$RUNNER_TEMP/ffmpeg-tests.log"; then
-            echo "::error::FFmpeg was installed but the tests could not find it"
-            exit 1
-          fi
-      # macOS のテストは、起動を確認した後に流す。起動を確認するのに使った PostgreSQL は使わず、test-os と同じく DB を使うテストは飛ばす。
-      - uses: $/.github/actions/go-cache
-        if: ${{ !cancelled() && runner.os == 'macOS' && needs.changes.outputs.go == 'true' }}
-        with:
-          name: test-os
-          extra-paths: |
-            ~/Library/Caches/go-build
-      - name: Test (macOS)
-        if: ${{ !cancelled() && runner.os == 'macOS' && needs.changes.outputs.go == 'true' }}
-        timeout-minutes: 15
-        working-directory: backend
-        env:
-          KOTATSU_TEST_SKIP_DATABASE: "1"
-        run: go test ./...
+    uses: ./.github/workflows/smoke.yml
+    with:
+      go-tests: ${{ needs.changes.outputs.go == 'true' }}
+      include: |
+        [
+          {"os": "windows-latest", "archive": "windows_amd64.zip", "sleep": "windows"},
+          {"os": "macos-latest", "archive": "darwin_arm64.tar.gz", "sleep": "macos"}
+        ]
 
   # Docker のイメージを作り、起動と脆弱性 (Trivy) を確認する。main への push では ghcr.io に edge として公開する (image.yml)。
   image:
