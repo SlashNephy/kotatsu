@@ -6,6 +6,8 @@
 import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import { download } from './download.mjs';
+
 const dir = join(import.meta.dirname, '..', 'vendor', 'libaribcaption');
 const source = Object.fromEntries(
   (await readFile(join(dir, 'SOURCE'), 'utf8'))
@@ -49,11 +51,8 @@ if ((await generatedFrom(target)) === source.commit) {
 const minimumEntries = 100;
 
 const url = `https://raw.githubusercontent.com/${source.repository}/${source.commit}/${source.file}`;
-const response = await fetch(url);
-if (!response.ok) {
-  throw new Error(`failed to download ${url}: ${response.status} ${response.statusText}`);
-}
-const entries = [...(await response.text()).matchAll(/\{"([0-9a-f]{32})",\s*0x([0-9a-fA-F]+)\}/g)]
+const definition = (await download(url)).toString('utf8');
+const entries = [...definition.matchAll(/\{"([0-9a-f]{32})",\s*0x([0-9a-fA-F]+)\}/g)]
   .map(([, md5, codePoint]) => [md5, String.fromCodePoint(Number.parseInt(codePoint, 16))])
   .sort(([a], [b]) => (a < b ? -1 : 1));
 const replacements = Object.fromEntries(entries);
