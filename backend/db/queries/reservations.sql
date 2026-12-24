@@ -29,6 +29,10 @@ VALUES (
 -- name: GetReservation :one
 SELECT * FROM reservations WHERE id = @id;
 
+-- name: GetReservationForUpdate :one
+-- 読んでから書き換えるまでの間に、追従やほかのユーザーが書き換えないよう、行をロックする。
+SELECT * FROM reservations WHERE id = @id FOR UPDATE;
+
 -- name: GetReservationByProgram :one
 SELECT * FROM reservations WHERE service_id = @service_id AND event_id = @event_id;
 
@@ -51,6 +55,13 @@ WHERE id = @id;
 -- name: DeleteReservation :execrows
 DELETE FROM reservations WHERE id = @id;
 
+-- name: RevertToDisabledRuleReservation :execrows
+-- ルールにも一致する手動の番組予約を、無効にしたルール予約に戻す (設計書 4.3)。ルール予約は設定の上書きを持たない。
+-- リレー予約と、ルールに一致していない予約は変えない。
+UPDATE reservations SET kind = 'rule', enabled = false, settings = '{}', updated_at = @now, updated_by = @updated_by
+WHERE id = @id AND kind = 'program' AND relayed_from IS NULL
+  AND EXISTS (SELECT 1 FROM reservation_rules rr WHERE rr.reservation_id = reservations.id);
+
 -- name: InsertRuleReservation :one
 -- ルール予約を、番組情報をコピーして作る。同じ番組の予約がすでにあれば何もせず、行を返さない。
 INSERT INTO reservations (
@@ -64,13 +75,13 @@ WHERE p.service_id = @service_id AND p.event_id = @event_id
 ON CONFLICT (service_id, event_id) WHERE event_id IS NOT NULL DO NOTHING
 RETURNING id;
 
--- name: PromoteRuleReservation :execrows
--- ルール予約を、手動の番組予約に切り替え、手動の設定を書き込む (設計書 4.1)。無効にしたルール予約も、有効に戻す。
+-- name: PromoteReservation :execrows
+-- ルール予約か、無効にした番組予約を、有効な手動の番組予約にし、手動の設定を書き込む (設計書 4.1)。有効な手動の予約は変えない。
 -- Kotatsu が無効にした理由も消す (#1500)。一致したルールとの関連は残す。
 UPDATE reservations
 SET kind = 'program', enabled = true, disabled_reason = NULL, disabled_service_id = NULL,
   follow_event_relay = @follow_event_relay, settings = @settings, updated_at = @now, updated_by = @updated_by
-WHERE service_id = @service_id AND event_id = @event_id AND kind = 'rule';
+WHERE service_id = @service_id AND event_id = @event_id AND (kind = 'rule' OR NOT enabled);
 
 -- name: SetReservationEnabled :execrows
 -- 有効に戻すときは、UpdateReservation と同じく、Kotatsu が無効にした理由を消す (#1500)。

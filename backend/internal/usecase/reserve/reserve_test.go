@@ -136,6 +136,69 @@ func TestCreateProgramKeepsOneReservationPerProgram(t *testing.T) {
 	assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM audit_events WHERE action = 'reservation.create'"))
 }
 
+// TestCreateProgramEnablesDisabledReservation は、無効にした手動予約の番組をもう一度予約すると、新しい設定で有効に戻すことを確認する。
+func TestCreateProgramEnablesDisabledReservation(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	first, _, err := f.reservations.CreateProgram(t.Context(), f.pool, f.user, programInput())
+	require.NoError(t, err)
+	_, err = f.reservations.Update(t.Context(), f.pool, f.user, first.ID, &reserve.Update{
+		Enabled: new(false), FollowEventRelay: nil, Overrides: nil, StartAt: nil, EndAt: nil, Name: nil,
+	})
+	require.NoError(t, err)
+
+	in := programInput()
+	in.Overrides = &domain.RecordingOverrides{EndMarginSeconds: new(120)}
+	got, created, err := f.reservations.CreateProgram(t.Context(), f.pool, f.user, in)
+	require.NoError(t, err)
+	assert.False(t, created)
+	assert.Equal(t, first.ID, got.ID)
+	assert.True(t, got.Enabled)
+	assert.Equal(t, in.Overrides, got.Overrides)
+
+	// 有効な手動予約は、もう一度予約しても変えない。
+	again, _, err := f.reservations.CreateProgram(t.Context(), f.pool, f.user, programInput())
+	require.NoError(t, err)
+	assert.Equal(t, in.Overrides, again.Overrides)
+}
+
+// TestUpdateKeepsConcurrentChanges は、予約の設定を変える間に、別の操作が確定した時刻と無効を、古い値に戻さないことを確認する。
+func TestUpdateKeepsConcurrentChanges(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	reservation, _, err := f.reservations.CreateProgram(t.Context(), f.pool, f.user, programInput())
+	require.NoError(t, err)
+
+	// 別の操作が行を書き換えて確定する前に、設定の変更を始め、行のロックを待つところまで進めてから確定する。
+	tx, err := f.pool.Begin(t.Context())
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
+	_, err = tx.Exec(t.Context(),
+		"UPDATE reservations SET start_at = start_at + interval '30 minutes', end_at = end_at + interval '30 minutes', enabled = false WHERE id = $1",
+		reservation.ID)
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.reservations.Update(t.Context(), f.pool, f.user, reservation.ID, &reserve.Update{
+			Enabled: nil, FollowEventRelay: nil, Overrides: &domain.RecordingOverrides{Priority: new(3)}, StartAt: nil, EndAt: nil, Name: nil,
+		})
+		done <- err
+	}()
+	require.Eventually(t, func() bool {
+		return f.count(t, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") > 0
+	}, 10*time.Second, 10*time.Millisecond)
+	require.NoError(t, tx.Commit(t.Context()))
+	require.NoError(t, <-done)
+
+	got, err := query.New(f.pool).GetReservation(t.Context(), reservation.ID)
+	require.NoError(t, err)
+	assert.Equal(t, reservation.StartAt.Add(30*time.Minute), got.StartAt)
+	assert.False(t, got.Enabled)
+	assert.Equal(t, &domain.RecordingOverrides{Priority: new(3)}, got.Overrides)
+}
+
 // TestProgramReservationKeepsCopyAfterEPGRemoval は、番組が EPG から消えても、予約の番組情報を取得できることを確認する。
 func TestProgramReservationKeepsCopyAfterEPGRemoval(t *testing.T) {
 	t.Parallel()

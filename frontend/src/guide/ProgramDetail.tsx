@@ -691,6 +691,7 @@ function CancelDialog({ reservationId, byRule, programName, onClose }: CancelPro
         id
         reservation {
           id
+          kind
           enabled
         }
       }

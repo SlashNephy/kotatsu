@@ -17015,7 +17015,7 @@ input ReservationUpdateInput {
 type DeleteReservationPayload {
   "削除の操作をした予約の ID。"
   id: ID!
-  "ルール予約は、消すと次の照合でまた作られるので、消さずに無効にする (設計書 4.3)。そのときの予約。消したときは null。"
+  "ルールに一致する予約とリレー予約は、消すとまた作られるので、消さずに無効にする (設計書 4.3、4.6)。そのときの予約。消したときは null。"
   reservation: Reservation
 }
 
@@ -17046,13 +17046,16 @@ extend type Query {
 }
 
 extend type Mutation {
-  "番組予約を作る。同じ番組の予約がすでにあれば、作らずにその予約を返す。視聴者ロールのユーザーは使えない。"
+  """
+  番組予約を作る。同じ番組の予約がすでにあれば、作らずにその予約を返す。ルール予約か無効の予約なら、入力の設定で、有効な番組予約にする。
+  視聴者ロールのユーザーは使えない。
+  """
   createProgramReservation(input: ProgramReservationInput!): Reservation!
   "時刻予約を作る。視聴者ロールのユーザーは使えない。"
   createTimeReservation(input: TimeReservationInput!): Reservation!
   "予約を変える。視聴者ロールのユーザーは使えない。"
   updateReservation(id: ID!, input: ReservationUpdateInput!): Reservation!
-  "予約を消す。ルール予約は消さずに無効にする。視聴者ロールのユーザーは使えない。"
+  "予約を消す。ルールに一致する予約とリレー予約は、消さずに無効にする。視聴者ロールのユーザーは使えない。"
   deleteReservation(id: ID!): DeleteReservationPayload!
   """
   予約 ids をまとめて有効か無効にする (#471)。視聴者ロールのユーザーは使えない。監査ログは 1 件ずつ残す。
@@ -17060,7 +17063,7 @@ extend type Mutation {
   """
   setReservationsEnabled(ids: [ID!]!, enabled: Boolean!): BulkOperationPayload!
   """
-  予約 ids をまとめて消す (#471)。ルール予約は消さずに無効にする。視聴者ロールのユーザーは使えない。監査ログは 1 件ずつ残す。
+  予約 ids をまとめて消す (#471)。ルールに一致する予約とリレー予約は、消さずに無効にする。視聴者ロールのユーザーは使えない。監査ログは 1 件ずつ残す。
   録画中の予約と、見つからない予約は、飛ばした数に数える。一度に 500 件まで。
   """
   deleteReservations(ids: [ID!]!): BulkOperationPayload!
