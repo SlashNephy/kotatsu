@@ -21,13 +21,18 @@ const paths = {
     glue: join(frontend, 'vendor', 'mpeg2-decoder', 'dist', 'decoder.js'),
     wasm: join(frontend, 'public', 'mpeg2-decoder', 'decoder.wasm'),
   },
+  // threaded は、builtin を複数のスレッドで動かすときに使う。
+  threaded: {
+    glue: join(frontend, 'vendor', 'mpeg2-decoder', 'dist', 'threads', 'decoder.js'),
+    wasm: join(frontend, 'public', 'mpeg2-decoder', 'threads', 'decoder.wasm'),
+  },
   ffmpeg: {
     glue: join(frontend, 'vendor', 'ffmpeg', 'decoder', 'dist', 'decoder.js'),
     wasm: join(frontend, 'public', 'ffmpeg', 'decoder.wasm'),
   },
 };
 
-export const decoderNames = Object.keys(paths);
+export const decoderNames = ['builtin', 'ffmpeg'];
 
 // buildPaths は、scripts/build-mpeg2-decoder.sh に出力先を渡して組んだもの。
 const buildPaths = (directory) => ({
@@ -35,9 +40,13 @@ const buildPaths = (directory) => ({
   wasm: join(resolve(directory), 'decoder.wasm'),
 });
 
-// wasmPath は、デコーダの WASM のファイル。
-export const wasmPath = (name, build) =>
-  (name === 'builtin' && build !== undefined ? buildPaths(build) : paths[name]).wasm;
+// builtinPaths は、独自実装のデコーダのファイル。build がなければ配信するもの。
+const builtinPaths = ({ build, threads = 1 }) =>
+  build === undefined ? (threads > 1 ? paths.threaded : paths.builtin) : buildPaths(build);
+
+// wasmPath は、デコーダの WASM のファイル。options は openDecoder と同じ。
+export const wasmPath = (name, options = {}) =>
+  (name === 'builtin' ? builtinPaths(options) : paths[name]).wasm;
 
 // startHelpers は、デコードを手伝うスレッドを count 本立て、手伝える状態になるまで待つ。
 async function startHelpers(count, workerData) {
@@ -51,7 +60,7 @@ async function startHelpers(count, workerData) {
 }
 
 async function openBuiltin({ build, threads = 1 }) {
-  const { glue, wasm } = build === undefined ? paths.builtin : buildPaths(build);
+  const { glue, wasm } = builtinPaths({ build, threads });
   const url = pathToFileURL(glue).href;
   const { default: init, Mpeg2Decoder } = await import(url);
   const module = new WebAssembly.Module(readFileSync(wasm));
@@ -186,7 +195,7 @@ async function openFFmpeg() {
 
 // openDecoder は、name のデコーダを開く。builtin には、次のものを渡せる。
 //   build    組んだものの出力先。配信するものの代わりに使う
-//   threads  デコードするスレッドの数。2 以上にするには、--threads を付けて組んだものが要る
+//   threads  デコードするスレッドの数。build と一緒に 2 以上を渡すには、--threads を付けて組んだものが要る
 export const openDecoder = (name, options = {}) => {
   switch (name) {
     case 'builtin':

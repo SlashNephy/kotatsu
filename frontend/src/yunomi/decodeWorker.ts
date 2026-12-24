@@ -15,7 +15,7 @@ import { chooseAudioPid, type DualMonoChannel, routeDualMono, startsWithPce } fr
 import { AudioStretch } from './audioStretch';
 import { DecodeClock } from './decodeClock';
 import { DecodeJudge, type Verdict } from './decodeJudge';
-import { openBuiltinVideo, openFFmpegVideo, type VideoDecoder } from './decodeVideo';
+import { decodeThreads, openBuiltinVideo, openFFmpegVideo, type VideoDecoder } from './decodeVideo';
 import type {
   DecodeAudioStream,
   DecodeDisplay,
@@ -66,10 +66,14 @@ const params = {
 };
 
 // wasmURLs は、デコーダの WebAssembly の URL。Vite にワーカーへ埋め込ませず、明示的な URL で配信して、
-// ストリーミングコンパイルを効かせる (設計書 7.2、#1516)。builtin は MPEG-2 のデコーダ (vendor/mpeg2-decoder)。
+// ストリーミングコンパイルを効かせる (設計書 7.2、#1516)。builtin は MPEG-2 のデコーダ (vendor/mpeg2-decoder) で、
+// threaded は複数のスレッドでデコードするもの。
 // ffmpeg は FFmpeg で、音声にはいつも使い、映像には利用者が選んだときに使う。
 const wasmURLs = {
-  builtin: `${import.meta.env.BASE_URL}mpeg2-decoder/decoder.wasm`,
+  builtin: {
+    single: `${import.meta.env.BASE_URL}mpeg2-decoder/decoder.wasm`,
+    threaded: `${import.meta.env.BASE_URL}mpeg2-decoder/threads/decoder.wasm`,
+  },
   ffmpeg: `${import.meta.env.BASE_URL}ffmpeg/decoder.wasm`,
 };
 
@@ -235,6 +239,8 @@ const clock = new DecodeClock();
 const pacer = new FieldPacer();
 let visible = true;
 let presented = 0;
+// helping は、デコードを手伝っている worker の数 (decodeHelpers.ts)。
+let helping = 0;
 // shownWindow は、フレームレートを平均する、様子を送る回数 (再生の情報の fpsWindow と同じ)。
 const shownWindow = 5;
 const decodeTimes: number[] = [];
@@ -285,6 +291,9 @@ self.onmessage = (event: MessageEvent<ToDecodeWorker>) => {
     case 'start':
       mainOrigin = message.timeOrigin;
       void start(message.canvas, message.videoDecoder);
+      break;
+    case 'helping':
+      helping += 1;
       break;
     case 'load':
       load(message.load, message.url, message.serviceId);
@@ -343,7 +352,12 @@ async function start(canvas: OffscreenCanvas, videoDecoder: VideoDecoderName): P
   try {
     const ffmpeg = createFFmpegModule({ locateFile: () => wasmURLs.ffmpeg });
     const [video, audio] = await Promise.all([
-      videoDecoder === 'ffmpeg' ? ffmpeg.then(openFFmpegVideo) : openBuiltinVideo(wasmURLs.builtin),
+      videoDecoder === 'ffmpeg'
+        ? ffmpeg.then(openFFmpegVideo)
+        : openBuiltinVideo(
+            wasmURLs.builtin,
+            decodeThreads(self.crossOriginIsolated, navigator.hardwareConcurrency),
+          ),
       ffmpeg,
     ]);
     const audioDecoder = audio._dec_open(1);
@@ -382,6 +396,10 @@ async function start(canvas: OffscreenCanvas, videoDecoder: VideoDecoderName): P
     };
     // 用意している間に届いた設定を当てる。
     applyDisplay();
+    // 音声のデコーダか WebGL を用意できずに終わるときは、手伝う worker を立てない。
+    if (video.help !== null) {
+      post({ type: 'help', help: video.help });
+    }
     post({ type: 'ready' });
   } catch (error) {
     console.error('failed to start the decoder', error);
@@ -1487,6 +1505,7 @@ function sendStats(current: Loading): void {
     dropped: engine.queue.dropped,
     bytesRead: current.bytesRead,
     skippingB: judge.skippingB,
+    decoder: { name: engine.video.name, threads: 1 + helping },
     picture: pictureStats(current, engine),
     lag: { ...current.lag },
     shownFps: shownRate(first, last),

@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/decoder.d.ts",
       "import": "./dist/decoder.js"
+    },
+    "./threads": {
+      "types": "./dist/threads/decoder.d.ts",
+      "import": "./dist/threads/decoder.js"
     }
   }
 }

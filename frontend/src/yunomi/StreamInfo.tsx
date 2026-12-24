@@ -50,6 +50,7 @@ import { audioStep, type NetworkStatus } from './networkQuality';
 import { original, type KyusuAudio } from './route';
 import type { NetworkQuality } from './useNetworkQuality';
 import classes from './StreamInfo.module.css';
+import type { DecoderInUse } from './decodeProtocol';
 import type { PlayerMedia } from './playerMedia';
 
 // useStreamMeter は、再生している経路から届く様子を蓄積する StreamMeter を作る (#828)。
@@ -81,6 +82,7 @@ type Snapshot = {
   history: (number | null)[];
   transport: TransportCounts | null;
   source: SourcePicture | null;
+  decoder: DecoderInUse | null;
   encoded: EncodedStream | null;
   video: VideoStats | null;
   fps: number | null;
@@ -255,6 +257,7 @@ export function StreamInfo({
         history: meter.bitrate.history(now),
         transport: meter.transport,
         source: meter.source,
+        decoder: meter.decoder,
         encoded: meter.encoded,
         video: media === null ? null : readVideoStats(media),
         fps: first === undefined || last === undefined ? null : frameRate(first, last),
@@ -297,6 +300,7 @@ export function StreamInfo({
   const net = snapshot?.network ?? null;
   const encoded = snapshot?.encoded ?? null;
   const source = snapshot?.source ?? null;
+  const decoder = snapshot?.decoder ?? null;
   // TS の異常の数は、録画では録画しながら数えた数を、ブラウザ内での変換ではプレイヤーが数えた数を、
   // kyusu の経路のライブの端では、放送の内訳と一緒に届いた、kyusu が数えた数を出す。kyusu の経路でバッファを再生している間は、
   // 数え始めてからの合計がないので出さない (#2665)。
@@ -447,6 +451,16 @@ export function StreamInfo({
             <>
               <dt>{t('player.streamInfo.source')}</dt>
               <dd>{source === null ? '-' : sourceLabel(source)}</dd>
+            </>
+          )}
+          {kind === 'decode' && (
+            <>
+              <dt>{t('player.streamInfo.decoder')}</dt>
+              <dd>
+                {decoder === null
+                  ? '-'
+                  : t(`player.streamInfo.decoders.${decoder.name}`, { count: decoder.threads })}
+              </dd>
             </>
           )}
           {/* 放送からの遅れは、ブラウザが TS を受け取る経路 (変換とデコード) で、tenban から放送の時計が届いたときだけ出す (#1515)。 */}

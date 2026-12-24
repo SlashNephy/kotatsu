@@ -1,4 +1,5 @@
 import type { BroadcastRatesSnapshot } from './broadcastRates';
+import type { DecoderInUse } from './decodeProtocol';
 
 // streamMeter は、右のカラムの「情報」に出す、届いた映像のビットレートと放送の形式を集める (#828)。
 
@@ -247,6 +248,8 @@ export type EncodedStream = {
 export type TsPlayerReading = TsReading & {
   transport: TransportCounts | null;
   source: SourcePicture | null;
+  // decoder は、ブラウザの中でデコードする経路で、映像に使っているデコーダ。変換の経路では null。
+  decoder: DecoderInUse | null;
   // mediaOrigin は、画面の時刻 0 に当たる放送の時刻 (90 kHz の単位、#1515)。まだ分からなければ null。
   mediaOrigin: number | null;
 };
@@ -268,6 +271,7 @@ export class StreamMeter {
   readonly bitrate = new BitrateMeter();
   transport: TransportCounts | null = null;
   source: SourcePicture | null = null;
+  decoder: DecoderInUse | null = null;
   encoded: EncodedStream | null = null;
   // mediaOrigin は、画面の時刻 0 に当たる放送の時刻 (90 kHz の単位、#1515)。分からなければ null。
   mediaOrigin: number | null = null;
@@ -284,6 +288,7 @@ export class StreamMeter {
     }
     this.transport = reading.transport;
     this.source = reading.source;
+    this.decoder = reading.decoder;
     this.mediaOrigin = reading.mediaOrigin;
   }
 
@@ -302,6 +307,7 @@ export class StreamMeter {
     this.bitrate.reset();
     this.transport = null;
     this.source = null;
+    this.decoder = null;
     this.encoded = null;
     this.mediaOrigin = null;
     this.broadcast = null;

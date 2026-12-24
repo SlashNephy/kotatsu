@@ -5,26 +5,22 @@
 # ビルドには、mise.mpeg2toh264.toml で固定した Rust と wasm-bindgen を使う (変換のプレイヤーと同じ)。
 # 同じソースからは同じものができるので、CI は、ビルドし直したものとリポジトリのものに差分がないことを確認する。
 #
-# 置くもの:
+# 置くもの (複数のスレッド用は、--threads を付けたとき):
 #   frontend/vendor/mpeg2-decoder/dist/decoder.js、decoder.d.ts  wasm-bindgen が作る、WASM を読み込む JS とその型
 #   frontend/public/mpeg2-decoder/decoder.wasm            デコーダの WebAssembly。明示的な URL で配信する
+#   frontend/vendor/mpeg2-decoder/dist/threads/、frontend/public/mpeg2-decoder/threads/  複数のスレッド用の、同じ 3 つ
+#
+# --threads を付けると、共有メモリを使い、複数のスレッドでデコードするものを組む (docs/mpeg2-decoder.md の「WebAssemblyの組み方」)。
 #
 # 引数に出力先を渡すと、リポジトリに置いたものは変えず、decoder.js と decoder.wasm をそこに出力する (bench/mpeg2-decoder で比較するため)。
 # 出力先の後の引数は、cargo build に渡す。
-#
-# --threads を付けると、共有メモリを使い、複数のスレッドでデコードするものを組む (docs/mpeg2-decoder.md の「WebAssemblyの組み方」)。
-# 画面ではまだ使わないので、出力先が要る。
-#   build-mpeg2-decoder.sh [[--threads] 出力先 [cargo build の引数...]]
+#   build-mpeg2-decoder.sh [--threads] [出力先 [cargo build の引数...]]
 set -euo pipefail
 
 threads=""
 if [[ "${1:-}" == --threads ]]; then
   threads=1
   shift
-  if (($# == 0)); then
-    echo "--threads needs an output directory" >&2
-    exit 1
-  fi
 fi
 out=""
 if (($# > 0)); then
@@ -101,8 +97,13 @@ if [[ -n "$out" ]]; then
   exit
 fi
 
-mkdir -p "$crate/dist" "$public"
-cp "$work/out/decoder.js" "$work/out/decoder.d.ts" "$crate/dist/"
+dist="$crate/dist"
+if [[ -n "$threads" ]]; then
+  dist+=/threads
+  public+=/threads
+fi
+mkdir -p "$dist" "$public"
+cp "$work/out/decoder.js" "$work/out/decoder.d.ts" "$dist/"
 cp "$work/out/decoder_bg.wasm" "$public/decoder.wasm"
 # ビルドした環境によらず、同じ権限で置く。
 chmod 644 "$public/decoder.wasm"
