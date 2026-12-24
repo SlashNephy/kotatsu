@@ -87,7 +87,7 @@ func (s *TunerServer) OpenServiceStream(ctx context.Context, id int64, opts *tun
 // OpenChannelStream は、TSID が channel の TS のサービスのうち、チャンネルの設定で最初のものを開く (#1533)。
 // EDCB の NetworkTV はサービスで絞った TS しか送らないので、ほかのサービスは含まない。そのサービスのストリームと分け合う (#1535)。
 func (s *TunerServer) OpenChannelStream(ctx context.Context, channelType, channel string, opts *tunerserver.StreamOptions) (io.ReadCloser, error) {
-	entries, err := s.channelEntries(ctx)
+	entries, err := s.channelSettings(ctx)
 	if err != nil {
 		return nil, err
 	}
