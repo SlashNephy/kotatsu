@@ -27,7 +27,7 @@ else
 
     case "$file" in
       # ツールのバージョンと CI 自体の変更は、すべてのジョブに関わる。
-      mise.toml | mise.lock | .github/workflows/ci.yml | .github/workflows/image.yml | .github/actions/* | scripts/ci-changes.sh)
+      mise.toml | mise.lock | .github/workflows/ci.yml | .github/workflows/image.yml | .github/workflows/smoke.yml | .github/actions/* | scripts/ci-changes.sh)
         all
         continue
         ;;
