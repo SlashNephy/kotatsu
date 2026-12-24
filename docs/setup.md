@@ -574,6 +574,7 @@ kubectl exec deploy/kotatsu-tenban -- kotatsu admin setup-token
 Secure Contextになるのは、HTTPSで開いたときと、`localhost`で開いたときです。
 
 LANの中で`http://192.168.x.x:8080/`のように開くと、パスキーでのログイン、Web Pushの通知、ホーム画面への追加を使えません。
+ブラウザの中でデコードする経路（画質の「オリジナル（この端末でデコード）」）も、映像を1スレッドでデコードします。HTTPSなら、複数のスレッドを使います。
 パスワードとTOTPでのログインは、HTTPでも使えます。
 これらの機能を使うときは、リバースプロキシやIngressでHTTPSを終端してください。
 

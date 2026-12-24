@@ -7,7 +7,7 @@ import babel from '@rolldown/plugin-babel';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
-import { defineConfig, lazyPlugins, type Plugin, type ProxyOptions } from 'vite-plus';
+import { defineConfig, lazyPlugins, type Connect, type Plugin, type ProxyOptions } from 'vite-plus';
 
 import { demoStream } from './demo/plugin';
 
@@ -251,8 +251,31 @@ function mpeg2toh264Sources(): Plugin {
   };
 }
 
+// workerDirectory は、worker のスクリプトを置くディレクトリ。画面が COEP を返すようになる前は assets/ の直下に置いていた。
+// そのころにブラウザが 1 年の間キャッシュしたスクリプトには COEP がなく、同じ URL のまま使うと、ブラウザが worker を起動しない (設計書 10.4)。
+const workerDirectory = 'assets/workers';
+
+// crossOriginIsolation は、画面を crossOriginIsolated にするヘッダー (設計書 10.4) を、開発サーバーと vp preview でも返す。
+// tenban (internal/web/spa) と同じく、ポップアップで開かれることのある認可とログインの画面には、COOP を付けない。
+function crossOriginIsolation(): Plugin {
+  const setHeaders: Connect.NextHandleFunction = (req, res, next) => {
+    res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+    if (!/^\/(authorize|login)(\/|\?|$)/.test(req.url ?? '')) {
+      res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    }
+    next();
+  };
+
+  return {
+    name: 'kotatsu:cross-origin-isolation',
+    configureServer: ({ middlewares }) => void middlewares.use(setHeaders),
+    configurePreviewServer: ({ middlewares }) => void middlewares.use(setHeaders),
+  };
+}
+
 export default defineConfig(({ mode }) => ({
   plugins: lazyPlugins(() => [
+    crossOriginIsolation(),
     // Relay のコンパイラが routes/ に生成する __generated__ は、ルートではない。
     tanstackRouter({
       target: 'react',
@@ -309,6 +332,13 @@ export default defineConfig(({ mode }) => ({
       },
     }),
   ]),
+  worker: {
+    rollupOptions: {
+      output: {
+        entryFileNames: `${workerDirectory}/[name]-[hash].js`,
+      },
+    },
+  },
   html: {
     // tenban が index.html を配信するたびに、リクエストごとの nonce に置き換える (設計書 10.4)。
     cspNonce: '__KOTATSU_CSP_NONCE__',
@@ -318,6 +348,13 @@ export default defineConfig(({ mode }) => ({
     emptyOutDir: true,
     // CSP の font-src は 'self' だけなので、小さいフォントも data: URL にせず、ファイルのまま配信する。
     assetsInlineLimit: (file) => (/\.(woff2?|ttf|otf)$/.test(file) ? false : undefined),
+    rollupOptions: {
+      output: {
+        // vendor/mpeg2toh264 の worker はビルド済みなので、Vite は worker ではなくファイルとして扱う。
+        assetFileNames: ({ names }) =>
+          `${names.some((name) => /^worker-.*\.js$/.test(name)) ? workerDirectory : 'assets'}/[name]-[hash][extname]`,
+      },
+    },
   },
   server: {
     https: devServerHttps,

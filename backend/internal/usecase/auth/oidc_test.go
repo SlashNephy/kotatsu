@@ -518,14 +518,14 @@ func TestOIDCHandlers(t *testing.T) {
 	assert.Empty(t, cookie(auth.CookieName))
 	assert.Empty(t, cookie(auth.OIDCCookieName), "the login state cookie must be cleared")
 
-	// 正しく戻ってくれば、セッションの Cookie を受け取り、ホームへ進む。
+	// 正しく戻ってくれば、セッションの Cookie を受け取り、ログインの前の画面へ戻す画面へ進む。
 	require.NoError(t, json.Unmarshal(do(http.MethodPost, server.URL+"/internal/auth/oidc").body, &begin))
 	assert.NotEmpty(t, cookie(auth.OIDCCookieName))
 	redirect, err = f.idp.Authorize(begin.AuthorizationURL)
 	require.NoError(t, err)
 	resp = do(http.MethodGet, callback(redirect))
 	assert.Equal(t, http.StatusSeeOther, resp.status)
-	assert.Equal(t, "/", resp.location)
+	assert.Equal(t, "/login/return", resp.location)
 	assert.NotEmpty(t, cookie(auth.CookieName), "the session cookie must be set")
 	assert.Empty(t, cookie(auth.OIDCCookieName))
 

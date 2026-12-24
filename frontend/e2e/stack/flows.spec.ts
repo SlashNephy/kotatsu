@@ -266,9 +266,11 @@ test('スマートフォンの幅で、ヘッダーと画面が横にはみ出�
 const ipv4 = /\b\d{1,3}(?:\.\d{1,3}){3}\b/;
 
 test('ログの画面で、IP アドレスを伏せた不具合の報告を作る (#1521)', async () => {
+  // 前のテストは、映像を再生したまま終わる。デコードを手伝う worker は、待つ間 Playwright に応答しないので、
+  // その画面で page.route を呼ぶと戻らない。先に別の画面へ移る。
+  await page.goto('/admin/logs');
   // 報告のフォームは開かない。誤って開いても GitHub に届かないよう、止めておく。
   await page.route('https://github.com/**', (route) => route.abort());
-  await page.goto('/admin/logs');
 
   // 画面では、ホスト名や IP アドレスをそのまま出す。モックのチューナーサーバーのログには、Kotatsu の 127.0.0.1 が入る。
   await expect(page.getByTestId('log-lines')).toContainText('127.0.0.1');
