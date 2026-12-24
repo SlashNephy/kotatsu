@@ -721,6 +721,8 @@ async function writeDirect(
     let offset = previous === null ? 0 : (await video.getFile()).size;
     // 映像を書き終えてから (実況の過去ログやフォントを読む間に) 止まったものは、映像を読み直さない。
     const complete = previous !== null && previous.total !== null && offset === previous.total;
+    // written は、前に書いた映像の大きさ。
+    const written = offset;
     let received = offset;
     if (!complete) {
       // 録画を終えた録画は、引き継ぎで重なった区間を切り詰めた 1 本のファイルとして返る (設計書 7.6)。
@@ -735,11 +737,14 @@ async function writeDirect(
       let response = await request(offset);
       if (
         offset > 0 &&
-        (response.status !== 206 ||
-          previous?.total === null ||
-          contentRangeTotal(response.headers.get('Content-Range')) !== previous?.total)
+        (response.status === 200 ||
+          response.status === 416 ||
+          (response.status === 206 &&
+            (previous?.total === null ||
+              contentRangeTotal(response.headers.get('Content-Range')) !== previous?.total)))
       ) {
-        // 続きを読めないか、録画が変わったので、最初から読み直す。
+        // 続きを読めないか、録画が変わったので、最初から読み直す。ほかのエラー (サーバーの再起動など) では、書いた分を残し、
+        // 後で続きを読む。
         await response.body?.cancel();
         offset = 0;
         response = await request(0);
@@ -759,7 +764,8 @@ async function writeDirect(
       const total = full ?? expectedSize(null, source.files);
       // 書き始める前に、端末の空きを確認し、ブラウザに消されないよう、保存の永続化を求める。
       // 永続化を拒否されても保存はできるので、拒否されたことは一覧に出すだけにする。
-      if (!hasRoom(await navigator.storage.estimate(), total - offset)) {
+      // 最初から読み直すときは、前に書いた映像を消すので、その分も空きに数える。
+      if (!hasRoom(await navigator.storage.estimate(), total - written)) {
         await response.body.cancel();
         throw new DOMException('not enough storage', 'QuotaExceededError');
       }

@@ -679,6 +679,48 @@ describe('続きからの保存の失敗と競合 (#2837)', () => {
     expect(recordings.children.has('rec-1')).toBe(tt.remains);
   });
 
+  test('続きを読むと一時的なエラーが返れば、すぐに読み直せても、書いた分を残す', async () => {
+    const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+    directory.put('pending.json', pendingOf(10));
+    directory.put('video.m2ts', 'abcde');
+    vi.stubGlobal('fetch', (_: string, init?: RequestInit) =>
+      Promise.resolve(
+        new Headers(init?.headers).has('Range')
+          ? new Response('', { status: 503 })
+          : new Response('abcdefghij', { headers: { 'Content-Length': '10' } }),
+      ),
+    );
+
+    const [save] = await store.resumeUnfinishedSaves();
+    expect(await save!.saving).toEqual({ kind: 'error', reason: 'interrupted' });
+
+    await expect(
+      (await (await directory.getFileHandle('video.m2ts')).getFile()).text(),
+    ).resolves.toBe('abcde');
+  });
+
+  // 空き (13 - 5 = 8 バイト) は新しい長さ (12 バイト) より小さいが、前の映像 (5 バイト) を消せば入る。
+  test('録画の長さが変わって読み直すときは、前の映像を消して空く分も、端末の空きに数える', async () => {
+    const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+    directory.put('pending.json', pendingOf(10));
+    directory.put('video.m2ts', 'abcde');
+    vi.spyOn(navigator.storage, 'estimate').mockResolvedValue({ quota: 13, usage: 5 });
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+      if (input !== streamUrl) {
+        return fetchFont(init);
+      }
+
+      return Promise.resolve(
+        new Headers(init?.headers).has('Range')
+          ? new Response('FGHIJKL', { status: 206, headers: { 'Content-Range': 'bytes 5-11/12' } })
+          : new Response('ABCDEFGHIJKL', { headers: { 'Content-Length': '12' } }),
+      );
+    });
+
+    const [save] = await store.resumeUnfinishedSaves();
+    expect(await save!.saving).toEqual({ kind: 'saved', size: 12 });
+  });
+
   test('ほかのタブが続きを保存している途中なら、終わるのを待ち、保存し終えていれば何もしない', async () => {
     const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
     directory.put('pending.json', pendingOf(10));
