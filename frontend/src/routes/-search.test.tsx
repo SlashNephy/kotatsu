@@ -221,6 +221,54 @@ describe('SearchPage', () => {
     await waitFor(async () => expect(await keyword()).toBe('ニュース'));
   }, 20_000);
 
+  test('戻った後に、戻る前と同じ語をもう一度入力すると、検索し直す', async () => {
+    // searches は、番組の検索を問い合わせた回数。
+    let searches = 0;
+    const { router } = await renderRoute(
+      Route,
+      '/search',
+      '/search',
+      createDemoEnvironment(
+        {},
+        {
+          hold: (request) => {
+            if (request.name === 'searchProgramsQuery') {
+              searches++;
+            }
+
+            return false;
+          },
+        },
+      ),
+    );
+    const input = () =>
+      screen.getByRole<HTMLInputElement>('textbox', { name: '含めるキーワード（1行目）' });
+    await screen.findByRole('textbox', { name: '含めるキーワード（1行目）' });
+    fireEvent.change(input(), { target: { value: 'ニュース' } });
+    await screen.findAllByRole('button', { name: /こたつニュース/ });
+    // 別の語で検索した項目を履歴に足す。上のヘッダーから検索したときと同じ。
+    await act(() =>
+      router.navigate({ to: '/search', search: { conditions: keywordConditions('アニメ') } }),
+    );
+    await screen.findAllByRole('button', { name: /アニメ/ });
+    act(() => router.history.back());
+    await screen.findAllByRole('button', { name: /こたつニュース/ });
+    expect(input().value).toBe('ニュース');
+
+    const before = searches;
+    // 入力が止まる前に元の語に戻したら、検索し直さず、残した結果を出し続ける。
+    fireEvent.change(input(), { target: { value: 'ニュースの' } });
+    fireEvent.change(input(), { target: { value: 'ニュース' } });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+    expect(searches).toBe(before);
+
+    fireEvent.change(input(), { target: { value: 'アニメ' } });
+
+    await screen.findAllByRole('button', { name: /アニメ/ });
+    expect(screen.queryByRole('button', { name: /こたつニュース/ })).toBeNull();
+    expect(searches).toBe(before + 1);
+  }, 20_000);
+
   test('打った条件で探す前に戻った先が、同じ条件の結果を残していたら、探さずにその結果を出す (#2342)', async () => {
     // searches は、番組の検索を問い合わせた回数。
     let searches = 0;
