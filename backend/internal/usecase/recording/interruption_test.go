@@ -50,7 +50,7 @@ func TestRecorderFollowsInterruption(t *testing.T) {
 			cc := byte(0)
 
 			f.clock.Advance(plannedStart().Sub(f.clock.Now()))
-			stream.next(t, eitPFPacketsFrom(&cc, 0x0400, 6, 7))
+			stream.next(t, eitPFPacketsFrom(&cc, 6, 7))
 			require.Eventually(t, func() bool {
 				started, _ := f.broadcastTimes(t, reservationID)
 
@@ -59,7 +59,7 @@ func TestRecorderFollowsInterruption(t *testing.T) {
 
 			// 割り込まれる。
 			f.clock.Advance(interruptAt.Sub(f.clock.Now()))
-			stream.next(t, eitPFPacketsFrom(&cc, 0x0400, interruptID, tt.following))
+			stream.next(t, eitPFPacketsFrom(&cc, interruptID, tt.following))
 			// 割り込みを読んでから時刻を進める。次の番組が予約した番組なら、終わったとはしない。
 			if tt.following == 6 {
 				require.Never(t, func() bool {
@@ -85,7 +85,7 @@ func TestRecorderFollowsInterruption(t *testing.T) {
 			}
 
 			// 予約した番組が再開する。
-			stream.next(t, eitPFPacketsFrom(&cc, 0x0400, 6, 7))
+			stream.next(t, eitPFPacketsFrom(&cc, 6, 7))
 			require.Eventually(t, func() bool {
 				_, ended := f.broadcastTimes(t, reservationID)
 
@@ -103,7 +103,7 @@ func TestRecorderFollowsInterruption(t *testing.T) {
 			// 再開した番組が終わったら、そこで止める。
 			programEnd := programStart().Add(30 * time.Minute)
 			f.clock.Advance(programEnd.Sub(f.clock.Now()))
-			stream.next(t, eitPFPacketsFrom(&cc, 0x0400, 7, 8))
+			stream.next(t, eitPFPacketsFrom(&cc, 7, 8))
 			require.Eventually(t, func() bool {
 				_, ended := f.broadcastTimes(t, reservationID)
 

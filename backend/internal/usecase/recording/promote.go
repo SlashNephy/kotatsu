@@ -257,7 +257,7 @@ func (r *Recorder) promote(ctx context.Context, logger *slog.Logger, recordingID
 	program := &sqlc.GetReservationForRecordingRow{
 		ID: uuid.Nil(), Kind: "", ServiceID: recording.ServiceID, EventID: recording.EventID, Name: recording.Name, Description: recording.Description,
 		StartAt: recording.StartAt, EndAt: recording.EndAt, Enabled: true, PlannedStartAt: nil, PlannedEndAt: nil, Settings: nil,
-		ServiceName: row.ServiceName, ChannelType: row.ChannelType, Channel: row.Channel,
+		ServiceName: row.ServiceName, ChannelType: row.ChannelType, Channel: row.Channel, YieldsTuner: false,
 	}
 	candidates := poolsFrom(pools, r.store.PoolIDs(), settings.PoolID)
 	written := make([]*promotedSegment, 0, len(runs))

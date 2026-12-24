@@ -77,7 +77,7 @@ func TestRecorderConsecutiveReservations(t *testing.T) {
 			firstCC, secondCC := byte(0), byte(0)
 
 			f.clock.Advance(plannedStart().Sub(f.clock.Now()))
-			firstStream.next(t, eitPFPacketsFrom(&firstCC, 0x0400, 6, 7))
+			firstStream.next(t, eitPFPacketsFrom(&firstCC, 6, 7))
 			require.Eventually(t, func() bool {
 				started, _ := f.broadcastTimes(t, first)
 
@@ -101,13 +101,13 @@ func TestRecorderConsecutiveReservations(t *testing.T) {
 			} else {
 				// 後の番組の予定の開始 (前のマージンを含む) に、後の録画が始まる。前の番組はまだ放送中。
 				f.clock.Advance(boundary.Add(-margin).Sub(f.clock.Now()))
-				secondStream.next(t, eitPFPacketsFrom(&secondCC, 0x0400, 6, 7))
+				secondStream.next(t, eitPFPacketsFrom(&secondCC, 6, 7))
 				if tt.switchAt.After(boundary.Add(margin)) {
 					// 前の番組の予定の終わりを過ぎても、放送中なので、前の録画は止めずに延ばす。後の録画は、開始を待つ。
 					// 延長している間も EIT[p/f] は届き続ける。届かなくなると延ばすのをやめるので、延ばす単位より短い間隔で送る。
 					for at := boundary; at.Before(tt.switchAt.Add(-time.Minute)); at = at.Add(4 * time.Minute) {
 						f.clock.Advance(at.Sub(f.clock.Now()))
-						firstStream.next(t, eitPFPacketsFrom(&firstCC, 0x0400, 6, 7))
+						firstStream.next(t, eitPFPacketsFrom(&firstCC, 6, 7))
 					}
 					f.clock.Advance(tt.switchAt.Add(-time.Minute).Sub(f.clock.Now()))
 					select {
@@ -120,8 +120,8 @@ func TestRecorderConsecutiveReservations(t *testing.T) {
 			}
 
 			// 放送中が、後の番組に切り替わる。
-			firstStream.next(t, eitPFPacketsFrom(&firstCC, 0x0400, 7, 8))
-			secondStream.next(t, eitPFPacketsFrom(&secondCC, 0x0400, 7, 8))
+			firstStream.next(t, eitPFPacketsFrom(&firstCC, 7, 8))
+			secondStream.next(t, eitPFPacketsFrom(&secondCC, 7, 8))
 			require.Eventually(t, func() bool {
 				_, ended := f.broadcastTimes(t, first)
 				started, _ := f.broadcastTimes(t, second)
