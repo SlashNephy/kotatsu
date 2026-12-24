@@ -381,6 +381,8 @@ type hookDB struct {
 	commitErr error
 	// commitDelay は、commitErr を返してから、実際にコミットするまでの時間。0 なら、コミットしてから返す。
 	commitDelay time.Duration
+	// commitLost は、commitErr を返すときに、コミットせずに取り消すかどうか。
+	commitLost bool
 }
 
 func (db *hookDB) Begin(ctx context.Context) (pgx.Tx, error) {
@@ -406,6 +408,9 @@ type hookTx struct {
 func (tx *hookTx) Commit(ctx context.Context) error {
 	commitErr := tx.db.commitErr
 	tx.db.commitErr = nil
+	if commitErr != nil && tx.db.commitLost {
+		return errors.Join(commitErr, tx.Tx.Rollback(ctx))
+	}
 	if commitErr != nil && tx.db.commitDelay > 0 {
 		tx.late = true
 		time.AfterFunc(tx.db.commitDelay, func() { _ = tx.Tx.Commit(context.WithoutCancel(ctx)) })
@@ -476,6 +481,29 @@ func TestJoinKeepsJoinedFileWhenCommitIsAmbiguous(t *testing.T) {
 			assert.True(t, bytes.Equal(f.original, got), "the joined file differs from the original stream")
 		})
 	}
+}
+
+// TestJoinRemovesJoinedFileWhenCommitIsLost は、コミットを送った後に接続が切れ、確定していなかったと確認できたら、
+// つないだファイルを消して、やり直せることを確認する。
+func TestJoinRemovesJoinedFileWhenCommitIsLost(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recordingID, paths := f.recording(t, overlapping(f.original))
+	db := &hookDB{Pool: f.pool, hook: nil, commitErr: errors.New("connection reset by peer"), commitLost: true}
+	worker := segjoin.NewJoinWorker(db, f.store, f.inserter, slog.New(slog.DiscardHandler), window)
+
+	require.Error(t, worker.Work(t.Context(), &river.Job[segjoin.JoinArgs]{JobRow: new(rivertype.JobRow), Args: segjoin.JoinArgs{RecordingID: recordingID}}))
+	assert.NoFileExists(t, filepath.Join(f.dir, paths[0]+".joining"))
+	assert.NotContains(t, f.jobs(t), kindFinalize)
+
+	require.NoError(t, f.join(t, recordingID))
+	queued := f.jobs(t)
+	require.Contains(t, queued, kindFinalize)
+	require.NoError(t, f.finalize(t, queued[kindFinalize]))
+	got, err := os.ReadFile(filepath.Join(f.dir, kago.TrimPart(paths[0])))
+	require.NoError(t, err)
+	assert.True(t, bytes.Equal(f.original, got), "the joined file differs from the original stream")
 }
 
 // TestJoinRerunWaitsForFinalize は、つないだ結果を確定した後、置き換えのジョブより先に、つなぐジョブがもう一度走っても、
