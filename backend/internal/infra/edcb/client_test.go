@@ -419,9 +419,41 @@ func TestNetworkTVProcess(t *testing.T) {
 func TestCloseNetworkTV(t *testing.T) {
 	t.Parallel()
 
-	s := newFakeServer(t, map[uint32]reply{1074: {status: 1, payload: nil, stream: nil, hold: false, drop: false}})
-	require.NoError(t, s.client(t).CloseNetworkTV(t.Context(), 900))
-	assert.Equal(t, []request{{command: 1074, body: fromHex(t, "84030000")}}, s.received())
+	const closeCommand, setChCommand = 1074, 1073
+	ok := reply{status: 1, payload: nil, stream: nil, hold: false, drop: false}
+	failed := reply{status: 0, payload: nil, stream: nil, hold: false, drop: false}
+	busy := reply{status: 208, payload: nil, stream: nil, hold: false, drop: false}
+	invalid := reply{status: 204, payload: nil, stream: nil, hold: false, drop: false}
+	stillOpen := reply{status: 1, payload: fromHex(t, "1b000000"), stream: nil, hold: false, drop: false}
+
+	tests := []struct {
+		name    string
+		replies map[uint32]reply
+		want    error
+	}{
+		{name: "closed", replies: map[uint32]reply{closeCommand: ok}, want: nil},
+		// EpgTimerSrv は、開いていない ID を閉じようとしても CMD_ERR を返す。もう閉じているので、成功とする。
+		{name: "not open", replies: map[uint32]reply{closeCommand: failed, setChCommand: failed}, want: nil},
+		{name: "still open", replies: map[uint32]reply{closeCommand: failed, setChCommand: stillOpen}, want: edcb.ErrFailed},
+		{name: "unknown whether it is open", replies: map[uint32]reply{closeCommand: failed, setChCommand: busy}, want: edcb.ErrFailed},
+		{name: "busy", replies: map[uint32]reply{closeCommand: busy, setChCommand: failed}, want: edcb.ErrBusy},
+		// 引数の誤りは、開いていないこととは別なので、開いているかを問い合わせずに返す。
+		{name: "invalid argument", replies: map[uint32]reply{closeCommand: invalid, setChCommand: failed}, want: edcb.ErrFailed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := newFakeServer(t, tt.replies)
+			err := s.client(t).CloseNetworkTV(t.Context(), 900)
+			if tt.want == nil {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, tt.want)
+			}
+			assert.Equal(t, request{command: closeCommand, body: fromHex(t, "84030000")}, s.received()[0])
+		})
+	}
 }
 
 func TestRelayStream(t *testing.T) {
