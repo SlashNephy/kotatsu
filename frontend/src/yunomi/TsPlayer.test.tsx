@@ -36,6 +36,11 @@ const fake = vi.hoisted(() => {
 });
 
 vi.mock('@mpeg2toh264/player', () => ({ Mpeg2TsPlayer: fake.FakePlayer }));
+vi.mock('./remuxPlayer', () => ({
+  RemuxPlayer: class extends fake.FakePlayer {
+    picture = { width: 3840, height: 2160 };
+  },
+}));
 vi.mock('@mpeg2toh264/yadif', () => ({ Deinterlacer: class {} }));
 vi.mock('./captions', () => ({
   createCaptions: () => ({
@@ -75,17 +80,20 @@ function playing(video: HTMLVideoElement, currentTime: number, readyState: numbe
   });
 }
 
-async function renderPlayer() {
+async function renderPlayer(engine?: 'convert' | 'remux') {
   const mediaRef = createRef<PlayerMedia | null>();
   const onState = vi.fn();
   const onError = vi.fn();
+  const onReading = vi.fn();
   render(
     <TsPlayer
       url="/stream.ts"
+      {...(engine === undefined ? {} : { engine })}
       mediaRef={mediaRef}
       captions={false}
       onState={onState}
       onError={onError}
+      onReading={onReading}
     />,
   );
   await vi.waitFor(() => {
@@ -97,10 +105,22 @@ async function renderPlayer() {
     throw new Error('no player');
   }
 
-  return { player, onState, onError };
+  return { player, onReading, onState, onError };
 }
 
 describe('TsPlayer', () => {
+  test('詰め替えのプレイヤーでは、放送の映像の大きさを、プログレッシブとして通知する', async () => {
+    const { player, onReading } = await renderPlayer('remux');
+
+    act(() => {
+      player.dispatchEvent(new CustomEvent('progress', { detail: { bytesRead: 1 } }));
+    });
+
+    expect(onReading.mock.lastCall?.[0]).toMatchObject({
+      source: { width: 3840, height: 2160, interlaced: false, unfiltered: false },
+    });
+  });
+
   // 画面は onState の error と onError のどちらでもつなぎ直す。両方で受けると、1 回のエラーで 2 回つなぎ直しに進み、
   // すぐのつなぎ直しを飛ばして切断を通知してしまう (#2333)。
   test('プレイヤーの中のエラーは、onError だけで 1 回通知する', async () => {

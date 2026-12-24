@@ -47,7 +47,7 @@ import type { LiveBufferStatus } from './liveBuffer';
 import type { VideoLag } from './useVideoLag';
 import type { VideoLagStatus } from './videoLag';
 import { audioStep, type NetworkStatus } from './networkQuality';
-import { original, type KyusuAudio } from './route';
+import { original, type KyusuAudio, remuxed } from './route';
 import type { NetworkQuality } from './useNetworkQuality';
 import classes from './StreamInfo.module.css';
 import type { DecoderInUse } from './decodeProtocol';
@@ -134,7 +134,7 @@ type Props = {
   quality: string | null;
   // kind は、再生している経路。ブラウザ内での変換 (convert) か、ブラウザの中でのデコード (decode) か、kyusu の HLS (kyusu) か。
   // decode は、変換の経路と同じく、届いた TS から数えた様子を出す。
-  kind: 'convert' | 'decode' | 'kyusu' | null;
+  kind: 'convert' | 'decode' | 'remux' | 'kyusu' | null;
   // audios は、EPG から読んだ番組の音声。分からなければ null。
   audios: ReadonlyArray<StreamAudio> | null;
   // average は、ブラウザ内での変換とデコードで、届いた TS から計測せずに出す平均のビットレート (bps)。録画とタイムシフトのバッファの
@@ -315,7 +315,7 @@ export function StreamInfo({
           }
         : (snapshot?.transport ?? null);
   // browserTs は、ブラウザが TS を受け取って、読んだ量と異常の数を数える経路か。
-  const browserTs = kind === 'convert' || kind === 'decode';
+  const browserTs = kind === 'convert' || kind === 'decode' || kind === 'remux';
   const transportShown = browserTs || recordedTransport !== undefined || counted !== null;
   // averaged は、計測した値でなく平均を出すかどうか。
   const averaged = browserTs && average !== undefined;
@@ -562,7 +562,7 @@ export function StreamInfo({
                     <br />
                     {t('player.streamInfo.networkLastStep', {
                       name:
-                        net.lastStep.to === original
+                        net.lastStep.to === original || net.lastStep.to === remuxed
                           ? t('player.originalShort')
                           : net.lastStep.to === audioStep
                             ? t('player.audioOnly')

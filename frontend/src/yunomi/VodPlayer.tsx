@@ -299,6 +299,11 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
   // decoding は、ブラウザの中でデコードする経路か。この経路の映像の要素は自分でシークできないので、
   // シークしたときと、止めた後に再開するときは、その位置から配信を読み直す (設計書 7.2、#2166)。
   const decoding = route.kind === 'decode';
+  // remuxing は、ブラウザの中で HEVC を詰め替える経路か。再生しながら裏でもう 1 本 4K の映像をデコードできない端末があるので、
+  // 裏で読み込んで切り替えることはしない。
+  const remuxing = route.kind === 'remux';
+  // selfSeeking は、端末に保存した録画で、映像の要素が自分でシークする経路か。変換のプレイヤーだけが、ファイルの途中から読める。
+  const selfSeeking = local && !decoding && !remuxing;
   const hls = route.kind === 'kyusu';
   const {
     captionsEnabled: captions,
@@ -318,14 +323,16 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     streamUrl: source.streamUrl,
     media,
     mediaRef,
-    convert: route.kind === 'convert' || decoding,
+    convert: route.kind === 'convert' || decoding || remuxing,
     hls,
-    // 端末に保存した録画は、変換の経路では映像の要素が自分でシークし、この端末でデコードする経路では切り出して読み直す。
-    native: local && !decoding,
+    // 端末に保存した録画は、変換の経路では映像の要素が自分でシークし、この端末でデコードする経路と詰め替える経路では切り出して読み直す。
+    native: selfSeeking,
     local,
-    ...(local && decoding && source.streamFrom !== undefined ? { resolve: source.streamFrom } : {}),
-    // この端末でデコードする経路は、裏で読み込んで切り替えられないので、配信が止まる前の通知でも、すぐ読み直す。
-    handover: !decoding,
+    ...(local && !selfSeeking && source.streamFrom !== undefined
+      ? { resolve: source.streamFrom }
+      : {}),
+    // この端末でデコードする経路と詰め替える経路は、裏で読み込んで切り替えないので、配信が止まる前の通知でも、すぐ読み直す。
+    handover: !decoding && !remuxing,
     initial: source.initial,
     duration,
     clampSeek,
@@ -357,7 +364,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
     media,
     mediaRef,
     framePosition: (time) =>
-      hls || (local && !decoding) ? hlsStream.framePosition(time) : stream.framePosition(time),
+      hls || selfSeeking ? hlsStream.framePosition(time) : stream.framePosition(time),
     jumpTo,
     currentPosition,
     scrubbing: seeking !== null,
@@ -414,8 +421,9 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
   const jikkyoLabel = recordedJikkyoLabel(t, jikkyo.state);
   // streamMeter は、右のカラムの「情報」に出す、届いた映像のビットレートと放送の形式をバッファに保持する (#828)。
   const streamMeter = useStreamMeter(playback.current);
-  // 仮想サラウンド (#454)。5.1ch の番組を、ブラウザの中での変換で見ているときだけ使える。
-  const surroundAvailable = route.kind === 'convert' && isSurroundAudio(source.audios);
+  // 仮想サラウンド (#454)。5.1ch の番組を、ブラウザの中での変換か詰め替えで見ているときだけ使える。
+  const surroundAvailable =
+    (route.kind === 'convert' || remuxing) && isSurroundAudio(source.audios);
   useVirtualSurround(media, surroundAvailable);
   // captionHistory は、字幕の履歴 (#450) と、キャプチャに書き込む今の字幕の文 (#458)。
   const captionHistory = useRecordedCaptions(currentPosition, !local);
@@ -467,7 +475,7 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
       // 先に読むので、受け取りの速さで余裕を確認して上げる。終わりが伸びている間は、端に追いつくと伸びるのを待つので、終わりがない。
       network: {
         mode: 'rate',
-        convert: route.kind === 'convert',
+        convert: route.kind === 'convert' || remuxing,
         topBitrate: source.topBitrate,
         ends: !source.growing,
       },
@@ -846,11 +854,13 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
       clickToPlay={!dataBroadcast.enabled}
       doubleClickFullscreen={!dataBroadcast.enabled}
     >
-      {route.kind === 'convert' && (
+      {(route.kind === 'convert' || remuxing) && (
         <TsPlayer
+          key={route.kind}
+          engine={route.kind === 'convert' ? 'convert' : 'remux'}
           // 端末に保存した録画は、ファイルをそのまま読む。読み直すたびに fragment を変え、TsPlayer に読み直させる。
-          url={local ? `${source.streamUrl}#${hlsStream.loads}` : stream.url}
-          handover={!local && timeline.handover}
+          url={selfSeeking ? `${source.streamUrl}#${hlsStream.loads}` : stream.url}
+          handover={!local && !remuxing && timeline.handover}
           keepPaused
           mediaRef={mediaRef}
           onMedia={setMedia}

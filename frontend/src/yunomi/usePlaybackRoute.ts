@@ -25,6 +25,7 @@ import {
   decoded,
   original,
   qualities,
+  remuxed,
   type PlaybackRoute,
   type Transcoding,
   type VideoFormat,
@@ -110,18 +111,15 @@ export function usePlaybackRoute(
     name: rung.name,
     bitrate: rung.bitrate,
   }));
-  // 映像を変換しない画質 (BS4K) は段階のテーブルに載らないので、自動で選んだ経路がそれなら、テーブルの一番上に置く。
-  const basePreset =
-    base.kind === 'kyusu'
-      ? transcoding.presets.find((candidate) => candidate.name === base.preset)
-      : undefined;
-  if (!manual && cap === null && basePreset?.passthrough === true) {
+  // ブラウザの中で詰め替える経路 (BS4K) は段階のテーブルに載らないので、自動で選んだ経路がそれなら、テーブルの一番上に置く。
+  if (!manual && cap === null && base.kind === 'remux') {
+    // 放送のビットレートは、kyusu の映像を変換しない画質と同じ。
+    const videoBitrate = transcoding.presets.find(
+      (candidate) => candidate.passthrough,
+    )?.videoBitrate;
     networkLadder.unshift({
-      name: basePreset.name,
-      bitrate:
-        basePreset.videoBitrate === undefined
-          ? null
-          : basePreset.videoBitrate * 1_000 + audioOnlyBitrate,
+      name: remuxed,
+      bitrate: videoBitrate === undefined ? null : videoBitrate * 1_000 + audioOnlyBitrate,
     });
   }
   if (audioAvailable && !manual) {

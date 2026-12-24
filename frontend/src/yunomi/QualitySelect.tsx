@@ -9,7 +9,7 @@ import { audioLanguages, useAudioLanguage, type AudioLanguage } from './audioLan
 import { audioDelayStepMs, maxAudioDelayMs, useAudioDelay, useResetAudioDelay } from './audioDelay';
 import { sleepMinuteChoices, type SleepChoice, type SleepTimer } from './sleepTimer';
 import { useVirtualSurroundSetting } from './useVirtualSurround';
-import { decoded, original, type KyusuAudio, type PlaybackRoute } from './route';
+import { decoded, original, type KyusuAudio, type PlaybackRoute, remuxed } from './route';
 import { autoQuality } from './autoQuality';
 import { audioStep } from './networkQuality';
 import { playbackRates } from './playbackRate';
@@ -61,6 +61,9 @@ export function QualitySelect({
     if (name === decoded) {
       return t('player.decoded');
     }
+    if (name === remuxed) {
+      return t('player.remuxed');
+    }
     if (name === passthrough) {
       return t('player.passthrough');
     }
@@ -76,7 +79,7 @@ export function QualitySelect({
     if (name === original || name === decoded) {
       return t('player.originalShort');
     }
-    if (name === passthrough) {
+    if (name === remuxed || name === passthrough) {
       return 'HEVC 2160p';
     }
     if (name === audioStep) {

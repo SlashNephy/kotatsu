@@ -1,11 +1,5 @@
 import type { BroadcastRatesSnapshot } from './broadcastRates';
-import type {
-  AudioTracks,
-  Mpeg2TsPlayer,
-  PlayerState,
-  PrivateStream,
-  Stats,
-} from '@mpeg2toh264/player';
+import type { AudioTracks, PlayerState, PrivateStream, Stats } from '@mpeg2toh264/player';
 import type { Deinterlacer, DeinterlaceStats } from '@mpeg2toh264/yadif';
 import {
   useEffect,
@@ -42,6 +36,7 @@ import {
   useSuperResolutionMethod,
   useSuperResolutionStrength,
 } from './superResolution';
+import type { StreamPlayer } from './remuxPlayer';
 import classes from './TsPlayer.module.css';
 import { createYadifInterpolation, type YadifInterpolation } from './yadifInterpolation';
 import { mediaOf, type PlayerMedia } from './playerMedia';
@@ -64,6 +59,8 @@ function userPaused(video: HTMLVideoElement): boolean {
 type Props = {
   // url は、流す TS の URL。null なら、何も読まない。
   url: string | null;
+  // engine は、MPEG-2 を変換して映すか (convert)、HEVC を詰め替えて映すか (remux)。
+  engine?: 'convert' | 'remux';
   // handover は、URL が変わったときに、今の映像を流したまま裏で読み込み、映像が出てから切り替えるかどうか (#1083)。
   handover?: boolean;
   // keepPaused は、読み直す前に利用者が一時停止していたら、読み直しても止まったまま待つかどうか (#2565)。
@@ -146,7 +143,7 @@ type Slot = {
   video: HTMLVideoElement;
   captions: Captions;
   // player は、変換のプレイヤー。モジュールを読み終えるまでは null。
-  player: Mpeg2TsPlayer | null;
+  player: StreamPlayer | null;
   // load は、読み込みを見分ける番号。読み直すたびに変わる。
   load: number;
   // pictured は、この読み込みで映像を出したか。止まったときの見張りは、映像を出した後から始める。
@@ -193,7 +190,7 @@ function bufferedEnd(video: HTMLVideoElement): number {
 
 // sourcePicture は、今の位置で映している放送の映像の大きさと走査の方式を、yadif が持つ映像の切り替わりのテーブルから読む。
 function sourcePicture(
-  player: Mpeg2TsPlayer,
+  player: StreamPlayer,
   {
     film,
     shownFps,
@@ -203,6 +200,22 @@ function sourcePicture(
     upscaler,
   }: Pick<Slot, 'film' | 'shownFps' | 'unfiltered' | 'fieldRateDropped' | 'yadif' | 'upscaler'>,
 ): SourcePicture | null {
+  // 詰め替えの経路は、プログレッシブの映像をそのまま映し、yadif を通さない。
+  if (player.picture != null) {
+    return {
+      ...player.picture,
+      interlaced: false,
+      film: false,
+      shownFps: null,
+      unfiltered: false,
+      fieldRateDropped: false,
+      interpolated: false,
+      upscaled: null,
+      upscaledWithAnime4K: false,
+      hdr: false,
+      notUpscaled: null,
+    };
+  }
   const timeline = player.deinterlacer?.videoTimeline ?? [];
   const now = player.video.currentTime;
   const state = timeline.findLast((entry) => entry.start <= now) ?? timeline[0];
@@ -243,17 +256,54 @@ function sourcePicture(
   };
 }
 
-// loadModules は、変換のプレイヤーと yadif を読む。yadif は LGPL なので、別のチャンクとして読む。
-const loadModules = () =>
-  Promise.all([import('@mpeg2toh264/player'), import('@mpeg2toh264/yadif')] as const);
+// CreatePlayer は、組のプレイヤーを作る。createYadif は、読み終えた yadif から、組に合わせて設定したものを作る。
+type CreatePlayer = (
+  slot: Slot,
+  createYadif: (Yadif: typeof Deinterlacer, element: HTMLVideoElement) => Deinterlacer,
+) => StreamPlayer;
 
-// TsPlayer は、MPEG-2 の TS をブラウザの中で H.264 に変換して再生する (設計書 7.2)。
-// 1080i のインターレースは、yadif で解除する。
+// loadConvertPlayer は、変換のプレイヤーと yadif を読む。yadif は LGPL なので、別のチャンクとして読む。
+async function loadConvertPlayer(): Promise<CreatePlayer> {
+  const [{ Mpeg2TsPlayer: Player }, { Deinterlacer: Yadif }] = await Promise.all([
+    import('@mpeg2toh264/player'),
+    import('@mpeg2toh264/yadif'),
+  ] as const);
+
+  return (slot, createYadif) =>
+    new Player(slot.video, {
+      wasmUrl: wasmURL,
+      // iPhone のように MediaSource がなく ManagedMediaSource だけがある端末では、ManagedMediaSource で再生する (#1256)。
+      preferManagedMediaSource: prefersManagedMediaSource(),
+      deinterlace: true,
+      deinterlacer: (element) => {
+        // WebGL2 がなければ yadif を作れない。投げるとプレイヤーがエラーとして通知し、画面はつなぎ直しを繰り返すので、
+        // 解除せずに再生を続け、再生の情報で通知する (#1617)。フラグは、次の読み込みの通知 (progress) で画面に届く。
+        const created = createDeinterlacer(() => createYadif(Yadif, element));
+        slot.unfiltered = !created.available;
+
+        return created.deinterlacer;
+      },
+    });
+}
+
+// loadRemuxPlayer は、詰め替えのプレイヤーを読む。4K の番組でしか使わないので、別のチャンクとして読む。
+async function loadRemuxPlayer(): Promise<CreatePlayer> {
+  const { RemuxPlayer } = await import('./remuxPlayer');
+
+  return (slot) =>
+    new RemuxPlayer(slot.video, { preferManagedMediaSource: prefersManagedMediaSource() });
+}
+
+// TsPlayer は、放送の TS をブラウザの中で <video> が再生できる形にして再生する (設計書 7.2)。
+// engine が convert (既定) なら MPEG-2 を H.264 に変換し、1080i のインターレースは yadif で解除する。
+// remux なら HEVC を変換せずに fMP4 に詰め替える。プログレッシブなので、yadif も、yadif に載せた補間と拡大も使わない。
+// どちらでも、字幕、音声の選択、つなぎ直しは同じように扱う。engine は、途中で変えない。
 //
 // handover なら、URL が変わったときに、今の映像を流したまま、裏で新しい URL を読み込み、映像が出てから切り替える (#1083)。
 // つなぎ直しで、映像が途切れたり黒くなったりしないようにする。今の映像が出ていなければ (切れて空になったときなど)、すぐ読み直す。
 export function TsPlayer({
   url,
+  engine = 'convert',
   handover = false,
   keepPaused = false,
   handoverScope = '',
@@ -526,19 +576,19 @@ export function TsPlayer({
 
   // attachPlayer は、組の変換のプレイヤーを作る。モジュールを読み終えるまで待つ。
   // effect からだけ呼び、依存に入れずに最新の状態を読む (#2626)。
-  const attachPlayer = useEffectEvent(async (slot: Slot): Promise<Mpeg2TsPlayer | null> => {
-    const [{ Mpeg2TsPlayer: Player }, { Deinterlacer }] = await loadModules();
+  const attachPlayer = useEffectEvent(async (slot: Slot): Promise<StreamPlayer | null> => {
+    const createPlayer = engine === 'remux' ? await loadRemuxPlayer() : await loadConvertPlayer();
     if (slot.destroyed) {
       return null;
     }
     const isActive = () => activeRef.current === slot;
-    const createYadif = (element: HTMLVideoElement) => {
+    const createYadif = (Yadif: typeof Deinterlacer, element: HTMLVideoElement) => {
       const lateWatch = createLateWatch();
       // reported は、最後に通知したときの、戻したフラグと、yadif がフレームを出す時刻を決めていたか。
       // 戻したときと設定を切ったときは、24p でもなくなり、progress も来ない (読み込みを終えた録画) ことがあるので、
       // 変わったことを見て通知する。設定の切り替えは、組を直に書き換えるので、次の通知でここが拾う。
       let reported = { dropped: false, scheduled: false };
-      const deinterlacer: Deinterlacer = new Deinterlacer(element, {
+      const deinterlacer: Deinterlacer = new Yadif(element, {
         // 1080i を、フィールドごとに 1 フレームにして 59.94p で出す (#1655)。放送そのものの動きのなめらかさになる。
         doubleRate: fieldRateRef.current,
         // 24p と 29.97p のフレームの間を補間する (#1655)。補間するフレームは、yadif が 1 枚遅らせて出す。
@@ -590,20 +640,7 @@ export function TsPlayer({
 
       return deinterlacer;
     };
-    const player = new Player(slot.video, {
-      wasmUrl: wasmURL,
-      // iPhone のように MediaSource がなく ManagedMediaSource だけがある端末では、ManagedMediaSource で再生する (#1256)。
-      preferManagedMediaSource: prefersManagedMediaSource(),
-      deinterlace: true,
-      deinterlacer: (element) => {
-        // WebGL2 がなければ yadif を作れない。投げるとプレイヤーがエラーとして通知し、画面はつなぎ直しを繰り返すので、
-        // 解除せずに再生を続け、再生の情報で通知する (#1617)。フラグは、次の読み込みの通知 (progress) で画面に届く。
-        const created = createDeinterlacer(() => createYadif(element));
-        slot.unfiltered = !created.available;
-
-        return created.deinterlacer;
-      },
-    });
+    const player = createPlayer(slot, createYadif);
     player.addEventListener('statechange', (event) => {
       // プレイヤーはエラーのとき、状態を error にした直後に error のイベントも出す。画面が 1 回のエラーで
       // 2 回つなぎ直しに進まないよう、エラーは error のイベントだけで通知する (#2333)。
@@ -1019,7 +1056,7 @@ const handoverTimeoutMs = 15_000;
 
 // failureBeforePicture は、裏で読み込んでいるプレイヤーが、失敗するか、流し終えるか、handoverTimeoutMs が過ぎたら、失敗で終わる。
 // 映像が出る前に終わったら、待ち続けずに、通知を出して間隔を延ばすほうに回す。
-function failureBeforePicture(player: Mpeg2TsPlayer): Promise<never> {
+function failureBeforePicture(player: StreamPlayer): Promise<never> {
   return new Promise((_, reject) => {
     const timer = setTimeout(
       () => reject(new Error('the new stream did not show a picture in time')),
@@ -1050,7 +1087,7 @@ function firstPicture(video: HTMLVideoElement): Promise<void> {
 }
 
 // selectAudio は、audioChoices の値 choice の音声を、プレイヤーに選ばせる。null なら、何もしない。
-function selectAudio(player: Mpeg2TsPlayer, choice: string | null): void {
+function selectAudio(player: StreamPlayer, choice: string | null): void {
   if (choice === null) {
     return;
   }

@@ -1,6 +1,7 @@
 // ブラウザ内でデコードする経路 (#1516) の、TS を PES に分ける部分。
+// ブラウザの中で詰め替える経路も使う。
 // 届いた順に少しずつ受け取り (パケットの途中で切れていてもよい)、PAT と PMT から番組を選び、
-// 映像 (MPEG-2)、音声 (AAC の ADTS)、字幕と文字スーパーの PES を組み立てて渡す。
+// 映像 (MPEG-2 か HEVC)、音声 (AAC の ADTS)、字幕と文字スーパーの PES を組み立てて渡す。
 // デコードはしない。PTS は 33 ビットのまま渡す (伸ばすのは ptsTimeline.ts)。
 
 // tsPacketSize は、TS のパケットの大きさ。
@@ -10,6 +11,7 @@ const syncByte = 0x47;
 // streamTypes は、PMT の stream_type のうち、扱うもの。
 export const streamTypes = {
   mpeg2Video: 0x02,
+  hevcVideo: 0x24,
   aacAdts: 0x0f,
   privatePes: 0x06,
 } as const;
@@ -58,6 +60,8 @@ export type TsDemuxerOptions = {
   serviceId: number | null;
   onProgram: (program: TsProgram) => void;
   onPes: (pes: TsPes) => void;
+  // videoType は、映像として扱う stream_type。既定は MPEG-2。
+  videoType?: number;
   // pendingLimit は、PMT を読むまでに取っておくパケットの数の上限。超えたら古いものから破棄する。
   pendingLimit?: number;
 };
@@ -94,7 +98,11 @@ export class TsDemuxer {
   private pending: Uint8Array[] = [];
 
   constructor(options: TsDemuxerOptions) {
-    this.options = { pendingLimit: defaultPendingLimit, ...options };
+    this.options = {
+      pendingLimit: defaultPendingLimit,
+      videoType: streamTypes.mpeg2Video,
+      ...options,
+    };
   }
 
   // push は、TS の続きを受け取る。パケットの途中で切れていてもよい。
@@ -323,7 +331,7 @@ export class TsDemuxer {
         streamType,
         componentTag: componentTagOf(section.subarray(i + 5, Math.min(i + 5 + length, end))),
       };
-      if (streamType === streamTypes.mpeg2Video && program.video === null) {
+      if (streamType === this.options.videoType && program.video === null) {
         program.video = stream;
       } else if (streamType === streamTypes.aacAdts) {
         program.audios.push(stream);

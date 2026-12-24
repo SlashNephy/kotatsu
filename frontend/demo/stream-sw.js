@@ -2,7 +2,7 @@
 // 繰り返すたびに TS の時刻を進め (demo/stream-loop.js)、プレイヤーからは、途切れずに続く 1 本の放送や録画に見せる。
 // ライブ視聴の要求 (?session= の付いたもの) と、録画の再生の要求 (?start= の付いたもの) だけを受け持ち、
 // ほかの要求 (端末への保存やダウンロード) には手を出さない。それらは、ファイルをそのまま読む。
-// 4K の局の映像 (demo/stream-uhd.m2ts) は、kyusu と同じ URL の HLS で返す (demo/stream-hls.js)。
+// 4K の局の映像 (demo/stream-uhd.m2ts) も同じように流す。画質で kyusu を選んだときは、kyusu と同じ URL の HLS で返す (demo/stream-hls.js)。
 import { livePlaylist, recordingPlaylist, segment } from './demo/stream-hls.js';
 import { clockHz, indexStream, packetSize, StreamLooper } from './demo/stream-loop.js';
 
@@ -42,7 +42,7 @@ self.addEventListener('fetch', (event) => {
 
     return;
   }
-  if (!url.pathname.endsWith('/demo/stream.m2ts')) {
+  if (!/\/demo\/stream(-uhd)?\.m2ts$/.test(url.pathname)) {
     return;
   }
   const live = url.searchParams.has('session');
