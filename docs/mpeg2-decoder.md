@@ -10,7 +10,7 @@
 3. 受信不良でパケットが欠けたときの映像を良くする
 4. 速くする（1スレッド、複数のスレッドの順）
 
-4つとも済みました。複数のスレッドは、画面ではまだ使っていません（[WebAssemblyの組み方](#webassemblyの組み方)）。
+4つとも済みました。複数のスレッドは、`crossOriginIsolated`の画面で使います（[WebAssemblyの組み方](#webassemblyの組み方)）。
 1で見つけた前のデコーダの誤りは、作り直しを待たずに修正しました。2で書いたデコーダは、もう前のデコーダと入れ替えています。
 検査とベンチマークの使い方は[frontend/bench/mpeg2-decoder](../frontend/bench/mpeg2-decoder/README.md)にあります。
 
