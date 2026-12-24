@@ -68,7 +68,7 @@ describe('RulePage', () => {
     const save = screen.getByRole<HTMLButtonElement>('button', { name: '保存' });
     expect(save.disabled).toBe(true);
     // 作るのをやめて別のグループを選び直せば、保存できる。
-    await chooseGroup('なし');
+    await chooseGroup('その他（グループなし）');
     expect(save.disabled).toBe(false);
     await chooseGroup('新しいグループ…');
     fireEvent.change(screen.getByRole('textbox', { name: '新しいグループの名前' }), {
