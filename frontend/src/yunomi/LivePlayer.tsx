@@ -1082,6 +1082,8 @@ export function LivePlayer({ source }: { source: LiveSource }) {
           // 詰め替える経路では、再生しながら裏でもう 1 本 4K の映像をデコードできない端末があると見込んで、裏で読み込まない。
           handover={route.kind === 'convert' && !timeshift.behind}
           handoverScope={timeshift.behind ? 'buffer' : 'live'}
+          // バッファの再生は録画と同じく、一時停止していれば、読み直しても止めたままにする (#2565)。
+          keepPaused={timeshift.behind}
           mediaRef={mediaRef}
           onMedia={setMedia}
           controls={controlBar}

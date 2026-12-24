@@ -36,14 +36,22 @@ vi.mock('./capabilities', () => ({
 vi.mock('./TsPlayer', () => ({
   TsPlayer: ({
     url,
+    keepPaused = false,
     onError,
     onUnsupportedAudio,
   }: {
     url: string | null;
+    keepPaused?: boolean;
     onError: () => void;
     onUnsupportedAudio?: () => void;
   }) => (
-    <button type="button" data-url={url ?? ''} onClick={onError} onDoubleClick={onUnsupportedAudio}>
+    <button
+      type="button"
+      data-url={url ?? ''}
+      data-keep-paused={keepPaused}
+      onClick={onError}
+      onDoubleClick={onUnsupportedAudio}
+    >
       {url === null ? '読んでいない' : '読んでいる'}
     </button>
   ),
@@ -52,11 +60,13 @@ vi.mock('./TsPlayer', () => ({
 vi.mock('./DecodePlayer', () => ({
   DecodePlayer: ({
     url,
+    keepPaused = false,
     mediaRef,
     onError,
     overlay,
   }: {
     url: string | null;
+    keepPaused?: boolean;
     mediaRef: RefObject<PlayerMedia | null>;
     onError: () => void;
     overlay: ReactNode;
@@ -73,7 +83,7 @@ vi.mock('./DecodePlayer', () => ({
 
     return (
       <>
-        <button type="button" data-url={url ?? ''} onClick={onError}>
+        <button type="button" data-url={url ?? ''} data-keep-paused={keepPaused} onClick={onError}>
           {url === null ? '読んでいない' : '読んでいる'}
         </button>
         {overlay}
@@ -427,6 +437,22 @@ describe('LivePlayer のつなぎ直しを待っている間の、tenban が止�
 
     expect(loadedBuffer()?.loads).toBe(2);
   });
+});
+
+describe('LivePlayer の一時停止したままの読み直し', () => {
+  test.each(routes)(
+    '$name は、バッファの再生中だけ、読み直しても一時停止のままにする',
+    async ({ decode }) => {
+      device.decode = decode;
+      await openBuffered();
+      expect(player().dataset['keepPaused']).toBe('false');
+
+      fireEvent.keyDown(window, { key: 'ArrowLeft' });
+
+      expect(loadedBuffer()).not.toBeNull();
+      expect(player().dataset['keepPaused']).toBe('true');
+    },
+  );
 });
 
 describe('LivePlayer のシーク', () => {
