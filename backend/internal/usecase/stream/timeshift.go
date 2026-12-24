@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 	"uuid"
 
@@ -204,17 +205,38 @@ func (s *TimeshiftSource) open(ctx context.Context, serviceID int64, from, until
 		return nil, ErrNoSegment
 	}
 
+	pruned, err := sqlc.New(s.db).ListPrunedTimeshiftChunks(ctx, sqlc.ListPrunedTimeshiftChunksParams{
+		ServiceID: serviceID, Since: from, Until: segments[len(segments)-1].startedAt,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the pruned timeshift chunks: %w", err)
+	}
+	segments, pruned = skipIsolated(segments, pruned)
 	first := segments[0].startedAt
 	skip := from.Sub(first)
 	if skip < 0 {
-		pruned, err := sqlc.New(s.db).ListPrunedTimeshiftChunks(ctx, sqlc.ListPrunedTimeshiftChunksParams{ServiceID: serviceID, Since: from, Until: first})
-		if err != nil {
-			return nil, fmt.Errorf("failed to list the pruned timeshift chunks: %w", err)
-		}
 		skip = -positionAfterPruned(pruned, from, first)
 	}
 
 	return &Recording{streamer: s.streamer, timeline: tl, InProgress: true, segments: segments, skip: skip}, nil
+}
+
+// skipIsolated は、後のチャンクを先に破棄して、間の抜けた手前に残っているチャンクを、並び segments から除き、破棄したもの pruned に加えて返す。
+// 録画に昇格している番組のチャンクは、保持時間を過ぎても残るので、後のチャンクが先に破棄される (設計書 5.7)。
+// 残ったチャンクから位置を数えると、間の破棄したチャンクの分だけ、後のチャンクの位置がずれる。
+// どちらの並びも始まりの順で、segments の最後の 1 つは除かない。
+func skipIsolated(segments []*segment, pruned []sqlc.ListPrunedTimeshiftChunksRow) ([]*segment, []sqlc.ListPrunedTimeshiftChunksRow) {
+	var prunedUntil time.Time
+	for _, chunk := range pruned {
+		prunedUntil = maxTime(prunedUntil, chunk.EndedAt)
+	}
+	for len(segments) > 1 && segments[0].endedAt != nil && segments[0].endedAt.Before(prunedUntil) {
+		pruned = append(pruned, sqlc.ListPrunedTimeshiftChunksRow{StartedAt: segments[0].startedAt, EndedAt: *segments[0].endedAt})
+		segments = segments[1:]
+	}
+	slices.SortStableFunc(pruned, func(a, b sqlc.ListPrunedTimeshiftChunksRow) int { return a.StartedAt.Compare(b.StartedAt) })
+
+	return segments, pruned
 }
 
 // positionAfterPruned は、from を起点にした、残っている最初のチャンクの始まり first の再生の位置を返す。
