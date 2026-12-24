@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"os"
@@ -435,6 +436,29 @@ func TestJoinKeepsJoinedFileWhenCommitIsAmbiguous(t *testing.T) {
 	got, err := os.ReadFile(filepath.Join(f.dir, kago.TrimPart(paths[0])))
 	require.NoError(t, err)
 	assert.True(t, bytes.Equal(f.original, got), "the joined file differs from the original stream")
+}
+
+// TestJoinRerunWaitsForFinalize は、つないだ結果を確定した後、置き換えのジョブより先に、つなぐジョブがもう一度走っても、
+// つなぐ前のセグメントの名前を確定させず、後の置き換えで録画の後半を失わないことを確認する。
+// 確定した直後にプロセスが落ちたか、確定したかどうかを確認できなかったときに、つなぐジョブがやり直される (設計書 5.4)。
+func TestJoinRerunWaitsForFinalize(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recordingID, paths := f.recording(t, overlapping(f.original))
+	require.NoError(t, f.join(t, recordingID))
+	queued := f.jobs(t)
+	require.Contains(t, queued, kindFinalize)
+
+	require.NoError(t, f.join(t, recordingID))
+	assert.FileExists(t, filepath.Join(f.dir, paths[0]), "the name must not be settled before the replacement")
+
+	require.NoError(t, f.finalize(t, queued[kindFinalize]))
+	settled := kago.TrimPart(paths[0])
+	assert.Equal(t, []string{fmt.Sprintf("segment %s %d", settled, len(f.original))}, f.files(t, recordingID))
+	got, err := os.ReadFile(filepath.Join(f.dir, settled))
+	require.NoError(t, err)
+	assert.True(t, bytes.Equal(f.original, got), "the recording lost the joined file")
 }
 
 // TestJoinCancelsWhenRecordingIsDeleted は、つないでいる間に録画が消されたら、つないだファイルを消して取りやめることを確認する (#514)。

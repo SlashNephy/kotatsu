@@ -279,12 +279,23 @@ func (w *JoinWorker) work(ctx context.Context, job *river.Job[JoinArgs]) error {
 	if recording.State == stateRecording || recording.State == stateFailed {
 		return river.JobCancel(errNotFinished)
 	}
+	logger := w.logger.With(slog.String("recording_id", recording.ID.String()))
+	// つないだ結果を確定した直後に落ちるなどして、やり直した。名前の確定も、画像も、置き換えのジョブに任せる。
+	// ここで名前を確定させると、置き換えのジョブが、つないだファイルを古い名前に置いて、録画の後半を失う。
+	pending, err := FinalizePending(ctx, w.db, recording.ID)
+	if err != nil {
+		return err
+	}
+	if pending {
+		logger.InfoContext(ctx, "the segments are already joined; leaving the rest to the finalization")
+
+		return nil
+	}
 	files, err := q.ListRecordingFiles(ctx, recording.ID)
 	if err != nil {
 		return fmt.Errorf("failed to list the recording files: %w", err)
 	}
 	segments := split(files)
-	logger := w.logger.With(slog.String("recording_id", recording.ID.String()))
 	if len(segments) < 2 {
 		// つなぐものがなければ、名前を確定させて (#2449)、画像だけを作る。
 		return w.keepSplit(ctx, logger, recording.ID)
