@@ -104,6 +104,8 @@ type Episode struct {
 	// First と Last は、[新] と [終] のマーク。
 	First bool
 	Last  bool
+	// RequestedAt は、このエピソードを見たことにした日時。送り直したときに、前の送信で記録が付いていたかを見分けるのに使う。
+	RequestedAt time.Time
 }
 
 // Recorded は、記録した結果。
@@ -131,6 +133,7 @@ type Destination interface {
 	WorkIDs(works []*anime.Work) []int32
 	// RecordEpisode は、作品 workIDs のどれかの、1 話を見たことを記録する。rules に従って作品の状態を変えるのに、
 	// 記録とは別に送るものがあれば、Recorded.FollowUp に入れて返す。送り直しで二重にならないよう、記録を付けた後には失敗を返さない。
+	// 記録を付けた応答だけが失われることもあるので、episode.RequestedAt の後に付いた記録があれば、付け直さない。
 	RecordEpisode(ctx context.Context, token string, workIDs []int32, episode *Episode, rules *StatusRules) (*Recorded, error)
 	// Wishlist は、トークンの持ち主が「見たい」「見てる」にした作品の 1 ページを返す (#928)。cursor が空なら、最初のページを返す。
 	// 続きがなければ、WishlistPage.Next は空。作品がなくても、続きがあることもある。

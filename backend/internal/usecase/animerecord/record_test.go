@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -938,6 +940,91 @@ func TestRecordGivesUpWhenCancelledOnLastAttempt(t *testing.T) {
 			assert.Equal(t, tt.want, pendingRecords(t, f, f.alice.UserID))
 		})
 	}
+}
+
+// TestRecordDoesNotDuplicateWhenResponseIsLost は、Annict が記録を付けた後に応答だけが失われても、送り直しで二重に付けないことを確認する。
+// Annict は、同じエピソードの記録を何度でも受け付ける。
+func TestRecordDoesNotDuplicateWhenResponseIsLost(t *testing.T) {
+	t.Parallel()
+	f := newRecordFixture(t)
+	f.connect(t, f.alice, animerecord.DestinationAnnict)
+	job := reportAndTakeJob(t, f)
+	f.annict.mu.Lock()
+	f.annict.lost[opCreateRecord] = 1
+	f.annict.mu.Unlock()
+
+	require.Error(t, f.service.Record(t.Context(), f.pool, job, false), "the response to the first episode is lost")
+	require.NoError(t, f.service.Record(t.Context(), f.pool, job, false))
+
+	records, _, _ := f.annict.snapshot()
+	assert.Equal(t, []string{"E3", "E4"}, slices.Sorted(slices.Values(records)), "the episode recorded before the response was lost is not recorded again")
+	assert.Equal(t, []string{annictThirdRecorded, annictFourthRecorded}, pendingRecords(t, f, f.alice.UserID))
+}
+
+// TestRecordChecksEarlierRecords は、Annict に記録がもうあるとき、今回見たことを記録したものだけを、記録済みとして扱うことを確認する。
+// 前に見たときの記録 (再放送など) があっても、今回の分を記録する。時計のずれは 1 分まで見込む。
+func TestRecordChecksEarlierRecords(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// ago は、Annict にある第 3 話の記録が、今回見たことを記録するより、どれだけ前に付いたか。
+		ago  time.Duration
+		want []string
+	}{
+		{name: "a record from the day before", ago: 24 * time.Hour, want: []string{"E3", "E3", "E4"}},
+		{name: "a record just outside the clock skew", ago: time.Minute + time.Second, want: []string{"E3", "E3", "E4"}},
+		{name: "a record within the clock skew", ago: 30 * time.Second, want: []string{"E3", "E4"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newRecordFixture(t)
+			f.connect(t, f.alice, animerecord.DestinationAnnict)
+			f.annict.mu.Lock()
+			f.annict.records, f.annict.recordedAt = []string{"E3"}, []time.Time{testNow().Add(-tt.ago)}
+			f.annict.mu.Unlock()
+
+			require.NoError(t, f.service.Record(t.Context(), f.pool, reportAndTakeJob(t, f), false))
+
+			records, _, _ := f.annict.snapshot()
+			assert.Equal(t, tt.want, slices.Sorted(slices.Values(records)))
+			assert.Equal(t, []string{annictThirdRecorded, annictFourthRecorded}, pendingRecords(t, f, f.alice.UserID))
+		})
+	}
+}
+
+// TestRecordWaitsUntilEarlierRecordsAreReadable は、記録がもうあるかを一時的に確認できなければ、記録せずに次の試行に任せることを確認する。
+// 確認せずに記録すると、応答だけが失われていた場合に二重になる。
+func TestRecordWaitsUntilEarlierRecordsAreReadable(t *testing.T) {
+	t.Parallel()
+	f := newRecordFixture(t)
+	f.connect(t, f.alice, animerecord.DestinationAnnict)
+	job := reportAndTakeJob(t, f)
+	f.annict.failNext(opViewerRecords, http.StatusInternalServerError, 2)
+
+	require.Error(t, f.service.Record(t.Context(), f.pool, job, false))
+	records, _, _ := f.annict.snapshot()
+	require.Empty(t, records)
+
+	require.NoError(t, f.service.Record(t.Context(), f.pool, job, false))
+	records, _, _ = f.annict.snapshot()
+	assert.Equal(t, []string{"E3", "E4"}, slices.Sorted(slices.Values(records)))
+}
+
+// TestRecordWhenEarlierRecordsAreRefused は、記録を読む権限がなく、記録がもうあるかを確認できなくても、記録することを確認する。
+func TestRecordWhenEarlierRecordsAreRefused(t *testing.T) {
+	t.Parallel()
+	f := newRecordFixture(t)
+	f.connect(t, f.alice, animerecord.DestinationAnnict)
+	job := reportAndTakeJob(t, f)
+	f.annict.mu.Lock()
+	f.annict.refused[opViewerRecords] = true
+	f.annict.mu.Unlock()
+
+	require.NoError(t, f.service.Record(t.Context(), f.pool, job, false))
+	records, _, _ := f.annict.snapshot()
+	assert.Equal(t, []string{"E3", "E4"}, slices.Sorted(slices.Values(records)))
 }
 
 // TestRecordPicksUpRowsAddedWhileRunning は、ジョブが動いている間に増えたエピソード (照合し直しで結びついたときなど) も、同じジョブで送ることを確認する。

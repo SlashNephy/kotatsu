@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // モックの API が答える操作と、変数の名前。
@@ -25,6 +26,8 @@ const (
 	// opAniListViewer は、AniList のトークンの持ち主を取得する操作。Annict の viewer と大文字で分ける。
 	opAniListViewer = "Viewer"
 	opAnnictViewer  = "viewer"
+	// opViewerRecords は、Annict のトークンの持ち主の、最近の記録を取得する操作。
+	opViewerRecords = "records(first"
 	// opLibrary と opMediaLists は、Annict と AniList の見たいリストを取得する操作 (#928)。
 	opLibrary    = "libraryEntries"
 	opMediaLists = "MediaListCollection"
@@ -126,8 +129,15 @@ type fakeService struct {
 	entries map[int32]*fakeEntry
 	// saves は、AniList に送った SaveMediaListEntry の変数。
 	saves []map[string]any
+	// recordedAt は、records の記録を付けた日時。now が返す日時を使う。
+	recordedAt []time.Time
+	now        func() time.Time
 	// failures は、GraphQL の操作の名前ごとに、あと何回 500 を返すか。
 	failures map[string]int
+	// lost は、GraphQL の操作の名前ごとに、あと何回、操作を済ませてから 502 を返すか。応答だけが失われた場合を真似る。
+	lost map[string]int
+	// refused は、403 で拒む GraphQL の操作の名前。トークンに権限がない場合を真似る。
+	refused map[string]bool
 	// tokens は、GraphQL で受け付けるトークン。
 	tokens map[string]bool
 	// hooks は、GraphQL の操作の名前ごとに、答える前に呼ぶ関数。ジョブの途中で何かを起こすのに使う。
@@ -167,7 +177,7 @@ func newFakeService(t *testing.T) *fakeService {
 	t.Helper()
 	f := &fakeService{
 		t: t, codes: map[string]string{}, works: map[int32]*fakeWork{}, media: map[int32]*int{}, entries: map[int32]*fakeEntry{},
-		failures: map[string]int{}, tokens: map[string]bool{}, hooks: map[string]func(){},
+		now: testNow, failures: map[string]int{}, lost: map[string]int{}, refused: map[string]bool{}, tokens: map[string]bool{}, hooks: map[string]func(){},
 		list: []fakeListEntry{}, pageSize: 0, rateLimits: map[string]int{}, listVariables: []map[string]any{},
 	}
 	mux := http.NewServeMux()
@@ -231,6 +241,11 @@ func (f *fakeService) graphql(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
+	if f.refused[operation] {
+		w.WriteHeader(http.StatusForbidden)
+
+		return
+	}
 	if f.failures[operation] > 0 {
 		f.failures[operation]--
 		w.WriteHeader(http.StatusInternalServerError)
@@ -243,6 +258,12 @@ func (f *fakeService) graphql(w http.ResponseWriter, r *http.Request) {
 	}
 	if hook, ok := f.hooks[operation]; ok {
 		hook()
+	}
+	if f.lost[operation] > 0 {
+		f.lost[operation]--
+		w.WriteHeader(http.StatusBadGateway)
+
+		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	f.write(w, map[string]any{"data": data})
@@ -272,7 +293,7 @@ func text(value any) string {
 // operationOf は、query から、モックの API が答える操作を決める。
 func operationOf(query string) string {
 	for _, operation := range []string{
-		opLibrary, opMediaLists, opFollowingWatching, opFollowingUsers, opWatchingList, opFollowing + "(", opFollowingList + "(", opCreateRecord, opUpdateStatus, opSaveEntry, opEpisodes + "(", opSearchWorks, opMedia + "(", opAniListViewer, opAnnictViewer,
+		opViewerRecords, opLibrary, opMediaLists, opFollowingWatching, opFollowingUsers, opWatchingList, opFollowing + "(", opFollowingList + "(", opCreateRecord, opUpdateStatus, opSaveEntry, opEpisodes + "(", opSearchWorks, opMedia + "(", opAniListViewer, opAnnictViewer,
 	} {
 		if strings.Contains(query, operation) {
 			return strings.TrimSuffix(operation, "(")
@@ -282,12 +303,26 @@ func operationOf(query string) string {
 	return ""
 }
 
-func (f *fakeService) resolve(operation string, variables map[string]any) any {
+// resolveViewer は、トークンの持ち主の名前か、Annict の記録 (新しい順) を返す。
+func (f *fakeService) resolveViewer(operation string) any {
 	switch operation {
 	case opAnnictViewer:
 		return map[string]any{opAnnictViewer: map[string]any{keyUsername: "annict-user"}}
 	case opAniListViewer:
 		return map[string]any{opAniListViewer: map[string]any{"id": fakeAniListUserID, "name": "anilist-user"}}
+	}
+	nodes := []any{}
+	for i, id := range slices.Backward(f.records) {
+		nodes = append(nodes, map[string]any{"createdAt": f.recordedAt[i].Format(time.RFC3339), "episode": map[string]any{"id": id}})
+	}
+
+	return map[string]any{opAnnictViewer: map[string]any{"records": map[string]any{keyNodes: nodes}}}
+}
+
+func (f *fakeService) resolve(operation string, variables map[string]any) any {
+	switch operation {
+	case opViewerRecords, opAnnictViewer, opAniListViewer:
+		return f.resolveViewer(operation)
 	case opLibrary, opMediaLists:
 		return f.listPage(operation, variables)
 	case opFollowing:
@@ -312,6 +347,7 @@ func (f *fakeService) resolve(operation string, variables map[string]any) any {
 		return map[string]any{"searchWorks": map[string]any{"nodes": nodes}}
 	case opCreateRecord:
 		f.records = append(f.records, text(variables["episodeId"]))
+		f.recordedAt = append(f.recordedAt, f.now())
 
 		return map[string]any{"createRecord": map[string]any{"record": map[string]any{"id": "R1"}}}
 	case opUpdateStatus:

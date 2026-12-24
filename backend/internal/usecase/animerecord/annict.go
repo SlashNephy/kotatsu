@@ -2,11 +2,14 @@ package animerecord
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/oauth2"
 
@@ -169,7 +172,7 @@ func (a *Annict) RecordEpisode(ctx context.Context, token string, workIDs []int3
 		if found == nil {
 			continue
 		}
-		if err := a.createRecord(ctx, token, found.ID); err != nil {
+		if err := a.createRecordOnce(ctx, token, found.ID, episode.RequestedAt); err != nil {
 			return nil, err
 		}
 		recorded := &Recorded{URL: fmt.Sprintf("%s/works/%d/episodes/%d", a.webURL, work.AnnictID, found.AnnictID), FollowUp: nil}
@@ -542,6 +545,58 @@ func annictStatus(state *string) WorkStatus {
 	default:
 		return WorkStatusNone
 	}
+}
+
+// annictClockSkew は、記録が付いているかを確認するときに見込む、Annict との時計のずれ。
+const annictClockSkew = time.Minute
+
+// createRecordOnce は、エピソード episodeID の記録を付ける。since の後に付いた記録がもうあれば、付けない。
+// Annict は同じエピソードの記録を何度でも受け付けるので、付けた応答だけが失われると、送り直しで二重になる。
+// since より前の記録は、前に見たとき (再放送の前など) のものなので、あっても付ける。
+func (a *Annict) createRecordOnce(ctx context.Context, token, episodeID string, since time.Time) error {
+	recorded, err := a.recordedSince(ctx, token, episodeID, since.Add(-annictClockSkew))
+	// 記録を読めないトークンなど、送り直しても確認できないときは、確認せずに付ける。
+	if err != nil && !errors.Is(err, ErrPermanent) {
+		return err
+	}
+	if recorded {
+		return nil
+	}
+
+	return a.createRecord(ctx, token, episodeID)
+}
+
+// annictRecord は、Annict の記録。
+type annictRecord struct {
+	CreatedAt time.Time `json:"createdAt"`
+	Episode   struct {
+		ID string `json:"id"`
+	} `json:"episode"`
+}
+
+// recordedSince は、トークンの持ち主の最近の記録に、エピソード episodeID を since 以降に付けたものがあるかを返す。
+func (a *Annict) recordedSince(ctx context.Context, token, episodeID string, since time.Time) (bool, error) {
+	var data struct {
+		Viewer *struct {
+			Records *struct {
+				Nodes []annictRecord `json:"nodes"`
+			} `json:"records"`
+		} `json:"viewer"`
+	}
+	// 最近の 100 件 (Annict の 1 ページの上限) だけを読む。
+	const query = `query { viewer { records(first: 100, orderBy: {field: CREATED_AT, direction: DESC}) {
+  nodes { createdAt episode { id } }
+} } }`
+	if err := postGraphQL(ctx, a.client, a.clock, a.endpoints.GraphQLURL, token, query, map[string]any{}, &data); err != nil {
+		return false, err
+	}
+	if data.Viewer == nil || data.Viewer.Records == nil {
+		return false, nil
+	}
+
+	return slices.ContainsFunc(data.Viewer.Records.Nodes, func(record annictRecord) bool {
+		return record.Episode.ID == episodeID && !record.CreatedAt.Before(since)
+	}), nil
 }
 
 func (a *Annict) createRecord(ctx context.Context, token, episodeID string) error {

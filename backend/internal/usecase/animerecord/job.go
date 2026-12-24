@@ -194,7 +194,7 @@ func (s *Service) send(
 	var retry error
 	for i := range rows {
 		row := &rows[i]
-		episode := &Episode{Number: row.EpisodeNumber, Subtitle: row.Subtitle, First: row.IsFirst, Last: row.IsLast}
+		episode := &Episode{Number: row.EpisodeNumber, Subtitle: row.Subtitle, First: row.IsFirst, Last: row.IsLast, RequestedAt: row.CreatedAt}
 		workIDs := destination.WorkIDs(works[row.SyobocalTid])
 		recorded, err := destination.RecordEpisode(ctx, token, workIDs, episode, userSettings.Rules)
 		switch {
