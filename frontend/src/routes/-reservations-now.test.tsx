@@ -57,7 +57,7 @@ describe('開いたまま予約の始まりと終わりを過ぎる (#2556)', ()
     });
     await renderRoute(Route, '/reservations', '/reservations', environment);
     await screen.findAllByRole('button', { name: '予約の操作' });
-    fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+    fireEvent.click(screen.getByRole('button', { name: '選択' }));
     const checkbox = () => screen.queryByRole('checkbox', { name: program.name });
     expect(await screen.findByRole('checkbox', { name: program.name })).toHaveProperty(
       'disabled',
@@ -66,12 +66,12 @@ describe('開いたまま予約の始まりと終わりを過ぎる (#2556)', ()
 
     // 選んでおいた予約は、録画が始まったら選ぶのをやめ、まとめての操作の対象から外す。
     fireEvent.click(checkbox()!);
-    expect(screen.getByRole('button', { name: '選んだ1件を無効にする' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '選択した1件を無効にする' })).toBeTruthy();
 
     await wakeAt(program.start + 60_000);
     expect(checkbox()).toHaveProperty('disabled', true);
     expect(checkbox()).toHaveProperty('checked', false);
-    expect(screen.queryByRole('button', { name: '選んだ1件を無効にする' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '選択した1件を無効にする' })).toBeNull();
 
     await wakeAt(program.end + 60_000);
     expect(checkbox()).toBeNull();

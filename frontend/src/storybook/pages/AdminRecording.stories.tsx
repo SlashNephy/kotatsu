@@ -232,7 +232,7 @@ export const CaptionModelDownloadFailed: Story = {
 export const CaptionModelDeleting: Story = {
   args: { overrides: CaptionModelPlaced.args?.overrides },
   play: async ({ canvas }) => {
-    const [remove] = await canvas.findAllByRole('button', { name: '消す' });
+    const [remove] = await canvas.findAllByRole('button', { name: '削除' });
     if (remove === undefined) {
       throw new Error('the story could not find remove');
     }

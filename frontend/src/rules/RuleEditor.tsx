@@ -1,5 +1,4 @@
 import {
-  Title,
   Box,
   Alert,
   Button,
@@ -16,8 +15,8 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
+import { Save, Trash2, SlidersHorizontal, Video } from 'lucide-react';
 import { useTimeZoneLabel } from '../futon/timeZone';
-import { Save, Trash2 } from 'lucide-react';
 import { useBlocker, useLocation, useNavigate } from '@tanstack/react-router';
 import { useRef, useState, type ComponentProps, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -28,7 +27,7 @@ import type { RuleEditorCreateMutation } from './__generated__/RuleEditorCreateM
 import type { RuleEditorDeleteMutation } from './__generated__/RuleEditorDeleteMutation.graphql';
 import type { RuleEditorUpdateMutation } from './__generated__/RuleEditorUpdateMutation.graphql';
 import { hasConditions, hasRuleTargets } from '../conditions/form';
-import { Authorship } from '../futon';
+import { Authorship, CardTitle } from '../futon';
 import { ConditionsFields, type ServiceOption } from '../conditions/ConditionsFields';
 import { cmDetectorOf, toInput, toSaveInput, type RuleForm } from './form';
 import { RuleGroupSelect } from './RuleGroupSelect';
@@ -288,9 +287,7 @@ export function RuleEditor({
             <Stack>
               <Card withBorder>
                 <Stack gap="sm">
-                  <Title order={3} size="h5">
-                    {t('rules.section.basic')}
-                  </Title>
+                  <CardTitle icon={SlidersHorizontal}>{t('rules.section.basic')}</CardTitle>
                   <TextInput
                     label={t('rules.name')}
                     value={form.name}
@@ -350,9 +347,7 @@ export function RuleEditor({
               />
               <Card withBorder>
                 <Stack gap="sm">
-                  <Title order={3} size="h5">
-                    {t('rules.section.recording')}
-                  </Title>
+                  <CardTitle icon={Video}>{t('rules.section.recording')}</CardTitle>
                   <Group align="flex-end">
                     <Switch
                       label={t('rules.avoidDuplicates')}
@@ -629,7 +624,8 @@ export function RuleEditor({
                     type="submit"
                     loading={creating || updating}
                     disabled={input.name === '' || !conditionsGiven || validityInvalid}
-                    leftSection={<Save size={16} aria-hidden />}
+                    // 隣に「削除」が並ぶ、編集のときだけアイコンを付ける。
+                    leftSection={ruleId === undefined ? undefined : <Save size={16} aria-hidden />}
                   >
                     {t('rules.save')}
                   </Button>

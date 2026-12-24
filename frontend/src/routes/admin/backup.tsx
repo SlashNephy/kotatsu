@@ -1,17 +1,6 @@
-import {
-  ActionIcon,
-  Alert,
-  Button,
-  Card,
-  Code,
-  Group,
-  Stack,
-  Text,
-  Textarea,
-  Title,
-} from '@mantine/core';
+import { ActionIcon, Alert, Button, Card, Code, Group, Stack, Text, Textarea } from '@mantine/core';
 import { createFileRoute } from '@tanstack/react-router';
-import { Trash2 } from 'lucide-react';
+import { Trash2, CalendarClock, DatabaseBackup, KeyRound } from 'lucide-react';
 import { startTransition, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
@@ -20,7 +9,7 @@ import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { useDataChanges } from '../../changes/DataChanges';
 import { AdminPage } from '../../admin/AdminPage';
 import { UpdatedAt } from '../../admin/UpdatedAt';
-import { formatBytes, zonedFormat } from '../../futon';
+import { formatBytes, zonedFormat, CardTitle } from '../../futon';
 import { AutoSaveNumberInput } from '../../settings/AutoSaveFields';
 import { mutate } from '../../settings/mutate';
 import { useAutoSave } from '../../settings/useAutoSave';
@@ -184,9 +173,7 @@ function BackupSettings() {
     <Stack gap="md">
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('admin.backup.latest')}
-          </Title>
+          <CardTitle icon={DatabaseBackup}>{t('admin.backup.latest')}</CardTitle>
           {latestRun == null ? (
             <Text size="sm" c="dimmed">
               {t('admin.backup.never')}
@@ -243,9 +230,7 @@ function BackupSettings() {
 
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('admin.backup.recipients')}
-          </Title>
+          <CardTitle icon={KeyRound}>{t('admin.backup.recipients')}</CardTitle>
           <Text size="sm" c="dimmed">
             {t('admin.backup.recipientsHelp')}
           </Text>
@@ -268,7 +253,7 @@ function BackupSettings() {
                     void saveRecipients(settings.recipients.filter((r) => r !== recipient))
                   }
                 >
-                  <Trash2 size={16} />
+                  <Trash2 size={18} aria-hidden />
                 </ActionIcon>
               </Group>
             ))
@@ -304,9 +289,7 @@ function BackupSettings() {
 
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('admin.backup.schedule')}
-          </Title>
+          <CardTitle icon={CalendarClock}>{t('admin.backup.schedule')}</CardTitle>
           <Text size="sm" c="dimmed">
             {t('admin.backup.scheduleHelp')}
           </Text>

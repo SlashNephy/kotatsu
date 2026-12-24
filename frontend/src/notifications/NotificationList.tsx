@@ -7,7 +7,7 @@ import { fetchQuery, graphql, readInlineData, useMutation, useRelayEnvironment }
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 
 import { useUnreadNotificationCount } from '../changes/DataChanges';
-import { EmptyState, ProgramTitle, splitProgramMarks, zonedFormat } from '../futon';
+import { EmptyState, ProgramTitle, splitProgramMarks, zonedFormat, LoadMore } from '../futon';
 import { notificationPath } from './link';
 import { splitMessage } from './message';
 import type { NotificationListMoreQuery } from './__generated__/NotificationListMoreQuery.graphql';
@@ -275,7 +275,7 @@ export function NotificationList({
                   {isNew ? '●' : '○'}
                 </Text>
                 <Stack gap={2}>
-                  <Text size="sm" fw={isNew ? 600 : undefined}>
+                  <Text size="sm" fw={isNew ? 700 : undefined}>
                     {isNew && <VisuallyHidden>{t('notifications.new')}</VisuallyHidden>}
                     <NotificationMessage message={node.message} payload={node.payload} />
                   </Text>
@@ -295,23 +295,16 @@ export function NotificationList({
       {pageable && rows.length > 0 && (
         // 出している件数と、続きがあるかを示す (#2544)。
         <Stack gap="xs">
-          <Group justify="space-between" wrap="wrap" gap="xs">
-            <Text size="sm" c="dimmed">
-              {nextCursor === null
+          <LoadMore
+            shown={
+              nextCursor === null
                 ? t('notifications.shownAll', { count: rows.length })
-                : t('notifications.shownMore', { count: rows.length })}
-            </Text>
-            {nextCursor !== null && (
-              <Button
-                size="xs"
-                variant="default"
-                loading={loadingOlder}
-                onClick={() => void loadOlder()}
-              >
-                {t('notifications.more')}
-              </Button>
-            )}
-          </Group>
+                : t('notifications.shownMore', { count: rows.length })
+            }
+            hasMore={nextCursor !== null}
+            loading={loadingOlder}
+            onLoad={() => void loadOlder()}
+          />
           {olderError && (
             <Alert color="red" role="alert">
               {t('notifications.moreError')}

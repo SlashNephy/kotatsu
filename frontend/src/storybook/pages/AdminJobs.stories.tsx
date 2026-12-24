@@ -151,7 +151,7 @@ export const OpenedUncancellable: Story = {
 export const Retryable: Story = {
   args: { overrides: jobs },
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('tab', { name: /再試行を待つ/ }));
+    await userEvent.click(await canvas.findByRole('tab', { name: /再試行待ち/ }));
     await userEvent.click(await canvas.findByText('201'));
   },
 };
@@ -169,7 +169,7 @@ export const Completed: Story = {
 export const RetryFailed: Story = {
   args: { overrides: { ...jobs, retryJob: failing() } },
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('tab', { name: /再試行を待つ/ }));
+    await userEvent.click(await canvas.findByRole('tab', { name: /再試行待ち/ }));
     await userEvent.click(await canvas.findByText('201'));
     await userEvent.click(await canvas.findByRole('button', { name: 'すぐに再試行する' }));
   },

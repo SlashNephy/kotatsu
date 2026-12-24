@@ -147,7 +147,7 @@ async function openMenu(canvasElement: HTMLElement, label: string) {
 // selectFirst は、選ぶのを始め、選べる最初の予約を選ぶ。
 async function selectFirst(canvasElement: HTMLElement) {
   const canvas = within(canvasElement);
-  await userEvent.click(await canvas.findByRole('button', { name: '選ぶ' }));
+  await userEvent.click(await canvas.findByRole('button', { name: '選択' }));
   const boxes = await canvas.findAllByRole('checkbox');
   const box = boxes.find((candidate) => !(candidate as HTMLInputElement).disabled);
   await userEvent.click(box!);
@@ -225,7 +225,7 @@ export const BulkResult: Story = {
   args: { overrides: { setReservationsEnabled: () => ({ processed: 1, skipped: 1 }) } },
   play: async ({ canvas, canvasElement }) => {
     await selectFirst(canvasElement);
-    await userEvent.click(canvas.getByRole('button', { name: '選んだ1件を有効にする' }));
+    await userEvent.click(canvas.getByRole('button', { name: '選択した1件を有効にする' }));
   },
 };
 
@@ -234,7 +234,7 @@ export const BulkError: Story = {
   args: { overrides: { setReservationsEnabled: failing() } },
   play: async ({ canvas, canvasElement }) => {
     await selectFirst(canvasElement);
-    await userEvent.click(canvas.getByRole('button', { name: '選んだ1件を無効にする' }));
+    await userEvent.click(canvas.getByRole('button', { name: '選択した1件を無効にする' }));
   },
 };
 
@@ -242,7 +242,7 @@ export const BulkError: Story = {
 export const BulkDeleteConfirm: Story = {
   play: async ({ canvas, canvasElement }) => {
     await selectFirst(canvasElement);
-    await userEvent.click(canvas.getByRole('button', { name: '選んだ1件を削除' }));
+    await userEvent.click(canvas.getByRole('button', { name: '選択した1件を削除' }));
   },
 };
 
@@ -340,7 +340,7 @@ export const TimeReservationSaveError: Story = {
   args: { overrides: merge(withOnAir, () => ({ updateReservation: failing() })) },
   play: async ({ canvasElement }) => {
     await openMenu(canvasElement, '時刻予約');
-    await userEvent.click(await body.findByRole('menuitem', { name: '時刻と名前を変える' }));
+    await userEvent.click(await body.findByRole('menuitem', { name: '時刻と名前を変更' }));
     const dialog = within(await body.findByRole('dialog'));
     await userEvent.click(dialog.getByRole('button', { name: '保存' }));
   },
@@ -405,7 +405,7 @@ export const WatchReservationError: Story = {
     overrides: merge(withWatchReservations, () => ({ setWatchReservation: failing() })),
   },
   play: async ({ canvas }) => {
-    const [button] = await canvas.findAllByRole('button', { name: '視聴予約を外す' });
+    const [button] = await canvas.findAllByRole('button', { name: '視聴予約を取り消す' });
     await userEvent.click(button!);
   },
 };
@@ -463,7 +463,7 @@ export const SkippedReserveError: Story = {
     overrides: merge(withSkipped, () => ({ createProgramReservation: failing() })),
   },
   play: async ({ canvas }) => {
-    const [button] = await canvas.findAllByRole('button', { name: '予約する' });
+    const [button] = await canvas.findAllByRole('button', { name: /を録画予約$/ });
     await userEvent.click(button!);
   },
 };
@@ -578,7 +578,7 @@ export const WishlistRuleCreated: Story = {
     })),
   },
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: 'ルールを作る' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'ルールを作成' }));
   },
 };
 
@@ -586,7 +586,7 @@ export const WishlistRuleCreated: Story = {
 export const WishlistRuleError: Story = {
   args: { url: '/reservations?wishlist=true', overrides: wishlistWith(fullWishlist) },
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: 'ルールを作る' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'ルールを作成' }));
   },
 };
 
@@ -597,7 +597,7 @@ export const WishlistReserveError: Story = {
     overrides: merge(wishlistWith(fullWishlist), () => ({ createProgramReservation: failing() })),
   },
   play: async ({ canvas }) => {
-    const [button] = await canvas.findAllByRole('button', { name: '予約する' });
+    const [button] = await canvas.findAllByRole('button', { name: /を録画予約$/ });
     await userEvent.click(button!);
   },
 };
@@ -609,7 +609,7 @@ export const WishlistRefreshStarted: Story = {
     overrides: merge(wishlistWith(fullWishlist), () => ({ refreshAnimeWishlist: () => true })),
   },
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: '取り込み直す' }));
+    await userEvent.click(await canvas.findByRole('button', { name: '再取り込み' }));
   },
 };
 
@@ -617,7 +617,7 @@ export const WishlistRefreshStarted: Story = {
 export const WishlistRefreshError: Story = {
   args: { url: '/reservations?wishlist=true', overrides: wishlistWith(fullWishlist) },
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: '取り込み直す' }));
+    await userEvent.click(await canvas.findByRole('button', { name: '再取り込み' }));
   },
 };
 

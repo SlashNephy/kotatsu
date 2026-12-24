@@ -17,20 +17,6 @@ import {
   Title,
   useMatches,
 } from '@mantine/core';
-import { distinctVideoLabels } from '../../recordings/videoFormat';
-import { distinctTunerNames } from '../../recordings/tuners';
-import {
-  CmDetectionStatus,
-  cmDetectionActive,
-  useCmDetectionPoll,
-} from '../../recordings/CmDetection';
-import {
-  AutoCaptionsStatus,
-  autoCaptionsActive,
-  CaptionModelsLink,
-} from '../../recordings/AutoCaptions';
-import { createFileRoute, Link, useLocation, useNavigate, useRouter } from '@tanstack/react-router';
-import { useListState } from '../../recordings/listSearch';
 import {
   Captions,
   Check,
@@ -49,13 +35,26 @@ import {
   Play,
   RefreshCw,
   ScanSearch,
-  Save,
   Scissors,
   ScissorsLineDashed,
   Tag,
   Trash2,
   type LucideIcon,
 } from 'lucide-react';
+import { distinctVideoLabels } from '../../recordings/videoFormat';
+import { distinctTunerNames } from '../../recordings/tuners';
+import {
+  CmDetectionStatus,
+  cmDetectionActive,
+  useCmDetectionPoll,
+} from '../../recordings/CmDetection';
+import {
+  AutoCaptionsStatus,
+  autoCaptionsActive,
+  CaptionModelsLink,
+} from '../../recordings/AutoCaptions';
+import { createFileRoute, Link, useLocation, useNavigate, useRouter } from '@tanstack/react-router';
+import { useListState } from '../../recordings/listSearch';
 import { Suspense, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react';
 import type { TFunction } from 'i18next';
 import { Trans, useTranslation } from 'react-i18next';
@@ -81,7 +80,7 @@ import { StreamQualityButton } from '../../recordings/StreamQualityButton';
 import { StreamStructureButton } from '../../recordings/StreamStructureButton';
 import { recordingPosition } from '../../yunomi/position';
 import { formatBitrate } from '../../yunomi/streamMeter';
-import { graphQLErrorDetails, isUnauthenticated } from '../../relay/environment';
+import { graphQLErrorDetails } from '../../relay/environment';
 import type { RecordingIdDeleteMutation } from './__generated__/RecordingIdDeleteMutation.graphql';
 import type { RecordingIdDetectCmMutation } from './__generated__/RecordingIdDetectCmMutation.graphql';
 import type { RecordingIdGenerateCaptionsMutation } from './__generated__/RecordingIdGenerateCaptionsMutation.graphql';
@@ -104,6 +103,7 @@ import { useOfflineRecordings, type SaveSource } from '../../offline/store';
 import { readableParams } from '../../futon/readableId';
 import { NextEpisodes } from '../../recordings/NextEpisodes';
 import { StopRecordingDialog } from '../../recordings/StopRecordingDialog';
+import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
 export const Route = createFileRoute('/recordings/$recordingId')({
   // URL には素の ID を出し、画面には GraphQL の ID を渡す (#1346)。
@@ -188,22 +188,18 @@ function RecordingPage() {
       {/* 履歴を飛ばして別の録画へ移ったときは、前の録画のエラーを残さず読み直す (#1422)。 */}
       <ErrorBoundary
         resetKey={recordingId}
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">
-              {error instanceof RecordingNotFoundError ||
+        fallback={(error, retry) => (
+          <LoadErrorAlert
+            error={error}
+            retry={retry}
+            reason={
+              error instanceof RecordingNotFoundError ||
               graphQLErrorDetails(error).code === 'NOT_FOUND'
                 ? t('recordings.notFound')
-                : t('viewer.error')}
-            </Alert>
-          )
-        }
+                : undefined
+            }
+          />
+        )}
       >
         <Suspense fallback={<PageLoader />}>
           <Recording key={recordingId} recordingId={recordingId} />
@@ -1310,7 +1306,6 @@ function Recording({ recordingId }: { recordingId: string }) {
                   <Button
                     size="xs"
                     variant="default"
-                    leftSection={<Save size={14} aria-hidden />}
                     disabled={!tagsChanged}
                     loading={savingTags}
                     onClick={() =>

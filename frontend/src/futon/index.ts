@@ -2,6 +2,7 @@ export { cssVariablesResolver, theme } from './theme';
 export { Authorship } from './Authorship';
 export { ColorSchemeToggle } from './ColorSchemeToggle';
 export { cspNonce } from './nonce';
+export { CardTitle } from './CardTitle';
 export { EmptyState } from './EmptyState';
 export {
   ErrorBoundary,
@@ -9,6 +10,7 @@ export {
   ErrorRecoveryContext,
   type ErrorRecovery,
 } from './ErrorBoundary';
+export { LoadMore } from './LoadMore';
 export { PageLoader } from './PageLoader';
 export { PageBreadcrumbs, type Crumb } from './PageBreadcrumbs';
 export { CredentialTextInput } from './CredentialTextInput';

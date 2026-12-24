@@ -1,4 +1,6 @@
-import { Card, Stack, Title } from '@mantine/core';
+import { Card, Stack } from '@mantine/core';
+import { Archive, Bell, History, Network, ScrollText } from 'lucide-react';
+import { CardTitle } from '../../futon';
 import { createFileRoute } from '@tanstack/react-router';
 import { startTransition, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -80,9 +82,7 @@ function RetentionSettings() {
     <Stack gap="md">
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('admin.settings.archive')}
-          </Title>
+          <CardTitle icon={Archive}>{t('admin.settings.archive')}</CardTitle>
           <AutoSaveNumberInput
             size="xs"
             styles={{ wrapper: { maxWidth: 480 } }}
@@ -98,9 +98,7 @@ function RetentionSettings() {
 
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('admin.settings.notifications')}
-          </Title>
+          <CardTitle icon={Bell}>{t('admin.settings.notifications')}</CardTitle>
           <AutoSaveNumberInput
             size="xs"
             styles={{ wrapper: { maxWidth: 480 } }}
@@ -116,9 +114,7 @@ function RetentionSettings() {
 
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('admin.settings.watchProgress')}
-          </Title>
+          <CardTitle icon={History}>{t('admin.settings.watchProgress')}</CardTitle>
           <AutoSaveNumberInput
             size="xs"
             styles={{ wrapper: { maxWidth: 480 } }}
@@ -134,9 +130,7 @@ function RetentionSettings() {
 
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('admin.settings.networkActivity')}
-          </Title>
+          <CardTitle icon={Network}>{t('admin.settings.networkActivity')}</CardTitle>
           <AutoSaveNumberInput
             size="xs"
             styles={{ wrapper: { maxWidth: 480 } }}
@@ -155,9 +149,7 @@ function RetentionSettings() {
       {/* 監査ログと、その送信元の IP アドレスと User-Agent (#1869)。ほかの記録と違い、無期限にはできない (設計書 8.5)。 */}
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('admin.settings.audit')}
-          </Title>
+          <CardTitle icon={ScrollText}>{t('admin.settings.audit')}</CardTitle>
           <AutoSaveNumberInput
             size="xs"
             styles={{ wrapper: { maxWidth: 480 } }}

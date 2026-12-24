@@ -1,6 +1,6 @@
 import { clockHz, indexStream, StreamLooper } from '../../demo/stream-loop.js';
 
-// 「この端末で試す」(#1771) で流す、合成の映像を繰り返した TS を作る。
+// 「この端末の性能を計測」(#1771) で流す、合成の映像を繰り返した TS を作る。
 // 映像は短く作って配信し (scripts/build-benchmark-streams.sh)、ブラウザの中で、時刻を進めながら必要な長さまで繰り返す。
 // 繰り返しは、静的なデモ (#832) と同じ書き換え (demo/stream-loop.js) を使う。
 

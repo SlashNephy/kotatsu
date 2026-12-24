@@ -77,7 +77,7 @@ describe('保存先プールの空き容量の閾値 (#1740)', () => {
     await act(async () => fireEvent.blur(minFree));
 
     expect(sent).toEqual([]);
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'やめる' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'キャンセル' })));
     expect(screen.getByRole('textbox', { name: /容量の閾値/ })).toHaveProperty('value', '10');
 
     fireEvent.change(screen.getByRole('textbox', { name: /容量の閾値/ }), {
@@ -91,7 +91,7 @@ describe('保存先プールの空き容量の閾値 (#1740)', () => {
   });
 });
 
-describe('「読み直す」の途中と失敗 (#2555)', () => {
+describe('「再読み込み」の途中と失敗 (#2555)', () => {
   test('読み直している間はボタンを読み込み中にし、失敗したら前の値を残して失敗を示し、もう一度押せば読み直す', async () => {
     // 1 回目は空き容量 100 GB、2 回目 (読み直し) は止めておいて失敗させ、3 回目は 200 GB を返す。
     let calls = 0;
@@ -128,7 +128,7 @@ describe('「読み直す」の途中と失敗 (#2555)', () => {
     });
     await renderRoute(Route, '/admin/storage', '/admin/storage', environment);
     expect(await screen.findByText(new RegExp(formatBytes(100 * gb)))).toBeTruthy();
-    const button = screen.getByRole('button', { name: '読み直す' });
+    const button = screen.getByRole('button', { name: '再読み込み' });
 
     fireEvent.click(button);
     expect(button.getAttribute('aria-busy')).toBe('true');
@@ -188,7 +188,7 @@ describe('「読み直す」の途中と失敗 (#2555)', () => {
     );
     await renderRoute(Route, '/admin/storage', '/admin/storage', environment);
     await screen.findByText(new RegExp(formatBytes(100 * gb)));
-    fireEvent.click(screen.getByRole('button', { name: '読み直す' }));
+    fireEvent.click(screen.getByRole('button', { name: '再読み込み' }));
     expect(await screen.findByText(failedText)).toBeTruthy();
 
     // データの変更の通知などで、画面のクエリが読み直されたことにする。

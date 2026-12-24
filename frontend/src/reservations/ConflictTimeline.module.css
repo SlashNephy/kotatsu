@@ -39,8 +39,8 @@
   height: 1.75rem;
   overflow: hidden;
   border-radius: var(--mantine-radius-sm);
-  background: var(--mantine-color-blue-light);
-  border: 1px solid var(--mantine-color-blue-filled);
+  background: var(--mantine-color-teal-light);
+  border: 1px solid var(--mantine-color-teal-filled);
   font-size: var(--mantine-font-size-xs);
   line-height: 1.75rem;
   padding-inline: 0.25rem;

@@ -322,7 +322,7 @@ export const GoogleFoldersEmpty: Story = { args: { overrides: connected({ folder
 export const GoogleFolderRenameTaken: Story = {
   args: { overrides: connected() },
   play: async ({ canvas }) => {
-    const [rename] = await canvas.findAllByRole('button', { name: '名前を変える' });
+    const [rename] = await canvas.findAllByRole('button', { name: '名前を変更' });
     if (rename !== undefined) {
       await userEvent.click(rename);
     }

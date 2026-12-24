@@ -1,9 +1,10 @@
-import { Badge, Button, Card, Group, Stack, Text, Title } from '@mantine/core';
+import { Badge, Button, Card, Group, Stack, Text } from '@mantine/core';
+import { Blocks } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { graphql, type useRelayEnvironment } from 'react-relay';
 
 import type { OAuthGrantsDeleteMutation } from './__generated__/OAuthGrantsDeleteMutation.graphql';
-import { zonedFormat } from '../futon';
+import { zonedFormat, CardTitle } from '../futon';
 import { mutate } from './mutate';
 
 const dateTimeFormat = zonedFormat({
@@ -50,9 +51,7 @@ export function OAuthGrants({ grants, onChanged, run, fail, environment }: Props
   return (
     <Card withBorder>
       <Stack gap="xs">
-        <Title order={3} size="h5">
-          {t('settings.account.oauthGrants')}
-        </Title>
+        <CardTitle icon={Blocks}>{t('settings.account.oauthGrants')}</CardTitle>
         <Text size="xs" c="dimmed">
           {t('settings.account.oauthGrantsDescription')}
         </Text>

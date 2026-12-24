@@ -1,5 +1,5 @@
-import { Alert, Anchor, Group, SegmentedControl, Select, Stack, Text, Title } from '@mantine/core';
-import { createFileRoute, Link } from '@tanstack/react-router';
+import { Group, SegmentedControl, Select, Stack, Text, Title } from '@mantine/core';
+import { createFileRoute } from '@tanstack/react-router';
 import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -8,7 +8,7 @@ import { libraryStatuses, type LibraryStatus } from '../anime/status';
 import { DramaLibrary } from '../drama/DramaLibrary';
 import { dramaFiltersOf, parseDramaSearch, type DramaSearch } from '../drama/library';
 import { ErrorBoundary, PageLoader, useDocumentTitle } from '../futon';
-import { isUnauthenticated } from '../relay/environment';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 
 export const Route = createFileRoute('/drama')({
   // 既定の値 (見ている、絞り込まない) は、URL に載せない。
@@ -82,17 +82,9 @@ function DramaPage() {
         />
       </Group>
       <ErrorBoundary
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">{t('drama.library.loadError')}</Alert>
-          )
-        }
+        fallback={(error, retry) => (
+          <LoadErrorAlert error={error} retry={retry} message={t('drama.library.loadError')} />
+        )}
       >
         <Suspense fallback={<PageLoader />}>
           <DramaLibrary filters={filters} />

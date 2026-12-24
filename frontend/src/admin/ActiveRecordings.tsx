@@ -1,5 +1,5 @@
 import { Anchor, Table, Text } from '@mantine/core';
-import { DataTable } from '../futon';
+import { DataTable, ProgramTitle, toHalfWidth } from '../futon';
 import { Link } from '@tanstack/react-router';
 import { startTransition, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -104,10 +104,12 @@ export function ActiveRecordings() {
                       />
                     )}
                   >
-                    {recording.name}
+                    <ProgramTitle name={recording.name} />
                   </Anchor>
                 </Table.Td>
-                <Table.Td>{recording.service?.name ?? '-'}</Table.Td>
+                <Table.Td>
+                  {recording.service == null ? '-' : toHalfWidth(recording.service.name)}
+                </Table.Td>
                 <Table.Td ta="right">
                   {live == null ? '-' : formatBitrate(Number(live.bitrate))}
                 </Table.Td>

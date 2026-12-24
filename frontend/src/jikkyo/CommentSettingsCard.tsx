@@ -11,9 +11,9 @@ import {
   TagsInput,
   Text,
   TextInput,
-  Title,
 } from '@mantine/core';
-import { X } from 'lucide-react';
+import { X, MessageSquareText } from 'lucide-react';
+import { CardTitle } from '../futon';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -165,9 +165,7 @@ export function CommentSettingsCard() {
       <Stack gap="sm">
         {/* コメントの設定はアカウントに保存する。この端末だけの設定と同じ画面に並ぶので、同期のアイコンを付ける (#2571)。 */}
         <Group gap={6}>
-          <Title order={3} size="h5">
-            {t('settings.comments.title')}
-          </Title>
+          <CardTitle icon={MessageSquareText}>{t('settings.comments.title')}</CardTitle>
           <SyncedMark />
         </Group>
         {slider('opacity', 0.1, 1, (v) => `${Math.round(v * 100)}%`)}

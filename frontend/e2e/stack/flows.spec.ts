@@ -36,7 +36,7 @@ test('初回セットアップで管理者を作り、認証アプリを登録�
   await page.getByRole('textbox', { name: '表示名', exact: true }).fill(admin.displayName);
   await page.getByRole('textbox', { name: 'パスワード', exact: true }).fill(admin.password);
   await page.getByRole('checkbox', { name: '免責事項に同意します' }).check();
-  await page.getByRole('button', { name: '管理者を作る' }).click();
+  await page.getByRole('button', { name: '管理者を作成' }).click();
   await expect(page.getByText('管理者を作りました。')).toBeVisible();
 
   await page.goto('/login');
@@ -292,5 +292,5 @@ test('ログの画面で、IP アドレスを伏せた不具合の報告を作�
   expect(reported).not.toMatch(ipv4);
   expect(href!.length).toBeLessThanOrEqual(5500);
 
-  await page.getByRole('button', { name: 'やめる' }).click();
+  await page.getByRole('button', { name: 'キャンセル' }).click();
 });

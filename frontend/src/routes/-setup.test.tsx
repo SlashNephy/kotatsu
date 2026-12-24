@@ -32,7 +32,7 @@ async function open(filled: (keyof typeof fields)[], accept: boolean, password =
     '/setup',
     createTestEnvironment(() => undefined),
   );
-  const submit = await screen.findByRole('button', { name: '管理者を作る' });
+  const submit = await screen.findByRole('button', { name: '管理者を作成' });
   for (const key of filled) {
     fireEvent.change(screen.getByLabelText(new RegExp(`^${fields[key]}`)), {
       target: { value: key === 'password' ? password : 'value' },
@@ -102,7 +102,7 @@ describe('初回セットアップの画面を開いたとき (設計書 9.2)', 
     );
 
     await waitFor(() => expect(router.state.location.pathname).toBe(path));
-    expect(screen.queryByRole('button', { name: '管理者を作る' }) !== null).toBe(path === '/setup');
+    expect(screen.queryByRole('button', { name: '管理者を作成' }) !== null).toBe(path === '/setup');
   });
 });
 

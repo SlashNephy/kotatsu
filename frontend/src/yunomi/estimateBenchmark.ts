@@ -1,7 +1,7 @@
 import type { EstimateTiming } from './benchmarkResults';
 import { createInterpolator } from './interpolator';
 
-// 「この端末で試す」(#1771) で、フレームの補間が動きを推し量る処理の時間を計測する。
+// 「この端末の性能を計測」(#1771) で、フレームの補間が動きを推し量る処理の時間を計測する。
 // 再生とは別の WebGL2 のコンテキストで、合成の 2 フレーム (粗い模様と、それをずらしたもの) を推し量る。計測し終えたら破棄する。
 
 // width と height は、計測するフレームの大きさ。放送の 1080i と同じ。

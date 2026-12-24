@@ -10,6 +10,7 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
+import { HardDrive, Check, Copy, Unlink, Link2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -93,7 +94,7 @@ export function GoogleDriveSettings({
   const revokedAt = drive?.revokedAt ?? null;
 
   return (
-    <Section title={t('admin.googleDrive.title')}>
+    <Section icon={HardDrive} title={t('admin.googleDrive.title')}>
       <Stack gap="md">
         <Text size="sm" c="dimmed">
           {t('admin.googleDrive.help')}
@@ -140,6 +141,7 @@ export function GoogleDriveSettings({
             <Group gap="xs">
               {drive !== null && (
                 <Button
+                  leftSection={<Unlink size={14} aria-hidden />}
                   variant="default"
                   size="xs"
                   color="red"
@@ -150,6 +152,7 @@ export function GoogleDriveSettings({
                 </Button>
               )}
               <Button
+                leftSection={<Link2 size={14} aria-hidden />}
                 size="xs"
                 variant={drive !== null && revokedAt === null ? 'default' : 'filled'}
                 disabled={busy || !integration.configured}
@@ -222,7 +225,14 @@ function GoogleAppForm({
             <Code style={{ overflowWrap: 'anywhere' }}>{integration.redirectUri}</Code>
             <CopyButton value={integration.redirectUri}>
               {({ copied, copy }) => (
-                <Button size="compact-xs" variant="default" onClick={copy}>
+                <Button
+                  leftSection={
+                    copied ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden />
+                  }
+                  size="compact-xs"
+                  variant="default"
+                  onClick={copy}
+                >
                   {copied ? t('settings.account.copied') : t('settings.account.copy')}
                 </Button>
               )}

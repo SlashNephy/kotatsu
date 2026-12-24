@@ -1,4 +1,4 @@
-import { Alert, Anchor, Card, Group, Select, Stack, Switch, Title } from '@mantine/core';
+import { Card, Group, Select, Stack, Switch, Title } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,7 +10,6 @@ import { useSaveNotice } from '../../settings/saveNotice';
 import { ShortcutKeysCard } from '../../settings/ShortcutKeysCard';
 import { useDeviceSave } from '../../settings/useAutoSave';
 import { WatchPositionsClear } from '../../settings/WatchPositionsClear';
-import { isUnauthenticated } from '../../relay/environment';
 import {
   autoPictureInPictureSupported,
   useAutoPictureInPicture,
@@ -44,6 +43,7 @@ import { useVideoDecoder, videoDecoders } from '../../yunomi/videoDecoder';
 import { useHDRDisplay, useHDROutput } from '../../yunomi/hdr';
 import { useMuteOtherTabs } from '../../yunomi/exclusiveAudio';
 import { hdrOutputSupported } from '../../yunomi/hdrDrawing';
+import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
 // captionBackgrounds は、字幕の背景の選択肢 (#491)。broadcast は放送の指定どおり、ほかは黒の不透明度。
 const captionBackgrounds = ['broadcast', '0', '0.25', '0.5', '0.75', '1'];
@@ -72,19 +72,7 @@ function PlayerSettingsPage() {
         ]}
       />
       <Title order={2}>{t('settings.pages.player.title')}</Title>
-      <ErrorBoundary
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">{t('viewer.error')}</Alert>
-          )
-        }
-      >
+      <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
           <PlayerSettings />
         </Suspense>

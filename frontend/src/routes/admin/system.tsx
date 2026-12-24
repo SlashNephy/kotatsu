@@ -1,4 +1,5 @@
 import { Alert, Anchor, Badge, Group, Loader, Stack, Table, Text } from '@mantine/core';
+import { Antenna, CircleAlert, Container, Lock, ScanSearch, Server, Video } from 'lucide-react';
 import { createFileRoute } from '@tanstack/react-router';
 import { Suspense, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -120,7 +121,7 @@ function SystemStatus() {
     {},
     { fetchKey: `${tunerChanges}`, fetchPolicy: 'store-and-network' },
   );
-  // 「読み直す」は、画面を出したまま読み直し、読み直している途中と失敗を示す (#2555)。
+  // 「再読み込み」は、画面を出したまま読み直し、読み直している途中と失敗を示す (#2555)。
   const { refresh, state: refreshState } = useRefresh<systemQuery>(query, {}, data);
   const { systemStatus: status } = data;
 
@@ -151,7 +152,7 @@ function SystemStatus() {
         <LineupChanges />
       </Suspense>
 
-      <Section title={t('admin.system.tunerServer')}>
+      <Section icon={Server} title={t('admin.system.tunerServer')}>
         {status.tunerServer == null ? (
           <Text size="sm" c="dimmed">
             {t('admin.system.tunerServerUnchecked')}
@@ -239,7 +240,7 @@ function SystemStatus() {
         )}
       </Section>
 
-      <Section title={t('admin.system.tuners')}>
+      <Section icon={Antenna} title={t('admin.system.tuners')}>
         {status.tuners.length === 0 ? (
           <Text size="sm" c="dimmed">
             {t('admin.system.noTuners')}
@@ -281,7 +282,7 @@ function SystemStatus() {
         )}
       </Section>
 
-      <Section title={t('admin.system.failures.title')}>
+      <Section icon={CircleAlert} title={t('admin.system.failures.title')}>
         <FailureCounts
           counts={status.recordingFailures}
           formatTime={formatTime}
@@ -289,19 +290,19 @@ function SystemStatus() {
         />
       </Section>
 
-      <Section title={t('admin.system.activeRecordings')}>
+      <Section icon={Video} title={t('admin.system.activeRecordings')}>
         <Suspense fallback={<Loader size="sm" />}>
           <ActiveRecordings />
         </Suspense>
       </Section>
 
-      <Section title={t('admin.system.inspect.title')}>
+      <Section icon={ScanSearch} title={t('admin.system.inspect.title')}>
         <Suspense fallback={<Loader size="sm" />}>
           <ChannelInspector />
         </Suspense>
       </Section>
 
-      <Section title={t('admin.system.instances')}>
+      <Section icon={Container} title={t('admin.system.instances')}>
         <ScrollingTable
           head={[
             t('admin.system.instanceRole'),
@@ -329,7 +330,7 @@ function SystemStatus() {
         />
       </Section>
 
-      <Section title={t('admin.system.leases')}>
+      <Section icon={Lock} title={t('admin.system.leases')}>
         <ScrollingTable
           head={[
             t('admin.system.leaseName'),

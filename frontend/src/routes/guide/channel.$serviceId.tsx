@@ -23,9 +23,9 @@ import { useExtendedHours } from '../../guide/hourNotation';
 import { broadcastDay, dateOf } from '../../guide/layout';
 import { ProgramDetail } from '../../guide/ProgramDetail';
 import { ServiceLabel } from '../../guide/ServiceLabel';
-import { isUnauthenticated } from '../../relay/environment';
 import type { channelServiceIdGuideQuery } from './__generated__/channelServiceIdGuideQuery.graphql';
 import { readableParams } from '../../futon/readableId';
+import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
 type ChannelSearch = {
   // program は、詳細を開いている番組の ID。
@@ -64,17 +64,7 @@ function ChannelGuidePage() {
       {/* 同じルートのまま別のチャンネルへ移ったときは、前のチャンネルのエラーを残さず読み直す (#1453)。 */}
       <ErrorBoundary
         resetKey={serviceId}
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">{t('viewer.error')}</Alert>
-          )
-        }
+        fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}
       >
         <Suspense fallback={<PageLoader />}>
           <ChannelGuide />

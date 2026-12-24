@@ -241,13 +241,13 @@ describe('LivePlayer のつなぎ直し', () => {
     expect(screen.queryByText(streamEnded)).toBeNull();
   });
 
-  test('ログインが切れて止まった後も、「今すぐつなぎ直す」で再開できる (#3031)', async () => {
+  test('ログインが切れて止まった後も、「今すぐ再接続」で再開できる (#3031)', async () => {
     const recordings = await openLive();
     recordings.failure = new GraphQLRequestError('login required', 401, 'UNAUTHENTICATED');
     await disconnect();
     expect(screen.getByRole('link', { name: signedOut })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: '今すぐつなぎ直す' }));
+    fireEvent.click(screen.getByRole('button', { name: '今すぐ再接続' }));
     await advance(10);
 
     expect(screen.getByRole('button', { name: '読んでいる' })).toBeTruthy();

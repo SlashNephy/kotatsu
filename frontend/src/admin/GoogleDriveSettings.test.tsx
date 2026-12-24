@@ -76,9 +76,9 @@ describe('GoogleDriveSettings (#1902)', () => {
   test('接続していれば、アカウントを出し、外せる', () => {
     const handlers = renderSettings(connected);
     expect(screen.getByText(/admin@example\.com と接続しています/)).toBeDefined();
-    fireEvent.click(screen.getByRole('button', { name: '接続を外す' }));
+    fireEvent.click(screen.getByRole('button', { name: '接続を解除' }));
     expect(handlers.onDisconnect).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole('button', { name: '接続し直す' }));
+    fireEvent.click(screen.getByRole('button', { name: '再接続' }));
     expect(handlers.onConnect).toHaveBeenCalledOnce();
   });
 
@@ -89,7 +89,7 @@ describe('GoogleDriveSettings (#1902)', () => {
     });
     expect(screen.getByText('backup')).toBeDefined();
     expect(screen.getByText('フォルダ: 録画のバックアップ')).toBeDefined();
-    fireEvent.click(screen.getByRole('button', { name: '外す' }));
+    fireEvent.click(screen.getByRole('button', { name: '登録を解除' }));
     expect(handlers.onRemoveFolder).toHaveBeenCalledWith('f1');
     expect(screen.getByRole('button', { name: 'フォルダを追加' })).toBeDefined();
   });

@@ -11,12 +11,11 @@ import {
   Table,
   Text,
   TextInput,
-  Title,
   useComputedColorScheme,
 } from '@mantine/core';
-import { DataTable, zonedFormat } from '../../futon';
+import { Trash2, FileText, ListPlus, Replace } from 'lucide-react';
+import { DataTable, zonedFormat, CardTitle } from '../../futon';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { Trash2 } from 'lucide-react';
 import { startTransition, useState, useTransition } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
@@ -113,9 +112,7 @@ function ARIBCaptionBackfill() {
   return (
     <Card withBorder>
       <Stack gap="xs">
-        <Title order={3} size="h5">
-          {t('admin.captions.backfill')}
-        </Title>
+        <CardTitle icon={FileText}>{t('admin.captions.backfill')}</CardTitle>
         <Text size="sm" c="dimmed">
           {t('admin.captions.backfillHelp')}
         </Text>
@@ -224,9 +221,7 @@ function DRCSReplacements() {
     <Stack gap="md">
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('admin.captions.drcs')}
-          </Title>
+          <CardTitle icon={Replace}>{t('admin.captions.drcs')}</CardTitle>
           <Text size="sm" c="dimmed">
             {t('admin.captions.drcsHelp')}
           </Text>
@@ -267,7 +262,7 @@ function DRCSReplacements() {
                         aria-label={t('admin.captions.remove')}
                         onClick={() => void saveChange({ md5: row.md5, text: null })}
                       >
-                        <Trash2 size={16} />
+                        <Trash2 size={18} aria-hidden />
                       </ActionIcon>
                     </Table.Td>
                   </Table.Tr>
@@ -401,9 +396,7 @@ function CollectedDRCS() {
   return (
     <Card withBorder>
       <Stack gap="xs">
-        <Title order={3} size="h5">
-          {t('admin.captions.collected')}
-        </Title>
+        <CardTitle icon={ListPlus}>{t('admin.captions.collected')}</CardTitle>
         <Text size="sm" c="dimmed">
           {t('admin.captions.collectedHelp')}
         </Text>

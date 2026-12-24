@@ -1,6 +1,5 @@
 import {
   Alert,
-  Anchor,
   Button,
   Card,
   Code,
@@ -14,6 +13,7 @@ import {
   TextInput,
   Title,
 } from '@mantine/core';
+import { LockKeyhole, LogIn, ScanFace, ShieldCheck, RefreshCw, Trash2, Pencil } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense, startTransition, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -27,8 +27,13 @@ import { PasskeyCancelledError, passkeyAvailable, registerPasskey } from '../../
 import { ApiTokens } from '../../settings/ApiTokens';
 import { CalendarFeed } from '../../settings/CalendarFeed';
 import { IptvFeed } from '../../settings/IptvFeed';
-import { ErrorBoundary, PageLoader, useDocumentTitle, PageBreadcrumbs } from '../../futon';
-import { isUnauthenticated } from '../../relay/environment';
+import {
+  ErrorBoundary,
+  PageLoader,
+  useDocumentTitle,
+  PageBreadcrumbs,
+  CardTitle,
+} from '../../futon';
 import { mutate } from '../../settings/mutate';
 import { reauthMethods, useReauthGate } from '../../settings/useReauthGate';
 import { SudoGate } from '../../settings/SudoGate';
@@ -42,6 +47,7 @@ import type { securityRegenerateMutation } from './__generated__/securityRegener
 import type { securityRenamePasskeyMutation } from './__generated__/securityRenamePasskeyMutation.graphql';
 import { zonedFormat } from '../../futon';
 import { useDataChanges } from '../../changes/DataChanges';
+import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
 // IdP での再認証か紐付けに失敗して戻ってきたときの理由 (error=oidc_link_taken など) は、useReauthGate が出す。
 type SecuritySearch = {
@@ -87,19 +93,7 @@ function SecurityPage() {
         ]}
       />
       <Title order={2}>{t('settings.pages.security.title')}</Title>
-      <ErrorBoundary
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">{t('viewer.error')}</Alert>
-          )
-        }
-      >
+      <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
           <Security />
         </Suspense>
@@ -190,9 +184,7 @@ function Security() {
 
         <Card withBorder>
           <Group justify="space-between" wrap="wrap">
-            <Title order={3} size="h5">
-              {t('auth.password')}
-            </Title>
+            <CardTitle icon={LockKeyhole}>{t('auth.password')}</CardTitle>
             <Button
               variant="default"
               size="xs"
@@ -285,9 +277,7 @@ function OIDCLink({
   return (
     <Card withBorder>
       <Stack gap="xs">
-        <Title order={3} size="h5">
-          {t('settings.account.oidc', { name: displayName })}
-        </Title>
+        <CardTitle icon={LogIn}>{t('settings.account.oidc', { name: displayName })}</CardTitle>
         <Text size="sm">{t('settings.account.oidcDescription', { name: displayName })}</Text>
         <Group gap="xs">
           <Button size="compact-sm" onClick={link}>
@@ -392,9 +382,7 @@ function TwoFactor({
   return (
     <Card withBorder>
       <Stack gap="xs">
-        <Title order={3} size="h5">
-          {t('settings.account.twoFactor')}
-        </Title>
+        <CardTitle icon={ShieldCheck}>{t('settings.account.twoFactor')}</CardTitle>
         <Text size="sm">
           {totp
             ? t('settings.account.totpEnabled', { count: remaining })
@@ -403,10 +391,21 @@ function TwoFactor({
         <Group gap="xs">
           {totp ? (
             <>
-              <Button size="compact-sm" variant="default" onClick={regenerate}>
+              <Button
+                leftSection={<RefreshCw size={12} aria-hidden />}
+                size="compact-sm"
+                variant="default"
+                onClick={regenerate}
+              >
                 {t('settings.account.regenerate')}
               </Button>
-              <Button size="compact-sm" variant="default" color="red" onClick={remove}>
+              <Button
+                leftSection={<Trash2 size={12} aria-hidden />}
+                size="compact-sm"
+                variant="default"
+                color="red"
+                onClick={remove}
+              >
                 {t('settings.account.deleteTotp')}
               </Button>
             </>
@@ -513,9 +512,7 @@ function Passkeys({
   return (
     <Card withBorder>
       <Stack gap="xs">
-        <Title order={3} size="h5">
-          {t('settings.account.passkeys')}
-        </Title>
+        <CardTitle icon={ScanFace}>{t('settings.account.passkeys')}</CardTitle>
         {passkeys.length === 0 && (
           <Text size="sm" c="dimmed">
             {t('settings.account.noPasskeys')}
@@ -583,6 +580,7 @@ function Passkeys({
                 </Button>
               ) : (
                 <Button
+                  leftSection={<Pencil size={12} aria-hidden />}
                   size="compact-sm"
                   variant="default"
                   onClick={() => setEditing({ id: passkey.id, name: passkey.name })}
@@ -591,6 +589,7 @@ function Passkeys({
                 </Button>
               )}
               <Button
+                leftSection={<Trash2 size={12} aria-hidden />}
                 size="compact-sm"
                 variant="default"
                 color="red"

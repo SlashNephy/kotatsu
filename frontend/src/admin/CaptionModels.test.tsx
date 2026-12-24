@@ -102,8 +102,8 @@ describe('CaptionModels (#1682)', () => {
     {
       name: '置いていなければ、勧めるモデルを選んでダウンロードを出す',
       whisper: { kind: 'WHISPER', state: 'NOT_PLACED' },
-      want: ['置いていない', 'ダウンロードする'],
-      notWant: ['消す', '取りやめる'],
+      want: ['未配置', 'ダウンロードする'],
+      notWant: ['削除', 'ダウンロードを中止'],
     },
     {
       name: 'ダウンロードしている間は、進み具合と取りやめを出す',
@@ -121,9 +121,9 @@ describe('CaptionModels (#1682)', () => {
         'ダウンロード中',
         'kotoba-whisper v2.0 (q5_0)をダウンロードしています',
         '42%',
-        '取りやめる',
+        'ダウンロードを中止',
       ],
-      notWant: ['ダウンロードする', '消す'],
+      notWant: ['ダウンロードする', '削除'],
     },
     {
       name: '画面から置いたモデルは、名前と大きさを出し、置き換えと消すを出す',
@@ -137,10 +137,10 @@ describe('CaptionModels (#1682)', () => {
         },
       },
       want: [
-        '置いた',
+        '配置済み',
         'Whisper small (q5_1)（190.1 MB）を置いています',
         'ダウンロードして置き換える',
-        '消す',
+        '削除',
       ],
     },
     {
@@ -208,11 +208,11 @@ describe('CaptionModels (#1682)', () => {
       }),
     );
 
-    fireEvent.click(whisperSection().getByRole('button', { name: '消す' }));
+    fireEvent.click(whisperSection().getByRole('button', { name: '削除' }));
     expect(sent).toEqual([]);
     const dialog = await screen.findByRole('dialog');
     await act(async () => {
-      fireEvent.click(within(dialog).getByRole('button', { name: '消す' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: '削除' }));
     });
 
     expect(sent).toEqual([{ name: 'CaptionModelsDeleteMutation', variables: { kind: 'WHISPER' } }]);

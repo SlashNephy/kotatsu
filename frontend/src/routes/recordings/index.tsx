@@ -54,6 +54,7 @@ import {
   useDocumentTitle,
   useEntryState,
   zonedFormat,
+  LoadMore,
 } from '../../futon';
 import { genreKey } from '../../guide/genres';
 import { CaptionMatchList } from '../../recordings/CaptionMatchList';
@@ -420,9 +421,7 @@ function Recordings({
           onChange={(e) => patch({ to: e.currentTarget.value })}
           style={style}
         />
-        <Button type="submit" leftSection={<ListFilter size={16} aria-hidden />}>
-          {t('recordings.filter')}
-        </Button>
+        <Button type="submit">{t('recordings.filter')}</Button>
       </>
     );
   };
@@ -875,13 +874,7 @@ function RecordingGrid({
           {t('recordings.error')}
         </Alert>
       )}
-      {next !== null && (
-        <Box>
-          <Button variant="default" loading={loading} onClick={() => void loadMore()}>
-            {t('recordings.more')}
-          </Button>
-        </Box>
-      )}
+      <LoadMore hasMore={next !== null} loading={loading} onLoad={() => void loadMore()} />
     </Stack>
   );
 }

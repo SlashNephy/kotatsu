@@ -13,7 +13,7 @@ import {
   Title,
 } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { TriangleAlert } from 'lucide-react';
+import { TriangleAlert, Save, Undo2 } from 'lucide-react';
 import { Suspense, useState, useTransition } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
@@ -28,10 +28,12 @@ import {
   toHalfWidth,
   useDocumentTitle,
   zonedFormat,
+  DataTable,
+  ProgramTitle,
 } from '../futon';
 import { readableParams } from '../futon/readableId';
 import { broadcastDay, dateOf } from '../guide/layout';
-import { graphQLErrorDetails, isUnauthenticated } from '../relay/environment';
+import { graphQLErrorDetails } from '../relay/environment';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import {
   severity,
@@ -47,6 +49,7 @@ import type {
 } from './__generated__/reservationsConflictsReservationIdQuery.graphql';
 import type { reservationsConflictsReservationIdSaveMutation } from './__generated__/reservationsConflictsReservationIdSaveMutation.graphql';
 import type { reservationsConflictsReservationIdDisableMutation } from './__generated__/reservationsConflictsReservationIdDisableMutation.graphql';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 
 export const Route = createFileRoute('/reservations_/conflicts/$reservationId')({
   // URL には素の ID を出し、画面には GraphQL の ID を渡す (#1346)。
@@ -96,21 +99,17 @@ function ConflictPage() {
       <Title order={2}>{t('reservations.conflict.title')}</Title>
       <ErrorBoundary
         resetKey={reservationId}
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">
-              {graphQLErrorDetails(error).code === 'BAD_USER_INPUT'
+        fallback={(error, retry) => (
+          <LoadErrorAlert
+            error={error}
+            retry={retry}
+            reason={
+              graphQLErrorDetails(error).code === 'BAD_USER_INPUT'
                 ? t('reservations.conflict.notFound')
-                : t('viewer.error')}
-            </Alert>
-          )
-        }
+                : undefined
+            }
+          />
+        )}
       >
         <Suspense fallback={<PageLoader />}>
           <Conflict key={reservationId} reservationId={reservationId} />
@@ -370,7 +369,7 @@ function Conflict({ reservationId }: { reservationId: string }) {
       />
       {/* 狭い画面ではテーブルがはみ出して優先度と状態が隠れるので、予約ごとのカードにする。 */}
       <Table.ScrollContainer minWidth={720} visibleFrom="sm">
-        <Table striped verticalSpacing="xs" style={{ opacity: pending ? 0.6 : 1 }}>
+        <DataTable style={{ opacity: pending ? 0.6 : 1 }}>
           <Table.Thead>
             <Table.Tr>
               <Table.Th>{t('reservations.conflict.column.program')}</Table.Th>
@@ -400,7 +399,7 @@ function Conflict({ reservationId }: { reservationId: string }) {
               />
             ))}
           </Table.Tbody>
-        </Table>
+        </DataTable>
       </Table.ScrollContainer>
       <Stack gap="xs" hiddenFrom="sm" style={{ opacity: pending ? 0.6 : 1 }}>
         {conflict.entries.map((entry) => (
@@ -467,11 +466,17 @@ function Conflict({ reservationId }: { reservationId: string }) {
             </Text>
           )}
           <Group gap="xs">
-            <Button onClick={() => void save()} disabled={!dirty || pending} loading={saving}>
+            <Button
+              leftSection={<Save size={16} aria-hidden />}
+              onClick={() => void save()}
+              disabled={!dirty || pending}
+              loading={saving}
+            >
               {t('reservations.conflict.save')}
             </Button>
             <Button
               variant="default"
+              leftSection={<Undo2 size={16} aria-hidden />}
               onClick={() => update(() => ({}))}
               disabled={!dirty || saving}
             >
@@ -522,7 +527,11 @@ function EntryRow({
           />
         )}
       >
-        {nameOf(t('reservations.untitled'), reservation.name)}
+        {reservation.name === '' ? (
+          t('reservations.untitled')
+        ) : (
+          <ProgramTitle name={reservation.name} />
+        )}
       </Anchor>
       <Text size="xs" c="dimmed">
         {toHalfWidth(reservation.service.name)}・
@@ -532,7 +541,10 @@ function EntryRow({
   );
   const broadcast = (
     <Text size="sm">
-      {dateTimeFormat.format(start)}〜{timeFormat.format(Date.parse(reservation.endAt))}
+      {t('range', {
+        from: dateTimeFormat.format(start),
+        to: timeFormat.format(Date.parse(reservation.endAt)),
+      })}
     </Text>
   );
   const planned = (

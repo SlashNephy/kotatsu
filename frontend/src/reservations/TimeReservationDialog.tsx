@@ -17,6 +17,7 @@ import {
   type TimeRangeError,
 } from './timeReservation';
 import { renderServiceOption, serviceGroups } from '../guide/serviceOption';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 
 // EditableTimeReservation は、時刻と名前を変える時刻予約。サービスは変えられない。
 export type EditableTimeReservation = {
@@ -46,7 +47,9 @@ export function TimeReservationDialog({ reservation, onClose, onSaved }: Props) 
       )}
     >
       <ErrorBoundary
-        fallback={() => <Alert color="amber">{t('reservations.time.loadError')}</Alert>}
+        fallback={(error, retry) => (
+          <LoadErrorAlert error={error} retry={retry} message={t('reservations.time.loadError')} />
+        )}
       >
         <Suspense fallback={<Text c="dimmed">{t('viewer.loading')}</Text>}>
           <Form reservation={reservation} onClose={onClose} onSaved={onSaved} />

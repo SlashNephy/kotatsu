@@ -1,4 +1,4 @@
-import { Button, Group, Select, Stack, Text, Title } from '@mantine/core';
+import { Button, Group, Select, Stack, Title } from '@mantine/core';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { LayoutGrid } from 'lucide-react';
 import { Suspense, useState } from 'react';
@@ -118,9 +118,6 @@ function Multi() {
         />
       ) : (
         <>
-          <Text size="xs" c="dimmed">
-            {t('live.multi.help')}
-          </Text>
           <div
             className={classes.grid}
             style={{ ['--multi-columns' as string]: String(columnsFor(services.length)) }}

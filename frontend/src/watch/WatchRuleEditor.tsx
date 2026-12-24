@@ -10,10 +10,10 @@ import {
   Switch,
   Text,
   TextInput,
-  Title,
 } from '@mantine/core';
+import { Save, Trash2, SlidersHorizontal } from 'lucide-react';
+import { CardTitle } from '../futon';
 import { useNavigate } from '@tanstack/react-router';
-import { Save, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
@@ -189,9 +189,7 @@ export function WatchRuleEditor({ watchRuleId, initial, channelTypes, services }
           <Stack>
             <Card withBorder>
               <Stack gap="sm">
-                <Title order={3} size="h5">
-                  {t('rules.section.basic')}
-                </Title>
+                <CardTitle icon={SlidersHorizontal}>{t('rules.section.basic')}</CardTitle>
                 <TextInput
                   label={t('rules.name')}
                   value={form.name}
@@ -266,7 +264,8 @@ export function WatchRuleEditor({ watchRuleId, initial, channelTypes, services }
                 type="submit"
                 loading={creating || updating}
                 disabled={input.name === '' || !conditionsGiven}
-                leftSection={<Save size={16} aria-hidden />}
+                // 隣に「削除」が並ぶ、編集のときだけアイコンを付ける。
+                leftSection={watchRuleId === undefined ? undefined : <Save size={16} aria-hidden />}
               >
                 {t('rules.save')}
               </Button>

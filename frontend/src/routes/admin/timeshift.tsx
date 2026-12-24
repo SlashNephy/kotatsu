@@ -1,4 +1,5 @@
 import { Alert, Badge, Button, Group, NumberInput, Select, Stack, Text } from '@mantine/core';
+import { Eye, Tv } from 'lucide-react';
 import { createFileRoute } from '@tanstack/react-router';
 import { startTransition, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -142,7 +143,7 @@ function TimeshiftSettings() {
 
   return (
     <Stack gap="md">
-      <Section title={t('admin.timeshift.services')}>
+      <Section icon={Tv} title={t('admin.timeshift.services')}>
         <Text size="sm" c="dimmed">
           {t('admin.timeshift.description')}
         </Text>
@@ -178,7 +179,7 @@ function TimeshiftSettings() {
       </Section>
 
       {/* ライブ視聴しているサービスを、視聴している間だけ録るかどうかと、その保持時間 (設計書 5.7、#1408)。 */}
-      <Section title={t('admin.timeshift.whileWatching')}>
+      <Section icon={Eye} title={t('admin.timeshift.whileWatching')}>
         <AutoSaveSwitch
           size="sm"
           label={t('admin.timeshift.whileWatchingLabel')}

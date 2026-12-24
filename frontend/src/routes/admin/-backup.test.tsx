@@ -84,15 +84,15 @@ describe('バックアップの設定 (#1926)', () => {
     await renderRoute(Route, '/admin/backup', '/admin/backup', environment);
     await screen.findByText(keyA);
 
-    const input = screen.getByRole('textbox', { name: '公開鍵を足す' });
+    const input = screen.getByRole('textbox', { name: '公開鍵を追加' });
     fireEvent.change(input, { target: { value: 'AGE-SECRET-KEY-1ABC' } });
     expect(screen.getByText('age1で始まる公開鍵を入れてください')).toBeDefined();
     fireEvent.change(input, { target: { value: keyB } });
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: '足す' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '追加' })));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]!.variables).toEqual({ input: { recipients: [keyA, keyB] } });
 
-    await act(async () => fireEvent.click(screen.getAllByRole('button', { name: '消す' })[0]!));
+    await act(async () => fireEvent.click(screen.getAllByRole('button', { name: '削除' })[0]!));
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]!.variables).toEqual({ input: { recipients: [keyB] } });
   });
@@ -103,11 +103,11 @@ describe('バックアップの設定 (#1926)', () => {
     await screen.findByText(keyA);
 
     // 端末の折り返しのまま貼り付けても、改行と空白を除いた公開鍵を足す。
-    fireEvent.change(screen.getByRole('textbox', { name: '公開鍵を足す' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: '公開鍵を追加' }), {
       target: { value: `${pqKey.slice(0, 1000)}\n  ${pqKey.slice(1000)}\n` },
     });
     expect(screen.queryByText('age1で始まる公開鍵を入れてください')).toBeNull();
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: '足す' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '追加' })));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]!.variables).toEqual({ input: { recipients: [keyA, pqKey] } });
     // 2000 字ほどの公開鍵は、一覧では先頭と末尾だけを出す。
@@ -130,10 +130,10 @@ describe('バックアップの設定 (#1926)', () => {
     await renderRoute(Route, '/admin/backup', '/admin/backup', environment);
     await screen.findByText(keyA);
 
-    await act(async () => fireEvent.click(screen.getAllByRole('button', { name: '消す' })[0]!));
+    await act(async () => fireEvent.click(screen.getAllByRole('button', { name: '削除' })[0]!));
     await waitFor(() => expect(sent).toHaveLength(1));
     // 古い一覧のまま keyB を消すと、keyA を戻してしまうので、押せない。
-    const removes = screen.getAllByRole('button', { name: '消す' });
+    const removes = screen.getAllByRole('button', { name: '削除' });
     expect(removes.every((button) => button.hasAttribute('disabled'))).toBe(true);
   });
 
@@ -142,10 +142,10 @@ describe('バックアップの設定 (#1926)', () => {
     await renderRoute(Route, '/admin/backup', '/admin/backup', environment);
     await screen.findByText(keyA);
 
-    await act(async () => fireEvent.click(screen.getAllByRole('button', { name: '消す' })[0]!));
+    await act(async () => fireEvent.click(screen.getAllByRole('button', { name: '削除' })[0]!));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(
-      screen.getAllByRole('button', { name: '消す' }).every((b) => b.hasAttribute('disabled')),
+      screen.getAllByRole('button', { name: '削除' }).every((b) => b.hasAttribute('disabled')),
     ).toBe(true);
 
     // ほかの管理者が、keyB だけの一覧にした。読み直したら、また消せる。
@@ -154,6 +154,6 @@ describe('バックアップの設定 (#1926)', () => {
     fireEvent.change(interval, { target: { value: '12' } });
     await act(async () => fireEvent.blur(interval));
     await waitFor(() => expect(screen.queryByText(keyA)).toBeNull());
-    expect(screen.getByRole('button', { name: '消す' }).hasAttribute('disabled')).toBe(false);
+    expect(screen.getByRole('button', { name: '削除' }).hasAttribute('disabled')).toBe(false);
   });
 });

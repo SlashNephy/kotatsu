@@ -63,7 +63,7 @@ describe('RulePage', () => {
     fireEvent.change(screen.getByRole('textbox', { name: '新しいグループの名前' }), {
       target: { value: '深夜アニメ' },
     });
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'グループを作る' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'グループを作成' })));
     await waitFor(() =>
       expect(screen.getByRole('combobox', { name: 'グループ' })).toHaveProperty(
         'value',

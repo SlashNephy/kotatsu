@@ -11,6 +11,7 @@ import {
   ProgramTitle,
   useDocumentTitle,
   zonedFormat,
+  toHalfWidth,
 } from '../../futon';
 import { progressRatio } from '../../offline/offline';
 import { cancelSave, removeOfflineRecording, useOfflineRecordings } from '../../offline/store';
@@ -89,7 +90,7 @@ function OfflinePage() {
                     <ProgramTitle name={meta.name} />
                   </Text>
                   <Text size="sm" c="dimmed">
-                    {meta.serviceName} ·{' '}
+                    {toHalfWidth(meta.serviceName)} ·{' '}
                     {dateTimeFormat.format(Date.parse(meta.startAt), meta.timeZone)} ·{' '}
                     {formatBytes(meta.size)}
                   </Text>

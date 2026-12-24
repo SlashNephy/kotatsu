@@ -77,7 +77,7 @@ export const RunRequested: Story = {
 export const InvalidKey: Story = {
   args: { overrides: withRun(succeeded) },
   play: async ({ canvas }) => {
-    await userEvent.type(await canvas.findByLabelText('公開鍵を足す'), 'ssh-ed25519');
+    await userEvent.type(await canvas.findByLabelText('公開鍵を追加'), 'ssh-ed25519');
   },
 };
 
@@ -85,7 +85,7 @@ export const InvalidKey: Story = {
 export const ValidKey: Story = {
   args: { overrides: withRun(succeeded) },
   play: async ({ canvas }) => {
-    await userEvent.type(await canvas.findByLabelText('公開鍵を足す'), newKey);
+    await userEvent.type(await canvas.findByLabelText('公開鍵を追加'), newKey);
   },
 };
 
@@ -96,7 +96,7 @@ export const SavingKeys: Story = {
     hold: ({ name }) => name === 'backupMutation',
   },
   play: async ({ canvas }) => {
-    const [remove] = await canvas.findAllByRole('button', { name: '消す' });
+    const [remove] = await canvas.findAllByRole('button', { name: '削除' });
     if (remove !== undefined) {
       await userEvent.click(remove);
     }
@@ -107,7 +107,7 @@ export const SavingKeys: Story = {
 export const SaveFailed: Story = {
   args: { overrides: withRun(succeeded) },
   play: async ({ canvas }) => {
-    const [remove] = await canvas.findAllByRole('button', { name: '消す' });
+    const [remove] = await canvas.findAllByRole('button', { name: '削除' });
     if (remove !== undefined) {
       await userEvent.click(remove);
     }

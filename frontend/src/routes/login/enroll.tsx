@@ -11,6 +11,7 @@ import {
   Text,
 } from '@mantine/core';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { Check, Copy } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { renderSVG } from 'uqr';
@@ -76,7 +77,13 @@ function Enroll() {
         </SimpleGrid>
         <CopyButton value={recoveryCodes.join('\n')}>
           {({ copied, copy }) => (
-            <Button variant="light" onClick={copy}>
+            <Button
+              leftSection={
+                copied ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />
+              }
+              variant="light"
+              onClick={copy}
+            >
               {copied ? t('auth.enroll.copied') : t('auth.enroll.copy')}
             </Button>
           )}

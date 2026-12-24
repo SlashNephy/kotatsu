@@ -100,7 +100,7 @@ test('録画予約と時刻予約のタブを切り替えたら、選んでい�
   });
   await renderRoute(Route, '/reservations', '/reservations', environment);
   await screen.findByRole('link', { name: /明日の時刻予約/ });
-  fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+  fireEvent.click(screen.getByRole('button', { name: '選択' }));
   fireEvent.click(screen.getByRole('checkbox', { name: '明日の時刻予約' }));
 
   fireEvent.click(screen.getByRole('tab', { name: '時刻予約' }));

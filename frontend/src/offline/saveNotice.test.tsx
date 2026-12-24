@@ -67,7 +67,7 @@ describe('saveWithNotice', () => {
     expect(screen.getByText('端末に保存しています（1.0 MB / 4.0 MB）')).toBeTruthy();
     // 通知だけを閉じるボタンは出さない。
     expect(screen.getAllByRole('button')).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: '中止' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存を中止' }));
     expect(cancelSave).toHaveBeenCalledWith('rec-1');
     await settle({ kind: 'canceled' });
     await vi.waitFor(() => expect(screen.queryByText('こたつの時間')).toBeNull());
@@ -91,7 +91,7 @@ describe('saveWithNotice', () => {
     // 進み具合の通知を積まずに、差し替える。
     expect(await screen.findByText(want)).toBeTruthy();
     expect(screen.getAllByText('こたつの時間')).toHaveLength(1);
-    expect(screen.queryByRole('button', { name: '中止' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '保存を中止' })).toBeNull();
     expect(screen.getByRole('button', { name: '閉じる' })).toBeTruthy();
   });
 });

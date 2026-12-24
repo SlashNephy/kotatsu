@@ -248,7 +248,7 @@ describe('見たドラマを記録する Simkl との連携 (#1649)', () => {
     expect(screen.getByText('ウォッチリストはまだ取り込んでいません')).toBeTruthy();
     expect(screen.getByText('取り込めませんでした（/sync/activities returned 503）')).toBeTruthy();
 
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: '取り込み直す' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '再取り込み' })));
 
     expect(imports).toHaveLength(1);
     expect(

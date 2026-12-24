@@ -1,5 +1,5 @@
-import { Alert, Badge, Card, Group, Loader, Stack, Text, Title } from '@mantine/core';
-import { SearchX } from 'lucide-react';
+import { Alert, Badge, Card, Group, Loader, Stack, Text } from '@mantine/core';
+import { SearchX, ListVideo } from 'lucide-react';
 import { useEffect, useRef, useState, useInsertionEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
@@ -12,7 +12,7 @@ import type {
 import { useDataChanges } from '../changes/DataChanges';
 import type { ChangeChannel } from '../changes/dataChanges';
 import { ProgramList } from '../conditions/ProgramList';
-import { EmptyState, splitProgramMarks, toHalfWidth } from '../futon';
+import { EmptyState, splitProgramMarks, toHalfWidth, CardTitle } from '../futon';
 import { ProgramDetail } from '../guide/ProgramDetail';
 import { zonedFormat } from '../futon';
 
@@ -162,9 +162,7 @@ export function RulePreview({ input, enabled, disabledHint, onPrograms }: Props)
     <Card withBorder>
       <Stack gap="xs">
         <Group justify="space-between">
-          <Title order={3} size="h5">
-            {t('rules.preview.title')}
-          </Title>
+          <CardTitle icon={ListVideo}>{t('rules.preview.title')}</CardTitle>
           {loading && <Loader size="xs" />}
         </Group>
         {!enabled && (

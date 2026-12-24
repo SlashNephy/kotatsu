@@ -13,15 +13,7 @@ import {
   Title,
 } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
-import {
-  CalendarCheck,
-  EllipsisVertical,
-  ExternalLink,
-  ListChecks,
-  ListPlus,
-  Play,
-  Search,
-} from 'lucide-react';
+import { EllipsisVertical, ExternalLink, ListChecks, ListPlus, Play, Search } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -45,6 +37,7 @@ import type { AnimeLibraryReserveMutation } from './__generated__/AnimeLibraryRe
 import { episodeAired, nextBroadcastOf, periodOf, sortWorks, type Period } from './library';
 import { matchesFilters, type LibraryFilters } from './status';
 import { searchURL, type StreamingService } from './streaming';
+import { ReserveButton, ReservedBadge } from '../reservations/ReserveButton';
 
 const dateTimeFormat = zonedFormat({
   month: 'numeric',
@@ -65,9 +58,9 @@ type WorkBroadcast = Work['broadcasts'][number];
 
 // periodColors は、放送の時期のバッジの色。「それより後」と「未定」は、バッジを出さない。
 const periodColors: Partial<Record<Period, string>> = {
-  today: 'red',
-  yesterday: 'orange',
-  tomorrow: 'blue',
+  today: 'mikan',
+  yesterday: 'gray',
+  tomorrow: 'teal',
   ended: 'gray',
 };
 
@@ -457,18 +450,7 @@ function WorkCard({
                 {work.title}
               </Title>
               <Group gap={4} wrap="nowrap" flex="none">
-                {covered && (
-                  <Badge
-                    size="sm"
-                    color="teal"
-                    variant="light"
-                    tt="none"
-                    flex="none"
-                    leftSection={<CalendarCheck size={12} aria-hidden />}
-                  >
-                    {t('reservations.wishlist.covered')}
-                  </Badge>
-                )}
+                {covered && <ReservedBadge />}
                 {/* 配信で探すのと、Annict と AniList の作品のページは、タイトルの右のメニューにまとめる (#2633)。 */}
                 <WorkMenu title={work.title} services={streaming} sources={work.sources} />
               </Group>
@@ -602,7 +584,7 @@ export type BroadcastProgram = {
   };
 };
 
-// Broadcast は、作品の次の放送を、局、日時、始まるまでの時間、予約の状態と並べる。予約のない放送では、予約できるユーザーに「予約する」を置く。
+// Broadcast は、作品の次の放送を、局、日時、始まるまでの時間、予約の状態と並べる。予約のない放送では、予約できるユーザーに「録画予約」を置く。
 export function Broadcast({
   broadcast,
   now,
@@ -621,7 +603,7 @@ export function Broadcast({
   const { t } = useTranslation();
   const { program } = broadcast;
   const start = Date.parse(program.startAt);
-  // 無効にした予約も予約として扱う。「予約する」は、無効にした予約を有効にしないので、出さない。
+  // 無効にした予約も予約として扱う。「録画予約」は、無効にした予約を有効にしないので、出さない。
   const reservation = program.reservation;
 
   return (
@@ -652,32 +634,26 @@ export function Broadcast({
           <Text size="xs">
             <ServiceLabel name={program.service.name} logoUrl={program.service.logoUrl} />
           </Text>
-          <Text size="xs" c={start <= now ? 'red' : 'dimmed'}>
+          <Text size="xs" c={start <= now ? 'var(--mantine-primary-color-light-color)' : 'dimmed'}>
             {relativeTime(t, start, now)}
           </Text>
-          {reservation != null && (
-            <Badge
-              size="xs"
-              color={reservation.enabled ? 'teal' : 'gray'}
-              variant="light"
-              tt="none"
-            >
-              {reservation.enabled ? t('anime.reserved') : t('anime.reservationDisabled')}
-            </Badge>
-          )}
+          {reservation != null &&
+            (reservation.enabled ? (
+              <ReservedBadge size="xs" />
+            ) : (
+              <Badge size="xs" color="gray" variant="light" tt="none">
+                {t('anime.reservationDisabled')}
+              </Badge>
+            ))}
         </Group>
       </Stack>
       {canEdit && reservation == null && (
-        <Button
-          size="xs"
-          variant="default"
-          flex="none"
+        <ReserveButton
+          name={program.name}
           loading={busy === program.id}
           disabled={pending && busy !== program.id}
           onClick={() => onReserve(program.id)}
-        >
-          {t('reservations.wishlist.reserve')}
-        </Button>
+        />
       )}
     </Group>
   );

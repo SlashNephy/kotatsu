@@ -16,10 +16,11 @@ import {
   PageBreadcrumbs,
 } from '../../futon';
 import { ServiceLabel } from '../../guide/ServiceLabel';
-import { graphQLErrorDetails, isUnauthenticated } from '../../relay/environment';
+import { graphQLErrorDetails } from '../../relay/environment';
 import type { ServiceIdTimeshiftPromoteMutation } from './__generated__/ServiceIdTimeshiftPromoteMutation.graphql';
 import type { ServiceIdTimeshiftQuery } from './__generated__/ServiceIdTimeshiftQuery.graphql';
 import { readableParams } from '../../futon/readableId';
+import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
 export const Route = createFileRoute('/timeshift/$serviceId')({
   // URL には素の ID を出し、画面には GraphQL の ID を渡す (#1346)。
@@ -60,17 +61,7 @@ function TimeshiftPage() {
       {/* 同じルートのまま別のサービスへ移ったときは、前のサービスのエラーを残さず読み直す (#1453)。 */}
       <ErrorBoundary
         resetKey={serviceId}
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">{t('viewer.error')}</Alert>
-          )
-        }
+        fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}
       >
         <Suspense fallback={<PageLoader />}>
           <ProgramList serviceId={serviceId} />

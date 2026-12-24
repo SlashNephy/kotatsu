@@ -14,7 +14,7 @@ import {
   Title,
 } from '@mantine/core';
 import { CalendarDays, CalendarX2, ChevronLeft, ChevronRight, Clock, Sunrise } from 'lucide-react';
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { Suspense, useDeferredValue, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
@@ -36,11 +36,12 @@ import { GuideViewEditor, type EditableGuideView } from '../../guide/GuideViewEd
 import { broadcastDay, dateOf, receivedUntil } from '../../guide/layout';
 import { ProgramDetail } from '../../guide/ProgramDetail';
 import { collapseSharedColumns } from '../../guide/sharedEvent';
-import { graphQLErrorDetails, isUnauthenticated } from '../../relay/environment';
+import { graphQLErrorDetails } from '../../relay/environment';
 import type { guideQuery } from './__generated__/guideQuery.graphql';
 import type { guideReservationProgramQuery } from './__generated__/guideReservationProgramQuery.graphql';
 import classes from './index.module.css';
 import { zonedFormat } from '../../futon';
+import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
 type GuideSearch = {
   // date は、表示する放送日 (YYYY-MM-DD)。省くと、いまの放送日。
@@ -129,14 +130,8 @@ function GuidePage() {
       {/* ビューを外したら、エラーの表示を消して読み直す。 */}
       <ErrorBoundary
         key={view ?? ''}
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : view !== undefined && graphQLErrorDetails(error).code === 'NOT_FOUND' ? (
+        fallback={(error, retry) =>
+          view !== undefined && graphQLErrorDetails(error).code === 'NOT_FOUND' ? (
             // 消したビューのリンクを開いたときは、ビューを外して開き直せるようにする。
             <Alert color="amber">
               {t('guide.view.notFound')}{' '}
@@ -149,7 +144,7 @@ function GuidePage() {
               </Anchor>
             </Alert>
           ) : (
-            <Alert color="amber">{t('viewer.error')}</Alert>
+            <LoadErrorAlert error={error} retry={retry} />
           )
         }
       >

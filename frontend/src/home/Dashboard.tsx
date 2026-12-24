@@ -1,4 +1,5 @@
-import { Alert, Anchor, Badge, Box, Group, SimpleGrid, Stack, Text, Title } from '@mantine/core';
+import { Alert, Anchor, Badge, Box, Group, SimpleGrid, Stack, Text } from '@mantine/core';
+import { CalendarClock, Clapperboard, History, Tv } from 'lucide-react';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { graphql } from 'react-relay';
@@ -13,7 +14,7 @@ import { NextEpisodesPanel } from './NextEpisodesPanel';
 import type { DashboardQuery } from './__generated__/DashboardQuery.graphql';
 import classes from './Dashboard.module.css';
 import { broadcastDay, dateOf } from '../guide/layout';
-import { nextWakeAt, ProgramTitle, toHalfWidth, useWakeAt } from '../futon';
+import { nextWakeAt, ProgramTitle, toHalfWidth, useWakeAt, CardTitle, EmptyState } from '../futon';
 import { NowPlayingGrid } from '../guide/NowPlayingGrid';
 import { NowPlayingTabs } from '../guide/NowPlayingTabs';
 import { ServiceLabel } from '../guide/ServiceLabel';
@@ -346,17 +347,17 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
 
       <Stack gap="xs">
         <Group justify="space-between">
-          <Title order={3} size="h5">
-            {t('home.upcoming')}
-          </Title>
+          <CardTitle icon={CalendarClock}>{t('home.upcoming')}</CardTitle>
           <Anchor component={Link} to="/reservations" size="sm">
             {t('home.allReservations')}
           </Anchor>
         </Group>
         {upcoming.length === 0 ? (
-          <Text size="sm" c="dimmed">
-            {t('home.noReservations')}
-          </Text>
+          <EmptyState
+            icon={CalendarClock}
+            title={t('home.noReservations')}
+            hint={t('home.noReservationsHint')}
+          />
         ) : (
           <Box className={classes.upcomingList}>
             {upcoming.map(({ node }) => (
@@ -418,9 +419,7 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
       {/* 途中まで見た録画かライブラリのファイルがあるときだけ、最近の録画の前に出す。 */}
       {data.continueWatching.length > 0 && (
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('home.continueWatching')}
-          </Title>
+          <CardTitle icon={History}>{t('home.continueWatching')}</CardTitle>
           <SimpleGrid cols={{ base: 2, sm: 3, md: 4 }} spacing="xs" className={classes.recentGrid}>
             {data.continueWatching.map((item) =>
               item.__typename === 'Recording' ? (
@@ -438,17 +437,17 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
 
       <Stack gap="xs">
         <Group justify="space-between">
-          <Title order={3} size="h5">
-            {t('home.recentRecordings')}
-          </Title>
+          <CardTitle icon={Clapperboard}>{t('home.recentRecordings')}</CardTitle>
           <Anchor component={Link} to="/recordings" size="sm">
             {t('home.allRecordings')}
           </Anchor>
         </Group>
         {data.recordings.edges.length === 0 ? (
-          <Text size="sm" c="dimmed">
-            {t('home.noRecordings')}
-          </Text>
+          <EmptyState
+            icon={Clapperboard}
+            title={t('home.noRecordings')}
+            hint={t('home.noRecordingsHint')}
+          />
         ) : (
           <SimpleGrid cols={{ base: 2, sm: 3, md: 4 }} spacing="xs" className={classes.recentGrid}>
             {data.recordings.edges.map(({ node }) => (
@@ -460,18 +459,20 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
 
       <Stack gap="xs">
         <div className={classes.nowPlayingHeader}>
-          <Title order={3} size="h5" className={classes.title}>
+          <CardTitle icon={Tv} className={classes.title}>
             {t('home.nowPlaying')}
-          </Title>
+          </CardTitle>
           <NowPlayingTabs state={tabs} className={classes.types} />
           <Anchor component={Link} to="/guide" size="sm" className={classes.link}>
             {t('home.openGuide')}
           </Anchor>
         </div>
         {tabs.rows.length === 0 ? (
-          <Text size="sm" c="dimmed">
-            {t('home.nothingPlaying')}
-          </Text>
+          <EmptyState
+            icon={Tv}
+            title={t('home.nothingPlaying')}
+            hint={t('home.nothingPlayingHint')}
+          />
         ) : (
           <NowPlayingGrid rows={tabs.rows} pinned={pinned} />
         )}

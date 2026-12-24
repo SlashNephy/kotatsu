@@ -5,7 +5,7 @@ import { asViewer, merge, replaceProperty } from '../conditions';
 import { failing, failingWith, holdAll, PageStory } from '../PageStory';
 
 // ログ (/admin/logs) の画面 (#2056)。ソース (Kotatsu、チューナーサーバー) ごとの行と重さ、ロールを分けた構成の案内、
-// 取れなかったソース、絞り込み、「もっと見る」、不具合の報告の確認のダイアログを並べる。
+// 取れなかったソース、絞り込み、「さらに読み込む」、不具合の報告の確認のダイアログを並べる。
 const meta = {
   title: 'ページ/管理/ログ',
   component: PageStory,
@@ -137,7 +137,7 @@ export const SourceUnreachable: Story = {
   },
 };
 
-// 一度に描く行数を超えるとき (もっと見るのボタンを出す)。
+// 一度に描く行数を超えるとき (さらに読み込むのボタンを出す)。
 export const ManyLines: Story = {
   args: { overrides: withReport([source('KOTATSU', many, { total: 5000 })]) },
 };

@@ -1,4 +1,6 @@
-import { Card, Group, Stack, Text, Title } from '@mantine/core';
+import { Card, Group, Stack, Text } from '@mantine/core';
+import { ListChecks, Power, SlidersHorizontal, Video, Workflow } from 'lucide-react';
+import { CardTitle } from '../../futon';
 import { createFileRoute } from '@tanstack/react-router';
 import { startTransition, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -150,9 +152,7 @@ function RecordingSettings() {
     <Stack gap="md">
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('admin.settings.recordingDefaults')}
-          </Title>
+          <CardTitle icon={Video}>{t('admin.settings.recordingDefaults')}</CardTitle>
           <Text size="xs" c="dimmed">
             {t('admin.settings.recordingDefaultsNote')}
           </Text>
@@ -275,9 +275,7 @@ function RecordingSettings() {
 
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('admin.settings.ruleDefaults')}
-          </Title>
+          <CardTitle icon={SlidersHorizontal}>{t('admin.settings.ruleDefaults')}</CardTitle>
           <Text size="xs" c="dimmed">
             {t('admin.settings.ruleDefaultsNote')}
           </Text>
@@ -328,9 +326,7 @@ function RecordingSettings() {
 
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('admin.settings.ruleMatching')}
-          </Title>
+          <CardTitle icon={ListChecks}>{t('admin.settings.ruleMatching')}</CardTitle>
           <AutoSaveNumberInput
             size="xs"
             styles={{ wrapper: { maxWidth: 480 } }}
@@ -349,9 +345,7 @@ function RecordingSettings() {
       {/* 録画の後処理の負荷 (#1869)。ルールや予約では変えない、nekonote の全体の設定。 */}
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('admin.settings.postProcessing')}
-          </Title>
+          <CardTitle icon={Workflow}>{t('admin.settings.postProcessing')}</CardTitle>
           <AutoSaveSwitch
             size="sm"
             label={t('admin.settings.thumbnailPreviews')}
@@ -383,9 +377,7 @@ function RecordingSettings() {
       {/* Windows と macOS の all の構成で、OS のスリープを扱うかどうか (#1522、#1869)。 */}
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('admin.settings.power')}
-          </Title>
+          <CardTitle icon={Power}>{t('admin.settings.power')}</CardTitle>
           <AutoSaveSwitch
             size="sm"
             label={t('admin.settings.sleepControl')}

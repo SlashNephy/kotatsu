@@ -16,11 +16,30 @@ import {
   TextInput,
   Title,
 } from '@mantine/core';
-import { Webhook } from 'lucide-react';
+import {
+  Webhook,
+  Bell,
+  Clapperboard,
+  Drama,
+  Trash2,
+  Pencil,
+  Check,
+  Copy,
+  MessageSquareText,
+  type LucideIcon,
+  Bot,
+  ShieldAlert,
+  Globe,
+  ExternalLink,
+  Download,
+  Plug,
+  Tv,
+  Activity,
+} from 'lucide-react';
 import { createFileRoute } from '@tanstack/react-router';
 import { startTransition, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useDataChanges } from '../../changes/DataChanges';
-import { EmptyState, zonedFormat } from '../../futon';
+import { EmptyState, zonedFormat, CardTitle } from '../../futon';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
@@ -352,6 +371,7 @@ function Integrations() {
 
         <SwitchSetting
           key="mcp"
+          icon={Bot}
           title={t('admin.settings.mcp')}
           label={t('admin.settings.mcpEnabled')}
           help={t('admin.settings.mcpHelp')}
@@ -362,6 +382,7 @@ function Integrations() {
         {/* 外部との通信を記録するか (#1369、設計書 11.8)。 */}
         <SwitchSetting
           key="network-activity"
+          icon={Activity}
           title={t('networkActivity.title')}
           label={t('networkActivity.adminLabel')}
           help={t('networkActivity.adminHelp')}
@@ -372,6 +393,7 @@ function Integrations() {
         {/* Have I Been Pwned への照会 (設計書 9.3)。外部へ問い合わせ始めるので、ここで再認証を求める。設定ファイルから移した (#1869)。 */}
         <SwitchSetting
           key="hibp"
+          icon={ShieldAlert}
           title={t('admin.settings.hibp')}
           label={t('admin.settings.hibpEnabled')}
           help={t('admin.settings.hibpHelp')}
@@ -388,6 +410,7 @@ function Integrations() {
         {/* データ放送の文書の双方向の通信を、tenban に中継させるか (#501)。受信機の情報が外部へ届くので、ここで再認証を求める。 */}
         <SwitchSetting
           key="data-broadcast"
+          icon={Globe}
           title={t('admin.settings.dataBroadcastIp')}
           label={t('admin.settings.dataBroadcastIpEnabled')}
           help={t('admin.settings.dataBroadcastIpHelp')}
@@ -398,6 +421,7 @@ function Integrations() {
         {/* 外の道具に渡す URL を発行させるか (#1755)。URL を持つ人が映像を見られるようになるので、ここで再認証を求める。 */}
         <SwitchSetting
           key="external-player-urls"
+          icon={ExternalLink}
           title={t('admin.settings.externalPlayerUrls')}
           label={t('admin.settings.externalPlayerUrlsEnabled')}
           help={t('admin.settings.externalPlayerUrlsHelp')}
@@ -429,6 +453,7 @@ function Integrations() {
         {/* 録画を 1 本のファイルとして保存させるか (#1762)。録画を Kotatsu の外へ持ち出せるので、ここで再認証を求める。 */}
         <SwitchSetting
           key="recording-downloads"
+          icon={Download}
           title={t('admin.settings.recordingDownloads')}
           label={t('admin.settings.recordingDownloadsEnabled')}
           help={t('admin.settings.recordingDownloadsHelp')}
@@ -438,6 +463,7 @@ function Integrations() {
         {/* EPGStation 互換の API を提供するか (#1769)。トークンを持つ人が映像を見られるので、ここで再認証を求める。 */}
         <SwitchSetting
           key="epgstation-api"
+          icon={Plug}
           title={t('admin.settings.epgstationApi')}
           label={t('admin.settings.epgstationApiEnabled')}
           help={t('admin.settings.epgstationApiHelp')}
@@ -446,6 +472,7 @@ function Integrations() {
         />
         <SwitchSetting
           key="iptv-feeds"
+          icon={Tv}
           title={t('admin.settings.iptvFeeds')}
           label={t('admin.settings.iptvFeedsEnabled')}
           help={t('admin.settings.iptvFeedsHelp')}
@@ -460,6 +487,7 @@ function Integrations() {
           return (
             <SwitchSetting
               key={source}
+              icon={MessageSquareText}
               title={t(`admin.settings.commentSource.${source}.title`)}
               label={t(`admin.settings.commentSource.${source}.label`)}
               help={t(`admin.settings.commentSource.${source}.help`)}
@@ -559,7 +587,7 @@ function Integrations() {
         />
 
         {/* 見たアニメを記録させるアプリ (#927)。利用者を記録先へ送り出すアプリを決めるので、ここで再認証を求める。 */}
-        <Section title={t('admin.animeRecords.title')}>
+        <Section icon={Clapperboard} title={t('admin.animeRecords.title')}>
           <Stack gap="md">
             <Text size="sm" c="dimmed">
               {t('admin.animeRecords.help')}
@@ -599,7 +627,7 @@ function Integrations() {
         </Section>
 
         {/* 見たドラマを記録させる Simkl のアプリ (#1649)。アニメの記録先と同じく、ここで再認証を求める。 */}
-        <Section title={t('admin.dramaRecords.title')}>
+        <Section icon={Drama} title={t('admin.dramaRecords.title')}>
           <Stack gap="md">
             <Text size="sm" c="dimmed">
               {t('admin.dramaRecords.help')}
@@ -761,7 +789,7 @@ function Integrations() {
             hint={t('admin.webhooks.emptyHint')}
           />
         ) : (
-          <Section title={t('admin.webhooks.title')}>
+          <Section icon={Webhook} title={t('admin.webhooks.title')}>
             <Stack gap="sm">
               {data.webhooks.map((webhook) => (
                 <WebhookRow
@@ -815,9 +843,7 @@ function Integrations() {
 
         <Card withBorder>
           <Stack gap="xs">
-            <Title order={3} size="h5">
-              {t('admin.webhooks.create')}
-            </Title>
+            <CardTitle icon={Webhook}>{t('admin.webhooks.create')}</CardTitle>
             <WebhookForm
               submitLabel={t('admin.webhooks.create')}
               onSubmit={(input, onDone) =>
@@ -861,12 +887,14 @@ function Integrations() {
 const commentSources = ['NX_JIKKYO', 'NICOLOG'] as const;
 
 function SwitchSetting({
+  icon,
   title,
   label,
   help,
   enabled,
   onSave,
 }: {
+  icon: LucideIcon;
   title: string;
   label: string;
   help: string;
@@ -875,7 +903,7 @@ function SwitchSetting({
 }) {
   // 切り替えたらすぐ保存する (#1740)。
   return (
-    <Section title={title}>
+    <Section icon={icon} title={title}>
       <AutoSaveSwitch
         size="sm"
         label={label}
@@ -902,7 +930,7 @@ function WebPushSubjectSetting({
   const { t } = useTranslation();
 
   return (
-    <Section title={t('admin.settings.webPush')}>
+    <Section icon={Bell} title={t('admin.settings.webPush')}>
       <AutoSaveTextInput
         size="xs"
         w="100%"
@@ -963,7 +991,7 @@ function AnimeLinkingSettings({
   const { t } = useTranslation();
 
   return (
-    <Section title={t('admin.settings.anime')}>
+    <Section icon={Clapperboard} title={t('admin.settings.anime')}>
       <Stack gap="sm">
         <AutoSaveSwitch
           size="sm"
@@ -1061,7 +1089,7 @@ function DramaLinkingSettings({
   };
 
   return (
-    <Section title={t('admin.settings.drama')}>
+    <Section icon={Drama} title={t('admin.settings.drama')}>
       <Stack gap="sm">
         <AutoSaveSwitch
           size="sm"
@@ -1216,6 +1244,7 @@ function DramaTokenForm({
           </Button>
           {configured && (
             <Button
+              leftSection={<Trash2 size={12} aria-hidden />}
               type="button"
               size="compact-sm"
               variant="default"
@@ -1282,6 +1311,7 @@ function AnimeImportTokenForm({
           </Button>
           {configured && (
             <Button
+              leftSection={<Trash2 size={12} aria-hidden />}
               type="button"
               size="compact-sm"
               variant="default"
@@ -1359,7 +1389,14 @@ function RecordAppForm({
             <Code style={{ overflowWrap: 'anywhere' }}>{app.redirectUri}</Code>
             <CopyButton value={app.redirectUri}>
               {({ copied, copy }) => (
-                <Button size="compact-xs" variant="default" onClick={copy}>
+                <Button
+                  leftSection={
+                    copied ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden />
+                  }
+                  size="compact-xs"
+                  variant="default"
+                  onClick={copy}
+                >
                   {copied ? t('settings.account.copied') : t('settings.account.copy')}
                 </Button>
               )}
@@ -1462,10 +1499,16 @@ function WebhookRow({
           </Group>
         </Stack>
         <Group gap="xs" flex="none">
-          <Button size="compact-sm" variant="default" onClick={() => setEditing(true)}>
+          <Button
+            leftSection={<Pencil size={12} aria-hidden />}
+            size="compact-sm"
+            variant="default"
+            onClick={() => setEditing(true)}
+          >
             {t('admin.webhooks.edit')}
           </Button>
           <Button
+            leftSection={<Trash2 size={12} aria-hidden />}
             size="compact-sm"
             variant="default"
             color="red"

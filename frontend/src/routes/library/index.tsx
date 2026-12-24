@@ -132,7 +132,7 @@ function useLibraryKind() {
   return (kind: string) => {
     switch (kind) {
       case 'POOL':
-        return { label: t('library.kind.pool'), color: 'blue' };
+        return { label: t('library.kind.pool'), color: 'mikan' };
       case 'GOOGLE_DRIVE':
         return { label: t('library.kind.googleDrive'), color: 'teal' };
       default:

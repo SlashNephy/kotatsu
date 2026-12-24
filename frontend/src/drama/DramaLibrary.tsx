@@ -39,9 +39,9 @@ type RecordedEpisode = Work['recordedEpisodes'][number];
 
 // periodColors は、放送の時期のバッジの色。「それより後」と「未定」は、バッジを出さない (アニメの画面と同じ)。
 const periodColors: Partial<Record<Period, string>> = {
-  today: 'red',
-  yesterday: 'orange',
-  tomorrow: 'blue',
+  today: 'mikan',
+  yesterday: 'gray',
+  tomorrow: 'teal',
   ended: 'gray',
 };
 

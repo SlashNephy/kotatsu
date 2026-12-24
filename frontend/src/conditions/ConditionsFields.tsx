@@ -12,10 +12,22 @@ import {
   Switch,
   Text,
   TextInput,
-  Title,
   Tooltip,
 } from '@mantine/core';
-import { Minus, MonitorX, Plus, RadioTower, Search, SearchX, Shapes, Tv, X } from 'lucide-react';
+import {
+  Minus,
+  MonitorX,
+  Plus,
+  RadioTower,
+  Search,
+  SearchX,
+  Shapes,
+  Tv,
+  X,
+  CalendarClock,
+  Type,
+} from 'lucide-react';
+import { CardTitle } from '../futon';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -100,9 +112,7 @@ export function ConditionsFields({
     <>
       <Card withBorder>
         <Stack gap="sm">
-          <Title order={3} size="h5">
-            {t('rules.section.keywords')}
-          </Title>
+          <CardTitle icon={Type}>{t('rules.section.keywords')}</CardTitle>
           <KeywordRows
             label={t('rules.keywords')}
             description={
@@ -134,9 +144,7 @@ export function ConditionsFields({
       </Card>
       <Card withBorder>
         <Stack gap="sm">
-          <Title order={3} size="h5">
-            {t('rules.section.broadcast')}
-          </Title>
+          <CardTitle icon={Tv}>{t('rules.section.broadcast')}</CardTitle>
           <MultiSelect
             label={t('rules.channelTypes')}
             leftSection={<RadioTower size={16} aria-hidden />}
@@ -176,9 +184,7 @@ export function ConditionsFields({
       </Card>
       <Card withBorder>
         <Stack gap="sm">
-          <Title order={3} size="h5">
-            {t('rules.section.genres')}
-          </Title>
+          <CardTitle icon={Shapes}>{t('rules.section.genres')}</CardTitle>
           <GenreMultiSelect
             label={t('rules.genres')}
             leftSection={<Shapes size={16} aria-hidden />}
@@ -197,9 +203,7 @@ export function ConditionsFields({
       </Card>
       <Card withBorder>
         <Stack gap="sm">
-          <Title order={3} size="h5">
-            {t('rules.section.schedule')}
-          </Title>
+          <CardTitle icon={CalendarClock}>{t('rules.section.schedule')}</CardTitle>
           <TimeRangeRows
             rows={value.timeRanges}
             onChange={(timeRanges) => onChange({ timeRanges })}

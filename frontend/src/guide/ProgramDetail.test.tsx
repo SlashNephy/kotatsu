@@ -135,9 +135,9 @@ describe('ProgramDetail', () => {
 
     await renderWithRouter(<Harness programId={drama.id} />, environment);
     await act(async () =>
-      fireEvent.click(await screen.findByRole('button', { name: 'ほかのサイトで探す' })),
+      fireEvent.click(await screen.findByRole('button', { name: 'ほかのサイトで検索' })),
     );
-    const item = await screen.findByRole('menuitem', { name: 'Filmarksで探す' });
+    const item = await screen.findByRole('menuitem', { name: 'Filmarksで検索' });
     expect(item.getAttribute('href')).toBe(
       `https://filmarks.com/search/dramas?q=${encodeURIComponent(drama.workTitle)}`,
     );
@@ -146,11 +146,11 @@ describe('ProgramDetail', () => {
     await renderWithRouter(<Harness programId={news.id} />, environment);
     await screen.findByText(news.name);
     // 地上波の局の番組なら、見逃し配信で探すリンクがあるので、メニューは出る。
-    const menu = screen.queryByRole('button', { name: 'ほかのサイトで探す' });
+    const menu = screen.queryByRole('button', { name: 'ほかのサイトで検索' });
     if (menu !== null) {
       await act(async () => fireEvent.click(menu));
     }
-    expect(screen.queryByRole('menuitem', { name: 'Filmarksで探す' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Filmarksで検索' })).toBeNull();
   });
 });
 
@@ -222,7 +222,7 @@ describe('開いたまま放送の始まりと終わりを過ぎる (#2556)', ()
     await wakeAt(program.end + 60_000);
     expect(screen.queryByRole('link', { name: 'ライブ視聴' })).toBeNull();
     expect(screen.queryByRole('button', { name: '録画予約' })).toBeNull();
-    expect(screen.getByRole('button', { name: '同じ番組名で探す' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '同じ番組名で検索' })).toBeTruthy();
   });
 
   test('押していたボタンが消えても、フォーカスを詳細の中に残す', async () => {

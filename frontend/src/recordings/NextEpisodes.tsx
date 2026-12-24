@@ -1,6 +1,6 @@
-import { Alert, Badge, Button, Card, Group, Stack, Text } from '@mantine/core';
+import { Alert, Button, Card, Group, Stack, Text } from '@mantine/core';
 import { useNavigate } from '@tanstack/react-router';
-import { CalendarCheck, CalendarPlus, ListPlus, Tv } from 'lucide-react';
+import { ListPlus, Tv } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,6 +10,7 @@ import { conditionsFromProgram } from '../conditions/form';
 import { ProgramTitle, zonedFormat } from '../futon';
 import { ServiceLabel } from '../guide/ServiceLabel';
 import type { NextEpisodesReserveMutation } from './__generated__/NextEpisodesReserveMutation.graphql';
+import { ReserveButton, ReservedBadge } from '../reservations/ReserveButton';
 
 const dateTimeFormat = zonedFormat({
   month: 'numeric',
@@ -100,8 +101,8 @@ export function useReserveNextEpisode() {
 
 export type NextEpisodeReserve = ReturnType<typeof useReserveNextEpisode>;
 
-// NextEpisodeItem は、続きの放送の 1 行。番組名、日時、局と、「予約」のボタン (予約したら「予約済み」) を出す。
-// actions は、「予約」の後ろに並べる操作。視聴者ロールのユーザーには、予約できないので、ボタンを出さない (設計書 9.7)。
+// NextEpisodeItem は、続きの放送の 1 行。番組名、日時、局と、「録画予約」のボタン (予約したら「録画予約済み」) を出す。
+// actions は、「録画予約」の後ろに並べる操作。視聴者ロールのユーザーには、予約できないので、ボタンを出さない (設計書 9.7)。
 export function NextEpisodeItem({
   episode,
   reservation,
@@ -113,7 +114,6 @@ export function NextEpisodeItem({
   canEdit: boolean;
   actions?: ReactNode;
 }) {
-  const { t } = useTranslation();
   const reserved = reservation.reserved.some((other) => other.id === episode.id);
 
   return (
@@ -133,27 +133,15 @@ export function NextEpisodeItem({
       </Stack>
       <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
         {reserved ? (
-          <Badge
-            color="teal"
-            variant="light"
-            tt="none"
-            leftSection={<CalendarCheck size={12} aria-hidden />}
-          >
-            {t('recordings.nextEpisodes.reserved')}
-          </Badge>
+          <ReservedBadge />
         ) : (
           canEdit && (
-            <Button
-              size="xs"
-              variant="light"
-              leftSection={<CalendarPlus size={14} aria-hidden />}
+            <ReserveButton
+              name={episode.name}
               loading={reservation.busy === episode.id}
               disabled={reservation.busy !== null && reservation.busy !== episode.id}
               onClick={() => reservation.reserve(episode)}
-              aria-label={t('recordings.nextEpisodes.reserveProgram', { name: episode.name })}
-            >
-              {t('recordings.nextEpisodes.reserve')}
-            </Button>
+            />
           )
         )}
         {canEdit && actions}
@@ -176,8 +164,8 @@ export function NextEpisodesFailure({ reservation }: { reservation: NextEpisodeR
   );
 }
 
-// NextEpisodes は、録画の詳細に出す、録画のシリーズの続きの放送 (設計書 4.4、#1564)。放送ごとの「予約」と、
-// シリーズの「このシリーズのルールを作る」を置く。続きの放送がなければ何も出さない。視聴者ロールのユーザーには、予約もルールも作れないので、
+// NextEpisodes は、録画の詳細に出す、録画のシリーズの続きの放送 (設計書 4.4、#1564)。放送ごとの「録画予約」と、
+// シリーズの「このシリーズのルールを作成」を置く。続きの放送がなければ何も出さない。視聴者ロールのユーザーには、予約もルールも作れないので、
 // ボタンを出さない (設計書 9.7)。
 export function NextEpisodes({
   episodes,

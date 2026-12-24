@@ -1,4 +1,5 @@
 import { Alert, Anchor, Button, Card, Group, Stack, Switch, Text, Title } from '@mantine/core';
+import { Clapperboard } from 'lucide-react';
 import { Link } from '@tanstack/react-router';
 import { startTransition, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,7 +8,7 @@ import { graphql, useRelayEnvironment } from 'react-relay';
 import { animeRecordCallbackError } from '../animeRecords/destinations';
 import { useRecordOnDevice } from '../animeRecords/recordOnDevice';
 import { useDataChanges } from '../changes/DataChanges';
-import { zonedFormat } from '../futon';
+import { zonedFormat, CardTitle } from '../futon';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { mutate } from '../settings/mutate';
 import { AutoSaveNumberInput } from '../settings/AutoSaveFields';
@@ -87,9 +88,7 @@ export function DramaRecords({
     return (
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('dramaRecords.title')}
-          </Title>
+          <CardTitle icon={Clapperboard}>{t('dramaRecords.title')}</CardTitle>
           <Text size="sm" c="dimmed">
             {t('dramaRecords.disabled')}
           </Text>

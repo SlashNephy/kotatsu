@@ -8,16 +8,15 @@ import {
   Stack,
   Text,
   TextInput,
-  Title,
 } from '@mantine/core';
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, KeyRound } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, type useRelayEnvironment } from 'react-relay';
 
 import type { ApiTokensCreateMutation } from './__generated__/ApiTokensCreateMutation.graphql';
 import type { ApiTokensDeleteMutation } from './__generated__/ApiTokensDeleteMutation.graphql';
-import { zonedFormat } from '../futon';
+import { zonedFormat, CardTitle } from '../futon';
 import { mutate } from './mutate';
 import type { useReauthGate } from './useReauthGate';
 
@@ -80,9 +79,7 @@ export function ApiTokens({ tokens, enabled, onChanged, run, fail, environment }
   return (
     <Card withBorder>
       <Stack gap="xs">
-        <Title order={3} size="h5">
-          {t('settings.account.apiTokens')}
-        </Title>
+        <CardTitle icon={KeyRound}>{t('settings.account.apiTokens')}</CardTitle>
         <Text size="xs" c="dimmed">
           {t('settings.account.apiTokensDescription')}
         </Text>

@@ -30,6 +30,11 @@ import {
   SlidersHorizontal,
   Trash2,
   type LucideIcon,
+  Video,
+  Bell,
+  CopyX,
+  Star,
+  Users,
 } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { startTransition, Suspense, useRef, useState } from 'react';
@@ -48,6 +53,7 @@ import {
   toHalfWidth,
   useDocumentTitle,
   useEntryState,
+  LoadMore,
 } from '../futon';
 import { broadcastDay, dateOf } from '../guide/layout';
 import { RecordingStateBadge } from '../recordings/RecordingStateBadge';
@@ -298,10 +304,18 @@ function ReservationsPage() {
         }
       >
         <Tabs.List>
-          <Tabs.Tab value="recording">{t('reservations.tab')}</Tabs.Tab>
-          <Tabs.Tab value="time">{t('reservations.timeTab')}</Tabs.Tab>
-          <Tabs.Tab value="watch">{t('watch.tab')}</Tabs.Tab>
-          <Tabs.Tab value="skipped">{t('reservations.skipped.tab')}</Tabs.Tab>
+          <Tabs.Tab value="recording" leftSection={<Video size={16} aria-hidden />}>
+            {t('reservations.tab')}
+          </Tabs.Tab>
+          <Tabs.Tab value="time" leftSection={<Clock size={16} aria-hidden />}>
+            {t('reservations.timeTab')}
+          </Tabs.Tab>
+          <Tabs.Tab value="watch" leftSection={<Bell size={16} aria-hidden />}>
+            {t('watch.tab')}
+          </Tabs.Tab>
+          <Tabs.Tab value="skipped" leftSection={<CopyX size={16} aria-hidden />}>
+            {t('reservations.skipped.tab')}
+          </Tabs.Tab>
           {/* 見たいリストのタブは、管理者がアニメの結びつきを有効にしているときだけ出す (設計書 3.8)。 */}
           <ErrorBoundary fallback={() => null}>
             <Suspense fallback={null}>
@@ -357,9 +371,13 @@ function WishlistTab() {
 
   return (
     <>
-      <Tabs.Tab value="wishlist">{t('reservations.wishlist.tab')}</Tabs.Tab>
+      <Tabs.Tab value="wishlist" leftSection={<Star size={16} aria-hidden />}>
+        {t('reservations.wishlist.tab')}
+      </Tabs.Tab>
       {/* フォロー中の人が見ている作品も、見たいリストと一緒に取り込むので、同じときだけ出す (#1968)。 */}
-      <Tabs.Tab value="following">{t('reservations.following.tab')}</Tabs.Tab>
+      <Tabs.Tab value="following" leftSection={<Users size={16} aria-hidden />}>
+        {t('reservations.following.tab')}
+      </Tabs.Tab>
     </>
   );
 }
@@ -791,11 +809,7 @@ function Reservations({
           {t('reservations.moreError')}
         </Alert>
       )}
-      {hasMore && (
-        <Button variant="default" loading={loadingMore} onClick={() => void loadMore()}>
-          {t('reservations.more')}
-        </Button>
-      )}
+      <LoadMore hasMore={hasMore} loading={loadingMore} onLoad={() => void loadMore()} />
       {deleting !== null && (
         <DeleteDialog
           reservation={deleting}

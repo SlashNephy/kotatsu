@@ -1,6 +1,5 @@
 import {
   ActionIcon,
-  Alert,
   Anchor,
   Group,
   Indicator,
@@ -18,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { useUnreadNotificationCount } from '../changes/DataChanges';
 import { ErrorBoundary } from '../futon';
 import { NotificationList } from './NotificationList';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 
 // popoverSize は、ポップオーバーに出す通知の数。ほかの通知は、通知のページで見る。
 const popoverSize = 10;
@@ -82,7 +82,9 @@ export function NotificationBell() {
         {/* 開いている間だけ読み込み、開くたびに既読にする。 */}
         {opened && (
           <ScrollArea.Autosize mah="min(60vh, 480px)" type="auto">
-            <ErrorBoundary fallback={() => <Alert color="amber">{t('viewer.error')}</Alert>}>
+            <ErrorBoundary
+              fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}
+            >
               <Suspense fallback={<Loader size="sm" />}>
                 <NotificationList first={popoverSize} onNavigate={close} />
               </Suspense>

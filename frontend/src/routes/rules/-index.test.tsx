@@ -67,7 +67,7 @@ describe('ルールの一覧', () => {
     await renderRoute(Route, '/rules/', '/rules?q=final', environment);
 
     await waitFor(() => expect(shownRules()).toEqual(['終わったアニメ']));
-    expect(screen.getByRole('textbox', { name: '名前、メモ、キーワードで探す' })).toHaveProperty(
+    expect(screen.getByRole('textbox', { name: '名前、メモ、キーワードで検索' })).toHaveProperty(
       'value',
       'final',
     );
@@ -79,13 +79,13 @@ describe('ルールの一覧', () => {
     const { router } = await renderRoute(Route, '/rules/', '/rules', environment);
     await waitFor(() => expect(shownRules()).toHaveLength(3));
 
-    fireEvent.change(screen.getByRole('textbox', { name: '名前、メモ、キーワードで探す' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: '名前、メモ、キーワードで検索' }), {
       target: { value: 'こたつ' },
     });
     await waitFor(() => expect(shownRules()).toEqual(['こたつ探偵']));
     expect(router.state.location.search).toEqual({ q: 'こたつ' });
 
-    fireEvent.change(screen.getByRole('textbox', { name: '名前、メモ、キーワードで探す' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: '名前、メモ、キーワードで検索' }), {
       target: { value: 'どれにもない語' },
     });
     expect(await screen.findByText('条件に合うルールはありません')).toBeDefined();
@@ -104,7 +104,7 @@ describe('ルールの一覧', () => {
     await act(() => router.navigate({ to: '/rules', search: {} }));
 
     await waitFor(() => expect(shownRules()).toHaveLength(3));
-    expect(screen.getByRole('textbox', { name: '名前、メモ、キーワードで探す' })).toHaveProperty(
+    expect(screen.getByRole('textbox', { name: '名前、メモ、キーワードで検索' })).toHaveProperty(
       'value',
       '',
     );
@@ -146,18 +146,18 @@ describe('ルールの一覧', () => {
     await waitFor(() => expect(shownRules()).toHaveLength(3));
 
     // 予約のあるルールを先に選んでから、予約のないルールに絞る。
-    fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+    fireEvent.click(screen.getByRole('button', { name: '選択' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'こたつ探偵' }));
     await choose('予約で絞り込む', 'これからの予約なし');
     await waitFor(() => expect(shownRules()).toEqual(['終わったアニメ']));
-    expect(screen.getByRole('button', { name: '選んだ0件を無効にする' })).toHaveProperty(
+    expect(screen.getByRole('button', { name: '選択した0件を無効にする' })).toHaveProperty(
       'disabled',
       true,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: '表示中の1件を選ぶ' }));
+    fireEvent.click(screen.getByRole('button', { name: '表示中の1件を選択' }));
     await act(async () =>
-      fireEvent.click(screen.getByRole('button', { name: '選んだ1件を無効にする' })),
+      fireEvent.click(screen.getByRole('button', { name: '選択した1件を無効にする' })),
     );
 
     await waitFor(async () =>

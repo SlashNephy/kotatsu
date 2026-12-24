@@ -10,7 +10,7 @@ afterEach(() => {
 
 // searchInput は、キャプチャを探す欄。
 function searchInput(): HTMLInputElement {
-  return screen.getByRole('textbox', { name: '番組名、放送局名、字幕で探す' });
+  return screen.getByRole('textbox', { name: '番組名、放送局名、字幕で検索' });
 }
 
 describe('CapturesPage', () => {

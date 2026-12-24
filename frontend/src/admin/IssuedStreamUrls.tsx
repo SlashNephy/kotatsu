@@ -1,4 +1,5 @@
 import { Badge, Button, Group, Stack, Text } from '@mantine/core';
+import { Link2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { zonedFormat } from '../futon';
@@ -34,7 +35,7 @@ export function IssuedStreamUrls({ urls, busy, onRevoke }: Props) {
   const { t } = useTranslation();
 
   return (
-    <Section title={t('admin.issuedStreamUrls.title')}>
+    <Section icon={Link2} title={t('admin.issuedStreamUrls.title')}>
       <Text size="xs" c="dimmed">
         {t('admin.issuedStreamUrls.description')}
       </Text>
@@ -54,7 +55,7 @@ export function IssuedStreamUrls({ urls, busy, onRevoke }: Props) {
             >
               <Stack gap={2} miw={0} flex={1}>
                 <Group gap="xs" wrap="nowrap" miw={0}>
-                  <Badge size="sm" variant="light" color={url.live ? 'red' : 'blue'} flex="none">
+                  <Badge size="sm" variant="light" color={url.live ? 'mikan' : 'gray'} flex="none">
                     {url.live
                       ? t('admin.issuedStreamUrls.live')
                       : t('admin.issuedStreamUrls.recording')}

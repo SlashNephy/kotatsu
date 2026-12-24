@@ -1,5 +1,6 @@
 {
   "range": "{{from}} – {{to}}",
+  "loadMore": "Load more",
   "app": {
     "newRelease": "A new version {{version}} is available",
     "name": "Kotatsu",
@@ -43,15 +44,18 @@
     "nowPlaying": "On air now",
     "duration": "({{minutes}} min)",
     "openGuide": "Open guide",
-    "nothingPlaying": "No information about programs on air. Check that the guide has been synced from the tuner server.",
+    "nothingPlaying": "No information on what is on air",
+    "nothingPlayingHint": "Check that the guide has been synced from the tuner server.",
     "continueWatching": "Continue watching",
     "removeContinueWatching": "Remove \"{{name}}\" from Continue watching",
     "recentRecordings": "Recent recordings",
     "allRecordings": "All recordings",
     "noRecordings": "No recordings yet",
+    "noRecordingsHint": "Reserved programs appear here once recording starts.",
     "upcoming": "Upcoming reservations",
     "allReservations": "All reservations",
-    "noReservations": "No reservations for the next week"
+    "noReservations": "No reservations for the next week",
+    "noReservationsHint": "Open a program in the guide to reserve a recording."
   },
   "notifications": {
     "title": "Notifications",
@@ -67,7 +71,6 @@
     "empty": "No notifications yet",
     "shownAll": "Showing {{count}} notifications",
     "shownMore": "Showing the latest {{count}} notifications. Older ones follow",
-    "more": "Load more",
     "moreError": "Couldn't load more. Use \"Load more\" to try again",
     "emptyHint": "Notifications appear here when a recording starts or ends, reservations conflict, and so on.",
     "open": "Open",
@@ -347,7 +350,7 @@
     "notificationsSummary": "Choose what to receive as in-app notifications and Web Push",
     "appIcon": {
       "title": "Icon",
-      "help": "Choose the cat shown in the header logo. It changes right away.",
+      "help": "Choose the cat shown in the header logo.",
       "installedNote": "The browser tab icon (favicon) and the icon of the app added to the home screen or app list (installed) do not change.",
       "choices": {
         "default": "Calico and mandarin (default)",
@@ -375,7 +378,7 @@
       },
       "appearance": {
         "title": "Appearance",
-        "summary": "Change how the app looks"
+        "summary": "Change the header logo and seasonal effects"
       },
       "security": {
         "title": "Security",
@@ -455,7 +458,7 @@
       "benchmark": {
         "title": "Test this device",
         "help": "Plays a synthetic video briefly in each display mode and measures whether frames are shown in time. It takes about two minutes. Any mini player is closed first; keep this page open while it runs. The results are only shown on this page and are not sent anywhere.",
-        "start": "Test",
+        "start": "Start test",
         "cancel": "Cancel",
         "progress": "Display modes tested",
         "running": "Testing {{scenario}} ({{done}}/{{total}})",
@@ -540,7 +543,7 @@
       "calendarFeedIssued": "This is the subscription URL. It is not shown again after you leave this page. Add it as a subscription by URL in your calendar app.",
       "noCalendarFeed": "No subscription URL has been issued",
       "createCalendarFeed": "Issue a subscription URL",
-      "recreateFeed": "Reissue",
+      "recreateFeed": "Reissue URL",
       "revokeFeed": "Revoke",
       "iptvFeed": "IPTV feed",
       "iptvFeedDescription": "Serves the live channel list (M3U) and the program guide (XMLTV) to IPTV clients such as Kodi, Jellyfin, and Plex. Streams are unconverted TS. Anyone who knows the URL can watch live TV and read the guide as you, so do not share it. This URL is separate from the reservation calendar. Reissuing makes the previous URL stop working.",
@@ -587,11 +590,10 @@
     },
     "password": {
       "title": "Change password",
-      "description": "Enter a new password. If you have not set a password yet, set it here.",
+      "description": "If you have not set a password yet, set one here.",
       "new": "New password",
       "submit": "Change",
       "done": "Password changed",
-      "signedOut": "Not logged in. Log in and try again.",
       "cancel": "Cancel"
     },
     "adminSection": "Administration",
@@ -927,7 +929,6 @@
     "empty": "No programs match the conditions",
     "emptyHint": "Try changing the search conditions to narrow down again. You can also search programs that have already aired.",
     "archived": "Aired",
-    "more": "Load more",
     "site": {
       "title": "Search",
       "programs": "Programs",
@@ -946,7 +947,6 @@
       "all": "See all",
       "showAll": "See all results for “{{query}}”",
       "noQuery": "Enter words to search programs, recordings, libraries, reservations, and rules at once",
-      "reserved": "Reserved",
       "watchReserved": "Watch reserved"
     }
   },
@@ -1004,13 +1004,11 @@
         "WATCHING": "Watching"
       },
       "reserved": "{{count}} broadcasts are already reserved",
-      "covered": "Reserved",
       "createRule": "Create rule",
       "ruleCreated": "Created the rule \"{{name}}\". It reserves the upcoming broadcasts by the title and channel of the first broadcast.",
       "openRule": "Open the rule",
       "preferred": "Channel to record",
       "preferredHelp": "The channel that airs it first. The rule records the broadcasts on this channel",
-      "reserve": "Reserve",
       "error": {
         "rule": "Could not create the rule. Please try again later",
         "reserve": "Could not reserve. Please try again later",
@@ -1040,7 +1038,6 @@
       "reasonOtherBroadcastUnknown": "Matched {{rules}}. The same episode will be recorded from another broadcast",
       "reasonEarlierEpisode": "Matched {{rules}}. An earlier episode, because episodes up to #{{episode}} are recorded or reserved",
       "unknownService": "a removed channel",
-      "reserve": "Reserve",
       "reserveError": "Could not reserve. Please try again later"
     },
     "tab": "Reservations",
@@ -1159,7 +1156,6 @@
     "deleteDescription": "This reservation will be deleted. It will not be recorded.",
     "deleteError": "The operation failed. Please try again later",
     "cancel": "Cancel",
-    "more": "Load more",
     "moreError": "Could not load more. Please try again later",
     "toggleError": "Could not switch. Please try again later",
     "enableSelected_one": "Enable {{count}} selected reservation",
@@ -1210,7 +1206,10 @@
       "save": "Save",
       "discard": "Discard changes",
       "viewerHint": "Viewers cannot change reservations"
-    }
+    },
+    "reserve": "Reserve",
+    "reserveProgram": "Reserve {{name}}",
+    "reserved": "Reserved"
   },
   "rules": {
     "title": "Rules",
@@ -1551,7 +1550,6 @@
     "emptyHintViewer": "Programs are recorded by reservations and rules that admins and members create. To get notified about programs, use watch reminders and watch rules.",
     "noMatch": "No programs match the conditions",
     "noMatchHint": "Try changing the search conditions and filtering again.",
-    "more": "Load more",
     "damagedWith": "Has problems (drops {{drops}} / errors {{errors}} / scrambled {{scrambled}})",
     "watched": "Watched",
     "unwatchTitle": "Delete the watched record",
@@ -1641,9 +1639,6 @@
       "title": "Next episodes",
       "createRule": "Create a rule for this series",
       "createSeriesRule": "Create a rule for the series of {{name}}",
-      "reserve": "Reserve",
-      "reserveProgram": "Reserve {{name}}",
-      "reserved": "Reserved",
       "reserveError": "Could not reserve the program"
     },
     "recordedByRule": "Recorded by rule \"{{name}}\"",
@@ -2139,11 +2134,10 @@
       "add": "Channel to add",
       "addPlaceholder": "Choose a channel",
       "addButton": "Add",
-      "remove": "Remove this tile",
+      "remove": "Close this video",
       "active": "Playing sound",
       "empty": "No channels are shown",
-      "emptyHint": "Choose a channel above and add it. There is no limit on how many you show.",
-      "help": "Sound and keyboard controls follow the tile you tap. Captions, live comments, and data broadcasting appear on every tile."
+      "emptyHint": "Choose a channel above and add it. There is no limit on how many you show."
     }
   },
   "timeshift": {
@@ -2167,7 +2161,7 @@
     "missing": {
       "title": "Recordings with missing files",
       "description": "If you delete a recording's files without going through Kotatsu, the recording stays in the list. This scans the pools mounted on this instance, finds recordings whose files are missing, and removes them from the DB. Files are not touched.",
-      "search": "Search",
+      "search": "Search recordings",
       "searchError": "Could not search. Please try again later.",
       "none": "No recordings with missing files",
       "name": "Program",
@@ -2192,11 +2186,11 @@
     "libraryArtifacts": {
       "title": "Library generated files",
       "description": "Indexes, images, CM sections, and auto-generated captions for library files are stored under libraries/ in the data directory. When the original files are deleted, moved, or rewritten, the old generated files are left unused. This clears everything under libraries/. Indexes and images are regenerated when a file is opened again. Watch positions are kept.",
-      "clear": "Clear",
+      "clear": "Delete generated files",
       "measureError": "Could not measure the generated files. Please try again later.",
       "noDataDir": "The data directory is not configured, so there is nothing to clear.",
       "nothing": "There are no generated files to clear.",
-      "confirmTitle": "Clear library generated files",
+      "confirmTitle": "Delete library generated files",
       "confirm": "This deletes {{count}} files ({{size}}) under libraries/ in the data directory. This cannot be undone. This is recorded in the audit log.",
       "confirm_one": "This deletes {{count}} file ({{size}}) under libraries/ in the data directory. This cannot be undone. This is recorded in the audit log.",
       "confirm_other": "This deletes {{count}} files ({{size}}) under libraries/ in the data directory. This cannot be undone. This is recorded in the audit log.",
@@ -2212,7 +2206,7 @@
     "orphan": {
       "title": "Files not in the DB",
       "description": "When deleting a recording fails or an import is redone, files with no record in the DB, or generated-file directories whose recording no longer exists, can be left behind. This scans the pools and data directory mounted on this instance to find them, and deletes the ones you select. Files being recorded, files being joined, and files written or renamed within the last hour are not listed.",
-      "search": "Search",
+      "search": "Search files",
       "searchError": "Could not search. Please try again later.",
       "none": "No files missing from the DB",
       "selectAll": "Select all",
@@ -2402,6 +2396,7 @@
       "passwordHelp": "Leave blank to create a user without a password. They sign in with OIDC or a passkey.",
       "created": "Created {{username}}",
       "edit": "Edit",
+      "menu": "Actions for {{name}}",
       "cancel": "Cancel",
       "disable": "Disable",
       "enable": "Re-enable",
@@ -2460,16 +2455,14 @@
       "details": "Details",
       "userAgent": "User-Agent: {{userAgent}}",
       "clientInfoAbsent": "No IP address or User-Agent on record. They are removed after their retention period.",
-      "more": "Load more",
       "moreError": "Could not load more. Please try again later."
     },
     "jobs": {
       "title": "Jobs",
       "summary": "Check whether nekonote post-processing jobs are waiting, running or failing",
-      "description": "Post-processing jobs that nekonote runs with River. Reloaded every 5 seconds. Completed jobs are shown until River deletes them (24 hours by default). Click a row or its ID to see errors and actions.",
+      "description": "Post-processing jobs that nekonote runs on River. Completed jobs are listed until River removes them (24 hours by default).",
       "empty": "No jobs in this state",
       "shown": "Showing {{shown}} of {{total}} jobs in this state",
-      "more": "Load more",
       "latest": "Back to latest",
       "paused": "Automatic refresh every 5 seconds is paused while older jobs are loaded. Use \"Back to latest\" to return to the first page and resume",
       "moreError": "Couldn't load more. Use \"Load more\" to try again",
@@ -2480,7 +2473,6 @@
       "attempts": "Attempts",
       "time": "Time",
       "times": "Created {{created}} · Scheduled {{scheduled}}",
-      "noErrors": "No errors",
       "errorAt": "Attempt {{attempt}} ({{at}})",
       "retry": "Retry now",
       "cancel": "Cancel",
@@ -2578,9 +2570,9 @@
       "recommended": "Recommended",
       "download": "Download",
       "replace": "Download and replace",
-      "cancel": "Cancel",
+      "cancel": "Cancel download",
       "delete": "Delete",
-      "keep": "Keep",
+      "keep": "Cancel",
       "deleteTitle": "Delete the model",
       "deleteConfirm": {
         "WHISPER": "Deletes the transcription model. Captions cannot be generated until a model is placed again.",
@@ -2603,7 +2595,6 @@
       "search": "Search logs",
       "empty": "No lines to show",
       "showing": "Showing {{shown}} of {{count}} lines",
-      "more": "Show more",
       "levelWarn": "Warning",
       "levelError": "Error",
       "inferred": "The level was guessed from the words in the line",
@@ -2721,7 +2712,7 @@
       "animeTokenConfigured": "Configured",
       "animeTokenNotConfigured": "Not configured",
       "animeTokenKept": "Configured (enter only to change)",
-      "animeTokenDelete": "Delete",
+      "animeTokenDelete": "Delete token",
       "networkActivity": "Network activity record",
       "networkActivityRetentionDays": "Retention period (days)",
       "networkActivityRetentionHelp": "Number of days to keep the record. Older records are deleted daily.",
@@ -2767,7 +2758,7 @@
       "dramaTokenConfiguredHint": "Configured (…{{hint}})",
       "dramaTokenNotConfigured": "Not configured",
       "dramaTokenKept": "Configured (enter only to change)",
-      "dramaTokenDelete": "Delete",
+      "dramaTokenDelete": "Delete token",
       "dramaTokenMissing": "No TMDB token has been entered, so nothing is looked up even when enabled. Enter it below.",
       "dramaOverrides": "Series overrides",
       "dramaOverridesHelp": "Choose the TMDB series for each title read from program names. Use this when the search picks a wrong series or finds none.",
@@ -3007,7 +2998,7 @@
       "recordingPlaceholder": "Search recordings by program name",
       "searchError": "Could not search recordings",
       "noRecordings": "No matching recordings",
-      "search": "Search"
+      "search": "Search recordings"
     }
   },
   "captures": {
@@ -3019,14 +3010,14 @@
     "noMatch": "No matching captures",
     "loadError": "Couldn't load the captures",
     "unavailable": "This server can't keep captures because no data directory is configured",
-    "more": "Load more",
     "actionError": "Couldn't load the image",
     "deleteError": "Couldn't delete the capture",
     "save": "Save",
     "copy": "Copy",
     "delete": "Delete",
     "openRecording": "Open recording",
-    "playFrom": "Play from captured scene"
+    "playFrom": "Play from captured scene",
+    "noMatchHint": "Try a different search term."
   },
   "oauth": {
     "title": "App authorization",
@@ -3058,7 +3049,7 @@
     "progress": "Progress of saving to this device",
     "keepGoing": "The browser keeps saving even if you close this tab.",
     "resumeLater": "If you close this tab, saving resumes the next time you open Kotatsu.",
-    "cancel": "Cancel",
+    "cancel": "Cancel saving",
     "errorQuota": "Not enough space on this device to save the recording.",
     "errorBusy": "Another tab is already saving this recording.",
     "errorInterrupted": "Saving stopped. It resumes from where it left off the next time you open Kotatsu.",
@@ -3125,7 +3116,6 @@
     "inMinutes": "In {{count}} min",
     "inHours": "In {{count}} h",
     "inDays": "In {{count}} d",
-    "reserved": "Reserved",
     "reservationDisabled": "Reservation disabled",
     "unwatched": "Recordings you have not watched",
     "recorded": "Recordings",
@@ -3274,6 +3264,7 @@
     "adminHelp": "When an admin enables this, records appear here. Disabling it deletes the existing records.",
     "disabled": "Recording is off. Once an admin enables it, connections from that moment on are recorded.",
     "empty": "Nothing recorded yet",
+    "emptyHint": "The first records appear about a minute after recording is enabled.",
     "totalsTitle": "Total for the last {{days}} days",
     "totalCount": "Connections",
     "totalSent": "Sent",

@@ -10,6 +10,7 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
+import { Save, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
@@ -258,6 +259,7 @@ export function GuideViewEditor({ view, services, onClose, onSaved }: Props) {
                 type="button"
                 color="red"
                 variant="subtle"
+                leftSection={<Trash2 size={16} aria-hidden />}
                 onClick={() => setConfirmingDelete(true)}
               >
                 {t('guide.view.delete')}
@@ -265,7 +267,13 @@ export function GuideViewEditor({ view, services, onClose, onSaved }: Props) {
             ) : (
               <span />
             )}
-            <Button type="submit" loading={creating || updating} disabled={name.trim() === ''}>
+            <Button
+              type="submit"
+              loading={creating || updating}
+              disabled={name.trim() === ''}
+              // 隣に「削除」が並ぶ、編集のときだけアイコンを付ける。
+              leftSection={view.id === undefined ? undefined : <Save size={16} aria-hidden />}
+            >
               {t('guide.view.save')}
             </Button>
           </Group>

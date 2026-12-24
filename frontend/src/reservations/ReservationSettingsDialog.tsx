@@ -32,6 +32,7 @@ import { PoolSelect } from './PoolSelect';
 import type { ReservationSettingsDialogCreateMutation } from './__generated__/ReservationSettingsDialogCreateMutation.graphql';
 import type { ReservationSettingsDialogMutation } from './__generated__/ReservationSettingsDialogMutation.graphql';
 import type { ReservationSettingsDialogQuery } from './__generated__/ReservationSettingsDialogQuery.graphql';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 
 // joinDefault は、分かれたファイルをつなぐかどうかを上書きしない選択肢の値。
 const joinDefault = 'default';
@@ -61,7 +62,13 @@ export function ReservationSettingsDialog({ id, onClose, onReserved }: Props) {
       )}
     >
       <ErrorBoundary
-        fallback={() => <Alert color="amber">{t('reservations.settings.loadError')}</Alert>}
+        fallback={(error, retry) => (
+          <LoadErrorAlert
+            error={error}
+            retry={retry}
+            message={t('reservations.settings.loadError')}
+          />
+        )}
       >
         <Suspense fallback={<Text c="dimmed">{t('viewer.loading')}</Text>}>
           <Form id={id} onClose={onClose} onReserved={onReserved} />

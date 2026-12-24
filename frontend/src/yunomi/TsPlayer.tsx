@@ -115,7 +115,7 @@ type Props = {
   // coverRef は、映像の上に重ねる蓋 (#1512) を出し入れする口を受け取る。
   coverRef?: RefObject<PlayerCover | null>;
   // settings は、端末ごとの設定 (フィールドごとの表示、フレームの補間、補間したフレームを出す回数の上限、映像の拡大) の代わりに使う値 (#1771)。
-  // 「この端末で試す」が、利用者の設定を書き換えずに、経路ごとに表示を切り替えるために使う。省いた値は、設定から読む。
+  // 「この端末の性能を計測」が、利用者の設定を書き換えずに、経路ごとに表示を切り替えるために使う。省いた値は、設定から読む。
   settings?: PlayerSettingsOverride;
   // onDeinterlaceStats は、yadif が統計を通知するたびに、その統計と、フィールドごとの表示をやめたかを受け取る (#1771)。
   onDeinterlaceStats?: (stats: DeinterlaceStats, fieldRateDropped: boolean) => void;

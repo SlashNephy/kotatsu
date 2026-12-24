@@ -96,7 +96,7 @@ describe('DramaEpisode', () => {
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     // 帰属の表示は、このアプリについての画面 (/about) にだけ出す。
     expect(screen.queryByText(TMDB_NOTICE)).toBeNull();
-    expect(screen.queryByRole('button', { name: '作品を直す' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '作品を変更' })).toBeNull();
   });
 
   test('エピソードを決められなければ、作品のページだけを出す', () => {
@@ -149,7 +149,7 @@ describe('DramaEpisode', () => {
   test('管理者には、作品を直す操作を出し、管理者が指定した作品には印を付ける', () => {
     renderEpisode(episode({ seriesSource: 'OVERRIDE' }), true);
 
-    expect(screen.getByRole('button', { name: '作品を直す' })).toBeDefined();
+    expect(screen.getByRole('button', { name: '作品を変更' })).toBeDefined();
     expect(screen.getByText('管理者が指定')).toBeDefined();
   });
 
@@ -197,7 +197,7 @@ describe('DramaEpisode の視聴管理 (#1652)', () => {
   test('状態を引かなければ、視聴管理の操作を出さない', () => {
     renderEpisode(episode(), false);
 
-    expect(screen.queryByRole('button', { name: '視聴管理に足す' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '視聴管理に追加' })).toBeNull();
   });
 
   test('作品を見ている作品に足し、エピソードを見たことにして、取り消せる', async () => {
@@ -208,7 +208,7 @@ describe('DramaEpisode の視聴管理 (#1652)', () => {
       requests,
     );
 
-    await user.click(screen.getByRole('button', { name: '視聴管理に足す' }));
+    await user.click(screen.getByRole('button', { name: '視聴管理に追加' }));
     await user.click(await screen.findByRole('menuitem', { name: '見ている' }));
     expect(await screen.findByRole('button', { name: '見ている' })).toBeDefined();
 

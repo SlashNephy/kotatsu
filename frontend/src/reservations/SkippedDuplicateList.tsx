@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Card, Group, Stack, Text } from '@mantine/core';
+import { Alert, Anchor, Card, Group, Stack, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { CopyCheck } from 'lucide-react';
 import { useState } from 'react';
@@ -12,6 +12,7 @@ import { broadcastDay, dateOf } from '../guide/layout';
 import { ServiceLabel } from '../guide/ServiceLabel';
 import type { SkippedDuplicateListQuery } from './__generated__/SkippedDuplicateListQuery.graphql';
 import type { SkippedDuplicateListReserveMutation } from './__generated__/SkippedDuplicateListReserveMutation.graphql';
+import { ReserveButton } from './ReserveButton';
 
 const dateTimeFormat = zonedFormat({
   month: 'numeric',
@@ -256,16 +257,12 @@ export function SkippedDuplicateList() {
                       ))}
                     </Group>
                   </Stack>
-                  <Button
-                    size="xs"
-                    variant="default"
-                    flex="none"
+                  <ReserveButton
+                    name={program.name}
                     loading={reserving && reservingId === program.id}
                     disabled={reserving && reservingId !== program.id}
                     onClick={() => onReserve(program.id)}
-                  >
-                    {t('reservations.skipped.reserve')}
-                  </Button>
+                  />
                 </Group>
               </Card>
             );

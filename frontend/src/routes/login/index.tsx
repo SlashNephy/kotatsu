@@ -130,7 +130,7 @@ function Login() {
               {error}
             </Alert>
           )}
-          <Button type="submit" loading={submitting} leftSection={<LogIn size={16} aria-hidden />}>
+          <Button type="submit" loading={submitting}>
             {t('auth.login.submit')}
           </Button>
         </Stack>

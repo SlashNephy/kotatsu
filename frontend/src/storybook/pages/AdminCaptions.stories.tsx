@@ -75,7 +75,7 @@ export const Adding: Story = {
     if (added !== undefined) {
       await userEvent.type(added, '㊙');
     }
-    await userEvent.click(await canvas.findByRole('button', { name: '足す' }));
+    await userEvent.click(await canvas.findByRole('button', { name: '追加' }));
   },
 };
 
@@ -85,7 +85,7 @@ export const SaveFailed: Story = {
     overrides: (root: DemoRoot) => ({ ...withRows(rows)(root), updateSystemSettings: failing() }),
   },
   play: async ({ canvas }) => {
-    const [remove] = await canvas.findAllByRole('button', { name: '消す' });
+    const [remove] = await canvas.findAllByRole('button', { name: '削除' });
     if (remove !== undefined) {
       await userEvent.click(remove);
     }

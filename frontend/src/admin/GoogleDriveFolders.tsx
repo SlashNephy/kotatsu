@@ -9,7 +9,7 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
-import { Folder } from 'lucide-react';
+import { Folder, Pencil, FolderMinus, FolderPlus } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
@@ -91,7 +91,13 @@ export function GoogleDriveFolders({
         />
       ) : (
         <Group>
-          <Button size="xs" variant="default" disabled={busy} onClick={() => setChoosing(true)}>
+          <Button
+            size="xs"
+            variant="default"
+            leftSection={<FolderPlus size={14} aria-hidden />}
+            disabled={busy}
+            onClick={() => setChoosing(true)}
+          >
             {t('admin.googleDrive.folders.add')}
           </Button>
         </Group>
@@ -169,6 +175,7 @@ function FolderRow({
       {!editing && (
         <Group gap="xs" wrap="nowrap">
           <Button
+            leftSection={<Pencil size={12} aria-hidden />}
             size="compact-xs"
             variant="default"
             disabled={busy}
@@ -177,6 +184,7 @@ function FolderRow({
             {t('admin.googleDrive.folders.rename')}
           </Button>
           <Button
+            leftSection={<FolderMinus size={12} aria-hidden />}
             size="compact-xs"
             variant="default"
             color="red"

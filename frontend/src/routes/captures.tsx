@@ -1,7 +1,6 @@
 import {
   Alert,
   Anchor,
-  Box,
   Button,
   Card,
   Group,
@@ -13,7 +12,7 @@ import {
   Title,
 } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { Camera, Search } from 'lucide-react';
+import { Camera, Search, SearchX, Trash2 } from 'lucide-react';
 import { Suspense, useDeferredValue, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useMutation, useRelayEnvironment } from 'react-relay';
@@ -29,9 +28,9 @@ import {
   useEntryState,
   useUrlText,
   zonedFormat,
+  LoadMore,
 } from '../futon';
 import { playFromStart } from '../captures/playFrom';
-import { isUnauthenticated } from '../relay/environment';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { useCaptureFileNameTemplate } from '../yunomi/captureFileNameTemplate';
 import { captureFileName, copyBlob, saveBlob } from '../yunomi/capture';
@@ -40,6 +39,7 @@ import type {
   capturesListQuery$data,
 } from './__generated__/capturesListQuery.graphql';
 import type { capturesDeleteMutation } from './__generated__/capturesDeleteMutation.graphql';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 
 type CapturesSearch = {
   // q は、番組名、サービス名、撮ったときの字幕の文から探す語。戻ったときや開き直したときに保つよう、URL に持つ (#2146)。
@@ -128,17 +128,9 @@ function CapturesPage() {
         maw={400}
       />
       <ErrorBoundary
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">{t('captures.loadError')}</Alert>
-          )
-        }
+        fallback={(error, retry) => (
+          <LoadErrorAlert error={error} retry={retry} message={t('captures.loadError')} />
+        )}
       >
         <Suspense fallback={<PageLoader />}>
           <CaptureList keyword={deferred} />
@@ -215,7 +207,11 @@ function CaptureList({ keyword }: { keyword: string }) {
         (keyword === '' ? (
           <EmptyState icon={Camera} title={t('captures.empty')} hint={t('captures.emptyHint')} />
         ) : (
-          <Text c="dimmed">{t('captures.noMatch')}</Text>
+          <EmptyState
+            icon={SearchX}
+            title={t('captures.noMatch')}
+            hint={t('captures.noMatchHint')}
+          />
         ))}
       <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
         {captures.map((capture) => (
@@ -234,13 +230,7 @@ function CaptureList({ keyword }: { keyword: string }) {
           {t('captures.loadError')}
         </Alert>
       )}
-      {next !== null && (
-        <Box>
-          <Button variant="default" loading={loading} onClick={() => void loadMore()}>
-            {t('captures.more')}
-          </Button>
-        </Box>
-      )}
+      <LoadMore hasMore={next !== null} loading={loading} onLoad={() => void loadMore()} />
     </Stack>
   );
 }
@@ -342,7 +332,14 @@ function CaptureCard({ capture, onDeleted }: { capture: Capture; onDeleted: () =
               {t('captures.playFrom')}
             </Anchor>
           )}
-          <Button size="compact-sm" variant="subtle" color="red" loading={deleting} onClick={del}>
+          <Button
+            leftSection={<Trash2 size={12} aria-hidden />}
+            size="compact-sm"
+            variant="subtle"
+            color="red"
+            loading={deleting}
+            onClick={del}
+          >
             {t('captures.delete')}
           </Button>
         </Group>

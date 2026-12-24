@@ -24,6 +24,8 @@ import {
   Plus,
   Search,
   Trash2,
+  Video,
+  Bell,
 } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense, useState } from 'react';
@@ -91,8 +93,12 @@ function RulesPage() {
         onChange={(value) => void navigate({ search: value === 'watch' ? { watch: true } : {} })}
       >
         <Tabs.List>
-          <Tabs.Tab value="recording">{t('watchRules.recordingTab')}</Tabs.Tab>
-          <Tabs.Tab value="watch">{t('watchRules.tab')}</Tabs.Tab>
+          <Tabs.Tab value="recording" leftSection={<Video size={16} aria-hidden />}>
+            {t('watchRules.recordingTab')}
+          </Tabs.Tab>
+          <Tabs.Tab value="watch" leftSection={<Bell size={16} aria-hidden />}>
+            {t('watchRules.tab')}
+          </Tabs.Tab>
         </Tabs.List>
       </Tabs>
       <ErrorBoundary

@@ -153,7 +153,7 @@ const signedOut = (operation: { name: string }) => {
 };
 
 const click =
-  (name: string): Story['play'] =>
+  (name: string | RegExp): Story['play'] =>
   async ({ canvas }) => {
     const [first] = await canvas.findAllByRole('button', { name });
     if (first !== undefined) {
@@ -198,7 +198,7 @@ export const AsViewer: Story = {
 // 予約できなかったとき。
 export const ReserveFailed: Story = {
   args: { overrides: { dramaLibrary: library, createProgramReservation: failing() } },
-  play: click('予約する'),
+  play: click(/を録画予約$/),
 };
 
 // 見たことにできなかったとき。

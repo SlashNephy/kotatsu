@@ -319,7 +319,7 @@ export const EndedWithRecording: Story = {
 export const SearchSameName: Story = {
   args: { url: programPath(ended) },
   play: async () => {
-    await userEvent.click(await body.findByRole('button', { name: '同じ番組名で探す' }));
+    await userEvent.click(await body.findByRole('button', { name: '同じ番組名で検索' }));
   },
 };
 
@@ -382,7 +382,7 @@ export const Drama: Story = {
 export const SearchElsewhere: Story = {
   args: { url: programPath((program, now) => upcoming(program, now) && program.genre === 3) },
   play: async () => {
-    await userEvent.click(await body.findByRole('button', { name: 'ほかのサイトで探す' }));
+    await userEvent.click(await body.findByRole('button', { name: 'ほかのサイトで検索' }));
   },
 };
 

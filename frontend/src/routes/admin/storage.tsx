@@ -1,4 +1,5 @@
 import { Alert, Box, Button, Group, Progress, Stack, Text } from '@mantine/core';
+import { Camera, HardDrive } from 'lucide-react';
 import { createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -69,7 +70,7 @@ function StorageSettings() {
     {},
     { fetchKey: `${adminChanges}`, fetchPolicy: 'store-and-network' },
   );
-  // 「読み直す」は、画面を出したまま読み直し、読み直している途中と失敗を示す (#2555)。
+  // 「再読み込み」は、画面を出したまま読み直し、読み直している途中と失敗を示す (#2555)。
   const { refresh, state: refreshState } = useRefresh<storageQuery>(query, {}, data);
   const { save } = useAutoSave();
   const { pools } = data.systemStatus;
@@ -79,7 +80,7 @@ function StorageSettings() {
       {/* 空き容量は保存しなくても変わるので、読み直せるようにする。 */}
       <RefreshButton refresh={refresh} state={refreshState} />
 
-      <Section title={t('admin.system.pools')}>
+      <Section icon={HardDrive} title={t('admin.system.pools')}>
         {pools.length === 0 ? (
           <Text size="sm" c="dimmed">
             {t('admin.system.noPools')}
@@ -112,7 +113,7 @@ function StorageSettings() {
         )}
       </Section>
 
-      <Section title={t('admin.storage.captures')}>
+      <Section icon={Camera} title={t('admin.storage.captures')}>
         <AutoSaveNumberInput
           size="xs"
           w={320}

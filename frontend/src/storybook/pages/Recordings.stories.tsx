@@ -110,7 +110,7 @@ export const AsViewer: Story = { args: { overrides: asViewer('VIEWER') } };
 // まとめて消す録画を選んでいるとき。
 export const Selecting: Story = {
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: '選ぶ' }));
+    await userEvent.click(await canvas.findByRole('button', { name: '選択' }));
     // 録画中の録画は消せないので、選べる録画のうち最初のものを選ぶ。
     const selectable = (await canvas.findAllByRole('checkbox')).find(
       (checkbox) => checkbox.getAttribute('aria-disabled') !== 'true',
@@ -124,7 +124,7 @@ export const Selecting: Story = {
 // まとめて消した後の通知。
 export const Deleted: Story = {
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: '選ぶ' }));
+    await userEvent.click(await canvas.findByRole('button', { name: '選択' }));
     // 録画中の録画は消せないので、選べる録画のうち最初のものを選ぶ。
     const selectable = (await canvas.findAllByRole('checkbox')).find(
       (checkbox) => checkbox.getAttribute('aria-disabled') !== 'true',
@@ -132,10 +132,10 @@ export const Deleted: Story = {
     if (selectable !== undefined) {
       await userEvent.click(selectable);
     }
-    await userEvent.click(await canvas.findByRole('button', { name: '選んだ1件を削除' }));
+    await userEvent.click(await canvas.findByRole('button', { name: '選択した1件を削除' }));
     // 確認のダイアログは、Story の外 (ポータル) に出る。
     const dialog = await within(document.body).findByRole('dialog');
-    await userEvent.click(await within(dialog).findByRole('button', { name: '選んだ1件を削除' }));
+    await userEvent.click(await within(dialog).findByRole('button', { name: '選択した1件を削除' }));
     await expect(await canvas.findByRole('status')).toBeVisible();
   },
 };

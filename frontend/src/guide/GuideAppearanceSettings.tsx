@@ -9,8 +9,9 @@ import {
   Stack,
   Switch,
   Text,
-  Title,
 } from '@mantine/core';
+import { CalendarDays } from 'lucide-react';
+import { CardTitle } from '../futon';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -40,9 +41,7 @@ export function GuideAppearanceSettings() {
   return (
     <Card withBorder>
       <Stack gap="sm">
-        <Title order={3} size="h5">
-          {t('settings.guide.title')}
-        </Title>
+        <CardTitle icon={CalendarDays}>{t('settings.guide.title')}</CardTitle>
         <Stack gap={4}>
           <Text size="sm" fw={500}>
             {t('settings.guide.density')}

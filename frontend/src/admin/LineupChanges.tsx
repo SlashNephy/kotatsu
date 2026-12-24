@@ -1,4 +1,5 @@
 import { Alert, Stack, Table, Text } from '@mantine/core';
+import { GitCompare } from 'lucide-react';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useMutation, useRelayEnvironment } from 'react-relay';
@@ -121,7 +122,7 @@ export function LineupChanges() {
   }
 
   return (
-    <Section title={t('admin.system.lineup.title')}>
+    <Section icon={GitCompare} title={t('admin.system.lineup.title')}>
       <Stack gap="xs">
         <Text size="sm" c="dimmed">
           {t('admin.system.lineup.description')}

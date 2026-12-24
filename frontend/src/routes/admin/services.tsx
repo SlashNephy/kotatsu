@@ -9,6 +9,7 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core';
+import { Antenna, Clapperboard, MessageSquareText, Tv } from 'lucide-react';
 import { DataTable, VirtualTableBody } from '../../futon';
 import { createFileRoute } from '@tanstack/react-router';
 import { startTransition, useRef, useState, type ChangeEvent } from 'react';
@@ -290,7 +291,7 @@ function ServiceSettings() {
 
   return (
     <Stack gap="md">
-      <Section title={t('admin.system.channelTypes')}>
+      <Section icon={Antenna} title={t('admin.system.channelTypes')}>
         <Text size="sm" c="dimmed">
           {t('admin.system.channelTypesDescription')}
         </Text>
@@ -364,7 +365,7 @@ function ServiceSettings() {
         />
       </Section>
 
-      <Section title={t('admin.system.services')}>
+      <Section icon={Tv} title={t('admin.system.services')}>
         <Text size="sm" c="dimmed">
           {t('admin.system.servicesDescription')}
         </Text>
@@ -434,7 +435,7 @@ function ServiceSettings() {
         />
       </Section>
 
-      <Section title={t('admin.system.animeChannels')}>
+      <Section icon={Clapperboard} title={t('admin.system.animeChannels')}>
         <Text size="sm" c="dimmed">
           {t('admin.system.animeChannelsDescription')}
         </Text>
@@ -517,7 +518,7 @@ function ServiceSettings() {
 
       {/* ニコニコ実況のチャンネルの対応 (#1869)。前は設定ファイルの jikkyo.channels で渡していた。
           欄を空にすると、対応を消して、同梱した対応表に戻す。 */}
-      <Section title={t('admin.system.jikkyoChannels')}>
+      <Section icon={MessageSquareText} title={t('admin.system.jikkyoChannels')}>
         <Text size="sm" c="dimmed">
           {t('admin.system.jikkyoChannelsDescription')}
         </Text>

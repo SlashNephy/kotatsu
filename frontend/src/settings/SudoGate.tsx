@@ -1,10 +1,11 @@
-import { Card, Stack, Title } from '@mantine/core';
+import { Card, Stack } from '@mantine/core';
+import { ShieldCheck } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { authApi } from '../auth/api';
 import { Reauthenticate, type ReauthenticationMethods } from '../auth/Reauthenticate';
-import { PageLoader } from '../futon';
+import { PageLoader, CardTitle } from '../futon';
 
 type Props = {
   methods: ReauthenticationMethods;
@@ -49,9 +50,7 @@ export function SudoGate({ methods, returnTo, children }: Props) {
     return (
       <Card withBorder>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('settings.reauth.title')}
-          </Title>
+          <CardTitle icon={ShieldCheck}>{t('settings.reauth.title')}</CardTitle>
           <Reauthenticate
             methods={methods}
             returnTo={returnTo}

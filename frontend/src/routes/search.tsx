@@ -12,7 +12,7 @@ import {
   VisuallyHidden,
 } from '@mantine/core';
 import { createFileRoute, useLocation, useRouter } from '@tanstack/react-router';
-import { History, ListPlus, SearchX } from 'lucide-react';
+import { History, ListPlus, SearchX, Search as SearchIcon } from 'lucide-react';
 import { Suspense, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
@@ -42,6 +42,8 @@ import {
   useComposing,
   useDocumentTitle,
   useEntryState,
+  CardTitle,
+  LoadMore,
 } from '../futon';
 import { ProgramDetail } from '../guide/ProgramDetail';
 import { graphQLErrorDetails, type InvalidKeyword } from '../relay/environment';
@@ -457,9 +459,9 @@ function Search() {
               見出しは途中で改行しない。 */}
           <Group justify="space-between" wrap="wrap" gap="xs" mb="xs">
             <Group gap="xs" wrap="nowrap">
-              <Title order={3} size="h5" style={{ whiteSpace: 'nowrap' }}>
+              <CardTitle icon={SearchIcon} nowrap>
                 {t('search.results')}
-              </Title>
+              </CardTitle>
               {loading === 'search' && <Loader size="xs" />}
             </Group>
             {/* 検索しているか、何件見つかったかを、スクリーンリーダーに短く伝える (#2570)。
@@ -551,17 +553,15 @@ function Search() {
             )}
             {/* 前の条件の結果の続きは読まない。読むと、今の条件の失敗が消え、前の条件の結果が今の条件の結果に見える (#2554)。 */}
             {enabled && !stale && page?.next != null && (
-              <Button
-                variant="default"
+              <LoadMore
+                hasMore
                 loading={loading === 'more'}
                 // 新しい検索の最中は、前の検索の続きを読まない。
                 disabled={loading === 'search'}
-                onClick={() =>
+                onLoad={() =>
                   void load(page.key, { ...page.variables, after: page.next }, page.results, 'more')
                 }
-              >
-                {t('search.more')}
-              </Button>
+              />
             )}
           </Stack>
         </Card>

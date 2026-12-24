@@ -7,7 +7,7 @@ import type { Strength } from '../password/zxcvbn';
 // minScore は、サーバーの password.MinScore と同じ閾値。これ未満は、サーバーが拒否する。
 const minScore = 2;
 
-const colors = ['red', 'red', 'amber', 'mikan', 'green'] as const;
+const colors = ['red', 'red', 'amber', 'mikan', 'teal'] as const;
 const labels = [
   'password.strength.score0',
   'password.strength.score1',

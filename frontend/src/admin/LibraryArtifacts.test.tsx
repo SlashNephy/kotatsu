@@ -44,11 +44,13 @@ describe('LibraryArtifacts (#1896)', () => {
     });
     expect(screen.queryByRole('dialog')).toBeNull();
 
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: '片付ける' })));
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: '生成ファイルを削除' })),
+    );
     expect(await screen.findByText(/1234 個のファイル \(2\.5 GB\) を消します/)).toBeDefined();
     expect(sent()).toBe(0);
 
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: '消す' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '削除' })));
     expect(sent()).toBe(1);
     expect((await screen.findByRole('status')).textContent).toBe(
       '1234 個のファイル (2.5 GB) を消しました',
@@ -57,14 +59,18 @@ describe('LibraryArtifacts (#1896)', () => {
 
   test('1 MB より小さければ KB で出す', async () => {
     await renderArtifacts({ data: { libraryArtifacts: { size: 12_345, files: 4 } } });
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: '片付ける' })));
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: '生成ファイルを削除' })),
+    );
 
     expect(await screen.findByText(/4 個のファイル \(12\.3 KB\) を消します/)).toBeDefined();
   });
 
   test('キャンセルすれば消さない', async () => {
     const sent = await renderArtifacts(measured);
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: '片付ける' })));
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: '生成ファイルを削除' })),
+    );
     await screen.findByText(/1234 個のファイル/);
 
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'キャンセル' })));
@@ -73,10 +79,12 @@ describe('LibraryArtifacts (#1896)', () => {
 
   test('消すものがなければ、そう伝えて消すボタンを押せなくする', async () => {
     const sent = await renderArtifacts({ data: { libraryArtifacts: { size: 0, files: 0 } } });
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: '片付ける' })));
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: '生成ファイルを削除' })),
+    );
 
-    expect(await screen.findByText('片付ける生成ファイルはありません')).toBeDefined();
-    expect(screen.getByRole('button', { name: '消す' })).toHaveProperty('disabled', true);
+    expect(await screen.findByText('削除する生成ファイルはありません')).toBeDefined();
+    expect(screen.getByRole('button', { name: '削除' })).toHaveProperty('disabled', true);
     expect(sent()).toBe(0);
   });
 
@@ -87,10 +95,12 @@ describe('LibraryArtifacts (#1896)', () => {
         { message: 'the data directory is not configured', extensions: { code: 'CONFLICT' } },
       ],
     } as unknown as GraphQLResponse);
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: '片付ける' })));
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: '生成ファイルを削除' })),
+    );
 
     expect((await screen.findByRole('alert')).textContent).toBe(
-      'データディレクトリを設定していないので、片付けられません',
+      'データディレクトリを設定していないので、削除できません',
     );
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -98,7 +108,7 @@ describe('LibraryArtifacts (#1896)', () => {
     {
       name: 'ほかの片付けの途中なら、終わっていないことを伝える',
       code: 'CONFLICT',
-      want: 'ほかの片付けが終わっていません。時間をおいてやり直してください',
+      want: 'ほかの削除が終わっていません。時間をおいてやり直してください',
     },
     {
       name: 'ほかの失敗なら、消せなかったことを伝える',
@@ -110,9 +120,11 @@ describe('LibraryArtifacts (#1896)', () => {
       data: null,
       errors: [{ message: 'failed', extensions: { code } }],
     } as unknown as GraphQLResponse);
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: '片付ける' })));
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: '生成ファイルを削除' })),
+    );
     await screen.findByText(/1234 個のファイル/);
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: '消す' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '削除' })));
 
     expect((await screen.findByRole('alert')).textContent).toBe(want);
   });
@@ -122,7 +134,9 @@ describe('LibraryArtifacts (#1896)', () => {
       data: null,
       errors: [{ message: 'failed', extensions: { code: 'INTERNAL' } }],
     } as unknown as GraphQLResponse);
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: '片付ける' })));
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: '生成ファイルを削除' })),
+    );
 
     expect((await screen.findByRole('alert')).textContent).toBe(
       '生成ファイルの量を数えられませんでした。時間をおいてやり直してください',

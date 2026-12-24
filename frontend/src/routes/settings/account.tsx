@@ -10,6 +10,7 @@ import {
   Text,
   Title,
 } from '@mantine/core';
+import { SlidersHorizontal, Clapperboard } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense, startTransition, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -29,8 +30,8 @@ import {
   useDocumentTitle,
   zonedFormat,
   PageBreadcrumbs,
+  CardTitle,
 } from '../../futon';
-import { isUnauthenticated } from '../../relay/environment';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { AutoSaveNumberInput } from '../../settings/AutoSaveFields';
 import { useSaveNotice } from '../../settings/saveNotice';
@@ -43,6 +44,7 @@ import type {
   AnimeRecordSettingsInput,
   accountSettingsMutation,
 } from './__generated__/accountSettingsMutation.graphql';
+import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
 type AccountSearch = {
   // connected は、記録先と連携して戻ってきたときの記録先 (#927)。simkl は、見たドラマの記録先 (#1649)。
@@ -97,25 +99,13 @@ function AccountPage() {
         ]}
       />
       <Title order={2}>{t('settings.pages.account.title')}</Title>
-      <ErrorBoundary
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">{t('viewer.error')}</Alert>
-          )
-        }
-      >
+      <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
           <AnimeRecords />
         </Suspense>
       </ErrorBoundary>
       {/* ドラマの記録 (#1649) を読めなくても、アニメの記録の設定は出し続ける。 */}
-      <ErrorBoundary fallback={() => <Alert color="amber">{t('viewer.error')}</Alert>}>
+      <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
           <DramaRecordsSection />
         </Suspense>
@@ -283,9 +273,7 @@ function AnimeRecords() {
           <Card key={status.destination} withBorder>
             <Stack gap="xs">
               <Group justify="space-between" wrap="wrap">
-                <Title order={3} size="h5">
-                  {destinationNames[name]}
-                </Title>
+                <CardTitle icon={Clapperboard}>{destinationNames[name]}</CardTitle>
                 {status.connection != null ? (
                   <Button
                     variant="default"
@@ -423,9 +411,7 @@ function RecordSettings({
   return (
     <Card withBorder>
       <Stack gap="sm">
-        <Title order={3} size="h5">
-          {t('animeRecords.settingsTitle')}
-        </Title>
+        <CardTitle icon={SlidersHorizontal}>{t('animeRecords.settingsTitle')}</CardTitle>
         <AutoSaveNumberInput
           label={t('animeRecords.threshold')}
           description={t('animeRecords.thresholdHelp')}

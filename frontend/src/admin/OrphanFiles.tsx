@@ -1,20 +1,10 @@
-import {
-  Alert,
-  Button,
-  Card,
-  Checkbox,
-  Group,
-  Modal,
-  Stack,
-  Table,
-  Text,
-  Title,
-} from '@mantine/core';
+import { Alert, Button, Card, Checkbox, Group, Modal, Stack, Table, Text } from '@mantine/core';
+import { FileX } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 
-import { formatBytes, zonedFormat, DataTable } from '../futon';
+import { formatBytes, zonedFormat, DataTable, CardTitle } from '../futon';
 import { mutate } from '../settings/mutate';
 import type {
   OrphanFilesQuery,
@@ -142,9 +132,7 @@ export function OrphanFiles() {
     <Card withBorder>
       <Stack gap="sm">
         <Group justify="space-between">
-          <Title order={3} size="h5">
-            {t('admin.orphan.title')}
-          </Title>
+          <CardTitle icon={FileX}>{t('admin.orphan.title')}</CardTitle>
           <Button size="xs" variant="default" loading={searching} onClick={() => void search()}>
             {t('admin.orphan.search')}
           </Button>

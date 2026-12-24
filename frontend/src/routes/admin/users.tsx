@@ -8,8 +8,18 @@ import {
   Stack,
   Text,
   TextInput,
-  Title,
+  ActionIcon,
+  Menu,
 } from '@mantine/core';
+import {
+  UserPlus,
+  Pencil,
+  KeyRound,
+  CircleCheck,
+  Ban,
+  Trash2,
+  EllipsisVertical,
+} from 'lucide-react';
 import { createFileRoute } from '@tanstack/react-router';
 import { startTransition, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -19,7 +29,13 @@ import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { useDataChanges } from '../../changes/DataChanges';
 import { AdminPage } from '../../admin/AdminPage';
 import { authApi, type OIDCStatus } from '../../auth/api';
-import { formatBytes, PasswordStrength, usePasswordStrength, zonedFormat } from '../../futon';
+import {
+  formatBytes,
+  PasswordStrength,
+  usePasswordStrength,
+  zonedFormat,
+  CardTitle,
+} from '../../futon';
 import { AutoSaveSelect, AutoSaveTextInput } from '../../settings/AutoSaveFields';
 import { notifySaved, useSaveNotice } from '../../settings/saveNotice';
 import { useAutoSave } from '../../settings/useAutoSave';
@@ -283,7 +299,7 @@ function UserRow({
   const strength = usePasswordStrength(password, [user.username, user.displayName]);
   const [confirmation, setConfirmation] = useState('');
   // ボタンの並びと入力のフォームを入れ替えると、押したボタンが消え、フォーカスが body に落ちる (#2549)。
-  // 開いたら最初の入力へ、閉じたら開いたボタンへ、フォーカスを移す。
+  // 開いたら最初の入力へ、閉じたら開いたボタン (メニューから開いたときはメニューのボタン) へ、フォーカスを移す。
   const row = useRef<HTMLDivElement | null>(null);
   const openedBy = useRef<'edit' | 'password' | 'delete' | null>(null);
   const moved = useRef(false);
@@ -299,7 +315,9 @@ function UserRow({
     moved.current = false;
     const target =
       mode === 'view'
-        ? row.current?.querySelector<HTMLElement>(`[data-open="${openedBy.current ?? 'edit'}"]`)
+        ? row.current?.querySelector<HTMLElement>(
+            `[data-open="${openedBy.current === 'edit' ? 'edit' : 'menu'}"]`,
+          )
         : row.current?.querySelector<HTMLElement>('input');
     target?.focus();
   }, [mode]);
@@ -351,8 +369,9 @@ function UserRow({
           )}
         </Stack>
         {mode === 'view' && (
-          <Group gap="xs" justify="flex-end" flex="none" maw="60%">
+          <Group gap="xs" justify="flex-end" flex="none" wrap="nowrap">
             <Button
+              leftSection={<Pencil size={12} aria-hidden />}
               size="compact-sm"
               variant="default"
               data-open="edit"
@@ -360,35 +379,50 @@ function UserRow({
             >
               {t('admin.users.edit')}
             </Button>
-            <Button
-              size="compact-sm"
-              variant="default"
-              data-open="password"
-              onClick={() => open('password')}
-            >
-              {t('admin.users.resetPassword')}
-            </Button>
-            {!self && (
-              <Button
-                size="compact-sm"
-                variant="default"
-                color={user.disabled ? undefined : 'red'}
-                onClick={onToggle}
-              >
-                {user.disabled ? t('admin.users.enable') : t('admin.users.disable')}
-              </Button>
-            )}
-            {!self && (
-              <Button
-                size="compact-sm"
-                variant="default"
-                color="red"
-                data-open="delete"
-                onClick={() => open('delete')}
-              >
-                {t('admin.users.delete')}
-              </Button>
-            )}
+            {/* めったに使わない操作は、メニューにまとめる。 */}
+            <Menu position="bottom-end" withinPortal>
+              <Menu.Target>
+                <ActionIcon
+                  variant="subtle"
+                  color="gray"
+                  data-open="menu"
+                  aria-label={t('admin.users.menu', { name: user.displayName })}
+                >
+                  <EllipsisVertical size={18} aria-hidden />
+                </ActionIcon>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Item
+                  leftSection={<KeyRound size={16} aria-hidden />}
+                  onClick={() => open('password')}
+                >
+                  {t('admin.users.resetPassword')}
+                </Menu.Item>
+                {!self && (
+                  <Menu.Item
+                    leftSection={
+                      user.disabled ? (
+                        <CircleCheck size={16} aria-hidden />
+                      ) : (
+                        <Ban size={16} aria-hidden />
+                      )
+                    }
+                    onClick={onToggle}
+                  >
+                    {user.disabled ? t('admin.users.enable') : t('admin.users.disable')}
+                  </Menu.Item>
+                )}
+                {!self && (
+                  <Menu.Item
+                    color="red"
+                    leftSection={<Trash2 size={16} aria-hidden />}
+                    onClick={() => open('delete')}
+                  >
+                    {t('admin.users.delete')}
+                  </Menu.Item>
+                )}
+              </Menu.Dropdown>
+            </Menu>
           </Group>
         )}
       </Group>
@@ -517,9 +551,7 @@ function CreateUser({
     <Card withBorder>
       <form onSubmit={submit}>
         <Stack gap="xs">
-          <Title order={3} size="h5">
-            {t('admin.users.create')}
-          </Title>
+          <CardTitle icon={UserPlus}>{t('admin.users.create')}</CardTitle>
           <Group gap="xs" align="flex-start">
             <TextInput
               size="xs"

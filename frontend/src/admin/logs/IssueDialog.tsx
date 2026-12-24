@@ -1,4 +1,5 @@
 import { Alert, Button, Group, Modal, Stack, Text, TextInput, Textarea } from '@mantine/core';
+import { Check, Copy, Download, ExternalLink } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -88,10 +89,20 @@ export function IssueDialog({
         )}
         <Group justify="space-between">
           <Group gap="xs">
-            <Button variant="default" onClick={() => void copy()}>
+            <Button
+              leftSection={
+                copied ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />
+              }
+              variant="default"
+              onClick={() => void copy()}
+            >
               {copied ? t('admin.logs.issue.copied') : t('admin.logs.issue.copy')}
             </Button>
-            <Button variant="default" onClick={download}>
+            <Button
+              leftSection={<Download size={16} aria-hidden />}
+              variant="default"
+              onClick={download}
+            >
               {t('admin.logs.issue.download')}
             </Button>
           </Group>
@@ -100,6 +111,7 @@ export function IssueDialog({
               {t('admin.logs.issue.cancel')}
             </Button>
             <Button
+              leftSection={<ExternalLink size={16} aria-hidden />}
               component="a"
               href={url}
               target="_blank"

@@ -135,11 +135,11 @@ describe('字幕の外字の設定 (#1740)', () => {
     fireEvent.change(screen.getAllByRole('textbox', { name: '置き換える文字' }).at(-1)!, {
       target: { value: 'う' },
     });
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: '足す' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '追加' })));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toEqual([{ md5: md5b, text: 'う' }]);
 
-    await act(async () => fireEvent.click(screen.getAllByRole('button', { name: '消す' })[0]!));
+    await act(async () => fireEvent.click(screen.getAllByRole('button', { name: '削除' })[0]!));
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]).toEqual([{ md5: md5a, text: null }]);
   });

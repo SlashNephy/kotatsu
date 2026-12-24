@@ -51,6 +51,7 @@ import { ServiceLabel } from './ServiceLabel';
 import { WorkPanel } from './WorkPanel';
 import { WatchReserveButton } from '../watch/WatchReserveButton';
 import { useNowAt, zonedFormat } from '../futon';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 
 type Props = {
   programId: string | undefined;
@@ -86,7 +87,11 @@ export function ProgramDetail({ programId, onClose, dimmed = true }: Props) {
       title={t('guide.detail.title')}
     >
       {programId !== undefined && (
-        <ErrorBoundary fallback={() => <Alert color="amber">{t('guide.detail.error')}</Alert>}>
+        <ErrorBoundary
+          fallback={(error, retry) => (
+            <LoadErrorAlert error={error} retry={retry} message={t('guide.detail.error')} />
+          )}
+        >
           <Suspense fallback={<Text c="dimmed">{t('viewer.loading')}</Text>}>
             <Detail key={programId} programId={programId} onReserved={onClose} />
           </Suspense>

@@ -1,5 +1,4 @@
 import {
-  Alert,
   Anchor,
   Checkbox,
   Group,
@@ -28,7 +27,7 @@ import {
 } from '../anime/status';
 import { useStreamingServices, streamingServices } from '../anime/streaming';
 import { ErrorBoundary, PageLoader, useDocumentTitle } from '../futon';
-import { isUnauthenticated } from '../relay/environment';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 
 export const Route = createFileRoute('/anime')({
   // 既定の値 (見てる、絞り込まない) は、URL に載せない。
@@ -152,17 +151,9 @@ function AnimePage() {
         />
       </Group>
       <ErrorBoundary
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">{t('anime.loadError')}</Alert>
-          )
-        }
+        fallback={(error, retry) => (
+          <LoadErrorAlert error={error} retry={retry} message={t('anime.loadError')} />
+        )}
       >
         <Suspense fallback={<PageLoader />}>
           <AnimeLibrary filters={filters} streaming={streaming} />

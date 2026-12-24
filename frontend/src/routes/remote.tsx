@@ -44,6 +44,7 @@ import type {
   remoteCommandMutation,
 } from './__generated__/remoteCommandMutation.graphql';
 import type { remoteQuery, remoteQuery$data } from './__generated__/remoteQuery.graphql';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 
 export const Route = createFileRoute('/remote')({
   component: RemotePage,
@@ -65,7 +66,11 @@ function RemotePage() {
   return (
     <Stack gap="md" maw={560}>
       <Title order={2}>{t('remote.title')}</Title>
-      <ErrorBoundary fallback={() => <Alert color="amber">{t('remote.error')}</Alert>}>
+      <ErrorBoundary
+        fallback={(error, retry) => (
+          <LoadErrorAlert error={error} retry={retry} message={t('remote.error')} />
+        )}
+      >
         <Suspense fallback={<PageLoader />}>
           <RemoteControl />
         </Suspense>

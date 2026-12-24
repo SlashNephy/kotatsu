@@ -1,4 +1,4 @@
-import { Alert, Anchor, Menu, Text } from '@mantine/core';
+import { Menu, Text } from '@mantine/core';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { HardDriveDownload, Play, Trash2 } from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
@@ -6,9 +6,8 @@ import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useMutation, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 
-import { rememberReturnTo } from '../../auth/returnTo';
 import { ErrorBoundary, PageLoader, ProgramTitle, formatBytes, PageBreadcrumbs } from '../../futon';
-import { graphQLErrorDetails, isUnauthenticated } from '../../relay/environment';
+import { graphQLErrorDetails } from '../../relay/environment';
 import { broadcastTime, formatDuration } from '../../yunomi/position';
 import { toVideoFormat } from '../../yunomi/route';
 import { loadCmAutoSkip } from '../../yunomi/cmAutoSkip';
@@ -39,6 +38,7 @@ import {
 } from '../../library/library';
 import type { libraryPlayFileQuery } from './__generated__/libraryPlayFileQuery.graphql';
 import { VodPlayer } from '../../yunomi/VodPlayer';
+import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
 // noGaps は、ライブラリのファイルの途切れた区間。ファイル 1 本を流すので、録画のセグメントの間のような区間はない。
 const noGaps: readonly { from: string; to: string }[] = [];
@@ -108,29 +108,24 @@ function PlayWatch({
       {/* 同じルートのまま別のファイルへ移ったときは、前のファイルのエラーを残さず読み直す (#1453)。 */}
       <ErrorBoundary
         resetKey={`${library}:${path}`}
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor
-                component={Link}
-                to="/login"
-                onClick={() => rememberReturnTo(window.location.pathname + window.location.search)}
-              >
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">
-              {graphQLErrorDetails(error).code === 'NOT_FOUND'
+        fallback={(error, retry) => (
+          <LoadErrorAlert
+            error={error}
+            retry={retry}
+            reason={
+              graphQLErrorDetails(error).code === 'NOT_FOUND'
                 ? t('library.fileNotFound')
                 : graphQLErrorDetails(error).code === 'BAD_USER_INPUT'
                   ? t('library.unsupported')
-                  : graphQLErrorDetails(error).code === 'CONFLICT'
-                    ? t('library.busy')
-                    : t('viewer.error')}
-            </Alert>
-          )
-        }
+                  : undefined
+            }
+            message={
+              // ほかの端末の処理が終われば読めるので、再試行を置く。
+              graphQLErrorDetails(error).code === 'CONFLICT' ? t('library.busy') : t('viewer.error')
+            }
+            rememberReturn
+          />
+        )}
       >
         <Suspense fallback={<PageLoader />}>
           <Player key={`${library}:${path}`} library={library} path={path} start={start} />
@@ -578,7 +573,7 @@ function Player({
         recordingId: null,
         // キャプチャに撮ったファイルを添え、一覧から撮った場面を開けるようにする (#2931)。
         libraryFile: file.id,
-        // スリープタイマーと「再生をやめる」のキーは、プレイヤーを閉じて、ファイルのあったフォルダへ戻る (#1426)。
+        // スリープタイマーと「再生を停止」のキーは、プレイヤーを閉じて、ファイルのあったフォルダへ戻る (#1426)。
         stop: backToFolder,
       }}
     >

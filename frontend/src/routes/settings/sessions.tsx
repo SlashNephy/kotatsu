@@ -1,15 +1,5 @@
-import {
-  Alert,
-  Anchor,
-  Badge,
-  Button,
-  Card,
-  Fieldset,
-  Group,
-  Stack,
-  Text,
-  Title,
-} from '@mantine/core';
+import { Alert, Badge, Button, Card, Fieldset, Group, Stack, Text, Title } from '@mantine/core';
+import { MonitorSmartphone } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense, startTransition, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -22,8 +12,8 @@ import {
   useDocumentTitle,
   zonedFormat,
   PageBreadcrumbs,
+  CardTitle,
 } from '../../futon';
-import { isUnauthenticated } from '../../relay/environment';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { deviceName } from '../../settings/device';
 import { settingsErrorMessage } from '../../settings/errors';
@@ -32,6 +22,7 @@ import { OAuthGrants } from '../../settings/OAuthGrants';
 import type { sessionsQuery } from './__generated__/sessionsQuery.graphql';
 import type { sessionsRevokeOthersMutation } from './__generated__/sessionsRevokeOthersMutation.graphql';
 import type { sessionsRevokeMutation } from './__generated__/sessionsRevokeMutation.graphql';
+import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
 export const Route = createFileRoute('/settings/sessions')({
   staticData: { narrow: true, settingsNav: true },
@@ -65,19 +56,7 @@ function SessionsPage() {
         ]}
       />
       <Title order={2}>{t('settings.pages.sessions.title')}</Title>
-      <ErrorBoundary
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">{t('viewer.error')}</Alert>
-          )
-        }
-      >
+      <ErrorBoundary fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}>
         <Suspense fallback={<PageLoader />}>
           <Sessions />
         </Suspense>
@@ -185,9 +164,7 @@ function Sessions() {
           <Card withBorder>
             <Stack gap="xs">
               <Group justify="space-between" wrap="wrap">
-                <Title order={3} size="h5">
-                  {t('settings.account.sessions')}
-                </Title>
+                <CardTitle icon={MonitorSmartphone}>{t('settings.account.sessions')}</CardTitle>
                 {others > 0 && !confirming && (
                   <Button
                     size="compact-sm"

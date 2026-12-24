@@ -94,10 +94,10 @@ describe('予約の一覧', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: '無効にする' }));
     await waitFor(() => expect(firstRow().dataset.disabled).toBe('true'));
 
-    fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+    fireEvent.click(screen.getByRole('button', { name: '選択' }));
     fireEvent.click(within(firstRow()).getByRole('checkbox'));
     await act(async () =>
-      fireEvent.click(screen.getByRole('button', { name: '選んだ1件を有効にする' })),
+      fireEvent.click(screen.getByRole('button', { name: '選択した1件を有効にする' })),
     );
 
     await waitFor(() => expect(firstRow().dataset.disabled).toBeUndefined());
@@ -141,10 +141,10 @@ describe('予約の一覧', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: '無効にする' }));
     await waitFor(() => expect(lastRow().dataset.disabled).toBe('true'));
 
-    fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+    fireEvent.click(screen.getByRole('button', { name: '選択' }));
     fireEvent.click(within(lastRow()).getByRole('checkbox'));
     await act(async () =>
-      fireEvent.click(screen.getByRole('button', { name: '選んだ1件を有効にする' })),
+      fireEvent.click(screen.getByRole('button', { name: '選択した1件を有効にする' })),
     );
     await screen.findByRole('button', { name: 'さらに読み込む' });
     await loadMore();
@@ -219,13 +219,13 @@ describe('予約の一覧', () => {
       store: new Store(new RecordSource()),
     });
     await renderRoute(Route, '/reservations', '/reservations', environment);
-    await screen.findByRole('button', { name: '選ぶ' });
+    await screen.findByRole('button', { name: '選択' });
 
     // 競合していない予約も選んでから、録画が欠ける見込みの予約に絞る。
-    fireEvent.click(screen.getByRole('button', { name: '選ぶ' }));
+    fireEvent.click(screen.getByRole('button', { name: '選択' }));
     fireEvent.click(await screen.findByRole('checkbox', { name: ok }));
     fireEvent.click(screen.getByRole('checkbox', { name: conflict }));
-    expect(screen.getByRole('button', { name: '選んだ2件を無効にする' })).toBeDefined();
+    expect(screen.getByRole('button', { name: '選択した2件を無効にする' })).toBeDefined();
     await act(async () =>
       fireEvent.click(screen.getByRole('radio', { name: '録画が欠ける見込み' })),
     );
@@ -233,7 +233,7 @@ describe('予約の一覧', () => {
     await screen.findByRole('checkbox', { name: conflict });
 
     await act(async () =>
-      fireEvent.click(screen.getByRole('button', { name: '選んだ1件を無効にする' })),
+      fireEvent.click(screen.getByRole('button', { name: '選択した1件を無効にする' })),
     );
 
     await waitFor(async () =>

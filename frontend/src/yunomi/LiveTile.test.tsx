@@ -50,7 +50,7 @@ async function openTiles() {
   vi.useFakeTimers({ shouldAdvanceTime: true });
 
   return screen
-    .getAllByRole('button', { name: 'この枚を外す' })
+    .getAllByRole('button', { name: 'この映像を閉じる' })
     .map((button) => button.closest<HTMLElement>('[data-testid="live-tile"]')!);
 }
 
@@ -88,7 +88,7 @@ describe('並べた画面の枚 (#2925)', () => {
     expect(alert.textContent).toContain('視聴が止まりました');
     expect(within(tiles[1 - index]!).queryByRole('alert')).toBeNull();
 
-    press(within(alert).getByRole('button', { name: '今すぐつなぎ直す' }));
+    press(within(alert).getByRole('button', { name: '今すぐ再接続' }));
     await advance(10);
 
     expect(within(tile).getByRole('button', { name: '読んでいる' })).toBeTruthy();

@@ -1,4 +1,6 @@
-import { Button, Card, Group, Modal, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Button, Card, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
+import { UserX } from 'lucide-react';
+import { CardTitle } from '../futon';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
@@ -59,9 +61,7 @@ export function DeleteAccount({
   return (
     <Card withBorder>
       <Stack gap="xs" align="flex-start">
-        <Title order={3} size="h5">
-          {t('settings.account.deleteAccount')}
-        </Title>
+        <CardTitle icon={UserX}>{t('settings.account.deleteAccount')}</CardTitle>
         <Text size="sm" c="dimmed">
           {t('settings.account.deleteAccountHelp')}
         </Text>

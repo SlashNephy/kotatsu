@@ -25,14 +25,14 @@ const episodes = [
   episode('Program:2', '霧笛の港 #4', 'Service:こたつテスト1', '2026-11-21T12:00:00Z'),
 ];
 
-// Refetching は、「読み直す」を押すと、予約した放送を外したサーバーの応答 (空の一覧) に変わる録画の詳細。
+// Refetching は、「再読み込み」を押すと、予約した放送を外したサーバーの応答 (空の一覧) に変わる録画の詳細。
 function Refetching() {
   const [current, setCurrent] = useState<readonly NextEpisode[]>(episodes);
 
   return (
     <>
       <button type="button" onClick={() => setCurrent([])}>
-        読み直す
+        再読み込み
       </button>
       <NextEpisodes episodes={current} serviceId="Service:こたつテスト1" canEdit />
     </>
@@ -58,17 +58,17 @@ describe('続きの放送 (#1564)', () => {
     });
     await renderWithRouter(<Refetching />, environment);
 
-    fireEvent.click(screen.getAllByRole('button', { name: '霧笛の港 #4を予約' })[1]!);
+    fireEvent.click(screen.getAllByRole('button', { name: '霧笛の港 #4を録画予約' })[1]!);
 
-    expect(await screen.findByText('予約済み')).toBeTruthy();
+    expect(await screen.findByText('録画予約済み')).toBeTruthy();
     expect(requested).toEqual([
       { name: 'NextEpisodesReserveMutation', variables: { program: 'Program:2' } },
     ]);
     // サーバーは予約した放送を外して返すので、続きの放送がなくなっても、予約した放送は出し続ける。
-    fireEvent.click(screen.getByRole('button', { name: '読み直す' }));
+    fireEvent.click(screen.getByRole('button', { name: '再読み込み' }));
     expect(screen.getByRole('region', { name: '続きの放送' })).toBeTruthy();
-    expect(screen.getByText('予約済み')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '霧笛の港 #4を予約' })).toBeNull();
+    expect(screen.getByText('録画予約済み')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '霧笛の港 #4を録画予約' })).toBeNull();
   });
 
   test('予約できなければ、理由を出し、予約のボタンを残す', async () => {
@@ -82,11 +82,11 @@ describe('続きの放送 (#1564)', () => {
       environment,
     );
 
-    fireEvent.click(screen.getAllByRole('button', { name: '霧笛の港 #4を予約' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: '霧笛の港 #4を録画予約' })[0]!);
 
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', '予約できませんでした');
-    expect(screen.queryByText('予約済み')).toBeNull();
-    expect(screen.getAllByRole('button', { name: '霧笛の港 #4を予約' })).toHaveLength(2);
+    expect(screen.queryByText('録画予約済み')).toBeNull();
+    expect(screen.getAllByRole('button', { name: '霧笛の港 #4を録画予約' })).toHaveLength(2);
   });
 
   test('ルールは、録画の局の放送の作品名と局を条件にして、ルールの作成画面で開く', async () => {
@@ -96,7 +96,7 @@ describe('続きの放送 (#1564)', () => {
     );
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'このシリーズのルールを作る' }));
+      fireEvent.click(screen.getByRole('button', { name: 'このシリーズのルールを作成' }));
       await Promise.resolve();
     });
 

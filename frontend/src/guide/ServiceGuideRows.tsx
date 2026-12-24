@@ -113,7 +113,7 @@ export function ServiceGuideRows({
                       }}
                     />
                   )}
-                  <Text component="span" inherit ff="monospace" mr={6}>
+                  <Text component="span" inherit mr={6}>
                     {t('range', {
                       from: timeFormat.format(Date.parse(program.startAt)),
                       to: program.endUndecided

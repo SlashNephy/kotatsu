@@ -9,14 +9,14 @@ import {
   Select,
   Stack,
   Text,
-  Title,
 } from '@mantine/core';
+import { Captions, Download, Trash2 } from 'lucide-react';
 import { startTransition, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
 
 import { useDataChanges } from '../changes/DataChanges';
-import { formatBytes, zonedFormat } from '../futon';
+import { formatBytes, zonedFormat, CardTitle } from '../futon';
 import { captionModelsAnchor } from '../recordings/AutoCaptions';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { settingsErrorMessage } from '../settings/errors';
@@ -145,9 +145,7 @@ export function CaptionModels() {
   return (
     <Card withBorder id={captionModelsAnchor}>
       <Stack gap="sm">
-        <Title order={3} size="h5">
-          {t('admin.captionModels.title')}
-        </Title>
+        <CardTitle icon={Captions}>{t('admin.captionModels.title')}</CardTitle>
         <Text size="xs" c="dimmed">
           {t('admin.captionModels.description')}
         </Text>
@@ -294,7 +292,13 @@ function CaptionModelSlot({ slot, onChanged }: { slot: Slot; onChanged: () => vo
             {t('admin.captionModels.cancel')}
           </Button>
         ) : (
-          <Button size="xs" loading={busy} disabled={selected === null} onClick={download}>
+          <Button
+            leftSection={<Download size={14} aria-hidden />}
+            size="xs"
+            loading={busy}
+            disabled={selected === null}
+            onClick={download}
+          >
             {installed == null
               ? t('admin.captionModels.download')
               : t('admin.captionModels.replace')}
@@ -302,6 +306,7 @@ function CaptionModelSlot({ slot, onChanged }: { slot: Slot; onChanged: () => vo
         )}
         {installed != null && !isDownloading && (
           <Button
+            leftSection={<Trash2 size={14} aria-hidden />}
             size="xs"
             variant="default"
             color="red"
@@ -323,7 +328,12 @@ function CaptionModelSlot({ slot, onChanged }: { slot: Slot; onChanged: () => vo
             <Button size="xs" variant="default" onClick={() => setConfirming(false)}>
               {t('admin.captionModels.keep')}
             </Button>
-            <Button size="xs" color="red" onClick={remove}>
+            <Button
+              leftSection={<Trash2 size={14} aria-hidden />}
+              size="xs"
+              color="red"
+              onClick={remove}
+            >
               {t('admin.captionModels.delete')}
             </Button>
           </Group>
@@ -338,7 +348,7 @@ function stateColor(state: Slot['state']): string {
     case 'PLACED':
       return 'teal';
     case 'DOWNLOADING':
-      return 'blue';
+      return 'mikan';
     case 'FAILED':
       return 'red';
     default:

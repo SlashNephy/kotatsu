@@ -14,7 +14,18 @@ import {
   Text,
   UnstyledButton,
 } from '@mantine/core';
-import { ListChecks } from 'lucide-react';
+import {
+  ListChecks,
+  Ban,
+  CalendarClock,
+  CircleCheck,
+  CircleX,
+  Hourglass,
+  Pause,
+  Play,
+  RotateCw,
+  type LucideIcon,
+} from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Fragment, startTransition, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -22,7 +33,7 @@ import { fetchQuery, graphql, readInlineData, useRelayEnvironment } from 'react-
 
 import { AdminPage } from '../../admin/AdminPage';
 import { useAction } from '../../admin/useAction';
-import { EmptyState, zonedFormat, DataTable } from '../../futon';
+import { EmptyState, zonedFormat, DataTable, LoadMore, ProgramTitle } from '../../futon';
 import {
   jobKindLabel,
   jobStates,
@@ -38,6 +49,18 @@ import type { jobsMoreQuery } from './__generated__/jobsMoreQuery.graphql';
 import type { jobsRow$data, jobsRow$key } from './__generated__/jobsRow.graphql';
 import type { jobsQuery, JobState } from './__generated__/jobsQuery.graphql';
 import type { jobsRetryMutation } from './__generated__/jobsRetryMutation.graphql';
+
+// stateIcons は、状態のタブのアイコン。
+const stateIcons: Record<JobStateName, LucideIcon> = {
+  RUNNING: Play,
+  AVAILABLE: Hourglass,
+  SCHEDULED: CalendarClock,
+  RETRYABLE: RotateCw,
+  PENDING: Pause,
+  COMPLETED: CircleCheck,
+  CANCELLED: Ban,
+  DISCARDED: CircleX,
+};
 
 export const Route = createFileRoute('/admin/jobs')({
   staticData: { settingsNav: true },
@@ -296,19 +319,23 @@ function Jobs() {
       >
         <ScrollArea type="auto" offsetScrollbars>
           <Tabs.List style={{ flexWrap: 'nowrap' }}>
-            {jobStates.map((name) => (
-              <Tabs.Tab
-                key={name}
-                value={name}
-                rightSection={
-                  <Badge size="sm" variant="light" color="gray">
-                    {counts.get(name) ?? 0}
-                  </Badge>
-                }
-              >
-                {t(`admin.jobs.states.${name}`)}
-              </Tabs.Tab>
-            ))}
+            {jobStates.map((name) => {
+              const Icon = stateIcons[name];
+              return (
+                <Tabs.Tab
+                  key={name}
+                  value={name}
+                  leftSection={<Icon size={16} aria-hidden />}
+                  rightSection={
+                    <Badge size="sm" variant="light" color="gray">
+                      {counts.get(name) ?? 0}
+                    </Badge>
+                  }
+                >
+                  {t(`admin.jobs.states.${name}`)}
+                </Tabs.Tab>
+              );
+            })}
           </Tabs.List>
         </ScrollArea>
       </Tabs>
@@ -376,7 +403,7 @@ function Jobs() {
                                 />
                               )}
                             >
-                              {recording.name}
+                              <ProgramTitle name={recording.name} />
                             </Anchor>
                           ) : (
                             <Text size="sm" c="dimmed">
@@ -432,25 +459,19 @@ function Jobs() {
                                   scheduled: dateTimeFormat.format(Date.parse(job.scheduledAt)),
                                 })}
                               </Text>
-                              {job.errors.length === 0 ? (
-                                <Text size="sm" c="dimmed">
-                                  {t('admin.jobs.noErrors')}
-                                </Text>
-                              ) : (
-                                job.errors.map((e) => (
-                                  <Stack key={`${e.attempt}-${e.at}`} gap={2}>
-                                    <Text size="xs" c="dimmed">
-                                      {t('admin.jobs.errorAt', {
-                                        attempt: e.attempt,
-                                        at: dateTimeFormat.format(Date.parse(e.at)),
-                                      })}
-                                    </Text>
-                                    <Code block style={{ whiteSpace: 'pre-wrap' }}>
-                                      {e.message}
-                                    </Code>
-                                  </Stack>
-                                ))
-                              )}
+                              {job.errors.map((e) => (
+                                <Stack key={`${e.attempt}-${e.at}`} gap={2}>
+                                  <Text size="xs" c="dimmed">
+                                    {t('admin.jobs.errorAt', {
+                                      attempt: e.attempt,
+                                      at: dateTimeFormat.format(Date.parse(e.at)),
+                                    })}
+                                  </Text>
+                                  <Code block style={{ whiteSpace: 'pre-wrap' }}>
+                                    {e.message}
+                                  </Code>
+                                </Stack>
+                              ))}
                               <Group gap="xs">
                                 <Button
                                   size="compact-sm"
@@ -490,31 +511,21 @@ function Jobs() {
       {rows.length > 0 && (
         // 出している件数と、続きがあるかを示す (#2544)。
         <Stack gap="xs">
-          <Group justify="space-between" wrap="wrap" gap="xs">
-            <Text size="sm" c="dimmed">
-              {t('admin.jobs.shown', {
-                shown: rows.length,
-                total: counts.get(state) ?? rows.length,
-              })}
-            </Text>
-            <Group gap="xs">
-              {paused && (
-                <Button size="compact-sm" variant="subtle" onClick={latest}>
-                  {t('admin.jobs.latest')}
-                </Button>
-              )}
-              {nextCursor != null && (
-                <Button
-                  size="compact-sm"
-                  variant="default"
-                  loading={loadingMore}
-                  onClick={() => void loadMore()}
-                >
-                  {t('admin.jobs.more')}
-                </Button>
-              )}
-            </Group>
-          </Group>
+          <LoadMore
+            shown={t('admin.jobs.shown', {
+              shown: rows.length,
+              total: counts.get(state) ?? rows.length,
+            })}
+            hasMore={nextCursor != null}
+            loading={loadingMore}
+            onLoad={() => void loadMore()}
+          >
+            {paused && (
+              <Button size="xs" variant="subtle" onClick={latest}>
+                {t('admin.jobs.latest')}
+              </Button>
+            )}
+          </LoadMore>
           {paused && (
             <Text size="xs" c="dimmed">
               {t('admin.jobs.paused')}
