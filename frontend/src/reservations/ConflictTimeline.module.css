@@ -1,26 +1,3 @@
-.timeline {
-  overflow-x: auto;
-}
-
-.grid {
-  display: grid;
-  grid-template-columns: 7rem minmax(36rem, 1fr);
-  row-gap: var(--mantine-spacing-xs);
-  align-items: stretch;
-}
-
-.label {
-  font-size: var(--mantine-font-size-xs);
-  color: var(--mantine-color-dimmed);
-  align-self: center;
-}
-
-.lane {
-  position: relative;
-  border-radius: var(--mantine-radius-sm);
-  background: var(--mantine-color-default-hover);
-}
-
 .axis {
   position: relative;
   height: 1.25rem;
@@ -34,51 +11,63 @@
   white-space: nowrap;
 }
 
-.bar {
-  position: absolute;
-  height: 1.75rem;
-  overflow: hidden;
-  border-radius: var(--mantine-radius-sm);
-  background: var(--mantine-color-teal-light);
-  border: 1px solid var(--mantine-color-teal-filled);
-  font-size: var(--mantine-font-size-xs);
-  line-height: 1.75rem;
-  padding-inline: 0.25rem;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+/* 端の時刻は、図の外にはみ出して切れないよう、内側に寄せる。 */
+.tick[data-edge='start'] {
+  transform: none;
 }
 
-.bar[data-state='PARTIAL'] {
+.tick[data-edge='end'] {
+  transform: translateX(-100%);
+}
+
+/* 狭い画面では時刻の文字が重なるので、1 つおきに出す。 */
+@media (max-width: 48em) {
+  .tick:nth-child(even) {
+    display: none;
+  }
+}
+
+.lane {
+  position: relative;
+  height: 1.5rem;
+  overflow: hidden;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-default-hover);
+}
+
+.bar,
+.cut {
+  position: absolute;
+  inset-block: 0;
+  border-radius: var(--mantine-radius-sm);
+}
+
+.bar {
+  background: var(--mantine-color-teal-light);
+  border: 1px solid var(--mantine-color-teal-filled);
+}
+
+.bar[data-color='amber'] {
   background: var(--mantine-color-amber-light);
   border-color: var(--mantine-color-amber-filled);
 }
 
-.bar[data-state='CONFLICT'] {
+.bar[data-color='red'] {
   background: var(--mantine-color-red-light);
   border-color: var(--mantine-color-red-filled);
 }
 
-.bar[data-changed] {
-  border-style: dashed;
-  border-width: 2px;
+.bar[data-color='gray'] {
+  background: var(--mantine-color-gray-light);
+  border-color: var(--mantine-color-dimmed);
 }
 
 /* 削られる部分は、録れない範囲として斜線で示す。 */
 .cut {
-  position: absolute;
-  height: 1.75rem;
-  border-radius: var(--mantine-radius-sm);
   background: repeating-linear-gradient(
     -45deg,
     transparent 0 4px,
     var(--mantine-color-red-light) 4px 8px
   );
   border: 1px dotted var(--mantine-color-red-filled);
-}
-
-.block {
-  position: absolute;
-  inset-block: 0;
-  background: var(--mantine-color-gray-light);
-  border-inline: 1px solid var(--mantine-color-gray-filled);
 }

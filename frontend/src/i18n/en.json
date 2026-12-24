@@ -1178,39 +1178,36 @@
     "conflict": {
       "title": "Compare conflicts",
       "open": "Compare conflicts",
-      "description": "These reservations compete for tuners. Change a priority or stop recording to preview the assignment before saving.",
       "notFound": "This reservation was not found or is not scheduled for recording",
       "resolved": "This reservation no longer has a conflict",
       "disabledAfterSave": "This reservation will not be recorded, so it is no longer compared",
       "back": "Back to reservations",
       "tuner": "Tuner {{index}} ({{types}})",
-      "unassigned": "Unassigned",
-      "timelineLabel": "Assignments by tuner",
-      "block": "Used by an EDCB reservation",
-      "barTooltip": "{{name}}: {{start}}–{{end}} · {{state}}",
-      "column": {
-        "program": "Program",
-        "broadcast": "Broadcast",
-        "planned": "Planned recording",
-        "priority": "Priority",
-        "state": "Status",
-        "record": "Record"
-      },
-      "plannedOn": "{{start}}–{{end}} (tuner {{tuner}})",
-      "state": {
-        "PENDING": "Pending",
-        "OK": "OK",
-        "PARTIAL": "Partial",
-        "CONFLICT": "Conflict"
-      },
-      "recording": "A reservation that is recording cannot be stopped here",
+      "block": "EDCB reservations",
       "worsened": "Reservations at other times are also affected",
       "worsenedItem": "{{name}} ({{service}}, {{date}}): {{from}} → {{to}}",
       "trialHint": "This is a preview. Reservations do not change until you save. The result may differ if the guide or recordings change before you save.",
       "saved": "Saved",
       "saveError": "Could not save. Please try again",
       "save": "Save",
-      "viewerHint": "Viewers cannot change reservations"
+      "viewerHint": "Viewers cannot change reservations",
+      "prefer": "Prefer this program",
+      "group": {
+        "conflict": "Cannot be recorded",
+        "partial": "Partially recorded",
+        "ok": "Will be recorded",
+        "disabled": "Disabled"
+      },
+      "problem": {
+        "conflict": "“{{name}}” ({{service}}) is not expected to be recorded because there are not enough tuners",
+        "partial": "“{{name}}” ({{service}}) is expected to be only partially recorded because there are not enough tuners"
+      },
+      "shortage": "{{programs}} programs overlap at {{range}}. Usable tuners: {{tuners}}",
+      "trialResolved": "The conflict is expected to be resolved",
+      "problemCount": {
+        "conflict": "{{count}} programs are not expected to be recorded because there are not enough tuners",
+        "partial": "{{count}} programs are expected to be only partially recorded because there are not enough tuners"
+      }
     },
     "reserve": "Reserve",
     "reserveProgram": "Reserve {{name}}",

@@ -1150,39 +1150,36 @@
     "conflict": {
       "title": "競合の比較",
       "open": "競合を比較する",
-      "description": "チューナーを取り合っている予約を並べています。優先度を変えるか録画をやめると、保存する前に割り当てを試算します。",
       "notFound": "この予約は見つからないか、録画の対象ではありません",
       "resolved": "この予約の競合は解けています",
       "disabledAfterSave": "この予約は録画しないので、比較から外れました",
       "back": "予約の一覧に戻る",
       "tuner": "チューナー {{index}}（{{types}}）",
-      "unassigned": "割り当てなし",
-      "timelineLabel": "チューナーごとの割り当て",
-      "block": "EDCB の予約がチューナーを使う時間帯",
-      "barTooltip": "{{name}}：{{start}} 〜 {{end}}・{{state}}",
-      "column": {
-        "program": "番組",
-        "broadcast": "放送",
-        "planned": "録画する予定",
-        "priority": "優先度",
-        "state": "状態",
-        "record": "録画する"
-      },
-      "plannedOn": "{{start}} 〜 {{end}}（チューナー {{tuner}}）",
-      "state": {
-        "PENDING": "割り当て待ち",
-        "OK": "録画できる",
-        "PARTIAL": "一部のみ",
-        "CONFLICT": "競合"
-      },
-      "recording": "録画中の予約は、録画をやめられません",
+      "block": "EDCB の予約",
       "worsened": "ほかの時間帯の予約にも影響します",
       "worsenedItem": "{{name}}（{{service}}・{{date}}）：{{from}} → {{to}}",
       "trialHint": "試算の結果です。保存するまで予約は変わりません。保存するまでに番組表や録画の状態が変わると、結果が変わることがあります。",
       "saved": "保存しました",
       "saveError": "保存できませんでした。もう一度試してください",
       "save": "保存",
-      "viewerHint": "視聴者ロールのユーザーは、予約を変えられません"
+      "viewerHint": "視聴者ロールのユーザーは、予約を変えられません",
+      "prefer": "この番組を優先する",
+      "group": {
+        "conflict": "録画できない番組",
+        "partial": "一部のみ録画する番組",
+        "ok": "録画する番組",
+        "disabled": "無効にした予約"
+      },
+      "problem": {
+        "conflict": "「{{name}}」（{{service}}）は、チューナーが足りず、録画できない見込みです",
+        "partial": "「{{name}}」（{{service}}）は、チューナーが足りず、一部しか録画できない見込みです"
+      },
+      "shortage": "{{range}} に{{programs}}番組が重なり、使えるチューナーは{{tuners}}本です",
+      "trialResolved": "競合が解ける見込みです",
+      "problemCount": {
+        "conflict": "チューナーが足りず、{{count}}番組が録画できない見込みです",
+        "partial": "チューナーが足りず、{{count}}番組が一部しか録画できない見込みです"
+      }
     },
     "reserve": "録画予約",
     "reserveProgram": "{{name}}を録画予約",
