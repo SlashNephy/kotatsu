@@ -33,7 +33,15 @@ import { fetchQuery, graphql, readInlineData, useRelayEnvironment } from 'react-
 
 import { AdminPage } from '../../admin/AdminPage';
 import { useAction } from '../../admin/useAction';
-import { EmptyState, zonedFormat, DataTable, LoadMore, ProgramTitle } from '../../futon';
+import {
+  EmptyState,
+  zonedFormat,
+  DataTable,
+  LoadMore,
+  ProgramTitle,
+  clearActionNotice,
+  notifyActionFailed,
+} from '../../futon';
 import {
   jobKindLabel,
   jobStates,
@@ -168,7 +176,6 @@ function Jobs() {
   const [state, setState] = useState<JobStateName>('RUNNING');
   const [fetchKey, setFetchKey] = useState(0);
   const [opened, setOpened] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const { run, busy } = useAction();
   const data = useLazyLoadQuery<jobsQuery>(
     query,
@@ -258,10 +265,10 @@ function Jobs() {
     }
   };
   const counts = new Map(data.jobCounts.map((count) => [count.state, count.count]));
-  const fail = (caught: unknown) => setError(settingsErrorMessage(t, caught));
+  const fail = (caught: unknown) => notifyActionFailed(settingsErrorMessage(t, caught));
   const retry = (id: string) =>
     run(async () => {
-      setError(null);
+      clearActionNotice();
       const result = await mutate<jobsRetryMutation>(
         environment,
         graphql`
@@ -279,7 +286,7 @@ function Jobs() {
     }, fail);
   const cancel = (id: string) =>
     run(async () => {
-      setError(null);
+      clearActionNotice();
       const result = await mutate<jobsCancelMutation>(
         environment,
         graphql`
@@ -301,11 +308,6 @@ function Jobs() {
       <Text size="sm" c="dimmed">
         {t('admin.jobs.description')}
       </Text>
-      {error !== null && (
-        <Alert color="red" role="alert" withCloseButton onClose={() => setError(null)}>
-          {error}
-        </Alert>
-      )}
       <Tabs
         value={state}
         onChange={(value) => {

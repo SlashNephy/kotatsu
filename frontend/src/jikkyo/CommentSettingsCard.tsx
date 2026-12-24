@@ -308,7 +308,11 @@ export function CommentSettingsCard() {
               }}
               flex={1}
             />
-            <Button variant="default" onClick={addUser} disabled={userText === ''}>
+            <Button
+              variant="default"
+              onClick={addUser}
+              disabled={userText === '' || comments.mutedUsers.includes(userText)}
+            >
               {t('settings.comments.add')}
             </Button>
           </Group>

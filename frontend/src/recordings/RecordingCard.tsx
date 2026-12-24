@@ -108,7 +108,11 @@ export function RecordingCard({
     errors: Number(recording.errors ?? 0),
     scrambled: Number(recording.scrambled ?? 0),
   };
-  const damaged = quality.drops > 0 || quality.errors > 0 || quality.scrambled > 0;
+  // スクランブルのマークを出す録画では、スクランブルの数だけを理由に警告のマークを重ねない。
+  const damaged =
+    quality.drops > 0 ||
+    quality.errors > 0 ||
+    (quality.scrambled > 0 && recording.scrambleWarning !== true);
   // 再生位置は途切れた区間を含めないので、長さからも引く。
   const duration = recordingPosition(
     recording.recordedFrom,
@@ -124,6 +128,7 @@ export function RecordingCard({
     <Card
       withBorder
       padding={0}
+      flex={1}
       renderRoot={(props) => (
         <Link
           {...props}
@@ -159,6 +164,7 @@ export function RecordingCard({
           previewUrl={recording.previewUrl}
           watchFrame={recording.watchFrame}
           progress={progress}
+          recording={recording.state === 'RECORDING'}
         />
         {/* 視聴済みの録画は、サムネイルの右下にマークを出す (#2183)。右上と左上には、一覧が操作のボタンを重ねる。 */}
         {recording.watched === true && (
@@ -175,7 +181,7 @@ export function RecordingCard({
           </Badge>
         )}
       </Box>
-      {/* カードは並びの行の高さまで伸びる。伸びた分は日時の行に足し、隣で日時とバッジが 2 行に折り返しても、サービスの行を揃える。 */}
+      {/* カードは並びの行の高さまで伸びる。伸びた分は日時の行に足し、隣で日時が 2 行に折り返しても、サービスの行を揃える。 */}
       {/* 切れ目のない英字の番組名、局名、タグも、カードの幅で折り返す (#2967)。 */}
       <Stack gap={0} p="xs" flex={1} style={{ overflowWrap: 'anywhere' }}>
         {/* 番組名は 2 行までにし、1 行でも 2 行分の高さを取って、並んだカードの日時やサービスの行を揃える。 */}
@@ -183,14 +189,20 @@ export function RecordingCard({
           <ProgramTitle name={recording.name} highlights={highlights} />
         </Text>
         <Box flex={1}>
-          <Group gap={6} pt={4}>
-            <Text size="xs" c="dimmed">
-              {t('range', {
-                from: (sameYear ? dateTimeFormat : yearDateTimeFormat).format(startAt),
-                to: timeFormat.format(Date.parse(recording.endAt)),
-              })}
-            </Text>
-            {/* 受信に傷があれば、警告のマークを、日時のすぐ右に出す。数は、ツールチップと読み上げで示す。 */}
+          <Text size="xs" c="dimmed" pt={4}>
+            {t('range', {
+              from: (sameYear ? dateTimeFormat : yearDateTimeFormat).format(startAt),
+              to: timeFormat.format(Date.parse(recording.endAt)),
+            })}
+          </Text>
+        </Box>
+        {/* マークの有無でカードの高さが変わらないよう、局名の行の右端に並べる。局名の幅が残らないほどマークが多いときだけ、次の行に折り返す。 */}
+        <Group gap={6} mt="xs" justify="space-between">
+          <Text size="xs" c="dimmed" flex="1 1 0" miw="9em">
+            <ServiceLabel name={recording.service.name} logoUrl={recording.service.logoUrl} />
+          </Text>
+          <Group gap={6} maw="100%">
+            {/* 受信に傷があれば、警告のマークを出す。数は、ツールチップと読み上げで示す。 */}
             {damaged && (
               <Tooltip label={t('recordings.qualityCounts', quality)}>
                 <TriangleAlert
@@ -201,9 +213,10 @@ export function RecordingCard({
                 />
               </Tooltip>
             )}
-            {/* 完了は当たり前なので出さず、録画中や失敗のように目を留めたい状態だけを出す。 */}
+            {/* 完了は当たり前なので出さず、失敗のように目を留めたい状態だけを出す。録画中はサムネイルに出す。 */}
             {/* ドロップありは、警告のマークで分かるので出さない。 */}
             {recording.state !== 'COMPLETED' &&
+              recording.state !== 'RECORDING' &&
               !(recording.state === 'COMPLETED_WITH_ERRORS' && damaged) && (
                 <RecordingStateBadge state={recording.state} size="xs" />
               )}
@@ -249,10 +262,7 @@ export function RecordingCard({
               </Tooltip>
             )}
           </Group>
-        </Box>
-        <Text size="xs" c="dimmed" mt="xs">
-          <ServiceLabel name={recording.service.name} logoUrl={recording.service.logoUrl} />
-        </Text>
+        </Group>
         {/* タグは、ハッシュタグの形で並べる。 */}
         {tags.length > 0 && (
           <Group gap={8} mt="xs">

@@ -46,11 +46,12 @@ function Login() {
   const [passkeyError, setPasskeyError] = useState<string | null>(null);
   // oidcBeginError は、IdP へ送り出せなかったときのエラー。OIDC のボタンの近くに出す。
   const [oidcBeginError, setOIDCBeginError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  // submitting は、返事を待っているログインの方法。押したボタンだけにスピナーを出し、ほかは押せなくする。
+  const [submitting, setSubmitting] = useState<'password' | 'passkey' | 'oidc' | null>(null);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    setSubmitting(true);
+    setSubmitting('password');
     setError(null);
     setPasskeyError(null);
     try {
@@ -66,13 +67,13 @@ function Login() {
     } catch (caught) {
       setError(authErrorMessage(t, caught));
     } finally {
-      setSubmitting(false);
+      setSubmitting(null);
     }
   };
 
   // パスキーは、端末を持っていることと、生体認証か PIN の両方を検証するので、それだけでログインできる (設計書 9.3)。
   const loginWithPasskey = async () => {
-    setSubmitting(true);
+    setSubmitting('passkey');
     setError(null);
     setPasskeyError(null);
     try {
@@ -82,13 +83,13 @@ function Login() {
     } catch (caught) {
       setPasskeyError(authErrorMessage(t, caught));
     } finally {
-      setSubmitting(false);
+      setSubmitting(null);
     }
   };
 
   // IdP へ送り出す。戻ってくると、セッションの Cookie を受け取ってホームに進むか、理由を付けてこの画面に戻る。
   const loginWithOIDC = async () => {
-    setSubmitting(true);
+    setSubmitting('oidc');
     setError(null);
     setPasskeyError(null);
     setOIDCBeginError(null);
@@ -97,7 +98,7 @@ function Login() {
       window.location.assign(authorizationUrl);
     } catch (caught) {
       setOIDCBeginError(authErrorMessage(t, caught));
-      setSubmitting(false);
+      setSubmitting(null);
     }
   };
 
@@ -130,7 +131,11 @@ function Login() {
               {error}
             </Alert>
           )}
-          <Button type="submit" loading={submitting}>
+          <Button
+            type="submit"
+            loading={submitting === 'password'}
+            disabled={username === '' || password === '' || submitting !== null}
+          >
             {t('auth.login.submit')}
           </Button>
         </Stack>
@@ -139,8 +144,8 @@ function Login() {
       <Stack gap="xs">
         <Button
           variant="light"
-          loading={submitting}
-          disabled={!canUsePasskey}
+          loading={submitting === 'passkey'}
+          disabled={!canUsePasskey || submitting !== null}
           onClick={() => void loginWithPasskey()}
           leftSection={<ScanFace size={16} aria-hidden />}
         >
@@ -161,7 +166,8 @@ function Login() {
         <Stack gap="xs">
           <Button
             variant="default"
-            loading={submitting}
+            loading={submitting === 'oidc'}
+            disabled={submitting !== null}
             onClick={() => void loginWithOIDC()}
             leftSection={<LogIn size={16} aria-hidden />}
           >

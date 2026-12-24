@@ -13,7 +13,7 @@ import {
   Title,
 } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { TriangleAlert, Save, Undo2 } from 'lucide-react';
+import { TriangleAlert } from 'lucide-react';
 import { Suspense, useState, useTransition } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
@@ -30,6 +30,7 @@ import {
   zonedFormat,
   DataTable,
   ProgramTitle,
+  notifyActionDone,
 } from '../futon';
 import { readableParams } from '../futon/readableId';
 import { broadcastDay, dateOf } from '../guide/layout';
@@ -261,11 +262,7 @@ function Conflict({ reservationId }: { reservationId: string }) {
     return (
       <Alert color="teal">
         <Group gap="xs">
-          <Text size="sm">
-            {saved
-              ? t('reservations.conflict.resolvedAfterSave')
-              : t('reservations.conflict.resolved')}
-          </Text>
+          <Text size="sm">{t('reservations.conflict.resolved')}</Text>
           <Anchor component={Link} to="/reservations" size="sm">
             {t('reservations.conflict.back')}
           </Anchor>
@@ -318,6 +315,7 @@ function Conflict({ reservationId }: { reservationId: string }) {
         });
       }
       setSaved(true);
+      notifyActionDone(t('reservations.conflict.saved'));
       startTransition(() => {
         setDrafts({});
         setSaveCount((n) => n + 1);
@@ -450,14 +448,15 @@ function Conflict({ reservationId }: { reservationId: string }) {
         </Text>
       ) : (
         <Stack gap="xs">
+          <Group>
+            <Button onClick={() => void save()} disabled={!dirty || pending} loading={saving}>
+              {t('reservations.conflict.save')}
+            </Button>
+          </Group>
+          {/* ボタンの下に出し、値を変えたときにボタンが動かないようにする。 */}
           {dirty && (
             <Text size="sm" c="dimmed">
               {t('reservations.conflict.trialHint')}
-            </Text>
-          )}
-          {saved && !dirty && (
-            <Text size="sm" c="teal" role="status">
-              {t('reservations.conflict.saved')}
             </Text>
           )}
           {saveError && (
@@ -465,24 +464,6 @@ function Conflict({ reservationId }: { reservationId: string }) {
               {t('reservations.conflict.saveError')}
             </Text>
           )}
-          <Group gap="xs">
-            <Button
-              leftSection={<Save size={16} aria-hidden />}
-              onClick={() => void save()}
-              disabled={!dirty || pending}
-              loading={saving}
-            >
-              {t('reservations.conflict.save')}
-            </Button>
-            <Button
-              variant="default"
-              leftSection={<Undo2 size={16} aria-hidden />}
-              onClick={() => update(() => ({}))}
-              disabled={!dirty || saving}
-            >
-              {t('reservations.conflict.discard')}
-            </Button>
-          </Group>
         </Stack>
       )}
     </Stack>
@@ -588,9 +569,10 @@ function EntryRow({
         </>
       )}
       {trial == null ? (
-        <Badge color="gray" variant="light">
-          {t('reservations.disabled')}
-        </Badge>
+        // 無効なことは「録画する」のスイッチで分かる。
+        <Text size="sm" c="dimmed">
+          —
+        </Text>
       ) : (
         <StateBadge state={shown.state} />
       )}

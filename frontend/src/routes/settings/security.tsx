@@ -5,13 +5,13 @@ import {
   Code,
   Fieldset,
   Group,
-  Image,
   PinInput,
   SimpleGrid,
   Stack,
   Text,
   TextInput,
   Title,
+  Menu,
 } from '@mantine/core';
 import { LockKeyhole, LogIn, ScanFace, ShieldCheck, RefreshCw, Trash2, Pencil } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
@@ -19,7 +19,7 @@ import { Suspense, startTransition, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
-import { renderSVG } from 'uqr';
+import { TotpSecret } from '../../auth/TotpSecret';
 
 import { authApi, type OIDCStatus } from '../../auth/api';
 import { settingsErrorMessage } from '../../settings/errors';
@@ -33,6 +33,9 @@ import {
   useDocumentTitle,
   PageBreadcrumbs,
   CardTitle,
+  MoreMenu,
+  clearActionNotice,
+  notifyActionFailed,
 } from '../../futon';
 import { mutate } from '../../settings/mutate';
 import { reauthMethods, useReauthGate } from '../../settings/useReauthGate';
@@ -158,12 +161,11 @@ function Security() {
   const refresh = () => startTransition(() => setFetchKey((key) => key + 1));
   const methods = reauthMethods(data.secondFactors, data.passkeys, oidc);
   const gate = useReauthGate(methods, path);
-  const [error, setError] = useState<string | null>(null);
   const [linked, setLinked] = useState(search.linked === 'oidc');
-  const fail = (caught: unknown) => setError(settingsErrorMessage(t, caught));
+  const fail = (caught: unknown) => notifyActionFailed(settingsErrorMessage(t, caught));
   // run は、前の操作のエラーを消してから、操作を行う。
   const run: Run = (operation, onError, onCancel, onWaiting) => {
-    setError(null);
+    clearActionNotice();
     gate.run(operation, onError, onCancel, onWaiting);
   };
 
@@ -171,11 +173,6 @@ function Security() {
     <Stack gap="md">
       {gate.modal}
       <SudoGate methods={methods} returnTo={path}>
-        {error !== null && (
-          <Alert color="red" role="alert" withCloseButton onClose={() => setError(null)}>
-            {error}
-          </Alert>
-        )}
         {linked && (
           <Alert color="teal" role="status" withCloseButton onClose={() => setLinked(false)}>
             {t('settings.account.oidcLinked', { name: oidc.displayName })}
@@ -420,14 +417,9 @@ function TwoFactor({
         {enrollment !== null && (
           <Stack gap="xs">
             <Text size="sm">{t('auth.enroll.description')}</Text>
-            <Image
-              src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(renderSVG(enrollment.uri))}`}
-              alt={t('auth.enroll.qr')}
-              w={180}
-              h={180}
-            />
-            <Code>{enrollment.secret}</Code>
+            <TotpSecret uri={enrollment.uri} secret={enrollment.secret} />
             <PinInput
+              styles={{ root: { justifyContent: 'center' } }}
               length={6}
               type="number"
               oneTimeCode
@@ -579,24 +571,22 @@ function Passkeys({
                   {t('settings.password.cancel')}
                 </Button>
               ) : (
-                <Button
-                  leftSection={<Pencil size={12} aria-hidden />}
-                  size="compact-sm"
-                  variant="default"
-                  onClick={() => setEditing({ id: passkey.id, name: passkey.name })}
-                >
-                  {t('settings.account.rename')}
-                </Button>
+                <MoreMenu name={passkey.name}>
+                  <Menu.Item
+                    leftSection={<Pencil size={16} aria-hidden />}
+                    onClick={() => setEditing({ id: passkey.id, name: passkey.name })}
+                  >
+                    {t('settings.account.rename')}
+                  </Menu.Item>
+                  <Menu.Item
+                    color="red"
+                    leftSection={<Trash2 size={16} aria-hidden />}
+                    onClick={() => remove(passkey.id)}
+                  >
+                    {t('settings.account.delete')}
+                  </Menu.Item>
+                </MoreMenu>
               )}
-              <Button
-                leftSection={<Trash2 size={12} aria-hidden />}
-                size="compact-sm"
-                variant="default"
-                color="red"
-                onClick={() => remove(passkey.id)}
-              >
-                {t('settings.account.delete')}
-              </Button>
             </Group>
           </Group>
         ))}

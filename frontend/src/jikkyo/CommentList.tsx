@@ -62,6 +62,7 @@ export function CommentList({ rows, onMuteUser, height = 240, frozen = false }: 
     <ScrollArea
       h={height}
       type="auto"
+      overscrollBehavior="contain"
       viewportRef={viewport}
       onScrollPositionChange={() => {
         const element = viewport.current;

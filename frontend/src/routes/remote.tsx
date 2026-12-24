@@ -5,12 +5,12 @@ import {
   Button,
   Card,
   Group,
-  Loader,
   SegmentedControl,
   Slider,
   Stack,
   Text,
   Title,
+  Skeleton,
 } from '@mantine/core';
 import { createFileRoute } from '@tanstack/react-router';
 import {
@@ -64,7 +64,7 @@ function RemotePage() {
   useDocumentTitle([t('remote.title')]);
 
   return (
-    <Stack gap="md" maw={560}>
+    <Stack gap="md" maw={560} w="100%" mx="auto">
       <Title order={2}>{t('remote.title')}</Title>
       <ErrorBoundary
         fallback={(error, retry) => (
@@ -350,7 +350,7 @@ function PlayerRemote({ player }: { player: Player }) {
           ))}
 
         {/* 別のチャンネルや録画を開かせる (キャスト、#802)。 */}
-        <Suspense fallback={<Loader size="sm" />}>
+        <Suspense fallback={<Skeleton h={120} />}>
           <RemoteOpen onOpen={(target) => send({ type: 'OPEN', ...target })} />
         </Suspense>
 

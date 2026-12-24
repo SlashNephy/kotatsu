@@ -193,7 +193,6 @@ export const CaptionsStates: Story = {
               settingsLink: <Anchor size="sm">録画の既定値の画面でモデルを置く</Anchor>,
               onGenerate: () => {},
               requesting: false,
-              failed: false,
             }}
           />
         </Paper>

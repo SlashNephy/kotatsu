@@ -3,7 +3,6 @@ import {
   Button,
   Code,
   CopyButton,
-  Image,
   Loader,
   PinInput,
   SimpleGrid,
@@ -14,7 +13,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { Check, Copy } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { renderSVG } from 'uqr';
+import { TotpSecret } from '../../auth/TotpSecret';
 
 import { AuthError, authApi, type TOTPEnrollment } from '../../auth/api';
 import { AuthCard } from '../../auth/AuthCard';
@@ -101,20 +100,7 @@ function Enroll() {
         error === null && <Loader mx="auto" />
       ) : (
         <>
-          <Image
-            src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(renderSVG(enrollment.uri))}`}
-            alt={t('auth.enroll.qr')}
-            w={200}
-            h={200}
-            mx="auto"
-            bg="white"
-            p="xs"
-            radius="md"
-          />
-          <Stack gap={4}>
-            <Text size="sm">{t('auth.enroll.secret')}</Text>
-            <Code block>{enrollment.secret.match(/.{1,4}/g)?.join(' ')}</Code>
-          </Stack>
+          <TotpSecret uri={enrollment.uri} secret={enrollment.secret} />
           <form onSubmit={(event) => void submit(event)}>
             <Stack>
               <Stack gap={4}>

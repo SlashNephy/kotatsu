@@ -295,7 +295,6 @@ function BackupSettings() {
           </Text>
           <AutoSaveNumberInput
             size="xs"
-            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.backup.intervalHours')}
             min={1}
             max={720}
@@ -306,7 +305,6 @@ function BackupSettings() {
           />
           <AutoSaveNumberInput
             size="xs"
-            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.backup.generations')}
             min={1}
             max={365}

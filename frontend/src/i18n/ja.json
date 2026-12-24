@@ -1087,7 +1087,6 @@
       }
     },
     "filter": {
-      "all": "すべて",
       "problems": "録画が欠ける見込み",
       "rule": "ルール: {{name}}",
       "unknownRule": "見つからないルール",
@@ -1095,9 +1094,8 @@
     },
     "attention": "録画が欠ける見込みの予約が{{count}}件あります",
     "empty": "この期間の予約はありません",
-    "range": "{{from}}から{{to}}までの予約を出しています",
+    "range": "{{from}} 〜 {{to}}の予約",
     "timeTab": "時刻予約",
-    "timeRange": "これからの時刻予約を、期間を区切らずに出しています",
     "timeEmpty": "これからの時刻予約はありません",
     "timeEmptyHint": "「時刻予約を作成」から作ると、ここに並びます。",
     "emptyHint": "番組表の番組から録画予約するか、ルールを作ると、ここに並びます。",
@@ -1146,8 +1144,7 @@
       "description": "チューナーを取り合っている予約を並べています。優先度を変えるか録画をやめると、保存する前に割り当てを試算します。",
       "notFound": "この予約は見つからないか、録画の対象ではありません",
       "resolved": "この予約の競合は解けています",
-      "resolvedAfterSave": "保存しました。この予約の競合は解けています",
-      "disabledAfterSave": "保存しました。この予約は録画しないので、比較から外れました",
+      "disabledAfterSave": "この予約は録画しないので、比較から外れました",
       "back": "予約の一覧に戻る",
       "tuner": "チューナー {{index}}（{{types}}）",
       "unassigned": "割り当てなし",
@@ -1173,10 +1170,9 @@
       "worsened": "ほかの時間帯の予約にも影響します",
       "worsenedItem": "{{name}}（{{service}}・{{date}}）：{{from}} → {{to}}",
       "trialHint": "試算の結果です。保存するまで予約は変わりません。保存するまでに番組表や録画の状態が変わると、結果が変わることがあります。",
-      "saved": "保存しました。保存した後の割り当てを表示しています",
+      "saved": "保存しました",
       "saveError": "保存できませんでした。もう一度試してください",
       "save": "保存",
-      "discard": "変更を取り消す",
       "viewerHint": "視聴者ロールのユーザーは、予約を変えられません"
     },
     "reserve": "録画予約",
@@ -1201,14 +1197,12 @@
     "filter": {
       "search": "名前、メモ、キーワードで検索",
       "state": "状態で絞り込む",
-      "stateAll": "すべての状態",
       "states": {
         "enabled": "有効",
         "disabled": "無効",
         "outOfValidity": "期間外"
       },
       "reservations": "予約で絞り込む",
-      "reservationsAll": "予約の有無を問わない",
       "reservationStates": {
         "some": "これからの予約あり",
         "none": "これからの予約なし"
@@ -1384,7 +1378,6 @@
     "preview": {
       "title": "一致するこれからの番組",
       "noConditions": "条件を入れると、一致する番組をここに表示します",
-      "unconditioned": "条件なし：絞り込みの条件だけのルールは、どの番組も予約しません",
       "error": "プレビューを取れませんでした",
       "staleResults": "前の条件に一致した番組です。今の条件では求められませんでした",
       "empty": "一致する番組はありません",
@@ -1404,7 +1397,8 @@
       "genres": "ジャンル",
       "schedule": "スケジュール",
       "recording": "予約のしかた"
-    }
+    },
+    "durationOrder": "最大の長さは、最低の長さ以上にしてください"
   },
   "recordings": {
     "detail": "録画の詳細",
@@ -1488,9 +1482,6 @@
     "services": "放送局",
     "from": "放送日（から）",
     "to": "放送日（まで）",
-    "order": "並び順",
-    "newestFirst": "新しい順",
-    "oldestFirst": "古い順",
     "filter": "絞り込む",
     "filters": "絞り込み",
     "filtersActive": "絞り込み（{{count}} 件の条件）",
@@ -1643,7 +1634,8 @@
     "playOptions": "再生のほかの操作",
     "saveOptions": "保存のほかの操作",
     "titleMenu": "録画のほかの操作",
-    "play": "再生"
+    "play": "再生",
+    "savedOffline": "端末に保存した録画"
   },
   "player": {
     "normalizeVolume": "音量を補正する",
@@ -2054,7 +2046,6 @@
     },
     "multi": {
       "title": "並べて見る",
-      "back": "ライブの一覧へ",
       "open": "並べて見る",
       "add": "並べる放送局",
       "addPlaceholder": "放送局を選択",
@@ -2062,7 +2053,8 @@
       "remove": "この映像を閉じる",
       "active": "音を出しています",
       "empty": "並べている放送局はありません",
-      "emptyHint": "上で放送局を選んで追加してください。並べる数は決めていません"
+      "emptyHint": "上で放送局を選んで追加してください。並べる数は決めていません",
+      "inactive": "音を出していない画面"
     }
   },
   "timeshift": {
@@ -2184,7 +2176,7 @@
       "tunerServerUnchecked": "まだ確認していません",
       "healthy": "正常",
       "degraded": "縮退中",
-      "degradedSince": "{{since}}から縮退しています",
+      "degradedSince": "{{since}}から",
       "tunerServerKind": "種類: {{kind}}",
       "tunerServerKindVersion": "種類: {{kind}} {{version}}",
       "lastError": "最後のエラー: {{error}}",
@@ -2619,7 +2611,7 @@
       "animeTokenHelp": "作品IDの対応を、AnnictとAniListから引いて作るのに使います。armの対応より優先し、armにない新しい作品も結びつけます。Annictの「アプリ」の設定で、読み込みの権限の個人用アクセストークンを作って入れてください",
       "animeTokenConfigured": "設定済み",
       "animeTokenNotConfigured": "未設定",
-      "animeTokenKept": "設定済み（変えるときだけ入れる）",
+      "animeTokenKept": "変更するときだけ入力",
       "animeTokenDelete": "トークンを削除",
       "networkActivity": "外部との通信の記録",
       "networkActivityRetentionDays": "保持期間（日）",
@@ -2665,7 +2657,7 @@
       "dramaTokenConfigured": "設定済み",
       "dramaTokenConfiguredHint": "設定済み（…{{hint}}）",
       "dramaTokenNotConfigured": "未設定",
-      "dramaTokenKept": "設定済み（変えるときだけ入れる）",
+      "dramaTokenKept": "変更するときだけ入力",
       "dramaTokenDelete": "トークンを削除",
       "dramaTokenMissing": "TMDBのトークンを入れていないので、有効にしても問い合わせません。下の欄に入れてください。",
       "dramaOverrides": "作品の指定",
@@ -2794,7 +2786,7 @@
       "redirectUri": "リダイレクトURI",
       "clientId": "クライアントID",
       "clientSecret": "クライアントシークレット",
-      "secretKept": "登録済み（変えるときだけ入れる）"
+      "secretKept": "変更するときだけ入力"
     },
     "googleDrive": {
       "title": "Google Drive",
@@ -2804,7 +2796,7 @@
       "redirectUri": "リダイレクトURI",
       "clientId": "クライアントID",
       "clientSecret": "クライアントシークレット",
-      "secretKept": "登録済み（変えるときだけ入れる）",
+      "secretKept": "変更するときだけ入力",
       "configured": "登録済み",
       "notConfigured": "未登録",
       "connect": "接続する",
@@ -2959,7 +2951,6 @@
     "errorFailed": "保存できませんでした。時間をおいてやり直してください",
     "playSaved": "オフライン再生",
     "remove": "端末から削除",
-    "removeNamed": "{{name}}を端末から削除",
     "savedSize": "端末に保存しました（{{size}}）",
     "notFound": "この録画は、端末に保存されていません",
     "offlineLink": "端末に保存した録画を見る"
@@ -3024,7 +3015,6 @@
     "recorded": "録画",
     "recordingCount": "{{label}}（{{count}}件）",
     "moreRecorded": "ほか{{count}}話",
-    "menu": "{{title}}のメニュー",
     "rerun": "再",
     "seasonFilter": "放送の時期",
     "allSeasons": "すべての時期",
@@ -3077,7 +3067,8 @@
         "youtube": "YouTube"
       },
       "chooseButton": "配信サービス（{{count}}）"
-    }
+    },
+    "work": "作品"
   },
   "animeRecords": {
     "wishlistHint": "連携すると、AnnictとAniListで「見たい」「見てる」にした作品の、これからの放送を、録画の候補として出します。",
@@ -3404,5 +3395,6 @@
     "recordOnDeviceHelp": "切ると、この端末のライブ視聴と録画の再生では、見たドラマのエピソードを記録しません。見たアニメは、アニメの記録の欄で別に切り替えます。この設定は端末ごとに保存し、ほかの端末とは同期しません。",
     "threshold": "見たとみなす割合",
     "thresholdHelp": "番組の長さのうち、実際に再生した長さがこの割合に届いたら、見たエピソードにします。見たアニメを記録する割合とは別です"
-  }
+  },
+  "moreActions": "{{name}}の操作"
 }

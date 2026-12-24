@@ -82,14 +82,15 @@ describe('GoogleDriveSettings (#1902)', () => {
     expect(handlers.onConnect).toHaveBeenCalledOnce();
   });
 
-  test('接続したら、見せるフォルダを出し、外せる', () => {
+  test('接続したら、見せるフォルダを出し、外せる', async () => {
     const handlers = renderSettings({
       ...connected,
       folders: [{ id: 'f1', name: '録画のバックアップ', libraryName: 'backup' }],
     });
     expect(screen.getByText('backup')).toBeDefined();
     expect(screen.getByText('フォルダ: 録画のバックアップ')).toBeDefined();
-    fireEvent.click(screen.getByRole('button', { name: '登録を解除' }));
+    fireEvent.click(screen.getByRole('button', { name: 'backupの操作' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '登録を解除' }));
     expect(handlers.onRemoveFolder).toHaveBeenCalledWith('f1');
     expect(screen.getByRole('button', { name: 'フォルダを追加' })).toBeDefined();
   });

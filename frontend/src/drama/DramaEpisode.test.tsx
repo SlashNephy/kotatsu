@@ -1,5 +1,5 @@
 import { MantineProvider } from '@mantine/core';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RelayEnvironmentProvider } from 'react-relay';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -83,13 +83,14 @@ describe('parseTMDBSeriesId', () => {
 });
 
 describe('DramaEpisode', () => {
-  test('作品名、シーズンとエピソード、エピソードの名前と、TMDB のエピソードのページを出す', () => {
+  test('作品名、シーズンとエピソード、エピソードの名前を出し、TMDB のエピソードのページをメニューに置く', async () => {
     renderEpisode(episode(), false);
 
     expect(screen.getByText('もうパパ！')).toBeDefined();
     expect(screen.getByText('シーズン1 第7話')).toBeDefined();
     expect(screen.getByText('「第7話の名前」')).toBeDefined();
-    const link = screen.getByRole('link', { name: 'TMDB' });
+    fireEvent.click(screen.getByRole('button', { name: 'もうパパ！の操作' }));
+    const link = await screen.findByRole('menuitem', { name: 'TMDB' });
     expect(link.getAttribute('href')).toBe(
       'https://www.themoviedb.org/tv/331304/season/1/episode/7',
     );
@@ -99,7 +100,7 @@ describe('DramaEpisode', () => {
     expect(screen.queryByRole('button', { name: '作品を変更' })).toBeNull();
   });
 
-  test('エピソードを決められなければ、作品のページだけを出す', () => {
+  test('エピソードを決められなければ、メニューから作品のページを開く', async () => {
     renderEpisode(
       episode({
         seasonNumber: null,
@@ -111,9 +112,9 @@ describe('DramaEpisode', () => {
     );
 
     expect(screen.queryByText(/シーズン/)).toBeNull();
-    expect(screen.getByRole('link', { name: 'TMDB' }).getAttribute('href')).toBe(
-      'https://www.themoviedb.org/tv/331304',
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'もうパパ！の操作' }));
+    const link = await screen.findByRole('menuitem', { name: 'TMDB' });
+    expect(link.getAttribute('href')).toBe('https://www.themoviedb.org/tv/331304');
   });
 
   test('エピソードの名前が話数だけの仮の名前なら、その名前を出さない', () => {

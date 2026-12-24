@@ -1,3 +1,4 @@
+import futonClasses from '../futon/pressable.module.css';
 import {
   Anchor,
   Code,
@@ -9,6 +10,7 @@ import {
   Text,
   TextInput,
   UnstyledButton,
+  Skeleton,
 } from '@mantine/core';
 import { DataTable } from '../futon';
 import { Suspense, useEffect, useRef, useState } from 'react';
@@ -166,7 +168,7 @@ export function FileNameTemplateField({
 // 既定値を読む間は、ここだけを待たせ、まわりのフォームの入力を失わないようにする。
 export function InheritedFileNameTemplateField(props: Omit<Props, 'fallback'>) {
   return (
-    <Suspense fallback={<Loader size="xs" />}>
+    <Suspense fallback={<Skeleton h={130} />}>
       <WithDefault {...props} />
     </Suspense>
   );
@@ -354,6 +356,7 @@ function Help({
             <Table.Tr key={item.snippet}>
               <Table.Td>
                 <UnstyledButton
+                  className={futonClasses.pressable}
                   disabled={disabled}
                   onClick={() => onInsert(item.snippet)}
                   aria-label={t('fileNameTemplate.insert', { snippet: item.snippet })}

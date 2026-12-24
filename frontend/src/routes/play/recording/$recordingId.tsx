@@ -6,7 +6,14 @@ import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useMutation, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../../relay/useLazyLoadQuery';
 
-import { ErrorBoundary, PageLoader, ProgramTitle, useNow, PageBreadcrumbs } from '../../../futon';
+import {
+  ErrorBoundary,
+  PageLoader,
+  ProgramTitle,
+  useNow,
+  PageBreadcrumbs,
+  notifyActionFailed,
+} from '../../../futon';
 import { graphQLErrorDetails } from '../../../relay/environment';
 import {
   autoCaptionsActive,
@@ -257,7 +264,6 @@ function Player({ recordingId, start }: { recordingId: string; start: number | u
       refresh();
     }
   }, [requested]);
-  const [captionsError, setCaptionsError] = useState(false);
   const [generateCaptions, requestingCaptions] =
     useMutation<RecordingIdPlayGenerateCaptionsMutation>(graphql`
       mutation RecordingIdPlayGenerateCaptionsMutation($id: ID!) {
@@ -332,16 +338,15 @@ function Player({ recordingId, start }: { recordingId: string; start: number | u
                   generateCaptions({
                     variables: { id: recordingId },
                     onCompleted: (_response, errors) => {
-                      const failed = (errors ?? []).length > 0;
-                      setCaptionsError(failed);
-                      if (!failed) {
+                      if ((errors ?? []).length > 0) {
+                        notifyActionFailed(t('recordings.actionError'));
+                      } else {
                         setRequested((count) => count + 1);
                       }
                     },
-                    onError: () => setCaptionsError(true),
+                    onError: () => notifyActionFailed(t('recordings.actionError')),
                   }),
           requesting: requestingCaptions,
-          failed: captionsError,
         };
   // channelId は、実況のチャンネルの ID。実況を切っているユーザーにもボタンを出すため、外部へ問い合わせずに返る値を使う (設計書 7.4)。
   const channelId = recording.service.jikkyoChannelId ?? null;

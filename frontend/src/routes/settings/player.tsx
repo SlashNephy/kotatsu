@@ -218,7 +218,6 @@ function PlayerSettings() {
                   saveCallbacks,
                 )
               }
-              styles={{ wrapper: { maxWidth: 240 } }}
             />
           </Stack>
           <Switch
@@ -279,7 +278,6 @@ function PlayerSettings() {
                 deviceSave(setVideoDecoder)(name);
               }
             }}
-            styles={{ wrapper: { maxWidth: 240 } }}
           />
           {/* GPU の負荷と、拡大する大きさは端末の画面によるので、端末ごとに保存する (#1654)。 */}
           <Switch
@@ -309,7 +307,6 @@ function PlayerSettings() {
                 deviceSave(setSuperResolutionMethod)(method);
               }
             }}
-            styles={{ wrapper: { maxWidth: 240 } }}
           />
           {/* 鮮鋭化の強さ。映像の質と画面によって好みが分かれるので、RTX Video Super Resolution の品質の段階のように選ばせる (#1654)。 */}
           <Select
@@ -328,7 +325,6 @@ function PlayerSettings() {
                 deviceSave(setSuperResolutionStrength)(strength);
               }
             }}
-            styles={{ wrapper: { maxWidth: 240 } }}
           />
           {/* 画面が HDR を出せるかは端末によるので、端末ごとに保存する (#1656)。 */}
           <Switch
@@ -381,7 +377,6 @@ function PlayerSettings() {
                   interpolationRates.find((rate) => String(rate) === value) ?? null,
                 )
               }
-              styles={{ wrapper: { maxWidth: 240 } }}
             />
           </Stack>
           <AutoSaveTextInput
@@ -409,7 +404,6 @@ function PlayerSettings() {
 
               return Promise.resolve(true);
             }}
-            styles={{ wrapper: { maxWidth: 480 } }}
           />
           <DataBroadcastZipcodeInput />
           <DataBroadcastStorageReset />

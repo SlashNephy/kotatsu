@@ -369,7 +369,7 @@ function ServiceSettings() {
         <Text size="sm" c="dimmed">
           {t('admin.system.servicesDescription')}
         </Text>
-        <ScrollArea.Autosize mah={480} viewportRef={serviceViewport}>
+        <ScrollArea.Autosize mah={480} overscrollBehavior="contain" viewportRef={serviceViewport}>
           <DataTable verticalSpacing="xs" stickyHeader aria-rowcount={data.services.length + 1}>
             <Table.Thead>
               <Table.Tr>
@@ -444,7 +444,7 @@ function ServiceSettings() {
             {t('admin.system.animeChannelsDisabled')}
           </Text>
         )}
-        <ScrollArea.Autosize mah={480} viewportRef={animeViewport}>
+        <ScrollArea.Autosize mah={480} overscrollBehavior="contain" viewportRef={animeViewport}>
           <DataTable stickyHeader data-testid="anime-channels" aria-rowcount={animeRows.length + 1}>
             <Table.Thead>
               <Table.Tr>
@@ -522,7 +522,7 @@ function ServiceSettings() {
         <Text size="sm" c="dimmed">
           {t('admin.system.jikkyoChannelsDescription')}
         </Text>
-        <ScrollArea.Autosize mah={480} viewportRef={jikkyoViewport}>
+        <ScrollArea.Autosize mah={480} overscrollBehavior="contain" viewportRef={jikkyoViewport}>
           <DataTable
             stickyHeader
             data-testid="jikkyo-channels"

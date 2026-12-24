@@ -1,14 +1,6 @@
-import {
-  Anchor,
-  Badge,
-  Button,
-  Group,
-  Image,
-  Popover,
-  Stack,
-  Text,
-  TextInput,
-} from '@mantine/core';
+import { MoreMenu } from '../futon';
+import { ExternalLink } from 'lucide-react';
+import { Badge, Button, Group, Image, Popover, Stack, Text, TextInput, Menu } from '@mantine/core';
 import type { TFunction } from 'i18next';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -140,25 +132,38 @@ export function DramaEpisode({
 
   return (
     <Stack gap="xs" data-testid="drama-episode">
-      <Stack gap={2}>
-        <Group gap="xs" wrap="wrap">
-          <Text size="sm" fw={700}>
-            {name}
-          </Text>
-          {episode.seriesSource === 'OVERRIDE' && (
-            <Badge size="sm" variant="light" color="gray">
-              {t('drama.overridden')}
-            </Badge>
-          )}
-          {canOverride && <DramaOverrideButton programName={programName} episode={episode} />}
-        </Group>
-        {(label !== null || episodeName !== null) && (
+      <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
+        <Stack gap={2} miw={0}>
           <Group gap="xs" wrap="wrap">
-            {label !== null && <Text size="sm">{label}</Text>}
-            {episodeName !== null && <Text size="sm">{`「${episodeName}」`}</Text>}
+            <Text size="sm" fw={700}>
+              {name}
+            </Text>
+            {episode.seriesSource === 'OVERRIDE' && (
+              <Badge size="sm" variant="light" color="gray">
+                {t('drama.overridden')}
+              </Badge>
+            )}
+            {canOverride && <DramaOverrideButton programName={programName} episode={episode} />}
           </Group>
-        )}
-      </Stack>
+          {(label !== null || episodeName !== null) && (
+            <Group gap="xs" wrap="wrap">
+              {label !== null && <Text size="sm">{label}</Text>}
+              {episodeName !== null && <Text size="sm">{`「${episodeName}」`}</Text>}
+            </Group>
+          )}
+        </Stack>
+        <MoreMenu name={name}>
+          <Menu.Item
+            component="a"
+            href={episode.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            leftSection={<ExternalLink size={16} aria-hidden />}
+          >
+            {t('drama.tmdb')}
+          </Menu.Item>
+        </MoreMenu>
+      </Group>
       {episode.watched !== undefined && (
         // 読み直して、状態やエピソードが変わったら、手元の状態を作り直す。
         <DramaWatch
@@ -166,11 +171,6 @@ export function DramaEpisode({
           episode={episode}
         />
       )}
-      <Group gap="sm" wrap="wrap">
-        <Anchor size="sm" href={episode.url} target="_blank" rel="noopener noreferrer">
-          {t('drama.tmdb')}
-        </Anchor>
-      </Group>
     </Stack>
   );
 }

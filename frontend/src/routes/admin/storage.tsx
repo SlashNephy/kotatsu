@@ -1,4 +1,14 @@
-import { Alert, Box, Button, Group, Progress, Stack, Text } from '@mantine/core';
+import {
+  Alert,
+  Box,
+  Button,
+  Group,
+  Progress,
+  Stack,
+  Text,
+  type InputWrapperProps,
+  SimpleGrid,
+} from '@mantine/core';
 import { Camera, HardDrive } from 'lucide-react';
 import { createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -116,7 +126,6 @@ function StorageSettings() {
       <Section icon={Camera} title={t('admin.storage.captures')}>
         <AutoSaveNumberInput
           size="xs"
-          w={320}
           label={t('admin.storage.captureMinFree')}
           description={t('admin.storage.captureMinFreeDescription')}
           min={0}
@@ -193,6 +202,13 @@ function PoolUsage({ free, total, minFree }: { free: number; total: number; minF
   );
 }
 
+const fieldOrder: InputWrapperProps['inputWrapperOrder'] = [
+  'label',
+  'input',
+  'description',
+  'error',
+];
+
 // PoolEditor は、保存先プールの優先順位と容量の閾値を変える。閾値は GB で入力する。
 // どちらも、欄を離れたときか Enter で保存する (#1740)。ただし、閾値を今の空き容量より大きくすると、容量の管理が
 // 次の確認 (数分ごと) で古い録画を消し始め、取り消せないので、すぐには保存せず、確認してから保存する。
@@ -248,10 +264,11 @@ function PoolEditor({
       {pool.freeBytes != null && pool.totalBytes != null && pool.totalBytes > 0 && (
         <PoolUsage free={pool.freeBytes} total={pool.totalBytes} minFree={pool.minFreeBytes} />
       )}
-      <Group gap="xs" align="flex-start">
+      {/* 説明の行の数が違っても欄の高さがそろうよう、説明は欄の下に出す。 */}
+      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
         <AutoSaveNumberInput
           size="xs"
-          w={240}
+          inputWrapperOrder={fieldOrder}
           label={t('admin.system.poolPriority')}
           description={t('admin.system.poolPriorityDescription')}
           min={-1000}
@@ -263,7 +280,7 @@ function PoolEditor({
         <AutoSaveNumberInput
           key={resetKey}
           size="xs"
-          w={320}
+          inputWrapperOrder={fieldOrder}
           label={t('admin.system.poolMinFree')}
           description={t('admin.system.poolMinFreeDescription')}
           min={0}
@@ -271,7 +288,7 @@ function PoolEditor({
           value={pool.minFreeBytes / bytesPerGB}
           onSave={saveMinFree}
         />
-      </Group>
+      </SimpleGrid>
       {confirming !== null && (
         <Alert color="red" role="alert">
           <Stack gap="xs">

@@ -1,4 +1,4 @@
-import { Alert, Button, Group, Modal, Select, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Group, Modal, Select, Stack, TextInput, Skeleton } from '@mantine/core';
 import { useTimeZoneLabel } from '../futon/timeZone';
 import { Suspense, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -51,7 +51,7 @@ export function TimeReservationDialog({ reservation, onClose, onSaved }: Props) 
           <LoadErrorAlert error={error} retry={retry} message={t('reservations.time.loadError')} />
         )}
       >
-        <Suspense fallback={<Text c="dimmed">{t('viewer.loading')}</Text>}>
+        <Suspense fallback={<Skeleton h={60} />}>
           <Form reservation={reservation} onClose={onClose} onSaved={onSaved} />
         </Suspense>
       </ErrorBoundary>
@@ -147,7 +147,7 @@ function Form({ reservation, onClose, onSaved }: Props) {
       <Stack>
         {reservation === undefined && (
           // 編集ではサービスを変えられないので、サービスの一覧は、作るときだけ読む。
-          <Suspense fallback={<Text c="dimmed">{t('viewer.loading')}</Text>}>
+          <Suspense fallback={<Skeleton h={60} />}>
             <ServiceSelect value={service} onChange={setService} />
           </Suspense>
         )}

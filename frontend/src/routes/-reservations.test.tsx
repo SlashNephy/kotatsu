@@ -227,7 +227,7 @@ describe('予約の一覧', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: conflict }));
     expect(screen.getByRole('button', { name: '選択した2件を無効にする' })).toBeDefined();
     await act(async () =>
-      fireEvent.click(screen.getByRole('radio', { name: '録画が欠ける見込み' })),
+      fireEvent.click(screen.getByRole('button', { name: /録画が欠ける見込み/ })),
     );
     await waitFor(() => expect(screen.queryByRole('checkbox', { name: ok })).toBeNull());
     await screen.findByRole('checkbox', { name: conflict });
@@ -240,6 +240,40 @@ describe('予約の一覧', () => {
       expect(
         Object.fromEntries((await states()).map((node) => [node.name, node.enabled])),
       ).toMatchObject({ [ok]: true, [conflict]: false }),
+    );
+  });
+
+  test('絞り込みを変えて読み直す間も、絞り込みのボタンと前の一覧を出したままにする', async () => {
+    const executor = createExecutor(createRootValue(createEventHub(), Date.now()));
+    let release: () => void = () => {};
+    let hold = false;
+    const environment = new Environment({
+      network: Network.create(async (request, variables) => {
+        if (hold) {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+        return (await executor.execute(documentText(request), variables)) as GraphQLResponse;
+      }),
+      store: new Store(new RecordSource()),
+    });
+    await renderRoute(Route, '/reservations', '/reservations', environment);
+    const before = (await screen.findAllByRole('button', { name: '予約の操作' })).length;
+
+    hold = true;
+    const filter = screen.getByRole('button', { name: /録画が欠ける見込み/ });
+    expect(filter.getAttribute('aria-pressed')).toBe('false');
+    await act(async () => fireEvent.click(filter));
+
+    expect(filter.isConnected).toBe(true);
+    expect(filter.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getAllByRole('button', { name: '予約の操作' })).toHaveLength(before);
+
+    hold = false;
+    await act(async () => release());
+    await waitFor(() =>
+      expect(screen.queryAllByRole('button', { name: '予約の操作' }).length).toBeLessThan(before),
     );
   });
 });

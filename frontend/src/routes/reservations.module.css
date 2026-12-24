@@ -26,10 +26,13 @@
   margin-top: 0;
 }
 
-/* 予約の行。押せると分かるよう、ホバーで背景を付ける。番組名のリンクを、行の全体に広げる。 */
-/* 背景を付けても文字の位置が動かないよう、内側の余白の分だけ外へ広げる。 */
+/* 絞り込みを変えて読み直している間は、前の絞り込みの一覧であることを薄さで示す。 */
+.list[data-stale] {
+  opacity: 0.6;
+}
+
+/* 予約の行。背景を付けても文字の位置が動かないよう、内側の余白の分だけ外へ広げる。 */
 .row {
-  position: relative;
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
@@ -39,7 +42,27 @@
   border-radius: var(--mantine-radius-sm);
 }
 
-.row:hover {
+/* 行のうち、押すと番組表を開く (選んでいる間は予約を選ぶ) 部分。操作のメニューと、下の行の理由やリンクは含めない。 */
+/* バッジや放送局名も中に入れ、どこを押しても同じになり、ホバーでツールチップも出るようにする。 */
+.main {
+  display: grid;
+  grid-column: 1 / -2;
+  grid-template-columns: subgrid;
+  align-items: center;
+  margin: -4px 0 -4px calc(-1 * var(--mantine-spacing-xs));
+  padding: 4px 0 4px var(--mantine-spacing-xs);
+  border-radius: inherit;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.main[data-disabled] {
+  cursor: default;
+}
+
+/* 押せる部分に重ねたときだけ、行に背景を付ける。 */
+.row:has(> .main:not([data-disabled]):hover) {
   background: var(--mantine-color-default-hover);
 }
 
@@ -64,32 +87,13 @@
   color: var(--mantine-color-dimmed);
 }
 
-.link {
-  color: inherit;
-  text-decoration: none;
-}
-
-/* 番組名のリンクの押せる範囲を、行の全体に広げる。操作のメニューは、その上に重ねる。 */
-.link::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-}
-
-.link:focus-visible {
-  outline: none;
-}
-
 /* フォーカスの輪はほかの部品と同じ色にする。ライトテーマでは背景との比が 3:1 に届く濃いみかん色になる (#2542)。 */
-.link:focus-visible::after {
+.main:focus-visible {
   outline: 2px solid var(--kotatsu-focus-ring, var(--mantine-primary-color-filled));
   outline-offset: -2px;
 }
 
 .actions {
-  position: relative;
-  z-index: 1;
   /* 操作のない行 (視聴者ロール) でも、カラムの幅を揃える。 */
   min-width: 28px;
 }
@@ -103,14 +107,7 @@
   grid-column: 3 / -1;
 }
 
-/* 取り合っている相手と比較する画面へのリンクは、行の全体に広げた番組名のリンクの上に重ねる。 */
-.peers a,
-.compare {
-  position: relative;
-  z-index: 1;
-}
-
-/* 押せる範囲を文字の幅に留める。残りは番組名のリンクのままにする。 */
+/* 押せる範囲を文字の幅に留める。 */
 .compare {
   justify-self: start;
 }
@@ -125,6 +122,10 @@
 @media (max-width: 47.99375em) {
   .list {
     grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+    row-gap: 4px;
+  }
+
+  .main {
     row-gap: 4px;
   }
 
@@ -169,10 +170,4 @@
   .reason {
     grid-column: 2 / 5;
   }
-}
-
-/* まとめて操作する予約を選ぶ欄は、行の全体に広げた番組名のリンクの上に重ねる (#471)。 */
-.select {
-  position: relative;
-  z-index: 1;
 }

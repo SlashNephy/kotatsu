@@ -85,7 +85,6 @@ function RetentionSettings() {
           <CardTitle icon={Archive}>{t('admin.settings.archive')}</CardTitle>
           <AutoSaveNumberInput
             size="xs"
-            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.settings.archiveRetentionDays')}
             description={t('admin.settings.archiveRetentionHelp')}
             min={0}
@@ -101,7 +100,6 @@ function RetentionSettings() {
           <CardTitle icon={Bell}>{t('admin.settings.notifications')}</CardTitle>
           <AutoSaveNumberInput
             size="xs"
-            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.settings.notificationRetentionDays')}
             description={t('admin.settings.notificationRetentionHelp')}
             min={0}
@@ -117,7 +115,6 @@ function RetentionSettings() {
           <CardTitle icon={History}>{t('admin.settings.watchProgress')}</CardTitle>
           <AutoSaveNumberInput
             size="xs"
-            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.settings.watchProgressRetentionDays')}
             description={t('admin.settings.watchProgressRetentionHelp')}
             min={0}
@@ -133,7 +130,6 @@ function RetentionSettings() {
           <CardTitle icon={Network}>{t('admin.settings.networkActivity')}</CardTitle>
           <AutoSaveNumberInput
             size="xs"
-            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.settings.networkActivityRetentionDays')}
             description={t('admin.settings.networkActivityRetentionHelp')}
             min={1}
@@ -152,7 +148,6 @@ function RetentionSettings() {
           <CardTitle icon={ScrollText}>{t('admin.settings.audit')}</CardTitle>
           <AutoSaveNumberInput
             size="xs"
-            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.settings.auditRetentionDays')}
             description={t('admin.settings.auditRetentionHelp')}
             min={1}
@@ -164,7 +159,6 @@ function RetentionSettings() {
           />
           <AutoSaveNumberInput
             size="xs"
-            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.settings.auditClientInfoRetentionDays')}
             description={t('admin.settings.auditClientInfoRetentionHelp')}
             min={1}

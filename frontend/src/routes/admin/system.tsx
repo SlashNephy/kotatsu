@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Group, Loader, Stack, Table, Text } from '@mantine/core';
+import { Alert, Anchor, Badge, Group, Stack, Table, Text, Skeleton } from '@mantine/core';
 import { Antenna, CircleAlert, Container, Lock, ScanSearch, Server, Video } from 'lucide-react';
 import { createFileRoute } from '@tanstack/react-router';
 import { Suspense, type ReactNode } from 'react';
@@ -291,13 +291,13 @@ function SystemStatus() {
       </Section>
 
       <Section icon={Video} title={t('admin.system.activeRecordings')}>
-        <Suspense fallback={<Loader size="sm" />}>
+        <Suspense fallback={<Skeleton h={96} />}>
           <ActiveRecordings />
         </Suspense>
       </Section>
 
       <Section icon={ScanSearch} title={t('admin.system.inspect.title')}>
-        <Suspense fallback={<Loader size="sm" />}>
+        <Suspense fallback={<Skeleton h={96} />}>
           <ChannelInspector />
         </Suspense>
       </Section>

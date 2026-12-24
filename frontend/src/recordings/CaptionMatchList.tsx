@@ -68,10 +68,18 @@ export function CaptionMatchList({
             )}
             underline="never"
             c="inherit"
+            w="100%"
             aria-label={t('recordings.captionMatchPlay', { position, text })}
           >
             <Group gap={6} wrap="nowrap" align="flex-start">
-              <Text size="xs" c="dimmed" ff="monospace" style={{ flexShrink: 0 }}>
+              {/* 押すとその位置から再生すると分かるよう、位置をリンクの色で出す。 */}
+              <Text
+                size="xs"
+                c="var(--mantine-color-anchor)"
+                ta="right"
+                miw="4.5em"
+                style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}
+              >
                 {position}
               </Text>
               <Badge
@@ -80,6 +88,7 @@ export function CaptionMatchList({
                 color="gray"
                 radius="sm"
                 tt="none"
+                miw="5em"
                 style={{ flexShrink: 0 }}
               >
                 {t(

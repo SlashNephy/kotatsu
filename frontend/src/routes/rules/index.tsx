@@ -1,6 +1,5 @@
 import {
   ActionIcon,
-  Alert,
   Anchor,
   Badge,
   Button,
@@ -36,7 +35,14 @@ import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
 
 import { useDataChanges } from '../../changes/DataChanges';
 import type { DataChannel } from '../../changes/dataChanges';
-import { EmptyState, ErrorBoundary, PageLoader, useDocumentTitle } from '../../futon';
+import {
+  EmptyState,
+  ErrorBoundary,
+  PageLoader,
+  useDocumentTitle,
+  notifyActionDone,
+  notifyActionFailed,
+} from '../../futon';
 import { useCollapsedGroups } from '../../rules/collapsedGroups';
 import {
   isFiltered,
@@ -216,7 +222,6 @@ function Rules() {
   const shown = sections
     .filter((section) => !isCollapsed(sectionKey(section.group)))
     .flatMap((section) => section.rules);
-  const [toggleError, setToggleError] = useState(false);
   // selecting は、まとめて操作するルールを選んでいるかどうか。selected は、選んだルールの ID (#471)。
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -230,12 +235,6 @@ function Rules() {
   const [moveTo, setMoveTo] = useState<string | null>(null);
   // namingGroup は、移すダイアログで新しいグループの名前を入れているかどうか。作る前に移すと「その他」へ移るので、その間は移させない。
   const [namingGroup, setNamingGroup] = useState(false);
-  // bulkResult は、まとめて行った操作の結果。
-  const [bulkResult, setBulkResult] = useState<{
-    action: 'enabled' | 'disabled' | 'deleted' | 'moved';
-    processed: number;
-    skipped: number;
-  } | null>(null);
   const [setManyEnabled, settingMany] = useMutation<rulesSetManyEnabledMutation>(graphql`
     mutation rulesSetManyEnabledMutation($ids: [ID!]!, $enabled: Boolean!) {
       setRulesEnabled(ids: $ids, enabled: $enabled) {
@@ -274,7 +273,10 @@ function Rules() {
     action: 'enabled' | 'disabled' | 'deleted' | 'moved',
     result: { processed: number; skipped: number },
   ) => {
-    setBulkResult({ action, ...result });
+    notifyActionDone(
+      t(`rules.bulk.${action}`, { count: result.processed }) +
+        (result.skipped > 0 ? t('rules.bulk.skipped', { count: result.skipped }) : ''),
+    );
     setSelecting(false);
     setSelected(new Set());
     setConfirmingDelete(false);
@@ -283,7 +285,7 @@ function Rules() {
   const failed = () => {
     setConfirmingDelete(false);
     setMoving(false);
-    setToggleError(true);
+    notifyActionFailed(t('reservations.toggleError'));
   };
   const moveMany = () =>
     setManyGroup({
@@ -338,35 +340,50 @@ function Rules() {
 
   // renderRule は、一覧のルール 1 件を描く。
   const renderRule = (rule: (typeof visible)[number]) => (
-    <Card key={rule.id} withBorder padding="sm" style={{ opacity: rule.enabled ? 1 : 0.6 }}>
+    <Card
+      key={rule.id}
+      withBorder
+      padding="sm"
+      style={{ opacity: rule.enabled ? 1 : 0.6, cursor: selecting ? 'pointer' : undefined }}
+      // 選んでいる間は、予約の一覧と同じく、カードのどこを押しても選べるようにする。中のリンクとスイッチは出さない。
+      {...(selecting && { component: 'label', htmlFor: `select-${rule.id}` })}
+    >
       <Group justify="space-between" wrap="nowrap">
         {selecting && (
           <Checkbox
+            id={`select-${rule.id}`}
             aria-label={rule.name}
             checked={selected.has(rule.id)}
             onChange={() => toggle(rule.id)}
           />
         )}
         <Stack gap={2} style={{ minWidth: 0, flex: 1 }}>
-          <Anchor
-            fw={700}
-            renderRoot={(props) => (
-              <Link
-                {...props}
-                to="/rules/$ruleId"
-                params={{ ruleId: rule.id }}
-                state={{ rulesSearch: search }}
-              />
-            )}
-          >
-            {rule.name}
-          </Anchor>
+          {selecting ? (
+            <Text fw={700}>{rule.name}</Text>
+          ) : (
+            <Anchor
+              fw={700}
+              renderRoot={(props) => (
+                <Link
+                  {...props}
+                  to="/rules/$ruleId"
+                  params={{ ruleId: rule.id }}
+                  state={{ rulesSearch: search }}
+                />
+              )}
+            >
+              {rule.name}
+            </Anchor>
+          )}
           <Group gap={4}>
-            {rule.conditions.keywords.map((keyword, index) => (
-              <Badge key={index} variant="light" color="gray" size="sm">
-                {keyword.text}
-              </Badge>
-            ))}
+            {/* ルールの名前と同じキーワードは、すぐ上の名前で分かるので出さない。 */}
+            {rule.conditions.keywords
+              .filter((keyword) => keyword.text !== rule.name)
+              .map((keyword, index) => (
+                <Badge key={index} variant="light" color="gray" size="sm">
+                  {keyword.text}
+                </Badge>
+              ))}
             {rule.conditions.channelTypes.map((type) => (
               <Badge key={type} variant="outline" color="gray" size="sm">
                 {/* GR などの内部の種別ではなく、番組表と同じ表示名で示す。 */}
@@ -374,7 +391,8 @@ function Rules() {
                   type}
               </Badge>
             ))}
-            {!rule.enabled && (
+            {/* 変えられるユーザーには右のスイッチで分かるので、スイッチのないユーザーにだけ出す。 */}
+            {!rule.enabled && (!canEdit || selecting) && (
               <Badge color="gray" size="sm">
                 {t('rules.disabled')}
               </Badge>
@@ -392,37 +410,46 @@ function Rules() {
             </Text>
           )}
           {/* このルールの予約と、このルールで録った録画へ移れるようにする (#468)。 */}
-          <Group gap="sm">
-            <Anchor
-              size="xs"
-              c="dimmed"
-              renderRoot={(props) => (
-                <Link {...props} to="/reservations" search={{ rule: rule.id }} />
-              )}
-            >
+          {selecting ? (
+            <Text size="xs" c="dimmed">
               {t('rules.upcomingReservations', { count: rule.upcomingReservationCount })}
-            </Anchor>
-            <Anchor
-              size="xs"
-              c="dimmed"
-              renderRoot={(props) => (
-                <Link {...props} to="/recordings" search={{ rule: rule.id }} />
-              )}
-            >
-              {t('rules.recordings')}
-            </Anchor>
-          </Group>
+            </Text>
+          ) : (
+            <Group gap="sm">
+              <Anchor
+                size="xs"
+                c="dimmed"
+                renderRoot={(props) => (
+                  <Link {...props} to="/reservations" search={{ rule: rule.id }} />
+                )}
+              >
+                {t('rules.upcomingReservations', { count: rule.upcomingReservationCount })}
+              </Anchor>
+              <Anchor
+                size="xs"
+                c="dimmed"
+                renderRoot={(props) => (
+                  <Link {...props} to="/recordings" search={{ rule: rule.id }} />
+                )}
+              >
+                {t('rules.recordings')}
+              </Anchor>
+            </Group>
+          )}
         </Stack>
-        {canEdit && (
+        {canEdit && !selecting && (
           <Switch
             aria-label={t('rules.enabled')}
             checked={rule.enabled}
             onChange={(e) =>
               commit({
                 variables: { id: rule.id, enabled: e.currentTarget.checked },
-                onCompleted: (_response, errors) =>
-                  setToggleError(errors != null && errors.length > 0),
-                onError: () => setToggleError(true),
+                onCompleted: (_response, errors) => {
+                  if (errors != null && errors.length > 0) {
+                    notifyActionFailed(t('reservations.toggleError'));
+                  }
+                },
+                onError: () => notifyActionFailed(t('reservations.toggleError')),
               })
             }
           />
@@ -481,38 +508,27 @@ function Rules() {
           />
           <Select
             aria-label={t('rules.filter.state')}
-            data={[
-              { value: 'all', label: t('rules.filter.stateAll') },
-              ...ruleStateFilters.map((value) => ({
-                value,
-                label: t(`rules.filter.states.${value}`),
-              })),
-            ]}
-            value={search.state ?? 'all'}
-            allowDeselect={false}
-            onChange={(value) =>
-              update({
-                state: value === null || value === 'all' ? undefined : (value as RuleStateFilter),
-              })
-            }
-            w={140}
+            placeholder={t('rules.filter.state')}
+            clearable
+            data={ruleStateFilters.map((value) => ({
+              value,
+              label: t(`rules.filter.states.${value}`),
+            }))}
+            value={search.state ?? null}
+            onChange={(value) => update({ state: (value as RuleStateFilter | null) ?? undefined })}
+            w={170}
           />
           <Select
             aria-label={t('rules.filter.reservations')}
-            data={[
-              { value: 'all', label: t('rules.filter.reservationsAll') },
-              ...ruleReservationFilters.map((value) => ({
-                value,
-                label: t(`rules.filter.reservationStates.${value}`),
-              })),
-            ]}
-            value={search.reservations ?? 'all'}
-            allowDeselect={false}
+            placeholder={t('rules.filter.reservations')}
+            clearable
+            data={ruleReservationFilters.map((value) => ({
+              value,
+              label: t(`rules.filter.reservationStates.${value}`),
+            }))}
+            value={search.reservations ?? null}
             onChange={(value) =>
-              update({
-                reservations:
-                  value === null || value === 'all' ? undefined : (value as RuleReservationFilter),
-              })
+              update({ reservations: (value as RuleReservationFilter | null) ?? undefined })
             }
             w={200}
           />
@@ -625,12 +641,6 @@ function Rules() {
           </Button>
         </Group>
       )}
-      {bulkResult !== null && (
-        <Alert color="teal" role="status" withCloseButton onClose={() => setBulkResult(null)}>
-          {t(`rules.bulk.${bulkResult.action}`, { count: bulkResult.processed })}
-          {bulkResult.skipped > 0 && t('rules.bulk.skipped', { count: bulkResult.skipped })}
-        </Alert>
-      )}
       <Modal
         opened={confirmingDelete}
         onClose={() => setConfirmingDelete(false)}
@@ -667,11 +677,6 @@ function Rules() {
           </Group>
         </Stack>
       </Modal>
-      {toggleError && (
-        <Alert color="red" role="alert">
-          {t('reservations.toggleError')}
-        </Alert>
-      )}
       {data.rules.length === 0 && (
         <EmptyState
           icon={ListChecks}
@@ -706,7 +711,7 @@ function Rules() {
                 onToggle={() => toggleSection(key)}
                 groups={data.ruleGroups}
                 canEdit={canEdit}
-                onError={() => setToggleError(true)}
+                onError={() => notifyActionFailed(t('reservations.toggleError'))}
               />
             )}
             {!isCollapsed(key) && section.rules.map(renderRule)}

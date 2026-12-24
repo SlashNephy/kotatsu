@@ -273,7 +273,7 @@ function DRCSReplacements() {
           <Group gap="xs" align="flex-end">
             <TextInput
               size="xs"
-              w={300}
+              style={{ flex: '1 1 300px' }}
               label={t('admin.captions.md5')}
               value={md5}
               onChange={(event) => setMD5(event.currentTarget.value.trim())}
@@ -406,7 +406,7 @@ function CollectedDRCS() {
           </Text>
         ) : (
           // 登録しない外字 (ロゴなど) が溜まっても、画面を押し下げすぎないよう、高さを抑える。
-          <Box mah={480} style={{ overflowY: 'auto' }}>
+          <Box mah={480} style={{ overflowY: 'auto', overscrollBehavior: 'contain' }}>
             <DataTable>
               <Table.Thead>
                 <Table.Tr>

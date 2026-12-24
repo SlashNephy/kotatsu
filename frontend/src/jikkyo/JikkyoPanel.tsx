@@ -1,4 +1,4 @@
-import { Box, Button, Group, Text, TextInput } from '@mantine/core';
+import { Box, Button, Group, Text, TextInput, VisuallyHidden } from '@mantine/core';
 import { Send } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -108,13 +108,16 @@ export function JikkyoStatusBar({ channelId, status, force }: StatusBarProps) {
         <Text size="xs" fw={700} style={{ flexShrink: 0 }}>
           {t('jikkyo.status.channel', { channel: channelId })}
         </Text>
-        <Text size="xs" c="dimmed" truncate>
-          {status === null || status.kind === 'connecting'
-            ? t('jikkyo.status.connecting')
-            : status.kind === 'connected'
-              ? t('jikkyo.status.connected')
-              : t('jikkyo.status.disconnected', { seconds: status.retryIn })}
-        </Text>
+        {/* 接続できているのは当たり前なので、画面には出さず、読み上げにだけ残す。 */}
+        {connected ? (
+          <VisuallyHidden>{t('jikkyo.status.connected')}</VisuallyHidden>
+        ) : (
+          <Text size="xs" c="dimmed" truncate>
+            {status?.kind === 'disconnected'
+              ? t('jikkyo.status.disconnected', { seconds: status.retryIn })
+              : t('jikkyo.status.connecting')}
+          </Text>
+        )}
       </Group>
       {connected && force !== null && (
         <Text size="xs" c="dimmed" title={t('jikkyo.forceHelp')} style={{ flexShrink: 0 }}>

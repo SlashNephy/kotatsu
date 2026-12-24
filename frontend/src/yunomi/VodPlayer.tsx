@@ -1007,11 +1007,6 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
                 </Group>
               </Alert>
             )}
-            {autoCaptionsControl?.failed === true && (
-              <Alert color="red" role="alert">
-                {t('recordings.actionError')}
-              </Alert>
-            )}
             <WatchDescription
               text={source.description?.text ?? ''}
               extended={source.description?.extended ?? []}

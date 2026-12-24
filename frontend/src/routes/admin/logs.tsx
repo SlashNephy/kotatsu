@@ -344,7 +344,7 @@ function LogsView({ refresh }: { refresh: () => void }) {
               {t('admin.logs.empty')}
             </Text>
           ) : (
-            <ScrollArea.Autosize mah="70vh" type="auto">
+            <ScrollArea.Autosize mah="70vh" type="auto" overscrollBehavior="contain">
               <Stack gap={0} data-testid="log-lines">
                 {filtered.slice(0, shown).map((line, index) => (
                   <LogRow

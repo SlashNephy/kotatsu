@@ -1,8 +1,9 @@
-import { Anchor, Group, Stack, Text } from '@mantine/core';
+import { ExternalLink } from 'lucide-react';
+import { Group, Stack, Text, Menu } from '@mantine/core';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
-import { ProgramMark } from '../futon';
+import { ProgramMark, MoreMenu } from '../futon';
 import type { RecordAnimeEpisodesInput } from './__generated__/RecordAnimeButtonMutation.graphql';
 import { AnimeFollowingViewings } from './AnimeFollowingViewings';
 import { RecordAnimeButton } from './RecordAnimeButton';
@@ -67,7 +68,7 @@ export function episodeLinks(
 // AnimeEpisodes は、番組と録画の詳細に、結びついたエピソードの話数とサブタイトル、作品のページへのリンクを出す (設計書 3.8)。
 // 2 話連続の放送のように、1 つの番組が複数のエピソードに結びつけば、1 話ずつ並べる。結びついたエピソードがなければ、何も出さない。
 // record を渡せば、結びついたエピソードを、連携した記録先に手で記録するボタンを置く (#1232)。作品に結びついたエピソードがなければ置かない。
-// 作品のページへのリンクは、エピソードごとに並べず、最後の 1 行にまとめる。
+// 作品のページへのリンクは、エピソードごとに並べず、右上のメニューにまとめる。
 export function AnimeEpisodes({
   episodes,
   record,
@@ -90,30 +91,49 @@ export function AnimeEpisodes({
 
   return (
     <Stack gap="xs" data-testid="anime-episodes">
-      <Stack gap={2}>
-        {episodes.map((episode) => {
-          const label = episodeLabel(t, episode.countStart, episode.countEnd);
+      <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
+        <Stack gap={2} miw={0}>
+          {episodes.map((episode) => {
+            const label = episodeLabel(t, episode.countStart, episode.countEnd);
 
-          return (
-            // エピソードは ID を持たないので、作品と話数とサブタイトルで見分ける。
-            <Group
-              key={`${episode.syobocalUrl}/${episode.countStart}/${episode.countEnd}/${episode.subtitle}`}
-              gap="xs"
-              wrap="wrap"
-            >
-              {label !== null && (
-                <Text size="sm" fw={700}>
-                  {label}
-                </Text>
-              )}
-              {episode.subtitle != null && <Text size="sm">{`「${episode.subtitle}」`}</Text>}
-              {episode.first && <ProgramMark>{t('anime.first')}</ProgramMark>}
-              {episode.last && <ProgramMark>{t('anime.last')}</ProgramMark>}
-              {episode.rerun && <ProgramMark>{t('anime.rerun')}</ProgramMark>}
-            </Group>
-          );
-        })}
-      </Stack>
+            return (
+              // エピソードは ID を持たないので、作品と話数とサブタイトルで見分ける。
+              <Group
+                key={`${episode.syobocalUrl}/${episode.countStart}/${episode.countEnd}/${episode.subtitle}`}
+                gap="xs"
+                wrap="wrap"
+              >
+                {label !== null && (
+                  <Text size="sm" fw={700}>
+                    {label}
+                  </Text>
+                )}
+                {episode.subtitle != null && <Text size="sm">{`「${episode.subtitle}」`}</Text>}
+                {episode.first && <ProgramMark>{t('anime.first')}</ProgramMark>}
+                {episode.last && <ProgramMark>{t('anime.last')}</ProgramMark>}
+                {episode.rerun && <ProgramMark>{t('anime.rerun')}</ProgramMark>}
+              </Group>
+            );
+          })}
+        </Stack>
+        {/* 作品のページへのリンクは、めったに使わないので、メニューにまとめる。 */}
+        {links.length > 0 && (
+          <MoreMenu name={t('anime.work')}>
+            {links.map((link) => (
+              <Menu.Item
+                key={link.href}
+                component="a"
+                href={link.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                leftSection={<ExternalLink size={16} aria-hidden />}
+              >
+                {link.label}
+              </Menu.Item>
+            ))}
+          </MoreMenu>
+        )}
+      </Group>
       {recordable && (
         <Group gap="xs">
           <RecordAnimeButton input={record} label={t('anime.record.button')} />
@@ -122,21 +142,6 @@ export function AnimeEpisodes({
       {tids.map((tid) => (
         <AnimeFollowingViewings key={tid} tid={tid} />
       ))}
-      {links.length > 0 && (
-        <Group gap="sm" wrap="wrap">
-          {links.map((link) => (
-            <Anchor
-              key={link.href}
-              size="sm"
-              href={link.href}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {link.label}
-            </Anchor>
-          ))}
-        </Group>
-      )}
     </Stack>
   );
 }

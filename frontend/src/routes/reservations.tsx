@@ -9,7 +9,6 @@ import {
   Group,
   Menu,
   Modal,
-  SegmentedControl,
   Stack,
   Tabs,
   Text,
@@ -29,6 +28,7 @@ import {
   Plus,
   SlidersHorizontal,
   Trash2,
+  TriangleAlert,
   type LucideIcon,
   Video,
   Bell,
@@ -37,7 +37,7 @@ import {
   Users,
 } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { startTransition, Suspense, useRef, useState } from 'react';
+import { startTransition, Suspense, useDeferredValue, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useMutation, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
@@ -392,7 +392,12 @@ function Reservations({
 }) {
   const { t } = useTranslation();
   const navigate = Route.useNavigate();
-  const { problems = false, rule } = Route.useSearch();
+  const search = Route.useSearch();
+  // 絞り込みを変えて読み直す間も、画面全体を読み込み中にせず、前の絞り込みの一覧を出したままにする。
+  // 一覧と続きの読み込みは、読み終えた絞り込み (problems と rule) に合わせる。
+  const problems = useDeferredValue(search.problems ?? false);
+  const rule = useDeferredValue(search.rule);
+  const filtering = problems !== (search.problems ?? false) || rule !== search.rule;
   // removed は、この画面で消した予約。一覧を再取得せずに反映し、読み込んだ続きを破棄しない。
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const variables = {
@@ -608,19 +613,42 @@ function Reservations({
     // 時刻が進んで押していた操作が消えたら、フォーカスをここへ戻す (#2556)。
     <Stack ref={list} tabIndex={-1} style={{ outline: 'none' }}>
       <Group justify="space-between" wrap="wrap">
-        <SegmentedControl
+        {/* 欠ける見込みの予約があることと、それだけに絞ることを、1 つのボタンで示す。件数は、絞っていない間だけ添える。 */}
+        <Button
           size="xs"
-          value={problems ? 'problems' : 'all'}
-          onChange={(value) =>
+          variant={search.problems === true ? 'light' : 'default'}
+          aria-pressed={search.problems === true}
+          leftSection={
+            <TriangleAlert
+              size={14}
+              aria-hidden
+              color={attention > 0 ? 'var(--mantine-color-amber-text)' : undefined}
+            />
+          }
+          rightSection={
+            !problems &&
+            attention > 0 && (
+              <Badge
+                size="sm"
+                color="amber"
+                variant="light"
+                aria-label={t('reservations.attention', { count: attention })}
+              >
+                {attention}
+              </Badge>
+            )
+          }
+          onClick={() =>
             void navigate({
-              search: (prev) => ({ ...prev, problems: value === 'problems' ? true : undefined }),
+              search: (prev) => ({
+                ...prev,
+                problems: prev.problems === true ? undefined : true,
+              }),
             })
           }
-          data={[
-            { value: 'all', label: t('reservations.filter.all') },
-            { value: 'problems', label: t('reservations.filter.problems') },
-          ]}
-        />
+        >
+          {t('reservations.filter.problems')}
+        </Button>
         {rule !== undefined && (
           // Pill の消すボタンは、キーボードと読み上げから隠れるので、CloseButton を添える。
           <Badge
@@ -642,11 +670,6 @@ function Reservations({
                   ? data.ruleFilter.name
                   : t('reservations.filter.unknownRule'),
             })}
-          </Badge>
-        )}
-        {!problems && attention > 0 && (
-          <Badge color="amber" size="lg" variant="light">
-            {t('reservations.attention', { count: attention })}
           </Badge>
         )}
         {canEdit && (
@@ -752,15 +775,15 @@ function Reservations({
         />
       )}
       {/* 問い合わせる期間を示し、空のときの文が期間の外の予約まで含めて無いと読めないようにする (#2558)。 */}
-      {/* 時刻予約のタブは期間を区切らないので、そのことを示す。 */}
-      <Text size="sm" c="dimmed">
-        {kinds === undefined
-          ? t('reservations.range', {
-              from: rangeFormat.format(Date.parse(range.from)),
-              to: rangeFormat.format(Date.parse(range.to)),
-            })
-          : t('reservations.timeRange')}
-      </Text>
+      {/* 時刻予約のタブは期間を区切らないので、出さない。 */}
+      {kinds === undefined && (
+        <Text size="sm" c="dimmed">
+          {t('reservations.range', {
+            from: rangeFormat.format(Date.parse(range.from)),
+            to: rangeFormat.format(Date.parse(range.to)),
+          })}
+        </Text>
+      )}
       {reservations.length === 0 && (
         <EmptyState
           icon={CalendarX}
@@ -785,7 +808,7 @@ function Reservations({
       )}
       {reservations.length > 0 && (
         // 行をまたいでカラムを揃えるため、見出しも行も 1 つのグリッドに並べる。
-        <Box className={classes.list}>
+        <Box className={classes.list} aria-busy={filtering} data-stale={filtering || undefined}>
           {onAir.length > 0 && (
             <>
               <Text fw={700} className={classes.heading}>
@@ -898,30 +921,9 @@ function ReservationRow({
     });
   };
 
-  return (
-    <Box
-      className={classes.row}
-      data-state={state}
-      data-attention={attention || undefined}
-      data-disabled={!reservation.enabled || undefined}
-    >
-      {/* 選んでいる間は、種類のマークの代わりに、選ぶ欄を出す。録画中の予約は、録画を止めないよう選べない (#471)。 */}
-      {selection !== undefined ? (
-        <Box className={`${classes.kind} ${classes.select}`}>
-          <Tooltip label={t('reservations.selectRecording')} disabled={!recording}>
-            <Checkbox
-              aria-label={reservation.name === '' ? t('reservations.untitled') : reservation.name}
-              checked={selection.checked}
-              disabled={recording}
-              onChange={selection.onToggle}
-            />
-          </Tooltip>
-        </Box>
-      ) : (
-        <Box className={classes.kind} title={t(kind.key)}>
-          <KindIcon size={16} role="img" aria-label={t(kind.key)} />
-        </Box>
-      )}
+  // summary は、行のうち、種類のマークと操作のメニューのほかの部分。
+  const summary = (
+    <>
       <Box className={classes.time}>
         <Text size="sm" c="dimmed">
           {t('range', {
@@ -939,21 +941,11 @@ function ReservationRow({
         )}
       </Box>
       <Text size="sm" truncate className={classes.title}>
-        <Link
-          className={classes.link}
-          to="/guide"
-          search={{
-            date: dateOf(broadcastDay(reservation.startMs).from),
-            type: reservation.service.channelType.type,
-            reservation: reservation.id,
-          }}
-        >
-          {reservation.name === '' ? (
-            t('reservations.untitled')
-          ) : (
-            <ProgramTitle name={reservation.name} />
-          )}
-        </Link>
+        {reservation.name === '' ? (
+          t('reservations.untitled')
+        ) : (
+          <ProgramTitle name={reservation.name} />
+        )}
       </Text>
       {/* バッジのない行でも、サービスを同じカラムに置くよう、空の枠を残す。 */}
       <Group gap={4} wrap="nowrap" className={classes.badges}>
@@ -994,6 +986,47 @@ function ReservationRow({
           logoOnlyNarrow
         />
       </Text>
+    </>
+  );
+
+  return (
+    <Box
+      className={classes.row}
+      data-state={state}
+      data-attention={attention || undefined}
+      data-disabled={!reservation.enabled || undefined}
+    >
+      {/* 選んでいる間は、行を押すと番組表を開く代わりに、予約を選ぶ。録画中の予約は、録画を止めないよう選べない (#471)。 */}
+      {selection !== undefined ? (
+        <Tooltip label={t('reservations.selectRecording')} disabled={!recording}>
+          <label className={classes.main} data-disabled={recording || undefined}>
+            <Box className={classes.kind}>
+              <Checkbox
+                aria-label={reservation.name === '' ? t('reservations.untitled') : reservation.name}
+                checked={selection.checked}
+                disabled={recording}
+                onChange={selection.onToggle}
+              />
+            </Box>
+            {summary}
+          </label>
+        </Tooltip>
+      ) : (
+        <Link
+          className={classes.main}
+          to="/guide"
+          search={{
+            date: dateOf(broadcastDay(reservation.startMs).from),
+            type: reservation.service.channelType.type,
+            reservation: reservation.id,
+          }}
+        >
+          <Box className={classes.kind} title={t(kind.key)}>
+            <KindIcon size={16} role="img" aria-label={t(kind.key)} />
+          </Box>
+          {summary}
+        </Link>
+      )}
       <Box className={classes.actions}>
         {canEdit && (
           <Menu position="bottom-end" withinPortal>

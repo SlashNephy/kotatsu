@@ -1105,7 +1105,6 @@
       }
     },
     "filter": {
-      "all": "All",
       "problems": "Expected to be incomplete",
       "rule": "Rule: {{name}}",
       "unknownRule": "Unknown rule",
@@ -1113,9 +1112,8 @@
     },
     "attention": "{{count}} reservations are expected to be incomplete",
     "empty": "No reservations in this period",
-    "range": "Showing reservations from {{from}} to {{to}}",
+    "range": "Reservations from {{from}} to {{to}}",
     "timeTab": "Time reservations",
-    "timeRange": "Showing all upcoming time reservations",
     "timeEmpty": "No upcoming time reservations",
     "timeEmptyHint": "Time reservations you create with \"Create time reservation\" appear here.",
     "emptyHint": "Reserve a program from the guide or create a rule, and reservations will appear here.",
@@ -1174,8 +1172,7 @@
       "description": "These reservations compete for tuners. Change a priority or stop recording to preview the assignment before saving.",
       "notFound": "This reservation was not found or is not scheduled for recording",
       "resolved": "This reservation no longer has a conflict",
-      "resolvedAfterSave": "Saved. This reservation no longer has a conflict",
-      "disabledAfterSave": "Saved. This reservation will not be recorded, so it is no longer compared",
+      "disabledAfterSave": "This reservation will not be recorded, so it is no longer compared",
       "back": "Back to reservations",
       "tuner": "Tuner {{index}} ({{types}})",
       "unassigned": "Unassigned",
@@ -1201,10 +1198,9 @@
       "worsened": "Reservations at other times are also affected",
       "worsenedItem": "{{name}} ({{service}}, {{date}}): {{from}} → {{to}}",
       "trialHint": "This is a preview. Reservations do not change until you save. The result may differ if the guide or recordings change before you save.",
-      "saved": "Saved. Showing the assignment after saving",
+      "saved": "Saved",
       "saveError": "Could not save. Please try again",
       "save": "Save",
-      "discard": "Discard changes",
       "viewerHint": "Viewers cannot change reservations"
     },
     "reserve": "Reserve",
@@ -1229,14 +1225,12 @@
     "filter": {
       "search": "Search names, memos and keywords",
       "state": "Filter by state",
-      "stateAll": "Any state",
       "states": {
         "enabled": "Enabled",
         "disabled": "Disabled",
         "outOfValidity": "Out of period"
       },
       "reservations": "Filter by reservations",
-      "reservationsAll": "Any reservations",
       "reservationStates": {
         "some": "With upcoming reservations",
         "none": "No upcoming reservations"
@@ -1422,7 +1416,6 @@
     "preview": {
       "title": "Matching upcoming programs",
       "noConditions": "Enter conditions to show matching programs here",
-      "unconditioned": "No conditions: a rule with only filters reserves no programs",
       "error": "Could not load the preview",
       "staleResults": "These programs match the previous conditions. The preview for the current conditions failed",
       "empty": "No matching programs",
@@ -1452,7 +1445,8 @@
     "deleteSelectedConfirm_one": "The {{count}} selected rule will be deleted. Reservations that matched only this rule will also be deleted. Reservations that are recording will continue to the end.",
     "deleteSelectedConfirm_other": "The {{count}} selected rules will be deleted. Reservations that matched only these rules will also be deleted. Reservations that are recording will continue to the end.",
     "upcomingReservations_one": "{{count}} upcoming reservation",
-    "upcomingReservations_other": "{{count}} upcoming reservations"
+    "upcomingReservations_other": "{{count}} upcoming reservations",
+    "durationOrder": "The maximum length must not be shorter than the minimum"
   },
   "recordings": {
     "detail": "Recording details",
@@ -1536,9 +1530,6 @@
     "services": "Channels",
     "from": "Broadcast date (from)",
     "to": "Broadcast date (to)",
-    "order": "Sort order",
-    "newestFirst": "Newest first",
-    "oldestFirst": "Oldest first",
     "filter": "Filter",
     "filters": "Filters",
     "filtersActive": "Filters ({{count}} conditions)",
@@ -1713,7 +1704,8 @@
     "bulkDeleted_one": "Deleted {{count}} recording",
     "bulkDeleted_other": "Deleted {{count}} recordings",
     "bulkDeletedSkipped_one": "Deleted {{count}} recording. Skipped because protected or recording: {{skipped}}",
-    "bulkDeletedSkipped_other": "Deleted {{count}} recordings. Skipped because protected or recording: {{skipped}}"
+    "bulkDeletedSkipped_other": "Deleted {{count}} recordings. Skipped because protected or recording: {{skipped}}",
+    "savedOffline": "Recording saved on this device"
   },
   "player": {
     "normalizeVolume": "Normalize volume",
@@ -2129,7 +2121,6 @@
     },
     "multi": {
       "title": "Multiview",
-      "back": "Back to live channels",
       "open": "Multiview",
       "add": "Channel to add",
       "addPlaceholder": "Choose a channel",
@@ -2137,7 +2128,8 @@
       "remove": "Close this video",
       "active": "Playing sound",
       "empty": "No channels are shown",
-      "emptyHint": "Choose a channel above and add it. There is no limit on how many you show."
+      "emptyHint": "Choose a channel above and add it. There is no limit on how many you show.",
+      "inactive": "Muted view"
     }
   },
   "timeshift": {
@@ -2275,7 +2267,7 @@
       "tunerServerUnchecked": "Not checked yet",
       "healthy": "Healthy",
       "degraded": "Degraded",
-      "degradedSince": "Degraded since {{since}}",
+      "degradedSince": "since {{since}}",
       "tunerServerKind": "Kind: {{kind}}",
       "tunerServerKindVersion": "Kind: {{kind}} {{version}}",
       "lastError": "Last error: {{error}}",
@@ -2711,7 +2703,7 @@
       "animeTokenHelp": "Used to build the work ID mapping from Annict and AniList. It takes precedence over the arm mapping and also covers new works missing from arm. Create a personal access token with read scope in the Applications settings on Annict and enter it here",
       "animeTokenConfigured": "Configured",
       "animeTokenNotConfigured": "Not configured",
-      "animeTokenKept": "Configured (enter only to change)",
+      "animeTokenKept": "Enter only to change it",
       "animeTokenDelete": "Delete token",
       "networkActivity": "Network activity record",
       "networkActivityRetentionDays": "Retention period (days)",
@@ -2757,7 +2749,7 @@
       "dramaTokenConfigured": "Configured",
       "dramaTokenConfiguredHint": "Configured (…{{hint}})",
       "dramaTokenNotConfigured": "Not configured",
-      "dramaTokenKept": "Configured (enter only to change)",
+      "dramaTokenKept": "Enter only to change it",
       "dramaTokenDelete": "Delete token",
       "dramaTokenMissing": "No TMDB token has been entered, so nothing is looked up even when enabled. Enter it below.",
       "dramaOverrides": "Series overrides",
@@ -2891,7 +2883,7 @@
       "redirectUri": "Redirect URI",
       "clientId": "Client ID",
       "clientSecret": "Client secret",
-      "secretKept": "Registered (enter only to change)"
+      "secretKept": "Enter only to change it"
     },
     "googleDrive": {
       "title": "Google Drive",
@@ -2901,7 +2893,7 @@
       "redirectUri": "Redirect URI",
       "clientId": "Client ID",
       "clientSecret": "Client secret",
-      "secretKept": "Registered (enter only to change)",
+      "secretKept": "Enter only to change it",
       "configured": "Registered",
       "notConfigured": "Not registered",
       "connect": "Connect",
@@ -3056,7 +3048,6 @@
     "errorFailed": "Could not save the recording. Please try again later.",
     "playSaved": "Play offline",
     "remove": "Delete from device",
-    "removeNamed": "Delete {{name}} from this device",
     "savedSize": "Saved on this device ({{size}})",
     "notFound": "This recording is not saved on this device.",
     "offlineLink": "Open recordings saved on this device"
@@ -3121,7 +3112,6 @@
     "recorded": "Recordings",
     "recordingCount": "{{label}} ({{count}})",
     "moreRecorded": "{{count}} more",
-    "menu": "Menu for {{title}}",
     "rerun": "Rerun",
     "seasonFilter": "Season",
     "allSeasons": "All seasons",
@@ -3174,7 +3164,8 @@
         "youtube": "YouTube"
       },
       "chooseButton": "Streaming ({{count}})"
-    }
+    },
+    "work": "Work"
   },
   "animeRecords": {
     "wishlistHint": "Once connected, the upcoming broadcasts of the works you want to watch or are watching on Annict and AniList appear as recording candidates.",
@@ -3502,5 +3493,6 @@
     "recordOnDeviceHelp": "When off, drama episodes watched live or from recordings on this device are not recorded. Anime has its own switch in the anime records section. This setting is kept per device and is not synced to other devices.",
     "threshold": "Share to count as watched",
     "thresholdHelp": "An episode is marked as watched once the time you actually played reaches this share of the program length. This is separate from the share for anime"
-  }
+  },
+  "moreActions": "Actions for {{name}}"
 }

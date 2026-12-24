@@ -260,11 +260,6 @@ function AnimeRecords() {
           {t(`animeRecords.callbackErrors.${callbackError}`)}
         </Alert>
       )}
-      {search.connected !== undefined && search.connected !== 'simkl' && (
-        <Alert color="teal" role="status" withCloseButton onClose={clearSearch}>
-          {t('animeRecords.connected', { name: destinationNames[search.connected] })}
-        </Alert>
-      )}
       {settings.destinations.map((status) => {
         const name: AnimeRecordDestinationName =
           status.destination === 'ANNICT' ? 'annict' : 'anilist';
@@ -294,6 +289,11 @@ function AnimeRecords() {
                   </Button>
                 )}
               </Group>
+              {search.connected === name && (
+                <Alert color="teal" role="status" withCloseButton onClose={clearSearch}>
+                  {t('animeRecords.connected', { name: destinationNames[name] })}
+                </Alert>
+              )}
               {status.connection != null ? (
                 <Text size="sm">
                   {t('animeRecords.connectedAs', {
@@ -419,7 +419,6 @@ function RecordSettings({
           max={100}
           allowDecimal={false}
           suffix="%"
-          styles={{ wrapper: { maxWidth: 240 } }}
           value={initial.thresholdPercent}
           onSave={(thresholdPercent) => change({ thresholdPercent })}
         />

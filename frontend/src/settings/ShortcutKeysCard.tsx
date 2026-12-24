@@ -218,7 +218,6 @@ export function ShortcutKeysCard() {
                 saved();
               }
             }}
-            styles={{ wrapper: { maxWidth: 240 } }}
           />
           <Select
             size="xs"
@@ -239,7 +238,6 @@ export function ShortcutKeysCard() {
                 saved();
               }
             }}
-            styles={{ wrapper: { maxWidth: 240 } }}
           />
         </Group>
         <Group>

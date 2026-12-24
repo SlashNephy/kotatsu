@@ -149,7 +149,13 @@ describe('ルールの一覧', () => {
     fireEvent.click(screen.getByRole('button', { name: '選択' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'こたつ探偵' }));
     await choose('予約で絞り込む', 'これからの予約なし');
-    await waitFor(() => expect(shownRules()).toEqual(['終わったアニメ']));
+    // 選んでいる間は、名前はリンクにならず、カードのどこを押しても選ぶ。
+    await waitFor(() =>
+      expect(screen.getAllByRole('checkbox').map((box) => box.getAttribute('aria-label'))).toEqual([
+        '終わったアニメ',
+      ]),
+    );
+    expect(shownRules()).toEqual([]);
     expect(screen.getByRole('button', { name: '選択した0件を無効にする' })).toHaveProperty(
       'disabled',
       true,

@@ -94,8 +94,16 @@ type Props = {
 export function PasswordStrength({ strength }: Props) {
   const { t } = useTranslation();
 
+  // 打ち始めたときに下の欄が動かないよう、判定がない間も、見出しと目盛りの場所を取る。
   if (strength === null) {
-    return null;
+    return (
+      <Stack gap={4} aria-hidden>
+        <Text size="sm" c="dimmed">
+          {t('password.strength.label')}
+        </Text>
+        <Progress value={0} />
+      </Stack>
+    );
   }
   const score = Math.max(0, Math.min(4, strength.score));
   const label = labels[score] ?? labels[0];

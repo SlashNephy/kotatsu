@@ -1,6 +1,4 @@
 import {
-  ActionIcon,
-  Alert,
   Anchor,
   Badge,
   Button,
@@ -13,7 +11,7 @@ import {
   Title,
 } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
-import { EllipsisVertical, ExternalLink, ListChecks, ListPlus, Play, Search } from 'lucide-react';
+import { ExternalLink, ListChecks, ListPlus, Play, Search } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -22,7 +20,15 @@ import { graphql, useMutation } from 'react-relay';
 import { destinationNames, type AnimeRecordDestinationName } from '../animeRecords/destinations';
 import { useDataChanges } from '../changes/DataChanges';
 import { useAnimeWishlistImportOnOpen } from './useAnimeWishlistImportOnOpen';
-import { EmptyState, ProgramTitle, useNow, zonedFormat } from '../futon';
+import {
+  EmptyState,
+  ProgramTitle,
+  useNow,
+  zonedFormat,
+  MoreMenu,
+  clearActionNotice,
+  DateText,
+} from '../futon';
 import { broadcastDay, dateOf } from '../guide/layout';
 import { ServiceLabel } from '../guide/ServiceLabel';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
@@ -38,6 +44,7 @@ import { episodeAired, nextBroadcastOf, periodOf, sortWorks, type Period } from 
 import { matchesFilters, type LibraryFilters } from './status';
 import { searchURL, type StreamingService } from './streaming';
 import { ReserveButton, ReservedBadge } from '../reservations/ReserveButton';
+import { useWorkNotice } from '../reservations/workNotice';
 
 const dateTimeFormat = zonedFormat({
   month: 'numeric',
@@ -189,8 +196,7 @@ export function AnimeLibrary({
       }
     }
   `);
-  const [failed, setFailed] = useState<'rule' | 'reserve' | null>(null);
-  const [created, setCreated] = useState<{ id: string; name: string } | null>(null);
+  const notice = useWorkNotice();
   const [busy, setBusy] = useState<string | null>(null);
   const now = useNow(60_000);
 
@@ -225,13 +231,12 @@ export function AnimeLibrary({
     kind: 'rule' | 'reserve',
     start: (done: (ok: boolean) => void) => void,
   ) => {
-    setFailed(null);
-    setCreated(null);
+    clearActionNotice();
     setBusy(key);
     start((ok) => {
       setBusy(null);
       if (!ok) {
-        setFailed(kind);
+        notice.failed(kind);
 
         return;
       }
@@ -245,7 +250,7 @@ export function AnimeLibrary({
         onCompleted: (response, errors) => {
           const ok = errors == null || errors.length === 0;
           if (ok) {
-            setCreated(response.createAnimeWishlistRule);
+            notice.ruleCreated(response.createAnimeWishlistRule);
           }
           done(ok);
         },
@@ -291,24 +296,6 @@ export function AnimeLibrary({
           );
         })}
       </Stack>
-      {created !== null && (
-        <Alert color="teal" role="status" withCloseButton onClose={() => setCreated(null)}>
-          {t('reservations.wishlist.ruleCreated', { name: created.name })}{' '}
-          <Anchor
-            size="sm"
-            renderRoot={(props) => (
-              <Link {...props} to="/rules/$ruleId" params={{ ruleId: created.id }} />
-            )}
-          >
-            {t('reservations.wishlist.openRule')}
-          </Anchor>
-        </Alert>
-      )}
-      {failed !== null && (
-        <Alert color="red" role="alert" withCloseButton onClose={() => setFailed(null)}>
-          {t(`reservations.wishlist.error.${failed}`)}
-        </Alert>
-      )}
       {works.length === 0 ? (
         <EmptyState icon={ListChecks} title={t('anime.empty')} />
       ) : (
@@ -450,7 +437,8 @@ function WorkCard({
                 {work.title}
               </Title>
               <Group gap={4} wrap="nowrap" flex="none">
-                {covered && <ReservedBadge />}
+                {/* 次の放送の行に「録画予約済み」が出ていれば、繰り返さない。 */}
+                {covered && broadcast?.program.reservation?.enabled !== true && <ReservedBadge />}
                 {/* 配信で探すのと、Annict と AniList の作品のページは、タイトルの右のメニューにまとめる (#2633)。 */}
                 <WorkMenu title={work.title} services={streaming} sources={work.sources} />
               </Group>
@@ -515,18 +503,6 @@ function WorkCard({
               onReserve={onReserve}
             />
           )}
-          {work.tid != null && next?.number != null && nextAired && (
-            <Group gap="xs">
-              {/* 次のエピソードが進んだら、記録を頼んだ表示を消して、次のエピソードのボタンにする。 */}
-              <RecordAnimeButton
-                key={next.number}
-                input={{ tid: work.tid, episode: next.number, title: work.title }}
-                label={t('anime.record.next', {
-                  episode: t('anime.episode', { number: next.number }),
-                })}
-              />
-            </Group>
-          )}
           {recorded.length > 0 && (
             <Stack gap={4}>
               <Text size="xs" c="dimmed">
@@ -549,8 +525,24 @@ function WorkCard({
               </Group>
             </Stack>
           )}
-          {ruleTid != null && (
-            <Group justify="flex-end">
+          {/* 番組名の行数や録画の有無で位置が変わらないよう、操作はカードの下端にそろえる。 */}
+          <Group gap="xs" justify="space-between" mt="auto">
+            {work.tid != null && next?.number != null && nextAired ? (
+              <>
+                {' '}
+                {/* 次のエピソードが進んだら、記録を頼んだ表示を消して、次のエピソードのボタンにする。 */}
+                <RecordAnimeButton
+                  key={next.number}
+                  input={{ tid: work.tid, episode: next.number, title: work.title }}
+                  label={t('anime.record.next', {
+                    episode: t('anime.episode', { number: next.number }),
+                  })}
+                />
+              </>
+            ) : (
+              <span />
+            )}
+            {ruleTid != null && (
               <Button
                 size="xs"
                 variant="default"
@@ -561,8 +553,8 @@ function WorkCard({
               >
                 {t('reservations.wishlist.createRule')}
               </Button>
-            </Group>
-          )}
+            )}
+          </Group>
         </Stack>
       </Group>
     </Card>
@@ -628,9 +620,7 @@ export function Broadcast({
           </Anchor>
         </Text>
         <Group gap="xs">
-          <Text size="xs" c="dimmed">
-            {dateTimeFormat.format(start)}
-          </Text>
+          <DateText>{dateTimeFormat.format(start)}</DateText>
           <Text size="xs">
             <ServiceLabel name={program.service.name} logoUrl={program.service.logoUrl} />
           </Text>
@@ -764,47 +754,40 @@ function WorkMenu({
   }
 
   return (
-    <Menu position="bottom-end" withinPortal>
-      <Menu.Target>
-        <ActionIcon variant="subtle" color="gray" size="sm" aria-label={t('anime.menu', { title })}>
-          <EllipsisVertical size={16} aria-hidden />
-        </ActionIcon>
-      </Menu.Target>
-      <Menu.Dropdown>
-        {services.length > 0 && <Menu.Label>{t('anime.streaming.search')}</Menu.Label>}
-        {services.map((service) => (
-          <Menu.Item
-            key={service}
-            component="a"
-            href={searchURL(service, title)}
-            target="_blank"
-            rel="noreferrer"
-            leftSection={<Search size={14} aria-hidden />}
-          >
-            {t(`anime.streaming.services.${service}`)}
-          </Menu.Item>
-        ))}
-        {services.length > 0 && sources.length > 0 && <Menu.Divider />}
-        {sources.map((source) => (
-          <Menu.Item
-            key={`${source.destination}:${source.workId}`}
-            component="a"
-            href={source.url}
-            target="_blank"
-            rel="noreferrer"
-            leftSection={<ExternalLink size={14} aria-hidden />}
-          >
-            {t('reservations.wishlist.source', {
-              destination:
-                destinationNames[source.destination.toLowerCase() as AnimeRecordDestinationName],
-              status:
-                source.status === 'WATCHING'
-                  ? t('reservations.wishlist.status.WATCHING')
-                  : t('reservations.wishlist.status.WANNA_WATCH'),
-            })}
-          </Menu.Item>
-        ))}
-      </Menu.Dropdown>
-    </Menu>
+    <MoreMenu name={title}>
+      {services.length > 0 && <Menu.Label>{t('anime.streaming.search')}</Menu.Label>}
+      {services.map((service) => (
+        <Menu.Item
+          key={service}
+          component="a"
+          href={searchURL(service, title)}
+          target="_blank"
+          rel="noreferrer"
+          leftSection={<Search size={16} aria-hidden />}
+        >
+          {t(`anime.streaming.services.${service}`)}
+        </Menu.Item>
+      ))}
+      {services.length > 0 && sources.length > 0 && <Menu.Divider />}
+      {sources.map((source) => (
+        <Menu.Item
+          key={`${source.destination}:${source.workId}`}
+          component="a"
+          href={source.url}
+          target="_blank"
+          rel="noreferrer"
+          leftSection={<ExternalLink size={16} aria-hidden />}
+        >
+          {t('reservations.wishlist.source', {
+            destination:
+              destinationNames[source.destination.toLowerCase() as AnimeRecordDestinationName],
+            status:
+              source.status === 'WATCHING'
+                ? t('reservations.wishlist.status.WATCHING')
+                : t('reservations.wishlist.status.WANNA_WATCH'),
+          })}
+        </Menu.Item>
+      ))}
+    </MoreMenu>
   );
 }

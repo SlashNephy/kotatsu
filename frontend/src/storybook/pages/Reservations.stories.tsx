@@ -5,6 +5,7 @@ import type { DemoRoot } from '../../demo';
 import { paginate } from '../../demo/data';
 import { GraphQLRequestError } from '../../relay/environment';
 import { asViewer, call, merge } from '../conditions';
+import { chooseInMenu } from '../menu';
 import { failing, holdAll, PageStory } from '../PageStory';
 
 // 予約の一覧 (/reservations) の画面 (#2056)。録画予約、視聴予約、重複でスキップした番組、見たいリストのタブと、
@@ -130,7 +131,7 @@ function withOnAir(root: DemoRoot) {
 // rowOf は、種類 (label) のマークの付いた、最初の予約の行を返す。
 async function rowOf(canvasElement: HTMLElement, label: string) {
   const [icon] = await within(canvasElement).findAllByRole('img', { name: label });
-  const row = icon?.parentElement?.parentElement;
+  const row = icon?.closest<HTMLElement>('[data-state]');
   if (row == null) {
     throw new globalThis.Error(`no row of ${label}`);
   }
@@ -174,10 +175,10 @@ export const Error: Story = { args: { overrides: { reservations: failing() } } }
 // ログインが切れていて、一覧を読めなかったとき。ログインの画面へのリンクを出す。
 export const SignedOut: Story = { args: { hold: signedOut('reservationsQuery') } };
 
-// 競合と一部のみの予約があるとき。行のバッジ、録れる予定の時刻、取り合っている相手、上の件数のバッジを出す。
+// 競合と一部のみの予約があるとき。行のバッジ、録れる予定の時刻、取り合っている相手、絞り込みのボタンの件数を出す。
 export const Attention: Story = { args: { overrides: withAttention } };
 
-// 「録画が欠ける見込み」で絞ったとき。件数のバッジは出さない。
+// 「録画が欠ける見込み」で絞ったとき。ボタンに件数を添えない。
 export const ProblemsOnly: Story = {
   args: { url: '/reservations?problems=true', overrides: withAttention },
 };
@@ -609,7 +610,7 @@ export const WishlistRefreshStarted: Story = {
     overrides: merge(wishlistWith(fullWishlist), () => ({ refreshAnimeWishlist: () => true })),
   },
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: '再取り込み' }));
+    await chooseInMenu(canvas, '見たいリストの操作', '再取り込み');
   },
 };
 
@@ -617,7 +618,7 @@ export const WishlistRefreshStarted: Story = {
 export const WishlistRefreshError: Story = {
   args: { url: '/reservations?wishlist=true', overrides: wishlistWith(fullWishlist) },
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: '再取り込み' }));
+    await chooseInMenu(canvas, '見たいリストの操作', '再取り込み');
   },
 };
 

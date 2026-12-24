@@ -6,7 +6,14 @@ import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useMutation, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 
-import { ErrorBoundary, PageLoader, ProgramTitle, formatBytes, PageBreadcrumbs } from '../../futon';
+import {
+  ErrorBoundary,
+  PageLoader,
+  ProgramTitle,
+  formatBytes,
+  PageBreadcrumbs,
+  notifyActionFailed,
+} from '../../futon';
 import { graphQLErrorDetails } from '../../relay/environment';
 import { broadcastTime, formatDuration } from '../../yunomi/position';
 import { toVideoFormat } from '../../yunomi/route';
@@ -280,7 +287,6 @@ function Player({
       }
     `,
   );
-  const [captionsError, setCaptionsError] = useState(false);
   // シークのインデックスを作り終えるまで、読み直して、シークできる所と長さを伸ばす (設計書 5.8)。
   const environment = useRelayEnvironment();
   // 書いている途中のファイルは、インデックスを作らないので、読み直さない (設計書 5.8)。
@@ -480,11 +486,14 @@ function Player({
               : () =>
                   generateCaptions({
                     variables: { id: file.id },
-                    onCompleted: (_response, errors) => setCaptionsError((errors ?? []).length > 0),
-                    onError: () => setCaptionsError(true),
+                    onCompleted: (_response, errors) => {
+                      if ((errors ?? []).length > 0) {
+                        notifyActionFailed(t('recordings.actionError'));
+                      }
+                    },
+                    onError: () => notifyActionFailed(t('recordings.actionError')),
                   }),
           requesting: generatingCaptions,
-          failed: captionsError,
         };
 
   return (

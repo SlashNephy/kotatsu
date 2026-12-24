@@ -1,3 +1,4 @@
+import futonClasses from '../futon/pressable.module.css';
 import { ActionIcon, Box, Group, ScrollArea, Stack, Text, UnstyledButton } from '@mantine/core';
 import { useClipboard } from '@mantine/hooks';
 import { Check, Copy } from 'lucide-react';
@@ -75,6 +76,7 @@ export function CaptionHistory({
         flex={1}
         mih={0}
         type="auto"
+        overscrollBehavior="contain"
         viewportRef={viewport}
         onWheel={markScrolled}
         onTouchMove={markScrolled}
@@ -99,7 +101,7 @@ export function CaptionHistory({
             {entries.map((entry) => {
               const body = (
                 <Group gap="xs" wrap="nowrap" align="flex-start">
-                  <Text size="xs" c="dimmed" ff="monospace" pt={2} style={{ flexShrink: 0 }}>
+                  <Text size="xs" c="dimmed" pt={2} style={{ flexShrink: 0 }}>
                     {label(entry)}
                   </Text>
                   <Text
@@ -118,6 +120,7 @@ export function CaptionHistory({
                       <div style={{ flex: 1 }}>{body}</div>
                     ) : (
                       <UnstyledButton
+                        className={futonClasses.pressable}
                         style={{ flex: 1 }}
                         // 読み上げでは、時刻と字幕の文を名前にする。押すと移ることは、title で添える。
                         title={t('captionHistory.seek')}

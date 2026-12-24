@@ -298,3 +298,14 @@ export function hasConditions(form: ConditionsForm): boolean {
     c.excludeMarks.length > 0
   );
 }
+
+// durationsReversed は、番組の長さの範囲で、最低が最大を超えているかどうかを返す。tenban も同じ条件で拒む。
+export function durationsReversed(
+  c: Pick<ConditionsForm, 'minDurationSeconds' | 'maxDurationSeconds'>,
+): boolean {
+  return (
+    c.minDurationSeconds !== null &&
+    c.maxDurationSeconds !== null &&
+    c.minDurationSeconds > c.maxDurationSeconds
+  );
+}

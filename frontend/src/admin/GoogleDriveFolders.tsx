@@ -1,13 +1,14 @@
+import { MoreMenu } from '../futon';
 import {
   Anchor,
   Breadcrumbs,
   Button,
-  Card,
   Group,
   Loader,
   Stack,
   Text,
   TextInput,
+  Menu,
 } from '@mantine/core';
 import { Folder, Pencil, FolderMinus, FolderPlus } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -173,27 +174,21 @@ function FolderRow({
         )}
       </Group>
       {!editing && (
-        <Group gap="xs" wrap="nowrap">
-          <Button
-            leftSection={<Pencil size={12} aria-hidden />}
-            size="compact-xs"
-            variant="default"
-            disabled={busy}
+        <MoreMenu name={folder.libraryName} disabled={busy}>
+          <Menu.Item
+            leftSection={<Pencil size={16} aria-hidden />}
             onClick={() => setEditing(true)}
           >
             {t('admin.googleDrive.folders.rename')}
-          </Button>
-          <Button
-            leftSection={<FolderMinus size={12} aria-hidden />}
-            size="compact-xs"
-            variant="default"
+          </Menu.Item>
+          <Menu.Item
             color="red"
-            disabled={busy}
+            leftSection={<FolderMinus size={16} aria-hidden />}
             onClick={onRemove}
           >
             {t('admin.googleDrive.folders.remove')}
-          </Button>
-        </Group>
+          </Menu.Item>
+        </MoreMenu>
       )}
     </Group>
   );
@@ -256,75 +251,73 @@ function FolderPicker({
   }, [environment, current?.id]);
 
   return (
-    <Card withBorder padding="sm">
-      <Stack gap="xs">
-        <Breadcrumbs separatorMargin={4}>
-          <Anchor component="button" type="button" size="sm" onClick={() => setTrail([])}>
-            {t('admin.googleDrive.folders.top')}
+    <Stack gap="xs">
+      <Breadcrumbs separatorMargin={4}>
+        <Anchor component="button" type="button" size="sm" onClick={() => setTrail([])}>
+          {t('admin.googleDrive.folders.top')}
+        </Anchor>
+        {trail.map((folder, i) => (
+          <Anchor
+            key={folder.id}
+            component="button"
+            type="button"
+            size="sm"
+            onClick={() => setTrail(trail.slice(0, i + 1))}
+          >
+            {label(folder)}
           </Anchor>
-          {trail.map((folder, i) => (
+        ))}
+      </Breadcrumbs>
+      {failed ? (
+        <Text size="sm" c="red">
+          {t('admin.googleDrive.folders.error')}
+        </Text>
+      ) : choices === null ? (
+        <Loader size="sm" />
+      ) : choices.length === 0 ? (
+        <Text size="sm" c="dimmed">
+          {t('admin.googleDrive.folders.noSubfolders')}
+        </Text>
+      ) : (
+        <Stack gap={2}>
+          {choices.map((choice) => (
             <Anchor
-              key={folder.id}
+              key={choice.id}
               component="button"
               type="button"
               size="sm"
-              onClick={() => setTrail(trail.slice(0, i + 1))}
+              ta="left"
+              onClick={() => setTrail([...trail, choice])}
             >
-              {label(folder)}
+              <Group gap={6} wrap="nowrap">
+                <Folder size={16} aria-hidden />
+                <span style={{ wordBreak: 'break-all' }}>{label(choice)}</span>
+              </Group>
             </Anchor>
           ))}
-        </Breadcrumbs>
-        {failed ? (
-          <Text size="sm" c="red">
-            {t('admin.googleDrive.folders.error')}
+        </Stack>
+      )}
+      {current === undefined ? (
+        <Group justify="flex-end" gap="xs">
+          <Text size="xs" c="dimmed">
+            {t('admin.googleDrive.folders.chooseHint')}
           </Text>
-        ) : choices === null ? (
-          <Loader size="sm" />
-        ) : choices.length === 0 ? (
-          <Text size="sm" c="dimmed">
-            {t('admin.googleDrive.folders.noSubfolders')}
-          </Text>
-        ) : (
-          <Stack gap={2}>
-            {choices.map((choice) => (
-              <Anchor
-                key={choice.id}
-                component="button"
-                type="button"
-                size="sm"
-                ta="left"
-                onClick={() => setTrail([...trail, choice])}
-              >
-                <Group gap={6} wrap="nowrap">
-                  <Folder size={16} aria-hidden />
-                  <span style={{ wordBreak: 'break-all' }}>{label(choice)}</span>
-                </Group>
-              </Anchor>
-            ))}
-          </Stack>
-        )}
-        {current === undefined ? (
-          <Group justify="flex-end" gap="xs">
-            <Text size="xs" c="dimmed">
-              {t('admin.googleDrive.folders.chooseHint')}
-            </Text>
-            <Button size="xs" variant="default" onClick={onCancel}>
-              {t('admin.googleDrive.folders.cancel')}
-            </Button>
-          </Group>
-        ) : (
-          <ChooseForm
-            key={current.id}
-            folder={current}
-            label={label(current)}
-            taken={taken}
-            busy={busy}
-            onCancel={onCancel}
-            onChoose={(name) => onChoose(current.id, name)}
-          />
-        )}
-      </Stack>
-    </Card>
+          <Button size="xs" variant="default" onClick={onCancel}>
+            {t('admin.googleDrive.folders.cancel')}
+          </Button>
+        </Group>
+      ) : (
+        <ChooseForm
+          key={current.id}
+          folder={current}
+          label={label(current)}
+          taken={taken}
+          busy={busy}
+          onCancel={onCancel}
+          onChoose={(name) => onChoose(current.id, name)}
+        />
+      )}
+    </Stack>
   );
 }
 

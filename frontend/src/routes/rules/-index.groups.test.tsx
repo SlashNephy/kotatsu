@@ -137,6 +137,7 @@ describe('ルールの一覧のグループ (#1493)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '選択' }));
     expect(screen.getByRole('button', { name: '表示中の1件を選択' })).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: '選択を終了' }));
 
     // 探す語で絞ると、折りたたんだ見出しも開いて、当たったルールを出す。
     await act(() => router.navigate({ to: '/rules', search: { q: 'こたつ' } }));

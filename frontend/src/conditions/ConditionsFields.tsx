@@ -35,6 +35,7 @@ import { markDescription, markOptions } from '../futon/programMarks';
 import { GenreMultiSelect } from '../guide/GenreMultiSelect';
 import { decodeGenre, encodeGenre } from '../guide/guideView';
 import {
+  durationsReversed,
   emptyKeyword,
   keywordFields,
   type ConditionsForm,
@@ -208,7 +209,7 @@ export function ConditionsFields({
             rows={value.timeRanges}
             onChange={(timeRanges) => onChange({ timeRanges })}
           />
-          <Group grow>
+          <Group grow align="flex-start">
             <NumberInput
               label={t('rules.minDuration')}
               value={
@@ -223,6 +224,7 @@ export function ConditionsFields({
             />
             <NumberInput
               label={t('rules.maxDuration')}
+              error={durationsReversed(value) ? t('rules.durationOrder') : undefined}
               value={
                 value.maxDurationSeconds == null ? '' : Math.round(value.maxDurationSeconds / 60)
               }

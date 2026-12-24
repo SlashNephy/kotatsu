@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import {
   conditionsFromProgram,
+  durationsReversed,
   type ConditionsData,
   emptyConditions,
   emptyKeyword,
@@ -154,6 +155,19 @@ describe('fromConditions と toConditionsInput', () => {
   ])('$name は、読んでそのまま書き戻しても変わらない', ({ min, max }) => {
     const input = toConditionsInput(fromConditions(data(min, max)));
     expect([input.minDurationSeconds, input.maxDurationSeconds]).toEqual([min, max]);
+  });
+});
+
+describe('durationsReversed', () => {
+  test.each([
+    { name: 'どちらも決めない', min: null, max: null, want: false },
+    { name: '最低だけ', min: 1800, max: null, want: false },
+    { name: '最大だけ', min: null, max: 1800, want: false },
+    { name: '最低が最大より短い', min: 1740, max: 1800, want: false },
+    { name: '同じ長さ', min: 1800, max: 1800, want: false },
+    { name: '最低が最大より長い', min: 1860, max: 1800, want: true },
+  ])('$name', ({ min, max, want }) => {
+    expect(durationsReversed({ minDurationSeconds: min, maxDurationSeconds: max })).toBe(want);
   });
 });
 

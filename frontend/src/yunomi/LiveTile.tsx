@@ -1,10 +1,10 @@
-import { ActionIcon, Group, Text } from '@mantine/core';
+import { ActionIcon, Group, AspectRatio, Center, Loader } from '@mantine/core';
 import { X } from 'lucide-react';
 import { startTransition, Suspense, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 
-import { ErrorBoundary, PageLoader } from '../futon';
+import { ErrorBoundary } from '../futon';
 import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 import { useBackgroundRefetch } from '../relay/useBackgroundRefetch';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
@@ -158,6 +158,9 @@ export function LiveTile({
   return (
     <div
       className={classes.tile}
+      role="group"
+      // 音を出している枚は枠の色で示すので、読み上げには名前で伝える。
+      aria-label={active ? t('live.multi.active') : t('live.multi.inactive')}
       data-testid="live-tile"
       data-active={active || undefined}
       // 映像を押したら、その枚をアクティブにする。
@@ -201,16 +204,20 @@ export function LiveTile({
           resetKey={serviceId}
           fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}
         >
-          <Suspense fallback={<PageLoader />}>
+          {/* 読み込みの間も、映像と同じ大きさの枠を取り、下の枚を動かさない。 */}
+          <Suspense
+            fallback={
+              <AspectRatio ratio={16 / 9}>
+                <Center>
+                  <Loader aria-label={t('viewer.loading')} />
+                </Center>
+              </AspectRatio>
+            }
+          >
             <Tile key={serviceId} serviceId={serviceId} range={range} onRange={setRange} />
           </Suspense>
         </ErrorBoundary>
       </PlayerTileContext.Provider>
-      {active && (
-        <Text size="xs" className={classes.badge}>
-          {t('live.multi.active')}
-        </Text>
-      )}
     </div>
   );
 }

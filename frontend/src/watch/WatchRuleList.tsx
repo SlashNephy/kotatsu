@@ -1,13 +1,12 @@
-import { Alert, Anchor, Badge, Button, Card, Group, Stack, Switch, Text } from '@mantine/core';
+import { Anchor, Badge, Button, Card, Group, Stack, Switch, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { BellPlus, Plus } from 'lucide-react';
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 
 import { useDataChanges } from '../changes/DataChanges';
-import { EmptyState } from '../futon';
+import { EmptyState, notifyActionFailed } from '../futon';
 import type { WatchRuleListEnableMutation } from './__generated__/WatchRuleListEnableMutation.graphql';
 import type { WatchRuleListQuery } from './__generated__/WatchRuleListQuery.graphql';
 
@@ -52,7 +51,6 @@ export function WatchRuleList() {
       }
     }
   `);
-  const [toggleError, setToggleError] = useState(false);
   const full = data.watchRules.length >= maxWatchRules;
 
   return (
@@ -82,11 +80,6 @@ export function WatchRuleList() {
           </Button>
         )}
       </Group>
-      {toggleError && (
-        <Alert color="red" role="alert">
-          {t('watchRules.toggleError')}
-        </Alert>
-      )}
       {data.watchRules.length === 0 && (
         <EmptyState
           icon={BellPlus}
@@ -111,22 +104,20 @@ export function WatchRuleList() {
                 {rule.name}
               </Anchor>
               <Group gap={4}>
-                {rule.conditions.keywords.map((keyword, index) => (
-                  <Badge key={index} variant="light" color="gray" size="sm">
-                    {keyword.text}
-                  </Badge>
-                ))}
+                {/* ルールの名前と同じキーワードは、すぐ上の名前で分かるので出さない。 */}
+                {rule.conditions.keywords
+                  .filter((keyword) => keyword.text !== rule.name)
+                  .map((keyword, index) => (
+                    <Badge key={index} variant="light" color="gray" size="sm">
+                      {keyword.text}
+                    </Badge>
+                  ))}
                 {rule.conditions.channelTypes.map((type) => (
                   <Badge key={type} variant="outline" color="gray" size="sm">
                     {data.channelTypes.find((channelType) => channelType.type === type)
                       ?.displayName ?? type}
                   </Badge>
                 ))}
-                {!rule.enabled && (
-                  <Badge color="gray" size="sm">
-                    {t('rules.disabled')}
-                  </Badge>
-                )}
               </Group>
             </Stack>
             <Switch
@@ -135,9 +126,12 @@ export function WatchRuleList() {
               onChange={(e) =>
                 commit({
                   variables: { id: rule.id, enabled: e.currentTarget.checked },
-                  onCompleted: (_response, errors) =>
-                    setToggleError(errors != null && errors.length > 0),
-                  onError: () => setToggleError(true),
+                  onCompleted: (_response, errors) => {
+                    if (errors != null && errors.length > 0) {
+                      notifyActionFailed(t('watchRules.toggleError'));
+                    }
+                  },
+                  onError: () => notifyActionFailed(t('watchRules.toggleError')),
                 })
               }
             />

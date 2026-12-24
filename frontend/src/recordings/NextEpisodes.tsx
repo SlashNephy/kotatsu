@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
 
 import { conditionsFromProgram } from '../conditions/form';
-import { ProgramTitle, zonedFormat } from '../futon';
+import { ProgramTitle, zonedFormat, DateText } from '../futon';
 import { ServiceLabel } from '../guide/ServiceLabel';
 import type { NextEpisodesReserveMutation } from './__generated__/NextEpisodesReserveMutation.graphql';
 import { ReserveButton, ReservedBadge } from '../reservations/ReserveButton';
@@ -123,9 +123,7 @@ export function NextEpisodeItem({
           <ProgramTitle name={episode.name} />
         </Text>
         <Group gap="xs" wrap="nowrap">
-          <Text size="xs" c="dimmed">
-            {dateTimeFormat.format(Date.parse(episode.startAt))}
-          </Text>
+          <DateText>{dateTimeFormat.format(Date.parse(episode.startAt))}</DateText>
           <Text size="xs" c="dimmed" truncate>
             <ServiceLabel name={episode.service.name} logoUrl={episode.service.logoUrl} />
           </Text>

@@ -1,4 +1,4 @@
-import { Alert, Anchor, Group, Stack, Text, Title } from '@mantine/core';
+import { Alert, Anchor, Group, Stack, Text, Title, Box } from '@mantine/core';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { CalendarX2 } from 'lucide-react';
 import { Suspense, useState } from 'react';
@@ -26,6 +26,7 @@ import { ServiceLabel } from '../../guide/ServiceLabel';
 import type { channelServiceIdGuideQuery } from './__generated__/channelServiceIdGuideQuery.graphql';
 import { readableParams } from '../../futon/readableId';
 import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
+import pageClasses from '../../guide/GuidePage.module.css';
 
 type ChannelSearch = {
   // program は、詳細を開いている番組の ID。
@@ -54,7 +55,7 @@ function ChannelGuidePage() {
   const { serviceId } = Route.useParams();
 
   return (
-    <Stack gap="sm">
+    <Stack gap="sm" className={pageClasses.page}>
       <PageBreadcrumbs
         items={[
           { label: t('nav.guide'), renderRoot: (props) => <Link {...props} to="/guide" /> },
@@ -170,38 +171,40 @@ function ChannelGuide() {
       {columns.every((column) => column.programs.length === 0) ? (
         <EmptyState icon={CalendarX2} title={t('guide.empty')} hint={t('guide.emptyHint')} />
       ) : (
-        <GuideGrid
-          window={today}
-          columns={columns}
-          // 今日のカラムだけがいまの時刻を含むので、線は引かない。
-          now={0}
-          scrollTime={now}
-          extendedHours={extendedHours}
-          // 日付の見出しを押すと、その日の番組表を開く。
-          renderHeader={(column) => {
-            const day = columns.find((candidate) => candidate.id === column.id);
+        <Box className={pageClasses.grid}>
+          <GuideGrid
+            window={today}
+            columns={columns}
+            // 今日のカラムだけがいまの時刻を含むので、線は引かない。
+            now={0}
+            scrollTime={now}
+            extendedHours={extendedHours}
+            // 日付の見出しを押すと、その日の番組表を開く。
+            renderHeader={(column) => {
+              const day = columns.find((candidate) => candidate.id === column.id);
 
-            return (
-              <Anchor
-                size="sm"
-                fw={700}
-                c="inherit"
-                underline="hover"
-                renderRoot={(props) => (
-                  <Link
-                    {...props}
-                    to="/guide"
-                    search={{ date: dateOf(day?.from ?? today.from), type }}
-                  />
-                )}
-                style={{ display: 'block', lineHeight: '36px', paddingInline: 6 }}
-              >
-                {column.name}
-              </Anchor>
-            );
-          }}
-          onSelect={(program) => void navigate({ search: { program } })}
-        />
+              return (
+                <Anchor
+                  size="sm"
+                  fw={700}
+                  c="inherit"
+                  underline="hover"
+                  renderRoot={(props) => (
+                    <Link
+                      {...props}
+                      to="/guide"
+                      search={{ date: dateOf(day?.from ?? today.from), type }}
+                    />
+                  )}
+                  style={{ display: 'block', lineHeight: '36px', paddingInline: 6 }}
+                >
+                  {column.name}
+                </Anchor>
+              );
+            }}
+            onSelect={(program) => void navigate({ search: { program } })}
+          />
+        </Box>
       )}
       <ProgramDetail programId={search.program} onClose={() => void navigate({ search: {} })} />
     </>

@@ -8,6 +8,7 @@ import {
   ScrollArea,
   Text,
   Tooltip,
+  Center,
 } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { Bell } from 'lucide-react';
@@ -81,11 +82,17 @@ export function NotificationBell() {
         </Group>
         {/* 開いている間だけ読み込み、開くたびに既読にする。 */}
         {opened && (
-          <ScrollArea.Autosize mah="min(60vh, 480px)" type="auto">
+          <ScrollArea.Autosize mah="min(60vh, 480px)" type="auto" overscrollBehavior="contain">
             <ErrorBoundary
               fallback={(error, retry) => <LoadErrorAlert error={error} retry={retry} />}
             >
-              <Suspense fallback={<Loader size="sm" />}>
+              <Suspense
+                fallback={
+                  <Center py="md">
+                    <Loader size="sm" />
+                  </Center>
+                }
+              >
                 <NotificationList first={popoverSize} onNavigate={close} />
               </Suspense>
             </ErrorBoundary>

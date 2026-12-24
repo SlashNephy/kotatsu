@@ -103,4 +103,32 @@ describe('RecordingsPage', () => {
     fireEvent.click(screen.getAllByRole('button', unmark).at(-1)!);
     await waitFor(() => expect(screen.getAllByRole('button', unmark)).toHaveLength(before));
   });
+
+  test('絞り込みを変えて読み直す間も、前の一覧を出したままにする', async () => {
+    const demo = createRootValue(createEventHub(), Date.now()) as {
+      recordings: (args: Record<string, unknown>) => unknown;
+    };
+    let release: () => void = () => {};
+    const environment = createDemoEnvironment({
+      recordings: async (args: { filter?: { states?: string[] } | null }) => {
+        if (args.filter?.states !== undefined) {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+
+        return demo.recordings(args);
+      },
+    });
+    const { router } = await renderRoute(Route, '/recordings/', '/recordings', environment);
+    const cards = () => document.querySelectorAll('[data-recording-id]').length;
+    await waitFor(() => expect(cards()).toBeGreaterThan(0));
+    const before = cards();
+
+    await act(async () => router.navigate({ to: '/recordings', search: { states: ['FAILED'] } }));
+    expect(cards()).toBe(before);
+
+    await act(async () => release());
+    await waitFor(() => expect(cards()).toBeLessThan(before));
+  });
 });

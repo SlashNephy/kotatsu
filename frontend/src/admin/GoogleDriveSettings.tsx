@@ -246,7 +246,7 @@ function GoogleAppForm({
             value={clientId}
             onChange={(event) => setClientId(event.currentTarget.value)}
             autoComplete="off"
-            w={260}
+            style={{ flex: '1 1 260px' }}
           />
           <PasswordInput
             size="sm"
@@ -255,7 +255,7 @@ function GoogleAppForm({
             value={clientSecret}
             onChange={(event) => setClientSecret(event.currentTarget.value)}
             autoComplete="new-password"
-            w={260}
+            style={{ flex: '1 1 260px' }}
           />
           <Button type="submit" size="compact-sm" disabled={!changed || busy}>
             {t('admin.integrations.register')}

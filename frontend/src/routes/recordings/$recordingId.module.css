@@ -1,0 +1,7 @@
+/* 録画の詳細の左の列。右の列の方が長いので、2 列に並べる幅では、送っても画面に残す。 */
+@media (min-width: 62em) {
+  .side {
+    position: sticky;
+    top: calc(var(--app-shell-header-height) + var(--mantine-spacing-md));
+  }
+}

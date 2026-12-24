@@ -10,9 +10,7 @@ import {
   Indicator,
   Modal,
   MultiSelect,
-  Pill,
   ScrollArea,
-  SegmentedControl,
   SimpleGrid,
   Stack,
   Text,
@@ -20,6 +18,8 @@ import {
   Title,
   Tooltip,
   UnstyledButton,
+  Badge,
+  CloseButton,
 } from '@mantine/core';
 import {
   CalendarDays,
@@ -36,7 +36,14 @@ import {
   Tv,
 } from 'lucide-react';
 import { createFileRoute } from '@tanstack/react-router';
-import { Suspense, useEffect, useEffectEvent, useState, type FormEvent } from 'react';
+import {
+  Suspense,
+  useDeferredValue,
+  useEffect,
+  useEffectEvent,
+  useState,
+  type FormEvent,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useMutation, useRelayEnvironment } from 'react-relay';
 import { notifications } from '@mantine/notifications';
@@ -86,7 +93,7 @@ import { KeywordRows } from '../../conditions/ConditionsFields';
 import { nameHighlights } from '../../conditions/form';
 
 export const Route = createFileRoute('/recordings/')({
-  // 絞り込みと並び順は、詳細から戻ったときや開き直したときに保つよう、URL に持つ (#468、#2146)。
+  // 絞り込みは、詳細から戻ったときや開き直したときに保つよう、URL に持つ (#468、#2146)。
   validateSearch: parseRecordingListSearch,
   component: RecordingsPage,
 });
@@ -95,13 +102,8 @@ export const Route = createFileRoute('/recordings/')({
 const pageSize = 48;
 
 const query = graphql`
-  query recordingsListQuery(
-    $first: Int!
-    $after: String
-    $filter: RecordingFilter
-    $order: RecordingOrder!
-  ) {
-    recordings(first: $first, after: $after, filter: $filter, order: $order) {
+  query recordingsListQuery($first: Int!, $after: String, $filter: RecordingFilter) {
+    recordings(first: $first, after: $after, filter: $filter) {
       edges {
         node {
           id
@@ -173,7 +175,6 @@ const deleteTargetFormat = zonedFormat({
   hourCycle: 'h23',
 });
 type Filter = NonNullable<recordingsListQuery$variables['filter']>;
-type Order = recordingsListQuery$variables['order'];
 
 // update は、URL のクエリを変える。履歴を積まず、置き換える。
 type Update = (search: RecordingListSearch) => void;
@@ -185,9 +186,8 @@ function RecordingsPage() {
   useDocumentTitle([t('recordings.title')]);
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
-  // 絞り込みと並び順は、URL のクエリから決める。最初は絞り込まずに、新しい録画から出す。
+  // 絞り込みは、URL のクエリから決める。最初は絞り込まない。
   const filter: Filter = recordingFilter(search);
-  const order: Order = search.order === 'oldest' ? 'OLDEST_FIRST' : 'NEWEST_FIRST';
   const update: Update = (next) => void navigate({ replace: true, search: next });
   const [filtersOpened, setFiltersOpened] = useState(false);
   // 閉じていても絞り込み中だと分かるよう、ボタンに、使っている条件の数を出す。
@@ -218,7 +218,6 @@ function RecordingsPage() {
             search={search}
             filter={filter}
             onUpdate={update}
-            order={order}
             filtersOpened={filtersOpened}
             onFiltersClose={() => setFiltersOpened(false)}
           />
@@ -234,14 +233,12 @@ function Recordings({
   search,
   filter,
   onUpdate,
-  order,
   filtersOpened,
   onFiltersClose,
 }: {
   search: RecordingListSearch;
   filter: Filter;
   onUpdate: Update;
-  order: Order;
   filtersOpened: boolean;
   onFiltersClose: () => void;
 }) {
@@ -290,7 +287,7 @@ function Recordings({
   const patch = (changes: Partial<RecordingFilterForm>) =>
     setForm((current) => ({ ...current, ...changes }));
   // 上のメニューから開き直したときなど、フォームの外で URL の絞り込みが変わったら、入力をそれに合わせる。
-  // 並び順とルールはフォームの外なので、それだけが変わったときは、決める前の入力を残す。
+  // ルールはフォームの外なので、それだけが変わったときは、決める前の入力を残す。
   const searchKey = JSON.stringify(formFromSearch(search));
   const [syncedKey, setSyncedKey] = useState(searchKey);
   if (searchKey !== syncedKey) {
@@ -301,8 +298,12 @@ function Recordings({
   const { tags: tagIds, states, services, genres } = form;
   const { from, to } = form;
 
+  // grid は、一覧に出す絞り込み。変えて読み直す間は、読み込み中に戻さず、前の一覧を出したままにする。
+  const target = { filter, search, version };
+  const grid = useDeferredValue(target);
   // gridKey は、一覧を読み直す条件。条件を変えたら、一覧のエラーの表示を消して読み直す。
-  const gridKey = `${order}:${JSON.stringify(filter)}:${version}`;
+  const keyOf = (value: typeof target) => `${JSON.stringify(value.filter)}:${value.version}`;
+  const gridKey = keyOf(grid);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -313,30 +314,33 @@ function Recordings({
   // keywordFields は、キーワードの欄 (#966)。番組の検索と同じ入力で、録画は詳細では探さないので、番組名と概要だけを選べる。
   const keywordFields = (
     <SimpleGrid cols={{ base: 1, sm: 2 }}>
-      <KeywordRows
-        label={t('recordings.keywords')}
-        description={
-          keywordMatch === 'ANY'
-            ? t('recordings.keywordsAnyDescription')
-            : t('recordings.keywordsDescription')
-        }
-        match={keywordMatch}
-        onMatchChange={(value) => patch({ keywordMatch: value })}
-        icon={<Search size={16} aria-hidden />}
-        rows={keywords}
-        onChange={(rows) => patch({ keywords: rows })}
-        fields={recordingKeywordFields}
-        newRow={recordingKeyword}
-      />
-      <KeywordRows
-        label={t('recordings.excludeKeywords')}
-        description={t('recordings.excludeKeywordsDescription')}
-        icon={<SearchX size={16} aria-hidden />}
-        rows={excludeKeywords}
-        onChange={(rows) => patch({ excludeKeywords: rows })}
-        fields={recordingKeywordFields}
-        newRow={recordingKeyword}
-      />
+      {/* 欄の少ない除外のキーワードは、含めるキーワードの下に置き、右の列を空けない。 */}
+      <Stack>
+        <KeywordRows
+          label={t('recordings.keywords')}
+          description={
+            keywordMatch === 'ANY'
+              ? t('recordings.keywordsAnyDescription')
+              : t('recordings.keywordsDescription')
+          }
+          match={keywordMatch}
+          onMatchChange={(value) => patch({ keywordMatch: value })}
+          icon={<Search size={16} aria-hidden />}
+          rows={keywords}
+          onChange={(rows) => patch({ keywords: rows })}
+          fields={recordingKeywordFields}
+          newRow={recordingKeyword}
+        />
+        <KeywordRows
+          label={t('recordings.excludeKeywords')}
+          description={t('recordings.excludeKeywordsDescription')}
+          icon={<SearchX size={16} aria-hidden />}
+          rows={excludeKeywords}
+          onChange={(rows) => patch({ excludeKeywords: rows })}
+          fields={recordingKeywordFields}
+          newRow={recordingKeyword}
+        />
+      </Stack>
       {/* 字幕の文で探す欄 (#2215)。放送の字幕と自動生成の字幕から探す。字幕には照合する項目がない。 */}
       <KeywordRows
         label={t('recordings.captionKeywords')}
@@ -457,30 +461,27 @@ function Recordings({
           {fields(false)}
         </Stack>
       </Drawer>
-      <Group justify={filter.ruleId != null ? 'space-between' : 'flex-end'}>
-        {/* ルールの画面から来たときは、どのルールで絞っているかを出し、外せるようにする (#468)。 */}
-        {filter.ruleId != null && (
-          <Pill
-            withRemoveButton
-            removeButtonProps={{ 'aria-label': t('recordings.ruleFilterClear') }}
-            onRemove={() => onUpdate({ ...search, rule: undefined })}
+      {/* ルールの画面から来たときは、どのルールで絞っているかを出し、外せるようにする (#468)。 */}
+      {filter.ruleId != null && (
+        <Group>
+          {/* 予約の一覧と同じ見た目にする。Pill の消すボタンは、キーボードと読み上げから隠れるので使わない。 */}
+          <Badge
+            size="lg"
+            variant="light"
+            color="gray"
+            tt="none"
+            rightSection={
+              <CloseButton
+                size="xs"
+                aria-label={t('recordings.ruleFilterClear')}
+                onClick={() => onUpdate({ ...search, rule: undefined })}
+              />
+            }
           >
             {t('recordings.ruleFilter', { name: ruleName ?? t('recordings.deletedRule') })}
-          </Pill>
-        )}
-        <SegmentedControl
-          aria-label={t('recordings.order')}
-          size="xs"
-          value={order}
-          onChange={(value) =>
-            onUpdate({ ...search, order: value === 'OLDEST_FIRST' ? 'oldest' : undefined })
-          }
-          data={[
-            { value: 'NEWEST_FIRST', label: t('recordings.newestFirst') },
-            { value: 'OLDEST_FIRST', label: t('recordings.oldestFirst') },
-          ]}
-        />
-      </Group>
+          </Badge>
+        </Group>
+      )}
       {deleted !== null && (
         <Alert color="teal" role="status" withCloseButton onClose={() => setDeleted(null)}>
           {deleted.skipped === 0
@@ -499,9 +500,9 @@ function Recordings({
         <Suspense fallback={<PageLoader />}>
           <RecordingGrid
             key={gridKey}
-            filter={filter}
-            order={order}
-            listSearch={search}
+            filter={grid.filter}
+            stale={gridKey !== keyOf(target)}
+            listSearch={grid.search}
             canEdit={tags.viewer.role !== 'VIEWER'}
             onDeleted={(result) => {
               setDeleted(result);
@@ -535,13 +536,14 @@ const recordingChannels: readonly ChangeChannel[] = ['RECORDINGS'];
 // RecordingGrid は、絞り込んだ録画のグリッド。続きは、同じ絞り込みで、カーソルから読む。
 function RecordingGrid({
   filter,
-  order,
+  stale,
   listSearch,
   canEdit,
   onDeleted,
 }: {
   filter: Filter;
-  order: Order;
+  // stale は、絞り込みを変えて、次の一覧を読んでいる間かどうか。
+  stale: boolean;
   listSearch: RecordingListSearch;
   canEdit: boolean;
   onDeleted: (result: { processed: number; skipped: number }) => void;
@@ -592,15 +594,15 @@ function RecordingGrid({
   const changes = useDataChanges(recordingChannels);
   const data = useLazyLoadQuery<recordingsListQuery>(
     query,
-    { first: pageSize, after: null, filter, order },
+    { first: pageSize, after: null, filter },
     { fetchKey: changes, fetchPolicy: 'store-and-network' },
   );
   // more は、続きの読み込みで足した録画と、その次のカーソル。changes は、読み込んだときの録画の変更の回数。
   // 録画が変わって最初のページを読み直したら、続きは破棄して、最初のページから出し直す。
   // 続きを残すと、録画が増えて最初のページからこぼれた録画が、どちらにも出なくなる (#868)。
-  // ほかの画面から戻ったときも同じ所まで出すよう、履歴の項目に残す (#2146)。key は、読み込んだときの並び順と
+  // ほかの画面から戻ったときも同じ所まで出すよう、履歴の項目に残す (#2146)。key は、読み込んだときの
   // 絞り込みと、最初のページの終わりのカーソル。違う一覧の続きや、最初のページが変わった後の続きは使わない。
-  const key = `${order}:${JSON.stringify(filter)}:${data.recordings.pageInfo.endCursor ?? ''}`;
+  const key = `${JSON.stringify(filter)}:${data.recordings.pageInfo.endCursor ?? ''}`;
   const [loaded, setMore] = useEntryState<{
     key: string;
     changes: number;
@@ -674,7 +676,6 @@ function RecordingGrid({
         first: pageSize,
         after: next,
         filter,
-        order,
       }).toPromise();
       if (page !== undefined) {
         setMore({
@@ -740,14 +741,19 @@ function RecordingGrid({
         </Group>
       )}
       {recordings.length > 0 && (
-        <SimpleGrid cols={{ base: 2, sm: 3, lg: 4 }} spacing="sm">
+        <SimpleGrid
+          cols={{ base: 2, sm: 3, lg: 4 }}
+          spacing="sm"
+          aria-busy={stale}
+          opacity={stale ? 0.6 : 1}
+        >
           {recordings.map(({ node: recording, captionMatches }) => {
             const locked = recording.protected || recording.state === 'RECORDING';
 
             return (
               <Box key={recording.id} pos="relative" data-watched-card>
                 {/* 選んでいる間は、カードのリンクにキーボードでも移れないようにし、選ぶ操作だけを受ける。 */}
-                <Box inert={selecting}>
+                <Box inert={selecting} display="flex" h="100%" style={{ flexDirection: 'column' }}>
                   <RecordingCard
                     recording={recording}
                     highlights={nameHighlights(filter.keywords)}
@@ -864,7 +870,7 @@ function RecordingGrid({
       {loaded !== null &&
         more === null &&
         next !== null &&
-        loaded.key.startsWith(`${order}:${JSON.stringify(filter)}:`) && (
+        loaded.key.startsWith(`${JSON.stringify(filter)}:`) && (
           <Text size="sm" c="dimmed" role="status">
             {t('recordings.moreDiscarded')}
           </Text>

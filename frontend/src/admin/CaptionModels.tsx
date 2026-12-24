@@ -9,6 +9,7 @@ import {
   Select,
   Stack,
   Text,
+  Menu,
 } from '@mantine/core';
 import { Captions, Download, Trash2 } from 'lucide-react';
 import { startTransition, useEffect, useState } from 'react';
@@ -16,7 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
 
 import { useDataChanges } from '../changes/DataChanges';
-import { formatBytes, zonedFormat, CardTitle } from '../futon';
+import { formatBytes, zonedFormat, CardTitle, MoreMenu } from '../futon';
 import { captionModelsAnchor } from '../recordings/AutoCaptions';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { settingsErrorMessage } from '../settings/errors';
@@ -219,9 +220,12 @@ function CaptionModelSlot({ slot, onChanged }: { slot: Slot; onChanged: () => vo
         <Text size="sm" fw={700}>
           {t(`admin.captionModels.kinds.${textKind}`)}
         </Text>
-        <Badge size="sm" variant="light" color={stateColor(slot.state)}>
-          {t(`admin.captionModels.states.${slot.state as 'NOT_PLACED'}`)}
-        </Badge>
+        {/* 配置済みのときは、下の文でモデルの名前と日時を示すので、バッジを重ねない。 */}
+        {slot.state !== 'PLACED' && (
+          <Badge size="sm" variant="light" color={stateColor(slot.state)}>
+            {t(`admin.captionModels.states.${slot.state as 'NOT_PLACED'}`)}
+          </Badge>
+        )}
       </Group>
       <Text size="xs" c="dimmed">
         {t(`admin.captionModels.kindHelp.${textKind}`)}
@@ -305,16 +309,15 @@ function CaptionModelSlot({ slot, onChanged }: { slot: Slot; onChanged: () => vo
           </Button>
         )}
         {installed != null && !isDownloading && (
-          <Button
-            leftSection={<Trash2 size={14} aria-hidden />}
-            size="xs"
-            variant="default"
-            color="red"
-            disabled={busy}
-            onClick={() => setConfirming(true)}
-          >
-            {t('admin.captionModels.delete')}
-          </Button>
+          <MoreMenu name={t(`admin.captionModels.kinds.${textKind}`)} disabled={busy}>
+            <Menu.Item
+              color="red"
+              leftSection={<Trash2 size={16} aria-hidden />}
+              onClick={() => setConfirming(true)}
+            >
+              {t('admin.captionModels.delete')}
+            </Menu.Item>
+          </MoreMenu>
         )}
       </Group>
       <Modal

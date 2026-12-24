@@ -4,7 +4,7 @@ import { ListPlus, Star } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ProgramTitle, zonedFormat } from '../futon';
+import { ProgramTitle, zonedFormat, DateText } from '../futon';
 import { broadcastDay, dateOf } from '../guide/layout';
 import { ServiceLabel } from '../guide/ServiceLabel';
 import { ReserveButton, ReservedBadge } from './ReserveButton';
@@ -82,7 +82,8 @@ export function AnimeCandidateCard({
               {work.covered && <ReservedBadge />}
             </Group>
             {children}
-            {work.reservedBroadcasts > 0 && (
+            {/* 「録画予約済み」のマークがあれば、件数は繰り返さない。 */}
+            {!work.covered && work.reservedBroadcasts > 0 && (
               <Text size="xs" c="dimmed">
                 {t('reservations.wishlist.reserved', { count: work.reservedBroadcasts })}
               </Text>
@@ -127,12 +128,12 @@ export function AnimeCandidateCard({
                     </Anchor>
                   </Text>
                   <Group gap="xs">
-                    <Text size="xs" c="dimmed">
+                    <DateText range>
                       {t('range', {
                         from: dateTimeFormat.format(start),
                         to: timeFormat.format(Date.parse(program.endAt)),
                       })}
-                    </Text>
+                    </DateText>
                     <Text size="xs">
                       <ServiceLabel name={program.service.name} logoUrl={program.service.logoUrl} />
                     </Text>

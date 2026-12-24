@@ -189,7 +189,6 @@ function TimeshiftSettings() {
         />
         <AutoSaveNumberInput
           size="xs"
-          w={140}
           label={t('admin.timeshift.retention')}
           min={1}
           max={maxRetentionHours}
@@ -328,7 +327,7 @@ function TimeshiftServiceAdder({
     <Group gap="xs" align="flex-end">
       <Select
         size="xs"
-        w={320}
+        style={{ flex: '1 1 320px' }}
         label={t('admin.timeshift.service')}
         placeholder={t('admin.timeshift.servicePlaceholder')}
         data={serviceGroups(

@@ -117,7 +117,7 @@ export function ChannelInspector() {
           onChange={setSelected}
           allowDeselect={false}
           searchable
-          styles={{ wrapper: { maxWidth: 240 } }}
+          style={{ flex: '1 1 240px' }}
         />
         <Button size="xs" onClick={inspect} loading={busy} disabled={selected === null}>
           {t('admin.system.inspect.run')}

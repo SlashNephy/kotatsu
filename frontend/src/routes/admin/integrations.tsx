@@ -15,6 +15,7 @@ import {
   Text,
   TextInput,
   Title,
+  Menu,
 } from '@mantine/core';
 import {
   Webhook,
@@ -39,7 +40,7 @@ import {
 import { createFileRoute } from '@tanstack/react-router';
 import { startTransition, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useDataChanges } from '../../changes/DataChanges';
-import { EmptyState, zonedFormat, CardTitle } from '../../futon';
+import { EmptyState, zonedFormat, CardTitle, MoreMenu } from '../../futon';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
@@ -355,20 +356,6 @@ function Integrations() {
     <Stack gap="md">
       {gate.modal}
       <SudoGate methods={methods} returnTo={path}>
-        {secret !== null && (
-          <Alert
-            color="amber"
-            title={`${t('admin.webhooks.secret')} (${secret.name})`}
-            withCloseButton
-            onClose={() => setSecret(null)}
-          >
-            <Text size="sm">{t('admin.webhooks.secretNote')}</Text>
-            <Code block mt="xs">
-              {secret.secret}
-            </Code>
-          </Alert>
-        )}
-
         <SwitchSetting
           key="mcp"
           icon={Bot}
@@ -874,6 +861,20 @@ function Integrations() {
                 }, fail)
               }
             />
+            {/* 作成のフォームのすぐ下に出す。作成したときにしか返らないので、閉じるまで残す。 */}
+            {secret !== null && (
+              <Alert
+                color="amber"
+                title={`${t('admin.webhooks.secret')} (${secret.name})`}
+                withCloseButton
+                onClose={() => setSecret(null)}
+              >
+                <Text size="sm">{t('admin.webhooks.secretNote')}</Text>
+                <Code block mt="xs">
+                  {secret.secret}
+                </Code>
+              </Alert>
+            )}
           </Stack>
         </Card>
       </SudoGate>
@@ -934,7 +935,6 @@ function WebPushSubjectSetting({
       <AutoSaveTextInput
         size="xs"
         w="100%"
-        styles={{ wrapper: { maxWidth: 560 } }}
         label={t('admin.settings.webPushSubject')}
         description={t('admin.settings.webPushSubjectHelp')}
         placeholder="mailto:admin@example.com"
@@ -1116,7 +1116,7 @@ function DramaLinkingSettings({
           <Stack gap={4} data-testid="drama-overrides">
             {overrides.map((override) => (
               <Group key={override.titleKey} gap="xs" wrap="nowrap">
-                <Text size="sm" fw={700} style={{ wordBreak: 'break-all' }}>
+                <Text size="sm" fw={700} flex={1} miw={0} style={{ wordBreak: 'break-all' }}>
                   {override.titleKey}
                 </Text>
                 <Text size="sm">
@@ -1151,7 +1151,7 @@ function DramaLinkingSettings({
               label={t('admin.settings.dramaOverrideProgram')}
               value={programName}
               onChange={(event) => setProgramName(event.currentTarget.value)}
-              w={260}
+              style={{ flex: '1 1 260px' }}
             />
             <TextInput
               size="xs"
@@ -1160,7 +1160,7 @@ function DramaLinkingSettings({
               value={series}
               onChange={(event) => setSeries(event.currentTarget.value)}
               error={series !== '' && seriesId === null ? t('drama.override.invalid') : undefined}
-              w={260}
+              style={{ flex: '1 1 260px' }}
             />
             <Button
               size="compact-sm"
@@ -1237,23 +1237,21 @@ function DramaTokenForm({
             value={token}
             onChange={(event) => setToken(event.currentTarget.value)}
             autoComplete="new-password"
-            w={320}
+            style={{ flex: '1 1 320px' }}
           />
           <Button type="submit" size="compact-sm" disabled={token.trim() === '' || busy}>
             {t('admin.integrations.register')}
           </Button>
           {configured && (
-            <Button
-              leftSection={<Trash2 size={12} aria-hidden />}
-              type="button"
-              size="compact-sm"
-              variant="default"
-              color="red"
-              disabled={busy}
-              onClick={() => onSave('', () => setToken(''))}
-            >
-              {t('admin.settings.dramaTokenDelete')}
-            </Button>
+            <MoreMenu name={t('admin.settings.dramaToken')} disabled={busy}>
+              <Menu.Item
+                color="red"
+                leftSection={<Trash2 size={16} aria-hidden />}
+                onClick={() => onSave('', () => setToken(''))}
+              >
+                {t('admin.settings.dramaTokenDelete')}
+              </Menu.Item>
+            </MoreMenu>
           )}
         </Group>
       </Stack>
@@ -1304,23 +1302,21 @@ function AnimeImportTokenForm({
             value={token}
             onChange={(event) => setToken(event.currentTarget.value)}
             autoComplete="new-password"
-            w={320}
+            style={{ flex: '1 1 320px' }}
           />
           <Button type="submit" size="compact-sm" disabled={token.trim() === '' || busy}>
             {t('admin.integrations.register')}
           </Button>
           {configured && (
-            <Button
-              leftSection={<Trash2 size={12} aria-hidden />}
-              type="button"
-              size="compact-sm"
-              variant="default"
-              color="red"
-              disabled={busy}
-              onClick={() => onSave('', () => setToken(''))}
-            >
-              {t('admin.settings.animeTokenDelete')}
-            </Button>
+            <MoreMenu name={t('admin.settings.animeToken')} disabled={busy}>
+              <Menu.Item
+                color="red"
+                leftSection={<Trash2 size={16} aria-hidden />}
+                onClick={() => onSave('', () => setToken(''))}
+              >
+                {t('admin.settings.animeTokenDelete')}
+              </Menu.Item>
+            </MoreMenu>
           )}
         </Group>
       </Stack>
@@ -1410,7 +1406,7 @@ function RecordAppForm({
             value={clientId}
             onChange={(event) => setClientId(event.currentTarget.value)}
             autoComplete="off"
-            w={260}
+            style={{ flex: '1 1 260px' }}
           />
           <PasswordInput
             size="sm"
@@ -1419,7 +1415,7 @@ function RecordAppForm({
             value={clientSecret}
             onChange={(event) => setClientSecret(event.currentTarget.value)}
             autoComplete="new-password"
-            w={260}
+            style={{ flex: '1 1 260px' }}
           />
           <Button type="submit" size="compact-sm" disabled={!changed || busy}>
             {t('admin.integrations.register')}
@@ -1507,15 +1503,15 @@ function WebhookRow({
           >
             {t('admin.webhooks.edit')}
           </Button>
-          <Button
-            leftSection={<Trash2 size={12} aria-hidden />}
-            size="compact-sm"
-            variant="default"
-            color="red"
-            onClick={() => setConfirming(true)}
-          >
-            {t('admin.webhooks.delete')}
-          </Button>
+          <MoreMenu name={webhook.name}>
+            <Menu.Item
+              color="red"
+              leftSection={<Trash2 size={16} aria-hidden />}
+              onClick={() => setConfirming(true)}
+            >
+              {t('admin.webhooks.delete')}
+            </Menu.Item>
+          </MoreMenu>
         </Group>
       </Group>
       {confirming && (
@@ -1643,6 +1639,11 @@ const emptyWebhook: WebhookInput = {
 };
 
 // WebhookForm は、Webhook を作るか変えるフォーム。
+// isWebhookURL は、Webhook の URL として保存できる形 (http か https) かどうか。
+function isWebhookURL(value: string): boolean {
+  return URL.canParse(value) && /^https?:$/.test(new URL(value).protocol);
+}
+
 function WebhookForm({
   initial = emptyWebhook,
   submitLabel,
@@ -1727,7 +1728,7 @@ function WebhookForm({
           <Button
             type="submit"
             size="compact-sm"
-            disabled={name === '' || url === '' || input.kinds.length === 0}
+            disabled={name === '' || !isWebhookURL(url) || input.kinds.length === 0}
           >
             {submitLabel}
           </Button>

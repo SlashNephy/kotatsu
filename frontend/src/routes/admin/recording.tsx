@@ -1,4 +1,4 @@
-import { Card, Group, Stack, Text } from '@mantine/core';
+import { Card, Group, Stack, Text, SimpleGrid } from '@mantine/core';
 import { ListChecks, Power, SlidersHorizontal, Video, Workflow } from 'lucide-react';
 import { CardTitle } from '../../futon';
 import { createFileRoute } from '@tanstack/react-router';
@@ -158,7 +158,6 @@ function RecordingSettings() {
           </Text>
           <AutoSaveSelect
             size="xs"
-            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.settings.pool')}
             description={t('admin.settings.poolHelp')}
             data={[
@@ -177,10 +176,9 @@ function RecordingSettings() {
             error={template.error}
           />
           {template.conflictModal}
-          <Group gap="xs" align="flex-start">
+          <SimpleGrid cols={2} spacing="xs">
             <AutoSaveNumberInput
               size="xs"
-              w={180}
               label={t('admin.settings.startMargin')}
               min={0}
               max={3600}
@@ -190,7 +188,6 @@ function RecordingSettings() {
             />
             <AutoSaveNumberInput
               size="xs"
-              w={180}
               label={t('admin.settings.endMargin')}
               min={0}
               max={3600}
@@ -198,10 +195,9 @@ function RecordingSettings() {
               value={defaults.endMarginSeconds}
               onSave={(endMarginSeconds) => saveDefaults({ endMarginSeconds })}
             />
-          </Group>
+          </SimpleGrid>
           <AutoSaveNumberInput
             size="xs"
-            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.settings.priority')}
             description={t('admin.settings.priorityHelp')}
             min={-10}
@@ -228,7 +224,6 @@ function RecordingSettings() {
             size="sm"
             label={t('admin.settings.cmDetector')}
             description={t('admin.settings.cmDetectorHelp')}
-            styles={{ wrapper: { maxWidth: 360 } }}
             data={[
               { value: 'FFMPEG', label: t('admin.settings.cmDetectorFfmpeg') },
               { value: 'LOGO', label: t('admin.settings.cmDetectorLogo') },
@@ -256,7 +251,6 @@ function RecordingSettings() {
             size="sm"
             label={t('rules.transcode')}
             description={t('admin.settings.transcodeHelp')}
-            styles={{ wrapper: { maxWidth: 360 } }}
             data={transcodeOptions(t, transcodePresets)}
             value={optionOfPreset(defaults.transcodePreset ?? noTranscode)}
             onSave={(value) => saveDefaults({ transcodePreset: presetOfOption(value) })}
@@ -265,7 +259,6 @@ function RecordingSettings() {
             size="sm"
             label={t('rules.transcodeFrameRate')}
             description={t('admin.settings.transcodeFrameRateHelp')}
-            styles={{ wrapper: { maxWidth: 360 } }}
             data={frameRateOptions(t)}
             value={defaults.transcodeFrameRate}
             onSave={(transcodeFrameRate) => saveDefaults({ transcodeFrameRate })}
@@ -329,7 +322,6 @@ function RecordingSettings() {
           <CardTitle icon={ListChecks}>{t('admin.settings.ruleMatching')}</CardTitle>
           <AutoSaveNumberInput
             size="xs"
-            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.settings.historyMaxDrops')}
             description={t('admin.settings.historyMaxDropsHelp')}
             min={0}
@@ -356,7 +348,6 @@ function RecordingSettings() {
           {/* 0 なら、CPU の数から決める。 */}
           <AutoSaveNumberInput
             size="xs"
-            styles={{ wrapper: { maxWidth: 480 } }}
             label={t('admin.settings.captionThreads')}
             description={t('admin.settings.captionThreadsHelp')}
             min={0}

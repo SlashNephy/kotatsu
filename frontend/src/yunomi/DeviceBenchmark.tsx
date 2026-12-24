@@ -294,6 +294,8 @@ export function DeviceBenchmark() {
           opened={progress !== null}
           onClose={() => abort.current?.abort()}
           closeOnClickOutside={false}
+          // 閉じると計測を中止するので、× は出さず、中止のボタンだけにする。
+          withCloseButton={false}
           title={t('settings.account.benchmark.title')}
           size="lg"
         >

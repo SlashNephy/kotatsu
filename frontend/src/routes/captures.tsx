@@ -10,9 +10,10 @@ import {
   Text,
   TextInput,
   Title,
+  Menu,
 } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { Camera, Search, SearchX, Trash2 } from 'lucide-react';
+import { Camera, Copy, Download, Search, SearchX, Trash2 } from 'lucide-react';
 import { Suspense, useDeferredValue, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchQuery, graphql, useMutation, useRelayEnvironment } from 'react-relay';
@@ -29,6 +30,7 @@ import {
   useUrlText,
   zonedFormat,
   LoadMore,
+  MoreMenu,
 } from '../futon';
 import { playFromStart } from '../captures/playFrom';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
@@ -125,7 +127,6 @@ function CapturesPage() {
         placeholder={t('captures.search')}
         value={keyword}
         onChange={(event) => changeKeyword(event.currentTarget.value)}
-        maw={400}
       />
       <ErrorBoundary
         fallback={(error, retry) => (
@@ -296,18 +297,40 @@ function CaptureCard({ capture, onDeleted }: { capture: Capture; onDeleted: () =
           alt={toHalfWidth(capture.programName ?? capture.serviceName)}
           fit="contain"
           loading="lazy"
+          // 読み込む前から高さを取り、下の内容が動かないようにする。
+          style={{ aspectRatio: '16 / 9' }}
         />
       </Card.Section>
-      <Stack gap={4} mt="xs">
-        {capture.programName != null && <ProgramTitle name={capture.programName} />}
-        <Text size="xs" c="dimmed">
-          {toHalfWidth(capture.serviceName)} · {timeFormat.format(time)}
-        </Text>
-        <Group gap="xs" mt={4}>
-          <Button size="compact-sm" variant="default" onClick={() => void save()}>
+      <Stack gap={4} mt="xs" flex={1}>
+        <Group justify="space-between" wrap="nowrap" align="flex-start" gap="xs">
+          <Stack gap={4} miw={0}>
+            {capture.programName != null && <ProgramTitle name={capture.programName} />}
+            <Text size="xs" c="dimmed">
+              {toHalfWidth(capture.serviceName)} · {timeFormat.format(time)}
+            </Text>
+          </Stack>
+          <MoreMenu name={capture.programName ?? capture.serviceName} loading={deleting}>
+            <Menu.Item color="red" leftSection={<Trash2 size={16} aria-hidden />} onClick={del}>
+              {t('captures.delete')}
+            </Menu.Item>
+          </MoreMenu>
+        </Group>
+        {/* 番組名の行数で位置が変わらないよう、ボタンはカードの下端にそろえる。 */}
+        <Group gap="xs" mt="auto" pt={4}>
+          <Button
+            leftSection={<Download size={12} aria-hidden />}
+            size="compact-sm"
+            variant="default"
+            onClick={() => void save()}
+          >
             {t('captures.save')}
           </Button>
-          <Button size="compact-sm" variant="default" onClick={() => void copy()}>
+          <Button
+            leftSection={<Copy size={12} aria-hidden />}
+            size="compact-sm"
+            variant="default"
+            onClick={() => void copy()}
+          >
             {t('captures.copy')}
           </Button>
           {capture.recordingId != null && (
@@ -332,16 +355,6 @@ function CaptureCard({ capture, onDeleted }: { capture: Capture; onDeleted: () =
               {t('captures.playFrom')}
             </Anchor>
           )}
-          <Button
-            leftSection={<Trash2 size={12} aria-hidden />}
-            size="compact-sm"
-            variant="subtle"
-            color="red"
-            loading={deleting}
-            onClick={del}
-          >
-            {t('captures.delete')}
-          </Button>
         </Group>
         {message !== null && (
           <Text size="xs" c="dimmed" role="status">

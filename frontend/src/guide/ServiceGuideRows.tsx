@@ -1,10 +1,10 @@
-import { ScrollArea, Stack, Text, UnstyledButton } from '@mantine/core';
-import { CircleDot } from 'lucide-react';
+import { ScrollArea, Stack, Text, UnstyledButton, Group } from '@mantine/core';
+import { CircleDot, CalendarX2 } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useFragment } from 'react-relay';
 
-import { ProgramTitle, toHalfWidth, zonedFormat } from '../futon';
+import { ProgramTitle, toHalfWidth, zonedFormat, EmptyState } from '../futon';
 import type { ServiceGuideRows_programs$key } from './__generated__/ServiceGuideRows_programs.graphql';
 import { genreBackground, useGuideAppearance } from './appearance';
 
@@ -75,9 +75,7 @@ export function ServiceGuideRows({
   return (
     <ScrollArea h={height} type="auto" viewportRef={viewport}>
       {programs.length === 0 ? (
-        <Text size="sm" c="dimmed" p="sm">
-          {empty}
-        </Text>
+        <EmptyState icon={CalendarX2} title={empty} />
       ) : (
         <Stack gap={0}>
           {programs.map((program, index) => {
@@ -100,20 +98,15 @@ export function ServiceGuideRows({
                   borderInlineStart: `4px solid ${isMarked ? 'var(--mantine-color-red-6)' : 'transparent'}`,
                 }}
               >
-                <Text size="sm" fw={isMarked ? 700 : 500}>
-                  {program.recorded && (
-                    <CircleDot
-                      size={11}
-                      role="img"
-                      aria-label={t('guide.recorded')}
-                      style={{
-                        marginRight: 2,
-                        verticalAlign: '-1px',
-                        color: 'var(--mantine-color-red-7)',
-                      }}
-                    />
-                  )}
-                  <Text component="span" inherit mr={6}>
+                {/* 番組名の始まる位置がそろうよう、時刻の幅を決めておく。 */}
+                <Group gap={6} wrap="nowrap" align="flex-start">
+                  <Text
+                    size="sm"
+                    fw={isMarked ? 700 : 500}
+                    flex="none"
+                    miw="7em"
+                    style={{ fontVariantNumeric: 'tabular-nums' }}
+                  >
                     {t('range', {
                       from: timeFormat.format(Date.parse(program.startAt)),
                       to: program.endUndecided
@@ -121,8 +114,22 @@ export function ServiceGuideRows({
                         : timeFormat.format(Date.parse(program.endAt)),
                     })}
                   </Text>
-                  <ProgramTitle name={program.name} />
-                </Text>
+                  <Text size="sm" fw={isMarked ? 700 : 500} miw={0}>
+                    {program.recorded && (
+                      <CircleDot
+                        size={11}
+                        role="img"
+                        aria-label={t('guide.recorded')}
+                        style={{
+                          marginRight: 2,
+                          verticalAlign: '-1px',
+                          color: 'var(--mantine-color-red-7)',
+                        }}
+                      />
+                    )}
+                    <ProgramTitle name={program.name} />
+                  </Text>
+                </Group>
                 {program.description !== '' && (
                   <Text size="xs" c="dimmed" lineClamp={3}>
                     {toHalfWidth(program.description)}

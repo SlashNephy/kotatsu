@@ -93,10 +93,9 @@ function WindowRow({
   };
 
   return (
-    <Group gap="sm" align="flex-start" wrap="wrap">
+    <Group gap="sm" align="flex-start" justify="space-between" wrap="wrap">
       <Switch
         size="sm"
-        w={360}
         label={t('admin.settings.postProcessingWindow.enable', { kind: label })}
         checked={window !== null}
         onChange={(event) =>

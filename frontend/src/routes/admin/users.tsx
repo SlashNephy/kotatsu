@@ -28,6 +28,7 @@ import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 
 import { useDataChanges } from '../../changes/DataChanges';
 import { AdminPage } from '../../admin/AdminPage';
+import { maxNameLength, nameError, type NameError } from '../../auth/nameError';
 import { authApi, type OIDCStatus } from '../../auth/api';
 import {
   formatBytes,
@@ -459,7 +460,7 @@ function UserRow({
           <Group gap="xs" align="flex-end">
             <TextInput
               size="xs"
-              w={240}
+              style={{ flex: '1 1 240px' }}
               label={t('admin.users.deleteConfirm', { username: user.username })}
               autoComplete="off"
               value={confirmation}
@@ -484,7 +485,7 @@ function UserRow({
           <Group gap="xs" align="flex-end">
             <PasswordInput
               size="xs"
-              w={240}
+              style={{ flex: '1 1 240px' }}
               label={t('admin.users.newPassword')}
               autoComplete="new-password"
               value={password}
@@ -524,11 +525,21 @@ function CreateUser({
   const [role, setRole] = useState<Role>('MEMBER');
   const [password, setPassword] = useState('');
   const strength = usePasswordStrength(password, [username, displayName]);
+  // 前後の空白は、送るときに取り除く。
+  const usernameError = nameError(username.trim());
+  const displayNameError = nameError(displayName.trim());
+  const describeNameError = (error: NameError | null) =>
+    error === null ? undefined : t(`auth.nameError.${error}`, { max: maxNameLength });
+  const canSubmit =
+    username.trim() !== '' &&
+    usernameError === null &&
+    displayNameError === null &&
+    (password === '' || strength.acceptable);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     // 空白だけのユーザー名は、required を通っても送らない。
-    if (username.trim() === '') {
+    if (!canSubmit) {
       return;
     }
     onCreate(
@@ -555,22 +566,26 @@ function CreateUser({
           <Group gap="xs" align="flex-start">
             <TextInput
               size="xs"
+              flex="1 1 12em"
               label={t('admin.users.username')}
               required
               autoComplete="off"
               value={username}
+              error={describeNameError(usernameError)}
               onChange={(event) => setUsername(event.currentTarget.value)}
             />
             <TextInput
               size="xs"
+              flex="1 1 12em"
               label={t('admin.users.displayName')}
               placeholder={username}
               value={displayName}
+              error={describeNameError(displayNameError)}
               onChange={(event) => setDisplayName(event.currentTarget.value)}
             />
             <Select
               size="xs"
-              w={140}
+              flex="1 1 10em"
               label={t('admin.users.role')}
               data={roleOptions}
               value={role}
@@ -583,7 +598,6 @@ function CreateUser({
           </Text>
           <PasswordInput
             size="xs"
-            styles={{ wrapper: { maxWidth: 320 } }}
             label={t('admin.users.password')}
             description={t('admin.users.passwordHelp')}
             autoComplete="new-password"
@@ -592,11 +606,7 @@ function CreateUser({
           />
           <PasswordStrength strength={strength.strength} />
           <Group>
-            <Button
-              type="submit"
-              size="compact-sm"
-              disabled={username.trim() === '' || (password !== '' && !strength.acceptable)}
-            >
+            <Button type="submit" size="compact-sm" disabled={!canSubmit}>
               {t('admin.users.create')}
             </Button>
           </Group>

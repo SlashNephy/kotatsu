@@ -95,7 +95,7 @@ describe('競合の比較 (#2568)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
-    await screen.findByText('保存しました。保存した後の割り当てを表示しています');
+    await screen.findByText('保存しました');
     expect(updates).toHaveLength(1);
     expect(updates[0]!.id).toBe(ids['三']);
     expect(updates[0]!.input.settings).toMatchObject({ priority: 10 });
@@ -117,7 +117,8 @@ describe('競合の比較 (#2568)', () => {
     await waitFor(async () =>
       expect(within(await rowOf('三')).getByText('録画できる')).toBeTruthy(),
     );
-    expect(within(await rowOf('一')).getByText('無効')).toBeTruthy();
+    // 録画しないので、予定の時刻も状態もない。
+    expect(within(await rowOf('一')).getAllByText('—')).toHaveLength(2);
 
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
@@ -134,29 +135,11 @@ describe('競合の比較 (#2568)', () => {
     );
 
     fireEvent.click(within(await rowOf('三')).getByRole('switch', { name: '録画する' }));
-    await waitFor(async () => expect(within(await rowOf('三')).getByText('無効')).toBeTruthy());
+    await waitFor(async () => expect(within(await rowOf('三')).getAllByText('—')).toHaveLength(2));
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
-    await screen.findByText('保存しました。この予約は録画しないので、比較から外れました');
+    await screen.findByText('この予約は録画しないので、比較から外れました');
     expect(disabled).toEqual([[ids['三']]]);
     expect(screen.queryByText('この予約は見つからないか、録画の対象ではありません')).toBeNull();
-  });
-
-  test('変更を取り消すと、今の割り当てに戻る', async () => {
-    const { environment, ids, conflictCalls } = setup();
-    await renderRoute(
-      Route,
-      '/reservations_/conflicts/$reservationId',
-      `/reservations/conflicts/${ids['三']}`,
-      environment,
-    );
-
-    fireEvent.click(within(await rowOf('一')).getByRole('switch', { name: '録画する' }));
-    await waitFor(async () => expect(within(await rowOf('一')).getByText('無効')).toBeTruthy());
-
-    fireEvent.click(screen.getByRole('button', { name: '変更を取り消す' }));
-
-    await waitFor(async () => expect(within(await rowOf('三')).getByText('競合')).toBeTruthy());
-    expect(conflictCalls.at(-1)).toEqual([]);
   });
 });

@@ -39,6 +39,7 @@ import { collapseSharedColumns } from '../../guide/sharedEvent';
 import { graphQLErrorDetails } from '../../relay/environment';
 import type { guideQuery } from './__generated__/guideQuery.graphql';
 import type { guideReservationProgramQuery } from './__generated__/guideReservationProgramQuery.graphql';
+import pageClasses from '../../guide/GuidePage.module.css';
 import classes from './index.module.css';
 import { zonedFormat } from '../../futon';
 import { LoadErrorAlert } from '../../relay/LoadErrorAlert';
@@ -125,7 +126,7 @@ function GuidePage() {
   const { view } = Route.useSearch();
 
   return (
-    <Stack gap="sm">
+    <Stack gap="sm" className={pageClasses.page}>
       <Title order={2}>{t('guide.title')}</Title>
       {/* ビューを外したら、エラーの表示を消して読み直す。 */}
       <ErrorBoundary
@@ -402,7 +403,7 @@ function Guide() {
   });
 
   return (
-    <Stack gap="sm">
+    <Stack gap="sm" className={pageClasses.body}>
       <div className={classes.toolbar}>
         <Group gap="xs">
           <Button
@@ -585,7 +586,7 @@ function Guide() {
         </Group>
       </div>
       {/* 日付やビューを変えたときは、読み終えるまで前の番組表を出し、その上に読み込み中を重ねる。 */}
-      <Box pos="relative">
+      <Box className={pageClasses.grid}>
         <LoadingOverlay visible={loading} zIndex={5} overlayProps={{ blur: 1 }} />
         {columns.length === 0 ? (
           <EmptyState icon={CalendarX2} title={t('guide.empty')} hint={t('guide.emptyHint')} />

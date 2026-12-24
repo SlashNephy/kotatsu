@@ -13,6 +13,9 @@ import {
   zonedFormat,
   PageBreadcrumbs,
   CardTitle,
+  clearActionNotice,
+  notifyActionDone,
+  notifyActionFailed,
 } from '../../futon';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { deviceName } from '../../settings/device';
@@ -96,19 +99,15 @@ function Sessions() {
     {},
     { fetchKey: `${fetchKey}:${viewerChanges}`, fetchPolicy: 'store-and-network' },
   );
-  const [error, setError] = useState<string | null>(null);
-  // revokedOthers は、ほかの端末をまとめてログアウトさせた数。終えたことを通知するのに使う。
-  const [revokedOthers, setRevokedOthers] = useState<number | null>(null);
   // confirming は、ほかの端末をまとめてログアウトさせる前に、確認しているかどうか。
   const [confirming, setConfirming] = useState(false);
   const others = data.sessions.filter((session) => !session.current).length;
   // running は、ログアウトさせるか、連携を取り消している途中かどうか。続けて押されても、重ねて送らない。
   const [running, setRunning] = useState(false);
   const refresh = () => startTransition(() => setFetchKey((key) => key + 1));
-  const fail = (caught: unknown) => setError(settingsErrorMessage(t, caught));
+  const fail = (caught: unknown) => notifyActionFailed(settingsErrorMessage(t, caught));
   const run = (operation: () => Promise<void>, onError: (error: unknown) => void) => {
-    setError(null);
-    setRevokedOthers(null);
+    clearActionNotice();
     setRunning(true);
     operation()
       .catch(onError)
@@ -141,23 +140,15 @@ function Sessions() {
         `,
         {},
       );
-      setRevokedOthers(response.revokeOtherSessions);
+      notifyActionDone(
+        t('settings.account.revokedOthers', { count: response.revokeOtherSessions }),
+      );
       refresh();
     }, fail);
   };
 
   return (
     <Stack gap="md">
-      {error !== null && (
-        <Alert color="red" role="alert" withCloseButton onClose={() => setError(null)}>
-          {error}
-        </Alert>
-      )}
-      {revokedOthers !== null && (
-        <Alert color="teal" role="status" withCloseButton onClose={() => setRevokedOthers(null)}>
-          {t('settings.account.revokedOthers', { count: revokedOthers })}
-        </Alert>
-      )}
       {/* 操作の途中は、ほかのボタンを押せないようにする。 */}
       <Fieldset variant="unstyled" disabled={running} p={0} m={0} miw={0}>
         <Stack gap="md">
