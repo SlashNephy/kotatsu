@@ -28,6 +28,8 @@ const (
 	// recordTimeout は、記録を送るジョブの時間の上限。1 話ごとに、作品とエピソードの一覧 (10 ページまで)、記録、作品の状態の
 	// 十数回の問い合わせ (1 回 20 秒まで) をするので、River の既定の 1 分では足りない。途中で切れても、送れたエピソードは残る。
 	recordTimeout = 15 * time.Minute
+	// saveTimeout は、送る記録を読むか、送った結果を書くのを待つ時間。記録先に送れたことを書けないと、送り直しで二重になるので、長めに待つ。
+	saveTimeout = time.Minute
 	// pruneInterval は、見た区間の古い記録を消す間隔。
 	pruneInterval = 24 * time.Hour
 	// progressRetention は、見た区間を残す期間 (付録 A)。最後に足してから、この期間がたったものは消す。
@@ -98,7 +100,7 @@ func (s *Service) Record(ctx context.Context, db Database, args *RecordArgs, las
 	attempted := map[uuid.UUID]bool{}
 	var retry error
 	for {
-		rows, err := s.untried(ctx, db, args, attempted)
+		rows, err := s.untried(ctx, db, args, last, attempted)
 		if err != nil {
 			retry = err
 
@@ -121,7 +123,13 @@ func (s *Service) Record(ctx context.Context, db Database, args *RecordArgs, las
 
 // untried は、args の番組と記録先の、まだ送っていない記録のうち、このジョブで送ろうとしていないものを返し、送ろうとしたものに足す。
 // 動いている間に増えた記録も送るため、送る記録がなくなるまで引き直す。
-func (s *Service) untried(ctx context.Context, db sqlc.DBTX, args *RecordArgs, attempted map[uuid.UUID]bool) ([]sqlc.AnimeRecord, error) {
+// last なら、送れなかったことを残すのに使うので、ジョブの期限が来ていても読む。そうでなければ、次の試行に任せる。
+func (s *Service) untried(ctx context.Context, db sqlc.DBTX, args *RecordArgs, last bool, attempted map[uuid.UUID]bool) ([]sqlc.AnimeRecord, error) {
+	if last {
+		var cancel context.CancelFunc
+		ctx, cancel = saveContext(ctx)
+		defer cancel()
+	}
 	rows, err := sqlc.New(db).ListPendingAnimeRecords(ctx, sqlc.ListPendingAnimeRecordsParams{
 		UserID: args.UserID, ServiceID: args.ServiceID, StartAt: args.StartAt, Destination: args.Destination,
 	})
@@ -259,12 +267,20 @@ func (s *Service) prepare(ctx context.Context, db sqlc.DBTX, args *RecordArgs) (
 // errFinish は、送った結果を記録の行に書けなかったことを表す。送り直しても直らないので、手で記録するときは利用者に返す。
 var errFinish = errors.New("failed to finish the anime record")
 
+// saveContext は、記録の行を読み書きする context を返す。最後の試行でジョブの期限が来るか、プロセスが止まるときも、
+// 送れなかったことを残せるよう、ctx の取り消しは引き継がず、saveTimeout で打ち切る。残せないと、送る前のまま残り、手で記録し直すこともできない。
+func saveContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
+}
+
 // finish は、記録 row を state にし、結果を outcome に足す。
 func (s *Service) finish(ctx context.Context, db sqlc.DBTX, row *sqlc.AnimeRecord, state string, url *string, cause error, outcome *recordOutcome) error {
 	var reason *string
 	if cause != nil {
 		reason = new(failureReason(cause))
 	}
+	ctx, cancel := saveContext(ctx)
+	defer cancel()
 	if err := sqlc.New(db).FinishAnimeRecord(ctx, sqlc.FinishAnimeRecordParams{State: state, URL: url, Error: reason, Now: s.clock.Now(), ID: row.ID}); err != nil {
 		return fmt.Errorf("%w: %w", errFinish, err)
 	}
