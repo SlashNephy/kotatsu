@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -480,8 +481,8 @@ func checkOutput(ctx context.Context, q *sqlc.Queries, recordingID uuid.UUID, po
 // createPartial は、out に置く MP4 を書くための空の一時ファイルを、同じディレクトリに、ほかのジョブと重ならない名前で作り、そのパスを返す。
 // os.CreateTemp は持ち主だけが読める権限 (0600) で作り、置いた後もそのまま残るので、録画ファイルと同じ権限で作る。
 func createPartial(out string) (string, error) {
-	// UUID のうち、乱数の部分だけを使う。
-	path := out + "." + id.New().String()[24:] + partialSuffix
+	// 名前の長さの上限を超えないように、out の名前は入れない。
+	path := filepath.Join(filepath.Dir(out), "transcode-"+id.New().String()+partialSuffix)
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return "", err

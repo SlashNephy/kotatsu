@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -305,6 +306,28 @@ func fileMode(t *testing.T, path string) os.FileMode {
 	require.NoError(t, err)
 
 	return info.Mode().Perm()
+}
+
+// TestWorkerLongName は、録画ファイルの名前が長さの上限 (250 バイト) いっぱいでも、変換できることを確認する。
+// 画質と拡張子を足すと、ファイルシステムの上限 (255 バイト) を超えるので、名前を切り詰めて置く。
+func TestWorkerLongName(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	content := tsPackets(10)
+	recordingID := f.recording(t, content)
+	long := "anime/aa" + strings.Repeat("あ", 81) + ".m2ts"
+	require.NoError(t, os.Rename(filepath.Join(f.dir, segmentName), filepath.Join(f.dir, long)))
+	_, err := f.pool.Exec(t.Context(), "UPDATE recording_files SET path = $2 WHERE recording_id = $1", recordingID, long)
+	require.NoError(t, err)
+
+	require.NoError(t, work(t, f, new(copyEncoder), recordingID, "1080p-hevc"))
+	files := f.otherFiles(t, recordingID)
+	require.Len(t, files, 1)
+	written, err := os.ReadFile(filepath.Join(f.dir, files[0].path))
+	require.NoError(t, err)
+	assert.Equal(t, content, written)
+	assert.Empty(t, leftovers(t, f.dir))
 }
 
 // TestWorkerRemovesOutputOfDeletedRecording は、変換している間に録画が消されたら、置いた MP4 を残さずに取りやめることを確認する。

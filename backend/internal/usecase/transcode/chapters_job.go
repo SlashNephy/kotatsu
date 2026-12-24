@@ -322,7 +322,6 @@ func firstVideoPTS(path string, sid int64) (int64, error) {
 
 // rewrite は、path の MP4 を、chapters に替えて、ジョブ固有の一時ファイルにコピーする。一時ファイルを作れたら、書けなくても返す (消すのは呼び手)。
 func (w *ChaptersWorker) rewrite(ctx context.Context, chapterer Chapterer, path string, chapters []Chapter) (*target, error) {
-	dir, base := filepath.Dir(path), filepath.Base(path)
 	partial, err := createPartial(path)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create the rewritten file: %w", err)
@@ -330,7 +329,7 @@ func (w *ChaptersWorker) rewrite(ctx context.Context, chapterer Chapterer, path 
 	t := &target{file: nil, path: path, partial: partial}
 	metadata := ""
 	if len(chapters) > 0 {
-		metadataFile, err := os.CreateTemp(dir, base+".*"+metadataSuffix)
+		metadataFile, err := os.CreateTemp(filepath.Dir(path), "transcode-*"+metadataSuffix)
 		if err != nil {
 			return t, fmt.Errorf("failed to create the chapters file: %w", err)
 		}
