@@ -249,9 +249,11 @@ function TimeshiftServiceEditor({
           </Text>
         </Stack>
         <Stack gap={2} w={220} pb={4}>
-          <Badge size="sm" variant="light" color={channel.recording ? 'teal' : 'gray'}>
-            {channel.recording ? t('admin.timeshift.recording') : t('admin.timeshift.stopped')}
-          </Badge>
+          {!channel.recording && (
+            <Badge size="sm" variant="light" color="gray">
+              {t('admin.timeshift.stopped')}
+            </Badge>
+          )}
           <Text size="xs" c="dimmed">
             {channel.bufferedFrom && channel.bufferedUntil
               ? t('admin.timeshift.buffer', {

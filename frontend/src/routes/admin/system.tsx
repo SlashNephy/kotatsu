@@ -8,6 +8,7 @@ import {
   ScanSearch,
   Server,
   Video,
+  type LucideIcon,
 } from 'lucide-react';
 import { createFileRoute } from '@tanstack/react-router';
 import { Suspense, type ReactNode } from 'react';
@@ -296,7 +297,6 @@ function SystemStatus() {
             t('admin.system.instanceAddress'),
             t('admin.system.instanceStartedAt'),
             t('admin.system.instanceHeartbeatAt'),
-            '',
           ]}
           rows={status.instances.map((instance) => ({
             key: `${instance.instanceId}/${instance.role}`,
@@ -307,10 +307,10 @@ function SystemStatus() {
               </Text>,
               instance.address,
               formatTime(instance.startedAt),
-              formatTime(instance.heartbeatAt),
-              <Badge key="alive" size="sm" variant="light" color={instance.alive ? 'teal' : 'gray'}>
-                {instance.alive ? t('admin.system.alive') : t('admin.system.stopped')}
-              </Badge>,
+              <Group key="heartbeat" justify="space-between" gap="0 12px" wrap="nowrap">
+                {formatTime(instance.heartbeatAt)}
+                {!instance.alive && <Problem icon={Ban}>{t('admin.system.stopped')}</Problem>}
+              </Group>,
             ],
           }))}
         />
@@ -323,7 +323,6 @@ function SystemStatus() {
             t('admin.system.leaseHolder'),
             t('admin.system.leaseGeneration'),
             t('admin.system.leaseExpiresAt'),
-            '',
           ]}
           rows={status.leases.map((lease) => ({
             key: lease.name,
@@ -333,10 +332,10 @@ function SystemStatus() {
                 {lease.holderInstanceId}
               </Text>,
               lease.generation,
-              formatTime(lease.expiresAt),
-              <Badge key="valid" size="sm" variant="light" color={lease.valid ? 'teal' : 'gray'}>
-                {lease.valid ? t('admin.system.valid') : t('admin.system.expired')}
-              </Badge>,
+              <Group key="expires" justify="space-between" gap="0 12px" wrap="nowrap">
+                {formatTime(lease.expiresAt)}
+                {!lease.valid && <Problem icon={Ban}>{t('admin.system.expired')}</Problem>}
+              </Group>,
             ],
           }))}
         />
@@ -426,22 +425,14 @@ function TunerTable({
                     {tuner.name}
                   </Text>
                   {problem && (
-                    <Group
-                      gap={4}
-                      wrap="nowrap"
-                      ml="auto"
-                      fw={700}
-                      c={tuner.fault ? 'red' : undefined}
+                    <Problem
+                      icon={tuner.fault ? CircleAlert : Ban}
+                      color={tuner.fault ? 'red' : undefined}
                     >
-                      {tuner.fault ? (
-                        <CircleAlert size={16} aria-hidden />
-                      ) : (
-                        <Ban size={16} aria-hidden />
-                      )}
                       {tuner.fault
                         ? t('admin.system.tunerFault')
                         : t('admin.system.tunerUnavailable')}
-                    </Group>
+                    </Problem>
                   )}
                 </Group>
               </Table.Td>
@@ -450,6 +441,24 @@ function TunerTable({
         })}
       </Table.Tbody>
     </DataTable>
+  );
+}
+
+// Problem は、問題のある行の右端に出す状態。正常な行には出さない。
+function Problem({
+  icon: Icon,
+  color,
+  children,
+}: {
+  icon: LucideIcon;
+  color?: string;
+  children: ReactNode;
+}) {
+  return (
+    <Group gap={4} wrap="nowrap" ml="auto" fw={700} c={color}>
+      <Icon size={16} aria-hidden />
+      {children}
+    </Group>
   );
 }
 

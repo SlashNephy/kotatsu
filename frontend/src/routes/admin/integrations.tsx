@@ -1208,21 +1208,7 @@ function DramaTokenForm({
     <form onSubmit={submit}>
       {modal}
       <Stack gap="xs">
-        <Group gap="xs">
-          <SubTitle>{t('admin.settings.dramaToken')}</SubTitle>
-          <Badge
-            size="sm"
-            variant="light"
-            color={configured ? 'teal' : 'gray'}
-            data-testid="drama-token"
-          >
-            {!configured
-              ? t('admin.settings.dramaTokenNotConfigured')
-              : hint === null
-                ? t('admin.settings.dramaTokenConfigured')
-                : t('admin.settings.dramaTokenConfiguredHint', { hint })}
-          </Badge>
-        </Group>
+        <SubTitle>{t('admin.settings.dramaToken')}</SubTitle>
         <Text size="xs" c="dimmed">
           {t('admin.settings.dramaTokenHelp')}
         </Text>
@@ -1231,7 +1217,13 @@ function DramaTokenForm({
           <PasswordInput
             size="sm"
             aria-label={t('admin.settings.dramaToken')}
-            placeholder={configured ? t('admin.settings.dramaTokenKept') : undefined}
+            placeholder={
+              !configured
+                ? undefined
+                : hint === null
+                  ? t('admin.settings.dramaTokenKept')
+                  : t('admin.settings.dramaTokenKeptHint', { hint })
+            }
             value={token}
             onChange={(event) => setToken(event.currentTarget.value)}
             autoComplete="new-password"
@@ -1289,14 +1281,7 @@ function AnimeImportTokenForm({
     <form onSubmit={submit}>
       {modal}
       <Stack gap="xs">
-        <Group gap="xs">
-          <SubTitle>{t('admin.settings.animeToken')}</SubTitle>
-          <Badge size="sm" variant="light" color={configured ? 'teal' : 'gray'}>
-            {configured
-              ? t('admin.settings.animeTokenConfigured')
-              : t('admin.settings.animeTokenNotConfigured')}
-          </Badge>
-        </Group>
+        <SubTitle>{t('admin.settings.animeToken')}</SubTitle>
         <Text size="xs" c="dimmed">
           {t('admin.settings.animeTokenHelp')}
         </Text>
@@ -1399,14 +1384,7 @@ function RecordAppForm({
     <form onSubmit={submit}>
       {modal}
       <Stack gap="xs">
-        <Group gap="xs">
-          <SubTitle>{name}</SubTitle>
-          <Badge size="sm" variant="light" color={app.configured ? 'teal' : 'gray'}>
-            {app.configured
-              ? t('admin.animeRecords.configured')
-              : t('admin.animeRecords.notConfigured')}
-          </Badge>
-        </Group>
+        <SubTitle>{name}</SubTitle>
         <IssueLink name={name} href={issueUrl} />
         <Stack gap={2}>
           <Text size="xs" c="dimmed">
@@ -1512,9 +1490,11 @@ function WebhookRow({
                 ? webhook.format
                 : t(`admin.webhooks.formats.${knownFormat}`)}
             </Badge>
-            <Badge size="sm" variant="light" color={webhook.enabled ? 'teal' : 'gray'}>
-              {webhook.enabled ? t('admin.webhooks.enabled') : t('admin.webhooks.paused')}
-            </Badge>
+            {!webhook.enabled && (
+              <Badge size="sm" variant="light" color="gray">
+                {t('admin.webhooks.paused')}
+              </Badge>
+            )}
           </Group>
           <Text size="xs" c="dimmed" truncate>
             {urlHost(webhook.url)}

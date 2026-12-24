@@ -1,7 +1,6 @@
 import {
   Menu,
   Alert,
-  Badge,
   Button,
   Code,
   CopyButton,
@@ -233,14 +232,7 @@ function GoogleAppForm({
     <form onSubmit={submit}>
       {modal}
       <Stack gap="xs">
-        <Group gap="xs">
-          <SubTitle>{t('admin.googleDrive.clientId')}</SubTitle>
-          <Badge size="sm" variant="light" color={integration.configured ? 'teal' : 'gray'}>
-            {integration.configured
-              ? t('admin.googleDrive.configured')
-              : t('admin.googleDrive.notConfigured')}
-          </Badge>
-        </Group>
+        <SubTitle>{t('admin.googleDrive.clientId')}</SubTitle>
         <IssueLink name="Google Cloud" href={issueUrls.googleClient} />
         <Stack gap={2}>
           <Text size="xs" c="dimmed">
