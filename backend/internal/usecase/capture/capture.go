@@ -59,7 +59,12 @@ var (
 	ErrInvalidMetadata = errors.New("invalid capture metadata")
 	// ErrNotFound は、キャプチャがないか、ほかのユーザーのものであることを表す。
 	ErrNotFound = errors.New("capture not found")
+	// errInsertUnknown は、キャプチャの行を記録できたかどうかが分からないことを表す。
+	errInsertUnknown = errors.New("the outcome of the insert is unknown")
 )
+
+// insertTimeout は、キャプチャの行を記録する時間と、記録できたかを確認する時間の、それぞれの上限。
+const insertTimeout = 10 * time.Second
 
 // Upload は、残すキャプチャ。
 type Upload struct {
@@ -110,6 +115,7 @@ func (c *Captures) Available() bool {
 
 // Save は、ユーザー userID のキャプチャ upload を残し、残したものを返す。
 // 画像はデータディレクトリに書いてから行を記録する。記録できなければ、書いた画像を消す。
+// 記録できたかどうかが分からなければ、画像を消さずにエラーを返す。画像だけを消すと、一覧に開けないキャプチャが残るためである。
 // 画像を書いた後の空き容量が、全体の設定 (captureMinFreeBytes) を下回るなら、残さずに ErrInsufficientStorage を返す。
 // 録画が見つからなければ (撮った後に消されたなど)、録画の参照と再生位置を持たずに残す。
 func (c *Captures) Save(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, upload *Upload) (*domain.Capture, error) {
@@ -161,7 +167,10 @@ func (c *Captures) Save(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, upl
 	if file := upload.LibraryFile; file != nil {
 		params.LibraryName, params.LibraryPath, params.LibraryFileID = &file.Library, &file.Path, &file.FileID
 	}
-	row, err := sqlc.New(db).InsertCapture(ctx, params)
+	row, err := c.insert(ctx, db, &params)
+	if errors.Is(err, errInsertUnknown) {
+		return nil, fmt.Errorf("failed to insert the capture: %w", err)
+	}
 	if err != nil {
 		if removeErr := c.store.Remove(location.PoolID, location.Path, uuid.Nil()); removeErr != nil {
 			c.logger.WarnContext(ctx, "failed to remove the capture image after the insert failed",
@@ -220,6 +229,33 @@ func (c *Captures) PrepareUserErasure(ctx context.Context, tx pgx.Tx, userID uui
 			}
 		}
 	}, nil
+}
+
+// insert は、キャプチャの行を記録し、記録した行を返す。
+// 記録した後に接続が切れてもエラーになるので、エラーになったら行を読み、記録できていればその行を返す。
+// 記録できたかどうかを確認できなければ、errInsertUnknown を返す。
+// 要求が取り消されると、サーバーで記録している途中に接続を閉じ、結果が分からなくなるので、取り消しを引き継がない。
+func (c *Captures) insert(ctx context.Context, db sqlc.DBTX, params *sqlc.InsertCaptureParams) (sqlc.Capture, error) {
+	insertCtx, cancelInsert := context.WithTimeout(context.WithoutCancel(ctx), insertTimeout)
+	defer cancelInsert()
+	q := sqlc.New(db)
+	row, err := q.InsertCapture(insertCtx, *params)
+	if err == nil {
+		return row, nil
+	}
+	lookupCtx, cancelLookup := context.WithTimeout(context.WithoutCancel(ctx), insertTimeout)
+	defer cancelLookup()
+	row, lookupErr := q.GetCapture(lookupCtx, sqlc.GetCaptureParams{ID: params.ID, UserID: params.UserID})
+	switch {
+	case lookupErr == nil:
+		c.logger.WarnContext(ctx, "the capture was inserted although the insert returned an error", slog.Any("error", err))
+
+		return row, nil
+	case errors.Is(lookupErr, pgx.ErrNoRows):
+		return row, err
+	default:
+		return row, fmt.Errorf("%w: %w", errInsertUnknown, errors.Join(err, lookupErr))
+	}
 }
 
 // checkFreeSpace は、size バイトの画像を書いても、データディレクトリに、全体の設定で決めた空きが残るかを確認する (#2826)。
