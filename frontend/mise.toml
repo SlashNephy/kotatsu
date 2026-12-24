@@ -41,7 +41,7 @@ run = [
 [tasks.ffmpeg]
 run = "./scripts/build-ffmpeg.sh"
 
-# 静的なデモの映像 (demo/stream.m2ts) を、scripts/build-demo-stream.sh で作り直す (設計書 10.1、#1050)。
+# 静的なデモの映像 (demo/stream.m2ts と demo/stream-uhd.m2ts) を、scripts/build-demo-stream.sh で作り直す (設計書 10.1、#1050)。
 # FFmpeg は mise.demo-stream.toml で固定しているので、MISE_ENV=demo-stream を付けて実行する。
 [tasks.demo-stream]
 depends = ["install"]

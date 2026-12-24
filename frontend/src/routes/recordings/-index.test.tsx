@@ -80,12 +80,12 @@ describe('RecordingsPage', () => {
   });
 
   test('続きの読み込みで足した録画も、ボタンで視聴済みを切り替えられる (#2183)', async () => {
-    // デモの録画は 1 ページに収まるので、5 件ずつ返させる。
+    // デモの録画は 1 ページに収まるので、6 件ずつ返させる。視聴済みの録画は、録画中と 4K の録画を含めて、新しい方から 6 件以内にある。
     const now = Date.now();
     const demo = createRootValue(createEventHub(), now) as {
       recordings: (args: Record<string, unknown>) => unknown;
     };
-    const paged = (args: Record<string, unknown>) => demo.recordings({ ...args, first: 5 });
+    const paged = (args: Record<string, unknown>) => demo.recordings({ ...args, first: 6 });
     const environment = createDemoEnvironment({ recordings: paged }, { now });
     await renderRoute(Route, '/recordings/', '/recordings', environment);
     const mark = { name: /を視聴済みにする$/ };

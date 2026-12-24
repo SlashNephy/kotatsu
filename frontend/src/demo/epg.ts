@@ -1,6 +1,6 @@
 // デモの局と番組 (#832)。局名と番組名は、すべて架空のもの。
 // 番組は、開いた時刻を中心に、過去 3 日から先 8 日までを作る。乱数の種を日付から決めるので、同じ日に開けば同じ番組表になる。
-import { demoStreamURL } from './streamURL';
+import { demoStreamURL, demoUhdStreamURL } from './streamURL';
 
 export type Genre = { lv1: number; lv2: number };
 
@@ -22,8 +22,8 @@ export type DemoService = {
   // jikkyo は、実況のチャンネル。NX-Jikkyo にはつながず、架空のコメントを流す (src/demo/jikkyo.ts)。
   jikkyo: { id: string; name: string; force: number; viewers: number };
   jikkyoChannelId: string;
-  // videoFormat は、放送中の番組の映像の種類。デモの局は、どれも 2K にする。
-  videoFormat: 'HD';
+  // videoFormat は、放送中の番組の映像の種類。4K の局のほかは、どれも 2K にする。
+  videoFormat: 'HD' | 'UHD';
   // timeshiftPrograms は、タイムシフトのバッファから再生できる番組。デモはバッファを持たないので、空にする。
   timeshiftPrograms: [];
 };
@@ -55,6 +55,7 @@ export type DemoProgram = {
 export const channelTypes = [
   { type: 'GR', displayName: '地上波', sortOrder: 0, hasServices: true, enabled: true },
   { type: 'BS', displayName: 'BS', sortOrder: 1, hasServices: true, enabled: true },
+  { type: 'BS4K', displayName: 'BS4K', sortOrder: 2, hasServices: true, enabled: true },
 ];
 
 // logo は、局の頭文字を色の付いた四角に載せた、64×36 の SVG を data: URL で返す。
@@ -69,7 +70,7 @@ function logo(text: string, color: string): string {
 }
 
 type ServiceSeed = {
-  type: 'GR' | 'BS';
+  type: 'GR' | 'BS' | 'BS4K';
   serviceId: number;
   name: string;
   short: string;
@@ -171,7 +172,20 @@ const serviceSeeds: ServiceSeed[] = [
     key: 8,
     lineup: [7, 6, 8, 3, 10],
   },
+  {
+    type: 'BS4K',
+    serviceId: 4101,
+    name: 'BSこたつ4K',
+    short: '4K',
+    color: '#0b7285',
+    channel: 'BS4K15_0',
+    key: null,
+    lineup: [8, 6, 1, 10, 4],
+  },
 ];
+
+// networkIds は、放送波ごとの、架空の局に付ける network_id。
+const networkIds: Record<ServiceSeed['type'], number> = { GR: 32736, BS: 4, BS4K: 11 };
 
 export const services: DemoService[] = serviceSeeds.map((seed, index) => {
   const channelType = channelTypes.find((type) => type.type === seed.type) ?? channelTypes[0]!;
@@ -179,7 +193,7 @@ export const services: DemoService[] = serviceSeeds.map((seed, index) => {
   return {
     __typename: 'Service',
     id: `Service:${seed.serviceId}`,
-    networkId: seed.type === 'GR' ? 32736 : 4,
+    networkId: networkIds[seed.type],
     serviceId: seed.serviceId,
     name: seed.name,
     channelType,
@@ -188,7 +202,7 @@ export const services: DemoService[] = serviceSeeds.map((seed, index) => {
     hidden: false,
     sortOrder: index,
     gone: false,
-    streamUrl: demoStreamURL,
+    streamUrl: seed.type === 'BS4K' ? demoUhdStreamURL : demoStreamURL,
     logoUrl: logo(seed.short, seed.color),
     jikkyoChannelId: `demo${seed.serviceId}`,
     // 勢いと見ている人の数は、局ごとに決まった架空の値にする。
@@ -198,7 +212,7 @@ export const services: DemoService[] = serviceSeeds.map((seed, index) => {
       force: 20 + ((index * 37) % 90),
       viewers: 120 + ((index * 173) % 900),
     },
-    videoFormat: 'HD',
+    videoFormat: seed.type === 'BS4K' ? 'UHD' : 'HD',
     timeshiftPrograms: [],
   };
 });
