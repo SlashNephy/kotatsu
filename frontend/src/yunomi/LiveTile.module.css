@@ -14,7 +14,8 @@
   position: absolute;
   top: 4px;
   right: 4px;
-  z-index: 2;
+  /* 狭い枚では、切断の通知が枚の全体を覆う。切れた枚も外せるよう、その上に出す。 */
+  z-index: 3;
 }
 
 .badge {

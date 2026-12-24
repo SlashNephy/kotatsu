@@ -286,7 +286,7 @@
   }
 }
 
-/* 切断や再生のエラーの通知 (#435)。全画面と別のウィンドウで、映像の真ん中に重ねる。ボタンを押せるよう、操作を受ける。 */
+/* 切断や再生のエラーの通知 (#435)。全画面と別のウィンドウと、並べた画面の枚で、映像の真ん中に重ねる。ボタンを押せるよう、操作を受ける。 */
 .alert {
   position: absolute;
   inset-block-start: 50%;
@@ -305,6 +305,33 @@
   color: #fff;
   text-align: center;
   pointer-events: auto;
+}
+
+/* スマートフォンで並べた枚のような狭いプレイヤーでは、理由まで出すと映像からはみ出し、ボタンを押せない。
+   見出しとボタンだけを映像の全体に重ねる。 */
+@container player (max-width: 288px) {
+  .alert {
+    inset: 0;
+    translate: none;
+    gap: 2px;
+    justify-content: center;
+    max-width: none;
+    padding: 0;
+    border-radius: 0;
+  }
+
+  .alertTitle {
+    font-size: var(--mantine-font-size-xs);
+    line-height: 1.3;
+  }
+
+  .alertDetail {
+    display: none;
+  }
+
+  .alertAction {
+    padding-inline: 4px;
+  }
 }
 
 /* 全画面と別のウィンドウで、映像の左下に重ねるデータ放送のリモコン (#435)。操作バーの上に出す。 */

@@ -541,8 +541,9 @@ export function PlayerNotice({
   );
 }
 
-// PlayerAlert は、切断や再生のエラーを、映像の真ん中に重ねて通知する (#435)。全画面と別のウィンドウでは、映像の外の通知が
-// 見えないので、そのときに使う。action を渡すと、その操作 (つなぎ直す、やり直す) のボタンを添える。
+// PlayerAlert は、切断や再生のエラーを、映像の真ん中に重ねて通知する (#435)。全画面と別のウィンドウと、並べた画面 (#2925) の枚では、
+// 映像の外の通知が見えないので、そのときに使う。幅の狭いプレイヤーでは、children を出さない。
+// action を渡すと、その操作 (つなぎ直す、やり直す) のボタンを添える。
 export function PlayerAlert({
   title,
   children,
@@ -554,12 +555,18 @@ export function PlayerAlert({
 }) {
   return (
     <div className={classes.alert} role="alert" {...{ [controlsAttribute]: '' }}>
-      <Text size="sm" fw={700}>
+      <Text size="sm" fw={700} className={classes.alertTitle}>
         {title}
       </Text>
-      {children}
+      {children !== undefined && <div className={classes.alertDetail}>{children}</div>}
       {action !== undefined && (
-        <Button size="compact-xs" variant="white" color="dark" onClick={action.onClick}>
+        <Button
+          size="compact-xs"
+          variant="white"
+          color="dark"
+          className={classes.alertAction}
+          onClick={action.onClick}
+        >
           {action.label}
         </Button>
       )}

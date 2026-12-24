@@ -150,10 +150,15 @@ export function LiveTile({
   // isToolbar は、枚の上の、枚を外すボタンなどへの操作かどうか。外す操作で、先にその枚をアクティブにしない。
   const isToolbar = (target: EventTarget) =>
     target instanceof Element && target.closest('[data-tile-toolbar]') !== null;
+  // isAlert は、切断や読み込みのエラーの通知への操作かどうか。つなぎ直すボタンなどは、切り替えでなく、
+  // アクティブになってから効いても逆に働かないので、アクティブでない枚でも 1 回で効かせる。
+  const isAlert = (target: EventTarget) =>
+    target instanceof Element && target.closest('[role="alert"]') !== null;
 
   return (
     <div
       className={classes.tile}
+      data-testid="live-tile"
       data-active={active || undefined}
       // 映像を押したら、その枚をアクティブにする。
       onPointerDownCapture={(event) => {
@@ -165,6 +170,9 @@ export function LiveTile({
       onClickCapture={(event) => {
         if (activating.current) {
           activating.current = false;
+          if (isAlert(event.target)) {
+            return;
+          }
           event.stopPropagation();
           event.preventDefault();
         }
