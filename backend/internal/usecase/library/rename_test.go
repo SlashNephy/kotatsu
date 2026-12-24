@@ -597,6 +597,8 @@ func TestRenameWhenCommitResponseIsLost(t *testing.T) {
 // crashHook は、ファイルを移した後、記録を書いたトランザクションを確定する前に、プロセスが落ちたことにする。
 type crashHook struct{}
 
+var _ library.RenamedHook = new(crashHook)
+
 func (crashHook) OnRenamed(context.Context, pgx.Tx, uuid.UUID) error {
 	panic("crashed")
 }
@@ -635,6 +637,8 @@ func TestRenameSurvivesCrash(t *testing.T) {
 type occupyHook struct {
 	path string
 }
+
+var _ library.RenamedHook = new(occupyHook)
 
 func (h occupyHook) OnRenamed(context.Context, pgx.Tx, uuid.UUID) error {
 	if err := os.WriteFile(h.path, []byte("other"), 0o600); err != nil {
