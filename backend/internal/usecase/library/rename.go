@@ -24,9 +24,6 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/settings"
 )
 
-// joiningSuffix は、セグメントをつないでいる途中のファイルの名前に付く接尾辞 (segjoin パッケージの tempSuffix と同じ)。
-const joiningSuffix = ".joining"
-
 // undoTimeout は、付け直しに失敗した後、記録をファイルに合わせるのを待つ時間の上限。
 const undoTimeout = 10 * time.Second
 
@@ -374,7 +371,7 @@ func (l *Library) Rename(ctx context.Context, db Database, actor *audit.Actor, p
 			return err
 		}
 		for _, file := range plan.Files {
-			if joining, _ := l.store.Exists(file.PoolID, file.From+joiningSuffix); joining {
+			if joining, _ := l.store.Exists(file.PoolID, segjoin.JoiningPath(file.From)); joining {
 				return ErrBusy
 			}
 		}

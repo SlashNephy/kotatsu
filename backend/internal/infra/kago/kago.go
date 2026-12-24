@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"slices"
 	"uuid"
+
+	"github.com/SlashNephy/kotatsu/internal/domain"
 )
 
 // Pool は保存先プールの設定。
@@ -175,7 +177,7 @@ func (s *Store) HasDataDir() bool {
 }
 
 // WriteFile は、プール poolID の rel (プール内の相対パス) に data を書く。ディレクトリがなければ作る。
-// 同じディレクトリの一時ファイル (rel に .tmp を付けたもの) に書いてから名前を変え、読む側に書きかけのファイルを見せない。
+// 同じディレクトリの一時ファイル (rel に .tmp を付けたもの。長すぎれば切り詰める) に書いてから名前を変え、読む側に書きかけのファイルを見せない。
 // プールの中に限って書くので、シンボリックリンクでもプールの外には書かない。
 func (s *Store) WriteFile(poolID, rel string, data []byte) error {
 	mount, ok := s.mounts[poolID]
@@ -190,7 +192,8 @@ func (s *Store) WriteFile(poolID, rel string, data []byte) error {
 		return fmt.Errorf("failed to open pool %s: %w", poolID, err)
 	}
 	defer root.Close()
-	tmp := rel + ".tmp"
+	dir, name := filepath.Split(rel)
+	tmp := dir + domain.FitFileName(name, ".tmp")
 	// ディレクトリを作ってから書くまでの間に、同じディレクトリの最後のファイルを消すと、Remove が空のディレクトリを消すことがある。
 	// そのときは、ディレクトリを作り直して、もう一度だけ書く。
 	for attempt := 0; ; attempt++ {

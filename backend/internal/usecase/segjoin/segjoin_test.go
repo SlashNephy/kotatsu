@@ -100,6 +100,13 @@ type segment struct {
 func (f *fixture) recording(t *testing.T, segments []segment) (uuid.UUID, []string) {
 	t.Helper()
 
+	return f.recordingNamed(t, "", segments)
+}
+
+// recordingNamed は、recording と同じ録画を、ファイルの名前の先頭に prefix を付けて作る。
+func (f *fixture) recordingNamed(t *testing.T, prefix string, segments []segment) (uuid.UUID, []string) {
+	t.Helper()
+
 	recordingID := id.New()
 	now := f.clock.Now()
 	_, err := f.pool.Exec(t.Context(), `INSERT INTO recordings (id, reservation_id, service_id, event_id, name, description, start_at, end_at,
@@ -108,7 +115,7 @@ func (f *fixture) recording(t *testing.T, segments []segment) (uuid.UUID, []stri
 	require.NoError(t, err)
 	paths := make([]string, 0, len(segments))
 	for i, seg := range segments {
-		path := filepath.Join("録画", []string{"a.m2ts", "b.m2ts", "c.m2ts"}[i]) + kago.PartSuffix
+		path := filepath.Join("録画", prefix+[]string{"a.m2ts", "b.m2ts", "c.m2ts"}[i]) + kago.PartSuffix
 		require.NoError(t, os.MkdirAll(filepath.Join(f.dir, "録画"), 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(f.dir, path), seg.data, 0o600))
 		segmentID := id.New()
@@ -304,6 +311,32 @@ func TestJoin(t *testing.T) {
 	}
 }
 
+// TestJoinLongName は、録画ファイルの名前が長さの上限いっぱいでも、つなげることを確認する。
+// つないでいる途中のファイルは、録画ファイルの名前に接尾辞を付けるので、そのままではファイルシステムの上限を超える。
+func TestJoinLongName(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	half := len(f.original) / ts.PacketSize / 2 * ts.PacketSize
+	// 確定した名前は 250 バイト。.part を付けると、ちょうど上限の 255 バイトになる。
+	recordingID, paths := f.recordingNamed(t, strings.Repeat("あ", 81)+"a", []segment{
+		{data: f.original[:half], start: 0, end: 30 * time.Second},
+		{data: f.original[half:], start: 30 * time.Second, end: 60 * time.Second},
+	})
+
+	require.NoError(t, f.join(t, recordingID))
+	require.Len(t, f.files(t, recordingID), 1)
+	args, ok := f.jobs(t)[segjoin.FinalizeArgs{}.Kind()]
+	require.True(t, ok)
+	require.NoError(t, f.finalize(t, args))
+	joined, err := os.ReadFile(filepath.Join(f.dir, strings.TrimSuffix(paths[0], kago.PartSuffix)))
+	require.NoError(t, err)
+	assert.Equal(t, f.original, joined)
+	entries, err := os.ReadDir(filepath.Join(f.dir, "録画"))
+	require.NoError(t, err)
+	assert.Len(t, entries, 1)
+}
+
 func TestEnqueuer(t *testing.T) {
 	t.Parallel()
 
@@ -481,21 +514,28 @@ func TestFinalizeWaitsForUnmountedPool(t *testing.T) {
 func TestFinalizeCleansUpDeletedRecording(t *testing.T) {
 	t.Parallel()
 
-	f := newFixture(t)
-	recordingID, paths := f.recording(t, overlapping(f.original))
-	require.NoError(t, f.join(t, recordingID))
-	queued := f.jobs(t)
-	require.Contains(t, queued, kindFinalize)
-	// 録画を消すと、DB にある最初のセグメントのファイルだけが消える。
-	_, err := f.pool.Exec(t.Context(), "DELETE FROM recordings WHERE id = $1", recordingID)
-	require.NoError(t, err)
-	require.NoError(t, os.Remove(filepath.Join(f.dir, paths[0])))
+	for name, prefix := range map[string]string{"短い名前": "", "上限を超えるので切り詰める名前": strings.Repeat("あ", 81) + "a"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	require.NoError(t, f.finalize(t, queued[kindFinalize]))
-	assert.NoFileExists(t, filepath.Join(f.dir, paths[0]))
-	assert.NoFileExists(t, filepath.Join(f.dir, paths[0]+".joining"))
-	assert.NoFileExists(t, filepath.Join(f.dir, paths[1]))
-	assert.NotContains(t, f.jobs(t), kindAnalyze)
+			f := newFixture(t)
+			recordingID, paths := f.recordingNamed(t, prefix, overlapping(f.original))
+			require.NoError(t, f.join(t, recordingID))
+			assert.FileExists(t, filepath.Join(f.dir, segjoin.JoiningPath(paths[0])))
+			queued := f.jobs(t)
+			require.Contains(t, queued, kindFinalize)
+			// 録画を消すと、DB にある最初のセグメントのファイルだけが消える。
+			_, err := f.pool.Exec(t.Context(), "DELETE FROM recordings WHERE id = $1", recordingID)
+			require.NoError(t, err)
+			require.NoError(t, os.Remove(filepath.Join(f.dir, paths[0])))
+
+			require.NoError(t, f.finalize(t, queued[kindFinalize]))
+			for _, path := range append(paths, segjoin.JoiningPath(paths[0])) {
+				assert.NoFileExists(t, filepath.Join(f.dir, path))
+			}
+			assert.NotContains(t, f.jobs(t), kindAnalyze)
+		})
+	}
 }
 
 // TestFinalizeWaitsForReaders は、録画ファイルをほかのジョブが読んでいる (録画ごとのロックを持っている) 間は、置き換えずに後でやり直すことを確認する (#1719)。

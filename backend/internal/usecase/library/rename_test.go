@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -189,16 +190,25 @@ func TestRenameMovesTranscodedFileToTheSameFileWithAnotherName(t *testing.T) {
 func TestRenameSkipsJoining(t *testing.T) {
 	t.Parallel()
 
-	f := newFixture(t)
-	f.segmented(t, time.Hour, false, segment{pool: poolID, path: oldName, exists: true})
-	require.NoError(t, os.WriteFile(filepath.Join(f.dir, "古い名前.m2ts.joining"), []byte("x"), 0o600))
-	plans, err := f.library.PlanRenames(t.Context(), f.pool, nil, time.UTC)
-	require.NoError(t, err)
-	require.Len(t, plans, 1)
+	for name, path := range map[string]string{
+		"短い名前": oldName,
+		"上限を超えるので切り詰める名前": "GR/" + strings.Repeat("あ", 81) + "a.m2ts",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	require.ErrorIs(t, f.library.Rename(t.Context(), f.pool, audit.User(f.userID), plans[0]), library.ErrBusy)
-	_, err = os.Stat(filepath.Join(f.dir, oldName))
-	assert.NoError(t, err)
+			f := newFixture(t)
+			require.NoError(t, os.MkdirAll(filepath.Join(f.dir, "GR"), 0o755))
+			f.segmented(t, time.Hour, false, segment{pool: poolID, path: path, exists: true})
+			require.NoError(t, os.WriteFile(filepath.Join(f.dir, segjoin.JoiningPath(path)), []byte("x"), 0o600))
+			plans, err := f.library.PlanRenames(t.Context(), f.pool, nil, time.UTC)
+			require.NoError(t, err)
+			require.Len(t, plans, 1)
+
+			require.ErrorIs(t, f.library.Rename(t.Context(), f.pool, audit.User(f.userID), plans[0]), library.ErrBusy)
+			assert.FileExists(t, filepath.Join(f.dir, path))
+		})
+	}
 }
 
 // TestRenameSkipsWhileJoining は、セグメントをつないでいる間 (録画ごとのロックを持っている間) と、つないだ後、
