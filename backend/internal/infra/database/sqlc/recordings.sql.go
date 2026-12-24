@@ -423,7 +423,7 @@ func (q *Queries) GetProgramEnd(ctx context.Context, arg GetProgramEndParams) (G
 }
 
 const getRecording = `-- name: GetRecording :one
-SELECT id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at FROM recordings WHERE id = $1
+SELECT id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, overtime_until, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at FROM recordings WHERE id = $1
 `
 
 func (q *Queries) GetRecording(ctx context.Context, id uuid.UUID) (Recording, error) {
@@ -463,6 +463,7 @@ func (q *Queries) GetRecording(ctx context.Context, id uuid.UUID) (Recording, er
 		&i.ProgramLost,
 		&i.BroadcastStartedAt,
 		&i.BroadcastEndedAt,
+		&i.OvertimeUntil,
 		&i.WaitedForBroadcast,
 		&i.NotBroadcast,
 		&i.AiredEventID,
@@ -519,7 +520,7 @@ func (q *Queries) GetRecordingFileOwner(ctx context.Context, arg GetRecordingFil
 }
 
 const getRecordingInProgressByReservation = `-- name: GetRecordingInProgressByReservation :one
-SELECT id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at FROM recordings WHERE reservation_id = $1 AND state = 'recording'
+SELECT id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, overtime_until, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at FROM recordings WHERE reservation_id = $1 AND state = 'recording'
 `
 
 // 予約の、録画中のままの録画。予定の終わりの後に担当を取った mikan が、前の mikan の録画を終えるのに使う (#1073)。
@@ -560,6 +561,7 @@ func (q *Queries) GetRecordingInProgressByReservation(ctx context.Context, reser
 		&i.ProgramLost,
 		&i.BroadcastStartedAt,
 		&i.BroadcastEndedAt,
+		&i.OvertimeUntil,
 		&i.WaitedForBroadcast,
 		&i.NotBroadcast,
 		&i.AiredEventID,
@@ -670,6 +672,34 @@ func (q *Queries) GetRecordingLiveStats(ctx context.Context, arg GetRecordingLiv
 	return i, err
 }
 
+const getRecordingOvertime = `-- name: GetRecordingOvertime :one
+SELECT rec.overtime_until, rec.broadcast_ended_at, p.end_at AS program_end_at, coalesce(p.end_undecided, false)::boolean AS end_undecided
+FROM recordings rec
+LEFT JOIN programs p ON p.service_id = rec.service_id AND p.event_id = rec.event_id AND NOT (p.vanished_at IS NOT NULL AND p.end_at = p.vanished_at)
+WHERE rec.reservation_id = $1 AND rec.state = 'recording'
+`
+
+type GetRecordingOvertimeRow struct {
+	OvertimeUntil    *time.Time
+	BroadcastEndedAt *time.Time
+	ProgramEndAt     *time.Time
+	EndUndecided     bool
+}
+
+// 録画中の録画の、延長や繰り下げで決まっている終わり、放送の終わった日時と、番組表の番組の終わり。
+// 予定の終わりの後に担当を取った mikan が、続きを録るかを決めるのに使う。番組表に番組がなければ、番組の終わりは NULL にする。
+func (q *Queries) GetRecordingOvertime(ctx context.Context, reservationID *uuid.UUID) (GetRecordingOvertimeRow, error) {
+	row := q.db.QueryRow(ctx, getRecordingOvertime, reservationID)
+	var i GetRecordingOvertimeRow
+	err := row.Scan(
+		&i.OvertimeUntil,
+		&i.BroadcastEndedAt,
+		&i.ProgramEndAt,
+		&i.EndUndecided,
+	)
+	return i, err
+}
+
 const getRecordingSID = `-- name: GetRecordingSID :one
 SELECT s.sid FROM recordings r JOIN services s ON s.id = r.service_id WHERE r.id = $1
 `
@@ -683,7 +713,7 @@ func (q *Queries) GetRecordingSID(ctx context.Context, id uuid.UUID) (int64, err
 }
 
 const getRecordingWithService = `-- name: GetRecordingWithService :one
-SELECT recordings.id, recordings.api_id, recordings.reservation_id, recordings.service_id, recordings.event_id, recordings.name, recordings.reserved_name, recordings.description, recordings.extended, recordings.name_normalized, recordings.description_normalized, recordings.start_at, recordings.end_at, recordings.state, recordings.failure_reason, recordings.failure_detail, recordings.protected, recordings.drops, recordings.errors, recordings.scrambled, recordings.judged_drops, recordings.scrambled_ratio, recordings.scramble_warning, recordings.gaps, recordings.stream_structure, recordings.audios, recordings.video_resolution, recordings.genres, recordings.rule_id, recordings.rule_name, recordings.program_lost, recordings.broadcast_started_at, recordings.broadcast_ended_at, recordings.waited_for_broadcast, recordings.not_broadcast, recordings.aired_event_id, recordings.recorded_from, recordings.recorded_until, recordings.created_at, recordings.updated_at, s.name AS service_name
+SELECT recordings.id, recordings.api_id, recordings.reservation_id, recordings.service_id, recordings.event_id, recordings.name, recordings.reserved_name, recordings.description, recordings.extended, recordings.name_normalized, recordings.description_normalized, recordings.start_at, recordings.end_at, recordings.state, recordings.failure_reason, recordings.failure_detail, recordings.protected, recordings.drops, recordings.errors, recordings.scrambled, recordings.judged_drops, recordings.scrambled_ratio, recordings.scramble_warning, recordings.gaps, recordings.stream_structure, recordings.audios, recordings.video_resolution, recordings.genres, recordings.rule_id, recordings.rule_name, recordings.program_lost, recordings.broadcast_started_at, recordings.broadcast_ended_at, recordings.overtime_until, recordings.waited_for_broadcast, recordings.not_broadcast, recordings.aired_event_id, recordings.recorded_from, recordings.recorded_until, recordings.created_at, recordings.updated_at, s.name AS service_name
 FROM recordings
 JOIN services s ON s.id = recordings.service_id
 WHERE recordings.id = $1
@@ -732,6 +762,7 @@ func (q *Queries) GetRecordingWithService(ctx context.Context, id uuid.UUID) (Ge
 		&i.Recording.ProgramLost,
 		&i.Recording.BroadcastStartedAt,
 		&i.Recording.BroadcastEndedAt,
+		&i.Recording.OvertimeUntil,
 		&i.Recording.WaitedForBroadcast,
 		&i.Recording.NotBroadcast,
 		&i.Recording.AiredEventID,
@@ -822,7 +853,7 @@ INSERT INTO recordings (id, reservation_id, service_id, event_id, name, descript
 VALUES ($1, NULL, $2, $3, $4, $5, $6, $7,
   $8, $9, 'recording', NULL,
   false, 0, 0, 0, $10, $11, $12, $13, NULL, NULL, $14, NULL, $15, $15)
-RETURNING id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at
+RETURNING id, api_id, reservation_id, service_id, event_id, name, reserved_name, description, extended, name_normalized, description_normalized, start_at, end_at, state, failure_reason, failure_detail, protected, drops, errors, scrambled, judged_drops, scrambled_ratio, scramble_warning, gaps, stream_structure, audios, video_resolution, genres, rule_id, rule_name, program_lost, broadcast_started_at, broadcast_ended_at, overtime_until, waited_for_broadcast, not_broadcast, aired_event_id, recorded_from, recorded_until, created_at, updated_at
 `
 
 type InsertPromotedRecordingParams struct {
@@ -898,6 +929,7 @@ func (q *Queries) InsertPromotedRecording(ctx context.Context, arg InsertPromote
 		&i.ProgramLost,
 		&i.BroadcastStartedAt,
 		&i.BroadcastEndedAt,
+		&i.OvertimeUntil,
 		&i.WaitedForBroadcast,
 		&i.NotBroadcast,
 		&i.AiredEventID,
@@ -1992,6 +2024,22 @@ func (q *Queries) SetRecordingGaps(ctx context.Context, arg SetRecordingGapsPara
 	return err
 }
 
+const setRecordingOvertimeUntil = `-- name: SetRecordingOvertimeUntil :exec
+UPDATE recordings SET overtime_until = $1, updated_at = $2 WHERE id = $3
+`
+
+type SetRecordingOvertimeUntilParams struct {
+	Until *time.Time
+	Now   time.Time
+	ID    uuid.UUID
+}
+
+// 延長や繰り下げで、予定の終わりを過ぎて録っている録画の、今決まっている終わりを記録する。
+func (q *Queries) SetRecordingOvertimeUntil(ctx context.Context, arg SetRecordingOvertimeUntilParams) error {
+	_, err := q.db.Exec(ctx, setRecordingOvertimeUntil, arg.Until, arg.Now, arg.ID)
+	return err
+}
+
 const setRecordingRecordedFrom = `-- name: SetRecordingRecordedFrom :exec
 UPDATE recordings r SET recorded_from = $1, updated_at = $2
 WHERE r.id = $3 AND NOT EXISTS (SELECT 1 FROM recording_files f WHERE f.recording_id = r.id AND f.kind = 'segment')
@@ -2123,7 +2171,7 @@ LEFT JOIN LATERAL (
   LIMIT 1
 ) AS m ON true
 ON CONFLICT (reservation_id) DO UPDATE SET state = 'recording', failure_reason = NULL, failure_detail = NULL, recorded_until = NULL, updated_at = EXCLUDED.updated_at
-RETURNING recordings.id, recordings.api_id, recordings.reservation_id, recordings.service_id, recordings.event_id, recordings.name, recordings.reserved_name, recordings.description, recordings.extended, recordings.name_normalized, recordings.description_normalized, recordings.start_at, recordings.end_at, recordings.state, recordings.failure_reason, recordings.failure_detail, recordings.protected, recordings.drops, recordings.errors, recordings.scrambled, recordings.judged_drops, recordings.scrambled_ratio, recordings.scramble_warning, recordings.gaps, recordings.stream_structure, recordings.audios, recordings.video_resolution, recordings.genres, recordings.rule_id, recordings.rule_name, recordings.program_lost, recordings.broadcast_started_at, recordings.broadcast_ended_at, recordings.waited_for_broadcast, recordings.not_broadcast, recordings.aired_event_id, recordings.recorded_from, recordings.recorded_until, recordings.created_at, recordings.updated_at, (xmax = 0)::boolean AS inserted
+RETURNING recordings.id, recordings.api_id, recordings.reservation_id, recordings.service_id, recordings.event_id, recordings.name, recordings.reserved_name, recordings.description, recordings.extended, recordings.name_normalized, recordings.description_normalized, recordings.start_at, recordings.end_at, recordings.state, recordings.failure_reason, recordings.failure_detail, recordings.protected, recordings.drops, recordings.errors, recordings.scrambled, recordings.judged_drops, recordings.scrambled_ratio, recordings.scramble_warning, recordings.gaps, recordings.stream_structure, recordings.audios, recordings.video_resolution, recordings.genres, recordings.rule_id, recordings.rule_name, recordings.program_lost, recordings.broadcast_started_at, recordings.broadcast_ended_at, recordings.overtime_until, recordings.waited_for_broadcast, recordings.not_broadcast, recordings.aired_event_id, recordings.recorded_from, recordings.recorded_until, recordings.created_at, recordings.updated_at, (xmax = 0)::boolean AS inserted
 `
 
 type StartRecordingParams struct {
@@ -2203,6 +2251,7 @@ func (q *Queries) StartRecording(ctx context.Context, arg StartRecordingParams) 
 		&i.Recording.ProgramLost,
 		&i.Recording.BroadcastStartedAt,
 		&i.Recording.BroadcastEndedAt,
+		&i.Recording.OvertimeUntil,
 		&i.Recording.WaitedForBroadcast,
 		&i.Recording.NotBroadcast,
 		&i.Recording.AiredEventID,
