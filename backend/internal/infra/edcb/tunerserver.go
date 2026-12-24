@@ -124,7 +124,7 @@ func newTextReplacer() *strings.Replacer {
 // ロゴの ID は LogoData.ini の対応から補う (#1537)。対応を読めなくてもサービスの同期は止めず、ロゴの ID を持たせずに返す。
 // EpgTimerSrv が EPG のデータを読み込み終えていなければ ErrBusy を返す。空の一覧として扱うと、DB のサービスを消してしまう。
 func (s *TunerServer) Services(ctx context.Context) ([]*tunerserver.Service, error) {
-	// 先に問い合わせ、EPG を読み込み終えていることを確かめる。読み込んでいる最中に行を選ぶと、前の TSID になりうる。
+	// 先に問い合わせ、EPG を読み込み終えているかを確認する。読み込んでいる最中に行を選ぶと、前の TSID になりうる。
 	loaded, err := s.client.Services(ctx)
 	if err != nil {
 		return nil, err
