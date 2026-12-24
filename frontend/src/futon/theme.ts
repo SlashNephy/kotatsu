@@ -106,8 +106,9 @@ export const theme = createTheme({
   // Mantine の既定は default なので、Anchor のリンクの上でも矢印のままになる。
   cursorType: 'pointer',
   // 本文と見出しは、同梱した丸ゴシック体にする。本文の M PLUS Rounded 1c は、数字の幅が揃うので、日時の桁も揃う。
+  // Kotatsu Fallback は、本文のフォントが届くまで代わりに描くフォント (fallbackFont.css)。
   fontFamily:
-    '"M PLUS Rounded 1c", system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif',
+    '"M PLUS Rounded 1c", "Kotatsu Fallback", system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif',
   headings: { fontWeight: '700' },
   // ボタンなどの文字の太さ。同梱するフォントは 400、500、700 だけで、Mantine の既定の 600 はブラウザが 700 で描くので、描く太さと同じ 700 にする。
   fontWeights: { medium: '700' },
