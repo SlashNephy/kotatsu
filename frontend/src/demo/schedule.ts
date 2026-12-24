@@ -444,8 +444,8 @@ export function createScheduler(options: {
     }
     const existing = reservationOf(programId);
     // ルール予約は、本物のサーバー (PromoteRuleReservation) と同じく、手動の番組予約に切り替え、
-    // 無効にしてあっても有効に戻す (#1432)。番組予約は、そのまま返す。
-    if (existing?.kind === 'RULE') {
+    // 無効にしてあっても有効に戻す (#1432)。無効にした番組予約も有効に戻す。有効な番組予約は、そのまま返す。
+    if (existing?.kind === 'RULE' || existing?.enabled === false) {
       existing.kind = 'PROGRAM';
       setEnabled(existing, true);
       existing.followEventRelay = followEventRelay;

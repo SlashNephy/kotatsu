@@ -67,10 +67,16 @@ RETURNING id;
 -- name: PromoteRuleReservation :execrows
 -- ルール予約を、手動の番組予約に切り替え、手動の設定を書き込む (設計書 4.1)。無効にしたルール予約も、有効に戻す。
 -- Kotatsu が無効にした理由も消す (#1500)。一致したルールとの関連は残す。
+-- enable_existing なら、無効にした手動予約とリレー予約も、同じく有効に戻す。
 UPDATE reservations
 SET kind = 'program', enabled = true, disabled_reason = NULL, disabled_service_id = NULL,
   follow_event_relay = @follow_event_relay, settings = @settings, updated_at = @now, updated_by = @updated_by
-WHERE service_id = @service_id AND event_id = @event_id AND kind = 'rule';
+WHERE service_id = @service_id AND event_id = @event_id
+  AND (kind = 'rule' OR (@enable_existing::boolean AND NOT enabled));
+
+-- name: ReservationMatchesRule :one
+-- 予約の番組に一致したルールがあるかを返す。
+SELECT EXISTS (SELECT 1 FROM reservation_rules rr WHERE rr.reservation_id = @reservation_id);
 
 -- name: SetReservationEnabled :execrows
 -- 有効に戻すときは、UpdateReservation と同じく、Kotatsu が無効にした理由を消す (#1500)。

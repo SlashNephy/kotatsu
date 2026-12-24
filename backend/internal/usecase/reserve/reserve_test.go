@@ -2,6 +2,7 @@ package reserve_test
 
 import (
 	"context"
+	"fmt"
 	"net/http/httptest"
 	"sync"
 	"testing"
@@ -134,6 +135,38 @@ func TestCreateProgramKeepsOneReservationPerProgram(t *testing.T) {
 	assert.Len(t, ids, 1)
 	assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM reservations"))
 	assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM audit_events WHERE action = 'reservation.create'"))
+}
+
+// TestCreateProgramOverDisabled は、無効にした予約のある番組をもう一度予約したとき、人の操作でだけ有効に戻すことを確認する。
+func TestCreateProgramOverDisabled(t *testing.T) {
+	t.Parallel()
+
+	for _, enable := range []bool{true, false} {
+		t.Run(fmt.Sprintf("EnableExisting=%t", enable), func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			first, _, err := f.reservations.CreateProgram(t.Context(), f.pool, f.user, programInput())
+			require.NoError(t, err)
+			_, err = f.reservations.Update(t.Context(), f.pool, f.user, first.ID, &reserve.Update{Enabled: new(false)})
+			require.NoError(t, err)
+
+			in := programInput()
+			in.EnableExisting = enable
+			in.Overrides = &domain.RecordingOverrides{Priority: new(7)}
+			got, created, err := f.reservations.CreateProgram(t.Context(), f.pool, f.user, in)
+			require.NoError(t, err)
+			assert.False(t, created)
+			assert.Equal(t, first.ID, got.ID)
+			assert.Equal(t, enable, got.Enabled)
+			// 有効に戻すときは、新しく予約したときと同じく、渡した設定で録る。
+			if enable {
+				assert.Equal(t, new(7), got.Overrides.Priority)
+			} else {
+				assert.Nil(t, got.Overrides.Priority)
+			}
+		})
+	}
 }
 
 // TestProgramReservationKeepsCopyAfterEPGRemoval は、番組が EPG から消えても、予約の番組情報を取得できることを確認する。

@@ -589,7 +589,8 @@ const promoteRuleReservation = `-- name: PromoteRuleReservation :execrows
 UPDATE reservations
 SET kind = 'program', enabled = true, disabled_reason = NULL, disabled_service_id = NULL,
   follow_event_relay = $1, settings = $2, updated_at = $3, updated_by = $4
-WHERE service_id = $5 AND event_id = $6 AND kind = 'rule'
+WHERE service_id = $5 AND event_id = $6
+  AND (kind = 'rule' OR ($7::boolean AND NOT enabled))
 `
 
 type PromoteRuleReservationParams struct {
@@ -599,10 +600,12 @@ type PromoteRuleReservationParams struct {
 	UpdatedBy        *uuid.UUID
 	ServiceID        int64
 	EventID          *int64
+	EnableExisting   bool
 }
 
 // ルール予約を、手動の番組予約に切り替え、手動の設定を書き込む (設計書 4.1)。無効にしたルール予約も、有効に戻す。
 // Kotatsu が無効にした理由も消す (#1500)。一致したルールとの関連は残す。
+// enable_existing なら、無効にした手動予約とリレー予約も、同じく有効に戻す。
 func (q *Queries) PromoteRuleReservation(ctx context.Context, arg PromoteRuleReservationParams) (int64, error) {
 	result, err := q.db.Exec(ctx, promoteRuleReservation,
 		arg.FollowEventRelay,
@@ -611,11 +614,24 @@ func (q *Queries) PromoteRuleReservation(ctx context.Context, arg PromoteRuleRes
 		arg.UpdatedBy,
 		arg.ServiceID,
 		arg.EventID,
+		arg.EnableExisting,
 	)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const reservationMatchesRule = `-- name: ReservationMatchesRule :one
+SELECT EXISTS (SELECT 1 FROM reservation_rules rr WHERE rr.reservation_id = $1)
+`
+
+// 予約の番組に一致したルールがあるかを返す。
+func (q *Queries) ReservationMatchesRule(ctx context.Context, reservationID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, reservationMatchesRule, reservationID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const setReservationEnabled = `-- name: SetReservationEnabled :execrows
