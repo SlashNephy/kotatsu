@@ -1084,6 +1084,8 @@ export function LivePlayer({ source }: { source: LiveSource }) {
           onState={onStreamState}
           onError={onStreamLost}
           onAudio={audio.onAudio}
+          // 詰め替えでは鳴らせない音声なら、鳴らせる kyusu に移す。
+          onUnsupportedAudio={playback.abandonRemux}
           onReading={(reading) => {
             streamMeter.onReading(reading);
             adaptive.network.onReading(reading);

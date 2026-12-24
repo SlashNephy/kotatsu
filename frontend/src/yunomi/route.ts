@@ -45,6 +45,8 @@ export type RouteOptions = {
   // decode は、ブラウザの中でデコードする経路を選ばせるか。どの視聴の画面でも選ばせ、
   // デコードが追いつかずにほかの経路へ移した後は選ばせない。選ばせるときは、既定の経路にもする (#2164)。
   decode?: boolean;
+  // remux は、ブラウザの中で詰め替える経路を選ばせるか (既定は選ばせる)。鳴らせない音声のために移した後は選ばせない。
+  remux?: boolean;
 };
 
 export type PlaybackRoute =
@@ -81,7 +83,7 @@ export function qualities(
   if (format === 'HD' && capabilities.decode && options.decode === true) {
     list.push(decoded);
   }
-  if (format === 'UHD' && capabilities.hevcUhd) {
+  if (format === 'UHD' && capabilities.hevcUhd && options.remux !== false) {
     list.push(remuxed);
   }
   if (transcoding.available && capabilities.hls) {
@@ -134,7 +136,13 @@ export function chooseRoute(
   if (choices.includes(original)) {
     return { kind: 'convert' };
   }
-  // ブラウザの中での経路を選べなければ、残りは kyusu の画質だけ。
+  // ブラウザの中での経路を選べなければ、残りは kyusu の画質だけ。映像を変換しない画質があれば、サーバーに負荷をかけないので先に選ぶ。
+  const passthrough = transcoding.presets.find(
+    (candidate) => candidate.passthrough && choices.includes(candidate.name),
+  );
+  if (passthrough !== undefined) {
+    return { kind: 'kyusu', preset: passthrough.name };
+  }
   const preferred = format === 'UHD' && capabilities.convert ? uhdConvertPreset : defaultPreset;
   const preset = choices.includes(preferred) ? preferred : choices[0];
   if (preset !== undefined) {

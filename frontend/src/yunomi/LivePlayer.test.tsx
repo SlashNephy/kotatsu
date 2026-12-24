@@ -13,6 +13,7 @@ import { slideSeekHoldMs, slideSeekThreshold } from './slideSeek';
 const device = vi.hoisted(() => ({
   decode: false,
   hevcUhd: false,
+  hls: false,
   dataBroadcast: false,
   pip: null as HTMLElement | null,
 }));
@@ -21,17 +22,26 @@ const device = vi.hoisted(() => ({
 vi.mock('./capabilities', () => ({
   detectCapabilities: () => ({
     convert: true,
-    hls: false,
+    hls: device.hls,
     hevc: false,
     hevcUhd: device.hevcUhd,
     decode: device.decode,
   }),
 }));
 
-// 映像のプレイヤーは、読んでいるかどうかだけを示し、押すと接続が切れたことを通知するものに替える。読む URL は data-url に出す。
+// 映像のプレイヤーは、読んでいるかどうかだけを示し、押すと接続が切れたことを、続けて 2 回押すと鳴らせない音声だったことを通知する
+// ものに替える。読む URL は data-url に出す。
 vi.mock('./TsPlayer', () => ({
-  TsPlayer: ({ url, onError }: { url: string | null; onError: () => void }) => (
-    <button type="button" data-url={url ?? ''} onClick={onError}>
+  TsPlayer: ({
+    url,
+    onError,
+    onUnsupportedAudio,
+  }: {
+    url: string | null;
+    onError: () => void;
+    onUnsupportedAudio?: () => void;
+  }) => (
+    <button type="button" data-url={url ?? ''} onClick={onError} onDoubleClick={onUnsupportedAudio}>
       {url === null ? '読んでいない' : '読んでいる'}
     </button>
   ),
@@ -211,6 +221,7 @@ afterEach(() => {
   localStorage.clear();
   device.decode = false;
   device.hevcUhd = false;
+  device.hls = false;
   device.dataBroadcast = false;
   device.pip?.remove();
   device.pip = null;
@@ -274,6 +285,20 @@ describe('LivePlayer の詰め替え', () => {
 
     expect(player().dataset['url']).not.toBe(before);
     expect(screen.queryByText(streamEnded)).toBeNull();
+  });
+
+  test('鳴らせない音声なら、kyusu の映像を変換しない画質に移す', async () => {
+    device.hevcUhd = true;
+    device.hls = true;
+    await openLive('Service:4101');
+    fireEvent.click(screen.getByRole('radio', { name: '情報' }));
+    await advance(0);
+
+    fireEvent.doubleClick(player());
+    await advance(0);
+
+    expect(screen.queryByRole('button', { name: '読んでいる' })).toBeNull();
+    expect(screen.getByText('オリジナル（4K、HEVC、kyusu）')).toBeTruthy();
   });
 
   test('再生の情報の画質を、メニューと同じ名前で出す', async () => {

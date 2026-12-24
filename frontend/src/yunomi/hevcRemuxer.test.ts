@@ -60,10 +60,12 @@ function accessUnit(picture: Picture): Uint8Array {
 }
 
 // adts は、2ch の AAC LC、48 kHz の ADTS のフレーム。
-function adts(fill: number): number[] {
+function adts(fill: number, channels = 2): number[] {
   const length = 7 + 4;
 
-  return [0xff, 0xf1, 0x4c, 0x80, length >> 3, ((length & 7) << 5) | 0x1f, 0xfc, 1, 2, 3, fill];
+  const layout = [0x4c | (channels >> 2), (channels & 3) << 6];
+
+  return [0xff, 0xf1, ...layout, length >> 3, ((length & 7) << 5) | 0x1f, 0xfc, 1, 2, 3, fill];
 }
 
 type Sample = { time: number; duration: number; pts: number; keyframe: boolean; data: number[] };
@@ -127,6 +129,7 @@ function setup({ audio = false, base = 1_000 * second } = {}) {
     },
     onOrigin: (ticks) => origins.push(ticks),
     onPicture: () => {},
+    onUnsupportedAudio: () => log.push('unsupportedAudio'),
   });
   remuxer.selectAudio(audio ? audioPid : null);
   const pts = (at: number) => (base + Math.round(at * frame)) % 2 ** 33;
@@ -148,11 +151,11 @@ function setup({ audio = false, base = 1_000 * second } = {}) {
       }
     },
     // sound は、seconds 秒 (base から) に始まる音声を count フレーム渡す。
-    sound: (seconds: number, count: number) => {
+    sound: (seconds: number, count: number, channels = 2) => {
       for (let i = 0; i < count; i++) {
         remuxer.pushAudio(audioPid, {
           pts: (base + Math.round((seconds + (i * 1024) / 48_000) * second)) % 2 ** 33,
-          data: Uint8Array.from(adts(i & 0xff)),
+          data: Uint8Array.from(adts(i & 0xff, channels)),
         });
       }
     },
@@ -389,6 +392,23 @@ describe('HevcRemuxer の音声', () => {
     const { push, log } = setup({ audio: true });
     push({ type: nalType.idr, at: 0, dts: 0 }, ...run(1, 125));
     expect(log[0]).toBe('open:video');
+  });
+
+  test('チャンネルの構成が書かれていない音声が続いたら、1 度だけ通知する', () => {
+    const { push, sound, log } = setup({ audio: true });
+    push({ type: nalType.idr, at: 0, dts: 0 }, ...run(1, 3));
+    sound(0, 40, 0);
+    expect(log).toEqual(['unsupportedAudio']);
+  });
+
+  test('チャンネルの構成が書かれていないフレームが紛れただけなら、通知しない', () => {
+    const { push, sound, log } = setup({ audio: true });
+    push({ type: nalType.idr, at: 0, dts: 0 }, ...run(1, 3));
+    for (let i = 0; i < 20; i++) {
+      sound(i * 0.1, 2, 0);
+      sound(i * 0.1 + 0.05, 2);
+    }
+    expect(log).not.toContain('unsupportedAudio');
   });
 
   test('音声なしで開いた後に音声が届いたら、読み直せるよう投げる', () => {

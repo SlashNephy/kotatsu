@@ -37,6 +37,8 @@ export const remuxParams = {
   // startBuffer は、最初に渡し始めるまでにバッファする映像の長さ。放送のデータがまとまって届くときに、
   // 届いた分をすぐに映し始めると、次が届く前にバッファが空になって止まる。
   startBuffer: 2 * ptsTicksPerSecond,
+  // unsupportedAudioFrames は、渡せない音声とみなすまでに続くフレームの数。パケットが欠けて読み違えた 1 フレームでは決めない。
+  unsupportedAudioFrames: 10,
   // audioWait は、最初の音声を待つ、映像の長さの上限。超えたら、音声なしで始める。
   audioWait: 2 * ptsTicksPerSecond,
   // audioMissing は、音声が途絶えたとみなす、映像より遅れた長さ。超えたら、audioMargin 手前まで無音で埋める。
@@ -93,6 +95,8 @@ export type RemuxerEvents = {
   // onOrigin は、時刻 0 に当たる PTS (33 ビット) が決まったときと、変わったときに呼ぶ。
   onOrigin: (ticks: number) => void;
   onPicture: (picture: RemuxPicture) => void;
+  // onUnsupportedAudio は、選んだ音声を渡せないと分かったときに、音声を選ぶごとに 1 度だけ呼ぶ。
+  onUnsupportedAudio: () => void;
 };
 
 // VideoPes と AudioPes は、TsDemuxer が渡す PES のうち、使うもの。
@@ -173,6 +177,8 @@ export class HevcRemuxer {
   private origin: number | null = null;
   private previousOrigin: number | null = null;
   private opened: { audio: boolean } | null = null;
+  // unsupportedAudio は、選んだ音声で、渡せないフレームが続いた数。
+  private unsupportedAudio = 0;
   private readonly video: VideoState = {
     init: null,
     signature: '',
@@ -211,6 +217,7 @@ export class HevcRemuxer {
   selectAudio(pid: number | null): void {
     if (this.audio.pid !== pid) {
       this.audio.pid = pid;
+      this.unsupportedAudio = 0;
       this.audio.adts.reset();
     }
   }
@@ -484,7 +491,19 @@ export class HevcRemuxer {
   private addAudio(frame: AdtsFrame): void {
     const { audio, video } = this;
     // channel_configuration が 0 の音声 (デュアルモノと 22.2ch) は、構成を書けないので渡さない。
-    if (video.start === null || frame.channels === 0 || frame.channels > 7) {
+    if (frame.channels === 0) {
+      this.unsupportedAudio += 1;
+      if (this.unsupportedAudio === remuxParams.unsupportedAudioFrames) {
+        this.events.onUnsupportedAudio();
+      }
+
+      return;
+    }
+    // 1 度通知したら、同じ音声では通知し直さない。
+    if (this.unsupportedAudio < remuxParams.unsupportedAudioFrames) {
+      this.unsupportedAudio = 0;
+    }
+    if (video.start === null) {
       return;
     }
     const near = audio.next === null ? video.lastDts : this.audioEnd()!;

@@ -149,6 +149,26 @@ describe('BS4K の番組で、ブラウザの中で詰め替える経路を選�
     expect(result.current.route).toEqual({ kind: 'remux' });
   });
 
+  test('詰め替えをやめたら、手で選んでいても、kyusu の映像を変換しない画質に移す', () => {
+    localStorage.setItem('kotatsu.player.quality', 'remuxed');
+    const { result } = renderHook(() => usePlaybackRoute(uhd, 'UHD'));
+
+    act(() => {
+      expect(result.current.abandonRemux()).toBe(true);
+    });
+    expect(result.current.route).toEqual({ kind: 'kyusu', preset: 'source' });
+    expect(result.current.choices).not.toContain('remuxed');
+  });
+
+  test('kyusu がなければ、詰め替えをやめない', () => {
+    const { result } = renderHook(() => usePlaybackRoute({ available: false, presets: [] }, 'UHD'));
+
+    act(() => {
+      expect(result.current.abandonRemux()).toBe(false);
+    });
+    expect(result.current.route).toEqual({ kind: 'remux' });
+  });
+
   test('端末の処理が追いつかなければ、kyusu の 1080p に下げる', () => {
     const { result } = renderHook(() => usePlaybackRoute(uhd, 'UHD'));
 

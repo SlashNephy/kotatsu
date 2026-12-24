@@ -44,14 +44,16 @@ const init = { mimeType: 'video/mp4', data: new Uint8Array() };
 
 function setup() {
   const worker = new FakeWorker();
+  const onUnsupportedAudio = vi.fn();
   const player = new RemuxPlayer(document.createElement('video'), {
+    onUnsupportedAudio,
     preferManagedMediaSource: false,
     createWorker: () => worker as unknown as Worker,
   });
   const states: string[] = [];
   player.addEventListener('statechange', (event) => states.push(event.detail.state));
 
-  return { worker, player, states };
+  return { worker, player, states, onUnsupportedAudio };
 }
 
 beforeEach(() => {
@@ -130,6 +132,16 @@ describe('RemuxPlayer', () => {
       url: '/second',
       audioPid: 0x111,
     });
+  });
+
+  test('鳴らせない音声を、今の読み込みから届いたときだけ通知する', () => {
+    const { worker, player, onUnsupportedAudio } = setup();
+    player.load('/first').catch(() => {});
+    player.load('/second').catch(() => {});
+    worker.receive({ load: 1, type: 'unsupportedAudio' });
+    expect(onUnsupportedAudio).not.toHaveBeenCalled();
+    worker.receive({ load: 2, type: 'unsupportedAudio' });
+    expect(onUnsupportedAudio).toHaveBeenCalledTimes(1);
   });
 
   test('バッファの量に応じて、worker に読むのを待たせる', () => {

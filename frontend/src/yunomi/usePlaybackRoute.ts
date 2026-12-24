@@ -70,6 +70,9 @@ export function usePlaybackRoute(
   // タブを開いている間は、ほかの画面でも、この経路を選べなくする (戻しと打ち切りを繰り返すと、毎回映像が止まるため。#1516、#2164)。
   // 今の経路がブラウザの中でデコードする経路でないか、移す先の経路が無ければ、何もせずに false を返す。
   abandonDecode: () => boolean;
+  // abandonRemux は、聞いている音声をブラウザの中での詰め替えでは鳴らせないときに、kyusu の経路へ移す。画面を開いている間は、
+  // 詰め替えを選べなくする。今の経路が詰め替えでないか、移す先の経路が無ければ、何もせずに false を返す。
+  abandonRemux: () => boolean;
 } {
   // 端末の能力は、画面を開いている間は変わらないので、最初に一度だけ確認する。
   const [capabilities] = useState(() => detectCapabilities());
@@ -83,7 +86,9 @@ export function usePlaybackRoute(
   const [decodeAbandoned, setDecodeAbandoned] = useState(() => loadDecodeAbandoned());
   // ブラウザの中でデコードする経路 (#1516) は、どの視聴の画面でも選ばせ、使える端末では「自動」で選ぶ (#2164)。
   // 間に合わずに移したあとは選択肢から外すので、手で選んでいても「自動」で選ぶ経路 (ブラウザの中での変換) になる。
-  const options = { decode: !decodeAbandoned };
+  // 詰め替えをやめたことは、番組の音声によるので、ほかの画面には引き継がない。
+  const [remuxAbandoned, setRemuxAbandoned] = useState(false);
+  const options = { decode: !decodeAbandoned, remux: !remuxAbandoned };
   const available = qualities(capabilities, transcoding, format, options);
   const base = chooseRoute(capabilities, transcoding, undefined, format, options);
   const manual =
@@ -184,6 +189,15 @@ export function usePlaybackRoute(
         abandonDecodeInTab();
       }
       setDecodeAbandoned(true);
+
+      return true;
+    },
+    abandonRemux: () => {
+      const fallback = chooseRoute(capabilities, transcoding, undefined, format, { remux: false });
+      if (route.kind !== 'remux' || fallback.kind === 'unavailable') {
+        return false;
+      }
+      setRemuxAbandoned(true);
 
       return true;
     },

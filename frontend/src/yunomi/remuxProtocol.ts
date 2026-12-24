@@ -29,6 +29,8 @@ export type FromRemuxWorker = { load: number } & (
       available: { pid: number; componentTag: number | null }[];
       current: number | null;
     }
+  // unsupportedAudio は、選んだ音声を、この経路では鳴らせない。
+  | { type: 'unsupportedAudio' }
   | { type: 'progress'; bytesRead: number; rates: BroadcastRatesSnapshot }
   | { type: 'finish' }
   | { type: 'error'; message: string }

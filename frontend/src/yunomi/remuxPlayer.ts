@@ -25,6 +25,8 @@ export type StreamPlayer = Pick<
 
 export type RemuxPlayerOptions = {
   preferManagedMediaSource: boolean;
+  // onUnsupportedAudio は、選んだ音声を、この経路では鳴らせないと分かったときに呼ぶ。
+  onUnsupportedAudio?: () => void;
   // createWorker は、worker を作る。テストで差し替える。
   createWorker?: () => Worker;
 };
@@ -46,6 +48,7 @@ export class RemuxPlayer extends EventTarget implements StreamPlayer {
   state: PlayerState = 'idle';
   private readonly worker: Worker;
   private readonly preferManaged: boolean;
+  private readonly onUnsupportedAudio: (() => void) | undefined;
   private loading: Loading | null = null;
   private loads = 0;
   // audioPid は、利用者が選んだ音声の ES。読み直しても保つ。
@@ -55,6 +58,7 @@ export class RemuxPlayer extends EventTarget implements StreamPlayer {
     super();
     this.video = video;
     this.preferManaged = options.preferManagedMediaSource;
+    this.onUnsupportedAudio = options.onUnsupportedAudio;
     this.worker =
       options.createWorker?.() ??
       new Worker(new URL('./remuxWorker.ts', import.meta.url), { type: 'module' });
@@ -157,6 +161,9 @@ export class RemuxPlayer extends EventTarget implements StreamPlayer {
           dualMonoSub: false,
         };
         this.emit('audio', this.audio);
+        break;
+      case 'unsupportedAudio':
+        this.onUnsupportedAudio?.();
         break;
       case 'progress':
         this.emit('progress', { bytesRead: message.bytesRead, totalBytes: null });

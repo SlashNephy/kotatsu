@@ -877,6 +877,12 @@ function VodPlayerBody({ source, children, settings }: VodPlayerProps & { settin
           onError={timeline.onError}
           onState={timeline.onConvertState}
           onAudio={audio.onAudio}
+          // 詰め替えでは鳴らせない音声なら、鳴らせる kyusu に移し、それまでの位置から続ける。
+          onUnsupportedAudio={() => {
+            if (playback.abandonRemux()) {
+              restartAt(positionRef.current);
+            }
+          }}
           onReading={(reading) => {
             streamMeter.onReading(reading);
             adaptive.network.onReading(reading);

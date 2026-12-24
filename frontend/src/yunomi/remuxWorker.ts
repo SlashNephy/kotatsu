@@ -90,6 +90,7 @@ async function read(load: number, url: string, audioPid: number | null): Promise
     },
     onOrigin: (ticks) => post({ type: 'origin', load, ticks }),
     onPicture: ({ width, height }) => post({ type: 'picture', load, width, height }),
+    onUnsupportedAudio: () => post({ type: 'unsupportedAudio', load }),
   });
   const applyAudio = () => {
     const current = chooseAudioPid(

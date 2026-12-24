@@ -157,6 +157,23 @@ describe('probeBytes', () => {
   });
 });
 
+describe('まとまって届くストリームの詰まり', () => {
+  const start = params.ignoreAfterSwitchMs;
+  test.each([
+    { name: '一時停止した', skipped: { active: false } },
+    { name: '終わりまで読み込んだ', skipped: { loadedToEnd: true } },
+    { name: '再生が始まる前に戻った', skipped: { started: false } },
+  ])('詰まったまま、$name 後は、前の詰まりを、後の短い詰まりにつなげない', ({ skipped }) => {
+    const sim = new Sim('720p')
+      .run(start, { bursty: true })
+      .run(params.tickMs, { bursty: true, waiting: true })
+      .run(5_000, { bursty: true, ...skipped })
+      .run(params.tickMs, { bursty: true, waiting: true })
+      .run(5_000, { bursty: true });
+    expect(sim.moves()).toEqual([]);
+  });
+});
+
 describe('足りない兆し', () => {
   // 切り替え直後の無視時間がたってから兆候を出し、下げた時刻を確認する。
   const start = params.ignoreAfterSwitchMs;

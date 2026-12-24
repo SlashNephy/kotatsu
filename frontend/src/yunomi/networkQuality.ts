@@ -650,6 +650,7 @@ export function createNetworkController(options: NetworkOptions): NetworkControl
         lastSignals = [];
         okSince = null;
         lowSince = null;
+        waitingSince = null;
         if (!input.active || input.loadedToEnd) {
           // 止めていた間や、終わりまで読み込んでいた間を挟んで、減り方や伸び方を比較しない。
           forgetHistory();

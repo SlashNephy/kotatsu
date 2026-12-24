@@ -104,6 +104,8 @@ type Props = {
   onMedia?: (media: PlayerMedia | null) => void;
   // onAudio は、番組の音声と、今どれを聞いているかが分かったとき、変わったときに呼ぶ。
   onAudio?: (tracks: AudioTracks) => void;
+  // onUnsupportedAudio は、聞いている音声を、今の engine では鳴らせないと分かったときに呼ぶ (remux だけ)。
+  onUnsupportedAudio?: () => void;
   // audio は、聞く音声 (audioChoices の値)。null なら、プレイヤーに任せる。
   audio?: string | null;
   // onReading は、映っている組の読み込みが進んだときに、読んだバイト数と放送の形式を受け取る (#828)。
@@ -287,11 +289,14 @@ async function loadConvertPlayer(): Promise<CreatePlayer> {
 }
 
 // loadRemuxPlayer は、詰め替えのプレイヤーを読む。4K の番組でしか使わないので、別のチャンクとして読む。
-async function loadRemuxPlayer(): Promise<CreatePlayer> {
+async function loadRemuxPlayer(onUnsupportedAudio: (slot: Slot) => void): Promise<CreatePlayer> {
   const { RemuxPlayer } = await import('./remuxPlayer');
 
   return (slot) =>
-    new RemuxPlayer(slot.video, { preferManagedMediaSource: prefersManagedMediaSource() });
+    new RemuxPlayer(slot.video, {
+      preferManagedMediaSource: prefersManagedMediaSource(),
+      onUnsupportedAudio: () => onUnsupportedAudio(slot),
+    });
 }
 
 // TsPlayer は、放送の TS をブラウザの中で <video> が再生できる形にして再生する (設計書 7.2)。
@@ -322,6 +327,7 @@ export function TsPlayer({
   controls,
   onMedia,
   onAudio,
+  onUnsupportedAudio,
   audio = null,
   onReading,
   onBroadcastRates,
@@ -358,6 +364,7 @@ export function TsPlayer({
     onError,
     onLoaded,
     onAudio,
+    onUnsupportedAudio,
     onMedia,
     onReading,
     onBroadcastRates,
@@ -371,6 +378,7 @@ export function TsPlayer({
       onError,
       onLoaded,
       onAudio,
+      onUnsupportedAudio,
       onMedia,
       onReading,
       onBroadcastRates,
@@ -577,7 +585,14 @@ export function TsPlayer({
   // attachPlayer は、組の変換のプレイヤーを作る。モジュールを読み終えるまで待つ。
   // effect からだけ呼び、依存に入れずに最新の状態を読む (#2626)。
   const attachPlayer = useEffectEvent(async (slot: Slot): Promise<StreamPlayer | null> => {
-    const createPlayer = engine === 'remux' ? await loadRemuxPlayer() : await loadConvertPlayer();
+    const createPlayer =
+      engine === 'remux'
+        ? await loadRemuxPlayer((slot) => {
+            if (activeRef.current === slot) {
+              handlers.current.onUnsupportedAudio?.();
+            }
+          })
+        : await loadConvertPlayer();
     if (slot.destroyed) {
       return null;
     }
