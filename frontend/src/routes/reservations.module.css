@@ -103,6 +103,18 @@
   grid-column: 3 / -1;
 }
 
+/* 取り合っている相手と比較する画面へのリンクは、行の全体に広げた番組名のリンクの上に重ねる。 */
+.peers a,
+.compare {
+  position: relative;
+  z-index: 1;
+}
+
+/* 押せる範囲を文字の幅に留める。残りは番組名のリンクのままにする。 */
+.compare {
+  justify-self: start;
+}
+
 /* Kotatsu が予約を無効にした理由も、番組名のカラムから下の行に出す (#1500)。 */
 .reason {
   grid-column: 3 / -1;

@@ -81,6 +81,8 @@ function peersOf(root: DemoRoot, names: string[]) {
     __typename: 'Reservation',
     id: `Reservation:peer-${index}`,
     name,
+    kind: 'PROGRAM',
+    startAt: new Date(Date.now() + 3_600_000).toISOString(),
     service: services[index % services.length],
   }));
 }

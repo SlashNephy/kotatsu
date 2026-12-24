@@ -1053,7 +1053,10 @@ function ReservationRow({
       )}
       {/* 取り合っている予約を並べて比較し、優先度を変えたときの割り当てを試算する画面を開く (#2568)。 */}
       {reservation.enabled && attention && (
-        <ConflictCompareLink reservationId={reservation.id} className={classes.peers} />
+        <ConflictCompareLink
+          reservationId={reservation.id}
+          className={`${classes.peers} ${classes.compare}`}
+        />
       )}
       {/* 録り始めに同じエピソードを録画済みと分かって、Kotatsu が無効にした予約は、理由を番組名の下に出す (#1500)。 */}
       {!reservation.enabled && reservation.disabledReason === 'RECORDED_EPISODE' && (
