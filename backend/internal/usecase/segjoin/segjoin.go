@@ -23,6 +23,7 @@ import (
 	"github.com/riverqueue/river/rivertype"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
+	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
@@ -351,7 +352,7 @@ func (w *JoinWorker) commit(
 		ids = append(ids, segment.ID)
 	}
 	last := segments[len(segments)-1]
-	err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+	err := database.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		n, err := q.SetJoinedRecordingFile(ctx, sqlc.SetJoinedRecordingFileParams{Size: size, EndedAt: last.EndedAt, ID: first.ID})
 		if err != nil {
@@ -401,24 +402,46 @@ func (w *JoinWorker) commit(
 // つないだファイルを残す。消すと、置き換えで元のセグメントを消して、録画の後半を失う (#514)。
 // 確定していなければ、つないだファイルを消して、やり直す。確認できなければ、残してやり直す。
 func (w *JoinWorker) recoverCommit(ctx context.Context, logger *slog.Logger, cause error, recordingID, firstID uuid.UUID, size int64, outPath string) error {
-	if pgErr := (*pgconn.PgError)(nil); errors.As(cause, &pgErr) {
-		// PostgreSQL が返したエラーなら、確定していない。
-		_ = os.Remove(outPath)
-
-		return cause
-	}
-	row, err := sqlc.New(w.db).CountRecordingSegments(ctx, sqlc.CountRecordingSegmentsParams{FirstID: firstID, RecordingID: recordingID})
-	if err != nil {
-		return errors.Join(cause, fmt.Errorf("failed to check whether the join was committed: %w", err))
-	}
-	if row.Segments == 1 && row.FirstSize == size {
+	err := database.ResolveCommit(ctx, database.ResolveCommitTimeout, cause, func(ctx context.Context) (bool, error) {
+		return w.joinCommitted(ctx, recordingID, firstID, size)
+	})
+	if err == nil {
 		logger.WarnContext(ctx, "the join was committed although the commit returned an error", slog.Any("error", cause))
 
 		return nil
 	}
-	_ = os.Remove(outPath)
+	if _, unknown := errors.AsType[*database.CommitUnknownError](err); !unknown {
+		_ = os.Remove(outPath)
+	}
 
-	return cause
+	return err
+}
+
+// joinCommitted は、録画の記録が、つないだ後の 1 本 (大きさは size) になっているかどうかを返す。録画が消されていれば false を返す。
+// つないだ結果を書いたトランザクションがまだ終わっていなければ、終わるのを待つ。
+func (w *JoinWorker) joinCommitted(ctx context.Context, recordingID, firstID uuid.UUID, size int64) (bool, error) {
+	committed := false
+	err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+		q := sqlc.New(tx)
+		if _, err := q.LockRecordingFilePath(ctx, firstID); err != nil {
+			return err
+		}
+		row, err := q.CountRecordingSegments(ctx, sqlc.CountRecordingSegmentsParams{FirstID: firstID, RecordingID: recordingID})
+		if err != nil {
+			return err
+		}
+		committed = row.Segments == 1 && row.FirstSize == size
+
+		return nil
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("failed to check whether the join was committed: %w", err)
+	}
+
+	return committed, nil
 }
 
 // hasRoom は、セグメントの大きさの合計を書いても、プール poolID の空き容量が閾値を下回らないかを返す。
