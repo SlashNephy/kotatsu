@@ -245,6 +245,7 @@ export function RuleEditor({
       input.name === '' ||
       !conditionsGiven ||
       validityInvalid ||
+      namingGroup ||
       creating ||
       updating
     ) {

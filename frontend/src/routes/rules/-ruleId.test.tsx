@@ -56,16 +56,24 @@ describe('RulePage', () => {
     });
     await renderRoute(Route, '/rules/$ruleId', `/rules/${target.id}`, environment);
 
-    fireEvent.click(await screen.findByRole('combobox', { name: 'グループ' }));
-    await act(async () =>
-      fireEvent.click(await screen.findByRole('option', { name: '新しいグループ…' })),
-    );
+    const chooseGroup = async (name: string) => {
+      fireEvent.click(await screen.findByRole('combobox', { name: 'グループ' }));
+      await act(async () => fireEvent.click(await screen.findByRole('option', { name })));
+    };
+    await chooseGroup('新しいグループ…');
     fireEvent.change(screen.getByRole('textbox', { name: '新しいグループの名前' }), {
       target: { value: '深夜アニメ' },
     });
     // グループを作る前に保存すると、選んだように見えても、元のグループのまま保存される。
     const save = screen.getByRole<HTMLButtonElement>('button', { name: '保存' });
     expect(save.disabled).toBe(true);
+    // 作るのをやめて別のグループを選び直せば、保存できる。
+    await chooseGroup('なし');
+    expect(save.disabled).toBe(false);
+    await chooseGroup('新しいグループ…');
+    fireEvent.change(screen.getByRole('textbox', { name: '新しいグループの名前' }), {
+      target: { value: '深夜アニメ' },
+    });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'グループを作る' })));
     await waitFor(() =>
       expect(screen.getByRole('combobox', { name: 'グループ' })).toHaveProperty(
