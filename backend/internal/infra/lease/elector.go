@@ -134,7 +134,7 @@ func (e *Elector) lead(ctx context.Context, generation int64, lead Lead, ticker 
 	}
 }
 
-// tryAcquire は renewInterval を上限にリースを取る。DB への接続が応答のないまま詰まっても、次の間隔で取り直せるようにする。
+// tryAcquire は renewInterval を上限にリースを取る。DB への接続が応答のないまま詰まっても、次の間隔でもう一度試せるようにする。
 // 上限がないと、DB が戻った後も取得が返らず、リーダーのいない状態が続く。
 func (e *Elector) tryAcquire(ctx context.Context) (int64, bool, error) {
 	acquireCtx, cancel := context.WithTimeout(ctx, e.renewInterval)
