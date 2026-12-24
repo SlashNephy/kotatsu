@@ -1067,7 +1067,7 @@ func (s *stack) startOn(ctx context.Context, binary, role, dbURL string) (*proce
 }
 
 // freeAddress は、空いているポートのアドレスを返す。空きを確認してからプロセスが使うまでの間に、次に起動するプロセスにも
-// 同じポートを選ばないよう、この場面で既に選んだものを避ける。
+// 同じポートを選ばないよう、この場面で既に選んだものを避ける。避けたポートは、選び終わるまで開いたままにし、続けて選ばれないようにする。
 func (s *stack) freeAddress(ctx context.Context) (string, error) {
 	var config net.ListenConfig
 	for {
@@ -1076,7 +1076,7 @@ func (s *stack) freeAddress(ctx context.Context) (string, error) {
 			return "", fmt.Errorf("failed to find a free port: %w", err)
 		}
 		address := ln.Addr().String()
-		_ = ln.Close()
+		defer ln.Close()
 		if !slices.ContainsFunc(s.processes, func(p *process) bool { return p.address == address }) {
 			return address, nil
 		}
