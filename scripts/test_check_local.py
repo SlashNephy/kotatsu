@@ -1,5 +1,6 @@
 import contextlib
 import io
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -43,7 +44,7 @@ class SelectPackagesTest(unittest.TestCase):
 
     def test_files_without_package(self) -> None:
         files = ["backend/domain/a_test.go", "backend/testdata/ts/test.ts", "docs/spec.v1.md"]
-        for affects_go, want in [(True, list(ALL_PACKAGES)), (False, ["domain"])]:
+        for affects_go, want in [(True, ALL_PACKAGES), (False, ["domain"])]:
             with self.subTest(affects_go=affects_go):
                 asked: list[list[str]] = []
                 got = select_packages(files, PACKAGES, lambda unknown: asked.append(unknown) or affects_go)
@@ -51,7 +52,7 @@ class SelectPackagesTest(unittest.TestCase):
                 self.assertEqual([files[1:]], asked)
 
     def test_deleted_package(self) -> None:
-        self.assertEqual(list(ALL_PACKAGES), select_packages(["backend/gone/a.go"], PACKAGES, lambda _: True))
+        self.assertEqual(ALL_PACKAGES, select_packages(["backend/gone/a.go"], PACKAGES, lambda _: True))
 
 
 class ChangedFilesTest(RepositoryTestCase):
@@ -121,18 +122,27 @@ class MainTest(RepositoryTestCase):
         self.git("commit", "-qam", "mode")
         self.git("switch", "-qc", "topic")
 
-    def run_main(self, *args: str, fail: str = "") -> tuple[int, list[str], str]:
-        """流した検査の名前を返す。検査のコマンドは流さず、名前が fail のものだけを失敗にする。"""
+    def run_main(
+        self, *args: str, fail: str = "", packages: object = PACKAGES, regenerated: dict[str, dict[str, str]] | None = None,
+    ) -> tuple[int, list[str], str]:
+        """流した検査の名前を返す。検査のコマンドは流さず、名前が fail のものだけを失敗にする。
+
+        regenerated は、検査の名前ごとの、その検査が作り直したことにするファイル。
+        """
         ran: list[str] = []
 
         def run(runner: Runner, step: Step) -> bool:
             ran.append(step.name)
+            for path, text in (regenerated or {}).get(step.name, {}).items():
+                (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+                (self.root / path).write_text(text)
             runner.report(step.name, step.name != fail, "", 0)
             return step.name != fail
 
         out = io.StringIO()
         with (
-            mock.patch.object(Runner, "run", run), mock.patch.object(check_local, "go_packages", return_value=PACKAGES),
+            mock.patch.object(Runner, "run", run),
+            mock.patch.object(check_local, "go_packages", side_effect=[packages] * 2),
             contextlib.redirect_stdout(out),
         ):
             code = check_local.main(["--base", "main", *args], self.root)
@@ -156,6 +166,34 @@ class MainTest(RepositoryTestCase):
                 self.commit({path: "changed"})
                 code, ran, _ = self.run_main(*args)
                 self.assertEqual((0, want), (code, ran))
+
+    def test_packages_to_test(self) -> None:
+        cases = [
+            ("変えたパッケージ", "backend/web/a.go", PACKAGES, "1 package(s)"),
+            ("どのパッケージに関わるか分からないファイル", "backend/go.mod", PACKAGES, "all the packages"),
+            ("パッケージの一覧を読めない", "backend/go.mod", subprocess.CalledProcessError(1, "go"), "all the packages"),
+        ]
+        for name, path, packages, want in cases:
+            with self.subTest(name):
+                self.git("reset", "-q", "--hard", "main")
+                self.commit({path: "changed"})
+                code, ran, out = self.run_main(packages=packages)
+                self.assertEqual((0, [*self.BACKEND, "rules"]), (code, ran))
+                self.assertIn(f"backend: test runs {want}\n", out)
+
+    def test_checks_related_to_regenerated_files(self) -> None:
+        self.commit({"backend/web/schema/a.graphqls": "changed"})
+        _, ran, out = self.run_main(regenerated={
+            "backend: generate": {"backend/web/generated.go": "new", "frontend/schema.graphql": "new"},
+        })
+        self.assertEqual([*self.BACKEND, *self.FRONTEND, "rules"], ran)
+        self.assertIn("backend: test runs 1 package(s)\n", out)
+        self.assertTrue(out.endswith("- backend: generated files\n"), out)
+
+    def test_stale_route_tree(self) -> None:
+        self.commit({"frontend/src/a.tsx": "changed"})
+        _, _, out = self.run_main(regenerated={"frontend: build": {"frontend/src/routeTree.gen.ts": "new"}})
+        self.assertTrue(out.endswith("- frontend: generated files\n"), out)
 
     def test_failure_does_not_stop_the_rest(self) -> None:
         self.commit({"backend/domain/a.go": "changed"})

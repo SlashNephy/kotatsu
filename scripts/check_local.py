@@ -23,7 +23,7 @@ from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent.parent
 PROJECTS = ("rules", "backend", "frontend")
-ALL_PACKAGES = ("./...",)
+ALL_PACKAGES = ["./..."]
 
 
 @dataclass(frozen=True)
@@ -108,20 +108,31 @@ def select_packages(
         if file.startswith("frontend/"):
             # Go のテストは画面のファイルを読まない。画面のクエリは、生成した対応表 (backend/internal/web/graph/persisted) から読む
             continue
-        # 生成の元のファイル。生成物の確認が、生成した Go のファイルとの食い違いを見つける
-        if file.startswith("backend/db/queries/") or file.endswith(".graphqls"):
-            continue
         if file in embedded:
             changed.add(embedded[file])
+        elif file.startswith("backend/db/queries/") or file.endswith(".graphqls"):
+            # 生成の元のファイル。生成した Go のファイルも変わるので、そちらから選ぶ
+            continue
         elif file.endswith(".go") and directory in by_directory:
             # テストのファイルは、ほかのパッケージから import できない
             (tested if file.endswith("_test.go") else changed).add(by_directory[directory])
         else:
             unknown.append(file)
     if unknown and affects_go(unknown):
-        return list(ALL_PACKAGES)
+        return ALL_PACKAGES
     changed |= {p.import_path for p in packages if p.deps & changed}
     return sorted(tested | changed | {p.import_path for p in packages if p.test_imports & changed})
+
+
+def packages_to_test(root: Path, files: Collection[str] | None) -> list[str]:
+    if files is None:
+        return ALL_PACKAGES
+    try:
+        packages = go_packages(root)
+    except subprocess.CalledProcessError:
+        # go.mod の誤りなど。残りの検査を流せるよう止めずに、go test に同じ誤りを出させる
+        return ALL_PACKAGES
+    return select_packages(files, packages, lambda unknown: "go" in ci_jobs(root, unknown))
 
 
 def snapshot(root: Path) -> str:
@@ -188,32 +199,41 @@ def main(argv: Sequence[str], root: Path = ROOT) -> int:
         parser.error("--jobs must be 1 or more")
     projects = args.projects or PROJECTS
 
-    files = None
-    if not args.all:
-        try:
-            files = changed_files(root, args.base)
-        except subprocess.CalledProcessError as e:
-            parser.error(f"cannot compare with {args.base}: {e.stderr.strip() or 'no common ancestor'}")
-    jobs = ci_jobs(root, files)
-    go = "backend" in projects and "go" in jobs
-    go_generate = "backend" in projects and "generate" in jobs
-    web = "frontend" in projects and "web" in jobs
+    def related() -> tuple[list[str] | None, set[str]]:
+        files = None if args.all else changed_files(root, args.base)
+        jobs = ci_jobs(root, files)
+        return files, {
+            name for name, project in (("go", "backend"), ("generate", "backend"), ("web", "frontend"))
+            if name in jobs and project in projects
+        }
+
+    try:
+        files, jobs = related()
+    except subprocess.CalledProcessError as e:
+        parser.error(f"cannot compare with {args.base}: {(e.stderr or '').strip() or 'no common ancestor'}")
 
     runner = Runner(root)
     if "rules" in projects:
         runner.run(Step("rules", [sys.executable, "scripts/check.py", "--base", args.base], verbose=True))
-    # 生成は同じファイルを書き、後の検査が生成物を読むので、並行に流さない。Go の生成が作るスキーマを、画面の生成が読む
-    if go_generate:
-        runner.generate("backend: generated files", [Step("backend: generate", ["mise", "run", "//backend:generate"])])
-    if web:
-        runner.generate("frontend: generated files", [Step("frontend: relay", ["mise", "run", "//frontend:relay"])])
 
     with tempfile.TemporaryDirectory() as dist:
+        # 生成は同じファイルを書き、後の検査が生成物を読むので、並行に流さない。Go の生成が作るスキーマを、画面の生成が読む。
+        # 作り直した生成物に関わる検査も流せるよう、変えたファイルを読み直す
+        if "generate" in jobs:
+            runner.generate("backend: generated files", [Step("backend: generate", ["mise", "run", "//backend:generate"])])
+            files, jobs = related()
+        if "web" in jobs:
+            runner.generate("frontend: generated files", [
+                Step("frontend: relay", ["mise", "run", "//frontend:relay"]),
+                # ルーティングの定義 (routeTree.gen.ts) は、ビルドが作り直す。
+                # 既定の出力先は Go のバイナリに埋め込むフォルダなので、置き換えないよう、別のフォルダに出す
+                Step("frontend: build", in_project(root, "frontend", "pnpm", "exec", "vp", "build", "--outDir", f"{dist}/app")),
+            ])
+            files, jobs = related()
+
         steps = []
-        if go:
-            packages = ALL_PACKAGES if files is None else select_packages(
-                files, go_packages(root), lambda unknown: "go" in ci_jobs(root, unknown),
-            )
+        if "go" in jobs:
+            packages = packages_to_test(root, files)
             steps += [
                 Step("backend: lint", ["mise", "run", "//backend:lint"]),
                 Step("backend: format", in_project(root, "backend", "golangci-lint", "fmt", "--diff")),
@@ -222,13 +242,11 @@ def main(argv: Sequence[str], root: Path = ROOT) -> int:
             if packages:
                 print(f"backend: test runs {'all the packages' if packages == ALL_PACKAGES else f'{len(packages)} package(s)'}")
                 steps.append(Step("backend: test", ["mise", "run", "//backend:test:db", *packages]))
-        if web:
+        if "web" in jobs:
             steps += [
                 # 生成は済んでいるので、依存するタスクを流さない。同時に流すと、生成物を消して作り直す間に、ほかの検査が読む
                 Step("frontend: lint", ["mise", "run", "--skip-deps", "//frontend:lint"]),
                 Step("frontend: test", in_project(root, "frontend", "pnpm", "exec", "vp", "test", "run", "--testTimeout=20000")),
-                # 既定の出力先は Go のバイナリに埋め込むフォルダなので、Go の検査が読む間に消さないよう、別のフォルダに出す
-                Step("frontend: build", in_project(root, "frontend", "pnpm", "exec", "vp", "build", "--outDir", f"{dist}/app")),
                 Step("frontend: demo", in_project(
                     root, "frontend", "pnpm", "exec", "vp", "build", "--mode", "demo", "--outDir", f"{dist}/demo")),
             ]
