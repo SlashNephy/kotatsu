@@ -7,13 +7,13 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"slices"
 	"sync/atomic"
 	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
@@ -52,6 +52,8 @@ const (
 	finalizingSnooze = time.Minute
 	// partialSuffix は、書いている途中の MP4 に付ける拡張子。書き終えたら外す。
 	partialSuffix = ".part"
+	// foreignKeyViolation は、PostgreSQL の外部キーの違反のエラーコード。変換している間に録画が消されたときに返る。
+	foreignKeyViolation = "23503"
 )
 
 var (
@@ -282,12 +284,10 @@ func (w *Worker) work(ctx context.Context, encoder Encoder, job *river.Job[Args]
 		return fmt.Errorf("failed to open the recording: %w", err)
 	}
 	// 書いている途中のファイルは、ジョブごとに重ならない名前で、ここで作る (ほかのファイルを書き換えない)。
-	partialFile, err := os.CreateTemp(filepath.Dir(out.path), filepath.Base(out.path)+".*"+partialSuffix)
+	partial, err := createPartial(out.path)
 	if err != nil {
 		return fmt.Errorf("failed to create the transcoded file: %w", err)
 	}
-	partial := partialFile.Name()
-	_ = partialFile.Close()
 	defer func() { _ = os.Remove(partial) }()
 	est := estimate(ctx, opened, plan.outputRate())
 	if err := w.encode(ctx, encoder, opened, preset, plan.fields, partial, w.reporter(ctx, logger, job, est)); err != nil {
@@ -297,6 +297,13 @@ func (w *Worker) work(ctx context.Context, encoder Encoder, job *river.Job[Args]
 	if err != nil {
 		return err
 	}
+
+	return w.record(ctx, &recording, out, plan.recordedRate(), created)
+}
+
+// record は、out に置いた MP4 を、録画 recording のその他のファイルとして記録し、チャプターを書くジョブを投入する。
+// created は、out を新しく作ったかどうか。記録できなければ、残してはいけないファイルを消す。
+func (w *Worker) record(ctx context.Context, recording *sqlc.Recording, out *outputFile, frameRate *int32, created bool) error {
 	info, err := os.Stat(out.path)
 	if err != nil {
 		return fmt.Errorf("failed to stat the transcoded file: %w", err)
@@ -304,19 +311,24 @@ func (w *Worker) work(ctx context.Context, encoder Encoder, job *river.Job[Args]
 	var upserted int64
 	err = pgx.BeginFunc(ctx, w.db, func(tx pgx.Tx) error {
 		upserted, err = sqlc.New(tx).UpsertTranscodedRecordingFile(ctx, sqlc.UpsertTranscodedRecordingFileParams{
-			ID: id.New(), RecordingID: recordingID, PoolID: out.poolID, Path: out.rel, Size: info.Size(),
-			StartedAt: recording.RecordedFrom, EndedAt: recording.RecordedUntil, TranscodeFrameRate: plan.recordedRate(), Now: w.clock.Now(),
+			ID: id.New(), RecordingID: recording.ID, PoolID: out.poolID, Path: out.rel, Size: info.Size(),
+			StartedAt: recording.RecordedFrom, EndedAt: recording.RecordedUntil, TranscodeFrameRate: frameRate, Now: w.clock.Now(),
 		})
 		if err != nil || upserted == 0 {
 			return err
 		}
 
-		return w.enqueueChapters(ctx, tx, recordingID)
+		return w.enqueueChapters(ctx, tx, recording.ID)
 	})
 	if err != nil || upserted == 0 {
 		// 変換している間に録画が消されたり、ほかのファイルがそのパスを使い始めたりしたら、ここで置いたファイルだけを消す。
-		if created {
+		// 録画が消されていれば、前に変換した MP4 を置き換えたときも、録画と一緒に消えたファイルを作り直しているので消す。
+		deleted := isRecordingDeleted(err)
+		if created || deleted {
 			_ = os.Remove(out.path)
+		}
+		if deleted {
+			return river.JobCancel(errRecordingNotFound)
 		}
 		if err != nil {
 			return fmt.Errorf("failed to record the transcoded file: %w", err)
@@ -463,6 +475,32 @@ func checkOutput(ctx context.Context, q *sqlc.Queries, recordingID uuid.UUID, po
 	default:
 		return true, nil
 	}
+}
+
+// createPartial は、out に置く MP4 を書くための空の一時ファイルを、同じディレクトリに、ほかのジョブと重ならない名前で作り、そのパスを返す。
+// os.CreateTemp は持ち主だけが読める権限 (0600) で作り、置いた後もそのまま残るので、録画ファイルと同じ権限で作る。
+func createPartial(out string) (string, error) {
+	// UUID のうち、乱数の部分だけを使う。
+	path := out + "." + id.New().String()[24:] + partialSuffix
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return "", err
+	}
+
+	if err := file.Close(); err != nil {
+		_ = os.Remove(path)
+
+		return "", err
+	}
+
+	return path, nil
+}
+
+// isRecordingDeleted は、変換した MP4 を記録するときのエラー err が、録画が消されていたためのものかを返す。
+func isRecordingDeleted(err error) bool {
+	pgErr, ok := errors.AsType[*pgconn.PgError](err)
+
+	return ok && pgErr.Code == foreignKeyViolation
 }
 
 // place は、書き終えた partial を out に置き、out を新しく作ったかを返す。
