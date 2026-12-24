@@ -74,6 +74,8 @@ describe('stream-hls', () => {
   test.each([
     { name: '30 minutes', seconds: 1800, want: 899 },
     { name: 'exactly one segment', seconds: 2.002, want: 1 },
+    { name: 'exactly two segments', seconds: 4.004, want: 2 },
+    { name: 'exactly one loop', seconds: 64.064, want: 32 },
     { name: 'shorter than a segment', seconds: 1, want: 1 },
     { name: 'empty', seconds: 0, want: 1 },
   ])('lists the segments of a recording: $name', ({ seconds, want }) => {

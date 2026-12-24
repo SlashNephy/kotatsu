@@ -41,7 +41,8 @@ export function livePlaylist(index, now) {
 // recordingPlaylist は、長さ seconds の録画のプレイリストを返す。録画の終わりを越えるセグメントは載せない。
 // 1 つ分より短い録画でも、1 つは載せる。
 export function recordingPlaylist(index, seconds) {
-  const count = Math.max(1, Math.floor((seconds * clockHz) / segmentTicks(index)));
+  // 秒の小数の誤差で 1 つ少なく数えないよう、90 kHz の単位の整数にしてから割る。
+  const count = Math.max(1, Math.floor(Math.round(seconds * clockHz) / segmentTicks(index)));
 
   return playlist(index, 0, count, ['#EXT-X-PLAYLIST-TYPE:VOD'], ['#EXT-X-ENDLIST']);
 }

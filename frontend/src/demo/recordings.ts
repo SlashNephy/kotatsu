@@ -54,6 +54,9 @@ export type RecordingFilter = {
   genres?: number[] | null;
 };
 
+// recordingId は、番組の録画の ID を返す。
+const recordingId = (program: DemoProgram) => `Recording:${program.id.slice('Program:'.length)}`;
+
 const tagId = (name: string) => `Tag:${encodeURIComponent(name)}`;
 
 // matchesKeywordConditions は、録画の番組が、キーワードの条件 (#966) に一致するかを返す。条件がなければ一致とみなす。
@@ -101,7 +104,7 @@ export function createRecordings(options: {
 
   const ruleOf = (program: DemoProgram) => rules.find((rule) => rule.matches(program));
   const add = (program: DemoProgram, fields: Partial<Recording> = {}) => {
-    const id = `Recording:${program.id.slice('Program:'.length)}`;
+    const id = recordingId(program);
     const rule = ruleOf(program);
     recordings.set(id, {
       id,
@@ -152,8 +155,9 @@ export function createRecordings(options: {
     finished[3].watched = true;
   }
   // 4K の録画の再生も試せるよう、4K の局の、放送が終わったばかりの番組を録画済みにする。
+  // もう録画済みにした番組は、上で付けた状態を消さないよう、選ばない。
   const uhd = past
-    .filter((item) => item.service.videoFormat === 'UHD')
+    .filter((item) => item.service.videoFormat === 'UHD' && !recordings.has(recordingId(item)))
     .toSorted((a, b) => b.start - a.start)[0];
   if (uhd !== undefined) {
     add(uhd, { tags: ['4K'] });
