@@ -97,3 +97,61 @@ func TestRenameReplacesAnOpenFile(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "old", string(old))
 }
+
+// TestReadDuringRename は、Rename が置き換えている間に読んでも、置き換える前か後の内容を読めることを確認する。
+func TestReadDuringRename(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		read func(path string) ([]byte, error)
+	}{
+		{name: "Open", read: func(path string) ([]byte, error) {
+			file, err := sharedfile.Open(path)
+			if err != nil {
+				return nil, err
+			}
+			defer file.Close()
+
+			return io.ReadAll(file)
+		}},
+		{name: "ReadFile", read: sharedfile.ReadFile},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			from, to := filepath.Join(dir, "index.tmp"), filepath.Join(dir, "index")
+			require.NoError(t, os.WriteFile(to, []byte("content"), 0o600))
+			replaced := make(chan error, 1)
+			go func() {
+				for range 2000 {
+					if err := os.WriteFile(from, []byte("content"), 0o600); err != nil {
+						replaced <- err
+
+						return
+					}
+					if err := sharedfile.Rename(from, to); err != nil {
+						replaced <- err
+
+						return
+					}
+				}
+				replaced <- nil
+			}()
+			for {
+				select {
+				case err := <-replaced:
+					require.NoError(t, err)
+
+					return
+				default:
+				}
+				data, err := tt.read(to)
+				require.NoError(t, err)
+				require.Equal(t, "content", string(data))
+			}
+		})
+	}
+}
