@@ -218,7 +218,7 @@ func transcodedRenames(files []sqlc.RecordingFile, segments []*RenameFile) []*Re
 }
 
 // destination は、セグメントのファイル from を dir/name の start 番目の連番から付け直したときに移る先と、名前が変わるかを返す。
-// kago.Store.Rename と同じく、ふさがっている名前を飛ばして次の連番を試す。ほかの録画が名前をふさいでいて連番が付いた
+// kago.Store.BeginRename と同じく、ふさがっている名前を飛ばして次の連番を試す。ほかの録画が名前をふさいでいて連番が付いた
 // ファイルは、付け直しても名前が変わらないので、計画に出さない。taken の名前も、ふさがっているとみなす。
 // プールを確認できなければ、start 番目の連番に移るとみなす。
 func destination(checker *kago.Checker, taken map[string]bool, poolID, from, dir, name string, start int) (string, bool) {
@@ -234,7 +234,7 @@ func destination(checker *kago.Checker, taken map[string]bool, poolID, from, dir
 		if err != nil {
 			return path.Join(dir, kago.SequencedName(name, start)), true
 		}
-		// ほかの録画が書いている途中の名前は、kago.Store.Rename と同じく、ふさがっているとみなす (#2449)。
+		// ほかの録画が書いている途中の名前は、kago.Store.BeginRename と同じく、ふさがっているとみなす (#2449)。
 		if !exists {
 			exists, err = checker.Exists(poolID, to+kago.PartSuffix)
 			if err != nil {
@@ -252,12 +252,12 @@ func destination(checker *kago.Checker, taken map[string]bool, poolID, from, dir
 }
 
 // recordUnrestoredPath は、元に戻せなかったセグメントのファイル file の記録を、移した先のパスに合わせる。
-func (l *Library) recordUnrestoredPath(ctx context.Context, db Database, file *RenameFile) {
+func (l *Library) recordUnrestoredPath(ctx context.Context, db Database, file *movedFile) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), undoTimeout)
 	defer cancel()
-	if err := sqlc.New(db).SetRecordingFilePath(ctx, sqlc.SetRecordingFilePathParams{Path: file.To, ID: file.FileID}); err != nil {
+	if err := sqlc.New(db).SetRecordingFilePath(ctx, sqlc.SetRecordingFilePathParams{Path: file.move.To(), ID: file.fileID}); err != nil {
 		l.logger.ErrorContext(ctx, "failed to record the path of a recording file that could not be restored",
-			slog.String("path", file.To), slog.Any("error", err))
+			slog.String("path", file.move.To()), slog.Any("error", err))
 	}
 }
 
@@ -284,38 +284,40 @@ func checkNotJoining(ctx context.Context, tx pgx.Tx, recordingID uuid.UUID) erro
 	return nil
 }
 
-// move は、計画のファイル file を移し、移した先を返す。セグメントは連番を付けて移し、移した先を movedTo に残す。
+// move は、計画のファイル file の移動を始める。セグメントは連番を付けて移し、移した先を movedTo に残す。
 // 変換した MP4 は、最初のセグメントを実際に移した先 (movedTo) から作った名前に移す。最初のセグメントを移していないときと、
 // 移す先がふさがっているときは、移さずに false を返す。連番を付けると、最初のセグメントの名前から作った名前と合わなくなる (#1720)。
-func (l *Library) move(ctx context.Context, file *RenameFile, movedTo map[uuid.UUID]string) (string, bool, error) {
+func (l *Library) move(ctx context.Context, file *RenameFile, movedTo map[uuid.UUID]string) (*kago.Move, bool, error) {
 	if file.Preset == "" {
-		to, err := l.store.Rename(file.PoolID, file.From, file.Dir, file.Name, file.Sequence)
+		move, err := l.store.BeginRename(file.PoolID, file.From, file.Dir, file.Name, file.Sequence)
 		if err != nil {
-			return "", false, err
+			return nil, false, err
 		}
-		movedTo[file.FileID] = to
+		movedTo[file.FileID] = move.To()
 
-		return to, true, nil
+		return move, true, nil
 	}
 	segment, ok := movedTo[file.Segment]
 	if !ok {
-		return "", false, nil
+		return nil, false, nil
 	}
 	to := domain.TranscodedPath(segment, file.Preset)
 	if to == file.From {
-		return "", false, nil
+		return nil, false, nil
 	}
 	if taken, err := l.taken(file.PoolID, file.From, to); err != nil || taken {
 		l.logger.WarnContext(ctx, "kept the transcoded file; its new name is taken",
 			slog.String("from", file.From), slog.String("to", to), slog.Any("error", err))
 
-		return "", false, nil
-	}
-	if err := l.store.Restore(file.PoolID, file.From, to); err != nil {
-		return "", false, err
+		return nil, false, nil
 	}
 
-	return to, true, nil
+	move, err := l.store.BeginMove(file.PoolID, file.From, to)
+	if err != nil {
+		return nil, false, err
+	}
+
+	return move, true, nil
 }
 
 // taken は、プール poolID の to を、from とは別のファイルがふさいでいるかを返す。
@@ -339,6 +341,7 @@ func (l *Library) taken(poolID, from, to string) (bool, error) {
 // 生成ファイルは、セグメントのファイルの ID で置くので移さない。
 // 移す先に同じ名前があれば連番を付ける。録画中と、セグメントをつないでいる途中の録画は移さない。監査ログに残す。
 // 記録を書き換えられなければ、移したファイルを元に戻す。同じプールの中だけで移す。
+// 途中でプロセスが落ちても、記録のパスにファイルがあるように、元の名前は記録を書き換えてから消す (kago.Move)。
 // RenamedHook は、名前を付け直した記録を書いたトランザクションの中で、付け直したことを受け取る。
 // セグメントの名前で探されるもの (TvtPlay のチャプターのファイル、#1737) を、付け直した名前で作り直させるのに使う。
 type RenamedHook interface {
@@ -360,7 +363,7 @@ func notifyRenamed(ctx context.Context, tx pgx.Tx, recordingID uuid.UUID, moved 
 }
 
 func (l *Library) Rename(ctx context.Context, db Database, actor *audit.Actor, plan *RenamePlan, hooks ...RenamedHook) error {
-	moved := []*RenameFile{}
+	moved := []*movedFile{}
 	err := database.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		recording, err := lock(ctx, q, plan.RecordingID)
@@ -382,17 +385,15 @@ func (l *Library) Rename(ctx context.Context, db Database, actor *audit.Actor, p
 		// movedTo は、移したセグメントの、実際に移した先。変換した MP4 は、これに合わせて移す。
 		movedTo := map[uuid.UUID]string{}
 		for _, file := range plan.Files {
-			to, ok, err := l.move(ctx, file, movedTo)
+			move, ok, err := l.move(ctx, file, movedTo)
 			if err != nil {
 				return err
 			}
 			if !ok {
 				continue
 			}
-			moved = append(moved, &RenameFile{
-				FileID: file.FileID, PoolID: file.PoolID, From: file.From, To: to, Dir: file.Dir, Name: file.Name, Sequence: file.Sequence,
-				Preset: file.Preset, Segment: file.Segment,
-			})
+			to := move.To()
+			moved = append(moved, &movedFile{fileID: file.FileID, poolID: file.PoolID, from: file.From, move: move})
 			if err := q.SetRecordingFilePath(ctx, sqlc.SetRecordingFilePathParams{Path: to, ID: file.FileID}); err != nil {
 				return fmt.Errorf("failed to update the recording file path: %w", err)
 			}
@@ -406,7 +407,26 @@ func (l *Library) Rename(ctx context.Context, db Database, actor *audit.Actor, p
 		return l.record(ctx, tx, actor, "recording.renamed", &recording, map[string]any{"files": renamed})
 	})
 
-	return l.resolveRename(ctx, db, moved, err)
+	if err := l.resolveRename(ctx, db, moved, err); err != nil {
+		return err
+	}
+	// 記録を書き換えたので、残しておいた元の名前を消す。消せなくても、同じファイルの別の名前が残るだけなので、付け直しは成功とする。
+	for _, file := range moved {
+		if err := file.move.Finish(); err != nil {
+			l.logger.ErrorContext(ctx, "failed to remove the old name of a renamed recording file",
+				slog.String("from", file.from), slog.String("to", file.move.To()), slog.Any("error", err))
+		}
+	}
+
+	return nil
+}
+
+// movedFile は、移した録画ファイル。
+type movedFile struct {
+	fileID uuid.UUID
+	poolID string
+	from   string
+	move   *kago.Move
 }
 
 // resolveRename は、名前を付け直したトランザクションが返したエラー cause (database.BeginFunc のもの) を受け取り、
@@ -414,12 +434,12 @@ func (l *Library) Rename(ctx context.Context, db Database, actor *audit.Actor, p
 //
 // コミットを送った後に接続が切れたときは、記録が書き換わっていることがある。確認せずに戻すと、記録と食い違って、
 // ファイルが見つからなくなる (#2968)。確認もできなければ、戻さずに残す。
-func (l *Library) resolveRename(ctx context.Context, db Database, moved []*RenameFile, cause error) error {
+func (l *Library) resolveRename(ctx context.Context, db Database, moved []*movedFile, cause error) error {
 	if cause == nil || len(moved) == 0 {
 		return cause
 	}
 	err := database.ResolveCommit(ctx, database.ResolveCommitTimeout, cause, func(ctx context.Context) (bool, error) {
-		return segjoin.PathCommitted(ctx, db, moved[0].FileID, moved[0].To)
+		return segjoin.PathCommitted(ctx, db, moved[0].fileID, moved[0].move.To())
 	})
 	switch _, unknown := errors.AsType[*database.CommitUnknownError](err); {
 	case err == nil:
@@ -433,13 +453,19 @@ func (l *Library) resolveRename(ctx context.Context, db Database, moved []*Renam
 	}
 	// 記録を書き換えられなかったので、移したファイルを元に戻す。
 	// 元の名前は、今の整え方で使えない文字を含むことがあるので (#917)、整え直さずに戻す。
+	checker := l.store.NewChecker()
+	defer checker.Close()
 	for _, file := range slices.Backward(moved) {
-		undoErr := l.store.Restore(file.PoolID, file.To, file.From)
+		undoErr := file.move.Undo()
 		if undoErr == nil {
 			continue
 		}
 		l.logger.ErrorContext(ctx, "failed to undo a renamed recording file",
-			slog.String("from", file.To), slog.String("to", file.From), slog.Any("error", undoErr))
+			slog.String("from", file.move.To()), slog.String("to", file.from), slog.Any("error", undoErr))
+		// 元の名前にも同じファイルが残っていれば、記録のパスは合っている。
+		if same, err := checker.SameFile(file.poolID, file.from, file.move.To()); err == nil && same {
+			continue
+		}
 		// 戻せなければ、ファイルは移した先にあるので、記録をそこに合わせる。
 		// 合わせないと、記録が元のパスを指したまま、ファイルが見つからなくなる。
 		// 要求が取り消されて失敗したときも合わせるよう、取り消しを引き継がない ctx で書く。
