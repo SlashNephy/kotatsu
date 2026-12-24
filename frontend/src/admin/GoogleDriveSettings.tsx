@@ -1,4 +1,5 @@
 import {
+  Menu,
   Alert,
   Badge,
   Button,
@@ -14,7 +15,7 @@ import { HardDrive, Check, Copy, Unlink, Link2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { zonedFormat } from '../futon';
+import { MoreMenu, zonedFormat } from '../futon';
 import { GoogleDriveFolders, type SelectedFolder } from './GoogleDriveFolders';
 import { IssueLink, issueUrls } from './IssueLink';
 import { Section } from './Section';
@@ -139,18 +140,6 @@ export function GoogleDriveSettings({
                   })}
             </Text>
             <Group gap="xs">
-              {drive !== null && (
-                <Button
-                  leftSection={<Unlink size={14} aria-hidden />}
-                  variant="default"
-                  size="xs"
-                  color="red"
-                  disabled={busy}
-                  onClick={onDisconnect}
-                >
-                  {t('admin.googleDrive.disconnect')}
-                </Button>
-              )}
               <Button
                 leftSection={<Link2 size={14} aria-hidden />}
                 size="xs"
@@ -160,6 +149,17 @@ export function GoogleDriveSettings({
               >
                 {drive === null ? t('admin.googleDrive.connect') : t('admin.googleDrive.reconnect')}
               </Button>
+              {drive !== null && (
+                <MoreMenu name={t('admin.googleDrive.title')} disabled={busy}>
+                  <Menu.Item
+                    color="red"
+                    leftSection={<Unlink size={16} aria-hidden />}
+                    onClick={onDisconnect}
+                  >
+                    {t('admin.googleDrive.disconnect')}
+                  </Menu.Item>
+                </MoreMenu>
+              )}
             </Group>
           </Group>
         </Stack>

@@ -26,7 +26,7 @@ function SettingsPage() {
 
   // 各画面の左に出す設定の一覧は、この画面には出さない。メニューは中央に置く (__root.module.css)。
   return (
-    <Stack gap="sm">
+    <Stack>
       <Title order={2}>{t('settings.title')}</Title>
       <Links links={links} />
       {/* 管理者かどうかを確認できなければ、管理者向けのリンクは出さない。画面を使えるかは、サーバーが確認する。 */}
@@ -62,7 +62,7 @@ function AdminLinks() {
         {t('settings.adminSection')}
       </Title>
       {groups.map((group) => (
-        <Stack key={group.title} gap="sm">
+        <Stack key={group.title}>
           <Title order={4} size="h6" c="dimmed" mt="xs">
             {group.title}
           </Title>

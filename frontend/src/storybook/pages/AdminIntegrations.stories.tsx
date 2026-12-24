@@ -323,7 +323,7 @@ export const GoogleFoldersEmpty: Story = { args: { overrides: connected({ folder
 export const GoogleFolderRenameTaken: Story = {
   args: { overrides: connected() },
   play: async ({ canvas }) => {
-    await chooseInMenu(canvas, /の操作$/, '名前を変更');
+    await chooseInMenu(canvas, 'animeの操作', '名前を変更');
     const input = await canvas.findByRole('textbox', { name: 'ライブラリの名前' });
     await userEvent.clear(input);
     await userEvent.type(input, 'movies');

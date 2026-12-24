@@ -27,7 +27,7 @@ import {
   CalendarClock,
   Type,
 } from 'lucide-react';
-import { CardTitle } from '../futon';
+import { CardTitle, InfoPopover } from '../futon';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -244,6 +244,7 @@ export function ConditionsFields({
 
 type KeywordRowsProps = {
   label: string;
+  // description は、欄の説明。見出しの横の info のアイコンを押すと出す。
   description: string;
   // match と onMatchChange は、キーワードの照合のしかた。渡したときだけ、見出しの横に切り替えを出す。
   match?: KeywordMatch;
@@ -453,9 +454,12 @@ export function KeywordRows({
     <Stack gap={12} ref={container}>
       <div>
         <Group justify="space-between" gap="xs" wrap="wrap">
-          <Text size="sm" fw={500}>
-            {label}
-          </Text>
+          <Group gap={4} wrap="nowrap">
+            <Text size="sm" fw={500}>
+              {label}
+            </Text>
+            <InfoPopover name={label}>{description}</InfoPopover>
+          </Group>
           {match !== undefined && onMatchChange !== undefined && (
             <SegmentedControl
               size="xs"
@@ -470,9 +474,6 @@ export function KeywordRows({
             />
           )}
         </Group>
-        <Text size="xs" c="dimmed">
-          {description}
-        </Text>
       </div>
       {rows.map((row, index) => (
         // 狭い幅にも収まるよう、1 行目に語と消すボタン、2 行目に照合のしかたを並べる。
@@ -575,14 +576,12 @@ function TimeRangeRows({ rows, onChange }: TimeRangeRowsProps) {
 
   return (
     <Stack gap={6}>
-      <Stack gap={0}>
+      <Group gap={4} wrap="nowrap">
         <Text size="sm" fw={500}>
           {t('rules.timeRanges')}
         </Text>
-        <Text size="xs" c="dimmed">
-          {t('rules.timeRangesDescription')}
-        </Text>
-      </Stack>
+        <InfoPopover name={t('rules.timeRanges')}>{t('rules.timeRangesDescription')}</InfoPopover>
+      </Group>
       {rows.map((row, index) => (
         <Group key={index} gap="xs" wrap="wrap">
           <Chip.Group

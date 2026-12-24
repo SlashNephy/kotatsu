@@ -1,4 +1,5 @@
 import {
+  Menu,
   Alert,
   Anchor,
   Button,
@@ -10,7 +11,7 @@ import {
   Text,
   Title,
 } from '@mantine/core';
-import { SlidersHorizontal, Clapperboard } from 'lucide-react';
+import { SlidersHorizontal, Clapperboard, Unlink } from 'lucide-react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense, startTransition, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -31,6 +32,7 @@ import {
   zonedFormat,
   PageBreadcrumbs,
   CardTitle,
+  MoreMenu,
 } from '../../futon';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
 import { AutoSaveNumberInput } from '../../settings/AutoSaveFields';
@@ -270,15 +272,15 @@ function AnimeRecords() {
               <Group justify="space-between" wrap="wrap">
                 <CardTitle icon={Clapperboard}>{destinationNames[name]}</CardTitle>
                 {status.connection != null ? (
-                  <Button
-                    variant="default"
-                    size="xs"
-                    color="red"
-                    disabled={running}
-                    onClick={() => disconnect(name)}
-                  >
-                    {t('animeRecords.disconnect')}
-                  </Button>
+                  <MoreMenu name={destinationNames[name]} disabled={running}>
+                    <Menu.Item
+                      color="red"
+                      leftSection={<Unlink size={16} aria-hidden />}
+                      onClick={() => disconnect(name)}
+                    >
+                      {t('animeRecords.disconnect')}
+                    </Menu.Item>
+                  </MoreMenu>
                 ) : (
                   <Button
                     size="xs"

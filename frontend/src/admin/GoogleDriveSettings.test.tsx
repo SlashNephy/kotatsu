@@ -73,10 +73,11 @@ describe('GoogleDriveSettings (#1902)', () => {
     expect(handlers.onSaveApp).toHaveBeenCalledWith({ clientId: 'renamed' }, expect.any(Function));
   });
 
-  test('接続していれば、アカウントを出し、外せる', () => {
+  test('接続していれば、アカウントを出し、メニューから外せる', async () => {
     const handlers = renderSettings(connected);
     expect(screen.getByText(/admin@example\.com と接続しています/)).toBeDefined();
-    fireEvent.click(screen.getByRole('button', { name: '接続を解除' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Google Driveの操作' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '接続を解除' }));
     expect(handlers.onDisconnect).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole('button', { name: '再接続' }));
     expect(handlers.onConnect).toHaveBeenCalledOnce();

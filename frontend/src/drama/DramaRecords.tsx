@@ -1,5 +1,16 @@
-import { Alert, Anchor, Button, Card, Group, Stack, Switch, Text, Title } from '@mantine/core';
-import { Clapperboard } from 'lucide-react';
+import {
+  Alert,
+  Anchor,
+  Button,
+  Card,
+  Group,
+  Menu,
+  Stack,
+  Switch,
+  Text,
+  Title,
+} from '@mantine/core';
+import { Clapperboard, Unlink } from 'lucide-react';
 import { Link } from '@tanstack/react-router';
 import { startTransition, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,7 +19,7 @@ import { graphql, useRelayEnvironment } from 'react-relay';
 import { animeRecordCallbackError } from '../animeRecords/destinations';
 import { useRecordOnDevice } from '../animeRecords/recordOnDevice';
 import { useDataChanges } from '../changes/DataChanges';
-import { zonedFormat, CardTitle } from '../futon';
+import { zonedFormat, CardTitle, MoreMenu } from '../futon';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { mutate } from '../settings/mutate';
 import { AutoSaveNumberInput } from '../settings/AutoSaveFields';
@@ -188,15 +199,15 @@ export function DramaRecords({
                     </Button>
                   )}
                   {connection != null && (
-                    <Button
-                      variant="default"
-                      size="xs"
-                      color="red"
-                      disabled={running}
-                      onClick={disconnect}
-                    >
-                      {t('dramaRecords.disconnect')}
-                    </Button>
+                    <MoreMenu name={destinationName} disabled={running}>
+                      <Menu.Item
+                        color="red"
+                        leftSection={<Unlink size={16} aria-hidden />}
+                        onClick={disconnect}
+                      >
+                        {t('dramaRecords.disconnect')}
+                      </Menu.Item>
+                    </MoreMenu>
                   )}
                 </Group>
               </Group>

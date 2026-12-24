@@ -90,7 +90,7 @@ describe('通知のページの続き (#2544)', () => {
     expect(new Set(numbers).size).toBe(numbers.length);
   });
 
-  test('続きがなければ、件数だけを出し、さらに読み込むを出さない', async () => {
+  test('続きがなければ、件数も、さらに読み込むも出さない', async () => {
     const environment = createTestEnvironment((request) =>
       request.name === 'NotificationListQuery'
         ? {
@@ -106,7 +106,8 @@ describe('通知のページの続き (#2544)', () => {
     );
     await renderWithRouter(<NotificationList first={100} pageable />, environment);
 
-    expect(await screen.findByText('3件の通知を出しています')).toBeTruthy();
+    expect(await screen.findByText('通知3')).toBeTruthy();
+    expect(screen.queryByText(/件の通知を出しています/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'さらに読み込む' })).toBeNull();
   });
 
@@ -152,7 +153,7 @@ describe('通知のページの続き (#2544)', () => {
     expect(await screen.findByText('この一覧に出ていない未読の通知が20件あります')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'さらに読み込む' }));
-    await screen.findByText('120件の通知を出しています');
+    await screen.findByText('通知1');
 
     // 続きに出しても既読にしないので、まとめて既読にするボタンは残す。
     expect(screen.getByText('新しい100件より古い未読の通知が20件あります')).toBeTruthy();
@@ -163,5 +164,55 @@ describe('通知のページの続き (#2544)', () => {
 
     await waitFor(() => expect(screen.queryAllByText('新着')).toHaveLength(0));
     expect(screen.queryByRole('button', { name: 'すべて既読にする' })).toBeNull();
+  });
+});
+
+describe('通知の行のリンク', () => {
+  const external = 'https://anime.example.com/works/1';
+
+  test.each([
+    {
+      name: '示す画面があれば、その画面を開く',
+      url: '/recordings/1',
+      externalUrl: null,
+      want: '/recordings/1',
+    },
+    {
+      name: '外部のページだけなら、そのページを開く',
+      url: null,
+      externalUrl: external,
+      want: external,
+    },
+    {
+      name: '両方あれば、画面を開く',
+      url: '/recordings/1',
+      externalUrl: external,
+      want: '/recordings/1',
+    },
+    {
+      name: 'ほかのオリジンの画面と、https でないページは開かない',
+      url: '//other.example.com',
+      externalUrl: 'http://insecure.example.com',
+      want: null,
+    },
+    { name: '示す先がなければ、押せない', url: null, externalUrl: null, want: null },
+  ])('$name', async ({ url, externalUrl, want }) => {
+    const environment = createTestEnvironment((request) =>
+      request.name === 'NotificationListQuery'
+        ? {
+            data: {
+              unreadNotificationCount: 0,
+              notifications: {
+                edges: [{ node: { ...notification(1).node, url, externalUrl } }],
+                pageInfo: { hasNextPage: false, endCursor: null },
+              },
+            },
+          }
+        : undefined,
+    );
+    await renderWithRouter(<NotificationList first={10} />, environment);
+
+    const message = await screen.findByText('通知1');
+    expect(message.closest('a')?.getAttribute('href') ?? null).toBe(want);
   });
 });

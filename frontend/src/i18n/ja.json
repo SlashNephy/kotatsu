@@ -67,12 +67,9 @@
     "olderUnread": "新しい{{first}}件より古い未読の通知が{{count}}件あります",
     "markRest": "すべて既読にする",
     "empty": "まだ通知はありません",
-    "shownAll": "{{count}}件の通知を出しています",
     "shownMore": "新しい{{count}}件の通知を出しています。古い通知が続きます",
     "moreError": "続きを読み込めませんでした。「さらに読み込む」でやり直せます",
     "emptyHint": "録画の開始や終了、予約の競合などが発生すると、ここに表示されます。",
-    "open": "開く",
-    "watchLive": "ライブで見る",
     "watchReminder": "視聴予約の通知",
     "watchReminderMinutes": "放送の何分前に通知するか",
     "watchReminderHint": "0から60分まで。0にすると、放送の始まりに通知します",
@@ -2064,12 +2061,12 @@
     "empty": "バッファから再生できる番組はありません",
     "onAir": "放送中",
     "partial": "途中から",
-    "play": "再生",
     "list": "タイムシフトの番組",
     "promote": "録画に残す",
-    "promoting": "保存中",
     "reserved": "予約しました",
-    "promoteError": "録画に残せませんでした。時間をおいてやり直してください"
+    "promoteError": "録画に残せませんでした。時間をおいてやり直してください",
+    "promoteDescription": "タイムシフトに残っている分を、録画として保存します。",
+    "promoteOnAirDescription": "予約を作成し、放送の終わりまで録画します。"
   },
   "admin": {
     "forbidden": "この画面は管理者だけが使えます",
@@ -2174,7 +2171,6 @@
       "refreshFailed": "読み直せませんでした。表示しているのは、前に読んだ値です",
       "tunerServer": "チューナーサーバー",
       "tunerServerUnchecked": "まだ確認していません",
-      "healthy": "正常",
       "degraded": "縮退中",
       "degradedSince": "{{since}}から",
       "tunerServerKind": "種類: {{kind}}",
@@ -2188,12 +2184,7 @@
       "checkedAt": "最後に確認した日時 {{at}}",
       "tuners": "チューナー",
       "noTuners": "チューナーの情報がありません",
-      "tunerIndex": "番号",
-      "tunerName": "名前",
-      "tunerTypes": "放送波",
-      "tunerState": "状態",
-      "tunerAvailable": "使える",
-      "tunerUnavailable": "使えない",
+      "tunerUnavailable": "利用不可",
       "tunerRemote": "リモート",
       "tunerFault": "故障",
       "instances": "インスタンス",
@@ -2273,7 +2264,11 @@
       "poolMinFreeConfirmCancel": "キャンセル",
       "channelTypeEnabled": "使う",
       "channelTypeEnabledOf": "{{type}} を使う",
-      "channelTypesDescription": "使わない放送波の放送局は、番組表、ライブ、番組の検索、外部向けの API に出しません。EPG の同期と、ルールの照合、予約、録画は続けます。"
+      "channelTypesDescription": "使わない放送波の放送局は、番組表、ライブ、番組の検索、外部向けの API に出しません。EPG の同期と、ルールの照合、予約、録画は続けます。",
+      "typeSeparator": "・",
+      "tunerName": "名前",
+      "tunerTypes": "放送波",
+      "tunerPhysical": "物理"
     },
     "users": {
       "title": "ユーザー",
@@ -2898,10 +2893,9 @@
   },
   "captures": {
     "title": "キャプチャ",
-    "description": "撮ったキャプチャを、サーバーに新しい順に残します。撮ったユーザーだけが見られ、どの端末からも開けます。",
     "search": "番組名、放送局名、字幕で検索",
     "empty": "キャプチャはまだありません",
-    "emptyHint": "視聴画面のカメラのボタンか s キーで撮ると、ここに残ります。",
+    "emptyHint": "視聴画面のカメラのボタンか s キーで撮ると、ここに残り、撮ったユーザーだけがどの端末からも見られます。",
     "noMatch": "合うキャプチャはありません",
     "loadError": "キャプチャを読めませんでした",
     "unavailable": "このサーバーは、データディレクトリを設定していないので、キャプチャを残せません",
@@ -2980,7 +2974,6 @@
     "myAnimeList": "MyAnimeList",
     "syobocal": "しょぼいカレンダー",
     "title": "アニメ",
-    "description": "AnnictとAniListで「見てる」「見たい」にした作品を、次に見るエピソード、次の放送、まだ見ていない録画と並べます。",
     "openWishlist": "見たいリストの放送の候補",
     "statusFilter": "作品の状態",
     "status": {
@@ -3068,7 +3061,9 @@
       },
       "chooseButton": "配信サービス（{{count}}）"
     },
-    "work": "作品"
+    "work": "作品",
+    "emptyHint": "AnnictかAniListで「見てる」「見たい」にした作品を、次に見るエピソード、次の放送、まだ見ていない録画と並べます。",
+    "notConnectedHint": "連携すると、「見てる」「見たい」にした作品を、次に見るエピソード、次の放送、まだ見ていない録画と並べます。"
   },
   "animeRecords": {
     "wishlistHint": "連携すると、AnnictとAniListで「見たい」「見てる」にした作品の、これからの放送を、録画の候補として出します。",
@@ -3123,7 +3118,6 @@
     },
     "library": {
       "title": "ドラマ",
-      "description": "番組や録画の詳細で「見ている」「見たい」にした作品を、次に見るエピソード、次の放送、まだ見ていない録画と並べます。",
       "status": {
         "WATCHING": "見ている",
         "WANNA_WATCH": "見たい"
@@ -3131,7 +3125,7 @@
       "loadError": "作品を読み込めませんでした",
       "disabled": "管理者がTMDBとの連携を有効にしていません",
       "empty": "作品はありません",
-      "emptyHint": "番組の詳細か録画の詳細の「視聴管理に追加」から追加できます",
+      "emptyHint": "番組の詳細か録画の詳細の「視聴管理に追加」で追加した作品を、次に見るエピソード、次の放送、まだ見ていない録画と並べます。",
       "noWatched": "見たエピソードはまだありません",
       "lastWatched": "{{episode}}まで見た",
       "next": "次は {{episode}}{{title}}",
@@ -3335,10 +3329,9 @@
   },
   "library": {
     "title": "ライブラリ",
-    "description": "録画として登録していない TS ファイルを、フォルダをたどって選び、そのまま再生します",
     "all": "ライブラリ",
     "empty": "ライブラリがありません",
-    "emptyHint": "保存先のプールか、設定の storage.libraries に書いたフォルダが、ここに出ます",
+    "emptyHint": "保存先のプールか、設定の storage.libraries に書いたフォルダの TS ファイルを、録画として登録せずに再生できます。",
     "emptyDirectory": "再生できるファイルがありません",
     "emptyDirectoryHint": "拡張子が .ts、.m2ts、.mts のファイルと、フォルダだけを出します",
     "notFound": "ライブラリかフォルダが見つかりません",
@@ -3396,5 +3389,6 @@
     "threshold": "見たとみなす割合",
     "thresholdHelp": "番組の長さのうち、実際に再生した長さがこの割合に届いたら、見たエピソードにします。見たアニメを記録する割合とは別です"
   },
-  "moreActions": "{{name}}の操作"
+  "moreActions": "{{name}}の操作",
+  "showDescription": "{{name}}の説明"
 }

@@ -64,9 +64,6 @@ function LibraryPage() {
   return (
     <Stack gap="md">
       <Title order={2}>{t('library.title')}</Title>
-      <Text size="sm" c="dimmed">
-        {t('library.description')}
-      </Text>
       <ErrorBoundary
         resetKey={`${library ?? ''}:${path}:${q ?? ''}`}
         fallback={(error, retry) => {

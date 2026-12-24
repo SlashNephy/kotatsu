@@ -1,5 +1,14 @@
-import { Alert, Anchor, Badge, Group, Stack, Table, Text, Skeleton } from '@mantine/core';
-import { Antenna, CircleAlert, Container, Lock, ScanSearch, Server, Video } from 'lucide-react';
+import { Alert, Anchor, Badge, Group, Stack, Table, Text, Title, Skeleton } from '@mantine/core';
+import {
+  Antenna,
+  Ban,
+  CircleAlert,
+  Container,
+  Lock,
+  ScanSearch,
+  Server,
+  Video,
+} from 'lucide-react';
 import { createFileRoute } from '@tanstack/react-router';
 import { Suspense, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,7 +23,11 @@ import { LineupChanges } from '../../admin/LineupChanges';
 import { RefreshButton, useRefresh } from '../../admin/RefreshButton';
 import { Section } from '../../admin/Section';
 import { useDataChanges } from '../../changes/DataChanges';
-import type { systemQuery, TunerServerKind } from './__generated__/systemQuery.graphql';
+import type {
+  systemQuery,
+  systemQuery$data,
+  TunerServerKind,
+} from './__generated__/systemQuery.graphql';
 import { zonedFormat, DataTable } from '../../futon';
 
 export const Route = createFileRoute('/admin/system')({
@@ -63,6 +76,10 @@ const query = graphql`
         url
         publishedAt
       }
+    }
+    channelTypes(includeDisabled: true) {
+      type
+      displayName
     }
     systemStatus {
       instances {
@@ -159,20 +176,21 @@ function SystemStatus() {
           </Text>
         ) : (
           <Stack gap={4}>
-            <Group gap="xs">
-              <Badge color={status.tunerServer.degraded ? 'red' : 'teal'} variant="light">
-                {status.tunerServer.degraded
-                  ? t('admin.system.degraded')
-                  : t('admin.system.healthy')}
-              </Badge>
-              {status.tunerServer.degradedSince != null && (
-                <Text size="sm">
-                  {t('admin.system.degradedSince', {
-                    since: formatTime(status.tunerServer.degradedSince),
-                  })}
-                </Text>
-              )}
-            </Group>
+            {/* 正常なときは、何も出さない。 */}
+            {status.tunerServer.degraded && (
+              <Group gap="xs">
+                <Badge color="red" variant="light">
+                  {t('admin.system.degraded')}
+                </Badge>
+                {status.tunerServer.degradedSince != null && (
+                  <Text size="sm">
+                    {t('admin.system.degradedSince', {
+                      since: formatTime(status.tunerServer.degradedSince),
+                    })}
+                  </Text>
+                )}
+              </Group>
+            )}
             {/* 種類とバージョンは、接続できない間も、最後に分かったものを出す (#1538)。 */}
             {status.tunerServer.kind != null && (
               <Text size="sm">
@@ -246,39 +264,7 @@ function SystemStatus() {
             {t('admin.system.noTuners')}
           </Text>
         ) : (
-          <ScrollingTable
-            head={[
-              t('admin.system.tunerIndex'),
-              t('admin.system.tunerName'),
-              t('admin.system.tunerTypes'),
-              t('admin.system.tunerState'),
-            ]}
-            rows={status.tuners.map((tuner) => ({
-              key: String(tuner.index),
-              cells: [
-                tuner.index,
-                tuner.name,
-                tuner.types.join(', '),
-                <Group gap={4} key="state">
-                  <Badge size="sm" variant="light" color={tuner.available ? 'teal' : 'gray'}>
-                    {tuner.available
-                      ? t('admin.system.tunerAvailable')
-                      : t('admin.system.tunerUnavailable')}
-                  </Badge>
-                  {tuner.remote && (
-                    <Badge size="sm" variant="light">
-                      {t('admin.system.tunerRemote')}
-                    </Badge>
-                  )}
-                  {tuner.fault && (
-                    <Badge size="sm" variant="light" color="red">
-                      {t('admin.system.tunerFault')}
-                    </Badge>
-                  )}
-                </Group>,
-              ],
-            }))}
-          />
+          <TunerTables tuners={status.tuners} channelTypes={data.channelTypes} />
         )}
       </Section>
 
@@ -356,6 +342,116 @@ function SystemStatus() {
         />
       </Section>
     </Stack>
+  );
+}
+
+type Tuners = systemQuery$data['systemStatus']['tuners'];
+
+// TunerTables は、チューナーのテーブル。リモートのチューナー (ほかのチューナーサーバーのチューナー) は、テーブルを分けて見出しで示す。
+function TunerTables({
+  tuners,
+  channelTypes,
+}: {
+  tuners: Tuners;
+  channelTypes: systemQuery$data['channelTypes'];
+}) {
+  const { t } = useTranslation();
+  const physical = tuners.filter((tuner) => !tuner.remote);
+  const remote = tuners.filter((tuner) => tuner.remote);
+  // リモートのチューナーがなければ、分ける意味がないので見出しを出さない。
+  if (remote.length === 0) {
+    return <TunerTable tuners={physical} channelTypes={channelTypes} />;
+  }
+
+  return (
+    <Stack>
+      {[
+        { title: t('admin.system.tunerPhysical'), tuners: physical },
+        { title: t('admin.system.tunerRemote'), tuners: remote },
+      ]
+        .filter((group) => group.tuners.length > 0)
+        .map((group) => (
+          <Stack key={group.title} gap="xs">
+            <Title order={4} size="h6">
+              {group.title}
+            </Title>
+            <TunerTable tuners={group.tuners} channelTypes={channelTypes} />
+          </Stack>
+        ))}
+    </Stack>
+  );
+}
+
+// TunerTable は、利用できないチューナーだけ、行の右端に理由を出す。
+// 故障したチューナーは利用もできないので、「利用不可」は重ねて出さない。
+function TunerTable({
+  tuners,
+  channelTypes,
+}: {
+  tuners: Tuners;
+  channelTypes: systemQuery$data['channelTypes'];
+}) {
+  const { t } = useTranslation();
+  // 放送局のない種別は一覧にないので、チューナーサーバーの種別の名前のまま出す。
+  const names = new Map(channelTypes.map((type) => [type.type, type.displayName]));
+
+  return (
+    <DataTable fz="sm" verticalSpacing={4}>
+      <Table.Thead>
+        <Table.Tr>
+          <Table.Th>{t('admin.system.tunerTypes')}</Table.Th>
+          <Table.Th w="100%">{t('admin.system.tunerName')}</Table.Th>
+        </Table.Tr>
+      </Table.Thead>
+      <Table.Tbody>
+        {tuners.map((tuner) => {
+          const types = tuner.types
+            .map((type) => names.get(type) ?? type)
+            .join(t('admin.system.typeSeparator'));
+          const problem = tuner.fault || !tuner.available;
+
+          return (
+            <Table.Tr key={tuner.index}>
+              <Table.Td>
+                {/* 幅は中身に合わせる。放送波の名前は管理者が付けられるので、長い名前は折り返して省略する。 */}
+                <Text inherit lineClamp={3} title={types} w="max-content" maw="min(28rem, 36vw)">
+                  {types}
+                </Text>
+              </Table.Td>
+              <Table.Td>
+                <Group justify="space-between" gap="0 12px">
+                  <Text
+                    inherit
+                    c={problem ? 'dimmed' : undefined}
+                    style={{ overflowWrap: 'anywhere' }}
+                  >
+                    {tuner.name}
+                  </Text>
+                  {problem && (
+                    <Group
+                      gap={4}
+                      wrap="nowrap"
+                      ml="auto"
+                      fw={700}
+                      c={tuner.fault ? 'red' : undefined}
+                    >
+                      {tuner.fault ? (
+                        <CircleAlert size={16} aria-hidden />
+                      ) : (
+                        <Ban size={16} aria-hidden />
+                      )}
+                      {tuner.fault
+                        ? t('admin.system.tunerFault')
+                        : t('admin.system.tunerUnavailable')}
+                    </Group>
+                  )}
+                </Group>
+              </Table.Td>
+            </Table.Tr>
+          );
+        })}
+      </Table.Tbody>
+    </DataTable>
   );
 }
 

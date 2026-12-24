@@ -212,9 +212,12 @@ export function AnimeLibrary({
         icon={ListChecks}
         title={t('anime.notConnected')}
         hint={
-          <Anchor component={Link} to="/settings/account" size="sm">
-            {t('anime.connect')}
-          </Anchor>
+          <>
+            {t('anime.notConnectedHint')}{' '}
+            <Anchor component={Link} to="/settings/account" size="sm">
+              {t('anime.connect')}
+            </Anchor>
+          </>
         }
       />
     );
@@ -297,7 +300,11 @@ export function AnimeLibrary({
         })}
       </Stack>
       {works.length === 0 ? (
-        <EmptyState icon={ListChecks} title={t('anime.empty')} />
+        <EmptyState
+          icon={ListChecks}
+          title={t('anime.empty')}
+          hint={library.works.length === 0 ? t('anime.emptyHint') : undefined}
+        />
       ) : (
         <SimpleGrid
           cols={{ base: 1, sm: 2 }}

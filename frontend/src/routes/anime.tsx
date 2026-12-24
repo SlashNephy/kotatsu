@@ -7,7 +7,6 @@ import {
   SegmentedControl,
   Select,
   Stack,
-  Text,
   Title,
 } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
@@ -59,15 +58,12 @@ function AnimePage() {
   return (
     <Stack gap="sm">
       <Title order={2}>{t('anime.title')}</Title>
-      <Text size="sm" c="dimmed">
-        {t('anime.description')}{' '}
-        <Anchor
-          size="sm"
-          renderRoot={(props) => <Link {...props} to="/reservations" search={{ wishlist: true }} />}
-        >
-          {t('anime.openWishlist')}
-        </Anchor>
-      </Text>
+      <Anchor
+        size="sm"
+        renderRoot={(props) => <Link {...props} to="/reservations" search={{ wishlist: true }} />}
+      >
+        {t('anime.openWishlist')}
+      </Anchor>
       <Group gap="sm" align="flex-end">
         <SegmentedControl
           size="xs"

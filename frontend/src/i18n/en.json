@@ -69,12 +69,9 @@
     "olderUnread": "{{count}} unread notifications are older than the latest {{first}}",
     "markRest": "Mark all as read",
     "empty": "No notifications yet",
-    "shownAll": "Showing {{count}} notifications",
     "shownMore": "Showing the latest {{count}} notifications. Older ones follow",
     "moreError": "Couldn't load more. Use \"Load more\" to try again",
     "emptyHint": "Notifications appear here when a recording starts or ends, reservations conflict, and so on.",
-    "open": "Open",
-    "watchLive": "Watch live",
     "watchReminder": "Watch reminder notifications",
     "watchReminderMinutes": "Minutes before the broadcast to notify",
     "watchReminderHint": "From 0 to 60 minutes. Set 0 to be notified when the broadcast starts.",
@@ -2139,12 +2136,12 @@
     "empty": "No programs in the buffer to play",
     "onAir": "On air",
     "partial": "Joined midway",
-    "play": "Play",
     "list": "Time shift programs",
     "promote": "Save as recording",
-    "promoting": "Saving",
     "reserved": "Reserved",
-    "promoteError": "Could not save as a recording. Please try again later."
+    "promoteError": "Could not save as a recording. Please try again later.",
+    "promoteDescription": "Saves the part still in the timeshift buffer as a recording.",
+    "promoteOnAirDescription": "Creates a reservation and records until the end of the broadcast."
   },
   "admin": {
     "forbidden": "Only administrators can use this screen",
@@ -2265,7 +2262,6 @@
       "refreshFailed": "Couldn't reload. The values shown are from the last successful load",
       "tunerServer": "Tuner server",
       "tunerServerUnchecked": "Not checked yet",
-      "healthy": "Healthy",
       "degraded": "Degraded",
       "degradedSince": "since {{since}}",
       "tunerServerKind": "Kind: {{kind}}",
@@ -2279,11 +2275,6 @@
       "checkedAt": "Last checked {{at}}",
       "tuners": "Tuners",
       "noTuners": "No tuner information",
-      "tunerIndex": "No.",
-      "tunerName": "Name",
-      "tunerTypes": "Channel types",
-      "tunerState": "State",
-      "tunerAvailable": "Available",
       "tunerUnavailable": "Unavailable",
       "tunerRemote": "Remote",
       "tunerFault": "Fault",
@@ -2364,7 +2355,11 @@
       "poolMinFreeConfirmCancel": "Cancel",
       "channelTypeEnabled": "Use",
       "channelTypeEnabledOf": "Use {{type}}",
-      "channelTypesDescription": "Channels of unused channel types are hidden from the guide, live, program search, and external APIs. EPG sync, rule matching, reservations, and recordings continue."
+      "channelTypesDescription": "Channels of unused channel types are hidden from the guide, live, program search, and external APIs. EPG sync, rule matching, reservations, and recordings continue.",
+      "typeSeparator": ", ",
+      "tunerName": "Name",
+      "tunerTypes": "Channel types",
+      "tunerPhysical": "Physical"
     },
     "users": {
       "title": "Users",
@@ -2995,10 +2990,9 @@
   },
   "captures": {
     "title": "Captures",
-    "description": "Captures you take are saved on the server, newest first. Only you can see them, from any device.",
     "search": "Search by program, channel name, or caption",
     "empty": "No captures yet",
-    "emptyHint": "Take a capture with the camera button on the player or the s key, and it will appear here.",
+    "emptyHint": "Captures you take with the camera button on the player or the s key appear here, and only you can see them, from any device.",
     "noMatch": "No matching captures",
     "loadError": "Couldn't load the captures",
     "unavailable": "This server can't keep captures because no data directory is configured",
@@ -3077,7 +3071,6 @@
     "myAnimeList": "MyAnimeList",
     "syobocal": "Syobocal",
     "title": "Anime",
-    "description": "Works you marked as watching or want to watch on Annict and AniList, with the next episode, the next broadcast, and recordings you have not watched.",
     "openWishlist": "Broadcasts from your wishlist",
     "statusFilter": "Work status",
     "status": {
@@ -3165,7 +3158,9 @@
       },
       "chooseButton": "Streaming ({{count}})"
     },
-    "work": "Work"
+    "work": "Work",
+    "emptyHint": "Works you mark as watching or want to watch on Annict or AniList appear here with the next episode, the next broadcast, and recordings you have not watched.",
+    "notConnectedHint": "Once connected, works you mark as watching or want to watch appear here with the next episode, the next broadcast, and recordings you have not watched."
   },
   "animeRecords": {
     "wishlistHint": "Once connected, the upcoming broadcasts of the works you want to watch or are watching on Annict and AniList appear as recording candidates.",
@@ -3220,7 +3215,6 @@
     },
     "library": {
       "title": "Drama",
-      "description": "Series you marked as watching or want to watch from program and recording details, with the next episode, the next broadcast, and unwatched recordings.",
       "status": {
         "WATCHING": "Watching",
         "WANNA_WATCH": "Want to watch"
@@ -3228,7 +3222,7 @@
       "loadError": "Could not load the series",
       "disabled": "An administrator has not enabled TMDB linking",
       "empty": "No series",
-      "emptyHint": "Add series with \"Track\" on a program or recording detail",
+      "emptyHint": "Series you add with \"Track\" on a program or recording detail appear here with the next episode, the next broadcast, and recordings you have not watched.",
       "noWatched": "No episodes watched yet",
       "lastWatched": "Watched up to {{episode}}",
       "next": "Next: {{episode}}{{title}}",
@@ -3432,10 +3426,9 @@
   },
   "library": {
     "title": "Library",
-    "description": "Browse folders and play TS files that are not registered as recordings, as they are.",
     "all": "Libraries",
     "empty": "No libraries",
-    "emptyHint": "Storage pools and the folders listed in storage.libraries appear here.",
+    "emptyHint": "Play TS files in storage pools and the folders listed in storage.libraries without registering them as recordings.",
     "emptyDirectory": "No playable files",
     "emptyDirectoryHint": "Only folders and files with the .ts, .m2ts, or .mts extension are shown.",
     "notFound": "The library or folder was not found",
@@ -3494,5 +3487,6 @@
     "threshold": "Share to count as watched",
     "thresholdHelp": "An episode is marked as watched once the time you actually played reaches this share of the program length. This is separate from the share for anime"
   },
-  "moreActions": "Actions for {{name}}"
+  "moreActions": "Actions for {{name}}",
+  "showDescription": "About {{name}}"
 }

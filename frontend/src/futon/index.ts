@@ -14,6 +14,7 @@ export { LoadMore } from './LoadMore';
 export { clearActionNotice, notifyActionDone, notifyActionFailed, showNotice } from './notice';
 export { DateText } from './DateText';
 export { MoreMenu } from './MoreMenu';
+export { InfoPopover } from './InfoPopover';
 export { PageLoader } from './PageLoader';
 export { PageBreadcrumbs, type Crumb } from './PageBreadcrumbs';
 export { CredentialTextInput } from './CredentialTextInput';

@@ -1,4 +1,4 @@
-import { Group, SegmentedControl, Select, Stack, Text, Title } from '@mantine/core';
+import { Group, SegmentedControl, Select, Stack, Title } from '@mantine/core';
 import { createFileRoute } from '@tanstack/react-router';
 import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -41,9 +41,6 @@ function DramaPage() {
   return (
     <Stack gap="sm">
       <Title order={2}>{t('drama.library.title')}</Title>
-      <Text size="sm" c="dimmed">
-        {t('drama.library.description')}
-      </Text>
       <Group gap="sm" align="flex-end">
         <SegmentedControl
           size="xs"
