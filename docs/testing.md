@@ -258,7 +258,7 @@ CHECK = Check("No leftover files are added", run, needs=frozenset({Input.DIFF}),
 - 同じフォルダの`test_<ファイル名>.py`に、検査のテストを添えます。使い捨てのgitリポジトリは`checklib.testing`の`RepositoryTestCase`が作ります。テストは`mise run check:test`で流します。
 - Pythonの標準ライブラリだけを使います。
 
-次の検査は`AGENTS.md`とPRのテンプレートの決まりを確認します。
+次の検査は`AGENTS.md`、デザインシステム、PRのテンプレートの決まりを確認します。
 
 | 検査 | 確認する決まり | 見つけたとき |
 |---|---|---|
@@ -266,6 +266,8 @@ CHECK = Check("No leftover files are added", run, needs=frozenset({Input.DIFF}),
 | `manual-memo` | `useMemo`と`useCallback`を新しく書かない。今ある呼び出しの書き換えと、同じ行のままの移動は数えない | 失敗 |
 | `shipped-entrypoints` | `backend/cmd/`には、配布するもの（`.goreleaser.yaml`の`main`）だけを置く | 失敗 |
 | `pr-template` | PRの本文に、テンプレートの見出し、内容、チェックリストの項目がある。チェックの付いていない項目は失敗にしない | 失敗 |
+| `design-colors` | 画面の色に green と blue を使わない（[デザインシステム](design-system/README.md)）。変数を経由して渡した色は見つけられない | 失敗 |
+| `design-labels` | ボタンや状態の名前を「消す」「やめる」のような和語や説明調で書かない（[デザインシステム](design-system/README.md)）。短い文言だけを見て、スイッチの文言とは区別できない | 警告だけ |
 | `privacy-document` | 外部との通信を増やす変更では、`docs/privacy.md`も修正する | 警告だけ |
 
 - `pr-template`は、ボットのPRでは飛ばします。本文を修正しただけではCIは動かないので、修正した後に`checks`のジョブを流し直します。
