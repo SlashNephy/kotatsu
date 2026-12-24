@@ -3652,6 +3652,7 @@ importで判定できる規則は、`backend/.golangci.yaml`のdepguardで強制
 ### 11.7 対応するOS
 
 バックエンドは、Linux、macOS、Windowsのそれぞれで、amd64とarm64に対応します。エンコーダーを除き、どのOSでも同じ機能が動くようにします。
+macOSは最新のバージョンだけに対応します。古いバージョンでも起動は止めませんが、動作は確認しません。
 
 - プールの空き容量と容量は、LinuxとmacOSでは`statfs`で、Windowsでは`GetDiskFreeSpaceEx`で計測します。どちらも、Kotatsuを動かすユーザーが使える空き容量です（#1058）。
 - ファイルの名前を変えた日時は、LinuxとmacOSではctimeで、WindowsではNTFSのChangeTimeで確認します。DBにないファイルを探すときに、名前を変えたばかりのファイルを除くために使います（[5.6](#56-保存先プール)）。

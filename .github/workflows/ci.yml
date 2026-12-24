@@ -524,6 +524,7 @@ jobs:
 
   # 配布するアーカイブを Windows と macOS のランナーで開いて確認する (smoke.yml)。
   # macOS のランナーは混むと長く待たされ、空きがないと取り消されるので、まとめの ci の needs に入れず、PR を止めない。
+  # macOS は最新のバージョンだけに対応する (設計書 11.7)。macOS 27 のランナーは、xcode-27 の名前だけで選べる (2026 年 12 月)。
   # 失敗したら、その OS で壊れたということなので、見て直す。取り消されて確認できなかった変更は、macos.yml が毎日 main で確認する。
   smoke-os:
     needs: [changes, archives]
@@ -535,7 +536,7 @@ jobs:
       include: |
         [
           {"os": "windows-latest", "archive": "windows_amd64.zip", "sleep": "windows"},
-          {"os": "macos-latest", "archive": "darwin_arm64.tar.gz", "sleep": "macos"}
+          {"os": "xcode-27", "archive": "darwin_arm64.tar.gz", "sleep": "macos"}
         ]
 
   # Docker のイメージを作り、起動と脆弱性 (Trivy) を確認する。main への push では ghcr.io に edge として公開する (image.yml)。

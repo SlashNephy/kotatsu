@@ -33,7 +33,7 @@ jobs:
       - uses: jdx/mise-action@v5.6.2
       - uses: $/.github/actions/archives
 
-  # macOS の最新の 2 つのバージョンで確認する。macos-latest は macOS 26 で、macOS 27 のランナーは xcode-27 の名前だけで選べる (2026 年 12 月)。
+  # ランナーは CI (ci.yml の smoke-os) と同じ、最新の macOS にする。
   smoke:
     needs: archives
     permissions:
@@ -43,6 +43,5 @@ jobs:
       go-tests: true
       include: |
         [
-          {"os": "macos-latest", "archive": "darwin_arm64.tar.gz", "sleep": "macos"},
           {"os": "xcode-27", "archive": "darwin_arm64.tar.gz", "sleep": "macos"}
         ]
