@@ -1,20 +1,22 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
-import { type ReactNode, useSyncExternalStore } from 'react';
+import { type ReactNode, type RefObject, useEffect, useSyncExternalStore } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import type { DemoRoot } from '../demo';
 import { GraphQLRequestError } from '../relay/requestError';
 import { Route } from '../routes/play/live/$serviceId';
 import { createDemoEnvironment, createTestEnvironment, renderRoute } from '../test/route';
+import { mediaOf, type PlayerMedia } from './playerMedia';
 import { slideSeekHoldMs, slideSeekThreshold } from './slideSeek';
 
 // device は、テストごとに変える状態。decode は、この端末でデコードする経路を使えるか。dataBroadcast は、データ放送を出しているか。
-// hevcUhd は、BS4K の映像をそのまま再生できるか。pip は、プレイヤーを出している別のウィンドウの中の要素。出していなければ null。
+// paused は、この端末でデコードするプレイヤーを一時停止しているか。hevcUhd は、BS4K の映像をそのまま再生できるか。pip は、プレイヤーを出している別のウィンドウの中の要素。出していなければ null。
 const device = vi.hoisted(() => ({
   decode: false,
   hevcUhd: false,
   hls: false,
   dataBroadcast: false,
+  paused: false,
   pip: null as HTMLElement | null,
 }));
 
@@ -46,24 +48,38 @@ vi.mock('./TsPlayer', () => ({
     </button>
   ),
 }));
-// この端末でデコードするプレイヤーは、映像に重ねるものも描く。
+// この端末でデコードするプレイヤーは、映像に重ねるものも描く。映像として、device.paused のとおりに止まっているか再生している video を渡す。
 vi.mock('./DecodePlayer', () => ({
   DecodePlayer: ({
     url,
+    mediaRef,
     onError,
     overlay,
   }: {
     url: string | null;
+    mediaRef: RefObject<PlayerMedia | null>;
     onError: () => void;
     overlay: ReactNode;
-  }) => (
-    <>
-      <button type="button" data-url={url ?? ''} onClick={onError}>
-        {url === null ? '読んでいない' : '読んでいる'}
-      </button>
-      {overlay}
-    </>
-  ),
+  }) => {
+    useEffect(() => {
+      const video = document.createElement('video');
+      Object.defineProperty(video, 'paused', { value: device.paused });
+      mediaRef.current = mediaOf(video);
+
+      return () => {
+        mediaRef.current = null;
+      };
+    }, [mediaRef]);
+
+    return (
+      <>
+        <button type="button" data-url={url ?? ''} onClick={onError}>
+          {url === null ? '読んでいない' : '読んでいる'}
+        </button>
+        {overlay}
+      </>
+    );
+  },
 }));
 
 // drains は、tenban が止まる前に通知した回数。notify で 1 回通知する。
@@ -223,6 +239,7 @@ afterEach(() => {
   device.hevcUhd = false;
   device.hls = false;
   device.dataBroadcast = false;
+  device.paused = false;
   device.pip?.remove();
   device.pip = null;
 });
@@ -274,10 +291,12 @@ describe('LivePlayer のつなぎ直し', () => {
 
 describe('LivePlayer の詰め替え', () => {
   test.each([
-    { name: 'ブラウザの中で変換する経路', service: 'Service:1024' },
-    { name: 'ブラウザの中で詰め替える経路', service: 'Service:4101' },
-  ])('$name では、tenban が止まる通知で、すぐに読み直す (#1085)', async ({ service }) => {
+    { name: 'ブラウザの中で変換する経路', service: 'Service:1024', decode: false },
+    { name: 'ブラウザの中で詰め替える経路', service: 'Service:4101', decode: false },
+    { name: 'この端末でデコードする経路', service: 'Service:1024', decode: true },
+  ])('$name では、tenban が止まる通知で、すぐに読み直す (#1085)', async ({ service, decode }) => {
     device.hevcUhd = true;
+    device.decode = decode;
     await openLive(service);
     const before = player().dataset['url'];
 
@@ -285,6 +304,17 @@ describe('LivePlayer の詰め替え', () => {
 
     expect(player().dataset['url']).not.toBe(before);
     expect(screen.queryByText(streamEnded)).toBeNull();
+  });
+
+  test('この端末でデコードする経路のライブを一時停止していれば、tenban が止まる通知では読み直さない (#3071)', async () => {
+    device.decode = true;
+    device.paused = true;
+    await openLive();
+    const before = player().dataset['url'];
+
+    act(() => drains.notify());
+
+    expect(player().dataset['url']).toBe(before);
   });
 
   test('鳴らせない音声なら、kyusu の映像を変換しない画質に移す', async () => {
@@ -341,6 +371,27 @@ describe('LivePlayer のバッファの再生', () => {
     expect(player().dataset['url']).toContain('session=');
   });
 
+  test.each([
+    { name: 'ブラウザの中で変換する経路', decode: false, paused: false },
+    { name: 'この端末でデコードする経路', decode: true, paused: false },
+    { name: 'この端末でデコードする経路で一時停止しているとき', decode: true, paused: true },
+  ])(
+    '$name に tenban が止まる通知が届いたら、今の位置から読み直す (#3071)',
+    async ({ decode, paused }) => {
+      device.decode = decode;
+      device.paused = paused;
+      await openBuffered();
+      fireEvent.keyDown(window, { key: 'ArrowLeft' });
+      const before = loadedBuffer();
+      expect(before?.loads).toBe(1);
+
+      act(() => drains.notify());
+
+      expect(loadedBuffer()?.loads).toBe(2);
+      expect(loadedBuffer()?.start).toBeCloseTo(before!.start, 0);
+    },
+  );
+
   test.each(routes)('$name で r を押すと、今の位置から読み直す', async ({ decode }) => {
     device.decode = decode;
     await openBuffered();
@@ -353,6 +404,28 @@ describe('LivePlayer のバッファの再生', () => {
 
     expect(loadedBuffer()?.loads).toBe(2);
     expect(loadedBuffer()?.start).toBeCloseTo(before!.start, 0);
+  });
+});
+
+describe('LivePlayer のつなぎ直しを待っている間の、tenban が止まる通知', () => {
+  test('ライブなら、つなぎ直しを早めない', async () => {
+    await openLive();
+    await disconnect();
+
+    act(() => drains.notify());
+
+    expect(screen.getByRole('button', { name: '読んでいない' })).toBeTruthy();
+  });
+
+  test('バッファを再生していれば、今の位置から読み直す', async () => {
+    await openBuffered();
+    await disconnect();
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(loadedBuffer()?.loads).toBe(1);
+
+    act(() => drains.notify());
+
+    expect(loadedBuffer()?.loads).toBe(2);
   });
 });
 
