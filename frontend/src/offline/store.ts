@@ -699,6 +699,7 @@ const flushBytes = 64 * 1024 * 1024;
 // writeDirect は、このタブで録画を受け取って書く。保存し終えるか、止めるか、失敗するまで待ち、結果を返す。
 // resume なら、前に書いたところから続きを読む (#2837)。続きは Range で読み、録画の長さが変わっていたら (録画ファイルを
 // つなぎ直したなど)、最初から読み直す。回線が切れて失敗したときは、書いた分と保存の途中の記録を残し、次に開いたときに続きから保存する。
+// サーバーの録画が消えていれば、続きは読めないので、残さずに消す。
 async function writeDirect(
   source: SaveSource,
   controller: AbortController,
@@ -743,6 +744,10 @@ async function writeDirect(
         offset = 0;
         response = await request(0);
       }
+      if (response.status === 404) {
+        // サーバーの録画を消したので、後で開いても続きは読めない。書いた分も消す。
+        keep = false;
+      }
       if (!response.ok || response.body === null) {
         throw new Error(`unexpected status ${response.status}`);
       }
@@ -759,6 +764,11 @@ async function writeDirect(
         throw new DOMException('not enough storage', 'QuotaExceededError');
       }
       requestPersistence();
+      if (offset === 0) {
+        // 前に書いた映像を消してから、途中の記録に新しい長さを書く。残したままタブを閉じると、次に開いたときに、
+        // 長さが合うので、前の映像の後に新しい録画の続きを足してしまう。
+        await (await video.createWritable()).close();
+      }
       await writeText(
         directory,
         pendingName,

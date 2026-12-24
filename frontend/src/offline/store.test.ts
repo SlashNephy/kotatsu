@@ -513,6 +513,48 @@ describe('続きからの保存 (#2837)', () => {
     ).resolves.toBe('ABCDEFGHIJKL');
   });
 
+  // 途中の記録には新しい長さを書くので、前の映像が残っていると、次に開いたときに新しい録画の続きとして足してしまう。
+  test('録画の長さが変わって読み直す途中でタブを閉じても、前の映像を残さない', async () => {
+    const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+    directory.put('pending.json', pendingOf(10));
+    directory.put('video.m2ts', 'abcde');
+    const textOf = async (name: string) =>
+      (await (await directory.getFileHandle(name)).getFile()).text();
+    const left: string[] = [];
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+      if (input !== streamUrl) {
+        return fetchFont(init);
+      }
+      if (new Headers(init?.headers).has('Range')) {
+        return Promise.resolve(
+          new Response('FGHIJKL', { status: 206, headers: { 'Content-Range': 'bytes 5-11/12' } }),
+        );
+      }
+      const body = new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            // ここでタブを閉じたときに、端末に残っているもの。
+            left.push(
+              await textOf('video.m2ts'),
+              String(JSON.parse(await textOf('pending.json')).total),
+            );
+            controller.enqueue(new TextEncoder().encode('ABCDEFGHIJKL'));
+            controller.close();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+
+      return Promise.resolve(new Response(body, { headers: { 'Content-Length': '12' } }));
+    });
+
+    const [save] = await store.resumeUnfinishedSaves();
+    expect(await save!.saving).toEqual({ kind: 'saved', size: 12 });
+
+    expect(left).toEqual(['', '12']);
+    await expect(textOf('video.m2ts')).resolves.toBe('ABCDEFGHIJKL');
+  });
+
   test('受け取る途中で回線が切れたら、書いた分と途中の記録を残し、一覧を読み直しても消さない', async () => {
     vi.stubGlobal('fetch', (input: string) => {
       if (input === streamUrl) {
@@ -618,6 +660,23 @@ describe('続きからの保存の失敗と競合 (#2837)', () => {
     await expect(
       (await (await directory.getFileHandle('video.m2ts')).getFile()).text(),
     ).resolves.toBe('abcde');
+  });
+
+  test.each([
+    { status: 404, result: { kind: 'error', reason: 'failed' }, remains: false },
+    // ログインが切れたときや、サーバーが止まっているときは、後で続きを読める。
+    { status: 401, result: { kind: 'error', reason: 'interrupted' }, remains: true },
+    { status: 503, result: { kind: 'error', reason: 'interrupted' }, remains: true },
+  ])('続きを読むと $status が返れば、書いた分を残すか: $remains', async (tt) => {
+    const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+    directory.put('pending.json', pendingOf(10));
+    directory.put('video.m2ts', 'abcde');
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('', { status: tt.status })));
+
+    const [save] = await store.resumeUnfinishedSaves();
+    expect(await save!.saving).toEqual(tt.result);
+
+    expect(recordings.children.has('rec-1')).toBe(tt.remains);
   });
 
   test('ほかのタブが続きを保存している途中なら、終わるのを待ち、保存し終えていれば何もしない', async () => {
