@@ -328,32 +328,28 @@ func SequencedName(name string, n int) string {
 	return fitName(strings.TrimSuffix(name, ext), ext, " ("+strconv.Itoa(n)+")")
 }
 
-// Rename は、プールの中で、録画ファイル from (プール内の相対パス) を dir/name に移す。生成ファイルは、録画ファイルの ID で置くので移さない。
+// BeginRename は、プールの中で、録画ファイル from (プール内の相対パス) を dir/name に移す。生成ファイルは、録画ファイルの ID で置くので移さない。
 // name には連番を付ける前の名前を渡し、start 番目の連番 (1 なら連番なし) から試す。移す先に同じ名前のものがあれば、
-// 次の連番を試す。from のあったディレクトリが空になれば消す。
-// プールの中に限って移すので、シンボリックリンクでプールの外には移さない。移した先の相対パス (/ 区切り) を返す。
-func (s *Store) Rename(poolID, from, dir, name string, start int) (string, error) {
+// 次の連番を試す。元の名前は、返した Move の Finish まで残す。
+// プールの中に限って移すので、シンボリックリンクでプールの外には移さない。
+func (s *Store) BeginRename(poolID, from, dir, name string, start int) (*Move, error) {
 	if name != SanitizeName(name) || len(name) > maxFileNameBytes || !filepath.IsLocal(from) || (dir != "" && !filepath.IsLocal(dir)) {
-		return "", fmt.Errorf("%w: %q -> %q/%q", ErrInvalidPath, from, dir, name)
+		return nil, fmt.Errorf("%w: %q -> %q/%q", ErrInvalidPath, from, dir, name)
 	}
-	mount, ok := s.mounts[poolID]
-	if !ok {
-		return "", fmt.Errorf("%w: %s", ErrPoolNotMounted, poolID)
-	}
-	root, err := os.OpenRoot(mount)
+	root, err := s.openPool(poolID, from)
 	if err != nil {
-		return "", fmt.Errorf("failed to open pool %s: %w", poolID, err)
+		return nil, err
 	}
 	defer root.Close()
 	if dir != "" {
 		if err := root.MkdirAll(dir, 0o755); err != nil {
-			return "", fmt.Errorf("failed to create a directory in pool %s: %w", poolID, err)
+			return nil, fmt.Errorf("failed to create a directory in pool %s: %w", poolID, err)
 		}
 	}
 	for n := max(start, 1); n <= maxSequence; n++ {
 		rel := path.Join(dir, SequencedName(name, n))
 		if rel == filepath.ToSlash(filepath.Clean(from)) {
-			return rel, nil
+			return &Move{store: s, poolID: poolID, from: from, to: rel, linked: false}, nil
 		}
 		// 大文字と小文字や正規化だけを変えるときは、移す先が自分自身として見つかる。ふさがっているとはみなさない。
 		if exists(root, rel) && !sameFile(root, from, rel) {
@@ -363,37 +359,42 @@ func (s *Store) Rename(poolID, from, dir, name string, start int) (string, error
 		if exists(root, rel+PartSuffix) {
 			continue
 		}
-		if err := root.Rename(from, rel); err != nil {
-			return "", fmt.Errorf("failed to rename a file in pool %s: %w", poolID, err)
-		}
-		for parent := filepath.Dir(from); parent != "." && root.Remove(parent) == nil; parent = filepath.Dir(parent) {
+		linked, err := linkOrRename(root, from, rel)
+		if errors.Is(err, os.ErrExist) {
 			continue
 		}
+		if err != nil {
+			return nil, fmt.Errorf("failed to rename a file in pool %s: %w", poolID, err)
+		}
+		if !linked {
+			removeEmptyParents(root, from)
+		}
 
-		return rel, nil
+		return &Move{store: s, poolID: poolID, from: from, to: rel, linked: linked}, nil
 	}
 
-	return "", fmt.Errorf("too many files named %q in pool %s", name, poolID)
+	return nil, fmt.Errorf("too many files named %q in pool %s", name, poolID)
 }
 
-// Restore は、Rename で移した録画ファイル from (プール内の相対パス) を、元のパス to に戻す。
+// Restore は、付け直しで移した録画ファイル from (プール内の相対パス) を、元のパス to に戻す。
 // to は、移す前に実際にあったパスなので、今の整え方で使えない文字 (設計書 4.7) を含んでいても、整え直さずに戻す。
 // to のディレクトリが空になって消えていれば作り直す。to に別のものがあれば、上書きせずに失敗する。
 // from のあったディレクトリが空になれば消す。プールの中に限って移す。
 func (s *Store) Restore(poolID, from, to string) error {
+	return s.restore(poolID, from, to, (*os.Root).Rename)
+}
+
+// restore は、Restore の確認をして、move で移す。
+func (s *Store) restore(poolID, from, to string, move func(root *os.Root, from, to string) error) error {
 	if !filepath.IsLocal(from) || !filepath.IsLocal(to) {
 		return fmt.Errorf("%w: %q -> %q", ErrInvalidPath, from, to)
 	}
 	if filepath.Clean(from) == filepath.Clean(to) {
 		return nil
 	}
-	mount, ok := s.mounts[poolID]
-	if !ok {
-		return fmt.Errorf("%w: %s", ErrPoolNotMounted, poolID)
-	}
-	root, err := os.OpenRoot(mount)
+	root, err := s.openPool(poolID, from)
 	if err != nil {
-		return fmt.Errorf("failed to open pool %s: %w", poolID, err)
+		return err
 	}
 	defer root.Close()
 	if dir := filepath.Dir(to); dir != "." {
@@ -403,14 +404,12 @@ func (s *Store) Restore(poolID, from, to string) error {
 	}
 	// 大文字と小文字や正規化だけを変えた付け直しを戻すときは、元のパスが自分自身として見つかる。ふさがっているとはみなさない。
 	if exists(root, to) && !sameFile(root, from, to) {
-		return fmt.Errorf("failed to restore a file in pool %s: %q already exists", poolID, to)
+		return fmt.Errorf("failed to move a file in pool %s: %q already exists", poolID, to)
 	}
-	if err := root.Rename(from, to); err != nil {
-		return fmt.Errorf("failed to restore a file in pool %s: %w", poolID, err)
+	if err := move(root, from, to); err != nil {
+		return fmt.Errorf("failed to move a file in pool %s: %w", poolID, err)
 	}
-	for parent := filepath.Dir(from); parent != "." && root.Remove(parent) == nil; parent = filepath.Dir(parent) {
-		continue
-	}
+	removeEmptyParents(root, from)
 
 	return nil
 }
