@@ -29,11 +29,21 @@ ORDER BY ct.sort_order, ct.type, s.sort_order NULLS LAST, s.remote_control_key_i
 
 -- name: ListProgramsInRange :many
 -- 時間帯 [from, to) に重なる番組。
-SELECT service_id, event_id, start_at, end_at, end_undecided, is_free, name, description, extended, genres, audios,
-  related_items
-FROM programs
-WHERE service_id = ANY(@service_ids::bigint[]) AND end_at > @from_at AND start_at < @to_at
-ORDER BY service_id, start_at, event_id;
+-- 終了時刻が未定の番組は、終わりを始まりとほぼ同じ時刻で保存するので、次の番組が始まるまでを放送中とする。
+-- 次の番組が分からないサービスで、先の時間帯まで伸ばさないよう、from が undecided_until より後なら伸ばさない。
+SELECT p.service_id, p.event_id, p.start_at, p.end_at, p.end_undecided, p.is_free, p.name, p.description, p.extended, p.genres, p.audios,
+  p.related_items
+FROM programs p
+WHERE p.service_id = ANY(@service_ids::bigint[]) AND p.start_at < @to_at AND (
+  p.end_at > @from_at
+  OR (
+    p.end_undecided AND @from_at <= @undecided_until
+    AND NOT EXISTS (
+      SELECT 1 FROM programs n WHERE n.service_id = p.service_id AND n.start_at > p.start_at AND n.start_at <= @from_at
+    )
+  )
+)
+ORDER BY p.service_id, p.start_at, p.event_id;
 
 -- name: ListCurrentAndUpcomingPrograms :many
 -- now に放送中の番組と、now から to までに始まる番組 (IPTV の XMLTV、#2322)。ListProgramsInRange と同じカラムを返す。

@@ -17,6 +17,7 @@ export type NowPlayingRow = {
     name: string;
     startAt: string;
     endAt: string;
+    endUndecided: boolean;
     sharedFrom?: { id: string } | null;
   }[];
 };

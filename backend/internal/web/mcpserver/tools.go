@@ -109,8 +109,13 @@ func toolList() []*tool {
 			"予約を消す。ルールに一致する予約とリレー予約は、消すとまた作られるので、消さずに無効にする。",
 			`mutation($id: ID!) { deleteReservation(id: $id) { id reservation { id enabled } } }`),
 		readTool("list_rules", "ルールの一覧",
-			"録画のルール (条件に合う番組を自動で予約する) の一覧を返す。",
-			`query { rules { `+ruleFields+` } }`),
+			"録画のルール (条件に合う番組を自動で予約する) を、作った順に返す。続きは pageInfo.endCursor を after に渡して読む。",
+			`query($first: Int = 20, $after: String) {
+			ruleConnection(first: $first, after: $after) {
+				edges { node { `+ruleFields+` } }
+				pageInfo { hasNextPage endCursor }
+			}
+		}`),
 		readTool("get_rule", "ルールの取得",
 			"ルールを ID で返す。",
 			`query($id: ID!) { node(id: $id) { ... on Rule { `+ruleFields+` } } }`),
