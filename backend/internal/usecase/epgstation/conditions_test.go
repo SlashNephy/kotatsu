@@ -129,3 +129,60 @@ func TestRuleConditionsRejectEmptyTimeRange(t *testing.T) {
 	conditions, _ := epgstation.RuleConditions(r)
 	require.ErrorIs(t, conditions.Validate(), match.ErrInvalidConditions)
 }
+
+// TestRuleConditionsMatchIgnoreKeyword は、除外キーワードが EPGStation と同じ番組を除くことを確認する。
+// EPGStation は空白で区切ったすべての語を、番組名、概要、詳細のどれか 1 つの中に含む番組だけを除く。
+func TestRuleConditionsMatchIgnoreKeyword(t *testing.T) {
+	t.Parallel()
+
+	program := func(name, description string) *match.ProgramInput {
+		return &match.ProgramInput{Name: name, Description: description}
+	}
+	ignore := func(keyword string) epgstation.KeywordOption {
+		return epgstation.KeywordOption{Keyword: keyword, CaseSensitive: false, Regexp: false, Name: true, Description: true, Extended: true}
+	}
+	caseSensitive := func(option epgstation.KeywordOption) epgstation.KeywordOption {
+		option.CaseSensitive = true
+
+		return option
+	}
+	tests := []struct {
+		name     string
+		ignore   epgstation.KeywordOption
+		program  *match.ProgramInput
+		excluded bool
+	}{
+		{"1 つの語だけを含む番組は除かない", ignore("再放送 傑作選"), program("こたつ 傑作選 新作", ""), false},
+		{"もう 1 つの語だけを含む番組も除かない", ignore("再放送 傑作選"), program("こたつ 再放送", ""), false},
+		{"書いた順にすべての語を含む番組を除く", ignore("再放送 傑作選"), program("こたつ 再放送 傑作選", ""), true},
+		{"逆の順にすべての語を含む番組を除く", ignore("再放送 傑作選"), program("こたつ 傑作選 再放送", ""), true},
+		{"別々の項目に分かれた語では除かない", ignore("再放送 傑作選"), program("こたつ 再放送", "傑作選"), false},
+		{"改行をはさんでも、同じ項目にあれば除く", ignore("再放送 傑作選"), program(programName, "傑作選\n再放送"), true},
+		{
+			"詳細の見出しと本文に分かれていても除く", ignore("再放送 傑作選"),
+			&match.ProgramInput{Name: programName, Extended: map[string]string{"再放送": "傑作選"}}, true,
+		},
+		{"3 つの語は、どの順でも除く", ignore("再放送 傑作選 総集編"), program("総集編 再放送 こたつ 傑作選", ""), true},
+		{"3 つの語のうち 2 つでは除かない", ignore("再放送 傑作選 総集編"), program("総集編 再放送 こたつ", ""), false},
+		{"全角の語と囲み文字は、正規化した番組名と照合する", ignore("ＨＤ　🈔"), program("🈔こたつ HD", ""), true},
+		{"正規表現の記号は、文字として照合する", ignore("[二] こたつ."), program("[二]こたつ特集", ""), false},
+		{"大文字と小文字を区別しない", ignore("live Best"), program("こたつ BEST\nLIVE", ""), true},
+		{"大文字と小文字を区別する", caseSensitive(ignore("live Best")), program("こたつ Best LIVE", ""), false},
+		{"同じ語を重ねて書いても、1 つの語と同じに除く", ignore("再放送 再放送"), program("こたつ 再放送", ""), true},
+		{"ほかの語の一部になっている語は、その語があれば含むとみなす", ignore("再 再放送"), program("こたつ 再放送", ""), true},
+		{"語が 4 つあっても、同じ語をまとめて 3 つになれば除く", ignore("再放送 傑作選 再放送 総集編"), program("総集編 傑作選 こたつ 再放送", ""), true},
+		{"大文字と小文字だけが違う語も、区別しなければ 1 つの語とみなす", ignore("live LIVE"), program("こたつ Live", ""), true},
+		{"大文字と小文字だけが違う語は、区別するなら別の語とみなす", caseSensitive(ignore("live LIVE")), program("こたつ live", ""), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r := baseRule()
+			r.IgnoreKeyword = tt.ignore
+			_, notes := epgstation.RuleConditions(r)
+			assert.Empty(t, notes)
+			assert.Equal(t, !tt.excluded, matchRule(t, r, tt.program))
+		})
+	}
+}
