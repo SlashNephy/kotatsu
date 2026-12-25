@@ -27,7 +27,7 @@ func (s *TunerServer) Tuners(ctx context.Context) ([]*tunerserver.Tuner, error) 
 	if err != nil {
 		return nil, err
 	}
-	entries, err := s.channelEntries(ctx)
+	entries, err := s.channelSettings(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +97,7 @@ func (s *TunerServer) Channels(ctx context.Context) ([]*tunerserver.Channel, err
 	if err != nil {
 		return nil, err
 	}
-	entries, err := s.channelEntries(ctx)
+	entries, err := s.channelSettings(ctx)
 	if err != nil {
 		return nil, err
 	}

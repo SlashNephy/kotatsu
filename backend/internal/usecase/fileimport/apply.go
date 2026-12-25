@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
@@ -162,6 +163,12 @@ func (im *Importer) Apply(ctx context.Context, db Database, opts *Options) (*Res
 	now := im.clock.Now()
 	for _, entry := range entries {
 		if entry.SegmentDir || !inDir(entry.Path, dir) || !slices.Contains(extensions(), strings.ToLower(path.Ext(entry.Path))) {
+			continue
+		}
+		if !utf8.ValidString(entry.Path) {
+			// DB に記録できないので、問い合わせる前に飛ばす。
+			result.Skipped = append(result.Skipped, &Skipped{Path: entry.Path, Reason: "the file name is not valid UTF-8"})
+
 			continue
 		}
 		if now.Sub(entry.ModifiedAt) < opts.MinAge {

@@ -17,6 +17,7 @@ import (
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
@@ -59,6 +60,15 @@ var (
 	ErrInvalidMetadata = errors.New("invalid capture metadata")
 	// ErrNotFound は、キャプチャがないか、ほかのユーザーのものであることを表す。
 	ErrNotFound = errors.New("capture not found")
+	// errInsertUnknown は、キャプチャの行を記録できたかどうかが分からないことを表す。
+	errInsertUnknown = errors.New("the outcome of the insert is unknown")
+)
+
+const (
+	// insertTimeout は、キャプチャの行を 1 回記録する時間の上限。記録し直すときと、記録した行を読むときも、それぞれこの時間で打ち切る。
+	insertTimeout = 10 * time.Second
+	// pgUniqueViolation は、一意制約に反したときの PostgreSQL のエラーコード。
+	pgUniqueViolation = "23505"
 )
 
 // Upload は、残すキャプチャ。
@@ -110,6 +120,7 @@ func (c *Captures) Available() bool {
 
 // Save は、ユーザー userID のキャプチャ upload を残し、残したものを返す。
 // 画像はデータディレクトリに書いてから行を記録する。記録できなければ、書いた画像を消す。
+// 記録できたかどうかが分からなければ、画像を消さずにエラーを返す。画像だけを消すと、一覧に開けないキャプチャが残るためである。
 // 画像を書いた後の空き容量が、全体の設定 (captureMinFreeBytes) を下回るなら、残さずに ErrInsufficientStorage を返す。
 // 録画が見つからなければ (撮った後に消されたなど)、録画の参照と再生位置を持たずに残す。
 func (c *Captures) Save(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, upload *Upload) (*domain.Capture, error) {
@@ -161,7 +172,10 @@ func (c *Captures) Save(ctx context.Context, db sqlc.DBTX, userID uuid.UUID, upl
 	if file := upload.LibraryFile; file != nil {
 		params.LibraryName, params.LibraryPath, params.LibraryFileID = &file.Library, &file.Path, &file.FileID
 	}
-	row, err := sqlc.New(db).InsertCapture(ctx, params)
+	row, err := c.insert(ctx, db, &params)
+	if errors.Is(err, errInsertUnknown) {
+		return nil, fmt.Errorf("failed to insert the capture: %w", err)
+	}
 	if err != nil {
 		if removeErr := c.store.Remove(location.PoolID, location.Path, uuid.Nil()); removeErr != nil {
 			c.logger.WarnContext(ctx, "failed to remove the capture image after the insert failed",
@@ -220,6 +234,48 @@ func (c *Captures) PrepareUserErasure(ctx context.Context, tx pgx.Tx, userID uui
 			}
 		}
 	}, nil
+}
+
+// insert は、キャプチャの行を記録し、記録した行を返す。
+// 記録した後に接続が切れてもエラーになるので、結果が分からなければ、同じ ID でもう一度記録する。
+// 行を読んで確認すると、サーバーがまだ記録している途中のときに、記録できていないと取り違える。
+// 記録し直すと、主キーの一意制約が、途中の記録が終わるのを待つ。重複のエラーになれば、記録できている。
+// やり直しも失敗したら、1 回目が記録したかは分からないままなので、errInsertUnknown を返す。
+// 要求が取り消されると、サーバーで記録している途中に接続を閉じ、結果が分からなくなるので、取り消しを引き継がない。
+func (c *Captures) insert(ctx context.Context, db sqlc.DBTX, params *sqlc.InsertCaptureParams) (sqlc.Capture, error) {
+	row, err := tryInsert(ctx, db, params)
+	if err == nil || rejected(err) {
+		return row, err
+	}
+	c.logger.WarnContext(ctx, "failed to learn the outcome of the capture insert; trying again", slog.Any("error", err))
+	row, retryErr := tryInsert(ctx, db, params)
+	if pgErr, ok := errors.AsType[*pgconn.PgError](retryErr); ok && pgErr.Code == pgUniqueViolation {
+		lookupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), insertTimeout)
+		defer cancel()
+		row, retryErr = sqlc.New(db).GetCapture(lookupCtx, sqlc.GetCaptureParams{ID: params.ID, UserID: params.UserID})
+	}
+	if retryErr != nil {
+		return row, fmt.Errorf("%w: %w", errInsertUnknown, errors.Join(err, retryErr))
+	}
+
+	return row, nil
+}
+
+// tryInsert は、キャプチャの行を 1 回だけ記録する。ctx の取り消しは引き継がず、insertTimeout で打ち切る。
+func tryInsert(ctx context.Context, db sqlc.DBTX, params *sqlc.InsertCaptureParams) (sqlc.Capture, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), insertTimeout)
+	defer cancel()
+
+	return sqlc.New(db).InsertCapture(ctx, *params)
+}
+
+// rejected は、INSERT のエラー err が、DB が記録しなかったと分かるものかどうかを返す。
+// 値の誤り (クラス 22)、制約の違反 (23)、文の誤り (42) は、記録する前にだけ起こる。
+// 接続の切断や DB の停止のエラーは、DB や接続プーラーが、記録した後にも返す。
+func rejected(err error) bool {
+	pgErr, ok := errors.AsType[*pgconn.PgError](err)
+
+	return ok && (strings.HasPrefix(pgErr.Code, "22") || strings.HasPrefix(pgErr.Code, "23") || strings.HasPrefix(pgErr.Code, "42"))
 }
 
 // checkFreeSpace は、size バイトの画像を書いても、データディレクトリに、全体の設定で決めた空きが残るかを確認する (#2826)。

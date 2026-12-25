@@ -495,7 +495,7 @@ func (a *applier) createReservation(ctx context.Context, tx pgx.Tx, r *Reserve, 
 	}
 	reservation, created, err := a.importer.reservations.CreateProgram(ctx, tx, a.actor, &reserve.ProgramInput{
 		ServiceID: *r.ProgramID / mirakurunIDBase, EventID: *r.ProgramID % mirakurunIDBase,
-		FollowEventRelay: r.IsEventRelay, Overrides: overrides,
+		FollowEventRelay: r.IsEventRelay, Overrides: overrides, EnableExisting: false,
 	})
 	if err != nil {
 		return nil, err
