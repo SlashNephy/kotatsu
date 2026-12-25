@@ -133,26 +133,20 @@ function parsePush(data: PushMessageData | null): PushPayload | null {
 // 映像を受け取れていれば保存するので、失敗したときも書いてみる。
 self.addEventListener('backgroundfetchsuccess', (event) => {
   event.waitUntil(
-    settleBackgroundFetch(event, self.registration.backgroundFetch, self.location.href).then(
-      async (message) => {
-        if (message?.kind === 'saved') {
-          await event.updateUI().catch(() => {});
-        }
-      },
-    ),
+    settleBackgroundFetch(event, self.location.href).then(async (message) => {
+      if (message?.kind === 'saved') {
+        await event.updateUI().catch(() => {});
+      }
+    }),
   );
 });
 self.addEventListener('backgroundfetchfail', (event) => {
-  event.waitUntil(
-    settleBackgroundFetch(event, self.registration.backgroundFetch, self.location.href),
-  );
+  event.waitUntil(settleBackgroundFetch(event, self.location.href));
 });
 
 // 中止したら、書きかけのディレクトリを消す。
 self.addEventListener('backgroundfetchabort', (event) => {
-  event.waitUntil(
-    settleBackgroundFetch(event, self.registration.backgroundFetch, self.location.href),
-  );
+  event.waitUntil(settleBackgroundFetch(event, self.location.href));
 });
 
 // ブラウザが出す進み具合を押したら、保存した録画の一覧を開く。

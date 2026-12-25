@@ -55,6 +55,9 @@ export type Pending = {
   mode: PendingMode;
   // meta は、保存し終えたときに書く情報のうち、保存し始めたときに決まるもの。
   meta: Omit<OfflineMeta, 'size' | 'jikkyo' | 'savedAt'>;
+  // streamUrl は、映像の配信の URL。ブラウザに受け取らせるときは、フラグメントに meta の saveId を付け、同じ URL で頼む。
+  // Service Worker は、受け取ったものの URL が同じかを確認し、前の保存の受け取りと見分ける。登録の ID に付けると、更新した後も有効な
+  // 前のバージョンの Service Worker が、録画の ID を読めない。フラグメントは、サーバーには送られない。
   streamUrl: string;
   jikkyoCommentsUrl: string | null;
   // total は、配信が返した映像の全体の長さ (Content-Length)。続きから読むときに、録画が変わっていないかの確認に使う。

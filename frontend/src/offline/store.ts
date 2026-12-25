@@ -139,6 +139,15 @@ async function removeDirectory(root: FileSystemDirectoryHandle, id: string) {
   }
 }
 
+// readMeta は、録画のディレクトリの、保存し終えた情報を読む。保存し終えていないか、壊れていれば null を返す。
+async function readMeta(directory: FileSystemDirectoryHandle): Promise<OfflineMeta | null> {
+  try {
+    return parseMeta(await readText(directory, metaName));
+  } catch {
+    return null;
+  }
+}
+
 // readPending は、録画のディレクトリの、保存している途中の記録を読む。なければ null を返す。
 async function readPending(directory: FileSystemDirectoryHandle): Promise<Pending | null> {
   try {
@@ -205,12 +214,15 @@ function workerOverdue(id: string, pending: Pending): boolean {
   return Date.now() - since >= workerGraceMs;
 }
 
+// Receiving は、ブラウザが受け取っている途中の保存。
+type Receiving = { kind: 'wait'; pending: Pending; fetch: BackgroundFetchRegistration };
+
 // Leftover は、meta.json のない録画のディレクトリを、どう扱うか。resume は続きから保存し、wait はブラウザが受け取り終えるのを待ち、
 // settled は受け取りの登録がなく (受け取り終えたか、まだ頼んでいない)、remove は書きかけの残りとして消す。
 // settled を消してよいかは、録画のロックを持って workerOverdue で決める。
 type Leftover =
   | { kind: 'resume'; pending: Pending }
-  | { kind: 'wait'; pending: Pending; fetch: BackgroundFetchRegistration }
+  | Receiving
   | { kind: 'settled'; pending: Pending }
   | { kind: 'remove' };
 
@@ -362,12 +374,7 @@ export async function resumeUnfinishedSaves(
     let saving: Promise<SaveResult>;
     if (leftover.kind === 'wait') {
       onStart({ id, name });
-      saving = trackBackgroundFetch(
-        id,
-        leftover.fetch,
-        leftover.pending.startedAt,
-        totalOf(leftover.pending),
-      );
+      saving = trackBackgroundFetch(id, leftover);
     } else {
       saving = resumeDirect(id, () => onStart({ id, name }));
     }
@@ -442,24 +449,6 @@ export async function saveRecording(source: SaveSource): Promise<SaveResult> {
   setState(id, { kind: 'saving', received: 0, total: null, mode: 'direct' });
   const registration = await serviceWorkerRegistration().catch(() => null);
   if (registration !== null) {
-    // ほかのタブで始めた受け取りが続いていれば、重ねて始めず、その進み具合を追う。
-    const running = await backgroundFetchOf(id).catch(() => null);
-    if (running !== null) {
-      const total = expectedSize(null, source.files);
-      const pending = await rootDirectory()
-        .then((root) => root.getDirectoryHandle(id))
-        .then(readPending)
-        .catch(() => null);
-
-      return trackBackgroundFetch(
-        id,
-        running,
-        pending?.startedAt ?? null,
-        total > 0 ? total : null,
-        controller,
-      );
-    }
-
     return saveInBackground(source, registration, controller);
   }
 
@@ -499,7 +488,7 @@ export async function removeAllOfflineRecordings(): Promise<void> {
   for await (const [name] of root.entries()) {
     names.push(name);
   }
-  await Promise.allSettled(names.map((name) => discardSave(root, name, () => true)));
+  await Promise.allSettled(names.map((name) => discardSave(root, name, null)));
   await refreshOfflineRecordings().catch(() => {});
   announceChange();
 }
@@ -509,53 +498,43 @@ export async function removeAllOfflineRecordings(): Promise<void> {
 // どちらも応答しないときに、ログアウトを止めたままにしないための上限である。
 const discardWaitMs = 5_000;
 
-// discardSave は、録画 id の保存を取りやめ、端末に置いたものを消す。書いている途中のディレクトリは消せないので、先に pending.json を消す。
-// 書いている側は、pending.json がなければ、保存し終えたことにせずにディレクトリを消す (discarded)。
-// 書いている側が先に保存し終えていれば、ロックを取った後にディレクトリごと消す。
-// 待つ間に、ほかのタブが同じ録画を保存し直していることがあるので、消す直前ごとに途中の記録を読み、取りやめる保存のもの (target) で
-// なければ、何も消さない。
+// discardSave は、録画 id の保存 saveId を取りやめ、端末に置いたものを消す。saveId が null なら、どの保存のものも消す。
+// undefined は、保存ごとの ID を付けていなかったバージョンが始めた保存。
+// 書いている途中のディレクトリは消せないので、先に pending.json を消す。書いている側は、pending.json がなければ、保存し終えたことに
+// せずにディレクトリを消す (discarded)。書いている側が先に保存し終えていれば、ロックを取った後にディレクトリごと消す。
 async function discardSave(
   root: FileSystemDirectoryHandle,
   id: string,
-  target: (pending: Pending) => boolean,
+  saveId: string | undefined | null,
 ) {
-  const read = () =>
-    root
-      .getDirectoryHandle(id)
-      .then(readPending)
-      .catch(() => null);
+  // targeted は、置いてあるものが、取りやめる保存のものかを返す。待つ間に、ほかのタブが保存し直していることがあるので、消すたびに確認する。
+  const targeted = async () => {
+    if (saveId === null) {
+      return true;
+    }
+    const directory = await root.getDirectoryHandle(id).catch(() => null);
+    if (directory === null) {
+      return false;
+    }
+    // Service Worker は、meta.json を書いてから pending.json を消すので、この順に読めば見落とさない。
+    const record = (await readPending(directory))?.meta ?? (await readMeta(directory));
+
+    return record !== null && record.saveId === saveId;
+  };
   const remove = async () => {
-    const pending = await read();
-    if (pending === null || target(pending)) {
+    if (await targeted()) {
       await removeDirectory(root, id);
     }
   };
-  if (navigator.locks !== undefined) {
-    const removed = await navigator.locks.request(
-      lockName(id),
-      { ifAvailable: true },
-      async (lock) => {
-        if (lock !== null) {
-          await remove();
-        }
-
-        return lock !== null;
-      },
-    );
-    if (removed) {
-      return;
-    }
+  if (!(await targeted())) {
+    return;
   }
-  const pending = await read();
-  if (pending !== null) {
-    if (!target(pending)) {
-      return;
-    }
-    await root
-      .getDirectoryHandle(id)
-      .then((directory) => directory.removeEntry(pendingName))
-      .catch(() => {});
-  }
+  await root
+    .getDirectoryHandle(id)
+    .then((directory) => directory.removeEntry(pendingName))
+    .catch(() => {
+      // 保存し終えた録画には、pending.json がない。
+    });
   if (navigator.locks !== undefined) {
     try {
       await navigator.locks.request(
@@ -626,6 +605,7 @@ function pendingOf(source: SaveSource, mode: PendingMode, total: number | null):
       recordedUntil: source.recordedUntil,
       gaps: [...source.gaps],
       timeZone: timeZone(),
+      saveId: crypto.randomUUID(),
     },
     streamUrl: source.streamUrl,
     jikkyoCommentsUrl: source.jikkyoCommentsUrl,
@@ -647,9 +627,6 @@ async function cacheFonts(signal: AbortSignal) {
     ),
   );
 }
-
-// Started は、ブラウザに頼んだ受け取りと、その保存を始めた時刻 (Pending の startedAt)。
-type Started = { fetch: BackgroundFetchRegistration; startedAt: string };
 
 // saveInBackground は、Background Fetch で、ブラウザに録画を受け取らせる (#2837)。受け取り終えたら、Service Worker が端末に書き、
 // 結果を通知する。受け取っている間は、ブラウザが受け取ったものと、端末に書いたものの 2 つ分の容量を使うので、2 倍の空きを確認する。
@@ -683,15 +660,11 @@ async function saveInBackground(
   };
   // 受け取りを頼むまでは、録画のロックを持つ。保存の途中の記録 (pending.json) を書いてから頼むまでの間に、
   // ほかのタブが書きかけの残りとして消したり、同じ録画を重ねて保存したりしないようにする。
-  const start = async (): Promise<Started | SaveResult> => {
+  const start = async (): Promise<Receiving | SaveResult> => {
     let root: FileSystemDirectoryHandle | null = null;
     try {
-      if (!hasRoom(await navigator.storage.estimate(), total * 2)) {
-        throw new DOMException('not enough storage', 'QuotaExceededError');
-      }
-      requestPersistence();
       const recordings = await rootDirectory();
-      // ロックを取るまでの間に、ほかのタブが受け取りを始めていれば、その進み具合を追う。受け取り終えて、Service Worker が
+      // ほかのタブが受け取りを始めていれば、重ねて始めず、その進み具合を追う。受け取り終えて、Service Worker が
       // 書き始めるところなら、保存しない。書き終えていれば、それを使う。どれも、ほかのタブが始めた保存を消さないためである。
       const saved = await openOfflineRecording(id);
       if (saved !== null) {
@@ -703,20 +676,27 @@ async function saveInBackground(
       const previous = await recordings.getDirectoryHandle(id).catch(() => null);
       const leftover = previous === null ? null : await classifyLeftover(previous, id);
       if (leftover?.kind === 'wait') {
-        return { fetch: leftover.fetch, startedAt: leftover.pending.startedAt };
+        return leftover;
       }
       if (leftover?.kind === 'settled' && !workerOverdue(id, leftover.pending)) {
         return busy();
       }
+      if (!hasRoom(await navigator.storage.estimate(), total * 2)) {
+        throw new DOMException('not enough storage', 'QuotaExceededError');
+      }
+      requestPersistence();
       root = recordings;
       await removeDirectory(root, id);
       const directory = await root.getDirectoryHandle(id, { create: true });
       const pending = pendingOf(source, 'background', null);
+      pending.streamUrl += `#${pending.meta.saveId}`;
       await writeText(directory, pendingName, JSON.stringify(pending));
       await cacheFonts(controller.signal);
       controller.signal.throwIfAborted();
+      // 途中の記録のない受け取りが残っていると、同じ ID では頼めない。受け取り終えても書けないので、止める。
+      await (await backgroundFetchOf(id))?.abort();
       const requests = [
-        source.streamUrl,
+        pending.streamUrl,
         ...(source.jikkyoCommentsUrl === null ? [] : [source.jikkyoCommentsUrl]),
       ].map((url) => new Request(url, { credentials: 'same-origin', cache: 'no-store' }));
       // 大きさは渡さない (0 は分からないことを表す)。渡した大きさを超えると、ブラウザが受け取りを止めるが、
@@ -738,7 +718,7 @@ async function saveInBackground(
         throw new DOMException('aborted', 'AbortError');
       }
 
-      return { fetch: fetched, startedAt: pending.startedAt };
+      return { kind: 'wait', pending, fetch: fetched };
     } catch (error) {
       if (root !== null) {
         await removeDirectory(root, id).catch(() => {});
@@ -753,7 +733,7 @@ async function saveInBackground(
       : await navigator.locks.request(lockName(id), { ifAvailable: true }, (lock) =>
           lock === null ? busy() : start(),
         );
-  if (!('fetch' in started)) {
+  if (started.kind !== 'wait') {
     if (started.kind === 'saved') {
       await refreshOfflineRecordings().catch(() => {});
     }
@@ -761,13 +741,7 @@ async function saveInBackground(
     return started;
   }
 
-  return trackBackgroundFetch(
-    id,
-    started.fetch,
-    started.startedAt,
-    total > 0 ? total : null,
-    controller,
-  );
+  return trackBackgroundFetch(id, started, controller);
 }
 
 // workerWriting は、Service Worker が録画 id を書いているか (録画のロックを誰かが持っているか) を返す。
@@ -787,15 +761,14 @@ const fallbackPollMs = 2_000;
 // trackBackgroundFetch は、ブラウザが録画 id を受け取る進み具合を追い、Service Worker が書き終えたか失敗したと通知したら、結果を返す。
 // 通知を受け取れなかったときに備え、受け取り終えた後は、録画のロックが空いたか (Service Worker が書いていないか) を確認し、
 // meta.json の有無で結果を決める。どちらもなく pending.json が残っていれば、書き始めるのを待つ (workerOverdue)。
-// startedAt は、追っている保存を始めた時刻 (Pending の startedAt)。同じ録画を保存し直したときに、新しい保存のディレクトリを、
-// 追っている保存のものと取り違えないために使う。途中の記録がなく、分からなければ null。
+// 同じ録画を保存し直していることがあるので、追っている保存 (saveId) のものだけを見て、それだけを消す。
 function trackBackgroundFetch(
   id: string,
-  fetched: BackgroundFetchRegistration,
-  startedAt: string | null,
-  total: number | null,
+  { pending, fetch: fetched }: Receiving,
   controller = new AbortController(),
 ): Promise<SaveResult> {
+  const { saveId } = pending.meta;
+  const total = totalOf(pending);
   controllers.set(id, controller);
   setState(id, { kind: 'saving', received: fetched.downloaded, total, mode: 'background' });
 
@@ -821,54 +794,38 @@ function trackBackgroundFetch(
       resolve(result);
     };
     const discard = async () => {
-      // 結果が決まった後は、ディレクトリは、この保存のものではない。
-      if (finished) {
-        return;
-      }
       await rootDirectory()
-        .then((root) => discardSave(root, id, (pending) => pending.startedAt === startedAt))
+        .then((root) => discardSave(root, id, saveId))
         .catch(() => {});
       finish({ kind: 'canceled' });
     };
-    // stopped は、中止して、受け取りを途中で止められたか。止めた受け取りが保存し終えることはない。
-    let stopped = false;
     const onAbort = async () => {
       // 受け取っている途中なら、Service Worker が消して通知する。受け取り終えていれば、止められないので、保存を取りやめる。
-      stopped = await fetched.abort().catch(() => false);
-      if (!stopped) {
+      if (!(await fetched.abort().catch(() => false))) {
         await discard();
       }
     };
     const check = async () => {
-      const fetching = (await backgroundFetchOf(id).catch(() => fetched)) !== null;
+      const receiving = (await backgroundFetchOf(id).catch(() => fetched)) !== null;
       // ロックは、meta.json より先に確認する。後に確認すると、その間に書き終えたものを失敗と取り違える。
       const writing = await workerWriting(id);
       // pending.json も、meta.json より先に読む。Service Worker は、meta.json を書いてから pending.json を消すので、
       // pending.json がなくなった後に meta.json を読めば、書き終えたものを見落とさない。
-      const pending = await rootDirectory()
+      const current = await rootDirectory()
         .then((root) => root.getDirectoryHandle(id))
         .then(readPending)
         .catch(() => null);
-      if (pending !== null && pending.startedAt !== startedAt) {
-        // 追っていた保存は取りやめられ、ほかのタブが保存し直している。
-        finish({ kind: 'canceled' });
-
-        return;
-      }
-      if (fetching || writing) {
+      const replaced = current !== null && current.meta.saveId !== saveId;
+      // ほかのタブが保存し直していれば、受け取っているのも書いているのも、新しい保存なので、待たない。
+      if ((receiving || writing) && !replaced) {
         return;
       }
       const saved = await openOfflineRecording(id).catch(() => null);
-      if (saved === null && pending !== null && !workerOverdue(id, pending)) {
+      if (saved === null && current !== null && !replaced && !workerOverdue(id, current)) {
         return;
       }
       if (controller.signal.aborted) {
-        // 受け取りを止めたのに途中の記録がなければ、もう消えている。録画があっても、ほかのタブが保存し直したものなので、消さない。
-        if (stopped && pending === null) {
-          finish({ kind: 'canceled' });
-        } else {
-          await discard();
-        }
+        await discard();
 
         return;
       }
@@ -1143,8 +1100,7 @@ export async function removeOfflineRecording(id: string): Promise<void> {
   const remove = async () => {
     const meta = await root
       .getDirectoryHandle(id)
-      .then((directory) => readText(directory, metaName))
-      .then(parseMeta)
+      .then(readMeta)
       .catch(() => null);
     if (meta !== null) {
       await removeDirectory(root, id);
