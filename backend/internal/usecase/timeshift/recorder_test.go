@@ -56,7 +56,8 @@ type fakeTuner struct {
 	chunks chan *streamChunk
 	// reads は、Recorder がストリームを読もうとした回数。読もうとしたなら、それまでに渡したデータを処理し終えている。
 	reads atomic.Int64
-	// down は、チューナーサーバーに届かず、ストリームを開けないかどうか。cutCh は、down にしたときに閉じ、開いているストリームを切る。
+	// down は、チューナーサーバーに届かず、ストリームを開けないかどうか。
+	// cutCh は、開いているストリームを切るときに閉じ、次に開くストリームのために作り直す。mu で守る。
 	down  atomic.Bool
 	cutCh chan struct{}
 }
@@ -91,13 +92,24 @@ func (f *fakeTuner) OpenServiceStream(ctx context.Context, _ int64, opts *tuners
 		return io.NopCloser(strings.NewReader("")), nil
 	}
 
-	return &fakeStream{tuner: f, ctxDone: ctx.Done(), closed: make(chan struct{}), once: sync.Once{}}, nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return &fakeStream{tuner: f, ctxDone: ctx.Done(), cut: f.cutCh, closed: make(chan struct{}), once: sync.Once{}}, nil
 }
 
 // cut は、開いているストリームを切り、それからはストリームを開けなくする。
 func (f *fakeTuner) cut() {
 	f.down.Store(true)
+	f.interrupt()
+}
+
+// interrupt は、開いているストリームを切る。次のストリームは開ける。
+func (f *fakeTuner) interrupt() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	close(f.cutCh)
+	f.cutCh = make(chan struct{})
 }
 
 // openOptions は、ストリームを開いたときに渡された StreamOptions を、開いた順に返す。
@@ -136,8 +148,10 @@ type fakeStream struct {
 	tuner *fakeTuner
 	// ctxDone は、開いたときの ctx の Done。本物と同じく、ctx が終わると切れる。
 	ctxDone <-chan struct{}
-	closed  chan struct{}
-	once    sync.Once
+	// cut は、開いたときの fakeTuner の cutCh。
+	cut    <-chan struct{}
+	closed chan struct{}
+	once   sync.Once
 }
 
 func (s *fakeStream) Read(p []byte) (int, error) {
@@ -149,7 +163,7 @@ func (s *fakeStream) Read(p []byte) (int, error) {
 		return copy(p, chunk.data), nil
 	case <-s.closed:
 		return 0, io.ErrClosedPipe
-	case <-s.tuner.cutCh:
+	case <-s.cut:
 		return 0, io.EOF
 	case <-s.ctxDone:
 		return 0, context.Canceled
@@ -1111,6 +1125,66 @@ func TestTimeshiftRecorderStopsWhenAssignmentDeletedWhileCut(t *testing.T) {
 	require.Len(t, gotPrograms, 1)
 	require.NotNil(t, gotPrograms[0].endedAt)
 	assert.True(t, start.Add(time.Minute).Equal(*gotPrograms[0].endedAt), "the program ended at %s", *gotPrograms[0].endedAt)
+}
+
+// TestTimeshiftRecorderProgramAfterCut は、ストリームが切れている間に番組が替わり、次の番組の途中で開き直したら、
+// 次の番組を頭から録れていないものとすることを確認する (設計書 5.7)。すぐに開き直せたら、頭から録れたものとする。
+func TestTimeshiftRecorderProgramAfterCut(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// down は、切れてすぐには開き直せないかどうか。
+		down bool
+		// gap は、ストリームが切れてから、開き直したストリームの最初のデータが届くまでの時間。
+		gap           time.Duration
+		wantFromStart bool
+	}{
+		{name: "長く切れた後に開き直した", down: true, gap: 40 * time.Minute, wantFromStart: false},
+		{name: "すぐに開き直した", down: false, gap: 5 * time.Second, wantFromStart: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := newRecorderEnv(t)
+			e.configure(t, 0)
+			tuner := newFakeTuner(e.clk, false)
+			start := e.clk.Now()
+			session(t, e.newRecorder(tuner), e.assign(t, false))
+			cc := byte(0)
+			tuner.next(t, eitPFPackets(&cc, 3, 4))
+			e.clk.Advance(time.Minute)
+			if tt.down {
+				tuner.cut()
+			} else {
+				tuner.interrupt()
+			}
+			// 切れたら、待たずに 1 度は開き直す。
+			require.Eventually(t, func() bool { return len(tuner.openTimes()) == 2 }, waitTimeout, time.Millisecond)
+
+			tuner.down.Store(false)
+			e.clk.Advance(tt.gap)
+			// EIT[p/f] は繰り返し送られるので、開き直した最初のデータより遅れて届く。
+			tuner.next(t, nullPackets(4))
+			e.clk.Advance(3 * time.Second)
+			cc = 0
+			tuner.next(t, eitPFPackets(&cc, 4, 5))
+			e.clk.Advance(time.Minute)
+
+			got, err := timeshift.PlayablePrograms(t.Context(), e.pool, grService(0), e.clk.Now())
+			require.NoError(t, err)
+			require.Len(t, got, 2)
+			// 切れている間は、前の番組の途切れた区間になる。
+			reopened := start.Add(time.Minute + tt.gap)
+			require.Len(t, got[0].Gaps, 1)
+			assert.True(t, start.Add(time.Minute).Equal(got[0].Gaps[0].From), "the gap starts at %s", got[0].Gaps[0].From)
+			assert.True(t, reopened.Equal(got[0].Gaps[0].To), "the gap ends at %s", got[0].Gaps[0].To)
+			assert.Equal(t, int64(4), got[1].EventID)
+			assert.True(t, reopened.Add(3*time.Second).Equal(got[1].StartedAt), "the program started at %s", got[1].StartedAt)
+			assert.Equal(t, tt.wantFromStart, got[1].FromStart)
+		})
+	}
 }
 
 // TestTimeshiftRecorderStopsWithoutChunks は、引き継いでからチャンクを書かないまま担当の行が消えたら、
