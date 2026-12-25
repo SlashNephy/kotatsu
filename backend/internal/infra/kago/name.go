@@ -26,8 +26,8 @@ const (
 	maxFileNameBytes = maxNameBytes - len(PartSuffix)
 	// maxSequence は、同じ名前のファイルがあるときに付ける連番の上限。
 	maxSequence = 10_000
-	// maxCreateAttempts は、ファイルかディレクトリを作る間に、入れるディレクトリが消えたときに、作り直す回数の上限。
-	maxCreateAttempts = 10
+	// maxRemovalAttempts は、作るか読む間にディレクトリが消えたときに、やり直しも含めて試す回数の上限。
+	maxRemovalAttempts = 10
 	// fallbackName は、整えた結果が空になったときの名前。
 	fallbackName = "untitled"
 	// maxExtBytes は、拡張子の長さの上限。
@@ -342,23 +342,29 @@ func (s *Store) mkdirAll(poolID, dir string) error {
 
 // retryCreate は、attempt 回目にディレクトリかファイルを作れなかったエラー err が、入れるディレクトリが消えたためかもしれず、
 // 作り直すかどうかを返す。Windows では、消えかけのディレクトリの中に作ると、アクセスを拒否されたエラーになるので、少し待ってから作り直す。
-// 権限がないときとは区別できないので、待っても作れなければ、そのエラーのままにする。
 // macOS では、消えたディレクトリの中に作ると、引数が正しくないエラー (EINVAL) になることがあるので、見つからないときと同じく作り直す。
 func retryCreate(err error, attempt int) bool {
 	switch {
-	case attempt == maxCreateAttempts:
+	case attempt >= maxRemovalAttempts:
 		return false
 	case errors.Is(err, os.ErrExist), errors.Is(err, os.ErrNotExist):
 		return true
 	case runtime.GOOS == "darwin" && errors.Is(err, syscall.EINVAL):
 		return true
-	case runtime.GOOS == "windows" && errors.Is(err, os.ErrPermission):
-		time.Sleep(time.Duration(attempt) * time.Millisecond)
-
-		return true
 	default:
+		return waitForRemoval(err, attempt)
+	}
+}
+
+// waitForRemoval は、attempt 回目のエラー err が、Windows でディレクトリが消えかけているためかもしれなければ、少し待って true を返す。
+// 権限がないときとは区別できないので、maxRemovalAttempts 回目には false を返し、そのエラーのままにさせる。
+func waitForRemoval(err error, attempt int) bool {
+	if runtime.GOOS != "windows" || attempt >= maxRemovalAttempts || !errors.Is(err, os.ErrPermission) {
 		return false
 	}
+	time.Sleep(time.Duration(attempt) * time.Millisecond)
+
+	return true
 }
 
 // SequencedName は、ファイル名 name の拡張子の前に " (n)" を付け、名前の上限に収める。n が 1 以下なら、そのまま返す。
