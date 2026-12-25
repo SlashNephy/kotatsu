@@ -656,7 +656,9 @@ func (w *FinalizeWorker) work(ctx context.Context, job *river.Job[FinalizeArgs])
 	}
 
 	// つないだファイルの名前を確定させる (#2449)。やり直したときは、もう確定させてある。
-	if err := settle(ctx, w.pool, w.store, w.logger.With(slog.String("recording_id", job.Args.RecordingID.String())), job.Args.RecordingID); err != nil {
+	if err := settle(ctx, w.pool, w.store, w.logger.With(slog.String("recording_id", job.Args.RecordingID.String())), job.Args.RecordingID); errors.Is(err, kago.ErrPoolNotMounted) {
+		return river.JobSnooze(unmountedSnooze)
+	} else if err != nil {
 		return fmt.Errorf("failed to settle the joined file: %w", err)
 	}
 
@@ -711,7 +713,7 @@ func (w *FinalizeWorker) checkReplaced(ctx context.Context, args *FinalizeArgs) 
 		if err == nil && info.Size() == file.Size {
 			return nil
 		}
-		if kago.IsPart(file.Path) {
+		if err != nil && kago.IsPart(file.Path) {
 			if ok, err := adoptable(ctx, q, w.store, file); ok || err != nil {
 				return err
 			}

@@ -60,7 +60,7 @@ type Location struct {
 }
 
 var (
-	// ErrPoolNotMounted は、プール ID に対応するマウント先が設定されていないことを表す。
+	// ErrPoolNotMounted は、プール ID に対応するマウント先が設定されていないことを表す。CheckMounted は、設定したディレクトリがないときにも返す。
 	ErrPoolNotMounted = errors.New("pool is not mounted on this instance")
 	// ErrNoPoolFits は、推定サイズを収められるプールがないことを表す。
 	ErrNoPoolFits = errors.New("no pool has enough free space")

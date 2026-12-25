@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
+	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/usecase/segjoin"
 )
 
@@ -59,22 +60,76 @@ func TestFinalizeWaitsForMissingPoolDirectory(t *testing.T) {
 }
 
 // TestFinalizeKeepsSegmentsWithoutJoinedFile は、つないだファイルが見つからず、置き換わってもいなければ、つないだ元のセグメントを
-// 消さずに、エラーでやり直すことを確認する。マウントポイントそのものをプールにしていて、マウントが外れている間も、この状態に見える。
+// 消さずに、エラーでやり直すことを確認する。
 func TestFinalizeKeepsSegmentsWithoutJoinedFile(t *testing.T) {
 	t.Parallel()
 
+	tests := []struct {
+		name string
+		// lose は、つないだ直後のファイルを、置き換えられない状態にする。
+		lose func(t *testing.T, first string)
+	}{
+		{
+			name: "only the joined file is missing",
+			lose: func(t *testing.T, first string) {
+				t.Helper()
+				require.NoError(t, os.Remove(first+".joining"))
+			},
+		},
+		{
+			// マウントポイントそのものをプールにしていて、マウントが外れている間は、この状態に見える。
+			name: "both the joined file and the first segment are missing",
+			lose: func(t *testing.T, first string) {
+				t.Helper()
+				require.NoError(t, os.Remove(first+".joining"))
+				require.NoError(t, os.Remove(first))
+			},
+		},
+		{
+			// 最初のセグメントが残っていれば、確定した名前にあるファイルは、つないだファイルではない。
+			name: "an unknown file of the same size has the settled name",
+			lose: func(t *testing.T, first string) {
+				t.Helper()
+				require.NoError(t, os.Rename(first+".joining", kago.TrimPart(first)))
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordingID, paths := f.recording(t, overlapping(f.original))
+			require.NoError(t, f.join(t, recordingID))
+			queued := f.jobs(t)
+			require.Contains(t, queued, kindFinalize)
+			tt.lose(t, filepath.Join(f.dir, paths[0]))
+
+			require.Error(t, f.finalize(t, queued[kindFinalize]))
+			assert.FileExists(t, filepath.Join(f.dir, paths[1]))
+			assert.NotContains(t, f.jobs(t), kindAnalyze)
+		})
+	}
+}
+
+// TestFinalizeWaitsForUnmountedPoolOfEmptySegment は、つながなかった空のセグメントのプールがマウントされていなければ、
+// 名前を確定させられないので、失敗にせず、マウントされるのを待つことを確認する。
+func TestFinalizeWaitsForUnmountedPoolOfEmptySegment(t *testing.T) {
+	t.Parallel()
+
 	f := newFixture(t)
-	recordingID, paths := f.recording(t, overlapping(f.original))
+	recordingID, _ := f.recording(t, overlapping(f.original))
 	require.NoError(t, f.join(t, recordingID))
 	queued := f.jobs(t)
 	require.Contains(t, queued, kindFinalize)
-	joining := filepath.Join(f.dir, paths[0]+".joining")
-	require.NoError(t, os.Rename(joining, joining+".hidden"))
+	now := f.clock.Now()
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO recording_files (id, recording_id, kind, pool_id, path, size, started_at, ended_at, created_at)
+		VALUES ($1, $2, 'segment', 'unmounted', $3, 0, $4, $4, $4)`, id.New(), recordingID, "録画/empty.m2ts"+kago.PartSuffix, now)
+	require.NoError(t, err)
 
-	require.Error(t, f.finalize(t, queued[kindFinalize]))
-	assert.FileExists(t, filepath.Join(f.dir, paths[0]))
-	assert.FileExists(t, filepath.Join(f.dir, paths[1]))
-	assert.NotContains(t, f.jobs(t), kindAnalyze)
+	err = f.finalize(t, queued[kindFinalize])
+	var snooze *river.JobSnoozeError
+	require.ErrorAs(t, err, &snooze)
 }
 
 // TestFinalizeAgain は、置き換えて名前を確定させた後に、もう一度実行しても成功することを確認する。
