@@ -315,6 +315,31 @@ func (r *Rules) List(ctx context.Context, db sqlc.DBTX) ([]*Rule, error) {
 		return nil, fmt.Errorf("failed to list rules: %w", err)
 	}
 
+	return fromRows(rows)
+}
+
+// Position は、作った順に並べたルールの位置。
+type Position struct {
+	CreatedAt time.Time
+	ID        uuid.UUID
+}
+
+// ListPage は、ルールを作った順に limit 件まで返す。after が nil でなければ、その位置より後ろのルールを返す。
+func (r *Rules) ListPage(ctx context.Context, db sqlc.DBTX, after *Position, limit int32) ([]*Rule, error) {
+	params := sqlc.ListRulesPageParams{AfterCreatedAt: nil, AfterID: nil, MaxRows: limit}
+	if after != nil {
+		params.AfterCreatedAt, params.AfterID = &after.CreatedAt, &after.ID
+	}
+	rows, err := sqlc.New(db).ListRulesPage(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list rules: %w", err)
+	}
+
+	return fromRows(rows)
+}
+
+// fromRows は、DB の行を、並びを変えずにルールにする。
+func fromRows(rows []sqlc.Rule) ([]*Rule, error) {
 	rules := make([]*Rule, 0, len(rows))
 	for _, row := range rows {
 		rule, err := fromRow(row)

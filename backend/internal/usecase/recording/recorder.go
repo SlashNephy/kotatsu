@@ -1474,6 +1474,9 @@ type endTracker struct {
 	eventID       *int64
 	// extendedUntil は、延長中に延ばした終わり。延ばしていなければゼロ値。
 	extendedUntil time.Time
+	// yields は、同じチューナーの後ろの予約に本編の終わりを削られ、予定の終わりでチューナーを譲るかどうか (recording-first)。
+	// 予定の終わりを過ぎると割り当ては計算し直されないので、過ぎる前に最後に読めた値を使う。
+	yields bool
 	// limit は、延ばせる終わりの上限。
 	limit time.Time
 	lost  bool
@@ -1533,7 +1536,7 @@ func newEndTracker(
 ) *endTracker {
 	t := &endTracker{
 		recorder: r, recordingID: recording.ID, reservationID: reservation.ID, serviceID: reservation.ServiceID, eventID: reservation.EventID,
-		extendedUntil: time.Time{}, limit: reservation.PlannedEndAt.Add(MaxExtension), lost: false,
+		extendedUntil: time.Time{}, yields: reservation.YieldsTuner, limit: reservation.PlannedEndAt.Add(MaxExtension), lost: false,
 		broadcast: nil, analyzer: atomic.Pointer[ts.Analyzer]{}, serviceID16: 0,
 		endMargin: endMargin, notBroadcast: false, leftOver: false,
 		expectedOnAir: minTime(recording.RecordedFrom, *reservation.PlannedStartAt).Add(startMargin), startMargin: startMargin, startedBefore: recording.BroadcastStartedAt != nil,
@@ -1684,29 +1687,19 @@ func (t *endTracker) check(ctx context.Context) endReason {
 		return endPlanned
 	}
 	end := *reservation.PlannedEndAt
-	t.observeBroadcast(ctx, now)
-	if t.eventID != nil {
-		program, err := t.program(ctx, q)
-		switch {
-		case errors.Is(err, errNoProgramYet):
-		case errors.Is(err, pgx.ErrNoRows):
-			t.markLost(ctx)
-		case err != nil:
-			if ctx.Err() == nil {
-				r.logger.WarnContext(ctx, "failed to reload the program", slog.Any("error", err))
-			}
-		case t.broadcast.leftAir():
-			// EIT[p/f] で放送の終わりを検知したら、終わりは broadcastEnd で決める。EPG で終了時刻が未定のままでも延ばさない (#643)。
-		default:
-			extended, until := extendEnd(program, end, t.extendedUntil, t.limit, now, t.endMargin)
-			if !until.Equal(t.extendedUntil) {
-				r.logger.InfoContext(ctx, "the program end is undecided; extending the recording",
-					slog.String("recording_id", t.recordingID.String()), slog.Time("until", until))
-			}
-			end, t.extendedUntil = extended, until
-		}
+	if now.Before(end) {
+		t.yields = reservation.YieldsTuner
 	}
+	t.observeBroadcast(ctx, now)
+	end = t.extend(ctx, q, end, now)
 	end, notBroadcast := t.broadcastEnd(end, now)
+	if t.yields && !now.Before(*reservation.PlannedEndAt) && end.After(*reservation.PlannedEndAt) {
+		// 番組が放送中でも、後ろの予約を始まりから録れるように止める。引き継ぐ前も含めて、まだ放送中になっていなければ、放送されなかったとする。
+		r.logger.InfoContext(ctx, "yielding the tuner to another reservation at the planned end",
+			domain.InvariantRecordingFirst.Attr(), slog.String("recording_id", t.recordingID.String()))
+		end = *reservation.PlannedEndAt
+		notBroadcast = notBroadcast || !t.startedBefore && t.broadcast.pending()
+	}
 	end = t.keepOvertime(ctx, *reservation.PlannedEndAt, end, now)
 	if !now.Before(end) {
 		if notBroadcast {
@@ -1719,6 +1712,37 @@ func (t *endTracker) check(ctx context.Context) endReason {
 	}
 
 	return endNone
+}
+
+// extend は、番組表の番組の終わりで録画の終わり end を延ばし、延ばした後の終わりを返す。番組が番組表から消えていれば、それを記録する。
+func (t *endTracker) extend(ctx context.Context, q *sqlc.Queries, end, now time.Time) time.Time {
+	if t.eventID == nil {
+		return end
+	}
+	r := t.recorder
+	program, err := t.program(ctx, q)
+	switch {
+	case errors.Is(err, errNoProgramYet):
+	case errors.Is(err, pgx.ErrNoRows):
+		t.markLost(ctx)
+	case err != nil:
+		if ctx.Err() == nil {
+			r.logger.WarnContext(ctx, "failed to reload the program", slog.Any("error", err))
+		}
+	case t.broadcast.leftAir():
+		// EIT[p/f] で放送の終わりを検知したら、終わりは broadcastEnd で決める。EPG で終了時刻が未定のままでも延ばさない (#643)。
+	case t.yields:
+		// 番組の途中で後ろの予約に譲るので、番組の終わりが未定でも、延びても、録画を延ばさない。
+	default:
+		extended, until := extendEnd(program, end, t.extendedUntil, t.limit, now, t.endMargin)
+		if !until.Equal(t.extendedUntil) {
+			r.logger.InfoContext(ctx, "the program end is undecided; extending the recording",
+				slog.String("recording_id", t.recordingID.String()), slog.Time("until", until))
+		}
+		end, t.extendedUntil = extended, until
+	}
+
+	return end
 }
 
 // extendEnd は、番組表の番組 program の終わりで、録画の終わり end を延ばし、延ばした後の終わりと、延長中に延ばした終わりを返す。
