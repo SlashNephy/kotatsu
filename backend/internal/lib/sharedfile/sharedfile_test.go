@@ -125,12 +125,18 @@ func TestReadDuringReplaceAndRemove(t *testing.T) {
 				dir := t.TempDir()
 				path := filepath.Join(dir, "index")
 				require.NoError(t, os.WriteFile(path, []byte("content"), 0o600))
-				done := make(chan error, 1)
-				go func() { done <- rewrite(path, remove, 500) }()
+				var rewriteErr error
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					rewriteErr = rewrite(path, remove, 500)
+				}()
+				// 途中で失敗しても、書き終えてから、dir を消させる。
+				t.Cleanup(func() { <-done })
 				for {
 					select {
-					case err := <-done:
-						require.NoError(t, err)
+					case <-done:
+						require.NoError(t, rewriteErr)
 
 						return
 					default:
