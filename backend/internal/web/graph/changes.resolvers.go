@@ -3,6 +3,7 @@ package graph
 import (
 	"context"
 
+	"github.com/SlashNephy/kotatsu/internal/web/graph/generated"
 	"github.com/SlashNephy/kotatsu/internal/web/graph/model"
 )
 
@@ -25,3 +26,8 @@ func (r *subscriptionResolver) UnreadNotificationCount(ctx context.Context) (<-c
 func (r *subscriptionResolver) ViewerSettingsChanged(ctx context.Context) (<-chan int, error) {
 	return r.subscribeViewerSettings(ctx)
 }
+
+// Subscription returns generated.SubscriptionResolver implementation.
+func (r *Resolver) Subscription() generated.SubscriptionResolver { return &subscriptionResolver{r} }
+
+type subscriptionResolver struct{ *Resolver }

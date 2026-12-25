@@ -19,6 +19,10 @@ import (
 // PruneInterval は、保持時間を過ぎたチャンクを破棄する間隔 (付録 A)。
 const PruneInterval = time.Minute
 
+// prunedRetention は、破棄したチャンクが録っていた範囲の記録を、残ったチャンクより前にさかのぼって残す時間 (付録 A)。
+// 同じ起点から続けて見る時間より十分に長くする。
+const prunedRetention = 24 * time.Hour
+
 // abandonedAfter は、担当の行のないサービスの書きかけのチャンクを、録る mikan がいないとみなすまでの、書き込みのない時間 (付録 A)。
 // 担当の行が消えたことに気づいた mikan が自分で閉じる間と、次に録り始めた mikan が書いている間は、触らないようにする。
 const abandonedAfter = 2 * time.Minute
@@ -103,6 +107,9 @@ func (w *PruneWorker) RunOnce(ctx context.Context) (int, error) {
 	if _, err := q.DeleteStaleTimeshiftPrograms(ctx, now); err != nil {
 		errs = append(errs, fmt.Errorf("failed to delete old timeshift programs: %w", err))
 	}
+	if _, err := q.DeleteStalePrunedTimeshiftChunks(ctx, sqlc.DeleteStalePrunedTimeshiftChunksParams{Now: now, KeptSeconds: int64(prunedRetention.Seconds())}); err != nil {
+		errs = append(errs, fmt.Errorf("failed to delete the old records of pruned timeshift chunks: %w", err))
+	}
 	if pruned > 0 {
 		w.logger.InfoContext(ctx, "pruned timeshift chunks", slog.Int("count", pruned))
 	}
@@ -129,6 +136,10 @@ func (w *PruneWorker) prune(ctx context.Context, chunk *sqlc.ListExpiredTimeshif
 		}
 		if err := w.store.Remove(kago.TimeshiftPoolID, chunk.Path, chunk.ID); err != nil {
 			return err
+		}
+		// 残ったチャンクの再生の位置がずれないように、録っていた範囲を残す。
+		if err := q.RecordPrunedTimeshiftChunk(ctx, chunk.ID); err != nil {
+			return fmt.Errorf("failed to record the range of the chunk: %w", err)
 		}
 		if _, err := q.DeleteTimeshiftChunk(ctx, chunk.ID); err != nil {
 			return fmt.Errorf("failed to delete the row: %w", err)

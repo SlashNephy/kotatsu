@@ -1615,6 +1615,16 @@ CREATE TABLE timeshift_chunks (
 );
 CREATE INDEX timeshift_chunks_service_started_at_idx ON timeshift_chunks (service_id, started_at);
 
+-- 破棄したタイムシフトのチャンクが録っていた範囲 (設計書 5.7)。破棄のジョブが、チャンクを消すときに記録する。
+-- 再生の時間は途切れた区間を含めないので、起点より後のチャンクを破棄した後も、残ったチャンクの位置をずらさずに求めるのに使う。
+CREATE TABLE timeshift_pruned_chunks (
+  id uuid PRIMARY KEY,
+  service_id bigint NOT NULL REFERENCES services (id) ON DELETE CASCADE,
+  started_at timestamptz NOT NULL,
+  ended_at timestamptz NOT NULL
+);
+CREATE INDEX timeshift_pruned_chunks_service_ended_at_idx ON timeshift_pruned_chunks (service_id, ended_at);
+
 -- タイムシフトで録っている間の、放送中の番組の履歴 (設計書 5.7)。チャンクの時間軸に番組名を重ねて見せるのに使う。
 -- 番組の変わり目を mikan が記録するので、ended_at が NULL の行が、今放送中の番組。
 CREATE TABLE timeshift_programs (

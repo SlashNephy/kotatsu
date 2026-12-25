@@ -21,6 +21,8 @@ type LostCommit struct {
 
 	marker    []byte
 	delivered bool
+	// statement なら、COMMIT ではなく、marker を含む問い合わせを実行したところで切る。
+	statement bool
 	lost      atomic.Bool
 }
 
@@ -30,7 +32,15 @@ type LostCommit struct {
 func NewLostCommit(tb testing.TB, pool *pgxpool.Pool, marker string, delivered bool) *LostCommit {
 	tb.Helper()
 
-	l := &LostCommit{Pool: nil, OnLost: nil, marker: []byte(marker), delivered: delivered, lost: atomic.Bool{}}
+	return newLostCommit(tb, pool, marker, delivered, false)
+}
+
+// newLostCommit は LostCommit を作る。statement なら、COMMIT ではなく marker を含む問い合わせで切る。
+// プールは作った直後から裏で接続することがあるので、切る条件はすべてプールより先に決める。
+func newLostCommit(tb testing.TB, pool *pgxpool.Pool, marker string, delivered, statement bool) *LostCommit {
+	tb.Helper()
+
+	l := &LostCommit{Pool: nil, OnLost: nil, marker: []byte(marker), delivered: delivered, statement: statement, lost: atomic.Bool{}}
 	cfg := pool.Config().Copy()
 	dial := cfg.ConnConfig.DialFunc
 	cfg.ConnConfig.DialFunc = func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -49,12 +59,21 @@ func NewLostCommit(tb testing.TB, pool *pgxpool.Pool, marker string, delivered b
 	return l
 }
 
-// Lost は、COMMIT で接続を切ったかどうかを返す。
+// NewLostResponse は、NewLostCommit と同じく、marker を含む問い合わせの、最初の 1 回の応答だけが失われるプールを作る。
+// 引数のない問い合わせは、pgx が準備を分けずに送るので、切れない。
+// トランザクションを使わない 1 文の書き込みが、確定したのに失敗に見える状態を作るのに使う。
+func NewLostResponse(tb testing.TB, pool *pgxpool.Pool, marker string) *LostCommit {
+	tb.Helper()
+
+	return newLostCommit(tb, pool, marker, true, true)
+}
+
+// Lost は、COMMIT か問い合わせで接続を切ったかどうかを返す。
 func (l *LostCommit) Lost() bool {
 	return l.lost.Load()
 }
 
-// lostCommitConn は、marker を含む問い合わせを送った後の COMMIT で切れる接続。
+// lostCommitConn は、marker を含む問い合わせを送った後の COMMIT か、その問い合わせの実行で切れる接続。
 type lostCommitConn struct {
 	net.Conn
 
@@ -66,10 +85,13 @@ type lostCommitConn struct {
 var _ net.Conn = new(lostCommitConn)
 
 func (c *lostCommitConn) Write(b []byte) (int, error) {
+	// pgx は、問い合わせの文を先に送って準備し、応答を読んでから実行を送るので、実行は、marker を送った次の書き込みになる。
+	executes := c.owner.statement && c.marked.Load()
 	if bytes.Contains(b, c.owner.marker) {
 		c.marked.Store(true)
 	}
-	if !c.marked.Load() || !bytes.Contains(b, []byte("commit\x00")) || c.owner.lost.Swap(true) {
+	commits := !c.owner.statement && c.marked.Load() && bytes.Contains(b, []byte("commit\x00"))
+	if !executes && !commits || c.owner.lost.Swap(true) {
 		return c.Conn.Write(b)
 	}
 	if c.owner.OnLost != nil {

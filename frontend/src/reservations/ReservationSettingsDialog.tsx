@@ -1,17 +1,8 @@
-import {
-  Alert,
-  Button,
-  Group,
-  Modal,
-  NumberInput,
-  Select,
-  Stack,
-  Switch,
-  Text,
-} from '@mantine/core';
+import { Alert, Button, Group, Modal, Select, Stack, Switch, Text } from '@mantine/core';
 import { Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { graphql, useMutation } from 'react-relay';
+import { DraftNumberInput } from '../futon/DraftNumberInput';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import {
   frameRateLabel,
@@ -374,14 +365,14 @@ function Form({ id, onClose, onReserved }: Props) {
             disabled={inFlight}
           />
         )}
-        <NumberInput
+        <DraftNumberInput
           label={t('rules.priority')}
           description={`${t('reservations.settings.priorityRange')}${inherited(
             rulePriority !== null,
             String(rulePriority ?? defaults.priority),
           )}`}
-          value={priority ?? ''}
-          onChange={(value) => setPriority(typeof value === 'number' ? value : null)}
+          value={priority}
+          onChange={setPriority}
           min={-10}
           max={10}
           allowDecimal={false}

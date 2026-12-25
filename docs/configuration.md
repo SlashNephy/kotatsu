@@ -320,6 +320,7 @@ tenban、nekonote、kyusuと、EDCBを使うnabeは、これがないと起動�
 Kotatsuは、TOTPの秘密キーやWebhookの署名用の秘密キーを、この秘密キーで暗号化してDBに保存します。
 秘密キーを変えたりなくしたりすると、暗号化した値を読めなくなります。
 その場合は、TOTPとWeb Pushの設定し直し、Webhookの作り直し、外部の連携のやり直し（Annict、AniList、Simkl、Googleのアプリの登録とアカウントの連携、AnnictとTMDBのトークンの登録）が必要です。
+Web Pushは、`kotatsu admin reset-web-push`で復号できなくなったキーを消してから、端末ごとに有効にし直します（[operations.md](operations.md#ほかの手段)）。
 
 Have I Been Pwnedに照会するかどうかは、連携の画面（`/admin/integrations`）で決めます。
 照会には、パスワードのハッシュの先頭5文字だけを送ります。

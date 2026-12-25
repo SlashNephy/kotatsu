@@ -2,6 +2,7 @@ package stream
 
 import (
 	"context"
+	"slices"
 	"time"
 	"uuid"
 
@@ -99,12 +100,8 @@ func trim(segments []*segment) []*piece {
 		if i > 0 && !seg.continues && len(seg.index) > 0 && len(segments[i-1].index) > 0 {
 			prev := pieces[i-1]
 			first := seg.index[0]
-			for _, entry := range segments[i-1].index {
-				if entry.Offset >= prev.from && ts.PTSDiff(first.PTS, entry.PTS) >= 0 {
-					prev.to = entry.Offset
-
-					break
-				}
+			if offset, ok := overlap(prev, seg); ok {
+				prev.to = offset
 			}
 			p.from = first.Offset
 		}
@@ -112,6 +109,30 @@ func trim(segments []*segment) []*piece {
 	}
 
 	return pieces
+}
+
+// maxClockSkew は、セグメントを書いた mikan どうしの時計のずれとして見込む上限。
+const maxClockSkew = time.Minute
+
+// overlap は、prev のうち next と重なる区間の始まりの、バイトの位置を返す。重なりがなければ false を返す。
+// PTS は約 26.5 時間で一周するので、半周を超えて離れると前後が逆に見える。途切れた間に放送局の PTS が戻ることもある。
+// そこで、重なりは prev の終わりから数え、セグメントの時刻から求めた長さに時計のずれを足したものより長ければ、重なっていないとみなす。
+func overlap(prev *piece, next *segment) (int64, bool) {
+	first := next.index[0].PTS
+	index := prev.segment.index
+	length := time.Duration(ts.PTSDiff(first, index[len(index)-1].PTS)) * time.Second / ts.PTSClock
+	if endedAt := prev.segment.endedAt; endedAt != nil && length > endedAt.Sub(next.startedAt)+maxClockSkew {
+		return 0, false
+	}
+	offset, found := int64(0), false
+	for _, entry := range slices.Backward(index) {
+		if entry.Offset < prev.from || ts.PTSDiff(first, entry.PTS) < 0 {
+			break
+		}
+		offset, found = entry.Offset, true
+	}
+
+	return offset, found
 }
 
 // seek は、再生の時間で start の位置に最も近い手前の I フレームを探し、その範囲の添え字と、バイト位置と、時間を返す。

@@ -143,7 +143,10 @@ func (r *Recorder) record(ctx context.Context, assignment *recording.Assignment)
 	// 落ちた mikan の代わりに取ったなら、書きかけのチャンクと番組を閉じる。
 	// 止まる mikan から引き継いだなら、古い mikan がまだ書いていて、自分で閉じるので、閉じない。
 	if !assignment.HandedOver {
-		if _, err := closeStale(ctx, sqlc.New(r.pool), r.store, assignment.ServiceID, time.Time{}); err != nil {
+		closeCtx, cancel := context.WithTimeout(ctx, databaseTimeout)
+		_, err := closeStale(closeCtx, sqlc.New(r.pool), r.store, assignment.ServiceID, time.Time{})
+		cancel()
+		if err != nil {
 			return err
 		}
 	}
@@ -782,7 +785,9 @@ type programTracker struct {
 func (r *Recorder) newProgramTracker(ctx context.Context, logger *slog.Logger, serviceID int64, pending *pendingWrites) (*programTracker, error) {
 	sid, ok := ts.BroadcastServiceID(serviceID)
 	t := &programTracker{recorder: r, logger: logger, serviceID: serviceID, sid: sid, ok: ok, current: nil, pending: pending}
-	program, err := sqlc.New(r.pool).GetOpenTimeshiftProgram(ctx, serviceID)
+	dbCtx, cancel := context.WithTimeout(ctx, databaseTimeout)
+	defer cancel()
+	program, err := sqlc.New(r.pool).GetOpenTimeshiftProgram(dbCtx, serviceID)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:

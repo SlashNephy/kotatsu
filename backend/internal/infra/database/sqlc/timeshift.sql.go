@@ -110,6 +110,29 @@ func (q *Queries) CloseTimeshiftChunk(ctx context.Context, arg CloseTimeshiftChu
 	return result.RowsAffected(), nil
 }
 
+const deleteStalePrunedTimeshiftChunks = `-- name: DeleteStalePrunedTimeshiftChunks :execrows
+DELETE FROM timeshift_pruned_chunks p
+WHERE p.ended_at + $1::bigint * interval '1 second' < coalesce(
+    (SELECT min(c.started_at) FROM timeshift_chunks c WHERE c.service_id = p.service_id),
+    $2::timestamptz
+  )
+`
+
+type DeleteStalePrunedTimeshiftChunksParams struct {
+	KeptSeconds int64
+	Now         time.Time
+}
+
+// 残っている最も早いチャンクの始まり (チャンクが 1 つもなければ今) より、kept_seconds 秒以上前に終わったチャンクの記録を消す。
+// 起点は再生し始めたときのまま変わらないので、破棄した後もしばらく残す。
+func (q *Queries) DeleteStalePrunedTimeshiftChunks(ctx context.Context, arg DeleteStalePrunedTimeshiftChunksParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteStalePrunedTimeshiftChunks, arg.KeptSeconds, arg.Now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteStaleTimeshiftPrograms = `-- name: DeleteStaleTimeshiftPrograms :execrows
 DELETE FROM timeshift_programs p
 WHERE p.ended_at IS NOT NULL
@@ -730,6 +753,44 @@ func (q *Queries) ListOpenTimeshiftChunks(ctx context.Context, serviceID int64) 
 	return items, nil
 }
 
+const listPrunedTimeshiftChunks = `-- name: ListPrunedTimeshiftChunks :many
+SELECT started_at, ended_at FROM timeshift_pruned_chunks
+WHERE service_id = $1 AND ended_at > $2::timestamptz AND started_at < $3::timestamptz
+ORDER BY started_at, id
+`
+
+type ListPrunedTimeshiftChunksParams struct {
+	ServiceID int64
+	Since     time.Time
+	Until     time.Time
+}
+
+type ListPrunedTimeshiftChunksRow struct {
+	StartedAt time.Time
+	EndedAt   time.Time
+}
+
+// 破棄したチャンクのうち、since より後に終わり、until より前に始まったものが録っていた範囲を、始まりの順に返す。
+func (q *Queries) ListPrunedTimeshiftChunks(ctx context.Context, arg ListPrunedTimeshiftChunksParams) ([]ListPrunedTimeshiftChunksRow, error) {
+	rows, err := q.db.Query(ctx, listPrunedTimeshiftChunks, arg.ServiceID, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPrunedTimeshiftChunksRow{}
+	for rows.Next() {
+		var i ListPrunedTimeshiftChunksRow
+		if err := rows.Scan(&i.StartedAt, &i.EndedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReservationsUsingTunersBetween = `-- name: ListReservationsUsingTunersBetween :many
 SELECT r.id, r.assigned_tuner, r.service_id, s.channel_type, s.channel
 FROM reservations r
@@ -1264,6 +1325,17 @@ type MarkTimeshiftStreamOpenedParams struct {
 // 担当を取った mikan が、ストリームを開いたことを記録する。
 func (q *Queries) MarkTimeshiftStreamOpened(ctx context.Context, arg MarkTimeshiftStreamOpenedParams) error {
 	_, err := q.db.Exec(ctx, markTimeshiftStreamOpened, arg.Generation, arg.Now, arg.ID)
+	return err
+}
+
+const recordPrunedTimeshiftChunk = `-- name: RecordPrunedTimeshiftChunk :exec
+INSERT INTO timeshift_pruned_chunks (id, service_id, started_at, ended_at)
+SELECT c.id, c.service_id, c.started_at, c.ended_at FROM timeshift_chunks c WHERE c.id = $1 AND c.ended_at > c.started_at
+`
+
+// 破棄するチャンクが録っていた範囲を残す。
+func (q *Queries) RecordPrunedTimeshiftChunk(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, recordPrunedTimeshiftChunk, id)
 	return err
 }
 
