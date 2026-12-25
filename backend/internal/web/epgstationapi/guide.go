@@ -164,7 +164,7 @@ func (h *Handler) Schedules(w http.ResponseWriter, r *http.Request) {
 		byService[rows[i].ID] = schedule
 		ids = append(ids, rows[i].ID)
 	}
-	programs, err := h.queries.ListProgramsInRange(r.Context(), query.ListProgramsInRangeParams{ServiceIDs: ids, FromAt: from, ToAt: to})
+	programs, err := h.queries.ListProgramsInRange(r.Context(), query.ListProgramsInRangeParams{ServiceIDs: ids, FromAt: from, ToAt: to, Now: h.clock.Now()})
 	if err != nil {
 		h.fail(w, r, fmt.Errorf("failed to list the programs: %w", err))
 

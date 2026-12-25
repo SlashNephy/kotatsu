@@ -15,6 +15,7 @@ import (
 	"math"
 	"os"
 	"path"
+	"slices"
 	"time"
 	"uuid"
 
@@ -70,6 +71,7 @@ const (
 var (
 	errRecordingNotFound = errors.New("the recording no longer exists")
 	errNotFinished       = errors.New("the recording has not finished")
+	errNotReplaced       = errors.New("the joined file is not in place")
 )
 
 // Inserter は、ジョブをトランザクションの中で投入する。*jobs.Client が満たす。
@@ -659,6 +661,9 @@ func (w *FinalizeWorker) NextRetry(job *river.Job[FinalizeArgs]) time.Time {
 // Work は、録画ごとの advisory lock を取ってから、つないだファイルに置き換える。
 // 録画ファイルを読むジョブ (変換、CM の見分け、解析) が読んでいる間に、ファイルを置き換えたりインデックスを消したりしないよう、
 // ロックが取れなければ、後でやり直す (#1719)。
+//
+// つないだファイルか、消すセグメントのプールのディレクトリが見えなければ、マウントされるのを待つ。ファイルがないことを
+// 置き換え済みとみなすので、見えないまま進めると、置き換えずに終わって録画の後半を失う。
 func (w *FinalizeWorker) Work(ctx context.Context, job *river.Job[FinalizeArgs]) error {
 	conn, err := w.conns.Acquire(ctx)
 	if err != nil {
@@ -705,25 +710,8 @@ func (w *FinalizeWorker) work(ctx context.Context, job *river.Job[FinalizeArgs])
 		// つないだファイルと元のセグメントを消す。置き換えると、消した録画のファイルを作り直してしまう (#514)。
 		return w.removeAll(&job.Args, joining)
 	}
-	// ディスクが外れて、空のマウントポイントだけが残っているか、ディレクトリがないと、一時ファイルが見つからず、もう置き換えたものと取り違える。
-	// 済ませたとみなすと、つなぎ直しても置き換わらず、録画の後半を失うので、プールの中を確認できるまで待つ (#3225)。
-	// ほかのプールのセグメントも、見えない間に消したとみなすと残り続けるので、同じく待つ。置き換えた後のやり直しでは確認しない。
-	// 最後のファイルを消して空になったプールを、外れているとみなして、待ち続けるためである。
-	pools := []string{job.Args.PoolID}
-	if _, err := os.Lstat(joining); err == nil {
-		for _, file := range job.Args.Removed {
-			pools = append(pools, file.PoolID)
-		}
-	}
-	checker := w.store.NewChecker()
-	defer checker.Close()
-	for _, poolID := range pools {
-		if err := checker.Available(poolID); err != nil {
-			w.logger.WarnContext(ctx, "postponed replacing the first segment with the joined file; the storage pool may not be mounted",
-				slog.String("recording_id", job.Args.RecordingID.String()), slog.String("pool_id", poolID), slog.Any("error", err))
-
-			return river.JobSnooze(unmountedSnooze)
-		}
+	if err := w.awaitPools(ctx, &job.Args, joining); err != nil {
+		return err
 	}
 	// 最初のセグメントのインデックスは、置き換えると合わなくなるので、先に消す。解析のジョブが作り直す。
 	index := kago.IndexLocation(job.Args.FileID)
@@ -736,6 +724,10 @@ func (w *FinalizeWorker) work(ctx context.Context, job *river.Job[FinalizeArgs])
 	if err := sharedfile.Rename(joining, target); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("failed to replace the first segment with the joined file: %w", err)
 	}
+	// 元のセグメントを消すと、つないだファイルを作り直せないので、置き換わったことを確認してから消す。
+	if err := w.checkReplaced(ctx, &job.Args); err != nil {
+		return err
+	}
 	for _, file := range job.Args.Removed {
 		if err := w.store.Remove(file.PoolID, file.Path, file.ID); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("failed to remove the joined segment %s: %w", file.Path, err)
@@ -743,7 +735,9 @@ func (w *FinalizeWorker) work(ctx context.Context, job *river.Job[FinalizeArgs])
 	}
 
 	// つないだファイルの名前を確定させる (#2449)。やり直したときは、もう確定させてある。
-	if err := settle(ctx, w.pool, w.store, w.logger.With(slog.String("recording_id", job.Args.RecordingID.String())), job.Args.RecordingID); err != nil {
+	if err := settle(ctx, w.pool, w.store, w.logger.With(slog.String("recording_id", job.Args.RecordingID.String())), job.Args.RecordingID); errors.Is(err, kago.ErrPoolNotMounted) {
+		return river.JobSnooze(unmountedSnooze)
+	} else if err != nil {
 		return fmt.Errorf("failed to settle the joined file: %w", err)
 	}
 
@@ -759,6 +753,83 @@ func (w *FinalizeWorker) work(ctx context.Context, job *river.Job[FinalizeArgs])
 		}
 
 		return nil
+	})
+}
+
+// awaitPools は、つないだファイルと消すセグメントのプールが見えなければ、マウントされるまで待たせるエラーを返す。
+// ディスクが外れて、空のマウントポイントだけが残っているか、ディレクトリがないと、一時ファイル joining が見つからず、もう置き換えたものと取り違える。
+// 済ませたとみなすと、つなぎ直しても置き換わらず、録画の後半を失うので、プールの中を確認できるまで待つ (#3225)。
+// ほかのプールのセグメントも、見えない間に消したとみなすと残り続けるので、同じく待つ。置き換えた後のやり直しでは、ディレクトリがあるかだけを確認する。
+// 最後のファイルを消して空になったプールを、外れているとみなして、待ち続けるためである。
+func (w *FinalizeWorker) awaitPools(ctx context.Context, args *FinalizeArgs, joining string) error {
+	if err := w.checkMounted(args); errors.Is(err, kago.ErrPoolNotMounted) {
+		return river.JobSnooze(unmountedSnooze)
+	} else if err != nil {
+		return err
+	}
+	pools := []string{args.PoolID}
+	if _, err := os.Lstat(joining); err == nil {
+		for _, file := range args.Removed {
+			pools = append(pools, file.PoolID)
+		}
+	}
+	checker := w.store.NewChecker()
+	defer checker.Close()
+	for _, poolID := range pools {
+		if err := checker.Available(poolID); err != nil {
+			w.logger.WarnContext(ctx, "postponed replacing the first segment with the joined file; the storage pool may not be mounted",
+				slog.String("recording_id", args.RecordingID.String()), slog.String("pool_id", poolID), slog.Any("error", err))
+
+			return river.JobSnooze(unmountedSnooze)
+		}
+	}
+
+	return nil
+}
+
+// checkMounted は、つないだファイルと、消すセグメントのプールを操作できるかを確認する。
+func (w *FinalizeWorker) checkMounted(args *FinalizeArgs) error {
+	if err := w.store.CheckMounted(args.PoolID); err != nil {
+		return err
+	}
+	for _, file := range args.Removed {
+		if err := w.store.CheckMounted(file.PoolID); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// checkReplaced は、つないだファイルが、記録のとおりの場所と大きさであることを確認する。違えば errNotReplaced を返す。
+// やり直したときは、名前を確定させた後か、名前を移してから記録を書き換える前 (adoptable) のこともある。
+func (w *FinalizeWorker) checkReplaced(ctx context.Context, args *FinalizeArgs) error {
+	return pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+		q := sqlc.New(tx)
+		files, err := q.ListRecordingFiles(ctx, args.RecordingID)
+		if err != nil {
+			return fmt.Errorf("failed to list the recording files: %w", err)
+		}
+		i := slices.IndexFunc(files, func(file sqlc.RecordingFile) bool { return file.ID == args.FileID })
+		if i < 0 {
+			// 置き換えを待つ間に、記録が消された。
+			return nil
+		}
+		file := &files[i]
+		info, err := w.store.Stat(file.PoolID, file.Path)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("failed to inspect the joined file: %w", err)
+		}
+		if err == nil && info.Size() == file.Size {
+			return nil
+		}
+		if err != nil && kago.IsPart(file.Path) {
+			if ok, err := adoptable(ctx, q, w.store, file); ok || err != nil {
+				return err
+			}
+		}
+
+		return fmt.Errorf("%w: %s", errNotReplaced, file.Path)
 	})
 }
 

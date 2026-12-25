@@ -630,6 +630,26 @@ func TestFinalizeCleansUpDeletedRecording(t *testing.T) {
 	}
 }
 
+// TestFinalizeEndsForDeletedRecordingOnDetachedPool は、つないだ後に録画が消されていたら、プールのディレクトリが見えなくても、
+// 待ち続けずに終えることを確認する (設計書 5.4)。
+func TestFinalizeEndsForDeletedRecordingOnDetachedPool(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recordingID, _ := f.recording(t, overlapping(f.original))
+	require.NoError(t, f.join(t, recordingID))
+	queued := f.jobs(t)
+	require.Contains(t, queued, kindFinalize)
+	_, err := f.pool.Exec(t.Context(), "DELETE FROM recordings WHERE id = $1", recordingID)
+	require.NoError(t, err)
+
+	restore := hidePool(t, f.dir)
+	err = f.finalize(t, queued[kindFinalize])
+	restore()
+	require.NoError(t, err)
+	assert.NotContains(t, f.jobs(t), kindAnalyze)
+}
+
 // TestFinalizeWaitsForDetachedPool は、つないだ後にディスクが外れ、プールのディレクトリが空かなくなっていれば、置き換えを済ませたとみなさずに、
 // 後でやり直すことを確認する (#3225)。済ませたとみなすと、つなぎ直しても、つないだファイルが録画に入らず、録画の後半を失う。
 func TestFinalizeWaitsForDetachedPool(t *testing.T) {
@@ -1028,17 +1048,6 @@ func TestJoinWaitsForUnmountedPoolToSettle(t *testing.T) {
 	require.ErrorAs(t, err, &snooze)
 	assert.FileExists(t, filepath.Join(f.dir, paths[0]))
 	assert.NotContains(t, f.jobs(t), kindThumbnail)
-}
-
-// hidePool は、プールのディレクトリ dir を別の場所に移し、元に戻す関数を返す。マウントが外れた状態の代わりに使う。
-func hidePool(t *testing.T, dir string) func() {
-	t.Helper()
-	hidden := filepath.Join(t.TempDir(), "hidden")
-	require.NoError(t, os.Rename(dir, hidden))
-
-	return func() {
-		require.NoError(t, os.Rename(hidden, dir))
-	}
 }
 
 // TestJoinWaitsForUnavailablePool は、分かれたセグメントをつなぐときに、保存先のプールを確認できなければ、取りやめずに待ち、
