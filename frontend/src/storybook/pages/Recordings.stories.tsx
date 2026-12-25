@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, userEvent, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import type { DemoRoot } from '../../demo';
 import { paginate } from '../../demo/data';
@@ -107,31 +107,33 @@ export const HasMore: Story = {
 // 視聴者ロールのユーザー (録画を消せない) から見たとき。まとめて消すボタンを出さない。
 export const AsViewer: Story = { args: { overrides: asViewer('VIEWER') } };
 
+// selectFirst は、選ぶのを始め、選べる最初の録画を選ぶ。録画中の録画は消せないので、選べない。
+// 絞り込みの欄にもチェックボックスがあるので、録画のカードだけが持つ aria-disabled で見分ける。
+async function selectFirst(canvas: Parameters<NonNullable<Story['play']>>[0]['canvas']) {
+  await userEvent.click(await canvas.findByRole('button', { name: '選ぶ' }));
+  const card = await waitFor(async () => {
+    const found = canvas
+      .queryAllByRole('checkbox')
+      .find((checkbox) => checkbox.getAttribute('aria-disabled') === 'false');
+    await expect(found).toBeDefined();
+
+    return found!;
+  });
+  await userEvent.click(card);
+  await canvas.findByRole('button', { name: '選んだ1件を削除' });
+}
+
 // まとめて消す録画を選んでいるとき。
 export const Selecting: Story = {
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: '選ぶ' }));
-    // 録画中の録画は消せないので、選べる録画のうち最初のものを選ぶ。
-    const selectable = (await canvas.findAllByRole('checkbox')).find(
-      (checkbox) => checkbox.getAttribute('aria-disabled') !== 'true',
-    );
-    if (selectable !== undefined) {
-      await userEvent.click(selectable);
-    }
+    await selectFirst(canvas);
   },
 };
 
 // まとめて消した後の通知。
 export const Deleted: Story = {
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: '選ぶ' }));
-    // 録画中の録画は消せないので、選べる録画のうち最初のものを選ぶ。
-    const selectable = (await canvas.findAllByRole('checkbox')).find(
-      (checkbox) => checkbox.getAttribute('aria-disabled') !== 'true',
-    );
-    if (selectable !== undefined) {
-      await userEvent.click(selectable);
-    }
+    await selectFirst(canvas);
     await userEvent.click(await canvas.findByRole('button', { name: '選んだ1件を削除' }));
     // 確認のダイアログは、Story の外 (ポータル) に出る。
     const dialog = await within(document.body).findByRole('dialog');

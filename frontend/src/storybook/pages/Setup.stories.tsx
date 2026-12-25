@@ -8,7 +8,8 @@ import { holdAll, PageStory } from '../PageStory';
 const meta = {
   title: 'ページ/初期設定',
   component: PageStory,
-  args: { url: '/setup' },
+  // デモは管理者を作り終えた応答を返し、画面はホームへ移る。作る前の応答に差し替える。
+  args: { url: '/setup', auth: { '/internal/auth/setup': { required: true } } },
   parameters: { layout: 'fullscreen' },
 } satisfies Meta<typeof PageStory>;
 

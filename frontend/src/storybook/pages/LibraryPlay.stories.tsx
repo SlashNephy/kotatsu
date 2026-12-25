@@ -38,7 +38,9 @@ const broadcast = {
   recordedFrom,
   recordedUntil,
   service: { id: 'Service:1024', name: 'こたつテレビ', logoUrl: null },
+  guideAvailable: false,
   program: {
+    eventId: 1,
     name: '[字]こたつの時間',
     description: 'こたつで過ごす冬の夜を、家族の会話とともに描きます。',
     extended: [],
