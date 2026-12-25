@@ -19,6 +19,8 @@ import (
 // バージョン 4 で、境目の候補の時刻の基準を、最初の映像の PES から、最初の I フレームに移した (#1811)。
 // バージョン 5 で、学習の規則を変えた (#1883)。形式は同じだが、材料には学習した枠とその枠で計測した点数が入るので、バージョン 4 までの材料から
 // 判定し直すと、帯の端のアイコンを局ロゴとした結果がそのまま残る。読み直させるために上げる。
+// 時刻の空きを詰めないようにしたとき (logoDetectorVersion の 9) は、上げていない。空きのない録画の材料は変わらないので、
+// 空きが詰まっているかもしれない材料だけを、読み直させる (hasClosedGap)。
 const materialFormatVersion = 5
 
 const (
@@ -32,6 +34,9 @@ const (
 )
 
 var errBrokenMaterial = errors.New("the CM detection material is broken")
+
+// closedGap は、FFmpeg が既定で詰める時刻の空きの下限 (-dts_delta_threshold の既定値)。
+const closedGap = 10 * time.Second
 
 // SegmentMaterial は、録画の 1 つのセグメントの材料。Path は、セグメントのファイルの、保存先プールの中のパス。
 // 材料を作った後にセグメントをつないだり名前を変えたりしたら、パスが合わなくなるので、材料を使わずに読み直す。
@@ -59,6 +64,15 @@ type materialSegmentInfo struct {
 	Bounds         []materialBound `json:"bounds"`
 	BoundsDuration float64         `json:"boundsDuration"`
 	Offset         float64         `json:"offset"`
+	// LongGaps は、フレームどうしの時刻の差のうち、int32 のマイクロ秒 (約 35 分) に収まらないもの。なければ空にする。
+	// logoDetectorVersion が 8 までの材料には、この項目がなく (nil)、時刻の空きが詰まっていることがある (hasClosedGap)。
+	LongGaps []materialGap `json:"longGaps"`
+}
+
+// materialGap は、Frame 番目のフレームの、前のフレームとの時刻の差のうち、数の並びの int32 に入らなかった残り (マイクロ秒)。
+type materialGap struct {
+	Frame  int   `json:"frame"`
+	RestUs int64 `json:"restUs"`
 }
 
 // materialBound は、境目の候補。
@@ -70,6 +84,7 @@ type materialBound struct {
 // EncodeMaterials は、録画の材料を、DB に残すバイト列にする (#1507)。
 // 先頭に JSON の長さ (int32、リトルエンディアン)、続けて JSON、続けて数の並びを並べ、全体を gzip で縮める。
 // フレームの時刻は、1 フレーム目をマイクロ秒で JSON に書き、2 フレーム目からは前との差を int32 のマイクロ秒で並べる。
+// int32 に収まらない差は、収まらない分を JSON に書く (LongGaps)。
 func EncodeMaterials(segments []SegmentMaterial) ([]byte, error) {
 	header := materialHeader{Version: materialFormatVersion, Segments: make([]materialSegmentInfo, 0, len(segments))}
 	var body bytes.Buffer
@@ -78,18 +93,24 @@ func EncodeMaterials(segments []SegmentMaterial) ([]byte, error) {
 		if len(m.Times) != len(m.Measures) || len(m.Times) == 0 {
 			return nil, fmt.Errorf("the material of %s has %d timestamps and %d measures", s.Path, len(m.Times), len(m.Measures))
 		}
-		header.Segments = append(header.Segments, materialSegmentInfo{
+		info := materialSegmentInfo{
 			Path: s.Path, Fps: m.Fps, DurationUs: m.Duration.Microseconds(), Corner: int(m.Corner),
 			Box: [4]int{m.Box.X, m.Box.Y, m.Box.W, m.Box.H}, Frames: len(m.Times), FirstUs: micros(m.Times[0]),
 			Bounds: encodeBounds(m.bounds), BoundsDuration: m.boundsDuration, Offset: m.offset,
-		})
+			LongGaps: []materialGap{},
+		}
 		// 差は、丸めたマイクロ秒どうしの差にして、足し戻したときに誤差が溜まらないようにする。
 		previous := math.Round(m.Times[0] * 1e6)
-		for _, t := range m.Times[1:] {
+		for i, t := range m.Times[1:] {
 			current := math.Round(t * 1e6)
-			appendLE(&body, int32(clampFloat(current-previous, math.MinInt32, math.MaxInt32)))
+			delta := clampFloat(current-previous, math.MinInt32, math.MaxInt32)
+			appendLE(&body, int32(delta))
+			if rest := current - previous - delta; rest != 0 {
+				info.LongGaps = append(info.LongGaps, materialGap{Frame: i + 1, RestUs: int64(rest)})
+			}
 			previous = current
 		}
+		header.Segments = append(header.Segments, info)
 		for _, measure := range m.Measures {
 			appendLE(&body, int16(clampFloat(math.Round(measure.Score*scoreScale), math.MinInt16, math.MaxInt16)))
 		}
@@ -122,7 +143,8 @@ func EncodeMaterials(segments []SegmentMaterial) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// DecodeMaterials は、EncodeMaterials で作ったバイト列を読み戻す。形式のバージョンが違うか、壊れていれば、errBrokenMaterial を包んで返す。
+// DecodeMaterials は、EncodeMaterials で作ったバイト列を読み戻す。形式のバージョンが違うか、壊れているか、
+// 時刻の空きが詰まっているかもしれなければ、errBrokenMaterial を包んで返す。
 func DecodeMaterials(data []byte) ([]SegmentMaterial, error) {
 	zr, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
@@ -157,10 +179,14 @@ func DecodeMaterials(data []byte) ([]SegmentMaterial, error) {
 			Times: make([]float64, 0, info.Frames), Measures: make([]logo.Measure, info.Frames),
 			bounds: decodeBounds(info.Bounds), boundsDuration: info.BoundsDuration, offset: info.Offset,
 		}
+		rests := make(map[int]int64, len(info.LongGaps))
+		for _, gap := range info.LongGaps {
+			rests[gap.Frame] = gap.RestUs
+		}
 		at := info.FirstUs
 		m.Times = append(m.Times, float64(at)/1e6)
-		for range info.Frames - 1 {
-			at += int64(r.int32())
+		for i := range info.Frames - 1 {
+			at += int64(r.int32()) + rests[i+1]
 			m.Times = append(m.Times, float64(at)/1e6)
 		}
 		for i := range info.Frames {
@@ -175,10 +201,21 @@ func DecodeMaterials(data []byte) ([]SegmentMaterial, error) {
 		if r.err != nil {
 			return nil, fmt.Errorf("%w: %s is truncated", errBrokenMaterial, info.Path)
 		}
+		if info.LongGaps == nil && m.hasClosedGap() {
+			return nil, fmt.Errorf("%w: the timestamps of %s have closed gaps", errBrokenMaterial, info.Path)
+		}
 		segments = append(segments, SegmentMaterial{Path: info.Path, Material: m})
 	}
 
 	return segments, nil
+}
+
+// hasClosedGap は、時刻の空きが詰まった材料かもしれないかを返す。詰まった材料は、フレームの時刻の終わりが、ファイルの長さより
+// 詰めた分だけ短い。録画の終わりの映像が欠けた材料とは見分けられないので、それも読み直させる。ファイルの長さが分からなければ false にする。
+func (m *Material) hasClosedGap() bool {
+	end := seconds(m.Times[len(m.Times)-1] + 1/m.Fps)
+
+	return max(m.Duration, seconds(m.boundsDuration))-end >= closedGap
 }
 
 // micros は、秒をマイクロ秒の整数にする。

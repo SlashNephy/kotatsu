@@ -1,6 +1,7 @@
 package cmdetect_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -271,6 +273,13 @@ func writeLogoTS(t *testing.T, hideFrom, hideTo int) string {
 func writeZoomedLogoTS(t *testing.T, hideFrom, hideTo, zoom int) string {
 	t.Helper()
 
+	return encodeLogoTS(t, hideFrom, hideTo, zoom, 4)
+}
+
+// encodeLogoTS は、writeZoomedLogoTS と同じ映像を、画質 (FFmpeg の -q:v) を quality にして書く。数が大きいほど、ファイルは小さくなる。
+func encodeLogoTS(t *testing.T, hideFrom, hideTo, zoom, quality int) string {
+	t.Helper()
+
 	path := filepath.Join(t.TempDir(), "logo.ts")
 	shown := fmt.Sprintf("enable='lt(t,%d)+gte(t,%d)'", hideFrom, hideTo)
 	const logoStrokes = 3
@@ -290,11 +299,116 @@ func writeZoomedLogoTS(t *testing.T, hideFrom, hideTo, zoom int) string {
 	}
 	filter := strings.Join(filters, ",")
 	cmd := exec.CommandContext(t.Context(), "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=640x360:r=30000/1001", "-t", "40",
-		"-vf", filter, "-c:v", "mpeg2video", "-q:v", "4", "-g", "15", "-bf", bFrames, "-f", "mpegts", path)
+		"-vf", filter, "-c:v", "mpeg2video", "-q:v", strconv.Itoa(quality), "-g", "15", "-bf", bFrames, "-f", "mpegts", path)
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, string(out))
 
 	return path
+}
+
+// TestLogoDetectorTimeGap は、途中で時刻が 30 秒飛ぶ録画 (再起動で間が空いたセグメントをつないだファイル) でも、CM の区間を、
+// 飛んだ時間を含めた時刻で返し、途中で切らないことを確認する (設計書 5.4、6.1)。
+// FFmpeg か ffprobe がなければ飛ばす。
+func TestLogoDetectorTimeGap(t *testing.T) {
+	t.Parallel()
+
+	if _, err := cmdetect.NewLogoDetectorWith(nil); errors.Is(err, cmdetect.ErrFFmpegNotFound) {
+		t.Skip("FFmpeg is not installed")
+	}
+	// ロゴは 8 秒から 23 秒まで消える。録画の端から 15.5 秒以内の CM は端まで延びるので (設計書 6.1)、CM の後の本編は、それより長くする。
+	const hideFrom, hideTo, gap = 8, 23, 30
+	// 4 秒から 5.5 秒までを除き、その後の時刻を 30 秒遅らせる。除いた所の前後は背景の明るさが大きく違い、シーンの切り替わりになる。
+	// 切り替わりが 1 つもない映像では、無音とシーンの切り替わりを読む FFmpeg が、書くフレームがなく失敗する。
+	const lostFrom, lostTo = 4.0, 5.5
+	// つないだファイルも書くので、画質を下げて、1 本を 100 MB ほどにする。
+	video := encodeLogoTS(t, hideFrom, hideTo, 1, 8)
+	tests := []struct {
+		name string
+		// audio は、CM の両端に無音のある音声を付けるかどうか。付けると、無音の境目とロゴを組み合わせて CM を選ぶ。
+		audio bool
+	}{
+		{name: "音声がなく、ロゴだけで決める", audio: false},
+		{name: "無音の境目とロゴを組み合わせる", audio: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// ロゴを使える録画では、今の見分け方を呼ばない。
+			detector, err := cmdetect.NewLogoDetectorWith(NewMockDetector(gomock.NewController(t)))
+			require.NoError(t, err)
+			inputs := []string{"-i", video}
+			if tt.audio {
+				inputs = append(inputs, "-i", writeAudioTS(t, hideFrom, hideTo))
+			}
+			path := filepath.Join(t.TempDir(), "gap.ts")
+			writeTSParts(t, path, [][]string{
+				slices.Concat(inputs, []string{"-t", fmt.Sprint(lostFrom), "-c", "copy"}),
+				slices.Concat(inputs, []string{"-ss", fmt.Sprint(lostTo), "-c", "copy", "-output_ts_offset", fmt.Sprint(lostTo + gap)}),
+			})
+
+			got, report, material, err := detector.DetectWithMaterial(t.Context(), &cmdetect.Input{Path: path, ServiceID: 0, Progress: nil, Program: nil, Open: nil, Duration: 0})
+			require.NoError(t, err)
+			require.Empty(t, report.Note)
+			// 無音の境目を読めたときだけ、組み合わせている。
+			bounds, _, _ := cmdetect.MaterialBounds(material)
+			require.Equal(t, tt.audio, bounds != nil)
+			assert.InDelta(t, lostTo+gap-lostFrom, report.Missing.Seconds(), 1)
+			require.Len(t, got, 1, "%v", got)
+			assert.InDelta(t, hideFrom+gap, got[0].Start.Seconds(), 1, "%v", got)
+			assert.InDelta(t, hideTo+gap, got[0].End.Seconds(), 1, "%v", got)
+
+			// 残した材料から判定し直しても、同じ区間になる。
+			data, err := cmdetect.EncodeMaterials([]cmdetect.SegmentMaterial{{Path: "gap.ts", Material: material}})
+			require.NoError(t, err)
+			decoded, err := cmdetect.DecodeMaterials(data)
+			require.NoError(t, err)
+			again, _, ok := detector.Redetect(decoded[0].Material, nil)
+			require.True(t, ok)
+			assert.Equal(t, got, again)
+		})
+	}
+}
+
+// writeAudioTS は、40 秒の正弦波のうち、silences の秒を真ん中にした 1 秒ずつを無音にした、音声だけの合成の TS を書く。
+func writeAudioTS(t *testing.T, silences ...int) string {
+	t.Helper()
+
+	const length = 40.0
+	parts := [][]string{}
+	part := func(source string, from, to float64) {
+		parts = append(parts, []string{
+			"-f", "lavfi", "-i", source, "-t", fmt.Sprint(to - from), "-c:a", "aac", "-output_ts_offset", fmt.Sprint(from),
+		})
+	}
+	from := 0.0
+	for _, at := range silences {
+		start, end := float64(at)-0.5, float64(at)+0.5
+		part("sine=f=440:r=48000", from, start)
+		part("anullsrc=r=48000:cl=mono", start, end)
+		from = end
+	}
+	part("sine=f=440:r=48000", from, length)
+	path := filepath.Join(t.TempDir(), "audio.ts")
+	writeTSParts(t, path, parts)
+
+	return path
+}
+
+// writeTSParts は、FFmpeg に parts の引数を 1 つずつ渡して書かせた TS を、つないで path に書く。
+func writeTSParts(t *testing.T, path string, parts [][]string) {
+	t.Helper()
+
+	file, err := os.Create(path)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, file.Close()) }()
+	for _, part := range parts {
+		args := slices.Concat([]string{"-v", "error"}, part, []string{"-f", "mpegts", "pipe:1"})
+		cmd := exec.CommandContext(t.Context(), "ffmpeg", args...)
+		var stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = file, &stderr
+		require.NoError(t, cmd.Run(), stderr.String())
+	}
 }
 
 // TestLogoDetectorRedetectsTooMuchCM は、ロゴで決めた CM の割合が上限以上なら、ロゴの結果を使わずに今の見分け方で見分け直し、
@@ -734,6 +848,36 @@ func TestMissingSections(t *testing.T) {
 	require.Len(t, got, 1)
 	assert.InDelta(t, 5.0, got[0].Start.Seconds(), 1e-6)
 	assert.InDelta(t, 8.0, got[0].End.Seconds(), 1e-6)
+}
+
+// TestAlignTimes は、先への空きを録画が途切れた時間として残し、時刻が戻った所と、飛んだ先から戻る所を、前のフレームの続きに詰めることを確認する。
+func TestAlignTimes(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// raw と want は、1 秒ごとのフレームの時刻 (秒)。
+		raw, want []float64
+	}{
+		{name: "フレームがない", raw: []float64{}, want: []float64{}},
+		{name: "途切れない", raw: []float64{0.5, 1.5, 2.5}, want: []float64{0.5, 1.5, 2.5}},
+		{name: "FFmpeg が既定で詰めない空き", raw: []float64{0, 1, 10, 11}, want: []float64{0, 1, 10, 11}},
+		{name: "FFmpeg が既定で詰める空き", raw: []float64{0, 1, 32, 33}, want: []float64{0, 1, 32, 33}},
+		{name: "2 回の空き", raw: []float64{0, 1, 32, 33, 3000, 3001}, want: []float64{0, 1, 32, 33, 3000, 3001}},
+		{name: "時刻が戻る", raw: []float64{500, 501, 100, 101}, want: []float64{500, 501, 502, 503}},
+		{name: "時刻が戻った後の空き", raw: []float64{500, 501, 100, 101, 131}, want: []float64{500, 501, 502, 503, 533}},
+		// FFmpeg は、始まりより前の時刻に、PTS の一周の分 (約 95443.7 秒) を足す。
+		{name: "戻った時刻に一周の分が足される", raw: []float64{0, 1, 94943.7, 94944.7}, want: []float64{0, 1, 2, 3}},
+		{name: "1 フレームだけ壊れた時刻", raw: []float64{0, 1, 500, 3, 4}, want: []float64{0, 1, 2, 3, 4}},
+		{name: "空きの後の壊れた時刻", raw: []float64{0, 1, 32, 900, 34, 35}, want: []float64{0, 1, 32, 33, 34, 35}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.InDeltaSlice(t, tt.want, cmdetect.AlignTimes(tt.raw, 1), 1e-6)
+		})
+	}
 }
 
 // TestLogoScale は、縦が 1080 ラインより大きい映像を、1080 ライン以下になる整数の倍率で縮めることを確認する (#1505)。

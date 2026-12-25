@@ -33,8 +33,9 @@ const (
 	// バージョン 6 で、番組のウィンドウの端を、近くの無音の境目に寄せるようにした (#1506)。
 	// バージョン 7 で、セグメントが分かれた録画にも、録画全体で番組のウィンドウを置くようにした (#1506)。
 	// バージョン 8 で、ロゴを出したままの番宣、CM のあいだの提供、録画の先頭の CM と番組の始まりの規則を足した (#2168)。
+	// バージョン 9 で、ファイルの途中の 10 秒を超える時刻の空きを、詰めずに区間の時刻に含めるようにした。
 	LogoDetectorName    = "logo"
-	logoDetectorVersion = 8
+	logoDetectorVersion = 9
 	// ffprobeCommand は、PATH から探す ffprobe のコマンドの名前。FFmpeg に付いてくる。
 	ffprobeCommand = "ffprobe"
 	// rawReadBuffer は、FFmpeg が出す生のフレームを読むバッファの大きさ。
@@ -48,6 +49,11 @@ const (
 	// missingGap は、映像の欠けとみなすフレームの時刻の空き (#1508)。放送では静止した場面でもフレームは途切れないので、
 	// これだけ空いた所は、元の TS で映像をデコードできなかった所である。
 	missingGap = time.Second
+	// maxTimeGap は、時刻が先へ飛んだとみなす空きの上限 (秒)。PTS の一周 (33 ビット) の半分で、ts.PTSDiff が先へ進んだとみなす差と同じ。
+	// 時刻が戻ると、FFmpeg は一周したとみなして一周の分を足すことがあり、そのときの空きはこれより長く見える。
+	maxTimeGap = float64(1<<32) / ts.PTSClock
+	// maxTimeDisorder は、時刻が戻ったとみなさない差の上限 (秒)。FFmpeg 9.1 が時刻の戻りを詰め始める差に合わせる。
+	maxTimeDisorder = 0.1
 )
 
 // errLogoUnusable は、その録画ではロゴを使えないことを表す。今の見分け方 (FFmpegDetector) で見分け直す。
@@ -472,6 +478,32 @@ func missingSections(times []float64, fps float64) []Section {
 	return out
 }
 
+// alignTimes は、ファイルの時刻のままのフレームの時刻 raw (秒) から、区間を出すのに使う時刻を返す。
+// 先への空きは、録画が途切れた時間なので、そのまま残す (CM の区間は、途切れた時間も含めて数える。設計書 6.1)。
+// 時刻が戻った所は、前のフレームの続きとみなして詰める。先へ飛んだ後に、飛んだ先より前へ戻る所も詰める。
+// 壊れた時刻が 1 つあるだけで、その後の時刻がすべてずれるのを防ぐためである。
+func alignTimes(raw []float64, fps float64) []float64 {
+	// earliest は、そのフレームから後の時刻のうち、最も早いもの。
+	earliest := slices.Clone(raw)
+	for i := len(raw) - 2; i >= 0; i-- {
+		earliest[i] = min(raw[i], earliest[i+1])
+	}
+	out := make([]float64, 0, len(raw))
+	shift := 0.0
+	for i, t := range raw {
+		if i > 0 {
+			gap := t - raw[i-1]
+			returns := gap >= missingGap.Seconds() && earliest[i] < t-maxTimeDisorder
+			if gap < -maxTimeDisorder || gap > maxTimeGap || returns {
+				shift = out[i-1] + 1/fps - t
+			}
+		}
+		out = append(out, t+shift)
+	}
+
+	return out
+}
+
 // Material は、1 つのファイルをロゴで見分けた材料 (#1507)。数値だけなので、DB に残して、読み直さずに判定し直せる。
 type Material struct {
 	// Fps は、フレームレート。Duration は、ffprobe で読んだファイルの長さ (分からなければ 0)。
@@ -535,7 +567,11 @@ func (d *LogoDetector) measure(ctx context.Context, input *Input, video *videoIn
 	pre, filter := cropFilter(template.Crop, scale)
 	c := template.Crop
 	measures := []logo.Measure{}
-	times, err := d.frames(ctx, input, pre, filter, c.W*c.H, input.Progress, func(buf []byte) {
+	// FFmpeg は、既定では 10 秒を超える時刻の空きを詰める。無音の境目は -copyts で読むので、詰めるとロゴの時刻と食い違う。
+	// ファイルの時刻のまま読み (-copyts)、始まりだけを 0 に寄せて (-start_at_zero)、詰めるかどうかは alignTimes で決める。
+	// 学習 (learnBands) には付けない。学習は時刻を使わず、空きを残すと、fps フィルターが空きを直前のフレームの複製で埋めて、学習が偏る。
+	pre = append(pre, "-copyts", "-start_at_zero")
+	raw, err := d.frames(ctx, input, pre, filter, c.W*c.H, input.Progress, func(buf []byte) {
 		measures = append(measures, template.Measure(&logo.Gray{Width: c.W, Height: c.H, Pix: buf}))
 	})
 	if err != nil {
@@ -545,6 +581,7 @@ func (d *LogoDetector) measure(ctx context.Context, input *Input, video *videoIn
 		return nil, err
 	}
 	wg.Wait()
+	times := alignTimes(raw, video.fps)
 	// フレームと時刻は順番で照合するので、数が合わなければ、対応がずれている (#1505 の H)。
 	if len(times) != len(measures) {
 		return nil, fmt.Errorf("%w: %d frames but %d timestamps", errLogoUnusable, len(measures), len(times))

@@ -51,6 +51,11 @@ func MissingSections(times []float64, fps float64) []Section {
 	return missingSections(times, fps)
 }
 
+// AlignTimes は alignTimes。
+func AlignTimes(raw []float64, fps float64) []float64 {
+	return alignTimes(raw, fps)
+}
+
 // LogoScale は logoScale。
 func LogoScale(height int) int {
 	return logoScale(height)
