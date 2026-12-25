@@ -138,6 +138,61 @@ describe('端末をまたいで同期する設定 (#1862)', () => {
   });
 });
 
+describe('送り終える前に閉じた設定', () => {
+  // reopen は、ページを開き直す。メモリの状態だけが消え、localStorage は残る。
+  const reopen = () => {
+    resetSyncedPreferencesForTest();
+
+    return uploads();
+  };
+
+  test.each([
+    { name: '送るのを待つ間', wait: 0 },
+    { name: '返事を待つ間', wait: 1_000 },
+  ])('$name に閉じて開き直しても、サーバーの古い値で戻さず、この端末の値を送る', ({ wait }) => {
+    uploads();
+    applyServerPreferences([{ key: keymap, value: 'old' }], localStorage);
+    localStorage.setItem(keymap, 'new');
+    preferenceChanged(keymap);
+    vi.advanceTimersByTime(wait);
+
+    const { sent } = reopen();
+    applyServerPreferences([{ key: keymap, value: 'old' }], localStorage);
+    vi.advanceTimersByTime(1_000);
+
+    expect(localStorage.getItem(keymap)).toBe('new');
+    expect(sent).toEqual([[{ key: keymap, value: 'new' }]]);
+  });
+
+  test('返事を待つ間にもう一度変えたら、先の返事が来た後に閉じても、後の値を送る', () => {
+    const { done } = uploads();
+    localStorage.setItem(keymap, 'first');
+    preferenceChanged(keymap);
+    vi.advanceTimersByTime(1_000);
+    localStorage.setItem(keymap, 'second');
+    preferenceChanged(keymap);
+    done[0]?.();
+
+    reopen();
+    applyServerPreferences([{ key: keymap, value: 'first' }], localStorage);
+
+    expect(localStorage.getItem(keymap)).toBe('second');
+  });
+
+  test('送り終えてから閉じたら、開き直したときはサーバーの値を使う', () => {
+    const { done } = uploads();
+    localStorage.setItem(keymap, 'local');
+    preferenceChanged(keymap);
+    vi.advanceTimersByTime(1_000);
+    done[0]?.();
+
+    reopen();
+    applyServerPreferences([{ key: keymap, value: 'other' }], localStorage);
+
+    expect(localStorage.getItem(keymap)).toBe('other');
+  });
+});
+
 describe('送れなかった設定 (#2529)', () => {
   // failOnce は、最初に送ったものを失敗にし、それより後は成功にして、送ったものを集める。
   function failOnce() {

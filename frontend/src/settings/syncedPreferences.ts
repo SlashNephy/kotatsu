@@ -36,12 +36,12 @@ export type Uploader = (changes: PreferenceChange[], done: (ok?: boolean) => voi
 const uploadDelayMs = 300;
 // retryDelayMs は、送れなかった設定を送り直すまで待つ時間 (#2529)。続けて失敗しても、問い合わせを重ねすぎない。
 const retryDelayMs = 30_000;
-// unsentKey は、送れなかった設定のキーを保存するキー (#2529)。開き直したときに、サーバーの古い値でこの端末の値を戻さず、送り直す。
-// 値は、キーと、送れなかった回数の組。
+// unsentKey は、まだ送り終えていない設定のキーを保存するキー (#2529)。送り終える前に閉じたり、送れなかったりしたときに、
+// 開き直してもサーバーの古い値でこの端末の値を戻さず、送り直す。値は、キーと、送れなかった回数の組。
 const unsentKey = 'kotatsu.preferences.unsent';
 // maxAttempts は、送り直す回数の上限。サーバーが受け付けない値 (長すぎるなど) を、いつまでも送り続けないようにする。
 const maxAttempts = 5;
-// unsentInMemory は、送れなかった設定。localStorage に書けなくても、開いている間は送り直す。
+// unsentInMemory は、localStorage に書けなかったときの、送り終えていない設定。書けなくても、開いている間は送り直す。
 const unsentInMemory = new Map<string, number>();
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 // gaveUpListener は、送り直しても送れずにあきらめた設定のキーを受け取る (#2529)。利用者に通知するのに使う。
@@ -77,7 +77,7 @@ function localStorageOrNull(): Storage | null {
   }
 }
 
-// readUnsent は、送れなかった設定と、送れなかった回数を返す。保存したものと、開いている間に持っているものを合わせる。
+// readUnsent は、送り終えていない設定と、送れなかった回数を返す。保存したものと、開いている間に持っているものを合わせる。
 function readUnsent(storage: Pick<Storage, 'getItem'> | null): Map<string, number> {
   const unsent = new Map<string, number>();
   try {
@@ -104,9 +104,6 @@ function writeUnsent(
   unsent: Map<string, number>,
 ): void {
   unsentInMemory.clear();
-  for (const [key, attempts] of unsent) {
-    unsentInMemory.set(key, attempts);
-  }
   try {
     if (unsent.size === 0) {
       storage?.removeItem(unsentKey);
@@ -115,6 +112,10 @@ function writeUnsent(
     }
   } catch {
     // 書けなければ、開き直したときにサーバーの値で戻る。この端末で開いている間は、送り直す。
+    // 書けたときは、メモリには置かない。ほかのタブが送り終えて外した設定を、このタブに残さないためである。
+    for (const [key, attempts] of unsent) {
+      unsentInMemory.set(key, attempts);
+    }
   }
 }
 
@@ -151,7 +152,10 @@ function flush(): void {
       const gaveUp: string[] = [];
       for (const key of keys) {
         const attempts = (unsent.get(key) ?? 0) + 1;
-        if (ok) {
+        if (pending.has(key)) {
+          // 返事を待つ間にまた変えたので、まだ送り終えていない。
+          unsent.set(key, 0);
+        } else if (ok) {
           unsent.delete(key);
         } else if (attempts >= maxAttempts) {
           unsent.delete(key);
@@ -185,6 +189,12 @@ export function preferenceChanged(key: string): void {
     return;
   }
   pending.add(key);
+  // 送り終える前に閉じても、開き直したときに送れるようにする。
+  const storage = localStorageOrNull();
+  const unsent = readUnsent(storage);
+  if (!unsent.has(key)) {
+    writeUnsent(storage, unsent.set(key, 0));
+  }
   schedule();
 }
 
@@ -220,7 +230,7 @@ export function applyServerPreferences(
 ): void {
   const server = new Map(preferences.map(({ key, value }) => [key, value]));
   const first = read(storage, takenOverKey) === null;
-  // 前に送れなかった設定は、サーバーの古い値で戻さず、この端末の値を送り直す (#2529)。
+  // 前に送り終えていない設定は、サーバーの古い値で戻さず、この端末の値を送り直す (#2529)。
   const unsent = readUnsent(storage);
   try {
     storage?.setItem(takenOverKey, 'true');
