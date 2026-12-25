@@ -154,6 +154,77 @@ describe('ProgramDetail', () => {
   });
 });
 
+describe('作品に結びつかなかったドラマの番組の「作品を直す」(#3065、設計書 3.9)', () => {
+  const programs = generatePrograms(now);
+  const longEnough = (item: (typeof programs)[number]) => item.end - item.start >= 10 * 60_000;
+  const upcomingDrama = programs.find(
+    (item) => item.genres[0]?.lv1 === 3 && item.start > now && longEnough(item),
+  )!;
+  // render は、連携を linking にし、ログイン中のユーザーのロールを role にして、番組 program の詳細を開く。
+  const render = async (
+    program: (typeof programs)[number],
+    { linking = true, role = 'ADMIN', sent = [] as unknown[] } = {},
+  ) => {
+    const environment = createDemoEnvironment(
+      (root) => {
+        const call = (name: string) => (root[name] as () => Record<string, unknown>)();
+
+        return {
+          systemSettings: () => ({ ...call('systemSettings'), dramaLinkingEnabled: linking }),
+          viewer: () => ({ ...call('viewer'), role }),
+          updateDramaTitleOverride: ({ input }: { input: unknown }) => {
+            sent.push(input);
+
+            return [];
+          },
+        };
+      },
+      { now },
+    );
+    await renderWithRouter(<Harness programId={program.id} />, environment);
+    await screen.findByText(program.name);
+  };
+
+  test('管理者は、番組名の作品名に結びつける作品を決め、決めたことを消せる', async () => {
+    const sent: unknown[] = [];
+    await render(upcomingDrama, { sent });
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '作品を直す' })));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'TMDBの作品のIDかURL' }), {
+      target: { value: 'https://www.themoviedb.org/tv/331304' },
+    });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '結びつける' })));
+    await screen.findByText('保存しました。次の照合で反映します');
+    // どの作品にも結びつけないと決めた番組も、結びついていない番組として出る。ここから検索に戻せる。
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '検索に戻す' })));
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+
+    expect(sent).toMatchObject([
+      { programName: upcomingDrama.name, tmdbSeriesId: 331304 },
+      { programName: upcomingDrama.name, reset: true },
+    ]);
+  });
+
+  test.each([
+    { name: '一般のユーザーが開いた', options: { role: 'MEMBER' }, pick: upcomingDrama },
+    { name: '連携を使っていない', options: { linking: false }, pick: upcomingDrama },
+    {
+      name: '最初のジャンルがドラマでない',
+      options: {},
+      pick: programs.find((item) => item.genres[0]?.lv1 !== 3 && item.start > now)!,
+    },
+    {
+      name: 'アーカイブに移した番組である',
+      options: {},
+      pick: programs.find((item) => item.genres[0]?.lv1 === 3 && item.end <= now)!,
+    },
+  ])('$nameときには出さない', async ({ options, pick }) => {
+    await render(pick, options);
+
+    expect(screen.queryByRole('button', { name: '作品を直す' })).toBeNull();
+  });
+});
+
 describe('競合した予約 (#2559)', () => {
   test('チューナーを取り合う相手がいなくても、録画できない見込みを警告で出す', async () => {
     // 地上波のチューナーは 2 台なので、同じ時刻に放送している 3 つの番組を予約すると、1 つは録れない。デモは相手を返さない。
