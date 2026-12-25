@@ -35,10 +35,7 @@ var (
 	// roundPattern は、「第N回」の後ろにあれば、放送の回でない数字とみなす語 (第1回戦、第10回大会)。
 	roundPattern = regexp.MustCompile(`^(?:戦|大会|記念|公演|定期|目)`)
 	// numberEndPattern は、空白を挟んで書いた話数の後ろに来るもの。ほかの文字が続けば、サブタイトルの先頭の数字とみなす (#5 - 3びきの猫)。
-	numberEndPattern = regexp.MustCompile(`^(?:[\s「『【(\[~\-・]|一挙|連続|まで|$)`)
-	// dashedPattern は、同じダッシュで囲んだもの (-3人の旅-)。サブタイトルの書き方なので、話数の範囲とみなさない。
-	// 後ろに数字が続けば、話数の並び (#1 - 2 - 3) とみなす。
-	dashedPattern = regexp.MustCompile(`^(?:~[^~]+~|-[^-]+-|ー[^ー]+ー)(?:\s+[^\s0-9]|$)`)
+	numberEndPattern = regexp.MustCompile(`^(?:[\s「『【(\[~\-ー・]|一挙|連続|まで|$)`)
 )
 
 // numbering は、番組名の話数の書き方。
@@ -151,8 +148,8 @@ func readNumbering(first *markedNumber, after string) (numbering, string, string
 	if len(numbers) == 1 && !missed {
 		result = numberingDecimal
 	}
-	// 数字のすぐ後ろに文字か小数点が続けば、「3話分」や「2.5.1」のように、読んだ数字は話数でないかもしれない。
-	if next, _ := utf8.DecodeRuneInString(rest); missed || unicode.IsLetter(next) || next == '.' {
+	// 数字のすぐ後ろに文字か小数点が続けば、「3話分」や「2.5.1」のように、読んだ数字は話数でないかもしれない。「ー」はダッシュとして書いたものとみなす。
+	if next, _ := utf8.DecodeRuneInString(rest); missed || (unicode.IsLetter(next) && next != 'ー') || next == '.' {
 		return result, "", ""
 	}
 
@@ -186,7 +183,7 @@ func readNextNumber(first *markedNumber, last numberValue, s string) (*nextNumbe
 		}
 	}
 	// マークのない数字は、区切りがあるときだけ、話数とみなす。
-	if separator == "" || dashedPattern.MatchString(body) {
+	if separator == "" || startsWithDashed(strings.TrimPrefix(s, quote)) {
 		return nil, false
 	}
 	value, rest, unit, ok := readPlainNumber(first, last, number)
@@ -205,6 +202,34 @@ func readNextNumber(first *markedNumber, last numberValue, s string) (*nextNumbe
 	default:
 		return next, true
 	}
+}
+
+// startsWithDashed は、話数の後ろ s が、同じダッシュで囲んだサブタイトル (-3人の旅-) で始まるかどうかを返す。始まれば、話数の範囲とみなさない。
+// 囲みの後ろに何もなければ、サブタイトルとみなす。ただし、話数に付いたダッシュと、空白を挟んだ末尾のダッシュは、組とみなさない (#1-2 -)。
+// 後ろに文字が続くときは、範囲の区切りと、後ろのサブタイトルを囲むダッシュを、1 組の囲みと取り違えないよう (#1-2 - 前後編 -)、
+// 話数との間に空白があり、囲みの内側に空白がなく、残りのダッシュも組になるときだけに限る。
+func startsWithDashed(s string) bool {
+	body := strings.TrimSpace(s)
+	spaced := !strings.HasPrefix(s, body)
+	for _, dash := range []string{"~", "-", "ー"} {
+		after, ok := strings.CutPrefix(body, dash)
+		if !ok {
+			continue
+		}
+		inner, rest, ok := strings.Cut(after, dash)
+		if !ok || inner == "" {
+			return false
+		}
+		if rest == "" {
+			return spaced || inner == strings.TrimRightFunc(inner, unicode.IsSpace)
+		}
+		note := strings.TrimLeftFunc(rest, unicode.IsSpace)
+		first, _ := utf8.DecodeRuneInString(note)
+
+		return spaced && note != rest && !unicode.IsDigit(first) && inner == strings.TrimSpace(inner) && strings.Count(rest, dash)%2 == 0
+	}
+
+	return false
 }
 
 // readPlainNumber は、s の先頭の、マークのない話数と、その後ろと、付いている単位 (話、回) を返す。

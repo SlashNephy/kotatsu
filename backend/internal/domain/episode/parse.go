@@ -45,6 +45,8 @@ type Episode struct {
 	Number int
 	// Numbering は、番組名に書いてある複数の話数 (1~3、1,2) か小数の話数 (12.5) を揃えたもの。話数が 1 つか、すべては読み取れなければ空。
 	Numbering string
+	// Several は、番組名に複数の話数が書いてあるかどうか。話数をすべては読み取れなくても true にする。
+	Several bool
 	// Subtitle はサブタイトル。UncertainSubtitle は、サブタイトルが後ろの枠名や出演者かもしれない (確かでない) かどうか。
 	Subtitle          string
 	UncertainSubtitle bool
@@ -122,6 +124,7 @@ func Parse(src *Source) *Episode {
 		Core:              core(t.work + " " + t.arc),
 		Number:            t.number,
 		Numbering:         t.numbers,
+		Several:           t.numbering == numberingSeveral,
 		Subtitle:          canon(t.subtitle),
 		UncertainSubtitle: isUncertain(t.subtitle),
 		Fingerprint:       fingerprint(description),
@@ -129,7 +132,7 @@ func Parse(src *Source) *Episode {
 		Special:           hasSpecialMark(name) || hasSpecialMark(description) || t.numbering != numberingSingle,
 		Anime:             src.Anime,
 	}
-	if t.numbering == numberingSeveral {
+	if ep.Several {
 		// 番組名が複数のエピソードを書いていれば、その 1 つだけに結びついていても、そのエピソードとみなさない。
 		ep.Anime = nil
 	}
