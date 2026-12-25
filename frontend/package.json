@@ -45,7 +45,7 @@
     "workbox-strategies": "7.4.1"
   },
   "devDependencies": {
-    "@playwright/test": "1.66.0",
+    "@playwright/test": "1.66.1",
     "@rolldown/plugin-babel": "0.3.2",
     "@storybook/react-vite": "11.1.0",
     "@tanstack/router-plugin": "1.170.1",
