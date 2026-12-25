@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { createTestEnvironment, renderRoute } from '../../test/route';
@@ -79,5 +79,64 @@ describe('視聴している間だけ録るかは、変えたらすぐ保存す�
       'checked',
       false,
     );
+  });
+});
+
+describe('タイムシフトのディレクトリを設定していないとき (#3066)', () => {
+  const service = (id: string, name: string) => ({
+    id,
+    name,
+    logoUrl: null,
+    channelType: { displayName: '地上波' },
+  });
+  const channel = {
+    service: service('service-1', 'テスト放送'),
+    retentionSeconds: 2 * 3600,
+    bufferedFrom: null,
+    bufferedUntil: null,
+    recording: false,
+  };
+  const unavailable = (timeshiftChannels: unknown[]) => ({
+    data: {
+      ...timeshiftResponse(false).data,
+      services: [{ ...service('service-2', '別の放送'), serviceId: 2 }],
+      timeshiftAvailable: false,
+      timeshiftChannels,
+    },
+  });
+
+  test('前に足したサービスを外せる。足すことと、保持時間を変えることはできない', async () => {
+    let channels = [channel];
+    const removed: unknown[] = [];
+    const environment = createTestEnvironment((request, variables) => {
+      if (request.name === 'timeshiftRemoveMutation') {
+        removed.push(variables.serviceId);
+        channels = [];
+
+        return { data: { removeTimeshiftChannel: true } };
+      }
+
+      return unavailable(channels);
+    });
+    await renderRoute(Route, '/admin/timeshift', '/admin/timeshift', environment);
+    await screen.findByText('テスト放送');
+
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '外す' }));
+    const confirm = await screen.findByRole('alert');
+    await act(async () => fireEvent.click(within(confirm).getByRole('button', { name: '外す' })));
+
+    await waitFor(() => expect(screen.queryByText('テスト放送')).toBeNull());
+    expect(removed).toEqual(['service-1']);
+  });
+
+  test('足したサービスがなければ、案内だけを出す', async () => {
+    const environment = createTestEnvironment(() => unavailable([]));
+    await renderRoute(Route, '/admin/timeshift', '/admin/timeshift', environment);
+    await screen.findByRole('status');
+
+    expect(screen.queryByRole('button', { name: '外す' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: '録る放送局' })).toBeNull();
   });
 });
