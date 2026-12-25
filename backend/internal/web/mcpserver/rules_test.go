@@ -20,11 +20,12 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/web/mcpserver"
 )
 
-// TestListRulesWithManyRules は、ルールが多くても、応答の大きさの上限を超えずに、一覧ですべてのルールの ID を返すことを確認する。
+// TestListRulesWithManyRules は、ルールが多くても、既定の件数で続きを読んでいけば、応答の大きさの上限を超えずに、すべてのルールを 1 回ずつ返すことを確認する。
 func TestListRulesWithManyRules(t *testing.T) {
 	t.Parallel()
 
-	const rules = 200
+	// 1 回の応答にまとめると、大きさの上限を超える件数にする。
+	const rules = 70
 	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
@@ -40,8 +41,10 @@ func TestListRulesWithManyRules(t *testing.T) {
 	t.Cleanup(f.server.Close)
 	f.auth.resource = f.server.URL + "/mcp"
 	write := f.connect(t, writeAccess, "")
+	want := map[string]int{}
 	for i := range rules {
 		name := fmt.Sprintf("こたつの連続ドラマ%03d", i)
+		want[name] = 1
 		result, err := write.CallTool(t.Context(), &mcp.CallToolParams{Name: "create_rule", Arguments: map[string]any{varInput: map[string]any{
 			"name": name, "settings": map[string]any{},
 			"conditions": map[string]any{varKeywords: []map[string]any{{"text": name, "fields": []string{"NAME"}}}},
@@ -50,21 +53,38 @@ func TestListRulesWithManyRules(t *testing.T) {
 		require.False(t, result.IsError)
 	}
 
-	result, err := f.connect(t, readAccess, "").CallTool(t.Context(), &mcp.CallToolParams{Name: toolListRules, Arguments: map[string]any{}})
-	require.NoError(t, err)
-	require.Len(t, result.Content, 1)
-	text, ok := result.Content[0].(*mcp.TextContent)
-	require.True(t, ok)
-	require.False(t, result.IsError, text.Text)
-	var got struct {
-		Rules []struct {
-			ID string `json:"id"`
-		} `json:"rules"`
+	read := f.connect(t, readAccess, "")
+	seen := map[string]int{}
+	arguments := map[string]any{}
+	for {
+		result, err := read.CallTool(t.Context(), &mcp.CallToolParams{Name: toolListRules, Arguments: arguments})
+		require.NoError(t, err)
+		require.Len(t, result.Content, 1)
+		text, ok := result.Content[0].(*mcp.TextContent)
+		require.True(t, ok)
+		require.False(t, result.IsError, text.Text)
+		var page struct {
+			RuleConnection struct {
+				Edges []struct {
+					Node struct {
+						Name string `json:"name"`
+					} `json:"node"`
+				} `json:"edges"`
+				PageInfo struct {
+					HasNextPage bool   `json:"hasNextPage"`
+					EndCursor   string `json:"endCursor"`
+				} `json:"pageInfo"`
+			} `json:"ruleConnection"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(text.Text), &page))
+		require.NotEmpty(t, page.RuleConnection.Edges)
+		for _, edge := range page.RuleConnection.Edges {
+			seen[edge.Node.Name]++
+		}
+		if !page.RuleConnection.PageInfo.HasNextPage {
+			break
+		}
+		arguments["after"] = page.RuleConnection.PageInfo.EndCursor
 	}
-	require.NoError(t, json.Unmarshal([]byte(text.Text), &got))
-	ids := map[string]bool{}
-	for _, rule := range got.Rules {
-		ids[rule.ID] = true
-	}
-	assert.Len(t, ids, rules)
+	assert.Equal(t, want, seen)
 }

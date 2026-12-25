@@ -46,7 +46,7 @@ func TestReadToolsFitComplexityLimit(t *testing.T) {
 		toolSearchPrograms:   {"conditions": map[string]any{varKeywords: keyword}, varFirst: 100},
 		toolListReservations: {"from": from, "to": to, varFirst: 100},
 		toolGetReservation:   {"id": graph.GlobalID("Reservation", uuid.New().String())},
-		toolListRules:        {},
+		toolListRules:        {varFirst: 50},
 		toolGetRule:          {"id": graph.GlobalID("Rule", uuid.New().String())},
 		toolSearchRecordings: {"filter": map[string]any{varKeywords: keyword}, varFirst: 200},
 	}
