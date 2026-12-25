@@ -456,6 +456,9 @@ function Reservations({
     }
   };
   const [deleting, setDeleting] = useState<Reservation | null>(null);
+  // dialog は、行のメニューから開いたダイアログと、その予約。読み直しで行が外れたり、放送が始まって別の見出しの下へ移ったりしても、
+  // 入力を失わないよう、行ではなくここで持つ。
+  const [dialog, setDialog] = useState<{ kind: RowDialog; reservation: Reservation } | null>(null);
   const canEdit = data.viewer.role !== 'VIEWER';
   // selecting は、まとめて操作する予約を選んでいるかどうか。selected は、選んだ予約の ID (#471)。
   const [selecting, setSelecting] = useState(false);
@@ -572,9 +575,8 @@ function Reservations({
       onAir={reservation.startMs <= now}
       canEdit={canEdit}
       onChanged={(enabled) => setEnabled(reservation.id, enabled)}
-      onRescheduled={reload}
+      onOpen={(kind) => setDialog({ kind, reservation })}
       onDelete={() => setDeleting(reservation)}
-      onRemoved={() => setRemoved((current) => new Set(current).add(reservation.id))}
       selection={
         selecting
           ? {
@@ -796,6 +798,35 @@ function Reservations({
           {t('reservations.more')}
         </Button>
       )}
+      {dialog?.kind === 'settings' && (
+        <ReservationSettingsDialog id={dialog.reservation.id} onClose={() => setDialog(null)} />
+      )}
+      {dialog?.kind === 'time' && (
+        <TimeReservationDialog
+          reservation={dialog.reservation}
+          onClose={() => setDialog(null)}
+          onSaved={() => {
+            setDialog(null);
+            reload();
+          }}
+        />
+      )}
+      {dialog?.kind === 'stop' && (
+        <StopRecordingDialog
+          reservationId={dialog.reservation.id}
+          byRule={dialog.reservation.kind === 'RULE'}
+          name={dialog.reservation.name}
+          onClose={() => setDialog(null)}
+          onStopped={(kept) => {
+            setDialog(null);
+            if (kept) {
+              setEnabled(dialog.reservation.id, false);
+            } else {
+              setRemoved((current) => new Set(current).add(dialog.reservation.id));
+            }
+          }}
+        />
+      )}
       {deleting !== null && (
         <DeleteDialog
           reservation={deleting}
@@ -814,16 +845,16 @@ function Reservations({
   );
 }
 
+// RowDialog は、行のメニューから開くダイアログ。録画の設定、時刻予約の時刻と名前の変更、録画の中止の確認。
+type RowDialog = 'settings' | 'time' | 'stop';
+
 type RowProps = {
   reservation: Reservation;
   onAir: boolean;
   canEdit: boolean;
   onChanged: (enabled: boolean) => void;
-  // onRescheduled は、時刻予約の時刻を変えたときに呼ぶ。並びと割り当てが変わるので、一覧を読み直す。
-  onRescheduled: () => void;
+  onOpen: (dialog: RowDialog) => void;
   onDelete: () => void;
-  // onRemoved は、録画を中止して予約が消えたときに呼ぶ。
-  onRemoved: () => void;
   // selection は、まとめて操作する予約を選んでいるときの、この行の選択 (#471)。選んでいなければ undefined。
   selection?: { checked: boolean; onToggle: () => void };
 };
@@ -851,9 +882,8 @@ function ReservationRow({
   onAir,
   canEdit,
   onChanged,
-  onRescheduled,
+  onOpen,
   onDelete,
-  onRemoved,
   selection,
 }: RowProps) {
   const { t } = useTranslation();
@@ -866,11 +896,6 @@ function ReservationRow({
     }
   `);
   const [toggleError, setToggleError] = useState(false);
-  const [editing, setEditing] = useState(false);
-  // stopping は、録画中の録画を中止する確認を出しているかどうか。
-  const [stopping, setStopping] = useState(false);
-  // editingTime は、時刻予約の時刻と名前を変えるダイアログを出しているかどうか。
-  const [editingTime, setEditingTime] = useState(false);
   const state = reservation.assignment.state;
   const attention = needsAttention(state, reservation.enabled);
   const planned = plannedRange(reservation);
@@ -1000,7 +1025,7 @@ function ReservationRow({
             <Menu.Dropdown>
               <Menu.Item
                 leftSection={<SlidersHorizontal size={14} aria-hidden />}
-                onClick={() => setEditing(true)}
+                onClick={() => onOpen('settings')}
               >
                 {t('reservations.settings.open')}
               </Menu.Item>
@@ -1008,7 +1033,7 @@ function ReservationRow({
               {reservation.kind === 'TIME' && (
                 <Menu.Item
                   leftSection={<PencilLine size={14} aria-hidden />}
-                  onClick={() => setEditingTime(true)}
+                  onClick={() => onOpen('time')}
                 >
                   {t('reservations.time.edit')}
                 </Menu.Item>
@@ -1018,7 +1043,7 @@ function ReservationRow({
                 <Menu.Item
                   color="red"
                   leftSection={<CircleStop size={14} aria-hidden />}
-                  onClick={() => setStopping(true)}
+                  onClick={() => onOpen('stop')}
                 >
                   {t('recordings.stop.title')}
                 </Menu.Item>
@@ -1073,35 +1098,6 @@ function ReservationRow({
         <Text size="xs" c="red" role="alert" className={classes.error}>
           {t('reservations.toggleError')}
         </Text>
-      )}
-      {editing && (
-        <ReservationSettingsDialog id={reservation.id} onClose={() => setEditing(false)} />
-      )}
-      {stopping && (
-        <StopRecordingDialog
-          reservationId={reservation.id}
-          byRule={reservation.kind === 'RULE'}
-          name={reservation.name}
-          onClose={() => setStopping(false)}
-          onStopped={(kept) => {
-            setStopping(false);
-            if (kept) {
-              onChanged(false);
-            } else {
-              onRemoved();
-            }
-          }}
-        />
-      )}
-      {editingTime && (
-        <TimeReservationDialog
-          reservation={reservation}
-          onClose={() => setEditingTime(false)}
-          onSaved={() => {
-            setEditingTime(false);
-            onRescheduled();
-          }}
-        />
       )}
     </Box>
   );

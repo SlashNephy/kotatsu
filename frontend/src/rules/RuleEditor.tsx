@@ -16,6 +16,7 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
+import { DraftNumberInput } from '../futon/DraftNumberInput';
 import { useTimeZoneLabel } from '../futon/timeZone';
 import { Save, Trash2 } from 'lucide-react';
 import { useBlocker, useLocation, useNavigate } from '@tanstack/react-router';
@@ -429,19 +430,12 @@ export function RuleEditor({
                       })
                     }
                   />
-                  <NumberInput
+                  <DraftNumberInput
                     label={t('rules.priority')}
                     description={t('rules.priorityDescription')}
                     maw={360}
-                    value={form.settings.priority ?? ''}
-                    onChange={(value) =>
-                      set({
-                        settings: {
-                          ...form.settings,
-                          priority: typeof value === 'number' ? value : null,
-                        },
-                      })
-                    }
+                    value={form.settings.priority}
+                    onChange={(priority) => set({ settings: { ...form.settings, priority } })}
                     min={-10}
                     max={10}
                     allowDecimal={false}
