@@ -28,6 +28,8 @@ export function useProgramEndSleep(
 ): void {
   // ended は、終わったが、リレー先へ移るのを待っている番組。
   const ended = useRef<string | null>(null);
+  // relayed は、これから始まるのを待っているリレー先の番組。始まったか、選択を替えたら null にする。
+  const relayed = useRef(relayedProgramId);
   const check = () => {
     if (ended.current === null || awaitsRelay(ended.current)) {
       return;
@@ -42,13 +44,17 @@ export function useProgramEndSleep(
 
   const enabled = sleep.choice === 'programEnd';
   usePlayerEvent(events, 'programChanged', ({ previous, current }) => {
+    const waiting = relayed.current;
+    if (previous?.id === waiting || current?.id === waiting) {
+      relayed.current = null;
+    }
     if (!enabled || previous === null || previous.id === current?.id) {
       return;
     }
     if (
-      relayedProgramId !== null &&
-      previous.id !== relayedProgramId &&
-      (current === null || current.id === relayedProgramId)
+      waiting !== null &&
+      previous.id !== waiting &&
+      (current === null || current.id === waiting)
     ) {
       return;
     }
@@ -59,6 +65,8 @@ export function useProgramEndSleep(
 
   useEffect(() => {
     if (!enabled) {
+      relayed.current = null;
+
       return;
     }
     const timer = setInterval(() => checkRef.current(), checkIntervalMs);
