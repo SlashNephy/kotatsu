@@ -631,7 +631,9 @@ func (s *Streams) changeInPlace(ctx context.Context, sh *shared, priority int) b
 	if userID == "" || skip {
 		return false
 	}
-	err := changer.ChangeStreamPriority(ctx, userID, priority)
+	// 要求が届いた後に受け手の ctx が終わると、チューナーサーバーでは変わったのに、変えられなかったとみなし、見張りが元に戻せない。
+	// 受け手が去っても結果を受け取る。要求の時間の上限は、チューナーサーバーのクライアントが付ける。
+	err := changer.ChangeStreamPriority(context.WithoutCancel(ctx), userID, priority)
 	if err != nil {
 		if errors.Is(err, tunerserver.ErrPriorityChangeUnsupported) {
 			s.mu.Lock()
@@ -680,10 +682,13 @@ func (s *Streams) setPriority(ctx context.Context, sub *subscriber, priority int
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !sh.closing {
+		// 変えている間に受け手が去っていても、見張りが残りの受け手の優先度に戻せるよう、変えたことを記録する。
+		sh.priority = priority
+	}
 	if _, ok := sh.subs[sub]; !ok || sh.closing {
 		return fmt.Errorf("%w: the shared stream is closed", tunerserver.ErrPriorityChangeUnsupported)
 	}
-	sh.priority = priority
 	sh.subs[sub] = priority
 
 	return nil
