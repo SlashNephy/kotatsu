@@ -518,6 +518,8 @@ describe('変更の一部だけを保存できた後', () => {
     context.rejecting.add(context.ids['二']!);
     fireEvent.click(saveButton());
     await screen.findByText(saveFailed);
+    // 読み直しが終わるまでは、入力を受け付けない。
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
 
     await step('一', 'ArrowUp');
     await waitFor(() => expect(saveButton().disabled).toBe(false));
