@@ -6,7 +6,6 @@ import {
   Card,
   Checkbox,
   Code,
-  CopyButton,
   Group,
   PasswordInput,
   Select,
@@ -20,7 +19,7 @@ import { Webhook } from 'lucide-react';
 import { createFileRoute } from '@tanstack/react-router';
 import { startTransition, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useDataChanges } from '../../changes/DataChanges';
-import { EmptyState, zonedFormat } from '../../futon';
+import { CopyField, EmptyState, zonedFormat } from '../../futon';
 import { useTranslation } from 'react-i18next';
 import { graphql, useRelayEnvironment } from 'react-relay';
 import { useLazyLoadQuery } from '../../relay/useLazyLoadQuery';
@@ -1363,16 +1362,14 @@ function RecordAppForm({
           <Text size="xs" c="dimmed">
             {t('admin.animeRecords.redirectUri')}
           </Text>
-          <Group gap="xs" wrap="nowrap">
+          <CopyField
+            value={app.redirectUri}
+            copyLabel={t('settings.account.copy')}
+            copiedLabel={t('settings.account.copied')}
+            button={{ size: 'compact-xs' }}
+          >
             <Code style={{ overflowWrap: 'anywhere' }}>{app.redirectUri}</Code>
-            <CopyButton value={app.redirectUri}>
-              {({ copied, copy }) => (
-                <Button size="compact-xs" variant="default" onClick={copy}>
-                  {copied ? t('settings.account.copied') : t('settings.account.copy')}
-                </Button>
-              )}
-            </CopyButton>
-          </Group>
+          </CopyField>
         </Stack>
         <Group align="flex-end" wrap="wrap">
           <TextInput

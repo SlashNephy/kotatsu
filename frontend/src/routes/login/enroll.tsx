@@ -2,7 +2,6 @@ import {
   Alert,
   Button,
   Code,
-  CopyButton,
   Image,
   Loader,
   PinInput,
@@ -15,6 +14,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { renderSVG } from 'uqr';
 
+import { CopyField } from '../../futon';
 import { AuthError, authApi, type TOTPEnrollment } from '../../auth/api';
 import { AuthCard } from '../../auth/AuthCard';
 import { afterLoginURL } from '../../auth/returnTo';
@@ -74,13 +74,12 @@ function Enroll() {
             </Code>
           ))}
         </SimpleGrid>
-        <CopyButton value={recoveryCodes.join('\n')}>
-          {({ copied, copy }) => (
-            <Button variant="light" onClick={copy}>
-              {copied ? t('auth.enroll.copied') : t('auth.enroll.copy')}
-            </Button>
-          )}
-        </CopyButton>
+        <CopyField
+          value={recoveryCodes.join('\n')}
+          copyLabel={t('auth.enroll.copy')}
+          copiedLabel={t('auth.enroll.copied')}
+          button={{ variant: 'light' }}
+        />
         <Button onClick={() => window.location.assign(afterLoginURL())}>
           {t('auth.enroll.continue')}
         </Button>

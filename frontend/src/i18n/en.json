@@ -6,6 +6,9 @@
     "close": "Close",
     "version": "Kotatsu {{version}}"
   },
+  "clipboard": {
+    "failed": "Could not copy. Select the text shown and copy it manually."
+  },
   "colorScheme": {
     "label": "Theme",
     "auto": "Match system",
