@@ -397,6 +397,8 @@ jobs:
       - run: mise run //backend:generate
       # 生成物や未生成のマイグレーションがあれば、新しいファイルも含めて差分として検出する。
       - run: git add -N . && git diff --exit-code
+      # 設計書 付録 A の既定値が、実装の既定値と食い違っていないかを確認する (#2960)。
+      - run: mise run //backend:check:defaults
 
   # フロントエンド (設計書 10.1)。整形、lint、型検査、Vitest、Storybook のビルドと表示の検査、E2E テストを行う。
   # ルーティングと Relay の定義はビルドで生成するので、コミットしたものと食い違っていないかも確認する。

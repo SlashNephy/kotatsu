@@ -41,6 +41,10 @@ run = "golangci-lint fmt"
 [tasks."db:diff"]
 run = "atlas migrate diff --env local"
 
+# 設計書 付録 A の既定値を、実装の既定値と照合する (#2960、docs/testing.md)。
+[tasks."check:defaults"]
+run = "go run ./internal/cmd/checkdefaults ../docs/spec.v1.md"
+
 [tasks.generate]
 depends = ["//frontend:zxcvbn"]
 run = [
