@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { createDemoEnvironment, renderRoute } from '../test/route';
@@ -10,13 +10,19 @@ type Service = { id: string; channelType: { type: string } };
 type Created = { id: string };
 type Change = { reservation: string; priority?: number; enabled?: boolean };
 
+// HeldTrial は、応答を待たせている試算。
+type HeldTrial = { changes: Change[]; succeed: () => void; fail: () => void };
+
 // setup は、デモの地上波のチューナー 2 本に、同じ時間帯の時刻予約を 3 件作る。優先度は「一」「二」「三」の順に高く、「三」が競合する。
 // デモのほかの予約に左右されないよう、優先度はデモの既定 (0) より高くする。
+// trials.hold を true にすると、それからの試算は、成功か失敗かを決めるまで応答を待たせる。removed に入れた予約は一群から外す。
 function setup() {
   const conflictCalls: Change[][] = [];
   const updates: { id: string; input: { settings: Record<string, unknown> } }[] = [];
   const disabled: string[][] = [];
   const ids: Record<string, string> = {};
+  const trials: { hold: boolean; held: HeldTrial[] } = { hold: false, held: [] };
+  const removed = new Set<string>();
   const environment = createDemoEnvironment((root) => {
     const services = (root['services'] as () => Service[])().filter(
       (service) => service.channelType.type === 'GR',
@@ -36,13 +42,32 @@ function setup() {
         },
       }).id;
     }
-    const conflict = root['reservationConflict'] as (args: { changes: Change[] }) => unknown;
+    const compare = root['reservationConflict'] as (args: { changes: Change[] }) => {
+      entries: { reservation: { id: string } }[];
+    };
+    const conflict = (args: { changes: Change[] }) => {
+      const result = compare(args);
+
+      return {
+        ...result,
+        entries: result.entries.filter((entry) => !removed.has(entry.reservation.id)),
+      };
+    };
     const update = root['updateReservation'] as (args: object) => unknown;
     const setEnabled = root['setReservationsEnabled'] as (args: object) => unknown;
 
     return {
       reservationConflict: (args: { reservation: string; changes: Change[] }) => {
         conflictCalls.push(args.changes);
+        if (trials.hold) {
+          return new Promise((resolve, reject) => {
+            trials.held.push({
+              changes: args.changes,
+              succeed: () => resolve(conflict(args)),
+              fail: () => reject(new Error('trial failed')),
+            });
+          });
+        }
 
         return conflict(args);
       },
@@ -59,7 +84,7 @@ function setup() {
     };
   });
 
-  return { environment, ids, conflictCalls, updates, disabled };
+  return { environment, ids, conflictCalls, updates, disabled, trials, removed };
 }
 
 // rowOf は、テーブルの、番組名 name の行を返す。
@@ -158,5 +183,162 @@ describe('競合の比較 (#2568)', () => {
 
     await waitFor(async () => expect(within(await rowOf('三')).getByText('競合')).toBeTruthy());
     expect(conflictCalls.at(-1)).toEqual([]);
+  });
+});
+
+describe('試算の応答を待つ間の操作', () => {
+  const priorityOf = async (name: string) =>
+    within(await rowOf(name)).getByRole<HTMLInputElement>('textbox', { name: '優先度' });
+  const recordOf = async (name: string) =>
+    within(await rowOf(name)).getByRole<HTMLInputElement>('switch', { name: '録画する' });
+  const saveButton = () => screen.getByRole<HTMLButtonElement>('button', { name: '保存' });
+  // step は、優先度の欄で矢印キーを押し、優先度を 1 つ変える。
+  const step = async (name: string, key: 'ArrowUp' | 'ArrowDown') =>
+    fireEvent.keyDown(await priorityOf(name), { key });
+  const calculating = '変更した内容で試算しています。表示中の割り当ては、変更する前の結果です。';
+
+  // open は、「三」の競合の比較を開き、それからの試算の応答を待たせる。
+  async function open() {
+    const context = setup();
+    await renderRoute(
+      Route,
+      '/reservations_/conflicts/$reservationId',
+      `/reservations/conflicts/${context.ids['三']}`,
+      context.environment,
+    );
+    await rowOf('三');
+    context.trials.hold = true;
+
+    return context;
+  }
+
+  // last は、最後に送った試算が changes のものになるまで待って返す。
+  const last = async (held: HeldTrial[], changes: Change[]) => {
+    await waitFor(() => expect(held.at(-1)?.changes).toEqual(changes));
+
+    return held.at(-1)!;
+  };
+
+  test('続けて優先度を変えると、押した回数だけ変わり、最後の優先度で試算して保存する', async () => {
+    const { ids, trials, updates } = await open();
+
+    await step('一', 'ArrowDown');
+    await step('一', 'ArrowDown');
+    await step('一', 'ArrowDown');
+    expect((await priorityOf('一')).value).toBe('7');
+
+    const trial = await last(trials.held, [{ reservation: ids['一']!, priority: 7 }]);
+    act(() => trial.succeed());
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    expect(within(await rowOf('一')).getByText('競合')).toBeTruthy();
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(updates).toHaveLength(1));
+    expect(updates[0]!.input.settings).toMatchObject({ priority: 7 });
+  });
+
+  test('録画をやめると、すぐ切り替わり、続けて戻せる', async () => {
+    await open();
+
+    fireEvent.click(await recordOf('一'));
+    expect((await recordOf('一')).checked).toBe(false);
+    expect((await priorityOf('一')).disabled).toBe(true);
+
+    fireEvent.click(await recordOf('一'));
+    expect((await recordOf('一')).checked).toBe(true);
+    expect((await priorityOf('一')).disabled).toBe(false);
+    await waitFor(() => expect(screen.queryByText(calculating)).toBeNull());
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  test('前の試算の結果を、変えた後の内容の結果として出さず、保存もさせない', async () => {
+    const { ids, trials } = await open();
+
+    await step('一', 'ArrowDown');
+    const older = await last(trials.held, [{ reservation: ids['一']!, priority: 9 }]);
+    await step('一', 'ArrowDown');
+    await step('一', 'ArrowDown');
+    const newer = await last(trials.held, [{ reservation: ids['一']!, priority: 7 }]);
+
+    // 前の優先度の試算が後から届いても、待ち続ける。
+    await act(async () => older.succeed());
+    expect(screen.getByRole('status').textContent).toBe(calculating);
+    expect(saveButton().disabled).toBe(true);
+    expect(within(await rowOf('三')).getByText('競合')).toBeTruthy();
+
+    act(() => newer.succeed());
+    await waitFor(async () =>
+      expect(within(await rowOf('三')).getByText('録画できる')).toBeTruthy(),
+    );
+    expect(screen.queryByText(calculating)).toBeNull();
+    expect(saveButton().disabled).toBe(false);
+  });
+
+  test('1 件だけ元の優先度に戻すと、試算を待つ間も、保存してある優先度を元にする', async () => {
+    const { ids, trials } = await open();
+    trials.hold = false;
+    await step('一', 'ArrowDown');
+    await step('一', 'ArrowDown');
+    await step('二', 'ArrowDown');
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    trials.hold = true;
+
+    await step('一', 'ArrowUp');
+    await step('一', 'ArrowUp');
+    expect((await priorityOf('一')).value).toBe('10');
+    await last(trials.held, [{ reservation: ids['二']!, priority: 8 }]);
+    // 「一」の下書きがない間に変え直しても、保存してある 10 に戻せば、「一」の変更は残らない。
+    await step('一', 'ArrowDown');
+    expect((await priorityOf('一')).value).toBe('9');
+    await step('一', 'ArrowUp');
+    const trial = await last(trials.held, [{ reservation: ids['二']!, priority: 8 }]);
+    act(() => trial.succeed());
+
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    expect((await priorityOf('一')).value).toBe('10');
+  });
+
+  test('試算を待つ間に変更を取り消すと、保存してある優先度に戻る', async () => {
+    const { trials } = await open();
+
+    await step('一', 'ArrowDown');
+    await step('一', 'ArrowDown');
+    await waitFor(() => expect(trials.held.length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByRole('button', { name: '変更を取り消す' }));
+
+    await waitFor(async () => expect((await priorityOf('一')).value).toBe('10'));
+    await waitFor(() => expect(screen.queryByText(calculating)).toBeNull());
+    expect(within(await rowOf('三')).getByText('競合')).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  test('試算に失敗したら、前の試算の結果を残さない', async () => {
+    const { ids, trials } = await open();
+
+    await step('一', 'ArrowDown');
+    const trial = await last(trials.held, [{ reservation: ids['一']!, priority: 9 }]);
+    act(() => trial.fail());
+
+    await waitFor(() => expect(screen.queryByRole('row')).toBeNull());
+  });
+
+  test('変えた予約が一群から外れたら、その予約の変更は保存しない', async () => {
+    const { ids, trials, removed, updates } = await open();
+
+    await step('一', 'ArrowDown');
+    await step('二', 'ArrowDown');
+    const trial = await last(trials.held, [
+      { reservation: ids['一']!, priority: 9 },
+      { reservation: ids['二']!, priority: 8 },
+    ]);
+    removed.add(ids['一']!);
+    act(() => trial.succeed());
+    await waitFor(() => expect(screen.queryByRole('link', { name: '一' })).toBeNull());
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    trials.hold = false;
+    fireEvent.click(saveButton());
+
+    await screen.findByText('保存しました。保存した後の割り当てを表示しています');
+    expect(updates.map((update) => update.id)).toEqual([ids['二']]);
   });
 });

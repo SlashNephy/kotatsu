@@ -1204,6 +1204,7 @@
       "recording": "A reservation that is recording cannot be stopped here",
       "worsened": "Reservations at other times are also affected",
       "worsenedItem": "{{name}} ({{service}}, {{date}}): {{from}} → {{to}}",
+      "calculating": "Previewing your changes. The assignments shown are from before this change.",
       "trialHint": "This is a preview. Reservations do not change until you save. The result may differ if the guide or recordings change before you save.",
       "saved": "Saved. Showing the assignment after saving",
       "saveError": "Could not save. Please try again",
