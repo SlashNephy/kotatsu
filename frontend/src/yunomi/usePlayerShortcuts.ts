@@ -1,7 +1,8 @@
 import { useEffect, useRef, useInsertionEffect } from 'react';
 
 import { runCommand, type PlayerCommands } from './commands';
-import { listenKeyDown, shortcutFor, useKeymap } from './shortcuts';
+import { trackKeyboardFocus } from './keyboardFocus';
+import { listenKeyDown, playerViews, pressesButton, shortcutFor, useKeymap } from './shortcuts';
 import { usePlayerInputsSuspended } from './playerTile';
 
 // usePlayerShortcuts は、キーボードで、プレイヤーを操作できるようにする (設計書 7.5)。今使えない操作のキーは、何もしない。
@@ -31,7 +32,13 @@ export function usePlayerShortcuts(
   });
 
   useEffect(() => {
+    const keyboardFocus = trackKeyboardFocus(playerViews(pipWindow));
     const onKeyDown = (event: KeyboardEvent) => {
+      // キーボードでフォーカスを移したボタンは、スペースで押せるようにする。マウスで押した後のボタンにもフォーカスは残るが、
+      // そのときのスペースは、これまでどおり操作に使う。
+      if (pressesButton(event) && keyboardFocus.has(event.target)) {
+        return;
+      }
       const id = shortcutFor(event, keymapRef.current);
       if (miniRef.current || id === null || commandsRef.current[id] === undefined) {
         return;
@@ -41,6 +48,11 @@ export function usePlayerShortcuts(
       runCommand(commandsRef.current, id);
     };
 
-    return listenKeyDown(pipWindow, onKeyDown);
+    const stopKeyDown = listenKeyDown(pipWindow, onKeyDown);
+
+    return () => {
+      stopKeyDown();
+      keyboardFocus.stop();
+    };
   }, [pipWindow]);
 }

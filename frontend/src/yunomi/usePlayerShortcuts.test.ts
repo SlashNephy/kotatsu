@@ -103,3 +103,114 @@ describe('usePlayerShortcuts', () => {
     iframe.remove();
   });
 });
+
+// 画面の部品にフォーカスがあるときの、スペースの扱い。jsdom は :focus-visible を入力の方法で決めないので、Chromium で計測したとおりに返す。
+// Chromium は、マウスで押した部品では当てないが、その後で何かのキーを押すと、フォーカスを移さなくても当てる。
+describe('部品にフォーカスがあるときのスペース', () => {
+  // place は、文書 doc に部品 tag を置く。focus は、focusVisible が当たるかどうかを決めてからフォーカスを移す。
+  function place(tag: string, doc = document) {
+    const element = doc.createElement(tag);
+    element.tabIndex = 0;
+    doc.body.append(element);
+    let focusVisible = false;
+    vi.spyOn(element, 'matches').mockImplementation(
+      (selector) => selector === ':focus-visible' && focusVisible,
+    );
+
+    return {
+      element,
+      focus: (by: 'mouse' | 'keyboard') => {
+        focusVisible = by === 'keyboard';
+        element.focus();
+      },
+      // press は、部品がキーを受けたことにする。
+      press: (key: string) => {
+        focusVisible = true;
+        const event = new KeyboardEvent('keydown', { key, cancelable: true, bubbles: true });
+        element.dispatchEvent(event);
+
+        return event;
+      },
+    };
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.body.replaceChildren();
+  });
+
+  test('キーボードでフォーカスを移したボタンでは、ボタンに譲る', () => {
+    const togglePlay = vi.fn();
+    renderHook(() => usePlayerShortcuts({ togglePlay }));
+    const button = place('button');
+    button.focus('keyboard');
+
+    expect(button.press(' ').defaultPrevented).toBe(false);
+    expect(togglePlay).not.toHaveBeenCalled();
+    // ボタンを押すキーではないので、譲らない。
+    expect(button.press('k').defaultPrevented).toBe(true);
+    expect(togglePlay).toHaveBeenCalledOnce();
+  });
+
+  test('別のウィンドウのボタンにも譲る', () => {
+    const iframe = document.createElement('iframe');
+    document.body.append(iframe);
+    const pip = iframe.contentWindow!;
+    const togglePlay = vi.fn();
+    renderHook(() => usePlayerShortcuts({ togglePlay }, pip));
+    const button = place('button', pip.document);
+    button.focus('keyboard');
+
+    expect(button.press(' ').defaultPrevented).toBe(false);
+    expect(togglePlay).not.toHaveBeenCalled();
+  });
+
+  test('マウスで押したボタンでは、ほかのキーを押した後も、再生と一時停止に使う', () => {
+    const togglePlay = vi.fn();
+    renderHook(() => usePlayerShortcuts({ togglePlay }));
+    const button = place('button');
+    button.focus('mouse');
+    button.press('x');
+
+    expect(button.press(' ').defaultPrevented).toBe(true);
+    expect(togglePlay).toHaveBeenCalledOnce();
+  });
+
+  test('スペースで押せない部品では、キーボードでフォーカスを移しても、再生と一時停止に使う', () => {
+    const togglePlay = vi.fn();
+    renderHook(() => usePlayerShortcuts({ togglePlay }));
+    const slider = place('div');
+    slider.focus('keyboard');
+
+    expect(slider.press(' ').defaultPrevented).toBe(true);
+    expect(togglePlay).toHaveBeenCalledOnce();
+  });
+
+  // ほかのウィンドウから戻ると、ブラウザは同じ部品にフォーカスを移し直す。直前にキーを使っていると、マウスで押した部品にも当てる。
+  test('マウスで押した後に、ほかのウィンドウへ移って戻っても、再生と一時停止に使う', () => {
+    const togglePlay = vi.fn();
+    renderHook(() => usePlayerShortcuts({ togglePlay }));
+    const button = place('button');
+    button.focus('mouse');
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    button.element.blur();
+    hasFocus.mockReturnValue(true);
+    button.focus('keyboard');
+
+    expect(button.press(' ').defaultPrevented).toBe(true);
+    expect(togglePlay).toHaveBeenCalledOnce();
+  });
+
+  test('マウスで押したボタンから離れ、キーボードで戻ったら、ボタンに譲る', () => {
+    const togglePlay = vi.fn();
+    renderHook(() => usePlayerShortcuts({ togglePlay }));
+    const button = place('button');
+    button.focus('mouse');
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    button.element.blur();
+    button.focus('keyboard');
+
+    expect(button.press(' ').defaultPrevented).toBe(false);
+    expect(togglePlay).not.toHaveBeenCalled();
+  });
+});
