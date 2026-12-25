@@ -1501,6 +1501,19 @@ CREATE TABLE watch_rule_dismissals (
   PRIMARY KEY (user_id, service_id, event_id)
 );
 
+-- バックアップから戻した後、番組表に戻るのを待つ番組 (設計書 4.8、11.4)。programs はバックアップに入れないので、戻した直後は、
+-- 視聴予約と手で外した記録の番組がどれも見つからない。EPG から消えた番組として片付けないよう、待つ番組をここに持つ。
+-- ふつうの運用では空で、バックアップするときに、視聴予約と手で外した記録のある番組の時刻を programs から読んで、このテーブルの行として書く。
+CREATE TABLE awaited_programs (
+  service_id bigint NOT NULL REFERENCES services (id) ON DELETE CASCADE,
+  event_id bigint NOT NULL,
+  -- バックアップしたときの番組の時刻。終了時刻が未定なら、programs と同じく、end_at は始まりとほぼ同じ時刻になる。
+  start_at timestamptz NOT NULL,
+  end_at timestamptz NOT NULL,
+  end_undecided boolean NOT NULL,
+  PRIMARY KEY (service_id, event_id)
+);
+
 -- キャプチャ (設計書 7.5、#908)。視聴画面で撮った画像を、撮ったユーザーだけのものとして残す。画像は、データディレクトリの
 -- 「captures/ユーザーの ID/キャプチャの ID.png」に置き、行には撮った場面の情報を持つ。枚数の上限は設けない。
 CREATE TABLE captures (

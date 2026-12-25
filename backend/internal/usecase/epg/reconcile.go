@@ -321,6 +321,10 @@ func (r *Reconciler) apply(ctx context.Context, services *serviceDiff, programs 
 		if err != nil {
 			return err
 		}
+		// バックアップから戻した後に待っていた番組 (設計書 11.4) が、番組表に戻ったか、差し替えられていれば、待つのをやめる。
+		if _, err := q.ResolveAwaitedPrograms(ctx); err != nil {
+			return fmt.Errorf("failed to resolve awaited programs: %w", err)
+		}
 		result.ProgramsDeleted = len(deleted)
 		result.ProgramsEnded = len(ended)
 
