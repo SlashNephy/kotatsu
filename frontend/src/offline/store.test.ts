@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { broadcastExtendedFontUrl, broadcastFontUrl } from '../yunomi/broadcastFont';
 import { finishBackgroundSave } from './backgroundFinish';
 import type { OfflineMeta } from './offline';
+import { backgroundFetchId, lockName, saveChannelName, type SaveMessage } from './pending';
 import type { SaveSource } from './store';
 
 type Store = typeof import('./store');
@@ -13,10 +14,12 @@ function notFound(): DOMException {
 }
 
 // FakeFile と FakeDirectory は、テストのためのメモリの上の OPFS。ハンドルは名前でなく実体を指し、
-// 消したディレクトリのハンドルからは読み書きできない。
+// 消したディレクトリのハンドルからは読み書きできない。Chromium と同じく、書いている途中のファイルと、それを含むディレクトリは消せない。
 class FakeFile {
   readonly kind = 'file';
   content = '';
+  // writers は、閉じていない createWritable の数。
+  writers = 0;
 
   constructor(private readonly parent: FakeDirectory) {}
 
@@ -27,6 +30,10 @@ class FakeFile {
     const text = this.content;
 
     return { text: async () => text, size: text.length };
+  }
+
+  writing(): boolean {
+    return this.writers > 0;
   }
 
   // createWritable は、OPFS と同じく、閉じるまで書いた内容を反映しない。keepExistingData なら、今の内容から書き始め、seek で位置を移せる。
@@ -41,7 +48,16 @@ class FakeFile {
       buffer = buffer.slice(0, position) + text + buffer.slice(position + text.length);
       position += text.length;
     };
+    this.writers += 1;
+    let open = true;
+    const release = () => {
+      if (open) {
+        open = false;
+        this.writers -= 1;
+      }
+    };
     const commit = () => {
+      release();
       if (this.parent.removed) {
         throw notFound();
       }
@@ -50,6 +66,7 @@ class FakeFile {
     const stream = new WritableStream<Uint8Array>({
       write: (chunk) => put(decoder.decode(chunk)),
       close: commit,
+      abort: release,
     });
 
     return Object.assign(stream, {
@@ -59,7 +76,7 @@ class FakeFile {
         position = offset;
       },
       close: async () => commit(),
-      abort: async () => {},
+      abort: async () => release(),
     });
   }
 }
@@ -114,10 +131,17 @@ class FakeDirectory {
     if (child === undefined) {
       throw notFound();
     }
+    if (child.writing()) {
+      throw new DOMException('the entry is being written', 'NoModificationAllowedError');
+    }
     if (child instanceof FakeDirectory) {
       child.markRemoved();
     }
     this.children.delete(name);
+  }
+
+  writing(): boolean {
+    return [...this.children.values()].some((child) => child.writing());
   }
 
   async *entries(): AsyncGenerator<[string, FakeDirectory | FakeFile]> {
@@ -141,14 +165,14 @@ class FakeDirectory {
   }
 }
 
-// FakeLocks は、Web Locks のうち、保存が使う ifAvailable の要求だけを扱う。held に名前を入れると、ほかのタブが持っているとみなす。
+// FakeLocks は、Web Locks のうち、保存が使うものだけを扱う。held に名前を入れると、ほかのタブが持っているとみなす。
 class FakeLocks {
   readonly held = new Set<string>();
 
   async request<T>(
     name: string,
     optionsOrCallback:
-      | { ifAvailable?: boolean }
+      | { ifAvailable?: boolean; signal?: AbortSignal }
       | ((lock: { name: string } | null) => Promise<T> | T),
     maybeCallback?: (lock: { name: string } | null) => Promise<T> | T,
   ): Promise<T> {
@@ -158,15 +182,11 @@ class FakeLocks {
       if (options.ifAvailable) {
         return callback(null);
       }
-      // ifAvailable でなければ、放されるまで待つ。
-      await vi.waitFor(
-        () => {
-          if (this.held.has(name)) {
-            throw new Error('still held');
-          }
-        },
-        { timeout: 1000, interval: 5 },
-      );
+      // ifAvailable でなければ、放されるか、signal で打ち切られるまで待つ。
+      while (this.held.has(name)) {
+        options.signal?.throwIfAborted();
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
     }
     this.held.add(name);
     try {
@@ -174,6 +194,10 @@ class FakeLocks {
     } finally {
       this.held.delete(name);
     }
+  }
+
+  async query() {
+    return { held: [...this.held].map((name) => ({ name })), pending: [] };
   }
 }
 
@@ -870,4 +894,341 @@ test('保存の永続化の答えが返らなくても (Firefox が尋ねてい�
   Object.assign(navigator.storage, { persist: () => new Promise<boolean>(() => {}) });
 
   expect(await store.saveRecording(source)).toEqual({ kind: 'saved', size: 3 });
+});
+
+// FakeFetch は、ブラウザが受け取っている録画 rec-1 (Background Fetch の登録)。
+class FakeFetch extends EventTarget {
+  readonly id = backgroundFetchId('rec-1');
+  downloaded = 0;
+  result = '';
+
+  constructor(private readonly registrations: Map<string, FakeFetch>) {
+    super();
+  }
+
+  // settle は、受け取りを終える。Chromium は、Service Worker が書き始める前に、登録を返さなくなる。
+  settle() {
+    this.registrations.delete(this.id);
+    this.result = 'success';
+    this.dispatchEvent(new Event('progress'));
+  }
+
+  // abort は、受け取りを止める。受け取り終えた後は、何もせずに false を返す。
+  async abort() {
+    return this.registrations.delete(this.id);
+  }
+}
+
+// FakeChannel は、同じ名前のほかの BroadcastChannel に、すぐに届ける。
+class FakeChannel {
+  static readonly open = new Set<FakeChannel>();
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+
+  constructor(readonly name: string) {
+    FakeChannel.open.add(this);
+  }
+
+  postMessage(data: unknown) {
+    for (const channel of FakeChannel.open) {
+      if (channel !== this && channel.name === this.name) {
+        channel.onmessage?.({ data });
+      }
+    }
+  }
+
+  close() {
+    FakeChannel.open.delete(this);
+  }
+}
+
+describe('ブラウザが受け取り終えた後の保存', () => {
+  const lock = lockName('rec-1');
+  let registrations: Map<string, FakeFetch>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    // AbortSignal.timeout は、vi の時計では進まない。
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException('timed out', 'TimeoutError')), ms);
+
+      return controller.signal;
+    });
+    registrations = new Map();
+    vi.stubGlobal('BroadcastChannel', FakeChannel);
+    vi.stubGlobal('BackgroundFetchManager', class {});
+    // Node の Request は、相対 URL を受け取らない。
+    vi.stubGlobal('Request', class {});
+    stubBackgroundFetch(locks);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    FakeChannel.open.clear();
+  });
+
+  // stubBackgroundFetch は、Background Fetch の使えるブラウザの navigator にする。
+  function stubBackgroundFetch(available: FakeLocks | undefined) {
+    stubNavigator(available);
+    const backgroundFetch = {
+      fetch: async (id: string) => {
+        const fetched = new FakeFetch(registrations);
+        registrations.set(id, fetched);
+
+        return fetched;
+      },
+      get: async (id: string) => registrations.get(id),
+      getIds: async () => [...registrations.keys()],
+    };
+    Object.assign(navigator, {
+      serviceWorker: { getRegistration: async () => ({ active: {}, backgroundFetch }) },
+    });
+  }
+
+  // download は、録画 rec-1 の保存を始め、ブラウザが受け取り終えたところまで進める。result は、保存の結果が返るまで null。
+  async function download() {
+    const saving: { result: unknown } = { result: null };
+    void store.saveRecording(source).then((result) => {
+      saving.result = result;
+    });
+    await vi.advanceTimersByTimeAsync(10);
+    registrations.get(backgroundFetchId('rec-1'))!.settle();
+
+    return saving;
+  }
+
+  // work は、Service Worker と同じく、録画のロックを持って、受け取った映像を書く。1 秒に 1 バイトずつ、seconds 秒かけて書く。
+  // notify が false なら、結果をページに通知しない。
+  function work(seconds: number, { notify = true } = {}) {
+    const worker: { message: SaveMessage | null } = { message: null };
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (sent === seconds) {
+          controller.close();
+
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        sent += 1;
+        controller.enqueue(new Uint8Array([97]));
+      },
+    });
+    void locks.request(lock, async () => {
+      worker.message = await finishBackgroundSave(
+        recordings as unknown as FileSystemDirectoryHandle,
+        'rec-1',
+        [
+          {
+            url: new URL(streamUrl, location.href).href,
+            response: Promise.resolve(new Response(body)),
+          },
+        ],
+        location.href,
+        new Date(),
+      );
+      if (notify) {
+        new FakeChannel(saveChannelName).postMessage(worker.message);
+      }
+    });
+
+    return worker;
+  }
+
+  // openTab は、同じ端末で開いたほかのタブの store を返す。
+  async function openTab(): Promise<Store> {
+    vi.resetModules();
+
+    return import('./store');
+  }
+
+  test.each([
+    { name: '通知を受け取れば', notify: true },
+    { name: '通知を受け取れなくても', notify: false },
+  ])('Service Worker が書いている間は失敗とせず、$name、保存し終えたら結果を返す', async (tt) => {
+    const saving = await download();
+    work(60, { notify: tt.notify });
+
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(saving.result).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(saving.result).toEqual({ kind: 'saved', size: 60 });
+  });
+
+  test('Service Worker が書き始めるまでに間があっても、失敗とせずに待つ', async () => {
+    const saving = await download();
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(saving.result).toBeNull();
+
+    work(3);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(saving.result).toEqual({ kind: 'saved', size: 3 });
+  });
+
+  test('Service Worker が書き始めないままなら、失敗を返し、途中の記録を消す', async () => {
+    const saving = await download();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(saving.result).toEqual({ kind: 'error', reason: 'failed' });
+    expect(recordings.children.has('rec-1')).toBe(false);
+  });
+
+  test('通知を受け取れないまま Service Worker がディレクトリを消していれば、待たずに失敗を返す', async () => {
+    const saving = await download();
+    await recordings.removeEntry('rec-1');
+
+    await vi.advanceTimersByTimeAsync(2_500);
+
+    expect(saving.result).toEqual({ kind: 'error', reason: 'failed' });
+  });
+
+  test('Web Locks のないブラウザでは、書いている途中かを見分けられないので、登録が消えたら結果を決める', async () => {
+    stubBackgroundFetch(undefined);
+    const saving = await download();
+
+    await vi.advanceTimersByTimeAsync(2_500);
+
+    expect(saving.result).toEqual({ kind: 'error', reason: 'failed' });
+  });
+
+  test('Service Worker が書き始める前に、ほかのタブが一覧を読み直しても、途中の記録を消さない', async () => {
+    const saving = await download();
+    const other = await openTab();
+
+    await other.refreshOfflineRecordings();
+    work(3);
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(saving.result).toEqual({ kind: 'saved', size: 3 });
+  });
+
+  test('Service Worker が書き始めないまま残った途中の記録は、一覧を読み直したタブが、後で消す', async () => {
+    await download();
+    const other = await openTab();
+    // 保存を始めたタブは閉じ、ほかのタブだけが残る。
+    FakeChannel.open.clear();
+
+    await other.refreshOfflineRecordings();
+    expect(recordings.children.has('rec-1')).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(recordings.children.has('rec-1')).toBe(false);
+  });
+
+  test('Service Worker が書き始める前に、ほかのタブで同じ録画を保存しようとしても、受け取ったものを失わない', async () => {
+    const saving = await download();
+    const other = await openTab();
+
+    expect(await other.saveRecording(source)).toEqual({ kind: 'error', reason: 'busy' });
+    work(3);
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(saving.result).toEqual({ kind: 'saved', size: 3 });
+  });
+
+  test('Service Worker が書いている途中で中止したら、書き終えるのを待たずに止め、何も残さない', async () => {
+    const saving = await download();
+    const worker = work(60);
+    await vi.advanceTimersByTimeAsync(1_500);
+
+    store.cancelSave('rec-1');
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect(saving.result).toEqual({ kind: 'canceled' });
+    expect(worker.message).toEqual({ kind: 'canceled', id: 'rec-1' });
+    expect(recordings.children.has('rec-1')).toBe(false);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(recordings.children.has('rec-1')).toBe(false);
+  });
+
+  test('Service Worker が書き始める前に中止したら、後で書き始めても、何も残さない', async () => {
+    const saving = await download();
+
+    store.cancelSave('rec-1');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(saving.result).toEqual({ kind: 'canceled' });
+    work(3);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(recordings.children.has('rec-1')).toBe(false);
+  });
+
+  test('Service Worker が書いている途中ですべて消したら、書き終えるのを待たずに止め、何も残さない', async () => {
+    await download();
+    work(60);
+    await vi.advanceTimersByTimeAsync(1_500);
+    const other = await openTab();
+    let removed = false;
+
+    void other.removeAllOfflineRecordings().then(() => {
+      removed = true;
+    });
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect(removed).toBe(true);
+    expect([...recordings.children.keys()]).toEqual([]);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect([...recordings.children.keys()]).toEqual([]);
+  });
+
+  test('保存の情報を書いている間にすべて消しても、何も残さない', async () => {
+    await download();
+    const directory = await recordings.getDirectoryHandle('rec-1');
+    const other = await openTab();
+    // 情報 (meta.json) を書くために開くところまで、Service Worker を進めてから消す。
+    const removing: Promise<void>[] = [];
+    const hook = (name: string) => {
+      if (name === 'meta.json') {
+        removing.push(other.removeAllOfflineRecordings());
+      } else {
+        directory.onOpen = hook;
+      }
+    };
+    directory.onOpen = hook;
+    work(1);
+
+    await vi.advanceTimersByTimeAsync(20_000);
+    await Promise.all(removing);
+
+    expect(removing).toHaveLength(1);
+    expect([...recordings.children.keys()]).toEqual([]);
+  });
+
+  test('ロックを放さない保存があっても、すべて消す操作は待ち続けない', async () => {
+    await download();
+    locks.held.add(lock);
+    const other = await openTab();
+    let removed = false;
+
+    void other.removeAllOfflineRecordings().then(() => {
+      removed = true;
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(removed).toBe(true);
+    expect(recordings.children.has('rec-1')).toBe(false);
+  });
+});
+
+test('ほかのタブが受け取って書いている録画も、すべて消した後に保存し終えたことにしない', async () => {
+  // 保存は字幕のフォントを読むところで止めておく。
+  const release: (() => void)[] = [];
+  fetchFont = () =>
+    new Promise((resolve) => {
+      release.push(() => resolve(new Response('font')));
+    });
+  const saving = store.saveRecording(source);
+  await vi.waitFor(() => expect(release).toHaveLength(2));
+  // 途中の記録だけを消せたところ (映像のファイルが開いていると、ディレクトリは消せない) から、保存を続けさせる。
+  await (await recordings.getDirectoryHandle('rec-1')).removeEntry('pending.json');
+  for (const resolve of release) {
+    resolve();
+  }
+
+  expect(await saving).toEqual({ kind: 'canceled' });
+  expect(recordings.children.has('rec-1')).toBe(false);
 });

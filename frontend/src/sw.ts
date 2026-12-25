@@ -187,10 +187,10 @@ async function withRecordingLock(
   id: string,
   write: (root: FileSystemDirectoryHandle) => Promise<void>,
 ) {
-  const root = await (
-    await navigator.storage.getDirectory()
-  ).getDirectoryHandle(rootName, { create: true });
-  await navigator.locks.request(lockName(id), () => write(root));
+  await navigator.locks.request(lockName(id), async () => {
+    const root = await navigator.storage.getDirectory();
+    await write(await root.getDirectoryHandle(rootName, { create: true }));
+  });
 }
 
 async function finishBackground(event: BackgroundFetchUpdateUIEvent, id: string) {

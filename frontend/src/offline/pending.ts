@@ -4,6 +4,7 @@
 // 保存している間は、録画ごとのディレクトリに pending.json を置く。ページを閉じても、次に開いたとき (ほかのブラウザ) か、
 // Service Worker が受け取り終えたとき (Background Fetch の使えるブラウザ) に、続きを書けるようにするためである。
 // 書き終えたら、meta.json を書いてから pending.json を消す。meta.json があれば、保存し終えている。
+// 書いている途中に pending.json がなくなったら、保存を取りやめたとみなし、書いている側がディレクトリを消す (discarded)。
 
 import type { OfflineMeta } from './offline';
 
@@ -95,6 +96,18 @@ export function parsePending(text: string): Pending | null {
   }
 
   return pending as Pending;
+}
+
+// discarded は、録画のディレクトリから途中の記録が消えたか (ほかのタブやページが、保存を取りやめたか) を返す。
+// 書いている途中の映像のファイルとそのディレクトリは、ほかから消せないので、書いていない pending.json を消して伝える。
+export async function discarded(directory: FileSystemDirectoryHandle): Promise<boolean> {
+  try {
+    await directory.getFileHandle(pendingName);
+
+    return false;
+  } catch (error) {
+    return error instanceof DOMException && error.name === 'NotFoundError';
+  }
 }
 
 // expired は、保存の途中の記録 pending が、今 now から見て放っておかれすぎたかを返す。最後に受け取り始めた時刻から数えるので、

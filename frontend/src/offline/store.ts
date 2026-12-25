@@ -6,9 +6,10 @@
 //   - video.m2ts: 録画の TS。配信 (設計書 7.6) が返す 1 本のファイルを、そのまま書く。
 //   - jikkyo.json: 実況の過去ログ (設計書 7.4)。取れたときだけ置く。
 //   - meta.json: 一覧と再生の画面に出す情報 (OfflineMeta)。ほかを書き終えてから最後に書く。
-//   - pending.json: 保存している途中の記録 (#2837)。保存し終えたら消す。
+//   - pending.json: 保存している途中の記録 (#2837)。保存し終えたら消す。保存を取りやめるときも、書いている側に伝えるために消す。
 // meta.json のないディレクトリは、保存している途中か、書きかけで止まった保存である。pending.json があって、続きから保存できるか、
-// ブラウザが受け取っている途中なら残し、ほかは、一覧を読むときに、その録画のロックを取ってから消す。
+// ブラウザが受け取っている途中か、Service Worker が書き始めるのを待っている途中なら残し、ほかは、一覧を読むときに、その録画のロックを
+// 取ってから消す。
 
 import { useSyncExternalStore } from 'react';
 
@@ -146,8 +147,8 @@ async function readPending(directory: FileSystemDirectoryHandle): Promise<Pendin
   }
 }
 
-// backgroundFetchOf は、録画 id を保存する Background Fetch の登録を返す。なければ null を返す。受け取り終えた後も、
-// Service Worker が書き終えるまでは残る。
+// backgroundFetchOf は、録画 id を保存する Background Fetch の登録を返す。なければ null を返す。Chromium は、受け取り終えると、
+// Service Worker が書き始める前に登録を返さなくなるので、null でも、書いている途中か、これから書くことがある (workerOverdue)。
 async function backgroundFetchOf(id: string): Promise<BackgroundFetchRegistration | null> {
   const registration = await serviceWorkerRegistration();
   if (registration === null) {
@@ -178,11 +179,35 @@ async function serviceWorkerRegistration(): Promise<ServiceWorkerRegistration | 
     : null;
 }
 
+// workerGraceMs は、ブラウザが受け取り終えてから、Service Worker が書き始める (録画のロックを取る) のを待つ時間 (ミリ秒、付録 A)。
+// 短いと、受け取り終えた録画を失う。長くても、Service Worker が止まったときに、失敗の通知と片付けが遅れるだけなので、長めにする。
+const workerGraceMs = 30_000;
+
+// settledAt は、ブラウザが受け取り終えたことに、このタブが初めて気づいた時刻。受け取り終えた時刻は、どこにも残らないので、
+// 気づいた時刻から数える。同じ録画を後で保存し直したときに前の時刻を使わないよう、始めた時刻もキーに入れる。
+const settledAt = new Map<string, number>();
+
+// workerOverdue は、ブラウザが受け取り終えた録画 id を、Service Worker が書き始めないまま、workerGraceMs を過ぎたかを返す。
+// Service Worker は、録画のロックを持って書き、終わったら pending.json かディレクトリを消す。そのため、登録が消え、ロックが空いていて、
+// pending.json が残っているのは、これから書き始めるときか、Service Worker が途中で止まったときだけである。すぐには見分けられないので、
+// 時間で分ける。呼ぶ側は、ロックが空いていることを先に確認する。Web Locks のないブラウザでは確認できないので、待たない。
+function workerOverdue(id: string, pending: Pending): boolean {
+  if (navigator.locks === undefined) {
+    return true;
+  }
+  const key = `${id}:${pending.startedAt}`;
+  const since = settledAt.get(key) ?? Date.now();
+  settledAt.set(key, since);
+
+  return Date.now() - since >= workerGraceMs;
+}
+
 // Leftover は、meta.json のない録画のディレクトリを、どう扱うか。resume は続きから保存し、wait はブラウザが受け取り終えるのを待ち、
-// remove は書きかけの残りとして消す。
+// settling は Service Worker が書き始めるのを待ち、remove は書きかけの残りとして消す。
 type Leftover =
   | { kind: 'resume'; pending: Pending }
   | { kind: 'wait'; pending: Pending; fetch: BackgroundFetchRegistration }
+  | { kind: 'settling' }
   | { kind: 'remove' };
 
 // classifyLeftover は、meta.json のない録画 id のディレクトリを、続きから保存するか、待つか、消すかに分ける (#2837)。
@@ -195,10 +220,12 @@ async function classifyLeftover(
     return { kind: 'remove' };
   }
   if (pending.mode === 'background') {
-    // ブラウザが受け取っているか、Service Worker が書いている途中なら待つ。
     const fetch = await backgroundFetchOf(id).catch(() => null);
+    if (fetch !== null) {
+      return { kind: 'wait', pending, fetch };
+    }
 
-    return fetch === null ? { kind: 'remove' } : { kind: 'wait', pending, fetch };
+    return { kind: workerOverdue(id, pending) ? 'remove' : 'settling' };
   }
 
   return { kind: 'resume', pending };
@@ -207,7 +234,7 @@ async function classifyLeftover(
 // removeLeftover は、書きかけで止まった録画 id のディレクトリを消す。一覧を回る間に、ほかのタブかこのタブが
 // 保存し始めたり、保存し終えたりしていることがあるので、録画のロックを取り、その中で、保存していないことと、
 // meta.json がまだないことを確認してから消す。Web Locks のないブラウザでは、このタブの保存だけを見る。
-// 続きから保存できるもの (#2837) と、ブラウザが受け取っている途中のものは消さない。
+// 続きから保存できるもの (#2837)、ブラウザが受け取っている途中のもの、Service Worker が書き始めるのを待っているものは消さない。
 async function removeLeftover(root: FileSystemDirectoryHandle, id: string) {
   const remove = async () => {
     if (controllers.has(id)) {
@@ -226,7 +253,11 @@ async function removeLeftover(root: FileSystemDirectoryHandle, id: string) {
     } catch {
       // meta.json がないか読めないので、書きかけの残りかを確認する。
     }
-    if ((await classifyLeftover(directory, id)).kind !== 'remove') {
+    const { kind } = await classifyLeftover(directory, id);
+    if (kind === 'settling') {
+      recheckLeftovers();
+    }
+    if (kind !== 'remove') {
       return;
     }
     // 読む間に、このタブで保存し始めていれば消さない。
@@ -246,6 +277,17 @@ async function removeLeftover(root: FileSystemDirectoryHandle, id: string) {
       await remove();
     }
   });
+}
+
+// recheck は、書き始めるのを待っている途中の記録を、後で確認し直すタイマー。
+let recheck: ReturnType<typeof setTimeout> | null = null;
+
+// recheckLeftovers は、Service Worker が書き始めないまま残った途中の記録を消せるよう、待つ時間が過ぎた後に、一覧を読み直す。
+function recheckLeftovers() {
+  recheck ??= setTimeout(() => {
+    recheck = null;
+    void refreshOfflineRecordings().catch(() => {});
+  }, workerGraceMs);
 }
 
 // refreshOfflineRecordings は、保存した録画の一覧を読み直す。書きかけで止まった保存は、ここで消す。
@@ -307,7 +349,8 @@ export async function resumeUnfinishedSaves(
       // meta.json がないので、保存の途中かを確認する。
     }
     const leftover = await classifyLeftover(handle, id);
-    if (leftover.kind === 'remove') {
+    // Service Worker が書き始めるのを待っているものは、書き終えたら、一覧の読み直しで出る。
+    if (leftover.kind === 'remove' || leftover.kind === 'settling') {
       continue;
     }
     const name = leftover.pending.meta.name;
@@ -417,7 +460,7 @@ export function isSaving(id: string): boolean {
 }
 
 // removeAllOfflineRecordings は、端末に保存した録画を、保存している途中のものも含めてすべて消す (ログアウトとアカウントの削除)。
-// このタブの保存と、ブラウザが受け取っている保存は止める。
+// このタブの保存と、ブラウザが受け取っている保存は止める。Service Worker かほかのタブが書いている保存は、取りやめさせる。
 export async function removeAllOfflineRecordings(): Promise<void> {
   for (const controller of controllers.values()) {
     controller.abort();
@@ -436,9 +479,38 @@ export async function removeAllOfflineRecordings(): Promise<void> {
   for await (const [name] of root.entries()) {
     names.push(name);
   }
-  await Promise.allSettled(names.map((name) => removeDirectory(root, name)));
+  await Promise.allSettled(names.map((name) => discardSave(root, name)));
   await refreshOfflineRecordings().catch(() => {});
   announceChange();
+}
+
+// discardWaitMs は、保存を取りやめるときに、書いている側がロックを放すのを待つ時間の上限 (ミリ秒)。Service Worker は、
+// 取りやめたことに 0.5 秒ほどで気づいて止まる。ほかのタブが受け取っている保存は、受け取り終えるまでロックを放さないので、待ち切らない。
+const discardWaitMs = 5_000;
+
+// discardSave は、録画 id の保存を取りやめ、端末に置いたものを消す。書いている途中のディレクトリは消せないので、先に pending.json を消す。
+// 書いている側は、pending.json がなければ、保存し終えたことにせずにディレクトリを消す (discarded)。そのため、待つ時間の上限を過ぎても、
+// 録画は残らない。書いている側が先に保存し終えていれば、ロックを取った後にディレクトリごと消す。
+async function discardSave(root: FileSystemDirectoryHandle, id: string) {
+  try {
+    await (await root.getDirectoryHandle(id)).removeEntry(pendingName);
+  } catch {
+    // 保存し終えた録画には、pending.json がない。
+  }
+  if (navigator.locks !== undefined) {
+    try {
+      await navigator.locks.request(
+        lockName(id),
+        { signal: AbortSignal.timeout(discardWaitMs) },
+        () => removeDirectory(root, id),
+      );
+
+      return;
+    } catch {
+      // ロックを取れないときも、消せるなら消す。
+    }
+  }
+  await removeDirectory(root, id);
 }
 
 // saveWithLock は、録画 id のロックを持って write を流す。ほかのタブが同じ録画を保存している間は、重ねて保存しない。
@@ -556,7 +628,13 @@ async function saveInBackground(
         throw new DOMException('not enough storage', 'QuotaExceededError');
       }
       requestPersistence();
-      root = await rootDirectory();
+      const recordings = await rootDirectory();
+      // ほかのタブで始めた受け取りが終わり、Service Worker が書き始めるところなら、受け取ったものを消さない。
+      const previous = await recordings.getDirectoryHandle(id).catch(() => null);
+      if (previous !== null && (await classifyLeftover(previous, id)).kind === 'settling') {
+        return busy();
+      }
+      root = recordings;
       await removeDirectory(root, id);
       const directory = await root.getDirectoryHandle(id, { create: true });
       await writeText(
@@ -611,18 +689,29 @@ async function saveInBackground(
   return trackBackgroundFetch(id, started, total > 0 ? total : null, controller);
 }
 
+// workerWriting は、Service Worker が録画 id を書いているか (録画のロックを誰かが持っているか) を返す。
+// Web Locks のないブラウザでは分からないので、書いていないとみなす。
+async function workerWriting(id: string): Promise<boolean> {
+  if (navigator.locks === undefined) {
+    return false;
+  }
+  const { held } = await navigator.locks.query();
+
+  return held?.some((lock) => lock.name === lockName(id)) ?? false;
+}
+
 // fallbackPollMs は、ブラウザが受け取り終えた後、Service Worker からの通知を受け取れなかったときに、書き終えたかを確認する間隔 (ミリ秒)。
 const fallbackPollMs = 2_000;
 
 // trackBackgroundFetch は、ブラウザが録画 id を受け取る進み具合を追い、Service Worker が書き終えたか失敗したと通知したら、結果を返す。
-// 通知を受け取れなかったときに備え、受け取り終えた後は、登録が消えたか (Service Worker が書き終えたか) を確認し、meta.json の有無で結果を決める。
+// 通知を受け取れなかったときに備え、受け取り終えた後は、録画のロックが空いたか (Service Worker が書いていないか) を確認し、
+// meta.json の有無で結果を決める。どちらもなく pending.json が残っていれば、書き始めるのを待つ (workerOverdue)。
 function trackBackgroundFetch(
   id: string,
   fetched: BackgroundFetchRegistration,
   total: number | null,
   controller = new AbortController(),
 ): Promise<SaveResult> {
-  controller.signal.addEventListener('abort', () => void fetched.abort().catch(() => {}));
   controllers.set(id, controller);
   setState(id, { kind: 'saving', received: fetched.downloaded, total, mode: 'background' });
 
@@ -647,17 +736,47 @@ function trackBackgroundFetch(
       void refreshOfflineRecordings().catch(() => {});
       resolve(result);
     };
+    const discard = async () => {
+      await rootDirectory()
+        .then((root) => discardSave(root, id))
+        .catch(() => {});
+      finish({ kind: 'canceled' });
+    };
+    controller.signal.addEventListener('abort', () => {
+      void (async () => {
+        // 受け取っている途中なら、Service Worker が消して通知する。受け取り終えていれば、止められないので、保存を取りやめる。
+        if (!(await fetched.abort().catch(() => false))) {
+          await discard();
+        }
+      })();
+    });
     const check = async () => {
       if ((await backgroundFetchOf(id).catch(() => fetched)) !== null) {
         return;
       }
+      // ロックは、meta.json より先に確認する。後に確認すると、その間に書き終えたものを失敗と取り違える。
+      if (await workerWriting(id)) {
+        return;
+      }
       const saved = await openOfflineRecording(id).catch(() => null);
+      if (saved === null) {
+        const pending = await rootDirectory()
+          .then((root) => root.getDirectoryHandle(id))
+          .then(readPending)
+          .catch(() => null);
+        if (pending !== null && !workerOverdue(id, pending)) {
+          return;
+        }
+      }
+      if (controller.signal.aborted) {
+        await discard();
+
+        return;
+      }
       finish(
         saved !== null
           ? { kind: 'saved', size: saved.meta.size }
-          : controller.signal.aborted
-            ? { kind: 'canceled' }
-            : { kind: 'error', reason: 'failed' },
+          : { kind: 'error', reason: 'failed' },
       );
     };
     const onProgress = () => {
@@ -674,6 +793,10 @@ function trackBackgroundFetch(
     onProgress();
     channel.onmessage = (event: MessageEvent<SaveMessage>) => {
       if (event.data.id !== id) {
+        return;
+      }
+      // 中止した後に保存し終えたものは、これから消すので、保存できたことにしない。
+      if (controller.signal.aborted && event.data.kind !== 'canceled') {
         return;
       }
       switch (event.data.kind) {
@@ -850,13 +973,23 @@ async function writeDirect(
     // フォントの読み込みは失敗しても続けるので、中止されたかをここで確認し、中止されていたら meta.json を書かずに消す。
     controller.signal.throwIfAborted();
 
-    const pending = (await readPending(directory)) ?? pendingOf(source, 'direct', received);
+    // ほかのタブがすべて消したとき (ログアウトなど) は、途中の記録がなくなっているので、中止したものとして消す。
+    const pending = await readPending(directory);
+    if (pending === null) {
+      controller.abort();
+      throw controller.signal.reason;
+    }
     await writeText(
       directory,
       metaName,
       JSON.stringify(finishedMeta(pending, received, jikkyo, new Date())),
     );
-    await directory.removeEntry(pendingName).catch(() => {});
+    await directory.removeEntry(pendingName).catch((error: unknown) => {
+      // meta.json を書く間に、ほかのタブがすべて消した。
+      if (error instanceof DOMException && error.name === 'NotFoundError') {
+        controller.abort();
+      }
+    });
     // meta.json を書く間に中止されたときも、中止を優先して消す。
     controller.signal.throwIfAborted();
     controllers.delete(source.id);
@@ -881,6 +1014,7 @@ async function writeDirect(
 }
 
 // cancelSave は、保存を止める。書きかけのファイルは消す。ブラウザが受け取っている保存は、受け取りを止め、Service Worker が消す。
+// Service Worker が書いている保存は、取りやめさせてから消す。
 export function cancelSave(id: string): void {
   controllers.get(id)?.abort();
 }
