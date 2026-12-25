@@ -3,6 +3,7 @@ package kago_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -147,6 +148,46 @@ func TestFileSetContainsAlias(t *testing.T) {
 			got, err := files.Contains(checker, kago.Location{PoolID: poolMain, Path: tt.found})
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// 記録した場所の 1 つを確認できなくても、名前の違うファイルまで、記録にあるかもしれないものとして扱わない。
+func TestFileSetContainsUninspectable(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// recorded は、確認できない記録のパス。link なら、自分自身を指すシンボリックリンクを置く。
+		recorded string
+		link     bool
+		wantErr  bool
+	}{
+		{name: "開けない長さの名前", recorded: strings.Repeat("a", 300) + ".m2ts", link: false, wantErr: false},
+		// リンクの先は名前が違うことがあるので、どのファイルも、リンクの先でないとは言い切れない。
+		{name: "先を確認できないシンボリックリンク", recorded: "番組.m2ts", link: true, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "別の番組.m2ts"), []byte("ts"), 0o600))
+			if tt.link {
+				require.NoError(t, os.Symlink(filepath.Join(dir, tt.recorded), filepath.Join(dir, tt.recorded)))
+			}
+			files := kago.NewFileSet()
+			files.Add(kago.Location{PoolID: poolMain, Path: tt.recorded})
+			checker := kago.New(map[string]string{poolMain: dir}, nil).NewChecker()
+			defer checker.Close()
+
+			got, err := files.Contains(checker, kago.Location{PoolID: poolMain, Path: "別の番組.m2ts"})
+			assert.False(t, got)
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
 		})
 	}
 }

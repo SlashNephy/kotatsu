@@ -95,7 +95,7 @@ type foundFile struct {
 	dir, file os.FileInfo
 }
 
-// linkTargets は、シンボリックリンクの先のファイル。err は、確認できなかった場所があるときの、その理由。
+// linkTargets は、シンボリックリンクの先のファイル。err は、先を確認できなかったリンクがあるときの、その理由。
 type linkTargets struct {
 	files []os.FileInfo
 	err   error
@@ -163,21 +163,27 @@ func (c *Checker) linked(files *FileSet, found Location) (bool, error) {
 func (c *Checker) linkTargets(files *FileSet) *linkTargets {
 	targets := &linkTargets{files: []os.FileInfo{}, err: nil}
 	for location := range files.locations {
-		name, err := c.store.Path(location.PoolID, location.Path)
-		if err != nil {
-			// マウントしていないプールの中は確認できない。名前の同じファイルは、sameEntry が確認できないものとしている。
+		// 生成ファイルとタイムシフトのチャンクは、Kotatsu が普通のファイルとして書く。
+		if location.PoolID == DataPoolID || location.PoolID == TimeshiftPoolID {
 			continue
 		}
-		info, err := os.Lstat(name)
-		if err == nil && info.Mode()&os.ModeSymlink != 0 {
-			// リンクの先は、ほかのプールにあることもあるので、プールの中に限らずに確認する。
-			info, err = os.Stat(name)
-			if err == nil {
-				targets.files = append(targets.files, info)
-			}
+		name, err := c.store.Path(location.PoolID, location.Path)
+		if err != nil {
+			continue
 		}
-		if err != nil && !notFound(err) {
-			targets.err = fmt.Errorf("failed to inspect a file in pool %s: %w", location.PoolID, err)
+		// 確認できない場所があっても、シンボリックリンクと分からなければ飛ばす。1 つの場所のために、名前の違うファイルまで
+		// 確認できないものにしないためである。名前の同じファイルは、sameEntry が確認できないものとしている。
+		info, err := os.Lstat(name)
+		if err != nil || info.Mode()&os.ModeSymlink == 0 {
+			continue
+		}
+		// リンクの先は、ほかのプールにあることもあるので、プールの中に限らずに確認する。
+		info, err = os.Stat(name)
+		switch {
+		case err == nil:
+			targets.files = append(targets.files, info)
+		case !notFound(err):
+			targets.err = fmt.Errorf("failed to inspect the target of a symbolic link in pool %s: %w", location.PoolID, err)
 		}
 	}
 
