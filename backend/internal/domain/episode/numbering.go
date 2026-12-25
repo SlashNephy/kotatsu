@@ -167,23 +167,26 @@ type nextNumber struct {
 
 // readNextNumber は、話数 last のすぐ後ろ s から、並びの次の話数を読む。first は、番組名の最初の話数。
 func readNextNumber(first *markedNumber, last numberValue, s string) (*nextNumber, bool) {
-	body := strings.TrimSpace(s)
-	quote := leadingQuotePattern.FindString(body)
-	body = strings.TrimSpace(body[len(quote):])
+	afterQuote := s
+	quote := leadingQuotePattern.FindString(strings.TrimSpace(s))
+	if quote != "" {
+		afterQuote = strings.TrimLeftFunc(s, unicode.IsSpace)[len(quote):]
+	}
+	body := strings.TrimSpace(afterQuote)
 	separator := separatorPattern.FindString(body)
 	number := strings.TrimSpace(body[len(separator):])
+	spaced := !strings.HasPrefix(afterQuote, separator)
 	next := &nextNumber{quote: quote, separator: canonicalSeparator(separator), value: last, rest: ""}
 
 	for _, m := range append(titleNumbers(number), englishNumbers(number)...) {
-		// 区切りがなければ、話数が増えるときだけ、並びとみなす。
-		if m.start == 0 && continuesNumbering(first, m, number) && (last.less(m.value) || (separator != "" && m.value != last)) {
+		if m.start == 0 && continuesNumbering(first, m, number) && (last.less(m.value) || isEarlierNumber(last, m.value, separator, spaced, number[m.end:])) {
 			next.value, next.rest = m.value, number[m.end:]
 
 			return next, true
 		}
 	}
 	// マークのない数字は、区切りがあるときだけ、話数とみなす。
-	if separator == "" || startsWithDashed(strings.TrimPrefix(s, quote)) {
+	if separator == "" || startsWithDashed(afterQuote) {
 		return nil, false
 	}
 	value, rest, unit, ok := readPlainNumber(first, last, number)
@@ -202,6 +205,19 @@ func readNextNumber(first *markedNumber, last numberValue, s string) (*nextNumbe
 	default:
 		return next, true
 	}
+}
+
+// isEarlierNumber は、話数 last の後ろの、last より小さい話数 value が、並びの次の話数かどうかを返す (#12・#1)。separator は 2 つの間の区切り、spaced は区切りの前に空白があるかどうか、rest は value の後ろ。
+// 区切りがないか、空白を挟んだダッシュの後ろの話数に文字が続けば、前のエピソードの話をするサブタイトル (#3 - #1の謎) とみなす。
+func isEarlierNumber(last, value numberValue, separator string, spaced bool, rest string) bool {
+	if separator == "" || value == last {
+		return false
+	}
+
+	canonical := canonicalSeparator(separator)
+	dash := canonical == "~" || canonical == "-"
+
+	return !spaced || !dash || numberEndPattern.MatchString(rest)
 }
 
 // startsWithDashed は、話数の後ろ s が、同じダッシュで囲んだサブタイトル (-3人の旅-) で始まるかどうかを返す。始まれば、話数の範囲とみなさない。
