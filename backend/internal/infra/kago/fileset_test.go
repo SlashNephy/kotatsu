@@ -3,6 +3,7 @@ package kago_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -166,7 +167,8 @@ func TestFileSetContainsUninspectable(t *testing.T) {
 		inspected bool
 	}{
 		{name: "開けない長さの名前", recorded: strings.Repeat("a", 300) + ".m2ts", link: "", wantErr: false, inspected: true},
-		{name: "確認できないディレクトリの中", recorded: "loop/番組.m2ts", link: "loop", wantErr: false, inspected: false},
+		// Windows は、自分自身を指すリンクの中を、確認できないのではなく、ファイルがない (ERROR_FILE_NOT_FOUND) とする。
+		{name: "確認できないディレクトリの中", recorded: "loop/番組.m2ts", link: "loop", wantErr: false, inspected: runtime.GOOS == "windows"},
 		// リンクの先は名前が違うことがあるので、どのファイルも、リンクの先でないとは言い切れない。
 		{name: "先を確認できないシンボリックリンク", recorded: "番組.m2ts", link: "番組.m2ts", wantErr: true, inspected: true},
 	}
@@ -177,13 +179,7 @@ func TestFileSetContainsUninspectable(t *testing.T) {
 			dir := t.TempDir()
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "別の番組.m2ts"), []byte("ts"), 0o600))
 			if tt.link != "" {
-				// Windows では、リンクを作るときに先がディレクトリでないと、ファイルへのリンクになり、その中はないものになる。
-				// 先に置いたディレクトリへのリンクを作ってから、ディレクトリと入れ替える。
-				link, temp := filepath.Join(dir, tt.link), filepath.Join(dir, "temp")
-				require.NoError(t, os.Mkdir(link, 0o755))
-				require.NoError(t, os.Symlink(link, temp))
-				require.NoError(t, os.Remove(link))
-				require.NoError(t, os.Rename(temp, link))
+				require.NoError(t, os.Symlink(filepath.Join(dir, tt.link), filepath.Join(dir, tt.link)))
 			}
 			files := kago.NewFileSet()
 			files.Add(kago.Location{PoolID: poolMain, Path: tt.recorded})
