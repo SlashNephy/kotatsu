@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"uuid"
 
@@ -263,6 +264,28 @@ func TestRelayCutOff(t *testing.T) {
 			assert.Equal(t, tt.wantLogs, logLines(t, &logs))
 		})
 	}
+}
+
+// brokenWriter は、クライアントとの接続が切れていて、本文を書けない ResponseWriter。
+type brokenWriter struct{ *httptest.ResponseRecorder }
+
+func (brokenWriter) Write([]byte) (int, error) { return 0, syscall.EPIPE }
+
+// TestRelayWriteError は、クライアントへの書き込みの失敗を、kyusu の応答が切れたと取り違えないことを確認する。
+// 書き込みは、net/http がクライアントの切断に気づいて context を取りやめるより先に失敗することがある。
+func TestRelayWriteError(t *testing.T) {
+	t.Parallel()
+
+	token, err := kyusu.NewToken(keyMaterial)
+	require.NoError(t, err)
+	var logs bytes.Buffer
+	mux := http.NewServeMux()
+	mux.Handle(hlsPattern, kyusu.NewRelay(&fakeInstances{instances: []*registry.Instance{cutKyusu(t, make(chan struct{}))}}, token, slog.New(slog.NewJSONHandler(&logs, nil))))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/internal/streams/services/3273601024/hls/720p/1/segment00001.ts", nil)
+
+	require.NotPanics(t, func() { mux.ServeHTTP(brokenWriter{httptest.NewRecorder()}, req) })
+
+	assert.Empty(t, logLines(t, &logs))
 }
 
 // logLines は、JSON のログを、「レベル: メッセージ」の並びにする。

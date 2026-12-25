@@ -2,6 +2,7 @@ package kyusu
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"io"
@@ -162,13 +163,30 @@ func (h *Relay) relay(w http.ResponseWriter, r *http.Request, target *url.URL) e
 		}
 	}
 	w.WriteHeader(resp.StatusCode)
-	// クライアントが去ったときも、書き込みの失敗でエラーになる。net/http が先に context を取りやめるので、それで見分ける。
-	if _, err := io.Copy(w, resp.Body); err != nil && r.Context().Err() == nil {
-		h.logger.WarnContext(r.Context(), "the response from kyusu was cut off", slog.String("instance", target.Host), slog.Any("error", err))
+	// クライアントが去ると書き込みに失敗するが、net/http が context を取りやめるのは、その後になることがある。
+	// kyusu の応答が切れたかどうかは、読み込みに失敗したかどうかで見分ける。
+	body := &trackingReader{reader: resp.Body, err: nil}
+	if _, err := io.Copy(w, body); err != nil && body.err != nil && r.Context().Err() == nil {
+		h.logger.WarnContext(r.Context(), "the response from kyusu was cut off", slog.String("instance", target.Host), slog.Any("error", body.err))
 		panic(http.ErrAbortHandler)
 	}
 
 	return nil
+}
+
+// trackingReader は、読み込みに失敗したら、そのエラーを err に残す。最後まで読んだとき (io.EOF) は残さない。
+type trackingReader struct {
+	reader io.Reader
+	err    error
+}
+
+func (r *trackingReader) Read(p []byte) (int, error) {
+	n, err := r.reader.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		r.err = err
+	}
+
+	return n, err
 }
 
 // sessionPath は、kyusu のセッションのパスを返す。受け持つ kyusu も、これから決める。
