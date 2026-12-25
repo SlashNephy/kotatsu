@@ -146,7 +146,7 @@ type MatchResult struct {
 	Episodes int `json:"episodes"`
 	// Finalized は、放送が終わり、結びつきを確定させた番組の数。
 	Finalized int `json:"finalized"`
-	// Deferred は、問い合わせの上限か失敗で、次の機会に回した番組の数。
+	// Deferred は、問い合わせの上限か失敗か、照合している間に上書きが変わったために、次の機会に回した番組の数。
 	Deferred int `json:"deferred"`
 	// Requests は、TMDB に問い合わせた回数。Failed は、そのうち失敗した回数。
 	Requests int `json:"requests"`
@@ -428,8 +428,14 @@ func (m *Matcher) match(ctx context.Context, token string, targets []*target, fi
 
 			continue
 		}
-		if err := m.write(ctx, t, link, finalize, r.now); err != nil {
+		written, err := m.write(ctx, r, t, link, finalize)
+		if err != nil {
 			return false, err
+		}
+		if !written {
+			result.Deferred++
+
+			continue
 		}
 		result.Programs++
 		if link.SeriesID != nil {
@@ -998,9 +1004,16 @@ func (m *Matcher) fetchSeason(ctx context.Context, r *run, seriesID, number int3
 
 // write は、番組 t の結びつきを link で入れ替える。finalize なら、結びつきを確定させる。
 // 放送時間が変わった番組 (設計書 4.6) の、前の放送時間の結びつきは消す。照合し直した結びつきは、この番組の録画のコピーにも反映する。
-func (m *Matcher) write(ctx context.Context, t *target, link *Link, finalize bool, now time.Time) error {
-	return pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
+//
+// 照合を始めてから作品の上書きが変わっていれば、前の上書きで決めた link を書かずに false を返す。変えたときに入れたジョブが照合し直す。
+func (m *Matcher) write(ctx context.Context, r *run, t *target, link *Link, finalize bool) (bool, error) {
+	written := false
+	err := pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
+		changed, err := overrideChanged(ctx, q, r, link.TitleKey)
+		if err != nil || changed {
+			return err
+		}
 		if err := q.DeleteMovedProgramDramaMatches(ctx, sqlc.DeleteMovedProgramDramaMatchesParams{
 			ServiceID: t.serviceID, EventID: t.eventID, StartAt: t.startAt,
 		}); err != nil {
@@ -1008,12 +1021,12 @@ func (m *Matcher) write(ctx context.Context, t *target, link *Link, finalize boo
 		}
 		var finalizedAt *time.Time
 		if finalize {
-			finalizedAt = &now
+			finalizedAt = &r.now
 		}
 		if err := q.UpsertProgramDramaMatch(ctx, sqlc.UpsertProgramDramaMatchParams{
 			ServiceID: t.serviceID, StartAt: t.startAt, EventID: t.eventID, TitleKey: link.TitleKey,
 			TmdbSeriesID: link.SeriesID, SeasonNumber: link.SeasonNumber, EpisodeNumber: link.EpisodeNumber,
-			SeriesSource: link.SeriesSource, EpisodeSource: link.EpisodeSource, Now: now, FinalizedAt: finalizedAt,
+			SeriesSource: link.SeriesSource, EpisodeSource: link.EpisodeSource, Now: r.now, FinalizedAt: finalizedAt,
 		}); err != nil {
 			return fmt.Errorf("failed to save the drama match: %w", err)
 		}
@@ -1022,13 +1035,40 @@ func (m *Matcher) write(ctx context.Context, t *target, link *Link, finalize boo
 			return fmt.Errorf("failed to list the recordings of the program: %w", err)
 		}
 		for _, recordingID := range recordings {
-			if err := CopyToRecording(ctx, tx, recordingID, t.serviceID, t.startAt, now); err != nil {
+			if err := CopyToRecording(ctx, tx, recordingID, t.serviceID, t.startAt, r.now); err != nil {
 				return err
 			}
 		}
+		written = true
 
 		return nil
 	})
+
+	return written, err
+}
+
+// overrideChanged は、照合を始めてから、作品名のキー titleKey の上書きが変わったかを返す。
+// 変わっていなければ、トランザクションの終わりまで、上書きを変えるのを待たせる。
+func overrideChanged(ctx context.Context, q *sqlc.Queries, r *run, titleKey string) (bool, error) {
+	if titleKey == "" {
+		return false, nil
+	}
+	if err := q.LockDramaTitleOverride(ctx, titleKey); err != nil {
+		return false, fmt.Errorf("failed to lock the drama title override: %w", err)
+	}
+	used, had := r.overrides[titleKey]
+	current, err := q.GetDramaTitleOverride(ctx, titleKey)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return had, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("failed to read the drama title override: %w", err)
+	}
+	if !had || (used == nil) != (current.TmdbSeriesID == nil) {
+		return true, nil
+	}
+
+	return used != nil && *used != *current.TmdbSeriesID, nil
 }
 
 // prune は、TMDB から引いて 6 か月がたつ前の情報と、番組表からも過去の番組からもなくなった番組の結びつきを消す。

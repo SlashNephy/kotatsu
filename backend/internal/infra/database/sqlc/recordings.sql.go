@@ -14,8 +14,13 @@ import (
 )
 
 const addRecordingStats = `-- name: AddRecordingStats :exec
-UPDATE recordings SET drops = drops + $1, judged_drops = judged_drops + $2, errors = errors + $3, scrambled = scrambled + $4, updated_at = $5
-WHERE id = $6
+WITH counted AS (
+  UPDATE recording_files SET pid_stats = $6 WHERE recording_files.id = $7 AND pid_stats IS NULL
+  RETURNING recording_id
+)
+UPDATE recordings r SET drops = r.drops + $1, judged_drops = r.judged_drops + $2, errors = r.errors + $3,
+  scrambled = r.scrambled + $4, updated_at = $5
+FROM counted WHERE r.id = counted.recording_id
 `
 
 type AddRecordingStatsParams struct {
@@ -24,10 +29,13 @@ type AddRecordingStatsParams struct {
 	Errors      int64
 	Scrambled   int64
 	Now         time.Time
-	ID          uuid.UUID
+	PIDStats    []byte
+	FileID      uuid.UUID
 }
 
 // 書き終えたセグメントのドロップ、エラー、スクランブルを、録画の集計に足す。judged_drops は、判定対象のドロップ (設計書 5.3)。
+// DB の応答だけが失われると、同じ書き込みをやり直す。二重に足さないよう、セグメントの PID ごとの集計 (#473) を同じ文で書き、
+// 書いてあれば足さない。
 func (q *Queries) AddRecordingStats(ctx context.Context, arg AddRecordingStatsParams) error {
 	_, err := q.db.Exec(ctx, addRecordingStats,
 		arg.Drops,
@@ -35,7 +43,8 @@ func (q *Queries) AddRecordingStats(ctx context.Context, arg AddRecordingStatsPa
 		arg.Errors,
 		arg.Scrambled,
 		arg.Now,
-		arg.ID,
+		arg.PIDStats,
+		arg.FileID,
 	)
 	return err
 }

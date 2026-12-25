@@ -54,6 +54,7 @@ func (s *Store) ScanPoolIDs() []string {
 
 // Scan は、プールの中のファイルと、生成ファイルのディレクトリを返す。生成ファイルのディレクトリの中には入らず、1 つとして返す。
 // 隠しファイル (. で始まる名前) と lost+found、シンボリックリンクのような普通のファイルでないものは返さない。
+// 走査している間に消えたファイルとディレクトリは返さない。
 // プールがこのインスタンスにマウントされていなければ ErrPoolNotMounted を返す。
 func (s *Store) Scan(poolID string) ([]*Entry, error) {
 	mount, ok := s.mounts[poolID]
@@ -69,7 +70,7 @@ func (s *Store) Scan(poolID string) ([]*Entry, error) {
 	entries := []*Entry{}
 	err = fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return err
+			return ignoreRemoved(err, rel == ".")
 		}
 		if rel == "." {
 			return nil
@@ -84,8 +85,8 @@ func (s *Store) Scan(poolID string) ([]*Entry, error) {
 		switch {
 		case d.IsDir() && IsSegmentDir(poolID, rel):
 			entry, err := segmentDirEntry(root, rel)
-			// 中にディレクトリのあるものは、生成ファイルのディレクトリとしては消せないので、返さない。
-			if errors.Is(err, ErrInvalidPath) {
+			// 中にディレクトリのあるものは、生成ファイルのディレクトリとしては消せないので、返さない。走査している間に消えたものも返さない。
+			if errors.Is(err, ErrInvalidPath) || errors.Is(err, fs.ErrNotExist) {
 				return fs.SkipDir
 			}
 			if err != nil {
@@ -97,7 +98,7 @@ func (s *Store) Scan(poolID string) ([]*Entry, error) {
 		case d.Type().IsRegular():
 			info, err := d.Info()
 			if err != nil {
-				return err
+				return ignoreRemoved(err, false)
 			}
 			entries = append(entries, newEntry(root, rel, info))
 		}
@@ -111,20 +112,30 @@ func (s *Store) Scan(poolID string) ([]*Entry, error) {
 	return entries, nil
 }
 
+// ignoreRemoved は、走査の途中のエラー err が、走査している間に消えたことを表すなら nil を返し、ほかのエラーはそのまま返す。
+// 走査の始まりのディレクトリ (start) がなければ、走査できていないので、エラーのままにする。
+func ignoreRemoved(err error, start bool) error {
+	if !start && errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	return err
+}
+
 // segmentDirEntry は、生成ファイルのディレクトリ dir の中のファイルの大きさの合計と、最も新しい日時を返す。
 // 中にディレクトリがあれば、生成ファイルのディレクトリではない (removeSegmentDir で消せない) ので、ErrInvalidPath を返す。
 func segmentDirEntry(root *os.Root, dir string) (*Entry, error) {
 	entry := &Entry{Path: dir, SegmentDir: true, Size: 0, ModifiedAt: time.Time{}, ChangedAt: time.Time{}}
 	err := fs.WalkDir(root.FS(), dir, func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return err
+			return ignoreRemoved(err, rel == dir)
 		}
 		if d.IsDir() && rel != dir {
 			return fmt.Errorf("%w: %q contains a directory", ErrInvalidPath, dir)
 		}
 		info, err := d.Info()
 		if err != nil {
-			return err
+			return ignoreRemoved(err, rel == dir)
 		}
 		if d.Type().IsRegular() {
 			entry.Size += info.Size()

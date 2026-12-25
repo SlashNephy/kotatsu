@@ -229,6 +229,10 @@ func (c *Channels) Update(ctx context.Context, db Database, actor *audit.Actor, 
 
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
+		// 照合した結果を書くトランザクションと同じ順にロックを取り、デッドロックを避けるため、サービスの行より先に取る。
+		if err := q.LockAnimeChannels(ctx); err != nil {
+			return fmt.Errorf("failed to lock the anime channels: %w", err)
+		}
 		current, err := q.LockAnimeChannelOverride(ctx, serviceID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrServiceNotFound

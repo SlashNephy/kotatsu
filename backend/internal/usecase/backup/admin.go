@@ -3,12 +3,14 @@ package backup
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 )
 
@@ -44,7 +46,7 @@ type SettingsUpdate struct {
 // 値が正しくなければ、ErrInvalidSettings を包んだエラーを返す。
 func UpdateSettings(ctx context.Context, db Beginner, recorder audit.Recorder, actor *audit.Actor, now time.Time, update *SettingsUpdate) error {
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		settings, err := LoadSettings(ctx, tx)
+		settings, err := lockSettings(ctx, tx, now)
 		if err != nil {
 			return err
 		}
@@ -76,6 +78,18 @@ func UpdateSettings(ctx context.Context, db Beginner, recorder audit.Recorder, a
 			SourceIP: netip.Addr{}, UserAgent: "",
 		})
 	})
+}
+
+// lockSettings は、定期のバックアップの設定を、トランザクション tx が終わるまでロックして読む。一度も変えていなければ、既定値で作る。
+func lockSettings(ctx context.Context, tx pgx.Tx, now time.Time) (*Settings, error) {
+	row, err := sqlc.New(tx).LockBackupSettings(ctx, sqlc.LockBackupSettingsParams{
+		IntervalHours: DefaultIntervalHours, Generations: DefaultGenerations, Now: now,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to lock the backup settings: %w", err)
+	}
+
+	return &Settings{Recipients: row.Recipients, IntervalHours: int(row.IntervalHours), Generations: int(row.Generations), UpdatedAt: &row.UpdatedAt}, nil
 }
 
 // RequestManual は、今すぐバックアップを作成するジョブを入れ、actor の操作として監査ログに残す (#1926)。
