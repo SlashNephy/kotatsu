@@ -222,7 +222,7 @@ func TestTunerServerMovedService(t *testing.T) {
 		{name: "moved twice", settings: movedRows(oldTSID, newTSID, 16625), lasts: lastStarts(100, 300, 200), wantTSID: newTSID, wantAsked: 1},
 		// 決められなければ、これまでどおり、先にある行を使う。
 		{name: "no EPG", settings: movedRows(oldTSID, newTSID), lasts: lastStarts(0, 0), wantTSID: oldTSID, wantAsked: 1},
-		{name: "busy", settings: movedRows(oldTSID, newTSID), lasts: busy, wantTSID: oldTSID, wantAsked: 1},
+		{name: "EDCB is busy", settings: movedRows(oldTSID, newTSID), lasts: busy, wantTSID: oldTSID, wantAsked: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
