@@ -517,7 +517,7 @@ function Conflict({ reservationId }: { reservationId: string }) {
             <Button
               variant="default"
               onClick={() => update(() => ({}))}
-              disabled={!dirty || saving}
+              disabled={!dirty || saving || reloading}
             >
               {t('reservations.conflict.discard')}
             </Button>

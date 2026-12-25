@@ -309,7 +309,13 @@ describe('試算の応答を待つ間の操作', () => {
 
     fireEvent.click(saveButton());
     const reload = await last(trials.held, []);
+    // 読み直しを頼んだ後の描画が済むまで待つ。すぐに確認すると、前の割り当てを出していても見落とす。
+    await act(() => new Promise((resolve) => setTimeout(resolve, 60)));
     expect(screen.queryByText('保存しました。保存した後の割り当てを表示しています')).toBeNull();
+    // 押せると、保存する前の優先度に戻して見せてしまう。
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '変更を取り消す' }).disabled).toBe(
+      true,
+    );
     expect((await priorityOf('一')).value).toBe('7');
     expect((await priorityOf('一')).disabled).toBe(true);
 
