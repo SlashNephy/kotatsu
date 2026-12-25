@@ -218,6 +218,52 @@ func TestImportWatchlist(t *testing.T) {
 	}
 }
 
+// TestImportWatchlistStatusChange は、取り込んだ作品を Simkl で「見たい」から「見ている」に変えたとき、番組か録画との結びつきが
+// なくなっていても、見ている作品から外さず、足した日時を残して状態だけを変えることを確認する。
+func TestImportWatchlistStatusChange(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// unlink は、状態を変える前に、作品と番組の結びつきをなくすかどうか。
+		unlink bool
+		// remove は、状態を変える前に、Kotatsu で作品を外すかどうか。
+		remove bool
+		want   []string
+	}{
+		{name: "linked", want: []string{seriesWatching}},
+		{name: "no longer linked", unlink: true, want: []string{seriesWatching}},
+		{name: "no longer linked and removed in Kotatsu", unlink: true, remove: true, want: []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			f.link(t, 12, 0, series, 3)
+			f.connect(t, f.alice)
+			f.setItems([]*simklItem{{SimklID: 1, TMDBID: series, Status: dramarecord.StatusPlanToWatch}}, false)
+			f.importOnce(t)
+			require.Equal(t, []string{"9001:wanna_watch"}, f.entries(t, f.alice.UserID))
+			addedAt := f.clock.Now()
+			if tt.unlink {
+				f.exec(t, `DELETE FROM program_drama_matches WHERE tmdb_series_id = $1`, series)
+			}
+			if tt.remove {
+				require.NoError(t, dramalibrary.SetStatus(t.Context(), f.pool, f.alice.UserID, series, "", f.clock.Now()))
+			}
+
+			f.setItems([]*simklItem{{SimklID: 1, TMDBID: series, Status: dramarecord.StatusWatching}}, false)
+			f.importOnce(t)
+
+			assert.Equal(t, tt.want, f.entries(t, f.alice.UserID))
+			var kept int
+			require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT count(*) FROM drama_watchlist_entries WHERE created_at = $1`, addedAt).Scan(&kept))
+			assert.Len(t, tt.want, kept, "the time the work was added is kept")
+		})
+	}
+}
+
 // TestImportWatchlistChecksActivities は、/sync/activities が変わっていなければ、ウォッチリストを取得しないことを確認する (Simkl の求め)。
 func TestImportWatchlistChecksActivities(t *testing.T) {
 	t.Parallel()
