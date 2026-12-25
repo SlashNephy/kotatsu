@@ -35,6 +35,7 @@ const query = graphql`
       segments
       missingSegments
     }
+    missingRecordingsUnavailablePools
   }
 `;
 
@@ -68,6 +69,8 @@ export function MissingRecordings() {
   const { t } = useTranslation();
   const environment = useRelayEnvironment();
   const [found, setFound] = useState<readonly Missing[] | null>(null);
+  // unavailable は、ディレクトリが空か開けないので、見つからない録画を探せなかったプールの ID。
+  const [unavailable, setUnavailable] = useState<readonly string[]>([]);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [searching, setSearching] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -89,6 +92,7 @@ export function MissingRecordings() {
       ).toPromise();
       const list = data?.missingRecordings ?? [];
       setFound(list);
+      setUnavailable(data?.missingRecordingsUnavailablePools ?? []);
       // 保護した録画は消さないので、はじめから選ばない。
       setSelected(new Set(list.filter((m) => !m.recording.protected).map((m) => m.recording.id)));
     } catch {
@@ -155,9 +159,18 @@ export function MissingRecordings() {
             {message.text}
           </Alert>
         )}
+        {unavailable.length > 0 && (
+          <Alert
+            color="amber"
+            role="alert"
+            title={t('admin.missing.unavailableTitle', { pools: unavailable.join(', ') })}
+          >
+            {t('admin.missing.unavailable')}
+          </Alert>
+        )}
         {found !== null && found.length === 0 && (
           <Text size="sm" c="dimmed">
-            {t('admin.missing.none')}
+            {t(unavailable.length > 0 ? 'admin.missing.noneInOthers' : 'admin.missing.none')}
           </Text>
         )}
         {found !== null && found.length > 0 && (

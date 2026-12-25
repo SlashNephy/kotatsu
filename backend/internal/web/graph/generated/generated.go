@@ -1379,102 +1379,103 @@ type ComplexityRoot struct {
 	}
 
 	Query struct {
-		APITokens                func(childComplexity int) int
-		AnimeChannels            func(childComplexity int) int
-		AnimeFollowingViewings   func(childComplexity int, tid int) int
-		AnimeFollowingWatching   func(childComplexity int) int
-		AnimeImportToken         func(childComplexity int) int
-		AnimeImports             func(childComplexity int) int
-		AnimeLibrary             func(childComplexity int) int
-		AnimeRecordApps          func(childComplexity int) int
-		AnimeRecordSettings      func(childComplexity int) int
-		AnimeWishlist            func(childComplexity int) int
-		AribCaptionBackfill      func(childComplexity int) int
-		AuditEvents              func(childComplexity int, first int, after *string, filter *model.AuditEventFilter) int
-		Backup                   func(childComplexity int) int
-		CalendarFeed             func(childComplexity int) int
-		CaptionModels            func(childComplexity int) int
-		Captures                 func(childComplexity int, first int, after *string, keyword *string) int
-		CapturesAvailable        func(childComplexity int) int
-		ChannelTypes             func(childComplexity int, includeDisabled bool) int
-		ContinueWatching         func(childComplexity int, first int) int
-		DramaLibrary             func(childComplexity int) int
-		DramaLinking             func(childComplexity int) int
-		DramaRecordApps          func(childComplexity int) int
-		DramaRecordSettings      func(childComplexity int) int
-		DramaTitleOverrides      func(childComplexity int) int
-		DramaWatchStatus         func(childComplexity int, seriesID int) int
-		DrcsReplacements         func(childComplexity int) int
-		FileNameTemplateHelp     func(childComplexity int) int
-		GoModuleLicenses         func(childComplexity int) int
-		GoogleDriveFolderChoices func(childComplexity int, parentID *string) int
-		GoogleIntegration        func(childComplexity int) int
-		Guide                    func(childComplexity int, from time.Time, to time.Time, services []string, view *string) int
-		GuideViews               func(childComplexity int) int
-		IptvFeed                 func(childComplexity int) int
-		IssuedStreamUrls         func(childComplexity int) int
-		JobCounts                func(childComplexity int) int
-		Jobs                     func(childComplexity int, state model.JobState, first int, after *string) int
-		Libraries                func(childComplexity int) int
-		LibraryArtifacts         func(childComplexity int) int
-		LibraryDirectory         func(childComplexity int, library string, path string) int
-		LibraryFile              func(childComplexity int, library string, path string) int
-		LibrarySearch            func(childComplexity int, library string, path string, query string) int
-		LogReport                func(childComplexity int) int
-		MissingRecordings        func(childComplexity int) int
-		NetworkActivity          func(childComplexity int) int
-		NextEpisodes             func(childComplexity int) int
-		Node                     func(childComplexity int, id string) int
-		NotificationPreferences  func(childComplexity int) int
-		Notifications            func(childComplexity int, first int, after *string, unreadOnly bool, kinds []domain.NotificationKind) int
-		OauthAuthorization       func(childComplexity int, query string) int
-		OauthGrants              func(childComplexity int) int
-		OldestArchivedProgramAt  func(childComplexity int) int
-		OrphanFiles              func(childComplexity int) int
-		Passkeys                 func(childComplexity int) int
-		PinnedServices           func(childComplexity int) int
-		PlayerSettings           func(childComplexity int) int
-		Players                  func(childComplexity int) int
-		PreviewFileName          func(childComplexity int, template string, program *string) int
-		PreviewRule              func(childComplexity int, input model.RuleInput, first int, after *string) int
-		RecordingRenames         func(childComplexity int) int
-		Recordings               func(childComplexity int, first int, after *string, filter *model.RecordingFilter, order model.RecordingOrder) int
-		ReservationConflict      func(childComplexity int, reservation string, changes []*model.ReservationConflictChange) int
-		Reservations             func(childComplexity int, from time.Time, to time.Time, states []domain.AssignmentState, kinds []domain.ReservationKind, enabled *bool, rule *string, first int, after *string) int
-		RuleConnection           func(childComplexity int, first int, after *string) int
-		RuleGroups               func(childComplexity int) int
-		RuleWarnings             func(childComplexity int, input model.RuleInput) int
-		Rules                    func(childComplexity int) int
-		SearchPrograms           func(childComplexity int, conditions model.ProgramConditionsInput, archive *model.ArchiveRangeInput, first int, after *string) int
-		SecondFactors            func(childComplexity int) int
-		ServerTime               func(childComplexity int) int
-		Services                 func(childComplexity int, includeHidden bool, includeGone bool) int
-		Sessions                 func(childComplexity int) int
-		SiteSearch               func(childComplexity int, query string) int
-		SkippedDuplicates        func(childComplexity int) int
-		StoragePoolNames         func(childComplexity int) int
-		SystemSettings           func(childComplexity int) int
-		SystemStatus             func(childComplexity int) int
-		Tags                     func(childComplexity int) int
-		TimeZone                 func(childComplexity int) int
-		TimeshiftAvailable       func(childComplexity int) int
-		TimeshiftChannels        func(childComplexity int) int
-		TimeshiftProgram         func(childComplexity int, serviceID string, startAt time.Time) int
-		TimeshiftStreamRates     func(childComplexity int, service string, at time.Time) int
-		TranscodePresets         func(childComplexity int) int
-		Transcoding              func(childComplexity int) int
-		TunerServerHealth        func(childComplexity int) int
-		UnknownDrcs              func(childComplexity int) int
-		UnreadNotificationCount  func(childComplexity int) int
-		Users                    func(childComplexity int) int
-		Version                  func(childComplexity int) int
-		Viewer                   func(childComplexity int) int
-		WatchReminderSettings    func(childComplexity int) int
-		WatchReservations        func(childComplexity int) int
-		WatchRules               func(childComplexity int) int
-		WebPushPublicKey         func(childComplexity int) int
-		WebPushSubscriptions     func(childComplexity int) int
-		Webhooks                 func(childComplexity int) int
+		APITokens                         func(childComplexity int) int
+		AnimeChannels                     func(childComplexity int) int
+		AnimeFollowingViewings            func(childComplexity int, tid int) int
+		AnimeFollowingWatching            func(childComplexity int) int
+		AnimeImportToken                  func(childComplexity int) int
+		AnimeImports                      func(childComplexity int) int
+		AnimeLibrary                      func(childComplexity int) int
+		AnimeRecordApps                   func(childComplexity int) int
+		AnimeRecordSettings               func(childComplexity int) int
+		AnimeWishlist                     func(childComplexity int) int
+		AribCaptionBackfill               func(childComplexity int) int
+		AuditEvents                       func(childComplexity int, first int, after *string, filter *model.AuditEventFilter) int
+		Backup                            func(childComplexity int) int
+		CalendarFeed                      func(childComplexity int) int
+		CaptionModels                     func(childComplexity int) int
+		Captures                          func(childComplexity int, first int, after *string, keyword *string) int
+		CapturesAvailable                 func(childComplexity int) int
+		ChannelTypes                      func(childComplexity int, includeDisabled bool) int
+		ContinueWatching                  func(childComplexity int, first int) int
+		DramaLibrary                      func(childComplexity int) int
+		DramaLinking                      func(childComplexity int) int
+		DramaRecordApps                   func(childComplexity int) int
+		DramaRecordSettings               func(childComplexity int) int
+		DramaTitleOverrides               func(childComplexity int) int
+		DramaWatchStatus                  func(childComplexity int, seriesID int) int
+		DrcsReplacements                  func(childComplexity int) int
+		FileNameTemplateHelp              func(childComplexity int) int
+		GoModuleLicenses                  func(childComplexity int) int
+		GoogleDriveFolderChoices          func(childComplexity int, parentID *string) int
+		GoogleIntegration                 func(childComplexity int) int
+		Guide                             func(childComplexity int, from time.Time, to time.Time, services []string, view *string) int
+		GuideViews                        func(childComplexity int) int
+		IptvFeed                          func(childComplexity int) int
+		IssuedStreamUrls                  func(childComplexity int) int
+		JobCounts                         func(childComplexity int) int
+		Jobs                              func(childComplexity int, state model.JobState, first int, after *string) int
+		Libraries                         func(childComplexity int) int
+		LibraryArtifacts                  func(childComplexity int) int
+		LibraryDirectory                  func(childComplexity int, library string, path string) int
+		LibraryFile                       func(childComplexity int, library string, path string) int
+		LibrarySearch                     func(childComplexity int, library string, path string, query string) int
+		LogReport                         func(childComplexity int) int
+		MissingRecordings                 func(childComplexity int) int
+		MissingRecordingsUnavailablePools func(childComplexity int) int
+		NetworkActivity                   func(childComplexity int) int
+		NextEpisodes                      func(childComplexity int) int
+		Node                              func(childComplexity int, id string) int
+		NotificationPreferences           func(childComplexity int) int
+		Notifications                     func(childComplexity int, first int, after *string, unreadOnly bool, kinds []domain.NotificationKind) int
+		OauthAuthorization                func(childComplexity int, query string) int
+		OauthGrants                       func(childComplexity int) int
+		OldestArchivedProgramAt           func(childComplexity int) int
+		OrphanFiles                       func(childComplexity int) int
+		Passkeys                          func(childComplexity int) int
+		PinnedServices                    func(childComplexity int) int
+		PlayerSettings                    func(childComplexity int) int
+		Players                           func(childComplexity int) int
+		PreviewFileName                   func(childComplexity int, template string, program *string) int
+		PreviewRule                       func(childComplexity int, input model.RuleInput, first int, after *string) int
+		RecordingRenames                  func(childComplexity int) int
+		Recordings                        func(childComplexity int, first int, after *string, filter *model.RecordingFilter, order model.RecordingOrder) int
+		ReservationConflict               func(childComplexity int, reservation string, changes []*model.ReservationConflictChange) int
+		Reservations                      func(childComplexity int, from time.Time, to time.Time, states []domain.AssignmentState, kinds []domain.ReservationKind, enabled *bool, rule *string, first int, after *string) int
+		RuleConnection                    func(childComplexity int, first int, after *string) int
+		RuleGroups                        func(childComplexity int) int
+		RuleWarnings                      func(childComplexity int, input model.RuleInput) int
+		Rules                             func(childComplexity int) int
+		SearchPrograms                    func(childComplexity int, conditions model.ProgramConditionsInput, archive *model.ArchiveRangeInput, first int, after *string) int
+		SecondFactors                     func(childComplexity int) int
+		ServerTime                        func(childComplexity int) int
+		Services                          func(childComplexity int, includeHidden bool, includeGone bool) int
+		Sessions                          func(childComplexity int) int
+		SiteSearch                        func(childComplexity int, query string) int
+		SkippedDuplicates                 func(childComplexity int) int
+		StoragePoolNames                  func(childComplexity int) int
+		SystemSettings                    func(childComplexity int) int
+		SystemStatus                      func(childComplexity int) int
+		Tags                              func(childComplexity int) int
+		TimeZone                          func(childComplexity int) int
+		TimeshiftAvailable                func(childComplexity int) int
+		TimeshiftChannels                 func(childComplexity int) int
+		TimeshiftProgram                  func(childComplexity int, serviceID string, startAt time.Time) int
+		TimeshiftStreamRates              func(childComplexity int, service string, at time.Time) int
+		TranscodePresets                  func(childComplexity int) int
+		Transcoding                       func(childComplexity int) int
+		TunerServerHealth                 func(childComplexity int) int
+		UnknownDrcs                       func(childComplexity int) int
+		UnreadNotificationCount           func(childComplexity int) int
+		Users                             func(childComplexity int) int
+		Version                           func(childComplexity int) int
+		Viewer                            func(childComplexity int) int
+		WatchReminderSettings             func(childComplexity int) int
+		WatchReservations                 func(childComplexity int) int
+		WatchRules                        func(childComplexity int) int
+		WebPushPublicKey                  func(childComplexity int) int
+		WebPushSubscriptions              func(childComplexity int) int
+		Webhooks                          func(childComplexity int) int
 	}
 
 	Recording struct {
@@ -2484,6 +2485,7 @@ type QueryResolver interface {
 	GoModuleLicenses(ctx context.Context) ([]*licenses.Module, error)
 	LogReport(ctx context.Context) (*model.LogReport, error)
 	MissingRecordings(ctx context.Context) ([]*model.MissingRecording, error)
+	MissingRecordingsUnavailablePools(ctx context.Context) ([]string, error)
 	NetworkActivity(ctx context.Context) (*model.NetworkActivity, error)
 	Notifications(ctx context.Context, first int, after *string, unreadOnly bool, kinds []domain.NotificationKind) (*model.NotificationConnection, error)
 	UnreadNotificationCount(ctx context.Context) (int, error)
@@ -8791,6 +8793,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.MissingRecordings(childComplexity), true
+	case "Query.missingRecordingsUnavailablePools":
+		if e.ComplexityRoot.Query.MissingRecordingsUnavailablePools == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.MissingRecordingsUnavailablePools(childComplexity), true
 	case "Query.networkActivity":
 		if e.ComplexityRoot.Query.NetworkActivity == nil {
 			break
@@ -15386,15 +15394,21 @@ type CleanUpMissingRecordingsPayload {
 extend type Query {
   """
   セグメントのファイルが見つからない録画を、録画を始めた日時の新しい順に返す。管理者だけが使える。
-  このインスタンスにマウントしたプールのファイルだけを調査し、マウントしていないプールのファイルは見つからないとはみなさない。
+  このインスタンスにマウントしたプールのファイルだけを調査し、マウントしていないプールと、ディレクトリが空か開けないプールのファイルは、見つからないとはみなさない。
   """
   missingRecordings: [MissingRecording!]!
+  """
+  録画を記録したプールのうち、ディレクトリが空か開けないので、missingRecordings で調査できないものの ID を返す。管理者だけが使える。
+  ディスクが外れているかもしれない。このインスタンスの設定にないプールは返さない。
+  """
+  missingRecordingsUnavailablePools: [String!]!
 }
 
 extend type Mutation {
   """
   録画 ids のセグメントのファイルを確認し直し、見つからないものの記録を DB から消す。ファイルは触らない。管理者だけが使える。
   セグメントが 1 つも見つからなければ録画を消し、一部だけなら、見つからないセグメントの記録だけを消す。監査ログに残す。
+  マウントしていないプールと、ディレクトリが空か開けないプールのファイルは、見つからないとはみなさず、記録を残す。
   """
   cleanUpMissingRecordings(ids: [ID!]!): CleanUpMissingRecordingsPayload!
 }
@@ -50639,6 +50653,29 @@ func (ec *executionContext) fieldContext_Query_missingRecordings(_ context.Conte
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_missingRecordingsUnavailablePools(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_missingRecordingsUnavailablePools(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().MissingRecordingsUnavailablePools(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_missingRecordingsUnavailablePools(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Query", field, true, true, "String")
+}
+
 func (ec *executionContext) _Query_networkActivity(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -79294,6 +79331,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				true, true,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_missingRecordings(ctx, field)
+				})
+		case "missingRecordingsUnavailablePools":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_missingRecordingsUnavailablePools(ctx, field)
 				})
 		case "networkActivity":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,

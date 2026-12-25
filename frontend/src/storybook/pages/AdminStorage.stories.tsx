@@ -219,6 +219,24 @@ export const MissingFound: Story = {
   play: async ({ canvas }) => searchMissing(canvas),
 };
 
+// ディスクが外れているかもしれないプールがあり、ほかのプールには見つからない録画がないとき。
+export const MissingUnavailable: Story = {
+  args: { overrides: { ...pools, missingRecordingsUnavailablePools: () => ['archive'] } },
+  play: async ({ canvas }) => searchMissing(canvas),
+};
+
+// ディスクが外れているかもしれないプールが 2 つあり、ほかのプールで見つからない録画が見つかったとき。
+export const MissingFoundWithUnavailable: Story = {
+  args: {
+    overrides: {
+      ...pools,
+      ...missing,
+      missingRecordingsUnavailablePools: () => ['archive', 'remote'],
+    },
+  },
+  play: async ({ canvas }) => searchMissing(canvas),
+};
+
 // 見つかった録画がどれも保護していて、消すボタンを押せないとき。
 export const MissingAllProtected: Story = {
   args: {
