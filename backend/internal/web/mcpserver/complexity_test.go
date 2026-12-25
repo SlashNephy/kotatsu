@@ -20,7 +20,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/web/mcpserver"
 )
 
-// varFirst は、一覧の件数の変数。ほかは、読み取りのツールの名前。
+// varFirst、varInput、varKeywords は、変数と入力の項目の名前。ほかは、読み取りのツールの名前。
 const (
 	varFirst             = "first"
 	varInput             = "input"
