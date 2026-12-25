@@ -67,16 +67,29 @@ func TestCreateWhileRemovingTheLastFile(t *testing.T) {
 }
 
 // TestScanWhileRemoving は、走査している間にファイルとディレクトリが消えても、残っているものをすべて返すことを確認する。
+// ScanOwn は、ディレクトリごとに、ほかのプールと同じかを確認するので、確認するときに消えていることもある。
 func TestScanWhileRemoving(t *testing.T) {
 	t.Parallel()
 
-	const poolID, kept = "pool", 100
+	const poolID, nested, kept = "pool", "nested", 100
+	// scanBoth は、Scan と ScanOwn で走査し、どちらも paths をすべて返すことを確認する。
+	scanBoth := func(t *testing.T, store *kago.Store, pool string, paths []string) {
+		t.Helper()
+		for range 300 {
+			for _, scan := range []func(string) ([]*kago.Entry, error){store.Scan, store.ScanOwn} {
+				entries, err := scan(pool)
+				require.NoError(t, err)
+				assert.Subset(t, entryPaths(entries), paths)
+			}
+		}
+	}
 
 	t.Run("storage pool", func(t *testing.T) {
 		t.Parallel()
 
 		mount := t.TempDir()
-		store := kago.New(map[string]string{poolID: mount}, nil)
+		require.NoError(t, os.Mkdir(filepath.Join(mount, nested), 0o755))
+		store := kago.New(map[string]string{poolID: mount, nested: filepath.Join(mount, nested)}, nil)
 		// 消えるディレクトリより、名前の順で前と後ろに残すファイルを置く。
 		paths := make([]string, 0, kept)
 		for i := range kept {
@@ -91,18 +104,15 @@ func TestScanWhileRemoving(t *testing.T) {
 			}
 		})
 
-		for range 300 {
-			entries, err := store.Scan(poolID)
-			require.NoError(t, err)
-			assert.Subset(t, entryPaths(entries), paths)
-		}
+		scanBoth(t, store, poolID, paths)
 	})
 
 	t.Run("data directory", func(t *testing.T) {
 		t.Parallel()
 
 		data := t.TempDir()
-		store := kago.New(map[string]string{poolID: t.TempDir()}, nil).WithDataDir(data)
+		require.NoError(t, os.Mkdir(filepath.Join(data, nested), 0o755))
+		store := kago.New(map[string]string{poolID: filepath.Join(data, nested)}, nil).WithDataDir(data)
 		paths := make([]string, 0, kept)
 		for range kept {
 			id := uuid.New().String()
@@ -119,11 +129,7 @@ func TestScanWhileRemoving(t *testing.T) {
 			}
 		})
 
-		for range 300 {
-			entries, err := store.Scan(kago.DataPoolID)
-			require.NoError(t, err)
-			assert.Subset(t, entryPaths(entries), paths)
-		}
+		scanBoth(t, store, kago.DataPoolID, paths)
 	})
 }
 

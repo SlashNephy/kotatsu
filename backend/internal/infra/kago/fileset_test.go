@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,20 +20,20 @@ func TestFileSetContains(t *testing.T) {
 	const (
 		outer   = "outer"
 		inner   = "inner"
-		apart   = "apart"
+		apart   = "separate"
 		empty   = "empty"
 		missing = "missing"
 		absent  = "absent"
 		file    = "番組.m2ts"
 	)
 	base := t.TempDir()
-	for _, path := range []string{"outer/inner/" + file, "outer/" + file, "apart/" + file} {
+	for _, path := range []string{"outer/inner/" + file, "outer/" + file, "separate/" + file} {
 		require.NoError(t, os.MkdirAll(filepath.Join(base, filepath.Dir(path)), 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(base, path), []byte(path), 0o600))
 	}
 	require.NoError(t, os.Mkdir(filepath.Join(base, "empty"), 0o755))
 	store := kago.New(map[string]string{
-		outer: filepath.Join(base, "outer"), inner: filepath.Join(base, "outer/inner"), apart: filepath.Join(base, "apart"),
+		outer: filepath.Join(base, "outer"), inner: filepath.Join(base, "outer/inner"), apart: filepath.Join(base, "separate"),
 		empty: filepath.Join(base, "empty"), missing: filepath.Join(base, "missing"),
 	}, nil)
 
@@ -63,6 +64,87 @@ func TestFileSetContains(t *testing.T) {
 			defer checker.Close()
 
 			got, err := files.Contains(checker, tt.found)
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// TestFileSetContainsAlias は、見つけたファイルが、記録したファイルと別のディレクトリにあるときの扱いを確認する (設計書 5.6)。
+// 実体が別に見えても、名前、大きさ、更新日時が同じなら、同じファイルかもしれないものとする。記録のパスがシンボリックリンクなら、
+// リンクの先のファイルを記録したものとする。残ったハードリンクは、記録したものとはしない (設計書 4.7)。
+func TestFileSetContainsAlias(t *testing.T) {
+	t.Parallel()
+
+	const (
+		recorded = "番組/録画.m2ts"
+		sameName = "別/録画.m2ts"
+	)
+	modified := time.Now().Add(-24 * time.Hour)
+	write := func(t *testing.T, path, body string, at time.Time) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
+		require.NoError(t, os.Chtimes(path, at, at))
+	}
+	tests := []struct {
+		name string
+		// found は、見つけたファイルのパス。setup は、記録したファイル rec と、見つけたファイル path を置く。
+		found   string
+		setup   func(t *testing.T, rec, path string)
+		want    bool
+		wantErr error
+	}{
+		{name: "大きさと更新日時も同じ", found: sameName, setup: func(t *testing.T, rec, path string) {
+			t.Helper()
+			write(t, rec, "ts", modified)
+			write(t, path, "ts", modified)
+		}, want: false, wantErr: kago.ErrLookalike},
+		{name: "更新日時が違う", found: sameName, setup: func(t *testing.T, rec, path string) {
+			t.Helper()
+			write(t, rec, "ts", modified)
+			write(t, path, "ts", modified.Add(time.Hour))
+		}, want: false, wantErr: nil},
+		{name: "大きさが違う", found: sameName, setup: func(t *testing.T, rec, path string) {
+			t.Helper()
+			write(t, rec, "ts", modified)
+			write(t, path, "tsts", modified)
+		}, want: false, wantErr: nil},
+		{name: "ハードリンク", found: sameName, setup: func(t *testing.T, rec, path string) {
+			t.Helper()
+			write(t, rec, "ts", modified)
+			require.NoError(t, os.Link(rec, path))
+		}, want: false, wantErr: nil},
+		{name: "記録のパスのシンボリックリンクの先", found: sameName, setup: func(t *testing.T, rec, path string) {
+			t.Helper()
+			write(t, path, "ts", modified)
+			require.NoError(t, os.Symlink(path, rec))
+		}, want: true, wantErr: nil},
+		{name: "記録のパスのシンボリックリンクの先で、名前も違う", found: "別/0001.m2ts", setup: func(t *testing.T, rec, path string) {
+			t.Helper()
+			write(t, path, "ts", modified)
+			require.NoError(t, os.Symlink(path, rec))
+		}, want: true, wantErr: nil},
+		{name: "切れたシンボリックリンク", found: sameName, setup: func(t *testing.T, rec, path string) {
+			t.Helper()
+			write(t, path, "ts", modified)
+			require.NoError(t, os.Symlink(path+".none", rec))
+		}, want: false, wantErr: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			for _, path := range []string{recorded, tt.found} {
+				require.NoError(t, os.MkdirAll(filepath.Join(dir, filepath.Dir(path)), 0o755))
+			}
+			tt.setup(t, filepath.Join(dir, recorded), filepath.Join(dir, tt.found))
+			files := kago.NewFileSet()
+			files.Add(kago.Location{PoolID: poolMain, Path: recorded})
+			checker := kago.New(map[string]string{poolMain: dir}, nil).NewChecker()
+			defer checker.Close()
+
+			got, err := files.Contains(checker, kago.Location{PoolID: poolMain, Path: tt.found})
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.Equal(t, tt.want, got)
 		})

@@ -10,11 +10,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/fileimport"
+	"github.com/SlashNephy/kotatsu/internal/usecase/segjoin"
 )
 
 // TestApplyRecordedUnderAnotherPath は、記録のパスと、走査で見つけたプールやパスが違っても、同じファイルならインポートしないことと、
@@ -81,4 +83,77 @@ func TestApplyRecordedUnderAnotherPath(t *testing.T) {
 			assert.Equal(t, 1+tt.imported, f.count(t, countRecordings))
 		})
 	}
+}
+
+// TestApplyFilesInUse は、記録した録画ファイルでなくても、録り続けているタイムシフトのチャンクと、つないだ後に消すのを待っている
+// 元のファイルはインポートしないことを確認する (設計書 6.5)。
+func TestApplyFilesInUse(t *testing.T) {
+	t.Parallel()
+
+	const (
+		chunk = "import/timeshift/1/chunk.m2ts"
+		// unrecorded は、記録する前に止まったチャンク。
+		unrecorded = "import/timeshift/1/unrecorded.m2ts"
+		joined     = "import/joined.m2ts"
+	)
+	tests := []struct {
+		name string
+		// timeshiftDir は、このインスタンスにタイムシフトのディレクトリを設定するかどうか。
+		// 設定していれば、その中を探さない。設定していなければ、記録のあるチャンクと同じ名前のファイルを、確認できずに飛ばす。
+		timeshiftDir bool
+		files        []string
+		skipped      int
+	}{
+		{name: "タイムシフトのディレクトリを設定している", timeshiftDir: true, files: []string{chunk, unrecorded, joined}, skipped: 0},
+		{name: "タイムシフトのディレクトリを設定していない", timeshiftDir: false, files: []string{chunk, joined}, skipped: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newApplyFixture(t, knownServiceID)
+			for _, file := range tt.files {
+				f.write(t, file, loadTestTS(t), time.Hour)
+			}
+			started := f.clock.Now()
+			require.NoError(t, sqlc.New(f.pool).InsertTimeshiftChunk(t.Context(), sqlc.InsertTimeshiftChunkParams{
+				ID: id.New(), ServiceID: knownServiceID, Path: "1/chunk.m2ts", Size: 1, StartedAt: started, Now: started,
+			}))
+			inserter, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
+			require.NoError(t, err)
+			_, err = inserter.Insert(t.Context(), segjoin.FinalizeArgs{
+				RecordingID: id.New(), FileID: id.New(), PoolID: poolID, Path: "import/first.m2ts",
+				Removed: []segjoin.File{{ID: id.New(), PoolID: poolID, Path: joined}},
+			}, nil)
+			require.NoError(t, err)
+			store := kago.New(map[string]string{poolID: f.dir}, nil).WithDataDir(t.TempDir())
+			if tt.timeshiftDir {
+				store = store.WithTimeshiftDir(filepath.Join(f.dir, "import/timeshift"))
+			}
+			f.importer = fileimport.NewImporter(f.clock, audit.NewRecorder(f.clock), inserter, store)
+
+			result := f.apply(t, false)
+			assert.Empty(t, result.Imported)
+			assert.Equal(t, 1, result.AlreadyRecorded)
+			assert.Len(t, result.Skipped, tt.skipped)
+		})
+	}
+}
+
+// TestApplySameFileTwice は、同じファイルを指す、大文字と小文字だけ違う名前が両方見つかっても、1 回だけインポートすることを確認する。
+func TestApplySameFileTwice(t *testing.T) {
+	t.Parallel()
+
+	f := newApplyFixture(t, knownServiceID)
+	f.write(t, fileA, loadTestTS(t), time.Hour)
+	other := filepath.Join(f.dir, "import/A.ts")
+	if _, err := os.Stat(other); err == nil {
+		t.Skip("the file system does not distinguish the names")
+	}
+	require.NoError(t, os.Link(filepath.Join(f.dir, fileA), other))
+
+	result := f.apply(t, false)
+	assert.Len(t, result.Imported, 1)
+	assert.Equal(t, 1, result.AlreadyRecorded)
+	assert.Equal(t, 1, f.count(t, countRecordings))
 }

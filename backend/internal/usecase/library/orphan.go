@@ -2,7 +2,6 @@ package library
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -31,6 +30,9 @@ const (
 	orphanAuditTarget = "storage_file"
 )
 
+// errUnchecked は、DB にあるかを確認できないことを表す。消さずに、理由をログに残す。
+var errUnchecked = errors.New("failed to check whether the file is recorded")
+
 // ErrNotOrphan は、消そうとしたファイルが、DB にあるか、録画やつなぐ処理で使っているか、書いたばかりであることを表す。
 var ErrNotOrphan = errors.New("the file is in use or recently written")
 
@@ -51,8 +53,7 @@ func (l *Library) FindOrphans(ctx context.Context, db sqlc.DBTX) ([]*OrphanFile,
 	defer checker.Close()
 	now := l.clock.Now()
 	result := []*OrphanFile{}
-	unknown := 0
-	var unknownErr error
+	unchecked := &uncheckedFiles{count: 0, err: nil}
 	for _, poolID := range l.store.ScanPoolIDs() {
 		entries, err := l.store.ScanOwn(poolID)
 		if err != nil {
@@ -61,19 +62,33 @@ func (l *Library) FindOrphans(ctx context.Context, db sqlc.DBTX) ([]*OrphanFile,
 		for _, entry := range entries {
 			orphan, err := used.orphan(checker, poolID, entry, now)
 			if err != nil {
-				unknown++
-				unknownErr = err
+				unchecked.add(err)
 			}
 			if orphan {
 				result = append(result, &OrphanFile{PoolID: poolID, Entry: entry})
 			}
 		}
 	}
-	if unknown > 0 {
-		l.logger.WarnContext(ctx, "left out files that cannot be compared with the recorded files", slog.Int("files", unknown), slog.Any("error", unknownErr))
-	}
+	unchecked.log(ctx, l.logger)
 
 	return result, nil
+}
+
+// uncheckedFiles は、DB にあるかを確認できず、出さなかったか消さなかったファイルの数と、最後の理由。
+type uncheckedFiles struct {
+	count int
+	err   error
+}
+
+func (u *uncheckedFiles) add(err error) {
+	u.count++
+	u.err = err
+}
+
+func (u *uncheckedFiles) log(ctx context.Context, logger *slog.Logger) {
+	if u.count > 0 {
+		logger.WarnContext(ctx, "left out files that cannot be compared with the recorded files", slog.Int("files", u.count), slog.Any("error", u.err))
+	}
 }
 
 // OrphanTarget は、消す、DB にないファイルか生成ファイルのディレクトリ。FindOrphans が返したものを渡す。
@@ -100,9 +115,14 @@ func (l *Library) DeleteOrphans(ctx context.Context, db Database, actor *audit.A
 	}
 	checker := l.store.NewChecker()
 	defer checker.Close()
+	unchecked := &uncheckedFiles{count: 0, err: nil}
+	defer func() { unchecked.log(ctx, l.logger) }()
 	for _, target := range targets {
 		err := l.deleteOrphan(ctx, db, actor, used, checker, target)
 		switch {
+		case errors.Is(err, errUnchecked):
+			unchecked.add(err)
+			result.Skipped++
 		case errors.Is(err, ErrNotOrphan), errors.Is(err, ErrNotFound):
 			result.Skipped++
 		case err != nil:
@@ -115,7 +135,8 @@ func (l *Library) DeleteOrphans(ctx context.Context, db Database, actor *audit.A
 	return result, nil
 }
 
-// deleteOrphan は、target を確認し直して消す。DB にあるか、使っているか、書いたばかりなら ErrNotOrphan を、なければ ErrNotFound を返す。
+// deleteOrphan は、target を確認し直して消す。DB にあるか、使っているか、書いたばかりなら ErrNotOrphan を、
+// DB にあるかを確認できなければ errUnchecked を、なければ ErrNotFound を返す。
 func (l *Library) deleteOrphan(ctx context.Context, db Database, actor *audit.Actor, used *usedFiles, checker *kago.Checker, target *OrphanTarget) error {
 	// 走査の対象でないもの (タイムシフトのバッファなど) は、DB にないのが正常なので、孤児として消さない。
 	if !slices.Contains(l.store.ScanPoolIDs(), target.PoolID) {
@@ -133,14 +154,14 @@ func (l *Library) deleteOrphan(ctx context.Context, db Database, actor *audit.Ac
 	// ほかのプールかデータディレクトリの中のファイルは、そのプールかデータディレクトリとして確認していないので、消さない。
 	owns, err := l.store.Owns(target.PoolID, entry.Path)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrNotOrphan, err)
+		return fmt.Errorf("%w: %w", errUnchecked, err)
 	}
 	if !owns {
 		return fmt.Errorf("%w: it belongs to another pool", ErrNotOrphan)
 	}
 	orphan, err := used.orphan(checker, target.PoolID, entry, l.clock.Now())
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrNotOrphan, err)
+		return fmt.Errorf("%w: %w", errUnchecked, err)
 	}
 	if !orphan {
 		return ErrNotOrphan
@@ -173,8 +194,6 @@ func (l *Library) deleteOrphan(ctx context.Context, db Database, actor *audit.Ac
 type usedFiles struct {
 	files *kago.FileSet
 	ids   map[uuid.UUID]struct{}
-	// dataDirMounted は、データディレクトリがこのインスタンスにマウントされているかどうか。
-	dataDirMounted bool
 }
 
 func (u *usedFiles) add(id uuid.UUID, poolID, path string) {
@@ -194,18 +213,19 @@ func (l *Library) usedFiles(ctx context.Context, db sqlc.DBTX) (*usedFiles, erro
 	if err != nil {
 		return nil, fmt.Errorf("failed to list the recording files: %w", err)
 	}
-	used := &usedFiles{files: kago.NewFileSet(), ids: map[uuid.UUID]struct{}{}, dataDirMounted: false}
+	used := &usedFiles{files: kago.NewFileSet(), ids: map[uuid.UUID]struct{}{}}
 	for _, row := range rows {
 		used.add(row.ID, row.PoolID, row.Path)
 	}
 	// タイムシフトのチャンクのインデックスは、録画のセグメントと同じく、データディレクトリの「ID/」に置く。チャンクの行があるうちは使っているとみなす。
-	// チャンクのファイルはタイムシフトのディレクトリにあり、プールとして走査しないので、場所は足さない。
+	// チャンクのファイルも足す。タイムシフトのディレクトリがプールの中にあり、このインスタンスにはマウントしていないと、プールのファイルとして見つかる。
 	chunks, err := sqlc.New(db).ListTimeshiftChunkIDs(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list the timeshift chunks: %w", err)
 	}
 	for _, chunk := range chunks {
 		used.ids[chunk.ID] = struct{}{}
+		used.files.Add(kago.Location{PoolID: kago.TimeshiftPoolID, Path: chunk.Path})
 	}
 	// キャプチャの画像は、データディレクトリの「captures/ユーザーの ID/キャプチャの ID.png」に置く (設計書 7.5)。行があるうちは使っているとみなす。
 	// 行のない画像 (記録する前に止まったものや、行を消した後に消せなかったもの) は、DB にないファイルとして出す。
@@ -224,36 +244,17 @@ func (l *Library) usedFiles(ctx context.Context, db sqlc.DBTX) (*usedFiles, erro
 	if err != nil && !errors.Is(err, kago.ErrPoolNotMounted) {
 		return nil, err
 	}
-	used.dataDirMounted = err == nil
 	for _, path := range autocaption.DataFiles(l.captions, dataDir) {
 		used.add(uuid.Nil(), kago.DataPoolID, path)
 	}
 	// macOS でスリープから起こす予約を置いた時刻のファイル。消すと、置いた予約を取り消せなくなる (設計書 11.7)。
 	used.add(uuid.Nil(), kago.DataPoolID, power.WakeFileName)
-	// つないだ後は、DB の記録はつないだファイルに置き換わるが、つなぐ元のファイルは、置き換えるジョブが消すまで残る。
-	// ジョブは、マウントが戻るまで何日もやり直すことがあるので、終わっていないジョブのファイルは使っているとみなす。
-	jobs, err := db.Query(ctx, `SELECT args FROM river_job WHERE kind = $1 AND state NOT IN ('completed', 'cancelled', 'discarded')`,
-		new(segjoin.FinalizeArgs).Kind())
+	pending, err := segjoin.PendingFiles(ctx, db)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list the join jobs: %w", err)
+		return nil, err
 	}
-	defer jobs.Close()
-	for jobs.Next() {
-		var raw []byte
-		if err := jobs.Scan(&raw); err != nil {
-			return nil, fmt.Errorf("failed to read a join job: %w", err)
-		}
-		var args segjoin.FinalizeArgs
-		if err := json.Unmarshal(raw, &args); err != nil {
-			return nil, fmt.Errorf("failed to decode a join job: %w", err)
-		}
-		used.add(uuid.Nil(), args.PoolID, args.Path)
-		for _, removed := range args.Removed {
-			used.add(removed.ID, removed.PoolID, removed.Path)
-		}
-	}
-	if err := jobs.Err(); err != nil {
-		return nil, fmt.Errorf("failed to list the join jobs: %w", err)
+	for _, file := range pending {
+		used.add(file.ID, file.PoolID, file.Path)
 	}
 
 	return used, nil
@@ -280,28 +281,32 @@ func (u *usedFiles) orphan(checker *kago.Checker, poolID string, entry *kago.Ent
 
 		return !ok, nil
 	}
-	if !u.dataDirMounted && u.generated(entry.Path) {
-		return false, fmt.Errorf("%w: %s may be in the data directory", kago.ErrPoolNotMounted, entry.Path)
+	if generated, err := u.generated(checker, entry.Path); generated || err != nil {
+		return false, err
 	}
 	used, err := u.files.Contains(checker, kago.Location{PoolID: poolID, Path: entry.Path})
 
 	return !used && err == nil, err
 }
 
-// generated は、プールの中のパス rel が、データディレクトリに置く生成ファイル (DB にある ID のディレクトリの中のファイルと、ライブラリのファイルのインデックス) の
-// 形をしているかを返す。データディレクトリがマウントされていないと、プールの中にあっても、その場所を確認できないので、パスで見分ける。
-func (u *usedFiles) generated(rel string) bool {
+// generated は、データディレクトリがプールの中に見えていて、そのプールのファイルとして見つけた rel が、使っている生成ファイルかを返す。
+// 重なりは ScanOwn が除くので、ここに来るのは、データディレクトリのマウントが外れているときか、実体が別に見えるときである。
+// DB にある ID のディレクトリの中は、使っているとみなす。ライブラリのファイルのインデックスは DB に行がないので、
+// データディレクトリを確認できなければ、エラーを返す。
+func (u *usedFiles) generated(checker *kago.Checker, rel string) (bool, error) {
 	parts := strings.Split(rel, "/")
 	for _, part := range parts[:len(parts)-1] {
 		if part == kago.LibraryIndexDir {
-			return true
+			if err := checker.Available(kago.DataPoolID); err != nil {
+				return false, err
+			}
 		}
 		if owner, err := uuid.Parse(part); err == nil {
 			if _, ok := u.ids[owner]; ok {
-				return true
+				return true, nil
 			}
 		}
 	}
 
-	return false
+	return false, nil
 }

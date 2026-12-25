@@ -8,6 +8,7 @@ package segjoin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -111,6 +112,36 @@ type File struct {
 	ID     uuid.UUID `json:"id"`
 	PoolID string    `json:"poolId"`
 	Path   string    `json:"path"`
+}
+
+// PendingFiles は、終わっていない FinalizeArgs のジョブが置き換えるファイルと、消すファイルを返す。置き換えるファイルの ID は uuid.Nil() にする。
+// つないだ後は、DB の記録はつないだファイルに置き換わるが、つなぐ元のファイルは、ジョブが消すまで残る。
+// ジョブは、マウントが戻るまで何日もやり直すことがあるので、その間は使っているとみなす。
+func PendingFiles(ctx context.Context, db sqlc.DBTX) ([]File, error) {
+	rows, err := db.Query(ctx, `SELECT args FROM river_job WHERE kind = $1 AND state NOT IN ('completed', 'cancelled', 'discarded')`,
+		new(FinalizeArgs).Kind())
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the join jobs: %w", err)
+	}
+	defer rows.Close()
+	files := []File{}
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return nil, fmt.Errorf("failed to read a join job: %w", err)
+		}
+		var args FinalizeArgs
+		if err := json.Unmarshal(raw, &args); err != nil {
+			return nil, fmt.Errorf("failed to decode a join job: %w", err)
+		}
+		files = append(files, File{ID: uuid.Nil(), PoolID: args.PoolID, Path: args.Path})
+		files = append(files, args.Removed...)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to list the join jobs: %w", err)
+	}
+
+	return files, nil
 }
 
 var _ river.JobArgsWithInsertOpts = new(FinalizeArgs)

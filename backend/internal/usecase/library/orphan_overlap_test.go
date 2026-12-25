@@ -1,6 +1,7 @@
 package library_test
 
 import (
+	"bytes"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
@@ -255,44 +257,145 @@ func TestFindOrphansLeftoverHardLink(t *testing.T) {
 	assert.Equal(t, []orphan{{pool: poolID, path: leftover, segmentDir: false}}, f.orphans(t))
 }
 
-// TestOrphansUnmountedDataDirInPool は、ほかのインスタンスのデータディレクトリがプールの中にあり、このインスタンスにはマウントしていないとき、
-// 録画の生成ファイル、キャプチャの画像、ライブラリのファイルのインデックスを、プールのファイルとして出さず、消さないことを確認する。
-func TestOrphansUnmountedDataDirInPool(t *testing.T) {
+// TestOrphansUnavailableDirInPool は、データディレクトリとタイムシフトのディレクトリがプールの中に見えていて、このインスタンスでは
+// 設定していないか、マウントが外れているとき、生成ファイル、キャプチャの画像、ライブラリのファイルのインデックス、録り続けているチャンクを、
+// プールのファイルとして出さず、消さないことを確認する。
+func TestOrphansUnavailableDirInPool(t *testing.T) {
+	t.Parallel()
+
+	emptyDir := func(t *testing.T) string {
+		t.Helper()
+
+		return t.TempDir()
+	}
+	missingDir := func(t *testing.T) string {
+		t.Helper()
+
+		return filepath.Join(t.TempDir(), "missing")
+	}
+	tests := []struct {
+		name string
+		// data と timeshift は、設定するディレクトリを返す。nil なら設定しない。
+		data, timeshift func(t *testing.T) string
+		// searchFails は、データディレクトリを走査できず、探すこと自体が失敗するかどうか。
+		searchFails bool
+	}{
+		{name: "設定していない", data: nil, timeshift: nil, searchFails: false},
+		{name: "空のディレクトリ", data: emptyDir, timeshift: emptyDir, searchFails: false},
+		{name: "タイムシフトのディレクトリがない", data: emptyDir, timeshift: missingDir, searchFails: false},
+		{name: "データディレクトリがない", data: missingDir, timeshift: nil, searchFails: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			f.recording(t, completed, false)
+			fileID := f.insertSegment(t, poolID, "番組/録画済み.m2ts")
+			started := f.clock.Now()
+			require.NoError(t, sqlc.New(f.pool).InsertTimeshiftChunk(t.Context(), sqlc.InsertTimeshiftChunkParams{
+				ID: id.New(), ServiceID: serviceID, Path: "1/chunk.m2ts", Size: 2, StartedAt: started, Now: started,
+			}))
+			dir := t.TempDir()
+			const stray = "消し忘れ.m2ts"
+			kept := []string{
+				"data/" + fileID.String() + "/" + thumbnailName,
+				"data/" + f.saveCapture(t, filepath.Join(dir, "data")).Path,
+				"data/" + kago.LibraryIndexDir + "/0123456789abcdef0123456789abcdef/" + kago.IndexFileName,
+				"timeshift/1/chunk.m2ts",
+			}
+			for _, path := range append([]string{stray}, kept...) {
+				writeFile(t, filepath.Join(dir, filepath.FromSlash(path)))
+			}
+			f.clock.Advance(time.Since(f.clock.Now()) + 2*time.Hour)
+			store := kago.New(map[string]string{poolID: dir}, nil)
+			if tt.data != nil {
+				store = store.WithDataDir(tt.data(t))
+			}
+			if tt.timeshift != nil {
+				store = store.WithTimeshiftDir(tt.timeshift(t))
+			}
+			lib := library.New(f.clock, audit.NewRecorder(f.clock), store, slog.New(slog.DiscardHandler))
+
+			found, err := lib.FindOrphans(t.Context(), f.pool)
+			if tt.searchFails {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+				require.Len(t, found, 1)
+				assert.Equal(t, stray, found[0].Entry.Path)
+			}
+
+			targets := make([]*library.OrphanTarget, 0, len(kept))
+			for _, path := range kept {
+				targets = append(targets, &library.OrphanTarget{PoolID: poolID, Path: path, SegmentDir: false})
+			}
+			result, err := lib.DeleteOrphans(t.Context(), f.pool, audit.User(f.userID), targets)
+			require.NoError(t, err)
+			assert.Equal(t, &library.DeleteOrphansResult{Deleted: 0, Skipped: len(kept)}, result)
+			for _, path := range kept {
+				assert.FileExists(t, filepath.Join(dir, filepath.FromSlash(path)))
+			}
+		})
+	}
+}
+
+// TestDeleteOrphansThroughSymlink は、データディレクトリの中を指すシンボリックリンクを通るパスで頼まれても、生成ファイルを消さないことを確認する。
+func TestDeleteOrphansThroughSymlink(t *testing.T) {
 	t.Parallel()
 
 	f := newFixture(t)
 	f.recording(t, completed, false)
-	fileID := f.insertSegment(t, poolID, "番組/録画済み.m2ts")
 	dir := t.TempDir()
-	captured := f.saveCapture(t, filepath.Join(dir, "data"))
-	const stray = "消し忘れ.m2ts"
-	kept := []string{
-		"data/" + fileID.String() + "/" + thumbnailName,
-		"data/" + captured.Path,
-		"data/" + kago.LibraryIndexDir + "/0123456789abcdef0123456789abcdef/" + kago.IndexFileName,
-	}
-	for _, path := range append([]string{stray}, kept...) {
-		writeFile(t, filepath.Join(dir, filepath.FromSlash(path)))
-	}
+	generated := filepath.Join(dir, "data", id.New().String())
+	writeFile(t, filepath.Join(generated, thumbnailName))
+	require.NoError(t, os.Symlink(generated, filepath.Join(dir, "link")))
 	f.clock.Advance(time.Since(f.clock.Now()) + 2*time.Hour)
-	lib := library.New(f.clock, audit.NewRecorder(f.clock), kago.New(map[string]string{poolID: dir}, nil), slog.New(slog.DiscardHandler))
 
-	found, err := lib.FindOrphans(t.Context(), f.pool)
+	result, err := f.libraryOf(map[string]string{poolID: dir}, filepath.Join(dir, "data")).DeleteOrphans(t.Context(), f.pool, audit.User(f.userID),
+		[]*library.OrphanTarget{{PoolID: poolID, Path: "link/" + thumbnailName, SegmentDir: false}})
 	require.NoError(t, err)
-	paths := make([]string, 0, len(found))
-	for _, file := range found {
-		paths = append(paths, file.Entry.Path)
-	}
-	assert.Equal(t, []string{stray}, paths)
+	assert.Equal(t, &library.DeleteOrphansResult{Deleted: 0, Skipped: 1}, result)
+	assert.FileExists(t, filepath.Join(generated, thumbnailName))
+}
 
-	targets := make([]*library.OrphanTarget, 0, len(kept))
-	for _, path := range kept {
-		targets = append(targets, &library.OrphanTarget{PoolID: poolID, Path: path, SegmentDir: false})
+// TestDeleteOrphansLogsUncheckedFiles は、DB にあるかを確認できずに消さなかったとき、その理由をログに残すことと、
+// DB にあると分かって消さなかったときは残さないことを確認する。
+func TestDeleteOrphansLogsUncheckedFiles(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// recordedPool は、消すよう頼むファイルと同じ名前の録画ファイルを記録したプール。
+		recordedPool string
+		logged       bool
+	}{
+		{name: "マウントしていないプールの録画と同じ名前", recordedPool: subPoolID, logged: true},
+		{name: "記録のあるファイル", recordedPool: poolID, logged: false},
 	}
-	result, err := lib.DeleteOrphans(t.Context(), f.pool, audit.User(f.userID), targets)
-	require.NoError(t, err)
-	assert.Equal(t, &library.DeleteOrphansResult{Deleted: 0, Skipped: len(kept)}, result)
-	for _, path := range kept {
-		assert.FileExists(t, filepath.Join(dir, filepath.FromSlash(path)))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			const path = "番組/録画済み.m2ts"
+			f := newFixture(t)
+			f.recording(t, completed, false)
+			f.insertSegment(t, tt.recordedPool, path)
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, path))
+			f.clock.Advance(time.Since(f.clock.Now()) + 2*time.Hour)
+			var logs bytes.Buffer
+			lib := library.New(f.clock, audit.NewRecorder(f.clock), kago.New(map[string]string{poolID: dir}, nil).WithDataDir(t.TempDir()),
+				slog.New(slog.NewTextHandler(&logs, nil)))
+
+			result, err := lib.DeleteOrphans(t.Context(), f.pool, audit.User(f.userID), []*library.OrphanTarget{{PoolID: poolID, Path: path, SegmentDir: false}})
+			require.NoError(t, err)
+			assert.Equal(t, &library.DeleteOrphansResult{Deleted: 0, Skipped: 1}, result)
+			if tt.logged {
+				assert.Contains(t, logs.String(), kago.ErrPoolNotMounted.Error())
+			} else {
+				assert.Empty(t, logs.String())
+			}
+		})
 	}
 }
