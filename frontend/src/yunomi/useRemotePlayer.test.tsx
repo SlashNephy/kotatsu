@@ -416,9 +416,12 @@ describe('useRemotePlayer', () => {
     const fake = fakeApi();
     const register = vi.fn(() => Promise.resolve('player-1'));
     fake.api.register = register;
-    fake.api.update = () =>
-      Promise.reject(new GraphQLRequestError('Service Unavailable', 503, undefined));
+    const update = vi.fn(() =>
+      Promise.reject(new GraphQLRequestError('Service Unavailable', 503, undefined)),
+    );
+    fake.api.update = update;
     renderHook(() => useRemote(state, true, handlers(), fake.api), { wrapper });
+    await act(async () => {});
 
     await act(async () => {
       vi.advanceTimersByTime(heartbeatMs);
@@ -427,6 +430,7 @@ describe('useRemotePlayer', () => {
       vi.advanceTimersByTime(heartbeatMs);
     });
 
+    expect(update).toHaveBeenCalledTimes(2);
     expect(register).toHaveBeenCalledTimes(1);
   });
 
