@@ -206,6 +206,7 @@ func (s *Server) RevokeAll() {
 	defer s.mu.Unlock()
 	clear(s.refresh)
 	clear(s.access)
+	clear(s.owners)
 }
 
 // ExpireAccessTokens は、発行したアクセストークンをすべて期限切れにする。
@@ -220,7 +221,7 @@ func (s *Server) IssueAccessToken() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return s.issueAccess()
+	return s.issueAccess(s.Account)
 }
 
 // Handler は、モックの Google の HTTP ハンドラーを返す。
@@ -294,7 +295,7 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 
 			return
 		}
-		body := map[string]any{"access_token": s.issueAccess(), "expires_in": int(s.AccessTokenTTL.Seconds()), "token_type": "Bearer", "scope": g.scope}
+		body := map[string]any{"access_token": s.issueAccess(s.Account), "expires_in": int(s.AccessTokenTTL.Seconds()), "token_type": "Bearer", "scope": g.scope}
 		if !s.OmitRefreshToken {
 			refresh := random()
 			s.refresh[refresh], s.owners[refresh] = true, s.Account
@@ -308,16 +309,16 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.refreshN++
-		writeJSON(w, map[string]any{"access_token": s.issueAccess(), "expires_in": int(s.AccessTokenTTL.Seconds()), "token_type": "Bearer"})
+		writeJSON(w, map[string]any{"access_token": s.issueAccess(s.owners[r.PostForm.Get("refresh_token")]), "expires_in": int(s.AccessTokenTTL.Seconds()), "token_type": "Bearer"})
 	default:
 		oauthError(w, "unsupported_grant_type")
 	}
 }
 
-// issueAccess は、アクセストークンを発行する。s.mu を持って呼ぶ。
-func (s *Server) issueAccess() string {
+// issueAccess は、アカウント owner のアクセストークンを発行する。s.mu を持って呼ぶ。
+func (s *Server) issueAccess(owner string) string {
 	token := random()
-	s.access[token], s.owners[token] = s.now().Add(s.AccessTokenTTL), s.Account
+	s.access[token], s.owners[token] = s.now().Add(s.AccessTokenTTL), owner
 
 	return token
 }
