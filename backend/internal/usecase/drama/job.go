@@ -51,7 +51,8 @@ var _ river.JobArgsWithInsertOpts = new(MatchArgs)
 
 func (MatchArgs) Kind() string { return "drama_match" }
 
-// InsertOpts は、同じ種類の照合を二重に動かさないようにする。前の照合が長引いても、次の照合はそれを待つ。
+// InsertOpts は、同じ種類の定期の照合を二重に動かさないようにする。前の照合が長引いても、次の照合はそれを待つ。
+// Request を付けた照合は、動いている定期の照合を待たずに動かす。
 func (MatchArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobState{
 		rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning, rivertype.JobStateScheduled,
