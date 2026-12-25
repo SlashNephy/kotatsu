@@ -391,4 +391,12 @@ kubectl logs -l app.kubernetes.io/component=nabe --tail=1000
 kotatsu user set-password <ユーザー名>
 ```
 
+認証アプリの端末とリカバリーコードをなくしたときや、アプリの秘密キーを変えたときは、TOTPの確認を通れません。
+`kotatsu user reset-totp`でTOTPとリカバリーコードを消すと、次にパスワードでログインするときに、TOTPを登録し直せます。
+パスキーを登録しているユーザーは、パスキーでログインしてから登録し直します。
+
+```bash
+kotatsu user reset-totp <ユーザー名>
+```
+
 `kotatsu admin setup-token`でセットアップトークンを発行できるのは、管理者がまだいないときだけです。

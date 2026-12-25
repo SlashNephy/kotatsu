@@ -205,7 +205,7 @@ EDCBは予約エンジンの完成度が高い一方で、状態を単一のプ�
 | kyusu | 0〜N | サーバー側でのその場トランスコード（任意。GPUノード向け） | 読む |
 | nabe | 0〜2 | EDCBのNetworkTVのTSを、サービスごとに1本開いて、ほかのロールにMirakurun互換のAPIで配信する（任意。EDCBのときだけ。[3.1](#31-接続先)） | 使わない |
 
-管理用のサブコマンドとして、`kotatsu migrate`、`kotatsu import epgstation`、`kotatsu import edcb`、`kotatsu import files`、`kotatsu user set-password`、`kotatsu user link-oidc`、`kotatsu admin setup-token`、`kotatsu admin reanalyze`、`kotatsu admin redetect-cm`、`kotatsu admin extract-arib-captions`、`kotatsu admin backup`、`kotatsu admin restore`を持ちます。
+管理用のサブコマンドとして、`kotatsu migrate`、`kotatsu import epgstation`、`kotatsu import edcb`、`kotatsu import files`、`kotatsu user set-password`、`kotatsu user link-oidc`、`kotatsu user reset-totp`、`kotatsu admin setup-token`、`kotatsu admin reanalyze`、`kotatsu admin redetect-cm`、`kotatsu admin extract-arib-captions`、`kotatsu admin backup`、`kotatsu admin restore`を持ちます。
 
 ビルドのときに、バージョンとコミットを`2026.10.0+<コミット>`の形でバイナリに埋め込みます（リリースはタグのバージョン、mainのイメージは`edge`）。`-ffmpeg`のイメージにも、イメージのタグの接尾辞を付けない同じバージョンを埋め込みます。
 埋め込まないビルドは`dev`（`go install`で入れたときは、モジュールのバージョン）とし、コミットはGoが埋め込むVCSの情報から取ります。
@@ -2854,6 +2854,7 @@ TMDBのトークンは、画面に末尾の4文字を出すために、読むと
 パスワードでログインするときは、全ユーザーに第二要素を必ず求めます。
 第二要素を1つも登録していないユーザー（初回セットアップで作った管理者や、第二要素を消したユーザー）は、パスワードを確認した後に、その場でTOTPを登録してからログインします。
 リカバリーコードはTOTPの予備で、TOTPを消すとあわせて消える仕組みです。
+TOTPもリカバリーコードも使えなくなったユーザー（端末をなくしたときや、アプリの秘密キーを変えたとき）のTOTPは、サーバーを操作できる人が`kotatsu user reset-totp`で消します。消したことは監査ログに残します。
 パスキーは単体でもログインに使えます。
 端末を持っていることと、生体認証かPINの両方を確認するので、パスキーだけで二要素の認証になるからです。
 
