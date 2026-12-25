@@ -93,7 +93,7 @@ export const LiveDataBroadcast: Story = {
   },
 };
 
-// データ放送が、決定と矢印のボタンしか受け付けないとき (色と数字のボタンは押せない)。数字のボタンを開く。
+// データ放送が、決定と矢印のボタンしか受け付けないとき (色と数字のボタンは押せない)。
 export const LiveDataBroadcastBasicKeys: Story = {
   args: {
     overrides: {
@@ -101,9 +101,6 @@ export const LiveDataBroadcastBasicKeys: Story = {
         player('Player:1', desktop, { ...liveState, dataBroadcast: true, keyGroups: ['basic'] }),
       ],
     },
-  },
-  play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: '数字' }));
   },
 };
 

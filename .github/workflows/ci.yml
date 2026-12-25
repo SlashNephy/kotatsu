@@ -432,7 +432,7 @@ jobs:
       # Playwright のブラウザは、frontend/package.json で固定した @playwright/test のバージョンに合わせて入れる。
       - run: pnpm exec playwright install --with-deps chromium
         working-directory: frontend
-      # Storybook をビルドし、長い文字列でも部品がはみ出さず重ならないことを検査する (#2967)。
+      # Storybook をビルドし、長い文字列でも部品がはみ出さず重ならないこと (#2967) と、Story の play を最後まで実行できることを検査する。
       - run: mise run //frontend:storybook:layout
       - run: mise run //frontend:e2e
 
