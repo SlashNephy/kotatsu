@@ -27,7 +27,8 @@ const (
 	// maxSequence は、同じ名前のファイルがあるときに付ける連番の上限。
 	maxSequence = 10_000
 	// maxRemovalAttempts は、作るか読む間にディレクトリが消えたときに、やり直しも含めて試す回数の上限。
-	maxRemovalAttempts = 10
+	// Windows では、やり直すたびに待つ時間を 1 ミリ秒ずつ延ばすので、合わせて 0.4 秒ほど待つ。
+	maxRemovalAttempts = 30
 	// fallbackName は、整えた結果が空になったときの名前。
 	fallbackName = "untitled"
 	// maxExtBytes は、拡張子の長さの上限。
