@@ -1,0 +1,161 @@
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, describe, expect, test } from 'vitest';
+
+import { createTestEnvironment, renderWithRouter } from '../test/route';
+import { GuideGrid, type GuideColumn } from './GuideGrid';
+import { broadcastDay } from './layout';
+
+afterEach(() => {
+  cleanup();
+});
+
+const hour = 3_600_000;
+const day = broadcastDay(Date.parse('2026-12-25T12:00:00Z'));
+
+// column は、1 時間ごとに番組が並ぶカラム。shortMinutes が 0 でなければ、正時の前をその長さの番組にし、目盛りを伸ばす。
+function column(id: string, shortMinutes: number): GuideColumn {
+  const program = (startAt: number, endAt: number) => ({
+    id: `${id}:${startAt}`,
+    startAt,
+    endAt,
+    endUndecided: false,
+    name: '番組',
+    genre: undefined,
+    shared: false,
+    reserved: false,
+    watchReserved: false,
+    recorded: false,
+  });
+  const programs = Array.from({ length: 24 }, (_, i) => {
+    const start = day.from + i * hour;
+    const short = start + hour - shortMinutes * 60_000;
+
+    return shortMinutes === 0
+      ? [program(start, start + hour)]
+      : [program(start, short), program(short, start + hour)];
+  });
+
+  return { id, name: id, logoUrl: null, programs: programs.flat() };
+}
+
+// Shown は、番組表に出すもの。day と scrollTime は、省くと 12 月 25 日と、その始まりから 15 時間後にする。
+type Shown = {
+  columns: GuideColumn[];
+  columnsKey: string;
+  scrollKey: number;
+  day?: { from: number; to: number };
+  scrollTime?: number | null;
+};
+
+// renderGrid は、番組表を描き、出すものを差し替える show を返す。
+async function renderGrid(initial: Shown) {
+  let show: (next: Shown) => void = () => undefined;
+  function Host() {
+    const [shown, setShown] = useState(initial);
+    show = setShown;
+
+    return (
+      <GuideGrid
+        window={shown.day ?? day}
+        columns={shown.columns}
+        columnsKey={shown.columnsKey}
+        scrollKey={shown.scrollKey}
+        scrollTime={shown.scrollTime === undefined ? day.from + 15 * hour : shown.scrollTime}
+        now={0}
+        onSelect={() => undefined}
+      />
+    );
+  }
+  await renderWithRouter(
+    <Host />,
+    createTestEnvironment(() => undefined),
+  );
+
+  return { show: (next: Shown) => act(() => show(next)) };
+}
+
+const scroller = () => screen.getByTestId('guide-scroller');
+
+// hourTop は、時刻の軸に書いた hour 時の線の位置。
+const hourTop = (label: string) => Number.parseFloat(screen.getByText(label).style.top);
+
+// scrollTo は、top までスクロールし、番組表がその位置を読むまで待つ。
+async function scrollTo(top: number) {
+  scroller().scrollTop = top;
+  fireEvent.scroll(scroller());
+  await act(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
+}
+
+const stretched = [column('短い番組のある局', 3)];
+const even = [column('短い番組のない局', 0)];
+
+describe('GuideGrid のスクロールの位置', () => {
+  test('種別やビューを変えたら、目盛りの伸び方が違っても、上端の時刻を保つ', async () => {
+    const { show } = await renderGrid({ columns: stretched, columnsKey: 'GR', scrollKey: 0 });
+    await scrollTo(hourTop('22'));
+    const before = hourTop('22');
+
+    show({ columns: even, columnsKey: 'BS', scrollKey: 0 });
+
+    expect(hourTop('22')).not.toBe(before);
+    expect(scroller().scrollTop).toBeCloseTo(hourTop('22'));
+
+    show({ columns: stretched, columnsKey: 'GR', scrollKey: 0 });
+
+    expect(scroller().scrollTop).toBeCloseTo(before);
+  });
+
+  test('番組を読み直しただけなら、目盛りが変わっても、スクロールの位置を動かさない', async () => {
+    const { show } = await renderGrid({ columns: stretched, columnsKey: 'GR', scrollKey: 0 });
+    const top = hourTop('22');
+    await scrollTo(top);
+
+    show({ columns: even, columnsKey: 'GR', scrollKey: 0 });
+
+    expect(hourTop('22')).not.toBe(top);
+    expect(scroller().scrollTop).toBe(top);
+  });
+
+  test('番組を読み直して目盛りが変わった後に種別を変えたら、読み直した後に見えていた時刻を保つ', async () => {
+    const { show } = await renderGrid({ columns: stretched, columnsKey: 'GR', scrollKey: 0 });
+    // 目盛りが縮んだ後の 23 時の位置へ、縮む前にスクロールしておく。
+    show({ columns: even, columnsKey: 'GR', scrollKey: 0 });
+    const top = hourTop('23');
+    show({ columns: stretched, columnsKey: 'GR', scrollKey: 0 });
+    await scrollTo(top);
+    show({ columns: even, columnsKey: 'GR', scrollKey: 0 });
+
+    show({ columns: stretched, columnsKey: 'BS', scrollKey: 0 });
+
+    expect(scroller().scrollTop).toBeCloseTo(hourTop('23'));
+  });
+
+  test('種別と同時に scrollKey を変えたら、scrollTime へスクロールする', async () => {
+    const { show } = await renderGrid({ columns: stretched, columnsKey: 'GR', scrollKey: 0 });
+    await scrollTo(hourTop('22'));
+
+    show({ columns: even, columnsKey: 'BS', scrollKey: 1 });
+
+    // 始まりから 15 時間後は 19 時。上に 30 分空ける。
+    expect(scroller().scrollTop).toBeCloseTo(hourTop('19') - 90);
+  });
+
+  test('scrollTime を渡さずに日付を変えたら、目盛りの伸び方が違っても、同じ時間帯を上端に出す', async () => {
+    const { show } = await renderGrid({ columns: stretched, columnsKey: 'GR', scrollKey: 0 });
+    await scrollTo(hourTop('22'));
+    const before = hourTop('22');
+
+    // 次の日の番組表には、短い番組がない。
+    show({
+      columns: [],
+      columnsKey: 'GR',
+      scrollKey: 0,
+      day: broadcastDay(day.to),
+      scrollTime: null,
+    });
+
+    expect(hourTop('22')).not.toBe(before);
+    expect(scroller().scrollTop).toBeCloseTo(hourTop('22'));
+  });
+});

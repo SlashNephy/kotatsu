@@ -74,6 +74,9 @@ type Props = {
   now: number;
   // receivedUntil は、番組表が届いている時刻。これより後は、まだ届いていないと案内する。省くと、案内しない。
   receivedUntil?: number;
+  // columnsKey は、カラムの選び方 (種別と番組表ビュー) を表す値。変えると、見ていた時刻を上端に保つよう、スクロールの位置を合わせ直す。
+  // 番組を読み直しただけでは変えない。
+  columnsKey?: string;
   // scrollKey を変えると、日付が同じでも、scrollTime へスクロールし直す。
   scrollKey?: number;
   // scrollProgram は、scrollTime へスクロールするときに、横にも見えるようにする番組の ID。その番組のカラムを左端に寄せる。
@@ -103,6 +106,7 @@ export function GuideGrid({
   columns,
   now,
   receivedUntil,
+  columnsKey,
   scrollKey,
   scrollProgram,
   scrollTime,
@@ -147,7 +151,7 @@ export function GuideGrid({
   // windowRef は、最新の目盛り。番組を読み直しても、スクロールの位置は動かさないので、効果の依存には入れない。
   const windowRef = useRef(window);
   windowRef.current = window;
-  // topOffset は、スクロールの上端の時刻の、その日の始まりからの経過時間。日付を変えたときに、同じ時間帯を出すのに使う。
+  // topOffset は、スクロールの上端の時刻の、その日の始まりからの経過時間。日付、種別、番組表ビューを変えたときに、同じ時間帯を出すのに使う。
   const topOffset = useRef<number | null>(null);
 
   // TanStack Virtual の useVirtualizer は React Compiler が最適化できないので、このコンポーネントは最適化の対象から外れる (#2626)。
@@ -193,9 +197,20 @@ export function GuideGrid({
     };
   }, []);
 
+  // keepTopTime は、それまで見ていた時間帯 (その日の始まりからの経過時間) を、今の目盛りでも上端に出す。
+  // 目盛りは、出す番組によって伸び方が違うので、位置ではなく時刻で合わせる。
+  const keepTopTime = useEffectEvent(() => {
+    if (scroller.current !== null && topOffset.current !== null) {
+      scroller.current.scrollTop = timeToY(window, window.from + topOffset.current);
+    }
+  });
+  // 種別や番組表ビューを変えたときに合わせる。日付や scrollKey も同時に変えたら、scrollTime を優先するよう、下の effect より先に置く。
+  useEffect(() => {
+    keepTopTime();
+  }, [columnsKey]);
+
   // 最初と、日付や scrollKey を変えたときに、scrollTime が上の方に来るようにスクロールする。
-  // scrollTime がなければ、それまで見ていた時間帯 (その日の始まりからの経過時間) を、新しい日でも上端に出す。
-  // 目盛りは日によって伸び方が違うので、位置ではなく時刻で合わせる。
+  // scrollTime がなければ、それまで見ていた時間帯を、新しい日でも上端に出す。
   // scrollToTarget は、今の scrollTime と番組とカラムで、スクロールの位置を決める。
   // 日付や scrollKey を変えたときだけ動かすので、effect の依存に入れずに、最新の値を読む (#2626)。
   const scrollToTarget = useEffectEvent(() => {
@@ -217,13 +232,19 @@ export function GuideGrid({
       if (index >= 0) {
         element.scrollLeft = index * columnWidth;
       }
-    } else if (topOffset.current !== null) {
-      element.scrollTop = timeToY(window, window.from + topOffset.current);
+    } else {
+      keepTopTime();
     }
   });
   useEffect(() => {
     scrollToTarget();
   }, [day.from, scrollKey]);
+  // 番組を読み直して目盛りが変わると、スクロールしなくても上端の時刻が変わるので、控え直す。
+  useEffect(() => {
+    if (scroller.current !== null) {
+      topOffset.current = yToTime(window, scroller.current.scrollTop) - window.from;
+    }
+  }, [window]);
 
   const visibleFrom = yToTime(window, viewport.top - overscanPixels);
   const visibleTo = yToTime(window, viewport.top + viewport.height + overscanPixels);
