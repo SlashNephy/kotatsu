@@ -41,7 +41,7 @@ async function writeVideo(
 }
 
 // finishBackgroundSave は、録画 id のディレクトリに、受け取った映像と実況の過去ログを書き、保存し終えた情報 (meta.json) を書く。
-// 映像を書けなければ、ディレクトリを消し、失敗を返す。書いている途中で保存を取りやめたら (discarded)、ディレクトリを消し、中止を返す。
+// 映像を書けなければ、ディレクトリを消し、失敗を返す。保存を取りやめていたら (discarded)、ディレクトリを消し、中止を返す。
 // base は、保存の途中の記録の URL を解決する基準 (Service Worker の場所)。
 export async function finishBackgroundSave(
   root: FileSystemDirectoryHandle,
@@ -50,14 +50,12 @@ export async function finishBackgroundSave(
   base: string,
   now: Date,
 ): Promise<SaveMessage> {
-  // writing は、途中の記録を読めて、書き始めたディレクトリ。
-  let writing: FileSystemDirectoryHandle | null = null;
+  let directory: FileSystemDirectoryHandle | null = null;
   try {
-    const directory = await root.getDirectoryHandle(id);
+    directory = await root.getDirectoryHandle(id);
     const pending = parsePending(
       await (await (await directory.getFileHandle(pendingName)).getFile()).text(),
     );
-    writing = directory;
     if (pending === null) {
       throw new Error('the pending save is broken');
     }
@@ -102,7 +100,7 @@ export async function finishBackgroundSave(
 
     return { kind: 'saved', id, size };
   } catch {
-    const canceled = writing !== null && (await discarded(writing));
+    const canceled = directory !== null && (await discarded(directory));
     await dropBackgroundSave(root, id);
 
     return { kind: canceled ? 'canceled' : 'failed', id };

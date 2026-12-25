@@ -839,26 +839,40 @@ describe('finishBackgroundSave (#2837)', () => {
   });
 
   test.each([
-    ['映像を受け取れなかった', [record(streamUrl, new Response('', { status: 500 }))], true],
-    ['保存の途中の記録がない', [record(streamUrl, new Response('abc'))], false],
-  ])('%s なら、ディレクトリを消して失敗を返す', async (_, records, withPending) => {
+    {
+      name: '映像を受け取れなかった',
+      response: new Response('', { status: 500 }),
+      pending: JSON.stringify({ ...JSON.parse(pendingOf(null)), mode: 'background' }),
+      kind: 'failed',
+    },
+    {
+      name: '保存の途中の記録が壊れている',
+      response: new Response('abc'),
+      pending: '{',
+      kind: 'failed',
+    },
+    // 書き始める前に、保存を取りやめた。
+    {
+      name: '保存の途中の記録がない',
+      response: new Response('abc'),
+      pending: null,
+      kind: 'canceled',
+    },
+  ])('$name なら、ディレクトリを消して $kind を返す', async (tt) => {
     const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
-    if (withPending) {
-      directory.put(
-        'pending.json',
-        JSON.stringify({ ...JSON.parse(pendingOf(null)), mode: 'background' }),
-      );
+    if (tt.pending !== null) {
+      directory.put('pending.json', tt.pending);
     }
 
     const message = await finishBackgroundSave(
       recordings as unknown as FileSystemDirectoryHandle,
       'rec-1',
-      records,
+      [record(streamUrl, tt.response)],
       base,
       new Date(),
     );
 
-    expect(message).toEqual({ kind: 'failed', id: 'rec-1' });
+    expect(message).toEqual({ kind: tt.kind, id: 'rec-1' });
     expect(recordings.children.has('rec-1')).toBe(false);
   });
 });
@@ -941,19 +955,30 @@ class FakeChannel {
   }
 }
 
+// openTab は、同じ端末で開いたほかのタブの store を返す。
+async function openTab(): Promise<Store> {
+  vi.resetModules();
+
+  return import('./store');
+}
+
+// stubTimeout は、AbortSignal.timeout を vi の時計で進める。
+function stubTimeout() {
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException('timed out', 'TimeoutError')), ms);
+
+    return controller.signal;
+  });
+}
+
 describe('ブラウザが受け取り終えた後の保存', () => {
   const lock = lockName('rec-1');
   let registrations: Map<string, FakeFetch>;
 
   beforeEach(() => {
     vi.useFakeTimers();
-    // AbortSignal.timeout は、vi の時計では進まない。
-    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
-      const controller = new AbortController();
-      setTimeout(() => controller.abort(new DOMException('timed out', 'TimeoutError')), ms);
-
-      return controller.signal;
-    });
+    stubTimeout();
     registrations = new Map();
     vi.stubGlobal('BroadcastChannel', FakeChannel);
     vi.stubGlobal('BackgroundFetchManager', class {});
@@ -1036,13 +1061,6 @@ describe('ブラウザが受け取り終えた後の保存', () => {
     return worker;
   }
 
-  // openTab は、同じ端末で開いたほかのタブの store を返す。
-  async function openTab(): Promise<Store> {
-    vi.resetModules();
-
-    return import('./store');
-  }
-
   test.each([
     { name: '通知を受け取れば', notify: true },
     { name: '通知を受け取れなくても', notify: false },
@@ -1109,8 +1127,9 @@ describe('ブラウザが受け取り終えた後の保存', () => {
   test('Service Worker が書き始めないまま残った途中の記録は、一覧を読み直したタブが、後で消す', async () => {
     await download();
     const other = await openTab();
-    // 保存を始めたタブは閉じ、ほかのタブだけが残る。
+    // 保存を始めたタブは閉じ、ほかのタブだけが残る。閉じたタブのタイマーが残ると、そのタブが消してしまう。
     FakeChannel.open.clear();
+    vi.clearAllTimers();
 
     await other.refreshOfflineRecordings();
     expect(recordings.children.has('rec-1')).toBe(true);
@@ -1126,6 +1145,54 @@ describe('ブラウザが受け取り終えた後の保存', () => {
     expect(await other.saveRecording(source)).toEqual({ kind: 'error', reason: 'busy' });
     work(3);
     await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(saving.result).toEqual({ kind: 'saved', size: 3 });
+  });
+
+  test('保存を始めるまでの間に、ほかのタブが同じ録画の受け取りを始めたら、消さずにその進み具合を追う', async () => {
+    const other = new FakeFetch(registrations);
+    // このタブが、受け取りの登録がないことを確認してから、ロックを取るまでの間に、ほかのタブが受け取りを始める。
+    const request = locks.request.bind(locks);
+    vi.spyOn(locks, 'request').mockImplementationOnce(async (...args) => {
+      const directory = await recordings.getDirectoryHandle('rec-1', { create: true });
+      directory.put(
+        'pending.json',
+        JSON.stringify({ ...JSON.parse(pendingOf(null)), mode: 'background' }),
+      );
+      registrations.set(other.id, other);
+
+      return request(...args);
+    });
+    const saving: { result: unknown } = { result: null };
+    void store.saveRecording(source).then((result) => {
+      saving.result = result;
+    });
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(registrations.get(other.id)).toBe(other);
+    other.settle();
+    work(3);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(saving.result).toEqual({ kind: 'saved', size: 3 });
+  });
+
+  test('通知を受け取れず、結果を確認している間に Service Worker が書き終えても、失敗と取り違えない', async () => {
+    const saving = await download();
+    const directory = await recordings.getDirectoryHandle('rec-1');
+    // 途中の記録を読むために開くところで、Service Worker が書き終える。
+    const hook = async (name: string) => {
+      if (name !== 'pending.json') {
+        directory.onOpen = hook;
+
+        return;
+      }
+      directory.put('video.m2ts', 'abc');
+      directory.put('meta.json', metaOf('rec-1'));
+      await directory.removeEntry('pending.json');
+    };
+    directory.onOpen = hook;
+
+    await vi.advanceTimersByTimeAsync(2_500);
 
     expect(saving.result).toEqual({ kind: 'saved', size: 3 });
   });
@@ -1231,4 +1298,96 @@ test('ほかのタブが受け取って書いている録画も、すべて消�
 
   expect(await saving).toEqual({ kind: 'canceled' });
   expect(recordings.children.has('rec-1')).toBe(false);
+});
+
+describe('ほかのタブが受け取って書いている間に、すべて消す', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal('BroadcastChannel', FakeChannel);
+    stubTimeout();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    FakeChannel.open.clear();
+  });
+
+  // stubSlowStream は、応答を返すまでに wait 秒かかり、1 秒に 1 バイトずつ、10 バイトを返す配信にする。
+  // failAt を渡すと、そのバイト数を返したところで回線が切れる。中止されたら、どこでも例外になる。
+  function stubSlowStream(wait: number, failAt = Number.POSITIVE_INFINITY) {
+    const second = (signal: AbortSignal, seconds: number) =>
+      new Promise<void>((resolve, reject) => {
+        signal.throwIfAborted();
+        setTimeout(resolve, seconds * 1000);
+        signal.addEventListener('abort', () => reject(signal.reason as Error));
+      });
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+      if (input !== streamUrl) {
+        return fetchFont(init);
+      }
+      const signal = init.signal!;
+      await second(signal, wait);
+      let sent = 0;
+      const body = new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            if (sent === failAt) {
+              throw new TypeError('network error');
+            }
+            if (sent === 10) {
+              controller.close();
+
+              return;
+            }
+            await second(signal, 1);
+            sent += 1;
+            controller.enqueue(new Uint8Array([97]));
+          },
+        },
+        { highWaterMark: 0 },
+      );
+
+      return new Response(body, { headers: { 'Content-Length': '10' } });
+    });
+  }
+
+  test.each([
+    { name: '応答を待っている', wait: 3 },
+    { name: '映像を受け取っている', wait: 0 },
+  ])('$name 保存を、受け取り終えるのを待たずに止め、何も残さない', async (tt) => {
+    stubSlowStream(tt.wait);
+    let result: unknown = null;
+    void store.saveRecording(source).then((saved) => {
+      result = saved;
+    });
+    await vi.advanceTimersByTimeAsync(1_500);
+    const other = await openTab();
+    let removed = false;
+
+    void other.removeAllOfflineRecordings().then(() => {
+      removed = true;
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(removed).toBe(true);
+    expect(result).toEqual({ kind: 'canceled' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect([...recordings.children.keys()]).toEqual([]);
+  });
+
+  test('途中の記録を消された後に回線が切れたら、続きから保存できると返さずに、中止にする', async () => {
+    stubSlowStream(0, 3);
+    let result: unknown = null;
+    void store.saveRecording(source).then((saved) => {
+      result = saved;
+    });
+    await vi.advanceTimersByTimeAsync(1_500);
+    await (await recordings.getDirectoryHandle('rec-1')).removeEntry('pending.json');
+
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(result).toEqual({ kind: 'canceled' });
+    expect(recordings.children.has('rec-1')).toBe(false);
+  });
 });

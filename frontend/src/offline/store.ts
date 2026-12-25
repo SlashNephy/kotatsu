@@ -22,6 +22,7 @@ import {
   backgroundFetchId,
   changesChannelName,
   contentRangeTotal,
+  discarded,
   expired,
   finishedMeta,
   jikkyoName,
@@ -335,6 +336,7 @@ export async function resumeUnfinishedSaves(
   if (navigator.onLine === false) {
     return [];
   }
+  openChanges();
   const root = await rootDirectory();
   const unfinished: UnfinishedSave[] = [];
   for await (const [id, handle] of root.entries()) {
@@ -428,6 +430,7 @@ export async function saveRecording(source: SaveSource): Promise<SaveResult> {
   // 保存の仕方を決めるまでの間に、もう一度押されても重ねて始めないよう、先に中止の口を置く。
   const controller = new AbortController();
   controllers.set(id, controller);
+  openChanges();
   setState(id, { kind: 'saving', received: 0, total: null, mode: 'direct' });
   const registration = await serviceWorkerRegistration().catch(() => null);
   if (registration !== null) {
@@ -460,11 +463,10 @@ export function isSaving(id: string): boolean {
 }
 
 // removeAllOfflineRecordings は、端末に保存した録画を、保存している途中のものも含めてすべて消す (ログアウトとアカウントの削除)。
-// このタブの保存と、ブラウザが受け取っている保存は止める。Service Worker かほかのタブが書いている保存は、取りやめさせる。
+// このタブとほかのタブの保存と、ブラウザが受け取っている保存は止める。Service Worker が書いている保存は、取りやめさせる。
 export async function removeAllOfflineRecordings(): Promise<void> {
-  for (const controller of controllers.values()) {
-    controller.abort();
-  }
+  abortSaves();
+  openChanges()?.postMessage(discardedMessage);
   const registration = await serviceWorkerRegistration().catch(() => null);
   if (registration !== null) {
     const ids = await registration.backgroundFetch.getIds().catch(() => []);
@@ -485,12 +487,13 @@ export async function removeAllOfflineRecordings(): Promise<void> {
 }
 
 // discardWaitMs は、保存を取りやめるときに、書いている側がロックを放すのを待つ時間の上限 (ミリ秒)。Service Worker は、
-// 取りやめたことに 0.5 秒ほどで気づいて止まる。ほかのタブが受け取っている保存は、受け取り終えるまでロックを放さないので、待ち切らない。
+// 取りやめたことに 0.5 秒ほどで気づいて止まり、ほかのタブの保存も、通知を受け取ってすぐに止まる (removeAllOfflineRecordings)。
+// どちらも応答しないときに、ログアウトを止めたままにしないための上限である。
 const discardWaitMs = 5_000;
 
 // discardSave は、録画 id の保存を取りやめ、端末に置いたものを消す。書いている途中のディレクトリは消せないので、先に pending.json を消す。
-// 書いている側は、pending.json がなければ、保存し終えたことにせずにディレクトリを消す (discarded)。そのため、待つ時間の上限を過ぎても、
-// 録画は残らない。書いている側が先に保存し終えていれば、ロックを取った後にディレクトリごと消す。
+// 書いている側は、pending.json がなければ、保存し終えたことにせずにディレクトリを消す (discarded)。
+// 書いている側が先に保存し終えていれば、ロックを取った後にディレクトリごと消す。
 async function discardSave(root: FileSystemDirectoryHandle, id: string) {
   try {
     await (await root.getDirectoryHandle(id)).removeEntry(pendingName);
@@ -629,9 +632,14 @@ async function saveInBackground(
       }
       requestPersistence();
       const recordings = await rootDirectory();
-      // ほかのタブで始めた受け取りが終わり、Service Worker が書き始めるところなら、受け取ったものを消さない。
+      // ロックを取るまでの間に、ほかのタブが受け取りを始めていれば、その進み具合を追う。受け取り終えて、Service Worker が
+      // 書き始めるところなら、保存しない。どちらも、ほかのタブが始めた保存を消さないためである。
       const previous = await recordings.getDirectoryHandle(id).catch(() => null);
-      if (previous !== null && (await classifyLeftover(previous, id)).kind === 'settling') {
+      const leftover = previous === null ? null : await classifyLeftover(previous, id);
+      if (leftover?.kind === 'wait') {
+        return leftover.fetch;
+      }
+      if (leftover?.kind === 'settling') {
         return busy();
       }
       root = recordings;
@@ -758,15 +766,15 @@ function trackBackgroundFetch(
       if (await workerWriting(id)) {
         return;
       }
+      // pending.json も、meta.json より先に読む。Service Worker は、meta.json を書いてから pending.json を消すので、
+      // pending.json がなくなった後に meta.json を読めば、書き終えたものを見落とさない。
+      const pending = await rootDirectory()
+        .then((root) => root.getDirectoryHandle(id))
+        .then(readPending)
+        .catch(() => null);
       const saved = await openOfflineRecording(id).catch(() => null);
-      if (saved === null) {
-        const pending = await rootDirectory()
-          .then((root) => root.getDirectoryHandle(id))
-          .then(readPending)
-          .catch(() => null);
-        if (pending !== null && !workerOverdue(id, pending)) {
-          return;
-        }
+      if (saved === null && pending !== null && !workerOverdue(id, pending)) {
+        return;
       }
       if (controller.signal.aborted) {
         await discard();
@@ -937,6 +945,10 @@ async function writeDirect(
         }
         await writable.close();
       } catch (error) {
+        // ほかのタブがすべて消していれば、続きから保存する途中の記録がないので、中止したものとして消す。
+        if (await discarded(directory)) {
+          controller.abort();
+        }
         // 回線が切れたなど、止めたのでなければ、書いた分を残して続きから保存できるようにする。
         if (!controller.signal.aborted) {
           await writable.close().catch(() => {});
@@ -1056,8 +1068,34 @@ export async function openOfflineRecording(id: string): Promise<OfflineFiles | n
   }
 }
 
-// changes は、保存した録画が変わったことを、同じオリジンのほかのタブに通知する BroadcastChannel。初めて読まれたときに作る。
+// changes は、保存した録画が変わったことを、同じオリジンのほかのタブに通知する BroadcastChannel。初めて読まれたときか、
+// 保存し始めたときに作る。
 let changes: BroadcastChannel | null = null;
+
+// discardedMessage は、すべて消すので、保存している途中のものも止めるよう、ほかのタブに通知するメッセージ。
+const discardedMessage = 'discarded';
+
+// openChanges は、changes を作って返す。ほかのタブで保存したり消したりしたら、一覧を読み直す。すべて消したら、このタブの保存も止める。
+function openChanges(): BroadcastChannel | null {
+  if (changes === null && typeof BroadcastChannel !== 'undefined') {
+    changes = new BroadcastChannel(changesChannelName);
+    changes.onmessage = (event: MessageEvent<unknown>) => {
+      if (event.data === discardedMessage) {
+        abortSaves();
+      }
+      void refreshOfflineRecordings().catch(() => {});
+    };
+  }
+
+  return changes;
+}
+
+// abortSaves は、このタブの保存をすべて止める。
+function abortSaves() {
+  for (const controller of controllers.values()) {
+    controller.abort();
+  }
+}
 
 // announceChange は、保存した録画が変わったことを、ほかのタブに通知する。
 function announceChange() {
@@ -1069,10 +1107,7 @@ function subscribe(listener: () => void): () => void {
   // 初めて読まれたときに、一覧を読み込み、ほかのタブで保存したり消したりしたら読み直す。
   if (snapshot.saved === null && listeners.size === 1) {
     void refreshOfflineRecordings().catch(() => publish({ saved: [] }));
-    if (changes === null && typeof BroadcastChannel !== 'undefined') {
-      changes = new BroadcastChannel(changesChannelName);
-      changes.onmessage = () => void refreshOfflineRecordings().catch(() => {});
-    }
+    openChanges();
   }
 
   return () => listeners.delete(listener);
