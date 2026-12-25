@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -46,9 +47,24 @@ func TestFFmpegChaptererStopped(t *testing.T) {
 			done := make(chan error, 1)
 			go func() { done <- tt.run(ctx, chapterer, in, filepath.Join(dir, "out.mp4")) }()
 
-			// 書く側を開く処理は、コマンドが読む側を開くまで終わらないので、終わればコマンドが動き始めたと分かる。
-			writer, err := os.OpenFile(in, os.O_WRONLY, 0)
-			require.NoError(t, err)
+			// 書く側は、コマンドが読む側を開くまで ENXIO で開けないので、開けたらコマンドが動き始めたと分かる。
+			var writer *os.File
+			require.Eventually(t, func() bool {
+				select {
+				case err := <-done:
+					done <- err
+
+					return true
+				default:
+				}
+				var err error
+				writer, err = os.OpenFile(in, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+
+				return err == nil
+			}, 30*time.Second, 10*time.Millisecond)
+			if writer == nil {
+				require.NoError(t, <-done, "the command ended before reading the input")
+			}
 			defer writer.Close()
 			cancel()
 			assert.ErrorIs(t, <-done, context.Canceled)
