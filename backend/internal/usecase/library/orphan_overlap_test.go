@@ -18,6 +18,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
+	"github.com/SlashNephy/kotatsu/internal/usecase/autocaption"
 	"github.com/SlashNephy/kotatsu/internal/usecase/capture"
 	"github.com/SlashNephy/kotatsu/internal/usecase/library"
 )
@@ -449,4 +450,51 @@ func TestDeleteOrphansUninspectableRecord(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestOrphansLinkedFromDataDir は、データディレクトリに手で置いたモデルが、別の名前のファイルへのシンボリックリンクのとき、
+// その先のファイルを出さず、消すよう頼まれても消さないことを確認する。
+func TestOrphansLinkedFromDataDir(t *testing.T) {
+	t.Parallel()
+
+	const model = "whisper/ggml-custom.bin"
+	f := newFixture(t)
+	f.recording(t, completed, false)
+	data := t.TempDir()
+	writeFile(t, filepath.Join(data, model))
+	link := filepath.Join(data, filepath.FromSlash(autocaption.DefaultModelPath))
+	require.NoError(t, os.MkdirAll(filepath.Dir(link), 0o755))
+	require.NoError(t, os.Symlink(filepath.Join(data, model), link))
+	f.clock.Advance(time.Since(f.clock.Now()) + 2*time.Hour)
+	lib := f.libraryOf(map[string]string{poolID: t.TempDir()}, data)
+
+	found, err := lib.FindOrphans(t.Context(), f.pool)
+	require.NoError(t, err)
+	assert.Empty(t, found)
+
+	result, err := lib.DeleteOrphans(t.Context(), f.pool, audit.User(f.userID), []*library.OrphanTarget{{PoolID: kago.DataPoolID, Path: model, SegmentDir: false}})
+	require.NoError(t, err)
+	assert.Equal(t, &library.DeleteOrphansResult{Deleted: 0, Skipped: 1}, result)
+	assert.FileExists(t, filepath.Join(data, model))
+}
+
+// TestDeleteOrphanSegmentDirUninspectableRecord は、記録した場所の 1 つを確認できなくても、DB にない録画の生成ファイルのディレクトリは
+// 消せることを確認する。持ち主は、ディレクトリの名前の ID で分かる。
+func TestDeleteOrphanSegmentDirUninspectableRecord(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.recording(t, completed, false)
+	f.insertSegment(t, poolID, "loop/録画済み.m2ts")
+	dir, data := t.TempDir(), t.TempDir()
+	require.NoError(t, os.Symlink(filepath.Join(dir, "loop"), filepath.Join(dir, "loop")))
+	segment := id.New().String()
+	writeFile(t, filepath.Join(data, segment, thumbnailName))
+	f.clock.Advance(time.Since(f.clock.Now()) + 2*time.Hour)
+
+	result, err := f.libraryOf(map[string]string{poolID: dir}, data).DeleteOrphans(t.Context(), f.pool, audit.User(f.userID),
+		[]*library.OrphanTarget{{PoolID: kago.DataPoolID, Path: segment, SegmentDir: true}})
+	require.NoError(t, err)
+	assert.Equal(t, &library.DeleteOrphansResult{Deleted: 1, Skipped: 0}, result)
+	assert.NoDirExists(t, filepath.Join(data, segment))
 }

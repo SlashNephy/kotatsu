@@ -167,8 +167,11 @@ func (l *Library) deleteOrphan(ctx context.Context, db Database, actor *audit.Ac
 		return ErrNotOrphan
 	}
 	// 一覧に出すだけなら取り返しがつくが、消すと戻せないので、記録した場所をすべて確認できるときだけ消す。
-	if err := used.files.Inspected(checker); err != nil {
-		return fmt.Errorf("%w: %w", errUnchecked, err)
+	// 生成ファイルのディレクトリは、記録した場所と比べずに、名前の ID で持ち主を見分けるので、確認しない。
+	if !entry.SegmentDir {
+		if err := used.files.Inspected(checker); err != nil {
+			return fmt.Errorf("%w: %w", errUnchecked, err)
+		}
 	}
 
 	// 監査ログを書けなければ消さず、消せなければ監査ログを残さない。

@@ -172,8 +172,8 @@ func (c *Checker) linkTargets(files *FileSet) *linkTargets {
 	targets := &linkTargets{files: []os.FileInfo{}, err: nil, uninspected: nil}
 	c.links[files] = targets
 	for location := range files.locations {
-		// 生成ファイルとタイムシフトのチャンクは、Kotatsu が普通のファイルとして書く。
-		if location.PoolID == DataPoolID || location.PoolID == TimeshiftPoolID {
+		// タイムシフトのチャンクは、Kotatsu が普通のファイルとして書く。データディレクトリには、管理者がモデルなどを手で置くことがある。
+		if location.PoolID == TimeshiftPoolID {
 			continue
 		}
 		name, err := c.store.Path(location.PoolID, location.Path)

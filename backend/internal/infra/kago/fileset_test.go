@@ -177,7 +177,13 @@ func TestFileSetContainsUninspectable(t *testing.T) {
 			dir := t.TempDir()
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "別の番組.m2ts"), []byte("ts"), 0o600))
 			if tt.link != "" {
-				require.NoError(t, os.Symlink(filepath.Join(dir, tt.link), filepath.Join(dir, tt.link)))
+				// Windows では、リンクを作るときに先がディレクトリでないと、ファイルへのリンクになり、その中はないものになる。
+				// 先に置いたディレクトリへのリンクを作ってから、ディレクトリと入れ替える。
+				link, temp := filepath.Join(dir, tt.link), filepath.Join(dir, "temp")
+				require.NoError(t, os.Mkdir(link, 0o755))
+				require.NoError(t, os.Symlink(link, temp))
+				require.NoError(t, os.Remove(link))
+				require.NoError(t, os.Rename(temp, link))
 			}
 			files := kago.NewFileSet()
 			files.Add(kago.Location{PoolID: poolMain, Path: tt.recorded})
