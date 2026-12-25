@@ -264,7 +264,8 @@ func runNekonote(ctx context.Context, logger *slog.Logger, deps *Deps) error {
 		return nil
 	}
 
-	if err := deps.Jobs.Start(ctx); err != nil {
+	// River は、Start に渡した context が終わると、実行中のジョブもすぐに取りやめる。終わるのを待てるよう、終了のシグナルを伝えない。
+	if err := deps.Jobs.Start(context.WithoutCancel(ctx)); err != nil {
 		return fmt.Errorf("failed to start the River client: %w", err)
 	}
 	<-ctx.Done()
