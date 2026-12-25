@@ -256,11 +256,14 @@ describe('予約の一覧', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'さらに読み込む' }));
     await waitFor(() => expect(menus().length).toBeGreaterThan(first));
     const second = menus().length;
-    const row = () => rowOf(menus()[second - 1]!);
+    // デモには、同じエピソードを録画済みで無効にした予約があり、時刻によって 2 ページ目に入るので、有効な予約を選ぶ。
+    const index = menus().findLastIndex((button) => rowOf(button).dataset.disabled === undefined);
+    expect(index).toBeGreaterThanOrEqual(first);
+    const row = () => rowOf(menus()[index]!);
 
     fireEvent.click(screen.getByRole('button', { name: 'さらに読み込む' }));
     await waitFor(() => expect(loads).toBe(2));
-    fireEvent.click(menus()[second - 1]!);
+    fireEvent.click(menus()[index]!);
     fireEvent.click(await screen.findByRole('menuitem', { name: '無効にする' }));
     await waitFor(() => expect(row().dataset.disabled).toBe('true'));
 

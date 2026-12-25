@@ -101,7 +101,10 @@ func errorPresenter(logger *slog.Logger) graphql.ErrorPresenterFunc {
 			return gqlErr
 		}
 
-		logger.ErrorContext(ctx, "GraphQL resolver failed", slog.Any("error", err), slog.Any("path", gqlErr.Path))
+		// 画面を閉じるなどで問い合わせを取り消したための失敗は、記録しない。
+		if !errors.Is(ctx.Err(), context.Canceled) || !errors.Is(err, context.Canceled) {
+			logger.ErrorContext(ctx, "GraphQL resolver failed", slog.Any("error", err), slog.Any("path", gqlErr.Path))
+		}
 		if query.IsDatabaseDown(err) {
 			gqlErr.Message = "the database is unavailable"
 			gqlErr.Extensions = map[string]any{extensionCode: CodeUnavailable}
