@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 )
@@ -84,7 +83,7 @@ func StopEventStreamsOnShutdown(next http.Handler) http.Handler {
 	stoppable := StopOnShutdown(next)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/event-stream") {
+		if acceptsEventStream(r) {
 			stoppable.ServeHTTP(w, r)
 
 			return
