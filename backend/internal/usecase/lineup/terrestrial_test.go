@@ -125,3 +125,40 @@ func TestCheckerTerrestrial(t *testing.T) {
 	require.NoError(t, checker.Check(t.Context()))
 	assert.Len(t, lineupNotifications(t, pool), 2)
 }
+
+// TestCheckerTerrestrialRescanned は、スキャンし直して増えた局を、その後に放送を読むまで、終わった局と通知しないことを確認する。
+// 放送を読んでも載っていなければ、通知する。
+func TestCheckerTerrestrialRescanned(t *testing.T) {
+	t.Parallel()
+
+	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	q := sqlc.New(pool)
+	clk := clocktest.NewFake(time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC))
+	createAdmin(t, pool, clk)
+	// 放送には 1024 だけがある。
+	observe := func() {
+		collector := lineup.NewTerrestrialCollector(clk, slog.New(slog.DiscardHandler))
+		collector.Observe(sdtSection(0, 0, 1024))
+		collector.Flush(t.Context(), q)
+	}
+	observe()
+	tuner := new(fakeServices)
+	checker := lineup.NewChecker(pool, tuner, clk, slog.New(slog.DiscardHandler), 0)
+	tuner.set(grTV(1024))
+	require.NoError(t, checker.Check(t.Context()))
+
+	clk.Advance(time.Hour)
+	tuner.set(grTV(1024), grTV(1025))
+	require.NoError(t, checker.Check(t.Context()))
+	clk.Advance(time.Hour)
+	require.NoError(t, checker.Check(t.Context()))
+	assert.Empty(t, lineupNotifications(t, pool))
+
+	observe()
+	require.NoError(t, checker.Check(t.Context()))
+	got := lineupNotifications(t, pool)
+	require.Len(t, got, 1)
+	assert.InDelta(t, 1, got[0]["removed"], 0)
+}

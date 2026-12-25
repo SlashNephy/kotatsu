@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -63,10 +64,19 @@ type Checker struct {
 	known string
 	// terrestrial は、地上波のネットワークごとの、通知した食い違い。同じ食い違いを繰り返し通知しない。
 	terrestrial map[uint16]string
+	// terrestrialKnown は、地上波のネットワークごとの、チューナーサーバーのテレビのサービスと、それが変わったのに気づいた時刻。
+	terrestrialKnown map[uint16]terrestrialKnown
 	// tuningRule は、続けて選局できないチャンネルを決める規則。
 	tuningRule UnreachableRule
 	// unreachable は、チャンネル種別ごとの、通知した続けて選局できないチャンネルの組。同じ組を繰り返し通知しない。
 	unreachable map[string]string
+}
+
+// terrestrialKnown は、チューナーサーバーの、地上波の 1 つのネットワークのテレビのサービス。
+type terrestrialKnown struct {
+	services map[uint16]bool
+	// changedAt は、サービスが前に比較したときから変わったのに気づいた時刻。変わっていなければ零値。
+	changedAt time.Time
 }
 
 // NewChecker は、Checker を返す。interval が 0 以下なら DefaultCheckInterval を使う。
@@ -77,7 +87,7 @@ func NewChecker(pool *pgxpool.Pool, services ServiceLister, clk clock.Clock, log
 
 	return &Checker{
 		pool: pool, services: services, clock: clk, logger: logger, interval: interval,
-		comparer: NewComparer(clk, DefaultRecheckInterval), known: "", terrestrial: map[uint16]string{},
+		comparer: NewComparer(clk, DefaultRecheckInterval), known: "", terrestrial: map[uint16]string{}, terrestrialKnown: map[uint16]terrestrialKnown{},
 		tuningRule:  UnreachableRule{SameRoundInterval: DefaultSameRoundInterval, Threshold: DefaultUnreachableThreshold},
 		unreachable: map[string]string{},
 	}
@@ -180,6 +190,10 @@ func (c *Checker) checkTerrestrial(ctx context.Context, q *sqlc.Queries, service
 			continue
 		}
 		added, removed := diffServices(obs.Services, known)
+		// スキャンし直して増えた局は、その後に放送を読むまで、終わった局と見分けられないので数えない。
+		if !obs.ObservedAt.After(c.terrestrialChangedAt(obs.NetworkID, known)) {
+			removed = []uint16{}
+		}
 		if len(added) == 0 && len(removed) == 0 {
 			delete(c.terrestrial, obs.NetworkID)
 
@@ -205,6 +219,22 @@ func (c *Checker) checkTerrestrial(ctx context.Context, q *sqlc.Queries, service
 	}
 
 	return nil
+}
+
+// terrestrialChangedAt は、チューナーサーバーの、ネットワーク networkID のテレビのサービスが known に変わったのに気づいた時刻を返す。
+// 初めて比較するか、前から変わっていなければ、零値か、前に変わった時刻を返す。
+func (c *Checker) terrestrialChangedAt(networkID uint16, known map[uint16]bool) time.Time {
+	previous, ok := c.terrestrialKnown[networkID]
+	if ok && maps.Equal(previous.services, known) {
+		return previous.changedAt
+	}
+	changedAt := time.Time{}
+	if ok {
+		changedAt = c.clock.Now()
+	}
+	c.terrestrialKnown[networkID] = terrestrialKnown{services: known, changedAt: changedAt}
+
+	return changedAt
 }
 
 // registeredTerrestrial は、チューナーサーバーの地上波のサービスを、ネットワークごとのテレビのサービスの集合と、
