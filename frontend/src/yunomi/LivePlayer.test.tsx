@@ -32,28 +32,33 @@ vi.mock('./capabilities', () => ({
 }));
 
 // 映像のプレイヤーは、読んでいるかどうかだけを示し、押すと接続が切れたことを、続けて 2 回押すと鳴らせない音声だったことを通知する
-// ものに替える。読む URL は data-url に出す。
+// ものに替える。読む URL は data-url に出し、操作バーはそのまま描く。
 vi.mock('./TsPlayer', () => ({
   TsPlayer: ({
     url,
     keepPaused = false,
     onError,
     onUnsupportedAudio,
+    controls,
   }: {
     url: string | null;
     keepPaused?: boolean;
     onError: () => void;
     onUnsupportedAudio?: () => void;
+    controls: ReactNode;
   }) => (
-    <button
-      type="button"
-      data-url={url ?? ''}
-      data-keep-paused={keepPaused}
-      onClick={onError}
-      onDoubleClick={onUnsupportedAudio}
-    >
-      {url === null ? '読んでいない' : '読んでいる'}
-    </button>
+    <>
+      <button
+        type="button"
+        data-url={url ?? ''}
+        data-keep-paused={keepPaused}
+        onClick={onError}
+        onDoubleClick={onUnsupportedAudio}
+      >
+        {url === null ? '読んでいない' : '読んでいる'}
+      </button>
+      {controls}
+    </>
   ),
 }));
 // この端末でデコードするプレイヤーは、映像に重ねるものも描く。映像として、device.paused のとおりに止まっているか再生している video を渡す。
@@ -520,5 +525,55 @@ describe('LivePlayer を別のウィンドウに出しているとき', () => {
 
     expect(loadedBuffer()?.loads).toBe(1);
     expect(screen.queryByText('番組の情報を重ねている')).toBeNull();
+  });
+});
+
+describe('スリープタイマーの「この番組が終わったら止める」', () => {
+  test.each([
+    {
+      name: '同じ番組の番組名だけが変わったら、止めない',
+      next: { name: 'プロ野球中継 延長戦' },
+      pathname: '/play/live/Service:1024',
+    },
+    {
+      name: '次の番組に変わったら、止める',
+      next: { id: 'Program:next', name: 'こたつのニュース' },
+      pathname: '/live',
+    },
+  ])('$name', async ({ next, pathname }) => {
+    // 開いたときに決める読み直しの時刻も早送りできるよう、開く前から時計を差し替える。
+    vi.useFakeTimers({ now: openedAt, shouldAdvanceTime: true });
+    // onAir は、放送中の番組。終了時刻が未定の番組は、1 分ごとに読み直す。
+    let onAir: Record<string, unknown> = {
+      id: 'Program:onAir',
+      name: 'プロ野球中継',
+      startAt: new Date(openedAt - 60 * 60_000).toISOString(),
+      endAt: new Date(openedAt + 60 * 60_000).toISOString(),
+      endUndecided: true,
+    };
+    const environment = createDemoEnvironment((root: DemoRoot) => ({
+      guide: (args: { services?: string[] | null }) => {
+        const rows = (root['guide'] as (args: object) => { programs: object[] }[])(args);
+
+        return args.services?.[0] === 'Service:1024'
+          ? rows.map((row) => ({ ...row, programs: [{ ...row.programs[0], ...onAir }] }))
+          : rows;
+      },
+    }));
+    const { router } = await renderRoute(
+      Route,
+      '/play/live/$serviceId',
+      '/play/live/Service:1024',
+      environment,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '設定' }));
+    fireEvent.click(await screen.findByRole('combobox', { name: 'スリープタイマー' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'この番組が終わったら止める' }));
+
+    onAir = { ...onAir, ...next };
+    await advance(70_000);
+
+    expect(screen.queryByText(/プロ野球中継$/)).toBeNull();
+    expect(router.state.location.pathname).toBe(pathname);
   });
 });
