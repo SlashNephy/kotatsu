@@ -104,8 +104,10 @@ type Server struct {
 	requests []string
 	ranges   []string
 	refreshN int
-	revoked  []string
-	now      func() time.Time
+	// owners は、発行したトークンごとの、許可したアカウント。
+	owners  map[string]string
+	revoked []string
+	now     func() time.Time
 }
 
 type grant struct {
@@ -128,7 +130,7 @@ func New(clientID, clientSecret string) *Server {
 			},
 		},
 		drives: []*Drive{}, faults: []Fault{}, requests: []string{}, ranges: []string{},
-		refreshN: 0, revoked: []string{}, now: new(clock.Real).Now,
+		refreshN: 0, owners: map[string]string{}, revoked: []string{}, now: new(clock.Real).Now,
 	}
 }
 
@@ -295,7 +297,7 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		body := map[string]any{"access_token": s.issueAccess(), "expires_in": int(s.AccessTokenTTL.Seconds()), "token_type": "Bearer", "scope": g.scope}
 		if !s.OmitRefreshToken {
 			refresh := random()
-			s.refresh[refresh] = true
+			s.refresh[refresh], s.owners[refresh] = true, s.Account
 			body["refresh_token"] = refresh
 		}
 		writeJSON(w, body)
@@ -315,7 +317,7 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 // issueAccess は、アクセストークンを発行する。s.mu を持って呼ぶ。
 func (s *Server) issueAccess() string {
 	token := random()
-	s.access[token] = s.now().Add(s.AccessTokenTTL)
+	s.access[token], s.owners[token] = s.now().Add(s.AccessTokenTTL), s.Account
 
 	return token
 }
@@ -329,8 +331,17 @@ func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
 	token := r.PostForm.Get("token")
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.refresh, token)
-	delete(s.access, token)
+	// 本物は、トークンを 1 つ取り消すと、アカウントがプロジェクトに与えた許可をすべて外し、発行したトークンをすべて使えなくする
+	// (https://developers.google.com/identity/protocols/oauth2/web-server の「Revoking a token」)。
+	if account, ok := s.owners[token]; ok {
+		for issued, owner := range s.owners {
+			if owner == account {
+				delete(s.refresh, issued)
+				delete(s.access, issued)
+				delete(s.owners, issued)
+			}
+		}
+	}
 	s.revoked = append(s.revoked, token)
 	w.WriteHeader(http.StatusOK)
 }
