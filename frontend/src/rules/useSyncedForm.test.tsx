@@ -84,4 +84,21 @@ describe('useSyncedForm', () => {
 
     expect(result.current.dirty).toBe(false);
   });
+
+  test('送った値が届いたら、待つ間に続けた入力を残し、サーバーの値が変わったとはみなさない', () => {
+    const { result, rerender } = setup({ name: 'ルール', minutes: '' });
+    act(() => result.current.set({ name: '送った名前' }));
+    act(() => result.current.markSent());
+    act(() => result.current.set({ name: '続けた名前' }));
+
+    rerender({ initial: { name: '送った名前', minutes: '' } });
+
+    expect(result.current.form).toEqual({ name: '続けた名前', minutes: '' });
+    expect(result.current.outdated).toBe(false);
+    expect(result.current.dirty).toBe(true);
+
+    // その後に、送っていない値が届いたら伝える。
+    rerender({ initial: { name: 'ほかの人が付けた名前', minutes: '' } });
+    expect(result.current.outdated).toBe(true);
+  });
 });

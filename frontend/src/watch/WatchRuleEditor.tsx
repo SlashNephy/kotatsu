@@ -117,7 +117,14 @@ function sameWatchRule(a: WatchRuleForm, b: WatchRuleForm) {
 export function WatchRuleEditor({ watchRuleId, initial, channelTypes, services }: Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { form, outdated, set: setFields, reload } = useSyncedForm(initial, sameWatchRule);
+  const {
+    form,
+    outdated,
+    dirty,
+    set: setFields,
+    markSent,
+    reload,
+  } = useSyncedForm(initial, sameWatchRule);
   const [result, setResult] = useState<'saved' | 'error' | 'limit' | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [create, creating] = useMutation<WatchRuleEditorCreateMutation>(graphql`
@@ -174,6 +181,7 @@ export function WatchRuleEditor({ watchRuleId, initial, channelTypes, services }
         onError,
       });
     } else {
+      markSent();
       update({
         variables: { id: watchRuleId, input },
         onCompleted: (_response, errors) => setResult(failed(errors) ? 'error' : 'saved'),
@@ -233,7 +241,8 @@ export function WatchRuleEditor({ watchRuleId, initial, channelTypes, services }
                 </Group>
               </Alert>
             )}
-            {result === 'saved' && (
+            {/* 応答を待つ間に入力を続けたら、続きは保存していないので、保存したとは伝えない。 */}
+            {result === 'saved' && !dirty && (
               <Alert color="teal" role="status">
                 {t('watchRules.saved')}
               </Alert>
