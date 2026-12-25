@@ -2036,7 +2036,7 @@ func (r *Recorder) saveLogos(ctx context.Context, q *sqlc.Queries, _ uuid.UUID) 
 }
 
 // closeSegmentFile は、セグメント seg の大きさと、表す時間の終わり now を記録する書き込みを返す。
-// 音声の構成と PID ごとの内訳は、見るためだけなので、書けなくても録画の失敗にしない。
+// 音声の構成は、見るためだけなので、書けなくても録画の失敗にしない。
 func (r *Recorder) closeSegmentFile(logger *slog.Logger, recording *sqlc.Recording, seg *segment, stats *ts.Stats, now time.Time) pendingWrite {
 	// ストリームの構成は、DB に届くのを待つ間に変わらないよう、閉じた時点で作っておく。
 	structure := encodeStreamStructure(logger, seg, stats)
@@ -2052,12 +2052,6 @@ func (r *Recorder) closeSegmentFile(logger *slog.Logger, recording *sqlc.Recordi
 			if err := q.SetRecordingAudiosIfUnknown(ctx, sqlc.SetRecordingAudiosIfUnknownParams{Audios: audios, Now: now, ID: recordingID}); err != nil {
 				logger.WarnContext(ctx, "failed to save the audio components", slog.Any("error", err))
 			}
-		}
-		// PID ごとの内訳は、どの PID のドロップかを見るためだけなので、書けなくても録画の失敗にしない (#473)。
-		if pidStats, err := json.Marshal(ts.PIDQualities(stats, stats.PIDs)); err != nil {
-			logger.WarnContext(ctx, "failed to encode the PID stats", slog.Any("error", err))
-		} else if err := q.SetRecordingFilePIDStats(ctx, sqlc.SetRecordingFilePIDStatsParams{PIDStats: pidStats, ID: seg.fileID}); err != nil {
-			logger.WarnContext(ctx, "failed to save the PID stats", slog.Any("error", err))
 		}
 		// 映像の形式は、EPG の解像度より確かなので、録画の解像度にも使う (#1310)。書けなくても録画の失敗にしない。
 		if err := videoformat.Save(ctx, q, recordingID, seg.fileID, seg.startedAt, stats.Video); err != nil {
@@ -2098,7 +2092,7 @@ func encodeStreamStructure(logger *slog.Logger, seg *segment, stats *ts.Stats) [
 // saveSegmentStats は、セグメント seg のドロップ、エラー、スクランブルの数を、録画に足す書き込みを返す。
 func (r *Recorder) saveSegmentStats(seg *segment, stats *ts.Stats, now time.Time) pendingWrite {
 	return func(ctx context.Context, q *sqlc.Queries, recordingID uuid.UUID) error {
-		if err := addSegmentStats(ctx, q, recordingID, seg, stats, now); err != nil {
+		if err := addSegmentStats(ctx, q, seg, stats, now); err != nil {
 			return err
 		}
 		// 閉じたセグメントの数は、録画に足したので、書いているセグメントの様子を 0 に戻す (#829)。見るためだけなので、書けなくても止めない。
@@ -2108,8 +2102,13 @@ func (r *Recorder) saveSegmentStats(seg *segment, stats *ts.Stats, now time.Time
 	}
 }
 
-// addSegmentStats は、セグメント seg のドロップ、エラー、スクランブルの数を、録画 recordingID に足す。
-func addSegmentStats(ctx context.Context, q *sqlc.Queries, recordingID uuid.UUID, seg *segment, stats *ts.Stats, now time.Time) error {
+// addSegmentStats は、セグメント seg のドロップ、エラー、スクランブルの数を録画に足し、PID ごとの内訳 (#473) を記録する。
+// 同じセグメントで 2 回呼んでも、録画に足すのは 1 回だけである。
+func addSegmentStats(ctx context.Context, q *sqlc.Queries, seg *segment, stats *ts.Stats, now time.Time) error {
+	pidStats, err := json.Marshal(ts.PIDQualities(stats, stats.PIDs))
+	if err != nil {
+		return fmt.Errorf("failed to encode the PID stats: %w", err)
+	}
 	var errorsCount, scrambled int64
 	for _, pid := range stats.PIDs {
 		errorsCount += pid.Errors
@@ -2119,8 +2118,9 @@ func addSegmentStats(ctx context.Context, q *sqlc.Queries, recordingID uuid.UUID
 	counted := qualityCounts{
 		Drops: drops(stats), JudgedDrops: ts.JudgedDrops(stats, stats.PIDs), Errors: errorsCount, Scrambled: scrambled,
 	}.minus(seg.excluded)
-	err := q.AddRecordingStats(ctx, sqlc.AddRecordingStatsParams{
-		Drops: max(counted.Drops, 0), JudgedDrops: max(counted.JudgedDrops, 0), Errors: max(counted.Errors, 0), Scrambled: max(counted.Scrambled, 0), Now: now, ID: recordingID,
+	err = q.AddRecordingStats(ctx, sqlc.AddRecordingStatsParams{
+		Drops: max(counted.Drops, 0), JudgedDrops: max(counted.JudgedDrops, 0), Errors: max(counted.Errors, 0), Scrambled: max(counted.Scrambled, 0), Now: now,
+		PIDStats: pidStats, FileID: seg.fileID,
 	})
 	if err != nil {
 		return fmt.Errorf("failed to save the recording stats: %w", err)

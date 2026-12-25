@@ -440,7 +440,7 @@ func (r *Recorder) savePromotedSegments(
 		if err := r.closeSegmentFile(logger, recording, w.segment, w.stats, w.endedAt)(ctx, q, recording.ID); err != nil {
 			return time.Time{}, err
 		}
-		if err := addSegmentStats(ctx, q, recording.ID, w.segment, w.stats, w.endedAt); err != nil {
+		if err := addSegmentStats(ctx, q, w.segment, w.stats, w.endedAt); err != nil {
 			return time.Time{}, err
 		}
 		recordedUntil = maxTime(recordedUntil, w.endedAt)
