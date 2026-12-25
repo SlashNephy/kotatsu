@@ -13,11 +13,8 @@ import (
 // TestResolveWithoutAllPairs は、候補を作品名などで分けてから比較するまとめ方を確認する (#2397)。
 // 候補が多くても、候補の数の 2 乗の大きさのものを作らないこと、すべての組を比較するまとめ方 (#2397 の前の実装) と同じ結果を返すことを見る。
 func TestResolveWithoutAllPairs(t *testing.T) {
-	t.Parallel()
-
 	// 2 乗の大きさのものを作ると、全局に当たるルールで neko がメモリ不足で落ちる。1 万本で、2 乗の行列 (1 億バイト) より十分に小さく収まることを見る。
-	// 計測はプロセス全体の確保の量を読むので、メモリを多く確保する下の比較 (サブテスト) を始める前に済ませる。
-	// ほかの小さなテストとは並べて走るので、上限には余裕を持たせる。
+	// 計測はプロセス全体の確保の量を読むので、t.Parallel を呼ぶ前に済ませる。呼ぶまでは、ほかのテストは並べて走らない。
 	const n = 10000
 	broadcasts := manyBroadcasts(n)
 	var before, after runtime.MemStats
@@ -26,6 +23,8 @@ func TestResolveWithoutAllPairs(t *testing.T) {
 	runtime.ReadMemStats(&after)
 	assert.Len(t, decisions, n)
 	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(32<<20))
+
+	t.Parallel()
 
 	tests := []struct {
 		name  string
