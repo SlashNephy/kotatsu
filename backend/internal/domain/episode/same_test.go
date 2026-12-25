@@ -93,6 +93,34 @@ func TestSame(t *testing.T) {
 			want: false,
 		},
 		{
+			// 帯ドラマの回数は話数として読まないので、週のサブタイトルが同じ別の日の回は、シリーズ名の中の回数で見分ける。
+			name: "daily episodes sharing the subtitle of the week",
+			a:    &episode.Source{Name: serial51}, b: &episode.Source{Name: serial52},
+			want: false,
+		},
+		{
+			name: "parts sharing a subtitle",
+			a:    &episode.Source{Name: "ドキュメント" + work + "（１）「霧笛」"}, b: &episode.Source{Name: "ドキュメント" + work + "（２）「霧笛」"},
+			want: false,
+		},
+		{
+			name: "the same daily episode with another frame name",
+			a:    &episode.Source{Name: serial51}, b: &episode.Source{Name: "＜帯ドラマ＞灯台の地図物語（５１）第１１週「冬の灯」"},
+			want: true,
+		},
+		{
+			// 期の数字が同じなら、局ごとの飾りが違っても、サブタイトルの一致で同じエピソードとする。
+			name: "the core is in the other series of the same season",
+			a:    &episode.Source{Name: work + " 第2期 #3「霧笛」"}, b: &episode.Source{Name: "夜の" + work + "劇場 第二期 #3「霧笛」"},
+			want: true,
+		},
+		{
+			// 期を書かない番組名は 1 期のエピソードかもしれないので、サブタイトルが一致しても、1 本多く録るほうを選ぶ。
+			name: "one station writes the season and both write the subtitle",
+			a:    &episode.Source{Name: work + " 第2期 #1「始まりの朝」"}, b: &episode.Source{Name: work + " #1「始まりの朝」"},
+			want: false,
+		},
+		{
 			name: "anime episodes decide first",
 			a:    &episode.Source{Name: ep3, Anime: &episode.Anime{TID: 100, Count: 3}},
 			b:    &episode.Source{Name: work, Anime: &episode.Anime{TID: 100, Count: 3}},

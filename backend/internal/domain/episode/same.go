@@ -80,8 +80,9 @@ func Same(a, b *Episode) bool {
 		return true
 	}
 
-	// サブタイトルが一致してシリーズ名が違うときは、片方の芯がもう片方のシリーズ名に含まれれば同じエピソードとする。
-	return coreContained(a, b) || coreContained(b, a)
+	// サブタイトルが一致してシリーズ名が違うときは、片方の芯がもう片方のシリーズ名に含まれ、シリーズ名の中の数字の並びが同じなら、
+	// 同じエピソードとする。数字が違えば、週のサブタイトルが同じ帯ドラマの別の回 (「作品(51)第11週」と「作品(52)第11週」) かもしれない。
+	return (coreContained(a, b) || coreContained(b, a)) && digitSequence(a.Series) == digitSequence(b.Series)
 }
 
 func coreContained(a, b *Episode) bool {

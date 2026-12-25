@@ -92,6 +92,25 @@ func TestResolve(t *testing.T) {
 			want:     []outcome{{recorded: true, instead: -1}, {recorded: true, instead: -1}, keep},
 		},
 		{
+			// 週のサブタイトルが同じ帯ドラマの、別の日の回はまとめない。同じ回の再放送はまとめる。
+			name: "daily episodes sharing the subtitle of the week",
+			broadcasts: []broadcast{
+				{name: serial51, serviceID: 1, startHour: 0},
+				{name: serial51, serviceID: 1, startHour: 5},
+				{name: serial52, serviceID: 1, startHour: 24},
+			},
+			want: []outcome{keep, {instead: 0}, keep},
+		},
+		{
+			name: "only the recorded one of the daily episodes",
+			broadcasts: []broadcast{
+				{name: serial51, serviceID: 1, startHour: 0},
+				{name: serial52, serviceID: 1, startHour: 24},
+			},
+			recorded: []string{serial51},
+			want:     []outcome{{recorded: true, instead: -1}, keep},
+		},
+		{
 			// 話数を載せない局の同時放送は、作品名が一致するエピソードの束に入れる。
 			name: "a simulcast without an episode joins the bundle",
 			broadcasts: []broadcast{
