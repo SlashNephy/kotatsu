@@ -464,11 +464,14 @@ func (s *Store) Exists(poolID, rel string) (bool, error) {
 type Checker struct {
 	store *Store
 	roots map[string]*os.Root
+	// directories と pools は、FileSet.Contains が確認したディレクトリと、プールの中を確認できない理由 (確認できれば nil)。
+	directories map[Location]directory
+	pools       map[string]error
 }
 
 // NewChecker は Checker を返す。
 func (s *Store) NewChecker() *Checker {
-	return &Checker{store: s, roots: map[string]*os.Root{}}
+	return &Checker{store: s, roots: map[string]*os.Root{}, directories: map[Location]directory{}, pools: map[string]error{}}
 }
 
 // Exists は、Store.Exists と同じく、プールにファイル rel があるかを返す。
@@ -517,6 +520,8 @@ func (c *Checker) Close() {
 		_ = root.Close()
 	}
 	c.roots = map[string]*os.Root{}
+	c.directories = map[Location]directory{}
+	c.pools = map[string]error{}
 }
 
 // root は、プール poolID を開いて返す。開いたプールは、Close まで使い回す。rel がプールの外を指すときは ErrInvalidPath を返す。

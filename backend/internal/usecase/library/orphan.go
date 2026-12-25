@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/netip"
 	"slices"
 	"strings"
@@ -13,7 +14,6 @@ import (
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
-	"golang.org/x/text/unicode/norm"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
@@ -41,7 +41,7 @@ type OrphanFile struct {
 }
 
 // FindOrphans は、このインスタンスにマウントしたプールと、データディレクトリを走査し、DB にないファイルを、プールとパスの順に返す。
-// 録画中のファイル、つないでいる途中のファイルとつなぐ元のファイル、書いたばかりのファイルは返さない。
+// 録画中のファイル、つないでいる途中のファイルとつなぐ元のファイル、書いたばかりのファイルと、DB にあるかを確認できないファイルは返さない。
 func (l *Library) FindOrphans(ctx context.Context, db sqlc.DBTX) ([]*OrphanFile, error) {
 	used, err := l.usedFiles(ctx, db)
 	if err != nil {
@@ -51,16 +51,26 @@ func (l *Library) FindOrphans(ctx context.Context, db sqlc.DBTX) ([]*OrphanFile,
 	defer checker.Close()
 	now := l.clock.Now()
 	result := []*OrphanFile{}
+	unknown := 0
+	var unknownErr error
 	for _, poolID := range l.store.ScanPoolIDs() {
-		entries, err := l.store.Scan(poolID)
+		entries, err := l.store.ScanOwn(poolID)
 		if err != nil {
 			return nil, err
 		}
 		for _, entry := range entries {
-			if used.orphan(checker, poolID, entry, now) {
+			orphan, err := used.orphan(checker, poolID, entry, now)
+			if err != nil {
+				unknown++
+				unknownErr = err
+			}
+			if orphan {
 				result = append(result, &OrphanFile{PoolID: poolID, Entry: entry})
 			}
 		}
+	}
+	if unknown > 0 {
+		l.logger.WarnContext(ctx, "left out files that cannot be compared with the recorded files", slog.Int("files", unknown), slog.Any("error", unknownErr))
 	}
 
 	return result, nil
@@ -120,7 +130,19 @@ func (l *Library) deleteOrphan(ctx context.Context, db Database, actor *audit.Ac
 	case err != nil:
 		return err
 	}
-	if !used.orphan(checker, target.PoolID, entry, l.clock.Now()) {
+	// ほかのプールかデータディレクトリの中のファイルは、そのプールかデータディレクトリとして確認していないので、消さない。
+	owns, err := l.store.Owns(target.PoolID, entry.Path)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrNotOrphan, err)
+	}
+	if !owns {
+		return fmt.Errorf("%w: it belongs to another pool", ErrNotOrphan)
+	}
+	orphan, err := used.orphan(checker, target.PoolID, entry, l.clock.Now())
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrNotOrphan, err)
+	}
+	if !orphan {
 		return ErrNotOrphan
 	}
 
@@ -146,48 +168,23 @@ func (l *Library) deleteOrphan(ctx context.Context, db Database, actor *audit.Ac
 	})
 }
 
-// usedFiles は、DB にある録画ファイルと、つなぐ処理が使っているファイルのパスと ID。
+// usedFiles は、DB にある録画ファイルと、つなぐ処理が使っているファイルの場所と ID。
 // ID は、生成ファイルのディレクトリの持ち主を確認するのに使う。
 type usedFiles struct {
-	locations map[kago.Location]struct{}
-	// folded は、パスを foldPath で揃えた場所から、DB の場所を検索する。走査した名前が DB と一致しないときに、同じファイルの候補を探すのに使う。
-	folded map[kago.Location][]kago.Location
-	ids    map[uuid.UUID]struct{}
+	files *kago.FileSet
+	ids   map[uuid.UUID]struct{}
+	// dataDirMounted は、データディレクトリがこのインスタンスにマウントされているかどうか。
+	dataDirMounted bool
 }
 
 func (u *usedFiles) add(id uuid.UUID, poolID, path string) {
 	// つないでいる途中のファイルは、つないだ後のファイル (最初のセグメント) の隣に置く。
 	for _, used := range []string{path, segjoin.JoiningPath(path)} {
-		location := kago.Location{PoolID: poolID, Path: used}
-		u.locations[location] = struct{}{}
-		key := kago.Location{PoolID: poolID, Path: foldPath(used)}
-		u.folded[key] = append(u.folded[key], location)
+		u.files.Add(kago.Location{PoolID: poolID, Path: used})
 	}
 	if id != uuid.Nil() {
 		u.ids[id] = struct{}{}
 	}
-}
-
-// foldPath は、大文字と小文字と Unicode の正規化を揃えたパスを返す。同じファイルの候補を探すためのもので、同じファイルかは確認しない。
-func foldPath(path string) string {
-	return strings.ToLower(norm.NFC.String(path))
-}
-
-// uses は、location を使っているかを返す。DB のパスと名前が一致しなくても、大文字と小文字や正規化だけが違い、
-// ファイルシステムが同じファイルとみなすなら、使っているとする (#1095)。区別しないファイルシステムや HFS+ では、
-// 走査で見つかる名前が DB と違うことがある。確認できなければ、消さないよう、使っているとみなす。
-func (u *usedFiles) uses(checker *kago.Checker, location kago.Location) bool {
-	if _, ok := u.locations[location]; ok {
-		return true
-	}
-	for _, recorded := range u.folded[kago.Location{PoolID: location.PoolID, Path: foldPath(location.Path)}] {
-		same, err := checker.SameFile(location.PoolID, location.Path, recorded.Path)
-		if err != nil || same {
-			return true
-		}
-	}
-
-	return false
 }
 
 // usedFiles は、DB にある録画ファイル (録画中のものも含む) と、終わっていないつなぐ処理が置き換えるファイルと消すファイル、
@@ -197,7 +194,7 @@ func (l *Library) usedFiles(ctx context.Context, db sqlc.DBTX) (*usedFiles, erro
 	if err != nil {
 		return nil, fmt.Errorf("failed to list the recording files: %w", err)
 	}
-	used := &usedFiles{locations: map[kago.Location]struct{}{}, folded: map[kago.Location][]kago.Location{}, ids: map[uuid.UUID]struct{}{}}
+	used := &usedFiles{files: kago.NewFileSet(), ids: map[uuid.UUID]struct{}{}, dataDirMounted: false}
 	for _, row := range rows {
 		used.add(row.ID, row.PoolID, row.Path)
 	}
@@ -208,7 +205,7 @@ func (l *Library) usedFiles(ctx context.Context, db sqlc.DBTX) (*usedFiles, erro
 		return nil, fmt.Errorf("failed to list the timeshift chunks: %w", err)
 	}
 	for _, chunk := range chunks {
-		used.add(chunk.ID, "", "")
+		used.ids[chunk.ID] = struct{}{}
 	}
 	// キャプチャの画像は、データディレクトリの「captures/ユーザーの ID/キャプチャの ID.png」に置く (設計書 7.5)。行があるうちは使っているとみなす。
 	// 行のない画像 (記録する前に止まったものや、行を消した後に消せなかったもの) は、DB にないファイルとして出す。
@@ -227,6 +224,7 @@ func (l *Library) usedFiles(ctx context.Context, db sqlc.DBTX) (*usedFiles, erro
 	if err != nil && !errors.Is(err, kago.ErrPoolNotMounted) {
 		return nil, err
 	}
+	used.dataDirMounted = err == nil
 	for _, path := range autocaption.DataFiles(l.captions, dataDir) {
 		used.add(uuid.Nil(), kago.DataPoolID, path)
 	}
@@ -263,24 +261,47 @@ func (l *Library) usedFiles(ctx context.Context, db sqlc.DBTX) (*usedFiles, erro
 
 // orphan は、プール poolID の entry が、DB にも、つなぐ処理にもなく、書くか名前を変えてから orphanGrace が過ぎたかを返す。
 // 録画ファイルの名前を付け直すときは、ファイルを移してから記録を書き換えるので、移したばかりのファイルは DB にないことがある。
-func (u *usedFiles) orphan(checker *kago.Checker, poolID string, entry *kago.Entry, now time.Time) bool {
+// DB にあるかを確認できなければ、消さないよう、false とエラーを返す。
+func (u *usedFiles) orphan(checker *kago.Checker, poolID string, entry *kago.Entry, now time.Time) (bool, error) {
 	if now.Sub(entry.ChangedAt) < orphanGrace {
-		return false
+		return false, nil
 	}
 	// ライブラリのファイルのインデックス (#1734) は、DB に行がないので、使っているとみなす。ファイルを書き換えたら、同じ場所に作り直す。
 	if poolID == kago.DataPoolID && strings.HasPrefix(entry.Path, kago.LibraryIndexDir+"/") {
-		return false
+		return false, nil
 	}
 	if entry.SegmentDir {
 		owner, err := kago.SegmentDirOwner(poolID, entry.Path)
 		if err != nil {
 			// 持ち主の分からないディレクトリは、消さないよう、使っているとみなす。
-			return false
+			return false, err
 		}
 		_, ok := u.ids[owner]
 
-		return !ok
+		return !ok, nil
+	}
+	if !u.dataDirMounted && u.generated(entry.Path) {
+		return false, fmt.Errorf("%w: %s may be in the data directory", kago.ErrPoolNotMounted, entry.Path)
+	}
+	used, err := u.files.Contains(checker, kago.Location{PoolID: poolID, Path: entry.Path})
+
+	return !used && err == nil, err
+}
+
+// generated は、プールの中のパス rel が、データディレクトリに置く生成ファイル (DB にある ID のディレクトリの中のファイルと、ライブラリのファイルのインデックス) の
+// 形をしているかを返す。データディレクトリがマウントされていないと、プールの中にあっても、その場所を確認できないので、パスで見分ける。
+func (u *usedFiles) generated(rel string) bool {
+	parts := strings.Split(rel, "/")
+	for _, part := range parts[:len(parts)-1] {
+		if part == kago.LibraryIndexDir {
+			return true
+		}
+		if owner, err := uuid.Parse(part); err == nil {
+			if _, ok := u.ids[owner]; ok {
+				return true
+			}
+		}
 	}
 
-	return !u.uses(checker, kago.Location{PoolID: poolID, Path: entry.Path})
+	return false
 }

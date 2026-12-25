@@ -272,7 +272,7 @@ func NewHandlers(opts *Options) *Handlers {
 		jobAdmin:         o.JobAdmin,
 		totalSpace:       o.TotalSpace,
 		store:            kago.New(o.Pools, o.FreeSpace).WithDataDir(o.DataDir).WithTimeshiftDir(o.TimeshiftDir),
-		library:          library.New(o.Clock, o.Recorder, kago.New(o.Pools, o.FreeSpace).WithDataDir(o.DataDir), o.Logger).WithCaptions(o.Captions),
+		library:          library.New(o.Clock, o.Recorder, kago.New(o.Pools, o.FreeSpace).WithDataDir(o.DataDir).WithTimeshiftDir(o.TimeshiftDir), o.Logger).WithCaptions(o.Captions),
 		captures:         capture.New(kago.New(o.Pools, o.FreeSpace).WithDataDir(o.DataDir), o.Clock, o.Logger, 0),
 		updates:          o.Updates,
 		drain:            o.Drain,
