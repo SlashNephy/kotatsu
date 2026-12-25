@@ -42,8 +42,8 @@ else
         [[ "$file" == *.py ]] && codeql_python=true
         continue
         ;;
-      # 決まりの検査は、いつも走る checks のジョブだけが使う。
-      scripts/check.py | scripts/test_check.py | scripts/checklib/* | scripts/checks/*)
+      # 決まりの検査は、いつも走る checks のジョブだけが使う。check_local.py は手元だけで使い、テストを checks のジョブで流す。
+      scripts/check.py | scripts/test_check.py | scripts/check_local.py | scripts/test_check_local.py | scripts/checklib/* | scripts/checks/*)
         [[ "$file" == *.py ]] && codeql_python=true
         continue
         ;;
