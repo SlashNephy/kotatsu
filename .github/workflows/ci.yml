@@ -84,6 +84,9 @@ jobs:
         image: ${{ matrix.postgres }}
         env:
           POSTGRES_PASSWORD: postgres
+          # DB を使うテストをすべて流すと、4 コアでも、同時に使う接続が既定の上限の 100 を超えることがある。
+          # services のコンテナには postgres の起動の引数を渡せないので、initdb で設定に書く。
+          POSTGRES_INITDB_ARGS: -c max_connections=300
         ports:
           - 5432:5432
         options: >-
