@@ -216,7 +216,9 @@ describe('作品に結びつかなかったドラマの番組の「作品を直�
     {
       name: 'アーカイブに移した番組である',
       options: {},
-      pick: programs.find((item) => item.genres[0]?.lv1 === 3 && item.end <= now)!,
+      pick: programs.find(
+        (item) => item.genres[0]?.lv1 === 3 && item.end <= now && longEnough(item),
+      )!,
     },
   ])('$nameときには出さない', async ({ options, pick }) => {
     await render(pick, options);
