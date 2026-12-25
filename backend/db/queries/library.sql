@@ -19,11 +19,19 @@ INSERT INTO recording_tags (recording_id, tag_id) VALUES (@recording_id, @tag_id
 
 -- name: ListRecordingTags :many
 -- 録画 recording_ids のタグを、録画ごとに名前の順で、タグが付いている録画の数と一緒に返す。
-SELECT rt.recording_id, t.id, t.name, (SELECT count(*) FROM recording_tags c WHERE c.tag_id = t.id)::bigint AS recordings
-FROM recording_tags rt
-JOIN tags t ON t.id = rt.tag_id
-WHERE rt.recording_id = ANY(@recording_ids::uuid[])
-ORDER BY rt.recording_id, t.name;
+-- 件数は、タグごとに 1 回だけ数える。MATERIALIZED を外すと、録画とタグの組ごとに数え直し、多くの録画に付いたタグで遅くなる。
+WITH target AS MATERIALIZED (
+  SELECT rt.recording_id, rt.tag_id FROM recording_tags rt WHERE rt.recording_id = ANY(@recording_ids::uuid[])
+), counts AS MATERIALIZED (
+  SELECT c.tag_id, count(*) AS recordings FROM recording_tags c
+  WHERE c.tag_id IN (SELECT tag_id FROM target)
+  GROUP BY c.tag_id
+)
+SELECT target.recording_id, t.id, t.name, counts.recordings::bigint AS recordings
+FROM target
+JOIN tags t ON t.id = target.tag_id
+JOIN counts ON counts.tag_id = t.id
+ORDER BY target.recording_id, t.name;
 
 -- name: ListTags :many
 -- タグを、付いている録画の数と一緒に、名前の順で返す。
