@@ -1,6 +1,8 @@
 package domain_test
 
 import (
+	"path"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -50,4 +52,29 @@ func TestMergeOverrides(t *testing.T) {
 			assert.JSONEq(t, tt.want, string(got))
 		})
 	}
+}
+
+// TestTranscodedPath は、変換した MP4 の名前を長さの上限 (255 バイト) に収め、切り詰めても、文字の途中で切らず、
+// ほかの録画の名前と重ならないことを確認する。
+func TestTranscodedPath(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "anime/foo.720p.mp4", domain.TranscodedPath("anime/foo.m2ts", "720p"))
+	// 240 バイトに .1080p-hevc.mp4 (15 バイト) を足して、ちょうど上限になる。上限を超えなければ切り詰めない。
+	fits := strings.Repeat("a", 240)
+	assert.Equal(t, fits+".1080p-hevc.mp4", domain.TranscodedPath(fits+".m2ts", "1080p-hevc"))
+
+	// 先頭の 1 バイトで、上限の位置を 3 バイトの文字の途中にずらす。
+	long := "anime/a" + strings.Repeat("あ", 80)
+	first, second := domain.TranscodedPath(long+" (2).m2ts", "1080p-hevc"), domain.TranscodedPath(long+" (3).m2ts", "1080p-hevc")
+	assert.NotEqual(t, first, second)
+	for _, p := range []string{first, second} {
+		dir, name := path.Split(p)
+		assert.Equal(t, "anime/", dir)
+		// 足す値と拡張子で 24 バイト使うので、残りは 231 バイト。先頭の 1 バイトと、3 バイトの文字 76 個 (229 バイト) まで残す。
+		assert.True(t, strings.HasPrefix(name, "a"+strings.Repeat("あ", 76)+"~"), name)
+		assert.Len(t, name, 253)
+		assert.True(t, strings.HasSuffix(name, ".1080p-hevc.mp4"), name)
+	}
+	assert.Equal(t, first, domain.TranscodedPath(long+" (2).m2ts", "1080p-hevc"))
 }

@@ -156,10 +156,13 @@ type usedFiles struct {
 }
 
 func (u *usedFiles) add(id uuid.UUID, poolID, path string) {
-	location := kago.Location{PoolID: poolID, Path: path}
-	u.locations[location] = struct{}{}
-	key := kago.Location{PoolID: poolID, Path: foldPath(path)}
-	u.folded[key] = append(u.folded[key], location)
+	// つないでいる途中のファイルは、つないだ後のファイル (最初のセグメント) の隣に置く。
+	for _, used := range []string{path, segjoin.JoiningPath(path)} {
+		location := kago.Location{PoolID: poolID, Path: used}
+		u.locations[location] = struct{}{}
+		key := kago.Location{PoolID: poolID, Path: foldPath(used)}
+		u.folded[key] = append(u.folded[key], location)
+	}
 	if id != uuid.Nil() {
 		u.ids[id] = struct{}{}
 	}
@@ -278,14 +281,6 @@ func (u *usedFiles) orphan(checker *kago.Checker, poolID string, entry *kago.Ent
 
 		return !ok
 	}
-	owner := &kago.Location{PoolID: poolID, Path: entry.Path}
-	candidates := []kago.Location{*owner}
-	// つないでいる途中のファイルは、つないだ後のファイル (最初のセグメント) の名前に接尾辞を付けたもの。
-	if trimmed, ok := strings.CutSuffix(owner.Path, joiningSuffix); ok {
-		candidates = append(candidates, kago.Location{PoolID: owner.PoolID, Path: trimmed})
-	}
 
-	return !slices.ContainsFunc(candidates, func(location kago.Location) bool {
-		return u.uses(checker, location)
-	})
+	return !u.uses(checker, kago.Location{PoolID: poolID, Path: entry.Path})
 }

@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { fetchQuery } from 'react-relay';
+import type { GraphQLResponse } from 'relay-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { createTestEnvironment, renderWithRouter } from '../test/route';
@@ -163,5 +164,50 @@ describe('通知のページの続き (#2544)', () => {
 
     await waitFor(() => expect(screen.queryAllByText('新着')).toHaveLength(0));
     expect(screen.queryByRole('button', { name: 'すべて既読にする' })).toBeNull();
+  });
+
+  test('続きを読み込む間にすべて既読にしたら、読み込んだ後も、新着のマークを出さない', async () => {
+    // 1 件ずつ返す。通知3 は既読、通知2 と通知1 は未読で、通知1 の応答は、すべて既読にした後に届く。
+    const unread = (n: number) => ({ node: { ...notification(n).node, readAt: null } });
+    let release: (response: GraphQLResponse) => void = () => undefined;
+    let marked = false;
+    const page = (edge: object, endCursor: string | null) =>
+      ({ edges: [edge], pageInfo: { hasNextPage: endCursor !== null, endCursor } }) as const;
+    const environment = createTestEnvironment((request, variables) => {
+      switch (request.name) {
+        case 'NotificationListQuery':
+          return {
+            data: {
+              unreadNotificationCount: marked ? 0 : 2,
+              notifications: page(notification(3), 'before:3'),
+            },
+          };
+        case 'NotificationListMoreQuery':
+          return variables.after === 'before:3'
+            ? { data: { notifications: page(unread(2), 'before:2') } }
+            : new Promise<GraphQLResponse>((resolve) => {
+                release = resolve;
+              });
+        case 'NotificationListMarkAllMutation':
+          marked = true;
+
+          return { data: { markAllNotificationsRead: true } };
+        default:
+          return undefined;
+      }
+    });
+    await renderWithRouter(<NotificationList first={1} pageable markRestAction />, environment);
+    fireEvent.click(await screen.findByRole('button', { name: 'さらに読み込む' }));
+    await screen.findByText('通知2');
+    expect(screen.getAllByText('新着')).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'さらに読み込む' }));
+    fireEvent.click(screen.getByRole('button', { name: 'すべて既読にする' }));
+    await waitFor(() => expect(screen.queryAllByText('新着')).toHaveLength(0));
+    await act(async () => release({ data: { notifications: page(unread(1), null) } }));
+
+    await screen.findByText('通知1');
+    expect(shown()).toEqual([3, 2, 1]);
+    expect(screen.queryAllByText('新着')).toHaveLength(0);
   });
 });

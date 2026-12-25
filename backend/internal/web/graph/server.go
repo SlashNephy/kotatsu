@@ -58,7 +58,8 @@ const (
 	DefaultMaxComplexity = 1000
 	// MaxQueryTokens は、クエリの字句 (名前や括弧など) の数の上限 (設計書 9.1)。画面が使うクエリは、最も大きいもので 300 ほど。
 	MaxQueryTokens = 2000
-	// DefaultHeartbeatInterval は、heartbeat の subscription で時刻を送る間隔。
+	// DefaultHeartbeatInterval は、送るものがない subscription (SSE) に、接続を保つためのコメントを送る間隔 (#3069)。
+	// 接続中のセッションも、この間隔で確認し直す。
 	// リバースプロキシの無通信のタイムアウト (60 秒が多い) より短くする。
 	DefaultHeartbeatInterval = 30 * time.Second
 	// maxBodyBytes は、リクエストの本文の大きさの上限。
@@ -229,7 +230,7 @@ func NewHandlers(opts *Options) *Handlers {
 	resolver := &Resolver{
 		searchSlots: newSearchSlots(), librarySearchSlots: newSearchSlots(), shareTunersByService: o.ShareTunersByService,
 		queries: query.New(o.DB),
-		db:      o.DB, clock: o.Clock, location: o.Location, heartbeatInterval: o.HeartbeatInterval,
+		db:      o.DB, clock: o.Clock, location: o.Location,
 		rules:            rule.NewRules(o.Clock, o.Recorder),
 		reservations:     reserve.NewReservations(o.Clock, o.Recorder),
 		factors:          o.SecondFactors,
@@ -303,7 +304,7 @@ func NewHandlers(opts *Options) *Handlers {
 	schema := generated.NewExecutableSchema(config)
 	server := handler.New(schema)
 	// SSE は Accept で POST と見分けるので、POST より先に置く。
-	server.AddTransport(transport.SSE{})
+	server.AddTransport(transport.SSE{KeepAlivePingInterval: o.HeartbeatInterval, MinEventInterval: 0})
 	server.AddTransport(transport.POST{})
 	server.Use(queryLimits{maxDepth: o.MaxDepth, maxComplexity: o.MaxComplexity})
 	server.Use(extension.FixedComplexityLimit(o.MaxComplexity))
@@ -313,7 +314,7 @@ func NewHandlers(opts *Options) *Handlers {
 	server.SetErrorPresenter(errorPresenter(o.Logger))
 	server.SetRecoverFunc(recoverFunc(o.Logger))
 
-	handler := withLoaders(o.DB, resolver.queries, resolver.clock, resolver.rules, resolver.recordingModels)(server)
+	handler := withLoaders(o.DB, resolver.queries, resolver.clock, resolver.rules, resolver.recordingModels)(dropLateWrites(server))
 	if o.Sessions != nil {
 		handler = revalidateSubscriptions(handler, o.Sessions, o.DB, o.HeartbeatInterval, o.Logger)
 	}

@@ -443,9 +443,9 @@ export function createScheduler(options: {
       throw new Error('the program is not found');
     }
     const existing = reservationOf(programId);
-    // ルール予約は、本物のサーバー (PromoteRuleReservation) と同じく、手動の番組予約に切り替え、
-    // 無効にしてあっても有効に戻す (#1432)。番組予約は、そのまま返す。
-    if (existing?.kind === 'RULE') {
+    // ルール予約と無効にした予約は、本物のサーバー (PromoteReservation) と同じく、有効な手動の番組予約にする (#1432)。
+    // 有効な番組予約は、そのまま返す。
+    if (existing !== undefined && (existing.kind === 'RULE' || !existing.enabled)) {
       existing.kind = 'PROGRAM';
       setEnabled(existing, true);
       existing.followEventRelay = followEventRelay;
@@ -529,7 +529,12 @@ export function createScheduler(options: {
   };
 
   // deleteOne は、予約を消す。ルール予約は、消すと次の照合でまた作られるので、消さずに無効にする。
+  // ルールにも一致する手動の番組予約は、同じ理由で、無効にしたルール予約に戻す。
   const deleteOne = (reservation: Reservation) => {
+    if (reservation.kind === 'PROGRAM' && matchingRules(reservation).length > 0) {
+      reservation.kind = 'RULE';
+      reservation.settings = {};
+    }
     if (reservation.kind === 'RULE') {
       reservation.enabled = false;
       reservation.updatedAt = now;

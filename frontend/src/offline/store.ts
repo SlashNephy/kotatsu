@@ -699,6 +699,7 @@ const flushBytes = 64 * 1024 * 1024;
 // writeDirect は、このタブで録画を受け取って書く。保存し終えるか、止めるか、失敗するまで待ち、結果を返す。
 // resume なら、前に書いたところから続きを読む (#2837)。続きは Range で読み、録画の長さが変わっていたら (録画ファイルを
 // つなぎ直したなど)、最初から読み直す。回線が切れて失敗したときは、書いた分と保存の途中の記録を残し、次に開いたときに続きから保存する。
+// サーバーの録画が消えていれば、続きは読めないので、残さずに消す。
 async function writeDirect(
   source: SaveSource,
   controller: AbortController,
@@ -720,6 +721,8 @@ async function writeDirect(
     let offset = previous === null ? 0 : (await video.getFile()).size;
     // 映像を書き終えてから (実況の過去ログやフォントを読む間に) 止まったものは、映像を読み直さない。
     const complete = previous !== null && previous.total !== null && offset === previous.total;
+    // written は、前に書いた映像の大きさ。
+    const written = offset;
     let received = offset;
     if (!complete) {
       // 録画を終えた録画は、引き継ぎで重なった区間を切り詰めた 1 本のファイルとして返る (設計書 7.6)。
@@ -734,14 +737,21 @@ async function writeDirect(
       let response = await request(offset);
       if (
         offset > 0 &&
-        (response.status !== 206 ||
-          previous?.total === null ||
-          contentRangeTotal(response.headers.get('Content-Range')) !== previous?.total)
+        (response.status === 200 ||
+          response.status === 416 ||
+          (response.status === 206 &&
+            (previous?.total === null ||
+              contentRangeTotal(response.headers.get('Content-Range')) !== previous?.total)))
       ) {
-        // 続きを読めないか、録画が変わったので、最初から読み直す。
+        // 続きを読めないか、録画が変わったので、最初から読み直す。ほかのエラー (サーバーの再起動など) では、書いた分を残し、
+        // 後で続きを読む。
         await response.body?.cancel();
         offset = 0;
         response = await request(0);
+      }
+      if (response.status === 404) {
+        // サーバーの録画を消したので、後で開いても続きは読めない。書いた分も消す。
+        keep = false;
       }
       if (!response.ok || response.body === null) {
         throw new Error(`unexpected status ${response.status}`);
@@ -754,11 +764,17 @@ async function writeDirect(
       const total = full ?? expectedSize(null, source.files);
       // 書き始める前に、端末の空きを確認し、ブラウザに消されないよう、保存の永続化を求める。
       // 永続化を拒否されても保存はできるので、拒否されたことは一覧に出すだけにする。
-      if (!hasRoom(await navigator.storage.estimate(), total - offset)) {
+      // 最初から読み直すときは、前に書いた映像を消すので、その分も空きに数える。
+      if (!hasRoom(await navigator.storage.estimate(), total - written)) {
         await response.body.cancel();
         throw new DOMException('not enough storage', 'QuotaExceededError');
       }
       requestPersistence();
+      if (offset === 0) {
+        // 前に書いた映像を消してから、途中の記録に新しい長さを書く。残したままタブを閉じると、次に開いたときに、
+        // 長さが合うので、前の映像の後に新しい録画の続きを足してしまう。
+        await (await video.createWritable()).close();
+      }
       await writeText(
         directory,
         pendingName,

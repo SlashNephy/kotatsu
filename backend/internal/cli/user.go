@@ -115,6 +115,36 @@ func newUserCommand(opts *Options, connect func(ctx context.Context) (*config.Co
 		},
 	})
 
+	userCmd.AddCommand(&cobra.Command{
+		Use:   "reset-totp <username>",
+		Short: "Delete the TOTP and the recovery codes of a local account",
+		Long: "Delete the TOTP and the recovery codes of a local account that cannot pass the second factor, " +
+			"for example after the device was lost or auth.secret_key was changed. " +
+			"The user sets up a new TOTP at the next login with the password, unless a passkey is registered.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, pool, err := connect(cmd.Context())
+			if err != nil {
+				return err
+			}
+			defer closePool(pool)
+			factors, err := auth.NewSecondFactors(opts.Clock, audit.NewRecorder(opts.Clock), cfg.Auth.SecretKey.Value())
+			if err != nil {
+				return err
+			}
+			userID, err := auth.UserIDByUsername(cmd.Context(), pool, args[0])
+			if err != nil {
+				return err
+			}
+			if err := factors.DeleteTOTP(cmd.Context(), pool, audit.System("cli"), userID); err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "deleted the TOTP and the recovery codes of %s\n", args[0])
+
+			return err
+		},
+	})
+
 	return userCmd
 }
 
@@ -178,6 +208,7 @@ func newAdminCommand(opts *Options, connect func(ctx context.Context) (*config.C
 	adminCmd.AddCommand(newExtractARIBCaptionsCommand(opts, connect))
 	adminCmd.AddCommand(newBackupCommand(opts, connect))
 	adminCmd.AddCommand(newRestoreCommand(opts, connect))
+	adminCmd.AddCommand(newResetWebPushCommand(opts, connect))
 
 	return adminCmd
 }

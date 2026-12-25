@@ -113,7 +113,11 @@ run = "pnpm exec vp build"
 depends = ["relay"]
 run = "pnpm exec vp build --mode demo --outDir dist/demo"
 
+# origin/main から変えたファイルに関わる、画面の検査をまとめて流す (#3104、docs/testing.md)。
 [tasks.check]
+run = "python3 ../scripts/check_local.py frontend"
+
+[tasks.lint]
 depends = ["relay"]
 run = "pnpm exec vp check"
 

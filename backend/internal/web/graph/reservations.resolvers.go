@@ -27,7 +27,7 @@ func (r *mutationResolver) CreateProgramReservation(ctx context.Context, input m
 		return nil, err
 	}
 	created, _, err := r.reservations.CreateProgram(ctx, r.db, actor, &reserve.ProgramInput{
-		ServiceID: serviceID, EventID: eventID, FollowEventRelay: input.FollowEventRelay, Overrides: toOverrides(input.Settings),
+		ServiceID: serviceID, EventID: eventID, FollowEventRelay: input.FollowEventRelay, Overrides: toOverrides(input.Settings), EnableExisting: true,
 	})
 	if err != nil {
 		return nil, err
