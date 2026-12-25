@@ -689,6 +689,15 @@ func (w *FinalizeWorker) Work(ctx context.Context, job *river.Job[FinalizeArgs])
 }
 
 func (w *FinalizeWorker) work(ctx context.Context, job *river.Job[FinalizeArgs]) error {
+	exists, err := w.recordingExists(ctx, job.Args.RecordingID)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		// つないだ後に録画が消された。録画の削除は、DB にある最初のセグメントしか消さないので、
+		// つないだファイルと元のセグメントを消す。置き換えると、消した録画のファイルを作り直してしまう (#514)。
+		return w.removeAll(ctx, &job.Args)
+	}
 	target, err := w.store.Path(job.Args.PoolID, job.Args.Path)
 	if errors.Is(err, kago.ErrPoolNotMounted) {
 		// DB はつないだ後の内容で確定しているので、取りやめずに、マウントされるのを待つ (#514)。
@@ -700,15 +709,6 @@ func (w *FinalizeWorker) work(ctx context.Context, job *river.Job[FinalizeArgs])
 	joining, err := w.store.Path(job.Args.PoolID, JoiningPath(job.Args.Path))
 	if err != nil {
 		return river.JobCancel(fmt.Errorf("failed to locate the file being joined: %w", err))
-	}
-	exists, err := w.recordingExists(ctx, job.Args.RecordingID)
-	if err != nil {
-		return err
-	}
-	if !exists {
-		// つないだ後に録画が消された。録画の削除は、DB にある最初のセグメントしか消さないので、
-		// つないだファイルと元のセグメントを消す。置き換えると、消した録画のファイルを作り直してしまう (#514)。
-		return w.removeAll(&job.Args, joining)
 	}
 	if err := w.awaitPools(ctx, &job.Args, joining); err != nil {
 		return err
@@ -861,13 +861,21 @@ func JoiningPath(rel string) string {
 }
 
 // removeAll は、消された録画の、つないだファイルと、つないだ元のセグメントを消す。
-func (w *FinalizeWorker) removeAll(args *FinalizeArgs, joining string) error {
-	if err := os.Remove(joining); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("failed to remove the joined file of a deleted recording: %w", err)
-	}
-	for _, file := range args.Removed {
-		if err := w.store.Remove(file.PoolID, file.Path, file.ID); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("failed to remove a segment of a deleted recording %s: %w", file.Path, err)
+// 録画がないので、プールが見えなくても待たず、消せるファイルだけを消して、残したファイルをログに残す。
+// 残したファイルは、プールが戻ると DB にないファイルとして見つかり、管理者が保存先の画面から消せる (設計書 5.6)。
+func (w *FinalizeWorker) removeAll(ctx context.Context, args *FinalizeArgs) error {
+	checker := w.store.NewChecker()
+	defer checker.Close()
+	joined := File{ID: uuid.Nil(), PoolID: args.PoolID, Path: JoiningPath(args.Path)}
+	for _, file := range append([]File{joined}, args.Removed...) {
+		// 消した後は、プールが空になって、外れているように見えることがあるので、先に確認する。
+		unavailable := checker.Available(file.PoolID)
+		if err := w.store.Remove(file.PoolID, file.Path, file.ID); err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, kago.ErrPoolNotMounted) {
+			return fmt.Errorf("failed to remove a file of a deleted recording %s: %w", file.Path, err)
+		}
+		if unavailable != nil {
+			w.logger.WarnContext(ctx, "left a file of a deleted recording; the storage pool may not be mounted",
+				slog.String("recording_id", args.RecordingID.String()), slog.String("pool_id", file.PoolID), slog.String("path", file.Path), slog.Any("error", unavailable))
 		}
 	}
 
