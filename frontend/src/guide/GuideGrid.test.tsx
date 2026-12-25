@@ -132,6 +132,55 @@ describe('GuideGrid のスクロールの位置', () => {
     expect(top).toBeCloseTo(line);
   });
 
+  test('スクロールのイベントが届く前に種別を変えたら、動かした先の時刻を保つ', async () => {
+    const { show } = await renderGrid({ columns: stretched, columnsKey: 'GR', scrollKey: 0 });
+    await scrollTo(hourTop('21'));
+    scroller().scrollTop = hourTop('22');
+
+    show({ columns: even, columnsKey: 'BS', scrollKey: 0 });
+
+    expect(scroller().scrollTop).toBeCloseTo(hourTop('22'));
+  });
+
+  test('種別を変えて番組表が短くなり、ブラウザが位置を下端に縮めても、見ていた時刻を保つ', async () => {
+    const { show } = await renderGrid({ columns: stretched, columnsKey: 'GR', scrollKey: 0 });
+    await scrollTo(hourTop('22'));
+    const before = hourTop('22');
+    // 高さが足りなくなると、ブラウザは scrollTop を下端に縮める。
+    const bottom = before - 500;
+    let top = before;
+    Object.defineProperties(scroller(), {
+      clientHeight: { configurable: true, value: 800 },
+      scrollHeight: { configurable: true, value: bottom + 800 },
+      scrollTop: {
+        configurable: true,
+        get: () => Math.min(top, bottom),
+        set: (value: number) => {
+          top = value;
+        },
+      },
+    });
+
+    show({ columns: even, columnsKey: 'BS', scrollKey: 0 });
+
+    expect(top).toBeCloseTo(hourTop('22'));
+  });
+
+  test('種別と日付を同時に変えても、見ていた時刻を保つ', async () => {
+    const { show } = await renderGrid({ columns: stretched, columnsKey: 'GR', scrollKey: 0 });
+    await scrollTo(hourTop('22'));
+
+    show({
+      columns: [],
+      columnsKey: 'BS',
+      scrollKey: 0,
+      day: broadcastDay(day.to),
+      scrollTime: null,
+    });
+
+    expect(scroller().scrollTop).toBeCloseTo(hourTop('22'));
+  });
+
   test('scrollKey で移った後に種別を変えたら、移った先の時刻を保つ', async () => {
     const { show } = await renderGrid({ columns: stretched, columnsKey: 'GR', scrollKey: 0 });
     await scrollTo(hourTop('22'));

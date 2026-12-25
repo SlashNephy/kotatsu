@@ -208,9 +208,21 @@ export function GuideGrid({
   // keepTopTime は、それまで見ていた時間帯 (その日の始まりからの経過時間) を、今の目盛りでも上端に出す。
   // 目盛りは、出す番組によって伸び方が違うので、位置ではなく時刻で合わせる。
   const keepTopTime = useEffectEvent(() => {
-    if (scroller.current !== null && topOffset.current !== null) {
-      scroller.current.scrollTop = timeToY(window, window.from + topOffset.current);
+    const element = scroller.current;
+    const shown = windowRef.current;
+    if (element === null || topOffset.current === null) {
+      return;
     }
+    // スクロールのイベントが届く前に切り替わることがあるので、控えた時刻ではなく、今の位置から読む。
+    // ただし、新しい番組表が短いと、ブラウザが位置を下端に縮めているので、そのときは控えた時刻を使う。
+    const noted = timeToY(shown, shown.from + topOffset.current);
+    const clamped =
+      noted > element.scrollTop &&
+      element.scrollTop >= Math.floor(element.scrollHeight - element.clientHeight);
+    const offset = clamped ? topOffset.current : yToTime(shown, element.scrollTop) - shown.from;
+    element.scrollTop = timeToY(window, window.from + offset);
+    topOffset.current = offset;
+    windowRef.current = window;
   });
   // 種別や番組表ビューを変えたときに合わせる。日付や scrollKey も同時に変えたら、scrollTime を優先するよう、下の effect より先に置く。
   // useEffect では、合わせる前にスクロールのイベントが届き、新しい目盛りと前の位置の組から、見ていた時刻を誤って読むことがある。
