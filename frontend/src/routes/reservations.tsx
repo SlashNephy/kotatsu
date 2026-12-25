@@ -410,9 +410,12 @@ function Reservations({
   } | null>('more', null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState(false);
+  // reloads は、一覧を読み直した回数。続きを読み込む間に読み直したら、読み込んだ続きを破棄する。
+  const reloads = useRef(0);
   // reload は、一覧を読み直す。時刻予約を作ったり時刻を変えたりすると、並びと割り当てが変わる。
   // 読み込んだ続きは、読み直しで並びが変わるので破棄する。
   const reload = () => {
+    reloads.current++;
     setMore(null);
     startTransition(() => setFetchKey((key) => key + 1));
   };
@@ -432,6 +435,7 @@ function Reservations({
   const next = extra !== null ? extra.next : (data.reservations.pageInfo.endCursor ?? null);
   const hasMore = extra !== null ? extra.next !== null : data.reservations.pageInfo.hasNextPage;
   const loadMore = async () => {
+    const reloaded = reloads.current;
     setLoadingMore(true);
     setMoreError(false);
     try {
@@ -440,7 +444,7 @@ function Reservations({
         first: pageSize,
         after: next,
       }).toPromise();
-      if (page !== undefined) {
+      if (page !== undefined && reloaded === reloads.current) {
         // 読み込む間に切り替えた有効と無効を戻さないよう、押したときの続きではなく、今の続きに足す。
         // 読み込む間に続きを破棄していたら、間の予約が抜けるので足さない。
         setMore((current) => {

@@ -222,4 +222,54 @@ describe('ジョブの一覧の続き (#2544)', () => {
 
     await screen.findByText(/^149件を出しています/);
   });
+
+  test('再試行した後の読み直しが終わる前に続きを読み込んでも、再試行したジョブを出さない', async () => {
+    let reload: (() => void) | null = null;
+    const first = (from: number) => ({
+      data: {
+        jobCounts: [{ state: 'COMPLETED', count: 150 }],
+        jobs: {
+          nodes: Array.from({ length: 100 }, (_, i) => ({
+            ...job(150 - i),
+            retryable: i === 0,
+          })).slice(from),
+          endCursor: 'page2',
+        },
+      },
+    });
+    let retried = false;
+    const environment = createTestEnvironment((request) => {
+      switch (request.name) {
+        case 'jobsQuery':
+          return retried
+            ? new Promise<GraphQLResponse>((resolve) => {
+                reload = () => resolve(first(1));
+              })
+            : first(0);
+        case 'jobsMoreQuery':
+          return {
+            data: {
+              jobs: { nodes: Array.from({ length: 50 }, (_, i) => job(50 - i)), endCursor: null },
+            },
+          };
+        case 'jobsRetryMutation':
+          retried = true;
+
+          return { data: { retryJob: { __typename: 'Job', id: '150', state: 'AVAILABLE' } } };
+        default:
+          return undefined;
+      }
+    });
+    await openCompleted(environment);
+    fireEvent.click(screen.getByRole('button', { name: 'ジョブ 150 の詳細' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'すぐに再試行する' }));
+    await waitFor(() => expect(reload).not.toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'さらに読み込む' }));
+    await screen.findByRole('button', { name: 'ジョブ 1 の詳細' });
+
+    await act(async () => reload?.());
+
+    await screen.findByText(/^149件を出しています/);
+    expect(screen.queryByRole('button', { name: 'ジョブ 150 の詳細' })).toBeNull();
+  });
 });
