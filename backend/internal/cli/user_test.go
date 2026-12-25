@@ -2,10 +2,12 @@ package cli_test
 
 import (
 	"bytes"
+	"encoding/base32"
 	"log/slog"
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -14,12 +16,17 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/lib/password"
+	"github.com/SlashNephy/kotatsu/internal/lib/totp"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
+	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
 )
 
 const adminUsername = "kotatsu"
+
+// userCommand は、ローカルのアカウントを管理するサブコマンドの名前。
+const userCommand = "user"
 
 // TestUserSetPassword は、kotatsu user set-password が、標準入力のパスワードを規定に照らして設定することを確認する。
 func TestUserSetPassword(t *testing.T) {
@@ -67,7 +74,7 @@ func TestUserSetPassword(t *testing.T) {
 
 			var out bytes.Buffer
 			cmd := cli.NewCommand(opts)
-			cmd.SetArgs([]string{"user", "set-password", tt.username})
+			cmd.SetArgs([]string{userCommand, "set-password", tt.username})
 			cmd.SetIn(strings.NewReader(tt.stdin))
 			cmd.SetOut(&out)
 			err := cmd.ExecuteContext(t.Context())
@@ -165,7 +172,7 @@ func TestUserLinkOIDC(t *testing.T) {
 	run := func(args ...string) (string, error) {
 		var out bytes.Buffer
 		cmd := cli.NewCommand(opts)
-		cmd.SetArgs(append([]string{"user", "link-oidc"}, args...))
+		cmd.SetArgs(append([]string{userCommand, "link-oidc"}, args...))
 		cmd.SetOut(&out)
 		err := cmd.ExecuteContext(t.Context())
 
@@ -187,4 +194,77 @@ func TestUserLinkOIDC(t *testing.T) {
 
 	_, err = run(adminUsername, "sub-1")
 	require.ErrorIs(t, err, auth.ErrOIDCIdentityLinked)
+}
+
+// TestUserResetTOTP は、アプリの秘密キーを変えて TOTP を確認できなくなったユーザーの TOTP とリカバリーコードを、
+// kotatsu user reset-totp で消し、登録し直せるようにすることを確認する。ほかのユーザーの TOTP は消さない。
+func TestUserResetTOTP(t *testing.T) {
+	t.Parallel()
+
+	dbConfig := databasetest.NewMigrated(t)
+	env := testEnv()
+	env["KOTATSU_DATABASE_URL"] = dbConfig.URL.Value()
+	opts := cli.DefaultOptions(slog.New(slog.DiscardHandler))
+	opts.LookupEnv = func(key string) (string, bool) {
+		v, ok := env[key]
+
+		return v, ok
+	}
+	pool, err := database.Open(t.Context(), dbConfig)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	clk := clocktest.NewFake(time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC))
+	// コマンドに渡す秘密キー (testEnv) とは別の秘密キーで登録しておく。
+	before, err := auth.NewSecondFactors(clk, audit.NewRecorder(clk), "the-application-key-before-the-change-0123456789")
+	require.NoError(t, err)
+	enroll := func(username string) uuid.UUID {
+		user, err := auth.NewUsers(clk).Create(t.Context(), pool, &auth.NewUser{
+			Username: username, DisplayName: username, Role: domain.RoleAdmin, PasswordHash: nil,
+		})
+		require.NoError(t, err)
+		enrollment, err := before.BeginTOTP(t.Context(), pool, user.ID, username)
+		require.NoError(t, err)
+		secret, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(enrollment.Secret)
+		require.NoError(t, err)
+		code, err := totp.Code(secret, totp.Step(clk.Now()), totp.Digits)
+		require.NoError(t, err)
+		_, err = before.ConfirmTOTP(t.Context(), pool, audit.User(user.ID), user.ID, code)
+		require.NoError(t, err)
+
+		return user.ID
+	}
+	userID, otherID := enroll(adminUsername), enroll("yuzu")
+	count := func(table string, userID uuid.UUID) int {
+		var n int
+		require.NoError(t, pool.QueryRow(t.Context(), "SELECT count(*) FROM "+table+" WHERE user_id = $1", userID).Scan(&n))
+
+		return n
+	}
+	run := func(username string) (string, error) {
+		var out bytes.Buffer
+		cmd := cli.NewCommand(opts)
+		cmd.SetArgs([]string{userCommand, "reset-totp", username})
+		cmd.SetOut(&out)
+		err := cmd.ExecuteContext(t.Context())
+
+		return out.String(), err
+	}
+
+	_, err = run("nobody")
+	require.ErrorIs(t, err, auth.ErrUserNotFound)
+
+	out, err := run("KOTATSU")
+	require.NoError(t, err)
+	assert.Equal(t, "deleted the TOTP and the recovery codes of KOTATSU\n", out)
+	assert.Zero(t, count("user_totps", userID))
+	assert.Zero(t, count("user_recovery_codes", userID))
+	assert.Equal(t, 1, count("user_totps", otherID))
+	assert.Positive(t, count("user_recovery_codes", otherID))
+	var recorded int
+	require.NoError(t, pool.QueryRow(t.Context(),
+		"SELECT count(*) FROM audit_events WHERE action = 'user.totp_disabled' AND target_id = $1", userID.String()).Scan(&recorded))
+	assert.Equal(t, 1, recorded)
+
+	_, err = run(adminUsername)
+	require.ErrorIs(t, err, auth.ErrNoTOTP)
 }

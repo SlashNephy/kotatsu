@@ -7,17 +7,16 @@ import {
   RouterProvider,
 } from '@tanstack/react-router';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
+
+import { useEntryState } from './useEntryState';
 
 afterEach(() => {
   cleanup();
 });
 
 // mount は、数える画面 (/captures) と、ほかの画面 (/notifications) のルーターを描く。
-// 残した状態はモジュールに持つので、テストごとに読み直し、前のテストの状態を持ち込まない。
 async function mount() {
-  vi.resetModules();
-  const { useEntryState } = await import('./useEntryState');
   // Counter は、押した回数を履歴の項目に残す画面。
   function Counter() {
     const [count, setCount] = useEntryState('count', 0);
@@ -44,6 +43,16 @@ async function mount() {
 }
 
 describe('useEntryState (#2146)', () => {
+  test('別の履歴の、同じ位置の項目の状態は使わない', async () => {
+    await mount();
+    fireEvent.click(screen.getByRole('button'));
+    cleanup();
+
+    await mount();
+
+    expect(screen.getByRole('button').textContent).toBe('count 0');
+  });
+
   test('ほかの画面からブラウザで戻ったら、その履歴の項目の状態から始める', async () => {
     const router = await mount();
     fireEvent.click(screen.getByRole('button'));

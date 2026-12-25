@@ -29,6 +29,7 @@ function row(
         name: '番組',
         startAt: '2026-11-09T10:00:00+09:00',
         endAt: '2026-11-09T11:00:00+09:00',
+        endUndecided: false,
         sharedFrom: options.sharedFrom === undefined ? null : { id: options.sharedFrom },
       },
     ],

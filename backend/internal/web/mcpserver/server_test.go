@@ -220,14 +220,14 @@ func TestCallTool(t *testing.T) {
 
 	f := newFixture(t)
 	result, err := f.connect(t, writeAccess, "").CallTool(t.Context(), &mcp.CallToolParams{
-		Name: "create_reservation", Arguments: map[string]any{"input": map[string]any{"program": "UHJvZ3JhbTox"}},
+		Name: "create_reservation", Arguments: map[string]any{varInput: map[string]any{"program": "UHJvZ3JhbTox"}},
 	})
 	require.NoError(t, err)
 	require.False(t, result.IsError, result.Content)
 	assert.JSONEq(t, `{"ok":true}`, string(mustMarshal(t, result.StructuredContent)))
 	require.Len(t, f.graphql.queries, 1)
 	assert.Contains(t, f.graphql.queries[0], "createProgramReservation")
-	assert.Equal(t, map[string]any{"input": map[string]any{"program": "UHJvZ3JhbTox"}}, f.graphql.variables[0])
+	assert.Equal(t, map[string]any{varInput: map[string]any{"program": "UHJvZ3JhbTox"}}, f.graphql.variables[0])
 	require.NotNil(t, f.graphql.principal)
 	assert.Equal(t, f.auth.userID, f.graphql.principal.UserID)
 	// 監査ログに残すため、経由したクライアントを持たせる。
