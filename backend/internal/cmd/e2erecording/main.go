@@ -86,6 +86,8 @@ const (
 	// ポート 0 で待ち受けるソケットや外へつなぐ接続に OS が割り当てる範囲 (Linux の既定は 32768〜60999) と重ならないようにする。
 	firstAddressPort = 20000
 	addressPorts     = 10000
+	// addressStride は、プロセス ID が 1 違うときに、ポートを探し始める位置をずらす数。
+	addressStride = 101
 )
 
 func main() {
@@ -1088,7 +1090,8 @@ func (s *stack) freeAddress(ctx context.Context) (string, error) {
 	var config net.ListenConfig
 	var lastErr error
 	// 同じマシンで同時に流すほかの e2erecording と同じポートから探し始めないよう、プロセス ID でずらす。
-	start := os.Getpid() + len(s.processes)
+	// プロセス ID が隣り合うことが多いので、1 つの場面で起動するプロセスの数より大きい間隔を空ける。
+	start := os.Getpid()*addressStride + len(s.processes)
 	for i := range addressPorts {
 		address := fmt.Sprintf("127.0.0.1:%d", firstAddressPort+(start+i)%addressPorts)
 		if slices.ContainsFunc(s.processes, func(p *process) bool { return p.address == address }) {
