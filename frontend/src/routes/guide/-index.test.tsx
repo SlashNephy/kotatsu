@@ -78,7 +78,7 @@ describe('GuidePage', () => {
     expect(windows[0]).toEqual(want);
   });
 
-  test('過去の日付の年を打つ途中では移らず、保持期間の中の日付になったら移る', async () => {
+  test('過去の日の年を打ち直す途中では移らず、保持期間の中の日付になったら移る', async () => {
     const now = Date.parse('2026-12-20T03:00:00Z');
     vi.spyOn(Date, 'now').mockReturnValue(now);
     const environment = createDemoEnvironment(
@@ -86,17 +86,19 @@ describe('GuidePage', () => {
       { now },
     );
     const { router } = await renderRoute(Route, '/guide/', '/guide', environment);
+    const visited: unknown[] = [];
+    router.subscribe('onBeforeNavigate', ({ toLocation }) => visited.push(toLocation.search));
     fireEvent.click(await screen.findByRole('button', { name: /日付を選ぶ/ }));
     const field = await screen.findByLabelText('過去の日');
 
     // ブラウザは、年を 1 桁打つごとに、0 で埋めた日付を入れる。
     for (const value of ['0002-12-10', '0020-12-10', '0202-12-10', '2026-11-30', '2026-12-20']) {
       fireEvent.change(field, { target: { value } });
-      expect(router.state.location.search).not.toHaveProperty('date');
     }
     fireEvent.change(field, { target: { value: '2026-12-10' } });
 
     await waitFor(() => expect(router.state.location.search).toHaveProperty('date', '2026-12-10'));
+    expect(visited).toEqual([{ date: '2026-12-10' }]);
   });
 
   // 番組表に出さない局 (非表示のサービスや、無効にした種別のサービス) の予約は、番組表の中にないので、予約から番組を引いて詳細を開く。

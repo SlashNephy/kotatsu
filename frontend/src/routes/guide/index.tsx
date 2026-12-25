@@ -366,9 +366,6 @@ function Guide() {
             (broadcastDay(Date.parse(data.oldestArchivedProgramAt)).from - today.from) / day,
           ),
         );
-  // oldestDate と yesterday は、過去の日の欄で選べる範囲。
-  const oldestDate = dateOf(today.from + minOffset * day);
-  const yesterday = dateOf(today.from - day);
   // keepTime は、日付を移っても、見ていた時間帯のままにするか。前後の日へ移るときは保ち、今日へ戻るときはいまの時刻を出す。
   const [keepTime, setKeepTime] = useState(false);
   // scrollKey は、日付を変えずに、いまの時刻へスクロールし直すための合図。
@@ -457,8 +454,8 @@ function Guide() {
                     pb="xs"
                     size="xs"
                     aria-label={t('guide.pastDate')}
-                    min={oldestDate}
-                    max={yesterday}
+                    min={dateOf(today.from + minOffset * day)}
+                    max={dateOf(today.from - day)}
                     // 矢印などのキーは、日付の欄の中の移動と値の上げ下げに使う。メニューに渡すと、メニューの項目へ移ってしまう (#2561)。
                     // Tab と Escape は渡し、メニューの移動と閉じる操作は残す。
                     onKeyDown={(event) => {
@@ -467,9 +464,9 @@ function Guide() {
                       }
                     }}
                     onChange={(event) => {
-                      // 年を打つ途中では、0002 年のような日付が入るので、選べる日になるまで移らない。
-                      const value = event.currentTarget.value;
-                      if (value >= oldestDate && value <= yesterday) {
+                      // 年を打ち直す途中では、0002 年のような日付になるので、min から max までの日になるまで移らない。
+                      const { value, validity } = event.currentTarget;
+                      if (value !== '' && validity.valid) {
                         moveTo(Math.round((dayFrom(value, today.from) - today.from) / day), true);
                       }
                     }}
