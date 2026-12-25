@@ -905,6 +905,41 @@ func TestRecordSurvivesCancelAfterCreate(t *testing.T) {
 	assert.Equal(t, []string{"E3", "E4"}, records, "the episode recorded before the deadline is not recorded again")
 }
 
+// TestRecordGivesUpWhenCancelledOnLastAttempt は、最後の試行でジョブの期限が来るか、プロセスが止まるときも、送れなかったエピソードを
+// 記録できなかったことにすることを確認する。最後でなければ、送る前のまま残し、再試行に回す。
+func TestRecordGivesUpWhenCancelledOnLastAttempt(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		last bool
+		want []string
+	}{
+		{name: "最後の試行", last: true, want: []string{annictThirdFailed, annictFourthFailed}},
+		{name: "最後でない試行", last: false, want: []string{annictThirdPending, annictFourthPending}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newRecordFixture(t)
+			f.connect(t, f.alice, animerecord.DestinationAnnict)
+			job := reportAndTakeJob(t, f)
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+
+			err := f.service.Record(ctx, f.pool, job, tt.last)
+
+			if tt.last {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, context.Canceled)
+			}
+			assert.Equal(t, tt.want, pendingRecords(t, f, f.alice.UserID))
+		})
+	}
+}
+
 // TestRecordPicksUpRowsAddedWhileRunning は、ジョブが動いている間に増えたエピソード (照合し直しで結びついたときなど) も、同じジョブで送ることを確認する。
 // 動いている間は、同じ番組と記録先のジョブを重ねて入れないので、送らないと送られないまま残る。
 func TestRecordPicksUpRowsAddedWhileRunning(t *testing.T) {
