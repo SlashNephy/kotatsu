@@ -193,7 +193,7 @@ func TestRecorderKeepsFileWhenStoppedBeforeSaving(t *testing.T) {
 	recorder, dir := f.newRecorderOn(t, db.Pool, stream, nil, nil, slog.New(logs))
 	_, done := f.session(t, recorder, reservationID)
 	f.clock.Advance(plannedStart().Add(-time.Minute).Sub(f.clock.Now()))
-	time.Sleep(100 * time.Millisecond)
+	waitForQueries(t, db)
 	db.Down()
 	f.clock.Advance(plannedStart().Sub(f.clock.Now()))
 	stream.wait(t)
