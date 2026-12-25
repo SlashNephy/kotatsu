@@ -6,6 +6,7 @@ import { graphql } from 'react-relay';
 import { ProgramTitle, zonedFormat } from '../futon';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import type { RuleRecordingListQuery } from './__generated__/RuleRecordingListQuery.graphql';
+import { useListState } from './listSearch';
 import { RecordingThumbnail } from './RecordingThumbnail';
 import classes from './RuleRecordingList.module.css';
 
@@ -32,6 +33,7 @@ type Props = {
 // YouTube の「次の動画」と同じく、押すとその録画の再生へ移る。
 export function RuleRecordingList({ ruleId, ruleName, recordingId }: Props) {
   const { t } = useTranslation();
+  const listState = useListState();
   const data = useLazyLoadQuery<RuleRecordingListQuery>(
     graphql`
       query RuleRecordingListQuery($ruleId: ID!, $first: Int!) {
@@ -74,6 +76,8 @@ export function RuleRecordingList({ ruleId, ruleName, recordingId }: Props) {
                   {...props}
                   to="/play/recording/$recordingId"
                   params={{ recordingId: recording.id }}
+                  // 移った先の「戻る」でも、同じ絞り込みの一覧に戻す (#2146)。
+                  state={listState}
                 />
               )}
             >
