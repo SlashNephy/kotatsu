@@ -13,7 +13,7 @@ function renderWindow() {
     Promise.resolve(true),
   );
   render(
-    <MantineProvider>
+    <MantineProvider env="test">
       <PostProcessingWindows
         windows={[{ kind: 'TRANSCODE', start: '01:00', end: '06:00' }]}
         onSave={onSave}
