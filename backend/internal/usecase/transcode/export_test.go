@@ -30,3 +30,8 @@ func ParseFieldDiffs(stderr string, chunk int) (*FieldDiffs, error) {
 
 	return parser.diffs()
 }
+
+// Place は place。link は、ハードリンクを作る関数。
+func Place(link func(oldname, newname string) error, partial, out string, ours bool) (bool, error) {
+	return place(link, partial, out, ours)
+}
