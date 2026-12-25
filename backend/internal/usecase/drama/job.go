@@ -101,6 +101,12 @@ func (w *MatchWorker) Work(ctx context.Context, job *river.Job[MatchArgs]) error
 	if result.Stopped && (job.Args.Mode != MatchModeChanges || result.ContinueAfter > matchChangesInterval) {
 		return river.JobSnooze(result.ContinueAfter)
 	}
+	// ほかの照合が 429 で拒否され、問い合わせを控えている間に動いたら、控え終えてから照合する。ここで終えると、管理者が上書きや
+	// トークンを変えたときに入れたジョブが、何も照合せずに終わる。River は、JobSnooze で待つジョブの試行の回数を増やさず、
+	// 待つ間は、同じ引数の定期のジョブを足さない。
+	if result.Paused && result.ContinueAfter > 0 {
+		return river.JobSnooze(result.ContinueAfter)
+	}
 	if err := river.RecordOutput(ctx, result); err != nil {
 		return fmt.Errorf("failed to record the job output: %w", err)
 	}
