@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 	"uuid"
 
@@ -204,7 +205,60 @@ func (s *TimeshiftSource) open(ctx context.Context, serviceID int64, from, until
 		return nil, ErrNoSegment
 	}
 
-	return &Recording{streamer: s.streamer, timeline: tl, InProgress: true, segments: segments, skip: from.Sub(segments[0].startedAt)}, nil
+	pruned, err := sqlc.New(s.db).ListPrunedTimeshiftChunks(ctx, sqlc.ListPrunedTimeshiftChunksParams{
+		ServiceID: serviceID, Since: from, Until: segments[len(segments)-1].startedAt,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the pruned timeshift chunks: %w", err)
+	}
+	segments, pruned = skipIsolated(segments, pruned)
+	first := segments[0].startedAt
+	skip := from.Sub(first)
+	if skip < 0 {
+		skip = -positionAfterPruned(pruned, from, first)
+	}
+
+	return &Recording{streamer: s.streamer, timeline: tl, InProgress: true, segments: segments, skip: skip}, nil
+}
+
+// skipIsolated は、後のチャンクを先に破棄して、間の抜けた手前に残っているチャンクを、並び segments から除き、破棄したもの pruned に加えて返す。
+// 録画に昇格している番組のチャンクは、保持時間を過ぎても残るので、後のチャンクが先に破棄される (設計書 5.7)。
+// 残ったチャンクから位置を数えると、間の破棄したチャンクの分だけ、後のチャンクの位置がずれる。
+// どちらの並びも始まりの順で、segments の最後の 1 つは除かない。
+func skipIsolated(segments []*segment, pruned []sqlc.ListPrunedTimeshiftChunksRow) ([]*segment, []sqlc.ListPrunedTimeshiftChunksRow) {
+	var prunedUntil time.Time
+	for _, chunk := range pruned {
+		prunedUntil = maxTime(prunedUntil, chunk.EndedAt)
+	}
+	for len(segments) > 1 && segments[0].endedAt != nil && segments[0].endedAt.Before(prunedUntil) {
+		pruned = append(pruned, sqlc.ListPrunedTimeshiftChunksRow{StartedAt: segments[0].startedAt, EndedAt: *segments[0].endedAt})
+		segments = segments[1:]
+	}
+	slices.SortStableFunc(pruned, func(a, b sqlc.ListPrunedTimeshiftChunksRow) int { return a.StartedAt.Compare(b.StartedAt) })
+
+	return segments, pruned
+}
+
+// positionAfterPruned は、from を起点にした、残っている最初のチャンクの始まり first の再生の位置を返す。
+// pruned は、破棄したチャンクのうち、from から first までに録っていたもの (始まりの順)。破棄する前と同じ位置になるように、
+// 途切れた区間は含めず、重なった区間は 1 度だけ数える。起点が途切れの中なら、次に録れているところまでの時間は含める。
+// pruned がなければ、from から first までの時間を返す。
+func positionAfterPruned(pruned []sqlc.ListPrunedTimeshiftChunksRow, from, first time.Time) time.Duration {
+	if len(pruned) == 0 {
+		return first.Sub(from)
+	}
+	// covered は、ここまでに数えた範囲の終わり。
+	covered := maxTime(pruned[0].StartedAt, from)
+	position := covered.Sub(from)
+	for _, chunk := range pruned {
+		start, end := maxTime(chunk.StartedAt, covered), minTime(chunk.EndedAt, first)
+		if end.After(start) {
+			position += end.Sub(start)
+			covered = end
+		}
+	}
+
+	return position
 }
 
 // openRuns は、OpenRuns と同じく並びを開く。サービスをタイムシフトで録っているかは確認しない。
@@ -325,6 +379,14 @@ func (t *snapshotTimeline) inProgress(context.Context) (bool, error) {
 
 func (t *snapshotTimeline) segmentClosed(context.Context, uuid.UUID) (bool, error) {
 	return true, nil
+}
+
+func maxTime(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+
+	return b
 }
 
 func minTime(a, b time.Time) time.Time {
