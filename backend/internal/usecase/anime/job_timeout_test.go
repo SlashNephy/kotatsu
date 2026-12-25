@@ -18,7 +18,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
 )
 
-// deadlines は、問い合わせを受けたときに、ジョブの時間の上限まで残っていた時間を覚える。
+// deadlines は、問い合わせを受けたときに、ジョブの時間の上限まで残っていた時間を保存する。
 type deadlines struct{ remaining []time.Duration }
 
 func (d *deadlines) record(ctx context.Context) {
