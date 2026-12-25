@@ -189,6 +189,8 @@ func TestSameUnnumbered(t *testing.T) {
 		// 「#1-2」は、1 話から 2 話までか、1 話の 2 本目か決められない。
 		{name: "a dash against a wave dash", a: " #1-2", b: " #1~2", want: false},
 		{name: "a subtitle starting with a digit", a: " #1~3", b: "　＃１～３人の旅", want: false},
+		{name: "a decimal in kanji", a: halfEpisode, b: "　第１２．５話", want: true},
+		{name: "a range from a decimal", a: " #1.5", b: " #1.5~#2", want: false},
 		{name: "one station writes the season", a: threeEpisodes, b: " 第2期 #1~#3", want: false},
 		{name: "different seasons", a: " 第3期 #1~#3", b: " 第2期 #1~#3", want: false},
 		{name: "different arcs", a: " 霧の港編 #1~#3", b: " 星の丘編 #1~#3", want: false},

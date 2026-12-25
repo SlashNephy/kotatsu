@@ -384,6 +384,13 @@ func TestResolveUnnumberedWithAnime(t *testing.T) {
 			want:     false,
 		},
 		{
+			// 小数の話数から始まっていても、次の話数を書いていれば、最初の 1 話とみなさない。
+			name:  "several episodes starting with a decimal one",
+			title: work + " #1.5~#2", anime: &episode.Anime{TID: 100, Count: 1.5},
+			recorded: &episode.Source{Name: work + " #1.5", Anime: &episode.Anime{TID: 100, Count: 1.5}},
+			want:     false,
+		},
+		{
 			name:  "a decimal episode linked to the same one",
 			title: work + " #12.5", anime: &episode.Anime{TID: 100, Count: 12.5},
 			recorded: &episode.Source{Name: work + "　第12.5話", Anime: &episode.Anime{TID: 100, Count: 12.5}},

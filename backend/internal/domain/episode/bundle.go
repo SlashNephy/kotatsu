@@ -155,9 +155,10 @@ func bundleKnown(broadcasts []*Broadcast) ([]*bundle, []int) {
 func forEachCandidatePair(broadcasts []*Broadcast, known []int, f func(i, j int)) {
 	byAnime := map[Anime][]int{}
 	type titleKey struct {
-		field  int
-		number int
-		value  string
+		field     int
+		number    int
+		numbering string
+		value     string
 	}
 	byTitle := map[titleKey][]int{}
 	for _, i := range known {
@@ -170,7 +171,7 @@ func forEachCandidatePair(broadcasts []*Broadcast, known []int, f func(i, j int)
 		}
 		for field, value := range titleFields(ep) {
 			if value != nil {
-				key := titleKey{field: field, number: ep.Number, value: *value}
+				key := titleKey{field: field, number: ep.Number, numbering: ep.Numbering, value: *value}
 				byTitle[key] = append(byTitle[key], i)
 			}
 		}

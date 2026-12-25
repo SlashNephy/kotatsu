@@ -85,23 +85,6 @@ var (
 	seasonPattern = regexp.MustCompile(`[(\[【]?第([0-9]+|[〇一二三四五六七八九十]+)(期|シーズン|クール|章|部)[)\]】]?`)
 	// seasonFollowPattern は、期のすぐ後ろに来てよいもの (話数のマークか、第＋数字)。
 	seasonFollowPattern = regexp.MustCompile(`^(?:#|第[0-9])`)
-	// titleNumberPattern は、番組名の話数 (#N、第N話、第N回)。NFKC で ＃ は # になる。
-	titleNumberPattern = regexp.MustCompile(`#([0-9]+)|第([0-9]+)[話回]`)
-	// englishNumberPattern は、番組名の英語の話数の呼び方。
-	englishNumberPattern = regexp.MustCompile(englishNumberWords + `([0-9]+)`)
-	// quotePattern は、かぎ括弧と、その中の文字。
-	quotePattern = regexp.MustCompile(`「[^「」]*」|『[^『』]*』`)
-	// decimalPattern は、話数のすぐ後ろの小数点以下 (#12.5)。
-	decimalPattern = regexp.MustCompile(`^\.[0-9]+`)
-	// attachedNumberPattern は、話数のすぐ後ろに、空白を挟まず、区切りと別の話数が続くもの (#1・2、#1~3)。
-	attachedNumberPattern = regexp.MustCompile(`^` + numberSeparator + `(?:#|第)?[0-9]`)
-	// spacedNumberPattern は、話数の後ろに、区切りと別の話数が続くもので、間に空白があってもよい (#1 - 3)。
-	// サブタイトルの先頭の数字 (#5 - 3人の旅) と取り違えないよう、数字の後ろが話数の終わりのときだけ当てる。
-	spacedNumberPattern = regexp.MustCompile(`^\s*` + numberSeparator + `\s*[0-9]+(?:[話回\s「『【(\[]|$)`)
-	// nextNumberPattern は、複数の話数を書いた番組名の、2 つ目からの話数。部分一致は順に、区切り、話数のマーク、数字。
-	nextNumberPattern = regexp.MustCompile(`^(` + numberSeparator + `?)\s*((?:#|第|` + englishNumberWords + `)?)([0-9]+)[話回]?`)
-	// dashedPattern は、全体を同じダッシュで囲んだもの (-3人の旅-)。サブタイトルの書き方なので、話数の範囲とみなさない。
-	dashedPattern = regexp.MustCompile(`^(?:~.+~|-.+-|ー.+ー)$`)
 	// trailingArcPattern は、番組名の末尾の「空白＋『編』で終わる語」。
 	trailingArcPattern = regexp.MustCompile(`\s(\S+編)$`)
 	// workFramePattern は、作品名の先頭の「アニメ」「ドラマ」の枠。地上波と BS で、先頭の枠名だけが違う局に合わせる。
@@ -116,10 +99,6 @@ var (
 )
 
 const (
-	// englishNumberWords は、英語の話数の呼び方で、数字の前に書くもの。
-	englishNumberWords = `(?i:(?:chapter|episode|ep|request|file|case|act|lesson|mission|karte)\.?)`
-	// numberSeparator は、番組名に複数の話数を書くときの区切り。
-	numberSeparator = `(?:[~\-ー・,、&+/と]|から)`
 	// uncertainMarks は、サブタイトルの先頭にあれば、そのサブタイトルを確かでないサブタイトルとする記号。後ろの枠名や出演者の可能性がある。
 	uncertainMarks = "▼▽◆◇■□★☆"
 	// coreSeparators は、芯を取り出すときに語を区切る括弧。
@@ -283,18 +262,6 @@ func isLatin(r rune) bool {
 	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
 }
 
-// numbering は、番組名の話数の書き方。
-type numbering int
-
-const (
-	// numberingSingle は、話数が 1 つか、話数がない番組名。
-	numberingSingle numbering = iota
-	// numberingSeveral は、複数の話数を書いた番組名 (#1・#2、#1~#3)。
-	numberingSeveral
-	// numberingDecimal は、小数の話数を書いた番組名 (#12.5)。
-	numberingDecimal
-)
-
 // title は、番組名を分けた部品。
 type title struct {
 	work      string
@@ -327,12 +294,9 @@ func parseTitle(name string) *title {
 	full := rest
 	if m, ok := findTitleNumber(rest); ok {
 		before = rest[:m.start]
-		t.numbering = m.numbering
-		if m.numbering == numberingSingle {
-			t.number = m.number
-			t.subtitle = trailingSubtitle(rest[m.end:])
-		} else {
-			t.numbers, t.subtitle = parseNumbers(m.number, rest[m.end:])
+		t.numbering, t.numbers, t.subtitle = readNumbering(m, rest[m.end:])
+		if t.numbering == numberingSingle {
+			t.number = m.value.number
 		}
 	} else {
 		full = strings.TrimSpace(trailingFramesPattern.ReplaceAllString(rest, ""))
@@ -360,128 +324,6 @@ func parseTitle(name string) *title {
 	t.work = strings.TrimSpace(t.work)
 
 	return t
-}
-
-// numberMatch は、番組名で読んだ話数と、その位置。
-type numberMatch struct {
-	start, end int
-	number     int
-	numbering  numbering
-}
-
-// findTitleNumber は、番組名の話数を探す。「#N」「第N話」「第N回」を先に探し、無ければ英語の呼び方を読む。
-func findTitleNumber(s string) (*numberMatch, bool) {
-	for _, m := range titleNumberPattern.FindAllStringSubmatchIndex(s, -1) {
-		digits := submatch(s, m, 1) + submatch(s, m, 2)
-		if n, ok := parseDigits(digits); ok {
-			return &numberMatch{start: m[0], end: m[1], number: n, numbering: numberingOf(titleNumberPattern, s, m[0], m[1])}, true
-		}
-	}
-	for _, m := range englishNumberPattern.FindAllStringSubmatchIndex(s, -1) {
-		before, _ := utf8.DecodeLastRuneInString(s[:m[0]])
-		after, _ := utf8.DecodeRuneInString(s[m[1]:])
-		// 直前が英字、数字、括弧なら語の一部、直後が「年」なら年なので読まない。
-		if m[0] > 0 && (isLatin(before) || unicode.IsDigit(before) || strings.ContainsRune("【[(", before)) {
-			continue
-		}
-		if after == '年' {
-			continue
-		}
-		if n, ok := parseDigits(s[m[2]:m[3]]); ok {
-			return &numberMatch{start: m[0], end: m[1], number: n, numbering: numberingOf(englishNumberPattern, s, m[0], m[1])}, true
-		}
-	}
-
-	return nil, false
-}
-
-// numberingOf は、番組名 s の [start, end) を pattern で話数と読んだとき、その後ろを見て、話数の書き方を返す。
-// 複数の話数か小数かを決められない書き方は、1 つの話数とみなさない。取り違えて録り逃すより 1 本多く録るためである。
-func numberingOf(pattern *regexp.Regexp, s string, start, end int) numbering {
-	after := s[end:]
-	if decimalPattern.MatchString(after) {
-		return numberingDecimal
-	}
-	// かぎ括弧の中はサブタイトル、末尾の【…】は枠の名前なので、話数を探さない。
-	after = strings.TrimRightFunc(quotePattern.ReplaceAllString(trailingFramesPattern.ReplaceAllString(after, ""), ""), unicode.IsSpace)
-	// 同じ書き方で違う数字の話数があれば、複数の話数とする。「#13 第1話」のような、数え方の違う話数の併記は 1 つの話数とする。
-	mark := numberMark(s[start:end])
-	digits := digitSequence(s[start:end])
-	for _, other := range pattern.FindAllString(after, -1) {
-		if numberMark(other) == mark && digitSequence(other) != digits {
-			return numberingSeveral
-		}
-	}
-	switch {
-	case spacedNumberPattern.MatchString(after):
-		return numberingSeveral
-	case dashedPattern.MatchString(strings.TrimSpace(after)):
-		return numberingSingle
-	case attachedNumberPattern.MatchString(after):
-		return numberingSeveral
-	default:
-		return numberingSingle
-	}
-}
-
-// parseNumbers は、最初の話数 first と、その後ろ after から、複数の話数か小数の話数を揃えたものと、サブタイトルを読む。
-// 揃えたものは、1 話から 3 話までなら 1~3、1 話と 2 話なら 1,2、小数なら 12.5 とする。間のかぎ括弧はサブタイトルに入れる。
-// 書いてある話数をすべて読み取れなければ、どちらも空にする。違う話数の放送を、同じエピソードとみなさないためである。
-func parseNumbers(first int, after string) (string, string) {
-	decimal := decimalPattern.FindString(after)
-	parts := []string{strconv.Itoa(first) + decimal}
-	rest := after[len(decimal):]
-	quotes := []string{}
-	for {
-		next, _ := utf8.DecodeRuneInString(rest)
-		rest = strings.TrimSpace(rest)
-		if q := leadingQuotePattern.FindString(rest); q != "" {
-			quotes = append(quotes, q)
-			rest = strings.TrimSpace(rest[len(q):])
-		}
-		m := nextNumberPattern.FindStringSubmatch(rest)
-		if m == nil || (m[1] == "" && m[2] == "") {
-			// 数字のすぐ後ろに文字か小数点が続けば、「3人」や「2.5」のように、読んだ数字は話数でないかもしれない。
-			if unicode.IsLetter(next) || next == '.' {
-				return "", ""
-			}
-
-			break
-		}
-		n, ok := parseDigits(m[3])
-		if !ok {
-			return "", ""
-		}
-		parts = append(parts, canonicalSeparator(m[1])+strconv.Itoa(n))
-		rest = rest[len(m[0]):]
-	}
-	// 話数が 1 つしか読めないか、離れたところにも話数があれば、読み残している。小数の話数は 1 つだけのときに読む。
-	unquoted := quotePattern.ReplaceAllString(rest, "")
-	if (len(parts) == 1) != (decimal != "") || titleNumberPattern.MatchString(unquoted) || englishNumberPattern.MatchString(unquoted) {
-		return "", ""
-	}
-
-	return strings.Join(parts, ""), trailingSubtitle(strings.Join(quotes, "") + rest)
-}
-
-// canonicalSeparator は、複数の話数の区切りの書き方を揃える。
-// 「-」と「/」は、範囲や並びのほかに、1 話の 2 本目や 2 分割の 1 本目も表すので、ほかの区切りに揃えない。
-func canonicalSeparator(separator string) string {
-	switch separator {
-	case "~", "から":
-		return "~"
-	case "-", "ー":
-		return "-"
-	case "/":
-		return "/"
-	default:
-		return ","
-	}
-}
-
-// numberMark は、話数の書き方 (「#1」の「#」、「第1話」の「第話」) を返す。
-func numberMark(s string) string {
-	return strings.ToLower(digitsPattern.ReplaceAllString(s, ""))
 }
 
 // submatch は、i 番目の部分一致を返す。一致しなければ空。
