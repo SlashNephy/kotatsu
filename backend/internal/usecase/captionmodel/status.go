@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -165,7 +164,7 @@ func installedOf(kind Kind, record *sqlc.CaptionModel, dataDir string) (*Install
 // 取りやめた (画面から取り消した) ジョブと、終えたジョブは返さない。River のテーブルは sqlc のスキーマにないので、直接読む。
 func lastJobs(ctx context.Context, db sqlc.DBTX) (map[Kind]*Download, error) {
 	rows, err := db.Query(ctx, `SELECT DISTINCT ON (j.args->>'kind') j.id, j.args, j.state::text, j.attempted_at,
-			j.errors[array_length(j.errors, 1)]->>'error', p.ratio, p.remaining_ms, p.updated_at
+			j.metadata ? 'cancel_attempted_at', p.ratio, p.remaining_ms, p.updated_at
 		FROM river_job j
 		LEFT JOIN job_progress p ON p.job_id = j.id AND p.attempt = j.attempt
 		WHERE j.kind = $1
@@ -181,19 +180,21 @@ func lastJobs(ctx context.Context, db sqlc.DBTX) (map[Kind]*Download, error) {
 			rawArgs     []byte
 			state       string
 			attemptedAt *time.Time
-			lastError   *string
+			// cancelled は、画面から取り消したかどうか。River は、取り消したジョブの metadata に、取り消した時刻を残す。
+			// エラーの文では見分けられない。待っている間に取り消すと、前に試したときのエラーが残るため。
+			cancelled   bool
 			ratio       *float64
 			remainingMs *int64
 			updatedAt   *time.Time
 		)
-		if err := rows.Scan(&id, &rawArgs, &state, &attemptedAt, &lastError, &ratio, &remainingMs, &updatedAt); err != nil {
+		if err := rows.Scan(&id, &rawArgs, &state, &attemptedAt, &cancelled, &ratio, &remainingMs, &updatedAt); err != nil {
 			return nil, fmt.Errorf("failed to read a caption model download job: %w", err)
 		}
 		var args DownloadArgs
 		if err := json.Unmarshal(rawArgs, &args); err != nil {
 			return nil, fmt.Errorf("failed to decode a caption model download job: %w", err)
 		}
-		download := downloadOf(id, &args, state, lastError)
+		download := downloadOf(id, &args, state, cancelled)
 		if download == nil {
 			continue
 		}
@@ -213,8 +214,9 @@ func lastJobs(ctx context.Context, db sqlc.DBTX) (map[Kind]*Download, error) {
 	return downloads, nil
 }
 
-// downloadOf は、ジョブの状態 state から、画面に出すダウンロードを返す。終えたジョブと、画面から取り消したジョブは nil を返す。
-func downloadOf(id int64, args *DownloadArgs, state string, lastError *string) *Download {
+// downloadOf は、ジョブの状態 state から、画面に出すダウンロードを返す。cancelled は、画面から取り消したかどうか。
+// 終えたジョブと、画面から取り消したジョブは nil を返す。
+func downloadOf(id int64, args *DownloadArgs, state string, cancelled bool) *Download {
 	download := &Download{JobID: id, Model: nil, Running: false, Failed: false, Progress: nil, AttemptedAt: nil}
 	if model, ok := Lookup(args.ModelID); ok {
 		download.Model = model
@@ -231,8 +233,8 @@ func downloadOf(id int64, args *DownloadArgs, state string, lastError *string) *
 
 		return download
 	case "cancelled":
-		// 待っている間に取り消したジョブにはエラーがなく、動いている間に取り消したジョブには、River が取り消したことを残す。
-		if lastError == nil || strings.Contains(*lastError, cancelledRemotely) {
+		// 再試行しても変わらない失敗 (SHA-256 が違うなど) でも、ジョブは取り消した状態になる。
+		if cancelled {
 			return nil
 		}
 		download.Failed = true
@@ -242,9 +244,6 @@ func downloadOf(id int64, args *DownloadArgs, state string, lastError *string) *
 		return nil
 	}
 }
-
-// cancelledRemotely は、動いているジョブを取り消したときに、River が残すエラーの文 (river.ErrJobCancelledRemotely)。
-const cancelledRemotely = "job cancelled remotely"
 
 // ErrNotFound は、取り消すジョブや、消すモデルがないことを表す。
 var ErrNotFound = errors.New("not found")

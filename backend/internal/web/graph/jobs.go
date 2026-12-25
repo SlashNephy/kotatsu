@@ -125,6 +125,8 @@ func (r *Resolver) changeJob(ctx context.Context, id string, change jobChange) (
 		return nil, NewError(CodeNotFound, "job not found")
 	case errors.Is(err, jobadmin.ErrNotRetryable), errors.Is(err, jobadmin.ErrNotCancellable):
 		return nil, NewError(CodeBadUserInput, err.Error())
+	case errors.Is(err, jobadmin.ErrDuplicate):
+		return nil, NewError(CodeConflict, err.Error())
 	case err != nil:
 		return nil, err
 	}

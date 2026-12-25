@@ -434,19 +434,18 @@ func (s *Service) completeDrive(
 	if err != nil {
 		return err
 	}
+	// previous は、別のアカウントで接続し直したときの、前のアカウントのリフレッシュトークン。
 	var previous string
 
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		if current, err := q.GetGoogleDriveConnection(ctx); err == nil {
+		// 別のアカウントで接続し直したら、前のアカウントで選んだフォルダは外す。
+		if current, err := q.GetGoogleDriveConnection(ctx); err == nil && current.AccountName != account {
 			if plain, err := s.driveBox.Open(current.RefreshTokenEncrypted); err == nil {
 				previous = string(plain)
 			}
-			// 別のアカウントで接続し直したら、前のアカウントで選んだフォルダは外す。
-			if current.AccountName != account {
-				if _, err := q.DeleteGoogleDriveFolders(ctx); err != nil {
-					return fmt.Errorf("failed to delete the Google Drive folders: %w", err)
-				}
+			if _, err := q.DeleteGoogleDriveFolders(ctx); err != nil {
+				return fmt.Errorf("failed to delete the Google Drive folders: %w", err)
 			}
 		}
 		if err := q.UpsertGoogleDriveConnection(ctx, sqlc.UpsertGoogleDriveConnectionParams{
@@ -464,10 +463,9 @@ func (s *Service) completeDrive(
 		return err
 	}
 	s.forgetConnections()
-	// 接続し直したら、前のリフレッシュトークンは使わないので取り消す。
-	if previous != "" && previous != token.RefreshToken {
-		s.revoke(ctx, previous)
-	}
+	// 別のアカウントで接続し直したら、前のリフレッシュトークンは使わないので取り消す。同じアカウントでは取り消さない。
+	// Google は、トークンを 1 つ取り消すと、そのアカウントに発行したトークンをすべて使えなくするので、今の接続も切れてしまう。
+	s.revoke(ctx, previous)
 
 	return nil
 }

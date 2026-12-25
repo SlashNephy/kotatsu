@@ -18,6 +18,7 @@ import { graphql, useMutation } from 'react-relay';
 
 import { Broadcast } from '../anime/AnimeLibrary';
 import type { Period } from '../anime/library';
+import { useBroadcastEnd } from '../anime/useBroadcastEnd';
 import { useDataChanges } from '../changes/DataChanges';
 import { EmptyState, useNow } from '../futon';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
@@ -152,6 +153,10 @@ export function DramaLibrary({ filters }: { filters: DramaFilters }) {
   const reload = () => setFetchKey((value) => value + 1);
 
   const library = data.dramaLibrary;
+  useBroadcastEnd(
+    library.works.flatMap(({ nextBroadcast }) => nextBroadcast?.program.endAt ?? []),
+    reload,
+  );
   const canEdit = data.viewer.role !== 'VIEWER';
   if (!library.enabled) {
     return <EmptyState icon={ListChecks} title={t('drama.library.disabled')} />;

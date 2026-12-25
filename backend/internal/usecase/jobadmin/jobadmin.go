@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
@@ -22,6 +23,10 @@ const (
 	// actionRetry と actionCancel は、ジョブの操作の監査ログの種類。
 	actionRetry  = "job.retry"
 	actionCancel = "job.cancel"
+	// pgUniqueViolation は、一意性の制約に反したときの PostgreSQL のエラーコード。
+	pgUniqueViolation = "23505"
+	// jobUniqueIndex は、River が、同じ引数のジョブを重ねないために使うインデックス。
+	jobUniqueIndex = "river_job_unique_idx"
 )
 
 var (
@@ -29,6 +34,8 @@ var (
 	ErrNotFound = errors.New("job not found")
 	// ErrNotRetryable は、再試行できないジョブを再試行しようとしたことを表す。
 	ErrNotRetryable = errors.New("a running job cannot be retried")
+	// ErrDuplicate は、同じ内容のジョブが既に待っているか動いているので、再試行できないことを表す。
+	ErrDuplicate = errors.New("the same job is already waiting or running")
 	// ErrNotCancellable は、取り消せないジョブを取り消そうとしたことを表す。
 	ErrNotCancellable = errors.New("this job cannot be cancelled")
 )
@@ -48,7 +55,7 @@ type Client interface {
 var _ Client = new(river.Client[pgx.Tx])
 
 // Retry は、ジョブ id を再試行し、actor の操作として監査ログに残す。監査ログに残せなければ、再試行しない。
-// ジョブがなければ ErrNotFound を、再試行できなければ ErrNotRetryable を返す。
+// ジョブがなければ ErrNotFound を、再試行できなければ ErrNotRetryable を、同じ内容のジョブが既に待っているか動いていれば ErrDuplicate を返す。
 func Retry(ctx context.Context, db Beginner, client Client, recorder audit.Recorder, actor *audit.Actor, id int64) (*rivertype.JobRow, error) {
 	job, err := get(ctx, client, id)
 	if err != nil {
@@ -58,7 +65,12 @@ func Retry(ctx context.Context, db Beginner, client Client, recorder audit.Recor
 		return nil, ErrNotRetryable
 	}
 
-	return change(ctx, db, recorder, actor, actionRetry, job, client.JobRetryTx)
+	retried, err := change(ctx, db, recorder, actor, actionRetry, job, client.JobRetryTx)
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == pgUniqueViolation && pgErr.ConstraintName == jobUniqueIndex {
+		return nil, ErrDuplicate
+	}
+
+	return retried, err
 }
 
 // Cancel は、ジョブ id を取り消し、actor の操作として監査ログに残す。監査ログに残せなければ、取り消さない。

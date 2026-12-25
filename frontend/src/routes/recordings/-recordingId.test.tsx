@@ -1,8 +1,11 @@
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { Environment, Network, RecordSource, Store, type GraphQLResponse } from 'relay-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { createRootValue } from '../../demo/data';
 import { createEventHub } from '../../demo/events';
+import { documentText } from '../../demo/documents';
 import { createExecutor } from '../../demo/executor';
 import { createDemoEnvironment, createTestEnvironment, renderRoute } from '../../test/route';
 import { Route } from './$recordingId';
@@ -80,5 +83,52 @@ describe('RecordingPage', () => {
     await act(() => vi.advanceTimersByTimeAsync(15_000));
     expect(screen.getByText('CMは見つかりませんでした')).toBeTruthy();
     expect(screen.queryByText('解析しています')).toBeNull();
+  });
+
+  test('タグの保存の応答を待つ間に足したタグは、応答が届いても残す', async () => {
+    const now = Date.now();
+    const recordingId = await completedRecording(now);
+    const executor = createExecutor(createRootValue(createEventHub(), now));
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const environment = new Environment({
+      network: Network.create(async (request, variables) => {
+        const response = await executor.execute(documentText(request), variables);
+        if (request.name === 'RecordingIdTagsMutation') {
+          await gate;
+        }
+
+        return response as GraphQLResponse;
+      }),
+      store: new Store(new RecordSource()),
+    });
+    await renderRoute(Route, '/recordings/$recordingId', `/recordings/${recordingId}`, environment);
+    const input = await screen.findByRole('combobox', { name: 'タグ' });
+    const save = screen.getByRole<HTMLButtonElement>('button', { name: '保存' });
+    const user = userEvent.setup();
+    const add = async (tag: string) => {
+      await user.click(input);
+      await user.keyboard(`${tag}{Enter}`);
+    };
+
+    await add('送ったタグ');
+    await user.click(save);
+    await add('続けて足したタグ');
+    await act(async () => {
+      release();
+      await gate;
+    });
+    await waitFor(() => expect(save.dataset['loading']).toBeUndefined());
+
+    expect(screen.getByText('送ったタグ')).toBeTruthy();
+    expect(screen.getByText('続けて足したタグ')).toBeTruthy();
+    expect(save.disabled).toBe(false);
+
+    // 続きを保存すると、サーバーのタグと同じになる。
+    await user.click(save);
+    await waitFor(() => expect(save.disabled).toBe(true));
+    expect(screen.getByText('続けて足したタグ')).toBeTruthy();
   });
 });

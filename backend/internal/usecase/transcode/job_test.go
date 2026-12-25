@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -114,6 +116,8 @@ type copyEncoder struct {
 	rate     float64
 	diffs    *transcode.FieldDiffs
 	measured []measurement
+	// during は、変換している間に呼ぶ。nil なら何もしない。
+	during func()
 }
 
 // measurement は、MeasureFields に渡されたファイルの名前と位置。
@@ -135,6 +139,9 @@ func (e *copyEncoder) Encode(_ context.Context, src io.Reader, preset *kyusu.Pre
 	}
 	if _, err := io.WriteString(progress, e.progress); err != nil {
 		return err
+	}
+	if e.during != nil {
+		e.during()
 	}
 
 	return os.WriteFile(out, b, 0o600)
@@ -256,6 +263,95 @@ func TestWorker(t *testing.T) {
 	// 変換し直しても、記録は 1 つのまま。
 	require.NoError(t, work(t, f, encoder, recordingID, preset720p))
 	assert.Len(t, f.otherFiles(t, recordingID), 1)
+}
+
+// remove は、録画 recordingID を、録画の削除 (library.Delete) と同じく、DB から消してから、変換した MP4 を消す。
+func (f *fixture) remove(t *testing.T, recordingID uuid.UUID) {
+	t.Helper()
+
+	_, err := f.pool.Exec(t.Context(), "DELETE FROM recordings WHERE id = $1", recordingID)
+	require.NoError(t, err)
+	if err := os.Remove(filepath.Join(f.dir, outputName)); err != nil {
+		require.ErrorIs(t, err, os.ErrNotExist)
+	}
+}
+
+// TestWorkerFileMode は、変換した MP4 を、録画ファイルと同じ権限で作ることを確認する。
+// 一時ファイルの権限 (0600) のままにすると、ほかのユーザーで動くプログラムが読めない。
+func TestWorkerFileMode(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recordingID := f.recording(t, tsPackets(10))
+	require.NoError(t, work(t, f, new(copyEncoder), recordingID, preset720p))
+	assert.Equal(t, plainFileMode(t), fileMode(t, filepath.Join(f.dir, outputName)))
+}
+
+// plainFileMode は、録画ファイルと同じく、umask を引いた 0644 の権限を返す。
+func plainFileMode(t *testing.T) os.FileMode {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "plain")
+	file, err := os.Create(path)
+	require.NoError(t, err)
+	require.NoError(t, file.Close())
+
+	return fileMode(t, path) & 0o644
+}
+
+func fileMode(t *testing.T, path string) os.FileMode {
+	t.Helper()
+
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+
+	return info.Mode().Perm()
+}
+
+// TestWorkerLongName は、録画ファイルの名前が長さの上限 (250 バイト) いっぱいでも、変換できることを確認する。
+// 画質と拡張子を足すと、ファイルシステムの上限 (255 バイト) を超えるので、名前を切り詰めて置く。
+func TestWorkerLongName(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	content := tsPackets(10)
+	recordingID := f.recording(t, content)
+	long := "anime/aa" + strings.Repeat("あ", 81) + ".m2ts"
+	require.NoError(t, os.Rename(filepath.Join(f.dir, segmentName), filepath.Join(f.dir, long)))
+	_, err := f.pool.Exec(t.Context(), "UPDATE recording_files SET path = $2 WHERE recording_id = $1", recordingID, long)
+	require.NoError(t, err)
+
+	require.NoError(t, work(t, f, new(copyEncoder), recordingID, "1080p-hevc"))
+	files := f.otherFiles(t, recordingID)
+	require.Len(t, files, 1)
+	written, err := os.ReadFile(filepath.Join(f.dir, files[0].path))
+	require.NoError(t, err)
+	assert.Equal(t, content, written)
+	assert.Empty(t, leftovers(t, f.dir))
+}
+
+// TestWorkerRemovesOutputOfDeletedRecording は、変換している間に録画が消されたら、置いた MP4 を残さずに取りやめることを確認する。
+// 前に変換した MP4 を置き換えるときも、消した録画のファイルを作り直したままにしない。
+func TestWorkerRemovesOutputOfDeletedRecording(t *testing.T) {
+	t.Parallel()
+
+	for _, again := range []bool{false, true} {
+		t.Run(fmt.Sprintf("again=%t", again), func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordingID := f.recording(t, tsPackets(10))
+			if again {
+				require.NoError(t, work(t, f, new(copyEncoder), recordingID, preset720p))
+			}
+			encoder := &copyEncoder{during: func() { f.remove(t, recordingID) }}
+
+			var cancel *river.JobCancelError
+			require.ErrorAs(t, work(t, f, encoder, recordingID, preset720p), &cancel)
+			assert.NoFileExists(t, filepath.Join(f.dir, outputName))
+			assert.Empty(t, leftovers(t, f.dir))
+		})
+	}
 }
 
 // TestWorkerWaitsForJoinedFile は、セグメントをつないだ後、つないだファイルに置き換えるまでは、変換せずに後でやり直すことを確認する (#1719)。

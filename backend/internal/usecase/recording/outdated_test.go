@@ -67,7 +67,7 @@ func TestWorkerDefersToCompatiblePeers(t *testing.T) {
 			acquired := make(chan struct{}, 1)
 			_, _ = f.startWorkerWithOptions(t, holder, recording.NewRecordingLeases(f.pool), &recording.WorkerOptions{
 				LeaseTTL: 10 * time.Second, RenewInterval: 20 * time.Millisecond, AcquireInterval: 50 * time.Millisecond,
-				HandoverTimeout: shortHandoverTimeout, ReleaseCooldown: 0, DatabaseClock: false, PollOnly: true, PollInterval: 50 * time.Millisecond,
+				HandoverTimeout: shortHandoverTimeout, ReleaseCooldown: 0, DatabaseTimeout: 0, DatabaseClock: false, PollOnly: true, PollInterval: 50 * time.Millisecond,
 				DeferAcquire: recording.DeferToCompatiblePeers(f.pool, f.clock, holder, latest), OnCooldown: nil,
 			}, func(ctx context.Context, _ *recording.Assignment) error {
 				acquired <- struct{}{}
@@ -102,7 +102,7 @@ func TestWorkerRecordsAcquirePause(t *testing.T) {
 	require.NoError(t, err)
 	_, _ = f.startWorkerWithOptions(t, holder, recording.NewRecordingLeases(f.pool), &recording.WorkerOptions{
 		LeaseTTL: 10 * time.Second, RenewInterval: 20 * time.Millisecond, AcquireInterval: 50 * time.Millisecond,
-		HandoverTimeout: shortHandoverTimeout, ReleaseCooldown: time.Minute, DatabaseClock: false, PollOnly: true, PollInterval: 50 * time.Millisecond,
+		HandoverTimeout: shortHandoverTimeout, ReleaseCooldown: time.Minute, DatabaseTimeout: 0, DatabaseClock: false, PollOnly: true, PollInterval: 50 * time.Millisecond,
 		DeferAcquire: nil, OnCooldown: recording.PauseAcquiring(f.pool, holder),
 	}, func(context.Context, *recording.Assignment) error {
 		return recording.ErrRecorderUnavailable

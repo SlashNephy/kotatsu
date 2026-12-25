@@ -11,8 +11,8 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/web/streamapi"
 )
 
-// TestDrainer は、止める前の通知を始めたら、ライブ視聴と録画のストリームがなくなるまで待ち、
-// なくならなければ上限の時間で諦めることを確認する (#1085)。データ放送のストリームは待たない。
+// TestDrainer は、止める前の通知を始めたら、データ放送を除くストリームがなくなるまで待ち、
+// なくならなければ上限の時間で諦めることを確認する (#1085、#3072)。
 func TestDrainer(t *testing.T) {
 	t.Parallel()
 
@@ -28,6 +28,7 @@ func TestDrainer(t *testing.T) {
 		{name: "ストリームがない", kind: "", timeout: time.Minute, wantMin: 0, wantMax: 100 * time.Millisecond},
 		{name: "ライブ視聴がつなぎ直した", kind: streamapi.StreamKindLive, closeAfter: 300 * time.Millisecond, timeout: time.Minute, wantMin: 300 * time.Millisecond, wantMax: time.Second},
 		{name: "録画の再生がつなぎ直さない", kind: streamapi.StreamKindRecording, timeout: 500 * time.Millisecond, wantMin: 500 * time.Millisecond, wantMax: 900 * time.Millisecond},
+		{name: "ライブラリのファイルの再生がつなぎ直した", kind: streamapi.StreamKindLibrary, closeAfter: 300 * time.Millisecond, timeout: time.Minute, wantMin: 300 * time.Millisecond, wantMax: time.Second},
 		{name: "データ放送は待たない", kind: streamapi.StreamKindDataBroadcast, timeout: time.Minute, wantMin: 0, wantMax: 100 * time.Millisecond},
 	}
 	for _, tt := range tests {

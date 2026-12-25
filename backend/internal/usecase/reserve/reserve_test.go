@@ -136,6 +136,90 @@ func TestCreateProgramKeepsOneReservationPerProgram(t *testing.T) {
 	assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM audit_events WHERE action = 'reservation.create'"))
 }
 
+// TestCreateProgramOverExisting は、手動予約のある番組をもう一度予約したとき、人の操作で、予約が無効だった場合だけ、新しい設定で有効に戻すことを確認する。
+func TestCreateProgramOverExisting(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		enabled        bool
+		enableExisting bool
+		wantEnabled    bool
+		// wantUpdated は、渡した設定に書き直し、監査ログに残すかどうか。
+		wantUpdated bool
+	}{
+		{name: "無効の予約を人が予約し直した", enabled: false, enableExisting: true, wantEnabled: true, wantUpdated: true},
+		{name: "無効の予約のある番組を取り込んだ", enabled: false, enableExisting: false, wantEnabled: false, wantUpdated: false},
+		{name: "有効な予約を人が予約し直した", enabled: true, enableExisting: true, wantEnabled: true, wantUpdated: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			first, _, err := f.reservations.CreateProgram(t.Context(), f.pool, f.user, programInput())
+			require.NoError(t, err)
+			_, err = f.reservations.Update(t.Context(), f.pool, f.user, first.ID, &reserve.Update{
+				Enabled: &tt.enabled, FollowEventRelay: nil, Overrides: nil, StartAt: nil, EndAt: nil, Name: nil,
+			})
+			require.NoError(t, err)
+			const updates = "SELECT count(*) FROM audit_events WHERE action = 'reservation.update'"
+			before := f.count(t, updates)
+
+			in := programInput()
+			in.EnableExisting = tt.enableExisting
+			in.Overrides = &domain.RecordingOverrides{EndMarginSeconds: new(120)}
+			got, created, err := f.reservations.CreateProgram(t.Context(), f.pool, f.user, in)
+			require.NoError(t, err)
+			assert.False(t, created)
+			assert.Equal(t, first.ID, got.ID)
+			assert.Equal(t, tt.wantEnabled, got.Enabled)
+			wantOverrides := new(domain.RecordingOverrides)
+			if tt.wantUpdated {
+				wantOverrides = in.Overrides
+			}
+			assert.Equal(t, wantOverrides, got.Overrides)
+			assert.Equal(t, tt.wantUpdated, f.count(t, updates) > before)
+		})
+	}
+}
+
+// TestUpdateKeepsConcurrentChanges は、予約の設定を変える間に、別の操作が確定した時刻と無効を、古い値に戻さないことを確認する。
+func TestUpdateKeepsConcurrentChanges(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	reservation, _, err := f.reservations.CreateProgram(t.Context(), f.pool, f.user, programInput())
+	require.NoError(t, err)
+
+	// 別の操作が行を書き換えて確定する前に、設定の変更を始め、行のロックを待つところまで進めてから確定する。
+	tx, err := f.pool.Begin(t.Context())
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
+	_, err = tx.Exec(t.Context(),
+		"UPDATE reservations SET start_at = start_at + interval '30 minutes', end_at = end_at + interval '30 minutes', enabled = false WHERE id = $1",
+		reservation.ID)
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.reservations.Update(t.Context(), f.pool, f.user, reservation.ID, &reserve.Update{
+			Enabled: nil, FollowEventRelay: nil, Overrides: &domain.RecordingOverrides{Priority: new(3)}, StartAt: nil, EndAt: nil, Name: nil,
+		})
+		done <- err
+	}()
+	require.Eventually(t, func() bool {
+		return f.count(t, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") > 0
+	}, 10*time.Second, 10*time.Millisecond)
+	require.NoError(t, tx.Commit(t.Context()))
+	require.NoError(t, <-done)
+
+	got, err := query.New(f.pool).GetReservation(t.Context(), reservation.ID)
+	require.NoError(t, err)
+	assert.Equal(t, reservation.StartAt.Add(30*time.Minute), got.StartAt)
+	assert.False(t, got.Enabled)
+	assert.Equal(t, &domain.RecordingOverrides{Priority: new(3)}, got.Overrides)
+}
+
 // TestProgramReservationKeepsCopyAfterEPGRemoval は、番組が EPG から消えても、予約の番組情報を取得できることを確認する。
 func TestProgramReservationKeepsCopyAfterEPGRemoval(t *testing.T) {
 	t.Parallel()
