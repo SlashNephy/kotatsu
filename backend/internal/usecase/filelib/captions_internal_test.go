@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -78,10 +79,18 @@ func TestCaptionsWorker(t *testing.T) {
 		{Start: 2 * time.Second, End: 3 * time.Second, Text: "こんにちは"},
 	}}
 	now := time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
-	worker := NewCaptionsWorker(f.worker.libraries, f.reader.Indexer(), clocktest.NewFake(now),
+	// 前のジョブが途中で落ちて残した作業ディレクトリ。
+	workDir := t.TempDir()
+	abandoned := filepath.Join(workDir, "kotatsu-captions-1")
+	require.NoError(t, os.Mkdir(abandoned, 0o700))
+	require.NoError(t, os.Chtimes(abandoned, now.Add(-24*time.Hour), now.Add(-24*time.Hour)))
+	worker := NewCaptionsWorker(f.worker.libraries, f.reader.Indexer(), clocktest.NewFake(now), slog.New(slog.DiscardHandler),
 		func(context.Context) (autocaption.Transcriber, error) { return transcriber, nil },
-		func() (autocaption.ReaderExtractor, error) { return audio.extract, nil }, t.TempDir())
+		func() (autocaption.ReaderExtractor, error) { return audio.extract, nil }, workDir)
 	require.NoError(t, worker.Work(t.Context(), &river.Job[CaptionsArgs]{JobRow: nil, Args: args}))
+	entries, err := os.ReadDir(workDir)
+	require.NoError(t, err)
+	assert.Empty(t, entries, "残っていた作業ディレクトリも、自分の作業ディレクトリも残さない")
 	assert.Equal(t, file.Entry.Size, audio.read, "ライブラリの口でファイルを読み通す")
 	assert.Equal(t, uint16(0x0400), audio.serviceID, "TS から読んだサービスの音声を取り出す")
 	result, ok := f.reader.Indexer().Captions(f.ref, file.ID())
@@ -120,7 +129,7 @@ func TestCaptionsWorkerWriting(t *testing.T) {
 	file := f.open(t)
 	require.True(t, file.Writing)
 	audio := &fakeAudio{offset: 0, err: nil, read: 0, serviceID: 0}
-	worker := NewCaptionsWorker(f.worker.libraries, f.reader.Indexer(), clocktest.NewFake(now),
+	worker := NewCaptionsWorker(f.worker.libraries, f.reader.Indexer(), clocktest.NewFake(now), slog.New(slog.DiscardHandler),
 		func(context.Context) (autocaption.Transcriber, error) { return &fakeTranscriber{cues: nil}, nil },
 		func() (autocaption.ReaderExtractor, error) { return audio.extract, nil }, t.TempDir())
 	args := CaptionsArgs{Library: internalLibrary, Path: internalShowTS, FileID: file.ID()}
@@ -136,7 +145,7 @@ func TestCaptionsWorkerNotConfigured(t *testing.T) {
 	t.Parallel()
 
 	f := newImagesFixture(t)
-	worker := NewCaptionsWorker(f.worker.libraries, f.reader.Indexer(), clocktest.NewFake(time.Now()),
+	worker := NewCaptionsWorker(f.worker.libraries, f.reader.Indexer(), clocktest.NewFake(time.Now()), slog.New(slog.DiscardHandler),
 		func(context.Context) (autocaption.Transcriber, error) { return nil, autocaption.ErrNotConfigured },
 		func() (autocaption.ReaderExtractor, error) { return nil, errors.New("unused") }, t.TempDir())
 	args := CaptionsArgs{Library: internalLibrary, Path: internalShowTS, FileID: f.open(t).ID()}

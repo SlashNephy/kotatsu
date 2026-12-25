@@ -67,8 +67,8 @@ func libraryJobsOf(deps *Deps) filelib.JobInserter {
 
 // newLibraryCaptionsWorker は、ライブラリのファイルの音声から字幕を自動生成する Worker を作る (設計書 5.8)。録画と同じく、whisper-cli とモデルは
 // ジョブごとに探し、取り出した音声は kyusu と同じ一時領域に置く。
-func newLibraryCaptionsWorker(deps *Deps, parts *libraryParts, lowerer *procprio.Lowerer) *filelib.CaptionsWorker {
-	return filelib.NewCaptionsWorker(parts.libraries, parts.indexer, deps.Clock,
+func newLibraryCaptionsWorker(deps *Deps, parts *libraryParts, lowerer *procprio.Lowerer, logger *slog.Logger) *filelib.CaptionsWorker {
+	return filelib.NewCaptionsWorker(parts.libraries, parts.indexer, deps.Clock, logger.With(slog.String("component", "library_captions")),
 		func(ctx context.Context) (autocaption.Transcriber, error) {
 			// 録画と同じく、管理者が画面で選んだスレッドの数をジョブごとに読む。
 			system, err := settings.Load(ctx, poolOf(deps))
