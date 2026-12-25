@@ -480,7 +480,7 @@ func missingSections(times []float64, fps float64) []Section {
 	return out
 }
 
-// alignTimes は、ファイルの時刻のままのフレームの時刻 raw (秒) から、区間を出すのに使う時刻を返す。
+// alignTimes は、ファイルの時刻のままのフレームの時刻 raw (秒) から、区間を出すのに使う時刻を返す。fps は、raw のフレームレート。
 // 先への空きは、録画が途切れた時間なので、そのまま残す (CM の区間は、途切れた時間も含めて数える。設計書 6.1)。
 // 時刻が戻った所は、前のフレームの続きとみなして詰める。時刻が一時だけ飛んで元に戻る所は、その間のフレームだけを続きとみなす。
 // 壊れた時刻が少しあるだけで、その後の時刻がすべてずれるのを防ぐためである。
@@ -493,7 +493,7 @@ func alignTimes(raw []float64, fps float64) []float64 {
 	for i, t := range raw {
 		if i > 0 && i >= broken {
 			gap := t - previous
-			if gap < -maxTimeDisorder || gap >= missingGap.Seconds() {
+			if gap < -maxTimeDisorder || gap > 1/fps+maxTimeDisorder {
 				broken = brokenUntil(raw, i, previous, fps)
 			}
 			if i >= broken && (gap < -maxTimeDisorder || gap > maxTimeGap) {
@@ -511,15 +511,15 @@ func alignTimes(raw []float64, fps float64) []float64 {
 }
 
 // brokenUntil は、i 番目のフレームで previous から飛んだ時刻が、maxTimeDetour のうちに previous の続きへ戻るなら、戻ったフレームの番号を返す。
-// 戻らなければ i を返す。戻った時刻は、間のフレームの数から見込む時刻と比較する。フレームが欠けることも、フレームレートの半分に減らすこともある
-// (BS4K の HEVC) ので、見込みの 2 倍と missingGap までの遅れは、続きとみなす。
+// 戻らなければ i を返す。戻った時刻は、間のフレームの数から見込む時刻と比較する。間のフレームが欠けることもあるので、
+// missingGap までの遅れは、続きとみなす。
 func brokenUntil(raw []float64, i int, previous, fps float64) int {
 	limit := min(len(raw), i+int(maxTimeDetour.Seconds()*fps))
 	for j := i + 1; j < limit; j++ {
 		elapsed := float64(j-i+1) / fps
 		since := raw[j] - previous
 		// 先へ飛んだときは、飛んだ先より前へ戻ったときだけ、戻ったとみなす。
-		if since >= elapsed-maxTimeDisorder && since < 2*elapsed+missingGap.Seconds() && (raw[i] < previous || raw[j] < raw[i]-maxTimeDisorder) {
+		if since >= elapsed-maxTimeDisorder && since < elapsed+missingGap.Seconds() && (raw[i] < previous || raw[j] < raw[i]-maxTimeDisorder) {
 			return j
 		}
 	}
@@ -604,20 +604,20 @@ func (d *LogoDetector) measure(ctx context.Context, input *Input, video *videoIn
 		return nil, err
 	}
 	wg.Wait()
-	times := alignTimes(raw, video.fps)
 	// フレームと時刻は順番で照合するので、数が合わなければ、対応がずれている (#1505 の H)。
-	if len(times) != len(measures) {
-		return nil, fmt.Errorf("%w: %d frames but %d timestamps", errLogoUnusable, len(measures), len(times))
+	if len(raw) != len(measures) {
+		return nil, fmt.Errorf("%w: %d frames but %d timestamps", errLogoUnusable, len(measures), len(raw))
 	}
-	if len(times) == 0 {
+	if len(raw) == 0 {
 		return nil, ErrNoVideo
 	}
 	// 縮める映像では、参照されないフレームをデコードしないので、計測したフレームレートは映像のフレームレートと違う。区間を出すときのウィンドウやならしは、
 	// フレームの数で数えるので、計測したフレームレートを使う。
 	fps := video.fps
 	if scale > 1 {
-		fps = measuredRate(times, video.fps)
+		fps = measuredRate(raw, video.fps)
 	}
+	times := alignTimes(raw, fps)
 
 	material := &Material{
 		Fps: fps, Duration: video.duration, Corner: learned.Corner, Box: learned.Box, Times: times, Measures: measures,
@@ -1006,7 +1006,7 @@ type frameLog struct {
 }
 
 // showinfoFrame は、showinfo が出すフレームの行の、フレームの番号と時刻 (秒) の組。
-var showinfoFrame = regexp.MustCompile(`n:\s*(\d+)\s+pts:\s*\S+\s+pts_time:(-?[0-9.]+)`)
+var showinfoFrame = regexp.MustCompile(`n:\s*(\d+)\s+pts:\s*\S+\s+pts_time:(-?[0-9.]+(?:e[+-]?[0-9]+)?)`)
 
 // parseFrameLog は、FFmpeg の標準エラー出力から、showinfo のフレームの時刻と、-progress のまとまりを読む。
 //

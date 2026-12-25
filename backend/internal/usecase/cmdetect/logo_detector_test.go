@@ -249,6 +249,16 @@ func TestParseFrameLog(t *testing.T) {
 	assert.Equal(t, 2, blocks)
 }
 
+// TestParseFrameLogExponent は、0 に近い時刻が指数で書かれていても、桁を取り違えずに読むことを確認する。FFmpeg の古い版は、%.6g で書く。
+func TestParseFrameLogExponent(t *testing.T) {
+	t.Parallel()
+
+	times, _ := cmdetect.ParseFrameLog("[Parsed_showinfo_2 @ 0x1] n:   0 pts:     -1 pts_time:-1.11111e-05 duration:   3003\n" +
+		"[Parsed_showinfo_2 @ 0x1] n:   1 pts:      8 pts_time:8.88889e-05 duration:   3003\n")
+
+	assert.Equal(t, []float64{-1.11111e-05, 8.88889e-05}, times)
+}
+
 // TestParseFrameLogHugeFrameNumber は、ログに紛れた大きなフレームの番号で、長く回らずに読み終えることを確認する。
 // 番号が抜けた分は、フレームと時刻の数が合わなくなるので、呼ぶ側がロゴを使わずに見分け直す。
 func TestParseFrameLogHugeFrameNumber(t *testing.T) {
@@ -913,6 +923,7 @@ func TestAlignTimesBroadcastRate(t *testing.T) {
 		{name: "空きの後で 5 秒の間だけ 60 秒戻る", from: 2000, to: 2150, by: -60, want: clean},
 		{name: "空きの後で終わりまで 60 秒戻る", from: 2000, to: 3000, by: -60, want: clean},
 		{name: "空きの後で終わりまで 0.5 秒戻る", from: 2000, to: 3000, by: -0.5, want: clean},
+		{name: "1 フレームだけ 0.5 秒先へ飛ぶ", from: 300, to: 301, by: 0.5, want: clean},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
