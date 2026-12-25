@@ -82,6 +82,10 @@ const (
 	pendingRecordFor = 30 * time.Second
 	// pendingStopTimeout は、handover-before-start で、止めた mikan が止まるまでの時間の上限。引き継ぎを待つ時間の上限 (20 秒) より短くする。
 	pendingStopTimeout = 10 * time.Second
+	// firstAddressPort と addressPorts は、プロセスが待ち受けるポートを選ぶ範囲の、始まりと数 (20000〜29999)。
+	// ポート 0 で待ち受けるソケットや外へつなぐ接続に OS が割り当てる範囲 (Linux の既定は 32768〜60999) と重ならないようにする。
+	firstAddressPort = 20000
+	addressPorts     = 10000
 )
 
 func main() {
@@ -1075,21 +1079,35 @@ func (s *stack) startOn(ctx context.Context, binary, role, dbURL string) (*proce
 	return p, nil
 }
 
-// freeAddress は、空いているポートのアドレスを返す。空きを確認してからプロセスが使うまでの間に、次に起動するプロセスにも
-// 同じポートを選ばないよう、この場面で既に選んだものを避ける。避けたポートは、選び終わるまで開いたままにし、続けて選ばれないようにする。
+// freeAddress は空いているポートのアドレスを返す。空きを確認してからプロセスが使うまでの間に取られないよう、次のように選ぶ。
+//   - ポート 0 で待ち受けるソケット (neko と mikan のメトリクスなど) や外へつなぐ接続に OS が割り当てる範囲を避ける。
+//   - 次に起動するプロセスにも同じポートを選ばないよう、この場面で既に選んだものを避ける。
+//
+// 同じ範囲のポートを番号で指定して待ち受けるほかのプログラムには、確認した後に取られることがある。
 func (s *stack) freeAddress(ctx context.Context) (string, error) {
 	var config net.ListenConfig
-	for {
-		ln, err := config.Listen(ctx, "tcp", "127.0.0.1:0")
+	var lastErr error
+	// 同じマシンで同時に流すほかの e2erecording と同じポートから探し始めないよう、プロセス ID でずらす。
+	start := os.Getpid() + len(s.processes)
+	for i := range addressPorts {
+		address := fmt.Sprintf("127.0.0.1:%d", firstAddressPort+(start+i)%addressPorts)
+		if slices.ContainsFunc(s.processes, func(p *process) bool { return p.address == address }) {
+			continue
+		}
+		ln, err := config.Listen(ctx, "tcp", address)
 		if err != nil {
-			return "", fmt.Errorf("failed to find a free port: %w", err)
+			lastErr = err
+
+			continue
 		}
-		address := ln.Addr().String()
-		defer ln.Close()
-		if !slices.ContainsFunc(s.processes, func(p *process) bool { return p.address == address }) {
-			return address, nil
+		if err := ln.Close(); err != nil {
+			return "", fmt.Errorf("failed to release a free port: %w", err)
 		}
+
+		return address, nil
 	}
+
+	return "", fmt.Errorf("failed to find a free port: %w", lastErr)
 }
 
 // terminate は、プロセスに SIGTERM を送る。Kubernetes が Pod を止めるときと同じ。
