@@ -68,7 +68,7 @@ func (s *Store) Scan(poolID string) ([]*Entry, error) {
 	defer root.Close()
 
 	entries := []*Entry{}
-	err = fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
+	err = fs.WalkDir(scanFS{FS: root.FS()}, ".", func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return ignoreRemoved(err, rel == ".")
 		}
@@ -112,6 +112,35 @@ func (s *Store) Scan(poolID string) ([]*Entry, error) {
 	return entries, nil
 }
 
+// scanFS は、走査するファイルシステム。Windows では、消えかけのディレクトリを読むと、見つからないエラーではなく、アクセスを拒否されたエラーになる。
+// 消え終わるか、同じ名前で作り直されるまで、少し待って読み直す。権限がないときとは区別できないので、待っても読めなければ、そのエラーのままにする。
+type scanFS struct {
+	fs.FS
+}
+
+var (
+	_ fs.ReadDirFS = scanFS{FS: nil}
+	_ fs.StatFS    = scanFS{FS: nil}
+)
+
+func (f scanFS) ReadDir(name string) ([]fs.DirEntry, error) {
+	for attempt := 1; ; attempt++ {
+		entries, err := fs.ReadDir(f.FS, name)
+		if !waitForRemoval(err, attempt) {
+			return entries, err
+		}
+	}
+}
+
+func (f scanFS) Stat(name string) (fs.FileInfo, error) {
+	for attempt := 1; ; attempt++ {
+		info, err := fs.Stat(f.FS, name)
+		if !waitForRemoval(err, attempt) {
+			return info, err
+		}
+	}
+}
+
 // ignoreRemoved は、走査の途中のエラー err が、走査している間に消えたことを表すなら nil を返し、ほかのエラーはそのまま返す。
 // 走査の始まりのディレクトリ (start) がなければ、走査できていないので、エラーのままにする。
 func ignoreRemoved(err error, start bool) error {
@@ -126,7 +155,7 @@ func ignoreRemoved(err error, start bool) error {
 // 中にディレクトリがあれば、生成ファイルのディレクトリではない (removeSegmentDir で消せない) ので、ErrInvalidPath を返す。
 func segmentDirEntry(root *os.Root, dir string) (*Entry, error) {
 	entry := &Entry{Path: dir, SegmentDir: true, Size: 0, ModifiedAt: time.Time{}, ChangedAt: time.Time{}}
-	err := fs.WalkDir(root.FS(), dir, func(rel string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(scanFS{FS: root.FS()}, dir, func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return ignoreRemoved(err, rel == dir)
 		}
