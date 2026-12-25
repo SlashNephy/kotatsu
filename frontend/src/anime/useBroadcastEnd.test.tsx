@@ -46,9 +46,10 @@ function broadcast(id: number, startIn: number) {
 }
 
 // remaining は、サーバーと同じく、まだ終わっていない放送だけを返す。1 つは放送中で、もう 1 つは 2 時間後に始まる。
-function remaining() {
+// lagMs は、サーバーの時計が端末より遅れている時間。
+function remaining(lagMs: number) {
   return [broadcast(1, -10), broadcast(2, 120)].filter(
-    ({ program }) => Date.parse(program.endAt) > Date.now(),
+    ({ program }) => Date.parse(program.endAt) > Date.now() - lagMs,
   );
 }
 
@@ -85,7 +86,7 @@ const imported = {
   entryCount: 1,
 };
 
-test.each<{ name: string; element: ReactNode }>([
+const libraries: { name: string; element: ReactNode }[] = [
   {
     name: 'アニメ',
     element: (
@@ -107,18 +108,25 @@ test.each<{ name: string; element: ReactNode }>([
       <DramaLibrary filters={{ status: 'WATCHING', period: undefined, weekday: undefined }} />
     ),
   },
-])('$name: 開いたまま放送が終わったら、次の放送に進める', async ({ element }) => {
+];
+
+test.each(
+  libraries.flatMap((library) => [
+    { ...library, clock: 'サーバーと同じ時計', lagMs: 0 },
+    { ...library, clock: 'サーバーより 2 秒進んだ時計', lagMs: 2000 },
+  ]),
+)('$name ($clock): 開いたまま放送が終わったら、次の放送に進める', async ({ element, lagMs }) => {
   const environment = createDemoEnvironment(
     {
       animeLibrary: () => ({
         enabled: true,
         imports: [imported],
-        works: [{ ...animeWork, broadcasts: remaining() }],
+        works: [{ ...animeWork, broadcasts: remaining(lagMs) }],
       }),
       animeWishlist: () => ({ works: [] }),
       dramaLibrary: () => ({
         enabled: true,
-        works: [{ ...dramaWork, nextBroadcast: remaining()[0] ?? null }],
+        works: [{ ...dramaWork, nextBroadcast: remaining(lagMs)[0] ?? null }],
       }),
     },
     { now },
@@ -126,7 +134,9 @@ test.each<{ name: string; element: ReactNode }>([
   await renderWithRouter(element, environment);
   expect(await screen.findByText('放送中')).toBeTruthy();
 
-  await act(() => vi.advanceTimersByTimeAsync(11 * minuteMs));
+  // 終わった直後に読み直すところと、その後を分けて進める。
+  await act(() => vi.advanceTimersByTimeAsync(10 * minuteMs));
+  await act(() => vi.advanceTimersByTimeAsync(2 * minuteMs));
 
   await waitFor(() => expect(screen.queryByText('放送中')).toBeNull());
   expect(screen.getByText('あと1時間')).toBeTruthy();
