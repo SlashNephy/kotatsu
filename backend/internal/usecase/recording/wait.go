@@ -210,15 +210,14 @@ func (r *Recorder) waitForBroadcast(
 				return buffered, endNone, nil
 			}
 		case result := <-results:
-			now := r.clock.Now()
-			buffered.add(now, result.data)
+			buffered.add(r.clock.Now(), result.data)
 			if _, err := analyzer.Write(result.data); err != nil {
 				return nil, endNone, fmt.Errorf("failed to analyze the stream: %w", err)
 			}
 			if result.err != nil {
 				return nil, endNone, result.err
 			}
-			tracker.observeBroadcast(ctx, now)
+			tracker.observeBroadcast(ctx)
 			if r.stopWaiting(ctx, logger, tracker, since) {
 				return buffered, endNone, nil
 			}
