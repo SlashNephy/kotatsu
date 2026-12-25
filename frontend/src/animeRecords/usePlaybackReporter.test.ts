@@ -261,8 +261,8 @@ describe('usePlaybackReporter', () => {
       vi.advanceTimersByTime(30_000);
 
       const sent = sending.variables.intervals[0];
-      const [next] = commit.mock.calls[1]?.[0].variables.intervals;
-      expect(next.from).toBe(delivered ? sent.to : sent.from);
+      const next = commit.mock.calls[1]?.[0];
+      expect(next.variables.intervals[0].from).toBe(delivered ? sent.to : sent.from);
       player.unmount();
     },
   );
