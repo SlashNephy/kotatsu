@@ -392,14 +392,14 @@ func (a *Analyzer) followPCRPID() {
 	}
 }
 
-// discardPayload は、ペイロードを読めなかった PID の、組み立て中のセクションと I フレームの探索を破棄する。
-// 欠けたペイロードをまたいでつなぐと、壊れたセクションや、別の PES の位置をインデックスに書いてしまうからである。
+// discardPayload は、ペイロードを読めなかった PID の、組み立て中のセクション、I フレームの探索、映像の形式の探索を破棄する。
+// 欠けたペイロードをまたいでつなぐと、壊れたセクションや誤った映像の形式を読んだり、別の PES の位置をインデックスに書いたりしてしまうからである。
 func (a *Analyzer) discardPayload(pid uint16) {
 	if assembler := a.sections[pid]; assembler != nil {
 		assembler.reset()
 	}
 	if a.video != nil && a.video.pid == pid {
-		a.video.reset()
+		a.resetVideo()
 	}
 }
 
@@ -424,11 +424,9 @@ func (a *Analyzer) handleVideo(pkt *packet, offset int64, dropped bool) {
 		return
 	}
 	if dropped {
-		a.video.reset()
+		a.resetVideo()
 	}
-	if !dropped {
-		a.probeVideoFormat(pkt)
-	}
+	a.probeVideoFormat(pkt)
 
 	entry, ok := a.video.feed(pkt, offset)
 	if !ok {
@@ -443,6 +441,14 @@ func (a *Analyzer) handleVideo(pkt *packet, offset int64, dropped bool) {
 	}
 	if a.index != nil && a.indexErr == nil {
 		a.indexErr = a.index.Append(entry)
+	}
+}
+
+// resetVideo は、I フレームと映像の形式の、探索の途中の状態を破棄する。映像のパケットが欠けたときに呼ぶ。
+func (a *Analyzer) resetVideo() {
+	a.video.reset()
+	if a.videoProbe != nil {
+		a.videoProbe.reset()
 	}
 }
 

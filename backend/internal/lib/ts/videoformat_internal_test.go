@@ -36,6 +36,16 @@ func mpeg2Format() *VideoFormat {
 	return &VideoFormat{Codec: "mpeg2", Width: 1440, Height: 1080, Interlaced: true, FrameRate: 30000.0 / 1001}
 }
 
+// h264Format は、testdata の test-h264-1080i.ts の映像の形式を返す。
+func h264Format() *VideoFormat {
+	return &VideoFormat{Codec: "h264", Width: 1440, Height: 1080, Interlaced: true, FrameRate: 30000.0 / 1001}
+}
+
+// hevcFormat は、testdata の test-hevc.ts と test-hevc-main10.ts の映像の形式を返す。
+func hevcFormat() *VideoFormat {
+	return &VideoFormat{Codec: "hevc", Width: 320, Height: 180, Interlaced: false, FrameRate: 0}
+}
+
 // mpeg2Picture は、1 ピクチャ分のエレメンタリーストリームを作る。スライスは 68 個にする。
 func mpeg2Picture(pictureType byte, size int) []byte {
 	const sliceCount = 68
@@ -137,8 +147,6 @@ func TestVideoFormatAfterLeadingVideo(t *testing.T) {
 	const pictureSize = 50 << 10
 	filler := bytes.Repeat([]byte{0x5A}, pictureSize)
 	mpeg2ES := slices.Concat(mpeg2Header(), mpeg2Picture(pictureTypeI, pictureSize))
-	h264Format := &VideoFormat{Codec: "h264", Width: 1440, Height: 1080, Interlaced: true, FrameRate: 30000.0 / 1001}
-	hevcFormat := &VideoFormat{Codec: "hevc", Width: 320, Height: 180, Interlaced: false, FrameRate: 0}
 	// H.264 の SPS の後ろに NAL ユニットを続けたもの。SPS は途中で切れていて読めない。
 	brokenH264 := append([]byte{0, 0, 1, 0x67, 0x64, 0, 0, 1, 0x41, 0x9A}, filler...)
 	tests := []struct {
@@ -164,24 +172,24 @@ func TestVideoFormatAfterLeadingVideo(t *testing.T) {
 		},
 		{
 			name: "H.264", streamType: streamTypeH264,
-			leading: append([]byte{0, 0, 0, 1, 0x41, 0x9A}, filler...), count: 40, es: testVideoES(t, "test-h264-1080i.ts"), want: h264Format,
+			leading: append([]byte{0, 0, 0, 1, 0x41, 0x9A}, filler...), count: 40, es: testVideoES(t, "test-h264-1080i.ts"), want: h264Format(),
 		},
 		{
 			name: "H.264 after broken SPSs", streamType: streamTypeH264,
-			leading: brokenH264, count: 40, es: testVideoES(t, "test-h264-1080i.ts"), want: h264Format,
+			leading: brokenH264, count: 40, es: testVideoES(t, "test-h264-1080i.ts"), want: h264Format(),
 		},
 		{
 			// 0x02 0x01 は、IRAP でないピクチャ (TRAIL_R) の NAL ユニットのヘッダー。
 			name: "HEVC just below 512 KiB", streamType: streamTypeHEVC,
-			leading: append([]byte{0, 0, 0, 1, 0x02, 0x01}, filler...), count: 10, es: testVideoES(t, "test-hevc-main10.ts"), want: hevcFormat,
+			leading: append([]byte{0, 0, 0, 1, 0x02, 0x01}, filler...), count: 10, es: testVideoES(t, "test-hevc-main10.ts"), want: hevcFormat(),
 		},
 		{
 			name: "HEVC beyond 512 KiB", streamType: streamTypeHEVC,
-			leading: append([]byte{0, 0, 0, 1, 0x02, 0x01}, filler...), count: 11, es: testVideoES(t, "test-hevc-main10.ts"), want: hevcFormat,
+			leading: append([]byte{0, 0, 0, 1, 0x02, 0x01}, filler...), count: 11, es: testVideoES(t, "test-hevc-main10.ts"), want: hevcFormat(),
 		},
 		{
 			name: "HEVC 2 MB", streamType: streamTypeHEVC,
-			leading: append([]byte{0, 0, 0, 1, 0x02, 0x01}, filler...), count: 40, es: testVideoES(t, "test-hevc.ts"), want: hevcFormat,
+			leading: append([]byte{0, 0, 0, 1, 0x02, 0x01}, filler...), count: 40, es: testVideoES(t, "test-hevc.ts"), want: hevcFormat(),
 		},
 		{
 			name: "MPEG-2 without a sequence header", streamType: streamTypeMPEG2Video,
@@ -250,6 +258,125 @@ func TestVideoFormatAfterPacketLossInHeader(t *testing.T) {
 	require.Zero(t, next%PacketSize)
 	lost := slices.Concat(stream[:next], stream[next+PacketSize:])
 	assert.Equal(t, mpeg2Format(), readVideoFormat(t, lost))
+}
+
+// firstPayloadSize は、fuzzMux の PES の最初のパケットに入る、エレメンタリーストリームの長さ。
+// パケットのヘッダーは 4 バイト、PES のヘッダーは 14 バイト。
+const firstPayloadSize = PacketSize - 4 - 14
+
+// brokenPackets は、ペイロードを読めなくなるパケットの壊れ方を返す。どれも、壊した後のパケットを返す。欠けたなら空を返す。
+func brokenPackets() map[string]func(packet []byte) []byte {
+	return map[string]func(packet []byte) []byte{
+		"lost": func([]byte) []byte { return []byte{} },
+		"transport error": func(packet []byte) []byte {
+			packet[1] |= 0x80
+
+			return packet
+		},
+		"scrambled": func(packet []byte) []byte {
+			packet[3] |= 0x80
+
+			return packet
+		},
+		"malformed adaptation field": func(packet []byte) []byte {
+			packet[3] |= 0x20
+			packet[4] = 0xFF
+
+			return packet
+		},
+		"PES start without a header": func(packet []byte) []byte {
+			packet[1] |= 0x40
+
+			return packet
+		},
+	}
+}
+
+// breakPacket は、映像の PID の n 番目 (0 から) のパケットを broken で壊した TS を返す。
+func breakPacket(t *testing.T, stream []byte, n int, broken func(packet []byte) []byte) []byte {
+	t.Helper()
+
+	out := make([]byte, 0, len(stream))
+	video := 0
+	for packet := range slices.Chunk(stream, PacketSize) {
+		if parsePacket(packet).pid == fuzzVideoPID {
+			if video == n {
+				packet = broken(bytes.Clone(packet))
+			}
+			video++
+		}
+		out = append(out, packet...)
+	}
+	require.Greater(t, video, n)
+
+	return out
+}
+
+// TestVideoFormatAcrossBrokenPacket は、SPS の途中でパケットを読めなくなっても、SPS の前半と、欠けた後の映像をつないで
+// 誤った形式を読まず、次の SPS から形式を読むことを確認する。
+func TestVideoFormatAcrossBrokenPacket(t *testing.T) {
+	t.Parallel()
+
+	filler := bytes.Repeat([]byte{0x5A}, 10*PacketSize)
+	h264ES, hevcES := testVideoES(t, "test-h264-1080i.ts"), testVideoES(t, "test-hevc-main10.ts")
+	h264SPS, hevcSPS := indexVideoHeader(codecH264, h264ES), indexVideoHeader(codecHEVC, hevcES)
+	require.GreaterOrEqual(t, h264SPS, 0)
+	require.GreaterOrEqual(t, hevcSPS, 0)
+	// パケットの先頭ごとに、H.264 の SPS の NAL ユニットのヘッダーと同じ値を置いた映像。
+	fakeSPS := bytes.Repeat(append([]byte{0x67, 0x42, 0x10, 0x1E}, filler[:PacketSize-4-4]...), 10)
+	tests := []struct {
+		name       string
+		streamType byte
+		// head は、最初のパケットの末尾に置く、途中で切れるバイト列。
+		head []byte
+		// rest は、最初のパケットの後に続く映像。その最初のパケットを壊す。
+		rest []byte
+		// next は、SPS のないピクチャ、es は、SPS のあるピクチャ。
+		next, es []byte
+		want     *VideoFormat
+	}{
+		{
+			// profile_idc、constraint_set フラグ、level_idc までで切る。
+			name: "H.264 SPS", streamType: streamTypeH264, head: h264ES[h264SPS : h264SPS+7], rest: filler,
+			next: append([]byte{0, 0, 1, 0x41, 0x9A}, filler...), es: h264ES, want: h264Format(),
+		},
+		{
+			// profile_tier_level までで切る。
+			name: "HEVC SPS", streamType: streamTypeHEVC, head: hevcES[hevcSPS : hevcSPS+18], rest: filler,
+			next: append([]byte{0, 0, 1, 0x02, 0x01}, filler...), es: hevcES, want: hevcFormat(),
+		},
+		{
+			name: "H.264 start code", streamType: streamTypeH264, head: []byte{0, 0, 1}, rest: fakeSPS,
+			next: append([]byte{0, 0, 1, 0x41, 0x9A}, filler...), es: h264ES, want: h264Format(),
+		},
+	}
+	for _, tt := range tests {
+		first := slices.Concat(bytes.Repeat([]byte{0x5A}, firstPayloadSize-len(tt.head)), tt.head, tt.rest)
+		stream := videoStream(tt.streamType, [][]byte{first, tt.next, tt.es})
+		for name, broken := range brokenPackets() {
+			t.Run(tt.name+"/"+name, func(t *testing.T) {
+				t.Parallel()
+
+				assert.Equal(t, tt.want, readVideoFormat(t, breakPacket(t, stream, 1, broken)))
+			})
+		}
+	}
+}
+
+// TestVideoFormatJustAfterBrokenPacket は、映像に 1 つしかないシーケンスヘッダーの直前でパケットを読めなくなっても、
+// そのシーケンスヘッダーから形式を読むことを確認する。
+func TestVideoFormatJustAfterBrokenPacket(t *testing.T) {
+	t.Parallel()
+
+	leading := bytes.Repeat([]byte{0x5A}, firstPayloadSize+PacketSize-4)
+	stream := videoStream(streamTypeMPEG2Video, [][]byte{leading, slices.Concat(mpeg2Header(), mpeg2Picture(pictureTypeI, intraPictureSize))})
+	for name, broken := range brokenPackets() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, mpeg2Format(), readVideoFormat(t, breakPacket(t, stream, 1, broken)))
+		})
+	}
 }
 
 // TestVideoFormatProbeBuffer は、映像の形式を読めない映像が続いても、バッファが伸び続けないことを確認する。

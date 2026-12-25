@@ -42,7 +42,7 @@ const maxPOCCycle = 255
 // 録画は GOP の途中からも始まるので、最初のシーケンスヘッダーか SPS が来るまで、長さの上限を設けずに探す。
 type videoFormatProbe struct {
 	codec videoCodec
-	// started は、最初の PES の始まりを見たかどうか。PES の途中からは読まない。
+	// started は、PES の始まりを見たかどうか。PES の途中からは読まない。
 	started bool
 	// inHeader は、buf がシーケンスヘッダーか SPS の start code で始まるかどうか。
 	// false なら探している途中で、buf には、パケットの境界をまたぐ start code を見つけるのに要る末尾だけを残す。
@@ -56,12 +56,20 @@ func newVideoFormatProbe(codec videoCodec) *videoFormatProbe {
 	return &videoFormatProbe{codec: codec, started: false, inHeader: false, buf: make([]byte, 0, 1<<10), format: nil}
 }
 
+// reset は、バッファした映像を破棄し、次の PES の始まりから探し直す。パケットが欠けたときに呼ぶ。
+// 欠けた所の前後をつなぐと、途中で切れた SPS と後の映像を 1 つの SPS として読み、誤った形式を記録するためである。
+func (p *videoFormatProbe) reset() {
+	p.started, p.inHeader, p.buf = false, false, p.buf[:0]
+}
+
 // feed は、映像のパケットのペイロードを足し、形式を読めたら format に入れる。PES の始まりなら、ヘッダーを除く。
 func (p *videoFormatProbe) feed(pkt *packet) {
 	payload := pkt.payload
 	if pkt.payloadUnitStart {
 		es, _, ok := parsePESHeader(payload)
 		if !ok {
+			p.reset()
+
 			return
 		}
 		payload = es
