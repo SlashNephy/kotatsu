@@ -53,6 +53,16 @@ func TestResolve(t *testing.T) {
 		want       []outcome
 	}{
 		{
+			// 北と南の番組名は、どちらももう片方を含まないが、話数とサブタイトルが一致するので、短い番組名を介してつなぐ。
+			name: "longer series names through the shorter one",
+			broadcasts: []broadcast{
+				{name: "北の" + ep3Subtitle, serviceID: 1, startHour: 0},
+				{name: ep3Subtitle, serviceID: 2, startHour: 24},
+				{name: "南の" + ep3Subtitle, serviceID: 3, startHour: 48},
+			},
+			want: []outcome{keep, {recorded: false, instead: 0}, {recorded: false, instead: 0}},
+		},
+		{
 			name: "the earliest broadcast across stations",
 			broadcasts: []broadcast{
 				{name: ep3Subtitle, serviceID: 1, startHour: 24},
