@@ -107,7 +107,7 @@ func TestRecorderYieldsTunerToHigherPriority(t *testing.T) {
 			t.Parallel()
 
 			f := newFixture(t)
-			client := f.singleTuner(t, eitPFPackets(tt.present, tt.following))
+			client := f.singleTuner(t, eitPFPacketsFrom(new(byte), 0x0400, tt.present, tt.following))
 			// 13:30 から 14:30 までの番組と、14:00 からの、優先度の高い別の局の番組。
 			low := f.reserve(t, 0)
 			f.lengthen(t, low)
@@ -161,7 +161,7 @@ func TestRecorderYieldsTunerAfterHandover(t *testing.T) {
 
 	f := newFixture(t)
 	// 臨時ニュースが割り込み、予約した番組 (6) は次の番組に出ている。
-	client := f.singleTuner(t, eitPFPackets(99, 6))
+	client := f.singleTuner(t, eitPFPacketsFrom(new(byte), 0x0400, 99, 6))
 	low := f.reserve(t, 0)
 	f.lengthen(t, low)
 	f.prioritize(t, f.reserveEvent(t, 1, 7))
@@ -252,7 +252,7 @@ func TestRecorderKeepsExtendingPartialRecording(t *testing.T) {
 			t.Parallel()
 
 			f := newFixture(t)
-			client := f.singleTuner(t, eitPFPackets(6, 7))
+			client := f.singleTuner(t, eitPFPacketsFrom(new(byte), 0x0400, 6, 7))
 			reservationID := tt.setup(t, f)
 			planned := f.allocation(t, reservationID)
 			require.Equal(t, domain.AssignmentStatePartial, planned.state)

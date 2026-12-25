@@ -44,15 +44,15 @@ func crcMPEG(b []byte) uint32 {
 	return crc
 }
 
-// eitPFPackets は、地上波の最初のサービス (grService(0)) の EIT[p/f] (自 TS) の放送中 present と次 following の番組のセクションを、TS のパケットにして返す。
-func eitPFPackets(present, following uint16) []byte {
+// eitPFPackets は、サービス sid の EIT[p/f] (自 TS) の放送中 present と次 following の番組のセクションを、TS のパケットにして返す。
+func eitPFPackets(sid, present, following uint16) []byte {
 	cc := byte(0)
 
-	return eitPFPacketsFrom(&cc, present, following)
+	return eitPFPacketsFrom(&cc, sid, present, following)
 }
 
 // eitPFPacketsFrom は、eitPFPackets を、continuity_counter を cc から続けて返す。同じストリームで EIT[p/f] を送り直すときに使う。
-func eitPFPacketsFrom(cc *byte, present, following uint16) []byte {
+func eitPFPacketsFrom(cc *byte, sid, present, following uint16) []byte {
 	out := make([]byte, 0, 2*188)
 	for sectionNumber, eventID := range []uint16{present, following} {
 		// transport_stream_id、original_network_id、segment_last_section_number、last_table_id、イベント (eventId、
@@ -63,7 +63,7 @@ func eitPFPacketsFrom(cc *byte, present, following uint16) []byte {
 		// section_length は、ヘッダーの残り (5 バイト)、本体 (18 バイト)、CRC (4 バイト)。
 		const sectionLength = 5 + 18 + 4
 		section := []byte{0x4E, 0xF0, sectionLength}
-		section = binary.BigEndian.AppendUint16(section, 0x0400)
+		section = binary.BigEndian.AppendUint16(section, sid)
 		section = append(section, 0xC1, byte(sectionNumber), 1)
 		section = append(section, body...)
 		section = binary.BigEndian.AppendUint32(section, crcMPEG(section))
@@ -107,7 +107,7 @@ func TestRecorderMarksNotBroadcast(t *testing.T) {
 				VALUES ($1, 99, 0, $2, $3, false, true, '臨時ニュース', '', '臨時ニュース', '', '{}', '[]', '[]', $2, $2)`,
 				grService(0), programStart(), programStart().Add(30*time.Minute))
 			require.NoError(t, err)
-			stream := newDrainedStream(eitPFPackets(99, 100))
+			stream := newDrainedStream(eitPFPackets(0x0400, 99, 100))
 			db := databasetest.NewSwitch(t, f.pool)
 			recorder, _ := f.newRecorderOn(t, db.Pool, stream, nil, nil, slog.New(slog.DiscardHandler))
 			_, done := f.session(t, recorder, reservationID)
@@ -158,7 +158,7 @@ func TestRecorderDoesNotChurnDelayedBroadcastWhileDatabaseIsUnreachable(t *testi
 
 	cc := byte(0)
 	f.clock.Advance(plannedStart().Sub(f.clock.Now()))
-	stream.next(t, eitPFPacketsFrom(&cc, 99, 6))
+	stream.next(t, eitPFPacketsFrom(&cc, 0x0400, 99, 6))
 	require.Equal(t, 1, f.segments(t, reservationID))
 
 	db.Down()
@@ -180,7 +180,7 @@ func TestRecorderMarksNotBroadcastWhenFollowingUntilLimit(t *testing.T) {
 
 	f := newFixture(t)
 	reservationID := f.reserve(t, 0)
-	stream := newDrainedStream(eitPFPackets(99, 6))
+	stream := newDrainedStream(eitPFPackets(0x0400, 99, 6))
 	logs := newMessageRecorder()
 	recorder, _ := f.newRecorderWithLogger(t, stream, nil, nil, slog.New(logs))
 	_, done := f.session(t, recorder, reservationID)
@@ -239,7 +239,7 @@ func TestRecorderWaitsForDelayedBroadcast(t *testing.T) {
 	// 予定の開始からは、今までどおり書く。前の番組が放送中で、予約した番組は次の番組にいる。
 	cc := byte(0)
 	f.clock.Advance(plannedStart().Sub(f.clock.Now()))
-	stream.next(t, eitPFPacketsFrom(&cc, 99, 6))
+	stream.next(t, eitPFPacketsFrom(&cc, 0x0400, 99, 6))
 	require.Equal(t, 1, f.segments(t, reservationID))
 
 	// 番組が始まるはずの時刻から猶予が過ぎても次の番組のままなので、前の番組しか入っていないセグメントを消す。
@@ -248,7 +248,7 @@ func TestRecorderWaitsForDelayedBroadcast(t *testing.T) {
 
 	// 待っている間は、ストリームを読んでも書かない。読んだ分は 1 つずつ処理するので、次の分を読ませてから時計を進め、
 	// 待ち始めたときの EIT[p/f] を、進める前の時刻でバッファさせる。
-	stream.next(t, eitPFPacketsFrom(&cc, 99, 6))
+	stream.next(t, eitPFPacketsFrom(&cc, 0x0400, 99, 6))
 	stream.next(t, nullPacket())
 	f.clock.Advance(10 * time.Minute)
 	stream.next(t, nullPacket())
@@ -256,14 +256,14 @@ func TestRecorderWaitsForDelayedBroadcast(t *testing.T) {
 
 	// 予約した番組が放送中になったら、バッファした分から書き始める。
 	startedAt := f.clock.Now()
-	stream.next(t, eitPFPacketsFrom(&cc, 6, 7))
+	stream.next(t, eitPFPacketsFrom(&cc, 0x0400, 6, 7))
 	require.Eventually(t, func() bool { return broadcastStarted() != nil }, waitTimeout, 10*time.Millisecond)
 	assert.True(t, broadcastStarted().Equal(startedAt), "the broadcast started at %v", broadcastStarted())
 	require.Eventually(t, func() bool { return f.segments(t, reservationID) == 1 }, waitTimeout, 10*time.Millisecond)
 
 	// 遅れて始まった番組が終わったら、後ろのマージンを録って止める。遅れた分は、途切れた区間にしない。
 	f.clock.Advance(programStart().Add(40 * time.Minute).Sub(f.clock.Now()))
-	stream.next(t, eitPFPacketsFrom(&cc, 7, 8))
+	stream.next(t, eitPFPacketsFrom(&cc, 0x0400, 7, 8))
 	require.Eventually(t, func() bool {
 		var ended *time.Time
 		err := f.pool.QueryRow(t.Context(), "SELECT broadcast_ended_at FROM recordings WHERE reservation_id = $1", reservationID).Scan(&ended)
@@ -281,7 +281,7 @@ func TestRecorderWaitsForDelayedBroadcast(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(dir, files[0].path))
 	require.NoError(t, err)
 	section := func(present, following uint16) []byte {
-		return eitPFPacketsFrom(new(byte), present, following)[4:188]
+		return eitPFPacketsFrom(new(byte), 0x0400, present, following)[4:188]
 	}
 	assert.False(t, bytes.Contains(data, section(99, 6)), "the EIT[p/f] read 10 minutes before is not written")
 	assert.True(t, bytes.Contains(data, section(6, 7)), "the EIT[p/f] when the program went on the air is written")
@@ -295,7 +295,7 @@ func TestRecorderExtendsWhileOnAir(t *testing.T) {
 
 	f := newFixture(t)
 	reservationID := f.reserve(t, 0)
-	stream := newDrainedStream(eitPFPackets(6, 7))
+	stream := newDrainedStream(eitPFPackets(0x0400, 6, 7))
 	recorder, _ := f.newRecorder(t, stream, nil)
 	stop, done := f.session(t, recorder, reservationID)
 
@@ -468,7 +468,7 @@ func TestRecorderFollowsBroadcastAcrossReconnect(t *testing.T) {
 
 			cc := byte(0)
 			f.clock.Advance(plannedStart().Sub(f.clock.Now()))
-			stream.next(t, eitPFPacketsFrom(&cc, 6, 7))
+			stream.next(t, eitPFPacketsFrom(&cc, 0x0400, 6, 7))
 			require.Eventually(t, func() bool {
 				started, _ := broadcast()
 
@@ -496,7 +496,7 @@ func TestRecorderFollowsBroadcastAcrossReconnect(t *testing.T) {
 			stream.online()
 			reconnectedAt := f.clock.Now()
 			if tt.afterReconnect != nil {
-				stream.next(t, eitPFPacketsFrom(&cc, tt.afterReconnect[0], tt.afterReconnect[1]))
+				stream.next(t, eitPFPacketsFrom(&cc, 0x0400, tt.afterReconnect[0], tt.afterReconnect[1]))
 			} else {
 				stream.next(t, nullPacket())
 			}
@@ -596,7 +596,7 @@ func TestRecorderStopsExtendingWhenStreamStalls(t *testing.T) {
 	f := newFixture(t)
 	reservationID := f.reserve(t, 0)
 	cc := byte(0)
-	stream := newStalledStream(eitPFPacketsFrom(&cc, 6, 7))
+	stream := newStalledStream(eitPFPacketsFrom(&cc, 0x0400, 6, 7))
 	recorder, dir := f.newRecorder(t, stream, nil)
 	_, done := f.session(t, recorder, reservationID)
 
@@ -702,7 +702,7 @@ func TestRecorderDecidesTrailingGapWhenStreamStalls(t *testing.T) {
 			f := newFixture(t)
 			reservationID := f.reserve(t, 0)
 			cc := byte(0)
-			stream := newStalledStream(eitPFPacketsFrom(&cc, 6, 7))
+			stream := newStalledStream(eitPFPacketsFrom(&cc, 0x0400, 6, 7))
 			stream.hangs = tt.hangs
 			if tt.onAirAt != nil {
 				stream.more = make(chan []byte)
@@ -718,7 +718,7 @@ func TestRecorderDecidesTrailingGapWhenStreamStalls(t *testing.T) {
 
 			if tt.onAirAt != nil {
 				f.clock.Advance(tt.onAirAt.Sub(f.clock.Now()))
-				stream.more <- eitPFPacketsFrom(&cc, 6, 7)
+				stream.more <- eitPFPacketsFrom(&cc, 0x0400, 6, 7)
 				// 届いた EIT[p/f] を、延長に数えるまで待つ。
 				time.Sleep(200 * time.Millisecond)
 			}
@@ -781,7 +781,7 @@ func TestRecorderStopsWhenLeftAirWhileEndIsUndecided(t *testing.T) {
 
 	cc := byte(0)
 	f.clock.Advance(plannedStart().Sub(f.clock.Now()))
-	stream.next(t, eitPFPacketsFrom(&cc, 6, 7))
+	stream.next(t, eitPFPacketsFrom(&cc, 0x0400, 6, 7))
 	require.Eventually(t, func() bool {
 		started, _ := broadcast()
 
@@ -792,12 +792,12 @@ func TestRecorderStopsWhenLeftAirWhileEndIsUndecided(t *testing.T) {
 	f.clock.Advance(programStart().Add(10 * time.Minute).Sub(f.clock.Now()))
 	_, err := f.pool.Exec(t.Context(), "UPDATE programs SET end_undecided = true WHERE service_id = $1 AND event_id = 6", grService(0))
 	require.NoError(t, err)
-	stream.next(t, eitPFPacketsFrom(&cc, 6, emergencyEventID))
+	stream.next(t, eitPFPacketsFrom(&cc, 0x0400, 6, emergencyEventID))
 
 	// 予定どおりの時刻に、放送中が次の番組に切り替わった。EPG は、終了時刻が未定のまま。
 	programEnd := programStart().Add(30 * time.Minute)
 	f.clock.Advance(programEnd.Sub(f.clock.Now()))
-	stream.next(t, eitPFPacketsFrom(&cc, 7, emergencyEventID))
+	stream.next(t, eitPFPacketsFrom(&cc, 0x0400, 7, emergencyEventID))
 	require.Eventually(t, func() bool {
 		_, ended := broadcast()
 
@@ -829,10 +829,10 @@ func TestRecorderKeepsWaitingAcrossReconnect(t *testing.T) {
 
 	cc := byte(0)
 	f.clock.Advance(plannedStart().Sub(f.clock.Now()))
-	stream.next(t, eitPFPacketsFrom(&cc, 99, 6))
+	stream.next(t, eitPFPacketsFrom(&cc, 0x0400, 99, 6))
 	f.clock.Advance(programStart().Add(recording.BroadcastStartGrace).Sub(f.clock.Now()))
 	require.Eventually(t, func() bool { return len(f.files(t, reservationID)) == 0 }, waitTimeout, 10*time.Millisecond)
-	stream.next(t, eitPFPacketsFrom(&cc, 99, 6))
+	stream.next(t, eitPFPacketsFrom(&cc, 0x0400, 99, 6))
 
 	// 待っている間に切れ、しばらくつながらない。
 	stream.cut(t)
@@ -840,12 +840,12 @@ func TestRecorderKeepsWaitingAcrossReconnect(t *testing.T) {
 	stream.online()
 
 	// つなぎ直した後も、予約した番組が次の番組のままなので、書かない。
-	stream.next(t, eitPFPacketsFrom(&cc, 99, 6))
+	stream.next(t, eitPFPacketsFrom(&cc, 0x0400, 99, 6))
 	stream.next(t, nullPacket())
 	assert.Empty(t, f.files(t, reservationID))
 
 	// 放送中になったら書き始める。
-	stream.next(t, eitPFPacketsFrom(&cc, 6, 7))
+	stream.next(t, eitPFPacketsFrom(&cc, 0x0400, 6, 7))
 	require.Eventually(t, func() bool { return f.segments(t, reservationID) == 1 }, waitTimeout, 10*time.Millisecond)
 	got, _ := f.recording(t, reservationID)
 	assert.Equal(t, string(domain.RecordingStateRecording), got.state)
@@ -866,11 +866,11 @@ func TestRecorderWaitsWhenStartedLate(t *testing.T) {
 	stop, done := f.session(t, recorder, reservationID)
 
 	cc := byte(0)
-	stream.next(t, eitPFPacketsFrom(&cc, 99, 6))
+	stream.next(t, eitPFPacketsFrom(&cc, 0x0400, 99, 6))
 	stream.next(t, nullPacket())
 	assert.Empty(t, f.files(t, reservationID), "the previous program is not written")
 
-	stream.next(t, eitPFPacketsFrom(&cc, 6, 7))
+	stream.next(t, eitPFPacketsFrom(&cc, 0x0400, 6, 7))
 	require.Eventually(t, func() bool { return f.segments(t, reservationID) == 1 }, waitTimeout, 10*time.Millisecond)
 	stop(errStopForTest)
 	assert.ErrorIs(t, wait(t, done), errStopForTest)
