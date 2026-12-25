@@ -420,7 +420,7 @@ func (q *Queries) GetTimeshiftChunkEnd(ctx context.Context, id uuid.UUID) (*time
 }
 
 const getTimeshiftPromotion = `-- name: GetTimeshiftPromotion :one
-SELECT p.recording_id, p.service_id, p.from_at, p.to_at, p.created_by, p.created_at, r.id, r.api_id, r.reservation_id, r.service_id, r.event_id, r.name, r.reserved_name, r.description, r.extended, r.name_normalized, r.description_normalized, r.start_at, r.end_at, r.state, r.failure_reason, r.failure_detail, r.protected, r.drops, r.errors, r.scrambled, r.judged_drops, r.scrambled_ratio, r.scramble_warning, r.gaps, r.stream_structure, r.audios, r.video_resolution, r.genres, r.rule_id, r.rule_name, r.program_lost, r.broadcast_started_at, r.broadcast_ended_at, r.waited_for_broadcast, r.not_broadcast, r.aired_event_id, r.recorded_from, r.recorded_until, r.created_at, r.updated_at, s.name AS service_name, s.channel_type, s.channel
+SELECT p.recording_id, p.service_id, p.from_at, p.to_at, p.created_by, p.created_at, r.id, r.api_id, r.reservation_id, r.service_id, r.event_id, r.name, r.reserved_name, r.description, r.extended, r.name_normalized, r.description_normalized, r.start_at, r.end_at, r.state, r.failure_reason, r.failure_detail, r.protected, r.drops, r.errors, r.scrambled, r.judged_drops, r.scrambled_ratio, r.scramble_warning, r.gaps, r.stream_structure, r.audios, r.video_resolution, r.genres, r.rule_id, r.rule_name, r.program_lost, r.broadcast_started_at, r.broadcast_ended_at, r.overtime_until, r.waited_for_broadcast, r.not_broadcast, r.aired_event_id, r.recorded_from, r.recorded_until, r.created_at, r.updated_at, s.name AS service_name, s.channel_type, s.channel
 FROM timeshift_promotions p
 JOIN recordings r ON r.id = p.recording_id
 JOIN services s ON s.id = p.service_id
@@ -479,6 +479,7 @@ func (q *Queries) GetTimeshiftPromotion(ctx context.Context, recordingID uuid.UU
 		&i.Recording.ProgramLost,
 		&i.Recording.BroadcastStartedAt,
 		&i.Recording.BroadcastEndedAt,
+		&i.Recording.OvertimeUntil,
 		&i.Recording.WaitedForBroadcast,
 		&i.Recording.NotBroadcast,
 		&i.Recording.AiredEventID,
@@ -650,13 +651,12 @@ SELECT s.service_id FROM (
   UNION
   SELECT p.service_id FROM timeshift_programs p WHERE p.ended_at IS NULL
 ) s
-WHERE NOT EXISTS (SELECT 1 FROM timeshift_channels t WHERE t.service_id = s.service_id)
-  AND NOT EXISTS (SELECT 1 FROM timeshift_assignments a WHERE a.service_id = s.service_id)
+WHERE NOT EXISTS (SELECT 1 FROM timeshift_assignments a WHERE a.service_id = s.service_id)
 ORDER BY s.service_id
 `
 
-// タイムシフトから外したチャンネルのうち、書きかけのチャンクか、放送中のままの番組が残り、担当の行のないサービス。
-// mikan が強制終了した直後に外すと、閉じる mikan がいなくなるので、破棄のジョブが閉じる。
+// 書きかけのチャンクか、放送中のままの番組が残り、担当の行のないサービス。タイムシフトから外したチャンネルに限らない。
+// mikan が強制終了した後に、ほかの mikan が担当を取る前に neko が担当の行を消すと、閉じる mikan がいなくなるので、破棄のジョブが閉じる。
 // 担当の行が残っていれば、mikan がまだ書いているかもしれないので、含めない。neko が担当の行を消せば、mikan が自分で閉じる。
 func (q *Queries) ListAbandonedTimeshiftServices(ctx context.Context) ([]int64, error) {
 	rows, err := q.db.Query(ctx, listAbandonedTimeshiftServices)
@@ -732,7 +732,7 @@ type ListOpenTimeshiftChunksRow struct {
 	StartedAt time.Time
 }
 
-// 書きかけのチャンク。mikan が落ちるなどして残ったものを、サービスを録り直す前か、外したチャンネルのものを破棄する前に、
+// 書きかけのチャンク。mikan が落ちるなどして残ったものを、サービスを録り直す前か、破棄のジョブが、
 // ファイルの大きさと最後に書いた時刻で閉じる。
 func (q *Queries) ListOpenTimeshiftChunks(ctx context.Context, serviceID int64) ([]ListOpenTimeshiftChunksRow, error) {
 	rows, err := q.db.Query(ctx, listOpenTimeshiftChunks, serviceID)

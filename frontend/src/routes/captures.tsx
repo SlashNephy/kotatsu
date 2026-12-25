@@ -31,7 +31,7 @@ import {
   zonedFormat,
 } from '../futon';
 import { playFromStart } from '../captures/playFrom';
-import { isUnauthenticated } from '../relay/environment';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import { useCaptureFileNameTemplate } from '../yunomi/captureFileNameTemplate';
 import { captureFileName, copyBlob, saveBlob } from '../yunomi/capture';
@@ -128,17 +128,10 @@ function CapturesPage() {
         maw={400}
       />
       <ErrorBoundary
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">{t('captures.loadError')}</Alert>
-          )
-        }
+        resetKey={deferred}
+        fallback={(error, retry) => (
+          <LoadErrorAlert error={error} retry={retry} message={t('captures.loadError')} />
+        )}
       >
         <Suspense fallback={<PageLoader />}>
           <CaptureList keyword={deferred} />
