@@ -35,7 +35,7 @@ func (h *LibraryHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
-	start, ok := parseStart(r.URL.Query().Get("start"))
+	start, ok := parseStart(r.URL.Query().Get("start"), maxRecordingStart)
 	if !ok {
 		http.Error(w, "start must be a non-negative number of seconds", http.StatusBadRequest)
 
