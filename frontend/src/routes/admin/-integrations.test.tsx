@@ -36,10 +36,11 @@ type HeldSave = {
 };
 
 // createHoldingEnvironment は、デモのデータを返し、全体の設定の保存だけは、成功か失敗かを決めるまで応答を待たせる Relay の環境を作る。
-// 保存に成功させたら、デモのデータにも書き込む。
+// 保存に成功させたら、デモのデータにも書き込む。reloads.hold を true にすると、それからの読み直しには応答せず、数だけを数える。
 function createHoldingEnvironment() {
   const executor = createExecutor(createRootValue(createEventHub(), Date.now()));
   const saves: HeldSave[] = [];
+  const reloads = { hold: false, count: 0 };
   const environment = new Environment({
     network: Network.create((request, variables) =>
       Observable.create<GraphQLResponse>((sink) => {
@@ -62,13 +63,18 @@ function createHoldingEnvironment() {
 
           return;
         }
+        if (reloads.hold) {
+          reloads.count += 1;
+
+          return;
+        }
         void run();
       }),
     ),
     store: new Store(new RecordSource()),
   });
 
-  return { environment, saves };
+  return { environment, saves, reloads };
 }
 
 // sourceSwitch は、実況のソースの切り替えを返す。デモでは、ニコニコ実況が有効で、NICOLOG が無効。
@@ -119,6 +125,21 @@ describe('実況のソースの切り替え (#2340)', () => {
     const third = await held(saves, 2);
 
     expect(third.sources).toEqual(['NX_JIKKYO', 'NICOLOG']);
+  });
+
+  test('保存した後、読み直しが届く前に切り替えても、前の切り替えを元に戻さない', async () => {
+    const { environment, saves, reloads } = createHoldingEnvironment();
+    await renderRoute(Route, '/admin/integrations', '/admin/integrations', environment);
+
+    fireEvent.click(await sourceSwitch('NICOLOG のコメントを使う'));
+    const first = await held(saves, 0);
+    reloads.hold = true;
+    act(() => first.succeed());
+    await waitFor(() => expect(reloads.count).toBeGreaterThan(0));
+    fireEvent.click(await sourceSwitch('ニコニコ実況を使う'));
+    const second = await held(saves, 1);
+
+    expect(second.sources).toEqual(['NICOLOG']);
   });
 
   test('保存には、それより後の切り替えを含めない', async () => {
