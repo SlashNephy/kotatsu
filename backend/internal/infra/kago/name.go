@@ -23,6 +23,8 @@ const (
 	maxFileNameBytes = maxNameBytes - len(PartSuffix)
 	// maxSequence は、同じ名前のファイルがあるときに付ける連番の上限。
 	maxSequence = 10_000
+	// maxCreateAttempts は、ファイルかディレクトリを作る間に、入れるディレクトリが消えたときに、作り直す回数の上限。
+	maxCreateAttempts = 10
 	// fallbackName は、整えた結果が空になったときの名前。
 	fallbackName = "untitled"
 	// maxExtBytes は、拡張子の長さの上限。
@@ -193,11 +195,23 @@ func (s *Store) create(poolID, dir, name string, part bool) (*os.File, string, e
 		return nil, "", fmt.Errorf("%w: file name %q must be sanitized and fitted", ErrInvalidPath, name)
 	}
 
-	if dir != "" {
-		if err := s.mkdirAll(poolID, dir); err != nil {
-			return nil, "", err
+	// ディレクトリを作ってからファイルを作るまでの間に、同じディレクトリの最後のファイルを消すと、Remove が空のディレクトリを消すことがある。
+	// そのときは、ディレクトリから作り直す。録画の書き始めを、ディレクトリの消えた瞬間に当たっただけで失敗させないためである。
+	for attempt := 1; ; attempt++ {
+		if dir != "" {
+			if err := s.mkdirAll(poolID, dir); err != nil {
+				return nil, "", err
+			}
+		}
+		f, created, err := s.createSequenced(poolID, dir, name, part)
+		if dir == "" || !errors.Is(err, os.ErrNotExist) || attempt == maxCreateAttempts {
+			return f, created, err
 		}
 	}
+}
+
+// createSequenced は、既にあるディレクトリ dir に、空いている連番のファイルを作る。dir がなければ、os.ErrNotExist を包んで返す。
+func (s *Store) createSequenced(poolID, dir, name string, part bool) (*os.File, string, error) {
 	for n := 1; n <= maxSequence; n++ {
 		rel := path.Join(dir, SequencedName(name, n))
 		created := rel
@@ -311,11 +325,17 @@ func (s *Store) mkdirAll(poolID, dir string) error {
 		return fmt.Errorf("failed to open pool %s: %w", poolID, err)
 	}
 	defer root.Close()
-	if err := root.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("failed to create a directory in pool %s: %w", poolID, err)
+	// 作っている間に、Remove が同じディレクトリを空とみて消すと、あるはずのディレクトリが見つからずに失敗するので、作り直す。
+	for attempt := 1; ; attempt++ {
+		err := root.MkdirAll(dir, 0o755)
+		if err == nil {
+			return nil
+		}
+		removed := errors.Is(err, os.ErrExist) || errors.Is(err, os.ErrNotExist)
+		if !removed || attempt == maxCreateAttempts {
+			return fmt.Errorf("failed to create a directory in pool %s: %w", poolID, err)
+		}
 	}
-
-	return nil
 }
 
 // SequencedName は、ファイル名 name の拡張子の前に " (n)" を付け、名前の上限に収める。n が 1 以下なら、そのまま返す。
