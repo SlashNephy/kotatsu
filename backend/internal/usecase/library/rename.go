@@ -27,6 +27,9 @@ import (
 // undoTimeout は、付け直しに失敗した後、記録をファイルに合わせるのを待つ時間の上限。
 const undoTimeout = 10 * time.Second
 
+// planBatch は、付け直しの計画で、1 回の問い合わせでファイルを読む録画の数。
+const planBatch = 500
+
 // ErrBusy は、セグメントをつないでいる途中なので、ファイルを移せないことを表す。
 var ErrBusy = errors.New("the recording files are being joined")
 
@@ -76,17 +79,41 @@ func (l *Library) PlanRenames(ctx context.Context, db sqlc.DBTX, ids []uuid.UUID
 	checker := l.store.NewChecker()
 	defer checker.Close()
 	plans := []*RenamePlan{}
-	for i := range rows {
-		plan, err := l.plan(ctx, q, checker, &rows[i], system.Recording, ruleSettings, location)
+	for chunk := range slices.Chunk(rows, planBatch) {
+		files, err := filesByRecording(ctx, q, chunk)
 		if err != nil {
 			return nil, err
 		}
-		if len(plan.Files) > 0 {
-			plans = append(plans, plan)
+		for i := range chunk {
+			plan, err := l.plan(files[chunk[i].ID], checker, &chunk[i], system.Recording, ruleSettings, location)
+			if err != nil {
+				return nil, err
+			}
+			if len(plan.Files) > 0 {
+				plans = append(plans, plan)
+			}
 		}
 	}
 
 	return plans, nil
+}
+
+// filesByRecording は、録画 rows のファイルを 1 回の問い合わせで読み、録画ごとに、始まりの順に並べて返す。
+func filesByRecording(ctx context.Context, q *sqlc.Queries, rows []sqlc.ListRecordingsForRenameRow) (map[uuid.UUID][]sqlc.RecordingFile, error) {
+	ids := make([]uuid.UUID, 0, len(rows))
+	for i := range rows {
+		ids = append(ids, rows[i].ID)
+	}
+	files, err := q.ListRecordingFilesByRecordings(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the recording files: %w", err)
+	}
+	result := make(map[uuid.UUID][]sqlc.RecordingFile, len(rows))
+	for i := range files {
+		result[files[i].RecordingID] = append(result[files[i].RecordingID], files[i])
+	}
+
+	return result, nil
 }
 
 func firstRuleSettings(ctx context.Context, q *sqlc.Queries, rows []sqlc.ListRecordingsForRenameRow) (map[uuid.UUID][]byte, error) {
@@ -112,8 +139,9 @@ func firstRuleSettings(ctx context.Context, q *sqlc.Queries, rows []sqlc.ListRec
 	return result, nil
 }
 
+// plan は、録画 row のファイル files (始まりの順) の付け直しを求める。
 func (l *Library) plan(
-	ctx context.Context, q *sqlc.Queries, checker *kago.Checker, row *sqlc.ListRecordingsForRenameRow, defaults *domain.RecordingSettings,
+	files []sqlc.RecordingFile, checker *kago.Checker, row *sqlc.ListRecordingsForRenameRow, defaults *domain.RecordingSettings,
 	ruleSettings map[uuid.UUID][]byte, location *time.Location,
 ) (*RenamePlan, error) {
 	resolved := defaults
@@ -140,10 +168,6 @@ func (l *Library) plan(
 	data := &reserve.FileNameData{
 		StartAt: row.StartAt.In(location), EndAt: row.EndAt.In(location), ServiceName: row.ServiceName,
 		ChannelType: row.ChannelType, Channel: row.Channel, Name: row.Name, EventID: eventID,
-	}
-	files, err := q.ListRecordingFiles(ctx, row.ID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list the recording files: %w", err)
 	}
 	plan := &RenamePlan{RecordingID: row.ID, Files: []*RenameFile{}}
 	// taken は、この録画のほかのセグメントが移る先。同じ録画のセグメントはまとめて移すので、ふさがっているとみなす。
