@@ -431,6 +431,23 @@ func (s *Store) Remove(poolID, rel string, fileID uuid.UUID) error {
 	return nil
 }
 
+// CheckRemovable は、プールのファイル rel を消せない (ディレクトリに書き込む権限がないか、読み取り専用でマウントされている) と
+// 分かれば、エラーを返す。権限を確認できない OS では、権限がなくてもエラーを返さない。
+// Remove はプールの中に限って消すので、シンボリックリンクをたどってプールの外に出るファイルも、消せないものとする。
+func (s *Store) CheckRemovable(poolID, rel string) error {
+	root, err := s.openPool(poolID, rel)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	dir := filepath.Dir(rel)
+	if _, err := root.Stat(dir); err != nil {
+		return fmt.Errorf("failed to open the directory in pool %s: %w", poolID, err)
+	}
+
+	return checkRemovable(filepath.Join(s.mounts[poolID], dir))
+}
+
 // Exists は、プールにファイル rel があるかを返す。プールがこのインスタンスにマウントされていなければ ErrPoolNotMounted を返す。
 // プールの中に限って確認するので、シンボリックリンクでもプールの外は確認しない。続けて多くのファイルを確認するときは NewChecker を使う。
 func (s *Store) Exists(poolID, rel string) (bool, error) {
