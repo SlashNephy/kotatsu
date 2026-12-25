@@ -18,6 +18,7 @@ import (
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
@@ -404,13 +405,17 @@ func TestEnqueuer(t *testing.T) {
 	}
 }
 
-// hookDB は、トランザクションを始める前に hook を呼び、コミットに成功しても commitErr を返す DB。
+// hookDB は、トランザクションを始める前に hook を呼び、最初のコミットに成功しても commitErr を返す DB。
 // 結合の途中で録画が消されたときと、コミットの結果があいまいなときを作るのに使う。
 type hookDB struct {
 	*pgxpool.Pool
 
 	hook      func(ctx context.Context)
 	commitErr error
+	// commitDelay は、commitErr を返してから、実際にコミットするまでの時間。0 なら、コミットしてから返す。
+	commitDelay time.Duration
+	// commitLost は、commitErr を返すときに、コミットせずに取り消すかどうか。
+	commitLost bool
 }
 
 func (db *hookDB) Begin(ctx context.Context) (pgx.Tx, error) {
@@ -422,21 +427,42 @@ func (db *hookDB) Begin(ctx context.Context) (pgx.Tx, error) {
 		return nil, err
 	}
 
-	return &hookTx{Tx: tx, commitErr: db.commitErr}, nil
+	return &hookTx{Tx: tx, db: db}, nil
 }
 
 type hookTx struct {
 	pgx.Tx
 
-	commitErr error
+	db *hookDB
+	// late は、commitDelay の後にコミットするかどうか。その間は、pgx.BeginFunc が呼ぶ Rollback で取り消さない。
+	late bool
 }
 
 func (tx *hookTx) Commit(ctx context.Context) error {
+	commitErr := tx.db.commitErr
+	tx.db.commitErr = nil
+	if commitErr != nil && tx.db.commitLost {
+		return errors.Join(commitErr, tx.Tx.Rollback(ctx))
+	}
+	if commitErr != nil && tx.db.commitDelay > 0 {
+		tx.late = true
+		time.AfterFunc(tx.db.commitDelay, func() { _ = tx.Tx.Commit(context.WithoutCancel(ctx)) })
+
+		return commitErr
+	}
 	if err := tx.Tx.Commit(ctx); err != nil {
 		return err
 	}
 
-	return tx.commitErr
+	return commitErr
+}
+
+func (tx *hookTx) Rollback(ctx context.Context) error {
+	if tx.late {
+		return nil
+	}
+
+	return tx.Tx.Rollback(ctx)
 }
 
 // overlapping は、引き継ぎで重なった 2 つのセグメント。つなぐと、元の TS と同じになる。
@@ -455,14 +481,56 @@ func overlapping(o []byte) []segment {
 func TestJoinKeepsJoinedFileWhenCommitIsAmbiguous(t *testing.T) {
 	t.Parallel()
 
+	tests := []struct {
+		name  string
+		err   error
+		delay time.Duration
+	}{
+		{name: "確定した後に接続が切れた", err: errors.New("connection reset by peer"), delay: 0},
+		{
+			name:  "確定した後に、DB が止まるときのエラーが届いた",
+			err:   &pgconn.PgError{Severity: "FATAL", Code: "57P01", Message: "terminating connection due to administrator command"},
+			delay: 0,
+		},
+		{name: "接続が切れた後に、DB が確定した", err: errors.New("connection reset by peer"), delay: 300 * time.Millisecond},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordingID, paths := f.recording(t, overlapping(f.original))
+			db := &hookDB{Pool: f.pool, hook: nil, commitErr: tt.err, commitDelay: tt.delay}
+			worker := segjoin.NewJoinWorker(db, f.store, f.inserter, slog.New(slog.DiscardHandler), window)
+
+			require.NoError(t, worker.Work(t.Context(), &river.Job[segjoin.JoinArgs]{JobRow: new(rivertype.JobRow), Args: segjoin.JoinArgs{RecordingID: recordingID}}))
+			assert.FileExists(t, filepath.Join(f.dir, paths[0]+".joining"))
+
+			queued := f.jobs(t)
+			require.Contains(t, queued, kindFinalize)
+			require.NoError(t, f.finalize(t, queued[kindFinalize]))
+			got, err := os.ReadFile(filepath.Join(f.dir, kago.TrimPart(paths[0])))
+			require.NoError(t, err)
+			assert.True(t, bytes.Equal(f.original, got), "the joined file differs from the original stream")
+		})
+	}
+}
+
+// TestJoinRemovesJoinedFileWhenCommitIsLost は、コミットを送った後に接続が切れ、確定していなかったと確認できたら、
+// つないだファイルを消して、やり直せることを確認する。
+func TestJoinRemovesJoinedFileWhenCommitIsLost(t *testing.T) {
+	t.Parallel()
+
 	f := newFixture(t)
 	recordingID, paths := f.recording(t, overlapping(f.original))
-	db := &hookDB{Pool: f.pool, hook: nil, commitErr: errors.New("connection reset by peer")}
+	db := &hookDB{Pool: f.pool, hook: nil, commitErr: errors.New("connection reset by peer"), commitLost: true}
 	worker := segjoin.NewJoinWorker(db, f.store, f.inserter, slog.New(slog.DiscardHandler), window)
 
-	require.NoError(t, worker.Work(t.Context(), &river.Job[segjoin.JoinArgs]{JobRow: new(rivertype.JobRow), Args: segjoin.JoinArgs{RecordingID: recordingID}}))
-	assert.FileExists(t, filepath.Join(f.dir, paths[0]+".joining"))
+	require.Error(t, worker.Work(t.Context(), &river.Job[segjoin.JoinArgs]{JobRow: new(rivertype.JobRow), Args: segjoin.JoinArgs{RecordingID: recordingID}}))
+	assert.NoFileExists(t, filepath.Join(f.dir, paths[0]+".joining"))
+	assert.NotContains(t, f.jobs(t), kindFinalize)
 
+	require.NoError(t, f.join(t, recordingID))
 	queued := f.jobs(t)
 	require.Contains(t, queued, kindFinalize)
 	require.NoError(t, f.finalize(t, queued[kindFinalize]))
