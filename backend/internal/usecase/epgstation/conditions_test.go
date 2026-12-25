@@ -47,7 +47,9 @@ func TestRuleConditionsMatchTimes(t *testing.T) {
 	tests := []struct {
 		name  string
 		times []*epgstation.SearchTime
-		want  map[time.Time]bool
+		// timeSpecification は、時刻指定のルールか。始まりと長さを秒で書く。
+		timeSpecification bool
+		want              map[time.Time]bool
 	}{
 		{
 			name:  "0 時をまたぐ範囲は、0 時の後も同じ曜日の番組に一致する",
@@ -106,13 +108,24 @@ func TestRuleConditionsMatchTimes(t *testing.T) {
 				at(wed, 1, 0):  false,
 			},
 		},
+		{
+			name:              "時刻指定のルールは、0 時をまたぐと次の曜日へ続く",
+			times:             []*epgstation.SearchTime{{Start: new(23 * 60 * 60), Range: new(2 * 60 * 60), Week: tuesday}},
+			timeSpecification: true,
+			want: map[time.Time]bool{
+				at(tue, 0, 30):  false,
+				at(tue, 23, 30): true,
+				at(wed, 0, 30):  true,
+				at(wed, 1, 0):   false,
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			r := baseRule()
-			r.Times = tt.times
+			r.Times, r.IsTimeSpecification = tt.times, tt.timeSpecification
 			for startAt, want := range tt.want {
 				assert.Equal(t, want, matchRule(t, r, &match.ProgramInput{Name: programName, StartAt: startAt}), startAt.Format("Mon 15:04"))
 			}
@@ -146,6 +159,11 @@ func TestRuleConditionsMatchIgnoreKeyword(t *testing.T) {
 
 		return option
 	}
+	regexp := func(option epgstation.KeywordOption) epgstation.KeywordOption {
+		option.Regexp = true
+
+		return option
+	}
 	tests := []struct {
 		name     string
 		ignore   epgstation.KeywordOption
@@ -173,6 +191,8 @@ func TestRuleConditionsMatchIgnoreKeyword(t *testing.T) {
 		{"語が 4 つあっても、同じ語をまとめて 3 つになれば除く", ignore("再放送 傑作選 再放送 総集編"), program("総集編 傑作選 こたつ 再放送", ""), true},
 		{"大文字と小文字だけが違う語も、区別しなければ 1 つの語とみなす", ignore("live LIVE"), program("こたつ Live", ""), true},
 		{"大文字と小文字だけが違う語は、区別するなら別の語とみなす", caseSensitive(ignore("live LIVE")), program("こたつ live", ""), false},
+		{"正規表現は、空白で語に分けずに照合する", regexp(ignore("再放送 (傑作選|総集編)")), program("こたつ 再放送 総集編", ""), true},
+		{"正規表現の語の順は入れ替えない", regexp(ignore("再放送 (傑作選|総集編)")), program("こたつ 総集編 再放送", ""), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
