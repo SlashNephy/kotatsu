@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/stretchr/testify/assert"
@@ -16,6 +17,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/registry"
 	"github.com/SlashNephy/kotatsu/internal/lib/clock"
+	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/httpclienttest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/auth"
@@ -66,7 +68,8 @@ func TestTenbanCompressesResponses(t *testing.T) {
 		_, _ = w.Write(bytes.Repeat([]byte{0x47, 0x1F, 0xFF, 0x10}, 47*64))
 	}))
 	t.Cleanup(fakeKyusu.Close)
-	require.NoError(t, registry.New(pool, clk, uuid.New()).Register(t.Context(), kyusu.Role, strings.TrimPrefix(fakeKyusu.URL, "http://")))
+	// ハートビートを書き続けないので、並列のテストの順番を待つ間に止まったとみなされないよう、先の時刻で登録する。
+	require.NoError(t, registry.New(pool, clocktest.NewFake(time.Now().Add(time.Hour)), uuid.New()).Register(t.Context(), kyusu.Role, strings.TrimPrefix(fakeKyusu.URL, "http://")))
 
 	const (
 		liveHLS      = "/internal/streams/services/3273601024/hls/720p/0/"
