@@ -149,9 +149,11 @@ function AuditLog() {
     next: string | null;
   } | null>('more', null);
   const [loadingMore, setLoadingMore] = useState(false);
-  // failedKey は、続きの読み込みに失敗したときの filterKey。絞り込みを変えたら、前の失敗を出し続けないよう破棄する。
+  // failedKey は、続きの読み込みに失敗したときの pageKey。絞り込みを変えるか、最初のページを読み直したら、
+  // 前の失敗を出し続けないよう破棄する。
+  const pageKey = `${filterKey}:${adminChanges}`;
   const [failedKey, setFailedKey] = useState<string | null>(null);
-  if (failedKey !== null && failedKey !== filterKey) {
+  if (failedKey !== null && failedKey !== pageKey) {
     setFailedKey(null);
   }
   const extra = more?.filter === filterKey && more.changes === adminChanges ? more : null;
@@ -191,7 +193,7 @@ function AuditLog() {
         });
       }
     } catch {
-      setFailedKey(filterKey);
+      setFailedKey(pageKey);
     } finally {
       setLoadingMore(false);
     }
@@ -320,7 +322,7 @@ function AuditLog() {
         </Card>
       )}
 
-      {failedKey === filterKey && (
+      {failedKey === pageKey && (
         <Alert color="red" role="alert">
           {t('admin.audit.moreError')}
         </Alert>

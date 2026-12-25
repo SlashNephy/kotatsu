@@ -417,10 +417,11 @@ function Reservations({
   // reloads は、一覧を読み直した回数。続きを読み込む間に読み直したら、読み込んだ続きを破棄する。
   const reloads = useRef(0);
   // reload は、一覧を読み直す。時刻予約を作ったり時刻を変えたりすると、並びと割り当てが変わる。
-  // 読み込んだ続きは、読み直しで並びが変わるので破棄する。
+  // 読み込んだ続きは、読み直しで並びが変わるので破棄する。続きの読み込みの失敗も消す。
   const reload = () => {
     reloads.current++;
     setMore(null);
+    setFailedKey(null);
     startTransition(() => setFetchKey((key) => key + 1));
   };
   const extra = more?.key === filterKey ? more : null;
@@ -467,7 +468,9 @@ function Reservations({
         });
       }
     } catch {
-      setFailedKey(filterKey);
+      if (reloaded === reloads.current) {
+        setFailedKey(filterKey);
+      }
     } finally {
       setLoadingMore(false);
     }

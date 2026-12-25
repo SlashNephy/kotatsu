@@ -1,9 +1,34 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { Variables } from 'relay-runtime';
-import { afterEach, describe, expect, test } from 'vitest';
+import { useSyncExternalStore } from 'react';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { createTestEnvironment, renderRoute } from '../../test/route';
 import { Route } from './audit';
+
+// changes は、変更の通知を受けて画面が読み直した回数を、テストから増やすためのもの。
+const changes = vi.hoisted(() => {
+  const listeners = new Set<() => void>();
+
+  return {
+    count: 0,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+
+      return () => listeners.delete(listener);
+    },
+    add() {
+      this.count++;
+      for (const listener of listeners) {
+        listener();
+      }
+    },
+  };
+});
+vi.mock('../../changes/DataChanges', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../changes/DataChanges')>()),
+  useDataChanges: () => useSyncExternalStore(changes.subscribe, () => changes.count),
+}));
 
 afterEach(() => {
   cleanup();
@@ -122,5 +147,32 @@ describe('AuditPage (#2146)', () => {
 
     await screen.findByText('user.create');
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  test('続きの読み込みに失敗した後、記録が増えて最初のページを読み直したら、失敗の表示を消す', async () => {
+    let reads = 0;
+    const environment = createTestEnvironment((_, variables) => {
+      if (variables.after != null) {
+        return new Error('failed');
+      }
+      reads++;
+
+      return {
+        data: {
+          auditEvents: { edges: [], pageInfo: { hasNextPage: true, endCursor: 'AuditEvent:1' } },
+          users: [],
+        },
+      };
+    });
+    await renderRoute(Route, '/admin/audit', '/admin/audit', environment);
+    fireEvent.click(await screen.findByRole('button', { name: 'さらに読み込む' }));
+    const failure = '続きを読み込めませんでした。時間をおいてやり直してください';
+    await screen.findByText(failure);
+
+    const before = reads;
+    act(() => changes.add());
+
+    await waitFor(() => expect(reads).toBe(before + 1));
+    expect(screen.queryByText(failure)).toBeNull();
   });
 });
