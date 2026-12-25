@@ -41,6 +41,7 @@ export function WatchReservationList() {
             name
             startAt
             endAt
+            endUndecided
             watchReserved
             service {
               name
@@ -93,7 +94,9 @@ export function WatchReservationList() {
                     <Text size="xs" c="dimmed">
                       {t('range', {
                         from: dateTimeFormat.format(start),
-                        to: timeFormat.format(Date.parse(program.endAt)),
+                        to: program.endUndecided
+                          ? t('guide.detail.endUndecided')
+                          : timeFormat.format(Date.parse(program.endAt)),
                       })}
                     </Text>
                     <Text size="xs">

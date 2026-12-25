@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<ecf928b6e4c5e5ce2e1d2f8eaa123097>>
- * @relayHash 631614ef6d8313c777c6a0916e99bfc5
+ * @generated SignedSource<<78389fedca09293e6098e78d44cae4d4>>
+ * @relayHash 6a80d645f6cb5d7dc2099240ba2a82de
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID c81b82f410a290265768906f756e117718d3585b7b0c0756d174ee982b97faef
+// @relayRequestID 0a699666fc54c7bcb9f4b6f51cd51a79636d19d1ce4abe57162b573b0762ed77
 
 import { ConcreteRequest } from 'relay-runtime';
 import { FragmentRefs } from "relay-runtime";
@@ -188,6 +188,13 @@ v15 = {
   "args": null,
   "kind": "ScalarField",
   "name": "endAt",
+  "storageKey": null
+},
+v16 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "endUndecided",
   "storageKey": null
 };
 return {
@@ -452,6 +459,7 @@ return {
                       (v6/*:: as any*/),
                       (v7/*:: as any*/),
                       (v15/*:: as any*/),
+                      (v16/*:: as any*/),
                       (v10/*:: as any*/)
                     ],
                     "storageKey": null
@@ -491,6 +499,7 @@ return {
                       (v6/*:: as any*/),
                       (v7/*:: as any*/),
                       (v15/*:: as any*/),
+                      (v16/*:: as any*/),
                       {
                         "alias": null,
                         "args": null,
@@ -528,7 +537,7 @@ return {
     ]
   },
   "params": {
-    "id": "c81b82f410a290265768906f756e117718d3585b7b0c0756d174ee982b97faef",
+    "id": "0a699666fc54c7bcb9f4b6f51cd51a79636d19d1ce4abe57162b573b0762ed77",
     "metadata": {},
     "name": "HeaderSearchQuery",
     "operationKind": "query",
