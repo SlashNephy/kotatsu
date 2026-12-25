@@ -123,6 +123,10 @@ describe('部品にフォーカスがあるときのスペース', () => {
         focusVisible = by === 'keyboard';
         element.focus();
       },
+      // click は、フォーカスのある部品を、マウスで押す。
+      click: () => {
+        element.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      },
       // press は、部品がキーを受けたことにする。
       press: (key: string) => {
         focusVisible = true;
@@ -163,6 +167,48 @@ describe('部品にフォーカスがあるときのスペース', () => {
 
     expect(button.press(' ').defaultPrevented).toBe(false);
     expect(togglePlay).not.toHaveBeenCalled();
+  });
+
+  test('画面を開く前からキーボードのフォーカスがあったボタンにも譲る', () => {
+    const togglePlay = vi.fn();
+    const button = place('button');
+    button.focus('keyboard');
+    renderHook(() => usePlayerShortcuts({ togglePlay }));
+
+    expect(button.press(' ').defaultPrevented).toBe(false);
+    expect(togglePlay).not.toHaveBeenCalled();
+  });
+
+  test('キーボードでフォーカスを移したボタンも、マウスで押し直した後は、再生と一時停止に使う', () => {
+    const togglePlay = vi.fn();
+    renderHook(() => usePlayerShortcuts({ togglePlay }));
+    const button = place('button');
+    button.focus('keyboard');
+    button.click();
+
+    expect(button.press(' ').defaultPrevented).toBe(true);
+    expect(togglePlay).toHaveBeenCalledOnce();
+  });
+
+  test('別のウィンドウを開いても、元のウィンドウのボタンをマウスで押したことを忘れない', () => {
+    const iframe = document.createElement('iframe');
+    document.body.append(iframe);
+    const pip = iframe.contentWindow!;
+    const togglePlay = vi.fn();
+    const { rerender } = renderHook(({ view }) => usePlayerShortcuts({ togglePlay }, view), {
+      initialProps: { view: null as Window | null },
+    });
+    const button = place('button');
+    button.focus('mouse');
+    button.press('x');
+    rerender({ view: pip });
+    const other = place('button', pip.document);
+    other.focus('keyboard');
+
+    expect(button.press(' ').defaultPrevented).toBe(true);
+    expect(togglePlay).toHaveBeenCalledOnce();
+    expect(other.press(' ').defaultPrevented).toBe(false);
+    expect(togglePlay).toHaveBeenCalledOnce();
   });
 
   test('マウスで押したボタンでは、ほかのキーを押した後も、再生と一時停止に使う', () => {
