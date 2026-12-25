@@ -3,6 +3,8 @@ package epgstation
 import (
 	"context"
 	"database/sql"
+
+	"github.com/SlashNephy/kotatsu/internal/domain/match"
 )
 
 // ExecInReadOnlyTx は、Read と同じ読み取り専用のトランザクションで query を実行する。書き込みが拒まれるかを確認するのに使う。
@@ -22,4 +24,9 @@ func ParseSourceURL(rawURL string) (string, string, error) {
 // ParseExtendedText は parseExtendedText をテストから呼ぶ。
 func ParseExtendedText(text string) map[string]string {
 	return parseExtendedText(text)
+}
+
+// RuleConditions は ruleConditions をテストから呼ぶ。
+func RuleConditions(r *Rule) (*match.Conditions, []string) {
+	return ruleConditions(r)
 }

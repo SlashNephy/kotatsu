@@ -38,6 +38,8 @@ const (
 	maxRuleNameLength = 200
 	// maxDuplicateWindowDays は、重複を避ける期間の上限 (Kotatsu のルールの上限と同じ)。
 	maxDuplicateWindowDays = 3650
+	// hoursPerDay は、1 日の時間の数。
+	hoursPerDay = 24
 	// pgUniqueViolation は、一意制約の違反を表す PostgreSQL のエラーコード。
 	pgUniqueViolation = "23505"
 )
@@ -342,13 +344,13 @@ func ruleConditions(r *Rule) (*match.Conditions, []string) {
 		conditions.Genres = append(conditions.Genres, &match.Genre{Lv1: genre.Genre, Lv2: genre.SubGenre})
 	}
 	for _, t := range r.Times {
-		timeRange, ok := timeRangeOf(t, r.IsTimeSpecification)
+		timeRanges, ok := timeRangesOf(t, r.IsTimeSpecification)
 		if !ok {
 			notes = append(notes, "曜日のない時刻の条件")
 
 			continue
 		}
-		conditions.TimeRanges = append(conditions.TimeRanges, timeRange)
+		conditions.TimeRanges = append(conditions.TimeRanges, timeRanges...)
 	}
 	if r.IsTimeSpecification {
 		notes = append(notes, "時刻指定 (番組の時刻の条件としてインポートした)")
@@ -390,9 +392,9 @@ func keywords(option *KeywordOption) []*match.Keyword {
 	return result
 }
 
-// timeRangeOf は、EPGStation の時刻の条件を Kotatsu の時刻の範囲に変換する。曜日がなければ false を返す。
+// timeRangesOf は、EPGStation の時刻の条件を Kotatsu の時刻の範囲に変換する。曜日がなければ false を返す。
 // 番組の照合では Start と Range が時、時刻指定のルールでは秒を表す。Start がなければ終日とする。
-func timeRangeOf(t *SearchTime, timeSpecification bool) (*match.TimeRange, bool) {
+func timeRangesOf(t *SearchTime, timeSpecification bool) ([]*match.TimeRange, bool) {
 	weekdays := []int{}
 	for weekday := range 7 {
 		if t.Week&(1<<weekday) != 0 {
@@ -400,18 +402,36 @@ func timeRangeOf(t *SearchTime, timeSpecification bool) (*match.TimeRange, bool)
 		}
 	}
 	if len(weekdays) == 0 {
-		return nil, false
+		return []*match.TimeRange{}, false
 	}
-	startMinute, durationMinutes := 0, 24*60
-	if t.Start != nil && t.Range != nil {
-		if timeSpecification {
-			startMinute, durationMinutes = *t.Start/60, max(*t.Range/60, 1)
-		} else {
-			startMinute, durationMinutes = *t.Start*60, *t.Range*60
-		}
+	switch {
+	case t.Start == nil || t.Range == nil:
+		return []*match.TimeRange{{Weekdays: weekdays, StartMinute: 0, DurationMinutes: hoursPerDay * 60}}, true
+	case timeSpecification:
+		return []*match.TimeRange{{Weekdays: weekdays, StartMinute: *t.Start / 60, DurationMinutes: max(*t.Range/60, 1)}}, true
+	default:
+		return hourRangesOf(weekdays, *t.Start, *t.Range), true
+	}
+}
+
+// hourRangesOf は、start 時から hours 時間の範囲を、Kotatsu の時刻の範囲に変換する。
+// EPGStation は番組の始まる曜日と時を別々に確認するので、火曜日の 23 時から 3 時間の条件は、火曜日の 0 時台、1 時台、23 時台に一致する。
+// Kotatsu の範囲は 0 時をまたぐと次の曜日へ続くので、0 時で 2 つに分け、どちらも同じ曜日にする。
+// hours が 0 以下の範囲は、そのまま返して条件の検証で拒ませる。除くと、時刻で絞り込まないルールになる。
+func hourRangesOf(weekdays []int, start, hours int) []*match.TimeRange {
+	start %= hoursPerDay
+	if hours >= hoursPerDay {
+		start, hours = 0, hoursPerDay
+	}
+	afterMidnight := start + hours - hoursPerDay
+	if afterMidnight <= 0 {
+		return []*match.TimeRange{{Weekdays: weekdays, StartMinute: start * 60, DurationMinutes: hours * 60}}
 	}
 
-	return &match.TimeRange{Weekdays: weekdays, StartMinute: startMinute, DurationMinutes: durationMinutes}, true
+	return []*match.TimeRange{
+		{Weekdays: weekdays, StartMinute: start * 60, DurationMinutes: (hoursPerDay - start) * 60},
+		{Weekdays: slices.Clone(weekdays), StartMinute: 0, DurationMinutes: afterMidnight * 60},
+	}
 }
 
 // ruleName は、ルールの名前を、キーワードから作る。キーワードがなければ、EPGStation のルールの ID を使う。
