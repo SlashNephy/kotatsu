@@ -1,7 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// ビルドした Storybook を開き、長い文字列で部品がはみ出さず、中の要素が重ならないことを検査する (#2967)。
-// mise run //frontend:storybook:layout で流す。基準の画像は使わず、要素の大きさと位置だけを見る。
+// ビルドした Storybook を開き、長い文字列で部品がはみ出さず、中の要素が重ならないことを検査する (#2967)。基準の画像は使わず、要素の大きさと位置だけを見る。
+// play の関数を持つ Story もすべて開き、play を最後まで実行できることを検査する。
+// mise run //frontend:storybook:layout で流す。
 export default defineConfig({
   testDir: './e2e/storybook',
   // 画面を見るだけで互いに影響しないので、並べて流す。

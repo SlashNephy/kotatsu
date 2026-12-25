@@ -946,6 +946,8 @@ export function createRootValue(
     storagePoolNames: () => ['default'],
     // デモは外部へ問い合わせないので、字幕の自動生成のモデル (#1682) は置かず、選べるモデルだけを見せる。ダウンロードはしない。
     captionModels: () => demoCaptionModels(),
+    // デモの録画は放送の TS を持たないので、置き換えられなかった外字も集まらない (#2926)。
+    unknownDrcs: () => [],
     // デモの録画は放送の TS を持たないので、放送の字幕の文を取り出す録画はない (#2218)。
     aribCaptionBackfill: () => ({ pending: 0, queued: 0, extractorVersion: 1 }),
     // デモは DB を書き出さないので、公開鍵のない既定の設定だけを見せる (#1926)。
