@@ -15,6 +15,7 @@ import DashboardQuery from '../home/__generated__/DashboardQuery.graphql';
 import RootViewerQuery from '../routes/__generated__/RootViewerQuery.graphql';
 import searchProgramsQuery from '../routes/__generated__/searchProgramsQuery.graphql';
 import searchViewerQuery from '../routes/__generated__/searchViewerQuery.graphql';
+import captionsCollectedQuery from '../routes/admin/__generated__/captionsCollectedQuery.graphql';
 import channelServiceIdGuideQuery from '../routes/guide/__generated__/channelServiceIdGuideQuery.graphql';
 import guideQuery from '../routes/guide/__generated__/guideQuery.graphql';
 import liveServicesQuery from '../routes/live/__generated__/liveServicesQuery.graphql';
@@ -131,6 +132,7 @@ describe('demo executor answers the queries of the screens', () => {
     },
     { name: 'program detail', request: ProgramDetailQuery, variables: { id: past } },
     { name: 'anime library', request: AnimeLibraryQuery, variables: {} },
+    { name: 'collected caption glyphs', request: captionsCollectedQuery, variables: {} },
     // デモでは Simkl と連携しない (#1649)。アカウントの連携の画面は、無効の状態で開ける。
     { name: 'drama records', request: DramaRecordsQuery, variables: {} },
     { name: 'drama watchlist import', request: DramaLibraryImportMutation, variables: {} },
