@@ -41,6 +41,8 @@ var (
 	singleKanjiEpisode    = regexp.MustCompile(`^(.+?)\s*第([0-9]+(?:\.[0-9]+)?)話()()(.*)$`)
 	// rangeWords は「#」を省いた後ろの数字に続けば、その数字が話数の範囲の終わりだと分かる語。
 	rangeWords = regexp.MustCompile(`^(?:(?:話|回)(?:連続|まとめ)|(?:話|回)?(?:一挙|連続放送|まとめ))`)
+	// bracketed は、括弧で囲んだ部分。閉じていなければ、終わりまでとする。
+	bracketed = regexp.MustCompile(`[「『【\[(<〈《〔][^」』】\])>〉》〕]*[」』】\])>〉》〕]?`)
 	// subtitlePattern は、話数の後に「」で書いたサブタイトル。
 	subtitlePattern = regexp.MustCompile(`^\s*「([^」]+)」`)
 )
@@ -109,8 +111,8 @@ func endsRange(separator, rest string) bool {
 	}
 	next, _ := utf8.DecodeRuneInString(tail)
 	if !unicode.IsSpace(next) {
-		// 「100%」「10:30」「10,000」のように、数字の一部になる記号は範囲の終わりとみなさない。
-		return (unicode.IsPunct(next) || unicode.IsSymbol(next)) && !strings.ContainsRune("%‰°.,:'\"!?+/×", next)
+		// 「100%」「10:30」「3-B」「3・2・1」のように、記号の後ろまでがサブタイトルのことがあるので、範囲の後ろに書く括弧と飾りの記号だけを認める。
+		return strings.ContainsRune("「『【[(<〈《〔~★☆◆◇■□●○▼▽▲△♪※", next)
 	}
 	// 「#5 ～10 years」のように、区切りの前を空けて書いた番組名では、区切りからサブタイトルが始まることがある。
 	// 数字の後ろに空白を挟んで文字が続けば、どちらか決められない。
@@ -124,21 +126,19 @@ func endsRange(separator, rest string) bool {
 
 // closesSubtitle は、区切り separator と同じ記号が、残り rest でサブタイトルを閉じているかどうかを返す (「～10 years～」など)。
 // 範囲の後ろのサブタイトルも同じ記号で囲むことがあるので (「#1～3 ～はじまりの日～」)、記号が奇数個のときだけ、閉じているとする。
-// 括弧の中の記号と、「A-BOY」のように語の途中にあるハイフンは数えない。波ダッシュとダッシュの書き方は、番組名の正規化でそろえてある。
+// 括弧の中の記号と、「A-BOY」や「F-15」のように語の途中にあるハイフンは数えない。波ダッシュとダッシュの書き方は、番組名の正規化でそろえてある。
 func closesSubtitle(separator, rest string) bool {
 	if separator != "-" && separator != "~" {
 		return false
 	}
-	if i := strings.IndexAny(rest, "「『【[(<"); i >= 0 {
-		rest = rest[:i]
-	}
 	count := 0
-	runes := []rune(rest)
+	runes := []rune(bracketed.ReplaceAllString(rest, " "))
+	isWord := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 	for i, r := range runes {
 		if string(r) != separator {
 			continue
 		}
-		inWord := i > 0 && i+1 < len(runes) && unicode.IsLetter(runes[i-1]) && unicode.IsLetter(runes[i+1])
+		inWord := i > 0 && i+1 < len(runes) && isWord(runes[i-1]) && isWord(runes[i+1])
 		if separator != "-" || !inWord {
 			count++
 		}
