@@ -13,6 +13,8 @@ const fake = vi.hoisted(() => {
     static instances: FakePlayer[] = [];
     // onLoad は、読み込みが終わるまでの待ちを返す。既定では終わらない。
     static onLoad = (): Promise<void> => new Promise<void>(() => {});
+    // unavailable は、プレイヤーのコードを読み込めないときと同じく、プレイヤーを作れなくする。
+    static unavailable: Error | null = null;
     state = 'idle';
     audio = null;
     load = vi.fn(() => FakePlayer.onLoad());
@@ -22,6 +24,9 @@ const fake = vi.hoisted(() => {
     selectDualMono = vi.fn();
     constructor() {
       super();
+      if (FakePlayer.unavailable !== null) {
+        throw FakePlayer.unavailable;
+      }
       FakePlayer.instances.push(this);
     }
     setState(state: string) {
@@ -66,6 +71,7 @@ vi.mock('./pictureUpscaler', async (importOriginal) => ({
 beforeEach(() => {
   fake.FakePlayer.instances = [];
   fake.FakePlayer.onLoad = () => new Promise<void>(() => {});
+  fake.FakePlayer.unavailable = null;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -135,6 +141,28 @@ describe('TsPlayer', () => {
     expect(onError).toHaveBeenCalledTimes(1);
     expect(onError).toHaveBeenCalledWith(error);
     expect(onState).not.toHaveBeenCalledWith('error');
+  });
+
+  test('プレイヤーを読み込めなければ onError で通知し、つなぎ直したら読み込みからやり直す', async () => {
+    const error = new TypeError('Failed to fetch dynamically imported module');
+    fake.FakePlayer.unavailable = error;
+    const mediaRef = createRef<PlayerMedia | null>();
+    const onError = vi.fn();
+    const element = (url: string | null) => (
+      <TsPlayer url={url} mediaRef={mediaRef} captions={false} onError={onError} />
+    );
+    const { rerender } = render(element('/1.ts'));
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(error));
+
+    // ライブは、切れたことを受けて、いったん URL を外してからつなぎ直す。
+    rerender(element(null));
+    fake.FakePlayer.unavailable = null;
+    rerender(element('/2.ts'));
+
+    await vi.waitFor(() =>
+      expect(fake.FakePlayer.instances[0]?.load).toHaveBeenCalledWith('/2.ts'),
+    );
+    expect(onError).toHaveBeenCalledTimes(1);
   });
 
   test.each(['converting', 'completed'])('状態 %s は、onState で通知する', async (state) => {
