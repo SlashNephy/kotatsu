@@ -1,6 +1,7 @@
 package aribcaption
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -38,17 +39,30 @@ type timeline struct {
 	gaps []gap
 }
 
-// missing は、時刻 at で映像の PTS が戻った所の、途切れた区間の長さを返す。at に最も近い区間のものにする。
-// maxGapSkew より離れた区間しかないか、区間を記録していなければ 0 を返す。at までに終わった区間は、もう時間に数えているので選ばない。
-func (t *timeline) missing(at time.Time) time.Duration {
-	nearest, length := maxGapSkew, time.Duration(0)
-	for _, g := range t.gaps {
-		if distance := g.From.Sub(at).Abs(); g.To.After(at) && distance <= nearest {
-			nearest, length = distance, g.To.Sub(g.From)
+// nearestGap は、gaps のうち、時刻 at に最も近い時刻に始まる区間の番号を返す。maxGapSkew より離れた区間しかなければ -1 を返す。
+func nearestGap(gaps []gap, at time.Time) int {
+	index, nearest := -1, maxGapSkew
+	for i, g := range gaps {
+		if distance := g.From.Sub(at).Abs(); distance <= nearest {
+			index, nearest = i, distance
 		}
 	}
 
-	return length
+	return index
+}
+
+// rewound は、字幕文 c が、映像の PTS が戻った所 r より後のものかどうかを返す。
+// 戻る前の最後の映像と、戻った後の最初の映像の間に届いた字幕文は、PTS が近いほうのものとする。
+func rewound(c *ts.Caption, r *ts.VideoRewind) bool {
+	if c.Packet > r.Packet {
+		return true
+	}
+	if c.Packet < r.BeforePacket {
+		return false
+	}
+	before, after := ts.PTSDiff(r.Before, c.PTS), ts.PTSDiff(r.After, c.PTS)
+
+	return max(after, -after) < max(before, -before)
 }
 
 // buildCues は、セグメント 1 つの字幕文 captions (ts.CaptionScanner が返したもの) をつなぎ、画面に出た字幕の区間にする (設計書 7.4)。
@@ -73,13 +87,18 @@ func buildCues(captions []ts.Caption, tl *timeline) []Cue {
 	offset := tl.startedAt.Sub(tl.recordedFrom)
 	var at time.Duration
 	prev, rewinds := tl.base, tl.rewinds
+	// gaps は、まだ長さを足していない途切れた区間。1 つの区間の長さを 2 回足さないよう、足したら除く。
+	gaps := slices.Clone(tl.gaps)
 	advance := func(pts int64) {
 		at += toDuration(ts.PTSDiff(prev, pts))
 		prev = pts
 	}
 	rewind := func() {
 		advance(rewinds[0].Before)
-		at += tl.missing(tl.startedAt.Add(at))
+		if i := nearestGap(gaps, tl.startedAt.Add(at)); i >= 0 {
+			at += gaps[i].To.Sub(gaps[i].From)
+			gaps = slices.Delete(gaps, i, i+1)
+		}
 		prev, rewinds = rewinds[0].After, rewinds[1:]
 	}
 	var screen strings.Builder
@@ -96,7 +115,7 @@ func buildCues(captions []ts.Caption, tl *timeline) []Cue {
 		cues = append(cues, Cue{Start: s, End: max(e, s), Text: text})
 	}
 	for _, c := range captions {
-		for len(rewinds) > 0 && rewinds[0].Packet < c.Packet {
+		for len(rewinds) > 0 && rewound(&c, &rewinds[0]) {
 			rewind()
 		}
 		advance(c.PTS)

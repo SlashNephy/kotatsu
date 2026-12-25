@@ -466,12 +466,19 @@ func TestCaptionPacketOrder(t *testing.T) {
 	text := captionStatementGroup(captionUnit(0x20, bytes.Repeat([]byte(hiraganaA), 200)))
 	var cc, videoCC byte
 	pkts := captionStream()
-	pkts = append(pkts, pesPacket(videoPID, &videoCC, 0xE0, 100*ts.PTSClock, nil))
+	// video は、PTS が from から続く、続いているとみなされる数の映像の PES を足す。
+	video := func(from uint64) {
+		for i := range uint64(10) {
+			pkts = append(pkts, pesPacket(videoPID, &videoCC, 0xE0, from+i, nil))
+		}
+	}
+	video(100 * ts.PTSClock)
+	before := len(pkts)
 	pkts = append(pkts, captionPESPackets(&cc, 100*ts.PTSClock, captionMgmtA, captionManagementGroup())...)
 	first := len(pkts) + 1
 	pkts = append(pkts, captionPESPackets(&cc, 101*ts.PTSClock, captionTextA, text)...)
 	rewound := len(pkts) + 1
-	pkts = append(pkts, pesPacket(videoPID, &videoCC, 0xE0, 50*ts.PTSClock, nil))
+	video(50 * ts.PTSClock)
 	second := len(pkts) + 1
 	pkts = append(pkts, captionPESPackets(&cc, 51*ts.PTSClock, captionTextA, text)...)
 
@@ -484,7 +491,9 @@ func TestCaptionPacketOrder(t *testing.T) {
 		packets = append(packets, caption.Packet)
 	}
 	assert.Equal(t, []int64{int64(first) - 1, int64(first), int64(second)}, packets)
-	assert.Equal(t, []ts.VideoRewind{{Packet: int64(rewound), Before: 100 * ts.PTSClock, After: 50 * ts.PTSClock}}, cues.Cues().VideoRewinds)
+	assert.Equal(t, []ts.VideoRewind{
+		{Packet: int64(rewound), BeforePacket: int64(before), Before: 100*ts.PTSClock + 9, After: 50 * ts.PTSClock},
+	}, cues.Cues().VideoRewinds)
 }
 
 // TestCaptionScannerUnknownDRCS は、置き換える文字を引けなかった外字を、MD5 ごとに 1 つずつ、画像と一緒に集めることを確認する (#2926)。

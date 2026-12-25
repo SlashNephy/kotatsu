@@ -19,12 +19,17 @@ const (
 	// maxVideoDisorder は、映像の PES の PTS が飛んだとみなさない差の上限 (ティック)。PES は表示の順に並ばないので、PTS は少し戻る。
 	// 並べ替えは I フレームの間隔 (0.5 秒ほど) に収まるので、それより長くとる。
 	maxVideoDisorder = PTSClock
+	// stableVideoPES は、映像の PES の PTS が飛んだとみなすまでに、飛んだ先で続く PES の数。
+	// 受信の乱れで壊れた PTS は、いくつか続いても値がそろわないので、途切れて飛んだ PTS と見分けられる。
+	stableVideoPES = 10
 )
 
 // VideoRewind は、映像の PTS が戻った所。録画が途切れた間に放送局の PTS が戻ると、つないだファイルの途中にできる (設計書 5.4)。
 type VideoRewind struct {
 	// Packet は、戻った後の最初の映像の PES が始まるパケットの番号。CaptionScanner の Caption.Packet と同じく、TS の先頭から数える。
 	Packet int64
+	// BeforePacket は、戻る前の最後の映像の PES が始まるパケットの番号。この番号から Packet までに届いた字幕は、番号だけでは戻る前と後のどちらか分からない。
+	BeforePacket int64
 	// Before と After は、戻る前の最後の映像の PES と、戻った後の最初の映像の PES の PTS。
 	Before int64
 	After  int64
@@ -32,8 +37,18 @@ type VideoRewind struct {
 
 // videoRun は、PTS が飛ばずに続く映像の PES の並び。
 type videoRun struct {
-	packet      int64
-	first, last int64
+	// packet と lastPacket は、最初と最後の PES が始まるパケットの番号。first と last は、その PTS。
+	packet, lastPacket int64
+	first, last        int64
+	// count は、PES の数。
+	count int
+}
+
+// distance は、最後の PES の PTS と pts の差の大きさを返す。
+func (r *videoRun) distance(pts int64) int64 {
+	d := PTSDiff(r.last, pts)
+
+	return max(d, -d)
 }
 
 // Cues は、CueScanner が集めた手掛かり。時刻はすべて PTS (90 kHz、33 ビット) のまま持つ。
@@ -55,7 +70,7 @@ type Cues struct {
 	// 録画の始まりで構成を初めて知ったときは含めない。
 	AudioChanges []int64
 	// VideoRewinds は、サービスの映像の PTS が maxVideoDisorder を超えて戻った所を、届いた順に並べたもの。
-	// 一時だけ飛んで元の続きに戻った所、PTS の一周、最初の I フレームより前は含めない。
+	// 壊れた PTS、一時だけ飛んで元の続きに戻った所、PTS の一周、最初の I フレームより前は含めない。
 	VideoRewinds []VideoRewind
 }
 
@@ -84,11 +99,12 @@ type CueScanner struct {
 	// packets は、読んだパケットの数。firstKeyframePacket は、最初の I フレームを見つけたパケットの番号。まだなければ 0。
 	packets             int64
 	firstKeyframePacket int64
-	// videoRuns は、映像の PES の並びを、PTS が飛んだ所で分けたもの。
-	videoRuns []videoRun
-	carry     [PacketSize]byte
-	carryLen  int
-	cues      Cues
+	// videoRuns は、映像の PES の並びを、PTS が飛んだ所で分けたもの。videoCandidate は、飛んだ先で続くかを確認している並び。なければ count が 0。
+	videoRuns      []videoRun
+	videoCandidate videoRun
+	carry          [PacketSize]byte
+	carryLen       int
+	cues           Cues
 }
 
 // NewCueScanner は、サービス serviceID (program_number) の手掛かりを集める CueScanner を返す。
@@ -100,7 +116,8 @@ func NewCueScanner(serviceID uint16) *CueScanner {
 		generation: -1, videoPID: NullPID, iframes: nil, audioPID: NullPID, audioCount: 0,
 		channels: adtsChannelUnknown, pendingPTS: noPTS, pendingChannels: adtsChannelUnknown, pendingCount: 0,
 		layoutKnown: false, layoutChanged: false, packets: 0, firstKeyframePacket: 0, videoRuns: []videoRun{},
-		carry: [PacketSize]byte{}, carryLen: 0,
+		videoCandidate: videoRun{packet: 0, lastPacket: 0, first: 0, last: 0, count: 0},
+		carry:          [PacketSize]byte{}, carryLen: 0,
 		cues: Cues{FirstVideoPTS: nil, LastVideoPTS: nil, VideoTicks: 0, FirstKeyframePTS: nil, FirstAudioPTS: nil, AudioChanges: []int64{}, VideoRewinds: []VideoRewind{}},
 	}
 }
@@ -149,37 +166,58 @@ func (s *CueScanner) Cues() *Cues {
 func (s *CueScanner) videoRewinds() []VideoRewind {
 	rewinds := []VideoRewind{}
 	for i := 1; i < len(s.videoRuns); i++ {
-		before, run := s.videoRuns[i-1].last, &s.videoRuns[i]
-		if run.packet > s.firstKeyframePacket && PTSDiff(before, run.first) < 0 {
-			rewinds = append(rewinds, VideoRewind{Packet: run.packet, Before: before, After: run.first})
+		before, run := &s.videoRuns[i-1], &s.videoRuns[i]
+		if run.packet > s.firstKeyframePacket && PTSDiff(before.last, run.first) < 0 {
+			rewinds = append(rewinds, VideoRewind{Packet: run.packet, BeforePacket: before.lastPacket, Before: before.last, After: run.first})
 		}
 	}
 
 	return rewinds
 }
 
-// trackVideo は、映像の PES の PTS を並びに足す。前の PES から maxVideoDisorder を超えて飛んだら、新しい並びにする。
-// 飛んだ先が、1 つ前の並びから今の並びの長さだけ進んだ所なら、今の並びの PTS が壊れていただけなので、今の並びを破棄して 1 つ前の並びに戻す。
+// trackVideo は、映像の PES の PTS を並びに足す。最後の並びから maxVideoDisorder を超えて飛んだ PES は、新しい並びの候補にする。
+// 候補が stableVideoPES 個続いたら並びに加え、続かなければ PTS が壊れていただけとみなして破棄する。
 func (s *CueScanner) trackVideo(pts int64) {
-	n := len(s.videoRuns)
-	if n > 0 {
-		run := &s.videoRuns[n-1]
-		if d := PTSDiff(run.last, pts); d >= -maxVideoDisorder && d <= maxVideoDisorder {
-			run.last = pts
+	var run *videoRun
+	nearest := int64(maxVideoDisorder)
+	if n := len(s.videoRuns); n > 0 && s.videoRuns[n-1].distance(pts) <= nearest {
+		run = &s.videoRuns[n-1]
+		nearest = run.distance(pts)
+	}
+	// 少しだけ戻ったときは、最後の並びと候補のどちらの続きにも見えるので、近いほうの続きとする。
+	candidate := &s.videoCandidate
+	if candidate.count > 0 && candidate.distance(pts) <= nearest {
+		run = candidate
+	}
+	switch run {
+	case candidate:
+	case nil:
+		*candidate = videoRun{packet: s.packets, lastPacket: s.packets, first: pts, last: pts, count: 0}
+		run = candidate
+	default:
+		candidate.count = 0
+	}
+	run.lastPacket, run.last = s.packets, pts
+	run.count++
+	if run == candidate && candidate.count == stableVideoPES {
+		s.addVideoRun(*candidate)
+		candidate.count = 0
+	}
+}
+
+// addVideoRun は、映像の PES の並び run を足す。run が、1 つ前の並びから最後の並びの長さだけ進んだ所から始まるなら、
+// 最後の並びの PTS が壊れていただけなので、最後の並びを破棄して 1 つ前の並びの続きにする。
+func (s *CueScanner) addVideoRun(run videoRun) {
+	if n := len(s.videoRuns); n > 1 {
+		previous, last := &s.videoRuns[n-2], &s.videoRuns[n-1]
+		if d := PTSDiff(previous.last, run.first) - PTSDiff(last.first, last.last); max(d, -d) <= maxVideoDisorder {
+			previous.lastPacket, previous.last = run.lastPacket, run.last
+			s.videoRuns = s.videoRuns[:n-1]
 
 			return
 		}
-		if n > 1 {
-			previous := &s.videoRuns[n-2]
-			if d := PTSDiff(previous.last, pts) - PTSDiff(run.first, run.last); d >= -maxVideoDisorder && d <= maxVideoDisorder {
-				previous.last = pts
-				s.videoRuns = s.videoRuns[:n-1]
-
-				return
-			}
-		}
 	}
-	s.videoRuns = append(s.videoRuns, videoRun{packet: s.packets, first: pts, last: pts})
+	s.videoRuns = append(s.videoRuns, run)
 }
 
 func (s *CueScanner) handle(b []byte) {

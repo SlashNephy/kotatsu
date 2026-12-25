@@ -133,7 +133,7 @@ func TestBuildCues(t *testing.T) {
 				{PTS: 1425 * sec, Packet: 50, Text: "", Cleared: true},
 			},
 			base: 1000 * sec, offset: time.Minute,
-			rewinds: []ts.VideoRewind{{Packet: 30, Before: 1600 * sec, After: 1300 * sec}},
+			rewinds: []ts.VideoRewind{{BeforePacket: 29, Packet: 30, Before: 1600 * sec, After: 1300 * sec}},
 			gaps:    []aribcaption.Gap{gapAt(11*time.Minute+2*time.Second, 30*time.Second)},
 			want: []aribcaption.Cue{
 				{Start: 10*time.Minute + 50*time.Second, End: 10*time.Minute + 55*time.Second, Text: before},
@@ -150,14 +150,52 @@ func TestBuildCues(t *testing.T) {
 			},
 			base: 90 * sec,
 			rewinds: []ts.VideoRewind{
-				{Packet: 20, Before: 110 * sec, After: 50 * sec},
-				{Packet: 40, Before: 55 * sec, After: 10 * sec},
+				{BeforePacket: 19, Packet: 20, Before: 110 * sec, After: 50 * sec},
+				{BeforePacket: 39, Packet: 40, Before: 55 * sec, After: 10 * sec},
 			},
 			gaps: []aribcaption.Gap{gapAt(21*time.Second, 8*time.Second), gapAt(34*time.Second, 40*time.Second)},
 			want: []aribcaption.Cue{
 				{Start: 10 * time.Second, End: 11 * time.Second, Text: before},
 				{Start: 75 * time.Second, End: 76 * time.Second, Text: after},
 			},
+		},
+		{
+			// つなぎ目よりずっと前の字幕の PTS が、戻った後の PTS のほうに近い。
+			name: "戻る前の映像の間に届いた字幕は、PTS にかかわらず戻る前のものとする",
+			captions: []ts.Caption{
+				{PTS: 1310 * sec, Packet: 10, Text: before, Cleared: true},
+				{PTS: 1315 * sec, Packet: 20, Text: "", Cleared: true},
+			},
+			base:    1000 * sec,
+			rewinds: []ts.VideoRewind{{BeforePacket: 29, Packet: 30, Before: 1600 * sec, After: 1300 * sec}},
+			gaps:    []aribcaption.Gap{gapAt(10*time.Minute, 30*time.Second)},
+			want:    []aribcaption.Cue{{Start: 310 * time.Second, End: 315 * time.Second, Text: before}},
+		},
+		{
+			// セグメントを書いた時計がずれていて、映像の時刻では、途切れた区間が終わった後に戻ったように見える。
+			name: "途切れた区間が短くても、1 分以内に始まれば長さを足す",
+			captions: []ts.Caption{
+				{PTS: 2 * sec, Packet: 30, Text: after, Cleared: true},
+				{PTS: 3 * sec, Packet: 31, Text: "", Cleared: true},
+			},
+			base:    1000 * sec,
+			rewinds: []ts.VideoRewind{{BeforePacket: 19, Packet: 20, Before: 1106 * sec, After: 1 * sec}},
+			gaps:    []aribcaption.Gap{gapAt(100*time.Second, 5*time.Second)},
+			want:    []aribcaption.Cue{{Start: 112 * time.Second, End: 113 * time.Second, Text: after}},
+		},
+		{
+			name: "映像の PTS が続けて戻っても、同じ途切れた区間の長さは 1 回だけ足す",
+			captions: []ts.Caption{
+				{PTS: 12 * sec, Packet: 50, Text: after, Cleared: true},
+				{PTS: 13 * sec, Packet: 51, Text: "", Cleared: true},
+			},
+			base: 90 * sec,
+			rewinds: []ts.VideoRewind{
+				{BeforePacket: 19, Packet: 20, Before: 110 * sec, After: 50 * sec},
+				{BeforePacket: 39, Packet: 40, Before: 55 * sec, After: 10 * sec},
+			},
+			gaps: []aribcaption.Gap{gapAt(50*time.Second, 20*time.Second)},
+			want: []aribcaption.Cue{{Start: 47 * time.Second, End: 48 * time.Second, Text: after}},
 		},
 		{
 			name: "離れた途切れた区間しかなければ、前の映像の続きとする",
@@ -168,7 +206,7 @@ func TestBuildCues(t *testing.T) {
 				{PTS: 3 * sec, Packet: 31, Text: "", Cleared: true},
 			},
 			base:    1000 * sec,
-			rewinds: []ts.VideoRewind{{Packet: 20, Before: 1010 * sec, After: 1 * sec}},
+			rewinds: []ts.VideoRewind{{BeforePacket: 19, Packet: 20, Before: 1010 * sec, After: 1 * sec}},
 			gaps:    []aribcaption.Gap{gapAt(5*time.Minute, time.Minute)},
 			want: []aribcaption.Cue{
 				{Start: 2 * time.Second, End: 3 * time.Second, Text: before},
@@ -181,7 +219,7 @@ func TestBuildCues(t *testing.T) {
 				{PTS: 1002 * sec, Packet: 10, Text: lastLine, Cleared: true},
 			},
 			base: 1000 * sec, lastVideo: new(int64(21 * sec)),
-			rewinds: []ts.VideoRewind{{Packet: 20, Before: 1010 * sec, After: 1 * sec}},
+			rewinds: []ts.VideoRewind{{BeforePacket: 19, Packet: 20, Before: 1010 * sec, After: 1 * sec}},
 			gaps:    []aribcaption.Gap{gapAt(10*time.Second, 5*time.Second)},
 			want:    []aribcaption.Cue{{Start: 2 * time.Second, End: 35 * time.Second, Text: lastLine}},
 		},

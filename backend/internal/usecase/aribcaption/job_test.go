@@ -219,8 +219,10 @@ func TestWorkerAlignsAfterPTSGoesBack(t *testing.T) {
 
 			f := newFixture(t)
 			stream := tstest.NewStream(sid).Keyframe(first * sec).Management(first * sec)
-			stream.Statement((first+590)*sec, []byte(clearScreen+nihon)).Statement((first+595)*sec, []byte(clearScreen)).Frame((first + joint) * sec)
-			stream.Tables().Keyframe(tt.after * sec)
+			stream.Statement((first+590)*sec, []byte(clearScreen+nihon)).Statement((first+595)*sec, []byte(clearScreen))
+			video(stream, (first+joint)*sec-29*sec/30)
+			stream.Tables()
+			video(stream, tt.after*sec)
 			stream.Statement((tt.after+5)*sec, []byte(clearScreen+nihon)).Statement((tt.after+10)*sec, []byte(clearScreen))
 			stream.Statement((tt.after+590)*sec, []byte(clearScreen+nihon)).Keyframe((tt.after + 600) * sec)
 			recordingID := f.recording(t, stateCompleted, segmentAt{name: segmentA, start: 0, data: stream.Bytes()})
@@ -243,6 +245,40 @@ func TestWorkerAlignsAfterPTSGoesBack(t *testing.T) {
 				{StartMs: (tt.want + 590) * 1000, EndMs: (tt.want + 600) * 1000, Text: "日本"},
 			}, cues)
 		})
+	}
+}
+
+// TestWorkerAlignsCaptionBeforeFirstVideo は、つなぎ目の後の字幕が、つなぎ目の後の最初の映像の PES より先に届いても、
+// つなぎ目より後の字幕として時刻を求めることを確認する。次のセグメントは映像の PES の途中から始まることがある。
+func TestWorkerAlignsCaptionBeforeFirstVideo(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	stream := tstest.NewStream(sid).Keyframe(20000 * sec).Management(20000 * sec)
+	stream.Statement(20599*sec, []byte(clearScreen+nihon))
+	video(stream, 20600*sec)
+	// つなぎ目の前の字幕と、PTS が 5 分戻った後の字幕が、どちらも映像の PES の間に届く。
+	stream.Statement(20601*sec, []byte(clearScreen)).Statement(20301*sec, []byte(clearScreen+nihon))
+	video(stream, 20300*sec)
+	stream.Statement(20305*sec, []byte(clearScreen))
+	recordingID := f.recording(t, stateCompleted, segmentAt{name: segmentA, start: 0, data: stream.Bytes()})
+
+	require.NoError(t, work(t, f.worker(), recordingID))
+
+	cues, _ := f.stored(t, recordingID)
+	require.Len(t, cues, 2)
+	// 映像は 600 秒の少し後 (video の最後のフレーム) でつながる。
+	assert.Equal(t, int64(599_000), cues[0].StartMs)
+	assert.Equal(t, int64(601_000), cues[0].EndMs)
+	assert.InDelta(t, 602_000, cues[1].StartMs, 100)
+	assert.InDelta(t, 606_000, cues[1].EndMs, 100)
+}
+
+// video は、PTS が from から続く、1 秒分の映像の PES を足す。
+func video(stream *tstest.Stream, from uint64) {
+	stream.Keyframe(from)
+	for i := range uint64(29) {
+		stream.Frame(from + (i+1)*sec/30)
 	}
 }
 
