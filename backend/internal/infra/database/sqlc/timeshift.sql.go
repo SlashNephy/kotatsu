@@ -650,13 +650,12 @@ SELECT s.service_id FROM (
   UNION
   SELECT p.service_id FROM timeshift_programs p WHERE p.ended_at IS NULL
 ) s
-WHERE NOT EXISTS (SELECT 1 FROM timeshift_channels t WHERE t.service_id = s.service_id)
-  AND NOT EXISTS (SELECT 1 FROM timeshift_assignments a WHERE a.service_id = s.service_id)
+WHERE NOT EXISTS (SELECT 1 FROM timeshift_assignments a WHERE a.service_id = s.service_id)
 ORDER BY s.service_id
 `
 
-// タイムシフトから外したチャンネルのうち、書きかけのチャンクか、放送中のままの番組が残り、担当の行のないサービス。
-// mikan が強制終了した直後に外すと、閉じる mikan がいなくなるので、破棄のジョブが閉じる。
+// 書きかけのチャンクか、放送中のままの番組が残り、担当の行のないサービス。タイムシフトから外したチャンネルに限らない。
+// mikan が強制終了した後に、ほかの mikan が担当を取る前に neko が担当の行を消すと、閉じる mikan がいなくなるので、破棄のジョブが閉じる。
 // 担当の行が残っていれば、mikan がまだ書いているかもしれないので、含めない。neko が担当の行を消せば、mikan が自分で閉じる。
 func (q *Queries) ListAbandonedTimeshiftServices(ctx context.Context) ([]int64, error) {
 	rows, err := q.db.Query(ctx, listAbandonedTimeshiftServices)
@@ -732,7 +731,7 @@ type ListOpenTimeshiftChunksRow struct {
 	StartedAt time.Time
 }
 
-// 書きかけのチャンク。mikan が落ちるなどして残ったものを、サービスを録り直す前か、外したチャンネルのものを破棄する前に、
+// 書きかけのチャンク。mikan が落ちるなどして残ったものを、サービスを録り直す前か、破棄のジョブが、
 // ファイルの大きさと最後に書いた時刻で閉じる。
 func (q *Queries) ListOpenTimeshiftChunks(ctx context.Context, serviceID int64) ([]ListOpenTimeshiftChunksRow, error) {
 	rows, err := q.db.Query(ctx, listOpenTimeshiftChunks, serviceID)
