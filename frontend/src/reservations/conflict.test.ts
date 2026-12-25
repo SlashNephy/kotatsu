@@ -3,12 +3,14 @@ import { describe, expect, test } from 'vitest';
 import {
   axisOf,
   cutParts,
+  hasDrafts,
   position,
   stackRows,
   ticksOf,
   toChanges,
   withDisabled,
   withPriority,
+  withoutPriorities,
 } from './conflict';
 
 const at = (time: string) => Date.parse(time);
@@ -34,6 +36,19 @@ describe('下書き', () => {
       { reservation: 'a', priority: -2 },
       { reservation: 'b', enabled: false },
     ]);
+  });
+
+  test('保存できた優先度の変更だけを外し、ほかの変更は残す', () => {
+    const drafts = withDisabled(withPriority(withPriority({}, 'a', 3, 0), 'b', 5, 1), 'c', true);
+    expect(withoutPriorities(drafts, ['a'])).toEqual({
+      b: { priority: 5, saved: 1 },
+      c: { disabled: true },
+    });
+    expect(withoutPriorities(drafts, [])).toEqual(drafts);
+    expect(withoutPriorities(withDisabled(drafts, 'a', true), ['a'])).toMatchObject({
+      a: { disabled: true },
+    });
+    expect(hasDrafts(withoutPriorities(withPriority({}, 'a', 3, 0), ['a']))).toBe(false);
   });
 });
 
