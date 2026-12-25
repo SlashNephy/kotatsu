@@ -102,6 +102,7 @@ export function Dashboard({ range, onExpire }: { range: DashboardRange; onExpire
             name
             startAt
             endAt
+            endUndecided
             sharedFrom {
               id
             }
