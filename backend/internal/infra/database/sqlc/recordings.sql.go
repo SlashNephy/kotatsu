@@ -1154,6 +1154,34 @@ func (q *Queries) ListAnalyzableRecordingSegments(ctx context.Context) ([]ListAn
 	return items, nil
 }
 
+const listFinishedRecordingPools = `-- name: ListFinishedRecordingPools :many
+SELECT DISTINCT f.pool_id
+FROM recordings r JOIN recording_files f ON f.recording_id = r.id AND f.kind = 'segment'
+WHERE r.state <> 'recording'
+ORDER BY f.pool_id
+`
+
+// 録画中でない録画のセグメントを記録したプールの ID を、ID の順に返す。中を確認できないプールを探すのに使う。
+func (q *Queries) ListFinishedRecordingPools(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, listFinishedRecordingPools)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var pool_id string
+		if err := rows.Scan(&pool_id); err != nil {
+			return nil, err
+		}
+		items = append(items, pool_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFinishedRecordingSegments = `-- name: ListFinishedRecordingSegments :many
 SELECT r.id AS recording_id, f.id, f.pool_id, f.path
 FROM recordings r JOIN recording_files f ON f.recording_id = r.id AND f.kind = 'segment'

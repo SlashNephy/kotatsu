@@ -32,6 +32,8 @@ const (
 	// recordingName は、テストの録画の名前。録画ファイルは「録画.m2ts」になる。
 	recordingName = "録画"
 	completed     = "completed"
+	// deletedAction は、録画を消したときの監査ログの操作の名前。
+	deletedAction = "recording.deleted"
 )
 
 type fixture struct {
@@ -192,7 +194,7 @@ func TestDelete(t *testing.T) {
 				require.ErrorIs(t, err, fs.ErrNotExist, path)
 			}
 			assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM recording_history"), "the history is kept")
-			assert.Equal(t, []string{"recording.deleted"}, f.actions(t, recordingID))
+			assert.Equal(t, []string{deletedAction}, f.actions(t, recordingID))
 			assert.Equal(t, 1, f.count(t, recordingsVersion))
 		})
 	}
