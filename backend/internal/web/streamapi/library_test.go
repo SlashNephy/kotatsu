@@ -89,6 +89,7 @@ func TestLibraryHandler(t *testing.T) {
 		{name: "outside", method: http.MethodGet, id: filelib.Ref{Library: libraryName, Path: "../show.ts"}.Encode(), wantStatus: http.StatusBadRequest},
 		{name: "missing", method: http.MethodGet, id: filelib.Ref{Library: libraryName, Path: "missing.ts"}.Encode(), wantStatus: http.StatusNotFound},
 		{name: "invalid start", method: http.MethodGet, id: ref.Encode(), query: "?start=-1", wantStatus: http.StatusBadRequest},
+		{name: "start over the limit", method: http.MethodGet, id: ref.Encode(), query: "?start=86400.1", wantStatus: http.StatusBadRequest},
 	}
 	// 位置を指定しなければ、ファイル全体を長さの決まった 1 本として返し、Range に答える (#2837)。端末への保存が、止まったところから読み直す。
 	wholeTests := []struct {

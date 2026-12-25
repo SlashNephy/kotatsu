@@ -23,14 +23,14 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-// uploads は、送った変更を集める送り手を置き、集めたものを返す。done は呼ばずに持っておく。
-function uploads() {
+// uploads は、user として、送った変更を集める送り手を置き、集めたものを返す。done は呼ばずに持っておく。
+function uploads(user = 'alice') {
   const sent: PreferenceChange[][] = [];
   const done: (() => void)[] = [];
   registerPreferenceUploader((changes, finish) => {
     sent.push(changes);
     done.push(finish);
-  });
+  }, user);
 
   return { sent, done };
 }
@@ -138,6 +138,141 @@ describe('端末をまたいで同期する設定 (#1862)', () => {
   });
 });
 
+describe('送り終える前に閉じた設定', () => {
+  // reopen は、ページを開き直す。メモリの状態だけが消え、localStorage は残る。
+  const reopen = (user?: string) => {
+    resetSyncedPreferencesForTest();
+
+    return uploads(user);
+  };
+
+  test.each([
+    { name: '送るのを待つ間', wait: 0 },
+    { name: '返事を待つ間', wait: 1_000 },
+  ])('$name に閉じて開き直しても、サーバーの古い値で戻さず、この端末の値を送る', ({ wait }) => {
+    uploads();
+    applyServerPreferences([{ key: keymap, value: 'old' }], localStorage);
+    localStorage.setItem(keymap, 'new');
+    preferenceChanged(keymap);
+    vi.advanceTimersByTime(wait);
+
+    const { sent } = reopen();
+    applyServerPreferences([{ key: keymap, value: 'old' }], localStorage);
+    vi.advanceTimersByTime(1_000);
+
+    expect(localStorage.getItem(keymap)).toBe('new');
+    expect(sent).toEqual([[{ key: keymap, value: 'new' }]]);
+  });
+
+  test('返事を待つ間にもう一度変えたら、先の返事が来た後に閉じても、後の値を送る', () => {
+    const { done } = uploads();
+    localStorage.setItem(keymap, 'first');
+    preferenceChanged(keymap);
+    vi.advanceTimersByTime(1_000);
+    localStorage.setItem(keymap, 'second');
+    preferenceChanged(keymap);
+    done[0]?.();
+
+    reopen();
+    applyServerPreferences([{ key: keymap, value: 'first' }], localStorage);
+
+    expect(localStorage.getItem(keymap)).toBe('second');
+  });
+
+  test.each([
+    { name: 'ページを開き直して', login: () => reopen('bob') },
+    { name: 'ページを開き直さずに', login: () => uploads('bob') },
+  ])('$name 別のユーザーでログインしたら、前のユーザーの変更を送らない', ({ login }) => {
+    uploads('alice');
+    applyServerPreferences([], localStorage);
+    localStorage.setItem(keymap, 'alice');
+    preferenceChanged(keymap);
+
+    const { sent } = login();
+    applyServerPreferences([{ key: keymap, value: 'bob' }], localStorage);
+    vi.advanceTimersByTime(60_000);
+
+    expect(sent).toEqual([]);
+    expect(localStorage.getItem(keymap)).toBe('bob');
+  });
+
+  test('前のユーザーの送信が、別のユーザーでログインした後に失敗しても、送り直さない', () => {
+    let fail = () => {};
+    registerPreferenceUploader((_changes, finish) => {
+      fail = () => finish(false);
+    }, 'alice');
+    localStorage.setItem(keymap, 'alice');
+    preferenceChanged(keymap);
+    vi.advanceTimersByTime(1_000);
+
+    const { sent } = uploads('bob');
+    fail();
+    vi.advanceTimersByTime(60_000);
+
+    expect(sent).toEqual([]);
+  });
+
+  test('別のユーザーがログインした後に戻ってきても、別のユーザーの値を送らず、サーバーの値を使う', () => {
+    uploads('alice');
+    localStorage.setItem(keymap, 'alice');
+    preferenceChanged(keymap);
+    reopen('bob');
+    applyServerPreferences([{ key: keymap, value: 'bob' }], localStorage);
+
+    const { sent } = reopen('alice');
+    applyServerPreferences([{ key: keymap, value: 'alice-before' }], localStorage);
+    vi.advanceTimersByTime(60_000);
+
+    expect(sent).toEqual([]);
+    expect(localStorage.getItem(keymap)).toBe('alice-before');
+  });
+
+  test('前のユーザーの返事を待っている間に別のユーザーがログインしても、その設定を揃え、変更を送る', () => {
+    const { done } = uploads('alice');
+    localStorage.setItem(keymap, 'alice');
+    preferenceChanged(keymap);
+    vi.advanceTimersByTime(1_000);
+
+    const { sent } = uploads('bob');
+    applyServerPreferences([{ key: keymap, value: 'bob' }], localStorage);
+    expect(localStorage.getItem(keymap)).toBe('bob');
+
+    // 前のユーザーの返事が来なくても、来た後も、変えた設定を 1 回だけ送る。
+    localStorage.setItem(keymap, 'bob-new');
+    preferenceChanged(keymap);
+    vi.advanceTimersByTime(1_000);
+    done[0]?.();
+    vi.advanceTimersByTime(1_000);
+    expect(sent).toEqual([[{ key: keymap, value: 'bob-new' }]]);
+  });
+
+  test('画面を読み込む間に変えた設定も、送り終える前に閉じたら、開き直したときに送る', () => {
+    localStorage.setItem(keymap, 'local');
+    preferenceChanged(keymap);
+    uploads();
+
+    const { sent } = reopen();
+    applyServerPreferences([{ key: keymap, value: 'server' }], localStorage);
+    vi.advanceTimersByTime(1_000);
+
+    expect(sent).toEqual([[{ key: keymap, value: 'local' }]]);
+    expect(localStorage.getItem(keymap)).toBe('local');
+  });
+
+  test('送り終えてから閉じたら、開き直したときはサーバーの値を使う', () => {
+    const { done } = uploads();
+    localStorage.setItem(keymap, 'local');
+    preferenceChanged(keymap);
+    vi.advanceTimersByTime(1_000);
+    done[0]?.();
+
+    reopen();
+    applyServerPreferences([{ key: keymap, value: 'other' }], localStorage);
+
+    expect(localStorage.getItem(keymap)).toBe('other');
+  });
+});
+
 describe('送れなかった設定 (#2529)', () => {
   // failOnce は、最初に送ったものを失敗にし、それより後は成功にして、送ったものを集める。
   function failOnce() {
@@ -145,7 +280,7 @@ describe('送れなかった設定 (#2529)', () => {
     registerPreferenceUploader((changes, finish) => {
       sent.push(changes);
       finish(sent.length > 1);
-    });
+    }, 'alice');
 
     return sent;
   }
@@ -192,7 +327,7 @@ describe('送れなかった設定 (#2529)', () => {
     registerPreferenceUploader((changes, finish) => {
       sent.push(changes);
       finish(false);
-    });
+    }, 'alice');
     const gaveUp = vi.fn();
     registerPreferenceGaveUpListener(gaveUp);
     localStorage.setItem(keymap, 'too-long');
