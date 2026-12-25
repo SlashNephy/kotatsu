@@ -748,3 +748,83 @@ func TestDriveRevoked(t *testing.T) {
 	_, err = library.List(t.Context(), "")
 	require.ErrorIs(t, err, medialib.ErrNotFound)
 }
+
+// TestDriveReplacedFile は、一度開いたファイルかフォルダを Drive で消し、同じ名前で作り直したときに、パスから引いた ID のキャッシュが
+// 切れるのを待たずに、作り直したものを開くことを確認する。
+func TestDriveReplacedFile(t *testing.T) {
+	t.Parallel()
+
+	start := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	const (
+		season    = "season"
+		oldSeason = "old-season"
+		oldInner  = "old-inner"
+		oldFile   = "old-file"
+	)
+	tests := []struct {
+		name string
+		path string
+		// removed は、消すものの ID。フォルダを消すと、その中のファイルも消える。
+		removed []string
+		added   []*googletest.File
+	}{
+		{
+			name: "replaced file", path: episodeName, removed: []string{oldFile},
+			added: []*googletest.File{{ID: "new", Name: episodeName, MIMEType: tsMime, Parent: folderID, Content: []byte("new file"), ModifiedTime: start}},
+		},
+		{
+			name: "replaced folder", path: season + "/" + episodeName, removed: []string{oldSeason, oldInner},
+			added: []*googletest.File{
+				{ID: "new-season", Name: season, MIMEType: googletest.FolderMIMEType, Parent: folderID, ModifiedTime: start},
+				{ID: "new", Name: episodeName, MIMEType: tsMime, Parent: "new-season", Content: []byte("new file"), ModifiedTime: start},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			now := start
+			server := googletest.New("client", "secret")
+			files := map[string]*googletest.File{
+				folderID:  {ID: folderID, Name: videosName, MIMEType: googletest.FolderMIMEType, Parent: googletest.MyDriveID, ModifiedTime: start},
+				oldFile:   {ID: oldFile, Name: episodeName, MIMEType: tsMime, Parent: folderID, Content: []byte("old"), ModifiedTime: start},
+				oldSeason: {ID: oldSeason, Name: season, MIMEType: googletest.FolderMIMEType, Parent: folderID, ModifiedTime: start},
+				oldInner:  {ID: oldInner, Name: episodeName, MIMEType: tsMime, Parent: oldSeason, Content: []byte("old"), ModifiedTime: start},
+			}
+			for _, file := range files {
+				server.AddFile(file)
+			}
+			httpServer := httptest.NewServer(server.Handler())
+			t.Cleanup(httpServer.Close)
+			client := googledrive.NewClient(httpServer.Client(), httpServer.URL, &driveTokens{server: server, token: ""})
+			library, ok := medialib.NewDrive(client, defaultScope(), func() time.Time { return now }).Lookup(videosLibrary)
+			require.True(t, ok)
+			entry, err := library.Stat(t.Context(), tt.path)
+			require.NoError(t, err)
+			require.Equal(t, int64(3), entry.Size)
+
+			for _, id := range tt.removed {
+				trashed := *files[id]
+				trashed.Trashed = true
+				server.AddFile(&trashed)
+			}
+			for _, file := range tt.added {
+				server.AddFile(file)
+			}
+			// ファイルの情報とフォルダの内容のキャッシュ (30 秒) は切れ、パスから引いた ID のキャッシュ (5 分) は残っている。
+			now = start.Add(time.Minute)
+			entry, err = library.Stat(t.Context(), tt.path)
+			require.NoError(t, err)
+			assert.Equal(t, int64(8), entry.Size)
+			_, id := medialib.IdentityOf(library, tt.path)
+			assert.Equal(t, "new", id)
+			file, err := library.Open(t.Context(), tt.path)
+			require.NoError(t, err)
+			defer file.Close()
+			content, err := io.ReadAll(file)
+			require.NoError(t, err)
+			assert.Equal(t, "new file", string(content))
+		})
+	}
+}
