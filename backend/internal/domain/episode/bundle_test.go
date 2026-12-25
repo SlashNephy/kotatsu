@@ -255,10 +255,11 @@ func TestResolveUnnumbered(t *testing.T) {
 	t.Parallel()
 
 	const ep1 = work + " #1"
-	for _, name := range unnumberedTitles() {
-		t.Run(name, func(t *testing.T) {
+	for _, tt := range unnumberedTitles() {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			name := tt.name
 			resolve := func(target *episode.Broadcast, others []*episode.Broadcast, recorded ...*episode.Source) *episode.Decision {
 				r := make([]*episode.Recorded, 0, len(recorded))
 				for _, src := range recorded {
@@ -283,21 +284,85 @@ func TestResolveUnnumbered(t *testing.T) {
 	}
 }
 
-// TestResolveRepeatedUnnumbered は、エピソードが分からないので、複数のエピソードをまとめた放送の再放送も録り、同時の放送だけをまとめることを確認する。
+// TestResolveRepeatedUnnumbered は、複数の話数か小数の話数を書いた放送の再放送を、書いてある話数を読み取れるときだけ、同じエピソードとすることを確認する。
+// 読み取れないときは、同時の放送だけをまとめ、再放送も録る。
 func TestResolveRepeatedUnnumbered(t *testing.T) {
 	t.Parallel()
 
-	const name = work + " #1~#3"
-	first := broadcast{name: name, serviceID: 1, startHour: 0}
-	simulcast := broadcast{name: name, serviceID: 2, startHour: 0}
-	repeat := broadcast{name: name, serviceID: 1, startHour: 24}
-	broadcasts := []*episode.Broadcast{first.build(), simulcast.build(), repeat.build()}
-	keep := &episode.Decision{Recorded: nil, Instead: nil}
+	for _, tt := range unnumberedTitles() {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	assert.Equal(t, []*episode.Decision{keep, {Recorded: nil, Instead: broadcasts[0]}, keep}, episode.Resolve(broadcasts, nil))
+			repeat := broadcast{name: tt.name, serviceID: 1, startHour: 24}
+			broadcasts := []*episode.Broadcast{
+				broadcast{name: tt.name, serviceID: 1, startHour: 0}.build(),
+				broadcast{name: tt.name, serviceID: 2, startHour: 0}.build(),
+				repeat.build(),
+			}
+			recorded := []*episode.Recorded{{Episode: episode.Parse(&episode.Source{Name: tt.name})}}
+			keep := &episode.Decision{Recorded: nil, Instead: nil}
+			simulcast := &episode.Decision{Recorded: nil, Instead: broadcasts[0]}
+			wantRepeat, wantRecorded := keep, keep
+			if tt.comparable {
+				wantRepeat, wantRecorded = simulcast, &episode.Decision{Recorded: recorded[0], Instead: nil}
+			}
 
-	recorded := []*episode.Recorded{{Episode: episode.Parse(&episode.Source{Name: name})}}
-	assert.Equal(t, []*episode.Decision{keep}, episode.Resolve([]*episode.Broadcast{repeat.build()}, recorded))
+			assert.Equal(t, []*episode.Decision{keep, simulcast, wantRepeat}, episode.Resolve(broadcasts, nil))
+			assert.Equal(t, []*episode.Decision{wantRecorded}, episode.Resolve([]*episode.Broadcast{repeat.build()}, recorded))
+		})
+	}
+}
+
+// TestResolveUnnumberedChain は、複数の話数を書いた放送も互いに同じエピソードとみなせない組があれば、どれもまとめないことを確認する。
+func TestResolveUnnumberedChain(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		names []string
+		// want は、代わりに録る放送の添字 (外さなければ -1)。
+		want []int
+	}{
+		{
+			name:  "stations write the numbers differently",
+			names: []string{work + " #1~#3", work + "　第１話～第３話", work + "　＃０１～０３【一挙放送】"},
+			want:  []int{-1, 0, 0},
+		},
+		{
+			name:  "one station leaves out the arc",
+			names: []string{work + " #1~#3", work + " 霧の港編 #1~#3"},
+			want:  []int{-1, 0},
+		},
+		{
+			name:  "different arcs through a title without an arc",
+			names: []string{work + " #1~#3", work + " 霧の港編 #1~#3", work + " 星の丘編 #1~#3"},
+			want:  []int{-1, -1, -1},
+		},
+		{
+			name:  "different numbers next to each other",
+			names: []string{work + " #1", work + " #1~#3", work + " #4~#6", work + " #1~#3", work + " #4"},
+			want:  []int{-1, -1, -1, 1, -1},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			broadcasts := make([]*episode.Broadcast, 0, len(tt.names))
+			for i, name := range tt.names {
+				broadcasts = append(broadcasts, broadcast{name: name, serviceID: int64(i + 1), startHour: i * 24}.build())
+			}
+			want := make([]*episode.Decision, 0, len(tt.want))
+			for _, i := range tt.want {
+				d := &episode.Decision{Recorded: nil, Instead: nil}
+				if i >= 0 {
+					d.Instead = broadcasts[i]
+				}
+				want = append(want, d)
+			}
+			assert.Equal(t, want, episode.Resolve(broadcasts, nil))
+		})
+	}
 }
 
 func TestResolveUnnumberedWithAnime(t *testing.T) {

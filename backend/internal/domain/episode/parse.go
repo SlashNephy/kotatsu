@@ -41,8 +41,10 @@ type Episode struct {
 	HasSeason bool
 	// Core は、シリーズ名を空白と括弧で区切った語のうち、一番長い語 (芯)。
 	Core string
-	// Number は話数。読めなければ 0。
+	// Number は話数。読めないか、番組名の話数が複数か小数なら 0。
 	Number int
+	// Numbering は、番組名に書いてある複数の話数 (1~3、1,2) か小数の話数 (12.5) を揃えたもの。話数が 1 つか、すべては読み取れなければ空。
+	Numbering string
 	// Subtitle はサブタイトル。UncertainSubtitle は、サブタイトルが後ろの枠名や出演者かもしれない (確かでない) かどうか。
 	Subtitle          string
 	UncertainSubtitle bool
@@ -56,14 +58,14 @@ type Episode struct {
 	Anime *Anime
 }
 
-// Known は、エピソードが分かる (話数かサブタイトルを読めたか、しょぼいカレンダーのエピソードに結びついた) かどうかを返す。
+// Known は、エピソードが分かる (話数かサブタイトルか、複数の話数か小数の話数を読めたか、しょぼいカレンダーのエピソードに結びついた) かどうかを返す。
 func (e *Episode) Known() bool {
 	return e.knownByTitle() || e.Anime != nil
 }
 
-// knownByTitle は、番組名か概要から、話数かサブタイトルを読めたかどうかを返す。
+// knownByTitle は、番組名か概要から、話数かサブタイトルか、複数の話数か小数の話数を読めたかどうかを返す。
 func (e *Episode) knownByTitle() bool {
-	return e.Number > 0 || e.Subtitle != ""
+	return e.Number > 0 || e.Numbering != "" || e.Subtitle != ""
 }
 
 var (
@@ -86,16 +88,18 @@ var (
 	// titleNumberPattern は、番組名の話数 (#N、第N話、第N回)。NFKC で ＃ は # になる。
 	titleNumberPattern = regexp.MustCompile(`#([0-9]+)|第([0-9]+)[話回]`)
 	// englishNumberPattern は、番組名の英語の話数の呼び方。
-	englishNumberPattern = regexp.MustCompile(`(?i)(?:chapter|episode|ep|request|file|case|act|lesson|mission|karte)\.?([0-9]+)`)
+	englishNumberPattern = regexp.MustCompile(englishNumberWords + `([0-9]+)`)
 	// quotePattern は、かぎ括弧と、その中の文字。
 	quotePattern = regexp.MustCompile(`「[^「」]*」|『[^『』]*』`)
 	// decimalPattern は、話数のすぐ後ろの小数点以下 (#12.5)。
-	decimalPattern = regexp.MustCompile(`^\.[0-9]`)
+	decimalPattern = regexp.MustCompile(`^\.[0-9]+`)
 	// attachedNumberPattern は、話数のすぐ後ろに、空白を挟まず、区切りと別の話数が続くもの (#1・2、#1~3)。
 	attachedNumberPattern = regexp.MustCompile(`^` + numberSeparator + `(?:#|第)?[0-9]`)
 	// spacedNumberPattern は、話数の後ろに、区切りと別の話数が続くもので、間に空白があってもよい (#1 - 3)。
 	// サブタイトルの先頭の数字 (#5 - 3人の旅) と取り違えないよう、数字の後ろが話数の終わりのときだけ当てる。
 	spacedNumberPattern = regexp.MustCompile(`^\s*` + numberSeparator + `\s*[0-9]+(?:[話回\s「『【(\[]|$)`)
+	// nextNumberPattern は、複数の話数を書いた番組名の、2 つ目からの話数。部分一致は順に、区切り、話数のマーク、数字。
+	nextNumberPattern = regexp.MustCompile(`^(` + numberSeparator + `?)\s*((?:#|第|` + englishNumberWords + `)?)([0-9]+)[話回]?`)
 	// dashedPattern は、全体を同じダッシュで囲んだもの (-3人の旅-)。サブタイトルの書き方なので、話数の範囲とみなさない。
 	dashedPattern = regexp.MustCompile(`^(?:~.+~|-.+-|ー.+ー)$`)
 	// trailingArcPattern は、番組名の末尾の「空白＋『編』で終わる語」。
@@ -112,6 +116,8 @@ var (
 )
 
 const (
+	// englishNumberWords は、英語の話数の呼び方で、数字の前に書くもの。
+	englishNumberWords = `(?i:(?:chapter|episode|ep|request|file|case|act|lesson|mission|karte)\.?)`
 	// numberSeparator は、番組名に複数の話数を書くときの区切り。
 	numberSeparator = `(?:[~\-ー・,、&+/と]|から)`
 	// uncertainMarks は、サブタイトルの先頭にあれば、そのサブタイトルを確かでないサブタイトルとする記号。後ろの枠名や出演者の可能性がある。
@@ -136,6 +142,7 @@ func Parse(src *Source) *Episode {
 		HasSeason:         t.hasSeason,
 		Core:              core(t.work + " " + t.arc),
 		Number:            t.number,
+		Numbering:         t.numbers,
 		Subtitle:          canon(t.subtitle),
 		UncertainSubtitle: isUncertain(t.subtitle),
 		Fingerprint:       fingerprint(description),
@@ -293,10 +300,12 @@ type title struct {
 	work      string
 	arc       string
 	hasSeason bool
-	// numbering が numberingSingle でなければ、number と subtitle は読まない。
+	// numbering が numberingSingle でなければ、number は読まず、書いてある話数を numbers に読む。
 	numbering numbering
 	number    int
-	subtitle  string
+	// numbers は、複数の話数か小数の話数を揃えたもの。すべては読み取れなければ空で、subtitle も読まない。
+	numbers  string
+	subtitle string
 }
 
 // parseTitle は、飾りのマークを除いた番組名を、作品名、編、期、話数、サブタイトルに分ける。
@@ -304,7 +313,7 @@ func parseTitle(name string) *title {
 	if m := framePattern.FindStringIndex(name); m != nil {
 		name = strings.TrimSpace(name[m[1]:])
 	}
-	t := &title{work: "", arc: "", hasSeason: false, numbering: numberingSingle, number: 0, subtitle: ""}
+	t := &title{work: "", arc: "", hasSeason: false, numbering: numberingSingle, number: 0, numbers: "", subtitle: ""}
 	rest := name
 	quoted := false
 	if m := leadingQuotePattern.FindStringSubmatch(name); m != nil {
@@ -322,6 +331,8 @@ func parseTitle(name string) *title {
 		if m.numbering == numberingSingle {
 			t.number = m.number
 			t.subtitle = trailingSubtitle(rest[m.end:])
+		} else {
+			t.numbers, t.subtitle = parseNumbers(m.number, rest[m.end:])
 		}
 	} else {
 		full = strings.TrimSpace(trailingFramesPattern.ReplaceAllString(rest, ""))
@@ -410,6 +421,61 @@ func numberingOf(pattern *regexp.Regexp, s string, start, end int) numbering {
 		return numberingSeveral
 	default:
 		return numberingSingle
+	}
+}
+
+// parseNumbers は、最初の話数 first と、その後ろ after から、複数の話数か小数の話数を揃えたものと、サブタイトルを読む。
+// 揃えたものは、1 話から 3 話までなら 1~3、1 話と 2 話なら 1,2、小数なら 12.5 とする。間のかぎ括弧はサブタイトルに入れる。
+// 書いてある話数をすべて読み取れなければ、どちらも空にする。違う話数の放送を、同じエピソードとみなさないためである。
+func parseNumbers(first int, after string) (string, string) {
+	decimal := decimalPattern.FindString(after)
+	parts := []string{strconv.Itoa(first) + decimal}
+	rest := after[len(decimal):]
+	quotes := []string{}
+	for {
+		next, _ := utf8.DecodeRuneInString(rest)
+		rest = strings.TrimSpace(rest)
+		if q := leadingQuotePattern.FindString(rest); q != "" {
+			quotes = append(quotes, q)
+			rest = strings.TrimSpace(rest[len(q):])
+		}
+		m := nextNumberPattern.FindStringSubmatch(rest)
+		if m == nil || (m[1] == "" && m[2] == "") {
+			// 数字のすぐ後ろに文字か小数点が続けば、「3人」や「2.5」のように、読んだ数字は話数でないかもしれない。
+			if unicode.IsLetter(next) || next == '.' {
+				return "", ""
+			}
+
+			break
+		}
+		n, ok := parseDigits(m[3])
+		if !ok {
+			return "", ""
+		}
+		parts = append(parts, canonicalSeparator(m[1])+strconv.Itoa(n))
+		rest = rest[len(m[0]):]
+	}
+	// 話数が 1 つしか読めないか、離れたところにも話数があれば、読み残している。小数の話数は 1 つだけのときに読む。
+	unquoted := quotePattern.ReplaceAllString(rest, "")
+	if (len(parts) == 1) != (decimal != "") || titleNumberPattern.MatchString(unquoted) || englishNumberPattern.MatchString(unquoted) {
+		return "", ""
+	}
+
+	return strings.Join(parts, ""), trailingSubtitle(strings.Join(quotes, "") + rest)
+}
+
+// canonicalSeparator は、複数の話数の区切りの書き方を揃える。
+// 「-」と「/」は、範囲や並びのほかに、1 話の 2 本目や 2 分割の 1 本目も表すので、ほかの区切りに揃えない。
+func canonicalSeparator(separator string) string {
+	switch separator {
+	case "~", "から":
+		return "~"
+	case "-", "ー":
+		return "-"
+	case "/":
+		return "/"
+	default:
+		return ","
 	}
 }
 

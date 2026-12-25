@@ -139,6 +139,14 @@ func TestRecordedBefore(t *testing.T) {
 			name: "放送にシリーズの記述子がなければ、番組表の話数を使う", epgName: "作品", epgEpisode: new(int32(3)), info: info("", nil),
 			rows: []sqlc.ListEarlierRecordedEpisodesRow{row("作品", new(int32(3)))}, want: true,
 		},
+		{
+			name: "複数の話数を書いた放送の再放送", epgName: "作品", info: info("作品 #1~#3", nil),
+			rows: []sqlc.ListEarlierRecordedEpisodesRow{row("作品 #1", nil), row("作品 第1話~第3話", nil)}, want: true,
+		},
+		{
+			name: "複数の話数を書いた放送と、最初の話数だけの録画", epgName: "作品 #1~#3", info: info("", nil),
+			rows: []sqlc.ListEarlierRecordedEpisodesRow{row("作品 #1", nil), row("作品 #1~#2", nil)}, want: false,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

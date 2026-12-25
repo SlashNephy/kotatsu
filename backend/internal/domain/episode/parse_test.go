@@ -262,61 +262,72 @@ func TestParseSeasonWithLongVowel(t *testing.T) {
 	assert.Equal(t, 3, ep.Number)
 }
 
-// unnumberedTitles は、話数の後ろに、別の話数か小数が続く番組名。1 つの話数としては読めない。
-func unnumberedTitles() []string {
-	return []string{
-		work + "　＃１・＃２",
-		work + "　＃１・２",
-		work + "　＃１～＃３",
-		work + "　＃１〜３",
-		work + "　＃１～＃３【一挙放送】",
-		work + "　＃１～３話",
-		work + "　＃１～３一挙放送",
-		work + "　＃１－３",
-		work + "　＃１～３　～一挙放送～",
-		work + "　＃１－２　－前後編－",
-		work + "　＃１ー３",
-		work + " #1 - 3",
-		work + " #1 ~ #3",
-		work + " #1#2",
-		work + " #1 #2",
-		work + " #1,2",
-		work + " #1、#2",
-		work + " #1&2",
-		work + " #1+2",
-		work + " #1/2",
-		work + " #1と#2",
-		work + "　第１話～第３話",
-		work + "　第１話・第２話",
-		work + "　第１話、２話",
-		work + "　第１話第２話",
-		work + "　第１回から第３回",
-		work + "　＃１「始まりの朝」＃２「霧笛」",
-		work + "　第１話「始まりの朝」・第２話「霧笛」",
-		work + " episode.1~3",
-		work + "　＃１．５",
-		work + "　＃１．５「総集編」",
+// unnumberedTitle は、話数の後ろに、別の話数か小数が続く番組名。1 つの話数としては読めない。
+type unnumberedTitle struct {
+	name string
+	// comparable は、書いてある話数をすべて読み取れ、同じ話数を書いた放送どうしを比較できるかどうか。
+	comparable bool
+}
+
+func unnumberedTitles() []unnumberedTitle {
+	return []unnumberedTitle{
+		{name: work + "　＃１・＃２", comparable: true},
+		{name: work + "　＃１・２", comparable: true},
+		{name: work + "　＃１～＃３", comparable: true},
+		{name: work + "　＃１〜３", comparable: true},
+		{name: work + "　＃１～＃３【一挙放送】", comparable: true},
+		{name: work + "　＃１～３話", comparable: true},
+		{name: work + "　＃１～３一挙放送", comparable: false},
+		{name: work + "　＃１－３", comparable: true},
+		{name: work + "　＃１～３　～一挙放送～", comparable: true},
+		{name: work + "　＃１－２　－前後編－", comparable: true},
+		{name: work + "　＃１ー３", comparable: true},
+		{name: work + " #1 - 3", comparable: true},
+		{name: work + " #1 ~ #3", comparable: true},
+		{name: work + " #1#2", comparable: true},
+		{name: work + " #1 #2", comparable: true},
+		{name: work + " #1,2", comparable: true},
+		{name: work + " #1、#2", comparable: true},
+		{name: work + " #1&2", comparable: true},
+		{name: work + " #1+2", comparable: true},
+		{name: work + " #1/2", comparable: true},
+		{name: work + " #1と#2", comparable: true},
+		{name: work + "　第１話～第３話", comparable: true},
+		{name: work + "　第１話・第２話", comparable: true},
+		{name: work + "　第１話、２話", comparable: true},
+		{name: work + "　第１話第２話", comparable: true},
+		{name: work + "　第１回から第３回", comparable: true},
+		{name: work + "　＃１「始まりの朝」＃２「霧笛」", comparable: true},
+		{name: work + "　第１話「始まりの朝」・第２話「霧笛」", comparable: true},
+		{name: work + " episode.1~3", comparable: true},
+		{name: work + "　＃１．５", comparable: true},
+		{name: work + "　＃１．５「総集編」", comparable: true},
+		{name: work + " #1・#2・#3", comparable: true},
+		{name: work + " #1 霧笛 #2 潮騒", comparable: false},
+		{name: work + "　＃１～３人の旅", comparable: false},
+		{name: work + " #1~#12345", comparable: false},
+		{name: work + " #1.5~#2", comparable: false},
+		{name: work + " #1~#2.5", comparable: false},
 	}
 }
 
 func TestParseUnnumbered(t *testing.T) {
 	t.Parallel()
 
-	for _, name := range unnumberedTitles() {
-		t.Run(name, func(t *testing.T) {
+	for _, tt := range unnumberedTitles() {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			// 番組名で 1 つに決まらない話数を、記述子の話数や、概要の最初の話数で補わない。
 			got := episode.Parse(&episode.Source{
-				Name: name, Description: "#1「始まりの朝」　少年が島に着く。", Extended: "第1話「始まりの朝」", SeriesEpisode: new(int32(1)),
+				Name: tt.name, Description: "#1「始まりの朝」　少年が島に着く。", Extended: "第1話「始まりの朝」", SeriesEpisode: new(int32(1)),
 			})
 			assert.Zero(t, got.Number)
-			assert.Empty(t, got.Subtitle)
-			assert.False(t, got.Known())
+			assert.Equal(t, tt.comparable, got.Known())
 			// シリーズ名は、1 話ずつの放送と同じ値にする。録画履歴のシリーズ名と食い違わせないため。
 			assert.Equal(t, work, got.Series)
 			assert.Equal(t, work, got.Work)
-			assert.Empty(t, episode.Stem(name))
+			assert.Empty(t, episode.Stem(tt.name))
 		})
 	}
 }

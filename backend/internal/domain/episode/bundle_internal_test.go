@@ -169,12 +169,16 @@ func randomCandidates(r *numbers) ([]*Broadcast, []*Recorded) {
 			HasSeason:         r.IntN(4) == 0,
 			Core:              pickString("", "ab", "abcd", "zz2"),
 			Number:            r.IntN(4),
+			Numbering:         "",
 			Subtitle:          pickString("", "", "s1", "s2"),
 			UncertainSubtitle: r.IntN(3) == 0,
 			Fingerprint:       pickString("", "", "fp1", "fp2", "fpx"),
 			Key:               pickString("", "k1", "k1", "k2"),
 			Special:           r.IntN(8) == 0,
 			Anime:             nil,
+		}
+		if r.IntN(4) == 0 {
+			ep.Number, ep.Numbering = 0, pickString("1~2", "1~3")
 		}
 		if r.IntN(4) == 0 {
 			a := *animes[r.IntN(len(animes))]

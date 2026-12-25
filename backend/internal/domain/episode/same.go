@@ -66,10 +66,13 @@ func Same(a, b *Episode) bool {
 		return false
 	}
 	switch {
-	case a.Number != b.Number:
+	case a.Number != b.Number || a.Numbering != b.Numbering:
 		return false
 	case a.Arc != "" && b.Arc != "" && a.Arc != b.Arc:
 		return false
+	case a.Numbering != "":
+		// 話数の後ろには「一挙放送」のような、エピソードを見分けない語も来るので、一致してもシリーズ名の違いを緩めない。
+		return SameSeries(a, b) && !subtitlesConflict(a, b)
 	case summaryMatches(a, b):
 		return true
 	case a.Subtitle == "" || b.Subtitle == "":
@@ -99,7 +102,7 @@ func certainlySame(a, b *Episode) bool {
 	if !a.knownByTitle() || !b.knownByTitle() {
 		return false
 	}
-	if a.Number != b.Number {
+	if a.Number != b.Number || a.Numbering != b.Numbering {
 		return false
 	}
 	switch {

@@ -150,7 +150,7 @@ func bundleKnown(broadcasts []*Broadcast) ([]*bundle, []int) {
 
 // forEachCandidatePair は、エピソードの分かる放送 known のうち、Same か certainlySame で同じエピソードと判定されうる組を、1 組につき 1 回ずつ f に渡す。
 // どちらの判定も、両方にしょぼいカレンダーのエピソードがあれば、そのエピソードが等しい組だけを同じエピソードとする。
-// そうでなければ、両方が番組名でエピソードが分かり、話数が等しく、概要の指紋 (空でない)、シリーズ名、作品名 (空でない)、
+// そうでなければ、両方が番組名でエピソードが分かり、話数 (複数の話数や小数の話数も) が等しく、概要の指紋 (空でない)、シリーズ名、作品名 (空でない)、
 // サブタイトル (空でない) のどれかが等しい組だけを同じエピソードとする。それぞれの値で放送を分け、同じ分け先の組だけを渡す。
 func forEachCandidatePair(broadcasts []*Broadcast, known []int, f func(i, j int)) {
 	byAnime := map[Anime][]int{}

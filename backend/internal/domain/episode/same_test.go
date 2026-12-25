@@ -150,6 +150,64 @@ func TestSame(t *testing.T) {
 	}
 }
 
+// TestSameUnnumbered は、複数の話数か小数の話数を書いた番組名どうしを、書いてある話数とシリーズが同じときだけ、同じエピソードとすることを確認する。
+func TestSameUnnumbered(t *testing.T) {
+	t.Parallel()
+
+	const (
+		threeEpisodes = " #1~#3"
+		twoEpisodes   = " #1・#2"
+		halfEpisode   = " #12.5"
+	)
+	tests := []struct {
+		name string
+		a, b string
+		want bool
+	}{
+		{name: "the same range", a: threeEpisodes, b: "　＃１〜３", want: true},
+		{name: "a range in kanji", a: threeEpisodes, b: "　第１話～第３話", want: true},
+		{name: "a range in words", a: threeEpisodes, b: "　第１回から第３回", want: true},
+		{name: "a range with leading zeros", a: threeEpisodes, b: " #01~#03", want: true},
+		{name: "a range with a trailing frame", a: threeEpisodes, b: " #1~#3【一挙放送】", want: true},
+		{name: "a range with a note on one side", a: threeEpisodes, b: " #1~#3 一挙放送", want: true},
+		{name: "the same list", a: twoEpisodes, b: "　第１話、２話", want: true},
+		{name: "a list without a separator", a: twoEpisodes, b: " #1#2", want: true},
+		{name: "a list with subtitles on one side", a: twoEpisodes, b: "　＃１「始まりの朝」＃２「霧笛」", want: true},
+		{name: "the same decimal", a: halfEpisode, b: "　＃１２．５「総集編」", want: true},
+		{name: "one station writes the arc", a: threeEpisodes, b: " 霧の港編 #1~#3", want: true},
+
+		{name: "a single episode against a range", a: " #1", b: threeEpisodes, want: false},
+		{name: "a single episode against a decimal", a: " #12", b: halfEpisode, want: false},
+		{name: "a subtitle against a range", a: "「霧笛」", b: threeEpisodes, want: false},
+		{name: "no episode against a range", a: "", b: threeEpisodes, want: false},
+		{name: "ranges without a common episode", a: threeEpisodes, b: " #4~#6", want: false},
+		{name: "ranges from the same episode", a: " #1~#2", b: threeEpisodes, want: false},
+		{name: "a range against a list", a: threeEpisodes, b: " #1・#3", want: false},
+		{name: "a longer list", a: twoEpisodes, b: " #1・#2・#3", want: false},
+		{name: "a decimal against a list", a: " #1.5", b: " #1・5", want: false},
+		{name: "different decimals", a: halfEpisode, b: " #12.6", want: false},
+		// 「#1-2」は、1 話から 2 話までか、1 話の 2 本目か決められない。
+		{name: "a dash against a wave dash", a: " #1-2", b: " #1~2", want: false},
+		{name: "a subtitle starting with a digit", a: " #1~3", b: "　＃１～３人の旅", want: false},
+		{name: "one station writes the season", a: threeEpisodes, b: " 第2期 #1~#3", want: false},
+		{name: "different seasons", a: " 第3期 #1~#3", b: " 第2期 #1~#3", want: false},
+		{name: "different arcs", a: " 霧の港編 #1~#3", b: " 星の丘編 #1~#3", want: false},
+		{name: "different works", a: threeEpisodes, b: "リマスター #1~#3", want: false},
+		// 後ろの文字が一致しても、「一挙放送」のような語はエピソードを見分けないので、シリーズ名の違いを緩めない。
+		{name: "different works with the same note", a: " #1~#3 一挙放送", b: "リマスター #1~#3 一挙放送", want: false},
+		{name: "different subtitles", a: " #1・#2「始まりの朝」", b: " #1・#2「霧笛」", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a, b := episode.Parse(&episode.Source{Name: work + tt.a}), episode.Parse(&episode.Source{Name: work + tt.b})
+			assert.Equal(t, tt.want, episode.Same(a, b))
+			assert.Equal(t, tt.want, episode.Same(b, a))
+		})
+	}
+}
+
 func TestSuppressWeeklySummaries(t *testing.T) {
 	t.Parallel()
 
