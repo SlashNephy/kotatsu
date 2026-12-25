@@ -26,6 +26,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/lib/config"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/testutil/databasetest"
+	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/captionmodel"
 )
 
@@ -212,6 +213,8 @@ func TestStatuses(t *testing.T) {
 	require.True(t, ok)
 	tests := []struct {
 		name string
+		// cancelledByUser は、画面から取り消したかどうか。River が、取り消したことを metadata に残す。
+		cancelledByUser bool
 		// record は、DB に記録した書き起こしのモデルの大きさ。0 なら記録しない。recordedBefore は、ジョブを試し始める前に記録したかどうか。
 		record         int64
 		recordedBefore bool
@@ -243,8 +246,7 @@ func TestStatuses(t *testing.T) {
 		{name: "置いて記録した後、ジョブを終える前は置いたとする", record: 9, file: "123456789", mounted: true, jobState: stateRunning, want: captionmodel.StatePlaced, wantModel: true, wantSize: 9},
 		{name: "試す回数を使い切った", record: 9, file: "123456789", mounted: true, jobState: "discarded", jobError: "failed", want: captionmodel.StateFailed, wantModel: true, wantSize: 9, wantDownload: true},
 		{name: "照合に失敗した", mounted: true, jobState: stateCancelled, jobError: "the SHA-256 of the downloaded model does not match", want: captionmodel.StateFailed, wantDownload: true},
-		{name: "動いている間に取り消した", mounted: true, jobState: stateCancelled, jobError: "job cancelled remotely", want: captionmodel.StateNotPlaced},
-		{name: "待っている間に取り消した", mounted: true, jobState: stateCancelled, want: captionmodel.StateNotPlaced},
+		{name: "動いている間に取り消した", mounted: true, jobState: stateCancelled, jobError: "job cancelled remotely", cancelledByUser: true, want: captionmodel.StateNotPlaced},
 		{name: "終えたジョブは出さない", record: 9, file: "123456789", mounted: true, jobState: "completed", want: captionmodel.StatePlaced, wantModel: true, wantSize: 9},
 		{name: "設定で場所を書いた", mounted: true, cfg: config.Captions{WhisperModel: "/models/ggml.bin"}, want: captionmodel.StateNotPlaced, wantOverridden: true},
 	}
@@ -269,6 +271,10 @@ func TestStatuses(t *testing.T) {
 			}
 			if tt.jobState != "" {
 				jobID := f.insertJob(t, captionmodel.KindWhisper, kotoba.ID, tt.jobState, tt.jobError)
+				if tt.cancelledByUser {
+					_, err := f.pool.Exec(t.Context(), `UPDATE river_job SET metadata = '{"cancel_attempted_at": "2026-11-16T12:00:00Z"}' WHERE id = $1`, jobID)
+					require.NoError(t, err)
+				}
 				if tt.progress {
 					require.NoError(t, sqlc.New(f.pool).UpsertJobProgress(t.Context(), sqlc.UpsertJobProgressParams{
 						JobID: jobID, Attempt: 1, Ratio: 0.25, RemainingMs: new(int64(60000)), Now: f.clock.Now(),
@@ -449,4 +455,34 @@ func hostOf(t *testing.T, raw string) string {
 	require.NoError(t, err)
 
 	return parsed.Hostname()
+}
+
+// TestStatusAfterCancellingWaitingDownload は、待っているダウンロードを画面から取り消したら、前に失敗していても、
+// 失敗ではなく、置いていないとすることを確認する。
+func TestStatusAfterCancellingWaitingDownload(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		state     string
+		lastError string
+	}{
+		{name: "まだ試していない", state: "available"},
+		{name: "失敗して再試行を待っている", state: "retryable", lastError: "unexpected status 503"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			f.insertJob(t, captionmodel.KindWhisper, "kotoba-whisper-v2.0-q5_0", tt.state, tt.lastError)
+			require.NoError(t, captionmodel.Cancel(t.Context(), f.pool, f.inserter, audit.NewRecorder(f.clock), audit.System("nekonote"), captionmodel.KindWhisper))
+
+			statuses, err := captionmodel.Statuses(t.Context(), f.pool, f.dataDir, new(config.Captions))
+			require.NoError(t, err)
+
+			assert.Equal(t, captionmodel.StateNotPlaced, statuses[0].State)
+			assert.Nil(t, statuses[0].Download)
+		})
+	}
 }

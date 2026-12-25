@@ -468,6 +468,8 @@ export function TsPlayer({
   // pausedBeforeReload は、前の読み込みを止める直前に、利用者が一時停止していたか (#2565)。
   // 止めると、映像の要素は空になり、再生したことも一時停止していたことも読めなくなるので、止める前に見ておく。
   const pausedBeforeReload = useRef(false);
+  // attachFailed は、最初の組に、プレイヤーを付けられなかったか。
+  const attachFailed = useRef(false);
   const scopeRef = useRef(handoverScope);
   // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
   useInsertionEffect(() => {
@@ -793,13 +795,19 @@ export function TsPlayer({
     slot.container.remove();
   };
 
-  // promote は、裏で読み込んだ組を映し、それまで映っていた組を破棄する。音量と再生の速さは、前の映像から引き継ぐ。
+  // promote は、裏で読み込んだ組を映し、それまで映っていた組を破棄する。音量、再生の速さ、一時停止は、前の映像から引き継ぐ。
   const promote = useEffectEvent((slot: Slot) => {
     const previous = activeRef.current;
     if (previous !== null) {
       slot.video.volume = previous.video.volume;
       slot.video.muted = previous.video.muted;
       slot.video.playbackRate = previous.video.playbackRate;
+      // 裏で読み込んでいる間に利用者が一時停止したら、止めたまま待つ (#2565)。裏の映像は、再生しながら待っているか、
+      // これから再生を始めるところなので、自動再生も切る。
+      if (keepPausedRef.current && userPaused(previous.video)) {
+        slot.video.autoplay = false;
+        slot.video.pause();
+      }
     } else {
       slot.video.muted = false;
     }
@@ -825,6 +833,26 @@ export function TsPlayer({
     }
   });
 
+  // startPlayer は、最初の組にプレイヤーを付ける。プレイヤーのコードを読めなければ (通信が切れたときなど)、切れたときと同じく
+  // 通知し、画面につなぎ直させる。つなぎ直しで URL が変わったら、読み込みからやり直す。
+  const startPlayer = useEffectEvent((slot: Slot) => {
+    attachFailed.current = false;
+    attachPlayer(slot).then(
+      (player) => {
+        if (player !== null) {
+          setReady(true);
+        }
+      },
+      (error: unknown) => {
+        if (slot.destroyed) {
+          return;
+        }
+        attachFailed.current = true;
+        handlers.current.onError?.(error instanceof Error ? error : new Error(String(error)));
+      },
+    );
+  });
+
   useEffect(() => {
     const box = boxRef.current;
     if (box === null) {
@@ -834,11 +862,7 @@ export function TsPlayer({
     activeRef.current = slot;
     mediaRef.current = mediaOf(slot.video);
     handlers.current.onMedia?.(mediaRef.current);
-    void attachPlayer(slot).then((player) => {
-      if (player !== null) {
-        setReady(true);
-      }
-    });
+    startPlayer(slot);
 
     return () => {
       for (const current of [pendingRef.current, activeRef.current]) {
@@ -875,10 +899,15 @@ export function TsPlayer({
 
   // 聞く音声を選ぶ。切り替えは、これから変換する部分から効く (設計書 12 章のデュアルモノ)。
   // 読み直すとプレイヤーが既定の音声に戻ることがあるので、読み直すたびにも選び直す。
+  // 裏で読み込んでいる組にも選ばせる。選ばせないと、切り替えたときに前の音声に戻る。
   useEffect(() => {
-    const player = activeRef.current?.player ?? null;
-    if (ready && player !== null) {
-      selectAudio(player, audio);
+    if (!ready) {
+      return;
+    }
+    for (const slot of [activeRef.current, pendingRef.current]) {
+      if (slot !== null && slot.player !== null) {
+        selectAudio(slot.player, audio);
+      }
     }
   }, [ready, audio]);
 
@@ -887,6 +916,11 @@ export function TsPlayer({
     const active = activeRef.current;
     const player = active?.player ?? null;
     const box = boxRef.current;
+    if (attachFailed.current && active !== null && url !== null) {
+      startPlayer(active);
+
+      return;
+    }
     if (!ready || active === null || player === null || box === null) {
       return;
     }

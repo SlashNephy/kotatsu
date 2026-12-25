@@ -5,6 +5,10 @@ go = "1.27.5"
 atlas-community = "1.4.0"
 sqlc = "1.31.1"
 
+# origin/main から変えたファイルに関わる、Go の検査をまとめて流す (#3104、docs/testing.md)。
+[tasks.check]
+run = "python3 ../scripts/check_local.py backend"
+
 [tasks.test]
 # DB を使うテストは、パッケージをまたいで並行に動くと PostgreSQL の接続数の上限 (既定は 100) に達する。
 # CPU の多いマシンでも CI (4 コア) と同じ並行度になるよう、同時に動かすパッケージの数を絞る。
@@ -26,9 +30,11 @@ run = [
 # 開発用の Compose の postgres-test を起動し、DB を使うテストも含めて流す (docs/development.md)。
 # 開発用のスタックの postgres には向けない。接続の上限を使い切ると、スタックの接続まで拒否されるためである。
 # CI は、ジョブごとに立てた PostgreSQL に向けて test を流すので、これは使わない。
+# パッケージを渡すと、そのパッケージだけを流す (mise run //backend:test:db ./internal/usecase/reserve)。
 [tasks."test:db"]
+usage = 'arg "[package]" var=#true help="Packages to test (default: ./...)"'
 env = { KOTATSU_TEST_DATABASE_URL = "postgres://postgres:postgres@127.0.0.1:55433/postgres?sslmode=disable" }
-run = ["docker compose -f ../compose.yaml up -d --wait postgres-test", "go test -race -p 4 ./..."]
+run = ["docker compose -f ../compose.yaml up -d --wait postgres-test", "go test -race -p 4 ${usage_package:-./...}"]
 
 [tasks.lint]
 run = "golangci-lint run"
@@ -40,6 +46,10 @@ run = "golangci-lint fmt"
 # 名前を付けるときは mise run //backend:db:diff -- add_users のように渡す。
 [tasks."db:diff"]
 run = "atlas migrate diff --env local"
+
+# 設計書 付録 A の既定値を、実装の既定値と照合する (#2960、docs/testing.md)。
+[tasks."check:defaults"]
+run = "go run ./internal/cmd/checkdefaults ../docs/spec.v1.md"
 
 [tasks.generate]
 depends = ["//frontend:zxcvbn"]

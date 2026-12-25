@@ -290,6 +290,26 @@ WHERE c.ended_at IS NOT NULL
   )
 ORDER BY c.started_at, c.id;
 
+-- name: RecordPrunedTimeshiftChunk :exec
+-- 破棄するチャンクが録っていた範囲を残す。
+INSERT INTO timeshift_pruned_chunks (id, service_id, started_at, ended_at)
+SELECT c.id, c.service_id, c.started_at, c.ended_at FROM timeshift_chunks c WHERE c.id = @id AND c.ended_at > c.started_at;
+
+-- name: ListPrunedTimeshiftChunks :many
+-- 破棄したチャンクのうち、since より後に終わり、until より前に始まったものが録っていた範囲を、始まりの順に返す。
+SELECT started_at, ended_at FROM timeshift_pruned_chunks
+WHERE service_id = @service_id AND ended_at > @since::timestamptz AND started_at < @until::timestamptz
+ORDER BY started_at, id;
+
+-- name: DeleteStalePrunedTimeshiftChunks :execrows
+-- 残っている最も早いチャンクの始まり (チャンクが 1 つもなければ今) より、kept_seconds 秒以上前に終わったチャンクの記録を消す。
+-- 起点は再生し始めたときのまま変わらないので、破棄した後もしばらく残す。
+DELETE FROM timeshift_pruned_chunks p
+WHERE p.ended_at + sqlc.arg(kept_seconds)::bigint * interval '1 second' < coalesce(
+    (SELECT min(c.started_at) FROM timeshift_chunks c WHERE c.service_id = p.service_id),
+    sqlc.arg(now)::timestamptz
+  );
+
 -- name: DeleteTimeshiftChunk :execrows
 DELETE FROM timeshift_chunks WHERE id = @id;
 

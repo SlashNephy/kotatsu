@@ -1283,6 +1283,13 @@ type TimeshiftPromotion struct {
 	CreatedAt   time.Time
 }
 
+type TimeshiftPrunedChunk struct {
+	ID        uuid.UUID
+	ServiceID int64
+	StartedAt time.Time
+	EndedAt   time.Time
+}
+
 type TimeshiftViewer struct {
 	ServiceID   int64
 	Holder      uuid.UUID

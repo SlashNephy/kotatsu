@@ -2026,7 +2026,6 @@ type ComplexityRoot struct {
 
 	Subscription struct {
 		DataChanged             func(childComplexity int) int
-		Heartbeat               func(childComplexity int) int
 		LiveStreamRates         func(childComplexity int, service string, session *model.LiveStreamSessionInput) int
 		PlayerCommands          func(childComplexity int, id string, after *string) int
 		PlayersChanged          func(childComplexity int) int
@@ -2582,7 +2581,6 @@ type SiteSearchResolver interface {
 	WatchReservations(ctx context.Context, obj *model.SiteSearch, first int) (*model.SiteSearchWatchReservations, error)
 }
 type SubscriptionResolver interface {
-	Heartbeat(ctx context.Context) (<-chan *time.Time, error)
 	ViewerEvents(ctx context.Context) (<-chan *model.ViewerEvent, error)
 	DataChanged(ctx context.Context) (<-chan *model.DataChange, error)
 	UnreadNotificationCount(ctx context.Context) (<-chan int, error)
@@ -11388,12 +11386,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Subscription.DataChanged(childComplexity), true
-	case "Subscription.heartbeat":
-		if e.ComplexityRoot.Subscription.Heartbeat == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Subscription.Heartbeat(childComplexity), true
 	case "Subscription.liveStreamRates":
 		if e.ComplexityRoot.Subscription.LiveStreamRates == nil {
 			break
@@ -13884,7 +13876,7 @@ type ViewerEvent {
   liveStreamScrambled: LiveStreamScrambled
 }
 
-extend type Subscription {
+type Subscription {
   """
   dataChanged、viewerSettingsChanged、unreadNotificationCount を、1 つの接続でまとめて購読する (設計書 9.1)。
   HTTP/1.1 では、ブラウザが同じホストに同時に開く接続は 6 本までなので、画面が開く SSE の数を抑える。
@@ -14911,7 +14903,7 @@ extend type Query {
 }
 
 extend type Mutation {
-  "ジョブを、すぐに再試行する (#1279)。管理者だけが使える。動いているジョブは再試行できない。監査ログに残す。"
+  "ジョブを、すぐに再試行する (#1279)。管理者だけが使える。動いているジョブは再試行できない。同じ内容のジョブが既に待っているか動いていれば CONFLICT を返す。監査ログに残す。"
   retryJob(id: ID!): Job!
   "ジョブを取り消す (#1279)。管理者だけが使える。動いているジョブには、止めるよう通知する。監査ログに残す。"
   cancelJob(id: ID!): Job!
@@ -17015,7 +17007,7 @@ input ReservationUpdateInput {
 type DeleteReservationPayload {
   "削除の操作をした予約の ID。"
   id: ID!
-  "ルール予約は、消すと次の照合でまた作られるので、消さずに無効にする (設計書 4.3)。そのときの予約。消したときは null。"
+  "ルールに一致する予約とリレー予約は、消すとまた作られるので、消さずに無効にする (設計書 4.3、4.6)。そのときの予約。消したときは null。"
   reservation: Reservation
 }
 
@@ -17046,13 +17038,16 @@ extend type Query {
 }
 
 extend type Mutation {
-  "番組予約を作る。同じ番組の予約がすでにあれば、作らずにその予約を返す。視聴者ロールのユーザーは使えない。"
+  """
+  番組予約を作る。同じ番組の予約がすでにあれば、作らずにその予約を返す。ルール予約か無効の予約なら、入力の設定で、有効な番組予約にする。
+  視聴者ロールのユーザーは使えない。
+  """
   createProgramReservation(input: ProgramReservationInput!): Reservation!
   "時刻予約を作る。視聴者ロールのユーザーは使えない。"
   createTimeReservation(input: TimeReservationInput!): Reservation!
   "予約を変える。視聴者ロールのユーザーは使えない。"
   updateReservation(id: ID!, input: ReservationUpdateInput!): Reservation!
-  "予約を消す。ルール予約は消さずに無効にする。視聴者ロールのユーザーは使えない。"
+  "予約を消す。ルールに一致する予約とリレー予約は、消さずに無効にする。視聴者ロールのユーザーは使えない。"
   deleteReservation(id: ID!): DeleteReservationPayload!
   """
   予約 ids をまとめて有効か無効にする (#471)。視聴者ロールのユーザーは使えない。監査ログは 1 件ずつ残す。
@@ -17060,7 +17055,7 @@ extend type Mutation {
   """
   setReservationsEnabled(ids: [ID!]!, enabled: Boolean!): BulkOperationPayload!
   """
-  予約 ids をまとめて消す (#471)。ルール予約は消さずに無効にする。視聴者ロールのユーザーは使えない。監査ログは 1 件ずつ残す。
+  予約 ids をまとめて消す (#471)。ルールに一致する予約とリレー予約は、消さずに無効にする。視聴者ロールのユーザーは使えない。監査ログは 1 件ずつ残す。
   録画中の予約と、見つからない予約は、飛ばした数に数える。一度に 500 件まで。
   """
   deleteReservations(ids: [ID!]!): BulkOperationPayload!
@@ -17379,13 +17374,6 @@ type Release {
   "GitHub のリリースのページの URL。"
   url: String!
   publishedAt: Time!
-}
-
-type Subscription {
-  """
-  接続を保つために、一定の間隔で届く今の時刻。
-  """
-  heartbeat: Time!
 }
 `, BuiltIn: false},
 	{Name: "../schema/search.graphqls", Input: `"""
@@ -61197,29 +61185,6 @@ func (ec *executionContext) fieldContext_StreamURL_expiresAt(_ context.Context, 
 	return graphql.NewScalarFieldContext("StreamURL", field, false, false, "Time")
 }
 
-func (ec *executionContext) _Subscription_heartbeat(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
-	return graphql.ResolveFieldStream(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Subscription_heartbeat(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.Subscription().Heartbeat(ctx)
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
-			return ec.marshalNTime2ᚖtimeᚐTime(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Subscription_heartbeat(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("Subscription", field, true, true, "Time")
-}
-
 func (ec *executionContext) _Subscription_viewerEvents(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
 	return graphql.ResolveFieldStream(
 		ctx,
@@ -82993,8 +82958,6 @@ func (ec *executionContext) _Subscription(ctx context.Context, sel ast.Selection
 	}
 
 	switch fields[0].Name {
-	case "heartbeat":
-		return ec._Subscription_heartbeat(ctx, fields[0])
 	case "viewerEvents":
 		return ec._Subscription_viewerEvents(ctx, fields[0])
 	case "dataChanged":

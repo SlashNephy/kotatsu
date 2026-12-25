@@ -31,6 +31,7 @@ import { destinationNames, type AnimeRecordDestinationName } from '../animeRecor
 import { useDataChanges } from '../changes/DataChanges';
 import { useAnimeWishlistImportOnOpen } from './useAnimeWishlistImportOnOpen';
 import { EmptyState, ProgramTitle, useNow, zonedFormat } from '../futon';
+import { useBroadcastEnd } from './useBroadcastEnd';
 import { broadcastDay, dateOf } from '../guide/layout';
 import { ServiceLabel } from '../guide/ServiceLabel';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
@@ -202,6 +203,10 @@ export function AnimeLibrary({
   const now = useNow(60_000);
 
   const library = data.animeLibrary;
+  useBroadcastEnd(
+    library.works.flatMap((work) => work.broadcasts.map(({ program }) => program.endAt)),
+    () => setFetchKey((value) => value + 1),
+  );
   useAnimeWishlistImportOnOpen(library.enabled && library.imports.length > 0);
   const canEdit = data.viewer.role !== 'VIEWER';
   if (!library.enabled) {

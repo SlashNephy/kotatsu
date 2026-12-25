@@ -100,7 +100,7 @@ func cmpOr(v, fallback time.Duration) time.Duration {
 }
 
 // Run は、ctx が終わるまで同期を続ける。
-// 接続したときに全量を照合し、その後はイベントを反映しつつ、定期的に全量を照合する。
+// イベントを購読してから全量を照合し、その後はイベントを反映しつつ、定期的に全量を照合する。
 // 失敗したら待ってから接続し直し、失敗が続くと待つ時間を延ばす。
 func (s *Syncer) Run(ctx context.Context) error {
 	backoff := s.opts.BackoffInitial
@@ -126,33 +126,40 @@ func (s *Syncer) Run(ctx context.Context) error {
 	}
 }
 
-// connect は、全量を照合してからイベントを購読し、ストリームが切れるまで反映する。
+// connect は、イベントの購読を始めてから全量を照合し、ストリームが切れるまで反映する。
+// 照合してから購読すると、その間の変化がイベントで届かず、次の定期の照合まで反映されない。
 // ストリームが StableAfter より長く続いたら stable を true にして返す。
 func (s *Syncer) connect(ctx context.Context) (bool, error) {
-	if err := s.syncAllIfDue(ctx); err != nil {
-		return false, err
-	}
-
 	stream, err := s.events.OpenEvents(ctx)
 	if err != nil {
-		return false, err
+		// イベントを購読できなくても、番組表は取得できることがある。
+		_, syncErr := s.syncAllIfDue(ctx)
+
+		return false, errors.Join(err, syncErr)
 	}
 	defer func() {
 		_ = stream.Close()
 	}()
+	next, err := s.syncAllIfDue(ctx)
+	if err != nil {
+		return false, err
+	}
 	opened := s.clock.Now()
-	err = s.consume(ctx, stream)
+	err = s.consume(ctx, stream, next)
 
 	return s.clock.Now().Sub(opened) >= s.opts.StableAfter, err
 }
 
-// syncAllIfDue は、前回から MinFullSyncInterval 以上たっていれば全量を照合する。
-func (s *Syncer) syncAllIfDue(ctx context.Context) error {
-	if !s.lastFullSync.IsZero() && s.clock.Now().Sub(s.lastFullSync) < s.opts.MinFullSyncInterval {
-		return nil
+// syncAllIfDue は、前回から MinFullSyncInterval 以上たっていれば全量を照合し、次に照合するまでの時間を返す。
+// たっていなければ、購読が切れていた間の変化を取りこぼさないよう、MinFullSyncInterval が過ぎるまでの残りを返す。
+func (s *Syncer) syncAllIfDue(ctx context.Context) (time.Duration, error) {
+	if !s.lastFullSync.IsZero() {
+		if elapsed := s.clock.Now().Sub(s.lastFullSync); elapsed < s.opts.MinFullSyncInterval {
+			return min(s.opts.MinFullSyncInterval-elapsed, s.opts.FullSyncInterval), nil
+		}
 	}
 
-	return s.syncAll(ctx)
+	return s.opts.FullSyncInterval, s.syncAll(ctx)
 }
 
 func (s *Syncer) syncAll(ctx context.Context) error {
@@ -169,8 +176,8 @@ func (s *Syncer) syncAll(ctx context.Context) error {
 	return nil
 }
 
-// consume は、ストリームのイベントを BatchWindow ごとにまとめて反映する。全量の照合も定期的に行う。
-func (s *Syncer) consume(ctx context.Context, stream tunerserver.EventStream) error {
+// consume は、ストリームのイベントを BatchWindow ごとにまとめて反映する。全量の照合も、next の後と、その後は定期的に行う。
+func (s *Syncer) consume(ctx context.Context, stream tunerserver.EventStream, next time.Duration) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -180,7 +187,7 @@ func (s *Syncer) consume(ctx context.Context, stream tunerserver.EventStream) er
 		readErr <- readEvents(ctx, stream, events)
 	}()
 
-	fullSync := time.NewTicker(s.opts.FullSyncInterval)
+	fullSync := time.NewTimer(next)
 	defer fullSync.Stop()
 	var flush <-chan time.Time
 	batch := newEventBatch()
@@ -209,6 +216,7 @@ func (s *Syncer) consume(ctx context.Context, stream tunerserver.EventStream) er
 
 				return err
 			}
+			fullSync.Reset(s.opts.FullSyncInterval)
 			// 溜まっていたイベントの変化は、今の全量の照合で反映済みなので破棄する。
 			// チューナーの構成は全量の照合の対象ではないので、チューナーのイベントだけは通知する。
 			if batch.tuners && s.opts.OnTunerEvent != nil {

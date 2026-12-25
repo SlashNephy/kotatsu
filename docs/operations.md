@@ -206,6 +206,14 @@ CloudNativePGのバックアップや`pg_dump`でDBを残すこともできま�
 アプリの秘密キーをなくすと、DBを戻しても、暗号化して保存した値を読めません。
 その場合は、全員のTOTPとWeb Pushの設定し直し、Webhookの作り直し、外部の連携のやり直し（Annict、AniList、Simkl、Googleのアプリの登録とアカウントの連携、AnnictとTMDBのトークンの登録）が必要です。
 
+Web Pushのキーを復号できない間は、通知の設定の画面を開けません。次のコマンドで、キーと、全員の購読を消してください。
+キーは次に使うときに作り直すので、その後で、通知を受け取る端末ごとにWeb Pushを有効にし直します。
+今の秘密キーで復号できるときは、何も消しません。
+
+```bash
+kubectl exec deploy/kotatsu-all -- kotatsu admin reset-web-push
+```
+
 ### 生成ファイルを作り直す
 
 生成ファイルは、データディレクトリ（`storage.data_dir`）の、録画のセグメントのIDの名前のディレクトリに置きます。

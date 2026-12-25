@@ -68,7 +68,7 @@ describe('useReauthGate', () => {
 function Gate() {
   const gate = useReauthGate(methods, '/admin/storage');
 
-  return <MantineProvider>{gate.modal}</MantineProvider>;
+  return <MantineProvider env="test">{gate.modal}</MantineProvider>;
 }
 
 describe('IdP での再認証から戻ったとき', () => {

@@ -127,6 +127,17 @@ func TestComparer(t *testing.T) {
 			},
 		},
 		{
+			name: "a stale lineup mixed in between the confirmed lineup is not notified",
+			steps: []step{
+				{advance: 0, obs: observation(2, 101, 102), known: known(101, 102, 141), want: nil},
+				{advance: interval, obs: observation(1, 101, 103), known: known(101, 102, 141), want: nil},
+				{advance: interval, obs: observation(2, 101, 102), known: known(101, 102, 141), want: nil},
+				{advance: interval, obs: observation(1, 101, 103), known: known(101, 102, 141), want: nil},
+				// 続けて読めば、本当に変わったとみなす。
+				{advance: interval, obs: observation(1, 101, 103), known: known(101, 102, 141), want: added},
+			},
+		},
+		{
 			name: "a lineup without streams is ignored",
 			steps: []step{
 				{advance: 0, obs: &lineup.Observation{Kind: lineup.KindBS, NetworkID: 4, Version: 1, Streams: nil}, known: known(101), want: nil},
