@@ -939,6 +939,77 @@ func TestAlignTimesBroadcastRate(t *testing.T) {
 	}
 }
 
+// TestAlignTimesLostFrames は、時刻が一時だけ乱れた直後にフレームが欠けていても、乱れた所だけを変え、欠けた時間を残すことを確認する。
+// 途切れた後で時刻が戻ったままの録画を、一時だけの乱れと取り違えないことも確認する。
+func TestAlignTimesLostFrames(t *testing.T) {
+	t.Parallel()
+
+	const fps = 30000.0 / 1001
+	tests := []struct {
+		name string
+		// gap は、300 番目のフレームの前で録画が途切れた時間 (秒)。
+		gap float64
+		// from 番目から to 番目の手前までのフレームの時刻に by 秒を足し、to 番目から lost 個のフレームを欠けさせる。
+		from, to, lost int
+		by             float64
+	}{
+		{name: "1 フレームだけ先へ飛び、1.5 秒欠ける", from: 600, to: 601, lost: 45, by: 3600},
+		{name: "1 フレームだけ戻り、1.5 秒欠ける", from: 600, to: 601, lost: 45, by: -3600},
+		{name: "5 秒の間だけ先へ飛び、1.5 秒欠ける", from: 600, to: 750, lost: 45, by: 3600},
+		{name: "5 秒の間だけ戻り、1.5 秒欠ける", from: 600, to: 750, lost: 45, by: -3600},
+		{name: "1 分先へ飛び、3 秒欠ける", from: 600, to: 750, lost: 90, by: 60},
+		{name: "1 分戻り、3 秒欠ける", from: 600, to: 750, lost: 90, by: -60},
+		{name: "1 時間先へ飛び、9 秒欠ける", from: 600, to: 750, lost: 270, by: 3600},
+		{name: "5 秒途切れた後で、終わりまで 0.5 秒戻る", gap: 5, from: 600, to: 3000, by: -0.5},
+		{name: "40 秒途切れた後で、終わりまで 30 秒戻る", gap: 40, from: 600, to: 3000, by: -30},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			raw, want := []float64{}, []float64{}
+			for i := range 3000 {
+				if i >= tt.to && i < tt.to+tt.lost {
+					continue
+				}
+				at := float64(i) / fps
+				if i >= 300 {
+					at += tt.gap
+				}
+				want = append(want, at)
+				if i >= tt.from && i < tt.to {
+					at += tt.by
+				}
+				raw = append(raw, at)
+			}
+			assert.InDeltaSlice(t, want, cmdetect.AlignTimes(raw, fps), 1e-6)
+		})
+	}
+}
+
+// TestAlignTimesUnevenFrames は、参照されないフレームを破棄して、残るフレームの割合が途中で変わる映像でも、戻ったままの時刻を、
+// 元に戻ったとみなさずに、終わりまで詰めることを確認する。戻った時刻は、フレームが減った所で、見込む時刻に少しずつ追いつく。
+func TestAlignTimesUnevenFrames(t *testing.T) {
+	t.Parallel()
+
+	const fps = 60000.0 / 1001
+	raw, want := []float64{}, []float64{}
+	for i := range 40000 {
+		// 前半は 4 フレームのうち 2 つを、後半は 1 つを残す。
+		if i%4 != 0 && (i%4 != 3 || i > 20000) {
+			continue
+		}
+		at := float64(i) / fps
+		want = append(want, at)
+		if i >= 10000 {
+			at -= 5
+		}
+		raw = append(raw, at)
+	}
+	// 戻った所の 1 フレームの間は、計測したフレームレートから求めるので、元の間とは少し違う。
+	assert.InDeltaSlice(t, want, cmdetect.AlignTimes(raw, float64(len(raw)-1)/(want[len(want)-1]-want[0])), 0.1)
+}
+
 // TestLogoScale は、縦が 1080 ラインより大きい映像を、1080 ライン以下になる整数の倍率で縮めることを確認する (#1505)。
 func TestLogoScale(t *testing.T) {
 	t.Parallel()

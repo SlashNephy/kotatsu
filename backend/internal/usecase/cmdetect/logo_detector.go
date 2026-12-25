@@ -56,6 +56,10 @@ const (
 	maxTimeDisorder = 0.1
 	// maxTimeDetour は、一時だけ飛んだ時刻が元に戻るのを探す長さの上限。時刻が何度も飛ぶ壊れたファイルでも、探すのに時間を掛けすぎないようにする。
 	maxTimeDetour = 10 * time.Minute
+	// lostPerDetour と maxTimeLost は、一時だけ飛んだ時刻が元に戻るまでに、フレームが欠けたとみなす時間の上限を決める。上限は、飛んだ幅の
+	// lostPerDetour 倍で、missingGap から maxTimeLost までに収める。広げすぎると、録画が途切れた後で時刻が戻った所を、一時だけの乱れと取り違える。
+	lostPerDetour = 0.1
+	maxTimeLost   = 10 * time.Second
 )
 
 // errLogoUnusable は、その録画ではロゴを使えないことを表す。今の見分け方 (FFmpegDetector) で見分け直す。
@@ -512,14 +516,18 @@ func alignTimes(raw []float64, fps float64) []float64 {
 
 // brokenUntil は、i 番目のフレームで previous から飛んだ時刻が、maxTimeDetour のうちに previous の続きへ戻るなら、戻ったフレームの番号を返す。
 // 戻らなければ i を返す。戻った時刻は、間のフレームの数から見込む時刻と比較する。間のフレームが欠けることもあるので、
-// missingGap までの遅れは、続きとみなす。
+// 上限 lost より短い遅れは、フレームが欠けた時間とみなす。
 func brokenUntil(raw []float64, i int, previous, fps float64) int {
 	limit := min(len(raw), i+int(maxTimeDetour.Seconds()*fps))
+	lost := min(max(math.Abs(raw[i]-previous)*lostPerDetour, missingGap.Seconds()), maxTimeLost.Seconds())
 	for j := i + 1; j < limit; j++ {
 		elapsed := float64(j-i+1) / fps
 		since := raw[j] - previous
-		// 先へ飛んだときは、時刻が前のフレームより戻った所だけを、戻ったとみなす。
-		if since >= elapsed-maxTimeDisorder && since < elapsed+missingGap.Seconds() && (raw[i] < previous || raw[j] < raw[j-1]-maxTimeDisorder) {
+		step := raw[j] - raw[j-1]
+		// 先へ飛んだときは、時刻が前のフレームより戻った所だけを、戻ったとみなす。前へ戻ったときは、時刻がもう一度飛んだ所だけを、
+		// 戻ったとみなす。フレームの間が一定でない映像では、戻ったままの時刻が、見込む時刻に少しずつ追いつくことがある。
+		returned := step < -maxTimeDisorder || (raw[i] < previous && step > 1/fps+maxTimeDisorder)
+		if returned && since >= elapsed-maxTimeDisorder && since < elapsed+lost {
 			return j
 		}
 	}
