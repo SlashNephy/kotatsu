@@ -114,6 +114,9 @@ func trim(segments []*segment) []*piece {
 // maxClockSkew は、セグメントを書いた mikan どうしの時計のずれとして見込む上限。
 const maxClockSkew = time.Minute
 
+// maxHandoverOverlap は、録画の引き継ぎで重なる長さの上限。引き継ぎを待つ時間の既定 (設計書 5.4) に合わせる。
+const maxHandoverOverlap = 20 * time.Second
+
 // overlap は、prev のうち next と重なる区間の始まりの、バイトの位置を返す。重なりがなければ false を返す。
 func overlap(prev *piece, next *segment) (int64, bool) {
 	if !mayOverlap(prev.segment, next) {
@@ -135,15 +138,15 @@ func overlap(prev *piece, next *segment) (int64, bool) {
 // mayOverlap は、next の始まりが prev の終わりと重なりうるかどうかを、PTS とセグメントの時刻から返す。どちらにもインデックスがあるものとする。
 // PTS は約 26.5 時間で一周するので、半周を超えて離れると前後が逆に見える。途切れた間に放送局の PTS が戻ることもある。
 // そこで、重なりは prev の終わりから数え、セグメントの時刻から求めた長さに時計のずれを足したものより長ければ、重なっていないとみなす。
-// 時計が戻るなどして、時刻では離れて見えることもあるので、時刻から求めた長さは 0 を下回らないようにする。引き継ぎの重なりは数秒なので、
-// 時刻が離れて見えても切り詰める。prev の終わりの時刻が分からなければ、重なりうるとみなす。
+// 時計が戻るなどして、時刻では離れて見えることもあるので、maxHandoverOverlap までの重なりは、時刻が離れていても切り詰める。
+// prev の終わりの時刻が分からなければ、重なりうるとみなす。
 func mayOverlap(prev, next *segment) bool {
 	if prev.endedAt == nil {
 		return true
 	}
 	length := time.Duration(ts.PTSDiff(next.index[0].PTS, prev.index[len(prev.index)-1].PTS)) * time.Second / ts.PTSClock
 
-	return length <= max(prev.endedAt.Sub(next.startedAt), 0)+maxClockSkew
+	return length <= max(prev.endedAt.Sub(next.startedAt)+maxClockSkew, maxHandoverOverlap)
 }
 
 // seek は、再生の時間で start の位置に最も近い手前の I フレームを探し、その範囲の添え字と、バイト位置と、時間を返す。

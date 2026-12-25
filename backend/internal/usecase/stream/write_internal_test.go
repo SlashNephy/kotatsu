@@ -225,6 +225,7 @@ func TestStreamerFollowingOverlap(t *testing.T) {
 		{name: "途切れた間に PTS が戻り、次のセグメントを書き終えている", first: 0, after: 10 * time.Minute, open: false, want: 0},
 		{name: "短く途切れた間に PTS が戻った", first: 0, after: 10 * time.Second, open: true, want: 0},
 		{name: "半周を超えて途切れ、PTS の前後が逆に見える", first: 204, ptsShift: 14 * time.Hour, after: 14 * time.Hour, open: true, want: 0},
+		{name: "途切れた間に PTS が 1 分に満たない幅だけ戻った", first: 140, after: 10 * time.Minute, open: true, want: 0},
 		{name: "途切れても PTS が進んでいる", first: 204, ptsShift: 10 * time.Minute, after: 10 * time.Minute, open: true, want: 0},
 		{name: "引き継ぎで重なり、次のセグメントを書いている途中", first: 202, after: time.Second, open: true, want: 2},
 		{name: "引き継ぎで重なり、次のセグメントを書き終えている", first: 202, after: time.Second, open: false, want: 2},
@@ -245,6 +246,8 @@ func TestStreamerFollowingOverlap(t *testing.T) {
 			next, _ := testSegment(t, tt.first, origin.Add(tt.after), true)
 			for i := range next.index {
 				next.index[i].PTS += int64(tt.ptsShift/time.Second) * ts.PTSClock
+				// 受信は GOP の途中から始まるので、最初の I フレームは、ファイルの先頭より後ろにある。
+				next.index[i].Offset += ts.PacketSize
 			}
 			if tt.open {
 				next.open, next.endedAt = true, nil
@@ -261,7 +264,70 @@ func TestStreamerFollowingOverlap(t *testing.T) {
 			}
 			require.Len(t, pieces, 1)
 			assert.Same(t, next, pieces[0].segment)
-			assert.Equal(t, int64(tt.want)*ts.PacketSize, pieces[0].from)
+			assert.Equal(t, int64(tt.want+1)*ts.PacketSize, pieces[0].from)
+		})
+	}
+}
+
+// TestStreamerFollowingSkipsCoveredSegment は、途切れた間に PTS が戻っても、次のセグメントがその後のセグメントとすべて重なっていれば、
+// 飛ばして、その後のセグメントから流すことを確認する。
+func TestStreamerFollowingSkipsCoveredSegment(t *testing.T) {
+	t.Parallel()
+
+	origin := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	last, _ := testSegment(t, 200, origin, true)
+	next, _ := testSegment(t, 0, origin.Add(10*time.Minute), true)
+	third, _ := testSegment(t, 0, origin.Add(10*time.Minute), true)
+	for _, seg := range []*segment{next, third} {
+		for i := range seg.index {
+			seg.index[i].Offset += ts.PacketSize
+		}
+	}
+	tl := &fakeTimeline{segments: []*segment{last, next, third}, recording: true, joins: nil}
+
+	pieces, wait, err := newStreamer(nil, time.Millisecond).following(t.Context(), tl, last, framesPerSegment*ts.PacketSize, true)
+	require.NoError(t, err)
+	assert.False(t, wait)
+	require.Len(t, pieces, 1)
+	assert.Same(t, third, pieces[0].segment)
+	assert.Equal(t, int64(ts.PacketSize), pieces[0].from)
+}
+
+// TestTrimOverlap は、録画を開いたときに、引き継ぎで重なった区間だけを前のセグメントから切り詰め、途切れた間に PTS が戻ったときは
+// 切り詰めないことを確認する (設計書 5.4)。
+func TestTrimOverlap(t *testing.T) {
+	t.Parallel()
+
+	origin := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name string
+		// first は、次のセグメントの最初の I フレームの番号。前のセグメントは 200〜203 番目。
+		first byte
+		// after は、前のセグメントの始まりから、次のセグメントの始まりまでの時間。endedAfter は、終わりまでの時間。
+		after, endedAfter time.Duration
+		// want は、前のセグメントを流し終えるバイトの位置。-1 なら終わりまで流す。
+		want int64
+	}{
+		{name: "引き継ぎで重なった", first: 202, after: time.Second, endedAfter: 2 * time.Second, want: 2 * ts.PacketSize},
+		{name: "前のセグメントを書く間に時計が戻った", first: 202, after: time.Second, endedAfter: -5 * time.Minute, want: 2 * ts.PacketSize},
+		{name: "途切れた間に PTS が大きく戻った", first: 0, after: 10 * time.Minute, endedAfter: 2 * time.Second, want: -1},
+		{name: "途切れた間に PTS が 1 分に満たない幅だけ戻った", first: 140, after: 10 * time.Minute, endedAfter: 2 * time.Second, want: -1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			prev, _ := testSegment(t, 200, origin, true)
+			prev.endedAt = new(origin.Add(tt.endedAfter))
+			next, _ := testSegment(t, tt.first, origin.Add(tt.after), true)
+
+			tl := &fakeTimeline{segments: []*segment{prev, next}, recording: true, joins: nil}
+			segments, err := tl.load(t.Context())
+			require.NoError(t, err)
+			pieces := trim(segments)
+			require.Len(t, pieces, 2)
+			assert.Equal(t, tt.want, pieces[0].to)
+			assert.Zero(t, pieces[1].from)
 		})
 	}
 }

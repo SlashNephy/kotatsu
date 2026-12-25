@@ -494,15 +494,13 @@ func (s *streamer) following(ctx context.Context, tl timeline, last *segment, en
 	return pieces[1:], false, nil
 }
 
-// skipOverlap は、終わりまで流した last と重なる区間を除いて next を流し始める、バイトの位置を返す。
-// next に、重なりより後の I フレームがなければ false を返す。どちらにもインデックスがあるものとする。
+// skipOverlap は、終わりまで流した last と重なる区間を除いて next を流し始める、I フレームのバイトの位置を返す。重なっていなければ、
+// 最初の I フレームの位置を返す。next の配信する範囲に、該当する I フレームがなければ false を返す。どちらにもインデックスがあるものとする。
 func skipOverlap(last *segment, next *piece) (int64, bool) {
-	if !mayOverlap(last, next.segment) {
-		return next.from, true
-	}
+	overlapping := mayOverlap(last, next.segment)
 	tail := last.index[len(last.index)-1].PTS
 	for _, entry := range next.segment.index {
-		if entry.Offset >= next.from && (next.to < 0 || entry.Offset < next.to) && ts.PTSDiff(tail, entry.PTS) > 0 {
+		if entry.Offset >= next.from && (next.to < 0 || entry.Offset < next.to) && (!overlapping || ts.PTSDiff(tail, entry.PTS) > 0) {
 			return entry.Offset, true
 		}
 	}
