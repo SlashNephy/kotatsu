@@ -3,12 +3,15 @@ import { describe, expect, test } from 'vitest';
 import {
   axisOf,
   cutParts,
+  hasUnsaved,
   position,
   stackRows,
   ticksOf,
   toChanges,
+  unsavedPriority,
   withDisabled,
   withPriority,
+  withSaved,
 } from './conflict';
 
 const at = (time: string) => Date.parse(time);
@@ -34,6 +37,32 @@ describe('下書き', () => {
       { reservation: 'a', priority: -2 },
       { reservation: 'b', enabled: false },
     ]);
+  });
+
+  test('保存した優先度を元の値にし、保存する前の優先度に戻す変更は残す', () => {
+    const drafts = withPriority(withPriority({}, 'a', 3, 0), 'b', 5, 1);
+    const saved = withSaved(drafts, ['a']);
+    expect(toChanges(saved)).toEqual(toChanges(drafts));
+    expect(unsavedPriority(saved['a'])).toBeUndefined();
+    expect(unsavedPriority(saved['b'])).toBe(5);
+
+    const back = withPriority(saved, 'a', 0, 3);
+    expect(unsavedPriority(back['a'])).toBe(0);
+    expect(withPriority(back, 'a', 3, 3)).toEqual({ b: { priority: 5, saved: 1 } });
+  });
+
+  test('保存済みの優先度だけなら、保存していない変更はない', () => {
+    const drafts = withPriority({}, 'a', 3, 0);
+    expect(hasUnsaved({})).toBe(false);
+    expect(hasUnsaved(drafts)).toBe(true);
+    expect(hasUnsaved(withSaved(drafts, ['a']))).toBe(false);
+    expect(hasUnsaved(withDisabled(withSaved(drafts, ['a']), 'a', true))).toBe(true);
+  });
+
+  test('無効にする予約の優先度は、保存しない', () => {
+    const drafts = withDisabled(withPriority({}, 'a', 3, 0), 'a', true);
+    expect(unsavedPriority(drafts['a'])).toBeUndefined();
+    expect(unsavedPriority(undefined)).toBeUndefined();
   });
 });
 

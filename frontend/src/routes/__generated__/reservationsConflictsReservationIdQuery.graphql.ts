@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<b4acd8a4b8693be669b13c3f5e25d409>>
+ * @generated SignedSource<<7d3097a0a8ec7bb240ebc3e418f72fc1>>
  * @relayHash ac8f75f6ebe4b3dbeb39fc658575fbc0
  * @lightSyntaxTransform
  */
@@ -11,6 +11,7 @@
 // @relayRequestID 0a9ad10c1035ba597a25f7c07666a31a60caae4380d45d6a9f7832ca055323b0
 
 import { ConcreteRequest } from 'relay-runtime';
+import { Result } from "relay-runtime";
 export type AssignmentState = "CONFLICT" | "OK" | "PARTIAL" | "PENDING" | "%future added value";
 export type CMDetector = "FFMPEG" | "LOGO" | "%future added value";
 export type ReservationKind = "PROGRAM" | "RULE" | "TIME" | "%future added value";
@@ -25,7 +26,7 @@ export type reservationsConflictsReservationIdQuery$variables = {
   id: string;
 };
 export type reservationsConflictsReservationIdQuery$data = {
-  readonly reservationConflict: {
+  readonly reservationConflict: Result<{
     readonly entries: ReadonlyArray<{
       readonly current: {
         readonly plannedEndAt: string;
@@ -95,7 +96,7 @@ export type reservationsConflictsReservationIdQuery$data = {
         readonly state: AssignmentState;
       } | null | undefined;
     }>;
-  } | null | undefined;
+  } | null | undefined, unknown>;
   readonly viewer: {
     readonly role: Role;
   };
@@ -440,103 +441,107 @@ return {
         "storageKey": null
       },
       {
-        "alias": null,
-        "args": (v3/*:: as any*/),
-        "concreteType": "ReservationConflict",
-        "kind": "LinkedField",
-        "name": "reservationConflict",
-        "plural": false,
-        "selections": [
-          {
-            "alias": null,
-            "args": null,
-            "concreteType": "ReservationConflictEntry",
-            "kind": "LinkedField",
-            "name": "entries",
-            "plural": true,
-            "selections": [
-              {
-                "alias": null,
-                "args": null,
-                "concreteType": "Reservation",
-                "kind": "LinkedField",
-                "name": "reservation",
-                "plural": false,
-                "selections": [
-                  (v4/*:: as any*/),
-                  (v5/*:: as any*/),
-                  (v6/*:: as any*/),
-                  (v7/*:: as any*/),
-                  (v8/*:: as any*/),
-                  {
-                    "alias": null,
-                    "args": null,
-                    "concreteType": "Service",
-                    "kind": "LinkedField",
-                    "name": "service",
-                    "plural": false,
-                    "selections": [
-                      (v5/*:: as any*/),
-                      (v9/*:: as any*/)
-                    ],
-                    "storageKey": null
-                  },
-                  (v11/*:: as any*/)
-                ],
-                "storageKey": null
-              },
-              (v10/*:: as any*/),
-              (v12/*:: as any*/),
-              (v13/*:: as any*/),
-              (v14/*:: as any*/),
-              (v15/*:: as any*/),
-              (v18/*:: as any*/),
-              (v19/*:: as any*/)
-            ],
-            "storageKey": null
-          },
-          {
-            "alias": null,
-            "args": null,
-            "concreteType": "ReservationConflictEntry",
-            "kind": "LinkedField",
-            "name": "worsened",
-            "plural": true,
-            "selections": [
-              {
-                "alias": null,
-                "args": null,
-                "concreteType": "Reservation",
-                "kind": "LinkedField",
-                "name": "reservation",
-                "plural": false,
-                "selections": [
-                  (v4/*:: as any*/),
-                  (v5/*:: as any*/),
-                  (v7/*:: as any*/),
-                  {
-                    "alias": null,
-                    "args": null,
-                    "concreteType": "Service",
-                    "kind": "LinkedField",
-                    "name": "service",
-                    "plural": false,
-                    "selections": [
-                      (v5/*:: as any*/)
-                    ],
-                    "storageKey": null
-                  }
-                ],
-                "storageKey": null
-              },
-              (v21/*:: as any*/),
-              (v22/*:: as any*/)
-            ],
-            "storageKey": null
-          },
-          (v23/*:: as any*/)
-        ],
-        "storageKey": null
+        "kind": "CatchField",
+        "field": {
+          "alias": null,
+          "args": (v3/*:: as any*/),
+          "concreteType": "ReservationConflict",
+          "kind": "LinkedField",
+          "name": "reservationConflict",
+          "plural": false,
+          "selections": [
+            {
+              "alias": null,
+              "args": null,
+              "concreteType": "ReservationConflictEntry",
+              "kind": "LinkedField",
+              "name": "entries",
+              "plural": true,
+              "selections": [
+                {
+                  "alias": null,
+                  "args": null,
+                  "concreteType": "Reservation",
+                  "kind": "LinkedField",
+                  "name": "reservation",
+                  "plural": false,
+                  "selections": [
+                    (v4/*:: as any*/),
+                    (v5/*:: as any*/),
+                    (v6/*:: as any*/),
+                    (v7/*:: as any*/),
+                    (v8/*:: as any*/),
+                    {
+                      "alias": null,
+                      "args": null,
+                      "concreteType": "Service",
+                      "kind": "LinkedField",
+                      "name": "service",
+                      "plural": false,
+                      "selections": [
+                        (v5/*:: as any*/),
+                        (v9/*:: as any*/)
+                      ],
+                      "storageKey": null
+                    },
+                    (v11/*:: as any*/)
+                  ],
+                  "storageKey": null
+                },
+                (v10/*:: as any*/),
+                (v12/*:: as any*/),
+                (v13/*:: as any*/),
+                (v14/*:: as any*/),
+                (v15/*:: as any*/),
+                (v18/*:: as any*/),
+                (v19/*:: as any*/)
+              ],
+              "storageKey": null
+            },
+            {
+              "alias": null,
+              "args": null,
+              "concreteType": "ReservationConflictEntry",
+              "kind": "LinkedField",
+              "name": "worsened",
+              "plural": true,
+              "selections": [
+                {
+                  "alias": null,
+                  "args": null,
+                  "concreteType": "Reservation",
+                  "kind": "LinkedField",
+                  "name": "reservation",
+                  "plural": false,
+                  "selections": [
+                    (v4/*:: as any*/),
+                    (v5/*:: as any*/),
+                    (v7/*:: as any*/),
+                    {
+                      "alias": null,
+                      "args": null,
+                      "concreteType": "Service",
+                      "kind": "LinkedField",
+                      "name": "service",
+                      "plural": false,
+                      "selections": [
+                        (v5/*:: as any*/)
+                      ],
+                      "storageKey": null
+                    }
+                  ],
+                  "storageKey": null
+                },
+                (v21/*:: as any*/),
+                (v22/*:: as any*/)
+              ],
+              "storageKey": null
+            },
+            (v23/*:: as any*/)
+          ],
+          "storageKey": null
+        },
+        "to": "RESULT"
       }
     ],
     "type": "Query",
@@ -677,6 +682,6 @@ return {
 };
 })();
 
-(node as any).hash = "90fb773d527641a8be63084df8dca86b";
+(node as any).hash = "5e4a4a659616377d18c158721ffcb141";
 
 export default node;

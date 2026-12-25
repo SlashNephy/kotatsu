@@ -14,9 +14,16 @@ import {
 } from '@mantine/core';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { TriangleAlert } from 'lucide-react';
-import { Suspense, useDeferredValue, useState, useTransition } from 'react';
+import {
+  Suspense,
+  useDeferredValue,
+  useState,
+  useTransition,
+  type Dispatch,
+  type SetStateAction,
+} from 'react';
 import { useTranslation } from 'react-i18next';
-import { graphql, useMutation, useRelayEnvironment } from 'react-relay';
+import { graphql, useMutation } from 'react-relay';
 
 import { useDataChanges } from '../changes/DataChanges';
 import type { DataChannel } from '../changes/dataChanges';
@@ -31,13 +38,18 @@ import {
 } from '../futon';
 import { readableParams } from '../futon/readableId';
 import { broadcastDay, dateOf } from '../guide/layout';
-import { graphQLErrorDetails, isUnauthenticated } from '../relay/environment';
+import { graphQLErrorDetails } from '../relay/environment';
+import { LoadErrorAlert } from '../relay/LoadErrorAlert';
+import { GraphQLRequestError } from '../relay/requestError';
 import { useLazyLoadQuery } from '../relay/useLazyLoadQuery';
 import {
+  hasUnsaved,
   severity,
   toChanges,
+  unsavedPriority,
   withDisabled,
   withPriority,
+  withSaved,
   type Drafts,
 } from '../reservations/conflict';
 import { ConflictTimeline, type TimelineEntry } from '../reservations/ConflictTimeline';
@@ -97,51 +109,91 @@ function ConflictPage() {
         ]}
       />
       <Title order={2}>{t('reservations.conflict.title')}</Title>
-      <ErrorBoundary
-        resetKey={reservationId}
-        fallback={(error) =>
-          isUnauthenticated(error) ? (
-            <Alert color="amber">
-              <Anchor component={Link} to="/login">
-                {t('guide.signedOut')}
-              </Anchor>
-            </Alert>
-          ) : (
-            <Alert color="amber">
-              {graphQLErrorDetails(error).code === 'BAD_USER_INPUT'
-                ? t('reservations.conflict.notFound')
-                : t('viewer.error')}
-            </Alert>
-          )
-        }
-      >
-        <Suspense fallback={<PageLoader />}>
-          <Conflict key={reservationId} reservationId={reservationId} />
-        </Suspense>
-      </ErrorBoundary>
+      <ConflictLoader key={reservationId} reservationId={reservationId} />
     </Stack>
   );
 }
 
-type Data = reservationsConflictsReservationIdQuery$data;
-type Entry = NonNullable<Data['reservationConflict']>['entries'][number];
-
-function Conflict({ reservationId }: { reservationId: string }) {
+// ConflictLoader は、競合の比較を読み込み、読み込めなければ、何に失敗したかを示す。
+// 下書きは、試算に失敗しても残るよう、ErrorBoundary の外に置く。再試行すると、同じ下書きで試算する。
+function ConflictLoader({ reservationId }: { reservationId: string }) {
   const { t } = useTranslation();
-  const environment = useRelayEnvironment();
   const [drafts, setDrafts] = useState<Drafts>({});
+  const [saved, setSaved] = useState(false);
+  const failureOf = () => {
+    if (hasUnsaved(drafts)) {
+      return t('reservations.conflict.trialError');
+    }
+
+    return saved ? t('reservations.conflict.reloadError') : undefined;
+  };
+
+  return (
+    <ErrorBoundary
+      fallback={(error, retry) =>
+        // 変更を重ねていないときの入力の誤りは、URL の予約の ID の誤りである。
+        graphQLErrorDetails(error).code === 'BAD_USER_INPUT' && !hasUnsaved(drafts) ? (
+          <Alert color="amber">{t('reservations.conflict.notFound')}</Alert>
+        ) : (
+          <LoadErrorAlert error={error} retry={retry} message={failureOf()} />
+        )
+      }
+    >
+      <Suspense fallback={<PageLoader />}>
+        <Conflict
+          reservationId={reservationId}
+          drafts={drafts}
+          setDrafts={setDrafts}
+          saved={saved}
+          setSaved={setSaved}
+        />
+      </Suspense>
+    </ErrorBoundary>
+  );
+}
+
+type Data = reservationsConflictsReservationIdQuery$data;
+type Comparison = Extract<Data['reservationConflict'], { ok: true }>['value'];
+type Entry = NonNullable<Comparison>['entries'][number];
+
+// comparisonOf は、比較の結果を返す。サーバーが比較に失敗したら、エラーを投げる。
+// 失敗しても応答の値は null になるので、値だけを見ると、予約が見つからない場合と見分けられない。
+function comparisonOf(result: Data['reservationConflict']): Comparison {
+  if (result.ok) {
+    return result.value;
+  }
+  const { code } = graphQLErrorDetails({ source: { errors: result.errors } });
+  throw new GraphQLRequestError('failed to compare conflicts', 200, code);
+}
+
+function Conflict({
+  reservationId,
+  drafts,
+  setDrafts,
+  saved,
+  setSaved,
+}: {
+  reservationId: string;
+  drafts: Drafts;
+  setDrafts: Dispatch<SetStateAction<Drafts>>;
+  // saved は、最後の変更を保存したかどうか。
+  saved: boolean;
+  setSaved: (saved: boolean) => void;
+}) {
+  const { t } = useTranslation();
   // 入力には下書きをすぐ出し、試算の読み直しだけを遅らせる。入力まで遅らせると、続けて変えたときに、前の値から変えることになる。
   // trialDrafts は、いま画面に出している試算の下書き。drafts と違う間は、前の試算を出したままにする。
   const trialDrafts = useDeferredValue(drafts);
-  // reloading は、保存した後の割り当てを読み直しているかどうか。
+  // reloading は、保存した後 (一部だけ保存できたときも含む) の割り当てを読み直しているかどうか。
   const [reloading, startReload] = useTransition();
   const calculating = trialDrafts !== drafts;
   const pending = calculating || reloading;
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
-  const [saved, setSaved] = useState(false);
   const changes = useDataChanges(conflictChannels);
   const [saveCount, setSaveCount] = useState(0);
+  // ほかの端末で予約が変わったときと、保存した後は、読み直す。読み直す間は、前の結果を出したままにする。
+  const fetchKey = useDeferredValue(`${changes}-${saveCount}`);
   const data = useLazyLoadQuery<reservationsConflictsReservationIdQuery>(
     graphql`
       query reservationsConflictsReservationIdQuery(
@@ -151,7 +203,7 @@ function Conflict({ reservationId }: { reservationId: string }) {
         viewer {
           role
         }
-        reservationConflict(reservation: $id, changes: $changes) {
+        reservationConflict(reservation: $id, changes: $changes) @catch {
           entries {
             reservation {
               id
@@ -225,8 +277,8 @@ function Conflict({ reservationId }: { reservationId: string }) {
       }
     `,
     { id: reservationId, changes: toChanges(trialDrafts) },
-    // ほかの端末で予約が変わったときと、保存した後は、読み直す。
-    { fetchKey: `${changes}-${saveCount}`, fetchPolicy: 'store-and-network' },
+    // ストアには、保存する前の優先度に重ねた試算や、失敗した試算も残る。いまの結果として出さないよう、サーバーから読む。
+    { fetchKey, fetchPolicy: 'network-only' },
   );
   const [commitPriority] = useMutation<reservationsConflictsReservationIdSaveMutation>(graphql`
     mutation reservationsConflictsReservationIdSaveMutation(
@@ -250,7 +302,7 @@ function Conflict({ reservationId }: { reservationId: string }) {
     }
   `);
 
-  const conflict = data.reservationConflict;
+  const conflict = comparisonOf(data.reservationConflict);
   // 開いた予約を無効にして保存すると、割り当ての対象から外れるので、見つからないのではなく、保存したことを示す。
   if (conflict == null && saved) {
     return (
@@ -285,7 +337,7 @@ function Conflict({ reservationId }: { reservationId: string }) {
   }
 
   const readOnly = data.viewer.role === 'VIEWER';
-  const dirty = Object.keys(drafts).length > 0;
+  const dirty = hasUnsaved(drafts);
   // 試算を読み込んでいる間も入力できるので、前の描画の下書きではなく、最新の下書きに重ねる。
   const update = (change: (prev: Drafts) => Drafts) => {
     setSaved(false);
@@ -309,12 +361,14 @@ function Conflict({ reservationId }: { reservationId: string }) {
   const save = async () => {
     setSaving(true);
     setSaveError(false);
+    // prioritized は、優先度を保存できた予約。
+    const prioritized: string[] = [];
     try {
       for (const entry of conflict.entries) {
-        const draft = drafts[entry.reservation.id];
-        if (draft?.priority !== undefined && draft.disabled !== true) {
+        const priority = unsavedPriority(drafts[entry.reservation.id]);
+        if (priority !== undefined) {
           // 録画設定の上書きは丸ごと置き換えるので、今の上書きの優先度だけを変えて送る。
-          const settings = { ...entry.reservation.settings, priority: draft.priority };
+          const settings = { ...entry.reservation.settings, priority };
           await new Promise<void>((resolve, reject) => {
             commitPriority({
               variables: { id: entry.reservation.id, settings },
@@ -325,6 +379,7 @@ function Conflict({ reservationId }: { reservationId: string }) {
               onError: reject,
             });
           });
+          prioritized.push(entry.reservation.id);
         }
       }
       // 読み直しで一群から外れた予約の下書きは、画面に出ていないので保存しない。
@@ -341,13 +396,6 @@ function Conflict({ reservationId }: { reservationId: string }) {
           });
         });
       }
-      // 下書きのない割り当ては、保存する前に読んだものが残っている。保存した後の結果として出さないよう、無効にして読み直しを待たせる。
-      environment.commitUpdate((store) => {
-        store
-          .getRoot()
-          .getLinkedRecord('reservationConflict', { reservation: reservationId, changes: [] })
-          ?.invalidateRecord();
-      });
       setSaved(true);
       startReload(() => {
         setDrafts({});
@@ -355,6 +403,13 @@ function Conflict({ reservationId }: { reservationId: string }) {
       });
     } catch {
       setSaveError(true);
+      // 一部を保存できたら、いまの割り当ても変わるので、残った変更の試算を読み直す。
+      if (prioritized.length > 0) {
+        startReload(() => {
+          setDrafts((prev) => withSaved(prev, prioritized));
+          setSaveCount((n) => n + 1);
+        });
+      }
     } finally {
       setSaving(false);
     }
@@ -505,7 +560,7 @@ function Conflict({ reservationId }: { reservationId: string }) {
               {t('reservations.conflict.saved')}
             </Text>
           )}
-          {saveError && (
+          {saveError && dirty && (
             <Text size="sm" c="red" role="alert">
               {t('reservations.conflict.saveError')}
             </Text>

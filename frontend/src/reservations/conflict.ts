@@ -1,6 +1,7 @@
 // 競合の比較の画面 (#2568、設計書 4.5) で使う計算。
 
 // Draft は、保存する前の、予約 1 件への変更。saved は、優先度を変える前の、保存してある優先度。
+// 一部だけ保存できたときは、保存できた予約の priority と saved が同じになる (withSaved)。
 export type Draft = {
   readonly priority?: number;
   readonly saved?: number;
@@ -27,6 +28,33 @@ export function withDisabled(drafts: Drafts, id: string, disabled: boolean): Dra
   const { disabled: _, ...rest } = drafts[id] ?? {};
 
   return replace(drafts, id, disabled ? { ...rest, disabled: true } : rest);
+}
+
+// withSaved は、予約 ids の優先度を保存できたことを、下書きに反映する。保存した優先度を元の値にするので、保存する前の優先度に戻すと、
+// 戻す変更が下書きに残る。試算に渡す変更は変わらない。
+export function withSaved(drafts: Drafts, ids: readonly string[]): Drafts {
+  return Object.fromEntries(
+    Object.entries(drafts).map(([id, draft]) => [
+      id,
+      ids.includes(id) && draft.priority !== undefined
+        ? { ...draft, saved: draft.priority }
+        : draft,
+    ]),
+  );
+}
+
+// unsavedPriority は、下書きのうち、これから保存する優先度を返す。優先度を変えていないか、保存済みか、予約を無効にするなら undefined。
+export function unsavedPriority(draft: Draft | undefined): number | undefined {
+  return draft === undefined || draft.disabled === true || draft.priority === draft.saved
+    ? undefined
+    : draft.priority;
+}
+
+// hasUnsaved は、まだ保存していない変更があるかどうかを返す。
+export function hasUnsaved(drafts: Drafts): boolean {
+  return Object.values(drafts).some(
+    (draft) => draft.disabled === true || unsavedPriority(draft) !== undefined,
+  );
 }
 
 function replace(drafts: Drafts, id: string, draft: Draft): Drafts {
