@@ -630,6 +630,41 @@ func TestFinalizeCleansUpDeletedRecording(t *testing.T) {
 	}
 }
 
+// TestFinalizeWaitsForDetachedPool は、つないだ後にディスクが外れ、プールのディレクトリが空かなくなっていれば、置き換えを済ませたとみなさずに、
+// 後でやり直すことを確認する (#3225)。済ませたとみなすと、つなぎ直しても、つないだファイルが録画に入らず、録画の後半を失う。
+func TestFinalizeWaitsForDetachedPool(t *testing.T) {
+	t.Parallel()
+
+	for name, mountPoint := range map[string]bool{"空のマウントポイントが残る": true, "ディレクトリがない": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordingID, paths := f.recording(t, overlapping(f.original))
+			require.NoError(t, f.join(t, recordingID))
+			queued := f.jobs(t)
+			require.Contains(t, queued, kindFinalize)
+			detached := filepath.Join(t.TempDir(), "detached")
+			require.NoError(t, os.Rename(f.dir, detached))
+			if mountPoint {
+				require.NoError(t, os.Mkdir(f.dir, 0o755))
+			}
+
+			var snooze *river.JobSnoozeError
+			require.ErrorAs(t, f.finalize(t, queued[kindFinalize]), &snooze)
+
+			// つなぎ直すと、つないだファイルに置き換わる。
+			require.NoError(t, os.RemoveAll(f.dir))
+			require.NoError(t, os.Rename(detached, f.dir))
+			require.NoError(t, f.finalize(t, queued[kindFinalize]))
+			joined, err := os.ReadFile(filepath.Join(f.dir, strings.TrimSuffix(paths[0], kago.PartSuffix)))
+			require.NoError(t, err)
+			assert.Equal(t, f.original, joined)
+			assert.NoFileExists(t, filepath.Join(f.dir, paths[1]))
+		})
+	}
+}
+
 // TestFinalizeWaitsForReaders は、録画ファイルをほかのジョブが読んでいる (録画ごとのロックを持っている) 間は、置き換えずに後でやり直すことを確認する (#1719)。
 // 置き換えが終わるまでは、置き換えのジョブが残っていることを、ファイルを読むジョブに通知する。
 func TestFinalizeWaitsForReaders(t *testing.T) {

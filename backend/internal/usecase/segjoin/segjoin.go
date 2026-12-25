@@ -694,6 +694,16 @@ func (w *FinalizeWorker) work(ctx context.Context, job *river.Job[FinalizeArgs])
 		// つないだファイルと元のセグメントを消す。置き換えると、消した録画のファイルを作り直してしまう (#514)。
 		return w.removeAll(&job.Args, joining)
 	}
+	// ディスクが外れて、空のマウントポイントだけが残っているか、ディレクトリがないと、一時ファイルが見つからず、もう置き換えたものと取り違える。
+	// 済ませたとみなすと、つなぎ直しても置き換わらず、録画の後半を失うので、プールの中を確認できるまで待つ (#3225)。
+	checker := w.store.NewChecker()
+	defer checker.Close()
+	if err := checker.Available(job.Args.PoolID); err != nil {
+		w.logger.WarnContext(ctx, "postponed replacing the first segment with the joined file; the storage pool may not be mounted",
+			slog.String("recording_id", job.Args.RecordingID.String()), slog.Any("error", err))
+
+		return river.JobSnooze(unmountedSnooze)
+	}
 	// 最初のセグメントのインデックスは、置き換えると合わなくなるので、先に消す。解析のジョブが作り直す。
 	index := kago.IndexLocation(job.Args.FileID)
 	if indexPath, err := w.store.Path(index.PoolID, index.Path); err != nil {
