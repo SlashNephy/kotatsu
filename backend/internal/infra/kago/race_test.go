@@ -34,12 +34,22 @@ func repeatUntilEnd(t *testing.T, action func()) {
 	})
 }
 
+// entryPaths は、走査して見つけたもののパスを返す。
+func entryPaths(entries []*kago.Entry) []string {
+	paths := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		paths = append(paths, entry.Path)
+	}
+
+	return paths
+}
+
 // TestCreateWhileRemovingTheLastFile は、同じディレクトリの最後のファイルを消すのと重なっても、新しいファイルを作れることを確認する。
 // 消す側は、空になったディレクトリも消すので、ディレクトリを作ってからファイルを作るまでの間に、ディレクトリがなくなることがある。
 func TestCreateWhileRemovingTheLastFile(t *testing.T) {
 	t.Parallel()
 
-	const poolID, dir = "pool", "番組"
+	const poolID, dir = "pool", "GR/2026-10/番組"
 	store := kago.New(map[string]string{poolID: t.TempDir()}, nil)
 	repeatUntilEnd(t, func() {
 		if f, rel, err := store.Create(poolID, dir, "old.m2ts"); err == nil {
@@ -67,8 +77,12 @@ func TestScanWhileRemoving(t *testing.T) {
 
 		mount := t.TempDir()
 		store := kago.New(map[string]string{poolID: mount}, nil)
-		for range kept {
-			require.NoError(t, os.WriteFile(filepath.Join(mount, "keep"+uuid.New().String()+".m2ts"), nil, 0o600))
+		// 消えるディレクトリより、名前の順で前と後ろに残すファイルを置く。
+		paths := make([]string, 0, kept)
+		for i := range kept {
+			name := []string{"a", "録画"}[i%2] + uuid.New().String() + ".m2ts"
+			require.NoError(t, os.WriteFile(filepath.Join(mount, name), nil, 0o600))
+			paths = append(paths, name)
 		}
 		repeatUntilEnd(t, func() {
 			if f, rel, err := store.Create(poolID, "番組", "old.m2ts"); err == nil {
@@ -80,7 +94,7 @@ func TestScanWhileRemoving(t *testing.T) {
 		for range 300 {
 			entries, err := store.Scan(poolID)
 			require.NoError(t, err)
-			assert.GreaterOrEqual(t, len(entries), kept)
+			assert.Subset(t, entryPaths(entries), paths)
 		}
 	})
 
@@ -89,15 +103,18 @@ func TestScanWhileRemoving(t *testing.T) {
 
 		data := t.TempDir()
 		store := kago.New(map[string]string{poolID: t.TempDir()}, nil).WithDataDir(data)
+		paths := make([]string, 0, kept)
 		for range kept {
-			dir := filepath.Join(data, uuid.New().String())
+			id := uuid.New().String()
+			paths = append(paths, id)
+			dir := filepath.Join(data, id)
 			require.NoError(t, os.Mkdir(dir, 0o700))
-			require.NoError(t, os.WriteFile(filepath.Join(dir, indexBody), nil, 0o600))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, kago.IndexFileName), nil, 0o600))
 		}
 		repeatUntilEnd(t, func() {
 			id := uuid.New()
 			if _, err := store.CreateSegmentDir(id); err == nil {
-				_ = os.WriteFile(filepath.Join(data, id.String(), indexBody), nil, 0o600)
+				_ = os.WriteFile(filepath.Join(data, id.String(), kago.IndexFileName), nil, 0o600)
 				_ = store.RemoveSegmentDir(id)
 			}
 		})
@@ -105,7 +122,7 @@ func TestScanWhileRemoving(t *testing.T) {
 		for range 300 {
 			entries, err := store.Scan(kago.DataPoolID)
 			require.NoError(t, err)
-			assert.GreaterOrEqual(t, len(entries), kept)
+			assert.Subset(t, entryPaths(entries), paths)
 		}
 	})
 }
