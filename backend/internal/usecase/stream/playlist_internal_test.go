@@ -50,6 +50,64 @@ func TestKeyframesSkipGaps(t *testing.T) {
 			wantPiece: 1, wantFrom: 0, wantAt: 3 * interval,
 		},
 		{
+			// PTS は約 26.5 時間で一周するので、その半分を超えて離れると、PTS だけでは前後が逆に見える。
+			name: "PTS の前後が逆に見えるほど長く途切れても、前のセグメントを切り詰めない",
+			segments: []*segment{
+				{startedAt: origin, endedAt: new(origin.Add(1500 * time.Millisecond)), index: entries(0, 0, 3)},
+				{startedAt: origin.Add(14 * time.Hour), endedAt: nil, open: true, index: entries(0, 14*3600*ts.PTSClock, 2)},
+			},
+			start:     0,
+			want:      []time.Duration{0, interval, 2 * interval, 3 * interval, 4 * interval},
+			wantPiece: 0, wantFrom: 0, wantAt: 0,
+		},
+		{
+			name: "途切れた間に PTS が戻っても、前のセグメントを切り詰めない",
+			segments: []*segment{
+				{startedAt: origin, endedAt: new(origin.Add(1500 * time.Millisecond)), index: entries(0, 100*ts.PTSClock, 3)},
+				{startedAt: origin.Add(2 * time.Minute), endedAt: nil, open: true, index: entries(0, 0, 2)},
+			},
+			start:     0,
+			want:      []time.Duration{0, interval, 2 * interval, 3 * interval, 4 * interval},
+			wantPiece: 0, wantFrom: 0, wantAt: 0,
+		},
+		{
+			name: "短く途切れた間に PTS が戻っても、前のセグメントを切り詰めない",
+			segments: []*segment{
+				{startedAt: origin, endedAt: new(origin.Add(1500 * time.Millisecond)), index: entries(0, 100*ts.PTSClock, 3)},
+				{startedAt: origin.Add(10 * time.Second), endedAt: nil, open: true, index: entries(0, 0, 2)},
+			},
+			start:     0,
+			want:      []time.Duration{0, interval, 2 * interval, 3 * interval, 4 * interval},
+			wantPiece: 0, wantFrom: 0, wantAt: 0,
+		},
+		{
+			// 前のセグメントの始まりは、次のセグメントより半周より前にあるので、PTS だけでは後にあるように見える。
+			name: "前のセグメントが PTS の半周より長くても、重なった末尾だけを切り詰める",
+			segments: []*segment{
+				{
+					startedAt: origin, endedAt: new(origin.Add(14*time.Hour + 1500*time.Millisecond)),
+					index: append(entries(0, 0, 1), entries(1000, 14*3600*ts.PTSClock, 3)...),
+				},
+				{startedAt: origin.Add(14*time.Hour + time.Second), endedAt: nil, open: true, index: entries(0, 14*3600*ts.PTSClock+2*45045, 2)},
+			},
+			start: 0,
+			// 14 時間のうちの I フレームは省いたので、省いたところは既定の間隔 (0.5 秒) で並ぶ。
+			want: []time.Duration{
+				0, ts.DefaultKeyframeInterval, ts.DefaultKeyframeInterval + interval, ts.DefaultKeyframeInterval + 2*interval, ts.DefaultKeyframeInterval + 3*interval,
+			},
+			wantPiece: 0, wantFrom: 0, wantAt: 0,
+		},
+		{
+			name: "mikan の時計がずれていて重ならないように見えても、PTS が重なれば切り詰める",
+			segments: []*segment{
+				{startedAt: origin, endedAt: new(origin.Add(1500 * time.Millisecond)), index: entries(0, 0, 3)},
+				{startedAt: origin.Add(30 * time.Second), endedAt: nil, open: true, index: entries(0, 2*45045, 2)},
+			},
+			start:     0,
+			want:      []time.Duration{0, interval, 2 * interval, 3 * interval},
+			wantPiece: 0, wantFrom: 0, wantAt: 0,
+		},
+		{
 			name: "つないだファイルの中の途切れも詰める",
 			segments: []*segment{
 				{startedAt: origin, endedAt: new(origin.Add(3 * time.Minute)), index: append(entries(0, 0, 3), entries(3000, 2*45045+gap, 2)...)},

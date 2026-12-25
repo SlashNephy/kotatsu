@@ -82,6 +82,39 @@ func (q *Queries) InsertBackupRun(ctx context.Context, arg InsertBackupRunParams
 	return err
 }
 
+const lockBackupSettings = `-- name: LockBackupSettings :one
+INSERT INTO backup_settings (id, recipients, interval_hours, generations, updated_at)
+VALUES (1, '{}', $1, $2, $3)
+ON CONFLICT (id) DO UPDATE SET id = backup_settings.id
+RETURNING recipients, interval_hours, generations, updated_at
+`
+
+type LockBackupSettingsParams struct {
+	IntervalHours int32
+	Generations   int32
+	Now           time.Time
+}
+
+type LockBackupSettingsRow struct {
+	Recipients    []string
+	IntervalHours int32
+	Generations   int32
+	UpdatedAt     time.Time
+}
+
+// 行がなければ既定値で作り、行をロックする。同時に変えても、片方の変更を失わない。
+func (q *Queries) LockBackupSettings(ctx context.Context, arg LockBackupSettingsParams) (LockBackupSettingsRow, error) {
+	row := q.db.QueryRow(ctx, lockBackupSettings, arg.IntervalHours, arg.Generations, arg.Now)
+	var i LockBackupSettingsRow
+	err := row.Scan(
+		&i.Recipients,
+		&i.IntervalHours,
+		&i.Generations,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const pruneBackupRuns = `-- name: PruneBackupRuns :exec
 DELETE FROM backup_runs WHERE id NOT IN (SELECT id FROM backup_runs ORDER BY started_at DESC, id DESC LIMIT $1::integer)
 `

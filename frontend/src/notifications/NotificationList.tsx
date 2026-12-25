@@ -80,6 +80,13 @@ type Older = {
   endCursor: string | null;
 };
 
+// asRead は、rows のうち未読の通知を、今既読にしたものとして返す。
+function asRead(rows: Row[]): Row[] {
+  const now = new Date().toISOString();
+
+  return rows.map((row) => (row.readAt == null ? { ...row, readAt: now } : row));
+}
+
 // NotificationList は、通知の一覧 (設計書 6.2)。通知のページと、ヘッダーのベルのポップオーバー (#1086) で使う。
 // 1 件ずつ既読にする手間を省くため、読み込んだら、一覧に出した未読の通知を既読にする (#2566)。
 // 開いたときに未読だった通知は、既読にした後に一覧を読み直しても、開いている間は新着として示す。
@@ -137,6 +144,8 @@ export function NotificationList({
   const [older, setOlder] = useState<Older | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderError, setOlderError] = useState(false);
+  // markedAll は、すべて既読にした回数。続きを読み込む間に既読にしたかを見分ける。
+  const markedAll = useRef(0);
   const firstIds = new Set(firstRows.map((row) => row.id));
   const rows =
     older === null
@@ -153,6 +162,7 @@ export function NotificationList({
     if (nextCursor === null) {
       return;
     }
+    const marks = markedAll.current;
     setLoadingOlder(true);
     setOlderError(false);
     try {
@@ -168,8 +178,10 @@ export function NotificationList({
       const next = page.notifications.edges.map(({ node }) =>
         readInlineData<NotificationListRow$key>(rowFragment, node),
       );
+      const merged = [...(older?.rows ?? firstRows), ...next];
       setOlder({
-        rows: [...(older?.rows ?? firstRows), ...next],
+        // 読み込む間にすべて既読にしたら、押したときの続きも、届いたページも、既読として出す。
+        rows: marks === markedAll.current ? merged : asRead(merged),
         endCursor: page.notifications.pageInfo.hasNextPage
           ? (page.notifications.pageInfo.endCursor ?? null)
           : null,
@@ -231,17 +243,8 @@ export function NotificationList({
                 variables: {},
                 onCompleted: () => {
                   // 続きに出した通知は読み直さないので、既読にしたことを手元で反映する。
-                  const now = new Date().toISOString();
-                  setOlder((prev) =>
-                    prev === null
-                      ? null
-                      : {
-                          ...prev,
-                          rows: prev.rows.map((row) =>
-                            row.readAt == null ? { ...row, readAt: now } : row,
-                          ),
-                        },
-                  );
+                  markedAll.current++;
+                  setOlder((prev) => (prev === null ? null : { ...prev, rows: asRead(prev.rows) }));
                   setMarkedCount((n) => n + 1);
                 },
                 onError: () => setError(true),

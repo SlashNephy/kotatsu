@@ -595,7 +595,8 @@ func (q *Queries) ListPendingDramaRecords(ctx context.Context, arg ListPendingDr
 
 const listPendingDramaWatchlistImports = `-- name: ListPendingDramaWatchlistImports :many
 SELECT i.user_id, i.destination, i.tmdb_series_id, i.simkl_id, i.status, i.applied, i.updated_at, (EXISTS (SELECT 1 FROM program_drama_matches p WHERE p.tmdb_series_id = i.tmdb_series_id)
-  OR EXISTS (SELECT 1 FROM recording_drama_matches r WHERE r.tmdb_series_id = i.tmdb_series_id))::boolean AS linked
+  OR EXISTS (SELECT 1 FROM recording_drama_matches r WHERE r.tmdb_series_id = i.tmdb_series_id))::boolean AS linked,
+  EXISTS (SELECT 1 FROM drama_watchlist_entries e WHERE e.user_id = i.user_id AND e.tmdb_series_id = i.tmdb_series_id) AS listed
 FROM drama_watchlist_imports i
 WHERE i.user_id = $1 AND i.destination = $2 AND NOT i.applied
 ORDER BY i.tmdb_series_id
@@ -615,9 +616,10 @@ type ListPendingDramaWatchlistImportsRow struct {
 	Applied      bool
 	UpdatedAt    time.Time
 	Linked       bool
+	Listed       bool
 }
 
-// まだ見ている作品にコピーしていない作品を返す。番組か録画に結びついたかどうかも返す。
+// まだ見ている作品にコピーしていない作品を返す。番組か録画に結びついたかどうか (linked) と、既に見ている作品にあるかどうか (listed) も返す。
 func (q *Queries) ListPendingDramaWatchlistImports(ctx context.Context, arg ListPendingDramaWatchlistImportsParams) ([]ListPendingDramaWatchlistImportsRow, error) {
 	rows, err := q.db.Query(ctx, listPendingDramaWatchlistImports, arg.UserID, arg.Destination)
 	if err != nil {
@@ -636,6 +638,7 @@ func (q *Queries) ListPendingDramaWatchlistImports(ctx context.Context, arg List
 			&i.Applied,
 			&i.UpdatedAt,
 			&i.Linked,
+			&i.Listed,
 		); err != nil {
 			return nil, err
 		}

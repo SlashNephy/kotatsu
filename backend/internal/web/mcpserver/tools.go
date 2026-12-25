@@ -106,8 +106,8 @@ func toolList() []*tool {
 			"予約の有効と無効、イベントリレーへの追従、録画設定を変える。省いた項目は変えない。",
 			`mutation($id: ID!, $input: ReservationUpdateInput!) { updateReservation(id: $id, input: $input) { `+reservationFields+` } }`),
 		deleteTool("delete_reservation", "予約の削除",
-			"予約を消す。ルールで作られた予約は、消しても、ルールに一致する限り作り直される。無効にするなら update_reservation を使う。",
-			`mutation($id: ID!) { deleteReservation(id: $id) { id } }`),
+			"予約を消す。ルールに一致する予約とリレー予約は、消すとまた作られるので、消さずに無効にする。",
+			`mutation($id: ID!) { deleteReservation(id: $id) { id reservation { id enabled } } }`),
 		readTool("list_rules", "ルールの一覧",
 			"録画のルール (条件に合う番組を自動で予約する) を、作った順に返す。続きは pageInfo.endCursor を after に渡して読む。",
 			`query($first: Int = 20, $after: String) {
