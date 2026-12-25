@@ -134,12 +134,24 @@ export function HlsPlayer({
   useInsertionEffect(() => {
     lowLatencyRef.current = lowLatency;
   });
+  // catchingUp は、遅れが広がったら速めて追いつくか。
+  const catchingUp = live && lowLatency;
   useEffect(() => {
-    const instance = hlsRef.current;
-    if (instance !== null) {
-      Object.assign(instance.config, liveSyncConfig(live && lowLatency));
+    if (hlsRef.current !== null) {
+      Object.assign(hlsRef.current.config, liveSyncConfig(catchingUp));
     }
-  }, [live, lowLatency]);
+    if (!catchingUp) {
+      return;
+    }
+
+    // 追いつかない設定に変えても、hls.js は速めていた再生を等速に戻さないので、ここで戻す。
+    // 追いつく再生をしていなければ、利用者が選んだ速さを変えないよう、何もしない。
+    return () => {
+      if (mediaRef.current !== null) {
+        mediaRef.current.playbackRate = 1;
+      }
+    };
+  }, [catchingUp, mediaRef]);
   const handlers = useRef({ onError, onLoaded, onMedia, onSegment, onCaughtUp });
   // 最新の値を、描いた後に ref へ入れる。ref のコールバックやほかの effect より先に入れるよう、useInsertionEffect を使う (#2626)。
   useInsertionEffect(() => {
