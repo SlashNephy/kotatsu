@@ -31,6 +31,11 @@ const (
 		settings { poolId fileNameTemplate startMarginSeconds endMarginSeconds priority joinSegments detectCm generateCaptions transcodePreset transcodeFrameRate cmDetector }
 		rules { id name }
 		createdAt updatedAt`
+	// ruleSummaryFields は、ルールの一覧が返す項目。一覧は件数で分けないので、応答の大きさの上限 (maxResultBytes) に収まるよう、
+	// ルールを選ぶのに使う項目だけにする。条件と録画設定の全体は get_rule で返す。
+	ruleSummaryFields = `id name enabled upcomingReservationCount
+		conditions { keywords { text } }
+		group { id name }`
 	ruleFields = `id name memo enabled validFrom validUntil avoidDuplicates duplicateWindowDays followEventRelay bundleSameEpisodes skipEarlierEpisodes upcomingReservationCount
 		conditions {
 			keywords { text regexp caseSensitive fields }
@@ -109,8 +114,9 @@ func toolList() []*tool {
 			"予約を消す。ルールで作られた予約は、消しても、ルールに一致する限り作り直される。無効にするなら update_reservation を使う。",
 			`mutation($id: ID!) { deleteReservation(id: $id) { id } }`),
 		readTool("list_rules", "ルールの一覧",
-			"録画のルール (条件に合う番組を自動で予約する) の一覧を返す。",
-			`query { rules { `+ruleFields+` } }`),
+			"録画のルール (条件に合う番組を自動で予約する) の一覧を、名前、キーワード、有効かどうか、グループ、これからの予約の数だけで返す。"+
+				"ほかの条件と録画設定は、id を get_rule に渡して読む。",
+			`query { rules { `+ruleSummaryFields+` } }`),
 		readTool("get_rule", "ルールの取得",
 			"ルールを ID で返す。",
 			`query($id: ID!) { node(id: $id) { ... on Rule { `+ruleFields+` } } }`),
@@ -118,7 +124,7 @@ func toolList() []*tool {
 			"録画のルールを作る。条件は search_programs の conditions と同じ形で、作る前に search_programs で一致する番組を確認するとよい。",
 			`mutation($input: RuleInput!) { createRule(input: $input) { `+ruleFields+` } }`),
 		writeTool("update_rule", "ルールの変更",
-			"ルールを変える。input には、変えない項目も含めたルールの全体を渡す。ただし groupId を省くと、グループは変えない。",
+			"ルールを変える。input には、get_rule で読んだ、変えない項目も含めたルールの全体を渡す。ただし groupId を省くと、グループは変えない。",
 			`mutation($id: ID!, $input: RuleInput!) { updateRule(id: $id, input: $input) { `+ruleFields+` } }`),
 		deleteTool("delete_rule", "ルールの削除",
 			"ルールを消す。ルールで作った予約のうち、ほかのルールに一致しないものも消える。",

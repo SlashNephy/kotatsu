@@ -23,6 +23,8 @@ import (
 // varFirst は、一覧の件数の変数。ほかは、読み取りのツールの名前。
 const (
 	varFirst             = "first"
+	varInput             = "input"
+	varKeywords          = "keywords"
 	toolGetReservation   = "get_reservation"
 	toolGetRule          = "get_rule"
 	toolListReservations = "list_reservations"
@@ -41,12 +43,12 @@ func TestReadToolsFitComplexityLimit(t *testing.T) {
 	keyword := []map[string]any{{"text": "a", "fields": []string{"NAME"}}}
 	variables := map[string]map[string]any{
 		toolListServices:     {},
-		toolSearchPrograms:   {"conditions": map[string]any{"keywords": keyword}, varFirst: 100},
+		toolSearchPrograms:   {"conditions": map[string]any{varKeywords: keyword}, varFirst: 100},
 		toolListReservations: {"from": from, "to": to, varFirst: 100},
 		toolGetReservation:   {"id": graph.GlobalID("Reservation", uuid.New().String())},
 		toolListRules:        {},
 		toolGetRule:          {"id": graph.GlobalID("Rule", uuid.New().String())},
-		toolSearchRecordings: {"filter": map[string]any{"keywords": keyword}, varFirst: 200},
+		toolSearchRecordings: {"filter": map[string]any{varKeywords: keyword}, varFirst: 200},
 	}
 	pool, err := database.Open(t.Context(), databasetest.NewMigrated(t))
 	require.NoError(t, err)

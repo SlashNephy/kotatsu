@@ -3094,7 +3094,7 @@ tenbanは、`/mcp`で、MCPのクライアントに、番組、予約、ルー�
 | `search_programs` | 読む | 番組の検索 |
 | `list_reservations`、`get_reservation` | 読む | 予約の一覧と取得 |
 | `create_reservation`、`update_reservation`、`delete_reservation` | 書く | 番組の予約の作成、変更、削除 |
-| `list_rules`、`get_rule` | 読む | ルールの一覧と取得。ルールが入っているグループのIDと名前も返します |
+| `list_rules`、`get_rule` | 読む | ルールの一覧と取得。一覧は件数で分けずに返すので、ルールが多くても応答の大きさの上限に収まるよう、名前、キーワード、有効かどうか、グループ、これからの予約の数だけを返します。ほかの条件と録画設定は`get_rule`で返します |
 | `create_rule`、`update_rule`、`delete_rule` | 書く | ルールの作成、変更、削除 |
 | `search_recordings` | 読む | 録画の検索 |
 
