@@ -92,22 +92,31 @@ func PlayablePrograms(ctx context.Context, db sqlc.DBTX, serviceID int64, now ti
 	return result, nil
 }
 
+// recordedProgram は、同じ番組が続けて記録された行をまとめたもの。
+type recordedProgram struct {
+	sqlc.TimeshiftProgram
+
+	// resumedAt は、まとめた最後の行を記録し始めた時刻。録り直していなければ、番組の始まりと同じ。
+	resumedAt time.Time
+}
+
 // mergeRecorded は、同じ番組 (イベント ID) が続けて記録された行を、1 つの番組にまとめる。
 // mikan を録り直すと、放送中の番組を新しい行に記録し直すので、同じ番組が何行にも分かれる。
 // まとめた番組は、最初の行に始まり、最後の行に終わる。番組名は、最後の行の名前を使い、空なら前の行の名前を使う。
-func mergeRecorded(programs []sqlc.TimeshiftProgram) []sqlc.TimeshiftProgram {
-	merged := make([]sqlc.TimeshiftProgram, 0, len(programs))
+func mergeRecorded(programs []sqlc.TimeshiftProgram) []recordedProgram {
+	merged := make([]recordedProgram, 0, len(programs))
 	for _, program := range programs {
 		if n := len(merged); n > 0 && merged[n-1].EventID == program.EventID {
 			last := &merged[n-1]
 			last.EndedAt = program.EndedAt
+			last.resumedAt = program.StartedAt
 			if program.Name != "" {
 				last.Name = program.Name
 			}
 
 			continue
 		}
-		merged = append(merged, program)
+		merged = append(merged, recordedProgram{TimeshiftProgram: program, resumedAt: program.StartedAt})
 	}
 
 	return merged
@@ -171,7 +180,7 @@ type span struct {
 // 放送中の番組を、その時刻から始まる行に記録するので、行の始まりは番組の先頭ではない。番組の替わりに気づいたときは、
 // 前の番組を閉じた時刻と同じ時刻で次の番組を始めるので、前の行の終わりと同じ時刻に始まった行だけを、頭から録れたものとする。
 // ただし、ストリームが切れている間に番組が替わると、開き直してから気づくので、替わったときに録れていたかも確認する (sawChange)。
-func playable(programs []sqlc.TimeshiftProgram, spans, recorded []span, now time.Time) []*PlayableProgram {
+func playable(programs []recordedProgram, spans, recorded []span, now time.Time) []*PlayableProgram {
 	result := []*PlayableProgram{}
 	for i := range programs {
 		program := &programs[i]
@@ -208,7 +217,7 @@ func playable(programs []sqlc.TimeshiftProgram, spans, recorded []span, now time
 			p.Gaps = append(p.Gaps, Gap{From: covered, To: end})
 		}
 		p.FromStart = i > 0 && programs[i-1].EndedAt != nil && programs[i-1].EndedAt.Equal(program.StartedAt) &&
-			p.PlayableFrom.Equal(program.StartedAt) && sawChange(recorded, programs[i-1].StartedAt, program.StartedAt)
+			p.PlayableFrom.Equal(program.StartedAt) && sawChange(recorded, programs[i-1].resumedAt, program.StartedAt)
 		result = append(result, p)
 	}
 
@@ -216,24 +225,31 @@ func playable(programs []sqlc.TimeshiftProgram, spans, recorded []span, now time
 }
 
 // sawChange は、mikan が changedAt に気づいた番組の替わりが、録っている間に起きたとみなせるかどうかを返す。切れている間に起きたかもしれなければ false。
-// previous は、前の番組を記録し始めた時刻。recorded は、破棄したものも含むチャンクが録った時間で、始まりの順に並ぶ。
+// previous は、前の番組を記録し始めた時刻で、録り直していれば、最後に録り直した後のもの。recorded は、破棄したものも含むチャンクが録った時間で、始まりの順に並ぶ。
 //
 // changedAt まで続けて録った範囲を求め、shortBreak までの途切れは続いているものとする。その範囲の中で前の番組を記録し始めていたか、
-// 範囲の始まりから programNoticeLimit 以上たっていれば、録っている間に起きたとみなす。
+// 範囲の中で programNoticeLimit 以上録れていれば、録っている間に起きたとみなす。
 func sawChange(recorded []span, previous, changedAt time.Time) bool {
 	// since は、続けて録った範囲の始まり。covered は、録れている最も遅い時刻。
 	var since, covered time.Time
+	// received は、その範囲の中で録れた長さ。途切れた時間は含まない。
+	var received time.Duration
 	for _, s := range recorded {
 		if s.from.After(changedAt) {
 			break
 		}
 		if s.from.Sub(covered) > shortBreak {
-			since = s.from
+			since, received = s.from, 0
 		}
+		to := s.to
+		if to.After(changedAt) {
+			to = changedAt
+		}
+		received += max(to.Sub(maxTime(covered, s.from)), 0)
 		covered = maxTime(covered, s.to)
 	}
 
-	return !previous.Before(since) || changedAt.Sub(since) >= programNoticeLimit
+	return !previous.Before(since) || received >= programNoticeLimit
 }
 
 func maxTime(a, b time.Time) time.Time {

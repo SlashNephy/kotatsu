@@ -198,7 +198,9 @@ func TestPlayableProgramsFromStart(t *testing.T) {
 		pruned []period
 		// previous は、前の番組を記録し始めた時刻。changed は、番組の替わりに気づいた時刻。
 		previous, changed time.Duration
-		want              bool
+		// resumed は、mikan が録り直して、前の番組を新しい行に記録し始めた時刻。0 なら、前の番組は 1 つの行に記録されている。
+		resumed time.Duration
+		want    bool
 	}{
 		{
 			name:   "長く切れて、開き直してから 3 秒で気づいた",
@@ -211,6 +213,14 @@ func TestPlayableProgramsFromStart(t *testing.T) {
 		{
 			name:   "長く切れて、開き直した直後にまた短く切れた",
 			chunks: []period{{0, 5 * minute}, {45 * minute, 45*minute + 2*second}, {45*minute + 4*second, 0}}, changed: 45*minute + 6*second, want: false,
+		},
+		{
+			name:   "長く切れて、開き直した後の短い途切れを除くと、10 秒録れていない",
+			chunks: []period{{0, 5 * minute}, {45 * minute, 45*minute + 2*second}, {45*minute + 11*second, 0}}, changed: 45*minute + 12*second, want: false,
+		},
+		{
+			name:   "長く切れて録り直し、同じ番組を記録してから替わった",
+			chunks: []period{{0, 5 * minute}, {45 * minute, 0}}, resumed: 45*minute + 2*second, changed: 45*minute + 6*second, want: true,
 		},
 		{
 			name:   "長く切れても、開き直してから 10 秒録った後に替わった",
@@ -274,6 +284,13 @@ func TestPlayableProgramsFromStart(t *testing.T) {
 			require.NoError(t, e.q.StartTimeshiftProgram(t.Context(), sqlc.StartTimeshiftProgramParams{
 				ServiceID: serviceID, StartedAt: base.Add(tt.previous), EventID: 1, Name: "前の番組",
 			}))
+			if tt.resumed > 0 {
+				_, err := e.q.EndTimeshiftProgram(t.Context(), sqlc.EndTimeshiftProgramParams{ServiceID: serviceID, EndedAt: new(base.Add(5 * minute))})
+				require.NoError(t, err)
+				require.NoError(t, e.q.StartTimeshiftProgram(t.Context(), sqlc.StartTimeshiftProgramParams{
+					ServiceID: serviceID, StartedAt: base.Add(tt.resumed), EventID: 1, Name: "前の番組",
+				}))
+			}
 			_, err := e.q.EndTimeshiftProgram(t.Context(), sqlc.EndTimeshiftProgramParams{ServiceID: serviceID, EndedAt: &changed})
 			require.NoError(t, err)
 			require.NoError(t, e.q.StartTimeshiftProgram(t.Context(), sqlc.StartTimeshiftProgramParams{
