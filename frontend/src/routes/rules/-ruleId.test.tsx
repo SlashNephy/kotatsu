@@ -56,10 +56,21 @@ describe('RulePage', () => {
     });
     await renderRoute(Route, '/rules/$ruleId', `/rules/${target.id}`, environment);
 
-    fireEvent.click(await screen.findByRole('combobox', { name: 'グループ' }));
-    await act(async () =>
-      fireEvent.click(await screen.findByRole('option', { name: '新しいグループ…' })),
-    );
+    const chooseGroup = async (name: string) => {
+      fireEvent.click(await screen.findByRole('combobox', { name: 'グループ' }));
+      await act(async () => fireEvent.click(await screen.findByRole('option', { name })));
+    };
+    await chooseGroup('新しいグループ…');
+    fireEvent.change(screen.getByRole('textbox', { name: '新しいグループの名前' }), {
+      target: { value: '深夜アニメ' },
+    });
+    // グループを作る前に保存すると、選んだように見えても、元のグループのまま保存される。
+    const save = screen.getByRole<HTMLButtonElement>('button', { name: '保存' });
+    expect(save.disabled).toBe(true);
+    // 作るのをやめて別のグループを選び直せば、保存できる。
+    await chooseGroup('その他（グループなし）');
+    expect(save.disabled).toBe(false);
+    await chooseGroup('新しいグループ…');
     fireEvent.change(screen.getByRole('textbox', { name: '新しいグループの名前' }), {
       target: { value: '深夜アニメ' },
     });
@@ -70,6 +81,7 @@ describe('RulePage', () => {
         '深夜アニメ',
       ),
     );
+    expect(save.disabled).toBe(false);
     // グループは作った時点で保存し、ルールは保存するまで変えない。
     expect((await rulesOf()).find((rule) => rule.id === target.id)?.group).toBeNull();
 
