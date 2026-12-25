@@ -273,7 +273,7 @@ func (s *Service) importWatchlist(ctx context.Context, db Database, row *sqlc.Dr
 // 見ている作品に足すのは、applyWatchlist に任せる。見ている作品を変えた数を返す。
 func (s *Service) mergeWatchlist(ctx context.Context, tx pgx.Tx, row *sqlc.DramaRecordConnection, items []*WatchlistItem, current []int64) (int, error) {
 	if current != nil {
-		// 作品を引いてから ID を引くまでの間に外された作品は、状態をコピーせず、外したものとして扱う。
+		// 作品を取得してから ID を取得するまでの間に外された作品は、状態をコピーせず、外したものとして扱う。
 		items = slices.DeleteFunc(slices.Clone(items), func(item *WatchlistItem) bool { return !slices.Contains(current, item.SimklID) })
 	}
 	changes, err := s.mergeItems(ctx, tx, row, items)
