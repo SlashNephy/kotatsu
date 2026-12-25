@@ -110,6 +110,8 @@ type shared struct {
 	splicer *tssplice.Splicer
 	// open は、上流を、分け合う上流の context で開く。開いている間に abort が終わったら、開くのをやめる。
 	open func(abort context.Context, priority int) (io.ReadCloser, error)
+	// change は、上流のチューナーの利用者 userID の優先度を、分け合う上流の context で変える。受け手が去っても、上流を閉じるまでは続ける。
+	change func(userID string, priority int) error
 	// cancel は、分け合う上流の context を止める。
 	cancel   context.CancelFunc
 	subs     map[*subscriber]int
@@ -276,6 +278,14 @@ func (s *Streams) begin(
 		open: func(abort context.Context, priority int) (io.ReadCloser, error) {
 			return s.openDetached(abort, base, key.serviceID, &tunerserver.StreamOptions{Decode: key.decode, Priority: priority})
 		},
+		change: func(userID string, priority int) error {
+			changer, ok := s.Client.(tunerserver.PriorityChanger)
+			if !ok {
+				return tunerserver.ErrPriorityChangeUnsupported
+			}
+
+			return changer.ChangeStreamPriority(base, userID, priority)
+		},
 		userID: userIDOf(upstream), fromUserID: "", splicing: false, from: priority, spliceStarted: time.Time{}, spliceFailed: false, spliced: closed,
 		retryAt: time.Time{}, inPlaceUnsupported: false, closing: false, wake: make(chan struct{}, 1), done: make(chan struct{}), doneOnce: sync.Once{},
 	}
@@ -298,6 +308,12 @@ func (s *Streams) upgrade(ctx context.Context, sh *shared, opts *tunerserver.Str
 		s.mu.Lock()
 		if !sh.closing {
 			sh.priority = opts.Priority
+			if ctx.Err() != nil {
+				// 変えている間に受け手が去った。上げた優先度は、見張りが残りの受け手の優先度に戻す。
+				s.mu.Unlock()
+
+				return nil, context.Cause(ctx)
+			}
 			sub := s.join(ctx, sh, opts.Priority, sh.userID)
 			s.mu.Unlock()
 
@@ -621,8 +637,7 @@ func (s *Streams) reprioritize(ctx context.Context, sh *shared) {
 // 変えられなければ、呼び出し側が priority で上流を開き直す。チューナーサーバーが API を持たないか、上流がもう終わっていると分かったら、
 // この上流では、以後は試さない。key の排他を取ってから呼ぶ。HTTP の要求を送るので、mu は取らずに呼ぶ。sh.priority は呼び出し側が書く。
 func (s *Streams) changeInPlace(ctx context.Context, sh *shared, priority int) bool {
-	changer, ok := s.Client.(tunerserver.PriorityChanger)
-	if !ok {
+	if ctx.Err() != nil {
 		return false
 	}
 	s.mu.Lock()
@@ -631,15 +646,17 @@ func (s *Streams) changeInPlace(ctx context.Context, sh *shared, priority int) b
 	if userID == "" || skip {
 		return false
 	}
-	err := changer.ChangeStreamPriority(ctx, userID, priority)
-	if err != nil {
+	// 要求が届いた後に受け手の ctx が終わると、チューナーサーバーでは変わったのに、変えられなかったとみなし、見張りが元に戻せない。
+	// 受け手の ctx は使わず、受け手が去っても結果を受け取る。要求の時間の上限は、チューナーサーバーのクライアントが付ける。
+	if err := sh.change(userID, priority); err != nil {
+		s.mu.Lock()
+		closing := sh.closing
 		if errors.Is(err, tunerserver.ErrPriorityChangeUnsupported) {
-			s.mu.Lock()
 			sh.inPlaceUnsupported = true
-			s.mu.Unlock()
 		}
+		s.mu.Unlock()
 		// API を持たないサーバー (Mirakurun など) では、要求を送らずに返るので、ログに残さない。
-		if ctx.Err() == nil && !errors.Is(err, tunerserver.ErrPriorityChangeUnsupported) {
+		if ctx.Err() == nil && !closing && !errors.Is(err, tunerserver.ErrPriorityChangeUnsupported) {
 			s.logger.Warn("failed to change the priority of the shared stream in place; reopening it with the new priority",
 				slog.Int64("service_id", sh.key.serviceID), slog.Int("to", priority), slog.Any("error", err))
 		}
@@ -680,10 +697,13 @@ func (s *Streams) setPriority(ctx context.Context, sub *subscriber, priority int
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !sh.closing {
+		// 変えている間に受け手が去っていても、見張りが残りの受け手の優先度に戻せるよう、変えたことを記録する。
+		sh.priority = priority
+	}
 	if _, ok := sh.subs[sub]; !ok || sh.closing {
 		return fmt.Errorf("%w: the shared stream is closed", tunerserver.ErrPriorityChangeUnsupported)
 	}
-	sh.priority = priority
 	sh.subs[sub] = priority
 
 	return nil
