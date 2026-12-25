@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"math"
 	"os"
+	"path"
 	"time"
 	"uuid"
 
@@ -97,7 +98,7 @@ type FinalizeArgs struct {
 	RecordingID uuid.UUID `json:"recordingId"`
 	// FileID は、つないだファイル (最初のセグメント) の recording_files.id。置き換えたら古くなるインデックスを消すのに使う。
 	FileID uuid.UUID `json:"fileId"`
-	// PoolID と Path は、つないだファイルの保存先 (最初のセグメントの保存先)。一時ファイルは Path に tempSuffix を付けたもの。
+	// PoolID と Path は、つないだファイルの保存先 (最初のセグメントの保存先)。一時ファイルの場所は JoiningPath で求める。
 	PoolID string `json:"poolId"`
 	Path   string `json:"path"`
 	// Removed は、消す、つないだ元のセグメント。生成ファイルのディレクトリも一緒に消す。
@@ -313,7 +314,7 @@ func (w *JoinWorker) work(ctx context.Context, job *river.Job[JoinArgs]) error {
 
 		return w.keepSplit(ctx, logger, recording.ID)
 	}
-	outPath, err := w.store.Path(first.PoolID, first.Path+tempSuffix)
+	outPath, err := w.store.Path(first.PoolID, JoiningPath(first.Path))
 	if err != nil {
 		return river.JobCancel(fmt.Errorf("failed to locate the joined file: %w", err))
 	}
@@ -618,13 +619,17 @@ func (w *FinalizeWorker) Work(ctx context.Context, job *river.Job[FinalizeArgs])
 }
 
 func (w *FinalizeWorker) work(ctx context.Context, job *river.Job[FinalizeArgs]) error {
-	path, err := w.store.Path(job.Args.PoolID, job.Args.Path)
+	target, err := w.store.Path(job.Args.PoolID, job.Args.Path)
 	if errors.Is(err, kago.ErrPoolNotMounted) {
 		// DB はつないだ後の内容で確定しているので、取りやめずに、マウントされるのを待つ (#514)。
 		return river.JobSnooze(unmountedSnooze)
 	}
 	if err != nil {
 		return river.JobCancel(fmt.Errorf("failed to locate the joined file: %w", err))
+	}
+	joining, err := w.store.Path(job.Args.PoolID, JoiningPath(job.Args.Path))
+	if err != nil {
+		return river.JobCancel(fmt.Errorf("failed to locate the file being joined: %w", err))
 	}
 	exists, err := w.recordingExists(ctx, job.Args.RecordingID)
 	if err != nil {
@@ -633,7 +638,7 @@ func (w *FinalizeWorker) work(ctx context.Context, job *river.Job[FinalizeArgs])
 	if !exists {
 		// つないだ後に録画が消された。録画の削除は、DB にある最初のセグメントしか消さないので、
 		// つないだファイルと元のセグメントを消す。置き換えると、消した録画のファイルを作り直してしまう (#514)。
-		return w.removeAll(&job.Args, path)
+		return w.removeAll(&job.Args, joining)
 	}
 	// 最初のセグメントのインデックスは、置き換えると合わなくなるので、先に消す。解析のジョブが作り直す。
 	index := kago.IndexLocation(job.Args.FileID)
@@ -643,7 +648,7 @@ func (w *FinalizeWorker) work(ctx context.Context, job *river.Job[FinalizeArgs])
 		return fmt.Errorf("failed to remove the index of the joined file: %w", err)
 	}
 	// やり直したときは、一時ファイルはもう置き換えてある。
-	if err := sharedfile.Rename(path+tempSuffix, path); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := sharedfile.Rename(joining, target); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("failed to replace the first segment with the joined file: %w", err)
 	}
 	for _, file := range job.Args.Removed {
@@ -691,9 +696,17 @@ func (w *FinalizeWorker) recordingExists(ctx context.Context, recordingID uuid.U
 	return exists, err
 }
 
+// JoiningPath は、つないだ後にプール内のパス rel に置くファイルの、つないでいる途中のパス (プール内の相対パス) を返す。
+// 名前が長さの上限を超えるときは切り詰めるので、接尾辞を外しても rel に戻らないことがある。
+func JoiningPath(rel string) string {
+	dir, name := path.Split(rel)
+
+	return dir + domain.FitFileName(name, tempSuffix)
+}
+
 // removeAll は、消された録画の、つないだファイルと、つないだ元のセグメントを消す。
-func (w *FinalizeWorker) removeAll(args *FinalizeArgs, path string) error {
-	if err := os.Remove(path + tempSuffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+func (w *FinalizeWorker) removeAll(args *FinalizeArgs, joining string) error {
+	if err := os.Remove(joining); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("failed to remove the joined file of a deleted recording: %w", err)
 	}
 	for _, file := range args.Removed {
