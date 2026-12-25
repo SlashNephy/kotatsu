@@ -103,4 +103,28 @@ describe('RecordingsPage', () => {
     fireEvent.click(screen.getAllByRole('button', unmark).at(-1)!);
     await waitFor(() => expect(screen.getAllByRole('button', unmark)).toHaveLength(before));
   });
+
+  test('まとめての削除に失敗したら、読み込みではなく、削除の失敗として伝える', async () => {
+    const environment = createDemoEnvironment({
+      deleteRecordings: () => {
+        throw new Error('failed');
+      },
+    });
+    await renderRoute(Route, '/recordings/', '/recordings', environment);
+    fireEvent.click(await screen.findByRole('button', { name: '選ぶ' }));
+    const box = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>(
+        '[data-watched-card] [role=checkbox][aria-disabled=false]',
+      );
+      expect(found).not.toBeNull();
+
+      return found!;
+    });
+    fireEvent.click(box);
+    fireEvent.click(await screen.findByRole('button', { name: '選んだ1件を削除' }));
+    await screen.findByRole('dialog');
+    fireEvent.click(screen.getAllByRole('button', { name: '選んだ1件を削除' }).at(-1)!);
+
+    expect((await screen.findByRole('alert')).textContent).toContain('削除できませんでした');
+  });
 });

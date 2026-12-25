@@ -570,13 +570,14 @@ function RecordingGrid({
 
       return next;
     });
-  const remove = (ids: string[]) =>
+  const remove = (ids: string[]) => {
+    setError(null);
     deleteMany({
       variables: { ids },
       onCompleted: (response, errors) => {
         setConfirming(false);
         if (errors != null && errors.length > 0) {
-          setError(true);
+          setError('delete');
 
           return;
         }
@@ -586,9 +587,10 @@ function RecordingGrid({
       },
       onError: () => {
         setConfirming(false);
-        setError(true);
+        setError('delete');
       },
     });
+  };
   // 録画を始めた、終えた、消したなど、録画が変わったら、最初のページを読み直す (#868)。
   const changes = useDataChanges(recordingChannels);
   const data = useLazyLoadQuery<recordingsListQuery>(
@@ -644,7 +646,8 @@ function RecordingGrid({
   });
   useEffect(() => restoreFocus(), []);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
+  // error は、最後に失敗した操作。続きの読み込みか、まとめての削除。
+  const [error, setError] = useState<'load' | 'delete' | null>(null);
   const recordings = [...data.recordings.edges, ...(more?.recordings ?? [])];
   // まとめて消すのは、選んだ録画のうち、いま一覧に出しているものだけにする。
   // 録画が変わって読み直すと、続きの録画は一覧から消えるが、選んだまま残る。それを件数に数えたり、消したりしない (#2527)。
@@ -669,7 +672,7 @@ function RecordingGrid({
 
   const loadMore = async () => {
     setLoading(true);
-    setError(false);
+    setError(null);
     try {
       const page = await fetchQuery<recordingsListQuery>(environment, query, {
         first: pageSize,
@@ -688,7 +691,7 @@ function RecordingGrid({
         });
       }
     } catch {
-      setError(true);
+      setError('load');
     } finally {
       setLoading(false);
     }
@@ -870,9 +873,9 @@ function RecordingGrid({
             {t('recordings.moreDiscarded')}
           </Text>
         )}
-      {error && (
+      {error !== null && (
         <Alert color="red" role="alert">
-          {t('recordings.error')}
+          {t(error === 'delete' ? 'recordings.deleteError' : 'recordings.error')}
         </Alert>
       )}
       {next !== null && (
