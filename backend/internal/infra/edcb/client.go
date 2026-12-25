@@ -336,12 +336,22 @@ func boolInt32(v bool) int32 {
 
 // CloseNetworkTV は、NetworkTV の ID id のチューナーを閉じる (NWTV_ID_CLOSE)。
 // TS の中継の接続を切っても、EpgTimerSrv はチューナーを閉じないので、使い終えたら必ず呼ぶ。
+// もう閉じていれば (EpgTimerSrv の再起動や、EDCB の予約にチューナーを取られたとき)、成功とする。EpgTimerSrv は、開いていない ID にも、
+// 閉じられなかったときと同じ CMD_ERR を返すので、開いているかを問い合わせて見分ける。見分けないと、呼び出し側が ID をいつまでも消せない。
 func (c *Client) CloseNetworkTV(ctx context.Context, id int32) error {
 	var e encoder
 	e.i32(id)
 	_, err := c.send(ctx, cmdNWTVIDClose, e.buf, c.requestTimeout)
+	if status, ok := errors.AsType[*StatusError](err); !ok || status.Status != statusError {
+		return err
+	}
+	if _, open, processErr := c.NetworkTVProcess(ctx, id); processErr != nil {
+		return errors.Join(err, processErr)
+	} else if open {
+		return err
+	}
 
-	return err
+	return nil
 }
 
 // RelayStream は、チューナーのプロセス processID の TS を受け取る (RELAY_VIEW_STREAM)。
