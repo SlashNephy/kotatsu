@@ -1,5 +1,5 @@
-import { cleanup, render, screen } from '@testing-library/react';
-import { StrictMode, Suspense } from 'react';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { startTransition, StrictMode, Suspense } from 'react';
 import { RelayEnvironmentProvider } from 'react-relay';
 import { afterEach, describe, expect, test } from 'vitest';
 
@@ -73,6 +73,20 @@ describe('サーバーから必ず読む読み込み (network-only)', () => {
 
     view.unmount();
     render(screenOf(1));
+    await screen.findByText('3 回目');
+    await settle();
+    expect(counter.requests).toBe(3);
+  });
+
+  test('待つ表示を挟まずにキーを変えて元に戻したときも、サーバーから読み直す', async () => {
+    const { counter, screenOf } = setup();
+    const view = render(screenOf(0));
+    await screen.findByText('1 回目');
+    await settle();
+
+    await act(async () => startTransition(() => view.rerender(screenOf(1))));
+    await screen.findByText('2 回目');
+    await act(async () => startTransition(() => view.rerender(screenOf(0))));
     await screen.findByText('3 回目');
     await settle();
     expect(counter.requests).toBe(3);
