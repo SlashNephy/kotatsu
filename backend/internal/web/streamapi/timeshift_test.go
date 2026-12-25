@@ -374,15 +374,15 @@ func TestTimeshiftHandlerFollowsAfterPTSReset(t *testing.T) {
 			}
 			f.writeChunk(t, "b.m2ts", data, restartedAt, endedAt)
 
-			want := append(wantIFramePTS(), wantIFramePTS()...)
+			// どちらのチャンクも同じ TS なので、2 つ分を読み、次のチャンクの終わりまで届くのを待つ。
 			var body bytes.Buffer
 			buf := make([]byte, ts.PacketSize*64)
-			for len(iframes(t, body.Bytes()[:packetAligned(body.Len())])) < len(want) {
+			for body.Len() < 2*len(data) || !bytes.HasSuffix(body.Bytes(), data) {
 				n, err := resp.Body.Read(buf)
 				body.Write(buf[:n])
 				require.NoError(t, err, "the chunk after the interruption must be streamed from its first keyframe")
 			}
-			assert.Equal(t, want, iframes(t, body.Bytes()[:packetAligned(body.Len())]))
+			assert.Equal(t, append(wantIFramePTS(), wantIFramePTS()...), iframes(t, body.Bytes()))
 		})
 	}
 }
