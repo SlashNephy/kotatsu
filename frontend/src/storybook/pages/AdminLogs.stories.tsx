@@ -181,6 +181,17 @@ export const IssueCopied: Story = {
   },
 };
 
+// 報告をコピーできなかったとき。HTTP で開いていて、クリップボードがないことにする。
+export const IssueCopyFailed: Story = {
+  args: { overrides: both },
+  beforeEach: () => replaceProperty(navigator, 'clipboard', undefined),
+  play: async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Issue にする' }));
+    const dialog = await within(document.body).findByRole('dialog');
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'コピー' }));
+  },
+};
+
 // タイトルを書き足して URL の上限を超え、ログの古い行を削ったとき。
 export const IssueTrimmed: Story = {
   args: { overrides: withReport([source('KOTATSU', many, { total: 5000 })]) },
