@@ -16,7 +16,7 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { TriangleAlert } from 'lucide-react';
 import { Suspense, useDeferredValue, useState, useTransition } from 'react';
 import { useTranslation } from 'react-i18next';
-import { graphql, useMutation } from 'react-relay';
+import { graphql, useMutation, useRelayEnvironment } from 'react-relay';
 
 import { useDataChanges } from '../changes/DataChanges';
 import type { DataChannel } from '../changes/dataChanges';
@@ -128,6 +128,7 @@ type Entry = NonNullable<Data['reservationConflict']>['entries'][number];
 
 function Conflict({ reservationId }: { reservationId: string }) {
   const { t } = useTranslation();
+  const environment = useRelayEnvironment();
   const [drafts, setDrafts] = useState<Drafts>({});
   // 入力には下書きをすぐ出し、試算の読み直しだけを遅らせる。入力まで遅らせると、続けて変えたときに、前の値から変えることになる。
   // trialDrafts は、いま画面に出している試算の下書き。drafts と違う間は、前の試算を出したままにする。
@@ -340,6 +341,13 @@ function Conflict({ reservationId }: { reservationId: string }) {
           });
         });
       }
+      // 下書きのない割り当ては、保存する前に読んだものが残っている。保存した後の結果として出さないよう、無効にして読み直しを待たせる。
+      environment.commitUpdate((store) => {
+        store
+          .getRoot()
+          .getLinkedRecord('reservationConflict', { reservation: reservationId, changes: [] })
+          ?.invalidateRecord();
+      });
       setSaved(true);
       startReload(() => {
         setDrafts({});

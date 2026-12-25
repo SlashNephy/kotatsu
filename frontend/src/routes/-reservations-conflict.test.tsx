@@ -298,6 +298,28 @@ describe('試算の応答を待つ間の操作', () => {
     expect((await priorityOf('一')).value).toBe('10');
   });
 
+  test('保存した後の割り当てが届くまで、保存する前の優先度と割り当てを出さない', async () => {
+    const { ids, trials } = await open();
+    await step('一', 'ArrowDown');
+    await step('一', 'ArrowDown');
+    await step('一', 'ArrowDown');
+    const trial = await last(trials.held, [{ reservation: ids['一']!, priority: 7 }]);
+    act(() => trial.succeed());
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+
+    fireEvent.click(saveButton());
+    const reload = await last(trials.held, []);
+    expect(screen.queryByText('保存しました。保存した後の割り当てを表示しています')).toBeNull();
+    expect((await priorityOf('一')).value).toBe('7');
+    expect((await priorityOf('一')).disabled).toBe(true);
+
+    act(() => reload.succeed());
+    await screen.findByText('保存しました。保存した後の割り当てを表示しています');
+    expect((await priorityOf('一')).value).toBe('7');
+    expect((await priorityOf('一')).disabled).toBe(false);
+    expect(within(await rowOf('一')).getByText('競合')).toBeTruthy();
+  });
+
   test('試算を待つ間に変更を取り消すと、保存してある優先度に戻る', async () => {
     const { trials } = await open();
 
