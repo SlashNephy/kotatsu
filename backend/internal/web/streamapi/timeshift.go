@@ -59,6 +59,9 @@ func (h *TimeshiftHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "timeshift is not configured on this server", http.StatusServiceUnavailable)
 
 		return
+	case disconnected(r, err):
+		// 準備している間にクライアントが切断した。
+		return
 	case err != nil:
 		h.logger.ErrorContext(r.Context(), "failed to prepare the timeshift stream", slog.Any("error", err))
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
