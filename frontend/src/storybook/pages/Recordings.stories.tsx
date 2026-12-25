@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, userEvent, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import type { DemoRoot } from '../../demo';
 import { paginate } from '../../demo/data';
@@ -111,8 +111,15 @@ export const AsViewer: Story = { args: { overrides: asViewer('VIEWER') } };
 // 絞り込みの欄にもチェックボックスがあるので、録画のカードだけが持つ aria-disabled で見分ける。
 async function selectFirst(canvas: Parameters<NonNullable<Story['play']>>[0]['canvas']) {
   await userEvent.click(await canvas.findByRole('button', { name: '選ぶ' }));
-  const cards = await canvas.findAllByRole('checkbox');
-  await userEvent.click(cards.find((card) => card.getAttribute('aria-disabled') === 'false')!);
+  const card = await waitFor(async () => {
+    const found = canvas
+      .queryAllByRole('checkbox')
+      .find((checkbox) => checkbox.getAttribute('aria-disabled') === 'false');
+    await expect(found).toBeDefined();
+
+    return found!;
+  });
+  await userEvent.click(card);
   await canvas.findByRole('button', { name: '選んだ1件を削除' });
 }
 
