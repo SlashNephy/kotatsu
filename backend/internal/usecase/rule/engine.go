@@ -876,12 +876,18 @@ func (e *Engine) reconcile(
 		return nil
 	case d == nil && isRule:
 		// どのルールにも一致しなくなった。
-		if err := e.reservations.Remove(ctx, tx, engineActor(), row.ID); err != nil {
+		removed, err := e.reservations.RemoveRule(ctx, tx, engineActor(), row.ID)
+		if err != nil {
 			return err
 		}
-		result.Deleted++
+		if removed {
+			result.Deleted++
 
-		return nil
+			return nil
+		}
+
+		// 照合の間にユーザーが手動で予約し直したので、予約は残し、ルールとの関係だけを除く。
+		return e.link(ctx, q, row.ID, have, map[uuid.UUID]bool{}, result)
 	case d == nil:
 		// 手動予約とリレー予約は残し、ルールとの関係だけを除く。
 		return e.link(ctx, q, row.ID, have, map[uuid.UUID]bool{}, result)

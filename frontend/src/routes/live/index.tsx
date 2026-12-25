@@ -115,6 +115,7 @@ function Services({ range, onExpire }: { range: LiveRange; onExpire: () => void 
             name
             startAt
             endAt
+            endUndecided
             sharedFrom {
               id
             }

@@ -53,7 +53,8 @@ type Props = {
 export function ApiTokens({ tokens, enabled, onChanged, run, fail, environment }: Props) {
   const { t } = useTranslation();
   const [name, setName] = useState('');
-  const [issued, setIssued] = useState<string | null>(null);
+  // issued は、発行したばかりのトークン。
+  const [issued, setIssued] = useState<{ id: string; token: string } | null>(null);
 
   const create = () =>
     run(async () => {
@@ -63,12 +64,16 @@ export function ApiTokens({ tokens, enabled, onChanged, run, fail, environment }
           mutation ApiTokensCreateMutation($name: String!) {
             createApiToken(name: $name) {
               token
+              apiToken {
+                id
+              }
             }
           }
         `,
         { name: name.trim() },
       );
-      setIssued(response.createApiToken.token);
+      const { token, apiToken } = response.createApiToken;
+      setIssued({ id: apiToken.id, token });
       setName('');
       onChanged();
     }, fail);
@@ -92,9 +97,9 @@ export function ApiTokens({ tokens, enabled, onChanged, run, fail, environment }
               <Text size="sm">{t('settings.account.apiTokenIssued')}</Text>
               <Group gap="xs" wrap="nowrap">
                 <Code miw={0} style={{ overflowWrap: 'anywhere' }}>
-                  {issued}
+                  {issued.token}
                 </Code>
-                <CopyButton value={issued}>
+                <CopyButton value={issued.token}>
                   {({ copied, copy }) => (
                     <Button
                       size="compact-sm"
@@ -150,8 +155,8 @@ export function ApiTokens({ tokens, enabled, onChanged, run, fail, environment }
                     `,
                     { id: token.id },
                   );
-                  // 取り消したトークンを出したままにしない。
-                  setIssued(null);
+                  // 取り消したトークンを出したままにしない。ほかのトークンを取り消したときは、二度と出せないので残す。
+                  setIssued((current) => (current?.id === token.id ? null : current));
                   onChanged();
                 }, fail)
               }

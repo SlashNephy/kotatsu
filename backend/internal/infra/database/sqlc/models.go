@@ -836,6 +836,7 @@ type Recording struct {
 	ProgramLost           bool
 	BroadcastStartedAt    *time.Time
 	BroadcastEndedAt      *time.Time
+	OvertimeUntil         *time.Time
 	WaitedForBroadcast    bool
 	NotBroadcast          bool
 	AiredEventID          *int64
@@ -1281,6 +1282,13 @@ type TimeshiftPromotion struct {
 	ToAt        time.Time
 	CreatedBy   *uuid.UUID
 	CreatedAt   time.Time
+}
+
+type TimeshiftPrunedChunk struct {
+	ID        uuid.UUID
+	ServiceID int64
+	StartedAt time.Time
+	EndedAt   time.Time
 }
 
 type TimeshiftViewer struct {
