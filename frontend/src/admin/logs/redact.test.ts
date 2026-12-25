@@ -234,6 +234,18 @@ const cases: { rule: string; input: string; want: string; secrets?: string[]; ho
       want: `lookup ${marks.ip}: timeout; read ${marks.ip}:51724: reset; ping ${marks.ip}: lost`,
     },
     {
+      rule: '12 どの組も英字で始まるアドレスの後ろにコロンだけが続いても、マスクする',
+      input:
+        'lookup fdab:ab12:cd34:ef56:a1b2:c3d4:e5f6:a7b8: timeout; dial fdab:ab34::cd56: refused; ping fe80::a1: lost; dial fd00::cafe: refused',
+      want: `lookup ${marks.ip}: timeout; dial ${marks.ip}: refused; ping ${marks.ip}: lost; dial ${marks.ip}: refused`,
+    },
+    {
+      rule: '12 数字だけの 8 組は、5 桁のポートが続くときだけマスクする',
+      input:
+        '2001:0268:1234:5678:0000:0000:0000:0001:51724 1024:1025:1026:1027:1028:1029:1030:1031: msg',
+      want: `${marks.ip}:51724 1024:1025:1026:1027:1028:1029:1030:1031: msg`,
+    },
+    {
       rule: '12 IPv4 のアドレスを埋め込んだ IPv6 を、最後までマスクする',
       input:
         '::ffff:203.0.113.45 - GET [::ffff:203.0.113.45]:51724 {"id":"::ffff:203.0.113.45:51724"} 2001:db8::203.0.113.45:80 0:0:0:0:0:ffff:203.0.113.45 from ::203.0.113.45.',
