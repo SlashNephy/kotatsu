@@ -816,7 +816,7 @@ func (s *stack) recordProgram(ctx context.Context, serviceID int64, program *fak
 	}
 	clk := clock.Real{}
 	reservation, _, err := reserve.NewReservations(clk, audit.NewRecorder(clk)).CreateProgram(ctx, s.pool, audit.System("e2e"), &reserve.ProgramInput{
-		ServiceID: serviceID, EventID: int64(program.EventID), FollowEventRelay: false, Overrides: nil,
+		ServiceID: serviceID, EventID: int64(program.EventID), FollowEventRelay: false, Overrides: nil, EnableExisting: false,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to reserve: %w", err)

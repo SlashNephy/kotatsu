@@ -800,8 +800,12 @@ function Reservations({
         <DeleteDialog
           reservation={deleting}
           onClose={() => setDeleting(null)}
-          onDeleted={() => {
-            setRemoved((current) => new Set(current).add(deleting.id));
+          onDeleted={(kept) => {
+            if (kept) {
+              reload();
+            } else {
+              setRemoved((current) => new Set(current).add(deleting.id));
+            }
             setDeleting(null);
           }}
         />
@@ -1106,7 +1110,8 @@ function ReservationRow({
 type DeleteProps = {
   reservation: Reservation;
   onClose: () => void;
-  onDeleted: () => void;
+  // onDeleted の kept は、ルールに一致する予約などで、消さずに無効にしたかどうか。
+  onDeleted: (kept: boolean) => void;
 };
 
 // DeleteDialog は、番組予約や時刻予約を消す前に確認する。ルール予約は、行のスイッチで無効にする。
@@ -1119,6 +1124,7 @@ function DeleteDialog({ reservation, onClose, onDeleted }: DeleteProps) {
         id
         reservation {
           id
+          kind
           enabled
         }
       }
@@ -1152,8 +1158,10 @@ function DeleteDialog({ reservation, onClose, onDeleted }: DeleteProps) {
             onClick={() =>
               commit({
                 variables: { id: reservation.id },
-                onCompleted: (_response, errors) =>
-                  errors != null && errors.length > 0 ? setError(true) : onDeleted(),
+                onCompleted: (response, errors) =>
+                  errors != null && errors.length > 0
+                    ? setError(true)
+                    : onDeleted(response.deleteReservation.reservation != null),
                 onError: () => setError(true),
               })
             }
