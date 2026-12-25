@@ -828,3 +828,47 @@ func TestDriveReplacedFile(t *testing.T) {
 		})
 	}
 }
+
+// switchTokens は、revoked にした後は、リフレッシュトークンが拒否されたときと同じエラーを返す。
+type switchTokens struct {
+	driveTokens
+
+	revoked bool
+}
+
+func (t *switchTokens) Token(ctx context.Context) (string, error) {
+	if t.revoked {
+		return revokedTokens{}.Token(ctx)
+	}
+
+	return t.driveTokens.Token(ctx)
+}
+
+// TestDriveRevokedAfterOpen は、上げ直したファイルを、接続が切れた後に開くと、フォルダの内容のキャッシュが残っていても、
+// 接続していないエラーを返すことを確認する。接続していないエラーは、ファイルが消えたときのように、たどり直してはならない。
+func TestDriveRevokedAfterOpen(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	server := googletest.New("client", "secret")
+	server.AddFile(&googletest.File{ID: folderID, Name: videosName, MIMEType: googletest.FolderMIMEType, Parent: googletest.MyDriveID, ModifiedTime: now})
+	server.AddFile(&googletest.File{ID: "episode", Name: episodeName, MIMEType: tsMime, Parent: folderID, Content: []byte("x"), ModifiedTime: now})
+	httpServer := httptest.NewServer(server.Handler())
+	t.Cleanup(httpServer.Close)
+	tokens := &switchTokens{server: server, token: "", revoked: false}
+	client := googledrive.NewClient(httpServer.Client(), httpServer.URL, tokens)
+	library, ok := medialib.NewDrive(client, defaultScope(), func() time.Time { return now }).Lookup(videosLibrary)
+	require.True(t, ok)
+	_, err := library.Stat(t.Context(), episodeName)
+	require.NoError(t, err)
+
+	// ファイルの情報のキャッシュ (30 秒) が切れてから、上げ直したファイルの入ったフォルダの内容を取得する。
+	server.AddFile(&googletest.File{ID: "episode", Name: episodeName, MIMEType: tsMime, Parent: folderID, Content: []byte("x"), ModifiedTime: now, Trashed: true})
+	server.AddFile(&googletest.File{ID: "again", Name: episodeName, MIMEType: tsMime, Parent: folderID, Content: []byte("y"), ModifiedTime: now})
+	now = now.Add(31 * time.Second)
+	_, err = library.List(t.Context(), "")
+	require.NoError(t, err)
+	tokens.revoked = true
+	_, err = library.Stat(t.Context(), episodeName)
+	require.ErrorIs(t, err, medialib.ErrNotConnected)
+}

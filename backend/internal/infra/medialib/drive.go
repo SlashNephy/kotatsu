@@ -640,7 +640,7 @@ func (l *DriveLibrary) resolve(ctx context.Context, p string) (*googledrive.File
 	}
 	if id, ok := l.drive.cachedPath(l.folder, p); ok {
 		file, err := l.drive.get(ctx, id)
-		if !errors.Is(err, ErrNotFound) {
+		if !errors.Is(err, ErrNotFound) || errors.Is(err, ErrNotConnected) || p == "" {
 			return file, err
 		}
 		// 消したファイルと同じ名前で上げ直すと、ID が変わる。パスは同じでも別のファイルなので、選んだフォルダからたどり直す。
