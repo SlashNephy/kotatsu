@@ -28,7 +28,7 @@ describe('subscribe', () => {
     expect((error as PushPermissionError).permission).toBe(permission);
   });
 
-  // stubPushManager は、購読を 1 つだけ持つブラウザの代わりをする。仕様のとおり、鍵の違う購読が残っていると、subscribe は失敗する。
+  // stubPushManager は、購読を 1 つだけ持つブラウザの代わりをする。仕様のとおり、公開鍵の違う購読が残っていると、subscribe は失敗する。
   function stubPushManager(existing: BufferSource | null) {
     const bytes = (key: BufferSource) => String(new Uint8Array(key as ArrayBuffer));
     let count = 0;
@@ -68,12 +68,12 @@ describe('subscribe', () => {
   test.each([
     { name: '購読がなければ、新しく購読する', existing: null, want: 'https://push.example/1' },
     {
-      name: '同じ鍵の購読が残っていれば、それを使う',
+      name: '同じ公開鍵の購読が残っていれば、それを使う',
       existing: new Uint8Array([1, 2, 3]),
       want: 'https://push.example/1',
     },
     {
-      name: 'サーバーの鍵が変わる前の購読が残っていれば、解除して購読し直す',
+      name: 'サーバーの公開鍵が変わる前の購読が残っていれば、解除して購読し直す',
       existing: new Uint8Array([9, 9, 9]),
       want: 'https://push.example/2',
     },
