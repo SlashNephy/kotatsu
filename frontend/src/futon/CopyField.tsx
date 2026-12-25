@@ -37,10 +37,11 @@ function Field({
   const { t } = useTranslation();
   const clipboard = useClipboard({ timeout: 1000 });
   const Icon = clipboard.copied ? Check : Copy;
+  const iconSize = String(button?.size).startsWith('compact-') ? 12 : 14;
   const copyButton = (
     <Button
       variant="default"
-      leftSection={icon && <Icon size={14} aria-hidden />}
+      leftSection={icon && <Icon size={iconSize} aria-hidden />}
       {...button}
       onClick={() => clipboard.copy(value)}
     >

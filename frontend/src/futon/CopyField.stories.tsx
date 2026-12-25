@@ -33,6 +33,7 @@ export const Failed: Story = {
     }),
   play: async ({ canvas }) => {
     await userEvent.click(await canvas.findByRole('button', { name: 'コピー' }));
+    await canvas.findByRole('alert');
   },
 };
 
