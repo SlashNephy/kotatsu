@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
-import { useState } from 'react';
-import { afterEach, describe, expect, test } from 'vitest';
+import { startTransition, useState } from 'react';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { createTestEnvironment, renderWithRouter } from '../test/route';
 import { GuideGrid, type GuideColumn } from './GuideGrid';
@@ -8,6 +8,7 @@ import { broadcastDay } from './layout';
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
 });
 
 const hour = 3_600_000;
@@ -48,7 +49,7 @@ type Shown = {
   scrollTime?: number | null;
 };
 
-// renderGrid は、番組表を描き、出すものを差し替える show を返す。
+// renderGrid は、番組表を描き、出すものを差し替える show を返す。showLater は、画面が変わるのを待たずに差し替える。
 async function renderGrid(initial: Shown) {
   let show: (next: Shown) => void = () => undefined;
   function Host() {
@@ -72,7 +73,10 @@ async function renderGrid(initial: Shown) {
     createTestEnvironment(() => undefined),
   );
 
-  return { show: (next: Shown) => act(() => show(next)) };
+  return {
+    show: (next: Shown) => act(() => show(next)),
+    showLater: (next: Shown) => startTransition(() => show(next)),
+  };
 }
 
 const scroller = () => screen.getByTestId('guide-scroller');
@@ -104,6 +108,40 @@ describe('GuideGrid のスクロールの位置', () => {
     show({ columns: stretched, columnsKey: 'GR', scrollKey: 0 });
 
     expect(scroller().scrollTop).toBeCloseTo(before);
+  });
+
+  // 描き直した後にブラウザがスクロールのイベントを送ると、新しい目盛りと前の位置の組から、見ていた時刻を誤って読む。
+  test('種別を変えたら、描き直したときには、上端の時刻に合わせ終えている', async () => {
+    const { showLater } = await renderGrid({ columns: stretched, columnsKey: 'GR', scrollKey: 0 });
+    await scrollTo(hourTop('22'));
+    const before = hourTop('22');
+    // act は、遅らせて走る effect まで済ませてから返るので、使わない。
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
+    const drawn = new Promise<{ line: number; top: number }>((resolve) => {
+      const observer = new MutationObserver(() => {
+        observer.disconnect();
+        resolve({ line: hourTop('22'), top: scroller().scrollTop });
+      });
+      observer.observe(scroller(), { attributes: true, childList: true, subtree: true });
+    });
+
+    showLater({ columns: even, columnsKey: 'BS', scrollKey: 0 });
+
+    const { line, top } = await drawn;
+    expect(line).not.toBe(before);
+    expect(top).toBeCloseTo(line);
+  });
+
+  test('scrollKey で移った後に種別を変えたら、移った先の時刻を保つ', async () => {
+    const { show } = await renderGrid({ columns: stretched, columnsKey: 'GR', scrollKey: 0 });
+    await scrollTo(hourTop('22'));
+    show({ columns: stretched, columnsKey: 'GR', scrollKey: 1 });
+
+    show({ columns: even, columnsKey: 'BS', scrollKey: 1 });
+
+    // 始まりから 15 時間後は 19 時。上に 30 分ほど空けるので、18 時台が上端に来る。
+    expect(scroller().scrollTop).toBeGreaterThan(hourTop('18'));
+    expect(scroller().scrollTop).toBeLessThan(hourTop('19'));
   });
 
   test('番組を読み直しただけなら、目盛りが変わっても、スクロールの位置を動かさない', async () => {

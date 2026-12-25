@@ -1,7 +1,15 @@
 import { ActionIcon, Anchor, Box, Group, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { BellRing, CalendarRange, CircleDot } from 'lucide-react';
 
 import classes from './GuideGrid.module.css';
@@ -148,9 +156,9 @@ export function GuideGrid({
       ),
     [day, columns, layouts, minuteHeight],
   );
-  // windowRef は、最新の目盛り。番組を読み直しても、スクロールの位置は動かさないので、効果の依存には入れない。
+  // windowRef は、画面に出している目盛り。番組を読み直しても、スクロールの位置は動かさないので、効果の依存には入れない。
+  // 描いている途中の目盛りを前のスクロールの位置と組み合わせないよう、画面に反映した後で、下の effect で変える。
   const windowRef = useRef(window);
-  windowRef.current = window;
   // topOffset は、スクロールの上端の時刻の、その日の始まりからの経過時間。日付、種別、番組表ビューを変えたときに、同じ時間帯を出すのに使う。
   const topOffset = useRef<number | null>(null);
 
@@ -205,7 +213,8 @@ export function GuideGrid({
     }
   });
   // 種別や番組表ビューを変えたときに合わせる。日付や scrollKey も同時に変えたら、scrollTime を優先するよう、下の effect より先に置く。
-  useEffect(() => {
+  // useEffect では、合わせる前にスクロールのイベントが届き、新しい目盛りと前の位置の組から、見ていた時刻を誤って読むことがある。
+  useLayoutEffect(() => {
     keepTopTime();
   }, [columnsKey]);
 
@@ -236,15 +245,16 @@ export function GuideGrid({
       keepTopTime();
     }
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     scrollToTarget();
   }, [day.from, scrollKey]);
-  // 番組を読み直して目盛りが変わると、スクロールしなくても上端の時刻が変わるので、控え直す。
-  useEffect(() => {
+  // 目盛りが変わったときと、上の effect でスクロールしたときに、上端の時刻を控え直す。
+  useLayoutEffect(() => {
+    windowRef.current = window;
     if (scroller.current !== null) {
       topOffset.current = yToTime(window, scroller.current.scrollTop) - window.from;
     }
-  }, [window]);
+  }, [window, columnsKey, day.from, scrollKey]);
 
   const visibleFrom = yToTime(window, viewport.top - overscanPixels);
   const visibleTo = yToTime(window, viewport.top + viewport.height + overscanPixels);
