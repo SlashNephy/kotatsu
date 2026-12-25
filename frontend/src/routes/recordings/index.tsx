@@ -678,13 +678,22 @@ function RecordingGrid({
         order,
       }).toPromise();
       if (page !== undefined) {
-        setMore({
-          key,
-          changes,
-          recordings: [...(more?.recordings ?? []), ...page.recordings.edges],
-          next: page.recordings.pageInfo.hasNextPage
-            ? (page.recordings.pageInfo.endCursor ?? null)
-            : null,
+        // 読み込む間に切り替えた視聴済みを戻さないよう、押したときの続きではなく、今の続きに足す。
+        // 読み込む間に続きを破棄していたら、間の録画が抜けるので足さない。
+        setMore((current) => {
+          const shown = current?.key === key && current.changes === changes ? current : null;
+          if (shown?.next !== more?.next) {
+            return current;
+          }
+
+          return {
+            key,
+            changes,
+            recordings: [...(shown?.recordings ?? []), ...page.recordings.edges],
+            next: page.recordings.pageInfo.hasNextPage
+              ? (page.recordings.pageInfo.endCursor ?? null)
+              : null,
+          };
         });
       }
     } catch {

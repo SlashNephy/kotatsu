@@ -441,12 +441,21 @@ function Reservations({
         after: next,
       }).toPromise();
       if (page !== undefined) {
-        setMore({
-          key: filterKey,
-          nodes: [...(extra?.nodes ?? []), ...page.reservations.edges.map((edge) => edge.node)],
-          next: page.reservations.pageInfo.hasNextPage
-            ? (page.reservations.pageInfo.endCursor ?? null)
-            : null,
+        // 読み込む間に切り替えた有効と無効を戻さないよう、押したときの続きではなく、今の続きに足す。
+        // 読み込む間に続きを破棄していたら、間の予約が抜けるので足さない。
+        setMore((current) => {
+          const shown = current?.key === filterKey ? current : null;
+          if (shown?.next !== extra?.next) {
+            return current;
+          }
+
+          return {
+            key: filterKey,
+            nodes: [...(shown?.nodes ?? []), ...page.reservations.edges.map((edge) => edge.node)],
+            next: page.reservations.pageInfo.hasNextPage
+              ? (page.reservations.pageInfo.endCursor ?? null)
+              : null,
+          };
         });
       }
     } catch {

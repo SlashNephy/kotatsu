@@ -1,4 +1,5 @@
-import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { GraphQLResponse } from 'relay-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { createTestEnvironment, renderRoute } from '../../test/route';
@@ -170,5 +171,55 @@ describe('ジョブの一覧の続き (#2544)', () => {
 
     expect(screen.getByText('100件を出しています（この状態のジョブは全150件）')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '最新に戻す' })).toBeNull();
+  });
+
+  test('続きを読み込む間に再試行したジョブは、読み込んだ後の一覧に出さない', async () => {
+    let retried = false;
+    let release: (response: GraphQLResponse) => void = () => undefined;
+    const environment = createTestEnvironment((request) => {
+      switch (request.name) {
+        case 'jobsQuery':
+          return {
+            data: {
+              jobCounts: [{ state: 'COMPLETED', count: 150 }],
+              jobs: {
+                nodes: Array.from({ length: 100 }, (_, i) => ({
+                  ...job(150 - i),
+                  retryable: i === 0,
+                })).slice(retried ? 1 : 0),
+                endCursor: 'page2',
+              },
+            },
+          };
+        case 'jobsMoreQuery':
+          return new Promise<GraphQLResponse>((resolve) => {
+            release = resolve;
+          });
+        case 'jobsRetryMutation':
+          retried = true;
+
+          return { data: { retryJob: { __typename: 'Job', id: '150', state: 'AVAILABLE' } } };
+        default:
+          return undefined;
+      }
+    });
+    await openCompleted(environment);
+    fireEvent.click(screen.getByRole('button', { name: 'さらに読み込む' }));
+    fireEvent.click(screen.getByRole('button', { name: 'ジョブ 150 の詳細' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'すぐに再試行する' }));
+    // 再試行したジョブは、先頭のページを読み直すと一覧から外れ、開いていた詳細も消える。
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'すぐに再試行する' })).toBeNull(),
+    );
+
+    await act(async () =>
+      release({
+        data: {
+          jobs: { nodes: Array.from({ length: 50 }, (_, i) => job(50 - i)), endCursor: null },
+        },
+      }),
+    );
+
+    await screen.findByText(/^149件を出しています/);
   });
 });
