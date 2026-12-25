@@ -2634,7 +2634,7 @@ type SkippedDuplicate struct {
 	Rules []*SkippedRule `json:"rules"`
 	// 外した理由。
 	Reason rule.SkipReason `json:"reason"`
-	// 前に録った録画の終わり。DUPLICATE_TITLE では、同じ番組名を同じサービスで最後に録った録画の終わり。
+	// 前に録った録画の終わり。DUPLICATE_TITLE では、同じ番組名を、同じサービスか、同じイベントを流すサービスで最後に録った録画の終わり。
 	// OTHER_BROADCAST では null。
 	LastRecordedAt *time.Time `json:"lastRecordedAt,omitempty"`
 	// RECORDED_EPISODE のときの、同じエピソードを録った録画。ほかの理由では null。

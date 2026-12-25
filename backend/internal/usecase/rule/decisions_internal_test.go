@@ -127,6 +127,75 @@ func TestDropDuplicateTitles(t *testing.T) {
 	}
 }
 
+// TestDropDuplicateTitlesOfSharedEvents は、同じイベントを流すほかのサービスで録画済みの番組も、録画済みとして外すことを確認する。
+func TestDropDuplicateTitlesOfSharedEvents(t *testing.T) {
+	t.Parallel()
+
+	const (
+		title = "こたつ特集"
+		// mainService と subService は、同じイベントを流すサービス。otherService は、番組と関係のないサービス。
+		mainService, subService, otherService = int64(100001), int64(100002), int64(100003)
+	)
+	now := slotBase()
+	key := programKey{serviceID: subService, eventID: 10}
+	recorded := func(ago map[int64]time.Duration) map[historyKey]time.Time {
+		last := map[historyKey]time.Time{}
+		for service, d := range ago {
+			last[historyKey{titleKey: title, serviceID: service}] = now.Add(-d)
+		}
+
+		return last
+	}
+	const (
+		shared = `[{"type":"shared","serviceId":1,"eventId":10},{"type":"shared","serviceId":2,"eventId":10}]`
+		relay  = `[{"type":"relay","serviceId":1,"eventId":10}]`
+	)
+	tests := []struct {
+		name         string
+		relatedItems string
+		rule         string
+		lastRecorded map[historyKey]time.Time
+		// want は、外した番組に添える、前に録った録画の終わりが、今よりどれだけ前か。nil なら外さない。
+		want *time.Duration
+	}{
+		{name: "同じイベントを流すサービスで録画済み", relatedItems: shared, rule: ruleAvoid, lastRecorded: recorded(map[int64]time.Duration{mainService: time.Hour}), want: new(time.Hour)},
+		{
+			name: "両方で録画済みなら、後の録画を添える", relatedItems: shared, rule: ruleAvoid,
+			lastRecorded: recorded(map[int64]time.Duration{mainService: time.Hour, subService: 2 * time.Hour}), want: new(time.Hour),
+		},
+		{
+			name: "後の録画だけが期間の内", relatedItems: shared, rule: ruleAvoidWeek,
+			lastRecorded: recorded(map[int64]time.Duration{mainService: 6 * day, subService: 8 * day}), want: new(6 * day),
+		},
+		{name: "期間より前", relatedItems: shared, rule: ruleAvoidWeek, lastRecorded: recorded(map[int64]time.Duration{mainService: 8 * day}), want: nil},
+		{name: "関係のないサービスで録画済み", relatedItems: shared, rule: ruleAvoid, lastRecorded: recorded(map[int64]time.Duration{otherService: time.Hour}), want: nil},
+		{name: "イベントを共有していない", relatedItems: `[]`, rule: ruleAvoid, lastRecorded: recorded(map[int64]time.Duration{mainService: time.Hour}), want: nil},
+		{name: "イベントリレーは、同じイベントとみなさない", relatedItems: relay, rule: ruleAvoid, lastRecorded: recorded(map[int64]time.Duration{mainService: time.Hour}), want: nil},
+		{name: "関連する番組を読めなければ、自分のサービスだけを見る", relatedItems: `{}`, rule: ruleAvoid, lastRecorded: recorded(map[int64]time.Duration{subService: time.Hour}), want: new(time.Hour)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			row := matchableProgram{Name: title, RelatedItems: []byte(tt.relatedItems)}
+			matched := matchedOf([]decisionProgram{{key: key, row: row, rules: []string{tt.rule}}})
+			skipped := map[programKey]*skippedProgram{}
+			dropDuplicateTitles(now, matched, map[programKey]string{key: title}, tt.lastRecorded, skipped)
+
+			if tt.want == nil {
+				assert.Equal(t, map[programKey][]string{key: {tt.rule}}, remainingRules(matched))
+				assert.Empty(t, skipped)
+
+				return
+			}
+			assert.Empty(t, matched)
+			if assert.Contains(t, skipped, key) {
+				assert.Equal(t, now.Add(-*tt.want), *skipped[key].lastRecorded)
+			}
+		})
+	}
+}
+
 // TestDropDuplicateTitlesChecksEveryProgram は、外さない番組や、ほかのルールが残る番組が混ざっていても、残りの番組も確認することを確認する。
 // 番組を確認する順は毎回変わるので、途中で打ち切る誤りを見つけられるよう、番組を多くする。
 func TestDropDuplicateTitlesChecksEveryProgram(t *testing.T) {

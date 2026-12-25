@@ -17936,7 +17936,7 @@ type SkippedDuplicate {
   "外した理由。"
   reason: SkipReason!
   """
-  前に録った録画の終わり。DUPLICATE_TITLE では、同じ番組名を同じサービスで最後に録った録画の終わり。
+  前に録った録画の終わり。DUPLICATE_TITLE では、同じ番組名を、同じサービスか、同じイベントを流すサービスで最後に録った録画の終わり。
   OTHER_BROADCAST では null。
   """
   lastRecordedAt: Time
