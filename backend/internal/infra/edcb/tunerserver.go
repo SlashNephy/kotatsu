@@ -150,10 +150,12 @@ func (s *TunerServer) Services(ctx context.Context) ([]*tunerserver.Service, err
 
 // Programs は、番組を返す。query が nil なら全件を返す。開始時刻が未定の番組は返さない (Mirakurun も返さない)。
 // EDCB はサービスを TSID まで含めて見分けるので、サービスを絞るときは、チャンネルの設定から TSID を取得する。
+// TSID が変わったサービスの番組は、サービスの一覧 (channelEntries) と同じく、EPG が先まである TSID のものだけを返す。
+// EpgTimerSrv が EPG のデータを読み込み終えていなければ ErrBusy を返す。
 func (s *TunerServer) Programs(ctx context.Context, query *tunerserver.ProgramsQuery) ([]*tunerserver.Program, error) {
 	events := &EventsQuery{Services: nil, From: time.Time{}, To: time.Time{}}
 	if query != nil && query.NetworkID != 0 && query.ServiceID != 0 {
-		entries, err := s.channelSettings(ctx)
+		entries, err := s.channelEntries(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -170,7 +172,9 @@ func (s *TunerServer) Programs(ctx context.Context, query *tunerserver.ProgramsQ
 	if err != nil {
 		return nil, err
 	}
+	// 前の TSID の番組も、ほかのサービスの番組が共有で指すことがあるので、除く前にインデックスに入れる。
 	index := indexEvents(list)
+	list = currentServiceEvents(list)
 	// サービスを絞ったときは、共有の番組が指す先のサービスの番組も引く。
 	if missing := missingSharedServices(list, index); len(missing) > 0 {
 		more, err := s.client.Events(ctx, &EventsQuery{Services: missing, From: time.Time{}, To: time.Time{}})
@@ -190,6 +194,41 @@ func (s *TunerServer) Programs(ctx context.Context, query *tunerserver.ProgramsQ
 	}
 
 	return programs, nil
+}
+
+// currentServiceEvents は、list のうち、前の TSID に残っている番組を除いたものを返す。
+// 放送波の再編で TSID が変わっても、前の TSID の EPG は EpgTimerSrv が消すまで 1 週間ほど残る。Kotatsu の番組の ID は TSID を含まないので、
+// 両方を返すと、同期のたびに、同じ番組の時刻と番組名が新旧で入れ替わる。そこで、同じ ID のサービスが 2 つ以上あれば、channelEntries と同じく、
+// 最後の番組が最も遅いものを残す。どちらも同じなら、先にあるものを残す。
+// チャンネルの設定にない TSID も比較する。スキャンし直すまで、新しい TSID はチャンネルの設定にないからである。
+func currentServiceEvents(list []*ServiceEvents) []*ServiceEvents {
+	current := make(map[int64]*ServiceEvents, len(list))
+	for _, item := range list {
+		id := serviceID(item.Service.ServiceKey)
+		if other, ok := current[id]; !ok || lastStart(item).After(lastStart(other)) {
+			current[id] = item
+		}
+	}
+	unique := make([]*ServiceEvents, 0, len(current))
+	for _, item := range list {
+		if current[serviceID(item.Service.ServiceKey)] == item {
+			unique = append(unique, item)
+		}
+	}
+
+	return unique
+}
+
+// lastStart は、最も遅い番組の開始時刻を返す。開始時刻の分かる番組がなければ、ゼロ値を返す。
+func lastStart(item *ServiceEvents) time.Time {
+	var last time.Time
+	for _, event := range item.Events {
+		if event.Start.After(last) {
+			last = event.Start
+		}
+	}
+
+	return last
 }
 
 // eventKey は、EDCB で番組を見分ける組。
