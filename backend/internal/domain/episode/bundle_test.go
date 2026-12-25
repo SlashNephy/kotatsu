@@ -1,6 +1,7 @@
 package episode_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -244,6 +245,115 @@ func TestResolve(t *testing.T) {
 					}
 				}
 				got = append(got, o)
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// TestResolveWithoutNumber は、話数がなくサブタイトルの一致する放送を、時間が重なるときだけ同じエピソードとしてまとめることを確認する。
+// 毎日同じサブタイトルで流れる番組を、エピソードが違うのにまとめると、最初の 1 本しか録れないからである。
+func TestResolveWithoutNumber(t *testing.T) {
+	t.Parallel()
+
+	const daily = work + "「あさの霧笛」"
+	keep, recorded := outcome{recorded: false, instead: -1}, outcome{recorded: true, instead: -1}
+	linked := func(b broadcast, count float64) *episode.Broadcast {
+		built := b.build()
+		built.Episode.Anime = &episode.Anime{TID: 100, Count: count}
+
+		return built
+	}
+	recordedAt := func(name string, startHour, startMinute int) *episode.Recorded {
+		b := broadcast{name: name, startHour: startHour, startMinute: startMinute}.build()
+
+		return &episode.Recorded{Episode: b.Episode, StartAt: b.StartAt, EndAt: b.EndAt}
+	}
+	tests := []struct {
+		name       string
+		broadcasts []*episode.Broadcast
+		recorded   []*episode.Recorded
+		want       []outcome
+	}{
+		{
+			name: "daily episodes",
+			broadcasts: []*episode.Broadcast{
+				broadcast{name: daily, serviceID: 1, startHour: 0}.build(), broadcast{name: daily, serviceID: 1, startHour: 24}.build(),
+			},
+			want: []outcome{keep, keep},
+		},
+		{
+			// 番組の紹介だけの概要は毎日同じなので、概要が一致しても、同じエピソードとはいえない。
+			name: "daily episodes with the same description",
+			broadcasts: []*episode.Broadcast{
+				broadcast{name: daily, description: "港町の朝の様子を、霧笛の音とともにお届けする番組です。", serviceID: 1, startHour: 0}.build(),
+				broadcast{name: daily, description: "港町の朝の様子を、霧笛の音とともにお届けする番組です。", serviceID: 1, startHour: 24}.build(),
+			},
+			want: []outcome{keep, keep},
+		},
+		{
+			name: "a simulcast",
+			broadcasts: []*episode.Broadcast{
+				broadcast{name: daily, serviceID: 1, startHour: 0}.build(), broadcast{name: daily, serviceID: 2, startHour: 0, startMinute: 10}.build(),
+				broadcast{name: daily, serviceID: 1, startHour: 24}.build(),
+			},
+			want: []outcome{keep, {recorded: false, instead: 0}, keep},
+		},
+		{
+			name: "back to back",
+			broadcasts: []*episode.Broadcast{
+				broadcast{name: daily, serviceID: 1, startHour: 0}.build(), broadcast{name: daily, serviceID: 1, startHour: 0, startMinute: 30}.build(),
+			},
+			want: []outcome{keep, keep},
+		},
+		{
+			name: "chained through an overlapping one",
+			broadcasts: []*episode.Broadcast{
+				broadcast{name: daily, serviceID: 1, startHour: 0}.build(), broadcast{name: daily, serviceID: 2, startHour: 0, startMinute: 20}.build(),
+				broadcast{name: daily, serviceID: 3, startHour: 0, startMinute: 40}.build(),
+			},
+			want: []outcome{keep, keep, keep},
+		},
+		{
+			name:       "recorded on the day before",
+			broadcasts: []*episode.Broadcast{broadcast{name: daily, serviceID: 1, startHour: 24}.build()},
+			recorded:   []*episode.Recorded{recordedAt(daily, 0, 0)},
+			want:       []outcome{keep},
+		},
+		{
+			name:       "recorded at the same time",
+			broadcasts: []*episode.Broadcast{broadcast{name: daily, serviceID: 1, startHour: 24}.build()},
+			recorded:   []*episode.Recorded{recordedAt(daily, 0, 0), recordedAt(daily, 23, 50)},
+			want:       []outcome{recorded},
+		},
+		{
+			name:       "the number of the serial in parentheses",
+			broadcasts: []*episode.Broadcast{broadcast{name: serial51, serviceID: 1, startHour: 5}.build()},
+			recorded:   []*episode.Recorded{recordedAt(serial51, 0, 0)},
+			want:       []outcome{recorded},
+		},
+		{
+			name:       "the year in parentheses",
+			broadcasts: []*episode.Broadcast{broadcast{name: work + "（２０２６）「あさの霧笛」", serviceID: 1, startHour: 24}.build()},
+			recorded:   []*episode.Recorded{recordedAt(work+"（２０２６）「あさの霧笛」", 0, 0)},
+			want:       []outcome{keep},
+		},
+		{
+			name: "the same episode by the anime",
+			broadcasts: []*episode.Broadcast{
+				linked(broadcast{name: daily, serviceID: 1, startHour: 0}, 3), linked(broadcast{name: daily, serviceID: 2, startHour: 24}, 3),
+				linked(broadcast{name: daily, serviceID: 1, startHour: 48}, 4),
+			},
+			want: []outcome{keep, {recorded: false, instead: 0}, keep},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := []outcome{}
+			for _, d := range episode.Resolve(tt.broadcasts, tt.recorded) {
+				got = append(got, outcome{recorded: d.Recorded != nil, instead: slices.Index(tt.broadcasts, d.Instead)})
 			}
 			assert.Equal(t, tt.want, got)
 		})

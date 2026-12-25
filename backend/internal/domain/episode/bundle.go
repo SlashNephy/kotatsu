@@ -23,6 +23,8 @@ type Broadcast struct {
 // Recorded は、録画済みのエピソード (録画履歴か、録画中の録画)。
 type Recorded struct {
 	Episode *Episode
+	StartAt time.Time
+	EndAt   time.Time
 }
 
 // Decision は、放送 1 本の扱い。どちらも nil なら、予約する。
@@ -115,7 +117,7 @@ func bundleKnown(broadcasts []*Broadcast) ([]*bundle, []int) {
 		if _, ok := adjacent[pair]; ok {
 			return
 		}
-		if Same(broadcasts[i].Episode, broadcasts[j].Episode) {
+		if sameBroadcast(broadcasts[i], broadcasts[j]) {
 			adjacent[pair] = struct{}{}
 			cuf.union(x, y)
 		}
@@ -318,18 +320,35 @@ func allOverlap(broadcasts []*Broadcast, members []int) bool {
 }
 
 func overlaps(a, b *Broadcast) bool {
-	return a.StartAt.Before(b.EndAt) && b.StartAt.Before(a.EndAt)
+	return periodsOverlap(a.StartAt, a.EndAt, b.StartAt, b.EndAt)
+}
+
+func periodsOverlap(aStart, aEnd, bStart, bEnd time.Time) bool {
+	return aStart.Before(bEnd) && bStart.Before(aEnd)
+}
+
+// sameBroadcast は、2 本の放送が同じエピソードかどうかを返す。
+func sameBroadcast(a, b *Broadcast) bool {
+	return (!needsOverlap(a.Episode, b.Episode) || overlaps(a, b)) && Same(a.Episode, b.Episode)
+}
+
+// alreadyRecorded は、放送 b のエピソードが、録画済みのエピソード r と同じかどうかを返す。
+func alreadyRecorded(b *Broadcast, r *Recorded) bool {
+	if needsOverlap(b.Episode, r.Episode) && !periodsOverlap(b.StartAt, b.EndAt, r.StartAt, r.EndAt) {
+		return false
+	}
+
+	return Same(b.Episode, r.Episode)
 }
 
 // findRecorded は、束のエピソードの分かる放送のどれかと同じ、録画済みのエピソードを返す。無ければ nil。
 func findRecorded(broadcasts []*Broadcast, members []int, recorded []*Recorded) *Recorded {
 	for _, i := range members {
-		ep := broadcasts[i].Episode
-		if !ep.Known() {
+		if !broadcasts[i].Episode.Known() {
 			continue
 		}
 		for _, r := range recorded {
-			if r.Episode.Known() && Same(ep, r.Episode) {
+			if r.Episode.Known() && alreadyRecorded(broadcasts[i], r) {
 				return r
 			}
 		}

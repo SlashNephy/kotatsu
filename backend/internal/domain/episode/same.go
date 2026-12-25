@@ -9,6 +9,9 @@ import (
 // digitsPattern は、数字の並び。
 var digitsPattern = regexp.MustCompile(`[0-9]+`)
 
+// serialNumberPattern は、帯ドラマの番組名の、括弧で囲んだ回数。
+var serialNumberPattern = regexp.MustCompile(`\(([0-9]+)\)`)
+
 // digitSequence は、文字列の中の数字の並びを返す。
 func digitSequence(s string) string {
 	return strings.Join(digitsPattern.FindAllString(s, -1), ",")
@@ -88,6 +91,29 @@ func Same(a, b *Episode) bool {
 	return (coreContained(a, b) || coreContained(b, a)) && digitSequence(a.Series) == digitSequence(b.Series)
 }
 
+// numbered は、話数か話数の並びか、シリーズ名の中の括弧で囲んだ回数「作品(51)第11週」が読めたかどうかを返す。
+// 括弧の中の西暦は、年ごとの番組名「作品(2026)」で、エピソードを見分けないので、回数とみなさない。
+func (e *Episode) numbered() bool {
+	if e.Number > 0 || e.Numbering != "" {
+		return true
+	}
+	for _, m := range serialNumberPattern.FindAllStringSubmatch(e.Series, -1) {
+		if n, ok := parseDigits(m[1]); ok && (n < minYear || n > maxYear) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// needsOverlap は、Same が同じとした 2 つのエピソードを、放送の時間が重なるときだけ同じエピソードとみなすかどうかを返す。
+// 話数も回数もなく、サブタイトルだけが一致する番組は、毎日同じサブタイトルで流れる別のエピソードかもしれないので、同時に流れるものだけをまとめる。
+func needsOverlap(a, b *Episode) bool {
+	_, decided := sameAnime(a, b)
+
+	return !decided && !a.numbered() && !b.numbered()
+}
+
 func coreContained(a, b *Episode) bool {
 	return utf8.RuneCountInString(a.Core) >= MinCoreLength && strings.Contains(b.Series, a.Core)
 }
@@ -102,7 +128,8 @@ func certainlySame(a, b *Episode) bool {
 	if !a.knownByTitle() || !b.knownByTitle() {
 		return false
 	}
-	if a.Number != b.Number || a.Numbering != b.Numbering {
+	// 話数がなければ、時間の重なる組だけが同じエピソードなので、推移的につながない。間の放送を介して、重ならない放送をまとめないためである。
+	if a.Number != b.Number || a.Numbering != b.Numbering || needsOverlap(a, b) {
 		return false
 	}
 	switch {
