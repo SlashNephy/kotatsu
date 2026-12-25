@@ -261,3 +261,97 @@ func TestParseSeasonWithLongVowel(t *testing.T) {
 	assert.True(t, ep.HasSeason)
 	assert.Equal(t, 3, ep.Number)
 }
+
+// unnumberedTitles は、話数の後ろに、別の話数か小数が続く番組名。1 つの話数としては読めない。
+func unnumberedTitles() []string {
+	return []string{
+		work + "　＃１・＃２",
+		work + "　＃１・２",
+		work + "　＃１～＃３",
+		work + "　＃１〜３",
+		work + "　＃１～＃３【一挙放送】",
+		work + "　＃１～３話",
+		work + "　＃１～３一挙放送",
+		work + "　＃１－３",
+		work + "　＃１～３　～一挙放送～",
+		work + "　＃１－２　－前後編－",
+		work + "　＃１ー３",
+		work + " #1 - 3",
+		work + " #1 ~ #3",
+		work + " #1#2",
+		work + " #1 #2",
+		work + " #1,2",
+		work + " #1、#2",
+		work + " #1&2",
+		work + " #1+2",
+		work + " #1/2",
+		work + " #1と#2",
+		work + "　第１話～第３話",
+		work + "　第１話・第２話",
+		work + "　第１話、２話",
+		work + "　第１話第２話",
+		work + "　第１回から第３回",
+		work + "　＃１「始まりの朝」＃２「霧笛」",
+		work + "　第１話「始まりの朝」・第２話「霧笛」",
+		work + " episode.1~3",
+		work + "　＃１．５",
+		work + "　＃１．５「総集編」",
+	}
+}
+
+func TestParseUnnumbered(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range unnumberedTitles() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// 番組名で 1 つに決まらない話数を、記述子の話数や、概要の最初の話数で補わない。
+			got := episode.Parse(&episode.Source{
+				Name: name, Description: "#1「始まりの朝」　少年が島に着く。", Extended: "第1話「始まりの朝」", SeriesEpisode: new(int32(1)),
+			})
+			assert.Zero(t, got.Number)
+			assert.Empty(t, got.Subtitle)
+			assert.False(t, got.Known())
+			// シリーズ名は、1 話ずつの放送と同じ値にする。録画履歴のシリーズ名と食い違わせないため。
+			assert.Equal(t, work, got.Series)
+			assert.Equal(t, work, got.Work)
+			assert.Empty(t, episode.Stem(name))
+		})
+	}
+}
+
+// TestParseKeepsSubtitles は、記号や数字で始まるサブタイトルを、話数の続きと取り違えないことを確認する。
+func TestParseKeepsSubtitles(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		in           string
+		wantNumber   int
+		wantSubtitle string
+	}{
+		{name: "a counter after the episode", in: work + " #1 100万回の約束", wantNumber: 1, wantSubtitle: "100万回の約束"},
+		{name: "a counter after the kanji episode", in: work + "　第３話　２人の夜", wantNumber: 3, wantSubtitle: "2人の夜"},
+		{name: "a subtitle in dashes", in: work + "　＃５　－霧笛－", wantNumber: 5, wantSubtitle: "-霧笛-"},
+		{name: "a subtitle in dashes starting with a digit", in: work + "　＃５　－３人の旅－", wantNumber: 5, wantSubtitle: "-3人の旅-"},
+		{name: "a number in dashes", in: work + "　＃５　－２４－", wantNumber: 5, wantSubtitle: "-24-"},
+		{name: "a subtitle in attached dashes", in: work + "　＃５－３人の旅－", wantNumber: 5, wantSubtitle: "-3人の旅-"},
+		{name: "a subtitle in wave dashes", in: work + "　＃１０　～２つの灯～", wantNumber: 10, wantSubtitle: "~2つの灯~"},
+		{name: "a subtitle after a spaced dash", in: work + " #5 - 3人の旅", wantNumber: 5, wantSubtitle: "-3人の旅"},
+		{name: "an ordinal in the subtitle", in: work + "　＃５　～第２の人生～", wantNumber: 5, wantSubtitle: "~第2の人生~"},
+		{name: "an episode mark in a quoted subtitle", in: work + "　＃３「＃１の謎」", wantNumber: 3, wantSubtitle: "#1の謎"},
+		{name: "a match number in a quoted subtitle", in: work + "　第３話「第２回戦」", wantNumber: 3, wantSubtitle: "第2回戦"},
+		{name: "the same episode written twice", in: work + "　＃３「霧笛」＃３", wantNumber: 3, wantSubtitle: "「霧笛」#3"},
+		{name: "the number in the series and in the season", in: work + "　＃１３　第１話「霧笛」", wantNumber: 13, wantSubtitle: "第1話「霧笛」"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := episode.Parse(&episode.Source{Name: tt.in})
+			assert.Equal(t, tt.wantNumber, got.Number)
+			assert.Equal(t, tt.wantSubtitle, got.Subtitle)
+		})
+	}
+}

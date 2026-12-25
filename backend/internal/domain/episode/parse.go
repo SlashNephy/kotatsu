@@ -50,7 +50,7 @@ type Episode struct {
 	Fingerprint string
 	// Key は、飾りのマークを除いて揃えた番組名。エピソードの分からない放送を、同時刻の同じ番組名でまとめるのに使う。
 	Key string
-	// Special は、番組名か概要に、総集編や特別編のような、通常のエピソードでないマークがあるかどうか。
+	// Special は、番組名か概要に、総集編や特別編のような、通常のエピソードでないマークがあるか、番組名の話数が複数か小数かどうか。
 	Special bool
 	// Anime は、しょぼいカレンダーの作品と話数。なければ nil。
 	Anime *Anime
@@ -87,6 +87,17 @@ var (
 	titleNumberPattern = regexp.MustCompile(`#([0-9]+)|第([0-9]+)[話回]`)
 	// englishNumberPattern は、番組名の英語の話数の呼び方。
 	englishNumberPattern = regexp.MustCompile(`(?i)(?:chapter|episode|ep|request|file|case|act|lesson|mission|karte)\.?([0-9]+)`)
+	// quotePattern は、かぎ括弧と、その中の文字。
+	quotePattern = regexp.MustCompile(`「[^「」]*」|『[^『』]*』`)
+	// decimalPattern は、話数のすぐ後ろの小数点以下 (#12.5)。
+	decimalPattern = regexp.MustCompile(`^\.[0-9]`)
+	// attachedNumberPattern は、話数のすぐ後ろに、空白を挟まず、区切りと別の話数が続くもの (#1・2、#1~3)。
+	attachedNumberPattern = regexp.MustCompile(`^` + numberSeparator + `(?:#|第)?[0-9]`)
+	// spacedNumberPattern は、話数の後ろに、区切りと別の話数が続くもので、間に空白があってもよい (#1 - 3)。
+	// サブタイトルの先頭の数字 (#5 - 3人の旅) と取り違えないよう、数字の後ろが話数の終わりのときだけ当てる。
+	spacedNumberPattern = regexp.MustCompile(`^\s*` + numberSeparator + `\s*[0-9]+(?:[話回\s「『【(\[]|$)`)
+	// dashedPattern は、全体を同じダッシュで囲んだもの (-3人の旅-)。サブタイトルの書き方なので、話数の範囲とみなさない。
+	dashedPattern = regexp.MustCompile(`^(?:~.+~|-.+-|ー.+ー)$`)
 	// trailingArcPattern は、番組名の末尾の「空白＋『編』で終わる語」。
 	trailingArcPattern = regexp.MustCompile(`\s(\S+編)$`)
 	// workFramePattern は、作品名の先頭の「アニメ」「ドラマ」の枠。地上波と BS で、先頭の枠名だけが違う局に合わせる。
@@ -101,6 +112,8 @@ var (
 )
 
 const (
+	// numberSeparator は、番組名に複数の話数を書くときの区切り。
+	numberSeparator = `(?:[~\-ー・,、&+/と]|から)`
 	// uncertainMarks は、サブタイトルの先頭にあれば、そのサブタイトルを確かでないサブタイトルとする記号。後ろの枠名や出演者の可能性がある。
 	uncertainMarks = "▼▽◆◇■□★☆"
 	// coreSeparators は、芯を取り出すときに語を区切る括弧。
@@ -127,8 +140,16 @@ func Parse(src *Source) *Episode {
 		UncertainSubtitle: isUncertain(t.subtitle),
 		Fingerprint:       fingerprint(description),
 		Key:               canon(stripped),
-		Special:           hasSpecialMark(name) || hasSpecialMark(description),
+		Special:           hasSpecialMark(name) || hasSpecialMark(description) || t.numbering != numberingSingle,
 		Anime:             src.Anime,
+	}
+	if t.numbering == numberingSeveral {
+		// 番組名が複数のエピソードを書いていれば、その 1 つだけに結びついていても、そのエピソードとみなさない。
+		ep.Anime = nil
+	}
+	if t.numbering != numberingSingle {
+		// 記述子の話数と概要の話数も、まとめたエピソードの 1 つか、小数を落とした値かもしれないので読まない。
+		return ep
 	}
 	if src.SeriesEpisode != nil && *src.SeriesEpisode > 0 {
 		ep.Number = int(*src.SeriesEpisode)
@@ -255,11 +276,25 @@ func isLatin(r rune) bool {
 	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
 }
 
+// numbering は、番組名の話数の書き方。
+type numbering int
+
+const (
+	// numberingSingle は、話数が 1 つか、話数がない番組名。
+	numberingSingle numbering = iota
+	// numberingSeveral は、複数の話数を書いた番組名 (#1・#2、#1~#3)。
+	numberingSeveral
+	// numberingDecimal は、小数の話数を書いた番組名 (#12.5)。
+	numberingDecimal
+)
+
 // title は、番組名を分けた部品。
 type title struct {
 	work      string
 	arc       string
 	hasSeason bool
+	// numbering が numberingSingle でなければ、number と subtitle は読まない。
+	numbering numbering
 	number    int
 	subtitle  string
 }
@@ -269,7 +304,7 @@ func parseTitle(name string) *title {
 	if m := framePattern.FindStringIndex(name); m != nil {
 		name = strings.TrimSpace(name[m[1]:])
 	}
-	t := &title{work: "", arc: "", hasSeason: false, number: 0, subtitle: ""}
+	t := &title{work: "", arc: "", hasSeason: false, numbering: numberingSingle, number: 0, subtitle: ""}
 	rest := name
 	quoted := false
 	if m := leadingQuotePattern.FindStringSubmatch(name); m != nil {
@@ -282,9 +317,12 @@ func parseTitle(name string) *title {
 	var before string
 	full := rest
 	if m, ok := findTitleNumber(rest); ok {
-		t.number = m.number
 		before = rest[:m.start]
-		t.subtitle = trailingSubtitle(rest[m.end:])
+		t.numbering = m.numbering
+		if m.numbering == numberingSingle {
+			t.number = m.number
+			t.subtitle = trailingSubtitle(rest[m.end:])
+		}
 	} else {
 		full = strings.TrimSpace(trailingFramesPattern.ReplaceAllString(rest, ""))
 		before = full
@@ -317,6 +355,7 @@ func parseTitle(name string) *title {
 type numberMatch struct {
 	start, end int
 	number     int
+	numbering  numbering
 }
 
 // findTitleNumber は、番組名の話数を探す。「#N」「第N話」「第N回」を先に探し、無ければ英語の呼び方を読む。
@@ -324,7 +363,7 @@ func findTitleNumber(s string) (*numberMatch, bool) {
 	for _, m := range titleNumberPattern.FindAllStringSubmatchIndex(s, -1) {
 		digits := submatch(s, m, 1) + submatch(s, m, 2)
 		if n, ok := parseDigits(digits); ok {
-			return &numberMatch{start: m[0], end: m[1], number: n}, true
+			return &numberMatch{start: m[0], end: m[1], number: n, numbering: numberingOf(titleNumberPattern, s, m[0], m[1])}, true
 		}
 	}
 	for _, m := range englishNumberPattern.FindAllStringSubmatchIndex(s, -1) {
@@ -338,11 +377,45 @@ func findTitleNumber(s string) (*numberMatch, bool) {
 			continue
 		}
 		if n, ok := parseDigits(s[m[2]:m[3]]); ok {
-			return &numberMatch{start: m[0], end: m[1], number: n}, true
+			return &numberMatch{start: m[0], end: m[1], number: n, numbering: numberingOf(englishNumberPattern, s, m[0], m[1])}, true
 		}
 	}
 
 	return nil, false
+}
+
+// numberingOf は、番組名 s の [start, end) を pattern で話数と読んだとき、その後ろを見て、話数の書き方を返す。
+// 複数の話数か小数かを決められない書き方は、1 つの話数とみなさない。取り違えて録り逃すより 1 本多く録るためである。
+func numberingOf(pattern *regexp.Regexp, s string, start, end int) numbering {
+	after := s[end:]
+	if decimalPattern.MatchString(after) {
+		return numberingDecimal
+	}
+	// かぎ括弧の中はサブタイトル、末尾の【…】は枠の名前なので、話数を探さない。
+	after = strings.TrimRightFunc(quotePattern.ReplaceAllString(trailingFramesPattern.ReplaceAllString(after, ""), ""), unicode.IsSpace)
+	// 同じ書き方で違う数字の話数があれば、複数の話数とする。「#13 第1話」のような、数え方の違う話数の併記は 1 つの話数とする。
+	mark := numberMark(s[start:end])
+	digits := digitSequence(s[start:end])
+	for _, other := range pattern.FindAllString(after, -1) {
+		if numberMark(other) == mark && digitSequence(other) != digits {
+			return numberingSeveral
+		}
+	}
+	switch {
+	case spacedNumberPattern.MatchString(after):
+		return numberingSeveral
+	case dashedPattern.MatchString(strings.TrimSpace(after)):
+		return numberingSingle
+	case attachedNumberPattern.MatchString(after):
+		return numberingSeveral
+	default:
+		return numberingSingle
+	}
+}
+
+// numberMark は、話数の書き方 (「#1」の「#」、「第1話」の「第話」) を返す。
+func numberMark(s string) string {
+	return strings.ToLower(digitsPattern.ReplaceAllString(s, ""))
 }
 
 // submatch は、i 番目の部分一致を返す。一致しなければ空。

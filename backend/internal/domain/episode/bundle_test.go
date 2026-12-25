@@ -249,3 +249,98 @@ func TestResolve(t *testing.T) {
 		})
 	}
 }
+
+// TestResolveUnnumbered は、複数のエピソードをまとめた放送と小数の話数の放送を、最初の話数のエピソードとみなさず、録ることを確認する。
+func TestResolveUnnumbered(t *testing.T) {
+	t.Parallel()
+
+	const ep1 = work + " #1"
+	for _, name := range unnumberedTitles() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			resolve := func(target *episode.Broadcast, others []*episode.Broadcast, recorded ...*episode.Source) *episode.Decision {
+				r := make([]*episode.Recorded, 0, len(recorded))
+				for _, src := range recorded {
+					r = append(r, &episode.Recorded{Episode: episode.Parse(src)})
+				}
+
+				return episode.Resolve(append([]*episode.Broadcast{target}, others...), r)[0]
+			}
+			keep := &episode.Decision{Recorded: nil, Instead: nil}
+			target := broadcast{name: name, serviceID: 1, startHour: 24}
+			plain := broadcast{name: ep1, serviceID: 2, startHour: 0}
+			described := broadcast{name: name, description: "#1「始まりの朝」", serviceID: 1, startHour: 24}
+
+			assert.Equal(t, keep, resolve(target.build(), nil, &episode.Source{Name: ep1}), "recorded")
+			assert.Equal(t, keep, resolve(target.build(), []*episode.Broadcast{plain.build()}), "an earlier broadcast")
+			assert.Equal(t, keep, resolve(described.build(), nil, &episode.Source{Name: ep1 + "「始まりの朝」"}), "a summary with the first episode")
+
+			// 1 話だけの放送と時間が重なっても、話数を書かない同時放送とはみなさない。
+			plain.startHour, plain.satellite = 24, true
+			assert.Equal(t, keep, resolve(target.build(), []*episode.Broadcast{plain.build()}), "an overlapping broadcast")
+		})
+	}
+}
+
+// TestResolveRepeatedUnnumbered は、エピソードが分からないので、複数のエピソードをまとめた放送の再放送も録り、同時の放送だけをまとめることを確認する。
+func TestResolveRepeatedUnnumbered(t *testing.T) {
+	t.Parallel()
+
+	const name = work + " #1~#3"
+	first := broadcast{name: name, serviceID: 1, startHour: 0}
+	simulcast := broadcast{name: name, serviceID: 2, startHour: 0}
+	repeat := broadcast{name: name, serviceID: 1, startHour: 24}
+	broadcasts := []*episode.Broadcast{first.build(), simulcast.build(), repeat.build()}
+	keep := &episode.Decision{Recorded: nil, Instead: nil}
+
+	assert.Equal(t, []*episode.Decision{keep, {Recorded: nil, Instead: broadcasts[0]}, keep}, episode.Resolve(broadcasts, nil))
+
+	recorded := []*episode.Recorded{{Episode: episode.Parse(&episode.Source{Name: name})}}
+	assert.Equal(t, []*episode.Decision{keep}, episode.Resolve([]*episode.Broadcast{repeat.build()}, recorded))
+}
+
+func TestResolveUnnumberedWithAnime(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		title string
+		anime *episode.Anime
+		// recorded は、録画済みのエピソード。
+		recorded *episode.Source
+		want     bool
+	}{
+		{
+			// 最初の話数だけに結びついていても、番組名が複数のエピソードを書いていれば、その 1 話とみなさない。
+			name:  "several episodes linked to the first one",
+			title: work + " #1#2", anime: &episode.Anime{TID: 100, Count: 1},
+			recorded: &episode.Source{Name: work + " #1", Anime: &episode.Anime{TID: 100, Count: 1}},
+			want:     false,
+		},
+		{
+			name:  "a decimal episode linked to the same one",
+			title: work + " #12.5", anime: &episode.Anime{TID: 100, Count: 12.5},
+			recorded: &episode.Source{Name: work + "　第12.5話", Anime: &episode.Anime{TID: 100, Count: 12.5}},
+			want:     true,
+		},
+		{
+			name:  "a decimal episode against the whole one",
+			title: work + " #12.5", anime: &episode.Anime{TID: 100, Count: 12.5},
+			recorded: &episode.Source{Name: work + " #12"},
+			want:     false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			target := &episode.Broadcast{
+				Episode:   episode.Parse(&episode.Source{Name: tt.title, Anime: tt.anime}),
+				ServiceID: 1, EventID: 1, StartAt: base(), EndAt: base().Add(time.Hour),
+			}
+			decision := episode.Resolve([]*episode.Broadcast{target}, []*episode.Recorded{{Episode: episode.Parse(tt.recorded)}})[0]
+			assert.Equal(t, tt.want, decision.Recorded != nil)
+		})
+	}
+}

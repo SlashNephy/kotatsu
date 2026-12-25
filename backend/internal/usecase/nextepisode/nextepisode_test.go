@@ -86,6 +86,12 @@ func TestKeyOf(t *testing.T) {
 			want:  nil,
 		},
 		{
+			name:  "複数のエピソードをまとめた番組では、最初の話数で探さない",
+			src:   &episode.Source{Name: "霧笛の港　＃１～＃３", Description: "", Extended: "", SeriesEpisode: nil, Anime: nil},
+			drama: nil,
+			want:  nil,
+		},
+		{
 			name:  "話数を読めない番組 (ニュースなど) では探さない",
 			src:   &episode.Source{Name: "ニュース7", Description: "きょうのニュース", Extended: "", SeriesEpisode: nil, Anime: nil},
 			drama: nil,
