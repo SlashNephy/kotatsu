@@ -363,6 +363,73 @@ describe('useRemotePlayer', () => {
     expect(register.mock.calls[1]?.[1]).not.toBe(register.mock.calls[0]?.[1]);
   });
 
+  test('スリープ中にサーバーが登録を消していたら、戻ったときに登録し直し、操作を受け取る', async () => {
+    const fake = fakeApi();
+    const keys: string[] = [];
+    let alive = '';
+    fake.api.register = (_state, key) => {
+      keys.push(key);
+      alive = `player-${keys.length}`;
+
+      return Promise.resolve(alive);
+    };
+    const updated: string[] = [];
+    fake.api.update = (id) => {
+      updated.push(id);
+
+      return id === alive
+        ? Promise.resolve()
+        : Promise.reject(
+            Object.assign(new Error('player not found'), {
+              source: {
+                errors: [{ message: 'player not found', extensions: { code: 'NOT_FOUND' } }],
+              },
+            }),
+          );
+    };
+    const remote = handlers();
+    const { unmount } = renderHook(() => useRemote(state, true, remote, fake.api), { wrapper });
+    const heartbeat = () =>
+      act(async () => {
+        vi.advanceTimersByTime(heartbeatMs);
+      });
+    await act(async () => {});
+    await heartbeat();
+    expect(updated).toEqual(['player-1']);
+
+    alive = '';
+    await heartbeat();
+    // 消えたプレイヤーを返してもらわないよう、別の key で登録する。
+    expect(new Set(keys).size).toBe(2);
+    await heartbeat();
+    await heartbeat();
+
+    expect(keys).toHaveLength(2);
+    expect(updated).toEqual(['player-1', 'player-1', 'player-2', 'player-2']);
+    act(() => fake.send(command(1, { type: 'PAUSE' })));
+    expect(remote.pause).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(fake.unregistered).toEqual(['player-2']);
+  });
+
+  test('状態を送れなくても、登録が残っているかもしれない失敗では、登録し直さない', async () => {
+    const fake = fakeApi();
+    const register = vi.fn(() => Promise.resolve('player-1'));
+    fake.api.register = register;
+    fake.api.update = () =>
+      Promise.reject(new GraphQLRequestError('Service Unavailable', 503, undefined));
+    renderHook(() => useRemote(state, true, handlers(), fake.api), { wrapper });
+
+    await act(async () => {
+      vi.advanceTimersByTime(heartbeatMs);
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(heartbeatMs);
+    });
+
+    expect(register).toHaveBeenCalledTimes(1);
+  });
+
   test('一時的でない失敗では、登録をやり直さない', async () => {
     const fake = fakeApi();
     const register = vi
