@@ -48,6 +48,7 @@ export function useProgramEndSleep(
     if (previous?.id === waiting || current?.id === waiting) {
       relayed.current = null;
     }
+    // 番組名だけが変わったとき (延長戦の表記が足されたときなど) は、同じ番組の途中なので止めない。
     if (!enabled || previous === null || previous.id === current?.id) {
       return;
     }
