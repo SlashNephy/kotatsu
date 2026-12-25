@@ -205,14 +205,14 @@ func applyForwardedOrigin(client *clientinfo.Client, header http.Header) {
 // parseHop は、X-Forwarded-For の要素を IP アドレスにする。ポートや角括弧が付いていても読む。
 func parseHop(hop string) (netip.Addr, error) {
 	if addrPort, err := netip.ParseAddrPort(hop); err == nil {
-		return addrPort.Addr().Unmap(), nil
+		return normalize(addrPort.Addr()), nil
 	}
 	addr, err := netip.ParseAddr(strings.Trim(hop, "[]"))
 	if err != nil {
 		return netip.Addr{}, fmt.Errorf("%q is not an IP address", hop)
 	}
 
-	return addr.Unmap(), nil
+	return normalize(addr), nil
 }
 
 // allValues は、カンマで並んだ値と、複数の行に分かれた値を、すべて並べて返す。空の値は除く。
@@ -249,7 +249,13 @@ func remoteAddr(r *http.Request) (netip.Addr, error) {
 		return netip.Addr{}, fmt.Errorf("invalid remote address %q: %w", r.RemoteAddr, err)
 	}
 
-	return addr.Unmap(), nil
+	return normalize(addr), nil
+}
+
+// normalize は、IPv4 を埋め込んだ IPv6 のアドレスを IPv4 にし、リンクローカルアドレスのゾーン ID を除く。
+// ゾーン ID を付けたままでは、netip.Prefix がどの範囲にも含まれないとみなすので、fe80::/10 を許可していても拒否してしまう。
+func normalize(addr netip.Addr) netip.Addr {
+	return addr.Unmap().WithZone("")
 }
 
 func contains(prefixes []netip.Prefix, addr netip.Addr) bool {

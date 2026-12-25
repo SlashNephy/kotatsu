@@ -1,6 +1,7 @@
 package httpserver_test
 
 import (
+	"cmp"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -433,6 +434,69 @@ func TestRequireSameOriginUpgrade(t *testing.T) {
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, req)
 			assert.Equal(t, tt.wantStatus, rec.Code, rec.Body.String())
+		})
+	}
+}
+
+// TestAccessPolicyLinkLocal は、IPv6 のリンクローカルアドレスに付くゾーン ID (インターフェース名など) を除いて判定することを確認する。
+// net/http は、リンクローカルアドレスの接続元を、ゾーン ID を付けて RemoteAddr に入れる。
+func TestAccessPolicyLinkLocal(t *testing.T) {
+	t.Parallel()
+
+	const (
+		linkLocal = "fe80::1"
+		zoned     = "[" + linkLocal + "%eth0]"
+	)
+	tests := []struct {
+		name       string
+		remoteAddr string
+		trusted    []string
+		headers    map[string]string
+		// clientIPHeader は、server.client_ip_header。空なら既定値を使う。
+		clientIPHeader string
+		wantStatus     int
+		wantIP         string
+	}{
+		{name: "client", remoteAddr: zoned, wantStatus: http.StatusOK, wantIP: linkLocal},
+		{
+			name: "trusted proxy", remoteAddr: zoned, trusted: []string{"fe80::/10"},
+			headers: map[string]string{headerXFF: lanAddr}, wantStatus: http.StatusOK, wantIP: lanAddr,
+		},
+		{
+			name: "public client behind a trusted proxy is still rejected", remoteAddr: zoned, trusted: []string{"fe80::/10"},
+			headers: map[string]string{headerXFF: publicAddr}, wantStatus: http.StatusForbidden,
+		},
+		{
+			name: "client in X-Forwarded-For", remoteAddr: trustedProxy, trusted: []string{trustedProxy},
+			headers: map[string]string{headerXFF: linkLocal + "%eth0"}, wantStatus: http.StatusOK, wantIP: linkLocal,
+		},
+		{
+			name: "client with a port in X-Forwarded-For", remoteAddr: trustedProxy, trusted: []string{trustedProxy},
+			headers: map[string]string{headerXFF: zoned + ":51234"}, wantStatus: http.StatusOK, wantIP: linkLocal,
+		},
+		{
+			name: "client in X-Real-IP", remoteAddr: trustedProxy, trusted: []string{trustedProxy}, clientIPHeader: config.ClientIPHeaderXRealIP,
+			headers: map[string]string{headerXRI: linkLocal + "%eth0"}, wantStatus: http.StatusOK, wantIP: linkLocal,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			policy, err := httpserver.NewAccessPolicy(&config.Server{
+				Listen: listenAddr, AllowedPrivateNetworks: config.DefaultPrivateNetworks(), AllowedExternalNetworks: []string{}, TrustedProxies: tt.trusted,
+				ClientIPHeader: cmp.Or(tt.clientIPHeader, config.Default().Server.ClientIPHeader),
+			}, slog.New(slog.DiscardHandler))
+			require.NoError(t, err)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+hostName+"/", nil)
+			req.RemoteAddr = tt.remoteAddr + ":51234"
+			for name, value := range tt.headers {
+				req.Header.Set(name, value)
+			}
+			rec := httptest.NewRecorder()
+			policy.Middleware(clientEcho()).ServeHTTP(rec, req)
+			assert.Equal(t, tt.wantStatus, rec.Code, rec.Body.String())
+			assert.Equal(t, tt.wantIP, rec.Header().Get("X-Client-IP"))
 		})
 	}
 }
