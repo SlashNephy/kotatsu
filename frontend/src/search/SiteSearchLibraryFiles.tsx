@@ -99,6 +99,9 @@ function Files({ query, first, compact, onNavigate, empty }: Props) {
       }
     `,
     { query, first },
+    // ほかの種類と違い、同じ語で探し直しても再取得しない。tenban は検索の結果をキャッシュせず、
+    // 探すたびにライブラリをたどるか Google Drive に問い合わせるためである。
+    { fetchPolicy: 'store-or-network' },
   );
   const { hits, hasMore, incompleteLibraries } = data.siteSearch.libraryFiles;
   if (hits.length === 0 && incompleteLibraries.length === 0) {

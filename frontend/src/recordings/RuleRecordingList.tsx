@@ -48,6 +48,7 @@ export function RuleRecordingList({ ruleId, ruleName, recordingId }: Props) {
       }
     `,
     { ruleId, first: listSize + 1 },
+    { fetchPolicy: 'store-and-network' },
   );
   const recordings = data.recordings.edges
     .map((edge) => edge.node)

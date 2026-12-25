@@ -1,8 +1,9 @@
-import { cleanup, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 
+import type { DemoRoot } from '../demo';
 import { createDemoEnvironment, renderRoute } from '../test/route';
-import { libraryHit, withLibraryFiles } from '../test/siteSearch';
+import { addRule, libraryHit, withLibraryFiles } from '../test/siteSearch';
 import { Route } from './find';
 
 afterEach(() => {
@@ -119,5 +120,90 @@ describe('FindPage', () => {
         '探す語を入れると、番組、録画、ライブラリ、予約、ルールをまとめて探します',
       ),
     ).toBeTruthy();
+  });
+
+  // countingEnvironment は、検索の結果の問い合わせを数えるデモの環境を作る。
+  function countingEnvironment() {
+    const state: { demo: DemoRoot; sent: number } = { demo: {}, sent: 0 };
+    const environment = createDemoEnvironment(
+      (root) => {
+        state.demo = root;
+
+        return {};
+      },
+      {
+        hold: (request) => {
+          state.sent += request.name === 'findSiteSearchQuery' ? 1 : 0;
+
+          return false;
+        },
+      },
+    );
+
+    return { state, environment };
+  }
+
+  const url = `/find?q=${encodeURIComponent('こたつ探偵')}`;
+  const added = { name: /^こたつ探偵の再放送/ };
+
+  test('同じ語の結果を開き直したら、再取得して、増えたルールを足す', async () => {
+    const { state, environment } = countingEnvironment();
+    await renderRoute(Route, '/find', url, environment);
+    await screen.findByRole('region', { name: '録画のルール' });
+    expect(state.sent).toBe(1);
+    cleanup();
+    addRule(state.demo, 'こたつ探偵の再放送');
+
+    await renderRoute(Route, '/find', url, environment);
+
+    expect(state.sent).toBe(2);
+    expect(await screen.findByRole('link', added)).toBeTruthy();
+  });
+
+  test('結果を開いたまま同じ語で Enter を押したら、再取得する', async () => {
+    const { state, environment } = countingEnvironment();
+    await renderRoute(Route, '/find', url, environment);
+    await screen.findByRole('region', { name: '録画のルール' });
+    addRule(state.demo, 'こたつ探偵の再放送');
+
+    await act(async () => {
+      fireEvent.submit(screen.getByRole('search'));
+    });
+
+    expect(state.sent).toBe(2);
+    expect(await screen.findByRole('link', added)).toBeTruthy();
+  });
+
+  test('結果を開いたまま別の語で Enter を押したら、1 回だけ問い合わせる', async () => {
+    const { state, environment } = countingEnvironment();
+    await renderRoute(Route, '/find', url, environment);
+    await screen.findByRole('region', { name: '録画のルール' });
+
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'zzzzzz' } });
+    await act(async () => {
+      fireEvent.submit(screen.getByRole('search'));
+    });
+
+    expect(await screen.findByText('一致するものはありません')).toBeTruthy();
+    expect(state.sent).toBe(2);
+  });
+
+  test('番組の詳細を開いて閉じても、再取得しない', async () => {
+    const { state, environment } = countingEnvironment();
+    const { router } = await renderRoute(Route, '/find', url, environment);
+    await screen.findByRole('region', { name: '録画のルール' });
+    await act(async () => {
+      fireEvent.submit(screen.getByRole('search'));
+    });
+    expect(state.sent).toBe(2);
+
+    const programs = screen.getByRole('region', { name: '番組' });
+    await act(async () => {
+      fireEvent.click(within(programs).getAllByRole('link', { name: /こたつ探偵/ })[0]!);
+    });
+    expect(router.state.location.search).toHaveProperty('program');
+    await act(() => router.navigate({ to: '/find', search: { q: 'こたつ探偵' } }));
+
+    expect(state.sent).toBe(2);
   });
 });

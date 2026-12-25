@@ -65,7 +65,7 @@ export function HeaderSearch() {
 
       return;
     }
-    void navigate({ to: '/find', search: { q: keyword } });
+    void navigate({ to: '/find', state: startSearchState(), search: { q: keyword } });
   };
 
   return (
@@ -147,7 +147,13 @@ export function HeaderSearch() {
               size="sm"
               px="xs"
               renderRoot={(props) => (
-                <Link {...props} to="/find" search={{ q: deferred }} onClick={close} />
+                <Link
+                  {...props}
+                  to="/find"
+                  state={startSearchState()}
+                  search={{ q: deferred }}
+                  onClick={close}
+                />
               )}
             >
               {t('search.site.showAll', { query: deferred })}
@@ -172,6 +178,8 @@ function Preview({ query, onNavigate }: { query: string; onNavigate: () => void 
       }
     `,
     { query, first: previewSize },
+    // 同じ語で探し直したときは、前の結果を出したまま再取得する。
+    { fetchPolicy: 'store-and-network' },
   );
 
   return (
