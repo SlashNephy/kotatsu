@@ -518,8 +518,8 @@ func brokenUntil(raw []float64, i int, previous, fps float64) int {
 	for j := i + 1; j < limit; j++ {
 		elapsed := float64(j-i+1) / fps
 		since := raw[j] - previous
-		// 先へ飛んだときは、飛んだ先より前へ戻ったときだけ、戻ったとみなす。
-		if since >= elapsed-maxTimeDisorder && since < elapsed+missingGap.Seconds() && (raw[i] < previous || raw[j] < raw[i]-maxTimeDisorder) {
+		// 先へ飛んだときは、時刻が前のフレームより戻った所だけを、戻ったとみなす。
+		if since >= elapsed-maxTimeDisorder && since < elapsed+missingGap.Seconds() && (raw[i] < previous || raw[j] < raw[j-1]-maxTimeDisorder) {
 			return j
 		}
 	}
