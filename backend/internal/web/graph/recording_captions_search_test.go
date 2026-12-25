@@ -204,6 +204,12 @@ func TestRecordingsByCaptionKeywords(t *testing.T) {
 			want:   map[string][]string{captionLighthouse: {cuePreview}},
 		},
 		{
+			// 必ず含む文字が決まらないので、gram では絞らず、字幕のある録画をすべて照らす。
+			name:   "a regular expression without fixed characters",
+			filter: map[string]any{varCaptionKeywords: []captionKeywordVar{{Text: `\d\d`, Regexp: true, CaseSensitive: false}}},
+			want:   map[string][]string{captionLighthouse: {cuePreview}},
+		},
+		{
 			// gram を書いていない字幕も、候補に残して照らす。
 			name:   "captions without the search grams",
 			filter: map[string]any{varCaptionKeywords: []captionKeywordVar{literal("灯台")}},
@@ -373,6 +379,11 @@ func TestRecordingsByARIBCaptionKeywords(t *testing.T) {
 			name:     "ARIB 字幕だけの録画も探せる",
 			keywords: []captionKeywordVar{literal("渡ります")},
 			want:     map[string][]string{bothKinds: {"AUTO:" + cueBridge}, aribOnly: {"ARIB:" + cueBridge}},
+		},
+		{
+			name:     "必ず含む文字が決まらない正規表現でも、両方の種類の字幕を探す",
+			keywords: []captionKeywordVar{{Text: "(渡|流)", Regexp: true, CaseSensitive: false}},
+			want:     map[string][]string{bothKinds: {"AUTO:" + cueBridge, "ARIB:" + cueRiver}, aribOnly: {"ARIB:" + cueBridge}},
 		},
 		{
 			name:     "両方の種類で一致したら、当たった字幕を始まりの順にまとめる",

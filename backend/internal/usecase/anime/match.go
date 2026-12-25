@@ -79,6 +79,8 @@ type MatchResult struct {
 	Linked   int `json:"linked"`
 	// Finalized は、放送が終わり、結びつきを確定させた番組の数。
 	Finalized int `json:"finalized"`
+	// Deferred は、照合している間にチャンネルの対応が変わったために、次の機会に回した番組の数。
+	Deferred int `json:"deferred"`
 	// Requests は、しょぼいカレンダーに問い合わせた回数。Failed は、そのうち失敗した回数。
 	Requests int `json:"requests"`
 	Failed   int `json:"failed"`
@@ -361,19 +363,7 @@ func (m *Matcher) enabled(ctx context.Context) (bool, error) {
 // channels は、サービスごとの、しょぼいカレンダーの ChID を返す。ChID のないサービスは 0 にする。
 // ChID のないサービスの番組は、しょぼいカレンダーに問い合わせず、番組名を解析して結びつける。
 func (m *Matcher) channels(ctx context.Context) (map[int64]int32, error) {
-	list, err := ListChannels(ctx, m.db)
-	if err != nil {
-		return nil, err
-	}
-	channels := map[int64]int32{}
-	for _, channel := range list {
-		channels[channel.ServiceID] = 0
-		if channel.SyobocalChannelID != nil {
-			channels[channel.ServiceID] = *channel.SyobocalChannelID
-		}
-	}
-
-	return channels, nil
+	return syobocalChannels(ctx, m.db)
 }
 
 // copyImported は、インポートした録画と同じ番組を照合していれば、その結びつきをコピーし、true を返す。
@@ -427,19 +417,7 @@ func (m *Matcher) match(ctx context.Context, targets []*target, finalize bool, r
 	if len(targets) == 0 {
 		return nil
 	}
-	// 番組ごとに、その放送時間と重なる日の放送時間データを、いつより後に引いたものにするかを決める。
-	required := map[channelDay]time.Time{}
-	for _, t := range targets {
-		if t.channelID == 0 {
-			continue
-		}
-		for _, d := range daysOf(t.startAt, t.endAt) {
-			key := channelDay{channelID: t.channelID, day: d}
-			if current, ok := required[key]; !ok || t.fetchedAfter.After(current) {
-				required[key] = t.fetchedAfter
-			}
-		}
-	}
+	required := requiredDays(targets)
 	failed := map[channelDay]bool{}
 	if len(required) > 0 {
 		var err error
@@ -464,8 +442,14 @@ func (m *Matcher) match(ctx context.Context, targets []*target, finalize bool, r
 		if err != nil {
 			return err
 		}
-		if err := m.writeTarget(ctx, t, episodes, finalize, now); err != nil {
+		written, err := m.writeTarget(ctx, t, episodes, finalize, now)
+		if err != nil {
 			return err
+		}
+		if !written {
+			result.Deferred++
+
+			continue
 		}
 		result.Programs++
 		if len(episodes) > 0 {
@@ -480,12 +464,13 @@ func (m *Matcher) match(ctx context.Context, targets []*target, finalize bool, r
 }
 
 // writeTarget は、照合した t の結びつきを、照合したもの (番組、録画、ライブラリのファイルの放送) に応じて書く。
-func (m *Matcher) writeTarget(ctx context.Context, t *target, episodes []*Episode, finalize bool, now time.Time) error {
+// 番組のチャンネルの対応が照合を始めてから変わっていれば、書かずに false を返す。
+func (m *Matcher) writeTarget(ctx context.Context, t *target, episodes []*Episode, finalize bool, now time.Time) (bool, error) {
 	switch {
 	case t.library:
-		return m.writeLibrary(ctx, t.serviceID, t.startAt, episodes, now)
+		return true, m.writeLibrary(ctx, t.serviceID, t.startAt, episodes, now)
 	case t.recordingID != uuid.Nil():
-		return m.writeRecording(ctx, t.recordingID, episodes, now)
+		return true, m.writeRecording(ctx, t.recordingID, episodes, now)
 	default:
 		return m.write(ctx, t, episodes, finalize, now)
 	}
@@ -673,9 +658,22 @@ func (m *Matcher) fetch(ctx context.Context, channelIDs []int32, from, to time.T
 
 // write は、番組 t の結びつきを episodes で入れ替える。finalize なら、結びつきを確定させる。
 // 放送時間が変わった番組 (設計書 4.6) の、前の放送時間の結びつきは消す。アーカイブへ移した、同じイベント ID の番組の結びつきは残す。
-func (m *Matcher) write(ctx context.Context, t *target, episodes []*Episode, finalize bool, now time.Time) error {
-	return pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
+//
+// 照合を始めてからチャンネルの対応が変わっていれば、前の対応で決めた episodes を書かずに false を返す。対応を変えたときに入れたジョブが照合し直す。
+func (m *Matcher) write(ctx context.Context, t *target, episodes []*Episode, finalize bool, now time.Time) (bool, error) {
+	written := false
+	err := pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
+		if err := q.ShareAnimeChannels(ctx); err != nil {
+			return fmt.Errorf("failed to lock the anime channels: %w", err)
+		}
+		channels, err := syobocalChannels(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if channels[t.serviceID] != t.channelID {
+			return nil
+		}
 		if err := q.DeleteMovedProgramAnimeMatches(ctx, sqlc.DeleteMovedProgramAnimeMatchesParams{
 			ServiceID: t.serviceID, EventID: t.eventID, StartAt: t.startAt,
 		}); err != nil {
@@ -705,8 +703,12 @@ func (m *Matcher) write(ctx context.Context, t *target, episodes []*Episode, fin
 			}
 		}
 
+		written = true
+
 		return nil
 	})
+
+	return written, err
 }
 
 // writeRecording は、EPGStation からインポートした録画 recordingID の結びつきを episodes で入れ替える。
@@ -930,4 +932,39 @@ func maxTime(a, b time.Time) time.Time {
 	}
 
 	return b
+}
+
+// syobocalChannels は、サービスごとの、しょぼいカレンダーの ChID を返す。ChID のないサービスは 0 にする。
+func syobocalChannels(ctx context.Context, db sqlc.DBTX) (map[int64]int32, error) {
+	list, err := ListChannels(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	channels := map[int64]int32{}
+	for _, channel := range list {
+		channels[channel.ServiceID] = 0
+		if channel.SyobocalChannelID != nil {
+			channels[channel.ServiceID] = *channel.SyobocalChannelID
+		}
+	}
+
+	return channels, nil
+}
+
+// requiredDays は、targets の放送時間と重なる日ごとに、放送時間データを、いつより後に引いたものにするかを返す。
+func requiredDays(targets []*target) map[channelDay]time.Time {
+	required := map[channelDay]time.Time{}
+	for _, t := range targets {
+		if t.channelID == 0 {
+			continue
+		}
+		for _, d := range daysOf(t.startAt, t.endAt) {
+			key := channelDay{channelID: t.channelID, day: d}
+			if current, ok := required[key]; !ok || t.fetchedAfter.After(current) {
+				required[key] = t.fetchedAfter
+			}
+		}
+	}
+
+	return required
 }

@@ -25,7 +25,7 @@ function renderRemote(
 ) {
   const onPress = vi.fn();
   render(
-    <MantineProvider theme={theme}>
+    <MantineProvider env="test" theme={theme}>
       <DataBroadcastRemote
         state={state}
         receiving={receiving}
@@ -105,7 +105,7 @@ describe('DataBroadcastRemote', () => {
   test('データ放送を出していなければ、d ボタンだけを押せ、押すと d を送る', async () => {
     const onPress = vi.fn();
     render(
-      <MantineProvider theme={theme}>
+      <MantineProvider env="test" theme={theme}>
         <DataBroadcastRemote
           shown={false}
           state="off"
@@ -190,7 +190,7 @@ describe('DataBroadcastRemoteOverlay', () => {
   test('閉じた状態で始まり、開くとリモコンを出し、押したキーを渡す', async () => {
     const onPress = vi.fn();
     render(
-      <MantineProvider theme={theme}>
+      <MantineProvider env="test" theme={theme}>
         <DataBroadcastRemoteOverlay
           state="shown"
           receiving={false}
@@ -211,7 +211,7 @@ describe('DataBroadcastRemoteOverlay', () => {
 
   test('リモコンの中を押しても、映像を押したことにはしない', async () => {
     render(
-      <MantineProvider theme={theme}>
+      <MantineProvider env="test" theme={theme}>
         <DataBroadcastRemoteOverlay
           state="shown"
           receiving={false}

@@ -17,6 +17,7 @@ type payload []byte
 func (p payload) u8(v uint8) payload   { return append(p, v) }
 func (p payload) u16(v uint16) payload { return binary.LittleEndian.AppendUint16(p, v) }
 func (p payload) u32(v uint32) payload { return binary.LittleEndian.AppendUint32(p, v) }
+func (p payload) u64(v uint64) payload { return binary.LittleEndian.AppendUint64(p, v) }
 
 // str は、文字列を、全体の大きさと UTF-16LE の文字と終わりの 0 で書く。
 func (p payload) str(s string) payload {

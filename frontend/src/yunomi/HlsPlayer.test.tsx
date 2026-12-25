@@ -19,6 +19,8 @@ const fake = vi.hoisted(() => {
     };
     static ErrorTypes = { NETWORK_ERROR: 'networkError', MEDIA_ERROR: 'mediaError' };
     static instances: FakeHls[] = [];
+    // unavailable は、hls.js のコードを読み込めないときと同じく、作れなくする。
+    static unavailable: Error | null = null;
     levels: unknown[] = [];
     bandwidthEstimate = Number.NaN;
     stopLoad = vi.fn();
@@ -35,6 +37,9 @@ const fake = vi.hoisted(() => {
     loadSource = vi.fn();
     attachMedia = vi.fn();
     constructor() {
+      if (FakeHls.unavailable !== null) {
+        throw FakeHls.unavailable;
+      }
       FakeHls.instances.push(this);
     }
   }
@@ -57,6 +62,7 @@ vi.mock('./captions', () => ({
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   fake.FakeHls.instances = [];
+  fake.FakeHls.unavailable = null;
 });
 afterEach(() => {
   cleanup();
@@ -105,6 +111,26 @@ function setPaused(video: HTMLVideoElement, paused: boolean, ended = false) {
 const renderLive = () => renderPlayer(true);
 
 describe('HlsPlayer', () => {
+  test('hls.js を読み込めなければ onError で通知し、URL を変えたら読み込み直す', async () => {
+    const error = new TypeError('Failed to fetch dynamically imported module');
+    fake.FakeHls.unavailable = error;
+    const mediaRef = createRef<PlayerMedia | null>() as { current: PlayerMedia | null };
+    const onError = vi.fn();
+    const element = (url: string) => (
+      <HlsPlayer url={url} mediaRef={mediaRef} live captions={false} onError={onError} />
+    );
+    const { rerender } = render(element('/1.m3u8'));
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(error));
+
+    fake.FakeHls.unavailable = null;
+    rerender(element('/2.m3u8'));
+
+    await vi.waitFor(() =>
+      expect(fake.FakeHls.instances[0]?.loadSource).toHaveBeenCalledWith('/2.m3u8'),
+    );
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+
   test('ライブを一時停止したら、読み込みを止め、すぐに再開したら続きから読む', async () => {
     // 読み続けると、kyusu はセグメントを要求されないのでセッションを止め、プレイリストの要求でまた起動する (#534)。
     const { video } = await renderLive();

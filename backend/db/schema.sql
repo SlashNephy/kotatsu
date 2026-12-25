@@ -1076,6 +1076,9 @@ CREATE TABLE recordings (
   -- 録画中の TS の EIT[p/f] で、予約した番組が放送中になった日時と、放送中でなくなった日時 (設計書 5.1)。分からなければ NULL。
   broadcast_started_at timestamptz,
   broadcast_ended_at timestamptz,
+  -- 番組の延長か繰り下げで、予定の終わりを過ぎても録っているときの、今決まっている録画の終わり (設計書 5.1、5.4)。録り続ける間は後ろへ動く。
+  -- 録画を引き継ぐ mikan が、続きを録るかを決めるのに使う。予定の終わりまでに録り終えた録画では NULL。
+  overtime_until timestamptz,
   -- 番組が遅れて始まったので、それまでに書いた前の番組の TS を消し、放送中になるまで待ってから書き始めたかどうか (#1046)。
   -- 待った録画は、冒頭が欠けたかを、予定の開始でなく放送の開始と比較して確認する。
   waited_for_broadcast boolean NOT NULL DEFAULT false,
@@ -1614,6 +1617,16 @@ CREATE TABLE timeshift_chunks (
   created_at timestamptz NOT NULL
 );
 CREATE INDEX timeshift_chunks_service_started_at_idx ON timeshift_chunks (service_id, started_at);
+
+-- 破棄したタイムシフトのチャンクが録っていた範囲 (設計書 5.7)。破棄のジョブが、チャンクを消すときに記録する。
+-- 再生の時間は途切れた区間を含めないので、起点より後のチャンクを破棄した後も、残ったチャンクの位置をずらさずに求めるのに使う。
+CREATE TABLE timeshift_pruned_chunks (
+  id uuid PRIMARY KEY,
+  service_id bigint NOT NULL REFERENCES services (id) ON DELETE CASCADE,
+  started_at timestamptz NOT NULL,
+  ended_at timestamptz NOT NULL
+);
+CREATE INDEX timeshift_pruned_chunks_service_ended_at_idx ON timeshift_pruned_chunks (service_id, ended_at);
 
 -- タイムシフトで録っている間の、放送中の番組の履歴 (設計書 5.7)。チャンクの時間軸に番組名を重ねて見せるのに使う。
 -- 番組の変わり目を mikan が記録するので、ended_at が NULL の行が、今放送中の番組。

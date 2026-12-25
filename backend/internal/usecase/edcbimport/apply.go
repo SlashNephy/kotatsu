@@ -370,7 +370,7 @@ func (a *applier) reserve(ctx context.Context, tx pgx.Tx, r *edcb.Reserve) (uuid
 		return uuid.Nil(), skip("service %d is not in Kotatsu", serviceID)
 	}
 	reservation, created, err := a.importer.reservations.CreateProgram(ctx, tx, a.actor, &reserve.ProgramInput{
-		ServiceID: serviceID, EventID: int64(r.EventID), FollowEventRelay: false, Overrides: new(domain.RecordingOverrides),
+		ServiceID: serviceID, EventID: int64(r.EventID), FollowEventRelay: false, Overrides: new(domain.RecordingOverrides), EnableExisting: false,
 	})
 	if err != nil {
 		return uuid.Nil(), err

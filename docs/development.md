@@ -178,6 +178,7 @@ mise run //backend:test:db
 ```
 
 `mise run //backend:test:db`は、Composeの`postgres-test`サービスだけを起動し、そこに向けてテストを流します。
+`mise run //backend:test:db ./internal/usecase/reserve`のようにパッケージを渡すと、そのパッケージだけを流します。
 開発用のスタックは起動しなくても構いません。
 
 `postgres-test`は、テスト専用のPostgreSQLです。
@@ -223,13 +224,14 @@ GitHubのSocial previewに使う`docs/screenshots/social-preview.png`も、番�
 | コマンド | 内容 |
 | --- | --- |
 | `mise run dev` | 開発用のComposeを動かす。ソースを保存すると、その場で反映される |
+| `mise run check` | 変えたファイルに関わる検査（決まり、生成物、lint、型、テスト、ビルド）をまとめて流す。Dockerが要る（[testing.md](testing.md#手元でまとめて流す検査)） |
 | `mise run //backend:generate` | sqlc、gqlgen、GraphQLのスキーマなどの生成物を作り直し、マイグレーションを検証する |
 | `mise run //backend:test` | Goのテストを`-race`付きで実行する |
 | `mise run //backend:test:db` | `postgres-test`を起動し、DBを使うテストも含めてGoのテストを実行する |
 | `mise run //backend:lint` | golangci-lintを実行する |
 | `mise run test:tuner-servers` | 実物のMirakurun、mirakc、MahironをDockerで起動し、クライアントのテストを向ける |
 | `scripts/check-previous-queries.sh` | 直前のリリースの画面のクエリを、今のGraphQLのスキーマで実行できるか確認する |
-| `mise run //frontend:check` | 画面のlintと型を確認する |
+| `mise run //frontend:lint` | 画面のlintと型を確認する |
 | `mise run //frontend:test` | 画面のテストを実行する |
 | `mise run //frontend:storybook:layout` | Storybookをビルドし、長い文字列でも部品がはみ出さず重ならないことを検査する |
 | `mise run //frontend:screenshots` | READMEのスクリーンショットをデモから撮り直し、`docs/screenshots`に出力する |

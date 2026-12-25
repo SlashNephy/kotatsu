@@ -23,7 +23,7 @@ afterEach(() => {
 
 function renderGate() {
   render(
-    <MantineProvider>
+    <MantineProvider env="test">
       <SudoGate methods={methods} returnTo="/settings/security">
         <p>重要な操作</p>
       </SudoGate>
@@ -73,7 +73,7 @@ describe('SudoGate (#981)', () => {
       .spyOn(authApi, 'reauthenticate')
       .mockResolvedValue({ authenticatedAt: '2026-10-23T04:00:00Z' });
     render(
-      <MantineProvider>
+      <MantineProvider env="test">
         <SudoGate
           methods={{ ...methods, totp: false, recoveryCode: true }}
           returnTo="/settings/security"
