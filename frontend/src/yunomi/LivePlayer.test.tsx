@@ -540,11 +540,12 @@ describe('スリープタイマーの「この番組が終わったら止める�
       next: { id: 'Program:next', name: 'こたつのニュース' },
       pathname: '/live',
     },
+    { name: '次の番組がないまま終わっても、止める', next: null, pathname: '/live' },
   ])('$name', async ({ next, pathname }) => {
     // 開いたときに決める読み直しの時刻も早送りできるよう、開く前から時計を差し替える。
     vi.useFakeTimers({ now: openedAt, shouldAdvanceTime: true });
     // onAir は、放送中の番組。終了時刻が未定の番組は、1 分ごとに読み直す。
-    let onAir: Record<string, unknown> = {
+    let onAir: Record<string, unknown> | null = {
       id: 'Program:onAir',
       name: 'プロ野球中継',
       startAt: new Date(openedAt - 60 * 60_000).toISOString(),
@@ -556,7 +557,10 @@ describe('スリープタイマーの「この番組が終わったら止める�
         const rows = (root['guide'] as (args: object) => { programs: object[] }[])(args);
 
         return args.services?.[0] === 'Service:1024'
-          ? rows.map((row) => ({ ...row, programs: [{ ...row.programs[0], ...onAir }] }))
+          ? rows.map((row) => ({
+              ...row,
+              programs: onAir === null ? [] : [{ ...row.programs[0], ...onAir }],
+            }))
           : rows;
       },
     }));
@@ -570,7 +574,7 @@ describe('スリープタイマーの「この番組が終わったら止める�
     fireEvent.click(await screen.findByRole('combobox', { name: 'スリープタイマー' }));
     fireEvent.click(await screen.findByRole('option', { name: 'この番組が終わったら止める' }));
 
-    onAir = { ...onAir, ...next };
+    onAir = next === null ? null : { ...onAir, ...next };
     await advance(70_000);
 
     expect(screen.queryByText(/プロ野球中継$/)).toBeNull();
