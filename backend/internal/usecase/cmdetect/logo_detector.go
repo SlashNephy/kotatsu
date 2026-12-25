@@ -486,7 +486,7 @@ func missingSections(times []float64, fps float64) []Section {
 // 壊れた時刻が少しあるだけで、その後の時刻がすべてずれるのを防ぐためである。
 func alignTimes(raw []float64, fps float64) []float64 {
 	out := make([]float64, 0, len(raw))
-	// shift は、ファイルの時刻に足して、区間を出すのに使う時刻にする量。previous は、前のフレームのファイルの時刻 (壊れていれば、直した後の時刻)。
+	// shift は、ファイルの時刻に足して、区間を出すのに使う時刻にする量。previous は、前のフレームのファイルの時刻 (壊れていれば、前のフレームの続きとみなした時刻)。
 	shift, previous := 0.0, 0.0
 	// broken は、時刻が壊れているとみなすフレームの終わり。
 	broken := 0
@@ -511,7 +511,7 @@ func alignTimes(raw []float64, fps float64) []float64 {
 }
 
 // brokenUntil は、i 番目のフレームで previous から飛んだ時刻が、maxTimeDetour のうちに previous の続きへ戻るなら、戻ったフレームの番号を返す。
-// 戻らなければ i を返す。戻った時刻は、間のフレームの数から見込む時刻と比べる。フレームが欠けることも、フレームレートの半分に減らすこともある
+// 戻らなければ i を返す。戻った時刻は、間のフレームの数から見込む時刻と比較する。フレームが欠けることも、フレームレートの半分に減らすこともある
 // (BS4K の HEVC) ので、見込みの 2 倍と missingGap までの遅れは、続きとみなす。
 func brokenUntil(raw []float64, i int, previous, fps float64) int {
 	limit := min(len(raw), i+int(maxTimeDetour.Seconds()*fps))

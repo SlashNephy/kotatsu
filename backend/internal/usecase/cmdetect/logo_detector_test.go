@@ -886,7 +886,7 @@ func TestAlignTimes(t *testing.T) {
 	}
 }
 
-// TestAlignTimesBroadcastRate は、放送のフレームレートで、時刻が乱れた所だけを直し、前後の空きを残すことを確認する。
+// TestAlignTimesBroadcastRate は、放送のフレームレートで、時刻が乱れた所だけを変え、前後の空きを残すことを確認する。
 func TestAlignTimesBroadcastRate(t *testing.T) {
 	t.Parallel()
 
