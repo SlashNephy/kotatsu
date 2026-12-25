@@ -269,6 +269,12 @@ func TestResolveWithoutNumber(t *testing.T) {
 
 		return &episode.Recorded{Episode: b.Episode, StartAt: b.StartAt, EndAt: b.EndAt}
 	}
+	linkedRecording := func(name string, count float64) *episode.Recorded {
+		r := recordedAt(name, 0, 0)
+		r.Episode.Anime = &episode.Anime{TID: 100, Count: count}
+
+		return r
+	}
 	tests := []struct {
 		name       string
 		broadcasts []*episode.Broadcast
@@ -337,6 +343,30 @@ func TestResolveWithoutNumber(t *testing.T) {
 			broadcasts: []*episode.Broadcast{broadcast{name: work + "（２０２６）「あさの霧笛」", serviceID: 1, startHour: 24}.build()},
 			recorded:   []*episode.Recorded{recordedAt(work+"（２０２６）「あさの霧笛」", 0, 0)},
 			want:       []outcome{keep},
+		},
+		{
+			name:       "the first year in parentheses",
+			broadcasts: []*episode.Broadcast{broadcast{name: work + "（1900）「あさの霧笛」", serviceID: 1, startHour: 24}.build()},
+			recorded:   []*episode.Recorded{recordedAt(work+"（1900）「あさの霧笛」", 0, 0)},
+			want:       []outcome{keep},
+		},
+		{
+			name:       "the last year in parentheses",
+			broadcasts: []*episode.Broadcast{broadcast{name: work + "（2099）「あさの霧笛」", serviceID: 1, startHour: 24}.build()},
+			recorded:   []*episode.Recorded{recordedAt(work+"（2099）「あさの霧笛」", 0, 0)},
+			want:       []outcome{keep},
+		},
+		{
+			name:       "the year and the number of the serial in parentheses",
+			broadcasts: []*episode.Broadcast{broadcast{name: work + "（2026）（51）「あさの霧笛」", serviceID: 1, startHour: 24}.build()},
+			recorded:   []*episode.Recorded{recordedAt(work+"（2026）（51）「あさの霧笛」", 0, 0)},
+			want:       []outcome{recorded},
+		},
+		{
+			name:       "recorded on the day before as the same episode by the anime",
+			broadcasts: []*episode.Broadcast{linked(broadcast{name: daily, serviceID: 1, startHour: 24}, 3)},
+			recorded:   []*episode.Recorded{linkedRecording(daily, 3)},
+			want:       []outcome{recorded},
 		},
 		{
 			name: "the same episode by the anime",
