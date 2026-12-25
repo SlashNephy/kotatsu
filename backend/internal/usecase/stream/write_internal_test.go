@@ -198,6 +198,74 @@ func TestStreamerWriteFollowsUnindexedSegment(t *testing.T) {
 	}
 }
 
+// TestStreamerFollowingOverlap は、追っかけ再生が次のセグメントへ移るときに、引き継ぎで重なった区間だけを切り詰め、
+// 途切れた間に PTS が戻ったり、半周を超えて進んだりしたときは、次のセグメントを始まりから流すことを確認する (設計書 5.4)。
+func TestStreamerFollowingOverlap(t *testing.T) {
+	t.Parallel()
+
+	origin := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	// 前のセグメントは、200〜203 番目の I フレーム (PTS は約 100 秒から) で、約 2 秒で終わる。
+	const lastFirst = 200
+	tests := []struct {
+		name string
+		// first は、次のセグメントの最初の I フレームの番号。ptsShift は、次のセグメントの PTS に足す時間。
+		first    byte
+		ptsShift time.Duration
+		// after は、前のセグメントの始まりから、次のセグメントの始まりまでの時間。
+		after time.Duration
+		// endedAfter は、前のセグメントの始まりから終わりまでの時間。0 なら約 2 秒。
+		endedAfter time.Duration
+		// open は、次のセグメントを書いている途中かどうか。
+		open bool
+		// want は、次のセグメントを流し始める I フレームの、セグメントの中の番号。流さなければ -1。
+		want     int
+		wantWait bool
+	}{
+		{name: "途切れた間に PTS が戻り、次のセグメントを書いている途中", first: 0, after: 10 * time.Minute, open: true, want: 0},
+		{name: "途切れた間に PTS が戻り、次のセグメントを書き終えている", first: 0, after: 10 * time.Minute, open: false, want: 0},
+		{name: "短く途切れた間に PTS が戻った", first: 0, after: 10 * time.Second, open: true, want: 0},
+		{name: "半周を超えて途切れ、PTS の前後が逆に見える", first: 204, ptsShift: 14 * time.Hour, after: 14 * time.Hour, open: true, want: 0},
+		{name: "途切れても PTS が進んでいる", first: 204, ptsShift: 10 * time.Minute, after: 10 * time.Minute, open: true, want: 0},
+		{name: "引き継ぎで重なり、次のセグメントを書いている途中", first: 202, after: time.Second, open: true, want: 2},
+		{name: "引き継ぎで重なり、次のセグメントを書き終えている", first: 202, after: time.Second, open: false, want: 2},
+		{name: "重なりより後の I フレームが、まだない", first: 200, after: time.Second, open: true, want: -1, wantWait: true},
+		{name: "全体が重なったまま書き終えた", first: 200, after: time.Second, open: false, want: -1},
+		{name: "引き継いだ mikan の時計が進んでいて、重ならないように見える", first: 202, after: 30 * time.Second, open: true, want: 2},
+		{name: "前のセグメントを書く間に時計が戻り、重ならないように見える", first: 202, after: time.Second, endedAfter: -5 * time.Minute, open: true, want: 2},
+		{name: "つなぎ直す前に時計が戻り、長く重なるように見える", first: 204, after: time.Second, endedAfter: 5 * time.Minute, open: true, want: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			last, _ := testSegment(t, lastFirst, origin, true)
+			if tt.endedAfter != 0 {
+				last.endedAt = new(origin.Add(tt.endedAfter))
+			}
+			next, _ := testSegment(t, tt.first, origin.Add(tt.after), true)
+			for i := range next.index {
+				next.index[i].PTS += int64(tt.ptsShift/time.Second) * ts.PTSClock
+			}
+			if tt.open {
+				next.open, next.endedAt = true, nil
+			}
+			tl := &fakeTimeline{segments: []*segment{last, next}, recording: true, joins: nil}
+
+			pieces, wait, err := newStreamer(nil, time.Millisecond).following(t.Context(), tl, last, framesPerSegment*ts.PacketSize, true)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantWait, wait)
+			if tt.want < 0 {
+				assert.Empty(t, pieces)
+
+				return
+			}
+			require.Len(t, pieces, 1)
+			assert.Same(t, next, pieces[0].segment)
+			assert.Equal(t, int64(tt.want)*ts.PacketSize, pieces[0].from)
+		})
+	}
+}
+
 // TestStreamerWriteSkipsDiscardedSegment は、追っかけ再生を開いたときに書き始めたばかりだったセグメントを、mikan が何も書かずに
 // 消しても、流すのをやめず、その後のセグメントへ進むことを確認する。消した後は、同じ名前で次のセグメントのファイルを作るので、
 // 前のセグメントを流し終えてから開くと、別のセグメントのファイルが開く。

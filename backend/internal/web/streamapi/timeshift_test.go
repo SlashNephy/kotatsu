@@ -104,6 +104,25 @@ func (f *timeshiftFixture) writeChunk(t *testing.T, name string, data []byte, st
 	return chunkID
 }
 
+// shiftIndex は、チャンク chunkID のインデックスの PTS を shift だけ進める。チャンクの内容は変えない。
+func (f *timeshiftFixture) shiftIndex(t *testing.T, chunkID uuid.UUID, shift time.Duration) {
+	t.Helper()
+
+	path := filepath.Join(f.dataDir, kago.IndexLocation(chunkID).Path)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	entries, err := ts.ReadIndex(bytes.NewReader(data))
+	require.NoError(t, err)
+	var index bytes.Buffer
+	writer, err := ts.NewIndexWriter(&index)
+	require.NoError(t, err)
+	for _, entry := range entries {
+		entry.PTS += int64(shift/time.Second) * ts.PTSClock
+		require.NoError(t, writer.Append(entry))
+	}
+	require.NoError(t, os.WriteFile(path, index.Bytes(), 0o600))
+}
+
 // get は、バッファを from の時刻を起点に、クエリ query の位置から取得する。
 // バッファは終わらないので、応答のヘッダーを受け取ったら、サービスをタイムシフトから外して、流し終えさせる。
 func (f *timeshiftFixture) get(t *testing.T, from time.Time, query string) *fetched {
@@ -311,6 +330,61 @@ func TestTimeshiftHandlerFollowsChunks(t *testing.T) {
 	require.NoError(t, err)
 	body.Write(rest)
 	assert.Equal(t, wantIFramePTS(), iframes(t, body.Bytes()))
+}
+
+// TestTimeshiftHandlerFollowsAfterPTSReset は、バッファを流している間に受信が途切れ、その間に放送局の PTS が戻っても、
+// 録り直した次のチャンクを始まりから流すことを確認する (設計書 5.4、5.7)。
+func TestTimeshiftHandlerFollowsAfterPTSReset(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// open は、録り直した次のチャンクを書いている途中かどうか。
+		open bool
+	}{
+		{name: "次のチャンクを書いている途中", open: true},
+		{name: "次のチャンクを書き終えている", open: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			data := loadTestTS(t)
+			f := newTimeshiftFixture(t, true)
+			first := f.writeChunk(t, "a.m2ts", data, f.origin, nil)
+			// 途切れる前の PTS は、録り直した後より 10 分進んでいた。
+			f.shiftIndex(t, first, 10*time.Minute)
+
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.server.URL+"/internal/streams/timeshift/"+serviceID+"?from="+f.origin.Format(time.RFC3339Nano), nil)
+			require.NoError(t, err)
+			resp, err := httpclienttest.New(t).Do(req)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+
+			// 途切れたところで前のチャンクを閉じ、2 分後に次のチャンクを作る。
+			_, err = f.pool.Exec(t.Context(), "UPDATE timeshift_chunks SET ended_at = $1 WHERE id = $2", f.origin.Add(6*time.Second), first)
+			require.NoError(t, err)
+			restartedAt := f.origin.Add(2 * time.Minute)
+			var endedAt *time.Time
+			if !tt.open {
+				endedAt = new(restartedAt.Add(6 * time.Second))
+			}
+			f.writeChunk(t, "b.m2ts", data, restartedAt, endedAt)
+
+			want := append(wantIFramePTS(), wantIFramePTS()...)
+			var body bytes.Buffer
+			buf := make([]byte, ts.PacketSize*64)
+			for len(iframes(t, body.Bytes()[:packetAligned(body.Len())])) < len(want) {
+				n, err := resp.Body.Read(buf)
+				body.Write(buf[:n])
+				require.NoError(t, err, "the chunk after the interruption must be streamed from its first keyframe")
+			}
+			assert.Equal(t, want, iframes(t, body.Bytes()[:packetAligned(body.Len())]))
+		})
+	}
 }
 
 // TestTimeshiftHandlerRejects は、流せないリクエストを拒否することを確認する。
