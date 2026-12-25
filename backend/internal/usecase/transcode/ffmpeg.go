@@ -78,6 +78,11 @@ func (e *FFmpegEncoder) Encode(ctx context.Context, src io.Reader, preset *kyusu
 	var stderr bytes.Buffer
 	cmd.Stderr = &limitedWriter{buf: &stderr, limit: stderrLimit}
 	if err := e.lowerer.Run(cmd); err != nil {
+		if ctx.Err() != nil {
+			// ctx のエラーを包まないと、nekonote が止まっただけでも River が失敗とみなし、試した回数に数える。
+			return fmt.Errorf("FFmpeg was stopped: %w", ctx.Err())
+		}
+
 		return fmt.Errorf("failed to transcode the recording: %w: %s", err, stderr.String())
 	}
 

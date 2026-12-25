@@ -76,6 +76,10 @@ func (c *FFmpegChapterer) Probe(ctx context.Context, in string) (*MP4Info, error
 	cmd.Stdout = &stdout
 	cmd.Stderr = &limitedWriter{buf: &stderr, limit: stderrLimit}
 	if err := c.lowerer.Run(cmd); err != nil {
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("ffprobe was stopped: %w", ctx.Err())
+		}
+
 		return nil, fmt.Errorf("failed to probe the MP4: %w: %s", err, stderr.String())
 	}
 	var out probeOutput
@@ -115,6 +119,10 @@ func (c *FFmpegChapterer) Rewrite(ctx context.Context, in, metadata, out string)
 	var stderr bytes.Buffer
 	cmd.Stderr = &limitedWriter{buf: &stderr, limit: stderrLimit}
 	if err := c.lowerer.Run(cmd); err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("FFmpeg was stopped: %w", ctx.Err())
+		}
+
 		return fmt.Errorf("failed to rewrite the chapters of the MP4: %w: %s", err, stderr.String())
 	}
 

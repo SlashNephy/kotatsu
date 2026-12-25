@@ -927,6 +927,10 @@ func (d *LogoDetector) frames(
 	}
 	wg.Wait()
 	if err := cmd.Wait(); err != nil {
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("FFmpeg was stopped: %w", ctx.Err())
+		}
+
 		return nil, fmt.Errorf("failed to read the frames with FFmpeg: %w: %s", err, strings.Join(log.tail, "; "))
 	}
 	// FFmpeg が読み終えた後に止められたときも、途中までのフレームを返さない。
@@ -1015,7 +1019,7 @@ type videoInfo struct {
 func probeVideo(ctx context.Context, input *Input) (*videoInfo, error) {
 	source := probeSource(input)
 	video, _ := input.streams()
-	out, err := runProbe(exec.CommandContext(ctx, ffprobeCommand, "-v", "error", "-select_streams", video,
+	out, err := runProbe(ctx, exec.CommandContext(ctx, ffprobeCommand, "-v", "error", "-select_streams", video,
 		"-show_entries", "stream=width,height,avg_frame_rate:format=duration", "-of", "json", "-f", "mpegts", "-i", source), input)
 	if err != nil {
 		return nil, fmt.Errorf("failed to probe the recording with ffprobe: %w", err)
@@ -1067,7 +1071,7 @@ func probeSource(input *Input) string {
 }
 
 // runProbe は、ffprobe の cmd を動かし、標準出力を返す。Open で渡すファイルは、頭の probeBytes だけを標準入力に流す。
-func runProbe(cmd *exec.Cmd, input *Input) ([]byte, error) {
+func runProbe(ctx context.Context, cmd *exec.Cmd, input *Input) ([]byte, error) {
 	if input.Open != nil {
 		file, err := input.open()
 		if err != nil {
@@ -1078,6 +1082,10 @@ func runProbe(cmd *exec.Cmd, input *Input) ([]byte, error) {
 	}
 	out, err := cmd.Output()
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("ffprobe was stopped: %w", ctx.Err())
+		}
+
 		return nil, fmt.Errorf("failed to run ffprobe: %w", err)
 	}
 
@@ -1090,7 +1098,7 @@ func runProbe(cmd *exec.Cmd, input *Input) ([]byte, error) {
 func probeFirstFrame(ctx context.Context, input *Input) int64 {
 	source := probeSource(input)
 	video, _ := input.streams()
-	out, err := runProbe(exec.CommandContext(ctx, ffprobeCommand, "-v", "error", "-select_streams", video, "-read_intervals", "%+2",
+	out, err := runProbe(ctx, exec.CommandContext(ctx, ffprobeCommand, "-v", "error", "-select_streams", video, "-read_intervals", "%+2",
 		"-show_entries", "frame=pts", "-of", "csv=p=0", "-f", "mpegts", "-i", source), input)
 	if err != nil {
 		return -1
