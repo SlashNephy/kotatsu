@@ -421,3 +421,94 @@ func TestAnalyzerCutoff(t *testing.T) {
 		})
 	}
 }
+
+// TestAnalyzerCutoffLongSegment は、統計を控える位置が、最初の I フレームから PTS の半周 (約 13 時間 15 分) を超えて離れていても、
+// その位置に届いたときの統計を控えることを確認する。
+func TestAnalyzerCutoffLongSegment(t *testing.T) {
+	t.Parallel()
+
+	const (
+		hour     = int64(3600 * ts.PTSClock)
+		wrap     = int64(1) << 33
+		halfWrap = wrap / 2
+	)
+	// hourly は、最初の I フレームから 1 時間おきに end まで続け、end で終わる I フレームの、最初の I フレームからのティックの数を返す。
+	hourly := func(end int64) []int64 {
+		ticks := []int64{}
+		for at := int64(0); at < end; at += hour {
+			ticks = append(ticks, at)
+		}
+
+		return append(ticks, end)
+	}
+	tests := []struct {
+		name string
+		// first は、最初の I フレームの PTS。
+		first int64
+		// ticks は、I フレームごとの、最初の I フレームからのティックの数。2 つ目と最後の I フレームの直前で 1 パケットずつ落とす。
+		ticks []int64
+		// cutoff は、統計を控える位置の、最初の I フレームからのティックの数。
+		cutoff int64
+		// wantBefore は、控えた統計の、映像のドロップの数。nil なら控えない。
+		wantBefore *int64
+	}{
+		{name: "12 時間", first: 1000, ticks: append(hourly(12*hour), 13*hour), cutoff: 12 * hour, wantBefore: new(int64(1))},
+		{name: "ちょうど半周", first: 1000, ticks: append(hourly(halfWrap), halfWrap+hour), cutoff: halfWrap, wantBefore: new(int64(1))},
+		{name: "半周を 1 ティック超える", first: 1000, ticks: append(hourly(halfWrap+1), halfWrap+hour), cutoff: halfWrap + 1, wantBefore: new(int64(1))},
+		{name: "20 時間", first: 1000, ticks: append(hourly(20*hour), 21*hour), cutoff: 20 * hour, wantBefore: new(int64(1))},
+		{name: "20 時間の間に PTS が一周する", first: wrap - 1000, ticks: append(hourly(20*hour), 21*hour), cutoff: 20 * hour, wantBefore: new(int64(1))},
+		{name: "20 時間で、位置に届かなければ控えない", first: 1000, ticks: hourly(20 * hour), cutoff: 20*hour + 1, wantBefore: nil},
+		{name: "最初の I フレームが位置と同じなら、そこで控える", first: 1000, ticks: []int64{0, hour, 2 * hour}, cutoff: 0, wantBefore: new(int64(0))},
+		{name: "最初の I フレームが位置の直後なら、そこで控える", first: 1000, ticks: []int64{0, hour, 2 * hour}, cutoff: -ts.PTSClock, wantBefore: new(int64(0))},
+		{
+			name: "PTS が途中で少し戻っても、位置に届いたときに控える", first: 1000,
+			ticks: []int64{0, hour, 2 * hour, hour, 2 * hour, 3 * hour, 4 * hour}, cutoff: 3 * hour, wantBefore: new(int64(1)),
+		},
+		{
+			name: "PTS が最初の I フレームより前に戻っても、戻った後の位置に届いたときに控える", first: 20 * hour,
+			ticks: []int64{0, hour, -10 * hour, -9 * hour, -8 * hour, -7 * hour}, cutoff: -8 * hour, wantBefore: new(int64(1)),
+		},
+		{
+			name: "PTS が戻った先が位置と同じなら、そこで控える", first: 20 * hour,
+			ticks: []int64{0, hour, -10 * hour, -9 * hour}, cutoff: -10 * hour, wantBefore: new(int64(1)),
+		},
+		{
+			name: "位置の反対側で PTS が少し戻っても、届いたとはみなさない", first: 1000,
+			ticks: []int64{0, hour, halfWrap + 1, halfWrap - 1, halfWrap + hour, 26 * hour, 26*hour + 1}, cutoff: 26 * hour, wantBefore: new(int64(1)),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var patCC, pmtCC, videoCC byte
+			pkts := psiPackets(0x0000, &patCC, patSection(0, map[uint16]uint16{programNum: pmtPID}))
+			pkts = append(pkts, psiPackets(pmtPID, &pmtCC, pmtSection(0, esEntry{streamType: 0x02, pid: videoPID}))...)
+			for i, ticks := range tt.ticks {
+				if i == 1 || i == len(tt.ticks)-1 {
+					videoCC++
+				}
+				pts := (tt.first + ticks + wrap) % wrap
+				header := pesHeader([5]byte{
+					0x21 | byte(pts>>30&0x07)<<1, byte(pts >> 22), byte(pts>>15&0x7F)<<1 | 1, byte(pts >> 7), byte(pts&0x7F)<<1 | 1,
+				})
+				pkts = append(pkts, videoPacket(&videoCC, true, false, header, pictureHeader(1)))
+			}
+			analyzer := ts.NewAnalyzer(&ts.AnalyzerOptions{Index: nil, CutoffPTS: new((tt.first + tt.cutoff + wrap) % wrap)})
+			_, err := analyzer.Write(join(pkts))
+			require.NoError(t, err)
+			stats := analyzer.Stats()
+
+			assert.Equal(t, new(tt.first), stats.FirstPTS)
+			assert.Equal(t, int64(2), statsOf(stats, videoPID).Drops)
+			if tt.wantBefore == nil {
+				assert.Nil(t, stats.PIDsBeforeCutoff)
+
+				return
+			}
+			idx := slices.IndexFunc(stats.PIDsBeforeCutoff, func(s *ts.PIDStats) bool { return s.PID == videoPID })
+			require.NotEqual(t, -1, idx)
+			assert.Equal(t, *tt.wantBefore, stats.PIDsBeforeCutoff[idx].Drops)
+		})
+	}
+}

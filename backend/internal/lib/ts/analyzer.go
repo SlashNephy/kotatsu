@@ -53,6 +53,8 @@ type Analyzer struct {
 	// cutoffPTS と beforeCutoff は、AnalyzerOptions.CutoffPTS と、そこに届いたときの PID ごとの統計。届いていなければ nil。
 	cutoffPTS    *int64
 	beforeCutoff []*PIDStats
+	// lastPTS は、最後に見つけた I フレームの PTS。まだ見つかっていなければ nil。
+	lastPTS *int64
 	// onLogo は、CDT でロゴを読んだときに呼ぶ (#1308)。nil なら CDT を読まない。
 	onLogo func(*Logo)
 	onNIT  func(*NIT)
@@ -202,6 +204,7 @@ func NewAnalyzer(opts *AnalyzerOptions) *Analyzer {
 		clock:              nil,
 		cutoffPTS:          cutoff,
 		beforeCutoff:       nil,
+		lastPTS:            nil,
 		onLogo:             onLogo,
 		onNIT:              onNIT,
 		onSDT:              onSDT,
@@ -438,12 +441,30 @@ func (a *Analyzer) handleVideo(pkt *packet, offset int64, dropped bool) {
 	if a.firstPTS == nil {
 		a.firstPTS = new(entry.PTS)
 	}
-	if a.cutoffPTS != nil && a.beforeCutoff == nil && PTSDiff(*a.cutoffPTS, entry.PTS) >= 0 {
+	if a.beforeCutoff == nil && a.reachedCutoff(entry.PTS) {
 		a.beforeCutoff = a.pidStats()
 	}
+	a.lastPTS = new(entry.PTS)
 	if a.index != nil && a.indexErr == nil {
 		a.indexErr = a.index.Append(entry)
 	}
+}
+
+// reachedCutoff は、PTS が pts の I フレームで、cutoffPTS に届いたかを返す。
+// pts が cutoffPTS と同じか、前の I フレームから pts まで進む間に cutoffPTS を過ぎたら、届いたとする。
+// cutoffPTS と pts の差の符号だけで決めると、差が半周 (約 13 時間 15 分) を超えるセグメントで、最初の I フレームから届いたことになる (#2318 と同じ)。
+// 最初の I フレームには前の I フレームがないので、cutoffPTS を過ぎてから MaxKeyframeInterval より短ければ届いたとする。
+func (a *Analyzer) reachedCutoff(pts int64) bool {
+	if a.cutoffPTS == nil {
+		return false
+	}
+	step := int64(MaxKeyframeInterval/time.Second) * PTSClock
+	if a.lastPTS != nil {
+		step = PTSDiff(*a.lastPTS, pts)
+	}
+	passed := PTSDiff(*a.cutoffPTS, pts)
+
+	return passed == 0 || (passed > 0 && passed < step)
 }
 
 // probeVideoFormat は、映像の先頭をバッファし、映像の形式を読み終えたら保持する (#1310)。
