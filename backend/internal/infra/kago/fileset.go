@@ -78,6 +78,12 @@ func (s *FileSet) Contains(checker *Checker, location Location) (bool, error) {
 	return checker.linked(s, location)
 }
 
+// Inspected は、集まりの場所に、シンボリックリンクかどうかも確認できないものがあれば、その理由を返す。
+// 確認できない場所がシンボリックリンクなら、Contains が集まりにないとしたファイルも、その先かもしれない。ファイルを消す前に呼ぶ。
+func (s *FileSet) Inspected(checker *Checker) error {
+	return checker.linkTargets(s).uninspected
+}
+
 // foldName は、パスのファイル名の、大文字と小文字と Unicode の正規化をそろえて返す。
 func foldName(rel string) string {
 	return strings.ToLower(norm.NFC.String(path.Base(rel)))
@@ -96,9 +102,11 @@ type foundFile struct {
 }
 
 // linkTargets は、シンボリックリンクの先のファイル。err は、先を確認できなかったリンクがあるときの、その理由。
+// uninspected は、シンボリックリンクかどうかも確認できなかった場所があるときの、その理由。
 type linkTargets struct {
-	files []os.FileInfo
-	err   error
+	files       []os.FileInfo
+	err         error
+	uninspected error
 }
 
 // sameEntry は、見つけたファイル found と、foldName の同じ recorded が、同じディレクトリの同じ名前のファイルかを返す。
@@ -142,11 +150,7 @@ func (c *Checker) lookalike(found os.FileInfo, recorded Location) error {
 // linked は、found が、files の場所にあるシンボリックリンクの先のファイルかを返す。リンクの先を消すと、記録したファイルを開けなくなる。
 // リンクの先は名前が違うこともあるので、files の場所を、初めて呼ばれたときに 1 回だけすべて確認する。
 func (c *Checker) linked(files *FileSet, found Location) (bool, error) {
-	targets, ok := c.links[files]
-	if !ok {
-		targets = c.linkTargets(files)
-		c.links[files] = targets
-	}
+	targets := c.linkTargets(files)
 	if len(targets.files) > 0 {
 		file := c.file(found)
 		if file.err != nil {
@@ -160,8 +164,13 @@ func (c *Checker) linked(files *FileSet, found Location) (bool, error) {
 	return false, targets.err
 }
 
+// linkTargets は、files の場所にあるシンボリックリンクの先を返す。結果を Close まで使い回す。
 func (c *Checker) linkTargets(files *FileSet) *linkTargets {
-	targets := &linkTargets{files: []os.FileInfo{}, err: nil}
+	if targets, ok := c.links[files]; ok {
+		return targets
+	}
+	targets := &linkTargets{files: []os.FileInfo{}, err: nil, uninspected: nil}
+	c.links[files] = targets
 	for location := range files.locations {
 		// 生成ファイルとタイムシフトのチャンクは、Kotatsu が普通のファイルとして書く。
 		if location.PoolID == DataPoolID || location.PoolID == TimeshiftPoolID {
@@ -171,10 +180,17 @@ func (c *Checker) linkTargets(files *FileSet) *linkTargets {
 		if err != nil {
 			continue
 		}
-		// 確認できない場所があっても、シンボリックリンクと分からなければ飛ばす。1 つの場所のために、名前の違うファイルまで
-		// 確認できないものにしないためである。名前の同じファイルは、sameEntry が確認できないものとしている。
 		info, err := os.Lstat(name)
-		if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		if err != nil {
+			// 1 つの場所のために、名前の違うファイルまで確認できないものにしないよう、Contains の結果には入れない。
+			// 名前の同じファイルは、sameEntry が確認できないものとしている。ファイルシステムに置けない長さの名前なら、ファイルはない。
+			if !notFound(err) && !nameTooLong(err) {
+				targets.uninspected = fmt.Errorf("failed to inspect a file in pool %s: %w", location.PoolID, err)
+			}
+
+			continue
+		}
+		if info.Mode()&os.ModeSymlink == 0 {
 			continue
 		}
 		// リンクの先は、ほかのプールにあることもあるので、プールの中に限らずに確認する。

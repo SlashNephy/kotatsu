@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -394,6 +395,56 @@ func TestDeleteOrphansLogsUncheckedFiles(t *testing.T) {
 			if tt.logged {
 				assert.Contains(t, logs.String(), kago.ErrPoolNotMounted.Error())
 			} else {
+				assert.Empty(t, logs.String())
+			}
+		})
+	}
+}
+
+// TestDeleteOrphansUninspectableRecord は、記録した場所の 1 つを確認できないと、名前の違うファイルも、一覧には出すが消さないことを確認する。
+// 記録したパスがシンボリックリンクで、消すよう頼まれたファイルがその先かもしれないためである。
+func TestDeleteOrphansUninspectableRecord(t *testing.T) {
+	t.Parallel()
+
+	const leftover = "別/0001.m2ts"
+	tests := []struct {
+		name     string
+		recorded string
+		want     *library.DeleteOrphansResult
+	}{
+		{name: "ディレクトリを開けない", recorded: "loop/録画済み.m2ts", want: &library.DeleteOrphansResult{Deleted: 0, Skipped: 1}},
+		// ファイルシステムに置けない長さの名前なら、シンボリックリンクもない。
+		{name: "名前が長すぎる", recorded: strings.Repeat("a", 300) + ".m2ts", want: &library.DeleteOrphansResult{Deleted: 1, Skipped: 0}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			f.recording(t, completed, false)
+			f.insertSegment(t, poolID, tt.recorded)
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, leftover))
+			// 自分自身を指すシンボリックリンクの中は、確認できない。
+			require.NoError(t, os.Symlink(filepath.Join(dir, "loop"), filepath.Join(dir, "loop")))
+			f.clock.Advance(time.Since(f.clock.Now()) + 2*time.Hour)
+			var logs bytes.Buffer
+			lib := library.New(f.clock, audit.NewRecorder(f.clock), kago.New(map[string]string{poolID: dir}, nil).WithDataDir(t.TempDir()),
+				slog.New(slog.NewTextHandler(&logs, nil)))
+
+			found, err := lib.FindOrphans(t.Context(), f.pool)
+			require.NoError(t, err)
+			require.Len(t, found, 1)
+			assert.Equal(t, leftover, found[0].Entry.Path)
+
+			result, err := lib.DeleteOrphans(t.Context(), f.pool, audit.User(f.userID), []*library.OrphanTarget{{PoolID: poolID, Path: leftover, SegmentDir: false}})
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, result)
+			if tt.want.Skipped > 0 {
+				assert.FileExists(t, filepath.Join(dir, leftover))
+				assert.Contains(t, logs.String(), "failed to inspect a file in pool")
+			} else {
+				assert.NoFileExists(t, filepath.Join(dir, leftover))
 				assert.Empty(t, logs.String())
 			}
 		})

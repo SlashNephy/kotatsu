@@ -158,14 +158,17 @@ func TestFileSetContainsUninspectable(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// recorded は、確認できない記録のパス。link なら、自分自身を指すシンボリックリンクを置く。
+		// recorded は、確認できない記録のパス。link があれば、そこに、自分自身を指すシンボリックリンクを置く。
 		recorded string
-		link     bool
+		link     string
 		wantErr  bool
+		// inspected は、記録した場所をすべて確認できたとするかどうか。
+		inspected bool
 	}{
-		{name: "開けない長さの名前", recorded: strings.Repeat("a", 300) + ".m2ts", link: false, wantErr: false},
+		{name: "開けない長さの名前", recorded: strings.Repeat("a", 300) + ".m2ts", link: "", wantErr: false, inspected: true},
+		{name: "確認できないディレクトリの中", recorded: "loop/番組.m2ts", link: "loop", wantErr: false, inspected: false},
 		// リンクの先は名前が違うことがあるので、どのファイルも、リンクの先でないとは言い切れない。
-		{name: "先を確認できないシンボリックリンク", recorded: "番組.m2ts", link: true, wantErr: true},
+		{name: "先を確認できないシンボリックリンク", recorded: "番組.m2ts", link: "番組.m2ts", wantErr: true, inspected: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -173,8 +176,8 @@ func TestFileSetContainsUninspectable(t *testing.T) {
 
 			dir := t.TempDir()
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "別の番組.m2ts"), []byte("ts"), 0o600))
-			if tt.link {
-				require.NoError(t, os.Symlink(filepath.Join(dir, tt.recorded), filepath.Join(dir, tt.recorded)))
+			if tt.link != "" {
+				require.NoError(t, os.Symlink(filepath.Join(dir, tt.link), filepath.Join(dir, tt.link)))
 			}
 			files := kago.NewFileSet()
 			files.Add(kago.Location{PoolID: poolMain, Path: tt.recorded})
@@ -183,6 +186,7 @@ func TestFileSetContainsUninspectable(t *testing.T) {
 
 			got, err := files.Contains(checker, kago.Location{PoolID: poolMain, Path: "別の番組.m2ts"})
 			assert.False(t, got)
+			assert.Equal(t, tt.inspected, files.Inspected(checker) == nil)
 			if tt.wantErr {
 				require.Error(t, err)
 			} else {

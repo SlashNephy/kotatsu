@@ -166,6 +166,10 @@ func (l *Library) deleteOrphan(ctx context.Context, db Database, actor *audit.Ac
 	if !orphan {
 		return ErrNotOrphan
 	}
+	// 一覧に出すだけなら取り返しがつくが、消すと戻せないので、記録した場所をすべて確認できるときだけ消す。
+	if err := used.files.Inspected(checker); err != nil {
+		return fmt.Errorf("%w: %w", errUnchecked, err)
+	}
 
 	// 監査ログを書けなければ消さず、消せなければ監査ログを残さない。
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
