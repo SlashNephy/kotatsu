@@ -3130,8 +3130,10 @@
     "unknownSeries": "作品名を取得していません",
     "overridden": "管理者が指定",
     "attributionNote": "作品とエピソードの情報は、TMDBから取得しています",
+    "unlinked": "TMDBの作品に結びついていません",
     "override": {
       "button": "作品を直す",
+      "decide": "作品を決める",
       "help": "番組名から読んだ作品名の番組を、すべてこの作品に結びつけます。反映は次の照合を待ちます。",
       "series": "TMDBの作品のIDかURL",
       "invalid": "TMDBの作品のIDかURL（/tv/の後に数字）を入れてください",

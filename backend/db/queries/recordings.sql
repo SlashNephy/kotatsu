@@ -42,8 +42,15 @@ UPDATE recording_files SET size = @size, ended_at = @ended_at WHERE id = @id;
 
 -- name: AddRecordingStats :exec
 -- 書き終えたセグメントのドロップ、エラー、スクランブルを、録画の集計に足す。judged_drops は、判定対象のドロップ (設計書 5.3)。
-UPDATE recordings SET drops = drops + @drops, judged_drops = judged_drops + @judged_drops, errors = errors + @errors, scrambled = scrambled + @scrambled, updated_at = @now
-WHERE id = @id;
+-- DB の応答だけが失われると、同じ書き込みをやり直す。二重に足さないよう、セグメントの PID ごとの集計 (#473) を同じ文で書き、
+-- 書いてあれば足さない。
+WITH counted AS (
+  UPDATE recording_files SET pid_stats = @pid_stats WHERE recording_files.id = @file_id AND pid_stats IS NULL
+  RETURNING recording_id
+)
+UPDATE recordings r SET drops = r.drops + @drops, judged_drops = r.judged_drops + @judged_drops, errors = r.errors + @errors,
+  scrambled = r.scrambled + @scrambled, updated_at = @now
+FROM counted WHERE r.id = counted.recording_id;
 
 -- name: FinishRecording :exec
 -- 録画を state で終える。失敗のエラーの本文 (#1467) は、失敗でなければ NULL を渡して消す。失敗に変わったときは、同じ文で失敗の累計に足す (#960)。すでに失敗の録画を、もう一度失敗で終えても足さない。
@@ -169,6 +176,10 @@ SELECT * FROM recording_files WHERE recording_id = @recording_id AND ended_at IS
 -- name: SetRecordingGaps :exec
 -- 録画の途切れた区間を記録する。録画を終えるときは、セグメントの時間の範囲から求める。インポートした録画では、解析して求める (#2680)。
 UPDATE recordings SET gaps = @gaps, updated_at = @now WHERE id = @id;
+
+-- name: SetRecordingGapsAndState :exec
+-- 録画のセグメントの記録を消したときに、途切れた区間と、それで決め直した状態を記録する。
+UPDATE recordings SET gaps = @gaps, state = @state, updated_at = @now WHERE id = @id;
 
 -- name: LockRecordingState :one
 -- 録画の状態を決め直す前に、今の状態を読む。書き換えるまでに状態が変わらないよう、行をロックする。

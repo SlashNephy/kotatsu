@@ -256,11 +256,12 @@ function Player({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const variables = { library, path };
+  // 再生を始める位置は、開いたときに一度だけ決める。ほかの端末で進めた位置から始めるよう、必ずサーバーから読む。
   const {
     libraryFile: file,
     transcoding,
     viewer,
-  } = useLazyLoadQuery<libraryPlayFileQuery>(playQuery, variables);
+  } = useLazyLoadQuery<libraryPlayFileQuery>(playQuery, variables, { fetchPolicy: 'network-only' });
   const autoCaptions = file.autoCaptions.map((caption) => ({
     from: caption.startSeconds,
     to: caption.endSeconds,

@@ -70,6 +70,11 @@ ON CONFLICT (title_key) DO UPDATE SET tmdb_series_id = excluded.tmdb_series_id, 
 -- name: DeleteDramaTitleOverride :execrows
 DELETE FROM drama_title_overrides WHERE title_key = @title_key;
 
+-- name: LockDramaTitleOverride :exec
+-- 作品名 title_key の上書きを変えるのと、照合した結果を書くのを、1 つずつにする。トランザクションの終わりまで持つ。
+-- 上書きのない作品名には行がなく、行のロックでは待ち合わせられない。待つ間にコミットされた上書きを読めるよう、読むのとは別の文でロックを取る。
+SELECT pg_advisory_xact_lock(hashtext('kotatsu.drama_title_override'), hashtext(@title_key::text));
+
 -- name: UnfinalizeDramaMatches :execrows
 -- 作品名 title_key の、番組表にある番組の結びつきの確定を外し、次の照合で照合し直させる。管理者が上書きを変えたときに使う。
 UPDATE program_drama_matches m SET finalized_at = NULL

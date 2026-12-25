@@ -1650,6 +1650,17 @@ func (q *Queries) LockAnimeChannelOverride(ctx context.Context, serviceID int64)
 	return i, err
 }
 
+const lockAnimeChannels = `-- name: LockAnimeChannels :exec
+SELECT pg_advisory_xact_lock(hashtext('kotatsu.anime_channels'))
+`
+
+// チャンネルの対応 (取り込んだ対応と管理者の上書き) を変える前に、照合した結果を書いているトランザクションが終わるのを待つ。
+// トランザクションの終わりまで持ち、その間は、照合した結果を書くのを待たせる。
+func (q *Queries) LockAnimeChannels(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockAnimeChannels)
+	return err
+}
+
 const lockAnimeImport = `-- name: LockAnimeImport :exec
 SELECT pg_advisory_xact_lock(hashtext('kotatsu.anime_import'), hashtext($1::text))
 `
@@ -1773,6 +1784,17 @@ type SaveAnimeMatchCursorParams struct {
 
 func (q *Queries) SaveAnimeMatchCursor(ctx context.Context, arg SaveAnimeMatchCursorParams) error {
 	_, err := q.db.Exec(ctx, saveAnimeMatchCursor, arg.EpgVersion, arg.Now)
+	return err
+}
+
+const shareAnimeChannels = `-- name: ShareAnimeChannels :exec
+SELECT pg_advisory_xact_lock_shared(hashtext('kotatsu.anime_channels'))
+`
+
+// 照合した結果を書いている間、チャンネルの対応を変えるのを待たせる。書くトランザクションどうしは待たない。
+// 待つ間にコミットされた対応を読めるよう、対応を読むのとは別の文でロックを取る。
+func (q *Queries) ShareAnimeChannels(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, shareAnimeChannels)
 	return err
 }
 

@@ -157,8 +157,12 @@ func TranscodePresets() []string {
 
 // TranscodedPath は、録画の最初のセグメントのパス segment から、画質 preset で変換した MP4 のパスを作る。拡張子を、画質と .mp4 に変える。
 // 例: anime/foo.m2ts → anime/foo.720p.mp4
+//
+// 名前が長さの上限を超えるときは、FitFileName で切り詰める。同じ segment と preset からは、いつも同じパスを作る。
 func TranscodedPath(segment, preset string) string {
-	return strings.TrimSuffix(segment, path.Ext(segment)) + "." + preset + ".mp4"
+	dir, name := path.Split(segment)
+
+	return dir + FitFileName(strings.TrimSuffix(name, path.Ext(name)), "."+preset+".mp4")
 }
 
 const (

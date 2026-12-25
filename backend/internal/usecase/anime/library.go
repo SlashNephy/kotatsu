@@ -80,7 +80,7 @@ const libraryMatchPeriod = time.Hour
 // EnqueueLibraryMatchTx は、tx の中で、ライブラリのファイルの放送 broadcast を照合するジョブを入れる (#2930)。
 // 同じ放送のジョブは、終えたものも含めて、1 時間に 1 回までにする。照合できずに終えたジョブの後も、1 時間は入れない。
 func EnqueueLibraryMatchTx(ctx context.Context, tx pgx.Tx, inserter Inserter, broadcast *LibraryBroadcast) error {
-	args := MatchArgs{Mode: MatchModeLibrary, Library: broadcast}
+	args := MatchArgs{Mode: MatchModeLibrary, Library: broadcast, Request: ""}
 	opts := &river.InsertOpts{UniqueOpts: river.UniqueOpts{
 		ByArgs: true, ByPeriod: libraryMatchPeriod, ByState: rivertype.UniqueOptsByStateDefault(),
 	}}

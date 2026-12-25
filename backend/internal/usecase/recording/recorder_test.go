@@ -1127,8 +1127,13 @@ func newDrainedStream(data []byte) *drainedStream {
 func (s *drainedStream) OpenServiceStream(ctx context.Context, _ int64, _ *tunerserver.StreamOptions) (io.ReadCloser, error) {
 	reader, writer := io.Pipe()
 	go func() {
-		// io.Pipe の Write は、読む側がすべて読むまで戻らない。
-		if _, err := writer.Write(s.data); err == nil {
+		// io.Pipe の Write は、読む側がすべて読むまで戻らない。ただし、読んだ側が最後の分を書いて解析する前に戻ることがある。
+		// 読む側は解析を終えてから次を読むので、空の Write が戻る (次の Read が来る) まで待つ。
+		_, err := writer.Write(s.data)
+		if err == nil {
+			_, err = writer.Write(nil)
+		}
+		if err == nil {
 			s.drained <- struct{}{}
 		}
 		<-ctx.Done()
@@ -1138,7 +1143,7 @@ func (s *drainedStream) OpenServiceStream(ctx context.Context, _ int64, _ *tuner
 	return reader, nil
 }
 
-// wait は、ストリームを 1 回読み終えるまで待つ。
+// wait はストリームを 1 回読み終え、読んだ側が解析を終えるまで待つ。
 func (s *drainedStream) wait(t *testing.T) {
 	t.Helper()
 

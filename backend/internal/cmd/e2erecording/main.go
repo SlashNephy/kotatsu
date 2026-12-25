@@ -659,6 +659,9 @@ func cancelledAfterStart(ctx context.Context, s *stack) error {
 	// Mirakurun は、終了時刻が未定の番組の長さを 1 ミリ秒で返す。
 	news := newProgram(newsEventID, "E2E の臨時ニュース", startAt, time.Millisecond)
 	cancelled := newProgram(cancelledEventID, "E2E の取り消される番組", startAt.Add(20*time.Second), 20*time.Second)
+	// モックの番組表に初めからある番組は、30 分ごとに切り替わる。番組表を組み直すまでに次の番組が始まると、
+	// ニュースの終わりを、出し直した番組ではなくその番組の開始と推し量るので、先に消しておく。
+	s.fake.ForgetPrograms(network, service)
 	s.fake.AddProgram(cancelled)
 	rec, err := s.recordProgram(ctx, serviceID, news)
 	if err != nil {
@@ -817,7 +820,7 @@ func (s *stack) recordProgram(ctx context.Context, serviceID int64, program *fak
 	}
 	clk := clock.Real{}
 	reservation, _, err := reserve.NewReservations(clk, audit.NewRecorder(clk)).CreateProgram(ctx, s.pool, audit.System("e2e"), &reserve.ProgramInput{
-		ServiceID: serviceID, EventID: int64(program.EventID), FollowEventRelay: false, Overrides: nil,
+		ServiceID: serviceID, EventID: int64(program.EventID), FollowEventRelay: false, Overrides: nil, EnableExisting: false,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to reserve: %w", err)
@@ -1042,7 +1045,7 @@ func (s *stack) start(ctx context.Context, binary, role string) (*process, error
 
 // startOn は、start と同じく起動し、DB には dbURL でつながせる。
 func (s *stack) startOn(ctx context.Context, binary, role, dbURL string) (*process, error) {
-	address, err := freeAddress(ctx)
+	address, err := s.freeAddress(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -1072,15 +1075,21 @@ func (s *stack) startOn(ctx context.Context, binary, role, dbURL string) (*proce
 	return p, nil
 }
 
-func freeAddress(ctx context.Context) (string, error) {
+// freeAddress は、空いているポートのアドレスを返す。空きを確認してからプロセスが使うまでの間に、次に起動するプロセスにも
+// 同じポートを選ばないよう、この場面で既に選んだものを避ける。避けたポートは、選び終わるまで開いたままにし、続けて選ばれないようにする。
+func (s *stack) freeAddress(ctx context.Context) (string, error) {
 	var config net.ListenConfig
-	ln, err := config.Listen(ctx, "tcp", "127.0.0.1:0")
-	if err != nil {
-		return "", fmt.Errorf("failed to find a free port: %w", err)
+	for {
+		ln, err := config.Listen(ctx, "tcp", "127.0.0.1:0")
+		if err != nil {
+			return "", fmt.Errorf("failed to find a free port: %w", err)
+		}
+		address := ln.Addr().String()
+		defer ln.Close()
+		if !slices.ContainsFunc(s.processes, func(p *process) bool { return p.address == address }) {
+			return address, nil
+		}
 	}
-	defer ln.Close()
-
-	return ln.Addr().String(), nil
 }
 
 // terminate は、プロセスに SIGTERM を送る。Kubernetes が Pod を止めるときと同じ。

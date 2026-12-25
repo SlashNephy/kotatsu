@@ -349,6 +349,93 @@ func TestEngineDoesNotRecreateDisabledReservations(t *testing.T) {
 	assert.Empty(t, f.reserved(t))
 }
 
+// TestEngineDoesNotRecreateDeletedManualReservations は、ルールにも一致する手動予約をユーザーが消したら、無効にしたルール予約に戻し、
+// 次の照合で予約し直さないことを確認する。
+func TestEngineDoesNotRecreateDeletedManualReservations(t *testing.T) {
+	t.Parallel()
+
+	for name, ruleFirst := range map[string]bool{"ルール予約を手動で予約し直した": true, "手動で予約した後にルールを作った": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newEngineFixture(t)
+			reserveProgram := func() {
+				_, _, err := f.reservations.CreateProgram(t.Context(), f.pool, f.user, &reserve.ProgramInput{
+					ServiceID: serviceID(), EventID: 5, FollowEventRelay: false, Overrides: &domain.RecordingOverrides{EndMarginSeconds: new(120)},
+				})
+				require.NoError(t, err)
+			}
+			if !ruleFirst {
+				reserveProgram()
+			}
+			r := f.createRule(t, `テスト番組 5$`, nil)
+			f.run(t)
+			if ruleFirst {
+				reserveProgram()
+			}
+
+			require.NoError(t, f.reservations.Delete(t.Context(), f.pool, f.user, f.reservationOf(t, 5).ID))
+			assert.Zero(t, f.run(t).Created)
+			got := f.reservationOf(t, 5)
+			assert.False(t, got.Enabled)
+			assert.Equal(t, domain.ReservationKindRule, got.Kind)
+			assert.Equal(t, new(domain.RecordingOverrides), got.Overrides)
+
+			// ルールを消すと、無効にした予約も消える。
+			require.NoError(t, f.rules.Delete(t.Context(), f.pool, f.user, r.ID))
+			assert.Equal(t, 1, f.run(t).Deleted)
+			assert.Empty(t, f.reserved(t))
+		})
+	}
+}
+
+// TestEngineKeepsReservationsPromotedWhileMatching は、照合がルール予約を消す前に、ユーザーが手動で予約し直したら、
+// 手動予約を消さないことを確認する。
+func TestEngineKeepsReservationsPromotedWhileMatching(t *testing.T) {
+	t.Parallel()
+
+	f := newEngineFixture(t)
+	r := f.createRule(t, `テスト番組 5$`, nil)
+	f.run(t)
+	_, err := f.rules.Update(t.Context(), f.pool, f.user, r.ID, unmatchedInput(r))
+	require.NoError(t, err)
+
+	// 手動の予約を確定する前に照合を始め、消そうとして行のロックを待つところまで進めてから確定する。
+	tx, err := f.pool.Begin(t.Context())
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
+	_, _, err = f.reservations.CreateProgram(t.Context(), tx, f.user, &reserve.ProgramInput{
+		ServiceID: serviceID(), EventID: 5, FollowEventRelay: false, Overrides: nil,
+	})
+	require.NoError(t, err)
+	type outcome struct {
+		result *rule.Result
+		err    error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		result, err := f.engine.Run(t.Context())
+		done <- outcome{result: result, err: err}
+	}()
+	require.Eventually(t, func() bool {
+		var waiting bool
+		err := f.pool.QueryRow(t.Context(),
+			"SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')").Scan(&waiting)
+
+		return err == nil && waiting
+	}, 10*time.Second, 10*time.Millisecond)
+	require.NoError(t, tx.Commit(t.Context()))
+
+	got := <-done
+	require.NoError(t, got.err)
+	assert.Zero(t, got.result.Deleted)
+	assert.Equal(t, map[int64]bool{5: true}, f.reserved(t))
+
+	// ルールにはもう一致しないので、ユーザーが消したら、無効にしたルール予約に戻さずに消す。
+	require.NoError(t, f.reservations.Delete(t.Context(), f.pool, f.user, f.reservationOf(t, 5).ID))
+	assert.Empty(t, f.reserved(t))
+}
+
 func TestEngineIgnoresProgramsWithUndecidedEnd(t *testing.T) {
 	t.Parallel()
 

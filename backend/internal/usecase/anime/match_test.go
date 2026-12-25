@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/SlashNephy/kotatsu/internal/infra/syobocal"
 	"github.com/SlashNephy/kotatsu/internal/testutil/clocktest"
 	"github.com/SlashNephy/kotatsu/internal/usecase/anime"
+	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 )
 
 const (
@@ -465,4 +467,54 @@ func TestMatchPrune(t *testing.T) {
 	assert.True(t, matchOf(t, db, bsService, jst(1, 2, 0)).found, "the link just matched is kept")
 	assert.True(t, matchOf(t, db, bsService, jst(1, 0, 0)).found, "the link of the archived program is kept")
 	assert.True(t, matchOf(t, db, grService, jst(2, 0, 0)).found, "the link of the program in the EPG is kept")
+}
+
+// hookedSyobocal は、初めての問い合わせに答える前に hook を呼ぶ、モックのしょぼいカレンダー。
+type hookedSyobocal struct {
+	*fakeSyobocal
+
+	hook   func()
+	called atomic.Bool
+}
+
+var _ anime.SyobocalClient = new(hookedSyobocal)
+
+func (h *hookedSyobocal) ProgLookup(ctx context.Context, channelIDs []int32, from, to time.Time) ([]*syobocal.Program, error) {
+	if !h.called.Swap(true) {
+		h.hook()
+	}
+
+	return h.fakeSyobocal.ProgLookup(ctx, channelIDs, from, to)
+}
+
+// TestMatchDiscardsStaleChannel は、しょぼいカレンダーに問い合わせている間にチャンネルの対応が変わったら、前の対応で照合した結果を
+// 書かないことを確認する。対応を変えたときに入れたジョブが先に終わっていても、前の結果で書き戻さないためである。
+func TestMatchDiscardsStaleChannel(t *testing.T) {
+	t.Parallel()
+
+	const newChannel = 19
+	db, clk, client, _ := newMatchFixture(t)
+	client.set(append(client.programs, syobocalProgram(300, 30, newChannel, jst(2, 0, 0), jst(2, 0, 30), "7", "", "", 0)), false)
+	channels := anime.NewChannels(clk, audit.NewRecorder(clk), nil)
+	hooked := &hookedSyobocal{fakeSyobocal: client, called: atomic.Bool{}, hook: func() {
+		assert.NoError(t, channels.Update(t.Context(), db, audit.System("test"), grService, &anime.ChannelChanges{
+			SyobocalChannelID: new(int32(newChannel)), ResetSyobocalChannelID: false, AnnictChannelID: nil, ResetAnnictChannelID: false,
+		}))
+	}}
+	matcher := anime.NewMatcher(db, clk, hooked, slog.New(slog.DiscardHandler))
+
+	result, err := matcher.MatchHorizon(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 1, result.Programs, "only the program of the unchanged channel is matched")
+	assert.Equal(t, 2, result.Deferred)
+	assert.False(t, matchOf(t, db, grService, jst(2, 0, 0)).found)
+	assert.True(t, matchOf(t, db, bsService, jst(2, 22, 0)).found)
+
+	result, err = matcher.MatchHorizon(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 3, result.Programs)
+	assert.Equal(t, 0, result.Deferred)
+	episodes := episodesOfProgram(t, db, grService, jst(2, 0, 0))
+	require.Len(t, episodes, 1)
+	assert.Equal(t, new(int32(30)), episodes[0].TID)
 }

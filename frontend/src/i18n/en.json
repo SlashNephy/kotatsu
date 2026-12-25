@@ -3227,8 +3227,10 @@
     "unknownSeries": "Series name not fetched yet",
     "overridden": "Set by an administrator",
     "attributionNote": "Series and episode data is provided by TMDB",
+    "unlinked": "Not linked to a TMDB series",
     "override": {
       "button": "Fix series",
+      "decide": "Choose series",
       "help": "Links every program with the same title to this series. It takes effect at the next matching run.",
       "series": "TMDB series ID or URL",
       "invalid": "Enter a TMDB series ID or URL (a number after /tv/)",

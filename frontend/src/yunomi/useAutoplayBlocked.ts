@@ -20,7 +20,9 @@ export function useAutoplayBlocked(media: PlayerMedia | null): AutoplayBlocked {
     if (media === null) {
       return;
     }
-    let played = false;
+    // 裏で読み込んで切り替えた <video> は、受け取る前に再生が始まっていることがある。再生した後に止まっているか、
+    // 自動再生を切ってあれば、一時停止を引き継いだもの。
+    let played = media.video !== null && (media.video.played.length > 0 || !media.video.autoplay);
     let disposed = false;
     const tryPlay = () => {
       if (played || !media.paused) {

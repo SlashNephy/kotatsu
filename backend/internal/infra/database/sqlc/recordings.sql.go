@@ -14,8 +14,13 @@ import (
 )
 
 const addRecordingStats = `-- name: AddRecordingStats :exec
-UPDATE recordings SET drops = drops + $1, judged_drops = judged_drops + $2, errors = errors + $3, scrambled = scrambled + $4, updated_at = $5
-WHERE id = $6
+WITH counted AS (
+  UPDATE recording_files SET pid_stats = $6 WHERE recording_files.id = $7 AND pid_stats IS NULL
+  RETURNING recording_id
+)
+UPDATE recordings r SET drops = r.drops + $1, judged_drops = r.judged_drops + $2, errors = r.errors + $3,
+  scrambled = r.scrambled + $4, updated_at = $5
+FROM counted WHERE r.id = counted.recording_id
 `
 
 type AddRecordingStatsParams struct {
@@ -24,10 +29,13 @@ type AddRecordingStatsParams struct {
 	Errors      int64
 	Scrambled   int64
 	Now         time.Time
-	ID          uuid.UUID
+	PIDStats    []byte
+	FileID      uuid.UUID
 }
 
 // 書き終えたセグメントのドロップ、エラー、スクランブルを、録画の集計に足す。judged_drops は、判定対象のドロップ (設計書 5.3)。
+// DB の応答だけが失われると、同じ書き込みをやり直す。二重に足さないよう、セグメントの PID ごとの集計 (#473) を同じ文で書き、
+// 書いてあれば足さない。
 func (q *Queries) AddRecordingStats(ctx context.Context, arg AddRecordingStatsParams) error {
 	_, err := q.db.Exec(ctx, addRecordingStats,
 		arg.Drops,
@@ -35,7 +43,8 @@ func (q *Queries) AddRecordingStats(ctx context.Context, arg AddRecordingStatsPa
 		arg.Errors,
 		arg.Scrambled,
 		arg.Now,
-		arg.ID,
+		arg.PIDStats,
+		arg.FileID,
 	)
 	return err
 }
@@ -2021,6 +2030,28 @@ type SetRecordingGapsParams struct {
 // 録画の途切れた区間を記録する。録画を終えるときは、セグメントの時間の範囲から求める。インポートした録画では、解析して求める (#2680)。
 func (q *Queries) SetRecordingGaps(ctx context.Context, arg SetRecordingGapsParams) error {
 	_, err := q.db.Exec(ctx, setRecordingGaps, arg.Gaps, arg.Now, arg.ID)
+	return err
+}
+
+const setRecordingGapsAndState = `-- name: SetRecordingGapsAndState :exec
+UPDATE recordings SET gaps = $1, state = $2, updated_at = $3 WHERE id = $4
+`
+
+type SetRecordingGapsAndStateParams struct {
+	Gaps  []byte
+	State domain.RecordingState
+	Now   time.Time
+	ID    uuid.UUID
+}
+
+// 録画のセグメントの記録を消したときに、途切れた区間と、それで決め直した状態を記録する。
+func (q *Queries) SetRecordingGapsAndState(ctx context.Context, arg SetRecordingGapsAndStateParams) error {
+	_, err := q.db.Exec(ctx, setRecordingGapsAndState,
+		arg.Gaps,
+		arg.State,
+		arg.Now,
+		arg.ID,
+	)
 	return err
 }
 
