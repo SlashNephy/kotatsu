@@ -222,6 +222,53 @@ describe('予約の一覧', () => {
     expect(lastRow().dataset.disabled).toBeUndefined();
   });
 
+  test('続きを読み込む間に無効にした続きの予約は、読み込んだ後も無効の表示のまま出す', async () => {
+    // 3 ページ目 (1 ページは 25 件) まであるよう、デモの予約を 60 件足す。3 ページ目は、release を呼ぶまで待たせる。
+    const now = Date.now();
+    const executor = createExecutor(createRootValue(createEventHub(), now));
+    const programs = generatePrograms(now)
+      .filter((item) => item.start > now + 60 * 60_000)
+      .slice(0, 60);
+    for (const program of programs) {
+      await executor.execute(
+        'mutation ($program: ID!) { createProgramReservation(input: { program: $program }) { id } }',
+        { program: program.id },
+      );
+    }
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let loads = 0;
+    const environment = new Environment({
+      network: Network.create(async (request, variables) => {
+        if (request.name === 'reservationsQuery' && variables.after != null && ++loads === 2) {
+          await held;
+        }
+
+        return (await executor.execute(documentText(request), variables)) as GraphQLResponse;
+      }),
+      store: new Store(new RecordSource()),
+    });
+    await renderRoute(Route, '/reservations', '/reservations', environment);
+    const menus = () => screen.getAllByRole('button', { name: '予約の操作' });
+    const first = (await screen.findAllByRole('button', { name: '予約の操作' })).length;
+    fireEvent.click(await screen.findByRole('button', { name: 'さらに読み込む' }));
+    await waitFor(() => expect(menus().length).toBeGreaterThan(first));
+    const second = menus().length;
+    const row = () => rowOf(menus()[second - 1]!);
+
+    fireEvent.click(screen.getByRole('button', { name: 'さらに読み込む' }));
+    await waitFor(() => expect(loads).toBe(2));
+    fireEvent.click(menus()[second - 1]!);
+    fireEvent.click(await screen.findByRole('menuitem', { name: '無効にする' }));
+    await waitFor(() => expect(row().dataset.disabled).toBe('true'));
+
+    await act(async () => release());
+    await waitFor(() => expect(menus().length).toBeGreaterThan(second));
+    expect(row().dataset.disabled).toBe('true');
+  });
+
   test('まとめての操作は絞り込みで隠れた、選んだ予約には及ばない (#2339)', async () => {
     // 地上波のチューナーは 2 台なので、同じ時間帯に 3 つ予約すると、1 つは競合になる。
     // デモのデータにある予約と重なると、チューナーが埋まって 3 つとも競合になるので、重ならない時間帯に入れる。
