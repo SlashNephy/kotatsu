@@ -265,7 +265,7 @@ describe('イベントリレーでリレー先へ移ったときのスリープ�
       expect(pathOf(router)).toBe('/live');
 
       act(() => router.history.back());
-      await elapse(95);
+      await elapse(45);
 
       expect(pathOf(router)).toBe(target);
       expect((await openSleepTimer()).getAttribute('value')).toBe('切る');

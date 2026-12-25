@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
-import { describe, expect, test, vi } from 'vite-plus/test';
+import { describe, expect, test, vi } from 'vitest';
 
 import type { PlayerEvents, PlayerSnapshot } from './playerState';
 import type { SleepChoice, SleepTimer } from './sleepTimer';
