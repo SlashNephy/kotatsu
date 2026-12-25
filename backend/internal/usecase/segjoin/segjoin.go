@@ -56,7 +56,7 @@ const (
 	// finalizeTimeout は、置き換えるジョブと、名前を確定させるジョブの時間の上限 (#3029)。ファイルの改名と削除だけだが、
 	// 数十 GB のファイルの削除に時間のかかる保存先があるので、River の既定の 1 分より長くとる。
 	finalizeTimeout = 10 * time.Minute
-	// unmountedSnooze は、プールがマウントされていないときに、置き換えをやり直すまで待つ時間。
+	// unmountedSnooze は、プールがマウントされていないときに、つなぐ処理、置き換え、名前の確定をやり直すまで待つ時間。
 	unmountedSnooze = 5 * time.Minute
 	// lockedSnooze は、同じ録画をほかでつないでいるときに、やり直すまで待つ時間。
 	lockedSnooze = 10 * time.Minute
@@ -332,6 +332,18 @@ func (w *JoinWorker) work(ctx context.Context, job *river.Job[JoinArgs]) error {
 	if len(segments) < 2 {
 		// つなぐものがなければ、名前を確定させて (#2449)、画像だけを作る。
 		return w.keepSplit(ctx, logger, recording.ID)
+	}
+
+	// プールが見えない間に取りやめると、やり直しを使い切って破棄され、見えるようになっても分かれたまま残るので、待つ。
+	checker := w.store.NewChecker()
+	defer checker.Close()
+	for _, segment := range segments {
+		if err := checker.Available(segment.PoolID); err != nil {
+			logger.WarnContext(ctx, "postponed joining the segments; the storage pool may not be mounted",
+				slog.String("pool_id", segment.PoolID), slog.Any("error", err))
+
+			return river.JobSnooze(unmountedSnooze)
+		}
 	}
 
 	first := segments[0]

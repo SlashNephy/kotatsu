@@ -1000,6 +1000,65 @@ func TestJoinWaitsForUnmountedPoolToSettle(t *testing.T) {
 	assert.NotContains(t, f.jobs(t), kindThumbnail)
 }
 
+// hidePool は、プールのディレクトリ dir を別の場所に移し、元に戻す関数を返す。マウントが外れた状態の代わりに使う。
+func hidePool(t *testing.T, dir string) func() {
+	t.Helper()
+	hidden := filepath.Join(t.TempDir(), "hidden")
+	require.NoError(t, os.Rename(dir, hidden))
+
+	return func() {
+		require.NoError(t, os.Rename(hidden, dir))
+	}
+}
+
+// TestJoinWaitsForUnavailablePool は、分かれたセグメントをつなぐときに、保存先のプールを確認できなければ、取りやめずに待ち、
+// 見えるようになったらつなぐことを確認する。待たないと、3 回のやり直しを数十秒で使い切って破棄され、録画が分かれたまま残る。
+func TestJoinWaitsForUnavailablePool(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// hide は、プールのディレクトリ dir を見えなくし、元に戻す関数を返す。nil なら、プールを設定から外す。
+		hide func(t *testing.T, dir string) func()
+	}{
+		{name: "設定にない", hide: nil},
+		{name: "ディレクトリがない", hide: hidePool},
+		{name: "空のマウントポイントが残る", hide: func(t *testing.T, dir string) func() {
+			t.Helper()
+			restore := hidePool(t, dir)
+			require.NoError(t, os.Mkdir(dir, 0o755))
+
+			return func() {
+				require.NoError(t, os.Remove(dir))
+				restore()
+			}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			recordingID, paths := f.recording(t, overlapping(f.original))
+			store, restore := kago.New(map[string]string{}, nil), func() {}
+			if tt.hide != nil {
+				store, restore = f.store, tt.hide(t, f.dir)
+			}
+			worker := segjoin.NewJoinWorker(f.pool, store, f.inserter, slog.New(slog.DiscardHandler), window)
+
+			err := worker.Work(t.Context(), &river.Job[segjoin.JoinArgs]{JobRow: new(rivertype.JobRow), Args: segjoin.JoinArgs{RecordingID: recordingID}})
+			restore()
+			var snooze *river.JobSnoozeError
+			require.ErrorAs(t, err, &snooze)
+			assert.Len(t, f.files(t, recordingID), len(paths))
+
+			require.NoError(t, f.join(t, recordingID))
+			assert.Contains(t, f.jobs(t), kindFinalize)
+			assert.Len(t, f.files(t, recordingID), 1)
+		})
+	}
+}
+
 // TestSettleWorkerWhenCommitResponseIsLost は、名前を確定させるコミットの直後に接続が切れても、ファイルと記録のパスが食い違わず、
 // 確定していなければ、やり直して確定できることを確認する (#2968)。
 func TestSettleWorkerWhenCommitResponseIsLost(t *testing.T) {
