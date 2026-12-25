@@ -1,6 +1,7 @@
 package library_test
 
 import (
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,10 +11,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SlashNephy/kotatsu/internal/infra/jobs"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/lib/id"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
 	"github.com/SlashNephy/kotatsu/internal/usecase/library"
+	"github.com/SlashNephy/kotatsu/internal/usecase/thumbnail"
 )
 
 // segmentA と segmentB は、テストの録画のセグメントのファイル名。
@@ -89,7 +92,7 @@ func TestFindMissing(t *testing.T) {
 }
 
 // TestCleanUpMissing は、セグメントが 1 つも見つからない録画は消し、一部だけなら見つからないセグメントとインデックスの記録だけを消し、
-// 監査ログに残すことを確認する。保護した録画は消さない。
+// 監査ログに残すことを確認する。保護した録画は消さない。画像は最初のセグメントに置くので、一部を消したら作り直すジョブを投入する。
 func TestCleanUpMissing(t *testing.T) {
 	t.Parallel()
 
@@ -101,6 +104,8 @@ func TestCleanUpMissing(t *testing.T) {
 		wantErr     error
 		wantFiles   int
 		wantActions []string
+		// wantImages は、代表画像とプレビュー画像を作り直すかどうか。
+		wantImages bool
 	}{
 		{
 			name:     "すべて見つからなければ録画を消す",
@@ -111,6 +116,7 @@ func TestCleanUpMissing(t *testing.T) {
 			name:     "一部だけなら、見つからないセグメントの記録だけを消す",
 			segments: []segment{{pool: poolID, path: segmentA, exists: true}, {pool: poolID, path: segmentB, exists: false}},
 			want:     &library.CleanUpResult{Deleted: false, PrunedSegments: 1}, wantFiles: 1, wantActions: []string{"recording.missing_segments_removed"},
+			wantImages: true,
 		},
 		{
 			name:     "見つかれば何もしない",
@@ -130,7 +136,9 @@ func TestCleanUpMissing(t *testing.T) {
 			f := newFixture(t)
 			recordingID := f.segmented(t, time.Hour, tt.protected, tt.segments...)
 			actor := audit.User(f.userID)
-			got, err := f.library.CleanUpMissing(t.Context(), f.pool, actor, recordingID)
+			inserter, err := jobs.NewClient(f.pool, slog.New(slog.DiscardHandler), &jobs.Options{PollOnly: false, Workers: nil, PeriodicJobs: nil})
+			require.NoError(t, err)
+			got, err := f.library.CleanUpMissing(t.Context(), f.pool, inserter, actor, recordingID)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 			} else {
@@ -139,6 +147,10 @@ func TestCleanUpMissing(t *testing.T) {
 			}
 			assert.Equal(t, tt.wantFiles, f.files(t, recordingID))
 			assert.Equal(t, tt.wantActions, f.actions(t, recordingID))
+			var images bool
+			require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT EXISTS (SELECT 1 FROM river_job WHERE kind = $1 AND args->>'recordingId' = $2)",
+				thumbnail.GenerateArgs{}.Kind(), recordingID.String()).Scan(&images))
+			assert.Equal(t, tt.wantImages, images)
 			// 記録が残るセグメントの生成ファイルだけが、データディレクトリに残る。
 			entries, err := os.ReadDir(f.dataRoot)
 			require.NoError(t, err)

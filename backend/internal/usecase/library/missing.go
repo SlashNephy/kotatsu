@@ -8,10 +8,12 @@ import (
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
 
 	"github.com/SlashNephy/kotatsu/internal/infra/database/sqlc"
 	"github.com/SlashNephy/kotatsu/internal/infra/kago"
 	"github.com/SlashNephy/kotatsu/internal/usecase/audit"
+	"github.com/SlashNephy/kotatsu/internal/usecase/thumbnail"
 )
 
 // MissingRecording は、セグメントのファイルが見つからない録画 (設計書 5.6)。
@@ -85,8 +87,9 @@ type CleanUpResult struct {
 // CleanUpMissing は、録画のセグメントのファイルを確認し直し、見つからないものの記録を DB から消す。プールのファイルは触らない。
 // セグメントが 1 つも見つからなければ録画を消し、一部だけなら、録画は残して、見つからないセグメントの記録だけを消す。
 // 記録を消したセグメントの、データディレクトリの生成ファイル (インデックスや画像) は、記録を消した後に消す。
+// 一部だけを消したら、残ったセグメントから画像を作り直すジョブを、inserter で投入する。
 // 録画中と保護した録画は消さない。監査ログに残す。
-func (l *Library) CleanUpMissing(ctx context.Context, db Database, actor *audit.Actor, recordingID uuid.UUID) (*CleanUpResult, error) {
+func (l *Library) CleanUpMissing(ctx context.Context, db Database, inserter thumbnail.Inserter, actor *audit.Actor, recordingID uuid.UUID) (*CleanUpResult, error) {
 	result := &CleanUpResult{Deleted: false, PrunedSegments: 0}
 	removed := []uuid.UUID{}
 	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
@@ -123,6 +126,13 @@ func (l *Library) CleanUpMissing(ctx context.Context, db Database, actor *audit.
 		default:
 			if err := q.DeleteRecordingFiles(ctx, sqlc.DeleteRecordingFilesParams{RecordingID: recordingID, Ids: missing}); err != nil {
 				return fmt.Errorf("failed to delete the missing recording files: %w", err)
+			}
+			// 画像は最初のセグメントに置き、録画の全体から選ぶので、残ったセグメントから作り直す。
+			images := []river.InsertManyParams{{
+				Args: thumbnail.GenerateArgs{RecordingID: recordingID, Live: false, ThumbnailOnly: false, At: nil}, InsertOpts: nil,
+			}}
+			if _, err := inserter.InsertManyTx(ctx, tx, images); err != nil {
+				return fmt.Errorf("failed to enqueue the thumbnail job: %w", err)
 			}
 			result.PrunedSegments = missingSegments
 			removed = missing
