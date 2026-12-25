@@ -49,14 +49,16 @@ WHERE s.service_type = ANY(@media_service_types::bigint[])
     SELECT 1 FROM jsonb_array_elements(c.genres) g WHERE (g ->> 'lv1')::bigint = ANY(@excluded_genre_lv1s::bigint[])
   )
   AND (NOT @free_only::boolean OR c.is_free)
-  AND NOT EXISTS (
+  -- キーワードがなければ、この条件を飛ばす。残すと、PostgreSQL は候補がほとんど残らないと見積もり、開始時刻のインデックスの順に読まずに、
+  -- 期間の番組をすべて読む計画を選ぶことがある (チャンネル種別で絞るときなど)。
+  AND (cardinality(@keyword_patterns::text[]) = 0 OR NOT EXISTS (
     SELECT 1
     FROM generate_subscripts(@keyword_patterns::text[], 1) AS k (i)
     WHERE NOT (
       ((@keyword_in_name::boolean[])[k.i] AND c.name_normalized LIKE (@keyword_patterns::text[])[k.i])
       OR ((@keyword_in_description::boolean[])[k.i] AND c.description_normalized LIKE (@keyword_patterns::text[])[k.i])
     )
-  )
+  ))
   AND (c.start_at, c.service_id, c.event_id) > (@after_start_at::timestamptz, @after_service_id::bigint, @after_event_id::bigint)
 ORDER BY c.start_at, c.service_id, c.event_id
 LIMIT @batch_size::integer;

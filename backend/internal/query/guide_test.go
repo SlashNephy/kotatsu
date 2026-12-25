@@ -7,9 +7,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SlashNephy/kotatsu/internal/domain"
 	"github.com/SlashNephy/kotatsu/internal/infra/database"
 	"github.com/SlashNephy/kotatsu/internal/infra/mirakurun"
 	"github.com/SlashNephy/kotatsu/internal/query"
@@ -88,6 +90,70 @@ func TestListCurrentAndUpcomingPrograms(t *testing.T) {
 				got = append(got, programs[i].EventID)
 			}
 			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// TestSearchProgramCandidatesPlansPerArguments は、番組の検索が同じ接続で繰り返しても、引数の値ごとに計画を作ることを確認する
+// (設計書 3.5)。PostgreSQL は、プリペアドステートメントを 5 回実行した後は、引数の値を見ない汎用の計画に替えることがある。
+func TestSearchProgramCandidatesPlansPerArguments(t *testing.T) {
+	t.Parallel()
+
+	const searches = 10
+	tests := []struct {
+		name string
+		// statement は、実行するプリペアドステートメントの、sqlc の問い合わせの名前。
+		statement string
+		params    query.SearchProgramCandidatesParams
+	}{
+		{
+			name:      "放送前の番組だけを探す",
+			statement: "SearchProgramCandidates",
+			params:    query.SearchProgramCandidatesParams{},
+		},
+		{
+			name:      "過去の番組も探す",
+			statement: "SearchProgramCandidates",
+			params:    query.SearchProgramCandidatesParams{IncludeArchive: true, ArchiveFrom: at(0, 0), ArchiveTo: syncNow()},
+		},
+		{
+			name:      "gram で絞る",
+			statement: "SearchProgramCandidatesByGrams",
+			params:    query.SearchProgramCandidatesParams{RequiredGrams: []string{"番"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := databasetest.NewMigrated(t)
+			pool, err := database.Open(t.Context(), cfg)
+			require.NoError(t, err)
+			t.Cleanup(pool.Close)
+			// プリペアドステートメントは接続ごとに持つので、1 本の接続だけで繰り返す。
+			poolConfig := pool.Config()
+			poolConfig.MaxConns = 1
+			single, err := pgxpool.NewWithConfig(t.Context(), poolConfig)
+			require.NoError(t, err)
+			t.Cleanup(single.Close)
+
+			params := tt.params
+			params.MediaServiceTypes = domain.MediaServiceTypes()
+			params.Now = syncNow()
+			params.AfterStartAt = time.Unix(0, 0).UTC()
+			params.BatchSize = 500
+			queries := query.New(single)
+			for range searches {
+				_, err := queries.SearchProgramCandidates(t.Context(), params)
+				require.NoError(t, err)
+			}
+
+			var generic, custom int64
+			require.NoError(t, single.QueryRow(t.Context(),
+				`SELECT generic_plans, custom_plans FROM pg_prepared_statements WHERE starts_with(statement, '-- name: ' || $1::text || ' ')`,
+				tt.statement).Scan(&generic, &custom))
+			assert.Zero(t, generic, "generic plans")
+			assert.EqualValues(t, searches, custom, "custom plans")
 		})
 	}
 }
