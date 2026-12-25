@@ -665,6 +665,36 @@ func TestFinalizeWaitsForDetachedPool(t *testing.T) {
 	}
 }
 
+// TestFinalizeWaitsForDetachedPoolOfRemovedSegment は、消すセグメントだけが、外れたディスクのプールにあるときも、
+// 消したとみなさずに待つことを確認する。消してプールが空になった後は、やり直しても待たない。
+func TestFinalizeWaitsForDetachedPoolOfRemovedSegment(t *testing.T) {
+	t.Parallel()
+
+	const otherPool = "other"
+	f := newFixture(t)
+	recordingID, paths := f.recording(t, overlapping(f.original))
+	other := t.TempDir()
+	removed := filepath.Join(other, filepath.Base(paths[1]))
+	require.NoError(t, os.Rename(filepath.Join(f.dir, paths[1]), removed))
+	_, err := f.pool.Exec(t.Context(), "UPDATE recording_files SET pool_id = $1, path = $2 WHERE recording_id = $3 AND path = $4",
+		otherPool, filepath.Base(paths[1]), recordingID, paths[1])
+	require.NoError(t, err)
+	f.store = kago.New(map[string]string{poolID: f.dir, otherPool: other}, nil).WithDataDir(f.dataRoot)
+	require.NoError(t, f.join(t, recordingID))
+	queued := f.jobs(t)
+	require.Contains(t, queued, kindFinalize)
+
+	restore := hidePool(t, other)
+	var snooze *river.JobSnoozeError
+	require.ErrorAs(t, f.finalize(t, queued[kindFinalize]), &snooze)
+	restore()
+	assert.FileExists(t, removed)
+
+	require.NoError(t, f.finalize(t, queued[kindFinalize]))
+	assert.NoFileExists(t, removed)
+	require.NoError(t, f.finalize(t, queued[kindFinalize]), "the pool emptied by the finalization is not treated as detached")
+}
+
 // TestFinalizeWaitsForReaders は、録画ファイルをほかのジョブが読んでいる (録画ごとのロックを持っている) 間は、置き換えずに後でやり直すことを確認する (#1719)。
 // 置き換えが終わるまでは、置き換えのジョブが残っていることを、ファイルを読むジョブに通知する。
 func TestFinalizeWaitsForReaders(t *testing.T) {
@@ -1057,6 +1087,26 @@ func TestJoinWaitsForUnavailablePool(t *testing.T) {
 			assert.Len(t, f.files(t, recordingID), 1)
 		})
 	}
+}
+
+// TestJoinWaitsForDetachedPoolToSettle は、つなぐものがない録画でも、プールのディレクトリが見えなければ、
+// ファイルがないとみなさずに待ち、見えるようになったら名前を確定させることを確認する。
+func TestJoinWaitsForDetachedPoolToSettle(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	recordingID, paths := f.recording(t, overlapping(f.original)[:1])
+
+	restore := hidePool(t, f.dir)
+	err := f.join(t, recordingID)
+	restore()
+	var snooze *river.JobSnoozeError
+	require.ErrorAs(t, err, &snooze)
+	assert.NotContains(t, f.jobs(t), kindThumbnail)
+
+	require.NoError(t, f.join(t, recordingID))
+	assert.FileExists(t, filepath.Join(f.dir, kago.TrimPart(paths[0])))
+	assert.Contains(t, f.jobs(t), kindThumbnail)
 }
 
 // TestSettleWorkerWhenCommitResponseIsLost は、名前を確定させるコミットの直後に接続が切れても、ファイルと記録のパスが食い違わず、

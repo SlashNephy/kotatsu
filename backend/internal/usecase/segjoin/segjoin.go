@@ -329,11 +329,6 @@ func (w *JoinWorker) work(ctx context.Context, job *river.Job[JoinArgs]) error {
 		return fmt.Errorf("failed to list the recording files: %w", err)
 	}
 	segments := split(files)
-	if len(segments) < 2 {
-		// つなぐものがなければ、名前を確定させて (#2449)、画像だけを作る。
-		return w.keepSplit(ctx, logger, recording.ID)
-	}
-
 	// プールが見えない間に取りやめると、やり直しを使い切って破棄され、見えるようになっても分かれたまま残るので、待つ。
 	checker := w.store.NewChecker()
 	defer checker.Close()
@@ -344,6 +339,10 @@ func (w *JoinWorker) work(ctx context.Context, job *river.Job[JoinArgs]) error {
 
 			return river.JobSnooze(unmountedSnooze)
 		}
+	}
+	if len(segments) < 2 {
+		// つなぐものがなければ、名前を確定させて (#2449)、画像だけを作る。
+		return w.keepSplit(ctx, logger, recording.ID)
 	}
 
 	first := segments[0]
@@ -708,13 +707,23 @@ func (w *FinalizeWorker) work(ctx context.Context, job *river.Job[FinalizeArgs])
 	}
 	// ディスクが外れて、空のマウントポイントだけが残っているか、ディレクトリがないと、一時ファイルが見つからず、もう置き換えたものと取り違える。
 	// 済ませたとみなすと、つなぎ直しても置き換わらず、録画の後半を失うので、プールの中を確認できるまで待つ (#3225)。
+	// ほかのプールのセグメントも、見えない間に消したとみなすと残り続けるので、同じく待つ。置き換えた後のやり直しでは確認しない。
+	// 最後のファイルを消して空になったプールを、外れているとみなして、待ち続けるためである。
+	pools := []string{job.Args.PoolID}
+	if _, err := os.Lstat(joining); err == nil {
+		for _, file := range job.Args.Removed {
+			pools = append(pools, file.PoolID)
+		}
+	}
 	checker := w.store.NewChecker()
 	defer checker.Close()
-	if err := checker.Available(job.Args.PoolID); err != nil {
-		w.logger.WarnContext(ctx, "postponed replacing the first segment with the joined file; the storage pool may not be mounted",
-			slog.String("recording_id", job.Args.RecordingID.String()), slog.Any("error", err))
+	for _, poolID := range pools {
+		if err := checker.Available(poolID); err != nil {
+			w.logger.WarnContext(ctx, "postponed replacing the first segment with the joined file; the storage pool may not be mounted",
+				slog.String("recording_id", job.Args.RecordingID.String()), slog.String("pool_id", poolID), slog.Any("error", err))
 
-		return river.JobSnooze(unmountedSnooze)
+			return river.JobSnooze(unmountedSnooze)
+		}
 	}
 	// 最初のセグメントのインデックスは、置き換えると合わなくなるので、先に消す。解析のジョブが作り直す。
 	index := kago.IndexLocation(job.Args.FileID)
