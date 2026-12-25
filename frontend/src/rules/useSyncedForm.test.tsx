@@ -101,4 +101,34 @@ describe('useSyncedForm', () => {
     rerender({ initial: { name: 'ほかの人が付けた名前', minutes: '' } });
     expect(result.current.outdated).toBe(true);
   });
+
+  test.each([
+    {
+      name: '送った値が届いた後',
+      settle: ({ rerender }: ReturnType<typeof setup>) =>
+        rerender({ initial: { name: '送った名前', minutes: '' } }),
+    },
+    {
+      name: '保存に失敗した後',
+      settle: ({ result }: ReturnType<typeof setup>) => act(() => result.current.forgetSent()),
+    },
+    {
+      name: '読み込み直した後',
+      settle: ({ result }: ReturnType<typeof setup>) => {
+        act(() => result.current.reload());
+        act(() => result.current.set({ name: '続けた名前' }));
+      },
+    },
+  ])('$name に、ほかの人が送った値と同じ値に変えたら伝える', ({ settle }) => {
+    const hook = setup({ name: 'ルール', minutes: '' });
+    act(() => hook.result.current.set({ name: '送った名前' }));
+    act(() => hook.result.current.markSent());
+    act(() => hook.result.current.set({ name: '続けた名前' }));
+    settle(hook);
+
+    hook.rerender({ initial: { name: 'ほかの人が付けた名前', minutes: '' } });
+    hook.rerender({ initial: { name: '送った名前', minutes: '' } });
+
+    expect(hook.result.current.outdated).toBe(true);
+  });
 });

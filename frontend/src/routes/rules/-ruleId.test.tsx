@@ -166,10 +166,10 @@ describe('RulePage', () => {
     fireEvent.change(name, { target: { value: 'こたつ探偵2' } });
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
     fireEvent.change(name, { target: { value: 'こたつ探偵23' } });
-    await act(async () => {
-      release();
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
+    const save = document.querySelector('button[type=submit]')!;
+    expect(save.hasAttribute('data-loading')).toBe(true);
+    release();
+    await waitFor(() => expect(save.hasAttribute('data-loading')).toBe(false));
 
     expect(name.value).toBe('こたつ探偵23');
     expect(screen.queryByText(saved)).toBeNull();

@@ -203,6 +203,7 @@ export function RuleEditor({
     dirty,
     set: setFields,
     markSent,
+    forgetSent,
     reload,
   } = useSyncedForm(initial, sameRule);
   // 保存していない入力があれば、ほかの画面へ移る前と、タブを閉じる前に確認を出す (#2531)。
@@ -289,8 +290,16 @@ export function RuleEditor({
       markSent();
       update({
         variables: { id: ruleId, input: toSaveInput(form) },
-        onCompleted: (_response, errors) => setResult(failed(errors) ? 'error' : 'saved'),
-        onError,
+        onCompleted: (_response, errors) => {
+          if (failed(errors)) {
+            forgetSent();
+          }
+          setResult(failed(errors) ? 'error' : 'saved');
+        },
+        onError: () => {
+          forgetSent();
+          onError();
+        },
       });
     }
   };

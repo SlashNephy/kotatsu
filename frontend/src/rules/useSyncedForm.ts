@@ -5,6 +5,7 @@ import { useState } from 'react';
 // 入力を触っていない間は、新しい initial を入れ直す。触った後に入力と違う initial が届いたら、入力を残して outdated を立てる。
 // 入力と同じ initial が届いたら (保存した結果など)、触っていない状態に戻す。same は、2 つの値が同じ内容かどうかを返す。
 // 保存を送るときに markSent を呼ぶと、応答を待つ間に入力を続けても、送った値が届いたことをほかでの変更とみなさない。
+// 送った値の記録は、その値が届くか、保存に失敗して forgetSent を呼ぶまで残す。残し続けると、後でほかの人が同じ値に戻したときに伝えられない。
 export function useSyncedForm<T>(initial: T, same: (a: T, b: T) => boolean) {
   const [form, setForm] = useState(initial);
   const [base, setBase] = useState(initial);
@@ -19,8 +20,12 @@ export function useSyncedForm<T>(initial: T, same: (a: T, b: T) => boolean) {
       setForm(initial);
       setTouched(false);
       setOutdated(false);
+      setSent(null);
+    } else if (sent !== null && same(initial, sent)) {
+      setOutdated(false);
+      setSent(null);
     } else {
-      setOutdated(sent === null || !same(initial, sent));
+      setOutdated(true);
     }
   }
 
@@ -36,11 +41,14 @@ export function useSyncedForm<T>(initial: T, same: (a: T, b: T) => boolean) {
     },
     // markSent は、今の入力を、保存のために送った値として記録する。
     markSent: () => setSent(form),
+    // forgetSent は、保存に失敗したときに、markSent の記録を消す。
+    forgetSent: () => setSent(null),
     // reload は、入力を破棄して、サーバーの値を入れ直す。
     reload: () => {
       setForm(initial);
       setTouched(false);
       setOutdated(false);
+      setSent(null);
     },
   };
 }

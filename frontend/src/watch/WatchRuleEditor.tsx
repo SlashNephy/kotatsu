@@ -123,6 +123,7 @@ export function WatchRuleEditor({ watchRuleId, initial, channelTypes, services }
     dirty,
     set: setFields,
     markSent,
+    forgetSent,
     reload,
   } = useSyncedForm(initial, sameWatchRule);
   const [result, setResult] = useState<'saved' | 'error' | 'limit' | null>(null);
@@ -184,8 +185,16 @@ export function WatchRuleEditor({ watchRuleId, initial, channelTypes, services }
       markSent();
       update({
         variables: { id: watchRuleId, input },
-        onCompleted: (_response, errors) => setResult(failed(errors) ? 'error' : 'saved'),
-        onError,
+        onCompleted: (_response, errors) => {
+          if (failed(errors)) {
+            forgetSent();
+          }
+          setResult(failed(errors) ? 'error' : 'saved');
+        },
+        onError: (error) => {
+          forgetSent();
+          onError(error);
+        },
       });
     }
   };
