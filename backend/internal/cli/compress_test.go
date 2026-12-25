@@ -82,7 +82,7 @@ func TestTenbanCompressesResponses(t *testing.T) {
 		// accept は、Accept-Encoding の値。空なら gzip。
 		accept     string
 		compressed bool
-		// large は、圧縮しない応答が、大きさだけなら圧縮する大きさかどうかを確かめる。
+		// large は、圧縮しない応答が、大きさだけなら圧縮する大きさであることを確認するかどうか。
 		large bool
 	}{
 		{name: "GraphQL の大きな応答", method: http.MethodPost, path: graphQLPath, body: screenRequest(t, "servicesQuery"), compressed: true},
