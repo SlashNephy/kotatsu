@@ -205,7 +205,7 @@ EDCBは予約エンジンの完成度が高い一方で、状態を単一のプ�
 | kyusu | 0〜N | サーバー側でのその場トランスコード（任意。GPUノード向け） | 読む |
 | nabe | 0〜2 | EDCBのNetworkTVのTSを、サービスごとに1本開いて、ほかのロールにMirakurun互換のAPIで配信する（任意。EDCBのときだけ。[3.1](#31-接続先)） | 使わない |
 
-管理用のサブコマンドとして、`kotatsu migrate`、`kotatsu import epgstation`、`kotatsu import edcb`、`kotatsu import files`、`kotatsu user set-password`、`kotatsu user link-oidc`、`kotatsu admin setup-token`、`kotatsu admin reanalyze`、`kotatsu admin redetect-cm`、`kotatsu admin extract-arib-captions`、`kotatsu admin backup`、`kotatsu admin restore`を持ちます。
+管理用のサブコマンドとして、`kotatsu migrate`、`kotatsu import epgstation`、`kotatsu import edcb`、`kotatsu import files`、`kotatsu user set-password`、`kotatsu user link-oidc`、`kotatsu admin setup-token`、`kotatsu admin reanalyze`、`kotatsu admin redetect-cm`、`kotatsu admin extract-arib-captions`、`kotatsu admin backup`、`kotatsu admin restore`、`kotatsu admin reset-web-push`を持ちます。
 
 ビルドのときに、バージョンとコミットを`2026.10.0+<コミット>`の形でバイナリに埋め込みます（リリースはタグのバージョン、mainのイメージは`edge`）。`-ffmpeg`のイメージにも、イメージのタグの接尾辞を付けない同じバージョンを埋め込みます。
 埋め込まないビルドは`dev`（`go install`で入れたときは、モジュールのバージョン）とし、コミットはGoが埋め込むVCSの情報から取ります。
@@ -2721,6 +2721,7 @@ EPGStationのJSONのカラムが扱いにくかったのは、検証のない文
 
 TOTPの秘密キー、VAPIDの秘密キー、Webhookの署名キー、AnnictとAniListのアプリのクライアントシークレットと、ユーザーごとのアクセストークン、作品IDの対応を作るためのAnnictのトークン（[3.8](#38-アニメの番組と作品の結びつき)）、TMDBのAPIの読み取りアクセストークン、Simklのアプリのクライアントシークレットと、ユーザーごとのアクセストークンと更新のトークン（[3.9](#39-ドラマの番組と作品の結びつき)）、GoogleのOAuthクライアントのシークレットと、Google Driveのリフレッシュトークン（[5.8](#google-drive)）は、アプリの秘密キーで暗号化してからDBに保存します。用途ごとに別の暗号鍵を導出するので、クライアントシークレットとアクセストークンも、別の暗号鍵で暗号化します。
 アプリの秘密キーは、環境変数かファイルで渡します。
+アプリの秘密キーを変えると、VAPIDの秘密キーを復号できなくなるので、`kotatsu admin reset-web-push`で、VAPIDのキーと全ユーザーの購読を消します。VAPIDのキーは、次に使うときに作り直します。前のキーでの購読には送れなくなるので、購読も消します。今の秘密キーで復号できるときは、何も消しません。
 TMDBのトークンは、画面に末尾の4文字を出すために、読むときに復号します。末尾を平文で別に持つことはしません。
 外部プレイヤー用のURLに付ける署名キーも、アプリの秘密キーから導出したものです。
 リカバリーコードは、アプリの秘密キーから導出した暗号鍵で、ユーザーのIDとあわせてHMAC-SHA256をかけて保存します。コードは50ビットしかないので、暗号鍵を使わないハッシュでは、DBが漏れると総当たりで戻せるからです。#1011より前に作ったコード（暗号鍵を使わないSHA-256）も、作り直すまでは照合して使えます。
