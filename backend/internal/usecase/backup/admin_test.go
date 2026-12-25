@@ -57,7 +57,11 @@ func TestUpdateSettingsConcurrently(t *testing.T) {
 					return nil
 				}), nil, now, &backup.SettingsUpdate{Recipients: []string{key}, IntervalHours: nil, Generations: nil})
 			}()
-			<-written
+			select {
+			case <-written:
+			case err := <-first:
+				require.FailNow(t, "the first update returned before it was recorded", "error: %v", err)
+			}
 			go func() {
 				second <- backup.UpdateSettings(t.Context(), pool, recorderFunc(func() error { return nil }), nil, now,
 					&backup.SettingsUpdate{Recipients: nil, IntervalHours: nil, Generations: new(30)})
