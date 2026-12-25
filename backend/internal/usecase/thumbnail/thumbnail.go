@@ -348,13 +348,22 @@ func (g *Generator) extract(ctx context.Context, segments []Segment, k keyframe,
 // 並べた I フレームの間が ts.MaxKeyframeInterval より空いていたら、間で途切れたので、直前の I フレームの間隔だけ進める。
 // セグメントの始まりからの時間は前の I フレームからの PTS の差を足して求める。最初の I フレームからの差を直に求めると、
 // 差が半周 (約 13 時間 15 分) を超えたところで負の側に回り込み、後の I フレームが先頭に並ぶ (#2318)。
+// セグメントの途中で PTS が戻ったら、間で途切れたので、直前の I フレームの間隔だけ進める。戻ったまま足すと、後の I フレームが前に混ざる。
 func keyframesOf(segments []Segment) []keyframe {
 	keyframes := []keyframe{}
 	for i := range segments {
 		var ticks int64
+		step := int64(ts.DefaultKeyframeInterval) * ts.PTSClock / int64(time.Second)
 		for j, entry := range segments[i].Index {
 			if j > 0 {
-				ticks += ts.PTSDiff(segments[i].Index[j-1].PTS, entry.PTS)
+				d := ts.PTSDiff(segments[i].Index[j-1].PTS, entry.PTS)
+				switch {
+				case d <= 0:
+					d = step
+				case d <= int64(ts.MaxKeyframeInterval)*ts.PTSClock/int64(time.Second):
+					step = d
+				}
+				ticks += d
 			}
 			// ティックの数に time.Second をそのまま掛けると、約 28 時間 28 分で int64 の範囲を超えるので、秒と秒未満に分けて掛ける。
 			at := segments[i].Start + time.Duration(ticks/ts.PTSClock)*time.Second + time.Duration(ticks%ts.PTSClock)*time.Second/ts.PTSClock
