@@ -54,6 +54,8 @@ const (
 	maxTimeGap = float64(1<<32) / ts.PTSClock
 	// maxTimeDisorder は、時刻が戻ったとみなさない差の上限 (秒)。FFmpeg 9.1 が時刻の戻りを詰め始める差に合わせる。
 	maxTimeDisorder = 0.1
+	// maxTimeDetour は、一時だけ飛んだ時刻が元に戻るのを探す長さの上限。時刻が何度も飛ぶ壊れたファイルでも、探すのに時間を掛けすぎないようにする。
+	maxTimeDetour = 10 * time.Minute
 )
 
 // errLogoUnusable は、その録画ではロゴを使えないことを表す。今の見分け方 (FFmpegDetector) で見分け直す。
@@ -480,28 +482,49 @@ func missingSections(times []float64, fps float64) []Section {
 
 // alignTimes は、ファイルの時刻のままのフレームの時刻 raw (秒) から、区間を出すのに使う時刻を返す。
 // 先への空きは、録画が途切れた時間なので、そのまま残す (CM の区間は、途切れた時間も含めて数える。設計書 6.1)。
-// 時刻が戻った所は、前のフレームの続きとみなして詰める。先へ飛んだ後に、飛んだ先より前へ戻る所も詰める。
-// 壊れた時刻が 1 つあるだけで、その後の時刻がすべてずれるのを防ぐためである。
+// 時刻が戻った所は、前のフレームの続きとみなして詰める。時刻が一時だけ飛んで元に戻る所は、その間のフレームだけを続きとみなす。
+// 壊れた時刻が少しあるだけで、その後の時刻がすべてずれるのを防ぐためである。
 func alignTimes(raw []float64, fps float64) []float64 {
-	// earliest は、そのフレームから後の時刻のうち、最も早いもの。
-	earliest := slices.Clone(raw)
-	for i := len(raw) - 2; i >= 0; i-- {
-		earliest[i] = min(raw[i], earliest[i+1])
-	}
 	out := make([]float64, 0, len(raw))
-	shift := 0.0
+	// shift は、ファイルの時刻に足して、区間を出すのに使う時刻にする量。previous は、前のフレームのファイルの時刻 (壊れていれば、直した後の時刻)。
+	shift, previous := 0.0, 0.0
+	// broken は、時刻が壊れているとみなすフレームの終わり。
+	broken := 0
 	for i, t := range raw {
-		if i > 0 {
-			gap := t - raw[i-1]
-			returns := gap >= missingGap.Seconds() && earliest[i] < t-maxTimeDisorder
-			if gap < -maxTimeDisorder || gap > maxTimeGap || returns {
+		if i > 0 && i >= broken {
+			gap := t - previous
+			if gap < -maxTimeDisorder || gap >= missingGap.Seconds() {
+				broken = brokenUntil(raw, i, previous, fps)
+			}
+			if i >= broken && (gap < -maxTimeDisorder || gap > maxTimeGap) {
 				shift = out[i-1] + 1/fps - t
 			}
 		}
+		if i < broken {
+			t = previous + 1/fps
+		}
 		out = append(out, t+shift)
+		previous = t
 	}
 
 	return out
+}
+
+// brokenUntil は、i 番目のフレームで previous から飛んだ時刻が、maxTimeDetour のうちに previous の続きへ戻るなら、戻ったフレームの番号を返す。
+// 戻らなければ i を返す。戻った時刻は、間のフレームの数から見込む時刻と比べる。フレームが欠けることも、フレームレートの半分に減らすこともある
+// (BS4K の HEVC) ので、見込みの 2 倍と missingGap までの遅れは、続きとみなす。
+func brokenUntil(raw []float64, i int, previous, fps float64) int {
+	limit := min(len(raw), i+int(maxTimeDetour.Seconds()*fps))
+	for j := i + 1; j < limit; j++ {
+		elapsed := float64(j-i+1) / fps
+		since := raw[j] - previous
+		// 先へ飛んだときは、飛んだ先より前へ戻ったときだけ、戻ったとみなす。
+		if since >= elapsed-maxTimeDisorder && since < 2*elapsed+missingGap.Seconds() && (raw[i] < previous || raw[j] < raw[i]-maxTimeDisorder) {
+			return j
+		}
+	}
+
+	return i
 }
 
 // Material は、1 つのファイルをロゴで見分けた材料 (#1507)。数値だけなので、DB に残して、読み直さずに判定し直せる。

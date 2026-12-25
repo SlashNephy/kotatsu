@@ -870,12 +870,59 @@ func TestAlignTimes(t *testing.T) {
 		{name: "戻った時刻に一周の分が足される", raw: []float64{0, 1, 94943.7, 94944.7}, want: []float64{0, 1, 2, 3}},
 		{name: "1 フレームだけ壊れた時刻", raw: []float64{0, 1, 500, 3, 4}, want: []float64{0, 1, 2, 3, 4}},
 		{name: "空きの後の壊れた時刻", raw: []float64{0, 1, 32, 900, 34, 35}, want: []float64{0, 1, 32, 33, 34, 35}},
+		{name: "1 フレームだけ始まりへ戻る", raw: []float64{100, 101, 0, 103, 104}, want: []float64{100, 101, 102, 103, 104}},
+		{name: "1 フレームだけ少し戻る", raw: []float64{100, 101, 100.5, 103, 104}, want: []float64{100, 101, 102, 103, 104}},
+		{name: "数フレームの間だけ飛んで戻る", raw: []float64{0, 1, 500, 501, 502, 5, 6}, want: []float64{0, 1, 2, 3, 4, 5, 6}},
+		{name: "数フレームの間だけ戻る", raw: []float64{500, 501, 100, 101, 102, 505, 506}, want: []float64{500, 501, 502, 503, 504, 505, 506}},
+		{name: "空きの後で時刻が戻る", raw: []float64{500, 501, 531, 532, 100, 101}, want: []float64{500, 501, 531, 532, 533, 534}},
+		{name: "空きの後の、終わりのフレームの時刻が壊れている", raw: []float64{500, 501, 531, 532, 0}, want: []float64{500, 501, 531, 532, 533}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			assert.InDeltaSlice(t, tt.want, cmdetect.AlignTimes(tt.raw, 1), 1e-6)
+		})
+	}
+}
+
+// TestAlignTimesBroadcastRate は、放送のフレームレートで、時刻が乱れた所だけを直し、前後の空きを残すことを確認する。
+func TestAlignTimesBroadcastRate(t *testing.T) {
+	t.Parallel()
+
+	const fps = 30000.0 / 1001
+	// clean は、100 秒の映像。30 秒の所で 40 秒途切れる。
+	clean := make([]float64, 0, 3000)
+	for i := range 3000 {
+		at := float64(i) / fps
+		if at >= 30 {
+			at += 40
+		}
+		clean = append(clean, at)
+	}
+	tests := []struct {
+		name string
+		// broken は、clean の from 番目から to 番目の手前までのフレームの時刻に、by 秒を足す。
+		from, to int
+		by       float64
+		want     []float64
+	}{
+		{name: "乱れない", want: clean},
+		{name: "空きの前で 1 フレームだけ 0.5 秒戻る", from: 300, to: 301, by: -0.5, want: clean},
+		{name: "空きの前で 5 秒の間だけ 1 時間先へ飛ぶ", from: 300, to: 450, by: 3600, want: clean},
+		{name: "空きの後で 5 秒の間だけ 60 秒戻る", from: 2000, to: 2150, by: -60, want: clean},
+		{name: "空きの後で終わりまで 60 秒戻る", from: 2000, to: 3000, by: -60, want: clean},
+		{name: "空きの後で終わりまで 0.5 秒戻る", from: 2000, to: 3000, by: -0.5, want: clean},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			raw := slices.Clone(clean)
+			for i := tt.from; i < tt.to; i++ {
+				raw[i] += tt.by
+			}
+			assert.InDeltaSlice(t, tt.want, cmdetect.AlignTimes(raw, fps), 1e-6)
 		})
 	}
 }

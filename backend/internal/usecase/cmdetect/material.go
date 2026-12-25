@@ -213,9 +213,10 @@ func DecodeMaterials(data []byte) ([]SegmentMaterial, error) {
 // hasClosedGap は、時刻の空きが詰まった材料かもしれないかを返す。詰まった材料は、フレームの時刻の終わりが、ファイルの長さより
 // 詰めた分だけ短い。録画の終わりの映像が欠けた材料とは見分けられないので、それも読み直させる。ファイルの長さが分からなければ false にする。
 func (m *Material) hasClosedGap() bool {
-	end := seconds(m.Times[len(m.Times)-1] + 1/m.Fps)
+	end := m.Times[len(m.Times)-1] + 1/m.Fps
 
-	return max(m.Duration, seconds(m.boundsDuration))-end >= closedGap
+	// 無音を読んだときの長さは、フレームの時刻に offset を足した時刻で数える。
+	return m.Duration-seconds(end) >= closedGap || seconds(m.boundsDuration-end-m.offset) >= closedGap
 }
 
 // micros は、秒をマイクロ秒の整数にする。

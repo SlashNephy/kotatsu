@@ -134,7 +134,7 @@ func TestDecodeMaterialsClosedGap(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// segment は、材料の JSON のうち、セグメントの長さの項目。フレームは 1 枚で、時刻は 0 秒から 1 秒まで。
+		// segment は、材料の JSON のうち、セグメントの長さの項目。フレームは 1 枚で、時刻は、書かなければ 0 秒から 1 秒まで。
 		segment string
 		want    bool
 	}{
@@ -142,6 +142,9 @@ func TestDecodeMaterialsClosedGap(t *testing.T) {
 		{name: "終わりの 10 秒より短い欠け", segment: `"durationUs":10900000`, want: true},
 		{name: "ファイルの長さが 10 秒長い", segment: `"durationUs":11000000`, want: false},
 		{name: "無音を読んだときの長さが 10 秒長い", segment: `"durationUs":0,"boundsDuration":11`, want: false},
+		// フレームの時刻は 2 秒から 3 秒まで。無音の時刻は、フレームの時刻より 2 秒小さい。
+		{name: "無音の時刻との差を除くと 10 秒長い", segment: `"durationUs":0,"firstUs":2000000,"offset":-2,"boundsDuration":11`, want: false},
+		{name: "無音の時刻との差を除くと 10 秒より短い", segment: `"durationUs":0,"firstUs":2000000,"offset":2,"boundsDuration":14.5`, want: true},
 		{name: "ファイルの長さが分からない", segment: `"durationUs":0`, want: true},
 		{name: "空きを残すようにした後の材料", segment: `"durationUs":11000000,"longGaps":[]`, want: true},
 	}
