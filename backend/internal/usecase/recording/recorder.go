@@ -217,9 +217,9 @@ func (r *Recorder) record(ctx context.Context, assignment *Assignment) (err erro
 	if err != nil {
 		return err
 	}
-	plannedEnd = func() *time.Time { return reservation.PlannedEndAt }
-	if !ok {
-		return r.finishLeftOver(ctx, assignment, &reservation)
+	plannedEnd = func() *time.Time { return overtimeEnd(reservation.PlannedEndAt, cached.overtime()) }
+	if done, err := r.finishUnlessRecording(ctx, assignment, &reservation, cached, ok); done {
+		return err
 	}
 	logger := r.logger.With(slog.String("reservation_id", reservation.ID.String()), slog.String("name", reservation.Name))
 
@@ -245,7 +245,8 @@ func (r *Recorder) record(ctx context.Context, assignment *Assignment) (err erro
 	startMargin := time.Duration(settings.StartMarginSeconds) * time.Second
 	endMargin := time.Duration(settings.EndMarginSeconds) * time.Second
 	tracker := newEndTracker(r, &recording, &reservation, startMargin, endMargin)
-	plannedEnd = func() *time.Time { return tracker.last.PlannedEndAt }
+	tracker.resumeOvertime(&recording, cached.overtime())
+	plannedEnd = tracker.plannedEnd
 	tracker.useRecheck(recheck, inserted, pendingStart, created)
 	// 録画を終えずにやめるとき (リースを失ったときなど) は、コピーするのもやめさせ、書きかけのセグメントを消させる。
 	defer func() { tracker.backfill.stop() }()
@@ -507,7 +508,9 @@ func (r *Recorder) hasPeers(ctx context.Context) bool {
 	if r.opts.Peers == nil {
 		return false
 	}
-	n, err := r.opts.Peers(ctx)
+	peersCtx, cancel := context.WithTimeout(ctx, r.opts.DatabaseTimeout)
+	defer cancel()
+	n, err := r.opts.Peers(peersCtx)
 	if err != nil {
 		r.logger.WarnContext(ctx, "failed to count other mikan instances", slog.Any("error", err))
 
@@ -538,7 +541,9 @@ func (r *Recorder) unreachableTooLong(ctx context.Context, reason domain.Recordi
 // release は、録画できなかった理由を録画の行に残し、担当を手放させるために ErrRecorderUnavailable を返す (#524)。
 // ほかの mikan も録れなければ、neko がこの理由で録画を失敗にする。
 func (r *Recorder) release(ctx context.Context, recording *sqlc.Recording, reason domain.RecordingFailureReason, detail string) error {
-	err := sqlc.New(r.pool).SetRecordingFailureHint(ctx, sqlc.SetRecordingFailureHintParams{
+	hintCtx, cancel := context.WithTimeout(ctx, r.opts.DatabaseTimeout)
+	defer cancel()
+	err := sqlc.New(r.pool).SetRecordingFailureHint(hintCtx, sqlc.SetRecordingFailureHintParams{
 		FailureReason: new(reason), FailureDetail: nonEmpty(detail), Now: r.clock.Now(), ID: recording.ID,
 	})
 	if err != nil {
@@ -578,6 +583,8 @@ func (r *Recorder) excludeOverlap(ctx context.Context, logger *slog.Logger, reco
 
 // successorStart は、引き継いだ新しい mikan のセグメントが始まった時刻を返す。まだなければ nil を返す。
 func (r *Recorder) successorStart(ctx context.Context, recording *sqlc.Recording, seg *segment) (*time.Time, error) {
+	ctx, cancel := context.WithTimeout(ctx, r.opts.DatabaseTimeout)
+	defer cancel()
 	files, err := sqlc.New(r.pool).ListRecordingFiles(ctx, recording.ID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list the recording files: %w", err)
@@ -777,10 +784,10 @@ func (r *Recorder) finish(
 	return r.finishBare(ctx, logger, assignment, recording, end, result, disconnected, now, staleBefore)
 }
 
-// pastResumeLimit は、ほかの mikan に録画を終えさせられないかどうかを返す (#2199)。最後に読めた予約の予定の終わりから
+// pastResumeLimit は、ほかの mikan に録画を終えさせられないかどうかを返す (#2199)。最後に読めた予約の予定の終わり (延長したなら延長した終わり) から
 // ResumeAfterEndLimit が過ぎたか、予定の終わりがない (割り当てを消された) ときである。どちらも、resumable が手放させない。
 func (r *Recorder) pastResumeLimit(tracker *endTracker) bool {
-	end := tracker.last.PlannedEndAt
+	end := tracker.plannedEnd()
 
 	return end == nil || !r.clock.Now().Before(end.Add(ResumeAfterEndLimit))
 }
@@ -1038,14 +1045,15 @@ func gapsOf(files []sqlc.RecordingFile, plannedStart *time.Time, now time.Time, 
 }
 
 // waitUntilOpen は、予定の開始からチューニングにかかる時間を差し引いた時刻まで待ち、そのときの予約を返す。
-// 待つ間に予約を無効にしたか、予定の終わりが過ぎたら、録画しないので false を返す。予約を読めなければ、読めるまでやり直す。
+// 待つ間に予約を無効にしたか、予定の終わりが過ぎたら、録画しないので false を返す。ただし、延長で予定の終わりを過ぎて録っている録画なら、
+// 続きを録るので true を返す (overtime)。予約を読めなければ、読めるまでやり直す。
 func (r *Recorder) waitUntilOpen(ctx context.Context, assignment *Assignment) (sqlc.GetReservationForRecordingRow, *sessionCache, bool, error) {
 	ticker := time.NewTicker(r.opts.Tick)
 	defer ticker.Stop()
 	// cache は、最後に読めた予約と録画設定。開始の前後に DB に届かなくても、これで録画を始める (#1073)。
 	var cache *sessionCache
 	for {
-		reservation, err := sqlc.New(r.pool).GetReservationForRecording(ctx, assignment.ReservationID)
+		reservation, err := r.reservationToRecord(ctx, assignment.ReservationID)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			// 録画を始める前に予約が消された。無効にしたときと同じく、録画せずに終える。
@@ -1074,17 +1082,9 @@ func (r *Recorder) waitUntilOpen(ctx context.Context, assignment *Assignment) (s
 		if !reservation.Enabled || reservation.PlannedStartAt == nil || reservation.PlannedEndAt == nil {
 			return reservation, cache, false, nil
 		}
-		now := r.clock.Now()
-		if !now.Before(*reservation.PlannedEndAt) {
-			return reservation, cache, false, nil
-		}
-		if !now.Before(reservation.PlannedStartAt.Add(-r.opts.TuningTime)) {
-			// 録画設定は、始める直前に読み直す。読めなければ、前に読めたものを使う。
-			if err == nil {
-				cache.refresh(ctx, r, &reservation)
-			}
-
-			return reservation, cache, true, nil
+		// 読めなくて前に読めた予約を使っているなら、録画設定も読み直さない。
+		if record, decided := r.decideOpening(ctx, cache, err == nil); decided {
+			return reservation, cache, record, nil
 		}
 		select {
 		case <-ctx.Done():
@@ -1092,6 +1092,34 @@ func (r *Recorder) waitUntilOpen(ctx context.Context, assignment *Assignment) (s
 		case <-ticker.C:
 		}
 	}
+}
+
+// decideOpening は、待っている録画を今始めるかを、cache の予約の予定から決める。1 つ目の戻り値は録画するかどうか、
+// 2 つ目の戻り値は決まったかどうかで、false ならまだ待つ。refresh なら、始める直前に録画設定を読み直す。
+func (r *Recorder) decideOpening(ctx context.Context, cache *sessionCache, refresh bool) (bool, bool) {
+	now := r.clock.Now()
+	reservation := &cache.reservation
+	if !now.Before(*reservation.PlannedEndAt) {
+		return r.loadOvertime(ctx, cache, now)
+	}
+	if now.Before(reservation.PlannedStartAt.Add(-r.opts.TuningTime)) {
+		return false, false
+	}
+	// 録画設定は、始める直前に読み直す。読めなければ、前に読めたものを使う。
+	if refresh {
+		cache.refresh(ctx, r, reservation)
+	}
+
+	return true, true
+}
+
+// reservationToRecord は開始を待つ間に予約を読む。DB への接続が応答のないまま詰まっても、前に読めた予約で録画を始められるよう、
+// DB を待つのは DatabaseTimeout までにする。
+func (r *Recorder) reservationToRecord(ctx context.Context, reservationID uuid.UUID) (sqlc.GetReservationForRecordingRow, error) {
+	ctx, cancel := context.WithTimeout(ctx, r.opts.DatabaseTimeout)
+	defer cancel()
+
+	return sqlc.New(r.pool).GetReservationForRecording(ctx, reservationID)
 }
 
 // segment は、書いている録画ファイルと、そのインデックス。
@@ -1496,6 +1524,8 @@ type endTracker struct {
 	disconnected bool
 	// lastWrittenAt は、最後に書いたもののあるセグメントに、書くのをやめた時刻。まだなければゼロ値。
 	lastWrittenAt time.Time
+	// overtime は、延長や繰り下げで、予定の終わりを過ぎて録っている状態。
+	overtime overtimeState
 }
 
 func newEndTracker(
@@ -1512,13 +1542,15 @@ func newEndTracker(
 			recording: recording, start: false, closeStale: false, startedAt: time.Time{}, handedOver: false, writes: []pendingWrite{}, cache: nil,
 		},
 		savedRecordingID: atomic.Pointer[uuid.UUID]{}, backfill: nil, recheck: nil,
-		disconnected: false, lastWrittenAt: time.Time{},
+		disconnected: false, lastWrittenAt: time.Time{}, overtime: overtimeState{resumedUntil: time.Time{}, until: time.Time{}, saved: time.Time{}},
 	}
 	// 時刻予約や、ID が EIT の範囲に収まらない予約では、EIT[p/f] で追わない。
 	sid, ok := ts.BroadcastServiceID(reservation.ServiceID)
 	if reservation.EventID != nil && ok && *reservation.EventID >= 0 && *reservation.EventID <= 0xFFFF {
 		t.serviceID16 = sid
 		t.broadcast = newBroadcastTracker(uint16(*reservation.EventID))
+		// 続きを録るなら、前の mikan が見た放送の状態から始める。取るまでの間に番組が終わっていても、放送されなかったとはしない。
+		t.broadcast.startedAt, t.broadcast.endedAt = recording.BroadcastStartedAt, recording.BroadcastEndedAt
 	}
 
 	return t
@@ -1675,11 +1707,13 @@ func (t *endTracker) check(ctx context.Context) endReason {
 		}
 	}
 	end, notBroadcast := t.broadcastEnd(end, now)
+	end = t.keepOvertime(ctx, *reservation.PlannedEndAt, end, now)
 	if !now.Before(end) {
 		if notBroadcast {
 			t.markNotBroadcast(ctx)
 		}
 		t.stoppedAt = stoppedTime(waitedFrom, end, now)
+		t.overtime.stop(t.stoppedAt)
 
 		return endPlanned
 	}
@@ -1855,7 +1889,7 @@ func (t *endTracker) persist(ctx context.Context) error {
 		t.notBroadcast = true
 	}
 
-	return nil
+	return t.saveOvertime(ctx)
 }
 
 // persistBroadcast は、放送の開始と終了の最後の状態を記録する。
@@ -1931,16 +1965,7 @@ func (r *Recorder) closeSegment(
 	writes := []pendingWrite{closeFile, r.saveSegmentStats(seg, stats, now), r.saveLogos}
 	if stop.Err() != nil {
 		// リースを失ったか、止めるときは、DB に届くのを待たずに、1 度だけ書いてみる。
-		if err := tracker.pending.save(ctx, r, tracker); err != nil {
-			errs = append(errs, err)
-		}
-		for _, write := range writes {
-			if err := write(ctx, sqlc.New(r.pool), recording.ID); err != nil {
-				errs = append(errs, err)
-			}
-		}
-
-		return false, errors.Join(errs...)
+		return false, errors.Join(append(errs, r.saveOnce(ctx, tracker, recording, writes))...)
 	}
 	// DB に届かなければ、記録は DB に届くようになってからにし、待たずに次のセグメントに進む (#1073)。
 	for _, write := range writes {
@@ -1950,6 +1975,34 @@ func (r *Recorder) closeSegment(
 	}
 
 	return discarded, errors.Join(errs...)
+}
+
+// saveOnce は記録できていないものと writes を、やり直さずに 1 度だけ書く。DB に届かなければ残りも書けないので、書かずに返る。
+// DB への接続が応答のないまま詰まっても、mikan が止まれるよう、1 つを書くのに待つのは DatabaseTimeout までにする。
+func (r *Recorder) saveOnce(ctx context.Context, tracker *endTracker, recording *sqlc.Recording, writes []pendingWrite) error {
+	savePending := func(ctx context.Context, _ *sqlc.Queries, _ uuid.UUID) error {
+		return tracker.pending.save(ctx, r, tracker)
+	}
+	// 延長の終わりを記録できていないまま手放すと、担当を取った mikan は、延長していないものとして録画を終える。
+	saveOvertime := func(ctx context.Context, _ *sqlc.Queries, _ uuid.UUID) error {
+		if tracker.savedRecordingID.Load() == nil {
+			return nil
+		}
+
+		return tracker.saveOvertime(ctx)
+	}
+	errs := make([]error, 0, len(writes)+2)
+	for _, write := range append([]pendingWrite{savePending, saveOvertime}, writes...) {
+		writeCtx, cancel := context.WithTimeout(ctx, r.opts.DatabaseTimeout)
+		err := write(writeCtx, sqlc.New(r.pool), recording.ID)
+		cancel()
+		errs = append(errs, err)
+		if database.IsUnavailable(err) {
+			break
+		}
+	}
+
+	return errors.Join(errs...)
 }
 
 // discardSegmentFile は、何も書かないまま閉じたセグメント seg の記録を消し、録画ファイルとインデックスも消す書き込みを返す。
@@ -2010,7 +2063,7 @@ func (r *Recorder) saveLogos(ctx context.Context, q *sqlc.Queries, _ uuid.UUID) 
 }
 
 // closeSegmentFile は、セグメント seg の大きさと、表す時間の終わり now を記録する書き込みを返す。
-// 音声の構成と PID ごとの内訳は、見るためだけなので、書けなくても録画の失敗にしない。
+// 音声の構成は、見るためだけなので、書けなくても録画の失敗にしない。
 func (r *Recorder) closeSegmentFile(logger *slog.Logger, recording *sqlc.Recording, seg *segment, stats *ts.Stats, now time.Time) pendingWrite {
 	// ストリームの構成は、DB に届くのを待つ間に変わらないよう、閉じた時点で作っておく。
 	structure := encodeStreamStructure(logger, seg, stats)
@@ -2026,12 +2079,6 @@ func (r *Recorder) closeSegmentFile(logger *slog.Logger, recording *sqlc.Recordi
 			if err := q.SetRecordingAudiosIfUnknown(ctx, sqlc.SetRecordingAudiosIfUnknownParams{Audios: audios, Now: now, ID: recordingID}); err != nil {
 				logger.WarnContext(ctx, "failed to save the audio components", slog.Any("error", err))
 			}
-		}
-		// PID ごとの内訳は、どの PID のドロップかを見るためだけなので、書けなくても録画の失敗にしない (#473)。
-		if pidStats, err := json.Marshal(ts.PIDQualities(stats, stats.PIDs)); err != nil {
-			logger.WarnContext(ctx, "failed to encode the PID stats", slog.Any("error", err))
-		} else if err := q.SetRecordingFilePIDStats(ctx, sqlc.SetRecordingFilePIDStatsParams{PIDStats: pidStats, ID: seg.fileID}); err != nil {
-			logger.WarnContext(ctx, "failed to save the PID stats", slog.Any("error", err))
 		}
 		// 映像の形式は、EPG の解像度より確かなので、録画の解像度にも使う (#1310)。書けなくても録画の失敗にしない。
 		if err := videoformat.Save(ctx, q, recordingID, seg.fileID, seg.startedAt, stats.Video); err != nil {
@@ -2072,7 +2119,7 @@ func encodeStreamStructure(logger *slog.Logger, seg *segment, stats *ts.Stats) [
 // saveSegmentStats は、セグメント seg のドロップ、エラー、スクランブルの数を、録画に足す書き込みを返す。
 func (r *Recorder) saveSegmentStats(seg *segment, stats *ts.Stats, now time.Time) pendingWrite {
 	return func(ctx context.Context, q *sqlc.Queries, recordingID uuid.UUID) error {
-		if err := addSegmentStats(ctx, q, recordingID, seg, stats, now); err != nil {
+		if err := addSegmentStats(ctx, q, seg, stats, now); err != nil {
 			return err
 		}
 		// 閉じたセグメントの数は、録画に足したので、書いているセグメントの様子を 0 に戻す (#829)。見るためだけなので、書けなくても止めない。
@@ -2082,8 +2129,13 @@ func (r *Recorder) saveSegmentStats(seg *segment, stats *ts.Stats, now time.Time
 	}
 }
 
-// addSegmentStats は、セグメント seg のドロップ、エラー、スクランブルの数を、録画 recordingID に足す。
-func addSegmentStats(ctx context.Context, q *sqlc.Queries, recordingID uuid.UUID, seg *segment, stats *ts.Stats, now time.Time) error {
+// addSegmentStats は、セグメント seg のドロップ、エラー、スクランブルの数を録画に足し、PID ごとの内訳 (#473) を記録する。
+// 同じセグメントで 2 回呼んでも、録画に足すのは 1 回だけである。
+func addSegmentStats(ctx context.Context, q *sqlc.Queries, seg *segment, stats *ts.Stats, now time.Time) error {
+	pidStats, err := json.Marshal(ts.PIDQualities(stats, stats.PIDs))
+	if err != nil {
+		return fmt.Errorf("failed to encode the PID stats: %w", err)
+	}
 	var errorsCount, scrambled int64
 	for _, pid := range stats.PIDs {
 		errorsCount += pid.Errors
@@ -2093,8 +2145,9 @@ func addSegmentStats(ctx context.Context, q *sqlc.Queries, recordingID uuid.UUID
 	counted := qualityCounts{
 		Drops: drops(stats), JudgedDrops: ts.JudgedDrops(stats, stats.PIDs), Errors: errorsCount, Scrambled: scrambled,
 	}.minus(seg.excluded)
-	err := q.AddRecordingStats(ctx, sqlc.AddRecordingStatsParams{
-		Drops: max(counted.Drops, 0), JudgedDrops: max(counted.JudgedDrops, 0), Errors: max(counted.Errors, 0), Scrambled: max(counted.Scrambled, 0), Now: now, ID: recordingID,
+	err = q.AddRecordingStats(ctx, sqlc.AddRecordingStatsParams{
+		Drops: max(counted.Drops, 0), JudgedDrops: max(counted.JudgedDrops, 0), Errors: max(counted.Errors, 0), Scrambled: max(counted.Scrambled, 0), Now: now,
+		PIDStats: pidStats, FileID: seg.fileID,
 	})
 	if err != nil {
 		return fmt.Errorf("failed to save the recording stats: %w", err)
@@ -2221,21 +2274,40 @@ func (r *Recorder) closeAndCount(ctx context.Context, assignment *Assignment, re
 	return r.countSegments(ctx, recordingID)
 }
 
+// finishUnlessRecording は、待った結果、録画しないと決めていたら (record が false)、残された録画を終え、担当を終えてよいかどうかを返す。
+// 残された録画の続きを録ることにしたときは、false を返す。
+func (r *Recorder) finishUnlessRecording(
+	ctx context.Context, assignment *Assignment, reservation *sqlc.GetReservationForRecordingRow, cache *sessionCache, record bool,
+) (bool, error) {
+	if record {
+		return false, nil
+	}
+	resume, err := r.finishLeftOver(ctx, assignment, reservation, cache)
+
+	return err != nil || !resume, err
+}
+
 // finishLeftOver は、予定の終わりの後に担当を取ったとき、前の mikan が録画中のまま残した録画を、予定の終わりで終える (#1073)。
 // DB が予定の終わりをまたいで止まり、戻った直後にこの mikan が担当を取ると、録り終えた前の mikan は録画を完了にできない
 // (世代番号が進んでいるので)。前の mikan が、DB に届かずに持っていた記録を書く間、少し待ってから終える。
 // 落ちた mikan の代わりなら、録れなかった終わりの部分は、途切れた区間になる。
 // 前の mikan が録っている間に予約を無効にされていれば、予定の終わりを待たずに、中止として終える (設計書 5.5)。
-func (r *Recorder) finishLeftOver(ctx context.Context, assignment *Assignment, reservation *sqlc.GetReservationForRecordingRow) error {
+// 延長していたなら、予定の終わりでなく、延長した終わりで終える。録れなかった延長の分を、途切れた区間にするためである。
+// 待つ間に、前の mikan が、まだ来ていない延長の終わりを書いたら、録画を終えずに、cache に残して true を返す。続きを録るためである。
+func (r *Recorder) finishLeftOver(
+	ctx context.Context, assignment *Assignment, reservation *sqlc.GetReservationForRecordingRow, cache *sessionCache,
+) (bool, error) {
 	if reservation.Enabled && (reservation.PlannedStartAt == nil || reservation.PlannedEndAt == nil || r.clock.Now().Before(*reservation.PlannedEndAt)) {
-		return nil
+		return false, nil
 	}
-	recording, err := sqlc.New(r.pool).GetRecordingInProgressByReservation(ctx, &reservation.ID)
+	dbCtx, cancel := context.WithTimeout(ctx, r.opts.DatabaseTimeout)
+	recording, err := sqlc.New(r.pool).GetRecordingInProgressByReservation(dbCtx, &reservation.ID)
+	cancel()
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return fmt.Errorf("failed to get the recording in progress: %w", err)
+		return false, fmt.Errorf("failed to get the recording in progress: %w", err)
 	}
 	logger := r.logger.With(slog.String("reservation_id", reservation.ID.String()), slog.String("recording_id", recording.ID.String()))
 	logger.InfoContext(ctx, "finishing the recording left in progress", slog.Bool("stopped", !reservation.Enabled))
@@ -2244,20 +2316,31 @@ func (r *Recorder) finishLeftOver(ctx context.Context, assignment *Assignment, r
 	case <-ctx.Done():
 		timer.Stop()
 
-		return context.Cause(ctx)
+		return false, context.Cause(ctx)
 	case <-timer.C:
 	}
-	end, finishedAt := endPlanned, reservation.PlannedEndAt
+	var overtime *time.Time
+	if reservation.Enabled {
+		var resume bool
+		if overtime, resume = r.overtimeAfterGrace(ctx, reservation, cache.overtime()); resume {
+			cache.overtimeUntil = overtime
+
+			return true, nil
+		}
+	}
+	end, finishedAt := endPlanned, overtimeEnd(reservation.PlannedEndAt, overtime)
 	if !reservation.Enabled {
+		overtime = r.latestOvertime(ctx, reservation, recording.OvertimeUntil)
 		// 無効にした予約は、割り当てを消されて、予定の時刻がないことがある。中止した時刻は分からないので、今と番組の終わりの早いほうにする。
-		end, finishedAt = endStopped, new(minTime(r.clock.Now(), recording.EndAt))
+		end, finishedAt = endStopped, new(minTime(r.clock.Now(), *overtimeEnd(&recording.EndAt, overtime)))
 		reservation.PlannedStartAt, reservation.PlannedEndAt = &recording.StartAt, &recording.EndAt
 	}
 	tracker := newEndTracker(r, &recording, reservation, 0, 0)
 	tracker.pending.recording = &recording
+	tracker.resumeOvertime(&recording, overtime)
 	tracker.leftOver = true
 
-	return r.finish(ctx, logger, assignment, &recording, end, &sessionResult{lastFailure: "", lastError: ""}, end == endPlanned, *finishedAt, tracker)
+	return false, r.finish(ctx, logger, assignment, &recording, end, &sessionResult{lastFailure: "", lastError: ""}, end == endPlanned, *finishedAt, tracker)
 }
 
 // startOrDefer は、録画を始めたことを記録し、新しく始めたかどうか (inserted) も返す。DB に届かなければ、仮の録画を返し、

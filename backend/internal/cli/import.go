@@ -8,9 +8,11 @@ import (
 	"maps"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
+	"unicode/utf8"
 	"uuid"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -195,7 +197,7 @@ func newImportFilesCommand(opts *Options, connect func(ctx context.Context) (*co
 		Short: "Import TS files (.ts, .m2ts) in a storage pool as recordings",
 		Long: "Import 188-byte-packet TS files (.ts, .m2ts) under DIR in the storage pool POOL as recordings. " +
 			"The service, the program, and the recorded time are read from the PAT, PMT, SDT, EIT[p/f], and TOT in the file. " +
-			"Files of services that Kotatsu does not have, Blu-ray (BDAV) .m2ts files, and files modified recently are skipped. " +
+			"Files of services that Kotatsu does not have, Blu-ray (BDAV) .m2ts files, files whose names are not valid UTF-8, and files modified recently are skipped. " +
 			"Deleting an imported recording keeps the file. Run this where the pool is mounted. DIR may be empty to import the whole pool.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -273,7 +275,12 @@ func printFilesImportResult(w io.Writer, result *fileimport.Result, dryRun bool)
 	if len(result.Skipped) > 0 {
 		lines = append(lines, "", "Skipped", "  PATH\tREASON")
 		for _, s := range result.Skipped {
-			lines = append(lines, fmt.Sprintf("  %s\t%s", s.Path, s.Reason))
+			name := s.Path
+			if !utf8.ValidString(name) {
+				// 端末で読めないバイトを、エスケープして出す。
+				name = strconv.Quote(name)
+			}
+			lines = append(lines, fmt.Sprintf("  %s\t%s", name, s.Reason))
 		}
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)

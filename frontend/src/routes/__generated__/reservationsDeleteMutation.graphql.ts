@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<5ca972e6181887a95896e21ddac337be>>
- * @relayHash 741eda5f3f4f064c86421b4784acd753
+ * @generated SignedSource<<c7b255b1a3988f116d1d188dd8da0978>>
+ * @relayHash 7779086d87e27cfb88886403708ded91
  * @lightSyntaxTransform
  */
 
@@ -8,9 +8,10 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 1da39d8c58a75d2eef2cdca3776fc2534f071011edee54e8725805d31380494a
+// @relayRequestID d6c2e90bae785bbbc11825f37e7b1c0495885a315a4148218168b8c449a44e8f
 
 import { ConcreteRequest } from 'relay-runtime';
+export type ReservationKind = "PROGRAM" | "RULE" | "TIME" | "%future added value";
 export type reservationsDeleteMutation$variables = {
   id: string;
 };
@@ -20,6 +21,7 @@ export type reservationsDeleteMutation$data = {
     readonly reservation: {
       readonly enabled: boolean;
       readonly id: string;
+      readonly kind: ReservationKind;
     } | null | undefined;
   };
 };
@@ -72,6 +74,13 @@ v2 = [
             "alias": null,
             "args": null,
             "kind": "ScalarField",
+            "name": "kind",
+            "storageKey": null
+          },
+          {
+            "alias": null,
+            "args": null,
+            "kind": "ScalarField",
             "name": "enabled",
             "storageKey": null
           }
@@ -100,7 +109,7 @@ return {
     "selections": (v2/*:: as any*/)
   },
   "params": {
-    "id": "1da39d8c58a75d2eef2cdca3776fc2534f071011edee54e8725805d31380494a",
+    "id": "d6c2e90bae785bbbc11825f37e7b1c0495885a315a4148218168b8c449a44e8f",
     "metadata": {},
     "name": "reservationsDeleteMutation",
     "operationKind": "mutation",
@@ -109,6 +118,6 @@ return {
 };
 })();
 
-(node as any).hash = "f66bf650c9ee3126ad4e2aca24296bb9";
+(node as any).hash = "db1f233938c89b1e0e287760df931bfc";
 
 export default node;
