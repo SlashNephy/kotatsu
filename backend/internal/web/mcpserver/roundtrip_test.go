@@ -46,7 +46,7 @@ func TestReadToolsReturnWritableFields(t *testing.T) {
 	}
 }
 
-// missingFields は、入力の型 input の項目のうち、selections が返さないものの名前を返す。入力の型を持つ項目は、中の項目も調べる。
+// missingFields は、入力の型 input の項目のうち、selections が返さないものの名前を返す。入力の型を持つ項目は、中の項目も確認する。
 func missingFields(schema *ast.Schema, input string, selections ast.SelectionSet, renamed map[string]string, prefix string) []string {
 	returned := map[string]ast.SelectionSet{}
 	for _, selection := range selections {
