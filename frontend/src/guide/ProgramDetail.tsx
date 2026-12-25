@@ -130,7 +130,7 @@ function Detail({ programId, onReserved }: { programId: string; onReserved: () =
         viewer {
           role
         }
-        # 作品に結びつかなかった番組に「作品を直す」を出すのは、連携を使うときだけにする (#3065)。
+        # 作品に結びつかなかった番組に「作品を決める」を出すのは、連携を使うときだけにする (#3065)。
         systemSettings {
           dramaLinkingEnabled
         }

@@ -3133,6 +3133,7 @@
     "unlinked": "TMDBの作品に結びついていません",
     "override": {
       "button": "作品を直す",
+      "decide": "作品を決める",
       "help": "番組名から読んだ作品名の番組を、すべてこの作品に結びつけます。反映は次の照合を待ちます。",
       "series": "TMDBの作品のIDかURL",
       "invalid": "TMDBの作品のIDかURL（/tv/の後に数字）を入れてください",

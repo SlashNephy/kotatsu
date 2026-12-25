@@ -152,6 +152,7 @@ export function DramaEpisode({
           )}
           {canOverride && (
             <DramaOverrideButton
+              label={t('drama.override.button')}
               programName={programName}
               resettable={episode.seriesSource === 'OVERRIDE'}
             />
@@ -213,7 +214,11 @@ export function DramaUnlinked({ programName }: { programName: string }) {
       <Text size="sm" c="dimmed">
         {t('drama.unlinked')}
       </Text>
-      <DramaOverrideButton programName={programName} resettable />
+      <DramaOverrideButton
+        label={t('drama.override.decide')}
+        programName={programName}
+        resettable
+      />
     </Group>
   );
 }
@@ -257,12 +262,14 @@ function DramaWatch({ episode }: { episode: DramaEpisodeItem }) {
   );
 }
 
-// DramaOverrideButton は、管理者が、番組名から読んだ作品名の TMDB の作品を直す操作 (#1651)。
+// DramaOverrideButton は、管理者が、番組名から読んだ作品名の TMDB の作品を決める操作 (#1651)。label は、押すと入力欄を開くボタンの文言。
 // resettable なら、決めたことを消して検索に戻す操作も置く。直すと、同じ作品名の番組をまとめて照合し直す。TMDB には問い合わせないので、反映は次の照合 (nekonote) を待つ。
 function DramaOverrideButton({
+  label,
   programName,
   resettable,
 }: {
+  label: string;
   programName: string;
   resettable: boolean;
 }) {
@@ -306,7 +313,7 @@ function DramaOverrideButton({
     <Popover opened={opened} onChange={setOpened} width={320} position="bottom-start" withArrow>
       <Popover.Target>
         <Button size="compact-xs" variant="subtle" onClick={() => setOpened((o) => !o)}>
-          {t('drama.override.button')}
+          {label}
         </Button>
       </Popover.Target>
       <Popover.Dropdown>

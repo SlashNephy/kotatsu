@@ -154,7 +154,7 @@ describe('ProgramDetail', () => {
   });
 });
 
-describe('作品に結びつかなかったドラマの番組の「作品を直す」(#3065、設計書 3.9)', () => {
+describe('作品に結びつかなかったドラマの番組の「作品を決める」(#3065、設計書 3.9)', () => {
   const programs = generatePrograms(now);
   const longEnough = (item: (typeof programs)[number]) => item.end - item.start >= 10 * 60_000;
   const upcomingDrama = programs.find(
@@ -189,7 +189,7 @@ describe('作品に結びつかなかったドラマの番組の「作品を直�
     const sent: unknown[] = [];
     await render(upcomingDrama, { sent });
 
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: '作品を直す' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '作品を決める' })));
     fireEvent.change(await screen.findByRole('textbox', { name: 'TMDBの作品のIDかURL' }), {
       target: { value: 'https://www.themoviedb.org/tv/331304' },
     });
@@ -223,7 +223,7 @@ describe('作品に結びつかなかったドラマの番組の「作品を直�
   ])('$nameときには出さない', async ({ options, pick }) => {
     await render(pick, options);
 
-    expect(screen.queryByRole('button', { name: '作品を直す' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '作品を決める' })).toBeNull();
   });
 });
 
