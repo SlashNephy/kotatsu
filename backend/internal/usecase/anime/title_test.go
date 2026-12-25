@@ -74,6 +74,52 @@ func TestParseTitle(t *testing.T) {
 		})
 	}
 
+	// 「#」を省いた後ろの数字を話数の範囲とみなすのは、範囲だと分かるときだけ。サブタイトルの数字まで読むと、見ていないエピソードを記録する。
+	ranges := []struct {
+		name       string
+		in         string
+		start, end float64
+	}{
+		{name: "a subtitle enclosed in wave dashes", in: "テスト作品 #5 ～10年目の約束～", start: 5, end: 5},
+		{name: "a subtitle attached to the episode", in: "テスト作品 #5～10年目の約束～", start: 5, end: 5},
+		{name: "a subtitle in the other wave dashes", in: "テスト作品 #5 〜10年目の約束〜", start: 5, end: 5},
+		{name: "a subtitle after a hyphen", in: "テスト作品 #5 - 10年目の約束", start: 5, end: 5},
+		{name: "a duration after a middle dot", in: "テスト作品 #1・2時間スペシャル", start: 1, end: 1},
+		{name: "a subtitle with a space after the number", in: "テスト作品 #5 ～10 years～", start: 5, end: 5},
+		{name: "a spaced subtitle in hyphens", in: "テスト作品 #5 - 24 hours -", start: 5, end: 5},
+		{name: "a subtitle with a space and no closing dash", in: "テスト作品 #5 ～10 years", start: 5, end: 5},
+		{name: "a subtitle that is only a number", in: "テスト作品 #5 ～24～[終]", start: 5, end: 5},
+		{name: "a percentage", in: "テスト作品 #5 -100%の恋", start: 5, end: 5},
+		{name: "a time of day", in: "テスト作品 #5 -10:30の電車", start: 5, end: 5},
+		{name: "a large number", in: "テスト作品 #5 -10,000回の嘘", start: 5, end: 5},
+		{name: "an ordinal", in: "テスト作品 #1 ～3回目のキス", start: 1, end: 1},
+		{name: "a range at the end", in: "テスト作品 #1～3", start: 1, end: 3},
+		{name: "a spaced range at the end", in: "テスト作品 #1 ～ 3", start: 1, end: 3},
+		{name: "a range before a mark", in: "テスト作品 #1-2[終]", start: 1, end: 2},
+		{name: "a range before a bracket", in: "テスト作品 #1～3【一挙放送】", start: 1, end: 3},
+		{name: "a range before a bracketed subtitle with a dash", in: "テスト作品 #1～2「東～西」", start: 1, end: 2},
+		{name: "a range before a subtitle", in: "テスト作品 #1-2 はじまりの日", start: 1, end: 2},
+		{name: "a range before a hyphenated word", in: "テスト作品 #1-2 A-BOY", start: 1, end: 2},
+		{name: "a range before an enclosed subtitle", in: "テスト作品 #1～3 ～はじまりの日～", start: 1, end: 3},
+		{name: "a range before a subtitle in hyphens", in: "テスト作品 #1-2 - 前後編 -", start: 1, end: 2},
+		{name: "a range with the episode counter", in: "テスト作品 #1～3話", start: 1, end: 3},
+		{name: "a range with the episode counter and a word", in: "テスト作品 #1～3話連続放送", start: 1, end: 3},
+		{name: "a marathon", in: "テスト作品 #1～3一挙放送", start: 1, end: 3},
+		{name: "a spaced marathon", in: "テスト作品 #1 ～ 3 一挙放送", start: 1, end: 3},
+		{name: "a range with the number sign", in: "テスト作品 #1～#3はじまりの日", start: 1, end: 3},
+		{name: "a range in kanji style", in: "テスト作品 第5話 - 第10話", start: 5, end: 10},
+	}
+	for _, tt := range ranges {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, ok := anime.ParseTitle(tt.in)
+			require.True(t, ok)
+			assert.Equal(t, testTitle, got.Title)
+			assert.Equal(t, []float64{tt.start, tt.end}, []float64{got.CountStart, got.CountEnd})
+		})
+	}
+
 	for _, in := range []string{"テスト作品", "#12", "ニュース 7"} {
 		_, ok := anime.ParseTitle(in)
 		assert.False(t, ok, in)

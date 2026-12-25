@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -33,10 +34,13 @@ var (
 	leadingMarks  = regexp.MustCompile(`^(?:\[[^\[\]]{1,3}\]\s*)+`)
 	trailingMarks = regexp.MustCompile(`(?:\s*\[[^\[\]]{1,3}\])+$`)
 	// 番組名の話数の書き方。TVTestAnnictRecorder と同じく、作品名の後に「#1」や「#1-#2」と書くものに加え、「第1話」も読む。
-	multipleHashEpisodes  = regexp.MustCompile(`^(.+?)\s*#([0-9]+(?:\.[0-9]+)?)\s*[-・~～〜]\s*#?([0-9]+(?:\.[0-9]+)?)(.*)$`)
-	multipleKanjiEpisodes = regexp.MustCompile(`^(.+?)\s*第([0-9]+(?:\.[0-9]+)?)話\s*[-・~～〜]\s*第([0-9]+(?:\.[0-9]+)?)話(.*)$`)
-	singleHashEpisode     = regexp.MustCompile(`^(.+?)\s*#([0-9]+(?:\.[0-9]+)?)()(.*)$`)
-	singleKanjiEpisode    = regexp.MustCompile(`^(.+?)\s*第([0-9]+(?:\.[0-9]+)?)話()(.*)$`)
+	// どれも作品名、始まりの話数、区切り、終わりの話数、残りの順に取り出す。
+	multipleHashEpisodes  = regexp.MustCompile(`^(.+?)\s*#([0-9]+(?:\.[0-9]+)?)(\s*[-・~～〜]\s*#?)([0-9]+(?:\.[0-9]+)?)(.*)$`)
+	multipleKanjiEpisodes = regexp.MustCompile(`^(.+?)\s*第([0-9]+(?:\.[0-9]+)?)話(\s*[-・~～〜]\s*第)([0-9]+(?:\.[0-9]+)?)話(.*)$`)
+	singleHashEpisode     = regexp.MustCompile(`^(.+?)\s*#([0-9]+(?:\.[0-9]+)?)()()(.*)$`)
+	singleKanjiEpisode    = regexp.MustCompile(`^(.+?)\s*第([0-9]+(?:\.[0-9]+)?)話()()(.*)$`)
+	// rangeWords は「#」を省いた後ろの数字に続けば、その数字が話数の範囲の終わりだと分かる語。
+	rangeWords = regexp.MustCompile(`^(?:(?:話|回)(?:連続|まとめ)|(?:話|回)?(?:一挙|連続放送|まとめ))`)
 	// subtitlePattern は、話数の後に「」で書いたサブタイトル。
 	subtitlePattern = regexp.MustCompile(`^\s*「([^」]+)」`)
 )
@@ -62,8 +66,11 @@ func ParseTitle(name string) (*ParsedTitle, bool) {
 		if match == nil {
 			continue
 		}
+		if pattern == multipleHashEpisodes && !strings.HasSuffix(match[3], "#") && !endsRange(match[3], match[5]) {
+			continue
+		}
 		title := strings.TrimSpace(trailingMarks.ReplaceAllString(match[1], ""))
-		start, end := parseCount(match[2]), parseCount(match[3])
+		start, end := parseCount(match[2]), parseCount(match[4])
 		if title == "" || start == nil {
 			continue
 		}
@@ -71,7 +78,7 @@ func ParseTitle(name string) (*ParsedTitle, bool) {
 			end = start
 		}
 		parsed := &ParsedTitle{Title: title, CountStart: *start, CountEnd: *end, Subtitle: ""}
-		if sub := subtitlePattern.FindStringSubmatch(match[4]); sub != nil {
+		if sub := subtitlePattern.FindStringSubmatch(match[5]); sub != nil {
 			parsed.Subtitle = strings.TrimSpace(sub[1])
 		}
 
@@ -79,6 +86,65 @@ func ParseTitle(name string) (*ParsedTitle, bool) {
 	}
 
 	return nil, false
+}
+
+// endsRange は、「#5～10」のように「#」を省いた後ろの数字が、話数の範囲の終わりかどうかを返す。separator は数字の前の区切り、rest は数字の後ろ。
+// 「#5 ～10年目の約束～」のような、数字で始まるサブタイトルを範囲と取り違えると、見ていないエピソードまで外部のサービスに記録する。
+// そこで、範囲だと分かるときだけ true を返し、決められなければ false を返す (設計書 3.8)。
+func endsRange(separator, rest string) bool {
+	if closesSubtitle(strings.TrimSpace(separator), rest) {
+		return false
+	}
+	if rangeWords.MatchString(rest) {
+		return true
+	}
+	tail, counted := rest, false
+	for _, counter := range []string{"話", "回"} {
+		if after, ok := strings.CutPrefix(rest, counter); ok {
+			tail, counted = after, true
+		}
+	}
+	if tail == "" {
+		return true
+	}
+	next, _ := utf8.DecodeRuneInString(tail)
+	if !unicode.IsSpace(next) {
+		// 「100%」「10:30」「10,000」のように、数字の一部になる記号は範囲の終わりとみなさない。
+		return (unicode.IsPunct(next) || unicode.IsSymbol(next)) && !strings.ContainsRune("%‰°.,:'\"!?+/×", next)
+	}
+	// 「#5 ～10 years」のように、区切りの前を空けて書いた番組名では、区切りからサブタイトルが始まることがある。
+	// 数字の後ろに空白を挟んで文字が続けば、どちらか決められない。
+	word := strings.TrimSpace(tail)
+	first, _ := utf8.DecodeRuneInString(word)
+	spaced := strings.TrimLeftFunc(separator, unicode.IsSpace) != separator
+	text := unicode.IsLetter(first) || unicode.IsDigit(first)
+
+	return counted || !spaced || !text || rangeWords.MatchString(word)
+}
+
+// closesSubtitle は、区切り separator と同じ記号が、残り rest でサブタイトルを閉じているかどうかを返す (「～10 years～」など)。
+// 範囲の後ろのサブタイトルも同じ記号で囲むことがあるので (「#1～3 ～はじまりの日～」)、記号が奇数個のときだけ、閉じているとする。
+// 括弧の中の記号と、「A-BOY」のように語の途中にあるハイフンは数えない。波ダッシュとダッシュの書き方は、番組名の正規化でそろえてある。
+func closesSubtitle(separator, rest string) bool {
+	if separator != "-" && separator != "~" {
+		return false
+	}
+	if i := strings.IndexAny(rest, "「『【[(<"); i >= 0 {
+		rest = rest[:i]
+	}
+	count := 0
+	runes := []rune(rest)
+	for i, r := range runes {
+		if string(r) != separator {
+			continue
+		}
+		inWord := i > 0 && i+1 < len(runes) && unicode.IsLetter(runes[i-1]) && unicode.IsLetter(runes[i+1])
+		if separator != "-" || !inWord {
+			count++
+		}
+	}
+
+	return count%2 == 1
 }
 
 // stripMarks は、番組名を NFKC で正規化し、前後の [新] や [字] のようなマークを除く。
