@@ -964,7 +964,7 @@ func TestGuideArchivedPrograms(t *testing.T) {
 	assert.True(t, oldest.OldestArchivedProgramAt.Equal(pastStart), oldest.OldestArchivedProgramAt)
 }
 
-// TestGuideUndecidedPrograms は、終わりが未定の番組を、次の番組が始まるまで放送中として返すことを確認する (設計書 3.3)。
+// TestGuideUndecidedPrograms は、終わりが未定の番組を、次の番組が始まるまで放送中として返すことを確認する (設計書 9.1)。
 // 終わりが未定の番組は、終わりを始まりと同じ時刻で保存するので、時間帯との重なりだけで選ぶと、放送中でも返らない。
 func TestGuideUndecidedPrograms(t *testing.T) {
 	t.Parallel()
@@ -974,19 +974,20 @@ func TestGuideUndecidedPrograms(t *testing.T) {
 	next := now.Add(30 * time.Minute)
 	for _, tt := range []struct {
 		name string
-		// start は、終わりが未定の番組の始まり。hasNext は、その後に next に始まる番組があるかどうか。
-		start    time.Time
-		hasNext  bool
-		from, to time.Time
-		want     []string
+		// start は、終わりが未定の番組の始まり。next は、その次の番組の始まりで、ゼロ値なら次の番組が分からない。
+		start, next time.Time
+		from, to    time.Time
+		want        []string
 	}{
-		{name: "放送中", start: started, hasNext: true, from: now, to: now.Add(time.Minute), want: []string{undecided}},
-		{name: "放送中で、次の番組が分からない", start: started, hasNext: false, from: now, to: now.Add(time.Minute), want: []string{undecided}},
-		{name: "放送中で、画面の時計が 1 分進んでいる", start: started, hasNext: false, from: now.Add(time.Minute), to: now.Add(2 * time.Minute), want: []string{undecided}},
-		{name: "始まりを含む時間帯", start: started, hasNext: true, from: started.Add(-time.Hour), to: next.Add(time.Hour), want: []string{undecided, following}},
-		{name: "次の番組の始まりから", start: started, hasNext: true, from: next, to: next.Add(time.Minute), want: []string{following}},
-		{name: "翌日", start: started, hasNext: false, from: now.Add(24 * time.Hour), to: now.Add(25 * time.Hour), want: []string{}},
-		{name: "始まる前の番組より後の時間帯", start: now.Add(2 * time.Hour), hasNext: false, from: now.Add(3 * time.Hour), to: now.Add(4 * time.Hour), want: []string{}},
+		{name: "放送中", start: started, next: next, from: now, to: now.Add(time.Minute), want: []string{undecided}},
+		{name: "放送中で、次の番組が分からない", start: started, from: now, to: now.Add(time.Minute), want: []string{undecided}},
+		{name: "放送中で、画面の時計が 1 分進んでいる", start: started, from: now.Add(time.Minute), to: now.Add(2 * time.Minute), want: []string{undecided}},
+		{name: "始まりを含む時間帯", start: started, next: next, from: started.Add(-time.Hour), to: next.Add(time.Hour), want: []string{undecided, following}},
+		{name: "次の番組の始まりから", start: started, next: next, from: next, to: next.Add(time.Minute), want: []string{following}},
+		{name: "次の番組が始まった後", start: started, next: now.Add(-time.Minute), from: now, to: now.Add(time.Minute), want: []string{following}},
+		{name: "画面の時計のずれとみなす 5 分より先", start: started, from: now.Add(6 * time.Minute), to: now.Add(7 * time.Minute), want: []string{}},
+		{name: "翌日", start: started, from: now.Add(24 * time.Hour), to: now.Add(25 * time.Hour), want: []string{}},
+		{name: "始まる前の番組より後の時間帯", start: now.Add(2 * time.Hour), from: now.Add(3 * time.Hour), to: now.Add(4 * time.Hour), want: []string{}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -1005,8 +1006,8 @@ func TestGuideUndecidedPrograms(t *testing.T) {
 				require.NoError(t, err)
 			}
 			insert(9001, undecided, tt.start, tt.start, true)
-			if tt.hasNext {
-				insert(9002, following, next, next.Add(time.Hour), false)
+			if !tt.next.IsZero() {
+				insert(9002, following, tt.next, tt.next.Add(time.Hour), false)
 			}
 
 			var got struct {
