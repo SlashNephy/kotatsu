@@ -416,6 +416,19 @@ func TestNetworkTVProcess(t *testing.T) {
 	}
 }
 
+// TestLastStarts は、サービスごとの (マスク, キー) を並べて送り、応答の組の 2 つ目を、同じ順で返すことを確認する。
+func TestLastStarts(t *testing.T) {
+	t.Parallel()
+
+	s := newFakeServer(t, map[uint32]reply{1028: {status: 1, payload: vector(
+		payload{}.u64(1), payload{}.u64(5), payload{}.u64(2), payload{}.u64(6)), stream: nil, hold: false, drop: false}})
+	got, err := s.client(t).LastStarts(t.Context(), []edcb.ServiceKey{{ONID: 4, TSID: 0x4010, SID: 101}, {ONID: 4, TSID: 0x4090, SID: 101}})
+	require.NoError(t, err)
+	assert.Equal(t, []int64{5, 6}, got)
+	assert.Equal(t, []request{{command: 1028, body: fromHex(t, "2800000004000000"+
+		"0000000000000000"+"6500104004000000"+"0000000000000000"+"6500904004000000")}}, s.received())
+}
+
 func TestCloseNetworkTV(t *testing.T) {
 	t.Parallel()
 

@@ -27,6 +27,7 @@ const (
 	cmdRelayViewStream  = 301
 	cmdEnumTunerReserve = 1016
 	cmdEnumService      = 1021
+	cmdGetPGInfoMinMax  = 1028
 	cmdEnumPGInfoEx     = 1029
 	cmdFileCopy         = 1060
 	cmdEnumTunerProcess = 1066
@@ -239,6 +240,43 @@ func (c *Client) Events(ctx context.Context, query *EventsQuery) ([]*ServiceEven
 	}
 
 	return decode(cmdEnumPGInfoEx, payload, decodeServiceEvents)
+}
+
+// LastStarts は、サービスごとに、EPG にある番組のうち最も遅い開始時刻を、FILETIME の値で返す (GET_PG_INFO_MINMAX)。
+// 並びは services と同じ。番組のないサービスは、どの時刻よりも小さい値になる。
+// EpgTimerSrv が EPG のデータを読み込み終えていなければ ErrBusy を返す。
+func (c *Client) LastStarts(ctx context.Context, services []ServiceKey) ([]int64, error) {
+	var e encoder
+	// 要求は (マスク, 値) の組、応答は (最も早い開始時刻, 最も遅い開始時刻) の組を並べる。
+	e.vector(2*len(services), func(e *encoder, i int) {
+		if i%2 == 0 {
+			e.i64(0)
+		} else {
+			e.i64(services[i/2].key())
+		}
+	})
+	payload, err := c.send(ctx, cmdGetPGInfoMinMax, e.buf, c.requestTimeout)
+	if err != nil {
+		return nil, err
+	}
+	values, err := decode(cmdGetPGInfoMinMax, payload, func(d *decoder) []int64 {
+		values := make([]int64, 0, 2*len(services))
+		d.vectorOf(8, func(d *decoder) { values = append(values, d.i64()) })
+
+		return values
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(values) != 2*len(services) {
+		return nil, fmt.Errorf("EpgTimerSrv returned %d values for %d services", len(values), len(services))
+	}
+	lasts := make([]int64, 0, len(services))
+	for i := range services {
+		lasts = append(lasts, values[2*i+1])
+	}
+
+	return lasts, nil
 }
 
 const (
