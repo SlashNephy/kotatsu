@@ -38,7 +38,7 @@ type Analyzer struct {
 	programsGeneration int
 	// firstPTS は、最初に見つけた I フレームの PTS。まだなければ nil。
 	firstPTS *int64
-	// videoProbe は、映像の形式を読むために、映像の先頭をバッファする。読み終えたら nil にする。
+	// videoProbe は、映像の形式を読むために、シーケンスヘッダーか SPS を探す。読み終えたら nil にする。
 	videoProbe *videoFormatProbe
 	// videoFormat は、読んだ映像の形式 (#1310)。まだ読んでいなければ nil。
 	videoFormat *VideoFormat
@@ -446,13 +446,13 @@ func (a *Analyzer) handleVideo(pkt *packet, offset int64, dropped bool) {
 	}
 }
 
-// probeVideoFormat は、映像の先頭をバッファし、映像の形式を読み終えたら保持する (#1310)。
+// probeVideoFormat は、映像のパケットから映像の形式を探し、読み終えたら保持する (#1310)。
 func (a *Analyzer) probeVideoFormat(pkt *packet) {
 	if a.videoProbe == nil {
 		return
 	}
 	a.videoProbe.feed(pkt)
-	if a.videoProbe.done {
+	if a.videoProbe.format != nil {
 		a.videoFormat = a.videoProbe.format
 		a.videoProbe = nil
 	}

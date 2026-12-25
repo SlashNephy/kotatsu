@@ -3,6 +3,8 @@ package ts
 const (
 	// pictureStartCode は、MPEG-2 映像の picture_start_code (00 00 01 00) の最後のバイト。
 	pictureStartCode = 0x00
+	// sequenceHeaderCode は、MPEG-2 映像の sequence_header_code (00 00 01 B3) の最後のバイト。
+	sequenceHeaderCode = 0xB3
 	// pictureTypeI は、picture_coding_type が I ピクチャであることを表す値。
 	pictureTypeI = 1
 	noPTS        = -1
@@ -10,6 +12,8 @@ const (
 	// h264NALSlice と h264NALIDR は、H.264 の nal_unit_type。IDR でないスライスと、IDR のスライスを表す。
 	h264NALSlice = 1
 	h264NALIDR   = 5
+	// h264NALSPS は、H.264 の SPS の nal_unit_type。
+	h264NALSPS = 7
 	// h264SliceTypeI は、slice_type を 5 で割った余りが I スライスであることを表す値。
 	h264SliceTypeI = 2
 	// h264SliceTypeMax は、slice_type の最大の値。
@@ -18,6 +22,8 @@ const (
 	// hevcNALBLAWLP から hevcNALCRA までは、HEVC の IRAP (BLA、IDR、CRA) のピクチャの nal_unit_type。
 	hevcNALBLAWLP = 16
 	hevcNALCRA    = 21
+	// hevcNALSPS は、HEVC の SPS の nal_unit_type。
+	hevcNALSPS = 33
 )
 
 // videoCodec は、I フレームの探し方を決める映像の符号化方式。
