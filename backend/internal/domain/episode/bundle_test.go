@@ -339,6 +339,16 @@ func TestResolveUnnumberedChain(t *testing.T) {
 			want:  []int{-1, -1, -1},
 		},
 		{
+			name:  "different arcs with the same words after the numbers",
+			names: []string{work + " #1~#3 一挙放送", work + " 霧の港編 #1~#3 一挙放送", work + " 星の丘編 #1~#3 一挙放送"},
+			want:  []int{-1, -1, -1},
+		},
+		{
+			name:  "one station leaves out the arc before the same words",
+			names: []string{work + " #1~#3 一挙放送", work + " 霧の港編 #1~#3 一挙放送", work + " 霧の港編 #1~#3 一挙放送"},
+			want:  []int{-1, 0, 0},
+		},
+		{
 			name:  "different numbers next to each other",
 			names: []string{work + " #1", work + " #1~#3", work + " #4~#6", work + " #1~#3", work + " #4"},
 			want:  []int{-1, -1, -1, 1, -1},

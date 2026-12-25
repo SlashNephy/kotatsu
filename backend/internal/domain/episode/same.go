@@ -109,7 +109,9 @@ func certainlySame(a, b *Episode) bool {
 	case summaryMatches(a, b):
 		return true
 	case a.Subtitle != "" && a.Subtitle == b.Subtitle:
-		return Same(a, b)
+		// 話数の並びの後ろには「一挙放送」のような、エピソードを見分けない語も来る。編を書かない放送を介して別の編をつながないよう、
+		// シリーズ名も一致するときだけにする。
+		return Same(a, b) && (a.Numbering == "" || a.Series == b.Series)
 	case a.Subtitle == "":
 		return (b.Subtitle == "" || b.UncertainSubtitle) && a.Series == b.Series
 	case b.Subtitle == "":
