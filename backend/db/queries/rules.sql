@@ -16,6 +16,14 @@ SELECT * FROM rules WHERE id = @id;
 -- name: ListRules :many
 SELECT * FROM rules ORDER BY created_at, id;
 
+-- name: ListRulesPage :many
+-- ルールを作った順に、max_rows 件まで返す。after_created_at と after_id を渡すと、その位置のルールより後ろを返す。
+SELECT * FROM rules
+WHERE sqlc.narg(after_created_at)::timestamptz IS NULL
+  OR (created_at, id) > (sqlc.narg(after_created_at)::timestamptz, sqlc.narg(after_id)::uuid)
+ORDER BY created_at, id
+LIMIT @max_rows;
+
 -- name: UpdateRule :execrows
 UPDATE rules SET
   name = @name,

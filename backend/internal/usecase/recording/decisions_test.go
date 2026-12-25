@@ -167,3 +167,34 @@ func TestRecordedBefore(t *testing.T) {
 		})
 	}
 }
+
+// TestResumesOvertime は、予定の終わりを過ぎた録画の続きを録るかを、延長で決まっている終わりと、放送と番組表の状態から決めることを確認する (設計書 5.4)。
+func TestResumesOvertime(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 25, 21, 0, 0, 0, time.UTC)
+	before, after := new(now.Add(-time.Minute)), new(now.Add(time.Minute))
+	tests := []struct {
+		name string
+		row  sqlc.GetRecordingOvertimeRow
+		want bool
+	}{
+		{name: "延長していない", row: sqlc.GetRecordingOvertimeRow{OvertimeUntil: nil, BroadcastEndedAt: nil, ProgramEndAt: before, EndUndecided: false}, want: false},
+		{name: "延長していなければ、番組表の終わりが後でも録らない", row: sqlc.GetRecordingOvertimeRow{OvertimeUntil: nil, BroadcastEndedAt: nil, ProgramEndAt: after, EndUndecided: false}, want: false},
+		{name: "延長した終わりの前", row: sqlc.GetRecordingOvertimeRow{OvertimeUntil: after, BroadcastEndedAt: nil, ProgramEndAt: before, EndUndecided: false}, want: true},
+		{name: "延長した終わりちょうど", row: sqlc.GetRecordingOvertimeRow{OvertimeUntil: new(now), BroadcastEndedAt: nil, ProgramEndAt: before, EndUndecided: false}, want: false},
+		{name: "放送が終わった後の、後ろのマージンの間", row: sqlc.GetRecordingOvertimeRow{OvertimeUntil: after, BroadcastEndedAt: before, ProgramEndAt: before, EndUndecided: false}, want: true},
+		{name: "延長した終わりを過ぎ、終了時刻が未定のまま", row: sqlc.GetRecordingOvertimeRow{OvertimeUntil: before, BroadcastEndedAt: nil, ProgramEndAt: before, EndUndecided: true}, want: true},
+		{name: "延長を記録する前に落ち、終了時刻が未定", row: sqlc.GetRecordingOvertimeRow{OvertimeUntil: nil, BroadcastEndedAt: nil, ProgramEndAt: before, EndUndecided: true}, want: true},
+		{name: "放送が終わった後も、番組表では未定のまま", row: sqlc.GetRecordingOvertimeRow{OvertimeUntil: before, BroadcastEndedAt: before, ProgramEndAt: before, EndUndecided: true}, want: false},
+		{name: "録る mikan のいない間に決まった終わりの前", row: sqlc.GetRecordingOvertimeRow{OvertimeUntil: before, BroadcastEndedAt: nil, ProgramEndAt: after, EndUndecided: false}, want: true},
+		{name: "番組表から番組が消えた", row: sqlc.GetRecordingOvertimeRow{OvertimeUntil: before, BroadcastEndedAt: nil, ProgramEndAt: nil, EndUndecided: false}, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, recording.ResumesOvertime(&tt.row, now))
+		})
+	}
+}

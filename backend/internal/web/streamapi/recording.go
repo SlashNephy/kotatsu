@@ -51,7 +51,7 @@ func (h *RecordingHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
-	start, ok := parseStart(r.URL.Query().Get("start"))
+	start, ok := parseStart(r.URL.Query().Get("start"), maxRecordingStart)
 	if !ok {
 		http.Error(w, "start must be a non-negative number of seconds", http.StatusBadRequest)
 
@@ -148,20 +148,27 @@ func (h *RecordingHandler) serveContent(w http.ResponseWriter, r *http.Request, 
 // StartHeader は、録画を流し始めた位置 (録画の始まりからの秒) を返す応答のヘッダー。
 const StartHeader = "X-Kotatsu-Start"
 
-// parseStart は、開始位置の秒を読む。空なら 0 にする。
-func parseStart(raw string) (time.Duration, bool) {
+// maxRecordingStart は、録画とライブラリのファイルの開始位置の上限 (設計書 付録 A)。
+const maxRecordingStart = 24 * time.Hour
+
+// parseStart は、開始位置の秒を読む。空なら 0 にする。負の値と、limit を超える値は受け付けない。
+func parseStart(raw string, limit time.Duration) (time.Duration, bool) {
 	if raw == "" {
 		return 0, true
 	}
 	seconds, err := strconv.ParseFloat(raw, 64)
-	if err != nil || math.IsNaN(seconds) || seconds < 0 || seconds > float64(24*time.Hour/time.Second) {
+	if err != nil || math.IsNaN(seconds) || seconds < 0 || seconds > limit.Seconds() {
 		return 0, false
 	}
 
 	return time.Duration(seconds * float64(time.Second)), true
 }
 
+// internalError は、準備できなかったことを記録して 500 を返す。準備している間にクライアントが切断したときは、何もしない。
 func (h *RecordingHandler) internalError(w http.ResponseWriter, r *http.Request, err error) {
+	if disconnected(r, err) {
+		return
+	}
 	h.logger.ErrorContext(r.Context(), "failed to prepare the recording stream", slog.Any("error", err))
 	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 }

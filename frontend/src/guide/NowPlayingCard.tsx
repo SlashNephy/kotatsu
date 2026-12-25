@@ -17,7 +17,7 @@ type Props = {
   serviceName: string;
   serviceLogoUrl: string | null;
   // program は、放送中の番組。番組がなければ null。
-  program: { name: string; startAt: string; endAt: string } | null;
+  program: { name: string; startAt: string; endAt: string; endUndecided: boolean } | null;
   // force は、実況の勢い (1 分あたりのコメントの数。#490)。出さないか、分からなければ null。
   force?: number | null;
 };
@@ -53,11 +53,21 @@ export function NowPlayingCard({
         <Text size="xs" c="dimmed" mt="auto" pt={4}>
           {t('range', {
             from: timeFormat.format(Date.parse(program.startAt)),
-            to: timeFormat.format(Date.parse(program.endAt)),
-          })}{' '}
-          {t('home.duration', {
-            minutes: Math.round((Date.parse(program.endAt) - Date.parse(program.startAt)) / 60_000),
+            to: program.endUndecided
+              ? t('live.overlay.endUndecided')
+              : timeFormat.format(Date.parse(program.endAt)),
           })}
+          {/* 終わりが未定の番組は、終わりが始まりとほぼ同じ時刻なので、長さを書かない。 */}
+          {!program.endUndecided && (
+            <>
+              {' '}
+              {t('home.duration', {
+                minutes: Math.round(
+                  (Date.parse(program.endAt) - Date.parse(program.startAt)) / 60_000,
+                ),
+              })}
+            </>
+          )}
           {force !== null && <> · {t('jikkyo.force', { count: force })}</>}
         </Text>
       )}

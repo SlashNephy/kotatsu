@@ -732,6 +732,7 @@ func serve(ctx context.Context, opts *Options, deps *Deps, roles []*Role, all bo
 	}
 	// tenban は、止まる前に、流している視聴者に、新しい接続を張ってから切り替えてもらう (設計書 11.4、#1085)。
 	// 通知は変更の購読 (SSE) で届けるので、HTTP サーバーと変更の購読は、視聴者がつなぎ直すまで止めない。
+	apiServer := httpserver.NewServer(logger.With(slog.String("server", "api")), handler)
 	apiCtx := ctx
 	if api != nil {
 		var stopAPI context.CancelFunc
@@ -740,13 +741,15 @@ func serve(ctx context.Context, opts *Options, deps *Deps, roles []*Role, all bo
 			defer stopAPI()
 			<-ctx.Done()
 			logger.InfoContext(apiCtx, "asking viewers to reconnect before stopping")
+			// 開けたままの接続を使い回すと、つなぎ直しても、この tenban にまたつながる。通知する前に閉じる。
+			apiServer.DisableKeepAlives()
 			api.drainer.Drain(apiCtx, streamapi.DrainTimeout)
 
 			return nil
 		})
 	}
 	eg.Go(func() error {
-		return httpserver.Serve(apiCtx, logger.With(slog.String("server", "api")), apiListener, handler)
+		return apiServer.Serve(apiCtx, apiListener)
 	})
 	if api != nil {
 		eg.Go(func() error {
