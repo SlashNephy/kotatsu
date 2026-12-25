@@ -113,7 +113,7 @@ describe('タイムシフトのディレクトリを設定していないとき 
         removed.push(variables.serviceId);
         channels = [];
 
-        return { data: { removeTimeshiftChannel: true } };
+        return { data: { removeTimeshiftChannel: variables.serviceId } };
       }
 
       return unavailable(channels);
@@ -123,12 +123,26 @@ describe('タイムシフトのディレクトリを設定していないとき 
 
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.queryByRole('button', { name: '追加' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '外す' }));
     const confirm = await screen.findByRole('alert');
     await act(async () => fireEvent.click(within(confirm).getByRole('button', { name: '外す' })));
 
     await waitFor(() => expect(screen.queryByText('テスト放送')).toBeNull());
     expect(removed).toEqual(['service-1']);
+  });
+
+  test('設定してあれば、保持時間の欄と、サービスを足す欄も出す', async () => {
+    const response = unavailable([channel]);
+    const environment = createTestEnvironment(() => ({
+      data: { ...response.data, timeshiftAvailable: true },
+    }));
+    await renderRoute(Route, '/admin/timeshift', '/admin/timeshift', environment);
+    await screen.findByText('テスト放送');
+
+    // 足してあるサービス、サービスを足す欄、視聴している間の欄の 3 つ。
+    expect(screen.getAllByRole('textbox', { name: '保持時間（時間）' })).toHaveLength(3);
+    expect(screen.getByRole('button', { name: '追加' })).toBeDefined();
   });
 
   test('足したサービスがなければ、案内だけを出す', async () => {
