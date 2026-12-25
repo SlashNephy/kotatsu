@@ -176,7 +176,7 @@ func unwatch(ctx context.Context, db Database, userID uuid.UUID, episode *Episod
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		// 見た区間を先に消す。同じ番組の報告 (Report) も区間の行を先にロックするので、報告の途中なら終わるのを待ち、
-		// その報告が付けた見たエピソードと作品の状態も、この後で読んで取り消せる。
+		// その報告が付けた見たエピソードと作品の状態も、この後で読んで取り消せる。まだ区間のない番組の初めの報告とは待ち合わせない。
 		if err := q.DeleteDramaEpisodeWatchProgress(ctx, sqlc.DeleteDramaEpisodeWatchProgressParams{
 			UserID: userID, TmdbSeriesID: episode.SeriesID, SeasonNumber: episode.Season, EpisodeNumber: episode.Number,
 		}); err != nil {

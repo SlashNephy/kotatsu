@@ -226,4 +226,44 @@ describe('usePlaybackReporter', () => {
     expect(afterUnmark[0].from).toBe(second[0].to);
     player.unmount();
   });
+
+  test.each([
+    { name: '届いた', delivered: true },
+    { name: '届かなかった', delivered: false },
+  ])(
+    '報告を送っている間に取り消したら、届いた報告の区間だけを忘れる ($name)',
+    async ({ delivered }) => {
+      vi.useFakeTimers();
+      const start = Date.parse('2026-12-01T12:00:00Z');
+      vi.setSystemTime(start);
+      const media = {
+        get currentTime() {
+          return (Date.now() - start) / 1000;
+        },
+        paused: false,
+        seeking: false,
+        playbackRate: 1,
+      } as unknown as PlayerMedia;
+      vi.mocked(mutate).mockResolvedValue({ setDramaEpisodeWatched: false });
+      const player = renderHook(() =>
+        usePlaybackReporter({ recordingId: 'rec' }, media, () => Date.now()),
+      );
+      const { result } = renderHook(() => useSetDramaEpisodeWatched());
+
+      vi.advanceTimersByTime(30_000);
+      const sending = commit.mock.calls[0]?.[0];
+      await result.current({ seriesId: 1, seasonNumber: 1, episodeNumber: 4 }, false);
+      if (delivered) {
+        sending.onCompleted({ reportAnimePlayback: true });
+      } else {
+        sending.onError(new Error('offline'));
+      }
+      vi.advanceTimersByTime(30_000);
+
+      const sent = sending.variables.intervals[0];
+      const [next] = commit.mock.calls[1]?.[0].variables.intervals;
+      expect(next.from).toBe(delivered ? sent.to : sent.from);
+      player.unmount();
+    },
+  );
 });

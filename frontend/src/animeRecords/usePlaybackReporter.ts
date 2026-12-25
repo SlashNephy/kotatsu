@@ -201,6 +201,8 @@ export function usePlaybackReporter(
     // stopped は、記録の対象でないとサーバーが答えたかどうか。
     let stopped = false;
     let sending = false;
+    // forgetSending は、送っている報告も、届いたら忘れるかどうか。送っている間に見たエピソードを取り消したときに true にする。
+    let forgetSending = false;
     const sample = () =>
       tracker.sample(
         Date.now(),
@@ -220,11 +222,16 @@ export function usePlaybackReporter(
         onCompleted: (response) => {
           sending = false;
           tracker.acknowledge(pending);
+          if (forgetSending) {
+            forgetSending = false;
+            tracker.forgetDelivered();
+          }
           stopped = !response.reportAnimePlayback;
         },
         // 送れなくても再生は続ける。区間は残しておき、次に送る。
         onError: () => {
           sending = false;
+          forgetSending = false;
         },
       });
     };
@@ -247,7 +254,10 @@ export function usePlaybackReporter(
     };
     window.addEventListener('pagehide', onPageHide);
     // 見たエピソードを取り消すと、サーバーは見た区間を消す。続いている区間を始まりから送り直すと、次の報告だけで割合に届いて元に戻る。
-    const onForget = () => tracker.forgetDelivered();
+    const onForget = () => {
+      forgetSending = sending;
+      tracker.forgetDelivered();
+    };
     window.addEventListener(forgetEvent, onForget);
 
     return () => {
