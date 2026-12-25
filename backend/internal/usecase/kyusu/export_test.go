@@ -23,6 +23,7 @@ func PrepareWorkDirAs(workDir, name string, uid int, logger *slog.Logger) (strin
 }
 
 // VODPlaylist は vodPlaylist をテストから呼ぶ。タイムシフトのように、I フレームの時間が 0 から始まらない場合を確認するのに使う。
+// 映像は起点から残っているものとする。
 func VODPlaylist(keyframes []time.Duration, inProgress, passthrough, sliding bool) string {
 	return vodPlaylist(vodSegments(keyframes, 0, inProgress, passthrough), inProgress, sliding)
 }
