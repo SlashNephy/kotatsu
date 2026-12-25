@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"text/template"
 	"time"
 	"unicode"
@@ -342,11 +343,14 @@ func (s *Store) mkdirAll(poolID, dir string) error {
 // retryCreate は、attempt 回目にディレクトリかファイルを作れなかったエラー err が、入れるディレクトリが消えたためかもしれず、
 // 作り直すかどうかを返す。Windows では、消えかけのディレクトリの中に作ると、アクセスを拒否されたエラーになるので、少し待ってから作り直す。
 // 権限がないときとは区別できないので、待っても作れなければ、そのエラーのままにする。
+// macOS では、消えたディレクトリの中に作ると、引数が正しくないエラー (EINVAL) になることがあるので、見つからないときと同じく作り直す。
 func retryCreate(err error, attempt int) bool {
 	switch {
 	case attempt == maxCreateAttempts:
 		return false
 	case errors.Is(err, os.ErrExist), errors.Is(err, os.ErrNotExist):
+		return true
+	case runtime.GOOS == "darwin" && errors.Is(err, syscall.EINVAL):
 		return true
 	case runtime.GOOS == "windows" && errors.Is(err, os.ErrPermission):
 		time.Sleep(time.Duration(attempt) * time.Millisecond)
