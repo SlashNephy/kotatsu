@@ -55,6 +55,8 @@ const (
 	// readBufferSize は、セグメントを読むときのバッファの大きさ。
 	readBufferSize = 1 << 20
 	// ExtractorVersion は、取り出し方のバージョン。字幕の文の読み方や、区間の決め方を変えたら上げる。
+	// 映像の PTS が戻った所で時刻を直すようにしたときは、上げていない。結果が変わるのは、途切れた間に PTS が戻った録画だけだが、
+	// 該当する録画を DB の記録から選べないので、上げると、変わらない録画の TS もすべて読み直すことになる。
 	ExtractorVersion = 1
 )
 
@@ -179,6 +181,8 @@ type segment struct {
 	// key は、書く前にセグメントが変わっていないかを確認する、保存先プールとパスと大きさ。
 	key       string
 	startedAt time.Time
+	// gaps は、ファイルの途中の途切れた区間。途切れた録画を 1 本につないだファイルにある。
+	gaps []gap
 }
 
 // Work は、録画ごとの advisory lock を持つ間にセグメントを読み、字幕の文を書く。
@@ -221,7 +225,7 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[Args]) error {
 	cues := []Cue{}
 	unknown := []ts.DRCSGlyph{}
 	for _, s := range segments {
-		found, glyphs, err := w.scan(ctx, s, serviceID(sid), replacements, s.startedAt.Sub(recording.RecordedFrom))
+		found, glyphs, err := w.scan(ctx, &s, serviceID(sid), replacements, recording.RecordedFrom)
 		if err != nil {
 			return err
 		}
@@ -272,7 +276,11 @@ func (w *Worker) load(ctx context.Context, recordingID uuid.UUID) (*sqlc.Recordi
 	if err != nil {
 		return nil, 0, nil, fmt.Errorf("failed to get the service of the recording: %w", err)
 	}
-	segments, err := w.segments(ctx, recordingID)
+	gaps := []gap{}
+	if err := json.Unmarshal(recording.Gaps, &gaps); err != nil {
+		return nil, 0, nil, fmt.Errorf("failed to decode the recording gaps: %w", err)
+	}
+	segments, err := w.segments(ctx, recordingID, gaps)
 	if err != nil {
 		return nil, 0, nil, err
 	}
@@ -280,9 +288,9 @@ func (w *Worker) load(ctx context.Context, recordingID uuid.UUID) (*sqlc.Recordi
 	return &recording, sid, segments, nil
 }
 
-// segments は、録画ファイルから TS のセグメントを、始まりの順に選ぶ。
+// segments は、録画ファイルから TS のセグメントを、始まりの順に選ぶ。gaps は、録画の途切れた区間。
 // 一部のセグメントだけで書くと、残りの字幕が抜けたまま記録されるので、マウントされていないプールのセグメントがあれば、取りやめる。
-func (w *Worker) segments(ctx context.Context, recordingID uuid.UUID) ([]segment, error) {
+func (w *Worker) segments(ctx context.Context, recordingID uuid.UUID, gaps []gap) ([]segment, error) {
 	files, err := sqlc.New(w.db).ListRecordingFiles(ctx, recordingID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list the recording files: %w", err)
@@ -303,7 +311,9 @@ func (w *Worker) segments(ctx context.Context, recordingID uuid.UUID) ([]segment
 		if err != nil {
 			return nil, err
 		}
-		segments = append(segments, segment{path: path, key: segmentKey(file.PoolID, file.Path, file.Size), startedAt: file.StartedAt})
+		segments = append(segments, segment{
+			path: path, key: segmentKey(file.PoolID, file.Path, file.Size), startedAt: file.StartedAt, gaps: gapsWithin(gaps, file),
+		})
 	}
 	if len(segments) == 0 {
 		return nil, river.JobCancel(errNoSegment)
@@ -313,6 +323,19 @@ func (w *Worker) segments(ctx context.Context, recordingID uuid.UUID) ([]segment
 	}
 
 	return segments, nil
+}
+
+// gapsWithin は、gaps のうち、セグメント file を書き始めてから書き終えるまでの間にある区間を返す。
+// 録画の冒頭と末尾の欠けや、分かれたセグメントの間の区間は、ファイルの途中にはないので含めない。
+func gapsWithin(gaps []gap, file *sqlc.RecordingFile) []gap {
+	within := []gap{}
+	for _, g := range gaps {
+		if g.From.After(file.StartedAt) && file.EndedAt != nil && g.To.Before(*file.EndedAt) {
+			within = append(within, g)
+		}
+	}
+
+	return within
 }
 
 // segmentKey は、セグメントが変わっていないかを確認するための、保存先プールとパスと大きさを返す。
@@ -338,9 +361,9 @@ func (w *Worker) replacements(ctx context.Context) (map[string]string, error) {
 	return drcstable.Merge(defaults, system.DRCSReplacements), nil
 }
 
-// scan は、セグメント s を読み、字幕の区間と、置き換える文字を引けなかった外字を返す。offset は、録画を始めた日時からのセグメントの始まり。
+// scan は、セグメント s を読み、字幕の区間と、置き換える文字を引けなかった外字を返す。recordedFrom は、録画を始めた日時。
 // 時刻の基準 (最初の I フレーム) は、字幕と同じ TS を ts.CueScanner に読ませて求める。
-func (w *Worker) scan(ctx context.Context, s segment, sid uint16, replacements map[string]string, offset time.Duration) ([]Cue, []ts.DRCSGlyph, error) {
+func (w *Worker) scan(ctx context.Context, s *segment, sid uint16, replacements map[string]string, recordedFrom time.Time) ([]Cue, []ts.DRCSGlyph, error) {
 	file, err := os.Open(s.path)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to open the segment: %w", err)
@@ -360,7 +383,12 @@ func (w *Worker) scan(ctx context.Context, s segment, sid uint16, replacements m
 		return []Cue{}, captions.UnknownDRCS(), nil
 	}
 
-	return buildCues(found, timingBase(timing.Cues(), found[0].PTS), timing.Cues().LastVideoPTS, offset), captions.UnknownDRCS(), nil
+	cues := timing.Cues()
+
+	return buildCues(found, &timeline{
+		recordedFrom: recordedFrom, startedAt: s.startedAt, base: timingBase(cues, found[0].PTS), lastVideoPTS: cues.LastVideoPTS,
+		rewinds: cues.VideoRewinds, gaps: s.gaps,
+	}), captions.UnknownDRCS(), nil
 }
 
 // timingBase は、再生の時間の 0 にする PTS を返す。字幕の自動生成と同じく、最初の I フレーム、なければ最初の映像の PES、

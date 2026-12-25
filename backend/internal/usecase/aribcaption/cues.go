@@ -14,6 +14,43 @@ type Cue struct {
 	Text  string
 }
 
+// maxGapSkew は、途切れた区間の始まりと、映像の PTS が戻った所の時刻のずれとして見込む上限。
+// セグメントを書いた mikan どうしの時計のずれとして見込む上限 (設計書 5.4) と同じにする。
+const maxGapSkew = time.Minute
+
+// gap は、録画の途切れた区間 (recordings.gaps の要素)。
+type gap struct {
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
+}
+
+// timeline は、セグメント 1 つの PTS を、録画を始めた日時からの時間に直すのに要るもの。
+type timeline struct {
+	// recordedFrom は録画を始めた日時、startedAt はセグメントを書き始めた日時。
+	recordedFrom time.Time
+	startedAt    time.Time
+	// base は、セグメントの最初の I フレームの PTS。lastVideoPTS は最後の映像の PTS で、分からなければ nil。
+	base         int64
+	lastVideoPTS *int64
+	// rewinds は、セグメントの途中で映像の PTS が戻った所。
+	rewinds []ts.VideoRewind
+	// gaps は、セグメントの途中の途切れた区間。
+	gaps []gap
+}
+
+// missing は、時刻 at で映像の PTS が戻った所の、途切れた区間の長さを返す。at に最も近い区間のものにする。
+// maxGapSkew より離れた区間しかないか、区間を記録していなければ 0 を返す。at までに終わった区間は、もう時間に数えているので選ばない。
+func (t *timeline) missing(at time.Time) time.Duration {
+	nearest, length := maxGapSkew, time.Duration(0)
+	for _, g := range t.gaps {
+		if distance := g.From.Sub(at).Abs(); g.To.After(at) && distance <= nearest {
+			nearest, length = distance, g.To.Sub(g.From)
+		}
+	}
+
+	return length
+}
+
 // buildCues は、セグメント 1 つの字幕文 captions (ts.CaptionScanner が返したもの) をつなぎ、画面に出た字幕の区間にする (設計書 7.4)。
 //
 //   - 字幕の区間は、画面を消してから次に消すまでに書いた字幕文をつないだ 1 つの文にする。字幕の履歴が、画面を消すまでの字幕文を
@@ -22,17 +59,29 @@ type Cue struct {
 //     最後の字幕文の時刻までにする。
 //   - 文の前後の空白と改行は除き、空になった字幕は残さない。始まりは、空白でない文を書いた最初の字幕文の時刻にする。
 //
-// 時刻は、CM の区間と同じく、セグメントの最初の I フレームの PTS (base) を 0 にした再生の時間に、offset (録画を始めた日時からの
-// セグメントの始まり) を足したものにする (#1811)。PTS は一周するので、字幕文ごとに前の字幕文との差を足していく。
+// 時刻は、CM の区間と同じく、セグメントの最初の I フレームの PTS (base) を 0 にした再生の時間に、録画を始めた日時からの
+// セグメントの始まりを足したものにする (#1811)。PTS は一周するので、字幕文ごとに前の字幕文との差を足していく。
+// 映像の PTS が戻った所は途切れたとみなし、戻った後の映像を前の映像の続きにして、そこにある途切れた区間の長さを足す (設計書 6.1)。
+// 画面は、この時刻からそれまでの途切れた区間の長さを引いて再生位置にするので、足さないと、その長さだけ手前へ移ってしまう。
 // 録画を始めた日時より前に出た字幕は始まりを 0 にそろえ、それまでに終わった字幕は破棄する (字幕の自動生成と同じ)。
-func buildCues(captions []ts.Caption, base int64, lastVideoPTS *int64, offset time.Duration) []Cue {
+func buildCues(captions []ts.Caption, tl *timeline) []Cue {
 	cues := []Cue{}
 	if len(captions) == 0 {
 		return cues
 	}
 	toDuration := func(ticks int64) time.Duration { return time.Duration(ticks) * time.Second / ts.PTSClock }
-	at := toDuration(ts.PTSDiff(base, captions[0].PTS))
-	prev := captions[0].PTS
+	offset := tl.startedAt.Sub(tl.recordedFrom)
+	var at time.Duration
+	prev, rewinds := tl.base, tl.rewinds
+	advance := func(pts int64) {
+		at += toDuration(ts.PTSDiff(prev, pts))
+		prev = pts
+	}
+	rewind := func() {
+		advance(rewinds[0].Before)
+		at += tl.missing(tl.startedAt.Add(at))
+		prev, rewinds = rewinds[0].After, rewinds[1:]
+	}
 	var screen strings.Builder
 	var start time.Duration
 	emit := func(end time.Duration) {
@@ -47,8 +96,10 @@ func buildCues(captions []ts.Caption, base int64, lastVideoPTS *int64, offset ti
 		cues = append(cues, Cue{Start: s, End: max(e, s), Text: text})
 	}
 	for _, c := range captions {
-		at += toDuration(ts.PTSDiff(prev, c.PTS))
-		prev = c.PTS
+		for len(rewinds) > 0 && rewinds[0].Packet < c.Packet {
+			rewind()
+		}
+		advance(c.PTS)
 		if c.Cleared {
 			emit(at)
 		}
@@ -62,8 +113,12 @@ func buildCues(captions []ts.Caption, base int64, lastVideoPTS *int64, offset ti
 		screen.WriteString(c.Text)
 	}
 	end := at
-	if lastVideoPTS != nil {
-		end = max(end, at+toDuration(ts.PTSDiff(prev, *lastVideoPTS)))
+	if tl.lastVideoPTS != nil {
+		for len(rewinds) > 0 {
+			rewind()
+		}
+		advance(*tl.lastVideoPTS)
+		end = max(end, at)
 	}
 	emit(end)
 

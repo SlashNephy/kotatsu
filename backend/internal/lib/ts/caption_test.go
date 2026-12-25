@@ -1,8 +1,10 @@
 package ts_test
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/hex"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -443,7 +445,46 @@ func scanCaptionGroups(t *testing.T, groups []captionGroup, replace func(md5 str
 	_, err := scanner.Write(join(pkts))
 	require.NoError(t, err)
 
-	return scanner.Captions()
+	return captionsOf(scanner)
+}
+
+// captionsOf は、scanner が集めた字幕文を、パケットの番号を除いて返す。番号は TestCaptionPacketOrder で確認する。
+func captionsOf(scanner *ts.CaptionScanner) []ts.Caption {
+	captions := slices.Clone(scanner.Captions())
+	for i := range captions {
+		captions[i].Packet = 0
+	}
+
+	return captions
+}
+
+// TestCaptionPacketOrder は、字幕文のパケットの番号が、CueScanner の VideoRewinds の番号と同じ数え方で、映像の PTS が戻った所との前後が
+// 分かることを確認する。いくつかのパケットに分かれた字幕文では、始まりのパケットの番号にする。
+func TestCaptionPacketOrder(t *testing.T) {
+	t.Parallel()
+
+	text := captionStatementGroup(captionUnit(0x20, bytes.Repeat([]byte(hiraganaA), 200)))
+	var cc, videoCC byte
+	pkts := captionStream()
+	pkts = append(pkts, pesPacket(videoPID, &videoCC, 0xE0, 100*ts.PTSClock, nil))
+	pkts = append(pkts, captionPESPackets(&cc, 100*ts.PTSClock, captionMgmtA, captionManagementGroup())...)
+	first := len(pkts) + 1
+	pkts = append(pkts, captionPESPackets(&cc, 101*ts.PTSClock, captionTextA, text)...)
+	rewound := len(pkts) + 1
+	pkts = append(pkts, pesPacket(videoPID, &videoCC, 0xE0, 50*ts.PTSClock, nil))
+	second := len(pkts) + 1
+	pkts = append(pkts, captionPESPackets(&cc, 51*ts.PTSClock, captionTextA, text)...)
+
+	captions, cues := ts.NewCaptionScanner(programNum, nil), ts.NewCueScanner(programNum)
+	_, err := io.MultiWriter(captions, cues).Write(join(pkts))
+	require.NoError(t, err)
+
+	packets := make([]int64, 0, len(captions.Captions()))
+	for _, caption := range captions.Captions() {
+		packets = append(packets, caption.Packet)
+	}
+	assert.Equal(t, []int64{int64(first) - 1, int64(first), int64(second)}, packets)
+	assert.Equal(t, []ts.VideoRewind{{Packet: int64(rewound), Before: 100 * ts.PTSClock, After: 50 * ts.PTSClock}}, cues.Cues().VideoRewinds)
 }
 
 // TestCaptionScannerUnknownDRCS は、置き換える文字を引けなかった外字を、MD5 ごとに 1 つずつ、画像と一緒に集めることを確認する (#2926)。
@@ -506,7 +547,7 @@ func TestCaptionScannerAssemblesPES(t *testing.T) {
 		require.NoError(t, err)
 		data = data[n:]
 	}
-	assert.Equal(t, []ts.Caption{{PTS: 100, Text: "", Cleared: true}, {PTS: 200, Text: want, Cleared: false}}, scanner.Captions())
+	assert.Equal(t, []ts.Caption{{PTS: 100, Text: "", Cleared: true}, {PTS: 200, Text: want, Cleared: false}}, captionsOf(scanner))
 }
 
 // TestCaptionScannerComponentTagFallback は、component_tag 0x30 の字幕がなければ、0x31〜0x37 の最初の字幕を読み、
@@ -533,7 +574,7 @@ func TestCaptionScannerComponentTagFallback(t *testing.T) {
 			scanner := ts.NewCaptionScanner(programNum, nil)
 			_, err := scanner.Write(join(pkts))
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, scanner.Captions())
+			assert.Equal(t, tt.want, captionsOf(scanner))
 		})
 	}
 }

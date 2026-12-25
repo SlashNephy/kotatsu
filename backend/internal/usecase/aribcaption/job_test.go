@@ -2,6 +2,7 @@ package aribcaption_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -183,6 +184,66 @@ func TestWorker(t *testing.T) {
 	}, cues)
 	assert.Subset(t, grams, []string{"日本", "本あ"})
 	assert.Greater(t, f.version(t), before)
+}
+
+// TestWorkerAlignsAfterPTSGoesBack は、途切れた録画を 1 本につないだファイルで、途切れた間に放送局の PTS が戻っても、つなぎ目より後の字幕を、
+// 録画を始めた日時からの時間 (途切れた区間を含む) で書くことを確認する。再生の画面は、この時刻から途切れた区間を除いた位置へ移る (設計書 6.1、7.2)。
+func TestWorkerAlignsAfterPTSGoesBack(t *testing.T) {
+	t.Parallel()
+
+	// 10 分録った所で途切れ、1 分後から録り直した録画。
+	const (
+		first   = 20000
+		joint   = 600
+		gapped  = 60
+		oneGap  = `[{"from": %q, "to": %q}]`
+		minutes = 60
+	)
+	tests := []struct {
+		name string
+		// after は、つなぎ目の後の最初の映像の PTS (秒)。
+		after uint64
+		// recorded は、途切れた区間を記録しているかどうか。
+		recorded bool
+		// want は、つなぎ目の後の最初の映像の、録画を始めた日時からの時間 (秒)。
+		want int64
+	}{
+		{name: "PTS が続いている", after: first + joint + gapped, recorded: true, want: joint + gapped},
+		{name: "録った長さより短く戻る", after: first + joint - 5*minutes, recorded: true, want: joint + gapped},
+		{name: "録った長さより長く戻る", after: first + joint - 60*minutes, recorded: true, want: joint + gapped},
+		{name: "途切れた区間の記録がなければ、前の映像の続きとする", after: first + joint - 60*minutes, recorded: false, want: joint},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			stream := tstest.NewStream(sid).Keyframe(first * sec).Management(first * sec)
+			stream.Statement((first+590)*sec, []byte(clearScreen+nihon)).Statement((first+595)*sec, []byte(clearScreen)).Frame((first + joint) * sec)
+			stream.Tables().Keyframe(tt.after * sec)
+			stream.Statement((tt.after+5)*sec, []byte(clearScreen+nihon)).Statement((tt.after+10)*sec, []byte(clearScreen))
+			stream.Statement((tt.after+590)*sec, []byte(clearScreen+nihon)).Keyframe((tt.after + 600) * sec)
+			recordingID := f.recording(t, stateCompleted, segmentAt{name: segmentA, start: 0, data: stream.Bytes()})
+			recordedFrom := f.clock.Now().Add(-time.Hour)
+			_, err := f.pool.Exec(t.Context(), "UPDATE recording_files SET ended_at = $2 WHERE recording_id = $1",
+				recordingID, recordedFrom.Add((joint+gapped+600)*time.Second))
+			require.NoError(t, err)
+			if tt.recorded {
+				gaps := fmt.Sprintf(oneGap, recordedFrom.Add(joint*time.Second).Format(time.RFC3339), recordedFrom.Add((joint+gapped)*time.Second).Format(time.RFC3339))
+				_, err := f.pool.Exec(t.Context(), "UPDATE recordings SET gaps = $2 WHERE id = $1", recordingID, gaps)
+				require.NoError(t, err)
+			}
+
+			require.NoError(t, work(t, f.worker(), recordingID))
+
+			cues, _ := f.stored(t, recordingID)
+			assert.Equal(t, []storedCue{
+				{StartMs: 590_000, EndMs: 595_000, Text: "日本"},
+				{StartMs: (tt.want + 5) * 1000, EndMs: (tt.want + 10) * 1000, Text: "日本"},
+				{StartMs: (tt.want + 590) * 1000, EndMs: (tt.want + 600) * 1000, Text: "日本"},
+			}, cues)
+		})
+	}
 }
 
 // TestWorkerRecordsEmptyCaptions は、字幕のない録画も、取り出したことが分かるよう、空の字幕で書くことを確認する。

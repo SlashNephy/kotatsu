@@ -16,7 +16,25 @@ const (
 	// stableAudioPES は、channel_configuration が変わったとみなすまでに、新しい値が続く PES の数。
 	// PES の始まりが ADTS のフレームの始まりとそろっていないと、たまたま同期語に見えるバイトを読み違えるため。
 	stableAudioPES = 10
+	// maxVideoDisorder は、映像の PES の PTS が飛んだとみなさない差の上限 (ティック)。PES は表示の順に並ばないので、PTS は少し戻る。
+	// 並べ替えは I フレームの間隔 (0.5 秒ほど) に収まるので、それより長くとる。
+	maxVideoDisorder = PTSClock
 )
+
+// VideoRewind は、映像の PTS が戻った所。録画が途切れた間に放送局の PTS が戻ると、つないだファイルの途中にできる (設計書 5.4)。
+type VideoRewind struct {
+	// Packet は、戻った後の最初の映像の PES が始まるパケットの番号。CaptionScanner の Caption.Packet と同じく、TS の先頭から数える。
+	Packet int64
+	// Before と After は、戻る前の最後の映像の PES と、戻った後の最初の映像の PES の PTS。
+	Before int64
+	After  int64
+}
+
+// videoRun は、PTS が飛ばずに続く映像の PES の並び。
+type videoRun struct {
+	packet      int64
+	first, last int64
+}
 
 // Cues は、CueScanner が集めた手掛かり。時刻はすべて PTS (90 kHz、33 ビット) のまま持つ。
 type Cues struct {
@@ -36,6 +54,9 @@ type Cues struct {
 	// AudioChanges は、音声の構成 (音声のストリームの数か、最初の音声の channel_configuration) が変わった PTS。
 	// 録画の始まりで構成を初めて知ったときは含めない。
 	AudioChanges []int64
+	// VideoRewinds は、サービスの映像の PTS が maxVideoDisorder を超えて戻った所を、届いた順に並べたもの。
+	// 一時だけ飛んで元の続きに戻った所、PTS の一周、最初の I フレームより前は含めない。
+	VideoRewinds []VideoRewind
 }
 
 // CueScanner は、TS を流し読みして、サービスの Cues を集める。io.Writer として、ファイルを読む経路に挟んで使う。
@@ -60,9 +81,14 @@ type CueScanner struct {
 	layoutKnown bool
 	// layoutChanged は、PMT で音声の構成が変わり、次の音声の PTS で変わった時刻を記録するのを待っていること。
 	layoutChanged bool
-	carry         [PacketSize]byte
-	carryLen      int
-	cues          Cues
+	// packets は、読んだパケットの数。firstKeyframePacket は、最初の I フレームを見つけたパケットの番号。まだなければ 0。
+	packets             int64
+	firstKeyframePacket int64
+	// videoRuns は、映像の PES の並びを、PTS が飛んだ所で分けたもの。
+	videoRuns []videoRun
+	carry     [PacketSize]byte
+	carryLen  int
+	cues      Cues
 }
 
 // NewCueScanner は、サービス serviceID (program_number) の手掛かりを集める CueScanner を返す。
@@ -73,9 +99,9 @@ func NewCueScanner(serviceID uint16) *CueScanner {
 		serviceID: serviceID, programs: newProgramTable(), sections: map[uint16]*sectionAssembler{},
 		generation: -1, videoPID: NullPID, iframes: nil, audioPID: NullPID, audioCount: 0,
 		channels: adtsChannelUnknown, pendingPTS: noPTS, pendingChannels: adtsChannelUnknown, pendingCount: 0,
-		layoutKnown: false, layoutChanged: false,
+		layoutKnown: false, layoutChanged: false, packets: 0, firstKeyframePacket: 0, videoRuns: []videoRun{},
 		carry: [PacketSize]byte{}, carryLen: 0,
-		cues: Cues{FirstVideoPTS: nil, LastVideoPTS: nil, VideoTicks: 0, FirstKeyframePTS: nil, FirstAudioPTS: nil, AudioChanges: []int64{}},
+		cues: Cues{FirstVideoPTS: nil, LastVideoPTS: nil, VideoTicks: 0, FirstKeyframePTS: nil, FirstAudioPTS: nil, AudioChanges: []int64{}, VideoRewinds: []VideoRewind{}},
 	}
 }
 
@@ -114,10 +140,50 @@ func (s *CueScanner) Write(p []byte) (int, error) {
 
 // Cues は、ここまでに集めた手掛かりを返す。
 func (s *CueScanner) Cues() *Cues {
+	s.cues.VideoRewinds = s.videoRewinds()
+
 	return &s.cues
 }
 
+// videoRewinds は、映像の並びの境目のうち、PTS が戻った所を返す。
+func (s *CueScanner) videoRewinds() []VideoRewind {
+	rewinds := []VideoRewind{}
+	for i := 1; i < len(s.videoRuns); i++ {
+		before, run := s.videoRuns[i-1].last, &s.videoRuns[i]
+		if run.packet > s.firstKeyframePacket && PTSDiff(before, run.first) < 0 {
+			rewinds = append(rewinds, VideoRewind{Packet: run.packet, Before: before, After: run.first})
+		}
+	}
+
+	return rewinds
+}
+
+// trackVideo は、映像の PES の PTS を並びに足す。前の PES から maxVideoDisorder を超えて飛んだら、新しい並びにする。
+// 飛んだ先が、1 つ前の並びから今の並びの長さだけ進んだ所なら、今の並びの PTS が壊れていただけなので、今の並びを破棄して 1 つ前の並びに戻す。
+func (s *CueScanner) trackVideo(pts int64) {
+	n := len(s.videoRuns)
+	if n > 0 {
+		run := &s.videoRuns[n-1]
+		if d := PTSDiff(run.last, pts); d >= -maxVideoDisorder && d <= maxVideoDisorder {
+			run.last = pts
+
+			return
+		}
+		if n > 1 {
+			previous := &s.videoRuns[n-2]
+			if d := PTSDiff(previous.last, pts) - PTSDiff(run.first, run.last); d >= -maxVideoDisorder && d <= maxVideoDisorder {
+				previous.last = pts
+				s.videoRuns = s.videoRuns[:n-1]
+
+				return
+			}
+		}
+	}
+	s.videoRuns = append(s.videoRuns, videoRun{packet: s.packets, first: pts, last: pts})
+}
+
 func (s *CueScanner) handle(b []byte) {
+	s.packets++
 	pkt := parsePacket(b)
 	if pkt.malformed || pkt.transportError || pkt.scrambling != 0 || pkt.payload == nil {
 		return
@@ -130,6 +196,7 @@ func (s *CueScanner) handle(b []byte) {
 	if pkt.pid == s.videoPID && s.iframes != nil && s.cues.FirstKeyframePTS == nil {
 		if entry, ok := s.iframes.feed(&pkt, 0); ok {
 			s.cues.FirstKeyframePTS = new(entry.PTS)
+			s.firstKeyframePacket = s.packets
 		}
 	}
 	if !pkt.payloadUnitStart {
@@ -145,6 +212,7 @@ func (s *CueScanner) handle(b []byte) {
 				s.cues.VideoTicks += PTSDiff(*s.cues.LastVideoPTS, pts)
 			}
 			s.cues.LastVideoPTS = new(pts)
+			s.trackVideo(pts)
 		}
 	case s.audioPID:
 		s.handleAudio(&pkt)

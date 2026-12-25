@@ -131,6 +131,66 @@ func TestCueScannerVideoTicks(t *testing.T) {
 	}
 }
 
+// TestCueScannerVideoRewinds は、映像の PTS が戻った所だけを返し、表示の順の並べ替え、先への飛び、一周、一時だけの飛びを含めないことを確認する。
+func TestCueScannerVideoRewinds(t *testing.T) {
+	t.Parallel()
+
+	const (
+		sec   = ts.PTSClock
+		wrap  = 1 << 33
+		start = 1000 * sec
+	)
+	tests := []struct {
+		name string
+		// pts は、映像の PES の PTS。
+		pts []uint64
+		// keyframe は、最初の I フレームの PES の番号。それより前の PES は P フレームにする。
+		keyframe int
+		// want は、戻る前と戻った後の PTS の組。
+		want [][2]int64
+	}{
+		{name: "PTS が続いている", pts: []uint64{start, start + sec/2, start + sec}, want: [][2]int64{}},
+		{name: "表示の順の並べ替えで少し戻る", pts: []uint64{start, start + sec/10, start + sec/30, start + sec/15, start + sec/5}, want: [][2]int64{}},
+		{name: "途切れて先へ飛ぶ", pts: []uint64{start, start + 600*sec, start + 601*sec}, want: [][2]int64{}},
+		{name: "一周する", pts: []uint64{wrap - sec/2, sec / 2, sec}, want: [][2]int64{}},
+		{name: "途切れて戻る", pts: []uint64{start, start + sec/2, start - 300*sec, start - 299*sec}, want: [][2]int64{{start + sec/2, start - 300*sec}}},
+		{name: "一周した後に、一周の前へ戻る", pts: []uint64{wrap - sec, sec / 2, wrap - 100*sec}, want: [][2]int64{{sec / 2, wrap - 100*sec}}},
+		{
+			name: "2 回戻る", pts: []uint64{start, start - 100*sec, start - 99*sec, start - 500*sec},
+			want: [][2]int64{{start, start - 100*sec}, {start - 99*sec, start - 500*sec}},
+		},
+		{name: "先へ飛んだ PTS が、元の続きに戻る", pts: []uint64{start, start + 500*sec, start + 501*sec, start + 2*sec}, want: [][2]int64{}},
+		{name: "戻った PTS が、元の続きに戻る", pts: []uint64{start, start - 500*sec, start + sec/2, start + sec}, want: [][2]int64{}},
+		{name: "最初の I フレームより前で戻る", pts: []uint64{start, start - 500*sec, start - 499*sec}, keyframe: 1, want: [][2]int64{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var patCC, pmtCC, videoCC byte
+			pkts := psiPackets(0x0000, &patCC, patSection(0, map[uint16]uint16{programNum: pmtPID}))
+			pkts = append(pkts, psiPackets(pmtPID, &pmtCC, pmtSection(0, esEntry{streamType: 0x02, pid: videoPID}))...)
+			for i, pts := range tt.pts {
+				// MPEG-2 の picture header の picture_coding_type は、I ピクチャが 1、P ピクチャが 2。
+				picture := byte(0x08)
+				if i < tt.keyframe {
+					picture = 0x10
+				}
+				pkts = append(pkts, pesPacket(videoPID, &videoCC, 0xE0, pts, []byte{0x00, 0x00, 0x01, 0x00, 0x00, picture}))
+			}
+
+			scanner := ts.NewCueScanner(programNum)
+			_, err := scanner.Write(join(pkts))
+			require.NoError(t, err)
+			got := make([][2]int64, 0, len(tt.want))
+			for _, rewind := range scanner.Cues().VideoRewinds {
+				got = append(got, [2]int64{rewind.Before, rewind.After})
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func TestCueScannerServiceFallback(t *testing.T) {
 	t.Parallel()
 

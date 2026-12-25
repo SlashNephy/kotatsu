@@ -23,12 +23,21 @@ const lastLine = "おしまい"
 func TestBuildCues(t *testing.T) {
 	t.Parallel()
 
+	// before と after は、映像の PTS が戻る前と後の字幕の文。
+	const before, after = "つなぎ目の前", "つなぎ目の後"
+	recordedFrom := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
+	// gapAt は、録画を始めてから from 後に、length だけ途切れた区間を返す。
+	gapAt := func(from, length time.Duration) aribcaption.Gap {
+		return aribcaption.Gap{From: recordedFrom.Add(from), To: recordedFrom.Add(from + length)}
+	}
 	tests := []struct {
 		name      string
 		captions  []ts.Caption
 		base      int64
 		lastVideo *int64
 		offset    time.Duration
+		rewinds   []ts.VideoRewind
+		gaps      []aribcaption.Gap
 		want      []aribcaption.Cue
 	}{
 		{
@@ -115,6 +124,68 @@ func TestBuildCues(t *testing.T) {
 			want: []aribcaption.Cue{{Start: 3 * time.Second, End: 5 * time.Second, Text: "台詞"}},
 		},
 		{
+			// 途切れた間に PTS が 5 分戻った。つなぎ目から字幕までの長さは、字幕の間の PTS の差ではなく、映像の PTS で分かる。
+			name: "映像の PTS が戻った所で、途切れた区間の長さを足す",
+			captions: []ts.Caption{
+				{PTS: 1590 * sec, Packet: 10, Text: before, Cleared: true},
+				{PTS: 1595 * sec, Packet: 20, Text: "", Cleared: true},
+				{PTS: 1420 * sec, Packet: 40, Text: after, Cleared: true},
+				{PTS: 1425 * sec, Packet: 50, Text: "", Cleared: true},
+			},
+			base: 1000 * sec, offset: time.Minute,
+			rewinds: []ts.VideoRewind{{Packet: 30, Before: 1600 * sec, After: 1300 * sec}},
+			gaps:    []aribcaption.Gap{gapAt(11*time.Minute+2*time.Second, 30*time.Second)},
+			want: []aribcaption.Cue{
+				{Start: 10*time.Minute + 50*time.Second, End: 10*time.Minute + 55*time.Second, Text: before},
+				{Start: 13*time.Minute + 30*time.Second, End: 13*time.Minute + 35*time.Second, Text: after},
+			},
+		},
+		{
+			name: "映像の PTS が何度戻っても、それぞれに最も近い途切れた区間の長さを足す",
+			captions: []ts.Caption{
+				{PTS: 100 * sec, Packet: 10, Text: before, Cleared: true},
+				{PTS: 101 * sec, Packet: 11, Text: "", Cleared: true},
+				{PTS: 12 * sec, Packet: 50, Text: after, Cleared: true},
+				{PTS: 13 * sec, Packet: 51, Text: "", Cleared: true},
+			},
+			base: 90 * sec,
+			rewinds: []ts.VideoRewind{
+				{Packet: 20, Before: 110 * sec, After: 50 * sec},
+				{Packet: 40, Before: 55 * sec, After: 10 * sec},
+			},
+			gaps: []aribcaption.Gap{gapAt(21*time.Second, 8*time.Second), gapAt(34*time.Second, 40*time.Second)},
+			want: []aribcaption.Cue{
+				{Start: 10 * time.Second, End: 11 * time.Second, Text: before},
+				{Start: 75 * time.Second, End: 76 * time.Second, Text: after},
+			},
+		},
+		{
+			name: "離れた途切れた区間しかなければ、前の映像の続きとする",
+			captions: []ts.Caption{
+				{PTS: 1002 * sec, Packet: 10, Text: before, Cleared: true},
+				{PTS: 1003 * sec, Packet: 11, Text: "", Cleared: true},
+				{PTS: 2 * sec, Packet: 30, Text: after, Cleared: true},
+				{PTS: 3 * sec, Packet: 31, Text: "", Cleared: true},
+			},
+			base:    1000 * sec,
+			rewinds: []ts.VideoRewind{{Packet: 20, Before: 1010 * sec, After: 1 * sec}},
+			gaps:    []aribcaption.Gap{gapAt(5*time.Minute, time.Minute)},
+			want: []aribcaption.Cue{
+				{Start: 2 * time.Second, End: 3 * time.Second, Text: before},
+				{Start: 11 * time.Second, End: 12 * time.Second, Text: after},
+			},
+		},
+		{
+			name: "最後まで消さなかった字幕は、映像の PTS が戻っても、最後の映像まで出す",
+			captions: []ts.Caption{
+				{PTS: 1002 * sec, Packet: 10, Text: lastLine, Cleared: true},
+			},
+			base: 1000 * sec, lastVideo: new(int64(21 * sec)),
+			rewinds: []ts.VideoRewind{{Packet: 20, Before: 1010 * sec, After: 1 * sec}},
+			gaps:    []aribcaption.Gap{gapAt(10*time.Second, 5*time.Second)},
+			want:    []aribcaption.Cue{{Start: 2 * time.Second, End: 35 * time.Second, Text: lastLine}},
+		},
+		{
 			name: "字幕文がなければ、区間もない",
 			base: 10 * sec,
 			want: []aribcaption.Cue{},
@@ -124,7 +195,7 @@ func TestBuildCues(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.want, aribcaption.BuildCues(tt.captions, tt.base, tt.lastVideo, tt.offset))
+			assert.Equal(t, tt.want, aribcaption.BuildCues(tt.captions, tt.base, tt.lastVideo, recordedFrom, tt.offset, tt.rewinds, tt.gaps))
 		})
 	}
 }
