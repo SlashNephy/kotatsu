@@ -1041,7 +1041,7 @@ func (s *stack) start(ctx context.Context, binary, role string) (*process, error
 
 // startOn は、start と同じく起動し、DB には dbURL でつながせる。
 func (s *stack) startOn(ctx context.Context, binary, role, dbURL string) (*process, error) {
-	address, err := freeAddress(ctx)
+	address, err := s.freeAddress(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -1071,15 +1071,21 @@ func (s *stack) startOn(ctx context.Context, binary, role, dbURL string) (*proce
 	return p, nil
 }
 
-func freeAddress(ctx context.Context) (string, error) {
+// freeAddress は、空いているポートのアドレスを返す。空きを確認してからプロセスが使うまでの間に、次に起動するプロセスにも
+// 同じポートを選ばないよう、この場面で既に選んだものを避ける。避けたポートは、選び終わるまで開いたままにし、続けて選ばれないようにする。
+func (s *stack) freeAddress(ctx context.Context) (string, error) {
 	var config net.ListenConfig
-	ln, err := config.Listen(ctx, "tcp", "127.0.0.1:0")
-	if err != nil {
-		return "", fmt.Errorf("failed to find a free port: %w", err)
+	for {
+		ln, err := config.Listen(ctx, "tcp", "127.0.0.1:0")
+		if err != nil {
+			return "", fmt.Errorf("failed to find a free port: %w", err)
+		}
+		address := ln.Addr().String()
+		defer ln.Close()
+		if !slices.ContainsFunc(s.processes, func(p *process) bool { return p.address == address }) {
+			return address, nil
+		}
 	}
-	defer ln.Close()
-
-	return ln.Addr().String(), nil
 }
 
 // terminate は、プロセスに SIGTERM を送る。Kubernetes が Pod を止めるときと同じ。
