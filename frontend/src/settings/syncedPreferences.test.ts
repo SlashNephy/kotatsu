@@ -212,6 +212,53 @@ describe('送り終える前に閉じた設定', () => {
     expect(sent).toEqual([]);
   });
 
+  test('別のユーザーがログインした後に戻ってきても、別のユーザーの値を送らず、サーバーの値を使う', () => {
+    uploads('alice');
+    localStorage.setItem(keymap, 'alice');
+    preferenceChanged(keymap);
+    reopen('bob');
+    applyServerPreferences([{ key: keymap, value: 'bob' }], localStorage);
+
+    const { sent } = reopen('alice');
+    applyServerPreferences([{ key: keymap, value: 'alice-before' }], localStorage);
+    vi.advanceTimersByTime(60_000);
+
+    expect(sent).toEqual([]);
+    expect(localStorage.getItem(keymap)).toBe('alice-before');
+  });
+
+  test('前のユーザーの返事を待っている間に別のユーザーがログインしても、その設定を揃え、変更を送る', () => {
+    const { done } = uploads('alice');
+    localStorage.setItem(keymap, 'alice');
+    preferenceChanged(keymap);
+    vi.advanceTimersByTime(1_000);
+
+    const { sent } = uploads('bob');
+    applyServerPreferences([{ key: keymap, value: 'bob' }], localStorage);
+    expect(localStorage.getItem(keymap)).toBe('bob');
+
+    // 前のユーザーの返事が来なくても、来た後も、変えた設定を 1 回だけ送る。
+    localStorage.setItem(keymap, 'bob-new');
+    preferenceChanged(keymap);
+    vi.advanceTimersByTime(1_000);
+    done[0]?.();
+    vi.advanceTimersByTime(1_000);
+    expect(sent).toEqual([[{ key: keymap, value: 'bob-new' }]]);
+  });
+
+  test('画面を読み込む間に変えた設定も、送り終える前に閉じたら、開き直したときに送る', () => {
+    localStorage.setItem(keymap, 'local');
+    preferenceChanged(keymap);
+    uploads();
+
+    const { sent } = reopen();
+    applyServerPreferences([{ key: keymap, value: 'server' }], localStorage);
+    vi.advanceTimersByTime(1_000);
+
+    expect(sent).toEqual([[{ key: keymap, value: 'local' }]]);
+    expect(localStorage.getItem(keymap)).toBe('local');
+  });
+
   test('送り終えてから閉じたら、開き直したときはサーバーの値を使う', () => {
     const { done } = uploads();
     localStorage.setItem(keymap, 'local');

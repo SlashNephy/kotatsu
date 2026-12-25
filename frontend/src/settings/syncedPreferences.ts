@@ -52,6 +52,8 @@ let gaveUpListener: ((keys: string[]) => void) | null = null;
 let uploader: Uploader | null = null;
 // owner は、最後に送り手を置いたユーザーの ID。
 let owner: string | null = null;
+// session は、ユーザーが替わるたびに増やす番号。前のユーザーが送った変更の返事を、無視するために使う。
+let session = 0;
 // pending は、まだ送っていない変更のキー。inFlight は、送って返事を待っているキー。
 // どちらのキーも、サーバーから読み直した値で上書きしない。古い値で、変えたばかりの値を戻さないためである。
 const pending = new Set<string>();
@@ -115,20 +117,69 @@ function writeUnsent(
 ): void {
   unsentInMemory.clear();
   try {
-    if (unsent.size === 0) {
-      storage?.removeItem(unsentKey);
-    } else {
-      storage?.setItem(
-        unsentKey,
-        JSON.stringify({ ...Object.fromEntries(unsent), [userField]: owner }),
-      );
+    if (storage !== null) {
+      if (unsent.size === 0) {
+        storage.removeItem(unsentKey);
+      } else {
+        storage.setItem(
+          unsentKey,
+          JSON.stringify({ ...Object.fromEntries(unsent), [userField]: owner }),
+        );
+      }
+
+      // 書けたときは、メモリには置かない。ほかのタブが送り終えて外した設定を、このタブに残さないためである。
+      return;
     }
   } catch {
-    // 書けなければ、開き直したときにサーバーの値で戻る。この端末で開いている間は、送り直す。
-    // 書けたときは、メモリには置かない。ほかのタブが送り終えて外した設定を、このタブに残さないためである。
-    for (const [key, attempts] of unsent) {
-      unsentInMemory.set(key, attempts);
+    // 下で、メモリに置く。
+  }
+  // 書けなければ、開き直したときにサーバーの値で戻る。この端末で開いている間は、送り直す。
+  for (const [key, attempts] of unsent) {
+    unsentInMemory.set(key, attempts);
+  }
+}
+
+// rememberUnsent は、設定 keys を、送り終えていない設定として記録する。
+function rememberUnsent(keys: Iterable<string>): void {
+  const storage = localStorageOrNull();
+  const unsent = readUnsent(storage);
+  const added = [...keys].filter((key) => !unsent.has(key));
+  if (added.length === 0) {
+    return;
+  }
+  for (const key of added) {
+    unsent.set(key, 0);
+  }
+  writeUnsent(storage, unsent);
+}
+
+// forgetPreviousUser は、前のユーザーの、送り終えていない変更を破棄する。端末の値は、これからログインしたユーザーの値に替わるので、
+// 記録を残すと、前のユーザーがまたログインしたときに、別のユーザーの値を送ってしまう。
+function forgetPreviousUser(user: string): void {
+  if (owner !== null && owner !== user) {
+    session++;
+    pending.clear();
+    inFlight.clear();
+    unsentInMemory.clear();
+    sending = false;
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
     }
+  }
+  const storage = localStorageOrNull();
+  try {
+    const recorded: unknown = JSON.parse(read(storage, unsentKey) ?? '{}');
+    if (
+      typeof recorded === 'object' &&
+      recorded !== null &&
+      userField in recorded &&
+      recorded[userField] !== user
+    ) {
+      storage?.removeItem(unsentKey);
+    }
+  } catch {
+    // 読めない記録は、readUnsent も使わない。
   }
 }
 
@@ -146,7 +197,7 @@ function flush(): void {
     return;
   }
   const storage = localStorageOrNull();
-  const user = owner;
+  const sent = session;
   const keys = [...pending];
   pending.clear();
   for (const key of keys) {
@@ -156,16 +207,14 @@ function flush(): void {
   send(
     keys.map((key) => ({ key, value: read(storage, key) })),
     (ok = true) => {
+      if (session !== sent) {
+        // 返事を待つ間に、別のユーザーがログインした。前のユーザーの変更は、送り直さない。
+        return;
+      }
       for (const key of keys) {
         inFlight.delete(key);
       }
       sending = false;
-      if (owner !== user) {
-        // 返事を待つ間に、別のユーザーがログインした。前のユーザーの変更は、送り直さない。
-        schedule();
-
-        return;
-      }
       // 送れなかった設定は、保存しておき、少し待ってから送り直す (#2529)。送れたら、保存から外す。
       // 送り直しても通らないまま上限に達したら、あきらめて外す。
       const unsent = readUnsent(storage);
@@ -209,13 +258,10 @@ export function preferenceChanged(key: string): void {
     return;
   }
   pending.add(key);
-  // 送り終える前に閉じても、開き直したときに送れるようにする。ログインしていなければ、だれの変更か分からないので記録しない。
+  // 送り終える前に閉じても、開き直したときに送れるようにする。ログインしていなければ、だれの変更か分からないので、
+  // ログインしてから記録する。
   if (uploader !== null) {
-    const storage = localStorageOrNull();
-    const unsent = readUnsent(storage);
-    if (!unsent.has(key)) {
-      writeUnsent(storage, unsent.set(key, 0));
-    }
+    rememberUnsent([key]);
   }
   schedule();
 }
@@ -234,12 +280,10 @@ export function registerPreferenceGaveUpListener(next: (keys: string[]) => void)
 // registerPreferenceUploader は、ユーザー user の設定をサーバーへ送る関数を置く。ログインしている間だけ置き、外すための関数を返す。
 // 前と違うユーザーなら、前のユーザーがまだ送っていない変更は破棄する。
 export function registerPreferenceUploader(next: Uploader, user: string): () => void {
-  if (owner !== null && owner !== user) {
-    pending.clear();
-    unsentInMemory.clear();
-  }
+  forgetPreviousUser(user);
   owner = user;
   uploader = next;
+  rememberUnsent(pending);
   schedule();
 
   return () => {
@@ -300,6 +344,7 @@ export function applyServerPreferences(
 export function resetSyncedPreferencesForTest(): void {
   uploader = null;
   owner = null;
+  session++;
   pending.clear();
   inFlight.clear();
   sending = false;
