@@ -184,6 +184,14 @@ func TestCompressNegotiation(t *testing.T) {
 		{accept: "*;q=0", compressed: false},
 		{accept: "gzip;q=invalid", compressed: false},
 		{accept: "identity, gzip;q=0.5", compressed: false},
+		// identity を書いていなければ、* の重みになる。
+		{accept: "gzip;q=0.5, *", compressed: false},
+		// 重みは 0 から 1 まで。読めない重みは 0 とみなす。
+		{accept: "gzip;q=2", compressed: false},
+		{accept: "gzip;q=-1", compressed: false},
+		{accept: "gzip;q=Inf", compressed: false},
+		{accept: "gzip;q=NaN", compressed: false},
+		{accept: "identity;q=NaN, gzip", compressed: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.accept, func(t *testing.T) {
@@ -336,15 +344,32 @@ func TestCompressKeepsResponseController(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status)
 }
 
-// TestDisableCompression は、ハンドラーが DisableCompression を呼んだ応答を圧縮しないことを確認する。
+// TestDisableCompression は、本文を書き始める前にハンドラーが DisableCompression を呼んだ応答を圧縮しないことを確認する。
 func TestDisableCompression(t *testing.T) {
 	t.Parallel()
 
-	_, header, got := fetchCompressed(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		httpserver.DisableCompression(r.Context())
-		w.Header().Set("Content-Type", typeJSON)
-		_, _ = io.WriteString(w, strings.Repeat("a", largeBytes))
-	}), http.MethodGet, nil)
-	assert.Empty(t, header.Get(contentEncoding))
-	assert.Len(t, got, largeBytes)
+	tests := []struct {
+		name string
+		// afterStatus は、状態を決めた後に呼ぶかどうか。
+		afterStatus bool
+	}{
+		{name: "状態を決める前に呼ぶ", afterStatus: false},
+		{name: "状態を決めた後に呼ぶ", afterStatus: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, header, got := fetchCompressed(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", typeJSON)
+				if tt.afterStatus {
+					w.WriteHeader(http.StatusOK)
+				}
+				httpserver.DisableCompression(r.Context())
+				_, _ = io.WriteString(w, strings.Repeat("a", largeBytes))
+			}), http.MethodGet, nil)
+			assert.Empty(t, header.Get(contentEncoding))
+			assert.Len(t, got, largeBytes)
+		})
+	}
 }

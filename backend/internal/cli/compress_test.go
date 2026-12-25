@@ -82,11 +82,13 @@ func TestTenbanCompressesResponses(t *testing.T) {
 		// accept は、Accept-Encoding の値。空なら gzip。
 		accept     string
 		compressed bool
+		// large は、圧縮しない応答が、大きさだけなら圧縮する大きさかどうかを確かめる。
+		large bool
 	}{
 		{name: "GraphQL の大きな応答", method: http.MethodPost, path: graphQLPath, body: screenRequest(t, "servicesQuery"), compressed: true},
 		{name: "GraphQL の小さな応答", method: http.MethodPost, path: graphQLPath, body: screenRequest(t, rootViewerQuery), compressed: false},
 		// Webhook の URL は、それ自体が秘密のトークンを含むことがある (設計書 9.5)。
-		{name: "Webhook の URL を含む GraphQL の応答", method: http.MethodPost, path: graphQLPath, body: screenRequest(t, "integrationsQuery"), compressed: false},
+		{name: "Webhook の URL を含む GraphQL の応答", method: http.MethodPost, path: graphQLPath, body: screenRequest(t, "integrationsQuery"), compressed: false, large: true},
 		{name: "gzip を拒むクライアント", method: http.MethodPost, path: graphQLPath, body: screenRequest(t, "servicesQuery"), accept: "gzip;q=0, *", compressed: false},
 		{name: "ライブ視聴のプレイリスト", method: http.MethodGet, path: liveHLS + kyusu.PlaylistName, compressed: true},
 		{name: "録画のプレイリスト", method: http.MethodGet, path: recordingHLS + kyusu.PlaylistName, compressed: true},
@@ -136,6 +138,10 @@ func TestTenbanCompressesResponses(t *testing.T) {
 			header, got := fetch(t, tt.method, tt.path, tt.body, accept)
 			if !tt.compressed {
 				assert.Empty(t, header.Get("Content-Encoding"))
+				assert.NotContains(t, string(got), `"errors"`)
+				if tt.large {
+					assert.GreaterOrEqual(t, len(got), 1<<10, "the response must be large enough to be compressed")
+				}
 
 				return
 			}

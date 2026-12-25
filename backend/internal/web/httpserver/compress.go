@@ -100,7 +100,7 @@ func acceptsEventStream(r *http.Request) bool {
 }
 
 // acceptsGzip は、Accept-Encoding の値から、gzip で圧縮した応答を返してよいかを決める (RFC 9110 12.5.3)。
-// gzip を書いていなければ、* の重みで決める。圧縮しない応答 (identity) に gzip より大きい重みを付けたクライアントには、圧縮しない。
+// gzip か identity を書いていなければ、* の重みを使う。圧縮しない応答 (identity) に gzip より大きい重みを付けたクライアントには、圧縮しない。
 func acceptsGzip(values []string) bool {
 	weights := map[string]float64{}
 	for element := range strings.SplitSeq(strings.Join(values, ","), ",") {
@@ -118,18 +118,23 @@ func acceptsGzip(values []string) bool {
 	if !ok {
 		weight = weights["*"]
 	}
-
-	return weight > 0 && weight >= weights["identity"]
+	identity, ok := weights["identity"]
+	if !ok {
+		identity = weights["*"]
+	}
+	// どちらも * の重みになるときは、圧縮する。
+	return weight > 0 && weight >= identity
 }
 
-// qualityOf は、Accept-Encoding の要素のパラメーターから重み (q) を読む。書いていなければ 1、読めなければ 0 を返す。
+// qualityOf は、Accept-Encoding の要素のパラメーターから重み (q) を読む。書いていなければ 1、0 から 1 までの数として読めなければ 0 を返す。
 func qualityOf(params string) float64 {
 	name, value, ok := strings.Cut(params, "=")
 	if !ok || !strings.EqualFold(strings.TrimSpace(name), "q") {
 		return 1
 	}
 	weight, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
-	if err != nil {
+	// NaN は、どの比較も成り立たないので、ここで除く。
+	if err != nil || !(weight >= 0 && weight <= 1) {
 		return 0
 	}
 
@@ -184,6 +189,10 @@ func (w *compressWriter) WriteHeader(status int) {
 func (w *compressWriter) Write(p []byte) (int, error) {
 	if w.status == 0 {
 		w.WriteHeader(http.StatusOK)
+	}
+	// 状態を決めた後に DisableCompression を呼んだ応答も、圧縮しない。
+	if !w.decided && w.disabled.Load() {
+		w.pass()
 	}
 	if !w.decided {
 		if len(w.pending)+len(p) < compressMinBytes {
