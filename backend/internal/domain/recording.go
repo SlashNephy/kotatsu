@@ -50,6 +50,8 @@ type Recording struct {
 	ProgramLost        bool
 	BroadcastStartedAt *time.Time
 	BroadcastEndedAt   *time.Time
+	// OvertimeUntil は、延長や繰り下げで、予定の終わりを過ぎても録っているときの、今決まっている録画の終わり (設計書 5.1、5.4)。
+	OvertimeUntil *time.Time
 	// WaitedForBroadcast は、番組が遅れて始まったので、前の番組の TS を消し、放送中になるまで待ってから書き始めたかどうか (#1046)。
 	WaitedForBroadcast bool
 	NotBroadcast       bool

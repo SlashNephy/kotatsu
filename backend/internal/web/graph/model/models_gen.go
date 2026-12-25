@@ -2467,6 +2467,11 @@ type ReservationUpdateInput struct {
 	Name    *string    `json:"name,omitempty"`
 }
 
+type RuleConnection struct {
+	Edges    []*RuleEdge `json:"edges"`
+	PageInfo *PageInfo   `json:"pageInfo"`
+}
+
 // ルールを作るときの既定値 (設計書 4.2、#470)。ルールの作成の画面の初期値に使う。
 type RuleDefaults struct {
 	// 同じ番組名を録画済みなら予約しないかどうか (設計書 4.4)。
@@ -2488,6 +2493,11 @@ type RuleDefaultsInput struct {
 	ClearDuplicateWindowDays bool  `json:"clearDuplicateWindowDays"`
 	FollowEventRelay         *bool `json:"followEventRelay,omitempty"`
 	BundleSameEpisodes       *bool `json:"bundleSameEpisodes,omitempty"`
+}
+
+type RuleEdge struct {
+	Cursor string `json:"cursor"`
+	Node   *Rule  `json:"node"`
 }
 
 // ルールのグループ (設計書 4.2、#1493)。ルールの一覧を分けて並べるための名前だけのもので、照合には関わらない。
